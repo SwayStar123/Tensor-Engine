@@ -412,6 +412,8 @@ def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
 
 
 def test_coupled_unmet_is_reported_when_axis_checks_pass():
+    """No shipped or zoo-variant model reaches the enforced-axis exact-check fallback (660 derivations), so a patched
+    `coupled_unmet` tests its reporting."""
     d = derive_for(mlp(), ADAM)
     assert d.unmet() == {}
     d.coupled_unmet["depth=1, width=1"] = "order solution kept: conflicting requirements"

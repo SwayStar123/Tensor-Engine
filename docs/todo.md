@@ -16,10 +16,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-25 to 2026-10-29). Open:
-   - Init transport (proved at fixed n, width-uniform up to n^o(1)): an expectation bound on G^c at stream ε > 0
-     (needs fourth moments); ε of order one; tie the Lean moving-frame model to the shipped block (equivariance
-     tested, not proved; R at antipodes; random h_0; stream ε > 0).
+1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-14, 2026-10-25 to
+   2026-10-29). Open:
+   - Init transport (proved at fixed n; width-uniform up to n^o(1) for n ≥ n_0(ε_b) and small ε): an expectation
+     bound on G^c at stream ε > 0 (needs fourth moments); ε of order one; tie the Lean moving-frame model to the
+     shipped block (equivariance tested, not proved; R at antipodes; random h_0; stream ε > 0).
    - Trained transport at fixed n, uniformly in L: a signed bound on the flips changed by the rotation coupling
      (O(c x_j m) per block), or robust transport over Adam's step box; decoupling and norm-based routes fail. A Θ(1)
      linear response at Θ(1) lr also needs a second-order bound or the non-cancellation assumptions. Measured only:
@@ -35,7 +36,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      coefficients, the desideratum it drops and its scaling consequence), surfaced by `lint()` as one conflict finding.
      Opt-in: an explicit user priority order passed to `parameterize`, enforced with the existing exact lexicographic
      stages and recorded in `Derivation.stated`. Stability at init is never droppable.
-     The goal-1 engine output (the α = ½ score trade-off is not reported as the named conflict) is covered by it.
+     At α = ½ the engine does not report the score trade-off as a named conflict; the maximal-subset report above
+     covers it.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level

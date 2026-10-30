@@ -150,11 +150,13 @@ ASSUMPTION_DISPOSITIONS = {
     "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:80 via Derivation.regimes",
     "normalised-stream transport": ("conditional pathwise hypothesis — the engine's clause is stated, not proved; "
                                     "the init ReLU MLP bound is proved on paper at fixed width (stream eps 0; small "
-                                    "eps > 0 with high probability) and width-uniform up to n^o(1) at every stream "
-                                    "eps; the Lean StreamTransport theorems are generic (Doob over intervals, "
-                                    "perturbation expansion, summation by parts, moving frame on an abstract "
-                                    "equivariant block model), not tied to the shipped block; trained and attention "
-                                    "bounds unproved"),
+                                    "eps > 0 with high probability) and is width-uniform up to n^o(1) for "
+                                    "n >= n_0(eps_b), at stream eps 0 and, in the same small-eps range (eps <= eps_0, "
+                                    "conditional on r_0 >= 1 - sqrt(eps)), at eps > 0; numerically useless (w = n - 1 "
+                                    "at every width evaluated); order-one eps is open; the Lean StreamTransport "
+                                    "theorems are generic (Doob over intervals, perturbation expansion, summation by "
+                                    "parts, moving frame on an abstract equivariant block model), not tied to the "
+                                    "shipped block; trained and attention bounds unproved"),
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",

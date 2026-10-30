@@ -309,7 +309,9 @@ change is min(relative, saturated), solved exactly; a normalised residual with i
 depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis (one clause along
 the interpolation, init included): measured exact suffix norms do not grow with L on the full L = 256 grid; at init the
 bound is proved at fixed n with explicit constants (stream ε = 0; the shipped ε = 1e-12 for every L ≥ 16 at n ≥ 32,
-and at n = 16 with window truncation) and width-uniform up to n^o(1) at every stream ε; the trained case is open, its
+and at n = 16 with window truncation) and width-uniform up to n^o(1) for n ≥ n_0(ε_b), at stream ε = 0 and, in the
+same small-ε range (ε ≤ ε_0, conditional on r_0 ≥ 1 − √ε), at ε > 0 (numerically useless: w = n − 1 at every width
+evaluated); the trained case is open, its
 decoupling lemma refuted
 ([log](findings_log.md#2026-10-29--init-transport-constants-are-tight-enough-to-read-width-uniform-at-stream-eps--0-too),
 [log](findings_log.md#2026-10-28--init-transport-is-proved-at-fixed-width-with-explicit-constants-width-uniform-up-to-no1),

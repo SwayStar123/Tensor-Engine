@@ -13,16 +13,18 @@ width. It is a stated hypothesis. Below: what is proved at init, what blocks the
 
 ## The α = ½ rules
 
-- **Exponent check (proof, exponent level).** Init overlap A^L = exp(−Ls²/2 + O(Ls³)) (a0 = 1: 0.597 at L = 4096
+- **Checked at exponent level.** Init overlap A^L = exp(−Ls²/2 + O(Ls³)) (a0 = 1: 0.597 at L = 4096
   against e^−½ = 0.607). With δ_F ~ nη_W per block and a coherent own channel, a bounded, lr-linear stream response
   needs Lc(a0 nη_W + η_a) = Θ(1): the engine's α = ½ rates (η_a ~ L^(α−1), η_W ~ L^(α−1)/n); matched ε is the gradient
-  size c/n of both groups; a0 ~ L^−½ gives Θ(1) own change. Imposed α = 1 reproduces the α = 1 column.
+  size c/n of both groups; a0 ~ L^−½ gives Θ(1) own change. Imposed α = 1 reproduces the α = 1 column;
+  the source's C2, d* and λ bound reproduce.
 - **The external skew-orthogonal Adam theorem** stays unverified. Structured check (measured, seed 0):
   `python -m experiments.normalized_stream_depth --structured` (first Adam direction g/(|g|+ε) by hand, source rates,
   skew-orthogonal blocks through `torch_ops.normalized_residual`, L ∈ {4, 16, 64}, n ∈ {16, 64}, both α, λ = 0.01):
-  max ratios 0.1930 to the source's (11), 0.001897 to (12). Lean parked after three rounds; missing: the
-  parameter-to-block estimate (16) (W = R + ΔW, a = a0 + Δa with ‖ΔW‖_op, ‖Δa‖_∞ ≤ λk_L gives
-  ‖Φ(h) − Qh‖ ≤ C c k_L λ uniformly on the sphere).
+  measured over the source's two bounds on the one-step movement (lower and upper, in units of the base lr), the
+  largest ratios are 0.1930 and 0.001897, so neither is approached. Lean parked after three rounds; missing: the
+  parameter-to-block estimate (W = R + ΔW, a = a0 + Δa with ‖ΔW‖_op, ‖Δa‖_∞ ≤ λk_L gives ‖Φ(h) − Qh‖ ≤ C c k_L λ
+  uniformly on the sphere).
 - **Shipped MLP stack (measured, 3 seeds, n = 64 / 128, L = 16 / 64 / 256; `python -m
   experiments.normalized_stream_depth`).** Own-change slopes −0.49 / −0.50. At base lr 0.5 the movement saturates
   (≈ 0.8 on the unit sphere) and the halving ratio is 1.37–1.60, below the preregistered 1.8; at base lr 0.05 the α = ½
@@ -34,8 +36,9 @@ width. It is a stated hypothesis. Below: what is proved at init, what blocks the
 Shipped α = ½ MLP stack at init, one sample: a = 1, W_a, W_b ~ N(0, 1/n) i.i.d., c = L^−½ < ½, branch-norm ε_b > 0.
 Items 1–3 take stream and embedding renormalisation ε = 0 (states on the radius-√n sphere); "Stream ε > 0" extends
 them. A_j is block j's tangent map, T_{m←l} = A_{m−1}…A_l. The theorem: E sup_{l<m} ‖T_{m←l}‖² is bounded uniformly
-in L at each fixed n ≥ 4, with explicit certified constants, and width-uniform up to an n^o(1) factor at every
-stream ε. Recompute every constant here: `python -m experiments.normalized_stream_constants`.
+in L at each fixed n ≥ 4, with explicit certified constants; it is width-uniform up to n^o(1) for n ≥ n_0(ε_b), at
+stream ε = 0 and, in the same small-ε range (ε ≤ ε_0, conditional on r_0 ≥ 1 − √ε), at ε > 0; numerically useless
+(w = n − 1 at every width evaluated). Recompute every constant: `python -m experiments.normalized_stream_constants`.
 
 ### Moving frame (item 1)
 
@@ -74,18 +77,13 @@ e ⊥ h, c' = c/(1−c), branch output b (|b|² = nβ² ≤ n), g = Db e, a = �
    to its value at −c', so μ_2 and λ are even in c'. W_b → QW_b keeps the law; averaging over Q, over the stabiliser of
    h, or over the reflection S across e^⊥ (negates a, σ, p) gives E[ρ² | β, |g|] = β²/n, E[ρ⁴ | β] = 3β⁴/(n(n+2)),
    Eσ² = Eβ², Eτ² = G_2, E[p² | ρ] = 1/(n−1), and mean 0 for every S-odd term.
-3. *Upper (c' < 1):* μ_2 ≤ 1 + c'²(M_2 + c'M_3 + c'²M_4) with M_2 = G_2(1−1/n) − Eβ²(1−3/n) (exact c'² coefficient),
-   c'M_3 = (Eβ² + G_2)(1 − (1+c')^−4)/n (the only odd term, from N' ≤ (1+c')²),
-   M_4 = 1 + c'² + c'²(2+c'²)(3(G_2+1) + 4(2+c'²)(G_1+1))/(1−c'²)² (n ≥ 4). The even part of W/N' (W = |e + c'g|²)
-   is 1 + c'²(m_2 + c'²(|g|²−β²)β²)/D with m_2 = |g|² − β² − 4ρ(a−ρ), D = N'(c')N'(−c') ≥ (1−c'²)²; the c'⁴
-   remainder c'⁴E[Q/D], Q = (|g|²−β²)(4ρ²−β²−c'²β⁴) + 4ρ(ρ−a)(4ρ²−2β²−c'²β⁴), has E Q ≤ 1 + c'² (item 2) and
-   |1/D − 1| ≤ c'²(2+c'²)/(1−c'²)².
-4. *Lower (c' < 1):* ⟨Re, Ae⟩ = f P_1 + f² P_2, f = N'^−½, P_1 = 1 − p² + c'(a − p⟨d,g⟩),
-   P_2 = (1+c'ρ)(p² + c'p⟨d,g⟩) − c'² q p t, q = √(β²−ρ²), t = ⟨h,g⟩/√n. Its even part is exact; the c'² coefficient
-   (3ρ²−β²)/2 − aρ − σ²/(2n) − στ/n has mean −(½ − 1/n)Eβ², and the remainder T_A + T_B + T_C has T_A ≥
-   −(15/4)c'⁴ρ²β², T_B S-odd (mean 0), the S-even part of T_C ≥ −c'⁴(8+2c'²)p²ρ²/(1−c'²)². So
-   λ ≥ 1 − c'²(Λ_2 + c'²Λ_4), Λ_2 = ½ − 1/n, Λ_4 = 15/(4n) + (8+2c'²)/(n(n−1)(1−c'²)²), free of g (the window never
-   enters λ). The even forms, the decomposition and its pointwise bounds are tested on shipped scalars.
+3. *Upper (c' < 1):* μ_2 ≤ 1 + c'²(M_2 + c'M_3 + c'²M_4), M_2 = G_2(1−1/n) − Eβ²(1−3/n) the exact c'² coefficient,
+   c'M_3 = O(G_2/n) the only odd term, M_4 the c'⁴ remainder bound (n ≥ 4) from the even part of item 1 and item 2's
+   averages (`per_block_bounds`).
+4. *Lower (c' < 1):* the even part of ⟨Re, Ae⟩ is exact; its c'² coefficient has mean −(½ − 1/n)Eβ² and its remainder
+   is bounded pointwise and by S-oddness, so λ ≥ 1 − c'²(Λ_2 + c'²Λ_4), Λ_2 = ½ − 1/n, Λ_4 = O(1/n), free of g (the
+   window never enters λ; `per_block_bounds`, `frame_function_bounds`). The even forms, the decomposition and its
+   pointwise bounds are tested on shipped scalars.
 5. *Moments:* given k active units, R = |relu(W_a h)|² ~ χ²_k, V ~ χ²_n,
    E[|g|² | k,R,V] = (k−1)(n−1)/(n²s²) + ε²(V+k−1)/(n²s⁶), s² = RV/n² + ε (matches shipped samples). Every integrand is
    decreasing in (R, V) times 1 or V, so left-edge Riemann sums with exact χ² cell masses and partial means are upper
@@ -96,13 +94,11 @@ e ⊥ h, c' = c/(1−c), branch output b (|b|² = nβ² ≤ n), g = Db e, a = �
    16 w exp(Lc'²(M_2 + c'M_3 + c'²M_4) + 2Lx/(1−x)), x = c'²(Λ_2 + c'²Λ_4) < 1, Lc'² = (1−c)^−2; w = n − 1
    (Frobenius) or the width-uniform factor below (`width_factor`). Where loose, use (n−1) Σ_{l<m} μ_2^(m−l); the minimum
    is finite for every L ≥ 5 and tends to K_∞ = 16 w e^{M_2 + 2Λ_2}.
-7. *Operator norm (P_op), uniform in n ≥ n_0(ε).* Ã − λI = P(R^T − I)P/√N' + (1/√N' − 1)P + (1−λ)P +
-   c' R^T P_{ĥ'} Db P/√N'; Minkowski over the four terms with ρ = βu, u a uniform sphere coordinate (`sphere_mean`),
-   ‖P(R^T−I)P‖ ≤ c'²/N', |N'−1| ≤ c'(2|u| + c'), |1−λ| ≤ c'²Γ, Γ = max(Λ_2 + c'²Λ_4, (M_2 + c'M_3 + c'²M_4)/2), and
-   E[X²/N'] ≤ H_2 E(1−c'|u|)^−2 for X = ‖Db P_h‖. Db P_h splits into an exact rank-one part
-   (E[· | k,R,V] = ε²(n−1)V/(n²s⁶)) and a product of independent Gaussian blocks G_1 G_2, bounded by conditional
-   Sudakov–Fernique, Poincaré and Gordon (`_product_operator`). So E‖Ã − λI‖² ≤ κ c² λ² (`operator_variance`,
-   `operator_constant`), κ → (n^−½ + √H_2)² as L → ∞, and H_2 ≤ 9 + O(1/n) away from the window.
+7. *Operator norm (P_op), uniform in n ≥ n_0(ε_b).* Minkowski over the four terms of Ã − λI (rotation, radius,
+   mean, branch), the branch Jacobian split into an exact rank-one part and a product of two independent Gaussian
+   blocks bounded by conditional Sudakov–Fernique, Poincaré and Gordon (`operator_variance`, `_product_operator`,
+   `sphere_mean`): E‖Ã − λI‖² ≤ κ c² λ² (`operator_constant`), κ → (n^−½ + √H_2)² as L → ∞, H_2 ≤ 9 + O(1/n) away
+   from the window.
 
 **Window truncation (proof).** B_j = {block j has one active unit, pre-activation < ε_b^{1/4}} is a W_a event,
 flip- and frame-invariant, so conditioning on ∩B_j^c keeps items 1–2; P(B_j) ≤ √(2/π) n 2^−n ε_b^{1/4}, and off B_j
@@ -158,7 +154,8 @@ the pre-normalisation mean square.
 **Theorem (proof).** For n ≥ 4 (n ≥ 5 truncated), L ≥ L_*(n, ε_b), ε ≤ ε_0(n, ε_b) (free of L), conditionally on
 r_0 ≥ 1 − √ε, with G = {η Z*(1+B) ≤ ½}: P(G^c) ≤ C_1 ε² and E[sup_{l<m} ‖T_{m←l}‖²; G] ≤ C_2 =
 256 C_Λ² w μ_0 μ̄^(L−1). So P(sup > t) ≤ C_2/t² + C_1ε² + P(r_0 < 1 − √ε), uniformly in L. For the shipped
-one-sample embedding P(r_0 < 1 − √ε) = O(ε^{n/4}) (`embedding_probability`; 1.6e-48 at n = 16). At ε = 0, G = Ω and
+one-sample embedding P(r_0 < 1 − √ε) = O(ε^{n/4}), so O(ε²) for n ≥ 8 (`embedding_probability`; 1.6e-48 at
+n = 16). At ε = 0, G = Ω and
 this is item 2. Window truncation carries over (B_j is read at d_j, scale-free; every constant changes only through
 `truncated_moments` and (1 − p_w)^−1): P(sup > t) ≤ C_2^trunc/t² + C_1^trunc ε² + L p_w, p_w = 1.95e-7 per block at
 n = 16, 5.9e-12 at n = 32.
@@ -183,7 +180,7 @@ on G^c (needs E|Ãe|⁴ ≤ 1 + O(c'²), bringing in G_4, window ∝ ε_b^{−3/
 
 **Proof, stream ε = 0.** Item 2 needs only E f(0,L)², which the product bound of Huang, Niles-Weed, Tropp and Ward
 (`docs/papers/products_random_matrices.md`, Theorem 5.1, q = 2) gives without the Frobenius factor: with (P_op)
-(E‖Ã − λI‖² ≤ κc²λ², λ^L ≤ e^κ, κ free of L and bounded uniformly in n ≥ n_0(ε)), v = Σσ_i² ≤ κ and
+(E‖Ã − λI‖² ≤ κc²λ², λ^L ≤ e^κ, κ free of L and bounded uniformly in n ≥ n_0(ε_b)), v = Σσ_i² ≤ κ and
 E sup_{l<m} ‖T_{m←l}‖² ≤ 16 max(1, λ^2L) exp(2 max((2v log n)^½, 2v)) = exp(O((κ log n)^½)): subpolynomial in n,
 which is all an exponent sees.
 
@@ -191,10 +188,11 @@ which is all an exponent sees.
 E[‖Ψ_j − λ(r_j)I‖² | F_j] ≤ sup_r E‖Ψ(r) − λ(r)I‖². The same paper's Theorem 7.4 holds under these conditional
 moments (our extension, `docs/papers/products_random_matrices.md` 9b), giving E‖Ψ_(L←0)‖² ≤
 e^((p−1)v)(n−1)^(2/p) μ_0 μ̄^(L−1), v ≤ σ_0² + Lσ², bounded in L. So w = min(n−1, e^(2(2v log n)^½)) in C_2, C_1 and
-the budget: the stream ε > 0 theorem is width-uniform up to n^o(1) as well.
+the budget: the stream ε > 0 theorem (ε ≤ ε_0, r_0 ≥ 1 − √ε) is width-uniform up to n^o(1) for n ≥ n_0(ε_b) as well.
 
 **Numerically useless.** Sampled v at stream ε = 0 (`--init-only`, seeds 0–2) is 13–16 at L = 16 and 10–11 at L = 64
-for n = 16–256 (consistent with an n-uniform κ; 2–2.5× below the proved κ); at stream ε > 0, v = 40 / 26 / 20 at
+for n = 16–256 (consistent with an n-uniform κ; 2–2.5× below the proved κ; centred at the large-n λ(c), so at the
+exact mean v ≤ 2(v_sampled + L(λ − λ(c))²/λ²)); at stream ε > 0, v = 40 / 26 / 20 at
 L = 16 / 64 / 256 (n = 32). The bound beats 16(n−1) only once log n > 8v, so w = n − 1 at every width evaluated. A
 usable constant needs strong convergence to the free multiplicative walk, which no result covers for ReLU factors.
 
@@ -284,7 +282,9 @@ every ΔΩ_j into two O(λ) boundary terms plus a commutator odd in W_b (**Lean*
   | 64 | trained input | −.13 ± .09 | −.49 ± .07 | 3.1 SE |
 
   ReLU patterns and Adam's sign-like step (batch 1: rank-one gradient, whole rows flip) are Hölder-½ in their inputs,
-  so the odd-in-W_b^j centring of the sketch's c O_j term fails; its triangle-inequality sum grows like L^(1/4).
+  so the insertion terms linear in W_b^j (odd in it, hence centred only if the rest were O(c)-coupled to W_b^j) are
+  not centred: their sign average is O(c^(3/2)) per block and its triangle-inequality sum grows like L^(1/4). It is
+  odd in the downstream signs, so it may still cancel.
 - **Norm-based second-order bounds do not close it (analysis; `--second-order`).** With ξ_j the sign of W_b^j and
   X_j the full-interval insertion terms, E‖ΣX_j‖_F² = Σ E‖X_j‖² + Σ_{j≠k} E[D_j D_k ⟨Y_j, Y_k⟩] (Walsh). A threshold
   membership changes on a window as wide as the input change, so ‖D_k Y_j‖ ≈ c^½ ‖Y_j‖ at best and the pair sum is
@@ -404,13 +404,12 @@ m = |λ|·slope·(1 + k|λ| + jλ² + O(|λ|³)), and to first order `m(L)/λ = 
 | j_x, measured | — | −.1±.07 | −.36±.07 | −.63±.05 | — | −.5±.1 | −.56±.09* | −.48±.07 | −.38±.06* | −.34±.07* | −.45±.13* | −.31±.12* |
 | j | −2.281 | −4.558 | −5.845 | −6.124 | −5.290 | −4.200 | −3.490 | −3.061 | −2.805 | −2.643 | −2.537 | −2.466 |
 
-  The evaluator's j_flip and k agree with the recursion at L = 1–128 within 1.2 SE except L = 3 on seeds 0..39 (+2.1,
-  −2.6; a rerun at M = 2e5 gives +0.4, +0.1); L = 2: .10400 ± .00005 against .10397. L ≥ 256 carry an O(1/M) particle
-  bias: at L = 256 the 1/M extrapolation gives .2682 and −.3839 (recursion .2683, −.3839); L = 512, 1024 ran only at
-  M = 1e5 and are not counted (their j_x may be off by about 1%). Dropping the mean-relu term or using first-order
-  input moments is excluded by the evaluator (tested). Measured j_x: `flip_free_remainder(kink_samples(n, L,
-  range(N), [.0025], flips=False), .0025, L)`, width-extrapolated where possible (*: one width, O(1/n) bias); Σz² 7.9
-  on 10 dof. Tests: `test_width_limit_sign_step_matches_the_one_layer_closed_forms`,
+  The evaluator's j_flip and k agree with the recursion at L = 1–256 within about 1 SE (L = 2: .10400 ± .00005
+  against .10397; L = 256 after extrapolating its O(1/M) particle bias); L = 512, 1024 are not counted (one particle
+  count; j_x there may be off by about 1%). Variants of the flip bookkeeping are excluded (tested). Measured j_x:
+  `flip_free_remainder(kink_samples(n, L, range(N), [.0025], flips=False), .0025, L)`, width-extrapolated where
+  possible (*: one width, O(1/n) bias); Σz² 7.9 on 10 dof. Tests:
+  `test_width_limit_sign_step_matches_the_one_layer_closed_forms`,
   `test_flip_curvature_matches_the_exact_in_lr_width_limit`.
 - **Independent kink check with N ≠ 0 (measured).** `sign_step_movements` takes the exact first sign step of an
   n-wide model (equal to `movement_profile` to 1e-10, tested; no code shared with the recursion);
@@ -450,10 +449,8 @@ states 0.185, 0.356, 0.531, 0.718, 0.911 against 0.188, 0.353, 0.523, 0.701, 0.8
 
 - **Preregistered verdict** (fits m∞ + C/√L and a L^b on all depths but the largest, judged at the held-out one, 2000
   seed bootstraps): finite-depth correction at n = 128 (boot 1.000 / 0.000, m∞ .1178) and n = 256 (0.998 / 0.000,
-  m∞ .1168); n = 64 inconclusive (0.692, m∞ .1195). Calibration (`verdict_calibration`, 150 synthetic trials per cell):
-  wrong verdicts 0–5% conditional on one of the two laws; correct firing at 128 seeds 45 / 61 / 81% (n = 64 / 128 /
-  256, finite null); a 1/L truth is called finite in 23% of trials (`inverse_depth_law`). Laws between the two are not
-  excluded.
+  m∞ .1168); n = 64 inconclusive (0.692, m∞ .1195). Calibrated (`verdict_calibration`): wrong verdicts 0–5% if the
+  truth is one of the two laws; laws between them (a 1/L truth is called finite 23% of the time) are not excluded.
 - **Width.** The 256/16 ratios are .790, .796, .787 for n = 64, 128, 256 (theory 0.780); the movement changes by at
   most .006 from n = 64 to 256; n = 256 means sit 0.1–1.1% below n = 128, the sign of the O(1/n) offset.
 - **TP** agrees with the measurements at every depth (|z| ≤ 0.6; calculator seeds shared across depths, so the z are
@@ -552,9 +549,11 @@ the α = 0 positive control); a calibration scale that ignores token structure, 
 3. *Forced trade-off (sketch; engine rows, not independently derived).* With the blocks' own changes coherent, each
    block's own change pre-multiplier is ≤ L^−½, and through the value path and the softmax Jacobian so are own Δprobs
    and Δscores. Nondegenerate scores are then Θ(1) by init (q/k lazy); non-lazy scores are ≲ L^−½, so degenerate.
+   Both corners linearise the learned change: the derived one learns the score map at its own scale, unit gains keep a
+   Θ(1) random pattern that moves Θ(1) with the stream drift.
 4. *Choice.* `non_lazy` fails for the branch interior at both corners, so enforcement falls back to the upstream-first
    order (W_q's lr first, then the gain product): a convention, not a derived priority. `desiderata=("nondegenerate",)`
-   alone attains the unit-gain corner.
+   alone attains the unit-gain corner (findings 2026-10-26).
 
 **Measured** (`python -m experiments.half_depth_scores`; d_model 64, T 8, base lr 0.01, seeds 0–2, seed sd ≤ 13%; L =
 4 / 16 / 64 / 256; derived corner | unit gains):
@@ -567,6 +566,7 @@ the α = 0 positive control); a calibration scale that ignores token structure, 
 | own Δprobs − J Δscores, relative | .30, .15, .076, .037 | .42, .21, .12, .061 |
 | drift Δprobs (step-0 q/k params rerun − init) | .060, .030, .016, .0078 | .11, .11, .12, .12 |
 
-Own Δscores and Δprobs halve per 4× depth at both corners (the L^−½ reading rests on that, not a fit) and are linear
-for L ≥ 64; the drift separates the corners. At L = 256 the score RMS grows 1.49× in 3 steps against 1.06× for the
-gain product: q̂·k̂ alignment, inside item 2's bound (~3× slack; not a tightness test).
+Init deviation is within ~15% of its null at both corners. Own Δscores and Δprobs halve per 4× depth at both corners
+(the L^−½ reading rests on that, not a fit) and are linear for L ≥ 64; the drift separates the corners. At L = 256
+the score RMS grows 1.49× in 3 steps against 1.06× for the gain product: q̂·k̂ alignment, inside item 2's bound (~3×
+slack; not a tightness test).

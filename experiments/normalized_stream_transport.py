@@ -876,7 +876,8 @@ def main():
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--base-lrs", type=float, nargs="+", default=[0.05, 0.5])
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--insertion", action="store_true", help="the weighted-insertion statistics instead")
+    modes.add_argument("--insertion", action="store_true",
+                       help="the insertion-series statistics (trained transport) instead")
     modes.add_argument("--series", action="store_true",
                        help="the trained B_1..B_order and the product norm over --series-steps steps")
     modes.add_argument("--init-only", action="store_true",
@@ -884,7 +885,7 @@ def main():
     modes.add_argument("--suffixes", action="store_true",
                        help="init endpoint and max over suffixes ||T_(L<-l)|| (not all intervals) vs the ginibre null")
     modes.add_argument("--per-block", action="store_true",
-                       help="measured per-block moments of the init-suffix theorem against their proved bounds")
+                       help="measured per-block moments (init transport item 3) against their proved bounds")
     modes.add_argument("--operator", action="store_true",
                        help="E||Ã - lambda I||^2/c'^2 per block (P_op) on shipped init stacks")
     modes.add_argument("--stream-eps", type=float, nargs="+",
