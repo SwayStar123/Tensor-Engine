@@ -2,7 +2,7 @@
    of `General/X/MlpT.lean` (`t_pivots`): the first forward use fI 0 and the first transposed use bI 0 are
    first-of-class pivots (`GenX.pivot_first_ne`); from step 1 on they are later-use pivots (`pivot_ne_of_dep`). -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Proofs.Programs.Adam.Consistent
+import TensorEngine.Proofs.Programs.Adam.Exist
 import TensorEngine.Proofs.Programs.Adam.Exec
 import TensorEngine.Proofs.Programs.General.Algebra
 
@@ -203,7 +203,7 @@ lemma piv_ema_split (β : ℝ) {t : ℕ} (g : Fin (t + 1) → ℝ) :
     show ∀ r : ℕ, t + 1 - 1 - r = t - r from fun r => by omega]
 
 /-- For 0 ≤ β₁ < 1 (and Reg), Adam's update of a history differs when the newest entry a ≠ 0 is replaced by −a. -/
-lemma piv_adS_flip {c : Cfg} (hc : Reg c) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) {t : ℕ} (g : Fin (t + 1) → ℝ)
+lemma piv_adS_flip {c : Cfg} (hc : RegA c) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) {t : ℕ} (g : Fin (t + 1) → ℝ)
     {a : ℝ} (ha : a ≠ 0) :
     adS c (fun r => if (r : ℕ) = t then a else g r) ≠ adS c (fun r => if (r : ℕ) = t then -a else g r) := by
   unfold adS Training.adamUpd
@@ -350,7 +350,7 @@ theorem piv_all : ∀ t < T, pPiv c T Fs Gs (fI t) ∧ pPiv c T Fs Gs (bI t) := 
             funext fun r => by split_ifs <;> ring
           rw [e1, e2] at h4
           exact h4
-        exact piv_adS_flip hc hβ0 hβ1 (fun r : Fin (t' + 1) =>
+        exact piv_adS_flip hc.regA hβ0 hβ1 (fun r : Fin (t' + 1) =>
           d1 c r0 (idealZ c Fs Gs r0 mo) r * c.dact (h1 c r0 (idealZ c Fs Gs r0 mo) r)) hDh h3
   refine ⟨hF', ?_⟩
   -- the transposed use
@@ -368,7 +368,7 @@ theorem piv_all : ∀ t < T, pPiv c T Fs Gs (fI t) ∧ pPiv c T Fs Gs (bI t) := 
     intro s hs hcl
     have hcs := piv_cls_bI T (hs.trans hBK) hcl
     unfold fI bI at *; omega
-  obtain ⟨B, hB0, hB⟩ := Uf_bound hc t
+  obtain ⟨B, hB0, hB⟩ := Uf_bound hc.regA t
   set u := bI t with hu
   set mo := pMom c T Fs Gs u
   set R : ℝ := 1 + |c.η| * B with hR
@@ -429,6 +429,7 @@ theorem pivot_bI_star {c : Cfg} (hc : Reg c) {T : ℕ} (hη : c.η ≠ 0) (hinj 
     ∀ t < T, cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T))
       (bI t) (GenX.thetaStarG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T))
         (idealPsi c (Fstar c T) (Gstar c T)) (K T) (bI t))) (bI t) (bI t) ≠ 0 :=
-  fun t ht => pivot_bI hc (outerPL_star T hc).1 (outerPL_star T hc).2 hη hinj hdact hdact2 hdl hβ0 hβ1 t ht
+  have hO := outerPL_star hc.regA (NonSmooth.lipWF_fnE hc.dact).wf (fun _ => rfl) T
+  fun t ht => pivot_bI hc hO.1 hO.2 hη hinj hdact hdact2 hdl hβ0 hβ1 t ht
 
 end TensorEngine.Programs.AdamMlp

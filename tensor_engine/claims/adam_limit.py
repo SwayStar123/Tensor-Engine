@@ -113,58 +113,32 @@ ADAM_OUTER_CONSISTENT = Claim(
     name="adam_outer_consistent",
     used_by=("the limit outer functions of `adam_mlp_t_steps_limit` exist (the ideal program is well defined); "
              "non-vacuity of its hypotheses on Fs, Gs"),
-    statement=("For every configuration with act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, ε > 0 "
-               "(`AdamMlp.Reg`), and every T, the pair of limit outer functions (`Fstar`, `Gstar`, defined by "
-               "recursion over the events, `recPair`) is Lipschitz (`OuterPL`) and CONSISTENT (`Consistent`): "
+    statement=("For every configuration with act and ℓ' Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamMlp.RegA`) and act' a "
+               "well-formed piecewise expression e (`NonSmooth.PExpr`: pseudo-Lipschitz functions and unit steps, so "
+               "act' may jump, e.g. relu' = step(var 0); a Lipschitz act' is `fnE act' (var 0)`), and every T, the pair "
+               "of limit outer functions (`Fstar`, `Gstar`, defined by recursion over the events, `recPair`) is "
+               "Lipschitz (`OuterPL`) and CONSISTENT (`Consistent`): "
                "Fs_t(a) = E[Uf_t(a ⊙ X1_(<t)) X1_t] and Gs_t(b) = E[Uf_t(Δ_(<t) ⊙ b) Δ_t] (`Outer.outerLim` of the "
                "Adam outer forms QF, QG, Uf_t(p) = Σ_(s<t) adS(p_0..p_s)), where (X1_r, Δ_r) = (x1_r, δh2_r) of the "
                "limit row (`uStar`, `zStar`) of the ideal program built from the same pair: the NETSOR⊤+ program "
                "(`idealPhi`, `idealPsi`, `GenX.xM`) in which every outer average of `adam_mlp_t_steps_executed` is "
                "replaced by Fs_t / Gs_t of the row, and whose limit is the master theorem's row map "
                "(`GenX.zG … thetaStarG`). Well-founded because the limit law of the instructions an event reads "
-               "depends only on the earlier outer functions (`GenX.thetaStarG_congr`, `GenX.zG_lt_congr`)."),
+               "depends only on the earlier outer functions (`GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). Lipschitz "
+               "with act and act' unbounded or discontinuous: the rows x1_r, δh2_r are piecewise expressions of the "
+               "limit row map (no atom condition), measurable with polynomial growth (`NonSmooth.ProgWF.pb_row`), hence "
+               "square integrable, so the limit of an outer average of the Adam form is Lipschitz in the outer row "
+               "(`Outer.outerLim_pl`)."),
     terms=(),
     lean_identity="""
-∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
+∀ (c : Programs.AdamMlp.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c → e.WF →
+  (∀ x, e.eval ![x] = c.dact x) →
   Programs.AdamMlp.OuterPL (Programs.AdamMlp.Fstar c T) ∧ Programs.AdamMlp.OuterPL (Programs.AdamMlp.Gstar c T) ∧
     Programs.AdamMlp.Consistent c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T)
 """,
 )
 
-ADAM_MLP_T_STEPS_LIMIT = Claim(
-    name="adam_mlp_t_steps_limit",
-    used_by=("validation (tests/test_claims_adam_limit.py): the infinite-width limit of T executed μP Adam steps "
-             "(entrywise, with ε) of an MLP with an n x n hidden matrix exists and is the ideal NETSOR⊤+ program's "
-             "limit (Tensor Programs IVb): under the engine's μP Adam rules the training dynamics of a hidden matrix "
-             "trained by Adam have a finite, width-independent limit (O(1)); that the limit moves (Θ(1) feature "
-             "learning) is checked numerically, not proved"),
-    statement=(_NET + " Hypotheses: act, act', ℓ' Lipschitz; act and act' bounded (tanh with the logistic loss); "
-               "0 < β₂ < 1; ε > 0 (`AdamMlp.Reg`). NO pivot or rank condition (zero limit pivots, e.g. of the "
-               "transposed uses when the limit backward signals are dependent, are allowed). Then (1) the executed "
-               "output on x0 after t ≤ T steps converges in probability to E[v*_t act(h2*_t)] over the limit rows "
-               "(`uStar`, `zStar` of the ideal program; ξ ~ N(0, I_K)); (2) "
-               "every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of the executed NETWORK's trained quantities "
-               "q ∈ {h1_t = netH1, act(h1_t), h2_t = netH2, v_t, δh2_t = netDelta2 : t ≤ T} after t executed steps "
-               "(`netQ`, equal to the rows of `Xexec` by `adam_mlp_t_steps_executed`) converges in probability to "
-               "E f(q(limit row)) (`trainQ` on the limit rows), e.g. the first-layer feature change ms(h1_t − h1_0) "
-               "and the hidden one. Proof: the executed program "
-               "(`adam_mlp_t_steps_executed`) is compared with the FROZEN ideal program, whose inputs read the "
-               "limit moments m* in place of their own (`GenX.phiFrozen`): it is moment-free, hence rank stable "
-               "(`GenX.rankStableG_of_momentFree`) and obeys the master theorem with no pivot hypothesis "
-               "(`GenX.good_frozen_of_jointPL`), with the limit rows of the moment program "
-               "(`GenX.thetaStar_frozen`). Both run on the same matrices; by induction over the instructions every "
-               "input difference is small in mean square (`Stab.gvars_msClose'`, operator norm "
-               "of the Gaussian matrices ≤ 8): row functions are Lipschitz compositions, products of a bounded "
-               "factor with one whose ideal version has a bounded fourth moment, the random scalars ℓ'(f_t) "
-               "converging to ℓ'(m*_(oI t)) (the executed output converges to m* by induction, `mStar_oI`), and "
-               "each outer average is close to the same average over the ideal rows (deterministic bound with mean "
-               "squares only) which is close to its limit Fs_t / Gs_t of the row (`Outer.outer_lln`). No hypothesis on β₁; "
-               "ε → 0 (pure sign) is excluded (ε > 0 makes Adam's update Lipschitz in the gradient history). Not "
-               "covered: test functions of degree > 1 (`adam_net_avg_degree`)."),
-    terms=(),
-    lean_identity="""
-∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
-  (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+_LIMIT = """  (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamMlp.K T + 1) n {Ws | ε ≤ |Programs.GenX.netOut c.act
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).W
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).U
@@ -183,7 +157,73 @@ ADAM_MLP_T_STEPS_LIMIT = Claim(
             (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)
             (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ))
           ∂(Programs.stdPi (Programs.AdamMlp.K T))|}) Filter.atTop (nhds 0))
-""",
+"""
+
+_PROOF = ("Proof: the executed program (`adam_mlp_t_steps_executed`) is compared with the FROZEN ideal program, whose "
+          "inputs read the limit moments m* in place of their own (`GenX.phiFrozen`): with act' = e it is a program "
+          "with piecewise nonlinearities, moment-free, whose kinks are the kinks of e along h1*_r, h2*_r "
+          "(`AdamMlp.kinksBelow_top`), so by the piecewise master theorem its rows obey the LLN for every row "
+          "functional that is piecewise at the limit point, with NO pivot hypothesis "
+          "(`NonSmooth.frozen_rows_lln_pw`, from `NonSmooth.lln_frozen_expr`), with the limit rows of the moment "
+          "program (`GenX.thetaStar_frozen`). Both run on the same matrices; by induction over the instructions every "
+          "input difference is small in mean square (`Stab.gvars_msClose'`, operator norm of the Gaussian matrices "
+          "≤ 8, `GenX.rows_close`): row functions are Lipschitz compositions; act' of a close pre-activation is close "
+          "(`NonSmooth.rowClose_expr`: through each unit step of e by the tent bound ms(heav X − heav X') ≤ "
+          "avg tent_δ(X') + ms(X − X')/δ², small because the limit has no atom at the kink, `GenX.RowsLLN.rowClose_heav`); "
+          "products of a bounded factor (act') with one whose ideal version has a bounded fourth moment; the output "
+          "event is an average of a product of two unbounded close factors (`GenX.RowsLLN.avg_mul_close`); the random "
+          "scalars ℓ'(f_t) converge to ℓ'(m*_(oI t)) (`mStar_oI`); each outer average is close to the same average "
+          "over the ideal rows (mean squares only) which is close to its limit Fs_t / Gs_t of the row "
+          "(`Outer.outer_lln`, with the rows square integrable). No hypothesis on β₁; ε → 0 (pure sign) is excluded "
+          "(ε > 0 makes Adam's update Lipschitz in the gradient history). Not covered: test functions of degree > 1 "
+          "(`adam_net_avg_degree`).")
+
+_CONCL = ("Then (1) the executed output on x0 after t ≤ T steps converges in probability to E[v*_t act(h2*_t)] over "
+          "the limit rows (`uStar`, `zStar` of the ideal program of the constructed pair (`Fstar`, `Gstar`, "
+          "`adam_outer_consistent`); ξ ~ N(0, I_K)); (2) every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of "
+          "the executed NETWORK's trained quantities q ∈ {h1_t = netH1, act(h1_t), h2_t = netH2, v_t, δh2_t = "
+          "netDelta2 : t ≤ T} after t executed steps (`netQ`, equal to the rows of `Xexec` by "
+          "`adam_mlp_t_steps_executed`) converges in probability to E f(q(limit row)) (`trainQ` on the limit rows), "
+          "e.g. the first-layer feature change ms(h1_t − h1_0) and the hidden one. ")
+
+ADAM_MLP_PW_LIMIT = Claim(
+    name="adam_mlp_pw_limit",
+    used_by=("the act-generic Adam limit: `adam_mlp_t_steps_limit` (Lipschitz act') and the relu limits "
+             "(`adam_relu_t_steps_limit`, act' = relu' = step(var 0)) are its instances; the seam the batch and "
+             "RMS-normalised relu Adam limits reuse (`GenX.RowsLLN`, `NonSmooth.frozen_rows_lln_pw`)"),
+    statement=(_NET + " Hypotheses: act and ℓ' Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamMlp.RegA`); act' bounded and equal "
+               "to e, a piecewise expression whose function nodes are Lipschitz (`NonSmooth.PExpr.LipWF`: Lipschitz "
+               "maps and unit steps 1[κ > 0], relu'(0) = 0 as torch); NO ATOM of e along the limit pre-activations it "
+               "is applied to (`AdamMlp.KinkFree`: every step of e has P(κ(h1*_r) = 0) = 0 for r < T and "
+               "P(κ(h2*_t) = 0) = 0 for t ≤ T under the limit law). act need not be bounded. NO pivot or rank "
+               "condition. The no-atom hypothesis is needed for the conclusion, not only for the proof: on an atom of "
+               "h2* at a kink, where the executed h2 fluctuates by O(n^-1/2), act'(h2) has no row-wise limit. "
+               + _CONCL + _PROOF),
+    terms=(),
+    lean_identity="""
+∀ (c : Programs.AdamMlp.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c →
+  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) →
+  Programs.AdamMlp.KinkFree c T e (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) →
+""" + _LIMIT,
+)
+
+ADAM_MLP_T_STEPS_LIMIT = Claim(
+    name="adam_mlp_t_steps_limit",
+    used_by=("validation (tests/test_claims_adam_limit.py): the infinite-width limit of T executed μP Adam steps "
+             "(entrywise, with ε) of an MLP with an n x n hidden matrix exists and is the ideal NETSOR⊤+ program's "
+             "limit (Tensor Programs IVb): under the engine's μP Adam rules the training dynamics of a hidden matrix "
+             "trained by Adam have a finite, width-independent limit (O(1)); that the limit moves (Θ(1) feature "
+             "learning) is checked numerically, not proved"),
+    statement=(_NET + " Hypotheses: act, act', ℓ' Lipschitz; act' bounded; 0 < β₂ < 1; ε > 0 (`AdamMlp.RegA`). act "
+               "need not be bounded (tanh, GELU, SiLU, softplus with the logistic loss). NO pivot or rank condition "
+               "(zero limit pivots, e.g. of the transposed uses when the limit backward signals are dependent, are "
+               "allowed). The instance of `adam_mlp_pw_limit` with the step-free expression e = `fnE act' (var 0)`, "
+               "which has no kink. " + _CONCL + _PROOF),
+    terms=(),
+    lean_identity="""
+∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.RegA c → (∃ B, ∀ x, |c.dact x| ≤ B) →
+  Programs.GenX.Lip c.dact →
+""" + _LIMIT,
 )
 
 PIVOT = """Programs.cholRec (Programs.cls (Programs.AdamMlp.aMat T) Programs.AdamMlp.aTr)
@@ -234,6 +274,6 @@ ADAM_MLP_TANH_LOGISTIC = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (ADAM_MAP_BOUNDED_LIPSCHITZ, ADAM_MLP_T_STEPS_EXECUTED, ADAM_OUTER_CONSISTENT,
-                             ADAM_MLP_T_STEPS_LIMIT, ADAM_TRANSPOSED_PIVOTS, ADAM_MLP_TANH_LOGISTIC)
+                             ADAM_MLP_PW_LIMIT, ADAM_MLP_T_STEPS_LIMIT, ADAM_TRANSPOSED_PIVOTS, ADAM_MLP_TANH_LOGISTIC)
 
 __all__ = claim_exports(globals())

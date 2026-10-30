@@ -6,7 +6,6 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.Pivots
-import TensorEngine.Proofs.Programs.General.X.MlpT
 
 open MeasureTheory Finset
 

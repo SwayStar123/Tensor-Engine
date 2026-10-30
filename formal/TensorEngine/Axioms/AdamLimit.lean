@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms adam_map_bounded_lipschitz_identity_holds
 #print axioms adam_mlp_t_steps_executed_identity_holds
 #print axioms adam_outer_consistent_identity_holds
+#print axioms adam_mlp_pw_limit_identity_holds
 #print axioms adam_mlp_t_steps_limit_identity_holds
 #print axioms adam_transposed_pivots_identity_holds
 #print axioms adam_mlp_tanh_logistic_identity_holds

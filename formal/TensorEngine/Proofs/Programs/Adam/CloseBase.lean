@@ -2,12 +2,13 @@
    `GenX.FrozenClose`).
 
    On the same matrices, a row functional q is close (`CQ q`) when its values on the executed rows and on the frozen
-   ideal rows are close in mean square (`GenX.RowClose`). The ideal rows obey the LLN for row functionals
-   (`rowsLLN`). The outer events are close (`close_fwd_event`, `close_bwd_event`) once the row coordinates they read
-   are (`GenX.RowsLLN.outer_close`; the ideal event is the limit of the outer average by consistency). -/
+   ideal rows are close in mean square (`GenX.RowClose`). The ideal rows obey the LLN for piecewise row functionals
+   (`rowsLLN`). act' of a close pre-activation is close when act' has no atom along its limit (`CQ_dact`, from
+   `NonSmooth.rowClose_expr`). The outer events are close (`close_fwd_event`, `close_bwd_event`) once the row
+   coordinates they read are (`GenX.RowsLLN.outer_close`; the ideal event is the limit of the outer average by
+   consistency). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Adam.IdealProg
-import TensorEngine.Proofs.Programs.Degenerate.FrozenClose
+import TensorEngine.Proofs.Programs.Adam.IdealPW
 import TensorEngine.Proofs.Programs.Adam.OuterClose
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
@@ -18,7 +19,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.AdamMlp
 
-open Stab GenX Limits InProb
+open Stab GenX GenX.NonSmooth Limits InProb
 
 variable (c : Cfg) (T : ℕ) (Fs Gs : OuterFns)
 
@@ -99,56 +100,39 @@ lemma idZ_bwd (hcons : Consistent c T Fs Gs) {n : ℕ} (Ws : Idx (K T + 1) n →
   unfold Gform
   exact outerLim_congrG _ fun s => by rw [embB_iB, rowG_iB]
 
-/-! ### Row functionals pseudo-Lipschitz through the events and the control of the ideal side -/
+/-! ### The control of the ideal side -/
 
 section Ideal
 
-variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs)
-
-lemma genPL_h1 (hc : Reg c) (t : ℕ) : GenPL fun u z => h1 c u z t := fun _ _ _ hU hZ =>
-  plx_h1 hc hU (E := 3 * t) (fun e _ => hZ e) t le_rfl
-lemma genPL_x1 (hc : Reg c) (t : ℕ) : GenPL fun u z => x1 c u z t := fun _ _ _ hU hZ =>
-  plx_x1 hc hU (E := 3 * t) (fun e _ => hZ e) le_rfl
-lemma genPL_h2 (hc : Reg c) (t : ℕ) : GenPL fun u z => h2 c u z t := fun _ _ _ hU hZ =>
-  plx_h2 hc hU (E := 3 * t + 1) (fun e _ => hZ e) (by omega)
-lemma genPL_vv (hc : Reg c) (t : ℕ) : GenPL fun u z => vv c u z t := fun _ _ _ hU hZ =>
-  plx_vv hc hU (E := 3 * t) (fun e _ => hZ e) le_rfl
-lemma genPL_dd (hc : Reg c) (t : ℕ) : GenPL fun u z => dd c u z t := fun _ _ _ hU hZ =>
-  plx_dd hc hU (E := 3 * t + 2) (fun e _ => hZ e) (by omega)
-lemma genPL_d1 (hc : Reg c) (t : ℕ) : GenPL fun u z => d1 c u z t := fun _ _ _ hU hZ =>
-  plx_d1 hc hU (E := 3 * t + 3) (fun e _ => hZ e) (by omega)
-lemma genPL_gV (hc : Reg c) (t : ℕ) : GenPL fun u z => gV c u z t := fun _ _ _ hU hZ =>
-  plx_gV hc hU (E := 3 * t + 2) (fun e _ => hZ e) (by omega)
-lemma genPL_rowF (hc : Reg c) (t : ℕ) (d : Fin (t + t + 1)) : GenPL fun u z => rowF c t u z d :=
-  fun _ _ _ hU hZ => plx_rowF hc hU hZ t d
-lemma genPL_rowG (hc : Reg c) (t : ℕ) (d : Fin (t + t + 1)) : GenPL fun u z => rowG c t u z d :=
-  fun _ _ _ hU hZ => plx_rowG hc hU hZ t d
-
-/-- The ideal rows obey the LLN for row functionals. -/
-lemma rowsLLN (hc : Reg c) (T : ℕ) (hF : OuterPL Fs) (hG : OuterPL Gs) :
-    RowsLLN (fun _ Ws => idA c T Fs Gs Ws) (fun _ Ws => idZ c T Fs Gs Ws) (uStar c T Fs Gs) (zStar c T Fs Gs) :=
-  ⟨ideal_rows_lln hc T hF hG, plx_uStar hc T hF hG, plx_zStar hc T hF hG⟩
-
-include hc hF hG
+variable {e : NonSmooth.PExpr 1} (H : PwHyp c T e Fs Gs)
+include H
 
 /-- The ideal output moment converges to its limit E[v*_t act(h2*_t)]. -/
-lemma fI_lim (t : ℕ) : ToConst (outI c T Fs Gs t)
+lemma fI_lim {t : ℕ} (ht : t ≤ T) : ToConst (outI c T Fs Gs t)
     (∫ ξ, vv c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t)
       ∂(stdPi (K T))) :=
-  (rowsLLN hc T hF hG).toConst_avg (genPL_mul (genPL_vv hc t) (genPL_comp (genPL_h2 hc t) hc.act))
+  (rowsLLN H).toConst_avg ((genPW_vv H ht).mul ((genPW_h2 H ht).fn H.hc.act))
+
+/-- **act' of a close functional is close** when act' has no atom along its limit. -/
+lemma CQ_dact {q : RowFn} (hq : CQ c T Fs Gs q) (hqP : GenPW c T Fs Gs q)
+    (hk : e.NoKinkAtom (stdPi (K T)) fun ξ => ![q (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ)]) :
+    CQ c T Fs Gs fun u z => c.dact (q u z) := by
+  have h := rowClose_expr H.prog (idealZ c Fs Gs) hq hqP H.he hk
+  simp only [H.hde] at h
+  exact h
 
 /-! ### The outer events -/
 
-lemma close_fwd_event (hcons : Consistent c T Fs Gs) (t : ℕ)
+lemma close_fwd_event (hcons : Consistent c T Fs Gs) {t : ℕ} (ht : t ≤ T)
     (hR : ∀ d : Fin (t + t + 1), CQ c T Fs Gs fun u z => rowF c t u z d) : CQ c T Fs Gs fun _ z => z (3 * t) :=
-  (rowsLLN hc T hF hG).outer_close (genPL_rowF hc t) hR (QF_lipT hc t) (regular_QF hc t) (fun _ Ws i => aZ_fwd' Ws i t)
-    fun _ Ws i => idZ_fwd hcons Ws i t
+  (rowsLLN H).outer_close (genPW_rowF H ht) hR (QF_lipT H.hc t) (regular_QF H.hc t)
+    (fun _ Ws i => aZ_fwd' Ws i t) fun _ Ws i => idZ_fwd hcons Ws i t
 
-lemma close_bwd_event (hcons : Consistent c T Fs Gs) (t : ℕ)
+lemma close_bwd_event (hcons : Consistent c T Fs Gs) {t : ℕ} (ht : t ≤ T)
     (hR : ∀ d : Fin (t + t + 1), CQ c T Fs Gs fun u z => rowG c t u z d) :
     CQ c T Fs Gs fun _ z => z (3 * t + 2) :=
-  (rowsLLN hc T hF hG).outer_close (genPL_rowG hc t) hR (QG_lipT hc t) (regular_QG hc t) (fun _ Ws i => aZ_bwd' Ws i t)
-    fun _ Ws i => idZ_bwd hcons Ws i t
+  (rowsLLN H).outer_close (genPW_rowG H ht) hR (QG_lipT H.hc t) (regular_QG H.hc t)
+    (fun _ Ws i => aZ_bwd' Ws i t) fun _ Ws i => idZ_bwd hcons Ws i t
 
 end Ideal
 

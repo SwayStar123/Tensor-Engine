@@ -24,8 +24,18 @@ section Limit
 variable {c : AdamMlp.Cfg} (hc : AdamMlp.Reg c) (T : ℕ) {Fs Gs : AdamMlp.OuterFns} (hF : AdamMlp.OuterPL Fs)
   (hG : AdamMlp.OuterPL Gs)
 
-include hc hF hG
+include hc
 
+/-- The trained quantities are pseudo-Lipschitz through the events. -/
+lemma genPL_trainQ (k : Fin 5) (t : ℕ) : GenX.GenPL (AdamMlp.trainQ c k t) := by
+  fin_cases k
+  · exact fun _ _ _ hU hZ => AdamMlp.plx_h1 hc hU (E := 3 * t) (fun e _ => hZ e) t le_rfl
+  · exact fun _ _ _ hU hZ => AdamMlp.plx_x1 hc hU (E := 3 * t) (fun e _ => hZ e) le_rfl
+  · exact fun _ _ _ hU hZ => AdamMlp.plx_h2 hc hU (E := 3 * t + 1) (fun e _ => hZ e) (by omega)
+  · exact fun _ _ _ hU hZ => AdamMlp.plx_vv hc hU (E := 3 * t) (fun e _ => hZ e) le_rfl
+  · exact fun _ _ _ hU hZ => AdamMlp.plx_dd hc hU (E := 3 * t + 2) (fun e _ => hZ e) (by omega)
+
+include hF hG in
 /-- A row functional that is pseudo-Lipschitz through the events is a pseudo-Lipschitz function of the Gaussian row
     ξ at the limit rows (`uStar`, `zStar`). -/
 lemma limit_row_pl (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenX.GenPL q) :
@@ -50,17 +60,16 @@ theorem adam_net_avg_degree {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀
           (AdamMlp.uStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)
           (AdamMlp.zStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ))
       ↔ TailUI (p + 1) (fun n Ws i d => AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i) := by
-  have hF := (AdamMlp.outerPL_star T hc).1
-  have hG := (AdamMlp.outerPL_star T hc).2
+  have hO := AdamMlp.outerPL_star hc.regA (GenX.NonSmooth.lipWF_fnE hc.dact).wf (fun _ => rfl) T
   have hZ : ∀ d, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => AdamMlp.trainQ c (sel d).1 (sel d).2
       (AdamMlp.uStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)
       (AdamMlp.zStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)) L p := fun d =>
-    limit_row_pl hc T hF hG _ (AdamMlp.genPL_trainQ hc _ _)
+    limit_row_pl hc T hO.1 hO.2 _ (genPL_trainQ hc _ _)
   have h1 : ConvDeg 1 (fun n Ws i d => AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i)
       (fun ξ d => AdamMlp.trainQ c (sel d).1 (sel d).2
         (AdamMlp.uStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)
         (AdamMlp.zStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)) :=
-    fun f L hf ε hε => AdamMlp.adam_net_avg_limit hc sel hsel hf ε hε
+    fun f L hf ε hε => AdamMlp.adam_net_avg_limit hc.regA hc.dactB hc.dact sel hsel hf ε hε
   exact ⟨fun h => tailUI_of_convDeg hZ p h, fun h => convDeg_of_tailUI hZ h1 p h⟩
 
 end Net

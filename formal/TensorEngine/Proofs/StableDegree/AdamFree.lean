@@ -174,7 +174,7 @@ lemma adam_dl_eventual_bound (hc : AdamMlp.Reg c) (ht : t ≤ T) :
       {Ws | C < |c.dl (GenX.netOut c.act (AdamMlp.run c (AdamMlp.init c T Ws) t).W
         (AdamMlp.run c (AdamMlp.init c T Ws) t).U (AdamMlp.run c (AdamMlp.init c T Ws) t).v AdamMlp.x0)|})
       atTop (𝓝 0) :=
-  eventual_bound_of_toConst_lip (AdamMlp.adam_out_limit hc ht) hc.dl
+  eventual_bound_of_toConst_lip (AdamMlp.adam_out_limit hc.regA hc.dactB hc.dact ht) hc.dl
 
 end LossScalar
 

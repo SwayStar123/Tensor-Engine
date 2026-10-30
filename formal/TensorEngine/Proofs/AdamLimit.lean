@@ -6,9 +6,10 @@
    `AdamMap` (adS bounded and Lipschitz), `IdealPL` (pseudo-Lipschitz calculus; the ideal program is NETSOR⊤+),
    `Prob` / `VecClose` / `OuterClose` (convergence in probability, mean-square closeness, outer averages),
    `ThetaCongr` / `OuterDefs` / `Consistent` (the limit outer functions),
-   `IdealProg` (the frozen ideal program at width n, LLN for its rows with no rank hypothesis), `CloseBase` /
-   `CloseInd` (executed vs ideal: induction over the steps), `Limit` (the limit theorems), `Pivots` (the transposed
-   pivots are nonzero), `TanhAdam` (tanh with the logistic loss). -/
+   `IdealProg` (the frozen ideal program at width n), `RowPW` / `IdealPW` (act' a piecewise expression: the frozen
+   ideal program is piecewise and its rows obey the LLN with no pivot hypothesis), `Exist` (the constructed pair is
+   Lipschitz), `CloseBase` / `CloseInd` (executed vs ideal: induction over the steps), `Limit` (the limit theorems),
+   `Pivots` (the transposed pivots are nonzero), `TanhAdam` (tanh with the logistic loss). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamLimit
 import TensorEngine.Proofs.Programs.Adam.TanhAdam
@@ -28,14 +29,19 @@ theorem adam_mlp_t_steps_executed_identity_holds : adam_mlp_t_steps_executed_ide
   exact Programs.AdamMlp.run_identity (c := c) (T := T) (Ws := Ws) ht
 
 theorem adam_outer_consistent_identity_holds : adam_outer_consistent_identity := by
-  intro c T hc
-  exact ⟨(Programs.AdamMlp.outerPL_star T hc).1, (Programs.AdamMlp.outerPL_star T hc).2,
+  intro c T e hc he hde
+  exact ⟨(Programs.AdamMlp.outerPL_star hc he hde T).1, (Programs.AdamMlp.outerPL_star hc he hde T).2,
     Programs.AdamMlp.consistent_star c T⟩
 
+theorem adam_mlp_pw_limit_identity_holds : adam_mlp_pw_limit_identity := by
+  intro c T e hc hb he hde hk
+  exact ⟨fun t ht ε hε => Programs.AdamMlp.adam_pw_out_limit hc hb he hde hk ht ε hε,
+    fun sel hsel f L hf ε hε => Programs.AdamMlp.adam_pw_net_avg_limit hc hb he hde hk sel hsel hf ε hε⟩
+
 theorem adam_mlp_t_steps_limit_identity_holds : adam_mlp_t_steps_limit_identity := by
-  intro c T hc
-  exact ⟨fun t ht ε hε => Programs.AdamMlp.adam_out_limit hc ht ε hε,
-    fun sel hsel f L hf ε hε => Programs.AdamMlp.adam_net_avg_limit hc sel hsel hf ε hε⟩
+  intro c T hc hb hd
+  exact ⟨fun t ht ε hε => Programs.AdamMlp.adam_out_limit hc hb hd ht ε hε,
+    fun sel hsel f L hf ε hε => Programs.AdamMlp.adam_net_avg_limit hc hb hd sel hsel hf ε hε⟩
 
 theorem adam_transposed_pivots_identity_holds : adam_transposed_pivots_identity := by
   intro c T hc hη hinj hd hd2 hdl hb0 hb1

@@ -19,9 +19,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "StableDegree"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Adam.Limit",
-                                 "TensorEngine.Proofs.Programs.General.X.MlpTDefs",
-                                 "TensorEngine.Proofs.StableDegree.Defs")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Adam.Limit", "TensorEngine.Proofs.StableDegree.Defs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _DEFS = ("Notation. M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`); a \"width-indexed array\" "

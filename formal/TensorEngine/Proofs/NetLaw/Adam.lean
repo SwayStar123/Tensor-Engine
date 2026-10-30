@@ -127,7 +127,7 @@ theorem adam_out_limit_netLaw {t : ℕ} (ht : t ≤ T) : ∀ ε : ℝ, 0 < ε �
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
           ∂(stdPi (K T))|}) atTop (𝓝 0) :=
   out_netLaw (Lip.continuous hc.act).measurable (Lip.continuous hc.dact).measurable
-    (Lip.continuous hc.dl).measurable (adam_out_limit hc ht)
+    (Lip.continuous hc.dl).measurable (adam_out_limit hc.regA hc.dactB hc.dact ht)
 
 /-- **iid network law: every degree-1 pseudo-Lipschitz average of the trained quantities converges in probability**
     (h1_t, act(h1_t), h2_t, v_t, δh2_t after t ≤ T executed μP Adam steps from iid N(0, 1) weights). -/
@@ -137,7 +137,7 @@ theorem adam_avg_limit_netLaw {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : �
       - ∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
           (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))|}) atTop (𝓝 0) :=
   avg_netLaw (Lip.continuous hc.act).measurable (Lip.continuous hc.dact).measurable
-    (Lip.continuous hc.dl).measurable sel hf.continuous (adam_net_avg_limit hc sel hsel hf)
+    (Lip.continuous hc.dl).measurable sel hf.continuous (adam_net_avg_limit hc.regA hc.dactB hc.dact sel hsel hf)
 
 end Limit
 
