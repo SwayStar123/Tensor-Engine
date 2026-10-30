@@ -22,9 +22,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      the shipped block (a nontrivial instance, equivariance, antipodes, random h_0, stream ε > 0).
    - Trained transport at fixed n, uniformly in L: a signed bound on the flips the rotation coupling changes, or robust
      transport over Adam's step box; also a second-order bound for a Θ(1) response at Θ(1) lr.
-   - Attention transport: n = 32 at large L, longer T, batches, more steps. Rule vs measurement: the sequence rule
-     gives attn seq^-1/4, measured −0.13 (P_eff declared fixed along seq, the data's grows); a P_eff that grows with
-     the data is open.
+   - Attention transport: n = 32 at large L, longer T, batches, more steps. Rule vs measurement: the attention
+     average of W_v's own change, relative to the change, is seq^-1/4 by the rule and −0.13 measured (Δattn/attn: 0
+     derived, −0.15 measured), because P_eff is declared fixed along seq while the data's grows; a P_eff that grows
+     with the data is open.
    - The external skew-orthogonal Adam theorem: unverified, missing the parameter-to-block estimate (16).
    - α = ½ drift: j_x in closed form; the n = 128 r0 offset; the 1/n offset beyond its RMS terms; a non-heuristic
      width limit for a sign step.
