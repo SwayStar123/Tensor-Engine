@@ -206,6 +206,12 @@ CONTRACT_GRADIENT_INDEPENDENCE = Stated(
     "part (value_independence beta) is exact for repeated content only",
     consequence=("contract_backward_keys", "contract_backward_queries"))
 
+COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
+    "coefficient-gradient independence",
+    "the gradient of a coefficient (a mix weight, a multi-stream mixing or write entry) is read with the output "
+    "gradient fixed, independent of the noise of the vector it multiplies (claims.COEFFICIENT_GRADIENT); in training "
+    "the two are correlated, which the aligned (training) reading takes as complete alignment")
+
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Growing untied init-map propagation (PROP) is read independently over depth; this assumes a depth-uniform "

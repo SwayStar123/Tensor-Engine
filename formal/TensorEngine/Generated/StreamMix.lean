@@ -54,7 +54,8 @@ def coefficient_gradient_identity : Prop :=
         = s ^ 2 * ((∑ c, g c * μ c) ^ 2 + (∑ c, g c ^ 2) * σ ^ 2) ∧
       (∑ c, g c * μ c) ^ 2 ≤ (∑ c, g c ^ 2) * ∑ c, μ c ^ 2
 
-/-- Exponent reading of `coefficient_gradient_identity` (coefficients generated from the engine). -/
+/-- Exponent reading of `coefficient_gradient_identity` (coefficients generated from the engine).
+    Conditional: the gradient of a coefficient (a mix weight, a multi-stream mixing or write entry) is read with the output gradient fixed, independent of the noise of the vector it multiplies (claims.COEFFICIENT_GRADIENT); in training the two are correlated, which the aligned (training) reading takes as complete alignment -/
 def coefficient_gradient_scaling : Prop :=
   ∀ (N t γ m σ κ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ m) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2)
