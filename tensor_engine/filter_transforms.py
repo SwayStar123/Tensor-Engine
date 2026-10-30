@@ -29,7 +29,8 @@ ADEMAMIX_SLOW_BOUND = Stated(
     "unbounded (with eps > 0, at most alpha |m2| / eps above Adam's).")
 MARS_APPROXIMATE = Stated(
     "mars approximate correction",
-    "The executed correction is MARS-approx's, c_t = g_t + gain (g_t - g_{t-1}) (g_0 = 0): a two-tap prefilter with "
+    "The executed correction is MARS-approx's, c_t = g_t + gain (g_t - g_{t-1}), with c_1 = g_1 (x_1 = x_0: the "
+    "correction is 0 at t = 1, mars main.tex:460): from step 2 a two-tap prefilter with "
     "O(1) gain at every scale and taps summing to 1, so the inner transform's exponents hold on c_t (white gradient "
     "noise gains the constant factor (1 + gain)^2 + gain^2 in power), and the paper's gamma = gain (1 - beta1) / "
     "beta1 scales as 1 - beta1. Not executed: the exact form (a second gradient at the previous weights on the current "
@@ -100,13 +101,14 @@ class AdEMAMix(Wrapper):
 
 @dataclass(frozen=True)
 class Corrected(Wrapper):
-    """The inner transform run on MARS-approx's corrected gradient c_t = (1 + gain) g_t - gain g_{t-1}: its filter is
-    the inner's convolved with (1 + gain, -gain), the rest the inner's (`MARS_APPROXIMATE`). MARS-AdamW is
+    """The inner transform run on MARS-approx's corrected gradient c_t = (1 + gain) g_t - gain g_{t-1} (c_1 = g_1): its
+    stationary filter is the inner's convolved with (1 + gain, -gain), the rest the inner's (`MARS_APPROXIMATE`). MARS-AdamW is
     Corrected(Elementwise()) (its second moment is of c_t too), MARS-Lion Corrected(Elementwise(damped=False)) at
     betas (beta1, beta1). ``gain``: the paper's gamma beta1 / (1 - beta1), here its gamma = 0.025 at beta1 = 0.95."""
     inner: Transform = Elementwise()
     gain: float = 0.475
     own_assumptions = (MARS_APPROXIMATE,)
+    null_from_start = False     # the uncorrected first step is not the stationary prefilter truncated at step 1
     early_steps_model = False
 
     @property
@@ -117,18 +119,12 @@ class Corrected(Wrapper):
     def variants(cls):
         return (cls(),)
 
-    @property
-    def null_from_start(self):
-        # the prefilter is linear: exact from step 0 when the inner's null is, unless that rests on a model of the
-        # inner's first steps on white gradients (`early_steps_model`), which c_t is not
-        return self.inner.null_from_start and not self.inner.early_steps_model
-
     def early_steps(self, betas):
         return None
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         previous = state.get("previous")
-        corrected = (1 + self.gain) * g if previous is None else (1 + self.gain) * g - self.gain * previous
+        corrected = g if previous is None else (1 + self.gain) * g - self.gain * previous
         state["previous"] = g.clone()
         return self._inner_step(corrected, state, t, betas, eps, weight)
 

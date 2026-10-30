@@ -95,12 +95,12 @@ def test_ademamix_executes_the_papers_algorithm(warmup):
 
 def _paper_mars_adamw(grads, betas, gamma, eps):
     """Algorithm 2 (MARS-AdamW, references/papers/mars/main.tex:455-473) in its approximate form (Remark
-    `exact-vs-approx`, :418-427) without the clip of line 5; g_0 = 0."""
+    `exact-vs-approx`, :418-427) without the clip of line 5; c_1 = g_1 (x_1 = x_0, :460: no correction at t = 1)."""
     b1, b2 = betas
-    m = v = previous = torch.zeros_like(grads[0])
+    m = v = previous = torch.zeros_like(grads[0])          # previous: unread at t = 1
     out = []
     for t, g in enumerate(grads, start=1):
-        c = g + gamma * b1 / (1 - b1) * (g - previous)
+        c = g if t == 1 else g + gamma * b1 / (1 - b1) * (g - previous)
         previous = g
         m = b1 * m + (1 - b1) * c
         v = b2 * v + (1 - b2) * c * c
@@ -120,29 +120,35 @@ def test_mars_executes_the_papers_algorithm():
         torch.testing.assert_close(transform.execute(g, state, t, betas, 1e-8), want, rtol=1e-12, atol=1e-14)
     lion, state, m, previous = Corrected(Elementwise(damped=False), gain=gamma * 0.9 / 0.1), {}, 0.0, 0.0
     for t, g in enumerate(grads, start=1):
-        c = g + gamma * 0.9 / 0.1 * (g - previous)
+        c = g if t == 1 else g + gamma * 0.9 / 0.1 * (g - previous)
         previous, m = g, 0.9 * m + 0.1 * c
         assert torch.equal(lion.execute(g, state, t, (0.9, 0.9), 0.0), torch.sign(m))
 
 
+def _impulse_response(transform, at, steps=24):
+    state, out = {}, []
+    for t in range(1, steps + 1):
+        out.append(transform.execute(torch.tensor([[1.0 if t == at else 0.0]], dtype=torch.float64), state, t,
+                                     (0.9, 0.99), 0.0).item())
+    return np.array(out[at - 1:])
+
+
 def test_corrected_filter_is_the_executed_prefilter(monkeypatch):
-    """The inner's filter convolved with (1 + gain, -gain), against impulses through the executed steps: heavy ball
-    (linear; one tap) and Lion's sign argument (two taps: Lion's leading tap differs from its tail's)."""
+    """The inner's filter convolved with (1 + gain, -gain), against impulses at step 2 through the executed steps:
+    heavy ball (linear; one tap) and Lion's sign argument (two taps: Lion's leading tap differs from its tail's). At
+    step 1 there is no previous gradient: the impulse enters uncorrected, (1, -gain)."""
     gain = 0.6
-    heavy, state, out = Corrected(Identity(), gain), {}, []
-    for t in range(1, 25):
-        out.append(heavy.execute(torch.tensor([[1.0 if t == 1 else 0.0]], dtype=torch.float64), state, t,
-                                 (0.9, 0.99), 0.0).item())
+    heavy = Corrected(Identity(), gain)
     filt = heavy.momentum_filter((0.9, 0.99))
-    np.testing.assert_allclose(out, filt(np.arange(24)), rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(_impulse_response(heavy, 2), filt(np.arange(23)), rtol=1e-12, atol=1e-15)
+    inner = Identity().momentum_filter((0.9, 0.99))(np.arange(24))
+    np.testing.assert_allclose(_impulse_response(heavy, 1), inner - gain * np.r_[0.0, inner[:-1]], rtol=1e-12,
+                               atol=1e-15)
     monkeypatch.setattr(torch, "sign", lambda x: x)
-    lion, state, out = Corrected(Elementwise(damped=False), gain), {}, []
-    for t in range(1, 25):
-        out.append(lion.execute(torch.tensor([[1.0 if t == 1 else 0.0]], dtype=torch.float64), state, t,
-                                (0.9, 0.99), 0.0).item())
+    lion = Corrected(Elementwise(damped=False), gain)
     filt = lion.momentum_filter((0.9, 0.99))
     assert len(filt.taps) == 2
-    np.testing.assert_allclose(out, filt(np.arange(24)), rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(_impulse_response(lion, 2), filt(np.arange(23)), rtol=1e-12, atol=1e-15)
 
 
 @pytest.mark.parametrize("transform", [AdEMAMix(memory=10.0), Corrected()], ids=str)
@@ -288,9 +294,9 @@ def test_momentum_ledger_is_certified_for_nesterov_filters_only():
         is Outcome.DERIVED
 
 
-def test_corrected_null_is_exact_from_the_start_only_without_an_inner_early_model():
-    """The prefilter is linear, so a stateless inner keeps its exact-from-step-0 null; Adam's early-step model is of
-    its state on raw gradients and does not carry over to c_t."""
+def test_corrected_null_is_not_exact_from_the_start():
+    """The uncorrected first step is not the stationary prefilter truncated at step 1 (the walk's model of the first
+    steps, `walk.filter_gram`), so no inner keeps an exact-from-step-0 null under the correction."""
     from tensor_engine.calculus import Orthogonal
-    assert Corrected(Identity()).null_from_start and Corrected(Orthogonal()).null_from_start
-    assert Elementwise().null_from_start and not Corrected().null_from_start
+    assert Identity().null_from_start and Orthogonal().null_from_start and Elementwise().null_from_start
+    assert not any(Corrected(inner).null_from_start for inner in (Identity(), Orthogonal(), Elementwise()))
