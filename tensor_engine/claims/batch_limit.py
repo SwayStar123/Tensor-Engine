@@ -15,7 +15,8 @@ from .core import Claim
 
 AREA = "BatchLimit"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BatchLimit.Dedup", "TensorEngine.Proofs.BatchLimit.ReluDefs",
-                                 "TensorEngine.Proofs.BatchLimit.ReluFresh", "TensorEngine.Proofs.BatchLimit.Trained")
+                                 "TensorEngine.Proofs.BatchLimit.ReluFresh", "TensorEngine.Proofs.BatchLimit.ReluWitness",
+                                 "TensorEngine.Proofs.BatchLimit.Trained")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _NET = ("Network and program (`BatchLimit.Cfg c`: input dimension d, B ≥ 1 batch inputs x_b = (X b j)_(j<d) and E ≥ 0 "
@@ -198,6 +199,29 @@ BATCH_MLP_TRAINED_AVERAGES = Claim(
 
 _NS = "Programs.GenX.NonSmooth"
 
+_LIMIT_CONCL = f"""
+    (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+      Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|}})
+        Filter.atTop (nhds 0)) ∧
+    (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+      {{Ws | ε ≤ |Programs.GenX.momF c.tPsi (c.tG Ws) b - c.momLim b|}}) Filter.atTop (nhds 0)) ∧
+    (∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+      {{Ws | ε ≤ |BatchLimit.netOut c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
+        - c.momLim (c.outIdx (t * c.P + b))|}}) Filter.atTop (nhds 0))
+""".strip("\n")
+
+_AVG_CONCL = f"""
+  ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
+        (c.tState Ws t).1 (c.inp b) i)) / n
+      - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
+        (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)) / n
+      - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
+      - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0))
+""".strip("\n")
+
 BATCH_RELU_MLP_T_STEPS = Claim(
     name="batch_relu_mlp_t_steps",
     used_by=("T batch SGD steps of a RELU MLP at the infinite-width limit (round 3's `netsor_relu_mlp_t_steps` for "
@@ -258,15 +282,7 @@ BATCH_RELU_TRAINED_AVERAGES = Claim(
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
   {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
-  ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
-        (c.tState Ws t).1 (c.inp b) i)) / n
-      - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
-        (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)) / n
-      - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
-      - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0))
+{_AVG_CONCL}
 """,
 )
 
@@ -314,14 +330,7 @@ BATCH_RELU_MLP_T_STEPS_FRESH = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), {_FRESH_HYPS}
-    (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|}})
-        Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
-      {{Ws | ε ≤ |Programs.GenX.momF c.tPsi (c.tG Ws) b - c.momLim b|}}) Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
-      {{Ws | ε ≤ |BatchLimit.netOut c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
-        - c.momLim (c.outIdx (t * c.P + b))|}}) Filter.atTop (nhds 0))
+{_LIMIT_CONCL}
 """,
 )
 
@@ -335,15 +344,72 @@ BATCH_RELU_TRAINED_AVERAGES_FRESH = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), {_FRESH_HYPS}
-  ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
-        (c.tState Ws t).1 (c.inp b) i)) / n
-      - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
-        (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)) / n
-      - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
-      - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0))
+{_AVG_CONCL}
+""",
+)
+
+_ONE_HYPS = f"""c.T = 1 → c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  (∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) →"""
+_HX1 = ("hX: every input x_b, b < B + E, has a nonzero entry (for an evaluation input a layout artefact: its step nodes "
+        "enter h1_s with coefficient 0)")
+
+BATCH_RELU_KINKS_OK_ONE_STEP = Claim(
+    name="batch_relu_kinks_ok_one_step",
+    used_by="proof lemma of `batch_relu_mlp_t_steps_one_step` and `batch_relu_trained_averages_one_step` (no engine "
+            "reading of its own)",
+    statement=("`KinksOK` of `batch_relu_mlp_t_steps` at T = 1 (act = relu, act' = 1[· > 0], every ℓ'_b Lipschitz; any "
+               "B ≥ 1, E, η, repeated or dependent inputs, conflicting labels, vanishing ℓ'): KinksOK holds if and only "
+               "if " + _HX1 + ". No freshness hypothesis; the direction ⇒ is the zero-input failure of "
+               "`batch_relu_kinks_ok`, which concerns the syntactic hypothesis, not the limit."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : BatchLimit.Cfg), c.T = 1 → c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  ({_KO} ↔ ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0)
+""",
+)
+
+BATCH_RELU_MLP_T_STEPS_ONE_STEP = Claim(
+    name="batch_relu_mlp_t_steps_one_step",
+    used_by=_ENGINE + " after one step (T = 1), with no freshness hypothesis",
+    statement=("`batch_relu_mlp_t_steps` at T = 1 with KinksOK replaced by " + _HX1 + " (`batch_relu_kinks_ok_one_step`): "
+               "every degree-1 pseudo-Lipschitz average of the G-vars, every moment and the executed output on every "
+               "batch and evaluation input after t ≤ 1 steps converge in probability. " + _INIT),
+    terms=(),
+    lean_identity=f"""
+∀ (c : BatchLimit.Cfg), {_ONE_HYPS}
+{_LIMIT_CONCL}
+""",
+)
+
+BATCH_RELU_TRAINED_AVERAGES_ONE_STEP = Claim(
+    name="batch_relu_trained_averages_one_step",
+    used_by=_ENGINE + " after one step (T = 1; the empirical distribution of the trained weights)",
+    statement=("`batch_relu_trained_averages` at T = 1 with KinksOK replaced by " + _HX1 + " "
+               "(`batch_relu_kinks_ok_one_step`): for every t ≤ 1, input b < B + E and Lipschitz φ, the averages of "
+               "φ(h1_i), φ(h2_i), φ(v_i) of the executed network converge in probability to the Gaussian limits. "
+               + _INIT),
+    terms=(),
+    lean_identity=f"""
+∀ (c : BatchLimit.Cfg), {_ONE_HYPS}
+{_AVG_CONCL}
+""",
+)
+
+BATCH_RELU_FRESH_WITNESS = Claim(
+    name="batch_relu_fresh_witness",
+    used_by="non-vacuity of `batch_relu_kinks_ok` and the `_fresh` claims",
+    statement=("`BatchLimit.witCfg`: T = 1, B = 2 training inputs e₀ and e₀ + e₁ in ℝ² (Gram matrix [[1, 1], [1, 2]], "
+               "not orthogonal), no evaluation input, relu, ℓ'_b ≡ 1, η = 1. It satisfies FwdFresh and BwdFresh, and "
+               "the premise of BwdFresh is met (η ≠ 0, a sub-step s of the last step, the batch sub-steps of the "
+               "previous step with a nonzero Gram entry), so the conditions are satisfiable and not vacuous. Open: a "
+               "witness with T ≥ 2 (at T = 1 freshness is not needed, `batch_relu_kinks_ok_one_step`)."),
+    terms=(),
+    lean_identity="""
+BatchLimit.witCfg.FwdFresh ∧ BatchLimit.witCfg.BwdFresh ∧ BatchLimit.witCfg.η ≠ 0 ∧
+  ∃ (s : ℕ) (S : Finset ℕ), BatchLimit.witCfg.P ≤ s ∧ s < BatchLimit.witCfg.nb ∧
+    (∀ q ∈ S, BatchLimit.witCfg.cut s - BatchLimit.witCfg.P ≤ q ∧ q < BatchLimit.witCfg.cut s ∧
+      BatchLimit.witCfg.ex q < BatchLimit.witCfg.B) ∧
+    (∃ q ∈ S, BatchLimit.witCfg.gram (BatchLimit.witCfg.ex q) (BatchLimit.witCfg.ex s) ≠ 0)
 """,
 )
 
@@ -421,5 +487,7 @@ BATCH_MLP_TANH_WEIGHTED = Claim(
 CLAIMS: tuple[Claim, ...] = (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_FREE,
                              BATCH_MLP_T_STEPS_EXECUTED_FREE, BATCH_MLP_TRAINED_AVERAGES,
                              BATCH_RELU_MLP_T_STEPS, BATCH_RELU_TRAINED_AVERAGES, BATCH_RELU_KINKS_OK,
-                             BATCH_RELU_MLP_T_STEPS_FRESH, BATCH_RELU_TRAINED_AVERAGES_FRESH, BATCH_MLP_TANH_LOGISTIC,
+                             BATCH_RELU_MLP_T_STEPS_FRESH, BATCH_RELU_TRAINED_AVERAGES_FRESH, BATCH_RELU_KINKS_OK_ONE_STEP,
+                             BATCH_RELU_MLP_T_STEPS_ONE_STEP, BATCH_RELU_TRAINED_AVERAGES_ONE_STEP,
+                             BATCH_RELU_FRESH_WITNESS, BATCH_MLP_TANH_LOGISTIC,
                              BATCH_MLP_TANH_WEIGHTED)

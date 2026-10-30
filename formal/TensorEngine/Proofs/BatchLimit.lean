@@ -7,14 +7,17 @@
    limit theorems), `Trained` (averages of the trained quantities), `Grad` / `GradMean` (the executed backward map is
    the gradient of the mean loss), `ReluDefs` / `ReluEval` / `Relu` (the relu program as piecewise expressions and the
    relu theorems under no atom at the kinks), `ReluStab` / `ReluKinks` (stability along the frozen program, kinks at
-   the horizon), `ReluFresh` / `ReluRow` / `ReluNull` / `ReluKinksOK` / `ReluNecessity` / `ReluFreshLimit` (no atom at
-   the kinks from nonzero inputs and freshness, the zero-input failure, the limits without it), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
+   the horizon), `ReluFresh` / `ReluRow` / `ReluNull` / `ReluKinksOK` / `ReluNecessity` / `ReluOneStep` / `ReluWitness` /
+   `ReluFreshLimit` (no atom at the kinks from nonzero inputs and freshness, at one step from nonzero inputs alone, the
+   zero-input failure, a witness for freshness, the limits without it), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.BatchLimit
 import TensorEngine.Proofs.BatchLimit.GradMean
 import TensorEngine.Proofs.BatchLimit.Relu
 import TensorEngine.Proofs.BatchLimit.ReluFreshLimit
 import TensorEngine.Proofs.BatchLimit.ReluNecessity
+import TensorEngine.Proofs.BatchLimit.ReluOneStep
+import TensorEngine.Proofs.BatchLimit.ReluWitness
 
 open MeasureTheory ProbabilityTheory
 
@@ -62,6 +65,19 @@ theorem batch_relu_mlp_t_steps_fresh_identity_holds : batch_relu_mlp_t_steps_fre
 theorem batch_relu_trained_averages_fresh_identity_holds : batch_relu_trained_averages_fresh_identity := by
   intro c hact hdact hl hX hF hB t ht b hb φ hφ
   exact BatchLimit.Cfg.relu_trained_avg_fresh hact hdact hl hX hF hB ht hb hφ
+
+theorem batch_relu_kinks_ok_one_step_identity_holds : batch_relu_kinks_ok_one_step_identity :=
+  fun _ hT hact hdact hl => BatchLimit.Cfg.batch_relu_kinksOK_one_step hT hact hdact hl
+
+theorem batch_relu_mlp_t_steps_one_step_identity_holds : batch_relu_mlp_t_steps_one_step_identity :=
+  fun _ hT hact hdact hl hX => BatchLimit.Cfg.relu_limit_one_step hT hact hdact hl hX
+
+theorem batch_relu_trained_averages_one_step_identity_holds : batch_relu_trained_averages_one_step_identity := by
+  intro c hT hact hdact hl hX t ht b hb φ hφ
+  exact BatchLimit.Cfg.relu_trained_avg_one_step hT hact hdact hl hX ht hb hφ
+
+theorem batch_relu_fresh_witness_identity_holds : batch_relu_fresh_witness_identity :=
+  ⟨BatchLimit.witCfg_fresh.1, BatchLimit.witCfg_fresh.2, BatchLimit.witCfg_bwdFresh_nonvacuous⟩
 
 theorem batch_mlp_tanh_logistic_identity_holds : batch_mlp_tanh_logistic_identity := by
   refine ⟨BatchLimit.hasDerivAt_logY, BatchLimit.lip_dlogY, ?_⟩

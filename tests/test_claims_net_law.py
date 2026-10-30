@@ -11,7 +11,7 @@ import torch
 from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW, ATTENTION_ADAM_NETWORK_LAW,
                                   ADAM_BATCH_NETWORK_LAW, ADAM_RELU_T_STEPS_NETWORK_LAW, AREAS,
                                   BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW,
-                                  BATCH_RELU_NETWORK_LAW_FRESH, MUON_BATCH_NETWORK_LAW,
+                                  BATCH_RELU_NETWORK_LAW_FRESH, BATCH_RELU_NETWORK_LAW_ONE_STEP, MUON_BATCH_NETWORK_LAW,
                                   MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
                                   NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
                                   NORM_MLP_T_STEPS_NETWORK_LAW, NORM_MLP_TANH_NETWORK_LAW)
@@ -45,7 +45,7 @@ def test_claims_registered():
                   NORM_MLP_ADAM_T_STEPS_NETWORK_LAW, ADAM_RELU_T_STEPS_NETWORK_LAW, NORM_MLP_T_STEPS_NETWORK_LAW,
                   NORM_MLP_TANH_NETWORK_LAW)
     d_column = (BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_NETWORK_LAW_FRESH,
-                ADAM_BATCH_NETWORK_LAW, MUON_BATCH_NETWORK_LAW)
+                BATCH_RELU_NETWORK_LAW_ONE_STEP, ADAM_BATCH_NETWORK_LAW, MUON_BATCH_NETWORK_LAW)
     for claim in two_column + d_column:
         assert claim in AREAS["NetLaw"].CLAIMS
     for claim in two_column:
@@ -67,6 +67,9 @@ def test_batch_relu_network_law_has_the_smooth_conclusions():
     assert fresh.split("∀ t ≤ c.T, ∀ b : ℕ, b < c.P →", 1)[1].strip() == conclusion(BATCH_RELU_MLP_T_STEPS_NETWORK_LAW)
     assert "c.FwdFresh → c.BwdFresh" in fresh and "KinksOK" not in fresh
     assert "pivot hypothesis" in BATCH_RELU_NETWORK_LAW_FRESH.used_by
+    one = BATCH_RELU_NETWORK_LAW_ONE_STEP.lean_identity
+    assert one.split("∀ t ≤ c.T, ∀ b : ℕ, b < c.P →", 1)[1].strip() == conclusion(BATCH_RELU_MLP_T_STEPS_NETWORK_LAW)
+    assert "c.T = 1" in one and "Fresh" not in one and "KinksOK" not in one
 
 
 def test_adam_run_from_iid_weights_is_the_shipped_optimizer():

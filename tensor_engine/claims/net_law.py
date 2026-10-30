@@ -444,6 +444,22 @@ BATCH_RELU_NETWORK_LAW_FRESH = Claim(
 {_BCONCL}""",
 )
 
+BATCH_RELU_NETWORK_LAW_ONE_STEP = Claim(
+    name="batch_relu_network_law_one_step",
+    used_by=("executed batch relu SGD under the engine's μP rules after one step (T = 1) from the network's own "
+             "iid-Gaussian initialization has an infinite-width limit with no pivot hypothesis"),
+    statement=("`batch_relu_mlp_t_steps_network_law` at T = 1 with KinksOK replaced by nonzero inputs (hX: every input "
+               "x_b, b < B + E, has a nonzero entry; for an evaluation input a layout artefact), no freshness "
+               "hypothesis (`batch_relu_kinks_ok_one_step`). Then on every batch or evaluation input b < B + E the "
+               "output converges in probability to f*_(tP+b), and the averages of Lipschitz φ of the first layer, "
+               "second layer and readout weights converge to their Gaussian limits."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : BatchLimit.Cfg), c.T = 1 → c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  (∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
+{_BCONCL}""",
+)
+
 ADAM_BATCH_NETWORK_LAW = Claim(
     name="adam_batch_network_law",
     used_by="the limits of `adam_batch_limit` (batch Adam, B ≥ 1) for the network's own iid-Gaussian initialization",
@@ -637,6 +653,7 @@ CLAIMS: tuple[Claim, ...] = (
     BATCH_MLP_T_STEPS_NETWORK_LAW,
     BATCH_RELU_MLP_T_STEPS_NETWORK_LAW,
     BATCH_RELU_NETWORK_LAW_FRESH,
+    BATCH_RELU_NETWORK_LAW_ONE_STEP,
     ADAM_BATCH_NETWORK_LAW,
     MUON_BATCH_NETWORK_LAW,
     MUON_MLP_T_STEPS_NETWORK_LAW,

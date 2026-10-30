@@ -23,9 +23,11 @@ import torch
 from tensor_engine import SGD, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_EXECUTED_FREE,
                                   BATCH_MLP_T_STEPS_FREE, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TRAINED_AVERAGES,
-                                  BATCH_MLP_TANH_WEIGHTED, BATCH_RELU_KINKS_OK, BATCH_RELU_MLP_T_STEPS,
-                                  BATCH_RELU_MLP_T_STEPS_FRESH, BATCH_RELU_TRAINED_AVERAGES,
-                                  BATCH_RELU_TRAINED_AVERAGES_FRESH)
+                                  BATCH_MLP_TANH_WEIGHTED, BATCH_RELU_FRESH_WITNESS, BATCH_RELU_KINKS_OK,
+                                  BATCH_RELU_KINKS_OK_ONE_STEP, BATCH_RELU_MLP_T_STEPS,
+                                  BATCH_RELU_MLP_T_STEPS_FRESH, BATCH_RELU_MLP_T_STEPS_ONE_STEP,
+                                  BATCH_RELU_TRAINED_AVERAGES, BATCH_RELU_TRAINED_AVERAGES_FRESH,
+                                  BATCH_RELU_TRAINED_AVERAGES_ONE_STEP)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import mlp
@@ -237,7 +239,9 @@ def test_claims_statements():
     for claim in (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_FREE,
                   BATCH_MLP_T_STEPS_EXECUTED_FREE, BATCH_MLP_TRAINED_AVERAGES, BATCH_RELU_MLP_T_STEPS,
                   BATCH_RELU_TRAINED_AVERAGES, BATCH_RELU_KINKS_OK, BATCH_RELU_MLP_T_STEPS_FRESH,
-                  BATCH_RELU_TRAINED_AVERAGES_FRESH, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TANH_WEIGHTED):
+                  BATCH_RELU_TRAINED_AVERAGES_FRESH, BATCH_RELU_KINKS_OK_ONE_STEP, BATCH_RELU_MLP_T_STEPS_ONE_STEP,
+                  BATCH_RELU_TRAINED_AVERAGES_ONE_STEP, BATCH_RELU_FRESH_WITNESS, BATCH_MLP_TANH_LOGISTIC,
+                  BATCH_MLP_TANH_WEIGHTED):
         assert claim.terms == () and claim.lean_scaling is None
     # no pivot / nondegeneracy hypothesis, the stated hypotheses and caveats
     for claim in (BATCH_MLP_T_STEPS_FREE, BATCH_MLP_T_STEPS_EXECUTED_FREE):
@@ -274,6 +278,16 @@ def test_claims_statements():
         assert "KinksOK" not in ident and "NonDegenerate" not in ident and "pivot hypothesis" in claim.used_by
     assert "KinksOK" not in ko.used_by and "pivot hypothesis" not in ko.used_by
     assert "c.avgEmp" in BATCH_RELU_MLP_T_STEPS_FRESH.lean_identity
+    # at T = 1 nonzero inputs alone suffice (no freshness), and the freshness conditions have a witness
+    one = BATCH_RELU_KINKS_OK_ONE_STEP.lean_identity
+    assert "c.T = 1" in one and "↔ ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0" in one and "Fresh" not in one
+    for claim in (BATCH_RELU_MLP_T_STEPS_ONE_STEP, BATCH_RELU_TRAINED_AVERAGES_ONE_STEP):
+        ident = claim.lean_identity
+        assert "c.T = 1" in ident and "Fresh" not in ident and "KinksOK" not in ident and "NonDegenerate" not in ident
+        assert "pivot hypothesis" in claim.used_by
+    assert "KinksOK" not in BATCH_RELU_KINKS_OK_ONE_STEP.used_by and "layout artefact" in BATCH_RELU_KINKS_OK_ONE_STEP.statement
+    wit = BATCH_RELU_FRESH_WITNESS
+    assert "witCfg.FwdFresh ∧ BatchLimit.witCfg.BwdFresh" in wit.lean_identity and "T ≥ 2" in wit.statement
     assert "Programs.GenX.Lip φ" in BATCH_RELU_TRAINED_AVERAGES_FRESH.lean_identity
     ident = BATCH_MLP_T_STEPS_EXECUTED_FREE.lean_identity
     assert "b < c.P" in ident and "c.momLim (c.outIdx (t * c.P + b))" in ident

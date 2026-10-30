@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.BatchLimit.Dedup
 import TensorEngine.Proofs.BatchLimit.ReluDefs
 import TensorEngine.Proofs.BatchLimit.ReluFresh
+import TensorEngine.Proofs.BatchLimit.ReluWitness
 import TensorEngine.Proofs.BatchLimit.Trained
 
 namespace TensorEngine
@@ -140,6 +141,50 @@ def batch_relu_trained_averages_fresh_identity : Prop :=
         - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
       (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
         - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
+
+/-- `KinksOK` of `batch_relu_mlp_t_steps` at T = 1 (act = relu, act' = 1[· > 0], every ℓ'_b Lipschitz; any B ≥ 1, E, η, repeated or dependent inputs, conflicting labels, vanishing ℓ'): KinksOK holds if and only if hX: every input x_b, b < B + E, has a nonzero entry (for an evaluation input a layout artefact: its step nodes enter h1_s with coefficient 0). No freshness hypothesis; the direction ⇒ is the zero-input failure of `batch_relu_kinks_ok`, which concerns the syntactic hypothesis, not the limit.
+    Used by: proof lemma of `batch_relu_mlp_t_steps_one_step` and `batch_relu_trained_averages_one_step` (no engine reading of its own). -/
+def batch_relu_kinks_ok_one_step_identity : Prop :=
+  ∀ (c : BatchLimit.Cfg), c.T = 1 → c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+    (Programs.GenX.NonSmooth.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K ↔ ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0)
+
+/-- `batch_relu_mlp_t_steps` at T = 1 with KinksOK replaced by hX: every input x_b, b < B + E, has a nonzero entry (for an evaluation input a layout artefact: its step nodes enter h1_s with coefficient 0) (`batch_relu_kinks_ok_one_step`): every degree-1 pseudo-Lipschitz average of the G-vars, every moment and the executed output on every batch and evaluation input after t ≤ 1 steps converge in probability. The network is initialized from the program's Gaussian arrays (`Cfg.tState`); from iid N(0, 1) weights (`GenX.netLawD`), the conclusions of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` are `batch_mlp_t_steps_network_law`.
+    Used by: executed batch relu SGD under the engine's μP rules has an infinite-width limit with no pivot hypothesis after one step (T = 1), with no freshness hypothesis. -/
+def batch_relu_mlp_t_steps_one_step_identity : Prop :=
+  ∀ (c : BatchLimit.Cfg), c.T = 1 → c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+    (∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) →
+      (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|})
+          Filter.atTop (nhds 0)) ∧
+      (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+        {Ws | ε ≤ |Programs.GenX.momF c.tPsi (c.tG Ws) b - c.momLim b|}) Filter.atTop (nhds 0)) ∧
+      (∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
+        {Ws | ε ≤ |BatchLimit.netOut c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
+          - c.momLim (c.outIdx (t * c.P + b))|}) Filter.atTop (nhds 0))
+
+/-- `batch_relu_trained_averages` at T = 1 with KinksOK replaced by hX: every input x_b, b < B + E, has a nonzero entry (for an evaluation input a layout artefact: its step nodes enter h1_s with coefficient 0) (`batch_relu_kinks_ok_one_step`): for every t ≤ 1, input b < B + E and Lipschitz φ, the averages of φ(h1_i), φ(h2_i), φ(v_i) of the executed network converge in probability to the Gaussian limits. The network is initialized from the program's Gaussian arrays (`Cfg.tState`); from iid N(0, 1) weights (`GenX.netLawD`), the conclusions of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` are `batch_mlp_t_steps_network_law`.
+    Used by: executed batch relu SGD under the engine's μP rules has an infinite-width limit with no pivot hypothesis after one step (T = 1; the empirical distribution of the trained weights). -/
+def batch_relu_trained_averages_one_step_identity : Prop :=
+  ∀ (c : BatchLimit.Cfg), c.T = 1 → c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+    (∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) →
+    ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
+      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
+          (c.tState Ws t).1 (c.inp b) i)) / n
+        - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
+      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
+          (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)) / n
+        - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
+      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
+        - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
+
+/-- `BatchLimit.witCfg`: T = 1, B = 2 training inputs e₀ and e₀ + e₁ in ℝ² (Gram matrix [[1, 1], [1, 2]], not orthogonal), no evaluation input, relu, ℓ'_b ≡ 1, η = 1. It satisfies FwdFresh and BwdFresh, and the premise of BwdFresh is met (η ≠ 0, a sub-step s of the last step, the batch sub-steps of the previous step with a nonzero Gram entry), so the conditions are satisfiable and not vacuous. Open: a witness with T ≥ 2 (at T = 1 freshness is not needed, `batch_relu_kinks_ok_one_step`).
+    Used by: non-vacuity of `batch_relu_kinks_ok` and the `_fresh` claims. -/
+def batch_relu_fresh_witness_identity : Prop :=
+  BatchLimit.witCfg.FwdFresh ∧ BatchLimit.witCfg.BwdFresh ∧ BatchLimit.witCfg.η ≠ 0 ∧
+    ∃ (s : ℕ) (S : Finset ℕ), BatchLimit.witCfg.P ≤ s ∧ s < BatchLimit.witCfg.nb ∧
+      (∀ q ∈ S, BatchLimit.witCfg.cut s - BatchLimit.witCfg.P ≤ q ∧ q < BatchLimit.witCfg.cut s ∧
+        BatchLimit.witCfg.ex q < BatchLimit.witCfg.B) ∧
+      (∃ q ∈ S, BatchLimit.witCfg.gram (BatchLimit.witCfg.ex q) (BatchLimit.witCfg.ex s) ≠ 0)
 
 /-- act = tanh (act' = 1 − tanh², Lipschitz and |act'| ≤ 1 by round 3's `netsor_mlp_tanh_logistic` facts) with the per-example logistic losses ℓ_(y_b)(f) = log(1 + e^(−y_b f)) of arbitrary real labels y_b (ℓ'_y = `BatchLimit.dlogY y` = −y/(1 + e^(y f)); it is the derivative of f ↦ logistic(y f), `BatchLimit.hasDerivAt_logY`, and Lipschitz for every y, `lip_dlogY`). Then for `BatchLimit.tanhCfg` with EVERY input dimension d, batch size B ≥ 1, number of evaluation inputs E, number of steps T, inputs X (any Gram matrix: repeated or linearly dependent inputs, B > d) and learning rate η (including η = 0), every hypothesis of `batch_mlp_t_steps_executed_free` holds, so the executed output of the network on every batch and evaluation input after t ≤ T batch SGD steps converges in probability to the limit moment. (The squared loss ℓ'_b(f) = f − y_b is Lipschitz and covered by the general theorem; not instantiated.) The network is initialized from the program's Gaussian arrays (`Cfg.tState`); from iid N(0, 1) weights (`GenX.netLawD`), the conclusions of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` are `batch_mlp_t_steps_network_law`.
     Used by: non-vacuity of `batch_mlp_t_steps_free` / `batch_mlp_t_steps_executed_free`: a concrete batch network whose limit holds with NO remaining hypothesis. -/

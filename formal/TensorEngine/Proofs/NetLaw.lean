@@ -136,6 +136,10 @@ theorem batch_relu_network_law_fresh_identity_holds : batch_relu_network_law_fre
   intro c hact hdact hl hX hF hB t ht b hb
   exact BatchLimit.Cfg.relu_network_law_fresh hact hdact hl hX hF hB ht hb
 
+theorem batch_relu_network_law_one_step_identity_holds : batch_relu_network_law_one_step_identity := by
+  intro c hT hact hdact hl hX t ht b hb
+  exact BatchLimit.Cfg.relu_network_law_one_step hT hact hdact hl hX ht hb
+
 theorem adam_batch_network_law_identity_holds : adam_batch_network_law_identity := by
   intro d c T hc
   exact ⟨fun t ht b hb => Programs.AdamBatch.adam_batch_out_netLaw hc ht hb,
