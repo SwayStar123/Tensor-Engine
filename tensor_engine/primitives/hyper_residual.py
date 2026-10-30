@@ -11,7 +11,8 @@ from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXE
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from .base import ALL, Primitive, mix, passes
+from .base import (ALL, Accumulation, Primitive, Sums, backward_sum, gradient_formed, mix, passes,
+                   stream_depth_sums)
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -42,7 +43,7 @@ class HyperResidual(Primitive):
 
     builders = ("hyper_residual",)
 
-    sums = "its stream sums"
+    sums = Sums.DECLARED
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (3, 2))
@@ -97,6 +98,19 @@ class HyperResidual(Primitive):
     def stated(self, op, assumptions=None):
         depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
         return self.assumes + (op.attrs["mixing_bound"],) + depth
+
+    def sum_rule(self, op, d):
+        """Over the depth, one write c b per block (`stream_depth_sums`, its writes read as a residual's under
+        `FIXED_MIXING`); over the n streams (fixed: the builder requires it) the mixing sum_j M_jk X_j and,
+        backward, the stream's M g and the branch's sum_k c_k g_k; the mixing's and the write's gradients sum g x over
+        the stream's features (claims.COEFFICIENT_GRADIENT, `backward_coherence`)."""
+        n, features = op.inputs[0].dims[0].size, total_size(op.inputs[0].dims[1:])
+        sums = (Accumulation("streams", n, rules.aligned_gain(n, Coherence.ALIGNED)),)
+        sums += stream_depth_sums(op, d, op.inputs[3].name)
+        gradients = (("stream gradient", n), ("mixing gradient", features), ("write gradient", features),
+                     ("branch gradient", n))
+        return sums + tuple(backward_sum(what, length, d) for i, (what, length) in enumerate(gradients)
+                            if gradient_formed(op, d, i))
 
     def copy_flow(self, op, copies):
         """Identical streams stay identical when the mixing's columns sum to one and keep that if the

@@ -19,7 +19,7 @@ from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from .base import Primitive
+from .base import Primitive, Sums
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_start
 
@@ -34,7 +34,7 @@ class DepthPush(Gather, Primitive):
 
     builders = ("depth_push",)
 
-    sums = "its block sum"
+    sums = Sums.NONE  # concatenates an entry; its backward slices the stack's gradient (summed by the reads' copies)
 
     @staticmethod
     def depth_push(graph: Graph, stack: Tensor, entry: Tensor, name: str) -> Tensor:

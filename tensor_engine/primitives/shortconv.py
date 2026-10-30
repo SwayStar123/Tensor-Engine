@@ -22,7 +22,7 @@ from ..claims import SHORTCONV_WINDOW
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
-from .base import Primitive, weight_std
+from .base import Primitive, Sums, backward_sum, gradient_formed, product_sum, weight_gradient, weight_std
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -40,7 +40,20 @@ class ShortConv(Primitive):
 
     builders = ("shortconv",)
 
-    sums = "its convolution sums and weight gradient"
+    sums = Sums.DECLARED
+
+    def sum_rule(self, op, d):
+        """The window sum over the K taps (claims.SHORTCONV_WINDOW: random taps CLT, `TAP_INDEPENDENCE`; zero-init taps
+        grown, aligned) and its transpose over the next K output gradients (`backward_sum`); the taps' gradient over
+        their uses (`weight_gradient`, P_eff the graph's positions)."""
+        taps = op.attrs["kernel"].size
+        init = Coherence.ALIGNED if op.param.zero_init else Coherence.INDEPENDENT
+        sums = (product_sum("window", taps, init, op, d),)
+        if gradient_formed(op, d, 0):
+            sums += (backward_sum("window gradient", taps, d),)
+        if op.param.trainable:
+            sums += (weight_gradient(op, d, d.graph.positions),)
+        return sums
 
     def local_along(self, op, dim, index):
         return True                             # depthwise over a fixed window of positions

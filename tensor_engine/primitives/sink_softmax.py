@@ -22,12 +22,13 @@ from __future__ import annotations
 from functools import lru_cache
 
 from .. import provenance, rules
-from ..assumptions import SPREAD_ATTENTION
+from ..assumptions import SPREAD_ATTENTION, Coherence
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from .base import Primitive, RegimeRead, finite_keys
+from .base import (Accumulation, Primitive, RegimeRead, Sums, backward_sum, finite_keys, gradient_formed,
+                   weight_gradient)
 from .softmax import MASKS, readable, softmax_keys
 
 
@@ -43,7 +44,7 @@ class SinkSoftmax(Primitive):
 
     builders = ("sink_softmax",)
 
-    sums = "its denominator and sink weight gradient"
+    sums = Sums.DECLARED
 
     @staticmethod
     def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: str = "none",
@@ -108,6 +109,18 @@ class SinkSoftmax(Primitive):
         keys = op.attrs["keys"]
         (weight,) = SINK_SOFTMAX_NORMALISATION.exponent(keys=keys)
         return weight + rules._pick(CONVEX_MEAN_PLUS_NOISE.exponent(size=keys, mean=ONE, noise=ONE), a, op)
+
+    def sum_rule(self, op, d):
+        """Softmax's (`Softmax.sum_rule`: the denominator, positive terms over the keys and the sink, aligned; backward,
+        sum_k p_k g_k at `backward_coherence`), and the sink logit's weight gradient over its uses (`weight_gradient`,
+        P_eff the graph's positions): per use -p_sink times that weighted sum."""
+        keys = op.attrs["keys"]
+        sums = (Accumulation("denominator", keys, rules.aligned_gain(keys, Coherence.ALIGNED)),)
+        if d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable):
+            sums += (backward_sum("weighted gradient", keys, d),)
+        if op.param.trainable:
+            sums += (weight_gradient(op, d, d.graph.positions),)
+        return sums
 
     def visible_keys(self, op):
         return op.attrs["keys"]

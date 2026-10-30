@@ -34,7 +34,7 @@ from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
-from .base import Primitive, RegimeRead
+from .base import Primitive, RegimeRead, Sums, backward_sum, gradient_formed, product_sum
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -119,7 +119,32 @@ class DeltaRule(Primitive):
 
     builders = ("delta_rule",)
 
-    sums = "its recurrent state sums"
+    sums = Sums.DECLARED
+
+    def sum_rule(self, op, d):
+        """The state's sum over the memory (claims.DELTA_RULE_READOUT_MOMENT: uncorrelated scores at init,
+        `UNCORRELATED_SCORES`), the read q . S and the erasure k . S over dk (q . k at the forward rule's coherence; k
+        with itself coherent), each `product_sum`; backward (`backward_sum`, claims.DELTA_RULE_BACKWARD_*), the state
+        gradient's sum over the memory, the query's S do, the key's G v, the write strength's and a per-channel decay's
+        over dv, the value's G^T k, the write strength's and the erasure's k^T G over dk, a scalar decay's over dk x
+        dv."""
+        key_size, value_size, memory = _sizes(op)
+        slots = {slot: gradient_formed(op, d, i) for i, slot in enumerate(op.attrs["slots"])}
+        erase = op.attrs["erase"]
+        coherent = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
+        sums = (product_sum("memory", memory, Coherence.INDEPENDENT, op, d),
+                product_sum("read", key_size, Coherence.ALIGNED if coherent else Coherence.INDEPENDENT, op, d))
+        if erase:
+            sums += (product_sum("erasure", key_size, Coherence.ALIGNED, op, d),)
+        if not any(slots.values()):
+            return sums
+        scalar = _scalar_decay(op)
+        value_channels = slots["q"] or slots["k"] or slots.get("beta") or (slots.get("decay") and not scalar)
+        key_channels = erase or slots["v"] or slots.get("beta")     # with erasure the state gradient sums k^T G
+        gradients = (("state gradient", memory, True), ("value-channel gradient", value_size, value_channels),
+                     ("key-channel gradient", key_size, key_channels),
+                     ("decay gradient", key_size + value_size, scalar and slots.get("decay")))
+        return sums + tuple(backward_sum(what, length, d) for what, length, formed in gradients if formed)
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:

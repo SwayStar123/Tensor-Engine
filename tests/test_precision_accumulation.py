@@ -15,12 +15,18 @@ import torch
 
 from experiments.precision_emulation import recursive_sum, relative_rms_error
 from experiments.reporting import slope
-from tensor_engine import ADAM, Graph, Mono, derive, parameterize
-from tensor_engine.assumptions import TRAINED_GAIN_READING
+from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint, parameterize
+from tensor_engine.assumptions import TRAINED_GAIN_READING, Assumptions
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
+from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.primitives import PRIMITIVES, of
+from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
+from tensor_engine.primitives.depth_read import attnres_graph
+from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_graph
+from tensor_engine.primitives.route import moe_block
+from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
 from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums
 from tensor_engine.precision.accumulation import accumulation_errors
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -323,13 +329,15 @@ def test_every_primitive_states_its_sums():
             PRIMITIVES[kind].accumulations(None, None)
     assert all(PRIMITIVES[kind].accumulations(None, None) == () for kind in sum_free)
     assert all(type(PRIMITIVES[kind]).sum_rule is not Primitive.sum_rule for kind in declaring)
-    assert declaring == {kind for kind, _ in CASES}
+    assert declaring == {kind for kind, _ in CASES} | {kind for kind, *_ in HAND.values()}
     for case in TRAINED_GAINS:                       # an unmeasurable gain is one the rule states as a trained reading
         setup, name, *_ = CASES[case]
         assert TRAINED_GAIN_READING in declared(setup, name, case[1]).assumes, case
     assert {(op.kind, s.what) for graph, d, *_ in SETUPS.values() for op in graph.ops
             for s in of(op).accumulations(op, d)} == set(CASES)
-    assert {"grouped", "hyper_residual", "mix", "position_reduce", "sink_softmax"} <= undeclared
+    assert {"grouped", "position_reduce", "sinkhorn"} <= undeclared
+    assert "cancel beyond independent terms" in PRIMITIVES["sinkhorn"].sums     # its backward's, see the class
+    assert PRIMITIVES["depth_push"].sums is Sums.NONE                           # a concatenation
     with pytest.raises(TypeError, match="states no `Sums`"):       # an engine bug, not undeclared sums
         Primitive().accumulations(None, None)
 
@@ -337,6 +345,135 @@ def test_every_primitive_states_its_sums():
         sums = Sums.DECLARED
     with pytest.raises(TypeError, match="no sum rule"):
         Declaring().accumulations(None, None)
+
+
+W, L, G, B, T, ONE = (Mono.of(width=1), Mono.of(depth=1), Mono.of(granularity=1), Mono.of(batch=1), Mono.of(seq=1),
+                      Mono())
+
+
+def _mixed_targets() -> Graph:
+    """sigmoid weights (n x k targets) and values (n x m) from separate linear maps of one input, mixed over n."""
+    g = Graph()
+    x = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "ln", gain=False)
+    n, k, m = g.dim("n", width=1), g.dim("k"), g.dim("m")
+    w = g.act(g.linear(x, (n, k), "W_w"), "sigmoid", name="weights")
+    g.loss(g.linear(g.mix(w, g.linear(x, (n, m), "W_v"), n, "mix"), g.dim("out"), "W_out"))
+    return g
+
+
+def _sink_attention() -> Graph:
+    """Causal attention over growing positions whose softmax has a learned sink per head."""
+    g = Graph(seq=T, positions=T, uses=T)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    heads, hd = g.dim("heads", width=1), g.dim("head_dim")
+    q, k, v = (g.linear(h, (heads, hd), name) for name in ("W_q", "W_k", "W_v"))
+    probs = g.sink_softmax(g.contract(q, k, over=hd, name="scores", scale=ONE), "probs", sink="sink", mask="causal")
+    g.loss(g.linear(g.attend(probs, v, "attended"), g.dim("out"), "W_out"))
+    return g
+
+
+def _normalised(alpha: Fraction | None = None) -> Graph:
+    """The normalised-stream MLP stack; ``alpha``: a residual multiplier L^-alpha imposed (default derived)."""
+    return prenorm_mlp_stack(None if alpha is None else Mono.of(depth=-alpha), stream="normalized")
+
+
+# case -> (kind, graph, op, gradient scale, [(what, K, gain, trained reading)]), hand-derived in
+# `test_declared_sums_by_hand`. W: width, L: depth (blocks, stack sources), G: granularity (k), B: batch, T: seq.
+TRAINED, AT_INIT = True, False
+HAND = {
+    "mix": ("mix", _mixed_targets, "mix", "training", [
+        ("forward", W, W, TRAINED), ("weights gradient", ONE, ONE, TRAINED), ("values gradient", ONE, ONE, TRAINED)]),
+    "route": ("route", moe_block, "routed", "training", [
+        ("forward", G, G, TRAINED), ("normaliser", G, G, AT_INIT), ("score gradient", W, W, TRAINED),
+        ("normaliser gradient", G, G, TRAINED)]),
+    "route-init": ("route", moe_block, "routed", "init", [
+        ("forward", G, G, TRAINED), ("normaliser", G, G, AT_INIT), ("score gradient", W, W / 2, AT_INIT),
+        ("normaliser gradient", G, G / 2, AT_INIT)]),
+    "sink_softmax": ("sink_softmax", _sink_attention, "probs", "training", [
+        ("denominator", T, T, AT_INIT), ("weighted gradient", T, T, TRAINED),
+        ("weight gradient", B + T, (B + T) / 2, AT_INIT)]),
+    "shortconv": ("shortconv", shortconv_graph, "conv", "training", [
+        ("window", ONE, ONE, AT_INIT), ("window gradient", ONE, ONE, TRAINED), ("weight gradient", B, B / 2, AT_INIT)]),
+    "delta_rule": ("delta_rule", delta_rule_graph, "o", "training", [
+        ("memory", ONE, ONE, AT_INIT), ("read", W, W, TRAINED), ("erasure", W, W, AT_INIT),
+        ("state gradient", ONE, ONE, TRAINED), ("value-channel gradient", W, W, TRAINED),
+        ("key-channel gradient", W, W, TRAINED)]),
+    "delta_rule-init": ("delta_rule", delta_rule_graph, "o", "init", [
+        ("memory", ONE, ONE, AT_INIT), ("read", W, W, TRAINED), ("erasure", W, W, AT_INIT),
+        ("state gradient", ONE, ONE, AT_INIT), ("value-channel gradient", W, W / 2, AT_INIT),
+        ("key-channel gradient", W, W / 2, AT_INIT)]),
+    "hyper_residual": ("hyper_residual", hyper_graph, "res", "training", [
+        ("streams", ONE, ONE, AT_INIT), ("depth", L, L, TRAINED), ("depth gradient", L, L, TRAINED),
+        ("stream gradient", ONE, ONE, TRAINED), ("mixing gradient", W, W, TRAINED), ("write gradient", W, W, TRAINED),
+        ("branch gradient", ONE, ONE, TRAINED)]),
+    "depth_read": ("depth_read", attnres_graph, "read_attn0", "training", [
+        ("key mean square", W, W, AT_INIT), ("logits", W, W, TRAINED), ("denominator", L, L, AT_INIT),
+        ("mixture", L, L, TRAINED), ("mixing-weight gradient", W, W, TRAINED), ("weighted gradient", L, L, TRAINED),
+        ("key radial gradient", W, W, TRAINED), ("weight gradient", B + L, B / 2 + L, TRAINED)]),
+    "depth_read-init": ("depth_read", attnres_graph, "read_attn0", "init", [
+        ("key mean square", W, W, AT_INIT), ("logits", W, W, TRAINED), ("denominator", L, L, AT_INIT),
+        ("mixture", L, L, TRAINED), ("mixing-weight gradient", W, W / 2, AT_INIT),
+        ("weighted gradient", L, L / 2, AT_INIT), ("key radial gradient", W, W / 2, AT_INIT),
+        ("weight gradient", B + L, (B + L) / 2, AT_INIT)]),
+    "normalised residual": ("residual", _normalised, "res", "training", [
+        ("depth", L, L, AT_INIT), ("mean square", W, W, AT_INIT), ("depth gradient", L, L, AT_INIT),
+        ("radial gradient", W, W, TRAINED), ("weight gradient", B, B / 2, AT_INIT)]),
+    "normalised residual, alpha 1/2": ("residual", lambda: _normalised(Fraction(1, 2)), "res", "training", [
+        ("depth", L / 2, L / 2, AT_INIT), ("mean square", W, W, AT_INIT), ("depth gradient", L / 2, L / 2, AT_INIT),
+        ("radial gradient", W, W, TRAINED), ("weight gradient", B, B / 2, AT_INIT)]),
+}
+
+
+@pytest.mark.parametrize("case", sorted(HAND))
+def test_declared_sums_by_hand(case):
+    """Each declared sum's K and gain, derived by hand (exponents; `rules.sum_gains`: K / 2 independent, K aligned):
+
+    * mix: sum_i w_i x_i over n (grows): w = sigmoid(W_w x) and v = W_v x are odd under different random maps
+      (orthogonal terms at init, K / 2), but the output changes in training, read aligned (K, trained); the weights'
+      gradient sums g x over the values' rest m (fixed), the values' gradient sum_k w_ik g_k over the k targets (fixed).
+    * route: k = G selected members, uncorrelated at init (K / 2), the change aligned (K, trained); the normaliser
+      S = sum of k positive scores = k s (claims.ROUTE_NORMALIZER: K, at init too); backward a score's <g, v_e> over the
+      d_model value coordinates and sum_j s_j dw_j over the k members: K in training, K / 2 at init.
+    * sink_softmax: the denominator, positive exponentials over T causal keys (K); sum_k p_k g_k over them (K in
+      training); the sink's gradient over its B T uses, every position independent (P_eff = T): (B T)^(1/2).
+    * shortconv: 4 fixed taps, so the window and its transpose are fixed sums (K = gain = 1); the taps' gradient over
+      the batch (the graph has no positions), independent: B^(1/2).
+    * delta_rule: memory fixed (the bounded decay); q . S over dk (W): q, k normalised maps of different random
+      matrices (CLT at init), the read's change aligned (K, trained); the erasure k . S, k with itself (coherent, K);
+      backward over the fixed memory, over dv (q's S do, k's G v, beta's, the per-channel decay's) and over dk (v's
+      G^T k, beta's, the erasure's k^T G): K in training, K / 2 at init.
+    * hyper_residual: n fixed streams (the mixing, M g, sum_k c_k g_k: K = 1); over the L blocks the branch's own change
+      is coherent (K, its init and own parts of one scale, asserted); backward one branch gradient per block (K in
+      training); the mixing's and the write's g x over the d features (K in training).
+    * depth_read (zero, trainable query; n = L stack sources): the keys' mean square over d (squares, K); the logits
+      over d, the grown query read aligned (trained); the softmax denominator over the L sources (positive, K); the
+      mixture of L uncorrelated sources (K / 2 at init) whose change is aligned (K, trained); backward g . v_s over d,
+      sum_s alpha_s dalpha_s over L, the keys' radial projection over d (K in training, K / 2 at init); the query's
+      gradient over B uses x L sources: all independent at init ((B L)^(1/2)), aligned within a use in training
+      (B^(1/2) L).
+    * normalised residual: c = factor x step = L^-1 (derived, alpha = 1) or L^(-1/2) (imposed), memory M = 1/c blocks;
+      each write c (b - x) adds to a stream M times its size, its -c x part coherent (K = gain = M, not a training
+      reading), the carried gradient alike; the renormalisation's squares over d (K), its radial gradient (K in training); the
+      step's gradient over the batch, independent (B^(1/2))."""
+    kind, graph, name, scale, expected = HAND[case]
+    g = graph()
+    d = derive(g) if scale == "training" else derive_for(g, ADAM, Assumptions(gradient_scale="init"))
+    op = g.tensors[name].producer
+    assert op.kind == kind
+    if kind == "hyper_residual":
+        assert d.forward[op.inputs[3].name] == d.own[op.inputs[3].name]
+    got = [(s.what, s.length, s.gain, TRAINED_GAIN_READING in s.assumes) for s in of(op).accumulations(op, d)]
+    assert got == expected
+
+
+def test_fixed_length_sums_give_no_finding():
+    """A sum over a fixed number of terms (streams, taps) has no growing K: lint reports no accumulation for it, and
+    round to nearest's swamping says why it has no base value."""
+    found = lint(hyper_graph(), ADAM, precision=Precision(BF16, BF16, BF16))
+    assert not [f for f in found if f.kind == "accumulation"
+                and f.reason.startswith(("streams ", "stream gradient ", "branch gradient "))]
+    (window,) = [e for e in accumulation_errors(derive(shortconv_graph()), BF16, "nearest") if e.sum.what == "window"]
+    assert window.rho is None and window.why.startswith("a fixed-size sum")
 
 
 class _Positions(torch.nn.Module):
