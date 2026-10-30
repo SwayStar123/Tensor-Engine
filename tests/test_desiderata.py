@@ -26,7 +26,7 @@ F = Fraction
 OFF = Assumptions(desiderata=())
 CONFLICT = "the stated desiderata conflict with stability"   # prefix of `Derivation.unmet()["conflict"]` reasons
 NORMALIZED_DECISIVE = {
-    "stream stream changes by O(1) per step",
+    "stream stream's grown-map change is O(1) per step",
     "residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn')",
     "probs's own change is not below its init scale",
     "saturated change of res_attn_norm",
@@ -331,7 +331,7 @@ def _search_leaves(node):
     ("normalized", True, NORMALIZED_DECISIVE),
     ("normalized", False, NORMALIZED_DECISIVE),
     ("prenorm", True, {
-        "stream stream changes by O(1) per step",
+        "stream stream's grown-map change is O(1) per step",
         "residual op 'res_mlp' has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln_mlp')",
         "ln_mlp's own change is not below its init scale",
     }),
@@ -677,7 +677,7 @@ def test_the_depth_exponent_follows_from_non_laziness_and_the_stated_depth_coher
     least the block's init scale, so the multiplier is at most L^-1, hence exactly L^-1. If the blocks' own changes are
     read as adding incoherently by changing the stated depth-coherence policy, the same argument gives L^-1/2
     (Complete(d)P's side): the exponent is the desideratum plus the selected policy, with no pivot left for the order."""
-    patch_depth_coherence(monkeypatch, shared=alignment, local=alignment)
+    patch_depth_coherence(monkeypatch, shared=alignment, local=alignment, prop_grown=alignment)
     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=exponent)
     assert d.unmet() == {} and d.undetermined() == []

@@ -7,12 +7,12 @@ import pytest
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, primitives, rules, solve
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.claims import attainment
-from tensor_engine.assumptions import DEPTH_COHERENCE
+from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
 from tensor_engine.claims import solver_certificates as sc
 
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_attention, dropout_mlp,
-                                           dropout_stack, mlp)
+                                           dropout_stack, mlp, prenorm_mlp_stack)
 
 
 # ----- onset -------------------------------------------------------------------------------------------------
@@ -218,8 +218,25 @@ def test_residual_multiplier_binds_through_depth_coherence(results):
     for name in ("res_attn", "res_mlp"):
         rows = _path(depth, f"alpha[{name}]")
         stream = [r for r in rows if r.cls == "stream"]
-        assert len(stream) == 1 and stream[0].assumption == DEPTH_COHERENCE.name
+        assert len(stream) == 1 and stream[0].assumption == GROWN_MAP_ATTAINMENT.name
         assert nd.row_status(stream[0], {})[0] == "assumption"
+
+
+def test_grown_propagation_rows_retain_delta_claim_and_input_role():
+    graph = prenorm_mlp_stack(Mono.of(depth="-1/2"))
+    _, sets = nd.witnesses(
+        lambda: derive_for(graph, SGD, init_independent_of=("depth",), init={"W_b": "zero"})
+    )
+    depth = next(ws for ws in sets if ws.axis == "depth")
+    row = next(
+        row for row in depth.rows
+        if row.why == "term of Dprop_grown[act]"
+    )
+
+    assert row.cls == "prop"
+    assert row.symbols == (("dx0", Fraction(1)),)
+    assert [(ref.claim, ref.term, ref.how) for ref in row.cited] == [("act_lipschitz", 0, "term")]
+    assert attainment.role_matches(row, "relu: dx0")
 
 
 def test_capture_does_not_change_the_derivation(results):
@@ -323,7 +340,7 @@ def test_report_flags_assumption_rows(results):
     derivation, sets = results["DeepTransformerAdam"]
     reports = {r.name: r for r in nd.report(derivation, sets)}
     assert reports["res_attn"].kind == "factor"
-    assert any("change of stream stream: assumption" == f for f in reports["res_attn"].flags)
+    assert any("grown-map change of stream stream: assumption" == f for f in reports["res_attn"].flags)
 
 
 def test_derive_rejects_a_saddle_init():

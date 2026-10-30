@@ -15,7 +15,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from tensor_engine.assumptions import DEPTH_COHERENCE
+from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterize import parameterize
 from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, lean_file, optimizers
@@ -385,7 +385,7 @@ def test_reasons_for_what_is_not_certified():
     transformers = {"DeepTransformerAdam", "DeepTransformerSgd"}
     for name in transformers:
         dt = {t: r for (n, t), r in reasons.items() if n == name}
-        assert all(DEPTH_COHERENCE.name in dt[f"alpha[{r}]"] for r in ("res_attn", "res_mlp"))
+        assert all(GROWN_MAP_ATTAINMENT.name in dt[f"alpha[{r}]"] for r in ("res_attn", "res_mlp"))
         for target in ("mu[W_q]", "mu[W_k]", "mu[q_norm]", "mu[k_norm]"):
             assert "the gradient of the attention probabilities is not read" in dt[target], (name, target)
         for target in ("mu[ln_attn]", "mu[embed]"):

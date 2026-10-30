@@ -2,8 +2,8 @@
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.GenRulesDelta
 import TensorEngine.Proofs.RuleCheck.Present
-import TensorEngine.Rules.Delta
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -94,18 +94,19 @@ theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (
     mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nG N hN)) (ndx N hN))
   have uAC := upperSum_append uA uC (q := fun N => Gq N * (kk N * qmu N * qx N) +
     Gq N * (kk N * qG N * qdx N)) (fun N _ => le_refl _)
+  rw [delta_linear_run op hk ctx st hst rk hrank gs hug pg k hf hpg x σ mu gr dx xr dr s] at h
   by_cases hsh : ctx.channel = "shared"
   · cases dx with
     | none =>
-      simp [delta, hk, hst, hrank, hug, hsh, hf, hpg, nth, need, ctxFactor, sumOpt_none3] at h
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
+      simp [hsh, sumOpt_none3] at h
+      obtain ⟨rfl, rfl⟩ := h
       refine ⟨?_, fun _ d hd => absurd hd (by simp)⟩
       rw [keep_append, keep_cons_none]
       refine upperSum_of_le uAC K (fun N hN => ?_) (fun N hN => add_nonneg (nA N hN) (nC N hN))
       simpa [hsh] using hid N hN
     | some d =>
-      simp [delta, hk, hst, hrank, hug, hsh, hf, hpg, nth, need, ctxFactor, sumOpt_some4, emit] at h
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
+      simp [hsh, sumOpt_some4] at h
+      obtain ⟨rfl, rfl⟩ := h
       refine ⟨?_, fun _ d2 hd2 => ?_⟩
       · rw [keep_append, keep_cons_none]
         refine upperSum_of_le uAC K (fun N hN => ?_) (fun N hN => add_nonneg (nA N hN) (nC N hN))
@@ -116,8 +117,8 @@ theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (
         obtain ⟨C, hC⟩ := hR d rfl
         exact ⟨C, fun N hN => le_trans (by
           have := hloc N hN; have := nL N hN; nlinarith [le_max_left K 0, le_max_right K 0]) (hC N hN)⟩
-  · simp [delta, hk, hst, hrank, hug, hsh, hf, hpg, nth, need, ctxFactor] at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+  · simp [hsh] at h
+    obtain ⟨rfl, -⟩ := h
     refine ⟨?_, fun hc => absurd hc hsh⟩
     have uR : UpperSum A r (fun N => max K 0 * (kk N * s2 N * P N * qdx N))
         (keep [sumOpt [some σ, some pg, dx, some k]]) := by

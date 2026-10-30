@@ -17,6 +17,26 @@ E|δ^q|² at init is bounded below over the executed chain (norm VJP ∘ contrac
 the deterministic floor p_j >= e^{-2B}/K, B = |f| d |γq γk|: about 1e14 below the true value at d = 64. Certifying
 `mu[W_q]` needs score-tail control (a d- and K-uniform bound on the softmax mass), not more algebra.
 
+## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
+
+All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence
+claims as quoted sentences naming the category; numbers a binding needs from their own anchored line); none is left
+unsourced. Sourcing dropped what the papers do not state: Complete(d)P's QK-norm lr (no table row; its QK-norm ε cell is
+depth-only, width part constant, as recorded), Yao et al.'s own-update coherence (implicit in the limit's drift term,
+never stated) and the `None` (no claim) depth entries. New records agree with the engine: the spectral parametrization
+(all eight init / SGD-lr cells), Modula's Linear step scale, 1/L residual block and 1/d_Q attention, nGPT's α ~
+1/n_layers, Jordan's Muon sqrt(max(1, A/B)) on hidden matrices. Disagreements, each a differing desideratum rather than an engine bug:
+- Moonlight scales Muon's step by 0.2·√max(A,B) at an lr shared with AdamW to match AdamW's update RMS; at fixed lr the
+  hidden step's spectral norm grows as n^½ (engine n^0). The paper tunes lr per size and claims no width transfer;
+  Qiu et al. measure that it does not transfer (`docs/papers/precond_transfer.md:209`).
+- nGPT stores each scaling vector at s_scale = 1/√d_model "so it is updated with the same effective learning rate as
+  other normalized parameters" ([tex:285]): its effective lr is √d_model times the matrices'. The engine's ratio is n: a
+  matrix entry acts through fan_in aligned inputs, a vector entry through one.
+- Adafactor (`docs/papers/adafactor.md` 9b): the engine models it entrywise (Adam with ε₁ on g²). The paper factors
+  the second moment (equal to the entrywise one only for rank-one V), steps relative to RMS(X) with an ε₂ floor and
+  clips the update by its RMS. The derived exponents are Adam's, which holds only under those simplifications; they
+  are now stated with every Adafactor rule (`ADAFACTOR_ENTRYWISE`).
+
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections
@@ -494,6 +514,14 @@ inherits the averaged value law under its stated score law. Thus a diffuse value
 with KDA's measured rank-capped fresh-capture slope -0.89 (descriptive, not a proof). Routing, learned pooling and
 products preserve a law only under the explicit joint-independence premise; without it they remain unknown.
 
+## 2026-10-16 — Coherent grown-map propagation tightens pretrained blocks
+
+Master's L^-1/2 for the pretrained_deep residual factors rested on reading grown-map propagation independently over
+depth. External Theorem 1 (unverified) refutes that reading for grown maps in general. The engine now reads grown-map
+propagation coherently (the Cauchy-Schwarz worst case, no assumption) and gives L^-1; the independent reading survives
+only as the stated `grown-map near identity` note. The hyper-residual mixing (identity-like Sinkhorn init) does not
+decorrelate a change; under PR #22's copy-aware rules the mHC gates keep master's exponents.
+
 ## 2026-10-22 — Copy-invariant Jacobians preserve centered-gradient scaling
 
 For a Jacobian shared by the slices of a copy axis, copy centering commutes with the input VJP; a per-copy parameter
@@ -520,6 +548,18 @@ instead of summing over blocks. The mixing-logit gate's gradient goes from L^-1/
 contracts it with the stream deviation. The collapse gate's gradient goes from 1 to L^-1: it reads the source-centered
 stream deviation, which is L^-1, not the unchanged copy component. The Sinkhorn epsilon is derived at the inverse
 composed depth (eps * L fixed), so the mean retention exp(-Theta(eps L)) stays Theta(1).
+
+## 2026-10-15 — Zero-init propagation exposed two engine errors
+
+For a zero-initialised residual output map, the engine falsely reported no stable parameterization at depth exponent
+alpha = 1/2 and falsely classified the trained map's action on an inherited stream change as independent across depth.
+The parameter-on-change rule now routes an initialization map to the independent propagated channel and a grown map
+to the coherent grown-propagation channel.
+
+External, unverified Theorem 1 in `docs/research/depth_ordinary_training.md` states that the grown-map construction's
+coherence factor kappa grows proportionally to depth L. A finite one-input, one-SGD-step check at three seeds and L in
+{8, 16, 32, 64} tests its same-sign lower bound and fitted log-log slope against an incoherent control; it does not
+verify the theorem or establish asymptotic scaling.
 
 ## 2026-10-15 — Width-constant positive epsilon retains Sinkhorn's source-constant cotangent
 

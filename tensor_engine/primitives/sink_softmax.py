@@ -61,7 +61,7 @@ class SinkSoftmax(Primitive):
     def local_along(self, op, dim, index):
         return True       # normalises a query's scores over its keys: the query position is kept
 
-    def regime_reads(self, op):
+    def declared_regime_reads(self, op):
         return (RegimeRead(0, "input"), RegimeRead(None, "sink logit"))
 
     def forward(self, op, xs, p, ctx):

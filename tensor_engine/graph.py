@@ -98,18 +98,25 @@ class Count:
 @dataclass(frozen=True)
 class Reduction:
     """The entries a norm's statistic sums over: one extent per reduced axis (a feature `Dim` or a `Count`) and the
-    executed tensor's axes holding them (None: the trailing feature dims, the extents)."""
+    executed tensor's axes holding them (None: the trailing feature dims, the extents). ``groups``: the entries of the
+    one feature dim fall in that many contiguous groups, one statistic each (GroupNorm); a fixed count, so the
+    statistic's size scales as the whole reduction's."""
     extents: tuple[Dim | Count, ...]
     axes: tuple[int, ...] | None = None
+    groups: int = 1
 
     @staticmethod
     def of(graph: "Graph", extents: tuple[Dim | Count, ...], name: str,
-           executed: tuple[tuple[int, ...], int] | None = None) -> "Reduction":
+           executed: tuple[tuple[int, ...], int] | None = None, groups: int = 1) -> "Reduction":
         """A checked reduction: every count evaluable from ``graph``'s recorded input extents; ``executed``: the
         (axes, rank) of the executed tensor holding the extents, one distinct axis per extent (None: the extents are
         the trailing feature dims)."""
         if any(not isinstance(extent, (Dim, Count)) for extent in extents):
             raise ValueError(f"{name}: reduction extents {extents} are neither feature dims nor counts")
+        if type(groups) is not int or groups < 1:
+            raise ValueError(f"{name}: a group count is a positive int, not {groups!r}")
+        if groups != 1 and sum(isinstance(extent, Dim) for extent in extents) != 1:
+            raise ValueError(f"{name}: {groups} groups split one reduced feature dim, not those of {extents}")
 
         def base(expr):
             if isinstance(expr, tuple) and expr[1:] not in graph.position_extents:
@@ -122,12 +129,22 @@ class Reduction:
         if executed is None:
             if any(not isinstance(extent, Dim) for extent in extents):
                 raise ValueError(f"{name}: a reduction over the trailing dims reduces feature dims only")
-            return Reduction(tuple(extents))
+            return Reduction(tuple(extents), groups=groups)
         axes, rank = executed
         if len(axes) != len(extents) or len(set(axes)) != len(axes) or any(not 0 <= a < rank for a in axes):
             raise ValueError(f"{name}: executed axes {axes} of rank {rank} do not match the {len(extents)} reduced "
                              "axes")
-        return Reduction(tuple(extents), tuple(axes))
+        return Reduction(tuple(extents), tuple(axes), groups)
+
+    def executed(self, rank: int) -> tuple[int, ...]:
+        """The executed axes of a rank-``rank`` tensor that hold the extents."""
+        return tuple(range(rank - len(self.extents), rank)) if self.axes is None else self.axes
+
+    def split(self, rank: int) -> tuple[int, int] | None:
+        """(the executed axis of the grouped feature dim, the group count), None without groups."""
+        if self.groups == 1:
+            return None
+        return self.executed(rank)[next(k for k, e in enumerate(self.extents) if isinstance(e, Dim))], self.groups
 
     @property
     def size(self) -> Mono:
@@ -142,7 +159,8 @@ class Reduction:
 
     def __str__(self) -> str:
         names = ",".join(e.name if isinstance(e, Dim) else f"{e.expr}~{e.scale}" for e in self.extents)
-        return f"({names})" + ("" if self.axes is None else "@" + ",".join(map(str, self.axes)))
+        return (f"({names})" + ("" if self.axes is None else "@" + ",".join(map(str, self.axes)))
+                + ("" if self.groups == 1 else f"/{self.groups}"))
 
 
 def parameter_axes(x_dims: tuple[Dim, ...], dims: tuple[Dim, ...], name: str) -> tuple[int, ...]:
@@ -493,14 +511,6 @@ class Graph:
             if axis not in indexed:
                 count += dim.size
         return count
-
-    @staticmethod
-    def fans(op: Op) -> tuple[Mono, Mono]:
-        """(fan_in, fan_out) of an op's matrix parameter as used, i.e. accounting for a transposed shared weight
-        (`Primitive.param_transposed`)."""
-        from .primitives import of
-        p = op.param
-        return (p.fan_out, p.fan_in) if of(op).param_transposed(op) else (p.fan_in, p.fan_out)
 
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to

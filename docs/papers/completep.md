@@ -277,3 +277,10 @@ AdamW $\epsilon$ (Emb. \& Unemb.) & $\begingroup\color{blue}\epsilon_{\text{base
 & $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ % [main:238]
 & $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ \\ % [main:239]
 ```
+
+`completep/appendix.tex`:
+
+```tex
+In this section, we consider the Adam learning rate necessary to achieve $\Theta(1)$ changes to the residual stream variables. First, we note that the backward pass variables $\mathbf g^{\ell} \equiv \frac{\partial \mathcal L}{\partial \mathbf h^{\ell}}$ are strongly correlated across layers since, from the chain rule, % [app:51]
+Since $\alpha \geq \frac{1}{2}$, the stability of the middle term is guaranteed from the D\ref{des:init} analysis. The $\mathbf v^\ell$ variables are strongly correlated across layers, so a sum over all $L$ layers will give a result of order $\Theta(L)$. To make this final term $\Theta_{N,L}(1)$ we must choose a learning rate of scale % [app:80]
+```

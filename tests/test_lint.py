@@ -10,7 +10,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, trace
-from tensor_engine.lint import KINDS
+from tensor_engine.linting import KINDS
 from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp
 from tests.test_liveness import window_blocks_graph
 
@@ -24,10 +24,11 @@ def test_imposed_depth_scaling_conflicts_and_is_lazy():
     found = lint(deep_transformer(branch_scale=Mono.of(depth=Fraction(-1, 2))), ADAM, sizes={"d_model": 16})
     kinds = [f.kind for f in found]
     assert kinds == sorted(kinds, key=KINDS.index)
-    # each ray's canonical minimal conflict (`solve.Infeasible`) names the stated bound; the rows differ by ray
+    # each ray's canonical minimal conflict (`solve.Infeasible`) names the stated bound (the stream's grown-map change,
+    # read coherently over depth); the rows differ by ray
     conflicts = [f for f in found if f.kind == "conflict"]
     assert sorted(f.scaling for f in conflicts) == ["on the rays depth=1", "on the rays depth=1, width=1"]
-    assert all("changes by O(1) per step" in f.reason for f in conflicts)
+    assert all("stream stream's grown-map change is O(1) per step" in f.reason for f in conflicts)
     (vanishing,) = [f for f in found if f.kind == "vanishing"]
     assert vanishing.reason == "softmax 'probs' reads its input 'scores' below its own O(1) scale"
     assert vanishing.scaling == "the read is L^(-1/2), vanishing on the ray depth=1"

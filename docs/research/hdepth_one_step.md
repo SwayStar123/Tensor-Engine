@@ -26,12 +26,13 @@ analogue containing the grown-A and grown-B pieces; transfer to the engine's dB_
 - **Checks (source):** κ ≈ 1.20 at L = 16, n = 512 (48 seeds; quadrature 1.195); joint ray n = m = L ≤ 128:
   1.14–1.23; three steps at n = L = 64: 0.98 (SGD), 0.95 (Adam), empirical only.
 
-## Follow-up: the full trained-weight channel (same source, unverified)
+## Follow-up: the full trained-weight channel (same source, unverified; nonzero Gaussian B only)
 
 - **Source claims (full channel):** for the executed-network analogue of the engine's propagated channel,
   c B_l^1 [φ(A_l^1 u_l^1) − φ(A_l^1 u_l^0)] (grown-A and grown-B parts included; not reconciled with the hybrid
   base point and event truncation of `prenorm_adam_trained_alpha_half`), same model plus a positive embedding learning
-  rate, width first, one SGD or first-step Adam step (sign included), tanh or ReLU: the width-limit Gram ratio is at
+  rate and nonzero Gaussian initial B (zero-init output maps are excluded), width first, one SGD or first-step Adam
+  step (sign included), tanh or ReLU: the width-limit Gram ratio is at
   most 1 + c0² R*² uniformly in L, with an explicit R* that depends on the learning-rate multipliers and does not blow
   up as ε → 0. The source attributes it to a fresh / drift decomposition; proof not checked.
 - **Source claims (grown pieces):** an untied genuine-SGD witness (tanh, small c0) where the grown-B piece alone has

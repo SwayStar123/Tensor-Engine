@@ -183,16 +183,35 @@ SIMPLE_GIA_CHECK = Stated(
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
-    "Own and local block changes are bounded coherently; propagated changes are read independently for untied blocks "
-    "and coherently for tied blocks. These whole-channel readings are assumed, not derived. At alpha = 1/2 the "
-    "independent reading requires a depth-uniform prefix bound on propagated changes; this is assumed, not derived "
-    "for gradient histories.",
+    "Growing untied init-map propagation (PROP) is read independently over depth; this assumes a depth-uniform "
+    "init-map prefix bound.",
+)
+
+GROWN_MAP_ATTAINMENT = Stated(
+    "grown-map attainment",
+    "Nondegeneracy reads the coherent grown-map (PROP_GROWN) depth sum as attained.",
+)
+
+GROWN_MAP_NEAR_IDENTITY = Stated(
+    "grown-map near identity",
+    "For every depth L and block l, assume the grown map's full operator norm ||A_l^(L) - I|| is at most its "
+    "engine-computed aligned action scale (not implied by one propagated direction or by low rank). A residual "
+    "requires that scale at most L^-1 (claims.FORCED_RESPONSE_NEAR_IDENTITY); hyper_residual and depth_push sum their "
+    "grown-map changes coherently without that check, so there the compounded response is assumed, not bounded.",
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(
     "adam_eps_above_noise",
     "For structurally absent initial gradients, the limit assumes Adam damping suppresses finite-width numerical noise. "
     "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
+)
+
+ADAFACTOR_ENTRYWISE = Stated(
+    "adafactor_entrywise",
+    "Adafactor's exponents are Adam's: its factored moment R C / 1^T R is taken within constant factors of the entrywise "
+    "one (exact for a rank-one mean of g^2, not in general), the update clipping as inactive (RMS(U) = Theta(1)), beta2 "
+    "as constant (the paper's 1 - beta2_t = t^-0.8 is not modelled), and the lr as absolute (the RMS(X)-relative step "
+    "and its rho_t schedule are not modelled; `docs/papers/adafactor.md` 9b).",
 )
 
 BUILT_DERIVATIVE_ORDER = Stated(

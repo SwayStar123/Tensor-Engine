@@ -6,6 +6,7 @@
    exact powers N^(val size). Each theorem is about the model function itself, which
    tests/test_rulecheck_differential.py shows equal to `tensor_engine/rules.py` on real derivations. -/
 import TensorEngine.Proofs.RuleCheck.ForwardBasic
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Forward
 
 set_option linter.unusedSimpArgs false

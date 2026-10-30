@@ -16,7 +16,7 @@ supplies the two engine-side pieces of that argument (docs: the nondegeneracy pl
 
 `report` joins both per parameter: the rule's exponents, its onset step, and its witness path with flags for
 rows whose lower bound rests on an assumption (e.g. residual multipliers that bind only through the
-depth-coherence assumption) or is an upper bound only.
+grown-map attainment assumption) or is an upper bound only.
 
 Nothing here feeds a derivation: positivity-table classification shared with the solver lives in
 ``claims.attainment``; this module captures completed derivations and reports on them.
@@ -33,7 +33,7 @@ from unittest import mock
 
 from . import primitives, rules, solve
 from .activations import at_zero as activation_at_zero  # noqa: F401  (tests read it here)
-from .assumptions import DEPTH_COHERENCE
+from .assumptions import GROWN_MAP_ATTAINMENT
 from .claims import CLAIMS
 from .claims import core as claims_core
 from .claims import solver_certificates as sc
@@ -53,8 +53,8 @@ PENALTY = {"stability": 1, "init": 1, "update": 2, "requirement": 3, "local": 10
            "grown": 20, "stream": 50, "desideratum": 100}
 
 _TERM = re.compile(r"^term of (\w+)\[(.*)\]$")
-_STREAM = re.compile(r"^change of stream (.*)$")
-_STABLE = re.compile(r"^(?:stream (.+) changes by O\(1\) per step"
+_STREAM = re.compile(r"^(init-map|grown-map) change of stream (.*)$")
+_STABLE = re.compile(r"^(?:stream (.+?)(?:'s (?:init-map|grown-map) change)? is O\(1\) per step"
                      r"|(.+) (?:is O\(1\) at init|changes by O\(1\) per step))$")
 
 
@@ -75,7 +75,7 @@ class RowInfo:
     index: int
     why: str
     cls: str                      # a key of PENALTY
-    channel: str | None           # "F", "Dshared", "Dlocal", "Dprop", "S"; None for stability / requirement rows
+    channel: str | None           # F / delta channel / stream channel; None for stability or requirement rows
     owner: str | None             # the tensor (or stream) the row bounds
     op: str | None                # the op whose rule emitted the row (its output's name)
     op_kind: str | None
@@ -271,7 +271,7 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
     if m:
         channel, owner = m.groups()
         kinds = {v.kind for v in _vars(term)}
-        changes = kinds & {"Dshared", "Dlocal", "Dprop", "S"}
+        changes = kinds & {"Dshared", "Dlocal", "Dprop", "Dprop_grown", "S"}
         if channel == "F":
             return ("grown" if "mu" in kinds else "init"), channel, owner, None
         if channel == "Dshared":
@@ -281,10 +281,10 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
         return ("local" if channel == "Dlocal" else "prop"), channel, owner, None
     m = _STREAM.match(why)
     if m:
-        kinds = {v.kind for v in _vars(term)}
-        if not kinds & {"mu", "Dshared", "Dlocal"}:
-            return "prop", "S", m.group(1), None     # propagated stream change: a random (CLT) sum
-        return "stream", "S", m.group(1), DEPTH_COHERENCE.name   # blocks' own updates add coherently over depth
+        route, owner = m.groups()
+        if route == "init-map":
+            return "prop", "Sprop", owner, None     # propagated stream change: a random (CLT) sum
+        return "stream", "S", owner, GROWN_MAP_ATTAINMENT.name   # grown-map changes add coherently over depth
     m = _STABLE.match(why)
     if m:
         return "stability", None, m.group(1) or m.group(2), None
@@ -323,18 +323,21 @@ def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure) 
             op = producers.get(m.group(2), op)
             term = expr + Affine.var(Var(m.group(1), m.group(2)))
         elif s:
-            term = expr + Affine.var(Var("S", s.group(1)))
+            route, owner = s.groups()
+            term = expr + Affine.var(Var("Sprop" if route == "init-map" else "S", owner))
         cls, channel, owner, assumption = _classify(why, term, op)
         phases: list[str] = []
         if channel == "F":
             phases = ["forward"]
-        elif channel in ("Dshared", "Dlocal", "Dprop"):
+        elif channel in ("Dshared", "Dlocal", "Dprop", "Dprop_grown"):
             c = channel[1:]
             phases = [c] + [p for p in emitted.get((id(op), c), []) if p != c]
         elif channel is not None and channel.startswith("N"):
             phases = [channel[1:]]                   # the noise channel's own delta rule (the op's noise terms)
+        elif channel == "Sprop":
+            phases = [solve.Channel.PROP]
         elif channel == "S":
-            phases = list(solve.CHANNELS)
+            phases = [solve.Channel.PROP_GROWN, solve.Channel.SHARED, solve.Channel.LOCAL]
         elif cls == "requirement":       # a rule's own `require_le(x, 1)`: x is the bounded quantity
             term, phases = expr, [phase]
         records = [rec for p in phases for rec in calls.get((id(op), p), [])] if op is not None else []
@@ -469,7 +472,7 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     "target":      a stability row (``scale <= 1`` itself; its terms are separate rows);
     "desideratum": a stated requirement of the solver (nondegenerate reads, non-lazy tensors), not a bound of the scales;
     "requirement": a rule's own bound (e.g. the residual depth sum at init); attained iff the bounded quantity is;
-    "assumption":  attained only under a named structural assumption (stream rows: depth coherence);
+    "assumption":  attained only under a named structural assumption (stream rows: grown-map attainment);
     "attained":    a cited claim term is exact or has a lower-bound claim (cited terms are alternatives);
     "upper_only":  every cited claim term is an upper bound only (basis: the reasons);
     "uncited":     no table entry for the row's claim terms.

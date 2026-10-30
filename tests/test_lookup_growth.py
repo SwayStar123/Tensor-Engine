@@ -92,9 +92,11 @@ def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
 def test_conformance_sees_the_dense_reading(monkeypatch):
     """The check can fire: reading the lookup as a dense sum over its fan-in (the old rule) puts the embedding's forward
     scale n^-1/2 off the engine's, in the executed network."""
+    from tensor_engine.rulelang import vocabulary
     from tensor_engine.primitives import linear
     torch.set_num_threads(1)
-    monkeypatch.setattr(linear, "_selects", lambda op: False)
+    monkeypatch.setattr(linear, "_selects", lambda op: False)              # the executor's init
+    monkeypatch.setitem(vocabulary.FLAGS, "selects", lambda env: False)      # the rules' fan-in
     checks = conformance(lookup_mlp(), ADAM, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4, seeds=3)
     assert measured(checks) == expected_quantities(lookup_mlp())
     by = {(c.quantity, c.name): c for c in checks}

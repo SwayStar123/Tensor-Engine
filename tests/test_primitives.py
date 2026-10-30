@@ -5,6 +5,7 @@ from tensor_engine import Assumptions, activations, primitives
 from tensor_engine.assumptions import (SIMPLE_GIA_CHECK, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
                                        VANISHING_Z_DOT)
 from tensor_engine.primitives.base import Primitive
+from tensor_engine.rulelang import DIRECTIONS
 
 from tensor_engine.model_zoo import models as M
 
@@ -16,7 +17,8 @@ def test_every_primitive_defines_the_required_rules(kind):
     primitive = primitives.PRIMITIVES[kind]
     assert primitive.kind == kind
     for name in REQUIRED:
-        assert getattr(type(primitive), name) is not getattr(Primitive, name), f"{kind} does not define {name}"
+        assert primitive.defines(name) if name in DIRECTIONS else getattr(type(primitive), name) is not \
+            getattr(Primitive, name), f"{kind} does not define {name}"
     if primitive.executed:
         assert type(primitive).predict is not Primitive.predict, f"{kind} runs but predicts no init RMS"
     assert primitive.stream_role in (None, "start", "update")
@@ -43,7 +45,7 @@ def test_declared_oddness_matches_the_executed_function(fn):
 @pytest.mark.parametrize("kind", sorted(primitives.PRIMITIVES))
 def test_declared_claims_are_the_ones_the_module_reads(kind):
     """A primitive's ``claims`` are exactly the claims its module imports (and so reads through its globals, where a
-    test can patch them)."""
+    test can patch them), and those its rule set reads by name from the claims package."""
     import sys
 
     from tensor_engine.claims.core import Claim
@@ -51,9 +53,8 @@ def test_declared_claims_are_the_ones_the_module_reads(kind):
     primitive = primitives.PRIMITIVES[kind]
     module = sys.modules[type(primitive).__module__]
     held = {name for name, value in vars(module).items() if isinstance(value, Claim)}
-    by_name = ({name for a in activations.ACTIVATIONS.values()
-                for name in (a.forward_claim, a.lipschitz_claim, a.backward_claim)} - {None} if kind == "act" else set())
-    assert held <= set(primitive.claims) <= held | by_name     # act reads the activations' claims by name
+    own_rules = "rule_set" in vars(type(primitive))     # an inherited rule set's claims are its owner's
+    assert set(primitive.claims) == held | (set(primitive.rule_set.claims()) if own_rules else set())
     assert all(isinstance(getattr(claims, name), Claim) for name in primitive.claims)
 
 

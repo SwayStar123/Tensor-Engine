@@ -48,7 +48,7 @@ def test_survey_rejects_an_uncited_init_row(monkeypatch):
 
 
 def test_normalized_residual_init_rows_are_attained_for_the_structural_reason():
-    """The 50 + 65 init witness rows citing the nGPT residual's unit RMS (normalized_residual_forward#0) are attained by
+    """The 45 + 65 init witness rows citing the nGPT residual's unit RMS (normalized_residual_forward#0) are attained by
     `normalized_residual_forward_lower`, whose side conditions each residual op derives from the graph."""
     table = nd.attains_table()
     rows = {"deep_normalized_alpha_half": [], "deep_normalized_logit": []}
@@ -63,7 +63,7 @@ def test_normalized_residual_init_rows_are_attained_for_the_structural_reason():
                 if ("normalized_residual_forward", 0) in {(ref.claim, ref.term) for ref in witness.row.cited}:
                     rows[model].append(witness)
     assert {model: len(found) for model, found in rows.items()} == {
-        "deep_normalized_alpha_half": 50, "deep_normalized_logit": 65}
+        "deep_normalized_alpha_half": 45, "deep_normalized_logit": 65}
     for witness in rows["deep_normalized_alpha_half"] + rows["deep_normalized_logit"]:
         assert witness.row.op_kind == "residual"
         assert witness.row.holds == {"orthogonal inputs", "constant step", "renormalised inputs"}

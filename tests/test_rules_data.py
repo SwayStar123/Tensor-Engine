@@ -450,7 +450,7 @@ def test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count():
     assert ablated.sinkhorn_defect_decay == Mono()
 
 
-def test_explicit_depth_tied_member_is_ablated_on_untied_graph(monkeypatch):
+def test_depth_tie_does_not_ablate_the_derived_grown_map_coherence(monkeypatch):
     patch_depth_coherence(monkeypatch, shared="independent", local="independent")      # so that the tie moves the rules
     graph = Graph()
     width = graph.dim("hidden", width=1)
@@ -463,7 +463,7 @@ def test_explicit_depth_tied_member_is_ablated_on_untied_graph(monkeypatch):
                         base_sizes={"width": 32, "depth": 4}, include_provenance=True)
     dependencies = {coefficient: set(entry["depends_on"])
                     for coefficient, entry in data["parameters"]["block"]["entries"].items()}
-    assert "assumption:depth_tied" in dependencies["eps"]
+    assert "assumption:depth_tied" not in dependencies["eps"]
 
 
 def test_export_preserves_rendering_options_and_validates_rules():
