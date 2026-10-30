@@ -455,6 +455,7 @@ class PostSecondMoment(Wrapper):
     null_from_start = False         # V's first steps (zero-initialised, uncorrected) are not modelled
     early_steps_model = False
     rms_by_shape = False
+    spectral = False                # D Q is not U f(S) V^T
 
     def __post_init__(self):
         blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)
@@ -506,6 +507,9 @@ class PostSecondMoment(Wrapper):
             return damped
         degree = sum(self.inner.output_homogeneity)
         return degree if degree != 0 else None
+
+    def action_ratio(self, law):
+        raise NotImplementedError("action ratio of a row/entry-normalised D Q: not derived")
 
     def vectors(self):
         return self.inner.vectors()

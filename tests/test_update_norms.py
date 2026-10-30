@@ -911,3 +911,11 @@ def test_deepseek_v41_assignment_conforms_on_the_transformer():
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
     assert [str(c) for c in checks if c.exceeds(0.3)] == []
+
+
+def test_post_second_moment_is_not_spectral_and_has_no_action_ratio():
+    """D Q is not U f(S) V^T, and its action ratio is not the inner's."""
+    t = PostSecondMoment(Orthogonal(), "rows")
+    assert Orthogonal().spectral and not t.spectral
+    with pytest.raises(NotImplementedError, match="not derived"):
+        t.action_ratio(None)
