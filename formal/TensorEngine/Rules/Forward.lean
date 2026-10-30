@@ -28,7 +28,6 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
   if let some rs := Gen.forwardRules op.kind then return ← rs.runForward op xs p ctx
   let x ← nth xs 0 "xs[0]"
   let kind := op.kind
-  if kind == "concat" then return ← concat op (xs.map some)
   if kind == "contract" then
     let claim := if op.sameInputs || initCoherent op ctx.assumptions then CONTRACT_SELF_DIAGONAL
       else CONTRACT_INIT_FORWARD
@@ -57,15 +56,6 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
   if kind == "depth_push" then
     requireLe ((← nth xs 1 "xs[1]").sub x) Exp.one
     return [x]
-  if kind == "depth_read" then
-    let n ← need op.depth "the depth stack's sources"
-    let p ← need p "op.param"
-    match p.sigma with
-    | none => return ← DEPTHMIX_MEAN.present [("x", some x), ("sources", some n), ("p", xs[1]?)]
-    | some sigma =>
-      requireLe (sigma.add (initGain op.outputSize)) Exp.one
-      let terms ← xs.mapM fun value => DEPTHMIX_CONVEX_BOUND.exponent [("x", value)]
-      return terms.flatten
   if kind == "mix" then
     let claim := if initCoherent op ctx.assumptions then WEIGHTED_SUM_COHERENT else WEIGHTED_SUM_ORTHOGONAL
     return ← claim.exponent [("size", ← need op.over "attrs[over]"), ("weight", x),

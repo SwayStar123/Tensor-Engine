@@ -203,8 +203,6 @@ def test_model_reads_the_claims_rules_py_reads():
 # fails on a branch that is neither exercised nor listed, and on a listed one that now is (a stale entry).
 _LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exponents; the model (like the "
        "differential test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
-_ERROR = ("an error path (the rule raises: no part of a concatenation dominates the size); failing calls are not "
-          "recorded as queries, and the model's `concatTotal` throws the same way")
 _BAD_DECLARATION = ("a primitive declaring a regime input its op lacks is a programming error, raised before any rule runs "
                     "(tests/test_regimes.py); no query is built from one")
 _UNRESOLVED = ("an error path (the rule raises: the assumptions were not resolved, so the use has no broadcast mean); every "
@@ -239,7 +237,6 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
     ("tensor_engine/primitives/dropout.py", "Dropout.forward", "if", "not isinstance(r, Mono)", "true"): _LP,
-    ("tensor_engine/primitives/concat.py", "total", "if", "largest not in sizes", "true"): _ERROR,
 }
 
 # The rule sets' branches (`rulelang`) no differential query reaches, each for a reviewed reason; the gate

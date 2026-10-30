@@ -43,7 +43,6 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   let dx ← nth dxs 0 "dxs[0]"
   let mu := p.bind (·.mu)
   let kind := op.kind
-  if kind == "concat" then return ← concat op dxs
   if kind == "contract" then
     let gain := (← alignedGain (← need op.over "attrs[over]") a.activationAlignment).add (← ctxFactor ctx)
     return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
@@ -89,17 +88,6 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let gains ← sumGains depth how Exp.one
     let entry ← nth dxs 1 "dxs[1]"
     return keep ([dx] ++ gains.map fun gain => sumOpt [entry, some gain, some weight])
-  if kind == "depth_read" then
-    let n ← need op.depth "the depth stack's sources"
-    let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", n)]) 0 "weight"
-    let partialChange := (dxs[1]?).join
-    let mut terms := keep [dx, partialChange.map (·.add weight)]
-    for dl in ← depthReadLogitChanges op dxs p a do
-      requireLe dl Exp.one
-      let dw ← nth (← DEPTHMIX_SPREAD_WEIGHTS.exponent [("dl", dl), ("sources", n)]) 0 "weight"
-      terms := terms ++ [((dw.add x).add (← alignedGain n a.activationAlignment))]
-      if let some part := xs[1]? then terms := terms ++ [dw.add part]
-    return terms
   if kind == "mix" then
     let gain := (← alignedGain (← need op.over "attrs[over]") a.activationAlignment).add (← ctxFactor ctx)
     return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain

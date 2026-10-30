@@ -28,13 +28,6 @@ def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Ex
   if op.kind == "pool" then
     return ← nth (← BLOCK_SOFTMAX_DERIVATIVE.exponent
       [("v", ← nth xs 0 "xs[0]"), ("size", ← need op.block "attrs[block].size")]) 0 "d_bias"
-  if op.kind == "depth_read" then
-    let n ← need op.depth "the depth stack's sources"
-    let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", n)]) 0 "weight"
-    let values ← maxOf xs
-    let training := (values.add (← alignedGain op.outputSize "aligned")).add (← alignedGain n "aligned")
-    let init := (values.add (← alignedGain op.outputSize "independent")).add (← alignedGain n "independent")
-    return (← pick [training.add weight, init.add weight] a)
   if op.kind == "shortconv" then return ← nth xs 0 "xs[0]"
   if op.kind == "sink_softmax" then
     let keys ← need op.keys "attrs[keys]"

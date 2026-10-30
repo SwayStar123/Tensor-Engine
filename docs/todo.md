@@ -415,7 +415,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
-   from the engine's rule sets for 22 of the 40 kinds (P0.8.2); for the others it is a second implementation of
+   from the engine's rule sets for 24 of the 40 kinds (P0.8.2); for the others it is a second implementation of
    `rules.py`, tied to it by a differential test (~155k queries), not by construction.
    Coverage is gated: every registered kind and activation is modelled or listed as not yet modelled (`feature_reduce`,
    `unfold`, `zero`).
@@ -433,7 +433,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
    2. **One source for the rules** (first fragment done 2026-10-23: 22 of 40 kinds; `done.md`). Open:
-      - port the other kinds: concat (`concat_total`), dropout (noise channels), the depth stack / read / push
+      - port the other kinds: dropout (noise channels), the depth stack / push
         (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
         shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
       - the init-map / grown-map routing (`rulelang.Acting`, P0.7.4) is Python semantics only: the generated Lean

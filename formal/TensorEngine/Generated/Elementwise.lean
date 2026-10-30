@@ -483,7 +483,7 @@ def lerp_delta_scaling : Prop :=
 
 /-- A reshape, permutation or slice of the features as executed (`Ops.reindex sigma x`: entry i is x[sigma i]; flattened `torch.reshape`, `.transpose(..).reshape(..)` or `x[a:b]`): for an injective sigma (a slice or a permutation) m ms(out) <= n ms(x), so the output's scale is at most sqrt(n / m) times the input's; for a bijection (a reshape or a permutation, m = n) the mean square is exactly the input's. So [x] is exact for a reshape; for a slice (q out of a fused qkv, n / m = 3) it is exact up to that constant only if the kept entries are alike (an assumption: a slice of the features that holds all the energy has a larger scale than the whole's, one that holds none a smaller). The same identity applies to a change dx. Deterministic.
     Used by: rules.forward / rules.delta (reshape and slice: [x] / [dx]).
-    Read by (generated): primitives.reshape.Reshape.rule_set.forward, primitives.reshape.Reshape.rule_set.delta, primitives.concat.Concat.backward. -/
+    Read by (generated): primitives.reshape.Reshape.rule_set.forward, primitives.reshape.Reshape.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
 def reshape_forward_identity : Prop :=
   ∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ),
     (Function.Injective σ → (m : ℝ) * Ops.meanSquare m (Ops.reindex σ x) ≤ n * Ops.meanSquare n x) ∧
@@ -508,8 +508,8 @@ def reshape_backward_scatter_scaling : Prop :=
       (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 
 /-- The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), the size-weighted mean (exact); each part's share m ms(a) / (m + n) is a lower bound and the sum of the shares is at most twice the larger, so ms(cat) is the max of the shares up to a factor 2. Stated for two parts; k parts: the exact identity sum_i size_i ms_i / sum_i size_i follows by nesting, and k shares sum to at most k times the largest (not proved in Lean for k > 2). In exponents (m = N^size_a, n = N^size_b, m + n = N^total; the rule takes total = the largest part's size, the leading order of the sum, and refuses parts growing along different axes): the output's scale is exactly max(a + (size_a - total) / 2, b + (size_b - total) / 2). Parts of comparable size give the max of their scales; a part that is a vanishing fraction of the total is diluted by it (a size-1 part at scale N next to a size-N part at scale 1 gives N^(1/2), not N). Deterministic.
-    Used by: rules._concat: forward / delta (concat: per part, scale + (size - total) / 2, the max over the parts; total = rules.concat_total) and the training term of rules.backward (concat).
-    Read by (generated): primitives.concat._scale. -/
+    Used by: the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the parts; total = the largest part's size) and the training term of its backward.
+    Read by (generated): primitives.concat.Concat.rule_set.forward, primitives.concat.Concat.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
 def concat_forward_identity : Prop :=
   ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
     ((m : ℝ) + n) * Ops.meanSquare (m + n) (Ops.concat2 a b) = m * Ops.meanSquare m a + n * Ops.meanSquare n b ∧

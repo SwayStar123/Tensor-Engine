@@ -5,15 +5,28 @@ import math
 
 import numpy as np
 
-from .. import provenance, rules
-from ..assumptions import GradientScale
+from .. import provenance, rulelang
 from ..capture import join_scaled, leading_indices
-from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
-from ..exponents import Mono, mono_max
+from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
+from ..rulelang import G, NOTHING, Absent, Cat, Each, If, Item, MaxOf, Str, Sub, Sum, Var, claim, present, str_eq
 from .base import SHIFTS, Primitive, UnsupportedFirstStepError, passes, visible_keys
 from .dependence import Gather
+
+
+def _share(part: str):
+    """A part's scale + (size - total) / 2 (claims.CONCAT_FORWARD: the size-weighted mean square), the total being the
+    largest part's size."""
+    return present("CONCAT_FORWARD", a=Item(part), size_a=Item("size"), total=Var("dominant_input_size"))
+
+
+FORWARD = Each(_share("input"))
+# Each input gets its slice of g (a gather, claims.RESHAPE_FORWARD): g's scale if g's entries are alike over the parts
+# (at init: g = W^T delta with W random). The size-weighted identity ms(g) = sum size_i ms(g_i) / total fixes only the
+# slices' weighted mean. In training a downstream grown weight adds a part of g proportional to the forward activation
+# cat(xs), whose slice i has relative scale x_i - x_cat.
+SLICE = MaxOf(claim("RESHAPE_FORWARD", x=G))
 
 
 class Concat(Gather, Primitive):
@@ -25,7 +38,12 @@ class Concat(Gather, Primitive):
         "position axis with several parts carrying signal: needs the joint cross-part-use law and the changed position count"
     )
 
-    claims = ("CONCAT_FORWARD", "RESHAPE_FORWARD")
+    rule_set = rulelang.RuleSet(
+        "concat", forward=FORWARD,
+        delta=Each(If(Absent(Item("change")), NOTHING, _share("change"))),      # a part without a change adds nothing
+        backward=Each(If(str_eq(Str("gradient_scale"), "training"),
+                         MaxOf(Cat(SLICE, Sub(Sum(SLICE, Item("input")), MaxOf(FORWARD)))), SLICE)))
+    claims = rule_set.claims()
 
     builders = ("concat",)
 
@@ -65,25 +83,6 @@ class Concat(Gather, Primitive):
 
     def capture_inputs(self, op, laws, scales):
         return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs])
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return _scale(op, xs)
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return _scale(op, dxs)
-
-    def backward(self, op, xs, g, p, factor, a):
-        # each input gets its slice of g (a gather, claims.RESHAPE_FORWARD): g's scale if g's entries are alike over
-        # the parts (at init: g = W^T delta with W random). The size-weighted identity ms(g) = sum size_i ms(g_i) /
-        # total fixes only the slices' weighted mean. In training a downstream grown weight adds a part of g
-        # proportional to the forward activation cat(xs), whose slice i has relative scale x_i - x_cat
-        # (claims.CONCAT_FORWARD).
-        slices = [mono_max(RESHAPE_FORWARD.exponent(x=g)) for _ in op.inputs]
-        if a.gradient_scale != GradientScale.TRAINING:
-            return slices
-        cat = mono_max(_scale(op, xs))
-        return [s.max(s + x - cat) for s, x in zip(slices, xs)]
 
     def visible_keys(self, op):
         """Along positions, parts restricted to fewer keys (`Primitive.visible_keys`) show a query the sum of their
@@ -224,24 +223,6 @@ class Concat(Gather, Primitive):
         return out
 
 
-def _scale(op, parts: list) -> list:
-    """Scale of a concatenation (or of its change): the size-weighted mean square, ms = sum_i size_i ms_i / total
-    (claims.CONCAT_FORWARD), so each part contributes scale_i + (size_i - total) / 2. A part without a change
-    (None) contributes nothing."""
-    return [term for part, x in zip(parts, op.inputs) if part is not None
-            for term in rules._present(CONCAT_FORWARD, a=part, size_a=x.size, total=total(op))]
-
-
 def _pairwise(op, x) -> bool:
     """Whether an executed tensor is pairwise (batch, queries, keys, *dims) rather than (batch, positions, *dims)."""
     return x.dim() == 3 + len(op.output.dims)
-
-
-def total(op) -> Mono:
-    """Leading order of a concatenation's size, sum_i N^size_i: the largest part's size on every ray. It must be one of
-    the parts' sizes (parts growing along different axes have no single leading part: their sum is an envelope)."""
-    sizes = [x.size for x in op.inputs]
-    largest = mono_max(sizes)
-    if largest not in sizes:
-        raise NotImplementedError(f"concat {op.output.name}: no part dominates the size ({sizes})")
-    return largest
