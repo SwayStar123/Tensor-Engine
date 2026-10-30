@@ -5,6 +5,9 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [Open rule findings settled: four narrowed conditions, one double count, one table misreading](findings_log.md#2026-10-29--open-rule-findings-settled-four-narrowed-conditions-one-double-count-one-table-misreading)
+- [Gain-only lr transfer across width (CPU, short horizon)](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)
+- [Per-step Adam feature movement is not guaranteed for clamped activations](findings_log.md#2026-10-29--per-step-adam-feature-movement-is-not-guaranteed-for-clamped-activations)
+- [Gain lr rests on attained step magnitude, not cotangent alignment](findings_log.md#2026-10-28--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)
 - [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open](findings_log.md#2026-10-24--the-score-rows-carry-the-values-position-covariance-the-query-sides-correlated-operands-are-open)
@@ -311,12 +314,23 @@ n = 128 only at L = 16; L = 256 unrun); the trained Gaussian lemma is open.
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
-A generic sufficient batch criterion and every-finite-step `B = 1` positivity are externally reported, not engine theorems.
+For `B = 1`, any `d` and one repeated input, the width-limit row moves at step t+1 on a positive-measure set iff θ_t ≠ 0
+∨ (β₁ > 0 ∧ an earlier θ ≠ 0) (for β₂ > 0 or β₁ = 0; it fails for ReLU at β₂ = 0 < β₁), and cumulatively (φ(Z_t) ≠
+φ(Z_0)) iff some θ_q ≠ 0, q < t (Lean; positivity only, from far-tail events); the executed run's movements have
+positive limits exactly under these conditions on θ* (SiLU/GELU, tanh/sigmoid; ReLU under small lr and bounded ℓ'). The
+large-|v₀| route to cumulative movement fails (Σ tailA can vanish); the proof uses the kink of the limit at v₀ = 0. For
+clamped activations (relu6, hardsigmoid) cumulative movement holds for every hyperparameter, but per-step movement can
+fail at large η
+([log](findings_log.md#2026-10-29--per-step-adam-feature-movement-is-not-guaranteed-for-clamped-activations)). A generic
+batch criterion remains open.
 
-The constant Adam gain lr survives initialized cross-entropy: the proved sign-flip bound is $O_p(n^{-1/3})$ and the
-induced hidden/logit/linearization error is $O_p(\eta n^{-1/6}\sqrt{\log n})$.  The trained-weight case remains open;
-finite-step operator and rank bounds do not control the adaptive cotangent alignment needed for its sign pattern.
-Three reset-moment Adam steps are finite-width evidence only.
+The constant Adam gain lr rests on the gain step's attained magnitude, not cotangent alignment: proved at init for any
+readout scale and for a fixed batch whose input span is spread, stated (`attained step magnitude`) for every damped
+update its transform's own assumptions do not entail (Muon's input capture does); trained attainment reduces to a
+nonvanishing width limit, open. A CPU gain-only sweep's optimum settles from width 256 on
+([log](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)). The reference-cotangent
+premise fails for trained weights
+([log](findings_log.md#2026-10-28--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)).
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 Injective fixed-entry feature selection has backward moment exponent equal to its output/input logical-size ratio;

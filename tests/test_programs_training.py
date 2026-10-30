@@ -16,6 +16,8 @@ squared loss ½(f - y)², so χ = ℓ'(f) = f - y; one SGD step with lr = η n o
     χ_t, the test output and ms(h̄^T - h̄^0) converge to the TP4 limit recursion (3-D quadrature) ~ n^(-1/2).
   * `training_adam_step_limit`: one Adam step through the shipped `EngineOptimizer` (lr η, eps ε/n): exactly
     the row map `adamMap`; converges to its expectation; the engine's Adam rules run the same step.
+  * `adam_moving_event_iff(_slow)`, `adam_cumulative_moving_event_iff(_exp)`: on the shipped Adam run with batch 1,
+    a repeated input and prescribed θ, the false side is exactly zero on every unit, the true side moves units.
   * The engine: derive_for(mlp(depth=1), SGD) predicts width exponent 0 for the feature change and the output
     change and n^(-1/2) for the output at init; its rendered rules (init/lr exponents, μP gauge) run the same
     network as the Lean gauge (abc symmetry) step for step.
@@ -733,6 +735,67 @@ def test_adam_moment_bound():
         _, _, _, (m, N) = _adam_rows(u0, v0, "tanh", t, ETA_T, EPS0, BETAS, w=w)
         K = b1 * K / math.sqrt(b2) + (1 - b1) / math.sqrt(1 - b2)
         assert bool((m.abs() <= K * N + 1e-12).all())
+
+
+MOVE_THETAS = [(1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0), (1.0, -1.0, 0.0, 0.0)]
+MOVE_FLOOR = 1e-12      # float64 rounding of an O(1) recompute is ~1e-16; real moves are O(η)
+
+
+def _theta_features(U, v, act, thetas, betas):
+    """`trajA` with batch 1, the input XI repeated and prescribed loss derivatives (L_s(f) = θ_s f, ∂L/∂f = θ_s)
+    through the shipped `EngineOptimizer` Adam (lr η, eps ε/n): φ(h^s(XI)) for s = 0..T."""
+    n = v.shape[0]
+    U = U.clone().requires_grad_(True)
+    v = v.clone().requires_grad_(True)
+    optim = EngineOptimizer([{"params": [U], "lr": ETA_T, "eps": EPS0 / n, "direction": "adam"},
+                             {"params": [v], "lr": ETA_T, "eps": EPS0 / n, "direction": "adam"}], betas=betas)
+    feats = []
+    for theta in thetas:
+        h, f = _forward(U, v, act, 1 / n, XI)
+        feats.append(torch_ops.act(h.detach(), act))
+        optim.zero_grad()
+        (theta * f).backward()
+        optim.step()
+    with torch.no_grad():
+        feats.append(torch_ops.act(_forward(U, v, act, 1 / n, XI)[0], act))
+    return feats
+
+
+def _assert_moving_dichotomy(before, after, predicted, what):
+    """Null side exact (every unit bitwise unchanged); moving side: at least a quarter of the units moves (about half
+    the rows of a one-sided activation are live at init)."""
+    if predicted:
+        assert float(((after - before).abs() > MOVE_FLOOR).double().mean()) >= 0.25, what
+    else:
+        assert torch.equal(after, before), what
+
+
+@pytest.mark.parametrize("act, betas", [
+    *[(a, b) for a in ("relu", "silu", "gelu") for b in [(0.0, 0.999), (0.9, 0.999), (0.0, 0.0)]],
+    *[(a, b) for a in ("tanh", "sigmoid", "relu6", "hardsigmoid")
+      for b in [(0.0, 0.999), (0.9, 0.999), (0.0, 0.0), (0.9, 0.0)]]])
+def test_adam_moving_event_dichotomy_on_shipped_optimizer(act, betas):
+    """`adam_moving_event_iff` (`_slow` for tanh/sigmoid): step t+1 moves φ(h) iff θ_t ≠ 0 or (β₁ > 0 and an earlier
+    θ_q ≠ 0); `adam_cumulative_moving_event_iff` (`_exp`, `_flat`, `_flat_left`): φ(h^t) ≠ φ(h^0) iff some θ_q ≠ 0,
+    q < t. Executed at width n: the false side is exactly zero on every unit (zero first moments); the true side (a
+    positive-measure row set in the limit) must move a quarter of the units. Each check runs only where it is
+    proved: per step not for relu6/hardsigmoid (it can fail, `relu6_adam_moving_event_counterexample`); cumulative
+    for any β₂ except silu/gelu, which need β₂ > 0."""
+    torch.set_num_threads(2)
+    b1, b2 = betas
+    per_step = act not in ("relu6", "hardsigmoid")
+    cumulative = b2 > 0 or act not in ("silu", "gelu")
+    for seed in (0, 1, 2):
+        U, v = _draw(512, 900 + seed)
+        for thetas in MOVE_THETAS:
+            feats = _theta_features(U, v, act, thetas, betas)
+            for t in range(len(thetas)):
+                if per_step:
+                    step = thetas[t] != 0 or (b1 > 0 and any(q != 0 for q in thetas[:t]))
+                    _assert_moving_dichotomy(feats[t], feats[t + 1], step, ("step", seed, thetas, t + 1))
+                if cumulative:
+                    _assert_moving_dichotomy(feats[0], feats[t + 1], any(q != 0 for q in thetas[:t + 1]),
+                                             ("cumulative", seed, thetas, t + 1))
 
 
 def test_engine_adam_rules_run_the_same_multistep_run():

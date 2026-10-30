@@ -119,8 +119,11 @@ class Capture:
 
 OWN_FRAME_GAP = Stated(
     "own-frame gap",
-    "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, and "
-    "||Y||_F / (||Y||_F + eps) >= v0, with c and v0 bounded below.")
+    "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, with c bounded below.")
+NORMALISATION_FLOOR = Stated(
+    "damped normalisation floor",
+    "The filtered gradient Y keeps ||Y||_F / (||Y||_F + eps) >= v0 with v0 bounded below: the damping part of "
+    "`attained step magnitude`, which every capture bound carries (claim `capture_frame`).")
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
     "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.")
@@ -246,13 +249,13 @@ def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_state
         if flat:
             return Obligation(Outcome.CONDITIONAL, "a flat saturated update spans a fixed share of the frame's "
                                                    "directions (all of them when fan-out >= fan-in)",
-                              (ROW_SPACE_SHARE,))
+                              (ROW_SPACE_SHARE, NORMALISATION_FLOOR))
         lower, upper = CAPTURE_FRAME.value("lower"), CAPTURE_FRAME.value("upper")
         return Obligation(Outcome.CONDITIONAL, f"the update's rows lie in the frame (rule A: kappa_in >= {lower ** 2} "
-                                               f"c v0^2 / r, <= {upper ** 2})", (frame_stated,))
+                                               f"c v0^2 / r, <= {upper ** 2})", (frame_stated, NORMALISATION_FLOOR))
     correction = (frame - r) / 2
     if law is Law.FRAME:
-        return Obligation(Outcome.CONDITIONAL, "a fixed dictionary frame (rule A)", (DICTIONARY_GAP,))
+        return Obligation(Outcome.CONDITIONAL, "a fixed dictionary frame (rule A)", (DICTIONARY_GAP, NORMALISATION_FLOOR))
     if law is Law.DIFFUSE:
         return Obligation(Outcome.UNDETERMINED, "if the diffuse-law premise holds, fewer directions than the frame "
                                                 "and rule C suggests the listed lr correction",
@@ -268,7 +271,7 @@ def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_state
             f"rule B: the mean law derives the input mean-energy bound and {LINEAR_MEAN_DECOMPOSITION.name} gives "
             "G = (N k) b mu^T + R for one linear use; "
             "the cotangent mean share and centred remainder dominance remain stated",
-            (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER))
+            (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER, NORMALISATION_FLOOR))
     if law is Law.MEAN:
         return Obligation(Outcome.UNDETERMINED, f"blind to position-constant inputs: rule B needs a key contrast, "
                                                 f"else rule C (lr exponent +{correction})", (KEY_CONTRAST, DIFFUSE_LAW),

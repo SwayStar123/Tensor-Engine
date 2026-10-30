@@ -36,8 +36,8 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-from .assumptions import (ADAFACTOR_ENTRYWISE, ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
-                          Stated, Structure)
+from .assumptions import (ADAFACTOR_ENTRYWISE, ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE,
+                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, Stated, Structure)
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
@@ -129,6 +129,9 @@ class Optimizer:
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
         assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
+        # a damped direction reaches its derived size only where the gradient is above its damping, normalised or not
+        if self.transform_for(param, geometry).needs_attained_step:
+            assumptions += (ATTAINED_STEP_MAGNITUDE,)
         if self.normalises_after_filter(param, geometry):
             assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
         return tuple(dict.fromkeys(assumptions))
@@ -276,12 +279,21 @@ class Transform:
     output_homogeneity = (1, 0)
     # Exponents of those moments in the quantity receiving damping (None: undamped).
     damping_homogeneity = None
+
     # Declared gradient degree used by the stated centred fixed-memory response law; None means undeclared.
     stationary_response_degree = None
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         _TRANSFORMS.append(cls)
+
+    @property
+    def needs_attained_step(self) -> bool:
+        """Whether its derived step size rests on `attained step magnitude`: it is damped and none of its own
+        assumptions entails attainment (an entailing assumption holds at every onset: ``assumes``, not
+        ``assumptions_for``); defined for every composition, unlike ``damping_homogeneity``."""
+        entailed = any(ATTAINED_STEP_MAGNITUDE in s.entails for s in self.assumes)
+        return self.damping_homogeneity is not None and not entailed
 
     @classmethod
     def variants(cls) -> tuple:
@@ -657,17 +669,20 @@ _NS_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
 _NS_LINEAR_CROSSOVER = _NS_LINEAR_GAIN ** -1
 ORTHOGONAL_SATURATED_BRANCH = Stated(
     "orthogonal saturated Newton-Schulz branch",
-    "Fixed-K Muon uses the polar-like width rule only when every counted singular direction passes the criterion "
-    f"computed by newton_schulz.spectrum_status (linear crossover a^-K={_NS_LINEAR_CROSSOVER:.6g}); for a flat "
-    "rank-r spectrum "
-    f"this requires r << a^(2K)={_NS_LINEAR_GAIN ** 2:.6g}. An MP model describes the bulk crossover but does not "
-    "certify the minimum singular value.")
+    "Fixed-K Muon uses the polar-like width rule only when every counted singular direction passes the criterion of "
+    f"newton_schulz.spectrum_status (stated at eps = 0; linear crossover a^-K={_NS_LINEAR_CROSSOVER:.6g}) at its damped "
+    "value s_j / (||M||_F + eps); for a flat rank-r spectrum this requires "
+    f"r << a^(2K) (||M||_F / (||M||_F + eps))^2, a^(2K)={_NS_LINEAR_GAIN ** 2:.6g}. An MP model describes the bulk "
+    "crossover but does not certify the minimum singular value.")
 ORTHOGONAL_INPUT_CAPTURE = Stated(
     "orthogonal input-covariance capture",
     "The learning-rate width exponent assumes the joint input/update capture kappa_in = H_U / tr(C_in) = Theta(1), "
-    "H_U = tr(U C_in U^T) for the executed update U and the evaluated input second moment C_in; kappa_in ~ n^-z "
-    "corrects it by +z/2. Each parameter's own-input, population, persistence and depth obligations are derived or "
-    "stated in `Derivation.capture` (`capture.py`).")
+    "H_U = tr(U C_in U^T) for the executed (damped Newton-Schulz) update U with its scale divided out and the "
+    "evaluated input second moment C_in; kappa_in ~ n^-z corrects it by +z/2. It includes `attained step magnitude`: "
+    "kappa_in is the executed damped update's, so the damped values passing the crossover carry a fixed share of the "
+    "input energy its rank captures (all of kappa_in's derived value). Each parameter's own-input, population, "
+    "persistence and depth obligations are derived or stated in `Derivation.capture` (`capture.py`).",
+    entails=(ATTAINED_STEP_MAGNITUDE,))
 
 @dataclass(frozen=True)
 class Orthogonal(Transform):
@@ -949,8 +964,9 @@ class Kronecker(Transform):
         """Shampoo's first step: L = G G^T and R = G^T G (bias-corrected, so the statistics are the first gradient's), so
         Q(G) = L^-e_left G R^-e_right maps every singular value s_j to s_j^(1 - 2 (e_left + e_right)) on the same singular
         vectors (claim `kronecker_singular_map`), and the gain and step size are the spectral response of that power
-        (`step_constants.spectral_response`). The damping added to L and R is taken negligible against s_j^2 (the exponents
-        of `eps` keep it so); unexecuted blocks have no such first step."""
+        (`step_constants.spectral_response`). The damping added to L and R is taken at eps = 0 (`eps`'s exponents keep
+        eps / s_j^2 = Theta(1); a damping not small against s_j^2 only lowers the gain and size); unexecuted blocks have
+        no such first step."""
         if self.block is not None:
             raise NotImplementedError("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
         from .step_constants import spectral_response
@@ -1115,9 +1131,9 @@ class Rotated(Transform):
 
     def first_step(self, law):
         """SOAP's first step, two-sided: the rotated gradient Q_L^T G Q_R of the first statistics is diagonal (the singular
-        values s_j, zero off the r = rank G diagonal entries), and Adam's first step is its sign (damping small against
-        s_j: `DAMPING_ABOVE_ROUNDOFF`), so the step is U V^T: the gain is the nuclear norm Sum_j s_j and the step has r unit
-        entries, ||T(G)||_F = sqrt(r) (the rotations preserve the inner product and the Frobenius norm). One-sided or blocked
+        values s_j, zero off the r = rank G diagonal entries), and Adam's first step is its sign (at eps = 0; a larger
+        damping only lowers it, `DAMPING_ABOVE_ROUNDOFF` bounds it from below), so the step is U V^T: the gain is the
+        nuclear norm Sum_j s_j and the step has r unit entries, ||T(G)||_F = sqrt(r) (the rotations preserve the inner product and the Frobenius norm). One-sided or blocked
         rotations are not executed: the rotated gradient is then S V^T with a random direction, not computed here."""
         if not (self.left and self.right) or self.block is not None:
             raise NotImplementedError("first-step coefficients of one-sided or blocked SOAP (not executed)")
@@ -1164,6 +1180,10 @@ class Grafted(Transform):
                 f"{self.norm.name}={norm}, {self.direction.name}={direction}"
             )
         return norm if norm is not None else direction
+
+    @property
+    def needs_attained_step(self):
+        return self.norm.needs_attained_step or self.direction.needs_attained_step
 
     @property
     def executable(self):

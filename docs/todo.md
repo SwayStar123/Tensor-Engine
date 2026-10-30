@@ -916,51 +916,41 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     last step a column step without saying its matrix is mHC's H_res transposed. Papers that README and findings cite
     only as components (Adam/AdamW, LoRA, RoPE, ALiBi, GQA, MLA, Kimi Linear, ViT, ResNet, LayerNorm, GELU, HDiT,
     SambaY) have no notes; no rule is attributed to any of them.
-    3. **Gain learning rate.** The constant gain lr rests on an unproved, unstated trained-cotangent premise
-       (`docs/research/gain_cotangent_nondegeneracy.md`). Open: derive it, including a bound for the actual
-       coupled-minus-reference remainder; prove the $R_{ij}=\Theta(n^{-1/2})$ premise; state the positive-epsilon and
-       accumulated-moment conditions Adam needs; an engine-checkable form needs the graph IR to identify the reference
-       cotangent. The gain-only GPU transfer sweep needs a JUPITER Slurm bundle.
+    3. **Gain learning rate.** The constant gain lr rests on the gain step's attained magnitude, now stated (`attained
+       step magnitude`, every damped update its transform's own assumptions do not entail), not on cotangent alignment
+       (`docs/research/gain_cotangent_nondegeneracy.md`). Proved: alignment and step-1 attainment at init for any
+       readout scale (incl. $R_{ij}=\Theta(n^{-1/2})$); the reference-cotangent premise fails for trained weights. Batch
+       (fixed B): alignment under the input-span spread $\psi_V$, step-1 attainment iff the aggregated cotangent is
+       $\Theta(1)$ on a fixed energy share. Open: trained nonvanishing $P(Z^{g_T}\ne0)>0$ (M1; M2 reduces to the newest
+       readout update, missing lemma in the note); growing B; the gain-only sweep at a longer horizon and at width 64
+       (CPU, 200 steps: optimum +0.55 octave 128→256, +0.01 256→512; findings 2026-10-29). The
+       per-basis conditions are written out (note §5); Muon's is entailed by its input capture.
     - **Post-filter SDE transfer validation.** Open: calibrate each batch/duration residual with a condition-matched,
       defensibly exchangeable known null, then settle fixed-beta transfer. The three-block batch and duration-through-16x
-      measurements are descriptive, and the duration residual remains unexplained (findings 2026-10-22).
+      measurements are descriptive, and the duration residual remains unexplained (findings 2026-10-22). A held-out
+      fixed-β batch check exceeded the regression tolerance: noise or a real failure of the rule; settle which.
 
-    6. **Adam feature learning (formalization).** The independent-row SGD support condition, its ReLU/GELU/SiLU
-       corollaries, and shipped bias-corrected Adam first-step positivity on the training input are proved
-       (`docs/done.md`). Open: against `rsA` / `trajA`, prove a positive-measure moving event for every finite `t >= 1`
-       under executable Adam hyperparameters `0 <= b1 < 1`, `0 < b2 < 1`, `eps > 0`, with a nondegenerate Gaussian
-       witness and ReLU/GELU/SiLU corollaries. Target mean-square movement: an external, unverified result
-       (`docs/research/adam_feature_learning.md`) refutes a signed bound at step 2 and gives the route (the
-       large-preactivation tail where readout learning adds a positive-square term to the hidden momentum, explicit
-       two-step constant). Parked 2026-10-15 after two gpt-6-astra rounds that reached only scalar EMA unrollings.
-       Missing lemmas, in order: (L1) the B = 1 scalar reduction of `rsA` (Z_t − Z_(t−1) as a positive combination of
-       scalar Adam steps on H_s = θ_s v_(s−1) φ'(Z_(s−1)), second moments included); (L2) the drift bound
-       |Z_t − Z_0|, |v_t − v_0| ≤ η Σ_s C_s; (L3) the large-Z_0 readout momentum term η Σ_(r<t) β₁^(t−r) λ_r p_r²/d_r ≥
-       η β₁^(t−1)|θ_0|; (L4) the explicit box event. β₁ = 0 needs its own statement (incremental movement vanishes
-       when θ_t = 0). External, unverified (`external/2026-10-15e:staged/results/qB_transformer_coefficients.txt` §3):
-       a flat-loss Gaussian two-layer Adam example has E_t > 0 at every t but E_t/E_1 → 0, so no uniform floor holds
-       without a stated coercivity or persistent-innovation condition. TP IVb's false Lemma 3.1.5 and GELU-incompatible Assumption 2.8.2 cannot supply it
-       (`docs/papers/tp4b.md` 9a). For the six-input batch counterexample, prove the conjectured population cancellation
-
-       when θ_t = 0). TP IVb's false Lemma 3.1.5 and GELU-incompatible Assumption 2.8.2 cannot supply it
-       (`docs/papers/tp4b.md` 9a). See `adam_feature_learning.md`, transformer section (unverified: no uniform temporal floor). For the six-input batch counterexample, prove the conjectured population cancellation
-       as an exact every-step width-limit invariant; the finite-width regression reports only four-width fitted slopes and
-       proves neither a rate nor that invariant.
-
-    6. **Adam feature learning (formalization).** The exact `B = d = 1` first- and second-moment histories of `rsA`
-       are unrolled as finite sums with nonnegative coefficients. L1 substitutes those histories into every
-       telescoped direction and proves the executed bias-correction and update denominators positive. Parked 2026-10-22
-       after gpt-6-astra rounds. Exact next step: prove the finite-step drift bound (L2). Then prove the large-tail
-       momentum bound (L3: η Σ_(r<t) β₁^(t−r) λ_r p_r²/d_r ≥ η β₁^(t−1)|θ_0|), positive-Gaussian-measure box event
-       (L4), and moving-event theorem with ReLU/GELU/SiLU corollaries for every fixed `t >= 1`. The `b1 = 0`
-       zero-gradient case needs a separate statement. The external route remains unverified
-       (`docs/research/adam_feature_learning.md`); an external flat-loss Gaussian two-layer example has E_t > 0 but
-       E_t/E_1 → 0, so no uniform-in-time floor holds without a coercivity or persistent-innovation condition, and TP
-       IVb's false Lemma 3.1.5 / GELU-incompatible Assumption 2.8.2 cannot supply it (`docs/papers/tp4b.md` 9a).
-       Six-input batch counterexample: prove the conjectured population cancellation as an exact every-step
-       width-limit invariant; the finite-width regression reports only fitted slopes.
-    - **Post-filter SDE transfer validation.** Validate a justified transfer null for fixed β at the operating point, with held-out power controls (a held-out fixed-β batch check exceeded the current regression tolerance:
-      noise or a real failure of the rule; settle which).
+    6. **Adam feature learning (formalization).** Done for batch 1, any `d`, one repeated input (`docs/done.md`
+       2026-10-28): per-step and cumulative movement iffs, limit and executed run. Open:
+       - `B > 1`: no common gradient direction, so no iff in θ alone; the six-input batch counterexample's
+         population cancellation as an exact every-step width-limit invariant (the finite-width regression reports
+         only fitted slopes);
+       - `SlowTail` activations without an exponential tail (ν = 0: `φ'(R+a)/φ'(R) → 1`; none shipped): no cumulative
+         statement; the scaled limit is feedback-free Adam and can vanish (β₁ = 0, θ = (1, −1)). tanh and sigmoid
+         (exponential tails) have every iff. relu6 / hardsigmoid: cumulative iff for all hyperparameters, per-step only
+         while the total drift stays in the linear piece (the per-step iff fails: relu6 in Lean, hardsigmoid
+         numerically); open: their exact per-step condition (a near-kink cone condition is sufficient, numerically exact
+         when ε dominates), the executed-run corollary (HLimit's no-atom lemma at levels other than 0); sin (holds
+         outside finitely many η via a near-root limit, not formalised);
+       - `β₂ = 0 < β₁` for linear tails: for ReLU the per-step iff fails (Lean counterexample) and the cumulative iff
+         holds for every β₂ (row reflection); for SiLU/GELU a β₂-free near-root limit gives both iffs for η outside
+         a finite set (paper proof, not formalised); the SiLU/GELU cumulative iff at `β₂ = 0` and the ReLU no-atom
+         bound keep `β₂ > 0` in Lean; executed limits hold for `0 ≤ β₂ < 1`;
+       - L4 is an open neighbourhood, not a box with a probability constant: the constant would be exponentially
+         small, and every statement uses positivity only;
+       - any uniform-in-t floor needs a coercivity or persistent-innovation condition (external, unverified
+         flat-loss example with `E_t / E_1 → 0`); TP IVb's false Lemma 3.1.5 cannot supply it (`docs/papers/tp4b.md`
+         9a). The certified event is in the far tail: positivity only, no constant.
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
     - **Power Lines decay conflict.** The external power-law quadratic argument remains unverified: its asserted
