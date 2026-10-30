@@ -1535,12 +1535,14 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None) -> Derivation:
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting them."""
+    from .provenance import memoized     # cycle: provenance imports solve
     token = _solve_memo.set({})
     certificate_token = _solve_certificates.set([])
     branch_token = _branch_requests.set([])
     evaluator_token = _gradient_evaluators.set({})
     try:
-        derivation = _derive(graph, assumptions, init_independent_of, init)
+        with memoized():
+            derivation = _derive(graph, assumptions, init_independent_of, init)
         _report_balls(graph, derivation)
         certificates = derivation.certificates
         derivation.certification = (

@@ -39,7 +39,7 @@ from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGH
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, normaliser
-from .base import Primitive
+from .base import Dependence, Primitive
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 UNCORRELATED = Stated(
@@ -175,12 +175,12 @@ class DepthRead(Primitive):
     def carried(self, op):
         return op.inputs                    # mixes the sources' coordinates
 
-    def independent_inputs(self, op):
-        # claims.depthmix_mean's uncorrelated sources: UNCORRELATED states a hypothesis, not a structural dependence
-        return ((0, 1),) if _partial(op) else ()
-
-    def averaged(self, op):
-        return sources(op)
+    def dependence(self, op):
+        # claims.depthmix_mean's uncorrelated sources (UNCORRELATED states a hypothesis, not a structural dependence):
+        # the stack's entries over the layers and the partial sum; the mean's exponent at uniform weights (a zero
+        # query) only, a random one reads the convex bound
+        uniform = op.param.zero_init and not op.param.pretrained
+        return Dependence(((0, 1),) if _partial(op) else (), layers=(0,), averaged=sources(op) if uniform else None)
 
     # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
     def forward_zero(self, op, z, pz):

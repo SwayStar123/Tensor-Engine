@@ -102,6 +102,18 @@ def _stored_transposed(op: Op) -> bool:
     return tuple(parameter_map.axes) == (1, 0)
 
 
+@dataclass(frozen=True)
+class Dependence:
+    """What a primitive's init rules read as independent: input ``pairs``; the entries of an input along a feature dim
+    (``along``: (input, dim)) or over its stream's layers (``layers``: input indices); ``averaged``: how the count they
+    are averaged over grows (None: a sum or a product), an average of dependent terms keeping its exponent only over a
+    fixed count."""
+    pairs: tuple[tuple[int, int], ...] = ()
+    along: tuple[tuple[int, "Dim"], ...] = ()
+    layers: tuple[int, ...] = ()
+    averaged: Mono | None = None
+
+
 class UnsupportedFirstStepError(NotImplementedError):
     """A builder-reachable op variant whose first-step law is explicitly not implemented."""
 
@@ -273,8 +285,9 @@ class Primitive:
     stream_role: str | None = None
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
     joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
-    sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
-    moment_of_sum: bool = False             # its init moment adds its independent inputs': needs only E[a b] = 0
+    # adds its operands (possibly weighted): x + f(x) through it is a skip, and its init moment adds their second
+    # moments (it needs only their cross moments to vanish, `provenance.Correlated.uncorrelated`)
+    sums_operands: bool = False
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
     # its parameter is a weight matrix applied to its input (W x): a random source at init unless zero-initialised,
@@ -391,21 +404,11 @@ class Primitive:
         sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
         raise NotImplementedError(f"{self.kind}: carried")
 
-    def independent_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
-        """Pairs of inputs its init rules read as independent (a sum's or product's moments, its first-step
-        statistics, not a stated approximation that covers their dependence): where they read one source entry at the
-        same coordinates (`provenance.correlated_operands`) those constants reject. Default: none."""
-        return ()
-
-    def independent_along(self, op: Op) -> tuple[tuple[int, "Dim"], ...]:
-        """(input, feature dim) pairs whose entries along the dim its init rules read as independent (a sum over it):
-        where they read one source entry at two coordinates along it, those constants reject. Default: none."""
-        return ()
-
-    def averaged(self, op: Op) -> Mono | None:
-        """How the count it averages its independent inputs over grows (attention's keys, a pool's block); None for a
-        sum or product. An average of dependent operands keeps its exponent only over a fixed count."""
-        return None
+    def dependence(self, op: Op) -> "Dependence":
+        """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
+        approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
+        those constants reject. Default: nothing."""
+        return Dependence()
 
     def lineage(self, op: Op, ins: list[dict], sweep) -> dict:
         """The output's source lineage (`lineage`) from the inputs' (``sweep``: `provenance.init_provenance`'s state):

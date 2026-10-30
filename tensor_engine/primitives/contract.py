@@ -12,7 +12,7 @@ from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, least
-from .base import KEYS, POSITION, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes
+from .base import KEYS, POSITION, Dependence, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes
 
 
 INDEPENDENT_ROWS = Stated(
@@ -99,6 +99,11 @@ class Contract(Primitive):
 
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)
+
+    def dependence(self, op):
+        # `predict`'s CLT sum of products of independent operands over a fixed dim (over a growing one provenance
+        # derives the sum's coherence, `init_parity`)
+        return Dependence(() if provenance.grows(op.attrs["over"]) else ((0, 1),))
 
     # ----- structural zeros: a . b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):

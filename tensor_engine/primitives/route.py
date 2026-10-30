@@ -39,7 +39,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, no_rule
 from ..sde import Exposure
-from .base import Primitive
+from .base import Dependence, Primitive
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -184,11 +184,9 @@ class Route(Primitive):
     def carried(self, op):
         return op.inputs[1:]                # a weighted sum of the members' output coordinates
 
-    def independent_inputs(self, op):
-        return ((0, 1),)                    # claims.ROUTE_FORWARD: the selection and weights fixed given the members
-
-    def averaged(self, op):
-        return op.attrs["top"]
+    def dependence(self, op):
+        # claims.ROUTE_FORWARD: the selection and weights fixed given the members, averaged over the top k
+        return Dependence(((0, 1),), averaged=op.attrs["top"])
 
     # ----- structural zeros: c sum w v; positive weights (normalised: never zero) ----------------------------------
     def forward_zero(self, op, z, pz):

@@ -217,7 +217,8 @@ class Linear(Primitive):
         # updates build), two uses one unless `provenance.distinct_uses`; after the other orientation it also reads,
         # coordinate by coordinate, the vectors fed to that (the Z-dot term W W^T y ~ y, as in `init_parity`)
         p = op.param
-        via = frozenset(sweep.out.parity[op.inputs[0].name].items()) if provenance.grows(summed_side(op)) else None
+        x = provenance.without_sources(sweep.out.parity[op.inputs[0].name], sweep.out.pretrained)
+        via = frozenset(x.items()) if provenance.grows(summed_side(op)) else None
         own = lineage.source(p.name, op.output.dims, via)
         if op.output.name not in sweep.out.zdot:
             return own

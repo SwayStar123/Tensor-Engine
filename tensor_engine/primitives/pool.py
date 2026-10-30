@@ -35,7 +35,7 @@ from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEA
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, const, least
-from .base import Primitive, RegimeRead
+from .base import Dependence, Primitive, RegimeRead
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -139,11 +139,9 @@ class Pool(Primitive):
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
 
-    def independent_inputs(self, op):
-        return ((0, 1),)               # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values
-
-    def averaged(self, op):
-        return _size(op)
+    def dependence(self, op):
+        # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values, averaged over the block
+        return Dependence(((0, 1),), averaged=_size(op))
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
     def forward_zero(self, op, z, pz):
