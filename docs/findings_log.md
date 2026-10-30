@@ -3,15 +3,6 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-29 — Release coordinate check: Table 3 logits shrink at init; the μP baseline was not Table 3
-
-CPU `coord.py` (Llama widths 256–1024, DeepSeek 64–256, 1 seed, 3 steps). The release μP arm kept SP's fixed hidden
-std, so its block RMS grew +1.29 log₂ per width doubling (Llama); with Table 3's base-width init it is +0.005 (fixed,
-PROTOCOL change log). The engine's and the fixed μP's logits have slope −0.50 at init and −0.35 to −0.46 after 3
-steps: Table 3's output variance 1/fan_in² gives logits of size width^-1/2 at init (TP5: GP variance Θ(σ²/width)), as
-theory says. Gate 1a.1's ±0.15 on the logits therefore fails by construction; the gate, not the engine, is wrong.
-Open for the user (gate not edited).
-
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections

@@ -318,7 +318,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    "${release_python[@]}" -m experiments.release.preprocess download --out "$RELEASE_ROOT/source" --files N
    ```
 
-3. **Tokenize** (1 CPU node, ≤ 4 h, 0 GPU-h). Its log reports the train tokens; they must be ≥ 11B for Stages 1–2
+3. **Tokenize** (1 booster node, CPU only, ≤ 4 h; billed as a node, ≤ 16 GPU-h). Its log reports the train tokens; they must be ≥ 11B for Stages 1–2
    (the parity run needs 10B) and ≥ 26B for MEDIUM. If short, download more files, delete `$RELEASE_ROOT/data` and
    resubmit.
 
@@ -347,7 +347,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    "${release_python[@]}" -m experiments.release.collect --stage 1a --root "$RELEASE_ROOT"
    ```
 
-6. **Stage 1b** (if 1a passes): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it reruns the preflight with
+6. **Stage 1b** (if 1a passes, except 1a.1's logit rows, which fail by construction until the change-log decision
+   below): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it reruns the preflight with
    `--gpu` on every rank first), the throughput benches (60 steps per micro-batch per shape, ≈ 4 GPU-h) and the
    2-node requeue job (two or three 20-min slices, ≤ 8 GPU-h).
 
@@ -365,8 +366,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    sbatch --account="$ACCOUNT" experiments/release/slurm/reference.sbatch small
    ```
 
-8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 850 GPU-h, ≈ 1.1 days on 32
-   GPUs). `advance.sh` submits one phase at a time and a 10-min follow-up job that submits the next, until the
+8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 850 GPU-h; ≥ 1.1 days on 32
+   GPUs: phases run in sequence, each as long as its longest run, ≈ 7 h for the targets). `advance.sh` submits one phase at a time and a 10-min follow-up job that submits the next, until the
    ladder finishes or a run fails (it then writes `$RELEASE_ROOT/advance/STOPPED`).
 
    ```bash
@@ -377,8 +378,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    "${release_python[@]}" -m experiments.release.collect --stage 2 --root "$RELEASE_ROOT"
    ```
 
-9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 4000 GPU-h, ≈ 5.2 days on 32
-   GPUs). Rerun the preflight for MEDIUM's disk and tokens first:
+9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 4000 GPU-h; ≥ 5.2 days on 32
+   GPUs, the Llama target ≈ 9 h per run on 4 nodes). Rerun the preflight for MEDIUM's disk and tokens first:
 
    ```bash
    "${release_python[@]}" -m experiments.release.check_env --preflight --variant medium
@@ -420,7 +421,8 @@ prints.
 
 ## Engine lint (2026-10-29)
 
-`lint(traced, ADAM, training=…)` on the engine arm's trace (trace axes width 256/512, depth 1/2, experts 4/8):
+`lint(traced, ADAM, training=…)` on the engine arm's trace (trace axes width 256/512, depth 1/2, experts 4/8; the
+test pins the same at smaller vocab / seq / widths):
 - Llama (vocab 4096, seq 1024) and DeepSeek (vocab 512, seq 256): 0 findings, 0 derivation issues (12 and 31 stated
   assumptions). DeepSeek's indexer is live only through `keymask.objective` (its KL loss; hard top-k gives it no LM
   gradient), by design.
@@ -436,11 +438,11 @@ prints.
   recorded in the coord JSON. The RMS-slope criteria are unchanged.
 - 2026-10-29: the μP arm's init now follows its stated definition (TP5 Table 3, base-width form). The code kept SP's
   fixed std for hidden weights and divided the output std by √ñ; with this SP's width-independent std that is not
-  Table 3. A CPU coordinate check (Llama, widths 256–1024) had μP block RMS growing +1.29 log₂ per width doubling;
+  Table 3. A CPU coordinate check (Llama, widths 256–1024, 1 seed) had μP block RMS growing +1.29 log₂ per width doubling;
   after the fix +0.005. μP still equals SP at the base width.
 - 2026-10-29, open, needs the user's decision (gate not edited): under Table 3 the logits at init scale like
   width^-1/2 (TP5: a GP of variance Θ(σ²/width)), so 1a.1's ±0.15 logit criterion fails for μP and Engine by
-  construction (CPU: init slope −0.50 for both, −0.35 to −0.46 after 3 steps, the init part still dominating).
+  construction (CPU, 1 seed: init slope −0.50 for both, −0.35 to −0.46 after 3 steps, the init part still dominating).
   Options: (a) gate the logits' change since init, RMS(logits_t − logits_0), which Table 3 makes Θ(1), instead of
   the logits themselves; (b) zero-init the output layer in both arms (TP5's recommendation; an arm change).
   Recommendation: (a).
