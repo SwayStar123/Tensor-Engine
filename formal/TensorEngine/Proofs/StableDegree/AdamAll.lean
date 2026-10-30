@@ -94,35 +94,35 @@ lemma closeQ_phiRow {k : ℕ} (hk : k ≤ K T) : CQ c T (Fstar c T) (Gstar c T) 
   by_cases h0 : 2 ≤ k ∧ (k - 2) % 3 = 0
   · have : phiRow c k = fun u z => x1 c u z ((k - 2) / 3) := funext₂ fun u z => ite_eq_left h0
     rw [this]
-    exact trained_close hc (t := (k - 2) / 3) (by unfold K at hk; omega) 1
+    exact trained_close hc.pwHyp (consistent_star c T) (t := (k - 2) / 3) (by unfold K at hk; omega) 1
   by_cases h2 : 2 ≤ k ∧ (k - 2) % 3 = 2
   · have : phiRow c k = fun u z => dd c u z ((k - 2) / 3) := funext₂ fun u z => by
       unfold phiRow
       rw [ite_eq_right h0, ite_eq_left h2]
     rw [this]
-    exact trained_close hc (t := (k - 2) / 3) (by unfold K at hk; omega) 4
+    exact trained_close hc.pwHyp (consistent_star c T) (t := (k - 2) / 3) (by unfold K at hk; omega) 4
   · have : phiRow c k = fun _ _ => 1 := funext₂ fun u z => by
       unfold phiRow
       rw [ite_eq_right h0, ite_eq_right h2]
     rw [this]
     exact GenX.rowClose_const 1
 
-lemma genPL_phiRow (k : ℕ) : GenPL (phiRow c k) := by
+lemma genPW_phiRow {k : ℕ} (hk : k ≤ K T) : GenPW c T (Fstar c T) (Gstar c T) (phiRow c k) := by
   by_cases h0 : 2 ≤ k ∧ (k - 2) % 3 = 0
   · have : phiRow c k = fun u z => x1 c u z ((k - 2) / 3) := funext₂ fun u z => ite_eq_left h0
     rw [this]
-    exact genPL_x1 hc _
+    exact genPW_x1 hc.pwHyp (by unfold K at hk; omega)
   by_cases h2 : 2 ≤ k ∧ (k - 2) % 3 = 2
   · have : phiRow c k = fun u z => dd c u z ((k - 2) / 3) := funext₂ fun u z => by
       unfold phiRow
       rw [ite_eq_right h0, ite_eq_left h2]
     rw [this]
-    exact genPL_dd hc _
+    exact genPW_dd hc.pwHyp (by unfold K at hk; omega)
   · have : phiRow c k = fun _ _ => 1 := funext₂ fun u z => by
       unfold phiRow
       rw [ite_eq_right h0, ite_eq_right h2]
     rw [this]
-    exact genPL_const 1
+    exact NonSmooth.PW.const 1
 
 /-- **The empirical Gram matrix of the executed inputs converges in probability to the limit Gram matrix.** -/
 theorem empGram_cvp (a b : ℕ) :
@@ -131,10 +131,9 @@ theorem empGram_cvp (a b : ℕ) :
         (pTh c T (Fstar c T) (Gstar c T) (K T)) a b) := by
   by_cases hab : a ≤ K T ∧ b ≤ K T
   · obtain ⟨ha, hb⟩ := hab
-    have hF := (outerPL_star T hc).1
-    have hG := (outerPL_star T hc).2
-    have h := (rowsLLN hc T hF hG).avg_transfer (D := 2) (q := ![phiRow c a, phiRow c b])
-      (fun d => by fin_cases d; exacts [genPL_phiRow hc a, genPL_phiRow hc b])
+    have H := hc.pwHyp (T := T)
+    have h := (rowsLLN H).avg_transfer (D := 2) (q := ![phiRow c a, phiRow c b])
+      (fun d => by fin_cases d; exacts [genPW_phiRow hc ha, genPW_phiRow hc hb])
       (fun d => by fin_cases d; exacts [closeQ_phiRow hc ha, closeQ_phiRow hc hb])
       (f := fun v : Fin 2 → ℝ => v 0 * v 1) pseudoLipschitz_mul_coords
     have hfun : (fun (n : ℕ) (Ws : Idx (K T + 1) n → ℝ) => GenX.empGram (Xexec c) (aG c T Ws) a b)
@@ -146,7 +145,7 @@ theorem empGram_cvp (a b : ℕ) :
       rfl
     rw [hfun]
     refine CvP.congr_lim ?_ h
-    rw [gramG_ideal_eq hc hF hG (k := K T) le_rfl ha hb]
+    rw [gramG_ideal_eq hc H.hF H.hG (k := K T) le_rfl ha hb]
     rfl
   · have h0 : GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)
         (pTh c T (Fstar c T) (Gstar c T) (K T)) a b = 0 := by
@@ -196,7 +195,7 @@ lemma pivot_stage (hc : Reg c) {r : ℕ} (hr : r < T) :
       = cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (bI r)
         (pTh c T (Fstar c T) (Gstar c T) (bI r))) (bI r) (bI r) :=
   cholRec_congr (cls (aMat T) aTr) (bI r) (fun _ _ ha hb =>
-    GenX.gramGM_stage (aMat T) aTr (fun _ => 1) (jointPL_idealPhi hc (outerPL_star T hc).1 (outerPL_star T hc).2)
+    GenX.gramGM_stage (aMat T) aTr (fun _ => 1) (jointPL_idealPhi hc (hc.pwHyp (T := T)).hF (hc.pwHyp (T := T)).hG)
       (bI_lt_K hr).le ha hb) (bI r)
 
 /-- **The executed pivot of the transposed use bI s has a bounded inverse**, when the limit pivots of the transposed

@@ -61,6 +61,10 @@ lemma pwHyp {e : NonSmooth.PExpr 1} (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x|
     PwHyp c T e (Fstar c T) (Gstar c T) :=
   ⟨hc, hb, he, hde, (outerPL_star hc he.wf hde T).1, (outerPL_star hc he.wf hde T).2, hk⟩
 
+/-- Under `Reg c` (act' Lipschitz: the step-free expression), the hypotheses for the constructed pair. -/
+lemma Reg.pwHyp (hc : Reg c) : PwHyp c T (NonSmooth.fnE c.dact (.var 0)) (Fstar c T) (Gstar c T) :=
+  AdamMlp.pwHyp hc.regA hc.dactB (NonSmooth.lipWF_fnE hc.dact) (fun _ => rfl) (kinkFree_fnE _ _)
+
 section PW
 
 variable {e : NonSmooth.PExpr 1} {Fs Gs : OuterFns} (H : PwHyp c T e Fs Gs)

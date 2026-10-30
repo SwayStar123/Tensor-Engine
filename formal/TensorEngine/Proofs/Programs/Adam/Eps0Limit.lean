@@ -166,7 +166,8 @@ theorem eps0_pos_limit_matsLaw (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) {ε : 
     CvP (fun n => matsLaw (K 1 + 1) n)
       (fun n Ws => (∑ i, eps0Test fun d => netQ (eps0Cfg η β₁ β₂ ε) 1 Ws (eps0Sel d).1 (eps0Sel d).2 i) / n) 0 := by
   obtain ⟨Lp, hLp⟩ := pl_eps0Test
-  have h := adam_net_avg_limit (reg_eps0Cfg (η := η) (β₁ := β₁) hβ₂ hβ₂' hε) (T := 1) eps0Sel
+  have hc := reg_eps0Cfg (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
+  have h := adam_net_avg_limit hc.regA hc.dactB hc.dact (T := 1) eps0Sel
     (fun d => by fin_cases d <;> simp [eps0Sel]) hLp
   have hz := CvP.eq_zero_of_odd (fun n => measurable_eps0Avg lip_tanh.continuous.measurable
     lip_dtanh.continuous.measurable measurable_id n) (fun n θ => (θ.1, θ.2.1, -θ.2.2))

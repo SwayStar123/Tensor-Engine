@@ -111,7 +111,7 @@ theorem absTanh_limit_pos (hact : ∃ a, c.act a ≠ 0) :
     unfold fI at hs
     omega
   have hp : GenX.pg (thStar c 0 Fs Gs) 0 (fI 0) (fI 0) ≠ 0 := by
-    have h := pivot_fI_zero hc (outerPL_star 0 hc).1 (outerPL_star 0 hc).2 (T := 0) hact
+    have h := pivot_fI_zero hc (hc.pwHyp (T := 0)).hF (hc.pwHyp (T := 0)).hG (T := 0) hact
     rwa [cholRec_first _ _ hfirst, ← GenX.pivotStar_first _ _ _ _ _ (fI_lt_K (Nat.zero_le 0)) hfirst] at h
   set p := GenX.pg (thStar c 0 Fs Gs) 0 (fI 0) (fI 0)
   set k0 := zStar c 0 Fs Gs 0 0
