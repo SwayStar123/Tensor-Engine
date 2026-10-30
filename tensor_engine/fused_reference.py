@@ -20,9 +20,13 @@ KEY_SHARED, VALUE_SHARED, OPERAND_SHARED = "key_shared", "value_shared", "operan
 @dataclass(frozen=True)
 class Reference:
     run: Callable                               # the op's arguments -> (output, {role: intermediate})
-    roles: frozenset[str]
     ops: dict[str, str] = field(default_factory=dict)   # engine op kind of the frontend's lowering -> its output's role
+    operands: dict[int, str] = field(default_factory=dict)   # argument index -> role of its shared copies
     obstacle: Callable[..., str | None] = lambda **literals: None   # why `run` cannot equal the op, per literal argument
+
+    @property
+    def roles(self) -> frozenset[str]:
+        return frozenset({*self.ops.values(), *self.operands.values()})
 
 
 def sdpa(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, scale=None, enable_gqa=False):
@@ -52,9 +56,9 @@ def matmul(a, b):
 
 
 _SDPA_OPS = {"contract": SCORES, "keymask": MASKED, "softmax": PROBS}
-_SDPA = Reference(sdpa, frozenset({*_SDPA_OPS.values(), KEY_SHARED, VALUE_SHARED}), _SDPA_OPS,
+_SDPA = Reference(sdpa, _SDPA_OPS, {1: KEY_SHARED, 2: VALUE_SHARED},
                   lambda dropout_p=(0.0,): "dropout mask no reference path reproduces" if any(dropout_p) else None)
-_MATMUL = Reference(matmul, frozenset({OPERAND_SHARED}))
+_MATMUL = Reference(matmul, operands={1: OPERAND_SHARED})
 REFERENCES = {("call_function", F.scaled_dot_product_attention): _SDPA, ("call_function", operator.matmul): _MATMUL,
               ("call_function", torch.matmul): _MATMUL, ("call_method", "matmul"): _MATMUL}
 
@@ -72,3 +76,10 @@ def op_roles(node, roles: frozenset[str]) -> dict[str, str]:
     """Engine op kind -> role, for the ``roles`` of ``node``'s reference that an engine op of its lowering returns."""
     reference = REFERENCES.get((node.op, node.target))
     return {} if reference is None else {kind: role for kind, role in reference.ops.items() if role in roles}
+
+
+def operand_role(node, index: int, roles: frozenset[str]) -> str | None:
+    """The role of argument ``index``'s shared copies on ``node``'s reference path, if usable (in ``roles``)."""
+    reference = REFERENCES.get((node.op, node.target))
+    role = None if reference is None else reference.operands.get(index)
+    return role if role in roles else None

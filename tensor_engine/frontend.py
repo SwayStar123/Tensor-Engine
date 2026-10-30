@@ -85,7 +85,7 @@ from .activations import (ACTIVATIONS, resolve, traced_formulas, traced_function
                           traced_shifted)
 from .assumptions import Stated
 from .exponents import ONE, Mono
-from .fused_reference import KEY_SHARED, OPERAND_SHARED, VALUE_SHARED, op_roles, usable_roles
+from .fused_reference import op_roles, operand_role, usable_roles
 from .graph import Count, Dim, Graph, Op, Reduction, Tensor
 from .init_law import InitLaw, matrices, orthogonal_
 from .norm_ball import NormBall
@@ -4050,7 +4050,7 @@ class _Builder:
 
     def matmul(self, n, args) -> Value:
         a, b = args
-        shared = OPERAND_SHARED if OPERAND_SHARED in usable_roles(n)[0] else None
+        roles = usable_roles(n)[0]
         if any(isinstance(v, Value) and v.kind == "param" for v in (a, b)):
             raise FrontendError(TOKEN_MIXING.format(f"{n.name}: matmul with a parameter used directly") + "; a "
                                 "feature map should be an nn.Linear")
@@ -4067,7 +4067,7 @@ class _Builder:
             b = self.attention_operand(n, b, n.args[1], "_key", positions=1,
                                        singleton_indices=range(len(b.axes) - 1),
                                        target_features=[axis for axis in a.axes if axis.role == "feat"],
-                                       shared_role=shared)
+                                       shared_role=operand_role(n, 1, roles))
             y = self.g.contract(a.tensor, b.tensor, over=a.axes[-1].dim, name=n.name,
                                 key_count=checked_key_count(n, position_axis(n, a), b.axes[-1],
                                                             query_sizes, key_sizes))
@@ -4079,7 +4079,7 @@ class _Builder:
             v = self.attention_operand(n, b, n.args[1], "_value", positions=1,
                                        singleton_indices=range(len(b.axes) - 2),
                                        target_features=[axis for axis in probs.axes if axis.role == "feat"]
-                                       + value_features[-1:], shared_role=shared)
+                                       + value_features[-1:], shared_role=operand_role(n, 1, roles))
             query_axis, key_axis = [axis for axis in probs.axes if axis.role == "pos"][-2:]
             count = checked_key_count(n, query_axis, key_axis, self.sizes(n.args[0], -2), self.sizes(n.args[0], -1))
             # the output has the queries' positions, not the values'
@@ -4113,11 +4113,11 @@ class _Builder:
         k = self.attention_operand(n, args[1], n.args[1], "_key", positions=1,
                                    singleton_indices=key_singleton_heads,
                                    target_features=query_features[:-1] + k_features[-1:] if enable_gqa[0] else None,
-                                   grouped=enable_gqa[0], shared_role=KEY_SHARED if KEY_SHARED in roles else None)
+                                   grouped=enable_gqa[0], shared_role=operand_role(n, 1, roles))
         v = self.attention_operand(n, args[2], n.args[2], "_value", positions=1,
                                    singleton_indices=value_singleton_heads,
                                    target_features=query_features[:-1] + v_features[-1:] if enable_gqa[0] else None,
-                                   grouped=enable_gqa[0], shared_role=VALUE_SHARED if VALUE_SHARED in roles else None)
+                                   grouped=enable_gqa[0], shared_role=operand_role(n, 2, roles))
         query_sizes = self.sizes(n.args[0], -2)
         key_sizes = self.sizes(n.args[1], -2)
         causal = bool(arg("is_causal", 5, False))
