@@ -56,7 +56,8 @@ for stage in $stages; do
         nodes=${list##*-n}; nodes=${nodes%.list}
         count=$(awk 'NF { n++ } END { print n+0 }' "$list")
         ((count)) || continue
-        job=$(sbatch --parsable --account="${ACCOUNT:?}" --nodes="$nodes" --array="0-$((count - 1))" experiments/release/slurm/run.sbatch "$list")
+        throttle=$(array_throttle "$nodes")
+        job=$(sbatch --parsable --account="${ACCOUNT:?}" --nodes="$nodes" --array="0-$((count - 1))$throttle" experiments/release/slurm/run.sbatch "$list")
         jobs+=("${job%%;*}")
     done
 done

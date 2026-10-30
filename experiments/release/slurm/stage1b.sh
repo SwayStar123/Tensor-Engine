@@ -38,16 +38,19 @@ if $dry; then
 else
     env_job=$(sbatch --parsable --account="${ACCOUNT:?}" --partition=develbooster --nodes=2 \
         experiments/release/slurm/check_env.sbatch)
+    env_job=${env_job%%;*}
     echo "environment: $env_job"
+    after_env=--dependency=afterok:$env_job    # no GPU-hours on the benches or the requeue run before the environment passes
     for list in "${lists[@]}"; do
         nodes=${list##*-n}
         nodes=${nodes%.list}
         count=$(awk 'NF' "$list" | wc -l)
-        job=$(sbatch --parsable --account="$ACCOUNT" --nodes="$nodes" --array="0-$((count - 1))" \
+        throttle=$(array_throttle "$nodes")
+        job=$(sbatch --parsable --account="$ACCOUNT" --nodes="$nodes" "$after_env" --array="0-$((count - 1))$throttle" \
             experiments/release/slurm/run.sbatch "$list")
         echo "bench n$nodes: $job"
     done
-    requeue_job=$(sbatch --parsable --account="$ACCOUNT" --nodes=2 --time=00:20:00 \
+    requeue_job=$(sbatch --parsable --account="$ACCOUNT" --nodes=2 --time=00:20:00 "$after_env" \
         --signal=B:USR1@300 experiments/release/slurm/run.sbatch "$requeue_list")
     echo "requeue: $requeue_job"
 fi

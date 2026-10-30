@@ -22,6 +22,11 @@ wait_for_child() {
 
 source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh" || exit 1
 source "$SLURM_SUBMIT_DIR/experiments/release/slurm/requeue.sh"
+# the first GPU submission never saw check_env: each element checks its node before starting tasks, and never requeues
+"${release_python[@]}" -m experiments.release.check_env --preflight --gpu || {
+    echo "environment preflight failed on $(hostname): no task started" >&2
+    exit 1
+}
 list=${1:?usage: pack.sbatch LIST [TASKS_PER_NODE]}
 [[ -f $list ]] || { echo "task list not found: $list" >&2; exit 1; }
 per_node=${2:-4}

@@ -10,8 +10,10 @@ import json
 import os
 from pathlib import Path
 import platform
+import resource
 import shutil
 import socket
+import subprocess
 import sys
 import time
 
@@ -23,15 +25,18 @@ from experiments.models.deepseek import Dims, STREAMS, V41EncoderBlock
 from experiments.models.llama import LlamaBlock
 from experiments.release import arms, preprocess
 from experiments.release.config import RunConfig
-from experiments.release.sweep import DEEPSEEK_DIMS, PROTOCOL, _estimate_params, _shape, base_config
+from experiments.release.sweep import (
+    DEEPSEEK_DIMS, GPUS_PER_NODE, MAX_NODES, PROTOCOL, _estimate_params, _shape, base_config,
+)
+from tensor_engine import ADAM, lint
 
 
 INIT_TIMEOUT_MINUTES = 60    # the first collective waits for the slowest node to start and import
-COMPILED = ("torch", "numpy", "scipy", "highspy", "pyarrow", "tokenizers", "safetensors", "matplotlib")
+REQUIREMENTS = Path(__file__).parent / "slurm" / "requirements.txt"    # pinned names that are also the import names
 SHADOWABLE = ("torch", "numpy")    # the module provides them; a pip copy in the venv would shadow it
 ELF_MACHINES = {"x86_64": 62, "aarch64": 183}
 STAGE_SHAPES = ("W", "L", "D", "P", "T", "X")
-MAX_NODES = 8    # 32 GPUs, the most any stage runs at once
+QUOTA_TOOLS = (("jutil", "user", "dataquota"), ("mmlsquota",))    # JSC / GPFS; the first on PATH runs, its output is shown as is
 LIVE_CHECKPOINTS = 3    # train._save writes a checkpoint before it deletes the one older than the previous
 CHECKPOINT_BYTES_PER_PARAM = 12    # fp32 weight + Adam exp_avg + exp_avg_sq, once (measured: DCP dedups DDP replicas)
 GIB = 2**30
@@ -130,8 +135,15 @@ def _compile_deepseek():
 def _trace_arch(arch):
     cfg = RunConfig(**_target_config(arch))
     started = time.perf_counter()
-    _, derivation, _ = arms._engine(cfg)
-    return {"seconds": time.perf_counter() - started, "issues": list(derivation.issues)}
+    traced, derivation, _ = arms._engine(cfg)
+    findings = lint(traced, ADAM, training=arms.engine_training(traced), derivation=derivation)
+    return {
+        "seconds": time.perf_counter() - started,
+        "issues": list(derivation.issues),
+        "lint_findings": len(findings),    # reported, not gated
+        "lint_messages": [str(finding) for finding in findings],
+        "max_rss_gib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20,    # KiB on Linux; the process peak
+    }
 
 
 def _elf_machine(path):
@@ -142,9 +154,31 @@ def _elf_machine(path):
     return int.from_bytes(header[18:20], "little")
 
 
+def _required_packages():
+    pinned = [line.split("==")[0].strip().replace("-", "_") for line in REQUIREMENTS.read_text().splitlines() if line.strip()]
+    return ("torch", "numpy", *pinned)
+
+
+def _torch_origin_problem(torch_file):
+    """torch must come from the route's provider: the PyTorch module, or the container's own Python prefix.
+
+    A venv pip wheel or a ~/.local user-site copy is under neither, so both fail.
+    """
+    path = Path(torch_file).resolve()
+    if os.environ.get("RELEASE_CONTAINER"):
+        provider, label = sys.base_prefix, "the container's Python prefix (sys.base_prefix)"
+    else:
+        provider, label = os.environ.get("EBROOTPYTORCH"), "EBROOTPYTORCH"
+        if not provider:
+            return "EBROOTPYTORCH is not set: the PyTorch module is not loaded (or set RELEASE_CONTAINER for the container route)"
+    if Path(provider).resolve() not in path.parents:
+        return f"torch comes from {path}, not from {label} {provider}"
+    return None
+
+
 def _dependency_problems(machine, venv):
     info, problems = [], []
-    for name in (*COMPILED, "huggingface_hub"):
+    for name in _required_packages():
         try:
             module = importlib.import_module(name)
         except Exception as exc:
@@ -159,12 +193,12 @@ def _dependency_problems(machine, venv):
         info.append(f"{name} {version} from {module.__file__}")
         if name in SHADOWABLE and venv and venv.resolve() in Path(module.__file__).resolve().parents:
             problems.append(f"{name} is a pip copy inside RELEASE_VENV and shadows the module's build; recreate the venv")
-        if name in COMPILED:
-            binary = next(Path(module.__file__).parent.rglob("*.so*"), None)
-            if binary is None:
-                problems.append(f"{name}: no compiled binary next to {module.__file__}")
-            elif _elf_machine(binary) != ELF_MACHINES[machine]:
-                problems.append(f"{name}: {binary.name} is built for ELF machine {_elf_machine(binary)}, this host is {machine}")
+        if name == "torch" and (problem := _torch_origin_problem(module.__file__)):
+            problems.append(problem)
+        package = Path(module.__file__)
+        binary = next(package.parent.rglob("*.so*"), None) if package.name == "__init__.py" else None    # pure Python ships none
+        if binary is not None and _elf_machine(binary) != ELF_MACHINES[machine]:
+            problems.append(f"{name}: {binary.name} is built for ELF machine {_elf_machine(binary)}, this host is {machine}")
     return info, problems
 
 
@@ -213,14 +247,26 @@ def _directory(name, problems):
     return None
 
 
+def _quota():
+    """The site's quota tool output next to the estimate: free space on GPFS is the filesystem's, not the project's."""
+    for command in QUOTA_TOOLS:
+        if shutil.which(command[0]):
+            try:
+                run = subprocess.run(command, capture_output=True, text=True, timeout=60)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                return f"quota: `{' '.join(command)}` failed ({type(exc).__name__}: {exc})"
+            return f"quota: `{' '.join(command)}` exit {run.returncode}:\n{run.stdout.strip()}\n{run.stderr.strip()}".strip()
+    return "quota not checked (no jutil or mmlsquota on PATH)"
+
+
 def _storage_problems(root, variant, data_present):
     checkpoints, shards = storage_estimate(variant)
     needed = checkpoints + (0 if data_present else shards)
     free = shutil.disk_usage(root).free
     message = (
-        f"{root}: {free / GIB:.0f} GiB filesystem free space (quota not checked), need about {needed / GIB:.0f} GiB for {variant} "
+        f"{root}: {free / GIB:.0f} GiB filesystem free space, need about {needed / GIB:.0f} GiB for {variant} "
         f"({checkpoints / GIB:.0f} GiB in-flight checkpoints on {MAX_NODES} nodes"
-        f"{'' if data_present else f' + {shards / GIB:.0f} GiB tokens'})"
+        f"{'' if data_present else f' + {shards / GIB:.0f} GiB tokens'})\n{_quota()}"
     )
     return message, ([] if free >= needed else [f"not enough disk: {message}"])
 
@@ -282,7 +328,7 @@ def main():
                 "gpus": torch.cuda.device_count(),
             },
         )
-        if any(item["gpus"] != 4 for item in versions):
+        if any(item["gpus"] != GPUS_PER_NODE for item in versions):
             raise RuntimeError(f"GPU count probe failed: {[(x['host'], x['gpus']) for x in versions]}")
         if len({item["torch"] for item in versions}) != 1 or len({item["cuda"] for item in versions}) != 1:
             raise RuntimeError("versions probe failed: torch/CUDA versions differ across ranks")
