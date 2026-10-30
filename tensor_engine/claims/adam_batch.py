@@ -193,8 +193,9 @@ _TAIL = ("No hypothesis on β₁; ε → 0 (pure sign) is excluded (ε > 0 makes
 
 ADAM_BATCH_PW_LIMIT = Claim(
     name="adam_batch_pw_limit",
-    used_by=("the act-generic batch Adam limit: `adam_batch_limit` (Lipschitz act') is its instance with e = "
-             "`fnE act' (var 0)`, and `adam_batch_relu_limit` (act' = relu' = step(var 0), `NullTop` for `KinkFree`) "
+    used_by=("the act-generic batch Adam limit: under the engine's μP Adam rules T executed batch-mean Adam steps of an "
+             "MLP with an n x n hidden matrix have a width-independent limit; `adam_batch_limit` (Lipschitz act') is its "
+             "instance with e = `fnE act' (var 0)`, and `adam_batch_relu_limit` (act' = relu' = step(var 0), `NullTop` for `KinkFree`) "
              "is its relu instance"),
     statement=(_NET + " Hypotheses: act and ℓ'_b (b < B) Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamBatch.RegA`); act' bounded "
                "and equal to e, a piecewise expression whose function nodes are Lipschitz (`NonSmooth.PExpr.LipWF`: "
@@ -240,8 +241,12 @@ ADAM_BATCH_LIMIT = Claim(
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §RegA c → (∃ B, ∀ x, |c.dact x| ≤ B) → Programs.GenX.Lip c.dact →""") + _LIMIT + "\n",
 )
 
+_OUT_STAR = lean_ns("""∫ ξ, §vv c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t
+      * c.act (§h2 c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t b)
+      ∂(Programs.stdPi (§K c.B d T))""")
+_DL_STAR = "(∀ t : ℕ, t ≤ T → ∀ b < c.B, c.dl b (" + _OUT_STAR + ") ≠ 0)"
 RELU_HYP = lean_ns("""c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →
-  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → (∀ b < c.B, ∀ f, c.dl b f ≠ 0) → c.η ≠ 0 → 0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ →
+  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → """) + _DL_STAR + lean_ns(""" → c.η ≠ 0 → 0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ →
   c.β₂ < 1 → 0 < c.ε → (∀ b < c.B, c.xs b ≠ 0) →
   (∀ b < c.B, ∀ b' < c.B, b ≠ b' → ∀ j, c.xs b j * c.xs b' j = 0) →""")
 
@@ -253,19 +258,20 @@ _RELU_NET = ("Network and conclusion of `adam_batch_pw_limit` with act = `Ops.re
 
 ADAM_BATCH_RELU_LIMIT = Claim(
     name="adam_batch_relu_limit",
-    used_by=("the relu batch Adam limit (the instance of `adam_batch_pw_limit` with e = step(var 0)), the form that "
-             "keeps the no-atom condition `NullTop` as a hypothesis: for the batches (repeated, overlapping, "
+    used_by=("the relu batch Adam limit under the engine's μP Adam rules (the instance of `adam_batch_pw_limit` with "
+             "e = step(var 0)), the form that keeps the no-atom condition `NullTop` as a hypothesis: for the batches (repeated, overlapping, "
              "cancelling) outside `adam_batch_relu_limit_disjoint` it is conditional on `NullTop`, open there"),
     statement=(_RELU_NET + " Hypotheses: ℓ'_b Lipschitz (b < B), 0 < β₂ < 1, ε > 0, `NullTop`. No condition on η, β₁, "
                "the inputs or the labels. Conclusion and scope as `adam_batch_pw_limit`. From iid N(0, 1) weights: "
-               "`adam_batch_relu_network_law`."),
+               "`adam_batch_relu_limit_network_law`."),
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →
   (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε → §NullTop c T →""") + _LIMIT + "\n",
 )
 
-_RELU_DISJ = ("Hypotheses: act = relu, act' = relu' = `NonSmooth.heav`, ℓ'_b Lipschitz and never 0 (b < B), η ≠ 0, "
+_RELU_DISJ = ("Hypotheses: act = relu, act' = relu' = `NonSmooth.heav`, ℓ'_b Lipschitz (b < B) and nonzero at the "
+              "limit outputs f*_(t,b) = E[v*_t relu(h2*_(t,b))] (t ≤ T, b < B; implied by ℓ'_b never 0), η ≠ 0, "
               "0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, every input nonzero (x_b ≠ 0, b < B) and the inputs have pairwise "
               "DISJOINT supports (x_(b,j) x_(b',j) = 0 for b ≠ b'). The disjointness is a PROOF DEVICE of unknown "
               "necessity (it reduces the first-layer pre-activation of a sample to a one-row weighted Adam "
@@ -305,22 +311,19 @@ ADAM_BATCH_RELU_WITNESS = Claim(
     used_by="the hypotheses of `adam_batch_relu_null_top` and `adam_batch_relu_limit_disjoint` are satisfiable",
     statement=("The hypotheses of `adam_batch_relu_limit_disjoint` hold for some configuration with d = B = 2 and "
                "ONE-HOT inputs (x_(b,j) ∈ {0, 1}; the only disjoint-support batches it exhibits are coordinate "
-               "vectors). The witness `reluBatchCfg` takes ℓ'_b = `ylogistic (±1)`; the identity asserts the listed "
+               "vectors). The witness `reluBatchCfg` takes ℓ'_b = `ylogistic (±1)` (never 0, so every limit output qualifies); the identity asserts the listed "
                "properties, not its hyperparameter values."),
     terms=(),
     lean_identity=lean_ns("""
 ∃ c : §Cfg 2, c.B = 2 ∧ (∀ b < c.B, ∀ j, c.xs b j = 0 ∨ c.xs b j = 1) ∧
   (c.act = Ops.relu ∧ c.dact = Programs.GenX.NonSmooth.heav ∧
-  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) ∧ (∀ b < c.B, ∀ f, c.dl b f ≠ 0) ∧ c.η ≠ 0 ∧ 0 ≤ c.β₁ ∧ c.β₁ < 1 ∧
+  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) ∧ (∀ T : ℕ, """) + _DL_STAR.replace("K c.B d T", "K c.B 2 T") + lean_ns(""") ∧
+  c.η ≠ 0 ∧ 0 ≤ c.β₁ ∧ c.β₁ < 1 ∧
   0 < c.β₂ ∧ c.β₂ < 1 ∧ 0 < c.ε ∧ (∀ b < c.B, c.xs b ≠ 0) ∧
   (∀ b < c.B, ∀ b' < c.B, b ≠ b' → ∀ j, c.xs b j * c.xs b' j = 0))
 """),
 )
 
-_OUT_STAR = lean_ns("""∫ ξ, §vv c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t
-      * c.act (§h2 c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t b)
-      ∂(Programs.stdPi (§K c.B d T))""")
-_DL_STAR = "(∀ t : ℕ, t ≤ T → ∀ b < c.B, c.dl b (" + _OUT_STAR + ") ≠ 0)"
 _FPIV = _pivot("§fI c.B d t b")
 
 ADAM_BATCH_PIVOTS = Claim(

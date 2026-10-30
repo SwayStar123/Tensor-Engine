@@ -146,9 +146,9 @@ _HYPS_TEXT = ("Hypotheses: act, act' (dact), ℓ' (dl) Lipschitz; act' bounded (
               "input N_w, computed from the executed program's limit moments (`Programs.GenX.Muon.muMomStar` with nz = "
               "`nzExec ε0`): the executed normalisation τ ↦ 1/(√τ + ε0) is then continuous at every τ*_w the program reads "
               "(`continuousAt_nzExec`). For ε0 > 0 there is no condition on the limit; for ε0 = 0, τ*_w > 0 holds under "
-              "`muon_mlp_t_steps_pivots`. The hypothesis `0 < ε0 ∨ τ*_w > 0` cannot be removed: at ε0 = 0, "
-              "τ*_w > 0 is needed (`muon_tau_alternative_needed`: with the squared loss, target 0, one step, f*_0 = 0 and "
-              "τ*_0 = 0, every other hypothesis holds at ε0 = 0 and conclusion (3) fails; regression check: "
+              "`muon_mlp_t_steps_pivots`. The hypothesis `0 < ε0 ∨ τ*_w > 0` cannot be removed "
+              "(`muon_tau_alternative_needed`: one witness, the squared loss with target 0, one step, f*_0 = 0 and "
+              "τ*_0 = 0, satisfies every other hypothesis at ε0 = 0 and conclusion (3) fails there; regression check: "
               "tests/test_claims_muon_limit.py::test_tau_condition_is_needed_at_eps0_zero). NO "
               "pivot, injectivity or nondegeneracy condition, any μ and η (act = silu, not injective, is checked against "
               "the shipped optimizer).")
@@ -269,8 +269,8 @@ MUON_MLP_T_STEPS_PIVOTS = Claim(
 """,
 )
 
-_MUON_ENGINE_TIE = ("ε0 > 0 is needed for the limit at a degenerate limit gradient; the shipped optimizer's ε0 = 0 step "
-                    "is checked in tests/test_claims_muon_limit.py")
+_MUON_ENGINE_TIE = ("The limit can fail at ε0 = 0 at a degenerate limit gradient (this witness; ℓ' ≡ 0 converges); the "
+                    "shipped optimizer's ε0 = 0 step is checked in tests/test_claims_muon_limit.py")
 
 _EPS0_SETTING = ("Setting (the witness): one step (T = 1), no momentum (μ = 0), act = id, act' = 1, η = 0 so U and v are "
                  "frozen and only the hidden matrix moves, x0 = (1, 0), ε0 = 0, any ks and λ, network of "
@@ -331,15 +331,15 @@ MUON_EPS0_ONE_STEP = Claim(
 
 MUON_EPS0_DEGENERATE_NO_LIMIT = Claim(
     name="muon_eps0_degenerate_no_limit",
-    used_by=("the hypothesis `0 < ε0 ∨ τ*_w > 0` of `muon_mlp_t_steps_limit` cannot be removed: at ε0 = 0, τ*_w > 0 is "
-             "needed. " + _MUON_ENGINE_TIE),
+    used_by=("the hypothesis `0 < ε0 ∨ τ*_w > 0` of `muon_mlp_t_steps_limit` cannot be removed: the witness has "
+             "ε0 = 0, τ*_0 = 0 and no limit. " + _MUON_ENGINE_TIE),
     statement=(_EPS0_SETTING + " Limit in probability as n → ∞ (weights iid N(0, 1): `Programs.matsLaw`). For every ks and "
                "λ ≠ 0: (1) τ*_0 = 0. (2) At ε0 = 0 the executed output after one step has NO limit in probability. (3) At "
                "every ε0 > 0 it tends to 0. (2): by `muon_eps0_one_step` the output is f_0 − λ s_ks sign(f_0) √(VH) with "
                "f_0 → 0 and V, H → 1, so it moves by |λ| s_ks along the sign of f_0, while it is "
                "odd under v ↦ −v (which preserves the iid law), so a limit would be 0 (`CvP.eq_zero_of_odd`). (3): the "
                "limit exists (`muon_out_limit_netLaw`) and is 0 by the same oddness. τ*_w > 0 is sufficient "
-               "(`muon_frozen_limit`) and cannot be dropped at ε0 = 0. Not claimed: that τ*_w = 0 forces "
+               "(`muon_frozen_limit`) and cannot be removed from the hypotheses (this witness). Not claimed: that τ*_w = 0 forces "
                "non-convergence (with ℓ' ≡ 0 the update is 0 and the limit exists). The network-law form is "
                "`muon_eps0_network_law`."),
     terms=(),

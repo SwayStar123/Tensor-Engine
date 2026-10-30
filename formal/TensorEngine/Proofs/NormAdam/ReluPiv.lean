@@ -14,6 +14,7 @@
      jumps (h2_t affine in it with slope the forward pivot) on {v_t ≠ 0}, which has positive measure
      (v_t ≥ ξ_1 − |η| · bound). -/
 import TensorEngine.Proofs.NormAdam.AdamLimit
+import TensorEngine.Proofs.NormAdam.LimOut
 import TensorEngine.Proofs.NormAdam.ReluPos
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 
@@ -31,13 +32,14 @@ lemma sc_ideal (u m : ℕ → ℝ) (t : ℕ) : sc c (idealZ c Fs Gs u m) t = c.s
   unfold sc
   rw [idealZ_mu]
 
-/-- η_G H + η σ G ≠ 0 for H beyond |η| B_g/|η_G| (B_g bounds |G|; G = γ ≠ 0 when η_G = 0), σ = ±1. -/
-lemma sep_cond {ηG η γ G H Bg σ : ℝ} (hη : η ≠ 0) (hγ : γ ≠ 0) (hG : ηG = 0 → G = γ) (hGb : |G| ≤ Bg)
+/-- η_G H + η σ G ≠ 0 for H beyond |η| B_g/|η_G| (B_g bounds |G|; G = γ ≠ 0 when η_G = 0), σ = ±1, when η ≠ 0 or
+    η_G ≠ 0. -/
+lemma sep_cond {ηG η γ G H Bg σ : ℝ} (hη : η ≠ 0 ∨ ηG ≠ 0) (hγ : γ ≠ 0) (hG : ηG = 0 → G = γ) (hGb : |G| ≤ Bg)
     (hH : |η| * Bg / |ηG| < H) (hσ : σ = 1 ∨ σ = -1) : ηG * H + η * σ * G ≠ 0 := by
   have hσ1 : |σ| = 1 := by rcases hσ with rfl | rfl <;> simp
   by_cases hηG : ηG = 0
   · rw [hηG, zero_mul, zero_add, hG hηG]
-    exact mul_ne_zero (mul_ne_zero hη (by
+    exact mul_ne_zero (mul_ne_zero (hη.resolve_right fun h => h hηG) (by
       rintro rfl
       simp at hσ1)) hγ
   · intro h
@@ -103,8 +105,8 @@ lemma succ_form {u0 u' m : ℕ → ℝ} {t' : ℕ} (hu : ∀ i < bI t', u0 i = u
 
 /-- **The forward input at step t' + 1 along the coordinate of the transposed use at step t'**: where
     h1_t' > R, x1_(t'+1) of the row with that coordinate moved is a continuous nonconstant function Φ of the row
-    value y of the coordinate (η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1). -/
-theorem fwd_form (hη : c.η ≠ 0) (hγ : c.γ ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) (t' : ℕ) :
+    value y of the coordinate (η ≠ 0 or η_G ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1). -/
+theorem fwd_form (hη : c.η ≠ 0 ∨ c.ηG ≠ 0) (hγ : c.γ ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) (t' : ℕ) :
     ∃ R, ∀ {u : ℕ} (hj : bI t' < u) (ξ : Fin u → ℝ),
       R < h1 c (pRow c T Fs Gs u ξ) (idealZ c Fs Gs (pRow c T Fs Gs u ξ) (pMom c T Fs Gs u)) t' →
       ∃ Φ : ℝ → ℝ, Continuous Φ ∧ (∃ y1 y2, Φ y1 ≠ Φ y2) ∧ ∀ x : ℝ,
@@ -215,9 +217,12 @@ lemma ne_scaled {k B y : ℝ} (hk : k ≠ 0) : k * y - B ≠ 0 ↔ y - B / k ≠
   rw [sub_ne_zero, sub_ne_zero, Ne, Ne, eq_div_iff hk, mul_comm]
 
 /-- The transposed use of W at step t < T has a nonzero pivot when the forward use at step t and every use at an
-    earlier step have (ℓ' never 0). -/
-theorem piv_bwd (hdl : ∀ f, c.dl f ≠ 0) {t u : ℕ} (hu : u = bI t) (htT : t < T) (hF : Piv c T Fs Gs (fI t))
-    (ih : ∀ m < t, Piv c T Fs Gs (fI m) ∧ Piv c T Fs Gs (bI m)) : Piv c T Fs Gs u := by
+    earlier step have, and ℓ'(f*_t) ≠ 0. -/
+theorem piv_bwd {t u : ℕ} (hdl : c.dl (fLim c T Fs Gs t) ≠ 0) (hu : u = bI t) (htT : t < T)
+    (hF : Piv c T Fs Gs (fI t)) (ih : ∀ m < t, Piv c T Fs Gs (fI m) ∧ Piv c T Fs Gs (bI m)) : Piv c T Fs Gs u := by
+  have hdl' : c.dl (pMom c T Fs Gs u (oI t)) ≠ 0 := by
+    rw [hu]
+    exact hdl
   have hBK : u < K T := by
     rw [hu]
     exact bI_lt_K htT
@@ -312,9 +317,10 @@ theorem piv_bwd (hdl : ∀ f, c.dl f ≠ 0) {t u : ℕ} (hu : u = bI t) (htT : t
       rw [resStar_update (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) ⟨fI t, hjlt⟩ hj ξ x,
         inp_bI hu, hdd x]
     rw [e]
-    exact vol_heav_ne (mul_ne_zero (hdl _) hv0) hL
+    rw [idealZ_out]
+    exact vol_heav_ne (mul_ne_zero hdl' hv0) hL
 
-variable (hη : c.η ≠ 0) (hγ : c.γ ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1)
+variable (hη : c.η ≠ 0 ∨ c.ηG ≠ 0) (hγ : c.γ ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1)
 
 include hη hγ hβ0 hβ1
 
@@ -423,17 +429,19 @@ theorem piv_fwd {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
         simp only [Function.comp_apply, h1, h2]
         exact hne
 
-/-- **Every pivot of W used again is nonzero** (forward and transposed use at every step t < T). -/
-theorem relu_piv_all (hdl : ∀ f, c.dl f ≠ 0) : ∀ t < T, Piv c T Fs Gs (fI t) ∧ Piv c T Fs Gs (bI t) := by
+/-- **Every pivot of W used again is nonzero** (forward and transposed use at every step t < T), when
+    ℓ'(f*_t) ≠ 0 for t < T. -/
+theorem relu_piv_all (hdl : ∀ t < T, c.dl (fLim c T Fs Gs t) ≠ 0) :
+    ∀ t < T, Piv c T Fs Gs (fI t) ∧ Piv c T Fs Gs (bI t) := by
   intro t
   induction t using Nat.strong_induction_on with
   | _ t ih =>
   intro htT
   have hF := piv_fwd H0 hη hγ hβ0 hβ1 (u := fI t) rfl htT.le fun m hm => ih m hm (hm.trans htT)
-  exact ⟨hF, piv_bwd H0 hdl rfl htT hF fun m hm => ih m hm (hm.trans htT)⟩
+  exact ⟨hF, piv_bwd H0 (hdl t htT) rfl htT hF fun m hm => ih m hm (hm.trans htT)⟩
 
 /-- The last forward use of W (step T, not used again) also has a nonzero pivot. -/
-theorem relu_piv_last (hdl : ∀ f, c.dl f ≠ 0) : Piv c T Fs Gs (fI T) :=
+theorem relu_piv_last (hdl : ∀ t < T, c.dl (fLim c T Fs Gs t) ≠ 0) : Piv c T Fs Gs (fI T) :=
   piv_fwd H0 hη hγ hβ0 hβ1 (u := fI T) rfl le_rfl fun m hm => relu_piv_all H0 hη hγ hβ0 hβ1 hdl m hm
 
 end Piv

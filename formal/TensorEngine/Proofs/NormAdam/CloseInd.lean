@@ -55,7 +55,7 @@ lemma CQ_ev_mul {e' k : ℕ} (he : IsMom e') (hek : e' + 2 = k) (hk : k < K T)
     CQ c T Fs Gs fun u z => g (z e') * q u z := by
   subst hek
   have hm : ToConst (momE c T (e' + 2)) (mStar c T Fs Gs (e' + 2)) := by
-    rw [mStar_psi H hk]
+    rw [mStar_psi H.pair hk]
     exact ToConst.of_toZero (momI_lim H hk.le) hmom
   exact (rowsLLN H).rowClose_mul_lip hq hqP hm (fun _ Ws i => aZ_mom he Ws i)
     (fun _ Ws i => idZ_mom he Ws i) hg

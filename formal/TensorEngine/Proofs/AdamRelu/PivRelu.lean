@@ -204,10 +204,13 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
         exact vol_ne_of_cont hc2 hne' _
 
 /-- The transposed use of W at step t < T has a nonzero pivot when the forward use at step t and every use at an
-    earlier step have (ℓ' never 0). -/
-theorem piv_bwd_relu (hdl : ∀ f, c.dl f ≠ 0) {t u : ℕ} (hu : u = bI t) (htT : t < T)
+    earlier step have, and ℓ'(f*_t) ≠ 0. -/
+theorem piv_bwd_relu {t u : ℕ} (hdl : c.dl (fLim c T Fs Gs t) ≠ 0) (hu : u = bI t) (htT : t < T)
     (hF : pPiv c T Fs Gs (fI t)) (ih : ∀ m < t, pPiv c T Fs Gs (fI m) ∧ pPiv c T Fs Gs (bI m)) :
     pPiv c T Fs Gs u := by
+  have hdl' : c.dl (pMom c T Fs Gs u (oI t)) ≠ 0 := by
+    rw [hu]
+    exact hdl
   have hBK : u < K T := by
     rw [hu]
     unfold bI K
@@ -301,19 +304,22 @@ theorem piv_bwd_relu (hdl : ∀ f, c.dl f ≠ 0) {t u : ℕ} (hu : u = bI t) (ht
       rw [resStar_update (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) j hj ξ x,
         inp_bI' hu (Function.update ξ j x), hdd x]
     rw [e]
-    exact vol_heav_ne (mul_ne_zero (hdl _) hv0) hL
+    rw [idealZ_oI]
+    exact vol_heav_ne (mul_ne_zero hdl' hv0) hL
 
-/-- **Every pivot of W used again is nonzero** (forward and transposed use at every step t < T). -/
-theorem relu_piv_all (hdl : ∀ f, c.dl f ≠ 0) : ∀ t < T, pPiv c T Fs Gs (fI t) ∧ pPiv c T Fs Gs (bI t) := by
+/-- **Every pivot of W used again is nonzero** (forward and transposed use at every step t < T), when
+    ℓ'(f*_t) ≠ 0 for t < T. -/
+theorem relu_piv_all (hdl : ∀ t < T, c.dl (fLim c T Fs Gs t) ≠ 0) :
+    ∀ t < T, pPiv c T Fs Gs (fI t) ∧ pPiv c T Fs Gs (bI t) := by
   intro t
   induction t using Nat.strong_induction_on with
   | _ t ih =>
   intro htT
   have hF := piv_fwd_relu H0 hη hβ0 hβ1 (u := fI t) rfl htT.le fun m hm => ih m hm (hm.trans htT)
-  exact ⟨hF, piv_bwd_relu H0 hη hβ0 hβ1 hdl rfl htT hF fun m hm => ih m hm (hm.trans htT)⟩
+  exact ⟨hF, piv_bwd_relu H0 hη hβ0 hβ1 (hdl t htT) rfl htT hF fun m hm => ih m hm (hm.trans htT)⟩
 
 /-- The last forward use of W (step T, not used again) also has a nonzero pivot. -/
-theorem relu_piv_last (hdl : ∀ f, c.dl f ≠ 0) : pPiv c T Fs Gs (fI T) :=
+theorem relu_piv_last (hdl : ∀ t < T, c.dl (fLim c T Fs Gs t) ≠ 0) : pPiv c T Fs Gs (fI T) :=
   piv_fwd_relu H0 hη hβ0 hβ1 (u := fI T) rfl le_rfl fun m hm => relu_piv_all H0 hη hβ0 hβ1 hdl m hm
 
 end Piv

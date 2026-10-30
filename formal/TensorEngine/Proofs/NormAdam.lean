@@ -84,13 +84,13 @@ theorem norm_mlp_adam_relu_null_top_identity_holds : norm_mlp_adam_relu_null_top
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_relu_limit_identity_holds : norm_mlp_adam_relu_limit_identity := by
   intro c T hact hdact hdl hne hη hγ hβ0 hβ1 hβ₂ hβ₂' hε hεN
-  obtain ⟨hout, havg⟩ := norm_adam_relu_limit c T hact hdact hdl hne hη hγ hβ0 hβ1 hβ₂ hβ₂' hε hεN
+  obtain ⟨hout, havg⟩ := norm_adam_relu_limit c T hact hdact hdl hη hγ hβ0 hβ1 hβ₂ hβ₂' hε hne hεN
   exact ⟨fun t ht ε hε => hout t ht ε hε, fun sel hsel f L hf ε hε => havg sel hsel hf ε hε⟩
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_relu_eps0_limit_identity_holds : norm_mlp_adam_relu_eps0_limit_identity := by
   intro c T hact hdact hdl hne hη hγ hβ0 hβ1 hβ₂ hβ₂' hε hεN
-  obtain ⟨δ₀, hδ₀, h⟩ := norm_adam_relu_eps0_limit c T hact hdact hdl hne hη hγ hβ0 hβ1 hβ₂ hβ₂' hε hεN
+  obtain ⟨δ₀, hδ₀, h⟩ := norm_adam_relu_eps0_limit c T hact hdact hdl hη hγ hβ0 hβ1 hβ₂ hβ₂' hε hne hεN
   refine ⟨δ₀, hδ₀, fun δ hδ hδδ₀ => ?_⟩
   obtain ⟨hμ, hbad, hout, havg⟩ := h δ hδ hδδ₀
   exact ⟨hμ, hbad, fun t ht ε hε => hout t ht ε hε, fun sel hsel f L hf ε hε => havg sel hsel hf ε hε⟩

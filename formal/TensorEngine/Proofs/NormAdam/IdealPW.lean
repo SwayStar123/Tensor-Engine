@@ -86,8 +86,9 @@ theorem rowsLLN :
       (zStar c T Fs Gs) :=
   frozen_rows_lln_pw H.prog (idealZ c Fs Gs)
 
+omit H in
 /-- **The stored limit moment of an instruction** is the expectation of its moment summand over the limit rows. -/
-lemma mStar_psi {k : ℕ} (hk : k < K T) :
+lemma mStar_psi (H : PairHyp c e Fs Gs) {k : ℕ} (hk : k < K T) :
     mStar c T Fs Gs k = ∫ ξ, psiRow c k (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) ∂(stdPi (K T)) :=
   mStar_psi_of hk (H.prog.measurable_psi _ _ _)
 

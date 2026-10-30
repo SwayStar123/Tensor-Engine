@@ -8,7 +8,6 @@
    program's G-vars are the executed ops on these inputs (`aA_col`). -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.NormAdam.Backward
-import TensorEngine.Proofs.NormAdam.Congr
 import TensorEngine.Proofs.Programs.Adam.Exec
 
 open Finset

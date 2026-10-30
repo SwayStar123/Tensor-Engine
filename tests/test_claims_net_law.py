@@ -10,7 +10,8 @@ import torch
 
 from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW, ADAM_NET_AVG_ALL_DEGREES, ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW,
                                   ATTENTION_ADAM_NETWORK_LAW,
-                                  ADAM_BATCH_NETWORK_LAW, ADAM_BATCH_RELU_NETWORK_LAW, ADAM_RELU_T_STEPS_NETWORK_LAW, AREAS,
+                                  ADAM_BATCH_NETWORK_LAW, ADAM_BATCH_RELU_LIMIT_NETWORK_LAW, ADAM_BATCH_RELU_NETWORK_LAW,
+                                  ADAM_RELU_T_STEPS_NETWORK_LAW, AREAS,
                                   BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW,
                                   BATCH_RELU_NETWORK_LAW_FRESH, BATCH_RELU_NETWORK_LAW_ONE_STEP, MUON_BATCH_NETWORK_LAW,
                                   MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
@@ -47,7 +48,7 @@ def test_claims_registered():
                   NORM_MLP_TANH_NETWORK_LAW)
     d_column = (BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_NETWORK_LAW_FRESH,
                 BATCH_RELU_NETWORK_LAW_ONE_STEP, ADAM_BATCH_NETWORK_LAW, ADAM_BATCH_RELU_NETWORK_LAW,
-                MUON_BATCH_NETWORK_LAW)
+                ADAM_BATCH_RELU_LIMIT_NETWORK_LAW, MUON_BATCH_NETWORK_LAW)
     for claim in two_column + d_column:
         assert claim in AREAS["NetLaw"].CLAIMS
     for claim in two_column:
@@ -61,10 +62,10 @@ def test_claims_registered():
 
 
 def test_adam_all_degrees_network_law_keeps_the_hypotheses_of_the_program_statement():
-    """Same three cases and hypotheses as `adam_net_avg_all_degrees`; only the conclusion moves to `netLawD 2`."""
+    """Same four cases and hypotheses as `adam_net_avg_all_degrees`; only the conclusion moves to `netLawD 2`."""
     program, network = ADAM_NET_AVG_ALL_DEGREES.lean_identity, ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW.lean_identity
     assert "Programs.GenX.netLawD 2 n" in network and "Programs.matsLaw" not in network
-    assert network.count("PseudoLipschitz f L p") == 3
+    assert network.count("PseudoLipschitz f L p") == 4
     hyps = lambda text: [part.split("→ ∀ p : ℕ,")[0] for part in text.split("∧\n(")]
     assert hyps(program) == hyps(network)
 

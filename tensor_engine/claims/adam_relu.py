@@ -29,8 +29,6 @@ def _c(dl="dl", eta="η", b1="β₁", b2="β₂", eps="ε"):
     return f"({AR}.rcfg {dl} {eta} {b1} {b2} {eps})"
 
 
-_HYP = ("Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε")
-
 _NET = ("Network: x ↦ f = ⟨v, relu(W relu(U x)/√n)⟩_n (`GenX.netOut`, U : n × 2, W : n × n, v : n), trained on x0 = "
         "(1, 0) by T steps of the shipped Adam with the μP learning rates and epsilons of `adam_mlp_t_steps_limit` "
         "(`AdamMlp.run` of the configuration `AdamRelu.rcfg dl η β₁ β₂ ε`: act = `Ops.relu`, act' = 1[· > 0] = "
@@ -70,12 +68,25 @@ ADAM_RELU_OUTER_PAIR = Claim(
 _ULT = (f"(Programs.AdamMlp.uStar {_c()} T (Programs.AdamMlp.Fstar {_c()} T) (Programs.AdamMlp.Gstar {_c()} T) ξ)")
 _ZST = (f"(Programs.AdamMlp.zStar {_c()} T (Programs.AdamMlp.Fstar {_c()} T) (Programs.AdamMlp.Gstar {_c()} T) ξ)")
 
+def dl_star(eps="ε"):
+    """ℓ' nonzero at the limit outputs f*_t = E[v*_t relu(h2*_t)] (t < T) of the constructed pair."""
+    c, P = _c(eps=eps), "Programs.AdamMlp"
+    U = f"({P}.uStar {c} T ({P}.Fstar {c} T) ({P}.Gstar {c} T) ξ)"
+    Z = f"({P}.zStar {c} T ({P}.Fstar {c} T) ({P}.Gstar {c} T) ξ)"
+    return f"(∀ t < T, dl (∫ ξ, {P}.vv {c} {U} {Z} t * {c}.act ({P}.h2 {c} {U} {Z} t) ∂(Programs.stdPi ({P}.K T))) ≠ 0)"
+
+
+_DL_STAR = dl_star()
+_DL_TEXT = ("ℓ'(f*_t) ≠ 0 at the limit outputs f*_t = E[v*_t relu(h2*_t)], t < T (a condition on the program's own "
+            "constants; ℓ' never 0, as for the logistic loss, implies it)")
+_HYP = f"Programs.GenX.Lip dl → {_DL_STAR} → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε"
+
 ADAM_RELU_NULL_H2 = Claim(
     name="adam_relu_null_h2",
     used_by=("the h2 half of the no-atom hypothesis (`AdamMlp.KinkFree`) of `adam_mlp_pw_limit` for relu; its pivots "
              "are the slopes the no-atom proof of h1* (`adam_relu_null_h1`) reads"),
-    statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. Then for the "
-               "constructed pair (Fstar, Gstar) (`adam_relu_outer_pair`) and every t ≤ T the limit pre-activation "
+    statement=(_NET + " Hypotheses: ℓ' Lipschitz and " + _DL_TEXT + ", η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. Then for "
+               "the constructed pair (Fstar, Gstar) (`adam_relu_outer_pair`) and every t ≤ T the limit pre-activation "
                "h2*_t = Z_(fI t) − η Fs_t(…) has no atom at 0 (P(h2*_t = 0) = 0 under the limit law). Proof: h2*_t is "
                "affine in the coordinate of the forward use of W at step t with slope its limit pivot, the other terms "
                "reading earlier coordinates only (`stdPi_zero_null_of_affine`); that pivot is nonzero "
@@ -86,9 +97,9 @@ ADAM_RELU_NULL_H2 = Claim(
                "(positive measure, `pos_h1_R`; B bounds Adam's update) h1_t = h1_(t-1) − η adS(…, newest entry affine "
                "in the coordinate) stays positive and is a continuous function of the coordinate that is not constant, "
                "since Adam's update separates a newest gradient entry from its negative when 0 ≤ β₁ < 1 "
-               "(`piv_adS_flip`); for the transposed use at step t, the input ℓ'(f_t) v_t relu'(h2_t) jumps along the "
-               "coordinate of the forward use (h2_t affine in it with slope the forward pivot) on {v_t ≠ 0} ⊇ "
-               "{ξ_1 > |η| B'}."),
+               "(`piv_adS_flip`); for the transposed use at step t, the input ℓ'(f*_t) v_t relu'(h2_t) (the "
+               "output event reads the limit moment f*_t, a constant of the row) jumps along the coordinate of the "
+               "forward use (h2_t affine in it with slope the forward pivot) on {v_t ≠ 0} ⊇ {ξ_1 > |η| B'}."),
     terms=(),
     lean_identity=f"""
 ∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), {_HYP} →
@@ -132,7 +143,7 @@ ADAM_RELU_T_STEPS_LIMIT = Claim(
              "program's limit (Tensor Programs IVb with the non-smooth activation): under the engine's μP Adam "
              "rules the training dynamics of a hidden matrix have a finite width-independent limit; that the limit "
              "moves is checked numerically"),
-    statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0 (the logistic loss); η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; "
+    statement=(_NET + " Hypotheses: ℓ' Lipschitz and " + _DL_TEXT + "; η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; "
                "ε > 0; and, for the limit pre-activations of the first layer, NO ATOM AT 0: for every r < T, "
                "P(h1*_r = 0) = 0 under the limit law of the ideal program of the constructed pair (round 4 stated "
                "it as a hypothesis on the limit; round 5 proves it for every 0 ≤ β₁ < 1 under the other hypotheses "
@@ -151,7 +162,7 @@ ADAM_RELU_T_STEPS_LIMIT_BETA0 = Claim(
     name="adam_relu_t_steps_limit_beta0",
     used_by=("non-vacuity of `adam_relu_t_steps_limit`: Adam without momentum (β₁ = 0, RMSProp-like second "
              "moment with bias correction) on the relu MLP, no hypothesis beyond the hyperparameter ranges"),
-    statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0; η ≠ 0; β₁ = 0; 0 < β₂ < 1; ε > 0. Then the "
+    statement=(_NET + " Hypotheses: ℓ' Lipschitz and " + _DL_TEXT + "; η ≠ 0; β₁ = 0; 0 < β₂ < 1; ε > 0. Then the "
                "conclusions of `adam_relu_t_steps_limit` hold with no atom hypothesis: with β₁ = 0, Adam's update of a "
                "history whose newest entry is a is a/(√(D + δa²) + ε) (D ≥ 0, δ > 0 depend on the earlier entries), "
                "strictly increasing in a (`ratio_inj`), and equal to 0 when a = 0; so h1*_(s+1) = h1*_s on "
@@ -160,8 +171,8 @@ ADAM_RELU_T_STEPS_LIMIT_BETA0 = Claim(
                "(`NullRelu.null_h1_beta0`). " + _CONCL_TEXT + _PROOF),
     terms=(),
     lean_identity=f"""
-∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 → β₁ = 0 → 0 < β₂ →
-  β₂ < 1 → 0 < ε →
+∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), Programs.GenX.Lip dl → {_DL_STAR} → η ≠ 0 → β₁ = 0 →
+  0 < β₂ → β₂ < 1 → 0 < ε →
   {_concl(_c())}
 """,
 )
@@ -188,8 +199,8 @@ ADAM_RELU_NULL_H1 = Claim(
     used_by=("discharges the no-atom hypothesis of `adam_relu_t_steps_limit` (the h1 half of `KinksOK`) for every "
              "0 ≤ β₁ < 1, i.e. Adam with momentum; with `adam_relu_null_h2` (h2 half) it makes "
              "`adam_relu_t_steps_limit_momentum` hypothesis-free"),
-    statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. Then for "
-               "every r ≤ T the limit first-layer pre-activation h1*_r of the ideal program of the constructed pair "
+    statement=(_NET + " Hypotheses: ℓ' Lipschitz and " + _DL_TEXT + ", η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. Then "
+               "for every r ≤ T the limit first-layer pre-activation h1*_r of the ideal program of the constructed pair "
                "has no atom at 0: P(h1*_r = 0) = 0 under ξ ~ N(0, I_(K T)). Why momentum is harder than β₁ = 0: "
                "on {h1*_s ≤ 0} the newest gradient entry is 0 (relu'(h1) = 0) but the first moment is not, so "
                "h1* keeps moving after its row became inactive. Proof: (1) trajectory (pure algebra, "
@@ -225,8 +236,8 @@ ADAM_RELU_T_STEPS_LIMIT_MOMENTUM = Claim(
     used_by=("validation (tests/test_claims_adam_relu.py): the infinite-width limit of T executed μP Adam steps "
              "WITH momentum (any 0 ≤ β₁ < 1, e.g. the shipped default β₁ = 0.9) of the relu MLP exists and is the "
              "ideal NETSOR⊤+ program's limit, with no hypothesis on the limit: Tensor Programs IVb for Adam with "
-             "a non-smooth activation, hyperparameter ranges only (and ℓ' Lipschitz, never 0)"),
-    statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0 (the logistic loss); η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; "
+             "a non-smooth activation, hyperparameter ranges only (and ℓ' Lipschitz, ℓ'(f*_t) ≠ 0)"),
+    statement=(_NET + " Hypotheses: ℓ' Lipschitz and " + _DL_TEXT + "; η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; "
                "ε > 0. No hypothesis on the limit: the no-atom condition of h1* is `adam_relu_null_h1`, that of h2* "
                "is `adam_relu_null_h2`, the pair exists (`adam_relu_outer_pair`); "
                "this is `adam_relu_t_steps_limit` with its no-atom hypothesis discharged (and contains "
@@ -253,8 +264,27 @@ ADAM_RELU_LOGISTIC = Claim(
 """,
 )
 
+ADAM_RELU_SQUARED = Claim(
+    name="adam_relu_squared",
+    used_by=("non-vacuity of `adam_relu_t_steps_limit_momentum` for a loss whose ℓ' has a zero: the squared loss with "
+             "a nonzero target at T = 1"),
+    statement=(_NET + " Instance of `adam_relu_t_steps_limit_momentum` at T = 1 with the squared loss ℓ(f) = (f − y)²/2, "
+               "ℓ'(f) = f − y, target y ≠ 0 (ℓ' vanishes at f = y, so ℓ' is NOT nowhere 0). Its only hypothesis on "
+               "the limit outputs is ℓ'(f*_0) ≠ 0, and f*_0 = E[ξ_1 relu(P ξ_2 − η F_0)] = 0 (v*_0 = ξ_1 and h2*_0 "
+               "read independent coordinates; the integrand is odd in ξ_1, `AdamMlp.outStar_zero`), so "
+               "ℓ'(f*_0) = −y ≠ 0. Hypotheses: y ≠ 0, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. Conclusions as in "
+               "`adam_relu_t_steps_limit_momentum`. For T ≥ 2 the later limit outputs f*_t would have to avoid y "
+               "(a condition on the limit, not proved for any nonzero target). " + _CONCL_TEXT),
+    terms=(),
+    lean_identity=f"""
+∀ (y η β₁ β₂ ε : ℝ), y ≠ 0 → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε →
+  let T := 1
+  {_concl(_c("(fun f => f - y)"))}
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (ADAM_RELU_OUTER_PAIR, ADAM_RELU_NULL_H2, ADAM_RELU_T_STEPS_LIMIT,
                              ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0, ADAM_RELU_NULL_H1,
-                             ADAM_RELU_T_STEPS_LIMIT_MOMENTUM, ADAM_RELU_LOGISTIC)
+                             ADAM_RELU_T_STEPS_LIMIT_MOMENTUM, ADAM_RELU_LOGISTIC, ADAM_RELU_SQUARED)
 
 __all__ = claim_exports(globals())

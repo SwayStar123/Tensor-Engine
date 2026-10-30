@@ -1,5 +1,5 @@
 /- The RMS-normalisation backward row of the executed normalised network with a trained gain. -/
-import TensorEngine.Proofs.NormAdam.Construction
+import TensorEngine.Proofs.NormAdam.Network
 
 open Finset
 noncomputable section

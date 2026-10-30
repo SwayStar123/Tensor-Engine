@@ -54,21 +54,6 @@ lemma Reg.adam (hc : Reg c) : AdamMlp.Reg c.adam :=
 
 lemma RegA.adam (hc : RegA c) : AdamMlp.RegA c.adam := ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εAdam⟩
 
-lemma sN_pos {ε : ℝ} (hε : 0 < ε) (m : ℝ) : 0 < NormNet.sN ε m :=
-  one_div_pos.2 (Real.sqrt_pos.2 (add_pos_of_nonneg_of_pos (le_max_right _ _) hε))
-
-/-- The network's program is regular iff its Adam part is and ε_norm > 0. -/
-lemma reg_ofNet_iff {c : NormAdam.Cfg} : Reg c ↔ AdamMlp.Reg c.adam ∧ 0 < c.εNorm := by
-  refine ⟨fun hc => ⟨hc.adam, ?_⟩, fun ⟨hc, hε⟩ =>
-    ⟨hc.act, hc.dact, hc.dl, hc.actB, hc.dactB, hc.β₂pos, hc.β₂lt, hc.εpos, NormNet.sN_lip hε, sN_pos hε⟩⟩
-  have h := hc.scalePos 0
-  simp only [Cfg.ofNet_scale, NormNet.sN, max_self, zero_add, one_div, inv_pos] at h
-  exact Real.sqrt_pos.1 h
-
-/-- The network's program is act-generically regular when its Adam part is and ε_norm > 0. -/
-lemma regA_ofNet {c : NormAdam.Cfg} (hc : AdamMlp.RegA c.adam) (hε : 0 < c.εNorm) : RegA c :=
-  ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos, NormNet.sN_lip hε, sN_pos hε⟩
-
 lemma plx_cube {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : Plx f) : Plx fun v => f v ^ 3 :=
   LocPL.congr (fun _ v => by ring) ((hf.mul hf).mul hf)
 

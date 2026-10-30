@@ -139,8 +139,9 @@ lemma genPW_rowG {t : ℕ} (ht : t ≤ T) (d : Fin (t + t + 1)) : GenPW c T Fs G
   simp only [ite_eq_right h2]
   exact genPW_dd H ht
 
+omit H in
 /-- The stored limit output is the stated limit output E[v*_t act(h2*_t)]. -/
-lemma mStar_oI {t : ℕ} (ht : t ≤ T) :
+lemma mStar_oI (H : PairHyp c e Fs Gs) {t : ℕ} (ht : t ≤ T) :
     mStar c T Fs Gs (oI t) = ∫ ξ, vv c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t
       * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t) ∂(stdPi (K T)) := by
   rw [mStar_psi_of (by unfold oI K; omega) (H.prog.measurable_psi _ _ _)]

@@ -28,7 +28,7 @@ lemma CQ_dl_mul (H : PwHyp c T e Fs Gs) {t : ℕ} (ht : t ≤ T)
     (hout : ToZero fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws) {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ}
     (hq : CQ c T Fs Gs q) (hqP : GenPW c T Fs Gs q) : CQ c T Fs Gs fun u z => c.dl (z (3 * t + 1)) * q u z := by
   have hm : ToConst (outE c T t) (mStar c T Fs Gs (oI t)) := by
-    rw [mStar_oI H ht]
+    rw [mStar_oI H.pair ht]
     exact ToConst.of_toZero (fI_lim H ht) hout
   exact (rowsLLN H).rowClose_mul_lip hq hqP hm (fun _ Ws i => aZ_out' Ws i t)
     (fun _ Ws i => idZ_out Ws i t) H.hc.dl

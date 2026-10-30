@@ -81,7 +81,10 @@ theorem adam_net_avg_all_degrees_network_law_identity_holds : adam_net_avg_all_d
   refine ⟨fun c T hc _D sel hsel hpiv p f L hf =>
       Programs.StableDeg.adam_net_avg_all_degrees_network_law hc sel hsel hpiv p f L hf,
     fun c T hc _D sel hsel hk p f L hf =>
-      Programs.StableDeg.adam_net_avg_all_degrees_no_pivot_network_law hc sel hsel hk p f L hf, ?_⟩
+      Programs.StableDeg.adam_net_avg_all_degrees_no_pivot_network_law hc sel hsel hk p f L hf,
+    fun c T hc hη hinj hd hd2 hdl hb0 hb1 _D sel hsel p f L hf =>
+      Programs.StableDeg.adam_net_avg_all_degrees_class_network_law hc hη hinj hd hd2 hdl hb0 hb1 sel hsel p f L hf,
+    ?_⟩
   intro η β₁ β₂ e0 T hb2 hb2' he hη hb0 hb1 c _D sel hsel p f L hf
   exact Programs.StableDeg.adam_tanh_all_degrees_network_law η β₁ β₂ e0 T hb2 hb2' he hη hb0 hb1 sel hsel p f L hf
 
@@ -109,7 +112,8 @@ theorem norm_mlp_adam_relu_network_law_identity_holds : norm_mlp_adam_relu_netwo
 
 theorem norm_mlp_adam_relu_eps0_network_law_identity_holds : norm_mlp_adam_relu_eps0_network_law_identity := by
   intro c T hact hdact hdl hne hη hγ hβ0 hβ1 hβ₂ hβ₂' hε hεN
-  obtain ⟨δ₀, hδ₀, h⟩ := Programs.NormAdamExec.norm_adam_relu_eps0_limit c T hact hdact hdl hne hη hγ hβ0 hβ1 hβ₂ hβ₂' hε hεN
+  obtain ⟨δ₀, hδ₀, h⟩ :=
+    Programs.NormAdamExec.norm_adam_relu_eps0_limit c T hact hdact hdl hη hγ hβ0 hβ1 hβ₂ hβ₂' hε hne hεN
   obtain ⟨ha, hd, hl⟩ := Programs.NormAdamExec.relu_measurable hact hdact hdl
   refine ⟨δ₀, hδ₀, fun δ hδ hδδ₀ => ?_⟩
   obtain ⟨hμ, -, hout, havg⟩ := h δ hδ hδδ₀
@@ -133,7 +137,7 @@ theorem adam_relu_t_steps_network_law_identity_holds : adam_relu_t_steps_network
   refine ⟨fun dl η β₁ β₂ ε T hl hne hη hb0 hb1 hb2 hb2' hε => ?_,
     Programs.GenX.lip_dlogistic, Programs.GenX.tanh_logistic_T_hyps.2.2.2.1⟩
   intro c
-  obtain ⟨hout, havg⟩ := Programs.AdamRelu.relu_adam_limit_momentum hl hne hη hb0 hb1 hb2 hb2' hε T
+  obtain ⟨hout, havg⟩ := Programs.AdamRelu.relu_adam_limit_momentum hl T hne hη hb0 hb1 hb2 hb2' hε
   have hr : Measurable (Ops.relu : ℝ → ℝ) := by unfold Ops.relu; fun_prop
   have hd := hl.continuous.measurable
   exact ⟨fun t ht => Programs.AdamMlp.out_netLaw hr measurable_heav hd (hout t ht),
@@ -172,9 +176,16 @@ theorem adam_batch_network_law_identity_holds : adam_batch_network_law_identity 
 theorem adam_batch_relu_network_law_identity_holds : adam_batch_relu_network_law_identity := by
   intro d c T hact hdact hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε hx hdisj
   have R : Programs.AdamBatch.ReluDisj c :=
-    ⟨hact, hdact, hdl, hne, hη, hβ0, hβ1, hβ₂, hβ₂', hε, hx, hdisj⟩
-  exact ⟨fun t ht b hb => Programs.AdamBatch.adam_batch_relu_out_netLaw R ht hb,
-    fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_relu_avg_netLaw R sel hsel hselB hf⟩
+    ⟨hact, hdact, hdl, hη, hβ0, hβ1, hβ₂, hβ₂', hε, hx, hdisj⟩
+  exact ⟨fun t ht b hb => Programs.AdamBatch.adam_batch_relu_out_netLaw R hne ht hb,
+    fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_relu_avg_netLaw R hne sel hsel hselB hf⟩
+
+theorem adam_batch_relu_limit_network_law_identity_holds : adam_batch_relu_limit_network_law_identity := by
+  intro d c T hact hdact hdl hβ₂ hβ₂' hε hN
+  exact ⟨fun t ht b hb =>
+      Programs.AdamBatch.adam_batch_relu_out_netLaw_of_nullTop hact hdact hdl hβ₂ hβ₂' hε hN ht hb,
+    fun sel hsel hselB f L hf =>
+      Programs.AdamBatch.adam_batch_relu_avg_netLaw_of_nullTop hact hdact hdl hβ₂ hβ₂' hε hN sel hsel hselB hf⟩
 
 theorem muon_batch_network_law_identity_holds : muon_batch_network_law_identity := by
   intro C μ ks act dact dl η lam ε0 hB ha hd hl ⟨Bd, hdB⟩ hε hτ t ht b hb

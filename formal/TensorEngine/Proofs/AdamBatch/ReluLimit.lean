@@ -13,6 +13,7 @@
    * `adam_batch_relu_limit_disjoint` (C): B1 after B2;
    * `reluBatchCfg`: a one-hot witness (d = B = 2, x_b = e_b, relu, ℓ'_b = ylogistic(±1), η = 1, β₁ = 0.9,
      β₂ = 0.999, ε = 10⁻⁸) of the hypotheses of C. -/
+import TensorEngine.Proofs.AdamBatch.LimOut
 import TensorEngine.Proofs.AdamBatch.ReluNull
 import TensorEngine.Proofs.AdamBatch.Limit
 import TensorEngine.Proofs.Programs.General.X.YLogistic
@@ -68,16 +69,19 @@ theorem adam_batch_relu_limit (hact : c.act = Ops.relu) (hdact : c.dact = heav) 
   exact ⟨fun t ht b hb => adam_pw_out_limit (e := .step (.var 0)) hc hdb trivial (eval_step_var hdact) hk ht hb,
     fun sel hsel hselB f L hf => adam_pw_net_avg_limit (e := .step (.var 0)) hc hdb trivial (eval_step_var hdact) hk sel hsel hselB hf⟩
 
-/-- **`NullTop` from disjoint supports** (B2). -/
-theorem adam_batch_relu_nullTop (R : ReluDisj c) : NullTop c T := by
+/-- **`NullTop` from disjoint supports** (B2), when ℓ'_b is nonzero at the limit outputs f*_(t,b). -/
+theorem adam_batch_relu_nullTop (R : ReluDisj c)
+    (hne : ∀ t ≤ T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) : NullTop c T := by
   have hO := outerPL_star (e := .step (.var 0)) R.regA trivial (eval_step_var R.dact) T
   have H := R.pair hO.1 hO.2
-  exact fun b hb => ⟨fun r hr => null_h1 R H hb hr,
-    fun t ht => null_h2 H ht hb (relu_piv_all R H t ht b hb).1⟩
+  have hne' := dl_fLim_pair H hne
+  exact fun b hb => ⟨fun r hr => null_h1 R H hb hne' hr,
+    fun t ht => null_h2 H ht hb (relu_piv_all R H hne' t ht b hb).1⟩
 
 /-- **The relu batch Adam limit under disjoint input supports** (C). -/
-theorem adam_batch_relu_limit_disjoint (R : ReluDisj c) : LimitConcl c T :=
-  adam_batch_relu_limit R.act R.dact R.dl R.β₂pos R.β₂lt R.εpos (adam_batch_relu_nullTop R)
+theorem adam_batch_relu_limit_disjoint (R : ReluDisj c)
+    (hne : ∀ t ≤ T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) : LimitConcl c T :=
+  adam_batch_relu_limit R.act R.dact R.dl R.β₂pos R.β₂lt R.εpos (adam_batch_relu_nullTop R hne)
 
 /-! ### A witness of the hypotheses (one-hot inputs) -/
 
@@ -87,11 +91,14 @@ def reluBatchCfg : Cfg 2 :=
   ⟨2, two_pos, Ops.relu, heav, fun b => ylogistic (if b = 0 then 1 else -1), fun b j => if (j : ℕ) = b then 1 else 0,
     1, 9 / 10, 999 / 1000, 1 / 10 ^ 8⟩
 
+/-- ℓ'_b of the witness is never 0. -/
+lemma reluBatchCfg_dl_ne (b : ℕ) (f : ℝ) : reluBatchCfg.dl b f ≠ 0 :=
+  ylogistic_ne_zero (by split_ifs <;> norm_num) f
+
 lemma reluDisj_reluBatchCfg : ReluDisj reluBatchCfg where
   act := rfl
   dact := rfl
   dl := fun b _ => lip_ylogistic _
-  ne := fun b _ f => ylogistic_ne_zero (by split_ifs <;> norm_num) f
   η := one_ne_zero
   β₁0 := by norm_num [reluBatchCfg]
   β₁lt := by norm_num [reluBatchCfg]

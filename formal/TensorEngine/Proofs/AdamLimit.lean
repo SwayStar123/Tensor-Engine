@@ -10,10 +10,13 @@
    ideal program is piecewise and its rows obey the LLN with no pivot hypothesis), `Exist` (the constructed pair is
    Lipschitz), `CloseBase` / `CloseInd` (executed vs ideal: induction over the steps), `Limit` (the limit theorems),
    `Pivots` (the transposed pivots are nonzero), `TanhAdam` (tanh with the logistic loss), `Eps0` / `Eps0Pos` /
-   `Eps0Limit` (Adam at ε = 0: the sign update, the first forward pivot, no limit in probability). -/
+   `Eps0Limit` (Adam at ε = 0: the sign update, the first forward pivot, no limit in probability), `Eps0SignDefs` /
+   `Eps0SignProg` / `Eps0SignStab` / `Eps0SignLimit` (one ε = 0 step at ℓ'(0) ≠ 0: the sign program, its kinks, its
+   stability, the limit). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamLimit
 import TensorEngine.Proofs.Programs.Adam.Eps0Limit
+import TensorEngine.Proofs.Programs.Adam.Eps0SignLimit
 
 open MeasureTheory ProbabilityTheory
 
@@ -70,5 +73,11 @@ theorem adam_eps0_network_law_identity_holds : adam_eps0_network_law_identity :=
   exact ⟨fun hη hβ₁ hβ₂ L h => Programs.AdamMlp.eps0_no_limit_netLaw hη hβ₁ hβ₂ L h,
     fun hβ₂ hβ₂' e he => Programs.AdamMlp.eps0_pos_limit_netLaw hβ₂ hβ₂' he,
     fun hη hβ₁ hβ₂ => Programs.AdamMlp.eps0_test_sign hη hβ₁ hβ₂⟩
+
+theorem adam_eps0_one_step_limit_identity_holds : adam_eps0_one_step_limit_identity := by
+  refine ⟨fun c hc => ?_, fun η β₁ β₂ hβ₁ hβ₂ => Programs.AdamMlp.sgReg_tanh_logistic hβ₁ hβ₂⟩
+  obtain ⟨h1, h2⟩ := Programs.AdamMlp.adam_eps0_one_step_limit hc
+  obtain ⟨h3, h4⟩ := Programs.AdamMlp.adam_eps0_one_step_limit_netLaw hc
+  exact ⟨h1, h2, h3, h4, Programs.AdamMlp.sg_f0 hc, fun t ht => Programs.AdamMlp.sgM_out hc ht⟩
 
 end TensorEngine
