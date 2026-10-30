@@ -147,21 +147,29 @@ def test_new_claims_drive_their_rules(monkeypatch):
 def test_every_reader_of_a_regime_claim_states_the_regime():
     """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: each
     primitive that reads the claim (`claim_readers.readers`) states the regime for an op the claim is read for, in
-    graphs where the derivation reads it. A reader outside the primitives, or one without such an op here, fails: extend
-    the graphs or this test."""
+    graphs where the derivation reads it (a backward reading: for a parameter upstream). A reader outside the
+    primitives, or one without such an op here, fails: extend the graphs or this test."""
     import inspect
 
-    from tensor_engine import ADAM, derive_for
+    from tensor_engine import ADAM, SGD, Graph, derive_for
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.core import claims_used
     from tensor_engine.model_zoo.models import deep_transformer, hdit_graph
     from tensor_engine.primitives import PRIMITIVES, of
 
-    graphs = [deep_transformer(), deep_transformer(stream="normalized"), hdit_graph()]
-    read_in = []                                    # per graph: its derivation and the claims it read
-    for graph in graphs:
+    def experts():                                  # a broadcast then a batched grouped use, a trained V upstream
+        g = Graph()
+        d_in, n, group, out = g.dim("in"), g.dim("hidden", width=1), g.dim("experts", experts=1), g.dim("out")
+        h = g.grouped(g.linear(g.input("x", d_in, encoding="dense"), n, "V"), group, n, "W_e")
+        g.loss(g.grouped(h, group, out, "W_b"))
+        return g
+
+    runs = [(deep_transformer(), ADAM), (deep_transformer(stream="normalized"), ADAM), (hdit_graph(), ADAM),
+            (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD)]
+    read_in = []                                    # per run: its graph, derivation and the claims it read
+    for graph, optimizer in runs:
         with claims_used() as read:
-            derivation = derive_for(graph, ADAM)
+            derivation = derive_for(graph, optimizer)
         read_in.append((graph, derivation, {claim.name for claim in read}))
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     assert regime_claims
@@ -174,7 +182,10 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
             ops = [(op, derivation) for graph, derivation, read in read_in if claim.name in read
                    for op in graph.ops if op.kind in kinds]
             assert ops, f"no op of {sorted(kinds)} in the graphs reads {claim.name} ({label})"
-            assert any(claim.regime in of(op).stated(op, derivation.assumptions) for op, derivation in ops), \
+            # a backward reading's regime is given to the parameters upstream (`provenance.backward_regimes`)
+            stated = ((lambda op, d: [s for found in d.param_stated.values() for s in found])
+                      if label.endswith(".backward") else (lambda op, d: of(op).stated(op, d.assumptions)))
+            assert any(claim.regime in stated(op, derivation) for op, derivation in ops), \
                 f"{label} reads {claim.name} but states no `{claim.regime.name}`"
 
 

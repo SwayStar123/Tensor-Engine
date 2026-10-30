@@ -185,17 +185,31 @@ VANISHING_Z_DOT = Stated(
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
-    "The backward product W0^T g of a random init matrix (a linear use, a grouped broadcast use's stacked members) is "
-    "read at its CLT size over fan-out (claims.LINEAR_BACKWARD_RANDOM, read as attained) for the backward signal g "
-    "the use receives: the Z-dot term from g's dependence on W0 neither exceeds the CLT term nor cancels it. The "
-    "trained parameters whose gradients pass through W0^T g rest on it (`provenance.random_backward_params`). The "
-    "operator norm bounds W0^T g above when fan-out <= fan-in (claims.PROPAGATION_SPLIT, fans swapped). TP3's "
-    "thm:GIA: the NTK of a NETSOR⊤ program passing the Simple GIA Check can be computed as if W^T were independent of "
-    "W (`docs/papers/tp3.md`). Proved at Gaussian init in the width limit: Z-dot = 0 for one forward then backward "
-    "pass whose backward signal does not depend on the forward output (a fresh readout); for square matrices, Z-dot "
-    "no larger than g.",
+    "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
+    "(claims.LINEAR_BACKWARD_RANDOM) for the backward signal g the use receives: the Z-dot term from g's dependence "
+    "on W0 neither exceeds the CLT term nor cancels it. The trained parameters whose gradients pass through W0^T g "
+    "rest on it (`provenance.backward_regimes`). The operator norm bounds W0^T g above when fan-out <= fan-in "
+    "(claims.PROPAGATION_SPLIT, fans swapped). TP3's thm:GIA: the NTK of a network expressible in a NETSOR⊤ program "
+    "passing the Simple GIA Check can be computed as if W^T were independent of W (`docs/papers/tp3.md`). Proved at "
+    "Gaussian init in the width limit, for differentiable nonlinearities and each matrix used at most once forward, "
+    "then at most once transposed: Z-dot = 0 when the backward signal does not depend on the forward output (a fresh "
+    "readout); for square matrices, Z-dot no larger than g.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot"),
 )
+
+BACKWARD_ALIGNMENT = Stated(
+    "backward alignment",
+    "A grown weight part's (its accumulated updates') output side is aligned with the current backward signal g as "
+    "its input side is with the current input: its W^T g is read as the update's action with the fans swapped "
+    "(claims.LINEAR_BACKWARD_ALIGNED for a rank-one aligned update). The trained parameters whose gradients pass "
+    "through it rest on it (`provenance.backward_regimes`).",
+)
+
+CONTRACT_GRADIENT_INDEPENDENCE = Stated(
+    "gradient independence",
+    "a contraction's score gradient dS is independent of its operands' noise; the init reading of the operands' common "
+    "part (value_independence beta) is exact for repeated content only",
+    consequence=("contract_backward_keys", "contract_backward_queries"))
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",

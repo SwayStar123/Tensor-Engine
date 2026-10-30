@@ -7,7 +7,7 @@ import math
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import CONTRACT_GRADIENT_INDEPENDENCE, Coherence, GradientScale, Stated
 from ..claims import (CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
                       KEY_POSITION_NULL)
 from ..exponents import ONE, Mono, mono_max
@@ -25,10 +25,7 @@ INDEPENDENT_ROWS = Stated(
 
 class Contract(Primitive):
     kind = "contract"
-    assumes = (Stated("gradient independence",
-                      "a contraction's score gradient dS is independent of its operands' noise; the init reading of "
-                      "the operands' common part (value_independence beta) is exact for repeated content only",
-                      consequence=("contract_backward_keys", "contract_backward_queries")),)
+    assumes = (CONTRACT_GRADIENT_INDEPENDENCE,)
     output_factor = True
     bilinear_score = True
 

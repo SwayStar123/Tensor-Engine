@@ -134,7 +134,8 @@ def linear_backward_random_identity : Prop :=
     ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) (fun i => g i ω) j) ^ 2
       = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g i ω) ^ 2)
 
-/-- Exponent reading of `linear_backward_random_identity` (coefficients generated from the engine). -/
+/-- Exponent reading of `linear_backward_random_identity` (coefficients generated from the engine).
+    Conditional: The backward product W0^T g of a random init matrix is read at its CLT size over fan-out (claims.LINEAR_BACKWARD_RANDOM) for the backward signal g the use receives: the Z-dot term from g's dependence on W0 neither exceeds the CLT term nor cancels it. The trained parameters whose gradients pass through W0^T g rest on it (`provenance.backward_regimes`). The operator norm bounds W0^T g above when fan-out <= fan-in (claims.PROPAGATION_SPLIT, fans swapped). TP3's thm:GIA: the NTK of a network expressible in a NETSOR⊤ program passing the Simple GIA Check can be computed as if W^T were independent of W (`docs/papers/tp3.md`). Proved at Gaussian init in the width limit, for differentiable nonlinearities and each matrix used at most once forward, then at most once transposed: Z-dot = 0 when the backward signal does not depend on the forward output (a fresh readout); for square matrices, Z-dot no larger than g. -/
 def linear_backward_random_scaling : Prop :=
   ∀ (N f σ γ κ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ γ) ^ 2))
@@ -148,7 +149,8 @@ def linear_backward_aligned_identity : Prop :=
     Ops.linearT k (fun i j' => a i * x j') g j = k * (x j * ∑ i, a i * g i) ∧
     Ops.linearT k (fun i j' => c * g i * x j') g j = k * (c * x j * ∑ i, g i ^ 2)
 
-/-- Exponent reading of `linear_backward_aligned_identity` (coefficients generated from the engine). -/
+/-- Exponent reading of `linear_backward_aligned_identity` (coefficients generated from the engine).
+    Conditional: A grown weight part's (its accumulated updates') output side is aligned with the current backward signal g as its input side is with the current input: its W^T g is read as the update's action with the fans swapped (claims.LINEAR_BACKWARD_ALIGNED for a rank-one aligned update). The trained parameters whose gradients pass through it rest on it (`provenance.backward_regimes`). -/
 def linear_backward_aligned_scaling : Prop :=
   ∀ (N f γ υ κ : ℝ), 0 < N →
     N ^ κ * (N ^ υ * (N ^ f * (N ^ γ) ^ 2))
