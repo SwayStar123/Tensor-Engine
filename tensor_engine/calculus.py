@@ -110,9 +110,9 @@ class Optimizer:
         return self.transform_for(param, geometry).output_homogeneity
 
     def gradient_linear(self, param, geometry: ParamGeometry) -> bool:
-        """Whether the update is linear in the gradient (output homogeneity degree 1, SGD's). A manifold step counts by
-        its degree: its tangent projection is linear, and a retraction changes it at second order only."""
-        return sum(self.output_homogeneity_for(param, geometry)) == 1
+        """Whether the update is linear in the gradient history (`Transform.linear`). A manifold step counts by its
+        transform: its tangent projection is linear, and a retraction changes it at second order only."""
+        return self.transform_for(param, geometry).linear
 
     def damping_homogeneity_for(self, param, geometry: ParamGeometry):
         return self.transform_for(param, geometry).damping_homogeneity
@@ -277,6 +277,7 @@ class Transform:
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
+    linear = False          # the step is a linear map of the gradient history (homogeneity degree 1 is not enough)
     # Exponents (first moment, root second moment) of the transform output scale.
     output_homogeneity = (1, 0)
     # Exponents of those moments in the quantity receiving damping (None: undamped).
@@ -408,6 +409,7 @@ class Identity(Transform):
     executable = True
     assumes = (SGD_PEAK,)
     entrywise = True
+    linear = True               # heavy ball: a fixed linear filter of the gradients
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
     memory_class: MemoryClass = MemoryClass.SLOW
     stationary_response_degree = 1
@@ -1174,6 +1176,11 @@ class Grafted(Transform):
     @property
     def output_homogeneity(self):
         return self.norm.output_homogeneity
+
+    @property
+    def linear(self):
+        # ||Q1(G)|| Q2(G) / ||Q2(G)|| is Q1(G) only when the two are one linear transform
+        return self.norm.linear and self.direction == self.norm
 
     @property
     def name(self):
