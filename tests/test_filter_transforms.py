@@ -130,7 +130,7 @@ def _paper_mars_shampoo(grads, b1, gain, eps):
 def test_mars_executes_the_papers_algorithms():
     """MARS-AdamW-approx is Adam on c_t (its second moment too); MARS-Lion is the Lion transform on c_t at betas
     (beta1, beta1); MARS-Shampoo orthogonalises the EMA of c_t (Muon's EMA form at momentum beta1). Every instance runs
-    the paper's gain, gamma = 0.025 at beta1 = 0.95 (main.tex:1950)."""
+    the paper's gain, gamma = 0.025 at beta1 = 0.95 (GPT-2 main.tex:2175, CIFAR :1950)."""
     torch.manual_seed(1)
     grads = [torch.randn(3, 4, dtype=torch.float64) for _ in range(20)]
     gain = MARS.transform.gain
@@ -338,3 +338,4 @@ def test_corrected_null_is_not_exact_from_the_start():
     from tensor_engine.calculus import Orthogonal
     assert Identity().null_from_start and Orthogonal().null_from_start and Elementwise().null_from_start
     assert not any(Corrected(inner).null_from_start for inner in (Identity(), Orthogonal(), Elementwise()))
+

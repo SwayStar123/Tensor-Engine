@@ -103,7 +103,7 @@ class Corrected(Wrapper):
     stationary filter is the inner's convolved with (1 + gain, -gain), the rest the inner's (`MARS_APPROXIMATE`). The
     paper's three instances are its variants (`MARS`: Adam's second moment is of c_t too, `MARS_LION`,
     `MARS_SHAMPOO`). ``gain``: the paper's gamma beta1 / (1 - beta1), here its gamma = 0.025 at beta1 = 0.95 (every
-    MARS model, main.tex:1950)."""
+    MARS model: GPT-2 main.tex:2175, CIFAR :1950)."""
     inner: Transform = Elementwise()
     gain: float = 0.475
     own_assumptions = (MARS_APPROXIMATE,)
