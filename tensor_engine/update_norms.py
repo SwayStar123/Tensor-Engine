@@ -325,29 +325,24 @@ class Balanced(Transform):
 SIGN_FULL_RANK = Stated(
     "sign_full_rank",
     "Newton-Schulz of Sign(M) is flat over min(fan_in, fan_out) directions once M holds two or more rank-one terms "
-    "(several uses, or a momentum history): Sign mixes them into a matrix whose many modes Newton-Schulz lifts "
-    "(participation 0.4 n to 0.55 n for two terms at n = 64, 256). Derived only while those modes stay above "
-    "Newton-Schulz's crossover s* = 1.5e-3 (p(s*) = 0.68; linear estimate a^-5 = 2.1e-3). For two terms Sign(M) is a "
-    "square wave in the angle: its k-th normalised mode is 2 / (pi k) (odd k, twice) at any width, so about "
-    "2 / (pi s*) = 420 modes are lifted and the flat regime ends near n = 10^3 (lifted fraction 0.10 at n = 4096); "
-    "four terms still lift 0.71 there (tests/test_update_norms.py). Past it the flat full-rank rule (emitted at every "
-    "width) is open.")
+    "(uses, or momentum history), whose mixed modes it lifts (participation 0.4 n to 0.55 n for two terms, n = 64, "
+    "256) while they stay above its crossover s* = 1.5e-3 (p(s*) = 0.68). Two terms make Sign(M) a square wave in the "
+    "angle, k-th mode 2 / (pi k) (odd k, twice) at any width: 420 = 2 / (pi s*) modes lift, so flatness ends near n = "
+    "10^3 (fraction 0.10 at n = 4096; four terms: 0.71; tests/test_update_norms.py). Beyond, the flat rule (emitted "
+    "at every width) is open.")
 SIGN_RANK_ONE_STEP = Stated(
     "sign_rank_one_step",
-    "While M is exactly rank one (one use and no momentum history) Newton-Schulz of Sign(M) is the rank-one sign "
-    "outer product, which acts aligned on its input, above the flat full-rank rule by the gain ratio "
-    "(tests/test_conformance.py FIRST_STEP_EXPECTED).")
+    "For M exactly rank one (one use, no momentum) Newton-Schulz of Sign(M) is the sign outer product, aligned on its "
+    "input: above the flat rule by the gain ratio (tests/test_conformance.py FIRST_STEP_EXPECTED).")
 SIGN_SHARED_INPUT = Stated(
     "sign_shared_input",
-    "An input component shared by the momentum's terms (a non-zero-mean activation, e.g. relu's) is acted on "
-    "coherently by the spread Sign step, which the flat full-rank rule undercounts (measured: hidden deltas above it "
-    "on relu inputs, none on zero-mean sin inputs; tests/test_update_norms.py). Muon's action-ratio correction is not "
-    "derived for Sign.")
+    "The spread Sign step acts coherently on an input part its terms share (a nonzero mean, e.g. relu's), which the "
+    "flat rule undercounts (measured on relu inputs, not on zero-mean sin; tests/test_update_norms.py); Muon's "
+    "action-ratio correction is not derived for Sign.")
 SIGN_CORRELATION_MAP = Stated(
     "sign_correlation_map",
-    "The Sign step's walk reads Sign's exact entry map 2/pi arcsin(rho), then Newton-Schulz's Gaussian map on the sign "
-    "matrices, which share the Gaussian spectrum only by universality; the confinement null measures the executed "
-    "map (`null_map_sampler`).")
+    "The walk reads Sign's exact entry map 2/pi arcsin(rho), then Newton-Schulz's Gaussian map, valid for sign "
+    "matrices only by universality; the confinement null measures the executed map (`null_map_sampler`).")
 
 
 @dataclass(frozen=True)
@@ -427,31 +422,28 @@ BLOCK_MOMENTS_COMPARABLE = Stated(
     "(unit rows), otherwise its rows' leverage must be spread.")
 ENTRY_MOMENTS_SPREAD = Stated(
     "entry_moments_spread",
-    "An entrywise second-moment-normalised flat update Q / sqrt(V) is a sign-like matrix with O(1) entries spread "
-    "over min(fan_in, fan_out) directions: its part linear in Q is flat and its remainder full rank, as for a sign "
-    "matrix (`SIGN_FULL_RANK`).")
+    "Q / sqrt(V) per entry of a flat Q is sign-like: O(1) entries over min(fan_in, fan_out) directions, its part "
+    "linear in Q flat and the rest full rank (`SIGN_FULL_RANK`).")
 ENTRY_REWEIGHT_ALIGNED = Stated(
     "entry_reweight_aligned",
-    "An entrywise second-moment normalisation of an aligned (rank-one-like) Q is rank one only when Q's entries share "
-    "one magnitude (Newton-Schulz of a rank-one Sign(M): V is then a scalar); otherwise it is read as aligned because "
-    "a positive reweighting acts on the input Q was built from as a sum of positive terms. Its action on other inputs "
-    "is not derived.")
+    "Q / sqrt(V) per entry of an aligned Q is rank one only if Q's entries share one magnitude (Newton-Schulz of a "
+    "rank-one Sign(M): V a scalar); otherwise it is read as aligned, a positive reweighting acting on Q's own input "
+    "as a sum of positive terms. On other inputs: not derived.")
 
 
 @dataclass(frozen=True)
 class PostSecondMoment(Wrapper):
     """Q'(G) = Q(G) / (sqrt(V) + eps), V <- beta V + (1 - beta) mean_block(Q(G)^2), zero-initialised and uncorrected as
-    NorMuon and AdaMuon publish it. ``block`` (`SecondMoment`): "entry" (AdaMuon), "rows" (NorMuon's neuron: one output
-    coordinate's fan-in vector) or "columns". ``beta``: its own constant (NorMuon's 0.95; memory fixed, composed with
-    the inner's), or None for the inner filter's one geometric ratio (AdaMuon's shared beta; the inner's memory, a
-    filter with several tails refused).
+    NorMuon and AdaMuon publish it. ``block`` (`SecondMoment`): "entry" (AdaMuon), "rows" (NorMuon's neuron: an output
+    coordinate's fan-in vector) or "columns". ``beta``: its own (NorMuon's 0.95; fixed memory, composed with the
+    inner's) or None, the inner filter's one geometric ratio (AdaMuon; several tails refused).
 
-    Entries are O(1), degree 0 (|u| <= sqrt(V / (1 - beta)) per block); eps tracks sqrt(V), the inner's entry scale, or
-    the inner's damped quantity where smaller (one group eps serves both, `POST_MOMENT_SHARED_DAMPING`). A row or
-    column block is a diagonal rescaling D Q (rank and cap kept; flat under `BLOCK_MOMENTS_COMPARABLE`); per entry it
-    keeps an aligned Q aligned (`ENTRY_REWEIGHT_ALIGNED`), a full-rank flat Q flat (`ENTRY_MOMENTS_SPREAD`) and refuses
-    a rank-capped flat Q. Vectors run the inner's vector rule; its walk is the inner's, reading V as slowly varying and
-    even over blocks (Adam's approximation, `calculus._linear_map`)."""
+    Entries are O(1), degree 0 (|u| <= sqrt(V / (1 - beta)) per block); eps tracks sqrt(V) (the inner's entry scale)
+    or, where smaller, the inner's damped quantity (one group eps, `POST_MOMENT_SHARED_DAMPING`). A row or column block is a diagonal
+    rescaling D Q (rank and cap kept; flat under `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned
+    (`ENTRY_REWEIGHT_ALIGNED`), a full-rank flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused.
+    Vectors run the inner's vector rule; the walk is the inner's, V read as slowly varying and even over blocks (Adam's
+    approximation)."""
     inner: Transform = Orthogonal()
     block: SecondMoment = SecondMoment.ENTRY
     beta: float | None = 0.95
@@ -463,7 +455,6 @@ class PostSecondMoment(Wrapper):
     null_from_start = False         # V's first steps (zero-initialised, uncorrected) are not modelled
     early_steps_model = False
     rms_by_shape = False
-    full_rank_rms = Transform.full_rank_rms
 
     def __post_init__(self):
         blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)
@@ -524,6 +515,10 @@ class PostSecondMoment(Wrapper):
 
     def early_steps(self, betas):
         return None
+
+    def full_rank_rms(self, rows, cols):
+        raise NotImplementedError(f"transform {self.name}: Q / sqrt(V)'s RMS follows V's history (zero-initialised, "
+                                  "uncorrected), not the shape")
 
     def _beta(self, betas) -> float:
         """The EMA's decay: its own, or the inner filter's geometric ratio (0 for a finite filter)."""

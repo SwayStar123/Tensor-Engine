@@ -1,17 +1,14 @@
-"""Weight-relative steps: the step is a multiple of the parameter's own scale (LAMB, LARS, Adafactor's relative step).
+"""Weight-relative steps: a multiple of the parameter's own scale (LAMB, LARS, Adafactor's relative step).
 
-`Relative(inner, normalised)`: Q'(G) = s Q(G) / RMS(Q(G)) (``normalised``: a per-tensor trust ratio after the inner's
-momentum filter, LAMB over Adam and LARS over heavy-ball SGD as 1904.00962 Algorithm 1 restates it; 1708.03888
-Algorithm 1's ratio of the raw gradient before momentum is not covered) or s Q(G) (Adafactor's relative step size,
-1804.04235 Algorithm 4), with s = RMS(W) clamped to [floor, ceiling] x RMS(W_1), W_1 the weight at its first step.
-A trust-ratio step has RMS lr RMS(W) whatever the gradient: degree 0, and lr = (stored update) - (stored weight
-scale) (`calculus.weight_scale`), ``entry`` being per unit of s. A multiplier scales the stored weight and the stored
-update alike, so a normalised step's lr does not depend on it.
+`Relative(inner, normalised)`: Q'(G) = s Q(G) / RMS(Q(G)), a per-tensor trust ratio after the inner's filter (LAMB over
+Adam, LARS over heavy-ball SGD as 1904.00962 Alg. 1 restates it; 1708.03888 Alg. 1's ratio of the raw gradient is not
+covered), or s Q(G) (Adafactor's relative step size, 1804.04235 Alg. 4); s = RMS(W) clamped to [floor, ceiling] x
+RMS(W_1), W_1 the weight at its first step. A trust-ratio step has RMS lr RMS(W) whatever the gradient (degree 0):
+lr = stored update - stored weight scale (`calculus.weight_scale`), ``entry`` per unit of s, so a multiplier (scaling
+both) leaves it. `started_matrices(chain)` takes the step only where it can start (matrices with a nonzero init).
 
-`started_matrices(chain)` takes the step only where it can start (matrices with a nonzero init), the inner elsewhere.
-
-The clamp's bounds must track RMS(W), so they are executed in units of RMS(W_1). An absolute bound (LAMB's gamma_l /
-gamma_u on ||W||_F, Adafactor's eps2 = 1e-3 on RMS(W)) binds once the weight's scale passes it as the model grows.
+The clamp is executed in units of RMS(W_1) to track RMS(W); an absolute bound (LAMB's gamma_l / gamma_u on ||W||_F,
+Adafactor's eps2 = 1e-3) binds once the weight's scale passes it as the model grows.
 """
 from __future__ import annotations
 

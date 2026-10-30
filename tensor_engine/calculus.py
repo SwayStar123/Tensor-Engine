@@ -542,11 +542,10 @@ class Identity(Transform):
 
 FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",
-    "Adafactor's V = R C^T / sum R equals G o G exactly for a rank-one gradient (G o G is rank one), so its step is "
-    "Adam's sign outer product there. For a gradient of several uses it is the two-sided diagonal rescaling "
-    "D_r G D_c (rank kept, unlike Adam's entrywise division). Heuristic, not derived: its entries are O(1) when no "
-    "row or column carries a vanishing share of the squared gradient, and its action on an input is diluted by the "
-    "uses as a sign step's (a normalised sum over P independent uses acts with n / sqrt(P) + sqrt(n)).")
+    "Adafactor's V = R C^T / sum R is G o G for a rank-one gradient (the step: Adam's sign outer product); for "
+    "several uses the diagonal rescaling D_r G D_c (rank kept, unlike Adam). Heuristic: O(1) entries unless a row or "
+    "column holds a vanishing share of g^2; the uses dilute its action as a sign step's (n / sqrt(P) + sqrt(n), P "
+    "independent uses).")
 BLOCK_SECOND_MOMENT = Stated(
     "second-moment blocks are dense",
     "Adam-mini's step m / sqrt(mean over the block of g^2) has O(1) entries when the gradient is dense on each block. "

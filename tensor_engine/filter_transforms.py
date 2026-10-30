@@ -29,13 +29,11 @@ ADEMAMIX_SLOW_BOUND = Stated(
     "unbounded (with eps > 0, at most alpha |m2| / eps above Adam's).")
 MARS_APPROXIMATE = Stated(
     "mars approximate correction",
-    "The executed correction is MARS-approx's, c_t = g_t + gain (g_t - g_{t-1}), with c_1 = g_1 (x_1 = x_0: the "
-    "correction is 0 at t = 1, mars main.tex:460): from step 2 a two-tap prefilter with "
-    "O(1) gain at every scale and taps summing to 1, so the inner transform's exponents hold on c_t (white gradient "
-    "noise gains the constant factor (1 + gain)^2 + gain^2 in power), and the paper's gamma = gain (1 - beta1) / "
-    "beta1 scales as 1 - beta1. Not executed: the exact form (a second gradient at the previous weights on the current "
-    "batch) and the clip of ||c_t||_2 at the absolute threshold 1 (a norm over all parameters, which would have to "
-    "track that norm's scale).")
+    "Executed: MARS-approx's c_t = g_t + gain (g_t - g_{t-1}), c_1 = g_1 (x_1 = x_0, mars main.tex:460); from step 2 "
+    "a two-tap prefilter, O(1) gain, taps summing to 1: the inner's exponents hold on c_t (white noise gains (1 + "
+    "gain)^2 + gain^2 in power), gamma = gain (1 - beta1) / beta1 ~ 1 - beta1. Not executed: the exact form (a second "
+    "gradient at the previous weights) and the clip of ||c_t||_2 at an absolute 1 (a norm over all parameters, whose "
+    "scale it would have to track).")
 
 
 @dataclass(frozen=True)

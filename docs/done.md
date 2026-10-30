@@ -1,21 +1,9 @@
 # Done
-- **Task 24: more optimizers in the calculus (2026-10-29).** Eight optimizers as general transform rules, each
-  executed, conformance-checked, derive-and-execute checked on two zoo models, and recorded against its paper
-  (`tests/references.py`, `docs/papers/`):
-  - **Second-moment estimator** (`Elementwise.moment`): Adafactor's factored V (eps1 on g^2; exact on a rank-one
-    gradient, a two-sided diagonal rescaling otherwise) and Adam-mini's blocks from structure (rows; columns for a
-    lookup). `Clipped` is update clipping over any transform.
-  - **Weight-relative steps** (`relative.Relative`): LAMB, LARS (LAMB's post-filter restatement) and Adafactor's
-    relative step size. lr = stored update - stored weight scale; a zero init is not executable (it would need an
-    absolute floor) and an outgrowing weight is undetermined.
-  - **Post-transform normalisation** (`PostSecondMoment`, `SignOrthogonal`): NorMuon and AdaMuon as compositions with
-    `UnitRMS(by="actual")`.
-  - **Linear filters** (`linear_filter.Filter`, taps plus geometric tails) replace the (a, c, r) filter everywhere:
-    AdEMAMix (slow EMA on the first-moment clock) and MARS-approx (`Corrected`, a prefilter over any transform).
-  - `Transform.plain_step` (a stock torch step) is separate from `entrywise`; codegen refuses the rest.
-  - Every transform over another is a `calculus.Wrapper` (the inner's declarations and hooks unless overridden);
-    Muon's momentum is a `Momentum` form (Nesterov, heavy ball, EMA: NorMuon runs its paper's EMA).
-  - Wrappers inherit `null_from_start` (`muon_rms` now True), checked against the executed walk from the init.
+- **Task 24: more optimizers in the calculus (2026-10-29).** Adafactor and Adam-mini (`SecondMoment` estimators,
+  `Clipped`), LAMB, LARS and Adafactor's relative step (`relative.Relative`, `started_matrices`), NorMuon and AdaMuon
+  (`PostSecondMoment`, `SignOrthogonal`, `UnitRMS(by="actual")`), AdEMAMix and MARS-AdamW / -Lion / -Shampoo
+  (`linear_filter.Filter`, `Corrected`) as general rules over `calculus.Wrapper` and one `Momentum`: each executed,
+  conformance-checked, derive-and-execute checked on two zoo models, recorded against its paper (`tests/references.py`).
 
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
