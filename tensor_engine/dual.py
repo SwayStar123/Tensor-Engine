@@ -152,10 +152,16 @@ class Dual(Transform):
         return _nesterov(g, state, self.momentum)
 
     def unit_ball(self):
-        """The ball `direction` is the (damped, for vectors; Newton-Schulz, for a matrix) LMO of."""
+        """The ball `direction` is the (damped, for vectors; Newton-Schulz, for a matrix) LMO of. In a max of uses' norms,
+        the governing use's, carrying the uses its tangent step is rescaled into (`tangent.UnitBall.within_uses`);
+        disjoint slices each have their own governing use, and no one ball holds them."""
         self._executed()
         if self.uses:
-            raise DerivationError("dual: a max of uses' norms has no tangent-step ball (`tangent.UnitBall` is one norm's)")
+            leads = [use for use in self.uses if use.governs]
+            if len(leads) != 1 or leads[0].slice is not None:
+                raise DerivationError("dual: a tangent step in a max of uses' norms needs one governing use reading "
+                                      f"the whole parameter, not {[use.reason for use in leads]}")
+            return dataclasses.replace(self._of(leads[0]).unit_ball(), uses=self.uses)
         if self.kind == "sign":
             return UnitBall("entries")
         if self.kind == "spectral":

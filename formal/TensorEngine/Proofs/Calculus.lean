@@ -370,19 +370,23 @@ lemma pair_le_rows {m n : ℕ} (H D : Matrix (Fin m) (Fin n) ℝ) (a : ℝ) (ha 
   rw [Finset.sum_div]
   exact Finset.sum_le_sum fun i _ => dot_le_scaled (fun j => H i j) (fun j => D i j) a ha (hD i)
 
-/-- The rescaled step: in every ball, and within `max 1 C` of optimal (exactly optimal for `C ≤ 1`). -/
+/-- The rescaled step: in `P` (a set closed under nonnegative scaling: all matrices, or a tangent space), in every
+ball, and within `max 1 C` of optimal over `P` (exactly optimal for `C ≤ 1`). -/
 lemma max_norm_rescale {K m n : ℕ} (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ → ℝ) (k : Fin K) (C : ℝ)
-    (G D : Matrix (Fin m) (Fin n) ℝ)
+    (G D : Matrix (Fin m) (Fin n) ℝ) (P : Matrix (Fin m) (Fin n) ℝ → Prop)
+    (hP : ∀ (t : ℝ) X, P X → 0 ≤ t → P (t • X))
     (hhom : ∀ j (t : ℝ) X, 0 ≤ t → nrm j (t • X) = t * nrm j X) (hnn : ∀ j X, 0 ≤ nrm j X)
-    (hk : nrm k D ≤ 1) (hopt : ∀ X, nrm k X ≤ 1 → ∑ i, ∑ j, G i j * X i j ≤ ∑ i, ∑ j, G i j * D i j)
-    (hC : ∀ j X, nrm j X ≤ C * nrm k X) (s : ℝ)
+    (hPD : P D) (hk : nrm k D ≤ 1)
+    (hopt : ∀ X, P X → nrm k X ≤ 1 → ∑ i, ∑ j, G i j * X i j ≤ ∑ i, ∑ j, G i j * D i j)
+    (hC : ∀ j X, P X → nrm j X ≤ C * nrm k X) (s : ℝ)
     (hs : s = max 1 (Finset.univ.sup' ⟨k, Finset.mem_univ k⟩ fun j => nrm j D)) :
-    (∀ j, nrm j (s⁻¹ • D) ≤ 1) ∧
-    (∀ X, (∀ j, nrm j X ≤ 1) → (∑ i, ∑ j, G i j * X i j) / max 1 C ≤ ∑ i, ∑ j, G i j * (s⁻¹ • D) i j) ∧
+    P (s⁻¹ • D) ∧ (∀ j, nrm j (s⁻¹ • D) ≤ 1) ∧
+    (∀ X, P X → (∀ j, nrm j X ≤ 1) →
+      (∑ i, ∑ j, G i j * X i j) / max 1 C ≤ ∑ i, ∑ j, G i j * (s⁻¹ • D) i j) ∧
     (C ≤ 1 → s = 1 ∧ (∀ j, nrm j D ≤ 1) ∧
-      ∀ X, (∀ j, nrm j X ≤ 1) → ∑ i, ∑ j, G i j * X i j ≤ ∑ i, ∑ j, G i j * D i j) := by
+      ∀ X, P X → (∀ j, nrm j X ≤ 1) → ∑ i, ∑ j, G i j * X i j ≤ ∑ i, ∑ j, G i j * D i j) := by
   have hspos : 0 < s := by rw [hs]; exact lt_of_lt_of_le one_pos (le_max_left _ _)
-  have hjD : ∀ j, nrm j D ≤ C * nrm k D := fun j => hC j D
+  have hjD : ∀ j, nrm j D ≤ C * nrm k D := fun j => hC j D hPD
   have hCk : C * nrm k D ≤ max 1 C := by
     rcases le_or_gt 0 C with h | h
     · exact (mul_le_of_le_one_right h hk).trans (le_max_right _ _)
@@ -392,18 +396,18 @@ lemma max_norm_rescale {K m n : ℕ} (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ
     exact max_le (le_max_left _ _) (Finset.sup'_le _ _ fun j _ => (hjD j).trans hCk)
   have hsup : ∀ j, nrm j D ≤ s := fun j => by
     rw [hs]; exact (Finset.le_sup' (fun j => nrm j D) (Finset.mem_univ j)).trans (le_max_right _ _)
-  refine ⟨fun j => ?_, fun X hX => ?_, fun hC1 => ?_⟩
+  refine ⟨hP _ D hPD (inv_nonneg.2 hspos.le), fun j => ?_, fun X hXP hX => ?_, fun hC1 => ?_⟩
   · rw [hhom j _ D (inv_nonneg.2 hspos.le)]
     calc s⁻¹ * nrm j D ≤ s⁻¹ * s := mul_le_mul_of_nonneg_left (hsup j) (inv_nonneg.2 hspos.le)
       _ = 1 := inv_mul_cancel₀ hspos.ne'
   · have hMpos : 0 < max 1 C := lt_of_lt_of_le one_pos (le_max_left _ _)
     have hv : 0 ≤ ∑ i, ∑ j, G i j * D i j := by
-      have h0 := hopt 0 (by
+      have h0 := hopt 0 (by simpa using hP 0 D hPD le_rfl) (by
         have := hhom k 0 D le_rfl
         rw [zero_smul, zero_mul] at this
         rw [this]; exact zero_le_one)
       simpa using h0
-    have hx := hopt X (hX k)
+    have hx := hopt X hXP (hX k)
     have e : ∑ i, ∑ j, G i j * (s⁻¹ • D) i j = s⁻¹ * ∑ i, ∑ j, G i j * D i j := by
       simp only [Matrix.smul_apply, smul_eq_mul, Finset.mul_sum]
       exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
@@ -416,9 +420,23 @@ lemma max_norm_rescale {K m n : ℕ} (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ
       rcases le_or_gt 0 C with h | h
       · exact (mul_le_of_le_one_right h hk).trans hC1
       · exact (mul_nonpos_of_nonpos_of_nonneg h.le (hnn k D)).trans zero_le_one
-    refine ⟨?_, hD1, fun X hX => hopt X (hX k)⟩
+    refine ⟨?_, hD1, fun X hXP hX => hopt X hXP (hX k)⟩
     rw [hs]
     exact max_eq_left (Finset.sup'_le _ _ fun j _ => hD1 j)
+
+/-- The plain step (`P` all matrices) of `max_norm_rescale`, as it was stated before the tangent case. -/
+example {K m n : ℕ} (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ → ℝ) (k : Fin K) (C : ℝ) (G D : Matrix (Fin m) (Fin n) ℝ)
+    (hhom : ∀ j (t : ℝ) X, 0 ≤ t → nrm j (t • X) = t * nrm j X) (hnn : ∀ j X, 0 ≤ nrm j X) (hk : nrm k D ≤ 1)
+    (hopt : ∀ X, nrm k X ≤ 1 → ∑ i, ∑ j, G i j * X i j ≤ ∑ i, ∑ j, G i j * D i j)
+    (hC : ∀ j X, nrm j X ≤ C * nrm k X) (s : ℝ)
+    (hs : s = max 1 (Finset.univ.sup' ⟨k, Finset.mem_univ k⟩ fun j => nrm j D)) :
+    (∀ j, nrm j (s⁻¹ • D) ≤ 1) ∧
+    (∀ X, (∀ j, nrm j X ≤ 1) → (∑ i, ∑ j, G i j * X i j) / max 1 C ≤ ∑ i, ∑ j, G i j * (s⁻¹ • D) i j) ∧
+    (C ≤ 1 → s = 1 ∧ (∀ j, nrm j D ≤ 1) ∧
+      ∀ X, (∀ j, nrm j X ≤ 1) → ∑ i, ∑ j, G i j * X i j ≤ ∑ i, ∑ j, G i j * D i j) := by
+  obtain ⟨_, h1, h2, h3⟩ := max_norm_rescale nrm k C G D (fun _ => True) (fun _ _ _ _ => trivial) hhom hnn trivial hk
+    (fun X _ => hopt X) (fun j X _ => hC j X) s hs
+  exact ⟨h1, fun X => h2 X trivial, fun h => let ⟨e, d, o⟩ := h3 h; ⟨e, d, fun X => o X trivial⟩⟩
 
 /-- Restricting to columns `e` does not raise the operator norm. -/
 lemma submatrix_op_le {m n w : ℕ} (e : Fin w → Fin n) (he : Function.Injective e)
@@ -551,8 +569,8 @@ theorem max_norm_step_identity_holds : max_norm_step_identity := by
     calc H i j * D i j ≤ |H i j * D i j| := le_abs_self _
       _ = |H i j| * |D i j| := abs_mul _ _
       _ ≤ |H i j| := mul_le_of_le_one_right (abs_nonneg _) (hD i j)
-  · intro K m n nrm k C G D hhom hnn hk hopt hC s hs
-    exact max_norm_rescale nrm k C G D hhom hnn hk hopt hC s hs
+  · intro K m n nrm k C G D P hP hhom hnn hPD hk hopt hC s hs
+    exact max_norm_rescale nrm k C G D P hP hhom hnn hPD hk hopt hC s hs
 
 theorem max_norm_step_scaling_holds : max_norm_step_scaling := by
   intro N s hN

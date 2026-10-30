@@ -11,9 +11,11 @@ from scipy.optimize import linprog, minimize
 
 from tensor_engine import ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Stiefel, derive_for, parameterize
 from tensor_engine.calculus import LION, TANGENT_STEP, Assignment, MemoryClass
-from tensor_engine.model_zoo.models import mlp
-from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
+from tensor_engine.max_norm import plan
+from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.param_geometry import is_matrix, is_vector, norm_value, param_geometry
 from tensor_engine.tangent import UnitBall, steepest
+from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
 DOUBLE = dict(dtype=torch.float64)
@@ -99,24 +101,24 @@ def _independent_upper(g, w, ball, constraint, per, side):
     return r * _blocks(g - (normal @ nu).reshape(shape), ball)[0].sum()
 
 
-def _independent_lower(g, w, ball, constraint, per, side):
-    """The value of a feasible point found without ADMM: the LP optimum (entries); else SLSQP over a tangent basis
-    with each block's norm at most r, rescaled into the ball."""
-    if ball.blocks == "entries":
-        return _independent_upper(g, w, ball, constraint, per, side)
-    basis, shape, r = _tangent_basis(w, constraint, per, side), w.shape, _radius(ball, w.shape)
+def _independent_lower(g, w, balls, constraint, per, side):
+    """The value of a feasible point found without ADMM: the LP optimum (one entries ball); else SLSQP over a tangent
+    basis with each block of every ball at most r, rescaled into the balls."""
+    if len(balls) == 1 and balls[0].blocks == "entries":
+        return _independent_upper(g, w, balls[0], constraint, per, side)
+    basis, shape = _tangent_basis(w, constraint, per, side), w.shape
 
     def constraint_values(t):
-        return r ** 2 - _blocks((basis @ t).reshape(shape), ball)[0] ** 2
+        return np.concatenate([_radius(b, shape) ** 2 - _blocks((basis @ t).reshape(shape), b)[0] ** 2 for b in balls])
 
     def constraint_jacobian(t):
-        return -_blocks((basis @ t).reshape(shape), ball)[1].reshape(-1, g.size) @ basis
+        return -np.concatenate([_blocks((basis @ t).reshape(shape), b)[1].reshape(-1, g.size) for b in balls]) @ basis
     blocks = {"type": "ineq", "fun": constraint_values, "jac": constraint_jacobian}
     objective = -(g.ravel() @ basis)
     result = minimize(lambda t: objective @ t, np.zeros(basis.shape[1]), jac=lambda t: objective, method="SLSQP",
                       constraints=[blocks], options=dict(ftol=1e-15, maxiter=1000))
     a = (basis @ result.x).reshape(shape)
-    return np.sum(g * a) / max(1.0, _blocks(a, ball)[0].max() / r)
+    return np.sum(g * a) / max(1.0, *(_blocks(a, b)[0].max() / _radius(b, shape) for b in balls))
 
 
 def _gap(ball):
@@ -145,7 +147,7 @@ def test_tangent_step_matches_an_independent_solve(constraint, per, side, shape,
     for seed in range(3):
         w, g = _point(constraint, shape, seed)
         value = _check_step(g, w, ball, constraint, per, side)
-        assert value >= _independent_lower(g.numpy(), w.numpy(), ball, constraint, per, side) * (1 - _gap(ball))
+        assert value >= _independent_lower(g.numpy(), w.numpy(), [ball], constraint, per, side) * (1 - _gap(ball))
 
 
 @pytest.mark.parametrize("ball", BALLS, ids=lambda b: b.blocks)
@@ -314,14 +316,122 @@ def test_a_tangent_step_refuses_a_direction_that_is_no_lmo():
         derive_for(mlp(2), _assignment(ADAM, Stiefel(step="tangent")))
 
 
-def test_a_tangent_step_refuses_a_max_of_use_norms():
-    """A tied parameter's DUAL step is in the max of its uses' norms, which no single ball is: refused, not stepped in
-    its governing use's ball."""
+# ----- a tied parameter: the max of its uses' norms -------------------------------------------------------------
+
+TIED_CASES = [(2, 5, True), (4, 64, False), (16, 64, False)]       # (d, vocab, whether the step is rescaled)
+
+
+def _tied_step(manifold, rows, cols, seed, **extra):
+    """The shipped path (`param_groups` of the tied embedding of deep_transformer(tied=True) as a (rows, cols) table,
+    `EngineOptimizer`) takes one tangent step of a Gaussian gradient. Returns (group, w, g, the executed step per unit
+    lr, before the retraction)."""
+    graph = deep_transformer(tied=True)
+    assignment = _assignment(DUAL, manifold(step="tangent"))
+    rules = parameterize(derive_for(graph, assignment), assignment)
+    generator = torch.Generator().manual_seed(seed)
+    table = torch.nn.Parameter(torch.randn(rows, cols, generator=generator, **DOUBLE))
+    (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
+                                   optimizer=assignment, graph=graph)
+    optimizer = EngineOptimizer([{**group, **extra}], momentum=0.0)
+    w, steps, retract = table.detach().clone(), [], optimizer._retract
+    table.grad = torch.randn(rows, cols, generator=generator, **DOUBLE)
+
+    def recording(m, group, state):
+        steps.append((w - m) / group["lr"])
+        retract(m, group, state)
+    optimizer._retract = recording
+    optimizer.step()
+    return optimizer.param_groups[0], w, table.grad, steps[0]
+
+
+@pytest.mark.parametrize("manifold", [Stiefel, Manifold], ids=["stiefel", "sphere"])
+@pytest.mark.parametrize("rows, cols, rescaled", TIED_CASES)
+def test_a_tied_matrix_takes_a_tangent_step_in_every_use_s_ball(manifold, rows, cols, rescaled):
+    """The tied embedding of deep_transformer(tied=True) under DUAL's tangent step: the step is the governing use's
+    (the head's) tangent step divided by s = max(1, the uses' norms of it), computed from `param_geometry.norm_value`;
+    it is tangent to 1e-10 and in every use's ball, and s > 1 at d = 2, vocab 5 (the lookup's ball binds) and = 1 at
+    the others."""
+    group, w, g, a = _tied_step(manifold, rows, cols, 0)
+    uses = param_geometry(deep_transformer(tied=True))["embed"].norm.uses
+    transform = group["transform"]
+    raw = steepest(g, w, transform.unit_ball(), group["constraint"], group["per"], group["side"],
+                   group["tangent_gap"], group["tangent_iterations"], {})
+    s = max(1.0, *(norm_value(use, 0, raw) for use in uses))
+    assert (s > 1 + 1e-6) == rescaled
+    torch.testing.assert_close(a, raw / s)
+    violation = np.abs(_constraints(a.numpy(), w.numpy(), group["constraint"], group["per"], group["side"])).max()
+    assert violation <= 1e-10 * a.abs().max().item() * w.abs().max().item()
+    assert max(norm_value(use, 0, a) for use in uses) <= 1 + 1e-10
+
+
+@pytest.mark.parametrize("manifold", [Stiefel, Manifold], ids=["stiefel", "sphere"])
+@pytest.mark.parametrize("seed", [0, 1])
+def test_a_tied_tangent_step_is_within_max_one_c_of_the_optimum_over_every_ball(manifold, seed):
+    """A 2 x 5 tied view (the head governs, C = sqrt(5) / 2 > 1; the step is rescaled): the executed step's descent is
+    at least OPT_T / max(1, C) (1 - gap) for OPT_T the optimum over tangent A in the lookup's and the head's balls,
+    found by SLSQP over a tangent basis (sharing nothing with ADMM), and at most OPT_T."""
+    group, w, g, a = _tied_step(manifold, 2, 5, seed, tangent_gap=1e-6)
+    norm = param_geometry(deep_transformer(tied=True))["embed"].norm
+    ((_, _, lead, span),) = plan(norm.uses, 2, 5)
+    c = math.exp(span)
+    assert lead.kind == "spectral" and c == pytest.approx(math.sqrt(5) / 2)
+    balls = [UnitBall("columns", (0.5, 0.0)), UnitBall("matrix", (-0.5, 0.5))]      # the lookup's, the head's
+    optimum = _independent_lower(g.numpy(), w.numpy(), balls, group["constraint"], group["per"], group["side"])
+    descent = (g * a).sum().item()
+    assert descent >= optimum / max(1.0, c) * (1 - 1e-6)
+    assert descent <= optimum * (1 + 1e-6)
+
+
+def test_a_tied_matrix_derives_and_executes_a_tangent_step():
+    """derive_for -> parameterize -> GraphModel -> param_groups -> EngineOptimizer on deep_transformer(tied=True) with
+    DUAL's tangent step on every matrix: the tied matrix's rules are the raw step's (lr n, no eps, no decay, the
+    tangent step's stated assumption), its group steps in its derived uses' balls (the governing use's, carrying all
+    uses), and one executed step is tangent and in every use's ball."""
+    from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+    graph = deep_transformer(tied=True)
+    tangent, raw = _assignment(DUAL, Stiefel(step="tangent")), _assignment(DUAL, Stiefel(step="raw"))
+    derivation = derive_for(graph, tangent)
+    rules = parameterize(derivation, tangent)
+    n = Mono.of(width=1)
+    assert (rules["embed"].lr, rules["embed"].eps, rules["embed"].weight_decay) == (n, None, None)
+    assert rules["embed"].lr == parameterize(derive_for(graph, raw), raw)["embed"].lr
+    geometry = param_geometry(graph)["embed"]
+    assert TANGENT_STEP in tangent.assumptions_for(graph.params["embed"], geometry, 1)
+    shape = Shape({"vocab": 64, "d_model": 4, "heads": 2, "head_dim": 2, "d_ff": 8}, {"width": 2.0, "depth": 1.0},
+                  {"stream": 1})
+    torch.manual_seed(3)
+    model = GraphModel(graph, derivation, rules, shape).double()
+    (group,) = [x for x in param_groups(model, 0.02, 1e-8, optimizer=tangent) if x["name"].startswith("embed")]
+    (p,) = group["params"]
+    assert (group["step"], group["constraint"], group["lr"]) == ("tangent", "stiefel", 0.02 * 2.0)
+    optimizer = EngineOptimizer([group], momentum=0.0)
+    ball = optimizer.param_groups[0]["transform"].unit_ball()
+    assert ball.blocks == "matrix" and ball.uses == geometry.norm.uses
+    tokens, targets = torch.randint(0, 64, (2, 6)), torch.randint(0, 64, (2, 6))
+    loss_fn(model(tokens)[0], targets).backward()
+    w, steps, retract = p.detach().clone(), [], optimizer._retract
+
+    def recording(m, group, state):
+        steps.append((w - m) / group["lr"])
+        retract(m, group, state)
+    optimizer._retract = recording
+    optimizer.step()
+    (a,) = steps
+    violation = np.abs(_constraints(a.numpy(), w.numpy(), "stiefel", "matrix", group["side"])).max()
+    assert violation <= 1e-10 * a.abs().max().item() * w.abs().max().item()
+    assert max(norm_value(use, 0, a) for use in geometry.norm.uses) <= 1 + 1e-10
+
+
+def test_a_tangent_step_refuses_disjoint_slices():
+    """A packed bias read in disjoint slices has one governing use per slice, no one ball holds: refused, and a ball
+    with their uses refuses to rescale."""
     from tensor_engine.dual import Dual
-    from tensor_engine.model_zoo.models import deep_transformer
-    tied = Dual().resolved(param_geometry(deep_transformer(tied=True))["embed"])
-    with pytest.raises(DerivationError, match="max of uses' norms"):
-        tied.unit_ball()
+    from tests.test_dual_max_norm import THIRDS, _packed
+    thirds = Dual().resolved(param_geometry(_packed(THIRDS))["bias"])
+    with pytest.raises(DerivationError, match="one governing use reading the whole parameter"):
+        thirds.unit_ball()
+    with pytest.raises(ValueError, match="not 3 groups"):
+        UnitBall("columns", uses=thirds.uses).within_uses(torch.ones(1, 6))
 
 
 # ----- derive and execute ----------------------------------------------------------------------------------------
