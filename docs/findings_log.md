@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — The backward reading rests on independence wherever W0^T g is read; the trained theorems bound the evaluation
+
+- **Backward assumptions belong to the parameters upstream.** The linear backward reads W0^T g at its CLT size
+  (`LINEAR_BACKWARD_RANDOM`), assumed attained. The operator norm bounds it only from above (fan-out <= fan-in), and
+  TP3's thm:GIA is about computing an NTK, not about each backward vector; so no graph structure removes the
+  assumption. The old `Simple GIA Check` was attached to every linear's own parameter, including graphs that violate
+  the Check. A first rework that exempted uses by structure was unsound: with a zero-init readout, the gradient on the
+  input projection is Theta(1) by Stein while the engine reads n^-1/2, and it went unstated. Now each backward claim's
+  `regime` (and a grown part's alignment) is reported for the trained parameters whose gradients pass through it
+  (`provenance.backward_regimes`). Derived exponents are unchanged.
+- **Unmasked softmax shift invariance is an identity**, now proved (`key_position_null`), not assumed.
+- **The Newton-Schulz band holds from t = 1/500** (was 7/2500), below the linear crossover a^-K ~ 2.06e-3; Muon's
+  saturated branch needs a Theta(1) fraction of directions above it, not all (a square Gaussian gradient has ~1% below
+  at n = 64).
+- **The trained-network theorems now bound the model's evaluation** of their graph (`EvaluatesTo`), which the
+  differential test compares with the engine; before they bounded hand-written tables, tied only by separate kernel
+  equalities. The map's old statement test counted exponent literals as "about the model" (24%); the strict test gives
+  20% after the restatement.
+
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
 All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence
