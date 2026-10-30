@@ -451,7 +451,8 @@ def test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count():
 
 
 def test_depth_tie_does_not_ablate_the_derived_grown_map_coherence(monkeypatch):
-    patch_depth_coherence(monkeypatch, shared="independent", local="independent")      # only the tie and the grown map align depth sums
+    # only the tie and the grown map align depth sums
+    patch_depth_coherence(monkeypatch, shared="independent", local="independent")
     graph = Graph()
     width = graph.dim("hidden", width=1)
     hidden = graph.stream(graph.input("x", width), "stream", depth=Mono.of(depth=1))
