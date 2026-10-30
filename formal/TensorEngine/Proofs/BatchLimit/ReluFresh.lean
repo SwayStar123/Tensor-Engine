@@ -2,7 +2,7 @@
    `KinksOK` when B > 1, not claimed necessary (numerically, the kink mass still shrinks where they fail). They are
    implied by `NonDegenerateG` plus the last forward pivot (`fresh_of_nonDegenerate`) and are pivot-like conditions on
    the factor. -/
-import TensorEngine.Proofs.BatchLimit.Idx
+import TensorEngine.Proofs.BatchLimit.Defs
 import TensorEngine.Proofs.Programs.General.X.MDefs
 
 noncomputable section

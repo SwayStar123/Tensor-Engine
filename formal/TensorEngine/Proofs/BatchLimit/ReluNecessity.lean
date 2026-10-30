@@ -2,7 +2,8 @@
    step relu'(h1) of a later sub-step has an atom of mass 1. This is about the proof device only: the atom sits under
    the coefficient wt(b) ⟨x_b, x_s⟩ = 0 in h1_s; the limit is expected to hold there (not proved). -/
 import TensorEngine.Proofs.BatchLimit.Idx
-import TensorEngine.Proofs.BatchLimit.ReluEval
+import TensorEngine.Proofs.BatchLimit.ReluDefs
+import TensorEngine.Proofs.Programs.NonSmooth.TrainEval
 
 open MeasureTheory
 

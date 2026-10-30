@@ -2,11 +2,9 @@
    backward rows of one step read, the first columns of the limit row map, the forward directions, and the Ż
    coefficients between sub-steps of one step. -/
 import TensorEngine.Proofs.BatchLimit.Inv
-import TensorEngine.Proofs.BatchLimit.Prog
 import TensorEngine.Proofs.BatchLimit.ReluEval
 import TensorEngine.Proofs.BatchLimit.ReluFresh
 import TensorEngine.Proofs.Programs.NonSmooth.Dir
-import TensorEngine.Proofs.Programs.NonSmooth.PivPW
 
 noncomputable section
 
@@ -83,6 +81,19 @@ lemma h1F_prev {s : ℕ} (hs : c.P ≤ s) (u m : ℕ → ℝ) :
   rw [h1F_range, h1F_range c (s := s - c.P), c.cut_sub hs, c.ex_sub hs,
     ← Finset.sum_range_add_sum_Ico _ (Nat.sub_le (c.cut s) c.P)]
   ring
+
+/-- h1 of the next sub-step when both cuts are the sub-step itself (B + E = 1): one more term of the sum. -/
+lemma h1F_succ_gen {s : ℕ} (h1 : c.cut (s + 1) = s + 1) (h0 : c.cut s = s)
+    (hx : c.ex (s + 1) = c.ex s) (u m : ℕ → ℝ) :
+    c.h1F u m (s + 1) = c.h1F u m s - c.η * (c.wt (c.ex s) * (c.gram (c.ex s) (c.ex (s + 1)) *
+      ((u (c.bIdx s) - c.η * ∑ p ∈ Finset.range s, c.wt (c.ex p) * (m (c.qIdx p s) * c.act (c.h1F u m p)))
+        * c.dact (c.h1F u m s)))) := by
+  have e1 := Cfg.h1F_range c u m (s + 1)
+  have e0 := Cfg.h1F_range c u m s
+  rw [h1, Finset.sum_range_succ, h0, hx] at e1
+  rw [h0] at e0
+  rw [hx]
+  linear_combination e1 - e0
 
 /-- h2, v and δh2 of a batch sub-step q read the forward coordinates of the batch sub-steps p ≤ q and the readout
     column only (the evaluation sub-steps carry weight 0). -/

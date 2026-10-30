@@ -1,8 +1,17 @@
-/- A satisfiability witness for the freshness conditions of the relu batch program (`ReluFresh.lean`): two training
-   inputs e₀ and e₀ + e₁ (not orthogonal), one step, ℓ' ≡ 1, η = 1, no evaluation input. -/
-import TensorEngine.Proofs.BatchLimit.ReluRow
-import TensorEngine.Proofs.BatchLimit.ReluKinks
+/- Satisfiability witnesses for the freshness conditions of the relu batch program (`ReluFresh.lean`), and the pivot
+   lemmas behind them.
+
+   * Pivots from a fresh Gaussian direction (`pivot_of_dir`, `fwd_pivot_of_dir`, `bwd_pivot_of_dir`,
+     `fwd_pivot_coord`, `bwd_pivot_coord`): a limit Cholesky pivot is nonzero when, along a direction of the limit row,
+     the instruction's input is relu of a nonconstant affine function (forward use) or jumps (transposed use) on a set
+     of positive measure, and the earlier directions of its class with nonzero coefficient do not move.
+   * `witCfg`: B = 2 non-orthogonal inputs e₀, e₀ + e₁, T = 1, ℓ' ≡ 1, η = 1: FwdFresh, BwdFresh, and the premise of
+     BwdFresh (`witCfg_fresh`, `witCfg_bwdFresh_nonvacuous`). At T = 1 freshness is not needed (`ReluOneStep.lean`).
+   * `cfg1 dl η T`: one input in ℝ¹, any T. Its program is the single-input T-step program (`GenX.tPhi`), so
+     `GenX.relu_t_nonDegenerate` and `GenX.relu_t_last_pivot` give both conditions for every T (`cfg1_fresh`); `T = 2`
+     with its non-vacuity premise is `cfg1_two_fresh`, `cfg1_two_bwdFresh_nonvacuous`. -/
 import TensorEngine.Proofs.BatchLimit.ReluKinksOK
+import TensorEngine.Proofs.Programs.General.X.MRecast
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 
 open MeasureTheory
@@ -799,18 +808,6 @@ lemma cfg1_posOf (k : ℕ) : (cfg1 dl η T).posOf k = GenX.posOf T k := by
   unfold Cfg.posOf GenX.posOf
   rw [cfg1_o, cfg1_bsz]
 
-lemma Cfg.h1F_succ_gen {c : Cfg} {s : ℕ} (h1 : c.cut (s + 1) = s + 1) (h0 : c.cut s = s)
-    (hx : c.ex (s + 1) = c.ex s) (u m : ℕ → ℝ) :
-    c.h1F u m (s + 1) = c.h1F u m s - c.η * (c.wt (c.ex s) * (c.gram (c.ex s) (c.ex (s + 1)) *
-      ((u (c.bIdx s) - c.η * ∑ p ∈ Finset.range s, c.wt (c.ex p) * (m (c.qIdx p s) * c.act (c.h1F u m p)))
-        * c.dact (c.h1F u m s)))) := by
-  have e1 := Cfg.h1F_range c u m (s + 1)
-  have e0 := Cfg.h1F_range c u m s
-  rw [h1, Finset.sum_range_succ, h0, hx] at e1
-  rw [h0] at e0
-  rw [hx]
-  linear_combination e1 - e0
-
 lemma cfg1_h1F (u m : ℕ → ℝ) : ∀ s, (cfg1 dl η T).h1F u m s = GenX.h1F Ops.relu heav η T u m s := by
   intro s
   induction s using Nat.strong_induction_on with
@@ -901,39 +898,20 @@ lemma cfg1_tMat (k : ℕ) : ((cfg1 dl η T).tMat k).val = (GenX.tMat T k).val :=
     rfl
   · simp only [mt (cfg1_isW dl η T k).1 h, h, ↓reduceIte, cfg1_K]
 
-/-- Only the class map enters a program with matrices in `Fin M`, so the instance can be recast. -/
-lemma ndg_transfer {M M' K K' : ℕ} (hM : M = M') (hK : K = K') (mat : ℕ → Fin M) (mat' : ℕ → Fin M')
-    (hm : ∀ k, (mat k).val = (mat' k).val) (tr : ℕ → Bool) (σ : ℕ → ℝ)
-    (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) :
-    GenX.NonDegenerateG mat' tr σ φ ψ K' → GenX.NonDegenerateG mat tr σ φ ψ K := by
-  subst hM hK
-  have : mat = mat' := funext fun k => Fin.ext (hm k)
-  subst this
-  exact id
-
-lemma cholK_transfer {M M' K K' : ℕ} (hM : M = M') (hK : K = K') (mat : ℕ → Fin M) (mat' : ℕ → Fin M')
-    (hm : ∀ k, (mat k).val = (mat' k).val) (tr : ℕ → Bool) (σ : ℕ → ℝ)
-    (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (k i j : ℕ) :
-    GenX.cholK mat tr σ φ ψ K k i j = GenX.cholK mat' tr σ φ ψ K' k i j := by
-  subst hM hK
-  have : mat = mat' := funext fun k => Fin.ext (hm k)
-  subst this
-  rfl
-
 /-- **Freshness for one input and any number of steps.** The batch program with B = 1, E = 0, d = 1 is the
-    single-input T-step program (`GenX.tPhi`), so the nondegeneracy of round 3 gives both freshness conditions
+    single-input T-step program (`GenX.tPhi`), so `GenX.relu_t_nonDegenerate` and `GenX.relu_t_last_pivot` give both freshness conditions
     (ℓ' Lipschitz and never 0, η ≠ 0). -/
 theorem cfg1_fresh (hl : Lip dl) (hdl : ∀ f, dl f ≠ 0) (hη : η ≠ 0) :
     (cfg1 dl η T).FwdFresh ∧ (cfg1 dl η T).BwdFresh := by
   have hM : (cfg1 dl η T).K + 1 = GenX.tK T + 1 := by rw [cfg1_K]
   refine Cfg.fresh_of_nonDegenerate ?_ ?_
-  · refine ndg_transfer hM (cfg1_K dl η T) _ _ (cfg1_tMat dl η T) _ _ _ _ ?_
+  · refine nonDegenerateG_recast _ _ _ _ _ _ hM (cfg1_K dl η T) (cfg1_tMat dl η T) ?_
     rw [cfg1_tTr, cfg1_tPhi, cfg1_tPsi]
     exact relu_t_nonDegenerate hl hη hdl
   · have hnb : (cfg1 dl η T).nb - 1 = T := by rw [cfg1_nb]; rfl
     rw [hnb, cfg1_fIdx]
     unfold Cfg.cholL
-    rw [cholK_transfer hM (cfg1_K dl η T) _ _ (cfg1_tMat dl η T), cfg1_tTr, cfg1_tPhi, cfg1_tPsi]
+    rw [cholK_recast _ _ _ _ _ _ hM (cfg1_K dl η T) (cfg1_tMat dl η T), cfg1_tTr, cfg1_tPhi, cfg1_tPsi]
     exact relu_t_last_pivot hl hη hdl
 
 end OneInput
