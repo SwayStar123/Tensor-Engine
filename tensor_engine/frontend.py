@@ -3012,15 +3012,40 @@ class _Builder:
             "and fixed tables (e.g. a sinusoidal timestep embedding) is a dense input of O(1) entries")
         if assumption not in self.g.stated:
             self.g.stated.append(assumption)
-        largest = [float(record[node.name].abs().max()) for record in self.exact_records]
-        for (axis, ratio), value in zip(zip(self.axes, self.axis_ratios), largest[1:]):
-            # growth finer than the 1/16 exponent resolution of `exponents` is no growth (a sin-cos map's extra rows)
-            if largest[0] == 0 < value or largest[0] > 0 and value > 0 \
-                    and math.log(value / largest[0]) / math.log(ratio) >= 1 / 16:
-                raise FrontendError(f"{node.name}: the input feature map's largest entry grows with {axis} {largest}; "
-                                    "its entries are stated O(1)")
+        # Θ(1) RMS in every build, compared on one draw of the data the map reads (the base build's): its exponent
+        # along each axis must be below 1/16 in size, the exponent resolution of `exponents` (a tolerance, not a claim)
+        rms = [float(self.feature_map_on_base_data(node, k).double().square().mean().sqrt())
+               for k in range(len(self.gms))]
+        for (axis, ratio), value in zip(zip(self.axes, self.axis_ratios), rms[1:]):
+            vanishing = rms[0] == 0 or value == 0
+            if vanishing or abs(math.log(value / rms[0]) / math.log(ratio)) >= 1 / 16:
+                raise FrontendError(f"{node.name}: the input feature map's RMS changes with {axis} {rms} on one draw "
+                                    "of its inputs; its entries are stated Θ(1)")
         features = self.dim(*self.sizes(node, 1))
         return Value(self.g.input(node.name, (features,), encoding="dense"), [Axis("batch"), Axis("feat", features)])
+
+    def feature_map_on_base_data(self, node, k: int) -> torch.Tensor:
+        """Build ``k``'s feature map ``node`` evaluated on the base build's values of the inputs it reads as data
+        (integer and per-sample scalar inputs); sizes it reads from other inputs and its tables are build ``k``'s."""
+        gm, values = self.gms[k], {}
+
+        def evaluate(current):
+            if not isinstance(current, fx.Node):
+                return current
+            if current.name not in values:
+                source = self.values.get(current.name)
+                if current.op in ("placeholder", "get_attr"):
+                    data = current.op == "placeholder" and getattr(source, "kind", None) in ("ids", "feature_map")
+                    values[current.name] = self.exact_records[0 if data else k][current.name]
+                else:
+                    args, kwargs = fx.map_arg((current.args, current.kwargs), evaluate)
+                    function = current.target if current.op == "call_function" else \
+                        gm.get_submodule(current.target) if current.op == "call_module" else \
+                        getattr(args[0], current.target)
+                    values[current.name] = function(*(args if current.op != "call_method" else args[1:]), **kwargs)
+            return values[current.name]
+
+        return evaluate(self.groups[node.name][k])
 
     def selected_table_use(self, n1) -> Value | None:
         """A view or selection of a fixed (input-free) table with runtime-extent arguments (the batch's reject), or of

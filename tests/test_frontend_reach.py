@@ -258,36 +258,54 @@ class _PerSample(_Timestep):
         return self.out(self.proj(x) + self.embed(features)[:, None])
 
 
-class _Ramp(nn.Module):
-    """A per-sample scalar times a ramp over the width: a feature map whose entries grow with the width."""
+class _ScalarMap(nn.Module):
+    """A per-sample scalar ``sig`` mapped to width features by ``feature(self, sig)``, read by a linear map."""
 
-    def __init__(self, width, sincos=False):
+    def __init__(self, width, feature):
         super().__init__()
-        self.width, self.sincos = width, sincos
-        self.register_buffer("ramp", torch.arange(width).float())
+        self.width, self.feature = width, feature
         self.register_buffer("frequencies", _inverse_frequencies(width))
         self.embed = nn.Linear(width, width)
         self.out = nn.Linear(width, 3)
 
     def forward(self, x, sig):
-        if self.sincos:
-            angles = sig[:, None] * self.frequencies[None]
-            features = torch.cat([angles.sin(), angles.cos()], dim=-1)
-        else:
-            features = sig[:, None] * self.ramp[None]
-        return self.out(x + self.embed(features)[:, None])
+        return self.out(x + self.embed(self.feature(self, sig))[:, None])
 
 
-@pytest.mark.parametrize("sincos", [False, True])
-def test_input_feature_map_whose_entries_grow_with_the_width_rejects(sincos):
-    """The stated O(1) entries are checked across the builds: a ramp over the width grows, sin-cos does not."""
-    example = lambda m: (torch.randn(2, 4, m.width), torch.tensor([0.3, 2.5]))  # noqa: E731
-    build = lambda width: _Ramp(width, sincos)  # noqa: E731
-    if sincos:
-        trace(build, example, (8, 16), {"x": "BTF", "sig": "B"})
-    else:
-        with pytest.raises(FrontendError, match="mul: the input feature map's largest entry grows with width"):
-            trace(build, example, (8, 16), {"x": "BTF", "sig": "B"})
+def _sin_cos(self, sig):
+    angles = sig[:, None] * self.frequencies[None]
+    return torch.cat([angles.sin(), angles.cos()], dim=-1)
+
+
+SCALAR = lambda m: (torch.randn(2, 4, m.width), torch.rand(2))  # noqa: E731
+
+
+def _scalar_trace(feature):
+    return trace(lambda width: _ScalarMap(width, feature), SCALAR, (8, 16), {"x": "BTF", "sig": "B"})
+
+
+@pytest.mark.parametrize("feature", [
+    lambda self, sig: sig[:, None] * torch.arange(self.width).float()[None],
+    lambda self, sig: sig[:, None] * torch.ones(self.width)[None] / self.width,
+    lambda self, sig: F.one_hot((sig * 3).long(), self.width).float(),
+], ids=["ramp", "shrinking", "one-hot"])
+def test_input_feature_map_whose_rms_changes_with_the_width_rejects(feature):
+    """Each build's map is compared on the base build's draw of ``sig`` (drawn anew per build here), so the draw
+    cannot hide a ramp; a map shrinking with the width, or sparse like a one-hot, rejects as well."""
+    for seed in range(10):
+        torch.manual_seed(seed)
+        with pytest.raises(FrontendError, match="the input feature map's RMS changes with width"):
+            _scalar_trace(feature)
+
+
+def test_sin_cos_input_feature_map_enters_as_a_dense_input():
+    """Its mean square is 1/2 at every width, on any draw of ``sig``."""
+    for seed in range(10):
+        torch.manual_seed(seed)
+        traced = _scalar_trace(_sin_cos)
+        assert any(s.name == "input feature map" for s in traced.graph.stated)
+        embed = next(op for op in traced.graph.ops if op.param is traced.graph.params["embed.weight"])
+        assert embed.inputs[0].producer is None and embed.inputs[0].encoding == "dense"
 
 
 def test_graph_check_compares_input_gradients():
