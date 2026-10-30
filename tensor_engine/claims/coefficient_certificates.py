@@ -1420,7 +1420,7 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
     if op.kind == "linear":
         x = fwd[op.inputs[0].name]
         fan_in, fan_out = cfg.size(op.inputs[0].dims), cfg.size(op.output.dims)
-    elif op.kind == "bias":
+    elif op.kind == "bias" and "index_table" not in op.attrs:     # an index table's rows see unequal pair counts
         x, fan_in, fan_out = None, C(1), cfg.size(op.output.dims)
     elif op.kind == "norm":
         x = _norm_input_reading(fwd[op.inputs[0].name])

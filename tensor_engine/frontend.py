@@ -205,15 +205,17 @@ class Value:
     """What a traced tensor is to the engine: its graph tensor and the role of each torch axis."""
     tensor: Tensor | None      # None for integer token/position ids (not yet embedded)
     axes: list[Axis]
-    # "float", "ids", "const" (a fixed buffer), "param" (a parameter used directly) or "feature_map" (computed
-    # from integer inputs and fixed tables only, `_Builder.feature_input`)
+    # "float", "ids", "const" (a fixed buffer), "param" (a parameter used directly), "feature_map" (computed
+    # from integer inputs and fixed tables only, `_Builder.feature_input`) or "gathered" (a parameter's entries copied
+    # to fixed places, `_Builder.gathered_lookup`)
     kind: str = "float"
-    param: str | None = None   # parameter name, for kind "param"
+    param: str | None = None   # parameter name, for kinds "param" and "gathered"
     encoding: str = "one_hot"  # for kind "ids": what an embedding of them reads ("position_index": torch.arange)
     parameter_map: ParameterMap | None = None
     detached: bool = False
     physical_axes: list[str] | None = None  # recorded executor order
     storage_axes: tuple[str, ...] | None = None
+    reads: tuple[Callable, ...] = ()   # for kind "gathered": per build, the parameter's value -> this tensor
 
     def __post_init__(self):
         if self.storage_axes is None and self.tensor is not None:
@@ -238,7 +240,7 @@ ACTIVATION_MODULES = traced_modules()
 ACTIVATION_FUNCTIONS = traced_functions()
 ACTIVATION_METHODS = traced_methods()
 SHIFTED_FUNCTIONS, SHIFTED_METHODS = traced_shifted()      # e.g. cos(x) = sin(x + pi/2)
-SHAPE_ONLY = {"expand", "view", "reshape", "repeat"}                 # scalar arguments set only the shape
+SHAPE_ONLY = {"expand", "view", "reshape", "repeat", "zeros", "ones"}     # scalar arguments set only the shape
 FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the given shape
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
@@ -250,8 +252,10 @@ FEATURE_MAP_USE = ("a feature map of integer inputs (e.g. a sinusoidal timestep 
                    "through a linear map")
 EMBEDDED_FEATURE_MAP = ("a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout "
                         "an embedding reads")
-FIXED_INDEX_EMBEDDING = ("an embedding read at a fixed index table (e.g. relative-position buckets) is a learned "
-                         "position bias; added to attention scores it needs a score-bias rule the engine does not have")
+GATHERED_USE = ("a parameter table read at a fixed index table (e.g. relative-position buckets) enters the network "
+                "only added to attention scores, as a learned score bias")
+GATHERED_MAP = ("an op on a parameter table read at a fixed index table must copy its entries or fill fixed values "
+                "(a layout change, a mask fill)")
 # a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
@@ -2292,6 +2296,13 @@ class _Builder:
         tensor_args = [self.val(node) for node in operand_nodes]
         values = [v for v in tensor_args if isinstance(v, Value)]
         target = getattr(n1.target, "__name__", n1.target)
+        if any(v.kind == "gathered" for v in values):
+            if all(v.kind in ("gathered", "const") for v in values):
+                return self.gathered_view(n1, operand_nodes)
+            attended = [self.val(node) for node in n1.args[:3]]           # SDPA reads it as its mask only
+            if not (target in ("add", "iadd") or target == "scaled_dot_product_attention" and not any(
+                    isinstance(v, Value) and v.kind == "gathered" for v in attended)):
+                raise FrontendError(f"{n1.name}: {GATHERED_USE}")
         # scalar arguments: an expand's sizes, or numbers that are not a runtime extent
         scalars = all(isinstance(v, Value) or isinstance(v, tuple) and all(isinstance(x, numbers.Number) for x in v)
                       and (target in SHAPE_ONLY or not self.depends_on_runtime_extent(node))
@@ -2321,7 +2332,12 @@ class _Builder:
                 return self.tuple_value(n1)
             return tuple(r[n1.name] for r in self.records)
         if n1.target is F.embedding and isinstance(tensor_args[0], Value) and tensor_args[0].kind == "const":
-            raise FrontendError(f"{n1.name}: {FIXED_INDEX_EMBEDDING}")
+            weight = self.val(n1.kwargs.get("weight", n1.args[1] if len(n1.args) > 1 else None))
+            if not (isinstance(weight, Value) and weight.kind == "param" and weight.parameter_map is None):
+                raise FrontendError(f"{n1.name}: a fixed index table looks up a table that is not a parameter")
+            options = [self.literal(n1, k, key, default)[0] for k, key, default in
+                       ((2, "padding_idx", None), (3, "max_norm", None), (5, "scale_grad_by_freq", False))]
+            return self.gathered_lookup(n1, operand_nodes[0], weight.param, *options)
         if values and all(v.kind in ("param", "const") for v in values) and any(v.kind == "param" for v in values):
             params = sorted({v.param for v in values if v.kind == "param"})
             if len(params) > 1:
@@ -2586,6 +2602,8 @@ class _Builder:
         mod = self.modules[0][n.target]
         x = self.val(n.args[0])
         path = n.target
+        if isinstance(x, Value) and x.kind == "gathered":
+            raise FrontendError(f"{path}: {GATHERED_USE}")
         if isinstance(x, Value) and x.kind == "feature_map":
             if not isinstance(mod, nn.Linear):
                 reason = EMBEDDED_FEATURE_MAP if isinstance(mod, nn.Embedding) else FEATURE_MAP_USE
@@ -2596,7 +2614,8 @@ class _Builder:
         s1 = self.shapes(n)[0]
         if isinstance(mod, nn.Embedding):
             if x.kind == "const":
-                raise FrontendError(f"{path}: {FIXED_INDEX_EMBEDDING}")
+                return self.gathered_lookup(n, n.args[0], f"{path}.weight", mod.padding_idx, mod.max_norm,
+                                            mod.scale_grad_by_freq)
             builds = [m[n.target] for m in self.modules]
             if len({(b.padding_idx, b.scale_grad_by_freq, b.sparse, b.max_norm, b.norm_type) for b in builds}) != 1:
                 raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
@@ -2826,9 +2845,10 @@ class _Builder:
         return replace(x, tensor=y)
 
     def attention(self, n, q, k, v, over, axes, scales, *, mask, mask_count, keys, dropout, training, prefix,
-                  output_name, attention_layout, query_axis, key_axis, query_sizes, key_sizes):
+                  output_name, attention_layout, query_axis, key_axis, query_sizes, key_sizes, bias=None):
         """Compose attention once for module and functional frontends. A key position extent that differs from
-        the query's (cross-attention, appended positions) is the finite key count."""
+        the query's (cross-attention, appended positions) is the finite key count. ``bias``: adds a learned score
+        bias to the (masked) scores (`score_bias`)."""
         count = checked_key_count(n, query_axis, key_axis, query_sizes, key_sizes)
         first_op = len(self.g.ops)
         scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales), keys=keys,
@@ -2843,6 +2863,8 @@ class _Builder:
             scores = self.g.keymask(scores, prefix + "_mask", "window", count=mask_count)
             mask = "none"
             keys = None
+        if bias is not None:
+            scores = bias(scores, prefix + "_bias")
         probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, key_count=count)
         probs = PRIMITIVES["dropout"].dropped(
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
@@ -2853,7 +2875,8 @@ class _Builder:
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
 
     def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):
-        """Classify a fixed attention mask by its executed values in every build; causal needs queries <= keys."""
+        """Classify a fixed attention mask by its executed values in every build (a tuple: one table per build);
+        causal needs queries <= keys."""
         if is_causal:
             self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if value is None:
@@ -2861,7 +2884,8 @@ class _Builder:
         if isinstance(value, fx.Node) and self.val(value).kind != "const":
             raise FrontendError(f"{n.name}: runtime attention mask needs a visible-count law and exact "
                                 "broadcast-gradient rule")
-        masks = [record[value.name] if isinstance(value, fx.Node) else value for record in self.records]
+        masks = list(value) if isinstance(value, tuple) else [
+            record[value.name] if isinstance(value, fx.Node) else value for record in self.records]
         modes, counts = [], []
         for mask, queries, keys in zip(masks, query_sizes, key_sizes):
             if not isinstance(mask, torch.Tensor) or mask.ndim not in (2, 3, 4):
@@ -3524,6 +3548,8 @@ class _Builder:
         if n.kwargs.get("alpha", 1) != 1:
             raise FrontendError(f"{n.name}: torch.add with alpha is not supported")
         for k, x, c in ((1, a, b), (0, b, a)):          # k: the constant's argument position
+            if isinstance(x, Value) and isinstance(c, Value) and c.kind == "gathered":
+                return self.add_score_bias(n, x, n.args[1 - k], c)
             if isinstance(x, Value) and not isinstance(c, Value):
                 return self.add_constant(n, x, self.literal(n, k))
             if isinstance(x, Value) and x.kind != "const" and isinstance(c, Value) and c.kind == "const":
@@ -3645,9 +3671,11 @@ class _Builder:
         axes it varies along; varying along positions it is a position table: an embedding of the position ids
         (`param_tensor`) added to x."""
         variation = self.param_variation(n, p, p_node, x)
-        if sum(1 for a, v in variation if v and a.role == "pos") > 1:
-            raise FrontendError(f"{n.name}: a learned table over pairs of positions (e.g. an attention bias) "
-                                "is not modelled")
+        if sum(1 for a, v in variation if v and a.role == "pos") > 1:    # a score bias read at the identity table
+            read = (lambda value: value) if p.parameter_map is None else p.parameter_map.apply
+            x_node = n.args[0] if n.args[1] is p_node else n.args[1]
+            return self.add_score_bias(n, x, x_node, Value(None, [], "gathered", param=p.param,
+                                                           reads=(read,) * len(self.records)))
         if any(v and a.role == "pos" for a, v in variation):
             return Value(self.g.add(x.tensor, self.param_tensor(n, p, p_node, x).tensor, n.name), x.axes)
         dims = tuple(a.dim for a, v in variation if v and a.role == "feat")
@@ -3661,6 +3689,124 @@ class _Builder:
         output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
                                          + self.parameter_uses(n.name, feature_axis=feature_axes))
         return replace(x, tensor=self.parameter_use(output, p))
+
+    def gathered_lookup(self, n, ids_node, name: str, padding_idx, max_norm, scale_grad_by_freq) -> Value:
+        """A parameter table looked up at a fixed index table (e.g. relative-position buckets): its rows copied to
+        fixed places (`GATHERED_USE`)."""
+        if padding_idx is not None or max_norm is not None or scale_grad_by_freq:
+            raise FrontendError(f"{n.name}: a table looked up at a fixed index table with padding_idx, max_norm or "
+                                "scale_grad_by_freq (a frozen, renormalised or rescaled row) is not modelled")
+        self.record_param(name, self.params[0][name])
+        reads = tuple(lambda value, ids=record[ids_node.name]: F.embedding(ids, value) for record in self.records)
+        return Value(None, [], "gathered", param=name, reads=reads)
+
+    def gathered_view(self, n, operand_nodes) -> Value:
+        """An op on a gathered table and fixed tables: the read composed with the op, which must copy entries or
+        fill fixed values (`gathered_entries`)."""
+        sources = [node for node in operand_nodes if self.val(node).kind == "gathered"]
+        if len(sources) != 1:
+            raise FrontendError(f"{n.name}: arithmetic between gathered parameter tables is not modelled")
+        source, gathered = sources[0], self.val(sources[0])
+        reads = tuple(lambda value, node=node, record=record, modules=modules, read=read: _apply_parameter_operation(
+            node, record, source, modules, read(value), gathered.param)
+            for node, record, modules, read in zip(self.groups[n.name], self.records, self.modules, gathered.reads))
+        gathered = replace(gathered, reads=reads)
+        self.gathered_entries(n, gathered)
+        return gathered
+
+    def gathered_entries(self, n, gathered: Value) -> list[tuple[torch.Tensor, torch.Tensor]]:
+        """Per build, the flat parameter entry each entry of a gathered tensor copies (-1: a fixed fill) and the fill
+        values. Probes 1..N, -2 (1..N) and (1..N)^2 of the parameter: a copied entry maps each to its own entry, a
+        fixed one to one value; a value map or sum of entries does neither."""
+        entries = []
+        for read, parameters in zip(gathered.reads, self.params):
+            shape = parameters[gathered.param].shape
+            ids = torch.arange(1, math.prod(shape) + 1, dtype=torch.float64).reshape(shape)
+            first, second, third = (read(probe) for probe in (ids, -2 * ids, ids * ids))
+            if not all(isinstance(t, torch.Tensor) and t.is_floating_point() and t.shape == first.shape
+                       for t in (first, second, third)):
+                raise FrontendError(f"{n.name}: {GATHERED_MAP}")
+            copied = (second == -2 * first) & (third == first * first) & (first == first.round()) \
+                & (first >= 1) & (first <= ids.numel())
+            fixed = (first == second) & (second == third)
+            if not torch.all(copied | fixed):
+                raise FrontendError(f"{n.name}: {GATHERED_MAP}")
+            entries.append((torch.where(copied, first - 1, -1).long(), first[~copied]))
+        return entries
+
+    def score_bias(self, n, gathered: Value, axes: list[Axis], shapes: list[tuple]):
+        """A gathered table added to attention scores (torch ``axes``, ``shapes`` per build): a learned score bias
+        (`Graph.bias` with an index table) when every entry (b, ..., q, k) copies the table row of its (query, key)
+        pair alone at its own coordinates of the table's trailing feature axes. Returns the function adding it to
+        the scores and, per build, the (query, key) entries that read it and the fixed fills of the others."""
+        positions = [k for k, axis in enumerate(axes) if axis.role == "pos"]
+        features = [k for k, axis in enumerate(axes) if axis.role == "feat"]
+        if len(positions) != 2 or any(axis.merged is not None for axis in axes):
+            raise FrontendError(f"{n.name}: {GATHERED_USE}; it is added to a tensor without (query, key) axes")
+        layouts, visible, fills, counts = [], [], [], []
+        for (index, fill), shape, parameters in zip(self.gathered_entries(n, gathered), shapes, self.params):
+            storage = tuple(parameters[gathered.param].shape)
+            try:
+                index = torch.broadcast_to(index, shape)
+            except RuntimeError as error:
+                raise FrontendError(f"{n.name}: a gathered table that does not broadcast to the scores it is added "
+                                    "to") from error
+            read = index >= 0
+            coords = torch.unravel_index(index.clamp(min=0), storage)
+            grid = [torch.arange(size).reshape([size if j == k else 1 for j in range(len(shape))]).expand(shape)
+                    for k, size in enumerate(shape)]
+            matched, limit = [], len(features)
+            for axis in reversed(range(len(storage))):           # trailing storage axes: the scores' own features
+                own = [k for k in features[:limit] if storage[axis] == shape[k]
+                       and torch.equal(coords[axis][read], grid[k][read])]
+                if not own:
+                    break
+                limit = features.index(own[-1])
+                matched.insert(0, own[-1])
+            rows = storage[:len(storage) - len(matched)]
+            row = torch.zeros(shape, dtype=torch.long)
+            for axis, size in enumerate(rows):
+                row = row * size + coords[axis]
+            row = torch.where(read, row, -1)
+            pair = row[tuple(slice(None) if k in positions else slice(0, 1) for k in range(len(shape)))]
+            if not torch.equal(row, pair.expand(shape)):
+                raise FrontendError(f"{n.name}: a gathered table whose entries vary along batch or feature axes "
+                                    "other than its own is not a score bias")
+            table = pair.reshape(shape[positions[0]], shape[positions[1]])
+            layouts.append((tuple(matched), len(rows), math.prod(rows), table))
+            visible.append(table >= 0)
+            fills.append(fill)
+            counts.append(math.prod(size for size, axis in zip(shape, axes) if axis.role == "batch")
+                          * int(visible[-1].sum()))              # batch x the (query, key) pairs reading it
+        if any(layout[:3] != layouts[0][:3] or not torch.equal(layout[3], layouts[0][3]) for layout in layouts[1:]):
+            raise FrontendError(f"{n.name}: the index table of a gathered score bias differs between builds; a table "
+                                "over a growing position axis needs its row-exposure law")
+        matched, row_axes, _, table = layouts[0]
+        dims = tuple(axes[k].dim for k in matched)
+        rows = self.dim(*(layout[2] for layout in layouts))
+        uses = self.factor(*counts)
+
+        def add(scores: Tensor, name: str) -> Tensor:
+            self.record_param(gathered.param, self.params[0][gathered.param])
+            if self.dropped(gathered.param):
+                return scores                            # identically zero: adds nothing
+            if row_axes != 1:
+                self.traced.parameter_layouts[gathered.param] = "broadcast"     # rows flattened into one
+            output = self.g.bias(scores, name, dims, zero_init=self.is_zero(gathered.param),
+                                 param_name=gathered.param, table=rows, index=table.tolist())
+            output.producer.attrs["uses"] = output.producer.attrs.get("uses", ONE) + uses
+            return output
+        return add, visible, fills
+
+    def add_score_bias(self, n, x: Value, x_node, gathered: Value) -> Value:
+        """Scores plus a gathered table (`score_bias`)."""
+        if x.kind != "float" or x.physical_axes is not None or self.shapes(x_node) != self.shapes(n):
+            raise FrontendError(f"{n.name}: {GATHERED_USE}")
+        bias, visible, _ = self.score_bias(n, gathered, x.axes, self.shapes(n))
+        if not all(v.all() for v in visible):
+            raise FrontendError(f"{n.name}: a score bias with masked (fixed-fill) entries is a mask: pass it as the "
+                                "attention's mask")
+        return replace(x, tensor=bias(x.tensor, n.name))
 
     def add_constant(self, n, x: Value, constants: tuple) -> Value:
         """x + c for a python number c (as each build traced it). Zero is an exact no-op; any other fixed
@@ -4097,7 +4243,19 @@ class _Builder:
         query_sizes = self.sizes(n.args[0], -2)
         key_sizes = self.sizes(n.args[1], -2)
         causal = bool(arg("is_causal", 5, False))
-        mask, mask_count = self.attention_mask(n, arg("attn_mask", 3), query_sizes, key_sizes,
+        attn_mask, bias = arg("attn_mask", 3), None
+        if isinstance(attn_mask, fx.Node) and self.val(attn_mask).kind == "gathered":
+            # a learned score bias, its masked entries filled with -inf or the dtype's lowest value: exp underflows to
+            # exactly 0 there for any finite score, as at -inf
+            lowest = torch.finfo(self.records[0][attn_mask.name].dtype).min
+            bias, attn_mask, fills = self.score_bias(n, self.val(attn_mask), args[0].axes[:-1] + [Axis("pos")],
+                                                     [shape[:-1] + (keys,) for shape, keys
+                                                      in zip(self.shapes(n.args[0]), key_sizes)])
+            if any(torch.any((fill != float("-inf")) & (fill != lowest)) for fill in fills):
+                raise FrontendError(f"{n.name}: a score bias with finite fixed entries (a finite additive bias) needs "
+                                    "a fixed-table score rule")
+            attn_mask = tuple(attn_mask)
+        mask, mask_count = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
                                                true_means_visible=True, is_causal=causal)
         if causal:
             if mask != "none":
@@ -4112,7 +4270,8 @@ class _Builder:
                                      mask=mask, mask_count=mask_count, keys=self.factor(*key_sizes), dropout=rates,
                                      training=[True] * len(rates), prefix=n.name, output_name=n.name,
                                      attention_layout=False, query_axis=position_axis(n, q),
-                                     key_axis=position_axis(n, k), query_sizes=query_sizes, key_sizes=key_sizes)
+                                     key_axis=position_axis(n, k), query_sizes=query_sizes, key_sizes=key_sizes,
+                                     bias=bias)
         return attended
 
     def reshape(self, n, x: Value) -> Value:

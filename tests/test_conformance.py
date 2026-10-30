@@ -263,6 +263,33 @@ def test_attention_sequence_gradients():
     assert abs(training[("forward", "scores")].error) < 0.2 and abs(training[("forward", "probs")].error) < 0.2
 
 
+def _score_bias_graph(mask):
+    """Attention whose scores get a learned (bucket, head) table read at the buckets min(|key - query|, 3), the heads
+    growing with width; under the causal mask the masked pairs read no row."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim, buckets = g.dim("heads", width=1), g.dim("head_dim"), g.dim("buckets", base_size=4)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    index = [[min(abs(key - query), 3) if mask == "none" or key <= query else -1 for key in range(8)]
+             for query in range(8)]
+    biased = g.bias(scores, "biased", (heads,), zero_init=False, param_name="rel", table=buckets, index=index)
+    o = g.reshape(g.attend(g.softmax(biased, "probs", mask=mask), v, "attn"), (d,), "merge")
+    g.loss(g.linear(g.add(h, g.linear(o, d, "W_o"), "res"), vocab, "unembed"))
+    return g
+
+
+@pytest.mark.parametrize("mask", ["none", "causal"])
+def test_score_bias_conformance(mask):
+    """The bias's forward, gradient and change and its table's gradient scale as the engine says along width."""
+    g = _score_bias_graph(mask)
+    checks = conformance(g, ADAM, "width", ratios=(1, 4, 16), seq=8, batch=4, seeds=3,
+                         base={"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4})
+    assert measured(checks) == expected_quantities(g)
+    assert off([c for c in checks if c.name in ("biased", "rel")], 0.15) == []
+
+
 # ----- the measurement must not drop or hide a quantity ---------------------------------------------------------------
 
 MLP = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=1)

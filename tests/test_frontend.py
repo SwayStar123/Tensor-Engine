@@ -2609,7 +2609,7 @@ def test_normalize_epsilon_is_the_executed_clamp():
 
 def test_normalize_rejects_what_it_cannot_state():
     """An eps that differs between builds and a position axis whose count has no runtime lineage (ids from arange
-    expanded over the batch); unexpanded, the arange is a fixed index table, whose embedding rejects first."""
+    expanded over the batch); unexpanded, the arange is a fixed index table, whose lookup only a score bias reads."""
     class Eps(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -2634,7 +2634,7 @@ def test_normalize_rejects_what_it_cannot_state():
     with pytest.raises(FrontendError, match="normalize: F.normalize epsilon differs between builds"):
         trace(Eps, lambda m: (torch.randn(2, 3, m.width),), (8, 16), {"x": "BTF"})
     for expand, message in ((True, "normalize: a reduction over a position axis of unknown count"),
-                            (False, "embedding: an embedding read at a fixed index table")):
+                            (False, "normalize: an op on a parameter table read at a fixed index table")):
         with pytest.raises(FrontendError, match=message):
             trace(lambda position=4: Arange(position, expand), lambda m: (torch.randn(2, m.position, 3),), None,
                   {"x": "BTF"}, axes={"position": (4, 8)})
@@ -3920,9 +3920,82 @@ class PairBias(nn.Module):
         return self.head(F.softmax(scores, dim=-1) @ self.v(x))
 
 
-def test_a_learned_table_over_position_pairs_is_refused():
-    with pytest.raises(FrontendError, match="pairs of positions"):
-        trace(PairBias, lambda m: (torch.randn(2, 8, 16),), (32, 64), {"x": "BTF"})
+def test_a_learned_table_over_position_pairs_is_a_score_bias_at_the_identity_index():
+    traced = trace(PairBias, lambda m: (torch.randn(2, 8, 16),), (32, 64), {"x": "BTF"})
+    (op,) = [op for op in traced.graph.ops if "index_table" in op.attrs]
+    assert op.param.name == "bias" and [d.base_size for d in op.param.shape] == [64]
+    assert op.attrs["index_table"] == tuple(tuple(range(8 * q, 8 * q + 8)) for q in range(8))
+    assert parameterize(derive(traced.graph), ADAM)["bias"].lr == Mono()
+
+
+class BucketBias(nn.Module):
+    """Attention whose scores get a learned (bucket, head) table read at the buckets of |key - query| (T5's relative
+    position bias), added to the scores ("eager"), as SDPA's mask ("sdpa") or masked causally with -inf or the
+    dtype's lowest value; the near misses: buckets of the token ids (a data-dependent map), a scaled table, a finite
+    fill, a table added to a parameter, a table that varies along the batch."""
+
+    def __init__(self, width, mode):
+        super().__init__()
+        self.inp = nn.Linear(3, width)
+        self.q, self.k, self.v = (nn.Linear(width, width, bias=False) for _ in range(3))
+        self.rel = nn.Embedding(4, 2)
+        self.out = nn.Linear(width, 5)
+        self.mode = mode
+
+    def forward(self, x, tokens):
+        h = self.inp(x)
+        B, T, D = h.shape
+        q, k, v = (f(h).view(B, T, 2, -1).transpose(1, 2) for f in (self.q, self.k, self.v))
+        pos = torch.arange(T)
+        bucket = (pos[None, :] - pos[:, None]).abs().clamp(max=3)
+        causal = pos[:, None] >= pos[None, :]
+        bias = self.rel(bucket).permute(2, 0, 1).unsqueeze(0)
+        if self.mode == "eager":
+            att = F.softmax(q @ k.transpose(-1, -2) + bias, dim=-1) @ v
+        else:
+            mask = {"sdpa": lambda: bias, "causal": lambda: torch.where(causal, bias, float("-inf")),
+                    "lowest": lambda: torch.where(causal, bias, torch.finfo(torch.float32).min),
+                    "data": lambda: self.rel((tokens[:, :, None] - tokens[:, None, :]).abs().clamp(max=3))
+                    .permute(0, 3, 1, 2),
+                    "scaled": lambda: bias * 2, "finite": lambda: torch.where(causal, bias, -1e4),
+                    "parameter": lambda: bias + self.out.weight[0, 0],
+                    "batch": lambda: self.rel(bucket.expand(B, T, T) % torch.arange(1, B + 1)[:, None, None])
+                    .permute(0, 3, 1, 2),
+                    }[self.mode]()
+            att = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+        return self.out(att.transpose(1, 2).reshape(B, T, D))
+
+
+def _bucket_bias(mode):
+    return trace(lambda width: BucketBias(width, mode), lambda m: (torch.randn(2, 4, 3), torch.randint(0, 9, (2, 4))),
+                 (8, 16), {"x": "BTF", "tokens": "BT"})
+
+
+@pytest.mark.parametrize("mode", ["eager", "sdpa", "causal", "lowest"])
+def test_a_table_read_at_fixed_buckets_and_added_to_scores_is_a_score_bias(mode):
+    traced = _bucket_bias(mode)
+    (op,) = [op for op in traced.graph.ops if "index_table" in op.attrs]
+    (softmax,) = [op for op in traced.graph.ops if op.kind == "softmax"]
+    buckets = [[min(abs(key - query), 3) for key in range(4)] for query in range(4)]
+    masked = mode in ("causal", "lowest")
+    assert op.kind == "bias" and op.param.name == "rel.weight" and [d.base_size for d in op.param.shape] == [4, 2]
+    assert op.attrs["index_table"] == tuple(tuple(-1 if masked and key > query else row for key, row in enumerate(rows))
+                                            for query, rows in enumerate(buckets))
+    assert softmax.inputs[0] is op.output and softmax.attrs["mask"] == ("causal" if masked else "none")
+    rule = parameterize(derive(traced.graph), ADAM)["rel.weight"]
+    assert (rule.init_std, rule.lr, rule.eps) == (Mono(), Mono(), Mono())
+
+
+@pytest.mark.parametrize("mode,message", [
+    ("data", "rel: a reshape or arithmetic left these integer ids out of the canonical"),
+    ("scaled", "mul: an op on a parameter table read at a fixed index table must copy its entries"),
+    ("finite", "scaled_dot_product_attention: a score bias with finite fixed entries"),
+    ("parameter", "add: a parameter table read at a fixed index table .* enters the network only added to attention"),
+    ("batch", "scaled_dot_product_attention: a gathered table whose entries vary along batch"),
+])
+def test_score_bias_near_misses_reject(mode, message):
+    with pytest.raises(FrontendError, match=message):
+        _bucket_bias(mode)
 
 
 def test_a_constant_times_the_residual_stream_is_refused():

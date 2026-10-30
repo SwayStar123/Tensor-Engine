@@ -279,15 +279,15 @@ def test_runtime_extent_selector_of_a_fixed_table_rejects():
         trace(Cropped, TOKENS, (8, 16), {"x": "BTF"})
 
 
-def test_embedding_at_a_fixed_index_table_rejects():
-    """T5's relative-position bias."""
+def test_embedding_at_a_fixed_index_table_rejects_outside_a_score_bias():
+    """A table looked up at relative-position buckets, averaged over keys and added to the tokens: not a score bias."""
     class Relative(_Block):
         def __init__(self, width):
             super().__init__(width, lambda self, y: y + self.bias(
                 torch.arange(y.shape[1])[:, None] - torch.arange(y.shape[1])[None] + 4).mean(1))
             self.bias = nn.Embedding(8, 1)
 
-    with pytest.raises(FrontendError, match="learned position bias"):
+    with pytest.raises(FrontendError, match="mean: an op on a parameter table read at a fixed index table must copy"):
         trace(Relative, TOKENS, (8, 16), {"x": "BTF"})
 
 

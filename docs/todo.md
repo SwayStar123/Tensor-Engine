@@ -719,15 +719,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
-       `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
-       ResNet and the diffusers UNet. Its rejections are the open items: width-dependent fixed tables (RoPE over a
+       `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, T5, two
+       ViTs, ResNet and the diffusers UNet. Its rejections are the open items: width-dependent fixed tables (RoPE over a
        growing head_dim, sin-cos tables over the width; Llama with head_dim ∝ width, SD3) need a table recomputed per
        scale (reading HF's rotation as the rope primitive fails the float64 check by its float32 inv_freq); top-k MoE
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
-       recognition; runtime-derived selectors (SD3's cropped position table); T5's
-       learned relative-position score bias; Whisper's Conv1d and train-mode LayerDrop; runtime padding masks
-       (gathered per key: need a visible-count law and a runtime keymask mode). `gelu_tanh` has no Lean claim of its
-       own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do not name it. GroupNorm (a grouped
+       recognition; runtime-derived selectors (SD3's cropped position table); Whisper's Conv1d and train-mode
+       LayerDrop; runtime padding masks (gathered per key: need a visible-count law and a runtime keymask mode).
+       Learned score biases (T5) trace as an indexed `bias`; open: their row-exposure law over a growing position axis
+       (rejects; T5's far buckets collect Θ(T) to Θ(T²) pairs), their first-step constants, TP limit and Lipschitz
+       bound, and eager attention's additive lowest-value masks (T5 eager's decoder rejects at its softmax).
+       `gelu_tanh` has no Lean claim of its own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do
+       not name it. GroupNorm (a grouped
        `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit, unit-scaling constants or
        Lipschitz bound (its statistic couples positions).
        `lint`'s liveness cannot execute the GPT-2, both ViT and UNet traces (an explicit `[unchecked]` finding): their

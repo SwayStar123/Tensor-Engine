@@ -1,4 +1,10 @@
 # Done
+- **T5's learned score bias (2026-10-30).** A parameter table read at a fixed index table (nn.Embedding at
+  relative-position buckets, or a parameter over (query, key) pairs: the identity table) and added to attention
+  scores, eagerly or as SDPA's mask (filled with -inf or the dtype's lowest value where masked), is an indexed `bias`:
+  each score entry adds the row of its (query, key) pair, exactly a bias at the exponent level (a fixed-size table,
+  gradient summed over the pairs reading a row). Recognised by probing the read with three parameter values, never by
+  name; tied across layers it is one parameter. The corpus's T5 traces and derives.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

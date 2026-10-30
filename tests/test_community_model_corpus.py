@@ -249,9 +249,7 @@ CASES = (
     CorpusCase("hf_qwen3_moe", "transformers",
                _causal_lm("Qwen3MoeConfig", num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8),
                TOKEN_INPUT, {"tokens": "BT"}, ROUTER),
-    CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"},
-               "values: an embedding read at a fixed index table (e.g. relative-position buckets) is a learned "
-               "position bias; added to attention scores it needs a score-bias rule the engine does not have"),
+    CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"}, None),
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("diffusers_sd3_mmdit", "diffusers", _sd3_mmdit, MMDIT_INPUT,
                {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"},
