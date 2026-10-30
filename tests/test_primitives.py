@@ -53,7 +53,7 @@ def test_declared_claims_are_the_ones_the_module_reads(kind):
     primitive = primitives.PRIMITIVES[kind]
     module = sys.modules[type(primitive).__module__]
     held = {name for name, value in vars(module).items() if isinstance(value, Claim)}
-    own_rules = "rule_set" in vars(type(primitive))     # an inherited rule set's claims are its owner's
+    own_rules = vars(type(primitive)).get("rule_set") is not None      # an inherited rule set's claims are its owner's
     assert set(primitive.claims) == held | (set(primitive.rule_set.claims()) if own_rules else set())
     assert all(isinstance(getattr(claims, name), Claim) for name in primitive.claims)
 

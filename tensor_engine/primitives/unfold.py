@@ -15,6 +15,7 @@ class Unfold(Reshape):
     kind = "unfold"
     builders = ("unfold",)
     claims = ()
+    rule_set = None                    # its own identity rules below, not reshape's scatter
 
     @staticmethod
     def unfold(graph, x, dims, name, config):
