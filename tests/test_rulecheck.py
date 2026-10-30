@@ -50,6 +50,11 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual",
                   "spatial_pool", "spatial_transform", "position_reduce"}
 NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
+# Claims a modelled kind reads outside its exponent rules, which the model does not evaluate.
+NOT_EXPONENT_READS = {
+    "CENTRED_MEAN_SQUARE": "LayerNorm's first-step prediction (`Norm.predict` / `first_step`)",
+    "KEY_POSITION_NULL": "the softmax / contraction invariances (`Primitive.invariance`)",
+}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
@@ -181,7 +186,7 @@ def _modelled_claims() -> set[str]:
                 if c}
     old = set().union(*(claims_of(a) for name, a in activations.ACTIVATIONS.items() if name not in new_activations))
     new = set().union(*(claims_of(a) for name, a in activations.ACTIVATIONS.items() if name in new_activations))
-    return (used & primitives.CLAIMS_USED) - NOT_MODELLED_BRANCHES - (new - old)
+    return (used & primitives.CLAIMS_USED) - NOT_MODELLED_BRANCHES - set(NOT_EXPONENT_READS) - (new - old)
 
 
 def test_model_reads_the_claims_rules_py_reads():
