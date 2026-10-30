@@ -215,6 +215,18 @@ def _data_order(runs):
     return "PASS" if valid else "FAIL"
 
 
+def _parity(parity_rows, reference):
+    """Gate 2.2: the parity run's test loss below the GPT-2 reference, on the same number of test tokens."""
+    if len(parity_rows) != 1:
+        return "FAIL", f"; {len(parity_rows)} parity runs"
+    tests = [e for e in _log(parity_rows[0]) if e.get("kind") == "eval" and e.get("split") == "test"]
+    if not tests:
+        return "FAIL", "; the parity log has no test eval record"
+    if tests[-1]["tokens"] != reference["tokens"]:
+        return "FAIL", f"; parity evaluated {tests[-1]['tokens']} test tokens, the reference {reference['tokens']}"
+    return ("PASS" if analyze.measured_loss(parity_rows[0], "test_loss") < reference["test_loss"] else "FAIL"), ""
+
+
 def _stage2(runs, root):
     duplicate = len(runs) != len(
         {
@@ -361,15 +373,9 @@ def _stage2(runs, root):
         beta = "PASS"
     parity_rows = [row for row in runs if row.get("stage") == "parity"]
     reference = root / "gpt2_reference.json"
-    parity = "MISSING"
+    parity, parity_detail = "MISSING", ""
     if parity_rows and reference.exists():
-        ref = json.loads(reference.read_text())["test_loss"]
-        parity = (
-            "PASS"
-            if len(parity_rows) == 1
-            and analyze.measured_loss(parity_rows[0], "test_loss") < ref
-            else "FAIL"
-        )
+        parity, parity_detail = _parity(parity_rows, json.loads(reference.read_text()))
     landscape_keys = set(curves)
     required = []
     for arch in ("llama", "deepseek"):
@@ -416,7 +422,7 @@ def _stage2(runs, root):
             "range <= 0.75; |slope| <= 0.25; SP slope < 0",
             gate21,
         ),
-        ("2.2 parity", "parity test loss below GPT-2 reference", parity),
+        ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),
         ("2.3 transfer", "Engine within larger three-seed range", transfer),
         ("2.4 beta control", "control gap reported", beta),
         ("2.5 stability", "finite neighbour seeds and interior minima", stability),

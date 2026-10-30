@@ -141,9 +141,11 @@ def main():
         return 0
     widths = [int(value) for value in args.widths.split(",")]
     collected = {arm: {} for arm in ("sp", "mup", "engine")}
+    logit_change = {arm: {} for arm in collected}    # reported, not gated: rms(logits_t - logits_0) per width
     for arm in collected:
         for width in widths:
             samples = []
+            changes = []
             for seed in range(1, args.seeds + 1):
                 args.log2_lr = -8 if arm == "engine" else -10
                 cfg = _config(args, args.arch, arm, width, seed, widths)
@@ -154,17 +156,19 @@ def main():
                 tokens = torch.randint(
                     0, cfg.vocab, (8, cfg.seq), generator=generator, device=args.device
                 )
-                initial, _ = _measure(model, tokens)
+                initial, logits_0 = _measure(model, tokens)
                 for _ in range(args.steps):
                     optimizer.zero_grad(set_to_none=True)
                     _, logits = _measure(model, tokens)
                     F.cross_entropy(logits.flatten(0, 1), tokens.flatten()).backward()
                     optimizer.step()
-                final, _ = _measure(model, tokens)
+                final, logits_t = _measure(model, tokens)
+                changes.append(float((logits_t - logits_0).detach().square().mean().sqrt()))
                 samples.append(
                     {f"init_{key}": value for key, value in initial.items()}
                     | {f"trained_{key}": value for key, value in final.items()}
                 )
+            logit_change[arm][width] = float(np.mean(changes))
             collected[arm][width] = {
                 key: float(np.mean([sample[key] for sample in samples]))
                 for key in samples[0]
@@ -202,6 +206,12 @@ def main():
                 }
             )
             print(f"  {key}: slope={slope:+.4f} {'PASS' if meets else 'FAIL'}")
+    logit_slopes = {
+        arm: float(np.polyfit(x, np.log2([by_width[width] for width in widths]), 1)[0])
+        for arm, by_width in logit_change.items()
+    }
+    for arm, slope in logit_slopes.items():
+        print(f"{arm} rms(logits_t - logits_0): slope={slope:+.4f} (reported, not gated)")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
         json.dumps(
@@ -209,6 +219,10 @@ def main():
                 "arch": args.arch,
                 "widths": widths,
                 "criteria": criteria,
+                "logit_change": {
+                    arm: {"rms": {str(w): v for w, v in by_width.items()}, "slope": logit_slopes[arm]}
+                    for arm, by_width in logit_change.items()
+                },
                 "conformance_failures": failures,
                 "conformance_unmeasurable": unmeasurable,
                 "passed": not failed and not failures,

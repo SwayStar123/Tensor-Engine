@@ -7,6 +7,7 @@ import json
 import math
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import tarfile
@@ -27,10 +28,7 @@ RUN_HOURS = {("lora", 256): 0.4, ("lora", 512): 0.8, ("lora", 1024): 1.6,
              ("rank", "width"): 0.7, ("rank", "depth"): 0.7,
              ("frontier", 600): 0.5, ("frontier", 2000): 1.5,
              ("mhc", 600): 0.6, ("mhc", 2000): 1.8}
-# pack.sbatch runs 4 tasks concurrently (one per GPU), so an array element lasts as long as its longest task.
-# Tasks have no checkpoint and do not handle pack.sbatch's SIGUSR1 (10 min before the 12 h limit): it kills them,
-# so the estimates must stay far below the limit, and write_tasks refuses a task past this bound.
-MAX_TASK_HOURS = 11.0
+REQUEUE_CODE = 3    # pack.sbatch requeues an element whose tasks exit with it
 CIFAR_URL = "https://www.cs.toronto.edu/~kriz/cifar-10-python.tar.gz"
 CIFAR_MD5 = "c58f30108f718f92721af3b95e74349a"    # published with the archive
 CIFAR_FILES = (*(f"data_batch_{i}" for i in range(1, 6)), "test_batch", "batches.meta")
@@ -129,8 +127,8 @@ def _in_release_env(command: str) -> str:
 
 
 def release_python() -> str:
-    """The `release_python` array of env.sh as a shell command: tasks run on the host under pack.sbatch, so
-    the interpreter is the release venv's (inside the container when `RELEASE_CONTAINER` is set), never the
+    """The `release_python` array of env.sh as a shell command (python cannot read a bash array, so this mirrors
+    env.sh, from the same RELEASE_VENV / RELEASE_CONTAINER): tasks run on the host under pack.sbatch, never the
     generating shell's `python`."""
     python = f"{_require_env('RELEASE_VENV')}/bin/python"
     container = os.environ.get("RELEASE_CONTAINER")
@@ -146,9 +144,6 @@ def write_tasks(out_dir: Path, names: tuple[str, ...]) -> None:
         lines = [f"{python} -m experiments.p06_jupiter run {name} {task_id(i)}" for i in range(len(MATRIX[name]))]
         nodes = math.ceil(len(lines) / 4)
         estimate = sum(_run_hours(name, task) for task in MATRIX[name])
-        longest = max(_run_hours(name, task) for task in MATRIX[name])
-        if longest > MAX_TASK_HOURS:
-            raise ValueError(f"{name}: a task estimated at {longest} h exceeds {MAX_TASK_HOURS} h")
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"{path}: {len(lines)} tasks; estimated {estimate:.1f} GPU-hours (placeholder)")
         print(f"sbatch --account=$ACCOUNT --array=0-{nodes - 1} experiments/release/slurm/pack.sbatch {path} 4")
@@ -186,11 +181,24 @@ def run_task(name: str, identifier: str) -> int:
     # A killed task leaves a partial shard: the scripts append cell by cell and skip cells already in --out, so
     # the rerun resumes it, and only a clean exit plus a full validation writes the done marker.
     command = [sys.executable, "-m", f"experiments.{task.script}", *task.args, "--out", str(shard)]
-    result = subprocess.run(command, check=False)
-    if result.returncode == 0:
+    stopped = []
+
+    def stop(*_):    # pack.sbatch's SIGUSR1, ahead of the time limit
+        stopped.append(True)
+        child.terminate()
+
+    child = subprocess.Popen(command)
+    previous = signal.signal(signal.SIGUSR1, stop)
+    try:
+        if stopped:    # the signal arrived before the child existed
+            child.terminate()
+        code = child.wait()
+    finally:
+        signal.signal(signal.SIGUSR1, previous)
+    if code == 0:
         _validate_shard(name, task, _load(shard))
         done.touch()
-    return result.returncode
+    return REQUEUE_CODE if stopped and code != 0 else code
 
 
 def prefetch() -> int:
@@ -205,11 +213,14 @@ def prefetch() -> int:
     if not all((xc.data_root() / "cifar-10-batches-py" / name).is_file() for name in CIFAR_FILES):    # a partial extraction counts as absent
         xc.data_root().mkdir(parents=True, exist_ok=True)
         archive, _ = urllib.request.urlretrieve(CIFAR_URL)
-        digest = hashlib.md5(Path(archive).read_bytes()).hexdigest()
-        if digest != CIFAR_MD5:
-            raise RuntimeError(f"{CIFAR_URL} has md5 {digest}, expected {CIFAR_MD5}")
-        with tarfile.open(archive) as tar:
-            tar.extractall(xc.data_root(), filter="data")
+        try:
+            digest = hashlib.md5(Path(archive).read_bytes()).hexdigest()
+            if digest != CIFAR_MD5:
+                raise RuntimeError(f"{CIFAR_URL} has md5 {digest}, expected {CIFAR_MD5}")
+            with tarfile.open(archive) as tar:
+                tar.extractall(xc.data_root(), filter="data")
+        finally:
+            Path(archive).unlink()
     try:
         tinystories.path()
     except FileNotFoundError:
