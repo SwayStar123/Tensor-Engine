@@ -16,6 +16,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 21 | settle the open rule findings (P2 items 13–15); start now, rule changes after 19 |
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
 | 23 | JUPITER pipeline submit-ready (dry run, requeue, robustness); start now |
+| 24 | more optimizers in the calculus (Adafactor, LAMB/LARS, Muon variants, AdEMAMix, Adam-mini, MARS); start now |
+| 25 | close the open coefficient certificates (todo item 3); start now |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -47,8 +49,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 - **Claims about papers** must be checked against `docs/papers/`, never stated from memory.
 
 ## Rules for cloud leads (override CLAUDE.md "Agents")
-- **Claude models only; there is no Codex.** You and your Claude subagents write the code, so ignore CLAUDE.md's Codex
-  instructions.
+- **Models.** You and your Claude subagents write the code.
   - Sonnet for checkable work: implementation against tests, measurement, review.
   - Opus for judgement calls and theory.
   - Name the model on every subagent call.
