@@ -1,13 +1,13 @@
 # Done
 - **Test suite speed and memory (2026-10-30).** Under `pytest -n 4 --dist loadfile` on 4 cores / 15 GB the full suite
-  finishes in ~56 min (before: it never finished: a 7.6 GB rulecheck worker was OOM-killed and xdist hung). Each xdist
-  worker uses its share of the cores for intra-op threads (all workers on all cores had made single tests 30x slower);
-  the frontier-replica and pre-registered-propagation tests are split by derivation over files (`SHARDS`, so every
-  case runs in one file); repeated identical derivations share one build through `tests/sharing.copied` (a deep copy
-  per consumer); large Gaussian draws are blocked (bit-identical); the rulecheck corpus holds one copy at a time
-  (7.6 -> 3.6 GB); workers' `lake build`s take turns (they had raced on an object file). `SLOW` is re-measured, also
-  without the slow tests (a cached derivation is paid by whichever test asks first): the fast tier takes ~10 min. No
-  assertion, input or test id changed except the moved files' names.
+  (without Lean) finishes in ~56 min; before, it never finished (a 7.6 GB rulecheck worker was OOM-killed and xdist
+  hung). Each xdist worker's intra-op threads default to its share of the cores (before, torch ran one thread in every
+  worker only because one test module set it at import, and BLAS used every core); the frontier-replica and
+  pre-registered-propagation tests are split over files by a shard table; repeated identical derivations share one
+  build through `tests/cached.copied` (a deep copy per consumer); large Gaussian draws are blocked (bit-identical); the
+  rulecheck corpus holds one copy at a time (7.6 -> 3.6 GB); `lake build`s take an OS file lock (workers had raced on
+  an object file). `SLOW` is re-measured, also without the slow tests (a cached derivation is paid by whichever test
+  asks first): the fast tier takes ~10 min. No assertion weakened and no test id changed except the moved files'.
 
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.

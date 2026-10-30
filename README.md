@@ -400,19 +400,20 @@ python -m experiments.coord_check --axis depth
 ### Running the tests
 
 ```bash
-python -m pytest -n auto --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change
-python -m pytest -n auto --dist loadfile --basetemp=<dir>                              # full suite: the merge gate
-python -m pytest                                                                       # serial
-python -m pytest -m "not lean"                                                         # without the Lean toolchain
-python -m pytest -m "not reference"                                                    # no prodigyopt / references/
+python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change
+python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: the merge gate
+python -m pytest                                                                    # serial
+python -m pytest -m "not lean"                                                      # without the Lean toolchain
+python -m pytest -m "not reference"                                                 # no prodigyopt / references/
 ```
 
-On 4 cores and 15 GB the fast tier takes ~10 min and the full suite ~1 h (Lean tests ~15 min more); no test needs
-more than ~3.6 GB. `--dist loadfile` runs each file on one worker, so module fixtures are computed once per file; it
-needs pytest-xdist (in the `dev` extra), and each worker's intra-op threads get its share of the cores
-(`tests/conftest.py`). `--basetemp` avoids a stale per-user temp directory. The markers only select tests; an
-unmarked run executes everything (`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more than about
-10 s, `reference` compares with a reference implementation.
+On 4 cores and 15 GB the fast tier takes ~10 min and the full suite ~1 h without the Lean tests (they add ~15 min of
+4 workers). A worker peaks at ~3.6 GB, so give each worker about 4 GB of memory. `--dist loadfile` runs each file on
+one worker, so module fixtures are computed once per file; it needs pytest-xdist (in the `dev` extra). Each worker's
+intra-op threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a
+stale per-user temp directory. The markers only select tests; an unmarked run executes everything
+(`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more than about 10 s, `reference` compares with a
+reference implementation.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
 tests run when `lake` is on PATH and are skipped otherwise. After editing a claim, run
