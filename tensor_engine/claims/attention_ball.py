@@ -14,9 +14,11 @@ LEAN_IMPORTS = (
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _LAW = (
-    "`attention_init_law`: q, k_j ~ N(0,s^2 I_d) and a ~ N(0,sigma^2 I_K), all independent; for W_v, "
-    "u ~ N(0,sigma_u^2 I_d). Exact only conditional on orthonormal token inputs with independent Gaussian "
-    "projection rows; a_j=<dO_h,v_j> being independent Gaussian is a width-limit reading."
+    "`attention_init_law`: q, k_j ~ N(0,s^2 I_d) and the probability cotangent dP = sigma g with g ~ N(0, I_K), all "
+    "independent; for W_v, u ~ N(0,sigma_u^2 I_d). q, k_j: exact only conditional on orthonormal token inputs with "
+    "independent Gaussian projection rows. dP_j = <u, v_j>: iid Gaussian over keys conditional on u when the values "
+    "at distinct keys are iid Gaussian and independent of the query and key projections, with u independent of "
+    "W_q, W_k assumed (`gradient_independence`)."
 )
 
 ATTENTION_VALUE_BACKWARD_ENERGY = Claim(
@@ -454,27 +456,16 @@ CONDITIONAL_EVENT_SMALL_BALL = Claim(
 
 ATTENTION_QUERY_BACKWARD_ENERGY = Claim(
     name="attention_query_backward_energy",
-    used_by="P0.3 W_q's first-step update at init (the gradient at the W_q output, delta^q); not yet read by the "
-            "coefficient certificates",
+    used_by="groundwork, not read by any certificate: P0.3 W_q first-step update at init (delta^q at the W_q output)",
     statement=(
-        "Lower bound on the energy of the executed query-side backward of one causal attention row at init. The "
-        "query is the last of K+1 keys (all visible); q-norm and k-norm are RMS norms with scalar gains gq, gk and "
-        "eps_norm >= 0; z = contract(f; q_hat, k_hat); the probability cotangent is dP; dz = causalSoftmaxBackRow(z, dP); "
-        "y = contractBackA(f; dz, k_hat); delta = rmsnormGainVjp(eps_norm, gq; y, q). Explicit product law: "
-        "q ~ N(0, vq I_d), k_j iid N(0, vk I_d), dP = sigma g with g iid N(0,1), all independent. Then E|delta|^2 "
-        "(a lintegral: it may be infinite) >= gq^2 sigma^2 f^2 (exp(-2|f| d |gq| |gk|)/(K+1))^2 K (d-1) mk/(vq+eps_norm), "
-        "mk = (1/d) sum_c E k_hat_c^2 (= gk^2 at eps_norm = 0, `gaussian_rms_direction_moment`). Steps (all over the "
-        "executed ops): the VJP keeps the q-tangent part, |delta|^2 >= gq^2 |P_q^perp y|^2/(ms(q)+eps_norm); P_q^perp y "
-        "is linear in g with matrix sigma f J_p P_q^perp k_hat (the softmax backward is self-adjoint); the softmax floor "
-        "exp(-2B)/(K+1) with B = |f| d |gq| |gk| (deterministic score bound); after the norm and the projection, distinct "
-        "keys are uncorrelated (sign flip), so the expected spread is exactly K E|P_q^perp k_hat|^2 = K (d-1 [q != 0]) mk "
-        "(isotropy); E[1/(ms(q)+eps_norm)] >= 1/(vq+eps_norm) (Jensen). Positive for K >= 1, d >= 2, vk > 0 and nonzero "
-        "gains, f, sigma; K = 0 and d = 1 are the zero witnesses `attention_single_key_zero`, "
-        "`attention_one_dim_norm_vjp_zero`. Weakness: the deterministic softmax floor makes the bound decay like "
-        "exp(-4 sqrt(d) gq gk) at the executed f = 1/sqrt(d) (very loose at large head_dim; the true value has no such "
-        "factor). Joint-law assumption (not proved): dP_j = <u, v_j> is iid N(0, sigma^2) over keys and independent of "
-        "(q, k): exact given u when the values at distinct keys are iid N(0, s_v^2 I) and independent of the query and "
-        "key projections (sigma^2 = s_v^2 |u|^2), with u independent of W_q, W_k (`gradient_independence`). " + _LAW
+        "One causal query row at the last of K+1 keys (all visible), over the executed ops: q_hat, k_hat = "
+        "rmsnormGain(eps_norm >= 0, scalar gains gq, gk), z = contract(f; q_hat, k_hat), dz = "
+        "causalSoftmaxBackRow(z, dP), y = contractBackA(f; dz, k_hat), delta = rmsnormGainVjp(eps_norm, gq; y, q). "
+        "Under the explicit product law q ~ N(0, vq I_d), k_j iid N(0, vk I_d), dP = sigma g: E|delta|^2 (a "
+        "lintegral) >= gq^2 sigma^2 f^2 (exp(-2|f| d |gq| |gk|)/(K+1))^2 K (d-1) mk/(vq+eps_norm), mk = "
+        "(1/d) sum_c E k_hat_c^2 (= gk^2 at eps_norm = 0). Positive for K >= 1, d >= 2 (K = 0, d = 1: the zero "
+        "witnesses). Weakness: the deterministic softmax floor decays like exp(-4 sqrt(d) gq gk) at f = 1/sqrt(d). "
+        + _LAW
     ),
     terms=(),
     lean_identity="""
@@ -498,17 +489,11 @@ ATTENTION_QUERY_BACKWARD_ENERGY = Claim(
 
 ATTENTION_QUERY_BACKWARD_ABS = Claim(
     name="attention_query_backward_abs",
-    used_by="P0.3 W_q's Adam first step (E|delta^q|); not yet read by the coefficient certificates",
+    used_by="groundwork, not read by any certificate: P0.3 W_q Adam first step (E|delta^q|)",
     statement=(
-        "Mean-absolute companion of `attention_query_backward_energy`, same executed chain and explicit product law: "
-        "E sum_c |delta_c| (a lintegral) >= (3/32) |gq| |sigma f| m K (d-1) mk / (sqrt((K+1) d gk^2) sqrt(vq+eps_norm)), "
-        "m = exp(-2|f| d |gq| |gk|)/(K+1). Steps: sum_c |delta_c| >= |delta| >= |gq| |P_q^perp y|/sqrt(ms(q)+eps_norm); "
-        "given (q, k), |P_q^perp y| = |M g| with M = sigma f J_p P_q^perp k_hat, and E|Mg| >= (3/32)|M|_F "
-        "(`gaussian_matrix_small_ball` at theta = 1/4); |M|_F >= |sigma f| m sqrt(S), sqrt(S) >= S/sqrt((K+1) d gk^2) "
-        "(S <= (K+1) d gk^2); E_k S >= K (d-1) mk; E[1/sqrt(ms(q)+eps_norm)] >= 1/sqrt(vq+eps_norm) (Jensen). The "
-        "per-coordinate mean E|delta_c| is this over d (exchangeable coordinates); the bound sum_c |delta_c| >= |delta| "
-        "loses up to sqrt(d) against the Gaussian ideal. Same weakness (deterministic softmax floor) and joint-law "
-        "assumption as `attention_query_backward_energy`. " + _LAW
+        "Same chain and law as `attention_query_backward_energy`: E sum_c |delta_c| (a lintegral) >= (3/32) |gq| "
+        "|sigma f| (exp(-2|f| d |gq| |gk|)/(K+1)) K (d-1) mk / (sqrt((K+1) d gk^2) sqrt(vq+eps_norm)). It bounds the "
+        "sum over the d coordinates, not a per-coordinate mean. Same weakness. " + _LAW
     ),
     terms=(),
     lean_identity="""
@@ -533,15 +518,11 @@ ATTENTION_QUERY_BACKWARD_ABS = Claim(
 
 ATTENTION_QUERY_BACKWARD_ENERGY_UPPER = Claim(
     name="attention_query_backward_energy_upper",
-    used_by="P0.3 W_q's Adam first step (the upper bound on ms(delta^q)); not yet read by the coefficient certificates",
+    used_by="groundwork, not read by any certificate: P0.3 W_q (upper bound on E|delta^q|^2)",
     statement=(
-        "Upper companion of `attention_query_backward_energy`, same executed chain and product law, d >= 3: "
-        "E|delta|^2 <= gq^2 sigma^2 f^2 (K+1) d gk^2 d/(vq (d-2)). Steps: |rmsnormVjp(u)|^2 <= |u|^2/(ms(q)+eps_norm) "
-        "for every u; y is linear in g with matrix sigma f J_p k_hat, and sum_l (J_p v)_l^2 <= sum_l v_l^2 (weights <= 1), "
-        "so E_g|y|^2 <= sigma^2 f^2 (K+1) d gk^2; 1/(ms(q)+eps_norm) <= d/|q|^2 and E[1/|q|^2] = 1/(vq (d-2)) (Laplace "
-        "transform: 1/s = int_0^inf exp(-ts) dt, the Gaussian factor (1+2 vq t)^(-1/2) per coordinate). d >= 3 is "
-        "needed when eps_norm can be 0: E[1/|q|^2] is infinite for d <= 2. The (K+1) factor is loose (the true value "
-        "has sum_l p_l |k_hat_l|^2 <= d gk^2). " + _LAW
+        "Same chain and law as `attention_query_backward_energy`, d >= 3: E|delta|^2 <= gq^2 sigma^2 f^2 "
+        "(K+1) d gk^2 d/(vq (d-2)). d >= 3 is needed when eps_norm can be 0 (E[1/|q|^2] is infinite for d <= 2); the "
+        "(K+1) factor is loose. " + _LAW
     ),
     terms=(),
     lean_identity="""
