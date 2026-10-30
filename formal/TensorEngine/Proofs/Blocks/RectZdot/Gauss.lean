@@ -1,8 +1,10 @@
 /- Gaussian-row calculus for the rectangular Ż: the coordinates `rd ξ e` are orthonormal (`integral_rd_mul_rd`,
    `integral_lin_mul_lin`), E[ξ_e F] = 0 when F does not depend on coordinate e, and E[⟨δ, ξ⟩ F] = 0 when F is
    invariant along δ (the reflection ξ ↦ ξ - 2 (⟨δ, ξ⟩ / ‖δ‖²) δ preserves N(0, I)). -/
-import TensorEngine.Proofs.Blocks.RectZdot.Defs
 import TensorEngine.Proofs.Blocks.GaussRows
+import TensorEngine.Proofs.Blocks.PL
+import TensorEngine.Proofs.Blocks.RectZdot.Defs
+import TensorEngine.Proofs.Programs.General.X.MlpStep
 
 open MeasureTheory ProbabilityTheory Matrix
 

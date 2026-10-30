@@ -1,7 +1,7 @@
 /- Transfer from exact class sizes d_c m to class sizes n_c = d_c m + o(m) (`class_ray_transfer`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.RayExact
-import TensorEngine.Proofs.Programs.Stability.Program
 import TensorEngine.Proofs.Programs.Stability.Inputs
+import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
