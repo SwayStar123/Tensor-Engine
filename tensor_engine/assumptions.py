@@ -473,7 +473,8 @@ class Assumptions:
         coherently (copies), the rest as a CLT sum (copies / 2). At init the copies are independent and mean zero
         (``gradient_scale`` init). None (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
     sinkhorn_defect_decay: declared growth of the Sinkhorn iteration count: the copied-stream column-sum defect
-        eps C rho^(K-1) is at most c eps prod N_axis^(-gamma_axis), a Mono of the gammas > 0 (`Sinkhorn.copy_backward`).
+        eps C rho^(K-1), C with any matrix-size factor, is at most c eps prod N_axis^(-gamma_axis), a Mono of the
+        gammas > 0 (`Sinkhorn.copy_backward`).
         Default: fixed K, the defect keeps the gradient's scale. A stated modelling choice, not derived; each axis
         must be a scaling axis of the graph and the graph must have a Sinkhorn with eps > 0 (else `resolve_assumptions`
         raises). On the reachable fixed-size path only whether it is declared matters (the centered part dominates the
