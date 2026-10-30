@@ -358,23 +358,40 @@ def test_a_depth_tied_stream_carries_the_tied_weights_parity():
         assert str(error.value) == message
 
 
+def _readout(tied):
+    """A stream read out by W_r to a fixed size k and written back through its transpose."""
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, k = g.dim("vocab"), g.dim("d", width=1), g.dim("k")
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    z = g.act(g.linear(h, k, "W_r"), "tanh", name="z")
+    g.loss(g.linear(g.norm(g.residual(h, g.linear(z, d, "W_w", shared="W_r"), "res"), "ln_f"), vocab, "head"))
+    if tied:
+        g.tie_depth("W_r")
+    return g
+
+
+def test_a_fixed_side_matrix_after_its_transpose_carries_what_was_fed_to_it():
+    """W_r^T tanh(W_r h) is correlated with h at O(k / n)^1/2 (13% in z's, 6% in res's moment at n = 1024, k = 8):
+    the write reads the stream's sources, the residual pair is correlated and its constants reject."""
+    g = _readout(False)
+    (found,) = correlated_operands(g)[0]
+    assert str(found) == _correlated("res", "residual", "stream", "W_w", "W_e") and not found.uncorrelated
+    derivation = derive_for(g, ADAM)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape({"vocab": 32, "d": 64, "k": 8}, {"width": 1.0, "depth": 1.0}, {"stream": 4}))
+    with pytest.raises(NotImplementedError) as error:
+        model.predicted_rms(2)
+    assert str(error.value) == str(found) + ": its init moment has no rule for correlated operands"
+
+
 def test_a_tied_readout_of_the_stream_written_back_through_its_transpose_is_coherent():
     """The stream holds the tied W_r's transpose writes, so W_r's sum over it is coherent (LLN): z is Theta(1)."""
     from tensor_engine.exponents import Mono
-    from tensor_engine.graph import Graph
-
-    def readout(tied):
-        g = Graph()
-        vocab, d, k = g.dim("vocab"), g.dim("d", width=1), g.dim("k")
-        h = g.stream(g.linear(g.input("tokens", vocab), d, "W_e"), "stream", depth=Mono.of(depth=1))
-        z = g.act(g.linear(h, k, "W_r"), "tanh", name="z")
-        g.loss(g.linear(g.norm(g.residual(h, g.linear(z, d, "W_w", shared="W_r"), "res"), "ln_f"), vocab, "head"))
-        if tied:
-            g.tie_depth("W_r")
-        return g
-    coherence = {tied: {c.op: c.coherent for c in provenance.init_coherence(readout(tied))} for tied in (False, True)}
+    coherence = {tied: {c.op: c.coherent for c in provenance.init_coherence(_readout(tied))} for tied in (False, True)}
     assert coherence == {False: {"W_r": False, "head": False}, True: {"W_r": True, "head": False}}
-    assert derive_for(readout(True), ADAM).forward["z"] == Mono()
+    assert derive_for(_readout(True), ADAM).forward["z"] == Mono()
 
 
 def test_a_weight_shared_with_an_op_outside_the_block_is_one_source_across_layers():
