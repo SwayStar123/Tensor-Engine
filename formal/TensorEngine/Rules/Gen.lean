@@ -177,19 +177,19 @@ def routeDValues : Expr :=
 
 /-- `primitives.shortconv.FORWARD` -/
 def shortconvForward : Expr :=
-  (.seq (.var .kernelSize) (.ite (.not (.absent (.var .sigma))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 1 none) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 0 none)))
+  (.ite (.not (.absent (.var .sigma))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 1 none) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 0 none))
 
 /-- `primitives.shortconv.INIT_ON_CHANGE` -/
 def shortconvInitOnChange : Expr :=
-  (.cat (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.var .kernelSize) (.cons "x" (.change 0) .nil))) false) 1 none) (.ite (.not (.absent (.var .share))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.var .kernelSize) (.cons "x" (.sum (.change 0) (.var .share)) .nil))) false) 0 none) .none))
+  (.cat (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.ref "taps") (.cons "x" (.change 0) .nil))) false) 1 none) (.ite (.not (.absent (.var .share))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.ref "taps") (.cons "x" (.sum (.change 0) (.var .share)) .nil))) false) 0 none) .none))
 
 /-- `primitives.shortconv.DELTA` -/
 def shortconvDelta : Expr :=
-  (.seq (.var .kernelSize) (.cat (.cat (.ite (.not (.absent (.var .mu))) (.ite (.strIn (.var .activationAlignment) ["aligned"]) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .mu) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 0 none) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .mu) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 1 none)) .none) (.ite (.and (.not (.absent (.change 0))) (.not (.absent (.var .sigma)))) shortconvInitOnChange .none)) (.ite (.and (.not (.absent (.change 0))) (.not (.absent (.var .grown)))) (.ite (.strIn (.var .activationAlignment) ["aligned"]) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.var .kernelSize) (.cons "x" (.change 0) .nil))) false) 0 none) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.var .kernelSize) (.cons "x" (.change 0) .nil))) false) 1 none)) .none)))
+  (.letE "taps" (.var .kernelSize) (.cat (.cat (.ite (.not (.absent (.var .mu))) (.ite (.strIn (.var .activationAlignment) ["aligned"]) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .mu) (.cons "taps" (.ref "taps") (.cons "x" (.input 0) .nil))) false) 0 none) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .mu) (.cons "taps" (.ref "taps") (.cons "x" (.input 0) .nil))) false) 1 none)) .none) (.ite (.and (.not (.absent (.change 0))) (.not (.absent (.var .sigma)))) shortconvInitOnChange .none)) (.ite (.and (.not (.absent (.change 0))) (.not (.absent (.var .grown)))) (.ite (.strIn (.var .activationAlignment) ["aligned"]) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.ref "taps") (.cons "x" (.change 0) .nil))) false) 0 none) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.ref "taps") (.cons "x" (.change 0) .nil))) false) 1 none)) .none)))
 
 /-- `primitives.shortconv.BACKWARD` -/
 def shortconvBackward : Expr :=
-  (.seq (.var .kernelSize) (.cat (.ite (.not (.absent (.var .sigma))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.var .kernelSize) (.cons "x" (.var .grad) .nil))) false) 1 none) .none) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.var .kernelSize) (.cons "x" (.var .grad) .nil))) false) 0 none) .none)))
+  (.letE "taps" (.var .kernelSize) (.cat (.ite (.not (.absent (.var .sigma))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.ref "taps") (.cons "x" (.var .grad) .nil))) false) 1 none) .none) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.ref "taps") (.cons "x" (.var .grad) .nil))) false) 0 none) .none)))
 
 /-- `primitives.softmax.VISIBLE` -/
 def softmaxVisible : Expr :=

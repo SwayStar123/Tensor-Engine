@@ -20,7 +20,7 @@ from ..assumptions import Stated
 from ..capture import averaged
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
-from ..rulelang import DX, G, NOTHING, X, Acting, And, Cat, Do, Expr, If, Str, Sum, Term, Var, claim, present_, str_eq
+from ..rulelang import DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, Ref, Str, Sum, Term, Var, claim, present_, str_eq
 from . import linear
 from .base import Primitive, weight_std
 
@@ -30,12 +30,13 @@ TAP_INDEPENDENCE = Stated(
     "taps are drawn independently of the data and of earlier layers), and the gradient-independence approximation "
     "for the output gradients its backward sums (computed from a forward pass that used the taps)")
 
-SIGMA, MU, GROWN, TAPS, SHARE = Var("sigma"), Var("mu"), Var("grown"), Var("kernel_size"), Var("share")
+SIGMA, GROWN = linear.SIGMA, linear.GROWN
+MU, TAPS, SHARE = Var("mu"), Var("kernel_size"), Var("share")
 
 
-def window(sigma: Expr, x: Expr, term: int) -> Expr:
-    """claims.SHORTCONV_WINDOW's coherent (0) or CLT (1) term."""
-    return Term(claim("SHORTCONV_WINDOW", sigma=sigma, taps=TAPS, x=x), term)
+def window(sigma: Expr, x: Expr, term: int, taps: Expr = Ref("taps")) -> Expr:
+    """claims.SHORTCONV_WINDOW's coherent (0) or CLT (1) term, for the tap count bound by `with_taps`."""
+    return Term(claim("SHORTCONV_WINDOW", sigma=sigma, taps=taps, x=x), term)
 
 
 def aligned_window(sigma: Expr, x: Expr) -> Expr:
@@ -43,24 +44,25 @@ def aligned_window(sigma: Expr, x: Expr) -> Expr:
     return If(str_eq(Str("activation_alignment"), "aligned"), window(sigma, x, 0), window(sigma, x, 1))
 
 
-def with_kernel(rule: Expr) -> Expr:
-    """``rule``, which needs the op's kernel (a rule that reads no tap count must still fail on an op without one)."""
-    return Do(TAPS, rule)
+def with_taps(rule: Expr) -> Expr:
+    """``rule`` with the tap count bound once (an op without a kernel fails in every rule)."""
+    return Let("taps", TAPS, rule)
 
 
 # zero init: the grown taps are built from past windows, aligned with the current one; random taps: CLT
-FORWARD = with_kernel(If(present_(SIGMA), window(SIGMA, X, 1), window(GROWN, X, 0)))
+FORWARD = If(present_(SIGMA), window(SIGMA, X, 1, TAPS), window(GROWN, X, 0, TAPS))
 # random taps on a change of the window: the CLT term for the part independent of the taps, and for the part built by
 # backprop through them (`Propagation`, relative size ``share``) Cauchy-Schwarz, as a matrix by its operator norm
 INIT_ON_CHANGE = Cat(window(SIGMA, DX, 1), If(present_(SHARE), window(SIGMA, Sum(DX, SHARE), 0), NOTHING))
-DELTA = with_kernel(Acting(
+DELTA = with_taps(Acting(
     Cat(If(present_(MU), aligned_window(MU, X), NOTHING),                           # the taps' update on the window
         If(And(present_(DX), present_(SIGMA)), INIT_ON_CHANGE, NOTHING),
         If(And(present_(DX), present_(GROWN)), aligned_window(GROWN, DX), NOTHING)),
     init=(1,), grown=(2,), decorrelates=True))
-# the transposed convolution with the random taps: CLT (tap independence)
-BACKWARD = with_kernel(Cat(If(present_(SIGMA), window(SIGMA, G, 1), NOTHING),
-                           If(linear.GROWN_ACTS, window(GROWN, G, 0), NOTHING)))
+# the transposed convolution with the random taps: CLT (tap independence); `linear.GROWN_ACTS` (a grown part acts on
+# the gradient in training or when it is the only part) is shared by linear, grouped and this rule
+BACKWARD = with_taps(Cat(If(present_(SIGMA), window(SIGMA, G, 1), NOTHING),
+                         If(linear.GROWN_ACTS, window(GROWN, G, 0), NOTHING)))
 
 
 class ShortConv(Primitive):

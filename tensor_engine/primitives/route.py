@@ -72,7 +72,8 @@ BALANCED_EXPOSURE = Stated(
     "raise that count. Unbalanced routing gives members different exposures (each its own lr / eps requirement), not "
     "modelled.")
 
-VALUES, MEMBERS, TOP = Input(1), Var("input_size"), Need(Attr("top"), "attrs[top]")
+VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
+MEMBERS = Var("input_size")         # inputs[0] has the one dim `over` (checked in `Graph.route`)
 NORMALIZE = Flag("normalize")
 # S, the sum of the selected scores (claims.ROUTE_NORMALIZER); a normalised weight is s_e / S, else the score itself
 NORMALIZER = claim("ROUTE_NORMALIZER", top=TOP, score=X)
