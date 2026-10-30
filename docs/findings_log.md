@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — CompleteP's squared ReLU and hand-written SwiGLUs are correlated products: exponents right, constants were wrong
+
+The lineage sweep (task 28) finds ops whose rules read operands as independent although they share a source entry.
+Found in shipped graphs: the CompleteP zoo graph's ReLU² (`mul(u, u)`), the frontier replicas' hand-written
+`h * sigmoid(h)` and Kimi K3's `tanh(a) * sigmoid(a)`, DeepSeek V4's K = V attention, mHC's copied streams and
+stream-reading branches, and depth-tied stacks. A product's or non-cancelling sum's exponent does not depend on the
+correlation, so their exponents stand (stated); their constants did not: `Mul.predict` gives RMS(u)² = 0.5 for ReLU of a
+unit Gaussian where √E[relu⁴] = √1.5 (×2.45); a depth-tied residual stack at L = 16 measures 10.3 against a predicted
+3.0; a tied q/k score over head_dim 4 measures 3.0 against 1.0. These constants now reject. Two exponents were wrong
+too, and now derive or refuse: packed q/k (one matrix's distinct rows) is a CLT score (n^-½, measured slope -0.42),
+not coherent; an average over a growing count of entries from one source (keys = values over a growing length, tied
+AttnRes reads over depth) keeps Θ(1) where the rule gave count^-½ (refused).
+
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
 All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence

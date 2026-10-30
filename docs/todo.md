@@ -681,10 +681,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`tests/propagation_cases.py`), stateful buffer mutation (`tests/test_frontend.py`).
        Derive covariance constants for correlated permutations and table multipliers.
        Fixed-table (`table_value`) moment, first-step and TP statistics reject
-       explicitly; `buffer` scale statistics ignore the table values (open). Products and sums of operands sharing a
-       source (correlated permutations, residual branches) are silently treated as independent, with no rejection;
-       a lineage-overlap detector that rejects them is the small next step. Exact treatment needs stochastic source
-       correlations, position-dependent variance and nonmatching coordinate maps.
+       explicitly; `buffer` scale statistics ignore the table values (open). Operands an op reads as independent
+       (`Primitive.dependence`) but that share a source entry are found on every graph (`provenance.correlated_operands`,
+       one parity / lineage sweep); their exponents rest on the stated non-cancellation, every constant read from their
+       independence (init moments, unit scaling, first step) rejects, and an average of dependent entries over a growing
+       count is refused. Open: covariance rules for correlated operands (ReLU² as `u * u`, `h * sigmoid(h)` GLUs, K = V
+       attention, coherent contractions), the update part's lineage (first-step operands built from updates), exact
+       cancellation (`proj(h) - proj(h)` makes the non-cancellation assumption false, undetected), and unit scaling of
+       tied embeddings (refused: the head's own-row term adds d/V to its mean square, about 25% at d = 8192, V = 32k;
+       needs an own-component constant rule). Exact treatment needs stochastic source correlations, position-dependent
+       variance and nonmatching coordinate maps.
        Remove opt-outs after exact execution is supported.
        Open rejections of norms over executed axes: their TP limit (physical-axis l2, BatchNorm), the init prediction
        and first-step coefficients of BatchNorm (rms / layer over executed axes), the TP limit of a clamped l2 whose

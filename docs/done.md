@@ -1,4 +1,14 @@
 # Done
+- **No silent failures on the library path (task 28, 2026-10-30).** Correlated operands: each primitive declares what
+  its init rules read as independent (`Primitive.dependence`); `provenance.correlated_operands` finds the pairs that share
+  a source entry (graph inputs and random-matrix uses, per coordinate, across depth-tied layers and Wᵀ terms); constants
+  on them reject, exponents rest on a stated non-cancellation, growing averages of dependent entries are refused.
+  Frontend: refuses op options it cannot represent (div `rounding_mode`, computed norm gains, tensor repeats, a fixed
+  projection of a learned value, non-float casts, parametrized modules, unknown layout letters, stacks with other than
+  one block, nested stacks); a block's uses of raw inputs are per layer; the `multiplier` marker needs no `fx.wrap`.
+  Setup refuses a model not built at its scale (per dim, floor or ceil), `param_groups` requires `base_eps` where a rule
+  scales eps and states `weight_decay` 0 when none is given, `export_rules` carries the diagnostics (schema 13). The
+  `F.linear(x, W.t())` and multi-block transposed-load entries were not bugs (pinned by tests).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
