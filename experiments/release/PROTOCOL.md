@@ -226,7 +226,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference | on failure |
 |---|---|---|---|
-| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models. Engine and μP: the per-width-doubling log₂ slope of the RMS of every block output, the final residual and the logits lies within ±0.15. SP after 10 steps: the logits' slope is ≥ +0.3. The engine arm also passes `validate.module_conformance` at tolerance 0.4 where the engine can measure the model; a model it cannot measure is reported with the reason, not gated (change log 2026-10-23). | width-independent RMS (Engine, μP); TP5's prediction that SP Adam updates grow with width (SP) | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
+| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models. Engine and μP: the per-width-doubling log₂ slope of the RMS of every block output, the final residual and the logits lies within ±0.15. SP after 10 steps: the logits' slope is ≥ +0.3. The engine arm also passes `validate.module_conformance` at tolerance 0.4 on both models (widths 128 / 256 / 512, depth 2 / 4 / 8 blocks, experts 4 / 8 / 16; a model it cannot measure fails; change log 2026-10-30). | width-independent RMS (Engine, μP); TP5's prediction that SP Adam updates grow with width (SP) | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
 | 1a.2 tiny landscape | both models, widths 128 / 256 / 512, depth 2 (Llama 4), 7 lrs, all arms, 2000 steps × B 64 on FineWeb-Edu; `analyze.py` produces every plot and gate table | — (a dry run of the analysis; the numbers are not a claim) | fix the pipeline |
 | 1a.3 GPU resume | on one GPU, deterministic mode: STOP after step 30 and resume gives bit-identical records to the uninterrupted 60-step run (both models); in non-deterministic bf16 mode, the per-step losses agree within 1e-3 relative | the uninterrupted run | fix checkpoint / RNG / data position |
 
@@ -310,3 +310,9 @@ array element when any trainer exits with the checkpoint code.
   measure the model. On both release models it raises today: Llama's fused SDPA internals are unobservable, and
   DeepSeek fails with "delta keymask: non-finite or negative RMS". That is reported to the engine (P0.10) and
   recorded in the coord JSON. The RMS-slope criteria are unchanged.
+- 2026-10-30, before any stage ran: gate 1a.1's `module_conformance` part applies to both models again. Both now
+  measure every quantity: fused SDPA internals run on a reference path proved equal to the fused op; DeepSeek's
+  keymask NaN (`-inf - -inf` in the module delta) was fixed in #27; depth is measured from 2 blocks, since a one-block
+  stack has nothing upstream of its first block (Llama's attention-norm delta slope was +1.54 from that alone). An
+  unmeasurable model now fails the gate. CPU result before any GPU run: Llama passes; DeepSeek fails (findings
+  2026-10-30, "Release-model conformance").

@@ -152,13 +152,12 @@ def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
         return checks
 
     monkeypatch.setattr(coord, "engine_conformance", conformance)
-    failures, unmeasurable = coord.conformance_failures(_coord_args(), [128, 256, 512])
+    failures = coord.conformance_failures(_coord_args(), [128, 256, 512])
     assert len(failures) == 1 and failures[0].startswith("width: ") and "off" in failures[0]
-    assert unmeasurable is None
     assert seen["arm"] == "engine"
 
 
-def test_coord_reports_unmeasurable_conformance_without_gating_it(tmp_path, monkeypatch):
+def test_coord_gates_unmeasurable_conformance(tmp_path, monkeypatch):
     def unmeasurable(cfg, **options):
         raise ValueError("delta keymask: non-finite or negative RMS")
 
@@ -168,7 +167,6 @@ def test_coord_reports_unmeasurable_conformance_without_gating_it(tmp_path, monk
     monkeypatch.setattr("sys.argv", ["coord", *args])
     code = coord.main()
     result = json.loads(out.read_text())
-    assert result["conformance_failures"] == []
-    assert result["conformance_unmeasurable"] == "ValueError: delta keymask: non-finite or negative RMS"
-    assert result["passed"] is all(item["passed"] for item in result["criteria"])
-    assert code == int(not result["passed"])
+    assert result["conformance_failures"] == ["unmeasurable: ValueError: delta keymask: non-finite or negative RMS"]
+    assert result["passed"] is False
+    assert code == 1

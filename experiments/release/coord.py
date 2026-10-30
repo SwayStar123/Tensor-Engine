@@ -78,22 +78,21 @@ def _config(args, arch, arm, width, seed, widths):
 
 
 def conformance_failures(args, widths):
-    """(engine-arm checks missing the measured slope by more than TOLERANCE, the reason the engine could not measure
-    the model or None); PROTOCOL 1a.1 gates the former and reports the latter."""
+    """Engine-arm checks missing the measured slope by more than TOLERANCE, or the reason the engine could not measure
+    the model; PROTOCOL 1a.1 gates both."""
     cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
     try:
         checks = engine_conformance(
             cfg, ratios={"depth": (2, 4, 8)}, seeds=args.seeds, steps=1, device=args.device
         )
     except (UnsupportedMeasurementError, ValueError) as error:
-        return [], f"{type(error).__name__}: {error}"
-    failures = [
+        return [f"unmeasurable: {type(error).__name__}: {error}"]
+    return [
         f"{axis}: {check}"
         for axis, axis_checks in checks.items()
         for check in axis_checks
         if check.exceeds(TOLERANCE)
     ]
-    return failures, None
 
 
 def _measure(model, tokens):
@@ -171,11 +170,9 @@ def main():
             }
     failed = False
     criteria = []
-    failures, unmeasurable = conformance_failures(args, widths)
+    failures = conformance_failures(args, widths)
     for failure in failures:
         print(f"conformance FAIL {failure}")
-    if unmeasurable is not None:
-        print(f"conformance unmeasurable (reported, not gated): {unmeasurable}")
     x = np.log2(widths)
     for arm, by_width in collected.items():
         print(arm)
@@ -210,7 +207,6 @@ def main():
                 "widths": widths,
                 "criteria": criteria,
                 "conformance_failures": failures,
-                "conformance_unmeasurable": unmeasurable,
                 "passed": not failed and not failures,
             },
             indent=2,
