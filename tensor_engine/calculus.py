@@ -279,7 +279,6 @@ class Transform:
     output_homogeneity = (1, 0)
     # Exponents of those moments in the quantity receiving damping (None: undamped).
     damping_homogeneity = None
-
     # Declared gradient degree used by the stated centred fixed-memory response law; None means undeclared.
     stationary_response_degree = None
 
@@ -1133,8 +1132,9 @@ class Rotated(Transform):
         """SOAP's first step, two-sided: the rotated gradient Q_L^T G Q_R of the first statistics is diagonal (the singular
         values s_j, zero off the r = rank G diagonal entries), and Adam's first step is its sign (at eps = 0; a larger
         damping only lowers it, `DAMPING_ABOVE_ROUNDOFF` bounds it from below), so the step is U V^T: the gain is the
-        nuclear norm Sum_j s_j and the step has r unit entries, ||T(G)||_F = sqrt(r) (the rotations preserve the inner product and the Frobenius norm). One-sided or blocked
-        rotations are not executed: the rotated gradient is then S V^T with a random direction, not computed here."""
+        nuclear norm Sum_j s_j and the step has r unit entries, ||T(G)||_F = sqrt(r) (the rotations preserve the inner
+        product and the Frobenius norm). One-sided or blocked rotations are not executed: the rotated gradient is then
+        S V^T with a random direction, not computed here."""
         if not (self.left and self.right) or self.block is not None:
             raise NotImplementedError("first-step coefficients of one-sided or blocked SOAP (not executed)")
         from .step_constants import spectral_response
