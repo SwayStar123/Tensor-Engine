@@ -13,7 +13,7 @@ from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from .base import (Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
+from .base import (Dependence, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
                    require_square_first_step, visible_keys)
 from .softmax import visibility
 
@@ -105,11 +105,9 @@ class Attend(Primitive):
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions
 
-    def independent_inputs(self, op):
-        return ((0, 1),)                    # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values
-
-    def averaged(self, op):
-        return op.attrs["keys"]
+    def dependence(self, op):
+        # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values, averaged over the keys
+        return Dependence(((0, 1),), averaged=op.attrs["keys"])
 
     # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
     def forward_zero(self, op, z, pz):

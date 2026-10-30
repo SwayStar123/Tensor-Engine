@@ -7,7 +7,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import SHIFTS, Primitive, mix, passes
+from .base import SHIFTS, Dependence, Primitive, mix, passes
 from .dependence import pointwise
 
 
@@ -18,7 +18,6 @@ class Add(Primitive):
     equivariant = True
     affine = True
     sums_operands = True
-    moment_of_sum = True
 
     builders = ("add",)
 
@@ -42,8 +41,8 @@ class Add(Primitive):
     def carried(self, op):
         return op.inputs
 
-    def independent_inputs(self, op):
-        return ((0, 1),)               # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
+    def dependence(self, op):
+        return Dependence(((0, 1),))   # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])

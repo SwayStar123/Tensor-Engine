@@ -1,5 +1,5 @@
 """Source lineage (`tensor_engine.lineage`, tracked by `provenance.init_provenance`): an op whose rules read two
-operands as independent while they read one source entry at the same coordinates (`Primitive.independent_inputs`) is
+operands as independent while they read one source entry at the same coordinates (`Primitive.dependence`) is
 found on any graph; its exponents derive under a stated non-cancellation and every constant read from its independence
 rejects. A contraction over operands that read one source only at distinct coordinates is a CLT sum."""
 import pytest
@@ -340,6 +340,123 @@ def test_the_stream_carries_what_the_other_layers_write():
         _correlated("res", "residual", "stream", "W_b", "W_b")]
     assert [str(c) for c in correlated_operands(_block_stack(shared=True))[0]] == [
         _correlated("res", "residual", "stream", "branch", "W_c")]
+
+
+def test_a_depth_tied_stream_carries_the_tied_weights_parity():
+    """The other layers' writes through the tied W_b make the stream mixed in W_b: the residual pair is correlated (not
+    odd in W_b), so its moment and unit-scaling constants reject."""
+    g = _block_stack(tied=True)
+    (found,) = correlated_operands(g)[0]
+    assert not found.uncorrelated
+    derivation = derive_for(g, ADAM)
+    base, ratios = {"vocab": 16, "d": 32, "d_ff": 64}, {"width": 1.0, "depth": 1.0}
+    message = str(found) + ": its init moment has no rule for correlated operands"
+    for unit in (False, True):
+        with pytest.raises(NotImplementedError) as error:
+            GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, ratios, {"stream": 4}), unit=unit,
+                       seq_len=4).predicted_rms(4)
+        assert str(error.value) == message
+
+
+def test_a_tied_readout_of_the_stream_written_back_through_its_transpose_is_coherent():
+    """The stream holds the tied W_r's transpose writes, so W_r's sum over it is coherent (LLN): z is Theta(1)."""
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+
+    def readout(tied):
+        g = Graph()
+        vocab, d, k = g.dim("vocab"), g.dim("d", width=1), g.dim("k")
+        h = g.stream(g.linear(g.input("tokens", vocab), d, "W_e"), "stream", depth=Mono.of(depth=1))
+        z = g.act(g.linear(h, k, "W_r"), "tanh", name="z")
+        g.loss(g.linear(g.norm(g.residual(h, g.linear(z, d, "W_w", shared="W_r"), "res"), "ln_f"), vocab, "head"))
+        if tied:
+            g.tie_depth("W_r")
+        return g
+    coherence = {tied: {c.op: c.coherent for c in provenance.init_coherence(readout(tied))} for tied in (False, True)}
+    assert coherence == {False: {"W_r": False, "head": False}, True: {"W_r": True, "head": False}}
+    assert derive_for(readout(True), ADAM).forward["z"] == Mono()
+
+
+def test_a_weight_shared_with_an_op_outside_the_block_is_one_source_across_layers():
+    """Every layer's branch adds W_s applied to a tensor computed before the stream: the other layers' writes of it are
+    the same source as this layer's."""
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    c = g.linear(g.linear(g.input("cond", vocab), d, "E_c"), d, "W_s")
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.add(g.linear(g.norm(h, "ln"), d, "W_branch", shared="W_s"), c, "branch"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    assert [str(c) for c in correlated_operands(g)[0]] == [_correlated("res", "residual", "stream", "branch", "W_s")]
+
+
+def test_a_stream_whose_lineage_keeps_moving_is_widened_to_its_fixed_point():
+    """A block rolling the stream's features by 1/16 reaches every coordinate after 16 layers: what still changes after
+    a sweep is read as reading every entry, so the sweep settles."""
+    from fractions import Fraction
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1, base_size=16)
+    head, tail = g.dim("head", width=1, base_size=1), g.dim("tail", width=1, base_size=15)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    hn = g.norm(h, "ln", gain=False)
+    rolled = g.concat([g.slice(hn, (tail,), "rest", select={0: (Fraction(1, 16), Fraction(1))}),
+                       g.slice(hn, (head,), "first", select={0: (Fraction(0), Fraction(1, 16))})], (d,), "rolled")
+    h = g.residual(h, g.mul(g.act(rolled, "tanh", name="t"), g.linear(hn, d, "W_g"), "branch"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head_out"))
+    assert [str(c) for c in correlated_operands(g)[0]] == [_correlated("res", "residual", "stream", "branch", "W_e")]
+
+
+def test_a_uniform_read_of_a_stack_every_layer_writes_through_tied_weights_is_refused():
+    """A depth read averages its stack's entries: with the block's weights tied over depth every layer writes one source
+    into them, so the uniform average's exponent (claims.depthmix_mean) has no rule."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("d_ff", width=1)
+    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=Mono.of(depth=1))
+    m = g.norm(g.depth_read(stack, "read0"), "ln0")
+    stack = g.depth_push(stack, g.linear(g.act(g.linear(m, d_ff, "W_up"), "gelu", name="act"), d, "W_down"), "push")
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"))
+    assert correlated_operands(g)[0] == []
+    g.tie_depth("W_up", "W_down", "ln0", "read0")
+    with pytest.raises(DerivationError, match=r"^read0: depth_read reads the entries of stack over its stream's layers "
+                                              r"as independent at init, but every layer writes 'W_down', averaged over "
+                                              r"a count growing along depth"):
+        derive_for(g, ADAM)
+
+
+def test_a_pretrained_source_does_not_make_a_pair_uncorrelated():
+    """u + u * u with u = a(x * x): their product u^3 is odd in a only, which is no symmetry of a pretrained weight's
+    law."""
+    def found(*setup, **options):
+        def body(m, x):
+            u = m.a(x * x)
+            return u + u * u
+        found, stated = correlated_operands(_trace(body, *setup, **options).graph)
+        (record,) = [c for c in found if c.kind == "add"]
+        return record, stated
+    fresh, _ = found(_frozen)
+    pretrained, stated = found(_frozen, pretrained=True)
+    assert fresh.uncorrelated and not pretrained.uncorrelated and PRETRAINED_SOURCES in stated
+
+
+def test_queries_and_keys_of_one_projection_over_a_fixed_head_dim_are_correlated():
+    """Over a fixed head dim the score is no width-limit sum: its CLT moment reads q and k as independent."""
+    def heads(t):
+        return t.view(*t.shape[:-1], -1, 4).transpose(-3, -2)
+
+    def body(m, x):
+        q = heads(m.a(x))
+        return F.scaled_dot_product_attention(q, q, heads(m.b(x))).transpose(-3, -2).flatten(-2)
+    traced = _trace(body)
+    (found,) = correlated_operands(traced.graph)[0]
+    assert str(found).startswith("scaled_dot_product_attention_scores: contract reads ") and not found.derived
+    with pytest.raises(NotImplementedError, match=r"^scaled_dot_product_attention_scores: .* init moment"):
+        _model(traced, derive_for(traced.graph, ADAM)).predicted_rms(4)
 
 
 def test_an_average_of_correlated_operands_over_a_growing_count_is_refused():

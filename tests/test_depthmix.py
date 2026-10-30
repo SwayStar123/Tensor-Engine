@@ -112,34 +112,40 @@ def test_read_change_is_bounded_by_its_sources_change_whatever_the_depth_coheren
 
 def test_depth_push_structural_tie_selects_the_stated_prop_policy():
     """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise. Tied
-    blocks' reads average over their depth sources, which share the tied weights: no exponent rule, refused."""
-    from dataclasses import replace
+    blocks' uniform reads average stack entries every layer writes through the tied weights: no exponent rule, refused;
+    with random queries the reads are convex bounds and the tied graph derives."""
     from tensor_engine.errors import DerivationError
-    graphs = [attnres_graph(), attnres_graph()]
-    block = roles.blocks(graphs[1])["stack"]
-    graphs[1].tie_depth(*{op.param.name for op in block.ops if op.param is not None})
-    untied = derive_for(graphs[0], ADAM)
+
+    def tied_graph(random_queries):
+        g = attnres_graph()
+        g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
+        for op in g.ops if random_queries else ():
+            if op.kind == "depth_read":
+                op.param.zero_init = False          # a random query: the read is bounded by its sources
+        return g
+    with pytest.raises(DerivationError, match=r"^read_attn0: depth_read reads the entries of stack over its stream's "
+                                              r"layers as independent at init, but every layer writes 'W_down0', "):
+        derive_for(tied_graph(False), ADAM)
+    untied, tied = derive_for(attnres_graph(), ADAM), derive_for(tied_graph(True), ADAM)
     assert untied.assumptions.depth_tied == ()
-    with pytest.raises(DerivationError, match=r"^read_mlp0: depth_read reads stack and W_o0 as independent at init, "
-                                              r"but both read 'W_o0' at the same coordinates, averaged over a count "
-                                              r"growing along depth"):
-        derive_for(graphs[1], ADAM)
+    assert tied.assumptions.depth_tied == ("push",)
 
     cases = (
-        (untied.assumptions, rules.Coherence.INDEPENDENT, L("-1/2")),
-        (replace(untied.assumptions, depth_tied=("push",)), rules.Coherence.ALIGNED, Mono()),
+        (untied, rules.Coherence.INDEPENDENT, L("-1/2")),
+        (tied, rules.Coherence.ALIGNED, Mono()),
     )
-    push = next(op for op in untied.graph.ops if op.kind == "depth_push")
-    for assumptions, coherence, expected in cases:
-        is_tied = rules.stream_depth_tied(push, assumptions)
+    for derivation, coherence, expected in cases:
+        push = next(op for op in derivation.graph.ops if op.kind == "depth_push")
+        is_tied = rules.stream_depth_tied(push, derivation.assumptions)
         assert rules.depth_coherence(rules.Channel.PROP, is_tied) == coherence
         ctx = _Ctx()
         ctx.channel = rules.Channel.PROP
-        ctx.assumptions = assumptions
+        ctx.assumptions = derivation.assumptions
         assert rules.delta(push, [Mono(), Mono()], [None, Mono()], None, ctx) == [expected]
 
-    # A solver-visible consequence of the selected independent depth reading.
+    # A solver-visible consequence of the selected independent/aligned depth reading.
     assert untied.params["W_q0"].grad == L(-1) + n(-1)
+    assert tied.params["W_q0"].grad == n(-1)
 
 
 def test_query_update_moves_the_weights_like_a_readout():

@@ -35,7 +35,7 @@ from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
-from .base import Primitive, RegimeRead
+from .base import Dependence, Primitive, RegimeRead
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -226,13 +226,11 @@ class DeltaRule(Primitive):
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions
 
-    def independent_inputs(self, op):
-        # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores; q . k is a contraction
-        # whose coherence provenance derives (UNCORRELATED_SCORES)
-        return tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1))
-
-    def averaged(self, op):
-        return op.attrs["memory"]           # the positions its read sums over
+    def dependence(self, op):
+        # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores, read over its memory; q . k is
+        # a contraction whose coherence provenance derives (UNCORRELATED_SCORES)
+        return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
+                          averaged=op.attrs["memory"])
 
     # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
     def forward_zero(self, op, z, pz):

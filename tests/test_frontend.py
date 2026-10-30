@@ -677,10 +677,10 @@ def test_probe_sums_shared_parameter_uses_before_measuring(sign):
             self.proj = nn.Linear(width, width, bias=False)
 
         def forward(self, x):
-            return self.proj(x) + sign * self.proj(x)
+            return self.proj(x), self.proj(x)       # two uses of one input, combined only by the loss
 
     traced = trace(Shared, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-                   probe_loss=lambda y: y.sum())
+                   probe_loss=lambda y: y[0].sum() + sign * y[1].sum())
     report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
     for first, second in zip(report.uses[0], report.uses[1]):
         assert first == pytest.approx(second)
@@ -891,11 +891,11 @@ def test_probe_checks_joint_gradient_against_autograd(monkeypatch):
             self.proj = nn.Linear(width, width, bias=False)
 
         def forward(self, x):
-            return self.proj(x) + self.proj(x)
+            return self.proj(x), self.proj(x)
 
     with pytest.raises(FrontendError, match=r"proj\.weight.*joint use gradient differs from autograd"):
         trace(Projection, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-              probe_loss=lambda y: 1e-7 * y.sum())
+              probe_loss=lambda y: 1e-7 * (y[0].sum() + y[1].sum()))
 
 
 def test_probe_rejects_nonfinite_derived_diagnostic(monkeypatch):

@@ -41,6 +41,9 @@ The numerical limit (`tensor_engine.tp`) uses the same parity algebra and checks
 """
 from __future__ import annotations
 
+import itertools
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from itertools import product
@@ -143,6 +146,7 @@ class InitProvenance:
     contractions: list[Contraction] = field(default_factory=list)
     zdot: list[str] = field(default_factory=list)                    # W x products with a W^T input (TP's Z-dot)
     pretrained: frozenset = frozenset()                              # pretrained parameters (rows not independent)
+    writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
 
 
 @dataclass
@@ -155,32 +159,76 @@ class Sweep:
     hist: set = field(default_factory=set)
 
 
-SETTLE_ROUNDS = 8           # sweeps the streams' lineages get to settle in (`init_provenance`)
+_memo: ContextVar[dict | None] = ContextVar("provenance_memo", default=None)
+
+
+@contextmanager
+def memoized():
+    """Within it, `init_provenance` and `correlated_operands` run once per graph (unchanged meanwhile: one derive)."""
+    token = _memo.set({})
+    try:
+        yield
+    finally:
+        _memo.reset(token)
+
+
+def _cached(kind: str, graph: Graph, compute):
+    memo = _memo.get()
+    if memo is None:
+        return compute()
+    key = (kind, id(graph))
+    if key not in memo:
+        memo[key] = (graph, compute())          # the graph is kept so its id is not reused
+    return memo[key][1]
 
 
 def init_provenance(graph: Graph) -> InitProvenance:
-    """Parities and lineages of every tensor at init, and the coherence of every growing contraction (each op's rules:
-    `Primitive.init_parity`, then `Primitive.lineage`). A graph input is a source of its lineage, not of its parity
-    (data is fixed under the init's symmetries). A graph's representative block stands for L blocks with independent
-    parameters, which only adds more independent sources to its parities. Its stream also carries what the other
-    layers wrote: the block output's lineage without the block's own untied parameters (each layer's copy is a source
-    of its own), so a depth-tied weight or a tensor computed before the stream is one source across layers; the
-    sweep repeats until that settles."""
+    """Parities and lineages of every tensor at init (`Primitive.init_parity`, `Primitive.lineage`) and the coherence of
+    every growing contraction. A graph input is a source of its lineage only. A stream's start also carries what its
+    other layers wrote, swept to a fixed point (`_layers`)."""
+    return _cached("init", graph, lambda: _init_provenance(graph))
+
+
+def _init_provenance(graph: Graph) -> InitProvenance:
+    from .primitives import of
     from .roles import blocks
-    written: dict[str, dict] = {}
-    for _ in range(SETTLE_ROUNDS):
+    streams = blocks(graph)
+    written: dict[str, tuple[dict, dict]] = {}
+    for sweeps in itertools.count(1):
         out = _sweep(graph, written)
-        settled = {}
-        for name, block in blocks(graph).items():
-            local = {op.param.name for op in block.ops if op.param is not None} - graph.depth_tied
-            settled[name] = {k: v for k, v in out.lineage[block.output.name].items() if k not in local}
+        settled = {name: _layers(graph, block, out) for name, block in streams.items()}
+        if sweeps > 1:          # what still changes is widened to every entry (sound; the lattice then stops growing)
+            settled = {name: (parity, {k: v if written.get(name, ({}, {}))[1].get(k) == v
+                                       else lineage.widened(v, streams[name].output.dims) for k, v in lin.items()})
+                       for name, (parity, lin) in settled.items()}
         if settled == written:
+            out.writes = {name: _local_free(graph, block, lineage.merged(
+                out.lineage[t.name] for op in block.ops if of(op).stream_role == "update" for t in op.inputs[1:]))
+                for name, block in streams.items()}
             return out
         written = settled
-    raise ValueError(f"the lineage of streams {sorted(written)} does not settle in {SETTLE_ROUNDS} sweeps")
 
 
-def _sweep(graph: Graph, written: dict[str, dict]) -> InitProvenance:
+def _local(graph: Graph, block) -> set[str]:
+    """The block's own parameters: a copy per layer, each a source of its own (not depth-tied, not read outside)."""
+    inside = {id(op) for op in block.ops}
+    outside = {op.param.name for op in graph.ops if op.param is not None and id(op) not in inside}
+    return {op.param.name for op in block.ops if op.param is not None} - graph.depth_tied - outside
+
+
+def _local_free(graph: Graph, block, entries: dict) -> dict:
+    local = _local(graph, block)
+    return {k: v for k, v in entries.items() if k.removesuffix(OWN) not in local}
+
+
+def _layers(graph: Graph, block, out: InitProvenance) -> tuple[dict, dict]:
+    """The parity and lineage the block's stream carries from its other layers: its output's, without the block's own
+    parameters."""
+    name = block.output.name
+    return _local_free(graph, block, out.parity[name]), _local_free(graph, block, out.lineage[name])
+
+
+def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]]) -> InitProvenance:
     """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name)."""
     from .primitives import of
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained))
@@ -192,10 +240,12 @@ def _sweep(graph: Graph, written: dict[str, dict]) -> InitProvenance:
     for op in graph.ops:
         xs = [par[t.name] for t in op.inputs]
         sweep.hist = set().union(*(trans[t.name] for t in op.inputs)) if op.inputs else set()
-        par[op.output.name] = of(op).init_parity(op, xs, sweep)
+        layers_parity, layers_lineage = written.get(op.output.name, (None, {}))
+        parity = of(op).init_parity(op, xs, sweep)
+        par[op.output.name] = parity if layers_parity is None else par_merge(parity, layers_parity)
         trans[op.output.name] = sweep.hist
         lin[op.output.name] = lineage.merged([of(op).lineage(op, [lin[t.name] for t in op.inputs], sweep),
-                                              written.get(op.output.name, {})])
+                                              layers_lineage])
     return out
 
 
@@ -249,8 +299,8 @@ PRETRAINED_SOURCES = Stated(
 
 def distinct_uses(p: lineage.Piece, q: lineage.Piece) -> bool:
     """Whether two pieces read independent uses of one matrix: in the width limit its Gaussian products W x and W y
-    with E[x y] = 0 exactly (an odd product, `source`) are independent; over a fixed summed side (``via`` None) the
-    uses stay correlated, E[(w.x)^2 (w.y)^2] carrying (x.y)^2."""
+    with E[x y] = 0 there (an odd product, `source`) are independent; over a fixed summed side (``via`` None) the uses
+    stay correlated, E[(w.x)^2 (w.y)^2] carrying (x.y)^2."""
     return p.via is not None and q.via is not None and odd_product(dict(p.via), dict(q.via))
 
 
@@ -293,10 +343,10 @@ def noncancelling(found: list[Correlated]) -> Stated:
 
 @dataclass(frozen=True)
 class Correlated:
-    """An op whose rules read a dependence of its operands as absent (``reason``), through ``sources``. ``derived``:
-    its exponents account for it (a coherent contraction), only its constants do not; ``growing``: the scaling axes
-    the count it averages the dependent operands over grows along; ``uncorrelated``: their cross moments vanish
-    exactly (a product odd under a source flip), so a sum of their second moments (`Primitive.moment_of_sum`) holds."""
+    """An op whose rules read a dependence of its operands as absent (``reason``) through ``sources``. ``derived``: its
+    exponents account for it (a coherent contraction); ``growing``: the axes the count it averages them over grows
+    along; ``uncorrelated``: their cross moments vanish (a product odd under a source flip; an own-value flip is a
+    symmetry of the width limit only), so a sum of their second moments (`Primitive.sums_operands`) holds."""
     op: str
     kind: str
     reason: str
@@ -316,47 +366,59 @@ def _names(sources) -> str:
     return ", ".join(map(repr, sources))
 
 
+def without_sources(parity: dict, names: frozenset) -> dict:
+    """``parity`` with the keys of ``names`` dropped (a pretrained weight's sign flip is no symmetry of its law)."""
+    return {k: v for k, v in parity.items() if k.removesuffix(OWN) not in names}
+
+
 def correlated_operands(graph: Graph) -> tuple[list[Correlated], tuple[Stated, ...]]:
-    """The ops whose rules read a dependence of their operands as absent, and the assumptions the exponents
-    (`noncancelling`) and the other pairs rest on: two inputs read as independent (`Primitive.independent_inputs`)
-    that read one source entry at one coordinate, or one group a fixed-size statistic couples; the entries of an input
-    along a summed axis (`Primitive.independent_along`) that read one source entry at two coordinates; a contraction
-    read as a CLT sum that `init_coherence` derives coherent. Distinct rows of a random matrix are independent given
-    its input (exact), distinct uses in the width limit (`distinct_uses`); graph inputs and pretrained weights rest on
-    INDEPENDENT_DATA and PRETRAINED_SOURCES. A contraction is read as reading every entry of its operands' sources
-    (`lineage.spread`), so an attention whose values its scores read is correlated even where its contracted dim grows
-    (a deliberate over-approximation)."""
+    """The ops whose rules read a dependence of their operands as absent (`Primitive.dependence`, the contractions
+    `init_coherence` derives coherent), and the assumptions their exponents and the other operands rest on. A
+    contraction reads every entry of its operands' sources (`lineage.spread`): an attention whose scores read its
+    values is correlated even over a growing contracted dim (a deliberate over-approximation)."""
+    return _cached("correlated", graph, lambda: _correlated_operands(graph))
+
+
+def _correlated_operands(graph: Graph) -> tuple[list[Correlated], tuple[Stated, ...]]:
     from .primitives import of
     prov = init_provenance(graph)
-    lineages = prov.lineage
+    lineages, pretrained = prov.lineage, prov.pretrained
     inputs = {t.name for t in graph.tensors.values() if t.producer is None}
     found, stated = [], []
     for op in graph.ops:
-        averaged = of(op).averaged(op)
+        dependence = of(op).dependence(op)
+        averaged = dependence.averaged
         growing = () if averaged is None else tuple(sorted(a for a in averaged.axes if averaged.get(a) > 0))
-        for i, j in of(op).independent_inputs(op):
+
+        def record(reason, sources, **kw):
+            found.append(Correlated(op.output.name, op.kind, reason, tuple(sources), growing=growing, **kw))
+        for i, j in dependence.pairs:
             a, b = op.inputs[i], op.inputs[j]
             la, lb = lineages[a.name], lineages[b.name]
+            if pretrained & (la.keys() | lb.keys()):
+                stated.append(PRETRAINED_SOURCES)
             met = met_sources(a, b, la, lb)
             coupled = sorted(name for name in la.keys() & lb.keys() if any(p.coupled for p in la[name] | lb[name]))
             if met or coupled:
                 where = "at the same coordinates" if met else "within one group a fixed-size statistic couples"
-                odd = odd_product(prov.parity[a.name], apart(a, b, prov.parity[b.name], prov))
-                found.append(Correlated(op.output.name, op.kind, f"reads {a.name} and {b.name} as independent at "
-                                        f"init, but both read {_names(met or coupled)} {where}", tuple(met or coupled),
-                                        growing=growing, uncorrelated=odd))
-                continue
-            if inputs & la.keys() and inputs & lb.keys():
+                odd = odd_product(without_sources(prov.parity[a.name], pretrained),
+                                  without_sources(apart(a, b, prov.parity[b.name], prov), pretrained))
+                record(f"reads {a.name} and {b.name} as independent at init, but both read {_names(met or coupled)} "
+                       f"{where}", met or coupled, uncorrelated=odd)
+            elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)
-            if prov.pretrained & (la.keys() | lb.keys()):
-                stated.append(PRETRAINED_SOURCES)
-        for i, dim in of(op).independent_along(op):
+        for i, dim in dependence.along:
             t = op.inputs[i]
             repeated = lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.base_size)
             if repeated:
-                found.append(Correlated(op.output.name, op.kind, f"reads the entries of {t.name} along {dim.name} as "
-                                        f"independent at init, but they read {_names(repeated)} at more than one "
-                                        "coordinate along it", tuple(repeated)))
+                record(f"reads the entries of {t.name} along {dim.name} as independent at init, but they read "
+                       f"{_names(repeated)} at more than one coordinate along it", repeated)
+        for i in dependence.layers:
+            t = op.inputs[i]
+            repeated = sorted(prov.writes.get(graph.stream_of(t).name, {}))
+            if repeated:
+                record(f"reads the entries of {t.name} over its stream's layers as independent at init, but every "
+                       f"layer writes {_names(repeated)}", repeated)
     found += [Correlated(c.op, c.kind, f"reads its sum as a CLT sum, but it is coherent at init ({c.reason})",
                          derived=True) for c in prov.contractions if c.coherent]
     if any(not c.derived for c in found):
