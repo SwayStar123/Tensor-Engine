@@ -1,7 +1,9 @@
 """Minimal GPT-2 reference forward used by parity evaluation."""
 
 from __future__ import annotations
+import argparse
 import json
+import os
 from pathlib import Path
 import numpy as np
 import torch
@@ -93,3 +95,22 @@ def evaluate(source, data, variant, device, micro_seqs=16):
             values = torch.from_numpy(np.stack([shards.window(i, seq) for i in chunk])).to(device)
             total += loss(state, values[:, :-1], values[:, 1:]) * len(chunk)
     return {"test_loss": total / len(windows), "tokens": len(windows) * seq}
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="Write <root>/gpt2_reference.json, the parity gate's reference loss")
+    p.add_argument("--source", required=True, help="directory with model.safetensors (preprocess download)")
+    p.add_argument("--data", required=True, help="the tokenized data directory")
+    p.add_argument("--variant", required=True)
+    p.add_argument("--root", required=True)
+    a = p.parse_args(argv)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    reference = evaluate(Path(a.source), Path(a.data), a.variant, device)
+    target = Path(a.root) / "gpt2_reference.json"
+    temporary = target.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(reference) + "\n")
+    os.replace(temporary, target)
+
+
+if __name__ == "__main__":
+    main()

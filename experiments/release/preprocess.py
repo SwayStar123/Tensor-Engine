@@ -327,19 +327,10 @@ def download(args) -> None:
         known = {r["path"]: r["sha256"] for r in (*previous["files"], previous["tokenizer"], previous["reference"])}
     files = _fetch(DATASET, "dataset", paths, out, known)
     tokenizer, reference = _fetch(GPT2, "model", [TOKENIZER, REFERENCE], out, known)
-    sources.write_text(
-        json.dumps(
-            {
-                "dataset": DATASET,
-                "config": CONFIG,
-                "files": files,
-                "tokenizer": tokenizer,
-                "reference": reference,
-            },
-            indent=2,
-        )
-        + "\n"
-    )
+    record = {"dataset": DATASET, "config": CONFIG, "files": files, "tokenizer": tokenizer, "reference": reference}
+    temporary = sources.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(record, indent=2) + "\n")
+    os.replace(temporary, sources)
 
 
 def verify(data: Path) -> bool:

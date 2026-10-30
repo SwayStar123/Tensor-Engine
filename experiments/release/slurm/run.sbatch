@@ -2,7 +2,8 @@
 #SBATCH --partition=booster
 #SBATCH --gres=gpu:4
 #SBATCH --ntasks-per-node=1
-#SBATCH --cpus-per-task=72
+# the whole node: 4 x 72 Grace cores (assumed; check_env reports the mask)
+#SBATCH --cpus-per-task=288
 #SBATCH --time=12:00:00
 #SBATCH --requeue
 #SBATCH --signal=B:USR1@600
@@ -41,16 +42,15 @@ finish() {
 main() {
     source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh" || return 1
     source "$SLURM_SUBMIT_DIR/experiments/release/slurm/requeue.sh"
-    local list=${1:?usage: run.sbatch LIST} config run pid code index finished
+    local list=${1:?usage: run.sbatch LIST} config run pid code index
     [[ -f $list ]] || { echo "task list not found: $list (stage1b.sh / advance.sh write it)" >&2; return 1; }
     index=${SLURM_ARRAY_TASK_ID:-0}
     config=$(sed -n "$((index + 1))p" "$list")
     [[ -n $config ]] || { echo "no config for array index $index in $list" >&2; return 1; }
     run=$RELEASE_ROOT/runs/$("${release_python[@]}" -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$config")
-    if [[ -f $run/final.json ]]; then    # a kill while the trainer pruned leaves ckpt/; train._prune's predicate: not diverged
-        finished=$("${release_python[@]}" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("diverged") is None)' "$run/final.json") || return 1
-        [[ $finished == True ]] && rm -rf "$run/ckpt"
-        return 0
+    if [[ -f $run/final.json ]]; then    # a kill while the trainer pruned leaves ckpt/: the trainer alone prunes it and exits before any collective
+        "${release_python[@]}" -m experiments.release.train "$config"
+        return
     fi
     mkdir -p "$run"
     rm -f "$run/REQUEUE"

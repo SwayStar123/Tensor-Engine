@@ -1067,7 +1067,7 @@ def test_gpt2_reference_feeds_parity_gate(tmp_path, delta, status):
     root.mkdir()
     _tiny_gpt2(source)
     tokens = _gpt2_data(data).long()
-    analyze.main(["--root", str(root), "--variant", "small", "--reference-gpt2", str(source), "--data", str(data)])
+    gpt2_reference.main(["--root", str(root), "--variant", "small", "--source", str(source), "--data", str(data)])
     reference = json.loads((root / "gpt2_reference.json").read_text())
     state = gpt2_reference.load_checkpoint(source)
     expected = sum(
@@ -1117,7 +1117,7 @@ def test_gpt2_reference_rejects_bad_inputs(tmp_path):
     with pytest.raises(FileNotFoundError, match="model.safetensors"):
         gpt2_reference.evaluate(source, data, "small", torch.device("cpu"))
     with pytest.raises(SystemExit):
-        analyze.main(["--root", str(tmp_path), "--variant", "small", "--reference-gpt2", str(source)])
+        gpt2_reference.main(["--root", str(tmp_path), "--variant", "small", "--source", str(source)])    # --data is required
 
 
 def test_coord_records_the_logit_change_per_width_without_gating_on_it(tmp_path, monkeypatch):

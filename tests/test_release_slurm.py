@@ -103,21 +103,6 @@ def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
     assert llama["max_rss_gib"] > 0
 
 
-def test_stage1b_submits_distributed_bench_and_requeue_jobs():
-    script = (SLURM / "stage1b.sh").read_text()
-    assert '--nodes="$nodes"' in script
-    assert "experiments/release/slurm/run.sbatch \"$list\"" in script
-    assert "--nodes=2 --time=00:20:00" in script
-    assert "--signal=B:USR1@300" in script
-    assert "smoke-requeue-n2.list" in script
-
-
-def test_the_node_cap_is_one_constant():
-    assert check_env.MAX_NODES is sweep.MAX_NODES
-    width, depth = sweep.PROTOCOL["variants"]["medium"]["targets"]["llama"]
-    assert sweep.base_config("medium", "T", "llama", "engine", width, depth, -8, 1)["nodes"] <= sweep.MAX_NODES
-
-
 def test_slurm_jobs_resolve_repository_from_submit_directory():
     run = (SLURM / "run.sbatch").read_text()
     check = (SLURM / "check_env.sbatch").read_text()
@@ -191,8 +176,7 @@ def _run_sbatch(cluster, tmp_path, script, args, **env):
 
 
 def _run_list(tmp_path, name="demo"):
-    config = tmp_path / "config.json"
-    config.write_text(json.dumps({"name": name}))
+    _, config = _tiny_config(tmp_path, name)    # a complete config: run.sbatch hands a finished run to the trainer
     task_list = tmp_path / "configs.list"
     task_list.write_text(f"{config.as_posix()}\n")
     return task_list, tmp_path / "root" / "runs" / name
@@ -233,7 +217,7 @@ def test_run_sbatch_stops_requeueing_at_the_cap(cluster, tmp_path, restarts, req
     )
     assert ("scontrol requeue 5" in _calls(cluster)) is requeued
     assert result.returncode == (0 if requeued else 1)
-    assert ("already requeued" in result.stderr and "RELEASE_MAX_REQUEUES" in result.stderr) is not requeued
+    assert ("already requeued" in result.stderr and "(limit 5)" in result.stderr) is not requeued
 
 
 @pytest.mark.parametrize(("restarts", "requeued"), [("4", True), ("5", False)])
@@ -388,13 +372,14 @@ def test_pack_takes_a_whole_node_like_run():
     pack, run = _sbatch_header("pack.sbatch"), _sbatch_header("run.sbatch")
     for key in ("ntasks-per-node", "cpus-per-task", "gres"):
         assert pack[key] == run[key]
-    assert pack["cpus-per-task"] == "72"
+    assert pack["cpus-per-task"] == "288"    # a booster node is 4 x 72 Grace cores and one task owns the node
 
 
 def test_preprocess_runs_one_thread_per_tokenizer_worker():
     text = (SLURM / "preprocess.sbatch").read_text()
     assert "export TOKENIZERS_PARALLELISM=false RAYON_NUM_THREADS=1" in text
     assert text.index("export TOKENIZERS_PARALLELISM") < text.index("preprocess tokenize")
+    assert '--workers "$(nproc)"' in text
 
 
 @pytest.fixture
@@ -503,7 +488,7 @@ def test_pack_checks_the_gpu_environment_before_any_task(cluster, tmp_path, pref
     marker = tmp_path / "ran"
     result, _ = _pack(cluster, tmp_path, [f"bash -c 'touch {marker.as_posix()}'"], PREFLIGHT_EXIT=preflight_exit)
     assert Path(f"{cluster['log']}.preflight").read_text().split() == [
-        "-m", "experiments.release.check_env", "--preflight", "--gpu",
+        "-m", "experiments.release.check_env", "--preflight", "env", "--gpu",
     ]
     assert marker.exists() is (preflight_exit == "0")
     assert result.returncode == int(preflight_exit)

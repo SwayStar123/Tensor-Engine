@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -41,12 +42,16 @@ def release(tmp_path, monkeypatch):
     return root
 
 
-def _fails(gpu=False):
-    return check_env.preflight("small", gpu=gpu)[1]
+def _fails():
+    return check_env.release_preflight("small")[1]
+
+
+def _env_fails(gpu):
+    return check_env.env_preflight(gpu=gpu)[1]
 
 
 def test_preflight_passes_on_a_complete_tree(release):
-    info, problems = check_env.preflight("small", gpu=False)
+    info, problems = check_env.release_preflight("small")
     assert problems == []
     assert info[0] == f"machine {platform.machine()}"
     assert any(line.startswith(f"torch {torch.__version__.split('+')[0]}") for line in info)
@@ -106,7 +111,7 @@ def test_every_pinned_requirement_is_probed(release, monkeypatch, tmp_path):
     requirements = tmp_path / "requirements.txt"
     requirements.write_text("scipy==1.0\npytest==8.0\n")    # pure Python: probed and versioned, but it ships no .so to check
     monkeypatch.setattr(check_env, "REQUIREMENTS", requirements)
-    info, problems = check_env.preflight("small", gpu=False)
+    info, problems = check_env.release_preflight("small")
     assert problems == []
     assert [line.split()[0] for line in info[1:-1]] == ["torch", "numpy", "scipy", "pytest"]
     assert check_env._required_packages()[:2] == ("torch", "numpy")
@@ -119,11 +124,40 @@ def test_the_shipped_requirements_are_all_probed():
 
 def test_preflight_requires_cuda_only_in_gpu_mode(release, monkeypatch):
     monkeypatch.setattr(check_env.torch.version, "cuda", None)
-    assert _fails(gpu=False) == []
-    assert any("built without CUDA" in p for p in _fails(gpu=True))
+    assert _env_fails(gpu=False) == []
+    assert any("built without CUDA" in p for p in _env_fails(gpu=True))
     monkeypatch.setattr(check_env.torch.version, "cuda", "12.8")
     monkeypatch.setattr(check_env.torch.cuda, "is_available", lambda: False)
-    assert any("sees no GPU" in p for p in _fails(gpu=True))
+    assert any("sees no GPU" in p for p in _env_fails(gpu=True))
+
+
+def test_env_preflight_needs_no_release_data_or_disk(release, monkeypatch):
+    """The P0.6 bundle runs pack.sbatch with neither the tokenized data nor the GPT-2 source."""
+    shutil.rmtree(release / "source")
+    shutil.rmtree(release / "data")
+    monkeypatch.setattr(check_env.shutil, "disk_usage", lambda path: SimpleNamespace(free=0))
+    info, problems = check_env.env_preflight(gpu=False)
+    assert problems == [] and not any("GiB" in line for line in info)
+    assert any("missing" in p for p in _fails())
+    assert check_env.cli(["--preflight", "env"]) == 0
+
+
+def test_gpu_preflight_reports_the_cores_and_fails_below_the_jobs_request(release, monkeypatch):
+    monkeypatch.setattr(check_env.torch.version, "cuda", "12.8")
+    monkeypatch.setattr(check_env.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(check_env.os, "sched_getaffinity", lambda pid: set(range(72)), raising=False)
+    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "72")
+    info, problems = check_env.env_preflight(gpu=True)
+    assert problems == [] and "72 cores in the affinity mask" in info
+    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "288")
+    assert _env_fails(gpu=True) == ["affinity mask has 72 cores, the job asked for 288 per task"]
+
+
+def test_the_cli_rejects_gpu_outside_the_env_preflight(capsys):
+    with pytest.raises(SystemExit):
+        check_env.cli(["--preflight", "release", "--gpu"])
+    with pytest.raises(SystemExit):
+        check_env.cli(["--gpu"])
 
 
 def test_preflight_checks_the_release_directories(release, monkeypatch, tmp_path):
@@ -154,7 +188,7 @@ def test_preflight_shows_the_quota_tool_output_next_to_the_estimate(release, mon
     tool.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tool.parent}:{os.environ['PATH']}")
     monkeypatch.setattr(check_env, "QUOTA_TOOLS", (("jutil", "user", "dataquota"),))
-    info, problems = check_env.preflight("small", gpu=False)
+    info, problems = check_env.release_preflight("small")
     assert problems == []
     assert any("quota: `jutil user dataquota` exit 0:\nquota args: user dataquota" in line for line in info)
     assert not any("quota not checked" in line for line in info)
@@ -190,15 +224,12 @@ def test_preflight_requires_everything_offline_work_reads(release):
     assert any(p.split(";")[0].endswith(preprocess.TOKENIZER) for p in problems)
 
 
-def test_preflight_verifies_the_data_hashes_except_on_compute_nodes(release, monkeypatch):
+def test_preflight_verifies_the_data_hashes(release):
     shard = next((release / "data").glob("*.bin"))
     content = bytearray(shard.read_bytes())
     content[-1] ^= 0x80
     shard.write_bytes(content)
     assert any(p.endswith("fails preprocess verify") for p in _fails())
-    monkeypatch.setattr(check_env.torch.version, "cuda", "12.8")
-    monkeypatch.setattr(check_env.torch.cuda, "is_available", lambda: True)
-    assert _fails(gpu=True) == []    # hashing the shards on every rank would only burn the allocation
 
 
 def test_preflight_versions_a_module_build_without_dist_metadata(release, monkeypatch, capsys):
@@ -213,25 +244,25 @@ def test_preflight_versions_a_module_build_without_dist_metadata(release, monkey
     import highspy
     import scipy
     monkeypatch.delattr(highspy, "__version__", raising=False)
-    info, problems = check_env.preflight("small", gpu=False)
+    info, problems = check_env.release_preflight("small")
     assert any(line.startswith(f"scipy {scipy.__version__} from ") for line in info)
     assert problems == [f"highspy: no distribution metadata and no __version__ in {highspy.__file__}"]
-    assert check_env.cli(["--preflight"]) == 1
+    assert check_env.cli(["--preflight", "release"]) == 1
     assert capsys.readouterr().err.splitlines() == [f"PREFLIGHT FAIL: {problems[0]}"]
 
 
 def test_preflight_command_exits_non_zero_with_one_line_per_problem(release, monkeypatch, capsys):
-    assert check_env.cli(["--preflight"]) == 0
+    assert check_env.cli(["--preflight", "release"]) == 0
     (release / "source" / preprocess.TOKENIZER).unlink()
     (release / "data" / "manifest.json").unlink()
-    assert check_env.cli(["--preflight"]) == 1
+    assert check_env.cli(["--preflight", "release"]) == 1
     lines = capsys.readouterr().err.splitlines()
     assert len(lines) == 2 and all(line.startswith("PREFLIGHT FAIL: ") for line in lines)
 
 
 def test_failed_preflight_stops_the_probe_and_clears_the_previous_artifact(release, monkeypatch):
     (release / "check_env.json").write_text("{}")
-    monkeypatch.setattr(check_env, "preflight", lambda variant, *, gpu: ([], ["torch is a CPU build"]))
+    monkeypatch.setattr(check_env, "env_preflight", lambda *, gpu: ([], ["torch is a CPU build"]))
     monkeypatch.setattr(check_env.dist, "init_process_group", lambda *args, **kw: pytest.fail("reached NCCL"))
     with pytest.raises(RuntimeError, match="torch is a CPU build"):
         check_env.main()

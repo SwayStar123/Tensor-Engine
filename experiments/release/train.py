@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+from datetime import timedelta
 import hashlib
 import json
 import math
@@ -28,7 +29,7 @@ from torch.distributed.checkpoint.state_dict import (
 )
 import torch.nn.functional as F
 
-from . import arms
+from . import arms, sweep
 from .config import RunConfig
 from .data import Order, Shards
 
@@ -108,7 +109,9 @@ def _distributed(device):
     rank = int(os.environ.get("RANK", "0"))
     local = int(os.environ.get("LOCAL_RANK", "0"))
     if world > 1 and not dist.is_initialized():
-        dist.init_process_group("nccl" if device.type == "cuda" else "gloo")
+        dist.init_process_group(
+            "nccl" if device.type == "cuda" else "gloo", timeout=timedelta(minutes=sweep.INIT_TIMEOUT_MINUTES)
+        )
     return rank, world, local
 
 
@@ -412,7 +415,7 @@ def main(path):
     started = time.monotonic()
     last_saved = start_step
 
-    def checkpoint(step, reason, gpu_seconds):
+    def save_checkpoint(step, reason, gpu_seconds):
         nonlocal last_saved
         if rank == 0:    # logged first, so the log length stored with the checkpoint includes this record
             _log(log_path, {"kind": "ckpt", "step": step, "reason": reason})
@@ -594,7 +597,7 @@ def main(path):
                 dist.all_reduce(should_stop, op=dist.ReduceOp.MAX)
             decision = int(should_stop)
             if decision:
-                checkpoint(step + 1, "stop" if decision == 2 else "timer", elapsed + (now - started) * world)
+                save_checkpoint(step + 1, "stop" if decision == 2 else "timer", elapsed + (now - started) * world)
                 if decision == 2:
                     (run / "REQUEUE").touch()    # every rank (idempotent): torchrun turns exit 3 into 1, run.sbatch reads this
                     return 3
@@ -610,7 +613,7 @@ def main(path):
     gpu_seconds = elapsed + (time.monotonic() - started) * world
     if diverged is None:
         if last_saved < steps:    # already saved by a job resumed at the last step (killed in the final evaluation) or by the timer
-            checkpoint(steps, "final", gpu_seconds)
+            save_checkpoint(steps, "final", gpu_seconds)
         evaluations = {}
         for split, shards in (("val", val), ("test", test)):
             evaluations[split] = _evaluate(
@@ -640,7 +643,7 @@ def main(path):
             tokens_per_s=latest_tokens_per_s,
             mfu=(
                 latest_tokens_per_s * arms.flops_per_token(cfg, model)
-                / (world * 989e12)
+                / (world * sweep.PROTOCOL["peak_flops"])
                 if latest_tokens_per_s is not None else None
             ),
             max_mem_gb=max_mem,

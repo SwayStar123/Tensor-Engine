@@ -6,6 +6,9 @@ From: nvcr.io/nvidia/pytorch@sha256:025d9b102b5436d4af8af58f12c6a46b7e5d16f19543
     experiments/release/slurm/requirements.txt /opt/requirements.txt
 
 %post
+    # setup_env.sh builds a venv with ensurepip and installs the repo without build isolation (the image's PIP_CONSTRAINT would apply inside an isolated build)
+    python -c 'import ensurepip, venv' || { echo "image Python has no ensurepip: add python3-venv" >&2; exit 1; }
+    python -c 'import setuptools; assert int(setuptools.__version__.split(".")[0]) >= 77, f"image setuptools {setuptools.__version__} < 77 (pyproject build-system)"'
     python -c 'import numpy, torch; print(f"torch=={torch.__version__}\nnumpy=={numpy.__version__}")' > /tmp/constraints.txt
     # -c adds to any PIP_CONSTRAINT the base image sets instead of replacing it
     python -m pip install --only-binary :all: -c /tmp/constraints.txt -r /opt/requirements.txt
