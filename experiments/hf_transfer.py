@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import importlib.metadata
 import json
 import math
 import multiprocessing
@@ -29,6 +30,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from experiments.tinystories import path as default_shard
 from experiments.tinystories import splits, windows
 from tensor_engine import ADAM, Undetermined, derive, format_table, parameterize, trace
 
@@ -129,8 +131,9 @@ def transfer_seeds(p: Protocol, arm: str) -> tuple:
     return SEEDS if arm == "engine" else p.baseline_transfer_seeds
 
 
-def _mean(val, k, seeds) -> float:
-    return sum(val[(k, s)] for s in seeds) / len(seeds)
+def mean(values) -> float:
+    values = list(values)
+    return sum(values) / len(values)
 
 
 def seed1_grid(val, centre: int, p: Protocol):
@@ -148,11 +151,12 @@ def seed1_grid(val, centre: int, p: Protocol):
         extensions += 1
 
 
-def seed1_optimum(val, lo: int, hi: int) -> float:
-    """Seed 1's parabola vertex over its best point +- 1 if convex, else its best grid point (log2 lr)."""
+def seed1_optimum(val, lo: int, hi: int) -> float | None:
+    """Seed 1's parabola vertex over its best point +- 1 if convex, else its best grid point (log2 lr); None if no
+    seed-1 loss on the grid is finite."""
     best = _best({k: val[(k, 1)] for k in range(lo, hi + 1)})
     if best is None:
-        raise ValueError("no finite seed-1 loss on the grid: the next condition cannot be centred")
+        return None
     if lo < best < hi:
         xs = [(best + d) * LOG2_STEP for d in (-1, 0, 1)]
         v = vertex(xs, [val[(best + d, 1)] for d in (-1, 0, 1)])
@@ -161,23 +165,31 @@ def seed1_optimum(val, lo: int, hi: int) -> float:
     return best * LOG2_STEP
 
 
-def centres(runs: Runs, p: Protocol, sweep: str, arm: str) -> dict[tuple, int | None]:
-    """Grid centre (index) of each condition; None while the nearest earlier condition's seed-1 grid is unfinished."""
+def centres(runs: Runs, p: Protocol, sweep: str, arm: str) -> tuple[dict[tuple, int | None], set[tuple]]:
+    """Grid centre (index) of each condition, None while the nearest earlier condition's seed-1 grid is unfinished,
+    and the conditions that never get one: that grid has no finite seed-1 loss (or itself has no centre)."""
     conds = conditions(p, sweep)
     axis = AXIS[sweep]
     out: dict[tuple, int | None] = {}
+    dead: set[tuple] = set()
     for i, cond in enumerate(conds):
         if cond == p.proxy:
             out[cond] = grid_index(p.centre)
             continue
         near = min(conds[:i], key=lambda c: abs(math.log2(c[axis] / cond[axis])))
         out[cond] = None
-        if out[near] is not None:
+        if near in dead:
+            dead.add(cond)
+        elif out[near] is not None:
             val = losses(runs, arm, near)
             lo, hi, missing = seed1_grid(val, out[near], p)
             if not missing:
-                out[cond] = grid_index(seed1_optimum(val, lo, hi))
-    return out
+                optimum = seed1_optimum(val, lo, hi)
+                if optimum is None:
+                    dead.add(cond)
+                else:
+                    out[cond] = grid_index(optimum)
+    return out, dead
 
 
 def plan(val, centre: int, p: Protocol, seeds: tuple = SEEDS):
@@ -193,7 +205,7 @@ def plan(val, centre: int, p: Protocol, seeds: tuple = SEEDS):
         missing = [(k, s) for k in points for s in seeds if (k, s) not in val]
         if missing:
             return missing, points
-        means = {k: _mean(val, k, seeds) for k in points}
+        means = {k: mean(val[(k, s)] for s in seeds) for k in points}
         top = _best(means)
         if top not in (points[0], points[-1]) or len(points) - 3 == p.max_shifts:
             return [], points
@@ -214,7 +226,7 @@ def fit_condition(val, centre: int | None, p: Protocol, seeds: tuple = SEEDS) ->
     missing, points = plan(val, centre, p, seeds) if centre is not None else (True, [])
     if missing:
         return Fit([], None, None, "incomplete", [None] * len(seeds))
-    means = {k: _mean(val, k, seeds) for k in points}
+    means = {k: mean(val[(k, s)] for s in seeds) for k in points}
     best = _best(means) if points else None
     if best is None:
         return Fit(points, None, None, "no finite loss", [None] * len(seeds))
@@ -224,7 +236,9 @@ def fit_condition(val, centre: int | None, p: Protocol, seeds: tuple = SEEDS) ->
     xs = [k * LOG2_STEP for k in trio]
     seed_optima = [seed_optimum(xs, [val[(k, s)] for k in trio]) for s in seeds]
     optimum = vertex(xs, [means[k] for k in trio])
-    why = None if optimum is not None else ("diverged neighbour" if any(math.isinf(means[k]) for k in trio) else "not convex")
+    why = None
+    if optimum is None:
+        why = "diverged neighbour" if any(math.isinf(means[k]) for k in trio) else "not convex"
     return Fit(points, best, optimum, why, seed_optima)
 
 
@@ -241,10 +255,16 @@ def _slope_range(axis, optima):
     return ls_slope(xs, ys), (max(ys) - min(ys) if ys else None)
 
 
+def _seed_slope_range(axis, optima):
+    """A seed's slope and range; the range only if the seed has an optimum at every condition."""
+    slope, spread = _slope_range(axis, optima)
+    return slope, (spread if None not in optima else None)
+
+
 def arm_stats(axis: list[float], fits: list[Fit]) -> dict:
     """Drift slope, range and per-seed slopes / ranges of one arm over a sweep (axis = log2 width or depth)."""
     slope, spread = _slope_range(axis, [f.optimum for f in fits])
-    per_seed = [_slope_range(axis, [f.seed_optima[i] for f in fits]) for i in range(len(fits[0].seed_optima))]
+    per_seed = [_seed_slope_range(axis, [f.seed_optima[i] for f in fits]) for i in range(len(fits[0].seed_optima))]
     return {
         "fits": fits,
         "determined": all(f.optimum is not None for f in fits),
@@ -255,8 +275,9 @@ def arm_stats(axis: list[float], fits: list[Fit]) -> dict:
     }
 
 
-def _straddles(values, passes: Callable[[float], bool]) -> bool:
-    flags = [passes(v) for v in values]
+def _straddles(aggregate, per_seed, passes: Callable[[float], bool]) -> bool:
+    """Whether the aggregate and per-seed values (those that exist) fall on both sides of a threshold."""
+    flags = [passes(v) for v in (aggregate, *per_seed) if v is not None]
     return any(flags) and not all(flags)
 
 
@@ -272,13 +293,13 @@ def gate(sweep: str, arms: dict) -> dict:
     """Gate verdict of one model and sweep; W adds the SP-drift criterion and the finite-size / engine reading."""
     engine = arms["engine"]
     checks = _engine_checks(engine)
-    noise = _straddles(engine["seed_ranges"], lambda v: v <= RANGE_MAX) or _straddles(
-        [abs(s) for s in engine["seed_slopes"]], lambda v: v <= SLOPE_MAX)
+    noise = (_straddles(engine["range"], engine["seed_ranges"], lambda v: v <= RANGE_MAX)
+             or _straddles(engine["slope"], engine["seed_slopes"], lambda v: abs(v) <= SLOPE_MAX))
     out: dict = {}
     if sweep == "W":
         sp = arms["sp"]
         checks["sp_drift"] = sp["slope"] is not None and sp["slope"] < 0
-        noise = noise or _straddles(sp["seed_slopes"], lambda v: v < 0)
+        noise = noise or _straddles(sp["slope"], sp["seed_slopes"], lambda v: v < 0)
         engine_ok = all(v for k, v in checks.items() if k != "sp_drift")
         mup = arms["mup"]
         mup_checks = _engine_checks(mup)
@@ -294,7 +315,6 @@ def gate(sweep: str, arms: dict) -> dict:
 
 def transfer_claim(engine_test, sp_test) -> dict:
     """The protocol's claim rule on the 3-seed test losses: matches iff the gap of means is within the larger range."""
-    mean = lambda v: sum(v) / len(v)
     gap = mean(engine_test) - mean(sp_test)
     tolerance = max(max(engine_test) - min(engine_test), max(sp_test) - min(sp_test))
     return {"gap": gap, "tolerance": tolerance, "matches": abs(gap) <= tolerance}
@@ -307,7 +327,7 @@ def losses(runs: Runs, arm: str, cond: tuple, field: str = "val") -> dict[tuple,
 def sweep_points(runs: Runs, p: Protocol, sweep: str) -> list[Point]:
     """Points the schedule can run now, earlier conditions first."""
     arms = ARMS[sweep]
-    starts = {arm: centres(runs, p, sweep, arm) for arm in arms}
+    starts = {arm: centres(runs, p, sweep, arm)[0] for arm in arms}
     points = []
     for cond in conditions(p, sweep):
         for arm in arms:
@@ -318,11 +338,14 @@ def sweep_points(runs: Runs, p: Protocol, sweep: str) -> list[Point]:
 
 
 def sweep_fits(runs: Runs, p: Protocol, sweep: str) -> dict[str, list[Fit]]:
+    """Each arm's fits, in `conditions` order; a condition with no centre (see `centres`) is undetermined."""
     conds = conditions(p, sweep)
     out = {}
     for arm in ARMS[sweep]:
-        starts = centres(runs, p, sweep, arm)
-        out[arm] = [fit_condition(losses(runs, arm, c), starts[c], p, arm_seeds(p, arm)) for c in conds]
+        starts, dead = centres(runs, p, sweep, arm)
+        seeds = arm_seeds(p, arm)
+        out[arm] = [Fit([], None, None, "no centre", [None] * len(seeds)) if c in dead
+                    else fit_condition(losses(runs, arm, c), starts[c], p, seeds) for c in conds]
     return out
 
 
@@ -376,6 +399,7 @@ def build_vit(width: int, depth: int, p: Protocol) -> nn.Module:
 
 
 BUILD = {"llama": build_llama, "vit": build_vit}
+LIBRARY = {"llama": "transformers", "vit": "timm"}
 
 
 @dataclass
@@ -391,11 +415,13 @@ def _chunks(x, y) -> list:
 
 def text_data(p: Protocol, source) -> Data:
     parts = splits((("train", 0.9), ("val", 0.95), ("test", 1.0)), source)
-    pairs = lambda w: (w[:, :-1], w[:, 1:])
-    fixed = lambda name, seed: _chunks(*pairs(windows(
-        parts[name], p.eval_windows, p.seq, np.random.default_rng(seed), device="cpu")))
-    return Data(lambda rng: pairs(windows(parts["train"], p.llama_batch, p.seq, rng, device="cpu")),
-                fixed("val", VAL_SEED), fixed("test", TEST_SEED))
+    def pairs(name, count, rng):
+        w = windows(parts[name], count, p.seq, rng, device="cpu")
+        return w[:, :-1], w[:, 1:]
+
+    def fixed(name, seed):
+        return _chunks(*pairs(name, p.eval_windows, np.random.default_rng(seed)))
+    return Data(lambda rng: pairs("train", p.llama_batch, rng), fixed("val", VAL_SEED), fixed("test", TEST_SEED))
 
 
 def image_data(p: Protocol, root) -> Data:
@@ -403,7 +429,9 @@ def image_data(p: Protocol, root) -> Data:
         batches = [pickle.loads((Path(root) / name).read_bytes(), encoding="bytes") for name in names]
         x = torch.tensor(np.concatenate([b[b"data"] for b in batches])).view(-1, 3, IMAGE, IMAGE)
         return x, torch.tensor(np.concatenate([b[b"labels"] for b in batches]), dtype=torch.long)
-    scale = lambda x: x.float() / 127.5 - 1
+    def scale(x):
+        return x.float() / 127.5 - 1
+
     x, y = load([f"data_batch_{i}" for i in range(1, 6)])
     if p.val_images >= len(x):
         raise ValueError(f"val_images {p.val_images} leaves no training images of {len(x)}")
@@ -429,7 +457,10 @@ def load_data(model: str, source, p: Protocol) -> Data:
 
 @cache
 def engine(model: str, p: Protocol):
-    """Traced model, derivation and rules at the proxy width (bases d, 2d; depth base 1); refuses incomplete rules."""
+    """Traced model, derivation and rules at the proxy width (bases d, 2d; depth base 1).
+
+    Refuses a derivation with issues, an undetermined rule, or a step torch's AdamW cannot execute.
+    """
     widths = (p.proxy[0], 2 * p.proxy[0])
     if model == "llama":
         traced = trace(lambda width: build_llama(width, 1, p), lambda m: (torch.randint(0, VOCAB, (2, TRACE_LEN)),),
@@ -445,6 +476,10 @@ def engine(model: str, p: Protocol):
                     if isinstance(getattr(rule, field), Undetermined)]
     if undetermined:
         raise RuntimeError(f"engine rules undetermined: {undetermined}")
+    unsupported = [name for name, rule in rules.items()
+                   if rule.lr is not None and not (rule.plain_step and not rule.gradient_coupled_l2)]
+    if unsupported:
+        raise RuntimeError(f"engine rules torch AdamW cannot execute (plain_step / gradient_coupled_l2): {unsupported}")
     return traced, derivation, rules
 
 
@@ -517,7 +552,8 @@ def make_arm(p: Protocol, model: str, arm: str, width: int, depth: int, log2_lr:
 
 
 def lr_factor(step: int, steps: int) -> float:
-    """Linear warmup over WARMUP of the steps, then cosine to FLOOR of the peak."""
+    """Linear warmup to the peak over WARMUP of the steps, then cosine decay toward FLOOR of the peak (reached just
+    after the last step)."""
     warm = max(1, round(WARMUP * steps))
     if step < warm:
         return (step + 1) / warm
@@ -535,35 +571,39 @@ def evaluate(net, chunks) -> float:
     return total / sum(y.numel() for _, y in chunks)
 
 
+def _finite(x: float) -> float | None:
+    return x if math.isfinite(x) else None
+
+
 def train(p: Protocol, model: str, point: Point, source) -> dict:
-    """One run: p.steps of the arm's AdamW on seed-controlled data, then val and test loss."""
+    """One run: p.steps of the arm's AdamW on seed-controlled data, then val and test loss (None if non-finite).
+
+    `diverged`: the training loss went non-finite, or the val loss is. A non-finite test loss alone does not void val.
+    """
     data = load_data(model, source, p)
     start = time.time()
     net, optimizer = make_arm(p, model, point.arm, point.width, point.depth, point.k * LOG2_STEP, point.seed)
     peaks = [g["lr"] for g in optimizer.param_groups]
     rng = np.random.default_rng(point.seed)
-    clipped, val, test, diverged = 0, None, None, False
+    clipped, val, test, blew_up = 0, None, None, False
     for step in range(p.steps):
         for group, peak in zip(optimizer.param_groups, peaks):
             group["lr"] = peak * lr_factor(step, p.steps)
         loss = _loss(net, *data.train_batch(rng))
         if not torch.isfinite(loss):
-            diverged = True
+            blew_up = True
             break
         optimizer.zero_grad()
         loss.backward()
         if point.arm != "engine":
             clipped += float(nn.utils.clip_grad_norm_(net.parameters(), CLIP)) > CLIP
         optimizer.step()
-    if not diverged:
-        val, test = evaluate(net, data.val), evaluate(net, data.test)
-        diverged = not (math.isfinite(val) and math.isfinite(test))
-    if diverged:
-        val = test = None
+    if not blew_up:
+        val, test = _finite(evaluate(net, data.val)), _finite(evaluate(net, data.test))
     return {"model": model, "arm": point.arm, "width": point.width, "depth": point.depth,
             "log2_lr": point.k * LOG2_STEP, "seed": point.seed, "steps": p.steps, "val": val, "test": test,
-            "diverged": diverged, "clipped_fraction": None if point.arm == "engine" else clipped / p.steps,
-            "seconds": time.time() - start}
+            "diverged": blew_up or val is None, "seconds": time.time() - start,
+            "clipped_fraction": None if point.arm == "engine" else clipped / p.steps}
 
 
 # ---------------------------------------------------------------- execution
@@ -576,12 +616,15 @@ def _init_worker():
     torch.set_num_threads(1)
 
 
+def _write_atomic(path: Path, text: str) -> None:
+    path.with_suffix(".tmp").write_text(text)
+    os.replace(path.with_suffix(".tmp"), path)
+
+
 def _execute(job) -> tuple:
     p, model, source, out, point = job
     record = train(p, model, point, source)
-    path = run_path(Path(out), model, point)
-    path.with_suffix(".tmp").write_text(json.dumps(record))
-    os.replace(path.with_suffix(".tmp"), path)
+    _write_atomic(run_path(Path(out), model, point), json.dumps(record))
     return point, record
 
 
@@ -598,13 +641,32 @@ def read_protocol(out: Path) -> Protocol:
     return Protocol(**{k: tuple(v) if isinstance(v, list) else v for k, v in raw.items()})
 
 
-def _check_protocol(out: Path, p: Protocol) -> None:
+def provenance(model: str, source) -> dict:
+    """What a model's runs depend on beyond the protocol: module constants, data source path, library versions."""
+    constants = {"BETAS": BETAS, "EPS": EPS, "WEIGHT_DECAY": WEIGHT_DECAY, "CLIP": CLIP, "WARMUP": WARMUP,
+                 "FLOOR": FLOOR, "LOG2_STEP": LOG2_STEP, "VAL_SEED": VAL_SEED, "TEST_SEED": TEST_SEED,
+                 "SPLIT_SEED": SPLIT_SEED, "EVAL_CHUNK": EVAL_CHUNK}
+    versions = {name: importlib.metadata.version(name) for name in ("torch", LIBRARY[model])}
+    data = str(Path(source or DEFAULT_SOURCE[model] or default_shard()))
+    return json.loads(json.dumps({"constants": constants, "data": data, "versions": versions}))
+
+
+def _check_out(out: Path, p: Protocol, model: str, source) -> None:
+    """Create `out` with its protocol and provenance, or refuse if either differs from the runs already there."""
     (out / "runs").mkdir(parents=True, exist_ok=True)
     if (out / "protocol.json").exists():
         if read_protocol(out) != p:
             raise ValueError(f"{out} holds runs of a different protocol: {read_protocol(out)} != {p}")
     else:
-        (out / "protocol.json").write_text(json.dumps(asdict(p), indent=1))
+        _write_atomic(out / "protocol.json", json.dumps(asdict(p), indent=1))
+    path = out / "provenance.json"
+    saved = json.loads(path.read_text()) if path.exists() else {}
+    now = provenance(model, source)
+    if model in saved:
+        if saved[model] != now:
+            raise ValueError(f"{out} holds {model} runs of different provenance: {saved[model]} != {now}")
+    else:
+        _write_atomic(path, json.dumps({**saved, model: now}, indent=1))
 
 
 def write_engine_report(out: Path, model: str, p: Protocol) -> None:
@@ -633,11 +695,16 @@ def _drive(pool, runs: Runs, wanted: Callable[[], list], job: Callable, label: s
 def execute_sweep(pool, p: Protocol, model: str, sweep: str, out, source=None) -> None:
     """Run one sweep's schedule, then the transfer points, on `pool`; run files already in `out` are reused."""
     out = Path(out)
-    _check_protocol(out, p)
+    _check_out(out, p, model, source)
     write_engine_report(out, model, p)
     runs = load_runs(out, model)
-    job = lambda point: (p, model, source, str(out), point)
+
+    def job(point):
+        return p, model, source, str(out), point
     _drive(pool, runs, lambda: sweep_points(runs, p, sweep), job, f"{model} {sweep}")
+    for arm in ARMS[sweep]:
+        if dead := sorted(centres(runs, p, sweep, arm)[1]):
+            print(f"{arm}: no finite seed-1 loss to centre {dead}: undetermined, not run", flush=True)
     skipped = [arm for arm, k in transfer_indices(sweep_fits(runs, p, sweep)).items() if k is None]
     if skipped:
         print(f"proxy optimum undetermined for {skipped}: no transfer runs for them", flush=True)
@@ -660,14 +727,15 @@ def _test_at(runs: Runs, arm: str, cond: tuple, k: int | None, seeds: tuple) -> 
         return None
     test = losses(runs, arm, cond, "test")
     values = [test[(k, s)] for s in seeds]
-    return {"log2_lr": k * LOG2_STEP, "test": values, "mean": sum(values) / len(values),
-            "range": max(values) - min(values)}
+    return {"log2_lr": k * LOG2_STEP, "test": values, "seeds": len(values), "mean": mean(values),
+            "range": max(values) - min(values) if len(values) > 1 else None}
 
 
 def transfer_summary(runs: Runs, p: Protocol, sweep: str, fits: dict[str, list[Fit]]) -> dict:
     target = conditions(p, sweep)[-1]
     ks = transfer_indices(fits)
-    out = {"target": list(target), "transfer": {arm: _test_at(runs, arm, target, k, transfer_seeds(p, arm)) for arm, k in ks.items()}}
+    out = {"target": list(target),
+           "transfer": {arm: _test_at(runs, arm, target, k, transfer_seeds(p, arm)) for arm, k in ks.items()}}
     if sweep == "L":
         out["transfer"]["mup"] = out["transfer"]["sp"]
     tuned_fit = fits["sp"][-1]
@@ -685,6 +753,7 @@ def analyze_model(runs: Runs, p: Protocol) -> dict:
         fits = sweep_fits(runs, p, sweep)
         arms = {arm: arm_stats(axis, f) for arm, f in fits.items()}
         summary[sweep] = {"conditions": [list(c) for c in conds], "arms": arms, "gate": gate(sweep, arms),
+                          "complete": all(f.why != "incomplete" for arm_fits in fits.values() for f in arm_fits),
                           **transfer_summary(runs, p, sweep, fits)}
         for stats in arms.values():
             stats["fits"] = [asdict(f) for f in stats["fits"]]
@@ -692,11 +761,10 @@ def analyze_model(runs: Runs, p: Protocol) -> dict:
 
 
 def width_verdict(summary: dict) -> bool | None:
-    """'Transfers along width': both models pass the W gate; None while a model is missing and none has failed."""
-    gates = [summary[m]["W"]["gate"]["pass"] for m in MODELS if m in summary]
-    if not all(gates):
-        return False
-    return True if len(gates) == len(MODELS) else None
+    """'Transfers along width': both models pass the W gate; None while a model or its W sweep is incomplete."""
+    if not all(m in summary and summary[m]["W"]["complete"] for m in MODELS):
+        return None
+    return all(summary[m]["W"]["gate"]["pass"] for m in MODELS)
 
 
 def _json_safe(x):
@@ -724,6 +792,10 @@ def _fmt(x, digits=2) -> str:
     return "n/a" if x is None else f"{x:.{digits}f}"
 
 
+def _span(values) -> str:
+    return f"{_fmt(min(values))} .. {_fmt(max(values))}" if values else "n/a"
+
+
 def format_summary(summary: dict) -> str:
     lines = []
     for model in (m for m in MODELS if m in summary):
@@ -736,21 +808,26 @@ def format_summary(summary: dict) -> str:
             for arm, a in s["arms"].items():
                 cells = [_fmt(a["fits"][i]["optimum"]) if a["fits"][i]["optimum"] is not None
                          else f"({a['fits'][i]['why']})" for i in order]
-                span = lambda v: f"{_fmt(min(v))} .. {_fmt(max(v))}" if v else "n/a"
                 lines.append(f"| {arm} | " + " | ".join(cells) + f" | {_fmt(a['range'])} | {_fmt(a['slope'])} | "
-                             f"{span(a['seed_slopes'])} | {span(a['seed_ranges'])} |")
+                             f"{_span(a['seed_slopes'])} | {_span(a['seed_ranges'])} |")
             g = s["gate"]
             lines.append(f"\nGate {sweep}: **{g['verdict']}** {g['checks']}"
-                         + (f"; reading: {g['reading']}" if g.get("reading") else ""))
-            lines += ["", f"Transfer at target d{s['target'][0]} L{s['target'][1]} (test loss, 3 seeds):", "",
-                      "| point | log2 lr | mean | range |", "|---|---|---|---|"]
+                         + (f"; reading: {g['reading']}" if g.get("reading") else "")
+                         + ("" if s["complete"] else "; sweep incomplete"))
+            lines += ["", f"Transfer at target d{s['target'][0]} L{s['target'][1]} (test loss):", "",
+                      "| point | log2 lr | seeds | mean | range |", "|---|---|---|---|---|"]
             rows = {**{f"{arm} at proxy lr": r for arm, r in s["transfer"].items()}, "SP tuned": s["sp_tuned"]}
             for name, r in rows.items():
-                lines.append(f"| {name} | " + (" | ".join([_fmt(r["log2_lr"], 1), _fmt(r["mean"], 4), _fmt(r["range"], 4)])
-                                                if r else "n/a | n/a | n/a") + " |")
+                cells = ["n/a"] * 4
+                if r:
+                    cells = [_fmt(r["log2_lr"], 1), str(r["seeds"]), _fmt(r["mean"], 4), _fmt(r["range"], 4)]
+                lines.append(f"| {name} | " + " | ".join(cells) + " |")
             c = s["claim"]
-            lines.append("\nEngine vs tuned SP: " + ("not available" if c is None else (
-                f"{'matches' if c['matches'] else 'does not match'} (gap {c['gap']:+.4f}, tolerance {c['tolerance']:.4f})")))
+            verdict = "not available"
+            if c:
+                verdict = (f"{'matches' if c['matches'] else 'does not match'} "
+                           f"(gap {c['gap']:+.4f}, tolerance {c['tolerance']:.4f})")
+            lines.append(f"\nEngine vs tuned SP: {verdict}")
     lines.append(f"\nTransfers along width (both models): {summary['transfers_along_width']}")
     return "\n".join(lines)
 
@@ -762,7 +839,8 @@ MARKERS = {"sp": "o", "mup": "s", "engine": "^"}
 
 
 def plot(out) -> list[Path]:
-    """Per model: seed-averaged val loss vs log2 lr per condition and arm, and the optimum vs width / depth."""
+    """Per model: val loss vs log2 lr per condition and arm (seed 1 everywhere, the seed average where every seed
+    ran), and the optimum vs width / depth."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -773,32 +851,40 @@ def plot(out) -> list[Path]:
     columns = max(len(p.widths), len(p.depths))
     for model in (m for m in MODELS if load_runs(out, m)):
         runs = load_runs(out, model)
-        loss_fig, loss_axes = plt.subplots(2, columns, figsize=(3.6 * columns, 6.5), squeeze=False, constrained_layout=True)
+        loss_fig, loss_axes = plt.subplots(2, columns, figsize=(3.6 * columns, 6.5), squeeze=False,
+                                           constrained_layout=True)
         opt_fig, opt_axes = plt.subplots(1, 2, figsize=(9, 3.5), constrained_layout=True)
         for row, sweep in enumerate(("W", "L")):
             conds = sorted(conditions(p, sweep), key=lambda c: c[AXIS[sweep]])
             fits = sweep_fits(runs, p, sweep)
             for arm in ARMS[sweep]:
-                style = {"color": COLORS[arm], "marker": MARKERS[arm], "label": arm}
+                style = {"color": COLORS[arm], "marker": MARKERS[arm]}
+                seeds = arm_seeds(p, arm)
                 for col, cond in enumerate(conds):
                     val = losses(runs, arm, cond)
-                    ks = sorted({k for k, _ in val})
-                    means = [np.mean([val[(k, s)] for s in arm_seeds(p, arm) if (k, s) in val]) for k in ks]
+                    ks = sorted(k for k, s in val if s == 1)
                     ax = loss_axes[row][col]
-                    ax.plot([k * LOG2_STEP for k in ks], means, ms=4, **style)
+                    ax.plot([k * LOG2_STEP for k in ks], [val[(k, 1)] for k in ks], ms=3, lw=0.8, alpha=0.6,
+                            label=f"{arm} seed 1", **style)
+                    averaged = [k for k in sorted({k for k, _ in val}) if all((k, s) in val for s in seeds)]
+                    means = [mean(val[(k, s)] for s in seeds) for k in averaged] if len(seeds) > 1 else []
+                    if means:
+                        ax.plot([k * LOG2_STEP for k in averaged], means, ls="none", ms=7, mfc="none",
+                                label=f"{arm} mean of {len(seeds)} seeds", **style)
                     ax.set_title(f"{model} {sweep}: d{cond[0]} L{cond[1]}", fontsize=9)
                     ax.set_xlabel("log2 lr")
-                    ax.set_ylabel("seed-averaged val loss")
-                    finite = [m for m in means if np.isfinite(m)]
+                    ax.set_ylabel("val loss")
+                    finite = [v for v in [*(val[(k, 1)] for k in ks), *means] if np.isfinite(v)]
                     if finite:
                         ax.set_ylim(min(finite) * 0.98, min(max(finite), min(finite) * 1.5))
                 axis = [math.log2(c[AXIS[sweep]]) for c in conds]
                 by_cond = dict(zip(conditions(p, sweep), fits[arm]))
                 ordered = [by_cond[c] for c in conds]
-                opt_axes[row].plot(axis, [np.nan if f.optimum is None else f.optimum for f in ordered], ms=5, **style)
+                opt_axes[row].plot(axis, [np.nan if f.optimum is None else f.optimum for f in ordered], ms=5, label=arm,
+                                  **style)
                 for i in range(len(ordered[0].seed_optima)):
-                    opt_axes[row].scatter(axis, [np.nan if f.seed_optima[i] is None else f.seed_optima[i] for f in ordered],
-                                          s=8, color=COLORS[arm], alpha=0.35)
+                    per_seed = [np.nan if f.seed_optima[i] is None else f.seed_optima[i] for f in ordered]
+                    opt_axes[row].scatter(axis, per_seed, s=8, color=COLORS[arm], alpha=0.35)
             opt_axes[row].set_xticks(axis)
             opt_axes[row].set_xlabel("log2 width" if sweep == "W" else "log2 depth")
             opt_axes[row].set_ylabel("optimum log2 lr")
