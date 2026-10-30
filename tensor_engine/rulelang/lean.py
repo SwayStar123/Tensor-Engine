@@ -61,10 +61,17 @@ def lean_holds(c) -> bool | None:
 
 
 def lean_view(node):
-    """What the Lean model reads at ``node``: an `If` whose condition is decided on its channels is the arm taken."""
-    while isinstance(node, If) and lean_holds(node.cond) is not None:
-        node = node.then if lean_holds(node.cond) else node.orelse
-    return node
+    """What the Lean model reads at ``node`` (`expr`, `cond`, `walk`): an `If` whose condition is decided on its
+    channels is the arm taken, an `And` / `Or` with a side neutral there is its other side."""
+    while True:
+        if isinstance(node, If) and (holds := lean_holds(node.cond)) is not None:
+            node = node.then if holds else node.orelse
+        elif isinstance(node, (And, Or)) and lean_holds(node.a) is isinstance(node, And):
+            node = node.b
+        elif isinstance(node, (And, Or)) and lean_holds(node.b) is isinstance(node, And):
+            node = node.a
+        else:
+            return node
 
 
 def expr(n, names: dict | None = None) -> str:
@@ -142,12 +149,7 @@ def expr(n, names: dict | None = None) -> str:
 
 
 def cond(c, names: dict | None = None) -> str:
-    if isinstance(c, (And, Or)):            # a side decided on the model's channels drops (the other decides)
-        neutral = isinstance(c, And)
-        if lean_holds(c.a) is neutral:
-            return cond(c.b, names)
-        if lean_holds(c.b) is neutral:
-            return cond(c.a, names)
+    c = lean_view(c)
     if isinstance(c, Absent):
         return f"(.absent {expr(c.e, names)})"
     if isinstance(c, Flag):

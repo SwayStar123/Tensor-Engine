@@ -179,8 +179,23 @@ def test_lean_reads_a_condition_on_the_channel_over_its_own_channels():
 def test_the_lean_channels_are_the_ones_the_lean_model_names():
     from tensor_engine.rulelang.lean import LEAN_CHANNELS
     sources = "".join(p.read_text(encoding="utf-8") for p in TARGET.parent.glob("*.lean") if p != TARGET)
-    named = {c.value for c in rules.Channel if f'"{c.value}"' in sources}
-    assert named == set(LEAN_CHANNELS)
+    named = set(re.findall(r'channel\s*(?::=|==)\s*"([a-z_]+)"', sources))
+    noise = re.search(r"def noiseChannels : List String := \[([^]]*)\]", sources).group(1)
+    assert named | set(re.findall(r'"([a-z_]+)"', noise)) == set(LEAN_CHANNELS)
+
+
+def test_the_lean_walk_reads_what_the_generated_rule_reads():
+    from tensor_engine.rulelang import And, Flag, Or, Str, Unit, str_eq
+    from tensor_engine.rulelang.lean import lean_view, rule_sets
+    grown, prop = str_eq(Str("channel"), "prop_grown"), str_eq(Str("channel"), "prop")
+    c = Or(And(grown, Le(If(Flag("normalized"), claim("GAIN_DELTA"), Input(1)), Unit())), prop)
+    rs = RuleSet("t", If(c, Input(0), Input(1)), NOTHING, ())
+    assert expr(rs.forward) == '(.ite (.strIn (.var .channel) ["prop"]) (.input 0) (.input 1))'
+    assert [text for (_, _, text, _) in arms(rs).values()] == ['(.strIn (.var .channel) ["prop"])'] * 2
+    assert rs.claims(view=lean_view) == ()
+    for rs in rule_sets():          # the claims the Lean walk reads are the claims the generated rule names
+        text = " ".join(expr(e) for _, roots in rs.roots() for e in roots)
+        assert set(rs.claims(view=lean_view)) == set(re.findall(r"Claims\.(\w+)", text)), rs.name
 
 
 ACTED = Cat(Input(0), Change(0), Change(1))         # own, init and grown parts

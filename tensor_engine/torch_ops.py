@@ -211,7 +211,7 @@ def per_group(x: torch.Tensor, dims: tuple[int, ...], split: tuple[int, int] | N
         return reduce(x, dims)
     axis, groups = split[0] % x.dim(), split[1]
     grouped = x.unflatten(axis, (groups, -1))
-    return reduce(grouped, tuple(d % x.dim() + (d % x.dim() >= axis) for d in dims)).flatten(axis, axis + 1)
+    return reduce(grouped, tuple(d + (d >= axis) for d in (d % x.dim() for d in dims))).flatten(axis, axis + 1)
 
 
 def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = None, eps: float = 1e-12,
