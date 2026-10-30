@@ -137,11 +137,21 @@ theorem evaluateStreams_fuel_mono : ∀ (F F' : Nat) (S : Streams) (k0 : Nat) (v
           simpa [evaluateStreams, hsw, hU, hF''] using ih F'' U (k0 + 1) vals S' k h' (by omega)
 
 /-- The lax evaluation of `ops` from `nIn` inputs, as `rulecheck`'s `sweep_builtin` runs it for the differential test
-    (which checks it equal to solve.evaluate's), converges to the values `vs` after `k` sweeps, for every cap ≥ k
-    (solve's `MAX_STREAM_ITERATIONS` included). The trained theorems state their bounds on it. -/
+    (which checks it equal to solve.evaluate's), converges to the values `vs` after `k` sweeps, at every cap ≥ k.
+    The trained theorems state their bounds on it. -/
 def EvaluatesTo (nIn : Nat) (ops : List GOp) (vs : List ChangeVal) : Prop :=
   ∃ (S : Streams) (k : Nat), ∀ cap, k ≤ cap →
     evaluateStreams false ops (inputVals nIn) cap [] 0 = some (vs, S, true, k)
+
+/-- The converged values are determined: two convergences agree at the larger of their caps. -/
+theorem EvaluatesTo.unique {nIn : Nat} {ops : List GOp} {vs vs' : List ChangeVal} (h : EvaluatesTo nIn ops vs)
+    (h' : EvaluatesTo nIn ops vs') : vs = vs' := by
+  obtain ⟨S, k, hk⟩ := h
+  obtain ⟨S', k', hk'⟩ := h'
+  have a := hk (max k k') (le_max_left _ _)
+  have b := hk' (max k k') (le_max_right _ _)
+  rw [a] at b
+  exact (Prod.mk.inj (Option.some.inj b)).1
 
 theorem evaluatesTo_of_run {nIn : Nat} {ops : List GOp} {vs : List ChangeVal} {S : Streams} {k : Nat}
     (h : evaluateStreams false ops (inputVals nIn) k [] 0 = some (vs, S, true, k)) : EvaluatesTo nIn ops vs :=

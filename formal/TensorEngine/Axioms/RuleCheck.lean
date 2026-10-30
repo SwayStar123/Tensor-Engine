@@ -340,6 +340,7 @@ namespace TensorEngine
 #print axioms Rules.iterFrom_reaches_fixed
 #print axioms Rules.slowStream_sweeps_40_80
 #print axioms Rules.evaluateStreams_fuel_mono
+#print axioms Rules.EvaluatesTo.unique
 #print axioms Rules.evaluate_sound_cap
 #print axioms Rules.gronwall_discrete
 #print axioms Rules.streamClaims_of_blocks

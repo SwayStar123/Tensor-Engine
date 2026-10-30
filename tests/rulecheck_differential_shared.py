@@ -1204,6 +1204,9 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
         (on its own multi-axis graph) bound them globally; the separate `sweep` comparisons cover only `_rays`."""
         try:
             _, expected = _sweep_query(args)
+            if any(op.kind in LEAN_BELOW_MERGED for op in args[0].ops):
+                # the Lean model's reading is what solve's own sweep gives here, not only below it
+                assert _sweep_answer(args)[1] == expected, ("solve's sweep differs from the Lean reading", name)
         except _Piecewise:
             expected = ("sweep_bound", _sweep_query(args, values_only=True))
         queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": cap})] = expected
