@@ -123,8 +123,7 @@ class Offset(Primitive):
         from ..tp.series import Series
         from ..tp.tape import Node
         if "table_value" in op.attrs:
-            ctx = model.ctx if "table_selection" in op.attrs else None     # runtime extents for a selection
-            value = _constant(op, torch.zeros((), dtype=model.dtype), ctx)
+            value = _constant(op, torch.zeros((), dtype=model.dtype), model.ctx)
             if value.ndim > len(xs[0].axes):
                 raise ValueError(f"offset {op.output.name}: table rank {value.ndim} exceeds input rank {len(xs[0].axes)}")
             axes = xs[0].axes[-value.ndim:] if value.ndim else ()

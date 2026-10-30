@@ -130,8 +130,8 @@ class Scale(Primitive):
 
 
 def _table(op, like, ctx, whole=False):
-    """The fixed table the op multiplies by (a buffer, after its rsqrt shift) or, with ``table_divide``, divides by
-    (``whole``: `offset._constant`'s)."""
+    """The fixed table the op multiplies by (a buffer, after its rsqrt shift) or, with ``table_divide``, divides by;
+    ``whole``: a runtime-selected table's whole source table, which holds every entry a selection reads."""
     from .offset import _constant
     table = _constant(op, like, ctx, whole)
     return (table + op.attrs["buffer_rsqrt_shift"]).rsqrt() if "buffer_rsqrt_shift" in op.attrs else table

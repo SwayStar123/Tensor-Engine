@@ -131,6 +131,25 @@ def fixed_maps():
     return g
 
 
+def test_runtime_selected_table_bounds_read_the_whole_table():
+    """A crop selects other entries at other extents: an offset's and a multiplier's bound read the whole source table
+    (its largest entry, -5, is outside the traced crop table[:4]) and need no runtime extents."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    table = [[0.5], [-1.0], [0.25], [1.0], [0.0], [0.0], [0.0], [-5.0]]
+    crop = (("getitem", (slice(None, ("input", "x", 1), None),)), ("unsqueeze", (0,)))
+    shifted = g.offset(h, "shift_table", table="table")
+    shifted.producer.attrs.update(table_value=table, table_selection=crop)
+    scaled = g.scale(shifted, ONE, "times_table")
+    scaled.producer.attrs.update(table_value=table, table_selection=crop)
+    g.loss(g.linear(scaled, g.dim("out"), "W_out"))
+    model = build(g)
+    x = L.Measured("rms", L.const(0.0), 6)
+    assert of(shifted.producer).lipschitz(shifted.producer, [x], None, model.ctx).size.evaluate({}) == 5.0
+    assert of(scaled.producer).lipschitz(scaled.producer, [x], None, model.ctx).inputs[0].evaluate({}) == 5.0
+
+
 def conv_net():
     """A 3x3 convolution over a recorded (batch, channel, height, width) layout, a channel-axis bias, max pooling."""
     g = Graph()

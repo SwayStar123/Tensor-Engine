@@ -246,9 +246,10 @@ FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the giv
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 # views and selections of a runtime-selected fixed table, replayed by its executor (`_Builder.select_table`)
-TABLE_VIEWS = {"getitem", "reshape", "view", "flatten", "unsqueeze", "contiguous", "clone"}
+TABLE_VIEWS = {"getitem", "reshape", "view", "flatten", "unsqueeze"}
 SELECTOR_OPERATIONS = {operator.add: "add", operator.sub: "sub", operator.mul: "mul", operator.floordiv: "floordiv"}
-SELECTOR_CLASS = "an integer expression of runtime position extents (+, -, * and floor division by a positive constant)"
+SELECTOR_CLASS = ("an integer expression of runtime position extents (+, -, negation, * and floor division by a "
+                  "positive constant)")
 # ops that shift or view position indices, keeping them indices (`_Builder.call_function`)
 POSITION_VIEWS = {"add", "iadd", "sub", "getitem", "unsqueeze", "expand", "view", "reshape", *IDENTITY_METHODS}
 RANDOM_OPS = {torch.rand, torch.rand_like, torch.bernoulli, torch.randn, torch.randn_like, "bernoulli_", "bernoulli",
@@ -1218,6 +1219,9 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
             return fx.GraphModule(m, tracer.trace(m))
         except (AssertionError, RuntimeError, TypeError, torch.fx.proxy.TraceError) as error:
             symbolic_error = error
+    if not hasattr(torch.fx.experimental._config, "use_duck_shape"):
+        raise FrontendError("torch.fx.experimental._config.use_duck_shape is missing in this torch: Dynamo export would "
+                            "give equal input extents one symbol")
     try:
         with torch.fx.experimental._config.patch(use_duck_shape=False):   # equal extents keep their own symbols
             exported = torch._dynamo.export(m, aten_graph=False)(*inputs)[0]
@@ -1881,6 +1885,11 @@ class _Builder:
 
     def runtime_extent(self, value):
         """The runtime position extent read by an FX scalar expression, if it directly reads one."""
+        axis = self.read_axis(value)
+        return None if axis is None else axis.runtime_position
+
+    def read_axis(self, value) -> Axis | None:
+        """The axis whose extent an FX scalar expression directly reads, if any."""
         if not isinstance(value, fx.Node):
             return None
         shape_source = None
@@ -1898,7 +1907,7 @@ class _Builder:
             shape_source, axis = value.args
         shaped = self.values.get(shape_source.name) if isinstance(shape_source, fx.Node) else None
         if isinstance(shaped, Value) and isinstance(axis, int) and shaped.axes:
-            return shaped.axes[axis % len(shaped.axes)].runtime_position
+            return shaped.axes[axis % len(shaped.axes)]
         return None
 
     def rebase_position_lineage(self, axes: list[Axis], graph_input: Tensor, source) -> list[Axis]:
@@ -1930,8 +1939,12 @@ class _Builder:
                     value.selection = (value.selection[0], rewrite(value.selection[1]))
         return rewritten(axes)
 
-    def depends_on_runtime_extent(self, value) -> bool:
-        if self.runtime_extent(value) is not None:
+    def depends_on_runtime_extent(self, value, batch: bool = False) -> bool:
+        """Whether ``value`` reads a runtime position extent (with ``batch``, or the batch extent)."""
+        def runtime(axis):
+            return axis.runtime_position is not None or batch and axis.role == "batch"
+
+        if (axis := self.read_axis(value)) is not None and runtime(axis):
             return True
         dependencies = []
         if isinstance(value, fx.Node):
@@ -1944,21 +1957,21 @@ class _Builder:
                         if isinstance(axis, int) and not -len(shaped.axes) <= axis < len(shaped.axes):
                             return False
                         selected = shaped.axes[axis] if isinstance(axis, slice) else [shaped.axes[axis]]
-                        return any(a.runtime_position is not None for a in selected)
+                        return any(runtime(a) for a in selected)
             if ((value.target is getattr and len(value.args) == 2 and value.args[1] == "shape")
                     or (value.op == "call_method" and value.target == "size" and len(value.args) == 1)):
                 shaped = self.values.get(value.args[0].name)
-                return isinstance(shaped, Value) and any(a.runtime_position is not None for a in shaped.axes)
+                return isinstance(shaped, Value) and any(runtime(a) for a in shaped.axes)
             target = getattr(value.target, "__name__", value.target)
             if value.op == "call_method" and target in {"numel", "nelement"} and value.args:
                 shaped = self.values.get(value.args[0].name)
-                return isinstance(shaped, Value) and any(a.runtime_position is not None for a in shaped.axes)
+                return isinstance(shaped, Value) and any(runtime(a) for a in shaped.axes)
             if isinstance(self.records[0].get(value.name), torch.Tensor):
                 return False
             fx.map_arg((value.args, value.kwargs), dependencies.append)
         elif isinstance(value, (slice, tuple, list)):
             dependencies.extend((value.start, value.stop, value.step) if isinstance(value, slice) else value)
-        return any(self.depends_on_runtime_extent(arg) for arg in dependencies)
+        return any(self.depends_on_runtime_extent(arg, batch) for arg in dependencies)
 
     def reject_runtime_literal(self, value, what: str) -> None:
         if self.depends_on_runtime_extent(value):
@@ -2574,13 +2587,21 @@ class _Builder:
         return Value(self.g.input(node.name, (features,), encoding="dense"), [Axis("batch"), Axis("feat", features)])
 
     def selected_table_use(self, n1) -> Value | None:
-        """A view or selection of a fixed (input-free) table with runtime-extent arguments, or of a runtime-selected
-        one, extends its selection; a tensor plus or times a runtime-selected table is handled by `add_table` /
-        `multiply` (None); any other use of one rejects."""
+        """A view or selection of a fixed (input-free) table with runtime-extent arguments (the batch's reject), or of
+        a runtime-selected one, extends its selection; a cast that keeps every entry of a runtime-selected table is
+        skipped; a tensor plus or times one is handled by `add_table` / `multiply` (None); any other use rejects."""
         target = getattr(n1.target, "__name__", str(n1.target))
         table = self.values.get(n1.args[0].name) if n1.args and isinstance(n1.args[0], fx.Node) else None
+        if n1.op == "call_method" and target in IDENTITY_METHODS and getattr(table, "selection", None) is not None:
+            source = table.selection[0]
+            for record in self.records:
+                fixed, dtype = record[source], record[n1.name].dtype
+                if not torch.equal(fixed.to(dtype).to(fixed.dtype), fixed):
+                    raise FrontendError(f"{n1.name}: {target} rounds the entries of a runtime-selected fixed table "
+                                        f"({fixed.dtype} to {dtype})")
+            return table
         if (target in TABLE_VIEWS and n1.op != "call_module" and isinstance(table, Value) and table.kind == "const"
-                and (table.selection is not None or self.depends_on_runtime_extent(tuple(n1.args[1:]))
+                and (table.selection is not None or self.depends_on_runtime_extent(tuple(n1.args[1:]), batch=True)
                      and self.input_free(n1.args[0]))):
             if n1.kwargs:
                 raise FrontendError(f"{n1.name}: {target} of a runtime-selected fixed table with keyword arguments")
@@ -2630,6 +2651,8 @@ class _Builder:
             extent = self.runtime_extent(value)
             if extent is not None:
                 return extent
+            if value.target is operator.neg and len(value.args) == 1:
+                return ("mul", self.selector_expression(n, value.args[0]), -1)
             operation = SELECTOR_OPERATIONS.get(value.target) if len(value.args) == 2 else None
             if operation is not None:
                 left, right = (self.selector_expression(n, arg) for arg in value.args)
