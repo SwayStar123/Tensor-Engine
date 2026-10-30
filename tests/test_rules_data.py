@@ -69,6 +69,23 @@ def test_training_assumptions_reach_rules_export():
     assert loaded.rules == rules
 
 
+def test_stated_entails_is_not_identity_and_does_not_survive_export():
+    from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE
+    from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, Stated
+
+    assert ORTHOGONAL_INPUT_CAPTURE.entails == (ATTAINED_STEP_MAGNITUDE,)
+    plain = Stated(ORTHOGONAL_INPUT_CAPTURE.name, ORTHOGONAL_INPUT_CAPTURE.statement)
+    assert plain == ORTHOGONAL_INPUT_CAPTURE and hash(plain) == hash(ORTHOGONAL_INPUT_CAPTURE)
+    derivation = derive_for(mlp(), MUON)
+    rules = parameterize(derivation, MUON)
+    assert any(ORTHOGONAL_INPUT_CAPTURE in rule.assumes for rule in rules.values())
+    loaded = load_rules(json.loads(json.dumps(
+        export_rules(derivation, rules, optimizer=MUON, base_sizes={"width": 32}))))
+    reloaded = [s for rule in loaded.rules.values() for s in rule.assumes if s == ORTHOGONAL_INPUT_CAPTURE]
+    assert reloaded and all(s.entails == () for s in reloaded)
+    assert loaded.rules == rules
+
+
 def test_derivation_assumed_notes_round_trip():
     graph = _hand_graph()
     derivation = replace(derive(graph), assumed=["norm eps dominates h along width"])
