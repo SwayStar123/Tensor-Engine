@@ -7,8 +7,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Gate 1a.1's `module_conformance` (tolerance 0.4; widths 128-512, depth 2-8 blocks, experts 4-16; 3 seeds, one step).
 **Llama: 0 of 204 checks miss**, under the training and the init gradient reading. **DeepSeek V4.1: 282 of 2,703 miss**
-under the gate's training reading, 140 under the init reading of the same data. No engine rule was found wrong; the
-misses are:
+under the gate's training reading, 140 under the init reading of the same data (coord.py's conformance call, CPU).
+These runs show no rule wrong outright; the misses are explained, and the mHC ones are open engine deviations:
 - **Step-0 reading (142, pass under init):** gradients measured at init sum independent terms (a shared K = V head's
   over query heads ∝ width, mHC gates' over near-identical stream copies, the decoder's reads of the reused global KV
   over L); the training reading (`GradientScale.TRAINING`) adds them coherently. A step-0 measurement cannot test it.
@@ -26,9 +26,10 @@ misses are:
   Adam's first step is g/ε there (the DeepSeek damping case is `ScaleTooComplex`, todo). Router / `wkv_global` deltas
   (≈ -0.45): the change propagated through W₀ stays at CLT size where provenance reports the whole change built;
   unresolved (bound reported as attained, or a coherent part with a small constant).
-Measurement bugs fixed on the way (each would have read as an engine miss): a one-block depth base (Llama's
-attention-norm delta +1.54), unheld MoE route selections (DeepSeek stream deltas -0.5, discrete flips adding as L^-1/2),
-and `gradient_scale="init"` re-solving instead of reading the shipped scales.
+Measurement fixes on the way: a one-block depth base (Llama's attention-norm delta +1.54); `gradient_scale="init"`
+re-solving instead of reading the shipped scales; MoE route selections now held through the step as
+`route.FIXED_SELECTION` assumes (unheld, discrete flips add as L^-1/2: DeepSeek stream deltas -0.5). The gate therefore
+does not test selection flips.
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 

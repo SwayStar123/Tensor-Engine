@@ -716,11 +716,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        eps C rho^(K-1) (exact zero only at eps = 0; findings 2026-10-23). Open astra target (statement in
        `docs/research/spectral_view.md` 1.5): executed Sinkhorn column-sum sensitivity <= eps C rho^(K-1), rho < 1 from
        the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
-    2. **Conformance on the user's module: done** (`docs/done.md`); only SDPA dropout's and `nn.MultiheadAttention`'s
-       internals stay unobservable. Release gate 1a.1 (findings 2026-10-30): Llama conforms, DeepSeek misses 282 of
-       2,703 checks. Open, each general:
+    2. **Conformance on the user's module.** Done parts in `docs/done.md`; SDPA dropout's and `nn.MultiheadAttention`'s
+       internals stay unobservable. Gate 1a.1 fails on DeepSeek (findings 2026-10-30). Open:
        - the gate compares step-0 gradients with the training reading (142 misses pass under the init reading):
-         decide whether 1a.1 checks gradients at the init reading (the user's call; the PR recommends it);
+         whether 1a.1 should check gradients at the init reading is the user's decision;
        - mHC: copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0 while the measured one is second order
          in the copy deviations (≈ L^-2, n^-1.5); the init reading's stream-gradient independence fails for a stream read
          only through norms (its radial gradient is a depth sum of later write terms); declare RMSNorm's `SCALE`

@@ -310,9 +310,11 @@ array element when any trainer exits with the checkpoint code.
   measure the model. On both release models it raises today: Llama's fused SDPA internals are unobservable, and
   DeepSeek fails with "delta keymask: non-finite or negative RMS". That is reported to the engine (P0.10) and
   recorded in the coord JSON. The RMS-slope criteria are unchanged.
-- 2026-10-30, before any stage ran: gate 1a.1's `module_conformance` part applies to both models again. Both now
-  measure every quantity: fused SDPA internals run on a reference path proved equal to the fused op; DeepSeek's
-  keymask NaN (`-inf - -inf` in the module delta) was fixed in #27; depth is measured from 2 blocks, since a one-block
-  stack has nothing upstream of its first block (Llama's attention-norm delta slope was +1.54 from that alone). An
-  unmeasurable model now fails the gate. CPU result before any GPU run: Llama passes; DeepSeek fails (findings
-  2026-10-30, "Release-model conformance").
+- 2026-10-30, before any stage ran: gate 1a.1's `module_conformance` part applies to both models again, and the
+  sizes are now stated. Both models measure every quantity: fused SDPA internals run on a reference path checked equal
+  to the fused op; DeepSeek's keymask NaN (`-inf - -inf` in the module delta) was already fixed by #27. New: depth is
+  measured from 2 blocks (2 / 4 / 8), since a one-block stack has nothing upstream of its first block (Llama's
+  attention-norm delta slope was +1.54 from that alone); every top-k selection (keymask, MoE route) is held through the
+  measured step, as the engine's rules assume, so selection flips are not tested; a model that cannot be measured
+  fails. Each check reports its slope's standard error: 3 seeds do not resolve DeepSeek's scalar mHC gates. CPU result
+  of `coord.py`'s conformance call: Llama passes; DeepSeek fails (findings 2026-10-30, "Release-model conformance").

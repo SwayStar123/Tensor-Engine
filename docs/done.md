@@ -1003,7 +1003,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (a reshape: all; an expand: value and change; an offset: change and gradient; a scale or slice: not aliased), gradients
   only where the node has one gradient-carrying consumer, and `allow_unobservable=True` lists the rest in `result.unobservable`.
   Fused SDPA's scores / probs and the shared key / value copies (SDPA `enable_gqa`, broadcasting matmul) are recorded on
-  an explicit reference path (`fused_reference`, `Traced.internal_nodes`) that the measured passes execute, proved equal to
+  an explicit reference path (`fused_reference`, `Traced.internal_nodes`) that the measured passes execute, checked equal to
   the fused op (value and one vector-Jacobian product, float64) at each pass.
   `ratios` is per axis (a sequence, or a mapping overriding some axes); a stack is measured from 2 blocks
   (`ratios={"depth": (2, 4, 8)}`), as a one-block stack has no in-stack update upstream of its first block.
