@@ -472,8 +472,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         Grouped's aligned members (read through `SPARSE_ALIGNED_SUM`, shared with linear's routed grown part);
       - LayerNorm's backward centring term `(1 + r(2 - r))/n` is not derived from a claim (a centred analogue of
         `positivity.rms_norm_backward_lower_init`; positivity area);
-      - `SPECTRAL_ENTRY_SCALE` (r <= (2500/7)^2, 3^k growth) and `coefficient_certificates.NS_DELTA` (7/2500) still use
-        the older Newton-Schulz band; `newton_schulz_band` now proves delta = 1/500;
+      - `coefficient_certificates.NS_DELTA` (7/2500) still uses the older Newton-Schulz band; `newton_schulz_band` now
+        proves delta = 1/500;
       - the learned-gain stack's final evaluation differs from the evaluation of `PreNorm.ops` in the shared / local channels of `ln`,
         `W_a`, `act`, `W_out`: check the gain theorems' absorbed-network conclusion covers the gain graph;
       - `DEPTH_COHERENCE` is stated at alpha = 1 although the tied reading gives the same values there

@@ -1,6 +1,6 @@
 /- Proofs of the Capture claims (`tensor_engine/claims/capture.py`): Muon's input capture.
    `capture_frame` reuses the Gram iteration of `UpdateActions/NewtonSchulz.lean`: the k-th Newton-Schulz iterate of the
-   normalised input X has Gram V diag(φ^k(d)) Vᵀ, and the orbit band of `Updates.nsPoly_iterate` gives
+   normalised input X has Gram V diag(φ^k(d)) Vᵀ, and the growth bound `Updates.nsPoly_iterate_growth` gives
    (17/25)² d ≤ φ^k(d) ≤ (121/100)² on [0, 1]. -/
 import TensorEngine.Generated.Capture
 import TensorEngine.Proofs.UpdateActions.NewtonSchulz
@@ -54,8 +54,8 @@ theorem phi_iterate_ge {d : ℝ} (h0 : 0 ≤ d) (h1 : d ≤ 1) (k : ℕ) : (17 /
     | zero => simp [Real.sq_sqrt h0]
     | succ k ih =>
       rw [Function.iterate_succ_apply', Function.iterate_succ_apply', ih, ← phi_eq_sq]
-  obtain ⟨hlo, -⟩ := Updates.nsPoly_iterate hs0 (by linarith) k
-  have hk : (1 : ℝ) ≤ 3 ^ k := one_le_pow₀ (by norm_num)
+  obtain ⟨hlo, -⟩ := Updates.nsPoly_iterate_growth hs0 (by linarith) k
+  have hk : (1 : ℝ) ≤ (321 / 100) ^ k := one_le_pow₀ (by norm_num)
   have hge : 17 / 25 * Real.sqrt d ≤ Updates.nsPoly^[k] (Real.sqrt d) :=
     le_trans (le_min (by nlinarith) (by nlinarith)) hlo
   rw [key]

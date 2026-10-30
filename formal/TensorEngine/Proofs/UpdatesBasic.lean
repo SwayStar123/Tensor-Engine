@@ -351,13 +351,6 @@ lemma nsPoly_band {t : ℝ} {k : ℕ} (hk : 5 ≤ k) (hδ : 1 / 500 ≤ t) (h1 :
   calc (17 / 25 : ℝ) ≤ (321 / 100) ^ 5 * (1 / 500) := by norm_num
     _ ≤ (321 / 100) ^ k * t := mul_le_mul hg hδ (by norm_num) (by positivity)
 
-/-- The growth bound with factor 3 ≤ g, for statements written with 3^k. -/
-lemma nsPoly_iterate {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) (k : ℕ) :
-    min (3 ^ k * t) (17 / 25) ≤ nsPoly^[k] t ∧ nsPoly^[k] t ≤ 121 / 100 := by
-  obtain ⟨hlo, hhi⟩ := nsPoly_iterate_growth h0 h1 k
-  refine ⟨le_trans (min_le_min_right _ ?_) hlo, hhi⟩
-  exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by norm_num) (by norm_num) k) h0
-
 end Updates
 
 end TensorEngine
