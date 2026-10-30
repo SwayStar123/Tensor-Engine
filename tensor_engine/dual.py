@@ -11,11 +11,12 @@ from dataclasses import dataclass
 
 from .assumptions import Structure
 from .calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Chain, Elementwise,
-                       MemoryClass, Orthogonal, Transform, _frobenius, _linear_map, _spectral_entry)
+                       MemoryClass, Orthogonal, Transform, _frobenius, _linear_map, _nesterov, _spectral_entry)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .param_geometry import ParamGeometry
+from .tangent import UnitBall
 
 KINDS = ("auto", "spectral", "columns", "rows", "sign")
 
@@ -127,12 +128,26 @@ class Dual(Transform):
 
     def execute(self, g, state, t, betas, eps):
         self._executed()
-        import torch
+        return self.direction(self.filtered(g, state, betas), eps)
 
-        if "m" not in state:
-            state["m"] = torch.zeros_like(g)
-        state["m"].mul_(self.momentum).add_(g)
-        return self.direction(g + self.momentum * state["m"], eps)
+    def filtered(self, g, state, betas):
+        return _nesterov(g, state, self.momentum)
+
+    def unit_ball(self):
+        """The ball `direction` is the (damped, for vectors; Newton-Schulz, for a matrix) LMO of."""
+        self._executed()
+        if self.kind == "sign":
+            return UnitBall("entries")
+        if self.kind == "spectral":
+            return UnitBall("matrix", (-0.5, 0.5) if self.flipped else (0.5, -0.5))
+        out_side, axis = self._vector_side()
+        power = 0.5 if out_side else -0.5
+        return UnitBall("columns", (power, 0.0)) if axis == 0 else UnitBall("rows", (0.0, power))
+
+    def _vector_side(self) -> tuple[bool, int]:
+        """A vector kind's (out side, axis of its vectors): columns are the block's out side, stored (in, out) flips."""
+        out_side = self.kind == "columns"
+        return out_side, 0 if out_side != self.flipped else 1
 
     def direction(self, u, eps: float = 1e-7):
         """The unit-norm step of the momentum-filtered gradient ``u`` (stateless)."""
@@ -146,8 +161,7 @@ class Dual(Transform):
             return orthogonalise(u, eps=eps) * ((cols / rows) if self.flipped else (rows / cols)) ** 0.5
         # one vector per column (axis 0) or row; sqrt(length) u / |u| for the block's out side, u / (sqrt(length) |u|)
         # for its in side
-        out_side = self.kind == "columns"
-        axis = 0 if out_side != self.flipped else 1
+        out_side, axis = self._vector_side()
         length = u.shape[axis]
         scale = length ** 0.5 if out_side else length ** -0.5
         return u * (scale / (u.norm(dim=axis, keepdim=True) + eps))

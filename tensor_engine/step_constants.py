@@ -1128,6 +1128,9 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                 continue
             law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
                                         spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
+            if group["step"] == "tangent":
+                raise NotImplementedError(f"{op.param.name}: a tangent step's first step is not its transform's "
+                                          "(`Transform.first_step`)")
             transform = group["transform"]
             jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
             out[key] = ParamStep(op.param.name, layer, law, transform.first_step(law), group["lr"] / base_lr,

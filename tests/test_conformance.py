@@ -15,7 +15,8 @@ from torch import nn
 
 from tensor_engine import DUAL, Graph, Mono, derive, parameterize
 from tensor_engine import validate
-from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
+from tensor_engine.calculus import ADAM, MUON, Assignment, Chain, Manifold, Stiefel, executed_transforms
+from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
@@ -122,6 +123,25 @@ def test_mlp_width(opt, init_law):
     (`init_law`)."""
     checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4, init_law=init_law)
+    assert measured(checks) == expected_quantities(mlp())
+    assert off(checks, 0.15) == []
+
+
+def _tangent(opt, manifold):
+    return Assignment([(is_vector, opt, None), (is_matrix, opt, manifold)], f"{opt.name}+{manifold.description}")
+
+
+@pytest.mark.parametrize("opt", [_tangent(Chain(t), Manifold(step="tangent")) for t in executed_transforms()
+                                 if t.unit_ball() is not None]
+                         + [_tangent(MUON, Stiefel(step="tangent")), _tangent(DUAL, Stiefel(step="tangent"))],
+                         ids=lambda v: v.name)
+def test_mlp_width_tangent_step(opt):
+    """Every transform with a unit ball (`Transform.unit_ball`) taking the tangent step on the Frobenius sphere, and
+    Muon's and DUAL's on the Stiefel manifold (the ℓ∞ ball's ADMM is too slow there at width 1024): the measured
+    slopes, the per-step change included, are the engine's (`calculus.TANGENT_STEP`: the tangent step keeps the
+    transform's step size)."""
+    checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+                         batch=1, seq=1, seeds=4)
     assert measured(checks) == expected_quantities(mlp())
     assert off(checks, 0.15) == []
 

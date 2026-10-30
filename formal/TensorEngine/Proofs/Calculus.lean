@@ -291,6 +291,66 @@ theorem dual_step_scaling_holds : dual_step_scaling := by
   congr 1
   ring
 
+/-- `tangent_duality`: tangency kills the multiplier, the executed projections are tangent, the pairing is
+transpose-invariant, and the row / entry LMOs' dual values bound the pairing over their balls. -/
+theorem tangent_duality_identity_holds : tangent_duality_identity := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro m n W A G S hS hT
+    have hpair : ∀ X : Matrix (Fin m) (Fin n) ℝ, ∑ i, ∑ j, X i j * A i j = trace (X * Aᵀ) := fun X => by
+      simp only [Matrix.trace, Matrix.diag_apply, Matrix.mul_apply, Matrix.transpose_apply]
+    have h1 : trace (W * S * Aᵀ) = trace (S * (Aᵀ * W)) := by
+      rw [Matrix.mul_assoc, Matrix.trace_mul_comm, Matrix.mul_assoc]
+    have h2 : trace (W * S * Aᵀ) = trace (S * (Wᵀ * A)) := by
+      rw [← Matrix.trace_transpose, Matrix.transpose_mul, Matrix.transpose_mul, Matrix.transpose_transpose, hS,
+        Matrix.trace_mul_comm, Matrix.mul_assoc]
+    have h3 : trace (S * (Wᵀ * A)) + trace (S * (Aᵀ * W)) = 0 := by
+      rw [← Matrix.trace_add, ← Matrix.mul_add, hT, Matrix.mul_zero, Matrix.trace_zero]
+    rw [hpair (G - W * S), hpair G, Matrix.sub_mul, Matrix.trace_sub]
+    linarith
+  · intro m n W A S hS h
+    have e : Wᵀ * (A - W * S) + (A - W * S)ᵀ * W
+        = (Wᵀ * A + Aᵀ * W) - (Wᵀ * W * S + S * (Wᵀ * W)) := by
+      rw [Matrix.transpose_sub, Matrix.transpose_mul, hS, Matrix.mul_sub, Matrix.sub_mul, Matrix.mul_assoc S,
+        ← Matrix.mul_assoc Wᵀ W S]
+      abel
+    rw [e, h, sub_self]
+  · intro m n W A G c h
+    simp only [Matrix.sub_apply, Matrix.diagonal_mul, sub_mul, Finset.sum_sub_distrib]
+    have hz : ∑ i, ∑ j, c i * W i j * A i j = 0 := Finset.sum_eq_zero fun i _ => by
+      rw [show ∑ j, c i * W i j * A i j = c i * ∑ j, W i j * A i j by
+        rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun j _ => by ring, h i, mul_zero]
+    rw [hz, sub_zero]
+  · intro m n W A hW i
+    have e : ∑ j, W i j * ((∑ j', W i j' * A i j') / (∑ j', W i j' ^ 2) * W i j)
+        = (∑ j', W i j' * A i j') / (∑ j', W i j' ^ 2) * ∑ j, W i j ^ 2 := by
+      rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun j _ => by ring
+    simp only [mul_sub, Finset.sum_sub_distrib]
+    rw [e, div_mul_cancel₀ _ (hW i), sub_self]
+  · intro m n X A
+    simp only [Matrix.transpose_apply]
+    exact Finset.sum_comm
+  · intro m n X B r hr hB
+    rw [Finset.mul_sum]
+    refine Finset.sum_le_sum fun i _ => ?_
+    have hX : 0 ≤ ∑ j, X i j ^ 2 := Finset.sum_nonneg fun j _ => sq_nonneg _
+    have cs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun j => X i j) (fun j => B i j)
+    calc ∑ j, X i j * B i j ≤ |∑ j, X i j * B i j| := le_abs_self _
+      _ = Real.sqrt ((∑ j, X i j * B i j) ^ 2) := (Real.sqrt_sq_eq_abs _).symm
+      _ ≤ Real.sqrt ((∑ j, X i j ^ 2) * r ^ 2) :=
+          Real.sqrt_le_sqrt (cs.trans (mul_le_mul_of_nonneg_left (hB i) hX))
+      _ = r * Real.sqrt (∑ j, X i j ^ 2) := by
+          rw [Real.sqrt_mul hX, Real.sqrt_sq hr, mul_comm]
+  · intro m n X B r hB
+    rw [Finset.mul_sum]
+    refine Finset.sum_le_sum fun i _ => ?_
+    rw [Finset.mul_sum]
+    refine Finset.sum_le_sum fun j _ => ?_
+    calc X i j * B i j ≤ |X i j * B i j| := le_abs_self _
+      _ = |X i j| * |B i j| := abs_mul _ _
+      _ ≤ |X i j| * r := mul_le_mul_of_nonneg_left (hB i j) (abs_nonneg _)
+      _ = r * |X i j| := mul_comm _ _
+
 theorem flat_singular_value_identity_holds : flat_singular_value_identity := by
   intro m n r U V s hr hU hV
   rw [frob_sq_semi U V _ hU hV]
