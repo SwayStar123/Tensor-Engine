@@ -361,7 +361,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    "${release_python[@]}" -m experiments.release.collect --stage 1b --root "$RELEASE_ROOT"
    ```
 
-7. **GPT-2 reference for gate 2.2** (one GPU, minutes; any time after step 3):
+7. **GPT-2 reference for gate 2.2** (one node, minutes; after step 3, outside a Stage 2 phase, whose arrays hold the
+   8 nodes):
 
    ```bash
    sbatch --account="$ACCOUNT" experiments/release/slurm/reference.sbatch small
@@ -372,7 +373,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    phase at a time (one array per node count, together ≤ 8 nodes) and a 10-min follow-up job that submits the next.
    A diverged run is a result (loss ∞). The ladder stops, writing the reason to `$RELEASE_ROOT/advance/STOPPED`, when
    a run crashes, a run is missing after its phase ends, or a curve has only diverged runs. After fixing the cause
-   (for a crashed run, delete `$RELEASE_ROOT/runs/<name>`), `bash experiments/release/slurm/stage2.sh --retry`
+   (for a failed run, one whose `final.json` is neither finished nor diverged, delete `$RELEASE_ROOT/runs/<name>`;
+   a run without `final.json` resumes from its checkpoint), `bash experiments/release/slurm/stage2.sh --retry`
    (`stage3.sh --retry`) resubmits the phase's missing runs.
 
    ```bash
@@ -417,7 +419,7 @@ Apptainer fallback:
 3. Re-run `setup_env.sh`; all launchers then use the container with `--nv`.
 
 For other independent one-GPU commands, put one command per line in `TASKS` and submit `sbatch
-experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE]`. The packer assigns one GPU per command and requeues an
+--account="$ACCOUNT" --array=0-<elements - 1>%8 experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE]`. The packer assigns one GPU per command and requeues an
 array element when any trainer exits with the checkpoint code. The P0.6 bundle: `"${release_python[@]}" -m
 experiments.p06_jupiter prefetch` (it refuses unless `HF_HOME`, `TE_DATA` and `TE_BASES` are env.sh's, under
 `$RELEASE_ROOT`), then the `sbatch` lines `"${release_python[@]}" -m experiments.p06_jupiter tasks --out-dir DIR`
