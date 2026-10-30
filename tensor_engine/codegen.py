@@ -234,6 +234,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     parameter_multipliers = {}
     for stored_name, _ in model.named_parameters(remove_duplicate=False):
         name = original_parameter_name(stored_name)
+        if traced.engine_name(name) not in traced.graph.params:
+            continue                # the graph leaves it out (a frozen zero bias): nothing to multiply
         value = rules[traced.engine_name(name)].multiplier.value(ratios)
         if value == 1:
             continue

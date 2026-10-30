@@ -3572,6 +3572,55 @@ def test_param_groups_cover_every_block_of_a_deeper_model():
     assert groups["h.3.c_fc.weight"]["lr"] == 1e-2
 
 
+class MaybeUnused(nn.Module):
+    def __init__(self, width, extra=False, head_bias=True):
+        super().__init__()
+        self.fc = nn.Linear(16, width)
+        self.head = nn.Linear(width, 4, bias=head_bias)
+        if extra:
+            self.extra = nn.Parameter(torch.randn(width))
+
+    def forward(self, x):
+        return self.head(torch.relu(self.fc(x)))
+
+
+SETUPS = {
+    "init_": lambda t, model, rules, scale: t.init_(model, rules, scale),
+    "param_groups": lambda t, model, rules, scale: t.param_groups(model, rules, scale, 1e-2, 1e-8),
+    "apply_multipliers": lambda t, model, rules, scale: t.apply_multipliers(model, rules, scale),
+}
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_setup_refuses_a_model_not_built_at_its_scale(setup):
+    t = trace(MaybeUnused, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
+    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    with pytest.raises(ValueError, match=re.escape("fc.weight: (1024, 16) is not its shape at scale {'width': 128}")):
+        SETUPS[setup](t, MaybeUnused(1024), rules, {"width": 128})
+    with pytest.raises(ValueError, match=re.escape("the model has no parameter for engine parameters ['head.bias']")):
+        SETUPS[setup](t, MaybeUnused(128, head_bias=False), rules, {"width": 128})
+    with pytest.raises(ValueError, match="extra: the traced forward never reads it"):
+        SETUPS[setup](t, MaybeUnused(128, extra=True), rules, {"width": 128})
+
+
+def test_setup_checks_a_mapped_parameter_at_its_stored_shape():
+    traced = trace(lambda width: ParameterOperation(width, "neg"), lambda m: (torch.randn(2, m.weight.shape[1]),),
+                   (16, 32), {"x": "BF"})
+    rules = parameterize(derive(traced.graph), ADAM)
+    assert len(traced.graph.params["weight"].shape) == 1        # the graph reads one row of the (n, n) storage
+    traced.init_(ParameterOperation(64, "neg"), rules, {"width": 64})
+    with pytest.raises(ValueError, match=re.escape("weight: (32, 32) is not its shape at scale {'width': 64}")):
+        traced.init_(ParameterOperation(32, "neg"), rules, {"width": 64})
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_setup_refuses_a_stack_depth_other_than_its_scale(setup):
+    t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
+    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    with pytest.raises(ValueError, match="stack 'h' has 4 blocks, not depth = 2"):
+        SETUPS[setup](t, GPT(32, n_layer=4), rules, {"width": 32, "depth": 2})
+
+
 def test_inputs_carry_their_encoding():
     t = trace(GPT, TOKENS, (32, 64), {"idx": "BT"})
     inputs = sorted(x.encoding for x in t.graph.tensors.values() if x.producer is None)

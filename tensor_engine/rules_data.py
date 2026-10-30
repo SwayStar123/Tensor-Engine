@@ -18,7 +18,7 @@ from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Un
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -31,6 +31,7 @@ class LoadedRules:
     base_sizes: dict[str, int | float]
     derivation_rests_on: tuple[Stated, ...]
     derivation_assumed: tuple[str, ...]
+    diagnostics: tuple[str, ...]          # the derivation's violated checks and unmet desiderata
     provenance: dict[str, dict[str, tuple[str, ...]]]
     provenance_computed: bool
     provenance_requires: dict[str, tuple[str, ...]]
@@ -318,7 +319,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
             "derivation_rests_on": rests_on, "derivation_assumed": list(derivation.assumed),
-            "numeric_scales": numeric_scales, "parameters": parameters}
+            "diagnostics": _diagnostics(derivation), "numeric_scales": numeric_scales, "parameters": parameters}
 
 
 def _capture(c: Capture) -> dict:
@@ -482,11 +483,13 @@ def load_rules(data: Mapping) -> LoadedRules:
     used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(Stated(item["name"], item["statement"]) for item in data["derivation_rests_on"])
-    raw_assumed = data["derivation_assumed"]
-    if (not isinstance(raw_assumed, list)
-            or any(not isinstance(item, str) or not item for item in raw_assumed)):
-        raise ValueError("derivation_assumed: expected a list of nonempty strings")
-    assumed = tuple(raw_assumed)
+    notes = {}
+    for key in ("derivation_assumed", "diagnostics"):
+        raw = data[key]
+        if not isinstance(raw, list) or any(not isinstance(item, str) or not item for item in raw):
+            raise ValueError(f"{key}: expected a list of nonempty strings")
+        notes[key] = tuple(raw)
     metadata = data["provenance"]
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
-    return LoadedRules(result, sizes, assumptions, assumed, provenance, metadata["computed"], requires, numeric_scales)
+    return LoadedRules(result, sizes, assumptions, notes["derivation_assumed"], notes["diagnostics"], provenance,
+                       metadata["computed"], requires, numeric_scales)
