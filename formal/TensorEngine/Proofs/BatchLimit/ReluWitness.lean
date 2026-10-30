@@ -2,6 +2,7 @@
    inputs e₀ and e₀ + e₁ (not orthogonal), one step, ℓ' ≡ 1, η = 1, no evaluation input. -/
 import TensorEngine.Proofs.BatchLimit.ReluRow
 import TensorEngine.Proofs.BatchLimit.ReluKinks
+import TensorEngine.Proofs.BatchLimit.ReluKinksOK
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 
 open MeasureTheory
@@ -98,12 +99,6 @@ abbrev zr (c : Cfg) (a : ℕ) (ξ : Fin a → ℝ) : Fin a → ℝ :=
 /-- The stage-a limit moments, by index. -/
 abbrev mm (c : Cfg) (a : ℕ) : ℕ → ℝ := eg fun b : Fin a => pg (c.thS a) 4 b b
 
-/-- The pivot of use k, read from the stage-k Gram matrix of the piecewise inputs. -/
-lemma cholL_eq_pw (hact : c.act = Ops.relu) (hdact : c.dact = heav) (i j : ℕ) :
-    c.cholL i j = cholRec (cls c.tMat c.tTr) (gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) i (c.thS i)) i j := by
-  unfold cholL GenX.cholK
-  simp only [thS, pwFun_tPhiE hact hdact, pwFun_tPsiE hact hdact]
-
 /-- The limit row at stage a is the limit row at the stage of an earlier use, and `cholL` is the Cholesky entry at
     any later stage. -/
 lemma cholRec_stage_eq (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b)) {u s t : ℕ} (hs : s < u) (ht : t ≤ s) :
@@ -125,7 +120,7 @@ lemma inp_fwd_eq {r : ℕ} (hr : r < c.nb) {a : ℕ} (hra : c.fIdx r ≤ a) (ξ 
     inpM (fun _ => 1) (pwFun c.tPhiE) (c.thS a) a (c.fIdx r) (c.zr a ξ)
       = Ops.relu (c.h1F (eg (c.zr a ξ)) (c.mm a) r) := by
   unfold inpM
-  rw [dif_pos hra, pwFun_tPhiE hact hdact, c.tPhi_fIdx, hact, one_mul]
+  rw [dite_eq_left_of_eq_true (eq_true hra), pwFun_tPhiE hact hdact, c.tPhi_fIdx, hact, one_mul]
   congr 1
   refine c.h1F_congr_cut _ _ _ _ r hr (fun i hi => ?_) (fun b hb => ?_)
   · have hi' : i < c.fIdx r := hi.trans_le ((c.bS_le_bS (c.cut_le r)).trans (c.bS_le_fIdx r))
@@ -142,7 +137,7 @@ lemma inp_bwd_eq {s : ℕ} (hs : s < c.N) (hex : c.ex s < c.B) {a : ℕ} (hsa : 
     unfold nb
     omega
   unfold inpM
-  rw [dif_pos hsa, pwFun_tPhiE hact hdact, c.tPhi_bIdx hs hex, one_mul]
+  rw [dite_eq_left_of_eq_true (eq_true hsa), pwFun_tPhiE hact hdact, c.tPhi_bIdx hs hex, one_mul]
   refine c.d2F_congr2 _ _ _ _ hnb (fun i hi => ?_) (fun b hb => ?_)
   · have hi' : i < c.bIdx s := lt_of_le_of_lt hi (c.fIdx_lt_bIdx s)
     rw [eg_castLE hsa _ hi']
@@ -425,7 +420,7 @@ lemma fwd_pivot_coord {s q : ℕ} (hs : s < c.nb) (hq : c.cut s = q + 1) (hqB : 
     (A0 := {ξ | 0 < c.h1F (eg (c.zr (c.fIdx s) ξ)) (c.mm (c.fIdx s)) q})
     (measurableSet_lt measurable_const (c.measurable_h1 hact hdact hl _ q)) (fun ξ x => ?_) hApos
     (fun ξ _ x r hr => ?_) fun ξ hξ => ?_
-  · simp only [Set.mem_setOf_eq, add_smul_single]
+  · simp only [Set.mem_ofPred_eq, add_smul_single]
     rw [c.h1F_congr_cut _ (eg (c.zr (c.fIdx s) ξ)) _ _ q (by omega) (fun i hi => hz ξ _ i (c.lt_bIdx_of_lt_bS le_rfl hi))
       fun b _ => rfl]
   · by_cases hrc : r < c.cut s
@@ -455,7 +450,9 @@ lemma fwd_pivot_coord {s q : ℕ} (hs : s < c.nb) (hq : c.cut s = q + 1) (hqB : 
           rw [hself, hL']
           ring)
       rw [hsh, hdact]
-      have hh : heav (c.h1F (eg (c.zr (c.fIdx s) ξ)) (c.mm (c.fIdx s)) q) = 1 := if_pos hξ
+      have hh : heav (c.h1F (eg (c.zr (c.fIdx s) ξ)) (c.mm (c.fIdx s)) q) = 1 := by
+        have hξ' : 0 < c.h1F (eg (c.zr (c.fIdx s) ξ)) (c.mm (c.fIdx s)) q := hξ
+        simp [heav, hξ']
       rw [hh]
       ring
 
@@ -483,7 +480,7 @@ lemma bwd_pivot_coord {s : ℕ} (hs : s < c.N) (hex : c.ex s < c.B) (hdl : ∀ b
     (A0 := {ξ | c.vF (eg (c.zr (c.bIdx s) ξ)) (c.mm (c.bIdx s)) s ≠ 0})
     ((c.measurable_vF hact hdact hl _ s) (measurableSet_singleton 0).compl) (fun ξ x => ?_) hApos
     (fun ξ _ x r hr hrB => ?_) fun ξ hξ => ?_
-  · simp only [Set.mem_setOf_eq, add_smul_single, hv]
+  · simp only [Set.mem_ofPred_eq, add_smul_single, hv]
   · rw [add_smul_single]
     congr 1
     rw [GenX.sg_of_lt _ _ ⟨c.bIdx r, (c.bIdx_lt_fIdx hr).trans hjlt⟩, GenX.sg_of_lt _ _ ⟨c.bIdx r, (c.bIdx_lt_fIdx hr).trans hjlt⟩]
@@ -636,7 +633,7 @@ lemma wit_pos_h1_1 : stdPi a {ξ | 0 < witCfg.h1F (eg (witCfg.zr a ξ)) (witCfg.
   have e : {x : ℝ | Function.update ξ j x ∈ {ξ | 0 < witCfg.h1F (eg (witCfg.zr a ξ)) (witCfg.mm a) 1}}
       = {x : ℝ | 0 < 1 * x + ξ ⟨0, by omega⟩} := by
     ext x
-    simp only [Set.mem_setOf_eq]
+    simp only [Set.mem_ofPred_eq]
     rw [wit_h1_1 ha, Function.update_of_ne (by simp [hj, Fin.ext_iff]), Function.update_self]
     constructor <;> intro h <;> linarith
   rw [e]
@@ -658,11 +655,11 @@ lemma wit_pos_v {s : ℕ} (hs : witCfg.cut s = 0) :
   have e : {x : ℝ | Function.update ξ j x ∈ {ξ | witCfg.vF (eg (witCfg.zr a ξ)) (witCfg.mm a) s ≠ 0}}
       = {x : ℝ | x ≠ 0} := by
     ext x
-    simp only [Set.mem_setOf_eq]
+    simp only [Set.mem_ofPred_eq]
     rw [wit_vF_col ha hs, show (⟨2, ha⟩ : Fin a) = j from rfl, Function.update_self]
   rw [e]
   have hsub : {x : ℝ | 0 < 1 * x + 0} ⊆ {x : ℝ | x ≠ 0} := fun x hx => by
-    simp only [Set.mem_setOf_eq] at hx ⊢
+    simp only [Set.mem_ofPred_eq] at hx ⊢
     linarith
   exact fun h0 => volume_affine_pos_ne one_ne_zero (measure_mono_null hsub h0)
 
@@ -677,8 +674,7 @@ lemma Cfg.sg_fwd_zero {c : Cfg} (hact : c.act = Ops.relu) (hdact : c.dact = heav
   have hz : ∀ f : Fin (c.fIdx 0) → ℝ, (∑ t : Fin (c.fIdx 0),
       if cls c.tMat c.tTr t = cls c.tMat c.tTr (c.fIdx 0) then f t else 0) = 0 := fun f =>
     Finset.sum_eq_zero fun t _ => by
-      rw [if_neg]
-      intro hc
+      refine ite_eq_right_iff.2 fun hc => ?_
       obtain ⟨r, hr, _⟩ := c.cls_fwd_lt hc t.isLt
       exact absurd hr (Nat.not_lt_zero _)
   rw [hz, sub_zero, c.inp_fwd_eq hact hdact hnb ha.le ξ]
@@ -849,5 +845,220 @@ theorem witCfg_bwdFresh_nonvacuous : witCfg.η ≠ 0 ∧ ∃ (s : ℕ) (S : Fins
     simp only [Finset.mem_insert, Finset.mem_singleton] at hq
     rcases hq with rfl | rfl <;> exact ⟨by decide, by decide, wit_ex_lt _⟩,
     0, by simp, by rw [wit_ex0, wit_ex3, wit_gram01]; norm_num⟩
+
+/-! ### One input, any number of steps: the batch program is the single-input program -/
+
+section OneInput
+
+variable (dl : ℝ → ℝ) (η : ℝ) (T : ℕ)
+
+/-- The single-input relu T-step program (`GenX.tPhi`) as a batch configuration: d = 1, B = 1, E = 0. -/
+def cfg1 : Cfg where
+  d := 1
+  B := 1
+  E := 0
+  T := T
+  hB := one_pos
+  X := fun _ _ => 1
+  act := Ops.relu
+  dact := heav
+  dl := fun _ => dl
+  η := η
+
+lemma cfg1_P : (cfg1 dl η T).P = 1 := rfl
+lemma cfg1_N : (cfg1 dl η T).N = T := by simp [Cfg.N, Cfg.P, cfg1]
+lemma cfg1_o : (cfg1 dl η T).o = 2 := rfl
+lemma cfg1_bsz : (cfg1 dl η T).bsz = GenX.bsz T := by
+  unfold Cfg.bsz GenX.bsz
+  rw [cfg1_N]
+lemma cfg1_nb : (cfg1 dl η T).nb = T + 1 := by simp [Cfg.nb, cfg1_N, cfg1_P]
+lemma cfg1_K : (cfg1 dl η T).K = GenX.tK T := by
+  unfold Cfg.K GenX.tK
+  rw [cfg1_o, cfg1_bsz, cfg1_nb]
+lemma cfg1_cut (s : ℕ) : (cfg1 dl η T).cut s = s := by simp [Cfg.cut, Cfg.P, cfg1]
+lemma cfg1_ex (s : ℕ) : (cfg1 dl η T).ex s = 0 := Nat.mod_one s
+lemma cfg1_wt (s : ℕ) : (cfg1 dl η T).wt ((cfg1 dl η T).ex s) = 1 := by
+  rw [cfg1_ex]
+  simp [Cfg.wt, cfg1]
+lemma cfg1_gram (s r : ℕ) : (cfg1 dl η T).gram ((cfg1 dl η T).ex s) ((cfg1 dl η T).ex r) = 1 := by
+  rw [cfg1_ex, cfg1_ex]
+  show (∑ j : Fin 1, (1 : ℝ) * 1) = 1
+  simp
+lemma cfg1_fIdx (t : ℕ) : (cfg1 dl η T).fIdx t = GenX.fIdx T t := by
+  unfold Cfg.fIdx GenX.fIdx
+  rw [cfg1_o, cfg1_N, cfg1_bsz]
+lemma cfg1_bIdx (t : ℕ) : (cfg1 dl η T).bIdx t = GenX.bIdx T t := by
+  unfold Cfg.bIdx GenX.bIdx
+  rw [cfg1_o, cfg1_N, cfg1_bsz]
+lemma cfg1_outIdx (t : ℕ) : (cfg1 dl η T).outIdx t = GenX.outIdx T t := by
+  unfold Cfg.outIdx GenX.outIdx
+  rw [cfg1_o, cfg1_N, cfg1_bsz]
+lemma cfg1_pIdx (r t : ℕ) : (cfg1 dl η T).pIdx r t = GenX.pIdx T r t := by
+  unfold Cfg.pIdx GenX.pIdx
+  rw [cfg1_o, cfg1_bsz]
+lemma cfg1_qIdx (r t : ℕ) : (cfg1 dl η T).qIdx r t = GenX.qIdx T r t := by
+  unfold Cfg.qIdx GenX.qIdx
+  rw [cfg1_o, cfg1_N, cfg1_bsz]
+lemma cfg1_stepOf (k : ℕ) : (cfg1 dl η T).stepOf k = GenX.stepOf T k := by
+  unfold Cfg.stepOf GenX.stepOf
+  rw [cfg1_o, cfg1_bsz]
+lemma cfg1_posOf (k : ℕ) : (cfg1 dl η T).posOf k = GenX.posOf T k := by
+  unfold Cfg.posOf GenX.posOf
+  rw [cfg1_o, cfg1_bsz]
+
+lemma Cfg.h1F_succ_gen {c : Cfg} {s : ℕ} (h1 : c.cut (s + 1) = s + 1) (h0 : c.cut s = s)
+    (hx : c.ex (s + 1) = c.ex s) (u m : ℕ → ℝ) :
+    c.h1F u m (s + 1) = c.h1F u m s - c.η * (c.wt (c.ex s) * (c.gram (c.ex s) (c.ex (s + 1)) *
+      ((u (c.bIdx s) - c.η * ∑ p ∈ Finset.range s, c.wt (c.ex p) * (m (c.qIdx p s) * c.act (c.h1F u m p)))
+        * c.dact (c.h1F u m s)))) := by
+  have e1 := Cfg.h1F_range c u m (s + 1)
+  have e0 := Cfg.h1F_range c u m s
+  rw [h1, Finset.sum_range_succ, h0, hx] at e1
+  rw [h0] at e0
+  rw [hx]
+  linear_combination e1 - e0
+
+lemma cfg1_h1F (u m : ℕ → ℝ) : ∀ s, (cfg1 dl η T).h1F u m s = GenX.h1F Ops.relu heav η T u m s := by
+  intro s
+  induction s using Nat.strong_induction_on with
+  | _ s ih =>
+  cases s with
+  | zero =>
+    rw [Cfg.h1F_range, cfg1_cut, GenX.h1F_zero]
+    simp only [Finset.range_zero, Finset.sum_empty, mul_zero, sub_zero]
+    show (∑ j : Fin 1, (1 : ℝ) * u j) = u 0
+    simp
+  | succ s =>
+    rw [Cfg.h1F_succ_gen (cfg1_cut dl η T _) (cfg1_cut dl η T _) ((cfg1_ex dl η T _).trans (cfg1_ex dl η T _).symm), GenX.h1F_succ, ih s (Nat.lt_succ_self s), cfg1_wt,
+      cfg1_gram, cfg1_bIdx, ← Fin.sum_univ_eq_sum_range (fun p => (cfg1 dl η T).wt ((cfg1 dl η T).ex p) *
+        (m ((cfg1 dl η T).qIdx p s) * (cfg1 dl η T).act ((cfg1 dl η T).h1F u m p))) s]
+    have hq : ∀ p : Fin s, (cfg1 dl η T).wt ((cfg1 dl η T).ex p) *
+        (m ((cfg1 dl η T).qIdx p s) * (cfg1 dl η T).act ((cfg1 dl η T).h1F u m p))
+        = m (GenX.qIdx T p s) * Ops.relu (GenX.h1F Ops.relu heav η T u m p) := fun p => by
+      rw [cfg1_wt, cfg1_qIdx, ih p (p.isLt.trans (Nat.lt_succ_self s))]
+      exact one_mul _
+    rw [Finset.sum_congr rfl fun p _ => hq p]
+    show _ - η * (1 * (1 * ((_ - η * _) * heav _))) = _
+    ring
+
+lemma cfg1_vF (u m : ℕ → ℝ) (s : ℕ) (h : ∀ q < s, (cfg1 dl η T).h2F u m q = GenX.h2F Ops.relu heav dl η T u m q) :
+    (cfg1 dl η T).vF u m s = GenX.vF Ops.relu heav dl η T u m s := by
+  rw [Cfg.vF_range, cfg1_cut]
+  unfold GenX.vF
+  rw [← Fin.sum_univ_eq_sum_range (fun q => (cfg1 dl η T).wt ((cfg1 dl η T).ex q) *
+    ((cfg1 dl η T).dl ((cfg1 dl η T).ex q) (m ((cfg1 dl η T).outIdx q)) * (cfg1 dl η T).act ((cfg1 dl η T).h2F u m q))) s]
+  have hq : ∀ q : Fin s, (cfg1 dl η T).wt ((cfg1 dl η T).ex q) *
+      ((cfg1 dl η T).dl ((cfg1 dl η T).ex q) (m ((cfg1 dl η T).outIdx q)) * (cfg1 dl η T).act ((cfg1 dl η T).h2F u m q))
+      = dl (m (GenX.outIdx T q)) * Ops.relu (GenX.h2F Ops.relu heav dl η T u m q) := fun q => by
+    rw [cfg1_wt, cfg1_outIdx, h q q.isLt, one_mul]
+    rfl
+  rw [Finset.sum_congr rfl fun q _ => hq q]
+  rfl
+
+lemma cfg1_d2F (u m : ℕ → ℝ) (s : ℕ) (h : ∀ q ≤ s, (cfg1 dl η T).h2F u m q = GenX.h2F Ops.relu heav dl η T u m q) :
+    (cfg1 dl η T).d2F u m s = GenX.d2F Ops.relu heav dl η T u m s := by
+  unfold Cfg.d2F GenX.d2F
+  rw [cfg1_vF dl η T u m s fun q hq => h q hq.le, h s le_rfl, cfg1_outIdx]
+  rfl
+
+lemma cfg1_h2F (u m : ℕ → ℝ) : ∀ s, (cfg1 dl η T).h2F u m s = GenX.h2F Ops.relu heav dl η T u m s := by
+  intro s
+  induction s using Nat.strong_induction_on with
+  | _ s ih =>
+  rw [Cfg.h2F_range, cfg1_cut, GenX.h2F_eq, cfg1_fIdx,
+    ← Fin.sum_univ_eq_sum_range (fun r => (cfg1 dl η T).wt ((cfg1 dl η T).ex r) *
+      (m ((cfg1 dl η T).pIdx r s) * (cfg1 dl η T).d2F u m r)) s]
+  have hr : ∀ r : Fin s, (cfg1 dl η T).wt ((cfg1 dl η T).ex r) *
+      (m ((cfg1 dl η T).pIdx r s) * (cfg1 dl η T).d2F u m r)
+      = m (GenX.pIdx T r s) * GenX.d2F Ops.relu heav dl η T u m r := fun r => by
+    rw [cfg1_wt, cfg1_pIdx, cfg1_d2F dl η T u m r fun q hq => ih q (lt_of_le_of_lt hq r.isLt), one_mul]
+  rw [Finset.sum_congr rfl fun r _ => hr r]
+  rfl
+
+lemma cfg1_B : (cfg1 dl η T).B = 1 := rfl
+
+lemma cfg1_tPhi : (cfg1 dl η T).tPhi = GenX.tPhi Ops.relu heav dl η T := by
+  funext k m u
+  unfold Cfg.tPhi GenX.tPhi
+  simp only [cfg1_o, cfg1_N, cfg1_posOf, cfg1_stepOf, cfg1_ex, cfg1_B, cfg1_h1F,
+    cfg1_d2F dl η T _ _ _ fun q _ => cfg1_h2F dl η T _ _ q, zero_lt_one, and_true]
+  rfl
+
+lemma cfg1_tPsi : (cfg1 dl η T).tPsi = GenX.tPsi Ops.relu heav dl η T := by
+  funext k m u
+  unfold Cfg.tPsi GenX.tPsi
+  simp only [cfg1_o, cfg1_N, cfg1_posOf, cfg1_stepOf, cfg1_cut, cfg1_h1F, cfg1_h2F,
+    cfg1_d2F dl η T _ _ _ fun q _ => cfg1_h2F dl η T _ _ q]
+  rw [cfg1_vF dl η T _ _ _ fun q _ => cfg1_h2F dl η T _ _ q]
+  rfl
+
+lemma cfg1_isW (k : ℕ) : (cfg1 dl η T).isW k ↔ GenX.isW T k := by
+  unfold Cfg.isW GenX.isW
+  simp only [cfg1_o, cfg1_N, cfg1_posOf, cfg1_stepOf, cfg1_ex, cfg1_B, zero_lt_one, and_true]
+
+lemma cfg1_tTr : (cfg1 dl η T).tTr = GenX.tTr T := by
+  funext k
+  unfold Cfg.tTr GenX.tTr
+  simp only [cfg1_o, cfg1_N, cfg1_posOf, cfg1_stepOf, cfg1_ex, cfg1_B, zero_lt_one, and_true]
+
+lemma cfg1_tMat (k : ℕ) : ((cfg1 dl η T).tMat k).val = (GenX.tMat T k).val := by
+  unfold Cfg.tMat GenX.tMat
+  by_cases h : GenX.isW T k
+  · simp only [(cfg1_isW dl η T k).2 h, h, ↓reduceIte]
+    rfl
+  · simp only [mt (cfg1_isW dl η T k).1 h, h, ↓reduceIte, cfg1_K]
+
+/-- Only the class map enters a program with matrices in `Fin M`, so the instance can be recast. -/
+lemma ndg_transfer {M M' K K' : ℕ} (hM : M = M') (hK : K = K') (mat : ℕ → Fin M) (mat' : ℕ → Fin M')
+    (hm : ∀ k, (mat k).val = (mat' k).val) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+    (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) :
+    GenX.NonDegenerateG mat' tr σ φ ψ K' → GenX.NonDegenerateG mat tr σ φ ψ K := by
+  subst hM hK
+  have : mat = mat' := funext fun k => Fin.ext (hm k)
+  subst this
+  exact id
+
+lemma cholK_transfer {M M' K K' : ℕ} (hM : M = M') (hK : K = K') (mat : ℕ → Fin M) (mat' : ℕ → Fin M')
+    (hm : ∀ k, (mat k).val = (mat' k).val) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+    (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (k i j : ℕ) :
+    GenX.cholK mat tr σ φ ψ K k i j = GenX.cholK mat' tr σ φ ψ K' k i j := by
+  subst hM hK
+  have : mat = mat' := funext fun k => Fin.ext (hm k)
+  subst this
+  rfl
+
+/-- **Freshness for one input and any number of steps.** The batch program with B = 1, E = 0, d = 1 is the
+    single-input T-step program (`GenX.tPhi`), so the nondegeneracy of round 3 gives both freshness conditions
+    (ℓ' Lipschitz and never 0, η ≠ 0). -/
+theorem cfg1_fresh (hl : Lip dl) (hdl : ∀ f, dl f ≠ 0) (hη : η ≠ 0) :
+    (cfg1 dl η T).FwdFresh ∧ (cfg1 dl η T).BwdFresh := by
+  have hM : (cfg1 dl η T).K + 1 = GenX.tK T + 1 := by rw [cfg1_K]
+  refine Cfg.fresh_of_nonDegenerate ?_ ?_
+  · refine ndg_transfer hM (cfg1_K dl η T) _ _ (cfg1_tMat dl η T) _ _ _ _ ?_
+    rw [cfg1_tTr, cfg1_tPhi, cfg1_tPsi]
+    exact relu_t_nonDegenerate hl hη hdl
+  · have hnb : (cfg1 dl η T).nb - 1 = T := by rw [cfg1_nb]; rfl
+    rw [hnb, cfg1_fIdx]
+    unfold Cfg.cholL
+    rw [cholK_transfer hM (cfg1_K dl η T) _ _ (cfg1_tMat dl η T), cfg1_tTr, cfg1_tPhi, cfg1_tPsi]
+    exact relu_t_last_pivot hl hη hdl
+
+end OneInput
+
+/-- **A T = 2 witness**: one input, two steps, ℓ' ≡ 1, η = 1. -/
+theorem cfg1_two_fresh : (cfg1 (fun _ => 1) 1 2).FwdFresh ∧ (cfg1 (fun _ => 1) 1 2).BwdFresh :=
+  cfg1_fresh _ _ _ ⟨0, le_rfl, fun x y => by simp⟩ (fun _ => one_ne_zero) one_ne_zero
+
+/-- The premise of `BwdFresh` is met at T = 2 (the last two sub-steps read the update of the step before). -/
+theorem cfg1_two_bwdFresh_nonvacuous : (cfg1 (fun _ => 1) 1 2).η ≠ 0 ∧ ∃ (s : ℕ) (S : Finset ℕ),
+    (cfg1 (fun _ => 1) 1 2).P ≤ s ∧ s < (cfg1 (fun _ => 1) 1 2).nb ∧
+    (∀ q ∈ S, (cfg1 (fun _ => 1) 1 2).cut s - (cfg1 (fun _ => 1) 1 2).P ≤ q ∧ q < (cfg1 (fun _ => 1) 1 2).cut s ∧
+      (cfg1 (fun _ => 1) 1 2).ex q < (cfg1 (fun _ => 1) 1 2).B) ∧
+    (∃ q ∈ S, (cfg1 (fun _ => 1) 1 2).gram ((cfg1 (fun _ => 1) 1 2).ex q) ((cfg1 (fun _ => 1) 1 2).ex s) ≠ 0) := by
+  refine ⟨one_ne_zero, 2, {1}, by decide, by decide, fun q hq => ?_, 1, by simp, ?_⟩
+  · obtain rfl : q = 1 := Finset.mem_singleton.1 hq
+    exact ⟨by decide, by decide, by decide⟩
+  · rw [cfg1_gram]
+    exact one_ne_zero
 
 end TensorEngine.BatchLimit
