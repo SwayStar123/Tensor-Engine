@@ -26,12 +26,11 @@ from experiments.models.llama import LlamaBlock
 from experiments.release import arms, preprocess
 from experiments.release.config import RunConfig
 from experiments.release.sweep import (
-    DEEPSEEK_DIMS, GPUS_PER_NODE, MAX_NODES, PROTOCOL, _estimate_params, _shape, base_config,
+    DEEPSEEK_DIMS, GPUS_PER_NODE, INIT_TIMEOUT_MINUTES, MAX_NODES, PROTOCOL, _estimate_params, _shape, base_config,
 )
 from tensor_engine import ADAM, lint
 
 
-INIT_TIMEOUT_MINUTES = 60    # the first collective waits for the slowest node to start and import
 REQUIREMENTS = Path(__file__).parent / "slurm" / "requirements.txt"    # pinned names that are also the import names
 SHADOWABLE = ("torch", "numpy")    # the module provides them; a pip copy in the venv would shadow it
 ELF_MACHINES = {"x86_64": 62, "aarch64": 183}
@@ -284,21 +283,36 @@ def _offline_problems(root, verify_data):
     return problems
 
 
-def preflight(variant, *, gpu):
-    """Checks a login node can do without a GPU or network; ``gpu`` (compute node) adds CUDA and skips the data hashes."""
+def _cpu_info(info):
+    """The cores this process may run on; JUPITER's 288 per booster node (4 x 72 Grace cores) is an assumption this cannot verify offline."""
+    cores = len(os.sched_getaffinity(0))
+    info.append(f"{cores} cores in the affinity mask")
+    requested = int(os.environ.get("SLURM_CPUS_PER_TASK", 0))
+    return [f"affinity mask has {cores} cores, the job asked for {requested} per task"] if cores < requested else []
+
+
+def env_preflight(*, gpu):
+    """The install checks every node needs and no release input: dependencies, torch origin, directories; ``gpu`` adds CUDA and the CPU mask."""
     machine = platform.machine()
     info, problems = [f"machine {machine}"], []
     if machine not in ELF_MACHINES:
         return info, [f"unsupported machine {machine}"]
-    root = _directory("RELEASE_ROOT", problems)
+    _directory("RELEASE_ROOT", problems)
     venv = _directory("RELEASE_VENV", problems)
     found, found_problems = _dependency_problems(machine, venv)
     info += found
     problems += found_problems
     if gpu:
-        problems += _gpu_problems()
+        problems += _gpu_problems() + _cpu_info(info)
+    return info, problems
+
+
+def release_preflight(variant):
+    """The login-node check: the environment plus the release inputs, their hashes and the disk estimate."""
+    info, problems = env_preflight(gpu=False)
+    root = _directory("RELEASE_ROOT", [])
     if root:
-        problems += _offline_problems(root, verify_data=not gpu)
+        problems += _offline_problems(root, verify_data=True)
         message, storage = _storage_problems(root, variant, (root / "data" / "manifest.json").is_file())
         info.append(message)
         problems += storage
@@ -309,7 +323,7 @@ def main():
     root = Path(os.environ["RELEASE_ROOT"])
     artifact = root / "check_env.json"
     artifact.unlink(missing_ok=True)    # an earlier pass must not stand for this run
-    _, problems = preflight("small", gpu=True)    # before any collective, so a bad install fails every rank at once
+    _, problems = env_preflight(gpu=True)    # before any collective, so a bad install fails every rank at once
     if problems:
         raise RuntimeError("preflight failed:\n" + "\n".join(problems))
     local_rank = int(os.environ["LOCAL_RANK"])
@@ -387,17 +401,17 @@ def main():
 
 
 def cli(argv=None):
-    parser = argparse.ArgumentParser(description="--preflight validates the install on a login node; without it, the 2-node GPU probes")
-    parser.add_argument("--preflight", action="store_true")
-    parser.add_argument("--gpu", action="store_true", help="with --preflight: also require CUDA, skip the data hashes")
-    parser.add_argument("--variant", default="small", choices=sorted(PROTOCOL["variants"]), help="sizes the disk estimate")
+    parser = argparse.ArgumentParser(description="--preflight env|release checks the install; without it, the 2-node GPU probes")
+    parser.add_argument("--preflight", choices=("env", "release"), help="env: this node's install; release: login node, adds the release inputs and disk")
+    parser.add_argument("--gpu", action="store_true", help="with --preflight env: also require CUDA and the job's cores")
+    parser.add_argument("--variant", default="small", choices=sorted(PROTOCOL["variants"]), help="sizes the release disk estimate")
     args = parser.parse_args(argv)
+    if args.preflight != "env" and args.gpu:
+        parser.error("--gpu only applies to --preflight env")
     if not args.preflight:
-        if args.gpu:
-            parser.error("--gpu only applies to --preflight")
         main()
         return 0
-    info, problems = preflight(args.variant, gpu=args.gpu)
+    info, problems = release_preflight(args.variant) if args.preflight == "release" else env_preflight(gpu=args.gpu)
     print("\n".join(info))
     for problem in problems:
         print(f"PREFLIGHT FAIL: {problem}", file=sys.stderr)

@@ -183,15 +183,17 @@ def run_task(name: str, identifier: str) -> int:
     # the rerun resumes it, and only a clean exit plus a full validation writes the done marker.
     command = [sys.executable, "-m", f"experiments.{task.script}", *task.args, "--out", str(shard)]
     stopped = []
+    child = None
 
     def stop(*_):    # pack.sbatch's SIGUSR1, ahead of the time limit
         stopped.append(True)
-        child.terminate()
+        if child is not None:
+            child.terminate()
 
-    child = subprocess.Popen(command)
     previous = signal.signal(signal.SIGUSR1, stop)
     try:
-        if stopped:    # the signal arrived before the child existed
+        child = subprocess.Popen(command)
+        if stopped:    # the signal landed before child was bound
             child.terminate()
         code = child.wait()
     finally:

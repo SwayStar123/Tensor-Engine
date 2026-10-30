@@ -226,13 +226,14 @@ def test_run_task_forwards_sigusr1_to_the_child_and_exits_with_the_requeue_code(
             time.sleep(0.05)
         os.kill(os.getpid(), signal.SIGUSR1)
     threading.Thread(target=signal_when_started, daemon=True).start()
+    before = signal.getsignal(signal.SIGUSR1)
     started = time.monotonic()
     assert p06.run_task("rank", "0000") == p06.REQUEUE_CODE == 3
     assert time.monotonic() - started < 30
     assert children[0].poll() is not None
     assert (tmp_path / "p06/rank/0000.jsonl").read_text() == '{"cell": 1}\n'    # the partial shard stays for the resume
     assert not (tmp_path / "p06/rank/0000.done").exists()
-    assert signal.getsignal(signal.SIGUSR1) == signal.SIG_DFL
+    assert signal.getsignal(signal.SIGUSR1) == before
 
 
 def test_collect_merges_completed_shards_and_records_missing(tmp_path, monkeypatch):

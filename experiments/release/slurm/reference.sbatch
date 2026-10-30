@@ -5,5 +5,5 @@
 #SBATCH --time=00:30:00
 set -euo pipefail
 source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh"
-"${release_python[@]}" -m experiments.release.analyze --root "$RELEASE_ROOT" --variant "${1:?usage: reference.sbatch VARIANT}" \
-    --reference-gpt2 "$RELEASE_ROOT/source" --data "$RELEASE_ROOT/data"
+"${release_python[@]}" -m experiments.release.gpt2_reference --root "$RELEASE_ROOT" --variant "${1:?usage: reference.sbatch VARIANT}" \
+    --source "$RELEASE_ROOT/source" --data "$RELEASE_ROOT/data"

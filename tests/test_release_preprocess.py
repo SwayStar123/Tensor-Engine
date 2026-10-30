@@ -198,6 +198,7 @@ def test_download_fetches_the_dataset_tokenizer_and_gpt2_reference_checkpoint(tm
     assert sources["tokenizer"] == {"path": "tokenizer.json", "sha256": hashlib.sha256(b"{}").hexdigest()}
     assert sources["reference"]["path"] == "model.safetensors"
     assert (tmp_path / "model.safetensors").read_bytes() == b"weights"    # what gpt2_reference.load_checkpoint reads
+    assert not (tmp_path / "sources.json.tmp").exists()    # sources.json is replaced atomically
 
 
 def test_download_resumes_after_an_interruption_without_refetching(tmp_path, monkeypatch):

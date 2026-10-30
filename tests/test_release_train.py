@@ -2,6 +2,7 @@ import json
 import math
 import os
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 import signal
 import socket
@@ -1058,3 +1059,12 @@ def test_engine_arm_refuses_rules_adamw_would_drop(tmp_path, tamper):
         expected = "never be updated"
     with pytest.raises(ValueError, match=expected):
         arms.make_groups(cfg, model, info)
+
+
+def test_the_trainer_waits_as_long_as_the_probe_for_the_slowest_rank_to_trace(monkeypatch):
+    seen = {}
+    monkeypatch.setenv("WORLD_SIZE", "2")
+    monkeypatch.setattr(train.dist, "is_initialized", lambda: False)
+    monkeypatch.setattr(train.dist, "init_process_group", lambda backend, **options: seen.update(backend=backend, **options))
+    train._distributed(torch.device("cpu"))
+    assert seen == {"backend": "gloo", "timeout": timedelta(minutes=60)}

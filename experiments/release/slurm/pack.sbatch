@@ -2,7 +2,8 @@
 #SBATCH --partition=booster
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
-#SBATCH --cpus-per-task=72
+# the whole node: 4 x 72 Grace cores (assumed; check_env reports the mask)
+#SBATCH --cpus-per-task=288
 #SBATCH --gres=gpu:4
 #SBATCH --signal=B:USR1@600
 #SBATCH --time=12:00:00
@@ -22,8 +23,8 @@ wait_for_child() {
 
 source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh" || exit 1
 source "$SLURM_SUBMIT_DIR/experiments/release/slurm/requeue.sh"
-# the first GPU submission never saw check_env: each element checks its node before starting tasks, and never requeues
-"${release_python[@]}" -m experiments.release.check_env --preflight --gpu || {
+# each element checks its node's install and GPUs (no release data needed) before starting tasks, and never requeues
+"${release_python[@]}" -m experiments.release.check_env --preflight env --gpu || {
     echo "environment preflight failed on $(hostname): no task started" >&2
     exit 1
 }
