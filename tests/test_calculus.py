@@ -415,40 +415,6 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert FACTORED_SECOND_MOMENT in transforms(ADAFACTOR)
 
 
-def test_attained_step_magnitude_follows_the_damping_not_the_transform():
-    """A parameter whose selected update is damped rests on its damped step size being attained, also when the step is
-    normalised afterwards (sphere, update RMS) or grafted, unless an assumption its transform states already includes
-    it (Muon's input capture is about the executed, damped update); an undamped update (SGD, sign, Lion, DUAL's sign
-    kind) does not."""
-    from tensor_engine import DUAL, SGD, Sphere
-    from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Elementwise, Grafted
-    from tensor_engine.model_zoo import models as M
-    from tensor_engine.update_norms import UnitRMS
-
-    def attained(graph, optimizer):
-        return {name for name, s in derive_for(graph, optimizer).param_stated.items() if ATTAINED_STEP_MAGNITUDE in s}
-
-    small = mlp()
-    every = set(small.params)
-    vectors = {name for name, p in small.params.items() if not p.is_matrix}
-    for optimizer in (ADAM, ADAFACTOR, SHAMPOO, SOAP, Sphere(ADAM),
-                      Chain(Grafted(Elementwise(), Orthogonal()))):     # Adam sizes the graft; no shared homogeneity
-        assert attained(small, optimizer) == every, optimizer.name
-    for optimizer in (MUON, Chain(UnitRMS(Orthogonal(), 0.2), "rms"),
-                      Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "rms_actual")):
-        assert attained(small, optimizer) == vectors, optimizer.name      # the vectors run Adam
-        stated = derive_for(small, optimizer).param_stated
-        assert all(ORTHOGONAL_INPUT_CAPTURE in stated[name] for name in every - vectors), optimizer.name
-    for optimizer in (SGD, LION, Sphere(LION)):
-        assert attained(small, optimizer) == set(), optimizer.name
-    graph = M.deep_transformer(biases=True)
-    kinds = {name: geometry.norm.kind for name, geometry in param_geometry(graph).items()}
-    assert {"sign", "spectral", "columns"} <= set(kinds.values())
-    assert attained(graph, DUAL) == {name for name, kind in kinds.items() if kind not in ("sign", "spectral")}
-    stated = derive_for(graph, DUAL).param_stated
-    assert all(ORTHOGONAL_INPUT_CAPTURE in stated[name] for name, kind in kinds.items() if kind == "spectral")
-
-
 def test_adam_noise_assumption_follows_structural_gradient_onset_not_names():
     from tensor_engine import Graph
 

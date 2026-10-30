@@ -131,9 +131,9 @@ class Optimizer:
 
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
-        assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
-        # a damped direction reaches its derived size only where the gradient is above its damping, normalised or not
-        if self.transform_for(param, geometry).needs_attained_step:
+        transform = self.transform_for(param, geometry)
+        assumptions = transform.assumptions_for(first_update)
+        if transform.needs_attained_step:
             assumptions += (ATTAINED_STEP_MAGNITUDE,)
         if self.noise_powers(param, geometry)[0]:       # the gradient peak sizes the step (`lr`)
             assumptions += (SGD_PEAK,)
@@ -296,11 +296,10 @@ class Transform:
 
     @property
     def needs_attained_step(self) -> bool:
-        """Whether its derived step size rests on `attained step magnitude`: it is damped and none of its own
-        assumptions entails attainment (an entailing assumption holds at every onset: ``assumes``, not
-        ``assumptions_for``); defined for every composition, unlike ``damping_homogeneity``."""
-        entailed = any(ATTAINED_STEP_MAGNITUDE in s.entails for s in self.assumes)
-        return self.damping_homogeneity is not None and not entailed
+        """Whether its derived step rests on `attained step magnitude`: it is damped (the group's eps enters its step)
+        and none of its own assumptions entails attainment (``assumes``: an entailing one holds at every onset).
+        Wrappers and grafts answer from their parts, so it is defined for every composition."""
+        return self.damping_homogeneity is not None and not _entails_attainment(self.assumes)
 
     @classmethod
     def variants(cls) -> tuple:
@@ -407,6 +406,10 @@ class Transform:
             raise NotImplementedError(f"no torch execution for transform {self}")
 
 
+def _entails_attainment(assumptions) -> bool:
+    return any(ATTAINED_STEP_MAGNITUDE in s.entails for s in assumptions)
+
+
 def _inner(name: str) -> property:
     """A wrapper's declaration read from its inner transform."""
     return property(lambda self: getattr(self.inner, name))
@@ -425,6 +428,7 @@ class Wrapper(Transform):
     keep `Transform`'s defaults, and `_inner_step` runs the inner on the "inner" part of the state."""
     inner: Transform
     own_assumptions = ()
+    own_damping = False     # it adds a damping of its own to the inner's (`update_norms.PostSecondMoment`)
 
     executable = _inner("executable")
     entrywise = _inner("entrywise")
@@ -456,6 +460,12 @@ class Wrapper(Transform):
     @property
     def assumes(self):
         return self.assumptions_for(None)
+
+    @property
+    def needs_attained_step(self):
+        """The inner's need or its own damping's, discharged only by its own assumptions (an inner's entailing
+        assumption is about the inner's step: a graft part's covers that part only)."""
+        return (self.inner.needs_attained_step or self.own_damping) and not _entails_attainment(self.own_assumptions)
 
     def assumptions_for(self, first_update):
         return tuple(dict.fromkeys(self.inner.assumptions_for(first_update) + tuple(self.own_assumptions)))
@@ -1249,9 +1259,8 @@ class Kronecker(Transform):
         """Shampoo's first step: L = G G^T and R = G^T G (bias-corrected, so the statistics are the first gradient's), so
         Q(G) = L^-e_left G R^-e_right maps every singular value s_j to s_j^(1 - 2 (e_left + e_right)) on the same singular
         vectors (claim `kronecker_singular_map`), and the gain and step size are the spectral response of that power
-        (`step_constants.spectral_response`). The damping added to L and R is taken at eps = 0 (`eps`'s exponents keep
-        eps / s_j^2 = Theta(1); a damping not small against s_j^2 only lowers the gain and size); unexecuted blocks have
-        no such first step."""
+        (`step_constants.spectral_response`). Taken at eps = 0, an upper bound: the damping added to L and R only lowers
+        the gain and size (`eps`'s exponents keep eps / s_j^2 = Theta(1)). Unexecuted blocks have no such first step."""
         if self.block is not None:
             raise NotImplementedError("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
         from .step_constants import spectral_response
@@ -1416,10 +1425,11 @@ class Rotated(Transform):
 
     def first_step(self, law):
         """SOAP's first step, two-sided: the rotated gradient Q_L^T G Q_R of the first statistics is diagonal (the singular
-        values s_j, zero off the r = rank G diagonal entries), and Adam's first step is its sign (at eps = 0; a larger
-        damping only lowers it, `DAMPING_ABOVE_ROUNDOFF` bounds it from below), so the step is U V^T: the gain is the
-        nuclear norm Sum_j s_j and the step has r unit entries, ||T(G)||_F = sqrt(r) (the rotations preserve the inner product and the Frobenius norm). One-sided or blocked
-        rotations are not executed: the rotated gradient is then S V^T with a random direction, not computed here."""
+        values s_j, zero off the r = rank G diagonal entries), and Adam's first step is its sign, so the step is U V^T:
+        the gain is the nuclear norm Sum_j s_j and ||T(G)||_F = sqrt(r) (the rotations keep inner products and norms).
+        Taken at eps = 0, an upper bound: a damping only lowers it (`DAMPING_ABOVE_ROUNDOFF` keeps roundoff from
+        filling the zero entries). One-sided or blocked rotations are not executed: the rotated gradient is then S V^T
+        with a random direction, not computed here."""
         if not (self.left and self.right) or self.block is not None:
             raise NotImplementedError("first-step coefficients of one-sided or blocked SOAP (not executed)")
         from .step_constants import spectral_response
@@ -1472,6 +1482,7 @@ class Grafted(Transform):
 
     @property
     def needs_attained_step(self):
+        """Either part's: the norm sizes the step, the direction shapes it."""
         return self.norm.needs_attained_step or self.direction.needs_attained_step
 
     @property

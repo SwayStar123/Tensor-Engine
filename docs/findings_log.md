@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified
+
+NorMuon's and AdaMuon's eps on the root second moment of the Newton-Schulz output is a damping of its own, which
+Muon's input capture (about the Newton-Schulz step) does not cover, so both state `attained step magnitude`. Sign(M)'s
+rows leave the input span, so the capture rules (proved for Newton-Schulz of the linearly filtered gradient) do not
+certify AdaMuon (`SIGN_INPUT_CAPTURE`, stated).
+
 ## 2026-10-29 — Open rule findings settled: four narrowed conditions, one double count, one table misreading
 
 Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphModel` / `EngineOptimizer`), float64,
