@@ -47,13 +47,16 @@ theorem cont_reluV {n : ℕ} : Continuous fun a : Fin n → ℝ => reluV a := by
   simp only [reluV, Ops.relu]
   exact (continuous_apply i).max continuous_const
 
-theorem cont_inProp {n : ℕ} {v : α → Fin n → ℝ} (hv : Continuous v) : Continuous fun a => inProp (v a) := by
-  refine continuous_pi fun c => ?_
-  by_cases hc : c = 2
-  · simp only [inProp, hc, if_true]; exact hv
-  · simp only [inProp, hc, if_false]; exact continuous_const
+theorem cont_propSum {n : ℕ} : Continuous fun d : Fin 4 → Fin n → ℝ => propSum d := by
+  unfold propSum; fun_prop
 
-theorem cont_normChg {n : ℕ} {eps : ℝ} (heps : 0 < eps) {x : α → Fin n → ℝ} {dx : α → Fin 3 → Fin n → ℝ}
+theorem cont_inGrown {n : ℕ} {v : α → Fin n → ℝ} (hv : Continuous v) : Continuous fun a => inGrown (v a) := by
+  refine continuous_pi fun c => ?_
+  by_cases hc : c = 3
+  · simp only [inGrown, hc, if_true]; exact hv
+  · simp only [inGrown, hc, if_false]; exact continuous_const
+
+theorem cont_normChg {n : ℕ} {eps : ℝ} (heps : 0 < eps) {x : α → Fin n → ℝ} {dx : α → Fin 4 → Fin n → ℝ}
     (hx : Continuous x) (hdx : Continuous dx) : Continuous fun a => normChg eps (x a) (dx a) := by
   refine continuous_pi fun c => continuous_pi fun i => ?_
   simp only [normChg]
@@ -62,7 +65,7 @@ theorem cont_normChg {n : ℕ} {eps : ℝ} (heps : 0 < eps) {x : α → Fin n �
       ((continuous_apply j).comp hx).add ((continuous_apply j).comp ((continuous_apply c).comp hdx))))
   · exact (continuous_apply i).comp ((cont_rmsnorm heps).comp hx)
 
-theorem cont_reluChg {n : ℕ} {x : α → Fin n → ℝ} {dx : α → Fin 3 → Fin n → ℝ} (hx : Continuous x)
+theorem cont_reluChg {n : ℕ} {x : α → Fin n → ℝ} {dx : α → Fin 4 → Fin n → ℝ} (hx : Continuous x)
     (hdx : Continuous dx) : Continuous fun a => reluChg (x a) (dx a) := by
   refine continuous_pi fun c => continuous_pi fun i => ?_
   simp only [reluChg, Ops.relu]
@@ -70,7 +73,7 @@ theorem cont_reluChg {n : ℕ} {x : α → Fin n → ℝ} {dx : α → Fin 3 →
     continuous_const).sub (((continuous_apply i).comp hx).max continuous_const)
 
 theorem cont_linChg {m nn : ℕ} (k : ℝ) {W0 G ΔW : α → Fin m → Fin nn → ℝ} {x : α → Fin nn → ℝ}
-    {dx : α → Fin 3 → Fin nn → ℝ} (h0 : Continuous W0) (hG : Continuous G) (hΔ : Continuous ΔW) (hx : Continuous x)
+    {dx : α → Fin 4 → Fin nn → ℝ} (h0 : Continuous W0) (hG : Continuous G) (hΔ : Continuous ΔW) (hx : Continuous x)
     (hdx : Continuous dx) : Continuous fun a => linChg k (W0 a) (G a) (ΔW a) (x a) (dx a) := by
   have hd : ∀ c, Continuous fun a => dx a c := fun c => (continuous_apply c).comp hdx
   refine continuous_pi fun c => ?_
@@ -86,7 +89,11 @@ theorem cont_linChg {m nn : ℕ} (k : ℝ) {W0 G ΔW : α → Fin m → Fin nn �
   · refine continuous_pi fun i => ?_
     simp only [linChg]
     exact (((continuous_apply i).comp (cont_linear k h0 (hd 2))).add ((continuous_apply i).comp
-      (cont_linear k hG (hd 2)))).add continuous_const
+      (cont_linear k h0 (hd 3)))).add continuous_const
+  · refine continuous_pi fun i => ?_
+    simp only [linChg]
+    exact (((continuous_apply i).comp (cont_linear k hG (hd 2))).add ((continuous_apply i).comp
+      (cont_linear k hG (hd 3)))).add continuous_const
 
 end Cont
 
@@ -101,12 +108,12 @@ abbrev BMats (n m : ℕ) :=
   ((Fin m → Fin n → ℝ) × (Fin m → Fin n → ℝ) × (Fin m → Fin n → ℝ)) ×
   ((Fin n → Fin m → ℝ) × (Fin n → Fin m → ℝ) × (Fin n → Fin m → ℝ))
 
-/-- Block's prop/shared/local change map: (matrices, x, v) ↦ the three channel changes of its output. -/
-noncomputable def blkDB (kA kB eps : ℝ) (p : BMats n m × (Fin n → ℝ) × (Fin n → ℝ)) : Fin 3 → Fin n → ℝ :=
+/-- Block's change map: (matrices, x, v) ↦ the four channel changes of its output. -/
+noncomputable def blkDB (kA kB eps : ℝ) (p : BMats n m × (Fin n → ℝ) × (Fin n → ℝ)) : Fin 4 → Fin n → ℝ :=
   let u := Ops.rmsnorm eps p.2.1
   let a := Ops.linear kA p.1.1.1 u
   linChg kB p.1.2.1 p.1.2.2.1 p.1.2.2.2 (reluV a)
-    (reluChg a (linChg kA p.1.1.1 p.1.1.2.1 p.1.1.2.2 u (normChg eps p.2.1 (inProp p.2.2))))
+    (reluChg a (linChg kA p.1.1.1 p.1.1.2.1 p.1.1.2.2 u (normChg eps p.2.1 (inGrown p.2.2))))
 
 /-- Block's base-point output. -/
 noncomputable def blkB (kA kB eps : ℝ) (p : BMats n m × (Fin n → ℝ) × (Fin n → ℝ)) : Fin n → ℝ :=
@@ -126,7 +133,7 @@ theorem cont_blkDB (kA kB : ℝ) {eps : ℝ} (heps : 0 < eps) : Continuous (blkD
       (continuous_fst.comp (continuous_snd.comp (continuous_fst.comp continuous_fst)))
       (continuous_snd.comp (continuous_snd.comp (continuous_fst.comp continuous_fst))) hu
       (cont_normChg heps (continuous_fst.comp continuous_snd)
-        (cont_inProp (continuous_snd.comp continuous_snd)))))
+        (cont_inGrown (continuous_snd.comp continuous_snd)))))
 
 theorem cont_blkB (kA kB : ℝ) {eps : ℝ} (heps : 0 < eps) : Continuous (blkB (n := n) (m := m) kA kB eps) := by
   unfold blkB
@@ -172,7 +179,7 @@ theorem aesm_mats (H : PNMeas M) (l : ℕ) (N : ℝ) : AEStronglyMeasurable (M.m
     ((H.hB l N).1.prodMk ((H.hB l N).2.1.prodMk (H.hB l N).2.2))
 
 theorem state_zero (N : ℝ) (ω : Ω N) :
-    M.state N ω 0 = (M.emb N ω, fun i => M.demb N ω 0 i + M.demb N ω 1 i + M.demb N ω 2 i) := rfl
+    M.state N ω 0 = (M.emb N ω, fun i => M.demb N ω 0 i + M.demb N ω 1 i + propSum (M.demb N ω) i) := rfl
 
 theorem state_succ (N : ℝ) (ω : Ω N) (l : ℕ) :
     M.state N ω (l + 1) =
@@ -180,8 +187,8 @@ theorem state_succ (N : ℝ) (ω : Ω N) (l : ℕ) :
           (M.mats l N ω, M.state N ω l) i),
        (fun i => (M.state N ω l).2 i + M.kres N * (blkDB ((M.Wa l).kf N) ((M.Wb l).kf N) M.eps
           (M.mats l N ω, M.state N ω l) 0 i + blkDB ((M.Wa l).kf N) ((M.Wb l).kf N) M.eps
-          (M.mats l N ω, M.state N ω l) 1 i + blkDB ((M.Wa l).kf N) ((M.Wb l).kf N) M.eps
-          (M.mats l N ω, M.state N ω l) 2 i))) := rfl
+          (M.mats l N ω, M.state N ω l) 1 i + propSum (blkDB ((M.Wa l).kf N) ((M.Wb l).kf N) M.eps
+          (M.mats l N ω, M.state N ω l)) i))) := rfl
 
 theorem aesm_state (H : PNMeas M) (heps : 0 < M.eps) (N : ℝ) :
     ∀ l, AEStronglyMeasurable (fun ω => M.state N ω l) volume
@@ -191,9 +198,9 @@ theorem aesm_state (H : PNMeas M) (heps : 0 < M.eps) (N : ℝ) :
     have hd := (cont_linChg (M.We.kf N) (continuous_fst.comp continuous_fst)
         (continuous_fst.comp (continuous_snd.comp continuous_fst))
         (continuous_snd.comp (continuous_snd.comp continuous_fst)) continuous_snd
-        (continuous_const (y := fun (_ : Fin 3) (_ : Fin (d0 N)) => (0 : ℝ)))).comp_aestronglyMeasurable
+        (continuous_const (y := fun (_ : Fin 4) (_ : Fin (d0 N)) => (0 : ℝ)))).comp_aestronglyMeasurable
         (((H.hE N).1.prodMk ((H.hE N).2.1.prodMk (H.hE N).2.2)).prodMk (H.hX N))
-    have hs : Continuous fun D : Fin 3 → Fin (n N) → ℝ => fun i => D 0 i + D 1 i + D 2 i := by fun_prop
+    have hs : Continuous fun D : Fin 4 → Fin (n N) → ℝ => fun i => D 0 i + D 1 i + (D 2 i + D 3 i) := by fun_prop
     refine (he.prodMk (hs.comp_aestronglyMeasurable hd)).congr (ae_of_all _ fun ω => ?_)
     beta_reduce; rw [M.state_zero N ω]
     rfl
@@ -206,12 +213,13 @@ theorem aesm_state (H : PNMeas M) (heps : 0 < M.eps) (N : ℝ) :
     have hv := continuous_snd.comp_aestronglyMeasurable ih
     have c1 : Continuous fun q : (Fin (n N) → ℝ) × (Fin (n N) → ℝ) => fun i => q.1 i + M.kres N * q.2 i := by
       fun_prop
-    have c2 : Continuous fun q : (Fin (n N) → ℝ) × (Fin 3 → Fin (n N) → ℝ) =>
-        fun i => q.1 i + M.kres N * (q.2 0 i + q.2 1 i + q.2 2 i) := by
+    have c2 : Continuous fun q : (Fin (n N) → ℝ) × (Fin 4 → Fin (n N) → ℝ) =>
+        fun i => q.1 i + M.kres N * (q.2 0 i + q.2 1 i + (q.2 2 i + q.2 3 i)) := by
       fun_prop
     refine ((c1.comp_aestronglyMeasurable (hx.prodMk hb)).prodMk
       (c2.comp_aestronglyMeasurable (hv.prodMk hdb))).congr (ae_of_all _ fun ω => ?_)
     beta_reduce; rw [M.state_succ N ω l]
+    rfl
 
 theorem aesm_xs (H : PNMeas M) (heps : 0 < M.eps) (N : ℝ) (l : ℕ) :
     AEStronglyMeasurable (fun ω => M.xs N ω l) volume :=

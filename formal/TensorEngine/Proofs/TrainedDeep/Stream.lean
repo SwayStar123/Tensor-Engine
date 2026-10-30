@@ -26,13 +26,17 @@ theorem blk_at (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {l : ℕ} {gA sA tA gB s
     ms (n N) (M.u N ω l) ≤ 1 ∧ ms (m N) (M.a N ω l) ≤ gA ∧ ms (m N) (M.h N ω l) ≤ gA ∧
     ms (n N) (M.b N ω l) ≤ gB * gA ∧
     ms (n N) (M.du N ω l 0) = 0 ∧ ms (n N) (M.du N ω l 1) = 0 ∧
-    ms (n N) (M.du N ω l 2) ≤ 4 / M.eps * ms (n N) (M.ss N ω l) ∧
+    ms (n N) (M.du N ω l 3) ≤ 4 / M.eps * ms (n N) (M.ss N ω l) ∧
     ms (m N) (M.da N ω l 0) ≤ 3 * sA ∧ ms (m N) (M.da N ω l 1) = 0 ∧
-    ms (m N) (M.da N ω l 2) ≤ 3 * (gA + tA) * (4 / M.eps) * ms (n N) (M.ss N ω l) ∧
+    (ms (m N) (M.da N ω l 2) ≤ 3 * gA * (4 / M.eps) * ms (n N) (M.ss N ω l) ∧
+      ms (m N) (M.da N ω l 3) ≤ 3 * tA * (4 / M.eps) * ms (n N) (M.ss N ω l)) ∧
     ms (m N) (M.dh N ω l 0) ≤ 3 * sA ∧ ms (m N) (M.dh N ω l 1) = 0 ∧
-    ms (m N) (M.dh N ω l 2) ≤ 3 * (gA + tA) * (4 / M.eps) * ms (n N) (M.ss N ω l) ∧
+    (ms (m N) (M.dh N ω l 2) ≤ 3 * gA * (4 / M.eps) * ms (n N) (M.ss N ω l) ∧
+      ms (m N) (M.dh N ω l 3) ≤ 3 * tA * (4 / M.eps) * ms (n N) (M.ss N ω l)) ∧
     ms (n N) (M.db N ω l 0) ≤ blkU0 gA sA tA gB sB tB ∧ ms (n N) (M.db N ω l 1) ≤ blkU1 gA sA tA gB sB tB ∧
-    ms (n N) (M.db N ω l 2) ≤ blkG M.eps gA sA tA gB sB tB * ms (n N) (M.ss N ω l) :=
+    ms (n N) (propSum (M.db N ω l)) ≤ blkG M.eps gA sA tA gB sB tB * ms (n N) (M.ss N ω l) ∧
+    ms (n N) (M.db N ω l 2) ≤ blkGP M.eps gA sA tA gB sB tB * ms (n N) (M.ss N ω l) ∧
+    ms (n N) (M.db N ω l 3) ≤ blkGG M.eps gA sA tA gB sB tB * ms (n N) (M.ss N ω l) :=
   block_bounds M.eps heps _ _ _ _ _ _ _ _ gA sA tA gB sB tB hg.1 hg.2 (M.xs N ω l) (M.ss N ω l)
 
 /-- **The base-point stream, coherent depth sum**: ms x_j ≤ 2 ms x_0 + 2 k² L² gB gA for j ≤ L. -/
@@ -62,8 +66,8 @@ theorem xs_bound (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {L : ℕ} {gA sA tA gB
 theorem db_bounds (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {l : ℕ} {gA sA tA gB sB tB : ℝ}
     (hg : M.BlockGains N ω l gA sA tA gB sB tB) :
     ms (n N) (M.db N ω l 0) ≤ blkU0 gA sA tA gB sB tB ∧ ms (n N) (M.db N ω l 1) ≤ blkU1 gA sA tA gB sB tB ∧
-    ms (n N) (M.db N ω l 2) ≤ blkG M.eps gA sA tA gB sB tB * ms (n N) (M.ss N ω l) := by
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, h0, h1, h2⟩ := M.blk_at heps hg
+    ms (n N) (propSum (M.db N ω l)) ≤ blkG M.eps gA sA tA gB sB tB * ms (n N) (M.ss N ω l) := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, h0, h1, h2, -⟩ := M.blk_at heps hg
   exact ⟨h0, h1, h2⟩
 
 /-- **The stream's change, pointwise, coherent depth sums**: for j ≤ L,
@@ -99,15 +103,15 @@ theorem ss_bound (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {L : ℕ} {gA sA tA gB
         _ = _ := by simp
     calc _ ≤ (j : ℝ) * (j * U1) := h1.trans (mul_le_mul_of_nonneg_left h2 hj0)
       _ ≤ (L : ℝ) ^ 2 * U1 := by nlinarith
-  have hP : ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)
+  have hP : ms (n N) (fun i => ∑ l ∈ range j, propSum (M.db N ω l) i)
       ≤ L * G * ∑ l ∈ range j, ms (n N) (M.ss N ω l) := by
-    have h1 := ms_sum_range_le (n N) j (fun l => M.db N ω l 2)
-    have h2 : ∑ l ∈ range j, ms (n N) (M.db N ω l 2) ≤ G * ∑ l ∈ range j, ms (n N) (M.ss N ω l) := by
+    have h1 := ms_sum_range_le (n N) j (fun l => propSum (M.db N ω l))
+    have h2 : ∑ l ∈ range j, ms (n N) (propSum (M.db N ω l)) ≤ G * ∑ l ∈ range j, ms (n N) (M.ss N ω l) := by
       rw [Finset.mul_sum]
       exact Finset.sum_le_sum fun l hl => (M.db_bounds heps (hg l (hb l hl))).2.2
-    have h3 : 0 ≤ ∑ l ∈ range j, ms (n N) (M.db N ω l 2) := Finset.sum_nonneg fun l _ => ms_nonneg _ _
-    calc _ ≤ (j : ℝ) * ∑ l ∈ range j, ms (n N) (M.db N ω l 2) := h1
-      _ ≤ (L : ℝ) * ∑ l ∈ range j, ms (n N) (M.db N ω l 2) := mul_le_mul_of_nonneg_right hjL h3
+    have h3 : 0 ≤ ∑ l ∈ range j, ms (n N) (propSum (M.db N ω l)) := Finset.sum_nonneg fun l _ => ms_nonneg _ _
+    calc _ ≤ (j : ℝ) * ∑ l ∈ range j, ms (n N) (propSum (M.db N ω l)) := h1
+      _ ≤ (L : ℝ) * ∑ l ∈ range j, ms (n N) (propSum (M.db N ω l)) := mul_le_mul_of_nonneg_right hjL h3
       _ ≤ (L : ℝ) * (G * ∑ l ∈ range j, ms (n N) (M.ss N ω l)) := mul_le_mul_of_nonneg_left h2 hL0
       _ = _ := by ring
   have hsplit := M.ss_split N ω j
