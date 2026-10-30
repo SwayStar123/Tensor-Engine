@@ -39,7 +39,6 @@ from .calculus import (Chain, Elementwise, MemoryClass, Momentum, Orthogonal, Se
                        _composed_memory_class, _linear_map)
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
-from .linear_filter import Filter
 
 BALANCED_FLAT_SPECTRUM = Stated(
     "balanced_flat_spectrum",
@@ -208,7 +207,7 @@ ADAFACTOR = Chain(Clipped(Elementwise(power=2, moment="factored"), 1.0), "adafac
 @dataclass(frozen=True)
 class Balanced(Transform):
     """Sinkhorn-balanced Nesterov update.
-    M <- b M + (1 - b) G, G' = b M + (1 - b) G (Nesterov),
+    M <- b M + (1 - b) G, G' = b M + (1 - b) G (`Momentum.NESTEROV_EMA`),
     rows of G' with l2 norm <= ``tau`` x the mean row norm zeroed, then ``iterations`` (odd) alternating l2
     normalisations, rows first and last, times sqrt(row length) (`update_norms.Balanced.balance`).
 
@@ -309,17 +308,10 @@ class Balanced(Transform):
         return update * update.shape[1] ** 0.5
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        import torch
-
-        if "m" not in state:
-            state["m"] = torch.zeros_like(g)
-        state["m"].mul_(self.momentum).add_(g, alpha=1 - self.momentum)
-        return self.balance(state["m"] * self.momentum + g * (1 - self.momentum), self.tau, self.iterations, self.side)
+        return self.balance(Momentum.NESTEROV_EMA.step(g, state, self.momentum), self.tau, self.iterations, self.side)
 
     def momentum_filter(self, betas):
-        # G'_t = b M_t + (1 - b) G_t, M_t = (1 - b) sum_k b^k G_{t-k}: h_0 = 1 - b^2, h_k = b (1 - b) b^k
-        b = self.momentum
-        return Filter.geometric(1 - b * b, b * (1 - b), b)
+        return Momentum.NESTEROV_EMA.filter(self.momentum)
 
     def correlation_map(self, rows, cols):
         return _linear_map(rows, cols)

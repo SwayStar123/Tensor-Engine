@@ -7,8 +7,8 @@ from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
                                        SIMPLE_GIA_CHECK, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
                                        VANISHING_Z_DOT)
-from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain,
-                                   Orthogonal, Rotated)
+from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
+                                   Momentum, Orthogonal, Rotated)
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.update_norms import ADAFACTOR, Clipped
@@ -39,7 +39,7 @@ def test_chains_give_the_classic_closed_forms():
 
 def test_every_damped_transform_states_its_below_damping_degree():
     """The transient rule belongs to the transform, including wrappers; Chain resolves matrices and vectors."""
-    from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker
+    from tensor_engine.calculus import Elementwise, Grafted, Kronecker
     from tensor_engine.update_norms import UnitRMS
 
     damped = (
@@ -318,7 +318,7 @@ def test_soap_on_the_sphere_keeps_the_radius():
 def test_execution_reads_the_transform_from_the_descriptor():
     """Shampoo^2 executes with its own exponents (1/2, 1/2), not Shampoo's defaults; Lion's vectors take
     sign steps (the chain's vector rule), not Adam's."""
-    from tensor_engine.calculus import Elementwise, Identity, Kronecker, Sphere
+    from tensor_engine.calculus import Elementwise, Kronecker, Sphere
     from tensor_engine.torch_optim import update_config
     from tensor_engine.model_zoo.models import mlp
 
@@ -342,7 +342,7 @@ def test_execution_reads_the_transform_from_the_descriptor():
 def test_every_transform_states_its_vector_rule():
     """Each transform says what its vectors run (no default): SGD -> SGD, the elementwise family -> itself
     (Adafactor keeps its eps1 on g^2, power 2), Muon / Shampoo / SOAP -> Adam, a graft -> its norm's."""
-    from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker
+    from tensor_engine.calculus import Elementwise, Grafted, Kronecker
     adam = Elementwise()
     assert SGD.vectors == Identity() and ADAM.vectors == adam and LION.vectors == Elementwise(damped=False)
     assert ADAFACTOR.vectors == Clipped(Elementwise(power=2, moment="factored"), 1.0)
@@ -578,3 +578,16 @@ def test_manifold_names_are_str_enums():
     assert str(manifold.per) == "row" and str(manifold.step) == "raw"
     with pytest.raises(ValueError, match="unknown sphere"):
         Manifold("column", "raw")
+
+
+@pytest.mark.parametrize("form", list(Momentum), ids=str)
+def test_momentum_forms_declare_their_executed_filter(form):
+    """Each form's filter is the impulse response of its executed step (SGD runs heavy ball, Balanced the Nesterov
+    EMA): linear, so the response is the filter exactly."""
+    import numpy as np
+    import torch
+
+    state, mu = {}, 0.8
+    out = [form.step(torch.tensor([1.0 if k == 0 else 0.0], dtype=torch.float64), state, mu).item() for k in range(20)]
+    np.testing.assert_allclose(out, form.filter(mu)(np.arange(20)), rtol=1e-12, atol=1e-15)
+    assert Identity().momentum_filter((mu, 0.99)) == Momentum.HEAVY_BALL.filter(mu)

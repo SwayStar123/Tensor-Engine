@@ -511,12 +511,7 @@ class Identity(Transform):
         return self
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        import torch
-
-        if "m" not in state:
-            state["m"] = torch.zeros_like(g)
-        state["m"].mul_(betas[0]).add_(g)
-        return state["m"].clone()
+        return Momentum.HEAVY_BALL.step(g, state, betas[0]).clone()
 
     def limit_rule(self):
         from .tp.limits import LINEAR
@@ -539,7 +534,7 @@ class Identity(Transform):
         return 1.0 + rho ** 2 + n * (rho ** 2 + 1.0 / k)
 
     def momentum_filter(self, betas):
-        return Filter.geometric(1.0, 1.0, betas[0])         # heavy ball: m <- beta1 m + g
+        return Momentum.HEAVY_BALL.filter(betas[0])
 
     def correlation_map(self, rows, cols):
         return _linear_map(rows, cols)
@@ -915,26 +910,32 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "eps / ||G||_F >~ 1e-5).")
 
 class Momentum(Choice):
-    """How Muon's momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1) or an
-    EMA (M, c = 1 - mu)."""
+    """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
+    EMA (M, c = 1 - mu) or a Nesterov EMA (mu M + (1 - mu) G, c = 1 - mu; `update_norms.Balanced`)."""
     NESTEROV = "nesterov"
     HEAVY_BALL = "heavy_ball"
     EMA = "ema"
+    NESTEROV_EMA = "nesterov_ema"
 
     def filter(self, mu: float) -> Filter:
         """The step's linear filter on the gradient sequence."""
         if self is Momentum.NESTEROV:
             return Filter.geometric(1 + mu, mu, mu)
+        if self is Momentum.NESTEROV_EMA:
+            # h_0 = 1 - mu^2 (both G terms), h_k = mu (1 - mu) mu^k (mu M_{t-1})
+            return Filter.geometric(1 - mu * mu, mu * (1 - mu), mu)
         return Filter.ema(mu) if self is Momentum.EMA else Filter.geometric(1.0, 1.0, mu)
 
     def step(self, g, state: dict, mu: float):
-        """The filtered gradient the step orthogonalises, updating ``state``."""
+        """The filtered gradient the step transforms, updating ``state`` (the returned tensor may be its own)."""
         import torch
 
         if "m" not in state:
             state["m"] = torch.zeros_like(g)
-        state["m"].mul_(mu).add_(g, alpha=1 - mu if self is Momentum.EMA else 1)
-        return g + mu * state["m"] if self is Momentum.NESTEROV else state["m"]
+        state["m"].mul_(mu).add_(g, alpha=1 - mu if self in (Momentum.EMA, Momentum.NESTEROV_EMA) else 1)
+        if self is Momentum.NESTEROV:
+            return g + mu * state["m"]
+        return state["m"] * mu + g * (1 - mu) if self is Momentum.NESTEROV_EMA else state["m"]
 
 
 _NS_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
