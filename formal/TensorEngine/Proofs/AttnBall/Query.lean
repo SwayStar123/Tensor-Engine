@@ -859,4 +859,312 @@ theorem inv_sqrt_meanSquare_lower {d : ℕ} (hd : 0 < d) (v : NNReal) (hv : 0 < 
         rw [show 2 * (b * b * b) = 2 * ((b * b) * b) by ring] at expand
         linarith
 
+/-! ### Upper bound: E |delta|^2 < ∞ needs E[1 / |q|^2] < ∞, true for d >= 3 -/
+
+/-- The RMS-norm VJP is at most |u| / sqrt(ms(x) + eps) (eps >= 0). -/
+theorem rmsnormVjp_sq_le {n : ℕ} (eps : ℝ) (heps : 0 ≤ eps) (u x : Fin n → ℝ) :
+    ∑ i, rmsnormVjp eps u x i ^ 2 ≤ (∑ i, u i ^ 2) / (meanSquare n x + eps) := by
+  set r2 := meanSquare n x + eps with hr2
+  have hr0 : 0 ≤ r2 := add_nonneg (meanSquare_nonneg n x) heps
+  rcases hr0.lt_or_eq with hr | hr
+  swap
+  · have hz : ∀ i, rmsnormVjp eps u x i = 0 := fun i => by
+      rw [rmsnormVjp_apply, ← hr2, ← hr]
+      simp
+    simp [hz, ← hr]
+  set r := Real.sqrt r2 with hrdef
+  have hrpos : 0 < r := Real.sqrt_pos.2 hr
+  have hrr : r ^ 2 = r2 := Real.sq_sqrt hr.le
+  set U := ∑ j, u j * x j with hU
+  set X := ∑ j, x j ^ 2 with hX
+  set A := 1 / r
+  set B := U / (n * r ^ 3)
+  have hδ : ∀ i, rmsnormVjp eps u x i = A * u i - B * x i := by
+    intro i
+    rw [rmsnormVjp_apply]
+    simp only [A, B, ← hr2, ← hrdef, ← hU]
+    ring
+  have hsum : ∑ i, rmsnormVjp eps u x i ^ 2 = A ^ 2 * ∑ i, u i ^ 2 - 2 * A * B * U + B ^ 2 * X := by
+    simp only [hδ, sub_sq, Finset.sum_add_distrib, Finset.sum_sub_distrib, Finset.mul_sum, hU, hX]
+    congr 1
+    · congr 1
+      · exact Finset.sum_congr rfl fun c _ => by ring
+      · exact Finset.sum_congr rfl fun c _ => by ring
+    · exact Finset.sum_congr rfl fun c _ => by ring
+  have hA : A ^ 2 = 1 / r2 := by simp only [A]; rw [div_pow, one_pow, hrr]
+  rcases Nat.eq_zero_or_pos n with hn | hn
+  · subst hn
+    simp
+  have hnR : (0 : ℝ) < n := by exact_mod_cast hn
+  have hXle : X ≤ n * r ^ 2 := by
+    have hms : meanSquare n x ≤ r2 := by linarith
+    rw [meanSquare_eq, div_le_iff₀ hnR] at hms
+    rw [hrr]
+    linarith
+  have hBB : B ^ 2 * (n * r ^ 2) = A * B * U := by
+    simp only [A, B]
+    field_simp
+  have hABU : 0 ≤ A * B * U := by
+    rw [← hBB]
+    positivity
+  have h1 : B ^ 2 * X ≤ A * B * U := hBB ▸ mul_le_mul_of_nonneg_left hXle (sq_nonneg B)
+  rw [hsum, div_eq_mul_one_div _ r2, ← hA]
+  nlinarith
+
+/-- The contract backward of a softmax backward row is linear in the cotangent's noise, with `queryMatrix` of the
+    keys themselves. -/
+theorem contractBack_lin {d T : ℕ} (sigma f : ℝ) (t : Fin T) (z : Fin T → ℝ) (kh : Fin T → Fin d → ℝ)
+    (g : Fin T → ℝ) (c : Fin d) :
+    Ops.contractBackA f (fun _ : Fin 1 => causalSoftmaxBackRow t z fun j => sigma * g j) kh 0 c
+      = ∑ l, queryMatrix sigma f t z kh c l * g l := by
+  have := causalSoftmaxBackRow_adjoint t z (fun j => sigma * g j) (fun j => kh j c)
+  simp only [Ops.contractBackA, sumFin_eq_sum, queryMatrix]
+  calc ∑ j, causalSoftmaxBackRow t z (fun j => sigma * g j) j * f * kh j c
+      = f * ∑ j, causalSoftmaxBackRow t z (fun j => sigma * g j) j * kh j c := by
+        rw [Finset.mul_sum]
+        exact Finset.sum_congr rfl fun j _ => by ring
+    _ = f * ∑ j, (sigma * g j) * causalSoftmaxBackRow t z (fun j => kh j c) j := by rw [this]
+    _ = _ := by
+        rw [Finset.mul_sum]
+        exact Finset.sum_congr rfl fun j _ => by ring
+
+/-- Σ_cl (`queryMatrix` of the normalised keys)^2 <= sigma^2 f^2 T d γ^2 (softmax weights at most 1). -/
+theorem queryMatrix_sq_le {d K : ℕ} (sigma f eps γ : ℝ) (heps : 0 ≤ eps) (z : Fin (K + 1) → ℝ)
+    (k : Fin (K + 1) → Fin d → ℝ) :
+    ∑ c, ∑ l, queryMatrix sigma f (Fin.last K) z (fun j => Ops.rmsnormGain eps (fun _ => γ) (k j)) c l ^ 2
+      ≤ sigma ^ 2 * f ^ 2 * ((K + 1 : ℕ) * (d * γ ^ 2)) := by
+  have hle1 : ∀ l, l ≤ Fin.last K → causalSoftmaxRow (Fin.last K) z l ≤ 1 := fun l _ => by
+    have h := Finset.single_le_sum (f := causalSoftmaxRow (Fin.last K) z)
+      (fun j _ => causalSoftmaxRow_nonneg _ z j) (Finset.mem_univ l)
+    rwa [causalSoftmaxRow_sum] at h
+  have hc : ∀ c, ∑ l, queryMatrix sigma f (Fin.last K) z (fun j => Ops.rmsnormGain eps (fun _ => γ) (k j)) c l ^ 2
+      ≤ sigma ^ 2 * f ^ 2 * ∑ l, Ops.rmsnormGain eps (fun _ => γ) (k l) c ^ 2 := by
+    intro c
+    have h := causalSoftmaxBackRow_sq_le (Fin.last K) z (fun j => Ops.rmsnormGain eps (fun _ => γ) (k j) c) 1 hle1
+    simp only [Fin.le_last, ite_true, one_pow, one_mul] at h
+    simp only [queryMatrix, mul_pow, ← Finset.mul_sum]
+    rw [← mul_assoc]
+    exact mul_le_mul_of_nonneg_left h (by positivity)
+  calc _ ≤ ∑ c, sigma ^ 2 * f ^ 2 * ∑ l, Ops.rmsnormGain eps (fun _ => γ) (k l) c ^ 2 := Finset.sum_le_sum fun c _ => hc c
+    _ = sigma ^ 2 * f ^ 2 * ∑ l, ∑ c, Ops.rmsnormGain eps (fun _ => γ) (k l) c ^ 2 := by
+        rw [← Finset.mul_sum, Finset.sum_comm]
+    _ ≤ sigma ^ 2 * f ^ 2 * ∑ _l : Fin (K + 1), (d * γ ^ 2) := by
+        refine mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun l _ => ?_) (by positivity)
+        rcases Nat.eq_zero_or_pos d with hd | hd
+        · subst hd
+          simp
+        have h3 := meanSquare_rmsnormGain_le d eps γ heps (k l)
+        rw [meanSquare_eq, div_le_iff₀ (by exact_mod_cast hd : (0 : ℝ) < d)] at h3
+        linarith
+    _ = _ := by simp
+
+/-- E[1 / |q|^2] <= 1 / (v (d - 2)) for q ~ N(0, v I_d), d >= 3 (1/s = ∫ exp(-ts) dt, the Gaussian Laplace
+    transform (1 + 2tv)^(-1/2) per coordinate, and ∫ (1 + 2tv)^(-d/2) dt = 1/(v (d - 2))). -/
+theorem lintegral_inv_sumSq {d : ℕ} (hd : 3 ≤ d) (v : NNReal) (hv : 0 < v) :
+    ∫⁻ q, ENNReal.ofReal (1 / ∑ c, q c ^ 2) ∂(Measure.pi fun _ : Fin d => gaussianReal 0 v)
+      ≤ ENNReal.ofReal (1 / (v * (d - 2))) := by
+  set μ := Measure.pi fun _ : Fin d => gaussianReal 0 v
+  have hvR : (0 : ℝ) < v := hv
+  have hdR : (3 : ℝ) ≤ d := by exact_mod_cast hd
+  -- 1 / s as a Laplace integral
+  have hlap : ∀ s : ℝ, 0 < s → ENNReal.ofReal (1 / s) = ∫⁻ t in Set.Ioi 0, ENNReal.ofReal (Real.exp (-s * t)) := by
+    intro s hs
+    rw [← ofReal_integral_eq_lintegral_ofReal (integrableOn_exp_mul_Ioi (by linarith) 0)
+      (ae_of_all _ fun t => (Real.exp_pos _).le), integral_exp_mul_Ioi (by linarith) 0]
+    congr 1
+    simp only [mul_zero, Real.exp_zero]
+    field_simp
+  -- the Gaussian Laplace transform of x^2
+  have hcoord : ∀ t : ℝ, 0 ≤ t → ∫ x, Real.exp (-t * x ^ 2) ∂(gaussianReal 0 v) = Real.sqrt (1 / (1 + 2 * v * t)) := by
+    intro t ht
+    rw [integral_gaussianReal_eq_integral_smul (ne_of_gt hv)]
+    simp only [gaussianPDFReal, sub_zero, smul_eq_mul]
+    have : ∀ x : ℝ, (Real.sqrt (2 * Real.pi * v))⁻¹ * Real.exp (-x ^ 2 / (2 * v)) * Real.exp (-t * x ^ 2)
+        = (Real.sqrt (2 * Real.pi * v))⁻¹ * Real.exp (-(1 / (2 * v) + t) * x ^ 2) := fun x => by
+      rw [mul_assoc, ← Real.exp_add]
+      congr 2
+      ring
+    simp_rw [this]
+    rw [integral_const_mul, integral_gaussian]
+    have hb : 0 < 1 / (2 * (v : ℝ)) + t := by positivity
+    rw [← Real.sqrt_inv, ← Real.sqrt_mul (by positivity)]
+    congr 1
+    field_simp
+  have hprod : ∀ t : ℝ, 0 ≤ t →
+      ∫⁻ q, ENNReal.ofReal (Real.exp (-(∑ c, q c ^ 2) * t)) ∂μ = ENNReal.ofReal (Real.sqrt (1 / (1 + 2 * v * t)) ^ d) := by
+    intro t ht
+    have hfac : ∀ q : Fin d → ℝ, Real.exp (-(∑ c, q c ^ 2) * t) = ∏ c, Real.exp (-t * q c ^ 2) := fun q => by
+      rw [← Real.exp_sum]
+      congr 1
+      rw [neg_mul, Finset.sum_mul, ← Finset.sum_neg_distrib]
+      exact Finset.sum_congr rfl fun c _ => by ring
+    simp_rw [hfac]
+    have hint : Integrable (fun q : Fin d → ℝ => ∏ c, Real.exp (-t * q c ^ 2)) μ :=
+      Integrable.fintype_prod (f := fun _ x => Real.exp (-t * x ^ 2)) fun c =>
+        Integrable.of_bound (by fun_prop) 1 (ae_of_all _ fun x => by
+          rw [Real.norm_eq_abs, abs_of_pos (Real.exp_pos _), Real.exp_le_one_iff]
+          nlinarith [sq_nonneg x])
+    rw [← ofReal_integral_eq_lintegral_ofReal hint (ae_of_all _ fun q =>
+      Finset.prod_nonneg fun c _ => (Real.exp_pos _).le)]
+    congr 1
+    rw [integral_fintype_prod_eq_prod (f := fun _ x => Real.exp (-t * x ^ 2))]
+    simp_rw [hcoord t ht]
+    simp
+  -- the t-integral, by its antiderivative
+  set a : ℝ := -((d : ℝ) / 2)
+  have ha : a < -1 := by simp only [a]; linarith
+  set F : ℝ → ℝ := fun t => (1 + 2 * v * t) ^ (a + 1) / (2 * v * (a + 1))
+  have hpow : ∀ t : ℝ, 0 ≤ t → Real.sqrt (1 / (1 + 2 * v * t)) ^ d = (1 + 2 * v * t) ^ a := by
+    intro t ht
+    have hpos : 0 < 1 + 2 * (v : ℝ) * t := by positivity
+    rw [Real.sqrt_eq_rpow, ← Real.rpow_natCast, ← Real.rpow_mul (by positivity), one_div,
+      Real.inv_rpow hpos.le, ← Real.rpow_neg hpos.le]
+    congr 1
+    simp only [a]
+    ring
+  have hderiv : ∀ t ∈ Set.Ici (0 : ℝ), HasDerivAt F ((1 + 2 * v * t) ^ a) t := by
+    intro t ht
+    have hpos : 0 < 1 + 2 * (v : ℝ) * t := by
+      have : (0 : ℝ) ≤ t := ht
+      positivity
+    have h1 : HasDerivAt (fun t : ℝ => 1 + 2 * v * t) (2 * v) t := by
+      simpa using ((hasDerivAt_id t).const_mul (2 * (v : ℝ))).const_add 1
+    have h2 := (h1.rpow_const (p := a + 1) (Or.inl hpos.ne')).div_const (2 * v * (a + 1))
+    convert h2 using 1
+    have : (a + 1) ≠ 0 := by linarith
+    field_simp
+    rw [show a + 1 - 1 = a by ring]
+  have hlim : Filter.Tendsto F Filter.atTop (nhds 0) := by
+    have h1 : Filter.Tendsto (fun t : ℝ => 1 + 2 * v * t) Filter.atTop Filter.atTop :=
+      Filter.tendsto_atTop_add_const_left _ 1 (Filter.Tendsto.const_mul_atTop (by positivity) Filter.tendsto_id)
+    have h2 := (tendsto_rpow_neg_atTop (y := -(a + 1)) (by linarith)).comp h1
+    simp only [neg_neg] at h2
+    simpa [F] using h2.div_const (2 * v * (a + 1))
+  have hnonneg : ∀ t ∈ Set.Ioi (0 : ℝ), 0 ≤ (1 + 2 * (v : ℝ) * t) ^ a := fun t ht => by
+    have : (0 : ℝ) < t := ht
+    positivity
+  have hint := integrableOn_Ioi_deriv_of_nonneg' hderiv hnonneg hlim
+  have hval := integral_Ioi_of_hasDerivAt_of_tendsto' hderiv hint hlim
+  have hF0 : F 0 = -(1 / (v * (d - 2))) := by
+    simp only [F, a, mul_zero, add_zero, Real.one_rpow]
+    have : (d : ℝ) - 2 ≠ 0 := by linarith
+    have : (2 : ℝ) - d ≠ 0 := by linarith
+    field_simp
+    rw [div_eq_iff (by linarith : -(d : ℝ) + 2 ≠ 0)]
+    ring
+  -- assemble
+  have hnull : μ {z | z = 0} = 0 := by
+    rw [show {z : Fin d → ℝ | z = 0} = ({0} : Set (Fin d → ℝ)) by ext z; simp]
+    rw [Measure.pi_singleton]
+    have hn : (gaussianReal 0 v) {0} = 0 :=
+      @measure_singleton _ _ _ (nullSingletonClass_gaussianReal (ne_of_gt hv)) 0
+    simp [hn, show d ≠ 0 by omega]
+  have hae : ∀ᵐ z ∂μ, z ≠ 0 := by
+    rw [ae_iff]
+    simpa only [not_ne_iff] using hnull
+  have hmeas : AEMeasurable (Function.uncurry fun (q : Fin d → ℝ) (t : ℝ) =>
+      ENNReal.ofReal (Real.exp (-(∑ c, q c ^ 2) * t))) (μ.prod (volume.restrict (Set.Ioi 0))) := by
+    refine (ENNReal.measurable_ofReal.comp ?_).aemeasurable
+    exact Real.measurable_exp.comp ((Finset.measurable_sum _ fun c _ =>
+      ((measurable_pi_apply c).comp measurable_fst).pow_const 2).neg.mul measurable_snd)
+  calc ∫⁻ q, ENNReal.ofReal (1 / ∑ c, q c ^ 2) ∂μ
+      = ∫⁻ q, (∫⁻ t in Set.Ioi 0, ENNReal.ofReal (Real.exp (-(∑ c, q c ^ 2) * t))) ∂μ := by
+        refine lintegral_congr_ae (hae.mono fun q hq => hlap _ ?_)
+        obtain ⟨i, hi⟩ := Function.ne_iff.mp hq
+        exact lt_of_lt_of_le (sq_pos_of_ne_zero hi)
+          (Finset.single_le_sum (f := fun i => q i ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ i))
+    _ = ∫⁻ t in Set.Ioi 0, ∫⁻ q, ENNReal.ofReal (Real.exp (-(∑ c, q c ^ 2) * t)) ∂μ :=
+        lintegral_lintegral_swap hmeas
+    _ = ∫⁻ t in Set.Ioi 0, ENNReal.ofReal ((1 + 2 * v * t) ^ a) := by
+        refine setLIntegral_congr_fun measurableSet_Ioi fun t ht => ?_
+        have ht0 : (0 : ℝ) ≤ t := le_of_lt ht
+        rw [hprod t ht0, hpow t ht0]
+    _ = ENNReal.ofReal (∫ t in Set.Ioi 0, (1 + 2 * v * t) ^ a) :=
+        (ofReal_integral_eq_lintegral_ofReal hint (ae_restrict_of_forall_mem measurableSet_Ioi hnonneg)).symm
+    _ ≤ ENNReal.ofReal (1 / (v * (d - 2))) := le_of_eq (by rw [hval, hF0]; ring_nf)
+
+/-- **Upper bound on W_q's backward energy at init** (same chain and product law as `query_backward_energy`,
+    d >= 3): E |delta|^2 <= γq^2 sigma^2 f^2 (K + 1) d γk^2 d / (vq (d - 2)). -/
+theorem query_backward_energy_upper {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (K d : ℕ) (vq vk : NNReal) (eps f sigma γq γk : ℝ) (g : Fin (K + 1) → Ω → ℝ)
+    (hg : AdamPositions.StdNoise g) (hd : 3 ≤ d) (hvq : 0 < vq) (heps : 0 ≤ eps) :
+    ∫⁻ w, ENNReal.ofReal (∑ c, Ops.rmsnormGainVjp eps (fun _ => γq)
+          (Ops.contractBackA f (fun _ : Fin 1 => Ops.causalSoftmaxBackRow (Fin.last K)
+              (scores eps f γq γk w.1 w.2.1) (fun j => sigma * g j w.2.2))
+            (fun j => Ops.rmsnormGain eps (fun _ => γk) (w.2.1 j)) 0) w.1 c ^ 2)
+        ∂((Measure.pi fun _ : Fin d => gaussianReal 0 vq).prod ((keyLaw d (K + 1) vk).prod volume))
+      ≤ ENNReal.ofReal (γq ^ 2 * sigma ^ 2 * f ^ 2 * (((K + 1 : ℕ) : ℝ) * (d * γk ^ 2)) * d / (vq * (d - 2))) := by
+  set μQ := Measure.pi fun _ : Fin d => gaussianReal 0 vq
+  set μK := keyLaw d (K + 1) vk
+  set C1 := sigma ^ 2 * f ^ 2 * (((K + 1 : ℕ) : ℝ) * (d * γk ^ 2))
+  have hC1 : 0 ≤ C1 := by positivity
+  have hd0 : 0 < d := by omega
+  have hdR : (0 : ℝ) < d := by exact_mod_cast hd0
+  set Q := fun (q : Fin d → ℝ) (k : Fin (K + 1) → Fin d → ℝ) =>
+    queryMatrix sigma f (Fin.last K) (scores eps f γq γk q k) (fun j => Ops.rmsnormGain eps (fun _ => γk) (k j))
+  set H := fun w : (Fin d → ℝ) × ((Fin (K + 1) → Fin d → ℝ) × Ω) =>
+    ENNReal.ofReal (γq ^ 2 / (meanSquare d w.1 + eps) * ∑ c, (∑ l, Q w.1 w.2.1 c l * g l w.2.2) ^ 2)
+  have hpt : ∀ w, ENNReal.ofReal (∑ c, Ops.rmsnormGainVjp eps (fun _ => γq)
+          (Ops.contractBackA f (fun _ : Fin 1 => Ops.causalSoftmaxBackRow (Fin.last K)
+              (scores eps f γq γk w.1 w.2.1) (fun j => sigma * g j w.2.2))
+            (fun j => Ops.rmsnormGain eps (fun _ => γk) (w.2.1 j)) 0) w.1 c ^ 2) ≤ H w := by
+    intro w
+    refine ENNReal.ofReal_le_ofReal ?_
+    refine (rmsnormVjp_sq_le eps heps _ w.1).trans (le_of_eq ?_)
+    simp only [contractBack_lin, mul_pow, ← Finset.sum_mul, Q]
+    ring
+  have hinner : ∀ q k, ∫⁻ ω, H (q, (k, ω)) ≤ ENNReal.ofReal (γq ^ 2 / (meanSquare d q + eps) * C1) := by
+    intro q k
+    have hc0 : 0 ≤ γq ^ 2 / (meanSquare d q + eps) :=
+      div_nonneg (sq_nonneg _) (add_nonneg (meanSquare_nonneg d q) heps)
+    simp only [H]
+    rw [lintegral_sq_lin hg (Q q k) _ hc0]
+    exact ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_left
+      (queryMatrix_sq_le sigma f eps γk heps (scores eps f γq γk q k) k) hc0)
+  have hnull : μQ {z | z = 0} = 0 := by
+    rw [show {z : Fin d → ℝ | z = 0} = ({0} : Set (Fin d → ℝ)) by ext z; simp]
+    rw [Measure.pi_singleton]
+    have hn : (gaussianReal 0 vq) {0} = 0 :=
+      @measure_singleton _ _ _ (nullSingletonClass_gaussianReal (ne_of_gt hvq)) 0
+    simp [hn, hd0.ne']
+  have hae : ∀ᵐ z ∂μQ, z ≠ 0 := by
+    rw [ae_iff]
+    simpa only [not_ne_iff] using hnull
+  have hmeasInv : Measurable fun q : Fin d → ℝ => ENNReal.ofReal (1 / ∑ c, q c ^ 2) :=
+    ENNReal.measurable_ofReal.comp (measurable_const.div (Finset.measurable_sum _ fun c _ =>
+      (measurable_pi_apply c).pow_const 2))
+  calc _ ≤ ∫⁻ w, H w ∂(μQ.prod (μK.prod volume)) := lintegral_mono hpt
+    _ ≤ ∫⁻ q, ∫⁻ p, H (q, p) ∂(μK.prod volume) ∂μQ := lintegral_prod_le _
+    _ ≤ ∫⁻ q, ∫⁻ k, ∫⁻ ω, H (q, (k, ω)) ∂volume ∂μK ∂μQ :=
+        lintegral_mono fun q => lintegral_prod_le (fun p => H (q, p))
+    _ ≤ ∫⁻ q, ∫⁻ _k, ENNReal.ofReal (γq ^ 2 / (meanSquare d q + eps) * C1) ∂μK ∂μQ :=
+        lintegral_mono fun q => lintegral_mono fun k => hinner q k
+    _ = ∫⁻ q, ENNReal.ofReal (γq ^ 2 / (meanSquare d q + eps) * C1) ∂μQ := by
+        simp [μK, keyLaw]
+    _ ≤ ∫⁻ q, ENNReal.ofReal (γq ^ 2 * C1 * d) * ENNReal.ofReal (1 / ∑ c, q c ^ 2) ∂μQ := by
+        refine lintegral_mono_ae (hae.mono fun q hq => ?_)
+        have hpos : 0 < ∑ i, q i ^ 2 := by
+          obtain ⟨i, hi⟩ := Function.ne_iff.mp hq
+          exact lt_of_lt_of_le (sq_pos_of_ne_zero hi)
+            (Finset.single_le_sum (f := fun i => q i ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ i))
+        rw [← ENNReal.ofReal_mul (by positivity)]
+        refine ENNReal.ofReal_le_ofReal ?_
+        have hms : meanSquare d q = (∑ i, q i ^ 2) / d := meanSquare_eq d q
+        have hms0 : 0 < meanSquare d q := by rw [hms]; positivity
+        calc γq ^ 2 / (meanSquare d q + eps) * C1 ≤ γq ^ 2 / meanSquare d q * C1 :=
+              mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_left (sq_nonneg _) hms0 (by linarith)) hC1
+          _ = γq ^ 2 * C1 * d * (1 / ∑ c, q c ^ 2) := by
+              rw [hms]
+              field_simp
+    _ = ENNReal.ofReal (γq ^ 2 * C1 * d) * ∫⁻ q, ENNReal.ofReal (1 / ∑ c, q c ^ 2) ∂μQ :=
+        lintegral_const_mul _ hmeasInv
+    _ ≤ ENNReal.ofReal (γq ^ 2 * C1 * d) * ENNReal.ofReal (1 / (vq * (d - 2))) := by
+        gcongr
+        exact lintegral_inv_sumSq hd vq hvq
+    _ = _ := by
+        rw [← ENNReal.ofReal_mul (by positivity)]
+        congr 1
+        simp only [C1]
+        ring
+
 end TensorEngine.AttnQuery

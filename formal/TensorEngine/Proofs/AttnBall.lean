@@ -953,4 +953,8 @@ theorem attention_query_backward_abs_identity_holds : attention_query_backward_a
         exact (lintegral_prod (fun y => G (q, y)) (hGm.comp measurable_prodMk_left).aemeasurable).symm
     _ ≤ _ := lintegral_mono hpt
 
+theorem attention_query_backward_energy_upper_identity_holds : attention_query_backward_energy_upper_identity :=
+  fun K d vq vk eps f sigma gq gk g hg hd hvq heps =>
+    AttnQuery.query_backward_energy_upper K d vq vk eps f sigma gq gk g hg hd hvq heps
+
 end TensorEngine

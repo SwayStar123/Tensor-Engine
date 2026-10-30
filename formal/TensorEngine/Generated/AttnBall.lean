@@ -260,4 +260,20 @@ def attention_query_backward_abs_identity : Prop :=
         ∂((Measure.pi fun _ : Fin d ↦ gaussianReal 0 vq).prod
           ((Measure.pi fun _ : Fin (K + 1) ↦ Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk).prod volume))
 
+/-- Upper companion of `attention_query_backward_energy`, same executed chain and product law, d >= 3: E|delta|^2 <= gq^2 sigma^2 f^2 (K+1) d gk^2 d/(vq (d-2)). Steps: |rmsnormVjp(u)|^2 <= |u|^2/(ms(q)+eps_norm) for every u; y is linear in g with matrix sigma f J_p k_hat, and sum_l (J_p v)_l^2 <= sum_l v_l^2 (weights <= 1), so E_g|y|^2 <= sigma^2 f^2 (K+1) d gk^2; 1/(ms(q)+eps_norm) <= d/|q|^2 and E[1/|q|^2] = 1/(vq (d-2)) (Laplace transform: 1/s = int_0^inf exp(-ts) dt, the Gaussian factor (1+2 vq t)^(-1/2) per coordinate). d >= 3 is needed when eps_norm can be 0: E[1/|q|^2] is infinite for d <= 2. The (K+1) factor is loose (the true value has sum_l p_l |k_hat_l|^2 <= d gk^2). `attention_init_law`: q, k_j ~ N(0,s^2 I_d) and a ~ N(0,sigma^2 I_K), all independent; for W_v, u ~ N(0,sigma_u^2 I_d). Exact only conditional on orthonormal token inputs with independent Gaussian projection rows; a_j=<dO_h,v_j> being independent Gaussian is a width-limit reading.
+    Used by: P0.3 W_q's Adam first step (the upper bound on ms(delta^q)); not yet read by the coefficient certificates. -/
+def attention_query_backward_energy_upper_identity : Prop :=
+  ∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+    (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
+    AdamPositions.StdNoise g → 3 ≤ d → 0 < vq → 0 ≤ eps →
+    ∫⁻ w, ENNReal.ofReal (∑ c, Ops.rmsnormGainVjp eps (fun _ ↦ gq)
+          (Ops.contractBackA f (fun _ : Fin 1 ↦ Ops.causalSoftmaxBackRow (Fin.last K)
+              (Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps (fun _ ↦ gq) w.1)
+                (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0)
+              (fun j ↦ sigma * g j w.2.2))
+            (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0) w.1 c ^ 2)
+        ∂((Measure.pi fun _ : Fin d ↦ gaussianReal 0 vq).prod
+          ((Measure.pi fun _ : Fin (K + 1) ↦ Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk).prod volume))
+      ≤ ENNReal.ofReal (gq ^ 2 * sigma ^ 2 * f ^ 2 * (((K + 1 : ℕ) : ℝ) * (d * gk ^ 2)) * d / (vq * (d - 2)))
+
 end TensorEngine
