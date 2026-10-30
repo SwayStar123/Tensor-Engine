@@ -351,9 +351,9 @@ def target_sp_center(rows, arch, target_params):
             and r.get("arch") == arch
             and r.get("arm") == "sp"
         ):
-            grouped.setdefault((r["arch"], r["width"]), []).append(r)
+            grouped.setdefault(r["width"], []).append(r)
     points = []
-    for (_, _), values in grouped.items():
+    for width, values in grouped.items():
         by_lr = {}
         for row in values:
             by_lr.setdefault(row["log2_lr"], []).append(analyze.measured_loss(row))
@@ -361,7 +361,7 @@ def target_sp_center(rows, arch, target_params):
         ys = [sum(by_lr[x]) / len(by_lr[x]) for x in xs]
         best = xs.index(analyze.best_lr(values))    # gate 2.5's anchor: the seed-1 best, where seeds 2 and 3 ran
         if best in (0, len(xs) - 1) or not all(math.isfinite(ys[i]) for i in (best - 1, best, best + 1)):
-            raise ValueError(f"{arch} W curve lacks a finite interior optimum")
+            raise ValueError(f"{arch} W curve at width {width} lacks a finite interior optimum")
         lr = analyze.parabola_optimum(xs, ys)
         points.append((math.log2(values[0]["nonembedding_params"]), lr))
     if len(points) < 2:
@@ -428,7 +428,7 @@ def qualifying_transfers(rows):
         if len(own) != 3:
             continue
         for source in ("llama-zero", "llama-retuned"):
-            point = analyze.finite_best_point([row for row in runs if row.get("transfer_source") == source])
+            point = analyze.best_point([row for row in runs if row.get("transfer_source") == source])
             losses = [analyze.measured_loss(row, "val_loss") for row in point]
             if len(losses) == 3 and analyze.within_seed_noise(losses, own, one_sided=True):
                 qualifying.append(point)
@@ -757,9 +757,12 @@ def generate(variant, stage, phase, results):
                 and row.get("transfer_source") == "llama-retuned"
                 and row.get("seed") == 1
             ]
-            lr = analyze.best_lr(candidates)
-            if lr is None:
+            if not candidates:
                 raise ValueError(f"missing {gauge} retuned transfer grid")
+            point = analyze.best_point(candidates)
+            if not point:
+                continue    # every seed-1 run diverged: the source does not qualify, as in xtarget
+            lr = point[0]["log2_lr"]
             for seed in (2, 3):
                 c = base_config(
                     variant, "X", "deepseek", "engine", w, d, lr, seed

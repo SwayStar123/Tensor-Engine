@@ -470,8 +470,8 @@ test pins the same at smaller vocab / seq / widths):
   the 3-seed val mean at the source's best point (the code chose by single test losses, one run per gauge, scaled from
   the wrong reference); tuned SP's target grid is centred on the W fit at the target's non-embedding parameters (the
   code used the largest W model); MEDIUM's W / L runs are named apart from SMALL's (the code reused SMALL's).
-- 2026-10-30: implementation: tuned SP's target centre uses each W SP optimum whose seed-1 best is interior with
+- 2026-10-30: implementation: tuned SP's target centre requires every W SP curve's seed-1 best to be interior with
   finite neighbours (gate 2.5's anchor; the location stays the seed-averaged parabola); a variant's runs are identified
   by shape and tokens only, so 1b.2 adjustments between SMALL and MEDIUM keep the shared P, D and X results. Gate 2.3
-  reads FAIL, not a vacuous PASS, when tuned SP diverged at every seed-1 target grid point (no baseline): open for
+  reads FAIL (the code crashed) when tuned SP diverged at every seed-1 target grid point (no baseline): open for
   the user to confirm.

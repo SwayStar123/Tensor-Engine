@@ -83,16 +83,12 @@ def best_lr(rows, coordinate=log2_lr):
 
 
 def best_point(rows):
-    """The rows at the best seed-1 grid point, where a grid's seeds 2 and 3 run (tuned SP, retuned transfer)."""
-    lr = best_lr(rows)
-    return [row for row in rows if row["log2_lr"] == lr]
-
-
-def finite_best_point(rows):
-    """``best_point``, or no rows when no seed-1 run is finite: a diverged point is a result, never an error."""
+    """The rows at the best seed-1 grid point, where a grid's seeds 2 and 3 run (tuned SP, retuned transfer); none when
+    no seed-1 run is finite: a diverged grid is a result, never an error."""
     if not any(math.isfinite(measured_loss(row)) for row in rows if row["seed"] == 1):
         return []
-    return best_point(rows)
+    lr = best_lr(rows)
+    return [row for row in rows if row["log2_lr"] == lr]
 
 
 def target_arm(row):
@@ -112,7 +108,7 @@ def target_losses(rows, arch):
     for row in rows:
         if row.get("stage") == "T" and row.get("arch") == arch and (row.get("finished") is True or row.get("diverged") is not None):
             arms[target_arm(row)].append(row)
-    arms["tuned sp"] = finite_best_point(arms["tuned sp"])    # none when its grid diverged everywhere (collect: 2.3 FAIL)
+    arms["tuned sp"] = best_point(arms["tuned sp"])    # none when its grid diverged everywhere (collect: 2.3 FAIL)
     return {label: [measured_loss(row, "test_loss") for row in values] for label, values in arms.items()}
 
 
@@ -277,7 +273,7 @@ def main(argv=None):
             own = [measured_loss(r, "test_loss") for r in exploratory if r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == "own"]
             for source in ("llama-zero", "llama-retuned"):
                 runs = [r for r in exploratory if r.get("stage") == "X" and r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == source]
-                transferred = [measured_loss(r, "test_loss") for r in finite_best_point(runs)]
+                transferred = [measured_loss(r, "test_loss") for r in best_point(runs)]
                 if len(own) == len(transferred) == 3:
                     lines.append(f"- {gauge} {source}: gap {np.mean(transferred) - np.mean(own):.6g}; own range {np.ptp(own):.6g}; transfer range {np.ptp(transferred):.6g}.")
         lines.append(f"- Exploratory GPU-hours: {sum(float(r['gpu_seconds']) for r in exploratory) / 3600:.6g}.")

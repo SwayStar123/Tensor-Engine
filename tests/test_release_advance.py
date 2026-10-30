@@ -213,6 +213,19 @@ def test_a_diverged_zero_shot_transfer_neither_qualifies_nor_stops_the_ladder(tm
     assert "- mup llama-retuned: gap" in report and "llama-zero" not in report
 
 
+def test_a_fully_diverged_retuned_grid_skips_its_gauge_in_xtransfer_seeds(tmp_path, monkeypatch):
+    monkeypatch.setattr(sweep, "fitted_role_lrs", lambda rows, arch, gauge: {"in": 2.0})
+    mup = _retuned(1.0)
+    unit = [{**row, "name": row["name"].replace("mup", "unit"), "gauge": "unit", "val_loss": None, "test_loss": None}
+            for row in _retuned(1.0)]
+    _write_x(tmp_path, mup + unit)
+    runs = sweep.generate("small", "X", "xtransfer-seeds", tmp_path / "runs")
+    assert [(run["gauge"], run["log2_lr"], run["seed"]) for run in runs] == [("mup", -9.0, 2), ("mup", -9.0, 3)]
+    _write_x(tmp_path / "only-unit", unit)
+    with pytest.raises(ValueError, match="missing mup retuned transfer grid"):
+        sweep.generate("small", "X", "xtransfer-seeds", tmp_path / "only-unit" / "runs")
+
+
 def test_xtarget_is_one_run_in_the_only_qualifying_gauge(tmp_path):
     (run,) = _xtarget(tmp_path, _transfer_rows(0.1, gauges=("unit",)))
     assert (run["stage"], run["gauge"], run["transfer_source"], run["log2_lr"], run["seed"], run["role_lr"]) == ("XT", "unit", "llama-zero", -8.0, 1, {"in": 2.0})
