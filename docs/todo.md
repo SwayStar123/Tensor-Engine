@@ -781,10 +781,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        embedding `max_norm` where the ball binds or, at p = inf, may bind (the clipped table's scale law is not derived;
        Θ(1) table entries (μP init or Adam updates) bind any fixed radius at a growing width) and in the Tensor
        Programs limit, and MultiheadAttention averaged returned weights.
-       `F.linear(x, W.t())` with `check=False` reads the layout view as the stored weight and builds a silently wrong
-       graph (`F.embedding` rejects layout views). `_load_check_parameters` reads `traced.transposed` by torch name,
-       which holds only block 0's, so loading a module with two or more blocks per stack into a `GraphModel` fails for
-       transposed parameters (e.g. `blocks.1.embed.weight`); trace's check is unaffected (one block per stack).
+       Stacks: nested stacks and stacks traced with more than one block are refused (supporting nested ones needs a
+       per-stack stream inside a repeated block). The check fails on input gradients for a fixed projection of a
+       float input (`x @ B`, HDiT's Fourier features). A stack buffer fetched before the stream input is refused.
+       Primitive traced functions (`autowrap_functions`) are bypassed when called as a module attribute and inlined
+       under Dynamo export (the `multiplier` marker no longer is). Structured user inits (eye, sinusoid, orthogonal) are
+       recorded as "normal" by their std and redrawn as Gaussians by `init_`: telling them apart needs a decision on
+       what is modelled. Rules carry no optimizer identity, so rules from `parameterize(d, ADAM)` executed with a Muon
+       descriptor are not refused. `parameterize` renders a derivation with `issues` (export and `lint` carry them).
        Masks built from shapes (position comparisons) are classified like fixed masks; runtime key-padding and other
        data-dependent attention masks still need a stated visible-count law, a mask-kind rule
        and exact broadcast-gradient execution.
