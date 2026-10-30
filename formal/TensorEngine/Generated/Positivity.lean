@@ -286,4 +286,19 @@ def gaussian_layer_kurtosis_identity : Prop :=
           ∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 4 ∂(Limits.weightLaw m d)
             ≤ (3 : ℝ) * (hi / lo) * (∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 2 ∂(Limits.weightLaw m d)) ^ 2)
 
+/-- Depth-uniform lower bound for a stack of nGPT residuals as executed (`Ops.normResidual`, eps >= 0): x_(l+1) = normResidual(x_l, b_l) with a uniform step s_l per layer, c_l = factor s_l. If 0 < a <= 1 - 4 eps, ms(x_0) >= a, every branch has ms(b_l) >= a and every cross moment is small, 2 |c_l (1 - c_l)| |sum_i x_l,i b_l,i / n| <= a / 4, then ms(x_l) >= a at every depth (per draw). Read with the cross moment at its width-limit value 0, width before depth (stated: init stream/branch orthogonality): E[x_i b_i] = 0 when a per-layer random weight flips x_i b_i (`normalized_residual_forward_lower_flip`); the law-of-large-numbers step to the coordinate average is the reading, not proved; at width n the cross moment is O(n^-1/2) per layer, so at a fixed width a deep enough stack breaks the hypothesis. a = min(1 - 4 eps, g^2 / 2) for renormalised inputs with constant gain g (`rms_norm_output_lower`, under norm eps dominance). Exponent 0 attained with constant a.
+    Used by: ATTAINS (residual forward, normalized: its unit-RMS term, under the side conditions in STRUCTURAL). -/
+def normalized_residual_forward_lower_identity : Prop :=
+  ∀ (n : ℕ) (eps a factor : ℝ) (s : ℕ → ℝ) (x b : ℕ → Fin n → ℝ),
+    0 ≤ eps → 0 < a → a ≤ 1 - 4 * eps →
+    (∀ l, a ≤ Ops.meanSquare n (b l)) →
+    (∀ l, 2 * |factor * s l * (1 - factor * s l)| * |(∑ i, x l i * b l i) / n| ≤ a / 4) →
+    (∀ l, x (l + 1) = Ops.normResidual eps factor (fun _ => s l) (x l) (b l)) →
+    a ≤ Ops.meanSquare n (x 0) →
+    ∀ l, a ≤ Ops.meanSquare n (x l)
+
+/-- Exponent reading of `normalized_residual_forward_lower_identity` (coefficients generated from the engine). -/
+def normalized_residual_forward_lower_scaling : Prop :=
+  ∀ (N a : ℝ), 0 < N → a * (N ^ (0 : ℝ)) ^ 2 = a
+
 end TensorEngine

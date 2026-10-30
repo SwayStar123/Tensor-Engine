@@ -269,6 +269,12 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "by a depth-independent constant for all l < m. For random initialization this is a width-first, high-probability "
     "claim, uniform in depth and in the stated bounded range of the base learning rate")
 
+INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
+    "init stream/branch orthogonality",
+    "a normalised residual's stream and branch, whose product a per-layer random weight flips, are read at their "
+    "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
+    "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
+
 LAYER_NORM_IID = Stated(
     "LayerNorm iid coordinates",
     "a LayerNorm input has iid, zero-mean feature coordinates, so centring multiplies its expected second moment "

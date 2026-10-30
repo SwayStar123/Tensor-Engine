@@ -175,6 +175,11 @@ class Primitive:
         """The scale of the quantity this op adds a fixed epsilon to, from its inputs' scales (None: no epsilon)."""
         return None
 
+    def renormalises_output(self, op: Op) -> bool:
+        """Whether its output at init is c^2 m / (m + eps) in mean square for a fixed c != 0 and the mean square m of
+        what it normalises (`claims.positivity.STRUCTURAL`)."""
+        return False
+
     def numeric_scales(self, op: Op, graph) -> dict[str, tuple[Mono, str]]:
         """Derived scales of numeric attributes, keyed by attribute name.
 

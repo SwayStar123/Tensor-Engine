@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .. import primitives
+from .. import primitives, provenance, roles
 from ..exponents import ONE, Affine, Var
 from ..errors import DerivationError
 from ..graph import Graph, Op
+from .positivity import READINGS, STRUCTURAL
 
 MATCHES = ("term", "shifted", "coef", "constant")
 
@@ -86,11 +88,100 @@ def entries(table: dict, row, direction: str, ref: ClaimRef) -> list[tuple[str, 
     prefix = (row.op_kind, direction, ref.claim, ref.term)
     keys = [key for key in table if key[:4] == prefix]
     matching = [key for key in keys if len(key) < 5 or role_matches(row, key[4])]
-    return [table[key] for key in (matching or keys)]
+    return [gated(key, table[key], lambda: row.holds) for key in (matching or keys)]
+
+
+def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]]) -> tuple[str, str]:
+    """A table entry for one op: a lower entry reads as upper_only where the op misses a structural side condition
+    (`positivity.STRUCTURAL`; ``holds`` returns the op's met conditions, called only for such an entry)."""
+    required = STRUCTURAL.get(key, {})
+    if value[0] != "lower" or not required:
+        return value
+    met = holds()
+    missing = [condition for condition in required if condition not in met]
+    if missing:
+        return "upper_only", f"{value[1]} needs {', '.join(missing)}, not derived from the graph for this op"
+    return value
+
+
+class InitStructure:
+    """What `positivity.STRUCTURAL`'s predicates read of a graph at init, computed on first use and cached."""
+
+    def __init__(self, graph: Graph):
+        self.graph = graph
+        self._parity: dict | None = None
+        self._sources: dict[int, frozenset[str]] = {}
+        self._met: dict[int, frozenset[str]] = {}
+        self._renormalising: set[int] | None = None
+
+    @property
+    def parity(self) -> dict[str, dict]:
+        if self._parity is None:
+            self._parity = provenance.init_provenance(self.graph).parity
+        return self._parity
+
+    def flip_sources(self, op: Op) -> frozenset[str]:
+        """The per-layer random weights of op's repeated block (none outside one): randomly initialised (not zero,
+        constant or pretrained), used only in the block and not shared across depth, so flipping one's sign is an exact
+        symmetry of every layer's init law and the block's parities are every layer's."""
+        if id(op) not in self._sources:
+            block = next((b for b in roles.blocks(self.graph).values() if op in b.ops), None)
+            sources = set()
+            if block is not None:
+                inside = {id(o) for o in block.ops}
+                users: dict[str, list[Op]] = {}
+                for o in self.graph.ops:
+                    if o.param is not None:
+                        users.setdefault(o.param.name, []).append(o)
+                for name, uses in users.items():
+                    p = uses[0].param
+                    if (all(id(o) in inside for o in uses) and name not in self.graph.depth_tied
+                            and not (p.zero_init or p.pretrained)
+                            and not any(primitives.of(o).constant_param for o in uses)):
+                        sources.add(name)
+            self._sources[id(op)] = frozenset(sources)
+        return self._sources[id(op)]
+
+    def renormalised(self, t) -> bool:
+        """Whether ms(t) is bounded below per draw by construction: its producer renormalises its output
+        (`Primitive.renormalises_output`) and meets its own structural conditions; a stream tensor if its start is and
+        so is every update (the induction over depth). The renormalising ops are a greatest fixed point."""
+        if self._renormalising is None:
+            self._renormalising = {id(o) for o in self.graph.ops if primitives.of(o).renormalises_output(o)}
+            changed = True
+            while changed:
+                failing = {id(o) for o in self.graph.ops if id(o) in self._renormalising
+                           and not all(holds(o, self) for holds in self._conditions(o).values())}
+                self._renormalising -= failing
+                changed = bool(failing)
+        op = t.producer
+        if op is None:
+            return False
+        if primitives.of(op).stream_role == "start":
+            updates = [o for o in self.graph.ops
+                       if primitives.of(o).stream_role == "update" and self.graph.stream_of(o.output) is t]
+            return self.renormalised(op.inputs[0]) and all(id(o) in self._renormalising for o in updates)
+        return id(op) in self._renormalising
+
+    def _conditions(self, op: Op) -> dict:
+        return {name: holds for key, conditions in STRUCTURAL.items() if key[0] == op.kind
+                for name, holds in conditions.items()}
+
+    def met(self, op: Op) -> frozenset[str]:
+        """The structural side conditions of op's kind that op meets."""
+        if id(op) not in self._met:
+            self._met[id(op)] = frozenset(name for name, holds in self._conditions(op).items() if holds(op, self))
+        return self._met[id(op)]
+
+    def readings(self) -> tuple:
+        """What attained structural entries rest on (`positivity.READINGS`): stated where some op meets all of an
+        entry's conditions."""
+        return tuple(reading for key, reading in READINGS.items()
+                     if any(o.kind == key[0] and set(STRUCTURAL[key]) <= self.met(o) for o in self.graph.ops))
 
 
 def forward_upper_only(op: Op, term: Affine, role_term: Affine,
-                       records: list[tuple[str, tuple]], table: dict) -> bool:
+                       records: list[tuple[str, tuple]], table: dict, init: InitStructure) -> bool:
     """Whether a forward term is classified only as an upper bound by the positivity table.
 
     A term is cited to the claim outputs it equals. One that equals none (a pretrained weight's grown part acting as
@@ -132,7 +223,7 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
                 f"{len(matching)} matching positivity classifications (available roles: {roles})"
             )
         if matching:
-            found.append(table[matching[0]])
+            found.append(gated(matching[0], table[matching[0]], lambda: init.met(op)))
     if not found:
         refs_text = ", ".join(f"{ref.claim}#{ref.term}" for ref in cited)
         raise DerivationError(
