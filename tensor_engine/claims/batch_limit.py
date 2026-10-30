@@ -14,7 +14,7 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "BatchLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BatchLimit.Dedup", "TensorEngine.Proofs.BatchLimit.ReluWitness",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BatchLimit.Dedup", "TensorEngine.Proofs.BatchLimit.ReluWitness2",
                                  "TensorEngine.Proofs.BatchLimit.Trained")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -294,8 +294,9 @@ _HX_BODY = ("every input x_b, b < B + E, has a nonzero entry (for an evaluation 
             "nodes enter h1_s with coefficient 0)")
 _HX = "hX: if T ≥ 1, " + _HX_BODY
 _REF = "hX, FwdFresh and BwdFresh as defined in `batch_relu_kinks_ok`"
-FRESH_COVER = ("Freshness is witnessed for B = 1 at every T, for B = 2 at T = 1 (where it is not needed); B ≥ 2 "
-               "with T ≥ 2 is open (`batch_relu_fresh_witness`).")
+FRESH_COVER = ("Freshness is witnessed for B = 1 at every T, for B = 2 at T = 1 (where it is not needed) and for B = 2 "
+               "orthogonal inputs at T = 2 (`batch_relu_fresh_witness`: there the conditions are new); other B ≥ 2 with "
+               "T ≥ 2 is not witnessed.")
 _COVER = ("No `NonDegenerateG` is assumed; freshness, a pivot-like condition on the limit Cholesky factor, replaces "
           "it. T ≥ 2 histories in which a step cancels (e.g. a repeated input with conflicting labels) fail freshness "
           "and stay open; T = 1 is covered completely by the `_one_step` claims. " + FRESH_COVER)
@@ -400,6 +401,7 @@ BATCH_RELU_TRAINED_AVERAGES_ONE_STEP = Claim(
 
 _C2 = "(BatchLimit.cfg1 (fun _ => 1) 1 2)"
 _WIT = "BatchLimit.witCfg"
+_W2 = "BatchLimit.wit2Cfg"
 
 BATCH_RELU_FRESH_WITNESS = Claim(
     name="batch_relu_fresh_witness",
@@ -407,7 +409,10 @@ BATCH_RELU_FRESH_WITNESS = Claim(
     statement=("Freshness is satisfiable, with its premise met. (1) `cfg1 dl η T`: one input, any T, ℓ' Lipschitz "
                "and never 0, η ≠ 0: the program is the single-input one, so `GenX.relu_t_nonDegenerate` gives both "
                "conditions; T = 2, ℓ' ≡ 1: BwdFresh applies at s = 2. (2) `witCfg`: T = 1, B = 2 inputs e₀, e₀ + e₁. "
-               "Open: B ≥ 2 with T ≥ 2."),
+               "(3) `wit2Cfg`: B = 2 orthogonal inputs e₀, e₁ (d = 2, E = 0), T = 2, relu, ℓ' ≡ 1, η = 1, where the "
+               "conditions are new: FwdFresh, BwdFresh with its premise met (s = 5, S = {2, 3}), and the other "
+               "hypotheses of `batch_relu_mlp_t_steps_fresh` (relu, ℓ' Lipschitz, nonzero inputs), so that theorem "
+               "applies there. Not witnessed: other B ≥ 2 with T ≥ 2."),
     terms=(),
     lean_identity=f"""
 (∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →
@@ -417,9 +422,15 @@ BATCH_RELU_FRESH_WITNESS = Claim(
     (∀ q ∈ S, {_C2}.cut s - {_C2}.P ≤ q ∧ q < {_C2}.cut s ∧ {_C2}.ex q < {_C2}.B) ∧
     (∃ q ∈ S, {_C2}.gram ({_C2}.ex q) ({_C2}.ex s) ≠ 0)) ∧
   {_WIT}.FwdFresh ∧ {_WIT}.BwdFresh ∧ {_WIT}.η ≠ 0 ∧
-  ∃ (s : ℕ) (S : Finset ℕ), {_WIT}.P ≤ s ∧ s < {_WIT}.nb ∧
+  (∃ (s : ℕ) (S : Finset ℕ), {_WIT}.P ≤ s ∧ s < {_WIT}.nb ∧
     (∀ q ∈ S, {_WIT}.cut s - {_WIT}.P ≤ q ∧ q < {_WIT}.cut s ∧ {_WIT}.ex q < {_WIT}.B) ∧
-    (∃ q ∈ S, {_WIT}.gram ({_WIT}.ex q) ({_WIT}.ex s) ≠ 0)
+    (∃ q ∈ S, {_WIT}.gram ({_WIT}.ex q) ({_WIT}.ex s) ≠ 0)) ∧
+  {_W2}.FwdFresh ∧ {_W2}.BwdFresh ∧ {_W2}.B = 2 ∧ {_W2}.T = 2 ∧ {_W2}.η ≠ 0 ∧
+  (∃ (s : ℕ) (S : Finset ℕ), {_W2}.P ≤ s ∧ s < {_W2}.nb ∧
+    (∀ q ∈ S, {_W2}.cut s - {_W2}.P ≤ q ∧ q < {_W2}.cut s ∧ {_W2}.ex q < {_W2}.B) ∧
+    (∃ q ∈ S, {_W2}.gram ({_W2}.ex q) ({_W2}.ex s) ≠ 0)) ∧
+  {_W2}.act = Ops.relu ∧ {_W2}.dact = {_NS}.heav ∧ (∀ b, Programs.GenX.Lip ({_W2}.dl b)) ∧
+  (0 < {_W2}.T → ∀ b < {_W2}.P, ∃ j : Fin {_W2}.d, {_W2}.X b j ≠ 0)
 """,
 )
 

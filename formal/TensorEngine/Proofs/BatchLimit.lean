@@ -8,8 +8,8 @@
    the gradient of the mean loss), `ReluDefs` / `ReluEval` / `Relu` (the relu program as piecewise expressions and the
    relu theorems under no atom at the kinks), `ReluStab` / `ReluKinks` (stability along the frozen program, kinks at
    the horizon), `ReluFresh` / `ReluRow` / `ReluNull` / `ReluKinksOK` / `ReluNecessity` / `ReluOneStep` / `ReluWitness` /
-   `ReluFreshLimit` (no atom at the kinks from nonzero inputs and freshness, at one step from nonzero inputs alone, the
-   zero-input failure, a witness for freshness, the limits without it), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
+   `ReluWitness2` / `ReluFreshLimit` (no atom at the kinks from nonzero inputs and freshness, at one step from nonzero
+   inputs alone, the zero-input failure, witnesses for freshness, the last at B = 2 and T = 2, the limits without it), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.BatchLimit
 import TensorEngine.Proofs.BatchLimit.GradMean
@@ -76,7 +76,9 @@ theorem batch_relu_fresh_witness_identity_holds : batch_relu_fresh_witness_ident
   ⟨fun dl η T hl hdl hη => BatchLimit.cfg1_fresh dl η T hl hdl hη, BatchLimit.cfg1_two_fresh.1,
     BatchLimit.cfg1_two_fresh.2, BatchLimit.cfg1_two_bwdFresh_nonvacuous.1,
     BatchLimit.cfg1_two_bwdFresh_nonvacuous.2, BatchLimit.witCfg_fresh.1,
-    BatchLimit.witCfg_fresh.2, BatchLimit.witCfg_bwdFresh_nonvacuous⟩
+    BatchLimit.witCfg_fresh.2, BatchLimit.witCfg_bwdFresh_nonvacuous.1, BatchLimit.witCfg_bwdFresh_nonvacuous.2,
+    BatchLimit.wit2Cfg_fresh.1, BatchLimit.wit2Cfg_fresh.2, rfl, rfl, BatchLimit.wit2Cfg_bwdFresh_nonvacuous.1,
+    BatchLimit.wit2Cfg_bwdFresh_nonvacuous.2, BatchLimit.wit2Cfg_hyps⟩
 
 theorem batch_mlp_tanh_logistic_identity_holds : batch_mlp_tanh_logistic_identity := by
   refine ⟨BatchLimit.hasDerivAt_logY, BatchLimit.lip_dlogY, ?_⟩

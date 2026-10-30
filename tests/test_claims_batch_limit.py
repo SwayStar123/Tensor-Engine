@@ -286,10 +286,13 @@ def test_claims_statements():
         ident = claim.lean_identity
         assert "c.T = 1" in ident and "Fresh" not in ident and "KinksOK" not in ident and "NonDegenerate" not in ident
     assert "KinksOK" not in BATCH_RELU_KINKS_OK_ONE_STEP.used_by
-    # the witnesses: every T at one input (a ∀ over the loss derivative, η and T), and a concrete B = 2 batch
+    # the witnesses: every T at one input (a ∀ over the loss derivative, η and T), and concrete B = 2 batches (T = 1, and
+    # orthogonal inputs at T = 2 with the remaining hypotheses of the `_fresh` limit)
     ident = BATCH_RELU_FRESH_WITNESS.lean_identity.strip()
     assert ident.startswith("(∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →")
     assert "(BatchLimit.cfg1 (fun _ => 1) 1 2).FwdFresh" in ident and "BatchLimit.witCfg.FwdFresh ∧ BatchLimit.witCfg.BwdFresh" in ident
+    assert "BatchLimit.wit2Cfg.FwdFresh ∧ BatchLimit.wit2Cfg.BwdFresh ∧ BatchLimit.wit2Cfg.B = 2 ∧ BatchLimit.wit2Cfg.T = 2" in ident
+    assert "BatchLimit.wit2Cfg.act = Ops.relu" in ident and "∃ j : Fin BatchLimit.wit2Cfg.d" in ident
     assert "Programs.GenX.Lip φ" in BATCH_RELU_TRAINED_AVERAGES_FRESH.lean_identity
     ident = BATCH_MLP_T_STEPS_EXECUTED_FREE.lean_identity
     assert "b < c.P" in ident and "c.momLim (c.outIdx (t * c.P + b))" in ident
@@ -523,8 +526,11 @@ def _freshness(cfg, L):
     sub-steps before cut s (FwdFresh: > 0), and the least over the sign sets S of the previous step's batch
     sub-steps with some nonzero ⟨x_q, x_s⟩ of the largest |Σ_S ⟨x_q, x_s⟩ L_(bIdx q, bIdx q')| over q' (BwdFresh: > 0;
     inf when no S has a nonzero gram entry)."""
+    def entry(k, j):
+        return L[k, j] if j <= k else 0.0           # lower triangle incl. the diagonal must be present
+
     def row(k):
-        return np.array([L.get((k, j), 0.0) for j in range(cfg.K)])
+        return np.array([entry(k, j) for j in range(cfg.K)])
     fwd, bwd = {}, {}
     for s in range(cfg.P, cfg.nb):
         rows = [row(cfg.f_idx(q)) for q in range(cfg.cut(s)) if q % cfg.P < cfg.B]
@@ -537,7 +543,7 @@ def _freshness(cfg, L):
             for S in itertools.combinations(step, r):
                 g = [cfg.gram(q % cfg.P, s % cfg.P) for q in S]
                 if any(abs(x) > 1e-12 for x in g):
-                    best = min(best, max(abs(sum(gq * L.get((cfg.b_idx(q), cfg.b_idx(q2)), 0.0)
+                    best = min(best, max(abs(sum(gq * entry(cfg.b_idx(q), cfg.b_idx(q2))
                                                  for gq, q in zip(g, S))) for q2 in step))
         bwd[s] = best
     return fwd, bwd
@@ -549,10 +555,10 @@ MC_FLOOR = MC_C / FRESH_SAMPLES ** 0.5          # = 1e-3: Monte-Carlo noise of t
 
 
 def test_relu_freshness_numeric():
-    """`batch_relu_kinks_ok` (FwdFresh, BwdFresh, numerically at the generic run, the repeated-input run and the
-    repeated + dependent + evaluation inputs at T = 2). The residuals of the limit Cholesky rows are Monte Carlo
-    estimates whose noise floor is `MC_FLOOR` = MC_C / √samples (the reading of an exactly zero residual: 3e-4..7e-4
-    at 40k samples). Fresh means ≥ 30 floors (observed least: 0.049 = 49 floors, the evaluation-input run's forward
+    """`batch_relu_kinks_ok` (FwdFresh, BwdFresh, numerically at the generic and the repeated-input runs (T = 1) and
+    the repeated + dependent + evaluation inputs (T = 2); the conflicting-label run is T = 2). The residuals of the
+    limit Cholesky rows are Monte Carlo estimates whose noise floor is `MC_FLOOR` = MC_C / √samples (the reading of an
+    exactly zero residual: 3e-4..7e-4 at 40k samples). Fresh means ≥ 30 floors (observed least: 0.049 = 49 floors, the evaluation-input run's forward
     row), failing means ≤ 3 floors (observed at most 7e-4 = 0.7 floor). Sub-steps whose example has zero Gram with
     every batch example of the previous step have no BwdFresh condition (no set S qualifies); they are checked
     separately, not folded into the minimum. For the same input with conflicting labels (the step cancels, the
