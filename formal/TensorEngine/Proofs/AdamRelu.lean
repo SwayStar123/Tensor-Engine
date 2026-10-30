@@ -1,7 +1,8 @@
 /- Proofs of the generated claim statements of area AdamRelu (`TensorEngine/Generated/AdamRelu.lean`, generated
    from `tensor_engine/claims/adam_relu.py`). One `<claim>_identity_holds` per claim. The limit is the act-generic
    one of `Proofs/Programs/Adam/` with act' = step(var 0); lemmas under `Proofs/AdamRelu/` (no-atom proofs: `Cfg`,
-   `Ideal0`, `PivPos`, `PivRelu`, `NullRelu`, `Final`; round 5, momentum: `MomZero`, `NullMom`, `Momentum`). -/
+   `Ideal0`, `PivPos`, `PivRelu`, `NullRelu`, `Final`; round 5, momentum: `NullMom`, `Momentum`, on the frozen-history
+   null sets and the trajectory of `Programs/Adam/{FrzNull,Traj}`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamRelu
 import TensorEngine.Proofs.AdamRelu.Momentum

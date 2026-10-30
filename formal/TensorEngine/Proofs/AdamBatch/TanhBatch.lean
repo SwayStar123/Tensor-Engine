@@ -5,7 +5,7 @@
    `tanhCfg`: act = tanh, act' = 1 − tanh², per-sample loss ℓ_b(f) = log(1 + e^(−y_b f)) with ℓ_b' = `ylogistic (y_b)`
    (y_b ≠ 0, e.g. ±1). With 0 < β₂ < 1, ε > 0: `Reg` holds (`reg_tanhCfg`); tanh' is not constant and ℓ_b' < 0 or > 0
    never 0, so `pivot_bI_of_fwd` applies. -/
-import TensorEngine.Proofs.AdamBatch.Consistent
+import TensorEngine.Proofs.AdamBatch.Exist
 import TensorEngine.Proofs.AdamBatch.Pivots
 import TensorEngine.Proofs.Programs.General.X.YLogistic
 
@@ -59,8 +59,8 @@ include hys hβ₂ hβ₂' hε hfwd
 /-- **tanh, logistic loss: the pivots of the transposed uses are nonzero** if those of the forward uses are. -/
 lemma pivots_tanhCfg : ∀ t ≤ T, ∀ b < B, pPiv (tanhCfg B hB ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
     (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T) (bI B d t b) :=
-  pivot_bI_of_fwd (reg_tanhCfg hβ₂ hβ₂' hε) (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).1
-    (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).2 dact_tanhCfg (fun _ _ b hb => dl_tanhCfg hys b hb _) hfwd
+  pivot_bI_of_fwd (reg_tanhCfg hβ₂ hβ₂' hε) ((reg_tanhCfg hβ₂ hβ₂' hε).outerPL_star T).1
+    ((reg_tanhCfg hβ₂ hβ₂' hε).outerPL_star T).2 dact_tanhCfg (fun _ _ b hb => dl_tanhCfg hys b hb _) hfwd
 
 end Final
 

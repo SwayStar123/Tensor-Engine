@@ -2,9 +2,9 @@
 
    With β₁ > 0 the first-layer row keeps moving after its gradient entry vanishes (relu' = 0 on {h1 ≤ 0}, but the
    first moment does not), so the β₁ = 0 argument (`null_h1_beta0`: h1 frozen on {h1 ≤ 0}) fails. Here:
-   * `traj` (pure algebra, any history): if r is the LAST step ≤ s with h1_r > 0, the gradient history up to step s
-     is the frozen history (g_<r, d1_r, 0, …, 0) (`frz`) and h1_(s+1) = h1_r − η Σ_(k ∈ [r, s]) adS(frz … k)
-     (`frzSum`); if no step ≤ s is active, h1_(s+1) = h1_0;
+   * `traj` (`Programs/Adam/Traj.lean`, pure algebra, any history): if r is the LAST step ≤ s with h1_r > 0, the
+     gradient history up to step s is the frozen history (g_<r, d1_r, 0, …, 0) (`frz`) and
+     h1_(s+1) = h1_r − η Σ_(k ∈ [r, s]) adS(frz … k) (`frzSum`); if no step ≤ s is active, h1_(s+1) = h1_0;
    * so {h1_(s+1) = 0} ⊆ {h1_0 = 0} ∪ ⋃_(r ≤ s) {h1_r > 0, h1_r − η frzSum(g_<r; d1_r) = 0};
    * {h1_0 = 0} = {ξ_0 = 0} is null; for each r, along the Gaussian coordinate ξ_(bI r) of the transposed use at
      step r, h1_r and the earlier entries g_<r are constant and d1_r = α + L ξ_(bI r) with L the (nonzero) pivot,
@@ -12,7 +12,7 @@
      analytic functions when an earlier entry is nonzero, strict monotonicity otherwise); Fubini
      (`stdPi_null_of_sections`). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.AdamRelu.MomZero
+import TensorEngine.Proofs.Programs.Adam.Traj
 import TensorEngine.Proofs.AdamRelu.NullRelu
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -24,116 +24,6 @@ noncomputable section
 namespace TensorEngine.Programs.AdamRelu
 
 open AdamMlp GenX GenX.NonSmooth
-
-/-! ### Frozen histories: congruence and the zero history -/
-
-lemma frz_congr {g g' : ℕ → ℝ} {r : ℕ} (h : ∀ i < r, g i = g' i) (a : ℝ) (k : ℕ) :
-    frz g r a k = frz g' r a k := by
-  funext i
-  unfold frz
-  split_ifs with h1
-  · exact h _ h1
-  · rfl
-  · rfl
-
-lemma frzSum_congr (c : Cfg) {g g' : ℕ → ℝ} {r : ℕ} (h : ∀ i < r, g i = g' i) (s : ℕ) (a : ℝ) :
-    frzSum c g r s a = frzSum c g' r s a := by
-  unfold frzSum
-  exact sum_congr rfl fun k _ => by rw [frz_congr h]
-
-lemma adS_zero_hist (c : Cfg) {t : ℕ} : adS c (fun _ : Fin t => (0 : ℝ)) = 0 := by
-  simp [adS, ema, Training.adamUpd]
-
-lemma adS_eq_zero_of {c : Cfg} {t : ℕ} {H : Fin t → ℝ} (h : ∀ i, H i = 0) : adS c H = 0 := by
-  have : H = fun _ => 0 := funext h
-  rw [this, adS_zero_hist]
-
-/-! ### The trajectory of one row (pure algebra) -/
-
-section Traj
-
-variable (c : Cfg) (h d : ℕ → ℝ)
-
-/-- The gradient entry of the row at step i: d_i · relu'(h_i). -/
-def gEnt (i : ℕ) : ℝ := d i * heav (h i)
-
-variable {c h d}
-
-lemma hist_frz {r k : ℕ} (hr : 0 < h r) (hz : ∀ i, r < i → i ≤ k → h i ≤ 0) :
-    (fun i : Fin (k + 1) => gEnt h d i) = frz (gEnt h d) r (d r) k := by
-  funext i
-  unfold frz
-  have hik := Nat.lt_succ_iff.1 i.isLt
-  split_ifs with h1 h2
-  · rfl
-  · rw [h2]
-    unfold gEnt heav
-    rw [if_pos hr, mul_one]
-  · unfold gEnt heav
-    rw [if_neg (not_lt.2 (hz i (by omega) hik)), mul_zero]
-
-/-- **The trajectory**: either no step ≤ s is active and h_(s+1) = h_0, or r ≤ s is the last active step and
-    h_(s+1) = h_r − η frzSum(g; d_r). -/
-lemma traj (hrec : ∀ s, h (s + 1) = h s - c.η * adS c (fun i : Fin (s + 1) => gEnt h d i)) :
-    ∀ s, ((∀ i ≤ s, h i ≤ 0) ∧ h (s + 1) = h 0) ∨
-      ∃ r ≤ s, 0 < h r ∧ (∀ i, r < i → i ≤ s → h i ≤ 0) ∧
-        h (s + 1) = h r - c.η * frzSum c (gEnt h d) r s (d r) := by
-  intro s
-  induction s with
-  | zero =>
-      by_cases h0 : 0 < h 0
-      · refine Or.inr ⟨0, le_rfl, h0, fun i hi hi' => absurd hi' (by omega), ?_⟩
-        rw [hrec 0, hist_frz h0 (fun i hi hi' => absurd hi' (by omega))]
-        simp [frzSum]
-      · refine Or.inl ⟨fun i hi => by rw [Nat.le_zero.1 hi]; exact not_lt.1 h0, ?_⟩
-        rw [hrec 0, adS_eq_zero_of (fun i => ?_)]
-        · ring
-        · have : (i : ℕ) = 0 := by omega
-          rw [this]
-          unfold gEnt heav
-          rw [if_neg h0, mul_zero]
-  | succ s ih =>
-      by_cases hp : 0 < h (s + 1)
-      · refine Or.inr ⟨s + 1, le_rfl, hp, fun i hi hi' => absurd hi' (by omega), ?_⟩
-        rw [hrec (s + 1), hist_frz hp (fun i hi hi' => absurd hi' (by omega))]
-        simp [frzSum]
-      · have hz : gEnt h d (s + 1) = 0 := by
-          unfold gEnt heav
-          rw [if_neg hp, mul_zero]
-        rcases ih with ⟨hall, heq⟩ | ⟨r, hrs, hr, hzr, heq⟩
-        · refine Or.inl ⟨fun i hi => ?_, ?_⟩
-          · rcases Nat.lt_or_ge i (s + 1) with hi' | hi'
-            · exact hall i (by omega)
-            · rw [show i = s + 1 by omega]
-              exact not_lt.1 hp
-          · rw [hrec (s + 1), adS_eq_zero_of (fun i => ?_), heq]
-            · ring
-            · have hi := Nat.lt_succ_iff.1 i.isLt
-              rcases Nat.lt_or_ge (i : ℕ) (s + 1) with hi' | hi'
-              · unfold gEnt heav
-                rw [if_neg (not_lt.2 (hall i (by omega))), mul_zero]
-              · rw [show (i : ℕ) = s + 1 by omega]
-                exact hz
-        · have hzr' : ∀ i, r < i → i ≤ s + 1 → h i ≤ 0 := fun i hi hi' => by
-            rcases Nat.lt_or_ge i (s + 1) with h1 | h1
-            · exact hzr i hi (by omega)
-            · rw [show i = s + 1 by omega]
-              exact not_lt.1 hp
-          refine Or.inr ⟨r, by omega, hr, hzr', ?_⟩
-          rw [hrec (s + 1), heq, hist_frz hr hzr']
-          unfold frzSum
-          rw [sum_Icc_succ_top (by omega)]
-          ring
-
-/-- The cover: h_(s+1) = 0 forces h_0 = 0 or a zero of the frozen-history level function at some r ≤ s. -/
-lemma traj_cover (hrec : ∀ s, h (s + 1) = h s - c.η * adS c (fun i : Fin (s + 1) => gEnt h d i)) (s : ℕ)
-    (h0 : h (s + 1) = 0) :
-    h 0 = 0 ∨ ∃ r ≤ s, 0 < h r ∧ h r - c.η * frzSum c (gEnt h d) r s (d r) = 0 := by
-  rcases traj hrec s with ⟨-, heq⟩ | ⟨r, hrs, hr, -, heq⟩
-  · exact Or.inl (heq.symm.trans h0)
-  · exact Or.inr ⟨r, hrs, hr, heq.symm.trans h0⟩
-
-end Traj
 
 /-! ### The ideal program -/
 
@@ -156,7 +46,7 @@ lemma kap_rec (hc : RegR c) (ξ : Fin (K T) → ℝ) (s : ℕ) :
 include H0
 
 lemma meas_dk (s : ℕ) : Measurable (dk c T Fs Gs s) :=
-  meas_row H0 (q := fun u z => d1 c u z s)
+  meas_row H0.pair.prog (Ev := idealZ c Fs Gs) (q := fun u z => d1 c u z s)
     (pw_d1 pw_rowV (E := 3 * s + 3) (fun e _ => H0.pair.pw0Z e) (by omega))
 
 lemma meas_kap (s : ℕ) : Measurable (kap c T Fs Gs s) := meas_h1 H0 (K T) s
@@ -178,7 +68,7 @@ lemma meas_adS_of {t : ℕ} {H : (Fin (K T) → ℝ) → Fin t → ℝ} (hH : �
 
 /-- The frozen-history level function at r ≤ s of the driving row. -/
 def Fz (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (r s : ℕ) (ξ : Fin (K T) → ℝ) : ℝ :=
-  kap c T Fs Gs r ξ - c.η * frzSum c (gEnt (fun i => kap c T Fs Gs i ξ) (fun i => dk c T Fs Gs i ξ)) r s
+  kap c T Fs Gs r ξ - c.η * frzSum (adS c) (gEnt (fun i => kap c T Fs Gs i ξ) (fun i => dk c T Fs Gs i ξ)) r s
     (dk c T Fs Gs r ξ)
 
 omit H0 in
@@ -235,7 +125,7 @@ lemma null_Fz (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) (hη : c.η ≠ 0) {r 
     stdPi (K T) {ξ | 0 < kap c T Fs Gs r ξ ∧ Fz c T Fs Gs r s ξ = 0} = 0 := by
   have hjlt : bI r < K T := by unfold bI K; omega
   set j : Fin (K T) := ⟨bI r, hjlt⟩ with hjdef
-  have hL : GenX.pg (pTh c T Fs Gs (K T)) 0 (bI r) (bI r) ≠ 0 := piv_slope_pw H0 hjlt hp
+  have hL : GenX.pg (pTh c T Fs Gs (K T)) 0 (bI r) (bI r) ≠ 0 := piv_slope_pw H0.pair.prog hjlt hp
   have hmeas : MeasurableSet {ξ | 0 < kap c T Fs Gs r ξ ∧ Fz c T Fs Gs r s ξ = 0} :=
     (measurableSet_lt measurable_const (meas_kap H0 r)).inter (meas_Fz H0 r s (measurableSet_singleton 0))
   refine stdPi_null_of_sections j hmeas fun ξ => ?_
@@ -247,12 +137,12 @@ lemma null_Fz (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) (hη : c.η ≠ 0) {r 
     set g : ℕ → ℝ := gEnt (fun i => kap c T Fs Gs i ξ) (fun i => dk c T Fs Gs i ξ)
     set L := GenX.pg (pTh c T Fs Gs (K T)) 0 (bI r) (bI r)
     set α := dk c T Fs Gs r ξ - L * ξ j
-    refine measure_mono_null (fun x hx => ?_) (frz_null H0.hc hβ0 hβ1 hη g hrs C α L hL)
+    refine measure_mono_null (fun x hx => ?_) (frz_null H0.hc.regA hβ0 hβ1 hη g hrs C α L hL)
     simp only [Set.mem_setOf_eq] at hx ⊢
     have h2 := hx.2
     unfold Fz at h2
     rw [hkap r le_rfl x, dk_update_self ξ j x rfl] at h2
-    rw [frzSum_congr c (g' := g) (fun i hi => ?_)] at h2
+    rw [frzSum_congr (adS c) (g' := g) (fun i hi => ?_)] at h2
     · have e : dk c T Fs Gs r ξ + GenX.pg (pTh c T Fs Gs (K T)) 0 j j * (x - ξ j) = α + L * x := by
         simp only [α, L, hjdef]
         ring
@@ -294,7 +184,8 @@ theorem null_h1_mom (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) (hη : c.η ≠ 
           ⋃ r ∈ Finset.range (s + 1), {ξ | 0 < kap c T Fs Gs r ξ ∧ Fz c T Fs Gs r s ξ = 0} := by
         intro ξ hξ
         simp only [Set.mem_setOf_eq] at hξ
-        rcases traj_cover (c := c) (h := fun r => kap c T Fs Gs r ξ) (d := fun r => dk c T Fs Gs r ξ)
+        rcases traj_cover (A := adS c) (η := c.η) (y := fun r => kap c T Fs Gs r ξ)
+            (h := fun r => kap c T Fs Gs r ξ) (d := fun r => dk c T Fs Gs r ξ) (adS_zero_hist c)
             (kap_rec H0.hc ξ) s hξ with h0 | ⟨r, hrs, hr, hz⟩
         · exact Or.inl h0
         · refine Or.inr (Set.mem_biUnion (Finset.mem_coe.2 (Finset.mem_range.2 (by omega))) ⟨hr, hz⟩)

@@ -65,7 +65,7 @@ theorem null_h2 {t : ℕ} (ht : t ≤ T) (hp : pPiv c T Fs Gs (fI t)) :
     stdPi (K T) {ξ | h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t = 0} = 0 := by
   have hjlt : fI t < K T := by unfold fI K; omega
   set j : Fin (K T) := ⟨fI t, hjlt⟩ with hjdef
-  have hL : GenX.pg (pTh c T Fs Gs (K T)) 0 (fI t) (fI t) ≠ 0 := piv_slope_pw H0 hjlt hp
+  have hL : GenX.pg (pTh c T Fs Gs (K T)) 0 (fI t) (fI t) ≠ 0 := piv_slope_pw H0.pair.prog hjlt hp
   have e : {ξ : Fin (K T) → ℝ | h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t = 0}
       = {ξ | (fun ξ : Fin (K T) → ℝ => h2 c (pRow c T Fs Gs (K T) ξ)
           (idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ) (pMom c T Fs Gs (K T))) t) ξ = 0} := by
@@ -73,7 +73,7 @@ theorem null_h2 {t : ℕ} (ht : t ≤ T) (hp : pPiv c T Fs Gs (fI t)) :
     simp only [Set.mem_setOf_eq, zStar_eq_top, uStar_eq_top]
   rw [e]
   refine stdPi_zero_null_of_affine j
-    (meas_row H0 (a := K T) (q := fun u z => h2 c u z t)
+    (meas_row H0.pair.prog (Ev := idealZ c Fs Gs) (a := K T) (q := fun u z => h2 c u z t)
       (pw_h2 pw_rowV (E := 3 * t + 1) (fun e _ => H0.pair.pw0Z e) (by omega)))
     fun ξ => ⟨GenX.pg (pTh c T Fs Gs (K T)) 0 (fI t) (fI t),
       h2 c (pRow c T Fs Gs (K T) ξ) (idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ) (pMom c T Fs Gs (K T))) t
@@ -221,7 +221,7 @@ theorem null_h1_beta0 (hβ : c.β₁ = 0) (hη : c.η ≠ 0) (hpiv : ∀ t < T, 
       rw [e]
       have hjlt : bI s < K T := by unfold bI K; omega
       set j : Fin (K T) := ⟨bI s, hjlt⟩ with hjdef
-      have hL : GenX.pg (pTh c T Fs Gs (K T)) 0 (bI s) (bI s) ≠ 0 := piv_slope_pw H0 hjlt (hpiv s hsT)
+      have hL : GenX.pg (pTh c T Fs Gs (K T)) 0 (bI s) (bI s) ≠ 0 := piv_slope_pw H0.pair.prog hjlt (hpiv s hsT)
       have hN0 := ih hsT.le
       rw [e] at hN0
       have hm0 : Measurable (kap c T Fs Gs s) := meas_h1 H0 (K T) s

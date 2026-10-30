@@ -4,10 +4,10 @@
    For a pair (Fs, Gs), the ideal program has limit parameters `thStar`, limit G-var row `uStar ξ`, stored limit
    moments `mStar` (among them μ*_t, f*_t, τ*_t), limit events `zStar ξ` and limit rows `PhiF t ξ`, `PhiG t ξ`. The
    pair is CONSISTENT when Fs t a = E QF(a, PhiF t) and Gs t b = E QG(b, PhiG t). A consistent Lipschitz pair exists
-   (`outerPL_star`, `consistent_star`): it is defined by recursion over the events (`AdamMlp.recF`, `recG`). -/
+   (`Exist.lean`: `outerPL_star`; `consistent_star`): it is defined by recursion over the events (`AdamMlp.recF`,
+   `recG`). -/
 import TensorEngine.Proofs.NormAdam.Outer
 import TensorEngine.Proofs.Programs.Adam.Consistent
-import TensorEngine.Proofs.Programs.Outer.Basic
 
 open MeasureTheory Finset
 
@@ -166,42 +166,6 @@ lemma PhiG_agree {c : Cfg} (T t : ℕ) {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree
   · exact x1_congr _ _ _ _ _ (fun b hb => hu b (by unfold muI at hb; omega)) fun e he => hz e (by omega)
   · exact dd_congr _ _ _ _ _ (fun b hb => hu b (by unfold oI at hb; omega)) fun e he => hz e (by omega)
 
-/-! ### Regularity of the limit rows and of the limit outer functions -/
-
-section Reg
-
-variable {c : Cfg} (hc : Reg c) (T : ℕ) {Fs Gs : OuterFns} (hF : OuterPL Fs) (hG : OuterPL Gs)
-include hc hF hG
-
-lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Fs Gs ξ b :=
-  plx_eg_zG (aMat T) aTr (fun _ => 1) (jointPL_idealPhi hc hF hG) _ b
-
-lemma plx_zStar (e : ℕ) : Plx fun ξ => zStar c T Fs Gs ξ e :=
-  plx_idealZ hc hF hG (U := uStar c T Fs Gs) (M := fun _ => mStar c T Fs Gs) (plx_uStar hc T hF hG)
-    (fun _ => plx_const _) e
-
-lemma PhiF_pl (t : ℕ) (d : Fin (t + t + 1)) :
-    ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => PhiF c T Fs Gs t ξ d) L p :=
-  (plx_rowF hc (plx_uStar hc T hF hG) (plx_zStar hc T hF hG) t d).pl
-
-lemma PhiG_pl (t : ℕ) (d : Fin (t + t + 1)) :
-    ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => PhiG c T Fs Gs t ξ d) L p :=
-  (plx_rowG hc (plx_uStar hc T hF hG) (plx_zStar hc T hF hG) t d).pl
-
-lemma Fform_pl (t : ℕ) : ∃ L, PseudoLipschitz (Fform c T Fs Gs t) L 0 := by
-  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiF_pl hc T hF hG t)
-  obtain ⟨B, L, -, hQ⟩ := regular_QF hc.adam.regA t
-  have h1 := Outer.outerLim_pl (stdPi (K T)) (PhiF c T Fs Gs t) hcont.measurable.aemeasurable hmom hQ
-  exact ⟨_, Outer.pl_comp_lip h1 (embA_pl t)⟩
-
-lemma Gform_pl (t : ℕ) : ∃ L, PseudoLipschitz (Gform c T Fs Gs t) L 0 := by
-  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiG_pl hc T hF hG t)
-  obtain ⟨B, L, -, hQ⟩ := regular_QG hc.adam.regA t
-  have h1 := Outer.outerLim_pl (stdPi (K T)) (PhiG c T Fs Gs t) hcont.measurable.aemeasurable hmom hQ
-  exact ⟨_, Outer.pl_comp_lip h1 (embB_pl t)⟩
-
-end Reg
-
 /-! ### Construction by recursion over the events (`AdamMlp.OuterRec`) -/
 
 section Construct
@@ -226,12 +190,6 @@ def Gstar : OuterFns := recG (Fform c T) (Gform c T)
 theorem consistent_star : Consistent c T (Fstar c T) (Gstar c T) :=
   have h := rec_consistent (Fform c T) (Gform c T) (Fform_causal c T) (Gform_causal c T)
   ⟨fun t a => congrFun (h.1 t) a, fun t b => congrFun (h.2 t) b⟩
-
-variable {c}
-
-/-- **The constructed outer functions are Lipschitz.** -/
-theorem outerPL_star (hc : Reg c) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) :=
-  rec_outerPL _ _ (fun _ _ hF hG => Fform_pl hc T hF hG) (fun _ _ hF hG => Gform_pl hc T hF hG)
 
 end Construct
 

@@ -186,27 +186,27 @@ lemma pairP_sub_right (hB : 0 < c.B) (t : ℕ) (a b : Fin t → Fin c.B → Fin 
 
 section RegSec
 
-variable (hc : Reg c)
+variable (hc : RegA c)
 include hc
 
 lemma regular_QF (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QF c t) B L := by
-  obtain ⟨B, -, hB⟩ := AdamMlp.Uf_bound hc.ad.regA t
-  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad.regA t
+  obtain ⟨B, -, hB⟩ := AdamMlp.Uf_bound hc.ad t
+  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad t
   exact ⟨B, L, hL0, regular_of_pair _ hL0 hB hL _ (pairP_sub_left c.Bpos t _ _) (pairP_sub_right c.Bpos t _ _) _⟩
 
 lemma regular_QG (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QG c t) B L := by
-  obtain ⟨B, -, hB⟩ := AdamMlp.Uf_bound hc.ad.regA t
-  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad.regA t
+  obtain ⟨B, -, hB⟩ := AdamMlp.Uf_bound hc.ad t
+  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad t
   exact ⟨B, L, hL0, regular_of_pair _ hL0 hB hL _ (pairP_sub_left c.Bpos t _ _) (pairP_sub_right c.Bpos t _ _) _⟩
 
 lemma QF_lipT (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ InProb.OuterLipT (QF c t) L B := by
-  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.ad.regA t
-  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad.regA t
+  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.ad t
+  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad t
   exact ⟨L, B, hL0, hB0, lipT_of_pair _ hL0 hB0 hB hL _ (pairP_sub_left c.Bpos t _ _) (pairP_sub_right c.Bpos t _ _) _⟩
 
 lemma QG_lipT (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ InProb.OuterLipT (QG c t) L B := by
-  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.ad.regA t
-  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad.regA t
+  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.ad t
+  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad t
   exact ⟨L, B, hL0, hB0, lipT_of_pair _ hL0 hB0 hB hL _ (pairP_sub_left c.Bpos t _ _) (pairP_sub_right c.Bpos t _ _) _⟩
 
 end RegSec
@@ -300,40 +300,5 @@ lemma pairP_swap (t : ℕ) (a b : Fin t → Fin c.B → Fin (t * c.B + t * c.B +
   funext s
   congr 1
   exact sum_congr rfl fun b' _ => mul_comm _ _
-
-/-! ### Rows with pseudo-Lipschitz coordinates -/
-
-section PlRow
-
-variable (hc : Reg c) {m : ℕ} {U Zs : (Fin m → ℝ) → ℕ → ℝ} (hU : ∀ b, Plx fun v => U v b)
-  (hZ : ∀ e, Plx fun v => Zs v e)
-include hc hU hZ
-
-lemma plx_rowF (t b : ℕ) (e : Fin (t * c.B + t * c.B + 1)) : Plx fun v => rowF c t b (U v) (Zs v) e := by
-  unfold rowF
-  have hbB := bOf_lt c.Bpos (e : ℕ)
-  by_cases h1 : (e : ℕ) < t * c.B
-  · simp only [if_pos h1]
-    exact plx_dd hc hU (E := eO c.B ((e : ℕ) / c.B) ((e : ℕ) % c.B) + 1) (fun e' _ => hZ e') (Nat.mod_lt _ c.Bpos) (by omega)
-  simp only [if_neg h1]
-  by_cases h2 : (e : ℕ) < t * c.B + t * c.B
-  · simp only [if_pos h2]
-    exact plx_x1 hc hU (E := 3 * ((((e : ℕ) - t * c.B) / c.B) * c.B)) (fun e' _ => hZ e') _ le_rfl
-  simp only [if_neg h2]
-  exact plx_x1 hc hU (E := 3 * (t * c.B)) (fun e' _ => hZ e') _ le_rfl
-
-lemma plx_rowG (t b : ℕ) (hb : b < c.B) (e : Fin (t * c.B + t * c.B + 1)) : Plx fun v => rowG c t b (U v) (Zs v) e := by
-  unfold rowG
-  by_cases h1 : (e : ℕ) < t * c.B
-  · simp only [if_pos h1]
-    exact plx_dd hc hU (E := eO c.B ((e : ℕ) / c.B) ((e : ℕ) % c.B) + 1) (fun e' _ => hZ e') (Nat.mod_lt _ c.Bpos) (by omega)
-  simp only [if_neg h1]
-  by_cases h2 : (e : ℕ) < t * c.B + t * c.B
-  · simp only [if_pos h2]
-    exact plx_x1 hc hU (E := 3 * ((((e : ℕ) - t * c.B) / c.B) * c.B)) (fun e' _ => hZ e') _ le_rfl
-  simp only [if_neg h2]
-  exact plx_dd hc hU (E := eO c.B t b + 1) (fun e' _ => hZ e') hb (by omega)
-
-end PlRow
 
 end TensorEngine.Programs.AdamBatch

@@ -1,5 +1,6 @@
 import TensorEngine.Generated.NetLaw
 import TensorEngine.Proofs.AdamRelu.Momentum
+import TensorEngine.Proofs.NetLaw.AdamBatchRelu
 import TensorEngine.Proofs.NetLaw.AdamDegree
 import TensorEngine.Proofs.NetLaw.NormAdam
 import TensorEngine.Proofs.NetLaw.ReluFresh
@@ -84,21 +85,20 @@ theorem adam_net_avg_all_degrees_network_law_identity_holds : adam_net_avg_all_d
   exact Programs.StableDeg.adam_tanh_all_degrees_network_law η β₁ β₂ e0 T hb2 hb2' he hη hb0 hb1 sel hsel p f L hf
 
 theorem norm_mlp_adam_t_steps_network_law_identity_holds : norm_mlp_adam_t_steps_network_law_identity := by
-  intro c T ha hε
-  have hc : Programs.NormAdamExec.Reg c := Programs.NormAdamExec.reg_ofNet_iff.2 ⟨ha, hε⟩
-  exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc ht,
-    fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc sel hsel hf⟩
+  intro c T ha hb hd hε
+  exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw ha hb hd hε ht,
+    fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw ha hb hd hε sel hsel hf⟩
 
 theorem norm_mlp_adam_eps0_network_law_identity_holds : norm_mlp_adam_eps0_network_law_identity := by
-  intro c T hc hε hact
-  obtain ⟨δ₀, hδ₀, h⟩ := Programs.NormAdamExec.norm_adam_eps0_limit hc hε hact T
+  intro c T hc hb hd hε hact
+  obtain ⟨δ₀, hδ₀, h⟩ := Programs.NormAdamExec.norm_adam_eps0_limit hc hb hd hε hact T
   have ha := (Programs.GenX.Lip.continuous hc.act).measurable
-  have hd := (Programs.GenX.Lip.continuous hc.dact).measurable
+  have hd' := (Programs.GenX.Lip.continuous hd).measurable
   have hl := (Programs.GenX.Lip.continuous hc.dl).measurable
   refine ⟨δ₀, hδ₀, fun δ hδ hδδ₀ => ?_⟩
   obtain ⟨hμ, -, hout, havg⟩ := h δ hδ hδδ₀
-  exact ⟨hμ, fun t ht => Programs.NormAdamExec.out_netLaw ha hd hl (hout t ht),
-    fun sel hsel f L hf => Programs.NormAdamExec.avg_netLaw ha hd hl sel hf.continuous (havg sel hsel hf)⟩
+  exact ⟨hμ, fun t ht => Programs.NormAdamExec.out_netLaw ha hd' hl (hout t ht),
+    fun sel hsel f L hf => Programs.NormAdamExec.avg_netLaw ha hd' hl sel hf.continuous (havg sel hsel hf)⟩
 
 theorem norm_mlp_t_steps_network_law_identity_holds : norm_mlp_t_steps_network_law_identity := by
   intro act dact dl η γ ε T ha hd ⟨B, hB⟩ hl hε t ht
@@ -149,9 +149,16 @@ theorem batch_relu_network_law_one_step_identity_holds : batch_relu_network_law_
   exact BatchLimit.Cfg.relu_network_law_one_step hT hact hdact hl hX ht hb
 
 theorem adam_batch_network_law_identity_holds : adam_batch_network_law_identity := by
-  intro d c T hc
-  exact ⟨fun t ht b hb => Programs.AdamBatch.adam_batch_out_netLaw hc ht hb,
-    fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_avg_netLaw hc sel hsel hselB hf⟩
+  intro d c T hc hdb hd
+  exact ⟨fun t ht b hb => Programs.AdamBatch.adam_batch_out_netLaw hc hdb hd ht hb,
+    fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_avg_netLaw hc hdb hd sel hsel hselB hf⟩
+
+theorem adam_batch_relu_network_law_identity_holds : adam_batch_relu_network_law_identity := by
+  intro d c T hact hdact hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε hx hdisj
+  have R : Programs.AdamBatch.ReluDisj c :=
+    ⟨hact, hdact, hdl, hne, hη, hβ0, hβ1, hβ₂, hβ₂', hε, hx, hdisj⟩
+  exact ⟨fun t ht b hb => Programs.AdamBatch.adam_batch_relu_out_netLaw R ht hb,
+    fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_relu_avg_netLaw R sel hsel hselB hf⟩
 
 theorem muon_batch_network_law_identity_holds : muon_batch_network_law_identity := by
   intro C μ ks act dact dl η lam ε0 hB ha hd hl ⟨Bd, hdB⟩ hε hτ t ht b hb

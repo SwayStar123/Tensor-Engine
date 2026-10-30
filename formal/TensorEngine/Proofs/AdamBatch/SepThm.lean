@@ -71,8 +71,8 @@ lemma sep_pivots_tanhCfg : ∀ t ≤ T, ∀ b < B,
     pPiv (tanhCfg B hB ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
       (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T) (bI B d t b) := by
   obtain ⟨-, hd, -, -, -⟩ := tanh_logistic_T_hyps
-  exact sep_pivots (reg_tanhCfg hβ₂ hβ₂' hε) (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).1
-    (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).2 (ridgeSep_tanh xs hx) hasDerivAt_tanh hη hd dact_tanhCfg
+  exact sep_pivots (reg_tanhCfg hβ₂ hβ₂' hε) ((reg_tanhCfg hβ₂ hβ₂' hε).outerPL_star T).1
+    ((reg_tanhCfg hβ₂ hβ₂' hε).outerPL_star T).2 (ridgeSep_tanh xs hx) hasDerivAt_tanh hη hd dact_tanhCfg
     (fun _ _ b hb => dl_tanhCfg hys b hb _) hβ₁ hβ₁'
 
 end Tanh
