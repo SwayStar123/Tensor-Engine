@@ -81,6 +81,8 @@ between the factors, read from structure (a frozen matrix sums fan_in terms, not
 512 is 2.42 ± 0.86 steps against 1.78 predicted (24 seeds; the earlier 1.4× gap was seed noise). The rule is narrow:
 `symmetric_pairs` is empty on the whole model zoo (it needs consecutive bilinear factors and a computed copy axis
 indexing both; equal-row neurons are outside the IR), and zero-init pairs are the exact deadlock, never seeded.
+The coupling propagates the left factor's change only along the pair's frozen linear path (`solve.path_change`),
+which also decides a frozen matrix inside a residual block (1 complete, L^-1/2 at branch scale L^-1/2, by hand).
 
 ## 2026-10-29 — Exact zeros survive floats; cancellation zeros and copies do not
 
