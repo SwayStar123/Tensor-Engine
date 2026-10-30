@@ -123,7 +123,7 @@ theorem gs_horizon {u : ℕ} (hu : u < nIns N) :
       obtain ⟨Lr, p, hpl⟩ := res.2.pl
       by_contra hne
       obtain ⟨y, hy⟩ := not_forall.1 hne
-      have := GenX.isOpenPosMeasure_stdPi (nIns N)
+      have := isOpenPosMeasure_stdPi (nIns N)
       have hp := integral_pos_of_integrable_nonneg_nonzero (μ := stdPi (nIns N)) (x := y)
         (hpl.continuous.mul hpl.continuous) (GenX.integrable_sq_of_pl hpl) (fun ξ => mul_self_nonneg _)
         (mul_ne_zero hy hy)
