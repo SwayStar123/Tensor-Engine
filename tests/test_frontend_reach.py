@@ -695,8 +695,8 @@ def test_rotary_tables_read_from_a_parameter_are_not_rope():
             self.tables = tuple(lambda emb, table=table: table(torch.arange(emb.shape[0])) for table in (self.cos,
                                                                                                          self.sin))
 
-    with pytest.raises(FrontendError, match="mul_2: a parameter table read at a fixed index table .* enters the network only added to "
-                                            "attention scores"):
+    with pytest.raises(FrontendError, match="mul_2: a parameter table read at a fixed index table .* enters the "
+                                            "network only added to attention scores"):
         trace(Learned, TOKENS, (8, 16), {"x": "BTF"})
 
 

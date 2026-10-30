@@ -1361,8 +1361,8 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
             symbolic_error = error
         torch.set_rng_state(random_state)
     if not hasattr(torch.fx.experimental._config, "use_duck_shape"):
-        raise FrontendError("torch.fx.experimental._config.use_duck_shape is missing in this torch: Dynamo export would "
-                            "give equal input extents one symbol")
+        raise FrontendError("torch.fx.experimental._config.use_duck_shape is missing in this torch: Dynamo export "
+                            "would give equal input extents one symbol")
     try:
         with torch.fx.experimental._config.patch(use_duck_shape=False):   # equal extents keep their own symbols
             exported = torch._dynamo.export(m, aten_graph=False)(*inputs)[0]
@@ -4104,7 +4104,8 @@ class _Builder:
                                               else (1,) * len(self.records))
                 erased = (f"{n1.name}: {t} of ids with a batch extent of 1 in the example: Dynamo erases size-1 "
                           "extents, so an axis read as {} may be the batch; use an example with batch > 1")
-                if roles == {"batch"}:         # before `grown`: with batch 1 a batch axis does not grow, but FX still reads its role
+                # before `grown`: with batch 1 a batch axis does not grow, but FX still reads its role
+                if roles == {"batch"}:
                     axes.append(Axis("batch"))
                 elif not grown:
                     if roles == set() and source is not None and source.role == "pos" and self.unit_batch \
