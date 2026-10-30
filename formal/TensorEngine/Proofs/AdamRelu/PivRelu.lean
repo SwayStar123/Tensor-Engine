@@ -70,7 +70,10 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
   refine piv_of_resid_pos H0.pair.prog hFK hprev ?_
   cases t with
   | zero =>
-      have h0u : 0 < u := by rw [hu]; unfold fI; omega
+      have h0u : 0 < u := by
+        rw [hu]
+        unfold fI
+        omega
       set j : Fin u := ⟨0, h0u⟩ with hjdef
       have hj : ∀ s < u, cls (aMat T) aTr s = cls (aMat T) aTr u → s < j := by
         intro s hs hcl
@@ -94,7 +97,10 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
       rw [e]
       exact vol_relu_ne one_ne_zero
   | succ t' =>
-      have hjlt : bI t' < u := by rw [hu]; unfold bI fI; omega
+      have hjlt : bI t' < u := by
+        rw [hu]
+        unfold bI fI
+        omega
       have hBp : pPiv c T Fs Gs (bI t') := (ih t' (Nat.lt_succ_self t')).2
       have hu0 : 0 < u := by omega
       set j : Fin u := ⟨bI t', hjlt⟩ with hjdef
@@ -200,8 +206,14 @@ theorem piv_bwd_relu (hdl : ∀ f, c.dl f ≠ 0) {t u : ℕ} (hu : u = bI t) (ht
     (hF : pPiv c T Fs Gs (fI t)) (ih : ∀ m < t, pPiv c T Fs Gs (fI m) ∧ pPiv c T Fs Gs (bI m)) :
     pPiv c T Fs Gs u := by
   have hBK : u < K T := by rw [hu]; unfold bI K; omega
-  have hjlt : fI t < u := by rw [hu]; unfold fI bI; omega
-  have h1u : 1 < u := by rw [hu]; unfold bI; omega
+  have hjlt : fI t < u := by
+    rw [hu]
+    unfold fI bI
+    omega
+  have h1u : 1 < u := by
+    rw [hu]
+    unfold bI
+    omega
   set j : Fin u := ⟨fI t, hjlt⟩ with hjdef
   have hL : GenX.pg (pTh c T Fs Gs u) 0 (fI t) (fI t) ≠ 0 := piv_slope_pw H0.pair.prog hjlt hF
   have hprev : ∀ s < u, cls (aMat T) aTr s = cls (aMat T) aTr u → pPiv c T Fs Gs s := by

@@ -208,7 +208,9 @@ theorem null_h1_beta0 (hβ : c.β₁ = 0) (hη : c.η ≠ 0) (hpiv : ∀ t < T, 
   | zero =>
       intro _
       rw [e]
-      have h0u : 0 < K T := by unfold K; omega
+      have h0u : 0 < K T := by
+        unfold K
+        omega
       refine stdPi_zero_null_of_affine (⟨0, h0u⟩ : Fin (K T)) (meas_h1 H0 (K T) 0)
         fun ξ => ⟨1, 0, one_ne_zero, fun x => ?_⟩
       show kap c T Fs Gs 0 (Function.update ξ (⟨0, h0u⟩ : Fin (K T)) x) = 1 * x + 0

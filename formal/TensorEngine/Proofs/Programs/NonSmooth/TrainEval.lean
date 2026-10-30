@@ -39,6 +39,11 @@ lemma eval_step (e : PExpr d) : (PExpr.step e).eval x = heav (e.eval x) := rfl
 
 end Eval
 
+/-- relu' = 1[· > 0] is the expression step(var 0). -/
+lemma eval_step_var {f : ℝ → ℝ} (hf : f = heav) (x : ℝ) : (PExpr.step (.var 0) : PExpr 1).eval ![x] = f x := by
+  rw [hf]
+  rfl
+
 lemma eval_rowE_eg {a : ℕ} (c : ℕ) (m u : Fin a → ℝ) : (rowE a c).eval (Fin.append m u) = eg u c := by
   by_cases h : c < a
   · rw [eval_rowE h]

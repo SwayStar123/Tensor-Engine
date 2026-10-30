@@ -83,7 +83,7 @@ lemma pw_hg : ∀ t, 5 * t ≤ E → (∀ r < t, NoKinkAlong μ pt e fun v => h1
           (F := fun (r : Fin (t + 1)) v => gG c (U v) (Zs v) r) fun r => ?_))⟩
       · obtain ⟨⟨hh, hg⟩, hx, hs⟩ := hr r
         have := r.isLt
-        exact (AdamMlp.pw_dact (c := c.adam) he hde hh (hn r (by omega))).mul
+        exact (PW.dact he hde hh (hn r (by omega))).mul
           (pw_dA_of hh hg hx hs (hZ _ (by omega)) hc.act)
       · obtain ⟨⟨hh, -⟩, hx, hs⟩ := hr r
         exact pw_gG_of hh hx hs hc.act
@@ -139,7 +139,7 @@ lemma pw_dd {t : ℕ} (ht : 5 * t + 2 < E) (hn : NoKinkAlong μ pt e fun v => h2
     PW μ pt fun v => dd c (U v) (Zs v) t := by
   unfold dd
   exact (((hZ _ ht).fn hc.dl).mul (pw_vv hc hU hZ (by omega))).mul
-    (AdamMlp.pw_dact (c := c.adam) he hde (pw_h2 hU hZ (by omega)) hn)
+    (PW.dact he hde (pw_h2 hU hZ (by omega)) hn)
 
 include hc he hde hU hZ in
 lemma pw_phiRow (k : ℕ) (hk : k ≤ E + 2) (hn : KinksBelow c e μ pt U Zs k) :

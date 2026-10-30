@@ -6,13 +6,14 @@
    step ≤ s with h_r > 0, the gradient history up to step s is the frozen history (g_<r, d_r, 0, …, 0) (`frz`) and
    y_(s+1) = y_r − η frzSum A (g; d_r) (`traj`); if no step ≤ s is active, y_(s+1) = y_0. So
    {y_(s+1) = 0} ⊆ {y_0 = 0} ∪ ⋃_(r ≤ s) {h_r > 0, y_r − η frzSum A (g; d_r) = 0} (`traj_cover`), and each piece is
-   null by `frz_null` / `frz_null_w` along a Gaussian coordinate that moves d_r only. y = h is the first-layer
-   pre-activation of a row (its own activity); y a trained gain gated by the pre-activation of another quantity is the
-   general case. -/
+   null by `frz_null` / `frz_null_w` along a Gaussian coordinate that moves d_r only (`null_level`); `null_of_traj`
+   assembles the cover over the standard Gaussian. y = h is the first-layer pre-activation of a row (its own
+   activity); y a trained gain gated by the pre-activation of another quantity is the general case. -/
 import TensorEngine.Proofs.Programs.Adam.FrzNull
-import TensorEngine.Proofs.Programs.NonSmooth.Defs
+import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
+import TensorEngine.Proofs.Programs.NonSmooth.Reg
 
-open Finset
+open MeasureTheory Finset
 
 noncomputable section
 
@@ -81,7 +82,9 @@ lemma traj (hA : ∀ t, A (fun _ : Fin t => (0 : ℝ)) = 0)
       · refine Or.inr ⟨0, le_rfl, h0, fun i hi hi' => absurd hi' (by omega), ?_⟩
         rw [hrec 0, hist_frz h0 (fun i hi hi' => absurd hi' (by omega))]
         simp [frzSum]
-      · refine Or.inl ⟨fun i hi => by rw [Nat.le_zero.1 hi]; exact not_lt.1 h0, ?_⟩
+      · refine Or.inl ⟨fun i hi => by
+        rw [Nat.le_zero.1 hi]
+        exact not_lt.1 h0, ?_⟩
         rw [hrec 0, hzero _ (fun i => ?_)]
         · ring
         · have : (i : ℕ) = 0 := by omega
@@ -126,5 +129,78 @@ lemma traj_cover (hA : ∀ t, A (fun _ : Fin t => (0 : ℝ)) = 0)
   · exact Or.inr ⟨r, hrs, hr, heq.symm.trans h0⟩
 
 end Traj
+
+section Null
+
+variable {A : ∀ {t : ℕ}, (Fin t → ℝ) → ℝ} {η : ℝ} {n : ℕ} {y h d : ℕ → (Fin n → ℝ) → ℝ}
+
+/-- The level function y_r − η frzSum A (g; d_r) of entries g_i = d_i heav(h_i) is measurable. -/
+lemma measurable_level (hA : ∀ t, Measurable fun g : Fin t → ℝ => A g) (hy : ∀ i, Measurable (y i))
+    (hd : ∀ i, Measurable (d i)) (hh : ∀ i, Measurable (h i)) (r s : ℕ) :
+    Measurable fun ξ => y r ξ - η * frzSum A (gEnt (fun i => h i ξ) (fun i => d i ξ)) r s (d r ξ) := by
+  refine (hy r).sub (measurable_const.mul (Finset.measurable_sum _ fun k _ => (hA (k + 1)).comp ?_))
+  refine measurable_pi_iff.2 fun i => ?_
+  unfold frz
+  split_ifs
+  · exact (hd i).mul (measurable_heav.comp (hh i))
+  · exact hd r
+  · exact measurable_const
+
+/-- **A level set of the last-active-step displacement is null** along a coordinate j that moves only d_r, affinely
+    with slope M ≠ 0, given the null level sets of one affine argument (`frz_null`, `frz_null_w`). -/
+lemma null_level {M : (Fin n → ℝ) → ℝ} {r s : ℕ} (j : Fin n)
+    (hnull : ∀ (g : ℕ → ℝ) (C α L : ℝ), L ≠ 0 → volume {x : ℝ | C - η * frzSum A g r s (α + L * x) = 0} = 0)
+    (hA : ∀ t, Measurable fun g : Fin t → ℝ => A g) (hy : ∀ i, Measurable (y i)) (hd : ∀ i, Measurable (d i))
+    (hh : ∀ i, Measurable (h i)) (hM : Measurable M)
+    (hkp : ∀ i ≤ r, ∀ ξ x, h i (Function.update ξ j x) = h i ξ)
+    (hyj : ∀ ξ x, y r (Function.update ξ j x) = y r ξ)
+    (hdl : ∀ i < r, ∀ ξ x, d i (Function.update ξ j x) = d i ξ) (hMj : ∀ ξ x, M (Function.update ξ j x) = M ξ)
+    (hds : ∀ ξ x, d r (Function.update ξ j x) = d r ξ + M ξ * (x - ξ j)) :
+    stdPi n {ξ | 0 < h r ξ ∧ M ξ ≠ 0 ∧
+      y r ξ - η * frzSum A (gEnt (fun i => h i ξ) (fun i => d i ξ)) r s (d r ξ) = 0} = 0 := by
+  have hmeas : MeasurableSet {ξ | 0 < h r ξ ∧ M ξ ≠ 0 ∧
+      y r ξ - η * frzSum A (gEnt (fun i => h i ξ) (fun i => d i ξ)) r s (d r ξ) = 0} :=
+    (measurableSet_lt measurable_const (hh r)).inter (((hM (measurableSet_singleton 0)).compl).inter
+      (measurable_level hA hy hd hh r s (measurableSet_singleton 0)))
+  refine stdPi_null_of_sections j hmeas fun ξ => ?_
+  by_cases hp : 0 < h r ξ ∧ M ξ ≠ 0
+  · refine measure_mono_null (fun x hx => ?_)
+      (hnull (gEnt (fun i => h i ξ) (fun i => d i ξ)) (y r ξ) (d r ξ - M ξ * ξ j) (M ξ) hp.2)
+    have h2 : y r (Function.update ξ j x) - η * frzSum A
+        (gEnt (fun i => h i (Function.update ξ j x)) (fun i => d i (Function.update ξ j x))) r s
+        (d r (Function.update ξ j x)) = 0 := hx.2.2
+    rw [hyj, hds, frzSum_congr A (g' := gEnt (fun i => h i ξ) (fun i => d i ξ))
+      (fun i hi => by
+        simp only [gEnt]
+        rw [hkp i hi.le, hdl i hi])] at h2
+    show y r ξ - η * frzSum A (gEnt (fun i => h i ξ) (fun i => d i ξ)) r s ((d r ξ - M ξ * ξ j) + M ξ * x) = 0
+    rw [show (d r ξ - M ξ * ξ j) + M ξ * x = d r ξ + M ξ * (x - ξ j) by ring]
+    exact h2
+  · have : {x : ℝ | Function.update ξ j x ∈ {ξ | 0 < h r ξ ∧ M ξ ≠ 0 ∧
+        y r ξ - η * frzSum A (gEnt (fun i => h i ξ) (fun i => d i ξ)) r s (d r ξ) = 0}} = ∅ := by
+      ext x
+      simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false]
+      intro hx
+      apply hp
+      rw [hkp r le_rfl, hMj] at hx
+      exact ⟨hx.1, hx.2.1⟩
+    rw [this]
+    simp
+
+/-- **The zero set of y_(s+1) is null** when y_0's is and every last-active-step level set at r ≤ s is. -/
+lemma null_of_traj (hA : ∀ t, A (fun _ : Fin t => (0 : ℝ)) = 0)
+    (hrec : ∀ ξ s, y (s + 1) ξ = y s ξ - η * A (fun i : Fin (s + 1) => gEnt (fun r => h r ξ) (fun r => d r ξ) i))
+    {s : ℕ} (h0 : stdPi n {ξ | y 0 ξ = 0} = 0)
+    (hlvl : ∀ r ≤ s, stdPi n {ξ | 0 < h r ξ ∧
+      y r ξ - η * frzSum A (gEnt (fun i => h i ξ) (fun i => d i ξ)) r s (d r ξ) = 0} = 0) :
+    stdPi n {ξ | y (s + 1) ξ = 0} = 0 := by
+  refine measure_mono_null (fun ξ hξ => ?_) (measure_union_null h0
+    ((measure_biUnion_null_iff (Finset.range (s + 1)).countable_toSet).2 fun r hr =>
+      hlvl r (Nat.lt_succ_iff.1 (Finset.mem_range.1 hr))))
+  rcases traj_cover (y := fun r => y r ξ) (h := fun r => h r ξ) (d := fun r => d r ξ) hA (hrec ξ) s hξ with h0 | ⟨r, hrs, hr, hz⟩
+  · exact Or.inl h0
+  · exact Or.inr (Set.mem_biUnion (x := r) (Finset.mem_coe.2 (Finset.mem_range.2 (by omega))) ⟨hr, hz⟩)
+
+end Null
 
 end TensorEngine.Programs.AdamMlp

@@ -73,6 +73,15 @@ lemma ms_nonneg' (v : Fin n → ℝ) : 0 ≤ ms v := ms_nonneg v
 
 end Det
 
+/-- A vector close to a mean-square bounded one is mean-square bounded. -/
+lemma MsBdd.of_close {X X' : RVec M} (hX : Close X X') (hX' : MsBdd X') : MsBdd X := by
+  have hd : BddInProb (M := M) fun n Ws => ms (fun i => X n Ws i - X' n Ws i) :=
+    bddInProb_of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero]) (msToZero_iff.1 hX) ε hε
+  refine Tight.mono (.of_forall fun n Ws => ?_)
+    (Tight.add (Tight.const_mul hd (a := 2) zero_le_two) (Tight.const_mul hX' (a := 2) zero_le_two))
+  have := ms_add_le' (fun i => X n Ws i - X' n Ws i) (X' n Ws)
+  simpa only [sub_add_cancel] using this
+
 /-! ### The calculus of closeness -/
 
 lemma close_refl (X : RVec M) : Close X X := by

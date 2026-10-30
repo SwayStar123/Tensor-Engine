@@ -82,106 +82,56 @@ theorem null_h2 (H : PairHyp c (.step (.var 0)) Fs Gs) {t b : ℕ} (htT : t ≤ 
 
 section H1
 
-variable (c T Fs Gs) (b : ℕ) (K' : ℕ)
-
-/-- The entries of the one-row gradient history of sample b at the stage-a driving row. -/
-abbrev entH (a : ℕ) (ξ : Fin a → ℝ) : ℕ → ℝ :=
-  AdamMlp.gEnt (fun r => sh1 c T Fs Gs a r b ξ) (fun r => sd1 c T Fs Gs a r b ξ / c.B)
-
-/-- The frozen-history level function of sample b at r ≤ s. -/
-def Fz (a r s : ℕ) (ξ : Fin a → ℝ) : ℝ :=
-  sh1 c T Fs Gs a r b ξ - c.η * AdamMlp.frzSum (AdamMlp.adSw c.ad (c.xs b)) (entH c T Fs Gs b a ξ) r s
-    (sd1 c T Fs Gs a r b ξ / c.B)
-
-variable {c T Fs Gs b}
+variable {b : ℕ}
 
 lemma sh1_rec (R : ReluDisj c) (hb : b < c.B) {a : ℕ} (ξ : Fin a → ℝ) (s : ℕ) :
     sh1 c T Fs Gs a (s + 1) b ξ = sh1 c T Fs Gs a s b ξ - c.η * AdamMlp.adSw c.ad (c.xs b)
-      (fun i : Fin (s + 1) => entH c T Fs Gs b a ξ i) :=
+      (fun i : Fin (s + 1) => AdamMlp.gEnt (fun r => sh1 c T Fs Gs a r b ξ)
+        (fun r => sd1 c T Fs Gs a r b ξ / c.B) i) :=
   h1_rec_disj R.dact R.disj hb _ _ s
-
-lemma meas_heav {a : ℕ} {f : (Fin a → ℝ) → ℝ} (hf : Measurable f) : Measurable fun ξ => heav (f ξ) := by
-  unfold heav
-  exact Measurable.ite (measurableSet_lt measurable_const hf) measurable_const measurable_const
-
-section Meas
-
-variable (H : PairHyp c (.step (.var 0)) Fs Gs) (a : ℕ)
-include H
-
-lemma meas_entH (i : ℕ) : Measurable fun ξ : Fin a → ℝ => entH c T Fs Gs b a ξ i :=
-  ((meas_sd1 H a i b).div_const _).mul (meas_heav (meas_sh1 H a i b))
-
-lemma meas_Fz (r s : ℕ) : Measurable (Fz c T Fs Gs b a r s) := by
-  have hsum : Measurable fun ξ : Fin a → ℝ => AdamMlp.frzSum (AdamMlp.adSw c.ad (c.xs b)) (entH c T Fs Gs b a ξ) r s
-      ((sd1 c T Fs Gs a r b ξ) / c.B) := by
-    unfold AdamMlp.frzSum
-    refine Finset.measurable_sum _ fun k _ => ?_
-    refine (continuous_adSw (c.xs b) H.hc.ad (k + 1)).measurable.comp (measurable_pi_iff.2 fun i => ?_)
-    unfold AdamMlp.frz
-    split_ifs
-    · exact meas_entH H a i
-    · exact (meas_sd1 H a r b).div_const _
-    · exact measurable_const
-  exact (meas_sh1 H a r b).sub (measurable_const.mul hsum)
-
-end Meas
 
 variable (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) (hb : b < c.B)
 include R H hb
 
-/-- For r ≤ s < T, the set {h1*_(r,b) > 0, Fz r s = 0} is null (the transposed use at r has a nonzero pivot). -/
+/-- For r ≤ s < T, the set {h1*_(r,b) > 0, level of the frozen history at r = 0} is null (the transposed use at r has
+    a nonzero pivot). -/
 lemma null_Fz {r s : ℕ} (hrs : r ≤ s) (hsT : s < T) (hp : pPiv c T Fs Gs (bI c.B d r b)) :
-    stdPi (K c.B d T) {ξ | 0 < sh1 c T Fs Gs (K c.B d T) r b ξ ∧ Fz c T Fs Gs b (K c.B d T) r s ξ = 0} = 0 := by
+    stdPi (K c.B d T) {ξ | 0 < sh1 c T Fs Gs (K c.B d T) r b ξ ∧ sh1 c T Fs Gs (K c.B d T) r b ξ
+      - c.η * AdamMlp.frzSum (AdamMlp.adSw c.ad (c.xs b))
+        (AdamMlp.gEnt (fun i => sh1 c T Fs Gs (K c.B d T) i b ξ) (fun i => sd1 c T Fs Gs (K c.B d T) i b ξ / c.B))
+        r s (sd1 c T Fs Gs (K c.B d T) r b ξ / c.B) = 0} = 0 := by
   have hjlt : bI c.B d r b < K c.B d T := bI_lt_K (by omega) hb
-  set j : Fin (K c.B d T) := ⟨bI c.B d r b, hjlt⟩ with hjdef
   have hL : GenX.pg (pTh c T Fs Gs (K c.B d T)) 0 (bI c.B d r b) (bI c.B d r b) ≠ 0 :=
     piv_slope_pw H.prog hjlt hp
   have hBne : (c.B : ℝ) ≠ 0 := Nat.cast_ne_zero.2 c.Bpos.ne'
-  have hmeas : MeasurableSet {ξ | 0 < sh1 c T Fs Gs (K c.B d T) r b ξ ∧
-      Fz c T Fs Gs b (K c.B d T) r s ξ = 0} :=
-    (measurableSet_lt measurable_const (meas_sh1 H _ r b)).inter (meas_Fz H _ r s (measurableSet_singleton 0))
-  refine stdPi_null_of_sections j hmeas fun ξ => ?_
   have hsI : ∀ i ≤ r, sI c.B d i ≤ bI c.B d r b := fun i hi => by
     have := sI_mono (B := c.B) (d := d) hi
     have := sI_le_fI (B := c.B) (d := d) r b
     unfold fI bI at *
     omega
-  have hkap : ∀ i ≤ r, ∀ x, sh1 c T Fs Gs (K c.B d T) i b (Function.update ξ j x)
-      = sh1 c T Fs Gs (K c.B d T) i b ξ := fun i hi x => sh1_update_ge ξ j x i b (hsI i hi)
-  by_cases hpos : 0 < sh1 c T Fs Gs (K c.B d T) r b ξ
-  · set C := sh1 c T Fs Gs (K c.B d T) r b ξ
-    set g := entH c T Fs Gs b (K c.B d T) ξ
-    set L := GenX.pg (pTh c T Fs Gs (K c.B d T)) 0 (bI c.B d r b) (bI c.B d r b) with hLdef
-    set α := sd1 c T Fs Gs (K c.B d T) r b ξ / c.B - L / c.B * ξ j with hαdef
-    refine measure_mono_null (fun x hx => ?_) (AdamMlp.frz_null_w H.hc.ad R.β₁0 R.β₁lt R.η (c.xs b) (R.supp hb) g
-      hrs C α (L / c.B) (div_ne_zero hL hBne))
-    have h2 : Fz c T Fs Gs b (K c.B d T) r s (Function.update ξ j x) = 0 := hx.2
-    unfold Fz at h2
-    rw [hkap r le_rfl x, sd1_update_self ξ j x rfl] at h2
-    rw [AdamMlp.frzSum_congr (AdamMlp.adSw c.ad (c.xs b)) (g' := g) (fun i hi => ?_)] at h2
-    · have e : (sd1 c T Fs Gs (K c.B d T) r b ξ + L * (x - ξ j)) / c.B = α + L / c.B * x := by
-        simp only [hαdef]
-        field_simp
-        ring
-      rw [e] at h2
-      exact h2
-    · simp only [g, entH, AdamMlp.gEnt]
-      rw [hkap i hi.le x, sd1_update_lt ξ j x (by
-        show bI c.B d i b < bI c.B d r b
-        have := slot_lt (B := c.B) (r := i) (t := r) (b := b) hi hb
-        unfold bI
-        omega)]
-  · have : {x : ℝ | Function.update ξ j x ∈ {ξ | 0 < sh1 c T Fs Gs (K c.B d T) r b ξ ∧
-        Fz c T Fs Gs b (K c.B d T) r s ξ = 0}} = ∅ := by
-      ext x
-      constructor
-      · intro hx
-        exact absurd (by rw [← hkap r le_rfl x]; exact hx.1) hpos
-      · intro hx
-        exact hx.elim
-    rw [this]
-    simp
+  have hnull := AdamMlp.null_level (A := AdamMlp.adSw c.ad (c.xs b)) (η := c.η) (r := r) (s := s)
+    (y := fun i => sh1 c T Fs Gs (K c.B d T) i b) (d := fun i ξ => sd1 c T Fs Gs (K c.B d T) i b ξ / c.B)
+    (h := fun i => sh1 c T Fs Gs (K c.B d T) i b)
+    (M := fun _ => GenX.pg (pTh c T Fs Gs (K c.B d T)) 0 (bI c.B d r b) (bI c.B d r b) / c.B) ⟨bI c.B d r b, hjlt⟩
+    (fun g C α L hL => AdamMlp.frz_null_w H.hc.ad R.β₁0 R.β₁lt R.η (c.xs b) (R.supp hb) g hrs C α L hL)
+    (fun t => (AdamMlp.continuous_adSw H.hc.ad (c.xs b) t).measurable) (meas_sh1 H _ · b)
+    (fun i => (meas_sd1 H _ i b).div_const _) (meas_sh1 H _ · b) measurable_const
+    (fun i hi ξ x => sh1_update_ge ξ ⟨bI c.B d r b, hjlt⟩ x i b (hsI i hi))
+    (fun ξ x => sh1_update_ge ξ ⟨bI c.B d r b, hjlt⟩ x r b (hsI r le_rfl))
+    (fun i hi ξ x => by
+      beta_reduce
+      rw [sd1_update_lt ξ ⟨bI c.B d r b, hjlt⟩ x]
+      have := slot_lt (B := c.B) (r := i) (t := r) (b := b) hi hb
+      show bI c.B d i b < bI c.B d r b
+      unfold bI
+      omega)
+    (fun _ _ => rfl)
+    (fun ξ x => by
+      beta_reduce
+      rw [sd1_update_self ξ ⟨bI c.B d r b, hjlt⟩ x rfl]
+      ring)
+  refine measure_mono_null (fun ξ hξ => ?_) hnull
+  exact ⟨hξ.1, div_ne_zero hL hBne, hξ.2⟩
 
 /-- **No atom at 0 for h1*_(r,b)** (r < T). -/
 theorem null_h1 {r : ℕ} (hr : r < T) :
@@ -193,7 +143,9 @@ theorem null_h1 {r : ℕ} (hr : r < T) :
     rw [zStar_eq_top, uStar_eq_top]
   have hnull0 : stdPi (K c.B d T) {ξ | sh1 c T Fs Gs (K c.B d T) 0 b ξ = 0} = 0 := by
     obtain ⟨j0, hj0⟩ := R.supp hb
-    have hda : d ≤ K c.B d T := by unfold K; omega
+    have hda : d ≤ K c.B d T := by
+      unfold K
+      omega
     refine stdPi_zero_null_of_affine (⟨j0, lt_of_lt_of_le j0.isLt hda⟩ : Fin (K c.B d T))
       (meas_sh1 H _ 0 b) fun ξ => ?_
     obtain ⟨α, hα⟩ := sh1_zero_affine (T := T) (Fs := Fs) (Gs := Gs) b hda ξ j0
@@ -203,20 +155,11 @@ theorem null_h1 {r : ℕ} (hr : r < T) :
   | zero => exact hnull0
   | succ s =>
       have hsT : s < T := by omega
-      have hcover : {ξ | sh1 c T Fs Gs (K c.B d T) (s + 1) b ξ = 0} ⊆ {ξ | sh1 c T Fs Gs (K c.B d T) 0 b ξ = 0} ∪
-          ⋃ r ∈ Finset.range (s + 1), {ξ | 0 < sh1 c T Fs Gs (K c.B d T) r b ξ ∧
-            Fz c T Fs Gs b (K c.B d T) r s ξ = 0} := by
-        intro ξ hξ
-        rcases AdamMlp.traj_cover (A := AdamMlp.adSw c.ad (c.xs b)) (η := c.η)
-            (y := fun r => sh1 c T Fs Gs (K c.B d T) r b ξ) (h := fun r => sh1 c T Fs Gs (K c.B d T) r b ξ)
-            (d := fun r => sd1 c T Fs Gs (K c.B d T) r b ξ / c.B) (AdamMlp.adSw_zero_hist c.ad (c.xs b))
-            (sh1_rec R hb ξ) s hξ with h0 | ⟨r, hrs, hr0, hz⟩
-        · exact Or.inl h0
-        · exact Or.inr (Set.mem_biUnion (Finset.mem_coe.2 (Finset.mem_range.2 (by omega))) ⟨hr0, hz⟩)
-      refine measure_mono_null hcover (measure_union_null hnull0 ?_)
-      refine (measure_biUnion_null_iff (Finset.range (s + 1)).countable_toSet).2 fun r hr0 => ?_
-      have hrs : r ≤ s := Nat.lt_succ_iff.1 (Finset.mem_range.1 hr0)
-      exact null_Fz R H hb hrs hsT (relu_piv_all R H r (by omega) b hb).2
+      exact AdamMlp.null_of_traj (A := AdamMlp.adSw c.ad (c.xs b)) (η := c.η)
+        (y := fun r => sh1 c T Fs Gs (K c.B d T) r b) (h := fun r => sh1 c T Fs Gs (K c.B d T) r b)
+        (d := fun r ξ => sd1 c T Fs Gs (K c.B d T) r b ξ / c.B) (AdamMlp.adSw_zero_hist c.ad (c.xs b))
+        (fun ξ s => sh1_rec R hb ξ s) hnull0 fun r hr0 =>
+        null_Fz R H hb hr0 hsT (relu_piv_all R H r (by omega) b hb).2
 
 end H1
 

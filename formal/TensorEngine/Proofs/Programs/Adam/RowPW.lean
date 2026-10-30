@@ -55,10 +55,6 @@ def KinksBelow (c : Cfg) (e : PExpr 1) (μ : Measure Ω) (pt : Ω → Fin d → 
   ∀ r, (3 * r + 5 ≤ a → NoKinkAlong μ pt e fun v => h1 c (U v) (Zs v) r) ∧
     (3 * r + 3 ≤ a → NoKinkAlong μ pt e fun v => h2 c (U v) (Zs v) r)
 
-lemma pw_dact (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) (hf : PW μ pt f) (hk : NoKinkAlong μ pt e f) :
-    PW μ pt fun v => c.dact (f v) :=
-  (hf.expr he hk).congr fun _ => hde _
-
 variable (hc : RegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) {U Zs : (Fin d → ℝ) → ℕ → ℝ}
   (hU : ∀ b, PW μ pt fun v => U v b) {E : ℕ} (hZ : ∀ e < E, PW μ pt fun v => Zs v e)
 
@@ -85,7 +81,7 @@ lemma pw_h1 : ∀ t, 3 * t ≤ E → (∀ r < t, NoKinkAlong μ pt e fun v => h1
         ((PW.const _).mul (PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (t + 1)) v => d1 c (U v) (Zs v) r
           * c.dact (h1 c (U v) (Zs v) r)) fun r => ?_))
       have := r.isLt
-      exact (pw_d1 hU hZ (by omega)).mul (pw_dact he hde (ih r (by omega) (by omega) fun r' hr' => hn r' (by omega))
+      exact (pw_d1 hU hZ (by omega)).mul (PW.dact he hde (ih r (by omega) (by omega) fun r' hr' => hn r' (by omega))
         (hn r (by omega)))
 
 include hc he hde hU hZ in
@@ -118,7 +114,7 @@ lemma pw_dd {t : ℕ} (ht : 3 * t + 1 < E) (hn : NoKinkAlong μ pt e fun v => h2
     PW μ pt fun v => dd c (U v) (Zs v) t := by
   unfold dd
   exact (((hZ _ ht).fn hc.dl).mul (pw_vv hc hU hZ (by omega))).mul
-    (pw_dact he hde (pw_h2 hU hZ (by omega)) hn)
+    (PW.dact he hde (pw_h2 hU hZ (by omega)) hn)
 
 include hc he hde hU hZ in
 lemma pw_phiRow (k : ℕ) (hk : k ≤ E + 2) (hn : KinksBelow c e μ pt U Zs k) :

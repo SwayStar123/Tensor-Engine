@@ -37,7 +37,9 @@ lemma sep_cond {ηG η γ G H Bg σ : ℝ} (hη : η ≠ 0) (hγ : γ ≠ 0) (hG
   have hσ1 : |σ| = 1 := by rcases hσ with rfl | rfl <;> simp
   by_cases hηG : ηG = 0
   · rw [hηG, zero_mul, zero_add, hG hηG]
-    exact mul_ne_zero (mul_ne_zero hη (by rintro rfl; simp at hσ1)) hγ
+    exact mul_ne_zero (mul_ne_zero hη (by
+      rintro rfl
+      simp at hσ1)) hγ
   · intro h
     have h1 : |ηG * H| = |η * σ * G| := by rw [show ηG * H = -(η * σ * G) by linarith, abs_neg]
     rw [abs_mul, abs_mul, abs_mul, hσ1, mul_one] at h1
@@ -174,7 +176,9 @@ theorem fwd_form (hη : c.η ≠ 0) (hγ : c.γ ≠ 0) (hβ0 : 0 ≤ c.β₁) (h
         · exact Or.inl ⟨1, Or.inl ⟨rfl, mul_pos hGp hs⟩, hsepc _ (Or.inl rfl)⟩)
     exact ⟨y1, y2, fun h => hy (mul_right_cancel₀ hS1 h)⟩
   · obtain ⟨hh1, hgm1⟩ := hform x
-    rw [hx1 x (by rw [hh1]; exact hH1 _), hh1, hgm1]
+    rw [hx1 x (by
+      rw [hh1]
+      exact hH1 _), hh1, hgm1]
 
 end Fwd
 
@@ -206,14 +210,6 @@ lemma inp_bI {t u : ℕ} (hu : u = bI t) (ξ : Fin u → ℝ) :
   rw [← hu] at h
   exact h
 
-lemma piv_of_pos' {u : ℕ} (hu : u < K T) (hprev : ∀ s < u, cls (aMat T) aTr s = cls (aMat T) aTr u → Piv c T Fs Gs s)
-    (hpos : stdPi u {ξ | resStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) u ξ ≠ 0}
-      ≠ 0) : Piv c T Fs Gs u :=
-  GenX.NonSmooth.piv_of_resid_pos (mat := aMat T) (tr := aTr) (σ := fun _ => 1) H0.pair.prog hu hprev hpos
-
-lemma piv_slope' {j u : ℕ} (hju : j < u) (hp : Piv c T Fs Gs j) : GenX.pg (pTh c T Fs Gs u) 0 j j ≠ 0 :=
-  GenX.NonSmooth.piv_slope_pw (mat := aMat T) (tr := aTr) (σ := fun _ => 1) (K := K T) H0.pair.prog hju hp
-
 omit H0 in
 lemma ne_scaled {k B y : ℝ} (hk : k ≠ 0) : k * y - B ≠ 0 ↔ y - B / k ≠ 0 := by
   rw [sub_ne_zero, sub_ne_zero, Ne, Ne, eq_div_iff hk, mul_comm]
@@ -222,15 +218,28 @@ lemma ne_scaled {k B y : ℝ} (hk : k ≠ 0) : k * y - B ≠ 0 ↔ y - B / k ≠
     earlier step have (ℓ' never 0). -/
 theorem piv_bwd (hdl : ∀ f, c.dl f ≠ 0) {t u : ℕ} (hu : u = bI t) (htT : t < T) (hF : Piv c T Fs Gs (fI t))
     (ih : ∀ m < t, Piv c T Fs Gs (fI m) ∧ Piv c T Fs Gs (bI m)) : Piv c T Fs Gs u := by
-  have hBK : u < K T := by rw [hu]; exact bI_lt_K htT
-  have hjlt : fI t < u := by rw [hu]; unfold fI bI; omega
-  have h1u : 1 < u := by rw [hu]; unfold bI; omega
-  have hL : GenX.pg (pTh c T Fs Gs u) 0 (fI t) (fI t) ≠ 0 := piv_slope' H0 hjlt hF
+  have hBK : u < K T := by
+    rw [hu]
+    exact bI_lt_K htT
+  have hjlt : fI t < u := by
+    rw [hu]
+    unfold fI bI
+    omega
+  have h1u : 1 < u := by
+    rw [hu]
+    unfold bI
+    omega
+  have hL : GenX.pg (pTh c T Fs Gs u) 0 (fI t) (fI t) ≠ 0 := piv_slope_pw H0.pair.prog hjlt hF
   have hprev : ∀ s < u, cls (aMat T) aTr s = cls (aMat T) aTr u → Piv c T Fs Gs s := by
     intro s hs hcl
     have hcs := piv_cls_bI T (hs.trans hBK) (hu ▸ hcl)
-    have hst : s = bI ((s - 2) / 5) := by unfold bI; omega
-    have ht' : (s - 2) / 5 < t := by rw [hu] at hs; unfold bI at hs; omega
+    have hst : s = bI ((s - 2) / 5) := by
+      unfold bI
+      omega
+    have ht' : (s - 2) / 5 < t := by
+      rw [hu] at hs
+      unfold bI at hs
+      omega
     rw [hst]
     exact (ih _ ht').2
   have hj : ∀ s < u, cls (aMat T) aTr s = cls (aMat T) aTr u → s < (⟨fI t, hjlt⟩ : Fin u) := by
@@ -248,7 +257,7 @@ theorem piv_bwd (hdl : ∀ f, c.dl f ≠ 0) {t u : ℕ} (hu : u = bI t) (htT : t
     simp only at this
     unfold fI at this
     omega
-  refine piv_of_pos' H0 hBK hprev ?_
+  refine piv_of_resid_pos H0.pair.prog hBK hprev ?_
   have hAm : MeasurableSet {ξ : Fin u → ℝ | |c.η| * Bv < ξ ⟨1, h1u⟩} :=
     measurableSet_lt measurable_const (measurable_pi_apply _)
   have hApos : stdPi u {ξ : Fin u → ℝ | |c.η| * Bv < ξ ⟨1, h1u⟩} ≠ 0 := by
@@ -312,18 +321,28 @@ include hη hγ hβ0 hβ1
 /-- The forward use of W at step t ≤ T has a nonzero pivot when every use at an earlier step has. -/
 theorem piv_fwd {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
     (ih : ∀ m < t, Piv c T Fs Gs (fI m) ∧ Piv c T Fs Gs (bI m)) : Piv c T Fs Gs u := by
-  have hFK : u < K T := by rw [hu]; exact fI_lt_K htT
+  have hFK : u < K T := by
+    rw [hu]
+    exact fI_lt_K htT
   have hprev : ∀ s < u, cls (aMat T) aTr s = cls (aMat T) aTr u → Piv c T Fs Gs s := by
     intro s hs hcl
     have hcs := piv_cls_fI T (hs.trans hFK) (hu ▸ hcl)
-    have hst : s = fI ((s - 2) / 5) := by unfold fI; omega
-    have ht' : (s - 2) / 5 < t := by rw [hu] at hs; unfold fI at hs; omega
+    have hst : s = fI ((s - 2) / 5) := by
+      unfold fI
+      omega
+    have ht' : (s - 2) / 5 < t := by
+      rw [hu] at hs
+      unfold fI at hs
+      omega
     rw [hst]
     exact (ih _ ht').1
-  refine piv_of_pos' H0 hFK hprev ?_
+  refine piv_of_resid_pos H0.pair.prog hFK hprev ?_
   cases t with
   | zero =>
-      have h0u : 0 < u := by rw [hu]; unfold fI; omega
+      have h0u : 0 < u := by
+        rw [hu]
+        unfold fI
+        omega
       have hj : ∀ s < u, cls (aMat T) aTr s = cls (aMat T) aTr u → s < (⟨0, h0u⟩ : Fin u) := by
         intro s hs hcl
         have := piv_cls_fI T (hs.trans hFK) (hu ▸ hcl)
@@ -354,12 +373,18 @@ theorem piv_fwd {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
       rw [e]
       exact vol_relu_ne one_ne_zero
   | succ t' =>
-      have hjlt : bI t' < u := by rw [hu]; unfold bI fI; omega
+      have hjlt : bI t' < u := by
+        rw [hu]
+        unfold bI fI
+        omega
       have hBp : Piv c T Fs Gs (bI t') := (ih t' (Nat.lt_succ_self t')).2
       have hu0 : 0 < u := by omega
-      have hL : GenX.pg (pTh c T Fs Gs u) 0 (bI t') (bI t') ≠ 0 := piv_slope' H0 hjlt hBp
+      have hL : GenX.pg (pTh c T Fs Gs u) 0 (bI t') (bI t') ≠ 0 := piv_slope_pw H0.pair.prog hjlt hBp
       obtain ⟨R, hRs⟩ := fwd_form (T := T) H0 hη hγ hβ0 hβ1 t'
-      have hA := pos_h1_R H0 hu0 t' (fun s' hs' => ⟨by rw [hu]; unfold bI fI; omega, (ih s' (by omega)).2⟩) R
+      have hA := pos_h1_R H0 hu0 t' (fun s' hs' => ⟨by
+        rw [hu]
+        unfold bI fI
+        omega, (ih s' (by omega)).2⟩) R
       have hj : ∀ s < u, cls (aMat T) aTr s = cls (aMat T) aTr u → s < (⟨bI t', hjlt⟩ : Fin u) := by
         intro s hs hcl
         have := piv_cls_fI T (hs.trans hFK) (hu ▸ hcl)
@@ -371,7 +396,9 @@ theorem piv_fwd {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
       refine stdPi_pos_of_sections (⟨bI t', hjlt⟩ : Fin u) ((meas_res H0 u) (measurableSet_singleton 0).compl)
         (measurableSet_lt measurable_const (meas_h1 H0 u t')) (fun ξ x => ?_) hA fun ξ hξ => ?_
       · simp only [Set.mem_ofPred_eq]
-        rw [h1_update ξ ⟨bI t', hjlt⟩ x t' (show muI t' ≤ bI t' by unfold muI bI; omega)]
+        rw [h1_update ξ ⟨bI t', hjlt⟩ x t' (show muI t' ≤ bI t' by
+          unfold muI bI
+          omega)]
       · obtain ⟨Φ, hcont, ⟨y1, y2, hne⟩, hform⟩ := hRs hjlt ξ hξ
         set y0 := pRow c T Fs Gs u ξ (bI t')
         set L := GenX.pg (pTh c T Fs Gs u) 0 (bI t') (bI t') with hLdef

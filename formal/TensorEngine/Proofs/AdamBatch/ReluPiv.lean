@@ -58,13 +58,17 @@ lemma sEv_update_lt (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) {e : ℕ} (he : d
 lemma sh1_update_ge (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) (t b : ℕ) (hj : sI c.B d t ≤ j) :
     sh1 c T Fs Gs a t b (Function.update ξ j x) = sh1 c T Fs Gs a t b ξ :=
   h1_congr _ _ _ _ t b (fun i hi => piv_row_update_lt ξ j x (hi.trans_le hj))
-    fun e he => sEv_update_lt ξ j x (by unfold sI at hj; omega)
+    fun e he => sEv_update_lt ξ j x (by
+      unfold sI at hj
+      omega)
 
 /-- d1_(r,b) does not move when a coordinate j > bI r b of the driving row moves. -/
 lemma sd1_update_lt (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) {r b : ℕ} (hj : bI c.B d r b < j) :
     sd1 c T Fs Gs a r b (Function.update ξ j x) = sd1 c T Fs Gs a r b ξ := by
   unfold sd1 d1
-  rw [piv_row_update_lt ξ j x hj, sEv_update_lt ξ j x (e := eB c.B r b) (by unfold bI eB at *; omega)]
+  rw [piv_row_update_lt ξ j x hj, sEv_update_lt ξ j x (e := eB c.B r b) (by
+    unfold bI eB at *
+    omega)]
 
 /-- d1_(r,b) moves affinely with the coordinate j = bI r b, with the pivot as slope. -/
 lemma sd1_update_self (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) {r b : ℕ} (hj : (j : ℕ) = bI c.B d r b) :
@@ -73,7 +77,9 @@ lemma sd1_update_self (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) {r b : ℕ} (hj
   unfold sd1 d1
   have hself := piv_row_update_self (c := c) (T := T) (Fs := Fs) (Gs := Gs) ξ j x
   rw [hj] at hself
-  rw [hj, hself, sEv_update_lt ξ j x (e := eB c.B r b) (by unfold bI eB at *; omega)]
+  rw [hj, hself, sEv_update_lt ξ j x (e := eB c.B r b) (by
+    unfold bI eB at *
+    omega)]
   rw [hj] at *
   ring
 
@@ -86,7 +92,10 @@ lemma sh1_update_disj {b : ℕ} (hb : b < c.B) (ξ : Fin a → ℝ) (j : Fin a) 
     sh1 c T Fs Gs a t b (Function.update ξ j x) = sh1 c T Fs Gs a t b ξ :=
   h1_congr_disj hdact hdisj hb _ _ _ _ (fun i hi => piv_row_update_lt ξ j x (by omega)) t
     (fun r hr => piv_row_update_lt ξ j x (hj r hr))
-    fun r hr => sEv_update_lt ξ j x (by have := hj r hr; unfold bI eB at *; omega)
+    fun r hr => sEv_update_lt ξ j x (by
+      have := hj r hr
+      unfold bI eB at *
+      omega)
 
 end Stage
 
@@ -163,46 +172,26 @@ include H in
 /-- **P(h1_(s,b) > R) > 0** at any stage that reads the coordinates bI s' b, s' < s. -/
 lemma pos_h1_R {b : ℕ} (hx : ∃ j : Fin d, c.xs b j ≠ 0) (hda : d ≤ a) :
     ∀ s, (∀ s' < s, bI c.B d s' b < a) → ∀ R : ℝ, stdPi a {ξ | R < sh1 c T Fs Gs a s b ξ} ≠ 0 := by
-  intro s
-  induction s with
-  | zero =>
-      intro _ R
-      obtain ⟨j0, hj0⟩ := hx
-      refine stdPi_pos_of_sections ⟨j0, lt_of_lt_of_le j0.isLt hda⟩
-        (measurableSet_lt measurable_const (meas_sh1 H a 0 b)) MeasurableSet.univ (fun _ _ => by simp) (by simp)
-        fun ξ _ => ?_
-      obtain ⟨α, hα⟩ := sh1_zero_affine (T := T) (Fs := Fs) (Gs := Gs) b hda ξ j0
-      have e' : {x : ℝ | Function.update ξ ⟨j0, lt_of_lt_of_le j0.isLt hda⟩ x ∈ {ξ | R < sh1 c T Fs Gs a 0 b ξ}}
-          = {x : ℝ | 0 < c.xs b j0 * x + (α - R)} := by
-        ext x
-        change R < sh1 c T Fs Gs a 0 b (Function.update ξ _ x) ↔ 0 < c.xs b j0 * x + (α - R)
-        rw [hα]
-        constructor <;> intro hx <;> linarith
-      rw [e']
-      exact volume_affine_pos_ne hj0
-  | succ s ih =>
-      intro hp R
-      have hjlt : bI c.B d s b < a := hp s (Nat.lt_succ_self s)
-      obtain ⟨Bd, hBd0, hBd⟩ := AdamMlp.adS_bound H.hc.ad.β₂pos H.hc.ad.β₂lt H.hc.ad.εpos (c := c.ad) (s + 1)
-      set j : Fin a := ⟨bI c.B d s b, hjlt⟩
-      set M : ℝ := |c.η| * ((∑ k, |c.xs b k|) * Bd) with hM
-      have hA := ih (fun s' hs' => hp s' (Nat.lt_succ_of_lt hs')) (R + M)
-      refine stdPi_pos_of_sections j (measurableSet_lt measurable_const (meas_sh1 H a (s + 1) b))
-        (measurableSet_lt measurable_const (meas_sh1 H a s b)) (fun ξ x => ?_) hA fun ξ hξ => ?_
-      · change R + M < sh1 c T Fs Gs a s b (Function.update ξ j x) ↔ R + M < sh1 c T Fs Gs a s b ξ
-        rw [sh1_update_ge ξ j x s b (by show sI c.B d s ≤ bI c.B d s b; unfold sI bI; omega)]
-      · replace hξ : R + M < sh1 c T Fs Gs a s b ξ := hξ
-        have hall : {x : ℝ | Function.update ξ j x ∈ {ξ | R < sh1 c T Fs Gs a (s + 1) b ξ}} = Set.univ := by
-          refine Set.eq_univ_of_forall fun x => ?_
-          have h0 := sh1_update_ge ξ j x s b (by show sI c.B d s ≤ bI c.B d s b; unfold sI bI; omega) (c := c) (T := T)
-            (Fs := Fs) (Gs := Gs)
-          have := (abs_le.1 (h1_succ_dev (c := c) (t := s) hBd (pRow c T Fs Gs a (Function.update ξ j x))
-            (sEv c T Fs Gs a (Function.update ξ j x)) b)).1
-          change R < h1 c _ _ (s + 1) b
-          change _ = h1 c _ _ s b at h0
-          linarith
-        rw [hall]
-        simp
+  obtain ⟨j0, hj0⟩ := hx
+  refine pos_chain (q := fun s => sh1 c T Fs Gs a s b) (fun s => meas_sh1 H a s b)
+    (pos_of_affine (meas_sh1 H a 0 b) ⟨j0, lt_of_lt_of_le j0.isLt hda⟩ fun ξ => ?_)
+    (P := fun s => bI c.B d s b < a) fun s hs => ?_
+  · obtain ⟨α, hα⟩ := sh1_zero_affine (T := T) (Fs := Fs) (Gs := Gs) b hda ξ j0
+    exact ⟨α, c.xs b j0, hj0, hα⟩
+  · obtain ⟨Bd, hBd0, hBd⟩ := AdamMlp.adS_bound H.hc.ad.β₂pos H.hc.ad.β₂lt H.hc.ad.εpos (c := c.ad) (s + 1)
+    have hfix : ∀ ξ x, sh1 c T Fs Gs a s b (Function.update ξ ⟨bI c.B d s b, hs⟩ x) = sh1 c T Fs Gs a s b ξ :=
+      fun ξ x => sh1_update_ge ξ _ x s b (by
+        show sI c.B d s ≤ bI c.B d s b
+        unfold sI bI
+        omega)
+    refine ⟨⟨bI c.B d s b, hs⟩, |c.η| * ((∑ k, |c.xs b k|) * Bd), hfix, fun ξ x R hξ => ?_⟩
+    have := (abs_le.1 (h1_succ_dev (c := c) (t := s) hBd
+      (pRow c T Fs Gs a (Function.update ξ ⟨bI c.B d s b, hs⟩ x))
+      (sEv c T Fs Gs a (Function.update ξ ⟨bI c.B d s b, hs⟩ x)) b)).1
+    have h0 := hfix ξ x
+    change R < h1 c _ _ (s + 1) b
+    change _ = h1 c _ _ s b at h0
+    linarith
 
 end Pos
 
@@ -231,14 +220,9 @@ variable {c : Cfg d} {T : ℕ} {Fs Gs : OuterFns c.B}
 
 lemma ReluDisj.regA (R : ReluDisj c) : RegA c := ⟨R.act ▸ lip_relu, R.dl, R.β₂pos, R.β₂lt, R.εpos⟩
 
-/-- relu' = 1[· > 0] is the expression step(var 0). -/
-lemma ReluDisj.hde (R : ReluDisj c) (x : ℝ) : (PExpr.step (.var 0) : PExpr 1).eval ![x] = c.dact x := by
-  rw [R.dact]
-  rfl
-
 /-- The Lipschitz pair with act' = step(var 0). -/
 lemma ReluDisj.pair (R : ReluDisj c) (hF : OuterPL Fs) (hG : OuterPL Gs) :
-    PairHyp c (.step (.var 0)) Fs Gs := ⟨R.regA, trivial, R.hde, hF, hG⟩
+    PairHyp c (.step (.var 0)) Fs Gs := ⟨R.regA, trivial, eval_step_var R.dact, hF, hG⟩
 
 lemma ReluDisj.supp (R : ReluDisj c) {b : ℕ} (hb : b < c.B) : ∃ j : Fin d, c.xs b j ≠ 0 := by
   by_contra h
@@ -274,9 +258,14 @@ theorem relu_piv_bwd (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) {t 
     (hprevT : ∀ t' ≤ T, ∀ b' < c.B, t' * c.B + b' < t * c.B + b → pPiv c T Fs Gs (bI c.B d t' b')) :
     pPiv c T Fs Gs (bI c.B d t b) := by
   have hBK : bI c.B d t b < K c.B d T := bI_lt_K htT hb
-  have hjlt : fI c.B d t b < bI c.B d t b := by unfold fI bI; omega
+  have hjlt : fI c.B d t b < bI c.B d t b := by
+    unfold fI bI
+    omega
   set u := bI c.B d t b with hu
-  have hdu : d < u := by rw [hu]; unfold bI; omega
+  have hdu : d < u := by
+    rw [hu]
+    unfold bI
+    omega
   set j : Fin u := ⟨fI c.B d t b, hjlt⟩ with hjdef
   have hL : GenX.pg (pTh c T Fs Gs u) 0 (fI c.B d t b) (fI c.B d t b) ≠ 0 := piv_slope_pw H.prog hjlt hF
   have hcls : ∀ s < u, cls (aMat c.B d T) (aTr d) s = cls (aMat c.B d T) (aTr d) u →
@@ -390,7 +379,9 @@ lemma fwd_inputs_fixed {t b u : ℕ} (htT : t ≤ T) (hb : b < c.B) (hu : u = fI
   obtain ⟨hm, htr⟩ := (cls_eq_iff (aMat c.B d T) (aTr d)).1 hcl
   rw [hu, aMat_fI] at hm
   rw [hu, aTr_fI] at htr
-  have hFK : u < K c.B d T := by rw [hu]; exact fI_lt_K htT hb
+  have hFK : u < K c.B d T := by
+    rw [hu]
+    exact fI_lt_K htT hb
   obtain ⟨t', b', ht', hb', hst⟩ := fw_decomp (hs.trans hFK) hm htr
   have hlt : t' * c.B + b' < t * c.B + b := by
     have hs' : s < fI c.B d t b := hu ▸ hs
@@ -433,7 +424,11 @@ lemma sh1_succ_update (R : ReluDisj c) {a b t' : ℕ} (hb : b < c.B) (ξ : Fin a
       rw [sd1_update_self ξ j x hj]
       have : heav (sh1 c T Fs Gs a t' b ξ) = 1 := by simp [heav, hpos]
       rw [this, mul_one]
-    · rw [sd1_update_lt ξ j x (by rw [hj]; unfold bI; have := slot_lt (B := c.B) (r := r) (t := t') (b := b) (by omega) hb; omega)]
+    · rw [sd1_update_lt ξ j x (by
+      rw [hj]
+      unfold bI
+      have := slot_lt (B := c.B) (r := r) (t := t') (b := b) (by omega) hb
+      omega)]
   have h := h1_rec_disj R.dact R.disj hb (pRow c T Fs Gs a (Function.update ξ j x))
     (sEv c T Fs Gs a (Function.update ξ j x)) t'
   change h1 c _ _ (t' + 1) b = h1 c _ _ t' b - c.η * AdamMlp.adSw c.ad (c.xs b) _ at h
@@ -474,8 +469,15 @@ theorem relu_piv_fwd (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) {t 
   · -- t = 0: along a coordinate j0 of the support of x_b
     subst h0
     obtain ⟨j0, hj0⟩ := R.supp hb
-    have hju : (j0 : ℕ) < u := by have := j0.isLt; rw [hu]; unfold fI; omega
-    have hda : d ≤ u := by rw [hu]; unfold fI; omega
+    have hju : (j0 : ℕ) < u := by
+      have := j0.isLt
+      rw [hu]
+      unfold fI
+      omega
+    have hda : d ≤ u := by
+      rw [hu]
+      unfold fI
+      omega
     set j : Fin u := ⟨j0, hju⟩ with hjdef
     refine stdPi_pos_of_sections j hmres MeasurableSet.univ (fun _ _ => by simp) (by simp) fun ξ _ => ?_
     obtain ⟨α, hα⟩ := sh1_zero_affine (T := T) (Fs := Fs) (Gs := Gs) b hda ξ j0
@@ -514,8 +516,15 @@ theorem relu_piv_fwd (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) {t 
   · -- t = t0 + 1: along the coordinate of the transposed use bI t0 b of the same sample
     obtain ⟨t0, rfl⟩ : ∃ t0, t = t0 + 1 := ⟨t - 1, by omega⟩
     have hmul : (t0 + 1) * c.B = t0 * c.B + c.B := Nat.succ_mul t0 c.B
-    have hjlt : bI c.B d t0 b < u := by rw [hu]; unfold bI fI; have := c.Bpos; omega
-    have hda : d ≤ u := by rw [hu]; unfold fI; omega
+    have hjlt : bI c.B d t0 b < u := by
+      rw [hu]
+      unfold bI fI
+      have := c.Bpos
+      omega
+    have hda : d ≤ u := by
+      rw [hu]
+      unfold fI
+      omega
     set j : Fin u := ⟨bI c.B d t0 b, hjlt⟩ with hjdef
     have hL : GenX.pg (pTh c T Fs Gs u) 0 (bI c.B d t0 b) (bI c.B d t0 b) ≠ 0 :=
       piv_slope_pw H.prog hjlt (hslope t0 rfl)
@@ -552,19 +561,17 @@ theorem relu_piv_fwd (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) {t 
           split_ifs
           · exact continuous_id
           · exact continuous_const
-        exact continuous_const.sub (continuous_const.mul ((continuous_adSw (c.xs b) H.hc.ad (t0 + 1)).comp hhc))
+        exact continuous_const.sub (continuous_const.mul ((AdamMlp.continuous_adSw H.hc.ad (c.xs b) (t0 + 1)).comp hhc))
       have hYpos : ∀ y, 0 < hY y := fun y => by
         have hb' : |c.η * AdamMlp.adSw c.ad (c.xs b) (hist y)| ≤ M := by
           rw [abs_mul]
-          exact mul_le_mul_of_nonneg_left (adSw_abs_le (c.xs b) hBd _) (abs_nonneg _)
+          exact mul_le_mul_of_nonneg_left (AdamMlp.adSw_abs_le (c.xs b) hBd _) (abs_nonneg _)
         have := (abs_le.1 hb').2
         simp only [hYdef]
         linarith
       have hne : hY 1 ≠ hY (-1) := by
         intro h
-        refine adSw_newest_ne (c.xs b) H.hc.ad R.β₁0 R.β₁lt (by
-          obtain ⟨j0, hj0⟩ := R.supp hb
-          exact ⟨j0, hj0⟩) g0 (a := 1) one_ne_zero ?_
+        refine AdamMlp.adSw_newest_ne H.hc.ad R.β₁0 R.β₁lt (c.xs b) (R.supp hb) g0 (a := 1) one_ne_zero ?_
         have h' : c.η * AdamMlp.adSw c.ad (c.xs b) (hist 1) = c.η * AdamMlp.adSw c.ad (c.xs b) (hist (-1)) := by
           simp only [hYdef] at h
           linarith
@@ -578,7 +585,9 @@ theorem relu_piv_fwd (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) {t 
         simp only [hy]
         field_simp
         ring
-      have hc2 : Continuous fun x : ℝ => hY (y x) := hYc.comp (by simp only [hy]; fun_prop)
+      have hc2 : Continuous fun x : ℝ => hY (y x) := hYc.comp (by
+        simp only [hy]
+        fun_prop)
       have hne' : hY (y (ξ j + (c.B - sd1 c T Fs Gs u t0 b ξ) / L))
           ≠ hY (y (ξ j + (-c.B - sd1 c T Fs Gs u t0 b ξ) / L)) := by
         rw [hx1, hx2]
@@ -591,7 +600,10 @@ theorem relu_piv_fwd (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) {t 
         · exact sh1_update_ge ξ j x t' b' (le_trans (sI_mono (B := c.B) (d := d) (by omega)) (hsI t0 le_rfl))
         · have h' : t' = t0 + 1 := by omega
           subst h'
-          refine sh1_update_disj R.dact R.disj hb' ξ j x (by show d ≤ bI c.B d t0 b; unfold bI; omega) fun r hr => ?_
+          refine sh1_update_disj R.dact R.disj hb' ξ j x (by
+            show d ≤ bI c.B d t0 b
+            unfold bI
+            omega) fun r hr => ?_
           have := slot_aux (B := c.B) (b := b) hb' hr ht' hlt
           show bI c.B d r b' < bI c.B d t0 b
           unfold bI
@@ -621,7 +633,11 @@ theorem relu_piv_all (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) :
     intro t b hp htT hb
     have hF : pPiv c T Fs Gs (fI c.B d t b) :=
       relu_piv_fwd R H htT hb (fun t' ht' b' hb' hlt => (ih _ (hp ▸ hlt) t' b' rfl ht' hb').1)
-        fun t0 ht0 => (ih (t0 * c.B + b) (by subst ht0; rw [Nat.succ_mul] at hp; have := c.Bpos; omega) t0 b rfl
+        fun t0 ht0 => (ih (t0 * c.B + b) (by
+          subst ht0
+          rw [Nat.succ_mul] at hp
+          have := c.Bpos
+          omega) t0 b rfl
           (by omega) hb).2
     exact ⟨hF, relu_piv_bwd R H htT hb hF fun t' ht' b' hb' hlt => (ih _ (hp ▸ hlt) t' b' rfl ht' hb').2⟩
   exact fun t htT b hb => key _ t b rfl htT hb

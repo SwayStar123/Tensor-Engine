@@ -103,16 +103,12 @@ lemma avg_mul_close {X X' Y Y' : RVec M} (hX : Close X X') (hY : Close Y Y') (hX
     ToZero fun n Ws => (∑ i, X n Ws i * Y n Ws i) / n - (∑ i, X' n Ws i * Y' n Ws i) / n := by
   have hdX := msToZero_iff.1 hX
   have hdY := msToZero_iff.1 hY
-  have hbY : BddInProb (M := M) fun n Ws => 2 * ms (fun i => Y n Ws i - Y' n Ws i) + 2 * ms (Y' n Ws) :=
-    Tight.add (Tight.const_mul (bddInProb_of_tendsto 0 fun ε hε =>
-      toZero_of_le (fun n Ws => by rw [sub_zero]) hdY ε hε) (by norm_num)) (Tight.const_mul hY' (by norm_num))
-  have hT : ToZero (M := M) fun n Ws => 2 * (ms (fun i => X n Ws i - X' n Ws i)
-      * (2 * ms (fun i => Y n Ws i - Y' n Ws i) + 2 * ms (Y' n Ws)))
+  have hbY := MsBdd.of_close hY hY'
+  have hT : ToZero (M := M) fun n Ws => 2 * (ms (fun i => X n Ws i - X' n Ws i) * ms (Y n Ws))
       + 2 * (ms (fun i => Y n Ws i - Y' n Ws i) * ms (X' n Ws)) := by
     refine toZero_add (toZero_const_mul (toZero_of_le_mul hdX hbY fun n Ws => ?_) 2)
       (toZero_const_mul (toZero_of_le_mul hdY hX' fun n Ws => ?_) 2)
-    · rw [abs_mul, abs_of_nonneg (add_nonneg (mul_nonneg zero_le_two (ms_nonneg _))
-        (mul_nonneg zero_le_two (ms_nonneg _)))]
+    · rw [abs_mul, abs_of_nonneg (ms_nonneg (Y n Ws))]
     · rw [abs_mul, abs_of_nonneg (ms_nonneg (X' n Ws))]
   refine toZero_of_sq_le hT fun n Ws => ?_
   have he : (∑ i, X n Ws i * Y n Ws i) / n - (∑ i, X' n Ws i * Y' n Ws i) / n
@@ -123,13 +119,7 @@ lemma avg_mul_close {X X' Y Y' : RVec M} (hX : Close X X') (hY : Close Y Y') (hX
   rw [he]
   have h1 := avg_mul_sq_le (fun i => X n Ws i - X' n Ws i) (Y n Ws)
   have h2 := avg_mul_sq_le (X' n Ws) (fun i => Y n Ws i - Y' n Ws i)
-  have h3 : ms (Y n Ws) ≤ 2 * ms (fun i => Y n Ws i - Y' n Ws i) + 2 * ms (Y' n Ws) := by
-    have := ms_add_le' (fun i => Y n Ws i - Y' n Ws i) (Y' n Ws)
-    simpa only [sub_add_cancel] using this
-  have h0 := ms_nonneg (fun i => X n Ws i - X' n Ws i)
-  have h0' := ms_nonneg (fun i => Y n Ws i - Y' n Ws i)
-  have h0'' := ms_nonneg (X' n Ws)
   nlinarith [sq_nonneg ((∑ i, (X n Ws i - X' n Ws i) * Y n Ws i) / n
-    - (∑ i, X' n Ws i * (Y n Ws i - Y' n Ws i)) / n), mul_le_mul_of_nonneg_left h3 h0]
+    - (∑ i, X' n Ws i * (Y n Ws i - Y' n Ws i)) / n)]
 
 end TensorEngine.Programs.InProb

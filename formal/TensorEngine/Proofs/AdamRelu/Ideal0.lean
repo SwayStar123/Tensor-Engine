@@ -25,6 +25,6 @@ variable {c : Cfg} {Fs Gs : OuterFns} (H0 : Hyp0 c Fs Gs)
 include H0
 
 /-- The Lipschitz pair with act' = step(var 0). -/
-lemma Hyp0.pair : PairHyp c (.step (.var 0)) Fs Gs := ⟨H0.hc.regA, trivial, H0.hc.hde, H0.hF, H0.hG⟩
+lemma Hyp0.pair : PairHyp c (.step (.var 0)) Fs Gs := ⟨H0.hc.regA, trivial, eval_step_var H0.hc.dact, H0.hF, H0.hG⟩
 
 end TensorEngine.Programs.AdamRelu

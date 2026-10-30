@@ -3,8 +3,8 @@
 
    The executed identities of `Programs/Adam/Exec.lean` hold for every configuration (`AdamMlp.run_identity`), so
    they apply to `rcfg` as they are; what changes for relu is the limit: relu' is the unit step step(var 0)
-   (`RegR.hde`), so the row functions of the ideal program are piecewise (`NonSmooth.PExpr`), not pseudo-Lipschitz, and
-   act is unbounded: the act-generic limit (`AdamMlp.RegA`, `RegR.regA`). -/
+   (`NonSmooth.eval_step_var`), so the row functions of the ideal program are piecewise (`NonSmooth.PExpr`), not
+   pseudo-Lipschitz, and act is unbounded: the act-generic limit (`AdamMlp.RegA`, `RegR.regA`). -/
 import TensorEngine.Proofs.Programs.Adam.IdealPL
 import TensorEngine.Proofs.Programs.NonSmooth.TrainEval
 
@@ -37,10 +37,5 @@ variable {c : Cfg}
 lemma RegR.regA (hc : RegR c) : RegA c := ⟨hc.act ▸ lip_relu, hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos⟩
 
 lemma RegR.dactB (hc : RegR c) : ∃ B, ∀ x, |c.dact x| ≤ B := ⟨1, fun x => hc.dact ▸ abs_heav_le x⟩
-
-/-- relu' = 1[· > 0] is the expression step(var 0). -/
-lemma RegR.hde (hc : RegR c) (x : ℝ) : (PExpr.step (.var 0) : PExpr 1).eval ![x] = c.dact x := by
-  rw [hc.dact]
-  rfl
 
 end TensorEngine.Programs.AdamRelu

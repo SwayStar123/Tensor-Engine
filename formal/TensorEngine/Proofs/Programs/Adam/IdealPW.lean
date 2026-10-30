@@ -49,22 +49,12 @@ lemma kinksBelow_top (hk : KinkFree c T e Fs Gs) {a : ℕ} (ha : a ≤ K T) :
     KinksBelow c e (stdPi (K T)) (ptT c T Fs Gs a ha) rowV (zV c Fs Gs) a := by
   intro r
   refine ⟨fun hr => ?_, fun hr => ?_⟩
-  · have hpt : (fun ξ => ![h1 c (rowV (ptT c T Fs Gs a ha ξ)) (zV c Fs Gs (ptT c T Fs Gs a ha ξ)) r])
-        = fun ξ => ![h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r] := funext fun ξ => by
-      rw [h1_congr _ _ _ _ r (fun i hi => rowV_topPt_lt _ _ _ _ _ _ ha (by unfold fI at hi; omega) ξ)
-        fun e' he' => zV_ptT ha ξ (by omega)]
-      rfl
-    unfold NoKinkAlong
-    rw [hpt]
-    exact hk.1 r (by unfold K at ha; omega)
-  · have hpt : (fun ξ => ![h2 c (rowV (ptT c T Fs Gs a ha ξ)) (zV c Fs Gs (ptT c T Fs Gs a ha ξ)) r])
-        = fun ξ => ![h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r] := funext fun ξ => by
-      rw [h2_congr _ _ _ _ r (fun i hi => rowV_topPt_lt _ _ _ _ _ _ ha (by unfold oI at hi; omega) ξ)
-        fun e' he' => zV_ptT ha ξ (by omega)]
-      rfl
-    unfold NoKinkAlong
-    rw [hpt]
-    exact hk.2 r (by unfold K at ha; omega)
+  · refine noKinkAlong_of_eq (fun ξ => ?_) (hk.1 r (by unfold K at ha; omega))
+    exact h1_congr _ _ _ _ r (fun i hi => rowV_topPt_lt _ _ _ _ _ _ ha (by unfold fI at hi; omega) ξ)
+      fun e' he' => zV_ptT ha ξ (by omega)
+  · refine noKinkAlong_of_eq (fun ξ => ?_) (hk.2 r (by unfold K at ha; omega))
+    exact h2_congr _ _ _ _ r (fun i hi => rowV_topPt_lt _ _ _ _ _ _ ha (by unfold oI at hi; omega) ξ)
+      fun e' he' => zV_ptT ha ξ (by omega)
 
 variable (H : PwHyp c T e Fs Gs)
 include H

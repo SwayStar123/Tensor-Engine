@@ -21,19 +21,6 @@ namespace TensorEngine.Programs.AdamBatch
 open GenX GenX.NonSmooth
 open Limits (PseudoLipschitz)
 
-section Calc
-
-variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {m : ℕ} {pt : Ω → Fin m → ℝ}
-
-lemma pw_sum_range {n : ℕ} {F : ℕ → (Fin m → ℝ) → ℝ} (hF : ∀ b < n, PW μ pt (F b)) :
-    PW μ pt fun v => ∑ b ∈ range n, F b v :=
-  (PW.sum (F := fun b : Fin n => F b) fun b => hF b b.isLt).congr fun v => Fin.sum_univ_eq_sum_range (fun b => F b v) n
-
-lemma pw_div_const {f : (Fin m → ℝ) → ℝ} (hf : PW μ pt f) (a : ℝ) : PW μ pt fun v => f v / a :=
-  (hf.mul (PW.const (1 / a))).congr fun _ => mul_one_div _ _
-
-end Calc
-
 section Row
 
 variable {d : ℕ} {c : Cfg d} {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {m : ℕ} {pt : Ω → Fin m → ℝ}
@@ -44,10 +31,6 @@ def KinksBelow (c : Cfg d) (e : PExpr 1) (μ : Measure Ω) (pt : Ω → Fin m �
     (U Zs : (Fin m → ℝ) → ℕ → ℝ) (N : ℕ) : Prop :=
   ∀ r b, b < c.B → (sI c.B d (r + 1) ≤ N → NoKinkAlong μ pt e fun v => h1 c (U v) (Zs v) r b) ∧
     (fI c.B d r b < N → NoKinkAlong μ pt e fun v => h2 c (U v) (Zs v) r b)
-
-lemma pw_dact (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) (hf : PW μ pt f) (hk : NoKinkAlong μ pt e f) :
-    PW μ pt fun v => c.dact (f v) :=
-  (hf.expr he hk).congr fun _ => hde _
 
 variable (hc : RegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) {U Zs : (Fin m → ℝ) → ℕ → ℝ}
   (hU : ∀ b, PW μ pt fun v => U v b) {E : ℕ} (hZ : ∀ e < E, PW μ pt fun v => Zs v e)
@@ -79,10 +62,10 @@ lemma pw_hh : ∀ t, 3 * (t * c.B) ≤ E →
           fun r => ?_))
       have hr := r.isLt
       have hmr := slot_mono (B := c.B) (s := r) (t := t + 1) (by omega)
-      refine pw_div_const (pw_sum_range fun b hb => ?_) _
+      refine (PW.sum_range fun b hb => ?_).div_const _
       have hlt := slot_lt (B := c.B) (r := r) (t := t + 1) (b := b) hr hb
       refine ((pw_d1 hU hZ (by unfold eB; omega)).mul ?_).mul (PW.const _)
-      refine pw_dact he hde ?_ (hn r (by omega) b hb)
+      refine PW.dact he hde ?_ (hn r (by omega) b hb)
       exact PW.sum fun j' => (PW.const _).mul
         (ih r hr (by omega) (fun r' hr' b' hb' => hn r' (by omega) b' hb') j')
 
@@ -107,7 +90,7 @@ lemma pw_h2 {t b : ℕ} (h : eF c.B t b < E) : PW μ pt fun v => h2 c (U v) (Zs 
 include hc hU hZ in
 lemma pw_gV {r : ℕ} (hr : 3 * ((r + 1) * c.B) ≤ E) : PW μ pt fun v => gV c (U v) (Zs v) r := by
   unfold gV
-  refine pw_div_const (pw_sum_range fun b hb => ?_) _
+  refine (PW.sum_range fun b hb => ?_).div_const _
   have hlt := slot_lt (B := c.B) (r := r) (t := r + 1) (b := b) (by omega) hb
   exact ((hZ _ (by unfold eO; omega)).fn (hc.dl b hb)).mul
     ((pw_h2 hU hZ (t := r) (b := b) (by unfold eF; omega)).fn hc.act)
@@ -129,7 +112,7 @@ lemma pw_dd {t b : ℕ} (hb : b < c.B) (h : eO c.B t b < E) (hn : NoKinkAlong μ
   unfold dd
   have : 3 * (t * c.B) ≤ E := by unfold eO at h; omega
   exact (((hZ _ h).fn (hc.dl b hb)).mul (pw_vv hc hU hZ this)).mul
-    (pw_dact he hde (pw_h2 hU hZ (by unfold eF eO at *; omega)) hn)
+    (PW.dact he hde (pw_h2 hU hZ (by unfold eF eO at *; omega)) hn)
 
 include hc he hde hU hZ in
 lemma pw_phiRow (k : ℕ) (hk : k ≤ E + (d + 1)) (hn : KinksBelow c e μ pt U Zs k) :

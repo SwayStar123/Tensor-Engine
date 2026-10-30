@@ -59,27 +59,17 @@ lemma kinksBelow_top (hk : KinkFree c T e Fs Gs) {a N : ℕ} (ha : a ≤ K c.B d
       have := Nat.lt_of_mul_lt_mul_right this
       omega
     have hs := sI_mono (B := c.B) (d := d) (show r ≤ r + 1 by omega)
-    have hpt : (fun ξ => ![h1 c (rowV (ptT c T Fs Gs a ha ξ)) (zV c Fs Gs (ptT c T Fs Gs a ha ξ)) r b])
-        = fun ξ => ![h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r b] := funext fun ξ => by
-      rw [h1_congr _ _ _ _ r b (fun i hi => rowV_topPt_lt _ _ _ _ _ _ ha (by omega) ξ)
-        fun e' he' => zV_ptT ha ξ (by unfold sI at *; omega)]
-      rfl
-    unfold NoKinkAlong
-    rw [hpt]
-    exact (hk b hb).1 r hrT
+    refine noKinkAlong_of_eq (fun ξ => ?_) ((hk b hb).1 r hrT)
+    exact h1_congr _ _ _ _ r b (fun i hi => rowV_topPt_lt _ _ _ _ _ _ ha (by omega) ξ)
+      fun e' he' => zV_ptT ha ξ (by unfold sI at *; omega)
   · have hrT : r ≤ T := by
       by_contra hcon
       have := Nat.mul_le_mul_right c.B (show T + 1 ≤ r by omega)
       unfold fI K at *
       omega
-    have hpt : (fun ξ => ![h2 c (rowV (ptT c T Fs Gs a ha ξ)) (zV c Fs Gs (ptT c T Fs Gs a ha ξ)) r b])
-        = fun ξ => ![h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r b] := funext fun ξ => by
-      rw [h2_congr _ _ _ _ r b (fun i hi => rowV_topPt_lt _ _ _ _ _ _ ha (by omega) ξ)
-        fun e' he' => zV_ptT ha ξ (by unfold fI eF at *; omega)]
-      rfl
-    unfold NoKinkAlong
-    rw [hpt]
-    exact (hk b hb).2 r hrT
+    refine noKinkAlong_of_eq (fun ξ => ?_) ((hk b hb).2 r hrT)
+    exact h2_congr _ _ _ _ r b (fun i hi => rowV_topPt_lt _ _ _ _ _ _ ha (by omega) ξ)
+      fun e' he' => zV_ptT ha ξ (by unfold fI eF at *; omega)
 
 /-- The stored limit output is the stated limit output E[v*_t act(h2*_(t,b))] (stage invariance of the limit
     parameters and of the row map, `GenX.momStar_full`). -/

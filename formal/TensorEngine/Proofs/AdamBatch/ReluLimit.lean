@@ -5,8 +5,7 @@
    * `adam_batch_relu_limit` (B1): act = relu, act' = relu' = step(var 0), ℓ'_b Lipschitz, 0 < β₂ < 1, ε > 0 and
      `NullTop`: the executed output and the trained averages converge to the limit rows (the act-generic
      `adam_pw_out_limit` / `adam_pw_net_avg_limit` with e = step(var 0), `kinkFree_step_iff`). `NullTop` is a
-     SUFFICIENT device (the limit is expected to hold at an atom too: a zero input puts the atom under a zero
-     coefficient);
+     SUFFICIENT device (what the limit does at an atom is not proved here);
    * `adam_batch_relu_nullTop` (B2): `NullTop` holds when the inputs are nonzero with pairwise disjoint supports,
      ℓ'_b never 0, η ≠ 0, 0 ≤ β₁ < 1 (`ReluDisj`; the disjointness is a PROOF DEVICE of unknown necessity and, with
      the inputs nonzero, forces B ≤ d): the forward and transposed pivots are nonzero (`relu_piv_all`), so h2*_(t,b) is
@@ -56,27 +55,22 @@ def NullTop (c : Cfg d) (T : ℕ) : Prop := ∀ b < c.B,
 variable {c : Cfg d} {T : ℕ}
 
 /-- `KinkFree` for relu' = step(var 0) is `NullTop`. -/
-lemma kinkFree_step_iff : KinkFree c T (.step (.var 0)) (Fstar c T) (Gstar c T) ↔ NullTop c T :=
-  ⟨fun h b hb => ⟨fun r hr => (AdamMlp.noKink_step_var.1 ((h b hb).1 r hr)),
-      fun t ht => (AdamMlp.noKink_step_var.1 ((h b hb).2 t ht))⟩,
-    fun h b hb => ⟨fun r hr => AdamMlp.noKink_step_var.2 ((h b hb).1 r hr),
-      fun t ht => AdamMlp.noKink_step_var.2 ((h b hb).2 t ht)⟩⟩
+lemma kinkFree_step_iff : KinkFree c T (.step (.var 0)) (Fstar c T) (Gstar c T) ↔ NullTop c T := by
+  unfold KinkFree NullTop
+  simp only [AdamMlp.noKink_step_var, Matrix.cons_val_zero]
 
 /-- **The relu batch Adam limit under the no-atom hypothesis** (B1). -/
 theorem adam_batch_relu_limit (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hdl : ∀ b < c.B, Lip (c.dl b))
     (hβ₂ : 0 < c.β₂) (hβ₂' : c.β₂ < 1) (hε : 0 < c.ε) (hN : NullTop c T) : LimitConcl c T := by
   have hc : RegA c := ⟨hact ▸ lip_relu, hdl, hβ₂, hβ₂', hε⟩
   have hdb : ∃ B, ∀ x, |c.dact x| ≤ B := ⟨1, fun x => hdact ▸ abs_heav_le x⟩
-  have hde : ∀ x, (PExpr.step (.var 0) : PExpr 1).eval ![x] = c.dact x := fun x => by
-    rw [hdact]
-    rfl
   have hk := kinkFree_step_iff.2 hN
-  exact ⟨fun t ht b hb => adam_pw_out_limit (e := .step (.var 0)) hc hdb trivial hde hk ht hb,
-    fun sel hsel hselB f L hf => adam_pw_net_avg_limit (e := .step (.var 0)) hc hdb trivial hde hk sel hsel hselB hf⟩
+  exact ⟨fun t ht b hb => adam_pw_out_limit (e := .step (.var 0)) hc hdb trivial (eval_step_var hdact) hk ht hb,
+    fun sel hsel hselB f L hf => adam_pw_net_avg_limit (e := .step (.var 0)) hc hdb trivial (eval_step_var hdact) hk sel hsel hselB hf⟩
 
 /-- **`NullTop` from disjoint supports** (B2). -/
 theorem adam_batch_relu_nullTop (R : ReluDisj c) : NullTop c T := by
-  have hO := outerPL_star (e := .step (.var 0)) R.regA trivial R.hde T
+  have hO := outerPL_star (e := .step (.var 0)) R.regA trivial (eval_step_var R.dact) T
   have H := R.pair hO.1 hO.2
   exact fun b hb => ⟨fun r hr => null_h1 R H hb hr,
     fun t ht => null_h2 H ht hb (relu_piv_all R H t ht b hb).1⟩
@@ -112,9 +106,5 @@ lemma reluDisj_reluBatchCfg : ReluDisj reluBatchCfg where
     by_cases h : (j : ℕ) = b
     · simp [h, hne]
     · simp [h]
-
-/-- The witness satisfies the hypotheses of `adam_batch_relu_limit_disjoint`, for every horizon. -/
-theorem reluBatchCfg_limit (T : ℕ) : LimitConcl reluBatchCfg T :=
-  adam_batch_relu_limit_disjoint reluDisj_reluBatchCfg
 
 end TensorEngine.Programs.AdamBatch

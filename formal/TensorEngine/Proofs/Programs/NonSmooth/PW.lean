@@ -25,6 +25,11 @@ def PW (μ : Measure Ω) (pt : Ω → Fin d → ℝ) (f : (Fin d → ℝ) → �
 def NoKinkAlong (μ : Measure Ω) (pt : Ω → Fin d → ℝ) (e : PExpr 1) (f : (Fin d → ℝ) → ℝ) : Prop :=
   e.NoKinkAtom μ fun ω => ![f (pt ω)]
 
+lemma noKinkAlong_of_eq {μ : Measure Ω} {pt : Ω → Fin d → ℝ} {e : PExpr 1} {f : (Fin d → ℝ) → ℝ} {g : Ω → ℝ}
+    (hfg : ∀ ω, f (pt ω) = g ω) (hk : e.NoKinkAtom μ fun ω => ![g ω]) : NoKinkAlong μ pt e f := by
+  unfold NoKinkAlong
+  rwa [show (fun ω => ![f (pt ω)]) = fun ω => ![g ω] from funext fun ω => by rw [hfg ω]]
+
 lemma PExpr.noKinkAtom_zero {d' : ℕ} (u : Ω → Fin d' → ℝ) (e : PExpr d') : e.NoKinkAtom (0 : Measure Ω) u := by
   induction e with
   | var => trivial
@@ -74,6 +79,14 @@ lemma PW.mul (hf : PW μ pt f) (hg : PW μ pt g) : PW μ pt fun v => f v * g v :
 lemma PW.sum {n : ℕ} {F : Fin n → (Fin d → ℝ) → ℝ} (hF : ∀ i, PW μ pt (F i)) : PW μ pt fun v => ∑ i, F i v :=
   PW.comp ⟨_, _, pl_sum n⟩ hF
 
+lemma PW.sum_range {n : ℕ} {F : ℕ → (Fin d → ℝ) → ℝ} (hF : ∀ b < n, PW μ pt (F b)) :
+    PW μ pt fun v => ∑ b ∈ Finset.range n, F b v :=
+  (PW.sum (F := fun b : Fin n => F b) fun b => hF b b.isLt).congr fun v =>
+    Fin.sum_univ_eq_sum_range (fun b => F b v) n
+
+lemma PW.div_const (hf : PW μ pt f) (a : ℝ) : PW μ pt fun v => f v / a :=
+  (hf.mul (PW.const (1 / a))).congr fun _ => mul_one_div _ _
+
 lemma PW.fn {h : ℝ → ℝ} (hh : Lip h) (hf : PW μ pt f) : PW μ pt fun v => h (f v) :=
   PW.comp (pl_fn hh) (F := fun _ : Fin 1 => f) fun _ => hf
 
@@ -89,6 +102,11 @@ lemma PW.expr {e : PExpr 1} (he : e.WF) (hf : PW μ pt f) (hk : NoKinkAlong μ p
   refine ⟨e.subst ![ef], PExpr.wf_subst (fun j => by fin_cases j; exact h1) e he,
     PExpr.noKinkAtom_subst (fun j => by fin_cases j; exact h2) e ?_, fun v => by rw [PExpr.eval_subst, hs]⟩
   rwa [show (fun ω j => (![ef] j).eval (pt ω)) = fun ω => ![f (pt ω)] from funext fun ω => hs (pt ω)]
+
+/-- act' = g with g the expression e of one variable: g applied to a piecewise function, no atom of e along f. -/
+lemma PW.dact {e : PExpr 1} {g : ℝ → ℝ} (he : e.WF) (hg : ∀ x, e.eval ![x] = g x) (hf : PW μ pt f)
+    (hk : NoKinkAlong μ pt e f) : PW μ pt fun v => g (f v) :=
+  (hf.expr he hk).congr fun _ => hg _
 
 end Calc
 

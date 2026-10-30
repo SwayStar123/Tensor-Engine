@@ -100,11 +100,6 @@ lemma frz_smul (w : ℝ) (g : ℕ → ℝ) (r : ℕ) (a : ℝ) (k : ℕ) :
   unfold frz
   split_ifs <;> simp
 
-lemma mB_smul (β w : ℝ) (g : ℕ → ℝ) (r : ℕ) : mB β (fun i => w * g i) r = w * mB β g r := by
-  unfold mB
-  rw [mul_sum]
-  exact sum_congr rfl fun i _ => by ring
-
 lemma mB2_smul (β w : ℝ) (g : ℕ → ℝ) (r : ℕ) :
     mB β (fun i => (w * g i) * (w * g i)) r = w ^ 2 * mB β (fun i => g i * g i) r := by
   unfold mB
@@ -115,6 +110,22 @@ lemma adSw_frz (c : Cfg) {m : ℕ} (w : Fin m → ℝ) (g : ℕ → ℝ) (r : �
     adSw c w (frz g r a k) = ∑ j, w j * adS c (frz (fun i => w j * g i) r (w j * a) k) := by
   unfold adSw
   exact sum_congr rfl fun j _ => by rw [frz_smul]
+
+lemma adSw_abs_le {c : Cfg} {m : ℕ} (w : Fin m → ℝ) {t : ℕ} {Bd : ℝ} (hB : ∀ g : Fin t → ℝ, |adS c g| ≤ Bd)
+    (g : Fin t → ℝ) : |adSw c w g| ≤ (∑ j, |w j|) * Bd := by
+  unfold adSw
+  refine (abs_sum_le_sum_abs _ _).trans ?_
+  rw [sum_mul]
+  refine sum_le_sum fun j _ => ?_
+  rw [abs_mul]
+  exact mul_le_mul_of_nonneg_left (hB _) (abs_nonneg _)
+
+lemma continuous_adSw {c : Cfg} (hc : RegA c) {m : ℕ} (w : Fin m → ℝ) (t : ℕ) :
+    Continuous fun g : Fin t → ℝ => adSw c w g := by
+  obtain ⟨L, hL⟩ := adS_pl hc t
+  unfold adSw
+  exact continuous_finsetSum _ fun j _ => continuous_const.mul
+    (hL.continuous.comp (continuous_pi fun i => continuous_const.mul (continuous_apply i)))
 
 lemma mB2_nonneg {β : ℝ} (h0 : 0 ≤ β) (h1 : β ≤ 1) (g : ℕ → ℝ) (r : ℕ) :
     0 ≤ mB β (fun i => g i * g i) r :=
@@ -298,29 +309,29 @@ lemma adS_frz_flip (g : ℕ → ℝ) {r k : ℕ} (hrk : r ≤ k) (a : ℝ) :
   ring
 
 include hc hβ0 hβ1 in
-/-- The case V > 0: the flip a = ±1 of the weighted displacement changes it by a positive amount. -/
-lemma frzSum_flip_pos {m : ℕ} (w : Fin m → ℝ) (hw : ∃ j, w j ≠ 0) (g : ℕ → ℝ) {r s : ℕ} (hrs : r ≤ s) :
-    0 < frzSum (adSw c w) g r s 1 - frzSum (adSw c w) g r s (-1) := by
-  have hterm : ∀ k ∈ Icc r s, ∀ j, 0 ≤ w j * (adS c (frz (fun i => w j * g i) r (w j * 1) k)
-      - adS c (frz (fun i => w j * g i) r (-(w j * 1)) k)) := by
+/-- Flipping a > 0 to −a raises the weighted displacement (any earlier entries, some weight nonzero). -/
+lemma frzSum_flip_pos {m : ℕ} (w : Fin m → ℝ) (hw : ∃ j, w j ≠ 0) (g : ℕ → ℝ) {r s : ℕ} (hrs : r ≤ s) {a : ℝ}
+    (ha : 0 < a) : 0 < frzSum (adSw c w) g r s a - frzSum (adSw c w) g r s (-a) := by
+  have hterm : ∀ k ∈ Icc r s, ∀ j, 0 ≤ w j * (adS c (frz (fun i => w j * g i) r (w j * a) k)
+      - adS c (frz (fun i => w j * g i) r (-(w j * a)) k)) := by
     intro k hk j
     rw [adS_frz_flip hc hβ0 hβ1 _ (mem_Icc.1 hk).1]
     have hpos1 := pos1 hβ0 hβ1 k
     have hd : 0 < Real.sqrt (c.β₂ ^ (k - r) * (mB c.β₂ (fun i => (w j * g i) * (w j * g i)) r
-        + (1 - c.β₂) * ((w j * 1) * (w j * 1))) / (1 - c.β₂ ^ (k + 1))) + c.ε :=
+        + (1 - c.β₂) * ((w j * a) * (w j * a))) / (1 - c.β₂ ^ (k + 1))) + c.ε :=
       add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) hc.εpos
-    have hnum : 0 ≤ w j * (2 * (c.β₁ ^ (k - r) * (1 - c.β₁)) * (w j * 1)) := by
+    have hnum : 0 ≤ w j * (2 * (c.β₁ ^ (k - r) * (1 - c.β₁)) * (w j * a)) := by
       have : 0 ≤ c.β₁ ^ (k - r) * (1 - c.β₁) := mul_nonneg (pow_nonneg hβ0 _) (by linarith)
-      nlinarith [mul_self_nonneg (w j)]
+      nlinarith [mul_nonneg (mul_nonneg this (mul_self_nonneg (w j))) ha.le]
     rw [mul_div_assoc', mul_div_assoc']
     exact div_nonneg (div_nonneg hnum hpos1.le) hd.le
-  have hsum : frzSum (adSw c w) g r s 1 - frzSum (adSw c w) g r s (-1)
-      = ∑ k ∈ Icc r s, ∑ j, w j * (adS c (frz (fun i => w j * g i) r (w j * 1) k)
-        - adS c (frz (fun i => w j * g i) r (-(w j * 1)) k)) := by
+  have hsum : frzSum (adSw c w) g r s a - frzSum (adSw c w) g r s (-a)
+      = ∑ k ∈ Icc r s, ∑ j, w j * (adS c (frz (fun i => w j * g i) r (w j * a) k)
+        - adS c (frz (fun i => w j * g i) r (-(w j * a)) k)) := by
     unfold frzSum
     rw [← sum_sub_distrib]
     refine sum_congr rfl fun k _ => ?_
-    change adSw c w (frz g r 1 k) - adSw c w (frz g r (-1) k) = _
+    change adSw c w (frz g r a k) - adSw c w (frz g r (-a) k) = _
     rw [adSw_frz, adSw_frz, ← sum_sub_distrib]
     exact sum_congr rfl fun j _ => by rw [mul_neg, ← mul_sub]
   rw [hsum]
@@ -330,15 +341,40 @@ lemma frzSum_flip_pos {m : ℕ} (w : Fin m → ℝ) (hw : ∃ j, w j ≠ 0) (g :
   rw [adS_frz_flip hc hβ0 hβ1 _ le_rfl]
   have hpos1 := pos1 hβ0 hβ1 r
   have hd : 0 < Real.sqrt (c.β₂ ^ (r - r) * (mB c.β₂ (fun i => (w j0 * g i) * (w j0 * g i)) r
-      + (1 - c.β₂) * ((w j0 * 1) * (w j0 * 1))) / (1 - c.β₂ ^ (r + 1))) + c.ε :=
+      + (1 - c.β₂) * ((w j0 * a) * (w j0 * a))) / (1 - c.β₂ ^ (r + 1))) + c.ε :=
     add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) hc.εpos
-  have hnum : 0 < w j0 * (2 * (c.β₁ ^ (r - r) * (1 - c.β₁)) * (w j0 * 1)) := by
-    simp only [Nat.sub_self, pow_zero, one_mul, mul_one]
+  have hnum : 0 < w j0 * (2 * (c.β₁ ^ (r - r) * (1 - c.β₁)) * (w j0 * a)) := by
+    simp only [Nat.sub_self, pow_zero, one_mul]
     have : 0 < 1 - c.β₁ := by linarith
-    have : 0 < w j0 * w j0 := mul_self_pos.2 hj0
-    nlinarith
+    nlinarith [mul_pos (mul_pos this (mul_self_pos.2 hj0)) ha]
   rw [mul_div_assoc', mul_div_assoc']
   exact div_pos (div_pos hnum hpos1) hd
+
+include hc hβ0 hβ1 in
+/-- The weighted update separates the newest entry from its negative (some weight nonzero, a ≠ 0). -/
+lemma adSw_newest_ne {m : ℕ} (w : Fin m → ℝ) (hw : ∃ j, w j ≠ 0) {t : ℕ} (g : Fin (t + 1) → ℝ) {a : ℝ}
+    (ha : a ≠ 0) :
+    adSw c w (fun r : Fin (t + 1) => if (r : ℕ) = t then a else g r)
+      ≠ adSw c w (fun r : Fin (t + 1) => if (r : ℕ) = t then -a else g r) := by
+  set g' : ℕ → ℝ := fun i => if h : i < t + 1 then g ⟨i, h⟩ else 0
+  have e : ∀ b : ℝ, (fun r : Fin (t + 1) => if (r : ℕ) = t then b else g r) = frz g' t b t := fun b => by
+    funext r
+    by_cases h : (r : ℕ) = t
+    · simp [frz, h]
+    · have hlt : (r : ℕ) < t := lt_of_le_of_ne (Nat.lt_succ_iff.1 r.isLt) h
+      simp only [frz, g', h, hlt, ite_true, ite_false, r.isLt, dite_true]
+  have key : ∀ b : ℝ, frzSum (adSw c w) g' t t b = adSw c w (fun r : Fin (t + 1) => if (r : ℕ) = t then b else g r) :=
+    fun b => by
+      rw [e]
+      simp [frzSum]
+  intro h
+  rcases ha.lt_or_gt with hneg | hpos
+  · have := frzSum_flip_pos hc hβ0 hβ1 w hw g' (r := t) (s := t) le_rfl (neg_pos.2 hneg)
+    rw [neg_neg, key, key, h, sub_self] at this
+    exact lt_irrefl _ this
+  · have := frzSum_flip_pos hc hβ0 hβ1 w hw g' (r := t) (s := t) le_rfl hpos
+    rw [key, key, h, sub_self] at this
+    exact lt_irrefl _ this
 
 variable (hη : c.η ≠ 0)
 include hc hβ0 hβ1 hη
@@ -377,8 +413,14 @@ theorem frz_null_w {m : ℕ} (w : Fin m → ℝ) (hw : ∃ j, w j ≠ 0) (g : �
       exact Finset.analyticAt_fun_sum _ fun j _ => hterm k hk j x0 hx0
     set x1 : ℝ := (1 - α) / L
     set x2 : ℝ := (-1 - α) / L
-    have ha1 : α + L * x1 = 1 := by simp only [x1]; field_simp; ring
-    have ha2 : α + L * x2 = -1 := by simp only [x2]; field_simp; ring
+    have ha1 : α + L * x1 = 1 := by
+      simp only [x1]
+      field_simp
+      ring
+    have ha2 : α + L * x2 = -1 := by
+      simp only [x2]
+      field_simp
+      ring
     have hdiff : ψ x2 - ψ x1 = c.η * (frzSum (adSw c w) g r s 1 - frzSum (adSw c w) g r s (-1)) := by
       simp only [hψ, ha1, ha2]
       ring
@@ -387,7 +429,7 @@ theorem frz_null_w {m : ℕ} (w : Fin m → ℝ) (hw : ∃ j, w j ≠ 0) (g : �
       push Not at hcon
       have h0 : ψ x2 - ψ x1 = 0 := by rw [hcon.1, hcon.2, sub_self]
       rw [hdiff] at h0
-      exact (mul_ne_zero hη (frzSum_flip_pos hc hβ0 hβ1 w hw g hrs).ne') h0
+      exact (mul_ne_zero hη (frzSum_flip_pos hc hβ0 hβ1 w hw g hrs one_pos).ne') h0
     obtain ⟨x0, hx0⟩ : ∃ x0, ψ x0 ≠ 0 := hne.elim (fun h => ⟨x1, h⟩) (fun h => ⟨x2, h⟩)
     have hcd : ψ ⁻¹' {0}ᶜ ∈ Filter.codiscrete ℝ := han.preimage_zero_mem_codiscrete hx0
     have hle := ae_restrict_le_codiscreteWithin (μ := (volume : Measure ℝ)) MeasurableSet.univ

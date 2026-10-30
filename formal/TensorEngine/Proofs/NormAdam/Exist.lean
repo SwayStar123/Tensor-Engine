@@ -59,21 +59,15 @@ variable (T : ℕ)
 
 /-- The limit of the forward outer average is Lipschitz in the outer history. -/
 lemma Fform_pl (t : ℕ) : ∃ L, PseudoLipschitz (Fform c T Fs Gs t) L 0 := by
-  obtain ⟨hmeas, hmom⟩ := integrable_sq_of_pb (Φ := PhiF c T Fs Gs t)
-    fun d => H.prog.pb_row (mat := aMat T) (tr := aTr) (σ := fun _ => 1) (K := K T)
-      (q := fun u z => rowF c t u z d) (pw0_rowF H t d)
   obtain ⟨B, L, -, hQ⟩ := AdamMlp.regular_QF H.hc.adam t
-  have h1 := Outer.outerLim_pl (stdPi (K T)) (PhiF c T Fs Gs t) hmeas.aemeasurable hmom hQ
-  exact ⟨_, Outer.pl_comp_lip h1 (AdamMlp.embA_pl t)⟩
+  exact outerLim_pl_of_pb (fun d => H.prog.pb_row (mat := aMat T) (tr := aTr) (σ := fun _ => 1) (K := K T)
+    (q := fun u z => rowF c t u z d) (pw0_rowF H t d)) hQ (AdamMlp.embA_pl t)
 
 /-- The limit of the transposed outer average is Lipschitz in the outer history. -/
 lemma Gform_pl (t : ℕ) : ∃ L, PseudoLipschitz (Gform c T Fs Gs t) L 0 := by
-  obtain ⟨hmeas, hmom⟩ := integrable_sq_of_pb (Φ := PhiG c T Fs Gs t)
-    fun d => H.prog.pb_row (mat := aMat T) (tr := aTr) (σ := fun _ => 1) (K := K T)
-      (q := fun u z => rowG c t u z d) (pw0_rowG H t d)
   obtain ⟨B, L, -, hQ⟩ := AdamMlp.regular_QG H.hc.adam t
-  have h1 := Outer.outerLim_pl (stdPi (K T)) (PhiG c T Fs Gs t) hmeas.aemeasurable hmom hQ
-  exact ⟨_, Outer.pl_comp_lip h1 (AdamMlp.embB_pl t)⟩
+  exact outerLim_pl_of_pb (fun d => H.prog.pb_row (mat := aMat T) (tr := aTr) (σ := fun _ => 1) (K := K T)
+    (q := fun u z => rowG c t u z d) (pw0_rowG H t d)) hQ (AdamMlp.embB_pl t)
 
 end Rows
 

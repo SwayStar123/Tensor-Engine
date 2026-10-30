@@ -31,7 +31,7 @@ variable {dl : ℝ → ℝ} {η β₁ β₂ ε : ℝ}
 lemma relu_H0 (hdl : GenX.Lip dl) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (T : ℕ) :
     Hyp0 (rcfg dl η β₁ β₂ ε) (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) :=
   have hc := regR_rcfg (η := η) (β₁ := β₁) hdl hβ₂ hβ₂' hε
-  have hO := outerPL_star (e := .step (.var 0)) hc.regA trivial hc.hde T
+  have hO := outerPL_star (e := .step (.var 0)) hc.regA trivial (eval_step_var hc.dact) T
   ⟨hc, hO.1, hO.2⟩
 
 /-- **A consistent pair of Lipschitz limit outer functions exists** (relu). -/
@@ -97,8 +97,8 @@ theorem relu_adam_limit
       (Gstar (rcfg dl η β₁ β₂ ε) T) :=
     ⟨fun r hr => noKink_step_var.2 (hN1 r hr),
       fun t ht => noKink_step_var.2 (relu_null_h2 hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T ht)⟩
-  exact ⟨fun t ht => adam_pw_out_limit (e := .step (.var 0)) hc.regA hc.dactB trivial hc.hde hk ht,
-    fun sel hsel f L hf => adam_pw_net_avg_limit (e := .step (.var 0)) hc.regA hc.dactB trivial hc.hde hk sel hsel hf⟩
+  exact ⟨fun t ht => adam_pw_out_limit (e := .step (.var 0)) hc.regA hc.dactB trivial (eval_step_var hc.dact) hk ht,
+    fun sel hsel f L hf => adam_pw_net_avg_limit (e := .step (.var 0)) hc.regA hc.dactB trivial (eval_step_var hc.dact) hk sel hsel hf⟩
 
 /-- **The same without momentum** (β₁ = 0): no hypothesis on the limit h1*. -/
 theorem relu_adam_limit_beta0 (hβ : β₁ = 0) : ReluConcl dl η β₁ β₂ ε T :=

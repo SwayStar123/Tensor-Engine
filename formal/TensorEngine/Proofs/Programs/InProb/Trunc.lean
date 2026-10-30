@@ -114,13 +114,7 @@ lemma close_lip_bdd_mul {t : ℕ} {X X' Y Y' : Fin t → RVec M} (hX : ∀ r, Cl
     {B L : ℝ} (hB : ∀ x, |g x| ≤ B) (hL : ∀ x y, |g x - g y| ≤ L * ‖x - y‖) :
     Close (fun n Ws i => g fun r => X r n Ws i * Y r n Ws i) (fun n Ws i => g fun r => X' r n Ws i * Y' r n Ws i) := by
   have hB0 : 0 ≤ B := (abs_nonneg _).trans (hB 0)
-  have hYb : ∀ r, BddInProb (M := M) fun n Ws => ms (Y r n Ws) := fun r => by
-    have hd : BddInProb (M := M) fun n Ws => ms (fun i => Y r n Ws i - Y' r n Ws i) :=
-      bddInProb_of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero]) (msToZero_iff.1 (hY r)) ε hε
-    refine Tight.mono (.of_forall fun n Ws => ?_) (Tight.add (Tight.const_mul hd (a := 2) zero_le_two)
-      (Tight.const_mul (hY' r) (a := 2) zero_le_two))
-    have := ms_add_le' (fun i => Y r n Ws i - Y' r n Ws i) (Y' r n Ws)
-    simpa only [sub_add_cancel] using this
+  have hYb : ∀ r, MsBdd (Y r) := fun r => MsBdd.of_close (hY r) (hY' r)
   rw [Close, msToZero_iff]
   refine toZero_of_trunc
     (W := fun n Ws => 2 * L ^ 2 * ∑ r, (ms (fun i => X r n Ws i - X' r n Ws i)

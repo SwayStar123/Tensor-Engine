@@ -3,7 +3,7 @@
    For relu (act = relu, act' = 1[· > 0] = step(var 0), ℓ' never 0, η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1) the no-atom hypothesis
    `KinkFree` of the act-generic limit (`norm_adam_pw_out_limit`, `norm_adam_pw_eps0_limit`) is the theorem
    `norm_adam_relu_nullTop` (`kinkFree_step_iff`), for every program scale and every gain learning rate; so the limit
-   holds with no hypothesis beyond the hyperparameter ranges, for ε_norm > 0 (`norm_adam_relu_limit`) and for every
+   holds with no atom hypothesis (only those ranges, which include ℓ' never 0), for ε_norm > 0 (`norm_adam_relu_limit`) and for every
    ε_norm ≥ 0 (`norm_adam_relu_eps0_limit`: relu meets the half-line bound with y₀ = m = 1, and the no-atom
    hypothesis holds for every clipped program `clip c δ`, δ > 0). -/
 import TensorEngine.Proofs.NormAdam.ReluNull
@@ -39,7 +39,9 @@ def NetLimits (c : NormAdam.Cfg) (T : ℕ) : Prop :=
 /-- The Adam part of the relu network is regular. -/
 lemma relu_regA {c : NormAdam.Cfg} (hact : c.act = Ops.relu) (hdl : Lip c.dl) (hβ₂ : 0 < c.β₂) (hβ₂' : c.β₂ < 1)
     (hε : 0 < c.εAdam) : AdamMlp.RegA c.adam :=
-  ⟨by rw [NormAdam.Cfg.adam_act, hact]; exact lip_relu, hdl, hβ₂, hβ₂', hε⟩
+  ⟨by
+    rw [NormAdam.Cfg.adam_act, hact]
+    exact lip_relu, hdl, hβ₂, hβ₂', hε⟩
 
 /-- relu with the logistic loss, gain initial value γ and learning rate ηG. -/
 def reluCfg (η β₁ β₂ εA εN γ ηG : ℝ) : NormAdam.Cfg := ⟨Ops.relu, heav, dlogistic, η, β₁, β₂, εA, εN, γ, ηG⟩
@@ -61,22 +63,16 @@ include hact hdact hdl hne hη hγ hβ0 hβ1 hβ₂ hβ₂' hε
 theorem norm_adam_relu_limit (hεN : 0 < c.εNorm) : NetLimits c T := by
   have hc := relu_regA hact hdl hβ₂ hβ₂' hε
   have hb : ∃ B, ∀ x, |c.dact x| ≤ B := ⟨1, fun x => hdact ▸ abs_heav_le x⟩
-  have hde : ∀ x, (PExpr.step (.var 0) : PExpr 1).eval ![x] = c.dact x := fun x => by
-    rw [hdact]
-    rfl
   have hk : KinkFree (c : Cfg) T (.step (.var 0)) (Fstar c T) (Gstar c T) :=
     kinkFree_step_iff.2 (norm_adam_relu_nullTop (c : Cfg) T (regA_ofNet hc hεN) hact hdact hne hη hγ hβ0 hβ1)
-  exact ⟨fun t ht => norm_adam_pw_out_limit (e := .step (.var 0)) hc hb trivial hde hεN hk ht,
-    fun sel hsel f L hf => norm_adam_pw_net_avg_limit (e := .step (.var 0)) hc hb trivial hde hεN hk sel hsel hf⟩
+  exact ⟨fun t ht => norm_adam_pw_out_limit (e := .step (.var 0)) hc hb trivial (eval_step_var hdact) hεN hk ht,
+    fun sel hsel f L hf => norm_adam_pw_net_avg_limit (e := .step (.var 0)) hc hb trivial (eval_step_var hdact) hεN hk sel hsel hf⟩
 
 /-- **The relu network's limit at every ε_norm ≥ 0** (ε_norm = 0 included). -/
 theorem norm_adam_relu_eps0_limit (hεN : 0 ≤ c.εNorm) :
     ∃ δ₀, 0 < δ₀ ∧ ∀ δ, 0 < δ → δ ≤ δ₀ → Eps0Limit c T δ := by
   have hc := relu_regA hact hdl hβ₂ hβ₂' hε
-  have hde : ∀ x, (PExpr.step (.var 0) : PExpr 1).eval ![x] = c.dact x := fun x => by
-    rw [hdact]
-    rfl
-  refine norm_adam_pw_eps0_limit (e := .step (.var 0)) hc ⟨1, fun x => hdact ▸ abs_heav_le x⟩ trivial hde hεN
+  refine norm_adam_pw_eps0_limit (e := .step (.var 0)) hc ⟨1, fun x => hdact ▸ abs_heav_le x⟩ trivial (eval_step_var hdact) hεN
     ⟨1, 1, one_pos, Or.inl fun y hy => ?_⟩ T
     ⟨1, one_pos, fun δ hδ _ => kinkFree_step_iff.2
       (norm_adam_relu_nullTop (clip c δ) T (reg_clip hc hεN hδ) hact hdact hne hη hγ hβ0 hβ1)⟩

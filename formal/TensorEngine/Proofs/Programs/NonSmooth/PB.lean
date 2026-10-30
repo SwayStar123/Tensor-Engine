@@ -1,7 +1,9 @@
 /- Measurable functions with polynomial growth (`PB`) under the standard Gaussian: closed under pseudo-Lipschitz maps,
-   unit steps and piecewise expressions (`PB.eval`); a vector of them is square integrable (`integrable_sq_of_pb`). -/
+   unit steps and piecewise expressions (`PB.eval`); a vector of them is square integrable (`integrable_sq_of_pb`),
+   so a regular outer average of such rows has a Lipschitz limit (`outerLim_pl_of_pb`). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
+import TensorEngine.Proofs.Programs.Outer.Regular
 
 open MeasureTheory Finset
 
@@ -126,6 +128,15 @@ lemma integrable_sq_of_pb {k : ℕ} {Φ : (Fin m → ℝ) → Fin k → ℝ} (h 
     nlinarith
   rw [abs_of_nonneg (by positivity), pow_mul', ← mul_pow]
   exact pow_le_pow_left₀ (by positivity) h2 2
+
+/-- **The limit of a regular outer average over PB rows is Lipschitz in the outer history**, which enters through a
+    coordinatewise Lipschitz embedding. -/
+lemma outerLim_pl_of_pb {k n : ℕ} {Φ : (Fin m → ℝ) → Fin k → ℝ} (hΦ : ∀ i, PB fun ξ => Φ ξ i)
+    {Q : (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {B L Le : ℝ} (hQ : Outer.Regular Q B L)
+    {emb : (Fin n → ℝ) → Fin k → ℝ} (hemb : ∀ i, PseudoLipschitz (fun a => emb a i) Le 0) :
+    ∃ L', PseudoLipschitz (fun a => Outer.outerLim (stdPi m) Φ Q (emb a)) L' 0 := by
+  obtain ⟨hmeas, hmom⟩ := integrable_sq_of_pb hΦ
+  exact ⟨_, Outer.pl_comp_lip (Outer.outerLim_pl (stdPi m) Φ hmeas.aemeasurable hmom hQ) hemb⟩
 
 end PBcalc
 

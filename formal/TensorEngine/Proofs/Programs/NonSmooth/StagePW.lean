@@ -5,7 +5,10 @@
      (piecewise expressions of a polynomially bounded measurable row map, no atom hypothesis);
    * `piv_stage_pw`, `piv_slope_pw`, `piv_of_resid_pos`: the pivot of an earlier use is the same at every later stage, it
      is the slope of the later row coordinate, and a use has a nonzero pivot as soon as its residual is nonzero on
-     a set of positive measure (`NonSmooth.pivot_ne_pw`). -/
+     a set of positive measure (`NonSmooth.pivot_ne_pw`);
+   * `pos_of_affine`, `pos_chain`: P(q_s > R) > 0 for every R along a chain of measurable quantities, from an affine
+     base case and a coordinate per step that q_s ignores and after which q_(s+1) stays above R wherever q_s is
+     above R + M (Fubini, `stdPi_pos_of_sections`). -/
 import TensorEngine.Proofs.Programs.NonSmooth.FrozenRowsPW
 
 open MeasureTheory
@@ -33,6 +36,44 @@ lemma vol_ne_of_cont {h : ℝ → ℝ} (hc : Continuous h) {x1 x2 : ℝ} (hne : 
     simpa [sub_eq_zero] using h0
   have h := (Continuous.ae_eq_iff_eq volume hc continuous_const).1 hae
   exact hne ((congrFun h x1).trans (congrFun h x2).symm)
+
+/-! ### Positive-measure events along a chain -/
+
+/-- P(q_0 > R) > 0 for every R when q_0 is affine with nonzero slope along coordinate j. -/
+lemma pos_of_affine {a : ℕ} {q : (Fin a → ℝ) → ℝ} (hq : Measurable q) (j : Fin a)
+    (haff : ∀ ξ, ∃ α L : ℝ, L ≠ 0 ∧ ∀ x, q (Function.update ξ j x) = α + L * x) (R : ℝ) :
+    stdPi a {ξ | R < q ξ} ≠ 0 := by
+  refine stdPi_pos_of_sections j (measurableSet_lt measurable_const hq) MeasurableSet.univ
+    (fun _ _ => by simp) (by simp) fun ξ _ => ?_
+  obtain ⟨α, L, hL, h⟩ := haff ξ
+  have e : {x : ℝ | Function.update ξ j x ∈ {ξ | R < q ξ}} = {x : ℝ | 0 < L * x + (α - R)} := by
+    ext x
+    simp only [Set.mem_ofPred_eq, h]
+    constructor <;> intro hx <;> linarith
+  rw [e]
+  exact volume_affine_pos_ne hL
+
+/-- **P(q_s > R) > 0 along a chain**: q_0 has the property `h0`, and for each s with P s there is a coordinate j that q_s
+    ignores and a bound M such that q_(s+1) > R along j wherever q_s > R + M. -/
+lemma pos_chain {a : ℕ} {q : ℕ → (Fin a → ℝ) → ℝ} (hq : ∀ s, Measurable (q s))
+    (h0 : ∀ R, stdPi a {ξ | R < q 0 ξ} ≠ 0) {P : ℕ → Prop}
+    (hstep : ∀ s, P s → ∃ (j : Fin a) (M : ℝ), (∀ ξ x, q s (Function.update ξ j x) = q s ξ) ∧
+      ∀ ξ x R, R + M < q s ξ → R < q (s + 1) (Function.update ξ j x)) :
+    ∀ s, (∀ s' < s, P s') → ∀ R, stdPi a {ξ | R < q s ξ} ≠ 0 := by
+  intro s
+  induction s with
+  | zero => exact fun _ => h0
+  | succ s ih =>
+      intro hp R
+      obtain ⟨j, M, hfix, hlift⟩ := hstep s (hp s (Nat.lt_succ_self s))
+      refine stdPi_pos_of_sections j (measurableSet_lt measurable_const (hq (s + 1)))
+        (measurableSet_lt measurable_const (hq s)) (fun ξ x => ?_)
+        (ih (fun s' hs' => hp s' (Nat.lt_succ_of_lt hs')) (R + M)) fun ξ hξ => ?_
+      · simp only [Set.mem_ofPred_eq, hfix]
+      · have hall : {x : ℝ | Function.update ξ j x ∈ {ξ | R < q (s + 1) ξ}} = Set.univ :=
+          Set.eq_univ_of_forall fun x => hlift ξ x R hξ
+        rw [hall]
+        simp
 
 variable {mat tr σ φ ψ K} (H0 : ProgWF φ ψ)
 include H0
