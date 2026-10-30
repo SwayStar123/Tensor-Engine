@@ -2,7 +2,7 @@
    from `tensor_engine/claims/lipschitz.py`): l1-combined Lipschitz bounds compose by the matrix product; exponents
    (limits of log f / log n) of positive functions combine by +, max and min; products of residual factors 1 + c lie
    between 1 + sum c, exp(sum min(c, 1) / 2) and exp(sum c). -/
-import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import TensorEngine.Generated.Lipschitz
 
@@ -80,7 +80,10 @@ private lemma log_two_ratio : Tendsto (fun n : ℕ => Real.log 2 / Real.log (n :
 /-- A max's ratio is eventually at least the first factor's. -/
 private lemma ratio_le_max {f g : ℕ → ℝ} (hf : ∀ᶠ n in atTop, 0 < f n) (hg : ∀ᶠ n in atTop, 0 < g n) :
     ∀ᶠ n in atTop, Real.log (f n) / Real.log (n : ℝ) ≤ Real.log (max (f n) (g n)) / Real.log (n : ℝ) :=
-  Filter.Eventually.mono (ratio_splits hf hg).2.1 fun n h => by rw [← h]; exact le_max_left _ _
+  Filter.Eventually.mono (ratio_splits hf hg).2.1 fun n h => by
+    simp only at h
+    rw [← h]
+    exact le_max_left _ _
 
 theorem lipschitz_growth_algebra_identity_holds : lipschitz_growth_algebra_identity := by
   refine ⟨?_, ?_, ?_⟩

@@ -20,8 +20,7 @@ from .core import claim_exports
 from .step_constants import ConstClaim
 
 AREA = "Lipschitz"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Topology.MetricSpace.Pseudo.Defs", "Mathlib.Algebra.Order.BigOperators.Group.Finset",
-                                 "Mathlib.Analysis.SpecialFunctions.Log.Basic")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Log.Basic",)
 LEAN_OPENS: tuple[str, ...] = ()
 
 
