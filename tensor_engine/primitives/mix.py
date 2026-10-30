@@ -39,8 +39,8 @@ ORTHOGONAL_TERMS = Stated(
 
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "mix values-gradient independence",
-    "the values' gradient sum_k w_ik g_k over a growing number of targets is read as a sum of independent terms at "
-    "init (claims.WEIGHTED_SUM_VJP): the output gradient need not be independent of the weights")
+    "the values' gradient sum_k w_ik g_k over a growing number of targets (claims.WEIGHTED_SUM_VJP) is read with the "
+    "output gradient independent of the weights at init (a CLT sum) and completely aligned with them in training")
 
 
 def _laid_out(op, step):
@@ -154,7 +154,7 @@ class Mix(Primitive):
         # values: dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
         # independent terms at init
         target_count = total_size(op.attrs.get("targets", ()))
-        if not training and target_count != ONE:
+        if target_count != ONE:
             read_under(VALUES_GRADIENT_INDEPENDENCE)
         targets = rules.aligned_gain(target_count, Coherence.ALIGNED if training else Coherence.INDEPENDENT)
         d_values = [term + targets for term in WEIGHTED_SUM_VJP.exponent(grad=g, weight=xs[0], factor=factor)]

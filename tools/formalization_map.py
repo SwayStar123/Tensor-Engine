@@ -170,7 +170,7 @@ ASSUMPTION_DISPOSITIONS = {
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
-    "mix values-gradient independence": "conditional modelling assumption — the output gradient can correlate with the mix weights, so the target sum need not be a CLT sum at init",
+    "mix values-gradient independence": "conditional modelling assumption — the output gradient can correlate with the mix weights at init and need not be completely aligned with them in training; carried by the parameters upstream (`provenance.backward_regimes`)",
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "non-lazy tensors": ("solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: "
                          "`desiderata.DesiderataReport.unmet`)"),
@@ -205,7 +205,7 @@ ASSUMPTION_DISPOSITIONS = {
     "post-filter normalisation memory class": "conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived",
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
     "routed sign coherence": "conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law",
-    "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate; read at the init gradient scale, carried by the parameters upstream of the scan (`provenance.backward_regimes`)",
+    "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate at init and need not be completely aligned in training; carried by the parameters upstream of the scan (`provenance.backward_regimes`)",
     "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",
