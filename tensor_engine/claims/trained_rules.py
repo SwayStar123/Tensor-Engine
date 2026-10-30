@@ -125,8 +125,8 @@ _RECT_HEAD = "∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.Lab
 
 PROPAGATION_ZDOT = Claim(
     name="propagation_zdot",
-    used_by=("`rules.propagation_gain` (the coherent term: the gain of W on the part of its input built through W^T at "
-             "every fixed aspect ratio); `provenance.built_parts` (the structure it assumes: built part = projection; "
+    used_by=("`rules.propagation_gain` (the coherent term, through `propagation_split`: the gain of W on the built part of its "
+             "input's innovation at every fixed aspect ratio); `provenance.built_parts` (the structure it assumes: built part = projection; "
              "size <= the input's; zero when independent)"),
     statement=("Class-level Ż of a rectangular use k of the dense matrix w ((m dO) x (m dI), factor κ = 1/√(m dI)) in any "
                "block program (`Blocks.Spec`), in the embedded LIMIT program (not the executed network at finite width). "
@@ -138,7 +138,7 @@ PROPAGATION_ZDOT = Claim(
                "only n_in / n_out exercised), the factor inD / dI of a transposed use has no Lean witness (numerical check "
                "only). Gradient independence: a residual independent of the Gaussians of one opposite use has no Ż "
                "coefficient on it, and one independent of every opposite use's Gaussians has Ż identically 0 "
-               "(`rect_zdot_gia_all`; the engine's share `none`). The last conjunct is only the algebraic identity naming "
+               "(`rect_zdot_gia_all`; the engine's share `none` when the residual, not only the change, is independent). The last conjunct is only the algebraic identity naming "
                "the constant κ² n_in (n_in / n_out) in the op's factor and fans n_in = m inD, n_out = m outD; it says "
                "nothing about the program. For fans growing at different rates the exponent reading rests on "
                "`propagation_split` (operator norm, finite width). The built part's size in a TRAINED network is not "
@@ -183,7 +183,7 @@ PROPAGATION_SPLIT = Claim(
     used_by=("the finite-width soundness of `rules.propagation_gain`: the exponent of a fixed init weight W acting on a "
              "change of its input, from the part of the change built through W^T (the engine derives its size, "
              "`provenance.derive_propagation`, `Assumptions.propagation`); its coherent term is `propagation_zdot`'s "
-             "(single source), which the rule reads, and its CLT term `linear_init_forward`'s"),
+             "term object (shared by identity; `test_propagation_gain_is_the_zdot_claims_coherent_term_and_the_clt_term`)"),
     statement=("The init weight's action on a change splits by how the change depends on W. Let W be a p x m matrix of "
                "independent N(0, 1) entries (fan_in m, fan_out p; the scale s sits in k) and dx = b + e a change of "
                "its input where b is ANY random vector (any dependence on W: built by backpropagation through W "

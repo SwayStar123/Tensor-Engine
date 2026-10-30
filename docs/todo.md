@@ -263,10 +263,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         conservatively not seen as invariant);
       - the share's constants (coherent coefficient b ~ 1e-3 .. 1e-2 in GQA's K / V and tied heads) are not predicted: only
         the exponent is derived (item 6);
-      - the rectangular Z-dot (done 2026-10-30, task 33, `docs/done.md`). Open: `rules.propagation_gain` reads
-        `propagation_zdot`'s coherent term through `propagation_split` (same term object), because the Lean rule model
-        (`Rules/Gains.lean`, task 29's area) reads `propagation_split`; the fixed-ratio theorem fixes the gain's form, the
-        exponent for fans growing at different rates still rests on `propagation_split` (operator norm);
+      - the rectangular Z-dot (done 2026-10-30, task 33, `docs/done.md`; goal 4 partial). Open: `rules.propagation_gain`
+        reads `propagation_zdot`'s coherent term only through `propagation_split` (same term object), because the Lean
+        rule model `Rules/Gains.lean` (task 29's area) reads `propagation_split`; so `propagation_zdot` has an empty
+        Read-by (formalization map: research) until `Rules/Gains.lean` and the rule read it directly. The fixed-ratio
+        theorem fixes the gain's form; the exponent for fans growing at different rates rests on `propagation_split`;
       - uniqueness of the share fixed point beyond the contraction class (consumers coupled through one tensor's total);
    2. **Rectangular weights and per-head blocks in the master theorem** (done 2026-10-04/05, T10, area `Blocks`, `docs/done.md`).
       Open:
@@ -286,7 +287,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          φ and f); missing lemma: a bound, uniform over the block sizes d/q, on the energy a block program puts on a
          vanishing fraction of a class's coordinates (or within-class exchangeability of the executed program); class
          programs that read moments; a bounded nonzero witness of `class_ray_transfer_real` (the irrational-ratio witnesses
-         `rect_ray_witness` / `class_ray_witness` are linear, outside its hypotheses); a Lean witness of the gain's
+         `rect_ray_witness` / `class_ray_witness` have unbounded test functions, outside its hypotheses); a Lean witness of the gain's
          equality for a transposed use (factor dO / dI; only numerical);
       5. the random stream: unbounded statistics (uniform integrability), K_o as a closed-form Gaussian integral, joint
          q / k / v / y statistics;

@@ -21,7 +21,7 @@ scan); this file validates what they say against executed torch programs, the TP
   * `test_rect_witness_attains_the_coherent_gain` (`block_rect_zdot_witness`, `propagation_zdot`): W used transposed on 1
     then forward, any dO / dI: the executed Ż term is 1 = kappa^2 n_in (n_in / n_out) ms(built part), the gain bound's constant;
     `test_rect_transposed_use_attains_the_coherent_gain`: the transposed use, factor dO / dI;
-    `test_rect_mixed_input_stays_under_the_coherent_gain`: a built part plus independent noise, Ż term under the bound;
+    `test_rect_mixed_input_stays_under_the_coherent_gain`: a non-uniformly scaled built part plus noise, strictly under it;
     `test_rect_ray_witness_on_inexact_sizes` (`block_ray_witness`): irrational n_O / n_I, exact identity and limit rho E[xi act(xi)];
   * `test_mqa_key_groups_random_limit`: multi-query attention with G key heads (`block_mqa_key_groups`): the executed head
     average equals the AVERAGE over the G key groups of the conditional limits at their own keys, and its spread across key
@@ -300,9 +300,11 @@ def test_rect_transposed_use_attains_the_coherent_gain(d_out, d_in):
 
 @pytest.mark.parametrize("d_out, d_in", [(3, 2), (1, 4), (5, 5)])
 def test_rect_mixed_input_stays_under_the_coherent_gain(d_out, d_in):
-    """`propagation_zdot`'s inequality side: the input is a built part kappa W^T v (v = 1 on the first half of the output
-    coordinates, 0 on the rest) plus independent noise; the Ż term (the coordinate means of kappa W x over the two halves,
-    the noise contributing none) has mean square at most kappa^2 n_in (n_in / n_out) ms(built part), here with equality."""
+    """`propagation_zdot`'s inequality side: the input is a built part s * kappa W^T v (v = 1 on the first half of the
+    output coordinates, 0 on the rest; s = 1, 3 on alternate input coordinates) plus independent noise. The Ż term
+    (the coordinate means of kappa W x over the two halves, the noise contributing none) is mean(s) v, mean square
+    mean(s)^2 ms(v) = 4 ms(v), strictly below the bound kappa^2 n_in (n_in / n_out) ms(built part) = mean(s^2) ms(v)
+    = 5 ms(v) (Cauchy-Schwarz over the input coordinates is strict for a non-constant s)."""
     m, trials = 150, 40
     g = gen(17 * d_out + d_in)
     n_in, n_out = m * d_in, m * d_out
@@ -310,18 +312,20 @@ def test_rect_mixed_input_stays_under_the_coherent_gain(d_out, d_in):
     half = n_out // 2
     v = torch.zeros(n_out, dtype=D)
     v[:half] = 1
+    scale = 1 + 2 * (torch.arange(n_in) % 2).to(D)
     zdot, built = [], []
     for _ in range(trials):
         w = torch.randn(n_out, n_in, generator=g, dtype=D)
-        y = kappa * (w.T @ v)
+        y = scale * kappa * (w.T @ v)
         x = y + torch.randn(n_in, generator=g, dtype=D)              # independent noise of mean square 1
         z = kappa * (w @ x)
-        zdot.append((z[:half].mean().item() ** 2 + z[half:].mean().item() ** 2) / 2)
+        zdot.append((half * z[:half].mean().item() ** 2 + (n_out - half) * z[half:].mean().item() ** 2) / n_out)
         built.append((y ** 2).mean().item())
+    ms_v = half / n_out
     bound = kappa ** 2 * n_in * (n_in / n_out) * np.mean(built)
-    assert bound == pytest.approx(half / n_out, rel=0.1)           # ms(v) of the built direction
-    assert np.mean(zdot) <= 1.05 * bound
-    assert np.mean(zdot) == pytest.approx(bound, rel=0.1)
+    assert bound == pytest.approx(5 * ms_v, rel=0.1)
+    assert np.mean(zdot) == pytest.approx(4 * ms_v, rel=0.1)
+    assert np.mean(zdot) < 0.9 * bound
 
 
 @pytest.mark.parametrize("ratio", [math.sqrt(2), 1 / math.pi])

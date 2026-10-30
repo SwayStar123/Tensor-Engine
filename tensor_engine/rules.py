@@ -251,7 +251,7 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
     |built part|) (claims.PROPAGATION_SPLIT, whose finite-width operator-norm bound covers fans growing at different
     rates and any dependence of the built part on W, with independence of the rest)."""
     # claims.PROPAGATION_SPLIT: term 0 for the built part (claims.PROPAGATION_ZDOT's coherent term, the rectangular Z-dot
-    # theorem: tight at every fixed fan ratio; attained by dx = W^T dy, claims.TRANSPOSE_REUSE_ACTION), term 1 the
+    # theorem at every fixed fan ratio, attained for forward uses; attained by dx = W^T dy, claims.TRANSPOSE_REUSE_ACTION), term 1 the
     # CLT term of the rest
     if share is None:
         return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")             # claims.LINEAR_INIT_FORWARD (input independent of W)
