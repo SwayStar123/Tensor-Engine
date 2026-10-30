@@ -272,94 +272,107 @@ end BlockFacts
 
 section Det
 
-/-- Pointwise bound of the input difference of two masked, rescaled rows (class sizes p1 ≤ p2). -/
-lemma input_pt {p1 p2 : ℕ} (hp : p1 ≤ p2) (a1 a2 σ u1 u2 : ℝ) (j : ℕ) :
+/-- Pointwise bound of the input difference of two masked, rescaled rows (class sizes p1, p2). -/
+lemma input_pt (a1 a2 σ u1 u2 : ℝ) (p1 p2 j : ℕ) :
     ((if j < p1 then a1 * (σ * u1) else 0) - (if j < p2 then a2 * (σ * u2) else 0)) ^ 2
-      ≤ 4 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 + 4 * σ ^ 2 * (a1 - a2) ^ 2 * (if j < p2 then u2 ^ 2 else 0)
-        + 2 * σ ^ 2 * a2 ^ 2 * (if p1 ≤ j ∧ j < p2 then u2 ^ 2 else 0) := by
-  have h1 : 0 ≤ 4 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 := by positivity
-  have h2 : 0 ≤ 4 * σ ^ 2 * (a1 - a2) ^ 2 * u2 ^ 2 := by positivity
+      ≤ 2 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 + 2 * σ ^ 2 * (a1 - a2) ^ 2 * (if j < p2 then u2 ^ 2 else 0)
+        + σ ^ 2 * a1 ^ 2 * (if p2 ≤ j ∧ j < p1 then u1 ^ 2 else 0)
+        + σ ^ 2 * a2 ^ 2 * (if p1 ≤ j ∧ j < p2 then u2 ^ 2 else 0) := by
+  have t1 : 0 ≤ 2 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 := by positivity
+  have t2 : 0 ≤ 2 * σ ^ 2 * (a1 - a2) ^ 2 * u2 ^ 2 := by positivity
+  have t3 : 0 ≤ σ ^ 2 * a1 ^ 2 * u1 ^ 2 := by positivity
+  have t4 : 0 ≤ σ ^ 2 * a2 ^ 2 * u2 ^ 2 := by positivity
   by_cases hj1 : j < p1
-  · have hj2 : j < p2 := lt_of_lt_of_le hj1 hp
-    have h3 : ¬ p1 ≤ j := not_le.2 hj1
-    simp only [hj1, hj2, h3, ite_true, ite_false, false_and, mul_zero, add_zero]
-    set x := σ * a1 * (u1 - u2)
-    set y := σ * (a1 - a2) * u2
-    have e : a1 * (σ * u1) - a2 * (σ * u2) = x + y := by simp only [x, y]; ring
-    have e1 : 4 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 = 4 * x ^ 2 := by simp only [x]; ring
-    have e2 : 4 * σ ^ 2 * (a1 - a2) ^ 2 * u2 ^ 2 = 4 * y ^ 2 := by simp only [y]; ring
-    rw [e, e1, e2]
-    nlinarith [sq_nonneg (x - y)]
   · by_cases hj2 : j < p2
-    · have h3 : p1 ≤ j ∧ j < p2 := ⟨not_lt.1 hj1, hj2⟩
-      simp only [hj1, hj2, h3, ite_true, ite_false, zero_sub, neg_sq, mul_pow, and_self]
-      have : 0 ≤ σ ^ 2 * a2 ^ 2 * u2 ^ 2 := by positivity
-      linarith
-    · simp only [hj1, hj2, ite_false, sub_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, mul_zero,
-        add_zero, and_false]
+    · have h3 : ¬ (p2 ≤ j ∧ j < p1) := fun h => absurd hj2 (not_lt.2 h.1)
+      have h4 : ¬ (p1 ≤ j ∧ j < p2) := fun h => absurd hj1 (not_lt.2 h.1)
+      simp only [h3, h4, ↓reduceIte]
+      simp only [hj1, hj2, ↓reduceIte, mul_zero, add_zero]
+      set x := σ * a1 * (u1 - u2)
+      set y := σ * (a1 - a2) * u2
+      have e : a1 * (σ * u1) - a2 * (σ * u2) = x + y := by simp only [x, y]; ring
+      have e1 : 2 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 = 2 * x ^ 2 := by simp only [x]; ring
+      have e2 : 2 * σ ^ 2 * (a1 - a2) ^ 2 * u2 ^ 2 = 2 * y ^ 2 := by simp only [y]; ring
+      rw [e, e1, e2]
+      nlinarith [sq_nonneg (x - y)]
+    · have h3 : p2 ≤ j ∧ j < p1 := ⟨not_lt.1 hj2, hj1⟩
+      have h4 : ¬ (p1 ≤ j ∧ j < p2) := fun h => absurd hj1 (not_lt.2 h.1)
+      simp only [h4, ↓reduceIte]
+      simp only [h3, and_self, hj2, ↓reduceIte, sub_zero, mul_zero, add_zero]
+      have : (a1 * (σ * u1)) ^ 2 = σ ^ 2 * a1 ^ 2 * u1 ^ 2 := by ring
+      rw [this]
+      nlinarith [mul_nonneg (mul_nonneg (sq_nonneg σ) (sq_nonneg (a1 - a2))) (sq_nonneg u2)]
+  · by_cases hj2 : j < p2
+    · have h3 : ¬ (p2 ≤ j ∧ j < p1) := fun h => absurd hj2 (not_lt.2 h.1)
+      have h4 : p1 ≤ j ∧ j < p2 := ⟨not_lt.1 hj1, hj2⟩
+      simp only [h3, ↓reduceIte]
+      simp only [h4, and_self, hj1, ↓reduceIte, zero_sub, neg_sq, mul_zero]
+      have : (a2 * (σ * u2)) ^ 2 = σ ^ 2 * a2 ^ 2 * u2 ^ 2 := by ring
+      rw [this]
+      nlinarith
+    · have h3 : ¬ (p2 ≤ j ∧ j < p1) := fun h => hj1 h.2
+      have h4 : ¬ (p1 ≤ j ∧ j < p2) := fun h => hj2 h.2
+      simp only [hj1, hj2, ite_false, sub_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, mul_zero,
+        add_zero]
       positivity
 
-lemma ms_input_le {w : ℕ} {p1 p2 : ℕ} (hp : p1 ≤ p2) (a1 a2 σ : ℝ) (u1 u2 : Fin w → ℝ) :
+lemma ms_input_le {w : ℕ} (p1 p2 : ℕ) (a1 a2 σ : ℝ) (u1 u2 : Fin w → ℝ) :
     Stab.ms (fun j : Fin w => (if (j : ℕ) < p1 then a1 * (σ * u1 j) else 0)
         - (if (j : ℕ) < p2 then a2 * (σ * u2 j) else 0))
-      ≤ 4 * σ ^ 2 * a1 ^ 2 * Stab.ms (fun j => u1 j - u2 j)
-        + 4 * σ ^ 2 * (a1 - a2) ^ 2 * ((∑ j : Fin w, if (j : ℕ) < p2 then u2 j ^ 2 else 0) / w)
-        + 2 * σ ^ 2 * a2 ^ 2 *
-          ((∑ j ∈ Finset.univ.filter (fun j : Fin w => p1 ≤ (j : ℕ) ∧ (j : ℕ) < p2), u2 j ^ 2) / w) := by
+      ≤ 2 * σ ^ 2 * a1 ^ 2 * Stab.ms (fun j => u1 j - u2 j)
+        + 2 * σ ^ 2 * (a1 - a2) ^ 2 * ((∑ j : Fin w, if (j : ℕ) < p2 then u2 j ^ 2 else 0) / w)
+        + σ ^ 2 * a1 ^ 2 * ((∑ j ∈ Finset.univ.filter (fun j : Fin w => p2 ≤ (j : ℕ) ∧ (j : ℕ) < p1), u1 j ^ 2) / w)
+        + σ ^ 2 * a2 ^ 2 * ((∑ j ∈ Finset.univ.filter (fun j : Fin w => p1 ≤ (j : ℕ) ∧ (j : ℕ) < p2), u2 j ^ 2) / w) := by
   unfold Stab.ms
-  rw [Finset.sum_filter]
+  rw [Finset.sum_filter, Finset.sum_filter]
   calc (∑ j : Fin w, ((if (j : ℕ) < p1 then a1 * (σ * u1 j) else 0)
           - (if (j : ℕ) < p2 then a2 * (σ * u2 j) else 0)) ^ 2) / w
-      ≤ (∑ j : Fin w, (4 * σ ^ 2 * a1 ^ 2 * (u1 j - u2 j) ^ 2
-          + 4 * σ ^ 2 * (a1 - a2) ^ 2 * (if (j : ℕ) < p2 then u2 j ^ 2 else 0)
-          + 2 * σ ^ 2 * a2 ^ 2 * (if p1 ≤ (j : ℕ) ∧ (j : ℕ) < p2 then u2 j ^ 2 else 0))) / w :=
-        div_le_div_of_nonneg_right (Finset.sum_le_sum fun j _ => input_pt hp a1 a2 σ (u1 j) (u2 j) j)
+      ≤ (∑ j : Fin w, (2 * σ ^ 2 * a1 ^ 2 * (u1 j - u2 j) ^ 2
+          + 2 * σ ^ 2 * (a1 - a2) ^ 2 * (if (j : ℕ) < p2 then u2 j ^ 2 else 0)
+          + σ ^ 2 * a1 ^ 2 * (if p2 ≤ (j : ℕ) ∧ (j : ℕ) < p1 then u1 j ^ 2 else 0)
+          + σ ^ 2 * a2 ^ 2 * (if p1 ≤ (j : ℕ) ∧ (j : ℕ) < p2 then u2 j ^ 2 else 0))) / w :=
+        div_le_div_of_nonneg_right (Finset.sum_le_sum fun j _ => input_pt a1 a2 σ (u1 j) (u2 j) p1 p2 j)
           (Nat.cast_nonneg w)
     _ = _ := by
         simp only [Finset.sum_add_distrib, ← Finset.mul_sum]
         ring
 
+lemma lip_abs {K : ℕ} {f : (Fin K → ℝ) → ℝ} {Lf : NNReal} (hf : LipschitzWith Lf f) (u v : Fin K → ℝ) :
+    |f u - f v| ≤ (Lf : ℝ) * ‖u - v‖ := by
+  have := hf.dist_le_mul u v
+  rwa [Real.dist_eq, dist_eq_norm] at this
 
 /-- A Lipschitz function composed with a coordinate mask is Lipschitz (sup norm). -/
 lemma lip_mask {k : ℕ} (φ : (Fin k → ℝ) → ℝ) {L : NNReal} (h : LipschitzWith L φ) (m : Fin k → Prop)
     [DecidablePred m] (u v : Fin k → ℝ) :
     |φ (fun t => if m t then u t else 0) - φ (fun t => if m t then v t else 0)| ≤ (L : ℝ) * ‖u - v‖ := by
-  have h1 := h.dist_le_mul (fun t => if m t then u t else 0) (fun t => if m t then v t else 0)
-  rw [Real.dist_eq, dist_eq_norm] at h1
-  refine h1.trans (mul_le_mul_of_nonneg_left ?_ L.2)
+  refine (lip_abs h _ _).trans (mul_le_mul_of_nonneg_left ?_ L.2)
   refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun t => ?_
   by_cases ht : m t
   · simpa [ht] using norm_le_pi_norm (u - v) t
   · simp [ht]
 
+lemma abs_lip_le {k : ℕ} (φ : (Fin k → ℝ) → ℝ) {L : NNReal} (h : LipschitzWith L φ) (u : Fin k → ℝ) :
+    |φ u| ≤ |φ 0| + L * ‖u‖ := by
+  have h1 := lip_abs h u 0
+  rw [sub_zero] at h1
+  have := abs_sub_abs_le_abs_sub (φ u) (φ 0)
+  linarith
+
 lemma sq_lip_bound {k : ℕ} (φ : (Fin k → ℝ) → ℝ) {L : NNReal} (h : LipschitzWith L φ) (u : Fin k → ℝ) :
     φ u ^ 2 ≤ 2 * φ 0 ^ 2 + 2 * (L : ℝ) ^ 2 * ‖u‖ ^ 2 := by
-  have h1 := h.dist_le_mul u 0
-  rw [Real.dist_eq, dist_eq_norm, sub_zero] at h1
-  have h2 : |φ u| ≤ |φ 0| + L * ‖u‖ := by
-    have := abs_sub_abs_le_abs_sub (φ u) (φ 0)
-    linarith
   have h3 : φ u ^ 2 ≤ (|φ 0| + L * ‖u‖) ^ 2 := by
     rw [← sq_abs]
-    exact pow_le_pow_left₀ (abs_nonneg _) h2 2
+    exact pow_le_pow_left₀ (abs_nonneg _) (abs_lip_le φ h u) 2
   nlinarith [sq_nonneg (|φ 0| - L * ‖u‖), sq_abs (φ 0)]
 
 /-- The square of a Lipschitz function is pseudo-Lipschitz of degree 1. -/
 lemma pl_sq_lip {k : ℕ} (φ : (Fin k → ℝ) → ℝ) {L : NNReal} (h : LipschitzWith L φ) :
     PseudoLipschitz (fun u => φ u ^ 2) ((L : ℝ) * (2 * |φ 0| + L)) 1 := by
   intro u v
-  have hd := h.dist_le_mul u v
-  rw [Real.dist_eq, dist_eq_norm] at hd
-  have bu : |φ u| ≤ |φ 0| + L * ‖u‖ := by
-    have := h.dist_le_mul u 0
-    rw [Real.dist_eq, dist_eq_norm, sub_zero] at this
-    have := abs_sub_abs_le_abs_sub (φ u) (φ 0)
-    linarith
-  have bv : |φ v| ≤ |φ 0| + L * ‖v‖ := by
-    have := h.dist_le_mul v 0
-    rw [Real.dist_eq, dist_eq_norm, sub_zero] at this
-    have := abs_sub_abs_le_abs_sub (φ v) (φ 0)
-    linarith
+  have hd := lip_abs h u v
+  have bu := abs_lip_le φ h u
+  have bv := abs_lip_le φ h v
   have hs : |φ u + φ v| ≤ (2 * |φ 0| + L) * (1 + ‖u‖ + ‖v‖) := by
     have := abs_add_le (φ u) (φ v)
     have h0 := abs_nonneg (φ 0)
@@ -487,26 +500,26 @@ lemma input_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzW
   set σk := P.σ k with hσk
   set φ0 := P.φ k 0 with hφ0
   refine msToZero_of_cvp (Y := fun w Ws =>
-      (4 * σk ^ 2 * ((w : ℝ) / n1 w (P.colC (P.mat k))) * (L : ℝ) ^ 2) * ∑ s : Fin k, Stab.ms (fun i =>
+      (2 * σk ^ 2 * ((w : ℝ) / n1 w (P.colC (P.mat k))) * (L : ℝ) ^ 2) * ∑ s : Fin k, Stab.ms (fun i =>
         gvarsT P.mat P.tr (cX P n1) w k Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i s)
-      + (4 * σk ^ 2 * (Real.sqrt ((w : ℝ) / n1 w (P.colC (P.mat k)))
+      + (2 * σk ^ 2 * (Real.sqrt ((w : ℝ) / n1 w (P.colC (P.mat k)))
           - Real.sqrt ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) ^ 2) *
         ((∑ j : Fin w, if (j : ℕ) < blkSize P d μ w (P.inC k) then
           (P.φ k (fun t : Fin k => if P.outC t = P.inC k then
             gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j t else 0)) ^ 2 else 0) / w)
-      + (2 * σk ^ 2 * ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) *
+      + (σk ^ 2 * ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) *
         (2 * φ0 ^ 2 * (((mmSet P d μ n1 (P.inC k) w).card : ℝ) / w) + 2 * (L : ℝ) ^ 2 *
           ((∑ j ∈ mmSet P d μ n1 (P.inC k) w, ‖(fun t : Fin k => if P.outC t = P.inC k then
             gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j t else 0)‖ ^ 2) / w))) ?_ ?_
   · -- convergence
-    have hT1 := (cvp_of_tendsto (M := P.M) ((hr1.const_mul (4 * σk ^ 2)).mul_const ((L : ℝ) ^ 2))).mul
+    have hT1 := (cvp_of_tendsto (M := P.M) ((hr1.const_mul (2 * σk ^ 2)).mul_const ((L : ℝ) ^ 2))).mul
       (CvP.finset_sum (μ := fun n => matsLaw P.M n) (Finset.univ : Finset (Fin k))
         (X := fun (s : Fin k) (w : ℕ) (Ws : Idx P.M w → ℝ) => Stab.ms (fun i =>
           gvarsT P.mat P.tr (cX P n1) w k Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i s))
         (a := fun _ => 0) (fun s _ => cvp_zero_of_msToZero (hc s)))
-    have hc2 : Tendsto (fun w : ℕ => 4 * σk ^ 2 * (Real.sqrt ((w : ℝ) / n1 w (P.colC (P.mat k)))
+    have hc2 : Tendsto (fun w : ℕ => 2 * σk ^ 2 * (Real.sqrt ((w : ℝ) / n1 w (P.colC (P.mat k)))
         - Real.sqrt ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) ^ 2) atTop (𝓝 0) := by
-      have := ((ha1.sub ha2).pow 2).const_mul (4 * σk ^ 2)
+      have := ((ha1.sub ha2).pow 2).const_mul (2 * σk ^ 2)
       simpa using this
     have hY := cvp_class_sum P d hD hdD hφ H k (P.inC k) (fun u => P.φ k u ^ 2) _ (pl_sq_lip (P.φ k) hL)
     have hT2 := (cvp_of_tendsto (M := P.M) hc2).mul hY
@@ -516,24 +529,29 @@ lemma input_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzW
             gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j t else 0)‖ ^ 2) / w)) (0 + 2 * (L : ℝ) ^ 2 * 0) :=
       (cvp_of_tendsto (M := P.M) (by simpa using (card_frac P d H (P.inC k)).const_mul (2 * φ0 ^ 2))).add
         ((CvP.const (μ := fun n => matsLaw P.M n) (2 * (L : ℝ) ^ 2)).mul (cvp_mismatch P d hD hdD hd hφ H k (P.inC k)))
-    have hc3 : Tendsto (fun w : ℕ => 2 * σk ^ 2 * ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) atTop
-        (𝓝 (2 * σk ^ 2 * (ρ (P.colC (P.mat k)))⁻¹)) := hr2.const_mul _
+    have hc3 : Tendsto (fun w : ℕ => σk ^ 2 * ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) atTop
+        (𝓝 (σk ^ 2 * (ρ (P.colC (P.mat k)))⁻¹)) := hr2.const_mul _
     have hT3 := (cvp_of_tendsto (M := P.M) hc3).mul hZb
     have := (hT1.add hT2).add hT3
     refine this.congr_lim ?_
     simp
   · refine Eventually.of_forall fun w Ws => ?_
     rw [hx w Ws]
-    refine (ms_input_le (H.le12 w (P.inC k)) _ _ σk (fun j => φ' (gvarsT P.mat P.tr (cX P n1) w k Ws j))
+    have hE : Finset.univ.filter (fun j : Fin w => blkSize P d μ w (P.inC k) ≤ (j : ℕ) ∧ (j : ℕ) < n1 w (P.inC k))
+        = ∅ :=
+      Finset.filter_eq_empty_iff.2 fun j _ h => absurd h.2 (not_lt.2 (h.1.trans' (H.le12 w (P.inC k))))
+    refine (ms_input_le (n1 w (P.inC k)) (blkSize P d μ w (P.inC k)) _ _ σk
+      (fun j => φ' (gvarsT P.mat P.tr (cX P n1) w k Ws j))
       (fun j => φ' (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j))).trans ?_
+    rw [hE, Finset.sum_empty, zero_div, mul_zero, add_zero]
     have hms := Stab.ms_rowwise_le φ' hφ' (gvarsT P.mat P.tr (cX P n1) w k Ws)
       (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws)
-    have hA : 4 * σk ^ 2 * Real.sqrt ((w : ℝ) / n1 w (P.colC (P.mat k))) ^ 2 * Stab.ms (fun j =>
+    have hA : 2 * σk ^ 2 * Real.sqrt ((w : ℝ) / n1 w (P.colC (P.mat k))) ^ 2 * Stab.ms (fun j =>
         φ' (gvarsT P.mat P.tr (cX P n1) w k Ws j) - φ' (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j))
-        ≤ (4 * σk ^ 2 * ((w : ℝ) / n1 w (P.colC (P.mat k))) * (L : ℝ) ^ 2) * ∑ s : Fin k, Stab.ms (fun i =>
+        ≤ (2 * σk ^ 2 * ((w : ℝ) / n1 w (P.colC (P.mat k))) * (L : ℝ) ^ 2) * ∑ s : Fin k, Stab.ms (fun i =>
           gvarsT P.mat P.tr (cX P n1) w k Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i s) := by
       rw [hsq]
-      calc _ ≤ 4 * σk ^ 2 * ((w : ℝ) / n1 w (P.colC (P.mat k))) * ((L : ℝ) ^ 2 * ∑ s : Fin k, Stab.ms (fun i =>
+      calc _ ≤ 2 * σk ^ 2 * ((w : ℝ) / n1 w (P.colC (P.mat k))) * ((L : ℝ) ^ 2 * ∑ s : Fin k, Stab.ms (fun i =>
             gvarsT P.mat P.tr (cX P n1) w k Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i s)) :=
           mul_le_mul_of_nonneg_left hms (by positivity)
         _ = _ := by ring
@@ -547,9 +565,9 @@ lemma input_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzW
         _ = _ := by
           rw [Finset.sum_add_distrib, Finset.sum_const, nsmul_eq_mul, ← Finset.mul_sum]
           ring
-    have hC : 2 * σk ^ 2 * Real.sqrt ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k))) ^ 2 *
+    have hC : σk ^ 2 * Real.sqrt ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k))) ^ 2 *
         ((∑ j ∈ mmSet P d μ n1 (P.inC k) w, φ' (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j) ^ 2) / w)
-        ≤ (2 * σk ^ 2 * ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) *
+        ≤ (σk ^ 2 * ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) *
           (2 * φ0 ^ 2 * (((mmSet P d μ n1 (P.inC k) w).card : ℝ) / w) + 2 * (L : ℝ) ^ 2 *
             ((∑ j ∈ mmSet P d μ n1 (P.inC k) w, ‖(fun t : Fin k => if P.outC t = P.inC k then
               gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j t else 0)‖ ^ 2) / w)) := by

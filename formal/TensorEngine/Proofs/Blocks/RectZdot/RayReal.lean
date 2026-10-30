@@ -34,45 +34,35 @@ lemma input_pt_b (a1 a2 σ B u1 u2 : ℝ) (h1 : |u1| ≤ B) (h2 : |u2| ≤ B) (p
         + σ ^ 2 * B ^ 2 * (a1 ^ 2 + a2 ^ 2) * (if min p1 p2 ≤ j ∧ j < max p1 p2 then 1 else 0) := by
   have hu1 : u1 ^ 2 ≤ B ^ 2 := by simpa [sq_abs] using pow_le_pow_left₀ (abs_nonneg _) h1 2
   have hu2 : u2 ^ 2 ≤ B ^ 2 := by simpa [sq_abs] using pow_le_pow_left₀ (abs_nonneg _) h2 2
-  have t1 : 0 ≤ 2 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 := by positivity
-  have t2 : 0 ≤ 2 * σ ^ 2 * (a1 - a2) ^ 2 * B ^ 2 := by positivity
-  have t3 : 0 ≤ σ ^ 2 * B ^ 2 * (a1 ^ 2 + a2 ^ 2) := by positivity
-  by_cases hj1 : j < p1
-  · by_cases hj2 : j < p2
-    · simp only [hj1, hj2, ite_true]
-      set x := σ * a1 * (u1 - u2)
-      set y := σ * (a1 - a2) * u2
-      have e : a1 * (σ * u1) - a2 * (σ * u2) = x + y := by simp only [x, y]; ring
-      have e1 : 2 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 = 2 * x ^ 2 := by simp only [x]; ring
-      have e2 : σ ^ 2 * (a1 - a2) ^ 2 * u2 ^ 2 = y ^ 2 := by simp only [y]; ring
-      have hy : y ^ 2 ≤ σ ^ 2 * (a1 - a2) ^ 2 * B ^ 2 := by
-        rw [← e2]
-        exact mul_le_mul_of_nonneg_left hu2 (by positivity)
-      have h3 : 0 ≤ σ ^ 2 * B ^ 2 * (a1 ^ 2 + a2 ^ 2) * (if min p1 p2 ≤ j ∧ j < max p1 p2 then 1 else 0) := by
+  refine (input_pt a1 a2 σ u1 u2 p1 p2 j).trans ?_
+  have e1 : 2 * σ ^ 2 * (a1 - a2) ^ 2 * (if j < p2 then u2 ^ 2 else 0) ≤ 2 * σ ^ 2 * (a1 - a2) ^ 2 * B ^ 2 := by
+    refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+    split_ifs
+    · exact hu2
+    · positivity
+  have e2 : σ ^ 2 * a1 ^ 2 * (if p2 ≤ j ∧ j < p1 then u1 ^ 2 else 0)
+      + σ ^ 2 * a2 ^ 2 * (if p1 ≤ j ∧ j < p2 then u2 ^ 2 else 0)
+      ≤ σ ^ 2 * B ^ 2 * (a1 ^ 2 + a2 ^ 2) * (if min p1 p2 ≤ j ∧ j < max p1 p2 then 1 else 0) := by
+    have t1 : σ ^ 2 * a1 ^ 2 * u1 ^ 2 ≤ σ ^ 2 * a1 ^ 2 * B ^ 2 :=
+      mul_le_mul_of_nonneg_left hu1 (by positivity)
+    have t2 : σ ^ 2 * a2 ^ 2 * u2 ^ 2 ≤ σ ^ 2 * a2 ^ 2 * B ^ 2 :=
+      mul_le_mul_of_nonneg_left hu2 (by positivity)
+    have t3 : 0 ≤ σ ^ 2 * a1 ^ 2 * B ^ 2 := by positivity
+    have t4 : 0 ≤ σ ^ 2 * a2 ^ 2 * B ^ 2 := by positivity
+    by_cases c1 : p2 ≤ j ∧ j < p1
+    · have hc : min p1 p2 ≤ j ∧ j < max p1 p2 :=
+        ⟨(min_le_right _ _).trans c1.1, lt_of_lt_of_le c1.2 (le_max_left _ _)⟩
+      have c2 : ¬ (p1 ≤ j ∧ j < p2) := fun h => absurd c1.2 (not_lt.2 h.1)
+      simp only [c1, c2, hc, and_self, ↓reduceIte, mul_zero, add_zero, mul_one]
+      nlinarith
+    · by_cases c2 : p1 ≤ j ∧ j < p2
+      · have hc : min p1 p2 ≤ j ∧ j < max p1 p2 :=
+          ⟨(min_le_left _ _).trans c2.1, lt_of_lt_of_le c2.2 (le_max_right _ _)⟩
+        simp only [c1, c2, hc, and_self, ↓reduceIte, mul_zero, zero_add, mul_one]
+        nlinarith
+      · simp only [c1, c2, ↓reduceIte, mul_zero, add_zero]
         split_ifs <;> positivity
-      rw [e, e1]
-      nlinarith [sq_nonneg (x - y)]
-    · have hc : min p1 p2 ≤ j ∧ j < max p1 p2 :=
-        ⟨(min_le_right _ _).trans (not_lt.1 hj2), lt_of_lt_of_le hj1 (le_max_left _ _)⟩
-      simp only [hj1, hj2, hc, ite_true, ite_false, sub_zero, mul_one, and_self]
-      have : (a1 * (σ * u1)) ^ 2 = σ ^ 2 * a1 ^ 2 * u1 ^ 2 := by ring
-      rw [this]
-      have : σ ^ 2 * a1 ^ 2 * u1 ^ 2 ≤ σ ^ 2 * B ^ 2 * (a1 ^ 2 + a2 ^ 2) := by
-        nlinarith [mul_le_mul_of_nonneg_left hu1 (by positivity : 0 ≤ σ ^ 2 * a1 ^ 2),
-          mul_nonneg (mul_nonneg (sq_nonneg σ) (sq_nonneg B)) (sq_nonneg a2)]
-      linarith
-  · by_cases hj2 : j < p2
-    · have hc : min p1 p2 ≤ j ∧ j < max p1 p2 :=
-        ⟨(min_le_left _ _).trans (not_lt.1 hj1), lt_of_lt_of_le hj2 (le_max_right _ _)⟩
-      simp only [hj1, hj2, hc, ite_true, ite_false, zero_sub, neg_sq, mul_one, and_self]
-      have : (a2 * (σ * u2)) ^ 2 = σ ^ 2 * a2 ^ 2 * u2 ^ 2 := by ring
-      rw [this]
-      have : σ ^ 2 * a2 ^ 2 * u2 ^ 2 ≤ σ ^ 2 * B ^ 2 * (a1 ^ 2 + a2 ^ 2) := by
-        nlinarith [mul_le_mul_of_nonneg_left hu2 (by positivity : 0 ≤ σ ^ 2 * a2 ^ 2),
-          mul_nonneg (mul_nonneg (sq_nonneg σ) (sq_nonneg B)) (sq_nonneg a1)]
-      linarith
-    · simp only [hj1, hj2, ite_false, sub_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow]
-      positivity
+  linarith
 
 lemma ms_input_le_b {w : ℕ} (p1 p2 : ℕ) (a1 a2 σ B : ℝ) (u1 u2 : Fin w → ℝ) (h1 : ∀ j, |u1 j| ≤ B)
     (h2 : ∀ j, |u2 j| ≤ B) :
@@ -560,11 +550,6 @@ lemma cAvg_close_det (H : RealSetup P d μ n1 κ η) {K : ℕ} (c : Fin P.C) (f 
       _ ≤ _ := b
   · refine mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt ?_) hLf
     refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun s _ => ms_mask_le c _ _ s) hκ.le
-
-lemma lip_abs {K : ℕ} {f : (Fin K → ℝ) → ℝ} {Lf : NNReal} (hf : LipschitzWith Lf f) (u v : Fin K → ℝ) :
-    |f u - f v| ≤ (Lf : ℝ) * ‖u - v‖ := by
-  have := hf.dist_le_mul u v
-  rwa [Real.dist_eq, dist_eq_norm] at this
 
 lemma pl_of_lip {K : ℕ} {f : (Fin K → ℝ) → ℝ} {Lf : NNReal} (hf : LipschitzWith Lf f) :
     PseudoLipschitz f (Lf : ℝ) 1 := by
