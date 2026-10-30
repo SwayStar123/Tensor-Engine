@@ -313,7 +313,10 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     sampled = derived.unmet()["conflict"]["depth=1, width=1"]
     assert sampled == (f"{CONFLICT} ({every_case}{rows}W_v's own change is not below its init scale, under the pinned "
                        "values of sigma[step_attn])")
-    assert derived.unmet()["conflict"]["depth=1"] == conflict["depth=1"]
+    assert derived.unmet()["conflict"]["depth=1"] == conflict["depth=1"] == str(derived.desiderata_conflicts["depth=1"])
+    recorded = derived.desiderata_conflicts["depth=1"].conflict     # structured: no prose to parse
+    assert "W_v's own change is not below its init scale" in {item.why for item in recorded.desiderata}
+    assert "term of Dshared[W_v]" in recorded.rows
     assert not any(CONFLICT in issue for issue in derived.issues)
 
     depth = next(c for c in derived.certificates if c.label == "depth" and c.point)
@@ -396,7 +399,10 @@ def test_a_conflict_resting_on_a_frozen_split_is_qualified():
     assert error.conflict == solve.Conflict(("a <= t",), (split,))
     assert solve._frozen_note(error, requested, (split,)) == solve.FROZEN_CONFLICT
     assert solve._frozen_note(error, requested, ()) == ""
-    assert solve._conflict(error, solve.FROZEN_CONFLICT).endswith(
+    recorded = solve._conflict(error, solve.FROZEN_CONFLICT)
+    assert (recorded.conflict, recorded.unnamed, recorded.frozen) == (error.conflict, None, solve.FROZEN_CONFLICT)
+    assert str(recorded) == f"{CONFLICT} ({error.reason}){solve.FROZEN_CONFLICT}"
+    assert str(recorded).endswith(
         "; conflicting rows: a <= t, with desiderata: t attains one of its terms)" + solve.FROZEN_CONFLICT)
 
 
@@ -413,6 +419,9 @@ def test_a_frozen_conflict_that_is_not_named_says_may_rest(monkeypatch):
     assert error.conflict is None
     assert error.reason.endswith("; no conflict is named: the conflict search is too large")
     assert solve._frozen_note(error, requested, (split,)) == solve.FROZEN_MAYBE_CONFLICT
+    recorded = solve._conflict(error, solve.FROZEN_MAYBE_CONFLICT)
+    assert recorded.conflict is None and recorded.unnamed == "the conflict search is too large"
+    assert str(recorded) == f"{CONFLICT} ({error.reason}){solve.FROZEN_MAYBE_CONFLICT}"
     assert "may rest" in solve.FROZEN_MAYBE_CONFLICT
 
 

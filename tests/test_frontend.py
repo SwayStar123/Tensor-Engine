@@ -6429,7 +6429,7 @@ def test_max_pool_nonlinear_parity_native_gradient(adaptive):
     traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BCHW"})
     op = next(op for op in traced.graph.ops if "spatial_pool" in op.attrs)
     primitive = of(op)
-    assert dict(primitive.init_parity(op, [{"weight": -1}], None)) == {"weight": 0}
+    assert primitive.init_parity(op, [{"weight": -1}], None) == {"weight": 0}
     engine, _ = _build_check_graph(traced, Model(8))
     value = inputs[0].clone().requires_grad_()
     output = engine(None, inputs={"x": value})[0][0]

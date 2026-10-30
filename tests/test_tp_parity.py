@@ -57,7 +57,7 @@ def test_a_clt_fluctuation_is_a_global_constant_for_a_later_coordinatewise_momen
     a, b, h = particles(n, 1), particles(n, 2), particles(n, 3)
     fluct = bilinear(lambda u, v: (u * v).sum(0, keepdim=True), Series.of(a, 0, source("S")), Series.of(b, 0), moment=True,
                      fluctuation=(Fraction(1, 2), 1.0))
-    assert dict(fluct.terms[Fraction(1, 2)].parity) == {}
+    assert fluct.terms[Fraction(1, 2)].parity == {}
     later = bilinear(lambda g, x: g * x, fluct, Series.of(h, 0, source("T")))
     assert later.terms[Fraction(1, 2)].parity == source("T")
     assert bilinear(inner, later, Series.of(particles(n, 4), 0), moment=True).is_zero
@@ -323,16 +323,22 @@ def test_bit_mask_parities_and_families_follow_the_dict_and_set_algebra():
             Parity.of(bad)
 
 
-def test_bit_masks_compare_only_with_their_own_type_and_hash_by_content():
-    """Equal entries built in any order are equal and hash alike; a mask never equals a dict or frozenset (whose hashes
-    differ), so mixed dict keys stay apart."""
+def test_bit_masks_compare_and_hash_by_content():
+    """Equal entries built in any order are equal and hash alike. A parity equals any mapping of its entries (a dict is
+    unhashable, so no hashed key mixes the two); a family set never equals a frozenset, whose hash differs, so the two
+    stay apart as keys."""
     from tensor_engine.provenance import Parity
+    from tensor_engine.tp.gaussian import _Basis
     from tensor_engine.tp.series import Families
     p, q = Parity.of({"A": -1, "B": 0}), Parity.of({"B": 0, "A": -1})
-    assert p == q and hash(p) == hash(q) and p != {"A": -1, "B": 0}
+    assert p == q and hash(p) == hash(q)
+    assert p == {"A": -1, "B": 0} and {"A": -1, "B": 0} == p and p != {"A": -1} and p != {"A": -1, "B": -1}
     f = Families.of([("A", True), ("B", False)])
     assert f == Families.of([("B", False), ("A", True)]) and f != frozenset(f)
-    assert len({p: 1, dict(p).__repr__(): 2, f: 3, frozenset(f): 4}) == 4
+    assert len({p: 1, q: 2, f: 3, frozenset(f): 4}) == 3
+    basis = _Basis(4, torch.float64, zero_odd=True)      # a dict and its Parity share one parity slot
+    assert basis._parity_index({"A": -1}) == basis._parity_index(Parity.of({"A": -1})) == 0 and len(basis.parities) == 1
+    assert basis._parity_index(None) == 1 and basis._parity_index({}) == 2 and basis.parities[2] == Parity()
 
 
 _PICKLE_SCRIPT = """
