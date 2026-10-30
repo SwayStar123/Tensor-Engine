@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import rulelang
+from ..assumptions import LOADED_TABLE_ENTRIES
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
@@ -36,6 +37,9 @@ class Scale(Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
+
+    def stated(self, op, assumptions=None):
+        return (LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()
 
     # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------
     # linear: the change is scaled alike

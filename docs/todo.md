@@ -720,9 +720,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
        `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
-       ResNet and the diffusers UNet. Its rejections are the open items: width-dependent fixed tables (RoPE over a
-       growing head_dim, sin-cos tables over the width; Llama with head_dim ∝ width, SD3) need a table recomputed per
-       scale (reading HF's rotation as the rope primitive fails the float64 check by its float32 inv_freq); top-k MoE
+       ResNet, the diffusers UNet and Llama with head_dim ∝ width. Its rejections are the open items: top-k MoE
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
        recognition; runtime-derived selectors (SD3's cropped position table); T5's
        learned relative-position score bias; Whisper's Conv1d and train-mode LayerDrop; runtime padding masks
@@ -771,7 +769,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        and output tap-count fans (attrs); depends on PR #15/#16 (formal/TensorEngine/Rules/, rule language), do after
        they merge;
        cross-build pool configurations, dtype-changing reductions, and unequal-rank virtual broadcasts reject.
-       Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
+       The rope op's frequency-vector form (a module buffer, or frequencies recorded at a fixed head size) has no
+       Lean executable op or differential case (`Ops.rope` takes a base). Rope frequencies computed in forward from a
+       literal pow base are checked as base^(-2i/d) at the traced head sizes only. `lint`'s liveness cannot execute a
+       graph that loads module buffers (growing rope frequencies, added tables, BatchNorm eval): `Traced` keeps no
+       module or buffers to load (`[unchecked]`).
+       Other rejected frontend items: width-dependent tables other than rope's cos/sin and an added buffer (a
+       multiplied one has no entry-scale rule; one not read from a module buffer has no values at other scales),
+       noncanonical position selection,
        runtime-ID comparison execution,
        runtime-variable execution after splitting a position axis or merging it with a non-position axis
        (need executable redistribution rules),

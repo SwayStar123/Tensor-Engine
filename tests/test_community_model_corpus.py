@@ -81,20 +81,23 @@ def _gpt2(width: int) -> nn.Module:
     return _TokenOutput(model)
 
 
-def _llama(width: int) -> nn.Module:
-    transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
-    config = transformers.LlamaConfig(
-        vocab_size=32,
-        hidden_size=width,
-        intermediate_size=2 * width,
-        num_hidden_layers=1,
-        num_attention_heads=2,
-        num_key_value_heads=2,
-        max_position_embeddings=8,
-        attention_dropout=0.0,
-    )
-    model = transformers.LlamaForCausalLM(config)
-    return _TokenOutput(model)
+def _llama(**rope_parameters) -> Callable[[int], nn.Module]:
+    """Llama with head_dim = width / 2; ``rope_parameters`` select a scaled RoPE (frequencies in its buffer)."""
+    def build(width: int) -> nn.Module:
+        transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
+        config = transformers.LlamaConfig(
+            vocab_size=32,
+            hidden_size=width,
+            intermediate_size=2 * width,
+            num_hidden_layers=1,
+            num_attention_heads=2,
+            num_key_value_heads=2,
+            max_position_embeddings=8,
+            attention_dropout=0.0,
+            **({"rope_parameters": rope_parameters} if rope_parameters else {}),
+        )
+        return _TokenOutput(transformers.LlamaForCausalLM(config))
+    return build
 
 
 def _causal_lm(config_name: str, **options) -> Callable[[int], nn.Module]:
@@ -242,8 +245,6 @@ MMDIT_INPUT = lambda _model: (torch.randn(2, 4, 8, 8), torch.randn(2, 3, 8), tor
                               torch.tensor([1.0, 2.0]))
 DIFFUSION_INPUT = lambda _model: (torch.randn(2, 3, 8, 8), torch.tensor(1))  # noqa: E731
 
-GROWING_TABLE = ("mul_5: fixed table shape differs between builds [(1, 1, 4, 4), (1, 1, 4, 8)]; a table that grows "
-                 "with a scaling axis (e.g. rotary cos/sin over a growing head_dim) has no entry-scale rule")
 PADDING_MASK = f"attn_output: {runtime_mask_reason(['attention_mask'])}"
 ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over experts) is not supported; top-k routing "
           "traces through the route primitive")
@@ -256,7 +257,15 @@ CASES = (
     CorpusCase("hf_llama", "transformers", _causal_lm("LlamaConfig"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_llama_padding_mask", "transformers", _padded(_causal_lm("LlamaConfig")), PADDED_TOKEN_INPUT,
                {"tokens": "BT", "attention_mask": "BT"}, PADDING_MASK),
-    CorpusCase("hf_llama_growing_head_dim", "transformers", _llama, TOKEN_INPUT, {"tokens": "BT"}, GROWING_TABLE),
+    CorpusCase("hf_llama_growing_head_dim", "transformers", _llama(), TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_llama3_rope_growing_head_dim", "transformers",
+               _llama(rope_type="llama3", rope_theta=500000.0, factor=8.0, low_freq_factor=1.0, high_freq_factor=4.0,
+                      original_max_position_embeddings=4), TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_yarn_rope_growing_head_dim", "transformers",
+               _llama(rope_type="yarn", rope_theta=10000.0, factor=4.0, original_max_position_embeddings=2),
+               TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_linear_rope_growing_head_dim", "transformers",
+               _llama(rope_type="linear", rope_theta=10000.0, factor=2.0), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_qwen2", "transformers", _causal_lm("Qwen2Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_qwen3", "transformers", _causal_lm("Qwen3Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_mistral_sliding", "transformers", _causal_lm("MistralConfig", sliding_window=2), TOKEN_INPUT,
@@ -276,8 +285,8 @@ CASES = (
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("diffusers_sd3_mmdit", "diffusers", _sd3_mmdit, MMDIT_INPUT,
                {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"},
-               "spatial_pos_embed_1: fixed table shape differs between builds [(1, 8, 8, 8), (1, 8, 8, 16)]; a table "
-               "that grows with a scaling axis (e.g. rotary cos/sin over a growing head_dim) has no entry-scale rule"),
+               "spatial_pos_embed_1: a fixed table selected by runtime extents grows with a scaling axis "
+               "[(1, 8, 8, 8), (1, 8, 8, 16)]; replaying the selection on a table loaded per scale is not supported"),
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"}, None),
     CorpusCase("diffusers_unet", "diffusers", _diffusers_unet, DIFFUSION_INPUT, {"sample": "BCHW", "timestep": ""},

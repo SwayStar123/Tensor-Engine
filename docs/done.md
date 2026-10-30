@@ -1,4 +1,7 @@
 # Done
+- **Width-dependent fixed tables, part of P0.10.3 (2026-10-30).** ``x * cos + rotate_half(x) * sin`` along a position
+  axis is rope when the graph reads its tables as c·cos / c·sin of arange positions times a frequency buffer (loaded
+  per scale) or a literal pow base; Llama (also Llama-3 / YaRN / linear RoPE) with head_dim ∝ width traces.
 - **P0.10.3 runtime-selected fixed tables (2026-10-30).** Views and selections of a fixed table by integer expressions
   of runtime position extents are replayed at execution (`offset.selected_table`); Dynamo export no longer duck-shapes.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
