@@ -342,7 +342,16 @@ lemma nsPoly_iterate_growth {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) (k :
         _ ≤ (321 / 100) ^ k * (17 / 25) := by nlinarith
         _ ≤ (321 / 100) ^ k * nsPoly t := mul_le_mul_of_nonneg_left hs1 h3.le
 
-/-- The growth bound with factor 3 ≤ g, the form most callers use. -/
+/-- The band: after k ≥ 5 steps every t ∈ [1/500, hi] lands in [lo, hi] (g^5 / 500 ≥ lo). -/
+lemma nsPoly_band {t : ℝ} {k : ℕ} (hk : 5 ≤ k) (hδ : 1 / 500 ≤ t) (h1 : t ≤ 121 / 100) :
+    17 / 25 ≤ nsPoly^[k] t ∧ nsPoly^[k] t ≤ 121 / 100 := by
+  obtain ⟨hlo, hhi⟩ := nsPoly_iterate_growth (t := t) (by linarith) h1 k
+  refine ⟨le_trans (le_min ?_ le_rfl) hlo, hhi⟩
+  have hg : ((321 : ℝ) / 100) ^ 5 ≤ (321 / 100) ^ k := pow_le_pow_right₀ (by norm_num) hk
+  calc (17 / 25 : ℝ) ≤ (321 / 100) ^ 5 * (1 / 500) := by norm_num
+    _ ≤ (321 / 100) ^ k * t := mul_le_mul hg hδ (by norm_num) (by positivity)
+
+/-- The growth bound with factor 3 ≤ g, for statements written with 3^k. -/
 lemma nsPoly_iterate {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) (k : ℕ) :
     min (3 ^ k * t) (17 / 25) ≤ nsPoly^[k] t ∧ nsPoly^[k] t ≤ 121 / 100 := by
   obtain ⟨hlo, hhi⟩ := nsPoly_iterate_growth h0 h1 k

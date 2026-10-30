@@ -1229,7 +1229,7 @@ def test_layer_norm_states_its_centring_assumption(source):
     output = graph.norm(x, "norm", gain=False, kind="layer", eps=4.0)
     graph.loss(output)
     stated = PRIMITIVES["norm"].stated(output.producer)
-    assumption = next(item for item in stated if item.name == "LayerNorm iid coordinates")
+    assumption = next(item for item in stated if item.name == "LayerNorm uncorrelated coordinates")
     assert "sum_{i != j} E[x_i x_j] = 0" in assumption.statement      # what `centred_mean_square` needs
     assert "a common mean" in assumption.statement and "earlier LayerNorm" in assumption.statement
     assert assumption.consequence == ("centred_mean_square",)
@@ -1376,11 +1376,26 @@ def test_muons_step_size_is_inside_the_proved_rank_cap_bracket(batch):
             assert lower * 0.999 <= m.step_fro[key] <= upper * 1.001, (key, lower, m.step_fro[key], upper)
 
 
-def test_the_rank_cap_constants_are_the_claims():
+def test_the_rank_cap_range_reads_the_claims_constants(monkeypatch):
+    """`muon_rank_cap_range` takes delta, lo and hi from claim `muon_rank_cap`: patched constants give the bracket's
+    closed form with the patched values (a delta between two normalised singular values drops the smaller ones)."""
     from fractions import Fraction
 
-    from tensor_engine.step_constants import _rank_cap_constants
-    assert _rank_cap_constants() == (Fraction(121, 100), Fraction(17, 25), Fraction(7, 2500))
+    from tensor_engine import step_constants as sc
+    from tensor_engine.claims import MUON_RANK_CAP
+    from tests.patching import patch_claim, with_constants
+    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    law = next(p.law for p in predict(graph, MUON, base, {"width": 1.0}, 8, 1).params.values() if p.law.matrix)
+    s, frob = sc.gradient_spectrum(law)
+    rank = int(np.sum(s > 1e-12 * s.max()))
+    t = np.sort(s / frob)[::-1][:rank]                      # the nonzero normalised singular values
+    assert rank > 1 and t[-1] >= 1 / 500 and sc.muon_rank_cap_range(law) == pytest.approx(
+        (17 / 25 * math.sqrt(rank), 121 / 100 * math.sqrt(rank)), rel=1e-12)
+    keep = rank // 2
+    delta = Fraction((t[keep - 1] + t[keep]) / 2)
+    patch_claim(monkeypatch, sc, "MUON_RANK_CAP", with_constants(MUON_RANK_CAP, delta=delta, lo=Fraction(1, 2),
+                                                                     hi=Fraction(2)))
+    assert sc.muon_rank_cap_range(law) == pytest.approx((math.sqrt(keep) / 2, 2 * math.sqrt(rank)), rel=1e-12)
 
 
 @pytest.mark.slow

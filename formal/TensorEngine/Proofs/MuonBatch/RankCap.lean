@@ -1,6 +1,6 @@
 /- Rank-capped Muon: the executed Newton-Schulz direction of a matrix of rank at most R has squared Frobenius norm at most
    (1.21)² R (rank cap: R directions, entries of mean square (1.21)² R / (m n)), and at least (17/25)² times the
-   number of its normalised singular values above 7/2500 once five steps are taken. Exact form: ‖NS_k(X)‖_F² = Σ_j φ^k(d_j)
+   number of its normalised singular values at least 1/500 once five steps are taken. Exact form: ‖NS_k(X)‖_F² = Σ_j φ^k(d_j)
    over the eigenvalues d_j of XᵀX (X the Frobenius-normalised input). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
@@ -97,43 +97,30 @@ theorem nsIter_frobenius_le (X : Matrix (Fin p) (Fin q) ℝ) (hF : ∑ i, ∑ j,
         nlinarith [sq_nonneg (121 / 100 : ℝ)]
     _ = (121 / 100) ^ 2 * R := by ring
 
-/-- φ^k on an eigenvalue is the square of the k-fold quintic on its root. -/
-lemma phi_iterate_eq_sq {d : ℝ} (h0 : 0 ≤ d) (k : ℕ) : phi^[k] d = (Updates.nsPoly^[k] (Real.sqrt d)) ^ 2 := by
-  induction k with
-  | zero => simp [Real.sq_sqrt h0]
-  | succ k ih => rw [Function.iterate_succ_apply', Function.iterate_succ_apply', ih, ← phi_eq_sq]
-
-/-- **Band lower bound**: after k ≥ 5 steps every eigenvalue d_j ≥ (7/2500)² of the normalised Gram matrix contributes at
-    least (17/25)². -/
+/-- **Band lower bound**: after k ≥ 5 steps every eigenvalue d_j ≥ (1/500)² of the normalised Gram matrix contributes at
+    least (17/25)² (`Updates.nsPoly_band` on √d_j). -/
 theorem nsIter_frobenius_ge (X : Matrix (Fin p) (Fin q) ℝ) (hF : ∑ i, ∑ j, X i j ^ 2 ≤ 1) (k : ℕ) (hk : 5 ≤ k)
     {V : Matrix (Fin q) (Fin q) ℝ} (d : Fin q → ℝ) (hV : Vᵀ * V = 1) (hB : Xᵀ * X = V * diagonal d * Vᵀ) :
-    (17 / 25) ^ 2 * ((Finset.univ.filter fun j => (7 / 2500 : ℝ) ^ 2 ≤ d j).card : ℝ)
+    (17 / 25) ^ 2 * ((Finset.univ.filter fun j => (1 / 500 : ℝ) ^ 2 ≤ d j).card : ℝ)
       ≤ ∑ i, ∑ j, (((Ops.nsStepMatrix Ops.nsA Ops.nsB Ops.nsC)^[k] X) i j) ^ 2 := by
   rw [nsIter_frobenius_eq X d hV hB k]
   have hnn : ∀ j, 0 ≤ phi^[k] (d j) := fun j => by
     rw [phi_iterate_eq_sq (gram_eigs_mem X hF d hV hB j).1]; positivity
-  have hlow : ∀ j, (7 / 2500 : ℝ) ^ 2 ≤ d j → (17 / 25 : ℝ) ^ 2 ≤ phi^[k] (d j) := by
+  have hlow : ∀ j, (1 / 500 : ℝ) ^ 2 ≤ d j → (17 / 25 : ℝ) ^ 2 ≤ phi^[k] (d j) := by
     intro j hj
     obtain ⟨h0, h1⟩ := gram_eigs_mem X hF d hV hB j
     rw [phi_iterate_eq_sq h0]
-    have hs : (7 / 2500 : ℝ) ≤ Real.sqrt (d j) := by
-      rw [show (7 / 2500 : ℝ) = Real.sqrt ((7 / 2500) ^ 2) by rw [Real.sqrt_sq (by norm_num)]]
+    have hs : (1 / 500 : ℝ) ≤ Real.sqrt (d j) := by
+      rw [show (1 / 500 : ℝ) = Real.sqrt ((1 / 500) ^ 2) by rw [Real.sqrt_sq (by norm_num)]]
       exact Real.sqrt_le_sqrt hj
     have hs1 : Real.sqrt (d j) ≤ 121 / 100 := by
       have : Real.sqrt (d j) ≤ 1 := by rw [Real.sqrt_le_one]; exact h1
       linarith
-    obtain ⟨hlo, _⟩ := Updates.nsPoly_iterate (by positivity) hs1 k
-    have h3 : (17 / 25 : ℝ) ≤ 3 ^ k * Real.sqrt (d j) := by
-      have h243 : (243 : ℝ) ≤ 3 ^ k := by
-        calc (243 : ℝ) = 3 ^ 5 := by norm_num
-          _ ≤ 3 ^ k := pow_le_pow_right₀ (by norm_num) hk
-      nlinarith
-    have : (17 / 25 : ℝ) ≤ Updates.nsPoly^[k] (Real.sqrt (d j)) := le_trans (le_min h3 le_rfl) hlo
-    exact pow_le_pow_left₀ (by norm_num) this 2
-  calc (17 / 25 : ℝ) ^ 2 * ((Finset.univ.filter fun j => (7 / 2500 : ℝ) ^ 2 ≤ d j).card : ℝ)
-      = ∑ j ∈ Finset.univ.filter (fun j => (7 / 2500 : ℝ) ^ 2 ≤ d j), (17 / 25 : ℝ) ^ 2 := by
+    exact pow_le_pow_left₀ (by norm_num) (Updates.nsPoly_band hk hs hs1).1 2
+  calc (17 / 25 : ℝ) ^ 2 * ((Finset.univ.filter fun j => (1 / 500 : ℝ) ^ 2 ≤ d j).card : ℝ)
+      = ∑ j ∈ Finset.univ.filter (fun j => (1 / 500 : ℝ) ^ 2 ≤ d j), (17 / 25 : ℝ) ^ 2 := by
         rw [Finset.sum_const, nsmul_eq_mul]; ring
-    _ ≤ ∑ j ∈ Finset.univ.filter (fun j => (7 / 2500 : ℝ) ^ 2 ≤ d j), phi^[k] (d j) :=
+    _ ≤ ∑ j ∈ Finset.univ.filter (fun j => (1 / 500 : ℝ) ^ 2 ≤ d j), phi^[k] (d j) :=
         Finset.sum_le_sum fun j hj => hlow j (Finset.mem_filter.1 hj).2
     _ ≤ ∑ j, phi^[k] (d j) := Finset.sum_le_sum_of_subset_of_nonneg (Finset.filter_subset _ _) fun j _ _ => hnn j
 
@@ -206,13 +193,13 @@ theorem orthogonalise_frobenius_le (steps : ℕ) (eps : ℝ) (heps : 0 ≤ eps) 
     rw [e]
     exact nsIter_frobenius_le _ hXF R steps hrk
 
-/-- **Band lower bound, wide or square input (m ≤ n)**: with five or more steps, every eigenvalue ≥ (7/2500)² of the
+/-- **Band lower bound, wide or square input (m ≤ n)**: with five or more steps, every eigenvalue ≥ (1/500)² of the
     normalised Gram matrix XᵀX (X = g / (‖g‖_F + eps): the squared normalised singular values of g) contributes at least
     (17/25)² to the squared Frobenius norm of the executed direction. -/
 theorem orthogonalise_frobenius_ge_wide (hmn : m ≤ n) (steps : ℕ) (hk : 5 ≤ steps) (eps : ℝ) (heps : 0 ≤ eps)
     (g : Fin m → Fin n → ℝ) {V : Matrix (Fin n) (Fin n) ℝ} (d : Fin n → ℝ) (hV : Vᵀ * V = 1)
     (hB : (normalised eps g)ᵀ * normalised eps g = V * diagonal d * Vᵀ) :
-    (17 / 25) ^ 2 * ((Finset.univ.filter fun j => (7 / 2500 : ℝ) ^ 2 ≤ d j).card : ℝ)
+    (17 / 25) ^ 2 * ((Finset.univ.filter fun j => (1 / 500 : ℝ) ^ 2 ≤ d j).card : ℝ)
       ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 := by
   have h := Ops.orthogonalise_eq (m := m) (n := n) steps eps g
   rw [if_neg (not_lt.2 hmn)] at h
@@ -229,7 +216,7 @@ theorem orthogonalise_frobenius_ge_wide (hmn : m ≤ n) (steps : ℕ) (hk : 5 �
 theorem orthogonalise_frobenius_ge_tall (hmn : n < m) (steps : ℕ) (hk : 5 ≤ steps) (eps : ℝ) (heps : 0 ≤ eps)
     (g : Fin m → Fin n → ℝ) {V : Matrix (Fin m) (Fin m) ℝ} (d : Fin m → ℝ) (hV : Vᵀ * V = 1)
     (hB : normalised eps g * (normalised eps g)ᵀ = V * diagonal d * Vᵀ) :
-    (17 / 25) ^ 2 * ((Finset.univ.filter fun j => (7 / 2500 : ℝ) ^ 2 ≤ d j).card : ℝ)
+    (17 / 25) ^ 2 * ((Finset.univ.filter fun j => (1 / 500 : ℝ) ^ 2 ≤ d j).card : ℝ)
       ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 := by
   have h := Ops.orthogonalise_eq (m := m) (n := n) steps eps g
   rw [if_pos hmn] at h

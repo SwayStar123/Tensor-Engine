@@ -91,16 +91,19 @@ def _centred_mean_square(constants, ms, n):
 
 CENTRED_MEAN_SQUARE = Claim(
     name="centred_mean_square",
-    used_by="primitives.norm (LayerNorm's centring correction: Norm.predict, Norm.first_step)",
+    used_by=("primitives.norm (LayerNorm's expected centred mean square in Norm.predict and Norm.first_step; not the "
+             "first-step backward's (1 + r(2 - r))/n term)"),
     statement=("Centring n coordinates removes 1/n of their expected mean square when their off-diagonal products "
                "sum to zero: X_1..X_n in L^2 (any joint law) with sum_{i != j} E[X_i X_j] = 0 (e.g. pairwise "
                "uncorrelated with zero means; neither zero means nor equal second moments are needed) have, "
-               "exactly, E[mean_i (X_i - mean_j X_j)^2] = (1 - removed/n) mean_i E[X_i^2], removed = 1: LayerNorm's "
-               "centred mean square (as `norm.normalised_rms` executes it) at the average second moment. The "
+               "exactly, E[mean_i (X_i - mean_j X_j)^2] = (1 - removed/n) mean_i E[X_i^2], removed = 1: the "
+               "quantity `norm.normalised_rms` computes, in expectation, at the average second moment. The "
                "corollary of `equicorrelated_sum` at c = 0 (E[(sum_j X_j)^2] = n v) and mean_i (X_i - m)^2 = "
-               "mean_i X_i^2 - m^2. Correlated coordinates break it (an already centred input loses nothing)."),
+               "mean_i X_i^2 - m^2. A nonzero off-diagonal sum breaks it (an already centred input loses nothing); "
+               "for X = W h at a fixed W the removed fraction is c/n with a random c = O(1), and the identity holds "
+               "in expectation over W."),
     terms=(),
-    constants=(("removed", F(1)),),
+    constants=(("removed", F(1)),),     # only 1 makes the identity true
     evaluator=_centred_mean_square,
     lean_identity=PROBABILITY + """
   (n : ℕ) (X : Fin n → Ω → ℝ),

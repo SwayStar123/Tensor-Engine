@@ -47,9 +47,7 @@ Muon / HyperP hidden 0.39-0.61 (rising with width).
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass, field, replace
-from fractions import Fraction
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 import numpy as np
@@ -756,27 +754,19 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), shared, *template)
 
 
-def _rank_cap_constants() -> tuple[Fraction, Fraction, Fraction]:
-    """(121/100, 17/25, 7/2500): the constants of claim `muon_rank_cap` (the sup of the quintic's iterates on [0, 1], the lower
-    edge of the band they lift and its smallest lifted eigenvalue's root), read from the claim's own statement."""
-    pairs = re.findall(r"\((\d+) / (\d+)(?: : ℝ)?\)", MUON_RANK_CAP.lean_identity)[:3]
-    upper, lower, edge = (Fraction(int(a), int(b)) for a, b in pairs)
-    return upper, lower, edge
-
-
 def muon_rank_cap_range(law: GradientLaw) -> tuple[float, float]:
     """The proved bracket of the size of a Muon step on this gradient (claim `muon_rank_cap`, exact for any gradient and for
-    the executed Newton-Schulz with five steps): (17/25) sqrt(#{d_j >= (7/2500)^2}) <= ||NS(G)||_F <= (121/100) sqrt(rank G),
-    d_j the eigenvalues of the oriented Gram matrix of G / ||G||_F. The rank and the d_j are read from the draw of
-    `gradient_spectrum` (the rank cap R = min(uses, rows, cols) is the draw's own); the bracket is a theorem about the
-    executed op, the point estimate of `muon_spectrum_response` is a model of the gradient's spectrum."""
-    upper, lower, edge = _rank_cap_constants()
+    the executed Newton-Schulz with five steps): lo sqrt(#{d_j >= delta^2}) <= ||NS(G)||_F <= hi sqrt(rank G), d_j the
+    eigenvalues of the oriented Gram matrix of G / ||G||_F, the constants the claim's. The rank and the d_j are read from
+    the draw of `gradient_spectrum` (the rank cap R = min(uses, rows, cols) is the draw's own); the bracket is a theorem
+    about the executed op, the point estimate of `muon_spectrum_response` is a model of the gradient's spectrum."""
+    hi, lo, delta = (float(MUON_RANK_CAP.value(k)) for k in ("hi", "lo", "delta"))
     s, frob = gradient_spectrum(law)
     if frob <= 0:
         return 0.0, 0.0
     d = (s / frob) ** 2
     rank = int(np.sum(s > 1e-12 * s.max()))
-    return float(lower) * math.sqrt(float(np.sum(d >= float(edge) ** 2))), float(upper) * math.sqrt(rank)
+    return lo * math.sqrt(float(np.sum(d >= delta ** 2))), hi * math.sqrt(rank)
 
 
 def spectral_response(law: GradientLaw, power: float) -> StepResponse:

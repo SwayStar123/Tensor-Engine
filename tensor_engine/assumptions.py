@@ -314,12 +314,14 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "by a depth-independent constant for all l < m. For random initialization this is a width-first, high-probability "
     "claim, uniform in depth and in the stated bounded range of the base learning rate")
 
-LAYER_NORM_IID = Stated(
-    "LayerNorm iid coordinates",
+LAYER_NORM_UNCORRELATED = Stated(
+    "LayerNorm uncorrelated coordinates",
     "a LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation "
     "(sum_{i != j} E[x_i x_j] = 0, e.g. pairwise uncorrelated with zero means; iid is not needed), so centring "
     "multiplies its expected mean square by 1 - 1/n; a common mean and correlations, including those created by an "
-    "earlier LayerNorm, violate this",
+    "earlier LayerNorm, violate this. The first-step rule then plugs this expected mean square into ms / (ms + eps) "
+    "and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed width), and its backward's (1 + r(2 - r))/n "
+    "is not derived from a claim",
     consequence=("centred_mean_square",))
 
 

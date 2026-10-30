@@ -128,7 +128,7 @@ ASSUMPTION_DISPOSITIONS = {
     "position-reduction initialization independence and trained-change coherence":
         "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
-    "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
+    "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation and the backward's centring term remain open (P0.10.1)",
     "expanding-use gradient independence": "conditional modelling assumption — stated only where neither TP3's thm:GIA (init, a graph passing the Simple GIA Check) nor the operator norm (fan-out not outgrowing fan-in) gives the CLT backward reading; Lean proves square special cases",
     "adafactor_entrywise": "modelling simplification — Adafactor's factored moment, relative step and clipping are not derived",
     "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",

@@ -632,12 +632,11 @@ class Elementwise(Transform):
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
     "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
-    "sets the effective rank by its decay (findings 2026-10-02). For Muon's executed direction (`Ops.orthogonalise`) "
-    "the rule's reading ||O||_F^2 ~ r is proved in part: the upper half for any spectrum (`muon_operator_norm`: "
-    "||O||_op <= hi; `muon_rank_cap`: ||O||_F^2 <= hi^2 rank), the lower half ||O||_F^2 >= lo^2 r only given the "
-    "saturated branch's hypothesis, every counted normalised singular value >= delta (`newton_schulz_band` per "
-    "direction; `muon_rank_cap` counts those above its own threshold). Nothing proves either half for the other "
-    "transforms that assume it (dual.Dual, calculus.Rotated).",
+    "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` (Muon's direction; the "
+    "spectral `dual.Dual` scales it by sqrt(rows / cols)) the reading ||O||_F^2 ~ r is proved in part: the upper "
+    "half for any spectrum (`muon_operator_norm`, `muon_rank_cap`: ||O||_F^2 <= hi^2 rank), the lower half given "
+    "the saturated branch's hypothesis (`muon_rank_cap`: ||O||_F^2 >= lo^2 #{t_j >= delta}). Nothing is proved "
+    "for calculus.Rotated.",
     consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"))
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
@@ -666,18 +665,19 @@ def orthogonal_saturated_branch() -> Stated:
     crossover = NEWTON_SCHULZ[0] ** -NEWTON_SCHULZ_STEPS
     return Stated(
         "orthogonal saturated Newton-Schulz branch",
-        f"Fixed-K Muon (K = {NEWTON_SCHULZ_STEPS} executed Newton-Schulz steps) uses the polar-like width rule: every "
-        "counted singular direction comes out Theta(1). Proved for K >= 5 (`newton_schulz_spectral`, "
-        f"`newton_schulz_band`): a normalised singular value t = s / (||s||_2 + eps) >= delta = {delta} maps into "
+        f"Fixed-K Muon (K = {NEWTON_SCHULZ_STEPS} executed Newton-Schulz steps) uses the polar-like width rule "
+        "||O||_F^2 ~ r over its r counted singular directions. Proved for K >= 5 (`newton_schulz_spectral`, "
+        f"`newton_schulz_band`): a normalised singular value t = s / (||G||_F + eps) >= delta = {delta} maps into "
         f"[lo, hi] = [{lo}, {hi}]; a smaller one only to >= min(({growth})^K t, lo), so it may stay below the band "
-        f"(the linear crossover is a^-K = {crossover:.3g}). Assumed: every counted direction has t >= delta; for a "
-        f"flat rank-r spectrum (t = 1/sqrt(r) when eps << ||G||_F) that is r <= delta^-2 = {math.floor(delta ** -2)}. "
-        "newton_schulz.spectrum_status checks the executed map against the same band. An MP model describes the bulk "
-        "crossover but does not certify the minimum singular value.",
-        consequence=("newton_schulz_spectral", "newton_schulz_band"))
+        f"(the linear crossover is a^-K = {crossover:.3g}); hence lo^2 #{{t_j >= delta}} <= ||O||_F^2 <= hi^2 rank G "
+        "(`muon_rank_cap`). Assumed: a Theta(1) fraction of the r counted directions has t >= delta (not every one: "
+        "a square Gaussian gradient has about 2 delta sqrt(n) / pi of them below, 1% at n = 64). For a flat rank-r "
+        f"spectrum (t = 1/sqrt(r) when eps << ||G||_F) that holds for r <= delta^-2 = {math.floor(delta ** -2)}, a "
+        "window independent of width: fixed-K Muon leaves this branch as r grows past it. An MP model describes the "
+        "bulk crossover but does not certify the fraction.",
+        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"))
 
 
-ORTHOGONAL_SATURATED_BRANCH = orthogonal_saturated_branch()     # as of the shipped claim (rules call the function)
 ORTHOGONAL_INPUT_CAPTURE = Stated(
     "orthogonal input-covariance capture",
     "The learning-rate width exponent assumes the joint input/update capture kappa_in = H_U / tr(C_in) = Theta(1), "

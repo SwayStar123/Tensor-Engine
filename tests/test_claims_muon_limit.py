@@ -282,12 +282,13 @@ def test_muon_limit_numeric():
     targets = np.array(_stats(T, z, m, fns["h2"], np))
     assert min(targets[T + 3:T + 3 + T]) > 0.05                           # τ*_w > 0
     # the limit update A R_w Bᵀ/n: singular values = NS image of the Nesterov input's normalised ones (claim caveat)
+    delta, lo, hi = (float(NEWTON_SCHULZ_BAND.value(k)) for k in ("delta", "lo", "hi"))
     for w in range(T):
         P, Q, C = _grams(m, w, lay)
         R, tau = _core(m, w, lay)
         s_in = np.linalg.svd(_psd_sqrt(P) @ C @ _psd_sqrt(Q), compute_uv=False) / (math.sqrt(tau) + EPS0)
         s_out = np.linalg.svd(_psd_sqrt(P) @ R @ _psd_sqrt(Q), compute_uv=False)
-        assert s_in.min() > float(NEWTON_SCHULZ_BAND.value("delta")) and np.all((0.68 <= s_out) & (s_out <= 1.21)), (w, s_in, s_out)
+        assert s_in.min() > delta and np.all((lo <= s_out) & (s_out <= hi)), (w, s_in, s_out)
     # step 1: the second direction is barely above the band's threshold (0.0084 in the claim text)
     assert s_in.min() < 0.02
     assert targets[T + 3 + T] > 1e-3                                       # Θ(1) Muon effect on h2
