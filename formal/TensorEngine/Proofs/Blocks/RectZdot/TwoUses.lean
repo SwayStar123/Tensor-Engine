@@ -240,18 +240,18 @@ lemma pr2_blockPL : BlockPL (pr2Spec dI) := by
     if k = 0 then 1 else if k = 1 then prc b else if k = 2 then rdc (viewB v) 0 b + prc b
       else if k = 3 then rdc (viewB v) 1 b + rdc (viewB v) 2 b else 0)
   by_cases h0 : k = 0
-  · simp only [h0, if_true]
+  · simp only [if_pos h0]
     exact PLx.const _
   by_cases h1 : k = 1
-  · simp only [h0, h1, if_true, if_false]
+  · simp only [if_neg h0, if_pos h1]
     exact PLx.const _
   by_cases h2 : k = 2
-  · simp only [h0, h1, h2, if_true, if_false]
+  · simp only [if_neg h0, if_neg h1, if_pos h2]
     exact (plx_rdc _ _ _ _).add (PLx.const _)
   by_cases h3 : k = 3
-  · simp only [h0, h1, h2, h3, if_true, if_false]
+  · simp only [if_neg h0, if_neg h1, if_neg h2, if_pos h3]
     exact (plx_rdc _ _ _ _).add (plx_rdc _ _ _ _)
-  · simp only [h0, h1, h2, h3, if_false]
+  · simp only [if_neg h0, if_neg h1, if_neg h2, if_neg h3]
     exact PLx.const _
 
 /-! ### The class structure and the inputs of `pr2Spec` -/
@@ -297,10 +297,10 @@ lemma pr2_nopp2 : ∀ s < 2, ¬ OppUse P2 s 2 := by
 lemma pr2_nopp0 : ∀ s < 0, ¬ OppUse P2 s 0 := fun s hs => absurd hs (Nat.not_lt_zero s)
 
 lemma pr2_bInp0 (b : Fin (2 + dI)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) : bInp P2 4 0 b ξ = 1 := by
-  simp [bInp, pr2Spec, Spec.mk']
+  simp [bInp]
 
 lemma pr2_bInp1 (b : Fin (2 + dI)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) : bInp P2 4 1 b ξ = prc b := by
-  simp [bInp, pr2Spec, Spec.mk']
+  simp [bInp]
 
 lemma pr2_bInp2 (b : Fin (2 + dI)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) :
     bInp P2 4 2 b ξ = pr2Row dI ξ 0 b + prc b := by
@@ -332,7 +332,7 @@ lemma pr2_asm0 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) (ξ : Fin (4 * ((2 + dI) 
       pr2_bChol00]
     by_cases hc : (c : ℕ) < 1
     · rw [if_pos hc, if_pos ⟨hb, hc⟩]
-      simp [pr2Spec, Spec.mk']
+      simp
     · rw [if_neg hc, if_neg (fun h => hc h.2), zero_mul]
   rw [Finset.sum_congr rfl fun c _ => h1 c, Finset.sum_eq_single (⟨0, by omega⟩ : Fin (2 + dI))]
   · simp

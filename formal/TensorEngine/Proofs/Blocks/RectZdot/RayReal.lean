@@ -546,11 +546,55 @@ lemma cAvg_close_det (H : RealSetup P d μ n1 κ η) {K : ℕ} (c : Fin P.C) (f 
     (H.le1w w c) hq (by positivity)
   refine hmain.trans (add_le_add ?_ ?_)
   · rw [div_le_div_iff₀ (lt_of_lt_of_le (by positivity) hq) hκ]
-    have := h3 c
-    have hp : 0 ≤ |(n1 w c : ℝ) - (blkSize P d μ w c : ℕ)| := abs_nonneg _
-    nlinarith [mul_nonneg hBf hp, mul_nonneg hBf (mul_nonneg hη hw'.le)]
+    have a := mul_le_mul_of_nonneg_left (h3 c) (by positivity : 0 ≤ 3 * Bf * κ)
+    have b := mul_le_mul_of_nonneg_left hq (by positivity : 0 ≤ 3 * Bf * η)
+    calc 3 * Bf * |(n1 w c : ℝ) - (blkSize P d μ w c : ℕ)| * κ = 3 * Bf * κ * |(n1 w c : ℝ) - (μ w * d c : ℕ)| := by
+          simp only [blkSize]; ring
+      _ ≤ 3 * Bf * κ * (η * w) := a
+      _ = 3 * Bf * η * (κ * w) := by ring
+      _ ≤ _ := b
   · refine mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt ?_) hLf
     refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun s _ => ms_mask_le c _ _ s) hκ.le
+
+lemma lip_abs {K : ℕ} {f : (Fin K → ℝ) → ℝ} {Lf : NNReal} (hf : LipschitzWith Lf f) (u v : Fin K → ℝ) :
+    |f u - f v| ≤ (Lf : ℝ) * ‖u - v‖ := by
+  have := hf.dist_le_mul u v
+  rwa [Real.dist_eq, dist_eq_norm] at this
+
+lemma pl_of_lip {K : ℕ} {f : (Fin K → ℝ) → ℝ} {Lf : NNReal} (hf : LipschitzWith Lf f) :
+    PseudoLipschitz f (Lf : ℝ) 1 := by
+  intro u v
+  refine (lip_abs hf u v).trans ?_
+  rw [pow_one]
+  have : (1 : ℝ) ≤ 1 + ‖u‖ + ‖v‖ := by linarith [norm_nonneg u, norm_nonneg v]
+  have h0 : 0 ≤ (Lf : ℝ) * ‖u - v‖ := mul_nonneg Lf.2 (norm_nonneg _)
+  nlinarith
+
+variable {D : ℕ} (hD : 0 < D) (hdD : ∀ c, d c ≤ D)
+
+include hD hdD in
+/-- The block master theorem at square width w (the sizes only need the two `RealSetup` facts about the block part). -/
+lemma cvp_block_real (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
+    (H : RealSetup P d μ n1 κ η) (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (L : ℝ)
+    (hf : PseudoLipschitz f L 1) :
+    CvP (fun w => matsLaw P.M w)
+      (fun w Ws => cAvg P (blkSize P d μ w) (cRestrict P (blkSize P d μ w) (H.le2w w) Ws) K c f)
+      (blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f)) := by
+  have h : CvP (fun w => cLaw P (blkSize P d μ w)) (fun w W => cAvg P (blkSize P d μ w) W K c f)
+      (blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f)) := by
+    intro ε hε
+    have h2 := (cAvg_tendsto_blockLimit P d hD hdD hφ K c f L hf ε hε).comp H.hμ
+    simp only [Function.comp_def] at h2
+    exact h2
+  have hmeas : ∀ w, Measurable (cRestrict P (blkSize P d μ w) (H.le2w w)) := fun w =>
+    measurable_pi_iff.2 fun x => measurable_pi_apply _
+  have hmap : ∀ w, (matsLaw P.M w).map (cRestrict P (blkSize P d μ w) (H.le2w w)) = cLaw P (blkSize P d μ w) :=
+    fun w => cLaw_restrict P (blkSize P d μ w) (H.le2w w)
+  have := CvP.transport (Ω := fun w => CIdx P (blkSize P d μ w) → ℝ) (μ := fun w => cLaw P (blkSize P d μ w))
+    (Ω' := fun w => Idx P.M w → ℝ) (μ' := fun w => matsLaw P.M w)
+    (f := fun w => cRestrict P (blkSize P d μ w) (H.le2w w)) hmeas hmap h
+  intro ε hε
+  exact this ε hε
 
 end Quant
 
