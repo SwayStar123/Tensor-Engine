@@ -17,7 +17,7 @@ cd "$repo"    # the sbatch paths below are relative to the repository root
 : "${RELEASE_ROOT:?RELEASE_ROOT is not set: export RELEASE_ROOT=<path on SCRATCH>}"
 if [[ -n ${SLURM_JOB_ID:-} ]]; then    # inside the follow-up nobody watches the output: any failure leaves STOPPED (PROTOCOL.md)
     mkdir -p "$RELEASE_ROOT/advance"
-    errors=$RELEASE_ROOT/advance/follow-up.err
+    errors=$RELEASE_ROOT/advance/follow-up-$variant.err
     exec 3>&2 2>"$errors"
     on_exit() {
         local status=$? command=$BASH_COMMAND

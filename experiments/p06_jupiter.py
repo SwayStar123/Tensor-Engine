@@ -19,7 +19,7 @@ import numpy as np
 from scipy.stats import t
 
 from experiments.reporting import bootstrap_optimum, drift, quadratic_optimum  # shared release statistics
-from experiments.release.sweep import MAX_NODES
+from experiments.release.sweep import array_throttles
 
 SEEDS = range(5)
 EXPERIMENTS = ("lora", "hyperp", "rank", "frontier", "mhc")
@@ -136,29 +136,14 @@ def release_python() -> str:
     return shlex.join(["apptainer", "exec", "--nv", container, python] if container else [python])
 
 
-def _throttles(elements: list[int]) -> list[int]:
-    """The `%K` of one-node arrays run at once: each K >= 1, the sum within MAX_NODES, nodes handed out round robin.
-
-    The one-node case of `array_throttles` in experiments/release/slurm/preflight.sh (a test checks that they agree).
-    """
-    if len(elements) > MAX_NODES:
-        raise ValueError(f"{len(elements)} arrays cannot run at once on MAX_NODES={MAX_NODES} nodes: submit fewer experiments")
-    throttles = [1] * len(elements)
-    for _ in range(MAX_NODES - len(elements)):
-        grown = [i for i, count in enumerate(elements) if throttles[i] < count]
-        if not grown:
-            break
-        throttles[min(grown, key=lambda i: (throttles[i], i))] += 1
-    return throttles
-
-
 def write_tasks(out_dir: Path, names: tuple[str, ...]) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     python = release_python()
     tasks = {name: [f"{python} -m experiments.p06_jupiter run {name} {task_id(i)}" for i in range(len(MATRIX[name]))]
              for name in names}
     elements = [math.ceil(len(lines) / 4) for lines in tasks.values()]    # pack.sbatch: 4 tasks per one-node element
-    for (name, lines), count, throttle in zip(tasks.items(), elements, _throttles(elements)):
+    throttles = array_throttles([(1, count) for count in elements])
+    for (name, lines), count, throttle in zip(tasks.items(), elements, throttles):
         path = out_dir / f"p06_{name}.txt"
         estimate = sum(_run_hours(name, task) for task in MATRIX[name])
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")

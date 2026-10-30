@@ -49,7 +49,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lr_free.py::test_anytime_fires_at_different_steps_across_conditions",
     "test_lr_free.py::test_anytime_first_check_is_after_one_memory_and_calibrated_on_noise",
     "test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement",
-    "test_release_advance.py::test_ladder_runs_the_unit_global_seeds_between_the_global_grid_and_the_role_scans",
     "test_release_dryrun.py::test_advance_plans_the_first_landscape_grid",
     "test_release_dryrun.py::test_collect_reports_every_gate_with_its_status",
     "test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify",

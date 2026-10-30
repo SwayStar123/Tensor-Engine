@@ -5,16 +5,16 @@ from pathlib import Path
 import pytest
 
 from experiments.release import advance, analyze, sweep
+from tests.release_fixtures import write_run
 
 
 def _finish(root, configs, edge=False):
     for config in configs:
-        path = root / "runs" / config["name"]
-        path.mkdir(parents=True, exist_ok=True)
         center = min(c["log2_lr"] for c in configs) if edge else sweep.PROTOCOL["centres"][config["arch"]][config["arm"]]
-        row = {**config, "config": config, "finished": True, "nonembedding_params": config["width"] ** 2 * config["depth"], "val_loss": (config["log2_lr"] - center) ** 2, "test_loss": 1.0}
-        (path / "final.json").write_text(json.dumps(row))
-        (path / "config.json").write_text(json.dumps(config))
+        write_run(
+            root, config, finished=True, nonembedding_params=config["width"] ** 2 * config["depth"],
+            val_loss=(config["log2_lr"] - center) ** 2, test_loss=1.0,
+        )
 
 
 def _diverge(root, configs):
@@ -168,25 +168,49 @@ def test_diverged_selection_inputs_count_as_infinite_loss():
 
 def test_retuned_transfer_qualifies_only_at_its_seed_1_val_best_point():
     own = [row for row in _transfer_rows(1.0) if row["transfer_source"] == "own"]
-    grid = [_x("mup", "llama-retuned", 1, lr, 2.0 + abs(lr + 9), 1.0) for lr in (-10.0, -9.5, -9.0, -8.5, -8.0)]
-    seeds = [_x("mup", "llama-retuned", seed, -9.0, 2.0, 1.0) for seed in (2, 3)]
     off_best = [_x("mup", "llama-retuned", seed, -8.0, 1.0, 9.0) for seed in (2, 3)]    # 3 seeds within noise, not the best point
-    assert not sweep.qualifying_transfers(own + grid + seeds + off_best)
-    good = [{**row, "val_loss": 1.0} if row["log2_lr"] == -9.0 else row for row in grid + seeds]
-    assert [[row["name"] for row in point] for point in sweep.qualifying_transfers(own + good)] == [
+    assert not sweep.qualifying_transfers(own + _retuned(2.0) + off_best)
+    assert [[row["name"] for row in point] for point in sweep.qualifying_transfers(own + _retuned(1.0))] == [
         ["mup-llama-retuned--9.0-s1", "mup-llama-retuned--9.0-s2", "mup-llama-retuned--9.0-s3"]
     ]
 
 
-def _xtarget(tmp_path, rows):
+def _write_x(tmp_path, rows):
     for row in rows:    # xtarget reads only these rows: a minimal X-stage config each
         config = sweep.base_config("small", "X", "deepseek", "engine", 512, 2, row["log2_lr"], row["seed"])
         config.update(gauge=row["gauge"], transfer_source=row["transfer_source"], role_lr=row["role_lr"], name=row["name"])
-        path = tmp_path / "runs" / row["name"]
-        path.mkdir(parents=True)
-        (path / "final.json").write_text(json.dumps({**config, "config": config, "finished": True, "val_loss": row["val_loss"], "test_loss": row["test_loss"]}))
-        (path / "config.json").write_text(json.dumps(config))
+        diverged = {"finished": False, "diverged": 17} if row["val_loss"] is None else {"finished": True}
+        write_run(tmp_path, config, val_loss=row["val_loss"], test_loss=row["test_loss"], gpu_seconds=3600.0, **diverged)
+
+
+def _xtarget(tmp_path, rows):
+    _write_x(tmp_path, rows)
     return sweep.generate("small", "XT", "xtarget", tmp_path / "runs")
+
+
+def _retuned(val):
+    """mup's retuned transfer: a grid whose seed-1 best is -9.0, and seeds 2 and 3 there, all at ``val``."""
+    grid = [_x("mup", "llama-retuned", 1, lr, val + 1.0 + abs(lr + 9), 1.0) for lr in (-10.0, -9.5, -9.0, -8.5, -8.0)]
+    return [{**row, "val_loss": val} if row["log2_lr"] == -9.0 else row for row in grid] + [
+        _x("mup", "llama-retuned", seed, -9.0, val, 1.0) for seed in (2, 3)
+    ]
+
+
+def test_a_diverged_zero_shot_transfer_neither_qualifies_nor_stops_the_ladder(tmp_path, monkeypatch):
+    rows = [{**row, "val_loss": None, "test_loss": None} if row["transfer_source"] == "llama-zero" and row["seed"] == 1
+            else {**row, "test_loss": 1.0} for row in _transfer_rows(0.0)] + _retuned(1.0)
+    assert [[row["transfer_source"] for row in point] for point in sweep.qualifying_transfers(rows)] == [["llama-retuned"] * 3]
+    _write_x(tmp_path, rows)
+    real = advance.expected    # every phase before xtarget complete: only xtarget's configs are due
+    monkeypatch.setattr(advance, "expected", lambda due, variant, root: real(due, variant, root) if due.key == "xtarget" else [])
+    state, due, reason, _ = advance.decide(tmp_path, "small")
+    assert (state, due.key) == ("submit", "xtarget"), reason
+    (run,) = advance.expected(due, "small", tmp_path)
+    assert (run["gauge"], run["transfer_source"], run["log2_lr"]) == ("mup", "llama-retuned", -9.0)
+    monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)
+    analyze.main(["--root", str(tmp_path), "--variant", "small"])    # the exploratory report skips the diverged source
+    report = (tmp_path / "analysis" / "small" / "exploratory.md").read_text()
+    assert "- mup llama-retuned: gap" in report and "llama-zero" not in report
 
 
 def test_xtarget_is_one_run_in_the_only_qualifying_gauge(tmp_path):
@@ -214,22 +238,6 @@ def test_xtarget_selects_the_qualifying_pair_by_val_not_test(tmp_path):
 def test_xtarget_refuses_when_no_transfer_qualifies(tmp_path):
     with pytest.raises(ValueError, match="xtarget is not due"):
         _xtarget(tmp_path, _transfer_rows(0.5))
-
-
-def test_ladder_runs_the_unit_global_seeds_between_the_global_grid_and_the_role_scans(tmp_path):
-    keys = []
-    while not keys or keys[-1] != "xroles-in":
-        state, due, reason, _ = advance.decide(tmp_path, "small")
-        assert state == "submit", reason
-        configs = advance.expected(due, "small", tmp_path)
-        if due.key == "xglobal-seeds":
-            rows = sweep._results(tmp_path / "runs")
-            assert sorted((c["arch"], c["seed"], c["gauge"], c["log2_lr"], c["role_lr"]) for c in configs) == sorted(
-                (arch, seed, "unit", sweep.proxy_lr(rows, arch, gauge="unit"), {}) for arch in ("llama", "deepseek") for seed in (2, 3)
-            )
-        _finish(tmp_path, configs)
-        keys.append(due.key)
-    assert keys[-3:] == ["xglobal", "xglobal-seeds", "xroles-in"]
 
 
 def test_stage3_refuses_without_explicit_go(tmp_path):
@@ -276,6 +284,46 @@ def test_target_sp_center_skips_a_diverged_w_edge(tmp_path):
     assert sweep.target_sp_center(sweep._results(tmp_path / "runs"), "llama", 2**28) == clean    # the parabola uses only the optimum's neighbours
 
 
+def _w_sp(seed_1, seeds_2_3):
+    """Two W SP curves on a 5-point grid: seed 1's losses, and seeds 2 and 3 at the given {lr: loss}."""
+    rows = []
+    for width in (256, 512):
+        for seed, losses in ((1, dict(zip((-10.5, -10.0, -9.5, -9.0, -8.5), seed_1))), (2, seeds_2_3), (3, seeds_2_3)):
+            rows.extend(
+                {"name": f"w{width}-{lr}-s{seed}", "stage": "W", "arch": "llama", "arm": "sp", "width": width, "seed": seed,
+                 "log2_lr": lr, "val_loss": loss, "nonembedding_params": width * width}
+                for lr, loss in losses.items()
+            )
+    return rows
+
+
+def test_target_sp_center_anchors_on_the_seed_1_best_like_gate_2_5():
+    seed_1 = (1.2, 1.0, 1.1, 1.3, 1.4)    # best at -10.0, interior
+    moved = _w_sp(seed_1, {-10.5: 0.1, -10.0: 1.0, -9.5: 1.1})    # seeds 2 and 3 move the averaged best to the edge
+    assert sweep.target_sp_center(moved, "llama", 2**20) == -10.5    # located by the seed-averaged parabola
+    with pytest.raises(ValueError, match="lacks a finite interior optimum"):
+        sweep.target_sp_center(_w_sp((1.0, 1.1, 1.2, 1.3, 1.4), {}), "llama", 2**20)
+    with pytest.raises(ValueError, match="lacks a finite interior optimum"):    # a diverged neighbour of the seed-1 best
+        sweep.target_sp_center(_w_sp(seed_1, {-10.5: None, -10.0: 1.0, -9.5: 1.1}), "llama", 2**20)
+
+
+def test_a_config_edit_before_medium_keeps_the_shared_proxy_runs(tmp_path, monkeypatch):
+    _finish(tmp_path, sweep.generate("small", "P", "grid", tmp_path / "runs"))
+    _finish(tmp_path, sweep.generate("small", "W", "grid", tmp_path / "runs"))
+    small_seeds = sweep.generate("small", "P", "seeds", tmp_path / "runs")
+    base_config = sweep.base_config
+
+    def edited(*args, **kwargs):    # 1b.2's failure action: another micro-batch and compile setting
+        return {**base_config(*args, **kwargs), "compile": False, "micro_seqs": 1}
+
+    monkeypatch.setattr(sweep, "base_config", edited)
+    rows = sweep._results(tmp_path / "runs")
+    assert all(sweep.in_variant("medium", row) for row in rows if row["stage"] == "P")
+    assert not any(sweep.in_variant("medium", row) for row in rows if row["stage"] == "W")    # the variants' W differ in tokens
+    medium_seeds = sweep.generate("medium", "P", "seeds", tmp_path / "runs")
+    assert medium_seeds and [c["name"] for c in medium_seeds] == [c["name"] for c in small_seeds]
+
+
 def test_advance_prints_only_the_plan_that_advance_sh_parses(tmp_path, capsys):
     advance.main(["--variant", "small", "--root", str(tmp_path)])
     plan = json.loads(capsys.readouterr().out)    # sweep.generate must not print into the plan
@@ -289,10 +337,7 @@ def test_proxy_lr_reads_p_in_the_mup_gauge_and_the_unit_global_grid_in_the_unit_
     lowest = {arch: min(c["log2_lr"] for c in xglobal if c["arch"] == arch) for arch in before}
     assert {c["gauge"] for c in xglobal} == {"unit"}
     for config in xglobal:    # each curve's best is its lowest point, which differs from P's best
-        path = tmp_path / "runs" / config["name"]
-        path.mkdir(parents=True)
-        (path / "final.json").write_text(json.dumps({**config, "config": config, "finished": True, "val_loss": config["log2_lr"] - lowest[config["arch"]] - 1}))
-        (path / "config.json").write_text(json.dumps(config))
+        write_run(tmp_path, config, finished=True, val_loss=config["log2_lr"] - lowest[config["arch"]] - 1)
     rows = sweep._results(tmp_path / "runs")
     for arch in before:
         assert before[arch] != lowest[arch]

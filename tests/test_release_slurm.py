@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -491,26 +492,26 @@ def _concurrent_nodes(calls):
 
 
 @pytest.mark.parametrize(
-    ("pairs", "expected"),
-    [(["1:100", "4:10", "2:3"], ["%2", "%1", "%1"]), (["2:1", "1:2", "4:5"], ["%1", "%2", "%1"]), (["1:3"], ["%3"]), (["8:5"], ["%1"])],
+    ("jobs", "expected"),
+    [
+        ([(1, 100), (4, 10), (2, 3)], [2, 1, 1]), ([(2, 1), (1, 2), (4, 5)], [1, 2, 1]), ([(1, 3)], [3]), ([(8, 5)], [1]),
+        ([(1, 1), (1, 100)], [1, 7]), ([(1, 2), (1, 2)], [2, 2]), ([(1, 100), (1, 1), (1, 7), (1, 2)], [3, 1, 2, 2]),
+    ],
 )
-def test_array_throttles_share_the_node_cap(pairs, expected):
-    function = (SLURM / "preflight.sh").read_text().split("\narray_throttles() {", 1)[1]
-    result = subprocess.run(
-        [shutil.which("bash"), "-c", f"max_nodes=8\narray_throttles() {{{function}\narray_throttles \"$@\"", "_", *pairs],
-        text=True, capture_output=True,
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == expected
+def test_array_throttles_share_the_node_cap(jobs, expected, monkeypatch):
+    monkeypatch.setattr(sweep, "MAX_NODES", 8)
+    assert sweep.array_throttles(jobs) == expected
 
 
 def test_array_throttles_refuse_jobs_that_cannot_run_at_once():
     function = (SLURM / "preflight.sh").read_text().split("\narray_throttles() {", 1)[1]
     result = subprocess.run(
-        [shutil.which("bash"), "-c", f"max_nodes=8\narray_throttles() {{{function}\narray_throttles 4:3 8:1"],
-        text=True, capture_output=True,
+        [shutil.which("bash"), "-c", f"release_python=({shlex.quote(sys.executable)})\narray_throttles() {{{function}\n"
+         f"array_throttles 4:3 {sweep.MAX_NODES}:1"],
+        cwd=ROOT, text=True, capture_output=True,
     )
-    assert result.returncode == 1 and "need more than MAX_NODES=8" in result.stderr and result.stdout == ""
+    assert result.returncode == 1 and result.stdout == ""
+    assert result.stderr == f"array_throttles: jobs of 4:3 {sweep.MAX_NODES}:1 (nodes:elements) need more than MAX_NODES={sweep.MAX_NODES} nodes at once\n"
 
 
 def test_advance_merges_a_phase_into_one_array_per_node_count(cluster_with_venv, tmp_path):
@@ -607,6 +608,7 @@ def test_a_failing_follow_up_leaves_stopped_with_the_error(cluster_with_venv, tm
     assert result.returncode == 1 and "squeue failed 3 times" in result.stderr    # the Slurm log keeps the message
     stopped = (tmp_path / "root" / "advance" / "STOPPED").read_text()
     assert "follow-up 31 exited with status 1" in stopped and "squeue failed 3 times" in stopped
+    assert "squeue failed 3 times" in (tmp_path / "root" / "advance" / "follow-up-small.err").read_text()    # per variant
     assert _sleeps(cluster_with_venv) == ["sleep 30", "sleep 30"]
 
 
@@ -627,7 +629,7 @@ def test_a_failure_outside_a_job_writes_nothing(cluster_with_venv, tmp_path):
     result, _ = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
     assert result.returncode == 1 and "squeue failed 3 times" in result.stderr
     assert not (tmp_path / "root" / "advance" / "STOPPED").exists()
-    assert not (tmp_path / "root" / "advance" / "follow-up.err").exists()
+    assert not list((tmp_path / "root" / "advance").glob("follow-up*.err"))
 
 
 STAGE2 = "| 2.1 | a | **PASS** |\n| 2.4 | beta control | **FLAG** (beats Engine by 0.02) |\n"
@@ -651,20 +653,6 @@ def test_stage3_accepts_a_2_4_flag_only_for_the_row_that_was_reviewed(cluster_wi
         assert "Stage 3 requires every" not in result.stderr and "calibration/micro.json" in result.stderr
     else:
         assert command in result.stderr
-
-
-def test_p06_throttles_agree_with_the_bash_helper():
-    from experiments import p06_jupiter
-
-    function = (SLURM / "preflight.sh").read_text().split("\narray_throttles() {", 1)[1]
-    for elements in ([1], [100], [3, 3, 3], [100, 1, 7, 2], [5] * sweep.MAX_NODES):
-        result = subprocess.run(
-            [shutil.which("bash"), "-c", f"max_nodes={sweep.MAX_NODES}\narray_throttles() {{{function}\narray_throttles \"$@\"",
-             "_", *(f"1:{count}" for count in elements)],
-            text=True, capture_output=True,
-        )
-        assert result.returncode == 0, result.stderr
-        assert [int(word[1:]) for word in result.stdout.split()] == p06_jupiter._throttles(elements)
 
 
 def test_stage1b_holds_every_gpu_job_until_the_environment_passes(cluster_with_venv):

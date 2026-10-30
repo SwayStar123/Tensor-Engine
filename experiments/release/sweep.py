@@ -86,6 +86,25 @@ def shape_key(config):
     return json.dumps([config[field] for field in SHAPE_FIELDS], separators=(",", ":"))
 
 
+def array_throttles(jobs):
+    """The ``--array`` throttles %K of (nodes, elements) array jobs that run at once: each K >= 1 and the sum of K * nodes
+    within MAX_NODES, the spare nodes handed out one element at a time, round robin."""
+    budget = MAX_NODES - sum(nodes for nodes, _ in jobs)
+    if budget < 0:
+        pairs = " ".join(f"{nodes}:{elements}" for nodes, elements in jobs)
+        raise ValueError(f"jobs of {pairs} (nodes:elements) need more than MAX_NODES={MAX_NODES} nodes at once")
+    throttles = [1] * len(jobs)
+    grew = True
+    while grew:
+        grew = False
+        for i, (nodes, elements) in enumerate(jobs):
+            if throttles[i] < elements and nodes <= budget:
+                throttles[i] += 1
+                budget -= nodes
+                grew = True
+    return throttles
+
+
 def _calibration():
     root = Path(
         os.environ.get("RELEASE_ROOT", Path(__file__).parents[2] / "results/release")
@@ -283,15 +302,10 @@ def run_name(c):
     )
 
 
-# What a phase sets on top of base_config (the micro-batch is the calibration's; D scales the tokens).
-PHASE_FIELDS = (
-    "name", "micro_seqs", "tokens", "duration_factor", "engine_hold_betas", "gauge", "role_lr", "transfer_source"
-)
-
-
 def in_variant(variant, row):
-    """Whether a W/L/D/P/T/X/XT run is ``variant``'s: one of its shapes, with every other base_config field the
-    variant's. P, D and X are shared by every variant."""
+    """Whether a W/L/D/P/T/X/XT run is ``variant``'s: one of its shapes at its tokens (W and L differ between the
+    variants only there). P, D and X are shared by every variant; other fields (micro-batch, compile, ...) may be edited
+    between the submissions."""
     if row["stage"] not in CALIBRATED_STAGES:
         return False
     if (row["width"], row["depth"]) not in _shape("P" if row["stage"] == "X" else row["stage"], row["arch"], variant):
@@ -299,9 +313,7 @@ def in_variant(variant, row):
     base = base_config(
         variant, row["stage"], row["arch"], row["arm"], row["width"], row["depth"], row["log2_lr"], row["seed"]
     )
-    return row["tokens"] == round(base["tokens"] * row["duration_factor"]) and all(
-        row[key] == value for key, value in base.items() if key not in PHASE_FIELDS
-    )
+    return row["tokens"] == round(base["tokens"] * row["duration_factor"])
 
 
 def _results(root):
@@ -347,7 +359,7 @@ def target_sp_center(rows, arch, target_params):
             by_lr.setdefault(row["log2_lr"], []).append(analyze.measured_loss(row))
         xs = sorted(by_lr)
         ys = [sum(by_lr[x]) / len(by_lr[x]) for x in xs]
-        best = min(range(len(ys)), key=ys.__getitem__)
+        best = xs.index(analyze.best_lr(values))    # gate 2.5's anchor: the seed-1 best, where seeds 2 and 3 ran
         if best in (0, len(xs) - 1) or not all(math.isfinite(ys[i]) for i in (best - 1, best, best + 1)):
             raise ValueError(f"{arch} W curve lacks a finite interior optimum")
         lr = analyze.parabola_optimum(xs, ys)
@@ -416,7 +428,7 @@ def qualifying_transfers(rows):
         if len(own) != 3:
             continue
         for source in ("llama-zero", "llama-retuned"):
-            point = analyze.best_point([row for row in runs if row.get("transfer_source") == source])
+            point = analyze.finite_best_point([row for row in runs if row.get("transfer_source") == source])
             losses = [analyze.measured_loss(row, "val_loss") for row in point]
             if len(losses) == 3 and analyze.within_seed_noise(losses, own, one_sided=True):
                 qualifying.append(point)

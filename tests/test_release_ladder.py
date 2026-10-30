@@ -1,42 +1,22 @@
 """The release ladder end to end as bookkeeping: advance decides, sweep generates, synthetic runs finish, collect gates."""
 
 import json
-import math
 
 from experiments.release import advance, analyze, collect, sweep
-from tests.test_release_tools import nonembedding_params, seed_noise
+from tests.release_fixtures import planted_optimum, planted_result, write_run
 
 PARITY_TOKENS = 4096
 
 
-def _optimum(config):
-    """The planted log2 lr optimum: SP's falls half an octave per width doubling, the other arms' sits at -8."""
-    return -10 - 0.5 * math.log2(config["width"] / 256) if config["arm"] == "sp" else -8
-
-
 def _finish(root, config):
-    """One finished run as train.py leaves it: seeded seed noise, and W / L runs 1.5 octaves above the optimum diverge."""
-    gap = config["log2_lr"] - _optimum(config)
-    loss = 1 + 0.2 * gap**2 + seed_noise(config) + sum(math.log2(value) ** 2 for value in config["role_lr"].values())
-    row = {
-        **config,
-        "config": config,
-        "finished": True,
-        "val_loss": loss,
-        "test_loss": loss,
-        "gpu_seconds": 3600.0 * config["nodes"] * sweep.GPUS_PER_NODE,
-        "nonembedding_params": nonembedding_params(config["arch"], config["width"], config["depth"]),
-    }
-    if config["stage"] in ("W", "L") and gap >= 1.5:
-        row.update(finished=False, diverged=17, val_loss=None, test_loss=None)
+    """One run on the planted landscape; W / L runs 1.5 octaves above the optimum diverge."""
+    result = planted_result(config)
+    if config["stage"] in ("W", "L") and config["log2_lr"] - planted_optimum(config) >= 1.5:
+        result.update(finished=False, diverged=17, val_loss=None, test_loss=None)
     events = []
     if config["stage"] == "parity":
-        events.append({"kind": "eval", "step": 100, "split": "test", "loss": loss, "tokens": PARITY_TOKENS})
-    path = root / "runs" / config["name"]
-    path.mkdir(parents=True)
-    (path / "config.json").write_text(json.dumps(config))
-    (path / "final.json").write_text(json.dumps(row))
-    (path / "log.jsonl").write_text("".join(json.dumps(event) + "\n" for event in events))
+        events.append({"kind": "eval", "step": 100, "split": "test", "loss": result["test_loss"], "tokens": PARITY_TOKENS})
+    write_run(root, config, events, **result)
 
 
 def _climb(root, variant, planned):
@@ -49,6 +29,11 @@ def _climb(root, variant, planned):
         assert state == "submit", reason
         assert due.key not in submitted, f"{due.key} was due twice"
         configs = advance.expected(due, variant, root)
+        if due.key == "xglobal-seeds":    # seeds 2 and 3 at the unit gauge's own global seed-1 best
+            rows = sweep._results(root / "runs")
+            assert sorted((c["arch"], c["seed"], c["gauge"], c["log2_lr"], c["role_lr"]) for c in configs) == sorted(
+                (arch, seed, "unit", sweep.proxy_lr(rows, arch, gauge="unit"), {}) for arch in ("llama", "deepseek") for seed in (2, 3)
+            )
         for config in configs:
             assert planned.setdefault(config["name"], config) == config, f"{config['name']} names two configs"
         done = {path.name for path in (root / "runs").glob("*")} if (root / "runs").exists() else set()
@@ -74,6 +59,7 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     # curves: W 2 archs x 3 arms x 4 widths, L 2 x 3 x 4 depths, D 2 x 2 arms x 3 durations, P 2 x 3; each gets
     # seeds 2 and 3 at three points. Edge minima extend by two points: μP (planted at -8, grid centre -10) on W, L and
     # P, and SP at d2048 on W (planted at -11.5, the grid's low end).
+    assert list(small) == [due.key for due in advance.BASE + advance.ROLES + advance.TAIL] + ["xtarget"]
     assert small == {
         "grid": 168 + 168 + 84 + 54, "extend": 2 * (2 * 5 + 2 * 4 + 2), "seeds": 6 * (24 + 24 + 12 + 6),
         "target": 2 * (5 + 3 + 1 + 2), "target-seeds": 4, "parity": 1, "xglobal": 18, "xglobal-seeds": 4,

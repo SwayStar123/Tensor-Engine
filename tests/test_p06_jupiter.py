@@ -705,11 +705,3 @@ def test_printed_arrays_together_run_at_most_the_node_cap(tmp_path, capsys):
     throttles = [int(command.split(" --array=")[1].split()[0].split("%")[1]) for command in commands]
     assert min(throttles) >= 1 and sum(throttles) == MAX_NODES
     assert all(command.startswith('sbatch --account="$ACCOUNT" ') for command in commands)
-
-
-def test_throttles_stop_at_the_element_count_and_refuse_more_arrays_than_nodes():
-    from experiments.release.sweep import MAX_NODES
-    assert p06._throttles([1, 100]) == [1, MAX_NODES - 1]
-    assert p06._throttles([2, 2]) == [2, 2]
-    with pytest.raises(ValueError, match="cannot run at once"):
-        p06._throttles([1] * (MAX_NODES + 1))

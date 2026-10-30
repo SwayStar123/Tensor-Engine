@@ -341,7 +341,14 @@ def _stage2(runs, root):
         )
     targets = {arch: analyze.target_losses(runs, arch) for arch in ("llama", "deepseek")}
     transfer = "MISSING"
-    if all(len(arms["engine"]) == len(arms["tuned sp"]) == 3 for arms in targets.values()):
+    sp_diverged = any(    # tuned SP has seed-1 results, all diverged: no baseline to compare the engine with
+        row["stage"] == "T" and row["seed"] == 1 and row.get("diverged") is not None
+        and analyze.target_arm(row) == "tuned sp" and not targets[row["arch"]]["tuned sp"]
+        for row in runs
+    )
+    if sp_diverged:
+        transfer = "FAIL"
+    elif all(len(arms["engine"]) == len(arms["tuned sp"]) == 3 for arms in targets.values()):
         passed = all(analyze.within_seed_noise(arms["engine"], arms["tuned sp"], one_sided=True) for arms in targets.values())
         transfer = "PASS" if passed else "FAIL"
     beta, beta_detail = "MISSING", ""

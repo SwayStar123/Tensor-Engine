@@ -1,8 +1,6 @@
 import csv
-import functools
 import json
 import math
-import random
 import shutil
 
 import pytest
@@ -21,6 +19,7 @@ from experiments.release import (
 )
 from experiments.release.data import Order
 from experiments.release.train import digest, main as train_main
+from tests.release_fixtures import write_planted
 from tests.test_release_train import _tiny_config, _write_data
 
 
@@ -193,6 +192,7 @@ def test_target_center_is_architecture_specific():
                 loss = (lr - optimum) ** 2
                 rows.append(
                     {
+                        "name": f"{arch}-{width}-{lr}",
                         "stage": "W",
                         "arch": arch,
                         "arm": "sp",
@@ -771,9 +771,9 @@ def _stage2_fixture(root):
     """W, P and T (with parity) exactly as the ladder generates them; L, D and X are absent, so 2.5 stays MISSING."""
     for stage in ("W", "P"):
         for phase in ("grid", "extend", "seeds"):
-            _save_generated(root, sweep.generate("small", stage, phase, root / "runs"))
+            write_planted(root, sweep.generate("small", stage, phase, root / "runs"))
     for phase in ("target", "target-seeds"):
-        _save_generated(root, sweep.generate("small", "T", phase, root / "runs"))
+        write_planted(root, sweep.generate("small", "T", phase, root / "runs"))
     _passing_parity(root)
 
 
@@ -881,6 +881,15 @@ def test_gate_2_4_flags_a_control_better_than_the_engine_by_more_than_its_seed_r
     assert _gate_status("2", tmp_path, "2.4") == "FLAG"
 
 
+def test_gate_2_3_fails_when_tuned_sp_diverged_at_every_seed_1_grid_point(tmp_path):
+    _stage2_fixture(tmp_path)
+    for row in analyze.load_runs(tmp_path):
+        if row["stage"] == "T" and row["arch"] == "llama" and analyze.target_arm(row) == "tuned sp" and row["seed"] == 1:
+            path = row["path"] / "final.json"
+            path.write_text(json.dumps({**json.loads(path.read_text()), **DIVERGED}))
+    assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # no baseline: not a traceback, not a vacuous pass
+
+
 def test_beta_control_gap_with_infinite_losses():
     inf = math.inf
     assert analyze.beta_control_gap([1.0, 1.0, inf], [5.0])[2]
@@ -905,44 +914,10 @@ def test_gate_2_3_counts_a_diverged_seed_as_infinite(tmp_path):
     assert _gate_status("2", tmp_path, "2.3") == "PASS"    # only SP diverged
 
 
-def seed_noise(config):
-    """A deterministic per-run loss offset: small for seed 1, large enough for seeds 2 and 3 to move the seed-averaged
-    best point off the seed-1 best (where the ladder ran them)."""
-    return (0.01 if config["seed"] == 1 else 0.08) * random.Random(config["name"]).uniform(-1, 1)
-
-
-@functools.cache
-def nonembedding_params(arch, width, depth):
-    """As train.py records them (the target SP grid is centred on the W fit at the target's count)."""
-    return sweep.nonembedding_params(sweep.base_config("small", "W", arch, "sp", width, depth, 0.0, 1))
-
-
-def _save_generated(root, configs, engine_drift=0.0, noise=True):
-    for config in configs:
-        lr = config["log2_lr"]
-        if config["arm"] == "sp":
-            optimum = -10 - 0.5 * math.log2(config["width"] / 256)
-        else:
-            optimum = -8 + engine_drift * math.log2(config["width"] / 256)
-        loss = 1 + 0.2 * (lr - optimum) ** 2
-        row = {
-            **config,
-            "val_loss": loss + (seed_noise(config) if noise else 0) + (    # the target gates' test losses stay exact
-                math.log2(config["role_lr"][config["scan_role"]]) ** 2
-                if config.get("scan_role") else 0
-            ),
-            "test_loss": loss,
-            "finished": True,
-            "gpu_seconds": 3600.0 * config["nodes"] * 4,
-            "nonembedding_params": nonembedding_params(config["arch"], config["width"], config["depth"]),
-        }
-        _write_run(root, row)
-
-
 def _synthetic_small_run(root, engine_drift=0.0, noise=True):
     def save(stage, phase):
         configs = sweep.generate("small", stage, phase, root / "runs")
-        _save_generated(root, configs, engine_drift, noise)
+        write_planted(root, configs, engine_drift, noise)
         return configs
 
     for stage in ("W", "L", "D", "P"):
