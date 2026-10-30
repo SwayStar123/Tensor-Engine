@@ -36,9 +36,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Growing head dimension collapses the attend score distinction](findings_log.md#2026-10-22--growing-head-dimension-collapses-the-attend-score-distinction)
 - [Structural Gaussian independence removes exact Z-dot terms](findings_log.md#2026-10-22--structural-gaussian-independence-removes-exact-z-dot-terms)
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
-- [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness)
-- [Alpha-half drift is not a width effect; the bootstrap is inconclusive](findings_log.md#2026-10-22--alpha-half-drift-is-not-a-width-effect-the-bootstrap-is-inconclusive) *(superseded)*
-- [Normalised-stream transport remains conditional](findings_log.md#2026-10-23--normalised-stream-transport-remains-conditional)
+- [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness) (refined by findings_log 2026-10-29 normalised-stream attention and 2026-10-28 desiderata term splits)
+- [Alpha-half drift is not a width effect; the bootstrap is inconclusive](findings_log.md#2026-10-22--alpha-half-drift-is-not-a-width-effect-the-bootstrap-is-inconclusive) (superseded by findings_log 2026-10-29 alpha-half drift)
+- [Normalised-stream transport remains conditional](findings_log.md#2026-10-23--normalised-stream-transport-remains-conditional) (refined by findings_log 2026-10-29 init transport and trained transport)
 - [Non-uniform RMS gains invalidate the proposed unweighted attention spread bound](findings_log.md#2026-10-22--non-uniform-rms-gains-invalidate-the-proposed-unweighted-attention-spread-bound)
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
@@ -298,10 +298,9 @@ Subdominant initialization exponents remain free, while an alternative that rais
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
 depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis (one clause along
 the interpolation, init included): measured exact suffix norms do not grow with L on the full L = 256 grid; at init the
-bound is proved at fixed n with explicit constants (stream ε = 0; the shipped ε = 1e-12 for every L ≥ 16 at n ≥ 32,
-and at n = 16 with window truncation) and width-uniform up to n^o(1) for n ≥ n_0(ε_b), at stream ε = 0 and, in the
-same small-ε range (ε ≤ ε_0, conditional on r_0 ≥ 1 − √ε), at ε > 0 (numerically useless: w = n − 1 at every width
-evaluated; [log](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-numerical-constants-width-uniform-up-to-no1-only-asymptotically));
+bound is proved at fixed n with numerical (float64) constants (stream ε = 0; the shipped ε = 1e-12 for every L ≥ 16
+at n ≥ 32, and at n = 16 with window truncation); width-uniformity up to n^o(1) for n ≥ n_0(ε_b), at stream ε = 0 and
+small ε > 0, is an asymptotic argument (numerically useless: w = n − 1 at every width evaluated; [log](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-numerical-constants-width-uniform-up-to-no1-only-asymptotically));
 the trained case is open, its decoupling lemma refuted
 ([log](findings_log.md#2026-10-29--trained-transport-is-open-decoupling-fails-and-relu-flip-sets-leave-a-square-root-coupling)).
 The first-step movement's fall in L is a finite-depth correction, on a heuristic width-first calculation
