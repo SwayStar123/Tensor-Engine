@@ -50,7 +50,7 @@ class Unfold(Reshape):
         return [g]
 
     def invariance(self, op, out, copies):
-        return [passes(out)], ()
+        return [passes(out)]
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])

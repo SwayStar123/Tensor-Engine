@@ -10,7 +10,6 @@ import pytest
 from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, rules
 from tensor_engine.assumptions import BroadcastMean, GradientScale
 from tensor_engine.geometry import HYPERP
-from tensor_engine.primitives.softmax import UNMASKED_SHIFT_INVARIANCE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, _evaluate
 from tensor_engine.onset import (invariances, linearized_log_growth_factor, linearized_logarithmic_onset, onset,
                                  orders)
@@ -142,7 +141,7 @@ def test_nonbroadcast_bias_needs_no_mean_assumption():
 
 @pytest.mark.parametrize("mask", ["causal", "none"])
 def test_softmax_shift_forces_zero_broadcast_mean(mask):
-    """The zero rests on the softmax's shift invariance: proved for the causal mask, stated for an unmasked one."""
+    """The zero is the softmax's shift invariance, proved for both masks (claims.KEY_POSITION_NULL)."""
     graph = Graph()
     features = graph.dim("features")
     heads = graph.dim("heads", width=1)
@@ -154,7 +153,6 @@ def test_softmax_shift_forces_zero_broadcast_mean(mask):
     means = dict(broadcast_parameter_means(graph))
     assert means[shifted.name].exponent is None
     assert means[shifted.name].statistic is None
-    assert means[shifted.name].rests_on == ((UNMASKED_SHIFT_INVARIANCE,) if mask == "none" else ())
 
 
 def test_key_indexed_softmax_bias_retains_broadcast_gradient():
@@ -165,7 +163,7 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     shifted = graph.bias(scores, "key_shift", dims=(keys,), param_name="key_bias")
     graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
 
-    assert shifted.name not in invariances(graph).null_uses
+    assert shifted.name not in invariances(graph)[2]
     mean = dict(broadcast_parameter_means(graph))[shifted.name]
     assert mean.exponent == Mono()
     assert mean.statistic == "training-time mean loss-gradient contribution over queries at key_shift"
@@ -192,7 +190,7 @@ def test_nonzero_mean_on_a_structurally_zero_use_is_stated():
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
     shifted = graph.bias(scores, "score_shift", dims=(features,), param_name="shift")
     graph.loss(graph.softmax(shifted, "probabilities"))
-    assert shifted.name in invariances(graph).null_uses
+    assert shifted.name in invariances(graph)[2]
     supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(Mono())),))
     derivation = derive_for(graph, ADAM, supplied)
     mean = _stated_mean(derivation, "shift", shifted.name)

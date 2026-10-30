@@ -119,7 +119,7 @@ class Reshape(Gather, Primitive):
         return Law.UNKNOWN if "position_index" in op.attrs else laws[0]
 
     def invariance(self, op, out, copies):
-        return [passes(out, () if op.attrs.get("slice") else {POSITION})], ()  # a slice may fold positions into features
+        return [passes(out, () if op.attrs.get("slice") else {POSITION})]     # a slice may fold positions into features
 
     def forward_zero(self, op, z, pz):
         return z[0]

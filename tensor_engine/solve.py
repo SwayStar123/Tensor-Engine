@@ -1461,17 +1461,18 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         for name, r in d.params.items():
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
-    from .onset import invariant_params, onset
+    from .onset import onset
     zero = {name for name, p in graph.params.items()
             if (p.zero_init or (init or {}).get(name) == "zero") and not p.pretrained}
     updates = onset(graph, zero).update
     by_param = {name: optimizer.assumptions_for(p, geometry[name], updates[name])
                 for name, p in graph.params.items() if p.trainable}
-    # its block's primitive assumptions, its broadcast means, and the invariance that stops its updates (`onset`)
-    for found in (_primitive_param_stated(graph), _broadcast_param_stated(graph, d.assumptions), invariant_params(graph)):
-        for name, assumptions in found.items():
-            if name in by_param:
-                by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
+    for name, assumptions in _primitive_param_stated(graph).items():
+        if name in by_param:
+            by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
+    for name, assumptions in _broadcast_param_stated(graph, d.assumptions).items():
+        if name in by_param:
+            by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     from .provenance import random_backward_params
     for name in random_backward_params(graph, d.assumptions, d.scales):     # gradients through W0^T g
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (RANDOM_BACKWARD_INDEPENDENCE,)))
@@ -1508,21 +1509,19 @@ BROADCAST_MEAN_PREFIX = "broadcast gradient mean at "
 
 
 def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
-    """Data statistics read by broadcast parameter sums, and what their exact zeros rest on, grouped by parameter."""
+    """Data statistics read by broadcast parameter sums, grouped by parameter."""
     means = dict(assumptions.broadcast_means or ())
     result: dict[str, tuple[Stated, ...]] = {}
     for op in graph.ops:
         mean = means.get(op.output.name)
-        if (not op.has_copies or mean is None
+        if (not op.has_copies or mean is None or mean.statistic is None
                 or (mean.training_only and assumptions.gradient_scale == GradientScale.INIT)):
             continue
-        stated = mean.rests_on
-        if mean.statistic is not None:
-            value = "exactly zero" if mean.exponent is None else f"Theta({mean.exponent})"
-            stated += (Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
-                              f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
-                              "structure"),)
-        result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + stated))
+        value = "exactly zero" if mean.exponent is None else f"Theta({mean.exponent})"
+        stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
+                        f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
+                        "structure")
+        result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + (stated,)))
     return result
 
 
@@ -2675,7 +2674,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
                       numeric_scales=ctx.numeric_records,
                       stated=_stated(graph, assumptions, change, scales) + _tied_stated(graph, assumptions)
-                      + _copy_stated(assumptions) + (() if symmetry is None else symmetry.stated),
+                      + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
@@ -2687,7 +2686,7 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
     """The copies' state the backward pass reads (`copies.Symmetry`), or None without copies: per copy axis the
     deviations at the gradient scale (at the init scales; the trained ones at training scale) of the per-copy parameters'
     random parts and updates (none at init, their updates at training scale, the sweep's own) and the loss's
-    invariances of every tensor with what they rest on (`onset.invariances`)."""
+    invariances of every tensor (`onset.invariances`)."""
     from .onset import invariances            # cycle: onset imports solve
     flows = copies.flows(graph)
     if not flows:
@@ -2706,9 +2705,7 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
             parts = [v for v in (s.sigma if random else None, updates.get(name)) if v is not None]
             size = [v for v in (s.sigma, None if init else s.grown) if v is not None]
             relative[(name, flow.axis)] = mono_max(parts) - mono_max(size) if parts and size else None
-    found = invariances(graph)
-    return copies.Symmetry(flows, deviations, relative, found.kinds,
-                           tuple(dict.fromkeys(s for rests in found.rests_on.values() for s in rests)))
+    return copies.Symmetry(flows, deviations, relative, invariances(graph)[0])
 
 
 def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: set[str] | None = None) -> dict:

@@ -45,7 +45,7 @@ class Add(Primitive):
         return mono_max([v for v in ins if v is not None])
 
     def invariance(self, op, out, copies):
-        return [passes(out, SHIFTS)] * len(op.inputs), ()    # a shift of one summand is a shift of the sum
+        return [passes(out, SHIFTS)] * len(op.inputs)       # a shift of one summand is a shift of the sum
 
     def forward_zero(self, op, z, pz):
         return all(z)

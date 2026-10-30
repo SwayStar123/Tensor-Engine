@@ -5,7 +5,7 @@ from .core import F, Claim, claim_exports
 
 AREA = "Capture"
 LEAN_IMPORTS = ( "Mathlib.Analysis.SpecificLimits.Normed",
-                "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
+                "TensorEngine.Ops.Sinkhorn", "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 CAPTURE_FRAME = Claim(
@@ -84,17 +84,19 @@ LEDGER_BOUND = Claim(
 
 KEY_POSITION_NULL = Claim(
     name="key_position_null",
-    used_by=("primitives.softmax.Softmax.invariance (KEYS, causal mask: `causal_softmax_shift_invariant`) and "
-             "primitives.contract.Contract.invariance (POSITION on the keys' operand: "
-             "`key_gradient_annihilates_position_constants`), which `onset.invariances` composes into capture's "
-             "``position_null``"),
-    statement=("Causal softmax is shift-invariant and its key-projection gradient annihilates position-constant "
-               "input directions."),
+    used_by=("primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, "
+             "`softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' "
+             "operand: `key_gradient_annihilates_position_constants`), which `onset.invariances` composes into "
+             "capture's ``position_null``"),
+    statement=("The causal and the unmasked softmax are invariant to row-constant score shifts and the key-projection "
+               "gradient annihilates position-constant input directions."),
     terms=(),
-    facts=frozenset({"causal_softmax_shift_invariant", "key_gradient_annihilates_position_constants"}),
+    facts=frozenset({"causal_softmax_shift_invariant", "softmax_shift_invariant",
+                     "key_gradient_annihilates_position_constants"}),
     lean_identity="""
 (∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
   Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧
+(∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ), Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s) ∧
 ∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ) (v : Fin n → ℝ) (c : ℝ),
   (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →
   (∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0) ∧
