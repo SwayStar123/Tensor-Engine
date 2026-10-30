@@ -24,10 +24,10 @@ and depth on two model families people use, while SP's optimum drifts? This is t
 ## Data
 
 - **Llama:** TinyStories V2 (GPT-4) validation shard, raw bytes. Contiguous split: first 90% train, next 5% val, last
-  5% test. Training windows are uniform random 129-byte windows from train (seeded). Val: 1024 fixed windows; test:
-  1024 fixed windows (fixed seeds, the same for every run).
-- **ViT:** CIFAR-10. The last 5000 training images (fixed seeded permutation) are val; the other 45000 train; the
-  10000 test images are test. Pixels scaled to [-1, 1], no augmentation. Training batches are seeded draws from train.
+  5% test. Training windows are uniform random 129-byte windows from train (seeded). Val: 512 fixed windows; test:
+  512 fixed windows (fixed seeds, the same for every run).
+- **ViT:** CIFAR-10. The last 2500 training images (fixed seeded permutation) are val; the other 47500 train; a
+  fixed seeded 2500 of the 10000 test images are test. Pixels scaled to [-1, 1], no augmentation. Training batches are seeded draws from train.
 - Val selects every constant (grid optimum, best point, proxy lr). Test is only reported.
 
 ## Arms (`experiments/release/PROTOCOL.md`, at CPU scale)
@@ -47,7 +47,7 @@ and depth on two model families people use, while SP's optimum drifts? This is t
 - μP is width-only (Table 3): on the depth sweep, at the base width, it equals SP and is not run separately.
 - An engine run refuses to start if `derivation.issues` is non-empty or any lr / eps / weight-decay / beta rule it
   uses is `Undetermined`. The derivation's stated assumptions are written to the results.
-- Every arm: linear warmup over 2% of steps, then cosine to 10% of peak. 500 steps. Llama batch 16 sequences
+- Every arm: linear warmup over 2% of steps, then cosine to 10% of peak. 400 steps. Llama batch 16 sequences
   (2048 tokens); ViT batch 32 images. fp32, CPU, one thread per run.
 
 ## Conditions
@@ -109,8 +109,8 @@ The **proxy** is d 128, L 2 (shared by both sweeps). The **targets** are d 512, 
 ## Known limits, stated now
 
 - Below TP5's stated minimum scale for transfer (width 256, depth 4, batch 32, sequence 128, 5000 steps;
-  TP5.tex:626): 500 steps, widths from 64, depth from 2.
-- Warmup is 10 steps, shorter than β₂ = 0.95's ~20-step memory (kept: the protocol fixes 2%).
+  TP5.tex:626): 400 steps, widths from 64, depth from 2.
+- Warmup is 8 steps, shorter than β₂ = 0.95's ~20-step memory (kept: the protocol fixes 2%).
 - With 3 depths the L slope's standard error is about 0.7× one optimum's, weaker than W's (about 0.45×).
 - Budget: projected from the proxy runs' times under 4-way load; if over 6 h, drop in order μP seeds 2–3, then
   SP-/μP-transfer to 1 seed. Nothing gated is dropped.
@@ -118,3 +118,8 @@ The **proxy** is d 128, L 2 (shared by both sweeps). The **targets** are d 512, 
 - Clipping differs by arm (as in the protocol): SP and μP clip at 1.0, Engine does not.
 
 ## Change log
+
+- Before any sweep run: one 20-step d128 run per arm and width-512 timing runs (no lr grid; nothing selected) put
+  the plan at 10+ h. Resized: 400 steps (was 500), Llama val / test 512 windows (was 1024), ViT val 2500 and test a
+  fixed 2500 of CIFAR-10 test (was 5000 / 10000). The projection is still about 7.5 h, so both budget drops apply:
+  μP runs seed 1 only, and SP- / μP-transfer use 1 seed. Engine and tuned SP keep 3 seeds; nothing gated changes.
