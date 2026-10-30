@@ -91,14 +91,6 @@ def _environment(path):
     return "PASS" if required else "FAIL"
 
 
-def _engine_within_sp(engine, sp):
-    """Gate 2.3: Engine's 3-seed mean <= tuned SP's mean + the larger 3-seed range (one-sided; a diverged seed is inf,
-    and an undefined inf - inf fails)."""
-    gap = sum(engine) / len(engine) - sum(sp) / len(sp)
-    spread = max(max(values) - min(values) for values in (engine, sp))
-    return not math.isnan(gap) and (gap == -math.inf or gap <= spread)
-
-
 def _resumed_exactly(events, stop_index, steps):
     """The stop checkpoint at ``events[stop_index]`` was followed by a restart of the same Slurm job, one restart later,
     that resumed from the stop step and logged its first record at the next logged step."""
@@ -344,38 +336,12 @@ def _stage2(runs, root):
                 "PASS" if passed and width_complete else "MISSING" if not width_complete else "FAIL"
             )
         )
-    targets = {}
-    for row in runs:
-        if row.get("stage") == "T" and (row.get("test_loss") is not None or row.get("diverged") is not None):
-            key = (
-                row["arch"],
-                row["arm"],
-                row.get("transfer_source"),
-                row.get("engine_hold_betas", False),
-            )
-            targets.setdefault(key, []).append(analyze.measured_loss(row, "test_loss"))
+    targets = {arch: analyze.target_losses(runs, arch) for arch in ("llama", "deepseek")}
     transfer = "MISSING"
-    beta = "MISSING"
-    if all(
-        (arch, arm, None, False) in targets
-        and len(targets[(arch, arm, None, False)]) == 3
-        for arch in ("llama", "deepseek")
-        for arm in ("sp", "engine")
-    ):
-        transfer = (
-            "PASS"
-            if all(
-                _engine_within_sp(targets[(arch, "engine", None, False)], targets[(arch, "sp", None, False)])
-                for arch in ("llama", "deepseek")
-            )
-            else "FAIL"
-        )
-    if all(
-        (arch, "engine", None, True) in targets
-        and (arch, "engine", None, False) in targets
-        for arch in ("llama", "deepseek")
-    ):
-        beta = "PASS"
+    if all(len(arms["engine"]) == len(arms["tuned sp"]) == 3 for arms in targets.values()):
+        passed = all(analyze.within_seed_noise(arms["engine"], arms["tuned sp"], one_sided=True) for arms in targets.values())
+        transfer = "PASS" if passed else "FAIL"
+    beta = "PASS" if all(arms["engine"] and arms["beta control"] for arms in targets.values()) else "MISSING"
     parity_rows = [row for row in runs if row.get("stage") == "parity"]
     reference = root / "gpt2_reference.json"
     parity, parity_detail = "MISSING", ""

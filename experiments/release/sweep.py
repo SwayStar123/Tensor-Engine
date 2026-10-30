@@ -14,6 +14,7 @@ import torch
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
+from . import analyze
 from . import arms
 
 GPUS_PER_NODE = 4    # JUPITER booster node
@@ -298,28 +299,7 @@ def _results(root):
     return ans
 
 
-def _loss(row, field="val_loss"):
-    """A diverged run (loss None) counts as loss = infinity (PROTOCOL.md)."""
-    value = row.get(field)
-    return value if value is not None and math.isfinite(value) else math.inf
-
-
-def _finite_min(values, what):
-    if not any(math.isfinite(value) for value in values):
-        raise ValueError(f"every run diverged: {what}")
-    return min(range(len(values)), key=values.__getitem__)
-
-
-def best_lr(rows):
-    if not rows:
-        return None
-    rows = sorted(rows, key=lambda row: row["log2_lr"])
-    names = ", ".join(sorted(row["name"] for row in rows))
-    return rows[_finite_min([_loss(row) for row in rows], names)]["log2_lr"]
-
-
 def target_sp_center(rows, arch):
-    from .analyze import parabola_optimum
     grouped = {}
     for r in rows:
         if (
@@ -332,13 +312,13 @@ def target_sp_center(rows, arch):
     for (_, _), values in grouped.items():
         by_lr = {}
         for row in values:
-            by_lr.setdefault(row["log2_lr"], []).append(_loss(row))
+            by_lr.setdefault(row["log2_lr"], []).append(analyze.measured_loss(row))
         xs = sorted(by_lr)
         ys = [sum(by_lr[x]) / len(by_lr[x]) for x in xs]
         best = min(range(len(ys)), key=ys.__getitem__)
         if best in (0, len(xs) - 1) or not all(math.isfinite(ys[i]) for i in (best - 1, best, best + 1)):
             raise ValueError(f"{arch} W curve lacks a finite interior optimum")
-        lr = parabola_optimum(xs, ys)
+        lr = analyze.parabola_optimum(xs, ys)
         points.append((math.log2(values[0]["nonembedding_params"]), lr))
     if len(points) < 2:
         raise ValueError("target requires at least two W optima")
@@ -368,25 +348,28 @@ def fitted_role_lrs(rows, arch, gauge):
         by_multiplier = {}
         for row in candidates:
             multiplier = row["role_lr"][role]
-            by_multiplier.setdefault(multiplier, []).append(_loss(row))
+            by_multiplier.setdefault(multiplier, []).append(analyze.measured_loss(row))
         xs = sorted(math.log2(value) for value in by_multiplier)
         ys = [sum(by_multiplier[2**x]) / len(by_multiplier[2**x]) for x in xs]
-        best = xs[_finite_min(ys, f"{arch} {gauge} {role} role scan")]
+        best = xs[analyze.finite_min(ys, f"{arch} {gauge} {role} role scan")]
         role_lrs[role] = 2 ** (round(2 * best) / 2)
     return role_lrs
 
 
 def proxy_lr(rows, arch, arm="engine", gauge="mup"):
+    """P's grid in the μP gauge (xglobal's μP duplicate is not read); the unit gauge's own global grid in X."""
     candidates = [
         row
         for row in rows
-        if row.get("stage") in ("P", "X")
-        and row.get("arch") == arch
+        if row.get("arch") == arch
         and row.get("arm") == arm
-        and row.get("gauge", "mup") == gauge
         and row.get("seed") == 1
+        and (
+            row.get("stage") == "P" if gauge == "mup"
+            else row.get("stage") == "X" and row.get("gauge") == gauge and not row.get("role_lr")
+        )
     ]
-    optimum = best_lr(candidates)
+    optimum = analyze.best_lr(candidates)
     if optimum is None:
         raise ValueError(f"missing {arch} {arm} {gauge} proxy results")
     return optimum
@@ -486,13 +469,13 @@ def generate(variant, stage, phase, results):
             ]
             if phase == "extend":    # decided by the grid alone: at most one extension, whatever it finds
                 grid = half_grid(PROTOCOL["centres"][key[0]][key[1]], PROTOCOL["grid_points"][stage])
-                optimum = best_lr([r for r in curve if r["log2_lr"] in grid])
+                optimum = analyze.best_lr([r for r in curve if r["log2_lr"] in grid])
                 chosen = (
                     [grid[0] - 1, grid[0] - 0.5] if optimum == grid[0]
                     else [grid[-1] + 0.5, grid[-1] + 1] if optimum == grid[-1] else []
                 )
             else:
-                optimum = best_lr(curve)
+                optimum = analyze.best_lr(curve)
                 chosen = [optimum - 0.5, optimum, optimum + 0.5]
             for lr in chosen:
                 for seed in [1] if phase == "extend" else [2, 3]:
@@ -529,7 +512,7 @@ def generate(variant, stage, phase, results):
                 and row.get("seed") == 1
                 and not row.get("transfer_source")
             ]
-            optimum = best_lr(curve)
+            optimum = analyze.best_lr(curve)
             if optimum is None:
                 raise ValueError(f"missing {arch} target SP grid")
             w, d = _shape("T", arch, variant)[0]
@@ -706,7 +689,7 @@ def generate(variant, stage, phase, results):
                 and row.get("transfer_source") == "llama-retuned"
                 and row.get("seed") == 1
             ]
-            lr = best_lr(candidates)
+            lr = analyze.best_lr(candidates)
             if lr is None:
                 raise ValueError(f"missing {gauge} retuned transfer grid")
             for seed in (2, 3):
@@ -725,13 +708,14 @@ def generate(variant, stage, phase, results):
             candidates = [
                 row
                 for row in rows
-                if row.get("arch") == "deepseek"
+                if row.get("stage") == "X"
+                and row.get("arch") == "deepseek"
                 and row.get("gauge") == gauge
                 and row.get("transfer_source") in ("llama-zero", "llama-retuned")
             ]
             if not candidates:
                 raise ValueError(f"missing conditional {gauge} transfer result")
-            chosen = candidates[_finite_min([_loss(row, "test_loss") for row in candidates], f"{gauge} transfer")]
+            chosen = candidates[analyze.finite_min([analyze.measured_loss(row, "test_loss") for row in candidates], f"{gauge} transfer")]
             c = base_config(
                 variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], 1
             )

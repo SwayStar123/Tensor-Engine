@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import analyze
 from . import sweep
 
 
@@ -75,43 +75,25 @@ def expected(due: Due, variant: str, root: Path) -> list[dict]:
 
 
 def transfer_qualifies(rows: list[dict]) -> bool:
-    """The optional target runs when either transfer is within own-constant seed noise."""
+    """Exploratory step 5: either transfer's 3-seed mean is within the larger 3-seed range of own constants (one-sided)."""
     for gauge in ("mup", "unit"):
-        own = [
+        runs = [
             row
             for row in rows
             if row.get("stage") == "X"
             and row.get("arch") == "deepseek"
             and row.get("gauge", "mup") == gauge
-            and row.get("transfer_source") == "own"
         ]
+        own = [analyze.measured_loss(row, "test_loss") for row in runs if row.get("transfer_source") == "own"]
         if len(own) < 3:
             continue
-        own_losses = [r.get("test_loss") for r in own]
-        if any(value is None or not math.isfinite(value) for value in own_losses):
-            continue
-        own_mean = sum(own_losses) / len(own_losses)
-        own_range = max(own_losses) - min(own_losses)
         for source in ("llama-zero", "llama-retuned"):
-            candidates = [
-                row
-                for row in rows
-                if row.get("stage") == "X"
-                and row.get("arch") == "deepseek"
-                and row.get("gauge", "mup") == gauge
-                and row.get("transfer_source") == source
-            ]
             by_lr = {}
-            for row in candidates:
-                value = row.get("test_loss")
-                if value is not None and math.isfinite(value):
-                    by_lr.setdefault(row["log2_lr"], []).append(value)
-            for values in by_lr.values():
-                if len(values) < 3:
-                    continue
-                gap = sum(values) / len(values) - own_mean
-                if gap <= max(own_range, max(values) - min(values)):
-                    return True
+            for row in runs:
+                if row.get("transfer_source") == source:
+                    by_lr.setdefault(row["log2_lr"], []).append(analyze.measured_loss(row, "test_loss"))
+            if any(len(values) >= 3 and analyze.within_seed_noise(values, own, one_sided=True) for values in by_lr.values()):
+                return True
     return False
 
 
