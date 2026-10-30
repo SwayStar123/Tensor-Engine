@@ -67,6 +67,7 @@ VARS: dict[str, Callable] = {
     "output_size": lambda env: env.op.output.size,
     "input_size": lambda env: env.op.inputs[0].size,
     "over_size": lambda env: env.op.attrs["over"].size,
+    "kernel_size": lambda env: env.op.attrs["kernel"].size,
     "routed_output": _routed_output,
     "support_over_size": _support_over_size,
     "group": lambda env: env.op.param.group,
@@ -75,11 +76,12 @@ VARS: dict[str, Callable] = {
     "share": lambda env: rules.built_share(env.a, env.op),
     "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
 }
-ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "size")
+ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "size", "top")
 STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),
     "depth_how": lambda env: rules.depth_coherence(env.ctx.channel, rules.stream_depth_tied(env.op, env.a)),
     "gradient_scale": lambda env: env.a.gradient_scale,
+    "activation_alignment": lambda env: env.a.activation_alignment,
     "channel": lambda env: env.ctx.channel,
     "fn": lambda env: env.op.attrs["fn"],
     "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
@@ -91,6 +93,7 @@ FLAGS: dict[str, Callable] = {
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),
     "transpose": lambda env: bool(env.op.attrs.get("transpose")),
     "normalized": lambda env: bool(env.op.attrs.get("normalized")),
+    "normalize": lambda env: bool(env.op.attrs["normalize"]),
     "batched": lambda env: bool(env.op.attrs.get("batched")),
     "copy_common": lambda env: rules.copy_common(env.op, env.a),
     "inserts_constant": _inserts_constant,

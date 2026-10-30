@@ -16,20 +16,21 @@ namespace TensorEngine.Rules
 
 /-- `rulelang.VARS`: monomial quantities of the op, its parameter, context and assumptions (absent: no terms). -/
 inductive Var
-  | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize
+  | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize | kernelSize
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
-  | positions | actionPositions | backwardActionPositions | depth | support | keys | size
+  | positions | actionPositions | backwardActionPositions | depth | support | keys | size | top
 
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
-  | structure | depthHow | gradientScale | channel | fn | normKind
+  | structure | depthHow | gradientScale | activationAlignment | channel | fn | normKind
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
-  | hasParam | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon | insertsConstant
+  | hasParam | initCoherent | depthTied | selects | transpose | normalized | normalize | batched | copyCommon
+  | insertsConstant
 
 inductive Str
   | var (v : StrVar)
@@ -127,6 +128,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .outputSize => pure [env.op.outputSize]
   | .inputSize => do return [← nth env.op.inputSizes 0 "inputs[0]"]
   | .overSize => do return [← need env.op.over "attrs[over]"]
+  | .kernelSize => do return [← need env.op.kernel "attrs[kernel]"]
   | .routedOutput => pure env.op.routedOutput.toList
   | .supportOverSize => pure env.op.supportOver.toList
   | .group => pure env.op.group.toList
@@ -146,12 +148,14 @@ def Env.attr (env : Env) : Attr → List Exp
   | .support => env.op.support.toList
   | .keys => env.op.keys.toList
   | .size => env.op.size.toList
+  | .top => env.op.top.toList
 
 def Env.str (env : Env) : Str → RuleM String
   | .lit s => pure s
   | .var .structure => structureOf env.op env.ctx.assumptions
   | .var .depthHow => pure (opDepthCoherencePolicy env.op env.ctx.assumptions env.ctx.channel)
   | .var .gradientScale => pure env.ctx.assumptions.gradientScale
+  | .var .activationAlignment => pure env.ctx.assumptions.activationAlignment
   | .var .channel => pure env.ctx.channel
   | .var .fn => pure env.op.fn
   | .var .normKind => pure env.op.normKind
@@ -163,6 +167,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .selects => env.op.selects
   | .transpose => env.op.transpose
   | .normalized => env.op.normalized
+  | .normalize => env.op.normalize
   | .batched => env.op.batched
   | .copyCommon => copyCommonAt env.ctx.assumptions env.op.outputName
   | .insertsConstant => env.op.insertsConstant
