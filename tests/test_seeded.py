@@ -27,7 +27,7 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 def _pair_escape(left_lr, right_lr, cross, seed, threshold, beta=0.0, decay=0.0):
     """First step at which GD (heavy ball, decoupled decay: both factors times 1 - decay before the step, as
-    `EngineOptimizer`) on the product pair, seeded on its unstable direction, reaches threshold."""
+    `EngineOptimizer`) on the bilinear pair, seeded on its unstable direction, reaches threshold."""
     direction = np.array([math.sqrt(left_lr), math.sqrt(right_lr)])
     state = seed * direction / np.linalg.norm(direction)
     momentum = np.zeros(2)
@@ -40,7 +40,7 @@ def _pair_escape(left_lr, right_lr, cross, seed, threshold, beta=0.0, decay=0.0)
     raise AssertionError("no escape")
 
 
-def test_escape_steps_is_the_executed_product_pair_crossing():
+def test_escape_steps_is_the_executed_bilinear_pair_crossing():
     lam = linearized_log_growth_factor(0.5, 0.125, -0.75, -0.75)
     for seed in (1e-3, 1e-7, 1e-12):
         assert _pair_escape(0.5, 0.125, -0.75, seed, 1.0) == math.ceil(escape_steps(lam, seed))
