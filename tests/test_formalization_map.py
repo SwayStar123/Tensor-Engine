@@ -118,50 +118,71 @@ def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_b
     assert fm.claim_bridge(LINEAR_INIT_FORWARD, "Linear", readers, all_roots) == ("rule", False)
 
 
-def test_a_claim_is_credited_via_use_only_when_a_better_root_uses_all_its_proof():
-    from tensor_engine.claims import MOMENTUM_WALK_VARIANCE as claim       # cited, one `_holds` theorem
-    (theorem,) = (f"TensorEngine.{t}" for t in claim.theorems())
-    lines = {"P": {1: "cited", 5: "rule", 9: "cited"}, "Q": {3: "rule model", 4: "TP"}, "C": {2: "rule"}}
-    areas = {"P": "Schedules", "Q": "Schedules", "C": "Common"}
-    requested = {theorem: ("P", 1)}
+def test_a_claim_is_credited_via_use_only_when_better_roots_use_all_its_proof():
+    from types import SimpleNamespace
+    claim = SimpleNamespace(used_by="nothing", theorems=lambda: ["A.t", "A.s"])       # research, two theorems
+    areas = {"P": "A", "Q": "A", "C": "Common"}
 
-    def credit(uses):
-        return fm.claim_bridge(claim, "Schedules", set(), set(),
-                               fm.use_category(claim, "Schedules", requested, uses, lines, areas))
-    assert credit({}) == ("cited", False)                                   # a proof applying no lemma of its area
-    assert credit({theorem: [("P", 5)]}) == ("rule", True)                  # wraps a lemma a rule root uses
-    assert credit({theorem: [("P", 5), ("Q", 3)]}) == ("rule model", True)  # the worst of the lemmas it applies
-    assert credit({theorem: [("P", 5), ("P", 9)]}) == ("cited", False)      # one lemma only it uses
-    assert credit({theorem: [("C", 2)]}) == ("cited", False)                # shared infrastructure carries nothing
-    assert credit({theorem: [("Q", 4)]}) == ("cited", False)                # better, but not an engine bridge
-    lines["P"][1] = "rule"                                                  # its own declaration used directly
-    assert credit({theorem: [("P", 9)]}) == ("rule", True)
+    def credit(theorems, applies=None):
+        located = {f"TensorEngine.{n}": (module, 1, groups) for n, (module, groups) in theorems.items()}
+        uses = fm.Uses(located, {f"TensorEngine.{n}": {f"TensorEngine.{c}" for c in cs}
+                                 for n, cs in (applies or {}).items()}, areas)
+        return fm.claim_bridge(claim, "A", set(), set(), uses)
+    base = {"A.t": ("P", []), "A.s": ("P", [])}
+    assert credit(base) == ("research", False)                                           # nothing uses it
+    assert credit(base | {"A.t": ("P", ["rule"])}) == ("research", False)               # one theorem only
+    assert credit({"A.t": ("P", ["rule"]), "A.s": ("Q", ["rule model", "TP"])}) == ("rule model", True)
+    lemmas = base | {"L": ("P", ["rule", "research"]), "W": ("Q", ["research"]), "M": ("Q", ["rule model"])}
+    assert credit(lemmas, {"A.t": ["L"], "A.s": ["W"], "W": ["M"]}) == ("rule model", True)   # through a wrapper
+    assert credit(lemmas, {"A.t": ["L"], "A.s": ["W"], "W": ["M", "A.t"]}) == ("rule model", True)
+    assert credit(lemmas, {"A.t": ["L"], "A.s": ["W"]}) == ("research", False)          # W's proof used by nothing
+    assert credit(lemmas, {"A.t": ["L", "W"], "A.s": ["L"]}) == ("research", False)     # every applied theorem
+    other = base | {"L": ("P", ["rule"]), "S": ("C", ["rule"]), "T": ("P", ["TP"]), "G": ("P", ["certificate"])}
+    assert credit(other, {"A.t": ["L"], "A.s": ["L", "S"]}) == ("rule", True)           # shared infrastructure:
+    assert credit(other, {"A.t": ["L"], "A.s": ["S"]}) == ("research", False)           # neither credit nor debt
+    assert credit(other, {"A.t": ["L"], "A.s": ["T"]}) == ("research", False)           # not an engine bridge
+    assert credit(other, {"A.t": ["L"], "A.s": ["G"]}) == ("research", False)           # certificate: generated only
+    assert credit(other | {"A.s": ("P", ["rule"])}, {"A.s": ["T"]}) == ("research", False)   # A.t unused
+    assert credit(other | {"A.t": ("P", ["executor"]), "A.s": ("P", ["rule"])}) == ("executor", True)
 
 
-def test_roots_and_their_uses_are_read_from_the_dump(tmp_path):
+def test_the_dump_is_read_by_line_kind(tmp_path):
     dump = tmp_path / "deps.txt"
     dump.write_text("TensorEngine.Rules.Model 1 5 rule_model\nmodel-root TensorEngine.Proofs.A.t\n"
-                    "requested-root TensorEngine.Proofs.A.t TensorEngine.Proofs.A 7\n"
-                    "root-use TensorEngine.Proofs.A.t TensorEngine.Proofs.B 3\n", encoding="utf-8")
+                    "requested-root TensorEngine.Proofs.A.t\n"
+                    "theorem TensorEngine.Proofs.A.t TensorEngine.Proofs.A 7\n"
+                    "theorem TensorEngine.Proofs.A.l TensorEngine.Proofs.B 3 rule rule_model\n"
+                    "apply TensorEngine.Proofs.A.t TensorEngine.Proofs.A.l\n", encoding="utf-8")
     assert fm.read_model_roots(dump) == {"TensorEngine.Proofs.A.t"}
-    assert fm.read_requested_roots(dump) == {"TensorEngine.Proofs.A.t": ("TensorEngine.Proofs.A", 7)}
-    assert fm.read_root_uses(dump) == {"TensorEngine.Proofs.A.t": [("TensorEngine.Proofs.B", 3)]}
+    assert fm.read_requested_roots(dump) == {"TensorEngine.Proofs.A.t"}
+    assert fm.read_uses(dump, {"M": "A"}) == fm.Uses(
+        {"TensorEngine.Proofs.A.t": ("TensorEngine.Proofs.A", 7, []),
+         "TensorEngine.Proofs.A.l": ("TensorEngine.Proofs.B", 3, ["rule", "rule model"])},
+        {"TensorEngine.Proofs.A.t": {"TensorEngine.Proofs.A.l"}}, {"M": "A"})
     assert fm.read_deps(dump) == [("TensorEngine.Rules.Model", 1, 5, ["rule model"])]
 
 
 def test_every_intentionally_unconnected_flag_has_a_reason():
-    text = "\n".join(fm.flags(fm.claim_readers()))
-    assert "primitive `stop_gradient`" in text and fm.INTENTIONAL_RULE_GAPS["stop_gradient"] in text
-    assert "primitive `stream`" in text and fm.INTENTIONAL_RULE_GAPS["stream"] in text
-    for area, reason in fm.RESEARCH_AREA_REASONS.items():
-        if f"- **{area}**" in text:
-            assert reason in text
+    """Against the published map, whose categorisation comes from the Lean dump: regenerate it after a change."""
+    import re
+    published = fm.DOC.read_text(encoding="utf-8").split("### Flags: the engine relies on it, nothing proves it")[1]
+    gaps = fm.rule_gaps()
+    assert set(gaps) == set(fm.INTENTIONAL_RULE_GAPS)
+    for key, label in gaps.items():
+        assert f"- {label} — {fm.INTENTIONAL_RULE_GAPS[key]}" in published
+    research = published.split("### Flags: proved, nothing relies on it")[1]
+    assert dict(re.findall(r"^- \*\*(\w+)\*\* \(.*?\) — (.*)$", research, re.M)) == fm.RESEARCH_AREA_REASONS
     sites, _ = fm.stated_sites()
     assert _flagged_assumption_names() <= set(sites)
     assert set(fm.ASSUMPTION_DISPOSITIONS) == set(sites)
     assert fm.OUTSIDE_THE_DERIVATION <= set(sites)
     for name in sites:
-        assert f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}" in text
+        assert f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}" in published
+
+
+def test_only_the_serialised_assumption_loader_builds_a_computed_name():
+    _, computed = fm.stated_sites()
+    assert set(computed) == {"rules_data._load_stated"}
 
 
 def test_the_static_scan_reads_inline_conditional_and_prefixed_names():
@@ -169,6 +190,7 @@ def test_the_static_scan_reads_inline_conditional_and_prefixed_names():
     source = '''
 PREFIX = "mean at "
 TOP = Stated("top", "s", consequence=("c1",))
+ANNOTATED: Stated = Stated("annotated", "s")
 class P:
     assumes = (Stated("held", "s", special_cases=("c2",)),)
     def rule(self, op, flag):
@@ -180,7 +202,8 @@ class P:
 '''
     visitor = fm._StatedCalls("m", {"PREFIX": "mean at "})
     visitor.visit(ast.parse(source))
-    assert visitor.calls == [(["top"], "m.TOP", ("c1",), ()), (["held"], "m.P.assumes", (), ("c2",)),
+    assert visitor.calls == [(["top"], "m.TOP", ("c1",), ()), (["annotated"], "m.ANNOTATED", (), ()),
+                             (["held"], "m.P.assumes", (), ("c2",)),
                              (["inline"], "m.P.rule", (), ()), (["x", "y"], "m.P.rule", (), ()),
                              (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), ())]
     assert visitor.computed == ["m.P.rule", "m.P.rule"]
@@ -200,28 +223,41 @@ def test_every_symbol_a_disposition_names_exists():
 
 
 @pytest.mark.lean
-def test_lean_model_classifier_rejects_types_claims_and_exponent_literals_but_follows_predicates(tmp_path):
+def test_lean_dump_classifies_statements_and_credits_theorems_from_their_users(tmp_path):
     import os
     import subprocess
 
-    about_model = {"backward_linear_sound", "classifier_effectiveCount_via_predicate", "classifier_model_value"}
+    about_model = {"backward_linear_sound", "classifier_effectiveCount_via_predicate",
+                   "classifier_pure_model_function"}
     not_about_model = {"classifier_ruleM_data_only", "classifier_claim_data_only", "classifier_claim_constant_only",
-                       "run_bind_ok'", "classifier_exponent_literal_only", "classifier_value_type_only"}
-    probes = {f"TensorEngine.Rules.{name}" for name in about_model | not_about_model}
+                       "run_bind_ok'", "classifier_exponent_literal_only", "classifier_exponent_algebra_only",
+                       "classifier_value_type_only", "classifier_literal_table"}
+    name = "TensorEngine.Rules.{}".format
+    used, user, reader = (name(n) for n in ("classifier_literal_table", "classifier_applies_literal_table",
+                                            "classifier_reads_bundle"))
+    probes = {name(n) for n in about_model | not_about_model}
     roots = tmp_path / "roots.txt"
+    areas = tmp_path / "areas.txt"
     dump = tmp_path / "deps.txt"
-    roots.write_text("".join(f"probe {name}\n" for name in sorted(probes)), encoding="utf-8")
+    roots.write_text("".join(f"probe {n} {'Fixtures' if n == used else '-'}\n" for n in sorted(probes))
+                     + f"user {user} Fixtures\nuser {reader} Fixtures\n", encoding="utf-8")
+    areas.write_text("TensorEngine.Proofs.RuleCheck.ClassifierFixtures Fixtures\n", encoding="utf-8")
     env = os.environ | {
         "TE_ROOTS": str(roots),
         "TE_OUT": str(dump),
-        "TE_MODEL_ENTRY": fm.MODEL_ENTRY,
-        "TE_MODEL_STATE": fm.MODEL_STATE,
-        "TE_MODEL_VALUE": fm.MODEL_VALUE,
-        "TE_MODEL_GROUP": fm.MODEL_BRIDGE,
+        "TE_AREAS": str(areas),
+        "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR),
+        "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
+        "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"),
     }
     build = lake("build", "TensorEngine")
     assert build.returncode == 0, failure(build)
     subprocess.run(["lake", "env", "lean", str(fm.ROOT / "tools/lean_decl_deps.lean")],
                    cwd=fm.FORMAL, env=env, check=True, capture_output=True, text=True)
-    assert set(fm.read_requested_roots(dump)) == probes
-    assert fm.read_model_roots(dump) == {f"TensorEngine.Rules.{name}" for name in about_model}
+    assert fm.read_requested_roots(dump) == probes | {user, reader}
+    assert fm.read_model_roots(dump) == {name(n) for n in about_model}
+    uses = fm.read_uses(dump, {})
+    # a root counts for the groups of the roots that use it, not its own
+    assert uses.theorems[used][2] == ["user"] and uses.theorems[user][2] == []
+    assert uses.applies[user] == {used}
+    assert reader in uses.theorems and reader not in uses.applies       # reading a hypothesis field applies nothing

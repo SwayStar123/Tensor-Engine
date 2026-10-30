@@ -17,10 +17,11 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 2. ``executor``: a claim read by the training code path (`torch_optim`, `walk`, ...).
 3. ``rule model``: the Lean rule model, tied to `rules.py` by the differential test
    (`tests/test_rulecheck_differential_*.py`). A declaration counts for it when it is reachable from the model's
-   module (`Rules.Protocol`) or from a theorem root whose *statement* uses the model's evaluation: a function of the
-   model's modules (`Rules.Protocol`'s import closure, `MODEL_ENTRY`) that runs a rule (`MODEL_STATE`), or a value
-   of the evaluator's result type (`MODEL_VALUE`); exponent literals do not count. The soundness theorems about the
-   model are filed under any area, and the statement, not the area's name, says what a theorem is about.
+   module (`Rules.Protocol`) or from a theorem root whose *statement* mentions a function of the evaluator: of the
+   import closure of `MODEL_EVALUATOR` (`rules.py` and `solve.evaluate`'s sweep, without the example graphs
+   `Rules.Protocol` also imports), outside the exponent algebra (`MODEL_ALGEBRA`). Literal tables, data and exponent
+   arithmetic do not count. The soundness theorems about the model are filed under any area, and the statement, not
+   the area's name, says what a theorem is about.
 4. ``ops``: the executable ops, tied to `torch_ops.py` by the differential tests (`tests/test_lean_differential*.py`).
 5. ``certificate``: the generated per-name certificate modules (not the hand-written modules they import) of
    `CERTIFICATE_BRIDGES`, each name tied by a declared, existing test to the engine: Solver against a fresh solve and
@@ -35,8 +36,9 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 10. ``unreached``: declarations no root uses.
 
 A claim's bridge is its own category (who reads it, upgraded to ``rule model`` by its statement), or, credited *via
-use*, a better engine bridge when its `_holds` proof lies inside that bridge's proofs: its declaration, or every
-lemma of its own area it applies, counts for that bridge (`use_category`).
+use*, a better engine bridge when its proof lies inside that bridge's roots' proofs: each of its theorems is used by
+such a root, or decomposes, through the theorems of its own area it applies, into theorems that are
+(`use_category`).
 
 Run: ``python -m tools.formalization_map --write`` (runs Lean, ~20 min; ``--deps FILE`` reuses a dump). Needs the
 built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
@@ -57,6 +59,7 @@ import sys
 import tempfile
 from collections import defaultdict
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
@@ -71,9 +74,9 @@ CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, test
     ("tools.coefficient_certificates",
      ("tests/test_coefficient_certificates.py::test_mlp_coefficients_match_the_executed_first_step",
       "tests/test_coefficient_certificates.py::test_transformer_coefficients_lower_bound_the_executed_model")))
-MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module; its import closure is the model
-MODEL_STATE = "TensorEngine.Rules.Effects"       # the rule monad's state: a model function threading it runs a rule
-MODEL_VALUE = "TensorEngine.Rules.ChangeVal"     # what the model's evaluator computes per tensor
+MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module, run by `rulecheck`
+MODEL_EVALUATOR = ("TensorEngine.Rules.Sweep", "TensorEngine.Rules.Backward")    # rules.py + solve.evaluate's sweep
+MODEL_ALGEBRA = "TensorEngine.Rules.Exp"         # the exponent algebra: its functions are not the evaluation
 MODEL_BRIDGE = "rule model"
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
 EXECUTOR_MODULES = ("torch_optim", "torch_precond", "torch_model", "torch_ops", "torch_bridge", "walk", "adam_noise",
@@ -99,7 +102,6 @@ BRIDGE_TEXT = {
 
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
-    "feature_reduce": "a fixed-count linear reduction; CLT/LLN count factor, coordinate independence stated",
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),
@@ -145,9 +147,10 @@ ASSUMPTION_DISPOSITIONS = {
     "conditionally Gaussian update coherence": "conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law",
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
     "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound is proved only in "
-                               "expectation under a last-matrix sign symmetry that gradient histories break; the "
-                               "reduction also takes bounded own-channel sums and an O(1/L) remainder, which its "
-                               "statement notes fails under the engine's alpha = 1/2 weight decay"),
+                               "expectation under a last-matrix sign symmetry that gradient histories break; "
+                               "`claims.PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION` bounds the stream by it only with "
+                               "bounded own-channel sums and an O(1/L) remainder, which fails under the engine's "
+                               "alpha = 1/2 weight decay"),
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
     "independent score rows": "conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only",
@@ -155,7 +158,7 @@ ASSUMPTION_DISPOSITIONS = {
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
-    "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
+    "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses",
     "grown-map near identity": "conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction",
     "grown-map attainment": ("conditional modelling assumption — nothing proves it: `claims.FORCED_RESPONSE_EXACT` "
                              "shows only that some forcing attains a fixed recurrence's Gram bound, not that the "
@@ -187,7 +190,7 @@ ASSUMPTION_DISPOSITIONS = {
     "diffuse input law": "conditional modelling assumption — the population input covariance off its structural frames need not be spread",
     "row-space share": "conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law",
     "unmasked softmax shift invariance": "elementary identity, not proved: `claims.KEY_POSITION_NULL` proves the row-constant shift invariance for the causal softmax only",
-    "momentum frame ledger": "conditional modelling assumption — the input drift per step against the gradient is a constant-level condition",
+    "momentum frame ledger": "conditional modelling assumption — the input drift per step against the gradient is a constant-level condition; `claims.LEDGER_BOUND` proves the leakage bound (mu^2 / (1 - mu)) max q max d inside it, not the inequality",
     "depth residual-support share": ("conditional modelling assumption — the residual-tangent projection and its "
                                      "depth-uniform positive share are not derived; `claims.CAPTURE_DESCENT` proves "
                                      "only the per-block descent it is combined with"),
@@ -204,7 +207,7 @@ ASSUMPTION_DISPOSITIONS = {
     "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",
-    "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth",
+    "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys)",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
@@ -274,7 +277,6 @@ RESEARCH_AREA_REASONS = {
     "Gaussian": "probability infrastructure, not a shipped rule",
     "Limits": "limit-theorem infrastructure, not a shipped rule",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
-    "RuleCheck": "model metatheory counts only when its statement uses the model's evaluation",
     "Positivity": "nondegeneracy research, not an exponent computation",
     "ActLower": "activation lower-bound research, not an exponent computation",
     "AttnBall": "attention backward small-ball research for the coefficient certificates; not yet consumed by them",
@@ -301,14 +303,10 @@ RESEARCH_AREA_REASONS = {
     "TrainingNoAtom": "training regularity research, not a shipped rule",
     "RatesPair": "finite-width pairing-rate research, not a shipped rule",
     "ErfBridge": "verified numerical-function infrastructure, not a shipped exponent rule",
-    "UpdateActions": "action bounds justify model hypotheses but do not compute an engine rule",
-    "RuleBundles": "bundled analytic hypotheses, not a shipped rule",
-    "TrainedDeep": "trained-depth theory, not a shipped rule",
     "TrainedAttention": "trained-attention theory, not a shipped rule",
     "PreNormLimit": "pre-norm limit research, not a shipped rule",
     "AttentionHeads": "growing-head limit research, not a shipped rule",
     "TrainedStack": "trained-stack theory, not a shipped rule",
-    "AdamPositions": "effective-position research, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
 }
@@ -358,19 +356,17 @@ def claim_category(claim, area: str, readers: set[str]) -> str:
     return "research"
 
 
-def claim_bridge(claim, area: str, readers: set[str], model_roots: set[str], used: str | None = None) \
+def claim_bridge(claim, area: str, readers: set[str], model_roots: set[str], uses: Uses | None = None) \
         -> tuple[str, bool]:
     """(bridge, credited via use). Directly: `claim_category`, upgraded to the rule model when a `_holds` theorem's
-    statement is about the model (Lean's `model-root` evidence). Via use: ``used`` (`use_category`) when better and an
-    engine bridge (`ENGINE`): the proofs of such roots use the claim's proof, so it verifies part of their engine
-    computation."""
+    statement is about the model (Lean's `model-root` evidence). Via use (`use_category` over the dump's ``uses``): a
+    better engine bridge whose roots' proofs use the claim's proof, so it verifies part of their engine computation."""
     category = claim_category(claim, area, readers)
     if ORDER.index(category) > ORDER.index(MODEL_BRIDGE) and any(f"TensorEngine.{t}" in model_roots
                                                                  for t in claim.theorems()):
         category = MODEL_BRIDGE
-    if used in ENGINE and ORDER.index(used) < ORDER.index(category):
-        return used, True
-    return category, False
+    used = None if uses is None else use_category(claim, area, category, uses)
+    return (used, True) if used else (category, False)
 
 
 def _cites_live_code(used_by: str) -> bool:
@@ -448,16 +444,15 @@ def certificate_modules() -> set[str]:
             .as_posix().replace("/", ".")
             for generator, _ in CERTIFICATE_BRIDGES for name in _certified_names(generator)}
 
+
 def roots() -> list[tuple[str, str, str]]:
     """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules."""
     from tensor_engine.claims import AREAS
     readers = claim_readers()
     out = []
     for area, module in AREAS.items():
-        categories = set()
         for claim in module.CLAIMS:
             category = claim_category(claim, area, readers.get(claim.name, set()))
-            categories.add(category)
             out += [(f"TensorEngine.{t}", category, area) for t in claim.theorems()]
         out += [(f"TensorEngine.{t}", "extra", area) for t in module.EXTRA_THEOREMS]
     out += [(f"module:{m}", category, "-") for m, category in DIFFERENTIAL_MODULES.items()]
@@ -470,16 +465,18 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
     if lake is None:
         raise SystemExit("lake not found: the map needs the built formal/ tree")
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(f"{category.replace(' ', '_')} {r}" for r, category, _ in root_list) + "\n")
-    env = dict(os.environ, TE_ROOTS=f.name, TE_OUT=str(out), TE_MODEL_ENTRY=MODEL_ENTRY, TE_MODEL_STATE=MODEL_STATE,
-               TE_MODEL_VALUE=MODEL_VALUE, TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"))
+        f.write("\n".join(f"{category.replace(' ', '_')} {r} {area}" for r, category, area in root_list) + "\n")
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8", newline="\n") as a:
+        a.write("\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n")
+    env = dict(os.environ, TE_ROOTS=f.name, TE_OUT=str(out), TE_AREAS=a.name, TE_MODEL_ENTRY=" ".join(MODEL_EVALUATOR),
+               TE_MODEL_ALGEBRA=MODEL_ALGEBRA, TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"))
     proc = subprocess.run([lake, "env", "lean", str(ROOT / "tools" / "lean_decl_deps.lean")], cwd=FORMAL, env=env,
                           capture_output=True, text=True, encoding="utf-8")
     if proc.returncode != 0 or not out.exists() or "missing root" in proc.stderr + proc.stdout:
         raise SystemExit(proc.stdout[-4000:] + proc.stderr[-4000:])
 
 
-ROOT_LINES = ("model-root ", "requested-root ", "root-use ")
+ROOT_LINES = ("model-root ", "requested-root ", "theorem ", "apply ")
 
 
 def read_deps(path: Path) -> list[tuple[str, int, int, list[str]]]:
@@ -498,42 +495,62 @@ def read_model_roots(path: Path) -> set[str]:
             if line.startswith("model-root ")}
 
 
-def read_requested_roots(path: Path) -> dict[str, tuple[str, int]]:
-    """The explicitly requested declaration roots confirmed present by the dumper -> (module, first line)."""
-    out = {}
+def read_requested_roots(path: Path) -> set[str]:
+    """The explicitly requested declaration roots confirmed present by the dumper."""
+    return {line.split()[1] for line in path.read_text(encoding="utf-8").splitlines()
+            if line.startswith("requested-root ")}
+
+
+class Uses(NamedTuple):
+    """The dump's `theorem` / `apply` lines: theorem -> (module, first line, the bridges of the roots other than
+    itself that use it), theorem -> the theorems of its claim's area its proof applies; and every module's area."""
+    theorems: dict[str, tuple[str, int, list[str]]]
+    applies: dict[str, set[str]]
+    areas: dict[str, str]
+
+
+def read_uses(path: Path, areas: dict[str, str]) -> Uses:
+    theorems, applies = {}, defaultdict(set)
     for line in path.read_text(encoding="utf-8").splitlines():
-        if line.startswith("requested-root "):
-            _, name, module, start = line.split()
-            out[name] = (module, int(start))
-    return out
+        if line.startswith("theorem "):
+            _, name, module, start, *groups = line.split()
+            theorems[name] = (module, int(start), [g.replace("_", " ") for g in groups])
+        elif line.startswith("apply "):
+            _, name, applied = line.split()
+            applies[name].add(applied)
+    return Uses(theorems, dict(applies), areas)
 
 
-def read_root_uses(path: Path) -> dict[str, list[tuple[str, int]]]:
-    """Requested root -> (module, first line) of the project theorems its proof applies directly."""
-    out: dict[str, list[tuple[str, int]]] = defaultdict(list)
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.startswith("root-use "):
-            _, name, module, start = line.split()
-            out[name].append((module, int(start)))
-    return out
-
-
-def use_category(claim, area: str, requested: dict[str, tuple[str, int]], uses: dict[str, list[tuple[str, int]]],
-                 lines, areas: dict[str, str]) -> str:
-    """The best bridge whose roots use the claim's proof: the line category (`line_categories`) of a `_holds`
-    declaration, or else the worst line category of the lemmas of the claim's own area (`file_areas`) that its
-    `_holds` theorems apply. A `_holds` theorem usually wraps its area's lemmas, and other roots' proofs use those
-    lemmas, not the wrapper; the worst, so every one of them is used; the claim's own area, so shared infrastructure
-    (exponent algebra, op bridges) does not carry the credit."""
+def use_category(claim, area: str, category: str, uses: Uses, generated=None) -> str | None:
+    """The engine bridge better than ``category`` that credits the claim via use, or None: the worst credit of its
+    theorems. A theorem used by roots of better engine bridges (other than itself, so a claim is never credited for
+    what it uses) counts for the best of them. Any other counts for the worst credit of the theorems of the claim's
+    area its proof applies, looked through at any depth (a `_holds` theorem may wrap its area's lemmas in several
+    layers); one applying none counts for nothing, so every piece of the proof must be used. Shared infrastructure
+    (exponent algebra, op bridges) lies outside the area and carries no credit. Only generated modules take the
+    certificate bridge (`line_categories`)."""
+    generated = is_generated if generated is None else generated
     rank = ORDER.index
+    memo: dict[str, str | None] = {}
+
+    def credit(name: str) -> str | None:
+        if name not in memo:
+            module, _, groups = uses.theorems[name]
+            better = [g for g in _bridged(groups, module, generated) if g in ENGINE and rank(g) < rank(category)]
+            if better:
+                memo[name] = min(better, key=rank)
+            else:
+                applied = [credit(t) for t in uses.applies.get(name, ())
+                           if uses.areas.get(uses.theorems[t][0]) == area]
+                memo[name] = None if not applied or None in applied else max(applied, key=rank)
+        return memo[name]
+
     theorems = [f"TensorEngine.{t}" for t in claim.theorems()]
     for t in theorems:
-        if t not in requested:
+        if t not in uses.theorems:
             raise SystemExit(f"the dump locates no declaration for the claim theorem {t}")
-    declared = min((lines[requested[t][0]].get(requested[t][1], "unreached") for t in theorems), key=rank)
-    lemmas = {(m, start) for t in theorems for m, start in uses.get(t, ()) if areas.get(m) == area}
-    applied = max((lines[m].get(start, "unreached") for m, start in lemmas), key=rank, default="unreached")
-    return min(declared, applied, key=rank)
+    credits = [credit(t) for t in theorems]
+    return None if None in credits else max(credits, key=rank)
 
 
 # ------------------------------------------------------------------------------------------------ attribution
@@ -590,6 +607,11 @@ def file_areas() -> dict[str, str]:
     return out
 
 
+def _bridged(categories, module: str, generated) -> list[str]:
+    """The categories a declaration of ``module`` takes: certificate only in a generated module."""
+    return [c for c in categories if c != "certificate" or generated(module)]
+
+
 def line_categories(deps, generated=None) -> dict[str, dict[int, str]]:
     """Module -> line -> the best category of the declarations covering it. Only generated modules (by default
     `is_generated`) take the certificate category: the hand-written modules a certificate imports are not credited."""
@@ -597,8 +619,7 @@ def line_categories(deps, generated=None) -> dict[str, dict[int, str]]:
     rank = {c: i for i, c in enumerate(ORDER)}
     lines: dict[str, dict[int, str]] = defaultdict(dict)
     for module, start, end, categories in deps:
-        categories = [c for c in categories if c != "certificate" or generated(module)]
-        best = min(categories, key=rank.__getitem__, default="unreached")
+        best = min(_bridged(categories, module, generated), key=rank.__getitem__, default="unreached")
         for line in range(start, end + 1):
             old = lines[module].get(line)
             if old is None or rank[best] < rank[old]:
@@ -639,15 +660,12 @@ def report(deps_file: Path | None = None) -> str:
     generated_total = sum(sum(v.values()) for v in generated.values())
     generated_certificates = sum(v["certificate"] for v in generated.values())
     claims = [c for module in AREAS.values() for c in module.CLAIMS]
-    requested, uses = read_requested_roots(deps_file), read_root_uses(deps_file)
-    used = {c.name: use_category(c, area, requested, uses, lines, areas)
-            for area, module in AREAS.items() for c in module.CLAIMS}
-
-    def credit(area, c):
-        return claim_bridge(c, area, readers.get(c.name, set()), model_roots, used[c.name])
+    uses = read_uses(deps_file, areas)
+    credits = {c.name: claim_bridge(c, area, readers.get(c.name, set()), model_roots, uses)
+               for area, module in AREAS.items() for c in module.CLAIMS}
 
     def bridge(area, c):
-        return credit(area, c)[0]
+        return credits[c.name][0]
 
     def read(area, c):          # read by the engine itself, not credited via a use
         return claim_category(c, area, readers.get(c.name, set())) in ("rule", "executor")
@@ -695,14 +713,15 @@ def report(deps_file: Path | None = None) -> str:
     out.append("")
 
     out += ["### Claims by bridge", "",
-            "Every claim's category (the bridge its `_holds` theorems count for). *(via use)*: no code reads the claim "
-            "and its statement is not about the rule model, but the proof of a root of that bridge uses its `_holds` "
-            "theorem, so it verifies part of that root's engine computation. `cited` and `research` claims are proved "
-            "but nothing in the engine executes them.", ""]
+            "Every claim's category (the bridge its `_holds` theorems count for). *(via use)*: the claim's own "
+            "category (who reads it, or its statement) is worse, but every theorem of the claim is used by roots of "
+            "that bridge (other than itself), or decomposes, through the theorems of its area its proof applies, into "
+            "theorems that are; so it verifies part of those roots' engine computation. `cited` and `research` claims "
+            "are proved but nothing in the engine executes them.", ""]
     by_cat: dict[str, list[str]] = defaultdict(list)
     for area, module in AREAS.items():
         for c in module.CLAIMS:
-            category, via_use = credit(area, c)
+            category, via_use = credits[c.name]
             by_cat[category].append(f"`{area}.{c.name}`" + (" *(via use)*" if via_use else ""))
     for c in ORDER:
         if by_cat.get(c):
@@ -710,7 +729,7 @@ def report(deps_file: Path | None = None) -> str:
             out.append(f"- **{c}** ({len(by_cat[c])}{f', {via} via use' if via else ''}): " + ", ".join(by_cat[c]))
     out.append("")
     out += model_statement_section(root_list, model_roots)
-    out += flags(readers, lambda area, c: bridge(area, c))
+    out += flags(bridge)
     return "\n".join(out) + "\n"
 
 
@@ -726,10 +745,12 @@ def model_statement_section(root_list, model_roots: set[str]) -> list[str]:
         kind[key][0] += root in model_roots
     out = ["### Theorems whose statement is about the rule model", "",
            "Found by Lean, not by area name: a theorem root counts when its statement (through the definitions it "
-           "mentions) uses the model's evaluation: a function of the rule model's modules (the import closure of "
-           "`Rules.Protocol`) that runs a rule (threads the rule state `Rules.Effects`), or a value or relation of "
-           "the evaluator's per-tensor result type `Rules.ChangeVal`. Exponent literals and exponent arithmetic do "
-           "not count. What such a root uses counts as rule model too. Areas with at least one such root:", "",
+           "mentions) mentions a function of the evaluator: a definition taking arguments in the import closure of "
+           "`" + "`, `".join(m.removeprefix("TensorEngine.") for m in MODEL_EVALUATOR) + "` (rules.py and "
+           "solve.evaluate's sweep, not the example graphs), outside the exponent algebra `"
+           + MODEL_ALGEBRA.removeprefix("TensorEngine.") + "`; structure fields and instances excluded. Literal "
+           "tables (an example's expected values), data and exponent arithmetic do not count. What such a root uses "
+           "counts as rule model too. Areas with at least one such root:", "",
            "| area | claim theorems about the model | extra theorems about the model |", "|---|---:|---:|"]
     for area in AREAS:
         cells = []
@@ -777,8 +798,7 @@ def _literal_names(node, constants: dict[str, str]) -> list[str]:
         for part in node.values:
             if isinstance(part, ast.Constant):
                 prefix += part.value
-            elif (isinstance(part, ast.FormattedValue) and isinstance(part.value, ast.Name) and part.conversion == -1
-                  and part.format_spec is None and part.value.id in constants):
+            elif isinstance(part.value, ast.Name) and part.value.id in constants:
                 prefix += constants[part.value.id]
             else:
                 return [prefix + PREFIX_MARK] if prefix else []
@@ -813,10 +833,13 @@ class _StatedCalls(ast.NodeVisitor):
         self._enter(node, node.name, False)
 
     def visit_Assign(self, node):
-        if not self.in_function and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            self._enter(node, node.targets[0].id, False)
+        targets = [node.target] if isinstance(node, ast.AnnAssign) else node.targets
+        if not self.in_function and len(targets) == 1 and isinstance(targets[0], ast.Name):
+            self._enter(node, targets[0].id, False)
         else:
             self.generic_visit(node)
+
+    visit_AnnAssign = visit_Assign
 
     def visit_Call(self, node):
         if getattr(node.func, "id", getattr(node.func, "attr", None)) == "Stated":
@@ -860,22 +883,45 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
     return dict(sites), computed
 
 
-def flags(readers, bridge=None) -> list[str]:
-    """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
-    primitives / transforms whose rule code reads no claim. And proved areas nothing relies on."""
+def rule_gaps() -> dict[str, str]:
+    """Primitive kind or transform name -> its label, for every primitive / transform whose rule code reads no
+    claim."""
     from tensor_engine import calculus
     from tensor_engine.claim_readers import claim_names, function_names, functions
-    from tensor_engine.claims import AREAS
     from tensor_engine.primitives import PRIMITIVES
-    out = ["### Flags: the engine relies on it, nothing proves it", ""]
+    names = claim_names()
 
+    def reads(fns) -> bool:
+        used = set()
+        for _, fn in fns:
+            try:
+                used |= function_names(fn) & names
+            except (OSError, TypeError, SyntaxError):
+                pass
+        return bool(used)
+
+    out = {}
+    for kind, primitive in sorted(PRIMITIVES.items()):
+        cls = type(primitive)
+        if not reads(functions(cls) + functions(importlib.import_module(cls.__module__))) \
+                and not getattr(cls, "claims", ()):
+            out[kind] = f"primitive `{kind}` ({cls.__module__.removeprefix('tensor_engine.')})"
+    for cls in calculus._TRANSFORMS:
+        if not reads(functions(cls)):
+            out[cls.__name__] = f"transform `{cls.__name__}` ({cls.__module__.removeprefix('tensor_engine.')})"
+    return out
+
+
+def flags(bridge) -> list[str]:
+    """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
+    primitives / transforms whose rule code reads no claim. And proved areas nothing relies on. ``bridge(area,
+    claim)``: the claim's published bridge."""
+    from tensor_engine.claims import AREAS
+    out = ["### Flags: the engine relies on it, nothing proves it", ""]
     area_of = {c.name: (area, c) for area, module in AREAS.items() for c in module.CLAIMS}
 
-    def category(area, c):
-        return bridge(area, c) if bridge else claim_category(c, area, readers.get(c.name, set()))
-
     def linked(names):
-        return ", ".join(f"`{area_of[n][0]}.{n}` ({category(*area_of[n])})" for n in names)
+        return ", ".join(f"`{area_of[n][0]}.{n}` ({bridge(*area_of[n])})" for n in names)
 
     sites, computed = stated_sites()
     groups: dict[str, list[str]] = defaultdict(list)
@@ -903,38 +949,15 @@ def flags(readers, bridge=None) -> list[str]:
     out += [f"`Stated(...)` calls whose name is computed (they rebuild serialised assumptions): "
             + ", ".join(f"`{s}`" for s in dict.fromkeys(computed)), ""]
 
-    names = claim_names()
-    no_claim = []
-    for kind, primitive in sorted(PRIMITIVES.items()):
-        cls = type(primitive)
-        module = importlib.import_module(cls.__module__)
-        used = set()
-        for _, fn in functions(cls) + functions(module):
-            try:
-                used |= function_names(fn) & names
-            except (OSError, TypeError, SyntaxError):
-                pass
-        if not used and not getattr(cls, "claims", ()):
-            no_claim.append(f"primitive `{kind}` ({cls.__module__.removeprefix('tensor_engine.')})")
-    for cls in calculus._TRANSFORMS:
-        used = set()
-        for _, fn in functions(cls):
-            try:
-                used |= function_names(fn) & names
-            except (OSError, TypeError, SyntaxError):
-                pass
-        if not used:
-            no_claim.append(f"transform `{cls.__name__}` ({cls.__module__.removeprefix('tensor_engine.')})")
-    out.append("**Rule code intentionally requiring no claim:**")
-    out.append("")
-    out += [f"- {x} — {INTENTIONAL_RULE_GAPS[x.split('`')[1]]}" for x in no_claim] or ["- none"]
+    out += ["**Rule code intentionally requiring no claim:**", ""]
+    out += [f"- {label} — {INTENTIONAL_RULE_GAPS[key]}" for key, label in rule_gaps().items()] or ["- none"]
     out.append("")
 
     out += ["### Flags: proved, nothing relies on it", "",
             "Areas none of whose claims verifies an engine computation (rule, executor or rule model), with where "
             "their claims are used instead:", ""]
     for area, module in AREAS.items():
-        cats = [category(area, c) for c in module.CLAIMS]
+        cats = [bridge(area, c) for c in module.CLAIMS]
         if not any(c in ENGINE for c in cats):
             summary = ", ".join(f"{c} {cats.count(c)}" for c in ORDER if c in cats)
             out.append(f"- **{area}** ({len(cats)} claims: {summary}) — {RESEARCH_AREA_REASONS[area]}")
