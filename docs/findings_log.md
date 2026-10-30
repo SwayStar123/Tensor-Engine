@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — Selection switching dominates the routed change at small logit scale
+
+A renormalised softmax router (MoE block, N = 4..16, k = 2, Adam, 32 positions, 3 seeds) at logit RMS 0.25 conforms on
+every score-side quantity, but its routed change measures +0.51 for 0 along width (+0.66 along experts; Muon +1.37), and
+the residual stream, final norm and readout downstream follow (+0.4 to +1.2); at RMS 0.5, +0.68 and +0.53. Positions
+whose k-th and (k+1)-th scores cross jump by w (v_e' - v_e), a fraction proportional to the step over the score spacing,
+so their share of the change's RMS scales like sqrt(lr) against the smooth part's lr (derived; lr not varied here):
+`route.FIXED_SELECTION` fails as the step or the logit scale shrinks rather than holding better. This refines the
+route's theory and also concerns the sigmoid router (`route.MOE_EXPECTED`, delta routed).
+
 ## 2026-10-30 — A raw top-k of softmax router weights carries an order-statistic factor
 
 `feature_softmax` reads each of N weights as ~1/N. Renormalised over the k selected (Mixtral) the 1/N cancels and the

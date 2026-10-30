@@ -119,27 +119,31 @@ class FeatureSoftmax(Primitive):
         from ..validate import ConformanceCase
         from .route import MOE_BASE, MOE_EXPECTED, moe_block
         moe = dict(MOE_EXPECTED)
-        shared = (("param", "ln_f"), ("delta", "routed"), ("delta", "W_down"), ("delta", "glu"), ("delta", "W_router"))
-        selected = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"),
-                    *((q, name) for q in ("grad", "param") for name in ("W_router", "W_gate", "W_up", "W_down")))
+        predicted = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"),
+                     *((q, name) for q in ("grad", "param") for name in ("W_router", "W_gate", "W_up", "W_down")))
         return ConformanceCase(
             graph=lambda: moe_block("softmax", shared_act="softplus", normalize=False), axes=("width", "experts"),
             optimizers=("adam", "muon"), tol=0.25,
             kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 3),
                     ("gradient_scale", "init")),
-            expected=tuple((key, moe[key]) for key in shared) + ((("experts", "delta", "scores"), WEIGHTS_CHANGE),)
-            + tuple((("experts", *key), SELECTED_WEIGHTS) for key in selected))
+            expected=((("param", "ln_f"), moe[("param", "ln_f")]), (("delta", "routed"), SWITCHING),
+                      *((key, moe[key]) for key in (("delta", "W_down"), ("delta", "glu"), ("delta", "W_router"))),
+                      (("experts", "delta", "scores"), WEIGHTS_CHANGE))
+            + tuple((("experts", *key), SELECTED_WEIGHTS) for key in predicted))
 
 
-# measured deviations along experts (normalize=False)
+# measured deviations of the case (logit RMS 1.0, the route reading the selected weights raw)
 SELECTED_WEIGHTS = (
-    "the route reads the k = 2 largest of N softmax weights without renormalising: at the measured logit RMS 1.0 their "
-    "RMS has slope -0.49 over N = 4..16 for the engine's -1 (`SPREAD_MEMBERS`: e^{sigma E max_N}, below any power of "
-    "N; tests/test_feature_softmax.py measures it), and every quantity carrying them shifts by about +0.5 (the routed "
-    "output -0.54)")
+    "`SPREAD_MEMBERS`: at O(1) logits the k selected weights carry e^{sigma sqrt(2 ln N)}; each quantity's slope over "
+    "N is predicted from the Gaussian logit law and checked (tests/test_feature_softmax.py, order-statistic tests)")
+SWITCHING = (
+    "`route.FIXED_SELECTION`: positions whose k-th and (k+1)-th scores cross over the step jump by w (v_e' - v_e); "
+    "measured -0.16 (Adam) and -0.28 (Muon) for -1 along experts; it grows as the logit scale or the step shrinks "
+    "(findings 2026-10-30 'Selection switching dominates the routed change at small logit scale')")
 WEIGHTS_CHANGE = (
-    "the weights' change measures -0.52 (Adam) and -0.16 (Muon) for -1, also renormalised; not derived (docs/todo.md, "
-    "frontend reach: a softmax over a dim growing with the width shows the same)")
+    "the weights' change: Adam -0.52 for -1, near -1 + sigma / sqrt(2 ln N) = -0.51 (`SPREAD_MEMBERS`'s omitted "
+    "factor, read on the largest weights; that the change concentrates there is not derived); Muon -0.16, not derived "
+    "(its orthogonalised step's distribution of the logits' change over the members has no law)")
 
 
 @lru_cache(maxsize=None)

@@ -783,6 +783,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (not frontend) `norm`'s reduced dim has `feature_softmax`'s leak-bounded locality (`Primitive.local_along`),
        undeclared; `route.MOE_EXPECTED` blames the W_router width deviation on the sigmoid normaliser S, but a
        renormalised softmax router (S cancels) shows it too (findings 2026-10-30),
+       (not frontend) derive a selection-switching rule for `route` (the routed change's sqrt(lr) part from positions
+       whose k-th and (k+1)-th scores cross; sigmoid and softmax routers; findings 2026-10-30),
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` where the ball binds or, at p = inf, may bind (the clipped table's scale law is not derived;
        Θ(1) table entries (μP init or Adam updates) bind any fixed radius at a growing width) and in the Tensor

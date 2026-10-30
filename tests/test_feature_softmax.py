@@ -88,25 +88,61 @@ def test_predicted_moments_match_the_executed_probabilities():
     assert rho < 0.9                     # the logits' spread is resolved (uniform weights would give 1)
 
 
-def test_a_top_k_of_the_weights_carries_the_order_statistic_factor():
-    """The conformance case's expected deviation (`feature_softmax.SELECTED_WEIGHTS`): read without renormalising, the
-    routed output follows the RMS of the k largest of N softmax weights at the measured logit RMS (fixed-seed draws),
-    not the engine's asymptotic -1 (the factor e^{sigma E max_N} is below any power of N)."""
-    ratios = (1, 2, 4)
-    _, _, data = measure(moe_block("softmax", shared_act="softplus", normalize=False), ADAM, "experts", ratios,
-                         MOE_BASE, {}, seq=16, batch=2, seeds=3)
-    sigma = data[1][("forward", "W_router")]
-    counts = [MOE_BASE["experts"] * r for r in ratios]
-    rng = np.random.default_rng(0)
-    top = []
-    for n in counts:
+RATIOS = (1, 2, 4)
+COUNTS = [MOE_BASE["experts"] * r for r in RATIOS]
+
+
+@pytest.fixture(scope="module")
+def raw_router():
+    """The conformance case's MoE block (softmax router read raw, logit RMS ~1) measured along the experts at 256
+    positions, 3 seeds: {quantity: slope over N}, and the measured logit RMS."""
+    _, _, data = measure(moe_block("softmax", shared_act="softplus", normalize=False), ADAM, "experts", RATIOS,
+                         MOE_BASE, {}, seq=64, batch=4, seeds=3)
+    slopes = {key: np.polyfit(np.log(COUNTS), np.log([data[r][key] for r in RATIOS]), 1)[0] for key in data[1]}
+    return slopes, data[1][("forward", "W_router")]
+
+
+def _predicted(sigma: float) -> dict[str, float]:
+    """Slopes over N of fixed-seed draws of the stated Gaussian logit law at RMS ``sigma``, with the top-k selection:
+    the selected weights' RMS (the routed output), their RMS over all N members (the values' gradient c p_e g) and the
+    logits' gradient p (dp - <p, dp>) for a gradient dp i.i.d. on the selected members (its (1 - p_max) factor
+    included)."""
+    rng, k = np.random.default_rng(0), MOE_BASE["topk"]
+    out = {"selected": [], "values": [], "logits": []}
+    for n in COUNTS:
         s = rng.standard_normal((100000, n)) * sigma
         p = np.exp(s - s.max(1, keepdims=True))
-        top.append(np.sqrt((np.sort(p / p.sum(1, keepdims=True), 1)[:, -MOE_BASE["topk"]:] ** 2).sum(1).mean()))
-    predicted = np.polyfit(np.log(counts), np.log(top), 1)[0]
-    measured = np.polyfit(np.log(counts), np.log([data[r][("forward", "routed")] for r in ratios]), 1)[0]
-    assert measured == pytest.approx(predicted, abs=0.1)
-    assert measured > -1 + 0.3           # the engine's exponent is not what the finite sizes show
+        p /= p.sum(1, keepdims=True)
+        chosen = np.zeros_like(p, dtype=bool)
+        np.put_along_axis(chosen, np.argsort(-p, 1)[:, :k], True, 1)
+        dp = rng.standard_normal(p.shape) * chosen
+        out["selected"].append(np.sqrt((p ** 2 * chosen).sum(1).mean()))
+        out["values"].append(np.sqrt((p ** 2 * chosen).mean()))
+        out["logits"].append(np.sqrt(((p * (dp - (p * dp).sum(1, keepdims=True))) ** 2).mean()))
+    return {key: np.polyfit(np.log(COUNTS), np.log(v), 1)[0] for key, v in out.items()}
+
+
+@pytest.mark.parametrize(("quantity", "law", "engine"), [
+    (("forward", "routed"), "selected", -1),
+    *(((q, name), "values", -1.5) for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")),
+    (("grad", "gate"), "values", -1.5), (("grad", "glu"), "values", -1.5),
+    (("grad", "W_router"), "logits", -1.5)], ids=str)
+def test_a_raw_top_k_of_the_weights_carries_the_order_statistic_factor(raw_router, quantity, law, engine):
+    """A stated deviation, not a tolerance (`SPREAD_MEMBERS`: at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on
+    the largest weights; the conformance case's expected entries cite this test): read without renormalising, each
+    quantity carrying the selected weights follows its slope under the stated Gaussian logit law at the measured logit
+    RMS, not the engine's exponent."""
+    slopes, sigma = raw_router
+    assert slopes[quantity] == pytest.approx(_predicted(round(sigma, 2))[law], abs=0.1)
+    assert slopes[quantity] > engine + 0.3          # the engine's exponent is not what the finite sizes show
+
+
+def test_the_routers_parameter_gradient_sums_its_logit_gradient_over_independent_positions(raw_router):
+    """The router's parameter gradient at init is its logit gradient summed over independent positions (CLT, the
+    gradient scale the conformance case reads), so it carries the logit gradient's stated deviation (tested above).
+    Measured: 0.06 above the logit gradient's slope, 0.13 above the law's (not separately explained)."""
+    slopes, _ = raw_router
+    assert slopes[("param", "W_router")] == pytest.approx(slopes[("grad", "W_router")], abs=0.1)
 
 
 def test_a_softmax_over_a_feature_axis_not_executed_last_is_rejected():
