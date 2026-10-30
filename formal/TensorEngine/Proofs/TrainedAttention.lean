@@ -44,11 +44,13 @@ theorem trained_attention_heads_finding_identity_holds : trained_attention_heads
 
 theorem rule_model_attn_hd_adam_trained_identity_holds : rule_model_attn_hd_adam_trained_identity := by
   intro A r hr Ω _ _ p V H D T net E β KS KZ KU S R hH
-  exact Rules.TrainedAttn.attnHd_adam_trained hr S R hH
+  obtain ⟨M0, M1, h1, h2, h3⟩ := Rules.TrainedAttn.attnHd_adam_trained hr S R hH
+  exact ⟨M0, M1, h1, h2, _, Rules.AttnHd.evaluates, h3⟩
 
 theorem rule_model_attn_hd_adam_trained_natural_identity_holds : rule_model_attn_hd_adam_trained_natural_identity := by
   intro A r hr Ω _ _ p V H D T net Ze Zq Zk Zv Zo Zu β KS KZ KU S hS hA hG E hmeas hE hB hH
-  exact Rules.TrainedAttn.attnHd_adam_trained_natural net hr S hS hA hG hmeas hE hB hH
+  obtain ⟨M0, M1, h1, h2, h3⟩ := Rules.TrainedAttn.attnHd_adam_trained_natural net hr S hS hA hG hmeas hE hB hH
+  exact ⟨M0, M1, h1, h2, _, Rules.AttnHd.evaluates, h3⟩
 
 theorem trained_attention_gaussian_event_identity_holds : trained_attention_gaussian_event_identity := by
   intro Ω _ _ V H D Ze Zq Zk Zv Zo Zu hindE hlawE hindQ hlawQ hindK hlawK hindV hlawV hindO hlawO hindU hlawU N
@@ -56,17 +58,22 @@ theorem trained_attention_gaussian_event_identity_holds : trained_attention_gaus
 
 theorem rule_model_attn_plain_adam_trained_identity_holds : rule_model_attn_plain_adam_trained_identity := by
   intro A r hr Ω _ _ p V H D T net E β KS KZ KU S R M0 M1 hM0 hM1
-  exact Rules.TrainedAttn.attn_plain_adam_trained hr S R M0 M1 hM0 hM1
+  obtain ⟨h1, h2, h3⟩ := Rules.TrainedAttn.attn_plain_adam_trained hr S R M0 M1 hM0 hM1
+  exact ⟨h1, h2, _, Rules.Attn.evaluates, h3⟩
 
 theorem rule_model_attn_plain_adam_trained_natural_identity_holds :
     rule_model_attn_plain_adam_trained_natural_identity := by
   intro A r hr Ω _ _ p V H D T net Ze Zq Zk Zv Zo Zu β KS KZ KU S hS hA hG E hmeas hE hB hhead M0 M1 hM0 hM1
-  exact Rules.TrainedAttn.attn_plain_adam_trained_natural net hr S hS hA hG hmeas hE hB hhead M0 M1 hM0 hM1
+  obtain ⟨h1, h2, h3⟩ :=
+    Rules.TrainedAttn.attn_plain_adam_trained_natural net hr S hS hA hG hmeas hE hB hhead M0 M1 hM0 hM1
+  exact ⟨h1, h2, _, Rules.Attn.evaluates, h3⟩
 
 theorem trained_attention_nonvacuous_identity_holds : trained_attention_nonvacuous_identity :=
   ⟨Rules.TrainedAttn.Witness.scales, Rules.TrainedAttn.Witness.randBase, Rules.TrainedAttn.Witness.struct,
     Rules.TrainedAttn.Witness.adamNet, Rules.TrainedAttn.Witness.hH, Rules.TrainedAttn.Witness.sizeTheta_D,
-    by rw [Rules.TrainedAttn.Witness.val_w]; norm_num, Rules.TrainedAttn.Witness.witness_conclusion⟩
+    by rw [Rules.TrainedAttn.Witness.val_w]; norm_num,
+    Rules.TrainedAttn.Witness.witness_conclusion.imp fun _ => Exists.imp fun _ h =>
+      ⟨h.1, h.2.1, _, Rules.AttnHd.evaluates, h.2.2⟩⟩
 
 theorem trained_attention_chi_lower_identity_holds : trained_attention_chi_lower_identity := by
   intro Ω _ μ _ n Z hind hmeas hlaw
@@ -82,7 +89,8 @@ theorem trained_attention_gaussian_witness_identity_holds : trained_attention_ga
     Rules.TrainedAttn.Gw.gaussInit, fun N => Rules.Trained.Witness.iIndep_coord,
     fun N a => Rules.Trained.Witness.hasLaw_coord a, Rules.TrainedAttn.Gw.measurableSet_Ev,
     fun N ⟨_, hω⟩ => hω.1, Rules.TrainedAttn.Gw.baseOnly, Rules.TrainedAttn.Gw.hH_le,
-    Rules.TrainedAttn.Gw.witness_natural⟩
+    Rules.TrainedAttn.Gw.witness_natural.imp fun _ => Exists.imp fun _ h =>
+      ⟨h.1, h.2.1, _, Rules.AttnHd.evaluates, h.2.2⟩⟩
 
 theorem trained_attention_lower_event_identity_holds : trained_attention_lower_event_identity := by
   intro c

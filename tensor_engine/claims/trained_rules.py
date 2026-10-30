@@ -20,10 +20,10 @@ from .core import F, PROBABILITY, Claim  # noqa: F401
 AREA = "TrainedRules"
 LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Probability.Moments.Basic", "TensorEngine.Proofs.Programs.General.X.MMom",
-                                 "TensorEngine.Proofs.RuleCheck.Concrete",
+                                 "TensorEngine.Proofs.RuleCheck.SweepConv",
                                  "TensorEngine.Proofs.TrainedRules.SplitBasic",
                                  "TensorEngine.Proofs.TrainedRules.WitnessHist4",
-                                 "TensorEngine.Proofs.TrainedRules.WitnessHist5", "TensorEngine.Rules.Gains")
+                                 "TensorEngine.Proofs.TrainedRules.WitnessHist5")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Trained.nodeHyp_linear_trained", "Rules.Trained.EQ_linRV_le_opBound", "Rules.Trained.upper_spectral_gain",
@@ -306,8 +306,8 @@ TRAINED_IN_PROBABILITY = Claim(
 
 RULE_MODEL_MLP2_TRAINED = Claim(
     name="rule_model_mlp2_trained",
-    used_by=("solve.evaluate on the derived 2-hidden-layer ReLU MLP + Adam (the dump's mlp2_relu, exponents "
-             "`Rules.Mlp2.vals` computed by the kernel): soundness for a network trained by backpropagation, with no "
+    used_by=("solve.evaluate on the derived 2-hidden-layer ReLU MLP + Adam (the dump's mlp2_relu): soundness "
+             "for a network trained by backpropagation, with no "
              "gradient independence"),
     statement=("The engine's derived exponents bound the 2-hidden-layer ReLU MLP + Adam for a network TRAINED by "
                "backpropagation: round 3's `rule_model_mlp2_real` with the gradient-independence hypothesis "
@@ -324,7 +324,8 @@ RULE_MODEL_MLP2_TRAINED = Claim(
                "its model value: ASSUMED, as in round 3). " + _HYPS + _SCOPE + "NOTHING is assumed about how the changes (or the grown parts, steps, "
                "biases) depend on the init weights. Conclusion: every tensor's expected mean square at the base "
                "point and each channel's expected mean-square change (the change on E, zero off E) is at most a "
-               "constant times width^(2e) for the engine's exponent e. The init matrix's action on each channel's "
+               "constant times width^(2e) for its exponent e in the model's evaluation of the graph (`EvaluatesTo 1 "
+               "Mlp2.ops`), which the differential test checks equal to the engine's. The init matrix's action on each channel's "
                "change is bounded by its operator norm (`trained_opnorm_gain`) with the spectral gain the model's "
                "`propagationGain` dominates (`trained_propagation_gain`): W_in: 0, W_h1: 1/2, W_out: 1 (the "
                "'independent' reading would give 1/2 for W_out, which backprop-built changes violate). Not covered: the update's and grown part's actions "
@@ -334,7 +335,7 @@ RULE_MODEL_MLP2_TRAINED = Claim(
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
   Rules.Trained.Mlp2Hop M E → Rules.Trained.Mlp2TClaims M A r E →
-    ∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
+    ∃ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs ∧ ∀ i (hi : i < vs.length), Rules.ChangeR A r (M.q i) vs[i]""",
 )
 
 RULE_MODEL_MLP2_TRAINED_GAUSSIAN = Claim(
@@ -348,7 +349,7 @@ RULE_MODEL_MLP2_TRAINED_GAUSSIAN = Claim(
                "replaced by zero off E. If T satisfies `Mlp2TClaims` (the claims of `rule_model_mlp2_trained` for T and "
                "E, minus the operator-norm hypothesis, which is derived), then: (1) every tensor's expected mean "
                "square at the base point and each channel's change of T are at most a constant times width^(2e) "
-               "(`Mlp2.vals`); (2) on E, T's change tensors in every channel ARE M's own (`Mlp2Agree`), so (1) bounds "
+               "(e of the evaluation of `Mlp2.ops`, as there); (2) on E, T's change tensors in every channel ARE M's own (`Mlp2Agree`), so (1) bounds "
                "E[1_E ms(change of M)] <= E[ms(change of T)], which is P(E) E[ms(change of M) | E] (it does NOT bound the "
                "unconditional E[ms(change of M)]; the in-probability form does); (3) the complement of E has probability at most "
                "(9 e^-8)^(d0 + n1) + (9 e^-8)^(n1 + n2) + (9 e^-8)^(n2 + n3). `trained_conditioning` and "
@@ -371,8 +372,8 @@ RULE_MODEL_MLP2_TRAINED_GAUSSIAN = Claim(
   Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3 →
   Rules.Trained.Mlp2TClaims (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) A r
     (Rules.Trained.Mlp2Event Z1 Z2 Z3) →
-  (∀ i (hi : i < Rules.Mlp2.vals.length),
-    Rules.ChangeR A r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M).q i) Rules.Mlp2.vals[i]) ∧
+  (∃ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs ∧ ∀ i (hi : i < vs.length),
+    Rules.ChangeR A r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M).q i) vs[i]) ∧
   (∀ N (ω : Ω N), ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N →
     Rules.Trained.Mlp2Agree M (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) N ω) ∧
   (∀ N, volume (Rules.Trained.Mlp2Event Z1 Z2 Z3 N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n1 N))
@@ -400,14 +401,14 @@ RULE_MODEL_MLP2_ADAM_TRAINED = Claim(
                "grown part the sum of the earlier steps, |eta_s| <= eta_max with eta_max^2 of the scales: W_in 1, "
                "W_h1 width^-1, W_out width^-1 (the engine's learning rates); entries measurable. Conclusion as "
                "`rule_model_mlp2_trained`: every tensor's expected mean square at the base point and each channel's "
-               "change (on E) is at most a constant times width^(2e) for the engine's exponent e (`Mlp2.vals`)."),
+               "change (on E) is at most a constant times width^(2e), e of the evaluation of `Mlp2.ops`."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
   Rules.Trained.Mlp2Hop M E → Rules.Trained.Mlp2TBase M A r → (∀ N, ∀ ω, ω ∉ E N → Rules.Trained.Mlp2Vanish M N ω) →
   Rules.Trained.Mlp2Adam M A r →
-    ∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
+    ∃ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs ∧ ∀ i (hi : i < vs.length), Rules.ChangeR A r (M.q i) vs[i]""",
 )
 
 RULE_MODEL_MLP2_MUON_TRAINED = Claim(
@@ -415,12 +416,13 @@ RULE_MODEL_MLP2_MUON_TRAINED = Claim(
     used_by=("solve.evaluate on the derived MLP + Muon (`MlpMuon.ops`): no gradient independence and no assumed "
              "actions (UpdateActions' `actions_of_muon`)"),
     statement=(_OPT_COMMON +
-               "Muon (plain, `MlpMuon.ops`, exponents `Mlp2.vals`): `Mlp2Muon`: each matrix's step at count t >= 1 is "
+               "Muon (plain): `Mlp2Muon`: each matrix's step at count t >= 1 is "
                "-eta_t `Ops.orthogonalise` (the executed Newton-Schulz direction) of an ARBITRARY matrix (the "
                "optimizer's combination of gradient and momentum) and its grown part the sum of the earlier steps, "
                "|eta_s| <= eta_max; with the rank scale min(n, m) the flat entry scale (1.21 eta_max)^2 min(n, m) / (m n) "
                "has the scales of W_in 1, W_h1 width^-1/2, W_out width^-1; the model's flat update gains "
-               "n^2 / min(n, m) (kernel-checked: [1], [width^1/2], [width^1]). Conclusion as `rule_model_mlp2_trained`. "
+               "n^2 / min(n, m) (kernel-checked: [1], [width^1/2], [width^1]). Conclusion as `rule_model_mlp2_trained`, for the evaluation "
+               "of `MlpMuon.ops` (the differential test's `mlp2_relu_muon`; its values are Adam's). "
                "Not covered: the rank-capped Muon."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
@@ -428,7 +430,7 @@ RULE_MODEL_MLP2_MUON_TRAINED = Claim(
     (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
   Rules.Trained.Mlp2Hop M E → Rules.Trained.Mlp2TBase M A r → (∀ N, ∀ ω, ω ∉ E N → Rules.Trained.Mlp2Vanish M N ω) →
   Rules.Trained.Mlp2Muon M A r →
-    ∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
+    ∃ vs, Rules.EvaluatesTo 1 Rules.MlpMuon.ops vs ∧ ∀ i (hi : i < vs.length), Rules.ChangeR A r (M.q i) vs[i]""",
 )
 
 _GAUSS_BINDERS = """∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
@@ -445,14 +447,17 @@ _GAUSS_BINDERS = """∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ 
   (∀ N i j, HasLaw (Z3 N i j) (gaussianReal 0 1)) →
   Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3 →"""
 
-_GAUSS_CONCL = """
+
+def _gauss_concl(ops: str) -> str:
+    return f"""
   Rules.Trained.Mlp2TBase (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) A r →
-  (∀ i (hi : i < Rules.Mlp2.vals.length),
-    Rules.ChangeR A r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M).q i) Rules.Mlp2.vals[i]) ∧
+  (∃ vs, Rules.EvaluatesTo 1 Rules.{ops} vs ∧ ∀ i (hi : i < vs.length),
+    Rules.ChangeR A r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M).q i) vs[i]) ∧
   (∀ N (ω : Ω N), ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N →
     Rules.Trained.Mlp2Agree M (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) N ω) ∧
   (∀ N, volume (Rules.Trained.Mlp2Event Z1 Z2 Z3 N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n1 N))
     + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n1 N + n2 N)) + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n2 N + n3 N)))"""
+
 
 _NATURAL = (
     "NATURAL FORM. The network M is ANY network (any random gradients, any training history) whose layers' steps "
@@ -462,7 +467,8 @@ _NATURAL = (
     "by zero off E. Truncation preserves the optimizer's form (off E the step is the optimizer's direction of the "
     "zero gradient / matrix, which is zero). If T satisfies the base-point hypotheses `Mlp2TBase`, then (1) every "
     "tensor's expected mean square at the base point and each channel's change of T are at most a constant times "
-    "width^(2e) (`Mlp2.vals`); (2) on E, T's change tensors in every channel are M's own (`Mlp2Agree`); (3) E fails "
+    "width^(2e), e of the model's evaluation of the graph (`Mlp2.ops`; Muon: `MlpMuon.ops`), "
+    "which the differential test checks equal to the engine's; (2) on E, T's change tensors in every channel are M's own (`Mlp2Agree`); (3) E fails "
     "with probability at most (9 e^-8)^(d0 + n1) + (9 e^-8)^(n1 + n2) + (9 e^-8)^(n2 + n3). The base point's forward "
     "hypotheses (rows of W0 independent of the layer's input at the base point) hold at initialisation (biases at "
     "their initial value) and fail for grown biases trained through the readout's init weights "
@@ -478,7 +484,7 @@ RULE_MODEL_MLP2_ADAM_TRAINED_GAUSSIAN = Claim(
                "Not covered: the update's actions are derived, the forward claims at the base point are "
                "hypotheses, Muon (see `rule_model_mlp2_muon_trained_gaussian`), attention, other graphs."),
     terms=(),
-    lean_identity=_GAUSS_BINDERS + "\n  Rules.Trained.Mlp2Adam M A r →" + _GAUSS_CONCL,
+    lean_identity=_GAUSS_BINDERS + "\n  Rules.Trained.Mlp2Adam M A r →" + _gauss_concl("Mlp2.ops"),
 )
 
 RULE_MODEL_MLP2_MUON_TRAINED_GAUSSIAN = Claim(
@@ -488,7 +494,7 @@ RULE_MODEL_MLP2_MUON_TRAINED_GAUSSIAN = Claim(
     statement=(_NATURAL + "Muon form: `Mlp2Muon` (as in `rule_model_mlp2_muon_trained`: each step is -eta_t "
                "`Ops.orthogonalise` of an arbitrary matrix, plain Muon, `MlpMuon.ops`). Not covered: rank-capped Muon."),
     terms=(),
-    lean_identity=_GAUSS_BINDERS + "\n  Rules.Trained.Mlp2Muon M A r →" + _GAUSS_CONCL,
+    lean_identity=_GAUSS_BINDERS + "\n  Rules.Trained.Mlp2Muon M A r →" + _gauss_concl("MlpMuon.ops"),
 )
 
 TRAINED_NONVACUOUS = Claim(
@@ -523,10 +529,10 @@ TRAINED_NONVACUOUS = Claim(
   Rules.Trained.ThetaSize Rules.Trained.Witness.A Rules.Trained.Witness.r Rules.Trained.Witness.n1
     (Rules.Mlp2.width 1) ∧
   0 < Rules.Exp.val Rules.Trained.Witness.A Rules.Trained.Witness.r (Rules.Mlp2.width 1) ∧
-  (∀ i (hi : i < Rules.Mlp2.vals.length),
+  (∃ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs ∧ ∀ i (hi : i < vs.length),
     Rules.ChangeR Rules.Trained.Witness.A Rules.Trained.Witness.r
       ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Rules.Trained.Witness.Z1 Rules.Trained.Witness.Z2
-        Rules.Trained.Witness.Z3) Rules.Trained.Witness.net).q i) Rules.Mlp2.vals[i])""",
+        Rules.Trained.Witness.Z3) Rules.Trained.Witness.net).q i) vs[i])""",
 )
 
 TRAINED_OUTPUT_IN_PROBABILITY = Claim(
@@ -535,8 +541,8 @@ TRAINED_OUTPUT_IN_PROBABILITY = Claim(
              "network M's OWN change"),
     statement=("Let T agree with M on the events E_N in every change tensor (`Mlp2Agree`, as the truncation "
                "`mlp2Trunc E M` does), let the mean square of T's output change per channel (dz3) be integrable, and "
-               "let the engine's exponents bound T (the conclusion of `rule_model_mlp2_trained` / the Gaussian "
-               "theorems). Then for each channel c of the output change whose engine exponent e is present: there is "
+               "let the model's evaluation of `Mlp2.ops` bound T (the conclusion of `rule_model_mlp2_trained` / the Gaussian "
+               "theorems). Then for each channel c of the output change whose exponent e in that evaluation is present: there is "
                "C > 0 such that for all t > 0 and N >= 1, P(ms(change of M, channel c) >= t C N^(2 val e)) <= 1/t + "
                "P(E_N^c). (Markov for the truncated bound plus the event's complement; `trained_in_probability` "
                "specialised to the output.) " + _SCOPE),
@@ -545,8 +551,8 @@ TRAINED_OUTPUT_IN_PROBABILITY = Claim(
   [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N))
   (M T : Rules.Mlp2Net Ω d0 n1 n2 n3),
   (∀ N (ω : Ω N), ω ∈ E N → Rules.Trained.Mlp2Agree M T N ω) → (∀ c, Rules.MsInt Ω n3 (T.dz3 c)) →
-  (∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (T.q i) Rules.Mlp2.vals[i]) →
-  let v := Rules.Mlp2.vals[8]'(by decide)
+  ∀ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs → (∀ i (hi : i < vs.length), Rules.ChangeR A r (T.q i) vs[i]) →
+  ∀ (h8 : 8 < vs.length), let v := vs[8]
   (∀ e, v.2.1 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
     volume.real {ω : Ω N | t * (C * N ^ (2 * Rules.Exp.val A r e)) ≤ Ops.meanSquare (n3 N) (M.dz3 0 N ω)}
       ≤ 1 / t + volume.real (E N)ᶜ) ∧
@@ -595,13 +601,13 @@ _W = "Rules.Trained.Witness"
 _EVENT = f"(Rules.Trained.Mlp2Event {_W}.Z1 {_W}.Z2 {_W}.Z3)"
 
 
-def _hist_identity(binders: str, net: str, opt: str) -> str:
+def _hist_identity(binders: str, net: str, opt: str, ops: str) -> str:
     return (binders +
             f"  Rules.Trained.Mlp2TBase (Rules.Trained.mlp2Trunc {_EVENT} ({net})) {_W}.A {_W}.r ∧\n"
             f"  Rules.Trained.Mlp2{opt} ({net}) {_W}.A {_W}.r ∧\n"
             f"  Rules.Trained.Mlp2IsGauss ({net}) {_W}.Z1 {_W}.Z2 {_W}.Z3 ∧\n"
-            f"  (∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR {_W}.A {_W}.r\n"
-            f"    ((Rules.Trained.mlp2Trunc {_EVENT} ({net})).q i) Rules.Mlp2.vals[i]) ∧\n"
+            f"  (∃ vs, Rules.EvaluatesTo 1 Rules.{ops} vs ∧ ∀ i (hi : i < vs.length), Rules.ChangeR {_W}.A {_W}.r\n"
+            f"    ((Rules.Trained.mlp2Trunc {_EVENT} ({net})).q i) vs[i]) ∧\n"
             f"  (c ≠ 0 → ∀ N : ℝ, 1 ≤ N → {_W}.StepsNonzero ({net}) N)")
 
 
@@ -617,7 +623,7 @@ TRAINED_NONVACUOUS_HISTORY = Claim(
                   "c / N (W_h1, W_out) at every step. Executed Adam on a constant gradient gamma has direction "
                   "gamma / (|gamma| + eps) (`adamDir_const`). ")) ),
     terms=(),
-    lean_identity=_hist_identity(_HIST_BINDERS_ADAM, f"{_W}.histAdamE b1 b2 ε t c", "Adam"),
+    lean_identity=_hist_identity(_HIST_BINDERS_ADAM, f"{_W}.histAdamE b1 b2 ε t c", "Adam", "Mlp2.ops"),
 )
 
 TRAINED_NONVACUOUS_HISTORY_MUON = Claim(
@@ -637,7 +643,7 @@ TRAINED_NONVACUOUS_HISTORY_MUON = Claim(
     terms=(),
     lean_identity=_hist_identity(
         "∀ (ks : ℕ) (eps : ℝ → ℝ), (∀ N, 0 ≤ eps N) → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,\n",
-        f"{_W}.histMuonE ks eps t c", "Muon"),
+        f"{_W}.histMuonE ks eps t c", "Muon", "MlpMuon.ops"),
 )
 
 CLAIMS: tuple[Claim, ...] = (TRAINED_OPNORM_GAIN, TRAINED_GAUSSIAN_EVENT, PROPAGATION_SPLIT, PROPAGATION_SPLIT_NONVACUOUS, PROPAGATION_ZDOT,

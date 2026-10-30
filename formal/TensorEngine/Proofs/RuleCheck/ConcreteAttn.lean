@@ -74,6 +74,8 @@ theorem Attn.evaluate_eq :
     evaluateStreams true Attn.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0 = some (Attn.vals, [], true, 1) := by
   decide +kernel
 
+theorem Attn.evaluates : EvaluatesTo 1 Attn.ops Attn.vals := evaluatesTo_of_run (S := []) (k := 1) (by decide +kernel)
+
 /-- **The engine's derived scales are upper bounds for the derived pre-norm attention block** (Adam,
     `Rules/Examples.lean`, solve's network by the differential test), at every tensor: the second moment at init
     and the mean-square change per step in each channel are at most a constant times N^(2 e) along any ray of the
