@@ -26,8 +26,6 @@ Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `key
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 
 from .. import provenance, rulelang
@@ -280,19 +278,6 @@ def _argument(builder, node, args, index: int, key: str):
 
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
 
-_choose_topk: ContextVar = ContextVar("choose_topk", default=None)
-
-
-@contextmanager
-def topk_chooser(choose):
-    """Within the block a top-k selection is ``choose(draw)`` (``draw()`` ranks the selector afresh), e.g. a cache."""
-    token = _choose_topk.set(choose)
-    try:
-        yield
-    finally:
-        _choose_topk.reset(token)
-
-
 def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | None = None, selector=None,
             device=None):
     """The boolean visibility (broadcastable to (..., Tq, Tk)) of a keymask mode (see the module docstring)."""
@@ -308,8 +293,8 @@ def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | 
             finite = torch.isfinite(selector)
             top = selector.detach().topk(min(count, Tk), dim=-1).indices
             return torch.zeros_like(finite).scatter(-1, top, True) & finite
-        choose = _choose_topk.get()
-        return draw() if choose is None else choose(draw)
+        from .. import torch_ops
+        return torch_ops.select(draw)
     raise ValueError(f"unknown keymask mode {mode!r}")
 
 

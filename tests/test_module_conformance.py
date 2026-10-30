@@ -605,7 +605,7 @@ def test_held_selection_replays_the_first_draw_and_checks_every_pass_count():
         held.rewind()
         assert torch.equal(_topk(DOWN), drawn)
         held.rewind()
-        with pytest.raises(RuntimeError, match="more top-k keymask calls"):
+        with pytest.raises(RuntimeError, match="more top-k selections"):
             _topk(DOWN)
             _topk(DOWN)
         held.rewind()
@@ -614,11 +614,11 @@ def test_held_selection_replays_the_first_draw_and_checks_every_pass_count():
 
 
 def test_held_selection_rejects_a_final_pass_with_a_different_call_count():
-    with pytest.raises(RuntimeError, match="made 0 top-k keymask calls"):
+    with pytest.raises(RuntimeError, match="made 0 top-k selections"):
         with HeldSelection() as held:
             _topk(UP)
             held.rewind()
-    with pytest.raises(RuntimeError, match="more top-k keymask calls"):
+    with pytest.raises(RuntimeError, match="more top-k selections"):
         with HeldSelection() as held:
             _topk(UP)
             held.rewind()

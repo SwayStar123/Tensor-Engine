@@ -30,9 +30,10 @@ from .exponents import ONE, Mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .primitives import of
-from .primitives.keymask import objective, topk_chooser
+from .primitives.keymask import objective
 from .solve import Derivation, _evaluate, derive_for
 from .torch_model import GraphModel, Shape, param_groups
+from .torch_ops import selection_chooser
 from .torch_optim import EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
 from .fused_reference import REFERENCES
@@ -53,8 +54,9 @@ class Unobservable:
 
 
 class HeldSelection:
-    """While active, the i-th top-k `keymask` call of a pass reuses the selection the first pass drew for it (call
-    order), so the measured passes hold the selection fixed as `keymask.SELECTION_FIXED` assumes. `rewind` ends a pass,
+    """While active, the i-th top-k selection (`torch_ops.select`: keymask, route) of a pass reuses the one the first
+    pass drew for it (call order), so the measured passes hold selections fixed as `keymask.SELECTION_FIXED` and
+    `route.FIXED_SELECTION` assume. `rewind` ends a pass,
     as does leaving the block; a pass whose call count differs from the first pass's (data-dependent control flow,
     recomputation) raises."""
 
@@ -62,7 +64,7 @@ class HeldSelection:
         self.masks, self.calls, self.first_pass, self.scope = [], 0, None, None
 
     def __enter__(self):
-        self.scope = topk_chooser(self.mask)
+        self.scope = selection_chooser(self.mask)
         self.scope.__enter__()
         return self
 
@@ -75,13 +77,13 @@ class HeldSelection:
         if self.first_pass is None:
             self.first_pass = self.calls
         elif self.calls != self.first_pass:
-            raise RuntimeError(f"a pass made {self.calls} top-k keymask calls, the first pass {self.first_pass}")
+            raise RuntimeError(f"a pass made {self.calls} top-k selections, the first pass {self.first_pass}")
         self.calls = 0
 
     def mask(self, draw):
         if self.calls == len(self.masks):
             if self.first_pass is not None:
-                raise RuntimeError("a pass made more top-k keymask calls than the first pass")
+                raise RuntimeError("a pass made more top-k selections than the first pass")
             self.masks.append(draw())
         self.calls += 1
         return self.masks[self.calls - 1]
@@ -575,7 +577,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
             values[axis] = round(values[axis])
             acc: dict[tuple[str, str], list[float]] = {}
             for seed in range(seeds):
-                # every pass of this model reuses the first pass's top-k selections (SELECTION_FIXED)
+                # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
                     torch.manual_seed(seed)
                     model = build_at(values).to(device)
@@ -642,8 +644,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     ``ratios``: size ratios of every axis, or a mapping of the axes that differ (the rest use ``DEFAULT_RATIOS``);
     a stack needs at least 2 blocks, e.g. ``{"depth": (2, 4, 8)}``.
     Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
-    comparison uses a one-step prediction. A top-k key selection is held fixed through the measured passes
-    (`keymask.SELECTION_FIXED`). A fused op's internals (SDPA scores, a broadcast matmul operand) are measured on its
+    comparison uses a one-step prediction. Top-k selections (keys, routes) are held fixed through the measured passes
+    (`HeldSelection`). A fused op's internals (SDPA scores, a broadcast matmul operand) are measured on its
     reference path (`fused_reference`): the measured passes execute it, forward and backward, proved equal to the fused
     op in float64 at each pass. Quantities neither an FX node nor a reference observes (``Traced.unobservable``: SDPA
     with dropout, nn.MultiheadAttention's scores) fail explicitly, or with ``allow_unobservable`` are listed in the

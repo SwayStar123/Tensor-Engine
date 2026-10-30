@@ -422,7 +422,8 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
     if update_state and configuration is None:
         raise ValueError("route: update_state requires a routing configuration")
     if configuration is not None:
-        index = configuration.selection(scores, k, token_ids)
+        # a selection too (it reads the router's scores and the balancing state), held like the unconfigured draw
+        index = torch_ops.select(lambda: configuration.selection(scores, k, token_ids))
     out = torch_ops.route(scores, values, k, normalize, scale, bias=bias, index=index)
     if update_state:
         configuration.observe(index, scores, k)
