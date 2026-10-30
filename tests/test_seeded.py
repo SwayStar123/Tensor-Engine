@@ -6,16 +6,15 @@ import pytest
 import torch
 
 from experiments import seeded_escape_shipped as shipped
-from experiments.seeded_escape import LR, S2, THRESHOLD, Arithmetic, run
 from tensor_engine import ADAM, SGD, Mono, derive_for, lint
 from tensor_engine.calculus import Identity
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.onset import linearized_log_growth_factor
 from tensor_engine.sde import TrainingScale, parameter_exposures, schedule
-from tensor_engine.seeded import (coupling, escape_scaling, escape_steps, momentum_log_growth, product_pair,
-                                  reduction_seed, reductions, reordered_sum_seed, stochastic_rounding_seed, stored_seed,
-                                  symmetric_pairs)
+from tensor_engine.seeded import (coupling, escape_scaling, escape_steps, momentum_log_growth, path_reductions,
+                                  product_pair, reduction_seed, reductions, reordered_sum_seed,
+                                  stochastic_rounding_seed, stored_seed, symmetric_pairs)
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -105,18 +104,6 @@ def test_stochastic_and_stored_seeds_match_executed_rounding():
             assert math.sqrt(np.mean(diff ** 2)) == pytest.approx(stored_seed(seed, u), rel=0.07)
 
 
-def test_copies_are_the_product_pair_and_need_a_seed():
-    lam = linearized_log_growth_factor(LR, LR, -S2, -S2)
-    for bits in (8, 24):
-        escaped, identical = run(16, 0, Arithmetic(bits, shuffled=True), 400)
-        assert escaped is not None and not identical
-        assert run(16, 0, Arithmetic(bits), 2 * escaped) == (None, True)   # the same arithmetic in a fixed order
-    times = {s: run(16, 0, Arithmetic(), 300, inject=s)[0] for s in (1e-3, 1e-6, 1e-9)}
-    for s, t in times.items():
-        assert t - escape_steps(lam, s, math.sqrt(THRESHOLD)) == pytest.approx(1.0, abs=1.0)
-    assert times[1e-9] - times[1e-3] == pytest.approx(math.log(1e6) / lam, abs=1.0)
-
-
 def _linear_chain(stop: bool = False):
     """x -> W_1 -> W_2 -> W_3 (hidden widths grow), no nonlinearity; ``stop``: a detach between W_1 and W_2."""
     g = Graph()
@@ -203,11 +190,23 @@ def test_reduction_seed_is_the_longest_reduction():
     assert reductions(graph, "W_1") == {"fan-in": Mono(), "fan-out": Mono.of(width=1), "examples": batch}
     assert reductions(graph, "W_3") == {"fan-in": Mono.of(width=1), "fan-out": Mono(), "examples": batch}
     half = Mono.of(width=Fraction(1, 2)).max(Mono.of(batch=Fraction(1, 2)))
-    for name in ("W_1", "W_2", "W_3"):
-        assert reduction_seed(graph, name) == half
+    for left, right in (("W_1", "W_2"), ("W_2", "W_3")):
+        assert reduction_seed(derive_for(graph, SGD), left, right) == half
     assert half.at({"width": Fraction(1)}) == half.at({"batch": Fraction(1)}) == Fraction(1, 2)
     # a gain applies no matrix: only its gradient's sum over examples
     assert reductions(_copied_pair(), "W_1") == {"examples": batch}
+
+
+def test_reduction_seed_counts_the_reductions_between_the_factors():
+    bottleneck = shipped.bottleneck()
+    # neither parameter op reduces over the width (a gain; W_2 maps the copies to the outputs): the width sum does
+    for name in ("W_1", "W_2"):
+        assert "width" not in {axis for length in reductions(bottleneck, name).values() for axis in length.axes}
+    d = derive_for(bottleneck, SGD)
+    assert path_reductions(d, "W_1", "W_2") == {"z": Mono.of(width=1)}
+    assert reduction_seed(d, "W_1", "W_2") == Mono.of(width=Fraction(1, 2)).max(Mono.of(batch=Fraction(1, 2)))
+    # a mean's 1/n multiplier does not shorten the sum
+    assert path_reductions(derive_for(shipped.bottleneck("mean"), SGD), "W_1", "W_2") == {"z": Mono.of(width=1)}
 
 
 def test_reduction_seed_counts_positions_and_exposure():
@@ -238,7 +237,7 @@ def test_lint_reports_the_seeded_escape():
     graph = _copied_pair()
     (sgd,) = [f for f in lint(graph, SGD) if f.kind == "seeded"]
     d = derive_for(graph, SGD)
-    seed = reduction_seed(graph, "W_1").max(reduction_seed(graph, "W_2"))
+    seed = reduction_seed(d, "W_1", "W_2")
     assert sgd.params == ("W_1", "W_2") and "'copies'" in sgd.reason
     assert sgd.scaling == (f"escapes after ln(c / s) / ln(1 + x) steps, coupling x ~ {coupling(d, SGD, 'W_1', 'W_2')}, "
                            f"seed s ~ u {seed} (u the unit roundoff)")
@@ -296,6 +295,17 @@ def test_shipped_escape_is_width_free_and_the_null_never_escapes():
     assert abs(gap) < _width_gap_tolerance(lam, len(seeds)), (measured, predicted)
 
 
+def test_injected_seed_escapes_at_the_mode_steps():
+    """The copies split by a known mode coordinate mu in fixed-order float64 on the shipped path: the escape is the
+    first step at or after `shipped.mode_steps` (seed to threshold under the executed heavy ball, ln(1 / mu) / lambda
+    up to a constant), at both widths."""
+    for width in (64, 1024):
+        for mu in (1e-3, 1e-6, 1e-9):
+            s, (escaped, identical) = shipped.injected_escape(width, 0, mu, 200)
+            steps = shipped.mode_steps(s, mu)
+            assert not identical and 0 <= escaped - steps < 1, (width, mu, escaped, steps)
+
+
 def test_shipped_escape_slope_in_the_format_is_one_over_lambda():
     """Two stochastic-rounding grids 6 bits apart: the escape step moves by 6 ln 2 / lambda; shuffled fp32
     reductions on the shipped path split the copies too."""
@@ -308,11 +318,9 @@ def test_shipped_escape_slope_in_the_format_is_one_over_lambda():
     assert escaped is not None and not identical
 
 
-@pytest.mark.xfail(strict=True, reason="`coupling` reads W_2's own change with W_1's growth switched off (z at its "
-                   "init scale n^-1/2), so it gives n^-1/4 where the executed coupling is Theta(1) "
-                   "(experiments/seeded_escape_shipped.py)")
 def test_engine_coupling_exponent_matches_the_shipped_coupling():
     _, d = shipped.derived()
     exponent = coupling(d, SGD, "W_1", "W_2")
+    assert exponent == Mono()
     x = {width: np.mean([shipped.saddle(width, seed).coupling for seed in range(3)]) for width in (64, 1024)}
     assert x[1024] / x[64] == pytest.approx(exponent.value({"width": 16}), rel=0.2)
