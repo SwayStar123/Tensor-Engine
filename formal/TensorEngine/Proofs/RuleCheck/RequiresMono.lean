@@ -157,14 +157,9 @@ theorem kr_normOutput (op : OpInfo) (p : Option ParamScales) : KR (normOutput op
   have := kr_l2Shift op
   kr_tac
 
-theorem kr_concatTotal (op : OpInfo) : KR (concatTotal op) := by
-  unfold concatTotal
+theorem kr_dominantInputSize (op : OpInfo) : KR (dominantInputSize op) := by
+  unfold dominantInputSize
   have := kr_maxOf op.inputSizes
-  kr_tac
-
-theorem kr_concat (op : OpInfo) (parts : List (Option Exp)) : KR (concat op parts) := by
-  unfold concat
-  have := kr_concatTotal op
   kr_tac
 
 theorem kr_productDelta (a da b db : Option Exp) (g : Exp) : KR (productDelta a da b db g) := by
@@ -192,15 +187,6 @@ theorem kr_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Op
 theorem kr_propagationGain (fi fo : Exp) (s : Option Exp) : KR (propagationGain fi fo s) := by
   unfold propagationGain; kr_tac
 
-theorem kr_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
-    KR (depthReadLogitChanges op ds p a) := by
-  unfold depthReadLogitChanges
-  have := kr_structureOf
-  have := kr_rankOf
-  have := kr_updateGains
-  have := kr_propagationGain op.outputSize Exp.one (shareOf op a)
-  kr_tac
-
 theorem kr_envStr (env : Env) (s : Str) : KR (env.str s) := by
   have := kr_structureOf
   cases s with
@@ -210,7 +196,10 @@ theorem kr_envStr (env : Env) (s : Str) : KR (env.str s) := by
 theorem kr_envVar (env : Env) (v : Var) : KR (env.var v) := by
   have := kr_rankOf
   cases v <;> simp only [Env.var] <;> kr_tac
-  all_goals exact kr_broadcastMeanOf _ _
+  all_goals first | exact kr_broadcastMeanOf _ _ | exact kr_dominantInputSize _
+
+theorem kr_itemRead (env : Env) (r : ItemRead) : KR (env.itemRead r) := by
+  cases r <;> simp only [Env.itemRead, Env.currentItem] <;> kr_tac
 
 theorem kr_claimValue (c : Claim) (name : String) : KR (c.value name) := by
   unfold Claim.value
@@ -244,6 +233,10 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .input i => by simp only [eval]; kr_tac
   | .change i => by simp only [eval]; kr_tac
   | .var v => by simp only [eval]; exact kr_envVar env v
+  | .item r => by simp only [eval]; exact kr_itemRead env r
+  | .each first body => by
+    simp only [eval]
+    exact kr_foldlM _ (fun _ i => kr_bind (kr_eval { env with item := some i } body) fun _ => kr_pure _) _ _
   | .attr a => by simp only [eval]; exact kr_pure _
   | .unit => by simp only [eval]; exact kr_pure _
   | .none => by simp only [eval]; exact kr_pure _
@@ -255,7 +248,7 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
     have := kr_eval env a
     have := kr_eval env b
     simp only [eval]; kr_tac
-  | .scale c name e => by
+  | .scale c name term e => by
     have := kr_eval env e
     have := kr_claimValue c name
     simp only [eval]; kr_tac
@@ -265,6 +258,14 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
     simp only [eval]; kr_tac
   | .maxOf e => by
     have := kr_eval env e
+    simp only [eval]; kr_tac
+  | .prune e => by
+    have := kr_eval env e
+    simp only [eval]; kr_tac
+  | .effectiveCount size how => by
+    have := kr_eval env size
+    have := kr_envStr env how
+    have := kr_effectiveCount
     simp only [eval]; kr_tac
   | .saturate a b => by
     simp only [eval]
@@ -402,7 +403,6 @@ theorem kr_delta (op : OpInfo) (xs : List Exp) (ds : List (Option Exp)) (p : Opt
   have h2 := kr_sumGains
   have h3 := kr_alignedGain
   have h4 := kr_normOutput
-  have h5 := kr_concat
   have h6 := kr_productDelta
   have h7 := kr_residualFactor
   have h8 := kr_nth (α := Exp)
@@ -413,11 +413,10 @@ theorem kr_delta (op : OpInfo) (xs : List Exp) (ds : List (Option Exp)) (p : Opt
   have h13 := kr_rankOf
   have h14 := kr_updateGains
   have h15 := kr_propagationGain
-  have h16 := kr_depthReadLogitChanges
   have h17 := kr_hyperMixed
   kr_tac
   all_goals first
-    | exact h4 _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h15 _ _ _ | exact h16 _ _ _ _ | exact h17 _ _ _ _ _
+    | exact h4 _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h15 _ _ _ | exact h17 _ _ _ _ _
     | exact kr_runDelta op _ _ _ _ _
 
 /-- Every term at most `t` on every axis: so is their max. -/

@@ -27,6 +27,14 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
+/-- The noise channels (`rules.NOISE_CHANNELS`) the generated dropout change rule (`Gen.dropout`) masks a change in. -/
+def noiseChannels : List String := ["noise", "example_noise"]
+
+/-- The noise channel the generated dropout change rule injects the op's own noise into: per coordinate `noise`, per
+    example `example_noise` (none for any other mask granularity). -/
+def dropoutNoiseChannel (op : OpInfo) : Option String :=
+  if op.per = "coordinate" then some "noise" else if op.per = "example" then some "example_noise" else none
+
 /-- `forward` of dropout: claims.DROPOUT_FORWARD, E[y²] = (1 + r²) E[x²] (`rq` is r², bounded at the factor's scale). -/
 theorem forward_dropout_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "dropout") (x ρ : Exp)
     (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (hf : ctx.factor = some ρ) (s : Effects) (ts : List Exp)
@@ -85,21 +93,23 @@ theorem delta_dropout_change_sound (op : OpInfo) (hk : op.kind = "dropout") (ρ 
     obtain ⟨C, hC⟩ := (hdx : Upper A r qdx d)
     exact ⟨C, fun N hN => by simpa using (hid N hN).trans (hC N hN)⟩
 
-theorem dropoutNoiseChannel_mem (op : OpInfo) : dropoutNoiseChannel op ∈ noiseChannels := by
-  unfold dropoutNoiseChannel noiseChannels
-  split_ifs <;> simp
+theorem dropoutNoiseChannel_mem (op : OpInfo) {c : String} (h : dropoutNoiseChannel op = some c) :
+    c ∈ noiseChannels := by
+  unfold dropoutNoiseChannel at h
+  unfold noiseChannels
+  split_ifs at h <;> cases h <;> simp
 
 /-- `delta` of dropout in the noise channel the op injects into: the input's noise is masked as the input is
     (claims.DROPOUT_FORWARD on it: second moment times 1 + r²) and the op adds claims.DROPOUT_NOISE's fresh noise
     r² E[x²] at the input's trained scale; `qz` is the output noise's mean square, bounded by K times the sum. -/
 theorem delta_dropout_noise_sound (op : OpInfo) (hk : op.kind = "dropout") (ρ : Exp) (ctx : Ctx)
-    (hf : ctx.factor = some ρ) (hown : ctx.channel = dropoutNoiseChannel op)
+    (hf : ctx.factor = some ρ) (hown : dropoutNoiseChannel op = some ctx.channel)
     (x : Exp) (xr : List Exp) (dx : Option Exp) (dr : List (Option Exp)) (p : Option ParamScales) (s : Effects)
     (ts : List Exp) (s' : Effects) (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s'))
     (qz qx qdx rq : ℝ → ℝ) (hx : Upper A r qx x) (hdx : OptScale A r qdx dx) (hrq : Upper A r rq ρ)
     (h0 : Nonneg qx ∧ Nonneg qdx ∧ Nonneg rq) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * ((1 + rq N) * qdx N + rq N * qx N)) : UpperSum A r qz ts := by
-  have hmem := dropoutNoiseChannel_mem op
+  have hmem := dropoutNoiseChannel_mem op hown
   -- the op's own noise: claims.DROPOUT_NOISE, E[nu²] = r² E[x²]
   have own : ∀ (t : List Exp) (s0 s1 : Effects), (DROPOUT_NOISE.exponent [("x", x), ("ratio", ρ)]).run s0 = .ok (t, s1) →
       UpperSum A r (fun N => rq N * qx N) t := by
@@ -154,7 +164,7 @@ theorem delta_dropout_noise_sound (op : OpInfo) (hk : op.kind = "dropout") (ρ :
     or the reverse): only the input's noise passes, masked as the input is (claims.DROPOUT_FORWARD). -/
 theorem delta_dropout_noise_other_sound (op : OpInfo) (hk : op.kind = "dropout") (ρ : Exp)
     (ctx : Ctx) (hf : ctx.factor = some ρ) (hch : ctx.channel ∈ noiseChannels)
-    (hown : ctx.channel ≠ dropoutNoiseChannel op) (x : Exp) (xr : List Exp) (dx : Option Exp)
+    (hown : dropoutNoiseChannel op ≠ some ctx.channel) (x : Exp) (xr : List Exp) (dx : Option Exp)
     (dr : List (Option Exp)) (p : Option ParamScales) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s')) (qz qdx rq : ℝ → ℝ)
     (hdx : OptScale A r qdx dx) (hrq : Upper A r rq ρ) (h0 : Nonneg qdx ∧ Nonneg rq) (K : ℝ)

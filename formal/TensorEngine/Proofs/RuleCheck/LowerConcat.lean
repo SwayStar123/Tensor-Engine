@@ -31,7 +31,7 @@ theorem filterMap_zip_some (xs sizes : List Exp) :
 
 /-- The concatenation's j-th part dominates all its terms, on the inputs `xs` (a computable check). -/
 def concatDom (op : OpInfo) (xs : List Exp) (j : Nat) : Bool :=
-  match (concat op (xs.map some)).run {}, (concatTotal op).run {}, xs[j]?, op.inputSizes[j]? with
+  match (concat op (xs.map some)).run {}, (dominantInputSize op).run {}, xs[j]?, op.inputSizes[j]? with
   | .ok (ts, _), .ok (tot, _), some x, some size => ts.all (fun t => t.le (concatTerm x size tot))
   | _, _, _, _ => false
 
@@ -48,7 +48,7 @@ inductive LowHypC (A : Finset String) (r : String → ℝ) : OpInfo → Option P
   | base {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : List (ℝ → ℝ)} {qy : ℝ → ℝ}
       (h : LowHyp A r op p ctx qIn qy) : LowHypC A r op p ctx qIn qy 0
   | concat {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : List (ℝ → ℝ)} {qy qx n : ℝ → ℝ} {tot size : Exp}
-      (j : Nat) (hk : op.kind = "concat") (htot : concatTotal op = pure tot) (hqx : qIn[j]? = some qx)
+      (j : Nat) (hk : op.kind = "concat") (htot : dominantInputSize op = pure tot) (hqx : qIn[j]? = some qx)
       (hsize : op.inputSizes[j]? = some size) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r size) (c : ℝ) (hc : 0 < c)
       (hid : ∀ N : ℝ, 1 ≤ N → c * (n N * qx N) ≤ qy N * N ^ val A r tot) : LowHypC A r op p ctx qIn qy j
 
@@ -85,13 +85,9 @@ theorem lowHypC_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSca
         have := hok.1
         simp only [lowerOK, Bool.and_eq_true, beq_iff_eq] at this
         exact this.1
-      have : (forward op xs p ctx).run {} = (concat op (xs.map some)).run {} := by
-        rw [forward_of_noGrown hng]
-        cases xs with
-        | nil => simp at hxs
-        | cons x0 xs => simp [forwardPrim, hk, nth, need]
-      rw [← this]; exact h
-    have htotr : (concatTotal op).run {} = .ok (tot, {}) := by rw [htot]; rfl
+      rw [forward_of_noGrown hng] at h
+      exact forwardPrim_concat_run hk htot h
+    have htotr : (dominantInputSize op).run {} = .ok (tot, {}) := by rw [htot]; rfl
     simp only [concatDom, hrun, htotr, hxs, hsize] at hdom
     have hmem : (x, size) ∈ ((xs.map some).zip op.inputSizes).filterMap
         (fun (part, size) => part.map fun x => (x, size)) := by

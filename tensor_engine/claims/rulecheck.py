@@ -252,7 +252,7 @@ RULE_LANGUAGE_FORWARD_GRAPH_SOUND = Claim(
         "genFwdHyp_act reads every activation of the generated act rule from the claim that rule selects for it (no "
         "activation named, so one added to the registry is covered by its claim; `FwdHyp` covers four), with a "
         "constant claim (sigmoid, softplus) read on the input the rule checks bounded; genFwdHyp_identity covers a "
-        "rule that is its input (stream, stop_gradient, spatial_pool, which `FwdHyp` lacks); "
+        "rule that is its input (stream, stop_gradient, spatial_pool, depth_stack; `FwdHyp` lacks the last three); "
         "genFwdHyp_linear_init the linear op at init; exGraph_bounds runs the theorem on a linear, relu, linear chain "
         "with explicit positive quantities. The other ported rules are covered by their per-op theorems (`FwdHyp`)."),
     terms=(),
@@ -462,7 +462,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forward_residual_sound", "forward_residual_tied_sound", "forward_residual_normalized_sound",
     "forward_contract_init_sound",
     "forward_contract_self_sound", "forward_softmax_sound", "forward_attend_sound", "forward_lerp_sound",
-    "concat_run", "concat_sound",
+    "concat_run", "concat_sound", "concat_forward_eq", "concat_delta_eq", "concat_delta_absent",
+    "concat_backward_init_eq", "concat_backward_training_eq",
     # forward, from the proven claim identities themselves
     "forward_linear_init_of_claim", "forward_linear_coherent_of_claim",
     # delta, per op
@@ -524,7 +525,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "fwdHyp_residualNormalized_of_claim", "fwdHyp_lerp_of_claim", "fwdHyp_mul_of_claim",
     "memLp_two_mul_of_indep", "EQ_eq_sum", "EQ_linear_init", "fwdHyp_linearInit_of_claim",
     "fwdHyp_contractInit_of_claim", "softmax_row_ms_le", "fwdHyp_softmax_of_claim", "fwdHyp_attend_of_claim",
-    "concatTotal_mem", "fwdHyp_concat_of_claim",
+    "dominantInputSize_mem", "fwdHyp_concat_of_claim",
     "deltaHyp_add_of_claim", "deltaHyp_bias_of_claim", "deltaHyp_offset_of_claim", "deltaHyp_reshape_of_claim",
     "deltaHyp_rope_of_claim", "deltaHyp_scale_of_claim", "act_change_le", "deltaHyp_act_of_claim",
     "deltaHyp_gain_of_claim", "EQ_softmaxBack_le", "deltaHyp_softmax_of_claim", "ms_add3_le", "EQ_add3_le",
@@ -565,8 +566,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # derived per kind (GrownBridge.lean), and the pretrained head witness (WitnessGrown.lean)
     "kr_delta", "get_maxList_le_of", "forward_of_noGrown", "fwdHypPrim_sound", "upper_of_le_add",
     "forwardNode_localSound", "map_none_cons", "grownDelta_linear", "grownDelta_bias", "grownDelta_gain",
-    "grownDelta_lerp", "grownDelta_norm", "grownDelta_residual_normalized", "filterMap_zip_map_none",
-    "grownDelta_concat", "GrownWitness.head_forward_terms", "GrownWitness.head_prim_terms",
+    "grownDelta_lerp", "grownDelta_norm", "grownDelta_residual_normalized", "grownDelta_concat", "GrownWitness.head_forward_terms", "GrownWitness.head_prim_terms",
     "GrownWitness.head_forward_exponent", "GrownWitness.X_ms", "GrownWitness.qg_eq", "GrownWitness.n_upper_sq",
     "GrownWitness.ms_add2_le", "GrownWitness.head_claims", "GrownWitness.headFwdHyp",
     "GrownWitness.head_logits_upper", "GrownWitness.head_logits_lower", "GrownWitness.head_random_part_small",
