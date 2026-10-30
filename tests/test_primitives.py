@@ -327,45 +327,38 @@ def _scan_graph():
 
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
 def test_scan_gradient_independence_rests_on_the_parameters_upstream_of_the_scan(gradient_scale):
-    """The delta rule's backward sums are CLT sums at the init gradient scale only (aligned in training): there the
-    trained parameters upstream of q, k, v carry it, not the frozen K, U behind a stop_gradient or the readout R."""
+    """The delta rule's backward sums are read as CLT sums at init and aligned in training: in both the trained
+    parameters upstream of q, k, v carry it, not the frozen K, U behind a stop_gradient or the readout R."""
     from tensor_engine.primitives.delta_rule import DeltaRule, GRADIENT_INDEPENDENCE
     assert GRADIENT_INDEPENDENCE not in DeltaRule.assumes
     assumptions = Assumptions(gradient_scale=gradient_scale)
-    expected = {"V", "Q", "Wv"} if gradient_scale == "init" else set()
-    assert _carriers(_scan_graph(), GRADIENT_INDEPENDENCE, assumptions=assumptions) == expected
+    assert _carriers(_scan_graph(), GRADIENT_INDEPENDENCE, assumptions=assumptions) == {"V", "Q", "Wv"}
 
 
-def _mix_graph(cut=None):
+def _mix_graph(cut=None, targets=False):
     """x -> V -> sigmoid(Ww h) weights and Wx h values (n of them) -> mix -> R. ``cut``: Ww frozen, or V's output
-    detached."""
+    detached. ``targets``: one weight per (value, hidden coordinate), mixing the values into n targets."""
     from tensor_engine import Graph
     g = Graph()
     d_in, n, streams, out = g.dim("in"), g.dim("hidden", width=1), g.dim("streams"), g.dim("out")
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
     if cut == "stop_gradient":
         h = g.stop_gradient(h, "h_detached")
-    w = g.act(g.linear(h, (streams,), "Ww"), "sigmoid", "w")
+    w = g.act(g.linear(h, (streams, n) if targets else (streams,), "Ww"), "sigmoid", "w")
     g.loss(g.linear(g.mix(w, g.linear(h, (streams, n), "Wx"), streams, "read"), out, "R"))
     if cut == "frozen":
         g.freeze("Ww")
     return g
 
 
-@pytest.mark.parametrize("gradient_scale,targets,expected", [("init", True, {"V", "Ww", "Wx"}),
-                                                              ("init", False, set()), ("training", True, set())])
-def test_mix_values_gradient_rests_on_its_target_sum_at_init(gradient_scale, targets, expected):
-    """The values' gradient sum_k w_ik g_k is a CLT sum over a growing target count at init only: the parameters upstream
-    carry it there; no growing targets (the plain stream read) or training (aligned) state nothing."""
-    from tensor_engine import Graph
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+@pytest.mark.parametrize("targets,expected", [(True, {"V", "Ww", "Wx"}), (False, set())])
+def test_mix_values_gradient_rests_on_its_target_sum(gradient_scale, targets, expected):
+    """The values' gradient sum_k w_ik g_k over a growing target count (CLT at init, aligned in training): the
+    parameters upstream carry it at both gradient scales; no growing targets (the plain stream read) states nothing."""
     from tensor_engine.primitives.mix import VALUES_GRADIENT_INDEPENDENCE
-    g = Graph()
-    d_in, n, streams, out = g.dim("in"), g.dim("hidden", width=1), g.dim("streams"), g.dim("out")
-    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
-    w = g.act(g.linear(h, (streams, n) if targets else (streams,), "Ww"), "sigmoid", "w")
-    g.loss(g.linear(g.mix(w, g.linear(h, (streams, n), "Wx"), streams, "read"), out, "R"))
     assumptions = Assumptions(gradient_scale=gradient_scale)
-    assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE, assumptions=assumptions) == expected
+    assert _carriers(_mix_graph(targets=targets), VALUES_GRADIENT_INDEPENDENCE, assumptions=assumptions) == expected
 
 
 @pytest.mark.parametrize("cut,expected", [(None, {"V", "Ww", "Wx"}), ("frozen", {"V", "Wx"}),
@@ -393,6 +386,7 @@ def test_stream_gradient_independence_rests_on_the_parameters_upstream_of_the_br
     assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == block | {"W_head_pre", "S_head_pre"}
     g.freeze("W_up", "W_down")
     assert _carriers(g, STREAM_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"}
+    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"} | {"W_head_pre", "S_head_pre"}
 
 
 def _routed_experts(cut=None):

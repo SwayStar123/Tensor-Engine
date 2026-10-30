@@ -63,9 +63,9 @@ FIRST_ORDER_CHANGE = Stated(
 
 GRADIENT_INDEPENDENCE = Stated(
     "scan gradient independence",
-    "at init the delta rule's output gradient is treated as independent of its state and scores (so the backward "
-    "sums over the value channels and the memory are CLT sums); in a real backward pass the gradient is computed from "
-    "a forward pass that used them")
+    "the delta rule's backward sums over the key and value channels and the memory are read with the output gradient "
+    "independent of its state and scores at init (CLT sums) and completely aligned with them in training; a real "
+    "backward pass computes the gradient from a forward pass that used them")
 
 INTEGRABLE_READ = Stated(
     "integrable normalised read",
@@ -215,8 +215,7 @@ class DeltaRule(Primitive):
         x = _parts(op, xs)
         key_size, value_size, memory = _sizes(op)
         how = Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
-        if how == Coherence.INDEPENDENT:        # the backward sums read as CLT sums
-            read_under(GRADIENT_INDEPENDENCE)
+        read_under(GRADIENT_INDEPENDENCE)       # the backward sums: CLT at init, aligned in training
         key = rules.aligned_gain(key_size, how)
         common = dict(beta=x.get("beta", ONE), q=x["q"], k=x["k"], v=x["v"], g=g, key_sum=key,
                       value_sum=rules.aligned_gain(value_size, how), memory_sum=_memory_gain(memory, how),

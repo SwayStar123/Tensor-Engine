@@ -757,13 +757,13 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
 
 def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
                         eps: float = NEWTON_SCHULZ_EPS) -> tuple[float, float]:
-    """The proved bracket of the size of a Muon step on this gradient (claim `muon_rank_cap`, exact for any gradient):
+    """The proved bracket of the size of a Muon step (claim `muon_rank_cap`, which holds for any gradient):
     lo sqrt(#{d_j >= delta^2}) <= ||NS(G)||_F <= hi sqrt(rank G), d_j = (s_j / (||G||_F + eps))^2 the eigenvalues of the
     oriented Gram matrix of the executed normalisation (``steps`` and ``eps`` default to those of
-    `newton_schulz.orthogonalise`), the constants the claim's. The lower bound needs steps >= 5 (below it: the trivial 0).
-    The rank and the s_j are read from the draw of `gradient_spectrum` (the rank cap R = min(uses, rows, cols) is the
-    draw's own), so the bracket is exact for the executed op on that spectrum; the point estimate of
-    `muon_spectrum_response` is a model of the gradient's spectrum."""
+    `newton_schulz.orthogonalise`), the constants the claim's. The lower bound needs steps >= 5 (else the trivial 0).
+    Evaluated on the draw of `gradient_spectrum`: its s_j, rank (at most min(uses, rows, cols)) and ||G||_F (the law's
+    predicted norm, to which eps is added in the law's units) model the gradient, so the bracket is the claim's on that
+    modelled spectrum, as the point estimate of `muon_spectrum_response` is."""
     hi, lo, delta = (float(MUON_RANK_CAP.value(k)) for k in ("hi", "lo", "delta"))
     s, frob = gradient_spectrum(law)
     if frob <= 0:

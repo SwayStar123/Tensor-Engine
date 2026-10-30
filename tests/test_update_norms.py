@@ -281,8 +281,8 @@ def test_balanced_settings_validation_and_sides():
 
 @pytest.mark.parametrize("side", ["in", "out"])
 def test_balanced_rank_one_dilution_follows_the_last_normalised_side_and_the_tau_mask(side):
-    """`DENSE_RANK_ONE_FACTOR` on the executed step of a rank-one a b^T: a zero of the factor along the last-normalised side
-    (b for "in", a for "out") leaves unit RMS (sqrt(n / n_b) sign(a) sign(b)^T), while an entry of the other factor
+    """`DENSE_RANK_ONE_FACTOR` on the executed step of a rank-one a b^T: a zero of the factor along the last-normalised
+    side (b for "in", a for "out") leaves unit RMS (sqrt(n / n_b) sign(a) sign(b)^T), while an entry of the other factor
     below tau x its mean masks a row and dilutes the step's mean square to kept / m."""
     last, other = (torch.tensor([1.0, 2.0, -1.0]), torch.tensor([1.0, -2.0, 0.5, 3.0]))
     last, other = (last, other) if side == "in" else (other, last)
