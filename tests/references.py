@@ -602,7 +602,19 @@ PAPER_CLAIM_EVIDENCE["ADAFACTOR_HP"] = {
     for quantity, line, term in (("eps1", "main:484", "10^{-30}"), ("eps2", "main:485", "10^{-3}"),
                                  ("relative_step", "main:487", "10^{-2}"))
 }
-PAPER_CLAIM_EVIDENCE["ADAFACTOR_BOX"] = {"clip_threshold": Source("docs/papers/adafactor.md", "main:486", term="1")}
+PAPER_CLAIM_EVIDENCE["ADAFACTOR_BOX"] = {"clip_threshold": Source("docs/papers/adafactor.md", "main:486", term="1"),
+                                         "one_minus_beta1": Source("docs/papers/adafactor.md", "main:223", term="0$")}
+# A beta held at one value: the sentence or caption fixing it, its value read as a constant (1 - beta likewise).
+PAPER_CLAIM_EVIDENCE.update({
+    "LAMB_BATCH": {"one_minus_beta1": Source("docs/papers/lamb.md", "exp:6", term="$0.9$"),
+                   "one_minus_beta2": Source("docs/papers/lamb.md", "exp:6", term="$0.999$")},
+    "LARS_BATCH": {"one_minus_beta1": Source("docs/papers/lars.md", "L:296", term="0.9")},
+    "ADEMAMIX_CLOCKS": {"one_minus_beta3": Source("docs/papers/ademamix.md", "L:365", term="0.9999$")},
+    # the main runs' values, which the batch study keeps (main.tex:2106)
+    "MARS_FIXED_STEPS": {"gamma": Source("docs/papers/mars.md", "L:2175", term="0.025"),
+                         "one_minus_beta1": Source("docs/papers/mars.md", "L:2190", 4, term="0.95"),
+                         "one_minus_beta2": Source("docs/papers/mars.md", "L:2190", 4, term="0.99")},
+})
 
 _COHERENCE_PROSE = "per-layer update coherence is argued in prose, not stated as an exponent in a cell"
 _MODULA_CODE = "measured from Modula's code (the dualize recursion over masses and sensitivities), not a paper table cell"
@@ -653,17 +665,17 @@ UNSOURCED_PAPER_CLAIMS = {
                    for field in NORMUON_LR},
     "LAMB_BATCH": {
         "lr": "'square root of LR scaling' is prose; the hyperparameter tables state values, not an exponent",
-        **{beta: "betas fixed 'in all our experiments' is prose" for beta in ("one_minus_beta1", "one_minus_beta2")},
     },
-    "LARS_BATCH": {"one_minus_beta1": "momentum 0.9 at every batch is stated in prose"},
     "ADEMAMIX_CLOCKS": {
-        "one_minus_beta3": "beta3 = 0.9999 'in all of our experiments on language modeling' is prose",
         "warmup_over_steps": "T_{alpha,beta3} = T relates two step counts in prose, not an exponent along an axis",
     },
-    "MARS_FIXED_STEPS": {quantity: "the batch study fixes the other hyperparameters in prose (main.tex:2106)"
-                         for quantity in MARS_FIXED_STEPS},
+    "MARS_FIXED_STEPS": {
+        "lr": "the batch study keeps the main runs' values in prose (main.tex:2106); the lr cells are per model size, in "
+        "e-notation the parser does not read",
+        "weight_decay": "the batch study keeps the main runs' values in prose (main.tex:2106); weight decay's value is "
+        "a grid search [L:2119], not a stated cell",
+    },
     "ADAFACTOR_BOX": {
-        "one_minus_beta1": "momentum off (beta1 = 0) is prose [main:223]; the box has no beta1 to parse",
         "one_minus_beta2_last_step": "1 - t^-0.8 [main:488] is a schedule in the step t; its last-step value along "
         "(batch, tokens) needs steps = D / B, not an axis the parser binds",
     },

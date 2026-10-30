@@ -161,11 +161,12 @@ EXPECTED_UNSOURCED = frozenset(
     + [("ATTENTION_LOGIT_SCALE", "MULTIHEAD_LIMITS")]
     + [("ATTENTION_LOGIT_SCALE_HEADS", paper) for paper in ("TP5", "DIT_MUP")]
     + [("MODULA_GPT", field) for field in ref.MODULA_GPT] + [("MODULA_MLP", field) for field in ref.MODULA_MLP]
-    + [("ADAFACTOR_BOX", field) for field in ("one_minus_beta1", "one_minus_beta2_last_step")]
-    + [(name, field) for name in ("ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR", "LAMB_BATCH", "LARS_BATCH",
-                                  "ADEMAMIX_CLOCKS", "MARS_FIXED_STEPS") for field in ref.PAPER_CLAIM_RECORDS[name]]
+    + [("ADAFACTOR_BOX", "one_minus_beta2_last_step"), ("LAMB_BATCH", "lr"), ("ADEMAMIX_CLOCKS", "warmup_over_steps")]
+    + [("MARS_FIXED_STEPS", field) for field in ("lr", "weight_decay")]
+    + [(name, field) for name in ("ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR")
+       for field in ref.PAPER_CLAIM_RECORDS[name]]
 )
-SOURCED_FIELDS = 173  # the count docs/todo.md states
+SOURCED_FIELDS = 181  # the count docs/todo.md states
 
 
 def _check_coverage(records, evidence, unsourced):
