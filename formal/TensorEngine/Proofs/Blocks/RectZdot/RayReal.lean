@@ -1040,7 +1040,9 @@ theorem class_ray_transfer_real' (P : CSpec) (hφ : ∀ k, ∃ L : NNReal, Lipsc
         simpa using tendsto_finsetSum (Finset.univ : Finset (Fin P.C)) fun c' _ =>
           ((tendsto_const_nhds (x := ρ c')).sub (hdr c')).abs
       have h2 : Tendsto (fun j : ℕ => 1 / ((j : ℝ) + 1)) atTop (𝓝 0) := tendsto_one_div_add_atTop_nhds_zero_nat
-      simpa using h1.add h2
+      have := h1.add h2
+      rw [add_zero] at this
+      exact this
     have hΨe : Tendsto (fun j => Ψ (e j)) atTop (𝓝 0) := by
       have := (hΨc.tendsto 0).comp helim
       rwa [hΨ0] at this
