@@ -997,6 +997,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   only where the node has one gradient-carrying consumer, and `allow_unobservable=True` lists the rest in `result.unobservable`.
   Fused SDPA's scores / probs and the shared key / value copies (SDPA `enable_gqa`, broadcasting matmul) are recorded on
   an explicit reference path (`fused_reference`, `Traced.internal_nodes`) asserted equal to the fused op at every pass.
+  A stack's depth is measured at matched relative positions (blocks r*k of the size r*L_min, the stream end the
+  block-span ends), from 2 blocks and integer multiples (`ratios={"depth": (2, 4, 8)}`): the all-block average and a
+  one-block base were measurement artefacts.
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and

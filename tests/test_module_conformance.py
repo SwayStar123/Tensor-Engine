@@ -1,4 +1,5 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
+import math
 from dataclasses import replace
 from functools import partial
 from types import MethodType, SimpleNamespace
@@ -14,7 +15,7 @@ from tensor_engine.fused_reference import REFERENCES, matmul, sdpa
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _change,
-                                    _module_measure, _rms, expected_quantities, measured, module_conformance)
+                                    _ModuleRecorder, _module_measure, _recorded_values, _rms, expected_quantities, measured, module_conformance)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -752,3 +753,121 @@ def test_user_module_conformance_executes_rounded_integer_widths():
     module_conformance(build, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                        ratios=(1, 61 / 7, 16), seeds=1)
     assert sorted(set(built)) == [7, 61, 112]
+
+
+class PreNormBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.norm = nn.RMSNorm(width)
+        self.up = nn.Linear(width, width, bias=False)
+        self.down = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        return x + self.down(torch.relu(self.up(self.norm(x))))
+
+
+class PreNormStack(nn.Module):
+    def __init__(self, width, depth):
+        super().__init__()
+        self.blocks = nn.ModuleList(PreNormBlock(width) for _ in range(depth))
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return x
+
+
+PRENORM_EXAMPLE = lambda model: (torch.randn(2, 4, model.blocks[0].up.in_features),)  # noqa: E731
+
+
+def _prenorm_case():
+    traced = trace(PreNormStack, PRENORM_EXAMPLE, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    derivation = derive(traced.graph)
+    return traced, derivation, parameterize(derivation, ADAM)
+
+
+@pytest.mark.slow
+def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
+    traced, derivation, rules = _prenorm_case()
+    checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
+                                ratios={"depth": (2, 4, 8)}, seeds=8)
+    assert expected_quantities(traced.graph) <= measured(checks["depth"])
+    assert not [str(check) for check in checks["depth"] if check.exceeds(0.4)]
+
+
+@pytest.mark.parametrize("stride", [1, 2, 4])
+def test_the_module_recorder_keeps_the_blocks_of_the_matched_relative_positions(stride):
+    traced, _, _ = _prenorm_case()
+    count = 2 * stride
+    model = PreNormStack(8, count)
+    recorder = _ModuleRecorder(model, traced.stacks, strides={"blocks": stride})
+    recorder.run(*PRENORM_EXAMPLE(model))
+    def nodes_of(tensor):
+        position = recorder.positions[traced.tensor_nodes[tensor]]
+        return sorted((node for node, candidate in recorder.positions.items() if candidate == position),
+                      key=recorder.blocks.get), position
+
+    up, position = nodes_of("blocks.0.up.weight")
+    assert len(up) == count
+    kept = _recorded_values(recorder, "up", position)
+    assert len(kept) == 2
+    assert all(x is recorder.values[up[block]] for x, block in zip(kept, range(0, count, stride)))
+    # the residual add is the stream end: the stream after blocks s-1, 2s-1, ... (the end of each s-block span)
+    adds, position = nodes_of("add")
+    for name, at in (("add", position), ("blocks.stream", ("stream", "blocks"))):
+        ends = _recorded_values(recorder, name, at)
+        assert len(ends) == 2
+        assert all(x is recorder.values[adds[block]] for x, block in zip(ends, range(stride - 1, count, stride)))
+
+
+def test_module_conformance_refuses_a_one_block_stack_base():
+    traced, derivation, rules = _prenorm_case()
+    with pytest.raises(ValueError, match="one-block stack has no in-stack update upstream"):
+        module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
+
+
+def test_module_conformance_refuses_stack_sizes_that_are_not_multiples_of_the_smallest():
+    traced, derivation, rules = _prenorm_case()
+    with pytest.raises(ValueError, match="not integer multiples of the smallest"):
+        module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
+                           ratios={"depth": (2, 3, 4)}, seeds=1)
+
+
+def test_module_conformance_refuses_ratios_for_an_unknown_axis():
+    traced, derivation, rules = _case()
+    with pytest.raises(ValueError, match="unknown axes"):
+        module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, ratios={"depth": (2, 4, 8)})
+
+
+class WindowAndTopKAttention(nn.Module):
+    """A causal-window head and a top-2 head (its selector trained by an `objective`): both mask scores to -inf."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.q = nn.Linear(16, width, bias=False)
+        self.k = nn.Linear(16, width, bias=False)
+        self.v = nn.Linear(16, width, bias=False)
+        self.index_q = nn.Linear(16, 8, bias=False)
+        self.index_k = nn.Linear(16, 8, bias=False)
+        self.out = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        scores = self.q(x) @ self.k(x).transpose(-1, -2) * 0.1
+        index = objective(self.index_q(x.detach()) @ self.index_k(x.detach()).transpose(-1, -2))
+        near = keymask(scores, "window", count=3)
+        far = keymask(scores, "topk", count=2, selector=index)
+        v = self.v(x)
+        return self.out(F.softmax(near, dim=-1) @ v + F.softmax(far, dim=-1) @ v)
+
+
+def test_module_conformance_measures_the_change_of_window_and_top_k_masked_scores():
+    example = lambda model: (torch.randn(2, 6, 16),)  # noqa: E731
+    traced = trace(WindowAndTopKAttention, example, (16, 32), {"x": "BTF"})
+    derivation = derive(traced.graph)
+    checks = module_conformance(WindowAndTopKAttention, example, traced, derivation, parameterize(derivation, ADAM),
+                                ADAM, seeds=1)
+    masked = {op.output.name for op in traced.graph.ops if op.kind == "keymask"}
+    assert len(masked) == 2
+    deltas = [check for check in checks["width"] if check.quantity == "delta" and check.name in masked]
+    assert len(deltas) == 2
+    assert all(math.isfinite(check.measured) for check in deltas)

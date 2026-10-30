@@ -83,7 +83,7 @@ def conformance_failures(args, widths):
     cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
     try:
         checks = engine_conformance(
-            cfg, ratios=(1, 2, 4), seeds=args.seeds, steps=1, device=args.device
+            cfg, ratios={"depth": (2, 4, 8)}, seeds=args.seeds, steps=1, device=args.device
         )
     except (UnsupportedMeasurementError, ValueError) as error:
         return [], f"{type(error).__name__}: {error}"

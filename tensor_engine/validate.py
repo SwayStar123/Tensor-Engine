@@ -159,6 +159,7 @@ def _ratios(axis: str, ratio: float) -> dict:
 # one only to ~1e-7 relative and the rotation adds ~1e-7 ||G||_F per coordinate; Adam in the rotated basis makes
 # every such noise coordinate above eps O(1) or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
 BASE_EPS = 1e-4
+DEFAULT_RATIOS = (1, 2, 4)
 
 
 def _rms(xs, likes=None) -> float:
@@ -303,7 +304,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     return d, rules, out
 
 
-def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None = None,
+def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
                 base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING, **kwargs) -> list[Check]:
     """Compare engine exponents with measured GraphModel slopes along one axis.
 
@@ -392,15 +393,17 @@ class _ModuleRecorder(torch.fx.Interpreter):
     """Execute the user's FX graph and retain the tensor value produced by every node, and under ``(node, role)`` the
     intermediates of each node at a structural position of ``reference_positions``: those run on their reference path
     (`fused_reference`), which must equal the fused op's output at every pass, and whose output the rest of the graph
-    then reads."""
+    then reads. ``strides`` ({stack prefix: s}, default 1) keep the matched relative positions of a stack measured at s
+    times its smallest size (`_recorded_values`)."""
 
-    def __init__(self, model, stacks, reference_positions=frozenset()):
+    def __init__(self, model, stacks, reference_positions=frozenset(), strides=None):
         super().__init__(_symbolic_trace(model))
         self.reference_positions = reference_positions
+        self.strides = strides or {}
         self.values = {}
         self.objectives = []        # values marked `objective`: auxiliary loss terms (the graph's loss inputs)
         self.positions = _node_positions(self.module, stacks)
-        self.streams = {prefix: [] for prefix in stacks}
+        self.blocks, self.depth = _node_blocks(self.module, stacks)
         self.stream_ends = {prefix: max(position[2] for position in self.positions.values()
                                        if position[0] == "stack" and position[1] == prefix)
                             for prefix in stacks}
@@ -431,12 +434,6 @@ class _ModuleRecorder(torch.fx.Interpreter):
                  else super().run_node(node))
         if node.target is objective:
             self.objectives.append(value)
-        position = self.positions[node.name]
-        if (position[0] == "stack" and position[2] == self.stream_ends[position[1]]
-                and isinstance(value, torch.Tensor) and value.is_floating_point()):
-            if value.requires_grad:
-                value.retain_grad()
-            self.streams[position[1]].append(value)
         if isinstance(value, torch.Tensor) and value.is_floating_point():
             if value.requires_grad:
                 value.retain_grad()
@@ -444,22 +441,34 @@ class _ModuleRecorder(torch.fx.Interpreter):
         return value
 
 
+def _stack_block(node, prefixes):
+    """The ``(stack prefix, block index)`` a node executes in (``prefixes`` longest first), or None outside every stack."""
+    for prefix in prefixes:
+        for path in node.meta.get("nn_module_stack", {}):
+            rest = path.removeprefix(prefix + ".")
+            block = rest.split(".", 1)[0]
+            if rest != path and block.isdigit():
+                return prefix, int(block)
+    return None
+
+
+def _node_blocks(gm, stacks):
+    """``({node: its block's rank within its stack}, {stack prefix: block count})`` of the stack nodes."""
+    prefixes = sorted(stacks, key=len, reverse=True)
+    found = {node.name: _stack_block(node, prefixes) for node in gm.graph.nodes}
+    found = {name: block for name, block in found.items() if block is not None}
+    indices = {prefix: sorted({block for candidate, block in found.values() if candidate == prefix})
+               for prefix in stacks}
+    return ({name: indices[prefix].index(block) for name, (prefix, block) in found.items()},
+            {prefix: len(blocks) for prefix, blocks in indices.items()})
+
+
 def _node_positions(gm, stacks):
     """Structural FX positions: outside-stack order, or order within each repeated block."""
     positions, outside, block_counts, block_ops = {}, 0, {}, {}
     prefixes = sorted(stacks, key=len, reverse=True)
     for node in gm.graph.nodes:
-        paths = node.meta.get("nn_module_stack", {})
-        found = None
-        for prefix in prefixes:
-            for path in paths:
-                rest = path.removeprefix(prefix + ".")
-                block = rest.split(".", 1)[0]
-                if rest != path and block.isdigit():
-                    found = (prefix, int(block))
-                    break
-            if found:
-                break
+        found = _stack_block(node, prefixes)
         if found is None:
             positions[node.name] = ("outside", outside)
             outside += 1
@@ -479,11 +488,18 @@ def _node_positions(gm, stacks):
 
 
 def _recorded_values(recorder, name, position, role=None):
-    """Floating values at one structural position, across every repeated block: the nodes' values, or with ``role``
-    their reference path's intermediate of that role."""
+    """Floating values at one structural position, across the matched blocks: the nodes' values, or with ``role`` their
+    reference path's intermediate of that role. A stack with stride s keeps blocks 0, s, 2s, ... (the same relative
+    positions at every size), except at its stream end (the stream itself, ``("stream", prefix)``), which is the
+    stream after the block, at the end of the block's relative span: blocks s-1, 2s-1, ..."""
     if position[0] == "stream":
-        return recorder.streams[position[1]]
+        position = ("stack", position[1], recorder.stream_ends[position[1]])
     selected = [node for node, candidate in recorder.positions.items() if candidate == position]
+    if position[0] == "stack":
+        stride = recorder.strides.get(position[1], 1)
+        phase = stride - 1 if position[2] == recorder.stream_ends[position[1]] else 0
+        selected = sorted((node for node in selected if recorder.blocks[node] % stride == phase),
+                          key=recorder.blocks.get)
     if not selected:
         raise ValueError(f"{name}: traced tensor has no FX node at structural position {position}")
     keys = selected if role is None else [(node, role) for node in selected]
@@ -518,10 +534,13 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     out = {}
     previous_multipliers = dict(_MULTIPLIERS)
+    smallest = min(round(base[axis] * ratio) for ratio in ratios)
     try:
         for ratio in ratios:
             values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
             values[axis] = round(values[axis])
+            strides = {prefix: values[axis] // smallest for prefix, stack_axis in traced.stacks.items()
+                       if stack_axis == axis}
             acc: dict[tuple[str, str], list[float]] = {}
             for seed in range(seeds):
                 # every pass of this model reuses the first pass's top-k selections (SELECTION_FIXED)
@@ -536,7 +555,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     traced.apply_multipliers(model, rules, scale, d.factors)
                     inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
                     model.eval()
-                    recorder = _ModuleRecorder(model, traced.stacks, reference_positions)
+                    recorder = _ModuleRecorder(model, traced.stacks, reference_positions, strides)
+                    if wrong := {prefix: recorder.depth[prefix] for prefix in strides
+                                 if recorder.depth[prefix] != values[axis]}:
+                        raise ValueError(f"{axis} = {values[axis]}: stacks {wrong} execute other block counts")
                     recorder.loss(recorder.run(*inputs)).backward()
                     recorded = {}
                     for name, (position, role) in positions.items():
@@ -564,7 +586,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     held.rewind()
                     model.eval()
                     with torch.no_grad():
-                        after = _ModuleRecorder(model, traced.stacks, reference_positions)
+                        after = _ModuleRecorder(model, traced.stacks, reference_positions, strides)
                         after.run(*inputs)
                     for name, (position, role) in positions.items():
                         xs = _recorded_values(after, name, position, role)
@@ -582,13 +604,16 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
-                       optimizer, ratios=(1, 2, 4), *, base_lr: float = 1e-3, base_eps: float = BASE_EPS,
-                       seeds: int = 3, steps: int = 1, device="cpu",
+                       optimizer, ratios: Sequence[float] | Mapping[str, Sequence[float]] = DEFAULT_RATIOS, *,
+                       base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, steps: int = 1, device="cpu",
                        gradient_scale: GradientScale | str = GradientScale.TRAINING,
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
+    ``ratios``: size ratios of every axis, or a mapping of the axes that differ (the rest use ``DEFAULT_RATIOS``).
+    A stack's depth is measured at matched relative positions (`_recorded_values`), so its sizes (base 1 block, so
+    the ratios) must be integer multiples of the smallest, which is at least 2: ``{"depth": (2, 4, 8)}``.
     Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
     comparison uses a one-step prediction. A top-k key selection is held fixed through the measured passes
     (`keymask.SELECTION_FIXED`). Quantities no FX node observes (``Traced.unobservable``: a fused op's internals, e.g.
@@ -596,8 +621,6 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     result's ``unobservable``; any other missing quantity always fails. ``init_law``: how `Traced.init_` draws the
     random parameters.
     """
-    if len(ratios) < 3:
-        raise ValueError("module conformance requires at least three size ratios")
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
     if isinstance(seeds, bool) or not isinstance(seeds, int) or seeds < 1:
@@ -605,15 +628,28 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     axes = list(traced.build_axes)
     if not axes:
         raise ValueError("the trace has no scaling axes")
+    if isinstance(ratios, Mapping) and set(ratios) - set(axes):
+        raise ValueError(f"ratios for unknown axes {sorted(set(ratios) - set(axes))}; the trace's axes: {axes}")
     result = ModuleConformance()
     for axis in axes:
+        axis_ratios = ratios.get(axis, DEFAULT_RATIOS) if isinstance(ratios, Mapping) else ratios
+        if len(axis_ratios) < 3:
+            raise ValueError(f"{axis}: module conformance requires at least three size ratios")
         base_size = traced.bases[axis]
-        sizes = [base_size * ratio for ratio in ratios]
+        sizes = [base_size * ratio for ratio in axis_ratios]
         if any(not math.isfinite(size) or size <= 0 for size in sizes):
             raise ValueError(f"{axis}: ratios produce non-finite or non-positive dimensions {sizes}")
         rounded = [round(size) for size in sizes]
         if any(not math.isclose(size, integer, rel_tol=1e-12, abs_tol=1e-12) for size, integer in zip(sizes, rounded)):
             raise ValueError(f"{axis}: ratios produce fractional dimensions {sizes}")
+        smallest = min(rounded)
+        if axis in traced.stacks.values() and smallest < 2:
+            raise ValueError(f"{axis}: the smallest stack has {smallest} block: a one-block stack has no in-stack update "
+                             f"upstream of its first block, so its scale is not that of a layer at a fixed relative "
+                             f"position; measure stacks from 2 blocks, e.g. ratios={{{axis!r}: (2, 4, 8)}}")
+        if axis in traced.stacks.values() and any(size % smallest for size in rounded):
+            raise ValueError(f"{axis}: stack sizes {rounded} are not integer multiples of the smallest ({smallest}), "
+                             f"so they share no matched relative block positions")
         executed = tuple(size / base_size for size in rounded)
         data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
                                base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device,
