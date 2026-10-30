@@ -13,42 +13,13 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.N
                 "TensorEngine.Proofs.NormAdam.Eps0",
                 "TensorEngine.Proofs.AdamRelu.Cfg", "TensorEngine.Proofs.BatchLimit.ReluDefs",
                 "TensorEngine.Proofs.BatchLimit.Trained")
-EXTRA_THEOREMS: tuple[str, ...] = ()
-
-NETWORK_UNUSED_INPUT_COLUMN = Claim(
-    name="network_unused_input_column",
-    used_by="the iid-network-law transport",
-    statement=("For x0 = (1, 0), one SGD step has zero gradient and no update in U's second column, and the output "
-               "is invariant under replacing that column. No regularity hypothesis is needed; all other weights "
-               "remain arbitrary, so the witness is not a one-point network."),
-    terms=(),
-    lean_identity="""
-∀ (act dact dl : ℝ → ℝ) (η : ℝ) {n : ℕ} (W : Fin n → Fin n → ℝ)
-    (U : Fin n → Fin 2 → ℝ) (v : Fin n → ℝ) (z : Fin n → ℝ),
-  (∀ i, Programs.GenX.netGradU act dact dl W U v ![1, 0] i 1 = 0) ∧
-  (∀ i, Programs.GenX.netStepU act dact dl η W U v ![1, 0] i 1 = U i 1) ∧
-  Programs.GenX.netOut act W (fun i j => if j = 1 then z i else U i j) v ![1, 0]
-    = Programs.GenX.netOut act W U v ![1, 0]
-""",
-)
-
-NETWORK_UNUSED_INPUT_COLUMN_RUN = Claim(
-    name="network_unused_input_column_run",
-    used_by="the iid-network-law transport at every finite SGD horizon",
-    statement=("For x0 = (1, 0), replacing U's second column preserves W, v, U's first column, and the output "
-               "through every finite SGD run. No regularity hypothesis is needed; the remaining weights, replacement "
-               "column, and step count are arbitrary, so the history is not fixed or constant."),
-    terms=(),
-    lean_identity="""
-∀ (act dact dl : ℝ → ℝ) (η : ℝ) {n : ℕ} (W : Fin n → Fin n → ℝ)
-    (U : Fin n → Fin 2 → ℝ) (v z : Fin n → ℝ) (t : ℕ),
-  let a := Programs.GenX.sgdRun act dact dl η (U, W, v) t
-  let b := Programs.GenX.sgdRun act dact dl η (Programs.GenX.replaceSecond U z, W, v) t
-  b.2 = a.2 ∧ b.1 = Programs.GenX.replaceSecond a.1 z ∧
-    Programs.GenX.netOut act b.2.1 b.1 b.2.2 ![1, 0]
-      = Programs.GenX.netOut act a.2.1 a.1 a.2.2 ![1, 0]
-""",
-)
+AXIOM_IMPORTS = ("TensorEngine.Proofs.NetLaw.Lemmas",)
+# plumbing of the iid-network-law transport: unused input column, initial columns and weight laws, bad-event measurability
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "Programs.GenX.netOut_replace_second", "Programs.GenX.sgdRun_replace_second",
+    "Programs.GenX.sgdRun_out_replace_second", "Programs.GenX.matsLaw_map_two_columns_blk",
+    "Programs.GenX.matsLaw_map_three_columns_blk", "Programs.GenX.tG_zero_eq_gaussianColumn",
+    "Programs.GenX.tG_one_eq_gaussianColumn", "Programs.GenX.measurableSet_sgdRun_bad")
 
 ADAM_NETWORK_UNUSED_INPUT_COLUMN_RUN = Claim(
     name="adam_network_unused_input_column_run",
@@ -70,89 +41,6 @@ ADAM_NETWORK_UNUSED_INPUT_COLUMN_RUN = Claim(
     b.mv = a.mv ∧ b.wv = a.wv ∧
     Programs.GenX.netOut c.act b.W b.U b.v Programs.AdamMlp.x0 =
       Programs.GenX.netOut c.act a.W a.U a.v Programs.AdamMlp.x0
-""",
-)
-
-NETWORK_INITIAL_WEIGHTS_JOINT_LAW = Claim(
-    name="network_initial_weights_joint_law",
-    used_by="transporting program-array limits to iid network initialization",
-    statement=("Three distinct Gaussian driving blocks map exactly to the product law of two iid standard-Gaussian "
-               "vectors and one iid standard-Gaussian matrix. Distinctness is the only hypothesis; the full product "
-               "law is nondegenerate rather than a marginal witness."),
-    terms=(),
-    lean_identity="""
-∀ {M n : ℕ} (w₀ w₁ w₂ : Fin M), w₀ ≠ w₁ → w₀ ≠ w₂ → w₁ ≠ w₂ →
-  (Programs.matsLaw M n).map (fun Ws =>
-    ((Programs.GenX.gaussianColumn Ws w₁, Programs.GenX.gaussianColumn Ws w₂), Programs.blk Ws w₀)) =
-    ((Programs.stdPi n).prod (Programs.stdPi n)).prod (Limits.weightLaw n n)
-""",
-)
-
-NETWORK_PROGRAM_INITIAL_COLUMNS = Claim(
-    name="network_program_initial_columns",
-    used_by=("the measure-map transport from the executed SGD program to iid network initialization"),
-    statement=("The first two G-vars of every finite-step SGD program are the Gaussian columns of fresh blocks 1 "
-               "and 2. No analytic training hypothesis is needed; all entries of the distinct driving blocks remain "
-               "free, so the initialization is not a one-point witness."),
-    terms=(),
-    lean_identity="""
-∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T n : ℕ)
-    (Ws : Programs.Idx (Programs.GenX.tK T + 1) n → ℝ),
-  (fun i => Programs.GenX.tRw act dact dl η T Ws i 0) =
-      Programs.GenX.gaussianColumn Ws ⟨1, by unfold Programs.GenX.tK Programs.GenX.bsz; omega⟩ ∧
-  (fun i => Programs.GenX.tRw act dact dl η T Ws i 1) =
-      Programs.GenX.gaussianColumn Ws ⟨2, by unfold Programs.GenX.tK Programs.GenX.bsz; omega⟩
-""",
-)
-
-NETWORK_LAW_EVENT_TRANSPORT = Claim(
-    name="network_law_event_transport",
-    used_by=("transporting each measurable finite-width bad event from a program-array law through an exact "
-             "initial-weight pushforward"),
-    statement=("An exact measurable pushforward preserves the probability of every measurable event. The only "
-               "hypotheses that can fail are measurability and the pushforward identity; nondegeneracy is inherited "
-               "from the target measure rather than asserted by this transport lemma."),
-    terms=(),
-    lean_identity="""
-∀ {α β : Type} [MeasurableSpace α] [MeasurableSpace β]
-    (μ : MeasureTheory.Measure α) (ν : MeasureTheory.Measure β) (f : α → β),
-  Measurable f → MeasureTheory.Measure.map f μ = ν →
-    ∀ E : Set β, MeasurableSet E → μ (f ⁻¹' E) = ν E
-""",
-)
-
-NETWORK_SGD_BAD_EVENT_MEASURABLE = Claim(
-    name="network_sgd_bad_event_measurable",
-    used_by="the iid-network-law transfer for every finite executed SGD horizon",
-    statement=("At every finite width and step count, the executed SGD output bad event is measurable when act, "
-               "dact, and dl are measurable (relu' = 1[· > 0] included). Weights and the target remain "
-               "unrestricted, so the event is not a one-point witness."),
-    terms=(),
-    lean_identity="""
-∀ (act dact dl : ℝ → ℝ), Measurable act → Measurable dact → Measurable dl →
-  ∀ (η c ε : ℝ) (n t : ℕ), MeasurableSet
-    {θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) |
-      ε ≤ |Programs.GenX.netOut act (Programs.GenX.sgdRun act dact dl η θ t).2.1
-        (Programs.GenX.sgdRun act dact dl η θ t).1
-        (Programs.GenX.sgdRun act dact dl η θ t).2.2 ![1, 0] - c|}
-""",
-)
-
-NETWORK_INITIAL_WEIGHTS_WITH_UNUSED_COLUMN = Claim(
-    name="network_initial_weights_with_unused_column",
-    used_by="the full iid-network initialization transport, including U's otherwise unused second column",
-    statement=("Four distinct Gaussian driving blocks map exactly to two iid input columns, an independent hidden "
-               "matrix, and an independent readout vector. Distinctness is the only hypothesis; the full product "
-               "Gaussian law is nondegenerate rather than a marginal witness."),
-    terms=(),
-    lean_identity="""
-∀ {M n : ℕ} (w₀ w₁ w₂ w₃ : Fin M), w₀ ≠ w₁ → w₀ ≠ w₂ → w₀ ≠ w₃ →
-  w₁ ≠ w₂ → w₁ ≠ w₃ → w₂ ≠ w₃ →
-  (Programs.matsLaw M n).map (fun Ws =>
-    (((Programs.GenX.gaussianColumn Ws w₁, Programs.GenX.gaussianColumn Ws w₂),
-      Programs.blk Ws w₀), Programs.GenX.gaussianColumn Ws w₃)) =
-    (((Programs.stdPi n).prod (Programs.stdPi n)).prod (Limits.weightLaw n n)).prod
-      (Programs.stdPi n)
 """,
 )
 
@@ -601,14 +489,7 @@ ATTENTION_ADAM_NETWORK_LAW = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    NETWORK_UNUSED_INPUT_COLUMN,
-    NETWORK_UNUSED_INPUT_COLUMN_RUN,
     ADAM_NETWORK_UNUSED_INPUT_COLUMN_RUN,
-    NETWORK_INITIAL_WEIGHTS_JOINT_LAW,
-    NETWORK_PROGRAM_INITIAL_COLUMNS,
-    NETWORK_LAW_EVENT_TRANSPORT,
-    NETWORK_SGD_BAD_EVENT_MEASURABLE,
-    NETWORK_INITIAL_WEIGHTS_WITH_UNUSED_COLUMN,
     NETSOR_MLP_T_STEPS_NETWORK_LAW,
     ADAM_MLP_T_STEPS_NETWORK_LAW,
     NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,

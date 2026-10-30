@@ -465,7 +465,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        higher-order bound for degenerate first-order spreads, and a tight cross-matrix covariance model that preserves
        the shipped detector's power;
      - G6: split `frontend` / `solve` / `calculus`;
-     - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...);
+     - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...); across Adam
+       variants NormAdam/Consistent is ~71% like Programs/Adam/Consistent, NormAdam/Congr and AdamBatch/Congr copy
+       Programs/Adam/Congr, and CloseBase/CloseInd repeat: one consistency lemma parameterised by the event layout
+       would remove them;
      - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
      (UD5, `frontend.multiplier` along depth axes, stays under "Open, mHC" below.)
    - Generality (UD10): loss as a registry primitive. `validate` and `torch_model` assume cross-entropy over one class

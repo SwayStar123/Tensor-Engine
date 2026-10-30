@@ -13,7 +13,7 @@
   checked on two zoo models, recorded against their papers (`tests/references.py`).
 - **Tensor Programs Master Theorem items (2026-10-25/29, task 12).** Adam (ε > 0) and Muon (ε0 > 0, or τ*_w > 0, which
   at ε0 = 0 is proved only under the `muon_mlp_t_steps_pivots` / `muon_batch_pivots` hypotheses) limits need no pivot,
-  rank or input hypothesis: the executed program stays close to the moment-free frozen ideal program (`GenX.phiFrozen`,
+  rank or input hypothesis (ReLU excepted: `NonDegenerateG` and no-atom): the executed program stays close to the moment-free frozen ideal program (`GenX.phiFrozen`,
   `GenX.rows_close`) for the MLP, batches, NormAdam and multi-position attention; batch ReLU SGD is rank stable from
   `KinksOK` alone (`netsor_piecewise_rank_stable`; conditional: no Lean witness that `KinksOK` holds for any
   `BatchLimit.Cfg`).

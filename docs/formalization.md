@@ -789,8 +789,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
 - [ ] Open: products of two unbounded G-vars in NETSOR⊤+ without rank stability; TailUI (parked; L4 — stability below)
   for degree ≥ 2 tests of Adam's h2_t, δh2_t (round 4, `stable_degree`); the initial-weight law in network form is done
-  for every MLP program (`*_network_law`); batch ReLU SGD and B = 1 Muon transfer the output only (batch Muon trained
-  averages: `muon_batch_trained_averages`); almost-sure convergence; non-Gaussian weights.
+  for every MLP program (`*_network_law`); only B = 1 ReLU SGD transfers the output alone
+  (`netsor_relu_mlp_t_steps_network_law`; batch ReLU SGD, Muon and the rest state trained averages too); almost-sure convergence; non-Gaussian weights.
 - [x] Stage 4 (training), one-hidden-layer network, fixed input dimension d (`claims/programs.py` training_*): exact
   finite-n steps on the executed ops; one μP SGD step: output and feature change converge in probability to the TP4
   limit (Gaussian (Z^h, Z^h̄) with the input Gram, Z^v independent; also for any Gaussian law with that mean and
