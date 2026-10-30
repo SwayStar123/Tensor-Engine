@@ -13,6 +13,7 @@ from torch import nn
 from tensor_engine import Mono
 from tensor_engine.frontend import FrontendError, _check_graph, _exact_record, _symbolic_trace, trace
 from tensor_engine.graph import Count, Dim
+from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.rope import rotary
 
 TOKENS = lambda m: (torch.randn(2, 4, m.width),)  # noqa: E731
@@ -228,6 +229,31 @@ def test_addmm_with_flattened_tokens_is_a_linear_map():
 
     traced = trace(Conv1D, TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
     assert [op.kind for op in traced.graph.ops][:2] == ["linear", "bias"]
+
+
+def test_flattened_tokens_flattened_again_are_the_same_rows():
+    """Mixtral flattens the tokens for its MoE block, and its router flattens them again (a same-shape reshape)."""
+    def body(self, y):
+        b, t, d = y.shape
+        return self.proj(y.view(-1, d).reshape(-1, d)).view(b, t, d)
+    assert _kinds(_trace(body)) == ["linear", "linear", "linear"]
+
+
+def test_new_feature_axes_of_flattened_tokens_keep_their_token_storage():
+    """A map that adds a feature axis to flattened token rows (a group of matrices) is stored per (batch, position),
+    so its rows unflatten back to them."""
+    class Members(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.weight = nn.Parameter(torch.randn(2, width, width) / width ** 0.5)
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            b, t, d = x.shape
+            return self.out(grouped_linear(x.view(-1, d), self.weight).view(b, t, 2, d).sum(2))
+
+    assert _kinds(trace(Members, TOKENS, (8, 16), {"x": "BTF"}))[:1] == ["grouped"]
 
 
 class _Timestep(nn.Module):
@@ -589,6 +615,21 @@ def test_exact_record_computes_default_dtype_factories_in_float64():
 def test_softmax_over_flattened_tokens_rejects():
     with pytest.raises(FrontendError, match="flattened batch and position"):
         _trace(lambda self, y: y.view(-1, y.shape[-1]).softmax(0).view(y.shape))
+
+
+def test_softmax_over_the_features_of_flattened_tokens():
+    """A router's softmax over the scores of flattened token rows (stored per batch and position) is executed last."""
+    class Router(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.router = nn.Linear(width, 4, bias=False)
+            self.out = nn.Linear(4, 3, bias=False)
+
+        def forward(self, x):
+            return self.out(self.router(x.view(-1, x.shape[-1])).softmax(-1)).view(*x.shape[:-1], 3)
+
+    assert "feature_softmax" in _kinds(trace(Router, TOKENS, (8, 16), {"x": "BTF"}))
 
 
 def test_group_norm_input_passed_by_keyword():

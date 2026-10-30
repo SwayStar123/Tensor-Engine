@@ -104,20 +104,29 @@ def _llama(**rope_parameters) -> Callable[[int], nn.Module]:
 def _causal_lm(config_name: str, **options) -> Callable[[int], nn.Module]:
     def build(width: int) -> nn.Module:
         transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
-        config = getattr(transformers, config_name)(
-            vocab_size=32,
-            hidden_size=width,
-            intermediate_size=2 * width,
-            num_hidden_layers=1,
-            num_attention_heads=width // 4,
-            num_key_value_heads=width // 8,
-            head_dim=4,
-            max_position_embeddings=8,
-            attention_dropout=0.0,
+        config = getattr(transformers, config_name)(**{
+            "vocab_size": 32,
+            "hidden_size": width,
+            "intermediate_size": 2 * width,
+            "num_hidden_layers": 1,
+            "num_attention_heads": width // 4,
+            "num_key_value_heads": width // 8,
+            "head_dim": 4,
+            "max_position_embeddings": 8,
+            "attention_dropout": 0.0,
             **options,
-        )
+        })
         return _TokenOutput(transformers.AutoModelForCausalLM.from_config(config))
     return build
+
+
+def _batched_mm(build: Callable[[int], nn.Module]) -> Callable[[int], nn.Module]:
+    """``build`` with transformers' batched_mm experts dispatch (gathered member matrices) instead of grouped_mm."""
+    def batched(width: int) -> nn.Module:
+        model = build(width)
+        model.model.config._experts_implementation = "batched_mm"
+        return model
+    return batched
 
 
 class _Seq2SeqOutput(nn.Module):
@@ -283,8 +292,11 @@ MMDIT_INPUT = lambda _model: (torch.randn(2, 4, 8, 8), torch.randn(2, 3, 8), tor
                               torch.tensor([1.0, 2.0]))
 DIFFUSION_INPUT = lambda _model: (torch.randn(2, 3, 8, 8), torch.tensor(1))  # noqa: E731
 
+MIXTRAL = dict(num_local_experts=4, num_experts_per_tok=2, router_jitter_noise=0.0)
+QWEN3_MOE = dict(num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8)
+GROUPED_MM = ("tokens_per_expert: top-k dispatch from topk: histc of the member ids has no known semantics in the "
+              "index algebra")
 PADDING_MASK = f"attn_output: {runtime_mask_reason(['attention_mask'])}"
-ROUTER = "topk: operation topk does not handle non-token physical layout"
 
 LAYER_DROP = ("the forward branches on a random draw (e.g. LayerDrop: `if torch.rand([]) < p`); torch reports its "
               "condition computed by rand, lt: no single graph describes both outcomes, so no trace is made (trace "
@@ -314,12 +326,16 @@ CASES = (
     CorpusCase("hf_gemma", "transformers", _causal_lm("GemmaConfig"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_gemma3", "transformers", _causal_lm("Gemma3TextConfig", sliding_window=2), TOKEN_INPUT,
                {"tokens": "BT"}, None),
-    CorpusCase("hf_mixtral", "transformers",
-               _causal_lm("MixtralConfig", num_local_experts=4, num_experts_per_tok=2, router_jitter_noise=0.0),
-               TOKEN_INPUT, {"tokens": "BT"}, ROUTER),
-    CorpusCase("hf_qwen3_moe", "transformers",
-               _causal_lm("Qwen3MoeConfig", num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8),
-               TOKEN_INPUT, {"tokens": "BT"}, ROUTER),
+    CorpusCase("hf_mixtral", "transformers", _causal_lm("MixtralConfig", **MIXTRAL), TOKEN_INPUT, {"tokens": "BT"},
+               GROUPED_MM),
+    CorpusCase("hf_mixtral_batched_mm", "transformers",
+               _batched_mm(_causal_lm("MixtralConfig", num_hidden_layers=2, **MIXTRAL)), TOKEN_INPUT,
+               {"tokens": "BT"}, None),
+    CorpusCase("hf_qwen3_moe", "transformers", _causal_lm("Qwen3MoeConfig", **QWEN3_MOE), TOKEN_INPUT,
+               {"tokens": "BT"}, GROUPED_MM),
+    CorpusCase("hf_qwen3_moe_batched_mm", "transformers",
+               _batched_mm(_causal_lm("Qwen3MoeConfig", num_hidden_layers=2, **QWEN3_MOE)), TOKEN_INPUT,
+               {"tokens": "BT"}, None),
     CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"}, None),
     CorpusCase("hf_whisper", "transformers", _whisper(False), SPEECH_INPUT,
                {"features": "BCT", "decoder_tokens": "BT"}, None),

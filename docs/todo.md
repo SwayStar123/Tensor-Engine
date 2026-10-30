@@ -830,6 +830,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
        score rule and execution. Any attention mask (or `is_causal`) combined with MultiheadAttention appended
        key/value positions needs rectangular / padded mask semantics.
+       Top-k dispatch written with index ops (`topk_dispatch`): transformers' default grouped_mm dispatch (Mixtral,
+       Qwen3-MoE) rejects (its histogram segments and library grouped matmul have no known semantics on slot rows, and
+       the graph check could not run it: no float64 grouped_mm, no double backward; `batched_mm` traces); per-member
+       biases, experts stored (members, in, out), weights gathered from unbiased scores under a biased selection,
+       capacity masks and eps-guarded normalisation reject; transformers' eager per-expert loop does not export (a
+       data-dependent size).
     4. **Rules as data, per-parameter exposure and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
        check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute

@@ -249,8 +249,13 @@ class Value:
     def __post_init__(self):
         if self.storage_axes is None and self.tensor is not None:
             self.storage_axes = (tuple(self.physical_axes) if self.physical_axes is not None else
-                                 tuple(axis.role for role in ("batch", "pos", "feat")
-                                       for axis in self.axes if axis.role == role))
+                                 tuple(role for kind in ("batch", "pos", "feat")
+                                       for role in self.part_roles() if role == kind))
+
+    def part_roles(self) -> tuple[str, ...]:
+        """The axes' roles, a flattened axis's as its parts' (how it is stored)."""
+        return tuple(part.role for axis in self.axes
+                     for part in ([p for p, _ in axis.merged] if axis.merged else [axis]))
 
 
 @dataclass(frozen=True)
@@ -741,8 +746,11 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                 if any(type(amount) is bool for amount in amounts):
                     raise FrontendError(f"{node.name}: F.pad requires integer padding")
     records, exact_records = [], []
+    from .topk_dispatch import canonical_routes
     for gm, inputs in zip(gms, examples):
         record = _record(gm, inputs)
+        if canonical_routes(gm, record):
+            record = _record(gm, inputs)
         if _canonical_rms_norms(gm, record):
             record = _record(gm, inputs)
         records.append(record)
@@ -1085,8 +1093,11 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
         torch.cuda.set_rng_state(state, device)
     # the gradient check differentiates this output twice; the fused SDPA kernels have no double backward on some
     # torch versions, and the math kernel computes the same function
-    with sdpa_kernel(SDPBackend.MATH), _FloatDtype():
-        output = model(*inputs)
+    try:
+        with sdpa_kernel(SDPBackend.MATH), _FloatDtype():
+            output = model(*inputs)
+    except RuntimeError as exc:
+        raise FrontendError(f"graph check could not run the module in float64: {exc}") from exc
     module_outputs = list(output) if isinstance(output, (tuple, list)) else [output]
     return module_outputs, engine_outputs
 
@@ -1117,8 +1128,11 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
             parameter.grad = None
         engine.zero_grad(set_to_none=True)
         trainable = [parameter for parameter in parameters.values() if parameter.requires_grad]
-        gradients = torch.autograd.grad((module_output.to(dtype) * projection).sum(), trainable,
-                                        retain_graph=True, create_graph=True, allow_unused=True) if trainable and module_output.requires_grad else []
+        try:        # differentiable gradients: the roundoff bound differentiates them by the projection
+            gradients = torch.autograd.grad((module_output.to(dtype) * projection).sum(), trainable,
+                                            retain_graph=True, create_graph=True, allow_unused=True) if trainable and module_output.requires_grad else []
+        except RuntimeError as exc:
+            raise FrontendError(f"graph check could not differentiate the module's gradients: {exc}") from exc
         module_gradients = dict(zip((id(parameter) for parameter in trainable), gradients))
         differentiable = [value for value in inputs if isinstance(value, torch.Tensor) and value.requires_grad]
         module_inputs = torch.autograd.grad((module_output.to(dtype) * projection).sum(), differentiable,
@@ -4697,7 +4711,9 @@ class _Builder:
 
     def feature_softmax(self, n, x: Value, dim: int) -> Value:
         """A softmax over feature axis ``dim`` (`Graph.feature_softmax`), which must be executed last."""
-        if self.executed_axes(n, x)[dim] != len(x.axes) - 1:
+        in_order = x.physical_axes is None and x.part_roles() == x.storage_axes     # e.g. flattened token rows
+        last = dim % len(x.axes) == len(x.axes) - 1 if in_order else self.executed_axes(n, x)[dim] == len(x.axes) - 1
+        if not last:
             raise FrontendError(f"{n.name}: softmax over a feature axis that is not executed last is not supported")
         try:
             return replace(x, tensor=self.g.feature_softmax(x.tensor, x.axes[dim].dim, n.name))
@@ -5103,6 +5119,9 @@ class _Builder:
         axis. So splitting heads keeps features, token merge (2x2 positions folded with the
         channels) gives features, and token split (features unfolded next to positions) gives
         positions again."""
+        if self.shapes(n) == self.shapes(n.args[0]) and x.physical_axes is None \
+                and x.part_roles() == x.storage_axes:
+            return x                            # the identity, e.g. flattened token rows flattened again
         shape_args = n.args[1:]
         if len(shape_args) == 1 and isinstance(shape_args[0], fx.Node) and shape_args[0].target is torch.Size:
             shape_args = shape_args[0].args     # a torch.Size built from sizes, e.g. x.size()[:-1] + (n,)
