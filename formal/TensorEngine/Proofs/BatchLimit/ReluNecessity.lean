@@ -1,6 +1,6 @@
 /- A zero input makes the syntactic `KinksOK` of the relu batch program fail: its first layer is identically 0, so the
    step relu'(h1) of a later sub-step has an atom of mass 1. This is about the proof device only: the atom sits under
-   the coefficient wt(b) ⟨x_b, x_s⟩ = 0 in h1_s, and the executed and limit quantities are exactly 0 there. -/
+   the coefficient wt(b) ⟨x_b, x_s⟩ = 0 in h1_s; the limit is expected to hold there (not proved). -/
 import TensorEngine.Proofs.BatchLimit.Idx
 import TensorEngine.Proofs.BatchLimit.ReluEval
 
@@ -29,7 +29,7 @@ lemma eval_h1E_zero_input {a b : ℕ} (hb : c.cut b = 0) (h0 : ∀ j : Fin c.d, 
 
 /-- **A zero training or evaluation input makes `KinksOK` false.** With T ≥ 1 and X b = 0, the step node relu'(h1_b)
     of the instruction relu(h1_P) has an atom of mass 1. So a nonzero-input hypothesis is necessary for `KinksOK`
-    (a proof-device condition), not for the limit itself. -/
+    (a proof-device condition); whether the limit needs it is not decided here. -/
 theorem not_kinksOK_of_zero_input (hT : 0 < c.T) {b : ℕ} (hb : b < c.P) (h0 : ∀ j : Fin c.d, c.X b j = 0) :
     ¬ KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K := by
   intro hKO
@@ -43,7 +43,7 @@ theorem not_kinksOK_of_zero_input (hT : 0 < c.T) {b : ℕ} (hb : b < c.P) (h0 : 
   have hex : c.ex b = b := Nat.mod_eq_of_lt hb
   have hN := hKO.1 (c.fIdx c.P) (c.fIdx_lt_K hnb)
   have h1 : c.o ≤ c.fIdx c.P ∧ c.posOf (c.fIdx c.P) = c.N := ⟨c.o_le_fIdx _, c.posOf_fIdx _⟩
-  simp only [tPhiE, if_pos h1, c.stepOf_fIdx] at hN
+  simp only [tPhiE, ite_eq_left h1, c.stepOf_fIdx] at hN
   have hN' := hN 0
   rw [h1E] at hN'
   have hb' : b < c.cut c.P := by omega

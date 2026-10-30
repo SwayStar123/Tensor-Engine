@@ -52,11 +52,6 @@ lemma outIdx_stepOf {k : ℕ} (hok : c.o ≤ k) (h : c.posOf k = c.N + 1) : k = 
   unfold outIdx
   omega
 
-lemma fIdx_stepOf {k : ℕ} (hok : c.o ≤ k) (h : c.posOf k = c.N) : k = c.fIdx (c.stepOf k) := by
-  have := c.decode hok
-  unfold fIdx
-  omega
-
 lemma bIdx_stepOf {k : ℕ} (hok : c.o ≤ k) (h : c.posOf k = 2 * c.N + 2) : k = c.bIdx (c.stepOf k) := by
   have := c.decode hok
   unfold bIdx
@@ -71,8 +66,6 @@ lemma N_lt_nb : c.N < c.nb := by
   have := c.P_pos
   unfold nb
   omega
-
-lemma N_pos_of_lt {r : ℕ} (h : r < c.N) : 0 < c.N := by omega
 
 lemma T_pos_of_N_pos (h : 0 < c.N) : 0 < c.T := by
   rcases Nat.eq_zero_or_pos c.T with h0 | h0
@@ -126,10 +119,10 @@ theorem kinksOK_of_atoms
       refine nk_reluE (nk_h1E_of _ fun r hr => ?_)
       have hrs : r < c.stepOf a := c.lt_of_cut hr
       exact A1 (hrs.trans hs) (((c.bS_le_bS ((c.cut_le r).trans hrs.le)).trans hbS))
-        (N_pos_of_lt (c.rlt_N hr hs))
+        (Nat.zero_lt_of_lt (c.rlt_N hr hs))
     · have hs := stepOf_lt_nb ha h2.1
       have hdec := bIdx_stepOf h2.1 h2.2.1
-      have hN := N_pos_of_lt h2.2.2.1
+      have hN := Nat.zero_lt_of_lt h2.2.2.1
       have hbr : ∀ r ≤ c.stepOf a, c.fIdx r < a := fun r hr =>
         (c.fIdx_le_fIdx hr).trans_lt (lt_of_lt_of_eq (c.fIdx_lt_bIdx _) hdec.symm)
       exact nk_d2E_of _ (fun r hr => A2 ((c.lt_of_cut hr).trans hs) (hbr r (c.lt_of_cut hr).le) hN)
@@ -139,7 +132,7 @@ theorem kinksOK_of_atoms
     split_ifs with h1 h2 h3
     · have hs := stepOf_le_nb hb
       have hbS := bS_stepOf_le h1.1
-      have hN := N_pos_of_lt h1.2.1
+      have hN := Nat.zero_lt_of_lt h1.2.1
       have hps : c.posOf b < c.stepOf b := c.lt_of_cut h1.2.2
       refine nk_mul2E (nk_reluE (nk_h1E_of _ fun r hr => ?_)) (nk_reluE (nk_h1E_of _ fun r hr => ?_))
       · have hrp : r < c.posOf b := c.lt_of_cut hr
@@ -151,7 +144,7 @@ theorem kinksOK_of_atoms
       have h0 : ∀ r < c.cut (c.stepOf b), stdPi b {ξ | (c.h2E b r).eval (c.lpt b ξ) = 0} = 0 := fun r hr =>
         A2 ((c.lt_of_cut hr).trans hs)
           (((c.fIdx_lt_fIdx (c.lt_of_cut hr)).trans (c.fIdx_lt_outIdx _)).trans_eq hdec.symm)
-          (N_pos_of_lt (c.rlt_N hr hs))
+          (Nat.zero_lt_of_lt (c.rlt_N hr hs))
       exact nk_mul2E (nk_vE_of _ h0) (nk_reluE (nk_h2E_of _ h0))
     · have hs := stepOf_lt_nb_of_pos hb h3.1 (by omega)
       have hN : 0 < c.N := by omega
@@ -201,7 +194,7 @@ theorem fresh_of_nonDegenerate (hND : GenX.NonDegenerateG c.tMat c.tTr (fun _ =>
   · refine Finset.sum_eq_zero fun j hj => ?_
     have hjq : j ≤ c.fIdx q := Nat.lt_succ_iff.1 (Finset.mem_range.1 hj)
     have : j ≠ c.fIdx s := (hjq.trans_lt (c.fIdx_lt_fIdx (c.lt_of_cut hq))).ne
-    simp only [if_neg this, mul_zero]
+    simp only [ite_eq_right this, mul_zero]
   · simpa [Finset.mem_range] using hpivF s hs
   · intro _ s hP hs S hS hg
     classical

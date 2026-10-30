@@ -18,9 +18,6 @@ namespace Cfg
 
 variable {c : Cfg}
 
-local notation "ZE" => zG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE)
-local notation "SE" => stG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE)
-local notation "θE" => thetaStarG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (pwFun c.tPsiE) c.K
 
 /-! ### Cholesky entries -/
 
@@ -44,25 +41,25 @@ include hl
 
 /-- The inverse pivot of a use j that is used again by k < K. -/
 lemma pg_star_inv_later {a j k : ℕ} (hja : j < a) (hjk : j < k) (hkK : k < c.K) (hm : c.tMat k = c.tMat j) :
-    pg (θE a) 3 j j = (cholRec (cls c.tMat c.tTr) (GenX.gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a (θE a)) j j)⁻¹ := by
+    pg (c.thE a) 3 j j = (cholRec (cls c.tMat c.tTr) (GenX.gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a (c.thE a)) j j)⁻¹ := by
   rw [pg_thetaStarGM_stage c.tMat c.tTr (fun _ => 1) _ _ (Nat.succ_le_of_lt hja) 3 (Nat.lt_succ_self j)
     (Nat.lt_succ_self j)]
-  show pg (growP (θE j) _) 3 j j = _
+  show pg (growP (c.thE j) _) 3 j j = _
   rw [GenX.pg_growP_new _ _ 3 (Nat.lt_succ_self j)]
   show (if j = j ∧ usedLater c.tMat c.K j then
-    (cholRec (cls c.tMat c.tTr) (GenX.gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) j (θE j)) j j)⁻¹ else 0) = _
-  rw [if_pos ⟨rfl, ⟨k, Finset.mem_Ioo.2 ⟨hjk, hkK⟩, hm⟩⟩]
+    (cholRec (cls c.tMat c.tTr) (GenX.gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) j (c.thE j)) j j)⁻¹ else 0) = _
+  rw [ite_eq_left ⟨rfl, ⟨k, Finset.mem_Ioo.2 ⟨hjk, hkK⟩, hm⟩⟩]
   congr 1
   exact cholRec_congr (cls c.tMat c.tTr) j
     (fun p q hp hq => (gramPW_stage c.tMat c.tTr (fun _ => 1) (tPhiE_wf hl) hja.le hp hq).symm) j
 
 /-- Either the inverse pivot of an earlier use j of the class of k inverts its pivot, or k has no component on j. -/
 lemma inv_or_zero {a j k : ℕ} (hka : k < a) (hjk : j < k) (hkK : k < c.K) (hm : c.tMat k = c.tMat j) :
-    pg (θE a) 3 j j * pg (θE a) 0 j j = 1 ∨ pg (θE a) 0 k j = 0 := by
+    pg (c.thE a) 3 j j * pg (c.thE a) 0 j j = 1 ∨ pg (c.thE a) 0 k j = 0 := by
   have hja : j < a := hjk.trans hka
-  have hjj : pg (θE a) 0 j j = cholRec (cls c.tMat c.tTr) (GenX.gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a (θE a)) j j :=
+  have hjj : pg (c.thE a) 0 j j = cholRec (cls c.tMat c.tTr) (GenX.gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a (c.thE a)) j j :=
     pg_star_chol_pw c.tMat c.tTr (fun _ => 1) (tPhiE_wf hl) hja le_rfl
-  by_cases hz : cholRec (cls c.tMat c.tTr) (GenX.gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a (θE a)) j j = 0
+  by_cases hz : cholRec (cls c.tMat c.tTr) (GenX.gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a (c.thE a)) j j = 0
   · right
     rw [pg_star_chol_pw c.tMat c.tTr (fun _ => 1) (tPhiE_wf hl) hka hjk.le]
     exact cholRec_eq_zero_of_diag _ _ hjk hz
@@ -74,28 +71,6 @@ end Params
 
 /-! ### Forward directions -/
 
-lemma cls_fIdx (q r : ℕ) : cls c.tMat c.tTr (c.fIdx q) = cls c.tMat c.tTr (c.fIdx r) :=
-  (GenX.cls_eq_iff _ _).2 ⟨by rw [c.tMat_fIdx, c.tMat_fIdx], by rw [c.tTr_fIdx, c.tTr_fIdx]⟩
-
-lemma cls_bIdx {q r : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B) (hr : r < c.N) (hrB : c.ex r < c.B) :
-    cls c.tMat c.tTr (c.bIdx q) = cls c.tMat c.tTr (c.bIdx r) :=
-  (GenX.cls_eq_iff _ _).2 ⟨by rw [c.tMat_bIdx hq hqB, c.tMat_bIdx hr hrB], by rw [c.tTr_bIdx hq hqB, c.tTr_bIdx hr hrB]⟩
-
-/-- The columns of U and the readout weights have classes of their own. -/
-lemma cls_ne_of_lt_o {j : ℕ} (hj : j < c.o) {t : ℕ} (ht : c.o ≤ t) :
-    cls c.tMat c.tTr j ≠ cls c.tMat c.tTr t := fun h => by
-  have h1 := congrArg Fin.val ((GenX.cls_eq_iff _ _).1 h).1
-  rw [c.tMat_val_of_lt hj] at h1
-  have hK : c.o < c.K := by
-    have := Nat.mul_pos c.bsz_pos (show 0 < c.nb from by unfold nb; have := c.P_pos; omega)
-    unfold K
-    omega
-  unfold tMat at h1
-  split_ifs at h1 with hW
-  · simp at h1
-  · simp only at h1
-    omega
-
 /-- The part of a direction w (in the Cholesky coordinates) on the forward uses of W. -/
 def fwdDir (c : Cfg) (w : ℕ → ℝ) (a : ℕ) : Fin a → ℝ :=
   fun j => if cls c.tMat c.tTr j = cls c.tMat c.tTr (c.fIdx 0) then w j else 0
@@ -105,34 +80,34 @@ lemma fwdDir_cls {w : ℕ → ℝ} {a : ℕ} {j : Fin a} (h : fwdDir c w a j ≠
   unfold fwdDir at h
   by_cases hc : cls c.tMat c.tTr j = cls c.tMat c.tTr (c.fIdx 0)
   · exact hc.trans (c.cls_fIdx 0 q)
-  · rw [if_neg hc] at h
+  · rw [ite_eq_right hc] at h
     exact absurd rfl h
 
 lemma fwdDir_of_lt_o {w : ℕ → ℝ} {a j : ℕ} (hj : j < c.o) (ha : j < a) : fwdDir c w a ⟨j, ha⟩ = 0 := by
   unfold fwdDir
-  rw [if_neg (c.cls_ne_of_lt_o hj (c.o_le_fIdx 0))]
+  rw [ite_eq_right (c.cls_ne_of_lt_o hj (c.o_le_fIdx 0))]
 
 /-- The change of a forward G-var along a forward direction is its Cholesky row applied to the direction. -/
 lemma fwdDir_sum (hact : c.act = Ops.relu) (hdact : c.dact = heav) {a q : ℕ} (w : ℕ → ℝ) (hq : c.fIdx q < a) :
-    (∑ j : Fin a, if (j : ℕ) ≤ c.fIdx q then pg (θE a) 0 (c.fIdx q) j * fwdDir c w a j else 0)
+    (∑ j : Fin a, if (j : ℕ) ≤ c.fIdx q then pg (c.thE a) 0 (c.fIdx q) j * fwdDir c w a j else 0)
       = ∑ j ∈ Finset.range (c.fIdx q + 1), c.cholL (c.fIdx q) j * w j := by
   simp only [fwdDir]
-  rw [Fin.sum_univ_eq_sum_range (fun j => if j ≤ c.fIdx q then pg (θE a) 0 (c.fIdx q) j *
+  rw [Fin.sum_univ_eq_sum_range (fun j => if j ≤ c.fIdx q then pg (c.thE a) 0 (c.fIdx q) j *
     (if cls c.tMat c.tTr j = cls c.tMat c.tTr (c.fIdx 0) then w j else 0) else 0) a]
   rw [← Finset.sum_subset (Finset.range_subset_range.2 (Nat.succ_le_of_lt hq))]
   · refine Finset.sum_congr rfl fun j hj => ?_
     have hjk : j ≤ c.fIdx q := Nat.lt_succ_iff.1 (Finset.mem_range.1 hj)
-    rw [if_pos hjk, pg_star_cholL hact hdact hq hjk]
+    rw [ite_eq_left hjk, pg_star_cholL hact hdact hq hjk]
     by_cases hc : cls c.tMat c.tTr j = cls c.tMat c.tTr (c.fIdx 0)
-    · rw [if_pos hc]
-    · rw [if_neg hc]
+    · rw [ite_eq_left hc]
+    · rw [ite_eq_right hc]
       rcases hjk.lt_or_eq with h | h
       · rw [c.cholL_eq_zero_of_cls h (fun h' => hc (h'.trans (c.cls_fIdx q 0))), zero_mul, zero_mul]
       · exact absurd (h ▸ c.cls_fIdx q 0) hc
   · intro j _ hj
-    rw [if_neg (fun h => hj (Finset.mem_range.2 (Nat.lt_succ_of_le h)))]
+    rw [ite_eq_right (fun h => hj (Finset.mem_range.2 (Nat.lt_succ_of_le h)))]
 
-/-! ### Classes of the uses of W -/
+/-! ### Order of the indices -/
 
 lemma fIdx_le_fIdx {q r : ℕ} (h : q ≤ r) : c.fIdx q ≤ c.fIdx r := by
   rcases h.lt_or_eq with h | rfl
@@ -156,30 +131,6 @@ lemma lt_of_bIdx_lt_bIdx {q' q : ℕ} (h : c.bIdx q' < c.bIdx q) : q' < q := by
     omega
   · exact lt_irrefl _ h
 
-/-- The instructions of the class opposite to a forward use of W are transposed uses of batch sub-steps. -/
-lemma bwd_of_opp_fwd {t r : ℕ} (hc : cls c.tMat c.tTr t = oppClass c.tMat c.tTr (c.fIdx r)) :
-    ∃ q, t = c.bIdx q ∧ q < c.N ∧ c.ex q < c.B := by
-  obtain ⟨hm, htr⟩ := (GenX.cls_eq_opp_iff _ _).1 hc
-  rw [c.tMat_fIdx] at hm
-  rw [c.tTr_fIdx] at htr
-  exact c.bwd_of hm (Bool.eq_true_of_not_eq_false htr)
-
-/-- The instructions of the class of a transposed use of W are transposed uses of batch sub-steps. -/
-lemma bwd_of_cls_bwd {t q : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B)
-    (hc : cls c.tMat c.tTr t = cls c.tMat c.tTr (c.bIdx q)) : ∃ q', t = c.bIdx q' ∧ q' < c.N ∧ c.ex q' < c.B := by
-  obtain ⟨hm, htr⟩ := (GenX.cls_eq_iff _ _).1 hc
-  rw [c.tMat_bIdx hq hqB] at hm
-  rw [c.tTr_bIdx hq hqB] at htr
-  exact c.bwd_of hm htr
-
-/-- The instructions of the class opposite to a transposed use of W are forward uses of W. -/
-lemma fwd_of_opp_bwd {t q : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B)
-    (hc : cls c.tMat c.tTr t = oppClass c.tMat c.tTr (c.bIdx q)) : ∃ r, t = c.fIdx r := by
-  obtain ⟨hm, htr⟩ := (GenX.cls_eq_opp_iff _ _).1 hc
-  rw [c.tMat_bIdx hq hqB] at hm
-  rw [c.tTr_bIdx hq hqB] at htr
-  exact c.fwd_of hm (by simpa using htr)
-
 section Batch
 
 variable (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b))
@@ -192,8 +143,8 @@ include hact hdact hl in
 lemma batch_invariant {s a : ℕ} (hs : s < c.nb) (ha : c.fIdx s < a) (w : ℕ → ℝ)
     (hw : ∀ q < c.cut s, c.ex q < c.B → ∑ j ∈ Finset.range (c.fIdx q + 1), c.cholL (c.fIdx q) j * w j = 0)
     (ξ : Fin a → ℝ) (x : ℝ) : ∀ q < c.cut s, c.ex q < c.B →
-      eg (ZE a (θE a) (ξ + x • fwdDir c w a)) (c.fIdx q) = eg (ZE a (θE a) ξ) (c.fIdx q) ∧
-      sg (SE a (θE a) (ξ + x • fwdDir c w a)) 1 (c.bIdx q) = sg (SE a (θE a) ξ) 1 (c.bIdx q) := by
+      eg (c.zE a (ξ + x • fwdDir c w a)) (c.fIdx q) = eg (c.zE a ξ) (c.fIdx q) ∧
+      sg (c.sE a (ξ + x • fwdDir c w a)) 1 (c.bIdx q) = sg (c.sE a ξ) 1 (c.bIdx q) := by
   intro q
   induction q using Nat.strong_induction_on with
   | _ q ih =>
@@ -203,15 +154,16 @@ lemma batch_invariant {s a : ℕ} (hs : s < c.nb) (ha : c.fIdx s < a) (w : ℕ �
   have hqa : c.fIdx q < a := (c.fIdx_lt_fIdx hqs').trans ha
   have hba : c.bIdx q < a :=
     ((c.bIdx_lt_bS (Nat.lt_succ_self q)).trans_le (c.bS_le_bS hqs')).trans_le ((c.bS_le_fIdx s).trans ha.le)
-  have ih' : ∀ q' < q, c.ex q' < c.B → eg (ZE a (θE a) (ξ + x • fwdDir c w a)) (c.fIdx q')
-      = eg (ZE a (θE a) ξ) (c.fIdx q') ∧ sg (SE a (θE a) (ξ + x • fwdDir c w a)) 1 (c.bIdx q')
-      = sg (SE a (θE a) ξ) 1 (c.bIdx q') := fun q' h hB => ih q' h (h.trans hqs) hB
-  have hsum : (∑ j : Fin a, if j ≤ (⟨c.fIdx q, hqa⟩ : Fin a) then pg (θE a) 0 ((⟨c.fIdx q, hqa⟩ : Fin a) : ℕ) j
+  have ih' : ∀ q' < q, c.ex q' < c.B → eg (c.zE a (ξ + x • fwdDir c w a)) (c.fIdx q')
+      = eg (c.zE a ξ) (c.fIdx q') ∧ sg (c.sE a (ξ + x • fwdDir c w a)) 1 (c.bIdx q')
+      = sg (c.sE a ξ) 1 (c.bIdx q') := fun q' h hB => ih q' h (h.trans hqs) hB
+  have hsum : (∑ j : Fin a, if j ≤ (⟨c.fIdx q, hqa⟩ : Fin a) then pg (c.thE a) 0 ((⟨c.fIdx q, hqa⟩ : Fin a) : ℕ) j
       * fwdDir c w a j else 0) = ∑ j ∈ Finset.range (c.fIdx q + 1), c.cholL (c.fIdx q) j * w j :=
     c.fwdDir_sum hact hdact w hqa
-  have hZ : eg (ZE a (θE a) (ξ + x • fwdDir c w a)) (c.fIdx q) = eg (ZE a (θE a) ξ) (c.fIdx q) := by
-    rw [eg_apply _ hqa, eg_apply _ hqa,
-      zG_add_dir c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (θE a) (fun s t => pg_thetaStarG_one c.tMat c.tTr (fun _ => 1) _ _ a s t) ξ
+  have hZ : eg (c.zE a (ξ + x • fwdDir c w a)) (c.fIdx q) = eg (c.zE a ξ) (c.fIdx q) := by
+    rw [eg_apply _ hqa, eg_apply _ hqa]
+    unfold zE
+    rw [zG_add_dir c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (c.thE a) (fun s t => pg_thetaStarG_one c.tMat c.tTr (fun _ => 1) _ _ a s t) ξ
         (fwdDir c w a) x ⟨c.fIdx q, hqa⟩ (fun j hj => c.fwdDir_cls hj q)
         (fun j hjk hjc => inv_or_zero hl hqa hjk (c.fIdx_lt_K (hqs'.trans hs))
           ((GenX.cls_eq_iff _ _).1 hjc).1.symm)
@@ -223,14 +175,14 @@ lemma batch_invariant {s a : ℕ} (hs : s < c.nb) (ha : c.fIdx s < a) (w : ℕ �
           exact (ih' q' hq'q hq'B).2) hne),
       hsum, hw q hqs hqB, mul_zero, add_zero]
   refine ⟨hZ, ?_⟩
-  rw [sg_dir_rec c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) hba (θE a),
-    sg_dir_rec c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) hba (θE a)]
-  have hinp : inpM (fun _ => 1) (pwFun c.tPhiE) (θE a) a (c.bIdx q) (ZE a (θE a) (ξ + x • fwdDir c w a))
-      = inpM (fun _ => 1) (pwFun c.tPhiE) (θE a) a (c.bIdx q) (ZE a (θE a) ξ) := by
+  rw [sg_dir_rec c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) hba (c.thE a),
+    sg_dir_rec c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) hba (c.thE a)]
+  have hinp : inpM (fun _ => 1) (pwFun c.tPhiE) (c.thE a) a (c.bIdx q) (c.zE a (ξ + x • fwdDir c w a))
+      = inpM (fun _ => 1) (pwFun c.tPhiE) (c.thE a) a (c.bIdx q) (c.zE a ξ) := by
     have key : ∀ m u : Fin (c.bIdx q) → ℝ, pwFun c.tPhiE (c.bIdx q) m u = c.d2F (eg u) (eg m) q :=
       fun m u => by rw [pwFun_tPhiE hact hdact, c.tPhi_bIdx hqN hqB]
     unfold inpM
-    rw [dif_pos hba.le, dif_pos hba.le, key, key]
+    rw [dite_eq_left hba.le, dite_eq_left hba.le, key, key]
     refine congrArg (fun y => 1 * y) ?_
     have hda : c.d < a := (c.d_lt_bIdx q).trans hba
     refine (c.h2F_congr_batch _ _ _ ?_ q hqB fun p hp hpB => ?_).2.2
@@ -262,8 +214,8 @@ variable (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.d
 
 include hact hdact in
 lemma cholL_eq_pw (i j : ℕ) : c.cholL i j = cholRec (cls c.tMat c.tTr)
-    (GenX.gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) i (θE i)) i j := by
-  unfold cholL GenX.cholK
+    (GenX.gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) i (c.thE i)) i j := by
+  unfold cholL GenX.cholK thE
   rw [pwFun_tPhiE hact hdact, pwFun_tPsiE hact hdact]
 
 /-- In the first step h1 is linear in the first layer columns. -/
@@ -283,21 +235,21 @@ lemma fwd_step0 {s : ℕ} (hs : s < c.P) (hX : ∃ j : Fin c.d, c.X (c.ex s) j �
     fun m u => by rw [pwFun_tPhiE hact hdact, c.tPhi_fIdx, hact]
   have hdk : c.d < c.fIdx s := c.d_lt_fIdx s
   generalize hk : c.fIdx s = k at key hdk ⊢
-  set Γ := GenX.gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) k (θE k) with hΓdef
+  set Γ := GenX.gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) k (c.thE k) with hΓdef
   let lin : (Fin k → ℝ) → ℝ := fun ξ => ∑ j : Fin c.d, c.X (c.ex s) j * ξ ⟨j, j.isLt.trans hdk⟩
-  have hinp : ∀ ξ : Fin k → ℝ, inpM (fun _ => 1) (pwFun c.tPhiE) (θE k) k k (ZE k (θE k) ξ) = Ops.relu (lin ξ) := by
+  have hinp : ∀ ξ : Fin k → ℝ, inpM (fun _ => 1) (pwFun c.tPhiE) (c.thE k) k k (c.zE k ξ) = Ops.relu (lin ξ) := by
     intro ξ
     unfold inpM
-    rw [dif_pos le_rfl, key, h1F_first hs]
+    rw [dite_eq_left le_rfl, key, h1F_first hs]
     simp only [one_mul]
     congr 1
     refine Finset.sum_congr rfl fun j _ => ?_
     have hjk : (j : ℕ) < k := j.isLt.trans hdk
     rw [eg_castLE le_rfl _ hjk, eg_apply _ hjk, zE_col (c := c) (Nat.le_of_lt j.isLt) hjk]
   have hpos : 0 < Γ k k := by
-    have hint := (pb_inp_zG c.tMat c.tTr (fun _ => 1) (tPhiE_wf hl) (θE k) k).integrable_mul
-      (pb_inp_zG c.tMat c.tTr (fun _ => 1) (tPhiE_wf hl) (θE k) k)
-    have hlinc : Continuous lin := continuous_finset_sum _ fun j _ => continuous_const.mul (continuous_apply _)
+    have hint := (pb_inp_zG c.tMat c.tTr (fun _ => 1) (tPhiE_wf hl) (c.thE k) k).integrable_mul
+      (pb_inp_zG c.tMat c.tTr (fun _ => 1) (tPhiE_wf hl) (c.thE k) k)
+    have hlinc : Continuous lin := continuous_finsetSum _ fun j _ => continuous_const.mul (continuous_apply _)
     have hcont : Continuous fun ξ : Fin k → ℝ => Ops.relu (lin ξ) * Ops.relu (lin ξ) := by
       simp only [Ops.relu_real]
       exact (hlinc.max continuous_const).mul (hlinc.max continuous_const)
@@ -333,24 +285,24 @@ variable (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.d
 
 include hact hdact in
 lemma eval_h1E_lpt (a r : ℕ) (ξ : Fin a → ℝ) :
-    (c.h1E a r).eval (c.lpt a ξ) = c.h1F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) r := by
+    (c.h1E a r).eval (c.lpt a ξ) = c.h1F (eg (c.zE a ξ)) (eg (c.mst a)) r := by
   unfold lpt
   rw [limPt_eq, eval_h1E hact hdact]
 
 include hact hdact in
 lemma eval_h2E_lpt (a r : ℕ) (ξ : Fin a → ℝ) :
-    (c.h2E a r).eval (c.lpt a ξ) = c.h2F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) r := by
+    (c.h2E a r).eval (c.lpt a ξ) = c.h2F (eg (c.zE a ξ)) (eg (c.mst a)) r := by
   unfold lpt
   rw [limPt_eq, eval_h2E hact hdact]
 
 include hact hdact hl in
-lemma measurable_h1_lpt (a r : ℕ) : Measurable fun ξ : Fin a → ℝ => c.h1F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) r := by
+lemma measurable_h1_lpt (a r : ℕ) : Measurable fun ξ : Fin a → ℝ => c.h1F (eg (c.zE a ξ)) (eg (c.mst a)) r := by
   have h := measurable_eval_limPt (mat := c.tMat) (tr := c.tTr) (σ := fun _ => 1) (tPhiE_wf hl) (eψ := c.tPsiE)
     (K := c.K) (c.h1E a r) (wf_h1E a r)
   simpa only [← eval_h1E_lpt hact hdact] using h
 
 include hact hdact hl in
-lemma measurable_h2_lpt (a r : ℕ) : Measurable fun ξ : Fin a → ℝ => c.h2F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) r := by
+lemma measurable_h2_lpt (a r : ℕ) : Measurable fun ξ : Fin a → ℝ => c.h2F (eg (c.zE a ξ)) (eg (c.mst a)) r := by
   have h := measurable_eval_limPt (mat := c.tMat) (tr := c.tTr) (σ := fun _ => 1) (tPhiE_wf hl) (eψ := c.tPsiE)
     (K := c.K) (c.h2E a r) (wf_h2E a hl r)
   simpa only [← eval_h2E_lpt hact hdact] using h
@@ -378,25 +330,26 @@ include hact hdact hl in
     h2_s is affine with a nonzero slope while the batch quantities of the earlier steps do not move. -/
 lemma null_h2 (hX : ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) (hF : c.FwdFresh) {a s : ℕ} (hs : s < c.nb)
     (ha : c.fIdx s < a) :
-    stdPi a {ξ | c.h2F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) s = 0} = 0 := by
+    stdPi a {ξ | c.h2F (eg (c.zE a ξ)) (eg (c.mst a)) s = 0} = 0 := by
   obtain ⟨w, hw, hA⟩ := fwd_dir hact hdact hl hX hF hs
   set A := ∑ j ∈ Finset.range (c.fIdx s + 1), c.cholL (c.fIdx s) j * w j with hAdef
   have hw'ne : fwdDir c w a ≠ 0 := fun h0 => hA (by
     rw [hAdef, ← c.fwdDir_sum hact hdact w ha]
     simp [h0])
-  have hd : ∀ ξ : Fin a → ℝ, ∀ x : ℝ, eg (ZE a (θE a) (ξ + x • fwdDir c w a)) c.d = eg (ZE a (θE a) ξ) c.d := by
+  have hd : ∀ ξ : Fin a → ℝ, ∀ x : ℝ, eg (c.zE a (ξ + x • fwdDir c w a)) c.d = eg (c.zE a ξ) c.d := by
     intro ξ x
     have hda : c.d < a := (c.d_lt_fIdx s).trans ha
     rw [eg_apply _ hda, eg_apply _ hda, zE_col (c := c) le_rfl hda, zE_col (c := c) le_rfl hda, Pi.add_apply,
       Pi.smul_apply, c.fwdDir_of_lt_o (Nat.lt_succ_self c.d) hda, smul_eq_mul, mul_zero, add_zero]
   -- the forward G-var of s moves by x A
-  have hZ : ∀ ξ : Fin a → ℝ, ∀ x : ℝ, eg (ZE a (θE a) (ξ + x • fwdDir c w a)) (c.fIdx s)
-      = eg (ZE a (θE a) ξ) (c.fIdx s) + x * A := by
+  have hZ : ∀ ξ : Fin a → ℝ, ∀ x : ℝ, eg (c.zE a (ξ + x • fwdDir c w a)) (c.fIdx s)
+      = eg (c.zE a ξ) (c.fIdx s) + x * A := by
     intro ξ x
-    have hsum : (∑ j : Fin a, if j ≤ (⟨c.fIdx s, ha⟩ : Fin a) then pg (θE a) 0 ((⟨c.fIdx s, ha⟩ : Fin a) : ℕ) j
+    have hsum : (∑ j : Fin a, if j ≤ (⟨c.fIdx s, ha⟩ : Fin a) then pg (c.thE a) 0 ((⟨c.fIdx s, ha⟩ : Fin a) : ℕ) j
         * fwdDir c w a j else 0) = A := c.fwdDir_sum hact hdact w ha
-    rw [eg_apply _ ha, eg_apply _ ha,
-      zG_add_dir c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (θE a) (fun s t => pg_thetaStarG_one c.tMat c.tTr (fun _ => 1) _ _ a s t) ξ
+    rw [eg_apply _ ha, eg_apply _ ha]
+    unfold zE
+    rw [zG_add_dir c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (c.thE a) (fun s t => pg_thetaStarG_one c.tMat c.tTr (fun _ => 1) _ _ a s t) ξ
         (fwdDir c w a) x ⟨c.fIdx s, ha⟩ (fun j hj => c.fwdDir_cls hj s)
         (fun j hjk hjc => inv_or_zero hl ha hjk (c.fIdx_lt_K hs) ((GenX.cls_eq_iff _ _).1 hjc).1.symm)
         (fun t htk htc hne => ?_), hsum]
@@ -409,22 +362,22 @@ lemma null_h2 (hX : ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) (hF : c.FwdFres
         show sg _ 1 t = sg _ 1 t
         rw [ht]
         exact (batch_invariant hact hdact hl hs ha w (hw hη) ξ x q hq hqB).2
-    have hz : ∀ r, r ≤ s → q < r → pg (θE a) 2 (c.fIdx r) (c.bIdx q) = 0 := fun r hr hqr =>
+    have hz : ∀ r, r ≤ s → q < r → pg (c.thE a) 2 (c.fIdx r) (c.bIdx q) = 0 := fun r hr hqr =>
       zdot_fwd_bwd hact hdact hl (hr.trans_lt hs) hqr
         (hcond.imp (fun h => (c.cut_mono hr).trans h) id) ((c.fIdx_le_fIdx hr).trans_lt ha)
     refine ⟨by rw [ht] at *; exact hz s le_rfl hqs, fun j htj hjk hjc => Or.inr ?_⟩
     obtain ⟨r, hr⟩ := c.cls_fwd hjc
     have hrs : r < s := c.lt_of_fIdx_lt_fIdx (hr ▸ hjk)
     have hqr : q < r := c.lt_of_bIdx_lt_fIdx (by rw [← hr, ← ht]; exact htj)
-    show pg (θE a) 2 (j : ℕ) (t : ℕ) = 0
+    show pg (c.thE a) 2 (j : ℕ) (t : ℕ) = 0
     rw [hr, ht]
     exact hz r hrs.le hqr
-  refine stdPi_zero_null_of_dir hw'ne (measurable_h2_lpt hact hdact hl a s) fun ξ => ⟨A, c.h2F (eg (ZE a (θE a) ξ))
+  refine stdPi_zero_null_of_dir hw'ne (measurable_h2_lpt hact hdact hl a s) fun ξ => ⟨A, c.h2F (eg (c.zE a ξ))
     (eg (c.mst a)) s, hA, fun x => ?_⟩
   by_cases hη : c.η = 0
   · rw [h2F_eq, h2F_eq, hη, zero_mul, zero_mul, sub_zero, sub_zero, hZ]
     ring
-  · have h := c.h2F_sub_congr (eg (ZE a (θE a) (ξ + x • fwdDir c w a))) (eg (ZE a (θE a) ξ)) (eg (c.mst a)) s
+  · have h := c.h2F_sub_congr (eg (c.zE a (ξ + x • fwdDir c w a))) (eg (c.zE a ξ)) (eg (c.mst a)) s
       (hd ξ x) (fun p hp hpB => (batch_invariant hact hdact hl hs ha w (hw hη) ξ x p hp hpB).1)
     rw [hZ] at h
     linarith
@@ -478,8 +431,8 @@ include hact hdact hl in
     their Cholesky entries.** The earlier forward directions do not read it. -/
 lemma zE_bwd_update {a q q' : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B) (hq' : q' < c.N) (hq'B : c.ex q' < c.B)
     (hqq : c.cut q ≤ q') (hqa : c.bIdx q < a) (hq'a : c.bIdx q' < a) (ξ : Fin a → ℝ) (x : ℝ) :
-    eg (ZE a (θE a) (Function.update ξ ⟨c.bIdx q', hq'a⟩ x)) (c.bIdx q)
-      = eg (ZE a (θE a) ξ) (c.bIdx q) + (x - ξ ⟨c.bIdx q', hq'a⟩) * c.cholL (c.bIdx q) (c.bIdx q') := by
+    eg (c.zE a (Function.update ξ ⟨c.bIdx q', hq'a⟩ x)) (c.bIdx q)
+      = eg (c.zE a ξ) (c.bIdx q) + (x - ξ ⟨c.bIdx q', hq'a⟩) * c.cholL (c.bIdx q) (c.bIdx q') := by
   set j : Fin a := ⟨c.bIdx q', hq'a⟩ with hj
   have hupd : ξ + (x - ξ j) • (Pi.single j 1 : Fin a → ℝ) = Function.update ξ j x := by
     funext i
@@ -493,8 +446,9 @@ lemma zE_bwd_update {a q q' : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B) (hq' : q'
       unfold nb
       omega
     omega
-  rw [← hupd, eg_apply _ hqa, eg_apply _ hqa,
-    zG_add_dir c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (θE a)
+  rw [← hupd, eg_apply _ hqa, eg_apply _ hqa]
+  unfold zE
+  rw [zG_add_dir c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (c.thE a)
       (fun s t => pg_thetaStarG_one c.tMat c.tTr (fun _ => 1) _ _ a s t) ξ (Pi.single j 1) (x - ξ j) ⟨c.bIdx q, hqa⟩
       (fun i hi => by
         have : i = j := by
@@ -511,14 +465,14 @@ lemma zE_bwd_update {a q q' : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B) (hq' : q'
           have := htk
           simp only [Fin.lt_def, ht] at this
           omega
-        have h := c.sg_fwd_update hact hdact r (hrq.trans_lt hqnb) (θE a)
+        have h := c.sg_fwd_update hact hdact r (hrq.trans_lt hqnb) (c.thE a)
           ((c.fIdx_le_fIdx hrq).trans_lt (c.fIdx_lt_bIdx q) |>.trans hqa) j
           (Or.inl ((c.bS_le_bS ((c.cut_mono hrq).trans hqq)).trans ((c.bS_le_fIdx q').trans (c.fIdx_lt_bIdx q').le))) ξ x
         rw [← hupd] at h
         show sg _ 1 t = sg _ 1 t
         rw [ht]
         exact h) hne)]
-  have hsum : (∑ i : Fin a, if i ≤ (⟨c.bIdx q, hqa⟩ : Fin a) then pg (θE a) 0 ((⟨c.bIdx q, hqa⟩ : Fin a) : ℕ) i *
+  have hsum : (∑ i : Fin a, if i ≤ (⟨c.bIdx q, hqa⟩ : Fin a) then pg (c.thE a) 0 ((⟨c.bIdx q, hqa⟩ : Fin a) : ℕ) i *
       (Pi.single j 1 : Fin a → ℝ) i else 0) = c.cholL (c.bIdx q) (c.bIdx q') := by
     rw [Fintype.sum_eq_single j (fun i hi => by simp [hi])]
     simp only [Pi.single_eq_same, mul_one]
@@ -553,17 +507,17 @@ lemma h1F_bwd_update {a s q' : ℕ} (hs : c.P ≤ s) (hsn : s < c.nb) (hsa : c.b
     (S : Finset ℕ) (hS : ∀ q ∈ S, c.cut s - c.P ≤ q ∧ q < c.cut s ∧ c.ex q < c.B)
     (hq' : c.cut s - c.P ≤ q' ∧ q' < c.cut s ∧ c.ex q' < c.B) (hq'a : c.bIdx q' < a) (ξ : Fin a → ℝ) (x : ℝ)
     (hpat : ∀ q ∈ Finset.Ico (c.cut s - c.P) (c.cut s), (if c.ex q < c.B then
-      heav (c.h1F (eg (ZE a (θE a) (Function.update ξ ⟨c.bIdx q', hq'a⟩ x))) (eg (c.mst a)) q) else 0)
+      heav (c.h1F (eg (c.zE a (Function.update ξ ⟨c.bIdx q', hq'a⟩ x))) (eg (c.mst a)) q) else 0)
       = if q ∈ S then 1 else 0) :
-    c.h1F (eg (ZE a (θE a) (Function.update ξ ⟨c.bIdx q', hq'a⟩ x))) (eg (c.mst a)) s
-      = c.h1F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) (s - c.P) - c.η * ∑ q ∈ S, (1 / (c.B : ℝ)) *
-        c.gram (c.ex q) (c.ex s) * (dx1 c (eg (ZE a (θE a) ξ)) (eg (c.mst a)) q
+    c.h1F (eg (c.zE a (Function.update ξ ⟨c.bIdx q', hq'a⟩ x))) (eg (c.mst a)) s
+      = c.h1F (eg (c.zE a ξ)) (eg (c.mst a)) (s - c.P) - c.η * ∑ q ∈ S, (1 / (c.B : ℝ)) *
+        c.gram (c.ex q) (c.ex s) * (dx1 c (eg (c.zE a ξ)) (eg (c.mst a)) q
           + (x - ξ ⟨c.bIdx q', hq'a⟩) * c.cholL (c.bIdx q) (c.bIdx q')) := by
   set j : Fin a := ⟨c.bIdx q', hq'a⟩ with hj
   have hjb : c.bS (c.cut s - c.P) ≤ j := (c.bS_le_bS hq'.1).trans ((c.bS_le_fIdx q').trans (c.fIdx_lt_bIdx q').le)
   have hsPn : s - c.P < c.nb := by omega
   have hcsN : c.cut s ≤ c.N := c.cut_le_N hsn
-  rw [h1F_step hs, c.h1F_update (θE a) _ ξ j x hsPn (by rw [c.cut_sub hs]; exact hjb)]
+  rw [h1F_step hs, c.h1F_update (c.thE a) _ ξ j x hsPn (by rw [c.cut_sub hs]; exact hjb)]
   congr 2
   have hSI : S ⊆ Finset.Ico (c.cut s - c.P) (c.cut s) := fun q hq =>
     Finset.mem_Ico.2 ⟨(hS q hq).1, (hS q hq).2.1⟩
@@ -577,19 +531,19 @@ lemma h1F_bwd_update {a s q' : ℕ} (hs : c.P ≤ s) (hsn : s < c.nb) (hsa : c.b
     have hqa : c.bIdx q < a := (c.bIdx_lt_bS (Nat.lt_succ_self q)).trans_le ((c.bS_le_bS hq2).trans hsa)
     have hbs : c.bS (c.cut q) ≤ j := hcq ▸ hjb
     have hz := c.zE_bwd_update hact hdact hl hqN hqB (hq'.2.1.trans_le hcsN) hq'.2.2 hcq' hqa hq'a ξ x
-    have hd := c.dx1_sub_congr hqn (eg (ZE a (θE a) (Function.update ξ j x))) (eg (ZE a (θE a) ξ)) (eg (c.mst a))
-      (fun i hi => c.eg_zG_update_lt (θE a) ξ j x (hi.trans_le hbs))
+    have hd := c.dx1_sub_congr hqn (eg (c.zE a (Function.update ξ j x))) (eg (c.zE a ξ)) (eg (c.mst a))
+      (fun i hi => c.eg_zG_update_lt (c.thE a) ξ j x (hi.trans_le hbs))
     have hpq := hpat q (Finset.mem_Ico.2 ⟨hq1, hq2⟩)
-    rw [if_pos hq] at hpq
+    rw [ite_eq_left hq] at hpq
     rw [hdact, hpq]
-    have hd' : dx1 c (eg (ZE a (θE a) (Function.update ξ j x))) (eg (c.mst a)) q
-        = dx1 c (eg (ZE a (θE a) ξ)) (eg (c.mst a)) q + (x - ξ j) * c.cholL (c.bIdx q) (c.bIdx q') := by
+    have hd' : dx1 c (eg (c.zE a (Function.update ξ j x))) (eg (c.mst a)) q
+        = dx1 c (eg (c.zE a ξ)) (eg (c.mst a)) q + (x - ξ j) * c.cholL (c.bIdx q) (c.bIdx q') := by
       rw [hz] at hd
       linarith
     rw [hd']
     ring
   · have := hpat q hqI
-    rw [if_neg hqS] at this
+    rw [ite_eq_right hqS] at this
     rw [hdact, this, mul_zero]
 
 include hact hdact hl in
@@ -597,26 +551,26 @@ include hact hdact hl in
     coordinate of a fresh backward use on each sign pattern of the last step's batch sub-steps. -/
 lemma null_h1 (hX : ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) (hB : c.BwdFresh) {a : ℕ} :
     ∀ s < c.nb, c.bS (c.cut s) ≤ a →
-      stdPi a {ξ | c.h1F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) s = 0} = 0 := by
+      stdPi a {ξ | c.h1F (eg (c.zE a ξ)) (eg (c.mst a)) s = 0} = 0 := by
   intro s
   induction s using Nat.strong_induction_on with
   | _ s ih =>
   intro hs hsa
-  have hmeas : ∀ r, Measurable fun ξ : Fin a → ℝ => c.h1F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) r :=
+  have hmeas : ∀ r, Measurable fun ξ : Fin a → ℝ => c.h1F (eg (c.zE a ξ)) (eg (c.mst a)) r :=
     fun r => measurable_h1_lpt hact hdact hl a r
   by_cases hA : c.η = 0 ∨ s < c.P
   · -- linear in the first layer columns
     have hda : c.d < a := (Nat.lt_succ_self c.d).trans_le ((c.o_le_bS (c.cut s)).trans hsa)
-    have hform : ∀ ξ : Fin a → ℝ, c.h1F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) s
+    have hform : ∀ ξ : Fin a → ℝ, c.h1F (eg (c.zE a ξ)) (eg (c.mst a)) s
         = ∑ j : Fin c.d, c.X (c.ex s) j * ξ ⟨j, j.isLt.trans hda⟩ := fun ξ => by
-      rw [show c.h1F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) s = ∑ j : Fin c.d, c.X (c.ex s) j *
-        eg (ZE a (θE a) ξ) j from hA.elim (fun h => c.h1F_eta0 h _ _ s) (fun h => h1F_first h _ _)]
+      rw [show c.h1F (eg (c.zE a ξ)) (eg (c.mst a)) s = ∑ j : Fin c.d, c.X (c.ex s) j *
+        eg (c.zE a ξ) j from hA.elim (fun h => c.h1F_eta0 h _ _ s) (fun h => h1F_first h _ _)]
       refine Finset.sum_congr rfl fun j _ => ?_
       have hjk : (j : ℕ) < a := j.isLt.trans hda
       rw [eg_apply _ hjk, zE_col (c := c) (Nat.le_of_lt j.isLt) hjk]
     obtain ⟨j0, hj0⟩ := hX (c.ex s) (Nat.mod_lt _ c.P_pos)
     set j0' : Fin a := ⟨j0, j0.isLt.trans hda⟩ with hj0'
-    refine stdPi_zero_null_of_affine j0' (hmeas s) fun ξ => ⟨c.X (c.ex s) j0, c.h1F (eg (ZE a (θE a) ξ))
+    refine stdPi_zero_null_of_affine j0' (hmeas s) fun ξ => ⟨c.X (c.ex s) j0, c.h1F (eg (c.zE a ξ))
       (eg (c.mst a)) s - c.X (c.ex s) j0 * ξ j0', hj0, fun x => ?_⟩
     rw [hform, hform]
     have hterm : ∀ j : Fin c.d, c.X (c.ex s) j * Function.update ξ j0' x ⟨j, j.isLt.trans hda⟩
@@ -629,19 +583,19 @@ lemma null_h1 (hX : ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) (hB : c.BwdFres
       · have : (⟨j, j.isLt.trans hda⟩ : Fin a) ≠ j0' := fun h => hj (Fin.ext (by simpa [hj0'] using congrArg Fin.val h))
         simp [Function.update_of_ne this, hj]
     rw [Finset.sum_congr rfl fun j _ => hterm j, Finset.sum_add_distrib, Finset.sum_ite_eq' Finset.univ j0]
-    simp only [Finset.mem_univ, if_true]
+    simp only [Finset.mem_univ, ite_true]
     ring
   · obtain ⟨hη, hP⟩ := not_or.1 hA
     replace hP := not_lt.1 hP
     classical
     set I := Finset.Ico (c.cut s - c.P) (c.cut s) with hI
-    set F : ℕ → (Fin a → ℝ) → ℝ := fun r ξ => c.h1F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) r with hF
+    set F : ℕ → (Fin a → ℝ) → ℝ := fun r ξ => c.h1F (eg (c.zE a ξ)) (eg (c.mst a)) r with hF
     set g : ℕ → (Fin a → ℝ) → ℝ := fun q ξ => if c.ex q < c.B then heav (F q ξ) else 0 with hgdef
     have hg : ∀ q, Measurable (g q) := fun q => by
       by_cases h : c.ex q < c.B
-      · simp only [hgdef, if_pos h]
+      · simp only [hgdef, ite_eq_left h]
         exact measurable_heav.comp (hmeas q)
-      · simp only [hgdef, if_neg h]
+      · simp only [hgdef, ite_eq_right h]
         exact measurable_const
     have hg01 : ∀ q ξ, g q ξ = 0 ∨ g q ξ = 1 := fun q ξ => by
       simp only [hgdef, heav]
@@ -664,8 +618,8 @@ lemma null_h1 (hX : ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) (hB : c.BwdFres
             have := (Finset.mem_filter.1 hm).2
             rw [h] at this
             exact zero_ne_one this
-          rw [if_neg this, h]
-        · rw [if_pos (Finset.mem_filter.2 ⟨hq, h⟩), h]
+          rw [ite_eq_right this, h]
+        · rw [ite_eq_left (Finset.mem_filter.2 ⟨hq, h⟩), h]
       by_cases hex : ∃ q ∈ S0, c.gram (c.ex q) (c.ex s) ≠ 0
       · right
         simp only [Set.mem_iUnion]
@@ -673,26 +627,26 @@ lemma null_h1 (hX : ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) (hB : c.BwdFres
           hS0, hξ⟩
         by_contra hB'
         have := (Finset.mem_filter.1 hq).2
-        simp only [hgdef, if_neg hB'] at this
+        simp only [hgdef, ite_eq_right hB'] at this
         exact zero_ne_one this
       · left
-        have h := c.h1F_step hP (eg (ZE a (θE a) ξ)) (eg (c.mst a))
-        have hsum : ∑ q ∈ I, (1 / (c.B : ℝ)) * c.gram (c.ex q) (c.ex s) * dx1 c (eg (ZE a (θE a) ξ)) (eg (c.mst a)) q
-            * (if c.ex q < c.B then c.dact (c.h1F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) q) else 0) = 0 := by
+        have h := c.h1F_step hP (eg (c.zE a ξ)) (eg (c.mst a))
+        have hsum : ∑ q ∈ I, (1 / (c.B : ℝ)) * c.gram (c.ex q) (c.ex s) * dx1 c (eg (c.zE a ξ)) (eg (c.mst a)) q
+            * (if c.ex q < c.B then c.dact (c.h1F (eg (c.zE a ξ)) (eg (c.mst a)) q) else 0) = 0 := by
           refine Finset.sum_eq_zero fun q hq => ?_
-          have hfac : (if c.ex q < c.B then c.dact (c.h1F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) q) else 0) = g q ξ := by
+          have hfac : (if c.ex q < c.B then c.dact (c.h1F (eg (c.zE a ξ)) (eg (c.mst a)) q) else 0) = g q ξ := by
             simp only [hgdef, hF, hdact]
           rw [hfac, hS0 q hq]
           by_cases hqS : q ∈ S0
           · have : c.gram (c.ex q) (c.ex s) = 0 := by
               by_contra hne
               exact hex ⟨q, hqS, hne⟩
-            rw [if_pos hqS, this]
+            rw [ite_eq_left hqS, this]
             ring
-          · rw [if_neg hqS, mul_zero]
+          · rw [ite_eq_right hqS, mul_zero]
         rw [hsum, mul_zero, sub_zero] at h
         show F (s - c.P) ξ = 0
-        have hξ' : c.h1F (eg (ZE a (θE a) ξ)) (eg (c.mst a)) s = 0 := hξ
+        have hξ' : c.h1F (eg (c.zE a ξ)) (eg (c.mst a)) s = 0 := hξ
         rw [hξ'] at h
         exact h.symm
     have hpiece : ∀ S ∈ I.powerset.filter Cond, stdPi a (Piece S) = 0 := by
@@ -716,15 +670,15 @@ lemma null_h1 (hX : ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) (hB : c.BwdFres
           (hmeas s (measurableSet_singleton 0))
       have hB0 : (c.B : ℝ) ≠ 0 := Nat.cast_ne_zero.2 c.hB.ne'
       refine stdPi_null_of_affine j hPm fun ξ => ⟨-(c.η / c.B * R), F (s - c.P) ξ - c.η * ∑ q ∈ S,
-        (1 / (c.B : ℝ)) * c.gram (c.ex q) (c.ex s) * dx1 c (eg (ZE a (θE a) ξ)) (eg (c.mst a)) q
+        (1 / (c.B : ℝ)) * c.gram (c.ex q) (c.ex s) * dx1 c (eg (c.zE a ξ)) (eg (c.mst a)) q
         + c.η / c.B * R * ξ j, neg_ne_zero.2 (mul_ne_zero (div_ne_zero hη hB0) hR), fun x hx => ?_⟩
       have key := c.h1F_bwd_update hact hdact hl hP hs hsa S hSbat ⟨hq'1, hq'2, hq'B⟩ hq'a ξ x
         (fun q hq => hx.1 q hq)
-      have h0 : c.h1F (eg (ZE a (θE a) (Function.update ξ j x))) (eg (c.mst a)) s = 0 := hx.2
+      have h0 : c.h1F (eg (c.zE a (Function.update ξ j x))) (eg (c.mst a)) s = 0 := hx.2
       rw [key] at h0
-      have hexp : ∑ q ∈ S, (1 / (c.B : ℝ)) * c.gram (c.ex q) (c.ex s) * (dx1 c (eg (ZE a (θE a) ξ)) (eg (c.mst a)) q
+      have hexp : ∑ q ∈ S, (1 / (c.B : ℝ)) * c.gram (c.ex q) (c.ex s) * (dx1 c (eg (c.zE a ξ)) (eg (c.mst a)) q
           + (x - ξ j) * c.cholL (c.bIdx q) (c.bIdx q'))
-          = ∑ q ∈ S, (1 / (c.B : ℝ)) * c.gram (c.ex q) (c.ex s) * dx1 c (eg (ZE a (θE a) ξ)) (eg (c.mst a)) q
+          = ∑ q ∈ S, (1 / (c.B : ℝ)) * c.gram (c.ex q) (c.ex s) * dx1 c (eg (c.zE a ξ)) (eg (c.mst a)) q
             + (x - ξ j) / c.B * R := by
         rw [hRdef, Finset.mul_sum, ← Finset.sum_add_distrib]
         exact Finset.sum_congr rfl fun q _ => by ring

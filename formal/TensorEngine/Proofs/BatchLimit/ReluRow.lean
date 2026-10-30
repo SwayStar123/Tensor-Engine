@@ -142,7 +142,7 @@ lemma K_pos : 0 < c.K := by
 lemma isW_of_tMat_zero {t : ℕ} (hm : c.tMat t = 0) : c.isW t := by
   by_contra h
   unfold tMat at hm
-  rw [if_neg h] at hm
+  rw [ite_eq_right h] at hm
   have := congrArg Fin.val hm
   have := c.K_pos
   simp only [Fin.val_zero] at *
@@ -191,7 +191,7 @@ lemma eg_zG_update_lt {a : ℕ} (θ : GenX.ParG a) (ξ : Fin a → ℝ) (j : Fin
     eg (zG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a θ (Function.update ξ j x)) i
       = eg (zG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a θ ξ) i := by
   have hia : i < a := hi.trans j.isLt
-  simp only [eg, dif_pos hia]
+  simp only [eg, dite_eq_left hia]
   exact stG_update_lt c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) θ ξ j x ⟨i, hia⟩ hi 0
 
 include hact hdact in
@@ -206,7 +206,7 @@ lemma inp_fwd_update {r : ℕ} (hr : r < c.nb) {a : ℕ} (θ : GenX.ParG a) (hra
   unfold inpM
   have key : ∀ m u : Fin (c.fIdx r) → ℝ, pwFun c.tPhiE (c.fIdx r) m u = Ops.relu (c.h1F (eg u) (eg m) r) :=
     fun m u => by rw [pwFun_tPhiE hact hdact, c.tPhi_fIdx, hact]
-  rw [dif_pos hra, dif_pos hra, key, key]
+  rw [dite_eq_left hra, dite_eq_left hra, key, key]
   refine congrArg (fun y => 1 * Ops.relu y) ?_
   rcases hj with hj | ⟨hη, hj⟩
   · refine c.h1F_congr_cut _ _ _ _ r hr (fun i hi => ?_) fun b _ => rfl
@@ -242,6 +242,20 @@ lemma sg_fwd_update : ∀ r, r < c.nb → ∀ {a : ℕ} (θ : GenX.ParG a), c.fI
     exact ih r' hrr (hrr.trans hr) θ (c.fIdx_lt_fIdx hrr |>.trans hra) j hj' ξ x
   · rfl
 
+/-! ### The limit row map -/
+
+/-- The limit parameters θ*_a of the relu batch program (the φ, ψ of `limPt`). -/
+abbrev thE (c : Cfg) (a : ℕ) : GenX.ParG a :=
+  thetaStarG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (pwFun c.tPsiE) c.K a
+
+/-- Its stage-a row map (the G-vars of a Gaussian row). -/
+abbrev zE (c : Cfg) (a : ℕ) (ξ : Fin a → ℝ) : Fin a → ℝ :=
+  zG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a (c.thE a) ξ
+
+/-- Its directions. -/
+abbrev sE (c : Cfg) (a : ℕ) (ξ : Fin a → ℝ) : Fin a → Fin 2 → ℝ :=
+  stG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a (c.thE a) ξ
+
 /-! ### The columns of U and the readout weights -/
 
 lemma o_le_K : c.o ≤ c.K := by
@@ -252,20 +266,68 @@ lemma tMat_val_of_lt {k : ℕ} (hk : k < c.o) : (c.tMat k).val = k + 1 := by
   have h : ¬ c.isW k := fun h => by have := h.1; omega
   have := c.o_le_K
   unfold tMat
-  rw [if_neg h]
+  rw [ite_eq_right h]
   simp only
   omega
 
 lemma tPhiE_of_lt {k : ℕ} (hk : k < c.o) (m u : Fin k → ℝ) : pwFun c.tPhiE k m u = 1 := by
   unfold pwFun tPhiE
-  rw [if_neg (fun h => by have := h.1; omega), if_neg (fun h => by have := h.1; omega)]
+  rw [ite_eq_right (fun h => by have := h.1; omega), ite_eq_right (fun h => by have := h.1; omega)]
   exact eval_cstE 1 _
+
+/-! ### Classes of the uses of W -/
+
+lemma cls_fIdx (q r : ℕ) : cls c.tMat c.tTr (c.fIdx q) = cls c.tMat c.tTr (c.fIdx r) :=
+  (GenX.cls_eq_iff _ _).2 ⟨by rw [c.tMat_fIdx, c.tMat_fIdx], by rw [c.tTr_fIdx, c.tTr_fIdx]⟩
+
+lemma cls_bIdx {q r : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B) (hr : r < c.N) (hrB : c.ex r < c.B) :
+    cls c.tMat c.tTr (c.bIdx q) = cls c.tMat c.tTr (c.bIdx r) :=
+  (GenX.cls_eq_iff _ _).2 ⟨by rw [c.tMat_bIdx hq hqB, c.tMat_bIdx hr hrB], by rw [c.tTr_bIdx hq hqB, c.tTr_bIdx hr hrB]⟩
+
+/-- The columns of U and the readout weights have classes of their own. -/
+lemma cls_ne_of_lt_o {j : ℕ} (hj : j < c.o) {t : ℕ} (ht : c.o ≤ t) :
+    cls c.tMat c.tTr j ≠ cls c.tMat c.tTr t := fun h => by
+  have h1 := congrArg Fin.val ((GenX.cls_eq_iff _ _).1 h).1
+  rw [c.tMat_val_of_lt hj] at h1
+  have hK : c.o < c.K := by
+    have := Nat.mul_pos c.bsz_pos (show 0 < c.nb from by unfold nb; have := c.P_pos; omega)
+    unfold K
+    omega
+  unfold tMat at h1
+  split_ifs at h1 with hW
+  · simp at h1
+  · simp only at h1
+    omega
+
+/-- The instructions of the class opposite to a forward use of W are transposed uses of batch sub-steps. -/
+lemma bwd_of_opp_fwd {t r : ℕ} (hc : cls c.tMat c.tTr t = oppClass c.tMat c.tTr (c.fIdx r)) :
+    ∃ q, t = c.bIdx q ∧ q < c.N ∧ c.ex q < c.B := by
+  obtain ⟨hm, htr⟩ := (GenX.cls_eq_opp_iff _ _).1 hc
+  rw [c.tMat_fIdx] at hm
+  rw [c.tTr_fIdx] at htr
+  exact c.bwd_of hm (Bool.eq_true_of_not_eq_false htr)
+
+/-- The instructions of the class of a transposed use of W are transposed uses of batch sub-steps. -/
+lemma bwd_of_cls_bwd {t q : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B)
+    (hc : cls c.tMat c.tTr t = cls c.tMat c.tTr (c.bIdx q)) : ∃ q', t = c.bIdx q' ∧ q' < c.N ∧ c.ex q' < c.B := by
+  obtain ⟨hm, htr⟩ := (GenX.cls_eq_iff _ _).1 hc
+  rw [c.tMat_bIdx hq hqB] at hm
+  rw [c.tTr_bIdx hq hqB] at htr
+  exact c.bwd_of hm htr
+
+/-- The instructions of the class opposite to a transposed use of W are forward uses of W. -/
+lemma fwd_of_opp_bwd {t q : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B)
+    (hc : cls c.tMat c.tTr t = oppClass c.tMat c.tTr (c.bIdx q)) : ∃ r, t = c.fIdx r := by
+  obtain ⟨hm, htr⟩ := (GenX.cls_eq_opp_iff _ _).1 hc
+  rw [c.tMat_bIdx hq hqB] at hm
+  rw [c.tTr_bIdx hq hqB] at htr
+  exact c.fwd_of hm (by simpa using htr)
 
 /-- **The first d + 1 columns of the limit row map are the Gaussian coordinates** (the columns of U and the readout
     weights have their own matrices and the constant input 1, so pivot 1). -/
 lemma zE_col {a j : ℕ} (hj : j ≤ c.d) (ha : j < a) (ξ : Fin a → ℝ) :
-    zG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a
-      (thetaStarG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (pwFun c.tPsiE) c.K a) ξ ⟨j, ha⟩ = ξ ⟨j, ha⟩ := by
+    c.zE a ξ ⟨j, ha⟩ = ξ ⟨j, ha⟩ := by
+  unfold zE
   have hjo : j < c.o := Nat.lt_succ_of_le hj
   have hfirst : ∀ t < j, cls c.tMat c.tTr t ≠ cls c.tMat c.tTr j := fun t ht hc => by
     have := congrArg Fin.val ((cls_eq_iff _ _).1 hc).1
@@ -278,14 +340,14 @@ lemma zE_col {a j : ℕ} (hj : j ≤ c.d) (ha : j < a) (ξ : Fin a → ℝ) :
   have hΓ : GenX.gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) j
       (thetaStarG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (pwFun c.tPsiE) c.K j) j j = 1 := by
     unfold GenX.gramG inpM
-    simp only [dif_pos le_rfl, c.tPhiE_of_lt hjo, mul_one]
+    simp only [dite_eq_left le_rfl, c.tPhiE_of_lt hjo, mul_one]
     simp
   rw [hΓ, Real.sqrt_one, one_mul]
 
 include hact hdact in
 /-- The limit parameter L_st of the relu batch program (read from any later stage) is `cholL`. -/
 lemma pg_star_cholL {a s t : ℕ} (hs : s < a) (ht : t ≤ s) :
-    pg (thetaStarG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (pwFun c.tPsiE) c.K a) 0 s t = c.cholL s t := by
+    pg (c.thE a) 0 s t = c.cholL s t := by
   rw [pg_thetaStarGM_stage c.tMat c.tTr (fun _ => 1) _ _ (Nat.succ_le_of_lt hs) 0 (Nat.lt_succ_self s)
     (Nat.lt_succ_of_le ht)]
   show pg (growP (thetaStarG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (pwFun c.tPsiE) c.K s) _) 0 s t = _
@@ -303,7 +365,7 @@ include hact hdact hl in
     relu(h1_r) on the backward use on δh2_q (q < r) is 0 when q is in the step of r (or η = 0): the input relu(h1_r)
     and the earlier forward directions do not read the Gaussian coordinate of the backward use. -/
 lemma zdot_fwd_bwd {a r q : ℕ} (hr : r < c.nb) (hqr : q < r) (h : c.cut r ≤ q ∨ c.η = 0) (ha : c.fIdx r < a) :
-    pg (thetaStarG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (pwFun c.tPsiE) c.K a) 2 (c.fIdx r) (c.bIdx q) = 0 := by
+    pg (c.thE a) 2 (c.fIdx r) (c.bIdx q) = 0 := by
   have ht : c.bIdx q < c.fIdx r := c.bIdx_lt_fIdx hqr
   have hj : c.bS (c.cut r) ≤ c.bIdx q ∨ c.η = 0 ∧ c.d ≤ c.bIdx q := by
     rcases h with h | h
