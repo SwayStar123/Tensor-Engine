@@ -147,6 +147,11 @@ variable {D : ℕ} (S : Spec D)
 
 /-! ### First pairs of a class and padding pairs -/
 
+/-- Use 0 has no earlier use. -/
+lemma first_zero : ∀ s < 0, cls S.mat S.tr s ≠ cls S.mat S.tr 0 := fun s hs => absurd hs (Nat.not_lt_zero s)
+
+lemma nopp_zero : ∀ s < 0, ¬ OppUse S s 0 := fun s hs => absurd hs (Nat.not_lt_zero s)
+
 /-- A pair outside the block sizes has the zero input. -/
 lemma inpM_pad (k : ℕ) (a b : Fin D) (hp : ¬ ((a : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k)) {N : ℕ}
     (θ : GenX.ParG N) (u : Fin N → ℝ) : inpM (eσ S) (eφ S) θ N (eIdx k a b) u = 0 := by
@@ -193,6 +198,127 @@ lemma eZdotC_eq_pg {K e t : ℕ} (he : e < K * (D * D)) (ht : t < e) :
     (ht.trans (Nat.lt_succ_self e))).symm
 
 
+/-! ### Rows and limit of a first use of its class -/
+
+/-- The row of a pair of a use with no earlier opposite use is its Gaussian part. -/
+lemma zG_eq_eGauss (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K)
+    (hnopp : ∀ s < k, ¬ OppUse S s k) (a b : Fin D) (ξ : Fin (K * (D * D)) → ℝ) :
+    rd (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ) (eIdx k a b) = eGauss S K (eIdx k a b) ξ := by
+  have he := eIdx_lt hk a b
+  rw [rd, dif_pos he, zG_eq S hPL he ξ, Finset.sum_eq_zero, add_zero]
+  intro t _
+  rw [if_neg]
+  intro h
+  obtain ⟨s, a', b', hts⟩ := exists_eIdx S.hD (t : ℕ)
+  rw [hts, cls_eq_opp_iff] at h
+  simp only [eMat_eIdx, eTr_eIdx] at h
+  obtain ⟨h1, h2⟩ := h
+  have hmat := (hlab _ _ _ _ _ _ h1).1
+  have hsk : s ≤ k := by
+    by_contra hc
+    have : eIdx s a' b' < eIdx k a b := hts ▸ t.isLt
+    exact absurd this (not_lt.2 (eIdx_lt_eIdx_of_lt (not_le.1 hc) _ _ _ _).le)
+  rcases hsk.eq_or_lt with rfl | hlt
+  · exact h2 rfl
+  · exact hnopp s hlt ((cls_eq_opp_iff S.mat S.tr).2 ⟨hmat, h2⟩)
+
+/-- The pivot of a pair of a first use of its class: the root of its Gram diagonal over √(dI w), 0 on padding pairs. -/
+lemma pg_first_pair (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K)
+    (hfirst : ∀ s < k, cls S.mat S.tr s ≠ cls S.mat S.tr k) (a b : Fin D) :
+    GenX.pg (rθ S K) 0 (eIdx k a b) (eIdx k a b)
+      = if (a : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k then (Real.sqrt (S.dI (S.mat k)))⁻¹ * bChol S K b k k else 0 := by
+  rw [pg_diag_first S hPL hlab hk a b hfirst]
+  by_cases hr : (a : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k
+  · rw [if_pos hr, gram_pair S hk hk rfl a b hr.1 hr.2]
+    have hc : bChol S K b k k = Real.sqrt (bGram S K b k k) := by
+      unfold bChol
+      rw [cholRec_diag, Finset.sum_eq_zero fun (t : Fin k) _ => if_neg (hfirst t t.isLt), sub_zero]
+    rw [hc, Real.sqrt_div' _ (Nat.cast_nonneg _), div_eq_inv_mul]
+  · rw [if_neg hr]
+    have : GenX.gramG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) (eIdx k a b) (eIdx k a b) = 0 := by
+      simp [GenX.gramG, inpM_pad S k a b hr]
+    rw [this, Real.sqrt_zero]
+
+lemma bRes_first {K k : ℕ} (hfirst : ∀ s < k, cls S.mat S.tr s ≠ cls S.mat S.tr k) (b : Fin D)
+    (ξ : Fin (K * (D * D)) → ℝ) : bRes S K k b ξ = bInp S K k b ξ := by
+  unfold bRes
+  rw [Finset.sum_eq_zero, sub_zero]
+  intro s _
+  rw [if_neg (hfirst s s.isLt)]
+
+/-- The Ż part of a pair of a first use of its class: the covariance with the input is the Ż coefficient inside the
+    block sizes and vanishes on padding pairs. -/
+lemma zdot_part_gen (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K)
+    (hfirst : ∀ s < k, cls S.mat S.tr s ≠ cls S.mat S.tr k) (a : Fin (S.outD k)) (b : Fin D)
+    (ξ : Fin (K * (D * D)) → ℝ) :
+    (∑ t : Fin (eIdx k (S.chO k a) b), if cls (eMat S) (eTr S) t
+        = oppClass (eMat S) (eTr S) (eIdx k (S.chO k a) b) then
+        cxU (eMat S) (eTr S) (eσ S) (eφ S) (eψ S) (K * (D * D)) (K * (D * D)) (eIdx k (S.chO k a) b) t
+          * sg (rSt S K ξ) 1 t else 0)
+      = if (b : ℕ) < S.inD k then ∑ t : Fin (eIdx k (S.chO k a) b),
+        if cls (eMat S) (eTr S) t = oppClass (eMat S) (eTr S) (eIdx k (S.chO k a) b) then
+          eZdotC S K (eIdx k (S.chO k a) b) t * sg (rSt S K ξ) 1 t else 0 else 0 := by
+  have he := eIdx_lt hk (S.chO k a) b
+  by_cases hb : (b : ℕ) < S.inD k
+  · rw [if_pos hb]
+    refine Finset.sum_congr rfl fun t _ => ?_
+    by_cases hc : cls (eMat S) (eTr S) t = oppClass (eMat S) (eTr S) (eIdx k (S.chO k a) b)
+    · rw [if_pos hc, if_pos hc, cxU_eq (eMat S) (eTr S) (eσ S) (eφ S) (eψ S) (jointPL_eφ S hPL) he t.isLt hc,
+        Finset.sum_eq_zero fun s _ => if_neg (not_cls_of_lt S hlab (S.chO k a) b hfirst s.isLt), add_zero,
+        eZdotC_eq_pg S he t.isLt]
+    · rw [if_neg hc, if_neg hc]
+  · rw [if_neg hb]
+    refine Finset.sum_eq_zero fun t _ => ?_
+    split_ifs
+    · have hp : ¬ (((S.chO k a : Fin D) : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k) := fun h => hb h.2
+      simp only [cxU, inpM_pad S k _ _ hp, mul_zero, integral_zero, zero_mul]
+    · rfl
+
+/-- The assembled row of a first use of its class: Gaussian parts plus the Ż term. -/
+lemma asmRow_gen (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K)
+    (hfirst : ∀ s < k, cls S.mat S.tr s ≠ cls S.mat S.tr k) (a : Fin (S.outD k)) (ξ : Fin (K * (D * D)) → ℝ) :
+    asmRow D (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ) k (S.chO k a)
+      = (∑ b : Fin D, eGauss S K (eIdx k (S.chO k a) b) ξ) + bZdot S K k (S.chO k a) ξ := by
+  have h1 : ∀ b : Fin D, rd (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ)
+      (eIdx k (S.chO k a) b)
+      = eGauss S K (eIdx k (S.chO k a) b) ξ
+        + if (b : ℕ) < S.inD k then ∑ t : Fin (eIdx k (S.chO k a) b),
+          if cls (eMat S) (eTr S) t = oppClass (eMat S) (eTr S) (eIdx k (S.chO k a) b) then
+            eZdotC S K (eIdx k (S.chO k a) b) t * sg (rSt S K ξ) 1 t else 0 else 0 := by
+    intro b
+    have he := eIdx_lt hk (S.chO k a) b
+    rw [rd, dif_pos he, zG_eq S hPL he ξ, ← zdot_part_gen S hPL hlab hk hfirst a b ξ]
+  show ∑ b : Fin D, rd (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ)
+    (eIdx k (S.chO k a) b) = _
+  rw [Finset.sum_congr rfl fun b _ => h1 b, Finset.sum_add_distrib]
+  congr 1
+  rw [sum_fin_pad (S.inD k) (S.inD_le k) fun b => ∑ t : Fin (eIdx k (S.chO k a) b),
+    if cls (eMat S) (eTr S) t = oppClass (eMat S) (eTr S) (eIdx k (S.chO k a) b) then
+      eZdotC S K (eIdx k (S.chO k a) b) t * sg (rSt S K ξ) 1 t else 0]
+  rfl
+
+/-- **The observable of a first use**: the limit of channel a is the mean of the Ż term (the Gaussian parts are
+    centred). -/
+lemma blockLimit_gen (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K)
+    (hfirst : ∀ s < k, cls S.mat S.tr s ≠ cls S.mat S.tr k) (a : Fin (S.outD k))
+    (hint : Integrable (fun ξ : Fin (K * (D * D)) → ℝ => bZdot S K k (S.chO k a) ξ) (stdPi (K * (D * D)))) :
+    blockLimit S K (fun r => r ⟨k, hk⟩ (S.chO k a)) = ∫ ξ, bZdot S K k (S.chO k a) ξ ∂(stdPi (K * (D * D))) := by
+  have hG : ∀ ξ : Fin (K * (D * D)) → ℝ, (∑ b : Fin D, eGauss S K (eIdx k (S.chO k a) b) ξ)
+      = ∑ b : Fin D, GenX.pg (rθ S K) 0 (eIdx k (S.chO k a) b) (eIdx k (S.chO k a) b)
+        * rd ξ (eIdx k (S.chO k a) b) :=
+    fun ξ => Finset.sum_congr rfl fun b _ => eGauss_first S hlab hk _ b hfirst ξ
+  have h1 : ∀ ξ : Fin (K * (D * D)) → ℝ, blockZ S K ξ ⟨k, hk⟩ (S.chO k a)
+      = (∑ b : Fin D, GenX.pg (rθ S K) 0 (eIdx k (S.chO k a) b) (eIdx k (S.chO k a) b)
+        * rd ξ (eIdx k (S.chO k a) b)) + bZdot S K k (S.chO k a) ξ := fun ξ => by
+    rw [← hG ξ, ← asmRow_gen S hPL hlab hk hfirst a ξ]
+    rfl
+  unfold blockLimit
+  simp only [h1]
+  rw [integral_add (integrable_finset_sum _ fun b _ => (integrable_rd _ _).const_mul _) hint,
+    integral_finset_sum _ fun b _ => (integrable_rd _ _).const_mul _]
+  simp [integral_const_mul, integral_rd]
+
+
 /-! ### One transposed use on a channel profile, then the forward use on its output -/
 
 /-- Use 0 is the transpose of the matrix on the deterministic channel profile cp; use 1 is the matrix forward on the
@@ -224,9 +350,6 @@ lemma opp : OppUse S 0 1 := by
   show cls S.mat S.tr 0 = oppClass S.mat S.tr 1
   rw [cls_eq_opp_iff]
   exact ⟨(hu.mat 1).symm, by simp [hu.tr0, hu.tr1]⟩
-
-omit hu in
-lemma first0 : ∀ s < 0, cls S.mat S.tr s ≠ cls S.mat S.tr 0 := fun s hs => absurd hs (Nat.not_lt_zero s)
 
 lemma first1 : ∀ s < 1, cls S.mat S.tr s ≠ cls S.mat S.tr 1 := by
   intro s hs h
@@ -260,37 +383,16 @@ lemma bDir0 (b : Fin D) (ξ : Fin (2 * (D * D)) → ℝ) : bDir S 2 b ξ 0 = (cp
 lemma pg0 (hPL : BlockPL S) (hlab : LabInj S) (a b : Fin D) :
     GenX.pg (rθ S 2) 0 (eIdx 0 a b) (eIdx 0 a b)
       = if (a : ℕ) < S.outD 0 ∧ (b : ℕ) < S.inD 0 then cp b / Real.sqrt (S.dI (S.mat 0)) else 0 := by
-  rw [pg_diag_first S hPL hlab (by norm_num) a b (first0 (S := S))]
-  by_cases hr : (a : ℕ) < S.outD 0 ∧ (b : ℕ) < S.inD 0
-  · rw [if_pos hr, gram_pair S (by norm_num) (by norm_num) rfl a b hr.1 hr.2, hu.bGram0,
-      Real.sqrt_div (mul_self_nonneg _), Real.sqrt_mul_self (hu.nonneg b)]
-  · rw [if_neg hr]
-    have : GenX.gramG (eMat S) (eTr S) (eσ S) (eφ S) (2 * (D * D)) (rθ S 2) (eIdx 0 a b) (eIdx 0 a b) = 0 := by
-      simp [GenX.gramG, inpM_pad S 0 a b hr]
-    rw [this, Real.sqrt_zero]
+  rw [pg_first_pair S hPL hlab (by norm_num) (first_zero S) a b, hu.bChol0]
+  split_ifs <;> ring
 
 /-- The rows of use 0 are Gaussian. -/
 lemma zG0 (hPL : BlockPL S) (hlab : LabInj S) (a b : Fin D) (ξ : Fin (2 * (D * D)) → ℝ) :
     rd (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (2 * (D * D)) (rθ S 2) ξ) (eIdx 0 a b)
       = (if (a : ℕ) < S.outD 0 ∧ (b : ℕ) < S.inD 0 then cp b / Real.sqrt (S.dI (S.mat 0)) else 0)
         * rd ξ (eIdx 0 a b) := by
-  have he := eIdx_lt (K := 2) (k := 0) (by norm_num) a b
-  rw [rd, dif_pos he, zG_eq S hPL he ξ, Finset.sum_eq_zero, add_zero, eGauss_first S hlab (by norm_num) a b (first0 (S := S)),
+  rw [zG_eq_eGauss S hPL hlab (by norm_num) (nopp_zero S) a b ξ, eGauss_first S hlab (by norm_num) a b (first_zero S) ξ,
     hu.pg0 hPL hlab]
-  intro t _
-  rw [if_neg]
-  intro h
-  have h1 := ((cls_eq_opp_iff (eMat S) (eTr S)).1 h).2
-  have hD : 0 < D * D := Nat.mul_pos S.hD S.hD
-  have h2 : (t : ℕ) / (D * D) = 0 := Nat.div_eq_of_lt (by
-    have := eIdx_lt_succ (D := D) 0 a b
-    have := t.isLt
-    omega)
-  apply h1
-  unfold eTr
-  rw [h2, ← eTr_eIdx S 0 a b]
-  rfl
-
 
 /-- The input of use 1 at channel b: the Gaussian rows of use 0, weighted by the profile. -/
 lemma bInp1_eq (hPL : BlockPL S) (hlab : LabInj S) (b : Fin D) (ξ : Fin (2 * (D * D)) → ℝ) :
@@ -298,14 +400,6 @@ lemma bInp1_eq (hPL : BlockPL S) (hlab : LabInj S) (b : Fin D) (ξ : Fin (2 * (D
       else 0) * rd ξ (eIdx 0 b c) := by
   rw [hu.bInp1]
   exact Finset.sum_congr rfl fun c _ => hu.zG0 hPL hlab b c ξ
-
-lemma bRes1 (b : Fin D) (ξ : Fin (2 * (D * D)) → ℝ) : bRes S 2 1 b ξ = bInp S 2 1 b ξ := by
-  unfold bRes
-  rw [Finset.sum_eq_zero, sub_zero]
-  intro s _
-  rw [if_neg]
-  have := hu.first1 s s.isLt
-  exact this
 
 /-- For an output channel of use 0, the input of use 1 is the Gaussian part of use 0 over its input channels. -/
 lemma bInp1_gauss (hPL : BlockPL S) (hlab : LabInj S) (b : Fin D) (hb : (b : ℕ) < S.outD 0)
@@ -328,7 +422,7 @@ lemma bGauss0 (hPL : BlockPL S) (hlab : LabInj S) (b : Fin D) (hb : (b : ℕ) < 
     bGauss S 2 0 b ξ = ∑ c : Fin (S.inD 0), cp c / Real.sqrt (S.dI (S.mat 0)) * rd ξ (eIdx 0 b (S.chI 0 c)) := by
   unfold bGauss
   refine Finset.sum_congr rfl fun c _ => ?_
-  rw [eGauss_first S hlab (by norm_num) b (S.chI 0 c) (first0 (S := S)), hu.pg0 hPL hlab, if_pos ⟨hb, c.isLt⟩]
+  rw [eGauss_first S hlab (by norm_num) b (S.chI 0 c) (first_zero S), hu.pg0 hPL hlab, if_pos ⟨hb, c.isLt⟩]
   rfl
 
 
@@ -346,7 +440,7 @@ lemma bProj1 (hPL : BlockPL S) (hlab : LabInj S) (a : Fin (S.outD 1)) (b : Fin (
   have h1 : ∀ ξ : Fin (2 * (D * D)) → ℝ, rd ξ (eIdx 0 (S.chI 1 b) (S.chO 1 a)) * bRes S 2 1 (S.chI 1 b) ξ
       = rd ξ (eIdx 0 (S.chI 1 b) (S.chI 0 ⟨a, ha⟩)) * ∑ c : Fin (S.inD 0),
         cp c / Real.sqrt (S.dI (S.mat 0)) * rd ξ (eIdx 0 (S.chI 1 b) (S.chI 0 c)) := fun ξ => by
-    rw [hu.bRes1, hu.bInp1_gauss hPL hlab _ hb, hc]
+    rw [bRes_first S hu.first1, hu.bInp1_gauss hPL hlab _ hb, hc]
   simp_rw [h1]
   exact integral_rd_mul_lin (N := 2 * (D * D)) Finset.univ (fun c : Fin (S.inD 0) => cp c / Real.sqrt (S.dI (S.mat 0)))
     (fun c => eIdx 0 (S.chI 1 b) (S.chI 0 c)) ⟨a, ha⟩ (Finset.mem_univ _)
@@ -397,7 +491,7 @@ lemma cXi0 (b : Fin D) (ξ : Fin (2 * (D * D)) → ℝ) :
 
 lemma bRes_gauss (hPL : BlockPL S) (hlab : LabInj S) (b : Fin D) (hb : (b : ℕ) < S.outD 0)
     (ξ : Fin (2 * (D * D)) → ℝ) : bRes S 2 1 b ξ = bGauss S 2 0 b ξ := by
-  rw [hu.bRes1, hu.bInp1_gauss hPL hlab b hb, hu.bGauss0 hPL hlab b hb]
+  rw [bRes_first S hu.first1, hu.bInp1_gauss hPL hlab b hb, hu.bGauss0 hPL hlab b hb]
 
 lemma integral_bGauss_sq (hPL : BlockPL S) (hlab : LabInj S) (b : Fin D) (hb : (b : ℕ) < S.outD 0) :
     ∫ ξ, bGauss S 2 0 b ξ * bGauss S 2 0 b ξ ∂(stdPi (2 * (D * D)))
@@ -458,70 +552,14 @@ lemma cZdotC0 (hPL : BlockPL S) (hlab : LabInj S) (hd : 0 < S.dI (S.mat 0)) (hO 
 
 /-! ### The observable -/
 
-/-- The Ż part of a pair of use 1: the covariance with the input is the Ż coefficient inside the block sizes
-    and vanishes on padding pairs. -/
-lemma zdot_part (hPL : BlockPL S) (hlab : LabInj S) (a : Fin (S.outD 1)) (b : Fin D)
-    (ξ : Fin (2 * (D * D)) → ℝ) :
-    (∑ t : Fin (eIdx 1 (S.chO 1 a) b), if cls (eMat S) (eTr S) t
-        = oppClass (eMat S) (eTr S) (eIdx 1 (S.chO 1 a) b) then
-        cxU (eMat S) (eTr S) (eσ S) (eφ S) (eψ S) (2 * (D * D)) (2 * (D * D)) (eIdx 1 (S.chO 1 a) b) t
-          * sg (rSt S 2 ξ) 1 t else 0)
-      = if (b : ℕ) < S.inD 1 then ∑ t : Fin (eIdx 1 (S.chO 1 a) b),
-        if cls (eMat S) (eTr S) t = oppClass (eMat S) (eTr S) (eIdx 1 (S.chO 1 a) b) then
-          eZdotC S 2 (eIdx 1 (S.chO 1 a) b) t * sg (rSt S 2 ξ) 1 t else 0 else 0 := by
-  have he := eIdx_lt (K := 2) (k := 1) (by norm_num) (S.chO 1 a) b
-  by_cases hb : (b : ℕ) < S.inD 1
-  · rw [if_pos hb]
-    refine Finset.sum_congr rfl fun t _ => ?_
-    by_cases hc : cls (eMat S) (eTr S) t = oppClass (eMat S) (eTr S) (eIdx 1 (S.chO 1 a) b)
-    · rw [if_pos hc, if_pos hc, cxU_eq (eMat S) (eTr S) (eσ S) (eφ S) (eψ S) (jointPL_eφ S hPL) he t.isLt hc,
-        Finset.sum_eq_zero fun s _ => if_neg (not_cls_of_lt S hlab (S.chO 1 a) b (first1 hu) s.isLt), add_zero,
-        eZdotC_eq_pg S he t.isLt]
-    · rw [if_neg hc, if_neg hc]
-  · rw [if_neg hb]
-    refine Finset.sum_eq_zero fun t _ => ?_
-    split_ifs
-    · have hp : ¬ (((S.chO 1 a : Fin D) : ℕ) < S.outD 1 ∧ (b : ℕ) < S.inD 1) := fun h => hb h.2
-      simp only [cxU, inpM_pad S 1 _ _ hp, mul_zero, integral_zero, zero_mul]
-    · rfl
-
-/-- The assembled row of use 1: Gaussian parts plus the Ż term. -/
-lemma asmRow1 (hPL : BlockPL S) (hlab : LabInj S) (a : Fin (S.outD 1)) (ξ : Fin (2 * (D * D)) → ℝ) :
-    asmRow D (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (2 * (D * D)) (rθ S 2) ξ) 1 (S.chO 1 a)
-      = (∑ b : Fin D, eGauss S 2 (eIdx 1 (S.chO 1 a) b) ξ) + bZdot S 2 1 (S.chO 1 a) ξ := by
-  have h1 : ∀ b : Fin D, rd (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (2 * (D * D)) (rθ S 2) ξ) (eIdx 1 (S.chO 1 a) b)
-      = eGauss S 2 (eIdx 1 (S.chO 1 a) b) ξ
-        + if (b : ℕ) < S.inD 1 then ∑ t : Fin (eIdx 1 (S.chO 1 a) b),
-          if cls (eMat S) (eTr S) t = oppClass (eMat S) (eTr S) (eIdx 1 (S.chO 1 a) b) then
-            eZdotC S 2 (eIdx 1 (S.chO 1 a) b) t * sg (rSt S 2 ξ) 1 t else 0 else 0 := by
-    intro b
-    have he := eIdx_lt (K := 2) (k := 1) (by norm_num) (S.chO 1 a) b
-    rw [rd, dif_pos he, zG_eq S hPL he ξ, ← hu.zdot_part hPL hlab a b ξ]
-  show ∑ b : Fin D, rd (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (2 * (D * D)) (rθ S 2) ξ) (eIdx 1 (S.chO 1 a) b) = _
-  rw [Finset.sum_congr rfl fun b _ => h1 b, Finset.sum_add_distrib]
-  congr 1
-  rw [sum_fin_pad (S.inD 1) (S.inD_le 1) fun b => ∑ t : Fin (eIdx 1 (S.chO 1 a) b),
-    if cls (eMat S) (eTr S) t = oppClass (eMat S) (eTr S) (eIdx 1 (S.chO 1 a) b) then
-      eZdotC S 2 (eIdx 1 (S.chO 1 a) b) t * sg (rSt S 2 ξ) 1 t else 0]
-  rfl
-
 /-- **The observable.** The limit of channel a of the forward output is the Ż term (the Gaussian parts are centred). -/
 lemma blockLimit1 (hPL : BlockPL S) (hlab : LabInj S) (hd : 0 < S.dI (S.mat 0)) (a : Fin (S.outD 1)) :
     blockLimit S 2 (fun r => r 1 (S.chO 1 a)) = cp a := by
-  have hG : ∀ ξ : Fin (2 * (D * D)) → ℝ, (∑ b : Fin D, eGauss S 2 (eIdx 1 (S.chO 1 a) b) ξ)
-      = ∑ b : Fin D, GenX.pg (rθ S 2) 0 (eIdx 1 (S.chO 1 a) b) (eIdx 1 (S.chO 1 a) b)
-        * rd ξ (eIdx 1 (S.chO 1 a) b) :=
-    fun ξ => Finset.sum_congr rfl fun b _ => eGauss_first S hlab (by norm_num) _ b (first1 hu) ξ
-  have h1 : ∀ ξ : Fin (2 * (D * D)) → ℝ, blockZ S 2 ξ 1 (S.chO 1 a)
-      = (∑ b : Fin D, GenX.pg (rθ S 2) 0 (eIdx 1 (S.chO 1 a) b) (eIdx 1 (S.chO 1 a) b)
-        * rd ξ (eIdx 1 (S.chO 1 a) b)) + cp a := fun ξ => by
-    rw [← hG ξ, ← hu.bZdot1 hPL hlab hd a ξ, ← hu.asmRow1 hPL hlab a ξ]
-    rfl
-  unfold blockLimit
-  simp only [h1]
-  rw [integral_add (integrable_finset_sum _ fun b _ => (integrable_rd _ _).const_mul _) (integrable_const _),
-    integral_finset_sum _ fun b _ => (integrable_rd _ _).const_mul _]
-  simp [integral_const_mul, integral_rd]
+  have hz := hu.bZdot1 hPL hlab hd a
+  refine (blockLimit_gen S hPL hlab (by norm_num : 1 < 2) hu.first1 a ?_).trans ?_
+  · simp only [hz]
+    exact integrable_const _
+  · simp [hz]
 
 end TwoUse
 

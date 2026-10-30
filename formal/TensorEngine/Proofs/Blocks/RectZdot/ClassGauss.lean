@@ -2,7 +2,7 @@
    combination of the coordinates (u; c, a) of t's class with the channel-a factor over √(dI w) (`eGauss_pair`), so the
    Gaussian part of channel c of the output of t (`bGauss`) is linear in the row (`plx_bGauss`) with the covariance
    `cGram` after standardisation (`cov_bGauss`). The class Gaussians `cXi` are then a Gram-Schmidt recursion in the L²
-   module (`rect_class_gs_xi`). -/
+   module (`cXi_orth0`, `rect_class_gs`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.ClassGS
 import TensorEngine.Proofs.Blocks.RectZdot.Factor
 import TensorEngine.Proofs.Blocks.RectZdot.Profile
@@ -93,30 +93,6 @@ lemma plx_cXi (K k : ℕ) (b : Fin D) (t : ℕ) : Plx fun ξ : Fin (K * (D * D))
   · simp only [hu, if_false]
     exact plx_const 0
 
-/-! ### Second moments of linear forms -/
-
-/-- E[(Σ_i x_i ξ_(ι i))(Σ_i y_i ξ_(ι i))] = Σ_i x_i y_i for distinct coordinates. -/
-lemma integral_lin_rd {N : ℕ} {α : Type*} [Fintype α] (ι : α → ℕ) (hι : Function.Injective ι) (hN : ∀ i, ι i < N)
-    (x y : α → ℝ) :
-    ∫ ξ, (∑ i, x i * rd ξ (ι i)) * (∑ i, y i * rd ξ (ι i)) ∂(stdPi N) = ∑ i, x i * y i := by
-  have hint : ∀ i j, Integrable (fun ξ : Fin N → ℝ => rd ξ (ι i) * rd ξ (ι j)) (stdPi N) :=
-    fun i j => integrable_mul_plx (plx_rd N _) (plx_rd N _)
-  have e1 : ∀ ξ : Fin N → ℝ, (∑ i, x i * rd ξ (ι i)) * (∑ i, y i * rd ξ (ι i))
-      = ∑ i, ∑ j, x i * y j * (rd ξ (ι i) * rd ξ (ι j)) := fun ξ => by
-    rw [Finset.sum_mul_sum]
-    exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
-  simp only [e1]
-  rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hint i j).const_mul _]
-  refine Finset.sum_congr rfl fun i _ => ?_
-  rw [integral_finsetSum _ fun j _ => (hint i j).const_mul _]
-  simp only [integral_const_mul, integral_rd_mul_rd]
-  rw [Finset.sum_eq_single i]
-  · simp [hN i]
-  · intro j _ hji
-    have : ¬ ι i = ι j := fun h => hji (hι h).symm
-    simp [this]
-  · simp
-
 /-! ### The covariance of the Gaussian parts is the class Gram -/
 
 lemma sum_castLE_congr {n m : ℕ} (h : n = m) (hn : n ≤ D) (hm : m ≤ D) (G : Fin D → ℝ) :
@@ -156,8 +132,9 @@ lemma integral_bGauss_mul (hPL : BlockPL S) (hlab : LabInj S) {K k t j : ℕ} (h
       = ((S.dI (S.mat k) : ℕ) : ℝ)⁻¹ * ∑ a : Fin (S.outD k), bGram S K (S.chO k a) t j := by
   have hcls : cls S.mat S.tr t = cls S.mat S.tr j := hto.trans hjo.symm
   simp only [bGauss_eq_lin S hPL hlab hk ht hto b, bGauss_eq_lin S hPL hlab hk hj hjo b]
-  rw [integral_lin_rd (fun q : Fin (S.outD k) × Fin k => eIdx (q.2 : ℕ) (S.chI k b) (S.chO k q.1))
-    (eIdx_chan_injective S _) (fun q => eIdx_lt (q.2.isLt.trans hk) _ _), Fintype.sum_prod_type,
+  rw [integral_lin_mul_lin (N := K * (D * D)) Finset.univ _ _
+    (fun q : Fin (S.outD k) × Fin k => eIdx (q.2 : ℕ) (S.chI k b) (S.chO k q.1))
+    (fun q _ q' _ h => eIdx_chan_injective S _ h) (fun q _ => eIdx_lt (q.2.isLt.trans hk) _ _), Fintype.sum_prod_type,
     Finset.mul_sum]
   refine Finset.sum_congr rfl fun a _ => ?_
   rw [bGram_eq_sum S hPL K (S.chO k a) hcls ht, Finset.mul_sum]
@@ -211,7 +188,7 @@ lemma gram_xi (hPL : BlockPL S) (hlab : LabInj S) {K k t j : ℕ} (hk : k < K) (
   unfold cGram bGram
   rcases Nat.eq_zero_or_pos (S.outD k) with h0 | hpos
   · simp [h0]
-  · have hd : (0 : ℝ) < S.dI (S.mat k) := by exact_mod_cast S.dI_pos (s := k) (a := S.chO k ⟨0, hpos⟩) (b := S.chI k b) (by show (0 : ℕ) < S.outD k; exact hpos) b.isLt
+  · have hd : (0 : ℝ) < S.dI (S.mat k) := by exact_mod_cast S.dI_pos_of hpos (Fin.pos b)
     rw [div_pow, Real.sq_sqrt hd.le, Real.sq_sqrt (Nat.cast_nonneg _)]
     field_simp
 

@@ -28,29 +28,6 @@ lemma eq_zero_of_integral_sq {N : ℕ} {f : (Fin N → ℝ) → ℝ} (hf : Plx f
   simp only [Pi.mul_apply] at hp
   linarith
 
-/-- The Gram-Schmidt recursion of the L² directions, with every direction taken in its own class. -/
-lemma gsVec_hD (hPL : BlockPL S) (K : ℕ) (b : Fin D) (s : ℕ) :
-    gsVec (l2Form (K * (D * D))) (cls S.mat S.tr) (bInpPL S hPL K · b) (cls S.mat S.tr s) s =
-      (cholRec (cls S.mat S.tr) (gramB (l2Form (K * (D * D))) (bInpPL S hPL K · b)) s s)⁻¹ •
-      (bInpPL S hPL K s b - ∑ t : Fin s, (if cls S.mat S.tr t = cls S.mat S.tr s then
-        cholRec (cls S.mat S.tr) (gramB (l2Form (K * (D * D))) (bInpPL S hPL K · b)) s t •
-          gsVec (l2Form (K * (D * D))) (cls S.mat S.tr) (bInpPL S hPL K · b) (cls S.mat S.tr t) t else 0 :
-            plSub (K * (D * D)))) := by
-  rw [gsVec_eq]
-  have hsum : (∑ t : Fin s, (if cls S.mat S.tr t = cls S.mat S.tr s then
-        cholRec (cls S.mat S.tr) (gramB (l2Form (K * (D * D))) (bInpPL S hPL K · b)) s t •
-          gsVec (l2Form (K * (D * D))) (cls S.mat S.tr) (bInpPL S hPL K · b) (cls S.mat S.tr s) t else 0 :
-            plSub (K * (D * D))))
-      = ∑ t : Fin s, (if cls S.mat S.tr t = cls S.mat S.tr s then
-        cholRec (cls S.mat S.tr) (gramB (l2Form (K * (D * D))) (bInpPL S hPL K · b)) s t •
-          gsVec (l2Form (K * (D * D))) (cls S.mat S.tr) (bInpPL S hPL K · b) (cls S.mat S.tr t) t else 0 :
-            plSub (K * (D * D))) := by
-    refine Finset.sum_congr rfl fun t _ => ?_
-    split_ifs with h
-    · rw [h]
-    · rfl
-  rw [hsum]
-
 /-- The residual function of the L² Gram-Schmidt step is `bRes`. -/
 lemma coe_res (hPL : BlockPL S) (K s : ℕ) (b : Fin D) (ξ : Fin (K * (D * D)) → ℝ) :
     ((bInpPL S hPL K s b - ∑ t : Fin s, (if cls S.mat S.tr t = cls S.mat S.tr s then
@@ -75,7 +52,7 @@ lemma bRes_eq_chol_mul_dir (hPL : BlockPL S) (K s : ℕ) (b : Fin D) (ξ : Fin (
       l2Form_nonneg (u := s) (fun s' => gsVec (l2Form (K * (D * D))) (cls S.mat S.tr) (bInpPL S hPL K · b)
         (cls S.mat S.tr s') s') (fun s' _ hc => by
           rw [← hc]
-          exact gsVec_hD S hPL K b s')
+          exact gsVec_cls _ _ _ s')
     have h3 := hR s le_rfl rfl
     have hL : cholRec (cls S.mat S.tr) (gramB (l2Form (K * (D * D))) (bInpPL S hPL K · b)) s s = 0 := h0
     rw [hL, l2Form_apply] at h3
@@ -190,28 +167,6 @@ lemma bGram_eq_sum (hPL : BlockPL S) (K : ℕ) (b : Fin D) {u j : ℕ} (huj : cl
 
 /-! ### The class-normalised directions -/
 
-lemma gsVec_hDc (hPL : BlockPL S) (K k s : ℕ) :
-    gsVec (cForm (K * (D * D)) (S.outD k)) (cls S.mat S.tr) (cInpPL S hPL K k) (cls S.mat S.tr s) s =
-      (cholRec (cls S.mat S.tr) (gramB (cForm (K * (D * D)) (S.outD k)) (cInpPL S hPL K k)) s s)⁻¹ •
-      (cInpPL S hPL K k s - ∑ t : Fin s, (if cls S.mat S.tr t = cls S.mat S.tr s then
-        cholRec (cls S.mat S.tr) (gramB (cForm (K * (D * D)) (S.outD k)) (cInpPL S hPL K k)) s t •
-          gsVec (cForm (K * (D * D)) (S.outD k)) (cls S.mat S.tr) (cInpPL S hPL K k) (cls S.mat S.tr t) t else 0 :
-            Fin (S.outD k) → plSub (K * (D * D)))) := by
-  rw [gsVec_eq]
-  have hsum : (∑ t : Fin s, (if cls S.mat S.tr t = cls S.mat S.tr s then
-        cholRec (cls S.mat S.tr) (gramB (cForm (K * (D * D)) (S.outD k)) (cInpPL S hPL K k)) s t •
-          gsVec (cForm (K * (D * D)) (S.outD k)) (cls S.mat S.tr) (cInpPL S hPL K k) (cls S.mat S.tr s) t else 0 :
-            Fin (S.outD k) → plSub (K * (D * D))))
-      = ∑ t : Fin s, (if cls S.mat S.tr t = cls S.mat S.tr s then
-        cholRec (cls S.mat S.tr) (gramB (cForm (K * (D * D)) (S.outD k)) (cInpPL S hPL K k)) s t •
-          gsVec (cForm (K * (D * D)) (S.outD k)) (cls S.mat S.tr) (cInpPL S hPL K k) (cls S.mat S.tr t) t else 0 :
-            Fin (S.outD k) → plSub (K * (D * D))) := by
-    refine Finset.sum_congr rfl fun t _ => ?_
-    split_ifs with h
-    · rw [h]
-    · rfl
-  rw [hsum]
-
 lemma plx_cDir (hPL : BlockPL S) (K k : ℕ) (a : Fin (S.outD k)) (s : ℕ) :
     Plx fun ξ => cDir S K k (S.chO k a) ξ s := by
   have h : (fun ξ => cDir S K k (S.chO k a) ξ s) = ((gsVec (cForm (K * (D * D)) (S.outD k)) (cls S.mat S.tr)
@@ -219,29 +174,6 @@ lemma plx_cDir (hPL : BlockPL S) (K k : ℕ) (a : Fin (S.outD k)) (s : ℕ) :
     funext fun ξ => (gsVec_cDir S hPL K k s a ξ).symm
   rw [h]
   exact (gsVec (cForm (K * (D * D)) (S.outD k)) (cls S.mat S.tr) (cInpPL S hPL K k) (cls S.mat S.tr s) s a).2
-
-/-- **The class-normalised directions of one class are orthonormal or zero** (no pivot hypothesis). -/
-lemma cDir_orth0 (hPL : BlockPL S) (K k : ℕ) {t u : ℕ} (htu : cls S.mat S.tr t = cls S.mat S.tr u) :
-    (∑ a : Fin (S.outD k), ∫ ξ, cDir S K k (S.chO k a) ξ t * cDir S K k (S.chO k a) ξ u
-      ∂(stdPi (K * (D * D)))) / S.outD k = if t = u ∧ cChol S K k t t ≠ 0 then 1 else 0 := by
-  have h := gs_orth_class (cForm (K * (D * D)) (S.outD k)) (cls S.mat S.tr) (cInpPL S hPL K k) cForm_symm
-    cForm_nonneg (k := t + u + 1) (w := cls S.mat S.tr u)
-    (fun s => gsVec (cForm (K * (D * D)) (S.outD k)) (cls S.mat S.tr) (cInpPL S hPL K k) (cls S.mat S.tr s) s)
-    (fun s _ _ => gsVec_hDc S hPL K k s) t (by omega) htu u (by omega) rfl
-  rw [gram_cForm] at h
-  simp only [cForm_apply, l2Form_apply] at h
-  have e : ∑ a : Fin (S.outD k), ∫ ξ, cDir S K k (S.chO k a) ξ t * cDir S K k (S.chO k a) ξ u
-        ∂(stdPi (K * (D * D)))
-      = ∑ a : Fin (S.outD k), ∫ ξ, (gsVec (cForm (K * (D * D)) (S.outD k)) (cls S.mat S.tr) (cInpPL S hPL K k)
-          (cls S.mat S.tr t) t a : (Fin (K * (D * D)) → ℝ) → ℝ) ξ *
-        (gsVec (cForm (K * (D * D)) (S.outD k)) (cls S.mat S.tr) (cInpPL S hPL K k)
-          (cls S.mat S.tr u) u a : (Fin (K * (D * D)) → ℝ) → ℝ) ξ ∂(stdPi (K * (D * D))) := by
-    refine Finset.sum_congr rfl fun a _ => ?_
-    congr 1
-    funext ξ
-    rw [gsVec_cDir S hPL K k t a ξ, gsVec_cDir S hPL K k u a ξ]
-  rw [e, div_eq_inv_mul]
-  exact h
 
 /-- The input of a use with a nonzero class pivot is the Cholesky combination of the class directions. -/
 lemma bInp_eq_sum_cDir (K k : ℕ) {s m : ℕ} (hm : s < m) (hs : cChol S K k s s ≠ 0) (a : Fin D)

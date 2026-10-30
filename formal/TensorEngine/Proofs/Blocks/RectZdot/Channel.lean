@@ -115,6 +115,9 @@ lemma Spec.dI_pos {s : ℕ} {a b : Fin D} (ha : (a : ℕ) < S.outD s) (hb : (b :
   unfold Spec.inD at hb
   split_ifs at ha hb <;> omega
 
+lemma Spec.dI_pos_of {k : ℕ} (h1 : 0 < S.outD k) (h2 : 0 < S.inD k) : 0 < S.dI (S.mat k) :=
+  S.dI_pos (s := k) (a := S.chO k ⟨0, h1⟩) (b := S.chI k ⟨0, h2⟩) h1 h2
+
 /-- The block sizes of an opposite use are swapped. -/
 lemma Spec.dims_of_opp {t k : ℕ} (h : OppUse S t k) : S.outD t = S.inD k ∧ S.inD t = S.outD k := by
   obtain ⟨hm, ht⟩ := (cls_eq_opp_iff S.mat S.tr).1 h
@@ -243,15 +246,6 @@ lemma dir_eIdx_gen (hPL : BlockPL S) (hlab : LabInj S) {K : ℕ} (ξ : Fin (K * 
         (bInp S K s b ξ - ∑ t : Fin s, if cls S.mat S.tr t = cls S.mat S.tr s then
           bChol S K b s t * bDir S K b ξ t else 0) := by ring
     _ = _ := by rw [hl, one_mul]
-
-/-- **The pair direction is the channel direction.** The embedded direction of (s; a, b) is the channel-b direction of
-    the block inputs, whenever s's class is used again below K. -/
-lemma dir_eIdx (hPL : BlockPL S) (hlab : LabInj S) {K s : ℕ} (a : Fin (S.outD s)) (b : Fin (S.inD s))
-    (hlater : ∃ k, s < k ∧ k < K ∧ cls S.mat S.tr k = cls S.mat S.tr s) (ξ : Fin (K * (D * D)) → ℝ) :
-    sg (rSt S K ξ) 1 (eIdx s (S.chO s a) (S.chI s b)) = bDir S K (S.chI s b) ξ s := by
-  obtain ⟨k, hsk, hkK, hk⟩ := hlater
-  exact dir_eIdx_gen S hPL hlab ξ s _ _ a.isLt b.isLt ⟨eIdx k (S.chO s a) (S.chI s b),
-    Finset.mem_Ioo.2 ⟨eIdx_lt_eIdx_of_lt hsk _ _ _ _, eIdx_lt hkK _ _⟩, eMat_eq_of_cls S hlab _ _ hk⟩
 
 /-- **The opposite pair direction.** For an earlier opposite use t of k, the embedded direction of the pair
     (t; b, a) is the channel-a direction of the block inputs of t's class (the later use is k itself). -/

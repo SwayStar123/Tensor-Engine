@@ -75,27 +75,6 @@ lemma eIdx_lt_eIdx_of_lt {s k : ℕ} (h : s < k) (a b a' b' : Fin D) : eIdx s a 
 
 /-! ### Classes of the pairs -/
 
-/-- The pair's own class: the pairs (s; a, b) of the uses s in k's class (needs distinct labels). -/
-lemma cls_eIdx_iff (hlab : LabInj S) {k : ℕ} (a : Fin (S.outD k)) (b : Fin (S.inD k)) (e : ℕ) :
-    cls (eMat S) (eTr S) e = cls (eMat S) (eTr S) (eIdx k (S.chO k a) (S.chI k b)) ↔
-      ∃ s, e = eIdx s (S.chO k a) (S.chI k b) ∧ cls S.mat S.tr s = cls S.mat S.tr k := by
-  rw [cls_eq_iff]
-  obtain ⟨s, a', b', rfl⟩ := exists_eIdx S.hD e
-  simp only [eMat_eIdx, eTr_eIdx]
-  constructor
-  · rintro ⟨h1, h2⟩
-    obtain ⟨hw, ha, hb⟩ := hlab _ _ _ _ _ _ h1
-    refine ⟨s, ?_, (cls_eq_iff S.mat S.tr).2 ⟨hw, h2⟩⟩
-    rw [h2] at ha hb
-    cases htr : S.tr k <;> simp only [htr, Bool.false_eq_true, if_false, if_true] at ha hb
-    · rw [ha, hb]
-    · rw [ha, hb]
-  · rintro ⟨s', hs', hc⟩
-    obtain ⟨rfl, rfl, rfl⟩ := eIdx_injective hs'
-    obtain ⟨hw, htr⟩ := (cls_eq_iff S.mat S.tr).1 hc
-    rw [hw, htr]
-    exact ⟨rfl, rfl⟩
-
 /-- The opposite class: the pairs (t; b, a) of the opposite uses t (needs distinct labels). -/
 lemma oppClass_eIdx_iff (hlab : LabInj S) {k : ℕ} (a : Fin (S.outD k)) (b : Fin (S.inD k)) (e : ℕ) :
     cls (eMat S) (eTr S) e = oppClass (eMat S) (eTr S) (eIdx k (S.chO k a) (S.chI k b)) ↔

@@ -14,46 +14,6 @@ open Programs Programs.GenX
 
 variable {D : ℕ} (S : Spec D)
 
-/-! ### Orthonormality or zero within a class -/
-
-/-- The per-channel directions of two uses of one class: 1 on the diagonal at a nonzero pivot, 0 otherwise. -/
-lemma bDir_orth0 (hPL : BlockPL S) (K : ℕ) (b : Fin D) {t u : ℕ} (htu : cls S.mat S.tr t = cls S.mat S.tr u) :
-    ∫ ξ, bDir S K b ξ t * bDir S K b ξ u ∂(stdPi (K * (D * D)))
-      = if t = u ∧ bChol S K b t t ≠ 0 then 1 else 0 := by
-  let D' : ℕ → plSub (K * (D * D)) := fun s =>
-    gsVec (l2Form (K * (D * D))) (cls S.mat S.tr) (bInpPL S hPL K · b) (cls S.mat S.tr s) s
-  have hD : ∀ s < t + u + 1, cls S.mat S.tr s = cls S.mat S.tr u →
-      D' s = (cholRec (cls S.mat S.tr) (gramB (l2Form (K * (D * D))) (bInpPL S hPL K · b)) s s)⁻¹ •
-        (bInpPL S hPL K s b - ∑ t : Fin s, (if cls S.mat S.tr t = cls S.mat S.tr s then
-          cholRec (cls S.mat S.tr) (gramB (l2Form (K * (D * D))) (bInpPL S hPL K · b)) s t • D' t else 0 :
-            plSub (K * (D * D)))) := by
-    intro s _ _
-    show gsVec _ _ _ _ s = _
-    rw [gsVec_eq]
-    have hsum : (∑ t : Fin s, (if cls S.mat S.tr t = cls S.mat S.tr s then
-          cholRec (cls S.mat S.tr) (gramB (l2Form (K * (D * D))) (bInpPL S hPL K · b)) s t •
-            gsVec (l2Form (K * (D * D))) (cls S.mat S.tr) (bInpPL S hPL K · b) (cls S.mat S.tr s) t else 0 :
-              plSub (K * (D * D))))
-        = ∑ t : Fin s, (if cls S.mat S.tr t = cls S.mat S.tr s then
-          cholRec (cls S.mat S.tr) (gramB (l2Form (K * (D * D))) (bInpPL S hPL K · b)) s t • D' t else 0 :
-            plSub (K * (D * D))) := by
-      refine Finset.sum_congr rfl fun t _ => ?_
-      split_ifs with h
-      · simp only [D']
-        rw [h]
-      · rfl
-    rw [hsum]
-  have h := gs_orth_class (l2Form (K * (D * D))) (cls S.mat S.tr) (bInpPL S hPL K · b) l2Form_symm l2Form_nonneg D'
-    hD t (by omega) htu u (by omega) rfl
-  rw [l2Form_apply] at h
-  have e : ∫ ξ, bDir S K b ξ t * bDir S K b ξ u ∂(stdPi (K * (D * D)))
-      = ∫ ξ, (D' t : (Fin (K * (D * D)) → ℝ) → ℝ) ξ * (D' u : (Fin (K * (D * D)) → ℝ) → ℝ) ξ ∂(stdPi (K * (D * D))) := by
-    congr 1
-    funext ξ
-    rw [gsVec_bDir S hPL K b t ξ, gsVec_bDir S hPL K b u ξ]
-  rw [e]
-  exact h
-
 /-- The second moment of a combination of the directions of one class: the sum of the squared weights over the nonzero
     pivots. -/
 lemma integral_sq_dir (hPL : BlockPL S) (K : ℕ) (b : Fin D) {k : ℕ} (v : Fin k → ℝ) (c : Fin (2 * S.M))

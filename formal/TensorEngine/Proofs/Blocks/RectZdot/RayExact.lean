@@ -47,21 +47,6 @@ def cX (nf : ℕ → Fin P.C → ℕ) : InMap := fun {N} a G j =>
       (P.σ a * P.φ a (fun t : Fin a => if P.outC t = P.inC a then G j t else 0))
   else 0
 
-lemma meas_cX (hφ : ∀ k, Measurable (P.φ k)) (nf : ℕ → Fin P.C → ℕ) : Meas (cX P nf) := by
-  intro N a
-  refine measurable_pi_iff.2 fun j => ?_
-  unfold cX
-  by_cases h : (j : ℕ) < nf N (P.inC a)
-  · simp only [h, ite_true]
-    refine measurable_const.mul (measurable_const.mul ((hφ a).comp (measurable_pi_iff.2 fun t => ?_)))
-    by_cases ht : P.outC t = P.inC a
-    · simp only [ht, ite_true]
-      exact (measurable_pi_apply _).comp (measurable_pi_apply j)
-    · simp only [ht, ite_false]
-      exact measurable_const
-  · simp only [h, ite_false]
-    exact measurable_const
-
 lemma sum_fin_lt {N n : ℕ} (hn : n ≤ N) (g : Fin N → ℝ) :
     ∑ j : Fin N, (if (j : ℕ) < n then g j else 0) = ∑ q : Fin n, g (Fin.castLE hn q) := by
   rw [← Finset.sum_filter]

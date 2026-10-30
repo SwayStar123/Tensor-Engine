@@ -17,9 +17,6 @@ open Programs Programs.GenX
 
 variable {D : ℕ} (S : Spec D)
 
-lemma dI_pos' {k : ℕ} (h1 : 0 < S.outD k) (h2 : 0 < S.inD k) : 0 < S.dI (S.mat k) :=
-  S.dI_pos (s := k) (a := S.chO k ⟨0, h1⟩) (b := S.chI k ⟨0, h2⟩) h1 h2
-
 /-! ### The normal equations of the residual against the Gaussian parts -/
 
 /-- E[Ẑ_u(b) res_k(b)] for the Gaussian part of an opposite use u, from the pair projections. -/
@@ -123,7 +120,7 @@ lemma cChol_cZdotC (hPL : BlockPL S) {K k u : ℕ} (hu : u < k) (huo : OppUse S 
   rcases Nat.eq_zero_or_pos (S.inD k) with hin | hin
   · have : ∀ w : Fin k, cZdotC S K k w = 0 := fun w => by simp [cZdotC, hin]
     simp [this, hin]
-  have hd : 0 < S.dI (S.mat k) := dI_pos' S hout hin
+  have hd : 0 < S.dI (S.mat k) := S.dI_pos_of hout hin
   have hsd : 0 < Real.sqrt (S.dI (S.mat k)) := Real.sqrt_pos.2 (by exact_mod_cast hd)
   have hso : 0 < Real.sqrt (S.outD k) := Real.sqrt_pos.2 (by exact_mod_cast hout)
   have hiff : ∀ w : Fin k, cls S.mat S.tr w = cls S.mat S.tr u ↔ OppUse S w k := fun w => by

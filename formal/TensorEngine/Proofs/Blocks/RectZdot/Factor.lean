@@ -292,41 +292,6 @@ lemma bRes_of_asm {K : ℕ} (k : ℕ) (b' : Fin D) (ξ ξ' : Fin (K * (D * D)) �
 
 /-! ### The statements -/
 
-lemma chanSupp_of_supp {K : ℕ} {b : Fin D} {w : Fin S.M} {o : Bool} {δ : Fin (K * (D * D)) → ℝ}
-    (hsupp : ∀ i, δ i ≠ 0 → ∃ (t : ℕ) (a : Fin (S.inD t)), (i : ℕ) = eIdx t b (S.chI t a) ∧ S.mat t = w ∧
-      S.tr t = o ∧ (b : ℕ) < S.outD t) : ChanSupp S K b w o δ := by
-  intro i hi
-  obtain ⟨t, a, hit, hw, ho, hb⟩ := hsupp i hi
-  refine ⟨t, a, hit, ?_, hw, ho, hb⟩
-  have h1 : t * (D * D) ≤ i := hit ▸ le_eIdx t _ _
-  have h2 := i.isLt
-  exact Nat.lt_of_mul_lt_mul_right (h1.trans_lt h2)
-
-lemma rows_shift (hPL : BlockPL S) (hlab : LabInj S) {K : ℕ} (b : Fin D) (w : Fin S.M) (o : Bool)
-    (δ : Fin (K * (D * D)) → ℝ)
-    (hsupp : ∀ i, δ i ≠ 0 → ∃ (t : ℕ) (a : Fin (S.inD t)), (i : ℕ) = eIdx t b (S.chI t a) ∧ S.mat t = w ∧
-      S.tr t = o ∧ (b : ℕ) < S.outD t)
-    (hsum : ∀ t, bGauss S K t b δ = 0) (ξ : Fin (K * (D * D)) → ℝ) :
-    (∀ e : Fin (K * (D * D)), GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) (ξ + δ) e
-        = GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ e + eGauss S K e δ) ∧
-    (∀ e : Fin (K * (D * D)), sg (rSt S K (ξ + δ)) 1 e = sg (rSt S K ξ) 1 e) ∧
-    (∀ t : ℕ, asmRow D (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) (ξ + δ)) t
-        = asmRow D (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ) t) := by
-  obtain ⟨h1, h2, h3⟩ := rows_shift_pre S hPL hlab (chanSupp_of_supp S hsupp) (fun t _ => hsum t) ξ
-  have hlt : ∀ e : Fin (K * (D * D)), (e : ℕ) < K * (D * D) := fun e => e.isLt
-  refine ⟨fun e => h1 e (hlt e), fun e => h2 e (hlt e), fun t => ?_⟩
-  by_cases htK : t < K
-  · exact h3 t htK
-  · rw [asmRow_eq_zero _ (Nat.mul_le_mul_right _ (not_lt.1 htK)), asmRow_eq_zero _ (Nat.mul_le_mul_right _ (not_lt.1 htK))]
-
-lemma bRes_shift (hPL : BlockPL S) (hlab : LabInj S) {K : ℕ} (b : Fin D) (w : Fin S.M) (o : Bool)
-    (δ : Fin (K * (D * D)) → ℝ)
-    (hsupp : ∀ i, δ i ≠ 0 → ∃ (t : ℕ) (a : Fin (S.inD t)), (i : ℕ) = eIdx t b (S.chI t a) ∧ S.mat t = w ∧
-      S.tr t = o ∧ (b : ℕ) < S.outD t)
-    (hsum : ∀ t, bGauss S K t b δ = 0) (k : ℕ) (b' : Fin D) (ξ : Fin (K * (D * D)) → ℝ) :
-    bRes S K k b' (ξ + δ) = bRes S K k b' ξ :=
-  bRes_of_asm S k b' ξ (ξ + δ) fun t _ => (rows_shift S hPL hlab b w o δ hsupp hsum ξ).2.2 t
-
 /-- **Prefix form.** δ supported on the pairs (t; b, ·) of the uses t < k only, with `bGauss t b δ = 0` for t < k. -/
 lemma bRes_shift_prefix (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (b : Fin D) (w : Fin S.M) (o : Bool)
     (δ : Fin (K * (D * D)) → ℝ)
