@@ -31,7 +31,7 @@ from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .primitives import of
 from .primitives.keymask import objective, topk_chooser
-from .solve import Derivation, derive_for
+from .solve import Derivation, _evaluate, derive_for
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
@@ -354,18 +354,16 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
         graph's primitive rules and the explicitly selected gradient-scale assumption.
 
     Gradients are measured at init. ``gradient_scale="init"`` compares them with the engine's init-scale
-    gradients (sums over independent terms, CLT); the default "training" scale assumes training has
+    gradients (sums over independent terms, CLT), read off the shipped scales; the default "training" scale assumes training has
     correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded literally,
     whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data = measure_seeds(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
-    return _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale,
-                   init_independent_of=kwargs.get("init_independent_of", ("depth",)),
+    return _checks(graph, d, rules, axis, ratios, data, gradient_scale,
                    positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", 16))
 
 
-def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
-            init_independent_of, positions, seq) -> list[Check]:
+def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, seq) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: [value per seed]}}) and compare them with a derivation (shared by
     both torch executors)."""
     keys = set(data[ratios[0]])
@@ -375,8 +373,8 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = d
     if gradient_scale != d.assumptions.gradient_scale:
-        grads = derive_for(graph, optimizer, replace(d.assumptions, gradient_scale=gradient_scale),
-                           init_independent_of=init_independent_of)
+        grads = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
+                          d.evaluated_factors)
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
@@ -683,8 +681,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
                                base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device,
                                init_law=init_law)
-        result[axis] = _checks(traced.graph, derivation, rules, optimizer, axis, executed, data, gradient_scale,
-                               init_independent_of=("depth",), positions=ONE, seq=16)
+        result[axis] = _checks(traced.graph, derivation, rules, axis, executed, data, gradient_scale,
+                               positions=ONE, seq=16)
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)

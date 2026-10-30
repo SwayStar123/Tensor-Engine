@@ -1,4 +1,7 @@
 # Done
+- **Task 34 conformance fix (2026-10-30).** `conformance(gradient_scale=...)` reads the shipped scales under the other
+  gradient-scale assumption (`solve._evaluate`) instead of re-solving a new parameterization, which raised `Infeasible`
+  on the release DeepSeek.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

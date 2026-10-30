@@ -13,12 +13,14 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import DUAL, Graph, Mono, derive, parameterize
+from tensor_engine import DUAL, Graph, Mono, derive, derive_for, parameterize
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
+from tensor_engine.assumptions import GradientScale
+from tensor_engine.solve import _evaluate, evaluate
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 
@@ -261,6 +263,28 @@ def test_attention_sequence_gradients():
         lo, hi, got = init[("grad", name)].engine, training[("grad", name)].engine, training[("grad", name)].measured
         assert lo - 0.1 <= got <= hi + 0.1, (name, lo, got, hi)
     assert abs(training[("forward", "scores")].error) < 0.2 and abs(training[("forward", "probs")].error) < 0.2
+
+
+def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_solve():
+    """A parameterization that is not the solver's (W_v's init halved in width): the init reading must evaluate its
+    own scales; re-solving under init gives the maximal parameterization's gradients instead."""
+    graph = attention_block()
+    maximal = derive_for(graph, ADAM)
+    scales = {n: replace(s, sigma=s.sigma + Mono.of(width=-1)) if n == "W_v" else s for n, s in maximal.scales.items()}
+    shipped = evaluate(graph, scales, maximal.assumptions, maximal.evaluated_factors)
+    init = replace(shipped.assumptions, gradient_scale=GradientScale.INIT)
+    reading = _evaluate(graph, shipped.scales, init, shipped.evaluated_factors)
+    assert reading.params["W_q"].grad != derive_for(graph, ADAM, init).params["W_q"].grad
+    ratios = (1, 2, 4)
+    checks = conformance(graph, ADAM, "width", ratios=ratios, base={"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8},
+                         batch=1, seq=4, seeds=1, derivation=shipped, gradient_scale="init")
+
+    def slope(m):
+        return float(np.polyfit(np.log(ratios), [math.log(m.value(validate._ratios("width", r))) for r in ratios], 1)[0])
+    got = {(c.quantity, c.name): c.engine for c in checks}
+    for name, p in reading.params.items():
+        assert got["grad", name] == pytest.approx(slope(reading.grad[name]))
+        assert got["param", name] == pytest.approx(slope(parameterize(shipped, ADAM)[name].multiplier + p.grad))
 
 
 # ----- the measurement must not drop or hide a quantity ---------------------------------------------------------------
