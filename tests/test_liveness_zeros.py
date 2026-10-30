@@ -119,10 +119,11 @@ def test_single_score_route_weights_are_constant():
     assert router in live.dead and grads[router].abs().max() <= CANCELLED * max(g.abs().max() for g in grads.values())
 
 
+@pytest.mark.parametrize("rank", [1, 2])
 @pytest.mark.parametrize("groups, mode", [(1, "zeros"), (2, "zeros"), (1, "reflect")])
-def test_zero_rows_through_convolution(groups, mode):
+def test_zero_rows_through_convolution(groups, mode, rank):
     """Output pixels whose every window entry is an exact zero are exact zeros (padding or not)."""
-    check(conv_graph(groups, mode, zero_rows=True), 0, True, seq=9)
+    check(conv_graph(groups, mode, zero_rows=True, rank=rank), 0, True, seq=9)
 
 
 @pytest.mark.parametrize("combine", [lambda xs: (xs[0][:4] + xs[0][2:6]) / 2, lambda xs: xs[0][:4] - xs[0][1:5],

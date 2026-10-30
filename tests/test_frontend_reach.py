@@ -899,3 +899,319 @@ def test_top_level_frequency_buffer_serves_every_block():
     with torch.no_grad():
         recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 16, "depth": 2}))
+class _Convolutions1d(nn.Module):
+    """Whisper's front end: a stride-1 and a stride-2 Conv1d over (batch, channel, time), then token features."""
+
+    def __init__(self, width, stride, padding):
+        super().__init__()
+        self.first = nn.Conv1d(4, width, 3, padding=padding)
+        self.second = nn.Conv1d(width, width, 3, stride=stride, padding=padding)
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, x):
+        h = F.gelu(self.second(F.gelu(self.first(x))))
+        return self.out(h.permute(0, 2, 1))
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("stride, padding", [(1, 0), (1, 1), (2, 1)])
+def test_conv1d_traces_with_a_time_axis_and_derives(stride, padding, use_export):
+    from tensor_engine import ADAM, derive, parameterize
+    traced = trace(lambda width: _Convolutions1d(width, stride, padding), lambda m: (torch.randn(2, 4, 9),), (8, 16),
+                   {"x": "BCT"}, use_export=use_export)
+    second = next(op for op in traced.graph.ops if op.param is traced.graph.params["second.weight"])
+    expected = {"kernel_size": (3,)} | ({"stride": (stride,)} if stride != 1 else {}) \
+        | ({"padding": (padding,)} if padding else {})
+    assert second.attrs["spatial"] == expected
+    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params)
+
+
+class _PositionTable(nn.Module):
+    """Whisper's decoder: token embeddings plus a learned table read at position ids replicated over an extent read
+    in one of several ways, then split into heads (which needs a replicated batch axis to be the batch)."""
+
+    def __init__(self, width, replicate, extent, reduce=False):
+        super().__init__()
+        self.width = width
+        self.replicate = replicate
+        self.extent = extent
+        self.reduce = reduce
+        self.embedding = nn.Embedding(16, width)
+        self.table = nn.Parameter(torch.randn(8, width))
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, tokens):
+        ids = torch.arange(tokens.shape[1]).unsqueeze(0)
+        if self.extent == "unpack":
+            count, _ = tokens.shape[:2]
+        elif self.extent == "arithmetic":
+            count = tokens.shape[0] * 1
+        elif self.extent == "literal":
+            count = 2
+        elif self.extent == "mixed":
+            count = tokens.shape[0] * tokens.shape[1]
+        elif self.extent == "size_call":
+            count = tokens.size(0)
+        else:
+            count = tokens.shape[0] if self.extent in ("batch", "keyword") else tokens.shape[1]
+        if self.extent == "shape_slice":
+            ids = ids.expand(tokens.shape[:2])
+        elif self.extent == "size_slice":
+            ids = ids.expand(tokens.size()[:2])
+        elif self.extent == "torch_size":
+            ids = ids.expand(torch.Size([tokens.shape[0], tokens.shape[1]]))
+        elif self.extent == "keyword":
+            ids = ids.expand(size=(count, -1)) if self.replicate == "expand" else ids.repeat(repeats=(count, 1))
+        else:
+            ids = ids.repeat(count, 1) if self.replicate == "repeat" else ids.expand(count, -1)
+        if self.reduce:
+            return self.out(self.table[ids].mean(0))
+        h = self.embedding(tokens) + self.table[ids]
+        heads = h.view(tokens.shape[0], tokens.shape[1], 2, -1).transpose(1, 2)
+        return self.out(heads.transpose(1, 2).reshape(tokens.shape[0], tokens.shape[1], -1))
+
+
+def _trace_positions(replicate, extent, use_export, **options):
+    return trace(lambda width: _PositionTable(width, replicate, extent, **options),
+                 lambda m: (torch.randint(0, 16, (2, 4)),), (8, 16), {"tokens": "BT"}, use_export=use_export)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("replicate", ["repeat", "expand"])
+@pytest.mark.parametrize("extent", ["batch", "unpack", "arithmetic", "size_call"])
+def test_position_ids_replicated_over_the_batch_index_a_table(extent, replicate, use_export):
+    """The replicated axis's extent reads the batch (directly, through ``b, t = x.shape[:2]`` or arithmetic), so it is
+    the batch axis (fails as a position axis), and a mean over it is rejected as a batch reduction."""
+    _trace_positions(replicate, extent, use_export)
+    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+        _trace_positions(replicate, extent, use_export, reduce=True)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("extent", ["shape_slice", "size_slice", "torch_size"])
+def test_position_ids_expanded_to_a_shape_slice_index_a_table(extent, use_export):
+    _trace_positions("expand", extent, use_export)
+    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+        _trace_positions("expand", extent, use_export, reduce=True)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("replicate", ["repeat", "expand"])
+def test_position_ids_replicated_by_keyword_sizes(replicate, use_export):
+    _trace_positions(replicate, "keyword", use_export)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+def test_position_ids_replicated_over_another_inputs_batch_extent(use_export):
+    class TwoInputs(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.table = nn.Parameter(torch.randn(8, width))
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x, y):
+            ids = torch.arange(x.shape[1]).unsqueeze(0).expand(y.shape[0], -1)
+            return self.out(x + self.table[ids] + y).mean(1)
+
+    trace(TwoInputs, lambda m: (torch.randn(2, 4, m.width), torch.randn(2, 4, m.width)), (8, 16),
+          {"x": "BTF", "y": "BTF"}, use_export=use_export)
+
+
+@pytest.mark.parametrize("replicate", ["repeat", "expand"])
+def test_a_batch_of_one_keeps_its_role_under_fx_and_rejects_under_export(replicate):
+    """FX keeps the batch extent's lineage; Dynamo erases a size-1 extent to a literal, so the replicated axis cannot
+    be told from a position axis and the example is rejected rather than traced differently."""
+    def build(use_export, **options):
+        return trace(lambda width: _PositionTable(width, replicate, "batch", **options),
+                     lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=use_export)
+
+    build(False)
+    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+        build(False, reduce=True)
+    with pytest.raises(FrontendError, match="keeps a size-1 axis of ids at a literal extent"):
+        build(True)
+
+
+def test_position_ids_replicated_over_a_mix_of_roles_reject():
+    with pytest.raises(FrontendError, match=r"to extent \(tokens.shape\[0\] \* tokens.shape\[1\]\), which mixes the "
+                                            r"roles \['batch', 'pos'\]"):
+        _trace_positions("expand", "mixed", False, reduce=True)
+
+
+def test_position_id_sizes_that_do_not_list_the_output_axes_reject():
+    class Sized(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.table = nn.Parameter(torch.randn(8, width))
+
+        def forward(self, x):
+            ids = torch.arange(x.shape[1])[None, :, None]
+            return self.table[ids.expand(x.shape[:2] + (1,))]
+
+    with pytest.raises(FrontendError, match="do not list the 3 axes of its output"):
+        trace(Sized, TOKENS, (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("replicate", ["repeat", "expand"])
+def test_position_ids_replicated_over_a_position_extent_stay_a_position_axis(replicate, use_export):
+    """A T x T grid of ids (the replicated axis reads the position extent) is a position axis: a mean over it is a
+    position reduction, not a batch reduction."""
+    class Grid(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.table = nn.Parameter(torch.randn(8, width))
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            ids = torch.arange(x.shape[1]).unsqueeze(0)
+            ids = ids.repeat(x.shape[1], 1) if replicate == "repeat" else ids.expand(x.shape[1], -1)
+            return self.out(self.table[ids].mean(0))
+
+    traced = trace(Grid, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+    assert [op.kind for op in traced.graph.ops] == ["linear", "position_reduce", "linear"]
+
+
+def test_position_ids_tiled_along_a_position_axis_reject():
+    class Tiled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.table = nn.Parameter(torch.randn(8, width))
+
+        def forward(self, x):
+            return x + self.table[torch.arange(x.shape[1]).repeat(2)[:x.shape[1]]]
+
+    with pytest.raises(FrontendError, match="repeat: repeat tiles a non-singleton axis of ids"):
+        trace(Tiled, TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
+
+
+class _RandomBranch(nn.Module):
+    """LayerDrop: skips the layer on a random draw in training."""
+
+    def __init__(self, width, probability):
+        super().__init__()
+        self.width = width
+        self.probability = probability
+        self.layer = nn.Linear(width, width)
+
+    def forward(self, x):
+        if self.training and torch.rand([]) < self.probability:
+            return x
+        return self.layer(x)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("probability", [0.0, 0.5])
+def test_random_control_flow_rejects_in_training_and_traces_in_eval(probability, use_export):
+    build = lambda train: lambda width: _RandomBranch(width, probability).train(train)  # noqa: E731
+    traced = trace(build(False), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+    assert set(traced.graph.params) == {"layer.weight", "layer.bias"}
+    with pytest.raises(FrontendError) as error:
+        trace(build(True), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+    assert str(error.value) == (
+        "the forward branches on a random draw (e.g. LayerDrop: `if torch.rand([]) < p`); torch reports its condition "
+        "computed by rand, lt: no single graph describes both outcomes, so no trace is made (trace with the branch "
+        "off, e.g. in eval mode, or write it without Python control flow)")
+
+
+def test_data_dependent_control_flow_on_activations_names_the_ops():
+    class Branch(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.layer = nn.Linear(width, width)
+
+        def forward(self, x):
+            return self.layer(x) if x.sum() > 0 else x
+
+    with pytest.raises(FrontendError) as error:
+        trace(Branch, TOKENS, (8, 16), {"x": "BTF"})
+    assert str(error.value) == (
+        "the forward branches on tensor values; torch reports its condition computed by gt: no single graph "
+        "describes both outcomes, so no trace is made (trace with the branch off, e.g. in eval mode, or write it "
+        "without Python control flow)")
+
+
+def test_conv3d_traces_and_is_live_at_its_executed_sizes():
+    from tensor_engine import lint
+
+    class Volume(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv3d(2, width, (2, 3, 1), stride=(1, 2, 1), padding=(1, 0, 0))
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            return self.out(self.conv(x).mean((2, 3, 4)))
+
+    traced = trace(Volume, lambda m: (torch.randn(2, 2, 3, 5, 2),), (8, 16), {"x": "BCDHW"})
+    assert next(op for op in traced.graph.ops if "kernel" in op.attrs).attrs["spatial"] == {
+        "kernel_size": (2, 3, 1), "stride": (1, 2, 1), "padding": (1, 0, 0)}
+    assert [finding.kind for finding in lint(traced)] == []
+
+
+def test_the_random_state_survives_the_fallback_from_fx_to_dynamo():
+    """FX ran the draw concretely; the fallback restores the default generator, so a failed trace leaves no trace."""
+    model = _RandomBranch(8, 0.5).train()
+    inputs = TOKENS(model)
+    state = torch.get_rng_state()
+    with pytest.raises(FrontendError, match="random draw"):
+        _symbolic_trace(model, inputs)
+    assert torch.equal(torch.get_rng_state(), state)
+
+
+def test_a_branch_report_without_ops_says_so_and_claims_no_random_draw():
+    from tensor_engine.frontend import _data_dependent_branch
+
+    class Report(Exception):
+        gb_type = "Data-dependent branching"
+
+    assert _data_dependent_branch(Report("Data-dependent branching\n  Explanation: ...")) == (
+        "the forward branches on tensor values; torch's report lists no ops for its condition: no single graph "
+        "describes both outcomes, so no trace is made (trace with the branch off, e.g. in eval mode, or write it "
+        "without Python control flow)")
+    assert _data_dependent_branch(RuntimeError("something else")) is None
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+def test_same_padded_convolution_is_live_at_its_executed_sizes(use_export):
+    from tensor_engine import lint
+
+    class Same(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 3, padding="same")
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            return self.out(self.conv(x).mean((2, 3)))
+
+    traced = trace(Same, lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"}, use_export=use_export)
+    assert [finding.kind for finding in lint(traced)] == []
+
+
+def test_a_pretrained_frozen_lookup_table_summed_into_a_normalised_stream_derives():
+    """The table's grown part has value 1, which equals `propagation_split`'s second term; the claim has no forward
+    classification for it, so the term is classified by its role, as a dense pretrained weight's is."""
+    from tensor_engine import ADAM, derive, parameterize
+
+    class Positions(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.table = nn.Parameter(torch.randn(8, width), requires_grad=False)
+            self.proj = nn.Linear(width, width, bias=False)
+            self.norm = nn.LayerNorm(width)
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            return self.out(self.norm(self.proj(x + self.table[torch.arange(x.shape[1])].unsqueeze(0))))
+
+    traced = trace(Positions, TOKENS, (8, 16), {"x": "BTF"}, pretrained=True)
+    rules = parameterize(derive(traced.graph), ADAM)
+    assert set(rules) == set(traced.graph.params)
+    assert rules["table"].lr is None

@@ -330,6 +330,30 @@ class GroupedConvolution(torch.nn.Module):
         return self.fc(self.conv(x).mean((2, 3)))
 
 
+class Convolution1d(torch.nn.Module):
+    """A strided, zero-padded Conv1d over (batch, channel, time)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv = torch.nn.Conv1d(3, width, 3, stride=2, padding=1)
+        self.fc = torch.nn.Linear(width, 3)
+
+    def forward(self, x):
+        return self.fc(torch.relu(self.conv(x)).mean(2))
+
+
+class Convolution3d(torch.nn.Module):
+    """A strided, padded Conv3d over (batch, channel, depth, height, width)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv = torch.nn.Conv3d(2, width, (2, 3, 1), stride=(1, 2, 1), padding=(1, 0, 0))
+        self.fc = torch.nn.Linear(width, 3)
+
+    def forward(self, x):
+        return self.fc(torch.relu(self.conv(x)).mean((2, 3, 4)))
+
+
 class Heads(torch.nn.Module):
     """Attention with separate key and value widths: its in-projection biases are slices of one stored vector."""
 
@@ -429,6 +453,10 @@ def corpus():
         "traced_pools": traced_case(Pools, images, {"x": "BCHW"}, {"width": (8, 16)}, 16),
         "traced_grouped_convolution": traced_case(GroupedConvolution, lambda m: (torch.randn(2, m.conv.in_channels, 4, 4),),
                                                   {"x": "BCHW"}, {"width": (8, 16)}, 16),
+        "traced_conv1d": traced_case(Convolution1d, lambda m: (torch.randn(2, 3, 9),), {"x": "BCT"},
+                                     {"width": (8, 16)}, 9),
+        "traced_conv3d": traced_case(Convolution3d, lambda m: (torch.randn(2, 2, 3, 5, 2),), {"x": "BCDHW"},
+                                     {"width": (8, 16)}, 30),
         "traced_heads": traced_case(Heads, lambda m: (torch.randn(2, 5, m.width), torch.randn(2, 5, 2 * m.width)),
                                     {"x": "BTF", "y": "BTF"}, {"width": (8, 16)}, 5),
     }
@@ -474,10 +502,12 @@ def test_primitive_bounds_hold(name):
 
 
 @pytest.mark.slow
-def test_traced_convolution_bounds_hold():
-    """A traced CNN (its input's (batch, channel, height, width) layout recorded; eval-mode batch norm: fixed
+@pytest.mark.parametrize("name", ["traced_cnn", "traced_conv1d", "traced_conv3d"])
+def test_traced_convolution_bounds_hold(name):
+    """A traced convolutional net of any spatial rank (its input's layout recorded; eval-mode batch norm: fixed
     per-channel tables) has a finite certificate, and its output's magnitude bound holds on the torch module."""
-    m = made("traced_cnn")
+    m = made(name)
+    assert any(op.attrs.get("kernel") is not None for op in m.model.graph.ops)
     ((_, out),) = m.certificate.outputs.items()
     assert all(b.bounded for b in (out.size, *out.sources.values()))
     x = m.inputs["x"]
