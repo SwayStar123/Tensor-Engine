@@ -21,6 +21,7 @@ execution half of its primitive (`tensor_engine.primitives`); the repeated block
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import Mapping
 
 import torch
@@ -34,6 +35,7 @@ from . import roles
 from . import torch_ops as ops
 from .primitives import of
 from .primitives.base import Moments, weight_std
+from .provenance import correlated_operands
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
 
@@ -210,6 +212,12 @@ class GraphModel(torch.nn.Module):
         return self.blocks[stream].residuals * self.shape.base_depth[stream]
 
     # ----- init-time scale theory ---------------------------------------------------------------
+    @cached_property
+    def correlated(self) -> dict:
+        """The ops reading correlated operands as independent (`provenance.correlated_operands`) by output name: every
+        constant read from their rules rejects."""
+        return {c.op: c for c in correlated_operands(self.graph)[0]}
+
     def weight_std(self, op: Op) -> float:
         """Entry std of the effective weight (multiplier x stored) at init, from the rules."""
         return weight_std(op, self.ctx)
@@ -233,6 +241,8 @@ class GraphModel(torch.nn.Module):
 
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
+            if op.output.name in self.correlated:
+                self.correlated[op.output.name].reject("init moment")
             y = of(op).predict(op, xs, ctx)
             if make_unit and of(op).unit_constant and y[0] > 0:
                 self.op_scale[(op, layer)] = 1.0 / y[0]

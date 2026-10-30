@@ -6,7 +6,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from .. import provenance, rules
+from .. import lineage, provenance, rules
 from ..assumptions import GradientScale
 from ..capture import join_scaled, leading_indices
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
@@ -97,14 +97,13 @@ class Concat(Gather, Primitive):
     def carried(self, op):
         return op.inputs
 
-    def lineage(self, op, ins):
+    def lineage(self, op, ins, sweep):
         """Along features each part sits at its fraction of the axis (from the parts' traced extents); else spread."""
-        from .. import lineage
         dims = op.output.dims
         axes = [a for a, d in enumerate(dims) if d == op.attrs.get("axis")] if op.attrs["along"] == "features" else []
         extents = [t.dims[axes[0]].base_size for t in op.inputs] if len(axes) == 1 else [None]
         if None in extents:
-            return super().lineage(op, ins)
+            return super().lineage(op, ins, sweep)
         starts = np.cumsum([0, *extents]).tolist()
         return lineage.merged(lineage.placed(l, axes[0], (Fraction(s, starts[-1]), Fraction(s + n, starts[-1])))
                               for l, s, n in zip(ins, starts, extents))

@@ -412,19 +412,39 @@ def test_visibility_moments_reduce_to_the_plain_masks():
     assert joint.keys(8) == 8 + 4 and joint.mask(8)[5].sum() == 2 + 2
 
 
-def test_predicted_rms_runs_through_the_new_primitives():
+def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
+    """Values = keys (V4's shared K = V head): the attention weights are not independent of the values, which the
+    attend's init moment reads them as (claims.ATTEND_MEAN_PLUS_NOISE)."""
     from tensor_engine.primitives.keymask import conformance_graph
     from tensor_engine.torch_model import GraphModel, Shape
     g = conformance_graph()
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+    with pytest.raises(NotImplementedError) as error:
+        model.predicted_rms(8)
+    assert str(error.value) == ("attended: attend reads probs and values as independent at init, but both read 'W_kv', "
+                                "'W_z' at the same coordinates: its init moment has no rule for correlated operands")
+
+
+def test_predicted_rms_of_block_pooled_values():
+    """The conformance graph's pooled values alone: an average of 2 independent positions at uniform weights
+    (zero-init logits)."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph()
+    feats, d, heads, hd, block = g.dim("feats"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim"), \
+        g.dim("block")
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    kv = g.linear(h, (heads, hd), "W_kv")
+    g.loss(g.linear(g.reshape(g.pool(kv, g.linear(h, (heads, hd), "W_z", zero_init=True), block, "kv_pooled"), (d,),
+                              "merged"), g.dim("classes"), "W_out"))
+    d_ = derive_for(g, ADAM)
+    base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "block": 2, "classes": 8}
+    model = GraphModel(g, d_, parameterize(d_, ADAM), Shape(base, {"width": 1.0}, {}))
     rms = model.predicted_rms(8)
-    assert all(math.isfinite(v[0]) for name, v in rms.items() if name not in ("probs",)), rms
-    # the pooled values: an average of 2 independent positions at uniform weights (zero-init logits)
+    assert all(math.isfinite(v[0]) for v in rms.values()), rms
     torch.manual_seed(0)
-    inputs = {"x": torch.randn(64, 8, 16)}
-    _, rec = model(None, record=True, inputs=inputs)
+    _, rec = model(None, record=True, inputs={"x": torch.randn(64, 8, 16)})
     measured = rec["kv_pooled"][0].pow(2).mean().sqrt().item()
     assert abs(rms["kv_pooled"][0] / measured - 1) < 0.15
 
