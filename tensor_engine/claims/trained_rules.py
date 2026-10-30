@@ -1,4 +1,5 @@
-"""Rule-level soundness for TRAINED networks: the engine's exponents bound the trained network without gradient independence.
+"""Rule-level soundness for TRAINED networks: the engine's exponents bound the trained network without gradient
+independence.
 
 Lean: statements generated into `formal/TensorEngine/Generated/TrainedRules.lean`; proofs in
 `formal/TensorEngine/Proofs/TrainedRules.lean` (lemmas under `formal/TensorEngine/Proofs/TrainedRules/`, namespace
@@ -59,8 +60,8 @@ _SEMANTICS = (
 _SCOPE = (
     "SCOPE of the bounded quantities: they are the Lean MODEL's channel decomposition at the hybrid base point (each "
     "linear layer at its init weights W0, biases at their base value, the activations of that point), NOT the executed "
-    "activations of the trained network. For a linear layer y = k W x the decomposition is shared: k dW x + k dW dx_S + "
-    "k G dx_S, local: k W0 dx_L + k G dx_L + k W0 dx_S, prop: k W0 dx_P + k G dx_P; it drops dW dx_L and dW dx_P "
+    "activations of the trained network. For a linear layer y = k W x the decomposition is shared: k dW x + k dW dx_S "
+    "+ k G dx_S, local: k W0 dx_L + k G dx_L + k W0 dx_S, prop: k W0 dx_P + k G dx_P; it drops dW dx_L and dW dx_P "
     "(second order) and G x (the grown part acting on the base input). ")
 
 _HYPS = (
@@ -68,11 +69,11 @@ _HYPS = (
     "linear layers: the sizes are positive for ALL N and Theta bounds c1 N^e <= n <= c2 N^e on N >= 1 (an integer size "
     "cannot equal c N^e exactly); the init matrix has entries in L^2 (hW2), orthogonal within each row and of second "
     "moment sd^2 (derived for Gaussian init); each row of W0 is independent of the layer's base-point input "
-    "(claims.LINEAR_INIT_FORWARD); the entries of the layer's base-point input (hX2) and of each channel's change (hD2) "
-    "are in L^2; sd^2 has the scale sigma and the multiplier^2 the scale k (hk2; the multiplier is 1); for each bias the "
-    "expected mean squares of its base value and of its step have scale 1; and the mean squares are integrable "
-    "(MsInt): of every bias value and step, of y1, z1, y2, z2, y3, of every channel change dy / dz of the three layers, "
-    "and of h1, h2, z3 and the changes dh1, dh2, dz3. ")
+    "(claims.LINEAR_INIT_FORWARD); the entries of the layer's base-point input (hX2) and of each channel's change "
+    "(hD2) are in L^2; sd^2 has the scale sigma and the multiplier^2 the scale k (hk2; the multiplier is 1); for each "
+    "bias the expected mean squares of its base value and of its step have scale 1; and the mean squares are "
+    "integrable (MsInt): of every bias value and step, of y1, z1, y2, z2, y3, of every channel change dy / dz of the "
+    "three layers, and of h1, h2, z3 and the changes dh1, dh2, dz3. ")
 
 _OPT_NOTES = (
     "The gradients (momentum matrices) are ARBITRARY: the statement is worst-case over arbitrary sequences, which are "
@@ -96,7 +97,8 @@ TRAINED_OPNORM_GAIN = Claim(
                "readout). Not covered: a bound for the matrix itself; it is the hypothesis `OpBound` (for Gaussian "
                "entries on an event of probability 1 - (9 e^-8)^(m+n), `trained_gaussian_event`)."),
     terms=(),
-    lean_identity="""∀ (m nn : ℕ), 0 < m → 0 < nn → ∀ (k C : ℝ) (W : Fin m → Fin nn → ℝ), Rules.Trained.OpBound m nn C W →
+    lean_identity="""∀ (m nn : ℕ), 0 < m → 0 < nn → ∀ (k C : ℝ) (W : Fin m → Fin nn → ℝ),
+  Rules.Trained.OpBound m nn C W →
   ∀ u : Fin nn → ℝ,
     Ops.meanSquare m (Ops.linear k W u) ≤ k ^ 2 * C * ((nn : ℝ) + (nn : ℝ) ^ 2 / m) * Ops.meanSquare nn u""",
 )
@@ -131,33 +133,33 @@ PROPAGATION_SPLIT = Claim(
                "its input where b is ANY random vector (any dependence on W: built by backpropagation through W "
                "itself, or anything else) and e is independent of W (any law). Let E = {|W u|^2 <= 64 (m + p) |u|^2 "
                "for every u} be the operator-norm event (probability 1 - (9 e^-8)^(m+p) or more: "
-               "`transpose_reuse_spectral`). Then the output z = `Ops.linear` k W dx satisfies, on E, "
-               "E[1_E ms(z)] <= 128 k^2 (m + m^2/p) E ms(b) + 2 k^2 m E ms(e), ms the mean square over the coordinates "
-               "(the first from the operator norm: no hypothesis on how b depends on W; the second from the "
-               "independence and the orthogonality of W's entries: exactly E ms(k W e) = k^2 m E ms(e)). In RMS exponents (m = N^fan_in, p = N^fan_out, b of RMS N^(dx + share), e of "
-               "RMS N^dx): the gain over sigma + factor + dx is at most max(fan_in/2, fan_in - fan_out/2 + share), "
-               "within the constant 130 (`propagation_split_scaling`, share <= 0, i.e. the built part is no larger than "
-               "the change). This is the rule: exponent(W dx) = max(CLT gain + |dx|, coherent gain + |built part|), "
-               "the CLT gain fan_in/2 for the part independent of W and the coherent gain fan_in - fan_out/2 for the part "
-               "built through W^T. It is an upper bound for any built part and attained by the canonical one, b = "
-               "k W^T v (v fixed): `transpose_reuse_mixed` gives exactly E|z|^2 = k^4 m ((m + p - 2) s^4 + mu4) |v|^2 + "
-               "k^2 s^2 p E|e|^2, whose first term is the coherent term (m^2/p) times the built part's second moment. "
-               "The lower side is proved too (`propagation_split_tight`, from that identity and s^4 <= mu4): for "
-               "b = k W^T v and any independent mean-zero e, E sum_i z_i^2 >= k^2 s^2 ((m + p - 1) E|b|^2 + p E|e|^2) "
-               "with E|b|^2 = k^2 s^2 m |v|^2, i.e. E ms(z) >= k^2 s^2 ((m^2/p) E ms(b) + m E ms(e)) up to the "
-               "lower-order m/p: each of the two terms is attained within the constant 128 of the upper bound, so the "
-               "max of the rule is the scale of the operator, not only an upper bound. "
-               "The statement has instances with a built part that genuinely depends on W (`propagation_split_nonvacuous`: "
-               "b = k W^T 1, e Gaussian, both nonzero, W not independent of b), and the node theorem built on it "
-               "(`nodeHyp_linear_split`) has an instance at a share below 0 inside a network layer "
-               "(`node_split_has_instances`: fan-in ⌈N⌉ + 1, fan-out 1, Gaussian init, a nonzero input change independent of "
-               "W (a stop-gradient input) truncated to the operator-norm event, share N^-1/2, every hypothesis discharged; "
-               "its built part is zero, and the layer's own update and grown part are zero). "
-               "Not covered here: the size of the built part (the engine derives it; it enters the proof as the "
-               "hypothesis share), whether the rest of a TRAINED network's change is independent of W (it is only for "
-               "changes not built through W^T: in the infinite-width limit the Z-dot term of a product W x is exactly "
-               "the part of x built through W^T, `netsor_yang_zdot`, and the rest meets W only through Gram entries), "
-               "and Gaussian entries (the operator-norm tail uses the Gaussian law)."),
+               "`transpose_reuse_spectral`). Then the output z = `Ops.linear` k W dx satisfies, on E, E[1_E ms(z)] <= "
+               "128 k^2 (m + m^2/p) E ms(b) + 2 k^2 m E ms(e), ms the mean square over the coordinates (the first from "
+               "the operator norm: no hypothesis on how b depends on W; the second from the independence and the "
+               "orthogonality of W's entries: exactly E ms(k W e) = k^2 m E ms(e)). In RMS exponents (m = N^fan_in, p "
+               "= N^fan_out, b of RMS N^(dx + share), e of RMS N^dx): the gain over sigma + factor + dx is at most "
+               "max(fan_in/2, fan_in - fan_out/2 + share), within the constant 130 (`propagation_split_scaling`, share "
+               "<= 0, i.e. the built part is no larger than the change). This is the rule: exponent(W dx) = max(CLT "
+               "gain + |dx|, coherent gain + |built part|), the CLT gain fan_in/2 for the part independent of W and "
+               "the coherent gain fan_in - fan_out/2 for the part built through W^T. It is an upper bound for any "
+               "built part and attained by the canonical one, b = k W^T v (v fixed): `transpose_reuse_mixed` gives "
+               "exactly E|z|^2 = k^4 m ((m + p - 2) s^4 + mu4) |v|^2 + k^2 s^2 p E|e|^2, whose first term is the "
+               "coherent term (m^2/p) times the built part's second moment. The lower side is proved too "
+               "(`propagation_split_tight`, from that identity and s^4 <= mu4): for b = k W^T v and any independent "
+               "mean-zero e, E sum_i z_i^2 >= k^2 s^2 ((m + p - 1) E|b|^2 + p E|e|^2) with E|b|^2 = k^2 s^2 m |v|^2, "
+               "i.e. E ms(z) >= k^2 s^2 ((m^2/p) E ms(b) + m E ms(e)) up to the lower-order m/p: each of the two terms "
+               "is attained within the constant 128 of the upper bound, so the max of the rule is the scale of the "
+               "operator, not only an upper bound. The statement has instances with a built part that genuinely "
+               "depends on W (`propagation_split_nonvacuous`: b = k W^T 1, e Gaussian, both nonzero, W not independent "
+               "of b), and the node theorem built on it (`nodeHyp_linear_split`) has an instance at a share below 0 "
+               "inside a network layer (`node_split_has_instances`: fan-in ⌈N⌉ + 1, fan-out 1, Gaussian init, a "
+               "nonzero input change independent of W (a stop-gradient input) truncated to the operator-norm event, "
+               "share N^-1/2, every hypothesis discharged; its built part is zero, and the layer's own update and "
+               "grown part are zero). Not covered here: the size of the built part (the engine derives it; it enters "
+               "the proof as the hypothesis share), whether the rest of a TRAINED network's change is independent of W "
+               "(it is only for changes not built through W^T: in the infinite-width limit the Z-dot term of a product "
+               "W x is exactly the part of x built through W^T, `netsor_yang_zdot`, and the rest meets W only through "
+               "Gram entries), and Gaussian entries (the operator-norm tail uses the Gaussian law)."),
     terms=((("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 2)), ("dx", F(1)), ("factor", F(1)),
             ("share", F(1))),
            (("sigma", F(1)), ("fan_in", F(1, 2)), ("dx", F(1)), ("factor", F(1)))),
@@ -189,26 +191,26 @@ PROPAGATION_SPLIT = Claim(
 
 PROPAGATION_ZDOT = Claim(
     name="propagation_zdot",
-    used_by=("`provenance.built_parts`: what the Z-dot theorem (`netsor_moment_zdot_stein`, `netsor_yang_zdot`) says about "
-             "the part of an input built through W^T: its size is at most the input's, and it is zero for a change "
-             "independent of the opposite class's Gaussians (the share `none`)"),
-    statement=("The limit (one dimension class, square matrices) of a NETSOR⊤+ program, instruction k and the earlier uses t "
-               "of the class opposite to k (the transposed uses, for a forward k). The coherent part of W x (x the input "
-               "of k) is Σ_t c*_tk dir_t with c*_tk = `zdotC` = E[ξ_t res_k(ξ)] (`zdotStar_eq_cov`: the coefficient of "
-               "the input's Gram-Schmidt residual along the Gaussian ξ_t of the use t, i.e. the coefficients of the "
-               "L²-projection of res_k on the span of the opposite class's Gaussians: the part of the input built through "
-               "W^T). (1) Bessel: Σ_t (c*_tk)² <= E res_k² (= L*_kk², `pivot_sq_eq`): the built part is never larger than "
-               "the input's innovation, whatever its dependence on W (φ jointly pseudo-Lipschitz; no nondegeneracy). "
-               "(2) GIA: when every φ is differentiable and res_k does not depend on ξ_t, c*_tk = 0 (`zdotGM_eq_zero_of_indep`): "
-               "a change independent of the earlier transposed uses' Gaussians has nothing built through W^T, so W acts "
-               "on it with the CLT gain alone (the engine's built share `none`, e.g. a stop-gradient input). Only "
-               "ONE dimension class n (square matrices) and the limit: there the coherent and CLT gains coincide (fan_in "
-               "= fan_out), so this theorem fixes the structure (built part = projection, size <= the input's, zero "
-               "iff independent) but not the exponent claim for a rectangular W (claims.PROPAGATION_SPLIT, proved at "
-               "finite width from the operator norm and independence); extending the master theorem to rectangular "
-               "dimension classes (todo P0.7.2) would give the exponent claim from this theorem. The size of the built "
-               "part of a TRAINED network's change is not computed here (the engine derives it from the gradient flow, "
-               "`provenance.built_parts`)."),
+    used_by=("`provenance.built_parts`: what the Z-dot theorem (`netsor_moment_zdot_stein`, `netsor_yang_zdot`) says "
+             "about the part of an input built through W^T: its size is at most the input's, and it is zero for a "
+             "change independent of the opposite class's Gaussians (the share `none`)"),
+    statement=("The limit (one dimension class, square matrices) of a NETSOR⊤+ program, instruction k and the earlier "
+               "uses t of the class opposite to k (the transposed uses, for a forward k). The coherent part of W x (x "
+               "the input of k) is Σ_t c*_tk dir_t with c*_tk = `zdotC` = E[ξ_t res_k(ξ)] (`zdotStar_eq_cov`: the "
+               "coefficient of the input's Gram-Schmidt residual along the Gaussian ξ_t of the use t, i.e. the "
+               "coefficients of the L²-projection of res_k on the span of the opposite class's Gaussians: the part of "
+               "the input built through W^T). (1) Bessel: Σ_t (c*_tk)² <= E res_k² (= L*_kk², `pivot_sq_eq`): the "
+               "built part is never larger than the input's innovation, whatever its dependence on W (φ jointly "
+               "pseudo-Lipschitz; no nondegeneracy). (2) GIA: when every φ is differentiable and res_k does not depend "
+               "on ξ_t, c*_tk = 0 (`zdotGM_eq_zero_of_indep`): a change independent of the earlier transposed uses' "
+               "Gaussians has nothing built through W^T, so W acts on it with the CLT gain alone (the engine's built "
+               "share `none`, e.g. a stop-gradient input). Only ONE dimension class n (square matrices) and the limit: "
+               "there the coherent and CLT gains coincide (fan_in = fan_out), so this theorem fixes the structure "
+               "(built part = projection, size <= the input's, zero iff independent) but not the exponent claim for a "
+               "rectangular W (claims.PROPAGATION_SPLIT, proved at finite width from the operator norm and "
+               "independence); extending the master theorem to rectangular dimension classes (todo P0.7.2) would give "
+               "the exponent claim from this theorem. The size of the built part of a TRAINED network's change is not "
+               "computed here (the engine derives it from the gradient flow, `provenance.built_parts`)."),
     terms=(),
     lean_identity="""∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
   (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → ∀ {K k : ℕ},
@@ -225,14 +227,15 @@ PROPAGATION_ZDOT = Claim(
 PROPAGATION_SPLIT_NONVACUOUS = Claim(
     name="propagation_split_nonvacuous",
     used_by="`propagation_split`: its hypotheses are satisfiable by a built part that depends on W",
-    statement=("For every sizes m, p >= 1 and every k != 0 there is a probability space with a p x m matrix Z of independent "
-               "N(0, 1) entries, b = k Z^T 1 (b_j = k sum_i Z_ij: built from W^T, so NOT independent of Z: "
+    statement=("For every sizes m, p >= 1 and every k != 0 there is a probability space with a p x m matrix Z of "
+               "independent N(0, 1) entries, b = k Z^T 1 (b_j = k sum_i Z_ij: built from W^T, so NOT independent of Z: "
                "E[Z_0j b_j] = k != 0) and e a vector of independent N(0, 1) entries independent of Z, satisfying every "
                "hypothesis of `propagation_split`, with E b_j^2 = k^2 p and E e_j^2 = 1 both nonzero: the split is not "
                "degenerate (neither part zero, the built part dependent on W). The `Ops.linear` output's exact second "
                "moment for such b is `transpose_reuse_mixed`'s; this claim is only that the hypotheses are met."),
     terms=(),
-    lean_identity="""∀ (m p : ℕ), 0 < m → 0 < p → ∀ k : ℝ, k ≠ 0 → ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω))
+    lean_identity="""∀ (m p : ℕ), 0 < m → 0 < p → ∀ k : ℝ, k ≠ 0 →
+  ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω))
     (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
   (∀ i j, Measurable (Z i j)) ∧ iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) ∧
   (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) ∧ (∀ j, MemLp (b j) 2) ∧ (∀ j, MemLp (e j) 2) ∧
@@ -312,25 +315,25 @@ RULE_MODEL_MLP2_TRAINED = Claim(
     statement=("The engine's derived exponents bound the 2-hidden-layer ReLU MLP + Adam for a network TRAINED by "
                "backpropagation: round 3's `rule_model_mlp2_real` with the gradient-independence hypothesis "
                "(`hindD`: init rows independent of each channel's change) REMOVED. " + _SEMANTICS +
-               "Hypotheses (`Mlp2Hop`, `Mlp2TClaims`): an event E (one per N) on which each init matrix W0 has "
-               "|W0 v|^2 <= 64 sd^2 (m + n) |v|^2 for all v; the trained quantities of layers 1 and 2 (grown part, "
-               "step) and bias steps are zero off E, so every channel's change is zero off E (derived); for each "
-               "linear layer: the BASE POINT's forward claim as in `rule_model_mlp2_real` (orthogonal entries of "
-               "second moment sd^2 in L^2, each row independent of the layer's input at the base point: "
-               "claims.LINEAR_INIT_FORWARD; true at initialisation, false for a grown bias trained through the "
-               "layer's own init weights, see docs/findings.md), the sizes, the init / step / grown "
-               "scales, and the update structure's actions (the step "
-               "on the input and on the shared change, the grown part on each change, each at most a constant times "
-               "its model value: ASSUMED, as in round 3). " + _HYPS + _SCOPE + "NOTHING is assumed about how the changes (or the grown parts, steps, "
-               "biases) depend on the init weights. Conclusion: every tensor's expected mean square at the base "
-               "point and each channel's expected mean-square change (the change on E, zero off E) is at most a "
-               "constant times width^(2e) for its exponent e in the model's evaluation of the graph (`EvaluatesTo 1 "
-               "Mlp2.ops`), which the differential test checks equal to the engine's. The init matrix's action on "
-               "each channel's "
+               "Hypotheses (`Mlp2Hop`, `Mlp2TClaims`): an event E (one per N) on which each init matrix W0 has |W0 "
+               "v|^2 <= 64 sd^2 (m + n) |v|^2 for all v; the trained quantities of layers 1 and 2 (grown part, step) "
+               "and bias steps are zero off E, so every channel's change is zero off E (derived); for each linear "
+               "layer: the BASE POINT's forward claim as in `rule_model_mlp2_real` (orthogonal entries of second "
+               "moment sd^2 in L^2, each row independent of the layer's input at the base point: "
+               "claims.LINEAR_INIT_FORWARD; true at initialisation, false for a grown bias trained through the layer's "
+               "own init weights, see docs/findings.md), the sizes, the init / step / grown scales, and the update "
+               "structure's actions (the step on the input and on the shared change, the grown part on each change, "
+               "each at most a constant times its model value: ASSUMED, as in round 3). "
+               "" + _HYPS + _SCOPE + "NOTHING is assumed about how the changes (or the grown parts, steps, "
+               "biases) depend on the init weights. Conclusion: every tensor's expected mean square at the base point "
+               "and each channel's expected mean-square change (the change on E, zero off E) is at most a constant "
+               "times width^(2e) for its exponent e in the model's evaluation of the graph (`EvaluatesTo 1 Mlp2.ops`), "
+               "which the differential test checks equal to the engine's. The init matrix's action on each channel's "
                "change is bounded by its operator norm (`trained_opnorm_gain`) with the spectral gain the model's "
                "`propagationGain` dominates (`trained_propagation_gain`): W_in: 0, W_h1: 1/2, W_out: 1 (the "
-               "'independent' reading would give 1/2 for W_out, which backprop-built changes violate). Not covered: the update's and grown part's actions "
-               "(hypotheses until derived from the optimizer), Muon, attention, other graphs."),
+               "'independent' reading would give 1/2 for W_out, which backprop-built changes violate). Not covered: "
+               "the update's and grown part's actions (hypotheses until derived from the optimizer), Muon, attention, "
+               "other graphs."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
@@ -344,21 +347,20 @@ RULE_MODEL_MLP2_TRAINED_GAUSSIAN = Claim(
     used_by=("solve.evaluate on the derived MLP + Adam, Gaussian init: the bounds hold for the network's own changes "
              "on an event of probability 1 - O((9 e^-8)^width)"),
     statement=("Gaussian instance of `rule_model_mlp2_trained`. The init matrices are W0_l = sd_l Z_l with independent "
-               "standard Gaussian entries Z_l (`Mlp2IsGauss`). Let E be the event on which all three Z_l have "
-               "|Z v|^2 <= 64 (m + n) |v|^2 for every v. For ANY network M of the shape (any random grown parts, steps, "
-               "bias steps: any training history), let T = `mlp2Trunc E M` be M with those trained quantities "
-               "replaced by zero off E. If T satisfies `Mlp2TClaims` (the claims of `rule_model_mlp2_trained` for T and "
-               "E, minus the operator-norm hypothesis, which is derived), then: (1) every tensor's expected mean "
-               "square at the base point and each channel's change of T are at most a constant times width^(2e) "
-               "(e of the evaluation of `Mlp2.ops`, as there); (2) on E, T's change tensors in every channel ARE M's "
-               "own (`Mlp2Agree`), so (1) bounds "
-               "E[1_E ms(change of M)] <= E[ms(change of T)], which is P(E) E[ms(change of M) | E] (it does NOT bound the "
-               "unconditional E[ms(change of M)]; the in-probability form does); (3) the complement of E has probability at most "
-               "(9 e^-8)^(d0 + n1) + (9 e^-8)^(n1 + n2) + (9 e^-8)^(n2 + n3). `trained_conditioning` and "
-               "`trained_in_probability` convert (1)-(3) to conditional and in-probability bounds. The base point's "
-               "forward hypotheses (rows of W0 independent of the layer's input at the base point) remain "
-               "hypotheses of `Mlp2TClaims`: they hold at initialisation (B = 0) and fail for grown biases trained "
-               "through the readout's init weights (docs/findings.md). " + _SCOPE),
+               "standard Gaussian entries Z_l (`Mlp2IsGauss`). Let E be the event on which all three Z_l have |Z v|^2 "
+               "<= 64 (m + n) |v|^2 for every v. For ANY network M of the shape (any random grown parts, steps, bias "
+               "steps: any training history), let T = `mlp2Trunc E M` be M with those trained quantities replaced by "
+               "zero off E. If T satisfies `Mlp2TClaims` (the claims of `rule_model_mlp2_trained` for T and E, minus "
+               "the operator-norm hypothesis, which is derived), then: (1) every tensor's expected mean square at the "
+               "base point and each channel's change of T are at most a constant times width^(2e) (e of the evaluation "
+               "of `Mlp2.ops`, as there); (2) on E, T's change tensors in every channel ARE M's own (`Mlp2Agree`), so "
+               "(1) bounds E[1_E ms(change of M)] <= E[ms(change of T)], which is P(E) E[ms(change of M) | E] (it does "
+               "NOT bound the unconditional E[ms(change of M)]; the in-probability form does); (3) the complement of E "
+               "has probability at most (9 e^-8)^(d0 + n1) + (9 e^-8)^(n1 + n2) + (9 e^-8)^(n2 + n3). "
+               "`trained_conditioning` and `trained_in_probability` convert (1)-(3) to conditional and in-probability "
+               "bounds. The base point's forward hypotheses (rows of W0 independent of the layer's input at the base "
+               "point) remain hypotheses of `Mlp2TClaims`: they hold at initialisation (B = 0) and fail for grown "
+               "biases trained through the readout's init weights (docs/findings.md). " + _SCOPE),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
@@ -418,15 +420,13 @@ RULE_MODEL_MLP2_MUON_TRAINED = Claim(
     used_by=("solve.evaluate on the derived MLP + Muon (`MlpMuon.ops`): no gradient independence and no assumed "
              "actions (UpdateActions' `actions_of_muon`)"),
     statement=(_OPT_COMMON +
-               "Muon (plain): `Mlp2Muon`: each matrix's step at count t >= 1 is "
-               "-eta_t `Ops.orthogonalise` (the executed Newton-Schulz direction) of an ARBITRARY matrix (the "
-               "optimizer's combination of gradient and momentum) and its grown part the sum of the earlier steps, "
-               "|eta_s| <= eta_max; with the rank scale min(n, m) the flat entry scale (1.21 eta_max)^2 min(n, m) / (m n) "
-               "has the scales of W_in 1, W_h1 width^-1/2, W_out width^-1; the model's flat update gains "
-               "n^2 / min(n, m) (kernel-checked: [1], [width^1/2], [width^1]). Conclusion as "
-               "`rule_model_mlp2_trained`, for the evaluation "
-               "of `MlpMuon.ops` (the differential test's `mlp2_relu_muon`; its values are Adam's). "
-               "Not covered: the rank-capped Muon."),
+               "Muon (plain): `Mlp2Muon`: each matrix's step at count t >= 1 is -eta_t `Ops.orthogonalise` (the "
+               "executed Newton-Schulz direction) of an ARBITRARY matrix (the optimizer's combination of gradient and "
+               "momentum) and its grown part the sum of the earlier steps, |eta_s| <= eta_max; with the rank scale "
+               "min(n, m) the flat entry scale (1.21 eta_max)^2 min(n, m) / (m n) has the scales of W_in 1, W_h1 "
+               "width^-1/2, W_out width^-1; the model's flat update gains n^2 / min(n, m) (kernel-checked: [1], "
+               "[width^1/2], [width^1]). Conclusion as `rule_model_mlp2_trained`, for the evaluation of `MlpMuon.ops` "
+               "(the differential test's `mlp2_relu_muon`; its values are Adam's). Not covered: the rank-capped Muon."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
@@ -496,7 +496,8 @@ RULE_MODEL_MLP2_MUON_TRAINED_GAUSSIAN = Claim(
     used_by=("the end-to-end statement for the derived MLP + Muon with Gaussian init: no gradient independence, no "
              "assumed actions"),
     statement=(_NATURAL + "Muon form: `Mlp2Muon` (as in `rule_model_mlp2_muon_trained`: each step is -eta_t "
-               "`Ops.orthogonalise` of an arbitrary matrix, plain Muon, `MlpMuon.ops`). Not covered: rank-capped Muon."),
+               "`Ops.orthogonalise` of an arbitrary matrix, plain Muon, `MlpMuon.ops`). Not covered: rank-capped "
+               "Muon."),
     terms=(),
     lean_identity=_GAUSS_BINDERS + "\n  Rules.Trained.Mlp2Muon M A r →" + _gauss_concl("MlpMuon.ops"),
 )
@@ -506,22 +507,23 @@ TRAINED_NONVACUOUS = Claim(
     used_by=("the satisfiability of the trained theorems' hypotheses on a GROWING ray (an integer-valued size cannot "
              "equal c N^v on every real N >= 1, so hypotheses stated that way would be vacuous; sizes here are Theta "
              "bounds)"),
-    statement=("A concrete instance of `rule_model_mlp2_adam_trained_gaussian` and `rule_model_mlp2_muon_trained_gaussian`. "
-               "Ray: one axis `width` with rate 1. Sizes: input 1, hidden widths n1 = n2 = ceil(N) + 1 (Theta(N), "
-               "`ThetaSize` (= `Rules.SizeTheta`) with exponent width^1, of positive value 1), output 1. Probability space for each N: independent "
-               "standard Gaussians, one per entry of the three init matrices (a product of Gaussian measures); init "
-               "W0_1 = Z1, W0_2 = N^(-1/2) Z2, W0_3 = N^(-1) Z3 (the engine's init scales, non-degenerate); input the "
-               "all-ones vector, biases and bias steps zero (the base point is the initial point, so the forward "
-               "claims' independence holds); the training history is TRIVIAL (every grown part and step is zero, "
-               "which is Adam's / Muon's step form with learning rate 0). All hypotheses hold: `Mlp2TBase` of the "
-               "truncated network (forward claims with the moment fields derived from the Gaussian law, row "
-               "independence from the independence of disjoint coordinate sets, L^2 entries, sizes, scales, "
-               "integrability), `Mlp2Adam`, `Mlp2Muon`, `Mlp2IsGauss`, measurability, independence and law of the "
-               "Z's. The conclusions (the engine's exponents bound every tensor and change; probability of the event) "
-               "therefore hold for it. This shows the hypotheses are jointly satisfiable on a growing ray with "
-               "Gaussian init; it does not show that nontrivial training histories satisfy the update hypotheses "
-               "(`Mlp2Adam` is satisfiable by every Adam trajectory by the theorem's own form; the integrability and "
-               "L^2 hypotheses of the changes are what a nonzero history must supply)."),
+    statement=("A concrete instance of `rule_model_mlp2_adam_trained_gaussian` and "
+               "`rule_model_mlp2_muon_trained_gaussian`. Ray: one axis `width` with rate 1. Sizes: input 1, hidden "
+               "widths n1 = n2 = ceil(N) + 1 (Theta(N), `ThetaSize` (= `Rules.SizeTheta`) with exponent width^1, of "
+               "positive value 1), output 1. Probability space for each N: independent standard Gaussians, one per "
+               "entry of the three init matrices (a product of Gaussian measures); init W0_1 = Z1, W0_2 = N^(-1/2) Z2, "
+               "W0_3 = N^(-1) Z3 (the engine's init scales, non-degenerate); input the all-ones vector, biases and "
+               "bias steps zero (the base point is the initial point, so the forward claims' independence holds); the "
+               "training history is TRIVIAL (every grown part and step is zero, which is Adam's / Muon's step form "
+               "with learning rate 0). All hypotheses hold: `Mlp2TBase` of the truncated network (forward claims with "
+               "the moment fields derived from the Gaussian law, row independence from the independence of disjoint "
+               "coordinate sets, L^2 entries, sizes, scales, integrability), `Mlp2Adam`, `Mlp2Muon`, `Mlp2IsGauss`, "
+               "measurability, independence and law of the Z's. The conclusions (the engine's exponents bound every "
+               "tensor and change; probability of the event) therefore hold for it. This shows the hypotheses are "
+               "jointly satisfiable on a growing ray with Gaussian init; it does not show that nontrivial training "
+               "histories satisfy the update hypotheses (`Mlp2Adam` is satisfiable by every Adam trajectory by the "
+               "theorem's own form; the integrability and L^2 hypotheses of the changes are what a nonzero history "
+               "must supply)."),
     terms=(),
     lean_identity="""Rules.Trained.Mlp2TBase (Rules.Trained.mlp2Trunc
       (Rules.Trained.Mlp2Event Rules.Trained.Witness.Z1 Rules.Trained.Witness.Z2 Rules.Trained.Witness.Z3)
@@ -558,7 +560,7 @@ TRAINED_OUTPUT_IN_PROBABILITY = Claim(
   (M T : Rules.Mlp2Net Ω d0 n1 n2 n3),
   (∀ N (ω : Ω N), ω ∈ E N → Rules.Trained.Mlp2Agree M T N ω) → (∀ c, Rules.MsInt Ω n3 (T.dz3 c)) →
   ∀ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs → (∀ i (hi : i < vs.length), Rules.ChangeR A r (T.q i) vs[i]) →
-  ∀ (h8 : 8 < vs.length), let v := vs[8]
+  ∃ (h8 : 8 < vs.length), let v := vs[8]
   (∀ e, v.2.1 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
     volume.real {ω : Ω N | t * (C * N ^ (2 * Rules.Exp.val A r e)) ≤ Ops.meanSquare (n3 N) (M.dz3 0 N ω)}
       ≤ 1 / t + volume.real (E N)ᶜ) ∧
@@ -619,8 +621,8 @@ def _hist_identity(binders: str, net: str, opt: str, ops: str) -> str:
 
 TRAINED_NONVACUOUS_HISTORY = Claim(
     name="trained_nonvacuous_history",
-    used_by=("the satisfiability of `rule_model_mlp2_adam_trained_gaussian`'s hypotheses with a NONZERO training history "
-             "whose steps depend on the init weights"),
+    used_by=("the satisfiability of `rule_model_mlp2_adam_trained_gaussian`'s hypotheses with a NONZERO training "
+             "history whose steps depend on the init weights"),
     statement=(_HIST_COMMON.format(
         opt="adam", Opt="Adam", step="Witness.adamStep",
         opt_text=("OPTIMIZER: Adam (`Witness.histAdamE`): the step at count t is -eta adamDir of the (constant) "
@@ -652,7 +654,8 @@ TRAINED_NONVACUOUS_HISTORY_MUON = Claim(
         f"{_W}.histMuonE ks eps t c", "Muon", "MlpMuon.ops"),
 )
 
-CLAIMS: tuple[Claim, ...] = (TRAINED_OPNORM_GAIN, TRAINED_GAUSSIAN_EVENT, PROPAGATION_SPLIT, PROPAGATION_SPLIT_NONVACUOUS, PROPAGATION_ZDOT,
+CLAIMS: tuple[Claim, ...] = (TRAINED_OPNORM_GAIN, TRAINED_GAUSSIAN_EVENT, PROPAGATION_SPLIT,
+                             PROPAGATION_SPLIT_NONVACUOUS, PROPAGATION_ZDOT,
                              TRAINED_PROPAGATION_GAIN,
                              TRAINED_CONDITIONING, TRAINED_IN_PROBABILITY, TRAINED_OUTPUT_IN_PROBABILITY,
                              RULE_MODEL_MLP2_TRAINED,

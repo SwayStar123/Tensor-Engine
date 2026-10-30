@@ -3,7 +3,6 @@ update-RMS matching (`UnitRMS`), the Sinkhorn-balanced update (`Balanced`), and 
 `update_norms.clip_factor`): their rules, their execution against the closed forms, and the engine's view of them.
 
 """
-import dataclasses
 import math
 from fractions import Fraction
 
@@ -19,7 +18,7 @@ from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
-from tests.patching import patch_claim
+from tests.patching import patch_claim, without_facts
 from tensor_engine.update_norms import (BALANCED_FLAT_SPECTRUM, CLIP_AS_MULTIPLIER, Balanced, UnitRMS, clip_factor,
                                         score_clip_factors)
 
@@ -259,12 +258,12 @@ def test_balanced_rules_read_their_proved_facts(monkeypatch):
     assert Balanced().first_step(one_use) == Elementwise().first_step(one_use)
     capped = lrs(graph, BALANCED)
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
-                dataclasses.replace(BALANCED_RANK_ONE_SIGN, facts=frozenset()))
+                without_facts(BALANCED_RANK_ONE_SIGN, "rank_one_step_is_sign_outer_product"))
     assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (BALANCED_FLAT_SPECTRUM,))
     with pytest.raises(NotImplementedError, match="balanced_rank_one_sign"):
         Balanced().first_step(one_use)
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_DIAGONAL",
-                dataclasses.replace(BALANCED_DIAGONAL, facts=frozenset()))
+                without_facts(BALANCED_DIAGONAL, "step_rank_at_most_gradient_rank"))
     assert Balanced(rank=n).cap is None and one.cap is None and Balanced().cap is None
     assert lrs(graph, BALANCED) != capped
 

@@ -64,6 +64,16 @@ def balanced_diagonal_identity : Prop :=
         (fun U => rowN (colN U))^[k] (rowN (Matrix.diagonal keep * G)) = Matrix.diagonal d * G * Matrix.diagonal e ∧
         ((fun U => rowN (colN U))^[k] (rowN (Matrix.diagonal keep * G))).rank ≤ G.rank
 
+/-- Consequence `step_rank_at_most_gradient_rank` of `balanced_diagonal_identity`, read by the rules. -/
+def balanced_diagonal_step_rank_at_most_gradient_rank : Prop :=
+  ∀ (m n : ℕ),
+    let rowN : Matrix (Fin m) (Fin n) ℝ → Matrix (Fin m) (Fin n) ℝ :=
+      fun U => Matrix.of fun i j => U i j / Real.sqrt (∑ j', U i j' ^ 2)
+    let colN : Matrix (Fin m) (Fin n) ℝ → Matrix (Fin m) (Fin n) ℝ :=
+      fun U => Matrix.of fun i j => U i j / Real.sqrt (∑ i', U i' j ^ 2)
+    ∀ (G : Matrix (Fin m) (Fin n) ℝ) (keep : Fin m → ℝ) (k : ℕ),
+      ((fun U => rowN (colN U))^[k] (rowN (Matrix.diagonal keep * G))).rank ≤ G.rank
+
 /-- On a rank-one gradient G = a b^T (a in R^m, b in R^n, any signs or zeros): the row normalisation is exactly sign(a) (b / |b|)^T; after K = 2k + 3 >= 3 alternating normalisations (row first and last) the result is exactly sign(a) sign(b)^T / sqrt(n_b), n_b = #{j : b_j != 0} = sum_j sign(b_j)^2, and every further row-column pair leaves it unchanged (a fixed point). The zero-row mask keeps it rank one (D_keep a b^T = (keep a) b^T). So the balanced step sqrt(n) U^(K) = sqrt(n / n_b) sign(a) sign(b)^T is sign descent's step on that gradient (sign(a_i b_j) = sign(a_i) sign(b_j)) up to the factor sqrt(n / n_b) (1 for an input without zeros): entries +-1, a rank-one update with unit singular vectors sign(a)/sqrt(n_a), sign(b)/sqrt(n_b), and on the example's own input it is coherent: (sqrt(n) U^(K) b)_i = sign(a_i) sqrt(n / n_b) sum_j |b_j| (a law of large numbers sum over the fan-in, the aligned gain). Only K = 1 (one row normalisation) differs: sign(a) (b / RMS(b))^T, the input's magnitudes kept. About the mathematical normalisations (Mathlib `Matrix.vecMulVec`).
     Used by: update_norms.Balanced.structure / cap / assumes / first_step (a rank-one gradient: the balanced step is a sign outer product, an aligned rank-one update acting coherently on the example's input).
     Read by (generated): update_norms._rank_one_is_sign. -/
@@ -82,6 +92,18 @@ def balanced_rank_one_sign_identity : Prop :=
     (∑ j, ((SignType.sign (b j) : SignType) : ℝ) ^ 2 = ∑ j, if b j ≠ 0 then (1 : ℝ) else 0) ∧
     (∀ k : ℕ, ∀ i, Matrix.mulVec (Real.sqrt n • (fun U => rowN (colN U))^[k + 1] (rowN (Matrix.vecMulVec a b))) b i
         = ((SignType.sign (a i) : SignType) : ℝ) * (Real.sqrt n / Real.sqrt (∑ j', ((SignType.sign (b j') : SignType) : ℝ) ^ 2)) * ∑ j, |b j|)
+
+/-- Consequence `rank_one_step_is_sign_outer_product` of `balanced_rank_one_sign_identity`, read by the rules. -/
+def balanced_rank_one_sign_rank_one_step_is_sign_outer_product : Prop :=
+  ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
+    let rowN : Matrix (Fin m) (Fin n) ℝ → Matrix (Fin m) (Fin n) ℝ :=
+      fun U => Matrix.of fun i j => U i j / Real.sqrt (∑ j', U i j' ^ 2)
+    let colN : Matrix (Fin m) (Fin n) ℝ → Matrix (Fin m) (Fin n) ℝ :=
+      fun U => Matrix.of fun i j => U i j / Real.sqrt (∑ i', U i' j ^ 2)
+    ∀ (keep : Fin m → ℝ) (k : ℕ),
+      (fun U => rowN (colN U))^[k + 1] (rowN (Matrix.diagonal keep * Matrix.vecMulVec a b))
+        = Matrix.vecMulVec (fun i => ((SignType.sign (keep i * a i) : SignType) : ℝ))
+            (fun j => ((SignType.sign (b j) : SignType) : ℝ) / Real.sqrt (∑ j', ((SignType.sign (b j') : SignType) : ℝ) ^ 2))
 
 /-- Engine QK-Clip generalizes Kimi K2's signed-maximum clipping to a maximum-absolute-score bound. For a score s = c <u, v> bilinear in the two factors u = W_u x, v = W_v y: (1) Scaling u by eta^alpha and v by eta^(1 - alpha) (eta > 0, any alpha) scales s by eta exactly; with decoupled parts s = c (<u_c, v_c> + <u_r, v_r>), scaling u_c, v_c by sqrt(eta) and u_r by eta (v_r, e.g. a rope key shared by all heads, untouched) also scales s by eta exactly. (2) If every score of a head has |s| <= M (M > 0, its largest) and tau > 0, the factor eta = min(1, tau / M) gives |eta s| <= tau, leaves the head unchanged when M <= tau, and makes its largest score exactly tau when M > tau. (3) Exponent reading: for a largest score M = C N^s (C, tau > 0 constants, N >= 1) the factor is eta = Theta(N^-max(0, s)): min(1, tau / C) <= eta N^max(0, s) <= max(1, tau / C). So under rules that keep the scores O(1) (s <= 0, the engine's: softmax needs bounded scores) the clip binds by at most the constant min(1, tau / C) and changes no exponent; where a parameterisation lets the scores grow (s > 0) the clip's factor is the score multiplier N^-s that the engine's derivation would put there. That the repeated clip acts like that multiplier in training (rather than only at the step it fires) is a stated assumption (`update_norms.CLIP_AS_MULTIPLIER`).
     Used by: update_norms.clip_factor (the clip's factor on a bilinear score, from the score's trained scale) and score_clip.ScoreClip (the executed rescaling).

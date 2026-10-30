@@ -65,10 +65,14 @@ def test_no_references_to_deleted_torch_preconditioners():
 
 
 def test_every_claim_states_its_theorems():
-    """A claim with an exponent reading (terms) states it in Lean, so its coefficients are proved too."""
+    """A claim with an exponent reading (terms) states it in Lean, so its coefficients are proved too; each fact a rule
+    reads is a Lean statement of its own (`<claim>_<fact>`)."""
     for module in AREAS.values():
         for c in module.CLAIMS:
             assert re.fullmatch(r"[a-z][a-z0-9_]*", c.name), c.name
+            for fact in c.facts:
+                assert re.fullmatch(r"[a-z][a-z0-9_]*", fact) and fact not in ("identity", "scaling"), (c.name, fact)
+                assert f"def {c.name}_{fact} : Prop" in c.lean() and f"{c.name}_{fact}_holds" in c.theorems()
             if c.terms:
                 assert c.lean_scaling is not None, f"{c.name}: terms without a Lean exponent reading"
 

@@ -21,7 +21,7 @@ from tensor_engine.exponents import Mono
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.primitives.route import route
 from tensor_engine.walk import momentum_filter
-from tests.patching import patch_claim
+from tests.patching import patch_claim, without_facts
 
 A = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
 
@@ -445,10 +445,6 @@ def test_key_null_derived_and_executed(rope):
     assert (share["W_k"] < 1e-10) is not rope
 
 
-def _without_facts(claim, *facts):
-    return dataclasses.replace(claim, facts=claim.facts - set(facts))
-
-
 def test_key_position_null_reads_each_proved_fact(monkeypatch):
     """W_k's position null is the contraction's fact and its mask's softmax shift fact: dropping either removes it,
     dropping the other mask's leaves it."""
@@ -456,10 +452,10 @@ def test_key_position_null_reads_each_proved_fact(monkeypatch):
              "none": {"softmax_shift_invariant", "key_gradient_annihilates_position_constants"}}
     blocks = {mask: _block("gelu", False, rope=False, mean=True, mask=mask) for mask in reads}
     assert all(derive_for(graph, RANK_ONE).capture["W_k"].position_null for graph in blocks.values())
-    assert KEY_POSITION_NULL.facts == set().union(*reads.values())
+    assert set(KEY_POSITION_NULL.facts) == set().union(*reads.values())
     for fact in KEY_POSITION_NULL.facts:
         with monkeypatch.context() as patch:
-            patch_claim(patch, capture_claims, "KEY_POSITION_NULL", _without_facts(KEY_POSITION_NULL, fact))
+            patch_claim(patch, capture_claims, "KEY_POSITION_NULL", without_facts(KEY_POSITION_NULL, fact))
             for mask, graph in blocks.items():
                 assert derive_for(graph, RANK_ONE).capture["W_k"].position_null is (fact not in reads[mask]), (fact, mask)
 

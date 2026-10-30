@@ -82,6 +82,16 @@ LEDGER_BOUND = Claim(
 """,
 )
 
+_CAUSAL_SHIFT = """∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
+  Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s"""
+_SHIFT = "∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ), Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s"
+# softmax weights p (rows summing to one) and inputs x whose every position has the same component c along v
+_KEY_SOFTMAX_GRADIENT = """∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
+    (v : Fin n → ℝ) (c : ℝ),
+  (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →"""
+# the key projection's gradient through the softmax backward annihilates v
+_POSITION_NULL = "∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0"
+
 KEY_POSITION_NULL = Claim(
     name="key_position_null",
     used_by=("primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, "
@@ -92,18 +102,12 @@ KEY_POSITION_NULL = Claim(
                "gradient annihilates position-constant input directions. The proof covers finite scores; a key mask's "
                "-inf entries are handled by restricting to the visible keys, which Lean does not prove."),
     terms=(),
-    facts=frozenset({"causal_softmax_shift_invariant", "softmax_shift_invariant",
-                     "key_gradient_annihilates_position_constants"}),
-    lean_identity="""
-(∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
-  Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧
-(∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ), Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s) ∧
-∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ) (v : Fin n → ℝ) (c : ℝ),
-  (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →
+    facts={"causal_softmax_shift_invariant": _CAUSAL_SHIFT, "softmax_shift_invariant": _SHIFT,
+           "key_gradient_annihilates_position_constants": _KEY_SOFTMAX_GRADIENT + "\n  " + _POSITION_NULL},
+    lean_identity="(" + _CAUSAL_SHIFT + ") ∧\n(" + _SHIFT + ") ∧\n" + _KEY_SOFTMAX_GRADIENT + """
   (∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0) ∧
   (∀ a, ∑ j, ∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a = 0) ∧
-  (∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0)
-""",
+  (""" + _POSITION_NULL + ")",
 )
 
 CONE_BOUND = Claim(

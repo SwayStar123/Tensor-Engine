@@ -265,15 +265,14 @@ class Balanced(Transform):
 
     def first_step(self, law):
         """One use: the gradient is rank one and the balanced update is the sign outer product (claim
-        `balanced_rank_one_sign`; ``tau`` taken negligible), the first step of a sign step (`Elementwise.first_step`). Several
-        uses: the update is the fixed point of alternating row / column normalisations of a rank-R matrix, for which the
-        engine has no Gaussian-spectrum model (`BALANCED_FLAT_SPECTRUM` only states a flat spectrum), so no coefficients."""
-        if law.uses > 1:
-            raise NotImplementedError("first-step coefficients of Balanced on a gradient of several uses: no closed form for "
-                                      "the Sinkhorn fixed point of a rank-R Gaussian matrix (only R = 1 is a sign outer product)")
-        if not _rank_one_is_sign():
-            raise NotImplementedError("first-step coefficients of Balanced on a rank-one gradient: without "
-                                      "`balanced_rank_one_sign`'s fact the step is not a sign outer product")
+        `balanced_rank_one_sign`; ``tau`` taken negligible), the first step of a sign step (`Elementwise.first_step`).
+        Several uses: the update is the fixed point of alternating row / column normalisations of a rank-R matrix, for
+        which the engine has no Gaussian-spectrum model (`BALANCED_FLAT_SPECTRUM` only states a flat spectrum), so no
+        coefficients."""
+        if law.uses > 1 or not _rank_one_is_sign():
+            raise NotImplementedError("first-step coefficients of Balanced: a closed form only where the step is a "
+                                      "sign outer product (one use, `balanced_rank_one_sign`), none for the Sinkhorn "
+                                      "fixed point of a rank-R Gaussian matrix")
         return Elementwise().first_step(law)
 
     def transposed(self):
