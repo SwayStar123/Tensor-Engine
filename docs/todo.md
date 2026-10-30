@@ -736,8 +736,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        not name it.
        GroupNorm (a grouped `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit,
        unit-scaling constants or Lipschitz bound (its statistic couples positions).
-       The FX-to-Dynamo random-draw guard (`_symbolic_trace`) sees the default CPU generator only: draws from a
-       user `torch.Generator`, CUDA or numpy / Python `random` still bake into an FX trace.
+       The FX-to-Dynamo random-draw guard (`_symbolic_trace`) watches the global torch CPU, Python `random` and numpy
+       generators: draws from a user `torch.Generator` or CUDA still bake into an FX trace.
+       After `h.view(-1, F)` the flattened batch x position axis has no runtime extent, so `flat * flat.shape[0]`
+       fails only at the graph check.
        `lint`'s liveness cannot execute the GPT-2, Whisper, both ViT and UNet traces (an explicit `[unchecked]`
        finding): their batch x position flatten, timestep inputs without positions and fixed-length position tables
        carry concrete traced extents `liveness.executed` does not know (record them in `position_extents`, or execute

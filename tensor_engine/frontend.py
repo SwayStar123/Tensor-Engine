@@ -55,7 +55,10 @@ import inspect
 import math
 import numbers
 import operator
+import pickle
+import random
 import re
+import sys
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -280,7 +283,7 @@ EXPORT_CONSTANT = "_tensor_engine_export_constant_"   # a Dynamo graph's tensor 
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 # views and selections of a runtime-selected fixed table, replayed by its executor (`_Builder.select_table`)
-TABLE_VIEWS = {"getitem", "reshape", "view", "flatten", "unsqueeze"}
+TABLE_VIEWS = {"getitem", "reshape", "view", "flatten", "unsqueeze", "expand"}
 SELECTOR_OPERATIONS = {operator.add: "add", operator.sub: "sub", operator.mul: "mul", operator.floordiv: "floordiv"}
 SELECTOR_CLASS = ("an integer expression of runtime position extents (+, -, negation, * and floor division by a "
                   "positive constant)")
@@ -303,7 +306,7 @@ TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) 
                 "not have")
 POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMaxPool2d)
 POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d)
-SHAPE_READS = {"size", "dim", "numel", "sym_size.int"}       # metadata reads: no values flow through
+SHAPE_READS = {"size", "dim", "numel", "sym_size", "sym_size.int"}       # metadata reads: no values flow through
 METADATA_ATTRIBUTES = {"shape", "dtype", "device", "ndim", "layout"}
 # methods whose other arguments give only a dtype, device or shape
 FIRST_ARGUMENT_VALUES = {*IDENTITY_METHODS, "expand_as", "view_as", "reshape_as"}
@@ -315,15 +318,10 @@ def _argument(n, name: str, index: int, default=None):
     return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
 
 
-def _called(n) -> str | None:
-    """The function or method a call node applies (None for other nodes)."""
-    return getattr(n.target, "__name__", n.target) if n.op in ("call_function", "call_method") else None
-
-
 def _value_inputs(n) -> list:
     """The inputs whose values reach ``n`` (shape and metadata reads and value-free factories pass none, dtype casts
     and ``*_as`` methods only their first argument's)."""
-    called = _called(n)
+    called = _op_key(n)
     if called in SHAPE_READS or called in VALUE_FREE or (called == "getattr" and n.args[1] in METADATA_ATTRIBUTES):
         return []
     if n.op == "call_method" and called in FIRST_ARGUMENT_VALUES:
@@ -333,7 +331,7 @@ def _value_inputs(n) -> list:
 
 def _multiplied(contraction) -> list:
     """The operands a score contraction multiplies (baddbmm's added term is not one)."""
-    if _called(contraction) == "baddbmm":
+    if _op_key(contraction) == "baddbmm":
         return [_argument(contraction, "batch1", 1), _argument(contraction, "batch2", 2)]
     return contraction.all_input_nodes
 
@@ -364,7 +362,7 @@ def _score_path(softmax_input, layers: set) -> tuple[list, list]:
         if n in reaches:
             stack.pop()
             continue
-        if _called(n) in SCORE_CONTRACTIONS:
+        if _op_key(n) in SCORE_CONTRACTIONS:
             reaches[n] = True
         elif n in layers:
             reaches[n] = False
@@ -374,8 +372,8 @@ def _score_path(softmax_input, layers: set) -> tuple[list, list]:
         else:
             reaches[n] = any(reaches[i] for i in _value_inputs(n))
         stack.pop()
-    path = [n for n, on in reaches.items() if on and _called(n) not in SCORE_CONTRACTIONS]
-    return path, [n for n, on in reaches.items() if on and _called(n) in SCORE_CONTRACTIONS]
+    path = [n for n, on in reaches.items() if on and _op_key(n) not in SCORE_CONTRACTIONS]
+    return path, [n for n, on in reaches.items() if on and _op_key(n) in SCORE_CONTRACTIONS]
 
 
 def runtime_mask_reason(inputs) -> str:
@@ -387,7 +385,7 @@ def runtime_mask_reason(inputs) -> str:
 
 
 def _is_softmax(n, modules) -> bool:
-    return _called(n) == "softmax" or n.op == "call_module" and isinstance(modules[n.target], nn.Softmax)
+    return _op_key(n) == "softmax" or n.op == "call_module" and isinstance(modules[n.target], nn.Softmax)
 
 
 def _is_pad_target(target) -> bool:
@@ -1354,12 +1352,26 @@ def _data_dependent_branch(error: Exception) -> str | None:
         return None
     report = str(error).split("computed as follows:", 1)[-1].split("Hint:", 1)[0]
     ops = re.findall(r"^\s+\w+ = (\w+)\(", report, re.MULTILINE)
-    random = {getattr(op, "__name__", op) for op in RANDOM_OPS}.intersection(ops)
-    cause = "a random draw (e.g. LayerDrop: `if torch.rand([]) < p`)" if random else "tensor values"
+    drawn = {getattr(op, "__name__", op) for op in RANDOM_OPS}.intersection(ops)
+    cause = "a random draw (e.g. LayerDrop: `if torch.rand([]) < p`)" if drawn else "tensor values"
     computed = (f"torch reports its condition computed by {', '.join(ops)}" if ops
                 else "torch's report lists no ops for its condition")
     return (f"the forward branches on {cause}; {computed}: no single graph describes both outcomes, so no trace is "
             "made (trace with the branch off, e.g. in eval mode, or write it without Python control flow)")
+
+
+def _global_generators() -> list[tuple[Callable, Callable]]:
+    """The (get, set) state functions of the global generators a forward may draw from: torch's CPU generator, Python's
+    ``random`` and numpy's if imported."""
+    generators = [(torch.get_rng_state, torch.set_rng_state), (random.getstate, random.setstate)]
+    if "numpy" in sys.modules:
+        generators.append((sys.modules["numpy"].random.get_state, sys.modules["numpy"].random.set_state))
+    return generators
+
+
+def _fingerprint(states: list) -> bytes:
+    """Bytes equal for equal generator states (a tensor's pickle depends on its storage)."""
+    return pickle.dumps([state.tolist() if isinstance(state, torch.Tensor) else state for state in states])
 
 
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
@@ -1372,15 +1384,17 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
     tracer = ModuleTracer(autowrap_functions=tuple(_leaf_functions()))
     symbolic_error = None
     if not use_export:
-        random_state = torch.get_rng_state()     # the default CPU generator only
+        generators = _global_generators()        # not a user torch.Generator or CUDA's
+        states = [get() for get, _ in generators]
         try:
             graph = tracer.trace(m)
-            if torch.equal(torch.get_rng_state(), random_state):
+            if _fingerprint([get() for get, _ in generators]) == _fingerprint(states):
                 return fx.GraphModule(m, graph)
             symbolic_error = "the forward drew random numbers in Python, which the graph would fix"
         except (AssertionError, RuntimeError, TypeError, torch.fx.proxy.TraceError) as error:
             symbolic_error = error
-        torch.set_rng_state(random_state)
+        for (_, restore), state in zip(generators, states):
+            restore(state)
     if not hasattr(torch.fx.experimental._config, "use_duck_shape"):
         raise FrontendError("torch.fx.experimental._config.use_duck_shape is missing in this torch: Dynamo export "
                             "would give equal input extents one symbol")
@@ -1453,7 +1467,7 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
         rank = len(module.kernel_size)
         if node.target is not getattr(torch, f"conv{rank}d"):
             continue
-        options = [node.kwargs.get(name, node.args[k + 2] if len(node.args) > k + 2 else default)
+        options = [_argument(node, name, k + 2, default)
                    for k, (name, default) in enumerate(zip(("bias", "stride", "padding", "dilation", "groups"),
                                                            defaults))]
         bias, stride, padding, dilation, groups = options
@@ -1634,7 +1648,7 @@ ENTRY_MOVES = {"getitem", "neg", "mul", "cat", "chunk", "split", "narrow", "cont
 
 def _size_read(node) -> bool:
     """Whether ``node`` reads only a tensor's shape."""
-    return _op_key(node) in ("size", "sym_size.int") or node.target is getattr and node.args[1:] == ("shape",)
+    return _op_key(node) in SHAPE_READS or node.target is getattr and node.args[1:] == ("shape",)
 
 
 def _fixed_table(gm: fx.GraphModule, node) -> bool:
@@ -1687,16 +1701,16 @@ def _rotate_half_sign(node, source, shape) -> tuple[int, set] | None:
     return None
 
 
-TABLE_READS = {*IDENTITY_METHODS, "unsqueeze", "expand", "double", "transpose", "permute"}
+VIEW_READS = {*IDENTITY_METHODS, "unsqueeze", "expand", "double", "transpose", "permute"}
 
 
-def _table_source(node):
+def _view_source(node):
     """``node`` read back through dtype casts and views that keep its entries (unsqueeze, expand, transposes, axes added
     by indexing)."""
     while isinstance(node, fx.Node):
         key = node.args[1] if _op_key(node) == "getitem" else None
         keys = key if isinstance(key, tuple) else (key,)
-        if _op_key(node) not in TABLE_READS and not (_op_key(node) == "getitem" and all(
+        if _op_key(node) not in VIEW_READS and not (_op_key(node) == "getitem" and all(
                 k is None or k is Ellipsis or k == slice(None) for k in keys)):
             return node
         node = node.args[0]
@@ -1705,13 +1719,13 @@ def _table_source(node):
 
 def _literal_product(node) -> tuple[Any, float]:
     """``node`` as ``source * c`` for c a product of python numbers (1 when there is none), read through views."""
-    node, factor = _table_source(node), 1.0
+    node, factor = _view_source(node), 1.0
     while isinstance(node, fx.Node) and _op_key(node) == "mul" and len(node.args) == 2 and not node.kwargs:
         literal = next(((source, c) for source, c in (node.args, node.args[::-1]) if isinstance(c, numbers.Real)
                         and not isinstance(c, bool) and isinstance(source, fx.Node)), None)
         if literal is None:
             break
-        node, factor = _table_source(literal[0]), factor * float(literal[1])
+        node, factor = _view_source(literal[0]), factor * float(literal[1])
     return node, factor
 
 
@@ -1742,7 +1756,7 @@ def _rope_positions(node) -> float | None:
     if not isinstance(node, fx.Node):
         return None
     if _op_key(node) == "add" and len(node.args) == 2 and 0 in node.args[1:]:
-        node = _table_source(node.args[0])
+        node = _view_source(node.args[0])
     if _op_key(node) != "arange" or len(node.args) != 1 or node.kwargs.keys() - {"device", "dtype"}:
         return None
     return scale
@@ -1757,7 +1771,7 @@ def module_buffer(model: nn.Module, node) -> bool:
 def _rope_frequencies(model: nn.Module, node) -> dict | None:
     """``{"frequencies": buffer node}`` for a module buffer (loaded at each scale), or ``{"base": b}`` for frequencies
     computed in forward from one literal ``b ** ...`` (its law base^(-2i/d) is checked at the traced sizes only)."""
-    node = _table_source(node)
+    node = _view_source(node)
     if not isinstance(node, fx.Node):
         return None
     if node.op == "get_attr":
@@ -1777,18 +1791,18 @@ def _rope_law(model: nn.Module, cos, sin, record) -> dict | str:
     read from the graph: ``{"position_scale", "frequencies" or "base", "factor"}``, else why not."""
     (cos, factor), (sin, other) = _literal_product(cos), _literal_product(sin)
     if _op_key(cos) != "cos" or _op_key(sin) != "sin" or len(cos.args) != 1 or len(sin.args) != 1:
-        return "its tables are not a cos and a sin"
+        return "its tables are not computed as cos and sin of an angle law (e.g. they are read from cached buffers)"
     if factor != other:
         return "its cos and sin tables have different factors"
-    angles = _table_source(cos.args[0])
-    if _table_source(sin.args[0]) is not angles:
+    angles = _view_source(cos.args[0])
+    if _view_source(sin.args[0]) is not angles:
         return "its cos and sin read different angle tables"
     parts = angles.args[0] if _op_key(angles) == "cat" else ()
-    dim = angles.kwargs.get("dim", angles.args[1] if len(angles.args) > 1 else 0)
-    half = _table_source(parts[0]) if len(parts) == 2 else None
+    dim = _argument(angles, "dim", 1, 0)
+    half = _view_source(parts[0]) if len(parts) == 2 else None
     rank = record[angles.name].ndim
     factors = _product_factors(half, record) if half is not None and dim % rank == rank - 1 \
-        and _table_source(parts[1]) is half else None
+        and _view_source(parts[1]) is half else None
     if factors is None:
         return "its angle table is not cat(f, f) over the last axis with f = positions x frequencies"
     for positions, frequencies in (factors, factors[::-1]):
@@ -2370,7 +2384,6 @@ class _Builder:
     def extent_roles(self, extent) -> set[str] | None:
         """The roles of the axes a scalar extent reads through arithmetic (empty for a literal); None if it is built
         from anything else."""
-        arithmetic = (operator.add, operator.sub, operator.mul, operator.floordiv)
         roles = set()
         pending = [extent]
         while pending:
@@ -2378,7 +2391,7 @@ class _Builder:
             axis = value if isinstance(value, Axis) else self.read_axis(value)
             if axis is not None:
                 roles.add(axis.role)
-            elif isinstance(value, fx.Node) and value.op == "call_function" and value.target in arithmetic:
+            elif isinstance(value, fx.Node) and value.op == "call_function" and value.target in SELECTOR_OPERATIONS:
                 pending.extend(value.args)
             elif not isinstance(value, numbers.Number):
                 return None
@@ -2768,7 +2781,7 @@ class _Builder:
         handles_layout = handles_layout or n1.target in (operator.add, torch.add) and len(tensors) == 2 and physical and all(
             value.axes == physical[0].axes for value in tensors)
         if target == "cat" and physical:
-            dim = n1.kwargs.get("dim", n1.args[1] if len(n1.args) > 1 else 0) % len(physical[0].axes)
+            dim = _argument(n1, "dim", 1, 0) % len(physical[0].axes)
             if physical[0].axes[dim].role == "feat":
                 handles_layout = True
         if target == "dropout" and n1.op == "call_function":
@@ -2830,7 +2843,7 @@ class _Builder:
         if any(v.kind == "gathered" for v in values):
             if all(v.kind in ("gathered", "const") for v in values):
                 return self.gathered_view(n1, operand_nodes)
-            attended = [self.val(n1.kwargs.get(key, n1.args[k] if len(n1.args) > k else None))
+            attended = [self.val(_argument(n1, key, k))
                         for k, key in enumerate(("query", "key", "value"))]          # SDPA reads it as its mask only
             if not (target in ("add", "iadd") or target == "scaled_dot_product_attention" and not any(
                     isinstance(v, Value) and v.kind == "gathered" for v in attended)):
@@ -2864,7 +2877,7 @@ class _Builder:
                 return self.tuple_value(n1)
             return tuple(r[n1.name] for r in self.records)
         if n1.target is F.embedding and isinstance(tensor_args[0], Value) and tensor_args[0].kind == "const":
-            weight = self.val(n1.kwargs.get("weight", n1.args[1] if len(n1.args) > 1 else None))
+            weight = self.val(_argument(n1, "weight", 1))
             if not (isinstance(weight, Value) and weight.kind == "param" and weight.parameter_map is None):
                 raise FrontendError(f"{n1.name}: a fixed index table looks up a table that is not a parameter")
             options = [self.literal(n1, k, key, default)[0] for k, key, default in
@@ -3221,7 +3234,7 @@ class _Builder:
         built = []
         for node in self.groups[n.name]:
             args = node.args[1:]
-            if method in ("reshape", "view") and len(args) == 1 and isinstance(args[0], (tuple, list)):
+            if method in ("reshape", "view", "expand") and len(args) == 1 and isinstance(args[0], (tuple, list)):
                 args = tuple(args[0])
             if method == "getitem":
                 args = tuple(args[0]) if isinstance(args[0], tuple) else args
@@ -3661,7 +3674,7 @@ class _Builder:
             elif _is_softmax(n, modules):
                 path, contractions = _score_path(_argument(n, "input", 0), layers)
                 masks = [(p, [i for i in _value_inputs(p) if i not in path and i not in contractions]) for p in path]
-                masks += [(c, [_argument(c, "input", 0)]) for c in contractions if _called(c) == "baddbmm"]
+                masks += [(c, [_argument(c, "input", 0)]) for c in contractions if _op_key(c) == "baddbmm"]
                 scored = [(c, _multiplied(c)) for c in contractions]
                 operands, own = [i for _, values in scored for i in values], {*path, *contractions}
             else:
@@ -3995,7 +4008,7 @@ class _Builder:
         if t is torch.lerp:
             return self.lerp(n1, args)
         if t is F.group_norm:
-            weight, bias = (self.val(n1.kwargs.get(key, n1.args[k] if len(n1.args) > k else None))
+            weight, bias = (self.val(_argument(n1, key, k))
                             for k, key in ((2, "weight"), (3, "bias")))
             return self.group_norm(n1, args[0], self.literal(n1, 1, "num_groups"), weight, bias,
                                    self.literal(n1, 4, "eps", 1e-5))
@@ -4015,7 +4028,7 @@ class _Builder:
             if gain:
                 self.record_param(name, self.params[0][name])
             eps_index = 4 if t is F.layer_norm else 3
-            eps_values = [node.kwargs.get("eps", node.args[eps_index] if len(node.args) > eps_index else None)
+            eps_values = [_argument(node, "eps", eps_index)
                           for node in self.groups[n1.name]]
             if any(value != eps_values[0] for value in eps_values[1:]):
                 raise FrontendError(f"{n1.name}: normalization epsilon varies between builds")
@@ -4099,10 +4112,10 @@ class _Builder:
             return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
         if t is F.normalize:
             x = args[0]
-            p = n1.kwargs.get("p", n1.args[1] if len(n1.args) > 1 else 2.0)
+            p = _argument(n1, "p", 1, 2.0)
             if p != 2:
                 raise FrontendError(f"{n1.name}: F.normalize supports only p=2, not p={p!r}")
-            dim = n1.kwargs.get("dim", n1.args[2] if len(n1.args) > 2 else 1) % len(x.axes)
+            dim = _argument(n1, "dim", 2, 1) % len(x.axes)
             epses = self.literal(n1, 3, "eps", 1e-12)
             if len(set(epses)) != 1:
                 raise FrontendError(f"{n1.name}: F.normalize epsilon differs between builds")
@@ -4131,7 +4144,7 @@ class _Builder:
         if t is F.scaled_dot_product_attention:
             return self.sdpa(n1, args)
         if t in (F.softmax, torch.softmax) or t == "softmax":
-            dim = n1.kwargs.get("dim", n1.args[1] if len(n1.args) > 1 else -1)
+            dim = _argument(n1, "dim", 1, -1)
             x = args[0]
             if x.axes[dim].merged is not None:
                 raise FrontendError(f"{n1.name}: softmax over flattened batch and position axes is not supported")
@@ -4792,12 +4805,21 @@ class _Builder:
         output.producer.attrs["table_dtype"] = str(self.records[0][table_node.name].dtype).removeprefix("torch.")
         return replace(x, tensor=output)
 
+    @staticmethod
+    def chain(node, source) -> list:
+        """The nodes from ``node`` back to ``source`` along first arguments, ``source`` excluded."""
+        nodes = []
+        while node is not source:
+            nodes.append(node)
+            node = node.args[0]
+        return nodes
+
     def add_loaded_table(self, n, x: Value, x_node, table_node, source_shapes) -> Value:
         """x + T for a module buffer T (read through casts and leading broadcast axes) whose shape grows with a
         scaling axis along features: the graph loads the buffer at each scale instead of recording one
         (`LOADED_TABLE_ENTRIES`)."""
         selection = self.val(table_node).selection
-        buffer = self.groups[selection[0]][0] if selection is not None else _table_source(table_node)
+        buffer = self.groups[selection[0]][0] if selection is not None else _view_source(table_node)
         if not module_buffer(self.models[0], buffer):
             raise FrontendError(f"{n.name}: an added table that grows with a scaling axis {source_shapes} is not "
                                 "read from a module buffer, so the graph has no values for it at other scales (it is "
@@ -4805,6 +4827,11 @@ class _Builder:
                                 "view, which use_export=True keeps)")
         table_shapes = [tuple(record[table_node.name].shape) for record in self.records]
         if selection is None:
+            for view in self.chain(table_node, buffer):
+                if _op_key(view) in ("transpose", "permute"):
+                    raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} is added through a "
+                                        f"{_op_key(view)}, which reorders its axes; only casts, unsqueeze / "
+                                        "None-indexing and leading expand are read")
             for shape, record in zip(table_shapes, self.records):
                 own = tuple(record[buffer.name].shape)
                 leading = shape[:len(shape) - len(own)]

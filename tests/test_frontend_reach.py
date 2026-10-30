@@ -3,6 +3,7 @@ runtime-built masks, hand-written norms and activations, KV-cache and GQA shapes
 modules and input feature maps. Every trace runs the graph-equals-model check."""
 import math
 import operator
+import random
 from fractions import Fraction
 
 import pytest
@@ -431,6 +432,7 @@ def _check_at(model, inputs, traced, ratios=None):
                  id="viewed"),
     pytest.param(lambda self, y: y + self.table[8 + -y.shape[1]:], (6, 3), id="negated"),
     pytest.param(lambda self, y: y + self.table[: y.shape[1]].float().contiguous(), (6, 3), id="cast"),
+    pytest.param(lambda self, y: y + self.table[: y.shape[1]].unsqueeze(0).expand(2, -1, -1), (6, 3), id="expanded"),
 ])
 def test_runtime_cropped_fixed_table_executes_at_other_extents(body, extents, use_export):
     """A crop's bounds are re-evaluated from the runtime extent: a selection frozen at the traced 4 positions fails the
@@ -440,6 +442,13 @@ def test_runtime_cropped_fixed_table_executes_at_other_extents(body, extents, us
     assert any("table_selection" in op.attrs for op in traced.graph.ops)
     for positions in extents:
         _check_at(_Cropped(8, body), (torch.randn(2, positions, 8),), traced)
+
+
+def test_runtime_cropped_table_expanded_to_the_batch_extent_rejects():
+    """Only position extents are runtime selectors: a size read from the batch axis would freeze at the traced one."""
+    body = lambda self, y: y + self.table[: y.shape[1]].unsqueeze(0).expand(y.shape[0], -1, -1)  # noqa: E731
+    with pytest.raises(FrontendError, match="expand: the table selector sym_size_int is not an integer expression"):
+        trace(lambda width: _Cropped(width, body), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
 
 
 def test_table_cropped_by_an_integer_input_extent_reads_its_encoded_input():
@@ -898,7 +907,7 @@ def test_rotary_tables_read_from_a_parameter_are_not_rope():
 
 
 @pytest.mark.parametrize("near_miss, reason", [
-    ({"tables": (torch.sin, torch.cos)}, "its tables are not a cos and a sin"),
+    ({"tables": (torch.sin, torch.cos)}, "its tables are not computed as cos and sin of an angle law"),
     ({"tables": (torch.cos, lambda emb: 2 * torch.sin(emb))}, "its cos and sin tables have different factors"),
     ({"tables": (torch.cos, lambda emb: torch.sin(emb * 1))}, "its cos and sin read different angle tables"),
     ({"angles": lambda positions, frequencies: _times(positions, frequencies) ** 2},
@@ -919,6 +928,31 @@ def test_rotary_near_miss_is_not_rope(near_miss, reason):
     assert "rope" not in _kinds(fixed) and any("table_value" in op.attrs for op in fixed.graph.ops)
     with pytest.raises(FrontendError, match=reason):
         trace(lambda width: _Rotary(width, **near_miss), TOKENS, (8, 16), {"x": "BTF"})
+
+
+def test_rotary_tables_read_from_cached_buffers_over_a_growing_head_dim_reject():
+    """GPT-NeoX's cached cos / sin buffers, cropped to the positions: stored values, no angle law to rebuild at other
+    head dims; at a fixed head_dim they stay fixed tables."""
+    class Cached(_Block):
+        def __init__(self, width, head_dim=None):
+            super().__init__(width, Cached.attend)
+            self.head_dim = head_dim or width // 2
+            angles = torch.arange(8)[:, None] * torch.ones(self.head_dim)
+            self.register_buffer("cos_cached", angles.cos())
+            self.register_buffer("sin_cached", angles.sin())
+
+        @staticmethod
+        def attend(self, y):
+            b, t, _ = y.shape
+            q = y.view(b, t, -1, self.head_dim).transpose(1, 2)
+            q = q * self.cos_cached[:t][None, None] + _rotate_half(q) * self.sin_cached[:t][None, None]
+            return F.scaled_dot_product_attention(q, q, q).transpose(1, 2).reshape(b, t, -1)
+
+    fixed = trace(lambda width: Cached(width, head_dim=4), TOKENS, (8, 16), {"x": "BTF"})
+    assert "rope" not in _kinds(fixed)
+    with pytest.raises(FrontendError, match="its tables are not computed as cos and sin of an angle law .e.g. they "
+                                            "are read from cached buffers"):
+        trace(Cached, TOKENS, (8, 16), {"x": "BTF"})
 
 
 def test_rotary_tables_that_do_not_grow_stay_fixed_tables_over_a_growing_head_dim():
@@ -1051,6 +1085,31 @@ def test_added_buffer_growing_along_positions_rejects():
 
     with pytest.raises(FrontendError, match="grows along axis 1 \\(pos\\), not as a feature axis"):
         trace(Rows, TOKENS, (8, 16), {"x": "BTF"})
+
+
+class _Grid(nn.Module):
+    """A square buffer over the width added to a (width, width) view of the features, through ``view(buffer)``."""
+
+    def __init__(self, width, view):
+        super().__init__()
+        self.width, self.view = width, view
+        self.proj = nn.Linear(width * width, width * width, bias=False)
+        self.out = nn.Linear(width * width, 3, bias=False)
+        self.register_buffer("table", torch.randn(width, width))
+
+    def forward(self, x):
+        y = self.proj(x)
+        return self.out((y.view(len(y), self.width, self.width) + self.view(self.table)).reshape(len(y), -1))
+
+
+@pytest.mark.parametrize("view, name", [(lambda t: t.permute(1, 0), "permute"),
+                                        (lambda t: t.transpose(0, 1), "transpose")])
+def test_added_growing_buffer_read_through_a_reordering_view_rejects(view, name):
+    """The loaded buffer is added in its stored axis order: a transpose or permute is rejected where it is read (a
+    buffer symmetric at the base width would pass the graph check)."""
+    with pytest.raises(FrontendError, match=f"the growing buffer 'table' is added through a {name}, which reorders"):
+        trace(lambda width: _Grid(width, view), lambda m: (torch.randn(2, m.width ** 2),), (8, 16), {"x": "BF"},
+              use_export=True)
 
 
 class _RotaryBlock(nn.Module):
@@ -1381,6 +1440,26 @@ def test_random_control_flow_rejects_in_training_and_traces_in_eval(probability,
         "the forward branches on a random draw (e.g. LayerDrop: `if torch.rand([]) < p`); torch reports its condition "
         "computed by rand, lt: no single graph describes both outcomes, so no trace is made (trace with the branch "
         "off, e.g. in eval mode, or write it without Python control flow)")
+
+
+@pytest.mark.parametrize("draw", ["python", "numpy"])
+def test_python_and_numpy_random_control_flow_rejects_in_training(draw):
+    """FX would bake the draw (a seed-dependent trace with the layer dropped): the guard sees the global Python and
+    numpy generators too, and Dynamo rejects the draw."""
+    numpy = pytest.importorskip("numpy")
+    uniform = {"python": random.random, "numpy": numpy.random.random}[draw]
+
+    class Drop(_RandomBranch):
+        def forward(self, x):
+            return x if self.training and uniform() < self.probability else self.layer(x)
+
+    for seed in range(3):
+        random.seed(seed)
+        numpy.random.seed(seed)
+        with pytest.raises(FrontendError, match="FX tracing failed .the forward drew random numbers in Python"):
+            trace(lambda width: Drop(width, 0.5).train(), TOKENS, (8, 16), {"x": "BTF"})
+    traced = trace(lambda width: Drop(width, 0.5).eval(), TOKENS, (8, 16), {"x": "BTF"})
+    assert set(traced.graph.params) == {"layer.weight", "layer.bias"}
 
 
 def test_data_dependent_control_flow_on_activations_names_the_ops():
