@@ -7,7 +7,7 @@
    bounded and Lipschitz), so both are `Outer.Regular` (`regular_QF`, `regular_QG`). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.IdealPL
-import TensorEngine.Proofs.Programs.Outer.Basic
+import TensorEngine.Proofs.Programs.Outer.Regular
 
 open MeasureTheory Finset
 
@@ -143,21 +143,5 @@ lemma plx_rowG (t : ℕ) (d : Fin (t + t + 1)) : Plx fun v => rowG c t (U v) (Zs
   simp only [if_neg h2]; exact plx_dd hc hU (E := 3 * t + 2) (fun e _ => hZ e) (by omega)
 
 end PlRow
-
-/-- A Gaussian limit row map with pseudo-Lipschitz coordinates is continuous with a finite second moment. -/
-lemma gauss_row_regular {D K : ℕ} (Φ : (Fin D → ℝ) → Fin K → ℝ)
-    (hΦ : ∀ k, ∃ (LΦ : ℝ) (pΦ : ℕ), PseudoLipschitz (fun ξ => Φ ξ k) LΦ pΦ) :
-    Continuous Φ ∧ Integrable (fun ξ => (1 + ‖Φ ξ‖) ^ 2) (stdPi D) := by
-  choose LΦ pΦ hpl using hΦ
-  have hc : Continuous Φ := continuous_pi fun k => (hpl k).continuous
-  refine ⟨hc, Outer.integrable_moment_of_growth Φ hc (C := ∑ k, (|Φ 0 k| + |LΦ k|))
-    (q := ∑ k, (pΦ k + 1)) fun ξ => ?_⟩
-  have h1 : 1 ≤ 1 + ‖ξ‖ := by linarith [norm_nonneg ξ]
-  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun k => ?_
-  rw [Real.norm_eq_abs]
-  refine ((hpl k).growth ξ).trans ?_
-  gcongr
-  · exact Finset.single_le_sum (f := fun k => |Φ 0 k| + |LΦ k|) (fun _ _ => by positivity) (Finset.mem_univ k)
-  · exact Finset.single_le_sum (f := fun k => pΦ k + 1) (fun _ _ => Nat.zero_le _) (Finset.mem_univ k)
 
 end TensorEngine.Programs.AdamMlp

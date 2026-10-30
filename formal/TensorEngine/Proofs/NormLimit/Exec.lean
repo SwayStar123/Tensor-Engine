@@ -66,7 +66,7 @@ lemma invN_ms (htT : t ≤ T) : Ops.meanSquare n (netAN act (St t).1 ![1, 0]) = 
 
 include hI hS in
 lemma invN_x1 (htT : t ≤ T) (j : Fin n) :
-    netX1 act ε γ (St t).1 ![1, 0] j = x1N act dact s η γ T (Rw j) Mo t := by
+    netX1 act ε (fun _ => γ) (St t).1 ![1, 0] j = x1N act dact s η γ T (Rw j) Mo t := by
   rw [netX1_apply, invN_ms hI htT, hI.1 j]
   unfold x1N
   rw [hS t htT]
@@ -79,7 +79,7 @@ lemma h2N_eq (u m : ℕ → ℝ) (t : ℕ) :
 
 include hI hS in
 lemma invN_h2 (htT : t ≤ T) (i : Fin n) :
-    netH2N act ε γ (St t).2.1 (St t).1 ![1, 0] i = h2N act dact dl η T (Rw i) Mo t := by
+    netH2N act ε (fun _ => γ) (St t).2.1 (St t).1 ![1, 0] i = h2N act dact dl η T (Rw i) Mo t := by
   rw [netH2N_apply]
   simp_rw [invN_x1 hI hS htT]
   rw [hI.2.2.1 (fun j => x1N act dact s η γ T (Rw j) Mo t) i, h2N_eq, ← GN_fI act dact dl s η γ T Ws htT i]
@@ -89,7 +89,7 @@ lemma invN_h2 (htT : t ≤ T) (i : Fin n) :
 
 include hI hS in
 lemma invN_out (htT : t ≤ T) :
-    netOutN act ε γ (St t).2.1 (St t).1 (St t).2.2 ![1, 0] = Mo (oI T t) := by
+    netOutN act ε (fun _ => γ) (St t).2.1 (St t).1 (St t).2.2 ![1, 0] = Mo (oI T t) := by
   rw [netOutN_apply, MoN_out act dact dl s η γ T Ws htT, mul_one_div]
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
@@ -97,14 +97,14 @@ lemma invN_out (htT : t ≤ T) :
 
 include hI hS in
 lemma invN_delta2 (htT : t ≤ T) (i : Fin n) :
-    netDelta2N act dact dl ε γ (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i
+    netDelta2N act dact dl ε (fun _ => γ) (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i
       = d2N act dact dl η T (Rw i) Mo t := by
   unfold netDelta2N d2N
   rw [invN_out hI hS htT, hI.2.1 i, invN_h2 hI hS htT i]
 
 include hI hS in
 lemma invN_dx1 (htT : t ≤ T) (i : Fin n) :
-    netDx1N act dact dl ε γ (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i = dxN act dact s η γ T (Rw i) Mo t := by
+    netDx1N act dact dl ε (fun _ => γ) (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i = dxN act dact s η γ T (Rw i) Mo t := by
   rw [netDx1N_apply]
   simp_rw [invN_delta2 hI hS htT]
   rw [hI.2.2.2 (fun l => d2N act dact dl η T (Rw l) Mo t) i]
@@ -116,7 +116,7 @@ lemma invN_dx1 (htT : t ≤ T) (i : Fin n) :
 
 include hI hS in
 lemma invN_dA (htT : t ≤ T) (i : Fin n) :
-    netDAN act dact dl ε γ (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i = dAN act dact s η γ T (Rw i) Mo t := by
+    netDAN act dact dl ε (fun _ => γ) (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i = dAN act dact s η γ T (Rw i) Mo t := by
   have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
   rw [netDAN_apply, invN_ms hI htT]
   simp_rw [invN_a hI]
@@ -137,7 +137,7 @@ theorem invN_succ (htT : t < T) : invN act dact dl s ε η γ T Ws (t + 1) := by
   have hr := inv_sqrt_mul_inv_sqrt n
   refine ⟨fun i => ?_, fun i => ?_, fun x i => ?_, fun y j => ?_⟩
   · have hn := n_ne_zero_of i
-    show netH1 (netStepUN act dact dl ε γ η (St t).2.1 (St t).1 (St t).2.2 ![1, 0]) ![1, 0] i = _
+    show netH1 (netStepUN act dact dl ε (fun _ => γ) η (St t).2.1 (St t).1 (St t).2.2 ![1, 0]) ![1, 0] i = _
     have h0 : netH1 (St t).1 ![1, 0] i = (St t).1 i 0 := by
       simp [netH1_apply, Fin.sum_univ_two]
     rw [h1N_succ, ← hI.1 i, ← invN_dA hI hS htT.le i]
@@ -147,7 +147,7 @@ theorem invN_succ (htT : t < T) : invN act dact dl s ε η γ T Ws (t + 1) := by
     field_simp
     ring
   · have hn := n_ne_zero_of i
-    show netStepVN act dl ε γ η (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i = _
+    show netStepVN act dl ε (fun _ => γ) η (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i = _
     unfold netStepVN netGradVN
     rw [hI.2.1 i, invN_out hI hS htT.le, invN_h2 hI hS htT.le i]
     unfold vN
@@ -156,7 +156,7 @@ theorem invN_succ (htT : t < T) : invN act dact dl s ε η γ T Ws (t + 1) := by
     field_simp
     ring
   · have hn := n_ne_zero_of i
-    show (∑ j, netStepWN act dact dl ε γ η (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i j * x j)
+    show (∑ j, netStepWN act dact dl ε (fun _ => γ) η (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i j * x j)
       * (1 / Real.sqrt n) = _
     unfold netStepWN netGradWN
     simp_rw [invN_delta2 hI hS htT.le i, invN_x1 hI hS htT.le]
@@ -174,7 +174,7 @@ theorem invN_succ (htT : t < T) : invN act dact dl s ε η γ T Ws (t + 1) := by
     have hn1 : (n : ℝ) * (1 / (n : ℝ)) = 1 := by field_simp
     linear_combination (-(η * D * S * (1 / Real.sqrt n * (1 / Real.sqrt n)))) * hn1 + (-(η * D * S)) * hr
   · have hn := n_ne_zero_of j
-    show (∑ l, y l * netStepWN act dact dl ε γ η (St t).2.1 (St t).1 (St t).2.2 ![1, 0] l j)
+    show (∑ l, y l * netStepWN act dact dl ε (fun _ => γ) η (St t).2.1 (St t).1 (St t).2.2 ![1, 0] l j)
       * (1 / Real.sqrt n) = _
     unfold netStepWN netGradWN
     simp_rw [invN_delta2 hI hS htT.le, invN_x1 hI hS htT.le]
@@ -207,14 +207,17 @@ include hS in
     h2_t, its readout weights are v_t, and the gradients at h2, at x1 and at the norm's input (through the executed norm
     backward) are δh2_t, δx1_t and dA_t. -/
 theorem stateN_identity {t : ℕ} (htT : t ≤ T) :
-    netOutN act ε γ (St t).2.1 (St t).1 (St t).2.2 ![1, 0] = Mo (oI T t) ∧
+    netOutN act ε (fun _ => γ) (St t).2.1 (St t).1 (St t).2.2 ![1, 0] = Mo (oI T t) ∧
     (∀ i, netH1 (St t).1 ![1, 0] i = h1N act dact s η γ T (Rw i) Mo t) ∧
-    (∀ i, netX1 act ε γ (St t).1 ![1, 0] i = x1N act dact s η γ T (Rw i) Mo t) ∧
-    (∀ i, netH2N act ε γ (St t).2.1 (St t).1 ![1, 0] i = h2N act dact dl η T (Rw i) Mo t) ∧
+    (∀ i, netX1 act ε (fun _ => γ) (St t).1 ![1, 0] i = x1N act dact s η γ T (Rw i) Mo t) ∧
+    (∀ i, netH2N act ε (fun _ => γ) (St t).2.1 (St t).1 ![1, 0] i = h2N act dact dl η T (Rw i) Mo t) ∧
     (∀ i, (St t).2.2 i = vN act dact dl η T (Rw i) Mo t) ∧
-    (∀ i, netDelta2N act dact dl ε γ (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i = d2N act dact dl η T (Rw i) Mo t) ∧
-    (∀ i, netDx1N act dact dl ε γ (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i = dxN act dact s η γ T (Rw i) Mo t) ∧
-    (∀ i, netDAN act dact dl ε γ (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i = dAN act dact s η γ T (Rw i) Mo t) ∧
+    (∀ i, netDelta2N act dact dl ε (fun _ => γ)
+      (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i = d2N act dact dl η T (Rw i) Mo t) ∧
+    (∀ i, netDx1N act dact dl ε (fun _ => γ)
+      (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i = dxN act dact s η γ T (Rw i) Mo t) ∧
+    (∀ i, netDAN act dact dl ε (fun _ => γ)
+      (St t).2.1 (St t).1 (St t).2.2 ![1, 0] i = dAN act dact s η γ T (Rw i) Mo t) ∧
     Ops.meanSquare n (netAN act (St t).1 ![1, 0]) = Mo (muI T t) := by
   have hI := invN_all hS t htT
   exact ⟨invN_out hI hS htT, hI.1, invN_x1 hI hS htT, invN_h2 hI hS htT, hI.2.1, invN_delta2 hI hS htT,

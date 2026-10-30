@@ -15,6 +15,11 @@
   (`PostSecondMoment`, `SignOrthogonal`, `UnitRMS(by="actual")`), AdEMAMix and MARS-AdamW / -Lion / -Shampoo
   (`linear_filter.Filter`, `Corrected`) as general rules over `calculus.Wrapper` and one `Momentum`: each executed,
   conformance-checked, derive-and-execute checked on two zoo models, recorded against its paper (`tests/references.py`).
+- **Task 12: Tensor Programs Master Theorem items (2026-10-25/29).** Adam (ε > 0) and Muon limits need no pivot,
+  rank or input hypothesis: the executed program stays close to the moment-free frozen ideal program (`GenX.phiFrozen`,
+  one generic closeness theorem `GenX.rows_close`) for the MLP, batches, NormAdam, multi-position attention and their
+  iid network laws; batch ReLU SGD rank stable from `KinksOK` alone (`netsor_piecewise_rank_stable`). Pivot facts kept
+  as structure (`*_pivots`, the step-1 attention sign).
 - **P0.11.6 Adam feature learning; gain lr attainment (2026-10-28, task 13).** Lean, row `rsA`, batch 1, any `d`:
   per-step and cumulative moving-event iffs and executed-run limits (tanh, sigmoid, relu6, hardsigmoid, relu; relu6
   per-step counterexample). Gain lr rests on attained step magnitude, stated for every damped update unless the
@@ -208,7 +213,7 @@
   certified name to the engine (Solver: exact against a fresh solve; Coefficients: measured bound against the executed
   first step); the map test fails on a missing test or uncovered name. Only generated per-name modules are credited.
 
-- **P0.4 unequal-multiplicity Adam, partial (2026-10-23).** The expanded tanh/logistic batch is proved exactly equal at every width and step to the distinct batch with normalized multiplicity-weighted loss; the weighted limit remains open.
+- **P0.4 unequal-multiplicity Adam, partial (2026-10-23).** The expanded tanh/logistic batch is proved exactly equal at every width and step to the distinct batch with normalized multiplicity-weighted loss (limit: task 12).
 
 - **P0.4 Adam iid-network transport, partial (2026-10-23).** Proved that arbitrary replacement of the unused input column preserves the complete finite-step zero-moment Adam run state (apart from that column) and output.
 

@@ -18,7 +18,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "AdamRelu"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamRelu.Cfg",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamRelu.Cfg", "TensorEngine.Proofs.Programs.Adam.Limit")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 AR = "Programs.AdamRelu"
@@ -127,22 +127,24 @@ _CONCL_TEXT = ("Conclusions: (1) for every t ≤ T the executed output f_t = net
                "pseudo-Lipschitz average (1/n) Σ_i f(q(row i)) of the network's trained quantities q ∈ {netH1, "
                "relu(netH1), netH2, v, netDelta2 : t ≤ T} (`AdamMlp.netQ`, the executed rows by "
                "`adam_mlp_t_steps_executed`) converges in probability to E f(q(limit row)) (`trainQ` on the limit "
-               "rows), e.g. the first-layer feature change ms(h1_t − h1_0). Not formalized: that U = [A𝟙/√n, 0], "
-               "v = C𝟙/√n (row sums of iid N(0, 1) matrices) have iid N(0, 1) entries (the network is initialised "
-               "from the program's Gaussian arrays, `AdamMlp.init`). ε → 0 (pure sign) is excluded. ")
+               "rows), e.g. the first-layer feature change ms(h1_t − h1_0). The network is initialised from the program's "
+               "Gaussian arrays (`AdamMlp.init`); from iid N(0, 1) weights: `adam_relu_t_steps_network_law`. ε → 0 "
+               "(pure sign) is excluded. ")
 
-_PROOF = ("Proof: the executed program and the ideal one run on the same matrices; by induction over the "
+_PROOF = ("Proof: the executed program and the FROZEN ideal program (its inputs read the limit moments m*, "
+          "`GenX.phiFrozen`; same limit rows, `GenX.thetaStar_frozen`) run on the same matrices; by induction over the "
           "instructions every input difference is small in mean square (`Stab.gvars_msClose'`, operator norm "
           "≤ 8): row functions are Lipschitz compositions except for the two kinds of steps, whose closeness is "
           "`AdamRelu.close_heav` (ms(heav X − heav X') ≤ avg tent_δ(X') + ms(X − X')/δ²: the tent average of the "
           "ideal rows converges to E tent_δ(limit) which is small for small δ because the limit has no atom at 0); "
           "products of an unbounded factor with a step use the fourth moment of the ideal factor; the output event "
-          "is an average of a product of two unbounded factors (`avg_close_ms`); each outer average is close to "
+          "is an average of a product of two unbounded factors (`InProb.avg_mul_close`); each outer average is close to "
           "the same average over the ideal rows (mean squares only) which is close to its limit F_t / G_t of the "
-          "row (`Outer.outer_lln`); every ideal-side law of large numbers is the piecewise master theorem with the "
-          "empirical moments in the test function (`netsorPW_master_mom`, `netsorPW_master_pw` of "
-          "`netsor_piecewise_master_theorem`), whose hypotheses hold for the ideal program: `NonDegenerateG` "
-          "(`adam_relu_nondegenerate`) and the no-atom condition `KinksOK` at every kink "
+          "row (`Outer.outer_lln`); the random scalars ℓ'(f_t) converge to ℓ'(m*) (`AdamMlp.mStar_psi_of`); every ideal-side law of large "
+          "numbers is the piecewise master theorem (`netsorPW_master_mom`, `netsorPW_master_pw` of "
+          "`netsor_piecewise_master_theorem`) for the frozen program written with piecewise nonlinearities, whose "
+          "hypotheses hold: `NonDegenerateG` (its limit Gram matrices are those of the ideal program, "
+          "`adam_relu_nondegenerate`) and the no-atom condition `KinksOK` at every kink "
           "(`AdamRelu.kinksOK_ideal`: each kink is a step of h1*_r or h2*_r, evaluated at the stage-a restriction "
           "of the top-stage limit row).")
 

@@ -3,7 +3,6 @@
    on the full arrays. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.Idx
-import TensorEngine.Proofs.NormLimit.PL
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -22,6 +21,13 @@ lemma bSN_lt_bSN (T : ℕ) {r t : ℕ} (h : r < t) : bSN T r < bSN T t := by
 section Congr
 
 variable {act dact dl : ℝ → ℝ} {s : ℝ → ℝ} {η γ : ℝ} {T : ℕ}
+
+lemma h1N_succ' (u m : ℕ → ℝ) (t : ℕ) :
+    h1N act dact s η γ T u m (t + 1) = h1N act dact s η γ T u m t - η * dact (h1N act dact s η γ T u m t) *
+      (γ * (u (bI T t) - η * ∑ r : Fin t, m (qI T r t) * (γ * act (h1N act dact s η γ T u m r) * s (m (muI T r))))
+          * s (m (muI T t))
+        - act (h1N act dact s η γ T u m t) * m (tauI T t) * s (m (muI T t)) ^ 3) := by
+  rw [h1N]
 
 lemma h1N_congr (u u' m m' : ℕ → ℝ) :
     ∀ t ≤ T, (∀ i < bSN T t, u i = u' i) → (∀ b < bSN T t, m b = m' b) →

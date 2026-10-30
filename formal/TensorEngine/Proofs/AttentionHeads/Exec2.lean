@@ -16,8 +16,10 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads
 
+open Programs.AttnNet (Gx)
+
 open GenX
-open Programs.AttnNet (nMat evG evG_add evG_sub evG_smul evG_zero evG_sum evG_single)
+open Programs.AttnNet (bs nMat evG evG_add evG_sub evG_smul evG_zero evG_sum evG_single)
 
 variable {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ) {n : ℕ}
   (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ)
