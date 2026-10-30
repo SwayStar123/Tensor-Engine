@@ -11,7 +11,7 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import ADAM, derive, parameterize
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.frontend import FrontendError, runtime_mask_reason, trace
 
 
 @dataclass(frozen=True)
@@ -244,10 +244,7 @@ DIFFUSION_INPUT = lambda _model: (torch.randn(2, 3, 8, 8), torch.tensor(1))  # n
 
 GROWING_TABLE = ("mul_5: fixed table shape differs between builds [(1, 1, 4, 4), (1, 1, 4, 8)]; a table that grows "
                  "with a scaling axis (e.g. rotary cos/sin over a growing head_dim) has no entry-scale rule")
-PADDING_MASK = ("attn_output: an attention mask or score bias whose values depend on the runtime input "
-                "'attention_mask' cannot be shown the same for every sequence: it needs a stated law of its "
-                "per-sequence visible keys or bias (their distribution sets the init-time attention moments and the "
-                "unit-scaling, first-step and limit constants) and a runtime mask mode to execute it")
+PADDING_MASK = f"attn_output: {runtime_mask_reason(['attention_mask'])}"
 ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over experts) is not supported; top-k routing "
           "traces through the route primitive")
 

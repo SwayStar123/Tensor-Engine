@@ -257,15 +257,11 @@ TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) 
                 "not have")
 POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMaxPool2d)
 POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d)
-SHAPE_READS = {"size", "dim", "numel", "sym_size.int", "getattr"}       # metadata reads: no values flow through
+SHAPE_READS = {"size", "dim", "numel", "sym_size.int"}       # metadata reads: no values flow through
+METADATA_ATTRIBUTES = {"shape", "dtype", "device", "ndim", "layout"}
 # methods whose other arguments give only a dtype, device or shape
 FIRST_ARGUMENT_VALUES = {*IDENTITY_METHODS, "expand_as", "view_as", "reshape_as"}
 SCORE_CONTRACTIONS = {"matmul", "bmm", "einsum", "baddbmm"}
-# ops between a score contraction and its softmax: entrywise maps, masks, biases, views and casts
-SCORE_PATH = {"add", "add_", "iadd", "sub", "sub_", "isub", "mul", "mul_", "imul", "truediv", "div", "div_",
-              "itruediv", "neg", "tanh", "masked_fill", "masked_fill_", "where", "minimum", "maximum", "clamp",
-              "clamp_min", "clamp_max", "getitem", "reshape", "view", "expand", "transpose", "permute", "squeeze",
-              "unsqueeze", *FIRST_ARGUMENT_VALUES}
 
 
 def _argument(n, name: str, index: int, default=None):
@@ -279,30 +275,52 @@ def _called(n) -> str | None:
 
 
 def _value_inputs(n) -> list:
-    """The inputs whose values reach ``n`` (shape reads and value-free factories pass none, dtype casts and
-    ``*_as`` methods only their first argument's)."""
+    """The inputs whose values reach ``n`` (shape and metadata reads and value-free factories pass none, dtype casts
+    and ``*_as`` methods only their first argument's)."""
     called = _called(n)
-    if called in SHAPE_READS or called in VALUE_FREE:
+    if called in SHAPE_READS or called in VALUE_FREE or called == "getattr" and n.args[1] in METADATA_ATTRIBUTES:
         return []
     if n.op == "call_method" and called in FIRST_ARGUMENT_VALUES:
         return [n.args[0]]
     return n.all_input_nodes
 
 
-def _ancestors(nodes) -> set:
-    """``nodes`` and every node they are computed from."""
+def _multiplied(contraction) -> list:
+    """The operands a score contraction multiplies (baddbmm's added term is not one)."""
+    if _called(contraction) == "baddbmm":
+        return [_argument(contraction, "batch1", 1), _argument(contraction, "batch2", 2)]
+    return contraction.all_input_nodes
+
+
+def _ancestors(nodes, through=lambda n: True) -> set:
+    """``nodes`` and every node they are computed from, walking only nodes ``through`` accepts."""
     seen, stack = set(), list(nodes)
     while stack:
         n = stack.pop()
-        if n not in seen:
+        if n not in seen and through(n):
             seen.add(n)
             stack.extend(n.all_input_nodes)
     return seen
 
 
-def _score_path(softmax_input) -> tuple[list, list]:
-    """The ops between a softmax's input and the score contractions it is computed from (`SCORE_PATH` ops only),
-    and those contractions; both empty if the softmax reads no contraction (it is not attention)."""
+def _runtime_sources(values, own: set) -> list[str]:
+    """The runtime inputs whose values reach ``values`` other than through the ``own`` nodes."""
+    inputs, seen, stack = set(), set(), list(values)
+    while stack:
+        n = stack.pop()
+        if n in seen or n in own:
+            continue
+        seen.add(n)
+        if n.op == "placeholder":
+            inputs.add(n.name)
+        stack.extend(_value_inputs(n))
+    return sorted(inputs)
+
+
+def _score_path(softmax_input, layers: set) -> tuple[list, list]:
+    """The ops between a softmax's input and the score contractions it is computed from (any op but a
+    parameterised module, ``layers``), and those contractions; both empty if the softmax reads no contraction (it is
+    not attention)."""
     reaches, stack = {}, [softmax_input]
     while stack:
         n = stack[-1]
@@ -311,7 +329,7 @@ def _score_path(softmax_input) -> tuple[list, list]:
             continue
         if _called(n) in SCORE_CONTRACTIONS:
             reaches[n] = True
-        elif _called(n) not in SCORE_PATH:
+        elif n in layers:
             reaches[n] = False
         elif pending := [i for i in _value_inputs(n) if i not in reaches]:
             stack.extend(pending)
@@ -321,6 +339,14 @@ def _score_path(softmax_input) -> tuple[list, list]:
         stack.pop()
     path = [n for n, on in reaches.items() if on and _called(n) not in SCORE_CONTRACTIONS]
     return path, [n for n, on in reaches.items() if on and _called(n) in SCORE_CONTRACTIONS]
+
+
+def runtime_mask_reason(inputs) -> str:
+    """Why an attention mask or score bias computed from the runtime ``inputs`` rejects."""
+    return (f"an attention mask or score bias whose values depend on the runtime input{'s' * (len(inputs) > 1)} "
+            f"{', '.join(map(repr, inputs))} cannot be shown the same for every sequence: it needs a stated law of "
+            "its per-sequence visible keys or bias (their distribution sets the init-time attention moments and the "
+            "unit-scaling, first-step and limit constants) and a runtime mask mode to execute it")
 
 
 def _is_softmax(n, modules) -> bool:
@@ -2987,13 +3013,15 @@ class _Builder:
     def reject_runtime_masks(self, nodes) -> None:
         """Reject, before its construction is visited, an attention mask or score bias whose values depend on runtime
         inputs: an attention op's mask argument, or an operand off the score path between a score contraction and its
-        softmax (`_score_path`). Values reaching it only through the scores or the attention's parameter-dependent
-        operands (e.g. the scores' row maximum) are not its own."""
+        softmax (`_score_path`). Values reaching it only through the scores, the attention's parameter-dependent
+        operands (e.g. the scores' row maximum) or runtime inputs the attention multiplies directly (a raw key) are
+        not its own."""
         modules = self.modules[0]
+        layers = {n for n in nodes if n.op == "call_module" and next(modules[n.target].parameters(), None) is not None}
         depends: dict = {}                       # node -> whether a parameter's value reaches it (nodes are in order)
         for n in nodes:
-            depends[n] = n.op == "get_attr" and n.target in self.params[0] or n.op == "call_module" and next(
-                modules[n.target].parameters(), None) is not None or any(depends[i] for i in _value_inputs(n))
+            depends[n] = n.op == "get_attr" and n.target in self.params[0] or n in layers or any(
+                depends[i] for i in _value_inputs(n))
         for n in nodes:
             if n.target is F.scaled_dot_product_attention or n.op == "call_module" and isinstance(
                     modules[n.target], nn.MultiheadAttention):
@@ -3001,36 +3029,19 @@ class _Builder:
                           [_argument(n, "key_padding_mask", 3), _argument(n, "attn_mask", 5)])]
                 operands, own = [_argument(n, name, k) for k, name in enumerate(("query", "key", "value"))], set()
             elif _is_softmax(n, modules):
-                path, contractions = _score_path(n.args[0] if n.args else n.kwargs["input"])
+                path, contractions = _score_path(_argument(n, "input", 0), layers)
                 masks = [(p, [i for i in _value_inputs(p) if i not in path and i not in contractions]) for p in path]
-                masks += [(c, c.args[:1]) for c in contractions if _called(c) == "baddbmm"]     # its added term
-                operands, own = [i for c in contractions for i in c.all_input_nodes], {*path, *contractions}
+                masks += [(c, [_argument(c, "input", 0)]) for c in contractions if _called(c) == "baddbmm"]
+                operands, own = [i for c in contractions for i in _multiplied(c)], {*path, *contractions}
             else:
                 continue
-            own |= {a for a in _ancestors(o for o in operands if isinstance(o, fx.Node)) if depends[a]}
+            operands = [o for o in operands if isinstance(o, fx.Node)]
+            own |= {a for a in _ancestors(operands) if depends[a]}
+            own |= {a for a in _ancestors(operands, lambda a: not depends[a]) if a.op == "placeholder"}
             for applied, values in masks:
-                inputs = self.runtime_sources([v for v in values if isinstance(v, fx.Node)], own)
+                inputs = _runtime_sources([v for v in values if isinstance(v, fx.Node)], own)
                 if inputs:
-                    raise FrontendError(
-                        f"{applied.name}: an attention mask or score bias whose values depend on the runtime "
-                        f"input{'s' * (len(inputs) > 1)} {', '.join(map(repr, inputs))} cannot be shown the same for "
-                        "every sequence: it needs a stated law of its per-sequence visible keys or bias (their "
-                        "distribution sets the init-time attention moments and the unit-scaling, first-step and limit "
-                        "constants) and a runtime mask mode to execute it")
-
-    @staticmethod
-    def runtime_sources(values, own: set) -> list[str]:
-        """The runtime inputs whose values reach ``values`` other than through the ``own`` nodes."""
-        inputs, seen, stack = set(), set(), list(values)
-        while stack:
-            n = stack.pop()
-            if n in seen or n in own:
-                continue
-            seen.add(n)
-            if n.op == "placeholder":
-                inputs.add(n.name)
-            stack.extend(_value_inputs(n))
-        return sorted(inputs)
+                    raise FrontendError(f"{applied.name}: {runtime_mask_reason(inputs)}")
 
     def require_supported_causal_rows(self, n, query_sizes, key_sizes):
         """Validate that every causal query row has at least one key."""

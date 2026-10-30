@@ -787,7 +787,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        which holds only block 0's, so loading a module with two or more blocks per stack into a `GraphModel` fails for
        transposed parameters (e.g. `blocks.1.embed.weight`); trace's check is unaffected (one block per stack).
        Masks built from shapes (position comparisons) are classified like fixed masks; masks computed from activations
-       still need a visible-count law or a score-bias rule, and exact broadcast-gradient execution.
+       still need a visible-count law or a score-bias rule, and exact broadcast-gradient execution. A runtime mask
+       applied after the softmax (to the weights) is outside the runtime-mask check and traces as a generic product.
        Rectangular causal with queries > keys or independent query/key scaling (needs min(t+1, K) visible-count rows);
        irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
        score rule and execution. Any attention mask (or `is_causal`) combined with MultiheadAttention appended
