@@ -465,8 +465,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         against a patched engine reading (`_lean_reading`) that under-reads PROP_GROWN: the trained theorems bound
         exponents at most the engine's (sound), but an upward drift of the engine's reading is not caught;
       - the transformer theorems (`prenorm_transformer_trained_alpha_one`, `_alpha_half_trained`) conclude uniform
-        constants S, Xs, not bounds on an evaluated graph: restate on `Deep.ops`' evaluation (needs PNTf <-> `Deep.ops`
-        correspondence lemmas);
+        constants, and `Deep.ops` (`deep_transformer()`: heads ∝ width, fixed head_dim, score factor 1, QK-norm, α = 1)
+        is not their `PNTf` (fixed H, head size ∝ width, score n^-1, plain or QK-norm; α = ½ for the second). Missing:
+        ops lists + differential builtins + `evaluates` lemmas for `deep_transformer(scale_heads=False)` (both qk_norm,
+        α = 1 and imposed ½; engine stream (1, -, -, 1)), and a ChangeQ of the stream (sup over sublayers, tokens,
+        bounded inputs on `PTEvent`; α = ½ with its own-sum / prefix antecedents for every N) for `stream`, `res_*`;
       - backward reliances not yet carried upstream by a claim regime (`provenance.backward_regimes`): DeltaRule's scan
         gradient independence, Mix's coefficient-gradient independence, HyperResidual's stream-gradient independence,
         Grouped's aligned members (read through `SPARSE_ALIGNED_SUM`, shared with linear's routed grown part);
