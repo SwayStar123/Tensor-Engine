@@ -18,6 +18,7 @@ class Add(Primitive):
     equivariant = True
     affine = True
     sums_operands = True
+    moment_of_sum = True
 
     builders = ("add",)
 

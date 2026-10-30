@@ -25,6 +25,7 @@ class Lerp(Primitive):
     layout_preserving = True
     affine = True
     sums_operands = True
+    moment_of_sum = True
 
     builders = ("lerp",)
 

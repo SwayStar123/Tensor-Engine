@@ -295,13 +295,15 @@ def noncancelling(found: list[Correlated]) -> Stated:
 class Correlated:
     """An op whose rules read a dependence of its operands as absent (``reason``), through ``sources``. ``derived``:
     its exponents account for it (a coherent contraction), only its constants do not; ``growing``: the scaling axes
-    the count it averages the dependent operands over grows along."""
+    the count it averages the dependent operands over grows along; ``uncorrelated``: their cross moments vanish
+    exactly (a product odd under a source flip), so a sum of their second moments (`Primitive.moment_of_sum`) holds."""
     op: str
     kind: str
     reason: str
     sources: tuple[str, ...] = ()
     derived: bool = False
     growing: tuple[str, ...] = ()
+    uncorrelated: bool = False
 
     def __str__(self) -> str:
         return f"{self.op}: {self.kind} {self.reason}"
@@ -339,9 +341,10 @@ def correlated_operands(graph: Graph) -> tuple[list[Correlated], tuple[Stated, .
             coupled = sorted(name for name in la.keys() & lb.keys() if any(p.coupled for p in la[name] | lb[name]))
             if met or coupled:
                 where = "at the same coordinates" if met else "within one group a fixed-size statistic couples"
+                odd = odd_product(prov.parity[a.name], apart(a, b, prov.parity[b.name], prov))
                 found.append(Correlated(op.output.name, op.kind, f"reads {a.name} and {b.name} as independent at "
                                         f"init, but both read {_names(met or coupled)} {where}", tuple(met or coupled),
-                                        growing=growing))
+                                        growing=growing, uncorrelated=odd))
                 continue
             if inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)

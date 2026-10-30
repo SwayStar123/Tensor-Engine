@@ -232,6 +232,39 @@ def test_a_correlated_product_derives_exponents_and_rejects_its_constants():
     assert str(error.value) == message + ": its first-step constant has no rule for correlated operands"
 
 
+def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its_first_step():
+    """Two attends of one softmax over independent values: dependent (one weight matrix scales both) but with a
+    vanishing cross moment (odd in either value projection), so the sum's init moment, a sum of second moments, holds;
+    its first-step kurtosis and use mixing read the summands as independent (`step_constants.sum_kurtosis`,
+    `mix_uses`), so its first-step constants reject."""
+    from tensor_engine.graph import Graph
+    from tensor_engine.validate import _draw_inputs
+    g = Graph()
+    width, head, classes = g.dim("width", width=1), g.dim("head", width=1), g.dim("classes")
+    x = g.linear(g.input("x", g.dim("vocab"), encoding="one_hot"), width, "emb")
+    q, k, v = (g.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
+    probs = g.softmax(g.contract(q, k, over=head, name="scores"), "probs", mask="causal")
+    dense = g.linear(g.input("y", width, encoding="dense"), head, "W_v2")
+    g.loss(g.linear(g.add(g.attend(probs, v, "attended"), g.attend(probs, dense, "attended2"), "sum"), classes,
+                    "W_out"))
+    (found,) = correlated_operands(g)[0]
+    assert str(found) == _correlated("sum", "add", "attended", "attended2", "W_k", "W_q") and found.uncorrelated
+    derivation = derive_for(g, ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape({"width": 16, "head": 16, "classes": 4, "vocab": 64}, {"width": 8.0}, {})).double()
+    predicted = model.predicted_rms(8, batch=256)
+    assert predicted["sum"][0] ** 2 == pytest.approx(predicted["attended"][0] ** 2 + predicted["attended2"][0] ** 2)
+    model.tape = []
+    with torch.no_grad():
+        model(None, inputs=_draw_inputs(model, 256, 8))
+    ms = {op.output.name: out.double().pow(2).mean().item() for op, _, _, out in model.tape}
+    assert ms["sum"] == pytest.approx(ms["attended"] + ms["attended2"], rel=0.01)     # no cross moment
+    with pytest.raises(NotImplementedError) as error:
+        step_constants(model, ADAM, batch=2, seq_len=4)
+    assert str(error.value) == str(found) + ": its first-step constant has no rule for correlated operands"
+
+
 @pytest.mark.parametrize("body", [
     lambda m, x: F.scaled_dot_product_attention(m.a(x), m.a(x), m.b(x)),
     lambda m, x: F.scaled_dot_product_attention(*(2 * [m.a(x)]), m.b(x)),
@@ -353,7 +386,7 @@ def test_completep_s_squared_relu_derives_exponents_and_rejects_its_constants():
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
                        Shape(base, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
-    assert model.correlated == {"act_squared": found[0]}
+    assert model.correlated == {"act_squared": [found[0]]}
 
 
 def test_a_packed_projection_s_query_and_key_rows_contract_as_a_clt_sum():
