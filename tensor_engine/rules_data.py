@@ -16,6 +16,7 @@ from .parameterize import Gauge, MultiplierFree, Rule, parameterize
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
+from .provenance import memoized
 from .solve import Derivation, derive, resolve_assumptions
 
 SCHEMA_VERSION = 13
@@ -224,7 +225,9 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     requires = {}
     independent, init = derivation.derived_with
     for label, assumptions in _ablations(derivation):
-        if resolve_assumptions(derivation.graph, assumptions) == derivation.assumptions:
+        with memoized(dict(init)):              # the derivation's zero set
+            resolved = resolve_assumptions(derivation.graph, assumptions)
+        if resolved == derivation.assumptions:
             continue
         try:
             ablated = derive(derivation.graph, assumptions, independent, init)

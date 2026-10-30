@@ -171,11 +171,19 @@ class Sweep:
 
 def zero_params(graph: Graph, init: dict) -> frozenset:
     """The parameters exactly zero at init: zero-initialised or given "zero" (`derive`'s ``init``), not pretrained."""
-    return frozenset(name for name, p in graph.params.items()
-                     if (p.zero_init or init.get(name) == "zero") and not p.pretrained)
+    return frozenset(name for name, p in graph.params.items() if _zero(p, init))
+
+
+def _zero(p: Param, init: dict) -> bool:
+    return (p.zero_init or init.get(p.name) == "zero") and not p.pretrained
 
 
 _memo: ContextVar[dict | None] = ContextVar("provenance_memo", default=None)
+
+
+def zero_at_init(p: Param) -> bool:
+    """Whether ``p`` is exactly zero at init (`zero_params`, with the enclosing `memoized`'s ``init``)."""
+    return _zero(p, (_memo.get() or {}).get("init", {}))
 
 
 @contextmanager
@@ -195,7 +203,7 @@ def _cached(kind: str, graph: Graph, init: dict | None, compute):
         init = {} if memo is None else memo["init"]
     if memo is None:
         return compute(init)
-    key = (kind, id(graph), tuple(sorted(init.items(), key=str)))
+    key = (kind, id(graph), zero_params(graph, init))
     if key not in memo:
         memo[key] = (graph, compute(init))          # the graph is kept so its id is not reused
     return memo[key][1]
