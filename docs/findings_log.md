@@ -22,31 +22,25 @@ law's tested-use ratio is flat (slopes -0.012, -0.010), so W_v's own change fall
 -0.24 at d_model 32 / 64 / 256 (→ -β/2). `Derivation.stated` lists each sign-like update's declared P_eff (`declared
 P_eff`), the assumption this gap rests on.
 
-## 2026-10-29 — Init transport is proved at fixed width with explicit constants; width-uniform up to n^o(1)
+## 2026-10-29 — Init transport is proved at fixed width with explicit constants; width-uniform up to n^o(1) for n ≥ n_0(ε_b)
 
 Refines 2026-10-23 "Normalised-stream transport remains conditional" at init. For the shipped α = ½ MLP stack, one
 sample, E sup_{l<m} ‖T_{m←l}‖² is bounded uniformly in L at each fixed n ≥ 4 (n ≥ 5 window-truncated), with explicit
-certified constants (proof; upper Riemann sums over exact χ² cell masses, floating point aside): moving frame (i.i.d.
-block maps), Doob over intervals, per-block moments made O(c'⁴) by the W_b flip (μ₂ and λ even in c') and left-Haar
-averaging. It is width-uniform up to n^o(1) for n ≥ n_0(ε_b), at stream ε = 0 and, in the same small-ε range (ε ≤ ε_0,
-conditional on r_0 ≥ 1 − √ε), at ε > 0 (product bounds of Huang, Niles-Weed, Tropp and Ward, Theorem 5.1, and for ε > 0
-our conditional-moment extension of Theorem 7.4, `docs/papers/products_random_matrices.md` 9b); numerically useless (w =
-n − 1 at every width evaluated). Numbers (ε_b = 1e-12): the dominant tail is the one-active-unit window (G_2 ∝ 2^-n
-ε_b^-1/2; 28.4 of 29.7 at n = 16, whose untruncated constants are vacuous; window truncation costs L·p_w, p_w = 1.95e-7
-per block); at n = 32 the proved sup over all L is 2.2e4 (K_∞ 1.5e3), and at L = 256 the per-block bounds are within
-1.2–1.3× of the measured moments (n ≥ 32). (P_op): a conditional Sudakov–Fernique bound on the branch Jacobian's
-Gaussian product gives κ 13–26 for n = 32–128 (measured about 8; 1.7–3.7× loose). Stream ε > 0: the tangent map
-factorises through the ε-free block (radius factors telescope), P(G^c) ≤ C_1 ε², and with the shipped embedding P(r_0 <
-1 − √ε) = O(ε^{n/4}); ε_0 ≈ 1.6–2.1e-6 over L ≥ 16 (n ≥ 32, and n = 16 truncated), so the shipped 1e-12 meets the
-hypotheses for every L ≥ 16 at n ≥ 32 and at n = 16 with window truncation (C_2 9.5e5 at n = 32). No n(L) is needed at
-fixed n; branch RMS needs n ≥ log₂(L/δ), so the assumption asks only for its block average. Lean
-(`TensorEngine.StreamTransport`): Doob over intervals for every real p > 1, and the moving frame on an abstract
-equivariant block model (not tied to the shipped block: equivariance tested, not proved). Measured (3 seeds): the init
-sup stays at 2.6–3.8 for L = 16–256, n = 16–128, within or below the ginibre null at n ≥ 64 while the fixed-step null
-grows (n = 128: 10.18 ± .17 at L = 256); stream ε up to 0.1 changes it by O(ε) relative with no significant L trend; the
-endpoint shows no n trend at n = 32–1024 (L = 64), but over n ≥ 128 a drift of about 20% is not excluded. Open: an
-expectation bound on G^c; ε of order one (`normalized_stream.md`, "Init transport"; `python -m
-experiments.normalized_stream_constants`).
+certified constants (proof; upper Riemann sums over exact χ² cell masses, floating point aside): moving frame, Doob over
+intervals, per-block moments made O(c'⁴) by the W_b flip and left-Haar averaging. It is width-uniform up to n^o(1) for n
+≥ n_0(ε_b), at stream ε = 0 and, in the same small-ε range (ε ≤ ε_0, conditional on r_0 ≥ 1 − √ε), at ε > 0 (product
+bounds of Huang, Niles-Weed, Tropp and Ward, Theorem 5.1, and our conditional-moment extension of Theorem 7.4,
+`docs/papers/products_random_matrices.md` 9b); numerically useless (w = n − 1 at every width evaluated). Numbers (ε_b =
+1e-12): the one-active-unit window makes the untruncated n = 16 constants vacuous; at n = 32 the proved sup over all L
+is 2.2e4, and at L = 256 the per-block bounds are within 1.2–1.3× of the measured moments (n ≥ 32). (P_op): κ 13–26 for
+n = 32–128 (measured about 8; 1.7–3.7× loose). Stream ε > 0: the radius factors telescope, P(G^c) ≤ C_1 ε², and the
+shipped embedding gives P(r_0 < 1 − √ε) = O(ε^{n/4}); ε_0 ≈ 1.6–2.1e-6 over L ≥ 16, so the shipped 1e-12 meets the
+hypotheses for every L ≥ 16 at n ≥ 32 and at n = 16 with window truncation. No n(L) is needed at fixed n; branch RMS
+needs n ≥ log₂(L/δ), so the assumption asks only for its block average. Lean (`TensorEngine.StreamTransport`): Doob over
+intervals for every real p > 1, and the moving frame on an abstract equivariant block model (not tied to the shipped
+block: equivariance tested, not proved). Measured: the init sup is flat in L = 16–256 while a fixed-step null grows;
+over n ≥ 128 a drift of about 20% in n is not excluded. Open: an expectation bound on G^c; ε of order one.
+`normalized_stream.md`, "Init transport" (tables, measurements; `python -m experiments.normalized_stream_constants`).
 
 ## 2026-10-29 — Trained transport is open: decoupling fails, and ReLU flip sets leave a square-root coupling
 
@@ -64,41 +58,35 @@ minimal rotation between the two block-(j+1) states) is a law-preserving involut
 exactly conjugate (proof); on the one-step path (n = 32, j = L/2, 6 seeds, L = 64 to 1024) the rest of the coupled
 change falls only like L^-0.34 ± .04 with ReLU against L^-0.61 with GELU, under either Adam (3.2–3.3 Welch SE): ReLU
 threshold noise sensitivity (≈ the square root of the flip-set change; the asymptotic −¼ is a heuristic), not Adam's
-sign step. Norm bounds therefore lose about L^(1/4); a signed bound (or robust transport over Adam's step box) is
-needed. Measured, no counterexample: products over the full L = 256 grid (n = 32 / 64 / 128, lr .05 / .5, init and two
-Adam steps) are flat in L (L = 64 → 256 within 1.83 pooled SE, except one decrease of 4.1 SE); the weighted insertion
-total B_1 is flat in L (n = 64, lr .05, L = 16–256: slope −0.24; full interval to L = 4096 at n = 32) and its trained /
-null ratios do not move with n = 32–256 (n = 256 at L ≤ 64; consistent with, not evidence for, a width-first limit);
-B_2/B_1 < 1 below lr ≈ .31 / .23 / .18 at steps 2 / 3 / 4 (n = 64, L = 16; every ratio ≤ .70 at lr ≤ .09 and four
-steps). Lean: the perturbation expansion and rotation summation by parts (`TensorEngine.StreamTransport`).
+sign step. Norm bounds therefore lose about L^(1/4) (heuristic); a signed bound (or robust transport over Adam's step
+box) is needed. Measured, no counterexample: products over the full L = 256 grid (n = 32 / 64 / 128, lr .05 / .5, init
+and two Adam steps) are flat in L (L = 64 → 256 within 1.83 pooled SE, except one decrease of 4.1 SE); the weighted
+insertion total B_1 is flat in L (n = 64, lr .05, L = 16–256: slope −0.24; full interval to L = 4096 at n = 32) and its
+trained / null ratios do not move with n = 32–256 (n = 256 at L ≤ 64; consistent with, not evidence for, a width-first
+limit); B_2/B_1 < 1 below lr ≈ .31 / .23 / .18 at steps 2 / 3 / 4 (n = 64, L = 16; every ratio ≤ .70 at lr ≤ .09 and
+four steps). Lean: the perturbation expansion and rotation summation by parts (`TensorEngine.StreamTransport`).
 `normalized_stream.md`, "Trained transport".
 
-## 2026-10-29 — Alpha-half drift is a finite-depth correction; its lr non-linearity is a |lr| kink and a chord
+## 2026-10-29 — Alpha-half drift is a finite-depth correction; its lr non-linearity is a |lr| kink and a chord (heuristic)
 
-Supersedes 2026-10-22 "Alpha-half drift is not a width effect; the bootstrap is inconclusive" (its five-seed analysis
-had 1-3% power). At base lr 0.05, 128 seeds, the preregistered verdict is a finite-depth correction at n = 128 (finite
-boot 1.000, power 0.000) and n = 256 (0.998, 0.000); n = 64 is inconclusive (0.692, a 45% calibrated firing rate).
-Calibrated wrong verdicts are 0-5% conditional on the two registered laws; a 1/L truth is called finite in 23% of
-trials. First order (heuristic width-first Z-dot; sign and ReLU masks are not pseudo-Lipschitz; batch 1, single token;
-the shipped first step is exactly −lr·sign(g)): `m(L)/λ = 2.4111 + 3.1767 L^-1/2 + 2.90 L^-1` (limit .121; .1175 with
-the measured r0 below), within 2.5 SE of `movement_profile` at small lr and L ≤ 64. The TP limit calculator matches the
-128-seed measurements at every L = 16–1024 (|z| ≤ 0.6; seeds shared across L) and the closed form within 1.3 SE
-(parities and dependency sets as bit masks: 3.75 GB at L = 1024). In lr, flipping the readout maps λ → −λ exactly, so m
-= |λ|·slope·(1 + k|λ| + jλ² + …): the kink k comes from ReLU mask flips (heuristic Z-dot: −0.62 at L = 16 to −0.35 at L
-= 1024, limit −0.324; GLS on the shipped path consistent at every depth, |z| ≤ 0.3, the under-dispersion consistent with
-chance; k = 0 rejected, a depth-constant k only weakly disfavoured, p = .045), and an exact finite-width sign step
-(`sign_step_movements`, no code shared with the recursion) gives k at L = 2–4 within 1.1 SE for n ≥ 512 (n = 256 at L =
-4: −2.4 SE after the SE's 13% understatement). j = −(3/8)·slope² + j_flip + j_x: the chord of the final normalisation
-dominates; j_flip (heuristic Z-dot) and the flip-free j_x nearly cancel. An exact-in-λ evaluator of the width-limit law
-(`width_limit_sign_step`, no modelling code shared with the recursion) reproduces k and j_flip at L = 1–256 (L = 2:
-.10400 ± .00005 vs .10397) and evaluates j_x (no closed form; −0.11 at L = 2, −0.62 at L = 4, about −0.33 for L ≥ 256)
-within 1.8 SE of the width-extrapolated network values. The measured r0 = m(.05)/(100 m(.0005)) (.958 at L = 16 to .975
-at L ≥ 256) then agrees within 1.6 SE at every depth; this confirms k and the chord, not the j_flip / j_x split. Finite
-width: q − 1 at λ = 0.0005 fits a + b/n with a = +0.2 ± 0.24% pooled (below +0.7% at 95%), so the closed form is
-consistent with the width limit; the RMS normalisations mostly carry the O(1/n) offset b/n (b ≈ 1.7–2.0), whose tangent
-terms a layer-local delta method derives within 1.8 SE. Open: a coherent r0 offset of −.0017 ± .0006 at n = 128 against
-the evaluator; a genuine O(1/n) gradient term (+0.24 ± 0.035 n-units, about 10%, in the active units) of unknown cause;
-b and j_x are not derived (`normalized_stream.md`, "α = ½ drift").
+Supersedes 2026-10-22 "Alpha-half drift is not a width effect; the bootstrap is inconclusive". At base lr 0.05, 128
+seeds, the preregistered verdict is a finite-depth correction at n = 128 (finite boot 1.000, power 0.000) and n = 256
+(0.998, 0.000); n = 64 is inconclusive (0.692). Calibrated wrong verdicts are 0-5% conditional on the two registered
+laws; a 1/L truth is called finite in 23% of trials. First order (heuristic width-first Z-dot; sign and ReLU masks are
+not pseudo-Lipschitz; batch 1, single token): `m(L)/λ = 2.4111 + 3.1767 L^-1/2 + 2.90 L^-1` (limit .121), within 2.5 SE
+of the shipped path at small lr and L ≤ 64; the TP limit calculator matches the measurements at L = 16–1024 (|z| ≤ 0.6)
+and the closed form within 1.3 SE. Since the readout flip maps λ → −λ, m = |λ|·slope·(1 + k|λ| + jλ² + …): the kink k
+comes from ReLU mask flips (−0.62 at L = 16 to −0.35 at L = 1024, limit −0.324; GLS on the shipped path consistent at
+every depth, k = 0 rejected, a depth-constant k only weakly disfavoured, p = .045; an exact finite-width sign step
+agrees at L = 2–4 within 1.1 SE for n ≥ 512, −2.4 SE at n = 256, L = 4). j = −(3/8)·slope² + j_flip + j_x: the chord of
+the final normalisation dominates; j_flip and j_x nearly cancel. An exact-in-λ evaluator of the width-limit law
+(`width_limit_sign_step`) reproduces k and j_flip at L = 1–256 and evaluates j_x, within 1.8 SE over 10 depths (Σz² 7.9
+on 10 dof; some cells at one width). With j, the measured r0 = m(.05)/(100 m(.0005)) agrees within 1.6 SE at every depth
+(Σz² 6.9 on 7 dof); against the evaluator up to 2.1 SE (L = 512). This confirms k and the chord, not the j_flip / j_x
+split. Finite width: q − 1 at λ = 0.0005 fits a + b/n with a = +0.2 ± 0.24% pooled (below +0.7% at 95%), so the closed
+form is consistent with the width limit. Open: a coherent r0 offset of −.0017 ± .0006 at n = 128 against the evaluator;
+an O(1/n) gradient term (+0.24 ± 0.035 n-units) of unknown cause; b and j_x (no closed form) are not derived.
+`normalized_stream.md`, "α = ½ drift" (tables).
 
 ## 2026-10-29 — Normalised-stream attention: the score read is a forced corner; transport is flat in depth
 
@@ -111,11 +99,12 @@ convention (`desiderata=("nondegenerate",)` alone attains the unit-gain corner).
 L = 4-256): own Δscores .62 → .081 (derived) and .68 → .098 (unit gains), halving per 4× depth; drift Δprobs .060 →
 .0078 against .11-.12 flat at unit gains. Transport on the shipped path (per-token tangents; attention and MLP residuals
 as 2L blocks at the model's init step c = ½ L^-½; d_model 32 and 64, both Q/K corners, init and 1–2 Adam steps at lr .01
-and .1, 3 seeds, T = 4): log-log slopes of the supremum in L for L = 16 to 256 lie in [−.025, +.064] (SE .03–.10), so
-growth beyond about L^.1 is ruled out; the step-matched fixed-step control grows like L^.47 at n = 64 (5.9 SE) but only
-L^.27 (2.3 SE) at n = 32, so the n = 32 range from L = 64 to 256 cannot show growth either way. The level is 1.2–1.4×
-the step-matched ginibre null at init and about 1× after training. Observation, not proof (`normalized_stream.md`,
-"Attention blocks", "The score read").
+and .1, 3 seeds, T = 4): log-log slopes in L of the suffix max (a lower bound within 1.28× of the sup) for L = 16 to 256
+lie in [−.025, +.064] (SE .03–.10), so growth beyond about L^.1 is ruled out; the step-matched fixed-step control grows
+like L^.47 at n = 64 (5.9 SE) but only L^.27 (2.3 SE) at n = 32, so the n = 32 range from L = 64 to 256 cannot show
+growth either way. The level is 1.2–1.4× the step-matched ginibre null at init and about 1× after training. Observation,
+not proof; the n = 32 rise from L = 64 to 256 (+1.6 SE) is unresolved (`normalized_stream.md`, "Attention blocks", "The
+score read").
 
 ## 2026-10-28 — Desiderata split change bounds at their terms; infeasible solves name a canonical minimal conflict
 

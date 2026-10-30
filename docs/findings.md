@@ -5,9 +5,9 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [Averaged value changes keep the values' common part (typical reading)](findings_log.md#2026-10-30--averaged-value-changes-keep-the-values-common-part-typical-reading)
-- [Init transport is proved at fixed width with explicit constants; width-uniform up to n^o(1)](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-explicit-constants-width-uniform-up-to-no1)
+- [Init transport is proved at fixed width with explicit constants; width-uniform up to n^o(1) for n ≥ n_0(ε_b)](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-explicit-constants-width-uniform-up-to-no1-for-n--n_0ε_b)
 - [Trained transport is open: decoupling fails, and ReLU flip sets leave a square-root coupling](findings_log.md#2026-10-29--trained-transport-is-open-decoupling-fails-and-relu-flip-sets-leave-a-square-root-coupling)
-- [Alpha-half drift is a finite-depth correction; its lr non-linearity is a |lr| kink and a chord](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord)
+- [Alpha-half drift is a finite-depth correction; its lr non-linearity is a |lr| kink and a chord (heuristic)](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord-heuristic)
 - [Normalised-stream attention: the score read is a forced corner; transport is flat in depth](findings_log.md#2026-10-29--normalised-stream-attention-the-score-read-is-a-forced-corner-transport-is-flat-in-depth)
 - [Desiderata split change bounds at their terms; infeasible solves name a canonical minimal conflict](findings_log.md#2026-10-28--desiderata-split-change-bounds-at-their-terms-infeasible-solves-name-a-canonical-minimal-conflict)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
@@ -301,11 +301,11 @@ the interpolation, init included): measured exact suffix norms do not grow with 
 bound is proved at fixed n with explicit constants (stream ε = 0; the shipped ε = 1e-12 for every L ≥ 16 at n ≥ 32,
 and at n = 16 with window truncation) and width-uniform up to n^o(1) for n ≥ n_0(ε_b), at stream ε = 0 and, in the
 same small-ε range (ε ≤ ε_0, conditional on r_0 ≥ 1 − √ε), at ε > 0 (numerically useless: w = n − 1 at every width
-evaluated; [log](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-explicit-constants-width-uniform-up-to-no1));
+evaluated; [log](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-explicit-constants-width-uniform-up-to-no1-for-n--n_0ε_b));
 the trained case is open, its decoupling lemma refuted
 ([log](findings_log.md#2026-10-29--trained-transport-is-open-decoupling-fails-and-relu-flip-sets-leave-a-square-root-coupling)).
 The first-step movement's fall in L is a finite-depth correction, on a heuristic width-first calculation
-([log](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord)).
+([log](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord-heuristic)).
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
