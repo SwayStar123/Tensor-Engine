@@ -81,10 +81,10 @@ def _step(U, v, act, m, lr_u, lr_v, xi=XI, xi_bar=XI_BAR):
             "hb0": hb0, "hb1": hb1, "f0b": f0b, "f1": f1}
 
 
-def _draw(n, seed):
+def _draw(n, seed, d=D_IN):
     g = torch.Generator().manual_seed(seed)
-    E = torch.randn(n, D_IN + 1, generator=g, dtype=D)          # rows (U_i, v_i), as `Programs.Training.Ue/ve`
-    return E[:, :D_IN].contiguous(), E[:, D_IN].contiguous()
+    E = torch.randn(n, d + 1, generator=g, dtype=D)             # rows (U_i, v_i), as `Programs.Training.Ue/ve`
+    return E[:, :d].contiguous(), E[:, d].contiguous()
 
 
 def _mup(n, seed, act):
@@ -275,7 +275,7 @@ ETA_T = 0.5
 
 
 def _forward(U, v, act, m, x):
-    h = torch_ops.linear(x, U, 1, 1, factor=1 / math.sqrt(D_IN))
+    h = torch_ops.linear(x, U, 1, 1, factor=1 / math.sqrt(x.shape[-1]))
     return h, torch_ops.linear(torch_ops.act(h, act), v.reshape(1, -1), 1, 1, factor=m)[0]
 
 
@@ -741,23 +741,23 @@ MOVE_THETAS = [(1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0), (1.0, -1.0, 0.0, 0.0)
 MOVE_FLOOR = 1e-12      # float64 rounding of an O(1) recompute is ~1e-16; real moves are O(η)
 
 
-def _theta_features(U, v, act, thetas, betas):
-    """`trajA` with batch 1, the input XI repeated and prescribed loss derivatives (L_s(f) = θ_s f, ∂L/∂f = θ_s)
-    through the shipped `EngineOptimizer` Adam (lr η, eps ε/n): φ(h^s(XI)) for s = 0..T."""
+def _theta_features(U, v, act, thetas, betas, x=XI, eta=ETA_T, eps0=EPS0):
+    """`trajA` with batch 1, the input x repeated and prescribed loss derivatives (L_s(f) = θ_s f, ∂L/∂f = θ_s)
+    through the shipped `EngineOptimizer` Adam (lr η, eps ε/n): φ(h^s(x)) for s = 0..T."""
     n = v.shape[0]
     U = U.clone().requires_grad_(True)
     v = v.clone().requires_grad_(True)
-    optim = EngineOptimizer([{"params": [U], "lr": ETA_T, "eps": EPS0 / n, "direction": "adam"},
-                             {"params": [v], "lr": ETA_T, "eps": EPS0 / n, "direction": "adam"}], betas=betas)
+    optim = EngineOptimizer([{"params": [U], "lr": eta, "eps": eps0 / n, "direction": "adam"},
+                             {"params": [v], "lr": eta, "eps": eps0 / n, "direction": "adam"}], betas=betas)
     feats = []
     for theta in thetas:
-        h, f = _forward(U, v, act, 1 / n, XI)
+        h, f = _forward(U, v, act, 1 / n, x)
         feats.append(torch_ops.act(h.detach(), act))
         optim.zero_grad()
         (theta * f).backward()
         optim.step()
     with torch.no_grad():
-        feats.append(torch_ops.act(_forward(U, v, act, 1 / n, XI)[0], act))
+        feats.append(torch_ops.act(_forward(U, v, act, 1 / n, x)[0], act))
     return feats
 
 
@@ -779,8 +779,13 @@ def test_adam_moving_event_dichotomy_on_shipped_optimizer(act, betas):
     θ_q ≠ 0); `adam_cumulative_moving_event_iff` (`_exp`, `_flat`, `_flat_left`): φ(h^t) ≠ φ(h^0) iff some θ_q ≠ 0,
     q < t. Executed at width n: the false side is exactly zero on every unit (zero first moments); the true side (a
     positive-measure row set in the limit) must move a quarter of the units. Each check runs only where it is
-    proved: per step not for relu6/hardsigmoid (it can fail, `relu6_adam_moving_event_counterexample`); cumulative
-    for any β₂ except silu/gelu, which need β₂ > 0."""
+    proved in Lean:
+    - per step, not for relu6/hardsigmoid: the per-step iff is false for clamped activations (saturation is
+      absorbing: `relu6_adam_moving_event_counterexample`, tested below), and has no proof for hardsigmoid;
+    - the (β₁ = 0.9, β₂ = 0) cases of relu, silu and gelu are omitted from the parametrisation: for relu the per-step
+      iff is false there (`relu_adam_moving_event_counterexample_beta2_zero`, η ≥ 4ε); for silu/gelu it has a paper
+      proof only (near-root limit, not in Lean);
+    - cumulative, for any β₂ except silu/gelu, which need β₂ > 0."""
     torch.set_num_threads(2)
     b1, b2 = betas
     per_step = act not in ("relu6", "hardsigmoid")
@@ -796,6 +801,20 @@ def test_adam_moving_event_dichotomy_on_shipped_optimizer(act, betas):
                 if cumulative:
                     _assert_moving_dichotomy(feats[0], feats[t + 1], any(q != 0 for q in thetas[:t + 1]),
                                              ("cumulative", seed, thetas, t + 1))
+
+
+@pytest.mark.parametrize("beta2", [0.0, 0.999])
+def test_relu6_per_step_counterexample_on_shipped_optimizer(beta2):
+    """`relu6_adam_moving_event_counterexample` (d = 1, x = 1, η = 1000, ε = 1, β₁ = 0, θ = (3/1000, -3/1000, 1)):
+    steps 1 and 2 move the hidden features, yet at step 3, with θ_2 ≠ 0, no unit changes (every row has saturated)."""
+    torch.set_num_threads(2)
+    x = torch.ones(1, dtype=D)
+    for seed in (0, 1, 2):
+        U, v = _draw(512, 950 + seed, d=1)
+        feats = _theta_features(U, v, "relu6", (3e-3, -3e-3, 1.0), (0.0, beta2), x, eta=1000.0, eps0=1.0)
+        _assert_moving_dichotomy(feats[0], feats[1], True, ("step 1", seed))
+        _assert_moving_dichotomy(feats[1], feats[2], True, ("step 2", seed))
+        _assert_moving_dichotomy(feats[2], feats[3], False, ("step 3", seed))
 
 
 def test_engine_adam_rules_run_the_same_multistep_run():
