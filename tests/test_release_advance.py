@@ -2,7 +2,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from experiments.release import advance, sweep
+from experiments.release import advance, analyze, sweep
 
 
 def _finish(root, configs, edge=False):
@@ -152,8 +152,9 @@ def test_xtarget_criterion_both_ways():
 
 def test_diverged_selection_inputs_count_as_infinite_loss():
     rows = [{"name": f"r{lr}", "log2_lr": lr, "val_loss": loss} for lr, loss in ((-9, None), (-8, 2.0), (-7, 1.0))]
-    assert sweep.best_lr(rows) == -7
+    assert analyze.best_lr(rows) == -7
     assert not advance.transfer_qualifies([{**row, "test_loss": None} if row["transfer_source"] == "llama-zero" else row for row in _transfer_rows(0.1)])
+    assert advance.transfer_qualifies([{**row, "test_loss": None} if row["transfer_source"] == "own" and row["seed"] == 1 else row for row in _transfer_rows(0.5)])
 
 
 def test_stage3_refuses_without_explicit_go(tmp_path):
@@ -185,7 +186,7 @@ def test_target_sp_followup_adds_two_best_point_seeds(tmp_path):
     ]
     for row in followup:
         source = [config for config in grid if config["arch"] == row["arch"] and config["arm"] == "sp" and config["seed"] == 1 and not config.get("transfer_source")]
-        assert row["log2_lr"] == sweep.best_lr([
+        assert row["log2_lr"] == analyze.best_lr([
             {**config, "val_loss": (config["log2_lr"] - sweep.PROTOCOL["centres"][config["arch"]]["sp"]) ** 2}
             for config in source
         ])
@@ -204,3 +205,20 @@ def test_advance_prints_only_the_plan_that_advance_sh_parses(tmp_path, capsys):
     advance.main(["--variant", "small", "--root", str(tmp_path)])
     plan = json.loads(capsys.readouterr().out)    # sweep.generate must not print into the plan
     assert plan["state"] == "submit" and plan["phase"] == "grid" and plan["jobs"] == []
+
+
+def test_proxy_lr_reads_p_in_the_mup_gauge_and_the_unit_global_grid_in_the_unit_gauge(tmp_path):
+    _finish(tmp_path, sweep.generate("small", "P", "grid", tmp_path / "runs"))
+    before = {arch: sweep.proxy_lr(sweep._results(tmp_path / "runs"), arch) for arch in ("llama", "deepseek")}
+    xglobal = sweep.generate("small", "X", "xglobal", tmp_path / "runs")
+    lowest = {arch: min(c["log2_lr"] for c in xglobal if c["arch"] == arch) for arch in before}
+    for config in xglobal:    # each curve's best (below P's best loss 0) is its lowest point, which duplicates a P point
+        path = tmp_path / "runs" / config["name"]
+        path.mkdir(parents=True)
+        (path / "final.json").write_text(json.dumps({**config, "config": config, "finished": True, "val_loss": config["log2_lr"] - lowest[config["arch"]] - 1}))
+        (path / "config.json").write_text(json.dumps(config))
+    rows = sweep._results(tmp_path / "runs")
+    for arch in before:
+        assert before[arch] != lowest[arch]
+        assert sweep.proxy_lr(rows, arch) == before[arch]
+        assert sweep.proxy_lr(rows, arch, gauge="unit") == lowest[arch]
