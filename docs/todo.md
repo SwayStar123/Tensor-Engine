@@ -877,8 +877,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       buys maximality, not safety"); open as a per-transform step (normalised SGD, declared non-worst-case update
       structures) with the duality-based optimizer below;
     - per-slice orthogonal init of a fused matrix (one stored QKV is drawn as one orthogonal matrix, `init_law`);
-    - `Stiefel` / `SpectralBall` (done) project after the transform's step; steepest descent on the manifold
-      (Modula's manifold Muon, a tangent-space dual ascent) is open;
+    - steepest descent on the manifold (done: `step="tangent"`, ADMM with a certified gap). Open: its cost, orders of
+      magnitude over a raw step, most for rectangular matrices and the ℓ∞ ball (see `tangent`); the multiplier's warm
+      start saves little;
     - **Precision theory (2026-10-25; cloud task 16).** Number formats as rules. Format constants (max, min, u)
       against each tensor's scaling exponents give, per group:
       - update stagnation under low-precision weights (per width / depth / schedule tail);

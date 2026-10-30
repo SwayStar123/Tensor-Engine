@@ -106,6 +106,29 @@ def max_norm_step_identity : Prop :=
 def max_norm_step_scaling : Prop :=
   ∀ (N s : ℝ), 0 < N → Real.sqrt (N ^ s) = N ^ (((1 : ℝ) / 2) * s)
 
+/-- Steepest descent over a constraint's tangent space: max <G, A>_F over tangent A with ||A|| <= 1. Exact: (a) Stiefel (tall W, tangent W^T A + A^T W = 0): <G - W S, A> = <G, A> for every symmetric S, so <G, A> = <X, A> <= ||X||_* for every X in G + {W S}; (b) if S is symmetric and W^T W S + S W^T W = W^T A + A^T W, then A - W S is tangent (the executed projection, exact off the manifold too; such an S exists and is unique when W has full column rank, which the execution checks); (c), (d): the same for a per-row sphere (tangent <w_i, a_i> = 0 for each row; multiplier diag(c) W; projection a_i - (<w_i, a_i> / |w_i|^2) w_i); (e) the pairing is transpose-invariant, so a wide Stiefel matrix and a per-column sphere are (a)-(d) for the transpose, and the Frobenius sphere is (c)-(d) for the flattened matrix (one row); (f), (g): the dual values the executed LMOs attain bound the pairing over the ball: <X, B> <= r Sum_i |x_i| when every row of B has norm <= r (columns: the transpose), <X, B> <= r Sum |X_ij| when every |B_ij| <= r (the spectral ball's is `dual_step` (c)). So ||X||_* - <G, A> bounds the step's suboptimality for every X in G + N and every tangent A in the ball. About the mathematical step; the execution is in float64.
+    Used by: tangent.steepest (the step made exactly tangent by `tangent.normal`'s projection, and its certified gap), executed by `torch_optim.EngineOptimizer` for step='tangent'.
+    Read by (generated): tangent.steepest. -/
+def tangent_duality_identity : Prop :=
+  (∀ (m n : ℕ) (W A G : Matrix (Fin m) (Fin n) ℝ) (S : Matrix (Fin n) (Fin n) ℝ),
+    Matrix.transpose S = S → Matrix.transpose W * A + Matrix.transpose A * W = 0 →
+    ∑ i, ∑ j, (G - W * S) i j * A i j = ∑ i, ∑ j, G i j * A i j) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ) (S : Matrix (Fin n) (Fin n) ℝ),
+    Matrix.transpose S = S →
+    Matrix.transpose W * W * S + S * (Matrix.transpose W * W) = Matrix.transpose W * A + Matrix.transpose A * W →
+    Matrix.transpose W * (A - W * S) + Matrix.transpose (A - W * S) * W = 0) ∧
+  (∀ (m n : ℕ) (W A G : Matrix (Fin m) (Fin n) ℝ) (c : Fin m → ℝ),
+    (∀ i, ∑ j, W i j * A i j = 0) →
+    ∑ i, ∑ j, (G - Matrix.diagonal c * W) i j * A i j = ∑ i, ∑ j, G i j * A i j) ∧
+  (∀ (m n : ℕ) (W A : Matrix (Fin m) (Fin n) ℝ), (∀ i, ∑ j, W i j ^ 2 ≠ 0) →
+    ∀ i, ∑ j, W i j * (A i j - (∑ j', W i j' * A i j') / (∑ j', W i j' ^ 2) * W i j) = 0) ∧
+  (∀ (m n : ℕ) (X A : Matrix (Fin m) (Fin n) ℝ),
+    ∑ j, ∑ i, Matrix.transpose X j i * Matrix.transpose A j i = ∑ i, ∑ j, X i j * A i j) ∧
+  (∀ (m n : ℕ) (X B : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), 0 ≤ r → (∀ i, ∑ j, B i j ^ 2 ≤ r ^ 2) →
+    ∑ i, ∑ j, X i j * B i j ≤ r * ∑ i, Real.sqrt (∑ j, X i j ^ 2)) ∧
+  (∀ (m n : ℕ) (X B : Matrix (Fin m) (Fin n) ℝ) (r : ℝ), (∀ i j, |B i j| ≤ r) →
+    ∑ i, ∑ j, X i j * B i j ≤ r * ∑ i, ∑ j, |X i j|)
+
 /-- If G = U diag(s, ..., s) V^T with r orthonormal columns in U and V (all r singular values equal, the 'comparable singular values' assumption), then s = ||G||_F / sqrt(r) (exact; this is `spectral_entry_scale` read the other way). Exponent: sing = frob - rank/2. The equal-singular-value hypothesis is an assumption of the rule: the identity says nothing about a general spectrum. About the mathematical matrix, not an executable op.
     Used by: calculus._singular (full-rank block: ||G||_F spread over r = min(b_in, b_out) comparable singular values).
     Read by (generated): calculus._singular, calculus._check_spectral_cap. -/

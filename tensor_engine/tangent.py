@@ -1,0 +1,176 @@
+"""Steepest descent on a constraint set's tangent space (`calculus.ManifoldStep.TANGENT`): the step maximises <G, A>
+over tangent A at W with ||A|| <= 1 in the transform's norm (`calculus.Transform.unit_ball`); derived here from first
+principles.
+
+Certificate (weak duality, claim `tangent_duality`): the normal space N at W (Stiefel: {W S, S symmetric}; a sphere:
+multiples of each unit vector) is orthogonal to every tangent A, so <G, A> = <X, A> <= ||X||_* = <X, lmo(X)> for every
+X in G + N. The step is found by ADMM on A = Z, A tangent, Z in the ball (plain dual descent stalls where the optimum
+is no extreme point of the ball: the ℓ∞ ball's linear program, a rank-deficient spectral optimum): its scaled
+multiplier U gives the dual point X = P_T G + P_N(rho U), its tangent iterate the primal, normalised to unit norm.
+ADMM iterates in float32 (float64 for a float64 parameter) from the previous step's U; the primal, its projection
+and the certificate are float64, so the step is exactly tangent with unit norm and optimal to the relative gap
+``gap``. Not reaching it in ``iterations`` raises.
+
+Cost per step, machine-dependent; measured single-threaded on one CPU (float32, gap 1e-3; another machine measured
+1.8-2.4 s, 220-280x, at 512 x 256): Muon's ~15x a raw Newton-Schulz step for a square
+matrix (2 iterations, 0.6 s at 512^2), ~150-200x for a rectangular one (~10^2 iterations, 1.5 s at 512 x 256, 12 s at
+1024 x 512); the ℓ∞ ball (Lion, DUAL's sign) converges sublinearly, ~10^3 iterations, ~10^5x a sign step (17 s at
+512^2). The warm start saves ~30% of the iterations on a rectangular matrix, none on the ℓ∞ ball.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from .claims import TANGENT_DUALITY
+
+BLOCKS = ("matrix", "columns", "rows", "entries")
+
+
+@dataclass(frozen=True)
+class UnitBall:
+    """{A : ||A|| <= 1}, ||A|| = max over blocks of a block's spectral norm / r: the whole matrix ("matrix"), its
+    columns or rows (Euclidean norms), or its entries (absolute values); r = rows^a cols^b, ``radius`` = (a, b)."""
+    blocks: str
+    radius: tuple[float, float] = (0.0, 0.0)
+
+    def __post_init__(self):
+        if self.blocks not in BLOCKS:
+            raise ValueError(f"unit ball blocks {self.blocks!r}: one of {BLOCKS}")
+
+    def _r(self, x) -> float:
+        rows, cols = x.shape
+        return rows ** self.radius[0] * cols ** self.radius[1]
+
+    def _vector_norms(self, x):
+        return x.norm(dim=0 if self.blocks == "columns" else 1, keepdim=True)
+
+    def lmo(self, x):
+        """A maximiser of <x, A> over the ball, so <x, lmo(x)> is the dual norm (blocks of x that vanish contribute 0
+        with any choice: claim `tangent_duality`'s bounds, and `dual_step` (c) for the matrix)."""
+        import torch
+
+        r = self._r(x)
+        if self.blocks == "matrix":
+            u, _, vh = torch.linalg.svd(x, full_matrices=False)
+            return r * (u @ vh)
+        if self.blocks == "entries":
+            return r * torch.sign(x)
+        norms = self._vector_norms(x)
+        return r * x / torch.where(norms > 0, norms, 1)
+
+    def project(self, y):
+        """The Frobenius-nearest point of the ball: each block's singular values (norm, absolute value) clipped at r."""
+        import torch
+
+        r = self._r(y)
+        if self.blocks == "matrix":
+            u, s, vh = torch.linalg.svd(y, full_matrices=False)
+            return (u * s.clamp(max=r)) @ vh
+        if self.blocks == "entries":
+            return y.clamp(-r, r)
+        return y * (r / self._vector_norms(y).clamp_min(r))
+
+    def norm(self, a) -> float:
+        import torch
+
+        if self.blocks == "matrix":
+            top = torch.linalg.matrix_norm(a, ord=2)
+        elif self.blocks == "entries":
+            top = a.abs().max()
+        else:
+            top = self._vector_norms(a).max()
+        return top.item() / self._r(a)
+
+
+def normal(w, constraint: str | None, per: str, side: str):
+    """P_N, the Frobenius projection onto the normal space at w (claim `tangent_duality`), as a function. Stiefel
+    (tall, of full column rank, else it raises): a -> W S, S symmetric solving W^T W S + S W^T W = W^T a + a^T W in
+    W^T W's eigenbasis; a per-vector sphere: each row's multiple <w_i, a_i> / |w_i|^2 of w_i. The wide Stiefel,
+    per-column and per-matrix cases are these for the transpose or the flattened matrix (one row)."""
+    import torch
+
+    if constraint == "stiefel" and w.shape[0] < w.shape[1] or constraint is None and per == "row" and side == "out":
+        project = normal(w.T, constraint, per, "in")
+        return lambda a: project(a.T).T
+    if constraint == "stiefel":
+        d, v = torch.linalg.eigh(w.T @ w)
+        if not d.min() > d.max() * w.shape[1] * torch.finfo(d.dtype).eps:
+            raise ValueError(f"a tangent step on a Stiefel manifold needs W of full column rank (W^T W's eigenvalues "
+                             f"{d.min().item():.3g} .. {d.max().item():.3g})")
+        scale = d[:, None] + d[None, :]
+        return lambda a: w @ (v @ ((v.T @ (w.T @ a + a.T @ w) @ v) / scale) @ v.T)
+    if per == "matrix":
+        project = normal(w.reshape(1, -1), None, "row", "in")
+        return lambda a: project(a.reshape(1, -1)).reshape(a.shape)
+    squares = (w * w).sum(1, keepdim=True)
+    if not (squares > 0).all():
+        raise ValueError("a tangent step on a per-vector sphere needs every vector nonzero (a zero one has no sphere)")
+    return lambda a: w * ((w * a).sum(1, keepdim=True) / squares)
+
+
+def _checked(k: int) -> bool:
+    """Whether iteration k (1-based) checks the gap: 1, 2, 4, 8, then every 16th (a check costs about two
+    iterations: the primal's norm and the dual's LMO)."""
+    return k & (k - 1) == 0 if k < 16 else k % 16 == 0
+
+
+def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, gap: float, iterations: int,
+             state: dict):
+    """The tangent step at w for the (filtered) gradient g, exactly tangent in float64 (the caller casts it to the
+    parameter's dtype after), of unit norm in ``ball``, with
+    certified relative gap (||X||_* - <g, A>) / ||X||_* <= ``gap``. ADMM starts from the cold iterate lmo(P_T g) and
+    the previous step's multiplier (``state``'s ``tangent_u``); ``state`` records the gap reached, the iterations
+    taken and the share ||P_T g||_F / ||g||_F of g's tangent part. Zero when that part is exactly zero (every feasible
+    A then gives 0)."""
+    import torch
+
+    if iterations < 1:
+        raise ValueError(f"tangent step: iterations {iterations} must be at least 1")
+    g64 = g.double()
+    exact = normal(w.double(), constraint, per, side)
+    tangent_g = g64 - exact(g64)
+    state["tangent_share"] = (tangent_g.norm() / g64.norm()).item() if g.any() else 0.0
+    if not tangent_g.any():
+        state.update(tangent_gap=0.0, tangent_iterations=0)
+        return torch.zeros_like(tangent_g)
+    dtype = torch.float64 if w.dtype == torch.float64 else torch.float32
+    work = exact if dtype == torch.float64 else normal(w.to(dtype), constraint, per, side)
+    tangent_work = tangent_g.to(dtype)
+    first = ball.lmo(tangent_work)
+    rho = (tangent_work * first).sum() / (first * first).sum()      # the scale of g per unit step
+
+    def advance(z, u):
+        a = z - u
+        a = a - work(a) + tangent_work / rho
+        z = ball.project(a + u)
+        return a, z, u + a - z
+
+    primal, best, dual = -math.inf, None, math.inf
+
+    def record(a, u) -> None:
+        """Add the bounds at (a, u): the primal a made exactly tangent, of unit norm (if it ascends); the dual at u."""
+        nonlocal primal, best, dual
+        step = a.double() - exact(a.double())
+        if (tangent_g * step).sum() > 0:
+            step = step / ball.norm(step)
+            value = (tangent_g * step).sum().item()
+            if value > primal:
+                primal, best = value, step
+        x = tangent_g + exact(rho.double() * u.double())
+        dual = min(dual, (x * ball.lmo(x)).sum().item())
+
+    z, k = first, 0
+    u = state["tangent_u"].to(dtype) if "tangent_u" in state else torch.zeros_like(first)
+    while best is None or dual - primal > gap * dual:
+        if k >= iterations:
+            reached = (dual - primal) / dual
+            state.update(tangent_u=u, tangent_gap=reached, tangent_iterations=k)
+            raise RuntimeError(f"tangent step: relative gap {reached:.3g} above {gap} after {k} iterations "
+                               f"({TANGENT_DUALITY.name}'s certificate); raise tangent_iterations or tangent_gap")
+        k += 1
+        a, z, u = advance(z, u)
+        if _checked(k) or k == iterations:
+            record(a, u)
+    state.update(tangent_u=u, tangent_gap=(dual - primal) / dual, tangent_iterations=k)
+    return best
