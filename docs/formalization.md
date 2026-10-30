@@ -646,6 +646,12 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Round 6 (T4), quadrature (`constants.py`): composite Gauss–Legendre with a stated error bound, validated against mpmath and
   QUADPACK (python tests only; no Lean claim: the Lean side uses rational brackets, `act_gaussian_brackets`, which these constants
   now satisfy at every variance up to 10⁶).
+- [x] Task 25 (2026-10-30), coefficient certificates 79/92 → 105/121 (DeepTransformerSgd added). Proved, standard axioms
+  only: `adam_first_step_pairing` now ⟨G,U⟩ >= ‖G‖₁²/(‖G‖₁ + nnz ε) (`mu[W_in]` ×3, `mu[W_o]`); `fresh_weight_conditioning`
+  and `_sum` (fresh-weight backward sums on μ ⊗ Gaussian weights; retires the stated bridge); `attention_value_weight_gradient`,
+  `attention_average_energy` (+ `_sharp`) (`mu[W_v]`, read at the attend output); `gain_sgd_step` (SGD norm gain);
+  `normalized_residual_forward_lower` (+ `_flip`, `_rotation`) (nGPT stream, depth-uniform per draw). Groundwork, not read by
+  any certificate: `attention_query_backward_energy`, `_upper`, `attention_query_backward_abs` (W_q; e^{-2B} softmax floor).
 
 ## L3 — composition (research; hypotheses stated)
 - [x] Two-layer MLP at init (`mlp_init_forward`, `mlp_init_backward`). Assumed: x fixed; entries within each row of

@@ -71,17 +71,22 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      --no-frontier --models deep_normalized_alpha_half,deep_normalized_logit`) has 0 blocked rows; the 50 + 65
      normalized-residual rows are attained by `normalized_residual_forward_lower` (depth-uniform per draw, cross moment
      at its width-limit value, width before depth: stated `init stream/branch orthogonality`), with its side conditions
-     derived per op (`positivity.STRUCTURAL`, `attainment.InitStructure`). Open: a finite-width cross-moment bound;
-     structural conditions for a nonzero attention common component and equal second moments of each concat-gradient
-     slice (no surveyed init row needs them); concrete concat backward slices are not in nondegeneracy reports; the
-     full-corpus survey fails on `pretrained_deep`'s uncited `F[W_o]` / `F[W_down]` init rows. Retain the proved
+     derived per op (`positivity.STRUCTURAL`, `attainment.InitStructure`: nonzero renormalised inputs from the exact-zero
+     dataflow, a per-layer random flip source, a constant step). Open: a finite-width cross-moment bound; norm eps
+     dominance per op from the solved scales (stated today); structural conditions for a nonzero attention common
+     component and equal second moments of each concat-gradient slice (no surveyed init row needs them); concrete concat
+     backward slices are not in nondegeneracy reports; the full survey with the frontier (112 min) fails only on the
+     frontier MoE cases (deepseek_v4, deepseek_v41, kimi_k3, kimi_k3_residual under muon / dual / hyperp / moonlight),
+     whose derivations report degenerate router reads on the ray experts = 1, width = 1 (present before task 25). Retain the proved
      upper-bound-only lerp decomposition term;
    - analyticity plus engine-generated interval certificates checked in Lean for training
      ("Θ(1) from step k");
-   - coefficient certificates: 84 of 92 limiting coefficients have kernel-checked interval certificates under stated
-     readings (`docs/done.md`): the kernel checks interval arithmetic of Python-built expression trees, not that the
-     number is the network's coefficient, and some lower enclosures are tiny (`mu[W_o]` >= 7.8e-22, `mu[W_v]` >=
-     7.0e-21, within 13x of the box minimum). The 8 open: `mu[W_q]`, `mu[W_k]`, `mu[q_norm]`, `mu[k_norm]` (the
+   - coefficient certificates: 105 of 121 limiting coefficients (DeepTransformerSgd shipped) have kernel-checked
+     interval certificates under stated readings (`docs/done.md`): the kernel checks interval arithmetic of Python-built
+     expression trees, not that the number is the network's coefficient, and some lower enclosures are tiny (`mu[W_o]`
+     >= 7.8e-22, `mu[W_v]` >= 7.0e-21 under Adam, within 13x of the box minimum). `mu[W_v]` is read as the change of
+     the attend output at fixed probabilities: Θ(1) at some visible key, not at a given key (a per-key bound needs the
+     score-tail control below). Open, in both transformers: `mu[W_q]`, `mu[W_k]`, `mu[q_norm]`, `mu[k_norm]` (the
      gradient of the attention probabilities is not read), `mu[ln_attn]`, `mu[embed]` (a gradient p_j u over the keys
      plus a three-branch sum), and `alpha[res_attn]`, `alpha[res_mlp]` (they bind through the stream-change row, which
      carries the stated depth coherence, P0.7.4). Next:
