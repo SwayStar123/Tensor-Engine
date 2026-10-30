@@ -4,7 +4,11 @@
      every line ξ + x w has no atom at 0 (a shear and Lebesgue measure reduce it to `stdPi_zero_null_of_affine`);
    * `integral_coord_mul_eq_zero_pb`: E[ξ_j F] = 0 for a PB F not depending on ξ_j;
    * `zG_add_dir`: the limit row map along a same-class direction w moves coordinate k by x Σ_j L_kj w_j;
-   * `cholRec_eq_zero_of_diag`, `cholRec_diag_ne`: zero pivots and positive residuals of the Cholesky recursion. -/
+   * `cholRec_eq_zero_of_diag`, `cholRec_diag_ne`: zero pivots and positive residuals of the Cholesky recursion;
+   * `stdPi_form_null` / `stdPi_form_pos`, `stdPi_lin_add_null`: zero sets of Gaussian forms with sign-pattern
+     coefficients (`formF`), and of a nonzero linear form plus ξ_j times a function of the others;
+   * `IsDG`: functions ξ_j G(ξ) (G free of ξ_j), with `E[ξ_t F] = 0`;
+   * `zG_split`: the row map as a linear form (`ecf`) plus the Ż terms (`dterm`). -/
 import TensorEngine.Proofs.Programs.General.X.MCalc
 import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
 import TensorEngine.Proofs.Programs.NonSmooth.PivPW
@@ -245,5 +249,330 @@ theorem zG_add_dir {u : ℕ} (θ : ParG u) (hθ1 : ∀ s t, pg θ 1 s t = 0) (ξ
   ring
 
 end RowDir
+
+/-! ### Gaussian forms with coefficients that read only the first d coordinates -/
+
+section Forms
+
+variable {a d : ℕ} {ι : Type*} (R : Finset ι) (X : Fin a → ℝ) (h : ι → (Fin a → ℝ) → ℝ) (ℓ : ι → Fin a → ℝ)
+
+/-- The coefficient of ξ_i in `formF`. -/
+def formB (i : Fin a) (ξ : Fin a → ℝ) : ℝ := ∑ r ∈ R, h r ξ * ℓ r i
+
+/-- α(ξ) − Σ_r h_r(ξ) Σ_i ℓ_ri ξ_i with α linear. -/
+def formF (ξ : Fin a → ℝ) : ℝ := ∑ j, X j * ξ j - ∑ i, formB R h ℓ i ξ * ξ i
+
+variable {R X h ℓ}
+
+lemma formF_update (hind : ∀ r ξ (i : Fin a) x, d ≤ i.val → h r (Function.update ξ i x) = h r ξ)
+    (hXd : ∀ j : Fin a, d ≤ j.val → X j = 0) {i : Fin a} (hi : d ≤ i.val) (ξ : Fin a → ℝ) (x : ℝ) :
+    formF R X h ℓ (Function.update ξ i x) = formF R X h ℓ ξ - formB R h ℓ i ξ * (x - ξ i) := by
+  have hB : ∀ i' ξ' , formB R h ℓ i' (Function.update ξ' i x) = formB R h ℓ i' ξ' := fun i' ξ' => by
+    unfold formB
+    simp only [hind _ _ i x hi]
+  have hupd : ∀ (g : Fin a → ℝ) (i' : Fin a), g i' * Function.update ξ i x i'
+      = g i' * ξ i' + (if i' = i then g i' * (x - ξ i) else 0) := fun g i' => by
+    by_cases h' : i' = i
+    · subst h'
+      simp
+      ring
+    · simp [h']
+  unfold formF
+  simp only [hB]
+  rw [Finset.sum_congr rfl fun j _ => hupd (X ·) j, Finset.sum_congr rfl fun j _ => hupd (formB R h ℓ · ξ) j]
+  simp only [Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, ite_true, hXd i hi]
+  ring
+
+end Forms
+
+section FormsNull
+
+variable {a d : ℕ} {ι : Type*} {R : Finset ι} {X : Fin a → ℝ} {h : ι → (Fin a → ℝ) → ℝ} {ℓ : ι → Fin a → ℝ}
+  (hX : ∃ j, X j ≠ 0) (hXd : ∀ j : Fin a, d ≤ j.val → X j = 0) (hm : ∀ r, Measurable (h r))
+  (hind : ∀ r ξ (i : Fin a) x, d ≤ i.val → h r (Function.update ξ i x) = h r ξ)
+  (hℓ : ∀ r (i : Fin a), i.val < d → ℓ r i = 0)
+
+include hℓ in
+lemma formB_zero {i : Fin a} (hi : i.val < d) (ξ : Fin a → ℝ) : formB R h ℓ i ξ = 0 := by
+  simp [formB, hℓ _ _ hi]
+
+include hm in
+lemma measurable_formB (i : Fin a) : Measurable (formB R h ℓ i) :=
+  Finset.measurable_sum _ fun r _ => (hm r).mul measurable_const
+
+include hm in
+lemma measurable_formF : Measurable (formF R X h ℓ) :=
+  (Finset.measurable_sum _ fun j _ => measurable_const.mul (measurable_pi_apply j)).sub
+    (Finset.measurable_sum _ fun i _ => (measurable_formB hm i).mul (measurable_pi_apply i))
+
+include hind in
+lemma formB_update {i : Fin a} (hi : d ≤ i.val) (ξ : Fin a → ℝ) (x : ℝ) (i' : Fin a) :
+    formB R h ℓ i' (Function.update ξ i x) = formB R h ℓ i' ξ := by
+  unfold formB
+  simp only [hind _ _ i x hi]
+
+/-- The linear part α is affine with slope X_j0 along the coordinate j0. -/
+lemma lin_update_slope (j0 : Fin a) (ξ : Fin a → ℝ) (x : ℝ) :
+    ∑ j, X j * Function.update ξ j0 x j = ∑ j, X j * ξ j + X j0 * (x - ξ j0) := by
+  have : ∀ j, X j * Function.update ξ j0 x j = X j * ξ j + (if j = j0 then X j * (x - ξ j0) else 0) := fun j => by
+    by_cases h' : j = j0
+    · subst h'
+      simp
+      ring
+    · simp [h']
+  simp only [this, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
+
+lemma stdPi_lin_null (hX : ∃ j, X j ≠ 0) : stdPi a {ξ | ∑ j, X j * ξ j = 0} = 0 := by
+  obtain ⟨j0, hj0⟩ := hX
+  refine stdPi_zero_null_of_affine j0 (Finset.measurable_sum _ fun j _ => measurable_const.mul
+    (measurable_pi_apply j)) fun ξ => ⟨X j0, ∑ j, X j * ξ j - X j0 * ξ j0, hj0, fun x => ?_⟩
+  rw [lin_update_slope]
+  ring
+
+include hX hXd hm hind hℓ in
+/-- **The zero set of a form with coefficients reading only the first d coordinates is null**: α(ξ) − Σ_r h_r(ξ)
+    Σ_i ℓ_ri ξ_i, α a nonzero linear form of the first d coordinates, the h_r functions of the first d coordinates,
+    the ℓ_r supported on the others. -/
+theorem stdPi_form_null : stdPi a {ξ | formF R X h ℓ ξ = 0} = 0 := by
+  have hsub : {ξ | formF R X h ℓ ξ = 0} ⊆ {ξ | ∑ j, X j * ξ j = 0} ∪
+      ⋃ i : Fin a, {ξ | formF R X h ℓ ξ = 0 ∧ formB R h ℓ i ξ ≠ 0} := by
+    intro ξ hξ
+    by_cases hall : ∀ i, formB R h ℓ i ξ = 0
+    · left
+      simpa [formF, hall] using hξ
+    · right
+      push Not at hall
+      obtain ⟨i, hi⟩ := hall
+      exact Set.mem_iUnion.2 ⟨i, hξ, hi⟩
+  refine measure_mono_null hsub (measure_union_null (stdPi_lin_null hX) (measure_iUnion_null fun i => ?_))
+  by_cases hi : i.val < d
+  · convert measure_empty (μ := stdPi a)
+    ext ξ
+    simp [formB_zero hℓ hi]
+  · have hi' : d ≤ i.val := not_lt.1 hi
+    refine stdPi_null_of_affine i ((measurable_formF hm (X := X) (ℓ := ℓ)) (measurableSet_singleton 0)
+      |>.inter ((measurable_formB hm i) (measurableSet_singleton 0)).compl) fun ξ => ?_
+    by_cases hb : formB R h ℓ i ξ = 0
+    · refine ⟨1, 0, one_ne_zero, fun x hx => ?_⟩
+      exact absurd (by simpa [formB_update hind hi'] using hx.2) (by simpa using hb)
+    · refine ⟨-formB R h ℓ i ξ, formF R X h ℓ ξ + formB R h ℓ i ξ * ξ i, neg_ne_zero.2 hb, fun x hx => ?_⟩
+      have : formF R X h ℓ (Function.update ξ i x) = 0 := hx.1
+      rw [formF_update hind hXd hi'] at this
+      linarith
+
+include hX hXd hm hind hℓ in
+/-- The positivity version of `stdPi_form_null`: the form is positive with positive probability. -/
+theorem stdPi_form_pos : stdPi a {ξ | 0 < formF R X h ℓ ξ} ≠ 0 := by
+  intro h0
+  have hS : MeasurableSet {ξ | 0 < formF R X h ℓ ξ} :=
+    measurableSet_lt measurable_const (measurable_formF hm)
+  have hA : ∀ i : Fin a, stdPi a {ξ | formB R h ℓ i ξ ≠ 0} = 0 := by
+    intro i
+    by_cases hi : i.val < d
+    · convert measure_empty (μ := stdPi a)
+      ext ξ
+      simp [formB_zero hℓ hi]
+    · have hi' : d ≤ i.val := not_lt.1 hi
+      by_contra hpos
+      refine stdPi_pos_of_sections i hS ((measurable_formB hm i) (measurableSet_singleton 0)).compl
+        (fun ξ x => by simp [formB_update hind hi']) hpos (fun ξ hξ => ?_) h0
+      have hb : formB R h ℓ i ξ ≠ 0 := hξ
+      have : {x : ℝ | Function.update ξ i x ∈ {ξ | 0 < formF R X h ℓ ξ}}
+          = {x : ℝ | 0 < -formB R h ℓ i ξ * x + (formF R X h ℓ ξ + formB R h ℓ i ξ * ξ i)} := by
+        ext x
+        simp only [Set.mem_ofPred_eq, formF_update hind hXd hi']
+        constructor <;> intro h <;> linarith
+      rw [this]
+      exact volume_affine_pos_ne (neg_ne_zero.2 hb)
+  obtain ⟨j0, hj0⟩ := hX
+  have hlin : stdPi a {ξ | 0 < ∑ j, X j * ξ j} ≠ 0 := by
+    refine stdPi_pos_of_sections j0 (measurableSet_lt measurable_const (Finset.measurable_sum _ fun j _ =>
+      measurable_const.mul (measurable_pi_apply j))) MeasurableSet.univ (fun _ _ => by simp)
+      (by simp) fun ξ _ => ?_
+    have : {x : ℝ | Function.update ξ j0 x ∈ {ξ | 0 < ∑ j, X j * ξ j}}
+        = {x : ℝ | 0 < X j0 * x + (∑ j, X j * ξ j - X j0 * ξ j0)} := by
+      ext x
+      simp only [Set.mem_ofPred_eq, lin_update_slope]
+      constructor <;> intro h <;> linarith
+    rw [this]
+    exact volume_affine_pos_ne hj0
+  refine hlin (measure_mono_null (fun ξ hξ => ?_) (measure_union_null h0 (measure_iUnion_null hA)))
+  by_cases hall : ∀ i, formB R h ℓ i ξ = 0
+  · left
+    have : 0 < ∑ j, X j * ξ j := hξ
+    show 0 < formF R X h ℓ ξ
+    simpa [formF, hall] using this
+  · right
+    push Not at hall
+    obtain ⟨i, hi⟩ := hall
+    exact Set.mem_iUnion.2 ⟨i, hi⟩
+
+/-- **The zero set of E(ξ) + ξ_d B(ξ) is null** when the linear form E is nonzero, does not read ξ_d, and B does
+    not depend on ξ_d. -/
+theorem stdPi_lin_add_null {e : Fin a → ℝ} (he : ∃ i, e i ≠ 0) (j : Fin a) (hej : e j = 0) {B : (Fin a → ℝ) → ℝ}
+    (hB : Measurable B) (hBj : ∀ ξ x, B (Function.update ξ j x) = B ξ) :
+    stdPi a {ξ | ∑ i, e i * ξ i + ξ j * B ξ = 0} = 0 := by
+  have hsub : {ξ | ∑ i, e i * ξ i + ξ j * B ξ = 0} ⊆ {ξ | ∑ i, e i * ξ i = 0} ∪
+      {ξ | ∑ i, e i * ξ i + ξ j * B ξ = 0 ∧ B ξ ≠ 0} := fun ξ hξ => by
+    by_cases hb : B ξ = 0
+    · left
+      simpa [hb] using hξ
+    · exact Or.inr ⟨hξ, hb⟩
+  refine measure_mono_null hsub (measure_union_null (stdPi_lin_null he) ?_)
+  refine stdPi_null_of_affine j (((Finset.measurable_sum _ fun i _ => measurable_const.mul (measurable_pi_apply i)).add
+    ((measurable_pi_apply j).mul hB)) (measurableSet_singleton 0) |>.inter (hB (measurableSet_singleton 0)).compl)
+    fun ξ => ?_
+  by_cases hb : B ξ = 0
+  · refine ⟨1, 0, one_ne_zero, fun x hx => absurd (by simpa [hBj] using hx.2) (by simpa using hb)⟩
+  · refine ⟨B ξ, ∑ i, e i * ξ i, hb, fun x hx => ?_⟩
+    have h1 : ∑ i, e i * Function.update ξ j x i + Function.update ξ j x j * B (Function.update ξ j x) = 0 := hx.1
+    rw [lin_update_slope, hBj] at h1
+    simp only [Function.update_self, hej] at h1
+    linarith
+
+end FormsNull
+
+/-! ### Functions of the form ξ_j · G with G independent of ξ_j -/
+
+section DG
+
+variable {a : ℕ} (j : Fin a)
+
+/-- F(ξ) = ξ_j G(ξ) with G a measurable function of polynomial growth that does not depend on ξ_j. -/
+def IsDG (F : (Fin a → ℝ) → ℝ) : Prop :=
+  ∃ G : (Fin a → ℝ) → ℝ, PB G ∧ (∀ ξ x, G (Function.update ξ j x) = G ξ) ∧ ∀ ξ, F ξ = ξ j * G ξ
+
+variable {j}
+
+lemma IsDG.zero : IsDG j (fun _ => 0) := ⟨fun _ => 0, PB.const 0, fun _ _ => rfl, fun ξ => by simp⟩
+
+lemma IsDG.mul_const {F : (Fin a → ℝ) → ℝ} (hF : IsDG j F) (r : ℝ) : IsDG j (fun ξ => r * F ξ) := by
+  obtain ⟨G, hG, hI, he⟩ := hF
+  exact ⟨fun ξ => r * G ξ, (PB.const r).mul hG, fun ξ x => by simp only [hI], fun ξ => by simp only [he]; ring⟩
+
+lemma IsDG.add {F F' : (Fin a → ℝ) → ℝ} (hF : IsDG j F) (hF' : IsDG j F') : IsDG j (fun ξ => F ξ + F' ξ) := by
+  obtain ⟨G, hG, hI, he⟩ := hF
+  obtain ⟨G', hG', hI', he'⟩ := hF'
+  exact ⟨fun ξ => G ξ + G' ξ, hG.add hG', fun ξ x => by simp only [hI, hI'], fun ξ => by simp only [he, he']; ring⟩
+
+lemma IsDG.sub {F F' : (Fin a → ℝ) → ℝ} (hF : IsDG j F) (hF' : IsDG j F') : IsDG j (fun ξ => F ξ - F' ξ) := by
+  have := hF.add (hF'.mul_const (-1))
+  simpa [sub_eq_add_neg] using this
+
+lemma IsDG.ite (p : Prop) [Decidable p] {F : (Fin a → ℝ) → ℝ} (hF : p → IsDG j F) :
+    IsDG j (fun ξ => if p then F ξ else 0) := by
+  by_cases hp : p
+  · simpa [hp] using hF hp
+  · simpa [hp] using IsDG.zero (j := j)
+
+lemma IsDG.sum {ι : Type*} (S : Finset ι) {F : ι → (Fin a → ℝ) → ℝ} (hF : ∀ i ∈ S, IsDG j (F i)) :
+    IsDG j (fun ξ => ∑ i ∈ S, F i ξ) := by
+  classical
+  have : ∀ i, ∃ G : (Fin a → ℝ) → ℝ, i ∈ S → (PB G ∧ (∀ ξ x, G (Function.update ξ j x) = G ξ) ∧
+      ∀ ξ, F i ξ = ξ j * G ξ) := fun i => by
+    by_cases hi : i ∈ S
+    · obtain ⟨G, h⟩ := hF i hi
+      exact ⟨G, fun _ => h⟩
+    · exact ⟨fun _ => 0, fun h => absurd h hi⟩
+  choose G hG using this
+  refine ⟨fun ξ => ∑ i ∈ S, G i ξ, PB.finset_sum S fun i hi => (hG i hi).1,
+    fun ξ x => Finset.sum_congr rfl fun i hi => (hG i hi).2.1 ξ x, fun ξ => ?_⟩
+  rw [Finset.mul_sum]
+  exact Finset.sum_congr rfl fun i hi => (hG i hi).2.2 ξ
+
+/-- E[ξ_t F] = 0 for t ≠ j when F = ξ_j G: independence of ξ_j (Gaussian, centred). -/
+lemma IsDG.integral_coord_mul {F : (Fin a → ℝ) → ℝ} (hF : IsDG j F) {t : Fin a} (ht : t ≠ j) :
+    ∫ ξ, ξ t * F ξ ∂(stdPi a) = 0 := by
+  obtain ⟨G, hG, hI, he⟩ := hF
+  have : ∀ ξ, ξ t * F ξ = ξ j * (ξ t * G ξ) := fun ξ => by rw [he]; ring
+  simp_rw [this]
+  exact integral_coord_mul_eq_zero_pb j ((PB.coord t).mul hG) fun ξ x => by
+    rw [Function.update_of_ne ht, hI]
+
+end DG
+
+/-! ### The limit row map as a linear form plus the Ż terms -/
+
+section Split
+
+variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+  (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {u : ℕ}
+
+/-- The coefficient of the row coordinate i in G-var k when the Ż terms are left out. -/
+def ecf (θ : ParG u) (k i : ℕ) : ℝ :=
+  if i < k then (if cls mat tr i = cls mat tr k then pg θ 0 k i * (pg θ 3 i i * pg θ 0 i i) else 0)
+  else if i = k then pg θ 0 k k else 0
+
+/-- The Ż terms of G-var k: those of the revealed columns of its earlier uses and its own. -/
+def dterm (θ : ParG u) (S : Fin u → Fin 2 → ℝ) (k : ℕ) : ℝ :=
+  (∑ s : Fin k, if cls mat tr s = cls mat tr k then pg θ 0 k s * (pg θ 3 s s *
+      ∑ t : Fin s, if cls mat tr t = oppClass mat tr s then pg θ 2 s t * sg S 1 t else 0) else 0)
+    + ∑ t : Fin k, if cls mat tr t = oppClass mat tr k then pg θ 2 k t * sg S 1 t else 0
+
+lemma sum_ecf (θ : ParG u) {k : ℕ} (hk : k < u) (ξ : Fin u → ℝ) :
+    ∑ i : Fin u, ecf mat tr θ k i * ξ i = (∑ s : Fin k, if cls mat tr s = cls mat tr k then
+      pg θ 0 k s * (pg θ 3 s s * (pg θ 0 s s * eg ξ s)) else 0) + pg θ 0 k k * eg ξ k := by
+  have h1 : ∑ i : Fin u, ecf mat tr θ k i * ξ i = ∑ i ∈ Finset.range u, ecf mat tr θ k i * eg ξ i := by
+    rw [← Fin.sum_univ_eq_sum_range (fun i => ecf mat tr θ k i * eg ξ i) u]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [eg_apply ξ i.isLt]
+  rw [h1, ← Finset.sum_subset (Finset.range_mono (Nat.succ_le_of_lt hk)) (fun i _ hi => by
+      have : ¬ i ≤ k := by simpa [Nat.lt_succ_iff] using hi
+      simp [ecf, show ¬ i < k by omega, show ¬ i = k by omega]),
+    Finset.sum_range_succ, ← Fin.sum_univ_eq_sum_range (fun i => ecf mat tr θ k i * eg ξ i) k]
+  simp only [ecf, lt_irrefl, ite_false, ite_true]
+  congr 1
+  refine Finset.sum_congr rfl fun s _ => ?_
+  simp only [s.isLt, ite_true]
+  split_ifs <;> ring
+
+variable {mat tr σ φ}
+
+lemma zG_split (θ : ParG u) (hθ1 : ∀ s t, pg θ 1 s t = 0) {k : ℕ} (hk : k < u) (ξ : Fin u → ℝ) :
+    zG mat tr σ φ u θ ξ ⟨k, hk⟩
+      = ∑ i : Fin u, ecf mat tr θ k i * ξ i + dterm mat tr θ (stG mat tr σ φ u θ ξ) k := by
+  have haR : ∀ {m : ℕ} (S : Fin m → Fin 2 → ℝ) (e : ℕ → ℝ) (s : ℕ), aRow mat tr θ S e s = e s := by
+    intro m S e s
+    simp [aRow, hθ1]
+  rw [zG_rec mat tr σ φ hk, sum_ecf mat tr θ hk]
+  simp only [gamRow, haR, dterm]
+  have hs : (∑ s : Fin k, if cls mat tr s = cls mat tr k then pg θ 0 k s * (pg θ 3 s s *
+        (pg θ 0 s s * eg ξ s + ∑ t : Fin s, if cls mat tr t = oppClass mat tr s then
+          pg θ 2 s t * sg (stG mat tr σ φ u θ ξ) 1 t else 0)) else 0)
+      = (∑ s : Fin k, if cls mat tr s = cls mat tr k then pg θ 0 k s * (pg θ 3 s s * (pg θ 0 s s * eg ξ s))
+          else 0) + ∑ s : Fin k, if cls mat tr s = cls mat tr k then pg θ 0 k s * (pg θ 3 s s *
+        ∑ t : Fin s, if cls mat tr t = oppClass mat tr s then pg θ 2 s t * sg (stG mat tr σ φ u θ ξ) 1 t else 0)
+          else 0 := by
+    rw [← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun s _ => ?_
+    split_ifs <;> ring
+  rw [hs]
+  ring
+
+lemma dterm_zero (θ : ParG u) (S : Fin u → Fin 2 → ℝ) {k : ℕ}
+    (hc : ∀ s ≤ k, cls mat tr s = cls mat tr k → ∀ t < s, cls mat tr t = oppClass mat tr s → pg θ 2 s t = 0) :
+    dterm mat tr θ S k = 0 := by
+  unfold dterm
+  rw [Finset.sum_eq_zero (fun s _ => ?_), Finset.sum_eq_zero (fun t _ => ?_), add_zero]
+  · split_ifs with ht
+    · rw [hc k le_rfl rfl t t.isLt ht, zero_mul]
+    · rfl
+  · split_ifs with hs
+    · rw [Finset.sum_eq_zero (fun t _ => ?_), mul_zero, mul_zero]
+      split_ifs with ht
+      · rw [hc s s.isLt.le hs t t.isLt ht, zero_mul]
+      · rfl
+    · rfl
+
+lemma isDG_dterm {j : Fin u} (θ : ParG u) (k : ℕ)
+    (hD : ∀ t < k, cls mat tr t = oppClass mat tr k → IsDG j (fun ξ => sg (stG mat tr σ φ u θ ξ) 1 t)) :
+    IsDG j (fun ξ => dterm mat tr θ (stG mat tr σ φ u θ ξ) k) := by
+  unfold dterm
+  refine IsDG.add (IsDG.sum _ fun (s : Fin k) _ => IsDG.ite _ fun hs => IsDG.mul_const (IsDG.mul_const
+    (IsDG.sum _ fun (t : Fin s) _ => IsDG.ite _ fun ht => IsDG.mul_const (hD t (t.isLt.trans s.isLt) ?_) _) _) _)
+    (IsDG.sum _ fun (t : Fin k) _ => IsDG.ite _ fun ht => IsDG.mul_const (hD t t.isLt ht) _)
+  rwa [← oppClass_eq_of_cls mat tr hs]
+
+end Split
 
 end TensorEngine.Programs.GenX.NonSmooth

@@ -81,11 +81,20 @@ lemma cls_bIdx {q r : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B) (hr : r < c.N) (h
     cls c.tMat c.tTr (c.bIdx q) = cls c.tMat c.tTr (c.bIdx r) :=
   (GenX.cls_eq_iff _ _).2 ⟨by rw [c.tMat_bIdx hq hqB, c.tMat_bIdx hr hrB], by rw [c.tTr_bIdx hq hqB, c.tTr_bIdx hr hrB]⟩
 
-lemma cls_ne_of_lt_o {j : ℕ} (hj : j < c.o) (t : ℕ) (ht : c.tMat t = 0) :
+/-- The columns of U and the readout weights have classes of their own. -/
+lemma cls_ne_of_lt_o {j : ℕ} (hj : j < c.o) {t : ℕ} (ht : c.o ≤ t) :
     cls c.tMat c.tTr j ≠ cls c.tMat c.tTr t := fun h => by
-  have := congrArg Fin.val ((GenX.cls_eq_iff _ _).1 h).1
-  rw [c.tMat_val_of_lt hj, ht] at this
-  simp at this
+  have h1 := congrArg Fin.val ((GenX.cls_eq_iff _ _).1 h).1
+  rw [c.tMat_val_of_lt hj] at h1
+  have hK : c.o < c.K := by
+    have := Nat.mul_pos c.bsz_pos (show 0 < c.nb from by unfold nb; have := c.P_pos; omega)
+    unfold K
+    omega
+  unfold tMat at h1
+  split_ifs at h1 with hW
+  · simp at h1
+  · simp only at h1
+    omega
 
 /-- The part of a direction w (in the Cholesky coordinates) on the forward uses of W. -/
 def fwdDir (c : Cfg) (w : ℕ → ℝ) (a : ℕ) : Fin a → ℝ :=
@@ -101,7 +110,7 @@ lemma fwdDir_cls {w : ℕ → ℝ} {a : ℕ} {j : Fin a} (h : fwdDir c w a j ≠
 
 lemma fwdDir_of_lt_o {w : ℕ → ℝ} {a j : ℕ} (hj : j < c.o) (ha : j < a) : fwdDir c w a ⟨j, ha⟩ = 0 := by
   unfold fwdDir
-  rw [if_neg (c.cls_ne_of_lt_o hj _ (c.tMat_fIdx 0))]
+  rw [if_neg (c.cls_ne_of_lt_o hj (c.o_le_fIdx 0))]
 
 /-- The change of a forward G-var along a forward direction is its Cholesky row applied to the direction. -/
 lemma fwdDir_sum (hact : c.act = Ops.relu) (hdact : c.dact = heav) {a q : ℕ} (w : ℕ → ℝ) (hq : c.fIdx q < a) :
@@ -307,11 +316,12 @@ lemma fwd_step0 {s : ℕ} (hs : s < c.P) (hX : ∃ j : Fin c.d, c.X (c.ex s) j �
         exact mul_self_ne_zero.2 hlin.ne')
     simp only [hΓdef, GenX.gramG, hinp]
     exact h
-  by_cases h : ∀ t < k, cls c.tMat c.tTr t = cls c.tMat c.tTr k → cholRec (cls c.tMat c.tTr) Γ k t = 0
-  · exact ⟨k, le_rfl, by rw [cholL_eq_pw hact hdact]; exact cholRec_diag_ne _ _ h hpos⟩
-  · push_neg at h
-    obtain ⟨t, htk, -, hne⟩ := h
+  by_cases h : ∃ t < k, cholRec (cls c.tMat c.tTr) Γ k t ≠ 0
+  · obtain ⟨t, htk, hne⟩ := h
     exact ⟨t, htk.le, by rwa [cholL_eq_pw hact hdact]⟩
+  · have h0 : ∀ t < k, cls c.tMat c.tTr t = cls c.tMat c.tTr k → cholRec (cls c.tMat c.tTr) Γ k t = 0 :=
+      fun t ht _ => by_contra fun hne => h ⟨t, ht, hne⟩
+    exact ⟨k, le_rfl, by rw [cholL_eq_pw hact hdact]; exact cholRec_diag_ne _ _ h0 hpos⟩
 
 end First
 

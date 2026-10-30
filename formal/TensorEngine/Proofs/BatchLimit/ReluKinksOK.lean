@@ -109,13 +109,12 @@ lemma atom_h2 {a r : ℕ} (hr : r < c.nb) (ha : c.fIdx r < a) (hN : 0 < c.N) :
   simp only [eval_h2E_lpt hact hdact]
   exact null_h2 hact hdact hl (hX (T_pos_of_N_pos hN)) hF hr ha
 
-include hact hdact hl hX hF hB in
-/-- **No atom at the kinks of the relu batch program** (B ≥ 1, repeated and dependent inputs allowed): under nonzero
-    inputs (for T ≥ 1) and forward and backward freshness, the limit points of every instruction's expression and
-    moment have Gaussian-null zero sets at every step node relu'(h1_r), relu'(h2_r). -/
-theorem batch_relu_kinksOK : KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K := by
-  have A1 := fun {a r : ℕ} hr ha hN => atom_h1 hact hdact hl hX hB (a := a) (r := r) hr ha hN
-  have A2 := fun {a r : ℕ} hr ha hN => atom_h2 hact hdact hl hX hF (a := a) (r := r) hr ha hN
+/-- **`KinksOK` from the atoms of h1 and h2**: every kink of every instruction and moment is a step of some h1_r (no
+    atom at stages from bS (cut r)) or h2_r (no atom at stages after fIdx r); N > 0 holds whenever a kink exists. -/
+theorem kinksOK_of_atoms
+    (A1 : ∀ {a r : ℕ}, r < c.nb → c.bS (c.cut r) ≤ a → 0 < c.N → stdPi a {ξ | (c.h1E a r).eval (c.lpt a ξ) = 0} = 0)
+    (A2 : ∀ {a r : ℕ}, r < c.nb → c.fIdx r < a → 0 < c.N → stdPi a {ξ | (c.h2E a r).eval (c.lpt a ξ) = 0} = 0) :
+    KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K := by
   -- r < cut s with s ≤ nb
   have hrnb : ∀ {r s : ℕ}, s ≤ c.nb → r < c.cut s → r < c.nb := fun {r s} hs hr =>
     lt_of_lt_of_le (c.lt_of_cut hr) hs
@@ -165,6 +164,14 @@ theorem batch_relu_kinksOK : KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c
         (nk_d2E_of _ (fun r hr => A2 ((c.lt_of_cut hr).trans hs) (hfb r (c.lt_of_cut hr).le) hN)
           (A2 hs (hfb _ le_rfl) hN))
     · exact noKink_cstE _ _ 0
+
+include hact hdact hl hX hF hB in
+/-- **No atom at the kinks of the relu batch program** (B ≥ 1, repeated and dependent inputs allowed): under nonzero
+    inputs (for T ≥ 1) and forward and backward freshness, the limit points of every instruction's expression and
+    moment have Gaussian-null zero sets at every step node relu'(h1_r), relu'(h2_r). -/
+theorem batch_relu_kinksOK : KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K :=
+  kinksOK_of_atoms (fun hr ha hN => atom_h1 hact hdact hl hX hB hr ha hN)
+    (fun hr ha hN => atom_h2 hact hdact hl hX hF hr ha hN)
 
 end Main
 
