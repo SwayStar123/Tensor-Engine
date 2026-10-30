@@ -389,6 +389,20 @@ class Primitive:
         sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
         raise NotImplementedError(f"{self.kind}: carried")
 
+    def independent_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
+        """Pairs of inputs its init rules read as independent (a sum's or product's moments, its first-step
+        statistics), which `lineage.correlated_operands` rejects when they read one source entry at the same coordinates.
+        Default: none."""
+        return ()
+
+    def lineage(self, op: Op, ins: list[dict]) -> dict:
+        """The output's source lineage (`lineage`) from the inputs': a carried input of the output's dims hands its
+        pieces on, any other input is spread over the output."""
+        from .. import lineage
+        carried = self.carried(op)
+        return lineage.merged(l if t in carried and t.dims == op.output.dims else lineage.spread(l, op.output.dims)
+                              for t, l in zip(op.inputs, ins))
+
     def param_is_multiplier(self, op: Op) -> bool:
         """Whether the op's parameter acts as a multiplier rather than an init scale (`derive`'s
         ``init_independent_of`` then leaves it free)."""

@@ -184,6 +184,9 @@ class Route(Primitive):
     def carried(self, op):
         return op.inputs[1:]                # a weighted sum of the members' output coordinates
 
+    def independent_inputs(self, op):
+        return ((0, 1),)                    # claims.ROUTE_FORWARD: the selection and weights fixed given the members
+
     # ----- structural zeros: c sum w v; positive weights (normalised: never zero) ----------------------------------
     def forward_zero(self, op, z, pz):
         return z[1] or (not op.attrs["normalize"] and z[0])

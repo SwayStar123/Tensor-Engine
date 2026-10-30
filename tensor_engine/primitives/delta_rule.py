@@ -24,6 +24,7 @@ the exact vector-Jacobian products of the read and of one step (claims.DELTA_RUL
 from __future__ import annotations
 
 import math
+from itertools import combinations
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
@@ -224,6 +225,11 @@ class DeltaRule(Primitive):
 
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions
+
+    def independent_inputs(self, op):
+        # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores; q . k is a contraction
+        # whose coherence provenance derives (UNCORRELATED_SCORES)
+        return tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1))
 
     # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
     def forward_zero(self, op, z, pz):

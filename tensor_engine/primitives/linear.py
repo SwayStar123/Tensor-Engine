@@ -211,6 +211,11 @@ class Linear(Primitive):
     def carried(self, op):
         return ()                           # a new coordinate space
 
+    def lineage(self, op, ins):
+        from .. import lineage
+        # a random matrix's output is a source of its own, reading through its input's sources; a zero one reads nothing
+        return {} if op.param.zero_init else lineage.source(op.param.name, op.output.dims, frozenset(ins[0]))
+
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
     def invariance(self, op, out, copies):
         # W (x + c) = W x + W c: a position-wide shift stays one

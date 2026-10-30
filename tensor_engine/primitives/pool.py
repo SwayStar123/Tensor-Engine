@@ -139,6 +139,9 @@ class Pool(Primitive):
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
 
+    def independent_inputs(self, op):
+        return ((0, 1),)               # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values
+
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
     def forward_zero(self, op, z, pz):
         return z[0]
