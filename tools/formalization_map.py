@@ -148,10 +148,13 @@ ASSUMPTION_DISPOSITIONS = {
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "non-lazy tensors": "solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy",
     "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:80 via Derivation.regimes",
-    "normalised-stream transport": ("conditional pathwise hypothesis — the init ReLU MLP bound is proved at fixed "
-                                    "width (stream eps 0; small eps > 0 with high probability), width-uniform up to "
-                                    "n^o(1) at eps 0; Lean covers the Doob, perturbation and summation-by-parts steps; "
-                                    "trained and attention bounds unproved"),
+    "normalised-stream transport": ("conditional pathwise hypothesis — the engine's clause is stated, not proved; "
+                                    "the init ReLU MLP bound is proved on paper at fixed width (stream eps 0; small "
+                                    "eps > 0 with high probability) and width-uniform up to n^o(1) at every stream "
+                                    "eps; the Lean StreamTransport theorems are generic (Doob over intervals, "
+                                    "perturbation expansion, summation by parts, moving frame on an abstract "
+                                    "equivariant block model), not tied to the shipped block; trained and attention "
+                                    "bounds unproved"),
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
@@ -231,7 +234,8 @@ RESEARCH_AREA_REASONS = {
     "AdamPositions": "effective-position research, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
-    "StreamTransport": "normalised-stream transport research (NORMALIZED_STREAM_TRANSPORT), not a shipped rule",
+    "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
+                        "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
 }
 
 

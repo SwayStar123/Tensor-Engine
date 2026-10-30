@@ -16,43 +16,26 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-1. **Normalised-stream leftovers** (findings 2026-10-14, 2026-10-25, 2026-10-28, 2026-10-29). The exact norm min derives
-   the external α = ½ rules. Open (`docs/research/hdepth_one_step.md`):
-   - Init transport: proved at fixed n ≥ 4 (stream ε = 0; stream ε > 0 with probability 1 − O(ε²) given the start
-     radius r₀ ≥ 1 − √ε, the shipped 1e-12 within the hypotheses for every L ≥ 16, ε₀ ≈ 2e-6), with explicit per-block
-     constants (certified Riemann-sum bounds; κ 1.7–3.7× loose), and width-uniform up to n^{o(1)} at every stream ε
-     (numerically useless). Item 1 in Lean is proved on an abstract equivariant block model
-     (`stream_transport_moving_frame`). Open: for ε > 0 an expectation bound on G^c (needs fourth moments) and ε of
-     order one; tie the Lean model to the shipped block (equivariance tested, not proved; R extended at antipodes;
-     h_0 fixed; stream ε = 0).
-   - Trained transport (the assumption's clause at trained points), at fixed n uniformly in L: (M1) decoupling is
-     refuted for the suffix, cotangent and updates (Hölder-½ coupling of ReLU patterns and Adam's sign-like step);
-     fixed-n counting needs λ = O(n⁻¹L^-1/2) (moved-input flips ≈ nδ/π per block); the norm-based second-order bounds
-     do not close it, and no filtration exists for martingale tools. The exchangeable-pair bootstrap fails too: a rotation
-     coupling (proved law-preserving, exact at init) makes the trained-input dependence Lipschitz, but the rest of the
-     coupled change falls like L^-0.34 against L^-0.61 with GELU under either Adam (6 seeds, one block): the ReLU flip
-     sets. Open: a signed bound (the flips changed by the coupling correlate with X_j only at O(c x_j m)) or robust
-     transport over Adam's step box. Measured: full-interval B_1 and the cross
-     ratio flat to L = 4096 (n = 32). A Θ(1) linear
-     response at Θ(1) lr also needs a second-order bound (B_2 > B_1 at lr .5) or the non-cancellation assumptions.
-     Measured (not a bound): B_2/B_1 < 1 for lr below about .31 / .23 / .18 at steps 2 / 3 / 4 (n = 64, L = 16–64),
-     the ratios falling with r through r = 4; convergence of ΣB_r is not established. Open: r > 4, more than four
-     steps, L = 256, n > 128 for the series and n > 256 for insertion.
-   - The external skew-orthogonal Adam theorem stays unverified (parked 2026-10-23 after three rounds; numerically
-     consistent; missing: (16)).
-   - α = ½ drift: first order, the |λ| kink and the O(λ²) term from the heuristic Z-dot law; j_flip is checked by an
-     independent exact-in-λ width-limit evaluator (L = 2: .10400 ± .00005 vs .10397) and j_x is evaluated from the law
-     (no closed form). Open: a closed form for j_x; an unexplained r0 offset at n = 128 (−.0017 ± .0006); the 1/n
-     offset b beyond its RMS terms (projections, overlaps, and a +0.24 ± 0.035 n-unit gradient-side term in the active
-     units, cause unknown); a non-heuristic width limit for a sign step.
-   - k-norm gain score read: settled as real, a forced corner (tradeoff a sketch). No shipped or zoo-variant model
-     reaches the enforced-axis exact-check fallback (`coupled_unmet`; 660 derivations), so it stays tested by a patched
-     check.
+1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-25 to 2026-10-29). Open:
+   - Init transport (proved at fixed n, width-uniform up to n^o(1)): an expectation bound on G^c at stream ε > 0
+     (needs fourth moments); ε of order one; tie the Lean moving-frame model to the shipped block (equivariance
+     tested, not proved; R at antipodes; random h_0; stream ε > 0).
+   - Trained transport at fixed n, uniformly in L: a signed bound on the flips changed by the rotation coupling
+     (O(c x_j m) per block), or robust transport over Adam's step box; decoupling and norm-based routes fail. A Θ(1)
+     linear response at Θ(1) lr also needs a second-order bound or the non-cancellation assumptions. Measured only:
+     B_2/B_1 < 1 below lr ≈ .31 / .23 / .18 at steps 2 / 3 / 4 (n = 64, L = 16); open r > 4, more steps, L = 256,
+     n > 128 (series), n > 256 (insertions).
+   - Attention transport (measured flat in L, 3 seeds): n = 32 from L = 64 to 256, T > 4, batches, more than two steps.
+   - The external skew-orthogonal Adam theorem: unverified, missing the parameter-to-block estimate (16).
+   - α = ½ drift: a closed form for j_x; the n = 128 r0 offset (−.0017 ± .0006); the 1/n offset b beyond its RMS terms
+     (projections, overlaps, a +0.24 ± 0.035 n-unit gradient term in the active units); a non-heuristic width limit
+     for a sign step.
    - Jointly infeasible desiderata (decided 2026-10-29; follow-up after PR #37, which keeps its behaviour): no
      automatic largest-subset enforcement. Default: report every maximal attainable subset (each corner with its
      coefficients, the desideratum it drops and its scaling consequence), surfaced by `lint()` as one conflict finding.
      Opt-in: an explicit user priority order passed to `parameterize`, enforced with the existing exact lexicographic
      stages and recorded in `Derivation.stated`. Stability at init is never droppable.
+     The goal-1 engine output (the α = ½ score trade-off is not reported as the named conflict) is covered by it.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
