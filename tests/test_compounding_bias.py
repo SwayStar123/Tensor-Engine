@@ -10,7 +10,8 @@ from scipy import special
 from tensor_engine import ADAM, SGD, TrainingScale, derive_for
 from tensor_engine.compounding import (Base, Execution, accumulation_path, constant_level, ema_step,
                                        exponents, flush_gradient, freezes, frozen_below, onsets, ratchet_path,
-                                       rise_band, rounded_mean, update_bias, vanishes)
+                                       residual_deviation, rise_band, rounded_mean, update_bias,
+                                       vanishes)
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import gpt
 from tensor_engine.sde import Undetermined
@@ -180,41 +181,73 @@ def test_fp16_flush_and_vanishing_eps_blow_up_torch_adam():
 
 
 def test_rounded_mean_is_the_gaussian_sum():
-    """The Fourier form against the direct sum over grid points k h of k h P(y rounds to k h)."""
-    for mean, sd in ((0.3, 0.01), (0.3, 0.2), (0.7, 0.05), (1.3, 2.0), (-0.8, 0.3), (0.49, 1e-3)):
+    """Both branches (the sum below sd = spacing / 4, the Fourier form above) against the direct sum over grid points
+    k h of k h P(y rounds to k h), down to sd = 1e-10 spacings, and continuous at the switch."""
+    cases = ((0.3, 0.01), (0.3, 0.2), (0.7, 0.05), (1.3, 2.0), (-0.8, 0.3), (0.49, 1e-3), (0.3, 1e-10), (0.3, 0.2499),
+             (0.3, 0.25), (1000.3, 0.1), (-7.6, 0.6))
+    for mean, sd in cases:
         k = np.arange(math.floor(mean - 12 * sd) - 1, math.ceil(mean + 12 * sd) + 2)
         direct = float(k @ (special.ndtr((k + 0.5 - mean) / sd) - special.ndtr((k - 0.5 - mean) / sd)))
         assert rounded_mean(mean, sd, 1.0) == pytest.approx(direct, abs=1e-12)
+    for mean in (0.1, 0.3, 0.45, 0.8):
+        assert rounded_mean(mean, 0.25 - 1e-13, 1.0) == pytest.approx(rounded_mean(mean, 0.25, 1.0), abs=1e-12)
     assert [rounded_mean(m, 0.0, 1.0) for m in (0.49, 0.51, 1.4, -0.7)] == [0, 1, 1, -1]
+    assert [rounded_mean(m, 0.0, 1.0) for m in (0.5, 1.5, 2.5, -0.5)] == [0.5, 1.5, 2.5, -0.5]
+    assert [rounded_mean(m, 0.0, 1.0, settled=True) for m in (0.5, 1.5, 2.5, -0.5)] == [0, 2, 2, 0]
 
 
-@pytest.mark.parametrize("ratio", [0.25, 0.75, 1.0, 2.0])
-def test_update_bias_is_torch_adams_first_bf16_step(ratio):
-    """Adam's first step is lr sign(g): Gaussian bf16 weights realise update_bias of it on average; the fp32 run of
-    the same weights is the intended step. (At ratio 8 the entries crossing a binade's foot, which the model leaves
-    out, shift the mean by 1e-3.)"""
+@pytest.mark.parametrize("lr", [2.0 ** -12, 2.0 ** -13])
+def test_tied_sign_steps_in_torch_bf16(lr):
+    """A power-of-two lr sign step is an exact tie (q = 1/2) in one binade: torch's bf16 SGD realises update_bias's
+    parity average on the first step and the settled bias (a stall there) on the next; the fp32 run is exact."""
     store, rms, n = grid(torch.bfloat16), 0.05, 1 << 20
-    lr = ratio * float(store.u) * rms
-    gen = torch.Generator().manual_seed(5)
+    gen = torch.Generator().manual_seed(8)
     w0 = (torch.randn(n, generator=gen) * rms).to(torch.bfloat16)
-    g = torch.where(torch.rand(n, generator=gen) < 0.5, -1.0, 1.0)
-    moved = []
-    for dtype in (torch.bfloat16, torch.float32):
-        p = w0.to(dtype).clone().requires_grad_(True)
-        opt = torch.optim.Adam([p], lr=lr, foreach=False)
-        p.grad = g.to(dtype)
+    sign = torch.where(torch.rand(n, generator=gen) < 0.5, -1.0, 1.0)
+    path = [w0.double()]
+    p = w0.clone().requires_grad_(True)
+    opt = torch.optim.SGD([p], lr=lr, foreach=False)
+    for _ in range(2):
+        p.grad = sign.to(torch.bfloat16)
         opt.step()
-        moved.append(p.detach().double() - w0.double())
-    realised = moved[0] / moved[1]
-    se = float(realised.std()) / math.sqrt(n)
-    assert abs(float(realised.mean()) - update_bias(lr, rms, store)) < 5 * se
+        path.append(p.detach().double())
+    for t, settled in ((0, False), (1, True)):
+        realised = (path[t] - path[t + 1]) * sign.double() / lr
+        se = float(realised.std()) / math.sqrt(n)
+        assert abs(float(realised.mean()) - update_bias(lr, rms, store, settled=settled)) < 5 * se
+    assert update_bias(lr, rms, store) - update_bias(lr, rms, store, settled=True) > 50 * se
+
+
+@pytest.mark.parametrize("lr", [0.3125, 1.796875, 1.90625])
+def test_quantised_gd_on_a_quadratic_keeps_its_residual(lr):
+    """Stored GD on sharpness 1 around optima of both parities in [1, 2) (lr, deviations and torch's vectorised bf16
+    update exact before the store's rounding): deviations of at most `residual_deviation` bf16 spacings never shrink,
+    larger ones contract into it and stay there; fp32 from the same deviations ends within it at fp32's spacing."""
+    h, bound = 2.0 ** -7, residual_deviation(lr / 2)
+    k0 = torch.arange(-32, 32, dtype=torch.float64)
+    star = (1.5 + h * (torch.arange(64) % 8)).to(torch.bfloat16)
+    paths = {}
+    for dtype, spacing in ((torch.bfloat16, h), (torch.float32, 2.0 ** -23)):
+        p = (star.double() + k0 * h).to(dtype).requires_grad_(True)
+        opt = torch.optim.SGD([p], lr=lr, foreach=False)
+        paths[dtype] = []
+        for _ in range(200):
+            p.grad = p.detach() - star.to(dtype)
+            opt.step()
+            paths[dtype].append((p.detach().double() - star.double()).abs() / spacing)
+        assert bool((paths[dtype][-1] <= bound).all()) and bool((paths[dtype][-1] == paths[dtype][-2]).all())
+    held = k0.abs() <= bound
+    assert bool(held.any()) and all(bool((k[held] == k0.abs()[held]).all()) for k in paths[torch.bfloat16])
+    assert bool((paths[torch.bfloat16][0][~held] < k0.abs()[~held]).all())
 
 
 def test_structured_grad_accumulation_stalls_at_constant_level():
     """Autograd's bf16 .grad accumulation of identical micro-batches is `constant_level` (decay = gain = 1) per entry,
-    stalling after [1/u, 2/u) micro-batches; `accumulation_path` stops within a step of it."""
+    stalling after [1/u, 2/u) micro-batches; `accumulation_path` stops within a step of it (also for power-of-two
+    increments, which tie at the stall)."""
     store, count = grid(torch.bfloat16), 1024
     y = (torch.rand(64, generator=torch.Generator().manual_seed(6)) + 0.01).to(torch.bfloat16)
+    y[:4] = 2.0 ** -torch.arange(4.0)
     p = torch.zeros(64, dtype=torch.bfloat16, requires_grad=True)
     for _ in range(count):
         (p * y).sum().backward()
