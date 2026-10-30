@@ -15,7 +15,7 @@ from tensor_engine.parameterize import parameterize
 from tensor_engine.sde import TrainingScale, parameter_exposures, schedule
 from tensor_engine.seeded import (EscapeScaling, coupling, escape_scaling, escape_steps, momentum_log_growth,
                                   path_reductions, product_pair, reduction_seed, reductions, reordered_sum_seed,
-                                  stochastic_rounding_seed, stored_seed, symmetric_pairs)
+                                  stochastic_rounding_seed, symmetric_pairs)
 from tensor_engine.update_norms import UnitRMS
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -122,7 +122,7 @@ def test_reordered_float32_sums_follow_the_seed_estimate(coherent):
     assert math.log(measured[1024] / measured[64]) / math.log(16) == pytest.approx(0.5, abs=0.08)
 
 
-def test_stochastic_and_stored_seeds_match_executed_rounding():
+def test_stochastic_seed_matches_executed_rounding():
     rng = np.random.default_rng(2)
     x = np.exp(rng.uniform(-5, 5, 200_000))
 
@@ -134,10 +134,6 @@ def test_stochastic_and_stored_seeds_match_executed_rounding():
         u = 2.0 ** -bits
         diff = (rounded(x, bits, rng.random(x.shape)) - rounded(x, bits, rng.random(x.shape))) / x
         assert math.sqrt(np.mean(diff ** 2)) == pytest.approx(stochastic_rounding_seed(u), rel=0.02)
-        for seed in (1e-4, 1e-5):      # >= 500 differing entries each: a 2% standard error on the RMS
-            y = x * (1 + seed * rng.normal(size=x.shape))
-            diff = (rounded(x, bits, 0.5) - rounded(y, bits, 0.5)) / x
-            assert math.sqrt(np.mean(diff ** 2)) == pytest.approx(stored_seed(seed, u), rel=0.07)
 
 
 def _linear_chain(stop: bool = False):

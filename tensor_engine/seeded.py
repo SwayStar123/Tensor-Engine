@@ -74,15 +74,6 @@ def stochastic_rounding_seed(u: float) -> float:
     return u / math.sqrt(2 * math.log(2))
 
 
-def stored_seed(seed: float, u: float) -> float:
-    """RMS relative difference after rounding two values a Gaussian relative ``seed`` apart to nearest with unit
-    roundoff ``u >> seed``: they differ by one spacing with probability |delta| / spacing, so the seed becomes
-    sqrt(sqrt(2 / pi) u seed / ln 2), the geometric mean of the two up to that constant."""
-    if not 0 < seed < u:
-        raise ValueError("a stored seed needs 0 < seed < u")
-    return math.sqrt(math.sqrt(2 / math.pi) * u * seed / math.log(2))
-
-
 def _use(graph: Graph, name: str) -> Op:
     ops = [op for op in graph.ops if op.param is not None and op.param.name == name]
     if len(ops) != 1:

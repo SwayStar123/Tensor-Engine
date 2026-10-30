@@ -9,7 +9,7 @@ from scipy import special
 
 from tensor_engine import ADAM, SGD, TrainingScale, derive_for
 from tensor_engine.compounding import (Base, Execution, accumulation_path, constant_level, ema_step,
-                                       exponents, flush_gradient, freezes, frozen_below, onsets, ratchet_path,
+                                       exponents, flush_gradient, freezes, onsets, ratchet_path,
                                        residual_deviation, rise_band, rounded_mean, update_bias,
                                        vanishes)
 from tensor_engine.exponents import Mono
@@ -111,7 +111,7 @@ def test_freeze_condition_is_exact():
 
 
 def test_small_states_freeze_in_any_format():
-    store, limit = grid(torch.float16), float(frozen_below(f32(0.999), grid(torch.float16).tiny))
+    store, limit = grid(torch.float16), float(flush_gradient(1 - f32(0.999), grid(torch.float16).tiny) ** 2)
     assert limit < float(store.tiny / (2 * store.u))      # fp16 at beta2 = 0.999: the frozen range is subnormal
     x = torch.arange(1, 2048, dtype=torch.float64).mul(float(store.tiny)).to(torch.float16)
     out = x.clone().mul_(0.999)
