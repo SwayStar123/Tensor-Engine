@@ -24,6 +24,7 @@ Nothing here feeds a derivation: positivity-table classification shared with the
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import re
 import sys
 from contextlib import ExitStack
@@ -222,7 +223,8 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
         finally:
             rec.building = False
         rows = built.rows
-        rec.builds[id(rows)] = (rows, list(rec.row_ops), dict(rec.calls), dict(rec.emitted))
+        grown = inspect.signature(build).bind(*args, **kwargs).arguments["grown"]
+        rec.builds[id(rows)] = (rows, list(rec.row_ops), dict(rec.calls), dict(rec.emitted), grown)
         return built
 
     patches = [(claims_core.Claim, "exponent", rec_exponent), (claims_core.Claim, "coef", rec_coef),
@@ -266,9 +268,9 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
     return "requirement", None, (op.output.name if op else None), None
 
 
-def _claim_refs(term: Affine | None, records: list) -> tuple[ClaimRef, ...]:
-    """Claims recorded for a row's rule, each with how it relates to the row's term (most specific first)."""
-    carries_update = term is not None and any(v.kind == "mu" for v in _vars(term))
+def _claim_refs(term: Affine | None, records: list, carries_update: bool) -> tuple[ClaimRef, ...]:
+    """Claims recorded for a row's rule, each with how it relates to the row's term (most specific first); gains read
+    in an update's scope relate only to a term that ``carries_update``."""
     refs = []
     for claim, term_index, outputs, update in records:
         same_side = update == carries_update
@@ -287,7 +289,7 @@ def _claim_refs(term: Affine | None, records: list) -> tuple[ClaimRef, ...]:
 
 
 def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure) -> list[RowInfo]:
-    rows, row_ops, calls, emitted = build
+    rows, row_ops, calls, emitted, grown = build
     producers = {op.output.name: op for op, _ in row_ops if op is not None}
     infos = []
     for r, (expr, why) in enumerate(call.rows):
@@ -313,13 +315,19 @@ def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure) 
         elif cls == "requirement":       # a rule's own `require_le(x, 1)`: x is the bounded quantity
             term, phases = expr, [phase]
         records = [rec for p in phases for rec in calls.get((id(op), p), [])] if op is not None else []
-        refs = _claim_refs(term, records)
+        refs = _claim_refs(term, records, term is not None and any(v.kind == "mu" for v in _vars(term)))
+        symbols = attainment.symbols(term, op) if term is not None and op is not None else ()
+        if (channel == "F" and op is not None and op.param is not None and op.param.name in grown
+                and not any(ref.how in MATCHES for ref in refs)):
+            # a pretrained weight's grown part acting as an update (`rules.forward`): its update gain times its grown
+            # scale, which the LP holds at the pinned value
+            refs = _claim_refs(term - grown[op.param.name], records, True)
+            symbols = tuple(sorted(dict(symbols, grown=Fraction(1)).items()))
         if term is not None and not any(ref.how in MATCHES for ref in refs):
             refs += _pseudo_source(term)
         infos.append(RowInfo(r, why, cls, channel, owner, op.output.name if op else None, op.kind if op else None,
                              channel == "F" or (channel is None and phase == "forward"),
-                             str(term) if term is not None else "", refs, assumption,
-                             attainment.symbols(term, op) if term is not None and op is not None else (),
+                             str(term) if term is not None else "", refs, assumption, symbols,
                              primitives.of(op).variant(op) if op is not None else None,
                              channel == "Dlocal" and any(v.kind == "Dshared" for v in _vars(term)),
                              init.met(op) if op is not None else frozenset()))
@@ -387,7 +395,7 @@ def witnesses(run, penalty: dict[str, float] | None = None):
     penalty = {**PENALTY, **(penalty or {})}
     result = {}
     calls, builds = _capture(lambda: result.setdefault("d", run()))
-    init = attainment.InitStructure(result["d"].graph)
+    init = attainment.InitStructure(result["d"].graph, _zero(result["d"]))
     sets = []
     for k, call in enumerate(calls):
         cert = sc.certify(call, f"lp{k}")
@@ -473,10 +481,14 @@ class ParamReport:
                        if w.status in ("assumption", "upper_only")})
 
 
+def _zero(derivation: solve.Derivation) -> list[str]:
+    """A derivation's zero-initialised parameters."""
+    return [name for name, r in derivation.params.items() if r.sigma is None]
+
+
 def onset_of(derivation: solve.Derivation, strict: bool = True) -> Onset:
     """`onset` for a derivation's graph with its zero-initialised parameters."""
-    zero = [name for name, r in derivation.params.items() if r.sigma is None and not r.param.pretrained]
-    return onset(derivation.graph, zero, strict=strict)
+    return onset(derivation.graph, _zero(derivation), strict=strict)
 
 
 def _row_onset(row: RowInfo, on: Onset) -> int | None:

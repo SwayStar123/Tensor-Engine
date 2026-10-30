@@ -526,14 +526,17 @@ NORMALIZED_RESIDUAL_FORWARD_LOWER = Claim(
 # The claim's hypotheses read from the graph, per op (``init``: `attainment.InitStructure`).
 
 def _orthogonal_inputs(op, init) -> bool:
-    """A per-layer random weight flips x_i b_i (inputs 0, 1): the cross moment's width-limit value is 0."""
+    """A per-layer random weight flips x_i b_i (inputs 0, 1, both nonzero at init: a zero tensor has every parity):
+    the cross moment's width-limit value is 0."""
+    if not all(init.nonzero(t) for t in op.inputs[:2]):
+        return False
     x, b = (init.parity[t.name] for t in op.inputs[:2])
     return any(x.get(source, 1) * b.get(source, 1) == -1 for source in init.flip_sources(op))
 
 
 def _constant_step(op, init) -> bool:
     """The step (the op's parameter) starts at a nonzero constant."""
-    return op.param is not None and not (op.param.zero_init or op.param.pretrained)
+    return op.param is not None and init.fresh(op.param)
 
 
 def _renormalised_inputs(op, init) -> bool:
@@ -606,6 +609,8 @@ _PAIRING = ("the Pairing area proves the first step pairs with its gradient (fir
 _MASK_GRADIENT = ("the identity needs the mask independent of the output gradient (an assumption: in a real backward "
                   "pass g = dL/dy depends on the mask through the downstream computation)")
 _OWN = "a training statement (one step's update): " + _PAIRING
+# a linear weight's grown part at init (only a zero-init or pretrained weight has one)
+_LINEAR_GROWN = "the grown part (exactly 0 at init for a zero-init weight, what training added for a pretrained one); "
 _GROWN = "a training statement (the accumulated updates): " + _PAIRING
 
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
@@ -830,35 +835,26 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: (b - a) cancels for b = a (the reading x = max(a, b) assumes b - a of that scale)',
     # ----- linear -----
     ('linear', 'forward', 'aligned_update_action', 0, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; '
-         + _GROWN),
+        'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'equicorrelated_sum', 0, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; assumed coherence of a fractional update structure; '
+        ('upper_only: ' + _LINEAR_GROWN + 'assumed coherence of a fractional update structure; '
          + _GROWN),
     ('linear', 'forward', 'equicorrelated_sum', 1, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; '
-         + _GROWN),
+        'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'flat_update_action', 0, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; a flat (Muon) update also needs rank(G) = Theta(min '
-         'fan) (R1); '
+        ('upper_only: ' + _LINEAR_GROWN + 'a flat (Muon) update also needs rank(G) = Theta(min fan) (R1); '
          + _GROWN),
     ('linear', 'forward', 'independent_update_action', 0, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; '
-         + _GROWN),
+        'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'): 'lower: linear_init_coherent',
     ('linear', 'forward', 'linear_init_forward', 0, 'factor+sigma+x0'): 'exact',
-    ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'):
-        'lower: linear_init_coherent',
     ('linear', 'forward', 'linear_zero_init_grown', 0, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; '
-         + _GROWN),
+        'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'sign_update_coherence', 0, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; the coherent part of the grown sign update rests on '
-         'P_eff; '
+        ('upper_only: ' + _LINEAR_GROWN + 'the coherent part of the grown sign update rests on P_eff; '
          + _GROWN),
     ('linear', 'forward', 'sign_update_coherence', 1, 'factor+gain+grown+x0'):
-        ('upper_only: zero init: exactly 0 at init; '
-         + _GROWN),
+        'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'delta', 'aligned_update_action', 0, 'dx0+factor+gain+grown'):
         ("upper_only: grown part acting on the input's change: a sum of squares a|x|^2, attained iff a != "
          '0; '

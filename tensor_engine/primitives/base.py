@@ -176,8 +176,9 @@ class Primitive:
         return None
 
     def renormalises_output(self, op: Op) -> bool:
-        """Whether its output at init is c^2 m / (m + eps) in mean square for a fixed c != 0 and the mean square m of
-        what it normalises (`claims.positivity.STRUCTURAL`)."""
+        """Whether its output at init has mean square c^2 m / (m + eps) for a fixed c != 0 and the mean square m of
+        what it normalises: at least c^2 / 2 only where m >= eps (`rms_norm_output_lower`). `attainment.InitStructure`
+        also requires m not identically zero; m >= eps beyond that is the stated `norm eps dominance`."""
         return False
 
     def numeric_scales(self, op: Op, graph) -> dict[str, tuple[Mono, str]]:

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -105,58 +105,59 @@ def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]
 
 
 class InitStructure:
-    """What `positivity.STRUCTURAL`'s predicates read of a graph at init, computed on first use and cached."""
+    """What `positivity.STRUCTURAL`'s predicates read of a graph at init. ``zero``: the parameters zero at init beyond
+    the graph's ``zero_init`` ones (`onset.zero_params`)."""
 
-    def __init__(self, graph: Graph):
+    def __init__(self, graph: Graph, zero: Iterable[str] = ()):
+        from ..onset import init_zeros, zero_params        # (onset imports solve, which imports this module)
         self.graph = graph
-        self._parity: dict | None = None
+        self.zero = zero_params(graph, zero)
+        self.zeros = init_zeros(graph, self.zero)
+        self.parity = provenance.init_provenance(graph).parity
+        users: dict[str, list[Op]] = {}
+        for o in graph.ops:
+            if o.param is not None:
+                users.setdefault(o.param.name, []).append(o)
         self._sources: dict[int, frozenset[str]] = {}
+        for block in roles.blocks(graph).values():
+            inside = {id(o) for o in block.ops}
+            sources = frozenset(name for name, uses in users.items()
+                                if all(id(o) in inside for o in uses) and name not in graph.depth_tied
+                                and self.fresh(uses[0].param)
+                                and not any(primitives.of(o).constant_param for o in uses))
+            self._sources.update(dict.fromkeys(inside, sources))
         self._met: dict[int, frozenset[str]] = {}
-        self._renormalising: set[int] | None = None
+        # the ops that renormalise a nonzero quantity (not eps-dominated, `Primitive.eps_dominated`) and meet their
+        # structural conditions: a greatest fixed point, from the candidates down (`renormalised` reads the set)
+        self._renormalising = {id(o) for o in graph.ops if primitives.of(o).renormalises_output(o)
+                               and not primitives.of(o).eps_dominated(o, [self.zeros[t.name] for t in o.inputs])}
+        failing = True
+        while failing:
+            failing = {id(o) for o in graph.ops if id(o) in self._renormalising
+                       and not all(holds(o, self) for holds in self._conditions(o).values())}
+            self._renormalising -= failing
 
-    @property
-    def parity(self) -> dict[str, dict]:
-        if self._parity is None:
-            self._parity = provenance.init_provenance(self.graph).parity
-        return self._parity
+    def fresh(self, param) -> bool:
+        """Randomly or constantly initialised: neither zero at init nor pretrained."""
+        return param.name not in self.zero and not param.pretrained
+
+    def nonzero(self, t) -> bool:
+        """Not identically zero at init (`onset.init_zeros`): a zero tensor has every parity and no positive ms."""
+        return not self.zeros[t.name]
 
     def flip_sources(self, op: Op) -> frozenset[str]:
         """The per-layer random weights of op's repeated block (none outside one): randomly initialised (not zero,
         constant or pretrained), used only in the block and not shared across depth, so flipping one's sign is an exact
         symmetry of every layer's init law and the block's parities are every layer's."""
-        if id(op) not in self._sources:
-            block = next((b for b in roles.blocks(self.graph).values() if op in b.ops), None)
-            sources = set()
-            if block is not None:
-                inside = {id(o) for o in block.ops}
-                users: dict[str, list[Op]] = {}
-                for o in self.graph.ops:
-                    if o.param is not None:
-                        users.setdefault(o.param.name, []).append(o)
-                for name, uses in users.items():
-                    p = uses[0].param
-                    if (all(id(o) in inside for o in uses) and name not in self.graph.depth_tied
-                            and not (p.zero_init or p.pretrained)
-                            and not any(primitives.of(o).constant_param for o in uses)):
-                        sources.add(name)
-            self._sources[id(op)] = frozenset(sources)
-        return self._sources[id(op)]
+        return self._sources.get(id(op), frozenset())
 
     def renormalised(self, t) -> bool:
-        """Whether ms(t) is bounded below per draw by construction: its producer renormalises its output
-        (`Primitive.renormalises_output`) and meets its own structural conditions; a stream tensor if its start is and
-        so is every update (the induction over depth). The renormalising ops are a greatest fixed point."""
-        if self._renormalising is None:
-            self._renormalising = {id(o) for o in self.graph.ops if primitives.of(o).renormalises_output(o)}
-            changed = True
-            while changed:
-                failing = {id(o) for o in self.graph.ops if id(o) in self._renormalising
-                           and not all(holds(o, self) for holds in self._conditions(o).values())}
-                self._renormalising -= failing
-                changed = bool(failing)
-        op = t.producer
-        if op is None:
+        """Whether ms(t) is bounded below per draw by construction: t is nonzero at init and its producer renormalises
+        its output (`Primitive.renormalises_output`) and meets its own structural conditions; a stream tensor if its
+        start is and so is every update (the induction over depth)."""
+        if not self.nonzero(t) or t.producer is None:
             return False
+        op = t.producer
         if primitives.of(op).stream_role == "start":
             updates = [o for o in self.graph.ops
                        if primitives.of(o).stream_role == "update" and self.graph.stream_of(o.output) is t]

@@ -714,11 +714,11 @@ NORMALIZED_KEY = ("residual", "forward", "normalized_residual_forward", 0, "1")
 ALL_MET = frozenset({"orthogonal inputs", "constant step", "renormalised inputs"})
 
 
-def _normalized_stream(*branches, start_norm=True):
+def _normalized_stream(*branches, start_norm=True, zero_embed=False):
     """nGPT blocks on a stream started by embed (normalised or not): one residual per ``branch(g, h, d, name)``."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
-    x = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.linear(g.input("tokens", vocab), d, "embed", zero_init=zero_embed)
     h = g.stream(g.norm(x, "n0", gain=False) if start_norm else x, "stream", depth=Mono.of(depth=1))
     for k, branch in enumerate(branches, 1):
         h = g.residual(h, branch(g, h, d, f"W{k}"), f"res{k}", normalized=f"step{k}")
@@ -731,8 +731,8 @@ def _normed(fn):
     return lambda g, h, d, w: g.norm(g.act(g.linear(h, d, w), fn, name=w + "_act"), w + "_norm", gain=False)
 
 
-def _residual_conditions(g):
-    init = attainment.InitStructure(g)
+def _residual_conditions(g, zero=()):
+    init = attainment.InitStructure(g, zero)
     return {op.output.name: init.met(op) for op in g.ops if op.kind == "residual"}
 
 
@@ -757,6 +757,18 @@ def test_normalized_residual_side_conditions_follow_the_graph():
         g = _normalized_stream(_normed("tanh"))
         g.freeze(frozen, pretrained=True)
         assert _residual_conditions(g) == {"res1": frozenset({kept})}, frozen
+    # an identically zero stream start (zero-init embedding, in the graph or by `derive(init=...)`): norm(0) = 0 has no
+    # lower bound, and a zero tensor has every parity, so the flip witnesses nothing
+    assert _residual_conditions(_normalized_stream(_normed("tanh"), zero_embed=True)) == {
+        "res1": frozenset({"constant step"})}
+    assert _residual_conditions(_normalized_stream(_normed("tanh")), zero={"embed"}) == {
+        "res1": frozenset({"constant step"})}
+    g = M.deep_transformer(stream="normalized", logit_scale=True)
+    g.params["embed"].zero_init = True
+    assert _residual_conditions(g) == {"res_attn": frozenset({"constant step"}), "res_mlp": frozenset({"constant step"})}
+    # an identically zero branch tanh(W1 (Z h)), Z zero-init: W1 still flips its parity, but the branch is 0
+    zero_fed = lambda g, h, d, w: _normed("tanh")(g, g.linear(h, d, w + "_z", zero_init=True), d, w)   # noqa: E731
+    assert _residual_conditions(_normalized_stream(zero_fed)) == {"res1": frozenset({"constant step"})}
 
 
 def test_an_underived_update_blocks_the_updates_after_it():
