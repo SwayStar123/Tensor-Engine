@@ -771,8 +771,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Yang form of the Ż coefficients for any number of correlated uses: dual directions, back substitution,
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
 - [ ] Open: products of two unbounded G-vars in NETSOR⊤+ without rank stability; TailUI (parked; L4 — stability below)
-  for degree ≥ 2 tests of Adam's h2_t, δh2_t (round 4, `stable_degree`); the initial-weight law in network form is done
-  for every MLP program (`*_network_law`); batch ReLU SGD and B = 1 Muon transfer the output only (batch Muon trained
+  for degree ≥ 2 tests of Adam's h2_t without pivots (round 4, `stable_degree`); the initial-weight law in network form
+  is done for every MLP program (`*_network_law`); B = 1 Muon transfers the output only (batch Muon trained
   averages: `muon_batch_trained_averages`); almost-sure convergence; non-Gaussian weights.
 - [x] Stage 4 (training), one-hidden-layer network, fixed input dimension d (`claims/programs.py` training_*): exact
   finite-n steps on the executed ops; one μP SGD step: output and feature change converge in probability to the TP4
@@ -808,15 +808,14 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   Given degree 1, degree-p convergence ⇔ empirical uniform integrability of the executed rows' (p+1)-th powers
   (`TailUI (p+1)`; `degree_transfer`, `degree_upgrade` with the converse, so the hypothesis cannot be dropped); TailUI
   is automatic for p ≤ 1 and, for rank-stable programs, at every order (`stable_master_degree`); `mlp_t_steps_degree`;
-  Adam: `adam_net_avg_degree` (⇔ TailUI), `adam_net_avg_degree_free` (h1_t, act(h1_t), v_t at every degree under Reg;
-  only the step-0 part unconditional). Muon already covered every degree. Open: TailUI for Adam's h2_t, δh2_t
-  (ℓ'(f_t) is an unbounded random scalar; the frozen program would satisfy it, but mean-square closeness to it does
-  not transfer it). `tailui_algebra` proves closure under uniformly
-  bounded random scalars, fixed-threshold scalars with vanishing exceptional probability, and fixed finite sums. The
-  loss-scalar premise is now discharged (`adam_loss_scalar_bound`). The exact remaining lemma is
-  `theorem tailUI_adam_executed_gvars (hc : AdamMlp.Reg c) (q : ℕ) : TailUI q (fun n Ws => GenX.gvarsT (AdamMlp.aMat T) AdamMlp.aTr (AdamMlp.Xexec c) n
-  (AdamMlp.K T) Ws)`. It requires a finite-n `zG_decomp`/conditional-Gaussian all-moment bound for the correction
-  directions; mean-square closeness to the ideal rows does not supply it.
+  Adam: `adam_net_avg_degree` (⇔ TailUI); every degree under Reg for h1_t, act(h1_t), v_t, δh2_t and h2_0 with no
+  pivot hypothesis, and for h2_t (t ≥ 1) under nonzero transposed pivots (`adam_net_avg_all_degrees`, network law
+  `adam_net_avg_all_degrees_network_law`). Muon already covered every degree. Open: pivot-free h2_t (mean-square closeness
+  to the frozen program does not transfer TailUI). `tailui_algebra` proves closure under uniformly bounded random
+  scalars, fixed-threshold scalars with vanishing exceptional probability and fixed finite sums; the loss-scalar premise is
+  `adam_loss_scalar_bound`. The missing lemma is `adam_fwd_gvar_mom`: the 2r-th empirical moment of the forward G-var
+  W_0 x1_t/√n bounded in probability with no bound on the inverse pivots of the transposed uses (a finite-width Stein /
+  CLT-rate bound).
 
 ## L4 — non-smooth activations (relu; `claims/nonsmooth.py`)
 - [x] No atoms by Fubini over one Gaussian coordinate: a G-var with a nonzero limit pivot is affine in its own ξ_j, so
@@ -876,7 +875,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   rank hypothesis (frozen ideal program); the executed output and every degree-1 average of the network's trained
   quantities (h1, act(h1), h2, v, δh2) converge; tanh + logistic for every η, β1 (`adam_mlp_tanh_logistic`). Structure:
   the transposed pivots are nonzero (δh2*_t L²-independent) for η ≠ 0, act injective, act' never 0 and not constant,
-  ℓ' never 0, 0 ≤ β1 < 1 (`adam_transposed_pivots`). ε → 0 (pure sign) is excluded
+  ℓ' never 0, 0 ≤ β1 < 1 (`adam_transposed_pivots`). ε = 0 at a degenerate limit gradient has no limit
+  (`adam_eps0_degenerate_no_limit`, `adam_eps0_network_law`: tanh, squared loss, T = 1, no limit while every ε > 0 gives 0;
+  at each width the test average is continuous as ε → 0⁺, so the two limits do not commute)
 - [x] Round 4, batch B > 1 (`claims/adam_batch.py`): x ↦ ⟨v, act(W act(U x)/√n)⟩/n with U : n×d, batch-mean loss:
   gradients (`adam_batch_gradient`), exact executed program (`adam_batch_executed`), consistent limit outer functions of
   the batch-mean gradient history, and the limit of outputs and degree-1 trained averages for EVERY batch under
@@ -900,7 +901,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   distinct batch (`adam_batch_tanh_weighted_limit`; δh2 compared after dividing by the class weight).
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
 - [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, `adam_batch_network_law`; shared transport `netLaw_tendsto_cols` / `netLawD_tendsto`)
-- Open: ε → 0; that the limit moves
+- Open: the ε = 0 limit at ℓ'(f*_0) ≠ 0 (an a.e. outer LLN for the 0-homogeneous Q = m̂/√v̂ is missing); that the limit moves
   (checked numerically)
 
 ## L4 — Muon (`claims/muon_limit.py`)
@@ -910,7 +911,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Limit (`muon_mlp_t_steps_limit`, task 12): act, act', ℓ' Lipschitz, act' bounded, ε0 > 0 or τ*_w > 0; no pivot
   condition (frozen route: Muon's core is continuous in the moments, `Muon/Cont.lean`, so the program is mean-square
   stable at the limit moments). Trained averages of h1, h2, v (`muon_mlp_trained_averages`). The pivot route stays as
-  `muon_mlp_t_steps_pivots` (round 2's act conditions, η ≠ 0, μ ≠ −1: τ*_w > 0, every-degree averages). Matches the
+  `muon_mlp_t_steps_pivots` (round 2's act conditions, η ≠ 0, μ ≠ −1: τ*_w > 0, every-degree averages). ε0 = 0 without
+  τ*_w > 0: no limit and the limit program does not determine the executed limit (one-step witness, act = id, squared
+  loss: `muon_eps0_one_step`, `muon_eps0_degenerate_no_limit`, `muon_tau_alternative_needed`,
+  `muon_eps0_degenerate_undetermined`); τ*_w > 0 is sufficient, not necessary. Matches the
   engine's Muon μP exponents (lr and ε width-independent in the multiplier-free gauge). Caveat: the band [0.68, 1.21]
   needs each normalised singular value ≥ 0.0028; at step 1 of the test configuration the second is 0.0084, and
   aligned gradients or longer horizons can leave a direction below the band (engine finding 2)
@@ -954,8 +958,12 @@ network form is restated for every MLP instance, batch programs included (`*_net
   `batch_mlp_t_steps_executed_free`, `batch_mlp_trained_averages`), tanh + logistic with no hypothesis, any batch incl.
   repeated inputs and B > d (`batch_mlp_tanh_logistic`). Unequal multiplicities converge to the weighted distinct batch's limit (`batch_mlp_tanh_weighted`). relu (`batch_relu_mlp_t_steps`, task 12)
   assumes only `KinksOK` (no pivot condition: repeated inputs included; degree-1 tests; every degree under
-  `NonDegenerateG`) and gives trained averages (`batch_relu_trained_averages`). KinksOK has no Lean witness for B > 1;
-  tests check the limit kink mass shrinks like δ at a generic and a repeated batch. The step is torch's relu'(0) = 0
+  `NonDegenerateG`) and gives trained averages (`batch_relu_trained_averages`). KinksOK is proved under nonzero inputs and
+  FwdFresh / BwdFresh, sufficient pivot-like conditions on the limit Cholesky factor (`batch_relu_kinks_ok`,
+  `batch_relu_mlp_t_steps_fresh`, `batch_relu_trained_averages_fresh`, `batch_relu_network_law_fresh`), and at T = 1 iff
+  every input is nonzero (`batch_relu_kinks_ok_one_step`, `_one_step` limits and network law); a zero input with T ≥ 1
+  breaks the syntactic hypothesis. Witnesses: B = 1 at every T, B = 2 at T = 1 (`batch_relu_fresh_witness`). Open: B ≥ 2
+  with T ≥ 2, and T ≥ 2 without freshness (cancelling histories). The step is torch's relu'(0) = 0
 - [x] RMSNorm / L2 norm (`claims/norm_limit.py`): pre-norm MLP x ↦ ⟨v, act(W x1/√n)⟩/n, x1 = γ a/sqrt(ms(a) + ε)
   (executed `Ops.rmsnormGain`, fixed scalar γ), T μP SGD steps: exact executed program and gradients through the norm
   (`norm_mlp_t_steps_executed`, `norm_mlp_gradient_is_derivative`), limit with no pivots (`norm_mlp_t_steps_limit`);

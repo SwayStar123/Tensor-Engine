@@ -9,9 +9,11 @@
    `IdealProg` (the frozen ideal program at width n), `RowPW` / `IdealPW` (act' a piecewise expression: the frozen
    ideal program is piecewise and its rows obey the LLN with no pivot hypothesis), `Exist` (the constructed pair is
    Lipschitz), `CloseBase` / `CloseInd` (executed vs ideal: induction over the steps), `Limit` (the limit theorems),
-   `Pivots` (the transposed pivots are nonzero), `TanhAdam` (tanh with the logistic loss). -/
+   `Pivots` (the transposed pivots are nonzero), `TanhAdam` (tanh with the logistic loss), `Eps0` / `Eps0Pos` /
+   `Eps0Limit` (Adam at ε = 0: the sign update, the first forward pivot, no limit in probability). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamLimit
+import TensorEngine.Proofs.Programs.Adam.Eps0Limit
 import TensorEngine.Proofs.Programs.Adam.TanhAdam
 
 open MeasureTheory ProbabilityTheory
@@ -50,5 +52,24 @@ theorem adam_transposed_pivots_identity_holds : adam_transposed_pivots_identity 
 theorem adam_mlp_tanh_logistic_identity_holds : adam_mlp_tanh_logistic_identity := by
   intro η β₁ β₂ e0 T hb2 hb2' he c
   exact ⟨Programs.AdamMlp.reg_tanhCfg hb2 hb2' he, fun hη hb0 hb1 => Programs.AdamMlp.pivots_tanhCfg T hη hb0 hb1 hb2 hb2' he⟩
+
+theorem adam_eps0_sign_step_identity_holds : adam_eps0_sign_step_identity := by
+  intro η β₁ β₂ ε hβ₁ hβ₂ c n θ i
+  refine ⟨Programs.AdamMlp.run_one_v (c := c) hβ₁ hβ₂ θ i, ?_⟩
+  rintro rfl
+  exact Programs.AdamMlp.run_one_v_eps0 (η := η) hβ₁ hβ₂ θ i
+
+theorem adam_eps0_degenerate_no_limit_identity_holds : adam_eps0_degenerate_no_limit_identity := by
+  intro η β₁ β₂ c sel f
+  exact ⟨Programs.AdamMlp.pl_eps0Test,
+    fun hη hβ₁ hβ₂ L h => Programs.AdamMlp.eps0_no_limit_matsLaw hη hβ₁ hβ₂ L h,
+    fun hβ₂ hβ₂' e he => Programs.AdamMlp.eps0_pos_limit_matsLaw hβ₂ hβ₂' he,
+    fun hβ₁ hβ₂ n θ => Programs.AdamMlp.eps0Avg_tendsto hβ₁ hβ₂ θ⟩
+
+theorem adam_eps0_network_law_identity_holds : adam_eps0_network_law_identity := by
+  intro η β₁ β₂ c sel f
+  exact ⟨fun hη hβ₁ hβ₂ L h => Programs.AdamMlp.eps0_no_limit_netLaw hη hβ₁ hβ₂ L h,
+    fun hβ₂ hβ₂' e he => Programs.AdamMlp.eps0_pos_limit_netLaw hβ₂ hβ₂' he,
+    fun hη hβ₁ hβ₂ => Programs.AdamMlp.eps0_test_sign hη hβ₁ hβ₂⟩
 
 end TensorEngine

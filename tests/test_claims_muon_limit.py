@@ -17,7 +17,8 @@ float64 on CPU:
     Newton-Schulz band, the second one at step 1 only because the input's (0.0084) exceeds the threshold 0.0028; beyond
     the old pivot hypotheses, act = silu (not injective): the shipped optimizer's outputs approach the program's limit and
     a mutated limit is rejected; the ε0 = 0 condition is needed: with τ*_0 = 0 (squared loss, target 0) f_1 keeps a
-    random sign and does not concentrate at ε0 = 0, while at ε0 > 0 it does.
+    random sign and does not concentrate at ε0 = 0, while at ε0 > 0 it does (`muon_eps0_degenerate_no_limit`,
+    `muon_tau_alternative_needed`, `muon_eps0_degenerate_undetermined`: proved).
 The network is the engine's Muon μP parameterization of the hidden matrix (lr and eps width-independent on the
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v. What the limit says about the
 engine's rules: proved, the training converges to a width-independent limit; checked numerically (not proved), Muon's
@@ -33,8 +34,9 @@ import torch
 from tensor_engine import Mono, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import SGD, Assignment, Chain, Orthogonal
 from tensor_engine.param_geometry import both_fans_grow
-from tensor_engine.claims import (MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT, MUON_MLP_T_STEPS_PIVOTS,
-                                  MUON_MLP_TRAINED_AVERAGES, MUON_ORTHOGONALISE_CORE)
+from tensor_engine.claims import (MUON_EPS0_DEGENERATE_NO_LIMIT, MUON_EPS0_DEGENERATE_UNDETERMINED, MUON_EPS0_ONE_STEP,
+                                  MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT, MUON_MLP_T_STEPS_PIVOTS,
+                                  MUON_MLP_TRAINED_AVERAGES, MUON_ORTHOGONALISE_CORE, MUON_TAU_ALTERNATIVE_NEEDED)
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.torch_precond import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
 
@@ -209,7 +211,8 @@ def _stats(T, g, m, h2fn, lib):
 
 def test_claims_statements():
     for claim in (MUON_ORTHOGONALISE_CORE, MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT,
-                  MUON_MLP_TRAINED_AVERAGES, MUON_MLP_T_STEPS_PIVOTS):
+                  MUON_MLP_TRAINED_AVERAGES, MUON_MLP_T_STEPS_PIVOTS, MUON_EPS0_ONE_STEP,
+                  MUON_EPS0_DEGENERATE_NO_LIMIT, MUON_TAU_ALTERNATIVE_NEEDED, MUON_EPS0_DEGENERATE_UNDETERMINED):
         assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
     assert "Ops.orthogonalise steps (ε0 / Real.sqrt n)" in MUON_ORTHOGONALISE_CORE.lean_identity
     assert "Programs.GenX.Muon.muState" in MUON_MLP_T_STEPS_EXECUTED.lean_identity
@@ -224,6 +227,22 @@ def test_claims_statements():
     hyps, concl = MUON_MLP_T_STEPS_PIVOTS.lean_identity.split("μ ≠ -1 →", 1)
     assert "Function.Injective act" in hyps and "tauM" not in hyps
     assert "(∀ w < T, 0 < Programs.GenX.Muon.tauM" in concl and "Limits.PseudoLipschitz f L p" in concl
+    # the ε0 = 0 counterexample: exact one step, no limit / limit 0, the τ alternative removed from the hypotheses of
+    # `muon_mlp_t_steps_limit` (generated from the same strings), one limit program with three executed behaviours
+    assert "Programs.GenX.Muon.muRun 0 ks id" in MUON_EPS0_ONE_STEP.lean_identity
+    assert "nsPoly^[ks] 1" in MUON_EPS0_ONE_STEP.lean_identity
+    no_limit = MUON_EPS0_DEGENERATE_NO_LIMIT.lean_identity
+    assert "tauM 1 0" in no_limit and "¬ ∀ ε" in no_limit and "∀ ε0 : ℝ, 0 < ε0" in no_limit
+    alt = MUON_TAU_ALTERNATIVE_NEEDED.lean_identity
+    assert "(0 < ε0 ∨" not in alt and "tauM" not in alt
+    assert all(h in alt for h in ("Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → ",
+                                  "(∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 →"))
+    undet = MUON_EPS0_DEGENERATE_UNDETERMINED.lean_identity
+    assert "thetaStarG" in undet and "dl₂ 0 = 0" in undet and "fun x => -|x|" in undet
+    for claim in (MUON_EPS0_ONE_STEP, MUON_EPS0_DEGENERATE_NO_LIMIT, MUON_TAU_ALTERNATIVE_NEEDED,
+                  MUON_EPS0_DEGENERATE_UNDETERMINED):
+        text = claim.statement + claim.used_by
+        assert "load-bearing" not in text and "undefined" not in text and " iff " not in text
 
 
 # The regime trained here, as data: Muon with rank-one updates (`Orthogonal(rank="one")`, the batch-size-1 Tensor Programs

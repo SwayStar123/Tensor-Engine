@@ -4,6 +4,9 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [A zero input breaks batch ReLU's syntactic KinksOK; at one step it is the only obstruction](findings_log.md#2026-10-30--a-zero-input-breaks-batch-relus-syntactic-kinksok-at-one-step-it-is-the-only-obstruction)
+- [Limits at zero ε fail at a degenerate limit gradient: Muon has none, Adam's ε and width limits do not commute](findings_log.md#2026-10-30--limits-at-zero-ε-fail-at-a-degenerate-limit-gradient-muon-has-none-adams-ε-and-width-limits-do-not-commute)
+- [Adam degree-p tests: only h2_t needs structure; δh2_t is dominated](findings_log.md#2026-10-30--adam-degree-p-tests-only-h2_t-needs-structure-δh2_t-is-dominated)
 - [Muon limits need no pivot condition; with a vanishing gradient Gram, ε0 concentrates the output only slowly](findings_log.md#2026-10-29--muon-limits-need-no-pivot-condition-with-a-vanishing-gradient-gram-ε0-concentrates-the-output-only-slowly)
 - [Adam limits need no rank stability: compare with the frozen ideal program](findings_log.md#2026-10-29--adam-limits-need-no-rank-stability-compare-with-the-frozen-ideal-program)
 - [The degenerate W_O relation can involve earlier steps; a zero step-2 pivot forces it (superseded 2026-10-29)](findings_log.md#2026-10-29--the-degenerate-w_o-relation-can-involve-earlier-steps-a-zero-step-2-pivot-forces-it)

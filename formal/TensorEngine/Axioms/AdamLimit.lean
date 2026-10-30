@@ -13,5 +13,8 @@ namespace TensorEngine
 #print axioms adam_mlp_t_steps_limit_identity_holds
 #print axioms adam_transposed_pivots_identity_holds
 #print axioms adam_mlp_tanh_logistic_identity_holds
+#print axioms adam_eps0_sign_step_identity_holds
+#print axioms adam_eps0_degenerate_no_limit_identity_holds
+#print axioms adam_eps0_network_law_identity_holds
 
 end TensorEngine

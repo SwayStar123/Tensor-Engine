@@ -16,6 +16,7 @@ namespace TensorEngine
 #print axioms network_initial_weights_with_unused_column_identity_holds
 #print axioms netsor_mlp_t_steps_network_law_identity_holds
 #print axioms adam_mlp_t_steps_network_law_identity_holds
+#print axioms adam_net_avg_all_degrees_network_law_identity_holds
 #print axioms norm_mlp_adam_t_steps_network_law_identity_holds
 #print axioms norm_mlp_adam_eps0_network_law_identity_holds
 #print axioms norm_mlp_t_steps_network_law_identity_holds
@@ -23,6 +24,8 @@ namespace TensorEngine
 #print axioms adam_relu_t_steps_network_law_identity_holds
 #print axioms batch_mlp_t_steps_network_law_identity_holds
 #print axioms batch_relu_mlp_t_steps_network_law_identity_holds
+#print axioms batch_relu_network_law_fresh_identity_holds
+#print axioms batch_relu_network_law_one_step_identity_holds
 #print axioms adam_batch_network_law_identity_holds
 #print axioms muon_batch_network_law_identity_holds
 #print axioms muon_mlp_t_steps_network_law_identity_holds

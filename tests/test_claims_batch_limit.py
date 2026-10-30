@@ -14,6 +14,7 @@ per-example logistic losses (labels y_b), float64, CPU.
 """
 from __future__ import annotations
 
+import itertools
 import math
 
 import numpy as np
@@ -22,7 +23,11 @@ import torch
 from tensor_engine import SGD, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_EXECUTED_FREE,
                                   BATCH_MLP_T_STEPS_FREE, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TRAINED_AVERAGES,
-                                  BATCH_MLP_TANH_WEIGHTED, BATCH_RELU_MLP_T_STEPS, BATCH_RELU_TRAINED_AVERAGES)
+                                  BATCH_MLP_TANH_WEIGHTED, BATCH_RELU_FRESH_WITNESS, BATCH_RELU_KINKS_OK,
+                                  BATCH_RELU_KINKS_OK_ONE_STEP, BATCH_RELU_MLP_T_STEPS,
+                                  BATCH_RELU_MLP_T_STEPS_FRESH, BATCH_RELU_MLP_T_STEPS_ONE_STEP,
+                                  BATCH_RELU_TRAINED_AVERAGES, BATCH_RELU_TRAINED_AVERAGES_FRESH,
+                                  BATCH_RELU_TRAINED_AVERAGES_ONE_STEP)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import mlp
@@ -233,7 +238,10 @@ def _inputs_case(T=2):
 def test_claims_statements():
     for claim in (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_FREE,
                   BATCH_MLP_T_STEPS_EXECUTED_FREE, BATCH_MLP_TRAINED_AVERAGES, BATCH_RELU_MLP_T_STEPS,
-                  BATCH_RELU_TRAINED_AVERAGES, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TANH_WEIGHTED):
+                  BATCH_RELU_TRAINED_AVERAGES, BATCH_RELU_KINKS_OK, BATCH_RELU_MLP_T_STEPS_FRESH,
+                  BATCH_RELU_TRAINED_AVERAGES_FRESH, BATCH_RELU_KINKS_OK_ONE_STEP, BATCH_RELU_MLP_T_STEPS_ONE_STEP,
+                  BATCH_RELU_TRAINED_AVERAGES_ONE_STEP, BATCH_RELU_FRESH_WITNESS, BATCH_MLP_TANH_LOGISTIC,
+                  BATCH_MLP_TANH_WEIGHTED):
         assert claim.terms == () and claim.lean_scaling is None
     # no pivot / nondegeneracy hypothesis, the stated hypotheses and caveats
     for claim in (BATCH_MLP_T_STEPS_FREE, BATCH_MLP_T_STEPS_EXECUTED_FREE):
@@ -251,12 +259,38 @@ def test_claims_statements():
     assert "Limits.PseudoLipschitz f L p" in ident.split("NonDegenerateG")[1]
     ident = BATCH_RELU_TRAINED_AVERAGES.lean_identity
     assert "KinksOK" in ident and "NonDegenerate" not in ident and "Programs.GenX.Lip φ" in ident
-    assert "ASSUMED, not proved" in BATCH_RELU_MLP_T_STEPS.statement and "NOT proved here" in BATCH_RELU_MLP_T_STEPS.statement
+    assert "ASSUMED, not proved" in BATCH_RELU_MLP_T_STEPS.statement
+    assert "`batch_relu_kinks_ok`" in BATCH_RELU_MLP_T_STEPS.statement
+    assert "NOT proved here" not in BATCH_RELU_MLP_T_STEPS.statement
     assert "checks it numerically at its two runs" in BATCH_RELU_MLP_T_STEPS.statement and "relu'(0) = 0" in BATCH_RELU_MLP_T_STEPS.statement
     assert "relu'(0) = 0" in BATCH_MLP_GRADIENT.statement and "does NOT apply" in BATCH_MLP_GRADIENT.statement
     ident = BATCH_RELU_MLP_T_STEPS.lean_identity
     assert "Lip c.act" not in ident and "pwFun c.tPhiE = c.tPhi" in ident
     assert BATCH_MLP_TRAINED_AVERAGES.terms == () and "Lipschitz φ" in BATCH_MLP_TRAINED_AVERAGES.statement
+    # KinksOK from nonzero inputs and freshness: the limits without KinksOK; the zero-input failure is syntactic
+    ko = BATCH_RELU_KINKS_OK
+    imp, zero, nd = ko.lean_identity.strip().split(") ∧\n  (")          # the three conjuncts of the claim
+    assert imp.rstrip().endswith("c.K") and "c.FwdFresh → c.BwdFresh →" in imp and "KinksOK" not in imp.split("→")[0]
+    assert zero.split("→ ")[-1].startswith("¬ ") and "KinksOK" in zero.split("→ ")[-1]
+    assert "NonDegenerateG" in nd.split("→")[0] and nd.rstrip(")").endswith("c.FwdFresh ∧ c.BwdFresh")
+    for claim in (BATCH_RELU_MLP_T_STEPS_FRESH, BATCH_RELU_TRAINED_AVERAGES_FRESH):
+        ident = claim.lean_identity
+        assert "c.FwdFresh → c.BwdFresh →" in ident and "KinksOK" not in ident and "NonDegenerate" not in ident
+        assert ident.index("0 < c.T → ∀ b < c.P") < ident.index("c.FwdFresh → c.BwdFresh →")
+    assert "KinksOK" not in ko.used_by
+    assert "c.avgEmp" in BATCH_RELU_MLP_T_STEPS_FRESH.lean_identity
+    # at T = 1 nonzero inputs alone suffice (no freshness), and the freshness conditions have a witness
+    one = BATCH_RELU_KINKS_OK_ONE_STEP.lean_identity
+    assert "c.T = 1" in one and "↔ ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0" in one and "Fresh" not in one
+    for claim in (BATCH_RELU_MLP_T_STEPS_ONE_STEP, BATCH_RELU_TRAINED_AVERAGES_ONE_STEP):
+        ident = claim.lean_identity
+        assert "c.T = 1" in ident and "Fresh" not in ident and "KinksOK" not in ident and "NonDegenerate" not in ident
+    assert "KinksOK" not in BATCH_RELU_KINKS_OK_ONE_STEP.used_by
+    # the witnesses: every T at one input (a ∀ over the loss derivative, η and T), and a concrete B = 2 batch
+    ident = BATCH_RELU_FRESH_WITNESS.lean_identity.strip()
+    assert ident.startswith("(∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →")
+    assert "(BatchLimit.cfg1 (fun _ => 1) 1 2).FwdFresh" in ident and "BatchLimit.witCfg.FwdFresh ∧ BatchLimit.witCfg.BwdFresh" in ident
+    assert "Programs.GenX.Lip φ" in BATCH_RELU_TRAINED_AVERAGES_FRESH.lean_identity
     ident = BATCH_MLP_T_STEPS_EXECUTED_FREE.lean_identity
     assert "b < c.P" in ident and "c.momLim (c.outIdx (t * c.P + b))" in ident
     # the weighted claim: the exact identity for every aggregation, the limit at the class σ b, the tanh instance
@@ -481,6 +515,62 @@ def _kink_mass(cfg, delta, samples=60_000):
 
 def _w_uses(cfg):
     return [cfg.f_idx(s) for s in range(cfg.nb)] + [cfg.b_idx(s) for s in range(cfg.N) if s % cfg.P < cfg.B]
+
+
+def _freshness(cfg, L):
+    """The numeric FwdFresh and BwdFresh of the limit Cholesky factor L (`Cfg.cholL`, as in `batch_relu_kinks_ok`):
+    per sub-step s ≥ P, the residual norm of the forward row of s after projecting out the rows of the batch
+    sub-steps before cut s (FwdFresh: > 0), and the least over the sign sets S of the previous step's batch
+    sub-steps with some nonzero ⟨x_q, x_s⟩ of the largest |Σ_S ⟨x_q, x_s⟩ L_(bIdx q, bIdx q')| over q' (BwdFresh: > 0;
+    inf when no S has a nonzero gram entry)."""
+    def row(k):
+        return np.array([L.get((k, j), 0.0) for j in range(cfg.K)])
+    fwd, bwd = {}, {}
+    for s in range(cfg.P, cfg.nb):
+        rows = [row(cfg.f_idx(q)) for q in range(cfg.cut(s)) if q % cfg.P < cfg.B]
+        v = row(cfg.f_idx(s))
+        A = np.array(rows).T
+        fwd[s] = float(np.linalg.norm(v - A @ np.linalg.lstsq(A, v, rcond=None)[0]))
+        step = [q for q in range(cfg.cut(s) - cfg.P, cfg.cut(s)) if q % cfg.P < cfg.B]
+        best = np.inf
+        for r in range(1, len(step) + 1):
+            for S in itertools.combinations(step, r):
+                g = [cfg.gram(q % cfg.P, s % cfg.P) for q in S]
+                if any(abs(x) > 1e-12 for x in g):
+                    best = min(best, max(abs(sum(gq * L.get((cfg.b_idx(q), cfg.b_idx(q2)), 0.0)
+                                                 for gq, q in zip(g, S))) for q2 in step))
+        bwd[s] = best
+    return fwd, bwd
+
+
+MC_FLOOR = 1e-3      # Monte-Carlo noise of the limit Cholesky entries at 40k samples: an exactly zero entry reads 3e-4..7e-4
+
+
+def test_relu_freshness_numeric():
+    """`batch_relu_kinks_ok` (FwdFresh, BwdFresh, numerically at the generic run, the repeated-input run and the
+    repeated + dependent + evaluation inputs at T = 2). The residuals of the limit Cholesky rows are Monte Carlo
+    estimates (floor `MC_FLOOR` at 40k samples, the reading of an exactly zero residual): fresh means ≥ 30 floors,
+    failing means ≤ 3 floors. Sub-steps whose example has zero Gram with every batch example of the previous step have
+    no BwdFresh condition (no set S qualifies); they are checked separately, not folded into the minimum. For the same
+    input with conflicting labels (the step cancels, the features repeat) FwdFresh and BwdFresh FAIL, while the limit
+    kink mass (P(|h1_s| < δ), P(|h2_s| < δ)) still shrinks like δ: the conditions are not claimed necessary, and kink
+    mass in this one example is the only evidence."""
+    runs = {"generic": _limit_case(), "repeated": Cfg([[1.0, 0.0], [1.0, 0.0], [-0.3, 0.9]], labels=[1.0, 1.0], E=1,
+                                                       T=1, eta=2.0), "inputs": _inputs_case(2)}
+    for name, cfg in runs.items():
+        L = _limit_m(_prog(cfg, np, "relu")[:5], samples=40_000, seed=0)[1]
+        fwd, bwd = _freshness(cfg, L)
+        no_condition = [s for s, v in bwd.items() if v == np.inf]
+        assert all(s % cfg.P >= cfg.B for s in no_condition), (name, no_condition)     # evaluation inputs only
+        assert (name == "inputs") == bool(no_condition), (name, no_condition)
+        assert min(fwd.values()) > 30 * MC_FLOOR, (name, fwd)
+        assert min(v for v in bwd.values() if v < np.inf) > 30 * MC_FLOOR, (name, bwd)
+    conflict = Cfg([[1.0, 0.0], [1.0, 0.0], [-0.3, 0.9]], labels=[1.0, -1.0], E=1, T=2, eta=2.0)
+    L = _limit_m(_prog(conflict, np, "relu")[:5], samples=40_000, seed=0)[1]
+    fwd, bwd = _freshness(conflict, L)
+    assert min(fwd.values()) < 3 * MC_FLOOR and min(bwd.values()) < 3 * MC_FLOOR, (fwd, bwd)
+    mass = _kink_mass(conflict, (0.1, 0.01, 0.001))
+    assert np.all(mass[:, 1:] < 0.2 * mass[:, :-1]), mass
 
 
 def test_relu_batch_limit_numeric():
