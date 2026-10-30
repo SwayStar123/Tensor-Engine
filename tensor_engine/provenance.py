@@ -45,7 +45,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from itertools import count, product
+from itertools import product
 
 from . import lineage
 from .assumptions import BroadcastMean, Propagation, Stated, Structure
@@ -147,7 +147,6 @@ class InitProvenance:
     pretrained: frozenset = frozenset()                              # pretrained parameters (rows not independent)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
-    widened: dict[str, list] = field(default_factory=dict)           # stream -> its sources read at every entry
 
 
 @dataclass
@@ -192,24 +191,11 @@ def _cached(kind: str, graph: Graph, init: dict | None, compute):
     return memo[key][1]
 
 
-WIDEN_AFTER = 3             # sweeps a source's stream entries may keep growing before it is read at every entry
-
-WIDENED_LINEAGE = Stated(
-    "widened stream lineage",
-    "a source whose entries in a stream keep growing over the layers (a block moving the stream's features around) is "
-    "read as read at every entry of the stream: the correlated operands and coherent contractions through it are "
-    "over-approximated")
-
-
 def init_provenance(graph: Graph, init: dict | None = None) -> InitProvenance:
     """Parities and lineages of every tensor at init (`Primitive.init_parity`, `Primitive.lineage`; ``init``: `derive`'s,
     default the enclosing `memoized`'s) and the coherence of every growing contraction. A graph input is a source of its
     lineage only. A stream's start also carries what its other layers wrote, swept to a fixed point (`_layers`)."""
     return _cached("init", graph, init, lambda given: _init_provenance(graph, zero_params(graph, given)))
-
-
-def _coordinates(pieces) -> frozenset:
-    return frozenset((p.frame, p.region, p.image, p.own) for p in pieces)
 
 
 def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
@@ -218,26 +204,14 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
     streams = blocks(graph)
     local = {name: _local(graph, block) for name, block in streams.items()}
     written: dict[str, tuple[dict, dict]] = {}
-    grew: dict[tuple, int] = {}             # (stream, source) -> sweeps its entries grew since the parities settled
-    widened: dict[str, list] = {}
-    for _ in count(1):
+    while True:                 # monotone over pieces the graph's own fractions form: a finite lattice
         out = _sweep(graph, written, zero)
         settled = {name: _layers(block, out, local[name]) for name, block in streams.items()}
-        parities = bool(written) and all(settled[name][0] == written[name][0] for name in streams)
-        for name, (_, lin) in settled.items():
-            for k, v in lin.items():
-                growing = parities and _coordinates(v) > _coordinates(written[name][1].get(k, ()))
-                grew[name, k] = grew.get((name, k), 0) + 1 if growing else 0
-                if grew[name, k] >= WIDEN_AFTER and k not in widened.get(name, ()):
-                    widened.setdefault(name, []).append(k)
-                if k in widened.get(name, ()):
-                    lin[k] = lineage.widened(v, streams[name].output.dims)
         if settled == written:
             out.writes = {name: _local_free(lineage.merged(out.lineage[t.name] for op in block.ops
                                                            if of(op).stream_role == "update" for t in op.inputs[1:]),
                                             local[name])
                           for name, block in streams.items()}
-            out.widened = widened
             return out
         written = settled
 
@@ -456,8 +430,6 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                          derived=True) for c in prov.contractions if c.coherent]
     if any(not c.derived for c in found):
         stated.append(noncancelling(found))
-    if prov.widened:
-        stated.append(replace(WIDENED_LINEAGE, statement=f"{prov.widened}: {WIDENED_LINEAGE.statement}"))
     return found, tuple(dict.fromkeys(stated))
 
 

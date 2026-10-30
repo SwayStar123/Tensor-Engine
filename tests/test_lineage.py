@@ -425,33 +425,46 @@ def _rolled_stream():
     return g
 
 
-def test_a_stream_whose_entries_keep_growing_is_widened_and_stated(monkeypatch):
-    """Without widening the roll needs a sweep per shifted coordinate; widened after WIDEN_AFTER growing sweeps it
-    settles early, reaches the same finding and states the over-approximation."""
-    sweeps = []
-    original = provenance._sweep
-
-    def counted(*args):
-        sweeps.append(1)
-        return original(*args)
-    monkeypatch.setattr(provenance, "_sweep", counted)
+def test_a_rolled_stream_reaches_its_exact_fixed_point():
+    """The roll's writes reach every coordinate after 16 layers: the sweep follows them to the exact fixed point."""
     found, stated = correlated_operands(_rolled_stream())
-    widened = len(sweeps)
     assert [str(c) for c in found] == [_correlated("res", "residual", "stream", "branch", "W_e")]
-    assert [s.name for s in stated] == [NONCANCELLING.name, "widened stream lineage"]
-    assert stated[1].statement.startswith("{'stream': ['W_e']}: ")
-    bound = 2 + provenance.WIDEN_AFTER + 1          # the parities settle, the entries grow, the widened sweep settles
-    monkeypatch.setattr(provenance, "WIDEN_AFTER", 10 ** 6)
-    sweeps.clear()
-    assert [str(c) for c in correlated_operands(_rolled_stream())[0]] == [str(c) for c in found]
-    assert widened <= bound < 16 < len(sweeps)
+    assert stated == (noncancelling(found),)
 
 
-def test_the_first_propagation_of_tied_writes_is_not_widened():
+def test_halves_a_block_never_mixes_contract_as_a_clt_sum():
+    """A block rotating only the stream's first half (by 1/16 of d): W_e's entries grow for 7 sweeps and settle, the
+    second half never reads first-half rows, so the halves of the final norm contract as a CLT sum (n^-1/2; measured
+    rms(x1 . x2) / sqrt(n) ~ 0.5 for n = 256 .. 16384) and their product is no correlated pair."""
+    from fractions import Fraction
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, half = g.dim("vocab"), g.dim("d", width=1, base_size=16), g.dim("half", width=1, base_size=8)
+    a, b = g.dim("a", width=1, base_size=1), g.dim("b", width=1, base_size=7)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    hn = g.norm(h, "ln", gain=False)
+    first = g.slice(hn, (half,), "first", select={0: (Fraction(0), Fraction(1, 2))})
+    second = g.slice(hn, (half,), "second", select={0: (Fraction(1, 2), Fraction(1))})
+    rot = g.concat([g.slice(first, (b,), "fb", select={0: (Fraction(1, 8), Fraction(1))}),
+                    g.slice(first, (a,), "fa", select={0: (Fraction(0), Fraction(1, 8))})], (half,), "rot")
+    h = g.residual(h, g.act(g.concat([rot, second], (d,), "rolled"), "tanh", name="t"), "res")
+    hf = g.norm(h, "ln_f", gain=False)
+    x1 = g.slice(hf, (half,), "x1", select={0: (Fraction(0), Fraction(1, 2))})
+    x2 = g.slice(hf, (half,), "x2", select={0: (Fraction(1, 2), Fraction(1))})
+    g.loss(g.softmax(g.contract(x1, x2, (half,), "scores", scale=None), "probs"))
+    g.loss(g.linear(g.mul(x1, x2, "pair"), vocab, "head"))
+    g.freeze("W_e")
+    (scores,) = [c for c in provenance.init_coherence(g) if c.kind == "contract"]
+    assert not scores.coherent
+    assert "pair" not in {c.op for c in correlated_operands(g)[0]}
+    assert derive_for(g, ADAM).factors["scores"] == Mono.of(width="-1/2")
+
+
+def test_disjoint_rows_of_a_tied_projection_contract_as_a_clt_sum():
     """q and k: disjoint row halves of the depth-tied W_p over the normalised stream, q + ln contracted with k:
     flipping W_p's second-half rows negates k and leaves q + ln, so the score is a CLT sum (n^-1/2), as measured
-    (10.3, 4.2, 1.9 at n = 64, 256, 1024); the tied writes change the stream's entries once, which is no reason to
-    widen them."""
+    (10.3, 4.2, 1.9 at n = 64, 256, 1024)."""
     from fractions import Fraction
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
@@ -468,7 +481,6 @@ def test_the_first_propagation_of_tied_writes_is_not_widened():
     g.tie_depth("W_p")
     (scores,) = [c for c in provenance.init_coherence(g) if c.kind == "contract"]
     assert not scores.coherent
-    assert provenance.init_provenance(g).widened == {}
     assert derive_for(g, ADAM).forward["scores"] == Mono.of(width="-1/2")
 
 
