@@ -18,6 +18,7 @@ namespace TensorEngine.Rules
 inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean
+  | blockSize
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -26,10 +27,12 @@ inductive Attr
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
   | structure | depthHow | gradientScale | channel | fn | normKind
+  | activationAlignment | valueIndependence
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
   | hasParam | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon | insertsConstant
+  | ownsParam | sameInputs
 
 inductive Str
   | var (v : StrVar)
@@ -48,8 +51,11 @@ inductive Expr
   | sum (a b : Expr)
   | sub (a b : Expr)
   | scale (c : Claim) (name : String) (e : Expr)   -- e's terms times a claim's named constant
+  | coef (c : Claim) (term : Nat) (name : String) (e : Expr)   -- e's terms times a claim input's coefficient
   | cat (a b : Expr)
   | maxOf (e : Expr)
+  | prune (e : Expr)
+  | effectiveCount (size : Expr) (how : Str)
   | saturate (a b : Expr)
   | orElse (a b : Expr)
   | claim (c : Claim) (args : Args) (present : Bool)
@@ -127,6 +133,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .outputSize => pure [env.op.outputSize]
   | .inputSize => do return [← nth env.op.inputSizes 0 "inputs[0]"]
   | .overSize => do return [← need env.op.over "attrs[over]"]
+  | .blockSize => do return [← need env.op.block "attrs[block].size"]
   | .routedOutput => pure env.op.routedOutput.toList
   | .supportOverSize => pure env.op.supportOver.toList
   | .group => pure env.op.group.toList
@@ -155,6 +162,8 @@ def Env.str (env : Env) : Str → RuleM String
   | .var .channel => pure env.ctx.channel
   | .var .fn => pure env.op.fn
   | .var .normKind => pure env.op.normKind
+  | .var .activationAlignment => pure env.ctx.assumptions.activationAlignment
+  | .var .valueIndependence => pure env.ctx.assumptions.valueIndependence
 
 def Env.flag (env : Env) : Flag → Bool
   | .hasParam => env.p.isSome
@@ -166,6 +175,8 @@ def Env.flag (env : Env) : Flag → Bool
   | .batched => env.op.batched
   | .copyCommon => copyCommonAt env.ctx.assumptions env.op.outputName
   | .insertsConstant => env.op.insertsConstant
+  | .ownsParam => env.op.paramName.isSome
+  | .sameInputs => env.op.sameInputs
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))
@@ -215,11 +226,18 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     let ts ← eval env e
     let q ← c.value name
     return ts.map (·.smul q)
+  | .coef c term name e => do
+    let ts ← eval env e
+    let k := c.coef term name
+    if k < 0 && ts.length > 1 then throw s!"a negative coefficient of {ts.length} terms"
+    return ts.map (·.smul k)
   | .cat a b => do
     let xs ← eval env a
     let ys ← eval env b
     return xs ++ ys
   | .maxOf e => do return (Exp.maxList (← eval env e)).toList
+  | .prune e => do return prune (← eval env e)
+  | .effectiveCount size how => do return [← effectiveCount (← oneTerm (← eval env size)) (← env.str how)]
   | .saturate a b => do
     let x ← oneTerm (← eval env.atExact a)
     let y ← oneTerm (← eval env b)

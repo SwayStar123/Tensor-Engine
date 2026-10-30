@@ -1,6 +1,4 @@
 /- The change rule `rules.delta` and its per-channel use (`deltaChannels`). Lean core only. -/
-import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
-import TensorEngine.Rules.Claims.BlockSoftmaxWeights
 import TensorEngine.Rules.Claims.DeltaRuleStateBound
 import TensorEngine.Rules.Claims.DeltaRuleUnroll
 import TensorEngine.Rules.Claims.DepthmixSpreadWeights
@@ -12,7 +10,6 @@ import TensorEngine.Rules.Claims.FixedSumAnnihilation
 import TensorEngine.Rules.Claims.HyperStreamDeviation
 import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.ShortconvWindow
-import TensorEngine.Rules.Claims.SinkSoftmaxNormalisation
 import TensorEngine.Rules.Claims.SinkhornStepDerivative
 import TensorEngine.Rules.Gen
 
@@ -41,15 +38,8 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   let a := ctx.assumptions
   let x ← nth xs 0 "xs[0]"
   let dx ← nth dxs 0 "dxs[0]"
-  let mu := p.bind (·.mu)
   let kind := op.kind
   if kind == "concat" then return ← concat op dxs
-  if kind == "contract" then
-    let gain := (← alignedGain (← need op.over "attrs[over]") a.activationAlignment).add (← ctxFactor ctx)
-    return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
-  if kind == "attend" then
-    let gain ← alignedGain (← need op.keys "attrs[keys]") a.activationAlignment
-    return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
   if kind == "dropout" then
     let r ← ctxFactor ctx
     if noiseChannels.contains ctx.channel then
@@ -67,21 +57,6 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let weight ← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", ← need op.depth "attrs[depth]")]
     let w ← nth weight 0 "weight"
     return keep [dx.map fun d => d.add w]
-  if kind == "pool" then
-    let dz ← nth dxs 1 "dxs[1]"
-    let db := p.bind (·.mu)
-    for change in [dz, db] do
-      if let some d := change then bounded d
-    let size ← need op.block "attrs[block].size"
-    let weight ← nth (← BLOCK_SOFTMAX_WEIGHTS.exponent [("size", size)]) 0 "weight"
-    let gain ← alignedGain size ctx.assumptions.activationAlignment
-    let mut moved := []
-    for change in [dz, db] do
-      if let some d := change then moved := moved ++ (← BLOCK_SOFTMAX_DERIVATIVE.exponent [("v", d), ("size", size)])
-    let movedOpts : List (Option Exp) := if moved.isEmpty then [none] else moved.map some
-    let mut out := []
-    for dw in movedOpts do out := out ++ (← productDelta (some weight) dw (some x) dx gain)
-    return out
   if kind == "depth_push" then
     let depth ← need op.depth "the depth stack's sources"
     let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", depth)]) 0 "weight"
@@ -125,17 +100,6 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
         grown := grown ++ [← nth (← SHORTCONV_WINDOW.exponent
           [("sigma", g), ("taps", taps), ("x", d)]) aligned "grown taps"]
     return update ++ init ++ grown
-  if kind == "sink_softmax" then
-    let keys ← need op.keys "attrs[keys]"
-    let mut terms := []
-    if let some d := dx then
-      bounded d
-      terms := terms ++ (← BLOCK_SOFTMAX_DERIVATIVE.exponent [("v", d), ("size", keys)])
-    if let some db := mu then
-      bounded db
-      let weight ← nth (← SINK_SOFTMAX_NORMALISATION.exponent [("keys", keys)]) 0 "weight"
-      terms := terms ++ [(db.add weight).add weight]
-    return terms
   if kind == "route" then
     let (weight, normalizer) ← routeWeights op x
     let dscore := dx

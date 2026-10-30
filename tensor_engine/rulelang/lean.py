@@ -5,9 +5,9 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Do, Else, Emit, Expr, Fail, Flag, If, Input,
-               Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
-               StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
+from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Coef, Do, EffectiveCount, Else, Emit, Expr,
+               Fail, Flag, If, Input, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet,
+               Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
 
 LEAVES = (Input, Change, Var, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
@@ -98,8 +98,14 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.sub {expr(n.a, names)} {expr(n.b, names)})"
     if isinstance(n, Scale):
         return f"(.scale Claims.{n.claim} {_string(n.constant)} {expr(n.e, names)})"
+    if isinstance(n, Coef):
+        return f"(.coef Claims.{n.claim} {n.term} {_string(n.input)} {expr(n.e, names)})"
     if isinstance(n, MaxOf):
         return f"(.maxOf {expr(n.e, names)})"
+    if isinstance(n, Prune):
+        return f"(.prune {expr(n.e, names)})"
+    if isinstance(n, EffectiveCount):
+        return f"(.effectiveCount {expr(n.size, names)} {str_(n.how)})"
     if isinstance(n, Saturate):
         return f"(.saturate {expr(n.a, names)} {expr(n.b, names)})"
     if isinstance(n, Else):
@@ -130,7 +136,7 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Fail):
         return f"(.fail {_string(n.what)})"
     if isinstance(n, Regime):
-        operand = "(.var .sigma)" if n.input_index is None else f"(.input {n.input_index})"
+        operand = "(.orElse (.var .sigma) (.var .grown))" if n.input_index is None else f"(.input {n.input_index})"
         return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'})"
     if isinstance(n, Emit):
         return f"(.emit {_string(n.channel)} {expr(n.e, names)})"

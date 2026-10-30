@@ -9,10 +9,11 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
+from ..errors import DerivationError
 from ..exponents import ONE
-from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Fail, Flag, If, Input,
-               Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn,
-               Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
+from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Coef, Cond, Do, EffectiveCount, Else, Emit, Expr,
+               Fail, Flag, If, Input, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet,
+               Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, STRS, VARS
 
 _recording: list[set] = []
@@ -176,6 +177,14 @@ def _eval_Scale(node, env) -> list:
     return [t * k for t in terms]
 
 
+def _eval_Coef(node, env) -> list:
+    terms = evaluate(node.e, env)
+    k = getattr(claims_package, node.claim).coef(node.term, node.input)
+    if k < 0 and len(terms) > 1:
+        raise ValueError(f"a negative coefficient of {len(terms)} terms")
+    return [t * k for t in terms]
+
+
 def _eval_Cat(node, env) -> list:
     return [t for part in node.parts for t in evaluate(part, env)]
 
@@ -187,6 +196,14 @@ def _max(terms: list):
 
 def _eval_MaxOf(node, env) -> list:
     return _terms(_max(evaluate(node.e, env)))
+
+
+def _eval_Prune(node, env) -> list:
+    return rules._prune(evaluate(node.e, env))
+
+
+def _eval_EffectiveCount(node, env) -> list:
+    return [rules._effective_count(_one(evaluate(node.size, env), "effective count size"), _str(node.how, env))]
 
 
 def _eval_Saturate(node, env) -> list:
@@ -262,7 +279,8 @@ def _eval_Fail(node, env) -> list:
 def _eval_Regime(node, env) -> list:
     gain = _one(evaluate(node.gain, env), "regime gain")
     if node.input_index is None and env.p is None:
-        raise AttributeError(f"{env.op.kind} {env.op.output.name}: no parameter regime operand")
+        raise DerivationError(f"{env.op.kind} op {env.op.output.name!r} declares its parameter as a regime read, "
+                              "but has none")
     operand = env.p.grown if node.input_index is None and env.p.sigma is None else (
         env.p.sigma if node.input_index is None else env.xs[node.input_index])
     rules._regime(env.ctx, env.op, operand, node.input_index, node.what, node.saturates, gain)
@@ -277,6 +295,8 @@ def _eval_Emit(node, env) -> list:
 
 def _eval_Do(node, env) -> list:
     evaluate(node.effect, env)
+    if isinstance(env.ctx, _Recorder) and not any(isinstance(n, Regime) for n in walk(node.then)):
+        return []       # the reads are the effects before the value, which may read the assumptions
     return evaluate(node.then, env)
 
 
@@ -305,8 +325,11 @@ _EVALUATORS = {
     Sum: _eval_Sum,
     Sub: _eval_Sub,
     Scale: _eval_Scale,
+    Coef: _eval_Coef,
     Cat: _eval_Cat,
     MaxOf: _eval_MaxOf,
+    Prune: _eval_Prune,
+    EffectiveCount: _eval_EffectiveCount,
     Saturate: _eval_Saturate,
     Else: _eval_Else,
     Claim: _eval_Claim,

@@ -62,6 +62,14 @@ class Scale(Expr):
 
 
 @dataclass(frozen=True, eq=False)
+class Coef(Expr):
+    claim: str
+    term: int
+    input: str
+    e: Expr                     # e's terms times the coefficient of a claim's input in one of its terms (`Claim.coef`)
+
+
+@dataclass(frozen=True, eq=False)
 class Cat(Expr):
     parts: tuple[Expr, ...]     # the terms of every part, in order (a max of maxes)
 
@@ -72,6 +80,17 @@ class Cat(Expr):
 @dataclass(frozen=True, eq=False)
 class MaxOf(Expr):
     e: Expr                     # the componentwise max of the terms, one term (none if there are none)
+
+
+@dataclass(frozen=True, eq=False)
+class Prune(Expr):
+    e: Expr                     # e's terms without those another term dominates (`rules._prune`)
+
+
+@dataclass(frozen=True, eq=False)
+class EffectiveCount(Expr):
+    size: Expr                  # one term: the number of terms of a sum
+    how: Any                    # a `Str` or a literal coherence: the effective independent count of such a sum (`rules._effective_count`)
 
 
 @dataclass(frozen=True, eq=False)
@@ -310,6 +329,22 @@ def broadcast_pick(e: Expr) -> If:
     return If(Absent(mean), Term(e, 1), MaxOf(Cat(Sum(Term(e, 0), mean), Term(e, 1))))
 
 
+def common_part(size: Expr, how) -> Expr:
+    """The exponent of the common direction of a sum of ``size`` terms read with coherence ``how``: relative size
+    K_eff^-1/2 (the `effective` coefficient of claims.EQUICORRELATED_SUM's first term)."""
+    return Coef("EQUICORRELATED_SUM", 0, "effective", EffectiveCount(size, how))
+
+
+def trained_common(size: Expr, init) -> Expr:
+    """`common_part` of a sum training has aligned, else read as ``init`` (the gradient scale picks, as `pick`)."""
+    return If(str_eq(Str("gradient_scale"), "training"), common_part(size, "aligned"), common_part(size, init))
+
+
+def aligned_gain(size: Expr, how) -> Expr:
+    """The one term of the gain of a sum of ``size`` terms read with coherence ``how`` (`rules.aligned_gain`)."""
+    return Term(SumGains(size, how), 0, 1)
+
+
 # ----- rule sets ---------------------------------------------------------------------------------------------------
 
 DIRECTIONS = ("forward", "delta", "backward", "param_activation")
@@ -334,7 +369,7 @@ class RuleSet:
         """The names of the claims its rules (or the one rule ``direction``) read (through ``view``, `walk`)."""
         nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r, view)]
         return tuple(sorted({n.name for n in nodes if isinstance(n, Claim)}
-                            | {n.claim for n in nodes if isinstance(n, Scale)}))
+                            | {n.claim for n in nodes if isinstance(n, (Coef, Scale))}))
 
 
 def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:

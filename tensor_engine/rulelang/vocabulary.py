@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Callable
 
 from .. import rules
+from ..graph import as_dims, total_size
 from ..param_geometry import is_lookup_input
 
 
@@ -66,7 +67,8 @@ VARS: dict[str, Callable] = {
     "param_fan_out": lambda env: env.op.param.fan_out,
     "output_size": lambda env: env.op.output.size,
     "input_size": lambda env: env.op.inputs[0].size,
-    "over_size": lambda env: env.op.attrs["over"].size,
+    "over_size": lambda env: total_size(as_dims(env.op.attrs["over"])),
+    "block_size": lambda env: env.op.attrs["block"].size,
     "routed_output": _routed_output,
     "support_over_size": _support_over_size,
     "group": lambda env: env.op.param.group,
@@ -80,12 +82,16 @@ STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),
     "depth_how": lambda env: rules.depth_coherence(env.ctx.channel, rules.stream_depth_tied(env.op, env.a)),
     "gradient_scale": lambda env: env.a.gradient_scale,
+    "activation_alignment": lambda env: env.a.activation_alignment,
+    "value_independence": lambda env: env.a.value_independence,
     "channel": lambda env: env.ctx.channel,
     "fn": lambda env: env.op.attrs["fn"],
     "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
 }
 FLAGS: dict[str, Callable] = {
     "has_param": lambda env: env.p is not None,
+    "owns_param": lambda env: env.op.param is not None,
+    "same_inputs": lambda env: env.op.inputs[0] is env.op.inputs[1],
     "init_coherent": lambda env: rules.init_coherent(env.op, env.a),
     "depth_tied": lambda env: rules.stream_depth_tied(env.op, env.a),
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),

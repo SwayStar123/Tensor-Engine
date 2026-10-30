@@ -14,8 +14,18 @@ import TensorEngine.Rules.Claims.ActSoftplusLipschitz
 import TensorEngine.Rules.Claims.AddBackward
 import TensorEngine.Rules.Claims.AddBound
 import TensorEngine.Rules.Claims.AddForward
+import TensorEngine.Rules.Claims.AttendBackwardProbs
+import TensorEngine.Rules.Claims.AttendBackwardValues
+import TensorEngine.Rules.Claims.AttendMeanPlusNoise
+import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
+import TensorEngine.Rules.Claims.BlockSoftmaxWeights
 import TensorEngine.Rules.Claims.BoundedDecayForward
 import TensorEngine.Rules.Claims.BroadcastBackwardSum
+import TensorEngine.Rules.Claims.ContractBackwardKeys
+import TensorEngine.Rules.Claims.ContractBackwardQueries
+import TensorEngine.Rules.Claims.ContractInitForward
+import TensorEngine.Rules.Claims.ContractSelfDiagonal
+import TensorEngine.Rules.Claims.ConvexMeanPlusNoise
 import TensorEngine.Rules.Claims.ExpandForward
 import TensorEngine.Rules.Claims.GainBackward
 import TensorEngine.Rules.Claims.GainDelta
@@ -45,6 +55,7 @@ import TensorEngine.Rules.Claims.RmsNormBackward
 import TensorEngine.Rules.Claims.RmsNormOutput
 import TensorEngine.Rules.Claims.RopeRotation
 import TensorEngine.Rules.Claims.RoutedEffectivePositions
+import TensorEngine.Rules.Claims.SinkSoftmaxNormalisation
 import TensorEngine.Rules.Claims.SoftmaxDerivative
 import TensorEngine.Rules.Claims.SoftmaxUniformInit
 import TensorEngine.Rules.Claims.SparseAlignedSum
@@ -52,6 +63,14 @@ import TensorEngine.Rules.Claims.SparseAlignedSum
 namespace TensorEngine.Rules.Gen
 
 open TensorEngine.Rules
+
+/-- `primitives.attend.SUMMED` -/
+def attendSummed : Expr :=
+  (.sub (.var .outputSize) (.var .inputSize))
+
+/-- `primitives.contract.KEYS` -/
+def contractKeys : Expr :=
+  (.orElse (.attr .keys) .unit)
 
 /-- `primitives.grouped.MEMBERS` -/
 def groupedMembers : Expr :=
@@ -129,6 +148,14 @@ def normL2Length : Expr :=
 def normOutput : Expr :=
   (.sum (.term (.claim Claims.RMS_NORM_OUTPUT (.cons "gain" normGain .nil) false) 0 (some 1)) normL2Shift)
 
+/-- `primitives.pool.WEIGHT` -/
+def poolWeight : Expr :=
+  (.term (.claim Claims.BLOCK_SOFTMAX_WEIGHTS (.cons "size" (.var .blockSize) .nil) false) 0 (some 1))
+
+/-- `primitives.pool.BIAS_CHANGE` -/
+def poolBiasChange : Expr :=
+  (.ite (.flag .hasParam) (.var .mu) .none)
+
 /-- `primitives.residual.BRANCH_FACTOR` -/
 def residualBranchFactor : Expr :=
   (.ite (.flag .normalized) (.sum (.var .factor) (.need (.var .sigma) "the step's sigma")) (.var .factor))
@@ -136,6 +163,14 @@ def residualBranchFactor : Expr :=
 /-- `primitives.softmax.VISIBLE` -/
 def softmaxVisible : Expr :=
   (.need (.attr .keys) "attrs[keys]")
+
+/-- `primitives.sink_softmax.WEIGHT` -/
+def sink_softmaxWeight : Expr :=
+  (.term (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false) 0 (some 1))
+
+/-- `primitives.sink_softmax.SINK_CHANGE` -/
+def sink_softmaxSinkChange : Expr :=
+  (.ite (.flag .hasParam) (.var .mu) .none)
 
 /-- `act` -/
 @[simp] def act : RuleSet where
@@ -151,12 +186,26 @@ def softmaxVisible : Expr :=
   backward := [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false), (.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
   paramActivation := none
 
+/-- `attend` -/
+@[simp] def attend : RuleSet where
+  forward := (.prune (.claim Claims.ATTEND_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "weight" (.input 0) (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount softmaxVisible (.var .valueIndependence)))) .nil)))) false))
+  delta := (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "da" (.change 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil)))) true) (.term (.sumGains softmaxVisible (.var .activationAlignment)) 0 (some 1)))
+  backward := [(.claim Claims.ATTEND_BACKWARD_PROBS (.cons "grad" (.var .grad) (.cons "count" attendSummed (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.strIn (.var .gradientScale) ["training"]) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount attendSummed (.lit "aligned"))) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount attendSummed (.lit "independent"))))) .nil)))) false), (.claim Claims.ATTEND_BACKWARD_VALUES (.cons "weight" (.input 0) (.cons "count" softmaxVisible (.cons "noise" (.var .grad) (.cons "mean" (.sum (.var .grad) (.ite (.strIn (.var .gradientScale) ["training"]) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount softmaxVisible (.lit "aligned"))) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount softmaxVisible (.var .valueIndependence))))) .nil)))) false)]
+  paramActivation := none
+
 /-- `bias` -/
 @[simp] def bias : RuleSet where
   forward := (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" (.orElse (.var .sigma) (.need (.var .grown) "grown")) .nil)) false)
   delta := (.claim Claims.ADD_BOUND (.cons "a" (.change 0) (.cons "b" (.ite (.flag .hasParam) (.var .mu) .none) .nil)) true)
   backward := [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
   paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))))
+
+/-- `contract` -/
+@[simp] def contract : RuleSet where
+  forward := (.ite (.or (.flag .sameInputs) (.flag .initCoherent)) (.claim Claims.CONTRACT_SELF_DIAGONAL (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.CONTRACT_INIT_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false))
+  delta := (.sum (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "da" (.change 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil)))) true) (.term (.sumGains (.var .overSize) (.var .activationAlignment)) 0 (some 1))) (.var .factor))
+  backward := [(.claim Claims.CONTRACT_BACKWARD_KEYS (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" contractKeys (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.strIn (.var .gradientScale) ["training"]) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeys (.lit "aligned"))) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeys (.var .valueIndependence))))) .nil))))) false), (.claim Claims.CONTRACT_BACKWARD_QUERIES (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" contractKeys (.cons "noise" (.input 0) (.cons "mean" (.sum (.input 0) (.ite (.strIn (.var .gradientScale) ["training"]) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeys (.lit "aligned"))) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeys (.var .valueIndependence))))) .nil))))) false)]
+  paramActivation := none
 
 /-- `expand` -/
 @[simp] def expand : RuleSet where
@@ -221,6 +270,13 @@ def softmaxVisible : Expr :=
   backward := [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
   paramActivation := none
 
+/-- `pool` -/
+@[simp] def pool : RuleSet where
+  forward := (.seq (.regime (.input 1) .unit true) (.seq (.ite (.flag .ownsParam) (.regime (.orElse (.var .sigma) (.var .grown)) .unit true) .none) (.prune (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" (.var .blockSize) (.cons "noise" (.input 0) (.cons "mean" (.sum (.input 0) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount (.var .blockSize) (.var .valueIndependence)))) .nil))) false))))
+  delta := (.seq (.require (.change 1)) (.seq (.require poolBiasChange) (.sum (.claim Claims.MUL_DELTA (.cons "a" poolWeight (.cons "b" (.input 0) (.cons "db" (.change 0) (.cons "da" (.cat (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 1) (.cons "size" (.var .blockSize) .nil)) true) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" poolBiasChange (.cons "size" (.var .blockSize) .nil)) true)) .nil)))) true) (.term (.sumGains (.var .blockSize) (.var .activationAlignment)) 0 (some 1)))))
+  backward := [(.sum (.var .grad) poolWeight), (.term (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.sum (.var .grad) (.input 0)) (.cons "size" (.var .blockSize) .nil)) false) 0 (some 1))]
+  paramActivation := some (.term (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.input 0) (.cons "size" (.var .blockSize) .nil)) false) 0 (some 1))
+
 /-- `position_reduce` -/
 @[simp] def position_reduce : RuleSet where
   forward := (.sum (.sum (.input 0) (.sumGains (.need (.attr .size) "attrs[size]") (.lit "independent"))) (.var .factor))
@@ -255,6 +311,13 @@ def softmaxVisible : Expr :=
   delta := (.claim Claims.GAIN_FORWARD (.cons "sigma" (.var .factor) (.cons "x" (.change 0) .nil)) true)
   backward := [(.claim Claims.GAIN_BACKWARD (.cons "g" (.var .grad) (.cons "sigma" (.var .factor) .nil)) false)]
   paramActivation := none
+
+/-- `sink_softmax` -/
+@[simp] def sink_softmax : RuleSet where
+  forward := (.seq (.regime (.input 0) .unit true) (.seq (.regime (.orElse (.var .sigma) (.var .grown)) .unit true) (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false)))
+  delta := (.cat (.seq (.require (.change 0)) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 0) (.cons "size" softmaxVisible .nil)) true)) (.seq (.require sink_softmaxSinkChange) (.sum (.sum sink_softmaxSinkChange sink_softmaxWeight) sink_softmaxWeight)))
+  backward := [(.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.var .grad) (.cons "size" softmaxVisible .nil)) false)]
+  paramActivation := some (.sum sink_softmaxWeight (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none)))))
 
 /-- `softmax` -/
 @[simp] def softmax : RuleSet where
@@ -293,38 +356,41 @@ def softmaxVisible : Expr :=
 
 /-- The rule set the primitive of each kind runs for `forward` (a kind not listed: a hand-written rule). -/
 @[simp] def forwardTable : List (String × RuleSet) :=
-  [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
-   ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
-   ("stop_gradient", stop_gradient), ("stream", stream)]
+  [("act", act), ("add", add), ("attend", attend), ("bias", bias), ("contract", contract), ("expand", expand),
+   ("gain", gain), ("grouped", grouped), ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul),
+   ("norm", norm), ("offset", offset), ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape),
+   ("residual", residual), ("rope", rope), ("scale", scale), ("sink_softmax", sink_softmax), ("softmax", softmax),
+   ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient),
+   ("stream", stream)]
 
 @[simp] def forwardRules (kind : String) : Option RuleSet := forwardTable.lookup kind
 
 /-- The rule set the primitive of each kind runs for `delta` (a kind not listed: a hand-written rule). -/
 @[simp] def deltaTable : List (String × RuleSet) :=
-  [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
-   ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
-   ("stop_gradient", stop_gradient), ("stream", stream)]
+  [("act", act), ("add", add), ("attend", attend), ("bias", bias), ("contract", contract), ("expand", expand),
+   ("gain", gain), ("grouped", grouped), ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul),
+   ("norm", norm), ("offset", offset), ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape),
+   ("residual", residual), ("rope", rope), ("scale", scale), ("sink_softmax", sink_softmax), ("softmax", softmax),
+   ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient),
+   ("stream", stream)]
 
 @[simp] def deltaRules (kind : String) : Option RuleSet := deltaTable.lookup kind
 
 /-- The rule set the primitive of each kind runs for `backward` (a kind not listed: a hand-written rule). -/
 @[simp] def backwardTable : List (String × RuleSet) :=
-  [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
-   ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
-   ("stop_gradient", stop_gradient), ("stream", stream)]
+  [("act", act), ("add", add), ("attend", attend), ("bias", bias), ("contract", contract), ("expand", expand),
+   ("gain", gain), ("grouped", grouped), ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul),
+   ("norm", norm), ("offset", offset), ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape),
+   ("residual", residual), ("rope", rope), ("scale", scale), ("sink_softmax", sink_softmax), ("softmax", softmax),
+   ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient),
+   ("stream", stream)]
 
 @[simp] def backwardRules (kind : String) : Option RuleSet := backwardTable.lookup kind
 
 /-- The rule set the primitive of each kind runs for `param_activation` (a kind not listed: a hand-written rule). -/
 @[simp] def paramActivationTable : List (String × RuleSet) :=
   [("bias", bias), ("gain", gain), ("grouped", grouped), ("lerp", lerp), ("linear", linear), ("norm", norm),
-   ("residual", residual)]
+   ("pool", pool), ("residual", residual), ("sink_softmax", sink_softmax)]
 
 @[simp] def paramActivationRules (kind : String) : Option RuleSet := paramActivationTable.lookup kind
 
