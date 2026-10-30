@@ -14,7 +14,7 @@ import torch
 import experiments.hf_transfer as h
 
 P = h.Protocol()
-TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_windows=8, val_images=10,
+TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_windows=8, val_images=10, test_images=10,
                  proxy=(32, 2), widths=(32, 64), depths=(2, 3), radius=1, max_extensions=0, max_shifts=0)
 INF = math.inf
 
@@ -24,11 +24,11 @@ def bowl(x0, curvature=0.1, seed_shift=0.0):
     return lambda k, s: 1 + curvature * (k * h.LOG2_STEP - x0 - (s - 2) * seed_shift) ** 2
 
 
-def play(landscape, centre=-18, p=P):
-    """Run the schedule against a landscape; returns the val losses it asked for and its 3-seed points."""
+def play(landscape, centre=-18, p=P, seeds=h.SEEDS):
+    """Run the schedule against a landscape; returns the val losses it asked for and its multi-seed points."""
     val = {}
     while True:
-        missing, points = h.plan(val, centre, p)
+        missing, points = h.plan(val, centre, p, seeds)
         if not missing:
             return val, points
         val.update({ks: landscape(*ks) for ks in missing})
@@ -39,7 +39,7 @@ def record(value):
 
 
 def fill(runs, key, landscape, centre=-18, p=P):
-    val, _ = play(landscape, centre, p)
+    val, _ = play(landscape, centre, p, h.arm_seeds(p, key[0]))
     runs[key] = {ks: record(v) for ks, v in val.items()}
 
 
@@ -196,8 +196,23 @@ def test_transfer_points_use_the_proxy_optimum_and_skip_finished_seeds():
     runs[("engine", 512, 2)] = {(-16, 1): record(1.0)}
     points = h.transfer_points(runs, P, "W")
     assert {(pt.arm, pt.k) for pt in points} == {("sp", -18), ("mup", -18), ("engine", -16)}
-    assert len(points) == 3 * 3 - 1
     assert all((pt.width, pt.depth) == (512, 2) for pt in points)
+    assert {pt.seed for pt in points if pt.arm != "engine"} == set(P.baseline_transfer_seeds) == {1}
+    assert sorted(pt.seed for pt in points if pt.arm == "engine") == [2, 3]     # seed 1 already ran
+
+
+def test_mup_runs_only_its_budgeted_seeds():
+    assert P.mup_seeds == (1,)
+    val, points = play(bowl(-9.2), seeds=P.mup_seeds)
+    assert points == [-19, -18, -17] and len(val) == 7 and {s for _, s in val} == {1}
+    runs = {}
+    fill(runs, ("mup", 128, 2), bowl(-9.2))
+    assert {s for _, s in runs[("mup", 128, 2)]} == {1}
+    assert {pt.seed for pt in h.sweep_points(runs, P, "W") if pt.arm == "mup"} == {1}
+    fit = h.fit_condition(val, -18, P, P.mup_seeds)
+    assert fit.optimum == pytest.approx(-9.2) and len(fit.seed_optima) == 1
+    stats = h.arm_stats([6.0, 7.0, 8.0], [fit] * 3)
+    assert len(stats["seed_slopes"]) == len(stats["seed_ranges"]) == 1
 
 
 @pytest.mark.parametrize("engine_offset, matches", [(0.0, True), (0.2, False)])
@@ -209,6 +224,8 @@ def test_transfer_summary_claim_uses_test_losses_at_the_proxy_lr(engine_offset, 
     out = h.transfer_summary(runs, P, "L", h.sweep_fits(runs, P, "L"))
     assert out["target"] == [128, 8]
     assert out["transfer"]["mup"] == out["transfer"]["sp"]     # mup is not run on the depth sweep
+    assert len(out["transfer"]["sp"]["test"]) == 1 and len(out["transfer"]["engine"]["test"]) == 3
+    assert len(out["sp_tuned"]["test"]) == 3
     assert out["transfer"]["engine"]["log2_lr"] == -9.0 and out["transfer"]["engine"]["mean"] == pytest.approx(1.5 + engine_offset)
     assert out["sp_tuned"]["mean"] == pytest.approx(1.5)
     assert out["claim"]["matches"] is matches and out["claim"]["gap"] == pytest.approx(engine_offset)
@@ -303,6 +320,7 @@ def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
         assert r["diverged"] == (r["val"] is None) == (r["test"] is None)
         assert r["diverged"] or (math.isfinite(r["val"]) and math.isfinite(r["test"]))
         assert (r["clipped_fraction"] is None) == (r["arm"] == "engine")
+        assert r["seed"] == 1 or r["arm"] != "mup"
 
     runs = h.load_runs(out, model)
     for sweep in ("W", "L"):
@@ -353,4 +371,20 @@ def test_full_protocol_schedule_gate_and_transfer_on_a_synthetic_landscape(tmp_p
     assert w["sp_tuned"]["log2_lr"] == -10.0                   # tuned SP at d512 sits at its own optimum
     assert w["claim"]["matches"] and w["claim"]["gap"] == pytest.approx(0.0)    # both sit at the loss minimum
     assert w["transfer"]["sp"]["mean"] == pytest.approx(1.5 + 0.1)             # SP at the proxy lr: one octave off
+    assert {r["seed"] for (arm, _, _), rs in runs.items() if arm == "mup" for r in rs.values()} == {1}
+    assert len(w["transfer"]["sp"]["test"]) == len(w["transfer"]["mup"]["test"]) == 1
+    assert len(w["transfer"]["engine"]["test"]) == len(w["sp_tuned"]["test"]) == 3
     assert summary["L"]["gate"]["verdict"] == "pass" and "sp_drift" not in summary["L"]["gate"]["checks"]
+
+
+def test_image_splits_are_held_out_fixed_and_sized_by_the_protocol(tmp_path):
+    folder = synthetic_source("vit", tmp_path)
+    p = h.Protocol(vit_batch=4, val_images=10, test_images=6)
+    data = h.image_data(p, folder)
+    assert sum(len(y) for _, y in data.val) == 10 and sum(len(y) for _, y in data.test) == 6
+    again = h.image_data(p, folder)
+    assert torch.equal(data.test[0][0], again.test[0][0])               # a fixed seeded subset
+    with pytest.raises(ValueError, match="test_images"):
+        h.image_data(h.Protocol(val_images=10, test_images=11), folder)
+    with pytest.raises(ValueError, match="val_images"):
+        h.image_data(h.Protocol(val_images=50, test_images=10), folder)

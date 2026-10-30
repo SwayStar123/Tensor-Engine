@@ -50,13 +50,14 @@ DEFAULT_SOURCE = {"llama": None, "vit": CIFAR_ROOT}
 
 @dataclass(frozen=True)
 class Protocol:
-    steps: int = 500
+    steps: int = 400
     head_dim: int = 32
     seq: int = 128
     llama_batch: int = 16
     vit_batch: int = 32
-    eval_windows: int = 1024
-    val_images: int = 5000
+    eval_windows: int = 512
+    val_images: int = 2500
+    test_images: int = 2500
     proxy: tuple = (128, 2)                    # (width, depth)
     widths: tuple = (64, 128, 256, 512)
     depths: tuple = (2, 4, 8)
@@ -65,6 +66,8 @@ class Protocol:
     extend_by: int = 2
     max_extensions: int = 4
     max_shifts: int = 2
+    mup_seeds: tuple = (1,)                    # budget drop: muP runs these seeds only
+    baseline_transfer_seeds: tuple = (1,)      # budget drop: SP / muP transfer at the targets uses these seeds
 
 
 class Point(NamedTuple):
@@ -118,8 +121,16 @@ def _best(losses: dict[int, float]) -> int | None:
     return k if math.isfinite(losses[k]) else None
 
 
-def _mean(val, k) -> float:
-    return sum(val[(k, s)] for s in SEEDS) / len(SEEDS)
+def arm_seeds(p: Protocol, arm: str) -> tuple:
+    return p.mup_seeds if arm == "mup" else SEEDS
+
+
+def transfer_seeds(p: Protocol, arm: str) -> tuple:
+    return SEEDS if arm == "engine" else p.baseline_transfer_seeds
+
+
+def _mean(val, k, seeds) -> float:
+    return sum(val[(k, s)] for s in seeds) / len(seeds)
 
 
 def seed1_grid(val, centre: int, p: Protocol):
@@ -169,8 +180,8 @@ def centres(runs: Runs, p: Protocol, sweep: str, arm: str) -> dict[tuple, int | 
     return out
 
 
-def plan(val, centre: int, p: Protocol):
-    """(points the schedule still needs, the 3-seed points tuned so far) for one arm at one condition."""
+def plan(val, centre: int, p: Protocol, seeds: tuple = SEEDS):
+    """(points the schedule still needs, the multi-seed points tuned so far) for one arm at one condition."""
     lo, hi, missing = seed1_grid(val, centre, p)
     if missing:
         return missing, []
@@ -179,10 +190,10 @@ def plan(val, centre: int, p: Protocol):
         return [], []
     points = [best - 1, best, best + 1]
     while True:
-        missing = [(k, s) for k in points for s in SEEDS if (k, s) not in val]
+        missing = [(k, s) for k in points for s in seeds if (k, s) not in val]
         if missing:
             return missing, points
-        means = {k: _mean(val, k) for k in points}
+        means = {k: _mean(val, k, seeds) for k in points}
         top = _best(means)
         if top not in (points[0], points[-1]) or len(points) - 3 == p.max_shifts:
             return [], points
@@ -198,20 +209,20 @@ class Fit:
     seed_optima: list
 
 
-def fit_condition(val, centre: int | None, p: Protocol) -> Fit:
+def fit_condition(val, centre: int | None, p: Protocol, seeds: tuple = SEEDS) -> Fit:
     """The pre-registered optimum location of one arm at one condition."""
-    missing, points = plan(val, centre, p) if centre is not None else (True, [])
+    missing, points = plan(val, centre, p, seeds) if centre is not None else (True, [])
     if missing:
-        return Fit([], None, None, "incomplete", [None] * len(SEEDS))
-    means = {k: _mean(val, k) for k in points}
+        return Fit([], None, None, "incomplete", [None] * len(seeds))
+    means = {k: _mean(val, k, seeds) for k in points}
     best = _best(means) if points else None
     if best is None:
-        return Fit(points, None, None, "no finite loss", [None] * len(SEEDS))
+        return Fit(points, None, None, "no finite loss", [None] * len(seeds))
     if best in (points[0], points[-1]):
-        return Fit(points, best, None, "edge", [None] * len(SEEDS))
+        return Fit(points, best, None, "edge", [None] * len(seeds))
     trio = (best - 1, best, best + 1)
     xs = [k * LOG2_STEP for k in trio]
-    seed_optima = [seed_optimum(xs, [val[(k, s)] for k in trio]) for s in SEEDS]
+    seed_optima = [seed_optimum(xs, [val[(k, s)] for k in trio]) for s in seeds]
     optimum = vertex(xs, [means[k] for k in trio])
     why = None if optimum is not None else ("diverged neighbour" if any(math.isinf(means[k]) for k in trio) else "not convex")
     return Fit(points, best, optimum, why, seed_optima)
@@ -233,7 +244,7 @@ def _slope_range(axis, optima):
 def arm_stats(axis: list[float], fits: list[Fit]) -> dict:
     """Drift slope, range and per-seed slopes / ranges of one arm over a sweep (axis = log2 width or depth)."""
     slope, spread = _slope_range(axis, [f.optimum for f in fits])
-    per_seed = [_slope_range(axis, [f.seed_optima[i] for f in fits]) for i in range(len(SEEDS))]
+    per_seed = [_slope_range(axis, [f.seed_optima[i] for f in fits]) for i in range(len(fits[0].seed_optima))]
     return {
         "fits": fits,
         "determined": all(f.optimum is not None for f in fits),
@@ -301,7 +312,7 @@ def sweep_points(runs: Runs, p: Protocol, sweep: str) -> list[Point]:
     for cond in conditions(p, sweep):
         for arm in arms:
             if starts[arm][cond] is not None:
-                missing, _ = plan(losses(runs, arm, cond), starts[arm][cond], p)
+                missing, _ = plan(losses(runs, arm, cond), starts[arm][cond], p, arm_seeds(p, arm))
                 points += [Point(arm, *cond, k, s) for k, s in missing]
     return points
 
@@ -311,7 +322,7 @@ def sweep_fits(runs: Runs, p: Protocol, sweep: str) -> dict[str, list[Fit]]:
     out = {}
     for arm in ARMS[sweep]:
         starts = centres(runs, p, sweep, arm)
-        out[arm] = [fit_condition(losses(runs, arm, c), starts[c], p) for c in conds]
+        out[arm] = [fit_condition(losses(runs, arm, c), starts[c], p, arm_seeds(p, arm)) for c in conds]
     return out
 
 
@@ -325,7 +336,7 @@ def transfer_points(runs: Runs, p: Protocol, sweep: str) -> list[Point]:
     target = conditions(p, sweep)[-1]
     ks = transfer_indices(sweep_fits(runs, p, sweep))
     return [Point(arm, *target, k, s) for arm, k in ks.items() if k is not None
-            for s in SEEDS if (k, s) not in runs.get((arm, *target), {})]
+            for s in transfer_seeds(p, arm) if (k, s) not in runs.get((arm, *target), {})]
 
 
 # ---------------------------------------------------------------- models and data
@@ -394,14 +405,19 @@ def image_data(p: Protocol, root) -> Data:
         return x, torch.tensor(np.concatenate([b[b"labels"] for b in batches]), dtype=torch.long)
     scale = lambda x: x.float() / 127.5 - 1
     x, y = load([f"data_batch_{i}" for i in range(1, 6)])
+    if p.val_images >= len(x):
+        raise ValueError(f"val_images {p.val_images} leaves no training images of {len(x)}")
     order = torch.as_tensor(np.random.default_rng(SPLIT_SEED).permutation(len(x)))
     train, val = order[:-p.val_images], order[-p.val_images:]
     test_x, test_y = load(["test_batch"])
+    if p.test_images > len(test_x):
+        raise ValueError(f"test_images {p.test_images} exceeds the {len(test_x)} test images")
+    test = torch.as_tensor(np.random.default_rng(TEST_SEED).permutation(len(test_x))[:p.test_images])
 
     def batch(rng):
         idx = train[torch.as_tensor(rng.integers(0, len(train), p.vit_batch))]
         return scale(x[idx]), y[idx]
-    return Data(batch, _chunks(scale(x[val]), y[val]), _chunks(scale(test_x), test_y))
+    return Data(batch, _chunks(scale(x[val]), y[val]), _chunks(scale(test_x[test]), test_y[test]))
 
 
 @cache
@@ -637,13 +653,13 @@ def run_sweep(p: Protocol, model: str, sweep: str, out, workers: int = 4, source
 
 # ---------------------------------------------------------------- analysis
 
-def _three_seed(runs: Runs, arm: str, cond: tuple, k: int | None) -> dict | None:
-    """Test and val loss of the three seeds at one point; None if k is undetermined or a seed has not run."""
-    rs = [runs.get((arm, *cond), {}).get((k, s)) for s in SEEDS]
+def _test_at(runs: Runs, arm: str, cond: tuple, k: int | None, seeds: tuple) -> dict | None:
+    """Test loss of the given seeds at one point; None if k is undetermined or a seed has not run."""
+    rs = [runs.get((arm, *cond), {}).get((k, s)) for s in seeds]
     if k is None or None in rs:
         return None
     test = losses(runs, arm, cond, "test")
-    values = [test[(k, s)] for s in SEEDS]
+    values = [test[(k, s)] for s in seeds]
     return {"log2_lr": k * LOG2_STEP, "test": values, "mean": sum(values) / len(values),
             "range": max(values) - min(values)}
 
@@ -651,11 +667,11 @@ def _three_seed(runs: Runs, arm: str, cond: tuple, k: int | None) -> dict | None
 def transfer_summary(runs: Runs, p: Protocol, sweep: str, fits: dict[str, list[Fit]]) -> dict:
     target = conditions(p, sweep)[-1]
     ks = transfer_indices(fits)
-    out = {"target": list(target), "transfer": {arm: _three_seed(runs, arm, target, k) for arm, k in ks.items()}}
+    out = {"target": list(target), "transfer": {arm: _test_at(runs, arm, target, k, transfer_seeds(p, arm)) for arm, k in ks.items()}}
     if sweep == "L":
         out["transfer"]["mup"] = out["transfer"]["sp"]
     tuned_fit = fits["sp"][-1]
-    out["sp_tuned"] = _three_seed(runs, "sp", target, tuned_fit.best)
+    out["sp_tuned"] = _test_at(runs, "sp", target, tuned_fit.best, SEEDS)
     engine_run, tuned = out["transfer"]["engine"], out["sp_tuned"]
     out["claim"] = transfer_claim(engine_run["test"], tuned["test"]) if engine_run and tuned else None
     return out
@@ -767,7 +783,7 @@ def plot(out) -> list[Path]:
                 for col, cond in enumerate(conds):
                     val = losses(runs, arm, cond)
                     ks = sorted({k for k, _ in val})
-                    means = [np.mean([val[(k, s)] for s in SEEDS if (k, s) in val]) for k in ks]
+                    means = [np.mean([val[(k, s)] for s in arm_seeds(p, arm) if (k, s) in val]) for k in ks]
                     ax = loss_axes[row][col]
                     ax.plot([k * LOG2_STEP for k in ks], means, ms=4, **style)
                     ax.set_title(f"{model} {sweep}: d{cond[0]} L{cond[1]}", fontsize=9)
@@ -780,7 +796,7 @@ def plot(out) -> list[Path]:
                 by_cond = dict(zip(conditions(p, sweep), fits[arm]))
                 ordered = [by_cond[c] for c in conds]
                 opt_axes[row].plot(axis, [np.nan if f.optimum is None else f.optimum for f in ordered], ms=5, **style)
-                for i in range(len(SEEDS)):
+                for i in range(len(ordered[0].seed_optima)):
                     opt_axes[row].scatter(axis, [np.nan if f.seed_optima[i] is None else f.seed_optima[i] for f in ordered],
                                           s=8, color=COLORS[arm], alpha=0.35)
             opt_axes[row].set_xticks(axis)
