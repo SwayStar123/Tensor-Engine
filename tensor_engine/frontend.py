@@ -4102,17 +4102,18 @@ class _Builder:
                 roles = self.extent_roles(extent)
                 grown = self.sizes(n1, k) != (self.sizes(n1.args[0], k - new) if source is not None
                                               else (1,) * len(self.records))
-                if roles == {"batch"}:
+                erased = (f"{n1.name}: {t} of ids with a batch extent of 1 in the example: Dynamo erases size-1 "
+                          "extents, so an axis read as {} may be the batch; use an example with batch > 1")
+                if roles == {"batch"}:         # before `grown`: with batch 1 a batch axis does not grow, but FX still reads its role
                     axes.append(Axis("batch"))
                 elif not grown:
                     if roles == set() and source is not None and source.role == "pos" and self.unit_batch \
                             and set(self.sizes(n1, k)) == {1}:
-                        raise FrontendError(
-                            f"{n1.name}: {t} keeps a size-1 axis of ids at a literal extent, which with a batch "
-                            "extent of 1 in the example may be the batch (Dynamo erases size-1 extents); use an "
-                            "example with batch > 1")
+                        raise FrontendError(erased.format("a literal size-1 extent"))
                     axes.append(source or Axis("batch"))
                 elif roles == {"pos"}:
+                    if self.unit_batch:
+                        raise FrontendError(erased.format("a position extent"))
                     axes.append(source or Axis("pos"))
                 else:
                     reason = ("is not built from axis extents" if roles is None else
