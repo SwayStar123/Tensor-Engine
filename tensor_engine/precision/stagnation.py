@@ -1,10 +1,11 @@
 """Update stagnation: a weight stored in format F keeps its value when a step is below half its grid spacing.
 
-`stays` is the exact per-entry condition: since ulp(w)/|w| lies in (u, 2u], an entry surely stalls when |d| < u|w|/2
-and surely moves when |d| > u|w| (at |d| = u|w| a power of two keeps its even significand). `unchanged_fraction` sums
-`stays` over the format grid for Gaussian weights; `guaranteed_fraction` is the sure-stall part. `ratio` is the
-gauge-invariant exponent of the stored step RMS over the stored weight RMS; `stagnation` reports where a caller-chosen
-stalled fraction is reached, at caller-supplied base values and step law only.
+`stays` is the exact per-entry condition: an entry surely stalls when |d| < u|w|/2, and since ulp(w)/|w| lies in
+(u, 2u] for normal w, a normal entry surely moves when |d| > u|w| (`ROUND_NEAREST_STALL`; at |d| = u|w| a power of
+two keeps its even significand).
+`unchanged_fraction` sums `stays` over the format grid for Gaussian weights; `guaranteed_fraction` is the sure-stall
+part. `ratio` is the gauge-invariant exponent of the stored step RMS over the stored weight RMS; `stagnation` reports
+where a caller-chosen stalled fraction is reached, at caller-supplied base values and step law only.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from fractions import Fraction
 
 from ..assumptions import GAUSSIAN_ENTRIES, Choice, Stated
 from ..calculus import Optimizer
+from ..claims import ROUND_NEAREST_STALL
 from ..formats import FP32, Format
 from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
@@ -135,14 +137,16 @@ class Fix:
 
 
 def fixes(fmt: Format) -> tuple[Fix, ...]:
-    u = fmt.unit_roundoff
+    u, stall = fmt.unit_roundoff, ROUND_NEAREST_STALL.value("stall")
     return (
-        Fix("fp32 master weights", FP32.unit_roundoff / 2,
+        Fix("fp32 master weights", stall * FP32.unit_roundoff,
             "the step is applied to an fp32 copy and the format holds only a cast of it"),
-        Fix("Kahan-compensated update", u * u / 4,
+        # the sure-stall bound of c at the power of two h/2, h > u|w| the spacing at w
+        Fix("Kahan-compensated update", stall * u * (u / 2),
             f"KAHAN_BOUND; c is normal where it carries for |w| >= 4 min_normal / u = {float(4 * fmt.min_normal / u):.3g}"),
         Fix("stochastic rounding", None,
-            "E[SR(w + d)] = w + d, so no step stalls in expectation; each adds per-entry variance <= ulp(w)^2 / 4"),
+            "E[SR(w + d)] = w + d, so no step stalls in expectation; each adds per-entry variance <= u^2 |w + d|^2 "
+            "(STOCHASTIC_ROUNDING_VARIANCE)"),
     )
 
 
@@ -195,7 +199,7 @@ def stagnation(d: Derivation, optimizer: Optimizer, fmt: Format, law: StepLaw, l
         assumes = (GAUSSIAN_ENTRIES, INDEPENDENT_STEP, DOMINANT_PART, BASE_PHASE, KAHAN_BOUND)
         records.append(Stagnation(
             name, fmt, level, quantity, crossings(lambda: stall_ratio(fmt, weight_step[0], law, level)),
-            crossings(sure(fmt.unit_roundoff / 2)),
+            crossings(sure(ROUND_NEAREST_STALL.value("stall") * fmt.unit_roundoff)),
             {fix.name: crossings(sure(fix.bound)) for fix in fixes(fmt) if fix.bound is not None}, tuple(why),
             assumes + ((STEP_SCALE, *scheduled_assumes) if training is not None else ())))
     return records
