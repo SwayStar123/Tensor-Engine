@@ -916,7 +916,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   weighted run identity (`adam_batch_tanh_weighted`) and the expanded batch's trained averages in terms of the weighted
   distinct batch (`adam_batch_tanh_weighted_limit`; δh2 compared after dividing by the class weight).
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
-- [x] Relu batch Adam (`adam_batch_relu_*`): `adam_batch_relu_limit` keeps the no-atom hypothesis `NullTop`;
+- [ ] Relu batch Adam (`adam_batch_relu_*`), partial (disjoint supports only): `adam_batch_relu_limit` keeps the no-atom hypothesis `NullTop`;
   `adam_batch_relu_null_top` discharges it for nonzero inputs with pairwise disjoint supports (a proof device, forces
   B ≤ d; witness `adam_batch_relu_witness`, one-hot), giving `adam_batch_relu_limit_disjoint` and the network law.
   Not covered: `NullTop` for overlapping, repeated or cancelling batches (the device fails; counter-direction

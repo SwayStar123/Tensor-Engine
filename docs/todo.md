@@ -141,12 +141,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,
-     batch (any inputs, cancelling classes included), NormAdam (ε_norm ≥ 0) and attention (every S, d, T, Lipschitz
+     batch (any inputs, cancelling classes included), NormAdam (ε_norm > 0; ε_norm = 0 needs act bounded away from 0
+     on a half-line, `norm_mlp_adam_eps0_limit`) and attention (every S, d, T, Lipschitz
      loss, row averages; `attention_adam_limit`, `attention_adam_avg_limit`);
    - Muon limits need no pivot or input condition either (frozen route; act, act', ℓ' Lipschitz, act' bounded,
      ε0 > 0 or τ*_w > 0), batch and B = 1, trained averages included. ε0 = 0 without τ*_w > 0 is settled negatively
      (one-step witness, act = id, squared loss): no limit (`muon_eps0_degenerate_no_limit`,
-     `muon_tau_alternative_needed`) and the limit program does not determine the executed limit
+     network law `muon_eps0_network_law`, `muon_tau_alternative_needed`) and the limit program does not determine the executed limit
      (`muon_eps0_degenerate_undetermined`). τ*_w > 0 is sufficient, not necessary (ℓ' ≡ 0 converges);
    - Adam ε → 0: ε > 0 is needed at a degenerate limit gradient (`adam_eps0_degenerate_no_limit`, network law
      `adam_eps0_network_law`: tanh, squared loss, T = 1; no limit at ε = 0 though every ε > 0 gives 0). Open: the ε = 0
@@ -161,17 +162,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      only (`batch_relu_kinks_ok`, `batch_relu_mlp_t_steps_fresh`, `batch_relu_network_law_fresh`). At T = 1 it holds
      iff every input is nonzero, no freshness (`batch_relu_kinks_ok_one_step`, `_one_step` limits and network law); a
      zero input with T ≥ 1 breaks the syntactic hypothesis only. Freshness is witnessed for B = 1 at every T and for
-     B = 2 at T = 1 (`batch_relu_fresh_witness`). Open: a B ≥ 2, T ≥ 2 witness (needs the pivot of a step's second
-     example and the transposed pivots of the last step), and a freshness-free statement for T ≥ 2 (cancelling
-     histories, e.g. a repeated input with conflicting labels, fail freshness);
+     B ≥ 2 only at T = 1, where it is not needed (`batch_relu_fresh_witness`). Open: a B ≥ 2, T ≥ 2 witness (needs
+     the pivot of a step's second example and the transposed pivots of the last step), and a freshness-free statement
+     for T ≥ 2 (cancelling histories, e.g. a repeated input with conflicting labels, fail freshness);
    - Adam + ReLU: the instance act' = step(var 0) of the act-generic limits (MLP, batch, NormAdam; frozen piecewise
      route, no pivots; act unbounded, act' any bounded Lipschitz piecewise expression without atoms, `KinkFree`).
      Done: one input (`adam_relu_t_steps_limit_momentum`); batch Adam under pairwise disjoint nonzero input supports,
      a proof device (`adam_batch_relu_limit_disjoint`, `NullTop` by relu pivots, one-hot witness) and other batches
      conditional on `NullTop` (`adam_batch_relu_limit`); NormAdam with a trained gain for ε_norm ≥ 0
-     (`norm_mlp_adam_relu_*`); network laws. Open: `NullTop` for overlapping supports (`null_h1_overlap`: the device
-     fails, counter-direction x_b = (1, 1), w ∝ (1, −1)), the h2 FwdFresh port, T = 1 for any inputs (missing
-     `null_h2_one`);
+     (`norm_mlp_adam_relu_*`); network laws. Open: `NullTop` for overlapping supports (no atom of h1*_(r,b) at 0 when
+     inputs share a coordinate: the disjointness device fails, counter-direction x_b = (1, 1), w ∝ (1, −1)), the h2
+     FwdFresh port, and no atom of h2*_(t,b) at 0 after one step for any nonzero inputs (an Adam lemma analogous to
+     the private SGD `null_h2_one` of `BatchLimit/ReluOneStep.lean`, absent for Adam);
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
    - **Parked 2026-10-22:** TailUI (degree ≥ 2 tests) for Adam's h2_t. Done: δh2_t and every non-h2 quantity at every
      degree under `Reg` (`adam_net_avg_all_degrees`, network law `adam_net_avg_all_degrees_network_law`), h2_t (t ≥ 1)

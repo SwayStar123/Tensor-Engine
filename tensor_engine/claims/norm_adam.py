@@ -383,7 +383,7 @@ RELU_HYP_L = ("c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → Pr
                "c.η ≠ 0 → c.γ ≠ 0 → 0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ → c.β₂ < 1 → 0 < c.εAdam →")
 _RELU_DEVICES = ("The no-atom hypothesis is a sufficient proof device, not a claim that the limit fails without it. "
                  "ℓ' never 0 (excluding the squared loss), η ≠ 0 and 0 ≤ β₁ are used only to prove it; γ ≠ 0 is "
-                 "necessary for it (γ = 0 makes x1_0 ≡ 0 and h2*_0 ≡ 0, an atom at 0). ")
+                 "used by it (γ = 0 makes x1_0 ≡ 0 and h2*_0 ≡ 0, an atom at 0; not formalized). ")
 
 NORM_MLP_ADAM_RELU_NULL_TOP = Claim(
     name="norm_mlp_adam_relu_null_top",

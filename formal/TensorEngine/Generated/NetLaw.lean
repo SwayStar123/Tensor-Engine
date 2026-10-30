@@ -425,6 +425,15 @@ def muon_mlp_t_steps_network_law_identity : Prop :=
   (Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧
     Programs.GenX.Lip Programs.GenX.dlogistic ∧ (∃ B : ℝ, ∀ x, |1 - Real.tanh x ^ 2| ≤ B))
 
+/-- The witness of `muon_eps0_degenerate_no_limit` (T = 1, μ = 0, act = id, act' = 1, η = 0, ℓ' = id, x0 = (1, 0), any ks, λ ≠ 0) under the iid NETWORK law (`netLawD 2`; initial U, W, v iid N(0, 1), executed `Muon.muRun`): at ε0 = 0 the executed output after one step has no limit in probability, and for every ε0 > 0 it tends to 0. Proof: `muon_eps0_degenerate_no_limit`'s argument (the output is odd under v ↦ −v, `netLawD_flipV`, and moves by |λ| s_ks along sign f_0) carried out directly under `netLawD 2`; `muon_eps0_degenerate_no_limit` is the same statement on the program's arrays (`matsLaw`), related by `cvP_matsLaw_iff_netLawD`.
+    Used by: `muon_eps0_degenerate_no_limit` for the network's own iid-Gaussian initialization: the hypothesis `0 < ε0 ∨ τ*_w > 0` of `muon_mlp_t_steps_network_law` cannot be removed there either. -/
+def muon_eps0_network_law_identity : Prop :=
+  ∀ (ks : ℕ) (lam : ℝ), lam ≠ 0 →
+    (∀ c : ℝ, ¬ ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤ |Programs.GenX.netOut id (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) id 0 lam 0 θ 1).2.1 (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) id 0 lam 0 θ 1).1 (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) id 0 lam 0 θ 1).2.2.1 ![1, 0] - c|})
+        Filter.atTop (nhds 0)) ∧
+    (∀ ε0 : ℝ, 0 < ε0 → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤
+        |Programs.GenX.netOut id (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) id 0 lam ε0 θ 1).2.1 (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) id 0 lam ε0 θ 1).1 (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) id 0 lam ε0 θ 1).2.2.1 ![1, 0] - 0|}) Filter.atTop (nhds 0))
+
 /-- The output conclusion of `netsor_relu_mlp_t_steps` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`), trained on x0 = (1, 0) by t ≤ T executed μP SGD steps with act = relu and act' = relu' = 1[· > 0] (`sgdRun`). Same hypotheses (ℓ' Lipschitz and never 0, e.g. the logistic loss; η ≠ 0). Then the output converges in probability to the limit moment f*_t (relu' is measurable, not continuous, which is all the transfer needs).
     Used by: the output limit of `netsor_relu_mlp_t_steps` for the network's own iid-Gaussian initialization. -/
 def netsor_relu_mlp_t_steps_network_law_identity : Prop :=

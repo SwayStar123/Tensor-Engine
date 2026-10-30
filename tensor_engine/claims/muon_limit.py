@@ -340,7 +340,8 @@ MUON_EPS0_DEGENERATE_NO_LIMIT = Claim(
                "odd under v ↦ −v (which preserves the iid law), so a limit would be 0 (`CvP.eq_zero_of_odd`). (3): the "
                "limit exists (`muon_out_limit_netLaw`) and is 0 by the same oddness. τ*_w > 0 is sufficient "
                "(`muon_frozen_limit`) and cannot be dropped at ε0 = 0. Not claimed: that τ*_w = 0 forces "
-               "non-convergence (with ℓ' ≡ 0 the update is 0 and the limit exists)."),
+               "non-convergence (with ℓ' ≡ 0 the update is 0 and the limit exists). The network-law form is "
+               "`muon_eps0_network_law`."),
     terms=(),
     lean_identity="""
 ∀ (ks : ℕ) (lam : ℝ), lam ≠ 0 →

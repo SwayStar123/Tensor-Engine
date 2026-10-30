@@ -644,6 +644,33 @@ MUON_MLP_T_STEPS_NETWORK_LAW = Claim(
 """,
 )
 
+def _eps0_out(eps0: str) -> str:
+    """The executed output after one step in the witness of `muon_eps0_degenerate_no_limit`, from the network weights θ."""
+    run = f"(Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) id 0 lam {eps0} θ 1)"
+    return f"Programs.GenX.netOut id {run}.2.1 {run}.1 {run}.2.2.1 ![1, 0]"
+
+
+MUON_EPS0_NETWORK_LAW = Claim(
+    name="muon_eps0_network_law",
+    used_by=("`muon_eps0_degenerate_no_limit` for the network's own iid-Gaussian initialization: the hypothesis "
+             "`0 < ε0 ∨ τ*_w > 0` of `muon_mlp_t_steps_network_law` cannot be removed there either"),
+    statement=("The witness of `muon_eps0_degenerate_no_limit` (T = 1, μ = 0, act = id, act' = 1, η = 0, ℓ' = id, x0 = "
+               "(1, 0), any ks, λ ≠ 0) under the iid NETWORK law (`netLawD 2`; initial U, W, v iid N(0, 1), executed "
+               "`Muon.muRun`): at ε0 = 0 the executed output after one step has no limit in probability, and for every "
+               "ε0 > 0 it tends to 0. Proof: `muon_eps0_degenerate_no_limit`'s argument (the output is odd under "
+               "v ↦ −v, `netLawD_flipV`, and moves by |λ| s_ks along sign f_0) carried out directly under `netLawD 2`; "
+               "`muon_eps0_degenerate_no_limit` is the same statement on the program's arrays (`matsLaw`), related by "
+               "`cvP_matsLaw_iff_netLawD`."),
+    terms=(),
+    lean_identity=f"""
+∀ (ks : ℕ) (lam : ℝ), lam ≠ 0 →
+  (∀ c : ℝ, ¬ ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |{_eps0_out("0")} - c|}})
+      Filter.atTop (nhds 0)) ∧
+  (∀ ε0 : ℝ, 0 < ε0 → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤
+      |{_eps0_out("ε0")} - 0|}}) Filter.atTop (nhds 0))
+""",
+)
+
 _RRUN = f"(Programs.GenX.sgdRun Ops.relu {_NS}.heav dl η θ t)"
 _RTH = ("(Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) "
         f"(Programs.GenX.tPhi Ops.relu {_NS}.heav dl η T) (Programs.GenX.tPsi Ops.relu {_NS}.heav dl η T) "
@@ -739,6 +766,7 @@ CLAIMS: tuple[Claim, ...] = (
     ADAM_BATCH_RELU_NETWORK_LAW,
     MUON_BATCH_NETWORK_LAW,
     MUON_MLP_T_STEPS_NETWORK_LAW,
+    MUON_EPS0_NETWORK_LAW,
     NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
     ATTENTION_ADAM_NETWORK_LAW,
 )

@@ -18,6 +18,7 @@ R^d with the batch-mean logistic loss (1/B) sum_b log(1 + exp(-y_b f(x_b))) by t
 from __future__ import annotations
 
 import math
+import sys
 from functools import partial
 
 import numpy as np
@@ -432,7 +433,6 @@ def _w_pivots(seed):
 
 
 def _set_batch(monkeypatch, xs, ys):
-    import sys
     mod = sys.modules[__name__]
     for name, value in (("B", len(xs)), ("DIM", len(xs[0])), ("OM", len(xs[0]) + 1), ("XS", xs), ("YS", ys)):
         monkeypatch.setattr(mod, name, value)
@@ -581,13 +581,24 @@ def test_signed_batch_trains_like_the_weighted_distinct_batch():
         assert torch.allclose(zero[4], -0.5 * v, rtol=0, atol=1e-12)
 
 
+def _relu_fns(lib):
+    relu = torch.relu if lib is torch else (lambda v: np.maximum(v, 0))
+    return relu, (lambda v: (v > 0) * 1.0), (lambda b, f: -YS[b] / (1.0 + math.exp(YS[b] * f)))
+
+
 def test_relu_batch_outputs_concentrate(monkeypatch):
     """`adam_batch_relu_limit_disjoint` / `adam_batch_relu_witness` on the shipped optimizer: relu, the one-hot batch
     x_b = e_b with labels (1, -1) (the witness' inputs and loss), the outputs f_(T,b) after T shipped Adam steps
-    concentrate as the width grows (the limit is deterministic): their spread across seeds falls with the width at
-    the slope of `check_concentration` (null: spread independent of the width; control: a hidden coordinate h1_(T,0),
-    whose spread is width independent), and the mean output has moved (the run is not trivial)."""
+    (a) concentrate as the width grows: their spread across seeds falls at the slope of `check_concentration` (null:
+    spread independent of the width; control: a hidden coordinate h1_(T,0), whose spread is width independent), and
+    (b) approach the Monte Carlo limit of the frozen ideal program, the NETSOR+ limit row map of `_limit_m` with
+    act' = 1[. > 0] (the root mean square error over seeds falls with the width like n^(-1/2), plus the limit's Monte
+    Carlo error; the limit has moved from f_0)."""
     _set_batch(monkeypatch, ((1.0, 0.0), (0.0, 1.0)), (1.0, -1.0))
+    monkeypatch.setattr(sys.modules[__name__], "_fns", _relu_fns)
+    lim = _limit_m(_prog(), samples=5000, seed=0)[3]
+    f_lim = np.array([lim[_o(T * B + b)] for b in range(B)])
+    assert np.all(np.abs(f_lim) > 0.1), f_lim
     cache = {}
 
     def run(n, seed):
@@ -598,6 +609,11 @@ def test_relu_batch_outputs_concentrate(monkeypatch):
             cache[n, seed] = (np.array(fs[T]), float(h1s[T][0][0]))
         return cache[n, seed]
 
-    widths = (128, 512, 2048)
-    check_concentration(lambda n, s: run(n, s)[0], widths, 16, lambda n, s: run(n, s)[1])
-    assert np.all(np.abs(np.mean([run(2048, s)[0] for s in range(16)], axis=0)) > 0.05)
+    widths, seeds = (128, 512, 2048), 16
+    check_concentration(lambda n, s: run(n, s)[0], widths, seeds, lambda n, s: run(n, s)[1])
+    errs = np.array([np.sqrt(np.mean([(run(n, s)[0] - f_lim) ** 2 for s in range(seeds)], axis=0)) for n in widths])
+    assert np.all(errs[-1] < errs[0]), errs
+    slope = np.polyfit(np.log(widths), np.log(np.sqrt(np.mean(errs ** 2, axis=1))), 1)[0]
+    assert -0.9 < slope < -0.3, (errs, slope)
+    # n^(-1/2) from the smallest width, with a factor 2 for the seed noise of the RMS estimates
+    assert np.all(errs[-1] < 2 * errs[0] * np.sqrt(widths[0] / widths[-1])), (errs, f_lim)

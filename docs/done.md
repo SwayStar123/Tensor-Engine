@@ -1,7 +1,7 @@
 # Done
 - **Task 32: Tensor Programs part 2 (2026-10-30).** Batch ReLU SGD: `KinksOK` discharged under nonzero inputs and
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`batch_relu_kinks_ok_one_step`), with limits, trained
-  averages and network laws for both (`_fresh`, `_one_step`) and witnesses (`batch_relu_fresh_witness`). Adam: every
+  averages and network laws for both (`_fresh`, `_one_step`) and witnesses (`batch_relu_fresh_witness`: B = 1 at every T, B ≥ 2 at T = 1 only). Adam: every
   degree under `Reg` except h2_t, which needs the transposed pivots (`adam_net_avg_all_degrees`, network law). ε = 0
   at a degenerate limit gradient: Muon and Adam have no limit (`muon_eps0_degenerate_no_limit`,
   `adam_eps0_degenerate_no_limit`), Muon's limit is not a function of the limit program
@@ -679,7 +679,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   joint-law lower bound recorded in `docs/todo.md`.
 
 ## Maintenance
-- Adam repeated batches: proved exact coordinatewise deduplication and the mixed-time degree-one empirical-average limit for all five trained quantities (`adam_batch_dedup_quantities`, `adam_batch_tanh_repeated_avg`).
+- Adam repeated batches: proved exact coordinatewise deduplication and the mixed-time degree-one empirical-average limit for all five trained quantities (`adam_batch_dedup_quantities`, `adam_batch_tanh_weighted_limit`).
 
 - **P0.7.4 depth-assumption provenance (2026-10-13).** Derivations state the depth-coherence policy only when an op
   reads a growing depth sum; fixed-depth graphs no longer overstate that dependency.

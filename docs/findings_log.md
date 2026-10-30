@@ -11,7 +11,7 @@ at 0), proved for the single-input MLP, for NormAdam with a trained gain at ever
 0) and for batches with nonzero inputs of pairwise disjoint supports (`adam_batch_relu_null_top`). Disjointness is a
 proof device: with overlapping supports the same-coordinate separation fails (counter-direction x_b = (1, 1),
 w ∝ (1, −1)), and `NullTop` there is open, as is what the limit does at an atom (zero input). Shipped-optimizer checks:
-the relu outputs concentrate like n^(-1/2) across seeds for the one-hot batch and for NormAdam.
+the relu outputs fall with the width across seeds and approach the frozen-program Monte Carlo limit for the one-hot batch and for NormAdam.
 
 ## 2026-10-30 — A zero input breaks batch ReLU's syntactic KinksOK; at one step it is the only obstruction
 

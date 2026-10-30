@@ -180,13 +180,13 @@ def _logistic(f):
     return torch.nn.functional.softplus(-f)
 
 
-def _train_shipped(g0, v0, w0, T, act=torch.tanh, loss=_logistic, eps0=EPS0):
+def _train_shipped(g0, v0, w0, T, act=torch.tanh, loss=_logistic, eps0=EPS0, mu=MU, eta=ETA):
     """T steps of the shipped EngineOptimizer: Muon on W (lr λ√n, eps ε0/√n, Nesterov μ), SGD on U, v (lr η n)."""
     n = g0.shape[0]
     U, v, W = (x.clone().requires_grad_(True) for x in (g0, v0, w0))
     opt = EngineOptimizer([
-        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=MU),
-        dict(params=[U, v], lr=ETA * n, direction="sgd", betas=(0.0, 0.0))])
+        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=mu),
+        dict(params=[U, v], lr=eta * n, direction="sgd", betas=(0.0, 0.0))])
     outs, dh2 = [], None
     for t in range(T + 1):
         h2 = torch_ops.linear(act(U), W, 1, 1, factor=1 / math.sqrt(n))
@@ -374,17 +374,19 @@ def test_tau_condition_is_needed_at_eps0_zero():
     """Why `muon_mlp_t_steps_limit` asks ε0 > 0 or τ*_w > 0: with the squared loss and target 0, f*_0 = 0, so the
     gradient vanishes in the limit (τ*_0 = 0). At ε0 = 0 Muon normalises it anyway: W moves by Θ(1) along the sign of
     f_0, so f_1 keeps a random sign across seeds and |f_1| does not shrink with n. At ε0 > 0 the update vanishes as
-    n → ∞, slowly (Newton-Schulz amplifies small singular values up to a^ks ≈ 485 before ε0 wins), so a large ε0 = 30
-    shows the concentration at these widths."""
+    n → ∞, slowly (Newton-Schulz amplifies small singular values up to a^ks ≈ 485 before ε0 wins), so a large ε0 = 300
+    is a proxy for that slow n → ∞ limit at these widths. The setting is the proved witness of
+    `muon_eps0_degenerate_no_limit`: μ = 0, act = id, η = 0 (U and v frozen), x0 = (1, 0)."""
     rms = {}
     for width in (256, 1024):
         gen = torch.Generator().manual_seed(2024)
         nets = [_run_muon(1, width, gen, keep=True) for _ in range(6)]
-        for e in (0.0, 30.0):
-            f1 = np.array([_train_shipped(g[0], g[1], w, 1, loss=lambda f: 0.5 * f ** 2, eps0=e)[0][1]
+        for e in (0.0, 300.0):
+            f1 = np.array([_train_shipped(g[0], g[1], w, 1, act=lambda x: x, loss=lambda f: 0.5 * f ** 2, eps0=e,
+                                          mu=0.0, eta=0.0)[0][1]
                            for g, _, w in nets])
             rms[width, e] = float(np.sqrt(np.mean(f1 ** 2)))
             if e == 0.0:
                 assert np.abs(f1).min() > 0.1 and f1.min() < 0 < f1.max(), (width, f1)
     assert rms[1024, 0.0] > 0.9 * rms[256, 0.0], rms                    # does not concentrate
-    assert rms[1024, 30.0] < 0.7 * rms[256, 30.0] and rms[1024, 30.0] < 0.4 * rms[1024, 0.0], rms
+    assert rms[1024, 300.0] < rms[256, 300.0] and rms[1024, 300.0] < 0.1 * rms[1024, 0.0], rms

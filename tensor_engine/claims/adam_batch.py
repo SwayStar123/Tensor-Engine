@@ -209,13 +209,11 @@ ADAM_BATCH_PW_LIMIT = Claim(
                "of e at 0 (what the limit does there is not proved here); what is proved for relu is "
                "`adam_batch_relu_limit` (`NullTop` as a hypothesis) and `adam_batch_relu_limit_disjoint` (`NullTop` "
                "discharged for nonzero inputs with disjoint supports). " + _CONCL + "Proved against the FROZEN ideal "
-               "program (inputs reading the limit moments, `GenX.phiFrozen`), which is moment-free and with act' = e "
-               "has piecewise nonlinearities whose kinks are the kinks of e along h1*_(r,b), h2*_(r,b) "
-               "(`AdamBatch.kinksBelow_top`), so its rows obey the LLN for piecewise row functionals with no pivot "
-               "hypothesis (`NonSmooth.frozen_rows_lln_pw`); act' of a close pre-activation is close through each "
-               "unit step of e (`NonSmooth.rowClose_expr`), and the output event is an average of a product of two "
-               "unbounded close factors (`GenX.RowsLLN.avg_mul_close`) (proof sketch: `Proofs/AdamBatch/Limit.lean`). "
-               + _TAIL),
+               "program (inputs reading the limit moments, `GenX.phiFrozen`), which is moment-free: its rows obey the "
+               "LLN for piecewise row functionals with no pivot hypothesis (`NonSmooth.frozen_rows_lln_pw`, kinks "
+               "`AdamBatch.kinksBelow_top`), act' of a close pre-activation is close through each unit step of e "
+               "(`NonSmooth.rowClose_expr`), and the output is an average of a product of two close factors "
+               "(`GenX.RowsLLN.avg_mul_close`) (`Proofs/AdamBatch/Limit.lean`). " + _TAIL),
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), §RegA c →
@@ -235,10 +233,8 @@ ADAM_BATCH_LIMIT = Claim(
                "(`AdamBatch.RegA`). act need not be bounded (e.g. act' bounded and Lipschitz, as for SiLU or GELU). "
                "NO pivot, rank or input condition: repeated, dependent, zero and antipodal inputs and classes whose "
                "signed labels cancel (zero limit pivots, `adam_batch_cancel_pivot_zero`) are all covered. The instance "
-               "of `adam_batch_pw_limit` with the step-free expression e = `fnE act' (var 0)`, which has no kink. "
-               + _CONCL + "Proved against the FROZEN ideal program (inputs reading the limit moments, "
-               "`GenX.phiFrozen`), which is moment-free and so needs no rank hypothesis (proof sketch: "
-               "`Proofs/AdamBatch/Limit.lean`). " + _TAIL),
+               "of `adam_batch_pw_limit` with the step-free expression e = `fnE act' (var 0)`, which has no kink; "
+               "conclusion, proof and scope as there. From iid N(0, 1) weights: `adam_batch_network_law`."),
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §RegA c → (∃ B, ∀ x, |c.dact x| ≤ B) → Programs.GenX.Lip c.dact →""") + _LIMIT + "\n",
@@ -261,17 +257,13 @@ ADAM_BATCH_RELU_LIMIT = Claim(
              "keeps the no-atom condition `NullTop` as a hypothesis: for the batches (repeated, overlapping, "
              "cancelling) outside `adam_batch_relu_limit_disjoint` it is conditional on `NullTop`, open there"),
     statement=(_RELU_NET + " Hypotheses: ℓ'_b Lipschitz (b < B), 0 < β₂ < 1, ε > 0, `NullTop`. No condition on η, β₁, "
-               "the inputs or the labels. " + _CONCL + _TAIL),
+               "the inputs or the labels. Conclusion and scope as `adam_batch_pw_limit`. From iid N(0, 1) weights: "
+               "`adam_batch_relu_network_law`."),
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →
   (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε → §NullTop c T →""") + _LIMIT + "\n",
 )
-
-_TAIL_RELU = ("ε → 0 (pure sign) is excluded (ε > 0 makes Adam's update Lipschitz in the gradient history). Not "
-              "covered: test functions of degree > 1; the first-layer weights U_t themselves are not among the "
-              "selectable quantities (their products with the inputs h1_(t,b) are). From iid N(0, 1) weights: "
-              "`adam_batch_relu_network_law`.")
 
 _RELU_DISJ = ("Hypotheses: act = relu, act' = relu' = `NonSmooth.heav`, ℓ'_b Lipschitz and never 0 (b < B), η ≠ 0, "
               "0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, every input nonzero (x_b ≠ 0, b < B) and the inputs have pairwise "
@@ -298,9 +290,11 @@ ADAM_BATCH_RELU_LIMIT_DISJOINT = Claim(
     name="adam_batch_relu_limit_disjoint",
     used_by=("executed batch Adam on relu MLPs under the engine's μP rules has a finite, width-independent limit "
              "equal to the frozen ideal program's (Tensor Programs IVb) for nonzero inputs with disjoint supports "
-             "(validation: tests/test_claims_adam_batch.py)"),
-    statement=(_RELU_NET + " " + _RELU_DISJ + " " + _CONCL + "Proof: "
-               "`adam_batch_relu_null_top` and `adam_batch_relu_limit`. " + _TAIL_RELU),
+             "(validation: tests/test_claims_adam_batch.py checks that the executed outputs concentrate and approach "
+             "the frozen program's Monte Carlo limit)"),
+    statement=(_RELU_NET + " " + _RELU_DISJ + " Conclusion and scope as `adam_batch_pw_limit`; proof: "
+               "`adam_batch_relu_null_top` and `adam_batch_relu_limit`. From iid N(0, 1) weights: "
+               "`adam_batch_relu_network_law`."),
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), """) + RELU_HYP + _LIMIT + "\n",
@@ -453,15 +447,14 @@ ADAM_BATCH_SEP_PIVOTS = Claim(
 ADAM_BATCH_TANH_DEPENDENT = Claim(
     name="adam_batch_tanh_dependent",
     used_by=("the pivot structure of the moment-reading ideal program for tanh: nonzero limit pivots for every batch of "
-             "nonzero inputs pairwise distinct up to sign, with no rank condition (B > d allowed); the input condition "
-             "is necessary"),
+             "nonzero inputs pairwise distinct up to sign, with no rank condition (B > d allowed)"),
     statement=("Configuration c = (B > 0, tanh, 1 − tanh², ℓ'_b = y_b · dlogistic(y_b ·) with labels y_b ≠ 0, inputs x_b, "
                "η, β₁, β₂, ε) with η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0 (`AdamBatch.tanhCfg`), and inputs that are nonzero "
                "with x_a ≠ x_b and x_a ≠ −x_b for a ≠ b < B (`SignDistinct`; any rank: linearly dependent inputs and "
                "B > d are allowed): every limit pivot of the forward and transposed uses is nonzero "
-               "(`adam_batch_sep_pivots` with `ridgeSep_tanh`). The input condition is necessary: a "
-               "zero input has act(h1) = 0, and x_a = ±x_b gives act(h1_a) = ±act(h1_b) exactly at every width and step "
-               "(tanh is odd), so a forward pivot is 0. It contains the nonsingular-Gram and the diagonal tanh batches "
+               "(`adam_batch_sep_pivots` with `ridgeSep_tanh`). The condition cannot be dropped by this "
+               "argument (not proved here): a zero input has act(h1) = 0, and x_a = ±x_b gives act(h1_a) = ±act(h1_b) "
+               "exactly at every width and step (tanh is odd), so a forward pivot is 0. It contains the nonsingular-Gram and the diagonal tanh batches "
                "(`signDistinct_of_gram`, `DiagInputs.signDistinct`). Non-vacuity (second conjunct): x_b = (b + 1) ∈ ℝ¹ "
                "satisfies the input condition for every B (B > d = 1 on the whole ray), and its Gram matrix is singular "
                "at B = 2."),

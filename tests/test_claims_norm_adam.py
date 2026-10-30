@@ -243,12 +243,22 @@ def test_norm_adam_t_steps_limit():
     assert np.all(np.abs(mean - frozen) > bound), (mean, frozen, bound)   # and so is the frozen-gain one
 
 
-def test_relu_outputs_concentrate():
+def _relu_fns(lib=torch):
+    relu = torch.relu if lib is torch else (lambda v: np.maximum(v, 0))
+    return relu, (lambda v: (v > 0) * 1.0), (lambda f: -1.0 / (1.0 + math.exp(f)))
+
+
+def test_relu_outputs_concentrate(monkeypatch):
     """`norm_mlp_adam_relu_limit` on the shipped optimizer: relu with the RMS norm (eps inside the root, ε_norm = EPS_N) and
-    the trained gain, x0 = (1, 0), logistic loss: the output f_T after T shipped Adam steps concentrates as the width
-    grows (the limit is deterministic): its spread across seeds falls with the width at the slope of
-    `check_concentration` (null: spread independent of the width; control: a hidden coordinate h1_T, whose spread
-    is width independent), and the mean output has moved from f_0 ~ 0."""
+    the trained gain, x0 = (1, 0), logistic loss: the output f_T after T shipped Adam steps
+    (a) concentrates as the width grows: its spread across seeds falls at the slope of `check_concentration` (null:
+    spread independent of the width; control: a hidden coordinate h1_T, whose spread is width independent), and
+    (b) approaches the Monte Carlo limit of the ideal program (`_limit_m` with act' = 1[. > 0]): the root mean square
+    error over seeds falls with the width like n^(-1/2), plus the limit's Monte Carlo error; the limit has moved
+    from f_0 ~ 0."""
+    monkeypatch.setitem(globals(), "_fns", _relu_fns)
+    lim, _ = mc_limit(_prog, lambda k: idx(*k), [("o", T)], 4, 4000)
+    assert abs(lim[0]) > 0.1, lim
     cache = {}
 
     def run(n, seed):
@@ -260,6 +270,11 @@ def test_relu_outputs_concentrate():
             cache[n, seed] = (last["f"], float(last["h1"][0]))
         return cache[n, seed]
 
-    widths = (128, 512, 2048)
-    check_concentration(lambda n, s: run(n, s)[0], widths, 16, lambda n, s: run(n, s)[1])
-    assert abs(np.mean([run(2048, s)[0] for s in range(16)])) > 0.05
+    widths, seeds = (128, 512, 2048), 16
+    check_concentration(lambda n, s: run(n, s)[0], widths, seeds, lambda n, s: run(n, s)[1])
+    errs = [np.sqrt(np.mean([(run(n, s)[0] - lim[0]) ** 2 for s in range(seeds)])) for n in widths]
+    assert errs[-1] < errs[0], errs
+    slope = np.polyfit(np.log(widths), np.log(errs), 1)[0]
+    assert -0.9 < slope < -0.3, (errs, slope)
+    # n^(-1/2) from the smallest width, with a factor 2 for the seed noise of the RMS estimates
+    assert np.all(errs[-1] < 2 * errs[0] * np.sqrt(widths[0] / widths[-1])), (errs, lim)

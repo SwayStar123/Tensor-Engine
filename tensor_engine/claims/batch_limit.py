@@ -290,16 +290,15 @@ BATCH_RELU_TRAINED_AVERAGES = Claim(
 _FRESH = ("FwdFresh and BwdFresh (`BatchLimit.Cfg`, ReluFresh.lean) are conditions on the limit Cholesky factor "
           "`cholL` (its diagonal: the pivots of `NonDegenerateG`): every sub-step s ≥ P has a fresh forward direction, "
           "every sign set of the previous step a fresh backward coordinate (η ≠ 0). Not claimed necessary.")
-_HX = ("hX: if T ≥ 1, every input x_b, b < B + E, has a nonzero entry (for an evaluation input this is a layout "
-       "artefact: its step nodes enter h1_s with coefficient 0)")
+_HX_BODY = ("every input x_b, b < B + E, has a nonzero entry (for an evaluation input a layout artefact: its step "
+            "nodes enter h1_s with coefficient 0)")
+_HX = "hX: if T ≥ 1, " + _HX_BODY
 _REF = "hX, FwdFresh and BwdFresh as defined in `batch_relu_kinks_ok`"
+FRESH_COVER = ("Freshness is witnessed for B = 1 at every T, for B ≥ 2 only at T = 1 (where it is not needed); B ≥ 2 "
+               "with T ≥ 2 is open (`batch_relu_fresh_witness`).")
 _COVER = ("No `NonDegenerateG` is assumed; freshness, a pivot-like condition on the limit Cholesky factor, replaces "
           "it. T ≥ 2 histories in which a step cancels (e.g. a repeated input with conflicting labels) fail freshness "
-          "and stay open; T = 1 is covered completely by the `_one_step` claims. Freshness is witnessed for B = 1 at "
-          "every T and for B ≥ 2 only at T = 1, where it is not needed; B ≥ 2 with T ≥ 2 is open "
-          "(`batch_relu_fresh_witness`).")
-FRESH_COVER = ("Freshness is witnessed for B = 1 at every T, for B ≥ 2 only at T = 1 (where it is not needed); B ≥ 2 "
-           "with T ≥ 2 is open (`batch_relu_fresh_witness`).")
+          "and stay open; T = 1 is covered completely by the `_one_step` claims. " + FRESH_COVER)
 _FRESH_HYPS = f"""c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
   (0 < c.T → ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) → c.FwdFresh → c.BwdFresh →"""
 _KO = f"{_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K"
@@ -355,8 +354,7 @@ BATCH_RELU_TRAINED_AVERAGES_FRESH = Claim(
 
 _ONE_HYPS = f"""c.T = 1 → c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
   (∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) →"""
-_HX1 = ("hX: every input x_b, b < B + E, has a nonzero entry (for an evaluation input a layout artefact: its step nodes "
-        "enter h1_s with coefficient 0)")
+_HX1 = "hX: " + _HX_BODY
 
 BATCH_RELU_KINKS_OK_ONE_STEP = Claim(
     name="batch_relu_kinks_ok_one_step",
