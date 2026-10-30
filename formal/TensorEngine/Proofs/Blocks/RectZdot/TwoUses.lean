@@ -436,7 +436,8 @@ lemma pr2_bChol22 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) : bChol P2 4 b 2 2 = 1
   unfold bChol at h21 ⊢
   rw [cholRec_diag, Fin.sum_univ_two, Fin.val_zero, Fin.val_one,
     if_neg (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)), if_pos (pr2_cls_12 dI), h21, pr2_bGram22 dI b hb]
-  simp
+  have : 1 + prc b * prc b - (0 + prc b ^ 2) = 1 := by ring
+  rw [this, Real.sqrt_one]
 
 end Two
 
