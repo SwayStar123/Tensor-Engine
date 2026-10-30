@@ -998,10 +998,11 @@ COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay")
 
 @pytest.mark.parametrize("normalize", [True, False])
 def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
-    """probs = softmax(router(x)) over the experts feeds the route (Mixtral renormalises the selected k, Qwen3-MoE does
-    not): renormalised, the softmax's 1/N cancels and every parameter's coefficients are the sigmoid router's under
-    Adam, Muon and SGD (the router keeps its routed support through the softmax, `FeatureSoftmax.local_along`); read
-    raw, the routed output and every expert's gradient carry it."""
+    """probs = softmax(router(x)) over the experts feeds the route (Mixtral renormalises the selected k; Qwen3-MoE
+    does not at transformers' default norm_topk_prob=False): renormalised, the softmax's 1/N cancels and every
+    parameter's coefficients are the sigmoid router's under Adam, Muon and SGD (the router keeps its routed support
+    through the softmax, `FeatureSoftmax.local_along`); read raw, the routed output and every expert's gradient carry
+    it."""
     t = _trace("softmax", normalize)
     softmax = next(op for op in t.graph.ops if op.kind == "feature_softmax")
     route_op = next(op for op in t.graph.ops if op.kind == "route")

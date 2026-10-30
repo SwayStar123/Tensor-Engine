@@ -16,10 +16,11 @@ route's theory and also concerns the sigmoid router (`route.MOE_EXPECTED`, delta
 ## 2026-10-30 — A raw top-k of softmax router weights carries an order-statistic factor
 
 `feature_softmax` reads each of N weights as ~1/N. Renormalised over the k selected (Mixtral) the 1/N cancels and the
-derived coefficients equal the sigmoid router's. Read raw (Qwen3-MoE), the selected weights carry e^{sigma E max_N} at
-logit RMS sigma, below any power of N: at sigma = 1.0, N = 4..16, the routed output measures -0.52 (256 positions, 3
-seeds) for the engine's -1, matching fixed-seed draws of the top-2 weights (-0.49), and the experts' gradients shift
-alike (W_down -0.97 for -1.5). Open items are in `docs/todo.md` (frontend reach).
+derived coefficients equal the sigmoid router's. Read raw (Qwen3-MoE with transformers' default norm_topk_prob=False, as
+the corpus traces it), the selected weights carry e^{sigma E max_N} at logit RMS sigma, below any power of N: at sigma =
+1.0, N = 4..16, the routed output measures -0.52 (256 positions, 3 seeds) for the engine's -1, matching fixed-seed draws
+of the top-2 weights (-0.49), and the experts' gradients shift alike (W_down -0.97 for -1.5). Open items are in
+`docs/todo.md` (frontend reach).
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 

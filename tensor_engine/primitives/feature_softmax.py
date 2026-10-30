@@ -3,8 +3,9 @@ router probabilities over N experts, which a `route` then selects from).
 
 Theory: a softmax over n slots (claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE, the claims of `pool`'s
 weights), read with n = N: each weight is ~1/N under spread logits (`SPREAD_MEMBERS`), and the weights' change from a
-logit change and the logits' gradient are dp = p (ds - <p, ds>): v - N. N may grow along any scaling axis but the
-width (a dim growing with it is refused: not validated). Unlike `softmax` (attention weights over the implicit key
+logit change and the logits' gradient are dp = p (ds - <p, ds>): v - N. N may grow along any scaling axis on which
+the dims its logits are computed from stay fixed (validated along the experts); growing with them is refused (not
+validated: `joint_growth`). Unlike `softmax` (attention weights over the implicit key
 positions), the normalised entries are a tensor dim, so the op mixes that dim's coordinates and keeps the positions.
 """
 from __future__ import annotations
@@ -20,6 +21,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from .base import Primitive
+from .softmax import mean_sum_p2, softmax_draws
 
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
@@ -53,9 +55,11 @@ class FeatureSoftmax(Primitive):
         layout = x.physical_layout
         if layout is not None and layout[-1] != over:
             raise ValueError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
-        if over.size.get("width"):
-            raise ValueError(f"feature_softmax {name}: a softmax over {over}, which grows with the width, is not "
-                             "validated (its weights' change and Tensor Programs limit depart from the rules)")
+        joint = joint_growth(x, over)
+        if joint:
+            raise ValueError(f"feature_softmax {name}: a softmax over {over}, which grows along {joint[0]} with "
+                             f"{joint[1]} its logits are computed from, is not validated (its weights' change and "
+                             "Tensor Programs limit depart from the rules)")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over)
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -111,7 +115,7 @@ class FeatureSoftmax(Primitive):
 
     def predict(self, op, xs, ctx):
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
-        same = member_overlap(n, round(x, 3), 1.0)
+        same = mean_sum_p2(n, round(x, 3))
         return math.sqrt(same / n), member_overlap(n, round(x, 3), round(rho, 3)) / same
 
     def limit(self, op, model, xs, layer, name):
@@ -159,16 +163,28 @@ WEIGHTS_CHANGE = (
     "law for its orthogonalised step's logit change over the members")
 
 
+def joint_growth(x: Tensor, over: Dim) -> tuple[str, Dim] | None:
+    """(an axis, a dim) along which ``over`` grows together with a dim the logits ``x`` are computed from (its other
+    dims, its producer's inputs'): N growing with the width it is read from (validated: N growing alone)."""
+    sources = [d for d in x.dims[:-1]] + ([d for t in x.producer.inputs for d in t.dims] if x.producer else [])
+    for axis, power in over.size.powers:
+        for d in sources:
+            if power > 0 and d.size.get(axis) > 0:
+                return axis, d
+    return None
+
+
 @lru_cache(maxsize=None)
 def member_overlap(n: int, logit_rms: float, rho: float, samples: int = 20000) -> float:
     """E sum_e p_e p'_e for the softmax weights p, p' of two rows of n i.i.d. Gaussian logits of RMS ``logit_rms``,
-    correlated ``rho`` entry by entry (fixed-seed quadrature; rho = 1: E sum p^2)."""
+    correlated ``rho`` entry by entry (fixed-seed quadrature on `softmax.softmax_draws`)."""
     if n == 1:
         return 1.0
     if logit_rms < 1e-6:
         return 1.0 / n
-    rng = np.random.default_rng(0)
-    s = rng.standard_normal((samples, n)) * logit_rms
-    t = rho * s + np.sqrt(max(1.0 - rho * rho, 0.0)) * rng.standard_normal((samples, n)) * logit_rms
-    p, q = (np.exp(a - a.max(axis=1, keepdims=True)) for a in (s, t))
-    return float(((p / p.sum(axis=1, keepdims=True)) * (q / q.sum(axis=1, keepdims=True))).sum(axis=1).mean())
+    p = softmax_draws(n, logit_rms, samples)
+    # the second row's logits rho s + sqrt(1 - rho^2) z: log p is s up to a per-row constant, which a softmax ignores
+    z = np.random.default_rng(1).standard_normal(p.shape) * logit_rms
+    t = rho * np.log(p) + np.sqrt(max(1.0 - rho * rho, 0.0)) * z
+    q = np.exp(t - t.max(axis=1, keepdims=True))
+    return float((p * q / q.sum(axis=1, keepdims=True)).sum(axis=1).mean())
