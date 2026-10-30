@@ -472,6 +472,8 @@ def test_traced_convolution_bounds_hold():
 # the ops whose own rule is unbounded at their executed operands, by corpus model: the reasons they give
 UNBOUNDED = {
     "conformance:route": {"route routed: no finite bound: the top-k selection jumps where the biased scores tie"},
+    "conformance:feature_softmax": {"route routed: no finite bound: the top-k selection jumps where the biased scores "
+                                    "tie"},
     "conformance:keymask": {"keymask far: no finite bound: the top-k selection jumps where the selector's scores tie"},
     "position_reductions": {"position_reduce total: no bound derived: a sum's constant is its reduced position count, "
                             "which the certificate's context does not carry"},
