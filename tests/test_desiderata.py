@@ -829,9 +829,9 @@ def test_relaxed_maximum_has_a_verified_union_membership_witness(monkeypatch):
     def relaxed(*args, **kwargs):
         result = original(*args, **kwargs)
         certificates = solve._solve_certificates.get()
-        if certificates is not None:          # a search node's steering LP is uncertified (`desiderata.split`)
-            certificates[-1].point[1] = F(-1)     # feasible relaxation, outside the union
-            assert verify_certificate(certificates[-1]) == []
+        assert certificates is not None
+        certificates[-1].point[1] = F(-1)     # feasible relaxation, outside the union
+        assert verify_certificate(certificates[-1]) == []
         if len(args) > 5:
             args[5][:] = [1.0, -1.0]
         return result

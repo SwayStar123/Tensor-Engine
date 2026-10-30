@@ -58,14 +58,15 @@ def test_averaged_value_change_keeps_the_values_common_part():
     assert d.lazy() == {}
 
 
-def test_attention_sequence_exponents_hold_on_the_shipped_path():
-    """GraphModel + EngineOptimizer under the beta = 1/2 coefficients: W_v / W_o init and the attention output follow the
-    derived seq powers (finite-size slack 0.1); the attention average of W_v's own change, relative to the change, falls
-    between the aligned reading (flat) and the beta reading (seq^-1/4), apart from the CLT null (keys' signs made
-    independent); W_v's and W_o's own sign updates act as the sign law predicts at the data's measured P_eff
-    (tested-use ratio flat in seq). The one-step Delta attn / attn is not asserted: the graph declares P_eff fixed
-    along seq while the data's grows like seq^0.42, so W_v's own change falls (-0.19) where the derivation keeps it
-    flat (findings_log)."""
+def test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_path():
+    """GraphModel + EngineOptimizer under the beta = 1/2 coefficients: W_v / W_o init, the attention output and the
+    tested-use ratio of W_v's and W_o's own sign updates (at the data's measured P_eff) follow the derived seq powers
+    (finite-size slack 0.1 / 0.05). The attention average of W_v's own change, relative to the change, must keep more
+    than the CLT reading allows: its slope exceeds the keys-sign-shuffled null's by 0.1 (the null, measured about
+    -0.3, is the finite-size CLT value) and stays above -0.2, so seq^-1/2 fails it. This does not confirm the derived
+    seq^-1/4 (measured about -0.11 +- 0.02; the gap is open, todo item 1: the data's P_eff grows with seq). Delta
+    attn / attn only has the weak bound > -0.3 (excludes seq^-1/2); the derivation keeps it flat while the
+    measurement is about -0.16 (the same open gap, so neither value is asserted)."""
     from experiments.attn_seq_nonlazy import slope, stats
     seqs = [16, 256]
     previous = torch.get_default_dtype()
@@ -74,11 +75,14 @@ def test_attention_sequence_exponents_hold_on_the_shipped_path():
         runs = [[stats(s, seed, 1, 1e-3, 0.5) for seed in range(2)] for s in seqs]
     finally:
         torch.set_default_dtype(previous)
+
+    def fit(key):
+        return slope(seqs, [[r[key] for r in rs] for rs in runs])[0]
+
     want = {"W_v init std": (0, 0.1), "W_o init std": (1 / 4, 0.1), "rms attn": (-1 / 4, 0.1),
             "tested W_v": (0, 0.05), "tested W_o": (0, 0.05)}
     for key, (exponent, slack) in want.items():
-        got, _ = slope(seqs, [[r[key] for r in rs] for rs in runs])
-        assert got == pytest.approx(exponent, abs=slack), key
-    kept, _ = slope(seqs, [[r["P own W_v / own"] for r in rs] for rs in runs])
-    null, _ = slope(seqs, [[r["P own W_v null / own"] for r in rs] for rs in runs])
-    assert -1 / 4 - 0.05 < kept < -0.05 and kept - null > 0.1, (kept, null)
+        assert fit(key) == pytest.approx(exponent, abs=slack), key
+    kept, null = fit("P own W_v / own"), fit("P own W_v null / own")
+    assert kept > -0.2 and kept - null > 0.1, (kept, null)
+    assert fit("d attn / attn") > -0.3

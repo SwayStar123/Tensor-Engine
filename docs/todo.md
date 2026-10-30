@@ -18,26 +18,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-14, 2026-10-28 to
    2026-10-30). Open:
-   - Init transport (proved at fixed n; width-uniform up to n^o(1) for n ≥ n_0(ε_b) and small ε): an expectation
-     bound on G^c at stream ε > 0 (needs fourth moments); ε of order one; tie the Lean moving-frame model to the
-     shipped block (equivariance tested, not proved; R at antipodes; random h_0; stream ε > 0).
-   - Trained transport at fixed n, uniformly in L: a signed bound on the flips changed by the rotation coupling
-     (O(c x_j m) per block), or robust transport over Adam's step box; decoupling and norm-based routes fail. A Θ(1)
-     linear response at Θ(1) lr also needs a second-order bound or the non-cancellation assumptions. Measured only:
-     B_2/B_1 < 1 below lr ≈ .31 / .23 / .18 at steps 2 / 3 / 4 (n = 64, L = 16); open r > 4, more steps, L = 256,
-     n > 128 (series), n > 256 (insertions).
-   - Attention transport (measured flat in L, 3 seeds): n = 32 from L = 64 to 256, T > 4, batches, more than two steps.
+   - Init transport: an expectation bound on G^c at stream ε > 0; ε of order one; tie the Lean moving-frame model to
+     the shipped block (a nontrivial instance, equivariance, antipodes, random h_0, stream ε > 0).
+   - Trained transport at fixed n, uniformly in L: a signed bound on the flips the rotation coupling changes, or robust
+     transport over Adam's step box; also a second-order bound for a Θ(1) response at Θ(1) lr.
+   - Attention transport: n = 32 at large L, longer T, batches, more steps. Rule vs measurement: the sequence rule
+     gives attn seq^-1/4, measured −0.13 (P_eff declared fixed along seq, the data's grows); a P_eff that grows with
+     the data is open.
    - The external skew-orthogonal Adam theorem: unverified, missing the parameter-to-block estimate (16).
-   - α = ½ drift: a closed form for j_x; the n = 128 r0 offset (−.0017 ± .0006); the 1/n offset b beyond its RMS terms
-     (projections, overlaps, a +0.24 ± 0.035 n-unit gradient term in the active units); a non-heuristic width limit
-     for a sign step.
-   - Jointly infeasible desiderata (decided 2026-10-29; follow-up after PR #37, which keeps its behaviour): no
-     automatic largest-subset enforcement. Default: report every maximal attainable subset (each corner with its
-     coefficients, the desideratum it drops and its scaling consequence), surfaced by `lint()` as one conflict finding.
-     Opt-in: an explicit user priority order passed to `parameterize`, enforced with the existing exact lexicographic
-     stages and recorded in `Derivation.stated`. Stability at init is never droppable.
-     At α = ½ the engine does not report the score trade-off as a named conflict; the maximal-subset report above
-     covers it.
+   - α = ½ drift: j_x in closed form; the n = 128 r0 offset; the 1/n offset beyond its RMS terms; a non-heuristic
+     width limit for a sign step.
+   - Jointly infeasible desiderata (decided 2026-10-29; follow-up after PR #37): `lint()` reports every maximal
+     attainable subset as one conflict finding; opt-in user priority order recorded in `Derivation.stated`; stability
+     at init never droppable.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
