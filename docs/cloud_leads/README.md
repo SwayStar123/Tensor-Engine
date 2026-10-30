@@ -17,7 +17,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
 | 23 | JUPITER pipeline submit-ready (dry run, requeue, robustness); start now |
 | 24 | more optimizers in the calculus (Adafactor, LAMB/LARS, Muon variants, AdEMAMix, Adam-mini, MARS); start now |
-| 25 | close the open coefficient certificates (todo item 3); start now |
+| 25 | PR open (branch `claude/intelligent-hypatia-iz0onw`): 105 of 121 coefficients certified; W_q / W_k open |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
