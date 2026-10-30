@@ -1,9 +1,11 @@
 """experiments/hf_transfer.py: analysis on known landscapes, the schedule, and a toy end-to-end run of the CLI path."""
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import math
 import pickle
+import types
 
 import numpy as np
 import pytest
@@ -92,7 +94,7 @@ def test_infinite_neighbour_is_undetermined():
 
 
 def test_seed_disagreement_shifts_the_three_seed_window_outward_twice():
-    land = lambda k, s: bowl(-9.0 if s == 1 else -7.5)(k, s)  # noqa: E731
+    land = lambda k, s: bowl(-9.0 if s == 1 else -7.5)(k, s)
     val, points = play(land)
     assert points == [-19, -18, -17, -16, -15]
     assert h.fit_condition(val, -18, P).optimum == pytest.approx(-8.0)
@@ -282,11 +284,8 @@ def test_engine_groups_come_from_traced_param_groups(model, monkeypatch):
 def test_engine_refuses_a_derivation_with_issues(model, monkeypatch):
     traced = h.engine(model, TOY)[0]
 
-    class Flagged:
-        issues = ["synthetic issue"]
-
     monkeypatch.setattr(h, "trace", lambda *args, **kwargs: traced)
-    monkeypatch.setattr(h, "derive", lambda graph: Flagged())
+    monkeypatch.setattr(h, "derive", lambda graph: types.SimpleNamespace(issues=["synthetic issue"]))
     with pytest.raises(RuntimeError, match="derivation issues"):
         h.engine.__wrapped__(model, TOY)
 
@@ -294,17 +293,16 @@ def test_engine_refuses_a_derivation_with_issues(model, monkeypatch):
 def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
     source = synthetic_source(model, tmp_path)
     out = tmp_path / "out"
-    for sweep in ("W", "L"):
-        h.run_sweep(TOY, model, sweep, out, workers=2, source=source)
-    files = sorted((out / "runs").glob("*.json"))
-    records = [json.loads(f.read_text()) for f in files]
+    h.run_sweep(TOY, model, "W", out, workers=2, source=source)
+    proxy_files = {f: f.stat().st_mtime_ns for f in (out / "runs").glob("*_w32_d2_*.json")}
+    h.run_sweep(TOY, model, "L", out, workers=2, source=source)
+    assert {f: f.stat().st_mtime_ns for f in proxy_files} == proxy_files    # the depth sweep reused the shared proxy
+    records = [json.loads(f.read_text()) for f in sorted((out / "runs").glob("*.json"))]
     for r in records:
         assert r["model"] == model and r["steps"] == TOY.steps
         assert r["diverged"] == (r["val"] is None) == (r["test"] is None)
         assert r["diverged"] or (math.isfinite(r["val"]) and math.isfinite(r["test"]))
         assert (r["clipped_fraction"] is None) == (r["arm"] == "engine")
-    proxy = [r for r in records if (r["width"], r["depth"]) == TOY.proxy]
-    assert len(proxy) == 3 * 3 * 3                             # W ran the shared proxy once; L reused it
 
     runs = h.load_runs(out, model)
     for sweep in ("W", "L"):
@@ -319,3 +317,40 @@ def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
     assert "Transfers along width" in h.format_summary(summary)
     assert "Rules" in (out / f"engine_{model}.txt").read_text()
     assert all(path.stat().st_size > 0 for path in h.plot(out))
+
+
+class InlinePool:
+    """Executor running jobs in this process, so a patched `train` reaches them."""
+
+    def submit(self, fn, *args):
+        future = concurrent.futures.Future()
+        future.set_result(fn(*args))
+        return future
+
+
+def synthetic_train(p, model, point, source):
+    """A noise-free landscape: SP's optimum drifts down with width, Engine's and muP's stay put."""
+    x0 = {"sp": -9 - 0.5 * math.log2(point.width / 128), "mup": -9.1, "engine": -9.0}[point.arm]
+    val = bowl(x0)(point.k, point.seed)
+    return {"model": model, "arm": point.arm, "width": point.width, "depth": point.depth,
+            "log2_lr": point.k * h.LOG2_STEP, "seed": point.seed, "steps": p.steps, "val": val, "test": val + 0.5,
+            "diverged": False, "clipped_fraction": None, "seconds": 0.0}
+
+
+def test_full_protocol_schedule_gate_and_transfer_on_a_synthetic_landscape(tmp_path, monkeypatch):
+    monkeypatch.setattr(h, "train", synthetic_train)
+    monkeypatch.setattr(h, "write_engine_report", lambda *args: None)
+    for sweep in ("W", "L"):
+        h.execute_sweep(InlinePool(), P, "llama", sweep, tmp_path)
+    runs = h.load_runs(tmp_path, "llama")
+    assert h.sweep_points(runs, P, "W") == [] and h.transfer_points(runs, P, "W") == []
+    summary = h.analyze_model(runs, P)
+    w = summary["W"]
+    assert w["arms"]["engine"]["slope"] == pytest.approx(0.0, abs=1e-9)
+    assert w["arms"]["sp"]["slope"] == pytest.approx(-0.5)
+    assert w["gate"]["verdict"] == "pass"
+    assert w["transfer"]["engine"]["log2_lr"] == -9.0 and w["transfer"]["sp"]["log2_lr"] == -9.0
+    assert w["sp_tuned"]["log2_lr"] == -10.0                   # tuned SP at d512 sits at its own optimum
+    assert w["claim"]["matches"] and w["claim"]["gap"] == pytest.approx(0.0)    # both sit at the loss minimum
+    assert w["transfer"]["sp"]["mean"] == pytest.approx(1.5 + 0.1)             # SP at the proxy lr: one octave off
+    assert summary["L"]["gate"]["verdict"] == "pass" and "sp_drift" not in summary["L"]["gate"]["checks"]

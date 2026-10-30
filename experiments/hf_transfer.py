@@ -18,10 +18,11 @@ import multiprocessing
 import os
 import pickle
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
-from typing import Callable, NamedTuple
+from typing import NamedTuple
 
 import numpy as np
 import torch
@@ -41,6 +42,7 @@ WARMUP, FLOOR = 0.02, 0.1                      # warmup fraction of steps; cosin
 LOG2_STEP = 0.5                                # grid spacing in log2 lr
 VAL_SEED, TEST_SEED, SPLIT_SEED = 1000, 1001, 2000
 EVAL_CHUNK = 128
+RULE_FIELDS = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 RANGE_MAX, SLOPE_MAX, MIN_SLOPE_POINTS = 0.75, 0.25, 3
 CIFAR_ROOT = "/workspace/data/cifar-10-batches-py"
 DEFAULT_SOURCE = {"llama": None, "vit": CIFAR_ROOT}
@@ -73,7 +75,7 @@ class Point(NamedTuple):
     seed: int
 
 
-Runs = dict  # (arm, width, depth) -> {(k, seed): run record}
+Runs = dict[tuple, dict]  # (arm, width, depth) -> {(k, seed): run record}
 
 
 # ---------------------------------------------------------------- conditions and schedule (pure)
@@ -281,7 +283,7 @@ def gate(sweep: str, arms: dict) -> dict:
 
 def transfer_claim(engine_test, sp_test) -> dict:
     """The protocol's claim rule on the 3-seed test losses: matches iff the gap of means is within the larger range."""
-    mean = lambda v: sum(v) / len(v)  # noqa: E731
+    mean = lambda v: sum(v) / len(v)
     gap = mean(engine_test) - mean(sp_test)
     tolerance = max(max(engine_test) - min(engine_test), max(sp_test) - min(sp_test))
     return {"gap": gap, "tolerance": tolerance, "matches": abs(gap) <= tolerance}
@@ -378,8 +380,8 @@ def _chunks(x, y) -> list:
 
 def text_data(p: Protocol, source) -> Data:
     parts = splits((("train", 0.9), ("val", 0.95), ("test", 1.0)), source)
-    pairs = lambda w: (w[:, :-1], w[:, 1:])  # noqa: E731
-    fixed = lambda name, seed: _chunks(*pairs(windows(  # noqa: E731
+    pairs = lambda w: (w[:, :-1], w[:, 1:])
+    fixed = lambda name, seed: _chunks(*pairs(windows(
         parts[name], p.eval_windows, p.seq, np.random.default_rng(seed), device="cpu")))
     return Data(lambda rng: pairs(windows(parts["train"], p.llama_batch, p.seq, rng, device="cpu")),
                 fixed("val", VAL_SEED), fixed("test", TEST_SEED))
@@ -387,10 +389,10 @@ def text_data(p: Protocol, source) -> Data:
 
 def image_data(p: Protocol, root) -> Data:
     def load(names):
-        batches = [pickle.load(open(Path(root) / name, "rb"), encoding="bytes") for name in names]
+        batches = [pickle.loads((Path(root) / name).read_bytes(), encoding="bytes") for name in names]
         x = torch.tensor(np.concatenate([b[b"data"] for b in batches])).view(-1, 3, IMAGE, IMAGE)
         return x, torch.tensor(np.concatenate([b[b"labels"] for b in batches]), dtype=torch.long)
-    scale = lambda x: x.float() / 127.5 - 1  # noqa: E731
+    scale = lambda x: x.float() / 127.5 - 1
     x, y = load([f"data_batch_{i}" for i in range(1, 6)])
     order = torch.as_tensor(np.random.default_rng(SPLIT_SEED).permutation(len(x)))
     train, val = order[:-p.val_images], order[-p.val_images:]
@@ -402,14 +404,14 @@ def image_data(p: Protocol, root) -> Data:
     return Data(batch, _chunks(scale(x[val]), y[val]), _chunks(scale(test_x), test_y))
 
 
-@lru_cache(maxsize=None)
+@cache
 def load_data(model: str, source, p: Protocol) -> Data:
     return (text_data if model == "llama" else image_data)(p, source)
 
 
 # ---------------------------------------------------------------- arms
 
-@lru_cache(maxsize=None)
+@cache
 def engine(model: str, p: Protocol):
     """Traced model, derivation and rules at the proxy width (bases d, 2d; depth base 1); refuses incomplete rules."""
     widths = (p.proxy[0], 2 * p.proxy[0])
@@ -423,14 +425,14 @@ def engine(model: str, p: Protocol):
     if derivation.issues:
         raise RuntimeError(f"engine derivation issues: {derivation.issues}")
     rules = parameterize(derivation, ADAM)
-    for name, rule in rules.items():
-        for field in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
-            if isinstance(getattr(rule, field), Undetermined):
-                raise RuntimeError(f"{name}: {field} is undetermined")
+    undetermined = [f"{name}.{field}" for name, rule in rules.items() for field in RULE_FIELDS
+                    if isinstance(getattr(rule, field), Undetermined)]
+    if undetermined:
+        raise RuntimeError(f"engine rules undetermined: {undetermined}")
     return traced, derivation, rules
 
 
-@lru_cache(maxsize=None)
+@cache
 def width_roles(model: str, depth: int, p: Protocol):
     """Parameter name -> (role, base shape) from the shapes of the proxy-width build and its double (never names).
 
@@ -612,20 +614,25 @@ def _drive(pool, runs: Runs, wanted: Callable[[], list], job: Callable, label: s
             print(f"[{label}] {point} val={record['val']} test={record['test']} ({record['seconds']:.0f}s)", flush=True)
 
 
-def run_sweep(p: Protocol, model: str, sweep: str, out, workers: int = 4, source=None) -> None:
-    """Execute one sweep's schedule, then the transfer points; run files already in `out` are reused."""
+def execute_sweep(pool, p: Protocol, model: str, sweep: str, out, source=None) -> None:
+    """Run one sweep's schedule, then the transfer points, on `pool`; run files already in `out` are reused."""
     out = Path(out)
     _check_protocol(out, p)
     write_engine_report(out, model, p)
     runs = load_runs(out, model)
-    job = lambda point: (p, model, source, str(out), point)  # noqa: E731
+    job = lambda point: (p, model, source, str(out), point)
+    _drive(pool, runs, lambda: sweep_points(runs, p, sweep), job, f"{model} {sweep}")
+    skipped = [arm for arm, k in transfer_indices(sweep_fits(runs, p, sweep)).items() if k is None]
+    if skipped:
+        print(f"proxy optimum undetermined for {skipped}: no transfer runs for them", flush=True)
+    _drive(pool, runs, lambda: transfer_points(runs, p, sweep), job, f"{model} {sweep} transfer")
+
+
+def run_sweep(p: Protocol, model: str, sweep: str, out, workers: int = 4, source=None) -> None:
+    """`execute_sweep` on a spawn pool of single-threaded workers."""
     context = multiprocessing.get_context("spawn")
     with concurrent.futures.ProcessPoolExecutor(workers, mp_context=context, initializer=_init_worker) as pool:
-        _drive(pool, runs, lambda: sweep_points(runs, p, sweep), job, f"{model} {sweep}")
-        skipped = [arm for arm, k in transfer_indices(sweep_fits(runs, p, sweep)).items() if k is None]
-        if skipped:
-            print(f"proxy optimum undetermined for {skipped}: no transfer runs for them", flush=True)
-        _drive(pool, runs, lambda: transfer_points(runs, p, sweep), job, f"{model} {sweep} transfer")
+        execute_sweep(pool, p, model, sweep, out, source)
 
 
 # ---------------------------------------------------------------- analysis
@@ -705,13 +712,15 @@ def format_summary(summary: dict) -> str:
     lines = []
     for model in (m for m in MODELS if m in summary):
         for sweep, s in summary[model].items():
+            order = sorted(range(len(s["conditions"])), key=lambda i: s["conditions"][i][AXIS[sweep]])
             lines += [f"\n### {model} {sweep} sweep (optimum log2 lr per condition)", "",
-                      "| arm | " + " | ".join(f"d{w} L{d}" for w, d in s["conditions"])
+                      "| arm | " + " | ".join(f"d{s['conditions'][i][0]} L{s['conditions'][i][1]}" for i in order)
                       + " | range | slope | seed slopes | seed ranges |",
                       "|---" * (len(s["conditions"]) + 5) + "|"]
             for arm, a in s["arms"].items():
-                cells = [_fmt(f["optimum"]) if f["optimum"] is not None else f"({f['why']})" for f in a["fits"]]
-                span = lambda v: f"{_fmt(min(v))} .. {_fmt(max(v))}" if v else "n/a"  # noqa: E731
+                cells = [_fmt(a["fits"][i]["optimum"]) if a["fits"][i]["optimum"] is not None
+                         else f"({a['fits'][i]['why']})" for i in order]
+                span = lambda v: f"{_fmt(min(v))} .. {_fmt(max(v))}" if v else "n/a"
                 lines.append(f"| {arm} | " + " | ".join(cells) + f" | {_fmt(a['range'])} | {_fmt(a['slope'])} | "
                              f"{span(a['seed_slopes'])} | {span(a['seed_ranges'])} |")
             g = s["gate"]
@@ -767,15 +776,15 @@ def plot(out) -> list[Path]:
                     finite = [m for m in means if np.isfinite(m)]
                     if finite:
                         ax.set_ylim(min(finite) * 0.98, min(max(finite), min(finite) * 1.5))
-                axis = [c[AXIS[sweep]] for c in conds]
+                axis = [math.log2(c[AXIS[sweep]]) for c in conds]
                 by_cond = dict(zip(conditions(p, sweep), fits[arm]))
                 ordered = [by_cond[c] for c in conds]
                 opt_axes[row].plot(axis, [np.nan if f.optimum is None else f.optimum for f in ordered], ms=5, **style)
                 for i in range(len(SEEDS)):
                     opt_axes[row].scatter(axis, [np.nan if f.seed_optima[i] is None else f.seed_optima[i] for f in ordered],
                                           s=8, color=COLORS[arm], alpha=0.35)
-            opt_axes[row].set_xscale("log", base=2)
-            opt_axes[row].set_xlabel("width" if sweep == "W" else "depth")
+            opt_axes[row].set_xticks(axis)
+            opt_axes[row].set_xlabel("log2 width" if sweep == "W" else "log2 depth")
             opt_axes[row].set_ylabel("optimum log2 lr")
             for col in range(len(conds), columns):
                 loss_axes[row][col].set_visible(False)
@@ -793,14 +802,15 @@ def plot(out) -> list[Path]:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="command", required=True)
-    run = sub.add_parser("run")
+    commands = {name: sub.add_parser(name) for name in ("run", "analyze", "plot")}
+    for command in commands.values():
+        command.add_argument("--out", default="results/hf_transfer")
+    run = commands["run"]
     run.add_argument("--model", choices=MODELS, required=True)
     run.add_argument("--sweep", choices=sorted(ARMS), required=True)
     run.add_argument("--workers", type=int, default=4)
     run.add_argument("--steps", type=int, default=Protocol.steps)
     run.add_argument("--data", default=None, help="TinyStories shard (llama) or CIFAR-10 batches folder (vit)")
-    for name in ("run", "analyze", "plot"):
-        sub.choices[name].add_argument("--out", default="results/hf_transfer")
     args = ap.parse_args(argv)
     if args.command == "run":
         run_sweep(Protocol(steps=args.steps), args.model, args.sweep, args.out, args.workers,
