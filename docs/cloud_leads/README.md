@@ -11,7 +11,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 19 | done (#43) |
 | 8 | start now (`lint()` is on master) |
 | 12, 13 | done; landing in 26 |
-| 14–17 | in progress |
+| 14 | done (#37); landing in train 5 |
+| 15–17 | in progress |
 | 18 | in progress (remove the lr-free research) |
 | 20 | test suite speed and memory; start now |
 | 21 | done; landing in 26 |

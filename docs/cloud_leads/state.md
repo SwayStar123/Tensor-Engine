@@ -26,7 +26,7 @@ For each, the execution golden was checked on the Windows reference machine (tra
 | #39 | 13 | Adam feature learning, gain lr (Lean) | train 4 |
 | #42 | 21 | open rule findings (P2.13–15) | train 4 |
 | #45 | 24 | more optimizers in the calculus | train 4 |
-| #37 | 14 | normalised-stream leftovers | task still running; train 5 |
+| #37 | 14 | normalised-stream leftovers | task done; independent review, then train 5 |
 | #40 | 15 | Newton–Schulz linear branch, Muon spectrum | task still running; train 5 |
 | #41 | 16 | precision theory | task still running; train 5 |
 | #44 | 17 | pathwise precision effects | task still running; after #41 (its format module) |
