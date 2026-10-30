@@ -18,8 +18,10 @@ cd "$repo"    # the sbatch paths below are relative to the repository root
 if [[ $variant == medium ]]; then
     summary=$RELEASE_ROOT/collect/2/summary.md
     [[ -f $summary ]] || { echo "Stage 3 requires $summary" >&2; exit 1; }
-    if awk '/^\| 2\./ { seen=1; if ($0 !~ /\*\*PASS\*\*/) bad=1 } END { exit (seen && !bad) ? 1 : 0 }' "$summary"; then
-        echo "Stage 3 requires every Stage 2 gate to PASS" >&2
+    accepted=0
+    [[ -f $RELEASE_ROOT/ACCEPT_2.4 ]] && accepted=1    # the user reviewed a 2.4 FLAG
+    if awk -v accepted=$accepted '/^\| 2\./ { seen=1; if ($0 !~ /\*\*PASS\*\*/ && !(accepted && $0 ~ /^\| 2\.4 / && $0 ~ /\*\*FLAG\*\*/)) bad=1 } END { exit (seen && !bad) ? 1 : 0 }' "$summary"; then
+        echo "Stage 3 requires every Stage 2 gate to PASS (a 2.4 FLAG: review it, then touch $RELEASE_ROOT/ACCEPT_2.4)" >&2
         exit 1
     fi
     [[ -f $RELEASE_ROOT/GO_MEDIUM ]] || { echo "Stage 3 requires explicit approval: touch $RELEASE_ROOT/GO_MEDIUM" >&2; exit 1; }

@@ -212,7 +212,8 @@ def test_proxy_lr_reads_p_in_the_mup_gauge_and_the_unit_global_grid_in_the_unit_
     before = {arch: sweep.proxy_lr(sweep._results(tmp_path / "runs"), arch) for arch in ("llama", "deepseek")}
     xglobal = sweep.generate("small", "X", "xglobal", tmp_path / "runs")
     lowest = {arch: min(c["log2_lr"] for c in xglobal if c["arch"] == arch) for arch in before}
-    for config in xglobal:    # each curve's best (below P's best loss 0) is its lowest point, which duplicates a P point
+    assert {c["gauge"] for c in xglobal} == {"unit"}
+    for config in xglobal:    # each curve's best is its lowest point, which differs from P's best
         path = tmp_path / "runs" / config["name"]
         path.mkdir(parents=True)
         (path / "final.json").write_text(json.dumps({**config, "config": config, "finished": True, "val_loss": config["log2_lr"] - lowest[config["arch"]] - 1}))

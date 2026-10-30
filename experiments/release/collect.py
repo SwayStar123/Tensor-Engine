@@ -341,7 +341,13 @@ def _stage2(runs, root):
     if all(len(arms["engine"]) == len(arms["tuned sp"]) == 3 for arms in targets.values()):
         passed = all(analyze.within_seed_noise(arms["engine"], arms["tuned sp"], one_sided=True) for arms in targets.values())
         transfer = "PASS" if passed else "FAIL"
-    beta = "PASS" if all(arms["engine"] and arms["beta control"] for arms in targets.values()) else "MISSING"
+    beta, beta_detail = "MISSING", ""
+    if all(len(arms["engine"]) == 3 and arms["beta control"] for arms in targets.values()):
+        gaps = {arch: analyze.beta_control_gap(arms["engine"], arms["beta control"]) for arch, arms in targets.items()}
+        beta = "FLAG" if any(flagged for _, _, flagged in gaps.values()) else "PASS"
+        beta_detail = ": " + "; ".join(
+            f"{arch} control - engine {gap:+.4g} (engine range {spread:.4g})" for arch, (gap, spread, _) in gaps.items()
+        )
     parity_rows = [row for row in runs if row.get("stage") == "parity"]
     reference = root / "gpt2_reference.json"
     parity, parity_detail = "MISSING", ""
@@ -361,8 +367,8 @@ def _stage2(runs, root):
         for arm in ("sp", "engine"):
             required.extend(("D", arch, arm, factor) for factor in (0.25, 1.0, 4.0))
         required.append(("T", arch, "sp", None))
+        required.append(("X-global", arch, "unit", None))    # the μP gauge's global grid is P
         for gauge in ("mup", "unit"):
-            required.append(("X-global", arch, gauge, None))
             required.extend(("X-role", arch, gauge, role) for role in ("in", "hidden", "write", "out", "vector"))
     required.extend(("X-retuned", "deepseek", gauge, None) for gauge in ("mup", "unit"))
 
@@ -395,7 +401,11 @@ def _stage2(runs, root):
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),
         ("2.3 transfer", "Engine within larger three-seed range", transfer),
-        ("2.4 beta control", "control gap reported", beta),
+        (
+            "2.4 beta control",
+            "control better than the engine by more than its seed range is flagged to the user before MEDIUM" + beta_detail,
+            beta,
+        ),
         ("2.5 stability", "finite neighbour seeds and interior minima", stability),
     ]
 

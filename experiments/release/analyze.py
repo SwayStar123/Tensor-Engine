@@ -153,6 +153,13 @@ def within_seed_noise(losses, reference, one_sided):
     return math.isfinite(gap) and abs(gap) <= spread
 
 
+def beta_control_gap(engine, control):
+    """Control minus the engine's 3-seed mean, the engine's seed range, and whether the control is better by more than it."""
+    gap = sum(control) / len(control) - sum(engine) / len(engine)
+    spread = max(engine) - min(engine)
+    return gap, spread, gap == -math.inf or (math.isfinite(gap) and -gap > spread)
+
+
 def claim_verdict(engine, sp):
     return {
         "gap": float(np.mean(engine) - np.mean(sp)),

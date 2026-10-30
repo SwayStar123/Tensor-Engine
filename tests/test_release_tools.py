@@ -853,6 +853,30 @@ def test_gate_2_3_compares_engine_with_tuned_sps_best_point_seeds(tmp_path):
     assert _gate_status("2", tmp_path, "2.3") == "PASS"
 
 
+def test_gate_2_4_flags_a_control_better_than_the_engine_by_more_than_its_seed_range(tmp_path):
+    _stage2_fixture(tmp_path)
+    for seed, loss in zip((1, 2, 3), (1.0, 1.01, 1.02)):
+        _rewrite_target(tmp_path, "engine", seed, test_loss=loss)    # mean 1.01, range 0.02
+    _rewrite_target(tmp_path, "beta control", 1, test_loss=0.995)    # better by 0.015: within the range
+    assert _gate_status("2", tmp_path, "2.4") == "PASS"
+    _rewrite_target(tmp_path, "beta control", 1, test_loss=0.985)    # better by 0.025
+    assert _gate_status("2", tmp_path, "2.4") == "FLAG"
+    detail = (collect.collect("2", tmp_path) / "summary.md").read_text()
+    assert "llama control - engine -0.025 (engine range 0.02)" in detail
+    _rewrite_target(tmp_path, "beta control", 1, test_loss=2.0)    # a worse control is never flagged
+    assert _gate_status("2", tmp_path, "2.4") == "PASS"
+    _rewrite_target(tmp_path, "engine", 3, **DIVERGED)    # an engine seed that diverged: any finite control is better
+    _rewrite_target(tmp_path, "beta control", 1, test_loss=2.0)
+    assert _gate_status("2", tmp_path, "2.4") == "FLAG"
+
+
+def test_beta_control_gap_with_infinite_losses():
+    inf = math.inf
+    assert analyze.beta_control_gap([1.0, 1.0, inf], [5.0])[2]
+    assert not analyze.beta_control_gap([1.0, 1.1, 1.2], [inf])[2]
+    assert not analyze.beta_control_gap([inf, inf, inf], [inf])[2]
+
+
 def test_gate_2_3_counts_a_diverged_seed_as_infinite(tmp_path):
     _stage2_fixture(tmp_path)
     for seed in (1, 2, 3):
@@ -932,6 +956,28 @@ def _synthetic_small_run(root, engine_drift=0.0):
     _save_generated(
         root, sweep.generate("small", "XT", "xtarget", root / "runs"), engine_drift
     )
+
+
+def test_xglobal_generates_only_the_unit_gauge_and_no_x_config_duplicates_a_p_config(tmp_path):
+    _synthetic_small_run(tmp_path)
+    runs = tmp_path / "runs"
+    xglobal = sweep.generate("small", "X", "xglobal", runs)
+    assert {c["gauge"] for c in xglobal} == {"unit"}
+    everything = [
+        c
+        for stage, phase in (
+            ("P", "grid"), ("X", "xglobal"), ("X", "xroles"), ("X", "xfinal"), ("X", "xtransfer"), ("X", "xtransfer-seeds"), ("XT", "xtarget"),
+        )
+        for c in sweep.generate("small", stage, phase, runs)
+    ]
+    identities = [json.dumps({k: v for k, v in c.items() if k not in ("name", "stage")}, sort_keys=True) for c in everything]
+    assert len(identities) == len(set(identities))
+    x_mup = [c for c in everything if c["stage"] == "X" and c["gauge"] == "mup"]
+    assert {c["arch"] for c in x_mup} == {"llama", "deepseek"}
+    assert all(c["role_lr"] for c in x_mup)    # no global-grid run in the μP gauge
+    rows = sweep._results(runs)
+    for c in sweep.generate("small", "X", "xfinal", runs):
+        assert c["log2_lr"] == sweep.proxy_lr(rows, c["arch"], gauge=c["gauge"])    # P's optimum in the μP gauge
 
 
 def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):

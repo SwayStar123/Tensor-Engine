@@ -357,7 +357,7 @@ def fitted_role_lrs(rows, arch, gauge):
 
 
 def proxy_lr(rows, arch, arm="engine", gauge="mup"):
-    """P's grid in the μP gauge (xglobal's μP duplicate is not read); the unit gauge's own global grid in X."""
+    """P's grid in the μP gauge; the unit gauge's own global grid in X."""
     candidates = [
         row
         for row in rows
@@ -618,11 +618,10 @@ def generate(variant, stage, phase, results):
     elif phase == "xglobal":
         for arch in ("llama", "deepseek"):
             w, d = PROTOCOL["proxy"][arch]
-            for gauge in ("mup", "unit"):
-                for lr in half_grid(PROTOCOL["centres"][arch]["engine"], 9):
-                    c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
-                    c["gauge"] = gauge
-                    configs.append(c)
+            for lr in half_grid(PROTOCOL["centres"][arch]["engine"], 9):    # the μP gauge's global grid is P's
+                c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
+                c["gauge"] = "unit"
+                configs.append(c)
     elif phase == "xroles":
         for arch in ("llama", "deepseek"):
             w, d = PROTOCOL["proxy"][arch]
