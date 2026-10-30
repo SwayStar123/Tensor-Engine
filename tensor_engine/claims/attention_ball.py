@@ -14,9 +14,11 @@ LEAN_IMPORTS = (
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _LAW = (
-    "`attention_init_law`: q, k_j ~ N(0,s^2 I_d) and a ~ N(0,sigma^2 I_K), all independent; for W_v, "
-    "u ~ N(0,sigma_u^2 I_d). Exact only conditional on orthonormal token inputs with independent Gaussian "
-    "projection rows; a_j=<dO_h,v_j> being independent Gaussian is a width-limit reading."
+    "`attention_init_law`: q, k_j ~ N(0,s^2 I_d) and the probability cotangent dP = sigma g with g ~ N(0, I_K), all "
+    "independent; for W_v, u ~ N(0,sigma_u^2 I_d). q, k_j: exact only conditional on orthonormal token inputs with "
+    "independent Gaussian projection rows. dP_j = <u, v_j>: iid Gaussian over keys conditional on u when the values "
+    "at distinct keys are iid Gaussian and independent of the query and key projections, with u independent of "
+    "W_q, W_k assumed (`gradient_independence`)."
 )
 
 ATTENTION_VALUE_BACKWARD_ENERGY = Claim(
@@ -318,8 +320,8 @@ ATTENTION_QUERY_CONDITIONAL_TRACE = Claim(
         "m=exp(-2B)/K. The Lean identity is only the finite-matrix inequality: for any reals gamma, rho>0, f, "
         "sigma and scores with |z_j|<=B, (gamma/rho*f)^2*sigma^2*||Ops.causalSoftmaxBackRow(z)(v)||_F^2 >= "
         "(gamma/rho)^2*f^2*sigma^2*m^2*S_q. It does NOT contain the scalar-gain RMS VJP, the contract backward or "
-        "the Gaussian covariance, so the identification of the left side with the conditional covariance trace of "
-        "delta^q is open. " + _LAW
+        "the Gaussian covariance; their composition with this step over the executed chain is "
+        "`attention_query_backward_energy`. " + _LAW
     ),
     terms=(),
     lean_identity="""
@@ -341,8 +343,8 @@ ATTENTION_QUERY_SPREAD = Claim(
     statement=(
         "For K>0, the centred projected-key spread has the exact deterministic decomposition "
         "S_q=sum_j||v_j||^2-||sum_j v_j||^2/K and hence 0<=S_q<=sum_j||v_j||^2; this is all the Lean identity "
-        "proves. NOT proved here (open): the evaluation E[S_q]=(K-1)(d-1)gamma^2 from "
-        "`gaussian_rms_direction_moment` and independence of the keys, and the pointwise bound S_q<=K d gamma^2."
+        "proves. The expectation of S_q under the key law (K-1)(d-1)m_k, any eps_norm, is a step of "
+        "`attention_query_backward_energy`."
     ),
     terms=(),
     lean_identity="""
@@ -452,6 +454,93 @@ CONDITIONAL_EVENT_SMALL_BALL = Claim(
 """,
 )
 
+ATTENTION_QUERY_BACKWARD_ENERGY = Claim(
+    name="attention_query_backward_energy",
+    used_by="groundwork, not read by any certificate: P0.3 W_q first-step update at init (delta^q at the W_q output)",
+    statement=(
+        "One causal query row at the last of K+1 keys (all visible), over the executed ops: q_hat, k_hat = "
+        "rmsnormGain(eps_norm >= 0, scalar gains gq, gk), z = contract(f; q_hat, k_hat), dz = "
+        "causalSoftmaxBackRow(z, dP), y = contractBackA(f; dz, k_hat), delta = rmsnormGainVjp(eps_norm, gq; y, q). "
+        "Under the explicit product law q ~ N(0, vq I_d), k_j iid N(0, vk I_d), dP = sigma g: E|delta|^2 (a "
+        "lintegral) >= gq^2 sigma^2 f^2 (exp(-2|f| d |gq| |gk|)/(K+1))^2 K (d-1) mk/(vq+eps_norm), mk = "
+        "(1/d) sum_c E k_hat_c^2 (= gk^2 at eps_norm = 0). Positive for K >= 1, d >= 2 (K = 0, d = 1: the zero "
+        "witnesses). Weakness: the deterministic softmax floor decays like exp(-4 sqrt(d) gq gk) at f = 1/sqrt(d). "
+        + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+  (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
+  AdamPositions.StdNoise g → (∀ j, Measurable (g j)) → 0 < d → 0 < vq → 0 ≤ eps →
+  ENNReal.ofReal (gq ^ 2 * sigma ^ 2 * f ^ 2 *
+      (Real.exp (-(2 * (|f| * d * |gq| * |gk|))) / ((K : ℝ) + 1)) ^ 2 *
+      (K * (d - 1) * ((∑ c, ∫ x, Ops.rmsnormGain eps (fun _ ↦ gk) x c ^ 2
+        ∂(Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk)) / d)) / (vq + eps))
+    ≤ ∫⁻ w, ENNReal.ofReal (∑ c, Ops.rmsnormGainVjp eps (fun _ ↦ gq)
+        (Ops.contractBackA f (fun _ : Fin 1 ↦ Ops.causalSoftmaxBackRow (Fin.last K)
+            (Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps (fun _ ↦ gq) w.1)
+              (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0)
+            (fun j ↦ sigma * g j w.2.2))
+          (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0) w.1 c ^ 2)
+      ∂((Measure.pi fun _ : Fin d ↦ gaussianReal 0 vq).prod
+        ((Measure.pi fun _ : Fin (K + 1) ↦ Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk).prod volume))
+""",
+)
+
+ATTENTION_QUERY_BACKWARD_ABS = Claim(
+    name="attention_query_backward_abs",
+    used_by="groundwork, not read by any certificate: P0.3 W_q Adam first step (E|delta^q|)",
+    statement=(
+        "Same chain and law as `attention_query_backward_energy`: E sum_c |delta_c| (a lintegral) >= (3/32) |gq| "
+        "|sigma f| (exp(-2|f| d |gq| |gk|)/(K+1)) K (d-1) mk / (sqrt((K+1) d gk^2) sqrt(vq+eps_norm)). It bounds the "
+        "sum over the d coordinates, not a per-coordinate mean. Same weakness. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+  (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
+  AdamPositions.StdNoise g → (∀ j, Measurable (g j)) → 0 < d → 0 < vq → 0 ≤ eps →
+  ENNReal.ofReal (3 / 32 * |gq| * |sigma * f| *
+      (Real.exp (-(2 * (|f| * d * |gq| * |gk|))) / ((K : ℝ) + 1)) *
+      (K * (d - 1) * ((∑ c, ∫ x, Ops.rmsnormGain eps (fun _ ↦ gk) x c ^ 2
+        ∂(Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk)) / d)) /
+      Real.sqrt (((K + 1 : ℕ) : ℝ) * (d * gk ^ 2)) / Real.sqrt (vq + eps))
+    ≤ ∫⁻ w, ENNReal.ofReal (∑ c, |Ops.rmsnormGainVjp eps (fun _ ↦ gq)
+        (Ops.contractBackA f (fun _ : Fin 1 ↦ Ops.causalSoftmaxBackRow (Fin.last K)
+            (Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps (fun _ ↦ gq) w.1)
+              (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0)
+            (fun j ↦ sigma * g j w.2.2))
+          (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0) w.1 c|)
+      ∂((Measure.pi fun _ : Fin d ↦ gaussianReal 0 vq).prod
+        ((Measure.pi fun _ : Fin (K + 1) ↦ Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk).prod volume))
+""",
+)
+
+ATTENTION_QUERY_BACKWARD_ENERGY_UPPER = Claim(
+    name="attention_query_backward_energy_upper",
+    used_by="groundwork, not read by any certificate: P0.3 W_q (upper bound on E|delta^q|^2)",
+    statement=(
+        "Same chain and law as `attention_query_backward_energy`, d >= 3: E|delta|^2 <= gq^2 sigma^2 f^2 "
+        "(K+1) d gk^2 d/(vq (d-2)). d >= 3 is needed when eps_norm can be 0 (E[1/|q|^2] is infinite for d <= 2); the "
+        "(K+1) factor is loose. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+  (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
+  AdamPositions.StdNoise g → 3 ≤ d → 0 < vq → 0 ≤ eps →
+  ∫⁻ w, ENNReal.ofReal (∑ c, Ops.rmsnormGainVjp eps (fun _ ↦ gq)
+        (Ops.contractBackA f (fun _ : Fin 1 ↦ Ops.causalSoftmaxBackRow (Fin.last K)
+            (Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps (fun _ ↦ gq) w.1)
+              (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0)
+            (fun j ↦ sigma * g j w.2.2))
+          (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0) w.1 c ^ 2)
+      ∂((Measure.pi fun _ : Fin d ↦ gaussianReal 0 vq).prod
+        ((Measure.pi fun _ : Fin (K + 1) ↦ Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk).prod volume))
+    ≤ ENNReal.ofReal (gq ^ 2 * sigma ^ 2 * f ^ 2 * (((K + 1 : ℕ) : ℝ) * (d * gk ^ 2)) * d / (vq * (d - 2)))
+""",
+)
+
 CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT, ATTENTION_AVERAGE_ENERGY,
           ATTENTION_SINGLE_KEY_ZERO, ATTENTION_ONE_DIM_NORM_VJP_ZERO,
           ATTENTION_NONUNIFORM_GAIN_PROJECTION_COUNTEREXAMPLE,
@@ -461,6 +550,7 @@ CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT, ATTE
           CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL, ATTENTION_SCORE_BOUND,
           ATTENTION_QUERY_CONDITIONAL_TRACE, ATTENTION_QUERY_SPREAD,
           GAUSSIAN_RMS_DIRECTION_MOMENT,
-          ATTENTION_REVERSE_MARKOV, ATTENTION_SPREAD_RADIUS_EVENT, CONDITIONAL_EVENT_SMALL_BALL)
+          ATTENTION_REVERSE_MARKOV, ATTENTION_SPREAD_RADIUS_EVENT, CONDITIONAL_EVENT_SMALL_BALL,
+          ATTENTION_QUERY_BACKWARD_ENERGY, ATTENTION_QUERY_BACKWARD_ABS, ATTENTION_QUERY_BACKWARD_ENERGY_UPPER)
 EXTRA_THEOREMS: tuple[str, ...] = ("attention_average_energy_sharp",)
 __all__ = claim_exports(globals())

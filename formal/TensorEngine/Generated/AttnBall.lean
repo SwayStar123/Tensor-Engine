@@ -10,7 +10,7 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- For any causal row q (K=q+1 visible keys), `Ops.attendBackV` applied to one output cotangent u gives delta^v_j=p_j u. Consequently sum_(j,c) (delta^v_jc)^2 >= ||u||^2/K. This is deterministic, uses the executed causal softmax and attend VJP, and has no independence approximation. The probability statement for ||u||^2 under the law is `gaussian_norm_small_ball`. `attention_init_law`: q, k_j ~ N(0,s^2 I_d) and a ~ N(0,sigma^2 I_K), all independent; for W_v, u ~ N(0,sigma_u^2 I_d). Exact only conditional on orthonormal token inputs with independent Gaussian projection rows; a_j=<dO_h,v_j> being independent Gaussian is a width-limit reading.
+/-- For any causal row q (K=q+1 visible keys), `Ops.attendBackV` applied to one output cotangent u gives delta^v_j=p_j u. Consequently sum_(j,c) (delta^v_jc)^2 >= ||u||^2/K. This is deterministic, uses the executed causal softmax and attend VJP, and has no independence approximation. The probability statement for ||u||^2 under the law is `gaussian_norm_small_ball`. `attention_init_law`: q, k_j ~ N(0,s^2 I_d) and the probability cotangent dP = sigma g with g ~ N(0, I_K), all independent; for W_v, u ~ N(0,sigma_u^2 I_d). q, k_j: exact only conditional on orthonormal token inputs with independent Gaussian projection rows. dP_j = <u, v_j>: iid Gaussian over keys conditional on u when the values at distinct keys are iid Gaussian and independent of the query and key projections, with u independent of W_q, W_k assumed (`gradient_independence`).
     Used by: P0.3 W_v initial Adam-step nondegeneracy; generic tested-use pairing consumes this row-energy bound. -/
 def attention_value_backward_energy_identity : Prop :=
   ∀ (T d : ℕ) (q : Fin T) (z : Fin T → ℝ) (u : Fin d → ℝ),
@@ -147,7 +147,7 @@ def attention_score_bound_identity : Prop :=
     |Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps gq q)
         (fun _ : Fin 1 ↦ Ops.rmsnormGain eps gk k) 0 0| ≤ f * d * ghi ^ 2
 
-/-- Fix K keys and let v_j be their projections onto q-perp, with S_q=sum_j ||v_j-mean(v)||^2 and m=exp(-2B)/K. The Lean identity is only the finite-matrix inequality: for any reals gamma, rho>0, f, sigma and scores with |z_j|<=B, (gamma/rho*f)^2*sigma^2*||Ops.causalSoftmaxBackRow(z)(v)||_F^2 >= (gamma/rho)^2*f^2*sigma^2*m^2*S_q. It does NOT contain the scalar-gain RMS VJP, the contract backward or the Gaussian covariance, so the identification of the left side with the conditional covariance trace of delta^q is open. `attention_init_law`: q, k_j ~ N(0,s^2 I_d) and a ~ N(0,sigma^2 I_K), all independent; for W_v, u ~ N(0,sigma_u^2 I_d). Exact only conditional on orthonormal token inputs with independent Gaussian projection rows; a_j=<dO_h,v_j> being independent Gaussian is a width-limit reading.
+/-- Fix K keys and let v_j be their projections onto q-perp, with S_q=sum_j ||v_j-mean(v)||^2 and m=exp(-2B)/K. The Lean identity is only the finite-matrix inequality: for any reals gamma, rho>0, f, sigma and scores with |z_j|<=B, (gamma/rho*f)^2*sigma^2*||Ops.causalSoftmaxBackRow(z)(v)||_F^2 >= (gamma/rho)^2*f^2*sigma^2*m^2*S_q. It does NOT contain the scalar-gain RMS VJP, the contract backward or the Gaussian covariance; their composition with this step over the executed chain is `attention_query_backward_energy`. `attention_init_law`: q, k_j ~ N(0,s^2 I_d) and the probability cotangent dP = sigma g with g ~ N(0, I_K), all independent; for W_v, u ~ N(0,sigma_u^2 I_d). q, k_j: exact only conditional on orthonormal token inputs with independent Gaussian projection rows. dP_j = <u, v_j>: iid Gaussian over keys conditional on u when the values at distinct keys are iid Gaussian and independent of the query and key projections, with u independent of W_q, W_k assumed (`gradient_independence`).
     Used by: P0.3 A4 conditional covariance of the scalar-gain query backward signal. -/
 def attention_query_conditional_trace_identity : Prop :=
   ∀ (T d : ℕ) (q : Fin T) (z : Fin T → ℝ) (v : Fin T → Fin d → ℝ)
@@ -160,7 +160,7 @@ def attention_query_conditional_trace_identity : Prop :=
         (∑ c, ∑ j, if j ≤ q then
           (v j c - (∑ i, if i ≤ q then v i c else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0)
 
-/-- For K>0, the centred projected-key spread has the exact deterministic decomposition S_q=sum_j||v_j||^2-||sum_j v_j||^2/K and hence 0<=S_q<=sum_j||v_j||^2; this is all the Lean identity proves. NOT proved here (open): the evaluation E[S_q]=(K-1)(d-1)gamma^2 from `gaussian_rms_direction_moment` and independence of the keys, and the pointwise bound S_q<=K d gamma^2.
+/-- For K>0, the centred projected-key spread has the exact deterministic decomposition S_q=sum_j||v_j||^2-||sum_j v_j||^2/K and hence 0<=S_q<=sum_j||v_j||^2; this is all the Lean identity proves. The expectation of S_q under the key law (K-1)(d-1)m_k, any eps_norm, is a step of `attention_query_backward_energy`.
     Used by: P0.3 A4 Gaussian projected-key spread. -/
 def attention_query_spread_identity : Prop :=
   ∀ (K d : ℕ) (v : Fin K → Fin d → ℝ), 0 < K →
@@ -186,7 +186,7 @@ def attention_reverse_markov_identity : Prop :=
     alpha * mu < M →
     (1 - alpha) * mu / (M - alpha * mu) ≤ ∑ i with alpha * mu ≤ X i, h i ^ 2
 
-/-- On a probability space, let S be the projected-key spread and rho2 the squared query RMS. If 0<=S<=M, E[S]=mu>0, E[rho2]=s^2, and 0<=alpha<1 with alpha*mu<M, then P(S>=alpha*mu and rho2<=R^2)>=(1-alpha)*mu/(M-alpha*mu)-s^2/R^2 (reverse Markov plus Markov). NOT proved here (open): the instantiation of mu, M and E[rho2] with the explicit L1 product Gaussian law (mu=(K-1)(d-1)gamma^2, M=K*d*gamma^2, E[rho2]=s^2); only the second-moment matrix of `gaussian_rms_direction_moment` is proved. `attention_init_law`: q, k_j ~ N(0,s^2 I_d) and a ~ N(0,sigma^2 I_K), all independent; for W_v, u ~ N(0,sigma_u^2 I_d). Exact only conditional on orthonormal token inputs with independent Gaussian projection rows; a_j=<dO_h,v_j> being independent Gaussian is a width-limit reading.
+/-- On a probability space, let S be the projected-key spread and rho2 the squared query RMS. If 0<=S<=M, E[S]=mu>0, E[rho2]=s^2, and 0<=alpha<1 with alpha*mu<M, then P(S>=alpha*mu and rho2<=R^2)>=(1-alpha)*mu/(M-alpha*mu)-s^2/R^2 (reverse Markov plus Markov). NOT proved here (open): the instantiation of mu, M and E[rho2] with the explicit L1 product Gaussian law (mu=(K-1)(d-1)gamma^2, M=K*d*gamma^2, E[rho2]=s^2); only the second-moment matrix of `gaussian_rms_direction_moment` is proved. `attention_init_law`: q, k_j ~ N(0,s^2 I_d) and the probability cotangent dP = sigma g with g ~ N(0, I_K), all independent; for W_v, u ~ N(0,sigma_u^2 I_d). q, k_j: exact only conditional on orthonormal token inputs with independent Gaussian projection rows. dP_j = <u, v_j>: iid Gaussian over keys conditional on u when the values at distinct keys are iid Gaussian and independent of the query and key projections, with u independent of W_q, W_k assumed (`gradient_independence`).
     Used by: P0.3 A4 Gaussian spread/radius event under the explicit product law. -/
 def attention_spread_radius_event_identity : Prop :=
   ∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
@@ -198,7 +198,7 @@ def attention_spread_radius_event_identity : Prop :=
     (1 - alpha) * mu / (M - alpha * mu) - s ^ 2 / R ^ 2 ≤
       volume.real {w | alpha * mu ≤ S w ∧ rho2 w ≤ R ^ 2}
 
-/-- Pure measure theory on OmegaQ x OmegaA. M is an arbitrary measurable matrix-valued function; B, f, sigma, glo, s, R, K, d only enter the constants beta and L. If E is measurable with P(E)>=beta-s^2/R^2>0 and ||M(w)||_F^2>=L on E, then for 0<theta<1 P(sum_i lin(M_i,g)^2 >= theta*L) >= (1-theta)^2/3*(beta-s^2/R^2). This is `conditional_gaussian_matrix_small_ball` plus monotonicity in the threshold. It is NOT the final W_q assembly: nothing ties M to `Ops.causalSoftmaxBackRow`, `Ops.contract` or `Ops.rmsnormGainVjp`, the event E is not shown to have the stated measure, and the conclusion is not about delta^q. `attention_init_law`: q, k_j ~ N(0,s^2 I_d) and a ~ N(0,sigma^2 I_K), all independent; for W_v, u ~ N(0,sigma_u^2 I_d). Exact only conditional on orthonormal token inputs with independent Gaussian projection rows; a_j=<dO_h,v_j> being independent Gaussian is a width-limit reading.
+/-- Pure measure theory on OmegaQ x OmegaA. M is an arbitrary measurable matrix-valued function; B, f, sigma, glo, s, R, K, d only enter the constants beta and L. If E is measurable with P(E)>=beta-s^2/R^2>0 and ||M(w)||_F^2>=L on E, then for 0<theta<1 P(sum_i lin(M_i,g)^2 >= theta*L) >= (1-theta)^2/3*(beta-s^2/R^2). This is `conditional_gaussian_matrix_small_ball` plus monotonicity in the threshold. It is NOT the final W_q assembly: nothing ties M to `Ops.causalSoftmaxBackRow`, `Ops.contract` or `Ops.rmsnormGainVjp`, the event E is not shown to have the stated measure, and the conclusion is not about delta^q. `attention_init_law`: q, k_j ~ N(0,s^2 I_d) and the probability cotangent dP = sigma g with g ~ N(0, I_K), all independent; for W_v, u ~ N(0,sigma_u^2 I_d). q, k_j: exact only conditional on orthonormal token inputs with independent Gaussian projection rows. dP_j = <u, v_j>: iid Gaussian over keys conditional on u when the values at distinct keys are iid Gaussian and independent of the query and key projections, with u independent of W_q, W_k assumed (`gradient_independence`).
     Used by: P0.3 conditional small ball on a fixed event, for the W_q route (not wired to the executed ops). -/
 def conditional_event_small_ball_identity : Prop :=
   ∀ {OmegaQ OmegaA : Type*} [MeasureSpace OmegaQ] [MeasureSpace OmegaA]
@@ -220,5 +220,60 @@ def conditional_event_small_ball_identity : Prop :=
     ENNReal.ofReal ((1 - theta) ^ 2 / 3 * (beta - s ^ 2 / R ^ 2)) ≤
       ((volume : Measure OmegaQ).prod (volume : Measure OmegaA))
         {w | theta * L ≤ ∑ i, (AdamPositions.lin (M w.1 i) g w.2) ^ 2}
+
+/-- One causal query row at the last of K+1 keys (all visible), over the executed ops: q_hat, k_hat = rmsnormGain(eps_norm >= 0, scalar gains gq, gk), z = contract(f; q_hat, k_hat), dz = causalSoftmaxBackRow(z, dP), y = contractBackA(f; dz, k_hat), delta = rmsnormGainVjp(eps_norm, gq; y, q). Under the explicit product law q ~ N(0, vq I_d), k_j iid N(0, vk I_d), dP = sigma g: E|delta|^2 (a lintegral) >= gq^2 sigma^2 f^2 (exp(-2|f| d |gq| |gk|)/(K+1))^2 K (d-1) mk/(vq+eps_norm), mk = (1/d) sum_c E k_hat_c^2 (= gk^2 at eps_norm = 0). Positive for K >= 1, d >= 2 (K = 0, d = 1: the zero witnesses). Weakness: the deterministic softmax floor decays like exp(-4 sqrt(d) gq gk) at f = 1/sqrt(d). `attention_init_law`: q, k_j ~ N(0,s^2 I_d) and the probability cotangent dP = sigma g with g ~ N(0, I_K), all independent; for W_v, u ~ N(0,sigma_u^2 I_d). q, k_j: exact only conditional on orthonormal token inputs with independent Gaussian projection rows. dP_j = <u, v_j>: iid Gaussian over keys conditional on u when the values at distinct keys are iid Gaussian and independent of the query and key projections, with u independent of W_q, W_k assumed (`gradient_independence`).
+    Used by: groundwork, not read by any certificate: P0.3 W_q first-step update at init (delta^q at the W_q output). -/
+def attention_query_backward_energy_identity : Prop :=
+  ∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+    (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
+    AdamPositions.StdNoise g → (∀ j, Measurable (g j)) → 0 < d → 0 < vq → 0 ≤ eps →
+    ENNReal.ofReal (gq ^ 2 * sigma ^ 2 * f ^ 2 *
+        (Real.exp (-(2 * (|f| * d * |gq| * |gk|))) / ((K : ℝ) + 1)) ^ 2 *
+        (K * (d - 1) * ((∑ c, ∫ x, Ops.rmsnormGain eps (fun _ ↦ gk) x c ^ 2
+          ∂(Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk)) / d)) / (vq + eps))
+      ≤ ∫⁻ w, ENNReal.ofReal (∑ c, Ops.rmsnormGainVjp eps (fun _ ↦ gq)
+          (Ops.contractBackA f (fun _ : Fin 1 ↦ Ops.causalSoftmaxBackRow (Fin.last K)
+              (Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps (fun _ ↦ gq) w.1)
+                (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0)
+              (fun j ↦ sigma * g j w.2.2))
+            (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0) w.1 c ^ 2)
+        ∂((Measure.pi fun _ : Fin d ↦ gaussianReal 0 vq).prod
+          ((Measure.pi fun _ : Fin (K + 1) ↦ Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk).prod volume))
+
+/-- Same chain and law as `attention_query_backward_energy`: E sum_c |delta_c| (a lintegral) >= (3/32) |gq| |sigma f| (exp(-2|f| d |gq| |gk|)/(K+1)) K (d-1) mk / (sqrt((K+1) d gk^2) sqrt(vq+eps_norm)). It bounds the sum over the d coordinates, not a per-coordinate mean. Same weakness. `attention_init_law`: q, k_j ~ N(0,s^2 I_d) and the probability cotangent dP = sigma g with g ~ N(0, I_K), all independent; for W_v, u ~ N(0,sigma_u^2 I_d). q, k_j: exact only conditional on orthonormal token inputs with independent Gaussian projection rows. dP_j = <u, v_j>: iid Gaussian over keys conditional on u when the values at distinct keys are iid Gaussian and independent of the query and key projections, with u independent of W_q, W_k assumed (`gradient_independence`).
+    Used by: groundwork, not read by any certificate: P0.3 W_q Adam first step (E|delta^q|). -/
+def attention_query_backward_abs_identity : Prop :=
+  ∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+    (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
+    AdamPositions.StdNoise g → (∀ j, Measurable (g j)) → 0 < d → 0 < vq → 0 ≤ eps →
+    ENNReal.ofReal (3 / 32 * |gq| * |sigma * f| *
+        (Real.exp (-(2 * (|f| * d * |gq| * |gk|))) / ((K : ℝ) + 1)) *
+        (K * (d - 1) * ((∑ c, ∫ x, Ops.rmsnormGain eps (fun _ ↦ gk) x c ^ 2
+          ∂(Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk)) / d)) /
+        Real.sqrt (((K + 1 : ℕ) : ℝ) * (d * gk ^ 2)) / Real.sqrt (vq + eps))
+      ≤ ∫⁻ w, ENNReal.ofReal (∑ c, |Ops.rmsnormGainVjp eps (fun _ ↦ gq)
+          (Ops.contractBackA f (fun _ : Fin 1 ↦ Ops.causalSoftmaxBackRow (Fin.last K)
+              (Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps (fun _ ↦ gq) w.1)
+                (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0)
+              (fun j ↦ sigma * g j w.2.2))
+            (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0) w.1 c|)
+        ∂((Measure.pi fun _ : Fin d ↦ gaussianReal 0 vq).prod
+          ((Measure.pi fun _ : Fin (K + 1) ↦ Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk).prod volume))
+
+/-- Same chain and law as `attention_query_backward_energy`, d >= 3: E|delta|^2 <= gq^2 sigma^2 f^2 (K+1) d gk^2 d/(vq (d-2)). d >= 3 is needed when eps_norm can be 0 (E[1/|q|^2] is infinite for d <= 2); the (K+1) factor is loose. `attention_init_law`: q, k_j ~ N(0,s^2 I_d) and the probability cotangent dP = sigma g with g ~ N(0, I_K), all independent; for W_v, u ~ N(0,sigma_u^2 I_d). q, k_j: exact only conditional on orthonormal token inputs with independent Gaussian projection rows. dP_j = <u, v_j>: iid Gaussian over keys conditional on u when the values at distinct keys are iid Gaussian and independent of the query and key projections, with u independent of W_q, W_k assumed (`gradient_independence`).
+    Used by: groundwork, not read by any certificate: P0.3 W_q (upper bound on E|delta^q|^2). -/
+def attention_query_backward_energy_upper_identity : Prop :=
+  ∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+    (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
+    AdamPositions.StdNoise g → 3 ≤ d → 0 < vq → 0 ≤ eps →
+    ∫⁻ w, ENNReal.ofReal (∑ c, Ops.rmsnormGainVjp eps (fun _ ↦ gq)
+          (Ops.contractBackA f (fun _ : Fin 1 ↦ Ops.causalSoftmaxBackRow (Fin.last K)
+              (Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps (fun _ ↦ gq) w.1)
+                (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0)
+              (fun j ↦ sigma * g j w.2.2))
+            (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0) w.1 c ^ 2)
+        ∂((Measure.pi fun _ : Fin d ↦ gaussianReal 0 vq).prod
+          ((Measure.pi fun _ : Fin (K + 1) ↦ Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk).prod volume))
+      ≤ ENNReal.ofReal (gq ^ 2 * sigma ^ 2 * f ^ 2 * (((K + 1 : ℕ) : ℝ) * (d * gk ^ 2)) * d / (vq * (d - 2)))
 
 end TensorEngine
