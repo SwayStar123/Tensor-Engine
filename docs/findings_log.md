@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — lint's precision findings hold on executed low-precision training; the zero-init readout bias does not
+
+`experiments/precision_lint.py` trains `mlp(2)` and the pre-norm stack on the shipped path (muP and unit gauges, Adam
+and SGD) with weights stored in bf16 / fp16, widths 64-1024, three seeds, fp32 storage as the null. `lint`'s
+stagnation set (the hidden matrices) equals the parameters whose stalled fraction keeps growing (flagged >= 6 seed SE
+per doubling, unflagged <= 2); its E4M3 range set equals the measured drifting tensors; measured exponents are within
+0.14 of the engine's. fp32 storage stalls too (1e-5 to 6e-4 at 1024, growing): the exponent is format-free. Two
+contradictions, both on the zero-init readout bias: (a) its output's init row carries the grown scale (Theta(1)), so
+lint misses the logits' n^-1/2 drift at init; (b) its trained RMS shrinks with width (slope -0.14 to -0.28) against
+`DOMINANT_PART`'s Theta(1), so its step / weight ratio grows. (a) needs an init-only forward; (b)'s cause is open
+(it correlates 0.2-0.8 with minus the init logits' per-class offsets, which shrink as n^-1/2).
+
 ## 2026-10-27 — SGD's batch and duration lr ignored heavy ball's gain
 
 `sde.schedule` formed SGD's response from a normalised first moment, but `Identity` executes m <- beta m + g, whose

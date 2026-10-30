@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [lint's precision findings hold on executed low-precision training; the zero-init readout bias does not](findings_log.md#2026-10-30--lints-precision-findings-hold-on-executed-low-precision-training-the-zero-init-readout-bias-does-not)
 - [SGD's batch and duration lr ignored heavy ball's gain](findings_log.md#2026-10-27--sgds-batch-and-duration-lr-ignored-heavy-balls-gain)
 - [A bias-corrected EMA's step RMS scales with max(1 - beta, B/D)](findings_log.md#2026-10-27--a-bias-corrected-emas-step-rms-scales-with-max1---beta-bd)
 - [Low-precision update stagnation follows the stall law](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)
