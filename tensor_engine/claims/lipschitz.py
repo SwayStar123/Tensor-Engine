@@ -10,10 +10,13 @@ How the certified constants grow (`lipschitz_growth.exponents`): along one scali
 f(n) <= n^(a + eps) eventually for every eps > 0; products, sums, minima and maxima of such functions have upper
 exponents a + b, max, min, max (`GROWTH_ALGEBRA`). That form is monotone (a smaller function inherits it), so it holds
 for the certificate's bounds evaluated at upper bounds of the weight norms. With exact exponents (limits of
-log f / log n) the same algebra is exact, and carries "faster than every power" (ratio to +inf). A stream's L blocks
-multiply their constants by factors 1 + c_l: between 1 + sum c and exp(sum c), and at least exp(sum min(c, 1) / 2), which
-exceeds every power of n once sum min(c, 1) >= 2 a n^eps (`RESIDUAL_PRODUCT`); the recurrence reads its exponents as
-exact.
+log f / log n) the same algebra is exact, and carries "faster than every power" (ratio to +inf), which a sum or max
+takes from one term whatever the others are and a product from one term when the others have lower exponents. A stream's
+L blocks multiply their constants by factors 1 + c_l: between 1 + sum c and exp(sum c), and at least
+exp(sum min(c, 1) / 2) (`RESIDUAL_PRODUCT`); with the blocks' exponents read as exact and uniform over blocks, the product
+is bounded when the total exponent (block count + per-block) is below 0 (at 0 only if sum c is bounded, assumed) and
+faster than every power when it is positive. The magnitude and constants after the blocks solve x_(l+1) = a_l x_l + b_l
+(`STACK_RECURRENCE`).
 
 Lean: statement generated into `formal/TensorEngine/Generated/Lipschitz.lean`; proof in
 `formal/TensorEngine/Proofs/Lipschitz.lean`."""
@@ -88,7 +91,11 @@ GROWTH_ALGEBRA = ConstClaim(
                "a + b, max(a, b), min(a, b) and max(a, b). For f, g eventually positive with exponents a and b (limits "
                "of log f(n) / log n), the same four have exponents a + b, max(a, b), min(a, b), max(a, b). If f's ratio "
                "tends to +inf (faster than every power) and g has exponent b, then f g, f + g and max(f, g) grow faster "
-               "than every power and min(f, g) has exponent b; if both grow faster than every power, so do all four."),
+               "than every power and min(f, g) has exponent b; if both grow faster than every power, so do all four. A "
+               "term faster than every power also absorbs any eventually nonnegative g (zero, unknown, or bounded above "
+               "by a power) in f + g and max(f, g), and a g with only a lower exponent b (g(n) >= n^(b - eps) "
+               "eventually, every eps > 0) in f g. Faster than every power (ratio to +inf) is the same as f(n) >= n^k "
+               "eventually for every k. A sum, product, min or max of finitely many functions folds these rules."),
     terms=(),
     formula=_growth,
     lean_identity=f"""
@@ -116,40 +123,108 @@ GROWTH_ALGEBRA = ConstClaim(
   Filter.Tendsto {_ratio("f n * g n")} Filter.atTop Filter.atTop ∧
   Filter.Tendsto {_ratio("f n + g n")} Filter.atTop Filter.atTop ∧
   Filter.Tendsto {_ratio("min (f n) (g n)")} Filter.atTop Filter.atTop ∧
-  Filter.Tendsto {_ratio("max (f n) (g n)")} Filter.atTop Filter.atTop)
+  Filter.Tendsto {_ratio("max (f n) (g n)")} Filter.atTop Filter.atTop) ∧
+(∀ (f g : ℕ → ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → (∀ᶠ n in Filter.atTop, 0 ≤ g n) →
+  Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop →
+  Filter.Tendsto {_ratio("f n + g n")} Filter.atTop Filter.atTop ∧
+  Filter.Tendsto {_ratio("max (f n) (g n)")} Filter.atTop Filter.atTop) ∧
+(∀ (f g : ℕ → ℝ) (b : ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) →
+  Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop →
+  (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (b - δ) ≤ g n) →
+  Filter.Tendsto {_ratio("f n * g n")} Filter.atTop Filter.atTop) ∧
+(∀ f : ℕ → ℝ, (∀ᶠ n in Filter.atTop, 0 < f n) →
+  ((∀ k : ℝ, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ f n) ↔ Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop))
 """,
 )
 
 
 def _residual_product(exponent):
-    """The exponent of the product of the blocks' factors 1 + c_l from that of sum_l c_l, read as exact (two-sided): 0 if
-    it is at most 0 (at 0, sum c bounded: no log factors), None (faster than every power) if it is positive (sum
-    min(c, 1) at least a positive power: the implication proved)."""
+    """The exponent of the product of the blocks' factors 1 + c_l from the total exponent (blocks' count + per-block c,
+    uniform over blocks, read as exact): 0 if at most 0 (below 0 derived; at 0 it assumes sum c bounded: no log
+    factors), None (faster than every power) if positive."""
     return 0 if exponent <= 0 else None
 
 
+_PRODUCT = "∏ i ∈ s n, (1 + c n i)"
+_BLOCKS = "(∀ n, ∀ i ∈ s n, 0 ≤ c n i)"
+
 RESIDUAL_PRODUCT = ConstClaim(
     name="lipschitz_residual_product",
-    used_by=("lipschitz_growth.blocks_product (the product along depth of a stream's blocks' factors, its "
-             "per-block exponents read as exact, two-sided)"),
+    used_by=("lipschitz_growth.blocks_product (the product along depth of a stream's blocks' factors 1 + c_l, from the "
+             "block count's exponent d > 0 and the per-block exponent, read as exact and uniform over blocks)"),
     statement=("Products of residual factors. For finitely many c_i >= 0: 1 + sum_i c_i <= prod_i (1 + c_i) <= "
-               "exp(sum_i c_i), and exp(sum_i min(c_i, 1) / 2) <= prod_i (1 + c_i). For families of such products "
-               "indexed by n: if sum_i min(c_i, 1) >= 2 a n^eps eventually (a, eps > 0), then the product exceeds n^k "
-               "eventually, for every k. So L blocks multiplying by 1 + c_l give a product between 1 and e^C when "
-               "sum_l c_l <= C, and one faster than every power when sum_l min(c_l, 1) grows like a positive power."),
+               "exp(sum_i c_i), and exp(sum_i min(c_i, 1) / 2) <= prod_i (1 + c_i). For families indexed by n over "
+               "block sets s_n (all blocks, or all but the first): if sum_i min(c_i, 1) >= 2 a n^eps eventually "
+               "(a, eps > 0), the product exceeds n^k eventually, for every k. With a count |s_n| >= A n^d (A, d > 0) "
+               "and c_i >= n^(e - delta) on every block, for every delta > 0 eventually, and d + e > 0 (any e: a "
+               "per-block factor faster than every power is e = 1), the product is faster than every power; so it is "
+               "when every c_i >= gamma > 0 (the factor's constant part above 1). With |s_n| <= B n^d, c_i <= "
+               "n^(e + delta) on every block and d + e < 0, the product tends to 1 in the sense log(prod) / log n -> 0; "
+               "so it does when sum_i c_i is bounded, which is how total exponent 0 is read (an assumption: the exponents "
+               "alone leave it open, as c_i ~ log L / L gives sum c ~ log L and product ~ L). The exponents of the "
+               "blocks must be uniform over blocks: c_1 = n and c_i = 0 else gives sum c = n but product 1 + n, "
+               "polynomial."),
     terms=(),
     formula=_residual_product,
-    lean_identity="""
+    lean_identity=f"""
 (∀ (s : Finset ℕ) (c : ℕ → ℝ), (∀ i ∈ s, 0 ≤ c i) →
   1 + ∑ i ∈ s, c i ≤ ∏ i ∈ s, (1 + c i) ∧ ∏ i ∈ s, (1 + c i) ≤ Real.exp (∑ i ∈ s, c i) ∧
   Real.exp ((∑ i ∈ s, min (c i) 1) / 2) ≤ ∏ i ∈ s, (1 + c i)) ∧
-(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (ε a k : ℝ), 0 < ε → 0 < a → (∀ n, ∀ i ∈ s n, 0 ≤ c n i) →
+(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (ε a k : ℝ), 0 < ε → 0 < a → {_BLOCKS} →
   (∀ᶠ n : ℕ in Filter.atTop, 2 * a * (n : ℝ) ^ ε ≤ ∑ i ∈ s n, min (c n i) 1) →
-  ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ ∏ i ∈ s n, (1 + c n i))
+  ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ {_PRODUCT}) ∧
+(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d e : ℝ), 0 < A → 0 < d → 0 < d + e → {_BLOCKS} →
+  (∀ᶠ n : ℕ in Filter.atTop, A * (n : ℝ) ^ d ≤ (s n).card) →
+  (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, ∀ i ∈ s n, (n : ℝ) ^ (e - δ) ≤ c n i) →
+  Filter.Tendsto {_ratio(_PRODUCT)} Filter.atTop Filter.atTop) ∧
+(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d γ : ℝ), 0 < A → 0 < d → 0 < γ → {_BLOCKS} →
+  (∀ᶠ n : ℕ in Filter.atTop, A * (n : ℝ) ^ d ≤ (s n).card) → (∀ n, ∀ i ∈ s n, γ ≤ c n i) →
+  Filter.Tendsto {_ratio(_PRODUCT)} Filter.atTop Filter.atTop) ∧
+(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (B d e : ℝ), d + e < 0 → {_BLOCKS} →
+  (∀ᶠ n : ℕ in Filter.atTop, ((s n).card : ℝ) ≤ B * (n : ℝ) ^ d) →
+  (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, ∀ i ∈ s n, c n i ≤ (n : ℝ) ^ (e + δ)) →
+  Filter.Tendsto {_ratio(_PRODUCT)} Filter.atTop (nhds 0)) ∧
+(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (C : ℝ), {_BLOCKS} →
+  (∀ᶠ n : ℕ in Filter.atTop, ∑ i ∈ s n, c n i ≤ C) →
+  Filter.Tendsto {_ratio(_PRODUCT)} Filter.atTop (nhds 0))
 """,
 )
 
-CLAIMS = (LIPSCHITZ_COMPOSITION, GROWTH_ALGEBRA, RESIDUAL_PRODUCT)
+
+def _solution(x0: str) -> str:
+    """The Lean solution of x_(l+1) = a_l x_l + b_l from x_0 = ``x0`` at L."""
+    return f"(∏ l ∈ Finset.range L, a l) * {x0} + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l"
+
+
+_SOLUTION = _solution("x0")
+
+STACK_RECURRENCE = ConstClaim(
+    name="lipschitz_stack_recurrence",
+    used_by=("lipschitz_growth._stack_growths (a stream's magnitude, and its constants in each source, after L blocks, "
+             "from one block's affine bound)"),
+    statement=("Linear recurrences with nonnegative coefficients. If x_(l+1) <= a_l x_l + b_l (a_l >= 0), then x_L <= "
+               "(prod_(l<L) a_l) x_0 + sum_(j<L) b_j prod_(j<l<L) a_l, the solution of the equality; if x_(l+1) >= "
+               "a_l x_l + b_l, then x_L is at least that. With a_l >= 1, b_l >= 0 and x_0 >= 0 the solution lies "
+               "between prod a x_0, x_0 + sum b and each term b_j prod_(j<l<L) a_l, and prod a (x_0 + sum b); each "
+               "term b_j prod_(j<l<L) a_l is between b_j and (prod a) b_j. So a stream's magnitude after the blocks is "
+               "at most (prod a)(x_0 + sum b) and at least the larger of prod a x_0 and x_0 + sum b (not within a "
+               "constant of the upper bound when prod a is large and x_0 = 0), and a block parameter's constant, the "
+               "largest of the terms, is at least its first layer's b_0 prod_(0<l<L) a_l."),
+    terms=(),
+    lean_identity=f"""
+(∀ (x a b : ℕ → ℝ), (∀ l, 0 ≤ a l) →
+  ((∀ l, x (l + 1) ≤ a l * x l + b l) → ∀ L : ℕ, x L ≤ {_solution('x 0')}) ∧
+  ((∀ l, a l * x l + b l ≤ x (l + 1)) → ∀ L : ℕ, {_solution('x 0')} ≤ x L)) ∧
+(∀ (a b : ℕ → ℝ) (x0 : ℝ) (L : ℕ), (∀ l, 1 ≤ a l) → (∀ l, 0 ≤ b l) → 0 ≤ x0 →
+  (∏ l ∈ Finset.range L, a l) * x0 ≤ {_SOLUTION} ∧ x0 + ∑ j ∈ Finset.range L, b j ≤ {_SOLUTION} ∧
+  {_SOLUTION} ≤ (∏ l ∈ Finset.range L, a l) * (x0 + ∑ j ∈ Finset.range L, b j) ∧
+  ∀ j < L, b j ≤ b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ∧
+    b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ≤ {_SOLUTION} ∧
+    b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ≤ (∏ l ∈ Finset.range L, a l) * b j)
+""",
+)
+
+CLAIMS = (LIPSCHITZ_COMPOSITION, GROWTH_ALGEBRA, RESIDUAL_PRODUCT, STACK_RECURRENCE)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 __all__ = claim_exports(globals())

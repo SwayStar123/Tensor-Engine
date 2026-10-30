@@ -3,8 +3,8 @@
 A size factor in a `lipschitz.Bound` is a constant recording its monomial; weight-norm symbols grow as `weight_scales`
 derives from the rules; premises are stated Theta(1). `growth` composes these by `claims.GROWTH_ALGEBRA` over a bound
 fixed along the axis. Along an axis that grows a stream's block count, the certificate is a recurrence instead
-(`lipschitz.Stack`, built by `lipschitz.certify`), whose product of the blocks' factors 1 + c is bounded or
-faster than every power by `claims.RESIDUAL_PRODUCT`.
+(`lipschitz.Stack`, built by `lipschitz.certify`), solved by `claims.STACK_RECURRENCE`, whose product of the blocks'
+factors 1 + c is bounded or faster than every power by `claims.RESIDUAL_PRODUCT`.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Mapping
 
-from .claims import GROWTH_ALGEBRA, RESIDUAL_PRODUCT
+from .claims import GROWTH_ALGEBRA, RESIDUAL_PRODUCT, STACK_RECURRENCE
 from .exponents import Scale, mono_max
 from .lipschitz import FLOOR, LAYER, ONE, SPREAD, STREAM, UNIT, ZERO, Bound, Stack, postorder, product, total
 
@@ -56,7 +56,9 @@ _FIRST = {"product": ("infinite", "open", "faster"), "sum": ("infinite", "faster
 
 
 def _combine(kind: str, gs: list[Growth]) -> Growth:
-    """The growth of a sum / product / min / max of bounds with these growths (`claims.GROWTH_ALGEBRA` on powers)."""
+    """The growth of a sum / product / min / max of bounds with these growths (`claims.GROWTH_ALGEBRA`: powers by the
+    exponent algebra; "faster" is taken by a sum or max from one such term whatever the others are, by a product only
+    where the others have lower exponents (read as exact, `ASSUMED`), by a min only if all are)."""
     zero = [g for g in gs if g.kind == "zero"]
     if zero and (kind in ("product", "min") or len(zero) == len(gs)):
         return zero[0]
@@ -159,8 +161,12 @@ def _part(bound: Bound, axis: str, leaf) -> tuple[float | None, Growth | None]:
 
 
 def blocks_product(factor: Bound, stack: Stack, axis: str, leaf) -> Growth:
-    """The growth of the product of the blocks' factors (each ``factor``, one block's): fixed in number along an axis
-    that does not grow the stack, else by `claims.RESIDUAL_PRODUCT` from factor = 1 + c."""
+    """The growth of the product of the blocks' factors (each ``factor``, one block's): along an axis that does not grow
+    the stack, the fold of `claims.GROWTH_ALGEBRA`'s product. Else, with factor = c + R (c its exact part constant, R
+    the rest, >= 0, of exponent e, exact and uniform over blocks) and d > 0 the block count's exponent
+    (`claims.RESIDUAL_PRODUCT`): c > 1: faster (every block multiplies by more than c); c = 1: no R gives 1, R faster
+    than every power or d + e > 0 gives faster, d + e < 0 gives bounded (power 0), d + e = 0 bounded only if sum R is
+    (assumed); c < 1, 0 or undetermined: open."""
     d = stack.depth.get(axis)
     whole = growth(factor, axis, leaf)
     if not d or whole.kind in ("infinite", "open", "zero"):
@@ -190,9 +196,10 @@ def blocks_product(factor: Bound, stack: Stack, axis: str, leaf) -> Growth:
 
 def _stack_growths(stack: Stack, axis: str, leaf) -> dict[str, Growth]:
     """Growth along ``axis`` of the symbols standing for the stack's last layer. With x_l the magnitude (or a source's
-    constant), x_(l+1) = a x_l + b (a, b: one block's, free of x): x_L is a^L x_0 + sum_j a^j b, Theta of the product
-    of the blocks' a's times (x_0 + L b) when a = 1 + c; a block parameter's constant is the largest layer's,
-    b a^(L-1)."""
+    constant), x_(l+1) = a x_l + b (a, b: one block's, free of x, the same in every layer): x_L is
+    (prod a) x_0 + sum_j b prod_(l>j) a (`claims.STACK_RECURRENCE`), for a >= 1 at most (prod a)(x_0 + L b) and at
+    least max(prod a x_0, x_0 + L b, b prod_(l>0) a), the reading: for the product bounded, Theta(x_0 + L b); a block
+    parameter's constant is the largest layer's, b prod_(l>j) a, at most (prod a) b and at least the first layer's."""
     try:
         if stack.entry.also or stack.exit.also or stack.entry.norm != stack.exit.norm:
             raise _NotDerived("its block's output is not in its stream input's norm and bounds")
@@ -203,7 +210,8 @@ def _stack_growths(stack: Stack, axis: str, leaf) -> dict[str, Growth]:
             if not _is_zero(_affine(x)[0]):
                 raise _NotDerived(f"its {what} depends on its stream input's magnitude")
     except _NotDerived as e:
-        return {s: Growth("open", why=f"{stack.name}: {e}") for s in stack.symbols.values()}
+        return {s: Growth("open", why=f"{stack.name}: {e}; the solution of {STACK_RECURRENCE.name} does not apply")
+                for s in stack.symbols.values()}
     d = stack.depth.get(axis)
 
     def g(x):

@@ -140,9 +140,61 @@ private lemma upper_add {f g : ℕ → ℝ} {a b : ℝ}
   rw [hsplit]
   nlinarith [mul_le_mul_of_nonneg_right h4 (Real.rpow_nonneg hn.le (max a b + ε / 2))]
 
+/-- A positive f is above every power of n iff its ratio tends to +infinity. -/
+private lemma pow_le_iff_ratio {f : ℕ → ℝ} (hf : ∀ᶠ n in atTop, 0 < f n) :
+    (∀ k : ℝ, ∀ᶠ n : ℕ in atTop, (n : ℝ) ^ k ≤ f n) ↔
+      Tendsto (fun n => Real.log (f n) / Real.log (n : ℝ)) atTop atTop := by
+  constructor
+  · intro h
+    refine tendsto_atTop.2 fun M => ?_
+    filter_upwards [h M, hf, log_nat_pos, one_le_nat] with n hn hfn hlog h1
+    have hnpos : (0 : ℝ) < n := by linarith
+    rw [le_div_iff₀ hlog]
+    calc M * Real.log n = Real.log ((n : ℝ) ^ M) := (Real.log_rpow hnpos M).symm
+      _ ≤ Real.log (f n) := Real.log_le_log (Real.rpow_pos_of_pos hnpos M) hn
+  · intro h k
+    filter_upwards [tendsto_atTop.1 h k, hf, log_nat_pos, one_le_nat] with n hn hfn hlog h1
+    have hnpos : (0 : ℝ) < n := by linarith
+    rw [le_div_iff₀ hlog] at hn
+    rw [← Real.log_le_log_iff (Real.rpow_pos_of_pos hnpos k) hfn, Real.log_rpow hnpos]
+    exact hn
+
+/-- A term past every power absorbs any eventually nonnegative one in a sum and a max. -/
+private lemma ratio_absorb {f g : ℕ → ℝ} (hf : ∀ᶠ n in atTop, 0 < f n) (hg : ∀ᶠ n in atTop, 0 ≤ g n)
+    (ha : Tendsto (fun n => Real.log (f n) / Real.log (n : ℝ)) atTop atTop) :
+    Tendsto (fun n => Real.log (f n + g n) / Real.log (n : ℝ)) atTop atTop ∧
+    Tendsto (fun n => Real.log (max (f n) (g n)) / Real.log (n : ℝ)) atTop atTop := by
+  have key : ∀ {h : ℕ → ℝ}, (∀ᶠ n in atTop, f n ≤ h n) →
+      Tendsto (fun n => Real.log (h n) / Real.log (n : ℝ)) atTop atTop := fun {h} hh => by
+    refine tendsto_atTop_mono' atTop ?_ ha
+    filter_upwards [hh, hf, log_nat_pos] with n hn hfn hlog
+    exact div_le_div_of_nonneg_right (Real.log_le_log hfn hn) hlog.le
+  exact ⟨key (h := fun n => f n + g n) (by filter_upwards [hg] with n hn; linarith),
+    key (h := fun n => max (f n) (g n)) (Filter.Eventually.of_forall fun n => le_max_left _ _)⟩
+
+/-- A product with a function with a lower exponent b: log g >= (b - 1) log n. -/
+private lemma ratio_mul_lower {f g : ℕ → ℝ} {b : ℝ} (hf : ∀ᶠ n in atTop, 0 < f n)
+    (ha : Tendsto (fun n => Real.log (f n) / Real.log (n : ℝ)) atTop atTop)
+    (hg : ∀ δ > 0, ∀ᶠ n : ℕ in atTop, (n : ℝ) ^ (b - δ) ≤ g n) :
+    Tendsto (fun n => Real.log (f n * g n) / Real.log (n : ℝ)) atTop atTop := by
+  have hshift := tendsto_atTop_add_const_right atTop (b - 1) ha
+  refine tendsto_atTop_mono' atTop ?_ hshift
+  filter_upwards [hf, hg 1 one_pos, log_nat_pos, one_le_nat] with n hfn hgn hlog h1
+  have hnpos : (0 : ℝ) < n := by linarith
+  have hpow := Real.rpow_pos_of_pos hnpos (b - 1)
+  have hlogg : (b - 1) * Real.log n ≤ Real.log (g n) := by
+    calc (b - 1) * Real.log n = Real.log ((n : ℝ) ^ (b - 1)) := (Real.log_rpow hnpos _).symm
+      _ ≤ Real.log (g n) := Real.log_le_log hpow hgn
+  have hb : b - 1 ≤ Real.log (g n) / Real.log (n : ℝ) := by
+    rw [le_div_iff₀ hlog]
+    exact hlogg
+  rw [Real.log_mul hfn.ne' (hpow.trans_le hgn).ne', add_div]
+  linarith
+
 theorem lipschitz_growth_algebra_identity_holds : lipschitz_growth_algebra_identity := by
   refine ⟨fun f g a b hf0 hg0 hf hg => ⟨upper_mul hf0 hg0 hf hg, upper_add hf hg, upper_min hf hg, upper_max hf hg⟩,
-    ?_, ?_, ?_⟩
+    ?_, ?_, ?_, fun f g hf hg ha => ratio_absorb hf hg ha, fun f g b hf ha hg => ratio_mul_lower hf ha hg,
+    fun f hf => pow_le_iff_ratio hf⟩
   · intro f g a b hf hg ha hb
     obtain ⟨hmul, hmax, hmin⟩ := ratio_splits hf hg
     obtain ⟨hlow, hup⟩ := ratio_sum_bounds hf hg
@@ -222,10 +274,179 @@ private lemma residual_bounds (s : Finset ℕ) (c : ℕ → ℝ) (hc : ∀ i ∈
     have hm0 : 0 ≤ min (c i) 1 := le_min (hc i hi) zero_le_one
     exact (exp_half_le_one_add hm0 (min_le_right _ _)).trans (by linarith [min_le_left (c i) 1])
 
-theorem lipschitz_residual_product_identity_holds : lipschitz_residual_product_identity := by
-  refine ⟨residual_bounds, fun s c ε a k hε ha hc hsum => ?_⟩
+/-- The product exceeds n^k once sum min(c, 1) >= 2 a n^eps. -/
+private lemma residual_pow (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) {ε a : ℝ} (hε : 0 < ε) (ha : 0 < a)
+    (hc : ∀ n, ∀ i ∈ s n, 0 ≤ c n i)
+    (hsum : ∀ᶠ n : ℕ in atTop, 2 * a * (n : ℝ) ^ ε ≤ ∑ i ∈ s n, min (c n i) 1) (k : ℝ) :
+    ∀ᶠ n : ℕ in atTop, (n : ℝ) ^ k ≤ ∏ i ∈ s n, (1 + c n i) := by
   filter_upwards [hsum, pow_le_exp_rpow (k := k) hε ha] with n hn hk
   refine hk.trans ((Real.exp_le_exp.2 ?_).trans (residual_bounds (s n) (c n) (hc n)).2.2)
   linarith
+
+private lemma residual_pos (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (hc : ∀ n, ∀ i ∈ s n, 0 ≤ c n i) :
+    ∀ᶠ n : ℕ in atTop, 0 < ∏ i ∈ s n, (1 + c n i) :=
+  Filter.Eventually.of_forall fun n => Finset.prod_pos fun i hi => by linarith [hc n i hi]
+
+/-- Count >= A n^d and c >= n^(e - delta) uniformly with d + e > 0: min(c, 1) >= n^min(e', 0), so
+    sum min(c, 1) >= A n^(d + min(e', 0)) with a positive exponent (e' = e - (d + e) / 2). -/
+private lemma residual_faster (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) {A d e : ℝ} (hA : 0 < A) (hd : 0 < d)
+    (hde : 0 < d + e) (hc : ∀ n, ∀ i ∈ s n, 0 ≤ c n i)
+    (hcard : ∀ᶠ n : ℕ in atTop, A * (n : ℝ) ^ d ≤ (s n).card)
+    (hlow : ∀ δ > 0, ∀ᶠ n : ℕ in atTop, ∀ i ∈ s n, (n : ℝ) ^ (e - δ) ≤ c n i) :
+    Tendsto (fun n => Real.log (∏ i ∈ s n, (1 + c n i)) / Real.log (n : ℝ)) atTop atTop := by
+  rw [← pow_le_iff_ratio (residual_pos s c hc)]
+  intro k
+  set e' := e - (d + e) / 2 with he'
+  have hη : 0 < d + min e' 0 := by
+    rcases le_total e' 0 with h | h
+    · rw [min_eq_left h]
+      linarith
+    · rw [min_eq_right h]
+      linarith
+  refine residual_pow s c hη (half_pos hA) hc ?_ k
+  filter_upwards [hcard, hlow ((d + e) / 2) (by linarith), one_le_nat] with n hn hl h1
+  have hnpos : (0 : ℝ) < n := by linarith
+  have hmin : ∀ i ∈ s n, (n : ℝ) ^ (min e' 0) ≤ min (c n i) 1 := fun i hi =>
+    le_min ((Real.rpow_le_rpow_of_exponent_le h1 (min_le_left _ _)).trans (hl i hi))
+      (Real.rpow_le_one_of_one_le_of_nonpos h1 (min_le_right _ _))
+  calc 2 * (A / 2) * (n : ℝ) ^ (d + min e' 0)
+      = A * (n : ℝ) ^ d * (n : ℝ) ^ (min e' 0) := by rw [Real.rpow_add hnpos]; ring
+    _ ≤ ((s n).card : ℝ) * (n : ℝ) ^ (min e' 0) :=
+        mul_le_mul_of_nonneg_right hn (Real.rpow_nonneg hnpos.le _)
+    _ = (s n).card • (n : ℝ) ^ (min e' 0) := (nsmul_eq_mul _ _).symm
+    _ ≤ ∑ i ∈ s n, min (c n i) 1 := Finset.card_nsmul_le_sum _ _ _ hmin
+
+private lemma residual_const (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) {A d γ : ℝ} (hA : 0 < A) (hd : 0 < d)
+    (hγ : 0 < γ) (hc : ∀ n, ∀ i ∈ s n, 0 ≤ c n i) (hcard : ∀ᶠ n : ℕ in atTop, A * (n : ℝ) ^ d ≤ (s n).card)
+    (hg : ∀ n, ∀ i ∈ s n, γ ≤ c n i) :
+    Tendsto (fun n => Real.log (∏ i ∈ s n, (1 + c n i)) / Real.log (n : ℝ)) atTop atTop := by
+  refine residual_faster s c (e := 0) hA hd (by linarith) hc hcard fun δ hδ => ?_
+  filter_upwards [(tendsto_rpow_neg_atTop hδ).comp tendsto_natCast_atTop_atTop |>.eventually
+    (gt_mem_nhds hγ)] with n hn i hi
+  rw [zero_sub]
+  exact (le_of_lt hn).trans (hg n i hi)
+
+/-- 0 <= log prod <= sum c <= C, so the ratio is squeezed by C / log n. -/
+private lemma residual_bounded_sum (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) {C : ℝ} (hc : ∀ n, ∀ i ∈ s n, 0 ≤ c n i)
+    (hsum : ∀ᶠ n : ℕ in atTop, ∑ i ∈ s n, c n i ≤ C) :
+    Tendsto (fun n => Real.log (∏ i ∈ s n, (1 + c n i)) / Real.log (n : ℝ)) atTop (𝓝 0) := by
+  have hC : Tendsto (fun n : ℕ => C / Real.log (n : ℝ)) atTop (𝓝 0) :=
+    tendsto_const_nhds.div_atTop (Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop)
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hC ?_ ?_
+  · filter_upwards [log_nat_pos] with n hlog
+    refine div_nonneg (Real.log_nonneg ?_) hlog.le
+    linarith [(residual_bounds (s n) (c n) (hc n)).1, Finset.sum_nonneg (hc n)]
+  · filter_upwards [hsum, residual_pos s c hc, log_nat_pos] with n hn hpos hlog
+    refine div_le_div_of_nonneg_right ?_ hlog.le
+    calc Real.log (∏ i ∈ s n, (1 + c n i)) ≤ Real.log (Real.exp (∑ i ∈ s n, c n i)) :=
+          Real.log_le_log hpos (residual_bounds (s n) (c n) (hc n)).2.1
+      _ = ∑ i ∈ s n, c n i := Real.log_exp _
+      _ ≤ C := hn
+
+/-- Count <= B n^d and c <= n^(e + delta) with d + e < 0 and delta = -(d + e) / 2: sum c <= B n^(-delta) <= 1. -/
+private lemma residual_bounded (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) {B d e : ℝ} (hde : d + e < 0)
+    (hc : ∀ n, ∀ i ∈ s n, 0 ≤ c n i) (hcard : ∀ᶠ n : ℕ in atTop, ((s n).card : ℝ) ≤ B * (n : ℝ) ^ d)
+    (hup : ∀ δ > 0, ∀ᶠ n : ℕ in atTop, ∀ i ∈ s n, c n i ≤ (n : ℝ) ^ (e + δ)) :
+    Tendsto (fun n => Real.log (∏ i ∈ s n, (1 + c n i)) / Real.log (n : ℝ)) atTop (𝓝 0) := by
+  have hδ : 0 < -(d + e) / 2 := by linarith
+  have hsmall := ((tendsto_rpow_neg_atTop hδ).comp tendsto_natCast_atTop_atTop).const_mul B
+  refine residual_bounded_sum s c (C := 1) hc ?_
+  filter_upwards [hcard, hup _ hδ, hsmall.eventually (gt_mem_nhds (by simp : B * 0 < 1)), one_le_nat]
+    with n hn hu hs h1
+  have hnpos : (0 : ℝ) < n := by linarith
+  have hpow : (0 : ℝ) ≤ (n : ℝ) ^ (e + -(d + e) / 2) := Real.rpow_nonneg hnpos.le _
+  calc ∑ i ∈ s n, c n i ≤ (s n).card • (n : ℝ) ^ (e + -(d + e) / 2) := Finset.sum_le_card_nsmul _ _ _ hu
+    _ = ((s n).card : ℝ) * (n : ℝ) ^ (e + -(d + e) / 2) := nsmul_eq_mul _ _
+    _ ≤ B * (n : ℝ) ^ d * (n : ℝ) ^ (e + -(d + e) / 2) := mul_le_mul_of_nonneg_right hn hpow
+    _ = B * (n : ℝ) ^ (-(-(d + e) / 2)) := by
+        rw [mul_assoc, ← Real.rpow_add hnpos]
+        congr 2
+        ring
+    _ ≤ 1 := le_of_lt hs
+
+theorem lipschitz_residual_product_identity_holds : lipschitz_residual_product_identity :=
+  ⟨residual_bounds, fun s c _ _ k hε ha hc hsum => residual_pow s c hε ha hc hsum k,
+    fun s c _ _ _ hA hd hde hc hcard hlow => residual_faster s c hA hd hde hc hcard hlow,
+    fun s c _ _ _ hA hd hγ hc hcard hg => residual_const s c hA hd hγ hc hcard hg,
+    fun s c _ _ _ hde hc hcard hup => residual_bounded s c hde hc hcard hup,
+    fun s c _ hc hsum => residual_bounded_sum s c hc hsum⟩
+
+/-! ### The recurrence of a stream's blocks -/
+
+/-- The solution of x_(l+1) = a_l x_l + b_l satisfies the same recurrence one step on. -/
+private lemma rec_solution_succ (a b : ℕ → ℝ) (x0 : ℝ) (L : ℕ) :
+    (∏ l ∈ Finset.range (L + 1), a l) * x0 +
+        ∑ j ∈ Finset.range (L + 1), b j * ∏ l ∈ Finset.Ico (j + 1) (L + 1), a l =
+      a L * ((∏ l ∈ Finset.range L, a l) * x0 + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l)
+        + b L := by
+  rw [Finset.prod_range_succ, Finset.sum_range_succ, Finset.Ico_self, Finset.prod_empty]
+  have hsum : ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) (L + 1), a l =
+      a L * ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l := by
+    rw [Finset.mul_sum]
+    refine Finset.sum_congr rfl fun j hj => ?_
+    rw [Finset.prod_Ico_succ_top (Nat.succ_le_of_lt (Finset.mem_range.1 hj))]
+    ring
+  rw [hsum]
+  ring
+
+private lemma rec_upper (x a b : ℕ → ℝ) (ha : ∀ l, 0 ≤ a l) (h : ∀ l, x (l + 1) ≤ a l * x l + b l) (L : ℕ) :
+    x L ≤ (∏ l ∈ Finset.range L, a l) * x 0 + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l := by
+  induction L with
+  | zero => simp
+  | succ L ih =>
+    rw [rec_solution_succ]
+    exact (h L).trans (add_le_add_left (mul_le_mul_of_nonneg_left ih (ha L)) _)
+
+private lemma rec_lower (x a b : ℕ → ℝ) (ha : ∀ l, 0 ≤ a l) (h : ∀ l, a l * x l + b l ≤ x (l + 1)) (L : ℕ) :
+    (∏ l ∈ Finset.range L, a l) * x 0 + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ≤ x L := by
+  induction L with
+  | zero => simp
+  | succ L ih =>
+    rw [rec_solution_succ]
+    exact (add_le_add_left (mul_le_mul_of_nonneg_left ih (ha L)) _).trans (h L)
+
+private lemma one_le_prod_of_one_le {a : ℕ → ℝ} (ha : ∀ l, 1 ≤ a l) (s : Finset ℕ) : 1 ≤ ∏ l ∈ s, a l := by
+  calc (1 : ℝ) = ∏ l ∈ s, (1 : ℝ) := by simp
+    _ ≤ ∏ l ∈ s, a l := Finset.prod_le_prod₀ (fun _ _ => zero_le_one) fun l _ => ha l
+
+/-- The tail product over (j, L) is at most the whole product, as the factors are at least 1. -/
+private lemma prod_Ico_le_prod_range {a : ℕ → ℝ} (ha : ∀ l, 1 ≤ a l) {j L : ℕ} (hj : j < L) :
+    ∏ l ∈ Finset.Ico (j + 1) L, a l ≤ ∏ l ∈ Finset.range L, a l := by
+  rw [← Finset.prod_range_mul_prod_Ico a (Nat.succ_le_of_lt hj)]
+  nlinarith [one_le_prod_of_one_le ha (Finset.range (j + 1)), one_le_prod_of_one_le ha (Finset.Ico (j + 1) L)]
+
+private lemma rec_sandwich (a b : ℕ → ℝ) (x0 : ℝ) (L : ℕ) (ha : ∀ l, 1 ≤ a l) (hb : ∀ l, 0 ≤ b l)
+    (hx : 0 ≤ x0) :
+    (∏ l ∈ Finset.range L, a l) * x0 ≤
+        (∏ l ∈ Finset.range L, a l) * x0 + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ∧
+    x0 + ∑ j ∈ Finset.range L, b j ≤
+        (∏ l ∈ Finset.range L, a l) * x0 + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ∧
+    (∏ l ∈ Finset.range L, a l) * x0 + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ≤
+        (∏ l ∈ Finset.range L, a l) * (x0 + ∑ j ∈ Finset.range L, b j) ∧
+    ∀ j < L, b j ≤ b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ∧
+      b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ≤
+        (∏ l ∈ Finset.range L, a l) * x0 + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ∧
+      b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ≤ (∏ l ∈ Finset.range L, a l) * b j := by
+  have hP := one_le_prod_of_one_le ha (Finset.range L)
+  have hterm : ∀ j ∈ Finset.range L, 0 ≤ b j * ∏ l ∈ Finset.Ico (j + 1) L, a l := fun j _ =>
+    mul_nonneg (hb j) (zero_le_one.trans (one_le_prod_of_one_le ha _))
+  have hS := Finset.sum_nonneg hterm
+  have hlow : ∀ j ∈ Finset.range L, b j ≤ b j * ∏ l ∈ Finset.Ico (j + 1) L, a l := fun j _ => by
+    nlinarith [hb j, one_le_prod_of_one_le ha (Finset.Ico (j + 1) L)]
+  have hup : ∀ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ≤ (∏ l ∈ Finset.range L, a l) * b j :=
+    fun j hj => by
+      have := prod_Ico_le_prod_range ha (Finset.mem_range.1 hj)
+      nlinarith [hb j]
+  refine ⟨by linarith, ?_, ?_, fun j hj => ⟨?_, ?_, hup j (Finset.mem_range.2 hj)⟩⟩
+  · nlinarith [Finset.sum_le_sum hlow]
+  · rw [mul_add]
+    linarith [Finset.sum_le_sum hup, Finset.mul_sum (Finset.range L) b (∏ l ∈ Finset.range L, a l)]
+  · exact hlow j (Finset.mem_range.2 hj)
+  · have := Finset.single_le_sum hterm (Finset.mem_range.2 hj)
+    nlinarith
+
+theorem lipschitz_stack_recurrence_identity_holds : lipschitz_stack_recurrence_identity :=
+  ⟨fun x a b ha => ⟨fun h L => rec_upper x a b ha h L, fun h L => rec_lower x a b ha h L⟩,
+    fun a b x0 L ha hb hx => rec_sandwich a b x0 L ha hb hx⟩
 
 end TensorEngine

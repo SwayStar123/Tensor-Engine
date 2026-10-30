@@ -9,5 +9,6 @@ namespace TensorEngine
 #print axioms lipschitz_composition_identity_holds
 #print axioms lipschitz_growth_algebra_identity_holds
 #print axioms lipschitz_residual_product_identity_holds
+#print axioms lipschitz_stack_recurrence_identity_holds
 
 end TensorEngine
