@@ -12,7 +12,7 @@ from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
-from ..lipschitz import OpBound, least
+from ..lipschitz import OpBound, extent, least, spread
 from .base import (Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
                    require_square_first_step, visible_keys)
 from .softmax import visibility
@@ -120,13 +120,15 @@ class Attend(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         # per query and head h, ||sum_k p_kh u_kh|| <= ||p_.h||_1 max_k ||u_kh|| (u: a value or its change), and
-        # sum_h max_k ||u_kh||^2 <= H max_k ||u_k||^2: RMS at most sqrt(H) ||p|| RMS(u); entrywise at most ||p|| max |u|.
-        # dout = dp v + p' dv
+        # sum_h max_k ||u_kh||^2 <= s^2 N max_k RMS(u_k)^2 over the N features, s^2 = H at worst or the spread premise:
+        # RMS at most s ||p|| RMS(u); entrywise at most ||p|| max |u|. dout = dp v + p' dv
         p, v = xs
-        heads = ctx.numel(op.inputs[0].dims)
-        mass, values = p.size_in("keys_l1"), least(math.sqrt(heads) * v.size_in("rms"), v.size_in("max"))
-        return OpBound(("keys_l1", "rms"), (values, math.sqrt(heads) * mass), mass * values,
-                       also={"max": mass * v.size_in("max")})
+        s = least(extent(ctx, op.inputs[0].dims) ** 0.5, spread(op))
+        mass, values = p.size_in("keys_l1"), least(s * v.size_in("rms"), v.size_in("max"))
+        return OpBound(("keys_l1", "rms"), (values, s * mass), mass * values, also={"max": mass * v.size_in("max")})
+
+    def spread_heads(self, op):
+        return {1: op.inputs[0].dims}           # a value's features per probability (head)
 
     def constants(self, op, step):
         import torch

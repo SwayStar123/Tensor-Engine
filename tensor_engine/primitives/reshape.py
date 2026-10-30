@@ -10,7 +10,7 @@ from .. import rulelang
 from ..capture import Law
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
-from ..lipschitz import OpBound, const, feature_axes, least, scaled, trailing
+from ..lipschitz import OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from .base import POSITION, Primitive, UnsupportedFirstStepError, passes
 from .dependence import Gather
@@ -138,8 +138,8 @@ class Reshape(Gather, Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         x = xs[0]
-        n_in, n_out = ctx.numel(op.inputs[0].dims), ctx.numel(op.output.dims)
-        touched = _touched(op, n_in, n_out)
+        n_in, n_out = extent(ctx, op.inputs[0].dims), extent(ctx, op.output.dims)
+        touched = _touched(op, int(n_in.value), int(n_out.value))
         order = op.attrs.get("order")
         if x.norm == "keys_l1" and order is not None and any(
                 order[i] != i for i in range(len(order)) if i - len(order) not in feature_axes(op.output)):
@@ -148,11 +148,11 @@ class Reshape(Gather, Primitive):
             # entries moved across slots (or selected), or the slots permuted: each is one of the example's, so the
             # largest is kept
             return OpBound(("max",), (const(1.0),), x.size_in("max"), "max", keys=x.keys)
-        if touched == 1 and n_in == n_out:
+        if touched == 1 and n_in.value == n_out.value:
             return scaled(x)                          # a slot's entries regrouped
         # an output slot holds entries of at most `touched` input slots: ms(y) <= touched n_in ms(x) / n_out
-        k = math.sqrt(touched * n_in / n_out)
-        return OpBound(("rms",), (const(k),), least(k * x.size_in("rms"), x.size_in("max")), keys=x.keys,
+        k = (touched * n_in / n_out) ** 0.5
+        return OpBound(("rms",), (k,), least(k * x.size_in("rms"), x.size_in("max")), keys=x.keys,
                        also={"max": x.size_in("max")})
 
     def run(self, op, xs, w, ctx):

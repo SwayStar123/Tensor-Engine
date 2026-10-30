@@ -34,7 +34,7 @@ from ..capture import Law, averaged
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEAN_PLUS_NOISE
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
-from ..lipschitz import OpBound, const, least
+from ..lipschitz import OpBound, extent, least
 from .base import Primitive, RegimeRead
 
 SPREAD_POOLING = Stated(
@@ -157,13 +157,13 @@ class Pool(Primitive):
         # Cov_p(dz, v) <= max_j |dz_j| max_j |v_j| (Popoviciu); sum_c max_j u_j[c]^2 over the m pooled positions is at
         # most min(m, D_out) times a position's sum of squares: RMS factor sqrt(min(m, D_out) D_in / D_out). The bias
         # is measured as columns (its largest per-channel RMS over its S slots), so max |db| <= sqrt(S) times it
-        d_in, d_out = ctx.numel(op.inputs[0].dims), ctx.numel(op.output.dims)
-        m = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
-        spread = math.sqrt(min(m, d_out) * d_in / d_out)
+        d_in, d_out = extent(ctx, op.inputs[0].dims), extent(ctx, op.output.dims)
+        m = extent(ctx, (op.attrs["block"],)) * (2 if op.attrs["overlap"] else 1)
+        spread = (least(m, d_out) * d_in / d_out) ** 0.5
         v = xs[0]
         top = v.size_in("max")
-        slots = None if weight is None else math.sqrt(ctx.size(op.param.shape[0]))
-        return OpBound(("rms", "rms"), (const(spread), spread * top), least(top, spread * v.size_in("rms")),
+        slots = None if weight is None else extent(ctx, op.param.shape[:1]) ** 0.5
+        return OpBound(("rms", "rms"), (spread, spread * top), least(top, spread * v.size_in("rms")),
                        weight=None if weight is None else slots * top, also={"max": top})
 
     def constants(self, op, step):

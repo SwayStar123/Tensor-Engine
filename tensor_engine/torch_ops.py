@@ -340,6 +340,7 @@ class Context:
     constant: Callable[[Op, str], float] | None = None     # transferred numeric op attribute
     buffer: Callable[[str], torch.Tensor] | None = None     # fixed graph buffer at the current build
     init_law: InitLaw = InitLaw.GAUSSIAN          # how random parameters are drawn (`init_law`)
+    factor_scale: Callable[[Op], Mono] | None = None  # how `factor` grows (`lipschitz.factor`)
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)

@@ -11,7 +11,7 @@ from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..lipschitz import OpBound, least
+from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from .base import KEYS, POSITION, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes
 
 
@@ -144,12 +144,17 @@ class Contract(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         # per score entry |c a_h . b_h| <= |c| ||a_h|| ||b_h|| (Cauchy-Schwarz over the n contracted features; a head's
-        # l2 norm is at most the slot's, sqrt(N) RMS, or sqrt(n) max); a_h . b_h - a'_h . b'_h = da_h . b_h + a'_h db_h
-        c, n = abs(ctx.factor(op)), math.sqrt(ctx.numel(op.attrs["over"]))
-        n_slot = math.sqrt(ctx.numel(op.inputs[0].dims))
-        a, b =(least(n_slot * x.size_in("rms"), n * x.size_in("max")) for x in xs)
-        return OpBound(("rms", "rms"), (c * n_slot * b, c * n_slot * a), c * a * b, "max",
-                       keys=finite_keys(op, ctx))
+        # l2 norm is at most the slot's, sqrt(N) RMS, s sqrt(n) RMS under the spread premise, or sqrt(n) max);
+        # a_h . b_h - a'_h . b'_h = da_h . b_h + a'_h db_h
+        c, n = factor(ctx, op), extent(ctx, op.attrs["over"]) ** 0.5
+        head = least(extent(ctx, op.inputs[0].dims) ** 0.5, spread(op) * n) if self.spread_heads(op) else n
+        a, b = (least(head * x.size_in("rms"), n * x.size_in("max")) for x in xs)
+        return OpBound(("rms", "rms"), (c * head * b, c * head * a), c * a * b, "max", keys=key_count(op, ctx))
+
+    def spread_heads(self, op):
+        over = op.attrs["over"]
+        heads = {i: tuple(d for d in t.dims if d not in over) for i, t in enumerate(op.inputs)}
+        return heads if any(heads.values()) else {}
 
     def constants(self, op, step):
         import torch

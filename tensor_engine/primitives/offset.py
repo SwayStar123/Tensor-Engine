@@ -89,6 +89,7 @@ class Offset(Primitive):
         x = xs[0]
         norm = x.norm if x.norm in ("rms", "max") else "rms"
         c = torch.as_tensor(_constant(op, torch.zeros((), dtype=torch.float64), ctx)).abs().max().item()
+        c = const(c) if "value" in op.attrs else const(c, f"{op.output.name}: a fixed table's entries")
         return OpBound((norm,), (const(1.0),), x.size_in(norm) + c, norm, keys=x.keys,
                        also={"max": x.size_in("max") + c})
 

@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Lipschitz.lean. -/
 import Mathlib.Topology.MetricSpace.Pseudo.Defs
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Analysis.SpecialFunctions.Log.Basic
 
 namespace TensorEngine
 
@@ -18,5 +19,37 @@ def lipschitz_composition_identity : Prop :=
     (∀ z ∈ T, (fun i => u i z) ∈ S) →
     ∀ z ∈ T, ∀ z' ∈ T,
       dist (f (fun i => u i z)) (f (fun i => u i z')) ≤ ∑ s, (∑ i, L i * K i s) * dist (z s) (z' s)
+
+/-- Exponent algebra of positive functions. For f, g : N -> R eventually positive, let the exponent of f be the limit of log f(n) / log n. If f and g have exponents a and b, then f g, f + g, min(f, g) and max(f, g) have exponents a + b, max(a, b), min(a, b) and max(a, b). If f's ratio tends to +inf (f grows faster than every power) and g has exponent b, then f g, f + g and max(f, g) grow faster than every power and min(f, g) has exponent b; if both grow faster than every power, so do all four.
+    Used by: lipschitz.growth (the exponent of every certified constant along a scaling axis, from its leaves'). -/
+def lipschitz_growth_algebra_identity : Prop :=
+  (∀ (f g : ℕ → ℝ) (a b : ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → (∀ᶠ n in Filter.atTop, 0 < g n) →
+    Filter.Tendsto (fun n => Real.log (f n) / Real.log (n : ℝ)) Filter.atTop (nhds a) →
+    Filter.Tendsto (fun n => Real.log (g n) / Real.log (n : ℝ)) Filter.atTop (nhds b) →
+    Filter.Tendsto (fun n => Real.log (f n * g n) / Real.log (n : ℝ)) Filter.atTop (nhds (a + b)) ∧
+    Filter.Tendsto (fun n => Real.log (f n + g n) / Real.log (n : ℝ)) Filter.atTop (nhds (max a b)) ∧
+    Filter.Tendsto (fun n => Real.log (min (f n) (g n)) / Real.log (n : ℝ)) Filter.atTop (nhds (min a b)) ∧
+    Filter.Tendsto (fun n => Real.log (max (f n) (g n)) / Real.log (n : ℝ)) Filter.atTop (nhds (max a b))) ∧
+  (∀ (f g : ℕ → ℝ) (b : ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → (∀ᶠ n in Filter.atTop, 0 < g n) →
+    Filter.Tendsto (fun n => Real.log (f n) / Real.log (n : ℝ)) Filter.atTop Filter.atTop →
+    Filter.Tendsto (fun n => Real.log (g n) / Real.log (n : ℝ)) Filter.atTop (nhds b) →
+    Filter.Tendsto (fun n => Real.log (f n * g n) / Real.log (n : ℝ)) Filter.atTop Filter.atTop ∧
+    Filter.Tendsto (fun n => Real.log (f n + g n) / Real.log (n : ℝ)) Filter.atTop Filter.atTop ∧
+    Filter.Tendsto (fun n => Real.log (min (f n) (g n)) / Real.log (n : ℝ)) Filter.atTop (nhds b) ∧
+    Filter.Tendsto (fun n => Real.log (max (f n) (g n)) / Real.log (n : ℝ)) Filter.atTop Filter.atTop) ∧
+  (∀ (f g : ℕ → ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → (∀ᶠ n in Filter.atTop, 0 < g n) →
+    Filter.Tendsto (fun n => Real.log (f n) / Real.log (n : ℝ)) Filter.atTop Filter.atTop →
+    Filter.Tendsto (fun n => Real.log (g n) / Real.log (n : ℝ)) Filter.atTop Filter.atTop →
+    Filter.Tendsto (fun n => Real.log (f n * g n) / Real.log (n : ℝ)) Filter.atTop Filter.atTop ∧
+    Filter.Tendsto (fun n => Real.log (f n + g n) / Real.log (n : ℝ)) Filter.atTop Filter.atTop ∧
+    Filter.Tendsto (fun n => Real.log (min (f n) (g n)) / Real.log (n : ℝ)) Filter.atTop Filter.atTop ∧
+    Filter.Tendsto (fun n => Real.log (max (f n) (g n)) / Real.log (n : ℝ)) Filter.atTop Filter.atTop)
+
+/-- Products of residual factors. For finitely many c_i >= 0: 1 + sum_i c_i <= prod_i (1 + c_i) <= exp(sum_i c_i), and exp(sum_i min(c_i, 1) / 2) <= prod_i (1 + c_i). So L blocks multiplying by 1 + c_l give a product between 1 and e^C when sum_l c_l <= C, and one faster than every power of n when sum_l min(c_l, 1) grows like a positive power of n.
+    Used by: lipschitz.Certificate.exponents (the growth along depth of the constants a stream's blocks carry). -/
+def lipschitz_residual_product_identity : Prop :=
+  ∀ (s : Finset ℕ) (c : ℕ → ℝ), (∀ i ∈ s, 0 ≤ c i) →
+    1 + ∑ i ∈ s, c i ≤ ∏ i ∈ s, (1 + c i) ∧ ∏ i ∈ s, (1 + c i) ≤ Real.exp (∑ i ∈ s, c i) ∧
+    Real.exp ((∑ i ∈ s, min (c i) 1) / 2) ≤ ∏ i ∈ s, (1 + c i)
 
 end TensorEngine
