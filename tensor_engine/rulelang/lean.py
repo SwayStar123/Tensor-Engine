@@ -5,11 +5,12 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Coef, Do, EffectiveCount, Else, Emit,
-               Expr, Fail, Flag, If, Input, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref, Regime, Require,
-               RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
+from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Coef, Do, Each, EffectiveCount, Else,
+               Emit, Expr, Fail, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref,
+               Regime, Require, RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var,
+               walk)
 
-LEAVES = (Input, Change, Var, Attr, Unit)       # not worth a name of their own
+LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
 
 
@@ -86,6 +87,10 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.change {n.index})"
     if isinstance(n, Var):
         return f"(.var .{camel(n.name)})"
+    if isinstance(n, Item):
+        return f"(.item .{n.what})"
+    if isinstance(n, Each):
+        return f"(.each {n.first} {expr(n.body, names)})"
     if isinstance(n, Attr):
         return f"(.attr .{camel(n.name)})"
     if isinstance(n, Unit):
@@ -274,11 +279,14 @@ def render() -> str:
         lines += [f"/-- `{python_name}` -/", f"def {lean_name} : Expr :=", f"  {expr(e, names)}", ""]
         names[id(e)] = lean_name
     for rs in rule_sets():
-        backward = ", ".join(expr(e, names) for e in rs.backward)
+        if isinstance(rs.backward, Each):
+            backward = f".each {expr(rs.backward.body, names)}"
+        else:
+            backward = f".inputs [{', '.join(expr(e, names) for e in rs.backward)}]"
         param = "none" if rs.param_activation is None else f"some {expr(rs.param_activation, names)}"
         lines += [f"/-- `{rs.name}` -/", f"@[simp] def {rs.name} : RuleSet where",
                   f"  forward := {expr(rs.forward, names)}", f"  delta := {expr(rs.delta, names)}",
-                  f"  backward := [{backward}]", f"  paramActivation := {param}", ""]
+                  f"  backward := {backward}", f"  paramActivation := {param}", ""]
     for direction, kinds in dispatch().items():
         table = textwrap.wrap(", ".join(f"({_string(kind)}, {rs.name})" for kind, rs in kinds.items()), 112,
                               break_long_words=False, break_on_hyphens=False)

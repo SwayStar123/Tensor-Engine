@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Callable
 
 from .. import rules
+from ..exponents import mono_max
 from ..graph import as_dims, total_size
 from ..param_geometry import is_lookup_input
 
@@ -58,6 +59,38 @@ def _inserts_constant(env):
     return inserts_constant(env.op.attrs["transform"])
 
 
+def _dominant_input_size(env):
+    """The largest input's size, which must be one of the inputs' sizes (inputs growing along different axes have no
+    single leading one: their sum is an envelope)."""
+    sizes = [t.size for t in env.op.inputs]
+    largest = mono_max(sizes)
+    if largest not in sizes:
+        raise NotImplementedError(f"{env.op.kind} {env.op.output.name}: no input size dominates ({sizes})")
+    return largest
+
+
+def _stack_depth(env):
+    """The depth of the residual stream or depth stack input 0 is a view of (absent if it is neither)."""
+    from ..primitives.depth_stack import stack_depth
+    try:
+        return stack_depth(env.op.inputs[0])
+    except ValueError:
+        return None
+
+
+def _item(env) -> int:
+    if env.item is None:
+        raise ValueError(f"{env.op.kind} {env.op.output.name}: an Item read outside an Each")
+    return env.item
+
+
+# name -> resolver(env) giving the monomial or None (absent) of the input an `Each` is at
+ITEMS: dict[str, Callable] = {
+    "input": lambda env: env.xs[_item(env)],
+    "change": lambda env: env.dxs[_item(env)],
+    "size": lambda env: env.op.inputs[_item(env)].size,
+}
+
 # name -> resolver(env) giving a monomial or None (absent)
 VARS: dict[str, Callable] = {
     "sigma": _param_part("sigma"), "mu": _param_part("mu"), "grown": _param_part("grown"),
@@ -67,6 +100,8 @@ VARS: dict[str, Callable] = {
     "param_fan_out": lambda env: env.op.param.fan_out,
     "output_size": lambda env: env.op.output.size,
     "input_size": lambda env: env.op.inputs[0].size,
+    "dominant_input_size": _dominant_input_size,
+    "stack_depth": _stack_depth,
     "over_size": lambda env: total_size(as_dims(env.op.attrs["over"])),
     "block_size": lambda env: env.op.attrs["block"].size,
     "routed_output": _routed_output,

@@ -11,10 +11,10 @@ from .. import claims as claims_package
 from .. import rules
 from ..errors import DerivationError
 from ..exponents import ONE
-from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Coef, Cond, Do, EffectiveCount, Else, Emit,
-               Expr, Fail, Flag, If, Input, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref, Regime, Require,
-               RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
-from .vocabulary import FLAGS, STRS, VARS
+from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Coef, Cond, Do, Each, EffectiveCount, Else, Emit,
+               Expr, Fail, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref, Regime,
+               Require, RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
+from .vocabulary import FLAGS, ITEMS, STRS, VARS
 
 _recording: list[set] = []
 
@@ -44,6 +44,7 @@ class _Env:
     assumptions: Callable       # read only by the rules that need them (as is the factor)
     factor: Callable
     bound: dict = field(default_factory=dict)
+    item: int | None = None     # the input an `Each` is at
 
     @property
     def a(self):
@@ -145,6 +146,25 @@ def _eval_Change(node, env) -> list:
 
 def _eval_Var(node, env) -> list:
     return _terms(VARS[node.name](env))
+
+
+def _eval_Item(node, env) -> list:
+    return _terms(ITEMS[node.what](env))
+
+
+def _items(first: int, env):
+    """The inputs from ``first`` on, ``env.item`` set to each in turn."""
+    outer = env.item
+    try:
+        for index in range(first, len(env.op.inputs)):
+            env.item = index
+            yield index
+    finally:
+        env.item = outer
+
+
+def _eval_Each(node, env) -> list:
+    return [t for _ in _items(node.first, env) for t in evaluate(node.body, env)]
 
 
 def _eval_Attr(node, env) -> list:
@@ -320,6 +340,8 @@ _EVALUATORS = {
     Input: _eval_Input,
     Change: _eval_Change,
     Var: _eval_Var,
+    Item: _eval_Item,
+    Each: _eval_Each,
     Attr: _eval_Attr,
     Unit: _eval_Unit,
     Sum: _eval_Sum,
@@ -423,6 +445,8 @@ def delta(rs: RuleSet, op, xs: list, dxs: list, p, ctx) -> list:
 
 def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
     env = _Env(rs, "backward", op, xs, [], g, p, None, lambda: a, lambda: factor)
+    if isinstance(rs.backward, Each):
+        return [_max(evaluate(rs.backward.body, env)) for _ in _items(0, env)]
     return [_max(evaluate(e, env)) for e in rs.backward]
 
 

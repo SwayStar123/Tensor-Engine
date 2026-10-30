@@ -10,14 +10,14 @@ import pytest
 from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
-from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Coef, Do, EffectiveCount, Emit, Fail,
-                                    If, Input, Le, Let, MaxOf, Prune, Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term,
-                                    claim, present)
+from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Coef, Do, Each, EffectiveCount, Emit,
+                                    Fail, If, Input, Item, Le, Let, MaxOf, Prune, Ref, Regime, Require, RuleSet, Str, Sub,
+                                    Sum, Term, Var, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
 from tensor_engine.rulelang.semantics import record_branches
-from tensor_engine.rulelang.vocabulary import ATTRS, FLAGS, STRS, VARS
+from tensor_engine.rulelang.vocabulary import ATTRS, FLAGS, ITEMS, STRS, VARS
 from tests import gen_rulecheck_claims as gen
 
 LANG = TARGET.with_name("Lang.lean")
@@ -35,7 +35,8 @@ def _constructors(inductive: str) -> set[str]:
     return set(re.findall(r"\|\s*(\w+)", body))
 
 
-@pytest.mark.parametrize("inductive,names", [("Var", VARS), ("Attr", ATTRS), ("StrVar", STRS), ("Flag", FLAGS)])
+@pytest.mark.parametrize("inductive,names", [("Var", VARS), ("Attr", ATTRS), ("StrVar", STRS), ("Flag", FLAGS),
+                                             ("ItemRead", ITEMS)])
 def test_the_lean_semantics_reads_the_same_vocabulary(inductive, names):
     assert _constructors(inductive) == {camel(n) for n in names}
 
@@ -50,10 +51,10 @@ LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward"
 
 
 # the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
-_PORTED = {"act", "add", "attend", "bias", "contract", "expand", "gain", "grouped", "keymask", "lerp", "linear", "mul", "norm",
-           "offset", "pool", "position_reduce", "reshape", "residual", "rope", "scale", "sink_softmax", "softmax",
-           "spatial_pool", "spatial_transform", "stop_gradient", "stream"}
-_PARAMS = {"bias", "gain", "grouped", "lerp", "linear", "norm", "pool", "residual", "sink_softmax"}
+_PORTED = {"act", "add", "attend", "bias", "concat", "contract", "depth_read", "expand", "gain", "grouped", "keymask",
+           "lerp", "linear", "mul", "norm", "offset", "pool", "position_reduce", "reshape", "residual", "rope", "scale",
+           "sink_softmax", "softmax", "spatial_pool", "spatial_transform", "stop_gradient", "stream"}
+_PARAMS = {"bias", "depth_read", "gain", "grouped", "lerp", "linear", "norm", "pool", "residual", "sink_softmax"}
 PORTED = {d: _PARAMS if d == "param_activation" else _PORTED for d in LEAN_RULES}
 
 
@@ -153,6 +154,40 @@ def test_present_drops_the_terms_reading_an_absent_argument_and_claim_does_not()
 def test_a_claims_multi_term_argument_is_iterated_outside_its_terms():
     # ADD_BOUND = [a, b]: for each a-term, both claim terms
     assert _forward(claim("ADD_BOUND", a=Cat(Input(0), Input(1)), b=ONE_), [W, L]) == [W, Mono(), L, Mono()]
+
+
+def _op_with_inputs(*sizes):
+    op = _Op()
+    op.inputs = tuple(type("Input", (), {"size": size})() for size in sizes)
+    return op
+
+
+def test_each_reads_every_input_from_first_on_in_order():
+    op = _op_with_inputs(W, L, W * 2)
+    rs = RuleSet("t", Each(Cat(Item("input"), Item("size"))), Each(Item("change"), first=1), ())
+    assert run_forward(rs, op, [W, L, W * 2], None, _Ctx()) == [W, W, L, L, W * 2, W * 2]
+    assert run_delta(rs, op, [W, L, W * 2], [W, None, L], None, _Ctx()) == [L]       # input 1 has no change
+    assert run_forward(RuleSet("t", Each(Item("input"), first=3), NOTHING, ()), op, [W, L, W * 2], None, _Ctx()) == []
+
+
+def test_each_as_a_backward_is_one_gradient_per_input_and_reads_nothing_outside_its_inputs():
+    from tensor_engine.rulelang import G
+    from tensor_engine.rulelang.semantics import backward as run_backward
+    rs = RuleSet("t", NOTHING, NOTHING, Each(MaxOf(Cat(G, Sum(G, Item("input"))))))
+    assert run_backward(rs, _op_with_inputs(W, L), [W, L * 2], L, None, None, Assumptions()) == [
+        mono_max([L, L + W]), mono_max([L, L + L * 2])]
+    assert expr(Each(Item("size"), first=1)) == "(.each 1 (.item .size))"
+    with pytest.raises(ValueError, match="not from 1"):
+        RuleSet("t", NOTHING, NOTHING, Each(Item("input"), first=1))
+    with pytest.raises(ValueError, match="outside an Each"):
+        _forward(Item("input"), [W])
+
+
+def test_the_dominant_input_size_is_one_of_the_inputs_sizes():
+    dominant = RuleSet("t", Var("dominant_input_size"), NOTHING, ())
+    assert run_forward(dominant, _op_with_inputs(W, W / 2, Mono()), [], None, _Ctx()) == [W]
+    with pytest.raises(NotImplementedError, match="no input size dominates"):
+        run_forward(dominant, _op_with_inputs(W, L), [], None, _Ctx())
 
 
 def test_effects_run_in_evaluation_order_and_have_no_terms():

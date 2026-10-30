@@ -468,9 +468,11 @@ def test_depth_read_key_change_is_relative_to_a_small_source():
 
     # sources of scale n^-1/2 changing by n^-1/2: their keys change by O(1), not by n^-1/2
     terms = rules.delta(op, [small, small], [small, small], scales, ctx)
-    assert depth_read._logit_change(op, [small, small], scales, ctx) == ([], [Mono.of(width=1)], [])
+    assert [expr for expr, _, _ in ctx.requirements] == [Mono.of(width=1)]       # the init query's logit change
     assert terms[2:] == [Mono.of(width=1) + small, Mono.of(width=1) + small]
-    assert depth_read._logit_change(op, [None, None], scales, ctx) == ([], [], [])
+    ctx = _DeltaContext(rules.Channel.PROP)
+    ctx.assumptions = Assumptions(propagation=Propagation(default=Mono()))
+    assert rules.delta(op, [small, small], [None, None], scales, ctx) == [] and ctx.requirements == []
 
 
 @pytest.mark.parametrize(("channel", "kept", "moved"), [(rules.Channel.PROP, "init", "grown"),
@@ -487,7 +489,10 @@ def test_depth_read_routes_its_output_change_and_checks_every_logit_change(chann
     dx = Mono.of(depth=-1)
     ctx = _DeltaContext(channel)
     ctx.assumptions = Assumptions(propagation=Propagation(default=Mono()))
-    logits = dict(zip(("update", "init", "grown"), depth_read._logit_change(op, [dx], scales, ctx)))
+    size = op.output.size
+    gains = rules.update_gains(size, Mono(), rules.param_structure(op, ctx.assumptions))
+    logits = {"update": [], "init": [scales.sigma + rules.propagation_gain(size, Mono(), Mono())],
+              "grown": [scales.grown + gain for gain in gains]}
     reads = {k: [dl - Mono.of(depth=1) + Mono() + rules.aligned_gain(Mono.of(depth=1), ctx.assumptions.activation_alignment)
                  for dl in v] for k, v in logits.items()}
     assert logits["init"] and logits["grown"] and not logits["update"]

@@ -55,23 +55,6 @@ def shareOf (op : OpInfo) (a : Assumptions) : Option Exp :=
   | some (_, s) => s
   | none => a.propagation.default
 
-/-- `primitives.depth_read._logit_change`: the query's update, and its init and grown parts on a changed (unit) key. -/
-def depthReadLogitChanges (op : OpInfo) (dxs : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
-    RuleM (List Exp) := do
-  let gains ← updateGains op.outputSize Exp.one (← structureOf op a) (positionsOf op)
-  let changed := dxs.any Option.isSome
-  let gain ← propagationGain op.outputSize Exp.one (shareOf op a)
-  let update := match p.bind (·.mu) with
-    | none => []
-    | some mu => gains.map (mu.add ·)
-  let init := match p.bind (·.sigma) with
-    | some sigma => if changed then [sigma.add gain] else []
-    | none => []
-  let grown := match p.bind (·.grown) with
-    | some g => if changed then gains.map (g.add ·) else []
-    | none => []
-  return update ++ init ++ grown
-
 /-- `rules.broadcast_mean`: the mean a broadcast parameter sum reads at the op's use (none: exactly zero, or built by
     training alone while the gradient scale is the init one). -/
 def broadcastMeanOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) :=
@@ -79,21 +62,11 @@ def broadcastMeanOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) :=
   | none => throw s!"broadcast gradient mean of {op.outputName} was not resolved"
   | some (_, mean, trainingOnly) => pure (if trainingOnly && a.gradientScale == "init" then none else mean)
 
-/-- `rules.concat_total`: the largest part's size, which must be one of the parts' sizes. -/
-def concatTotal (op : OpInfo) : RuleM Exp := do
+/-- `vocabulary._dominant_input_size`: the largest input's size, which must be one of the inputs' sizes. -/
+def dominantInputSize (op : OpInfo) : RuleM Exp := do
   let total ← maxOf op.inputSizes
   if op.inputSizes.contains total then return total
-  throw "concat: no part dominates the size"
-
-/-- `rules._concat`: each present part contributes claims.CONCAT_FORWARD's first term. -/
-def concat (op : OpInfo) (parts : List (Option Exp)) : RuleM (List Exp) := do
-  -- the present parts with their sizes; `concat_total` is computed (and may fail) only if a part is present
-  let present := (parts.zip op.inputSizes).filterMap fun (part, size) => part.map fun x => (x, size)
-  if present.isEmpty then return []
-  let total ← concatTotal op
-  let terms ← present.mapM fun (x, size) =>
-    CONCAT_FORWARD.present [("a", some x), ("size_a", some size), ("total", some total)]
-  return terms.flatten
+  throw s!"{op.kind} {op.outputName}: no input size dominates"
 
 /-- `rules._sum`: sum of exponents, `none` if any is absent. -/
 def sumOpt (parts : List (Option Exp)) : Option Exp :=

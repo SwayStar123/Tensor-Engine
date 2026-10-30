@@ -25,13 +25,6 @@ def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) :
 def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Exp := Exp.one) : RuleM Exp := do
   if let some rs := Gen.paramActivationRules op.kind then return ← rs.runParamActivation op xs a factor
   let _ ← need op.paramName "op.param"
-  if op.kind == "depth_read" then
-    let n ← need op.depth "the depth stack's sources"
-    let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", n)]) 0 "weight"
-    let values ← maxOf xs
-    let training := (values.add (← alignedGain op.outputSize "aligned")).add (← alignedGain n "aligned")
-    let init := (values.add (← alignedGain op.outputSize "independent")).add (← alignedGain n "independent")
-    return (← pick [training.add weight, init.add weight] a)
   if op.kind == "shortconv" then return ← nth xs 0 "xs[0]"
   throw s!"NotImplementedError {op.kind}"
 

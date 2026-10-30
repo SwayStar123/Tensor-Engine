@@ -17,8 +17,8 @@ namespace TensorEngine.Rules
 /-- `rulelang.VARS`: monomial quantities of the op, its parameter, context and assumptions (absent: no terms). -/
 inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize
-  | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean
-  | blockSize
+  | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
+  | stackDepth | blockSize
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -26,13 +26,16 @@ inductive Attr
 
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
-  | structure | depthHow | gradientScale | channel | fn | normKind
-  | activationAlignment | valueIndependence
+  | structure | depthHow | gradientScale | activationAlignment | valueIndependence | channel | fn | normKind
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
   | hasParam | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon | insertsConstant
   | ownsParam | sameInputs
+
+/-- `rulelang.ITEMS`: what an `each` reads of the input it is at. -/
+inductive ItemRead
+  | input | change | size
 
 inductive Str
   | var (v : StrVar)
@@ -45,6 +48,8 @@ inductive Expr
   | input (i : Nat)
   | change (i : Nat)
   | var (v : Var)
+  | item (r : ItemRead)
+  | each (first : Nat) (body : Expr)     -- `body` at every input from `first` on, their terms concatenated
   | attr (a : Attr)
   | unit
   | none
@@ -94,11 +99,17 @@ inductive Cond
   | or (a b : Cond)
 end
 
-/-- `rulelang.RuleSet`: `backward` has one expression per input (each read as the max of its terms). -/
+/-- A `RuleSet`'s backward rule: one expression per input, or the one expression every input has (`rulelang.Each` as a
+    `backward`); each is read as the max of its terms. -/
+inductive Backward
+  | inputs (es : List Expr)
+  | each (e : Expr)
+
+/-- `rulelang.RuleSet`. -/
 structure RuleSet where
   forward : Expr
   delta : Expr
-  backward : List Expr
+  backward : Backward
   paramActivation : Option Expr := none
 
 /-- What a rule reads (`rulelang._Env`): for backward and param_activation, `ctx` carries the assumptions and the
@@ -111,6 +122,7 @@ structure Env where
   p : Option ParamScales
   ctx : Ctx
   bound : List (String × List Exp) := []
+  item : Option Nat := Option.none      -- the input an `each` is at
 
 def oneTerm (terms : List Exp) : RuleM Exp :=
   match terms with
@@ -144,6 +156,16 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .rank => do return (← rankOf env.op env.ctx.assumptions).toList
   | .share => pure (shareOf env.op env.ctx.assumptions).toList
   | .broadcastMean => do return (← broadcastMeanOf env.op env.ctx.assumptions).toList
+  | .dominantInputSize => do return [← dominantInputSize env.op]
+  | .stackDepth => pure env.op.stackDepth.toList
+
+def Env.currentItem (env : Env) : RuleM Nat := need env.item "an item read outside an each"
+
+/-- `rulelang.ITEMS`. -/
+def Env.itemRead (env : Env) : ItemRead → RuleM (List Exp)
+  | .input => do return [← nth env.xs (← env.currentItem) "xs[i]"]
+  | .change => do return (← nth env.dxs (← env.currentItem) "dxs[i]").toList
+  | .size => do return [← nth env.op.inputSizes (← env.currentItem) "inputs[i].size"]
 
 def Env.attr (env : Env) : Attr → List Exp
   | .positions => env.op.positions.toList
@@ -211,6 +233,11 @@ def eval (env : Env) : Expr → RuleM (List Exp)
   | .input i => do return [← nth env.xs i "xs[i]"]
   | .change i => do return (← nth env.dxs i "dxs[i]").toList
   | .var v => env.var v
+  | .item r => env.itemRead r
+  | .each first body => do
+    let inputs := env.op.inputSizes.length
+    (List.range' first (inputs - first)).foldlM (init := []) fun acc i => do
+      return acc ++ (← eval { env with item := some i } body)
   | .attr a => pure (env.attr a)
   | .unit => pure [Exp.one]
   | .none => pure []
@@ -322,8 +349,11 @@ def runDelta (rs : RuleSet) (op : OpInfo) (xs : List Exp) (dxs : List (Option Ex
 
 def runBackward (rs : RuleSet) (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales)
     (factor : Option Exp) (a : Assumptions) : RuleM (List (Option Exp)) :=
-  rs.backward.mapM fun e => do
-    return Exp.maxList (← eval { op, xs, g := some g, p, ctx := { assumptions := a, factor } } e)
+  let read (item : Option Nat) (e : Expr) : RuleM (Option Exp) := do
+    return Exp.maxList (← eval { op, xs, g := some g, p, ctx := { assumptions := a, factor }, item } e)
+  match rs.backward with
+  | .each e => (List.range op.inputSizes.length).mapM fun i => read (some i) e
+  | .inputs es => es.mapM (read Option.none)
 
 def runParamActivation (rs : RuleSet) (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Exp) :
     RuleM Exp := do

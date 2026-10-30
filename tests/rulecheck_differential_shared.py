@@ -46,6 +46,7 @@ import importlib
 import pickle
 import re
 import random
+from types import SimpleNamespace
 from pathlib import Path
 from urllib.parse import quote
 from dataclasses import replace
@@ -69,7 +70,7 @@ from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
 from tensor_engine.primitives.depth_read import attnres_graph
-from tensor_engine.primitives.depth_stack import stack_start, stack_depth
+from tensor_engine.primitives.depth_stack import stack_start
 from tensor_engine.primitives.mix import _conformance_graph as mix_graph, _summed as mix_summed
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
@@ -461,11 +462,10 @@ def _op_fields(op) -> dict:
     f["top"] = _o(at.get("top"))
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
-    if op.kind == "depth_push":
+    if op.kind == "depth_push":            # hand-written Lean: the stack's depth, read as `op.depth`
         start = stack_start(op.inputs[0])
         f["depth"] = _m(start.attrs["depth"])
-    elif op.kind == "depth_read":
-        f["depth"] = _m(stack_depth(op.inputs[0]))
+    f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](SimpleNamespace(op=op)))
     f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
     f["targets"] = _m(total_size(at["targets"])) if op.kind == "mix" and at.get("targets") else "_"
     f["kernel"] = _m(at["kernel"].size) if op.kind == "shortconv" else "_"
@@ -1841,7 +1841,6 @@ def test_merged_prop_keeps_a_value_only_the_grown_channel_has():
 
 
 def test_bounded_flags_a_merged_answer_above_the_lean_one_and_agrees_only_on_the_lean_answer():
-    from types import SimpleNamespace
     residual, linear = SimpleNamespace(kind="residual"), SimpleNamespace(kind="linear")
     a, b = Mono.of(width=1), Mono.of(depth=1)
     lean, merged = _expected([a]), _expected([a, b])
@@ -2368,6 +2367,8 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                 if calls[0][1] == calls[1][1] or ERROR in (calls[0][1], calls[1][1]):
                     continue
                 field = fields.get(attr, attr)
+                if attr == "depth" and owner is not op:         # the stream an op's input is a view of
+                    field = "stack_depth"
                 if attr == "over" and op.kind == "mix":
                     field = "summed"
                 encoded = []
@@ -2542,14 +2543,14 @@ def test_attribute_mutation_corpora_leave_shared_cache_untouched():
 
 @pytest.mark.slow
 def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch, isolated_attribute_corpora):
-    from tensor_engine.primitives import depth_read
+    real = vocabulary.VARS["output_size"]
 
-    real = depth_read.sources
+    def output_size(env):       # a vocabulary reader of another owner's attribute that the exporter does not encode
+        if env.op.kind != "depth_read":
+            return real(env)
+        return real(env) + stack_start(env.op.inputs[0]).attrs.get("helper_stack_depth", Mono())
 
-    def sources(op):
-        return real(op) + stack_start(op.inputs[0]).attrs.get("helper_stack_depth", Mono())
-
-    monkeypatch.setattr(depth_read, "sources", sources)
+    monkeypatch.setitem(vocabulary.VARS, "output_size", output_size)
     witnesses = _build_attribute_encoding_witnesses()
     key = ("depth_read", "helper_stack_depth")
     assert key in witnesses

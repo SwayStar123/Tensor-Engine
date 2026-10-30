@@ -30,19 +30,10 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
   let training := a.gradientScale == "training"
   if let some rs := Gen.backwardRules kind then return ← rs.runBackward op xs g p factor a
   let somes (ts : List Exp) : List (Option Exp) := ts.map some
-  if kind == "concat" then
-    let slices ← op.inputSizes.mapM fun _ => do maxOf (← RESHAPE_FORWARD.exponent [("x", g)])
-    if !training then return somes slices
-    let cat ← maxOf (← concat op (xs.map some))
-    return somes ((slices.zip xs).map fun (s, x) => s.max ((s.add x).sub cat))
   if kind == "dropout" then    -- m g / q: the same identity as the forward
     return [some (← maxOf (← DROPOUT_FORWARD.exponent [("x", g), ("ratio", ← need factor "factor")]))]
   if kind == "depth_stack" then return [some g]
   if kind == "depth_push" then return [some g, some g]
-  if kind == "depth_read" then
-    let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent
-      [("sources", ← need op.depth "the depth stack's sources")]) 0 "weight"
-    return xs.map fun _ => some (g.add weight)
   if kind == "mix" then
     let count ← need op.summed "the mix gradient's summed coordinates"
     let common := (← effectiveCount count (if training then "aligned" else "independent")).neg.smul (1 / 2)

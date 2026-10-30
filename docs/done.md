@@ -1,4 +1,9 @@
 # Done
+- **P0.8.2 contract, attend, pool, sink_softmax, concat and depth_read in the rule language (2026-10-30).** 28 of 40
+  kinds. `rulelang.Each` / `Item` read every input of a variable-arity op (also one gradient per input as a
+  `backward`, Lean `Backward.each`), `EffectiveCount`, `Coef`, `Prune` and `UPDATE` serve the b1b group; vocabulary
+  gains `dominant_input_size`, `stack_depth`, `block_size`, `activation_alignment`, `value_independence`, `owns_param`
+  and `same_inputs`; Lean `OpInfo.stackDepth` carries the stream depth of any op.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
@@ -42,7 +47,7 @@
   (`route.carried_selections`); a union of two routes' selections is rejected. Routed rules state the route's balance
   and spread and the coherence step. Measured on the executed route with router-dependent weights (3 seeds).
 
-- **P0.8.2 one source for the rules, first fragment (2026-10-23).** 26 of 40 kinds write their exponent rules once in a
+- **P0.8.2 one source for the rules, first fragment (2026-10-23).** 28 of 40 kinds write their exponent rules once in a
   rule language (`tensor_engine/rulelang`, `Primitive.rule_set`), evaluated in Python and generated into
   `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`); their hand-written Python and Lean rules are deleted,
   and spatial_pool / spatial_transform enter the Lean model. `Saturate` calls the context's saturate in

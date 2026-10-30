@@ -620,6 +620,20 @@ def test_concat_rule_is_size_weighted():
     assert math.log(rms[1] / rms[0]) / math.log(64) == pytest.approx(0.5, abs=0.05)   # measured slope: N^(1/2)
 
 
+def test_concat_total_is_a_parts_size_and_is_read_only_for_a_part_that_is_present():
+    """Parts growing along different axes have no single leading part (their sum is an envelope): the rule refuses, but
+    only when a part contributes."""
+    g = Graph()
+    wide, deep, cat = g.dim("wide", width=1), g.dim("deep", depth=1), g.dim("cat", width=1, depth=1)
+    x = g.input("x", g.dim("in"))
+    op = g.concat([g.linear(x, wide, "Wa"), g.linear(x, deep, "Wb")], (cat,), "cat").producer
+    with pytest.raises(NotImplementedError, match="no input size dominates"):
+        rules.forward(op, [Mono(), Mono()], None, _Ctx())
+    with pytest.raises(NotImplementedError, match="no input size dominates"):
+        rules.delta(op, [Mono(), Mono()], [Mono(), None], None, _Ctx())
+    assert rules.delta(op, [Mono(), Mono()], [None, None], None, _Ctx()) == []
+
+
 # ----- numeric sanity of a few claims (statements are proved in Lean; this guards against vacuous readings) -----------------
 
 def test_relu_second_moment_half():
