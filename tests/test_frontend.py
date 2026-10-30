@@ -16,7 +16,7 @@ from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph,
                                     _is_interpolate_target, _is_pad_target, _parameter_operation, _symbolic_trace,
-                                    _validate_gqa_heads, trace)
+                                    _validate_gqa_heads, multiplier, trace)
 from tensor_engine.primitives.rope import rotary
 
 from tensor_engine.model_zoo.hdit import HDiT
@@ -2380,6 +2380,103 @@ def test_a_transposed_stack_loads_and_groups_every_block_through_its_engine_name
     swapped = {"in": "out", "out": "in"}
     assert sides(traced, model) == {name: swapped[side] for name, side in
                                     sides(direct, MatrixStackNet(8, 3, False)).items()}
+
+
+class InputReadingStackNet(nn.Module):
+    """A residual stack whose block first adds its own parameterized use of a raw graph input to the stream."""
+
+    class Block(nn.Module):
+        def __init__(self, width, use):
+            super().__init__()
+            self.use = use
+            self.embed = nn.Embedding(64, width) if use == "embedding" else None
+            self.proj = nn.Linear(8, width) if use != "embedding" else None
+            self.gain = nn.Parameter(torch.randn(8)) if use == "gain" else None
+            self.fc = nn.Linear(width, width)
+
+        def forward(self, h, idx, x):
+            if self.use == "embedding":
+                h = h + self.embed(idx)
+            elif self.use == "linear":
+                h = h + F.linear(x, self.proj.weight, self.proj.bias)
+            else:
+                h = h + self.proj(x * self.gain)
+            return h + self.fc(torch.relu(h))
+
+    def __init__(self, width, use, depth=1):
+        super().__init__()
+        self.inp = nn.Embedding(64, width)
+        self.blocks = nn.ModuleList(self.Block(width, use) for _ in range(depth))
+        self.out = nn.Linear(width, 4)
+
+    def forward(self, idx, x):
+        h = self.inp(idx)
+        for block in self.blocks:
+            h = block(h, idx, x)
+        return self.out(h)
+
+
+@pytest.mark.parametrize("use", ["embedding", "linear", "gain"])
+def test_a_block_use_of_a_raw_input_is_repeated_with_its_own_parameters(use):
+    """A parameter a block applies to a graph input, not to the stream, is the block's own at every layer: one shared
+    copy would make a deeper module differ from the graph."""
+    def example(model):
+        return torch.randint(0, 64, (2, 16)), torch.randn(2, 16, 8)
+
+    traced = trace(lambda w: InputReadingStackNet(w, use), example, (32, 64), {"idx": "BT", "x": "BTF"},
+                   stacks={"blocks": "depth"}, check=False)
+    model = InputReadingStackNet(64, use, depth=3)
+    ratios = traced.ratios({"width": 64, "depth": 3})
+    inputs = example(model)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    with torch.no_grad():
+        recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, ratios)
+    engine, _ = _build_check_graph(traced, copy.deepcopy(model), ratios, gm)
+    for layer, block in enumerate(model.blocks):
+        for name, parameter in block.named_parameters():
+            assert torch.equal(engine.params[engine.key(f"blocks.0.{name}", layer)], parameter), (name, layer)
+
+
+def test_a_stack_node_before_its_stream_input_is_refused():
+    """A block's own use run before the stream it updates exists cannot be placed in the repeated block."""
+    class Net(InputReadingStackNet):
+        def forward(self, idx, x):
+            early = self.blocks[0].embed(idx)
+            h = self.inp(idx) + early
+            for block in self.blocks:
+                h = block(h, idx, x)
+            return self.out(h)
+
+    with pytest.raises(FrontendError, match="stack 'blocks': .* runs before the stack's stream input"):
+        trace(lambda w: Net(w, "embedding"), lambda m: (torch.randint(0, 64, (2, 16)), torch.randn(2, 16, 8)),
+              (32, 64), {"idx": "BT", "x": "BTF"}, stacks={"blocks": "depth"}, check=False)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("call", ["positional", "keyword", "module attribute", "module attribute keyword"])
+def test_a_multiplier_marker_is_one_derived_factor_however_it_is_called(call, use_export):
+    """Whether or not the caller registered it with ``torch.fx.wrap``, by keyword, and under Dynamo export."""
+    import tensor_engine.frontend as frontend
+
+    calls = {"positional": lambda h: multiplier(h, "branch"),
+             "keyword": lambda h: multiplier(h, name="branch"),
+             "module attribute": lambda h: frontend.multiplier(h, "branch"),
+             "module attribute keyword": lambda h: frontend.multiplier(h, name="branch")}
+
+    class Marked(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc, self.out = nn.Linear(8, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            return self.out(calls[call](self.fc(x)))
+
+    traced = trace(Marked, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, use_export=use_export)
+    assert traced.multiplier_names == ["branch"]
+    assert [op.output.name for op in traced.graph.free_scales] == ["branch"]
+    assert set(derive(traced.graph).factors) == {"branch"}
 
 
 @pytest.mark.parametrize("view_first", [False, True])
