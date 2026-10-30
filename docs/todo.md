@@ -16,8 +16,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-14, 2026-10-25 to
-   2026-10-29). Open:
+1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-14, 2026-10-28 to
+   2026-10-30). Open:
    - Init transport (proved at fixed n; width-uniform up to n^o(1) for n ≥ n_0(ε_b) and small ε): an expectation
      bound on G^c at stream ε > 0 (needs fourth moments); ε of order one; tie the Lean moving-frame model to the
      shipped block (equivariance tested, not proved; R at antipodes; random h_0; stream ε > 0).
