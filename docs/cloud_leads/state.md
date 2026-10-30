@@ -35,6 +35,8 @@ Superseded and closed: #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (
 ## Not yet landed
 - **Running or launchable:** tasks 8, 20, 22, 23, 24, 25.
 - **Task 18** (remove the lr-free research) starts after #43 merges.
+- **Task 26** (integration train 4: #42, #39, #45, #35; their tasks are complete) starts after #43 merges. The
+  other open PRs (#37, #40, #41, #44, #46) belong to tasks still in progress: train 5 once they finish.
 - **Queued, not yet written:**
   - after #43: frontend reach 2 (top-k MoE dispatch, T5 relative bias, SD3 MMDiT position crop, Whisper Conv1d),
     nondegeneracy beyond task 25, and the 4-channel Lean depth model (P0.8.4 A);
@@ -44,10 +46,4 @@ Superseded and closed: #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (
 - **License,** before any PyPI release or public push.
 - **"Beat Modula" release-protocol arms** (not approved): a Modula arm, a one-tune every-axis grid, AdamW at zero
   overhead, the MoE exposure test, an HF drop-in demo, fine-tuning/LoRA, and a public verification table.
-- **#37's question:** when the desiderata are jointly infeasible, should the engine keep the largest subset? The
-  lead's recommendation was no:
-  - report every maximal attainable subset by default;
-  - optionally take a user priority order, enforced through the exact lexicographic stages;
-  - never drop stability.
-  Not confirmed by the user.
 - **JUPITER Stage 1a / 1b:** the user submits them from `experiments/release/`.
