@@ -212,6 +212,9 @@ _UNRESOLVED = ("an error path (the rule raises: the assumptions were not resolve
 _MALFORMED_CALL = ("an op that owns a parameter its rule reads as a regime read, called without that parameter's scales, "
                    "is malformed: it raises (tests/test_regimes.py) and the harness builds no such query")
 
+_PARAM_DECLARATION = ("no shipped primitive declares a parameter read for `rules.forward` to apply: pool's and sink_softmax's "
+                      "are `Regime` effects of their rule sets; tests/test_regimes.py declares one on a probe primitive")
+
 _MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change path (weights from an "
                   "exact-column-sum producer acting on copies), so a query there could not be compared")
 
@@ -234,6 +237,10 @@ UNEXERCISED_BRANCHES = {
         _MIX_FIXED_SUM,
     ("tensor_engine/rules.py", "forward", "if", "not 0 <= read.input_index < len(xs)", "true"): _BAD_DECLARATION,
     ("tensor_engine/rules.py", "forward", "if", "p is None", "true"): _MALFORMED_CALL,
+    ("tensor_engine/rules.py", "forward", "if", "p is None", "false"): _PARAM_DECLARATION,
+    ("tensor_engine/rules.py", "forward", "if", "read.input_index is None", "true"): _PARAM_DECLARATION,
+    ("tensor_engine/rules.py", "forward", "ifexp", "p.sigma is None", "true"): _PARAM_DECLARATION,
+    ("tensor_engine/rules.py", "forward", "ifexp", "p.sigma is None", "false"): _PARAM_DECLARATION,
     ("tensor_engine/rules.py", "broadcast_mean", "if", "op.output.name not in means", "true"): _UNRESOLVED,
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
