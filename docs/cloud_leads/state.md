@@ -38,9 +38,10 @@ Superseded and closed: #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (
 - **Running:** every task 1–25 has been launched; 12, 13, 19, 21 and 24 are complete. Task 18 (remove the lr-free
   research) is running; whichever of it and a train lands second merges master first.
 - **Task 26** (integration train 4: #42, #39, #45, #35): running.
+- **Tasks 27–31** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems):
+  running.
 - **Queued, not yet written:**
-  - now that #43 is in: frontend reach 2 (top-k MoE dispatch, T5 relative bias, SD3 MMDiT position crop, Whisper Conv1d),
-    nondegeneracy beyond task 25, and the 4-channel Lean depth model (P0.8.4 A);
+  - nondegeneracy beyond task 25 (after 25 lands); TP Master Theorem sequel (after train 4: #35's open items);
   - after 18: release hygiene (a README focused on transfer, a quickstart, API docs, packaging).
 
 ## Pending user decisions (don't act on them)

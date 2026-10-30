@@ -20,6 +20,11 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 24 | done; landing in 26 |
 | 25 | close the open coefficient certificates (todo item 3); start now |
 | 26 | integration train 4: #42, #39, #45, #35; start now |
+| 27 | frontend reach 2 (torch top-k MoE dispatch, width-dependent tables, T5 bias, Whisper Conv1d); start now |
+| 28 | no silent failures on the library path (lineage overlap, layout views, an audit); start now |
+| 29 | rule language 2: 4-channel Lean model, then port the remaining kinds; start now, merge train 4 when it lands |
+| 30 | superset of Modula: DUAL for tied parameters, manifold steepest descent, certificate exponents; start now |
+| 31 | tie the cited trained-network theorems to the rules they justify (P0.8.4 b); start now |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
