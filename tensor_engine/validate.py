@@ -159,8 +159,8 @@ def _ratios(axis: str, ratio: float) -> dict:
 
 
 # The base eps relative to the position-summed loss's gradient at the run's base seq (calibrated at batch 1 x 1
-# position, findings 2026-10-02), i.e. base_eps / seq on the mean loss, times each rule's eps exponent. Small enough to leave
-# every rule's damped quantity alone, but well above float32's unit roundoff (1.2e-7) relative to it: a damping below
+# position, findings 2026-10-02), i.e. base_eps / seq on the mean loss, times each rule's eps exponent. Small enough to
+# leave every rule's damped quantity alone, but well above float32's unit roundoff (1.2e-7) relative to it: a damping below
 # the arithmetic's noise is not resolved. SOAP at a rank-one gradient needs it: the float32 gradient is rank one only
 # to ~1e-7 relative and the rotation adds ~1e-7 ||G||_F per coordinate; Adam in the rotated basis makes every such
 # noise coordinate above eps O(1) or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
