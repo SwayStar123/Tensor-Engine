@@ -203,7 +203,7 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
     )
     reference = {"batch_seqs": batch, "tokens": tokens}
     proxy_w, proxy_d = PROTOCOL["proxy"][arch]
-    if stage == "T":
+    if stage in ("T", "XT"):    # constants tuned at the proxy transfer in batch and duration
         pp = _estimate_params(arch, proxy_w, proxy_d)
         reference = {"batch_seqs": 128, "tokens": 20 * pp}
     dims = dict(DEEPSEEK_DIMS) if arch == "deepseek" else {}
@@ -323,7 +323,15 @@ def _results(root):
     return ans
 
 
-def target_sp_center(rows, arch):
+def nonembedding_params(config):
+    """As train.py records them: ``arms.parameter_counts`` of the model ``config`` builds."""
+    with torch.random.fork_rng(devices=[]), torch.device("meta"):    # construct seeds the global generator
+        model = arms.construct(SimpleNamespace(**config))
+    return arms.parameter_counts(model)[1]
+
+
+def target_sp_center(rows, arch, target_params):
+    """The W SP optima's linear fit of log2 lr* vs log2 non-embedding params, at ``target_params``."""
     grouped = {}
     for r in rows:
         if (
@@ -349,8 +357,7 @@ def target_sp_center(rows, arch):
     import numpy as np
 
     slope, intercept = np.polyfit(*zip(*points), 1)
-    target_params = max(x for x, _ in points)
-    return round(2 * (slope * target_params + intercept)) / 2
+    return round(2 * (slope * math.log2(target_params) + intercept)) / 2
 
 
 def fitted_role_lrs(rows, arch, gauge):
@@ -397,6 +404,23 @@ def proxy_lr(rows, arch, arm="engine", gauge="mup"):
     if optimum is None:
         raise ValueError(f"missing {arch} {arm} {gauge} proxy results")
     return optimum
+
+
+def qualifying_transfers(rows):
+    """Exploratory step 5: the best-point runs of (b) and (c), per gauge, whose 3-seed test mean is within the larger
+    3-seed range of (a)'s (one-sided)."""
+    qualifying = []
+    for gauge in ("mup", "unit"):
+        runs = [row for row in rows if row.get("stage") == "X" and row.get("arch") == "deepseek" and row.get("gauge") == gauge]
+        own = [analyze.measured_loss(row, "test_loss") for row in runs if row.get("transfer_source") == "own"]
+        if len(own) != 3:
+            continue
+        for source in ("llama-zero", "llama-retuned"):
+            point = analyze.best_point([row for row in runs if row.get("transfer_source") == source])
+            losses = [analyze.measured_loss(row, "test_loss") for row in point]
+            if len(losses) == 3 and analyze.within_seed_noise(losses, own, one_sided=True):
+                qualifying.append(point)
+    return qualifying
 
 
 def generate(variant, stage, phase, results):
@@ -508,8 +532,9 @@ def generate(variant, stage, phase, results):
                     configs.append(config)
     elif phase == "target":
         for arch in ("llama", "deepseek"):
-            center = target_sp_center(rows, arch)
             w, d = _shape("T", arch, variant)[0]
+            target = nonembedding_params(base_config(variant, "T", arch, "sp", w, d, 0.0, 1))
+            center = target_sp_center(rows, arch, target)
             for lr in half_grid(center, 5):
                 configs.append(base_config(variant, "T", arch, "sp", w, d, lr, 1))
             engine_lr = proxy_lr(rows, arch)
@@ -646,6 +671,14 @@ def generate(variant, stage, phase, results):
                 c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
                 c["gauge"] = "unit"
                 configs.append(c)
+    elif phase == "xglobal-seeds":
+        for arch in ("llama", "deepseek"):
+            w, d = PROTOCOL["proxy"][arch]
+            lr = proxy_lr(rows, arch, gauge="unit")
+            for seed in (2, 3):
+                c = base_config(variant, "X", arch, "engine", w, d, lr, seed)
+                c["gauge"] = "unit"
+                configs.append(c)
     elif phase == "xroles":
         for arch in ("llama", "deepseek"):
             w, d = PROTOCOL["proxy"][arch]
@@ -726,28 +759,14 @@ def generate(variant, stage, phase, results):
                 )
                 configs.append(c)
     elif phase == "xtarget":
+        qualifying = qualifying_transfers(rows)
+        if not qualifying:
+            raise ValueError("no transfer is within seed noise of DeepSeek's own constants: xtarget is not due")
+        chosen = min(qualifying, key=lambda point: sum(map(analyze.measured_loss, point)) / len(point))[0]    # val selects
         w, d = _shape("T", "deepseek", variant)[0]
-        for gauge in ("mup", "unit"):
-            candidates = [
-                row
-                for row in rows
-                if row.get("stage") == "X"
-                and row.get("arch") == "deepseek"
-                and row.get("gauge") == gauge
-                and row.get("transfer_source") in ("llama-zero", "llama-retuned")
-            ]
-            if not candidates:
-                raise ValueError(f"missing conditional {gauge} transfer result")
-            chosen = candidates[analyze.finite_min([analyze.measured_loss(row, "test_loss") for row in candidates], f"{gauge} transfer")]
-            c = base_config(
-                variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], 1
-            )
-            c.update(
-                gauge=gauge,
-                transfer_source=chosen["transfer_source"],
-                role_lr=chosen.get("role_lr", {}),
-            )
-            configs.append(c)
+        c = base_config(variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], 1)
+        c.update(gauge=chosen["gauge"], transfer_source=chosen["transfer_source"], role_lr=chosen["role_lr"])
+        configs.append(c)
     else:
         raise ValueError(f"unsupported phase {phase}")
     calibration_path, calibration = _calibration()
@@ -794,6 +813,7 @@ def main(argv=None):
             "gpuresume",
             "requeue",
             "xglobal",
+            "xglobal-seeds",
             "xroles",
             "xfinal",
             "xtransfer",

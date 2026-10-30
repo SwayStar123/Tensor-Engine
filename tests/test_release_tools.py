@@ -202,8 +202,8 @@ def test_target_center_is_architecture_specific():
                         "nonembedding_params": width * width,
                     }
                 )
-    assert sweep.target_sp_center(rows, "llama") > sweep.target_sp_center(
-        rows, "deepseek"
+    assert sweep.target_sp_center(rows, "llama", 2**20) > sweep.target_sp_center(
+        rows, "deepseek", 2**20
     )
 
 
@@ -734,6 +734,11 @@ def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
         if r["arch"] == "llama"
     ]
     target_tokens = 20 * sweep._estimate_params("llama", *target)
+    with torch.device("meta"):
+        model = Llama(*target, 50304, 1024)
+    target_params = sum(p.numel() for p in model.parameters()) - model.tok.weight.numel()
+    # the fixture's W optima, -10 - 0.5 log2(width / 256) at width² params, extrapolated to the T model's own params
+    center = round(2 * (-10 - 0.25 * (math.log2(target_params) - 16))) / 2
     actual_target = {
         (
             r["stage"],
@@ -748,8 +753,8 @@ def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
         for r in target_rows
     }
     expected_target = {
-        ("T", "llama", "sp", *target, target_tokens, lr, 1)
-        for lr in (-12.5, -12, -11.5, -11, -10.5)
+        ("T", "llama", "sp", *target, target_tokens, center + offset, 1)
+        for offset in (-1, -0.5, 0, 0.5, 1)
     }
     expected_target |= {
         ("T", "llama", "engine", *target, target_tokens, -8, seed) for seed in (1, 2, 3)

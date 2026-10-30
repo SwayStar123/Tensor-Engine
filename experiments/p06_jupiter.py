@@ -137,7 +137,10 @@ def release_python() -> str:
 
 
 def _throttles(elements: list[int]) -> list[int]:
-    """The `%K` of one-node arrays run at once: each K >= 1, the sum within MAX_NODES, nodes handed out round robin."""
+    """The `%K` of one-node arrays run at once: each K >= 1, the sum within MAX_NODES, nodes handed out round robin.
+
+    The one-node case of `array_throttles` in experiments/release/slurm/preflight.sh (a test checks that they agree).
+    """
     if len(elements) > MAX_NODES:
         raise ValueError(f"{len(elements)} arrays cannot run at once on MAX_NODES={MAX_NODES} nodes: submit fewer experiments")
     throttles = [1] * len(elements)

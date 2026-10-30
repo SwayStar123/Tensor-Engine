@@ -388,8 +388,13 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
 
 9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 4000 GPU-h; ≥ 5.2 days on 32
    GPUs, the Llama target ≈ 9 h per run on 4 nodes). Gate 2.4 reads FLAG when the β control beats the Engine by more
-   than its seed range; after reviewing it, `touch "$RELEASE_ROOT/ACCEPT_2.4"`. Rerun the preflight for MEDIUM's disk
-   and tokens first:
+   than its seed range; after reviewing it, record the row you accepted (a re-collect that changes it voids that):
+
+   ```bash
+   grep '^| 2\.4 ' "$RELEASE_ROOT/collect/2/summary.md" > "$RELEASE_ROOT/ACCEPT_2.4"
+   ```
+
+   Rerun the preflight for MEDIUM's disk and tokens first:
 
    ```bash
    "${release_python[@]}" -m experiments.release.check_env --preflight release --variant medium

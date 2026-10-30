@@ -7,7 +7,6 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import analyze
 from . import sweep
 
 
@@ -26,6 +25,7 @@ BASE = (
     Due("target-seeds", ("T",), "target-seeds"),
     Due("parity", ("T",), "parity"),
     Due("xglobal", ("X",), "xglobal"),
+    Due("xglobal-seeds", ("X",), "xglobal-seeds"),
 )
 ROLES = tuple(Due(f"xroles-{role}", ("X",), "xroles") for role in ("in", "hidden", "write", "out", "vector"))
 TAIL = (
@@ -74,36 +74,14 @@ def expected(due: Due, variant: str, root: Path) -> list[dict]:
     return rows
 
 
-def transfer_qualifies(rows: list[dict]) -> bool:
-    """Exploratory step 5: either transfer's 3-seed mean is within the larger 3-seed range of own constants (one-sided)."""
-    for gauge in ("mup", "unit"):
-        runs = [
-            row
-            for row in rows
-            if row.get("stage") == "X"
-            and row.get("arch") == "deepseek"
-            and row.get("gauge", "mup") == gauge
-        ]
-        own = [analyze.measured_loss(row, "test_loss") for row in runs if row.get("transfer_source") == "own"]
-        if len(own) < 3:
-            continue
-        for source in ("llama-zero", "llama-retuned"):
-            by_lr = {}
-            for row in runs:
-                if row.get("transfer_source") == source:
-                    by_lr.setdefault(row["log2_lr"], []).append(analyze.measured_loss(row, "test_loss"))
-            if any(len(values) >= 3 and analyze.within_seed_noise(values, own, one_sided=True) for values in by_lr.values()):
-                return True
-    return False
-
-
-def phases(variant: str, rows: list[dict]) -> tuple[Due, ...]:
+def phases(variant: str, rows: list[dict]):
+    """The ladder in order; xtarget is judged only once every phase before it is complete (``decide`` stops earlier)."""
     sequence = BASE + ROLES + TAIL
     if variant == "medium":
         sequence = tuple(item for item in sequence if item.key != "parity")
-    if transfer_qualifies(rows):
-        sequence += (Due("xtarget", ("XT",), "xtarget"),)
-    return sequence
+    yield from sequence
+    if sweep.qualifying_transfers(rows):
+        yield Due("xtarget", ("XT",), "xtarget")
 
 
 def decide(root: Path, variant: str, active_jobs=(), retry=False) -> tuple[str, Due | None, str, list[str]]:

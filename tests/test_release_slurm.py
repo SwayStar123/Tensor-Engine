@@ -133,6 +133,7 @@ def cluster(tmp_path):
     )
     _script(bin_dir / "srun", '#!/bin/bash\nexec bash -c "$SRUN_STUB"\n')
     _script(bin_dir / "setsid", '#!/bin/bash\nexec "$@"\n')
+    _script(bin_dir / "sleep", '#!/bin/bash\necho "sleep $*" >>"$STUB_LOG"\n')
     git = shutil.which("git")
     path = os.pathsep.join([str(bin_dir), str(Path(git).parent) if git else "", os.environ["PATH"]])
     log = tmp_path / "calls.log"
@@ -577,6 +578,95 @@ def test_advance_retry_clears_stopped_and_resubmits_only_the_missing_runs(cluste
     assert sorted(listed) == sorted(c["name"] for c in grid[1:])
 
 
+def _flaky_squeue(tmp_path, failures):
+    """A squeue that fails its first `failures` calls with a slurmctld error, then lists no jobs."""
+    counter = tmp_path / "squeue.count"
+    _script(
+        tmp_path / "bin" / "squeue",
+        f'#!/bin/bash\ncount=$(cat "{counter}" 2>/dev/null || echo 0)\necho $((count + 1)) >"{counter}"\n'
+        f'((count < {failures})) && {{ echo "slurm_load_jobs error: Socket timed out" >&2; exit 1; }}\nexit 0\n',
+    )
+
+
+def _with_log(tmp_path):
+    log = tmp_path / "root" / "advance" / "log.jsonl"
+    log.parent.mkdir(parents=True)
+    log.write_text(json.dumps({"kind": "phase", "variant": "small", "phase": "grid", "jobs": ["77"]}) + "\n")
+    _calibrate(tmp_path / "root")
+
+
+def _sleeps(cluster):
+    return [call for call in _calls(cluster) if call.startswith("sleep")]
+
+
+def test_a_failing_follow_up_leaves_stopped_with_the_error(cluster_with_venv, tmp_path):
+    _with_log(tmp_path)
+    _flaky_squeue(tmp_path, 99)
+    cluster_with_venv["env"].update(USER="me", SLURM_JOB_ID="31", SLURM_SUBMIT_DIR=str(ROOT))
+    result, _ = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
+    assert result.returncode == 1 and "squeue failed 3 times" in result.stderr    # the Slurm log keeps the message
+    stopped = (tmp_path / "root" / "advance" / "STOPPED").read_text()
+    assert "follow-up 31 exited with status 1" in stopped and "squeue failed 3 times" in stopped
+    assert _sleeps(cluster_with_venv) == ["sleep 30", "sleep 30"]
+
+
+def test_a_transient_squeue_failure_recovers(cluster_with_venv, tmp_path):
+    _with_log(tmp_path)
+    _flaky_squeue(tmp_path, 2)
+    cluster_with_venv["env"].update(USER="me", SLURM_JOB_ID="31", SLURM_SUBMIT_DIR=str(ROOT))
+    result, _ = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
+    assert "squeue failed" not in result.stderr
+    assert _sleeps(cluster_with_venv) == ["sleep 30", "sleep 30"]
+    assert "follow-up 31 exited" not in (tmp_path / "root" / "advance" / "STOPPED").read_text()    # only the planner's reason
+
+
+def test_a_failure_outside_a_job_writes_nothing(cluster_with_venv, tmp_path):
+    _with_log(tmp_path)
+    _flaky_squeue(tmp_path, 99)
+    cluster_with_venv["env"]["USER"] = "me"
+    result, _ = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
+    assert result.returncode == 1 and "squeue failed 3 times" in result.stderr
+    assert not (tmp_path / "root" / "advance" / "STOPPED").exists()
+    assert not (tmp_path / "root" / "advance" / "follow-up.err").exists()
+
+
+STAGE2 = "| 2.1 | a | **PASS** |\n| 2.4 | beta control | **FLAG** (beats Engine by 0.02) |\n"
+
+
+@pytest.mark.parametrize(("accepted", "passes"), [(None, False), ("current", True), ("stale", False)])
+def test_stage3_accepts_a_2_4_flag_only_for_the_row_that_was_reviewed(cluster_with_venv, tmp_path, accepted, passes):
+    root = tmp_path / "root"
+    (root / "collect" / "2").mkdir(parents=True)
+    summary = root / "collect" / "2" / "summary.md"
+    summary.write_text(STAGE2)
+    (root / "GO_MEDIUM").write_text("")
+    command = f"grep '^| 2\\.4 ' \"{summary}\" > \"{root}/ACCEPT_2.4\""
+    if accepted:
+        subprocess.run([shutil.which("bash"), "-c", command], check=True)
+    if accepted == "stale":
+        summary.write_text(STAGE2.replace("0.02", "0.05"))    # re-collected after the review
+    result, _ = _login(cluster_with_venv, ["advance.sh", "--variant", "medium"])
+    assert result.returncode == 1
+    if passes:
+        assert "Stage 3 requires every" not in result.stderr and "calibration/micro.json" in result.stderr
+    else:
+        assert command in result.stderr
+
+
+def test_p06_throttles_agree_with_the_bash_helper():
+    from experiments import p06_jupiter
+
+    function = (SLURM / "preflight.sh").read_text().split("\narray_throttles() {", 1)[1]
+    for elements in ([1], [100], [3, 3, 3], [100, 1, 7, 2], [5] * sweep.MAX_NODES):
+        result = subprocess.run(
+            [shutil.which("bash"), "-c", f"max_nodes={sweep.MAX_NODES}\narray_throttles() {{{function}\narray_throttles \"$@\"",
+             "_", *(f"1:{count}" for count in elements)],
+            text=True, capture_output=True,
+        )
+        assert result.returncode == 0, result.stderr
+        assert [int(word[1:]) for word in result.stdout.split()] == p06_jupiter._throttles(elements)
+
+
 def test_stage1b_holds_every_gpu_job_until_the_environment_passes(cluster_with_venv):
     result, submitted = _login(cluster_with_venv, ["stage1b.sh"])
     assert result.returncode == 0, result.stderr[-2000:]
@@ -771,4 +861,4 @@ def test_advance_follow_up_writes_stopped_with_the_failing_command(cluster_with_
     result, _ = _login(cluster_with_venv, ["advance.sh", "--variant", "small", "--retry"])
     assert result.returncode != 0
     stopped = (root / "advance" / "STOPPED").read_text()
-    assert "follow-up 900 failed" in stopped and "sbatch" in stopped
+    assert "follow-up 900 exited with status 3" in stopped and "sbatch" in stopped

@@ -7,6 +7,7 @@ $dry || [[ -n ${ACCOUNT:-} ]] || { echo "ACCOUNT is not set: export ACCOUNT=<com
 max_nodes=$("${release_python[@]}" -c 'from experiments.release.sweep import MAX_NODES; print(MAX_NODES)') || exit 1
 # The --array throttles (%K, one line per "nodes:elements" argument) of the jobs one submission runs at once:
 # every job gets K >= 1 and the total, the sum of K * nodes, stays within MAX_NODES.
+# experiments/p06_jupiter.py `_throttles` is the one-node case in Python (a test checks that they agree).
 array_throttles() {
     local pair i budget=$max_nodes grew=true
     local -a nodes=() elements=() throttles=()
