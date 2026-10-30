@@ -327,7 +327,7 @@ SIGN_FULL_RANK = Stated(
     "Newton-Schulz of Sign(M) is flat over min(fan_in, fan_out) directions once M holds two or more rank-one terms "
     "(uses, or momentum history), whose mixed modes it lifts (participation 0.4 n to 0.55 n for two terms, n = 64, "
     "256) while they stay above its crossover s* = 1.5e-3 (p(s*) = 0.68). Two terms make Sign(M) a square wave in the "
-    "angle, k-th mode 2 / (pi k) (odd k, twice) at any width: 420 = 2 / (pi s*) modes lift, so flatness ends near n = "
+    "angle, k-th mode 2 / (pi k) (odd k, twice) at any width: 424 = 2 / (pi s*) modes lift, so flatness ends near n = "
     "10^3 (fraction 0.10 at n = 4096; four terms: 0.71; tests/test_update_norms.py). Beyond, the flat rule (emitted "
     "at every width) is open.")
 SIGN_RANK_ONE_STEP = Stated(
@@ -438,7 +438,7 @@ class PostSecondMoment(Wrapper):
     coordinate's fan-in vector) or "columns". ``beta``: its own (NorMuon's 0.95; fixed memory, composed with the
     inner's) or None, the inner filter's one geometric ratio (AdaMuon; several tails refused).
 
-    Entries are O(1), degree 0 (|u| <= sqrt(V / (1 - beta)) per block); eps tracks sqrt(V) (the inner's entry scale)
+    Entries are O(1), degree 0 (|Q| <= sqrt(V / (1 - beta)), so |u| <= (1 - beta)^-1/2 per entry, per row RMS for row blocks); eps tracks sqrt(V) (the inner's entry scale)
     or, where smaller, the inner's damped quantity (one group eps, `POST_MOMENT_SHARED_DAMPING`). A row or column block is a diagonal
     rescaling D Q (rank and cap kept; flat under `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned
     (`ENTRY_REWEIGHT_ALIGNED`), a full-rank flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused.
@@ -492,7 +492,7 @@ class PostSecondMoment(Wrapper):
         return (POST_MOMENT_SHARED_DAMPING,) + (() if shape is None else (shape,))
 
     def entry(self, g, fi, fo):
-        return ONE      # |u| <= sqrt(V / (1 - beta)) per block, V itself built from u: O(1), degree 0
+        return ONE      # |Q| <= sqrt(V / (1 - beta)), so |u| <= (1 - beta)^-1/2 per entry (row RMS for rows): O(1), degree 0
 
     def eps(self, g, fi, fo):
         own = self.inner.entry(g, fi, fo)          # sqrt(V): the RMS of the inner's entries over a block
