@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import math
 
+from .. import rulelang
 from ..capture import Law
-from ..claims import ROPE_ROTATION
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
+from ..rulelang import DX, G, X, claim, present
 from .base import Primitive
 
 
@@ -18,8 +19,6 @@ def rotary(x, inverse: bool = False, position_scale: float = 1):
 
 class Rope(Primitive):
     kind = "rope"
-
-    claims = ("ROPE_ROTATION",)
 
     builders = ("rope",)
 
@@ -80,14 +79,9 @@ class Rope(Primitive):
         return Law.DIFFUSE if laws[0] is Law.DIFFUSE else Law.UNKNOWN
 
     # ----- theory: a fixed rotation per position, linear and norm-preserving ---------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return ROPE_ROTATION.exponent(x=xs[0])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return [] if dxs[0] is None else ROPE_ROTATION.exponent(x=dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g]
+    rule_set = rulelang.RuleSet(
+        "rope", forward=claim("ROPE_ROTATION", x=X), delta=present("ROPE_ROTATION", x=DX), backward=(G,))
+    claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from .. import rules

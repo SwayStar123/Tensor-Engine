@@ -32,8 +32,11 @@ theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual"
   have hts : ts = keep (dx :: (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy]) ++
       ownTerms k mu ods x y)) := by
     subst how
-    simp [delta, hk, hn, hf, hd, hsg, nth, need, ctxFactor, residualFactor] at h <;>
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> cases mu <;> rfl
+    simp [delta, hk, hn, hf, hd, hsg, nth, need, ctxFactor, residualFactor] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    cases dx <;> cases dy <;> cases mu <;>
+      simp [keep, sumOpt, ownTerms, List.filterMap_map, ← List.map_eq_flatMap, Function.comp_def] <;>
+      (rw [List.flatMap_map]; exact (keep_ownTerms k _ x y ods).symm)
   subst hts
   have nkqa : Nonneg (fun N => kk N * qa N) := nonneg_mul nkk nqa
   -- the stream's change

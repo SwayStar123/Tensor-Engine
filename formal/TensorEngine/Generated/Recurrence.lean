@@ -195,7 +195,7 @@ def shortconv_window_scaling : Prop :=
 
 /-- For g_min <= 0, the uncapped core h(x) = exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4. The shipped g_min = -5 cap preserves these bounds and enforces the float32 contraction gap.
     Used by: rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings).
-    Read by (generated): primitives.act.Act. -/
+    Read by (generated): primitives.act.Act.rule_set.forward. -/
 def bounded_decay_forward_identity : Prop :=
   ∀ (gmin : ℝ), gmin ≤ 0 → ∀ x : ℝ,
     Real.exp gmin ≤ Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ∧

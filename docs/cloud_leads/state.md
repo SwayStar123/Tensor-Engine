@@ -1,60 +1,50 @@
-# State when these tasks were written (2026-10-23)
+# State (2026-10-30)
 
-This is a snapshot, so always check it against `git log origin/<branch>`.
+A snapshot, so check it against `gh pr list` and `git log origin/master`.
 
 ## Master
-At `b40ff1fc` (integration train 2, #33) or later. Train 1 is #27.
+At `956453e0` or later. Landed so far:
+- **Merge train 1** (#27, tasks 1): 31 branches.
+- **Integration train 2** (#33, tasks 2, 3, 4, 5, 7, 9):
+  - DUAL;
+  - Lipschitz certificates, plus the Stiefel / SpectralBall constraints;
+  - orthogonal init;
+  - liveness and `lint()`;
+  - the Reduction record;
+  - the attention source axis;
+  - max_norm;
+  - canonical LP conflicts.
+- **Integration train 3** (#43, tasks 6, 10, 11, 19): the rule language, the depth-coherence split in it (decision
+  B), frontend reach, TeX-sourced paper references.
 
-## Merge train 1: done
-Merged as #27 (5eea0ecd), with the execution golden regenerated on Windows (3 HDiT lerp lines).
+For each, the execution golden was checked on the Windows reference machine (train 3: unchanged).
 
-## Train 2 (Lean rule model): task 6
-- **PR #16:** branch `claude/brave-tesla-r7mtkz`, head f8e424f1.
-- **w-hdzero:** e9db2f8f is WIP, with the review fixes unverified.
-  - **The flagged-query check:** on flagged queries the test now requires Lean to EQUAL `.lean` exactly.
-  - **How `.lean` is defined:** not as the PROP-only run, which measured differently on depth_read because routing
-    emits raw logit-change terms. It is a `_lean_reading()` context, which patches `parameter_dx_terms` to
-    init + grown and reads PROP_GROWN as PROP. Judge whether this faithfully models what Lean computes, or is fitted
-    to make the test pass.
-  - **hyper_residual** is added to `LEAN_BELOW_MERGED`, with its own direct queries.
-  - **Sweeps** on flagged graphs are also compared under the Lean reading.
-  - **Test status:** the last `attributes_core` run had 7 failed and 6 errors, from a `_sweep_query` unpacking bug.
-    The bug is fixed but has not been re-run. Never run: the lean tests and the lake build. The flagged set (so far
-    residual, depth_push, depth_read, hyper_residual) must be re-measured.
-- **w-hdlean:** 9f37675c, still on the old 4-channel model.
-- **w-moeroute:** 10ad2cdf.
+## Open PRs
+| PR | Task | What | Next step |
+|---|---|---|---|
+| #35 | 12 | TP Master Theorem items (Lean) | train 4 (task 26) |
+| #39 | 13 | Adam feature learning, gain lr (Lean) | train 4 |
+| #42 | 21 | open rule findings (P2.13–15) | train 4 |
+| #45 | 24 | more optimizers in the calculus | train 4 |
+| #37 | 14 | normalised-stream leftovers | task still running; train 5 |
+| #40 | 15 | Newton–Schulz linear branch, Muon spectrum | task still running; train 5 |
+| #41 | 16 | precision theory | task still running; train 5 |
+| #44 | 17 | pathwise precision effects | task still running; after #41 (its format module) |
+| #46 | 20 | test suite speed and memory | task still running; train 5 |
 
-## P0.10 library branches: task 5
-| Branch | Head | State |
-|---|---|---|
-| w-libbpl2 | fcc1d5a1 | review-clean; needs the full suite + rulecheck |
-| w-libmaxnorm | c025ef94 | review-clean; needs the full suite |
-| w-libinfeas | b2bb2b8d | review-clean; needs the full suite; expect a trivial done.md conflict with w-kngauge |
-| w-libxattn2 | e2c82613 | review-clean (2 nits open); needs the full suite; carries the W_q covariance finding |
-| w-libskew | e26f907a | Lean proofs to complete |
-| w-libsolve | d49a401d | parked, needs review |
+Superseded and closed: #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
-The first four merge master 52f59706 and pass the execution golden locally; reviews were done by local Sonnet workers.
-
-
-## Lint: task 2
-`w-lintlive` @ af9525f5: WIP, unreviewed; `tests/test_liveness.py` gives 82 passed. Contents:
-- `tensor_engine/liveness.py`: a backward demand pass over batch / position / key axes. It treats each parameter as
-  a whole; there are no feature, head or expert axes yet.
-- `Primitive.demand` / `Primitive.support` rules for most primitives. Still missing (they raise): depth_*, dropout,
-  feature_reduce, grouped, hyper_residual, lerp, mix, offset, route, sinkhorn, zero.
-- An autograd check on 27 graphs × 3 seeds.
-
-Not done: the random-graph test, the coverage test, `lint()`, the held-out cases, the review.
-
-Points the review must judge:
-- `positive_demand` derives demand by running a primitive on all-ones probes and taking a VJP. That is a runtime
-  autograd call rather than a declared structural rule.
-- A 1e-9 relative zero-gradient tolerance in the harness.
-- Distinct tokens per sequence in the harness.
+## Not yet landed
+- **Running:** every task 1–25 has been launched; 12, 13, 19, 21 and 24 are complete. Task 18 (remove the lr-free
+  research) is running; whichever of it and a train lands second merges master first.
+- **Task 26** (integration train 4: #42, #39, #45, #35): running.
+- **Queued, not yet written:**
+  - now that #43 is in: frontend reach 2 (top-k MoE dispatch, T5 relative bias, SD3 MMDiT position crop, Whisper Conv1d),
+    nondegeneracy beyond task 25, and the 4-channel Lean depth model (P0.8.4 A);
+  - after 18: release hygiene (a README focused on transfer, a quickstart, API docs, packaging).
 
 ## Pending user decisions (don't act on them)
-- **"Beat Modula" release-protocol additions, not approved:** a Modula arm, a one-tune every-axis grid, AdamW at zero
+- **License,** before any PyPI release or public push.
+- **"Beat Modula" release-protocol arms** (not approved): a Modula arm, a one-tune every-axis grid, AdamW at zero
   overhead, the MoE exposure test, an HF drop-in demo, fine-tuning/LoRA, and a public verification table.
-- **License,** before any PyPI release.
-- **JUPITER Stage 1a/1b:** submitted by the user from `experiments/release/`.
+- **JUPITER Stage 1a / 1b:** the user submits them from `experiments/release/`.

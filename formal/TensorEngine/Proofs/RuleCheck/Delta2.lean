@@ -1,9 +1,9 @@
 /- Soundness of the model's delta rules, continued: the norm (relative change, saturating) and the linear map's
    shared channel. -/
-import TensorEngine.Proofs.RuleCheck.DeltaBasic
 import TensorEngine.Proofs.RuleCheck.Delta2Basic
+import TensorEngine.Proofs.RuleCheck.DeltaBasic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
-import TensorEngine.Rules.Delta
+import TensorEngine.Proofs.RuleCheck.GenRulesDelta
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -27,8 +27,8 @@ theorem delta_norm_rms_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
     (hmu : OptScale A r qmu mu) (h0 : Nonneg qg ∧ Nonneg qdx ∧ Nonneg qrel ∧ Nonneg qmu) (K1 K2 : ℝ)
     (hrel1 : ∀ N : ℝ, 1 ≤ N → qrel N * qx N ≤ K1 * (qg N * qdx N)) (hrel2 : ∀ N : ℝ, 1 ≤ N → qrel N ≤ K2 * qg N)
     (hid : ∀ N : ℝ, 1 ≤ N → qdy N ≤ qrel N + qmu N) : UpperSum A r qdy ts := by
-  simp [delta, hk, hl, hxe, nth, need, normOutput, l2Shift, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT,
-    keep] at h
+  rw [delta_norm_rms op hk hl x xr d dr σ mu gr ctx xe hxe] at h
+  obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   -- the change term: either branch of the rule
   have hrel : Upper A r qrel (if ((((one.add σ).add one).add d).sub xe).le ((one.add σ).add one) = true
       then ((((one.add σ).add one).add d).sub xe) else ((one.add σ).add one)) := by
@@ -36,19 +36,16 @@ theorem delta_norm_rms_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
     · exact upper_relative hg hdx hx ⟨h0.1, h0.2.1, h0.2.2.1⟩ K1 hrel1
     · exact upper_of_val_eq (upper_of_single hg K2 hrel2 h0.1) (by simp)
   generalize (if ((((one.add σ).add one).add d).sub xe).le ((one.add σ).add one) = true
-      then ((((one.add σ).add one).add d).sub xe) else ((one.add σ).add one)) = ch at hrel h
+      then ((((one.add σ).add one).add d).sub xe) else ((one.add σ).add one)) = ch at hrel
   cases mu with
   | none =>
-    simp at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     obtain ⟨C, hC⟩ := hrel
     refine ⟨C, fun N hN => ?_⟩
     have := hmu N hN
-    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero]
+    simp only [Option.toList_none, Option.toList_some, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+      add_zero]
     linarith [hid N hN, hC N hN]
   | some m =>
-    simp at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     have hm : Upper A r qmu m := hmu
     obtain ⟨C1, hC10, hC1⟩ := upper_nonneg_const hrel
     obtain ⟨C2, hC20, hC2⟩ := upper_nonneg_const hm
@@ -56,7 +53,8 @@ theorem delta_norm_rms_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
     have hN0 : 0 < N := by linarith
     have p1 := Real.rpow_nonneg hN0.le (2 * val A r ch)
     have p2 := Real.rpow_nonneg hN0.le (2 * val A r m)
-    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero]
+    simp only [Option.toList_none, Option.toList_some, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+      add_zero]
     nlinarith [hid N hN, hC1 N hN, hC2 N hN]
 
 end TensorEngine.Rules

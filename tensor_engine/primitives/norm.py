@@ -5,31 +5,46 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import rules
+from .. import rulelang, rules
 from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
-from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import OpBound, const, feature_axes, no_rule, normaliser, trailing
-from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
+from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub,
+                        Sum, Term, Var, broadcast_pick, claim, str_eq)
+from .base import SCALE, Primitive, mapped_parameter, passes
 
 
-def _statistic_axes(op, shape) -> tuple[int, ...]:
-    """The executed axes one statistic of the norm is computed over (`_normalise`)."""
-    reduction, n = op.attrs["over"], len(shape)
-    return tuple(range(n - len(reduction.extents), n)) if reduction.axes is None else reduction.axes
+def _per_statistic(op, t, reduce):
+    """``reduce(t, axes)`` (keepdim) over the entries of each statistic of ``t`` (shaped as the executed input, its
+    group split (`Reduction.split`) unflattened), broadcast back to ``t``'s shape."""
+    reduction = op.attrs["over"]
+    from ..torch_ops import per_group
+    return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()),
+                     lambda grouped, axes: reduce(grouped, axes).expand(grouped.shape))
 
 
 def couples_slots(op) -> bool:
-    """Whether the statistic sums over batch or position entries (BatchNorm), so every slot reads every other."""
+    """Whether the statistic sums over batch or position entries (BatchNorm, GroupNorm), so slots read each other."""
     return any(isinstance(extent, Count) for extent in op.attrs["over"].extents)
 
 
 def _centred_single(op, shape) -> bool:
-    """A layer norm over one entry: x - mean(x) is the constant 0."""
-    import math
-    return op.attrs.get("norm_kind") == "layer" and math.prod(shape[a] for a in _statistic_axes(op, shape)) == 1
+    """A layer norm whose statistic is over one entry: x - mean(x) is the constant 0."""
+    reduction = op.attrs["over"]
+    entries = math.prod(shape[a] for a in reduction.executed(len(shape))) // reduction.groups
+    return op.attrs.get("norm_kind") == "layer" and entries == 1
+
+
+HAS_GAIN, L2 = Flag("has_param"), str_eq(Str("norm_kind"), "l2")
+GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
+# a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1) (claims.L2_NORM_OUTPUT)
+L2_SHIFT = If(L2, Term(claim("L2_NORM_OUTPUT", gain=ONE_, size=Var("over_size")), 0, 1), ONE_)
+# the length of a unit-L2 norm's output vector: size / 2 (unit-RMS: 1)
+L2_LENGTH = Sub(ONE_, L2_SHIFT)
+# its gain's (claims.RMS_NORM_OUTPUT, for any input), then the unit-L2 conversion
+OUTPUT = Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT)
 
 
 def _eps(op, ctx):
@@ -49,60 +64,28 @@ class Norm(Primitive):
                       "a norm's input gradient is the output gradient times the gain over the input's RMS: exact in "
                       "exponent while the gradient's radial share cos^2(g, x) stays below a constant < 1"))
 
-    claims = ("RMS_NORM_OUTPUT", "L2_NORM_OUTPUT", "RMS_NORM_BACKWARD", "L2_NORM_BACKWARD", "GAIN_PARAM_GRADIENT")
-
-    builders = ("norm",)
-
-    def stated(self, op, assumptions=None):
-        return self.assumes + ((LAYER_NORM_IID,) if op.attrs.get("norm_kind", "rms") == "layer" else ())
-
-    @staticmethod
-    def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
-             gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", eps: float = 1e-12,
-             constant_gain: float = 1.0, default_eps: bool = False, clamp: bool = False) -> Tensor:
-        """Normalise over a feature suffix ``over`` or an explicit `Reduction` over executed axes (BatchNorm's batch and
-        positions, `F.normalize` over any axis). ``clamp``: an l2 norm clamped below at its eps (`F.normalize`) instead
-        of eps added to its square."""
-        if kind not in ("rms", "l2", "layer"):
-            raise ValueError(f"unknown norm kind {kind!r}")
-        if clamp and kind != "l2":
-            raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
-        if not isinstance(over, Reduction):
-            over = Reduction.of(graph, graph._suffix(x, over), f"norm {name}")
-        p = graph._param(name, graph._suffix(x, gain_dims)) if gain else None
-        attrs = {"clamp": True} if clamp else {}
-        if default_eps:
-            attrs["default_eps"] = True
-        if constant_gain != 1.0:
-            attrs["constant_gain"] = constant_gain
-        if p is not None:
-            attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
-        return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    def regime_reads(self, op):
-        length = op.attrs["over"].size / 2 if op.attrs.get("norm_kind") == "l2" else ONE
-        return (RegimeRead(0, "input", False, length, divisor=True),)
-
-    def forward(self, op, xs, p, ctx):
-        # x / sqrt(ms + eps) (l2: n ms + eps): linear once eps dominates
-        return [_output(op, p)]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        # A norm divides by its input's scale, so it passes on the *relative* change; its output lies on a sphere, so
-        # the change saturates at a full rotation (the gain also bounds any change, claims.RMS_NORM_OUTPUT). The input
-        # is read negatively: the LP takes its exact scale where it has one (`_LPContext.saturate`).
-        gain = _output(op, p)
-        change = None if dxs[0] is None else ctx.saturate(op, gain + dxs[0] - xs[0], gain)
-        return rules._keep(change, p.mu if p else None)
-
-    def backward(self, op, xs, g, p, factor, a):
+    rule_set = rulelang.RuleSet(
+        "norm",
+        forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_LENGTH, divisor=True), OUTPUT),
+        # A norm divides by its input's scale, so it passes on the *relative* change: that needs the input scale
+        # exactly, not just an upper bound. Its output lies on a sphere, so the change saturates at a full rotation (the
+        # output bounds any change of it): the relative change where it is below that on every axis, else the
+        # saturated bound (the min of two power laws is one only when they are ordered on every axis; a componentwise
+        # min would under-estimate on rays where both axes grow). The linear program, whose change is symbolic, reads
+        # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
+        delta=Let("gain", OUTPUT, Cat(
+            If(Absent(DX), NOTHING, Saturate(Sub(Sum(Ref("gain"), DX), Input(0)), Ref("gain"))),
+            If(HAS_GAIN, Var("mu"), NOTHING))),
         # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD); exact in
         # exponent while the radial share cos^2(u, x) stays below a constant < 1 (assumed)
-        gain = p.sigma if p else ONE
-        if op.attrs.get("norm_kind") == "l2":
-            return L2_NORM_BACKWARD.exponent(g=g, gain=gain, size=op.attrs["over"].size, x=xs[0])
-        return RMS_NORM_BACKWARD.exponent(g=g, gain=gain, x=xs[0])
+        backward=(If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
+                     claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))),),
+        # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES,
+                                              x=L2_SHIFT, mean=ONE_, noise=ONE_)))
+    claims = rule_set.claims()
+
+    builders = ("norm",)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""
@@ -124,9 +107,31 @@ class Norm(Primitive):
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def param_activation(self, op, xs, a, factor=ONE):      # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
-        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=l2_shift(op), mean=ONE,
-                                                        noise=ONE), a, op)
+    def stated(self, op, assumptions=None):
+        return self.assumes + ((LAYER_NORM_IID,) if op.attrs.get("norm_kind", "rms") == "layer" else ())
+
+    @staticmethod
+    def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
+             gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", eps: float = 1e-12,
+             constant_gain: float = 1.0, default_eps: bool = False, clamp: bool = False) -> Tensor:
+        """Normalise over a feature suffix ``over`` or an explicit `Reduction` over executed axes (BatchNorm's batch and
+        positions, GroupNorm's channel groups and positions, `F.normalize` over any axis). ``clamp``: an l2 norm clamped
+        below at its eps (`F.normalize`) instead of eps added to its square."""
+        if kind not in ("rms", "l2", "layer"):
+            raise ValueError(f"unknown norm kind {kind!r}")
+        if clamp and kind != "l2":
+            raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
+        if not isinstance(over, Reduction):
+            over = Reduction.of(graph, graph._suffix(x, over), f"norm {name}")
+        p = graph._param(name, graph._suffix(x, gain_dims)) if gain else None
+        attrs = {"clamp": True} if clamp else {}
+        if default_eps:
+            attrs["default_eps"] = True
+        if constant_gain != 1.0:
+            attrs["constant_gain"] = constant_gain
+        if p is not None:
+            attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
+        return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
 
     def capture_law(self, op, laws, scales):
         # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones
@@ -185,19 +190,21 @@ class Norm(Primitive):
 
     def constants(self, op, step):
         import torch
-        zero = _statistic_axes(op, step.shapes[0])
-        zero = (step.constants[0] == 0).all(zero, keepdim=True) | _centred_single(op, step.shapes[0])
+        zero = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
+            | _centred_single(op, step.shapes[0])
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
     def demand(self, op, step, out):
         from .dependence import reduce_to
-        axes = _statistic_axes(op, step.shapes[0])
+
+        def every(t, axes):
+            return t.any(axes, keepdim=True)
         # each entry moves its statistic, which the whole group reads (a centred single entry is the constant 0)
-        read = out.any(axes, keepdim=True) & (not _centred_single(op, step.shapes[0]))
-        x = [read.expand(out.shape).clone()]
+        read = _per_statistic(op, out, every) & (not _centred_single(op, step.shapes[0]))
+        x = [read.clone()]
         if op.param is None:
             return x, None
-        gain = out & read & ~(step.constants[0] == 0).all(axes, keepdim=True)
+        gain = out & read & ~_per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True))
         if op.attrs.get("channel_axis") is not None:
             channel = op.attrs["channel_axis"] % out.dim()
             gain = gain.movedim(channel, -1).reshape(-1, out.shape[channel]).any(0).reshape(step.w_shape)
@@ -211,22 +218,26 @@ class Norm(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         if couples_slots(op):
-            return no_rule(op, "no bound derived: batch statistics couple the slots, whose count is not in the shape")
+            return no_rule(op, "no bound derived: its statistic sums over batch or position entries, coupling the "
+                               "slots, whose count is not in the shape")
         if op.attrs["over"].axes is None and feature_axes(op.inputs[0]) != trailing(op.inputs[0]):
             return no_rule(op, "no bound derived: it normalises the trailing axes, which do not hold its features")
         # the normaliser (`lipschitz.normaliser`; mean removal first for layer, a projection) per normalised group,
         # output RMS at most 1 (l2: n^-1/2); the gain then multiplies entrywise
         c = abs(op.attrs.get("constant_gain", 1.0))
-        # (its groups are feature entries of one slot: the reduction holds no count)
-        unit = 1 / math.sqrt(ctx.numel(op.attrs["over"].extents)) if op.attrs["norm_kind"] == "l2" else 1.0
+        # (its groups are feature entries of one slot: the reduction holds no count); an l2 norm's output has unit l2
+        # norm per group, so RMS sqrt(groups / n) over the slot's n features
+        over = op.attrs["over"]
+        unit = math.sqrt(over.groups / ctx.numel(over.extents)) if op.attrs["norm_kind"] == "l2" else 1.0
         g = const(1.0) if weight is None else weight
         return OpBound(("rms",), (c * g * normaliser(op, _eps(op, ctx)),), c * g * unit,
                        weight=None if weight is None else const(c * unit))
 
     def normalised_rms(self, op, xs, w, ctx):
-        dims = _statistic_axes(op, xs[0].shape)
-        x = xs[0] - xs[0].mean(dims, keepdim=True) if op.attrs["norm_kind"] == "layer" else xs[0]
-        return x.pow(2).mean(dims).sqrt()
+        def mean(t, axes):
+            return t.mean(axes, keepdim=True)
+        x = xs[0] - _per_statistic(op, xs[0], mean) if op.attrs["norm_kind"] == "layer" else xs[0]
+        return _per_statistic(op, x.pow(2), mean).sqrt()
 
     def run(self, op, xs, w, ctx):
         return _normalise(op, xs[0], w, ctx)
@@ -343,38 +354,25 @@ def radial_share(op, x, ctx):
 def _feature_statistics(op) -> None:
     """Rules that read the statistic as one over the trailing feature dims (init prediction of rms / layer norms,
     first-step coefficients, the TP limit)."""
-    if op.attrs["over"].axes is not None:
-        raise NotImplementedError(f"norm {op.output.name} reduces executed axes {op.attrs['over']}, not its trailing "
-                                  "feature dims")
+    over = op.attrs["over"]
+    if over.axes is not None or over.groups != 1:
+        where = "" if over.axes is None else "executed axes "
+        raise NotImplementedError(f"norm {op.output.name} reduces {where}{over}, not its trailing feature dims as one "
+                                  "statistic")
 
 
 def _normalise(op, x, w, ctx, eps=None):
     """The executor's normalisation of ``x`` (without its gain unless ``w``); ``eps``: instead of the op's."""
     from .. import torch_ops
     reduction = op.attrs["over"]
-    dims = tuple(range(-len(reduction.extents), 0)) if reduction.axes is None else reduction.axes
-    return torch_ops.norm(x, dims, w, eps=_eps(op, ctx) if eps is None else eps,
+    return torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
                           kind=op.attrs.get("norm_kind", "rms"), clamp=op.attrs.get("clamp", False),
-                          channel_axis=op.attrs.get("channel_axis")) * op.attrs.get("constant_gain", 1.0)
-
-
-def l2_shift(op) -> Mono:
-    """A unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1). (Also read as `rules._l2_shift`.)"""
-    if op.attrs.get("norm_kind") == "l2":       # claims.L2_NORM_OUTPUT
-        (shift,) = L2_NORM_OUTPUT.exponent(gain=ONE, size=op.attrs["over"].size)
-        return shift
-    return ONE
+                          channel_axis=op.attrs.get("channel_axis"), split=reduction.split(x.dim())) \
+        * op.attrs.get("constant_gain", 1.0)
 
 
 def reduction_count(op, ctx) -> int:
-    """The number of entries the op's statistic sums over at ``ctx``'s shape (exact position counts)."""
-    extents = op.attrs["over"].extents
-    return ctx.numel([e for e in extents if isinstance(e, Dim)]) \
-        * math.prod(ctx.position_count(e.expr) for e in extents if not isinstance(e, Dim))
-
-
-def _output(op, p):
-    """Output scale of a norm: its gain's (claims.RMS_NORM_OUTPUT, for any input), then the unit-L2 conversion for
-    an "l2" norm."""
-    (out,) = RMS_NORM_OUTPUT.exponent(gain=p.sigma if p else ONE)
-    return out + l2_shift(op)
+    """The number of entries one statistic of the op sums over at ``ctx``'s shape (exact position counts)."""
+    over = op.attrs["over"]
+    return ctx.numel([e for e in over.extents if isinstance(e, Dim)]) // over.groups \
+        * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))

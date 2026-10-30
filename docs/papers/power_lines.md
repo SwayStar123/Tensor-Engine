@@ -174,3 +174,26 @@ Mismatches:
 4. `docs/research/preconditioned_transfer.md:96` "IsoFLOP ... *constant* independent WD is optimal (consistent with Bergsma et al.)". From `eq:lambdaopt`, $\eta\lambda_{\text{opt}}=B/(c_\tau D\,\text{TPP}^{m_\tau})=BN^{m_\tau}D^{-(1+m_\tau)}/c_\tau$; at fixed $C=6ND$ and fixed $B$ this is $\propto N^{1+2m_\tau}=N^{-0.054}$, i.e. nearly constant, so the note's statement is consistent with this paper only at fixed $B$ (our computation). If $B$ scales with $D$ (as in the paper's own $B_{\text{opt}}\propto D^{0.38}$) it is not constant.
 5. Not a mismatch: `docs/research/completep.md:84-85` has $\tau_{\text{EMA}}=1/(\eta_{\text{base}}\lambda_{\text{base}}n_{\text{steps}})$ "following Wang & Aitchison"; for one epoch this is Wang & Aitchison's $\tau_{\text{epoch}}$ and equals this paper's $\tau$ (`eq:tepoch`) [lam:103-117].
 6. Engine regime variable. `sde.py:23-26` and `claims gradient_noise_scale` define the noise/signal boundary at $B_{\text{noise}}$ from McCandlish's quadratic model; the paper measures $B_{\text{crit}}$ directly and notes that GNS "accurately predicts the largest usable batch size (at the order of magnitude level)" and underestimates $B_{\text{crit}}$ (Merrill et al.) [rel:50-70]. Our regime boundary is a measured input, so no conflict, but the paper's $B_{\text{crit}}\propto D^{0.5}$ is a different (fitted, loss-schedule-agnostic) estimate of the usable-batch limit.
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`power_lines/lambda_section.tex`:
+
+```tex
+specifically, that $\tepochopt$ decreases as a power law in $\tpp := % [lam:127]
+\nicefrac{D}{N}$: % [lam:128]
+\begin{equation}\label{eq:tepoch_scaling} % [lam:129]
+\tepochopt(\tpp) = \ctepoch \cdot \tpp^{\mtepoch} % [lam:130]
+\begin{equation}\label{eq:lambdaopt} % [lam:143]
+\lambdaopt = \frac{B}{\eta \cdot D \cdot \tepochopt(\tpp)} % [lam:144]
+= \frac{B \cdot \tpp^{-\mtepoch}}{\ctepoch \cdot \eta \cdot D} % [lam:145]
+```
+
+`power_lines/appendix.tex`:
+
+```tex
+$\lambda$=0.1 (and using our fit values of $\ctepoch=1.084$ and % [app:203]
+$\mtepoch=-0.527$), then, by $\cetad = \frac{N^{\mtepoch}}{\lambda % [app:204]
+```

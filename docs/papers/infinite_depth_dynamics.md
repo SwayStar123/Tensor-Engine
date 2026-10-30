@@ -164,3 +164,11 @@ Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines
 ```tex
 where $\phi$ is an activation function, and $\mU \in \mathbb{R}^{n\times d}$, $\mW_{\ell} \in \mathbb{R}^{n\times n}$, and $\vv \in \mathbb{R}^{n}$ are trainable parameters. We denote the collection of parameters by $\vtheta := (\vv,\{\mW_{\ell}\}_{\ell=1}^{L},\mU)$ and initialize all entries independently $\vtheta_i \sim \mathcal{N}(0,1)$. Here, the $1/\sqrt{n}$ width scaling and $1/\sqrt{L}$ depth scaling on the residual branches follow directly from the standard $\mu$P \citep{yang2020feature} and depth-$\mu$P \citep{yang2024tensor}, respectively. % [prelim:19]
 ```
+
+`infinite_depth_dynamics/4_training.tex`:
+
+```tex
+In particular, the innovation pairs % [train:195]
+$\{(A_\ell^{(0)},A_\ell^{(1)})\}_{\ell=1}^{L}$ are independent across layers. % [train:196]
+At the same time, Proposition~\ref{prop:width-convergence-one-step} shows that the surviving correlation term $\mathcal{C}_{\ell}^{(0\to 1)}$ is higher order in depth. Its per-layer contribution is $O(L^{-2})$, whereas the SGD drift is $O(L^{-1})$. After accumulation over $L$ layers, the total contribution is $O(L^{-1})$ and becomes negligible as $L\to\infty$. Hence, although width alone does not restore a GIA-style description during training, the depth scaling suppresses this forward--backward coupling. % [train:221]
+```

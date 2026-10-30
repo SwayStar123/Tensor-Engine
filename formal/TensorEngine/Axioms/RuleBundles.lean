@@ -12,6 +12,9 @@ namespace TensorEngine
 #print axioms attend_spread_product_identity_holds
 #print axioms attend_claims_real_identity_holds
 #print axioms residual_depth_sums_identity_holds
+#print axioms forced_response_exact_identity_holds
+#print axioms forced_response_near_identity_identity_holds
+#print axioms forced_response_near_identity_scaling_holds
 #print axioms residual_branch_orthogonal_identity_holds
 #print axioms residual_stack_forward_real_identity_holds
 #print axioms residual_claims_real_identity_holds

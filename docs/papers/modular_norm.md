@@ -1,7 +1,7 @@
 # Scalable Optimization in the Modular Norm
 arXiv 2405.14813v1 · Tim Large, Yang Liu, Minyoung Huh, Hyojin Bahng, Phillip Isola, Jeremy Bernstein · source: references/papers/modular_norm/main.tex. This is the only `\documentclass` file; it `\input`s `packages`, `format`, `math` (macro file) and `section/00-abstract`, `01-intro`, `02-descent`, `03-modules`, `04-experiments`, `05-discussion`, `appA-code`, `appB-design`, `appC-sharp-smooth`, `appD-experiments`, `appE-proofs`, and `\include`s `figure/sweeps.tex`; tables are `\input` from `table/atomics.tex` and `table/operations.tex`. Figures are PDFs.
 
-Anchor convention: `[S:N]` = `[tex: section/S.tex:N]` where `S` is the file stem (`01-intro`, `02-descent`, `03-modules`, `04-experiments`, `05-discussion`, `appA-code`, `appB-design`, `appC-sharp-smooth`, `appD-experiments`, `appE-proofs`); `[atomics:N]`, `[operations:N]` = `table/atomics.tex`, `table/operations.tex`; `[sweeps:N]` = `figure/sweeps.tex`; `[main:N]` = `main.tex`. Labels given as `label`. Paper theorem numbers are auto-generated and not in the TeX, so statements are identified by labels. Lines starting with `%` are not part of the paper.
+Anchor convention: `[S:N]` = `[tex: section/S.tex:N]` where `S` is the file stem (`01-intro`, `02-descent`, `03-modules`, `04-experiments`, `05-discussion`, `appA-code`, `appB-design`, `appC-sharp-smooth`, `appD-experiments`, `appE-proofs`); `[atomics:N]`, `[operations:N]` = `table/atomics.tex`, `table/operations.tex`; `[sweeps:N]` = `figure/sweeps.tex`; `[main:N]` = `main.tex`. The appendix stems are shortened to `appA`..`appE` (e.g. `[appB:N]` = `section/appB-design.tex:N`). Labels given as `label`. Paper theorem numbers are auto-generated and not in the TeX, so statements are identified by labels. Lines starting with `%` are not part of the paper.
 
 ## 1. Scope and setting
 
@@ -169,8 +169,32 @@ SGD momentum $\beta=0.9$; Adam $\beta_1=0.9$, $\beta_2=0.99$; no weight decay; l
 
 ### 9b. Discrepancies with our files
 
-There is no dedicated note for this paper in `docs/research/` and `tests/references.py` records no modular-norm rule. The only references are in other notes:
+There is no dedicated note for this paper in `docs/research/`. `tests/references.py` records the Linear atom's step scale (`MODULA_LINEAR`), the $1/L$ residual block (`DEPTH_COHERENCE_CLAIMS`) and the $1/d_Q$ attention (`ATTENTION_LOGIT_SCALE`); all agree with the engine. It also records the per-atom steps of Modula's code (`MODULA_GPT`, `MODULA_MLP`), which the TeX does not state; they are outside `PAPER_CLAIM_RECORDS`. The only references are in other notes:
 - `docs/research/function_space_lr.md:72` says "diluting embedding/readout with depth destroys depth transfer (consistent with Modula's "mass" argument)". The paper's evidence is `fig:mass-sweep-resmlp-appendix` (free mass vs taring) on ResMLP/CIFAR-10 [appD:48-53, 100-119]; the paper's claim is that the shares of the input and output layers should be held constant in $L$ (input:hidden:output $=1:m:1$) [03-modules:117]. Consistent.
 - `docs/research/function_space_lr.md:96` says "the per-layer function-space LR at step one is the analogue of Modula's mass (the fraction of total feature change attributed to a module)". The paper states mass as an upper-bound share, not an equality: $\|\nabla_{\vw_k}\module\diamond\Delta\vw_k\|\le\tfrac{\module_k\mass}{\module\mass}*\module\nor(\Delta\vw)$ [03-modules:111]; mass is user-chosen, not measured. The note's wording "fraction attributed" is looser than the paper's bound.
 - `docs/research/function_space_lr.md:10` groups Modula with methods that "derive per-layer LR scaling analytically". The paper's construction derives the norm (and hence relative scales $s_k$) from the module tree; the absolute step size (learning rate) and the masses are user hyperparameters [02-descent:46-54, 03-modules:117].
 - `docs/research/scion_lmo.md:9`, `:170`, `:188` cite the modular norm. The max-over-layers form (`eq:norm:NN` of Scion) corresponds to the paper's `eq:scaled_max_norm` [02-descent:29-33]. Scion's note (line 170) says "a modular-norm-style composition"; the paper's actual composition/concatenation rules (mass ratios and sensitivity products) have no Scion counterpart (Scion uses radii $\rho_\ell$ per layer instead).
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`modular_norm/table/atomics.tex`:
+
+```tex
+$\linear$ & $\mW,\vx\mapsto \sqrt{\frac{d_\out}{d_\inn}}\,\mW\vx$ &1 & 1 & $\mW \mapsto \norm{\mW}_*$\\ % [atomics:7]
+```
+
+`modular_norm/section/appB-design.tex`:
+
+```tex
+\Block = \tfrac{L-1}{L} * \identity + \tfrac{1}{L} * \module % [appB:209]
+\funcattn\for(\vq, \vk, \vv) = \softmax\left(\frac{\vq \vk^\top}{d_Q} + \mask \right)\vv. % [appB:290]
+Let us now build an auto-regressive transformer similar to GPT-2 \cite{GPT-2} or nanoGPT \cite{karpathy-nanogpt} in this framework. Fix positive integers $\ell, d, h, d_Q, d_V$ (usually $h$ divides $d$ and $d_Q = d_V = d/h$). In addition to \cref{com:mhattn} from the earlier, consider the 2-layer MLP: % [appB:347]
+```
+
+`modular_norm/section/appD-experiments.tex`:
+
+```tex
+\item $h = 8$ heads for GPT, with query and value dimensions $d_Q = d_V = d/h$ where $d$ is the embedding dimension (width); % [appD:24]
+```

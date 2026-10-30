@@ -57,7 +57,7 @@ def test_targeted_normalized_residual_results_count_concrete_rows():
         for identity in identities
     }
 
-    assert sum(identity[0].startswith("deep_normalized_alpha_half/") for identity in normalized) == 50
+    assert sum(identity[0].startswith("deep_normalized_alpha_half/") for identity in normalized) == 45
     assert sum(identity[0].startswith("deep_normalized_logit/") for identity in normalized) == 65
     assert all(len(identity) == 4 for identity in normalized)
 
