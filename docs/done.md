@@ -1,4 +1,8 @@
 # Done
+- **Top-k MoE written in torch (2026-10-30).** `topk_dispatch` reads a top-k dispatch's index ops (sort
+  permutations, gathers by token and slot, gathered member matrices, slot sums) as the `route` mixture over dense
+  `grouped` members, certified from their semantics and checked by the graph check; Mixtral and Qwen3-MoE trace with
+  transformers' `batched_mm` dispatch (two layers), its default `grouped_mm` one rejects precisely.
 - **Whisper traces; Conv1d-3d; exact LayerDrop rejection (2026-10-30).** One convolution rule for any spatial rank.
   Position ids replicated by `repeat` / `expand` index a learned table; a grown id axis takes the role its extent's
   lineage reads, and an unreadable extent or a batch-1 example (Dynamo erases it) rejects. Whisper's frozen sin-cos

@@ -719,15 +719,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
-       `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
-       ResNet, the diffusers UNet, T5, Llama with head_dim ∝ width and Whisper (eval; its frozen sin-cos table is a
-       fresh draw that `init_` redraws, keeping its values needs `pretrained`). Train-mode Whisper rejects exactly:
-       LayerDrop branches on a random draw, even at layerdrop 0. The open items are top-k MoE
-       written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
-       recognition; SD3's head split of tokens whose positions come from a conv and flatten (splitting the features of a
-       recorded physical layout needs a redistribution rule); runtime padding masks
-       (reject up front, naming the input: the attention moments and unit-scaling / first-step / limit constants
-       need the per-sequence visible-key distribution, a data statistic, and a runtime mask mode).
+       `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama (also head_dim ∝ width, Llama-3 / YaRN /
+       linear RoPE), Qwen2/3, Mistral, Gemma, Gemma3, Mixtral and Qwen3-MoE (transformers' `batched_mm` dispatch), T5,
+       Whisper (eval; its frozen sin-cos table is a fresh draw that `init_` redraws, keeping its values needs
+       `pretrained`), two ViTs, ResNet and the diffusers UNet. Train-mode Whisper rejects exactly: LayerDrop branches on
+       a random draw, even at layerdrop 0. Open: SD3's head split of tokens whose positions come from a conv and flatten
+       (splitting the features of a recorded physical layout needs a redistribution rule); runtime padding masks reject
+       up front, naming the input (the attention moments and unit-scaling / first-step / limit constants need the
+       per-sequence visible-key distribution, a data statistic, and a runtime mask mode).
        Learned score biases (T5) trace as `score_bias`; its per-row pair counts are constants valid only at the traced
        length (T5's far buckets collect Θ(T) to Θ(T²) pairs: a growing position axis rejects until that row-exposure
        law is stated). Open: its first-step constants, TP limit and Lipschitz bound; eager attention's additive
