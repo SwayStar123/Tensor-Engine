@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/NormAdam.lean. -/
 import TensorEngine.Proofs.NormAdam.Moments
 import TensorEngine.Proofs.NormAdam.Observables
-import TensorEngine.Proofs.NormAdam.Eps0
 import TensorEngine.Proofs.NormAdam.Sigmoid
 import TensorEngine.Proofs.NormAdam.ReluLimit
 

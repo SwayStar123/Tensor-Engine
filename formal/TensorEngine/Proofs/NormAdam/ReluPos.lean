@@ -9,7 +9,6 @@
      the coordinate of the transposed use: Adam's update is bounded). -/
 import TensorEngine.Proofs.NormAdam.Pivots
 import TensorEngine.Proofs.Programs.NonSmooth.StagePW
-import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 
 open MeasureTheory
 

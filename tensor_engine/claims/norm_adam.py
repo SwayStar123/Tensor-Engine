@@ -13,7 +13,6 @@ from .core import Claim, claim_exports
 AREA = "NormAdam"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NormAdam.Moments",
                 "TensorEngine.Proofs.NormAdam.Observables",
-                "TensorEngine.Proofs.NormAdam.Eps0",
                 "TensorEngine.Proofs.NormAdam.Sigmoid",
                 "TensorEngine.Proofs.NormAdam.ReluLimit")
 EXTRA_THEOREMS: tuple[str, ...] = ()

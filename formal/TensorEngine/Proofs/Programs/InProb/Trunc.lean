@@ -3,7 +3,7 @@
    square in general, but a bounded map only sees the products where both factors are moderate (the rest is small in
    probability, by the truncation level s of `toZero_of_trunc`). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.InProb.Outer
+import TensorEngine.Proofs.Programs.InProb.Vec
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
@@ -117,8 +117,8 @@ lemma close_lip_bdd_mul {t : ℕ} {X X' Y Y' : Fin t → RVec M} (hX : ∀ r, Cl
   have hYb : ∀ r, BddInProb (M := M) fun n Ws => ms (Y r n Ws) := fun r => by
     have hd : BddInProb (M := M) fun n Ws => ms (fun i => Y r n Ws i - Y' r n Ws i) :=
       bddInProb_of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero]) (msToZero_iff.1 (hY r)) ε hε
-    refine bddInProb_of_le (fun n Ws => ?_) (bddInProb_add (bddInProb_const_mul hd (a := 2) zero_le_two)
-      (bddInProb_const_mul (hY' r) (a := 2) zero_le_two))
+    refine Tight.mono (.of_forall fun n Ws => ?_) (Tight.add (Tight.const_mul hd (a := 2) zero_le_two)
+      (Tight.const_mul (hY' r) (a := 2) zero_le_two))
     have := ms_add_le' (fun i => Y r n Ws i - Y' r n Ws i) (Y' r n Ws)
     simpa only [sub_add_cancel] using this
   rw [Close, msToZero_iff]
@@ -127,7 +127,7 @@ lemma close_lip_bdd_mul {t : ℕ} {X X' Y Y' : Fin t → RVec M} (hX : ∀ r, Cl
       + ms (fun i => Y r n Ws i - Y' r n Ws i)))
     (Z := fun n Ws => 4 * B ^ 2 * ∑ r, (ms (Y r n Ws) + ms (X' r n Ws)))
     (toZero_const_mul (toZero_sum univ fun r _ => toZero_add (msToZero_iff.1 (hX r)) (msToZero_iff.1 (hY r))) _)
-    (bddInProb_const_mul (bddInProb_sum univ fun r _ => bddInProb_add (hYb r) (hX' r)) (by positivity))
+    (Tight.const_mul (Tight.sum univ fun r _ => Tight.add (hYb r) (hX' r)) (by positivity))
     fun n Ws s hs => ?_
   rw [abs_of_nonneg (ms_nonneg _),
     abs_of_nonneg (mul_nonneg (by positivity) (sum_nonneg fun r _ => add_nonneg (ms_nonneg _) (ms_nonneg _)))]
