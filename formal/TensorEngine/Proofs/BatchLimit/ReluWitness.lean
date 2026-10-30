@@ -1,0 +1,853 @@
+/- A satisfiability witness for the freshness conditions of the relu batch program (`ReluFresh.lean`): two training
+   inputs e₀ and e₀ + e₁ (not orthogonal), one step, ℓ' ≡ 1, η = 1, no evaluation input. -/
+import TensorEngine.Proofs.BatchLimit.ReluRow
+import TensorEngine.Proofs.BatchLimit.ReluKinks
+import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
+
+open MeasureTheory
+
+noncomputable section
+
+namespace TensorEngine.Programs.GenX.NonSmooth
+
+/-- **Fubini positivity along a direction.** If A0 has positive measure, is invariant along the direction w, and
+    the section along w of S at every point of A0 has positive length, then S has positive measure. -/
+theorem stdPi_pos_of_dir {k : ℕ} {w : Fin k → ℝ} (hw : w ≠ 0) {S A0 : Set (Fin k → ℝ)} (hS : MeasurableSet S)
+    (hA : MeasurableSet A0) (hAinv : ∀ (ξ : Fin k → ℝ) (x : ℝ), ξ + x • w ∈ A0 ↔ ξ ∈ A0) (hApos : stdPi k A0 ≠ 0)
+    (hsec : ∀ ξ : Fin k → ℝ, ξ ∈ A0 → volume {x : ℝ | ξ + x • w ∈ S} ≠ 0) : stdPi k S ≠ 0 := by
+  obtain ⟨j, hj⟩ := Function.ne_iff.1 hw
+  replace hj : w j ≠ 0 := hj
+  set M : Matrix (Fin k) (Fin k) ℝ := Matrix.updateCol 1 j fun i => w i / w j with hM
+  set A : (Fin k → ℝ) →ₗ[ℝ] (Fin k → ℝ) := Matrix.toLin' M with hA'
+  have hdet : LinearMap.det A ≠ 0 := by
+    rw [hA', LinearMap.det_toLin', hM, ← Matrix.cramer_apply, Matrix.cramer_one]
+    simpa using div_self hj
+  have hAj : A (Pi.single j 1) = fun i => w i / w j := by
+    rw [hA', Matrix.toLin'_apply, Matrix.mulVec_single_one]
+    funext i
+    simp [hM]
+  have hAu : ∀ ξ y, A (Function.update ξ j y) = A ξ + ((y - ξ j) / w j) • w := by
+    intro ξ y
+    have : Function.update ξ j y = ξ + (y - ξ j) • (Pi.single j 1 : Fin k → ℝ) := by
+      funext i
+      by_cases hi : i = j
+      · subst hi
+        simp
+      · simp [hi]
+    rw [this, map_add, map_smul, hAj]
+    funext i
+    simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul]
+    ring
+  have hAm : Measurable A := (LinearMap.continuous_of_finiteDimensional A).measurable
+  have key : stdPi k (A ⁻¹' S) ≠ 0 := by
+    refine stdPi_pos_of_sections j (S := A ⁻¹' S) (A := A ⁻¹' A0) (hAm hS) (hAm hA) (fun ξ x => ?_) ?_ ?_
+    · simp only [Set.mem_preimage, hAu]
+      exact hAinv _ _
+    · intro h0
+      have h1 : volume (A ⁻¹' A0) = 0 := (stdPi_null_iff k).1 h0
+      rw [Measure.addHaar_preimage_linearMap volume hdet] at h1
+      apply hApos
+      refine (stdPi_null_iff k).2 ?_
+      rcases mul_eq_zero.1 h1 with h3 | h3
+      · exact absurd h3 (by simpa using inv_ne_zero hdet)
+      · exact h3
+    · intro ξ hξ
+      have h := hsec (A ξ) hξ
+      have e : {x : ℝ | Function.update ξ j x ∈ A ⁻¹' S}
+          = (fun x : ℝ => (w j)⁻¹ * (x + -ξ j)) ⁻¹' {y : ℝ | A ξ + y • w ∈ S} := by
+        ext x
+        simp only [Set.mem_preimage, Set.mem_ofPred_eq, hAu]
+        congr! 2
+        rw [sub_eq_add_neg, div_eq_inv_mul]
+      rw [e]
+      intro h0
+      apply h
+      have h1 : volume ((fun x : ℝ => x + -ξ j) ⁻¹' ((fun y : ℝ => (w j)⁻¹ * y) ⁻¹' {y : ℝ | A ξ + y • w ∈ S})) = 0 := h0
+      rw [measure_preimage_add_right, Real.volume_preimage_mul_left (inv_ne_zero hj)] at h1
+      rcases mul_eq_zero.1 h1 with h3 | h3
+      · exact absurd h3 (by simpa using hj)
+      · exact h3
+  intro h0
+  apply key
+  have h1 : volume S = 0 := (stdPi_null_iff k).1 h0
+  refine (stdPi_null_iff k).2 ?_
+  rw [Measure.addHaar_preimage_linearMap volume hdet, h1, mul_zero]
+
+end TensorEngine.Programs.GenX.NonSmooth
+
+namespace TensorEngine.BatchLimit
+
+open TensorEngine.Programs
+open TensorEngine.Programs.GenX
+open TensorEngine.Programs.GenX.NonSmooth
+
+namespace Cfg
+
+variable {c : Cfg}
+
+/-! ### The stage-a limit row -/
+
+/-- The stage-a limit parameters. -/
+abbrev thS (c : Cfg) (a : ℕ) : GenX.ParG a :=
+  thetaStarG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (pwFun c.tPsiE) c.K a
+
+/-- The stage-a limit G-vars as a function of the Gaussian row. -/
+abbrev zr (c : Cfg) (a : ℕ) (ξ : Fin a → ℝ) : Fin a → ℝ :=
+  zG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a (c.thS a) ξ
+
+/-- The stage-a limit moments, by index. -/
+abbrev mm (c : Cfg) (a : ℕ) : ℕ → ℝ := eg fun b : Fin a => pg (c.thS a) 4 b b
+
+/-- The pivot of use k, read from the stage-k Gram matrix of the piecewise inputs. -/
+lemma cholL_eq_pw (hact : c.act = Ops.relu) (hdact : c.dact = heav) (i j : ℕ) :
+    c.cholL i j = cholRec (cls c.tMat c.tTr) (gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) i (c.thS i)) i j := by
+  unfold cholL GenX.cholK
+  simp only [thS, pwFun_tPhiE hact hdact, pwFun_tPsiE hact hdact]
+
+/-- The limit row at stage a is the limit row at the stage of an earlier use, and `cholL` is the Cholesky entry at
+    any later stage. -/
+lemma cholRec_stage_eq (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b)) {u s t : ℕ} (hs : s < u) (ht : t ≤ s) :
+    cholRec (cls c.tMat c.tTr) (gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) u (c.thS u)) s t = c.cholL s t := by
+  rw [← pg_star_chol_pw c.tMat c.tTr (fun _ => 1) (tPhiE_wf hl) (eψ := c.tPsiE) (K := c.K) hs ht,
+    c.pg_star_cholL hact hdact hs ht]
+
+lemma eg_pg4 {k a : ℕ} {θ : GenX.ParG a} {b : ℕ} (hb : b < k) :
+    eg (fun b : Fin k => pg θ 4 b b) b = pg θ 4 b b := by
+  simp [eg, hb]
+
+section Inp
+
+variable (hact : c.act = Ops.relu) (hdact : c.dact = heav)
+include hact hdact
+
+/-- The input of the forward use of W on relu(h1_r), at any stage a ≥ fIdx r. -/
+lemma inp_fwd_eq {r : ℕ} (hr : r < c.nb) {a : ℕ} (hra : c.fIdx r ≤ a) (ξ : Fin a → ℝ) :
+    inpM (fun _ => 1) (pwFun c.tPhiE) (c.thS a) a (c.fIdx r) (c.zr a ξ)
+      = Ops.relu (c.h1F (eg (c.zr a ξ)) (c.mm a) r) := by
+  unfold inpM
+  rw [dif_pos hra, pwFun_tPhiE hact hdact, c.tPhi_fIdx, hact, one_mul]
+  congr 1
+  refine c.h1F_congr_cut _ _ _ _ r hr (fun i hi => ?_) (fun b hb => ?_)
+  · have hi' : i < c.fIdx r := hi.trans_le ((c.bS_le_bS (c.cut_le r)).trans (c.bS_le_fIdx r))
+    rw [eg_castLE hra _ hi']
+  · have hb' : b < c.fIdx r := hb.trans_le ((c.bS_le_bS (c.cut_le r)).trans (c.bS_le_fIdx r))
+    rw [eg_pg4 hb']
+    exact (eg_pg4 (hb'.trans_le hra)).symm
+
+/-- The input of the transposed use of W on δh2_s (batch sub-step), at any stage a ≥ bIdx s. -/
+lemma inp_bwd_eq {s : ℕ} (hs : s < c.N) (hex : c.ex s < c.B) {a : ℕ} (hsa : c.bIdx s ≤ a) (ξ : Fin a → ℝ) :
+    inpM (fun _ => 1) (pwFun c.tPhiE) (c.thS a) a (c.bIdx s) (c.zr a ξ)
+      = c.d2F (eg (c.zr a ξ)) (c.mm a) s := by
+  have hnb : s < c.nb := by
+    unfold nb
+    omega
+  unfold inpM
+  rw [dif_pos hsa, pwFun_tPhiE hact hdact, c.tPhi_bIdx hs hex, one_mul]
+  refine c.d2F_congr2 _ _ _ _ hnb (fun i hi => ?_) (fun b hb => ?_)
+  · have hi' : i < c.bIdx s := lt_of_le_of_lt hi (c.fIdx_lt_bIdx s)
+    rw [eg_castLE hsa _ hi']
+  · have hb' : b < c.bIdx s := lt_of_le_of_lt hb (c.outIdx_lt_bIdx s)
+    rw [eg_pg4 hb']
+    exact (eg_pg4 (hb'.trans_le hsa)).symm
+
+end Inp
+
+/-! ### Pivots from a fresh direction -/
+
+section Piv
+
+variable (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b))
+
+/-- Every instruction of the class of a transposed use of W is a transposed use of a batch sub-step. -/
+lemma cls_bwd {t s : ℕ} (hs : s < c.N) (hex : c.ex s < c.B)
+    (hc : cls c.tMat c.tTr t = cls c.tMat c.tTr (c.bIdx s)) : ∃ r, r < c.N ∧ c.ex r < c.B ∧ t = c.bIdx r := by
+  obtain ⟨-, htr⟩ := (Programs.cls_eq_iff _ _).1 hc
+  rw [c.tTr_bIdx hs hex] at htr
+  unfold tTr at htr
+  simp only [decide_eq_true_eq] at htr
+  obtain ⟨hot, hp, hN, hB⟩ := htr
+  refine ⟨c.stepOf t, hN, hB, ?_⟩
+  have := c.decode hot
+  unfold bIdx
+  omega
+
+lemma cls_bwd_lt {t s : ℕ} (hs : s < c.N) (hex : c.ex s < c.B)
+    (hc : cls c.tMat c.tTr t = cls c.tMat c.tTr (c.bIdx s)) (ht : t < c.bIdx s) :
+    ∃ r < s, r < c.N ∧ c.ex r < c.B ∧ t = c.bIdx r := by
+  obtain ⟨r, hrN, hrB, rfl⟩ := c.cls_bwd hs hex hc
+  refine ⟨r, ?_, hrN, hrB, rfl⟩
+  by_contra h
+  rcases (not_lt.1 h).lt_or_eq with h' | rfl
+  · have := c.bIdx_lt_bIdx h'
+    omega
+  · exact lt_irrefl _ ht
+
+include hl in
+/-- **A nonzero pivot from a fresh direction.** Along w the input of use u moves through a function G of the
+    position on the line whose level sets are null, and the earlier directions of its class (with nonzero
+    coefficient) do not move, on a set of positive measure that does not depend on the line. -/
+lemma pivot_of_dir {u : ℕ} (hu : u < c.K)
+    (hprev : ∀ t < u, cls c.tMat c.tTr t = cls c.tMat c.tTr u →
+      cholRec (cls c.tMat c.tTr) (gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) u (c.thS u)) t t ≠ 0)
+    {w : Fin u → ℝ} (hw : w ≠ 0) {A0 : Set (Fin u → ℝ)} (hA : MeasurableSet A0)
+    (hAinv : ∀ (ξ : Fin u → ℝ) (x : ℝ), ξ + x • w ∈ A0 ↔ ξ ∈ A0) (hApos : stdPi u A0 ≠ 0)
+    (hγ : ∀ ξ ∈ A0, ∀ x : ℝ, ∀ t : Fin u, cls c.tMat c.tTr t = cls c.tMat c.tTr u →
+      cholRec (cls c.tMat c.tTr) (gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) u (c.thS u)) u t *
+        sg (stG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) u (c.thS u) (ξ + x • w)) 1 t
+      = cholRec (cls c.tMat c.tTr) (gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) u (c.thS u)) u t *
+        sg (stG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) u (c.thS u) ξ) 1 t)
+    (hinp : ∀ ξ ∈ A0, ∃ G : ℝ → ℝ, (∀ x : ℝ, inpM (fun _ => 1) (pwFun c.tPhiE) (c.thS u) u u
+        (c.zr u (ξ + x • w)) = G x) ∧ ∀ B : ℝ, volume {x : ℝ | G x - B ≠ 0} ≠ 0) :
+    cholRec (cls c.tMat c.tTr) (gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) u (c.thS u)) u u ≠ 0 := by
+  have hφ := tPhiE_wf hl
+  refine pivot_ne_pw c.tMat c.tTr (fun _ => 1) hφ (eψ := c.tPsiE) hu hprev ?_
+  have hres : ∀ ξ ∈ A0, ∀ x : ℝ, resStar c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (pwFun c.tPsiE) c.K
+      u (ξ + x • w) = resStar c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (pwFun c.tPsiE) c.K u ξ
+      + (inpM (fun _ => 1) (pwFun c.tPhiE) (c.thS u) u u (c.zr u (ξ + x • w))
+        - inpM (fun _ => 1) (pwFun c.tPhiE) (c.thS u) u u (c.zr u ξ)) := by
+    intro ξ hξ x
+    unfold resStar
+    have hsum : (∑ t : Fin u, if cls c.tMat c.tTr t = cls c.tMat c.tTr u then
+          cholRec (cls c.tMat c.tTr) (gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) u (c.thS u)) u t *
+          sg (stG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) u (c.thS u) (ξ + x • w)) 1 t else 0)
+        = ∑ t : Fin u, if cls c.tMat c.tTr t = cls c.tMat c.tTr u then
+          cholRec (cls c.tMat c.tTr) (gramG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) u (c.thS u)) u t *
+          sg (stG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) u (c.thS u) ξ) 1 t else 0 :=
+      Finset.sum_congr rfl fun t _ => by
+        split_ifs with hc
+        · exact hγ ξ hξ x t hc
+        · rfl
+    rw [hsum]
+    ring
+  refine stdPi_pos_of_dir hw ((pb_resStar c.tMat c.tTr (fun _ => 1) hφ (eψ := c.tPsiE) c.K u).1
+    (measurableSet_singleton 0).compl) hA hAinv hApos fun ξ hξ => ?_
+  obtain ⟨G, hG, hnull⟩ := hinp ξ hξ
+  have e : {x : ℝ | ξ + x • w ∈ {ξ | resStar c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (pwFun c.tPsiE) c.K u ξ
+      ≠ 0}} = {x : ℝ | G x - (inpM (fun _ => 1) (pwFun c.tPhiE) (c.thS u) u u (c.zr u ξ)
+        - resStar c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (pwFun c.tPsiE) c.K u ξ) ≠ 0} := by
+    ext x
+    simp only [Set.mem_ofPred_eq]
+    rw [hres ξ hξ x, hG x]
+    constructor <;> intro h h' <;> apply h <;> linarith
+  rw [e]
+  exact hnull _
+
+include hact hdact hl in
+/-- The pivot of the forward use on relu(h1_s) (see `pivot_of_dir`). -/
+lemma fwd_pivot_of_dir {s : ℕ} (hs : s < c.nb) (hprev : ∀ r < s, c.cholL (c.fIdx r) (c.fIdx r) ≠ 0)
+    {w : Fin (c.fIdx s) → ℝ} (hw : w ≠ 0) {A0 : Set (Fin (c.fIdx s) → ℝ)} (hA : MeasurableSet A0)
+    (hAinv : ∀ (ξ : Fin (c.fIdx s) → ℝ) (x : ℝ), ξ + x • w ∈ A0 ↔ ξ ∈ A0) (hApos : stdPi (c.fIdx s) A0 ≠ 0)
+    (hγ : ∀ ξ ∈ A0, ∀ x : ℝ, ∀ r < s, c.cholL (c.fIdx s) (c.fIdx r) *
+      sg (stG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (c.fIdx s) (c.thS (c.fIdx s)) (ξ + x • w)) 1 (c.fIdx r)
+      = c.cholL (c.fIdx s) (c.fIdx r) *
+      sg (stG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (c.fIdx s) (c.thS (c.fIdx s)) ξ) 1 (c.fIdx r))
+    (hinp : ∀ ξ ∈ A0, ∃ k b : ℝ, k ≠ 0 ∧ ∀ x : ℝ,
+      inpM (fun _ => 1) (pwFun c.tPhiE) (c.thS (c.fIdx s)) (c.fIdx s) (c.fIdx s) (c.zr (c.fIdx s) (ξ + x • w))
+        = Ops.relu (k * x + b)) :
+    c.cholL (c.fIdx s) (c.fIdx s) ≠ 0 := by
+  rw [c.cholL_eq_pw hact hdact]
+  refine c.pivot_of_dir hl (c.fIdx_lt_K hs) (fun t ht hc => ?_) hw hA hAinv hApos (fun ξ hξ x t hc => ?_)
+    fun ξ hξ => ?_
+  · obtain ⟨r, hr, rfl⟩ := c.cls_fwd_lt hc ht
+    rw [c.cholRec_stage_eq hact hdact hl ht le_rfl]
+    exact hprev r hr
+  · obtain ⟨r, hr, hrt⟩ := c.cls_fwd_lt hc t.isLt
+    have h := hγ ξ hξ x r hr
+    rw [c.cholL_eq_pw hact hdact] at h
+    rw [show (t : ℕ) = c.fIdx r from hrt]
+    exact h
+  · obtain ⟨k, b, hk, hx⟩ := hinp ξ hξ
+    exact ⟨fun x => Ops.relu (k * x + b), hx, fun B => vol_relu_ne hk⟩
+
+include hact hdact hl in
+/-- The pivot of the transposed use on δh2_s (see `pivot_of_dir`). -/
+lemma bwd_pivot_of_dir {s : ℕ} (hs : s < c.N) (hex : c.ex s < c.B)
+    (hprev : ∀ r < s, c.ex r < c.B → c.cholL (c.bIdx r) (c.bIdx r) ≠ 0)
+    {w : Fin (c.bIdx s) → ℝ} (hw : w ≠ 0) {A0 : Set (Fin (c.bIdx s) → ℝ)} (hA : MeasurableSet A0)
+    (hAinv : ∀ (ξ : Fin (c.bIdx s) → ℝ) (x : ℝ), ξ + x • w ∈ A0 ↔ ξ ∈ A0) (hApos : stdPi (c.bIdx s) A0 ≠ 0)
+    (hγ : ∀ ξ ∈ A0, ∀ x : ℝ, ∀ r < s, c.ex r < c.B → c.cholL (c.bIdx s) (c.bIdx r) *
+      sg (stG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (c.bIdx s) (c.thS (c.bIdx s)) (ξ + x • w)) 1 (c.bIdx r)
+      = c.cholL (c.bIdx s) (c.bIdx r) *
+      sg (stG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (c.bIdx s) (c.thS (c.bIdx s)) ξ) 1 (c.bIdx r))
+    (hinp : ∀ ξ ∈ A0, ∃ κ k b : ℝ, κ ≠ 0 ∧ k ≠ 0 ∧ ∀ x : ℝ,
+      inpM (fun _ => 1) (pwFun c.tPhiE) (c.thS (c.bIdx s)) (c.bIdx s) (c.bIdx s) (c.zr (c.bIdx s) (ξ + x • w))
+        = κ * heav (k * x + b)) :
+    c.cholL (c.bIdx s) (c.bIdx s) ≠ 0 := by
+  have hnb : s < c.nb := by
+    unfold nb
+    omega
+  rw [c.cholL_eq_pw hact hdact]
+  refine c.pivot_of_dir hl (c.bIdx_lt_K hnb) (fun t ht hc => ?_) hw hA hAinv hApos (fun ξ hξ x t hc => ?_)
+    fun ξ hξ => ?_
+  · obtain ⟨r, hr, hrN, hrB, rfl⟩ := c.cls_bwd_lt hs hex hc ht
+    rw [c.cholRec_stage_eq hact hdact hl ht le_rfl]
+    exact hprev r hr hrB
+  · obtain ⟨r, hr, hrN, hrB, hrt⟩ := c.cls_bwd_lt hs hex hc t.isLt
+    have h := hγ ξ hξ x r hr hrB
+    rw [c.cholL_eq_pw hact hdact] at h
+    rw [show (t : ℕ) = c.bIdx r from hrt]
+    exact h
+  · obtain ⟨κ, k, b, hκ, hk, hx⟩ := hinp ξ hξ
+    exact ⟨fun x => κ * heav (k * x + b), hx, fun B => vol_heav_ne hκ hk⟩
+
+end Piv
+
+/-! ### The row functions along a moved coordinate -/
+
+section Shift
+
+lemma h1F_step0 {s : ℕ} (hs : c.cut s = 0) (u m : ℕ → ℝ) :
+    c.h1F u m s = ∑ j : Fin c.d, c.X (c.ex s) j * u j := by
+  rw [h1F_range, hs]
+  simp
+
+lemma lt_bIdx_of_lt_bS {r q : ℕ} (hr : r ≤ q) {i : ℕ} (hi : i < c.bS (c.cut r)) : i < c.bIdx q :=
+  hi.trans_le (((c.bS_le_bS (c.cut_le r)).trans (c.bS_le_bS hr)).trans ((c.bS_le_fIdx q).trans (c.fIdx_lt_bIdx q).le))
+
+/-- **h1_s along the coordinate of the last transposed use before its step**: only the term of that sub-step moves. -/
+lemma h1F_last_shift {s q : ℕ} (hq : c.cut s = q + 1) (hs : s < c.nb) (u u' m : ℕ → ℝ)
+    (hu : ∀ i < c.bIdx q, u' i = u i) (δ : ℝ) (hδ : u' (c.bIdx q) = u (c.bIdx q) + δ) :
+    c.h1F u' m s = c.h1F u m s - c.η * (c.wt (c.ex q) * (c.gram (c.ex q) (c.ex s) * (δ * c.dact (c.h1F u m q)))) := by
+  have hqs : q < c.cut s := by omega
+  have hqnb : ∀ r ≤ q, r < c.nb := fun r hr => lt_of_le_of_lt hr (hqs.trans_le ((c.cut_le s).trans hs.le))
+  have hh : ∀ r ≤ q, c.h1F u' m r = c.h1F u m r := fun r hr =>
+    c.h1F_congr_cut _ _ _ _ r (hqnb r hr) (fun i hi => hu i (c.lt_bIdx_of_lt_bS hr hi)) fun b _ => rfl
+  rw [h1F_range, h1F_range c (u := u), hq, Finset.sum_range_succ, Finset.sum_range_succ, hδ]
+  have hcols : (∑ j : Fin c.d, c.X (c.ex s) j * u' j) = ∑ j : Fin c.d, c.X (c.ex s) j * u j :=
+    Finset.sum_congr rfl fun j _ => by rw [hu j ((c.d_lt_bIdx q).trans' j.isLt)]
+  have hr : ∀ r ∈ Finset.range q, c.wt (c.ex r) * (c.gram (c.ex r) (c.ex s) *
+      ((u' (c.bIdx r) - c.η * ∑ p ∈ Finset.range (c.cut r), c.wt (c.ex p) *
+        (m (c.qIdx p r) * c.act (c.h1F u' m p))) * c.dact (c.h1F u' m r)))
+      = c.wt (c.ex r) * (c.gram (c.ex r) (c.ex s) * ((u (c.bIdx r) - c.η * ∑ p ∈ Finset.range (c.cut r),
+        c.wt (c.ex p) * (m (c.qIdx p r) * c.act (c.h1F u m p))) * c.dact (c.h1F u m r))) := by
+    intro r hrq
+    have hrq' : r < q := Finset.mem_range.1 hrq
+    rw [hu _ (c.bIdx_lt_bIdx hrq'), hh r hrq'.le]
+    congr 5
+    refine Finset.sum_congr rfl fun p hp => ?_
+    rw [hh p ((c.lt_of_cut (Finset.mem_range.1 hp)).le.trans hrq'.le)]
+  have hinner : (∑ p ∈ Finset.range (c.cut q), c.wt (c.ex p) * (m (c.qIdx p q) * c.act (c.h1F u' m p)))
+      = ∑ p ∈ Finset.range (c.cut q), c.wt (c.ex p) * (m (c.qIdx p q) * c.act (c.h1F u m p)) :=
+    Finset.sum_congr rfl fun p hp => by rw [hh p ((c.lt_of_cut (Finset.mem_range.1 hp)).le)]
+  rw [hcols, Finset.sum_congr rfl hr, hinner, hh q le_rfl]
+  ring
+
+/-- v_s reads the readout column and the forward coordinates of the batch sub-steps before its step only. -/
+lemma vF_congr_batch (u u' m : ℕ → ℝ) (s : ℕ) (hd : u c.d = u' c.d)
+    (hu : ∀ p < c.cut s, c.ex p < c.B → u (c.fIdx p) = u' (c.fIdx p)) : c.vF u m s = c.vF u' m s := by
+  rw [vF_range, vF_range, hd]
+  congr 2
+  refine Finset.sum_congr rfl fun r hr => ?_
+  have hrs : r < c.cut s := Finset.mem_range.1 hr
+  by_cases hrB : c.ex r < c.B
+  · rw [(c.h2F_congr_batch u u' m hd r hrB fun p hp hpB => hu p (lt_of_le_of_lt hp hrs) hpB).1]
+  · rw [c.wt_of_ge (not_lt.1 hrB), zero_mul, zero_mul]
+
+/-- δh2_s when its own forward coordinate moves by δ. -/
+lemma d2F_self_shift (u u' m : ℕ → ℝ) (s : ℕ) (hd : u c.d = u' c.d)
+    (hu : ∀ p < c.cut s, c.ex p < c.B → u (c.fIdx p) = u' (c.fIdx p)) (δ : ℝ) (hδ : u' (c.fIdx s) = u (c.fIdx s) + δ) :
+    c.d2F u' m s = c.dl (c.ex s) (m (c.outIdx s)) * c.vF u m s * c.dact (c.h2F u m s + δ) := by
+  have h := c.h2F_sub_congr u u' m s hd hu
+  unfold d2F
+  rw [← c.vF_congr_batch u u' m s hd hu]
+  congr 2
+  rw [hδ] at h
+  linarith
+
+end Shift
+
+/-! ### Measurability and coordinate lines -/
+
+section Meas
+
+variable (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b)) (a : ℕ)
+
+include hact hdact hl
+
+lemma measurable_h1 (s : ℕ) : Measurable fun ξ : Fin a → ℝ => c.h1F (eg (c.zr a ξ)) (c.mm a) s := by
+  have h := measurable_eval_limPt (mat := c.tMat) (tr := c.tTr) (σ := fun _ => 1) (tPhiE_wf hl) (eψ := c.tPsiE)
+    (K := c.K) (c.h1E a s) (wf_h1E a s)
+  convert h using 2 with ξ
+  exact (eval_h1E hact hdact a _ _ s).symm
+
+lemma measurable_vF (s : ℕ) : Measurable fun ξ : Fin a → ℝ => c.vF (eg (c.zr a ξ)) (c.mm a) s := by
+  have h := measurable_eval_limPt (mat := c.tMat) (tr := c.tTr) (σ := fun _ => 1) (tPhiE_wf hl) (eψ := c.tPsiE)
+    (K := c.K) (c.vE a s) (wf_vE a hl s)
+  convert h using 2 with ξ
+  exact (eval_vE hact hdact a _ _ s).symm
+
+lemma measurable_h2 (s : ℕ) : Measurable fun ξ : Fin a → ℝ => c.h2F (eg (c.zr a ξ)) (c.mm a) s := by
+  have h := measurable_eval_limPt (mat := c.tMat) (tr := c.tTr) (σ := fun _ => 1) (tPhiE_wf hl) (eψ := c.tPsiE)
+    (K := c.K) (c.h2E a s) (wf_h2E a hl s)
+  convert h using 2 with ξ
+  exact (eval_h2E hact hdact a _ _ s).symm
+
+end Meas
+
+lemma add_smul_single {a : ℕ} (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) :
+    ξ + x • (Pi.single j 1 : Fin a → ℝ) = Function.update ξ j (ξ j + x) := by
+  funext i
+  by_cases hi : i = j
+  · subst hi
+    simp
+  · simp [hi]
+
+lemma single_ne_zero {a : ℕ} (j : Fin a) : (Pi.single j 1 : Fin a → ℝ) ≠ 0 := fun h => by
+  have := congrFun h j
+  simp at this
+
+section Coord
+
+variable (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b))
+include hact hdact hl
+
+/-- **The forward pivot from the last transposed use of the previous step.** Along the Gaussian coordinate of the
+    transposed use on δh2_q (q the last batch sub-step before the step of s) the input relu(h1_s) is relu of a
+    nonconstant affine function on {h1_q > 0}; the earlier forward uses of earlier steps do not read it, and those
+    of the step of s have zero coefficient. -/
+lemma fwd_pivot_coord {s q : ℕ} (hs : s < c.nb) (hq : c.cut s = q + 1) (hqB : c.ex q < c.B) (hη : c.η ≠ 0)
+    (hg : c.gram (c.ex q) (c.ex s) ≠ 0) (hPb : c.cholL (c.bIdx q) (c.bIdx q) ≠ 0)
+    (hprev : ∀ r < s, c.cholL (c.fIdx r) (c.fIdx r) ≠ 0)
+    (hsame : ∀ r, c.cut s ≤ r → r < s → c.cholL (c.fIdx s) (c.fIdx r) = 0)
+    (hApos : stdPi (c.fIdx s) {ξ | 0 < c.h1F (eg (c.zr (c.fIdx s) ξ)) (c.mm (c.fIdx s)) q} ≠ 0) :
+    c.cholL (c.fIdx s) (c.fIdx s) ≠ 0 := by
+  have hqs : q < s := by
+    have := c.cut_le s
+    omega
+  have hjlt : c.bIdx q < c.fIdx s := c.bIdx_lt_fIdx hqs
+  set j : Fin (c.fIdx s) := ⟨c.bIdx q, hjlt⟩ with hj
+  have hbS : ∀ r ≤ q, c.bS (c.cut r) ≤ c.bIdx q := fun r hr =>
+    ((c.bS_le_bS (c.cut_le r)).trans (c.bS_le_bS hr)).trans ((c.bS_le_fIdx q).trans (c.fIdx_lt_bIdx q).le)
+  have hz : ∀ (ξ : Fin (c.fIdx s) → ℝ) (y : ℝ), ∀ i < c.bIdx q,
+      eg (c.zr (c.fIdx s) (Function.update ξ j y)) i = eg (c.zr (c.fIdx s) ξ) i := fun ξ y i hi =>
+    c.eg_zG_update_lt _ ξ j y (show i < (j : ℕ) from hi)
+  refine c.fwd_pivot_of_dir hact hdact hl hs hprev (single_ne_zero j)
+    (A0 := {ξ | 0 < c.h1F (eg (c.zr (c.fIdx s) ξ)) (c.mm (c.fIdx s)) q})
+    (measurableSet_lt measurable_const (c.measurable_h1 hact hdact hl _ q)) (fun ξ x => ?_) hApos
+    (fun ξ _ x r hr => ?_) fun ξ hξ => ?_
+  · simp only [Set.mem_setOf_eq, add_smul_single]
+    rw [c.h1F_congr_cut _ (eg (c.zr (c.fIdx s) ξ)) _ _ q (by omega) (fun i hi => hz ξ _ i (c.lt_bIdx_of_lt_bS le_rfl hi))
+      fun b _ => rfl]
+  · by_cases hrc : r < c.cut s
+    · rw [add_smul_single]
+      congr 1
+      exact c.sg_fwd_update hact hdact r (by omega) _ (c.fIdx_lt_fIdx hr) j (Or.inl (hbS r (by omega))) ξ _
+    · rw [hsame r (not_lt.1 hrc) hr, zero_mul, zero_mul]
+  · have hL : pg (c.thS (c.fIdx s)) 0 (c.bIdx q) (c.bIdx q) = c.cholL (c.bIdx q) (c.bIdx q) :=
+      c.pg_star_cholL hact hdact hjlt le_rfl
+    have hwt : c.wt (c.ex q) = 1 / (c.B : ℝ) := c.wt_of_lt hqB
+    have hB : (c.B : ℝ) ≠ 0 := Nat.cast_ne_zero.2 c.hB.ne'
+    refine ⟨-(c.η * (c.wt (c.ex q) * (c.gram (c.ex q) (c.ex s) * c.cholL (c.bIdx q) (c.bIdx q)))),
+      c.h1F (eg (c.zr (c.fIdx s) ξ)) (c.mm (c.fIdx s)) s, ?_, fun x => ?_⟩
+    · rw [hwt]
+      simp [hη, hg, hPb, hB]
+    · rw [add_smul_single, c.inp_fwd_eq hact hdact hs le_rfl]
+      congr 1
+      have hself : c.zr (c.fIdx s) (Function.update ξ j (ξ j + x)) j = c.zr (c.fIdx s) ξ j
+          + pg (c.thS (c.fIdx s)) 0 (j : ℕ) (j : ℕ) * (ξ j + x - ξ j) :=
+        zG_update_self c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (c.thS (c.fIdx s)) ξ j (ξ j + x)
+      have hsh := c.h1F_last_shift hq hs (eg (c.zr (c.fIdx s) ξ))
+        (eg (c.zr (c.fIdx s) (Function.update ξ j (ξ j + x)))) (c.mm (c.fIdx s)) (fun i hi => hz ξ _ i hi)
+        (c.cholL (c.bIdx q) (c.bIdx q) * x) (by
+          rw [eg_apply _ hjlt, eg_apply _ hjlt]
+          show c.zr (c.fIdx s) (Function.update ξ j (ξ j + x)) j = c.zr (c.fIdx s) ξ j + _
+          have hL' : pg (c.thS (c.fIdx s)) 0 (j : ℕ) (j : ℕ) = c.cholL (c.bIdx q) (c.bIdx q) := hL
+          rw [hself, hL']
+          ring)
+      rw [hsh, hdact]
+      have hh : heav (c.h1F (eg (c.zr (c.fIdx s) ξ)) (c.mm (c.fIdx s)) q) = 1 := if_pos hξ
+      rw [hh]
+      ring
+
+include hact hdact hl in
+/-- **The transposed pivot from the forward coordinate of its own sub-step.** Along the Gaussian coordinate of the
+    forward use on relu(h1_s) the input δh2_s = ℓ' v relu'(h2_s) jumps (h2_s is affine in it with slope the forward
+    pivot) on {v_s ≠ 0}; the earlier transposed uses come before the coordinate. -/
+lemma bwd_pivot_coord {s : ℕ} (hs : s < c.N) (hex : c.ex s < c.B) (hdl : ∀ b f, c.dl b f ≠ 0)
+    (hPf : c.cholL (c.fIdx s) (c.fIdx s) ≠ 0) (hprev : ∀ r < s, c.ex r < c.B → c.cholL (c.bIdx r) (c.bIdx r) ≠ 0)
+    (hApos : stdPi (c.bIdx s) {ξ | c.vF (eg (c.zr (c.bIdx s) ξ)) (c.mm (c.bIdx s)) s ≠ 0} ≠ 0) :
+    c.cholL (c.bIdx s) (c.bIdx s) ≠ 0 := by
+  have hnb : s < c.nb := by
+    unfold nb
+    omega
+  have hjlt : c.fIdx s < c.bIdx s := c.fIdx_lt_bIdx s
+  set j : Fin (c.bIdx s) := ⟨c.fIdx s, hjlt⟩ with hj
+  have hz : ∀ (ξ : Fin (c.bIdx s) → ℝ) (y : ℝ), ∀ i < c.fIdx s,
+      eg (c.zr (c.bIdx s) (Function.update ξ j y)) i = eg (c.zr (c.bIdx s) ξ) i := fun ξ y i hi =>
+    c.eg_zG_update_lt _ ξ j y (show i < (j : ℕ) from hi)
+  have hv : ∀ (ξ : Fin (c.bIdx s) → ℝ) (y : ℝ), c.vF (eg (c.zr (c.bIdx s) (Function.update ξ j y)))
+      (c.mm (c.bIdx s)) s = c.vF (eg (c.zr (c.bIdx s) ξ)) (c.mm (c.bIdx s)) s := fun ξ y =>
+    (c.vF_congr_batch _ _ _ s (hz ξ y c.d (c.d_lt_fIdx s)).symm fun p hp _ =>
+      (hz ξ y _ (c.fIdx_lt_fIdx (c.lt_of_cut hp))).symm).symm
+  refine c.bwd_pivot_of_dir hact hdact hl hs hex hprev (single_ne_zero j)
+    (A0 := {ξ | c.vF (eg (c.zr (c.bIdx s) ξ)) (c.mm (c.bIdx s)) s ≠ 0})
+    ((c.measurable_vF hact hdact hl _ s) (measurableSet_singleton 0).compl) (fun ξ x => ?_) hApos
+    (fun ξ _ x r hr hrB => ?_) fun ξ hξ => ?_
+  · simp only [Set.mem_setOf_eq, add_smul_single, hv]
+  · rw [add_smul_single]
+    congr 1
+    rw [GenX.sg_of_lt _ _ ⟨c.bIdx r, (c.bIdx_lt_fIdx hr).trans hjlt⟩, GenX.sg_of_lt _ _ ⟨c.bIdx r, (c.bIdx_lt_fIdx hr).trans hjlt⟩]
+    exact stG_update_lt c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) _ ξ j _
+      ⟨c.bIdx r, (c.bIdx_lt_fIdx hr).trans hjlt⟩ (show c.bIdx r < c.fIdx s from c.bIdx_lt_fIdx hr) 1
+  · have hL : pg (c.thS (c.bIdx s)) 0 (c.fIdx s) (c.fIdx s) = c.cholL (c.fIdx s) (c.fIdx s) :=
+      c.pg_star_cholL hact hdact hjlt le_rfl
+    have hξ' : c.vF (eg (c.zr (c.bIdx s) ξ)) (c.mm (c.bIdx s)) s ≠ 0 := hξ
+    refine ⟨c.dl (c.ex s) (c.mm (c.bIdx s) (c.outIdx s)) * c.vF (eg (c.zr (c.bIdx s) ξ)) (c.mm (c.bIdx s)) s,
+      c.cholL (c.fIdx s) (c.fIdx s), c.h2F (eg (c.zr (c.bIdx s) ξ)) (c.mm (c.bIdx s)) s,
+      mul_ne_zero (hdl _ _) hξ', hPf, fun x => ?_⟩
+    rw [add_smul_single, c.inp_bwd_eq hact hdact hs hex le_rfl]
+    have hself : c.zr (c.bIdx s) (Function.update ξ j (ξ j + x)) j = c.zr (c.bIdx s) ξ j
+        + pg (c.thS (c.bIdx s)) 0 (j : ℕ) (j : ℕ) * (ξ j + x - ξ j) :=
+      zG_update_self c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (c.thS (c.bIdx s)) ξ j (ξ j + x)
+    have hL' : pg (c.thS (c.bIdx s)) 0 (j : ℕ) (j : ℕ) = c.cholL (c.fIdx s) (c.fIdx s) := hL
+    rw [c.d2F_self_shift _ (eg (c.zr (c.bIdx s) (Function.update ξ j (ξ j + x)))) _ s
+      (hz ξ _ c.d (c.d_lt_fIdx s)).symm (fun p hp _ => (hz ξ _ _ (c.fIdx_lt_fIdx (c.lt_of_cut hp))).symm)
+      (c.cholL (c.fIdx s) (c.fIdx s) * x) (by
+        rw [eg_apply _ (c.fIdx_lt_bIdx s |>.trans_le le_rfl), eg_apply _ (c.fIdx_lt_bIdx s |>.trans_le le_rfl)]
+        show c.zr (c.bIdx s) (Function.update ξ j (ξ j + x)) j = c.zr (c.bIdx s) ξ j + _
+        rw [hself, hL']
+        ring), hdact]
+    congr 2
+    ring_nf
+
+end Coord
+
+/-- The first d + 1 columns of the stage-a limit row are the Gaussian coordinates. -/
+lemma eg_zr_col {a j : ℕ} (hj : j ≤ c.d) (ha : j < a) (ξ : Fin a → ℝ) : eg (c.zr a ξ) j = ξ ⟨j, ha⟩ := by
+  rw [eg_apply _ ha]
+  exact c.zE_col hj ha ξ
+
+end Cfg
+
+end TensorEngine.BatchLimit
+
+namespace TensorEngine.BatchLimit
+
+open TensorEngine.Programs
+open TensorEngine.Programs.GenX
+open TensorEngine.Programs.GenX.NonSmooth
+
+/-- **The witness configuration.** Two training inputs e₀ and e₀ + e₁ (not orthogonal, Gram matrix [[1,1],[1,2]]),
+    no evaluation input, one step, relu, ℓ' ≡ 1, η = 1. -/
+def witCfg : Cfg where
+  d := 2
+  B := 2
+  E := 0
+  T := 1
+  hB := by norm_num
+  X := fun b j => if j = 0 then 1 else if b = 1 ∧ j = 1 then 1 else 0
+  act := Ops.relu
+  dact := heav
+  dl := fun _ _ => 1
+  η := 1
+
+lemma wit_act : witCfg.act = Ops.relu := rfl
+
+lemma wit_dact : witCfg.dact = heav := rfl
+
+lemma wit_lip (b : ℕ) : Lip (witCfg.dl b) := ⟨0, le_rfl, fun x y => by simp [witCfg]⟩
+
+lemma wit_dl (b : ℕ) (f : ℝ) : witCfg.dl b f ≠ 0 := one_ne_zero
+
+lemma wit_eta : witCfg.η ≠ 0 := one_ne_zero
+
+/-! ### Indices and the first steps of the witness -/
+
+section Idx
+
+lemma wit_f0 : witCfg.fIdx 0 = 5 := rfl
+lemma wit_f1 : witCfg.fIdx 1 = 12 := rfl
+lemma wit_f2 : witCfg.fIdx 2 = 19 := rfl
+lemma wit_f3 : witCfg.fIdx 3 = 26 := rfl
+lemma wit_b0 : witCfg.bIdx 0 = 9 := rfl
+lemma wit_b1 : witCfg.bIdx 1 = 16 := rfl
+
+lemma wit_cut0 : witCfg.cut 0 = 0 := rfl
+lemma wit_cut1 : witCfg.cut 1 = 0 := rfl
+lemma wit_cut2 : witCfg.cut 2 = 1 + 1 := rfl
+lemma wit_cut3 : witCfg.cut 3 = 1 + 1 := rfl
+
+lemma wit_ex0 : witCfg.ex 0 = 0 := rfl
+lemma wit_ex1 : witCfg.ex 1 = 1 := rfl
+lemma wit_ex2 : witCfg.ex 2 = 0 := rfl
+lemma wit_ex3 : witCfg.ex 3 = 1 := rfl
+
+lemma wit_nb : witCfg.nb = 4 := rfl
+lemma wit_N : witCfg.N = 2 := rfl
+
+lemma wit_gram01 : witCfg.gram 0 1 = 1 := by
+  show (∑ j : Fin 2, witCfg.X 0 j * witCfg.X 1 j) = 1
+  norm_num [Fin.sum_univ_two, witCfg]
+lemma wit_gram10 : witCfg.gram 1 0 = 1 := by
+  show (∑ j : Fin 2, witCfg.X 1 j * witCfg.X 0 j) = 1
+  norm_num [Fin.sum_univ_two, witCfg]
+lemma wit_gram00 : witCfg.gram 0 0 = 1 := by
+  show (∑ j : Fin 2, witCfg.X 0 j * witCfg.X 0 j) = 1
+  norm_num [Fin.sum_univ_two, witCfg]
+lemma wit_gram11 : witCfg.gram 1 1 = 2 := by
+  show (∑ j : Fin 2, witCfg.X 1 j * witCfg.X 1 j) = 2
+  norm_num [Fin.sum_univ_two, witCfg]
+
+lemma wit_ex_lt (s : ℕ) : witCfg.ex s < witCfg.B := Nat.mod_lt _ (by norm_num [Cfg.P, witCfg])
+
+lemma wit_wt (b : ℕ) (hb : b < 2) : witCfg.wt b = 1 / 2 := by
+  rw [witCfg.wt_of_lt (show b < witCfg.B from hb)]
+  norm_num [witCfg]
+
+end Idx
+
+section Step0
+
+variable {a : ℕ} (ha : 2 < a) (ξ : Fin a → ℝ) (m : ℕ → ℝ)
+
+include ha
+
+lemma wit_h1_0 : witCfg.h1F (eg (witCfg.zr a ξ)) m 0 = ξ ⟨0, by omega⟩ := by
+  rw [Cfg.h1F_step0 wit_cut0, wit_ex0]
+  show (∑ j : Fin 2, witCfg.X 0 j * eg (witCfg.zr a ξ) j) = _
+  rw [Fin.sum_univ_two]
+  simp only [Fin.val_zero, Fin.val_one]
+  rw [show witCfg.X 0 0 = 1 from rfl, show witCfg.X 0 1 = 0 from rfl, zero_mul, add_zero, one_mul]
+  exact witCfg.eg_zr_col (by decide) (by omega) ξ
+
+lemma wit_h1_1 : witCfg.h1F (eg (witCfg.zr a ξ)) m 1 = ξ ⟨0, by omega⟩ + ξ ⟨1, by omega⟩ := by
+  rw [Cfg.h1F_step0 wit_cut1, wit_ex1]
+  show (∑ j : Fin 2, witCfg.X 1 j * eg (witCfg.zr a ξ) j) = _
+  rw [Fin.sum_univ_two]
+  simp only [Fin.val_zero, Fin.val_one]
+  rw [show witCfg.X 1 0 = 1 from rfl, show witCfg.X 1 1 = 1 from rfl, one_mul, one_mul]
+  rw [witCfg.eg_zr_col (by decide) (by omega) ξ, witCfg.eg_zr_col (by decide) (by omega) ξ]
+
+end Step0
+
+/-! ### Positive-measure events -/
+
+section Pos
+
+variable {a : ℕ} (ha : 2 < a)
+
+include ha
+
+lemma wit_pos_h1_1 : stdPi a {ξ | 0 < witCfg.h1F (eg (witCfg.zr a ξ)) (witCfg.mm a) 1} ≠ 0 := by
+  set j : Fin a := ⟨1, by omega⟩ with hj
+  refine stdPi_pos_of_sections j (A := Set.univ)
+    (measurableSet_lt measurable_const (witCfg.measurable_h1 wit_act wit_dact wit_lip a 1)) MeasurableSet.univ
+    (fun _ _ => by simp) (by simp) fun ξ _ => ?_
+  have e : {x : ℝ | Function.update ξ j x ∈ {ξ | 0 < witCfg.h1F (eg (witCfg.zr a ξ)) (witCfg.mm a) 1}}
+      = {x : ℝ | 0 < 1 * x + ξ ⟨0, by omega⟩} := by
+    ext x
+    simp only [Set.mem_setOf_eq]
+    rw [wit_h1_1 ha, Function.update_of_ne (by simp [hj, Fin.ext_iff]), Function.update_self]
+    constructor <;> intro h <;> linarith
+  rw [e]
+  exact volume_affine_pos_ne one_ne_zero
+
+/-- v_s is the readout column before the first update. -/
+lemma wit_vF_col {s : ℕ} (hs : witCfg.cut s = 0) (ξ : Fin a → ℝ) :
+    witCfg.vF (eg (witCfg.zr a ξ)) (witCfg.mm a) s = ξ ⟨2, ha⟩ := by
+  rw [witCfg.vF_range, hs]
+  simp only [Finset.range_zero, Finset.sum_empty, mul_zero, sub_zero]
+  exact witCfg.eg_zr_col (le_refl _) ha ξ
+
+lemma wit_pos_v {s : ℕ} (hs : witCfg.cut s = 0) :
+    stdPi a {ξ | witCfg.vF (eg (witCfg.zr a ξ)) (witCfg.mm a) s ≠ 0} ≠ 0 := by
+  set j : Fin a := ⟨2, ha⟩ with hj
+  refine stdPi_pos_of_sections j (A := Set.univ)
+    ((witCfg.measurable_vF wit_act wit_dact wit_lip a s) (measurableSet_singleton 0).compl) MeasurableSet.univ
+    (fun _ _ => by simp) (by simp) fun ξ _ => ?_
+  have e : {x : ℝ | Function.update ξ j x ∈ {ξ | witCfg.vF (eg (witCfg.zr a ξ)) (witCfg.mm a) s ≠ 0}}
+      = {x : ℝ | x ≠ 0} := by
+    ext x
+    simp only [Set.mem_setOf_eq]
+    rw [wit_vF_col ha hs, show (⟨2, ha⟩ : Fin a) = j from rfl, Function.update_self]
+  rw [e]
+  have hsub : {x : ℝ | 0 < 1 * x + 0} ⊆ {x : ℝ | x ≠ 0} := fun x hx => by
+    simp only [Set.mem_setOf_eq] at hx ⊢
+    linarith
+  exact fun h0 => volume_affine_pos_ne one_ne_zero (measure_mono_null hsub h0)
+
+end Pos
+
+/-- The direction of the first forward use is its input over its pivot. -/
+lemma Cfg.sg_fwd_zero {c : Cfg} (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hnb : 0 < c.nb) {a : ℕ}
+    (ha : c.fIdx 0 < a) (ξ : Fin a → ℝ) :
+    sg (stG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a (c.thS a) ξ) 1 (c.fIdx 0)
+      = pg (c.thS a) 3 (c.fIdx 0) (c.fIdx 0) * Ops.relu (c.h1F (eg (c.zr a ξ)) (c.mm a) 0) := by
+  rw [sg_dir_rec c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) ha (c.thS a) ξ]
+  have hz : ∀ f : Fin (c.fIdx 0) → ℝ, (∑ t : Fin (c.fIdx 0),
+      if cls c.tMat c.tTr t = cls c.tMat c.tTr (c.fIdx 0) then f t else 0) = 0 := fun f =>
+    Finset.sum_eq_zero fun t _ => by
+      rw [if_neg]
+      intro hc
+      obtain ⟨r, hr, _⟩ := c.cls_fwd_lt hc t.isLt
+      exact absurd hr (Nat.not_lt_zero _)
+  rw [hz, sub_zero, c.inp_fwd_eq hact hdact hnb ha.le ξ]
+
+/-! ### The pivots -/
+
+section Pivots
+
+lemma wit_hs {s : ℕ} (hs : s < 4) : s < witCfg.nb := hs
+
+lemma wit_piv_f0 : witCfg.cholL (witCfg.fIdx 0) (witCfg.fIdx 0) ≠ 0 := by
+  have hlt : 0 < witCfg.fIdx 0 := by decide
+  have h2 : 2 < witCfg.fIdx 0 := by decide
+  refine witCfg.fwd_pivot_of_dir wit_act wit_dact wit_lip (wit_hs (by norm_num)) (fun r hr => absurd hr (Nat.not_lt_zero _))
+    (Cfg.single_ne_zero (⟨0, hlt⟩ : Fin (witCfg.fIdx 0))) MeasurableSet.univ (fun _ _ => by simp) (by simp)
+    (fun ξ _ x r hr => absurd hr (Nat.not_lt_zero _)) fun ξ _ => ⟨1, ξ ⟨0, hlt⟩, one_ne_zero, fun x => ?_⟩
+  rw [Cfg.add_smul_single, witCfg.inp_fwd_eq wit_act wit_dact (wit_hs (by norm_num)) le_rfl, wit_h1_0 h2,
+    Function.update_self]
+  simp only [Ops.relu_real]
+  ring_nf
+
+lemma wit_piv_f1 : witCfg.cholL (witCfg.fIdx 1) (witCfg.fIdx 1) ≠ 0 := by
+  have hlt : 1 < witCfg.fIdx 1 := by decide
+  have h2 : 2 < witCfg.fIdx 1 := by decide
+  have hs : 1 < witCfg.nb := by decide
+  have hf : witCfg.fIdx 0 < witCfg.fIdx 1 := by decide
+  refine witCfg.fwd_pivot_of_dir wit_act wit_dact wit_lip hs
+    (fun r hr => by obtain rfl : r = 0 := by omega
+                    exact wit_piv_f0)
+    (Cfg.single_ne_zero (⟨1, hlt⟩ : Fin (witCfg.fIdx 1))) MeasurableSet.univ (fun _ _ => by simp) (by simp)
+    (fun ξ _ x r hr => ?_) fun ξ _ => ⟨1, ξ ⟨0, by omega⟩ + ξ ⟨1, hlt⟩, one_ne_zero, fun x => ?_⟩
+  · obtain rfl : r = 0 := by omega
+    rw [Cfg.add_smul_single, Cfg.sg_fwd_zero wit_act wit_dact (by decide) hf, Cfg.sg_fwd_zero wit_act wit_dact (by decide) hf,
+      wit_h1_0 h2, wit_h1_0 h2, Function.update_of_ne (by simp [Fin.ext_iff])]
+  · rw [Cfg.add_smul_single, witCfg.inp_fwd_eq wit_act wit_dact hs le_rfl, wit_h1_1 h2,
+      Function.update_of_ne (by simp [Fin.ext_iff]), Function.update_self]
+    simp only [Ops.relu_real]
+    ring_nf
+
+lemma wit_piv_b0 : witCfg.cholL (witCfg.bIdx 0) (witCfg.bIdx 0) ≠ 0 := by
+  have h2 : 2 < witCfg.bIdx 0 := by decide
+  refine witCfg.bwd_pivot_coord wit_act wit_dact wit_lip (by decide) (wit_ex_lt 0) wit_dl wit_piv_f0
+    (fun r hr => absurd hr (Nat.not_lt_zero _)) (wit_pos_v h2 wit_cut0)
+
+lemma wit_piv_b1 : witCfg.cholL (witCfg.bIdx 1) (witCfg.bIdx 1) ≠ 0 := by
+  have h2 : 2 < witCfg.bIdx 1 := by decide
+  refine witCfg.bwd_pivot_coord wit_act wit_dact wit_lip (by decide) (wit_ex_lt 1) wit_dl wit_piv_f1
+    (fun r hr _ => by obtain rfl : r = 0 := by omega
+                      exact wit_piv_b0) (wit_pos_v h2 wit_cut1)
+
+lemma wit_piv_f2 : witCfg.cholL (witCfg.fIdx 2) (witCfg.fIdx 2) ≠ 0 := by
+  refine witCfg.fwd_pivot_coord wit_act wit_dact wit_lip (s := 2) (q := 1) (by decide) wit_cut2 (wit_ex_lt 1)
+    wit_eta (by rw [wit_ex1, wit_ex2, wit_gram10]; norm_num) wit_piv_b1 (fun r hr => ?_)
+    (fun r h1 h2 => by rw [wit_cut2] at h1; omega) (wit_pos_h1_1 (by decide))
+  interval_cases r
+  · exact wit_piv_f0
+  · exact wit_piv_f1
+
+/-- The last forward row has a nonzero entry on a use of the last step. -/
+lemma wit_fresh_f3 : witCfg.cholL (witCfg.fIdx 3) (witCfg.fIdx 2) ≠ 0 ∨
+    witCfg.cholL (witCfg.fIdx 3) (witCfg.fIdx 3) ≠ 0 := by
+  by_cases h : witCfg.cholL (witCfg.fIdx 3) (witCfg.fIdx 2) = 0
+  · right
+    refine witCfg.fwd_pivot_coord wit_act wit_dact wit_lip (s := 3) (q := 1) (by decide) wit_cut3 (wit_ex_lt 1)
+      wit_eta (by rw [wit_ex1, wit_ex3, wit_gram11]; norm_num) wit_piv_b1 (fun r hr => ?_)
+      (fun r h1 h2 => ?_) (wit_pos_h1_1 (by decide))
+    · interval_cases r
+      · exact wit_piv_f0
+      · exact wit_piv_f1
+      · exact wit_piv_f2
+    · rw [wit_cut3] at h1
+      obtain rfl : r = 2 := by omega
+      exact h
+  · exact Or.inl h
+
+end Pivots
+
+/-! ### The freshness conditions -/
+
+/-- Entries of the limit Cholesky factor above the diagonal vanish. -/
+lemma Cfg.cholL_gt {c : Cfg} {i j : ℕ} (h : i < j) : c.cholL i j = 0 :=
+  cholRec_gt _ _ h
+
+/-- A coordinate direction w = e_j gives forward freshness when j comes after the batch uses of earlier steps. -/
+lemma Cfg.fwdFresh_single {c : Cfg} {s j : ℕ} (hj : ∀ q < c.cut s, c.fIdx q < j) (hjs : j ≤ c.fIdx s)
+    (hne : c.cholL (c.fIdx s) j ≠ 0) :
+    ∃ w : ℕ → ℝ, (c.η ≠ 0 → ∀ q < c.cut s, c.ex q < c.B →
+      ∑ i ∈ Finset.range (c.fIdx q + 1), c.cholL (c.fIdx q) i * w i = 0) ∧
+      ∑ i ∈ Finset.range (c.fIdx s + 1), c.cholL (c.fIdx s) i * w i ≠ 0 := by
+  refine ⟨fun i => if i = j then 1 else 0, fun _ q hq _ => Finset.sum_eq_zero fun i hi => ?_, ?_⟩
+  · have : i ≠ j := fun h => by
+      have := Finset.mem_range.1 hi
+      have := hj q hq
+      omega
+    simp [this]
+  · rw [Finset.sum_eq_single_of_mem j (Finset.mem_range.2 (Nat.lt_succ_of_le hjs))]
+    · simpa using hne
+    · intro i _ hij
+      simp [hij]
+
+theorem witCfg_fwdFresh : witCfg.FwdFresh := by
+  intro s h1 h2
+  have hs : s = 2 ∨ s = 3 := by
+    have : witCfg.P = 2 := rfl
+    have : witCfg.nb = 4 := rfl
+    omega
+  have hq : ∀ s, witCfg.cut s = 1 + 1 → ∀ q < witCfg.cut s, witCfg.fIdx q < witCfg.fIdx 2 := fun s hc q hq => by
+    rw [hc] at hq
+    exact witCfg.fIdx_lt_fIdx (by omega)
+  rcases hs with rfl | rfl
+  · exact Cfg.fwdFresh_single (hq 2 wit_cut2) le_rfl wit_piv_f2
+  · rcases wit_fresh_f3 with h | h
+    · exact Cfg.fwdFresh_single (hq 3 wit_cut3) (by decide) h
+    · exact Cfg.fwdFresh_single (fun q hq' => by
+        rw [wit_cut3] at hq'
+        exact witCfg.fIdx_lt_fIdx (by omega)) le_rfl h
+
+theorem witCfg_bwdFresh : witCfg.BwdFresh := by
+  intro _ s h1 h2 S hS hne
+  have hs : s = 2 ∨ s = 3 := by
+    have : witCfg.P = 2 := rfl
+    have : witCfg.nb = 4 := rfl
+    omega
+  have hc : witCfg.cut s = 2 := by rcases hs with rfl | rfl <;> rfl
+  have hcP : witCfg.cut s - witCfg.P = 0 := by rw [hc]; rfl
+  have hS' : ∀ q ∈ S, q = 0 ∨ q = 1 := fun q hq => by
+    have := (hS q hq).2.1
+    rw [hc] at this
+    omega
+  have hg1 : witCfg.gram (witCfg.ex 1) (witCfg.ex s) ≠ 0 := by
+    rcases hs with rfl | rfl
+    · rw [wit_ex1, wit_ex2, wit_gram10]; norm_num
+    · rw [wit_ex1, wit_ex3, wit_gram11]; norm_num
+  have hg0 : witCfg.gram (witCfg.ex 0) (witCfg.ex s) ≠ 0 := by
+    rcases hs with rfl | rfl
+    · rw [wit_ex0, wit_ex2, wit_gram00]; norm_num
+    · rw [wit_ex0, wit_ex3, wit_gram01]; norm_num
+  by_cases h1S : 1 ∈ S
+  · refine ⟨1, by omega, by rw [hc]; norm_num, wit_ex_lt 1, ?_⟩
+    rw [Finset.sum_eq_single_of_mem 1 h1S]
+    · exact mul_ne_zero hg1 wit_piv_b1
+    · intro q hq hq1
+      rcases hS' q hq with rfl | rfl
+      · rw [Cfg.cholL_gt (by decide), mul_zero]
+      · exact absurd rfl hq1
+  · have h0S : 0 ∈ S := by
+      obtain ⟨q, hq, _⟩ := hne
+      rcases hS' q hq with rfl | rfl
+      · exact hq
+      · exact absurd hq h1S
+    refine ⟨0, by omega, by rw [hc]; norm_num, wit_ex_lt 0, ?_⟩
+    rw [Finset.sum_eq_single_of_mem 0 h0S]
+    · exact mul_ne_zero hg0 wit_piv_b0
+    · intro q hq hq0
+      rcases hS' q hq with rfl | rfl
+      · exact absurd rfl hq0
+      · exact absurd hq h1S
+
+/-- **The freshness conditions are satisfiable** by a batch of two non-orthogonal inputs and a genuine SGD step. -/
+theorem witCfg_fresh : witCfg.FwdFresh ∧ witCfg.BwdFresh := ⟨witCfg_fwdFresh, witCfg_bwdFresh⟩
+
+/-- **The premise of `BwdFresh` is met** (η ≠ 0, a sub-step of the last step, both batch sub-steps of the step before,
+    with nonzero inputs' Gram entries), so `witCfg_fresh` is not vacuous. -/
+theorem witCfg_bwdFresh_nonvacuous : witCfg.η ≠ 0 ∧ ∃ (s : ℕ) (S : Finset ℕ), witCfg.P ≤ s ∧ s < witCfg.nb ∧
+    (∀ q ∈ S, witCfg.cut s - witCfg.P ≤ q ∧ q < witCfg.cut s ∧ witCfg.ex q < witCfg.B) ∧
+    (∃ q ∈ S, witCfg.gram (witCfg.ex q) (witCfg.ex s) ≠ 0) :=
+  ⟨wit_eta, 3, {0, 1}, by decide, by decide, fun q hq => by
+    simp only [Finset.mem_insert, Finset.mem_singleton] at hq
+    rcases hq with rfl | rfl <;> exact ⟨by decide, by decide, wit_ex_lt _⟩,
+    0, by simp, by rw [wit_ex0, wit_ex3, wit_gram01]; norm_num⟩
+
+end TensorEngine.BatchLimit
