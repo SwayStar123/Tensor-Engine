@@ -1,6 +1,7 @@
 /- Delta per-op hypotheses (`DeltaHyp`) discharged from the proven claim identities, for the elementwise and
-   structural ops. Semantics (Link3.lean): a tensor X with a change D c in each channel c (shared, local, prop) has
-   the change quantities `CQ Ω n X D = (E ms X, E ms D_shared, E ms D_local, E ms D_prop)`; an op's change in channel c
+   structural ops. Semantics (Link3.lean): a tensor X with a change D c in each channel c (shared, local, prop,
+   prop_grown) has the change quantities `CQ Ω n X D = (E ms X, E ms D_shared, E ms D_local, E ms D_prop,
+   E ms D_prop_grown)`; an op's change in channel c
    is the change of the executed op when its inputs move by their channel-c changes (and, in the shared channel only,
    its parameter by its step). The claim gives the per-channel bound for every draw; it is integrated. -/
 import Mathlib.Probability.Moments.Basic

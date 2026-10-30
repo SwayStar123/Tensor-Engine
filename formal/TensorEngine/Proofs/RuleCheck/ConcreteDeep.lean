@@ -60,9 +60,9 @@ theorem Deep.evaluate_eq :
     `Rules/Examples.lean`, solve's network by the differential test), residual stream included: at every tensor, the
     second moment at init and the mean-square change per step in each channel are at most a constant times N^(2 e)
     along any ray of (width, depth) for the exponents e the engine derives (`Deep.vals`: everything Θ(1), the logits
-    width^-1/2 at init; the stream's accumulated change over the L blocks Θ(1) at the fixed point, depth^-1/2 in prop). Given only the
-    claims on the real quantities at each op (the residuals' branch multiplier depth^-1 and their depth sums, the
-    stream's change carried in its prop channel), the input's scale, and the lower claims along the norms' inputs
+    width^-1/2 at init; the stream's accumulated change over the L blocks Θ(1) at the fixed point, depth^-1/2 in
+    prop). Given only the claims on the real quantities at each op (the residuals' branch multiplier depth^-1 and
+    their depth sums, the stream's change carried in its propagated channels), the input's scale, and the lower claims along the norms' inputs
     (the embedding's and the q/k projections' init identity, the attention norm's output, and the stream and the
     residual sums, whose lower bounds follow from their forward identities). -/
 theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)

@@ -1,5 +1,5 @@
 /- alpha = 1/2: the engine's exponents bound the trained pre-norm stack under ONE extra hypothesis on the trained network,
-   the depth sums of the blocks' PROPAGATED changes (their prop-channel changes db_l,P) are at most κ times the sum of
+   the depth sums of the blocks' PROPAGATED changes (their prop plus prop_grown changes) are at most κ times the sum of
    their mean squares (aggregate cross terms ≤ (κ - 1) × diagonal; κ = 1: orthogonal; κ = 1 + ρL for
    equicorrelation ρ = O(1/L)), plus the base point's forward orthogonality of each block's branch to the stream it is
    added to (true at initialisation: the sign symmetry of the block's last init matrix). The expected change recursion
