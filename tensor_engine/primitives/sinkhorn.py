@@ -30,22 +30,26 @@ POSITIVE_EPS_TRANSFER = Stated(
     "retention exp(-Theta(eps L)) stays Theta(1); without a growing composed depth epsilon is width-constant")
 
 
-def _copy_defect(op, decay) -> Stated:
-    """What the copy rule assumes about the executed column sums of identical input copies at ``op``."""
+def _copy_defect(op, decay) -> tuple[Stated, ...]:
+    """What the copy rule assumes about the executed column sums of identical input copies at ``op``: nothing for a
+    growing matrix without a declared decay, whose defect the whole gradient bounds (`Sinkhorn._source_constant`)."""
     iters, eps = op.attrs["iters"], op.attrs["eps"]
     open_target = ("C and rho < 1 are unproved (open Lean target: executed Sinkhorn column-sum sensitivity <= "
                    "eps C rho^(K-1), docs/todo.md P0.10.1)")
     if decay.powers:
-        return Stated("declared Sinkhorn iteration growth",
-                      f"the iteration count grows with the scaling axes so that C rho^(K-1) <= c prod N_axis^(-gamma_axis) "
-                      "(C with any matrix-size factor), "
-                      f"gamma = {{{', '.join(f'{a}: {p}' for a, p in decay.powers)}}} (Assumptions.sinkhorn_defect_decay); "
-                      f"the traced K={iters} is the model's count at the traced size and is not checked against it; on copied input streams the copy rule's "
-                      f"source-constant term takes the eps scale minus gamma; {open_target}")
-    return Stated("fixed Sinkhorn iteration count",
-                  f"the column-sum defect eps C rho^(K-1) of identical input copies (K={iters}, eps={eps:g}) is fixed "
-                  f"along every scaling axis, so the copy rule bounds the source-constant term without the factor "
-                  f"rho^(K-1) (an upper bound: executed, it contracts like rho^(K-1)); {open_target}")
+        gamma = ", ".join(f"{a}: {p}" for a, p in decay.powers)
+        return (Stated("declared Sinkhorn iteration growth",
+                       "the iteration count grows with the scaling axes so that C rho^(K-1) <= c prod "
+                       f"N_axis^(-gamma_axis) (C with any matrix-size factor), gamma = {{{gamma}}} "
+                       f"(Assumptions.sinkhorn_defect_decay); the traced K={iters} is the model's count at the traced "
+                       "size and is not checked against it; on copied input streams the copy rule's source-constant "
+                       f"term takes the eps scale minus gamma; {open_target}"),)
+    if op.attrs["rows"].size.powers:
+        return ()
+    return (Stated("fixed Sinkhorn iteration count",
+                   f"the column-sum defect eps C rho^(K-1) of identical input copies (K={iters}, eps={eps:g}) is fixed "
+                   f"along every scaling axis, so the copy rule bounds the source-constant term without the factor "
+                   f"rho^(K-1) (an upper bound: executed, it contracts like rho^(K-1)); {open_target}"),)
 
 
 class Sinkhorn(Primitive):
@@ -94,7 +98,7 @@ class Sinkhorn(Primitive):
         if op.attrs["eps"] == 0:
             return self.assumes
         decay = Mono() if assumptions is None else assumptions.sinkhorn_defect_decay
-        return self.assumes + (POSITIVE_EPS_TRANSFER, _copy_defect(op, decay))
+        return self.assumes + (POSITIVE_EPS_TRANSFER, *_copy_defect(op, decay))
 
     def numeric_scales(self, op, graph):
         if op.attrs["eps"] == 0:

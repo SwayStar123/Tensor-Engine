@@ -68,9 +68,9 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
                          violates as _violates)
 from .claims.core import claim_terms_used, claims_used
 from .claims.attainment import attains_table, forward_upper_only
-from .assumptions import (DEPTH_COHERENCE, EXPANDING_GRADIENT_INDEPENDENCE, GROWN_MAP_ATTAINMENT,
-                          GROWN_MAP_NEAR_IDENTITY, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
-                          attained_divisors)
+from .assumptions import (DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
+                          RANDOM_BACKWARD_INDEPENDENCE, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation,
+                          Stated, Structure, attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale
@@ -1472,6 +1472,9 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         for name, assumptions in found.items():
             if name in by_param:
                 by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
+    from .provenance import random_backward_params
+    for name in random_backward_params(graph, d.assumptions, d.scales):     # gradients through W0^T g
+        by_param[name] = tuple(dict.fromkeys(by_param[name] + (RANDOM_BACKWARD_INDEPENDENCE,)))
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
@@ -2671,7 +2674,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
                       numeric_scales=ctx.numeric_records,
-                      stated=_stated(graph, assumptions, change) + _tied_stated(graph, assumptions)
+                      stated=_stated(graph, assumptions, change, scales) + _tied_stated(graph, assumptions)
                       + _copy_stated(assumptions) + (() if symmetry is None else symmetry.stated),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
@@ -2789,15 +2792,16 @@ def _copy_stated(a: Assumptions) -> tuple:
                    "gradients and updates smaller than this reading; the part's size is not derived"),)
 
 
-def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
+def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict],
+            scales: dict[str, ParamScales]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order."""
-    from .provenance import gradient_independence_uses           # cycle: provenance imports solve
+    from .provenance import random_backward_params           # cycle: provenance imports solve
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
-    if gradient_independence_uses(graph, assumptions):
-        stated.append(EXPANDING_GRADIENT_INDEPENDENCE)
+    if random_backward_params(graph, assumptions, scales):
+        stated.append(RANDOM_BACKWARD_INDEPENDENCE)
     growing = [change[op.output] for op in graph.ops if primitives.of(op).stream_role == "update"
                and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]
     if any(channels[Channel.PROP] is not None for channels in growing):

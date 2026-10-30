@@ -185,18 +185,17 @@ VANISHING_Z_DOT = Stated(
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
-EXPANDING_GRADIENT_INDEPENDENCE = Stated(
-    "expanding-use gradient independence",
-    "A random linear use whose fan-out outgrows its fan-in on some axis, and whose input's gradient reaches a trained "
-    "parameter, reads its backward W0^T g with the CLT gain over fan-out (claims.LINEAR_BACKWARD_RANDOM): the Z-dot "
-    "term of W0^T g (sum_f f E ∂Z^g/∂Ẑ^{W0 f} over the vectors f fed to W0, coherent over fan-out) is taken to be no "
-    "larger than its Gaussian part. TP3's thm:GIA makes it vanish at init when the graph passes the Simple GIA Check "
-    "(no matrix used in both orientations; the loss gradient enters the width-growing tensors only through fresh "
-    "readout weights none of them depends on), so it is stated at the training gradient scale (TP4: after the first "
-    "step it is a combination of W0's past inputs) or on a graph failing the Check "
-    "(`provenance.simple_gia_violations`). Where fan-out does not outgrow fan-in, the operator-norm bound gives the "
-    "CLT gain whatever g's dependence on W0 (claims.PROPAGATION_SPLIT with the fans swapped). See "
-    "`docs/papers/tp3.md` 9b, `docs/papers/tp4.md` (Ż^{W^T dh_t}).",
+RANDOM_BACKWARD_INDEPENDENCE = Stated(
+    "random backward independence",
+    "The backward product W0^T g of a random init matrix (a linear use, a grouped broadcast use's stacked members) is "
+    "read at its CLT size over fan-out (claims.LINEAR_BACKWARD_RANDOM, read as attained) for the backward signal g "
+    "the use receives: the Z-dot term from g's dependence on W0 neither exceeds the CLT term nor cancels it. The "
+    "trained parameters whose gradients pass through W0^T g rest on it (`provenance.random_backward_params`). The "
+    "operator norm bounds W0^T g above when fan-out <= fan-in (claims.PROPAGATION_SPLIT, fans swapped). TP3's "
+    "thm:GIA: the NTK of a NETSOR⊤ program passing the Simple GIA Check can be computed as if W^T were independent of "
+    "W (`docs/papers/tp3.md`). Proved at Gaussian init in the width limit: Z-dot = 0 for one forward then backward "
+    "pass whose backward signal does not depend on the forward output (a fresh readout); for square matrices, Z-dot "
+    "no larger than g.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot"),
 )
 
@@ -476,7 +475,8 @@ class Assumptions:
         coherently (copies), the rest as a CLT sum (copies / 2). At init the copies are independent and mean zero
         (``gradient_scale`` init). None (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
     sinkhorn_defect_decay: declared growth of the Sinkhorn iteration count: the copied-stream column-sum defect
-        eps C rho^(K-1) is at most c eps prod N_axis^(-gamma_axis), a Mono of the gammas > 0 (`Sinkhorn.copy_backward`).
+        eps C rho^(K-1), C with any matrix-size factor, is at most c eps prod N_axis^(-gamma_axis), a Mono of the
+        gammas > 0 (`Sinkhorn.copy_backward`).
         Default: fixed K, the defect keeps the gradient's scale. A stated modelling choice, not derived; each axis
         must be a scaling axis of the graph and the graph must have a Sinkhorn with eps > 0 (else `resolve_assumptions`
         raises). On the reachable fixed-size path only whether it is declared matters (the centered part dominates the

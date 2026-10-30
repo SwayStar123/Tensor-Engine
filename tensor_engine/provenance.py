@@ -39,7 +39,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from .assumptions import BroadcastMean, GradientScale, Propagation, Structure
+from .assumptions import BroadcastMean, Propagation, Structure
 from .exponents import ONE, Mono, mono_max
 from .graph import Graph, Param, Tensor, along_scale
 
@@ -335,72 +335,36 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
     return out
 
 
-# ----- gradient independence of backward products (`assumptions.EXPANDING_GRADIENT_INDEPENDENCE`) -------------------
+# ----- backward products read at their CLT size (`assumptions.RANDOM_BACKWARD_INDEPENDENCE`) ---------------------
 
-def _applies_matrix(op) -> bool:
-    from .primitives import of
-    return op.param is not None and op.param.is_matrix and of(op).applies_matrix
-
-
-def simple_gia_violations(graph: Graph) -> list[str]:
-    """How the graph fails TP3's Simple GIA Check (`docs/papers/tp3.md`, assm:simpleGIACheck), under which its thm:GIA
-    makes every backward product W^T g at init independent of W (empty: it passes). The Check: no matrix is used in
-    both orientations, and the loss gradient enters the width-growing tensors only through readouts, matrix uses (from
-    a width-growing input to an output that does not grow) of fresh zero-mean weights no width-growing tensor depends
-    on. A loss reading a width-growing tensor, or a reduction to a fixed size without a weight (TP3's 1^T x / n),
-    seeds the gradient with the forward pass and fails it."""
-    from .primitives import of
-    orientations: dict[str, set[bool]] = {}
-    for op in graph.ops:
-        if _applies_matrix(op):
-            orientations.setdefault(op.param.name, set()).add(of(op).param_transposed(op))
-    out = [f"{name} is used in both orientations" for name, sides in orientations.items() if len(sides) == 2]
-    reads: dict[str, frozenset[str]] = {t.name: frozenset() for t in graph.tensors.values() if t.producer is None}
-    for op in graph.ops:                    # the parameters each tensor depends on
-        reads[op.output.name] = frozenset({op.param.name} if op.param else ()).union(*(reads[t.name] for t in op.inputs))
-    interior = frozenset().union(*(reads[t.name] for t in graph.tensors.values() if grows(t.dims)))
-    readouts, todo, seen = {}, list(graph.loss_inputs), set()
-    while todo:                             # back from the loss through the tensors that do not grow
-        t = todo.pop()
-        if t.name in seen:
-            continue
-        seen.add(t.name)
-        if grows(t.dims):
-            out.append(f"the loss reads width-growing {t.name}")
-            continue
-        if t.producer is None:
-            continue
-        growing = [x.name for x in t.producer.inputs if grows(x.dims)]
-        if growing and _applies_matrix(t.producer):
-            readouts[t.producer.param.name] = t.producer.param
-        elif growing:
-            out.append(f"{t.name} reduces width-growing {', '.join(growing)} without a readout weight")
-        todo += [x for x in t.producer.inputs if not grows(x.dims)]
-    for name, p in sorted(readouts.items()):
-        if p.pretrained:
-            out.append(f"readout {name} is pretrained, not a fresh init")
-        if name in interior:
-            out.append(f"a width-growing tensor depends on readout {name}")
-    return out
-
-
-def gradient_independence_uses(graph: Graph, assumptions) -> list[str]:
-    """The linear uses (output names) whose backward reading rests on `assumptions.EXPANDING_GRADIENT_INDEPENDENCE`: a
-    random init whose fan-out outgrows its fan-in on some axis (otherwise the operator-norm bound gives the CLT gain
-    whatever the dependence: claims.PROPAGATION_SPLIT with the fans swapped) and whose input's gradient reaches a
-    trained parameter, unless the structure gives the independence (init gradient scale and no
-    `simple_gia_violations`)."""
-    from .primitives.linear import read_fans
-    if assumptions.gradient_scale == GradientScale.INIT and not simple_gia_violations(graph):
-        return []
-    trained = _trainable_upstream(graph)
-    out = []
-    for op in graph.ops:
-        if _applies_matrix(op) and not op.param.zero_init and trained[op.inputs[0].name]:
-            fan_in, fan_out = read_fans(op)
-            if not fan_out.le(fan_in):
-                out.append(op.output.name)
-    return out
+def random_backward_params(graph: Graph, assumptions, scales: dict) -> set[str]:
+    """The trained parameters whose gradients pass through a random backward product W0^T g read at its CLT size: those
+    upstream, along the gradient's flow, of an input of an op whose backward rule reads claims.LINEAR_BACKWARD_RANDOM
+    (at the parameter ``scales``). A stream's repeated block is upstream of its own ops (the earlier layers')."""
+    from . import rules
+    from .claims import LINEAR_BACKWARD_RANDOM
+    from .claims.core import claims_used
+    from .roles import blocks
+    flows, reads = {}, []
+    for op in graph.ops:                # the claims a rule reads and the inputs it reaches do not depend on the scales
+        p = scales[op.param.name] if op.param is not None else None
+        with claims_used() as used:
+            grads = rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
+        flows[op] = [t.name for t, g in zip(op.inputs, grads) if g is not None]
+        if any(claim.name == LINEAR_BACKWARD_RANDOM.name for claim in used):
+            reads.append(op)
+    repeated = blocks(graph).values()
+    entering: dict[str, frozenset[str]] = {}
+    while True:                         # a block's parameters enter at its stream, to a fixed point
+        upstream = {t.name: entering.get(t.name, frozenset()) for t in graph.tensors.values() if t.producer is None}
+        for op in graph.ops:
+            own = {op.param.name} if op.param is not None and op.param.trainable else set()
+            upstream[op.output.name] = frozenset(own).union(entering.get(op.output.name, ()),
+                                                            *(upstream[name] for name in flows[op]))
+        reached = {block.stream.name: upstream[block.output.name] for block in repeated}
+        if reached == entering:
+            return set().union(*(upstream[name] for op in reads for name in flows[op]))
+        entering = reached
 
 
 # ----- the built part of a change: how a fixed init weight acts on it (`Assumptions.propagation`) -------------------
@@ -433,10 +397,11 @@ def contractions(graph: Graph) -> list:
     projection into fixed kv heads, LoRA's A, routers). Only they can act faster on a coherent (W^T-built) change than on
     an independent one: the coherent gain fan_in - fan_out/2 exceeds the CLT gain fan_in/2 exactly where fan_in >
     fan_out."""
+    from .primitives import of
     from .primitives.linear import read_fans
     out = []
     for op in graph.ops:
-        if _applies_matrix(op):
+        if op.param is not None and op.param.is_matrix and of(op).applies_matrix:
             fan_in, fan_out = read_fans(op)
             if not fan_in.le(fan_out):
                 out.append(op)

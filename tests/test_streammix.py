@@ -309,14 +309,17 @@ def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration():
 def test_sinkhorn_defect_bound_reads_the_matrix_size_from_structure():
     """The eps-tightened defect bound (claims.SINKHORN_EXECUTED) needs the size factors constant: a fixed-size matrix
     gets it, a width-growing one the whole-change bound, said in its mixing statement. Neither states an assumption
-    about the size."""
+    about the size; the growing one, whose copy defect the whole gradient bounds, states none about the iteration
+    count either."""
     g = Graph()
     fixed, growing = g.dim("n"), g.dim("m", width=1)
     ops = [g.sinkhorn(g.input(f"z_{d.name}", (d, d), encoding="dense"), d, d, f"B_{d.name}", eps=1e-6).producer
            for d in (fixed, growing)]
     stated = [tuple(s.name for s in Sinkhorn().stated(op)) for op in ops]
-    assert stated[0] == stated[1] == ("bounded sinkhorn logits", "positive sinkhorn epsilon transfer",
-                                      "fixed Sinkhorn iteration count")
+    assert stated[0] == ("bounded sinkhorn logits", "positive sinkhorn epsilon transfer", "fixed Sinkhorn iteration count")
+    assert stated[1] == ("bounded sinkhorn logits", "positive sinkhorn epsilon transfer")
+    declared = Sinkhorn().stated(ops[1], Assumptions(sinkhorn_defect_decay=Mono.of(width=1)))
+    assert "declared Sinkhorn iteration growth" in {s.name for s in declared}      # the bound the decay supplies
     tight, whole = (Sinkhorn().mixing_bound(op, op.attrs["rows"].name, Mono.of(depth=1)) for op in ops)
     assert tight.defect == Mono.of(depth=-1) and "the matrix size is constant" in tight.stated.statement
     assert whole.defect == ONE and "the whole-change bound is used" in whole.stated.statement
