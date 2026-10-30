@@ -66,6 +66,18 @@ def test_unsupported_transform_marks_only_affected_targets_undetermined():
     assert certificate.coefs and cc.verify(certificate) == []
 
 
+def test_a_score_bias_update_has_its_own_reason():
+    from tensor_engine import ADAM, MultiplierFree, derive_for
+    from tensor_engine.primitives.score_bias import conformance_graph
+
+    graph = conformance_graph()
+    spec = CertificateDerivation("ScoreBias", "a score bias", lambda: derive_for(graph, ADAM), ADAM, MultiplierFree())
+    (target,) = [t for t in certify(spec)[2] if t.target == "mu[rel]"]
+    assert not target.certified and target.reason == (
+        "rel: a score bias's rows are read by unequal numbers of (query, key) pairs, so its update has no single "
+        "per-entry coefficient")
+
+
 @pytest.mark.parametrize("kind, diagnostic", [("layer", "LayerNorm"), ("l2", "L2 normalisation")])
 def test_unsupported_norm_diagnostic_names_the_norm_variant(kind, diagnostic):
     from tensor_engine import Graph

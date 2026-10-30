@@ -37,6 +37,7 @@ from .residual import Residual
 from .rope import Rope
 from .route import Route
 from .scale import Scale
+from .score_bias import ScoreBias
 from .shortconv import ShortConv
 from .sink_softmax import SinkSoftmax
 from .sinkhorn import Sinkhorn
@@ -53,7 +54,7 @@ PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv(),
     Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route(), Pool(), Keymask(), SinkSoftmax(), StopGradient(),
     DepthStack(), DepthPush(), DepthRead(), SpatialPool(), SpatialTransform(), Unfold(), PositionReduce(),
-    FeatureReduce(), Zero())}
+    FeatureReduce(), Zero(), ScoreBias())}
 KINDS = frozenset(PRIMITIVES)
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
 PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items() if p.defines("param_activation"))

@@ -1,4 +1,7 @@
 # Done
+- **T5's learned score bias (2026-10-30).** A parameter table read at a fixed (query, key) index table and added to
+  attention scores traces as `score_bias` (a bias's rules, rows read per pair; 23 of 41 kinds now single-source), so
+  the corpus's T5 derives.
 - **Width-dependent fixed tables, part of P0.10.3 (2026-10-30).** ``x * cos + rotate_half(x) * sin`` along a position
   axis is rope when the graph reads its tables as c·cos / c·sin of arange positions times a frequency buffer (loaded
   per scale) or a literal pow base; Llama (also Llama-3 / YaRN / linear RoPE) with head_dim ∝ width traces.

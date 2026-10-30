@@ -497,6 +497,8 @@ UNBOUNDED = {
     "moe_normalized_every_member": {"route routed: no finite bound: s / sum(s) is unbounded where the scores sum to 0"},
     "traced_batch_norm": {"norm bn.weight: no bound derived: its statistic sums over batch or position entries, coupling "
                           "the slots, whose count is not in the shape"},
+    "conformance:score_bias": {"score_bias biased: no bound derived: an index table repeats its rows unequally over "
+                               "the slots"},
     "traced_grouped_convolution": {
         "bias conv.bias: no bound derived: no layout shows the axes it adds along are the feature axes",
         "grouped conv.weight: no bound derived: a grouped convolution's output holds its (group, out) dims in one "
@@ -567,6 +569,7 @@ VARIANTS = {
     "residual": (lambda op, ctx: "normalized" if op.attrs.get("normalized") else "plain", {"normalized", "plain"}),
     "route": (_route, {"k=N normalize=False"}),
     "scale": (_scale, {"plain", "table_value", "table_value+divide", "buffer"}),
+    "score_bias": (lambda op, ctx: "plain", set()),
     "spatial_pool": (lambda op, ctx: op.attrs["spatial_pool"]["kind"]
                      + ("+divisor_override" if op.attrs["spatial_pool"].get("divisor_override") else ""),
                      {"max", "avg", "adaptive_max", "adaptive_avg", "avg+divisor_override"}),
