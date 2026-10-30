@@ -460,6 +460,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       finish in the available run, so `docs/formalization_map.md` retains the honest pre-change baseline.
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.
+   - `test_score_clip_coalesces_shared_component_parameters_and_clips_exactly` builds its model from the unseeded
+     global RNG and fails for 9 of 60 seeds (also on master, 2026-10-30): seed it, then find why the clip is inexact;
    - Lean layout, now with the rules lead (P0.8 import layout; T13 / T14 are done):
      - L4 / L5: module merges (RuleCheck, TrainedRules, the Witness chains; one Axioms module);
      - LC3: Coefficients' per-file controls;
