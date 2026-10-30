@@ -61,17 +61,10 @@ class Sub(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Scale(Expr):
-    claim: str                  # e's terms times a claim's named constant (`Claim.value`)
-    constant: str
-    e: Expr                     # one term when the coefficient is negative
-
-
-@dataclass(frozen=True, eq=False)
-class Coef(Expr):
-    claim: str
-    term: int
-    input: str
-    e: Expr                     # e's terms times the coefficient of a claim's input in one of its terms (`Claim.coef`)
+    claim: str                  # e's terms times a claim's named constant (`Claim.value`), or, if ``term`` is set, the
+    name: str                   # coefficient of the input ``name`` in that term (`Claim.coef`)
+    e: Expr                     # one term when the factor is negative
+    term: int | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -349,7 +342,7 @@ def broadcast_pick(e: Expr) -> If:
 def common_part(size: Expr, how) -> Expr:
     """The exponent of the common direction of a sum of ``size`` terms read with coherence ``how``: relative size
     K_eff^-1/2 (the `effective` coefficient of claims.EQUICORRELATED_SUM's first term)."""
-    return Coef("EQUICORRELATED_SUM", 0, "effective", EffectiveCount(size, how))
+    return Scale("EQUICORRELATED_SUM", "effective", EffectiveCount(size, how), 0)
 
 
 def trained_common(size: Expr, init) -> Expr:
@@ -392,7 +385,7 @@ class RuleSet:
         """The names of the claims its rules (or the one rule ``direction``) read (through ``view``, `walk`)."""
         nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r, view)]
         return tuple(sorted({n.name for n in nodes if isinstance(n, Claim)}
-                            | {n.claim for n in nodes if isinstance(n, (Coef, Scale))}))
+                            | {n.claim for n in nodes if isinstance(n, Scale)}))
 
 
 def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:

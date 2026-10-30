@@ -93,6 +93,7 @@ class Contract(Primitive):
         # (value_independence).
         backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", Input(1)), _score_gradient("CONTRACT_BACKWARD_QUERIES", X)))
     claims = rule_set.claims()
+
     def homogeneous(self, op):
         return (0, 1)  # bilinear
 

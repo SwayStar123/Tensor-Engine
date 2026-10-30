@@ -55,8 +55,8 @@ inductive Expr
   | none
   | sum (a b : Expr)
   | sub (a b : Expr)
-  | scale (c : Claim) (name : String) (e : Expr)   -- e's terms times a claim's named constant
-  | coef (c : Claim) (term : Nat) (name : String) (e : Expr)   -- e's terms times a claim input's coefficient
+  | scale (c : Claim) (name : String) (term : Option Nat) (e : Expr)   -- e's terms times a claim's named constant, or
+                                                                       -- the coefficient of an input in a term
   | cat (a b : Expr)
   | maxOf (e : Expr)
   | prune (e : Expr)
@@ -249,14 +249,12 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     let xs ← eval env a
     let y ← oneTerm (← eval env b)
     return xs.map (·.sub y)
-  | .scale c name e => do
+  | .scale c name term e => do
     let ts ← eval env e
-    let q ← c.value name
-    return ts.map (·.smul q)
-  | .coef c term name e => do
-    let ts ← eval env e
-    let k := c.coef term name
-    if k < 0 && ts.length > 1 then throw s!"a negative coefficient of {ts.length} terms"
+    let k ← match term with
+      | Option.none => c.value name
+      | some i => pure (c.coef i name)
+    if k < 0 && ts.length > 1 then throw s!"a negative scale of {ts.length} terms"
     return ts.map (·.smul k)
   | .cat a b => do
     let xs ← eval env a

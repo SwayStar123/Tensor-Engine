@@ -5,7 +5,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Coef, Do, Each, EffectiveCount, Else,
+from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Do, Each, EffectiveCount, Else,
                Emit, Expr, Fail, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref,
                Regime, Require, RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var,
                walk)
@@ -102,9 +102,8 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Sub):
         return f"(.sub {expr(n.a, names)} {expr(n.b, names)})"
     if isinstance(n, Scale):
-        return f"(.scale Claims.{n.claim} {_string(n.constant)} {expr(n.e, names)})"
-    if isinstance(n, Coef):
-        return f"(.coef Claims.{n.claim} {n.term} {_string(n.input)} {expr(n.e, names)})"
+        term = "Option.none" if n.term is None else f"(some {n.term})"
+        return f"(.scale Claims.{n.claim} {_string(n.name)} {term} {expr(n.e, names)})"
     if isinstance(n, MaxOf):
         return f"(.maxOf {expr(n.e, names)})"
     if isinstance(n, Prune):
@@ -223,7 +222,7 @@ def named_parts(rs: RuleSet) -> list[tuple[str, str, Expr]]:
     used = {id(n) for _, roots in rs.roots() for r in roots for n in walk(r, lean_view)}
     language = {id(v) for v in vars(sys.modules[__package__]).values()}       # e.g. NOTHING: the language's own
     label = module.__name__.removeprefix("tensor_engine.")
-    return [(rs.name + "".join(w.capitalize() for w in name.strip("_").lower().split("_")), f"{label}.{name}", v)
+    return [(camel(rs.name) + "".join(w.capitalize() for w in name.strip("_").lower().split("_")), f"{label}.{name}", v)
             for name, v in vars(module).items()
             if isinstance(v, Expr) and not isinstance(v, LEAVES) and id(v) in used and id(v) not in language]
 

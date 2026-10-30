@@ -10,9 +10,9 @@ import pytest
 from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
-from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Coef, Do, Each, EffectiveCount, Emit,
-                                    Fail, If, Input, Item, Le, Let, MaxOf, Prune, Ref, Regime, Require, RuleSet, Str, Sub,
-                                    Sum, Term, Var, claim, present)
+from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Do, Each, EffectiveCount, Emit,
+                                    Fail, If, Input, Item, Le, Let, MaxOf, Prune, Ref, Regime, Require, RuleSet, Scale,
+                                    Str, Sub, Sum, Term, Var, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -135,9 +135,9 @@ def test_spatial_transform_forward_includes_an_inserted_constant():
 def test_effective_count_coef_and_prune_are_the_rules_helpers():
     assert _forward(EffectiveCount(Input(0), "independent"), [W]) == [rules._effective_count(W, "independent")]
     assert _forward(EffectiveCount(Input(0), "1/2"), [W]) == [rules._effective_count(W, "1/2")] == [W / 2]
-    assert _forward(Coef("EQUICORRELATED_SUM", 0, "effective", Input(0)), [W]) == [W * Fraction(-1, 2)]
-    with pytest.raises(ValueError, match="negative coefficient"):
-        _forward(Coef("EQUICORRELATED_SUM", 0, "effective", Cat(Input(0), Input(1))), [W, L])
+    assert _forward(Scale("EQUICORRELATED_SUM", "effective", Input(0), 0), [W]) == [W * Fraction(-1, 2)]
+    with pytest.raises(ValueError, match="negative scale"):
+        _forward(Scale("EQUICORRELATED_SUM", "effective", Cat(Input(0), Input(1)), 0), [W, L])
     assert _forward(Prune(Cat(Input(0), ONE_, Input(1))), [W, L]) == [W, L]
     assert _forward(Prune(Cat(Input(0), Input(0))), [W]) == [W]
 
@@ -308,6 +308,29 @@ def test_regime_records_its_gain_and_only_a_saturating_read_requires_the_gained_
     if saturates:
         expected.append(("require", W + gain, "scaled input of test y must be O(1)"))
     assert ctx.calls == expected
+
+
+def test_a_do_reads_the_same_in_the_recorder_and_in_a_run():
+    """The reads a rule set declares are its effects' (`regime_reads` does not evaluate the value, which may read the
+    assumptions); `Do` itself is evaluated the same everywhere."""
+    from tensor_engine.rulelang import str_eq
+    from tensor_engine.rulelang.semantics import regime_reads
+    rs = RuleSet("t", Do(Regime(0, "input"), If(str_eq(Str("gradient_scale"), "training"), Input(0), ONE_)), NOTHING, ())
+    op = _Op()
+    op.inputs = (object(),)
+    assert [(r.input_index, r.what) for r in regime_reads(rs, op)] == [(0, "input")]
+    ctx = _Ctx()
+    ctx.assumptions = Assumptions()
+    assert run_forward(rs, op, [W], None, ctx) in ([W], [Mono()])
+    assert [c[:3] for c in ctx.calls if c[0] == "regime"] == [("regime", 0, "input")]
+
+
+def test_a_regime_outside_the_effect_chain_is_rejected():
+    from tensor_engine.rulelang.semantics import regime_reads
+    op = _Op()
+    op.inputs = (object(),)
+    with pytest.raises(ValueError, match="a Regime outside the effects"):
+        regime_reads(RuleSet("t", Cat(Regime(0, "input"), Input(0)), NOTHING, ()), op)
 
 
 def test_regime_rejects_an_absent_gain():

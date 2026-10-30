@@ -85,36 +85,36 @@ def contractKeyCount : Expr :=
   (.orElse (.attr .keys) .unit)
 
 /-- `primitives.depth_read.SOURCES` -/
-def depth_readSources : Expr :=
+def depthReadSources : Expr :=
   (.need (.var .stackDepth) "the depth stack's sources")
 
 /-- `primitives.depth_read.WEIGHT` -/
-def depth_readWeight : Expr :=
-  (.claim Claims.DEPTHMIX_UNIFORM_WEIGHTS (.cons "sources" depth_readSources .nil) false)
+def depthReadWeight : Expr :=
+  (.claim Claims.DEPTHMIX_UNIFORM_WEIGHTS (.cons "sources" depthReadSources .nil) false)
 
 /-- `primitives.depth_read.PARTIAL` -/
-def depth_readPartial : Expr :=
+def depthReadPartial : Expr :=
   (.each 1 (.item .input))
 
 /-- `primitives.depth_read.SOURCE_GAIN` -/
-def depth_readSourceGain : Expr :=
-  (.term (.sumGains depth_readSources (.var .activationAlignment)) 0 (some 1))
+def depthReadSourceGain : Expr :=
+  (.term (.sumGains depthReadSources (.var .activationAlignment)) 0 (some 1))
 
 /-- `primitives.depth_read.FORWARD` -/
-def depth_readForward : Expr :=
-  (.ite (.absent (.var .sigma)) (.claim Claims.DEPTHMIX_MEAN (.cons "x" (.input 0) (.cons "sources" depth_readSources (.cons "p" depth_readPartial .nil))) true) (.seq (.require (.sum (.var .sigma) (.term (.claim Claims.SUM_OF_MEAN_PLUS_NOISE (.cons "size" (.var .outputSize) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 (some 2)))) (.each 0 (.claim Claims.DEPTHMIX_CONVEX_BOUND (.cons "x" (.item .input) .nil) false))))
+def depthReadForward : Expr :=
+  (.ite (.absent (.var .sigma)) (.claim Claims.DEPTHMIX_MEAN (.cons "x" (.input 0) (.cons "sources" depthReadSources (.cons "p" depthReadPartial .nil))) true) (.seq (.require (.sum (.var .sigma) (.term (.claim Claims.SUM_OF_MEAN_PLUS_NOISE (.cons "size" (.var .outputSize) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 (some 2)))) (.each 0 (.claim Claims.DEPTHMIX_CONVEX_BOUND (.cons "x" (.item .input) .nil) false))))
 
 /-- `primitives.linear.DENSE_POSITIONS` -/
 def linearDensePositions : Expr :=
   (.orElse (.attr .positions) .unit)
 
 /-- `primitives.depth_read.DELTA` -/
-def depth_readDelta : Expr :=
-  (.letE "gains" (.updateGains (.var .outputSize) .unit (.var .structure) linearDensePositions .none) (.letE "key_gain" (.propagationGain (.var .outputSize) .unit (.var .share)) (.cat (.cat (.change 0) (.each 1 (.sum (.item .change) depth_readWeight))) (.cat (.cat (.letE "dl" (.sum (.ite (.flag .hasParam) (.var .mu) .none) (.ref "gains")) (.seq (.require (.ref "dl")) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depth_readSources .nil)) true) (.cat (.sum (.input 0) depth_readSourceGain) depth_readPartial)))) (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change)))) (.sum (.ite (.flag .hasParam) (.var .sigma) .none) (.ref "key_gain")) .none) (.seq (.require (.ref "dl")) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depth_readSources .nil)) true) (.cat (.sum (.input 0) depth_readSourceGain) depth_readPartial))))) (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change)))) (.sum (.ite (.flag .hasParam) (.var .grown) .none) (.ref "gains")) .none) (.seq (.require (.ref "dl")) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depth_readSources .nil)) true) (.cat (.sum (.input 0) depth_readSourceGain) depth_readPartial))))))))
+def depthReadDelta : Expr :=
+  (.letE "gains" (.updateGains (.var .outputSize) .unit (.var .structure) linearDensePositions .none) (.letE "key_gain" (.propagationGain (.var .outputSize) .unit (.var .share)) (.cat (.cat (.change 0) (.each 1 (.sum (.item .change) depthReadWeight))) (.cat (.cat (.letE "dl" (.sum (.ite (.flag .hasParam) (.var .mu) .none) (.ref "gains")) (.seq (.require (.ref "dl")) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.sum (.input 0) depthReadSourceGain) depthReadPartial)))) (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change)))) (.sum (.ite (.flag .hasParam) (.var .sigma) .none) (.ref "key_gain")) .none) (.seq (.require (.ref "dl")) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.sum (.input 0) depthReadSourceGain) depthReadPartial))))) (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change)))) (.sum (.ite (.flag .hasParam) (.var .grown) .none) (.ref "gains")) .none) (.seq (.require (.ref "dl")) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.sum (.input 0) depthReadSourceGain) depthReadPartial))))))))
 
 /-- `primitives.depth_read.GRADIENT` -/
-def depth_readGradient : Expr :=
-  (.cat (.sum (.sum (.sum (.maxOf (.each 0 (.item .input))) (.term (.sumGains (.var .outputSize) (.lit "aligned")) 0 (some 1))) (.term (.sumGains depth_readSources (.lit "aligned")) 0 (some 1))) depth_readWeight) (.sum (.sum (.sum (.maxOf (.each 0 (.item .input))) (.term (.sumGains (.var .outputSize) (.lit "independent")) 0 (some 1))) (.term (.sumGains depth_readSources (.lit "independent")) 0 (some 1))) depth_readWeight))
+def depthReadGradient : Expr :=
+  (.cat (.sum (.sum (.sum (.maxOf (.each 0 (.item .input))) (.term (.sumGains (.var .outputSize) (.lit "aligned")) 0 (some 1))) (.term (.sumGains depthReadSources (.lit "aligned")) 0 (some 1))) depthReadWeight) (.sum (.sum (.sum (.maxOf (.each 0 (.item .input))) (.term (.sumGains (.var .outputSize) (.lit "independent")) 0 (some 1))) (.term (.sumGains depthReadSources (.lit "independent")) 0 (some 1))) depthReadWeight))
 
 /-- `primitives.grouped.MEMBERS` -/
 def groupedMembers : Expr :=
@@ -150,7 +150,7 @@ def linearFanOut : Expr :=
 
 /-- `primitives.linear.FAN_IN` -/
 def linearFanIn : Expr :=
-  (.ite (.flag .selects) (.scale Claims.LINEAR_LOOKUP "fan_in" linearUsedFanIn) linearUsedFanIn)
+  (.ite (.flag .selects) (.scale Claims.LINEAR_LOOKUP "fan_in" Option.none linearUsedFanIn) linearUsedFanIn)
 
 /-- `primitives.linear.GAINS` -/
 def linearGains : Expr :=
@@ -201,7 +201,7 @@ def softmaxVisible : Expr :=
   (.need (.attr .keys) "attrs[keys]")
 
 /-- `primitives.sink_softmax.WEIGHT` -/
-def sink_softmaxWeight : Expr :=
+def sinkSoftmaxWeight : Expr :=
   (.term (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false) 0 (some 1))
 
 /-- `act` -/
@@ -220,9 +220,9 @@ def sink_softmaxWeight : Expr :=
 
 /-- `attend` -/
 @[simp] def attend : RuleSet where
-  forward := (.prune (.claim Claims.ATTEND_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "weight" (.input 0) (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount softmaxVisible (.var .valueIndependence)))) .nil)))) false))
+  forward := (.prune (.claim Claims.ATTEND_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "weight" (.input 0) (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.var .valueIndependence)))) .nil)))) false))
   delta := (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "da" (.change 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil)))) true) (.term (.sumGains softmaxVisible (.var .activationAlignment)) 0 (some 1)))
-  backward := .inputs [(.claim Claims.ATTEND_BACKWARD_PROBS (.cons "grad" (.var .grad) (.cons "count" attendSummed (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.strIn (.var .gradientScale) ["training"]) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount attendSummed (.lit "aligned"))) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount attendSummed (.lit "independent"))))) .nil)))) false), (.claim Claims.ATTEND_BACKWARD_VALUES (.cons "weight" (.input 0) (.cons "count" softmaxVisible (.cons "noise" (.var .grad) (.cons "mean" (.sum (.var .grad) (.ite (.strIn (.var .gradientScale) ["training"]) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount softmaxVisible (.lit "aligned"))) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount softmaxVisible (.var .valueIndependence))))) .nil)))) false)]
+  backward := .inputs [(.claim Claims.ATTEND_BACKWARD_PROBS (.cons "grad" (.var .grad) (.cons "count" attendSummed (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount attendSummed (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount attendSummed (.lit "independent"))))) .nil)))) false), (.claim Claims.ATTEND_BACKWARD_VALUES (.cons "weight" (.input 0) (.cons "count" softmaxVisible (.cons "noise" (.var .grad) (.cons "mean" (.sum (.var .grad) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.var .valueIndependence))))) .nil)))) false)]
   paramActivation := none
 
 /-- `bias` -/
@@ -243,15 +243,15 @@ def sink_softmaxWeight : Expr :=
 @[simp] def contract : RuleSet where
   forward := (.ite (.or (.flag .sameInputs) (.flag .initCoherent)) (.claim Claims.CONTRACT_SELF_DIAGONAL (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.CONTRACT_INIT_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false))
   delta := (.sum (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "da" (.change 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil)))) true) (.term (.sumGains (.var .overSize) (.var .activationAlignment)) 0 (some 1))) (.var .factor))
-  backward := .inputs [(.claim Claims.CONTRACT_BACKWARD_KEYS (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" contractKeyCount (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.strIn (.var .gradientScale) ["training"]) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeyCount (.lit "aligned"))) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeyCount (.var .valueIndependence))))) .nil))))) false), (.claim Claims.CONTRACT_BACKWARD_QUERIES (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" contractKeyCount (.cons "noise" (.input 0) (.cons "mean" (.sum (.input 0) (.ite (.strIn (.var .gradientScale) ["training"]) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeyCount (.lit "aligned"))) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeyCount (.var .valueIndependence))))) .nil))))) false)]
+  backward := .inputs [(.claim Claims.CONTRACT_BACKWARD_KEYS (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" contractKeyCount (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount contractKeyCount (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount contractKeyCount (.var .valueIndependence))))) .nil))))) false), (.claim Claims.CONTRACT_BACKWARD_QUERIES (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" contractKeyCount (.cons "noise" (.input 0) (.cons "mean" (.sum (.input 0) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount contractKeyCount (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount contractKeyCount (.var .valueIndependence))))) .nil))))) false)]
   paramActivation := none
 
 /-- `depth_read` -/
 @[simp] def depth_read : RuleSet where
-  forward := depth_readForward
-  delta := depth_readDelta
-  backward := .each (.sum (.var .grad) depth_readWeight)
-  paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term depth_readGradient 1 none) (.maxOf (.cat (.sum (.term depth_readGradient 0 none) (.var .broadcastMean)) (.term depth_readGradient 1 none))))
+  forward := depthReadForward
+  delta := depthReadDelta
+  backward := .each (.sum (.var .grad) depthReadWeight)
+  paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term depthReadGradient 1 none) (.maxOf (.cat (.sum (.term depthReadGradient 0 none) (.var .broadcastMean)) (.term depthReadGradient 1 none))))
 
 /-- `expand` -/
 @[simp] def expand : RuleSet where
@@ -318,7 +318,7 @@ def sink_softmaxWeight : Expr :=
 
 /-- `pool` -/
 @[simp] def pool : RuleSet where
-  forward := (.seq (.regime (.input 1) .unit true) (.seq (.ite (.flag .ownsParam) (.regime (.orElse (.var .sigma) (.var .grown)) .unit true) .none) (.prune (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" (.var .blockSize) (.cons "noise" (.input 0) (.cons "mean" (.sum (.input 0) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount (.var .blockSize) (.var .valueIndependence)))) .nil))) false))))
+  forward := (.seq (.regime (.input 1) .unit true) (.seq (.ite (.flag .ownsParam) (.regime (.orElse (.var .sigma) (.var .grown)) .unit true) .none) (.prune (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" (.var .blockSize) (.cons "noise" (.input 0) (.cons "mean" (.sum (.input 0) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.var .blockSize) (.var .valueIndependence)))) .nil))) false))))
   delta := (.seq (.require (.change 1)) (.seq (.require (.ite (.flag .hasParam) (.var .mu) .none)) (.sum (.claim Claims.MUL_DELTA (.cons "a" poolWeight (.cons "b" (.input 0) (.cons "db" (.change 0) (.cons "da" (.cat (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 1) (.cons "size" (.var .blockSize) .nil)) true) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.ite (.flag .hasParam) (.var .mu) .none) (.cons "size" (.var .blockSize) .nil)) true)) .nil)))) true) (.term (.sumGains (.var .blockSize) (.var .activationAlignment)) 0 (some 1)))))
   backward := .inputs [(.sum (.var .grad) poolWeight), (.term (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.sum (.var .grad) (.input 0)) (.cons "size" (.var .blockSize) .nil)) false) 0 (some 1))]
   paramActivation := some (.term (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.input 0) (.cons "size" (.var .blockSize) .nil)) false) 0 (some 1))
@@ -361,9 +361,9 @@ def sink_softmaxWeight : Expr :=
 /-- `sink_softmax` -/
 @[simp] def sink_softmax : RuleSet where
   forward := (.seq (.regime (.input 0) .unit true) (.seq (.regime (.orElse (.var .sigma) (.var .grown)) .unit true) (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false)))
-  delta := (.cat (.seq (.require (.change 0)) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 0) (.cons "size" softmaxVisible .nil)) true)) (.seq (.require (.ite (.flag .hasParam) (.var .mu) .none)) (.sum (.sum (.ite (.flag .hasParam) (.var .mu) .none) sink_softmaxWeight) sink_softmaxWeight)))
+  delta := (.cat (.seq (.require (.change 0)) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 0) (.cons "size" softmaxVisible .nil)) true)) (.seq (.require (.ite (.flag .hasParam) (.var .mu) .none)) (.sum (.sum (.ite (.flag .hasParam) (.var .mu) .none) sinkSoftmaxWeight) sinkSoftmaxWeight)))
   backward := .inputs [(.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.var .grad) (.cons "size" softmaxVisible .nil)) false)]
-  paramActivation := some (.sum sink_softmaxWeight (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none)))))
+  paramActivation := some (.sum sinkSoftmaxWeight (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none)))))
 
 /-- `softmax` -/
 @[simp] def softmax : RuleSet where

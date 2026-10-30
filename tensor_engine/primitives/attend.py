@@ -20,7 +20,7 @@ from .base import (Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs
 from .softmax import visibility
 
 
-SUMMED = Sub(Var("output_size"), Var("input_size"))     # the values' trailing dims the probabilities broadcast over
+SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
 
 
 class Attend(Primitive):
@@ -93,6 +93,7 @@ class Attend(Primitive):
             claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.VISIBLE, noise=G,
                   mean=Sum(G, trained_common(softmax.VISIBLE, Str("value_independence"))))))
     claims = rule_set.claims()
+
     def homogeneous(self, op):
         return (1,)  # sum_k p_k v_k: linear in the values
 
