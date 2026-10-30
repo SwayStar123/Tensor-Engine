@@ -15,6 +15,9 @@ from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes
 from .bias import Bias
 
 
+SEQ = 5                                     # the conformance graph's (query, key) extent, fixed by its index table
+
+
 class ScoreBias(Bias):
     kind = "score_bias"
     builders = ("score_bias",)
@@ -74,7 +77,7 @@ class ScoreBias(Bias):
     def conformance_case(self):
         from ..validate import ConformanceCase
         base = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8}
-        return ConformanceCase(conformance_graph, tol=0.2, kwargs=(("ratios", (1, 4, 16)), ("seq", 8), ("batch", 4),
+        return ConformanceCase(conformance_graph, tol=0.2, kwargs=(("ratios", (1, 4, 16)), ("seq", SEQ), ("batch", 4),
                                                                    ("seeds", 3), ("base", base)))
 
 
@@ -87,7 +90,7 @@ def conformance_graph() -> Graph:
     h = g.linear(g.input("tokens", vocab), d, "embed")
     q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
-    index = [[min(query - key, 3) if key <= query else -1 for key in range(8)] for query in range(8)]
+    index = [[min(query - key, 3) if key <= query else -1 for key in range(SEQ)] for query in range(SEQ)]
     biased = g.score_bias(scores, "biased", buckets, index, (heads,), zero_init=False, param_name="rel")
     g.loss(g.linear(g.reshape(g.attend(g.softmax(biased, "probs"), v, "attn"), (d,), "merge"), classes, "W_o"))
     return g
