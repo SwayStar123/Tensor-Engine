@@ -71,7 +71,7 @@ Only names in `tensor_engine.__all__` are public API.
 import json
 import torch
 from torch import nn
-from tensor_engine import ADAM, derive, export_rules, format_table, parameterize, trace
+from tensor_engine import ADAM, derive_for, export_rules, format_table, parameterize, trace
 
 class MLP(nn.Module):
     def __init__(self, width):
@@ -85,7 +85,7 @@ class MLP(nn.Module):
 
 example = lambda model: (torch.randn(2, 8),)
 traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
-derivation = derive(traced.graph)
+derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
 print(format_table(rules))
 rule_document = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases,
@@ -105,29 +105,29 @@ For a hand-built IR, the same path starts with a `Graph`:
 
 <!-- package-check: no-torch hand-built-ir -->
 ```python
-from tensor_engine import ADAM, Graph, derive, format_table, parameterize
+from tensor_engine import ADAM, Graph, derive_for, format_table, parameterize
 
 graph = Graph()
 d_in, width, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
 hidden = graph.act(graph.linear(graph.input("x", d_in), width, "W_in"), "relu")
 hidden = graph.act(graph.linear(hidden, width, "W_h"), "relu")
 graph.loss(graph.linear(hidden, d_out, "W_out"))
-print(format_table(parameterize(derive(graph), ADAM)))
+print(format_table(parameterize(derive_for(graph, ADAM), ADAM)))
 ```
 
 For this three-layer graph the table is:
 
 ```text
-param  shape            multiplier  init std  lr    eps   wd  1-beta
------  ---------------  ----------  --------  ----  ----  --  ------
-W_in   hidden x in      1           1         1     n^-1  1   1
-W_h    hidden x hidden  1           n^(-1/2)  n^-1  n^-1  n   1
-W_out  out x hidden     1           n^-1      n^-1  1     n   1
+param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----  ----  --  -------  -------
+W_in   hidden x in      1           1         1     n^-1  1   1        1
+W_h    hidden x hidden  1           n^(-1/2)  n^-1  n^-1  n   1        1
+W_out  out x hidden     1           n^-1      n^-1  1     n   1        1
 ```
 
 This is μP for Adam, derived rather than looked up, including where ε must sit.
 
-Swap ADAM for MUON, SGD or LION to change the update geometry, SOAP, SHAMPOO, ADAFACTOR or ADAM_MINI
+Swap ADAM for MUON, SGD or LION (derive with `derive_for(graph, OPT)`: the derivation depends on the optimizer) to change the update geometry, SOAP, SHAMPOO, ADAFACTOR or ADAM_MINI
 for preconditioning, or LAMB / LARS for weight-relative steps, and the table changes the way the theory says it should.
 
 ### 2. Apply and validate the rules
