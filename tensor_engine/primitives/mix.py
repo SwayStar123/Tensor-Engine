@@ -219,8 +219,7 @@ class Mix(Primitive):
             pw, pv = (provenance.without_sources(x, sweep.out.pretrained) for x in xs)
             coherent = not provenance.odd_product(pw, pv)
             if coherent:
-                shared = [k for k in provenance.shared_sources(pw, pv) if not k.endswith(provenance.OWN)]
-                reason = "weights and values share " + (", ".join(shared) if shared else "no random source")
+                reason = provenance.coherent_reason("weights and values", *xs, sweep.out.pretrained)
             else:
                 reason = "odd under " + ", ".join(provenance.odd_sources(pw, pv))
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent,

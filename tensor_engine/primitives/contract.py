@@ -126,14 +126,13 @@ class Contract(Primitive):
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
         # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law
-        pa, pb = (provenance.without_sources(p, sweep.out.pretrained)
-                  for p in (xs[0], provenance.apart(a, b, xs[1], sweep.out)))
+        apart = provenance.apart(a, b, xs[1], sweep.out)
+        pa, pb = (provenance.without_sources(p, sweep.out.pretrained) for p in (xs[0], apart))
         coherent = not provenance.odd_product(pa, pb)
         if a is b:
             reason = "an operand with itself"
         elif coherent:
-            shared = [k for k in provenance.shared_sources(pa, pb) if not k.endswith(provenance.OWN)]
-            reason = "operands share " + (", ".join(shared) if shared else "no random source (deterministic)")
+            reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
         else:
             reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
                                               for k in provenance.odd_sources(pa, pb))

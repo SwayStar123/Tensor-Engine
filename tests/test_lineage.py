@@ -511,8 +511,9 @@ def test_a_pretrained_sign_flip_does_not_make_a_contraction_a_clt_sum():
         graph = _trace(lambda m, x: F.scaled_dot_product_attention(m.a(x * x), m.b(x * x), m.b(x)), frozen,
                        **options).graph
         (contraction,) = [c for c in provenance.init_coherence(graph) if c.kind == "contract"]
-        return contraction.coherent
-    assert not scores() and scores(pretrained=True)
+        return contraction.coherent, contraction.reason
+    assert not scores()[0]
+    assert scores(pretrained=True) == (True, "pretrained a.weight, b.weight (no sign symmetry)")
 
 
 def test_a_uniform_read_of_a_stack_every_layer_writes_through_tied_weights_is_refused():
@@ -623,7 +624,7 @@ def test_a_packed_projection_s_query_and_key_rows_contract_as_a_clt_sum():
     assert not packed.coherent and "other entries of packed.weight" in packed.reason
     assert contraction(lambda m, x: (m.a(x), m.a(x))).coherent
     frozen_packed = contraction(lambda m, x: m.packed(x).chunk(2, -1), _frozen_packed, pretrained=True)
-    assert frozen_packed.coherent and frozen_packed.reason == "operands share inp.weight"
+    assert frozen_packed.coherent and frozen_packed.reason == "operands share inp.weight, packed.weight (pretrained)"
 
 
 def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():

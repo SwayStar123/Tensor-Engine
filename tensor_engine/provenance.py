@@ -100,6 +100,16 @@ def odd_sources(p: dict, q: dict) -> list[str]:
     return sorted(s for s in p.keys() | q.keys() if p.get(s, 1) * q.get(s, 1) == -1)
 
 
+def coherent_reason(subject: str, p: dict, q: dict, pretrained: frozenset) -> str:
+    """Why a moment of two operands may be nonzero: the random sources they share, and the pretrained ones they read
+    (whose law has no sign symmetry)."""
+    shared = [k for k in shared_sources(p, q) if not k.endswith(OWN)]
+    held = sorted({k for k in p.keys() | q.keys() if k in pretrained} - set(shared))
+    parts = [f"{subject} share " + ", ".join(k + " (pretrained)" * (k in pretrained) for k in shared)] * bool(shared)
+    parts += [f"pretrained {', '.join(held)} (no sign symmetry)"] * bool(held)
+    return "; ".join(parts) or f"{subject} share no random source (deterministic)"
+
+
 def shared_sources(p: dict, q: dict) -> list[str]:
     """Sources both depend on (non-even in both): what can make E[a b] nonzero."""
     return sorted(s for s in p.keys() & q.keys())
