@@ -1,9 +1,10 @@
 """Seeded escape: a state unstable with per-step log growth lambda, seeded at relative size s, reaches relative size c
 after ln(c/s)/lambda steps. Exact arithmetic never seeds a symmetric state (identical copies stay identical under a
 deterministic, permutation-equivariant order); reordered reductions (atomics) and stochastic rounding do, at the sizes
-derived here. lambda is the product-pair growth factor (`onset.linearized_log_growth_factor`) under heavy ball and
-decoupled decay (`momentum_log_growth`), whose O(1) cross-gradient derivatives are task statistics; this module checks
-the pair's structure and gives the exponents of its coupling, of lambda and of the seed.
+derived here. lambda is the growth of a factor pair's symmetric saddle: the unstable eigenvalue of its mode Hessian
+[[y, x], [x, 0]] (`blocks`; with no curvature block, onset's two-factor `linearized_log_growth_factor`) under heavy
+ball and decoupled decay (`momentum_log_growth`), whose O(1) constants are task statistics; this module checks the
+pair's structure and gives the exponents of its blocks, of lambda and of the seed.
 """
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from dataclasses import dataclass, replace
 import math
 from typing import Mapping
 
-from .assumptions import PRODUCT_PAIR, ROUNDING_POSITION, GradientScale, Stated
+from .assumptions import PAIR_SADDLE, PATH_CURVATURE, ROUNDING_POSITION, GradientScale, Stated
 from .copies import computed
 from .errors import DerivationError
 from .exponents import ONE, Mono, Scale, mono_max, mono_min
@@ -83,53 +84,51 @@ def _use(graph: Graph, name: str) -> Op:
 
 def _between(op: Op, i: int) -> str | None:
     """Why ``op`` cannot sit between a pair's factors on its input ``i`` (None: it can)."""
-    if not of(op).affine:
-        return "is not affine"
     if of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)[0][i]:
         return "stops the gradient"
-    if i not in of(op).homogeneous(op):
-        return f"is affine, not linear, in input {i}"
+    if of(op).stream_role is not None:
+        return "enters the depth-repeated stream, whose other blocks feed back into the mode"
     return "trains" if op.param is not None and op.param.trainable else None
 
 
-def product_pair(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
-    """The ops between the pair's factors, each with the input it is reached through. Raises unless the pair's output
-    is bilinear in the two factors: both ops linear in their parameter and input (`Primitive.homogeneous`, `affine`),
-    and ``left``'s output reaching the loss only through ``right``'s input, along gradient-passing ops
-    (`backward_zero`) with no trainable parameter (the two uses are consecutive), each linear in the input it is
-    reached through: affine and homogeneous there, so its other inputs do not enter (an added skip or bias makes the
-    path affine, not linear; a sum of two paths from ``left`` is linear but rejected)."""
+def pair_path(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
+    """The ops between a pair's factors, each with the input it is reached through. Raises unless both factors' ops
+    are linear in their parameter and input (`Primitive.homogeneous`, `affine`: no second derivative in either factor)
+    and ``left``'s output reaches the loss only through ``right``'s input, each op on the way passing the gradient
+    (`backward_zero`), training no parameter (the two uses are consecutive), staying off a depth-repeated stream and
+    reached through one input. The ops may be nonlinear (an activation, a norm, a frozen bias): their curvature is the
+    mode's diagonal block (`blocks`)."""
     first, last = _use(graph, left), _use(graph, right)
     for op in (first, last):
         if not (of(op).affine and "param" in of(op).homogeneous(op)):
-            raise ValueError(f"not a product pair: {op.param.name}'s {op.kind} is not linear in its parameter and "
-                             "input")
+            raise ValueError(f"not a pair: {op.param.name}'s {op.kind} is not linear in its parameter and input")
     consumers: dict[str, list[tuple[Op, int]]] = {}
     for op in graph.ops:
         for i, t in enumerate(op.inputs):
             consumers.setdefault(t.name, []).append((op, i))
     loss = {t.name for t in graph.loss_inputs}
-    todo, seen, reached, between = [first.output], set(), False, []
+    todo, reached, between = [first.output], False, {}
     while todo:
         t = todo.pop()
         if t.name in loss:
-            raise ValueError(f"not a product pair: {left} reaches the loss at {t.name} without passing through {right}")
+            raise ValueError(f"not a pair: {left} reaches the loss at {t.name} without passing through {right}")
         for op, i in consumers.get(t.name, []):
             if op is last:
                 if i not in of(op).homogeneous(op):
-                    raise ValueError(f"not a product pair: {right}'s {op.kind} is not linear in input {i}")
+                    raise ValueError(f"not a pair: {right}'s {op.kind} is not linear in input {i}")
                 reached = True
                 continue
             why = _between(op, i)
+            if id(op) in between and between[id(op)][1] != i:
+                why = "is reached through two of its inputs"
             if why:
-                raise ValueError(f"not a product pair: {op.output.name} ({op.kind}) after {left} {why}")
-            between.append((op, i))
-            if op.output.name not in seen:
-                seen.add(op.output.name)
+                raise ValueError(f"not a pair: {op.output.name} ({op.kind}) after {left} {why}")
+            if id(op) not in between:
+                between[id(op)] = (op, i)
                 todo.append(op.output)
     if not reached:
-        raise ValueError(f"not a product pair: {left}'s output does not reach {right}")
-    return between
+        raise ValueError(f"not a pair: {left}'s output does not reach {right}")
+    return list(between.values())
 
 
 def _mono(value, what: str) -> Mono:
@@ -138,43 +137,79 @@ def _mono(value, what: str) -> Mono:
     return value
 
 
-def coupling(d: Derivation, optimizer, left: str, right: str, rules: Mapping[str, Rule] | None = None) -> Mono:
-    """Exponent of the pair's coupling x (lambda = ln(1 + x) under GD), for a `product_pair` with ``left`` feeding
-    ``right``. At the saddle the unstable mode obeys a += lr_R C b, b += lr_L C^T a, C the cross block (the right
-    factor's weight gradient per unit change of the left's weight: the gradient at the right's output times the
-    fixed linear path from the left's weight to the right's input), so x = sqrt(lr_L lr_R) ||C||, whatever the
-    factors' current scales. In entry exponents, every quantity at its training scale (`solve.state`): lr = mu - the
-    weight gradient; one left step moves the right's input by its own relative size rho (`solve.path_change` along
-    the pair's path minus `Derivation.trained`), and the right's weight gradient, linear in that input, by the same,
-    so C's aligned entry gain is K = grad_R + rho - mu_L; on a top singular pair spread over the N_L and N_R entries
-    of the factors, ||C|| = K + (N_R - N_L) / 2. ``rules``: `parameterize`'s (same derivation and optimizer), whose lr over the
-    optimizer's own (`Optimizer.lr`) is the schedule's (`sde.schedule`, batch and duration)."""
-    path = product_pair(d.graph, left, right)
+def _curved(op: Op, i: int) -> bool:
+    """Whether ``op``'s Jacobian on input ``i`` moves with that input: not affine (`Primitive.affine`, its parameter
+    frozen on the path), not returning it unchanged (`value_preserving_inputs`), and not linear in it (homogeneous
+    there and multiplied by another operand, `multiplicative_inputs`: a GLU's up branch, attention's values)."""
+    p = of(op)
+    linear = i in p.homogeneous(op) and i in {value for value, _ in p.multiplicative_inputs(op)}
+    return not (p.affine or linear or i in p.value_preserving_inputs(op))
+
+
+def blocks(d: Derivation, optimizer, left: str, right: str,
+           rules: Mapping[str, Rule] | None = None) -> tuple[Mono, Mono | None]:
+    """Exponents (cross x, diagonal y) of the pair's mode Hessian in lr units, M = P^(1/2) H P^(1/2) =
+    [[y, x], [x, 0]] blockwise, for a `pair_path` with ``left`` feeding ``right`` at a symmetric saddle (`PAIR_SADDLE`):
+    the GD step maps the mode z to (I - M) z. On the copies' zero-sum mode the right factor's output does not move at
+    first order (the copies cancel in its contraction), so the Gauss-Newton part and the right's diagonal block
+    vanish exactly (it is linear in its parameter); what is left is the residual weighted second derivative of the
+    right's output: the cross block C (the right's weight gradient per unit change of the left's weight, through the
+    path's Jacobian, phi' included) and the left's block H_LL = g_z . d^2 z (the gradient at the right's input
+    against the path's second derivative, phi'' included). In entry exponents, at training scale (`solve.state`):
+    lr = mu - the weight gradient (times ``rules``' schedule over the optimizer's own lr, `Optimizer.lr`); one left step
+    moves the right's input by its relative size rho (`solve.path_change` minus `Derivation.trained`), so C's aligned
+    entry gain is grad_R + rho - mu_L and ||C|| adds (N_R - N_L) / 2 on a top singular pair spread over the factors'
+    entries: x = (lr_L + lr_R) / 2 + ||C||. H_LL moves the left's gradient by the relative Jacobian change of each
+    curved path op (`_curved`), at most its input's relative change rho_o per left step (`PATH_CURVATURE`), so
+    y = lr_L + grad_L + max rho_o - mu_L = the left's schedule + max rho_o; None: every path op is affine."""
+    path = pair_path(d.graph, left, right)
     for name in (left, right):
         r = d.params[name]
         if not optimizer.gradient_linear(r.param, r.geometry):
             raise ValueError(f"{name}: lambda is undetermined: its update is not linear in the gradient, so its "
                              "linearisation depends on gradient statistics")
         if optimizer.manifold_for(r.param, r.geometry) is not None:
-            raise ValueError(f"{name}: lambda is undetermined: a manifold step projects the two-factor Jacobian "
-                             "(`onset`) onto its tangent space")
+            raise ValueError(f"{name}: lambda is undetermined: a manifold step projects the mode Hessian onto its "
+                             "tangent space")
     try:
         change = path_change(d, left, path)
     except DerivationError as error:
         raise ValueError(f"lambda is undetermined: {error}") from error
     (into,) = [t for t in _use(d.graph, right).inputs if t.name in change]
     _, _, grads = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
-    rates = {}
+    scheduled, rates = {}, {}
     for name in (left, right):
-        scheduled = ONE
+        scheduled[name] = ONE
         if rules is not None:
             unscheduled = optimizer.lr(d.params[name], rules[name].multiplier)
-            scheduled = _mono(rules[name].lr, f"{name}'s lr") - _mono(unscheduled, f"{name}'s unscheduled lr")
-        rates[name] = d.scales[name].mu - grads[name] + scheduled
-    rho = _mono(change[into.name], f"{left}'s change at {into.name}") - d.trained(into.name)
+            scheduled[name] = _mono(rules[name].lr, f"{name}'s lr") - _mono(unscheduled, f"{name}'s unscheduled lr")
+        rates[name] = d.scales[name].mu - grads[name] + scheduled[name]
+
+    def relative(t) -> Mono:
+        return _mono(change[t.name], f"{left}'s change at {t.name}") - d.trained(t.name)
+
     entries = {name: total_size(d.graph.params[name].shape) for name in (left, right)}
-    cross = grads[right] + rho - d.scales[left].mu + (entries[right] - entries[left]) / 2
-    return _mono((rates[left] + rates[right]) / 2 + cross, "the coupling")
+    norm = grads[right] + relative(into) - d.scales[left].mu + (entries[right] - entries[left]) / 2
+    cross = _mono((rates[left] + rates[right]) / 2 + norm, "the coupling")
+    curved = [relative(op.inputs[i]) for op, i in path if _curved(op, i)]
+    return cross, (scheduled[left] + mono_max(curved) if curved else None)
+
+
+def _dominated(cross: Mono, diagonal: Mono | None) -> None:
+    """Raises unless the diagonal block is at most the cross block on every ray, where lambda = Theta(x)."""
+    if diagonal is not None and not diagonal.le(cross):
+        raise ValueError(f"lambda is undetermined: the path's curvature block y ~ {diagonal} outgrows the cross block "
+                         f"x ~ {cross} along some ray; there the unstable eigenvalue lies between x^2 / y and y, "
+                         "set by the curvature's sign and spectrum (task statistics)")
+
+
+def coupling(d: Derivation, optimizer, left: str, right: str, rules: Mapping[str, Rule] | None = None) -> Mono:
+    """Exponent of the pair's GD growth increment x (lambda = ln(1 + x)): the cross block's (`blocks`), the
+    unstable eigenvalue of [[y, x], [x, 0]] being Theta(x) wherever y = O(x) (`_dominated`; its lower bound
+    x^2 / (|y| + x) and upper bound |y| + x, whatever y's sign)."""
+    cross, diagonal = blocks(d, optimizer, left, right, rules)
+    _dominated(cross, diagonal)
+    return cross
 
 
 def _fans(op: Op) -> tuple[Mono, Mono]:
@@ -197,11 +232,15 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
 
 
 def path_reductions(graph: Graph, left: str, right: str) -> dict[str, Mono]:
-    """Lengths of the sums each op between a `product_pair`'s factors runs on the input it is reached through,
-    forward and backward: a matrix's fan-in and fan-out (`_fans`); otherwise the sizes of the input's dims its
-    output drops (forward) and of the output's dims the input lacks (backward, e.g. an expand's copies)."""
+    """Lengths of the sums each op between a `pair_path`'s factors runs on the input it is reached through,
+    forward and backward: a matrix's fan-in and fan-out (`_fans`); otherwise, for an affine or elementwise op, the
+    sizes of the input's dims its output drops (forward) and of the output's dims the input lacks (backward, e.g. an
+    expand's copies). Raises for any other op (a norm, a softmax): its internal sums are declared by no rule."""
     found = {}
-    for op, i in product_pair(graph, left, right):
+    for op, i in pair_path(graph, left, right):
+        if not (of(op).affine or of(op).elementwise):
+            raise ValueError(f"the seed is undetermined: {op.output.name} ({op.kind}) between {left} and {right} "
+                             "sums internally over lengths no primitive rule declares")
         if of(op).applies_matrix:
             forward, backward = _fans(op)
         else:
@@ -214,7 +253,7 @@ def path_reductions(graph: Graph, left: str, right: str) -> dict[str, Mono]:
 
 
 def reduction_seed(graph: Graph, left: str, right: str) -> Scale:
-    """Exponent of the largest seed a reordered reduction puts on what a `product_pair` computes:
+    """Exponent of the largest seed a reordered reduction puts on what a `pair_path` computes:
     `reordered_sum_seed` ~ K^(1/2) u over both parameter ops' `reductions` and the `path_reductions` between them,
     u fixed in every scaling axis. Each seeds the copies' difference, so the dominant one is their max."""
     lengths = [*reductions(graph, left).values(), *reductions(graph, right).values(),
@@ -223,12 +262,13 @@ def reduction_seed(graph: Graph, left: str, right: str) -> Scale:
 
 
 def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
-    """(left, right, copy axis) for each `product_pair` sitting at a symmetric state only rounding leaves: its shared
+    """(left, right, copy axis) for each `pair_path` sitting at a symmetric saddle only rounding leaves: its shared
     tensor carries a computed copy axis (`copies.computed`, bitwise copies only in exact arithmetic) that indexes both
     factors, the right one starting equal along it (zero init in the derivation, ``derive_for(init=...)`` included, or
-    a constant parameter; distinct slices split the copies at first order, no seed needed). A zero-initialised pair
-    has no derivation (`onset.DegenerateInit`): its zeros are products with an exact zero, which no rounding seeds
-    (`zero_gradient_fixed_point`)."""
+    a constant parameter; distinct slices split the copies at first order, no seed needed) and contracting it (so the
+    copies' zero-sum mode leaves its output unmoved at first order), and no other trainable parameter carrying it (a
+    third factor of the mode). A zero-initialised pair has no derivation (`onset.DegenerateInit`): its zeros are
+    products with an exact zero, which no rounding seeds (`zero_gradient_fixed_point`)."""
     graph = d.graph
     copied = computed(graph)
     found = []
@@ -240,9 +280,14 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
                 continue
             equal = d.params[last.param.name].sigma is None or of(last).constant_param
             axes = {dim.name for dim in first.param.shape} & {dim.name for dim in last.param.shape}
+            axes -= {dim.name for dim in last.output.dims}
             for axis in sorted(copied.get(first.output.name, frozenset()) & axes if equal else ()):
+                carriers = {name for name, p in graph.params.items()
+                            if p.trainable and name in d.params and axis in {dim.name for dim in p.shape}}
+                if carriers != {first.param.name, last.param.name}:
+                    continue
                 try:
-                    product_pair(graph, first.param.name, last.param.name)
+                    pair_path(graph, first.param.name, last.param.name)
                 except ValueError:
                     continue
                 found.append((first.param.name, last.param.name, axis))
@@ -252,19 +297,22 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
 @dataclass(frozen=True)
 class EscapeScaling:
     """Escape time t = ln(c / s) / lambda, lambda the heavy-ball growth (`momentum_log_growth`) of a pair with
-    coupling x ~ x0 n^coupling, 1 - beta1 ~ (1 - beta0) n^momentum and decoupled decay lr wd ~ d0 n^decay (None:
-    none), seeded at s ~ s0 n^seed. lambda = Theta(x / max(sqrt x, 1 - beta1, lr wd)) (`growth`) while
-    x - (1 - beta1) lr wd = Theta(x), which the base point's escape (x0 > (1 - beta0) d0, `PRODUCT_PAIR`) and
-    (1 - beta1) lr wd growing no faster than x along any ray give. Not a power law: 1 / lambda carries n^power;
-    ln(c / s) = ln(c / s0) - sum_a seed_a ln n_a carries scale only through a log, which is all of t's scaling where
+    coupling x ~ x0 n^coupling (the unstable eigenvalue of its mode Hessian, Theta of the cross block where the
+    path's curvature block y ~ n^curvature is at most it, `coupling`; None: no curvature block), 1 - beta1 ~
+    (1 - beta0) n^momentum and decoupled decay lr wd ~ d0 n^decay (None: none), seeded at s ~ s0 n^seed.
+    lambda = Theta(x / max(sqrt x, 1 - beta1, lr wd)) (`growth`) while x - (1 - beta1) lr wd = Theta(x), which the
+    base point's escape (x0 > (1 - beta0) d0, `PAIR_SADDLE`: x0 carries the curvature's sign, so a positive one can
+    stop it) and (1 - beta1) lr wd growing no faster than x along any ray give. Not a power law: 1 / lambda carries
+    n^power; ln(c / s) = ln(c / s0) - sum_a seed_a ln n_a carries scale only through a log, which is all of t's scaling where
     lambda = Theta(1)."""
     coupling: Mono
     seed: Scale
     momentum: Mono = ONE
     decay: Mono | None = None
-    stated: tuple[Stated, ...] = (PRODUCT_PAIR, ROUNDING_POSITION)
+    curvature: Mono | None = None
 
     def __post_init__(self):
+        _dominated(self.coupling, self.curvature)
         for what, exponent, why in (("coupling", self.coupling, "the step map itself is unstable"),
                                     ("1 - beta1", self.momentum, "beta1 leaves [0, 1)"),
                                     ("lr wd", self.decay or ONE, "the decay leaves [0, 1)")):
@@ -274,6 +322,10 @@ class EscapeScaling:
         if self.decay is not None and not (self.momentum + self.decay).le(self.coupling):
             raise ValueError(f"(1 - beta1) lr wd ~ {self.momentum + self.decay} outgrows the coupling x ~ "
                              f"{self.coupling} along some ray: the decay stops the escape there")
+
+    @property
+    def stated(self) -> tuple[Stated, ...]:
+        return (PAIR_SADDLE, ROUNDING_POSITION) + ((PATH_CURVATURE,) if self.curvature is not None else ())
 
     @property
     def growth(self) -> Scale:
@@ -300,10 +352,10 @@ class EscapeScaling:
 
 def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mapping[str, Rule] | None = None, *,
                    decayed: bool = True) -> EscapeScaling:
-    """The pair's `EscapeScaling` from its `coupling`, `reduction_seed`, and both factors' 1 - beta1 and per-step
+    """The pair's `EscapeScaling` from its `blocks`, `reduction_seed`, and both factors' 1 - beta1 and per-step
     decay lr wd read off ``rules`` (`parameterize`'s; None: ``parameterize(d, optimizer)``). ``decayed``: False when
-    the base weight decay is 0. Undetermined (ValueError) where the two factors' exponents differ: the Jacobian's
-    diagonal is then not one scalar."""
+    the base weight decay is 0. Undetermined (ValueError) where the two factors' exponents differ: heavy ball and
+    decay then act on the mode's factors differently, not as one scalar per eigenmode."""
     rules = parameterize(d, optimizer) if rules is None else rules
     momentum, decay = set(), set()
     for name in (left, right):
@@ -316,5 +368,5 @@ def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mappi
             decay.add(_mono(rule.lr, f"{name}'s lr") + _mono(rule.weight_decay, f"{name}'s weight decay"))
     if len(momentum) > 1 or len(decay) > 1:
         raise ValueError(f"lambda is undetermined: {left} and {right} have different 1 - beta1 or lr wd exponents")
-    return EscapeScaling(coupling(d, optimizer, left, right, rules), reduction_seed(d.graph, left, right),
-                         *momentum, *(decay or {None}))
+    cross, curvature = blocks(d, optimizer, left, right, rules)
+    return EscapeScaling(cross, reduction_seed(d.graph, left, right), *momentum, *(decay or {None}), curvature)
