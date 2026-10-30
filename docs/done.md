@@ -1,4 +1,9 @@
 # Done
+- **Rectangular-class Z-dot (2026-10-30, task 33).** `Blocks/RectZdot`: the block Z-dot coefficient is the class-filtered
+  Gaussian projection coefficient, the class-normalised Gram-Schmidt recursion, rho-weighted Bessel, gain and GIA,
+  three nondegenerate witnesses; dimension-class programs of any sizes transfer to block programs (inexact ratios;
+  real ratios for bounded nonlinearities). `propagation_zdot` states the rectangular result and supplies
+  `propagation_gain`'s coherent term.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
