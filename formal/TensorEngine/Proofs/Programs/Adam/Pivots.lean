@@ -429,7 +429,7 @@ theorem pivot_bI_star {c : Cfg} (hc : Reg c) {T : ℕ} (hη : c.η ≠ 0) (hinj 
     ∀ t < T, cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T))
       (bI t) (GenX.thetaStarG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T))
         (idealPsi c (Fstar c T) (Gstar c T)) (K T) (bI t))) (bI t) (bI t) ≠ 0 :=
-  have hO := outerPL_star hc.regA (NonSmooth.lipWF_fnE hc.dact).wf (fun _ => rfl) T
+  have hO := outerPL_star hc.regA (lipWF_fnE hc.dact).wf (fun _ => rfl) T
   fun t ht => pivot_bI hc hO.1 hO.2 hη hinj hdact hdact2 hdl hβ0 hβ1 t ht
 
 end TensorEngine.Programs.AdamMlp

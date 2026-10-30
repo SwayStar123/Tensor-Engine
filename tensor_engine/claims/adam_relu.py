@@ -67,40 +67,32 @@ ADAM_RELU_OUTER_PAIR = Claim(
 """,
 )
 
-_ND = (f"{GX}.NonDegenerateG (Programs.AdamMlp.aMat T) Programs.AdamMlp.aTr (fun _ => 1) "
-       f"(Programs.AdamMlp.idealPhi {_c()} (Programs.AdamMlp.Fstar {_c()} T) (Programs.AdamMlp.Gstar {_c()} T)) "
-       f"(Programs.AdamMlp.idealPsi {_c()} (Programs.AdamMlp.Fstar {_c()} T) (Programs.AdamMlp.Gstar {_c()} T)) "
-       f"(Programs.AdamMlp.K T)")
-
 _ULT = (f"(Programs.AdamMlp.uStar {_c()} T (Programs.AdamMlp.Fstar {_c()} T) (Programs.AdamMlp.Gstar {_c()} T) ξ)")
 _ZST = (f"(Programs.AdamMlp.zStar {_c()} T (Programs.AdamMlp.Fstar {_c()} T) (Programs.AdamMlp.Gstar {_c()} T) ξ)")
 
-ADAM_RELU_NONDEGENERATE = Claim(
-    name="adam_relu_nondegenerate",
-    used_by=("the h2 half of the no-atom hypothesis of `adam_mlp_pw_limit` for relu, and the slopes the no-atom "
-             "proof of h1* (`adam_relu_null_h1`) reads (the limit itself needs no pivot)"),
+ADAM_RELU_NULL_H2 = Claim(
+    name="adam_relu_null_h2",
+    used_by=("the h2 half of the no-atom hypothesis (`AdamMlp.KinkFree`) of `adam_mlp_pw_limit` for relu; its pivots "
+             "are the slopes the no-atom proof of h1* (`adam_relu_null_h1`) reads"),
     statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. Then for the "
-               "constructed pair (Fstar, Gstar) (`adam_relu_outer_pair`): (1) `NonDegenerateG` of the ideal "
-               "program: every limit pivot of every use of W that is used again (forward and transposed, at every "
-               "step t < T) is nonzero; (2) for every t ≤ T the limit pre-activation h2*_t = Z_(fI t) − η Fs_t(…) has "
-               "no atom at 0 (P(h2*_t = 0) = 0 under the limit law). Round 3's proof (act injective, act' never 0, "
-               "continuity of the residual) does not apply to relu; here each pivot is the L² norm of the "
-               "Gram-Schmidt residual (`NonSmooth.pivot_ne_pw`), nonzero because the residual is nonzero on a set "
-               "of positive Gaussian measure, by Fubini over the coordinate of the previous use "
-               "(`stdPi_pos_of_sections`): for the forward use at step t ≥ 1, along the coordinate of the transposed "
-               "use at step t − 1, on {h1_(t-1) > |η| B} (positive measure, `pos_h1_R`; B bounds Adam's update) "
-               "h1_t = h1_(t-1) − η adS(…, newest entry affine in the coordinate) stays positive and is a "
-               "continuous function of the coordinate that is not constant, since Adam's update separates a newest "
-               "gradient entry from its negative when 0 ≤ β₁ < 1 (`piv_adS_flip`); for the transposed use at step "
-               "t, the input ℓ'(f_t) v_t relu'(h2_t) jumps along the coordinate of the forward use (h2_t affine in "
-               "it with slope the forward pivot) on {v_t ≠ 0} ⊇ {ξ_1 > |η| B'}. (2) h2*_t is affine in that "
-               "coordinate with slope the forward pivot, the other terms reading earlier coordinates only "
-               "(`stdPi_zero_null_of_affine`)."),
+               "constructed pair (Fstar, Gstar) (`adam_relu_outer_pair`) and every t ≤ T the limit pre-activation "
+               "h2*_t = Z_(fI t) − η Fs_t(…) has no atom at 0 (P(h2*_t = 0) = 0 under the limit law). Proof: h2*_t is "
+               "affine in the coordinate of the forward use of W at step t with slope its limit pivot, the other terms "
+               "reading earlier coordinates only (`stdPi_zero_null_of_affine`); that pivot is nonzero "
+               "(`AdamRelu.relu_piv_all`): each pivot is the L² norm of the Gram-Schmidt residual "
+               "(`NonSmooth.pivot_ne_pw`), nonzero because the residual is nonzero on a set of positive Gaussian "
+               "measure, by Fubini over the coordinate of the previous use (`stdPi_pos_of_sections`): for the forward "
+               "use at step t ≥ 1, along the coordinate of the transposed use at step t − 1, on {h1_(t-1) > |η| B} "
+               "(positive measure, `pos_h1_R`; B bounds Adam's update) h1_t = h1_(t-1) − η adS(…, newest entry affine "
+               "in the coordinate) stays positive and is a continuous function of the coordinate that is not constant, "
+               "since Adam's update separates a newest gradient entry from its negative when 0 ≤ β₁ < 1 "
+               "(`piv_adS_flip`); for the transposed use at step t, the input ℓ'(f_t) v_t relu'(h2_t) jumps along the "
+               "coordinate of the forward use (h2_t affine in it with slope the forward pivot) on {v_t ≠ 0} ⊇ "
+               "{ξ_1 > |η| B'}."),
     terms=(),
     lean_identity=f"""
 ∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), {_HYP} →
-  {_ND} ∧
-  (∀ t ≤ T, Programs.stdPi (Programs.AdamMlp.K T) {{ξ | Programs.AdamMlp.h2 {_c()} {_ULT} {_ZST} t = 0}} = 0)
+  ∀ t ≤ T, Programs.stdPi (Programs.AdamMlp.K T) {{ξ | Programs.AdamMlp.h2 {_c()} {_ULT} {_ZST} t = 0}} = 0
 """,
 )
 
@@ -130,24 +122,8 @@ _CONCL_TEXT = ("Conclusions: (1) for every t ≤ T the executed output f_t = net
                "Gaussian arrays (`AdamMlp.init`); from iid N(0, 1) weights: `adam_relu_t_steps_network_law`. ε → 0 "
                "(pure sign) is excluded. ")
 
-_PROOF = ("Proof: the instance of the act-generic limit `adam_mlp_pw_limit` with act' = relu' = step(var 0) "
-          "(`AdamMlp.adam_pw_out_limit`, `AdamMlp.adam_pw_net_avg_limit`), whose no-atom hypothesis "
-          "`AdamMlp.KinkFree` for this expression is exactly P(h1*_r = 0) = 0 (r < T) and P(h2*_t = 0) = 0 (t ≤ T) "
-          "(`NonSmooth.noKink_step_var`). There the executed program and the FROZEN ideal program (its inputs read "
-          "the limit moments m*, `GenX.phiFrozen`; same limit rows, `GenX.thetaStar_frozen`) run on the same "
-          "matrices; by induction over the instructions every input difference is small in mean square "
-          "(`Stab.gvars_msClose'`, operator norm ≤ 8): row functions are Lipschitz compositions except for the two "
-          "kinds of steps, whose closeness is `GenX.RowsLLN.rowClose_heav` (ms(heav X − heav X') ≤ avg tent_δ(X') + "
-          "ms(X − X')/δ²: the tent average of the ideal rows converges to E tent_δ(limit) which is small for small δ "
-          "because the limit has no atom at 0); products of an unbounded factor with a step use the fourth moment of "
-          "the ideal factor; the output event is an average of a product of two unbounded factors "
-          "(`GenX.RowsLLN.avg_mul_close`); each outer average is close to the same average over the ideal rows "
-          "(mean squares only) which is close to its limit F_t / G_t of the row (`Outer.outer_lln`); the random "
-          "scalars ℓ'(f_t) converge to ℓ'(m*) (`AdamMlp.mStar_oI`); every ideal-side law of large numbers is the "
-          "piecewise master theorem for the frozen program, which is moment-free, so it needs NO pivot hypothesis "
-          "(`NonSmooth.frozen_rows_lln_pw`, from `NonSmooth.lln_frozen_expr`), only the no-atom condition `KinksOK` "
-          "at every kink (each kink is a step of h1*_r or h2*_r at the stage-a restriction of the top-stage limit "
-          "row, `AdamMlp.kinksBelow_top`).")
+_PROOF = ("Proof: the instance of `adam_mlp_pw_limit` with act' = relu' = step(var 0), whose no-atom hypothesis is "
+          "exactly P(h1*_r = 0) = 0 (r < T) and P(h2*_t = 0) = 0 (t ≤ T) (`AdamMlp.noKink_step_var`).")
 
 ADAM_RELU_T_STEPS_LIMIT = Claim(
     name="adam_relu_t_steps_limit",
@@ -161,7 +137,7 @@ ADAM_RELU_T_STEPS_LIMIT = Claim(
                "P(h1*_r = 0) = 0 under the limit law of the ideal program of the constructed pair (round 4 stated "
                "it as a hypothesis on the limit; round 5 proves it for every 0 ≤ β₁ < 1 under the other hypotheses "
                "(`adam_relu_null_h1`), so `adam_relu_t_steps_limit_momentum` is this theorem with the hypothesis "
-               "removed). The no-atom condition of h2* is proved (`adam_relu_nondegenerate`), the pair exists "
+               "removed). The no-atom condition of h2* is proved (`adam_relu_null_h2`), the pair exists "
                "(`adam_relu_outer_pair`). " + _CONCL_TEXT + _PROOF),
     terms=(),
     lean_identity=f"""
@@ -210,7 +186,7 @@ _H1NULL = (f"(∀ r ≤ T, Programs.stdPi (Programs.AdamMlp.K T) {{ξ | Programs
 ADAM_RELU_NULL_H1 = Claim(
     name="adam_relu_null_h1",
     used_by=("discharges the no-atom hypothesis of `adam_relu_t_steps_limit` (the h1 half of `KinksOK`) for every "
-             "0 ≤ β₁ < 1, i.e. Adam with momentum; with `adam_relu_nondegenerate` (h2 half, pivots) it makes "
+             "0 ≤ β₁ < 1, i.e. Adam with momentum; with `adam_relu_null_h2` (h2 half) it makes "
              "`adam_relu_t_steps_limit_momentum` hypothesis-free"),
     statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. Then for "
                "every r ≤ T the limit first-layer pre-activation h1*_r of the ideal program of the constructed pair "
@@ -223,7 +199,7 @@ ADAM_RELU_NULL_H1 = Claim(
                "h1_(s+1) = h1_0 = ξ_0. Hence {h1_(s+1) = 0} ⊆ {ξ_0 = 0} ∪ ⋃_(r ≤ s) {h1_r > 0, h1_r − η "
                "frzSum(g_(<r); d1_r) = 0}. (2) Along the Gaussian coordinate x = ξ_(bI r) of the transposed use at "
                "step r, h1_r and g_(<r) are constant and d1_r = α + L x with L the limit pivot of that use "
-               "(nonzero, `adam_relu_nondegenerate`), so each section is the zero set of x ↦ C − η "
+               "(nonzero, `AdamRelu.relu_piv_all`), so each section is the zero set of x ↦ C − η "
                "frzSum(g; α + L x). (3) That zero set is Lebesgue-null (`AdamRelu.frz_null`): the EMA moments of "
                "a frozen history are β₁^(k−r)(M + (1 − β₁)a) and β₂^(k−r)(V + (1 − β₂)a²), M, V moments of the "
                "earlier entries (`adS_frz`). If V > 0 every summand is real-analytic in a on all of ℝ (√ of a "
@@ -252,7 +228,7 @@ ADAM_RELU_T_STEPS_LIMIT_MOMENTUM = Claim(
              "a non-smooth activation, hyperparameter ranges only (and ℓ' Lipschitz, never 0)"),
     statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0 (the logistic loss); η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; "
                "ε > 0. No hypothesis on the limit: the no-atom condition of h1* is `adam_relu_null_h1`, that of h2* "
-               "is `adam_relu_nondegenerate`, the pair exists (`adam_relu_outer_pair`); "
+               "is `adam_relu_null_h2`, the pair exists (`adam_relu_outer_pair`); "
                "this is `adam_relu_t_steps_limit` with its no-atom hypothesis discharged (and contains "
                "`adam_relu_t_steps_limit_beta0` as β₁ = 0). " + _CONCL_TEXT + _PROOF),
     terms=(),
@@ -277,7 +253,7 @@ ADAM_RELU_LOGISTIC = Claim(
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (ADAM_RELU_OUTER_PAIR, ADAM_RELU_NONDEGENERATE, ADAM_RELU_T_STEPS_LIMIT,
+CLAIMS: tuple[Claim, ...] = (ADAM_RELU_OUTER_PAIR, ADAM_RELU_NULL_H2, ADAM_RELU_T_STEPS_LIMIT,
                              ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0, ADAM_RELU_NULL_H1,
                              ADAM_RELU_T_STEPS_LIMIT_MOMENTUM, ADAM_RELU_LOGISTIC)
 

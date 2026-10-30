@@ -1,15 +1,7 @@
-/- The LLN for the rows of a frozen program with piecewise nonlinearities, no pivot hypothesis: the piecewise form of
-   `GenX.frozen_rows_lln`, the second-row side of `GenX.RowsLLN` for the executed-vs-frozen closeness of a program
-   whose nonlinearities have unit steps (act' = relu').
-
-   A program (φ, ψ) is piecewise up to horizon K (`ProgPW`) when every φ_a, ψ_b is a well-formed piecewise expression
-   (`PW` with the zero measure) and, for a < K and b ≤ K, one whose kinks have no atom at the stage-a limit point read
-   off the top-stage limit row (`topPt`). Then the expressions realise (φ, ψ) exactly (`pwFun_eφ`) and satisfy
-   `KinksOK` (by `kink_lift`), so the frozen program obeys the piecewise master theorem with no pivot hypothesis
-   (`lln_frozen_expr`). For events Ev(row, moments) read at the limit moments, the frozen rows obey the LLN for every
-   row functional q that is piecewise at the top-stage limit point (`GenPWAt`): `frozen_rows_lln_pw`. Closeness passes
-   through a Lipschitz piecewise expression (act') of a close functional whose limit has no atom at its kinks
-   (`rowClose_expr`). -/
+/- The LLN for the rows of the frozen program of a program with piecewise nonlinearities (`ProgPW`: no kink atom at
+   the limit points), no pivot hypothesis (`frozen_rows_lln_pw`, the piecewise `GenX.frozen_rows_lln`), for row
+   functionals piecewise at the top-stage limit point (`GenPWAt`); closeness through a Lipschitz piecewise expression of
+   a close functional (`rowClose_expr`). -/
 import TensorEngine.Proofs.Programs.Degenerate.FrozenClose
 import TensorEngine.Proofs.Programs.NonSmooth.PW
 

@@ -119,10 +119,10 @@ def netsor_mlp_t_steps_network_law_identity : Prop :=
               (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) ξ)
           ∂(Programs.stdPi (Programs.GenX.outIdx T t))|}) Filter.atTop (nhds 0)
 
-/-- The conclusions of `adam_mlp_t_steps_limit` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`) and zero Adam moments (`AdamMlp.networkState`), trained on x0 = (1, 0) by t ≤ T executed μP Adam steps. Same hypothesis (`Reg c`; no pivot condition). Then the output converges in probability to E[v*_t act(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, act(h1_t), h2_t, v_t, δh2_t (`stateQ`) converges to its limit expectation. Non-vacuity: `adam_mlp_tanh_logistic` (tanh meets `Reg`).
+/-- The conclusions of `adam_mlp_t_steps_limit` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`) and zero Adam moments (`AdamMlp.networkState`), trained on x0 = (1, 0) by t ≤ T executed μP Adam steps. Same hypotheses (`RegA c`, act' bounded and Lipschitz; act need not be bounded; no pivot condition). Then the output converges in probability to E[v*_t act(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, act(h1_t), h2_t, v_t, δh2_t (`stateQ`) converges to its limit expectation. Non-vacuity: `adam_mlp_tanh_logistic` (tanh meets `Reg`, hence these).
     Used by: the limit of `adam_mlp_t_steps_limit` for the network's own iid-Gaussian initialization. -/
 def adam_mlp_t_steps_network_law_identity : Prop :=
-  ∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
+  ∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.RegA c → (∃ B, ∀ x, |c.dact x| ≤ B) → Programs.GenX.Lip c.dact →
     (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤ |Programs.GenX.netOut c.act (Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) t).W (Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) t).U
           (Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) t).v Programs.AdamMlp.x0

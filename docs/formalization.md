@@ -845,8 +845,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`training_adam_relu_limit_horizon`). `NonDeg` cannot be dropped for arbitrary θ (atom of mass 3/8,
   `training_noatom_sgd_sharp`; that a continuous loss produces it is Monte Carlo only)
 - [x] Round 4, Adam with relu on the n×n MLP (`claims/adam_relu.py`): consistent limit outer functions without
-  boundedness of act (`adam_relu_outer_pair`); `NonDegenerateG` of the ideal program and no atom of h2* at 0 for ℓ'
-  Lipschitz and never 0, η ≠ 0, 0 ≤ β1 < 1, 0 < β2 < 1, ε > 0 (`adam_relu_nondegenerate`); executed outputs and degree-1
+  boundedness of act (`adam_relu_outer_pair`); no atom of h2* at 0 (nonzero pivots) for ℓ'
+  Lipschitz and never 0, η ≠ 0, 0 ≤ β1 < 1, 0 < β2 < 1, ε > 0 (`adam_relu_null_h2`); executed outputs and degree-1
   averages converge assuming the limit P(h1*_r = 0) = 0 (`adam_relu_t_steps_limit`; proved satisfiable only for
   β1 = 0); β1 = 0 with that hypothesis proved (`adam_relu_t_steps_limit_beta0`), and with the logistic loss nothing
   beyond the hyperparameter ranges (`adam_relu_logistic_beta0`). New infrastructure: kink-aware closeness, since

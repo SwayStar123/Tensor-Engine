@@ -74,7 +74,7 @@ theorem null_h2 {t : ℕ} (ht : t ≤ T) (hp : pPiv c T Fs Gs (fI t)) :
   rw [e]
   refine stdPi_zero_null_of_affine j
     (meas_row H0 (a := K T) (q := fun u z => h2 c u z t)
-      (pw_h2 pw_rowV (E := 3 * t + 1) (fun e _ => H0.pw0Z e) (by omega)))
+      (pw_h2 pw_rowV (E := 3 * t + 1) (fun e _ => H0.pair.pw0Z e) (by omega)))
     fun ξ => ⟨GenX.pg (pTh c T Fs Gs (K T)) 0 (fI t) (fI t),
       h2 c (pRow c T Fs Gs (K T) ξ) (idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ) (pMom c T Fs Gs (K T))) t
         - GenX.pg (pTh c T Fs Gs (K T)) 0 (fI t) (fI t) * ξ j, hL, fun x => ?_⟩

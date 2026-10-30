@@ -212,8 +212,9 @@ ADAM_NET_AVG_DEGREE = Claim(
              "(fourth moments of the hidden pre-activation h2_t, cubic tests), and what they need beyond round 3's "
              "feature-change result ms(h1_t - h1_0), which is already a degree-1 average"),
     statement=(_DEFS + " The network, trained quantities and hypotheses of `adam_mlp_t_steps_limit` (μP Adam, T steps "
-               "of the shipped update; Reg c: act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, ε > 0; no pivot "
-               "condition). Let sel "
+               "of the shipped update; Reg c: act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, ε > 0, the hypothesis "
+               "under which the limit rows are pseudo-Lipschitz (`plx_uStar`), which the degree transfer reads; no "
+               "pivot condition). Let sel "
                "select D of the trained quantities q in {h1_t, act(h1_t), h2_t, v_t, δh2_t : t ≤ T} (`netQ` of the "
                "executed network after t steps; `trainQ` at the limit rows (`uStar`, `zStar`)). (1) For every p, ALL "
                "degree-p averages (1/n) sum_i f(q_sel(i)) of the executed network converge in probability to E f(q_sel "

@@ -1,9 +1,9 @@
 /- The infinite-width limit of T executed μP Adam steps of the relu MLP: assembly.
 
    For the relu configuration `rcfg dl η β₁ β₂ ε` (act = relu, act' = 1[· > 0] = step(var 0), ℓ' = dl), the
-   constructed pair of limit outer functions (`Fstar`, `Gstar`) is Lipschitz and consistent (`relu_pair`); the ideal
-   program's limit pivots are all nonzero (`relu_nondegenerate`, ℓ' never 0, η ≠ 0, 0 ≤ β₁ < 1), so the limit
-   pre-activations h2*_t have no atom at 0 (`relu_null_h2`); h1*_s have none either when β₁ = 0
+   constructed pair of limit outer functions (`Fstar`, `Gstar`) is Lipschitz and consistent (`relu_pair`); the limit
+   pivots of W are nonzero (`relu_piv_all`, ℓ' never 0, η ≠ 0, 0 ≤ β₁ < 1), so the limit pre-activations h2*_t have
+   no atom at 0 (`relu_null_h2`); h1*_s have none either when β₁ = 0
    (`relu_null_h1_beta0`), and for β₁ > 0 this is a hypothesis of `relu_adam_limit` here (discharged for every
    0 ≤ β₁ < 1 in `Momentum.lean`, `relu_adam_limit_momentum`); then the executed outputs and trained averages converge
    (`relu_adam_limit`, `relu_adam_limit_beta0`: the act-generic limit `AdamMlp.adam_pw_out_limit` with
@@ -65,13 +65,6 @@ variable (hdl : GenX.Lip dl) (hne : ∀ f, dl f ≠ 0) (hη : η ≠ 0) (hβ0 : 
   (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (T : ℕ)
 
 include hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε
-
-/-- **Every limit pivot of the relu Adam program is nonzero** (`NonDegenerateG`). -/
-theorem relu_nondegenerate :
-    GenX.NonDegenerateG (aMat T) aTr (fun _ => 1)
-      (idealPhi (rcfg dl η β₁ β₂ ε) (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T))
-      (idealPsi (rcfg dl η β₁ β₂ ε) (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T)) (K T) :=
-  relu_nonDegenerate (relu_H0 hdl hβ₂ hβ₂' hε T) (c := rcfg dl η β₁ β₂ ε) hη hβ0 hβ1 hne
 
 /-- **No atom at 0 for the limit pre-activation h2*_t** (t ≤ T). -/
 theorem relu_null_h2 {t : ℕ} (ht : t ≤ T) :

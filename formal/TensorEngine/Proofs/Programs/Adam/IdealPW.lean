@@ -10,8 +10,6 @@ import TensorEngine.Proofs.Programs.Adam.RowPW
 
 open MeasureTheory
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamMlp
@@ -71,13 +69,16 @@ lemma kinksBelow_top (hk : KinkFree c T e Fs Gs) {a : ℕ} (ha : a ≤ K T) :
 variable (H : PwHyp c T e Fs Gs)
 include H
 
+/-- The Lipschitz pair of the hypotheses. -/
+lemma PwHyp.pair : PairHyp c e Fs Gs := ⟨H.hc, H.he.wf, H.hde, H.hF, H.hG⟩
+
 /-- The events below a are piecewise at the stage-a limit point. -/
 lemma pw_zV {a : ℕ} (ha : a ≤ K T) : ∀ e' < a, PW (stdPi (K T)) (ptT c T Fs Gs a ha) fun v => zV c Fs Gs v e' :=
   fun e' he' => pw_idealZ H.hc H.he.wf H.hde H.hF H.hG pw_momV (kinksBelow_top H.hk ha) e' he'.le
 
 /-- **The frozen ideal program is piecewise up to the horizon.** -/
 theorem PwHyp.prog : ProgPW (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) where
-  toProgWF := progWF H.hc H.he.wf H.hde H.hF H.hG
+  toProgWF := H.pair.prog
   phi a ha := by
     rw [atV_idealPhi]
     exact pw_phiRow H.hc H.he.wf H.hde pw_rowV (pw_zV H ha.le) a (by omega) (kinksBelow_top H.hk ha.le)
@@ -127,25 +128,25 @@ lemma genPW_d1 {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => d1 c u z t 
 lemma genPW_rowF {t : ℕ} (ht : t ≤ T) (d : Fin (t + t + 1)) : GenPW c T Fs Gs fun u z => rowF c t u z d := by
   unfold rowF
   by_cases h1 : (d : ℕ) < t
-  · simp only [if_pos h1]
+  · simp only [ite_eq_left h1]
     exact genPW_dd H (by omega)
-  simp only [if_neg h1]
+  simp only [ite_eq_right h1]
   by_cases h2 : (d : ℕ) < t + t
-  · simp only [if_pos h2]
+  · simp only [ite_eq_left h2]
     exact genPW_x1 H (by omega)
-  simp only [if_neg h2]
+  simp only [ite_eq_right h2]
   exact genPW_x1 H ht
 
 lemma genPW_rowG {t : ℕ} (ht : t ≤ T) (d : Fin (t + t + 1)) : GenPW c T Fs Gs fun u z => rowG c t u z d := by
   unfold rowG
   by_cases h1 : (d : ℕ) < t
-  · simp only [if_pos h1]
+  · simp only [ite_eq_left h1]
     exact genPW_dd H (by omega)
-  simp only [if_neg h1]
+  simp only [ite_eq_right h1]
   by_cases h2 : (d : ℕ) < t + t
-  · simp only [if_pos h2]
+  · simp only [ite_eq_left h2]
     exact genPW_x1 H (by omega)
-  simp only [if_neg h2]
+  simp only [ite_eq_right h2]
   exact genPW_dd H ht
 
 /-- The stored limit output is the stated limit output E[v*_t act(h2*_t)]. -/

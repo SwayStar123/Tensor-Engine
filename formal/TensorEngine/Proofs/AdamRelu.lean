@@ -13,10 +13,9 @@ namespace TensorEngine
 theorem adam_relu_outer_pair_identity_holds : adam_relu_outer_pair_identity :=
   fun _ _ _ _ _ _ hdl hβ₂ hβ₂' hε => Programs.AdamRelu.relu_pair hdl hβ₂ hβ₂' hε _
 
-theorem adam_relu_nondegenerate_identity_holds : adam_relu_nondegenerate_identity :=
-  fun _ _ _ _ _ T hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε =>
-    ⟨Programs.AdamRelu.relu_nondegenerate hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T,
-      fun _ ht => Programs.AdamRelu.relu_null_h2 hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T ht⟩
+theorem adam_relu_null_h2_identity_holds : adam_relu_null_h2_identity :=
+  fun _ _ _ _ _ T hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε _ ht =>
+    Programs.AdamRelu.relu_null_h2 hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T ht
 
 theorem adam_relu_t_steps_limit_identity_holds : adam_relu_t_steps_limit_identity :=
   fun _ _ _ _ _ T hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε hN1 =>

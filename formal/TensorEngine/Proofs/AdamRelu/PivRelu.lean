@@ -1,4 +1,4 @@
-/- Nondegeneracy of the relu Adam program: every limit pivot that `NonDegenerateG` asks for is nonzero.
+/- Nonzero limit pivots of the relu Adam program (every use of W that is used again), the slopes of the no-atom proofs.
 
    The tanh proof (`Programs/Adam/Pivots.lean`) used `GenX.pivot_ne_of_dep` (continuity of the residual: act
    injective, act' never 0, bounded), which relu violates. As for relu with SGD (`NonSmooth/TrainPiv.lean`) the
@@ -295,7 +295,7 @@ theorem piv_bwd_relu (hdl : ∀ f, c.dl f ≠ 0) {t u : ℕ} (hu : u = bI t) (ht
     rw [e]
     exact vol_heav_ne (mul_ne_zero (hdl _) hv0) hL
 
-/-- **Every pivot `NonDegenerateG` needs is nonzero** (forward and transposed use of W at every step t < T). -/
+/-- **Every pivot of W used again is nonzero** (forward and transposed use at every step t < T). -/
 theorem relu_piv_all (hdl : ∀ f, c.dl f ≠ 0) : ∀ t < T, pPiv c T Fs Gs (fI t) ∧ pPiv c T Fs Gs (bI t) := by
   intro t
   induction t using Nat.strong_induction_on with
@@ -307,43 +307,6 @@ theorem relu_piv_all (hdl : ∀ f, c.dl f ≠ 0) : ∀ t < T, pPiv c T Fs Gs (fI
 /-- The last forward use of W (step T, not used again) also has a nonzero pivot. -/
 theorem relu_piv_last (hdl : ∀ f, c.dl f ≠ 0) : pPiv c T Fs Gs (fI T) :=
   piv_fwd_relu H0 hη hβ0 hβ1 (u := fI T) rfl le_rfl fun m hm => relu_piv_all H0 hη hβ0 hβ1 hdl m hm
-
-/-- **`NonDegenerateG` of the relu Adam program.** -/
-theorem relu_nonDegenerate (hdl : ∀ f, c.dl f ≠ 0) :
-    GenX.NonDegenerateG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) := by
-  have hpiv := relu_piv_all (T := T) H0 hη hβ0 hβ1 hdl
-  intro u j huj hj hm
-  have hu : u < K T := huj.trans hj
-  by_cases hWu : IsW u
-  · have hu2 : 2 ≤ u ∧ (u - 2) % 3 ≠ 1 := hWu
-    by_cases hf : (u - 2) % 3 = 0
-    · have hut : u = fI ((u - 2) / 3) := by unfold fI; omega
-      have htT : (u - 2) / 3 < T := by
-        by_contra hT
-        have hWj : ¬ IsW j := by
-          intro hWj
-          have hj2 : 2 ≤ j ∧ (j - 2) % 3 ≠ 1 := hWj
-          unfold K at hj
-          omega
-        have h1 := piv_aMat_ne_zero T hj hWj
-        have h2 : aMat T u = 0 := by unfold aMat; rw [if_pos hWu]
-        have h3 : (aMat T j : ℕ) = 0 := by rw [← hm, h2]; simp
-        omega
-      rw [hut]
-      exact (hpiv _ htT).1
-    · have hut : u = bI ((u - 2) / 3) := by unfold bI; omega
-      have htT : (u - 2) / 3 < T := by unfold bI K at *; omega
-      rw [hut]
-      exact (hpiv _ htT).2
-  · exfalso
-    have h1 := piv_aMat_ne_zero T hu hWu
-    by_cases hWj : IsW j
-    · have h2 : aMat T j = 0 := by unfold aMat; rw [if_pos hWj]
-      have h3 : (aMat T u : ℕ) = 0 := by rw [hm, h2]; simp
-      omega
-    · have h2 := piv_aMat_ne_zero T hj hWj
-      rw [hm] at h1
-      omega
 
 end Piv
 

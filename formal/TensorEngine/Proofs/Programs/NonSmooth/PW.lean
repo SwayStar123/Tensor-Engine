@@ -1,14 +1,6 @@
-/- Piecewise-expressible functions (`PW`): the semantic form of `PExpr` used to build the test functions and the
-   nonlinearities of the Adam programs with a non-smooth act'.
-
-   `PW μ pt f` says that f, a function of d real variables, is the evaluation of a well-formed piecewise
-   expression (`PExpr`: variables, pseudo-Lipschitz functions of finitely many expressions, unit steps) whose
-   kinks have no atom at 0 along the point map pt under μ (the hypothesis of the piecewise master theorem). It is
-   closed under pseudo-Lipschitz maps and under an expression e of one variable whose kinks have no atom along f
-   (`PW.expr`: act' = e applied to a pre-activation); with μ = 0 every step is allowed (well-formedness only).
-
-   act' is given as such an e. Closeness in mean square passes through it when every function node is Lipschitz
-   (`PExpr.LipWF`): `fnE act' (var 0)` for a Lipschitz act' (no step), `step (var 0)` for relu' (`noKink_step_var`). -/
+/- Piecewise-expressible functions (`PW μ pt f`: a well-formed `PExpr` evaluating to f whose kinks have no atom along
+   pt under μ; with μ = 0 well-formedness only), their calculus, act' = e applied to a piecewise function (`PW.expr`),
+   and Lipschitz expressions (`PExpr.LipWF`), through which mean-square closeness passes. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.NonSmooth.FrozenPW
 import TensorEngine.Proofs.Programs.NonSmooth.TrainEval
@@ -99,28 +91,5 @@ lemma PW.expr {e : PExpr 1} (he : e.WF) (hf : PW μ pt f) (hk : NoKinkAlong μ p
   rwa [show (fun ω j => (![ef] j).eval (pt ω)) = fun ω => ![f (pt ω)] from funext fun ω => hs (pt ω)]
 
 end Calc
-
-/-! ### act' as an expression -/
-
-section Act
-
-variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {u : Ω → Fin 1 → ℝ}
-
-lemma lipWF_fnE {g : ℝ → ℝ} (hg : Lip g) : (fnE g (.var 0 : PExpr 1)).LipWF := by
-  obtain ⟨L, hL0, hL⟩ := hg
-  refine ⟨⟨L, fun v v' => ?_⟩, fun i => by fin_cases i; trivial⟩
-  simp only [pow_zero, mul_one]
-  refine (hL _ _).trans ?_
-  gcongr
-  simpa [Real.norm_eq_abs] using norm_le_pi_norm (v - v') 0
-
-lemma noKink_fnE (g : ℝ → ℝ) : (fnE g (.var 0 : PExpr 1)).NoKinkAtom μ u := fun i => by
-  fin_cases i
-  trivial
-
-lemma noKink_step_var : (PExpr.step (.var 0 : PExpr 1)).NoKinkAtom μ u ↔ μ {ω | u ω 0 = 0} = 0 :=
-  ⟨fun h => h.2, fun h => ⟨trivial, h⟩⟩
-
-end Act
 
 end TensorEngine.Programs.GenX.NonSmooth

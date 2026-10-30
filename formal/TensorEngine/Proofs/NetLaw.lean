@@ -71,9 +71,9 @@ theorem netsor_relu_mlp_t_steps_network_law_identity_holds :
     hl.continuous.measurable η T t ((relu_t_steps_out hl hη hND).2.2.2 t ht)
 
 theorem adam_mlp_t_steps_network_law_identity_holds : adam_mlp_t_steps_network_law_identity := by
-  intro c T hc
-  exact ⟨fun t ht => Programs.AdamMlp.adam_out_limit_netLaw hc ht,
-    fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc sel hsel hf⟩
+  intro c T hc hb hd
+  exact ⟨fun t ht => Programs.AdamMlp.adam_out_limit_netLaw hc hb hd ht,
+    fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc hb hd sel hsel hf⟩
 
 theorem adam_net_avg_all_degrees_network_law_identity_holds : adam_net_avg_all_degrees_network_law_identity := by
   refine ⟨fun c T hc _D sel hsel hpiv p f L hf =>

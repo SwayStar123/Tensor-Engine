@@ -53,7 +53,7 @@ lemma netQ_eq {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) {t : ℕ} (ht : t ≤ T) 
 
 /-- A Lipschitz act' as an expression has no kink. -/
 lemma kinkFree_fnE (Fs Gs : OuterFns) : KinkFree c T (NonSmooth.fnE c.dact (.var 0)) Fs Gs :=
-  ⟨fun _ _ => NonSmooth.noKink_fnE _, fun _ _ => NonSmooth.noKink_fnE _⟩
+  ⟨fun _ _ => noKink_fnE _, fun _ _ => noKink_fnE _⟩
 
 /-- The hypotheses for the constructed pair. -/
 lemma pwHyp {e : NonSmooth.PExpr 1} (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
@@ -63,7 +63,7 @@ lemma pwHyp {e : NonSmooth.PExpr 1} (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x|
 
 /-- Under `Reg c` (act' Lipschitz: the step-free expression), the hypotheses for the constructed pair. -/
 lemma Reg.pwHyp (hc : Reg c) : PwHyp c T (NonSmooth.fnE c.dact (.var 0)) (Fstar c T) (Gstar c T) :=
-  AdamMlp.pwHyp hc.regA hc.dactB (NonSmooth.lipWF_fnE hc.dact) (fun _ => rfl) (kinkFree_fnE _ _)
+  AdamMlp.pwHyp hc.regA hc.dactB (lipWF_fnE hc.dact) (fun _ => rfl) (kinkFree_fnE _ _)
 
 section PW
 
@@ -152,7 +152,7 @@ theorem adam_out_limit {t : ℕ} (ht : t ≤ T) :
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
           ∂(stdPi (K T))) :=
-  adam_pw_out_limit hc hb (NonSmooth.lipWF_fnE hd) (fun _ => rfl) (kinkFree_fnE _ _) ht
+  adam_pw_out_limit hc hb (lipWF_fnE hd) (fun _ => rfl) (kinkFree_fnE _ _) ht
 
 /-- **A Lipschitz act'**: every degree-1 pseudo-Lipschitz average of the network's trained quantities converges. -/
 theorem adam_net_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T) {f : (Fin D → ℝ) → ℝ}
@@ -160,6 +160,25 @@ theorem adam_net_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ 
     ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) :=
-  adam_pw_net_avg_limit hc hb (NonSmooth.lipWF_fnE hd) (fun _ => rfl) (kinkFree_fnE _ _) sel hsel hf
+  adam_pw_net_avg_limit hc hb (lipWF_fnE hd) (fun _ => rfl) (kinkFree_fnE _ _) sel hsel hf
+
+omit hc hb hd
+
+/-- `adam_out_limit` under `Reg c`. -/
+theorem Reg.adam_out_limit (hc : Reg c) {t : ℕ} (ht : t ≤ T) :
+    ToConst (M := K T + 1) (fun n Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+        (run c (init c T Ws) t).v x0)
+      (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
+        * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
+          ∂(stdPi (K T))) :=
+  AdamMlp.adam_out_limit hc.regA hc.dactB hc.dact ht
+
+/-- `adam_net_avg_limit` under `Reg c`. -/
+theorem Reg.adam_net_avg_limit (hc : Reg c) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
+    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
+      (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
+        (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) :=
+  AdamMlp.adam_net_avg_limit hc.regA hc.dactB hc.dact sel hsel hf
 
 end TensorEngine.Programs.AdamMlp

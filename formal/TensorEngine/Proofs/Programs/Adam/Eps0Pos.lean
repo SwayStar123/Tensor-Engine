@@ -154,7 +154,7 @@ theorem absTanh_cvp : ∃ L0 : ℝ, 0 < L0 ∧ CvP (fun n => netLawD 2 n) (fun _
   obtain ⟨L, hL⟩ := pl_coord (k := 1) (g := fun x => |Real.tanh x|) (j := 0)
     (let ⟨L, hL0, hL⟩ := lip_tanh
      ⟨L, hL0, fun x y => (abs_abs_sub_abs_le_abs_sub _ _).trans (hL x y)⟩)
-  have h := adam_avg_limit_netLaw hc (T := 0) ![((2 : Fin 5), 0)] (fun d => by simp) hL
+  have h := adam_avg_limit_netLaw hc.regA hc.dactB hc.dact (T := 0) ![((2 : Fin 5), 0)] (fun d => by simp) hL
   have hact : ∃ a, (eps0Cfg 1 0 (1 / 2) 1).act a ≠ 0 :=
     ⟨1, fun h => one_ne_zero (Real.tanh_injective (h.trans Real.tanh_zero.symm))⟩
   have hp := absTanh_limit_pos hc hact
