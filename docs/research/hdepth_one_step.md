@@ -1673,35 +1673,25 @@ is q̂·k̂ alignment, inside item 2's bound (4 × .066 = .27, ~3× slack); this
 ## Attention blocks: transport measured (2026-10-29)
 
 `experiments.normalized_stream_attention` runs the transport probe on `deep_transformer(stream="normalized",
-branch_scale=L^-1/2)` through `GraphModel` / `EngineOptimizer`. Setup:
-- Adam, betas .9/.99, base ε `validate.BASE_EPS`; all parameters trained; cross-entropy on one sequence of T = 4
-  random tokens; float64.
-- d_model 32 / 64 with heads growing, head_dim 16, base shape d_model 32.
-- The derivation must report exactly its expected issues: in the derived corner, the softmax's L^-1/2 score read
-  (section "The L^-1/2 score read at α = ½ is real"); in the unit corner, none.
+branch_scale=L^-1/2)` through `GraphModel` / `EngineOptimizer`: Adam (betas .9/.99, base ε `validate.BASE_EPS`), all
+parameters trained, cross-entropy on one sequence of T = 4 random tokens, float64, d_model 32 / 64 (heads grow,
+head_dim 16, base d_model 32). The derivation must report exactly its expected issues: the softmax's L^-1/2 score read
+in the derived corner (section "The L^-1/2 score read at α = ½ is real"), none in the unit corner.
 
-Each residual (attention, then MLP) is one block, so there are 2L blocks. Each block's init step is
-c = factor × step parameter = ½ L^-½, read from the model: the step parameter is ½ at init on every channel, and the
-probe raises if it is not constant.
+Each residual (attention, then MLP) is one block: 2L blocks, each with init step c = factor × step parameter
+= ½ L^-½, read from the model (constant over channels at init; the probe raises otherwise). The stream is (T, d)
+normalised per token, a product of T spheres, so each block Jacobian (one batched JVP) is restricted by
+`I - blockdiag_t(u_t u_tᵀ)`; the MLP probe's flattened `_tangent` would keep T − 1 radial directions.
+`tests/test_normalized_stream_attention.py` checks the projection, the Jacobian against autograd, and `sup` on the
+shipped L = 2 maps against brute-force SVD.
 
-The stream is (T, d), normalised per token, so it lies on a product of T spheres. Each block Jacobian is restricted
-by the per-token projection `I - blockdiag_t(u_t u_tᵀ)`; the MLP probe's flattened `_tangent` would keep T − 1
-radial directions. The Jacobian is one batched JVP. Tests (`tests/test_normalized_stream_attention.py`) cover the
-projection, the Jacobian against autograd, and `sup` on the shipped L = 2 maps against brute-force SVD.
-
-Columns:
-- `sup`: the exact maximum over all intervals (Lanczos norm).
-- `suffix max`: max_l ||T_(2L<-l)||, a lower bound on `sup`. Per run, `sup` / `suffix max` is at most 1.14 at
-  lr .01, 1.28 at lr .1 and 1.21 in the unit corner.
-- Branch and pre-normalisation RMS: minima over blocks and tokens.
-
-Nulls use the MLP probe's `null_maps` on R^(T(d-1)): blocks ((1-c+cξ)I + cG)/√(1-2c+2c²), in residual order, each at
-its residual's init step.
-- `ginibre` uses the model's c = ½ L^-½.
-- `fixed_step` holds c at its L = 4 value (¼), as an α = 0 positive control. So the two nulls coincide at L = 4.
-- The model's c is a learned per-channel step, the null's a scalar. The null ignores token structure, so it is a
-  calibration scale, not a model of attention.
-- At L = 256 the nulls report suffix max.
+`sup` is the exact maximum over all intervals (Lanczos norm); `suffix max` = max_l ||T_(2L<-l)|| is a lower bound
+(per run `sup` / `suffix max` <= 1.14 at lr .01, 1.28 at lr .1, 1.21 in the unit corner). Branch and
+pre-normalisation RMS are minima over blocks and tokens. Nulls: the MLP probe's `null_maps` on R^(T(d-1)), blocks
+((1-c+cξ)I + cG)/√(1-2c+2c²) in residual order, at each residual's init step (`ginibre`, c = ½ L^-½) or held at its
+L = 4 value ¼ (`fixed_step`, the α = 0 positive control; the two coincide at L = 4). The null's c is a scalar where
+the model's is a learned per-channel step, and it ignores token structure: a calibration scale, not a model of
+attention. At L = 256 the nulls report suffix max.
 
 Seeds 0–2, mean ± sd. Derived corner, base lr .01:
 
@@ -1721,19 +1711,19 @@ Seeds 0–2, mean ± sd. Derived corner, base lr .01:
 grow with L at n = 64. At n = 32 it is too noisy to tell. Compare the MLP probe at n = 32, which ran 29–40% above its
 own null.
 
-**Slopes.** Log-log slopes in L for L >= 16 (`--summarise`). The SEs treat every (L, seed) row as independent.
-- Suffix max, init / step 1 / step 2:
+**Slopes.** Log-log slopes in L for L >= 16 (`--summarise <file> --min-depth 16`). The SEs treat every (L, seed) row
+as independent.
 
-  | n | suffix max | null ginibre | null fixed_step |
-  |--:|:--|--:|--:|
-  |32|+.014 ± .043 / +.002 ± .034 / +.013 ± .035|−.014 ± .022|+.27 ± .12|
-  |64|−.020 ± .031 / −.001 ± .026 / +.008 ± .032|−.011 ± .007|+.47 ± .08|
+| n | suffix max, init / step 1 / step 2 | null ginibre | null fixed_step |
+|--:|:--|--:|--:|
+|32|+.014 ± .043 / +.002 ± .034 / +.013 ± .035|−.014 ± .022|+.265 ± .115|
+|64|−.020 ± .031 / −.001 ± .026 / +.008 ± .032|−.011 ± .007|+.472 ± .080|
 
-- `sup` at n = 32 (L = 16..256): +.037 ± .042 / +.014 ± .035 / +.014 ± .035.
+`sup` has only L = 16 and 64 at n = 64 (and L = 256 only in a separate n = 32 run), so it gets no slope.
 
 Detection floor: the shipped SEs are .026–.043, so "flat" here means |slope| ≲ .05–.09 at 2 SE. Smaller power laws
 are not excluded. The positive control fires clearly at n = 64 (5.9 SE). At n = 32 it is weak: 2.3 SE, and flat from
-L = 64 to 256 (9.62 → 9.65, sd ~5). So the n = 32 data cannot detect growth over 64 → 256 either way.
+L = 64 to 256 (suffix max 8.69 → 9.65, sd 3.4 / 5.5). So the n = 32 data cannot detect growth over 64 → 256 either way.
 
 Two arms, each with 3 seeds (`sup` for L <= 64, suffix max at 256), step 1 / step 2:
 
@@ -1748,7 +1738,7 @@ Two arms, each with 3 seeds (`sup` for L <= 64, suffix max at 256), step 1 / ste
 |64|64|1.56 ± 0.18 / 2.38 ± 1.14|2.93 ± 0.11 / 2.61 ± 0.24|
 |64|256|1.45 ± 0.14 / 1.54 ± 0.20|2.95 ± 0.21 / 2.54 ± 0.02|
 
-Their suffix-max slopes for L >= 16 lie in [−.025, +.064], with SE .03–.10. The large sd at n = 64, L = 64, lr .1,
+Their suffix-max slopes for L >= 16 lie in [−.025, +.064], with SE .029–.099. The large sd at n = 64, L = 64, lr .1,
 step 2 is one seed rising to 3.69, above its init 3.14.
 
 **Conclusion (observations, three seeds, T = 4, two steps).** With attention, the transport supremum shows no growth

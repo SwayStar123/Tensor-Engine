@@ -37,10 +37,10 @@ COLUMNS = ("sup", "sup_length", "suffix_median", "suffix_max", "endpoint", "attn
            "mlp_pre")
 
 
-def build(width: int, depth: int, seed: int, base_lr: float, corner: str = "derived"):
-    """The shipped alpha = 1/2 normalised transformer at d_model ``width`` (heads grow with it), its Adam groups, one
-    sequence of T random tokens and random targets. ``corner``: the derived Q/K gains or unit gains (both derived by
-    the engine; hdepth_one_step.md, "The L^-1/2 score read at alpha = 1/2 is real")."""
+def derive(corner: str = "derived"):
+    """The alpha = 1/2 normalised transformer graph and its derivation at the derived Q/K gains or at unit gains (both
+    derived by the engine; hdepth_one_step.md, "The L^-1/2 score read at alpha = 1/2 is real"), which must report
+    exactly ``EXPECTED_ISSUES[corner]``."""
     if corner not in CORNERS:
         raise ValueError(f"unknown corner {corner!r}")
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
@@ -48,6 +48,13 @@ def build(width: int, depth: int, seed: int, base_lr: float, corner: str = "deri
     derivation = derive_for(graph, ADAM, init=unit or None)
     if derivation.issues != EXPECTED_ISSUES[corner]:
         raise RuntimeError("; ".join(derivation.issues) or "the expected issue is missing")
+    return graph, derivation
+
+
+def build(width: int, depth: int, seed: int, base_lr: float, corner: str = "derived"):
+    """``derive(corner)``'s model at d_model ``width`` (heads grow with it), its Adam groups, one sequence of T random
+    tokens and random targets."""
+    graph, derivation = derive(corner)
     shape = Shape(BASE, {"width": width / BASE["d_model"], "depth": float(depth)}, {"stream": 1})
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape).to(D)
@@ -215,10 +222,11 @@ def _read(path: str) -> list[dict]:
         return [dict(zip(header, map(float, line.split()), strict=True)) for line in handle]
 
 
-def summarise(paths: list[str]) -> None:
-    """Mean +- sd over seeds per cell, and log-log slopes in L (SE over every (L, seed) row) of each printed file."""
+def summarise(paths: list[str], min_depth: int = 0) -> None:
+    """Mean +- sd over seeds per cell, and log-log slopes in L (SE over every (L, seed) row) of each printed file,
+    on depths >= ``min_depth``."""
     for path in paths:
-        rows = _read(path)
+        rows = [row for row in _read(path) if row["depth"] >= min_depth]
         keys = [k for k in rows[0] if k not in {"depth", "seed"}]
         cells = [k for k in keys if k in {"width", "lr", "step"}]
         values = [k for k in keys if k not in cells]
@@ -251,9 +259,10 @@ def main():
                         help="all-interval sup only up to this L (O(L^2) norms); suffixes at every L")
     parser.add_argument("--nulls", action="store_true", help="the ginibre and fixed_step nulls instead")
     parser.add_argument("--summarise", nargs="+", metavar="FILE", help="tables and slopes of printed runs")
+    parser.add_argument("--min-depth", type=int, default=0, help="with --summarise: only depths >= this")
     args = parser.parse_args()
     if args.summarise:
-        summarise(args.summarise)
+        summarise(args.summarise, args.min_depth)
         return
     torch.set_num_threads(2)
     if args.nulls:

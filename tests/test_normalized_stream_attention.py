@@ -1,9 +1,12 @@
 import torch
 
 from experiments.normalized_stream_attention import (
+    CORNERS,
+    EXPECTED_ISSUES,
     block_jacobian,
     block_tangent_jacobians,
     build,
+    derive,
     interval_sup,
     residuals,
     segment,
@@ -93,6 +96,7 @@ def test_interval_sup_on_shipped_blocks():
     assert sup_length == length
 
 
-def test_both_corners_build_with_their_exact_issues():
-    for corner in ("derived", "unit"):
-        build(32, 2, 0, 0.01, corner)
+def test_both_corners_derive_with_their_exact_issues():
+    for corner in CORNERS:
+        _, derivation = derive(corner)
+        assert derivation.issues == EXPECTED_ISSUES[corner]
