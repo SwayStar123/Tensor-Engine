@@ -1,12 +1,13 @@
-"""Normalised-stream transport research steps behind the stated assumption `NORMALIZED_STREAM_TRANSPORT`
-(`docs/research/normalized_stream.md`): the perturbation expansion of a trained product of tangent maps, the
-summation by parts of the frame-rotation term, Doob over intervals (init-transport item 2) for independent products,
-and the moving frame (item 1) that supplies its hypotheses on an equivariant block model. Nothing in the engine reads
-them: they verify research steps toward the assumption, not a rule.
+"""Normalised-stream transport: research steps toward the stated engine assumption `NORMALIZED_STREAM_TRANSPORT`
+(`docs/research/normalized_stream.md`): Doob over intervals for independent products (init-transport item 2), the moving
+frame (item 1) that supplies its hypotheses on an abstract O(E)-equivariant block model, and a nontrivial instance of
+that model. They are not the assumption: none is tied to the shipped block (its equivariance is tested, not proved), and
+the endpoint moment bound uniform in L, stream eps > 0, every trained point and the RMS clauses remain open. Nothing in
+the engine reads them.
 
 Lean: statements generated into `formal/TensorEngine/Generated/StreamTransport.lean`; proofs in
 `formal/TensorEngine/Proofs/StreamTransport.lean` from
-`Proofs/StreamTransport/{Insertion,Doob,IndepProduct,MovingFrame,FrameLaw,BlockFrame}.lean`."""
+`Proofs/StreamTransport/{Seg,Doob,IndepProduct,MovingFrame,FrameLaw,BlockFrame,HouseholderBlock}.lean`."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
@@ -15,52 +16,20 @@ AREA = "StreamTransport"
 LEAN_IMPORTS = ("TensorEngine.Proofs.StreamTransport.BlockFrame",)
 LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = (
-    "StreamTransport.seg_add_eq_sum_powerset", "StreamTransport.norm_insertion_part_le",
-    "StreamTransport.norm_seg_add_le_exp", "StreamTransport.norm_seg_add_interval_le",
     "StreamTransport.lintegral_runMax_rpow_le", "StreamTransport.lintegral_sup_interval_rpow_le",
     "StreamTransport.lintegral_sup_interval_transport_le", "StreamTransport.iIndepFun_reframe",
-)
-
-STREAM_TRANSPORT_PERTURBATION = Claim(
-    name="stream_transport_perturbation",
-    used_by="research toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Perturbation reduction)",
-    statement=("In any normed ring, if every contiguous product of A_0, ..., A_(L-1), including the empty one, has "
-               "norm at most K, the ordered product of the A_j + E_j has norm at most K + sum_(r>=1) B_r, B_r the "
-               "norm of its r-insertion part, and at most K prod_j (1 + K ||E_j||). No hypothesis on the E_j."),
-    terms=(),
-    lean_identity="""
-∀ {R : Type} [NormedRing R] (A E : ℕ → R) (L : ℕ) (K : ℝ),
-  (∀ l k, l + k ≤ L → ‖StreamTransport.seg A l k‖ ≤ K) →
-  ‖StreamTransport.seg (A + E) 0 L‖ ≤
-      K + ∑ r ∈ Finset.range L,
-        ‖∑ S ∈ (Finset.range L).powersetCard (r + 1), StreamTransport.seg (StreamTransport.pick A E S) 0 L‖ ∧
-    ‖StreamTransport.seg (A + E) 0 L‖ ≤ K * ∏ j ∈ Finset.range L, (1 + K * ‖E j‖)
-""",
-)
-
-STREAM_TRANSPORT_ROTATION_SUMMATION = Claim(
-    name="stream_transport_rotation_summation",
-    used_by="research toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Perturbation reduction)",
-    statement=("In any ring, for L = n + 1 blocks with suffix products A_(>j), prefix products A_(<j) and "
-               "D_j = A_j - 1: sum_(j<L) A_(>j)(W_j - W_(j+1))A_(<j) = A_(>0) W_0 - W_L A_(<L-1) - "
-               "sum_(j<L-1) A_(>j+1)(D_(j+1) W_(j+1) - W_(j+1) D_j)A_(<j). Exact, for arbitrary A and W."),
-    terms=(),
-    lean_identity="""
-∀ {R : Type} [Ring R] (A W : ℕ → R) (n : ℕ),
-  ∑ j ∈ Finset.range (n + 1), StreamTransport.seg A (j + 1) (n - j) * (W j - W (j + 1)) * StreamTransport.seg A 0 j =
-    StreamTransport.seg A 1 n * W 0 - W (n + 1) * StreamTransport.seg A 0 n -
-      ∑ j ∈ Finset.range n, StreamTransport.seg A (j + 2) (n - 1 - j) *
-        ((A (j + 1) - 1) * W (j + 1) - W (j + 1) * (A j - 1)) * StreamTransport.seg A 0 j
-""",
+    "StreamTransport.householder_block_transport", "StreamTransport.householder_block_nondegenerate",
 )
 
 STREAM_TRANSPORT_DOOB_INTERVALS = Claim(
     name="stream_transport_doob_intervals",
-    used_by="research toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Init transport item 2)",
+    used_by="research step toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Init transport item 2)",
     statement=("For independent integrable random elements A_j of a second-countable Banach algebra with its Borel "
                "sigma-algebra, E A_j = lam 1, lam != 0, and g(l,m) = |lam|^-(m-l) ||A_(m-1)...A_l||: "
                "for every real p > 1, E sup_(l<=m<=L) g(l,m)^p <= (p/(p-1))^(2p) E g(0,L)^p (Doob over intervals). "
-               "On an equivariant block model, item 1 (stream_transport_moving_frame) supplies them."),
+               "On an equivariant block model, item 1 (stream_transport_moving_frame) supplies them. Remaining to "
+               "NORMALIZED_STREAM_TRANSPORT: the Jacobians at stream eps > 0 are adapted, not independent; the endpoint "
+               "moment bound uniform in L; the RMS clauses; every trained point."),
     terms=(),
     lean_identity="""
 ∀ {Ω R : Type} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] [NormedRing R] [NormedAlgebra ℝ R]
@@ -74,7 +43,7 @@ STREAM_TRANSPORT_DOOB_INTERVALS = Claim(
 
 STREAM_TRANSPORT_FRAME_CHANGE = Claim(
     name="stream_transport_frame_change",
-    used_by="research toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Init transport item 1)",
+    used_by="research step toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Init transport item 1)",
     statement=("For isometries Q_j : V -> E (Q_j^T Q_j = 1) and maps A_j taking the range of Q_j into that of "
                "Q_(j+1), the frame maps Ã_j = Q_(j+1)^T A_j Q_j satisfy ||Ã_(l+k-1)...Ã_l|| = "
                "||A_(l+k-1)...A_l Q_l|| for all l, k; if moreover A_j Q_j Q_j^T = A_j, then "
@@ -93,7 +62,7 @@ STREAM_TRANSPORT_FRAME_CHANGE = Claim(
 
 STREAM_TRANSPORT_SCALAR_MEAN = Claim(
     name="stream_transport_scalar_mean",
-    used_by="research toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Init transport item 1)",
+    used_by="research step toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Init transport item 1)",
     statement=("A random operator on a real inner-product space whose law is invariant under conjugation by the "
                "reflection through every line (orthogonal maps, so in particular by all of O(V)) has mean c 1 "
                "(Schur). No integrability hypothesis (a non-integrable one has mean 0)."),
@@ -109,7 +78,7 @@ STREAM_TRANSPORT_SCALAR_MEAN = Claim(
 
 STREAM_TRANSPORT_MOVING_FRAME = Claim(
     name="stream_transport_moving_frame",
-    used_by="research toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Init transport items 1 and 2)",
+    used_by="research step toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Init transport items 1 and 2)",
     statement=("Equivariant block model: weights W_j i.i.d. with an O(E)-invariant law; block map F, tangent map J "
                "(h ⊥ x implies F h w ⊥ J h w x) and frame rotation R (orthogonal, R h (F h w) h = F h w on the "
                "sphere ||h|| = ||r e||, r != 0, so F preserves that sphere: the shipped stream only at stream "
@@ -118,7 +87,11 @@ STREAM_TRANSPORT_MOVING_FRAME = Claim(
                "of V onto e^⊥; J(r e, W_0) integrable; measurable maps, second-countable Borel operator spaces. "
                "Then the frame maps Ã_j = Q_(j+1)^T A_j Q_j (A_j = J h_j W_j) have one mean lam 1, and if "
                "lam != 0, for every real p > 1, E sup_(l<=m<=L) (|lam|^-(m-l) ||A_(m-1)...A_l Q_l||)^p <= "
-               "(p/(p-1))^(2p) E (|lam|^-L ||A_(L-1)...A_0 Q_0||)^p."),
+               "(p/(p-1))^(2p) E (|lam|^-L ||A_(L-1)...A_0 Q_0||)^p. The hypotheses are jointly satisfiable by a "
+               "nontrivial block with Gaussian weights (householder_block_transport: F, R, J not the identity, "
+               "non-degenerate law; F linear in h; lam not shown nonzero); that block is not the shipped one. Remaining "
+               "to NORMALIZED_STREAM_TRANSPORT: the shipped block's O(E)-equivariance and sphere identity (tested, "
+               "not proved), fixed h_0, stream eps > 0, the endpoint moment bound uniform in L, every trained point."),
     terms=(),
     lean_identity="""
 ∀ {E V W Ω : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [CompleteSpace E] [NormedAddCommGroup V]
@@ -154,7 +127,7 @@ STREAM_TRANSPORT_MOVING_FRAME = Claim(
 """,
 )
 
-CLAIMS = (STREAM_TRANSPORT_PERTURBATION, STREAM_TRANSPORT_ROTATION_SUMMATION, STREAM_TRANSPORT_DOOB_INTERVALS,
-          STREAM_TRANSPORT_FRAME_CHANGE, STREAM_TRANSPORT_SCALAR_MEAN, STREAM_TRANSPORT_MOVING_FRAME)
+CLAIMS = (STREAM_TRANSPORT_DOOB_INTERVALS, STREAM_TRANSPORT_FRAME_CHANGE, STREAM_TRANSPORT_SCALAR_MEAN,
+          STREAM_TRANSPORT_MOVING_FRAME)
 
 __all__ = claim_exports(globals())

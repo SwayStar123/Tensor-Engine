@@ -3,7 +3,7 @@
    operators, or matrices with an operator norm and `borel`), with scalar mean `λ 1`, `λ ≠ 0`: the Jensen and
    independence steps that feed `lintegral_sup_interval_rpow_le`. -/
 import TensorEngine.Proofs.StreamTransport.Doob
-import TensorEngine.Proofs.StreamTransport.Insertion
+import TensorEngine.Proofs.StreamTransport.Seg
 import Mathlib.Probability.Independence.Integration
 import Mathlib.Probability.ConditionalExpectation
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.CondJensen
