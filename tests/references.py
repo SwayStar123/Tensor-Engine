@@ -379,13 +379,13 @@ ATTENTION_LOGIT_SCALE_HEADS = {"TP5": ONE, "DIT_MUP": ONE}
 # "same" records a value the paper sets equal to its reference's (AdamW's, or its main runs').
 # Adam-mini (`docs/papers/adam_mini.md`, §4.3, [M:1013], [E:13]): the same lr, betas and eps as AdamW.
 ADAM_MINI_OVER_ADAMW = {quantity: "same" for quantity in ("lr", "eps", "one_minus_beta1", "one_minus_beta2")}
-# AdaMuon (`docs/papers/adamuon.md`, §4): its step is RMS-aligned to Adam's so that Adam's lr is reused [0:5, 3:78],
-# and one lr is shared with the Adam that steps the remaining parameters [4:10]: the hidden lr against AdamW's hidden
-# lr and against the vectors' Adam lr.
-ADAMUON_LR = {"hidden_over_adamw_hidden": "same", "hidden_over_adam_vectors": "same"}
-# NorMuon (`docs/papers/normuon.md`, §4, [L:379, L:383]): Depth-muP's lr ~ 1/sqrt(depth) on models of width 128 depth,
-# with no width factor: the depth and width parts of the hidden lr.
-NORMUON_LR = {"hidden_depth": Mono.of(depth="-1/2"), "hidden_width": ONE}
+# AdaMuon (`docs/papers/adamuon.md`, §4.1 [4:10]): one lr for the matrices' optimizer and the Adam that steps the
+# remaining parameters: the hidden lr against the vectors' Adam lr. The TeX does not state AdamW's lr against its own
+# (`adamuon.md` 9b), so that is not a record.
+ADAMUON_LR = {"hidden_over_adam_vectors": "same"}
+# NorMuon (`docs/papers/normuon.md`, §4, [L:383]): the lr scaled inversely proportional to sqrt(depth) (Depth-muP): the
+# depth part of the hidden lr. The paper's width is 128 depth [L:379], so it states no width rule on its own.
+NORMUON_LR = {"hidden_depth": Mono.of(depth="-1/2")}
 # LAMB (`docs/papers/lamb.md`, §4.4-4.5): betas (0.9, 0.999) in all experiments [exp:6], untuned across batch at fixed
 # epochs. Batch exponents at fixed tokens. Its square-root lr rule is prose only (`lamb.md` 9b), so not a record.
 LAMB_BATCH = {"one_minus_beta1": ONE, "one_minus_beta2": ONE}
@@ -408,22 +408,19 @@ ADAFACTOR_BOX = {"one_minus_beta1": ONE, "one_minus_beta2_last_step": Mono.of(ba
                  "clip_threshold": ONE}
 
 KNOWN_DISAGREEMENTS.update({
-    ("ADAMUON_LR", "hidden_over_adamw_hidden"): (
+    ("ADAMUON_LR", "hidden_over_adam_vectors"): (
         "The engine's AdaMuon direction, Newton-Schulz of Sign(M) divided by its entrywise second moment, is flat and "
         "full rank with O(1) entries once M holds several terms (`SIGN_FULL_RANK`, `ENTRY_MOMENTS_SPREAD`): it acts on "
-        "a fan_in input as sqrt(fan_in), so its hidden lr is n^-1/2, where AdamW's aligned step acts as fan_in (n^-1). "
-        "The 0.2 RMS alignment matches the entries' size, not their action. Not settled: for one rank-one term per step "
-        "the lifted modes saturate at ~424 near n ~ 1e3 (`SIGN_FULL_RANK`), so asymptotically the step is rank-capped "
-        "and the flat rule holds only below that width; relu inputs deviate from it too (`SIGN_SHARED_INPUT`)."),
-    ("ADAMUON_LR", "hidden_over_adam_vectors"): (
-        "Same cause: the engine's vector (Adam) lr is width-free and its hidden AdaMuon lr is n^-1/2; one shared lr "
-        "fixes their ratio, which holds at one width only."),
-    ("NORMUON_LR", "hidden_width"): (
-        "The depth part agrees under Depth-muP's imposed L^-1/2 branches (the engine's own desideratum picks L^-1, "
-        "`_DEPTH_DESIDERATUM`). The paper grows width as 128 depth [L:379] and gives the lr no width factor; NorMuon's "
-        "step is pinned to Adam's RMS (0.2), and on the zoo's rank-one update it acts on its input like Adam's, so the "
-        "engine's hidden lr is n^-1 (L^-3/2 along the paper's ladder, not L^-1/2). Checked by the paper at two sizes "
-        "(depth 16, 28), not derived; we believe the engine."),
+        "a fan_in input as sqrt(fan_in), so its hidden lr is n^-1/2 against the width-free lr of the Adam on the vectors; "
+        "one shared lr fixes their ratio, which holds at one width only. The 0.2 RMS alignment matches the entries' "
+        "size, not their action. Not settled: for one rank-one term per step the lifted modes saturate at ~424 near "
+        "n ~ 1e3 (`SIGN_FULL_RANK`), so asymptotically the step is rank-capped and the flat rule holds only below that "
+        "width; relu inputs deviate from it too (`SIGN_SHARED_INPUT`)."),
+    ("NORMUON_LR", "hidden_depth"): (
+        "A differing assumption: the paper adopts Depth-muP (L^-1/2 branches), whose lr is L^-1/2; the engine's own "
+        "depth desideratum picks L^-1 branches (`_DEPTH_DESIDERATUM`), where the hidden lr has no depth factor. Given "
+        "the imposed L^-1/2 branches the engine's lr is the paper's (`test_normuon_lr_given_depth_mup_branches`). The "
+        "paper's width is 128 depth [L:379], so its rule is not separable by axis; it states no width rule."),
     ("ADEMAMIX_CLOCKS", "one_minus_beta3"): (
         "A differing assumption: the engine runs beta3 on the slow first-moment clock, 1 - beta3 = (1 - beta1) / "
         "memory ~ B/D (`ADEMAMIX_CLOCK`); the paper holds beta3 = 0.9999 while B/D varies. Its own fewer-iterations "
@@ -773,13 +770,11 @@ PAPER_CLAIM_EVIDENCE = {
         for quantity in ADAM_MINI_OVER_ADAMW
     },
     "ADAMUON_LR": {
-        "hidden_over_adamw_hidden": Quote(_ADAMUON, "0:5", "allowing direct reuse of existing learning rate schedules"),
         "hidden_over_adam_vectors": Quote(_ADAMUON, "4:10", "we set the learning rates of both optimizers to be the same"),
     },
-    # d is the depth ("based on model depth"), so the rule's width part is constant
+    # d is the depth ("based on model depth")
     "NORMUON_LR": {
-        field: Source(_NORMUON, "L:383", term=r"inversely proportional to $\sqrt{d}$", bind=(("d", axis),))
-        for field, axis in (("hidden_depth", "depth"), ("hidden_width", None))
+        "hidden_depth": Source(_NORMUON, "L:383", term=r"inversely proportional to $\sqrt{d}$", bind=(("d", "depth"),)),
     },
     # A beta held at one value: the sentence fixing it, its value read as a constant (1 - beta likewise).
     "LAMB_BATCH": {"one_minus_beta1": Source(_LAMB, "exp:6", term="$0.9$"),
