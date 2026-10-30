@@ -1,9 +1,10 @@
 # Done
 - **Task 34: module conformance on both release models (2026-10-30).** `module_conformance` measures every quantity
-  of the release Llama and DeepSeek (P0.10.2 below): fused-op internals on a checked reference path, stacks from 2 blocks,
-  every top-k selection (keymask and route, `torch_ops.select`) held through the step, `Check.se` per slope, and
+  of the release Llama and DeepSeek (P0.10.2 below): fused-op internals on a checked reference path, every axis with its stacks at
+  ≥ 2 blocks, every top-k selection (keymask, route: `torch_ops.select`) held through the step in both executors,
+  `Check.se` per slope, and
   `gradient_scale` reading the shipped scales (it re-solved a new parameterization, `Infeasible` on DeepSeek). Gate 1a.1
-  applies to both models again: Llama passes; DeepSeek fails on mHC items (findings 2026-10-30).
+  applies to both models again: Llama passes; DeepSeek's misses are attributed (findings 2026-10-30).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

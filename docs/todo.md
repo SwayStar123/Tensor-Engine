@@ -718,17 +718,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
     2. **Conformance on the user's module.** Done parts in `docs/done.md`; SDPA dropout's and `nn.MultiheadAttention`'s
        internals stay unobservable. Gate 1a.1 fails on DeepSeek (findings 2026-10-30). Open:
-       - the gate compares step-0 gradients with the training reading (144 misses pass under the init reading):
+       - the gate compares step-0 gradients with the training reading (152 misses pass under the init reading):
          whether 1a.1 should check gradients at the init reading is the user's decision;
        - mHC: copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0 while the measured one is second order
          in the copy deviations (≈ L^-2, n^-1.5); the init reading's stream-gradient independence fails for a stream read
          only through norms (its radial gradient is a depth sum of later write terms); declare RMSNorm's `SCALE`
          invariance so onset predicts the first block's zeros;
-       - measurement: float32 roundoff floors exact-arithmetic zeros (1e-15..1e-7) and is fitted as a slope: a
-         dtype-aware zero floor or a float64 measurement; 3 seeds do not resolve scalar gates (`Check.se` reports it;
-         ~24 seeds would: a protocol decision);
-       - router / `wkv_global` deltas (≈ -0.45 along width): the change propagated through W₀ is CLT-size where
-         provenance reports it built; measure Δx's share in W₀'s row space.
+       - `Route.delta` sums the k members' changes aligned (`_ROUTE_ALIGNED`); along granularity they add as √k
+         (`test_granularity_conformance` pins -0.47). Fix: aligned gain only for the members' shared (coherent) part,
+         √k for the rest, `max(w + coherent + k, w + whole + k/2)`; needs the SIGN / FLAT fluctuation terms routed to the
+         LOCAL channel and a built-part read of the route's values (check every LOCAL reader);
+       - provenance reads a contraction's propagated change W₀·Δx as built (n^0) where DeepSeek measures it CLT-size
+         (Δx's share in W₀'s row space ≈ random): a bound reported as attained (not what fails those checks);
+       - 3 seeds do not resolve scalar gates (`Check.se` reports it; ~24 seeds would: a protocol decision);
+       - a quantity zero in exact arithmetic in every measured block is fitted at float roundoff: no dtype-aware floor.
     3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
        `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
        ResNet and the diffusers UNet. Its rejections are the open items: width-dependent fixed tables (RoPE over a
