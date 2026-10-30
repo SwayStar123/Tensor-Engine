@@ -107,9 +107,6 @@ lemma plx_dA {t : ℕ} (ht : 5 * t + 4 < E) : Plx fun v => dA c (U v) (Zs v) t :
   exact (((plx_gm hc hU hZ t (by omega)).mul (plx_dx hU hZ (by omega))).mul hs).sub
     (((plx_aa hc hU hZ (by omega)).mul (hZ _ ht)).mul (plx_cube hs))
 
-lemma plx_gG {t : ℕ} (ht : 5 * t + 3 < E) : Plx fun v => gG c (U v) (Zs v) t :=
-  ((plx_dx hU hZ ht).mul (plx_aa hc hU hZ (by omega))).mul (plx_sc hc hZ (by omega))
-
 lemma plx_x1 {t : ℕ} (ht : 5 * t < E) : Plx fun v => x1 c (U v) (Zs v) t :=
   ((plx_gm hc hU hZ t ht.le).mul (plx_aa hc hU hZ ht.le)).mul (plx_sc hc hZ ht)
 
