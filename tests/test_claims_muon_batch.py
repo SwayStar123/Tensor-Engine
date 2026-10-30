@@ -27,7 +27,8 @@ import numpy as np
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims import MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS
+from tensor_engine.claims import (MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS,
+                                  NEWTON_SCHULZ_BAND)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .test_claims_muon_limit import _core_iter, _fns, _psd_sqrt
@@ -219,7 +220,8 @@ def test_claims_statements():
     hyps, concl = ident.split("μ ≠ -1 →")
     assert "tauB" not in hyps and "(∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB" in concl
     assert "Programs.GenX.Muon.nzExec ε0" in ident and "Programs.GenX.MuonBatch.nOut act" in ident
-    assert "NONSINGULAR" in MUON_BATCH_LIMIT.statement and "0.0028" in MUON_BATCH_LIMIT.statement
+    assert "NONSINGULAR" in MUON_BATCH_LIMIT.statement
+    assert f"≥ {NEWTON_SCHULZ_BAND.value('delta')} =" in MUON_BATCH_LIMIT.statement     # the band's own threshold
     # non-vacuity: every T and B >= 1 has a configuration with a nonsingular Gram matrix (the standard basis) and
     # tanh / logistic meet the activation hypotheses
     assert "∀ T B : ℕ, 0 < B → ∃ C" in MUON_BATCH_WITNESS.lean_identity
@@ -296,7 +298,7 @@ def test_muon_batch_limit_numeric():
         tau = float(np.trace(C.T @ P @ C @ Q))
         s_in = np.linalg.svd(_psd_sqrt(P) @ C @ _psd_sqrt(Q), compute_uv=False) / (math.sqrt(tau) + EPS0)
         s_out = np.linalg.svd(_psd_sqrt(P) @ R @ _psd_sqrt(Q), compute_uv=False)
-        above = s_in > 7 / 2500
+        above = s_in > float(NEWTON_SCHULZ_BAND.value("delta"))
         assert np.all((0.68 <= s_out[above]) & (s_out[above] <= 1.21)), (w, s_in, s_out)
     assert abs(targets[(T) * B] - targets[0]) > 0.02                       # the output moves along training
     widths, seeds = (128, 512, 1024), 4

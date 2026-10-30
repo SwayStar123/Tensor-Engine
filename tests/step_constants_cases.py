@@ -1216,7 +1216,7 @@ def test_l2_prediction_matches_torch_across_dimensions_and_epsilon(dimensions, e
 
 
 @pytest.mark.parametrize("source", ["shift", "relu", "layer"])
-def test_layer_norm_states_iid_zero_mean_coordinate_assumption(source):
+def test_layer_norm_states_its_centring_assumption(source):
     graph = Graph()
     d = graph.dim("d", width=1)
     x = graph.input("x", d)
@@ -1230,8 +1230,9 @@ def test_layer_norm_states_iid_zero_mean_coordinate_assumption(source):
     graph.loss(output)
     stated = PRIMITIVES["norm"].stated(output.producer)
     assumption = next(item for item in stated if item.name == "LayerNorm iid coordinates")
-    assert "zero-mean" in assumption.statement
-    assert "earlier LayerNorm" in assumption.statement
+    assert "sum_{i != j} E[x_i x_j] = 0" in assumption.statement      # what `centred_mean_square` needs
+    assert "a common mean" in assumption.statement and "earlier LayerNorm" in assumption.statement
+    assert assumption.consequence == ("centred_mean_square",)
 
 
 def test_constant_norm_gain_scales_learned_gain_gradient_law():

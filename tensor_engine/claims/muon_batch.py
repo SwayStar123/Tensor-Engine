@@ -20,6 +20,7 @@ parameterization in another gauge.
 from __future__ import annotations
 
 from .core import Claim, claim_exports
+from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "MuonBatch"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.MuonBatch.Dedup", "TensorEngine.Proofs.MuonBatch.RankCap",
@@ -172,7 +173,8 @@ MUON_BATCH_LIMIT = Claim(
                "is reused forward and transposed. Caveat on the engine's unit singular values "
                "(`calculus.Orthogonal`): the limit update A R_w Bᵀ/n has rank up to (w + 1) B with the Newton-Schulz "
                "image of the normalised singular values of the Nesterov input; the proved band [0.68, 1.21] after 5 "
-               "steps (`newton_schulz_band`) needs each normalised singular value ≥ 7/2500 = 0.0028; with more aligned "
+               "steps (`newton_schulz_band`) needs each normalised singular value ≥ "
+               f"{NEWTON_SCHULZ_BAND.value('delta')} = {float(NEWTON_SCHULZ_BAND.value('delta')):g}; with more aligned "
                "gradients, batches of nearly parallel inputs or longer horizons a direction can stay below the band "
                "(engine finding 2 of round 3). Not formalized: that the first d + 1 G-vars (the columns of U and v) "
                "have iid N(0, 1) entries; for the engine's Muon rules (rank-capped `Orthogonal(rank=...)`), that the "

@@ -268,8 +268,8 @@ theorem orthogonal_pairing_identity_holds : orthogonal_pairing_identity := by
     · rw [h0]; simp
     · rcases (hs k).lt_or_eq with hkpos | h0
       · have hcpos : 0 < c := lt_of_lt_of_le hkpos (hsc k)
-        have hδt : ((7 : ℝ) / 2500) ≤ s k / c := by rw [le_div_iff₀ hcpos]; linarith
-        have hband' := newton_schulz_band_identity_holds steps (s k / c) h5 hδt
+        have hδt : ((1 : ℝ) / 500) ≤ s k / c := by rw [le_div_iff₀ hcpos]; linarith
+        have hband' := newton_schulz_band_identity_holds.1 steps (s k / c) h5 hδt
           (div_le_one_of_le₀ (hsc k) hc0)
         rw [mul_comm]
         exact mul_le_mul_of_nonneg_left hband'.1 (hs k)
@@ -505,9 +505,9 @@ theorem sphere_step_no_pairing_identity_holds : sphere_step_no_pairing_identity 
     have hs0 : s 0 = 1 := by simp [hs]
     have hs1 : s 1 = 1 / 10 := by simp [hs]
     have hcpos : 0 < Real.sqrt (∑ k', s k' ^ 2) + eps := by linarith
-    have hb0 := newton_schulz_band_identity_holds steps (s 0 / (Real.sqrt (∑ k', s k' ^ 2) + eps)) h5
+    have hb0 := newton_schulz_band_identity_holds.1 steps (s 0 / (Real.sqrt (∑ k', s k' ^ 2) + eps)) h5
       (by rw [le_div_iff₀ hcpos, hs0]; linarith) (by rw [div_le_one hcpos, hs0]; linarith)
-    have hb1 := newton_schulz_band_identity_holds steps (s 1 / (Real.sqrt (∑ k', s k' ^ 2) + eps)) h5
+    have hb1 := newton_schulz_band_identity_holds.1 steps (s 1 / (Real.sqrt (∑ k', s k' ^ 2) + eps)) h5
       (by rw [le_div_iff₀ hcpos, hs1]; linarith) (by rw [div_le_one hcpos, hs1]; linarith)
     simp only [hO]
     generalize hD : (fun k => (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[steps]

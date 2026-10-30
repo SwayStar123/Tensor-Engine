@@ -15,6 +15,9 @@ from these claims (they validate the engine's Muon rules on a concrete network).
 from __future__ import annotations
 
 from .core import Claim, claim_exports  # noqa: F401
+from .updates import NEWTON_SCHULZ_BAND
+
+_DELTA = NEWTON_SCHULZ_BAND.value("delta")
 
 AREA = "MuonLimit"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Muon.Defs",)
@@ -148,7 +151,8 @@ MUON_MLP_T_STEPS_LIMIT = Claim(
                "forward and transposed. Caveat on the engine's unit singular values (`calculus.Orthogonal`): the "
                "limit update A R_w Bᵀ/n has rank w + 1 with the Newton-Schulz image of the normalised singular values "
                "of the Nesterov input; the proved band [0.68, 1.21] after 5 steps (`newton_schulz_band`) needs each "
-               "normalised singular value ≥ 7/2500 = 0.0028, and at step 1 of the test configuration the second one "
+               f"normalised singular value ≥ {_DELTA} = {float(_DELTA):g}, and at step 1 of the test configuration the "
+               "second one "
                "is only 0.0084 (lifted to 0.71); with more aligned gradients or longer horizons a direction can stay "
                "below the band. Not formalized: that the first column of the network's initial U (A1/√n) and v (C1/√n) "
                "(the program's arrays) have iid N(0, 1) entries (U's second column is 0)."),

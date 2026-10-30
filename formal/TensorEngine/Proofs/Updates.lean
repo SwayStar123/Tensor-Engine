@@ -303,17 +303,16 @@ namespace Updates
 end Updates
 
 theorem newton_schulz_band_identity_holds : newton_schulz_band_identity := by
-  intro k t hk hδ h1
+  unfold newton_schulz_band_identity
   have hP : (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5) = nsPoly := rfl
   rw [hP]
-  obtain ⟨hlo, hhi⟩ := nsPoly_iterate (t := t) (by linarith) (by linarith) k
-  refine ⟨le_trans ?_ hlo, by simpa using hhi⟩
-  have h243 : (243 : ℝ) ≤ 3 ^ k := by
-    calc (243 : ℝ) = 3 ^ 5 := by norm_num
-      _ ≤ 3 ^ k := pow_le_pow_right₀ (by norm_num) hk
-  apply le_min _ (by norm_num)
+  refine ⟨fun k t hk hδ h1 => ?_, fun k t h0 h1 => nsPoly_iterate_growth h0 h1 k⟩
+  obtain ⟨hlo, hhi⟩ := nsPoly_iterate_growth (t := t) (by linarith) (by linarith) k
+  refine ⟨le_trans ?_ hlo, hhi⟩
+  have hg : ((321 : ℝ) / 100) ^ 5 ≤ (321 / 100) ^ k := pow_le_pow_right₀ (by norm_num) hk
+  apply le_min _ le_rfl
   have ht : (0 : ℝ) ≤ t := by linarith
-  norm_num at hδ ⊢
-  nlinarith
+  calc (17 / 25 : ℝ) ≤ (321 / 100) ^ 5 * (1 / 500) := by norm_num
+    _ ≤ (321 / 100) ^ k * t := mul_le_mul hg hδ (by norm_num) (by positivity)
 
 end TensorEngine

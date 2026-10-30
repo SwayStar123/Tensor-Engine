@@ -1,5 +1,5 @@
-"""Sums of many terms: the mean-plus-noise identity and the equicorrelated (coherence) model behind every
-`rules.sum_gains`.
+"""Sums of many terms: the mean-plus-noise identity, the equicorrelated (coherence) model behind every
+`rules.sum_gains`, and its centring corollary (LayerNorm).
 
 Lean: statements generated into `formal/TensorEngine/Generated/Sums.lean`; proofs in
 `formal/TensorEngine/Proofs/Sums.lean` (which also holds the general second-moment lemmas for pairwise
@@ -84,7 +84,34 @@ EQUICORRELATED_SUM = Claim(
 """,
 )
 
-CLAIMS = (SUM_OF_MEAN_PLUS_NOISE, EQUICORRELATED_SUM)
+
+def _centred_mean_square(constants, ms, n):
+    return ms * (1 - float(constants["removed"]) / n)
+
+
+CENTRED_MEAN_SQUARE = Claim(
+    name="centred_mean_square",
+    used_by="primitives.norm (LayerNorm's centring correction: Norm.predict, Norm.first_step)",
+    statement=("Centring n coordinates removes 1/n of their expected mean square when their off-diagonal products "
+               "sum to zero: X_1..X_n in L^2 (any joint law) with sum_{i != j} E[X_i X_j] = 0 (e.g. pairwise "
+               "uncorrelated with zero means; neither zero means nor equal second moments are needed) have, "
+               "exactly, E[mean_i (X_i - mean_j X_j)^2] = (1 - removed/n) mean_i E[X_i^2], removed = 1: LayerNorm's "
+               "centred mean square (as `norm.normalised_rms` executes it) at the average second moment. The "
+               "corollary of `equicorrelated_sum` at c = 0 (E[(sum_j X_j)^2] = n v) and mean_i (X_i - m)^2 = "
+               "mean_i X_i^2 - m^2. Correlated coordinates break it (an already centred input loses nothing)."),
+    terms=(),
+    constants=(("removed", F(1)),),
+    evaluator=_centred_mean_square,
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (X : Fin n → Ω → ℝ),
+  (∀ j, MemLp (X j) 2) →
+  ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = 0 →
+  ∫ ω, (∑ i, (X i ω - (∑ j, X j ω) / n) ^ 2) / n
+    = (1 - {k_removed} / n) * ((∑ i, ∫ ω, (X i ω) ^ 2) / n)
+""",
+)
+
+CLAIMS = (SUM_OF_MEAN_PLUS_NOISE, EQUICORRELATED_SUM, CENTRED_MEAN_SQUARE)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check: the general
 # second-moment lemmas for pairwise uncorrelated terms (used by the Linear and Attention proofs) and the
