@@ -18,7 +18,6 @@ from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
-torch.fx.wrap("multiplier")
 
 
 class MarkerGPT(GPT):
