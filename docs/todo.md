@@ -141,7 +141,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,
-     batch (any inputs, cancelling classes included), NormAdam (ε_norm ≥ 0) and attention (every S, d, T, Lipschitz
+     batch (any inputs, cancelling classes included), NormAdam (ε_norm > 0; ε_norm = 0 for act bounded away from 0 on a half-line) and attention (every S, d, T, Lipschitz
      loss, row averages; `attention_adam_limit`, `attention_adam_avg_limit`);
    - Muon limits need no pivot or input condition either (frozen route; act, act', ℓ' Lipschitz, act' bounded,
      ε0 > 0 or τ*_w > 0), batch and B = 1, trained averages included. Open: ε0 = 0 without τ*_w > 0 (Newton–Schulz
@@ -164,8 +164,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      grow as `(n/m)^(q-1)`). Blocking lemma:
      `tailUI_adam_executed_gvars` needs the finite-width conditional-Gaussian/correction-direction moment bound for
      `gvarsT ... (AdamMlp.Xexec c)`.
-   - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 done): ε_norm = 0 needs act bounded away from 0 on a
-     half-line (a proof device for a δ-uniform moment floor); relu (`KinksOK`); batch > 1;
+   - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 for act bounded away from 0 on a half-line, a proof device
+     for a δ-uniform moment floor). Open: ε_norm = 0 without that bound; relu (`KinksOK`); batch > 1;
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

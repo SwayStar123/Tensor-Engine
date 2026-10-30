@@ -10,25 +10,16 @@
   positions axis grown with the batch double counts, stated as `PER_TOKEN_POSITIONS`); `validate` / `step_constants`
   step on the use mean the rules assume; Complete(d)P's ε √(D/B) a paper error. Evidence:
   `tests/test_rule_findings.py`.
-- **Task 12: Tensor Programs Master Theorem items (2026-10-25/29).** Every Adam limit without pivot or rank hypotheses
-  (ε > 0): the executed program is compared with the frozen ideal program, which reads the limit moments and is
-  moment-free (`GenX.phiFrozen`, `Degenerate/FrozenRows.lean`): MLP, batch (any inputs, cancelling classes included),
-  NormAdam with a trained gain and ε_norm ≥ 0, attention for every S, d, T and Lipschitz loss
-  (`adam_mlp_t_steps_limit`, `adam_batch_limit`, `norm_mlp_adam_t_steps_limit`, `norm_mlp_adam_eps0_limit`,
-  `attention_adam_limit`), and the MLP network laws. Pivot facts kept as structure: batch pivots for sign-distinct
-  inputs, the zero pivot of a cancelling class, NormAdam pivots for acts without a zero (sigmoid), the vanishing
-  step-1 attention pivot, the step-1 attention output sign. NormNet's gain is a vector with its derivative. Attention
-  step 2 for any tokens and target, one head (`attention_step2_tokens`) or H heads with a trained embedding
-  (`heads_step2_tokens`). Batch Adam/Muon/SGD: unequal multiplicities, dependent inputs and B > d, zero and antipodal
-  inputs (signed dedup). Muon limits on the same frozen route: no pivot or input condition (ε0 > 0 or τ*_w > 0), batch
-  and B = 1 trained averages (`muon_batch_limit`, `muon_mlp_trained_averages`). Attention Adam row averages and iid
-  network law (`attention_adam_avg_limit`, `attention_adam_network_law`). Piecewise programs: rank stability from
-  `KinksOK` alone (`netsor_piecewise_rank_stable`), so batch ReLU SGD needs no `NonDegenerateG` and gets trained
-  averages (`batch_relu_mlp_t_steps`, `batch_relu_trained_averages`, and under the network law); witness of a zero
-  pivot that only `KinksOK` rank stability covers (`rankStableG_pw_ae`). The five Adam closeness inductions (MLP,
-  batch, NormAdam, attention, ReLU) are instances of one generic theorem (`GenX.rows_close`,
-  `Degenerate/FrozenClose.lean`). iid network laws for every MLP program on one transport (`netLawD_tendsto`); Monte
-  Carlo checks of the NormAdam and the one- and two-position (step-1) attention-Adam limits.
+- **Task 12: Tensor Programs Master Theorem items (2026-10-25/29).** Every Adam limit for bounded act and act' without
+  pivot or rank hypotheses (ε > 0): the executed program is compared with the frozen ideal program, which reads the
+  limit moments and is moment-free (`GenX.phiFrozen`; `GenX.rows_close` is the one closeness induction behind the MLP,
+  batch, NormAdam, attention and ReLU cases). Covered: MLP and batch (any inputs, cancelling classes), NormAdam with a
+  trained gain (ε_norm = 0 only for act bounded away from 0 on a half-line), attention for every S, d, T and Lipschitz
+  loss (`attention_adam_limit`, `attention_adam_avg_limit`), the iid network laws. Muon limits on the same route (ε0 > 0
+  or τ*_w > 0; `muon_batch_limit`, `muon_mlp_trained_averages`). Piecewise programs get rank stability from `KinksOK`
+  alone, so batch ReLU SGD limits and trained averages hold under the assumed `KinksOK` (`batch_relu_mlp_t_steps`,
+  `batch_relu_trained_averages`). Pivot facts kept as structure (batch, NormAdam, the vanishing step-1 attention pivot),
+  attention step 2 for any tokens, singular-Gram batches with signed dedup.
 - **P0.11.6 Adam feature learning; gain lr attainment (2026-10-28, task 13).** Lean, row `rsA`, batch 1, any `d`:
   per-step and cumulative moving-event iffs (`adam_moving_event_iff`, `adam_cumulative_moving_event_iff`) with
   executed-run limits (`*_adam_feature_moves`) for linear-tail and bounded activations; relu6 / hardsigmoid
