@@ -16,6 +16,7 @@ from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.relative import Relative, started_matrices
 from tensor_engine.update_norms import UPDATE_CLIPPING, Clipped
 
 BETAS = (0.9, 0.99)
@@ -241,12 +242,17 @@ def _views(group, p, tensor):
     return tensor.reshape(p.shape[:group["out_ndim"]].numel(), -1) if p.dim() > 1 else tensor.reshape(1, -1)
 
 
+# Adafactor's relative step size (Alg. 4) where it can start; zero-initialised biases run the absolute step
+ADAFACTOR_RELATIVE = started_matrices(Chain(Relative(ADAFACTOR.transform, normalised=False), "adafactor_relative"))
+
+
 @pytest.mark.parametrize("model", sorted(MODELS))
-@pytest.mark.parametrize("optimizer", [ADAM_MINI, ADAFACTOR], ids=lambda o: o.name)
+@pytest.mark.parametrize("optimizer", [ADAM_MINI, ADAFACTOR, ADAFACTOR_RELATIVE], ids=lambda o: o.name)
 def test_derive_and_execute_on_zoo_models(model, optimizer):
     """Derive, parameterize, build the engine groups and step through `EngineOptimizer`: the first step of every
     parameter is the estimator's closed form on its gradient (Adam-mini: every block of the derived partition has unit
-    RMS; Adafactor: g / sqrt(R C^T / sum R) with eps1 on g^2, clipped at d = 1), and training then lowers the loss."""
+    RMS; Adafactor: g / sqrt(R C^T / sum R) with eps1 on g^2, clipped at d = 1, times RMS(W) for a relative step), and
+    training then lowers the loss."""
     build, base = MODELS[model]
     graph = build()
     m = _model(graph, optimizer, base).double()        # the step is read back from the weights' change
@@ -262,6 +268,8 @@ def test_derive_and_execute_on_zoo_models(model, optimizer):
         return loss_fn(logits, tokens % logits[0].shape[-1])
 
     before = {k: p.detach().clone() for k, p in m.params.items()}
+    assert {g["transform"].weight_relative for g in groups} == ({True, False} if optimizer is ADAFACTOR_RELATIVE
+                                                                else {False})
     opt.zero_grad()
     first = loss()
     first.backward()
@@ -283,6 +291,8 @@ def test_derive_and_execute_on_zoo_models(model, optimizer):
             v = torch.outer(square.sum(1), square.sum(0)) / square.sum()
             u = g / v.sqrt()
             u = u / (u.pow(2).mean().sqrt()).clamp_min(1.0)
+            if group["transform"].weight_relative:
+                u = u * before[name].pow(2).mean().sqrt()
             torch.testing.assert_close(step, u, rtol=1e-8, atol=1e-10)
     for _ in range(20):
         opt.zero_grad()

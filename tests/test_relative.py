@@ -11,7 +11,7 @@ from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrappe
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.exponents import Mono
-from tensor_engine.relative import Relative
+from tensor_engine.relative import Relative, started_matrices
 from tensor_engine.update_norms import Clipped, PostSecondMoment, UnitRMS
 
 BETAS = (0.9, 0.99)
@@ -114,7 +114,8 @@ def test_a_zero_init_or_a_weight_outgrowing_its_init_is_undetermined(optimizer):
 
 
 def _relative_changes(model, opt, inputs, loss):
-    """Per stepped (rows, cols) member: RMS of its step over lr x RMS of the weight it stepped from."""
+    """Per stepped (rows, cols) member of a weight-relative group: RMS of its step over lr x RMS of the weight it stepped
+    from."""
     ratios = []
     for _ in range(3):
         opt.zero_grad()
@@ -122,7 +123,7 @@ def _relative_changes(model, opt, inputs, loss):
         before = [[p.detach().clone() for p in group["params"]] for group in opt.param_groups]
         opt.step()
         for group, params0 in zip(opt.param_groups, before):
-            for p, p0 in zip(group["params"], params0):
+            for p, p0 in zip(group["params"], params0 if group["transform"].weight_relative else ()):
                 members, rows = opt._members(group, p)
                 for w0, w1 in zip(p0.reshape(members, rows, -1), p.detach().reshape(members, rows, -1)):
                     ratios.append((_rms(w1 - w0) / (group["lr"] * _rms(w0)), group["name"]))
@@ -160,6 +161,41 @@ def test_derived_trust_ratio_groups_step_by_their_lr_relative_to_each_weight(cas
         assert group["lr"] == pytest.approx(1e-2 * (r.mu - r.sigma).value(model.shape.ratios))
     ratios = _relative_changes(model, EngineOptimizer(groups), inputs, loss)
     assert len(ratios) >= 3 * len(groups)
+    for ratio, name in ratios:
+        assert ratio == pytest.approx(1.0, rel=1e-4), name
+
+
+@pytest.mark.parametrize("graph", [mlp(), deep_transformer(modern=True)], ids=["mlp", "transformer"])
+def test_lamb_on_started_matrices_derives_on_standard_models(graph):
+    """`started_matrices`: the trust ratio on matrices with a nonzero init (lr = mu - sigma), the inner Adam on the
+    rest, so zero-initialised biases have an lr; the executed groups follow (the ratio's step is lr x RMS(W))."""
+    from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    lamb, inner = started_matrices(LAMB), Chain(LAMB.transform.inner)
+    d = derive_for(graph, lamb, init_independent_of=("depth",))
+    rules, plain = parameterize(d, lamb), parameterize(derive_for(graph, inner, init_independent_of=("depth",)), inner)
+    started = {name for name, p in graph.params.items() if p.is_matrix and not p.zero_init}
+    assert started and set(graph.params) - started
+    for name, r in d.params.items():
+        assert rules[name].lr == (r.mu - r.sigma if name in started else plain[name].lr), name
+    if "vocab" in graph.dims:
+        base, inputs = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, torch.randint(0, 32, (4, 16))
+        ratios = {"width": 2.0, "depth": 1.0}
+
+        def loss(m, tokens):
+            return loss_fn(m(tokens)[0], tokens)
+    else:
+        base, inputs, ratios = {"in": 8, "hidden": 16, "out": 4}, torch.randint(0, 8, (5,)), {"width": 2.0}
+
+        def loss(m, x):
+            return m(x)[0][0].square().mean()
+    torch.manual_seed(0)
+    model = GraphModel(graph, d, rules, Shape(base, ratios, {"stream": 2} if "vocab" in graph.dims else {}))
+    groups = param_groups(model, 1e-2, 1e-8, optimizer=lamb)
+    assert {g["name"].rsplit("__", 1)[0] for g in groups if g["transform"].weight_relative} == started
+    ratios = _relative_changes(model, EngineOptimizer(groups), inputs, loss)
+    assert {name.rsplit("__", 1)[0] for _, name in ratios} == started
     for ratio, name in ratios:
         assert ratio == pytest.approx(1.0, rel=1e-4), name
 

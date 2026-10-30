@@ -8,6 +8,8 @@ A trust-ratio step has RMS lr RMS(W) whatever the gradient: degree 0, and lr = (
 scale) (`calculus.weight_scale`), ``entry`` being per unit of s. A multiplier scales the stored weight and the stored
 update alike, so a normalised step's lr does not depend on it.
 
+`started_matrices(chain)` takes the step only where it can start (matrices with a nonzero init), the inner elsewhere.
+
 The clamp's bounds must track RMS(W), so they are executed in units of RMS(W_1). An absolute bound (LAMB's gamma_l /
 gamma_u on ||W||_F, Adafactor's eps2 = 1e-3 on RMS(W)) binds once the weight's scale passes it as the model grows.
 """
@@ -17,7 +19,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Chain, Elementwise, Identity, MemoryClass, Wrapper, _composed_memory_class
+from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _composed_memory_class
 from .exponents import ONE
 
 RELATIVE_WEIGHT_SCALE = Stated(
@@ -122,3 +124,12 @@ LAMB = Chain(Relative(Elementwise(memory_class=MemoryClass.FIXED)), "lamb")     
 # 1904.00962 Algorithm 1's restatement of LARS (ratio after the momentum filter), not 1708.03888 Algorithm 1 (local lr of
 # the raw gradient, then momentum), which is not covered
 LARS = Chain(Relative(Identity(memory_class=MemoryClass.FIXED)), "lars")
+
+
+def started_matrices(chain: Chain) -> Assignment:
+    """``chain``'s weight-relative step on the matrices it can start from (a nonzero init); vectors and zero-initialised
+    matrices run its inner transform. A choice, not the papers' (their TeX rescales every layer and is silent on a zero
+    weight), as implementations commonly make it."""
+    inner = Chain(chain.transform.inner)
+    return Assignment([(lambda param, geometry: param.is_matrix and not param.zero_init, chain, None),
+                       (lambda param, geometry: True, inner, None)], f"{chain.name}_matrices")
