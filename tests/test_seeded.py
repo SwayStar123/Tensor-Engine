@@ -1,3 +1,4 @@
+import dataclasses
 import math
 from fractions import Fraction
 
@@ -9,6 +10,7 @@ from experiments import seeded_escape_shipped as shipped
 from tensor_engine import ADAM, SGD, Mono, derive_for, lint
 from tensor_engine.calculus import Chain, Grafted, Identity, ManifoldStep, Orthogonal, Sphere
 from tensor_engine.graph import Graph
+from tensor_engine.lint import _seeded
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.onset import DegenerateInit, linearized_log_growth_factor
 from tensor_engine.parameterize import parameterize
@@ -349,6 +351,16 @@ def test_lint_reports_the_seeded_escape():
                            "rounding position")
     (adam,) = [f for f in lint(graph, ADAM) if f.kind == "seeded"]
     assert adam.scaling.startswith("escape time undetermined") and "not linear in the gradient" in adam.scaling
+    # where only the decay leaves lambda undetermined (here unequal lr wd exponents), the finding is conditional on it
+    d = derive_for(graph, SGD)
+    rules = parameterize(d, SGD)
+    rules["W_2"] = dataclasses.replace(rules["W_2"], weight_decay=rules["W_2"].weight_decay + Mono.of(width=-1))
+    undecayed = escape_scaling(d, SGD, "W_1", "W_2", rules, decayed=False)
+    (finding,) = _seeded(d, SGD, rules)
+    assert finding.scaling.startswith(f"at base weight decay 0 escapes after ln(c / s) / lambda steps, lambda ~ "
+                                      f"{undecayed.growth} (heavy ball: coupling x ~ {undecayed.coupling}, 1 - beta1 ~ "
+                                      f"{undecayed.momentum}), seed")
+    assert "; under a nonzero one undetermined (lambda is undetermined: W_1 and W_2 have different" in finding.scaling
     assert not [f for f in lint(_copied_pair(right_zero=False), SGD) if f.kind == "seeded"]
 
 

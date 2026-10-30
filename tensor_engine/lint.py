@@ -154,12 +154,13 @@ def _seeded(derivation, optimizer, rules) -> list[Finding]:
     from .seeded import escape_scaling, symmetric_pairs
     found = []
     for left, right, axis in symmetric_pairs(derivation):
+        # the base weight decay is the user's constant: where only the decay leaves lambda undetermined, say both
         try:
-            scaling = escape_scaling(derivation, optimizer, left, right, rules)
-            when = (f"escapes after ln(c / s) / lambda steps, lambda ~ {scaling.growth} (heavy ball: coupling x ~ "
-                    f"{scaling.coupling}, 1 - beta1 ~ {scaling.momentum}, decay lr wd ~ {scaling.decay}), seed s ~ u "
-                    f"{scaling.seed} (u the unit roundoff); assumes "
-                    f"{', '.join(item.name for item in scaling.stated)}")
+            when = _escape(escape_scaling(derivation, optimizer, left, right, rules, decayed=False))
+            try:
+                when = _escape(escape_scaling(derivation, optimizer, left, right, rules))
+            except ValueError as error:
+                when = f"at base weight decay 0 {when}; under a nonzero one undetermined ({error})"
         except ValueError as error:
             when = f"escape time undetermined ({error})"
         found.append(Finding("seeded", (left, right), f"a symmetric product-pair saddle along the copies {axis!r}: "
@@ -169,6 +170,13 @@ def _seeded(derivation, optimizer, rules) -> list[Finding]:
                              f"break the copies' symmetry at init (distinct slices of {right} along {axis!r}), or "
                              "accept a rounding-timed escape"))
     return found
+
+
+def _escape(scaling) -> str:
+    decay = "" if scaling.decay is None else f", decay lr wd ~ {scaling.decay}"
+    return (f"escapes after ln(c / s) / lambda steps, lambda ~ {scaling.growth} (heavy ball: coupling x ~ "
+            f"{scaling.coupling}, 1 - beta1 ~ {scaling.momentum}{decay}), seed s ~ u {scaling.seed} (u the unit "
+            f"roundoff); assumes {', '.join(item.name for item in scaling.stated)}")
 
 
 def _undetermined(rules) -> list[Finding]:
