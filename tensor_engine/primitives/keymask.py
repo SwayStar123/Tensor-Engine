@@ -37,7 +37,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import Primitive
+from .base import MASKED, KeyRestriction, Primitive
 
 MODES = ("window", "blocks", "topk")
 
@@ -108,7 +108,7 @@ class Keymask(Primitive):
     claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS",)      # its builder reads the visible count
 
     def visible_keys(self, op):
-        return op.attrs["keys"]
+        return KeyRestriction(op.attrs["keys"], MASKED)
 
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry

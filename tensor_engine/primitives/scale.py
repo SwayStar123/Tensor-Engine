@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import rulelang
+from ..assumptions import LOADED_TABLE_ENTRIES
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
@@ -14,6 +15,11 @@ def _multiplier(primitive, op, step):
     """The fixed multiplier of every input entry (the factor times a recorded table's entry), broadcast to the output."""
     import torch
     return primitive.run(op, [torch.ones(step.shapes[0], dtype=torch.float64)], None, step.ctx).expand(step.out_shape)
+
+
+def _positive(table) -> bool:
+    """Whether every entry of a recorded (nested-list) table is positive."""
+    return all(map(_positive, table)) if isinstance(table, list) else table > 0
 
 
 class Scale(Primitive):
@@ -37,6 +43,9 @@ class Scale(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
+    def stated(self, op, assumptions=None):
+        return (LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()
+
     # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------
     # linear: the change is scaled alike
     rule_set = rulelang.RuleSet(
@@ -46,6 +55,12 @@ class Scale(Primitive):
 
     def keeps_entries(self, op):
         return True
+
+    def keeps_hidden(self, op, hidden):
+        # a positive recorded multiplier (a derived factor is positive) keeps -inf and 0; a negative or zero one turns
+        # -inf into +inf or NaN, and a zero one hides visible weights too; a buffer's entries are not recorded
+        return op.attrs.get("base_factor", 1.0) > 0 and "buffer" not in op.attrs and _positive(
+            op.attrs.get("table_value", 1.0))
 
     def homogeneous(self, op):
         return (0,)
@@ -84,7 +99,7 @@ class Scale(Primitive):
         if "buffer" in op.attrs or "table_value" in op.attrs:
             # a fixed table multiplies entrywise: by at most max |t| (dividing: 1 / min |t|)
             import torch
-            table = _table(op, torch.zeros((), dtype=torch.float64), ctx).abs()
+            table = _table(op, torch.zeros((), dtype=torch.float64), ctx, whole=True).abs()
             k *= (1 / table.min() if op.attrs.get("table_divide") else table.max()).item()
         return scaled(xs[0], k)
 
@@ -129,8 +144,9 @@ class Scale(Primitive):
         return exponent + f.exp, coef * abs(f.coef)
 
 
-def _table(op, like, ctx):
-    """The fixed table the op multiplies by (a buffer, after its rsqrt shift) or, with ``table_divide``, divides by."""
+def _table(op, like, ctx, whole=False):
+    """The fixed table the op multiplies by (a buffer, after its rsqrt shift) or, with ``table_divide``, divides by;
+    ``whole``: a runtime-selected table's whole source table, which holds every entry a selection reads."""
     from .offset import _constant
-    table = _constant(op, like, ctx)
+    table = _constant(op, like, ctx, whole)
     return (table + op.attrs["buffer_rsqrt_shift"]).rsqrt() if "buffer_rsqrt_shift" in op.attrs else table

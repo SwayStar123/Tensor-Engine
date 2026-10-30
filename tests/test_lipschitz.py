@@ -131,6 +131,25 @@ def fixed_maps():
     return g
 
 
+def test_runtime_selected_table_bounds_read_the_whole_table():
+    """A crop selects other entries at other extents: an offset's and a multiplier's bound read the whole source table
+    (its largest entry, -5, is outside the traced crop table[:4]) and need no runtime extents."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    table = [[0.5], [-1.0], [0.25], [1.0], [0.0], [0.0], [0.0], [-5.0]]
+    crop = (("getitem", (slice(None, ("input", "x", 1), None),)), ("unsqueeze", (0,)))
+    shifted = g.offset(h, "shift_table", table="table")
+    shifted.producer.attrs.update(table_value=table, table_selection=crop)
+    scaled = g.scale(shifted, ONE, "times_table")
+    scaled.producer.attrs.update(table_value=table, table_selection=crop)
+    g.loss(g.linear(scaled, g.dim("out"), "W_out"))
+    model = build(g)
+    x = L.Measured("rms", L.const(0.0), 6)
+    assert of(shifted.producer).lipschitz(shifted.producer, [x], None, model.ctx).size.evaluate({}) == 5.0
+    assert of(scaled.producer).lipschitz(scaled.producer, [x], None, model.ctx).inputs[0].evaluate({}) == 5.0
+
+
 def conv_net():
     """A 3x3 convolution over a recorded (batch, channel, height, width) layout, a channel-axis bias, max pooling."""
     g = Graph()
@@ -311,6 +330,30 @@ class GroupedConvolution(torch.nn.Module):
         return self.fc(self.conv(x).mean((2, 3)))
 
 
+class Convolution1d(torch.nn.Module):
+    """A strided, zero-padded Conv1d over (batch, channel, time)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv = torch.nn.Conv1d(3, width, 3, stride=2, padding=1)
+        self.fc = torch.nn.Linear(width, 3)
+
+    def forward(self, x):
+        return self.fc(torch.relu(self.conv(x)).mean(2))
+
+
+class Convolution3d(torch.nn.Module):
+    """A strided, padded Conv3d over (batch, channel, depth, height, width)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv = torch.nn.Conv3d(2, width, (2, 3, 1), stride=(1, 2, 1), padding=(1, 0, 0))
+        self.fc = torch.nn.Linear(width, 3)
+
+    def forward(self, x):
+        return self.fc(torch.relu(self.conv(x)).mean((2, 3, 4)))
+
+
 class Heads(torch.nn.Module):
     """Attention with separate key and value widths: its in-projection biases are slices of one stored vector."""
 
@@ -410,6 +453,10 @@ def corpus():
         "traced_pools": traced_case(Pools, images, {"x": "BCHW"}, {"width": (8, 16)}, 16),
         "traced_grouped_convolution": traced_case(GroupedConvolution, lambda m: (torch.randn(2, m.conv.in_channels, 4, 4),),
                                                   {"x": "BCHW"}, {"width": (8, 16)}, 16),
+        "traced_conv1d": traced_case(Convolution1d, lambda m: (torch.randn(2, 3, 9),), {"x": "BCT"},
+                                     {"width": (8, 16)}, 9),
+        "traced_conv3d": traced_case(Convolution3d, lambda m: (torch.randn(2, 2, 3, 5, 2),), {"x": "BCDHW"},
+                                     {"width": (8, 16)}, 30),
         "traced_heads": traced_case(Heads, lambda m: (torch.randn(2, 5, m.width), torch.randn(2, 5, 2 * m.width)),
                                     {"x": "BTF", "y": "BTF"}, {"width": (8, 16)}, 5),
     }
@@ -455,10 +502,12 @@ def test_primitive_bounds_hold(name):
 
 
 @pytest.mark.slow
-def test_traced_convolution_bounds_hold():
-    """A traced CNN (its input's (batch, channel, height, width) layout recorded; eval-mode batch norm: fixed
+@pytest.mark.parametrize("name", ["traced_cnn", "traced_conv1d", "traced_conv3d"])
+def test_traced_convolution_bounds_hold(name):
+    """A traced convolutional net of any spatial rank (its input's layout recorded; eval-mode batch norm: fixed
     per-channel tables) has a finite certificate, and its output's magnitude bound holds on the torch module."""
-    m = made("traced_cnn")
+    m = made(name)
+    assert any(op.attrs.get("kernel") is not None for op in m.model.graph.ops)
     ((_, out),) = m.certificate.outputs.items()
     assert all(b.bounded for b in (out.size, *out.sources.values()))
     x = m.inputs["x"]
@@ -472,12 +521,16 @@ def test_traced_convolution_bounds_hold():
 # the ops whose own rule is unbounded at their executed operands, by corpus model: the reasons they give
 UNBOUNDED = {
     "conformance:route": {"route routed: no finite bound: the top-k selection jumps where the biased scores tie"},
+    "conformance:feature_softmax": {"route routed: no finite bound: the top-k selection jumps where the biased scores "
+                                    "tie"},
     "conformance:keymask": {"keymask far: no finite bound: the top-k selection jumps where the selector's scores tie"},
     "position_reductions": {"position_reduce total: no bound derived: a sum's constant is its reduced position count, "
                             "which the certificate's context does not carry"},
     "moe_normalized_every_member": {"route routed: no finite bound: s / sum(s) is unbounded where the scores sum to 0"},
     "traced_batch_norm": {"norm bn.weight: no bound derived: its statistic sums over batch or position entries, coupling "
                           "the slots, whose count is not in the shape"},
+    "conformance:score_bias": {"score_bias biased: no bound derived: an index table repeats its rows unequally over "
+                               "the slots"},
     "traced_grouped_convolution": {
         "bias conv.bias: no bound derived: no layout shows the axes it adds along are the feature axes",
         "grouped conv.weight: no bound derived: a grouped convolution's output holds its (group, out) dims in one "
@@ -548,6 +601,7 @@ VARIANTS = {
     "residual": (lambda op, ctx: "normalized" if op.attrs.get("normalized") else "plain", {"normalized", "plain"}),
     "route": (_route, {"k=N normalize=False"}),
     "scale": (_scale, {"plain", "table_value", "table_value+divide", "buffer"}),
+    "score_bias": (lambda op, ctx: "plain", set()),
     "spatial_pool": (lambda op, ctx: op.attrs["spatial_pool"]["kind"]
                      + ("+divisor_override" if op.attrs["spatial_pool"].get("divisor_override") else ""),
                      {"max", "avg", "adaptive_max", "adaptive_avg", "avg+divisor_override"}),

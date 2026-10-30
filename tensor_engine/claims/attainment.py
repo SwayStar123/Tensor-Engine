@@ -94,8 +94,9 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
                        records: list[tuple[str, tuple]], table: dict) -> bool:
     """Whether a forward term is classified only as an upper bound by the positivity table.
 
-    A term is cited to the claim outputs it equals. One that equals none (a pretrained weight's grown part acting as
-    an update, whose gain a claim returns alone) is classified by the table entries of the claims the rule read whose
+    A term is cited to the claim outputs it equals that the table classifies for this op (an output equal to it only
+    by coincidence of scale, like a lookup's unit term against `propagation_split`'s, is not a citation). One that
+    equals none (a pretrained weight's grown part acting as an update, whose gain a claim returns alone) is classified by the table entries of the claims the rule read whose
     role it has (the role identifies the claim term, so a claim that did not output the term can be credited; entries
     that disagree on attainment raise); with no such entry it is the table's "passthrough" (no claim outputs it). Unlike
     `nondegeneracy._pseudo_source` the fallback needs no single-input guard: the row must still match a passthrough
@@ -109,6 +110,8 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
                   if any(ref.how == how for ref in refs)), ())
     role_term = role_term if isinstance(role_term, Affine) else Affine(role_term)
     row = _ForwardRow(op.kind, symbols(role_term, op), primitives.of(op).variant(op))
+    cited = tuple(ref for ref in cited
+                  if any(key[:4] == (row.op_kind, "forward", ref.claim, ref.term) for key in table))
     if not cited:
         read = {claim for claim, _ in records}
         keys = [key for key in table if key[0] == row.op_kind and key[1] == "forward" and key[2] in read
@@ -122,8 +125,6 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
     for ref in cited:
         prefix = (row.op_kind, "forward", ref.claim, ref.term)
         keys = [key for key in table if key[:4] == prefix]
-        if not keys:
-            continue
         matching = [key for key in keys
                     if len(key) < 5 or role_matches(row, key[4], folded_inputs=False)]
         if len(matching) > 1:

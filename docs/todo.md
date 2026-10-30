@@ -415,7 +415,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
-   from the engine's rule sets for 22 of the 40 kinds (P0.8.2); for the others it is a second implementation of
+   from the engine's rule sets for 24 of the 42 kinds (P0.8.2); for the others it is a second implementation of
    `rules.py`, tied to it by a differential test (~155k queries), not by construction.
    Coverage is gated: every registered kind and activation is modelled or listed as not yet modelled (`feature_reduce`,
    `unfold`, `zero`).
@@ -432,7 +432,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
-   2. **One source for the rules** (first fragment done 2026-10-23: 22 of 40 kinds; `done.md`). Open:
+   2. **One source for the rules** (first fragment done 2026-10-23; now 24 of 42 kinds; `done.md`). Open:
       - port the other kinds: concat (`concat_total`), dropout (noise channels), the depth stack / read / push
         (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
         shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
@@ -720,17 +720,25 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
        `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
-       ResNet and the diffusers UNet. Its rejections are the open items: width-dependent fixed tables (RoPE over a
-       growing head_dim, sin-cos tables over the width; Llama with head_dim ∝ width, SD3) need a table recomputed per
-       scale (reading HF's rotation as the rope primitive fails the float64 check by its float32 inv_freq); top-k MoE
+       ResNet, the diffusers UNet, T5, Llama with head_dim ∝ width and Whisper (eval; its frozen sin-cos table
+       traces under fresh-draw semantics, `init_` redraws it: keeping its values needs `pretrained`). Train-mode
+       Whisper rejects exactly (LayerDrop is a Python `if` on a random draw, even at layerdrop 0). Its rejections are the open items: top-k MoE
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
-       recognition; runtime-derived selectors (SD3's cropped position table); T5's
-       learned relative-position score bias; Whisper's Conv1d and train-mode LayerDrop; runtime padding masks
-       (gathered per key: need a visible-count law and a runtime keymask mode). `gelu_tanh` has no Lean claim of its
-       own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do not name it. GroupNorm (a grouped
-       `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit, unit-scaling constants or
-       Lipschitz bound (its statistic couples positions).
-       `lint`'s liveness cannot execute the GPT-2, both ViT and UNet traces (an explicit `[unchecked]` finding): their
+       recognition; runtime-derived selectors (SD3's cropped position table); runtime padding masks
+       (reject up front, naming the input: the attention moments and unit-scaling / first-step / limit constants
+       need the per-sequence visible-key distribution, a data statistic, and a runtime mask mode).
+       Learned score biases (T5) trace as `score_bias`; its per-row pair counts are constants valid only at the traced
+       length (T5's far buckets collect Θ(T) to Θ(T²) pairs: a growing position axis rejects until that row-exposure
+       law is stated). Open: its first-step constants, TP limit and Lipschitz bound; eager attention's additive
+       lowest-value masks (T5 eager's decoder rejects at its softmax); masked logits are not carried through a gain,
+       mul, dropout or negative scale to the softmax's keys (`Primitive.keeps_hidden`).
+       `gelu_tanh` has no Lean claim of its own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do
+       not name it.
+       GroupNorm (a grouped `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit,
+       unit-scaling constants or Lipschitz bound (its statistic couples positions).
+       The FX-to-Dynamo random-draw guard (`_symbolic_trace`) sees the default CPU generator only: draws from a
+       user `torch.Generator`, CUDA or numpy / Python `random` still bake into an FX trace.
+       `lint`'s liveness cannot execute the GPT-2, Whisper, both ViT and UNet traces (an explicit `[unchecked]` finding): their
        batch x position flatten, timestep inputs without positions and fixed-length position tables carry concrete traced
        extents `liveness.executed` does not know (record them in `position_extents`, or execute at the example shapes).
        DUAL refuses tied embeddings (GPT-2, Gemma, Gemma3: the uses read different blocks, no closed-form dual).
@@ -770,13 +778,35 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        and output tap-count fans (attrs); depends on PR #15/#16 (formal/TensorEngine/Rules/, rule language), do after
        they merge;
        cross-build pool configurations, dtype-changing reductions, and unequal-rank virtual broadcasts reject.
-       Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
+       The rope op's frequency-vector form (a module buffer, or frequencies recorded at a fixed head size) has no
+       Lean executable op or differential case (`Ops.rope` takes a base). Rope frequencies computed in forward from a
+       literal pow base are checked as base^(-2i/d) at the traced head sizes only. `lint`'s liveness cannot execute a
+       graph that loads module buffers (growing rope frequencies, added tables, BatchNorm eval): `Traced` keeps no
+       module or buffers to load (`[unchecked]`).
+       Other rejected frontend items: width-dependent tables other than rope's cos/sin and an added buffer (a
+       multiplied one has no entry-scale rule; one not read from a module buffer has no values at other scales),
+       noncanonical position selection,
        runtime-ID comparison execution,
        runtime-variable execution after splitting a position axis or merging it with a non-position axis
        (need executable redistribution rules),
-       runtime-derived position selectors (need executable selector expressions),
+       uses of a runtime-selected fixed table other than views, selections, + and * (e.g. a scalar multiple of it),
+       and selection arguments that scale with the width (SD3's crop reshapes to the width; with growing tables),
+       a fixed table indexed by a tensor built from the batch extent (`table[arange(x.shape[0])]`) is frozen at the
+       traced batch, not rejected,
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing position-axis selection and duplicate index tables (need selected-use covariance rules), reordered feature axes,
+       a softmax over a feature axis not executed last (`feature_softmax` reads the last axis; needs a layout step),
+       a softmax over a dim growing with the width (N = 32..256: its weights' change measures -0.83 Adam / -0.54 Muon
+       for -1 while the logits' change conforms, and its TP limit left finite widths between r = 8 and 32),
+       (not frontend) `norm`'s reduced dim has `feature_softmax`'s leak-bounded locality (`Primitive.local_along`),
+       undeclared; `route.MOE_EXPECTED` blames the W_router width deviation on the sigmoid normaliser S, but a
+       renormalised softmax router (S cancels) shows it too (findings 2026-10-30),
+       (not frontend) derive a selection-switching rule for `route` (the routed change's sqrt(lr) part from positions
+       whose k-th and (k+1)-th scores cross; sigmoid and softmax routers; findings 2026-10-30),
+       (not frontend) a softmax router's weights' change along experts: Adam -0.52 for -1 (its concentration on the
+       largest weights is not derived), Muon -0.16 (no law for its step's logit change over the members),
+       (not frontend) the softmax router's parameter gradient measures 0.13 above its Gaussian-law slope (its logit
+       gradient conforms to the law; the position sum adds it; not derived),
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` where the ball binds or, at p = inf, may bind (the clipped table's scale law is not derived;
        Θ(1) table entries (μP init or Adam updates) bind any fixed radius at a growing width) and in the Tensor
@@ -785,9 +815,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        graph (`F.embedding` rejects layout views). `_load_check_parameters` reads `traced.transposed` by torch name,
        which holds only block 0's, so loading a module with two or more blocks per stack into a `GraphModel` fails for
        transposed parameters (e.g. `blocks.1.embed.weight`); trace's check is unaffected (one block per stack).
-       Masks built from shapes (position comparisons) are classified like fixed masks; runtime key-padding and other
-       data-dependent attention masks still need a stated visible-count law, a mask-kind rule
-       and exact broadcast-gradient execution.
+       Masks built from shapes (position comparisons) are classified like fixed masks; masks computed from activations
+       still need a visible-count law or a score-bias rule, and exact broadcast-gradient execution. A runtime mask
+       applied after the softmax (to the weights) is outside the runtime-mask check and traces as a generic product;
+       so does one applied to a projected q / k / v (`k * mask`, a float (B, T, F) mask: a generic mul).
        Rectangular causal with queries > keys or independent query/key scaling (needs min(t+1, K) visible-count rows);
        irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
        score rule and execution. Any attention mask (or `is_causal`) combined with MultiheadAttention appended

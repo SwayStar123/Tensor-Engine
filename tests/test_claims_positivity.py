@@ -34,7 +34,8 @@ from tensor_engine.solve import resolve_assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
-from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
+from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp, pretrained_ngpt
+from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tests.patching import patch_everywhere
 
 F = Fraction
@@ -355,7 +356,7 @@ def _param_variants(op):
         return [None]
     s, m, gr = _sym("sigma"), _sym("mu"), _sym("grown")
     variants = [rules.ParamScales(s, m, gr), rules.ParamScales(s, m, None)]
-    if op.kind in ("linear", "bias") or op.param.zero_init:
+    if op.kind in ("linear", "bias", "score_bias") or op.param.zero_init:
         variants.append(rules.ParamScales(None, m, gr))       # zero init
     if op.param.pretrained:
         variants.append(rules.ParamScales(s, None, gr))       # frozen after training: its grown part acts as an update
@@ -473,6 +474,7 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
 GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised route weights
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
+GRAPHS.append(lambda: pretrained(score_bias_graph(), {"embed"}))          # a pretrained score bias
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
 
 

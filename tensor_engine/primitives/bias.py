@@ -8,7 +8,7 @@ from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, broadcast_pick, claim, present
-from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes
+from .base import ALL, KEYS, MASKED, POSITION, SHIFTS, Primitive, passes
 from .dependence import param_copies, pointwise
 
 
@@ -83,6 +83,9 @@ class Bias(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def keeps_hidden(self, op, hidden):
+        return hidden == MASKED             # -inf + b = -inf for a finite b; 0 + b is not 0
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]

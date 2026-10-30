@@ -26,7 +26,7 @@ from ..capture import averaged
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Primitive
+from .base import ZERO, Primitive
 from .dependence import pointwise
 
 PER = ("coordinate", "example")
@@ -101,6 +101,9 @@ class Dropout(Primitive):
 
     def homogeneous(self, op):
         return (0,)  # m x / q
+
+    def keeps_hidden(self, op, hidden):
+        return hidden == ZERO               # a kept or dropped zero weight stays 0; -inf times 0 is NaN
 
     def carried(self, op):
         return op.inputs

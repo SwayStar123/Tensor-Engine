@@ -27,7 +27,7 @@ from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from .base import Primitive, RegimeRead, finite_keys
+from .base import ZERO, KeyRestriction, Primitive, RegimeRead, finite_keys
 from .softmax import MASKS, readable, softmax_keys
 
 
@@ -108,7 +108,7 @@ class SinkSoftmax(Primitive):
         return weight + rules._pick(CONVEX_MEAN_PLUS_NOISE.exponent(size=keys, mean=ONE, noise=ONE), a, op)
 
     def visible_keys(self, op):
-        return op.attrs["keys"]
+        return KeyRestriction(op.attrs["keys"], ZERO)
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax

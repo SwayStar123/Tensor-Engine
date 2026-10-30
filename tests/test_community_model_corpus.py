@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import importlib.metadata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -11,7 +11,7 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import ADAM, derive, parameterize
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.frontend import FrontendError, runtime_mask_reason, trace
 
 
 @dataclass(frozen=True)
@@ -22,6 +22,7 @@ class CorpusCase:
     example: Callable[[nn.Module], tuple]
     layouts: dict[str, str]
     expected: str | None
+    options: dict = field(default_factory=dict)       # extra `trace` arguments
 
 
 class _TokenOutput(nn.Module):
@@ -31,6 +32,20 @@ class _TokenOutput(nn.Module):
 
     def forward(self, tokens):
         return self.model(tokens, return_dict=False)[0]
+
+
+class _PaddedTokenOutput(nn.Module):
+    def __init__(self, model: nn.Module):
+        super().__init__()
+        self.model = model
+
+    def forward(self, tokens, attention_mask):
+        return self.model(tokens, attention_mask=attention_mask, return_dict=False)[0]
+
+
+def _padded(build: Callable[[int], nn.Module]) -> Callable[[int], nn.Module]:
+    """The language model of a `_TokenOutput` build, fed a runtime padding mask."""
+    return lambda width: _PaddedTokenOutput(build(width).model)
 
 
 class _ImageOutput(nn.Module):
@@ -67,20 +82,23 @@ def _gpt2(width: int) -> nn.Module:
     return _TokenOutput(model)
 
 
-def _llama(width: int) -> nn.Module:
-    transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
-    config = transformers.LlamaConfig(
-        vocab_size=32,
-        hidden_size=width,
-        intermediate_size=2 * width,
-        num_hidden_layers=1,
-        num_attention_heads=2,
-        num_key_value_heads=2,
-        max_position_embeddings=8,
-        attention_dropout=0.0,
-    )
-    model = transformers.LlamaForCausalLM(config)
-    return _TokenOutput(model)
+def _llama(**rope_parameters) -> Callable[[int], nn.Module]:
+    """Llama with head_dim = width / 2; ``rope_parameters`` select a scaled RoPE (frequencies in its buffer)."""
+    def build(width: int) -> nn.Module:
+        transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
+        config = transformers.LlamaConfig(
+            vocab_size=32,
+            hidden_size=width,
+            intermediate_size=2 * width,
+            num_hidden_layers=1,
+            num_attention_heads=2,
+            num_key_value_heads=2,
+            max_position_embeddings=8,
+            attention_dropout=0.0,
+            **({"rope_parameters": rope_parameters} if rope_parameters else {}),
+        )
+        return _TokenOutput(transformers.LlamaForCausalLM(config))
+    return build
 
 
 def _causal_lm(config_name: str, **options) -> Callable[[int], nn.Module]:
@@ -228,27 +246,79 @@ def _diffusers_unet(width: int) -> nn.Module:
     return _DiffusionOutput(model)
 
 
+class _SpeechOutput(nn.Module):
+    def __init__(self, model: nn.Module):
+        super().__init__()
+        self.model = model
+
+    def forward(self, features, decoder_tokens):
+        return self.model(input_features=features, decoder_input_ids=decoder_tokens, return_dict=False)[0]
+
+
+def _whisper(train: bool) -> Callable[[int], nn.Module]:
+    def build(width: int) -> nn.Module:
+        transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
+        config = transformers.WhisperConfig(
+            vocab_size=32,
+            num_mel_bins=4,
+            d_model=width,
+            encoder_layers=1,
+            decoder_layers=1,
+            encoder_attention_heads=2,
+            decoder_attention_heads=2,
+            encoder_ffn_dim=2 * width,
+            decoder_ffn_dim=2 * width,
+            max_source_positions=4,
+            max_target_positions=8,
+            dropout=0.0,
+            attention_dropout=0.0,
+            activation_dropout=0.0,
+            bos_token_id=1,
+            eos_token_id=2,
+            pad_token_id=0,
+            decoder_start_token_id=0,
+        )
+        return _SpeechOutput(transformers.WhisperForConditionalGeneration(config)).train(train)
+    return build
+
+
 TOKEN_INPUT = lambda _model: (torch.randint(0, 32, (2, 4)),)  # noqa: E731
+PADDED_TOKEN_INPUT = lambda _model: (torch.randint(0, 32, (2, 4)),  # noqa: E731
+                                     torch.tensor([[1, 1, 1, 1], [1, 1, 1, 0]]))
+SPEECH_INPUT = lambda _model: (torch.randn(2, 4, 8), torch.randint(0, 32, (2, 3)))  # noqa: E731
 IMAGE_INPUT = lambda _model: (torch.randn(2, 3, 8, 8),)  # noqa: E731
 SEQ2SEQ_INPUT = lambda _model: (torch.randint(0, 32, (2, 4)), torch.randint(0, 32, (2, 3)))  # noqa: E731
 MMDIT_INPUT = lambda _model: (torch.randn(2, 4, 8, 8), torch.randn(2, 3, 8), torch.randn(2, 8),  # noqa: E731
                               torch.tensor([1.0, 2.0]))
 DIFFUSION_INPUT = lambda _model: (torch.randn(2, 3, 8, 8), torch.tensor(1))  # noqa: E731
 
-GROWING_TABLE = ("mul_5: fixed table shape differs between builds [(1, 1, 4, 4), (1, 1, 4, 8)]; a table that grows "
-                 "with a scaling axis (e.g. rotary cos/sin over a growing head_dim) has no entry-scale rule")
 MIXTRAL = dict(num_local_experts=4, num_experts_per_tok=2, router_jitter_noise=0.0)
 QWEN3_MOE = dict(num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8)
 GROUPED_MM = ("tokens_per_expert: top-k dispatch from topk: histc of the member ids has no known semantics in the "
               "index algebra")
-ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over experts) is not supported; top-k routing "
-          "traces through the route primitive")
+PADDING_MASK = f"attn_output: {runtime_mask_reason(['attention_mask'])}"
+
+LAYER_DROP = ("the forward branches on a random draw (e.g. LayerDrop: `if torch.rand([]) < p`); torch reports its "
+              "condition computed by rand, lt: no single graph describes both outcomes, so no trace is made (trace "
+              "with the branch off, e.g. in eval mode, or write it without Python control flow)")
 
 # expected: None when the model traces, else the exact rejection
 CASES = (
     CorpusCase("hf_gpt2", "transformers", _gpt2, TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_gpt2_padding_mask", "transformers", _padded(_gpt2), PADDED_TOKEN_INPUT,
+               {"tokens": "BT", "attention_mask": "BT"}, PADDING_MASK),
     CorpusCase("hf_llama", "transformers", _causal_lm("LlamaConfig"), TOKEN_INPUT, {"tokens": "BT"}, None),
-    CorpusCase("hf_llama_growing_head_dim", "transformers", _llama, TOKEN_INPUT, {"tokens": "BT"}, GROWING_TABLE),
+    CorpusCase("hf_llama_padding_mask", "transformers", _padded(_causal_lm("LlamaConfig")), PADDED_TOKEN_INPUT,
+               {"tokens": "BT", "attention_mask": "BT"}, PADDING_MASK),
+    CorpusCase("hf_llama_growing_head_dim", "transformers", _llama(), TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_llama3_rope_growing_head_dim", "transformers",
+               _llama(rope_type="llama3", rope_theta=500000.0, factor=8.0, low_freq_factor=1.0, high_freq_factor=4.0,
+                      original_max_position_embeddings=4), TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_yarn_rope_growing_head_dim", "transformers",
+               _llama(rope_type="yarn", rope_theta=10000.0, factor=4.0, original_max_position_embeddings=2),
+               TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_linear_rope_growing_head_dim", "transformers",
+               _llama(rope_type="linear", rope_theta=10000.0, factor=2.0), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_qwen2", "transformers", _causal_lm("Qwen2Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_qwen3", "transformers", _causal_lm("Qwen3Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_mistral_sliding", "transformers", _causal_lm("MistralConfig", sliding_window=2), TOKEN_INPUT,
@@ -260,20 +330,24 @@ CASES = (
                GROUPED_MM),
     CorpusCase("hf_mixtral_batched_mm", "transformers",
                _batched_mm(_causal_lm("MixtralConfig", num_hidden_layers=2, **MIXTRAL)), TOKEN_INPUT,
-               {"tokens": "BT"}, ROUTER),
+               {"tokens": "BT"}, None),
     CorpusCase("hf_qwen3_moe", "transformers", _causal_lm("Qwen3MoeConfig", **QWEN3_MOE), TOKEN_INPUT,
                {"tokens": "BT"}, GROUPED_MM),
     CorpusCase("hf_qwen3_moe_batched_mm", "transformers",
                _batched_mm(_causal_lm("Qwen3MoeConfig", num_hidden_layers=2, **QWEN3_MOE)), TOKEN_INPUT,
-               {"tokens": "BT"}, ROUTER),
-    CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"},
-               "values: an embedding read at a fixed index table (e.g. relative-position buckets) is a learned "
-               "position bias; added to attention scores it needs a score-bias rule the engine does not have"),
+               {"tokens": "BT"}, None),
+    CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"}, None),
+    CorpusCase("hf_whisper", "transformers", _whisper(False), SPEECH_INPUT,
+               {"features": "BCT", "decoder_tokens": "BT"}, None),
+    CorpusCase("hf_whisper_pretrained_table", "transformers", _whisper(False), SPEECH_INPUT,
+               {"features": "BCT", "decoder_tokens": "BT"}, None, {"pretrained": True}),
+    CorpusCase("hf_whisper_train", "transformers", _whisper(True), SPEECH_INPUT,
+               {"features": "BCT", "decoder_tokens": "BT"}, LAYER_DROP),
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("diffusers_sd3_mmdit", "diffusers", _sd3_mmdit, MMDIT_INPUT,
                {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"},
-               "spatial_pos_embed_1: selecting from a fixed table with a selector computed from a runtime extent "
-               "needs executable selector expressions"),
+               "spatial_pos_embed_1: a fixed table selected by runtime extents grows with a scaling axis "
+               "[(1, 8, 8, 8), (1, 8, 8, 16)]; replaying the selection on a table loaded per scale is not supported"),
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"}, None),
     CorpusCase("diffusers_unet", "diffusers", _diffusers_unet, DIFFUSION_INPUT, {"sample": "BCHW", "timestep": ""},
@@ -298,7 +372,7 @@ def test_community_model_corpus(case, record_property):
             f"outcomes are recorded at {package}=={_pinned(package)}, installed {installed}: install " \
             "tests/requirements-corpus.txt"
     try:
-        traced = trace(case.build, case.example, (8, 16), case.layouts)
+        traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
     except FrontendError as error:
         record_property("status", str(error))
         assert str(error) == case.expected

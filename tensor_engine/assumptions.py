@@ -274,6 +274,16 @@ ALIGNED_HEAD_CHANGE = Stated(
     "horizon can depend on the O(1) step-size constant")
 
 
+# stated by the offset and scale primitives
+LOADED_TABLE_ENTRIES = Stated(
+    "loaded table entries",
+    "a fixed table read from the module's buffer at each scale (its shape may grow with a scaling axis) has entries "
+    "bounded by a constant that does not grow with the scale; added (a sin-cos position table, BatchNorm's running "
+    "mean), the offset's max(x, 1) is then exact when its RMS is Theta(1) and an upper bound when it is smaller (a "
+    "running mean is 0 at init); multiplied by (BatchNorm's inverse running deviation), it is also bounded away from "
+    "zero. Two builds do not determine these laws")
+
+
 # stated by the norm primitive and the normalised residual (which renormalises like a norm)
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
