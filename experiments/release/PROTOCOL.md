@@ -463,3 +463,8 @@ test pins the same at smaller vocab / seq / widths):
 - 2026-10-30: implementation of the grid rules, as written above: a diverged run is loss = ∞ and never the minimum, so
   it neither stops the ladder nor triggers an edge extension; whether a curve extends is decided from its 7 grid
   points, so it extends at most once (the code had re-decided from the extended curve).
+- 2026-10-30: implementation, as written: the unit gauge's global grid runs seeds 2 and 3 at its seed-1 best (no
+  phase generated them); the optional DeepSeek target run is one run, among the (gauge, source) pairs qualifying on
+  the 3-seed val mean at the source's best point (the code chose by single test losses, one run per gauge, scaled from
+  the wrong reference); tuned SP's target grid is centred on the W fit at the target's non-embedding parameters (the
+  code used the largest W model); MEDIUM's W / L runs are named apart from SMALL's (the code reused SMALL's).
