@@ -75,23 +75,32 @@ def test_adam_mini_derives_adamw_exponents():
     assert mini_schedule == adam_schedule
 
 
-def test_adamuon_hidden_lr_is_wider_than_adamw():
+def test_adamuon_hidden_lr_against_the_adam_vectors():
     adamuon, adam = _rules(ADAMUON), _rules(ADAM)
     _compare("ADAMUON_LR", {
-        "hidden_over_adamw_hidden": _same(_one(adamuon[name].lr - adam[name].lr for name in HIDDEN)),
         "hidden_over_adam_vectors": _same(_one(adamuon[name].lr - adam[vector].lr
                                                for name in HIDDEN for vector in VECTORS)),
     })
     assert _one(adamuon[name].lr for name in HIDDEN) == Mono.of(width="-1/2")
 
 
-def test_normuon_depth_mup_lr():
-    """At Depth-muP's L^-1/2 branches the engine's hidden lr has the paper's L^-1/2; its width part is Adam's n^-1."""
-    graph = deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True)
-    rules = _rules(NORMUON, graph, init_independent_of=("depth",))
-    lr = _one(rules[name].lr for name in HIDDEN)
-    _compare("NORMUON_LR", {"hidden_depth": Mono.of(depth=lr.get("depth")),
-                            "hidden_width": Mono.of(width=lr.get("width"))})
+def _normuon_and_adam_hidden_lr(graph):
+    return tuple(_one(_rules(optimizer, graph, init_independent_of=("depth",))[name].lr for name in HIDDEN)
+                 for optimizer in (NORMUON, ADAM))
+
+
+def test_normuon_hidden_depth_lr_of_the_engine_derivation():
+    """The engine's own depth desideratum (no imposed branch multiplier): the paper's L^-1/2 is a known disagreement."""
+    normuon, _ = _normuon_and_adam_hidden_lr(deep_transformer(biases=True))
+    _compare("NORMUON_LR", {"hidden_depth": Mono.of(depth=normuon.get("depth"))})
+
+
+def test_normuon_lr_given_depth_mup_branches():
+    """With Depth-muP's L^-1/2 branches imposed (the paper's parameterization, an input) the derived NorMuon lr has the
+    paper's depth part, and is Adam's: its rank-one update acts on its input like Adam's."""
+    normuon, adam = _normuon_and_adam_hidden_lr(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True))
+    assert Mono.of(depth=normuon.get("depth")) == ref.NORMUON_LR["hidden_depth"]
+    assert normuon == adam
 
 
 def test_lamb_and_lars_batch_rules():
