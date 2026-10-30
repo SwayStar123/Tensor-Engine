@@ -937,10 +937,10 @@ def test_a_sphere_is_per_member():
 # ----- frontend ----------------------------------------------------------------------------------------------------
 
 class MoE(nn.Module):
-    """A pre-norm MoE block in plain torch: router -> sigmoid or sqrt(softplus) -> top-k route over SwiGLU experts
-    (grouped_linear), plus a shared expert, into a residual add."""
+    """A pre-norm MoE block in plain torch: router -> sigmoid, sqrt(softplus) or softmax over the experts -> top-k route
+    over SwiGLU experts (grouped_linear), plus a shared expert, into a residual add."""
 
-    def __init__(self, width=32, experts=4, k=2, router="sigmoid", vocab=64):
+    def __init__(self, width=32, experts=4, k=2, router="sigmoid", vocab=64, normalize=True):
         super().__init__()
         d, ff = width, width
         self.embed = nn.Embedding(vocab, d)
@@ -954,24 +954,27 @@ class MoE(nn.Module):
         self.shared_down = nn.Linear(ff, d, bias=False)
         self.norm_f = nn.RMSNorm(d)
         self.head = nn.Linear(d, vocab, bias=False)
-        self.k, self.router_act = k, router
+        self.k, self.router_act, self.normalize = k, router, normalize
 
     def forward(self, idx):
         h = self.embed(idx)
         x = self.norm(h)
         logits = self.router(x)
-        scores = torch.sigmoid(logits) if self.router_act == "sigmoid" else sqrt_softplus(logits)
+        if self.router_act == "softmax":
+            scores = logits.softmax(-1)
+        else:
+            scores = torch.sigmoid(logits) if self.router_act == "sigmoid" else sqrt_softplus(logits)
         hidden = F.silu(grouped_linear(x, self.w_gate)) * grouped_linear(x, self.w_up)
         values = grouped_linear(hidden, self.w_down, batched=True)
-        out = route(scores, values, self.k, normalize=True, scale=1.5, bias=self.balance)
+        out = route(scores, values, self.k, normalize=self.normalize, scale=1.5, bias=self.balance)
         out = out + self.shared_down(F.silu(self.shared_up(x)))
         return self.head(self.norm_f(h + out))
 
 
-def _trace(router):
+def _trace(router, normalize=True):
     from tensor_engine.frontend import trace
-    return trace(lambda width, experts: MoE(width, experts, router=router), lambda m: (torch.randint(0, 64, (2, 8)),),
-                 None, {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)})
+    return trace(lambda width, experts: MoE(width, experts, router=router, normalize=normalize),
+                 lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)})
 
 
 @pytest.mark.parametrize("router", ["sigmoid", "sqrt_softplus"])
@@ -987,6 +990,29 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
         assert not d.issues, (opt.name, d.issues)
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
     assert rules_["w_down"].eps.get("experts") == F_(-1, 2)
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
+    """probs = softmax(router(x)) over the experts feeds the route (Mixtral renormalises the selected k, Qwen3-MoE does
+    not): renormalised, the softmax's 1/N cancels and the rules are the sigmoid router's; read raw, the routed output and
+    every expert's gradient carry it."""
+    t = _trace("softmax", normalize)
+    softmax = next(op for op in t.graph.ops if op.kind == "feature_softmax")
+    route_op = next(op for op in t.graph.ops if op.kind == "route")
+    assert route_op.inputs[0] is softmax.output and softmax.attrs["over"].size == Mono.of(experts=1)
+    for opt in (ADAM, MUON, SGD):
+        d = derive_for(t.graph, opt)
+        assert not d.issues, (opt.name, d.issues)
+    d = derive_for(t.graph, ADAM)
+    rules_ = parameterize(d, ADAM)
+    assert set(rules_) == {name for name, _ in MoE().named_parameters()}
+    assert _along(d.forward[route_op.output.name], "experts") == (0 if normalize else -1)
+    assert rules_["w_down"].eps.get("experts") == (F_(-1, 2) if normalize else F_(-3, 2))
+    sigmoid = parameterize(derive_for(_trace("sigmoid").graph, ADAM), ADAM)["router.weight"]
+    coefficients = ("multiplier", "init_std", "lr", "eps", "weight_decay")
+    same = [getattr(rules_["router.weight"], c) == getattr(sigmoid, c) for c in coefficients]
+    assert all(same) if normalize else same == [True, True, True, False, True]
 
 
 def test_traced_param_groups_step_each_member():

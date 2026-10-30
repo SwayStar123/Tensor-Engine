@@ -14,6 +14,8 @@ import TensorEngine.Rules.Claims.ActSoftplusLipschitz
 import TensorEngine.Rules.Claims.AddBackward
 import TensorEngine.Rules.Claims.AddBound
 import TensorEngine.Rules.Claims.AddForward
+import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
+import TensorEngine.Rules.Claims.BlockSoftmaxWeights
 import TensorEngine.Rules.Claims.BoundedDecayForward
 import TensorEngine.Rules.Claims.BroadcastBackwardSum
 import TensorEngine.Rules.Claims.ExpandForward
@@ -165,6 +167,13 @@ def softmaxVisible : Expr :=
   backward := [(.ite (.and (.flag .copyCommon) (.strIn (.var .gradientScale) ["training"])) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .inputSize)) (.cons "mean" (.var .grad) (.cons "noise" (.var .grad) .nil))) false) 0 none) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .inputSize)) (.cons "mean" (.var .grad) (.cons "noise" (.var .grad) .nil))) false) 1 none))]
   paramActivation := none
 
+/-- `feature_softmax` -/
+@[simp] def feature_softmax : RuleSet where
+  forward := (.seq (.regime (.input 0) .unit true) (.claim Claims.BLOCK_SOFTMAX_WEIGHTS (.cons "size" (.var .overSize) .nil) false))
+  delta := (.ite (.absent (.change 0)) .none (.seq (.require (.change 0)) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 0) (.cons "size" (.var .overSize) .nil)) false)))
+  backward := [(.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.var .grad) (.cons "size" (.var .overSize) .nil)) false)]
+  paramActivation := none
+
 /-- `gain` -/
 @[simp] def gain : RuleSet where
   forward := (.claim Claims.GAIN_FORWARD (.cons "sigma" (.need (.var .sigma) "sigma") (.cons "x" (.input 0) .nil)) false)
@@ -293,31 +302,31 @@ def softmaxVisible : Expr :=
 
 /-- The rule set the primitive of each kind runs for `forward` (a kind not listed: a hand-written rule). -/
 @[simp] def forwardTable : List (String × RuleSet) :=
-  [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
-   ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
-   ("stop_gradient", stop_gradient), ("stream", stream)]
+  [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("feature_softmax", feature_softmax), ("gain",
+   gain), ("grouped", grouped), ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm",
+   norm), ("offset", offset), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual),
+   ("rope", rope), ("scale", scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform",
+   spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def forwardRules (kind : String) : Option RuleSet := forwardTable.lookup kind
 
 /-- The rule set the primitive of each kind runs for `delta` (a kind not listed: a hand-written rule). -/
 @[simp] def deltaTable : List (String × RuleSet) :=
-  [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
-   ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
-   ("stop_gradient", stop_gradient), ("stream", stream)]
+  [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("feature_softmax", feature_softmax), ("gain",
+   gain), ("grouped", grouped), ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm",
+   norm), ("offset", offset), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual),
+   ("rope", rope), ("scale", scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform",
+   spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def deltaRules (kind : String) : Option RuleSet := deltaTable.lookup kind
 
 /-- The rule set the primitive of each kind runs for `backward` (a kind not listed: a hand-written rule). -/
 @[simp] def backwardTable : List (String × RuleSet) :=
-  [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
-   ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
-   ("stop_gradient", stop_gradient), ("stream", stream)]
+  [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("feature_softmax", feature_softmax), ("gain",
+   gain), ("grouped", grouped), ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm",
+   norm), ("offset", offset), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual),
+   ("rope", rope), ("scale", scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform",
+   spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def backwardRules (kind : String) : Option RuleSet := backwardTable.lookup kind
 

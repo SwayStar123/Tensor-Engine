@@ -228,8 +228,7 @@ DIFFUSION_INPUT = lambda _model: (torch.randn(2, 3, 8, 8), torch.tensor(1))  # n
 
 GROWING_TABLE = ("mul_5: fixed table shape differs between builds [(1, 1, 4, 4), (1, 1, 4, 8)]; a table that grows "
                  "with a scaling axis (e.g. rotary cos/sin over a growing head_dim) has no entry-scale rule")
-ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over experts) is not supported; top-k routing "
-          "traces through the route primitive")
+ROUTER = "topk: operation topk does not handle non-token physical layout"
 
 # expected: None when the model traces, else the exact rejection
 CASES = (

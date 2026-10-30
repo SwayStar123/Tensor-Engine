@@ -3377,9 +3377,10 @@ class _Builder:
             x = args[0]
             if x.axes[dim].merged is not None:
                 raise FrontendError(f"{n1.name}: softmax over flattened batch and position axes is not supported")
+            if x.axes[dim].role == "feat":
+                return self.feature_softmax(n1, x, dim)
             if x.axes[dim].role != "pos":
-                raise FrontendError(f"{n1.name}: softmax over a feature axis (e.g. router scores over experts) is not "
-                                    "supported; top-k routing traces through the route primitive")
+                raise FrontendError(f"{n1.name}: softmax over the batch axis is not supported")
             positions = [k for k, axis in enumerate(x.axes) if axis.role == "pos"]
             if (len(positions) != 2 or dim % len(x.axes) != positions[-1]
                     or any(size == 1 for size in self.sizes(n1.args[0], positions[0]))):
@@ -3767,6 +3768,12 @@ class _Builder:
             x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
         extent = axis.dim if axis.role == "feat" else self.count(n, x, dim)
         return x, Reduction.of(self.g, (extent,), n.name, ((self.executed_axes(n, x)[dim],), len(roles)))
+
+    def feature_softmax(self, n, x: Value, dim: int) -> Value:
+        """A softmax over feature axis ``dim`` (`Graph.feature_softmax`), which must be executed last."""
+        if self.executed_axes(n, x)[dim] != len(x.axes) - 1 or x.tensor.dims[-1] != x.axes[dim].dim:
+            raise FrontendError(f"{n.name}: softmax over a feature axis that is not executed last is not supported")
+        return replace(x, tensor=self.g.feature_softmax(x.tensor, x.axes[dim].dim, n.name))
 
     def count(self, n, x: Value, k: int) -> Count:
         """The count of batch or position axis ``k`` of ``x`` (the input of the reducing FX node ``n``)."""
