@@ -10,7 +10,7 @@ from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from ..rulelang import (DX, G, K, NOTHING, ONE_, Acting, And, Attr, Cat, Change, Do, Fail, Flag, If, Input, Le,
+from ..rulelang import (DX, G, K, NOTHING, ONE_, Absent, Acting, And, Attr, Cat, Change, Do, Fail, Flag, If, Input, Le,
                         Let, MaxOf, Not, Ref, Require, Str, Sum, SumGains, Var, aligned_gain, claim, present, present_,
                         str_eq, trained_common)
 from .base import ALL, Primitive, mix, passes
@@ -39,8 +39,10 @@ SOURCES = aligned_gain(STREAMS, Str("activation_alignment"))
 
 
 def mixed(deviations, means):
-    return Sum(Cat(present("FIXED_SUM_ANNIHILATION", change=Change(1), deviation=deviations),
-                   present("HYPER_STREAM_DEVIATION", eps=DEFECT, change=Change(1), mean=means)), SOURCES)
+    """Without a mixing change nothing is read (the context's deviation included)."""
+    return If(Absent(Change(1)), NOTHING,
+              Sum(Cat(present("FIXED_SUM_ANNIHILATION", change=Change(1), deviation=deviations),
+                      present("HYPER_STREAM_DEVIATION", eps=DEFECT, change=Change(1), mean=means)), SOURCES))
 
 
 # the stream's change transported by the mixing (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT)
