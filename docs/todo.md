@@ -144,26 +144,36 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      batch (any inputs, cancelling classes included), NormAdam (ε_norm ≥ 0) and attention (every S, d, T, Lipschitz
      loss, row averages; `attention_adam_limit`, `attention_adam_avg_limit`);
    - Muon limits need no pivot or input condition either (frozen route; act, act', ℓ' Lipschitz, act' bounded,
-     ε0 > 0 or τ*_w > 0), batch and B = 1, trained averages included. Open: ε0 = 0 without τ*_w > 0 (Newton–Schulz
-     is discontinuous at a vanishing Gram; findings 2026-10-29);
+     ε0 > 0 or τ*_w > 0), batch and B = 1, trained averages included. ε0 = 0 without τ*_w > 0 is settled negatively
+     (one-step witness, act = id, squared loss): no limit (`muon_eps0_degenerate_no_limit`,
+     `muon_tau_alternative_needed`) and the limit program does not determine the executed limit
+     (`muon_eps0_degenerate_undetermined`). τ*_w > 0 is sufficient, not necessary (ℓ' ≡ 0 converges);
+   - Adam ε → 0: ε > 0 is needed at a degenerate limit gradient (`adam_eps0_degenerate_no_limit`, network law
+     `adam_eps0_network_law`: tanh, squared loss, T = 1; no limit at ε = 0 though every ε > 0 gives 0). Open: the ε = 0
+     limit at ℓ'(f*_0) ≠ 0 (Reg without ε > 0, act, act' atomless). Missing: an a.e. version of `Outer.outer_lln` /
+     `OuterClose` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with (ρ⊗ρ){a⊙b = 0} = 0; t = 1 only
+     via `netsorPW_master_frozen`;
    - batch pivots, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
      zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
      the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
-     ReLU batches: no pivot condition (`batch_relu_mlp_t_steps`, piecewise frozen route); open: `KinksOK` for B > 1
-     (missing: a no-atom proof for the second and later forward uses of a step; one input: `relu_t_kinksOK`);
+     ReLU batches: no pivot condition (`batch_relu_mlp_t_steps`, piecewise frozen route). `KinksOK` is discharged
+     under nonzero inputs plus FwdFresh and BwdFresh, pivot-like conditions on the limit Cholesky factor, sufficient
+     only (`batch_relu_kinks_ok`, `batch_relu_mlp_t_steps_fresh`, `batch_relu_network_law_fresh`). At T = 1 it holds
+     iff every input is nonzero, no freshness (`batch_relu_kinks_ok_one_step`, `_one_step` limits and network law); a
+     zero input with T ≥ 1 breaks the syntactic hypothesis only. Freshness is witnessed for B = 1 at every T and for
+     B = 2 at T = 1 (`batch_relu_fresh_witness`). Open: a B ≥ 2, T ≥ 2 witness (needs the pivot of a step's second
+     example and the transposed pivots of the last step), and a freshness-free statement for T ≥ 2 (cancelling
+     histories, e.g. a repeated input with conflicting labels, fail freshness);
    - Adam + ReLU (`adam_relu_*`, one input): `NonDegenerateG` and the no-atom conditions are proved
      (`adam_relu_t_steps_limit_momentum`); its ℓ' ≠ 0, η ≠ 0 are what the `KinksOK` proof needs, so the piecewise
      frozen route would remove no hypothesis. Open: a batch Adam + ReLU program (`KinksOK` as for batch SGD);
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
-   - **Parked 2026-10-22:** TailUI (degree ≥ 2 tests) for Adam's h2_t, δh2_t. Partial results: fixed-threshold scalar
-     products and finite sums are done, and the loss coefficient's fixed-threshold premise is proved under `Reg` alone
-     (`adam_loss_scalar_bound`). The frozen program would satisfy TailUI, but mean-square closeness does not transfer
-     it. h2_t and δh2_t still
-     need a structure-sensitive moment bound for their dependent executed actions `W x/√n`; bounded coordinates of an
-     arbitrary matrix-dependent `x` do not suffice (aligning `x` with `m=o(n)` row sums makes the empirical q-th moment
-     grow as `(n/m)^(q-1)`). Blocking lemma:
-     `tailUI_adam_executed_gvars` needs the finite-width conditional-Gaussian/correction-direction moment bound for
-     `gvarsT ... (AdamMlp.Xexec c)`.
+   - **Parked 2026-10-22:** TailUI (degree ≥ 2 tests) for Adam's h2_t. Done: δh2_t and every non-h2 quantity at every
+     degree under `Reg` (`adam_net_avg_all_degrees`, network law `adam_net_avg_all_degrees_network_law`), h2_t (t ≥ 1)
+     under nonzero transposed pivots (`adam_transposed_pivots`; injective act, act' ≠ 0, so not relu / SiLU / GELU).
+     Open: h2_t pivot-free. Missing lemma `adam_fwd_gvar_mom`: the 2r-th empirical moment of the forward G-var
+     W_0 x1_t/√n is bounded in probability without bounding the inverse empirical pivots of the transposed uses, a
+     finite-width Stein / CLT-rate bound (mean-square closeness to the frozen program transfers no higher moment).
    - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 done): ε_norm = 0 needs act bounded away from 0 on a
      half-line (a proof device for a δ-uniform moment floor); relu (`KinksOK`); batch > 1;
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
