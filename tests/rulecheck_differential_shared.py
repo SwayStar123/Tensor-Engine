@@ -862,10 +862,29 @@ def _sweep_queries(args, calls=None) -> list[tuple[str, tuple]]:
     try:
         return [_sweep_query(args, calls=calls)]
     except _Piecewise:
-        d = solve._evaluated(*args)
-        axes = sorted({a for kind in (d.forward, d.delta) for v in kind.values() if isinstance(v, Envelope)
-                       for a in v.axes})
-        return [_sweep_query(_along_args(args, rates)) for rates in _rays(axes)]
+        return [_sweep_query(_along_args(args, rates)) for rates in _rays(_evaluation_axes(args))]
+
+
+def _evaluation_axes(args) -> list[str]:
+    """Every axis of a piecewise value the sweep query of ``args`` encodes: forward scales, every channel's change
+    and every stream's prop / prop_grown value of solve's runs of `_propagate`."""
+    captured = []
+    real = solve._propagate
+
+    def spy(g, scales, ctx, streams, *rest):
+        out = real(g, scales, ctx, streams, *rest)
+        captured.append((dict(streams), out))
+        return out
+
+    solve._propagate = spy
+    try:
+        solve._evaluated(*_pinned(args))
+    finally:
+        solve._propagate = real
+    values = [v for streams, (fwd, change, updated) in captured
+              for v in [*fwd.values(), *(m for c in change.values() for m in c.values()),
+                        *(m for s in (*streams.values(), *updated.values()) for m in s.values())]]
+    return sorted({a for v in values if isinstance(v, Envelope) for a in v.axes})
 
 
 def test_sweep_query_reuses_recorded_propagation(monkeypatch):
