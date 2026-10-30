@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 8%** (11399 of 147687 lines); **claim-count share: 24%** (144 of 608 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 23%** (34602 of 147687 lines).
+- **single-source (claims the engine reads): 8%** (11399 of 147657 lines); **claim-count share: 24%** (144 of 608 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 23%** (34602 of 147657 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 31%; 31% including TP. Generated Lean is not counted in those hand-written shares: 29841 lines, of which 19653 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -71,7 +71,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 6028 | 4.1% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 44904 | 30.4% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 48894 | 33.1% | none (research) |
+| research | 48864 | 33.1% | none (research) |
 | unreached | 1353 | 0.9% | none (no root uses it) |
 
 ### Per area
@@ -81,7 +81,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |
 |---|---:|---:|---|---:|---|---:|
 | Programs | 27327 | 1% | extra | 0 / 35 | - | 766 (0) |
-| Blocks | 19501 | 0% | extra | 0 / 44 | - | 607 (0) |
+| Blocks | 20193 | 0% | extra | 0 / 44 | - | 607 (0) |
 | RuleCheck | 14219 | 97% | rule model | 0 / 8 | - | 73 (0) |
 | TrainedAttention | 5882 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | AttentionLimit | 4615 | 0% | extra | 0 / 9 | - | 136 (0) |
@@ -115,7 +115,6 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | AdamPositions | 877 | 32% | extra | 0 / 6 | - | 94 (0) |
 | Elementwise | 784 | 74% | rule | 28 / 33 | primitives, rules | 468 (0) |
 | ErfBridge | 783 | 0% | research | 0 / 6 | - | 50 (0) |
-| - | 770 | 0% | research | - | - | 0 (0) |
 | Positivity | 741 | 2% | extra | 0 / 16 | - | 230 (0) |
 | Pairing | 694 | 0% | research | 0 / 13 | - | 160 (0) |
 | AttnBall | 650 | 0% | research | 0 / 19 | - | 169 (0) |
@@ -159,6 +158,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: Elementwise, Positivity, RuleCheck, TrainedRules | 74 | 57% | rule | - | - | 0 (0) |
 | shared: ActLower, Coefficients, Elementwise, Positivity, Programs, RatesPair, RuleCheck, ShiftExp, TrainedRules, TrainedStack, TrainingNoAtom | 73 | 59% | rule | - | - | 0 (0) |
 | Common | 69 | 100% | rule | - | - | 0 (0) |
+| - | 48 | 0% | unreached | - | - | 0 (0) |
 | AdamLimit | 26 | 0% | research | 0 / 6 | - | 126 (0) |
 | NonSmooth | 24 | 0% | research | 0 / 5 | - | 125 (0) |
 | Stability | 15 | 0% | research | 0 / 4 | - | 69 (0) |
