@@ -13,11 +13,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.BatchLimit
 import TensorEngine.Proofs.BatchLimit.GradMean
-import TensorEngine.Proofs.BatchLimit.Relu
 import TensorEngine.Proofs.BatchLimit.ReluFreshLimit
-import TensorEngine.Proofs.BatchLimit.ReluNecessity
-import TensorEngine.Proofs.BatchLimit.ReluOneStep
-import TensorEngine.Proofs.BatchLimit.ReluWitness
 
 open MeasureTheory ProbabilityTheory
 

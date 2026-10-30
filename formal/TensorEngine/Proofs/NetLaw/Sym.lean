@@ -9,13 +9,11 @@
    * `netLawD_out0_null` (P4): P(f_0 = 0) = 0 when act vanishes only at 0;
    * `cvp_V`, `cvp_H` (P5): (Σ v_i²)/n → 1 and (Σ U_i0²)/n → 1;
    * `cvP_matsLaw_iff_netLawD` (P6): the transfer between the program's array law and `netLawD 2`. -/
-import TensorEngine.Proofs.NetLaw.Transport
-import TensorEngine.Proofs.Programs.OddGauss
-import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
-import TensorEngine.Proofs.Programs.Master
-import TensorEngine.Proofs.Programs.General.X.MlpNet
 import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.Programs.General.Example
+import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
+import TensorEngine.Proofs.Programs.OddGauss
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

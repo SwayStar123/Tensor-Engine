@@ -5,7 +5,6 @@
    * `absTanh_cvp`: ⟨|tanh h2_0|⟩_n converges in probability under the iid network law to a limit L0 > 0: the
      limit h2*_0 is the nondegenerate Gaussian (pivot) ξ_2 shifted by the constant η Fs_0 (Fs_0 is the forward
      outer term of an empty history), and |tanh| vanishes at a single point. -/
-import TensorEngine.Proofs.NetLaw.Adam
 import TensorEngine.Proofs.Programs.Adam.Eps0
 import TensorEngine.Proofs.Programs.Adam.TanhAdam
 

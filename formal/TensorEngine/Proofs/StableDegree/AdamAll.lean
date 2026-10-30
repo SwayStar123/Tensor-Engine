@@ -13,14 +13,10 @@
    act' ≠ 0 (tanh, `adam_tanh_all_degrees`), not for relu, SiLU, GELU. The pivot-free statement is open: its missing
    lemma is `adam_fwd_gvar_mom` (moments of g^(fI t) without bounded inverse pivots). -/
 import TensorEngine.Proofs.Programs.Adam.Meas
-import TensorEngine.Proofs.Programs.Adam.Pivots
 import TensorEngine.Proofs.Programs.Adam.TanhAdam
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.StableDegree.Adam
 import TensorEngine.Proofs.StableDegree.AdamFree
-import TensorEngine.Proofs.StableDegree.Moments.Alg
 import TensorEngine.Proofs.StableDegree.Moments.GVar
-import TensorEngine.Proofs.StableDegree.Moments.Tight
 
 open MeasureTheory Filter Topology Finset
 

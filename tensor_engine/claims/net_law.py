@@ -9,7 +9,7 @@ from .stable_degree import all_degrees_identity
 from .norm_adam import EPS0_FLOOR, EPS0_HYPS
 
 AREA = "NetLaw"
-LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.AdamDegree",
+LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam",
                 "TensorEngine.Proofs.NetLaw.NormNet",
                 "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NetLaw.Batch",
                 "TensorEngine.Proofs.NetLaw.MuonBatch", "TensorEngine.Proofs.NetLaw.AttentionAdam",

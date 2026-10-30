@@ -14,8 +14,7 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "BatchLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BatchLimit.Dedup", "TensorEngine.Proofs.BatchLimit.ReluDefs",
-                                 "TensorEngine.Proofs.BatchLimit.ReluFresh", "TensorEngine.Proofs.BatchLimit.ReluWitness",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BatchLimit.Dedup", "TensorEngine.Proofs.BatchLimit.ReluWitness",
                                  "TensorEngine.Proofs.BatchLimit.Trained")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

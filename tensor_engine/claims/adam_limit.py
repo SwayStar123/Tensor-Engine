@@ -14,7 +14,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "AdamLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Adam.Limit", "TensorEngine.Proofs.Programs.Adam.Eps0Limit")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Data.Real.Sign", "TensorEngine.Proofs.NetLaw.Adam")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _NET = ("Network (`Programs.AdamMlp`, configuration `Cfg` = (act, act', ℓ', η, β₁, β₂, ε)): x ↦ "

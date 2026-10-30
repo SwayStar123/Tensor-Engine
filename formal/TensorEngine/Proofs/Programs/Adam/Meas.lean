@@ -4,7 +4,6 @@
    Every input is phiRow of the row and the events, built from act, act', ℓ' (measurable) and Adam's update
    (`adS`, measurable everywhere: division and square root are); the events are finite outer averages of these. -/
 import TensorEngine.Proofs.Programs.Adam.Congr
-import TensorEngine.Proofs.Programs.General.X.Base
 
 open MeasureTheory
 

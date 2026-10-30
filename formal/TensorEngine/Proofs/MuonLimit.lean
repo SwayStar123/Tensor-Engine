@@ -11,8 +11,6 @@
    the exact one-step output, no limit, the limit program does not determine it). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.MuonLimit
-import TensorEngine.Proofs.Programs.Muon.FrozenLimit
-import TensorEngine.Proofs.Programs.Muon.TauPos
 import TensorEngine.Proofs.Programs.Muon.Eps0Limit
 
 open MeasureTheory ProbabilityTheory

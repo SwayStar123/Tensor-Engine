@@ -11,7 +11,6 @@
 import TensorEngine.Proofs.NetLaw.Sym
 import TensorEngine.Proofs.Programs.Muon.Eps0
 import TensorEngine.Proofs.Programs.Muon.TauPos
-import TensorEngine.Proofs.UpdatesBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

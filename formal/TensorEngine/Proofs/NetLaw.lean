@@ -1,6 +1,5 @@
 import TensorEngine.Generated.NetLaw
 import TensorEngine.Proofs.AdamRelu.Momentum
-import TensorEngine.Proofs.BatchLimit.Relu
 import TensorEngine.Proofs.NetLaw.AdamDegree
 import TensorEngine.Proofs.NetLaw.NormAdam
 import TensorEngine.Proofs.NetLaw.ReluFresh

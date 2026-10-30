@@ -1,7 +1,7 @@
 /- Deterministic bounds on the moments of the resampled program (`GenX.resGen`): the new G-var of instruction k is
    `newCoord` of the answers a_s = Π e^s, and `mom_newCoord_le` bounds its 2r-th moment by the moments of the answers
    and of the Gram-Schmidt directions of the OPPOSITE class only: no pivot appears. -/
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
+import TensorEngine.Proofs.Programs.General.X.Defs
 import TensorEngine.Proofs.StableDegree.Moments.Alg
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset

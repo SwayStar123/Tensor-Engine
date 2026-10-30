@@ -4,10 +4,8 @@
    moments of the opposite-class directions are (exact resampling law, `Moments/Det.lean`, independence of the fresh
    Gaussian column from the earlier directions). `gsDir_mom_bdd`: the directions' moments are bounded when the
    inputs' moments and the inverse pivots are. -/
-import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.Programs.Stability.Tail
-import TensorEngine.Proofs.StableDegree.Moments.Alg
 import TensorEngine.Proofs.StableDegree.Moments.Det
 import TensorEngine.Proofs.StableDegree.Moments.Tight
 

@@ -11,7 +11,6 @@
    * `IsDG`: functions ξ_j G(ξ) (G free of ξ_j), with `E[ξ_t F] = 0`;
    * `zG_split`: the row map as a linear form (`ecf`) plus the Ż terms (`dterm`). -/
 import TensorEngine.Proofs.Programs.General.X.MCalc
-import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
 import TensorEngine.Proofs.Programs.NonSmooth.PivPW
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
