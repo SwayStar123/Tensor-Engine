@@ -1129,8 +1129,9 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
         engine.zero_grad(set_to_none=True)
         trainable = [parameter for parameter in parameters.values() if parameter.requires_grad]
         try:        # differentiable gradients: the roundoff bound differentiates them by the projection
-            gradients = torch.autograd.grad((module_output.to(dtype) * projection).sum(), trainable,
-                                            retain_graph=True, create_graph=True, allow_unused=True) if trainable and module_output.requires_grad else []
+            gradients = torch.autograd.grad(
+                (module_output.to(dtype) * projection).sum(), trainable, retain_graph=True, create_graph=True,
+                allow_unused=True) if trainable and module_output.requires_grad else []
         except RuntimeError as exc:
             raise FrontendError(f"graph check could not differentiate the module's gradients: {exc}") from exc
         module_gradients = dict(zip((id(parameter) for parameter in trainable), gradients))
