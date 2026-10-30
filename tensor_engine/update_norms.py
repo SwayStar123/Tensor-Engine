@@ -171,6 +171,11 @@ class UnitRMS(Transform):
         return self.inner.null_map_sampler()
 
 
+def _rank_one_is_sign() -> bool:
+    """Balanced on a rank-one gradient is a sign outer product (claims.BALANCED_RANK_ONE_SIGN)."""
+    return "rank_one_step_is_sign_outer_product" in BALANCED_RANK_ONE_SIGN.facts
+
+
 @dataclass(frozen=True)
 class Balanced(Transform):
     """Sinkhorn-balanced Nesterov update.
@@ -227,7 +232,7 @@ class Balanced(Transform):
 
     @property
     def _sign_outer_product(self):
-        return self.rank == "one" and "rank_one_step_is_sign_outer_product" in BALANCED_RANK_ONE_SIGN.facts
+        return self.rank == "one" and _rank_one_is_sign()
 
     @property
     def assumes(self):
@@ -235,8 +240,9 @@ class Balanced(Transform):
 
     @property
     def cap(self):
-        """R (claims.BALANCED_DIAGONAL: the step's rank is at most its gradient's): None for "full", ONE for "one",
-        `USES_RANK` (resolved per use by the linear rule), or the Mono."""
+        """R (claims.BALANCED_DIAGONAL: the step's rank is at most its gradient's): ONE for "one", `USES_RANK`
+        (resolved per use by the linear rule) or the Mono; None (no cap) for "full", or without the fact
+        `step_rank_at_most_gradient_rank` (rank "one" stays capped by `rank_one_step_is_sign_outer_product`)."""
         if self._sign_outer_product:
             return ONE
         if self.rank == "full" or "step_rank_at_most_gradient_rank" not in BALANCED_DIAGONAL.facts:
@@ -264,6 +270,9 @@ class Balanced(Transform):
         if law.uses > 1:
             raise NotImplementedError("first-step coefficients of Balanced on a gradient of several uses: no closed form for "
                                       "the Sinkhorn fixed point of a rank-R Gaussian matrix (only R = 1 is a sign outer product)")
+        if not _rank_one_is_sign():
+            raise NotImplementedError("first-step coefficients of Balanced on a rank-one gradient: without "
+                                      "`balanced_rank_one_sign`'s fact the step is not a sign outer product")
         return Elementwise().first_step(law)
 
     def transposed(self):

@@ -72,7 +72,7 @@ class Softmax(Primitive):
         # within e^{+-4M} of v/K for a score range <= 2M (spread attention, assumed); sharp attention (range ~ ln K)
         # gives O(v)
         backward=(claim("SOFTMAX_DERIVATIVE", v=G, keys=VISIBLE),))
-    claims = rule_set.claims()
+    claims = rule_set.claims() + ("KEY_POSITION_NULL",)       # its invariance reads the causal shift fact
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """First-order centering of the smooth softmax Jacobian applied to the cotangent."""
@@ -94,13 +94,12 @@ class Softmax(Primitive):
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
 
-    def stated(self, op, assumptions=None):
-        return self.assumes + ((UNMASKED_SHIFT_INVARIANCE,) if _mask(op) == "none" else ())
-
     def invariance(self, op, out, copies):
         # softmax(s + c) = softmax(s) for any c constant along the keys: proved for the causal softmax only
-        shifts = _mask(op) == "none" or "causal_softmax_shift_invariant" in KEY_POSITION_NULL.facts
-        return [passes(out) | ({KEYS} if shifts else set())]
+        if _mask(op) == "none":
+            return [passes(out) | {KEYS}], (UNMASKED_SHIFT_INVARIANCE,)
+        shifts = "causal_softmax_shift_invariant" in KEY_POSITION_NULL.facts
+        return [passes(out) | ({KEYS} if shifts else set())], ()
 
     def forward_zero(self, op, z, pz):
         return False                        # weights summing to 1

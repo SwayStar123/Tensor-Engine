@@ -461,13 +461,15 @@ class Primitive:
             keep -= {d.name for d in op.param.shape}
         return frozenset(keep)
 
-    def invariance(self, op: Op, out: frozenset, copies: list[frozenset[str]]) -> list[frozenset]:
+    def invariance(self, op: Op, out: frozenset, copies: list[frozenset[str]]
+                   ) -> tuple[list[frozenset], tuple[Stated, ...]]:
         """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given those
         of the output (``out``, a set of `ANY`, `SCALE`, `POSITION`, `KEYS`) and the dims along which each input's slices
         are identical (``copies``): an operand whose every change is one of the output's invariances (or none at all, for
-        the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored output's operands are
-        ignored (`passes`), nothing else."""
-        return [passes(out)] * (len(op.inputs) + (op.param is not None))
+        the values the op is at) gets `ALL`, i.e. an identically zero gradient; and the unproved assumptions the op's own
+        invariances rest on (`onset.invariances` carries them to every result read from them). Default: an ignored
+        output's operands are ignored (`passes`), nothing else."""
+        return [passes(out)] * (len(op.inputs) + (op.param is not None)), ()
 
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:
         """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the

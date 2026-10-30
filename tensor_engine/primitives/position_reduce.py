@@ -96,7 +96,7 @@ class PositionReduce(Primitive):
         return ins[0]
 
     def invariance(self, op, out, copies):
-        return [passes(out, {POSITION})]
+        return [passes(out, {POSITION})], ()
 
     def forward_zero(self, op, z, pz):
         return z[0]

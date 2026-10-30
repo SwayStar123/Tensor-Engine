@@ -37,9 +37,9 @@ BRANCH_SCALE = {"1": None, "1/2": Mono.of(depth="-1/2")}
 
 @functools.lru_cache(maxsize=None)
 def _derived(qk_norm, alpha):
-    graph = lambda: deep_transformer(BRANCH_SCALE[alpha], biases=False, scale_heads=False, qk_norm=qk_norm)   # noqa: E731
-    d = derive(graph(), init_independent_of=("depth",))
-    return parameterize(d, ADAM), d.factors, graph(), final_values(graph(), ADAM, Assumptions(), ("depth",))
+    graph = deep_transformer(BRANCH_SCALE[alpha], biases=False, scale_heads=False, qk_norm=qk_norm)
+    d = derive(graph, init_independent_of=("depth",))
+    return parameterize(d, ADAM), d.factors, graph, final_values(graph, ADAM, Assumptions(), ("depth",))
 
 
 # The scales the hypotheses of `PTAdamW` assume (Proofs/TrainedStack/TfNet.lean `PAAdamW`, `PMAdamW`, `PTAdamW`), as
@@ -61,34 +61,30 @@ HYPOTHESES = {
 @pytest.mark.parametrize("alpha", ["1", "1/2"])
 @pytest.mark.parametrize("qk_norm", [False, True])
 def test_engine_derivation_is_the_transformer_theorems_hypotheses_and_conclusion(qk_norm, alpha):
-    """The scales `PTAdamW` assumes are the engine's derivation for `deep_transformer(scale_heads=False)` under Adam,
-    plain and QK-norm attention: at alpha = 1 (derived) equal to it; at alpha = 1/2 (branch scale imposed; the theorem is
-    conditional on its own-sum and prefix hypotheses) at least the engine's (its blocks' and gains' lr carry a further
-    depth^-1/2). The conclusion bounds the stream's forward scale and its displacement from init by constants: the
-    engine's final evaluation has the stream at every sublayer (the graph's stream ops) forward O(1) and every channel's
-    change at most O(1), not zero."""
+    """`PTAdamW`'s hypotheses are the engine's Adam scales for `deep_transformer(scale_heads=False)`, plain and QK-norm;
+    its conclusion holds in the engine's final evaluation: every stream tensor forward O(1), its changes O(1), not zero."""
     rules, factors, graph, values = _derived(qk_norm, alpha)
     assumed = {name: Mono.of(width=w, depth=d) for name, (w, d) in HYPOTHESES.items()}
-    exact = alpha == "1"
-    meets = lambda actual, bound: actual == bound if exact else actual.le(bound)     # noqa: E731
+    # the blocks' and gains' lr: at alpha = 1/2 a further depth^-1/2, which the hypotheses (`Upper` bounds) admit
+    lr = ({"block lr": assumed["block lr"], "gain lr": assumed["gain lr"]} if alpha == "1"
+          else {"block lr": Mono.of(width=-1, depth=F(-1, 2)), "gain lr": Mono.of(depth=F(-1, 2))})
+    assert all(lr[h].le(assumed[h]) for h in lr)
     mats = ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")
     gains = ("ln_attn", "ln_mlp") + (("q_norm", "k_norm") if qk_norm else ())
     for k in mats + gains + ("embed",):
         assert rules[k].multiplier == assumed["multiplier"], k
-        assert meets(rules[k].lr + rules[k].weight_decay, assumed["lr times decay"]), k
+        assert rules[k].lr + rules[k].weight_decay == assumed["lr times decay"], k
     assert rules["embed"].init_std == assumed["embedding init"] and rules["embed"].lr == assumed["embedding lr"]
     for k in mats:
-        assert rules[k].init_std == assumed["block init"], k
-        assert meets(rules[k].lr, assumed["block lr"]), k
+        assert rules[k].init_std == assumed["block init"] and rules[k].lr == lr["block lr"], k
     for k in gains:
-        assert meets(rules[k].lr, assumed["gain lr"]), k
-    assert meets(factors["scores"], assumed["score factor"])
+        assert rules[k].lr == lr["gain lr"], k
+    assert factors["scores"] == assumed["score factor"]
     branch = {op.output.name: factors.get(op.output.name, op.attrs["factor"])      # derived, else the imposed scale
               for op in graph.ops if op.kind == "residual"}
-    assert set(branch) == {"res_attn", "res_mlp"}
-    assert all(meets(f, assumed[f"branch multiplier {alpha}"]) for f in branch.values()), branch
+    assert branch == dict.fromkeys(("res_attn", "res_mlp"), assumed[f"branch multiplier {alpha}"])
     streams = [op.output.name for op in graph.ops if op.kind in solve.STREAM_OPS]
-    assert len(streams) == 3
+    assert streams == ["stream", "res_attn", "res_mlp"]
     for name in streams:
         forward, *changes = values[name]
         assert forward == Mono(), name

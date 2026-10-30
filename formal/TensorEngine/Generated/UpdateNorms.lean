@@ -65,8 +65,8 @@ def balanced_diagonal_identity : Prop :=
         ((fun U => rowN (colN U))^[k] (rowN (Matrix.diagonal keep * G))).rank ≤ G.rank
 
 /-- On a rank-one gradient G = a b^T (a in R^m, b in R^n, any signs or zeros): the row normalisation is exactly sign(a) (b / |b|)^T; after K = 2k + 3 >= 3 alternating normalisations (row first and last) the result is exactly sign(a) sign(b)^T / sqrt(n_b), n_b = #{j : b_j != 0} = sum_j sign(b_j)^2, and every further row-column pair leaves it unchanged (a fixed point). The zero-row mask keeps it rank one (D_keep a b^T = (keep a) b^T). So the balanced step sqrt(n) U^(K) = sqrt(n / n_b) sign(a) sign(b)^T is sign descent's step on that gradient (sign(a_i b_j) = sign(a_i) sign(b_j)) up to the factor sqrt(n / n_b) (1 for an input without zeros): entries +-1, a rank-one update with unit singular vectors sign(a)/sqrt(n_a), sign(b)/sqrt(n_b), and on the example's own input it is coherent: (sqrt(n) U^(K) b)_i = sign(a_i) sqrt(n / n_b) sum_j |b_j| (a law of large numbers sum over the fan-in, the aligned gain). Only K = 1 (one row normalisation) differs: sign(a) (b / RMS(b))^T, the input's magnitudes kept. About the mathematical normalisations (Mathlib `Matrix.vecMulVec`).
-    Used by: update_norms.Balanced.structure (a rank-one gradient: the balanced step is a sign outer product, an aligned rank-one update acting coherently on the example's input).
-    Read by (generated): update_norms.Balanced._sign_outer_product. -/
+    Used by: update_norms.Balanced.structure / cap / assumes / first_step (a rank-one gradient: the balanced step is a sign outer product, an aligned rank-one update acting coherently on the example's input).
+    Read by (generated): update_norms._rank_one_is_sign. -/
 def balanced_rank_one_sign_identity : Prop :=
   ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
     let rowN : Matrix (Fin m) (Fin n) ℝ → Matrix (Fin m) (Fin n) ℝ :=

@@ -160,11 +160,13 @@ class BroadcastMean:
     ``exponent`` is relative to the contribution's O(1) scale. ``None`` is an exact zero; ``statistic`` names a
     loss/data assumption that is reported with the affected parameter. ``training_only`` marks a graph-derived
     mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. A user-supplied
-    mean applies at every gradient scale.
+    mean applies at every gradient scale. ``rests_on``: the unproved assumptions a graph-derived mean rests on (an
+    exact zero by a loss invariance, `onset.Invariances`), reported with the affected parameter.
     """
     exponent: Mono | None
     statistic: str | None = None
     training_only: bool = False
+    rests_on: tuple[Stated, ...] = ()
 
 
 def attained_divisors(names) -> Stated:

@@ -126,7 +126,7 @@ class FeatureReduce(Primitive):
         return ()
 
     def invariance(self, op, out, copies):
-        return [passes(out)]
+        return [passes(out)], ()
 
     def forward_zero(self, op, z, pz):
         return z[0]

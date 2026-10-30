@@ -941,7 +941,8 @@ def _sweep_query(args, values_only: bool = False, calls=None):
 
 def _sweep_answer(args, values_only: bool = False, calls=None) -> tuple[str, tuple]:
     """solve's own run of `_propagate` (every call recorded; the last one is the result), its convergence and the
-    streams it ends with. ``values_only``: every tensor's forward scale and change per channel instead."""
+    streams it ends with. ``values_only``: per tensor name (inputs, then op outputs), its forward scale and change per
+    channel instead."""
     graph = args[0]
     assert calls is None or args[2].propagation is not None, "recorded calls are of the pinned evaluation"
     args = _pinned(args)
@@ -964,10 +965,9 @@ def _sweep_answer(args, values_only: bool = False, calls=None) -> tuple[str, tup
     calls = [c for c in calls if c[1].deviations is calls[-1][1].deviations]
     scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
     inputs = [t for t in graph.tensors.values() if t.producer is None]
-    if values_only:
-        return [[fwd[t], change[t]["shared"], change[t]["local"], merged_change(change[t])]
-                for t in inputs + [op.output for op in graph.ops]]
     order = inputs + [op.output for op in graph.ops]
+    if values_only:
+        return {t.name: [fwd[t], change[t]["shared"], change[t]["local"], merged_change(change[t])] for t in order}
     assert len(order) == len(graph.tensors) == len(fwd), "every tensor is a graph input or one op's output"
     index = {t: i for i, t in enumerate(order)}
     encoded = []
@@ -1054,9 +1054,7 @@ def final_values(graph: Graph, optimizer, assumptions: Assumptions = Assumptions
                  init_independent_of: tuple = ()) -> dict[str, list]:
     """Per tensor name, its forward scale and shared, local and merged changes in the evaluation `derive_for` ends
     with: the values `sweep_builtin` has the Lean model check for the same arguments."""
-    args = _final_evaluation(graph, optimizer, assumptions, init_independent_of)
-    order = [t for t in graph.tensors.values() if t.producer is None] + [op.output for op in graph.ops]
-    return {t.name: values for t, values in zip(order, _sweep_answer(args, values_only=True), strict=True)}
+    return _sweep_answer(_final_evaluation(graph, optimizer, assumptions, init_independent_of), values_only=True)
 
 
 def _expect(fn, *args) -> tuple | str:
@@ -1330,13 +1328,13 @@ def test_the_gate_catches_a_rule_branch_no_query_reaches():
     assert taken(("mlp2_relu", "pretrained_mlp"))[GROWN_PART] is True
 
 
-def _bounds(answer: str, values: list) -> bool:
+def _bounds(answer: str, values: dict) -> bool:
     """Whether a `sweep` answer's values bound ``values`` (solve's, piecewise) from above on every ray."""
     fields = dict(tok.split("=", 1) for tok in answer[3:].split(" ")) if answer.startswith("ok ") else {}
     lean = [[_parse_opt(v) for v in t.split("~")] for t in fields.get("vals", "-").split(";")]
     return len(lean) == len(values) and all(
         len(l) == len(v) and all((a is None) == (b is None) and (a is None or b.le(a)) for a, b in zip(l, v))
-        for l, v in zip(lean, values))
+        for l, v in zip(lean, values.values()))
 
 
 def _lean_form(q: str, answer: tuple) -> tuple:

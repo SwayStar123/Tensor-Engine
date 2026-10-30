@@ -1021,7 +1021,7 @@ class Rotated(Transform):
         if self.rank == "full" and self.left and self.right:     # Adam on flat singular values, giving U V^T
             return FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM
         derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
-        if self.left and self.right and self._spreads == (0, 0):  # rank one: one nonzero rotated coordinate
+        if self._own_eigenbases:                                  # rank one: one nonzero rotated coordinate
             return derived + (DAMPING_ABOVE_ROUNDOFF,)
         return derived
 
@@ -1042,16 +1042,17 @@ class Rotated(Transform):
         return Fraction(s[0]), Fraction(s[1])
 
     @property
-    def _unit_rank_one(self) -> bool:
-        """Rank one in the gradient's own eigenbases (spread 0 both sides): Q(G) = u v^T, unit u, v (ROTATED_RANK_ONE)."""
-        return (self.left and self.right and self._spreads == (0, 0) and self.rank != "full"
-                and "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts)
+    def _own_eigenbases(self) -> bool:
+        """Both sides rotated into the gradient's own eigenbases (spread 0)."""
+        return self.left and self.right and self._spreads == (0, 0)
 
     @property
     def structure(self):
-        if self.left and self.right and self._spreads == (0, 0) and self.rank == "full":
+        if self._own_eigenbases and self.rank == "full":
             return Structure.FLAT
-        return Structure.ALIGNED if self._unit_rank_one else Structure.SIGN
+        # rank one: Q(G) = u v^T, unit u, v (ROTATED_RANK_ONE)
+        unit_rank_one = self._own_eigenbases and "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts
+        return Structure.ALIGNED if unit_rank_one else Structure.SIGN
 
     def _sides(self, fi, fo) -> dict:
         """Fans each rotated side collects into one coordinate (spread s: fan^(1-s), an assumption; unrotated: 1)."""
@@ -1069,8 +1070,6 @@ class Rotated(Transform):
         b_in, b_out = _blocks(self.block, fi, fo)
         if self.rank == "full" and self.left and self.right:     # = U V^T: entries 1/sqrt(max(b_in, b_out))
             return _spectral_entry(ONE, b_in.min(b_out), b_in, b_out)
-        if self._unit_rank_one:
-            return _spectral_entry(ONE, ONE, b_in, b_out)
         return -self._rotated(fi, fo)
 
     def eps(self, g, fi, fo):

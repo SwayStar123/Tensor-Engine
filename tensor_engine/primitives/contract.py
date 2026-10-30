@@ -32,7 +32,7 @@ class Contract(Primitive):
     bilinear_score = True
 
     claims = ("CONTRACT_SELF_DIAGONAL", "CONTRACT_INIT_FORWARD", "CONTRACT_BACKWARD_KEYS",
-              "CONTRACT_BACKWARD_QUERIES")                # its change: `rules._product_delta` (claims.MUL_DELTA)
+              "CONTRACT_BACKWARD_QUERIES", "KEY_POSITION_NULL")   # its change: `rules._product_delta` (claims.MUL_DELTA)
 
     builders = ("contract",)
 
@@ -106,7 +106,7 @@ class Contract(Primitive):
         # scores a_q . b_k: a shift of the keys' operand b by a vector b0 the same at every position adds a_q . b0, constant
         # along the keys (operand 1 is the keys', as in `backward`)
         shifted = KEYS in out and "key_gradient_annihilates_position_constants" in KEY_POSITION_NULL.facts
-        return [passes(out), passes(out) | ({POSITION} if shifted else set())]
+        return [passes(out), passes(out) | ({POSITION} if shifted else set())], ()
 
     def forward_zero(self, op, z, pz):
         return z[0] or z[1]
