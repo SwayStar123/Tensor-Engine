@@ -27,16 +27,6 @@ namespace TensorEngine.Programs.AdamRelu
 open AdamMlp GenX GenX.NonSmooth
 open Limits (PseudoLipschitz)
 
-/-- A continuous function with two different values is not a.e. constant: {h ≠ B} has positive length. -/
-lemma vol_ne_of_cont {h : ℝ → ℝ} (hc : Continuous h) {x1 x2 : ℝ} (hne : h x1 ≠ h x2) (B : ℝ) :
-    volume {x : ℝ | h x - B ≠ 0} ≠ 0 := by
-  intro h0
-  have hae : (fun x => h x) =ᵐ[volume] fun _ => B := by
-    rw [Filter.EventuallyEq, ae_iff]
-    simpa [sub_eq_zero] using h0
-  have h := (Continuous.ae_eq_iff_eq volume hc continuous_const).1 hae
-  exact hne ((congrFun h x1).trans (congrFun h x2).symm)
-
 section Piv
 
 variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns} (H0 : Hyp0 c Fs Gs)
@@ -77,7 +67,7 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
     have ht' : (s - 2) / 3 < t := by rw [hu] at hs; unfold fI at hs; omega
     rw [hst]
     exact (ih _ ht').1
-  refine piv_of_pos H0 hFK hprev ?_
+  refine piv_of_resid_pos H0.pair.prog hFK hprev ?_
   cases t with
   | zero =>
       have h0u : 0 < u := by rw [hu]; unfold fI; omega
@@ -88,7 +78,7 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
         rw [hu] at hs
         unfold fI at hs
         omega
-      refine stdPi_pos_of_sections j ((meas_res H0 u) (measurableSet_singleton 0).compl) MeasurableSet.univ
+      refine stdPi_pos_of_sections j ((meas_res H0.pair.prog u) (measurableSet_singleton 0).compl) MeasurableSet.univ
         (fun _ _ => by simp) (by simp) fun ξ _ => ?_
       have e : {x : ℝ | Function.update ξ j x ∈ {ξ | resStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs)
           (idealPsi c Fs Gs) (K T) u ξ ≠ 0}}
@@ -108,7 +98,7 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
       have hBp : pPiv c T Fs Gs (bI t') := (ih t' (Nat.lt_succ_self t')).2
       have hu0 : 0 < u := by omega
       set j : Fin u := ⟨bI t', hjlt⟩ with hjdef
-      have hL : GenX.pg (pTh c T Fs Gs u) 0 (bI t') (bI t') ≠ 0 := piv_slope_pw H0 hjlt hBp
+      have hL : GenX.pg (pTh c T Fs Gs u) 0 (bI t') (bI t') ≠ 0 := piv_slope_pw H0.pair.prog hjlt hBp
       obtain ⟨Bd, hBd0, hBd⟩ := adS_bound H0.hc.β₂pos H0.hc.β₂lt H0.hc.εpos (c := c) (t' + 1)
       have hA := pos_h1_R H0 hu0 t' (fun s' hs' => ⟨by rw [hu]; unfold bI fI; omega,
         (ih s' (by omega)).2⟩) (|c.η| * Bd)
@@ -120,7 +110,7 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
         unfold fI at hs
         unfold bI
         omega
-      refine stdPi_pos_of_sections j ((meas_res H0 u) (measurableSet_singleton 0).compl)
+      refine stdPi_pos_of_sections j ((meas_res H0.pair.prog u) (measurableSet_singleton 0).compl)
         (measurableSet_lt (measurable_const (a := |c.η| * Bd)) (meas_h1 H0 u t')) (fun ξ x => ?_) hA
         fun ξ hξ => ?_
       · simp only [Set.mem_setOf_eq]
@@ -213,7 +203,7 @@ theorem piv_bwd_relu (hdl : ∀ f, c.dl f ≠ 0) {t u : ℕ} (hu : u = bI t) (ht
   have hjlt : fI t < u := by rw [hu]; unfold fI bI; omega
   have h1u : 1 < u := by rw [hu]; unfold bI; omega
   set j : Fin u := ⟨fI t, hjlt⟩ with hjdef
-  have hL : GenX.pg (pTh c T Fs Gs u) 0 (fI t) (fI t) ≠ 0 := piv_slope_pw H0 hjlt hF
+  have hL : GenX.pg (pTh c T Fs Gs u) 0 (fI t) (fI t) ≠ 0 := piv_slope_pw H0.pair.prog hjlt hF
   have hprev : ∀ s < u, cls (aMat T) aTr s = cls (aMat T) aTr u → pPiv c T Fs Gs s := by
     intro s hs hcl
     have hcs := piv_cls_bI T (hs.trans hBK) (hu ▸ hcl)
@@ -236,7 +226,7 @@ theorem piv_bwd_relu (hdl : ∀ f, c.dl f ≠ 0) {t u : ℕ} (hu : u = bI t) (ht
     simp only [hjdef] at this
     unfold fI at this
     omega
-  refine piv_of_pos H0 hBK hprev ?_
+  refine piv_of_resid_pos H0.pair.prog hBK hprev ?_
   have hAm : MeasurableSet {ξ : Fin u → ℝ | |c.η| * Bv < ξ ⟨1, h1u⟩} :=
     measurableSet_lt measurable_const (measurable_pi_apply _)
   have hApos : stdPi u {ξ : Fin u → ℝ | |c.η| * Bv < ξ ⟨1, h1u⟩} ≠ 0 := by
@@ -249,7 +239,7 @@ theorem piv_bwd_relu (hdl : ∀ f, c.dl f ≠ 0) {t u : ℕ} (hu : u = bI t) (ht
       constructor <;> intro hx <;> linarith
     rw [e]
     exact volume_affine_pos_ne one_ne_zero
-  refine stdPi_pos_of_sections j ((meas_res H0 u) (measurableSet_singleton 0).compl) hAm
+  refine stdPi_pos_of_sections j ((meas_res H0.pair.prog u) (measurableSet_singleton 0).compl) hAm
     (fun ξ x => ?_) hApos fun ξ hξ => ?_
   · simp only [Set.mem_setOf_eq]
     rw [Function.update_of_ne hne1]
