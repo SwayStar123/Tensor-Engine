@@ -110,9 +110,10 @@ class Optimizer:
         return self.transform_for(param, geometry).output_homogeneity
 
     def gradient_linear(self, param, geometry: ParamGeometry) -> bool:
-        """Whether the update is linear in the gradient history (`Transform.linear`). A raw manifold step keeps its
-        transform's (to first order: a sphere's retraction adds a second-order term, a spectral ball's projection is
-        nonexpansive); a normalised one rescales the step to lr * radius, whatever the gradient's size."""
+        """Whether a gradient residue ~u moves the weight by O(u lr) (`Transform.linear`): through a raw sphere or
+        Stiefel retraction linearly to first order, through a spectral ball's projection 1-Lipschitz (not linear: the
+        ball's boundary is active from init; `seeded.coupling` rejects manifolds itself). A normalised step rescales it
+        to lr * radius, whatever the gradient's size."""
         manifold = self.manifold_for(param, geometry)
         return self.transform_for(param, geometry).linear and (manifold is None or manifold.step == ManifoldStep.RAW)
 

@@ -4,8 +4,8 @@ whose rounding error keeps one sign along the path (Adam's moments, weights unde
 A format enters as a `Grid` (u, tiny), never by name. A state x and an input y >= 0 (Adam's v and g^2) under an EMA
 with 1 - decay <= u/2 never decrease (`freezes`; in any format below `flush_gradient` squared), rise only when y
 exceeds a band above x (`rise_band`), stall below a constant y (`constant_level`: biased low) and ratchet above a
-noisy one (`ratchet_path`: biased high). A zero state stays zero below `flush_gradient`, where an eps that rounds to zero
-(`vanishes`) leaves a zero denominator. decay = gain = 1 is a plain stored add: a weight under its step or a gradient
+noisy one (`ratchet_path`: biased high). A zero state stays zero below `flush_gradient`, where an eps that rounds to
+zero (`vanishes`) leaves a zero denominator. decay = gain = 1 is a plain stored add: a weight under its step or a gradient
 accumulator under micro-batches. An increment realises `rounded_mean` (structured: rounded to the spacing every step,
 so 0 below half a spacing and up to 2x below one; noise dithers it back to unbiased), so a weight's effective lr is
 biased by `update_bias` and a long sum follows `accumulation_path`. The feedback on a quadratic: GD stalls or keeps a
@@ -24,8 +24,7 @@ from statistics import NormalDist
 import numpy as np
 from scipy import special
 
-from .assumptions import (GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, MEAN_FIELD_RATCHET, MEAN_FIELD_SUM,
-                          STRUCTURED_STEP, Choice, Stated)
+from .assumptions import GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED_STEP, Choice, Stated
 from .calculus import Optimizer
 from .exponents import Mono
 from .parameterize import Gauge, MultiplierFree, parameterize
@@ -201,7 +200,8 @@ def residual_deviation(margin: float) -> float:
     margin m = lr sharpness / 2 in (0, 1) does not reduce. A deviation of k spacings steps round(2mk) of them, the
     quantised factor f = round(2mk) / (2mk) of `update_bias` with r = 2mk: it stalls (f = 0) iff 2mk < 1/2 and keeps
     a period-2 oscillation (m f >= 1: the stability edge lr sharpness < 2 moved to < 2 / f) only if
-    k <= 1 / (4 (1 - m)), and for an optimum on the grid (integer k) iff, ties aside. Larger deviations contract, as f -> 1 with k: the bias never blows the run up but leaves a loss floor
+    k <= 1 / (4 (1 - m)) (iff for an optimum on the grid, integer k; ties aside). Larger deviations contract, as
+    f -> 1 with k: the bias never blows the run up but leaves a loss floor
     of sharpness / 2 (bound spacing)^2, steepest toward the edge. Sharpness and margin are the caller's constants."""
     if not 0 < margin < 1:
         raise ValueError(f"margin {margin} outside (0, 1): GD on the quadratic is unstable in exact arithmetic")

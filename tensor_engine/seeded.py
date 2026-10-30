@@ -145,9 +145,9 @@ def coupling(d: Derivation, optimizer, left: str, right: str, rules: Mapping[str
     fixed linear path from the left's weight to the right's input), so x = sqrt(lr_L lr_R) ||C||, whatever the
     factors' current scales. In entry exponents, every quantity at its training scale (`solve.state`): lr = mu - the
     weight gradient; one left step moves the right's input by its own relative size rho (`solve.path_change` along
-    the pair's path minus `Derivation.trained`), and the right's weight gradient, linear in that input, by the same, so C's aligned entry
-    gain is K = grad_R + rho - mu_L; on a top singular pair spread over the N_L and N_R entries of the factors,
-    ||C|| = K + (N_R - N_L) / 2. ``rules``: `parameterize`'s (same derivation and optimizer), whose lr over the
+    the pair's path minus `Derivation.trained`), and the right's weight gradient, linear in that input, by the same,
+    so C's aligned entry gain is K = grad_R + rho - mu_L; on a top singular pair spread over the N_L and N_R entries
+    of the factors, ||C|| = K + (N_R - N_L) / 2. ``rules``: `parameterize`'s (same derivation and optimizer), whose lr over the
     optimizer's own (`Optimizer.lr`) is the schedule's (`sde.schedule`, batch and duration)."""
     path = product_pair(d.graph, left, right)
     for name in (left, right):

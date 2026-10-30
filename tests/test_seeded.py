@@ -8,7 +8,8 @@ import torch
 
 from experiments import seeded_escape_shipped as shipped
 from tensor_engine import ADAM, SGD, Mono, derive_for, lint
-from tensor_engine.calculus import Chain, Grafted, Identity, ManifoldStep, Orthogonal, Sphere
+from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal, SpectralBall, Sphere,
+                                    Stiefel)
 from tensor_engine.graph import Graph
 from tensor_engine.lint import _seeded
 from tensor_engine.model_zoo.models import mlp
@@ -284,6 +285,8 @@ def test_gradient_linearity_is_declared_not_read_from_the_degree():
     # a normalised sphere step rescales the update to lr * radius; a raw one keeps it to first order
     assert not Sphere(SGD).gradient_linear(r.param, r.geometry)
     assert Sphere(SGD, step=ManifoldStep.RAW).gradient_linear(r.param, r.geometry)
+    for manifold, linear in ((Stiefel(), False), (Stiefel(step=ManifoldStep.RAW), True), (SpectralBall(), True)):
+        assert Assignment([(lambda p, g: True, SGD, manifold)], "m").gradient_linear(r.param, r.geometry) == linear
 
 
 def test_reduction_seed_is_the_longest_reduction():
