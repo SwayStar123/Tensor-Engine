@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 8%** (10836 of 141040 lines); **claim-count share: 22%** (135 of 604 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 24%** (33686 of 141040 lines).
+- **single-source (claims the engine reads): 8%** (10836 of 141138 lines); **claim-count share: 22%** (135 of 604 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 24%** (33686 of 141138 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 32%; 32% including TP. Generated Lean is not counted in those hand-written shares: 27165 lines, of which 17306 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,7 +70,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 6270 | 4.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 45842 | 32.5% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 45940 | 32.5% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 42747 | 30.3% | none (research) |
 | unreached | 1149 | 0.8% | none (no root uses it) |
 
@@ -110,8 +110,8 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | TrainingNoAtom | 1300 | 0% | research | 0 / 7 | - | 126 (0) |
 | ActLower | 1295 | 0% | cited | 0 / 9 | - | 129 (0) |
 | StepConstants | 1073 | 98% | rule | 9 / 9 | primitives, step_constants | 124 (0) |
+| StreamTransport | 1070 | 0% | extra | 0 / 4 | - | 60 (0) |
 | shared: Attention, AttnBall, Positivity, RuleBundles, RuleCheck, TrainedDeep, TrainedRules | 1065 | 46% | extra | - | - | 0 (0) |
-| StreamTransport | 972 | 0% | extra | 0 / 4 | - | 60 (0) |
 | StableDegree | 966 | 0% | research | 0 / 8 | - | 158 (0) |
 | AdamPositions | 877 | 32% | extra | 0 / 6 | - | 94 (0) |
 | Elementwise | 784 | 68% | rule | 24 / 33 | primitives, rules | 468 (0) |

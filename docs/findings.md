@@ -142,7 +142,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Four-step TP residuals scale with depth](findings_log.md#2026-10-12--four-step-tp-residuals-scale-with-depth)
 - [TP adapter steps and unsupported dynamics](findings_log.md#2026-10-11--tp-adapter-steps-and-unsupported-dynamics)
 - [Adam's linear response has a scale absent from the sign regime](findings_log.md#2026-10-11--adams-linear-response-has-a-scale-absent-from-the-sign-regime)
-- [Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness](findings_log.md#2026-10-12--attention-logits-nondegeneracy-belongs-to-the-trained-scale-at-init-it-really-conflicts-with-non-laziness)
+- [Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness](findings_log.md#2026-10-12--attention-logits-nondegeneracy-belongs-to-the-trained-scale-at-init-it-really-conflicts-with-non-laziness) (the unit-gain point is attainable on the α = ½ transformers after findings_log 2026-10-28 desiderata)
 - [Fixed-rank zero-init onset](findings_log.md#2026-10-12--fixed-rank-zero-init-onset)
 - [Batch Adam cancellation is a width-limit prediction, not a finite-width property](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)
 - [Fixed-count reductions require verified physical axis roles](findings_log.md#2026-10-11--fixed-count-reductions-require-verified-physical-axis-roles)

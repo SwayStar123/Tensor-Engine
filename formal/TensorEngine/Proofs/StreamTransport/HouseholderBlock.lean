@@ -1,8 +1,9 @@
 /- A nontrivial instance of the moving-frame theorem (`lintegral_sup_interval_block_transport_le`): its hypotheses are
-   jointly satisfiable by a block that is not the identity, with a nondegenerate weight law. Block `F h w` = the
-   reflection of `h` in the hyperplane orthogonal to the Gaussian weight `w`, tangent map `J h w` that reflection,
-   frame rotation `R h h'` = the reflection taking `h` to `h'` on the sphere. Equivariance of this block is proved, not
-   tested; it is not the shipped block. -/
+   jointly satisfiable by a block that is not the identity, with a nondegenerate weight law and random frame maps.
+   Block `F h w` = the reflection of `h` in the hyperplane orthogonal to the Gaussian weight `w`, tangent map `J h w` =
+   `c(w)` times that reflection (`c(w) = 1 / (1 + ‖w‖²)`, so `J` is not the derivative of `F`), frame rotation `R h h'`
+   = the reflection taking `h` to `h'` on the sphere. Equivariance of this block is proved, not tested; it is not the
+   shipped block. -/
 import TensorEngine.Proofs.StreamTransport.BlockFrame
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import Mathlib.Probability.Independence.InfinitePi
@@ -89,12 +90,71 @@ lemma measurable_householder : Measurable (householder : E → E →L[ℝ] E) :=
 
 end Measurable
 
+lemma householder_smul {t : ℝ} (ht : t ≠ 0) (v : E) : householder (t • v) = householder v := by
+  refine ContinuousLinearMap.ext fun x => ?_
+  simp only [householder_apply, inner_smul_left, norm_smul, smul_smul]
+  by_cases hv : v = 0
+  · simp [hv]
+  · have : ‖v‖ ≠ 0 := norm_ne_zero_iff.2 hv
+    simp only [conj_trivial, Real.norm_eq_abs, mul_pow, sq_abs]
+    congr 2
+    field_simp
+
+/-- The frame rotation is the block's own reflection when the weight is not orthogonal to the state. -/
+lemma householder_sub_householder {h w : E} (hw : inner ℝ h w ≠ 0) :
+    householder (h - householder w h) = householder w := by
+  have hw0 : w ≠ 0 := fun h0 => hw (by simp [h0])
+  have hn : ‖w‖ ^ 2 ≠ 0 := by positivity
+  have : h - householder w h = (2 * inner ℝ w h / ‖w‖ ^ 2) • w := by
+    rw [householder_apply]
+    abel
+  rw [this, householder_smul]
+  have : inner ℝ w h ≠ 0 := by rwa [real_inner_comm]
+  positivity
+
+/-- The weight-dependent scale of the tangent map. -/
+noncomputable def tangentScale (w : E) : ℝ := 1 / (1 + ‖w‖ ^ 2)
+
+omit [InnerProductSpace ℝ E] in
+lemma tangentScale_pos (w : E) : 0 < tangentScale w := by
+  unfold tangentScale
+  positivity
+
+omit [InnerProductSpace ℝ E] in
+lemma tangentScale_le_one (w : E) : tangentScale w ≤ 1 := by
+  unfold tangentScale
+  rw [div_le_one (by positivity)]
+  nlinarith [sq_nonneg ‖w‖]
+
+lemma tangentScale_unitary [CompleteSpace E] {U : E →L[ℝ] E} (hU : U ∈ unitary (E →L[ℝ] E)) (w : E) :
+    tangentScale (U w) = tangentScale w := by
+  simp [tangentScale, norm_map_of_mem_unitary hU]
+
 lemma norm_householder_apply [CompleteSpace E] (v x : E) : ‖householder v x‖ = ‖x‖ :=
   norm_map_of_mem_unitary (householder_mem_unitary v) x
 
 section Instance
 
 variable [CompleteSpace E] [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
+
+omit [InnerProductSpace ℝ E] [CompleteSpace E] [FiniteDimensional ℝ E] in
+lemma measurable_tangentScale : Measurable (tangentScale : E → ℝ) := by
+  unfold tangentScale
+  fun_prop
+
+omit [CompleteSpace E] in
+/-- A standard Gaussian vector is almost surely not orthogonal to a fixed nonzero vector. -/
+lemma ae_inner_ne_zero_stdGaussian {a : E} (ha : a ≠ 0) : ∀ᵐ w ∂(stdGaussian E), inner ℝ a w ≠ 0 := by
+  have hL : innerSL ℝ a ≠ 0 := fun h0 => ha (by simpa using congrArg (fun L => L a) h0)
+  have hv : (variance (innerSL ℝ a) (stdGaussian E)).toNNReal ≠ 0 := by
+    rw [variance_dual_stdGaussian]
+    simpa using ha
+  have hmap := IsGaussian.map_eq_gaussianReal (μ := stdGaussian E) (innerSL ℝ a)
+  have hnull := nullSingletonClass_gaussianReal (μ := (stdGaussian E)[innerSL ℝ a]) hv
+  rw [ae_iff]
+  have : {w : E | ¬inner ℝ a w ≠ 0} = innerSL ℝ a ⁻¹' {0} := by ext w; simp
+  rw [this, ← Measure.map_apply (innerSL ℝ a).continuous.measurable (measurableSet_singleton 0), hmap]
+  exact measure_singleton 0
 
 /-- The i.i.d. standard Gaussian weight sequence `w_j ∈ E`. -/
 noncomputable abbrev gaussianWeights (E : Type*) [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
@@ -106,67 +166,111 @@ noncomputable abbrev householderState (e : E) (r : ℝ) : ℕ → (ℕ → E) �
   blockState (fun h w => householder w h) (fun h h' => householder (h - h')) (r • e) 1 (fun j ω => ω j)
 
 /-- **A nontrivial instance of the moving-frame theorem.** Gaussian weights `w_j ~ N(0, 1_E)` i.i.d., block
-`F h w = H_w h`, tangent map `J h w = H_w`, frame rotation `R h h' = H_(h - h')` (`H_v` the reflection in `v^⊥`), the
-state started at `r e` with the identity frame. Every hypothesis of `lintegral_sup_interval_block_transport_le` holds, so
-the interval Doob bound holds for this block: `F` is not the identity, the law is not a point mass, `R` and `J` are
-not the identity; `F` is linear in `h` (so `J` does not depend on the state) and `lam` is not shown nonzero. -/
-theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) :
-    ∃ lam : ℝ, (∀ j, ∫ ω, frameMap (fun i => householder (ω i))
+`F h w = H_w h`, tangent map `J h w = c(w) H_w`, frame rotation `R h h' = H_(h - h')` (`H_v` the reflection in `v^⊥`,
+`c(w) = 1 / (1 + ‖w‖²)`), the state started at `r e` with the identity frame, `e ≠ 0` and `e^⊥ ≠ 0`. Every hypothesis of
+`lintegral_sup_interval_block_transport_le` holds, and the mean `lam` of the frame maps is positive, so the interval Doob
+bound applies. Here the frame map is almost surely `c(w_j) 1` (`R H_w = 1` off a null set): random, not constant, but
+scalar, and `F` is linear in `h` so `J` does not depend on the state. Not the shipped block. -/
+theorem householder_block_transport (e : E) {r : ℝ} (hr : r ≠ 0) (he : e ≠ 0) (hV : ∃ x, x ≠ 0 ∧ inner ℝ e x = 0) :
+    ∃ lam : ℝ, 0 < lam ∧ (∀ j, ∫ ω, frameMap (fun i => tangentScale (ω i) • householder (ω i))
         (fun i => (householderState e r i ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL) j ∂(gaussianWeights E) =
           lam • 1) ∧
-      (lam ≠ 0 → ∀ p : ℝ, 1 < p → ∀ L : ℕ,
+      ∀ p : ℝ, 1 < p → ∀ L : ℕ,
         ∫⁻ ω, ⨆ l, ⨆ m, ⨆ (_ : l ≤ m ∧ m ≤ L), ENNReal.ofReal (((|lam| ^ (m - l))⁻¹ *
-          ‖seg (fun i => householder (ω i)) l (m - l) ∘L ((householderState e r l ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL)‖) ^ p)
-          ∂(gaussianWeights E) ≤
+          ‖seg (fun i => tangentScale (ω i) • householder (ω i)) l (m - l) ∘L
+            ((householderState e r l ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL)‖) ^ p) ∂(gaussianWeights E) ≤
         ENNReal.ofReal ((p / (p - 1)) ^ (2 * p)) * ∫⁻ ω, ENNReal.ofReal (((|lam| ^ L)⁻¹ *
-          ‖seg (fun i => householder (ω i)) 0 L ∘L ((householderState e r 0 ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL)‖) ^ p)
-          ∂(gaussianWeights E)) := by
+          ‖seg (fun i => tangentScale (ω i) • householder (ω i)) 0 L ∘L
+            ((householderState e r 0 ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL)‖) ^ p) ∂(gaussianWeights E) := by
   have hιe : ∀ x : (ℝ ∙ e)ᗮ, inner ℝ e ((ℝ ∙ e)ᗮ.subtypeL x) = 0 := fun x =>
     Submodule.mem_orthogonal_singleton_iff_inner_right.1 x.2
   have hW : ∀ j : ℕ, Measurable fun ω : ℕ → E => ω j := fun j => measurable_pi_apply j
   have hlaw : ∀ j : ℕ, (gaussianWeights E).map (fun ω => ω j) = stdGaussian E := fun j =>
     (measurePreserving_eval_infinitePi (fun _ : ℕ => stdGaussian E) j).map_eq
-  exact lintegral_sup_interval_block_transport_le (act := fun U w => U w) (F := fun h w => householder w h)
-    (J := fun _ w => householder w) (R := fun h h' => householder (h - h')) (e := e)
-    (ι := (ℝ ∙ e)ᗮ.subtypeL) (μ := gaussianWeights E) (W := fun j ω => ω j)
+  have hJm : Measurable fun w : E => tangentScale w • householder w :=
+    measurable_tangentScale.smul measurable_householder
+  obtain ⟨lam, hmean, hdoob⟩ := lintegral_sup_interval_block_transport_le (act := fun U w => U w)
+    (F := fun h w => householder w h) (J := fun _ w => tangentScale w • householder w)
+    (R := fun h h' => householder (h - h')) (e := e)
+    (ι := (ℝ ∙ e)ᗮ.subtypeL) (μ := gaussianWeights E) (W := fun j ω => ω j) (h0 := r • e) (O0 := 1)
     (by rw [Submodule.adjoint_subtypeL]; ext x; simp) hιe
     (fun y hy => by
       rw [Submodule.adjoint_subtypeL]
       simp [Submodule.starProjection_eq_self_iff.2 (Submodule.mem_orthogonal_singleton_iff_inner_right.2 hy)])
     (fun U hU h w => by
       simp [householder_unitary_conj hU, mul_def, star_apply_apply_of_mem_unitary hU])
-    (fun U hU h w => householder_unitary_conj hU w)
+    (fun U hU h w => by
+      rw [tangentScale_unitary hU, householder_unitary_conj hU, mul_smul_comm, smul_mul_assoc])
     (fun U hU h h' => by simpa [← map_sub] using householder_unitary_conj hU (h - h'))
     (fun h h' => householder_mem_unitary _) hr
     (fun h w _ => householder_sub_apply (norm_householder_apply w h).symm)
     (fun h w x hx => by
-      rw [inner_map_map_of_mem_unitary (householder_mem_unitary w), hx])
+      rw [smul_apply, real_inner_smul_right, inner_map_map_of_mem_unitary (householder_mem_unitary w), hx, mul_zero])
     (continuous_fst.clm_apply continuous_snd).measurable
     (((continuous_fst.clm_apply continuous_snd).measurable).comp
       ((measurable_householder.comp measurable_snd).prodMk measurable_fst))
-    (measurable_householder.comp measurable_snd)
+    (hJm.comp measurable_snd)
     (measurable_householder.comp (measurable_fst.sub measurable_snd)) hW
     (iIndepFun_infinitePi (P := fun _ : ℕ => stdGaussian E) (X := fun _ x => x) fun _ => measurable_id)
     (fun j => ⟨(hW j).aemeasurable, (hW 0).aemeasurable, by rw [hlaw j, hlaw 0]⟩)
     (fun U hU => by
       rw [hlaw 0]
       exact stdGaussian_map (Unitary.linearIsometryEquiv ⟨U, hU⟩))
-    (Integrable.of_bound (measurable_householder.comp (hW 0)).aestronglyMeasurable 1
-      (ae_of_all _ fun ω => opNorm_le_bound _ zero_le_one fun x => by simp [norm_householder_apply]))
+    (Integrable.of_bound (hJm.comp (hW 0)).aestronglyMeasurable 1
+      (ae_of_all _ fun ω => by
+        rw [norm_smul, Real.norm_eq_abs, abs_of_pos (tangentScale_pos _)]
+        exact (mul_le_of_le_one_left (norm_nonneg _) (tangentScale_le_one _)).trans
+          (opNorm_le_bound _ zero_le_one fun x => by simp [norm_householder_apply])))
     (one_mem _) (by simp)
+  have hιx : ∀ x : (ℝ ∙ e)ᗮ, adjoint (ℝ ∙ e)ᗮ.subtypeL (x : E) = x := fun x => by
+    rw [Submodule.adjoint_subtypeL]
+    simp
+  -- the mean: the frame map is `c(w_0) 1` almost surely, so `lam = E c(w_0) > 0`
+  have hs : r • e ≠ 0 := smul_ne_zero hr he
+  have hae : ∀ᵐ ω ∂(gaussianWeights E), inner ℝ (r • e) (ω 0) ≠ 0 :=
+    ae_of_ae_map (hW 0).aemeasurable (by rw [hlaw 0]; exact ae_inner_ne_zero_stdGaussian hs)
+  have hfm : ∀ᵐ ω ∂(gaussianWeights E), frameMap (fun i => tangentScale (ω i) • householder (ω i))
+      (fun i => (householderState e r i ω).2 ∘L (ℝ ∙ e)ᗮ.subtypeL) 0 = tangentScale (ω 0) • (1 : (ℝ ∙ e)ᗮ →L[ℝ] (ℝ ∙ e)ᗮ) := by
+    filter_upwards [hae] with ω hω
+    have hR : householder (r • e - r • householder (ω 0) e) = householder (ω 0) := by
+      simpa [map_smul] using householder_sub_householder hω
+    ext x
+    simp [frameMap, householderState, blockState, chainState, blockStep, hR, adjoint_comp, ← star_eq_adjoint,
+      star_householder, householder_householder, hιx]
+  have h0 := hmean 0
+  rw [integral_congr_ae hfm, integral_smul_const] at h0
+  obtain ⟨x, hx0, hx⟩ := hV
+  have hxV : x ∈ (ℝ ∙ e)ᗮ := Submodule.mem_orthogonal_singleton_iff_inner_right.2 hx
+  have hlam : lam = ∫ ω, tangentScale (ω 0) ∂(gaussianWeights E) := by
+    have := congrArg (fun A => A ⟨x, hxV⟩) h0
+    simp only [smul_apply, one_apply_eq_self] at this
+    have hx' : (⟨x, hxV⟩ : (ℝ ∙ e)ᗮ) ≠ 0 := fun h => hx0 (by simpa using congrArg Subtype.val h)
+    exact (smul_left_injective ℝ hx' this).symm
+  have hpos : 0 < lam := by
+    rw [hlam]
+    refine (integral_pos_iff_support_of_nonneg (fun ω => (tangentScale_pos _).le)
+      (Integrable.of_bound (measurable_tangentScale.comp (hW 0)).aestronglyMeasurable 1
+        (ae_of_all _ fun ω => by
+          rw [Real.norm_eq_abs, abs_of_pos (tangentScale_pos _)]
+          exact tangentScale_le_one _))).2 ?_
+    rw [show Function.support (fun ω : ℕ → E => tangentScale (ω 0)) = Set.univ from
+      Set.eq_univ_of_forall fun ω => (tangentScale_pos _).ne', measure_univ]
+    exact one_pos
+  exact ⟨lam, hpos, hmean, fun p hp L => hdoob hpos.ne' p hp L⟩
 
 omit [CompleteSpace E] in
-/-- The instance is not degenerate: for `w ≠ 0` the block moves `w` (`F w w = -w ≠ w`), its tangent map and the frame
-rotation `R w (F w w) = H_(2 w)` are not the identity, and the weight law has positive variance along `w`. -/
+/-- The instance is not degenerate: for `w ≠ 0` the block moves `w` (`F w w = -w ≠ w`), the reflection in the tangent
+map and the frame rotation `R w (F w w) = H_(2 w)` are not the identity, the tangent scale takes different values at `0`
+and `w` (the frame maps are not constant), and the weight law has positive variance along `w`. -/
 theorem householder_block_nondegenerate {w : E} (hw : w ≠ 0) :
     householder w w ≠ w ∧ householder w ≠ 1 ∧ householder (w - householder w w) ≠ 1 ∧
-      0 < variance (innerSL ℝ w) (stdGaussian E) := by
+      tangentScale w ≠ tangentScale (0 : E) ∧ 0 < variance (innerSL ℝ w) (stdGaussian E) := by
   have h : householder w w = -w := by
     simp only [householder_apply, real_inner_self_eq_norm_sq]
     have : ‖w‖ ^ 2 ≠ 0 := by positivity
     rw [show 2 * ‖w‖ ^ 2 / ‖w‖ ^ 2 = 2 by field_simp]
     module
-  refine ⟨?_, householder_ne_one hw, ?_, ?_⟩
+  refine ⟨?_, householder_ne_one hw, ?_, ?_, ?_⟩
   · rw [h]
     intro h2
     have h3 : (2 : ℝ) • w = 0 := by
@@ -177,6 +281,13 @@ theorem householder_block_nondegenerate {w : E} (hw : w ≠ 0) :
   · refine householder_ne_one ?_
     rw [h, sub_neg_eq_add, ← two_smul ℝ]
     exact smul_ne_zero two_ne_zero hw
+  · have : 0 < ‖w‖ := norm_pos_iff.2 hw
+    simp only [tangentScale, norm_zero]
+    intro h2
+    have : (1 + ‖w‖ ^ 2) = 1 := by
+      have := congrArg (fun t => t⁻¹) h2
+      simpa using this
+    nlinarith [sq_nonneg ‖w‖]
   · rw [variance_dual_stdGaussian]
     have : innerSL ℝ w ≠ 0 := fun h0 => hw (by simpa using congrArg (fun L => L w) h0)
     positivity

@@ -19,7 +19,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-14, 2026-10-28 to
    2026-10-30). Open:
    - Init transport: an expectation bound on G^c at stream ε > 0; ε of order one; tie the Lean moving-frame model to
-     the shipped block (a nontrivial instance, equivariance, antipodes, random h_0, stream ε > 0).
+     the shipped block (equivariance, antipodes, random h_0, stream ε > 0); the Lean instance has scalar frame maps and a
+     state-independent J: an instance with non-scalar frame maps is open.
    - Trained transport at fixed n, uniformly in L: a signed bound on the flips the rotation coupling changes, or robust
      transport over Adam's step box; also a second-order bound for a Θ(1) response at Θ(1) lr.
    - Attention transport: n = 32 at large L, longer T, batches, more steps. Rule vs measurement: the attention
