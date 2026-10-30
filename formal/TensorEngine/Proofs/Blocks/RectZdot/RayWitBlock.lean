@@ -21,10 +21,6 @@ lemma rayP_lip : ∀ k, ∃ L : NNReal, LipschitzWith L (rayP.φ k) := by
   · have hk' : 0 < k := Nat.pos_of_ne_zero hk
     exact ⟨1, by simpa [rayP, hk, hk'] using LipschitzWith.eval (α := fun _ : Fin k => ℝ) (⟨0, hk'⟩ : Fin k)⟩
 
-instance (P : CSpec) (n : Fin P.C → ℕ) : IsProbabilityMeasure (cLaw P n) := by
-  unfold cLaw
-  infer_instance
-
 /-- The limit object of `class_ray_transfer` for the witness: the block program of `rayP` at exact block sizes d has
     the class-1 limit d_0 / d_1. -/
 theorem class_ray_witness_block (d : Fin rayP.C → ℕ) (hd : ∀ c, 0 < d c) {D : ℕ} (hD : 0 < D)

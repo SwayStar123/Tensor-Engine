@@ -888,10 +888,6 @@ end Concrete
 
 section Final
 
-lemma cLaw_prob (P : CSpec) (n : Fin P.C → ℕ) : IsProbabilityMeasure (cLaw P n) := by
-  unfold cLaw
-  infer_instance
-
 /-- A rational point d / q within δ of ρ, with block size bound D. -/
 structure Appr (P : CSpec) (ρ : Fin P.C → ℝ) (ρ0 : ℝ) (K0 : ℕ) where
   d : Fin P.C → ℕ
@@ -946,7 +942,7 @@ theorem class_ray_transfer_real (P : CSpec) (hφ : ∀ k, ∃ L : NNReal, Lipsch
   have hΨm : Monotone Ψ := fun a b hab => Psi_mono P L B hκ hBf0 Lf K (div_le_div_of_nonneg_right hab hK0r.le)
   have hφ' : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k) := fun k => ⟨L k, hL k⟩
   have hρK' : ∀ c, ρ c < K0 := fun c => by linarith [hρK c]
-  have : ∀ N, IsProbabilityMeasure (cLaw P (n N)) := fun N => cLaw_prob P (n N)
+  have : ∀ N, IsProbabilityMeasure (cLaw P (n N)) := fun N => inferInstance
   let ℓ : Appr P ρ ρ0 K0 → ℝ := fun a => blockLimit (toBlock P a.d a.hD a.hdD) K (classTest P a.d a.hdD c f)
   have hQ : ∀ (a : Appr P ρ ρ0 K0) (ε' : ℝ), 0 < ε' →
       Tendsto (fun N => cLaw P (n N) {W | Ψ a.δ + ε' ≤ |cAvg P (n N) W K c f - ℓ a|}) atTop (𝓝 0) :=

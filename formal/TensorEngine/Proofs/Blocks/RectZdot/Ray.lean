@@ -37,6 +37,10 @@ abbrev CIdx (n : Fin P.C → ℕ) : Type := Σ w : Fin P.M, Fin (n (P.rowC w)) �
 /-- The weights: all entries iid N(0, 1). -/
 def cLaw (n : Fin P.C → ℕ) : Measure (CIdx P n → ℝ) := Measure.pi fun _ => gaussianReal 0 1
 
+instance (n : Fin P.C → ℕ) : IsProbabilityMeasure (cLaw P n) := by
+  unfold cLaw
+  infer_instance
+
 /-- The input of instruction k at coordinate i (vectors stored as ℕ → ℝ, 0 beyond their size). -/
 def cInp {k : ℕ} (G : Fin k → ℕ → ℝ) (i : ℕ) : ℝ :=
   P.σ k * P.φ k (fun t => if P.outC t = P.inC k then G t i else 0)
