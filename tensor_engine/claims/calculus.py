@@ -87,7 +87,7 @@ SPECTRAL_ENTRY_SCALE = Claim(
                "geometrically, between 3x and 3.4445x per step, so a small singular value comes out as Theta(t) "
                "times a k-dependent constant, not 1; (b) explicit step count: if 3^k t_min >= 17/25 (k >= "
                "log_3(17/(25 t_min))), every t in [t_min, 1] ends in the band [17/25, 121/100] (k = 5: t_min = "
-               "7/2500, `newton_schulz_band`); (c) for the executed output O of g = U diag(s) V^T (orthonormal "
+               "7/2500; `newton_schulz_band` lowers it with a sharper growth factor); (c) for the executed output O of g = U diag(s) V^T (orthonormal "
                "columns, s >= 0, eps >= 0) and 3^k t_min >= 17/25: (17/25)^2 #{i : s_i > 0, s_i >= t_min (||s||_2 + "
                "eps)} <= ||O||_F^2 <= (121/100)^2 #{i : s_i != 0}; (d) the honest condition on the normalisation: "
                "s_i >= t_min (sqrt(r) s_max + eps) implies s_i >= t_min (||s||_2 + eps) (r = number of singular "

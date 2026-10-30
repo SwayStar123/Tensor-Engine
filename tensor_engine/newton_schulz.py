@@ -24,6 +24,8 @@ from typing import Callable
 
 import numpy as np
 
+from .claims.updates import NEWTON_SCHULZ_BAND
+
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
 NEWTON_SCHULZ_STEPS = 5
 
@@ -69,9 +71,9 @@ def newton_schulz_polynomial(s):
     return s
 
 
-def spectrum_status(normalised_singular_values, weights=None,
-                    polar_band: tuple[float, float] = (17 / 25, 121 / 100)) -> SpectrumStatus:
-    """Summarize the executed map over Frobenius-normalized singular values.
+def spectrum_status(normalised_singular_values, weights=None) -> SpectrumStatus:
+    """Summarize the executed map over Frobenius-normalized singular values against the proved band [lo, hi] of claim
+    `newton_schulz_band`.
 
     ``weights`` permits numerical quadrature; without it each supplied direction has equal weight. The validity
     predicate is per-direction, rather than an operator-norm check. Effective rank is reported as a fraction of the
@@ -86,10 +88,9 @@ def spectrum_status(normalised_singular_values, weights=None,
     if measure.shape != values.shape or not np.isfinite(measure).all() or (measure < 0).any() or measure.sum() <= 0:
         raise ValueError("Newton-Schulz spectrum weights must be finite, nonnegative, and match the singular values")
     measure = measure / measure.sum()
-    if not 0 <= polar_band[0] <= polar_band[1]:
-        raise ValueError(f"Newton-Schulz polar band is invalid: {polar_band}")
+    lo, hi = (float(NEWTON_SCHULZ_BAND.value(name)) for name in ("lo", "hi"))
     mapped = np.asarray(newton_schulz_polynomial(values))
-    in_band = (mapped >= polar_band[0]) & (mapped <= polar_band[1])
+    in_band = (mapped >= lo) & (mapped <= hi)
     energy = float(np.sum(measure * mapped * mapped))
     if energy == 0:
         raise ValueError("Newton-Schulz spectrum maps to zero energy")

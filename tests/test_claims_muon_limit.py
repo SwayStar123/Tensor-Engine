@@ -14,7 +14,7 @@ float64 on CPU:
     inputs and Muon's change of the hidden pre-activation approach the Monte Carlo limit row map, errors shrinking like
     n^-1/2 (program runs up to n = 2048, and the shipped optimizer up to n = 1024); the pivots (proved nonzero in
     Lean) and τ*_w (proved positive in Lean) are positive; the limit update's singular values lie in the
-    Newton-Schulz band, the second one at step 1 only because the input's (0.0084) exceeds the threshold 0.0028.
+    Newton-Schulz band, the second one at step 1 only because the input's (0.0084) exceeds the threshold 1/500.
 The network is the engine's Muon μP parameterization of the hidden matrix (lr and eps width-independent on the
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v. What the limit says about the
 engine's rules: proved, the training converges to a width-independent limit; checked numerically (not proved), Muon's
@@ -30,7 +30,8 @@ import torch
 from tensor_engine import Mono, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import SGD, Assignment, Chain, Orthogonal
 from tensor_engine.param_geometry import both_fans_grow
-from tensor_engine.claims import MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT, MUON_ORTHOGONALISE_CORE
+from tensor_engine.claims import (MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT, MUON_ORTHOGONALISE_CORE,
+                                  NEWTON_SCHULZ_BAND)
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.torch_precond import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
 
@@ -286,7 +287,7 @@ def test_muon_limit_numeric():
         R, tau = _core(m, w, lay)
         s_in = np.linalg.svd(_psd_sqrt(P) @ C @ _psd_sqrt(Q), compute_uv=False) / (math.sqrt(tau) + EPS0)
         s_out = np.linalg.svd(_psd_sqrt(P) @ R @ _psd_sqrt(Q), compute_uv=False)
-        assert s_in.min() > 7 / 2500 and np.all((0.68 <= s_out) & (s_out <= 1.21)), (w, s_in, s_out)
+        assert s_in.min() > float(NEWTON_SCHULZ_BAND.value("delta")) and np.all((0.68 <= s_out) & (s_out <= 1.21)), (w, s_in, s_out)
     # step 1: the second direction is barely above the band's threshold (0.0084 in the claim text)
     assert s_in.min() < 0.02
     assert targets[T + 3 + T] > 1e-3                                       # Θ(1) Muon effect on h2

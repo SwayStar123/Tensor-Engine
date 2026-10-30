@@ -37,7 +37,8 @@ BALANCED_FLAT_SPECTRUM = Stated(
     "horizon) has its Frobenius norm spread evenly over its r = min(R, fan_in, fan_out) singular values. The rank "
     "bound is exact (claims.BALANCED_DIAGONAL: a diagonal rescaling keeps the rank) and R = 1 is exact "
     "(claims.BALANCED_RANK_ONE_SIGN: a sign outer product); comparable singular values for R > 1 require comparable, "
-    "nearly orthogonal terms, as for Muon's flat spectrum.")
+    "nearly orthogonal terms, as for Muon's flat spectrum.",
+    special_cases=("balanced_rank_one_sign",))
 
 CLIP_AS_MULTIPLIER = Stated(
     "clip_as_multiplier",

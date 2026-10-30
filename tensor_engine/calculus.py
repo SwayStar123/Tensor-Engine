@@ -39,9 +39,9 @@ from typing import TYPE_CHECKING, Callable
 from .assumptions import (ADAFACTOR_ENTRYWISE, ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
                           Stated, Structure)
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
-                     KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
-                     ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
-                     SPECTRAL_ENTRY_SCALE, WEIGHT_DECAY_EQUILIBRIUM)
+                     KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, NEWTON_SCHULZ_BAND,
+                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM,
+                     SIGN_STEP, SPECTRAL_ENTRY_SCALE, WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
@@ -632,7 +632,13 @@ class Elementwise(Transform):
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
     "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
-    "sets the effective rank by its decay (findings 2026-10-02).")
+    "sets the effective rank by its decay (findings 2026-10-02). For Muon's executed direction (`Ops.orthogonalise`) "
+    "the rule's reading ||O||_F^2 ~ r is proved in part: the upper half for any spectrum (`muon_operator_norm`: "
+    "||O||_op <= hi; `muon_rank_cap`: ||O||_F^2 <= hi^2 rank), the lower half ||O||_F^2 >= lo^2 r only given the "
+    "saturated branch's hypothesis, every counted normalised singular value >= delta (`newton_schulz_band` per "
+    "direction; `muon_rank_cap` counts those above its own threshold). Nothing proves either half for the other "
+    "transforms that assume it (dual.Dual, calculus.Rotated).",
+    consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"))
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
     "A full-rank gradient block's Frobenius norm is spread evenly over its r = min(b_in, b_out) singular values "
@@ -653,15 +659,24 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "in the rotated basis turns any roundoff above eps into O(1) entries (findings 2026-10-02: float32 needs "
     "eps / ||G||_F >~ 1e-5).")
 
-_NS_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
-_NS_LINEAR_CROSSOVER = _NS_LINEAR_GAIN ** -1
-ORTHOGONAL_SATURATED_BRANCH = Stated(
-    "orthogonal saturated Newton-Schulz branch",
-    "Fixed-K Muon uses the polar-like width rule only when every counted singular direction passes the criterion "
-    f"computed by newton_schulz.spectrum_status (linear crossover a^-K={_NS_LINEAR_CROSSOVER:.6g}); for a flat "
-    "rank-r spectrum "
-    f"this requires r << a^(2K)={_NS_LINEAR_GAIN ** 2:.6g}. An MP model describes the bulk crossover but does not "
-    "certify the minimum singular value.")
+def orthogonal_saturated_branch() -> Stated:
+    """The saturated-branch assumption, its numbers read from claim `newton_schulz_band`."""
+    delta, lo, hi, growth = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo", "hi", "growth"))
+    crossover = NEWTON_SCHULZ[0] ** -NEWTON_SCHULZ_STEPS
+    return Stated(
+        "orthogonal saturated Newton-Schulz branch",
+        f"Fixed-K Muon (K = {NEWTON_SCHULZ_STEPS} executed Newton-Schulz steps) uses the polar-like width rule: every "
+        "counted singular direction comes out Theta(1). Proved for K >= 5 (`newton_schulz_spectral`, "
+        f"`newton_schulz_band`): a normalised singular value t = s / (||s||_2 + eps) >= delta = {delta} maps into "
+        f"[lo, hi] = [{lo}, {hi}]; a smaller one only to >= min(({growth})^K t, lo), so it may stay below the band "
+        f"(the linear crossover is a^-K = {crossover:.3g}). Assumed: every counted direction has t >= delta; for a "
+        f"flat rank-r spectrum (t = 1/sqrt(r) when eps << ||G||_F) that is r <= delta^-2 = {math.floor(delta ** -2)}. "
+        "newton_schulz.spectrum_status checks the executed map against the same band. An MP model describes the bulk "
+        "crossover but does not certify the minimum singular value.",
+        consequence=("newton_schulz_spectral", "newton_schulz_band"))
+
+
+ORTHOGONAL_SATURATED_BRANCH = orthogonal_saturated_branch()     # as of the shipped claim (rules call the function)
 ORTHOGONAL_INPUT_CAPTURE = Stated(
     "orthogonal input-covariance capture",
     "The learning-rate width exponent assumes the joint input/update capture kappa_in = H_U / tr(C_in) = Theta(1), "
@@ -714,7 +729,7 @@ class Orthogonal(Transform):
 
     @property
     def assumes(self):
-        common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+        common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
         return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
 
     @classmethod
