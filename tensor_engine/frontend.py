@@ -3180,7 +3180,8 @@ class _Builder:
                                         f"({fixed.dtype} to {dtype})")
             return table
         if (target in TABLE_VIEWS and n1.op != "call_module" and isinstance(table, Value) and table.kind == "const"
-                and (table.selection is not None or self.depends_on_runtime_extent(tuple(n1.args[1:]), batch=True)
+                and (table.selection is not None or target != "expand"       # a broadcast starts no selection
+                     and self.depends_on_runtime_extent(tuple(n1.args[1:]), batch=True)
                      and self.input_free(n1.args[0]))):
             if n1.kwargs:
                 raise FrontendError(f"{n1.name}: {target} of a runtime-selected fixed table with keyword arguments")
