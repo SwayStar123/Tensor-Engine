@@ -108,3 +108,19 @@ def test_collect_reports_every_gate_with_its_status(dry):
         assert any(output.glob(f"landscape-smoke-{arch}-engine-*.png"))
     for stage in ("1a", "1b", "2"):
         assert (root / "collect" / f"{stage}.tar.gz").exists()
+
+
+def test_a_dry_run_root_is_cleared_for_a_rerun_but_a_foreign_directory_is_refused(tmp_path):
+    root = tmp_path / "root"
+    dryrun._fresh_root(root)
+    (root / "source").mkdir()
+    (root / "source" / "file").write_text("x")
+    (root / "dryrun.json").write_text("{}")
+    dryrun._fresh_root(root)
+    assert [path.name for path in root.iterdir()] == [dryrun.MARKER]
+    foreign = tmp_path / "foreign"
+    foreign.mkdir()
+    (foreign / "keep.txt").write_text("mine")
+    with pytest.raises(ValueError, match="not created by a dry run"):
+        dryrun._fresh_root(foreign)
+    assert [path.name for path in foreign.iterdir()] == ["keep.txt"]

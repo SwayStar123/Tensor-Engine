@@ -1,7 +1,13 @@
 import hashlib
 import json
 import math
+import os
 import shlex
+import shutil
+import signal
+import sys
+import threading
+import time
 import tarfile
 from pathlib import Path
 import pytest
@@ -33,10 +39,19 @@ def test_task_lists_are_deterministic_and_unique(tmp_path):
             assert ("--depth" in task.args) == (axis == "width")
 
 
+def _child(code, effect=None):
+    """A subprocess.Popen stand-in that runs ``effect(command)`` and exits with ``code``."""
+    def popen(command):
+        if effect:
+            effect(command)
+        return type("Child", (), {"wait": lambda self: code, "terminate": lambda self: None})()
+    return popen
+
+
 def test_run_uses_own_shard_and_done_is_an_idempotence_marker(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     calls = []
-    def run(command, check):
+    def run(command):
         calls.append(command)
         from experiments.lora_gap import resolve
         from experiments.xarch_common import DEVICE, TASKS
@@ -46,8 +61,7 @@ def test_run_uses_own_shard_and_done_is_an_idempotence_marker(tmp_path, monkeypa
                  "device": DEVICE}
                 for spec in resolve("baselines_wide")]
         (tmp_path / "p06/lora/0000.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
-        return type("R", (), {"returncode": 0})()
-    monkeypatch.setattr(p06.subprocess, "run", run)
+    monkeypatch.setattr(p06.subprocess, "Popen", _child(0, run))
     assert p06.run_task("lora", "0000") == 0
     assert calls[0][-2:] == ["--out", str(tmp_path / "p06/lora/0000.jsonl")]
     assert (tmp_path / "p06/lora/0000.done").is_file()
@@ -57,10 +71,9 @@ def test_run_uses_own_shard_and_done_is_an_idempotence_marker(tmp_path, monkeypa
 
 def test_successful_empty_shard_is_not_marked_done(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
-    def run(command, check):
+    def run(command):
         (tmp_path / "p06/lora/0000.jsonl").write_text("")
-        return type("R", (), {"returncode": 0})()
-    monkeypatch.setattr(p06.subprocess, "run", run)
+    monkeypatch.setattr(p06.subprocess, "Popen", _child(0, run))
     with pytest.raises(ValueError, match="shard is empty"):
         p06.run_task("lora", "0000")
     assert not (tmp_path / "p06/lora/0000.done").exists()
@@ -185,9 +198,41 @@ def test_collect_revalidates_done_shards(tmp_path, monkeypatch, capsys):
 
 def test_run_propagates_failure_without_done(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
-    monkeypatch.setattr(p06.subprocess, "run", lambda command, check: type("R", (), {"returncode": 7})())
+    monkeypatch.setattr(p06.subprocess, "Popen", _child(7))
     assert p06.run_task("rank", "0000") == 7
     assert not (tmp_path / "p06/rank/0000.done").exists()
+
+
+def test_run_task_forwards_sigusr1_to_the_child_and_exits_with_the_requeue_code(tmp_path, monkeypatch):
+    """pack.sbatch sends SIGUSR1 ahead of the time limit; a real child that appends a cell then sleeps must be stopped."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    marker = tmp_path / "started"
+    script = ("import pathlib, sys, time\n"
+              "out = pathlib.Path(sys.argv[sys.argv.index('--out') + 1])\n"
+              "out.write_text('{\"cell\": 1}\\n')\n"
+              f"pathlib.Path({str(marker)!r}).touch()\n"
+              "time.sleep(60)\n")
+    real_popen = p06.subprocess.Popen
+    children = []
+
+    def popen(command):
+        child = real_popen([sys.executable, "-c", script, *command[-2:]])
+        children.append(child)
+        return child
+    monkeypatch.setattr(p06.subprocess, "Popen", popen)
+
+    def signal_when_started():
+        while not marker.exists():
+            time.sleep(0.05)
+        os.kill(os.getpid(), signal.SIGUSR1)
+    threading.Thread(target=signal_when_started, daemon=True).start()
+    started = time.monotonic()
+    assert p06.run_task("rank", "0000") == p06.REQUEUE_CODE == 3
+    assert time.monotonic() - started < 30
+    assert children[0].poll() is not None
+    assert (tmp_path / "p06/rank/0000.jsonl").read_text() == '{"cell": 1}\n'    # the partial shard stays for the resume
+    assert not (tmp_path / "p06/rank/0000.done").exists()
+    assert signal.getsignal(signal.SIGUSR1) == signal.SIG_DFL
 
 
 def test_collect_merges_completed_shards_and_records_missing(tmp_path, monkeypatch):
@@ -528,12 +573,6 @@ def test_task_lines_use_the_release_interpreter(tmp_path, monkeypatch):
         p06.write_tasks(tmp_path, ("rank",))
 
 
-def test_write_tasks_refuses_a_task_that_cannot_finish_in_the_job(tmp_path, monkeypatch):
-    monkeypatch.setitem(p06.RUN_HOURS, ("rank", "width"), 12.0)
-    with pytest.raises(ValueError, match="exceeds"):
-        p06.write_tasks(tmp_path, ("rank",))
-    assert not (tmp_path / "p06_rank.txt").exists()    # no task file for a stage that must not be submitted
-
 
 def test_missing_release_root_names_the_variable(monkeypatch):
     monkeypatch.delenv("RELEASE_ROOT", raising=False)
@@ -586,7 +625,15 @@ def _prefetch_with_archive(tmp_path, monkeypatch, archive):
     monkeypatch.setattr(xc, "BASES", tmp_path / "root/p06/bases")
     monkeypatch.setattr(tinystories, "path", lambda: "present")
     monkeypatch.setattr(xc, "dataset", lambda name: None)
-    monkeypatch.setattr(p06.urllib.request, "urlretrieve", lambda url: (str(archive), None))
+    downloads = []
+
+    def urlretrieve(url):    # a fresh temporary copy per call, like the real one
+        copy = tmp_path / f"download{len(downloads)}"
+        shutil.copy(archive, copy)
+        downloads.append(copy)
+        return str(copy), None
+    monkeypatch.setattr(p06.urllib.request, "urlretrieve", urlretrieve)
+    xc.downloads = downloads
     return xc
 
 
@@ -600,6 +647,7 @@ def test_prefetch_treats_a_partially_extracted_cifar_as_absent_and_verifies_the_
     monkeypatch.setattr(p06, "CIFAR_MD5", hashlib.md5(archive.read_bytes()).hexdigest())
     p06.prefetch()
     assert all((xc.data_root() / "cifar-10-batches-py" / name).is_file() for name in p06.CIFAR_FILES)
+    assert len(xc.downloads) == 2 and not any(path.exists() for path in xc.downloads)    # temporary archives are removed
 
 
 def test_prefetch_downloads_only_what_is_missing_and_reports_bases(tmp_path, monkeypatch, capsys):

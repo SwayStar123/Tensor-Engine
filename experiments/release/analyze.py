@@ -7,6 +7,7 @@ import csv
 from dataclasses import dataclass, replace
 import json
 import math
+import os
 from pathlib import Path
 import numpy as np
 
@@ -152,7 +153,10 @@ def main(argv=None):
 
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         reference = gpt2_reference.evaluate(Path(a.reference_gpt2), Path(a.data), a.variant, device)
-        (Path(a.root) / "gpt2_reference.json").write_text(json.dumps(reference) + "\n")
+        target = Path(a.root) / "gpt2_reference.json"
+        temporary = target.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(reference) + "\n")
+        os.replace(temporary, target)
     rows = load_runs(a.root)
     out = Path(a.root) / "analysis" / a.variant
     out.mkdir(parents=True, exist_ok=True)

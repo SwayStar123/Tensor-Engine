@@ -807,7 +807,7 @@ def _stage2_fixture(root, engine_drift=0.0):
                 "finished": True,
             },
         )
-    (root / "gpt2_reference.json").write_text(json.dumps({"test_loss": 2.0}))
+    (root / "gpt2_reference.json").write_text(json.dumps({"test_loss": 2.0, "tokens": 4096}))
     _write_run(
         root,
         {
@@ -824,6 +824,7 @@ def _stage2_fixture(root, engine_drift=0.0):
             "test_loss": 1.5,
             "finished": True,
         },
+        [{"kind": "eval", "step": 100, "split": "test", "loss": 1.5, "tokens": 4096}],
     )
 
 
@@ -1073,8 +1074,27 @@ def test_gpt2_reference_feeds_parity_gate(tmp_path, delta, status):
             "tokens": 10_000, "batch_seqs": 512, "seed": 1, "log2_lr": -10,
             "test_loss": reference["test_loss"] + delta, "finished": True,
         },
+        [{"kind": "eval", "step": 100, "split": "test", "loss": 1.0, "tokens": reference["tokens"]}],
     )
     assert _gate_status("2", root, "2.2") == status
+    assert not list(root.glob("gpt2_reference.json.*"))    # written atomically: no temporary left behind
+
+
+@pytest.mark.parametrize("events, reason", [
+    ([{"kind": "eval", "split": "test", "tokens": 2048}], "evaluated 2048 test tokens, the reference 4096"),
+    ([{"kind": "eval", "split": "val", "tokens": 4096}], "no test eval record"),
+])
+def test_parity_gate_fails_when_the_test_tokens_differ_from_the_reference(tmp_path, events, reason):
+    (tmp_path / "gpt2_reference.json").write_text(json.dumps({"test_loss": 2.0, "tokens": 4096}))
+    _write_run(
+        tmp_path,
+        {"name": "parity", "stage": "parity", "arch": "llama", "arm": "sp", "width": 768, "depth": 12,
+         "tokens": 10_000, "batch_seqs": 512, "seed": 1, "log2_lr": -10, "test_loss": 1.0, "finished": True},
+        events,
+    )
+    summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
+    line = next(line for line in summary.splitlines() if line.startswith("| 2.2 "))
+    assert "**FAIL**" in line and reason in line
 
 
 def test_gpt2_reference_rejects_bad_inputs(tmp_path):
@@ -1088,3 +1108,21 @@ def test_gpt2_reference_rejects_bad_inputs(tmp_path):
         gpt2_reference.evaluate(source, data, "small", torch.device("cpu"))
     with pytest.raises(SystemExit):
         analyze.main(["--root", str(tmp_path), "--variant", "small", "--reference-gpt2", str(source)])
+
+
+def test_coord_records_the_logit_change_per_width_without_gating_on_it(tmp_path, monkeypatch):
+    from experiments.release import coord
+
+    monkeypatch.setattr(coord, "engine_conformance", lambda cfg, **options: {})
+    out = tmp_path / "coord.json"
+    monkeypatch.setattr(
+        "sys.argv",
+        ["coord", "--arch", "llama", "--widths", "128,256", "--seeds", "1", "--steps", "2", "--out", str(out), "--device", "cpu"],
+    )
+    coord.main()
+    result = json.loads(out.read_text())
+    assert not any("delta" in item["tensor"] for item in result["criteria"])    # reported only
+    for arm in ("sp", "mup", "engine"):
+        rms = result["logit_change"][arm]["rms"]
+        assert set(rms) == {"128", "256"} and all(value > 0 for value in rms.values())
+        assert result["logit_change"][arm]["slope"] == pytest.approx(math.log2(rms["256"] / rms["128"]))

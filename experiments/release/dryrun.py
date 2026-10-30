@@ -1,6 +1,6 @@
 """End-to-end CPU dry run of the JUPITER pipeline through its real entry points at tiny sizes, offline after download.
 
-``python -m experiments.release.dryrun --root DIR`` (DIR must be empty) writes ``DIR/dryrun.json`` and exits 1 when a
+``python -m experiments.release.dryrun --root DIR`` (DIR is new, empty, or an earlier dry-run root, which is cleared) writes ``DIR/dryrun.json`` and exits 1 when a
 stage does not behave as the protocol requires. The gpt2 tokenizer cannot be fetched offline, so `preprocess
 tokenize --tokenizer gpt2` runs on a byte-level BPE stand-in trained on the synthetic corpus; the runs train on the
 `bytes` tokenization that the smoke configs name (``data/bytes``).
@@ -201,11 +201,27 @@ def _gates(output):
     return {row.split(" | ")[0].removeprefix("| "): row.split("**")[1] for row in rows if "**" in row}
 
 
+MARKER = ".dryrun-root"
+
+
+def _fresh_root(root):
+    """Create ``root`` empty; a non-empty one is cleared only when an earlier dry run marked it as its own."""
+    if root.exists() and any(root.iterdir()):
+        if not (root / MARKER).is_file():
+            raise ValueError(f"dry-run root {root} is not empty and was not created by a dry run: "
+                             "pass a new or empty directory (nothing is deleted from it)")
+        for child in root.iterdir():
+            if child.is_dir():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+    root.mkdir(parents=True, exist_ok=True)
+    (root / MARKER).touch()
+
+
 def run(root):
     root = Path(root)
-    if root.exists() and any(root.iterdir()):
-        raise ValueError(f"dry-run root must be empty: {root}")
-    root.mkdir(parents=True, exist_ok=True)
+    _fresh_root(root)
     os.environ["RELEASE_ROOT"] = str(root)
     started = time.monotonic()
     report = {"data": prepare(root)}
