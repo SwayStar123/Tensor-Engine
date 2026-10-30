@@ -116,6 +116,7 @@ class _Region:
         self.tokens = shape[:-1].numel()
         self.slots = self.tokens * self.k
         self.values: dict[fx.Node, object] = {topk: Other("topk")}
+        self.adopted: set[fx.Node] = set()             # repeated token rows (`adopt`)
         # (sum, mutated target, rows, weight, the sum's token layout)
         self.sinks: list[tuple[fx.Node, fx.Node | None, Dense, Weight, tuple]] = []
 
@@ -147,7 +148,11 @@ class _Region:
             if node is self.topk or _op_key(node) in SHAPE_QUERIES or \
                     _op_key(node) == "getattr" and node.args[1] == "shape":
                 continue
-            if any(arg in self.values for arg in node.all_input_nodes):
+            region = [arg for arg in node.all_input_nodes if arg in self.values]
+            if region and node not in self.adopted and all(arg in self.adopted for arg in region):
+                raise self.reject(node, "rows repeated for this dispatch are also read without its selection (e.g. "
+                                        "shared with another top-k's dispatch)")
+            if region:
                 for arg in node.all_input_nodes:
                     self.adopt(arg)
                 value = self.transfer(node)
@@ -167,9 +172,11 @@ class _Region:
             if isinstance(repeats, int) and repeats == self.k and self.number(node, 2, "dim") == 0 \
                     and self.shape(node.args[0])[0] == self.tokens:
                 self.values[node] = Slots(Dense("input", node.args[0]))
+                self.adopted.add(node)
                 return True
         if node.op == "call_method" and key in IDENTITY_METHODS | {"unsqueeze"} and self.adopt(node.args[0]):
             self.values[node] = self.transfer(node)
+            self.adopted.add(node)
             return True
         return False
 
@@ -450,6 +457,8 @@ class _Region:
         if any(not isinstance(other, Slots) or not isinstance(other.quantity, Dense) or other.weight is not None
                or (other.order, other.tokens) != (value.order, value.tokens) for other in values):
             raise self.reject(node, f"{key} mixes slot rows with other region values or another slot order")
+        if any(len(self.shape(arg)) != len(self.shape(source)) for arg in operands):
+            raise self.reject(node, f"{key} broadcasts slot rows of different ranks against each other")
         dense = [other.quantity for other in values]
         if len({d.members for d in dense}) > 1:
             raise self.reject(node, f"{key} mixes member rows with token rows")

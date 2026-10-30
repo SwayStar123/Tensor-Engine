@@ -240,6 +240,12 @@ def _over_slots(op):
     return dispatch
 
 
+def _ranks_mixed(self, x, members, weights):
+    h = self.evaluate(members.reshape(-1), x.repeat_interleave(self.k, dim=0))
+    h = (h + h.unsqueeze(-2)).mean(-2)                  # (slots, slots, d): mixes slots
+    return (h * weights.reshape(-1).unsqueeze(-1)).view(-1, self.k, x.shape[-1]).sum(1)
+
+
 def _descending(self, x, members, weights):
     ids = members.reshape(-1)
     order = ids.argsort(descending=True)
@@ -292,6 +298,8 @@ def _shape_read_outside(self, x, members, weights):
      "getitem_8: top-k dispatch from topk: getitem has no known per-row semantics on slot rows"),
     (_over_slots(lambda h: sum(h.chunk(2, dim=-2)).expand_as(h)),
      "chunk: top-k dispatch from topk: chunk has no known per-row semantics on slot rows"),
+    (_ranks_mixed,
+     "add: top-k dispatch from topk: add broadcasts slot rows of different ranks against each other"),
     (_over_slots(lambda h: h.unsqueeze(-4).squeeze(0)),
      "unsqueeze_2: top-k dispatch from topk: unsqueeze has no known per-row semantics on slot rows"),
     (_descending, "argsort: top-k dispatch from topk: a descending sort"),
@@ -377,15 +385,40 @@ def test_stacked_dispatches_each_trace_as_their_route(ks, residual):
 
 
 def test_slice_locality_along_a_dim():
-    """A feature slice keeps the coordinates of a dim it leaves whole (True), not of one it regroups away (False); of
-    a dim it selects from, locality is not determined (None)."""
+    """A feature slice keeps the coordinates of a dim it leaves whole (True), not of one it regroups away or moves
+    (False); of a dim it selects from, locality is not determined (None)."""
     g = Graph()
     group, inner = g.dim("group", base_size=4), g.dim("inner", base_size=6)
     half, flat = g.dim("half", base_size=3), g.dim("flat", base_size=12)
     x = g.input("x", (group, inner), encoding="dense")
     kept = g.slice(x, (group, half), "kept", select={1: (0, 0.5)}).producer
     merged = g.slice(x, (flat,), "merged", select={1: (0, 0.5)}).producer
+    moved = g.slice(x, (half, group), "moved", select={1: (0, 0.5)}).producer
     sliced = g.slice(x, (group, half), "sliced", select={0: (0, 0.5)}).producer
     assert Reshape.slice_local_along(kept, group) is True
     assert Reshape.slice_local_along(merged, group) is False
+    assert Reshape.slice_local_along(moved, group) is False           # kept, but a different extent follows it
     assert Reshape.slice_local_along(sliced, group) is None
+
+
+class _SharedRows(_Stack):
+    """Two top-k routers over the same tokens, their dispatches reading one ``repeat_interleave`` of the rows."""
+
+    def __init__(self, width):
+        super().__init__(width, (2, 2), residual=True)
+
+    def forward(self, tokens):
+        h = self.embed(tokens)
+        x = h.reshape(-1, h.shape[-1])
+        rows = x.repeat_interleave(2, dim=0)
+        for layer in self.layers:
+            weights, members = torch.topk(torch.sigmoid(layer.router(x)), 2, dim=-1)
+            x = x + _batched(layer, x, members, weights, rows=rows)
+        return self.head(x.reshape(h.shape))
+
+
+def test_rows_shared_by_two_dispatches_reject():
+    with pytest.raises(FrontendError) as error:
+        trace(_SharedRows, TOKENS, (8, 16), {"tokens": "BT"})
+    assert str(error.value) == "unsqueeze_3: top-k dispatch from topk: rows repeated for this dispatch are also read " \
+                               "without its selection (e.g. shared with another top-k's dispatch)"
