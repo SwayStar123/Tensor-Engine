@@ -600,3 +600,63 @@ def test_conv3d_traces_and_is_live_at_its_executed_sizes():
     assert next(op for op in traced.graph.ops if "kernel" in op.attrs).attrs["spatial"] == {
         "kernel_size": (2, 3, 1), "stride": (1, 2, 1), "padding": (1, 0, 0)}
     assert [finding.kind for finding in lint(traced)] == []
+
+
+def test_the_random_state_survives_the_fallback_from_fx_to_dynamo():
+    """FX ran the draw concretely; the fallback restores the default generator, so a failed trace leaves no trace."""
+    model = _RandomBranch(8, 0.5).train()
+    inputs = TOKENS(model)
+    state = torch.get_rng_state()
+    with pytest.raises(FrontendError, match="random draw"):
+        _symbolic_trace(model, inputs)
+    assert torch.equal(torch.get_rng_state(), state)
+
+
+def test_a_branch_report_without_ops_says_so_and_claims_no_random_draw():
+    from tensor_engine.frontend import _data_dependent_branch
+
+    class Report(Exception):
+        gb_type = "Data-dependent branching"
+
+    assert _data_dependent_branch(Report("Data-dependent branching\n  Explanation: ...")) == (
+        "the forward branches on tensor values; torch's report lists no ops for its condition: no single graph "
+        "describes both outcomes, so no trace is made (trace with the branch off, e.g. in eval mode, or write it "
+        "without Python control flow)")
+    assert _data_dependent_branch(RuntimeError("something else")) is None
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+def test_same_padded_convolution_is_live_at_its_executed_sizes(use_export):
+    from tensor_engine import lint
+
+    class Same(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 3, padding="same")
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            return self.out(self.conv(x).mean((2, 3)))
+
+    traced = trace(Same, lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"}, use_export=use_export)
+    assert [finding.kind for finding in lint(traced)] == []
+
+
+def test_a_frozen_table_states_that_its_loaded_entries_are_bounded():
+    from tensor_engine import derive
+    from tensor_engine.assumptions import LOADED_TABLE_ENTRIES
+
+    class Frozen(nn.Module):
+        def __init__(self, width, frozen):
+            super().__init__()
+            self.width = width
+            self.table = nn.Parameter(torch.randn(8, width), requires_grad=not frozen)
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            return self.out(x + self.table[torch.arange(x.shape[1])].unsqueeze(0))
+
+    stated = {frozen: derive(trace(lambda width: Frozen(width, frozen), TOKENS, (8, 16), {"x": "BTF"}).graph).stated
+              for frozen in (False, True)}
+    assert LOADED_TABLE_ENTRIES in stated[True]
+    assert LOADED_TABLE_ENTRIES not in stated[False]

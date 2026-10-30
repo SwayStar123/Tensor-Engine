@@ -5,7 +5,8 @@ import math
 from dataclasses import replace
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, Stated, Structure
+from ..assumptions import (LOADED_TABLE_ENTRIES, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, Stated,
+                           Structure)
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
@@ -132,11 +133,13 @@ class Linear(Primitive):
         update = ()
         if assumptions is not None and rules.param_structure(op, assumptions) == Structure.SIGN:
             update = (TESTED_USE_NONCANCELLATION,) + ((ROUTED_SIGN_COHERENCE,) if "support_over" in op.attrs else ())
+        # frozen without pretraining: the module's loaded values stand for the derived init scale
+        loaded = () if op.param.trainable or op.param.pretrained is not None else (LOADED_TABLE_ENTRIES,)
         if op.param.zero_init:
-            return self.assumes + update
+            return self.assumes + loaded + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
         forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
-        return self.assumes + forward + (SIMPLE_GIA_CHECK,) + update
+        return self.assumes + loaded + forward + (SIMPLE_GIA_CHECK,) + update
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod

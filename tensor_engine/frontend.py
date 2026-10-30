@@ -247,8 +247,9 @@ IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 # ops that shift or view position indices, keeping them indices (`_Builder.call_function`)
 POSITION_VIEWS = {"add", "iadd", "sub", "getitem", "unsqueeze", "expand", "repeat", "view", "reshape",
                   *IDENTITY_METHODS}
-RANDOM_OPS = {torch.rand, torch.rand_like, torch.bernoulli, torch.randn, torch.randn_like, "bernoulli_", "bernoulli",
-              "new_empty", "uniform_"}
+RANDOM_OPS = {torch.rand, torch.rand_like, torch.randn, torch.randn_like, torch.randint, torch.randint_like,
+              torch.randperm, torch.normal, torch.multinomial, torch.bernoulli, "bernoulli", "bernoulli_",
+              "uniform_", "normal_", "random_", "exponential_"}
 FEATURE_MAP_USE = ("a feature map of integer inputs (e.g. a sinusoidal timestep embedding) enters the network only "
                    "through a linear map")
 EMBEDDED_FEATURE_MAP = ("a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout "
@@ -1202,15 +1203,17 @@ def _leaf_functions() -> dict:
 
 def _data_dependent_branch(error: Exception) -> str | None:
     """The rejection for a forward that branches on a tensor value (torch's graph-break type), naming the ops torch
-    reports computing the condition and whether one is a random draw (e.g. LayerDrop); None for any other error."""
+    reports computing the condition; it is a random draw only if a random op is among them (torch may list only the
+    last ops); None for any other error."""
     if getattr(error, "gb_type", None) != "Data-dependent branching":
         return None
     report = str(error).split("computed as follows:", 1)[-1].split("Hint:", 1)[0]
     ops = re.findall(r"^\s+\w+ = (\w+)\(", report, re.MULTILINE)
     random = {getattr(op, "__name__", op) for op in RANDOM_OPS}.intersection(ops)
     cause = "a random draw (e.g. LayerDrop: `if torch.rand([]) < p`)" if random else "tensor values"
-    computed = f"; torch reports its condition computed by {', '.join(ops)}" if ops else ""
-    return (f"the forward branches on {cause}{computed}: no single graph describes both outcomes, so no trace is "
+    computed = (f"torch reports its condition computed by {', '.join(ops)}" if ops
+                else "torch's report lists no ops for its condition")
+    return (f"the forward branches on {cause}; {computed}: no single graph describes both outcomes, so no trace is "
             "made (trace with the branch off, e.g. in eval mode, or write it without Python control flow)")
 
 
@@ -1224,7 +1227,7 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
     tracer = ModuleTracer(autowrap_functions=tuple(_leaf_functions()))
     symbolic_error = None
     if not use_export:
-        random_state = torch.get_rng_state()
+        random_state = torch.get_rng_state()     # the default CPU generator only
         try:
             graph = tracer.trace(m)
             if torch.equal(torch.get_rng_state(), random_state):

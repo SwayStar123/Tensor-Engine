@@ -720,9 +720,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
        `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
-       ResNet, Whisper (eval; its frozen sinusoidal encoder table is read as given) and the diffusers UNet.
-       Train-mode Whisper rejects exactly: LayerDrop is a Python `if` on a random draw, even at layerdrop 0. The other
-       rejections are the open items: width-dependent fixed tables (RoPE over a
+       ResNet, Whisper (eval; its frozen sinusoidal encoder table is read as given and states `LOADED_TABLE_ENTRIES`)
+       and the diffusers UNet. Train-mode Whisper rejects exactly (LayerDrop is a Python `if` on a random draw, even at
+       layerdrop 0). The other rejections are the open items: width-dependent fixed tables (RoPE over a
        growing head_dim, sin-cos tables over the width; Llama with head_dim ∝ width, SD3) need a table recomputed per
        scale (reading HF's rotation as the rope primitive fails the float64 check by its float32 inv_freq); top-k MoE
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
@@ -732,6 +732,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do not name it. GroupNorm (a grouped
        `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit, unit-scaling constants or
        Lipschitz bound (its statistic couples positions).
+       The FX-to-Dynamo random-draw guard (`_symbolic_trace`) sees the default CPU generator only: draws from a
+       user `torch.Generator`, CUDA or numpy / Python `random` still bake into an FX trace.
        `lint`'s liveness cannot execute the GPT-2, Whisper, both ViT and UNet traces (an explicit `[unchecked]` finding): their
        batch x position flatten, timestep inputs without positions and fixed-length position tables carry concrete traced
        extents `liveness.executed` does not know (record them in `position_extents`, or execute at the example shapes).

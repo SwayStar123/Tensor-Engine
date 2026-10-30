@@ -1,15 +1,20 @@
 # Done
+- **Whisper traces; Conv1d-3d; exact LayerDrop rejection (2026-10-30).** One convolution rule for any spatial rank
+  (executor, liveness, Lipschitz channel axis); position ids replicated by `repeat` / `expand` index a learned table,
+  the replicated axis a batch axis only where its extent reads a batch axis; a frozen, unpretrained table states
+  `LOADED_TABLE_ENTRIES`. A forward branching on a tensor (LayerDrop's random draw) rejects with torch's own
+  lineage, and an FX trace that drew random numbers falls back to Dynamo instead of baking the draw.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
   `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`: its submodule shadowed the lazy export.
 - **P0.10.3 frontend reach for current community models (2026-10-25).** transformers 5 / diffusers / timm models trace
-  through Dynamo; the corpus traces and derives 11 of 16 models (was 1 of 5 at current versions) and rejects the rest
-  with exact reasons. General rules: functions of position indices and fixed tables (shape-built causal and window
+  through Dynamo; the corpus traced and derived 11 of 16 models (was 1 of 5 at current versions; now 12 of 18 cases, see the
+  Whisper entry) and rejects the rest with exact reasons. General rules: functions of position indices and fixed tables (shape-built causal and window
   masks, rotary angles) are fixed tables; hand-written RMS norms and registry activation formulas canonicalise to the
   identical op; activation options select registry entries (`gelu_tanh`; unknown options reject instead of silently
   tracing the default); empty concat operands drop (KV cache); copies among features (`repeat_kv`); batch x position
-  flattening for row-wise maps (GPT-2's Conv1D via addmm); Dynamo-inlined Conv2d refolds to its module; one-element
+  flattening for row-wise maps (GPT-2's Conv1D via addmm); Dynamo-inlined ConvNd refolds to its module; one-element
   buffers are scalar constants; integer-input feature maps (timestep embeddings) enter as stated dense inputs;
   GroupNorm is a norm over a grouped `Reduction` (each channel group and the positions). The check
   computes through explicit float casts in float64. Fixed: Dynamo `sym_size` reads were untracked runtime extents,

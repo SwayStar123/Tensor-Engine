@@ -189,6 +189,34 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
         assert off(checks[axis], 0.3) == []
 
 
+@pytest.mark.parametrize("rank", [1, 3])
+def test_frontend_strided_convolution_conformance(rank):
+    """A zero-padded strided convolution over one and three spatial axes (Whisper's front end; volumes) has the
+    channel exponents of the dense map, with its kernel taps as a constant fan factor."""
+    convolution, layout = {1: (nn.Conv1d, "BCT"), 3: (nn.Conv3d, "BCDHW")}[rank]
+
+    class Strided(nn.Module):
+        def __init__(self, fan_in, fan_out):
+            super().__init__()
+            self.conv = convolution(fan_in, fan_out, 3, stride=2, padding=1, bias=False)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    def example(model):
+        return (torch.randn(2, model.conv.in_channels, *[6] * rank),)
+
+    axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
+    traced = trace(Strided, example, None, {"x": layout}, axes=axes, check=True)
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(
+        Strided, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+        ratios=(1, 2, 4), seeds=3, device="cpu")
+    for axis in axes:
+        assert expected_quantities(traced.graph) <= measured(checks[axis])
+        assert off(checks[axis], 0.3) == []
+
+
 def _physical_l2(dim):
     """A projection followed by ``F.normalize`` over physical axis ``dim`` (0: batch, 1: position), with the module
     class and its example inputs."""
