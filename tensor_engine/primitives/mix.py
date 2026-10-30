@@ -24,6 +24,7 @@ from ..assumptions import Coherence, GradientScale, Stated
 from ..capture import averaged
 from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
                       WEIGHTED_SUM_VJP)
+from ..claims.core import read_under
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, least
@@ -35,6 +36,11 @@ ORTHOGONAL_TERMS = Stated(
     "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
     "rows of one random matrix are orthogonal, others need not be")
+
+VALUES_GRADIENT_INDEPENDENCE = Stated(
+    "mix values-gradient independence",
+    "the values' gradient sum_k w_ik g_k over a growing number of targets is read as a sum of independent terms at "
+    "init (claims.WEIGHTED_SUM_VJP): the output gradient need not be independent of the weights")
 
 
 def _laid_out(op, step):
@@ -147,8 +153,10 @@ class Mix(Primitive):
                                                   factor=factor)
         # values: dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
         # independent terms at init
-        targets = rules.aligned_gain(total_size(op.attrs.get("targets", ())),
-                                     Coherence.ALIGNED if training else Coherence.INDEPENDENT)
+        target_count = total_size(op.attrs.get("targets", ()))
+        if not training and target_count != ONE:
+            read_under(VALUES_GRADIENT_INDEPENDENCE)
+        targets = rules.aligned_gain(target_count, Coherence.ALIGNED if training else Coherence.INDEPENDENT)
         d_values = [term + targets for term in WEIGHTED_SUM_VJP.exponent(grad=g, weight=xs[0], factor=factor)]
         return [mono_max(d_weights), mono_max(d_values)]
 

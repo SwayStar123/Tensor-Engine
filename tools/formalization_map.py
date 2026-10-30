@@ -170,6 +170,7 @@ ASSUMPTION_DISPOSITIONS = {
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
+    "mix values-gradient independence": "conditional modelling assumption — the output gradient can correlate with the mix weights, so the target sum need not be a CLT sum at init",
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "non-lazy tensors": ("solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: "
                          "`desiderata.DesiderataReport.unmet`)"),

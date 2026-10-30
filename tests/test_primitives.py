@@ -352,6 +352,22 @@ def _mix_graph(cut=None):
     return g
 
 
+@pytest.mark.parametrize("gradient_scale,targets,expected", [("init", True, {"V", "Ww", "Wx"}),
+                                                              ("init", False, set()), ("training", True, set())])
+def test_mix_values_gradient_rests_on_its_target_sum_at_init(gradient_scale, targets, expected):
+    """The values' gradient sum_k w_ik g_k is a CLT sum over a growing target count at init only: the parameters upstream
+    carry it there; no growing targets (the plain stream read) or training (aligned) state nothing."""
+    from tensor_engine import Graph
+    from tensor_engine.primitives.mix import VALUES_GRADIENT_INDEPENDENCE
+    g = Graph()
+    d_in, n, streams, out = g.dim("in"), g.dim("hidden", width=1), g.dim("streams"), g.dim("out")
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    w = g.act(g.linear(h, (streams, n) if targets else (streams,), "Ww"), "sigmoid", "w")
+    g.loss(g.linear(g.mix(w, g.linear(h, (streams, n), "Wx"), streams, "read"), out, "R"))
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE, assumptions=assumptions) == expected
+
+
 @pytest.mark.parametrize("cut,expected", [(None, {"V", "Ww", "Wx"}), ("frozen", {"V", "Wx"}),
                                           ("stop_gradient", {"Ww", "Wx"})])
 def test_coefficient_gradient_independence_rests_on_the_parameters_upstream_of_the_weights(cut, expected):

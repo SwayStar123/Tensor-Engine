@@ -688,6 +688,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     Structural role keys and trainable multiplicative factor groups are exported (done); shared-output
     groups, MLA's one-to-many conversion policy and numeric path constants remain open; role keys do not tell heads
     from experts axes of equal exponent, and `s` vs `o` axes follow the user's declared base-size scalings.
+    `derive_for` raises `KeyError` in `solve._at_returned_rules` when every path from a trainable parameter to the loss
+    is cut (a `stop_gradient` before a routed graph's experts; on master too): reject with a reason or report it dead.
     1. **Graph equals model.** The default trace-time differential check, ordinary feature slices, indexed parameter
        views, and axis-preserving parameter layouts are supported. Open: structural lineage through parameter
        reshapes/flattening that merge or split non-singleton axes; these views currently reject at matrix use. Also
