@@ -5,12 +5,12 @@ from collections import Counter
 import math
 
 from .. import rules
-from ..assumptions import Stated
+from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..claims import EQUICORRELATED_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, const
-from .base import Primitive, passes
+from .base import Accumulation, Primitive, Sums, derived_factor, passes
 
 
 INDEPENDENT_COORDINATES = Stated(
@@ -29,6 +29,16 @@ def linear_reduction_delta(dx, size, factor):
     return rules._prune([dx + gain + factor for gain in rules.sum_gains(size, "aligned")])
 
 
+def reduction_sum(op, d, size, independence: Stated) -> Accumulation:
+    """A linear reduction's sum over ``size`` terms (its gradient is broadcast: no backward sum), the gain read off the
+    derived scales: terms independent at init (``independence``), aligned changes once its input changes (a trained
+    reading)."""
+    x, y = op.inputs[0].name, op.output.name
+    trained = (TRAINED_GAIN_READING,) if d.delta.get(x) is not None else ()
+    return Accumulation("reduction", size, d.trained(y) - derived_factor(op, d) - d.trained(x),
+                        (independence,) + trained)
+
+
 class FeatureReduce(Primitive):
     kind = "feature_reduce"
     claims = ("EQUICORRELATED_SUM",)
@@ -37,7 +47,7 @@ class FeatureReduce(Primitive):
     output_factor = True
     assumes = (INDEPENDENT_COORDINATES,)
 
-    sums = "its reduction over features"
+    sums = Sums.DECLARED
 
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]
@@ -98,6 +108,9 @@ class FeatureReduce(Primitive):
         factor = -total_size(over) if operation == "mean" else ONE
         return graph._op(FeatureReduce.kind, (x,), out, name, over=over, factor=factor,
                          operation=operation, reduce_axes=axes, keepdim=keepdim)
+
+    def sum_rule(self, op, d):
+        return (reduction_sum(op, d, total_size(op.attrs["over"]), INDEPENDENT_COORDINATES),)
 
     def forward(self, op, xs, p, ctx):
         size = total_size(op.attrs["over"])

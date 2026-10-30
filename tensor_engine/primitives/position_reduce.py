@@ -4,8 +4,8 @@ from ..capture import averaged
 from ..claims import EQUICORRELATED_SUM
 from ..exponents import Mono, ONE
 from ..lipschitz import OpBound, const, no_rule
-from .base import POSITION, Primitive, passes
-from .feature_reduce import linear_reduction_delta, linear_reduction_forward
+from .base import POSITION, Primitive, Sums, passes
+from .feature_reduce import linear_reduction_delta, linear_reduction_forward, reduction_sum
 
 
 INDEPENDENT_POSITIONS = Stated(
@@ -31,7 +31,7 @@ class PositionReduce(Primitive):
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
 
-    sums = "its reduction over positions"
+    sums = Sums.DECLARED
 
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient
@@ -80,6 +80,9 @@ class PositionReduce(Primitive):
 
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])
+
+    def sum_rule(self, op, d):
+        return (reduction_sum(op, d, op.attrs["size"], INDEPENDENT_POSITIONS),)
 
     def forward(self, op, xs, p, ctx):
         return linear_reduction_forward(xs[0], op.attrs["size"], ctx.factor(op))

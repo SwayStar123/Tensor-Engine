@@ -13,8 +13,8 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
 from ..lipschitz import OpBound, feature_axes, no_rule, trailing
-from .base import (POSITION, Accumulation, Primitive, Sums, base_std, derived_factor, passes, undeclared,
-                   weight_gradient, weight_std)
+from .base import (POSITION, Accumulation, Primitive, Sums, base_std, derived_factor, passes, weight_gradient,
+                   weight_std)
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads (`Graph.fans`, the stored fans as used) with a lookup's fan-in replaced by the one
@@ -40,6 +40,12 @@ ROUTED_SIGN_COHERENCE = Stated(
     "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
     "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
     "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
+
+TOKEN_FREQUENCY = Stated(
+    "token frequency",
+    "a lookup's most frequent id holds a fixed fraction of a step's positions (a Zipf law's top token, up to a log of "
+    "the vocabulary), so its row's gradient sums Theta(batch x positions) terms; rarer rows sum fewer")
+
 
 def spatial(op, ctx) -> dict:
     """A convolution's executed spatial attributes (`torch_ops.convolution`)."""
@@ -263,11 +269,9 @@ class Linear(Primitive):
 
     def sum_rule(self, op, d):
         """W x over fan-in, W^T g over fan-out and the weight gradient. A one-hot input selects a column: no forward
-        sum."""
+        sum, and its weight gradient is a row's (`_row_gradient`)."""
         if _selects(op):
-            if op.param.trainable:
-                undeclared(self.kind, "a lookup's weight gradient (a scatter over the positions holding each token)")
-            return ()
+            return (_row_gradient(op, d),) if op.param.trainable else ()
         fi, fo = read_fans(op)
         x, y, s = op.inputs[0].name, op.output.name, d.scales[op.param.name]
         entry = s.trained
@@ -437,6 +441,18 @@ def _structure(op, a):
     """Update structure of op's parameter: optimizers can differ per parameter (e.g. HyperP: Muon for hidden
     matrices, Adam for the head)."""
     return dict(a.structures).get(op.param.name, a.update_alignment)
+
+
+def _row_gradient(op, d) -> Accumulation:
+    """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
+    holding t (the other positions add exact zeros). A position index holds each index once per sequence: the batch,
+    independent examples. A token's count is data dependent: the worst row's is Theta(the step's uses)
+    (`TOKEN_FREQUENCY`), read as `weight_gradient` reads them."""
+    if op.inputs[0].encoding == "position_index":
+        batch = Mono.of(batch=1)
+        return Accumulation("row gradient", batch, rules.init_gain(batch))
+    s = weight_gradient(op, d, _positions(op))
+    return replace(s, what="row gradient", assumes=s.assumes + (TOKEN_FREQUENCY,))
 
 
 def _positions(op):
