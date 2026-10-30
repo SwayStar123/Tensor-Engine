@@ -86,18 +86,18 @@ def _llama(width: int) -> nn.Module:
 def _causal_lm(config_name: str, **options) -> Callable[[int], nn.Module]:
     def build(width: int) -> nn.Module:
         transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
-        config = getattr(transformers, config_name)(
-            vocab_size=32,
-            hidden_size=width,
-            intermediate_size=2 * width,
-            num_hidden_layers=1,
-            num_attention_heads=width // 4,
-            num_key_value_heads=width // 8,
-            head_dim=4,
-            max_position_embeddings=8,
-            attention_dropout=0.0,
+        config = getattr(transformers, config_name)(**{
+            "vocab_size": 32,
+            "hidden_size": width,
+            "intermediate_size": 2 * width,
+            "num_hidden_layers": 1,
+            "num_attention_heads": width // 4,
+            "num_key_value_heads": width // 8,
+            "head_dim": 4,
+            "max_position_embeddings": 8,
+            "attention_dropout": 0.0,
             **options,
-        )
+        })
         return _TokenOutput(transformers.AutoModelForCausalLM.from_config(config))
     return build
 
@@ -237,8 +237,8 @@ DIFFUSION_INPUT = lambda _model: (torch.randn(2, 3, 8, 8), torch.tensor(1))  # n
 
 GROWING_TABLE = ("mul_5: fixed table shape differs between builds [(1, 1, 4, 4), (1, 1, 4, 8)]; a table that grows "
                  "with a scaling axis (e.g. rotary cos/sin over a growing head_dim) has no entry-scale rule")
-MIXTRAL = _causal_lm("MixtralConfig", num_local_experts=4, num_experts_per_tok=2, router_jitter_noise=0.0)
-QWEN3_MOE = _causal_lm("Qwen3MoeConfig", num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8)
+MIXTRAL = dict(num_local_experts=4, num_experts_per_tok=2, router_jitter_noise=0.0)
+QWEN3_MOE = dict(num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8)
 GROUPED_MM = ("tokens_per_expert: top-k dispatch from topk: histc of the member ids has no known semantics in the "
               "index algebra")
 ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over experts) is not supported; top-k routing "
@@ -256,11 +256,16 @@ CASES = (
     CorpusCase("hf_gemma", "transformers", _causal_lm("GemmaConfig"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_gemma3", "transformers", _causal_lm("Gemma3TextConfig", sliding_window=2), TOKEN_INPUT,
                {"tokens": "BT"}, None),
-    CorpusCase("hf_mixtral", "transformers", MIXTRAL, TOKEN_INPUT, {"tokens": "BT"}, GROUPED_MM),
-    CorpusCase("hf_mixtral_batched_mm", "transformers", _batched_mm(MIXTRAL), TOKEN_INPUT, {"tokens": "BT"}, ROUTER),
-    CorpusCase("hf_qwen3_moe", "transformers", QWEN3_MOE, TOKEN_INPUT, {"tokens": "BT"}, GROUPED_MM),
-    CorpusCase("hf_qwen3_moe_batched_mm", "transformers", _batched_mm(QWEN3_MOE), TOKEN_INPUT, {"tokens": "BT"},
-               ROUTER),
+    CorpusCase("hf_mixtral", "transformers", _causal_lm("MixtralConfig", **MIXTRAL), TOKEN_INPUT, {"tokens": "BT"},
+               GROUPED_MM),
+    CorpusCase("hf_mixtral_batched_mm", "transformers",
+               _batched_mm(_causal_lm("MixtralConfig", num_hidden_layers=2, **MIXTRAL)), TOKEN_INPUT,
+               {"tokens": "BT"}, ROUTER),
+    CorpusCase("hf_qwen3_moe", "transformers", _causal_lm("Qwen3MoeConfig", **QWEN3_MOE), TOKEN_INPUT,
+               {"tokens": "BT"}, GROUPED_MM),
+    CorpusCase("hf_qwen3_moe_batched_mm", "transformers",
+               _batched_mm(_causal_lm("Qwen3MoeConfig", num_hidden_layers=2, **QWEN3_MOE)), TOKEN_INPUT,
+               {"tokens": "BT"}, ROUTER),
     CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"},
                "values: an embedding read at a fixed index table (e.g. relative-position buckets) is a learned "
                "position bias; added to attention scores it needs a score-bias rule the engine does not have"),

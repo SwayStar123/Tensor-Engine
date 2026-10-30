@@ -25,13 +25,13 @@ from .primitives.grouped import grouped_linear
 from .primitives.route import route
 
 SLOT, TOKEN, MEMBER = "slot index", "token", "member"
-FACTORIES = {"empty", "empty_like", "new_empty", "zeros", "zeros_like", "new_zeros", "ones", "ones_like", "new_ones",
+NEW_TENSORS = {"empty", "empty_like", "new_empty", "zeros", "zeros_like", "new_zeros", "ones", "ones_like", "new_ones",
              "full", "full_like", "new_full"}
 ZEROS = {"zeros", "zeros_like", "new_zeros"}
 RESHAPES = {"reshape", "view", "flatten"}
 SHAPES = RESHAPES | {"unsqueeze"}
 ARITHMETIC = {"add", "iadd", "sub", "isub", "mul", "imul", "truediv", "itruediv", "div"}
-ROW_WISE = {F.linear, F.rms_norm, F.layer_norm, operator.neg, torch.neg, "neg"}
+ROW_WISE = {operator.neg, torch.neg, "neg"}
 SHAPE_QUERIES = {"size", "dim", "numel", "sym_size.int", "sym_size"}        # read a shape, not the values
 
 
@@ -87,6 +87,11 @@ def _inverse(word: tuple) -> tuple:
     return tuple((node, -sign) for node, sign in reversed(word))
 
 
+def _single(index):
+    """An index, unwrapped from a one-element index tuple."""
+    return index[0] if isinstance(index, (tuple, list)) and len(index) == 1 else index
+
+
 def _argument(node: fx.Node, index: int, key: str, default=None):
     if key in node.kwargs:
         return node.kwargs[key]
@@ -111,7 +116,8 @@ class _Region:
         self.tokens = shape[:-1].numel()
         self.slots = self.tokens * self.k
         self.values: dict[fx.Node, object] = {topk: Other("topk")}
-        self.sinks: list[tuple[fx.Node, fx.Node | None, Dense, Weight]] = []    # (sum, mutated target, rows, weight)
+        # (sum, mutated target, rows, weight, the sum's token layout)
+        self.sinks: list[tuple[fx.Node, fx.Node | None, Dense, Weight, tuple]] = []
 
     def number(self, node: fx.Node, index: int, key: str, default=None):
         """A non-tensor argument as this build executed it (a size read from a shape is a node)."""
@@ -142,21 +148,30 @@ class _Region:
                     _op_key(node) == "getattr" and node.args[1] == "shape":
                 continue
             if any(arg in self.values for arg in node.all_input_nodes):
+                for arg in node.all_input_nodes:
+                    self.adopt(arg)
                 value = self.transfer(node)
                 if value is not None:                   # None: a weighted slot sum, read as the routed output
                     self.values[node] = value
-            elif self.repeated(node):
-                self.values[node] = Slots(Dense("input", node.args[0]))
         if not self.sinks:
             raise self.reject(self.topk, "the selection reaches no weighted sum over each token's k selected members")
 
-    def repeated(self, node) -> bool:
-        """``x.repeat_interleave(k, dim=0)`` of a tensor with one row per token: row s holds x[t(s)]."""
-        if _op_key(node) != "repeat_interleave" or not isinstance(node.args[0], fx.Node):
-            return False
-        repeats = self.number(node, 1, "repeats")
-        return isinstance(repeats, int) and repeats == self.k and self.number(node, 2, "dim") == 0 \
-            and self.shape(node.args[0])[0] == self.tokens and node.args[0] not in self.values
+    def adopt(self, node) -> bool:
+        """Whether ``node``, read with this selection's slot tensors, is one too: ``x.repeat_interleave(k, dim=0)`` of
+        a tensor with one row per token (row s holds x[t(s)]), possibly cast or unsqueezed."""
+        if node in self.values:
+            return True
+        key = _op_key(node)
+        if key == "repeat_interleave":
+            repeats = self.number(node, 1, "repeats")
+            if isinstance(repeats, int) and repeats == self.k and self.number(node, 2, "dim") == 0 \
+                    and self.shape(node.args[0])[0] == self.tokens:
+                self.values[node] = Slots(Dense("input", node.args[0]))
+                return True
+        if node.op == "call_method" and key in IDENTITY_METHODS | {"unsqueeze"} and self.adopt(node.args[0]):
+            self.values[node] = self.transfer(node)
+            return True
+        return False
 
     # ----- transfer: each node reading a region value ----------------------------------------------------------------
     def transfer(self, node: fx.Node):
@@ -171,7 +186,7 @@ class _Region:
             if self.record[node.args[0].name].is_floating_point() and not self.record[node.name].is_floating_point():
                 raise self.reject(node, "a cast of floating slot values to integers")
             return first
-        if key in FACTORIES:
+        if key in NEW_TENSORS:
             return Other("fresh")
         if key == "setitem":
             return self.scatter(node)
@@ -202,7 +217,7 @@ class _Region:
             return self.weight_op(node, key, weights[0])
         value = self.values[source]
         if isinstance(value, Slots) and isinstance(value.quantity, Dense):
-            return self.row_wise(node, key, value)
+            return self.row_wise(node, key, source)
         raise self.reject(node, f"{key} of the {self.describe(node)} has no known semantics in the index algebra")
 
     def describe(self, node: fx.Node) -> str:
@@ -246,18 +261,16 @@ class _Region:
         value = self.values.get(node.args[0])
         if not (isinstance(value, Slots) and value.quantity == SLOT and self.number(node, 1, "other") == self.k):
             raise self.reject(node, f"only slot indices floor-divided by k = {self.k} are tokens")
-        return Slots(TOKEN, value.order)
+        return replace(value, quantity=TOKEN)
 
     def indexed(self, index) -> bool:
         """``index`` reads a region tensor (alone or as a one-element index tuple)."""
-        if isinstance(index, (tuple, list)) and len(index) == 1:
-            index = index[0]
+        index = _single(index)
         return isinstance(index, fx.Node) and index in self.values
 
     def index(self, node: fx.Node, index):
         """The Slots a gather or scatter indexes axis 0 by."""
-        if isinstance(index, (tuple, list)) and len(index) == 1:
-            index = index[0]
+        index = _single(index)
         value = self.values.get(index) if isinstance(index, fx.Node) else None
         if not isinstance(value, Slots) or value.tokens is not None or not isinstance(value.quantity, str):
             raise self.reject(node, "an index into a region tensor that is not a flat slot index, token or member")
@@ -295,14 +308,17 @@ class _Region:
 
     def scatter(self, node):
         target, index, source = node.args
-        order = self.index(node, index).order
+        index = self.index(node, index)
+        if index.quantity != SLOT:
+            raise self.reject(node, f"a scatter at {index.quantity} indices, not a slot permutation")
+        order = index.order
         value = self.values.get(source) if isinstance(source, fx.Node) else None
         if value is None and isinstance(source, fx.Node) and _op_key(source) == "arange" and \
                 torch.equal(self.record[source.name], torch.arange(self.slots)):
             value = Slots(SLOT)
         if not isinstance(value, Slots) or value.tokens is not None:
             raise self.reject(node, "a scatter of something other than flat slot rows")
-        if _op_key(target) not in FACTORIES or self.shape(target) != self.shape(source):
+        if _op_key(target) not in NEW_TENSORS or self.shape(target) != self.shape(source):
             raise self.reject(node, "a scatter into a tensor that is not a fresh one of the scattered shape")
         self.fresh_target(node, target)
         self.values[target] = replace(value, order=_compose(value.order, _inverse(order)))
@@ -324,10 +340,9 @@ class _Region:
         self.sink(node, value, order=tokens.order)
         if _op_key(target) not in ZEROS or self.shape(target) != (self.tokens,) + self.shape(source)[1:]:
             raise self.reject(node, "an index_add into a tensor that is not fresh zeros with one row per token")
-        in_place = _op_key(node) == "index_add_"
-        if in_place:
-            self.fresh_target(node, target)
-        self.sinks.append((node, target if in_place else None, value.quantity, value.weight))
+        self.fresh_target(node, target)
+        self.sinks.append((node, target if _op_key(node) == "index_add_" else None, value.quantity, value.weight,
+                           (self.tokens,)))
 
     def sink(self, node, value, order=()):
         if not (isinstance(value, Slots) and isinstance(value.quantity, Dense) and value.weight is not None):
@@ -364,8 +379,11 @@ class _Region:
             return Other("weight_sum", value)
         if keepdim:
             raise self.reject(node, "a slot sum keeping its axis")
+        if value.tokens not in ((self.tokens,), self.token_shape):
+            raise self.reject(node, f"a slot sum in the token layout {value.tokens}, neither the scores' "
+                                    f"{self.token_shape} nor flat")
         self.sink(node, value)
-        self.sinks.append((node, None, value.quantity, value.weight))
+        self.sinks.append((node, None, value.quantity, value.weight, value.tokens))
 
     # ----- weights and rows ------------------------------------------------------------------------------------------
     def weight_op(self, node, key: str, source: fx.Node):
@@ -419,12 +437,14 @@ class _Region:
                                     "permutation")
         return split
 
-    def row_wise(self, node, key: str, value: Slots):
+    def row_wise(self, node, key: str, source: fx.Node):
         """A Dense slot tensor through an op that acts on each row alone: the op on the dense tensor."""
+        value = self.values[source]
         if value.weight is not None:
             raise self.reject(node, f"{key} of weighted rows before their sum over each token's selected members")
         operands = [arg for arg in node.all_input_nodes if arg in self.values]
-        if not self.certified_row_op(node, key, value):
+        rank = len(self.shape(source)) - len(self.lead(value))          # the rows' feature axes
+        if not self.certified_row_op(node, key, rank):
             raise self.reject(node, f"{key} has no known per-row semantics on slot rows")
         values = [self.values[arg] for arg in operands]
         if any(not isinstance(other, Slots) or not isinstance(other.quantity, Dense) or other.weight is not None
@@ -433,7 +453,6 @@ class _Region:
         dense = [other.quantity for other in values]
         if len({d.members for d in dense}) > 1:
             raise self.reject(node, f"{key} mixes member rows with token rows")
-        rank = len(self.shape(node.args[0])) - len(self.lead(value))
         outside = [arg for arg in node.all_input_nodes if arg not in self.values]
         if key in ARITHMETIC and any(len(self.shape(arg)) > rank for arg in outside):
             raise self.reject(node, f"{key} broadcasts a tensor over the slot rows")
@@ -442,57 +461,73 @@ class _Region:
             return Other("chunks", replace(value, quantity=result))
         return replace(value, quantity=result)
 
-    def certified_row_op(self, node, key: str, value: Slots) -> bool:
-        """Entrywise ops, arithmetic, row maps and norms over the trailing features, splits and slices of trailing
-        feature axes addressed from the end: each row alone, whatever the leading axes."""
+    def certified_row_op(self, node, key: str, rank: int) -> bool:
+        """Entrywise ops, arithmetic, row maps of the rows alone and norms over at most their ``rank`` feature axes,
+        splits and slices of feature axes addressed from the end: each row alone, whatever the leading axes."""
+        if key in ARITHMETIC:
+            return True
+        operands = []
+        fx.map_arg((node.args, node.kwargs), operands.append)
+        alone = [arg for arg in operands if arg in self.values] == [node.args[0]]
         if node.target in ACTIVATION_FUNCTIONS or node.op == "call_method" and key in ACTIVATION_METHODS \
-                or key in ARITHMETIC or node.target in ROW_WISE or key in ROW_WISE:
-            return node.args[0] in self.values or key in ARITHMETIC
+                or node.target is F.linear or key in ROW_WISE:
+            return alone
+        if node.target in (F.rms_norm, F.layer_norm):
+            return alone and len(self.number(node, 1, "normalized_shape")) <= rank
         if key in ("chunk", "split", "unbind", "unsqueeze"):
             dim = self.number(node, 1 if key in ("unbind", "unsqueeze") else 2, "dim", 0)
-            return isinstance(dim, int) and dim < 0
+            return isinstance(dim, int) and -(rank + (key == "unsqueeze")) <= dim < 0
         if key == "getitem":
             index = node.args[1]
-            return isinstance(index, tuple) and index[:1] == (Ellipsis,) and not any(
-                isinstance(item, fx.Node) for item in index)
+            items = [item for item in index[1:] if item is not None] if isinstance(index, tuple) else []
+            return isinstance(index, tuple) and index[:1] == (Ellipsis,) and len(items) <= rank and not any(
+                isinstance(item, fx.Node) or item is Ellipsis for item in items)
         return False
 
     # ----- rewrite ---------------------------------------------------------------------------------------------------
-    def rewrite(self) -> None:
+    def rewrite(self, replaced: dict) -> None:
+        """Replace each weighted slot sum by its route; ``replaced`` maps an earlier region's sums (and mutated
+        targets) to their routes, which this region's recorded inputs may still name."""
         graph = self.gm.graph
         pending = list(self.values)
-        for sink, target, dense, weight in self.sinks:
+        for sink, target, dense, weight, layout in self.sinks:
             with graph.inserting_before(sink):
-                values = self.emit(dense, {})                     # (tokens, members, *features)
-                scores = self.scores
+                values = self.emit(dense, {}, replaced)           # (tokens, members, *features)
+                scores = replaced.get(self.scores, self.scores)
                 if self.token_shape != (self.tokens,):
                     scores = graph.call_method("reshape", (scores, self.tokens, self.members))
                 routed = graph.call_function(route, (scores, values, self.k),
                                              {"normalize": weight.normalize, "scale": weight.scale})
-                if self.shape(sink)[0] != self.tokens:              # a sum in the (*tokens, k) layout
+                if layout != (self.tokens,):                       # a sum in another (*tokens, k) layout
                     routed = graph.call_method("reshape", (routed, *self.shape(sink)))
             sink.replace_all_uses_with(routed)
             pending += sink.all_input_nodes
             graph.erase_node(sink)
+            replaced[sink] = routed
             if target is not None:
                 target.replace_all_uses_with(routed)
-        self.erase_dead(pending)
+                replaced[target] = routed
+        erased = self.erase_dead(pending)
+        survivor = next((node for node in self.values if node not in erased), None)
+        if survivor is not None:
+            raise self.reject(survivor, f"{survivor.name} is also read outside the dispatch (e.g. by a shape query), "
+                                        "which the rewrite to a route removes")
 
-    def emit(self, dense: Dense, emitted: dict) -> fx.Node:
+    def emit(self, dense: Dense, emitted: dict, replaced: dict) -> fx.Node:
         if dense not in emitted:
             if dense.kind == "input":
-                emitted[dense] = dense.node
+                emitted[dense] = replaced.get(dense.node, dense.node)
             elif dense.kind == "grouped":
                 (rows,) = dense.inputs
                 emitted[dense] = self.gm.graph.call_function(
-                    grouped_linear, (self.emit(rows, emitted), dense.node), {"batched": rows.members})
+                    grouped_linear, (self.emit(rows, emitted, replaced), dense.node), {"batched": rows.members})
             else:
-                inputs = {node: self.emit(operand, emitted) for node, operand in dense.inputs}
+                inputs = {node: self.emit(operand, emitted, replaced) for node, operand in dense.inputs}
                 emitted[dense] = self.gm.graph.node_copy(dense.node, lambda node: inputs.get(node, node))
         return emitted[dense]
 
-    def erase_dead(self, pending: list[fx.Node]) -> None:
-        """Erase the region's nodes (and the inputs only they read) once nothing reads them."""
+    def erase_dead(self, pending: list[fx.Node]) -> set[fx.Node]:
+        """Erase the region's nodes (and the inputs only they read) once nothing reads them; returns the erased."""
         erased = set()
         while pending:
             node = pending.pop()
@@ -502,6 +537,7 @@ class _Region:
             pending += node.all_input_nodes
             self.gm.graph.erase_node(node)
             erased.add(node)
+        return erased
 
 
 def canonical_routes(gm: fx.GraphModule, record) -> bool:
@@ -510,8 +546,9 @@ def canonical_routes(gm: fx.GraphModule, record) -> bool:
     regions = [_Region(gm, record, node) for node in gm.graph.nodes if _op_key(node) == "topk"]
     for region in regions:
         region.run()
+    replaced: dict = {}
     for region in regions:
-        region.rewrite()
+        region.rewrite(replaced)
     if regions:
         gm.recompile()
     return bool(regions)

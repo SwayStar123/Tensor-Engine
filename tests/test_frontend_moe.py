@@ -3,6 +3,7 @@ as `route` over dense member evaluations (`tensor_engine.topk_dispatch`); near m
 semantics on slot rows (transformers' grouped-matmul dispatch), reject with their reason. Every trace runs the
 graph-equals-model check."""
 from dataclasses import replace
+from functools import partial
 
 import pytest
 import torch
@@ -12,19 +13,23 @@ from torch import nn
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine import topk_dispatch
 from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.graph import Graph
+from tensor_engine.primitives.reshape import Reshape
 
 TOKENS = lambda m: (torch.randint(0, 32, (2, 4)),)  # noqa: E731
 
 
 class _MoE(nn.Module):
     """Embedding -> sigmoid router -> top-k -> a dispatch over (members, out, in) expert matrices (gated: silu(gate) *
-    up from one stacked matrix, else gelu) -> residual -> head. ``variant`` makes one near miss."""
+    up from one stacked matrix, else gelu) -> residual -> head. ``dispatch``: a method's name or a function of (self,
+    x, members, weights); ``variant`` makes one near miss."""
 
     def __init__(self, width, members=4, k=2, dispatch="batched", normalize=True, gated=True, variant=None):
         super().__init__()
         self.embed = nn.Embedding(32, width)
         self.router = nn.Linear(width, members, bias=False)
         self.register_buffer("bias", torch.linspace(-1, 1, members))
+        self.register_buffer("offset", torch.zeros(width))
         self.up = nn.Parameter(torch.randn(members, (2 if gated else 1) * width, width) / width ** 0.5)
         self.down = nn.Parameter(torch.randn(members, width, width) / width ** 0.5)
         self.head = nn.Linear(width, 32, bias=False)
@@ -50,8 +55,13 @@ class _MoE(nn.Module):
         if self.normalize:
             total = weights.sum(-1, keepdim=True)
             weights = weights / (total + 1e-20 if self.variant == "epsilon" else total)
-        y = getattr(self, self.dispatch)(x, members, weights)
-        return self.head(h + y.reshape(b, t, d))
+        dispatch = getattr(self, self.dispatch) if isinstance(self.dispatch, str) else partial(self.dispatch, self)
+        return self.head(h + dispatch(x, members, weights).reshape(b, t, d))
+
+    def evaluate(self, ids, rows):
+        """Each slot's member MLP: its matrices gathered by member id, applied by bmm."""
+        h = self.expert(torch.bmm(self.up[ids], rows.unsqueeze(-1)).squeeze(-1))
+        return torch.bmm(self.down[ids], h.unsqueeze(-1)).squeeze(-1)
 
     def grouped(self, x, members, weights):
         """transformers' grouped_mm dispatch: rows sorted by member, member segments from the sorted ids' histogram,
@@ -72,9 +82,7 @@ class _MoE(nn.Module):
         """transformers' batched_mm dispatch: each token repeated k times, its members' matrices gathered, bmm."""
         k, d = members.shape[-1], x.shape[-1]
         ids = members.reshape(-1)
-        rows = x.repeat_interleave(k, dim=0)
-        h = self.expert(torch.bmm(self.up[ids], rows.unsqueeze(-1)).squeeze(-1))
-        y = torch.bmm(self.down[ids], h.unsqueeze(-1)).squeeze(-1) * weights.reshape(-1).unsqueeze(-1)
+        y = self.evaluate(ids, x.repeat_interleave(k, dim=0)) * weights.reshape(-1).unsqueeze(-1)
         return y.view(-1, k, d).sum(1)
 
     def scattered(self, x, members, weights):
@@ -86,8 +94,7 @@ class _MoE(nn.Module):
         rows = x[tokens]
         if self.variant == "capacity":         # drops the last slot in member order
             rows = rows * (torch.arange(order.size(0)) < order.size(0) - 1).unsqueeze(-1)
-        h = self.expert(torch.bmm(self.up[ids[order]], rows.unsqueeze(-1)).squeeze(-1))
-        y = torch.bmm(self.down[ids[order]], h.unsqueeze(-1)).squeeze(-1) * weights.reshape(-1)[order].unsqueeze(-1)
+        y = self.evaluate(ids[order], rows) * weights.reshape(-1)[order].unsqueeze(-1)
         if self.variant == "unsorted":
             return y.view(-1, k, d).sum(1)
         added = ids.argsort(stable=True) // k if self.variant == "misordered" else tokens   # another sort's order
@@ -191,3 +198,194 @@ def test_graph_check_rejects_a_wrong_rewrite(monkeypatch):
     monkeypatch.setattr(topk_dispatch._Region, "weight_op", unnormalised)
     with pytest.raises(FrontendError, match="graph check output differs"):
         _trace()
+
+
+def _batched(self, x, members, weights, rows=None, ids=None, sink=None):
+    """The batched dispatch with its parts replaceable: the rows, the member ids, the weighted rows' sum."""
+    k, d = self.k, x.shape[-1]
+    ids = members.reshape(-1) if ids is None else ids
+    rows = x.repeat_interleave(k, dim=0) if rows is None else rows
+    y = self.evaluate(ids, rows) * weights.reshape(-1).unsqueeze(-1)
+    return y.view(-1, k, d).sum(1) if sink is None else sink(y)
+
+
+def _scatter_at_members(self, x, members, weights):
+    ids = members.reshape(-1)
+    inverse = torch.zeros_like(ids)
+    inverse[ids] = torch.arange(ids.size(0))               # a permutation only when the ids are
+    return _batched(self, x, members, weights, rows=x.repeat_interleave(self.k, dim=0)[inverse], ids=ids[inverse])
+
+
+def _offset_target(self, x, members, weights):
+    ids = members.reshape(-1)
+    order = ids.argsort()
+    tokens = order // self.k
+    y = self.evaluate(ids[order], x[tokens]) * weights.reshape(-1)[order].unsqueeze(-1)
+    out = torch.zeros_like(x)
+    out.add_(self.offset)
+    return out.index_add(0, tokens, y)
+
+
+def _rows_as_weight(self, x, members, weights):
+    h = self.evaluate(members.reshape(-1), x.repeat_interleave(self.k, dim=0))
+    g = F.linear(h, h) * weights.reshape(-1).unsqueeze(-1)    # (slots, slots): mixes slots
+    return g.view(-1, self.k, g.shape[-1]).sum(1)[:, :x.shape[-1]]
+
+
+def _over_slots(op):
+    """``op`` on each token's (k, d) rows before their weighting."""
+    def dispatch(self, x, members, weights):
+        h = self.evaluate(members.reshape(-1), x.repeat_interleave(self.k, dim=0)).view(-1, self.k, x.shape[-1])
+        return (op(h) * weights.unsqueeze(-1)).sum(1)
+    return dispatch
+
+
+def _descending(self, x, members, weights):
+    ids = members.reshape(-1)
+    order = ids.argsort(descending=True)
+    y = self.evaluate(ids[order], x[order // self.k]) * weights.reshape(-1)[order].unsqueeze(-1)
+    return torch.zeros_like(x).index_add_(0, order // self.k, y)
+
+
+def _cloned_target(self, x, members, weights):
+    ids = members.reshape(-1)
+    order = ids.argsort()
+    inverse = order.clone()
+    inverse[order] = torch.arange(order.size(0))
+    y = self.evaluate(ids[order], x[order // self.k]) * weights.reshape(-1)[order].unsqueeze(-1)
+    return y[inverse].view(-1, self.k, x.shape[-1]).sum(1)
+
+
+def _rows_of_another_order(self, x, members, weights):
+    ids = members.reshape(-1)
+    order = ids.argsort()
+    return _batched(self, x, members, weights, ids=ids[order])
+
+
+def _weights_of_another_order(self, x, members, weights):
+    ids = members.reshape(-1)
+    order = ids.argsort()
+    y = self.evaluate(ids, x.repeat_interleave(self.k, dim=0)) * weights.reshape(-1)[order].unsqueeze(-1)
+    return y.view(-1, self.k, x.shape[-1]).sum(1)
+
+
+def _unrouted(self, x, members, weights):
+    y = x.repeat_interleave(self.k, dim=0) * weights.reshape(-1).unsqueeze(-1)
+    return y.view(-1, self.k, x.shape[-1]).sum(1) + 0 * self.evaluate(members.reshape(-1), x.repeat_interleave(
+        self.k, dim=0)).view(-1, self.k, x.shape[-1]).sum(1)
+
+
+def _shape_read_outside(self, x, members, weights):
+    rows = x.repeat_interleave(self.k, dim=0)
+    return _batched(self, x, members, weights, rows=rows).reshape(-1, rows.shape[-1])
+
+
+@pytest.mark.parametrize("dispatch, message", [
+    (_scatter_at_members, "setitem: top-k dispatch from topk: a scatter at member indices, not a slot permutation"),
+    (_offset_target, "index_add: top-k dispatch from topk: zeros_like is read before every entry is written"),
+    (_rows_as_weight, "linear: top-k dispatch from topk: linear has no known per-row semantics on slot rows"),
+    (_over_slots(lambda h: F.layer_norm(h, h.shape[-2:])),
+     "layer_norm: top-k dispatch from topk: layer_norm has no known per-row semantics on slot rows"),
+    (_over_slots(lambda h: F.rms_norm(h, h.shape[-2:])),
+     "rms_norm: top-k dispatch from topk: rms_norm has no known per-row semantics on slot rows"),
+    (_over_slots(lambda h: h[..., [1, 0], :]),
+     "getitem_8: top-k dispatch from topk: getitem has no known per-row semantics on slot rows"),
+    (_over_slots(lambda h: sum(h.chunk(2, dim=-2)).expand_as(h)),
+     "chunk: top-k dispatch from topk: chunk has no known per-row semantics on slot rows"),
+    (_over_slots(lambda h: h.unsqueeze(-4).squeeze(0)),
+     "unsqueeze_2: top-k dispatch from topk: unsqueeze has no known per-row semantics on slot rows"),
+    (_descending, "argsort: top-k dispatch from topk: a descending sort"),
+    (_cloned_target, "setitem: top-k dispatch from topk: a scatter into a tensor that is not a fresh one of the "
+                     "scattered shape"),
+    (lambda self, x, members, weights: _batched(self, x, members, (weights * 1000).to(torch.int64)),
+     "to: top-k dispatch from topk: a cast of floating slot values to integers"),
+    (_rows_of_another_order, "bmm: top-k dispatch from topk: gathered member matrices applied to rows of another "
+                             "slot order or rank"),
+    (_weights_of_another_order, "mul: top-k dispatch from topk: routing weights multiply rows of another slot "
+                                "order or layout"),
+    (_unrouted, "sum_2: top-k dispatch from topk: the routed rows do not depend on the member"),
+    (lambda self, x, members, weights: _batched(self, x, members, weights, sink=lambda y: y.view(
+        -1, self.k, x.shape[-1]).sum(1, keepdim=True).squeeze(1)),
+     "sum_2: top-k dispatch from topk: a slot sum keeping its axis"),
+    (lambda self, x, members, weights: _batched(self, x, members, weights, sink=lambda y: y.view(
+        -1, 1, self.k, x.shape[-1]).sum(2)),
+     "sum_2: top-k dispatch from topk: a slot sum in the token layout (8, 1), neither the scores' (8,) nor flat"),
+    (_shape_read_outside, "repeat_interleave: top-k dispatch from topk: repeat_interleave is also read outside the "
+                          "dispatch (e.g. by a shape query), which the rewrite to a route removes"),
+])
+def test_dispatch_near_miss_rejects(dispatch, message):
+    with pytest.raises(FrontendError) as error:
+        _trace(dispatch=dispatch, gated=False)
+    assert str(error.value) == message
+
+
+def _offset_first(self, x, members, weights):
+    y = (self.offset + self.evaluate(members.reshape(-1), x.repeat_interleave(self.k, dim=0)))
+    return (y * weights.reshape(-1).unsqueeze(-1)).view(-1, self.k, x.shape[-1]).sum(1)
+
+
+@pytest.mark.parametrize("dispatch", [
+    lambda self, x, members, weights: 0.5 * _batched(self, x, members, weights),
+    _offset_first,
+])
+def test_scalar_and_outside_operands_on_either_side_trace(dispatch):
+    traced = _trace(dispatch=dispatch)
+    assert [op.kind for op in traced.graph.ops].count("route") == 1
+
+
+class _Layer(nn.Module):
+    """One routed layer on token rows: router, top-k, the batched dispatch."""
+
+    def __init__(self, width, k, members=4):
+        super().__init__()
+        self.router = nn.Linear(width, members, bias=False)
+        self.up = nn.Parameter(torch.randn(members, width, width) / width ** 0.5)
+        self.down = nn.Parameter(torch.randn(members, width, width) / width ** 0.5)
+        self.k, self.gated, self.expert = k, False, F.gelu
+
+    evaluate = _MoE.evaluate
+
+    def forward(self, x):
+        weights, members = torch.topk(torch.sigmoid(self.router(x)), self.k, dim=-1)
+        return _batched(self, x, members, weights)
+
+
+class _Stack(nn.Module):
+    def __init__(self, width, ks, residual):
+        super().__init__()
+        self.embed = nn.Embedding(32, width)
+        self.layers = nn.ModuleList(_Layer(width, k) for k in ks)
+        self.head = nn.Linear(width, 32, bias=False)
+        self.residual = residual
+
+    def forward(self, tokens):
+        h = self.embed(tokens)
+        x = h.reshape(-1, h.shape[-1])
+        for layer in self.layers:
+            x = x + layer(x) if self.residual else layer(x)
+        return self.head(x.reshape(h.shape))
+
+
+@pytest.mark.parametrize("ks, residual", [((2, 2), True), ((2, 1), False)])
+def test_stacked_dispatches_each_trace_as_their_route(ks, residual):
+    """Each top-k claims only the rows repeated for its own selection; a dispatch reading another's routed output
+    reads its route."""
+    traced = trace(lambda width: _Stack(width, ks, residual), TOKENS, (8, 16), {"tokens": "BT"})
+    routes = [op for op in traced.graph.ops if op.kind == "route"]
+    assert [op.attrs["top_dim"].base_size for op in routes] == list(ks)
+    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params)
+
+
+def test_slice_locality_along_a_dim():
+    """A feature slice keeps the coordinates of a dim it leaves whole (True), not of one it regroups away (False); of
+    a dim it selects from, locality is not determined (None)."""
+    g = Graph()
+    group, inner = g.dim("group", base_size=4), g.dim("inner", base_size=6)
+    half, flat = g.dim("half", base_size=3), g.dim("flat", base_size=12)
+    x = g.input("x", (group, inner), encoding="dense")
+    kept = g.slice(x, (group, half), "kept", select={1: (0, 0.5)}).producer
+    merged = g.slice(x, (flat,), "merged", select={1: (0, 0.5)}).producer
+    sliced = g.slice(x, (group, half), "sliced", select={0: (0, 0.5)}).producer
+    assert Reshape.slice_local_along(kept, group) is True
+    assert Reshape.slice_local_along(merged, group) is False
+    assert Reshape.slice_local_along(sliced, group) is None
