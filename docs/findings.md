@@ -8,6 +8,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open](findings_log.md#2026-10-24--the-score-rows-carry-the-values-position-covariance-the-query-sides-correlated-operands-are-open)
+- [Certificate growth: which constants stay Theta(1), derived](findings_log.md#2026-10-30--certificate-growth-which-constants-stay-theta1-derived)
 - [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)
 - [Liveness on the frontier replicas: K3's first depth-read query is dead](findings_log.md#2026-10-24--liveness-on-the-frontier-replicas-k3s-first-depth-read-query-is-dead)
 - [Steepest descent in the derived norm leaves no width or depth in the lr](findings_log.md#2026-10-23--steepest-descent-in-the-derived-norm-leaves-no-width-or-depth-in-the-lr)

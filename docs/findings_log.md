@@ -22,6 +22,16 @@ CPU slopes per doubling (d 32-128, vocab 512, 3 seeds) and why:
   (column RMS at most sqrt(vocab) / d of the head's norm per unit lr). Hypothesis, not measured: the step's gradient
   has rank r ~ min(d, P), P about twice the positions, so a batch column of the rescaled head step moves like
   lr sqrt(r) / d = n^(1/2) while d < P and flat once d > P; `Dual`'s `rank="full"` reads only the flat regime.
+## 2026-10-30 — Certificate growth: which constants stay Theta(1), derived
+
+`lipschitz_growth.exponents` (upper exponents; bound log-slopes at growing shapes agree within 0.2):
+- MLP under the Adam rules: every constant Theta(1) in width. Pre-norm MLP stack at the derived alpha = 1: stream
+  constants Theta(1) in depth, block parameters Theta(1/L); at alpha = 1/2 faster than every power (exp(L^(1/2))).
+- gpt, heads growing at fixed head size: worst case Theta(width^(3/2)) per attention layer (first-layer sources
+  width^3); all Theta(1) under the spread premise, which must also cover the points' difference (a perturbation
+  inside one head is admissible).
+- Deep transformer at alpha = 1: Theta(1) in depth, but about exp(K), K = L (J - 1) = 69 worst case, 17 under the
+  spread premise at the base shape (2.6 for the MLP stack): depth slopes stay pre-asymptotic at L = 32.
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 

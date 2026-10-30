@@ -19,34 +19,46 @@ magnitude and its Lipschitz constant in every graph input and every parameter. C
 expressions monotone in the weight-norm symbols and dense inputs' magnitudes, so evaluating them at upper bounds
 of the norms (a projected weight's radius, `projected_norms`) is again a certificate. A rule with no finite bound
 returns `unbounded(reason)`, which propagates with its reason. Bounds are for exact real arithmetic, not rounding, and
-for the model's mode (in training, dropout's 1/(1 - p)). A normalisation's global constant is 1/sqrt(eps), attained
-near a zero input; a premise symbol per normaliser, a floor on its input RMS (`normaliser`, `measured_floors`),
-replaces it.
+for the model's mode (in training, dropout's 1/(1 - p)). Premise symbols: a normalisation's global constant is
+1/sqrt(eps), attained near a zero input; a floor on its input RMS (`normaliser`, `measured_floors`) replaces it. An op
+reading heads (attention's scores and average) is bounded at worst by an input whose energy sits in one head, which
+grows with the head count; a ratio bound on every head's RMS to its slot's (`spread`, `measured_spreads`) replaces it.
+
+A size factor is a `const` recording its monomial in the scaling axes (`extent`, `factor`), so the constants' growth
+can be derived (`lipschitz_growth`). For growth along depth, `certify` also runs each stream's block once on a symbolic
+input (a `Stack`) and composes the ops after it over symbols for the last layer (`Certificate.folded`), or says why it
+cannot (`Certificate.unfolded`: a later op or loss reads inside the blocks).
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from typing import Mapping
 
 from .claims import LIPSCHITZ_COMPOSITION
 from .norm_ball import applies_ball
+from .exponents import Mono
 
 NORMS = ("rms", "max", "l1", "keys_l1")
+UNIT = Mono()
 
 
 # ----- bounds: nonnegative expressions, monotone in their symbols -----------------------------------------------------
 
 @dataclass(frozen=True, eq=False)
 class Bound:
-    """A node: "const" (``value``), "symbol" (``name``), "sum" / "product" / "min" / "max" of ``args``, or "unbounded"
-    (``reasons``). Build with `const`, `symbol`, `unbounded`, ``+``, ``*``, `least` and `largest`; they simplify, so a bound is
-    either one unbounded node or has none inside."""
+    """A node: "const" (``value``, growing like the monomial ``scale``; a str: why its growth is not derived), "symbol"
+    (``name``), "sum" / "product" / "min" / "max" of ``args``, or "unbounded" (``reasons``). Build with
+    `const`, `extent`, `factor`, `symbol`, `unbounded`, ``+``, ``*``, ``/``, ``**`` (of a constant), `least` and
+    `largest`; they simplify (constants of one scale fold), so a bound is either one unbounded node or has none
+    inside."""
     kind: str
     value: float = 0.0
     name: str = ""
     args: tuple = ()
     reasons: frozenset = frozenset()
+    scale: Mono | str = UNIT
 
     def __add__(self, other):
         return total(self, other)
@@ -58,17 +70,34 @@ class Bound:
 
     __rmul__ = __mul__
 
+    def __truediv__(self, other):
+        return self * _bound(other) ** -1
+
+    def __rtruediv__(self, other):
+        return _bound(other) * self ** -1
+
+    def __pow__(self, k):
+        """A power of an expression in constants (a size factor's square root): of a product factorwise, of a min or
+        max argumentwise (a negative power swaps them)."""
+        if self.kind == "const":
+            return const(self.value ** k, self.scale if isinstance(self.scale, str) else self.scale * Fraction(k))
+        if self.kind == "product":
+            return product(*(a ** k for a in self.args))
+        if self.kind in ("min", "max"):
+            return (least if (self.kind == "min") == (k >= 0) else largest)(*(a ** k for a in self.args))
+        raise ValueError(f"no power of a {self.kind} bound")
+
     @property
     def bounded(self) -> bool:
         return self.kind != "unbounded"
 
     def symbols(self) -> set[str]:
-        return {node.name for node in _postorder(self) if node.kind == "symbol"}
+        return {node.name for node in postorder(self) if node.kind == "symbol"}
 
     def evaluate(self, values: Mapping[str, float]) -> float:
         """The bound at these symbol values (inf if unbounded)."""
         out: dict[int, float] = {}
-        for node in _postorder(self):
+        for node in postorder(self):
             args = [out[id(a)] for a in node.args]
             out[id(node)] = {"const": lambda: node.value, "symbol": lambda: float(values[node.name]),
                              "sum": lambda: math.fsum(args), "product": lambda: 0.0 if 0.0 in args else math.prod(args),
@@ -77,18 +106,18 @@ class Bound:
 
     def __repr__(self) -> str:
         if self.kind == "const":
-            return f"{self.value:g}"
+            return f"{self.value:g}" if self.scale == UNIT else f"{self.value:g}[{self.scale}]"
         if self.kind == "symbol":
             return self.name
         if self.kind == "unbounded":
             return f"unbounded({'; '.join(sorted(self.reasons))})"
-        nodes = _postorder(self)
+        nodes = postorder(self)
         if len(nodes) < 40:
             return f"{self.kind}({', '.join(map(repr, self.args))})"
         return f"<{self.kind} bound in {sum(n.kind == 'symbol' for n in nodes)} symbols>"
 
 
-def _postorder(root: Bound) -> list[Bound]:
+def postorder(root: Bound) -> list[Bound]:
     """The DAG's distinct nodes, children first (iterative: an unrolled network's bounds are deep)."""
     seen, order, stack = set(), [], [(root, False)]
     while stack:
@@ -108,11 +137,41 @@ def _bound(x) -> Bound:
     return x if isinstance(x, Bound) else const(x)
 
 
-def const(value: float) -> Bound:
+def const(value: float, scale: Mono | str = UNIT) -> Bound:
+    """A constant growing like ``scale`` (a size-free one by default; a str: why its growth is not derived)."""
     if not value >= 0:
         raise ValueError(f"a bound is nonnegative, got {value}")
     return Bound("unbounded", reasons=frozenset({"infinite constant"})) if math.isinf(value) else \
-        Bound("const", value=float(value))
+        Bound("const", value=float(value), scale=scale)
+
+
+def extent(ctx, dims) -> Bound:
+    """The number of entries of ``dims`` at the context's shape, growing like their monomial."""
+    from .graph import total_size
+    dims = tuple(dims)
+    return const(ctx.numel(dims), total_size(dims))
+
+
+def factor(ctx, op) -> Bound:
+    """|the op's fused multiplier| (`torch_model.GraphModel.factor`), growing like its fixed or derived exponent."""
+    if ctx.factor_scale is None:
+        raise ValueError(f"{op.output.name}: the context has no factor_scale (a `GraphModel`'s has)")
+    return const(abs(ctx.factor(op)), ctx.factor_scale(op))
+
+
+def key_count(op, ctx) -> Bound:
+    """The key positions an attention op mixes over (`finite_keys`): fixed with the certificate's positions; a count
+    read from a dim has no derived growth."""
+    from .graph import Dim
+    from .primitives.base import finite_keys
+
+    def dims(expr):
+        if isinstance(expr, Dim):
+            return [expr]
+        return [d for arg in expr[1:] for d in dims(arg)] if isinstance(expr, tuple) and expr[0] != "input" else []
+    read = dims(op.attrs.get("position_count"))
+    return const(finite_keys(op, ctx), f"{op.output.name}: a key count read from {', '.join(map(str, read))}"
+                 if read else UNIT)
 
 
 def symbol(name: str) -> Bound:
@@ -126,15 +185,21 @@ def unbounded(reason: str) -> Bound:
 ZERO, ONE = const(0.0), const(1.0)
 
 
+def _folded(consts: list[Bound], combine) -> list[Bound]:
+    """Constants folded by ``combine`` within each scale (apart across scales, which growth reads)."""
+    groups: dict = {}
+    for c in consts:
+        groups.setdefault(c.scale, []).append(c)
+    return [const(combine([c.value for c in group]), scale) for scale, group in groups.items()]
+
+
 def total(*xs) -> Bound:
     xs = [_bound(x) for x in xs]
     infinite = [x for x in xs if not x.bounded]
     if infinite:
         return Bound("unbounded", reasons=frozenset().union(*(x.reasons for x in infinite)))
-    c = math.fsum(x.value for x in xs if x.kind == "const")
-    rest = [x for x in xs if x.kind != "const"]
-    if c:
-        rest.append(const(c))
+    rest = [x for x in xs if x.kind != "const"] + [c for c in _folded([x for x in xs if x.kind == "const"], math.fsum)
+                                                   if c.value]
     return ZERO if not rest else rest[0] if len(rest) == 1 else Bound("sum", args=tuple(rest))
 
 
@@ -145,10 +210,14 @@ def product(*xs) -> Bound:
     infinite = [x for x in xs if not x.bounded]
     if infinite:
         return Bound("unbounded", reasons=frozenset().union(*(x.reasons for x in infinite)))
-    c = math.prod(x.value for x in xs if x.kind == "const")
+    consts = [x for x in xs if x.kind == "const"]
     rest = [x for x in xs if x.kind != "const"]
-    if c != 1:
-        rest.append(const(c))
+    if consts:
+        open_ = sorted({c.scale for c in consts if isinstance(c.scale, str)})
+        scale = "; ".join(open_) if open_ else sum((c.scale for c in consts), UNIT)
+        c = const(math.prod(c.value for c in consts), scale)
+        if c.value != 1 or c.scale != UNIT:
+            rest.append(c)
     return ONE if not rest else rest[0] if len(rest) == 1 else Bound("product", args=tuple(rest))
 
 
@@ -158,8 +227,7 @@ def least(*xs) -> Bound:
     finite = [x for x in xs if x.bounded]
     if not finite:
         return Bound("unbounded", reasons=frozenset().union(*(x.reasons for x in xs)))
-    consts = [x.value for x in finite if x.kind == "const"]
-    rest = [x for x in finite if x.kind != "const"] + ([const(min(consts))] if consts else [])
+    rest = [x for x in finite if x.kind != "const"] + _folded([x for x in finite if x.kind == "const"], min)
     return rest[0] if len(rest) == 1 else Bound("min", args=tuple(rest))
 
 
@@ -168,22 +236,25 @@ def largest(*xs) -> Bound:
     infinite = [x for x in xs if not x.bounded]
     if infinite:
         return Bound("unbounded", reasons=frozenset().union(*(x.reasons for x in infinite)))
-    consts = [x.value for x in xs if x.kind == "const"]
-    rest = [x for x in xs if x.kind != "const"] + ([const(max(consts))] if consts else [])
+    rest = [x for x in xs if x.kind != "const"] + _folded([x for x in xs if x.kind == "const"], max)
     return rest[0] if len(rest) == 1 else Bound("max", args=tuple(rest))
 
 
 # ----- norms ------------------------------------------------------------------------------------------------------
 
-def convert(source: str, target: str, numel: int, keys: int | None = None) -> float:
-    """c with ||x||_target <= c ||x||_source, for ``numel`` features per slot and ``keys`` key positions."""
+# ||x||_target <= numel^p ||x||_source
+_POWERS = {("rms", "max"): Fraction(1, 2), ("max", "rms"): 0, ("l1", "rms"): Fraction(-1, 2), ("rms", "l1"): 1,
+           ("l1", "max"): 0, ("max", "l1"): 1, ("keys_l1", "max"): 0, ("keys_l1", "rms"): 0, ("keys_l1", "l1"): 1}
+
+
+def convert(source: str, target: str, numel: Bound, keys: Bound | None = None) -> Bound:
+    """c with ||x||_target <= c ||x||_source, for ``numel`` features per slot and ``keys`` key positions (`extent`s)."""
+    if not isinstance(numel, Bound):
+        raise TypeError("convert takes the feature count as a bound (`extent`)")
     if source == target:
-        return 1.0
-    direct = {("rms", "max"): math.sqrt(numel), ("max", "rms"): 1.0, ("l1", "rms"): 1 / math.sqrt(numel),
-              ("rms", "l1"): float(numel), ("l1", "max"): 1.0, ("max", "l1"): float(numel), ("keys_l1", "max"): 1.0,
-              ("keys_l1", "rms"): 1.0, ("keys_l1", "l1"): float(numel)}
-    if (source, target) in direct:
-        return direct[source, target]
+        return ONE
+    if (source, target) in _POWERS:
+        return numel ** _POWERS[source, target]
     if target == "keys_l1":
         if keys is None:
             raise ValueError("converting to keys_l1 needs the key count")
@@ -244,16 +315,15 @@ def measure(x, norm: str, n_features: int, key_axis: int | None = None) -> float
 
 
 # ----- per-op bounds and their composition -------------------------------------------------------------------------
-
 @dataclass(frozen=True)
 class Measured:
     """A tensor's state in the certificate: its ``norm``, magnitude bound ``size`` (and ``also``: bounds in other
-    norms), features per slot ``numel``, key count ``keys`` (pairwise tensors), and its Lipschitz constant in every
-    perturbation source it depends on."""
+    norms), features per slot ``numel`` and key count ``keys`` (pairwise tensors; both `extent`-like constants), and its
+    Lipschitz constant in every perturbation source it depends on."""
     norm: str
     size: Bound
-    numel: int
-    keys: int | None = None
+    numel: Bound
+    keys: Bound | None = None
     sources: Mapping[str, Bound] = field(default_factory=dict)
     also: Mapping[str, Bound] = field(default_factory=dict)
 
@@ -264,7 +334,7 @@ class Measured:
 
     def l2(self) -> Bound:
         """A bound on a slot's l2 norm: sqrt(numel) times its RMS, at most its l1 norm."""
-        return least(math.sqrt(self.numel) * self.size_in("rms"), self.size_in("l1"))
+        return least(self.numel ** 0.5 * self.size_in("rms"), self.size_in("l1"))
 
 
 @dataclass(frozen=True)
@@ -277,7 +347,7 @@ class OpBound:
     size: Bound
     norm: str = "rms"
     weight: Bound | None = None
-    keys: int | None = None
+    keys: Bound | None = None
     also: Mapping[str, Bound] = field(default_factory=dict)
 
 
@@ -305,6 +375,7 @@ def op_bound(op, xs: list, weight, ctx) -> OpBound:
 
 
 FLOOR = "1/rms|"     # a premise symbol's prefix: the reciprocal of a lower bound on a normaliser's input RMS
+SPREAD = "spread|"   # a premise symbol's prefix: a bound on the ratio of a head's RMS to its slot's
 
 
 def normaliser(op, eps: float) -> Bound:
@@ -319,29 +390,144 @@ def normaliser(op, eps: float) -> Bound:
                                                                      "is not Lipschitz at 0"), floor)
 
 
+def spread(op) -> Bound:
+    """The premise symbol ``spread|<op output>`` of an op reading its operands per head (`Primitive.spread_heads`): s
+    with every head's RMS at most s times its slot's RMS, at both points compared and in their difference. s =
+    sqrt(heads) always holds (one head holding the slot's energy), so the rules take the smaller."""
+    from .primitives import of
+    if not of(op).spread_heads(op):
+        raise ValueError(f"{op.kind} {op.output.name} reads no heads (`Primitive.spread_heads`)")
+    return symbol(SPREAD + op.output.name)
+
+
+def spread_ratio(op, xs: list, ctx) -> float:
+    """The smallest s the op's spread premise holds with at these executed input values (or changes): the largest ratio
+    of a head's RMS to its slot's over its operands and slots (`Primitive.spread_heads`); 0 if every slot is 0."""
+    from .graph import Dim
+    from .primitives import of
+    worst = 0.0
+    for i, heads in of(op).spread_heads(op).items():
+        t = op.inputs[i]
+        x = features_last(xs[i], t).double().pow(2)
+        layout = layout_of(t)
+        dims = t.dims if layout is None else tuple(d for d in layout if isinstance(d, Dim))   # `feature_axes`' order
+        if set(dims) != set(t.dims):
+            raise ValueError(f"{t.name}: its layout {layout} does not name its dims, so its heads cannot be found")
+        axes = tuple(range(x.dim() - len(dims), x.dim()))
+        inner = tuple(a for a, d in zip(axes, dims) if d not in heads)
+        slot, head = x.mean(axes), (x.mean(inner, keepdim=True) if inner else x).amax(axes)
+        live = slot > 0
+        if live.any():
+            worst = max(worst, (head[live] / slot[live]).sqrt().max().item())
+    return worst
+
+
 def weight_symbol(key: str, op) -> str:
     """The symbol of a parameter as one op uses it (a tied parameter's uses may measure it in different norms)."""
     return f"{key}|{op.output.name}"
 
 
+def _op_scale(model, op, layer: int) -> Bound:
+    """Unit scaling's output scale of the op at a layer (`GraphModel.op_scale`): a theory constant whose growth is not
+    derived here."""
+    if (op, layer) not in model.op_scale:
+        return ONE
+    return const(model.op_scale[op, layer], f"{op.output.name}: unit scaling's op constant")
+
+
+# ----- a stream's blocks as a recurrence (`lipschitz_growth`) ---------------------------------------------------------
+
+STREAM, LAYER, _STACK = "S", "layer", "stack|"    # a block's symbolic stream input and the stacks' symbols' prefix
+
+
+@dataclass(frozen=True)
+class Stack:
+    """A stream's ``blocks`` blocks (their count growing like ``depth``) as a recurrence: the stream's state before the
+    first (``entry``) and one block's output (``exit``) on a symbolic input of magnitude ``STREAM`` carrying every
+    source with constant ``LAYER``; ``own``: its block's parameters, a new source at every layer (layer
+    0's symbols); ``symbols``: the symbols standing for the last layer's magnitude ("size") and constants (by
+    source)."""
+    name: str
+    depth: Mono
+    blocks: int
+    entry: Measured
+    exit: Measured
+    own: frozenset
+    symbols: Mapping[str, str]
+
+
+def _collapse(model, run, states) -> tuple[dict[str, Stack], str]:
+    """`GraphModel._walk` with each stream's block run once (as layer 0) on its symbolic input, and the ops after it
+    reading its `Stack`'s symbols. Returns the stacks and why the outputs do not read only those ("" if they do): an
+    op or a loss reads a tensor inside a stream's blocks, whose state here is its first layer's."""
+    from .primitives import of
+    stacks, done, inner = {}, set(), {}
+
+    def refused(op) -> str:
+        read = [t for t in op.inputs if t in inner]
+        return f"{op.output.name} reads {read[0].name}, inside the blocks of stream {inner[read[0]]}" if read else ""
+
+    for op in model.graph.ops:
+        if op in done:
+            continue
+        if op not in model.in_block:
+            if why := refused(op):
+                return stacks, why
+            run(op, 0)
+            continue
+        name = model.in_block[op]
+        block, start = model.blocks[name], model.graph.tensors[name].producer
+        entry = states[block.stream]
+        states[block.stream] = Measured(entry.norm, symbol(STREAM), entry.numel, entry.keys, {LAYER: ONE})
+        for block_op in block.ops:
+            if why := refused(block_op):
+                return stacks, why
+            run(block_op, 0)
+        exit = states[block.output]
+        keys = sorted((set(entry.sources) | set(exit.sources)) - {LAYER})
+        symbols = {"size": f"{_STACK}{name}|size", **{k: f"{_STACK}{name}|{k}" for k in keys}}
+        own = frozenset(weight_symbol(model._key(o, 0), o) for o in block.ops
+                        if o.param is not None and o.param.name not in model.graph.depth_tied)
+        stacks[name] = Stack(name, of(start).stream_depth(start), model.shape.blocks(model.graph, name), entry, exit,
+                             own, symbols)
+        states[block.stream] = states[block.output] = Measured(
+            exit.norm, symbol(symbols["size"]), entry.numel, entry.keys, {k: symbol(symbols[k]) for k in keys})
+        inner.update({o.output: name for o in block.ops if o.output is not block.output})
+        done.update(block.ops)
+    losses = [t for t in model.graph.loss_inputs if t in inner]
+    return stacks, f"loss {losses[0].name} is inside the blocks of stream {inner[losses[0]]}" if losses else ""
+
+
+# ----- the certificate ------------------------------------------------------------------------------------------------
+
 @dataclass(frozen=True)
 class Certificate:
     """``outputs``: each loss input (by tensor name) in "rms"; ``tensors``: every tensor's state (a block tensor's at
-    the last layer); ``weights``: symbol -> (parameter key, op, layer) of every parameter use, for `weight_norms`."""
+    the last layer); ``weights``: symbol -> (parameter key, op, layer) of every parameter use, for `weight_norms`;
+    ``axes``: the graph's scaling axes, ``fixed`` those that grow the positions (which ``seq_len`` fixes here);
+    ``stacks`` and ``folded``: each stream's `Stack` and the outputs over them, which
+    growth along a depth axis reads, or ``unfolded``: why there are none."""
     outputs: Mapping[str, Measured]
     tensors: Mapping[str, Measured]
     weights: Mapping[str, tuple]
+    axes: tuple[str, ...] = ()
+    fixed: frozenset = frozenset()
+    stacks: Mapping[str, Stack] = field(default_factory=dict)
+    folded: Mapping[str, Measured] = field(default_factory=dict)
+    unfolded: str = ""
 
     @property
     def premises(self) -> dict[str, str]:
-        """Every premise symbol the outputs' bounds read (`normaliser`), with what it states."""
+        """Every premise symbol the outputs' bounds read (`normaliser`, `spread`), with what it states."""
         names = {s for m in self.outputs.values() for b in (m.size, *m.sources.values()) for s in b.symbols()
-                 if s.startswith(FLOOR)}
+                 if s.startswith((FLOOR, SPREAD))}
         return {s: f"every group {s[len(FLOOR):]} normalises has RMS at least 1/{s} at both points compared"
+                if s.startswith(FLOOR) else f"every head {s[len(SPREAD):]} reads has RMS at most {s} times its slot's, "
+                                            "at both points compared and in their difference"
                 for s in sorted(names)}
 
     def explain(self, bound: Bound, values: Mapping[str, float]) -> list[str]:
-        """Why ``bound`` is infinite at ``values``: its reasons if it is unbounded, else the premises left at inf."""
+        """Why ``bound`` is infinite at ``values``: its reasons if it is unbounded, else the floors left at inf."""
         if not bound.bounded:
             return sorted(bound.reasons)
         if bound.evaluate(values) < math.inf:
@@ -355,6 +541,30 @@ class Certificate:
     def weight_lipschitz(self, output: str) -> dict[str, Bound]:
         return {k: v for k, v in self.outputs[output].sources.items() if not k.startswith("input:")}
 
+    def label(self, source: str) -> str:
+        """A source's name across layers: a weight use as ``<parameter>|<op output>``, an input as itself."""
+        if source not in self.weights:
+            return source
+        _, op, _ = self.weights[source]
+        return f"{op.param.name}|{op.output.name}"
+
+
+def _losses(model, states) -> dict[str, Measured]:
+    out = {}
+    for t in model.graph.loss_inputs:
+        s = states[t]
+        c = convert(s.norm, "rms", s.numel, s.keys)
+        out[t.name] = Measured("rms", s.size * c, s.numel, sources={k: v * c for k, v in s.sources.items()})
+    return out
+
+
+def _axes(graph) -> tuple[tuple[str, ...], frozenset]:
+    """The graph's scaling axes, and those that grow its positions (key counts, traced extents)."""
+    fixed = set(graph.seq.axes) | {a for _, scale in graph.position_extents.values() if scale is not None
+                                   for a in scale.axes}
+    fixed |= {a for op in graph.ops if isinstance(op.attrs.get("keys"), Mono) for a in op.attrs["keys"].axes}
+    return tuple(sorted(graph.scaling_axes)), frozenset(fixed)
+
 
 def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> Certificate:
     """The certificate of a `torch_model.GraphModel` at its shape, for ``seq_len`` positions. ``inputs``: magnitude
@@ -362,42 +572,49 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
     position-index inputs have l1 norm 1."""
     ctx = replace(model.ctx, seq_len=seq_len)
     given = dict(inputs or {})
-    states, weights = {}, {}
-    for t in model.graph.tensors.values():
-        if t.producer is not None:
-            continue
-        if t.encoding == "dense":
-            norm, size = "rms", const(given[t.name]) if t.name in given else symbol(f"|{t.name}|")
-        elif t.encoding in ("one_hot", "position_index"):
-            norm, size = "l1", ONE
-        else:
-            raise ValueError(f"input {t.name}: no magnitude bound for encoding {t.encoding!r}")
-        states[t] = Measured(norm, size, ctx.numel(t.dims), sources={f"input:{t.name}": ONE})
+    weights = {}
 
-    def run(op, layer):
-        operands = [states[t] for t in op.inputs]
-        weight = None
-        if op.param is not None:
-            name = weight_symbol(model._key(op, layer), op)
-            weights[name] = (model._key(op, layer), op, layer)
-            weight = symbol(name)
-        layer_ctx = replace(ctx, buffer=lambda name: model.fixed_buffer(name, layer))     # fixed tables are per layer
-        bound = op_bound(op, operands, weight, layer_ctx)
-        scale = model.op_scale.get((op, layer), 1.0)
-        terms = [(lip * convert(x.norm, read, x.numel, x.keys) * scale, x.sources)
-                 for x, read, lip in zip(operands, bound.reads, bound.inputs)]
-        if weight is not None:
-            terms.append((bound.weight * scale, {weight.name: ONE}))
-        states[op.output] = Measured(bound.norm, bound.size * scale, ctx.numel(op.output.dims), bound.keys,
-                                     LIPSCHITZ_COMPOSITION.formula(terms), {n: b * scale for n, b in bound.also.items()})
+    def entry() -> dict:
+        states = {}
+        for t in model.graph.tensors.values():
+            if t.producer is not None:
+                continue
+            if t.encoding == "dense":
+                norm, size = "rms", const(given[t.name]) if t.name in given else symbol(f"|{t.name}|")
+            elif t.encoding in ("one_hot", "position_index"):
+                norm, size = "l1", ONE
+            else:
+                raise ValueError(f"input {t.name}: no magnitude bound for encoding {t.encoding!r}")
+            states[t] = Measured(norm, size, extent(ctx, t.dims), sources={f"input:{t.name}": ONE})
+        return states
 
-    model._walk(run, states)
-    outputs = {}
-    for t in model.graph.loss_inputs:
-        s = states[t]
-        c = convert(s.norm, "rms", s.numel, s.keys)
-        outputs[t.name] = Measured("rms", s.size * c, s.numel, sources={k: v * c for k, v in s.sources.items()})
-    return Certificate(outputs, {t.name: m for t, m in states.items()}, weights)
+    def runner(states):
+        def run(op, layer):
+            operands = [states[t] for t in op.inputs]
+            weight = None
+            if op.param is not None:
+                name = weight_symbol(model._key(op, layer), op)
+                weights[name] = (model._key(op, layer), op, layer)
+                weight = symbol(name)
+            # fixed tables are per layer
+            layer_ctx = replace(ctx, buffer=lambda name: model.fixed_buffer(name, layer))
+            bound = op_bound(op, operands, weight, layer_ctx)
+            scale = _op_scale(model, op, layer)
+            terms = [(lip * convert(x.norm, read, x.numel, x.keys) * scale, x.sources)
+                     for x, read, lip in zip(operands, bound.reads, bound.inputs)]
+            if weight is not None:
+                terms.append((bound.weight * scale, {weight.name: ONE}))
+            also = {n: b * scale for n, b in bound.also.items()}
+            states[op.output] = Measured(bound.norm, bound.size * scale, extent(ctx, op.output.dims), bound.keys,
+                                         LIPSCHITZ_COMPOSITION.formula(terms), also)
+        return run
+
+    states = entry()
+    model._walk(runner(states), states)
+    collapsed = entry()
+    stacks, unfolded = _collapse(model, runner(collapsed), collapsed)
+    return Certificate(_losses(model, states), {t.name: m for t, m in states.items()}, weights, *_axes(model.graph),
+                       stacks, {} if unfolded else _losses(model, collapsed), unfolded)
 
 
 def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
@@ -412,9 +629,9 @@ def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
 
 def weight_norms(certificate: Certificate, model) -> dict[str, float]:
     """Every weight symbol the outputs' bounds read, measured at the model's current parameters as the ops use them,
-    and every premise symbol (`Certificate.premises`) at inf, i.e. none stated (`Certificate.explain` names them where
-    a bound is then infinite): set ``1/rms|<op>`` to 1/rho to state that the op's normalised groups have RMS at least
-    rho at both points compared."""
+    and every premise symbol (`Certificate.premises`) at inf, i.e. none stated (`Certificate.explain` names the floors
+    where a bound is then infinite): set ``1/rms|<op>`` to 1/rho to state that the op's normalised groups have RMS at
+    least rho at both points compared, ``spread|<op>`` to s to state its heads' RMS ratio."""
     from .primitives import of
     ctx = model.ctx
     used = set().union(*(b.symbols() for m in certificate.outputs.values() for b in (m.size, *m.sources.values())))
@@ -478,25 +695,49 @@ def _spectral_radius(group, state, side: int) -> float:
     return float(radius.pow(2).sum().sqrt())      # the Frobenius norm (a row sphere: of its row radii)
 
 
-def measured_floors(certificate: Certificate, model, inputs: Mapping) -> dict[str, float]:
-    """The premise symbols (`normaliser`) at the smallest normalised-group RMS each op meets on ``inputs`` (as
-    `GraphModel.forward` takes them), over its layers: the premise then holds between these inputs, not beyond them."""
+def _operands(model, inputs: Mapping, names: set[str]) -> dict:
+    """The executed inputs, per (op, layer), of every op whose output is named in ``names``, on ``inputs`` (as
+    `GraphModel.forward` takes them) at the model's current parameters."""
     import torch
-
-    from .primitives import of
-    wanted = set(certificate.premises)
-    smallest = dict.fromkeys(wanted, math.inf)
     values = {t: inputs[t.name] for t in model.graph.tensors.values() if t.producer is None}
+    out = {}
 
     def run(op, layer):
-        name = FLOOR + op.output.name
-        if name in wanted:
-            w = None if op.param is None else model.used_parameter(op, layer)
-            rms = of(op).normalised_rms(op, [values[t] for t in op.inputs], w, model.ctx)
-            smallest[name] = min(smallest[name], rms.min().item())
+        if op.output.name in names:
+            out[op, layer] = [values[t].detach().double() for t in op.inputs]
         model._run(op, values, layer, None)
 
     with torch.no_grad():
         model(None, inputs=inputs)                     # sets the runtime extents `_run` reads
         model._walk(run, values)
+    return out
+
+
+def measured_floors(certificate: Certificate, model, inputs: Mapping) -> dict[str, float]:
+    """The premise symbols (`normaliser`) at the smallest normalised-group RMS each op meets on ``inputs`` (as
+    `GraphModel.forward` takes them), over its layers: the premise then holds between these inputs, not beyond them."""
+    from .primitives import of
+    wanted = {s for s in certificate.premises if s.startswith(FLOOR)}
+    smallest = dict.fromkeys(wanted, math.inf)
+    for (op, layer), xs in _operands(model, inputs, {s[len(FLOOR):] for s in wanted}).items():
+        w = None if op.param is None else model.used_parameter(op, layer).detach().double()
+        smallest[FLOOR + op.output.name] = min(smallest[FLOOR + op.output.name],
+                                               of(op).normalised_rms(op, xs, w, model.ctx).min().item())
     return {name: 1 / rms if rms > 0 else math.inf for name, rms in smallest.items()}
+
+
+def spread_operands(certificate: Certificate, model, inputs: Mapping) -> dict:
+    """The executed inputs of every op whose spread premise (`spread`) the outputs' bounds read, per (op, layer), on
+    ``inputs`` at the model's current parameters, for `measured_spreads`."""
+    return _operands(model, inputs, {s[len(SPREAD):] for s in certificate.premises if s.startswith(SPREAD)})
+
+
+def measured_spreads(certificate: Certificate, model, first: dict, second: dict) -> dict[str, float]:
+    """The spread premises at the smallest ratio (`spread_ratio`) that holds at two points (their `spread_operands`)
+    and in their difference: the premise then holds between these points, not beyond them."""
+    change = {key: [a - b for a, b in zip(xs, second[key])] for key, xs in first.items()}
+    out = dict.fromkeys((s for s in certificate.premises if s.startswith(SPREAD)), 0.0)
+    for point in (first, second, change):
+        for (op, _), xs in point.items():
+            out[SPREAD + op.output.name] = max(out[SPREAD + op.output.name], spread_ratio(op, xs, model.ctx))
+    return out

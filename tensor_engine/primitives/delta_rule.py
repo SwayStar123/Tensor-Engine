@@ -33,7 +33,7 @@ from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA
                       DELTA_RULE_READOUT_MOMENT, DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const, least
+from ..lipschitz import OpBound, const, extent, least
 from .base import Primitive, RegimeRead
 
 UNCORRELATED_SCORES = Stated(
@@ -280,8 +280,8 @@ class DeltaRule(Primitive):
         # (sqrt(numel) RMS); the output's RMS over H dv features is at most a head's l2 norm / sqrt(dv).
         slots = op.attrs["slots"]
         s, dims = dict(zip(slots, xs)), dict(zip(slots, (t.dims for t in op.inputs)))
-        root = {name: math.sqrt(ctx.numel(dims[name])) for name in ("q", "k", "v")}
-        q, k, v = (least(root[n] * s[n].size_in("rms"), math.sqrt(ctx.size(dims[n][-1])) * s[n].size_in("max"))
+        root = {name: extent(ctx, dims[name]) ** 0.5 for name in ("q", "k", "v")}
+        q, k, v = (least(root[n] * s[n].size_in("rms"), extent(ctx, dims[n][-1:]) ** 0.5 * s[n].size_in("max"))
                    for n in ("q", "k", "v"))
         b = s["beta"].size_in("max") if "beta" in s else const(1.0)
         a = s["decay"].size_in("max") if "decay" in s else const(1.0)
@@ -291,7 +291,7 @@ class DeltaRule(Primitive):
         for _ in range(ctx.seq_len - 1):
             g = 1 + rho * g
         sigma = b * k * v * g
-        out = 1 / math.sqrt(ctx.size(dims["v"][-1]))
+        out = extent(ctx, dims["v"][-1:]) ** -0.5
         reads = q * g * out
         lips = {"q": sigma * root["q"] * out, "k": reads * (2 * e * a * b * k * sigma + b * v) * root["k"],
                 "v": reads * b * k * root["v"], "beta": reads * (e * a * k * k * sigma + k * v),

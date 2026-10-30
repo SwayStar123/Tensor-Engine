@@ -1,8 +1,6 @@
 """Finite DeepSeek Sinkhorn ending in an epsilon-regularised column normalization."""
 from __future__ import annotations
 
-import math
-
 from .. import provenance, rules
 from ..capture import Law
 from ..assumptions import Stated
@@ -10,7 +8,7 @@ from ..claims import SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const
+from ..lipschitz import OpBound, const, extent
 from .base import MixingBound, Primitive, RegimeRead
 
 BOUNDED_LOGITS = Stated(
@@ -231,10 +229,10 @@ class Sinkhorn(Primitive):
         # 2 iters - 1 normalisations x / (sum + eps), eps >= 0, at most doubles that: |d log y| <= 4^iters max |dz|.
         # y >= 0 with column sums below 1, so entries are at most 1 and a column's l2 norm at most 1: |dy| <=
         # y |d log y| integrates to an RMS change of at most 4^iters max |dz| / sqrt(rows)
-        rows = ctx.size(op.attrs["rows"])
-        unit = 1 / math.sqrt(rows)
-        return OpBound(("max",), (const(4.0 ** op.attrs["iters"] * unit),), const(unit),
-                       also={"max": const(1.0), "l1": const(ctx.numel(op.output.dims) / rows)})
+        rows = extent(ctx, (op.attrs["rows"],))
+        unit = rows ** -0.5
+        return OpBound(("max",), (4.0 ** op.attrs["iters"] * unit,), unit,
+                       also={"max": const(1.0), "l1": extent(ctx, op.output.dims) / rows})
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops

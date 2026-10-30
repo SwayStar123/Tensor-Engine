@@ -1,17 +1,19 @@
 """Lipschitz certificates (`tensor_engine.lipschitz`): the bound algebra, the norm conversions, every primitive's rule
-checked numerically (random points and a gradient ascent on the ratio), and composed certificates of whole models."""
+checked numerically (random points and a gradient ascent on the ratio), composed certificates of whole models, and the
+constants' derived growth along the scaling axes checked against the bounds evaluated at growing shapes."""
 from __future__ import annotations
 
 import dataclasses
 import functools
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive, lipschitz as L, parameterize
+from tensor_engine import ADAM, derive, lipschitz as L, lipschitz_growth as G, parameterize
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph, Reduction
 from tensor_engine.activations import ACTIVATIONS, numpy_functions
@@ -69,7 +71,7 @@ def test_conversions_hold_and_are_attained(source, target):
     spike = torch.zeros(1, 1, keys, n, dtype=torch.float64)
     spike[..., 0, 0] = 1.0
     xs += [torch.ones(1, 1, keys, n, dtype=torch.float64), spike]
-    c = L.convert(source, target, n, keys)
+    c = L.convert(source, target, L.const(n), L.const(keys)).value
     ratios = [L.measure(x, target, 1, 2) / L.measure(x, source, 1, 2) for x in xs]
     assert max(ratios) <= c * TOL
     if source != "keys_l1" and target != "keys_l1":
@@ -101,13 +103,13 @@ def test_every_primitive_states_a_rule():
     assert not missing, f"primitives without a Lipschitz rule: {missing}"
 
 
-def build(graph, base=None, blocks: int = 1, seed: int = 0):
-    """A float64 `GraphModel` at its base shape (every dim 6 unless given, ``blocks`` blocks per stream), derived under
-    Adam."""
-    d = derive(graph)
+def build(graph, base=None, blocks: int = 1, seed: int = 0, derivation=None, ratios=None):
+    """A float64 `GraphModel` (every base dim 6 unless given, ``blocks`` base blocks per stream) at the axes' ``ratios``
+    (default 1: the base shape), derived under Adam (or ``derivation``)."""
+    d = derivation or derive(graph)
     streams = {op.output.name for op in graph.ops if of(op).stream_role == "start"}
-    shape = Shape({name: 6 for name in graph.dims} | dict(base or {}), {axis: 1.0 for axis in graph.scaling_axes},
-                  dict.fromkeys(streams, blocks))
+    shape = Shape({name: 6 for name in graph.dims} | dict(base or {}),
+                  {axis: 1.0 for axis in graph.scaling_axes} | dict(ratios or {}), dict.fromkeys(streams, blocks))
     torch.manual_seed(seed)
     return GraphModel(graph, d, parameterize(d, ADAM), shape).double()
 
@@ -590,8 +592,8 @@ def _larger(a: dict, b: dict) -> dict:
 @pytest.mark.parametrize("name, graph, base", COMPOSED, ids=[c[0] for c in COMPOSED])
 def test_composed_certificate_holds(name, graph, base):
     """The certified input- and weight-Lipschitz constants and output magnitude of a whole model hold between random
-    points (inputs perturbed; weights perturbed, the bound read at the larger norms), under the normalisers' premise
-    measured at both points (`lipschitz.measured_floors`)."""
+    points (inputs perturbed; weights perturbed, the bound read at the larger norms), under the normalisers' and the
+    heads' premises measured at both points (`lipschitz.measured_floors`, `lipschitz.measured_spreads`)."""
     model = build(graph(), base, blocks=3)
     certificate = L.certify(model, SEQ)
     ((name_out, out),) = certificate.outputs.items()
@@ -599,13 +601,15 @@ def test_composed_certificate_holds(name, graph, base):
     inputs = _draw_inputs(model, 2, SEQ)
     dense = [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "dense"]
     norms = L.weight_norms(certificate, model)
+    heads = L.spread_operands(certificate, model, inputs)
+    assert bool(heads) == (name == "gpt")
     worst = 0.0
     for trial in range(8):
         scale = 10.0 ** (-3 + trial / 2)
         moved = {k: v + scale * torch.randn_like(v) if k in dense else v for k, v in inputs.items()}
         radii = {f"|{k}|": max(L.measure(inputs[k], "rms", 1), L.measure(moved[k], "rms", 1)) for k in dense}
         floors = _larger(L.measured_floors(certificate, model, inputs), L.measured_floors(certificate, model, moved))
-        radii |= floors
+        radii |= floors | L.measured_spreads(certificate, model, heads, L.spread_operands(certificate, model, moved))
         y, y2 = _logits(model, inputs), _logits(model, moved)
         allowed = sum(certificate.input_lipschitz(name_out)[k].evaluate(norms | radii)
                       * L.measure(inputs[k] - moved[k], "rms", 1) for k in dense)
@@ -623,7 +627,8 @@ def test_composed_certificate_holds(name, graph, base):
             with torch.no_grad():
                 p.add_(scale * saved.abs().mean().clamp_min(1e-3) * torch.randn_like(p))
             moved_norms = L.weight_norms(certificate, model) | _larger(
-                floors, L.measured_floors(certificate, model, inputs))
+                floors, L.measured_floors(certificate, model, inputs)) | L.measured_spreads(
+                certificate, model, heads, L.spread_operands(certificate, model, inputs))
             deltas = {s: model.used_parameter(op, layer).detach().double() - before[s] for s, (_, op, layer) in
                       uses.items()}
             change = L.measure(_logits(model, inputs) - y, "rms", 1)
@@ -942,7 +947,7 @@ def test_mup_stiefel_certificates_do_not_grow_with_width(act):
     """Under the engine's Adam rules with every matrix on a Stiefel manifold, every certified constant of an MLP is read
     off the radii (`projected_norms`), which the init sets: the derived init makes each layer's RMS -> RMS norm
     width-independent, so from width 32 to 256 the input- and weight-Lipschitz constants move by less than 15% (the
-    Gaussian init's Frobenius norm concentrates)."""
+    Gaussian init's Frobenius norm concentrates), and every constant's derived growth is Theta(1)."""
     from tensor_engine import Assignment, EngineOptimizer, Stiefel, derive_for
     from tensor_engine.param_geometry import is_matrix, is_vector
     from tensor_engine.torch_model import param_groups
@@ -965,6 +970,8 @@ def test_mup_stiefel_certificates_do_not_grow_with_width(act):
         constants.append([b.evaluate(values) for b in out.sources.values()])
     for per_width in zip(*constants):
         assert max(per_width) / min(per_width) < 1.15
+    ((_, derived),) = G.exponents(certificate, G.weight_scales(certificate, d)).outputs.items()
+    assert all(per == {"width": G.power(0)} for per in derived.values())
 
 
 def test_a_normaliser_without_eps_is_bounded_only_under_its_premise():
@@ -980,3 +987,320 @@ def test_a_normaliser_without_eps_is_bounded_only_under_its_premise():
     assert why.startswith("premise 1/rms|") and "normalises has RMS at least" in why
     floors = L.measured_floors(certificate, model, _draw_inputs(model, 2, SEQ))
     assert math.isfinite(bound.evaluate(values | floors)) and certificate.explain(bound, values | floors) == []
+
+
+# ----- growth along the scaling axes ------------------------------------------------------------------------------
+
+def test_growth_composes_by_the_exponent_algebra():
+    """A size factor carries its monomial and a symbol its stated growth: products add exponents, sums and maxima take
+    the largest, minima the smallest; a zero bound is zero, a min drops an unstated (infinite) premise, a factor of
+    undetermined growth leaves a product open and a term faster than every power makes a sum faster."""
+    n = L.const(8.0, Mono.of(width=1))
+    leaves = {"w": G.power(Fraction(-1, 2)), "fast": G.Growth("faster", why="fast"),
+              "premise": G.Growth("infinite", why="unstated")}
+    w, fast, premise = (L.symbol(name) for name in leaves)
+
+    def g(bound):
+        return G.growth(bound, "width", leaves.__getitem__)
+    assert g(n ** 0.5 * w) == G.power(0) and g(n ** -1 * w) == G.power(Fraction(-3, 2))
+    assert g(n + w) == G.power(1) and g(L.largest(w, n ** -1)) == G.power(Fraction(-1, 2))
+    assert g(L.least(n, w)) == G.power(Fraction(-1, 2)) and g(L.least(n, premise)) == G.power(1)
+    assert g(n * fast).kind == "faster" and g(L.least(fast, w)) == G.power(Fraction(-1, 2))
+    assert g(L.const(2.0, "a table") * n).kind == "open" and g(L.const(2.0, "a table") + fast).kind == "faster"
+    assert g(n * premise).kind == "infinite" and g(L.ZERO * fast).kind == "zero"
+    assert (n * 3 + n).kind == "const" and (n * 3 + n).value == 32 and g(n * 3 + n) == G.power(1)   # one scale folds
+    assert (n + 1).kind == "sum" and g(n + 1) == G.power(1)                                 # two scales stay apart
+    assert G.growth(n, "depth", leaves.__getitem__) == G.power(0)
+
+
+def test_growth_reads_the_claims(monkeypatch):
+    """`claims.RESIDUAL_PRODUCT` gives the product of a stream's blocks' factors and `claims.GROWTH_ALGEBRA` combines
+    the exponents: changing either changes the derived growth."""
+    graph = models.prenorm_mlp_stack()
+    d = derive(graph)
+    certificate = L.certify(build(graph, blocks=2, derivation=d), SEQ)
+    scales = G.weight_scales(certificate, d)
+    ((_, rows),) = G.exponents(certificate, scales).outputs.items()
+    assert rows["input:x"]["depth"] == G.power(0)
+    residual = lipschitz_claims.RESIDUAL_PRODUCT
+    patch_claim(monkeypatch, lipschitz_claims, "RESIDUAL_PRODUCT",
+                residual.__class__(**{**residual.__dict__, "formula": lambda exponent: 1}))
+    ((_, rows),) = G.exponents(certificate, scales).outputs.items()
+    assert rows["input:x"]["depth"] == G.power(1)
+    algebra = lipschitz_claims.GROWTH_ALGEBRA
+    patch_claim(monkeypatch, lipschitz_claims, "GROWTH_ALGEBRA",
+                algebra.__class__(**{**algebra.__dict__, "formula": lambda kind, es: 2 * algebra.formula(kind, es)}))
+    n = L.const(8.0, Mono.of(width=1))
+    assert G.growth(n * L.symbol("w"), "width", {"w": G.power(1)}.__getitem__) == G.power(4)
+
+
+@pytest.mark.parametrize("name, graph, base", [("prenorm_stack", models.prenorm_mlp_stack, None),
+                                               ("deep_transformer", models.deep_transformer, HEADS)])
+def test_the_stack_recurrence_reproduces_the_unrolled_certificate(name, graph, base):
+    """Iterating a stream's one-block recurrence (`lipschitz.Stack`: the block's bound at the last layer's magnitude
+    and constants) over its blocks and reading the outputs over it (`Certificate.folded`) gives the unrolled
+    certificate's magnitude and constants (a block parameter's: its first layer's), with every layer's weights at the
+    same norms, exactly up to rounding."""
+    certificate = L.certify(build(graph(), base, blocks=4), SEQ)
+    assert not certificate.unfolded and certificate.stacks
+    labels = sorted({certificate.label(s) for s in certificate.weights})
+    values = {s: 1 + labels.index(certificate.label(s)) / 7 for s in certificate.weights}
+    values |= dict.fromkeys(certificate.premises, 1.5)
+    ((name_out, unrolled),) = certificate.outputs.items()
+    values |= {s: 2.0 for b in (unrolled.size, *unrolled.sources.values()) for s in b.symbols() if s.startswith("|")}
+    at = dict(values)
+    for stack in certificate.stacks.values():
+        size, constants = stack.entry.size.evaluate(at), {k: b.evaluate(at) for k, b in stack.entry.sources.items()}
+        for layer in range(stack.blocks):
+            point = at | {L.STREAM: size}
+            lipschitz = stack.exit.sources.get(L.LAYER, L.ZERO).evaluate(point)
+            constants = {k: lipschitz * constants.get(k, 0.0) + (b.evaluate(point) if k not in stack.own or layer == 0
+                                                                   else 0.0)
+                         for k, b in {**dict.fromkeys(constants, L.ZERO), **stack.exit.sources}.items() if k != L.LAYER}
+            size = stack.exit.size.evaluate(point)
+        at |= {stack.symbols["size"]: size} | {stack.symbols[k]: v for k, v in constants.items()}
+    folded = certificate.folded[name_out]
+    assert folded.size.evaluate(at) == pytest.approx(unrolled.size.evaluate(values), rel=1e-12)
+    first = [k for k in unrolled.sources if k not in certificate.weights or certificate.weights[k][2] == 0]
+    assert set(folded.sources) == set(first)
+    for k in first:
+        assert folded.sources[k].evaluate(at) == pytest.approx(unrolled.sources[k].evaluate(values), rel=1e-12), k
+
+
+def residual_stack(variant: str = "plain"):
+    """A pre-norm residual ReLU stack (W_e -> L blocks [norm, W_a, relu, W_b] -> norm, W_out), or a variant: "zero"
+    (W_b zero-initialised), "tanh" (no norm and a capped tanh: its magnitude enters a min), "unfolded" (the head also
+    reads the block's inner activation), "aux" (the inner activation is also a loss input)."""
+    g = Graph()
+    d_in, d, d_out = g.dim("in"), g.dim("d", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in, encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    read = h if variant == "tanh" else g.norm(h, "ln", gain=False)
+    inner = g.act(g.linear(read, d, "W_a"), "tanh" if variant == "tanh" else "relu", name="act")
+    out = g.residual(h, g.linear(inner, d, "W_b", zero_init=variant == "zero"), "res")
+    final = g.linear(g.norm(out, "ln_f", gain=False), d_out, "W_out")
+    g.loss(g.add(final, g.linear(inner, d_out, "W_side"), "both") if variant == "unfolded" else final)
+    if variant == "aux":
+        g.loss(inner)
+    return g
+
+
+def _depth_exponents(graph, steps: bool = True) -> dict:
+    """Each output constant's derived growth along depth, at 2 base blocks; checks the result states what it assumes
+    (`lipschitz_growth.ASSUMED` and the normalisers' floors as Theta(1) premises)."""
+    d = derive(graph)
+    certificate = L.certify(build(graph, blocks=2, derivation=d), SEQ)
+    result = G.exponents(certificate, G.weight_scales(certificate, d, steps=steps))
+    assert result.assumed == G.ASSUMED + tuple(f"premise {s} is Theta(1): {text}"
+                                               for s, text in certificate.premises.items())
+    ((_, rows),) = result.outputs.items()
+    return {label: per["depth"] for label, per in rows.items()}
+
+
+def test_a_zero_branch_leaves_the_stack_bounded():
+    """A zero-initialised branch weight at init makes the blocks' factors exactly 1: the stream's constants stay
+    Theta(1) along depth (not zero), the parameters read only through the zero weight are zero."""
+    derived = _depth_exponents(residual_stack("zero"), steps=False)
+    assert derived["input:x"] == G.power(0) and derived["W_e|W_e"] == G.power(0)
+    assert derived["W_a|W_a"].kind == "zero"
+
+
+@pytest.mark.parametrize("variant, why", [("tanh", "not affine in its stream input's magnitude (it enters a min)"),
+                                          ("unfolded", "W_side reads act, inside the blocks of stream stream")])
+def test_stacks_the_recurrence_does_not_read_are_open(variant, why):
+    """A block whose magnitude enters a min, or an op after the blocks reading one's inner tensor (whose folded state is
+    its first layer's), leaves the growth along depth of every constant passing the blocks open, with the reason."""
+    derived = _depth_exponents(residual_stack(variant))
+    for label in ("input:x", "W_e|W_e", "W_a|W_a", "W_b|W_b"):
+        assert derived[label].kind == "open" and why in derived[label].why, (label, derived[label])
+
+
+def test_a_loss_inside_the_blocks_leaves_depth_open():
+    """A loss read inside a stream's blocks (an auxiliary loss) has no folded state past the first layer: the
+    certificate says so (`unfolded`) and every growth along depth is open."""
+    graph = residual_stack("aux")
+    d = derive(graph)
+    certificate = L.certify(build(graph, blocks=2, derivation=d), SEQ)
+    assert certificate.unfolded == "loss act is inside the blocks of stream stream"
+    result = G.exponents(certificate, G.weight_scales(certificate, d))
+    assert len(result.outputs) == 2
+    assert all(per["depth"].kind == "open" for rows in result.outputs.values() for per in rows.values())
+
+
+def test_a_block_factor_zero_at_the_stated_leaves_forgets_the_stream():
+    """A block whose magnitude and Lipschitz factor are w S + b and w with w of zero growth (a zero-initialised weight)
+    forgets its input: the last layer's magnitude grows like b and the input's constant like its per-block part,
+    not zero."""
+    stream = L.symbol(L.STREAM)
+    numel = L.const(4.0, Mono.of(width=1))
+    entry = L.Measured("rms", L.ONE, numel, sources={"input:x": L.ONE})
+    exit = L.Measured("rms", L.symbol("w") * stream + L.const(0.5, Mono.of(depth=-1)), numel,
+                      sources={L.LAYER: L.symbol("w"), "input:x": L.const(0.5)})
+    stack = L.Stack("s", Mono.of(depth=1), 4, entry, exit, frozenset(), {"size": "size", "input:x": "x"})
+    grown = G._stack_growths(stack, "depth", {"w": G.Growth("zero")}.__getitem__)
+    assert grown == {"size": G.power(-1), "x": G.power(0)}
+
+
+def test_spread_ratio_reads_the_layout_dim_order():
+    """A head's RMS ratio is read with the feature axes in the layout's dim order (heads last here): all energy in head
+    0 gives sqrt(heads); a layout naming other dims than the tensor's raises."""
+    g = Graph()
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    q, k = (g.input(name, (heads, head_dim), encoding="dense") for name in "qk")
+    scores = g.contract(q, k, over=head_dim, name="scores")
+    value = torch.zeros(1, 2, 2, 3, dtype=torch.float64)          # (batch, positions, head_dim, heads)
+    value[..., 0] = 1.0
+    q.layout = k.layout = ("batch", g.seq, head_dim, heads)
+    assert L.spread_ratio(scores.producer, [value, value], None) == pytest.approx(math.sqrt(3))
+    q.layout = ("batch", g.seq, head_dim, g.dim("other"))
+    with pytest.raises(ValueError, match="does not name its dims"):
+        L.spread_ratio(scores.producer, [value, value], None)
+
+
+def test_the_blocks_product_by_its_constant_part():
+    """One block's factor c + R along depth: c = 1 with R ~ 1/L stays Theta(1) and R ~ L^(-1/2) grows faster than
+    every power; c > 1 grows faster; c < 1, c = 0 (no identity path) and an undetermined Theta(1) constant (a weight
+    norm) are open; c within rounding of 1 is 1; along an axis that does not grow the stack the product is the
+    explicit one over its blocks."""
+    stack = L.Stack("s", Mono.of(depth=1), 4, None, None, frozenset(), {})
+    leaf = {"w": G.power(0), "v": G.power(1)}.__getitem__
+    per_block = L.const(0.3, Mono.of(depth=-1))
+
+    def product(factor, axis="depth"):
+        return G.blocks_product(factor, stack, axis, leaf)
+    assert product(1 + per_block) == G.power(0)
+    assert product(1 + L.const(0.3, Mono.of(depth=Fraction(-1, 2)))).kind == "faster"
+    assert product(2 + per_block).kind == "faster"
+    assert "contract" in product(0.5 + per_block).why and "no identity path" in product(per_block).why
+    assert "undetermined" in product(1 + L.symbol("w")).why
+    # constant parts that are 1 up to rounding: 1/49 * 49 is 1 - 2^-53 in floats; 0.1 + 0.2 + 0.7 (kept apart by
+    # their growth in width) sums to 1 under fsum
+    assert product(49.0 * L.least(1 / 49, L.const(5.0, Mono.of(width=1))) + per_block) == G.power(0)
+    assert product(0.1 + L.const(0.2, Mono.of(width=1)) + L.const(0.7, Mono.of(width=2)) + per_block) == G.power(0)
+    assert product(1 + L.symbol("v"), "width") == G.power(4)
+
+
+def test_a_regroup_counts_its_touched_slots_with_their_growth():
+    """A physical reshape's touched-slot count is Theta(1) where its output slots grow no faster than its input's,
+    Theta(n_out / n_in) where they grow faster, and of no derived growth where neither holds."""
+    from tensor_engine.primitives.reshape import _touched
+    g = Graph()
+    a = g.dim("a", width=1)
+    x = g.input("x", a, encoding="dense")
+    y = g.reshape(x, x.dims, "regroup")              # the slot sizes compared are given below
+    y.producer.attrs.update(physical_shape=("batch", a), source_batch_axis=0)
+    n, m, k = Mono.of(width=1), Mono.of(width=2), Mono.of(depth=1)
+    assert _touched(y.producer, L.const(4, n), L.const(4, n)) is L.ONE                # equal slots: one each
+    assert _touched(y.producer, L.const(8, m), L.const(4, n)).scale == Mono()
+    assert _touched(y.producer, L.const(4, n), L.const(8, m)).scale == n
+    assert isinstance(_touched(y.producer, L.const(4, n), L.const(8, k)).scale, str)
+
+
+def _grown(graph, base, axis: str, ratios, typical: bool):
+    """The derived growth along ``axis`` of each output constant (`lipschitz_growth.exponents` under `weight_scales` at
+    init) and the constants at each ratio (a block parameter's: its first layer's), at the init's measured weight norms
+    with the floors (and with ``typical`` the spreads) and dense inputs at 1."""
+    d = derive(graph)
+    measured = []
+    for ratio in ratios:
+        model = build(graph, base, derivation=d, ratios={axis: float(ratio)})
+        certificate = L.certify(model, SEQ)
+        ((_, out),) = certificate.outputs.items()
+        values = L.weight_norms(certificate, model) | {s: 1.0 for s in certificate.premises
+                                                       if typical or s.startswith(L.FLOOR)}
+        values |= {s: 1.0 for b in (out.size, *out.sources.values()) for s in b.symbols() if s.startswith("|")}
+        constants = {"size": out.size.evaluate(values)}
+        for key, bound in out.sources.items():
+            if key not in certificate.weights or certificate.weights[key][2] == 0:
+                constants[certificate.label(key)] = bound.evaluate(values)
+        measured.append(constants)
+    ((_, derived),) = G.exponents(certificate, G.weight_scales(certificate, d, steps=False), typical).outputs.items()
+    return {label: per[axis] for label, per in derived.items()}, measured
+
+
+def _slope(measured, ratios, label: str, i: int) -> float:
+    return math.log(measured[i + 1][label] / measured[i][label]) / math.log(ratios[i + 1] / ratios[i])
+
+
+GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, "width", (8, 16, 32), False, id="mlp"),
+           *(pytest.param(*case, id=case[0], marks=pytest.mark.slow) for case in (
+               ("gpt", models.gpt, HEADS, "width", (16, 32, 64), False),
+               ("gpt_typical", models.gpt, HEADS, "width", (16, 32, 64), True),
+               ("prenorm_stack", models.prenorm_mlp_stack, None, "depth", (16, 64, 256), False)))]
+
+
+@pytest.mark.parametrize("name, graph, base, axis, ratios, typical", GROWING)
+def test_derived_exponents_match_the_bounds_at_growing_shapes(name, graph, base, axis, ratios, typical):
+    """Every constant's derived growth is a power law whose exponent the certified constant evaluated at growing shapes
+    approaches: the last log-slope is within 0.2 of it, finer than the 1/2 steps the exponents take. A check of the
+    derivation, not its input. gpt's worst case grows (its first layer's sources like width^3: worst-case inputs
+    concentrate in one head), its typical case does not; the stack's block parameters fall like 1 / depth."""
+    derived, measured = _grown(graph(), base, axis, ratios, typical)
+    assert set(derived) == set(measured[-1])
+    for label, g in derived.items():
+        assert g.kind == "power", (label, g)
+        assert abs(_slope(measured, ratios, label, len(ratios) - 2) - float(g.exponent)) < 0.2, (label, g)
+    expected = {"gpt": ("input:tokens", 3), "gpt_typical": ("input:tokens", 0), "prenorm_stack": ("W_a|W_a", -1)}
+    if name in expected:
+        label, exponent = expected[name]
+        assert derived[label] == G.power(exponent)
+
+
+@pytest.mark.slow
+def test_a_residual_multiplier_above_one_over_depth_grows_faster_than_every_power():
+    """At an imposed alpha = 1/2 a stack's blocks multiply its constants by factors 1 + c with sum c ~ depth^(1/2):
+    the stream's sources are derived to grow faster than every power of the depth and the evaluated constants'
+    log-slope keeps increasing; the head, read after the final norm, stays Theta(1)."""
+    ratios = (16, 64, 256)
+    derived, measured = _grown(models.prenorm_mlp_stack(branch_scale=Mono.of(depth="-1/2")), None, "depth", ratios,
+                               False)
+    assert derived["W_out|W_out"] == G.power(0)
+    for label in ("input:x", "W_e|W_e", "W_a|W_a", "W_b|W_b"):
+        assert derived[label].kind == "faster" and "depth^1/2" in derived[label].why
+        assert 1 < _slope(measured, ratios, label, 0) < _slope(measured, ratios, label, 1), label
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name, graph, base", [("mlp", models.mlp, None), ("gpt", models.gpt, HEADS)])
+def test_weight_scales_match_the_measured_norms(name, graph, base):
+    """`weight_scales` against weight norms measured at growing width (last log-slope): its init part agrees with each
+    use's norm at init (within 0.2; a zero init part is a zero norm); its step part with one Adam step at the derived
+    rules on one example at two positions (lr times the sign of a rank-2 gradient: an aligned step, within 0.2; one
+    position would leave attention's scores untrained), and it bounds the change three steps on 4 examples make (slope
+    at most 0.2 above it). Parameters the loss is invariant to (`liveness`: attention's key bias) train on rounding
+    only and are left out of the step parts."""
+    from tensor_engine.liveness import liveness
+    from tensor_engine.torch_model import param_groups
+    graph = graph()
+    d = derive(graph)
+    ratios = (8, 16, 32)
+    init, aligned, many = [], [], []
+    for ratio in ratios:
+        for samples, count, measured in (((1, 2), 1, aligned), ((4, SEQ), 3, many)):
+            model = build(graph, base, derivation=d, ratios={"width": float(ratio)})
+            certificate = L.certify(model, SEQ)
+            uses = {s: (op, layer, model.used_parameter(op, layer).detach().clone())
+                    for s, (_, op, layer) in certificate.weights.items()}
+            if measured is aligned:
+                init.append({s: of(op).weight_norm(op, w, model.ctx) for s, (op, _, w) in uses.items()})
+            opt = torch.optim.Adam(param_groups(model, 1e-2, 1e-8))
+            inputs = _draw_inputs(model, *samples)
+            dead = set(liveness(model, inputs=inputs).dead)
+            for _ in range(count):
+                opt.zero_grad()
+                _logits(model, inputs).pow(2).mean().backward()
+                opt.step()
+            measured.append({s: of(op).weight_norm(op, model.used_parameter(op, layer).detach() - w, model.ctx)
+                             for s, (op, layer, w) in uses.items() if certificate.weights[s][0] not in dead})
+    for measured, scales, bound in ((init, G.weight_scales(certificate, d, steps=False), False),
+                                    (aligned, G.weight_scales(certificate, d, init=False), False),
+                                    (many, G.weight_scales(certificate, d, init=False), True)):
+        for s, scale in scales.items():
+            assert not isinstance(scale, str), (s, scale)
+            if s not in measured[-1]:
+                continue                                          # dead: no step
+            if scale is None:
+                assert measured[-1][s] == 0, s
+                continue
+            slope = math.log(measured[-1][s] / measured[-2][s]) / math.log(ratios[-1] / ratios[-2])
+            excess = slope - float(scale.get("width"))
+            assert (excess if bound else abs(excess)) < 0.2, (s, scale, slope)

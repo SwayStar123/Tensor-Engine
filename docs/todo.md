@@ -904,13 +904,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         unexplained, steeper under DUAL through the lookup's column step (findings 2026-10-23). Lr-free nulls assume
         dense pure-noise gradients; a lookup on a sphere (Sphere(DUAL)) gets column-sparse ones, not modelled.
       - *Lipschitz certificates* (`lipschitz`, done). Open:
-        - transformers' certificates grow with the number of heads (worst-case inputs concentrate in one head,
-          `findings_log.md` 2026-10-24); a typical-input certificate would need a stated alignment premise;
+        - the heads' spread premise (`lipschitz.spread`) covers attention's scores and average, not the delta rule's
+          heads; it is measured, not derived from the rules;
         - Sinkhorn's 4^iters (a contraction argument needs more than the bound algebra's sums, products, min and max);
         - no rule: grouped convolution and unsplit spatial unfold (two dims in one executed axis), batch-statistics
           norms, position sums (the constant is the reduced count, which the certificate's context does not carry);
           no finite bound: top-k routing and key masks;
-        - the certificate's width / depth exponents (which constants stay Theta(1)) are not derived.
+        - growth (`lipschitz_growth.exponents`) is per axis alone, not along joint rays; along depth only for blocks affine
+          in their stream input's magnitude with a Lipschitz constant free of it (pre-norm streams); unit scaling's op
+          constants, fixed tables and dim-read key counts have no derived growth. Theta(1) along depth at alpha = 1
+          hides exp(sum c) (findings 2026-10-30): a certificate tight in depth needs more than the bound algebra.
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
         soundness (unit-scaling gauge; precision-range lint pending).
 

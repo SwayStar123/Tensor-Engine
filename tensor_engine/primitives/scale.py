@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import rulelang
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import scaled
+from ..lipschitz import const, factor, scaled
 from ..rulelang import DX, G, K, X, claim, present
 from .base import POSITION, Primitive, passes
 from .dependence import pointwise
@@ -80,12 +80,13 @@ class Scale(Primitive):
         return True                    # entrywise
 
     def lipschitz(self, op, xs, weight, ctx):
-        k = abs(ctx.factor(op))
+        k = factor(ctx, op)
         if "buffer" in op.attrs or "table_value" in op.attrs:
             # a fixed table multiplies entrywise: by at most max |t| (dividing: 1 / min |t|)
             import torch
             table = _table(op, torch.zeros((), dtype=torch.float64), ctx).abs()
-            k *= (1 / table.min() if op.attrs.get("table_divide") else table.max()).item()
+            k *= const((1 / table.min() if op.attrs.get("table_divide") else table.max()).item(),
+                       f"{op.output.name}: a fixed table's entries")
         return scaled(xs[0], k)
 
     def constants(self, op, step):

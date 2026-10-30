@@ -1,8 +1,6 @@
 """Concatenate feature axes, or concatenate a recorded physical batch, position, or spatial axis."""
 from __future__ import annotations
 
-import math
-
 import numpy as np
 
 from .. import provenance, rules
@@ -11,7 +9,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
+from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from .base import SHIFTS, Primitive, UnsupportedFirstStepError, passes, visible_keys
 from .dependence import Gather
 
@@ -149,10 +147,10 @@ class Concat(Gather, Primitive):
         top = largest(*(x.size_in("max") for x in xs))
         if norms == {"max"}:
             return OpBound(("max",) * len(xs), (const(1.0),) * len(xs), top, "max", keys=xs[0].keys)
-        n = ctx.numel(op.output.dims)
-        share = [math.sqrt(ctx.numel(t.dims) / n) for t in op.inputs]
+        n = extent(ctx, op.output.dims)
+        share = [(extent(ctx, t.dims) / n) ** 0.5 for t in op.inputs]
         size = sum(s * x.size_in("rms") for s, x in zip(share, xs))
-        return OpBound(("rms",) * len(xs), tuple(map(const, share)), size, keys=xs[0].keys, also={"max": top})
+        return OpBound(("rms",) * len(xs), tuple(share), size, keys=xs[0].keys, also={"max": top})
 
     def run(self, op, xs, w, ctx):
         import torch

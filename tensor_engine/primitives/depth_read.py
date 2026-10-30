@@ -38,7 +38,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, normaliser
+from ..lipschitz import OpBound, extent, normaliser
 from .base import Primitive
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
@@ -219,7 +219,7 @@ class DepthRead(Primitive):
         # fixed, h moves by at most each source's RMS change; a logit change moves it by Cov_a(dz, v), at most
         # max |dz| max_s RMS(v_s) (Popoviciu); a convex mixture's RMS is at most its sources' largest. w is measured
         # as a row (sqrt(numel) |w|, `param_geometry.ParamNorm`)
-        n = math.sqrt(ctx.numel(op.output.dims) / ctx.numel(op.param.shape))
+        n = (extent(ctx, op.output.dims) / extent(ctx, op.param.shape)) ** 0.5
         size = sum((x.size_in("rms") for x in xs[1:]), xs[0].size_in("rms"))
         lip = 1 + size * weight * n * normaliser(op, KEY_EPS)
         return OpBound(("rms",) * len(xs), (lip,) * len(xs), size, weight=size * n,

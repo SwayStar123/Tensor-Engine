@@ -26,6 +26,7 @@ from typing import Mapping
 import torch
 import torch.nn.functional as F
 
+from .exponents import Mono
 from .graph import Graph, Op, Tensor
 from .init_law import InitLaw
 from .norm_ball import applies_ball, renorm
@@ -135,6 +136,7 @@ class GraphModel(torch.nn.Module):
         self.factors = {} if derivation is None else {
             name: m.value(shape.ratios) for name, m in derivation.factors.items()
         }
+        self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
@@ -173,7 +175,8 @@ class GraphModel(torch.nn.Module):
                            dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size,
                            ratios=self.shape.ratios, position_extents=self.graph.position_extents,
                            constant=self.numeric_constant,
-                           buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law)
+                           buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
+                           factor_scale=self.factor_scale)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -296,6 +299,10 @@ class GraphModel(torch.nn.Module):
         else:
             value = of(op).base_factor(op, self.factors[op.output.name], self.ctx)
         return op.attrs.get("base_factor", 1.0) * value
+
+    def factor_scale(self, op: Op) -> Mono:
+        """How `factor` grows: the fixed factor's scale, or the derived one's."""
+        return op.factor if op.factor is not None else self.factor_scales[op.output.name]
 
     def numeric_constant(self, op: Op, attribute: str) -> float:
         """An executed numeric attribute at this shape, relative to its value in the base graph."""

@@ -26,7 +26,7 @@ from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM
                       WEIGHTED_SUM_VJP)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..lipschitz import OpBound, least
+from ..lipschitz import OpBound, extent, factor, least
 from .base import ALL, SCALE, Primitive, passes
 
 ORTHOGONAL_TERMS = Stated(
@@ -256,10 +256,10 @@ class Mix(Primitive):
         # ||X||_F, bilinear, so each factor's change times the other's bound; an entry is at most
         # |c| max_t sum_i |W_it| max |X|
         w, x = xs
-        c = abs(ctx.factor(op))
-        r = c / math.sqrt(ctx.numel(op.output.dims))
-        column = least(w.size_in("l1"), ctx.numel(op.attrs["over"]) * w.size_in("max"))
-        return OpBound(("rms", "rms"), (r * math.sqrt(w.numel) * x.l2(), r * w.l2() * math.sqrt(x.numel)),
+        c = factor(ctx, op)
+        r = c / extent(ctx, op.output.dims) ** 0.5
+        column = least(w.size_in("l1"), extent(ctx, op.attrs["over"]) * w.size_in("max"))
+        return OpBound(("rms", "rms"), (r * w.numel ** 0.5 * x.l2(), r * w.l2() * x.numel ** 0.5),
                        r * w.l2() * x.l2(), keys=x.keys, also={"max": c * column * x.size_in("max")})
 
     def run(self, op, xs, w, ctx):

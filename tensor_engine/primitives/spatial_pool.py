@@ -126,12 +126,12 @@ class SpatialPool(Reshape):
         if feature_axes(op.inputs[0]) != (1 - len(op.attrs["input_shape"]),):
             return no_rule(op, "no bound derived: no layout places its input's channels on the axis it pools")
         config, x = op.attrs["spatial_pool"], xs[0]
-        window = x.numel if config["kind"].startswith("adaptive") else math.prod(_pair(config["kernel_size"]))
+        window = x.numel if config["kind"].startswith("adaptive") else const(math.prod(_pair(config["kernel_size"])))
         if "max" in config["kind"]:
             # per channel |max_j u_j - max_j v_j| <= max_j |u_j - v_j| over the m window positions, and
             # sum_c max_j u_jc^2 is at most min(m, C) times a position's sum of squares (adaptive: m unknown, C)
-            spread = math.sqrt(min(window, x.numel))
-            return OpBound(("rms",), (const(spread),), least(spread * x.size_in("rms"), x.size_in("max")),
+            spread = least(window, x.numel) ** 0.5
+            return OpBound(("rms",), (spread,), least(spread * x.size_in("rms"), x.size_in("max")),
                            also={"max": x.size_in("max")})
         # an average: nonnegative weights over the window's positions summing to at most 1 (padding counts as zero),
         # a convex combination of slots in every per-slot norm; a divisor override d: weights summing to m / d
