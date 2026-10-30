@@ -223,8 +223,9 @@ def mix_uses(sc: "StepContext", parts: Sequence[tuple[Stat, float]]) -> Uses:
     if len(extents) != 1:
         raise ValueError(f"cannot mix use correlations with different position extents {sorted(extents)}")
     extent = us[0][0].seq
-    within = sum(w * u.within for u, w in us)
-    across = sum(w * u.across_matrix for u, w in us)
+    # a convex combination of correlations is one, so clipping only removes the rounding of the weights e / total
+    within = np.clip(sum(w * u.within for u, w in us), -1.0, 1.0)
+    across = np.clip(sum(w * u.across_matrix for u, w in us), -1.0, 1.0)
     spread_w = sum(w * w * (u.spread_within if u.spread_within is not None else np.zeros((extent, extent)))
                    for u, w in us)
     return Uses(within, across, spread_w, sum(w * w * u.spread_across_matrix for u, w in us))
