@@ -341,7 +341,9 @@ def test_mlp_down_law(act, glu, law):
         assert contract in {item["name"] for item in exported["derivation_rests_on"]}
         alternative = exported["parameters"]["W_down"]["capture"]["population"]
         assert alternative["outcome"] == "undetermined"
-        assert alternative["rests_on"] == [{"name": DIFFUSE_LAW.name, "statement": DIFFUSE_LAW.statement}]
+        assert alternative["rests_on"] == [{"name": DIFFUSE_LAW.name, "statement": DIFFUSE_LAW.statement,
+                                            "consequence": list(DIFFUSE_LAW.consequence),
+                                            "special_cases": list(DIFFUSE_LAW.special_cases)}]
     elif law is Law.MEAN:
         assert population.outcome is Outcome.CONDITIONAL
         assert population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER)
@@ -795,7 +797,8 @@ def test_sinkhorn_mean_law_states_its_bounded_logits_premise():
     exported = export_rules(derivation, parameterize(derivation, RANK_ONE), optimizer=RANK_ONE,
                             base_sizes={"width": 8})
     assert exported["parameters"]["read"]["capture"]["law_rests_on"] == [
-        {"name": BOUNDED_LOGITS.name, "statement": BOUNDED_LOGITS.statement}]
+        {"name": BOUNDED_LOGITS.name, "statement": BOUNDED_LOGITS.statement,
+         "consequence": list(BOUNDED_LOGITS.consequence), "special_cases": list(BOUNDED_LOGITS.special_cases)}]
 
 
 def test_irrelevant_selector_premise_and_unknown_result_do_not_propagate():
@@ -1028,7 +1031,8 @@ def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
         assert serialized["position_null"] is False
         assert serialized["population"]["outcome"] == Outcome.CONDITIONAL.value
         assert serialized["population"]["rests_on"] == [
-            {"name": DICTIONARY_GAP.name, "statement": DICTIONARY_GAP.statement}]
+            {"name": DICTIONARY_GAP.name, "statement": DICTIONARY_GAP.statement,
+             "consequence": list(DICTIONARY_GAP.consequence), "special_cases": list(DICTIONARY_GAP.special_cases)}]
 
         round_tripped = loaded.rules[name].capture
         assert renamed_loaded.rules[renamed_name].capture == round_tripped
