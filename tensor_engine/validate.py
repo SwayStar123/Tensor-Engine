@@ -15,8 +15,8 @@ Conventions matching the engine's: the step is the mean loss's (over the batch a
 `torch_model.loss_fn`; on a user's module, `_ModuleRecorder.loss`), the mean over a parameter's uses the rules assume
 (`rules.param_activation`) wherever a parameter is used once per loss position; tensor gradients are reported on the
 loss summed over the batch and positions (`Derivation.grad`, O(1) per output entry); base_eps is relative to the
-position-summed loss's gradient at the run's seq (`BASE_EPS`), so the step runs base_eps / seq; block tensors are
-averaged over layers.
+position-summed loss's gradient at the run's base seq (`BASE_EPS`, held as positions grow), so the step runs
+base_eps / seq; block tensors are averaged over layers.
 Finite sizes bias slopes towards zero; compare with a tolerance.
 """
 from __future__ import annotations
@@ -158,8 +158,8 @@ def _ratios(axis: str, ratio: float) -> dict:
     return _Ones({axis: float(ratio)})
 
 
-# The base eps relative to the position-summed loss's gradient at the run's seq (calibrated at batch 1 x 1 position,
-# findings 2026-10-02), i.e. base_eps / seq on the mean loss, times each rule's eps exponent. Small enough to leave
+# The base eps relative to the position-summed loss's gradient at the run's base seq (calibrated at batch 1 x 1
+# position, findings 2026-10-02), i.e. base_eps / seq on the mean loss, times each rule's eps exponent. Small enough to leave
 # every rule's damped quantity alone, but well above float32's unit roundoff (1.2e-7) relative to it: a damping below
 # the arithmetic's noise is not resolved. SOAP at a rank-one gradient needs it: the float32 gradient is rank one only
 # to ~1e-7 relative and the rotation adds ~1e-7 ||G||_F per coordinate; Adam in the rotated basis makes every such

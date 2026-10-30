@@ -51,6 +51,8 @@ Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphMod
   their lr factor inverted: it holds Malladi's eps * lr fixed while sigma * lr moves along D, so eps / sigma grows as
   sqrt(D), against their own eps-matches-gradient principle [app:169,179,185]: a paper error. The sqrt(v) check
   (pure-noise targets) shows what eps must track; it does not measure the loss-optimal eps.
+- **Found in passing (open, todo P2.15a).** MoE granularity conformance passes on 3 seeds only through one top-k flip:
+  the 6-seed median routed change is about -0.45 against the engine's 0.
 
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 

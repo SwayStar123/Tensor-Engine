@@ -40,7 +40,7 @@ from tensor_engine.validate import _mean_loss, measure_noise_layers
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 
 D_IN, D_OUT, VOCAB = 32, 10, 64
-BASE_LR, BASE_EPS = 3e-3, 1e-8
+BASE_LR, BASE_EPS = 3e-3, 1e-8                     # eps negligible against the mean loss's gradient at any seq here
 TEACHER_SEED = 1234
 OUT = Path("results") / "dropout_noise"
 
