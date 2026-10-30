@@ -120,10 +120,12 @@ class Capture:
 OWN_FRAME_GAP = Stated(
     "own-frame gap",
     "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, and "
-    "||Y||_F / (||Y||_F + eps) >= v0, with c and v0 bounded below.")
+    "||Y||_F / (||Y||_F + eps) >= v0, with c and v0 bounded below.",
+    consequence=("capture_frame",))
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
-    "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.")
+    "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.",
+    consequence=("capture_frame",))
 COTANGENT_MEAN_SHARE = Stated(
     "cotangent mean share",
     "For N positions with cotangents y_j, define b = N^-1 sum_j y_j. There is a width-uniform c > 0 such "
@@ -147,14 +149,16 @@ ROW_SPACE_SHARE = Stated(
 MOMENTUM_LEDGER = Stated(
     "momentum frame ledger",
     "With backward RMS q, paired input drift d, F = ||Y||_F, and momentum decay mu, "
-    "(mu^2 / (1 - mu)) max q max d / min F <= l < 1.")
+    "(mu^2 / (1 - mu)) max q max d / min F <= l < 1.",
+    consequence=("momentum_ledger",))
 DEPTH_RESIDUAL_SHARE = Stated(
     "depth residual-support share",
     "The residual direction has a depth-uniform positive share rho* in every block gradient.")
 DEPTH_CONE_GEOMETRY = Stated(
     "depth cone geometry",
     "The positive block maps have condition number <= Q*, comparable size, order-one stripped transport to the "
-    "output, and momentum preserves their common cone.")
+    "output, and momentum preserves their common cone.",
+    consequence=("depth_cone",))
 
 
 def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None,

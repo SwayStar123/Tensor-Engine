@@ -643,7 +643,8 @@ FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
     "A full-rank gradient block's Frobenius norm is spread evenly over its r = min(b_in, b_out) singular values "
     "(claims.FLAT_SINGULAR_VALUE), which a full-rank preconditioner (Shampoo, SOAP with rank='full') maps; a "
-    "decaying gradient spectrum breaks it like Muon's flat spectrum.")
+    "decaying gradient spectrum breaks it like Muon's flat spectrum.",
+    consequence=("flat_singular_value",))
 
 POST_FILTER_NORMALISATION_MEMORY = Stated(
     "post-filter normalisation memory class",

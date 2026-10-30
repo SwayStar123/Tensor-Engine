@@ -146,11 +146,12 @@ class Stated:
 
     ``consequence``: claims (`Claim.name`) proving what the rule computes from this assumption, taking it as a
     hypothesis. ``special_cases``: claims proving the assumption itself in a narrower setting their statements name.
-    Neither discharges it; `tools/formalization_map.py` reports both with the flag."""
+    Neither discharges it; `tools/formalization_map.py` reports both with the flag. They are not part of the
+    assumption's identity (an exported derivation keeps name and statement only)."""
     name: str
     statement: str
-    consequence: tuple[str, ...] = ()
-    special_cases: tuple[str, ...] = ()
+    consequence: tuple[str, ...] = field(default=(), compare=False)
+    special_cases: tuple[str, ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -179,6 +180,7 @@ VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x assumes every Z-dot coefficient vanishes: "
     "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b.",
+    special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
 EXPANDING_GRADIENT_INDEPENDENCE = Stated(
@@ -199,7 +201,10 @@ EXPANDING_GRADIENT_INDEPENDENCE = Stated(
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Growing untied init-map propagation (PROP) is read independently over depth; this assumes a depth-uniform "
-    "init-map prefix bound.",
+    "init-map prefix bound: k^2 ms(sum_{l<j} Q_l) <= (K0 / L) sum_{l<j} ms s_l with K0 = O(1), Q_l the init "
+    "sublayer's response to its moved input and s_l the stream's change.",
+    consequence=("prenorm_transformer_alpha_half_reduction",),
+    special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
 
 GROWN_MAP_ATTAINMENT = Stated(
@@ -213,6 +218,7 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "engine-computed aligned action scale (not implied by one propagated direction or by low rank). A residual "
     "requires that scale at most L^-1 (claims.FORCED_RESPONSE_NEAR_IDENTITY); hyper_residual and depth_push sum their "
     "grown-map changes coherently without that check, so there the compounded response is assumed, not bounded.",
+    consequence=("forced_response_near_identity",),
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(
@@ -278,9 +284,14 @@ INDEPENDENT_CONFINEMENT_RATIOS = Stated(
 # formalization")
 SPREAD_ATTENTION = Stated(
     "spread attention",
-    "attention weights are spread over the keys: the effective number of keys 1 / sum_k p_k^2 is Theta(keys) (a "
-    "score range O(1), as at init), so the weights are ~1/keys and the softmax derivative's exponent is v - keys; "
-    "sharp heads or attention sinks (K_eff ~ O(1)) make the rules under-estimate")
+    "attention weights are spread over the keys: the effective number of keys 1 / sum_k p_k^2 is Theta(keys), so the "
+    "weights are ~1/keys and the softmax derivative's exponent is v - keys. A score range bounded independently of "
+    "the scaling axes suffices; Gaussian init scores do not have one (their range is unbounded, growing like "
+    "sqrt(log keys) w.h.p.), though K_eff = Theta(keys) holds there in expectation. Sharp heads or attention sinks "
+    "(K_eff ~ O(1)) make "
+    "the rules under-estimate",
+    consequence=("softmax_derivative",),
+    special_cases=("softmax_uniform_init", "attention_init_uniform", "heads_init_uniform"))
 
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",

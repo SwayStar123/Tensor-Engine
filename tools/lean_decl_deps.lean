@@ -18,13 +18,21 @@
    Statement-based group (optional). When TE_MODEL_ENTRY names a module (the rule model's entry point, e.g.
    `TensorEngine.Rules.Protocol`) and TE_MODEL_GROUP a group, the model's modules are the project modules in the
    entry's import closure (the import graph decides, not names). A theorem root whose STATEMENT (its type, expanded
-   through the project definitions it mentions, not through proofs) uses a function defined in one of them is added
-   to TE_MODEL_GROUP as well: the theorem is about the model, whatever area it is filed under. Everything those
-   roots use is then in the group too. Such roots are also listed in the output as
+   through the project definitions it mentions, not through proofs) uses the model's evaluation is added to
+   TE_MODEL_GROUP as well: the theorem is about the model, whatever area it is filed under. The evaluation is a
+   function of the model's modules that threads the rule state TE_MODEL_STATE (it runs a rule), or a value or relation
+   whose type contains the evaluator's per-tensor result type TE_MODEL_VALUE (`isEvaluation`); exponent literals and
+   exponent arithmetic are not. Everything those roots use is then in the group too. Such roots are also listed as
 
      model-root <root>
 
-   (two tokens, where a declaration line has at least three, so readers can tell them apart). -/
+   Every requested theorem root is listed with its declaration and the project theorems its proof applies directly
+   (seen through auxiliary declarations without a source range, such as `proof_1`):
+
+     requested-root <root> <module> <start line>
+     root-use <root> <module> <start line>
+
+   Readers tell these apart from declaration lines by their first token. -/
 import TensorEngine
 import TensorEngine.Rules.Protocol
 import TensorEngine.Proofs.RuleCheck.ClassifierFixtures
@@ -78,11 +86,38 @@ def isValueFunction (type : Expr) : MetaM Bool := do
   forallTelescopeReducing type fun _ result => do
     return !(← whnf result).isSort
 
-/-- Whether the statement of `root` uses a function defined in one of `modelModules`. Merely mentioning model data
-types or claim constants does not count. Definitions are expanded because a statement may reach a model function
-through a predicate defined elsewhere. `clean` collects constants known to reach no model function across roots. -/
-def statementUsesModel (env : Environment) (modelModules : NameSet) (root : Name) (clean : IO.Ref NameSet) :
-    MetaM Bool := do
+/-- A type former (its type ends in `Type u`), rather than a value, a function or a predicate. -/
+def isTypeFormer (type : Expr) : MetaM Bool :=
+  forallTelescopeReducing type fun _ result => do
+    match ← whnf result with
+    | .sort u => return !u.isZero
+    | _ => return false
+
+/-- The model's evaluation, as a statement can mention it (memoised in `cache`):
+    (i) a function defined in `modelModules` whose definition threads the rule state `state` (it runs a rule), or
+    (ii) a definition other than a type former whose type names the evaluator's per-tensor result type `value`
+    (a model value, or a relation on model values).
+    Exponent literals and exponent arithmetic are neither. -/
+def isEvaluation (env : Environment) (modelModules : NameSet) (state value c : Name)
+    (cache : IO.Ref (Std.HashMap Name Bool)) : MetaM Bool := do
+  if let some known := (← cache.get).get? c then return known
+  let some mod := projectModule env c | return false
+  let (type, isDef) := match env.find? c with
+    | some (.defnInfo v) => (v.type, true)
+    | some (.opaqueInfo v) => (v.type, true)
+    | _ => (Expr.sort 0, false)
+  let found ← if !isDef then pure false else do
+    let runsRule := modelModules.contains mod && (← isValueFunction type) && (depClosure env #[c]).contains state
+    pure (runsRule || (type.getUsedConstants.contains value && !(← isTypeFormer type)))
+  cache.modify (·.insert c found)
+  return found
+
+/-- Whether the statement of `root` uses the model's evaluation (`isEvaluation`). Merely mentioning model data
+types, claim constants or exponent literals does not count. Definitions are expanded because a statement may reach
+the evaluation through a predicate defined elsewhere. `clean` collects constants known not to reach it across
+roots. -/
+def statementUsesModel (env : Environment) (modelModules : NameSet) (state value root : Name)
+    (clean : IO.Ref NameSet) (cache : IO.Ref (Std.HashMap Name Bool)) : MetaM Bool := do
   let some info := env.find? root | return false
   let mut seen : NameSet := {}
   let mut todo : Array Name := info.type.getUsedConstants
@@ -91,12 +126,8 @@ def statementUsesModel (env : Environment) (modelModules : NameSet) (root : Name
     todo := todo.pop
     if seen.contains c || (← clean.get).contains c then continue
     seen := seen.insert c
-    let some mod := projectModule env c | continue
-    if modelModules.contains mod then
-      match env.find? c with
-      | some (.defnInfo v) => if ← isValueFunction v.type then return true
-      | some (.opaqueInfo v) => if ← isValueFunction v.type then return true
-      | _ => pure ()
+    if (projectModule env c).isNone then continue
+    if ← isEvaluation env modelModules state value c cache then return true
     match env.find? c with
     | some (.defnInfo v) => todo := todo ++ v.type.getUsedConstants ++ v.value.getUsedConstants
     | some (.opaqueInfo v) => todo := todo ++ v.type.getUsedConstants ++ v.value.getUsedConstants
@@ -105,6 +136,28 @@ def statementUsesModel (env : Environment) (modelModules : NameSet) (root : Name
     | _ => pure ()
   clean.modify fun s => seen.foldl (fun acc c => acc.insert c) s
   return false
+
+/-- The project theorems with a source range that the proof of `root` applies directly. -/
+def directTheorems (env : Environment) (root : Name) : MetaM (Array Name) := do
+  let some (.thmInfo info) := env.find? root | return #[]
+  let mut seen : NameSet := {}
+  let mut out : Array Name := #[]
+  let mut todo : Array Name := info.value.getUsedConstants
+  while !todo.isEmpty do
+    let c := todo.back!
+    todo := todo.pop
+    if seen.contains c || c == root || (projectModule env c).isNone then continue
+    seen := seen.insert c
+    if let some (.thmInfo v) := env.find? c then
+      if (← findDeclarationRanges? c).isSome then out := out.push c
+      else todo := todo ++ v.value.getUsedConstants
+  return out
+
+/-- `<module> <start line>` of a project declaration with a source range. -/
+def location (env : Environment) (n : Name) : MetaM (Option String) := do
+  let some mod := projectModule env n | return none
+  let some ranges ← findDeclarationRanges? n | return none
+  return some s!"{mod} {ranges.range.pos.line}"
 
 def dumpDeps : MetaM Unit := do
   let env ← getEnv
@@ -139,12 +192,19 @@ def dumpDeps : MetaM Unit := do
     let group := (← IO.getEnv "TE_MODEL_GROUP").getD "model"
     let modelModules := importClosure env entry.toName
     IO.eprintln s!"model modules: {modelModules.toList.map toString}"
+    let anchor (var : String) : MetaM Name := do
+      let some n := (← IO.getEnv var).map String.toName | throwError "{var} is not set"
+      if (env.find? n).isNone then throwError "{var}: no declaration {n}"
+      return n
+    let state ← anchor "TE_MODEL_STATE"
+    let value ← anchor "TE_MODEL_VALUE"
     let clean ← IO.mkRef ({} : NameSet)
+    let cache ← IO.mkRef ({} : Std.HashMap Name Bool)
     let mut flagged : Array Name := #[]
     for line in lines do
       let [_, root] := line.splitOn " " | continue
       if root.startsWith "module:" then continue
-      if (← statementUsesModel env modelModules root.toName clean) then
+      if (← statementUsesModel env modelModules state value root.toName clean cache) then
         flagged := flagged.push root.toName
     modelRoots := flagged.qsort (fun a b => a.toString < b.toString)
     if !groups.contains group then
@@ -163,7 +223,11 @@ def dumpDeps : MetaM Unit := do
   for r in modelRoots do
     out := out.push s!"model-root {r}"
   for r in requestedRoots do
-    out := out.push s!"requested-root {r}"
+    let some here ← location env r | IO.eprintln s!"requested root {r} has no source range"
+    out := out.push s!"requested-root {r} {here}"
+    for c in ← directTheorems env r do
+      if let some there ← location env c then
+        out := out.push s!"root-use {r} {there}"
   IO.FS.writeFile outFile ("\n".intercalate out.toList ++ "\n")
 
 end DeclDeps
