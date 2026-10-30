@@ -310,7 +310,7 @@ theorem max_norm_step_identity_holds : max_norm_step_identity := by
   · intro m n M c hM
     refine ⟨fun j => ?_, fun i => ?_⟩
     · have hx : ∑ j', (Pi.single j (1 : ℝ) : Fin n → ℝ) j' ^ 2 = 1 := by
-        rw [Finset.sum_eq_single j (fun b _ hb => by simp [Pi.single_apply, hb]) (by simp)]
+        rw [Finset.sum_eq_single j (fun b _ hb => by simp [hb]) (by simp)]
         simp
       have hv : ∀ i, M.mulVec (Pi.single j 1) i = M i j := fun i => by
         simp [Matrix.mulVec, dotProduct, Pi.single_apply, mul_ite, Finset.sum_ite_eq']
