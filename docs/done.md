@@ -1,13 +1,11 @@
 # Done
-- **Test suite speed and memory (2026-10-30).** Under `pytest -n 4 --dist loadfile` on 4 cores / 15 GB the full suite
-  (without Lean) finishes in ~56 min; before, it never finished (a 7.6 GB rulecheck worker was OOM-killed and xdist
-  hung). Each xdist worker's intra-op threads default to its share of the cores (before, torch ran one thread in every
-  worker only because one test module set it at import, and BLAS used every core); the frontier-replica and
-  pre-registered-propagation tests are split over files by a shard table; repeated identical derivations share one
-  build through `tests/cached.copied` (a deep copy per consumer); large Gaussian draws are blocked (bit-identical); the
-  rulecheck corpus holds one copy at a time (7.6 -> 3.6 GB); `lake build`s take an OS file lock (workers had raced on
-  an object file). `SLOW` is re-measured, also without the slow tests (a cached derivation is paid by whichever test
-  asks first): the fast tier takes ~10 min. No assertion weakened and no test id changed except the moved files'.
+- **Test suite speed and memory (2026-10-30).** `pytest -n 4 --dist loadfile` (4 cores, 15 GB) completes in about
+  an hour without Lean; master never completed (a 7.6 GB rulecheck worker was OOM-killed and xdist hung). Workers cap
+  intra-op threads at their share of the cores; frontier tests are sharded over files so each derivation runs once
+  per file (17 frontier derivations -> 7); identical builds are shared as deep copies (`tests/cached.copied`); large
+  Gaussian draws are blocked (bit-identical); the rulecheck corpus holds one copy at a time (7.6 -> ~3.6 GB); `lake
+  build`s take an OS file lock; `SLOW` is per parametrisation and re-measured without the slow tests: the fast tier
+  takes ~10 min. Coverage of `tensor_engine/` is unchanged line for line.
 
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
