@@ -3922,7 +3922,7 @@ class PairBias(nn.Module):
 
 def test_a_learned_table_over_position_pairs_is_a_score_bias_at_the_identity_index():
     traced = trace(PairBias, lambda m: (torch.randn(2, 8, 16),), (32, 64), {"x": "BTF"})
-    (op,) = [op for op in traced.graph.ops if "index_table" in op.attrs]
+    (op,) = [op for op in traced.graph.ops if op.kind == "score_bias"]
     assert op.param.name == "bias" and [d.base_size for d in op.param.shape] == [64]
     assert op.attrs["index_table"] == tuple(tuple(range(8 * q, 8 * q + 8)) for q in range(8))
     assert parameterize(derive(traced.graph), ADAM)["bias"].lr == Mono()
@@ -3934,13 +3934,13 @@ class BucketBias(nn.Module):
     dtype's lowest value; the near misses: buckets of the token ids (a data-dependent map), a scaled table, a finite
     fill, a table added to a parameter, a table that varies along the batch."""
 
-    def __init__(self, width, mode):
+    def __init__(self, width, mode, batch=2, buckets=4):
         super().__init__()
         self.inp = nn.Linear(3, width)
         self.q, self.k, self.v = (nn.Linear(width, width, bias=False) for _ in range(3))
-        self.rel = nn.Embedding(4, 2)
+        self.rel = nn.Embedding(buckets, 2)
         self.out = nn.Linear(width, 5)
-        self.mode = mode
+        self.mode, self.batch = mode, batch
 
     def forward(self, x, tokens):
         h = self.inp(x)
@@ -3966,24 +3966,40 @@ class BucketBias(nn.Module):
         return self.out(att.transpose(1, 2).reshape(B, T, D))
 
 
+def _bucket_example(m):
+    return torch.randn(m.batch, 4, 3), torch.randint(0, 9, (m.batch, 4))
+
+
 def _bucket_bias(mode):
-    return trace(lambda width: BucketBias(width, mode), lambda m: (torch.randn(2, 4, 3), torch.randint(0, 9, (2, 4))),
-                 (8, 16), {"x": "BTF", "tokens": "BT"})
+    return trace(lambda width: BucketBias(width, mode), _bucket_example, (8, 16), {"x": "BTF", "tokens": "BT"})
 
 
 @pytest.mark.parametrize("mode", ["eager", "sdpa", "causal", "lowest"])
 def test_a_table_read_at_fixed_buckets_and_added_to_scores_is_a_score_bias(mode):
     traced = _bucket_bias(mode)
-    (op,) = [op for op in traced.graph.ops if "index_table" in op.attrs]
+    (op,) = [op for op in traced.graph.ops if op.kind == "score_bias"]
     (softmax,) = [op for op in traced.graph.ops if op.kind == "softmax"]
     buckets = [[min(abs(key - query), 3) for key in range(4)] for query in range(4)]
     masked = mode in ("causal", "lowest")
-    assert op.kind == "bias" and op.param.name == "rel.weight" and [d.base_size for d in op.param.shape] == [4, 2]
+    assert op.param.name == "rel.weight" and [d.base_size for d in op.param.shape] == [4, 2]
     assert op.attrs["index_table"] == tuple(tuple(-1 if masked and key > query else row for key, row in enumerate(rows))
                                             for query, rows in enumerate(buckets))
     assert softmax.inputs[0] is op.output and softmax.attrs["mask"] == ("causal" if masked else "none")
     rule = parameterize(derive(traced.graph), ADAM)["rel.weight"]
     assert (rule.init_std, rule.lr, rule.eps) == (Mono(), Mono(), Mono())
+
+
+def test_a_score_bias_row_is_read_by_the_whole_batch():
+    traced = trace(lambda batch=2: BucketBias(8, "sdpa", batch), _bucket_example, None, {"x": "BTF", "tokens": "BT"},
+                   axes={"batch": (2, 4)})
+    (op,) = [op for op in traced.graph.ops if op.kind == "score_bias"]
+    assert op.attrs["uses"] == Mono.of(batch=1) == param_geometry(traced.graph)["rel.weight"].uses
+
+
+def test_score_bias_rows_must_not_scale():
+    with pytest.raises(FrontendError, match="the rows of a gathered score bias must be a fixed count, not scale"):
+        trace(lambda width: BucketBias(width, "sdpa", buckets=width // 2), _bucket_example, (8, 16),
+              {"x": "BTF", "tokens": "BT"})
 
 
 @pytest.mark.parametrize("mode,message", [

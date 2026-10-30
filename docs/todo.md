@@ -415,7 +415,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
-   from the engine's rule sets for 22 of the 40 kinds (P0.8.2); for the others it is a second implementation of
+   from the engine's rule sets for 23 of the 41 kinds (P0.8.2); for the others it is a second implementation of
    `rules.py`, tied to it by a differential test (~155k queries), not by construction.
    Coverage is gated: every registered kind and activation is modelled or listed as not yet modelled (`feature_reduce`,
    `unfold`, `zero`).
@@ -432,7 +432,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
-   2. **One source for the rules** (first fragment done 2026-10-23: 22 of 40 kinds; `done.md`). Open:
+   2. **One source for the rules** (first fragment done 2026-10-23: 23 of 41 kinds; `done.md`). Open:
       - port the other kinds: concat (`concat_total`), dropout (noise channels), the depth stack / read / push
         (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
         shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
@@ -726,9 +726,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
        recognition; runtime-derived selectors (SD3's cropped position table); Whisper's Conv1d and train-mode
        LayerDrop; runtime padding masks (gathered per key: need a visible-count law and a runtime keymask mode).
-       Learned score biases (T5) trace as an indexed `bias`; open: their row-exposure law over a growing position axis
-       (rejects; T5's far buckets collect Θ(T) to Θ(T²) pairs), their first-step constants, TP limit and Lipschitz
-       bound, and eager attention's additive lowest-value masks (T5 eager's decoder rejects at its softmax).
+       Learned score biases (T5) trace as `score_bias`; its per-row pair counts are constants valid only at the traced
+       length (T5's far buckets collect Θ(T) to Θ(T²) pairs: a growing position axis rejects until that row-exposure
+       law is stated). Open: its first-step constants, TP limit and Lipschitz bound; eager attention's additive
+       lowest-value masks (T5 eager's decoder rejects at its softmax); a key restriction through a gain (a parameter of
+       either sign) or a negative scale is not carried to the softmax's keys (`Primitive.keeps_key_mask`).
        `gelu_tanh` has no Lean claim of its own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do
        not name it. GroupNorm (a grouped
        `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit, unit-scaling constants or

@@ -38,6 +38,9 @@ class Add(Primitive):
         backward=(claim("ADD_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)))
     claims = rule_set.claims()
 
+    def keeps_key_mask(self, op):
+        return True                         # -inf + y = -inf for a finite y
+
     def carried(self, op):
         return op.inputs
 

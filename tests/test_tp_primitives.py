@@ -971,7 +971,9 @@ VALUE_CHECKED = {
     "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
 }
 # primitives with no limit, with the reason (empty: every registered primitive has one)
-NO_LIMIT: dict[str, str] = {}
+NO_LIMIT: dict[str, str] = {
+    "score_bias": "a table read at a fixed (query, key) index table has no tape rule: its rows repeat unequally over "
+                  "the pairs, which the tape's per-axis series do not carry"}
 
 
 def test_every_primitive_has_a_limit_or_a_justified_exclusion():

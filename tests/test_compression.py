@@ -262,6 +262,45 @@ def test_visible_keys_reach_the_contraction_softmax_and_attend():
     assert probs.producer.attrs["keys"] == T and g.attend(probs, x, "a").producer.attrs["keys"] == T
 
 
+def _shifted_window(shift):
+    """The softmax's keys behind a window key mask (4 keys) followed by ``shift``, with the sequence growing."""
+    g = Graph(seq=T)
+    d, hd, heads = g.dim("d", width=1), g.dim("hd"), g.dim("heads")
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+    scores = g.contract(g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k"), over=hd, name="scores")
+    masked = g.keymask(scores, "masked", "window", count=4)
+    other = g.contract(g.linear(h, (heads, hd), "W_c"), g.linear(h, (heads, hd), "W_e"), over=hd, name="other")
+    shifted = {"bias": lambda: g.bias(masked, "b"), "offset": lambda: g.offset(masked, "o", value=1.0),
+               "scale": lambda: g.scale(masked, Mono(), "s"), "free_scale": lambda: g.scale(masked, None, "s"),
+               "add": lambda: g.add(masked, other, "a"), "add_masked": lambda: g.add(masked, masked, "a"),
+               "score_bias": lambda: g.score_bias(masked, "sb", g.dim("rows", base_size=2),
+                                                  [[1 if key < query else 0 for key in range(8)] for query in range(8)],
+                                                  (heads,))}[shift]()
+    return g.softmax(shifted, "probs", mask="none").producer.attrs["keys"]
+
+
+@pytest.mark.parametrize("shift", ["bias", "offset", "scale", "free_scale", "add", "score_bias"])
+def test_a_finite_shift_or_positive_scaling_keeps_the_key_restriction(shift):
+    assert _shifted_window(shift) == Mono()                # the window's 4 keys, not the growing sequence
+
+
+def test_two_key_restrictions_added_are_not_combined():
+    with pytest.raises(ValueError, match="two key restrictions combined are not derived"):
+        _shifted_window("add_masked")
+
+
+def test_only_a_positive_scaling_keeps_the_key_restriction():
+    g, ops = _keymask_graph("window")
+    negated = g.scale(ops["masked"].output, Mono(), "negated")
+    negated.producer.attrs["base_factor"] = -1.0           # -inf becomes +inf: no restriction is claimed
+    assert not of(negated.producer).keeps_key_mask(negated.producer)
+    halved = g.scale(ops["masked"].output, Mono(), "halved")
+    halved.producer.attrs["table_value"] = [[0.5, 2.0]]
+    assert of(halved.producer).keeps_key_mask(halved.producer)
+    halved.producer.attrs["table_value"] = [[0.5, 0.0]]
+    assert not of(halved.producer).keeps_key_mask(halved.producer)
+
+
 def test_a_restricted_softmax_takes_no_mask_of_its_own():
     g, ops = _keymask_graph("window")
     with pytest.raises(ValueError, match="mask='none'"):

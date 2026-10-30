@@ -279,6 +279,19 @@ def test_runtime_extent_selector_of_a_fixed_table_rejects():
         trace(Cropped, TOKENS, (8, 16), {"x": "BTF"})
 
 
+@pytest.mark.parametrize("factory", ["zeros", "ones"])
+def test_a_factory_sized_by_runtime_extents_is_a_fixed_table(factory):
+    """An all-zero additive mask and an all-true boolean one, both sized by the input's positions."""
+    def attend(self, y):
+        size = (1, 1, y.shape[1], y.shape[1])
+        mask = torch.zeros(size) if factory == "zeros" else torch.ones(size, dtype=torch.bool)
+        return F.scaled_dot_product_attention(y, y, y, attn_mask=mask)
+
+    traced = trace(lambda width: _Block(width, attend), TOKENS, (8, 16), {"x": "BTF"})
+    (softmax,) = [op for op in traced.graph.ops if op.kind == "softmax"]
+    assert softmax.attrs["mask"] == "none"
+
+
 def test_embedding_at_a_fixed_index_table_rejects_outside_a_score_bias():
     """A table looked up at relative-position buckets, averaged over keys and added to the tokens: not a score bias."""
     class Relative(_Block):

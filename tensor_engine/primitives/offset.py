@@ -46,6 +46,9 @@ class Offset(Primitive):
     def keeps_entries(self, op):
         return True
 
+    def keeps_key_mask(self, op):
+        return True                         # -inf + c = -inf for a finite c (the frontend refuses non-finite tables)
+
     def exact_quantities(self, op):
         return ("grad", "delta")        # x + c: the same change and gradient, not the same value
 

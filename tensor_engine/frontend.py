@@ -2299,7 +2299,8 @@ class _Builder:
         if any(v.kind == "gathered" for v in values):
             if all(v.kind in ("gathered", "const") for v in values):
                 return self.gathered_view(n1, operand_nodes)
-            attended = [self.val(node) for node in n1.args[:3]]           # SDPA reads it as its mask only
+            attended = [self.val(n1.kwargs.get(key, n1.args[k] if len(n1.args) > k else None))
+                        for k, key in enumerate(("query", "key", "value"))]          # SDPA reads it as its mask only
             if not (target in ("add", "iadd") or target == "scaled_dot_product_attention" and not any(
                     isinstance(v, Value) and v.kind == "gathered" for v in attended)):
                 raise FrontendError(f"{n1.name}: {GATHERED_USE}")
@@ -3716,12 +3717,13 @@ class _Builder:
 
     def gathered_entries(self, n, gathered: Value) -> list[tuple[torch.Tensor, torch.Tensor]]:
         """Per build, the flat parameter entry each entry of a gathered tensor copies (-1: a fixed fill) and the fill
-        values. Probes 1..N, -2 (1..N) and (1..N)^2 of the parameter: a copied entry maps each to its own entry, a
-        fixed one to one value; a value map or sum of entries does neither."""
+        values. Probes p, -2 p and p^2 of the parameter, p a random permutation of 1..N (exact in float64): a copied
+        entry maps each to its own entry, a fixed one to one value; a value map or sum of entries does neither."""
         entries = []
         for read, parameters in zip(gathered.reads, self.params):
             shape = parameters[gathered.param].shape
-            ids = torch.arange(1, math.prod(shape) + 1, dtype=torch.float64).reshape(shape)
+            order = torch.randperm(math.prod(shape), generator=torch.Generator().manual_seed(0))
+            ids = (order + 1).to(torch.float64).reshape(shape)
             first, second, third = (read(probe) for probe in (ids, -2 * ids, ids * ids))
             if not all(isinstance(t, torch.Tensor) and t.is_floating_point() and t.shape == first.shape
                        for t in (first, second, third)):
@@ -3731,12 +3733,13 @@ class _Builder:
             fixed = (first == second) & (second == third)
             if not torch.all(copied | fixed):
                 raise FrontendError(f"{n.name}: {GATHERED_MAP}")
-            entries.append((torch.where(copied, first - 1, -1).long(), first[~copied]))
+            position = torch.argsort(order)                  # the flat entry holding each probe value
+            entries.append((torch.where(copied, position[(first.clamp(min=1) - 1).long()], -1), first[~copied]))
         return entries
 
     def score_bias(self, n, gathered: Value, axes: list[Axis], shapes: list[tuple]):
         """A gathered table added to attention scores (torch ``axes``, ``shapes`` per build): a learned score bias
-        (`Graph.bias` with an index table) when every entry (b, ..., q, k) copies the table row of its (query, key)
+        (`Graph.score_bias`) when every entry (b, ..., q, k) copies the table row of its (query, key)
         pair alone at its own coordinates of the table's trailing feature axes. Returns the function adding it to
         the scores and, per build, the (query, key) entries that read it and the fixed fills of the others."""
         positions = [k for k, axis in enumerate(axes) if axis.role == "pos"]
@@ -3776,9 +3779,11 @@ class _Builder:
             layouts.append((tuple(matched), len(rows), math.prod(rows), table))
             visible.append(table >= 0)
             fills.append(fill)
-            counts.append(math.prod(size for size, axis in zip(shape, axes) if axis.role == "batch")
-                          * int(visible[-1].sum()))              # batch x the (query, key) pairs reading it
-        if any(layout[:3] != layouts[0][:3] or not torch.equal(layout[3], layouts[0][3]) for layout in layouts[1:]):
+            # the batch reading every row (its (query, key) pairs are constants: the index table is fixed)
+            counts.append(math.prod(size for size, axis in zip(shape, axes) if axis.role == "batch"))
+        if any(layout[2] != layouts[0][2] for layout in layouts[1:]):
+            raise FrontendError(f"{n.name}: the rows of a gathered score bias must be a fixed count, not scale")
+        if any(layout[:2] != layouts[0][:2] or not torch.equal(layout[3], layouts[0][3]) for layout in layouts[1:]):
             raise FrontendError(f"{n.name}: the index table of a gathered score bias differs between builds; a table "
                                 "over a growing position axis needs its row-exposure law")
         matched, row_axes, _, table = layouts[0]
@@ -3792,8 +3797,8 @@ class _Builder:
                 return scores                            # identically zero: adds nothing
             if row_axes != 1:
                 self.traced.parameter_layouts[gathered.param] = "broadcast"     # rows flattened into one
-            output = self.g.bias(scores, name, dims, zero_init=self.is_zero(gathered.param),
-                                 param_name=gathered.param, table=rows, index=table.tolist())
+            output = self.g.score_bias(scores, name, rows, table.tolist(), dims,
+                                       zero_init=self.is_zero(gathered.param), param_name=gathered.param)
             output.producer.attrs["uses"] = output.producer.attrs.get("uses", ONE) + uses
             return output
         return add, visible, fills

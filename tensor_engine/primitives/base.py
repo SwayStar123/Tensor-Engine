@@ -394,12 +394,24 @@ class Primitive:
         ``init_independent_of`` then leaves it free)."""
         return False
 
+    def keeps_key_mask(self, op: Op) -> bool:
+        """Whether every -inf entry of each input stays -inf in the output and every finite entry finite (adding finite
+        values, multiplying by positive constants), so a key restriction upstream (`visible_keys`) passes through."""
+        return False
+
     def visible_keys(self, op: Op):
         """How the number of keys each query sees grows (a `Mono`), for an op whose output is a pairwise (query, key)
         tensor restricted to fewer keys than its key positions (a key mask, a softmax over them, their concatenation
         along keys); None: the op says nothing about it. A softmax built on such a tensor and an attend reading its
-        probabilities take it as their ``keys`` when not given (`Graph.softmax`, `Graph.attend`)."""
-        return None
+        probabilities take it as their ``keys`` when not given (`Graph.softmax`, `Graph.attend`). By default an op that
+        keeps its inputs' masks (`keeps_key_mask`) shows the restriction of the one restricted input."""
+        if not self.keeps_key_mask(op):
+            return None
+        restricted = [keys for keys in map(visible_keys, op.inputs) if keys is not None]
+        if len(restricted) > 1:
+            raise ValueError(f"{op.kind} {op.output.name}: the keys left visible by two key restrictions combined are "
+                             "not derived")
+        return restricted[0] if restricted else None
 
     def own_through(self, op: Op, ins: list, fwd: dict, scales: dict, ctx) -> Any:
         """Scale of an own (source-row) component through the op (`solve._own_component_issues`), given the inputs'
