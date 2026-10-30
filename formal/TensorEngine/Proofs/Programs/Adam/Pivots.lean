@@ -86,6 +86,15 @@ abbrev pRow (u : ℕ) (ξ : Fin u → ℝ) : ℕ → ℝ :=
 /-- The stored limit moments at stage u, by index. -/
 abbrev pMom (u : ℕ) : ℕ → ℝ := eg fun b : Fin u => GenX.pg (pTh c T Fs Gs u) 4 b b
 
+/-- The limit output f*_t, as the transposed use bI t reads it. -/
+abbrev fLim (t : ℕ) : ℝ := pMom c T Fs Gs (bI t) (oI t)
+
+/-- The output event of an ideal row is the moment f_t it reads. -/
+lemma idealZ_oI (u m : ℕ → ℝ) (t : ℕ) : idealZ c Fs Gs u m (3 * t + 1) = m (oI t) := by
+  rw [idealZ_eq]
+  unfold evIdeal
+  rw [if_neg (by omega), if_pos (by omega), show (3 * t + 1) / 3 = t by omega]
+
 lemma piv_inp (u : ℕ) (ξ : Fin u → ℝ) :
     GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs u) u u
         (GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) ξ)
@@ -123,9 +132,9 @@ section First
 variable {c : Cfg} (hc : Reg c) {T : ℕ} {Fs Gs : OuterFns} (hF : OuterPL Fs) (hG : OuterPL Gs)
 include hc hF hG
 
-/-- **The pivot of the first transposed use of W is nonzero** (ℓ' and act' never 0): its limit input
+/-- **The pivot of the first transposed use of W is nonzero** (act' never 0, ℓ'(f*_0) ≠ 0): its limit input
     δh2_0 = ℓ'(f*_0) v_0 act'(h2_0) with v_0 = ξ_1 is not a.e. 0. -/
-theorem pivot_bI_zero (hdact : ∀ x, c.dact x ≠ 0) (hdl : ∀ f, c.dl f ≠ 0) (hT : 0 < T) :
+theorem pivot_bI_zero (hdact : ∀ x, c.dact x ≠ 0) (hdl : c.dl (fLim c T Fs Gs 0) ≠ 0) (hT : 0 < T) :
     cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (bI 0)
       (GenX.thetaStarG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) (bI 0))) (bI 0) (bI 0)
       ≠ 0 := by
@@ -140,7 +149,10 @@ theorem pivot_bI_zero (hdact : ∀ x, c.dact x ≠ 0) (hdl : ∀ f, c.dl f ≠ 0
   unfold dd vv
   simp only [Finset.univ_eq_empty, Finset.sum_empty, mul_zero, sub_zero]
   rw [piv_row_first c T Fs Gs (k := 1) (by norm_num) (by unfold bI; omega)]
-  exact mul_ne_zero (mul_ne_zero (hdl _) one_ne_zero) (hdact _)
+  have h0 := idealZ_oI c Fs Gs (pRow c T Fs Gs (bI 0) fun _ => 1) (pMom c T Fs Gs (bI 0)) 0
+  rw [show 3 * 0 + 1 = 0 + 1 from rfl] at h0
+  rw [h0]
+  exact mul_ne_zero (mul_ne_zero hdl one_ne_zero) (hdact _)
 
 end First
 
@@ -256,8 +268,8 @@ lemma piv_row_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
   exact zG_update_self _ _ _ _ _ ξ j x
 
 variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs) (hη : c.η ≠ 0) (hinj : Function.Injective c.act)
-  (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ f, c.dl f ≠ 0)
-  (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1)
+  (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2)
+  (hdl : ∀ t < T, c.dl (fLim c T Fs Gs t) ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1)
 include hc hF hG hη hinj hdact hdact2 hdl hβ0 hβ1
 
 /-- **Every needed pivot is nonzero**: the forward use of W at step t and its transposed use (t < T). -/
@@ -414,7 +426,10 @@ theorem piv_all : ∀ t < T, pPiv c T Fs Gs (fI t) ∧ pPiv c T Fs Gs (bI t) := 
     ring
   rw [hval]
   intro h
-  exact hya (mul_left_cancel₀ (mul_ne_zero (hdl _) hv0) h)
+  have hl : c.dl (idealZ c Fs Gs r0 mo (3 * t + 1)) ≠ 0 := by
+    rw [idealZ_oI]
+    exact hdl t htT
+  exact hya (mul_left_cancel₀ (mul_ne_zero hl hv0) h)
 
 /-- **The pivots of the transposed uses of W**, every t < T. -/
 theorem pivot_bI (t : ℕ) (ht : t < T) : pPiv c T Fs Gs (bI t) :=
@@ -422,8 +437,9 @@ theorem pivot_bI (t : ℕ) (ht : t < T) : pPiv c T Fs Gs (bI t) :=
 
 end Piv
 
-/-- **The pivots of the transposed uses of W for the consistent pair (Fstar, Gstar)** are nonzero. Hypotheses: Reg c; act injective; act' never 0 and not constant; ℓ' never 0; η ≠ 0;
-    0 ≤ β₁ < 1. -/
+/-- **The pivots of the transposed uses of W for the consistent pair (Fstar, Gstar)** are nonzero. Hypotheses: Reg c;
+    act injective; act' never 0 and not constant; ℓ' never 0; η ≠ 0; 0 ≤ β₁ < 1 (`pivot_bI` needs ℓ' ≠ 0 only at the
+    limit outputs). -/
 theorem pivot_bI_star {c : Cfg} (hc : Reg c) {T : ℕ} (hη : c.η ≠ 0) (hinj : Function.Injective c.act)
     (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ f, c.dl f ≠ 0)
     (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) :
@@ -431,6 +447,6 @@ theorem pivot_bI_star {c : Cfg} (hc : Reg c) {T : ℕ} (hη : c.η ≠ 0) (hinj 
       (bI t) (GenX.thetaStarG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T))
         (idealPsi c (Fstar c T) (Gstar c T)) (K T) (bI t))) (bI t) (bI t) ≠ 0 :=
   have hO := outerPL_star hc.regA (lipWF_fnE hc.dact).wf (fun _ => rfl) T
-  fun t ht => pivot_bI hc hO.1 hO.2 hη hinj hdact hdact2 hdl hβ0 hβ1 t ht
+  fun t ht => pivot_bI hc hO.1 hO.2 hη hinj hdact hdact2 (fun _ _ => hdl _) hβ0 hβ1 t ht
 
 end TensorEngine.Programs.AdamMlp

@@ -374,12 +374,14 @@ def test_tau_condition_is_needed_at_eps0_zero():
     """Why `muon_mlp_t_steps_limit` asks ε0 > 0 or τ*_w > 0: with the squared loss and target 0, f*_0 = 0, so the
     gradient vanishes in the limit (τ*_0 = 0). At ε0 = 0 Muon normalises it anyway: W moves by Θ(1) along the sign of
     f_0, so f_1 keeps a random sign across seeds and |f_1| does not shrink with n. At ε0 > 0 the update vanishes as
-    n → ∞, slowly (Newton-Schulz amplifies small singular values up to a^ks ≈ 485 before ε0 wins), so a large ε0 = 300
-    (at η = 0, ε0 = 30 shows no decay by width 1024) is a proxy for that slow n → ∞ limit at these
-    widths. The setting is the proved witness of
+    n → ∞, slowly (Newton-Schulz amplifies small singular values up to a^ks ≈ 485 before ε0 wins): at η = 0 even
+    ε0 = 30 decays (rms f_1 0.326 → 0.228 from width 256 to 1024), and ε0 = 300 is used for a clearer separation, a
+    proxy for the slow n → ∞ limit at these widths (measured rms f_1 at ε0 = 300: 0.0113, 0.0077, 0.0028, 0.0015 at
+    256, 1024, 2048, 4096; the 256 → 2048 ratio 0.25 is under the threshold 0.7 with margin, an n^(-1/2) decay gives
+    0.35, while 256 → 1024 gives 0.68, too tight). The setting is the proved witness of
     `muon_eps0_degenerate_no_limit`: μ = 0, act = id, η = 0 (U and v frozen), x0 = (1, 0)."""
     rms = {}
-    for width in (256, 1024):
+    for width in (256, 2048):
         gen = torch.Generator().manual_seed(2024)
         nets = [_run_muon(1, width, gen, keep=True) for _ in range(6)]
         for e in (0.0, 300.0):
@@ -389,5 +391,5 @@ def test_tau_condition_is_needed_at_eps0_zero():
             rms[width, e] = float(np.sqrt(np.mean(f1 ** 2)))
             if e == 0.0:
                 assert np.abs(f1).min() > 0.1 and f1.min() < 0 < f1.max(), (width, f1)
-    assert rms[1024, 0.0] > 0.9 * rms[256, 0.0], rms                    # does not concentrate
-    assert rms[1024, 300.0] < rms[256, 300.0] and rms[1024, 300.0] < 0.1 * rms[1024, 0.0], rms
+    assert rms[2048, 0.0] > 0.9 * rms[256, 0.0], rms                    # does not concentrate
+    assert rms[2048, 300.0] < 0.7 * rms[256, 300.0] and rms[2048, 300.0] < 0.1 * rms[2048, 0.0], rms

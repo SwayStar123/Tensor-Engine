@@ -38,7 +38,9 @@ theorem adam_init_gvars_tailui_identity_holds : adam_init_gvars_tailui_identity 
 
 theorem adam_net_avg_all_degrees_identity_holds : adam_net_avg_all_degrees_identity := by
   refine ⟨fun c T hc _D sel hsel hpiv p => Programs.StableDeg.adam_net_avg_all_degrees hc sel hsel hpiv p,
-    fun c T hc _D sel hsel hk p => Programs.StableDeg.adam_net_avg_all_degrees_no_pivot hc sel hsel hk p, ?_⟩
+    fun c T hc _D sel hsel hk p => Programs.StableDeg.adam_net_avg_all_degrees_no_pivot hc sel hsel hk p,
+    fun c T hc hη hinj hd hd2 hdl hb0 hb1 _D sel hsel p =>
+      Programs.StableDeg.adam_net_avg_all_degrees_class hc hη hinj hd hd2 hdl hb0 hb1 sel hsel p, ?_⟩
   intro η β₁ β₂ e0 T hb2 hb2' he hη hb0 hb1 c _D sel hsel p
   exact Programs.StableDeg.adam_tanh_all_degrees η β₁ β₂ e0 T hb2 hb2' he hη hb0 hb1 sel hsel p
 

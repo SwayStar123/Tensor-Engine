@@ -50,10 +50,9 @@ theorem adam_batch_cancel_pivot_zero_identity_holds : adam_batch_cancel_pivot_ze
     Programs.AdamBatch.bI0_pivot_zero hc (hc.outerPL_star T).1
       (hc.outerPL_star T).2 hb h0
   refine ⟨fun c T hc b hb => ⟨?_, fun h0 => not_not.1 (neg c T hc b hb h0)⟩, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [← Programs.AdamBatch.fLim_eq hc (hc.outerPL_star T).1
-      (hc.outerPL_star T).2 (Nat.zero_le T) hb]
-    exact Programs.AdamBatch.mom_out0 hc (hc.outerPL_star T).1
-      (hc.outerPL_star T).2 hb (by simp [Programs.AdamBatch.oI, Programs.AdamBatch.bI])
+  · exact (Programs.AdamBatch.fLim_eq hc (hc.outerPL_star T).1 (hc.outerPL_star T).2 (Nat.zero_le T) hb).symm.trans
+      (Programs.AdamBatch.mom_out0 hc (hc.outerPL_star T).1
+        (hc.outerPL_star T).2 hb (by simp [Programs.AdamBatch.oI, Programs.AdamBatch.bI]))
   · intro d B B' hB hB' σ s ys xs η β₁ β₂ e0 hmap hsgn hb2 hb2' he
     have hreg := Programs.AdamBatch.reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hb2 hb2' he
     exact ⟨Programs.AdamBatch.dedup_tanh_agg hB hB' σ s ys xs η β₁ β₂ e0 hmap hsgn, hreg, fun u hu hcan T =>
@@ -124,18 +123,19 @@ theorem adam_batch_relu_limit_identity_holds : adam_batch_relu_limit_identity :=
 
 theorem adam_batch_relu_null_top_identity_holds : adam_batch_relu_null_top_identity := by
   intro d c T hact hdact hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε hx hdisj
-  exact Programs.AdamBatch.adam_batch_relu_nullTop ⟨hact, hdact, hdl, hne, hη, hβ0, hβ1, hβ₂, hβ₂', hε, hx, hdisj⟩
+  exact Programs.AdamBatch.adam_batch_relu_nullTop ⟨hact, hdact, hdl, hη, hβ0, hβ1, hβ₂, hβ₂', hε, hx, hdisj⟩ hne
 
 theorem adam_batch_relu_limit_disjoint_identity_holds : adam_batch_relu_limit_disjoint_identity := by
   intro d c T hact hdact hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε hx hdisj
-  obtain ⟨h1, h2⟩ := Programs.AdamBatch.adam_batch_relu_limit_disjoint (T := T)
-    ⟨hact, hdact, hdl, hne, hη, hβ0, hβ1, hβ₂, hβ₂', hε, hx, hdisj⟩
+  obtain ⟨h1, h2⟩ := Programs.AdamBatch.adam_batch_relu_limit_disjoint
+    ⟨hact, hdact, hdl, hη, hβ0, hβ1, hβ₂, hβ₂', hε, hx, hdisj⟩ hne
   exact ⟨fun t ht b hb ε hε => h1 t ht b hb ε hε, fun sel hsel hselB f L hf ε hε => h2 sel hsel hselB f L hf ε hε⟩
 
 theorem adam_batch_relu_witness_identity_holds : adam_batch_relu_witness_identity := by
   have R := Programs.AdamBatch.reluDisj_reluBatchCfg
-  refine ⟨Programs.AdamBatch.reluBatchCfg, rfl, fun b hb j => ?_, R.act, R.dact, R.dl, R.ne, R.η, R.β₁0, R.β₁lt,
-    R.β₂pos, R.β₂lt, R.εpos, R.x, R.disj⟩
+  refine ⟨Programs.AdamBatch.reluBatchCfg, rfl, fun b hb j => ?_, R.act, R.dact, R.dl,
+    fun _ _ _ b _ => Programs.AdamBatch.reluBatchCfg_dl_ne b _, R.η, R.β₁0, R.β₁lt, R.β₂pos, R.β₂lt, R.εpos, R.x,
+    R.disj⟩
   simp only [Programs.AdamBatch.reluBatchCfg]
   split_ifs <;> simp
 

@@ -102,7 +102,7 @@ include hc hb he hde hk
 lemma mStar_mu {t : ℕ} (ht : t ≤ T) :
     mStar c T (Fstar c T) (Gstar c T) (muI t)
       = ∫ ξ, aa c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t ^ 2 ∂(stdPi (K T)) := by
-  rw [mStar_psi (pwHyp hc hb he hde hk) (muI_lt_K ht)]
+  rw [mStar_psi (pwHyp hc hb he hde hk).pair (muI_lt_K ht)]
   simp_rw [psiRow_muI]
 
 /-- The executed program's output event f_t (t ≤ T) converges in probability to E[v*_t act(h2*_t)]. -/

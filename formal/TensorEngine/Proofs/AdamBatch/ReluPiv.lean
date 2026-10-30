@@ -197,14 +197,13 @@ end Pos
 
 /-! ### The hypotheses and the layout of the classes -/
 
-/-- The hypotheses of the relu no-atom discharge: relu, act' = heav, ℓ'_b Lipschitz and never 0, η ≠ 0, 0 ≤ β₁ < 1,
-    0 < β₂ < 1, ε > 0, every input nonzero, disjoint supports. The disjointness is a proof device of unknown
+/-- The hypotheses of the relu no-atom discharge: relu, act' = heav, ℓ'_b Lipschitz, η ≠ 0, 0 ≤ β₁ < 1,
+    0 < β₂ < 1, ε > 0, every input nonzero, disjoint supports (ℓ'_b ≠ 0 at the limit outputs is a separate hypothesis). The disjointness is a proof device of unknown
     necessity; with the inputs nonzero it forces B ≤ d. -/
 structure ReluDisj (c : Cfg d) : Prop where
   act : c.act = Ops.relu
   dact : c.dact = heav
   dl : ∀ b < c.B, Lip (c.dl b)
-  ne : ∀ b < c.B, ∀ f, c.dl b f ≠ 0
   η : c.η ≠ 0
   β₁0 : 0 ≤ c.β₁
   β₁lt : c.β₁ < 1
@@ -252,9 +251,9 @@ lemma inp_bI' {t b u : ℕ} (hb : b < c.B) (hu : u = bI c.B d t b) (ξ : Fin u �
 /-! ### The transposed use of a slot -/
 
 /-- **The transposed use of slot (t, b) has a nonzero pivot** when the forward use of the slot and every earlier
-    transposed use have (ℓ'_b never 0). -/
+    transposed use have, and ℓ'_b(f*_(t,b)) ≠ 0. -/
 theorem relu_piv_bwd (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) {t b : ℕ} (htT : t ≤ T) (hb : b < c.B)
-    (hF : pPiv c T Fs Gs (fI c.B d t b))
+    (hne : c.dl b (fLim c T Fs Gs t b) ≠ 0) (hF : pPiv c T Fs Gs (fI c.B d t b))
     (hprevT : ∀ t' ≤ T, ∀ b' < c.B, t' * c.B + b' < t * c.B + b → pPiv c T Fs Gs (bI c.B d t' b')) :
     pPiv c T Fs Gs (bI c.B d t b) := by
   have hBK : bI c.B d t b < K c.B d T := bI_lt_K htT hb
@@ -358,7 +357,9 @@ theorem relu_piv_bwd (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) {t 
         inp_bI' hb hu (Function.update ξ j x), hdd x]
       exact Iff.rfl
     rw [e]
-    have hdl0 : c.dl b (idealZ c Fs Gs r0 mo (eO c.B t b)) ≠ 0 := R.ne b hb _
+    have hdl0 : c.dl b (idealZ c Fs Gs r0 mo (eO c.B t b)) ≠ 0 := by
+      rw [idealZ_eO _ _ hb]
+      exact hne
     exact vol_heav_ne (mul_ne_zero hdl0 hv0) hL
 
 /-! ### The forward use of a slot -/
@@ -622,9 +623,10 @@ theorem relu_piv_fwd (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) {t 
       rw [e]
       exact vol_ne_of_cont hc2 hne' _
 
-/-- **Every pivot of W used in a slot is nonzero** (forward and transposed use of every slot t ≤ T, b < B). -/
-theorem relu_piv_all (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) :
-    ∀ t ≤ T, ∀ b < c.B, pPiv c T Fs Gs (fI c.B d t b) ∧ pPiv c T Fs Gs (bI c.B d t b) := by
+/-- **Every pivot of W used in a slot is nonzero** (forward and transposed use of every slot t ≤ T, b < B), when
+    ℓ'_b(f*_(t,b)) ≠ 0. -/
+theorem relu_piv_all (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs)
+    (hne : ∀ t ≤ T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠ 0) : ∀ t ≤ T, ∀ b < c.B, pPiv c T Fs Gs (fI c.B d t b) ∧ pPiv c T Fs Gs (bI c.B d t b) := by
   have key : ∀ p t b, t * c.B + b = p → t ≤ T → b < c.B →
       pPiv c T Fs Gs (fI c.B d t b) ∧ pPiv c T Fs Gs (bI c.B d t b) := by
     intro p
@@ -639,7 +641,7 @@ theorem relu_piv_all (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) :
           have := c.Bpos
           omega) t0 b rfl
           (by omega) hb).2
-    exact ⟨hF, relu_piv_bwd R H htT hb hF fun t' ht' b' hb' hlt => (ih _ (hp ▸ hlt) t' b' rfl ht' hb').2⟩
+    exact ⟨hF, relu_piv_bwd R H htT hb (hne t htT b hb) hF fun t' ht' b' hb' hlt => (ih _ (hp ▸ hlt) t' b' rfl ht' hb').2⟩
   exact fun t htT b hb => key _ t b rfl htT hb
 
 end Relu

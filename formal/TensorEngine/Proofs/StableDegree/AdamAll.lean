@@ -9,9 +9,11 @@
    Gram-Schmidt directions of the earlier TRANSPOSED uses bI s, s < t (`gvar_mom_bdd`), whose moments are bounded when
    the inverse empirical pivots are (`gsDir_mom_bdd`). The executed pivots converge to the limit pivots
    (`empGram_cvp`, `cholRec_cvp`), so a nonzero limit pivot gives a bounded inverse (`inv_pivot_bI_bdd`).
-   The nonzero-pivot hypothesis is a proof device, not known to be necessary; it holds for an injective act with
-   act' ≠ 0 (tanh, `adam_tanh_all_degrees`), not for relu, SiLU, GELU. The pivot-free statement is open: its missing
-   lemma is `adam_fwd_gvar_mom` (moments of g^(fI t) without bounded inverse pivots). -/
+   The nonzero-pivot hypothesis is a proof device, not known to be necessary. `Reg` bounds act, so relu, SiLU and
+   GELU are outside regardless; the pivots are nonzero for an injective act with act' ≠ 0 and nonconstant, ℓ' ≠ 0
+   (`adam_net_avg_all_degrees_class`; tanh, `adam_tanh_all_degrees`). The pivot-free statement is open only for bounded
+   acts that are non-injective or whose act' has zeros; its missing lemma is `adam_fwd_gvar_mom` (moments of g^(fI t)
+   without bounded inverse pivots). -/
 import TensorEngine.Proofs.Programs.Adam.Meas
 import TensorEngine.Proofs.Programs.Adam.TanhAdam
 import TensorEngine.Proofs.StableDegree.Adam
@@ -385,6 +387,17 @@ theorem adam_net_avg_all_degrees_no_pivot (hc : Reg c) {D : ℕ} (sel : Fin D �
       (fun ξ d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) :=
   adam_net_avg_all_degrees hc sel hsel (fun d h2 s hs => absurd hs (by rw [hk d h2]; exact Nat.not_lt_zero s)) p
+
+/-- **The executed Adam network, every degree, for a class of activations**: `Reg c`, η ≠ 0, act injective, act' never
+    0 and not constant, ℓ' never 0, 0 ≤ β₁ < 1 (`pivot_bI_star`: all transposed limit pivots are nonzero). -/
+theorem adam_net_avg_all_degrees_class (hc : Reg c) (hη : c.η ≠ 0) (hinj : Function.Injective c.act)
+    (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ f, c.dl f ≠ 0)
+    (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T) (p : ℕ) :
+    ConvDeg p (fun _ Ws i d => netQ c T Ws (sel d).1 (sel d).2 i)
+      (fun ξ d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
+        (zStar c T (Fstar c T) (Gstar c T) ξ)) :=
+  adam_net_avg_all_degrees hc sel hsel
+    (fun d _ s hs => pivot_bI_star hc hη hinj hdact hdact2 hdl hβ0 hβ1 s (lt_of_lt_of_le hs (hsel d))) p
 
 /-- **tanh with the logistic loss, every selection and degree** (η ≠ 0, 0 ≤ β₁ < 1: the pivots are nonzero). -/
 theorem adam_tanh_all_degrees (η β₁ β₂ e0 : ℝ) (T : ℕ) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (he : 0 < e0) (hη : η ≠ 0)

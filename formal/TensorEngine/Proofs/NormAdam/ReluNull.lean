@@ -323,8 +323,9 @@ theorem null_gm (hγ : c.γ ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) (
           (hempty 0 (Or.inr rfl)) fun r hr => ?_
         exact measure_mono_null (fun ξ hξ => hξ) (null_Fg H0 hηG hβ0 hβ1 hr hsT (hpiv r (hr.trans_lt hsT)))
 
-/-- **No atom at 0 for the limit h1*_s** (s ≤ T; η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, nonzero pivots of the transposed uses). -/
-theorem null_h1 (hη : c.η ≠ 0) (hγ : c.γ ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1)
+/-- **No atom at 0 for the limit h1*_s** (s ≤ T; γ ≠ 0, 0 ≤ β₁ < 1, nonzero pivots of the transposed uses; for η = 0
+    h1* ≡ ξ_0). -/
+theorem null_h1 (hγ : c.γ ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1)
     (hpiv : ∀ t < T, Piv c T Fs Gs (bI t)) : ∀ s ≤ T, stdPi (K T) {ξ | kap c T Fs Gs s ξ = 0} = 0 := by
   have h0u : 0 < K T := by
     unfold K
@@ -341,11 +342,20 @@ theorem null_h1 (hη : c.η ≠ 0) (hγ : c.γ ≠ 0) (hβ0 : 0 ≤ c.β₁) (h�
   | succ s =>
       intro hs
       have hsT : s < T := hs
+      by_cases hη0 : c.η = 0
+      · have hconst : ∀ r ξ, kap c T Fs Gs r ξ = kap c T Fs Gs 0 ξ := fun r ξ => by
+          induction r with
+          | zero => rfl
+          | succ r ih => rw [kap_rec H0, hη0, zero_mul, sub_zero, ih]
+        have e : {ξ : Fin (K T) → ℝ | kap c T Fs Gs (s + 1) ξ = 0} = {ξ | kap c T Fs Gs 0 ξ = 0} :=
+          Set.ext fun ξ => by simp only [Set.mem_ofPred_eq, hconst]
+        rw [e]
+        exact hnull0
       refine null_of_traj (A := AdamMlp.adS c.adam) (η := c.η) (y := fun r => kap c T Fs Gs r) (h := fun r => kap c T Fs Gs r)
         (d := fun r => dkA c T Fs Gs r) (fun t => adS_zero_hist c.adam t) (kap_rec H0)
         hnull0 fun r hr => ?_
       refine measure_mono_null (fun ξ hξ => ?_) (measure_union_null
-        (null_gm H0 hγ hβ0 hβ1 hpiv r (hr.trans hsT.le)) (null_Fz H0 hη hβ0 hβ1 hr hsT (hpiv r (hr.trans_lt hsT))))
+        (null_gm H0 hγ hβ0 hβ1 hpiv r (hr.trans hsT.le)) (null_Fz H0 hη0 hβ0 hβ1 hr hsT (hpiv r (hr.trans_lt hsT))))
       by_cases hg : gmk c T Fs Gs r ξ = 0
       · exact Or.inl hg
       · exact Or.inr ⟨hξ.1, hg, hξ.2⟩
@@ -353,24 +363,26 @@ theorem null_h1 (hη : c.η ≠ 0) (hγ : c.γ ≠ 0) (hβ0 : 0 ≤ c.β₁) (h�
 end Row
 
 /-- **No atom for every program scale** (a Lipschitz positive norm scale: the network's program or a clipped one, every
-    hypothesis on the program p, so it applies to `clip c δ` at every δ > 0): relu NormAdam with η ≠ 0, γ ≠ 0,
-    ℓ' never 0, 0 ≤ β₁ < 1, any T and any η_G. γ ≠ 0 is necessary for `NullTop` (γ = 0 gives x1_0 ≡ 0, h2*_0 ≡ 0); what
+    hypothesis on the program p, so it applies to `clip c δ` at every δ > 0): relu NormAdam with η ≠ 0 or η_G ≠ 0,
+    γ ≠ 0, ℓ'(f*_t) ≠ 0 at the limit outputs (t < T), 0 ≤ β₁ < 1, any T. γ ≠ 0 is necessary for `NullTop` (γ = 0 gives x1_0 ≡ 0, h2*_0 ≡ 0); what
     the limit does without it is not proved here. -/
 theorem norm_adam_relu_nullTop (p : Cfg) (T : ℕ) (hp : RegA p) (hact : p.act = Ops.relu) (hdact : p.dact = heav)
-    (hne : ∀ f, p.dl f ≠ 0) (hη : p.η ≠ 0) (hγ : p.γ ≠ 0) (hβ0 : 0 ≤ p.β₁) (hβ1 : p.β₁ < 1) : NullTop p T := by
+    (hne : ∀ t < T, p.dl (outStar p T (Fstar p T) (Gstar p T) t) ≠ 0) (hη : p.η ≠ 0 ∨ p.ηG ≠ 0) (hγ : p.γ ≠ 0)
+    (hβ0 : 0 ≤ p.β₁) (hβ1 : p.β₁ < 1) : NullTop p T := by
   have hO := outerPL_star (e := .step (.var 0)) hp trivial (eval_step_var hdact) T
   have H0 : ReluHyp p (Fstar p T) (Gstar p T) := ⟨hp, hact, hdact, hO.1, hO.2⟩
-  have hall := relu_piv_all (T := T) H0 hη hγ hβ0 hβ1 hne
+  have hne' := dl_fLim H0.pair hne
+  have hall := relu_piv_all (T := T) H0 hη hγ hβ0 hβ1 hne'
   refine ⟨fun r hr => ?_, fun t ht => ?_⟩
   · have e : {ξ : Fin (K T) → ℝ | h1 p (uStar p T (Fstar p T) (Gstar p T) ξ) (zStar p T (Fstar p T) (Gstar p T) ξ) r = 0}
         = {ξ | kap p T (Fstar p T) (Gstar p T) r ξ = 0} := by
       ext ξ
       simp only [Set.mem_ofPred_eq, zStar_eq_top, uStar_eq_top, kap]
     rw [e]
-    exact null_h1 H0 hη hγ hβ0 hβ1 (fun t ht => (hall t ht).2) r hr.le
+    exact null_h1 H0 hγ hβ0 hβ1 (fun t ht => (hall t ht).2) r hr.le
   · refine null_h2 H0 ht ?_
     rcases ht.lt_or_eq with h | rfl
     · exact (hall t h).1
-    · exact relu_piv_last H0 hη hγ hβ0 hβ1 hne
+    · exact relu_piv_last H0 hη hγ hβ0 hβ1 hne'
 
 end TensorEngine.Programs.NormAdamExec

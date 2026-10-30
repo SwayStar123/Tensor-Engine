@@ -16,32 +16,36 @@ theorem adam_relu_outer_pair_identity_holds : adam_relu_outer_pair_identity :=
 
 theorem adam_relu_null_h2_identity_holds : adam_relu_null_h2_identity :=
   fun _ _ _ _ _ T hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε _ ht =>
-    Programs.AdamRelu.relu_null_h2 hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T ht
+    Programs.AdamRelu.relu_null_h2 hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε ht
 
 theorem adam_relu_t_steps_limit_identity_holds : adam_relu_t_steps_limit_identity :=
   fun _ _ _ _ _ T hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε hN1 =>
-    Programs.AdamRelu.relu_adam_limit hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T hN1
+    Programs.AdamRelu.relu_adam_limit hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε hN1
 
 theorem adam_relu_t_steps_limit_beta0_identity_holds : adam_relu_t_steps_limit_beta0_identity :=
   fun _ _ β₁ _ _ T hdl hne hη hβ hβ₂ hβ₂' hε =>
-    Programs.AdamRelu.relu_adam_limit_beta0 hdl hne hη (by simp [hβ]) (by simp [hβ]) hβ₂ hβ₂' hε T hβ
+    Programs.AdamRelu.relu_adam_limit_beta0 hdl T hne hη (by simp [hβ]) (by simp [hβ]) hβ₂ hβ₂' hε hβ
 
 theorem adam_relu_logistic_beta0_identity_holds : adam_relu_logistic_beta0_identity :=
   fun η β₂ ε T hη hβ₂ hβ₂' hε =>
     adam_relu_t_steps_limit_beta0_identity_holds Programs.GenX.dlogistic η 0 β₂ ε T
-      Programs.GenX.lip_dlogistic Programs.GenX.dlogistic_ne_zero hη rfl hβ₂ hβ₂' hε
+      Programs.GenX.lip_dlogistic (fun _ _ => Programs.GenX.dlogistic_ne_zero _) hη rfl hβ₂ hβ₂' hε
 
 theorem adam_relu_null_h1_identity_holds : adam_relu_null_h1_identity :=
   fun _ _ _ _ _ T hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε _ hr =>
-    Programs.AdamRelu.relu_null_h1_mom hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T hr
+    Programs.AdamRelu.relu_null_h1_mom hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε hr
 
 theorem adam_relu_t_steps_limit_momentum_identity_holds : adam_relu_t_steps_limit_momentum_identity :=
   fun _ _ _ _ _ T hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε =>
-    Programs.AdamRelu.relu_adam_limit_momentum hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T
+    Programs.AdamRelu.relu_adam_limit_momentum hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε
 
 theorem adam_relu_logistic_identity_holds : adam_relu_logistic_identity :=
   fun η β₁ β₂ ε T hη hβ0 hβ1 hβ₂ hβ₂' hε =>
     adam_relu_t_steps_limit_momentum_identity_holds Programs.GenX.dlogistic η β₁ β₂ ε T
-      Programs.GenX.lip_dlogistic Programs.GenX.dlogistic_ne_zero hη hβ0 hβ1 hβ₂ hβ₂' hε
+      Programs.GenX.lip_dlogistic (fun _ _ => Programs.GenX.dlogistic_ne_zero _) hη hβ0 hβ1 hβ₂ hβ₂' hε
+
+theorem adam_relu_squared_identity_holds : adam_relu_squared_identity :=
+  fun _ _ _ _ _ hy hη hβ0 hβ1 hβ₂ hβ₂' hε =>
+    Programs.AdamRelu.relu_adam_limit_squared hy hη hβ0 hβ1 hβ₂ hβ₂' hε
 
 end TensorEngine

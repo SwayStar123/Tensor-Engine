@@ -16,7 +16,7 @@ they have no exponent reading.
 """
 from __future__ import annotations
 
-from .adam_limit import PIVOT
+from .adam_limit import PIVOT, PIVOT_CLASS
 from .core import Claim, claim_exports
 
 AREA = "StableDegree"
@@ -252,8 +252,9 @@ _ADAM_SEL = """(fun n Ws i d => Programs.AdamMlp.netQ {c} T Ws (sel d).1 (sel d)
 
 
 def all_degrees_identity(conclusion: str) -> str:
-    """The three hypothesis/conclusion cases of `adam_net_avg_all_degrees` (pivot hypothesis; no h2_t at t >= 1; tanh
-    with the logistic loss) around `conclusion`, the statement about the network of configuration `c` (degree p)."""
+    """The four hypothesis/conclusion cases of `adam_net_avg_all_degrees` (pivot hypothesis; no h2_t at t >= 1; the
+    class of `adam_transposed_pivots`; tanh with the logistic loss) around `conclusion`, the statement about the
+    network of configuration `c` (degree p)."""
     return ("""
 (∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
   ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) →
@@ -261,6 +262,9 @@ def all_degrees_identity(conclusion: str) -> str:
     """ + conclusion + """) ∧
 (∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
   ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → (∀ d, (sel d).1 = 2 → (sel d).2 = 0) → ∀ p : ℕ,
+    """ + conclusion + """) ∧
+(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c → """ + PIVOT_CLASS + """
+  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ p : ℕ,
     """ + conclusion + """) ∧
 (∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
   let c := Programs.AdamMlp.Cfg.mk Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η β₁ β₂ e0
@@ -295,11 +299,14 @@ ADAM_NET_AVG_ALL_DEGREES = Claim(
                "(1) Under `Reg c`, if for every selected h2_t the limit pivots of the transposed uses bI s of W (s < t) are "
                "nonzero (the predicate of `adam_transposed_pivots`), then for every p ALL degree-p averages of the executed "
                "network converge in probability to the expectation under the limit rows. (2) The same with no pivot "
-               "hypothesis when no selected quantity is h2_t with t >= 1 (h2_0 is allowed). (3) tanh with the logistic loss "
-               "(`adam_mlp_tanh_logistic`; η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0) satisfies `Reg c` and every pivot "
-               "hypothesis, so the conclusion holds for it for every selection and every p. "
-               "The pivot hypothesis is a proof device, not known to be necessary; its only discharge here is an "
-               "injective act with act' ≠ 0, so relu, SiLU and GELU are not covered. Without it the statement for h2_t "
+               "hypothesis when no selected quantity is h2_t with t >= 1 (h2_0 is allowed). (3) The class of "
+               "`adam_transposed_pivots` (`Reg c`, η ≠ 0, act injective, act' never 0 and not constant, ℓ' never 0, "
+               "0 ≤ β₁ < 1): (1) with every pivot hypothesis discharged by `adam_transposed_pivots`, so the conclusion "
+               "holds for every selection and every p. (4) tanh with the logistic loss "
+               "(`adam_mlp_tanh_logistic`; η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0), the witness of (3). "
+               "The pivot hypothesis is a proof device, not known to be necessary. `Reg c` bounds act, so relu, SiLU and "
+               "GELU are outside regardless; (3) covers injective act with act' ≠ 0 (tanh, logistic, erf). The open part "
+               "is a bounded act that is non-injective or whose act' has zeros: there the statement for h2_t "
                "(t >= 1) is open; the missing lemma is `adam_fwd_gvar_mom`: the 2r-th empirical moment "
                "(1/n) sum_i |g^(fI t)_i|^(2r) of the forward G-var g^(fI t) = W_0 x1_t/√n is bounded in probability "
                "with no bound on the inverse empirical pivots of the transposed uses."),
