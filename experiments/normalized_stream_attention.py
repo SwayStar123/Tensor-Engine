@@ -26,7 +26,13 @@ D = torch.float64
 BASE = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 32}
 T = 4
 CORNERS = ("derived", "unit")
-KNOWN_ISSUE = "degenerate: softmax probs"   # the derived L^-1/2 score read (hdepth_one_step.md, "is real")
+# The derived corner's one issue, the L^-1/2 score read (hdepth_one_step.md, "The L^-1/2 score read ... is real").
+EXPECTED_ISSUES = {
+    "derived": ["degenerate: softmax probs reads its input scores below its own O(1) scale on the ray depth=1: the read "
+                "(trained: init scale or change) L^(-1/2) vanishes there"],
+    "unit": [],
+}
+FIXED_DEPTH = 4     # the fixed-step null holds each block's init step at this depth
 COLUMNS = ("sup", "sup_length", "suffix_median", "suffix_max", "endpoint", "attn_branch", "mlp_branch", "attn_pre",
            "mlp_pre")
 
@@ -40,9 +46,8 @@ def build(width: int, depth: int, seed: int, base_lr: float, corner: str = "deri
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
     unit = {op.param.name: Mono.of() for op in gain_ops(graph)} if corner == "unit" else {}
     derivation = derive_for(graph, ADAM, init=unit or None)
-    unexpected = [issue for issue in derivation.issues if not issue.startswith(KNOWN_ISSUE)]
-    if unexpected:
-        raise RuntimeError("; ".join(unexpected))
+    if derivation.issues != EXPECTED_ISSUES[corner]:
+        raise RuntimeError("; ".join(derivation.issues) or "the expected issue is missing")
     shape = Shape(BASE, {"width": width / BASE["d_model"], "depth": float(depth)}, {"stream": 1})
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape).to(D)
@@ -166,12 +171,26 @@ def measure(model, inputs, intervals: bool):
     return (*sup, float(np.median(suffixes)), max(suffixes), suffixes[0], *branch, *pre)
 
 
+def block_steps(width: int, depth: int) -> list[float]:
+    """Each residual's init step c = factor x step parameter (constant over channels at init; raises otherwise)."""
+    model, *_ = build(width, depth, 0, 0.0)
+    steps = []
+    for op in residuals(model):
+        step = model.factor(op) * model.used_parameter(op, 0).detach()
+        if not torch.all(step == step.flatten()[0]):
+            raise ValueError(f"{op.output.name}: init step varies over channels, a scalar null does not apply")
+        steps.append(float(step.flatten()[0]))
+    return steps
+
+
 def null_measure(width: int, depth: int, seed: int, kind: str, intervals: bool):
-    """The MLP probe's null on the 2L residual blocks: two independent L-map draws at c = L^-1/2 (``ginibre``) or 1/4
-    (``fixed_step``) on R^(T(d-1)), interleaved; (sup or NaN, max suffix, endpoint)."""
+    """The MLP probe's null on R^(T(d-1)) with the 2L residual blocks in order, each at its own residual's init step
+    c (``ginibre``), or held at its value at L = ``FIXED_DEPTH`` (``fixed_step``, the alpha = 0 positive control);
+    (sup or NaN, max suffix, endpoint)."""
     tangent = T * (width - 1) + 1
-    first, second = (null_maps(tangent, depth, 2 * seed + k, kind) for k in range(2))
-    maps = [m for pair in zip(first, second, strict=True) for m in pair]
+    steps = block_steps(width, depth if kind == "ginibre" else FIXED_DEPTH)
+    draws = [null_maps(tangent, depth, len(steps) * seed + k, kind, step=c) for k, c in enumerate(steps)]
+    maps = [m for layer in zip(*draws, strict=True) for m in layer]
     suffixes = suffix_norms(maps)
     return (interval_sup(maps)[0] if intervals else math.nan), max(suffixes), suffixes[0]
 

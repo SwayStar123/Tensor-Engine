@@ -73,3 +73,26 @@ def test_interval_sup_matches_svd():
     sup, sup_length = interval_sup(maps)
     assert abs(sup - expected) <= 1e-12 * expected
     assert sup_length == length
+
+
+def test_interval_sup_on_shipped_blocks():
+    """The exact sup over all intervals of the shipped tangent maps (n = 32, L = 2: four 124-rank maps on R^128)."""
+    model, _, states, _ = _case()
+    maps = block_tangent_jacobians(model, states)
+    assert len(maps) == 4
+    expected, length = -1.0, 0
+    for start in range(4):
+        product = torch.eye(maps[0].shape[0], dtype=maps[0].dtype)
+        for stop in range(start, 4):
+            product = maps[stop] @ product
+            norm = float(torch.linalg.matrix_norm(product, ord=2))
+            if norm > expected:
+                expected, length = norm, stop - start + 1
+    sup, sup_length = interval_sup(maps)
+    assert abs(sup - expected) <= 1e-10 * expected
+    assert sup_length == length
+
+
+def test_both_corners_build_with_their_exact_issues():
+    for corner in ("derived", "unit"):
+        build(32, 2, 0, 0.01, corner)
