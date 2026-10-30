@@ -21,11 +21,13 @@ import torch
 U = {torch.float32: 2.0 ** -24, torch.float64: 2.0 ** -53, torch.bfloat16: 2.0 ** -8}   # unit roundoff (round to nearest)
 
 
-def sr_bf16(x: torch.Tensor, generator: torch.Generator) -> torch.Tensor:
-    """Stochastic rounding of fp32 to the bf16 grid: uniform random bits added below bf16's mantissa, then truncated."""
-    bits = x.float().contiguous().view(torch.int32)
-    noise = torch.randint(0, 1 << 16, bits.shape, generator=generator, dtype=torch.int32)
-    return ((bits + noise) & -65536).view(torch.float32)
+def stochastic_round(x: torch.Tensor, bits: int, generator: torch.Generator) -> torch.Tensor:
+    """fp32 to a ``bits``-bit significand grid (u = 2^-bits; bf16 at 8) by stochastic rounding: uniform random bits
+    added below the kept significand, then truncated."""
+    drop = 24 - bits
+    raw = x.float().contiguous().view(torch.int32)
+    noise = torch.randint(0, 1 << drop, raw.shape, generator=generator, dtype=torch.int32)
+    return ((raw + noise) & -(1 << drop)).view(torch.float32)
 
 
 def shuffled_matmul(x: torch.Tensor, w: torch.Tensor, generator: torch.Generator) -> torch.Tensor:
@@ -80,7 +82,7 @@ def breaking(seeds=(0, 1, 2), m=64, k=256, n=48):
         terms = x.abs() @ w.abs()           # sum_k |x_k w_k|: what a summation's rounding error scales with
         cases = {"shuffled fp32": (shuffled_matmul(x, w, g), torch.float32),
                  "shuffled fp32 -> bf16": (shuffled_matmul(x, w, g).bfloat16().float(), torch.bfloat16),
-                 "stochastic rounding bf16": (sr_bf16(y, g), torch.bfloat16)}
+                 "stochastic rounding bf16": (stochastic_round(y, 8, g), torch.bfloat16)}
         for name, (value, dtype) in cases.items():
             spread = (value - value[:1]).abs()
             print(f"breaking seed {seed} {name:24s} differ {(spread > 0).float().mean().item():.3f} "

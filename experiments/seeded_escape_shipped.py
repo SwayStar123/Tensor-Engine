@@ -28,7 +28,7 @@ from dataclasses import dataclass
 
 import torch
 
-from experiments.exact_arithmetic import shuffled_matmul
+from experiments.exact_arithmetic import shuffled_matmul, stochastic_round
 from tensor_engine import SGD, Graph, derive_for, torch_ops
 from tensor_engine.parameterize import parameterize
 from tensor_engine.primitives.feature_reduce import FeatureReduce
@@ -113,15 +113,6 @@ def saddle(width: int, seed: int, dtype=torch.float32) -> Saddle:
     mode = (math.sqrt(lrs["W_1"]) * e / e.norm(), math.sqrt(lrs["W_2"]) * u[:, 1])
     return Saddle(model, optimizer, xi.to(dtype), y.to(dtype), u[:, 1], v[:, 1], x, beta1, 0.5 * math.sqrt(seed_var),
                   tuple(m.to(dtype) for m in mode))
-
-
-def stochastic_round(x: torch.Tensor, bits: int, g: torch.Generator) -> torch.Tensor:
-    """fp32 to a ``bits``-bit significand grid (u = 2^-bits) by stochastic rounding: random low bits added, then
-    truncated (``bits`` = 8: `exact_arithmetic.sr_bf16`)."""
-    drop = 24 - bits
-    raw = x.float().contiguous().view(torch.int32)
-    noise = torch.randint(0, 1 << drop, raw.shape, generator=g, dtype=torch.int32)
-    return ((raw + noise) & -(1 << drop)).view(torch.float32)
 
 
 def _sums(terms: torch.Tensor, g: torch.Generator) -> torch.Tensor:

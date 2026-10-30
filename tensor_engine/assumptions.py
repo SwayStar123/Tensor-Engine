@@ -532,3 +532,21 @@ def _unit(value, what: str):
     if isinstance(value, Beta) and not 0 <= value.fraction <= 1:
         raise ValueError(f"{what} = {value} is outside [0, 1]")
     return value
+
+
+# Compounding rounding bias of stored low-precision states (`compounding`).
+GAUSSIAN_GRADIENT_ENTRIES = Stated("Gaussian gradient entries",
+                                   "Each gradient entry is a centred Gaussian of the stated variance, independent "
+                                   "across steps (`ratchet_drift`, `flushed_fraction`).")
+MEAN_FIELD_RATCHET = Stated("mean-field ratchet",
+                            "One entry's v follows its expected one-step rise from a grid point (`ratchet_path`); the "
+                            "spread of v across entries of one variance and its off-grid mean are not modelled.")
+GAUSSIAN_WEIGHTS = Stated("Gaussian weight entries at init scale",
+                          "Weight entries are centred Gaussians at the rule's init RMS: the updates have not moved "
+                          "them off it (`update_bias`, the update condition of `exponents`).")
+STRUCTURED_STEP = Stated("structured step",
+                         "An entry's step keeps its value (and sign) across steps, as a sign-like or normalised step "
+                         "of a steady gradient does; noise in it dithers the rounding (`rounded_mean`).")
+MEAN_FIELD_SUM = Stated("mean-field sum",
+                        "A stored sum follows its expected realised increment at the spacing of its mean "
+                        "(`accumulation_path`); its spread across entries of one increment law is not modelled.")

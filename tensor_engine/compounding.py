@@ -8,8 +8,10 @@ above x (`rise_band`), stall below a constant y (`constant_level`: biased low) a
 (`vanishes`) leaves a zero denominator. decay = gain = 1 is a plain stored add: a weight under its step or a gradient
 accumulator under micro-batches. An increment realises `rounded_mean` (structured: rounded to the spacing every step,
 so 0 below half a spacing and up to 2x below one; noise dithers it back to unbiased), so a weight's effective lr is
-biased by `update_bias` and a long sum follows `accumulation_path`. `exponents` and `onsets` carry the freeze, flush,
-eps, update-stall and accumulation-stall conditions along the engine's axes per parameter.
+biased by `update_bias` and a long sum follows `accumulation_path`. The feedback on a quadratic: GD stalls or keeps a
+period-2 oscillation within `residual_deviation` of the optimum (a loss floor, never a blow-up). `exponents` and
+`onsets` carry the freeze, flush, eps, update-stall and accumulation-stall conditions along the engine's axes per
+parameter.
 """
 from __future__ import annotations
 
@@ -22,29 +24,13 @@ from statistics import NormalDist
 import numpy as np
 from scipy import special
 
-from .assumptions import Choice, Stated
+from .assumptions import (GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, MEAN_FIELD_RATCHET, MEAN_FIELD_SUM,
+                          STRUCTURED_STEP, Choice, Stated)
 from .calculus import Optimizer
 from .exponents import Mono
 from .parameterize import Gauge, MultiplierFree, parameterize
 from .sde import B, D, TrainingScale, Undetermined
 from .solve import Derivation
-
-GAUSSIAN_GRADIENT = Stated("Gaussian gradient entries",
-                           "Each gradient entry is a centred Gaussian of the stated variance, independent across "
-                           "steps (`ratchet_drift`, `flushed_fraction`).")
-MEAN_FIELD_RATCHET = Stated("mean-field ratchet",
-                            "One entry's v follows its expected one-step rise from a grid point (`ratchet_path`); the "
-                            "spread of v across entries of one variance and its off-grid mean are not modelled.")
-GAUSSIAN_WEIGHTS = Stated("Gaussian weight entries at init scale",
-                          "Weight entries are centred Gaussians at the rule's init RMS: the updates have not moved "
-                          "them off it (`update_bias`, the update condition of `exponents`).")
-STRUCTURED_STEP = Stated("structured step",
-                         "An entry's step keeps its value (and sign) across steps, as a sign-like or normalised step "
-                         "of a steady gradient does; noise in it dithers the rounding (`rounded_mean`).")
-MEAN_FIELD_SUM = Stated("mean-field sum",
-                        "A stored sum follows its expected realised increment at the spacing of its mean "
-                        "(`accumulation_path`); its spread across entries of one increment law is not modelled.")
-
 
 def _floor_log2(x: Fraction) -> int:
     e = x.numerator.bit_length() - x.denominator.bit_length()
@@ -136,8 +122,8 @@ def constant_level(y, decay, gain, store: Grid, compute: Grid, execution: Execut
 
 def ratchet_drift(x: float, variance: float, gain: float, grid: Grid) -> float:
     """E[round(x + gain g^2) - x] for g ~ N(0, variance): the expected rise per step of a frozen two-step state on the
-    grid point x (GAUSSIAN_GRADIENT). Each grid point above x is reached when x + gain g^2 passes the midpoint below
-    it."""
+    grid point x (GAUSSIAN_GRADIENT_ENTRIES). Each grid point above x is reached when x + gain g^2 passes the
+    midpoint below it."""
     scale = gain * variance
     if scale == 0:
         return 0.0
@@ -166,40 +152,64 @@ def ratchet_path(variances: Sequence[float], decay: float, gain: float, grid: Gr
     return path
 
 
-def rounded_mean(mean: float, sd: float, spacing: float) -> float:
+def rounded_mean(mean: float, sd: float, spacing: float, settled: bool = False) -> float:
     """E[round(x + y) - x] for y ~ N(mean, sd^2) from a grid point x of a uniform grid (exact while x + y stays in x's
-    binade; ties excluded at sd = 0): the sawtooth's Fourier series with its j-th harmonic damped by
-    exp(-2 (pi j sd / spacing)^2), so sd >~ spacing / 2 leaves it unbiased."""
+    binade). With q = mean / spacing, sd = 0 gives round(q) spacings, except at a tie q = k + 1/2: k or k + 1 by x's
+    parity, so k + 1/2 on average over parities, but the step lands on an even point and a structured walk's later
+    steps (``settled``) take round-half-even(q) (0 at q = 1/2: a stall after one step). Below sd = spacing / 4 the sum
+    over grid points within 12 sd; above it the sawtooth's Fourier series, harmonic j damped by
+    exp(-2 (pi j sd / spacing)^2) (sd >~ spacing / 2 leaves it unbiased). Each has <= 11 terms there (24 sd / spacing
+    + 5 points, 1.5 spacing / sd + 2 harmonics: equal at 1/4) and drops a tail below e^-44 of a spacing."""
+    whole = round(mean / spacing)
+    frac = mean / spacing - whole    # exact: the series and the sum need only the offset from a grid point
     if sd == 0:
-        return spacing * round(mean / spacing)
-    j = np.arange(1, math.ceil(1.5 * spacing / sd) + 2)    # the dropped harmonics are damped below e^-44
-    damping = np.exp(-2 * (math.pi * j * sd / spacing) ** 2)
-    harmonics = (-1.0) ** (j + 1) * np.sin(2 * math.pi * j * mean / spacing) * damping / j
-    return mean - spacing / math.pi * float(harmonics.sum())
+        return spacing * (frac + whole if abs(frac) == 0.5 and not settled else whole)
+    s = sd / spacing
+    if s < 0.25:
+        k = np.arange(math.floor(frac - 12 * s) - 1, math.ceil(frac + 12 * s) + 2)
+        mass = special.ndtr((k + 0.5 - frac) / s) - special.ndtr((k - 0.5 - frac) / s)
+        return spacing * (whole + float(k @ mass))
+    j = np.arange(1, math.ceil(1.5 / s) + 2)
+    harmonics = (-1.0) ** (j + 1) * np.sin(2 * math.pi * j * frac) * np.exp(-2 * (math.pi * j * s) ** 2) / j
+    return spacing * (whole + frac - float(harmonics.sum()) / math.pi)
 
 
-def update_bias(step: float, weight_rms: float, grid: Grid, sd: float = 0.0) -> float:
+def update_bias(step: float, weight_rms: float, grid: Grid, sd: float = 0.0, settled: bool = False) -> float:
     """Realised over intended mean change of weight entries ~ N(0, weight_rms^2) (GAUSSIAN_WEIGHTS) under one stored
-    step N(step, sd^2): `rounded_mean` at each binade's spacing, weighted by the binade's mass. Structured (sd = 0),
-    a binade's factor is round(r) / r for r = |step| / spacing: 0 below r = 1/2 (the entry stalls), up to 2 below 1,
-    within 1 +- 1 / (2r) beyond. Entries within |step| of a binade's foot (a fraction ~ 2ur of them) cross into the
-    finer binade below; they are not modelled."""
+    step N(step, sd^2): `rounded_mean` at each binade's spacing, weighted by the binade's mass (``settled``: a later
+    step of a structured walk). Structured (sd = 0), a binade's factor is round(r) / r for r = |step| / spacing: 0
+    below r = 1/2 (the entry stalls), up to 2 below 1, within 1 +- 1 / (2r) beyond (ties: `rounded_mean`). Entries
+    within |step| of a binade's foot (a fraction ~ 2ur of them) cross into the finer binade below; they are not
+    modelled."""
     top = math.ceil(math.log2(weight_rms)) + 7
     edges = 2.0 ** np.arange(top - 60, top + 1)
     mass = -np.diff(special.erfc(edges / (weight_rms * math.sqrt(2))))
-    realised = [rounded_mean(step, sd, float(grid.spacing(edge))) for edge in edges[:-1]]
+    realised = [rounded_mean(step, sd, float(grid.spacing(edge)), settled) for edge in edges[:-1]]
     return float(mass @ realised) / step
 
 
 def accumulation_path(mean: float, sd: float, count: int, grid: Grid) -> list[float]:
-    """A stored sum of ``count`` increments N(mean, sd^2) from zero (MEAN_FIELD_SUM). Its sd -> 0 limit stops where
-    `constant_level` with decay = gain = 1 (the exact structured sum) does, to within a step: once the spacing passes
-    2 |mean|, after [1/u, 2/u) increments, without the sub-spacing offsets a crossing into a coarser binade leaves."""
+    """A stored sum of ``count`` increments N(mean, sd^2) from zero (MEAN_FIELD_SUM; settled: zero is even). Its
+    sd -> 0 limit stops where `constant_level` with decay = gain = 1 (the exact structured sum) does, to within a step:
+    once the spacing passes 2 |mean|, after [1/u, 2/u) increments, without the sub-spacing offsets a crossing into a
+    coarser binade leaves."""
     total, path = 0.0, []
     for _ in range(count):
-        total += rounded_mean(mean, sd, float(grid.spacing(total)))
+        total += rounded_mean(mean, sd, float(grid.spacing(total)), settled=True)
         path.append(total)
     return path
+
+
+def residual_deviation(margin: float) -> float:
+    """The largest deviation from a quadratic's optimum, in spacings of its binade, that stored round-to-nearest GD at
+    margin m = lr sharpness / 2 in (0, 1) does not reduce. A deviation of k spacings steps round(2mk) of them, the
+    quantised factor f = round(2mk) / (2mk) of `update_bias` with r = 2mk: it stalls (f = 0) iff 2mk < 1/2 and keeps
+    a period-2 oscillation (m f >= 1: the stability edge lr sharpness < 2 moved to < 2 / f) iff k <= 1 / (4 (1 - m)),
+    ties aside. Larger deviations contract, as f -> 1 with k: the bias never blows the run up but leaves a loss floor
+    of sharpness / 2 (bound spacing)^2, steepest toward the edge. Sharpness and margin are the caller's constants."""
+    if not 0 < margin < 1:
+        raise ValueError(f"margin {margin} outside (0, 1): GD on the quadratic is unstable in exact arithmetic")
+    return 1 / (4 * min(margin, 1 - margin))
 
 
 def flush_gradient(gain, tiny: Fraction) -> float:
@@ -214,7 +224,7 @@ def vanishes(eps, tiny: Fraction) -> bool:
 
 
 def flushed_fraction(gradient_rms: float, gain, tiny: Fraction) -> float:
-    """The fraction of entries whose first v stays zero (GAUSSIAN_GRADIENT)."""
+    """The fraction of entries whose first v stays zero (GAUSSIAN_GRADIENT_ENTRIES)."""
     return math.erf(flush_gradient(gain, tiny) / (gradient_rms * math.sqrt(2)))
 
 
@@ -277,7 +287,7 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             decay = _mono(rule.one_minus_beta2, f"{name}: 1 - beta2")
             half = decay if isinstance(decay, Undetermined) else decay / 2
             moments = (decay, _sum(gradient, half), _sum(_mono(rule.eps, f"{name}: eps"), half))
-            assumes.insert(0, GAUSSIAN_GRADIENT)
+            assumes.insert(0, GAUSSIAN_GRADIENT_ENTRIES)
         out[name] = GroupExponents(_update(name, rule, r, optimizer, gradient), -B, *moments,
                                    tuple(dict.fromkeys(assumes)))
     return out

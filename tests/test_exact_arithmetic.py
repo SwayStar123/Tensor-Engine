@@ -13,7 +13,7 @@ import torch
 
 from experiments.compounding_bias import grid
 from experiments.exact_arithmetic import (SIZES, U, derived, first_block_ratios, kernel_case, key_bias_step,
-                                          shuffled_matmul, sr_bf16)
+                                          shuffled_matmul, stochastic_round)
 from tensor_engine import ADAM, LION, SGD, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES
@@ -40,7 +40,8 @@ def test_products_with_an_exact_zero_are_exact_under_every_rounding(seed):
     for dtype in (torch.float32, torch.bfloat16):
         assert ((x.to(dtype) @ zero.to(dtype)) == 0).all()
         assert (shuffled_matmul(x.to(dtype), zero.to(dtype), g) == 0).all()
-    assert (sr_bf16(x, g) @ sr_bf16(zero, g) == 0).all() and (sr_bf16(-zero, g) == 0).all()
+    assert (stochastic_round(x, 8, g) @ stochastic_round(zero, 8, g) == 0).all()
+    assert (stochastic_round(-zero, 8, g) == 0).all()
     assert torch.isnan(torch.tensor(float("inf")) * 0)        # the one way out: a non-finite value
 
 
@@ -62,13 +63,13 @@ def test_zero_init_deadlock_is_not_seeded_by_rounding(kind, mode):
         ((y - 1) ** 2).sum().backward()
         if mode == "sr":
             for W in (W1, W2):
-                W.grad = sr_bf16(W.grad, g)
+                W.grad = stochastic_round(W.grad, 8, g)
         optimizer.step()
         optimizer.zero_grad()
         if mode == "sr":
             with torch.no_grad():
                 for W in (W1, W2):
-                    W.copy_(sr_bf16(W, g))
+                    W.copy_(stochastic_round(W, 8, g))
         assert (W1 == 0).all() and (W2 == 0).all()
 
 
@@ -163,7 +164,7 @@ def test_shuffled_reduction_and_stochastic_rounding_break_copies_at_unit_roundof
     spread = (shuffled - shuffled[:1]).abs()
     bound = 2 * k * U[torch.float32] * (x[:1].abs() @ w.T.abs())
     assert (spread > 0).float().mean() > 0.5 and (spread <= bound).all()
-    rounded = sr_bf16(y, g)
+    rounded = stochastic_round(y, 8, g)
     spread = (rounded - rounded[:1]).abs()
     assert (spread > 0).float().mean() > 0.3 and (spread <= 2 * U[torch.bfloat16] * y.abs()).all()
 
