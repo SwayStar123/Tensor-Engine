@@ -861,7 +861,7 @@ def _load_check_parameters(traced: Traced, model: nn.Module, engine,
                     value = value.reshape(-1, value.shape[-1]).t()
                 elif layout == "conv":
                     value = value.reshape(target.shape)
-                elif name in traced.transposed:
+                elif engine_name in traced.transposed:
                     if value.dim() != 2:
                         raise FrontendError(f"graph check: transposed parameter {name!r} has shape {tuple(value.shape)}")
                     value = value.t()
@@ -1041,7 +1041,7 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
             graph_gradient = graph_gradient.t().reshape_as(parameter)
         elif graph_gradient is not None and layout == "conv":
             graph_gradient = graph_gradient.reshape_as(parameter)
-        elif graph_gradient is not None and name in traced.transposed:
+        elif graph_gradient is not None and engine_name in traced.transposed:
             graph_gradient = graph_gradient.t()
         elif graph_gradient is not None and layout == "broadcast" and parameter.numel() != 1:
             graph_gradient = graph_gradient.reshape_as(parameter)
@@ -1165,7 +1165,7 @@ def _compare_check_constrained_parameters(traced: Traced, parameters, engine,
         if engine_name not in balled:
             continue
         stored = engine.params[engine.key(engine_name, _stack_layer(traced, name, members))].detach()
-        transposed = {name, engine_name} & traced.transposed and not _raw_storage(engine, engine_name)
+        transposed = engine_name in traced.transposed and not _raw_storage(engine, engine_name)
         stored = stored.t() if transposed else stored.reshape_as(parameter)
         _compare_check_tensor(parameter.detach(), stored, f"constrained parameter {name!r} after the forward pass",
                               max(1.0, float(parameter.detach().abs().max())))

@@ -2272,6 +2272,115 @@ def test_rectangular_keyword_permutation_parameter_view_preserves_fans_and_execu
     _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"a": 8, "b": 18}))
 
 
+LAYOUT_VIEWS = {"t": lambda w: w.t(), "T": lambda w: w.T, "transpose": lambda w: w.transpose(0, 1),
+                "torch_t": lambda w: torch.t(w), "permute": lambda w: w.permute(1, 0)}
+
+
+class LayoutViewNet(nn.Module):
+    """Hidden map w -> 3w, stored (in, out) and read through a layout view, or stored (out, in) and read directly."""
+
+    def __init__(self, width, view=None):
+        super().__init__()
+        self.view = view
+        self.weight = nn.Parameter(torch.randn(width, 3 * width) if view else torch.randn(3 * width, width))
+        self.head = nn.Linear(3 * width, 5)
+
+    def forward(self, x):
+        weight = LAYOUT_VIEWS[self.view](self.weight) if self.view else self.weight
+        return self.head(torch.relu(F.linear(x, weight)))
+
+
+@pytest.mark.parametrize("check", [False, True])
+@pytest.mark.parametrize("view", LAYOUT_VIEWS)
+def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(view, check):
+    def example(model):
+        return (torch.randn(2, model.weight.shape[0] if model.view else model.weight.shape[1]),)
+
+    traced = trace(lambda w: LayoutViewNet(w, view), example, (8, 16), {"x": "BF"}, check=check)
+    direct = trace(LayoutViewNet, example, (8, 16), {"x": "BF"}, check=check)
+    assert traced.transposed == {"weight"}
+    assert direct.transposed == set()
+    uses = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
+    direct_uses = [op for op in direct.graph.ops if op.param is direct.graph.params["weight"]]
+    assert [read_fans(op) for op in uses] == [read_fans(op) for op in direct_uses] == [(Mono.of(width=1),) * 2]
+    assert [(dim.size, dim.base_size) for dim in traced.graph.params["weight"].shape] == \
+        [(dim.size, dim.base_size) for dim in direct.graph.params["weight"].shape]
+
+    rules = parameterize(derive(traced.graph), ADAM)
+    direct_rules = parameterize(derive(direct.graph), ADAM)
+    assert rules["weight"] == direct_rules["weight"]
+    scale = {"width": 16}
+    group = traced.param_groups(LayoutViewNet(16, view), rules, scale, 0.1, optimizer=ADAM)[0]
+    direct_group = direct.param_groups(LayoutViewNet(16), direct_rules, scale, 0.1, optimizer=ADAM)[0]
+    assert group["lr"] == direct_group["lr"]
+    assert (group["side"], direct_group["side"]) == ("out", "in")
+    plan = {name: value for name, _, value in traced.init_plan(LayoutViewNet(16, view), rules, scale)}
+    direct_plan = {name: value for name, _, value in direct.init_plan(LayoutViewNet(16), direct_rules, scale)}
+    assert plan["weight"] / traced.base_init["weight"][1] == pytest.approx(
+        direct_plan["weight"] / direct.base_init["weight"][1], rel=1e-12)
+
+
+class MatrixStackNet(nn.Module):
+    """A residual stack of two matrices per block, stored (in, out) and read through layout views or stored
+    (out, in) and read directly."""
+
+    class Block(nn.Module):
+        def __init__(self, width, stored_in_out):
+            super().__init__()
+            self.stored_in_out = stored_in_out
+            shapes = ((width, 3 * width), (3 * width, width)) if stored_in_out else \
+                ((3 * width, width), (width, 3 * width))
+            self.up = nn.Parameter(torch.randn(shapes[0]))
+            self.down = nn.Parameter(torch.randn(shapes[1]))
+
+        def forward(self, h):
+            up, down = (self.up.t(), self.down.t()) if self.stored_in_out else (self.up, self.down)
+            return h + F.linear(torch.relu(F.linear(h, up)), down)
+
+    def __init__(self, width, depth, stored_in_out=True):
+        super().__init__()
+        self.inp = nn.Linear(4, width)
+        self.blocks = nn.ModuleList(self.Block(width, stored_in_out) for _ in range(depth))
+
+    def forward(self, x):
+        h = self.inp(x)
+        for block in self.blocks:
+            h = block(h)
+        return h
+
+
+def test_a_transposed_stack_loads_and_groups_every_block_through_its_engine_name():
+    build = lambda width, depth: MatrixStackNet(width, depth)  # noqa: E731
+    traced = trace(build, lambda m: (torch.randn(2, 4),), None, {"x": "BF"}, axes={"width": (4, 8), "depth": (1, 2)})
+    direct = trace(lambda width, depth: MatrixStackNet(width, depth, False), lambda m: (torch.randn(2, 4),), None,
+                   {"x": "BF"}, axes={"width": (4, 8), "depth": (1, 2)})
+    assert traced.transposed == {"blocks.0.up", "blocks.0.down"}
+    assert direct.transposed == set()
+    model = MatrixStackNet(8, 3)
+    ratios = traced.ratios({"width": 8, "depth": 3})
+    inputs = (torch.randn(2, 4),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    with torch.no_grad():
+        recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, ratios)
+    engine, _ = _build_check_graph(traced, copy.deepcopy(model), ratios, gm)
+    for layer, block in enumerate(model.blocks):
+        assert torch.equal(engine.params[engine.key("blocks.0.up", layer)], block.up)
+        assert torch.equal(engine.params[engine.key("blocks.0.down", layer)], block.down)
+
+    scale = {"width": 8, "depth": 3}
+
+    def sides(traced, model):
+        rules = parameterize(derive(traced.graph), ADAM)
+        groups = traced.param_groups(model, rules, scale, 0.1, optimizer=ADAM)
+        return {group["name"]: group["side"] for group in groups if group["name"].endswith((".up", ".down"))}
+
+    swapped = {"in": "out", "out": "in"}
+    assert sides(traced, model) == {name: swapped[side] for name, side in
+                                    sides(direct, MatrixStackNet(8, 3, False)).items()}
+
+
 @pytest.mark.parametrize("view_first", [False, True])
 def test_rectangular_reshape_parameter_view_rejects_lost_matrix_lineage(view_first):
     class Shared(nn.Module):
