@@ -228,3 +228,53 @@ def test_a_matmul_with_a_fixed_left_operand_is_refused(check):
 
     with pytest.raises(FrontendError, match="matmul with a fixed left operand"):
         trace(FixedLeft, TOKENS, (8, 16), {"x": "BTF"}, check=check)
+
+
+class _Residual(nn.Module):
+    def __init__(self, width, inner=0):
+        super().__init__()
+        self.fc = nn.Linear(width, width)
+        self.inner = nn.ModuleList([_Residual(width) for _ in range(inner)])
+
+    def forward(self, x):
+        for block in self.inner:
+            x = block(x)
+        return x + self.fc(torch.relu(x))
+
+
+class _Stacked(nn.Module):
+    """A residual stack ``blocks`` of ``n`` blocks, each holding a residual stack ``inner`` of ``inner`` blocks."""
+
+    def __init__(self, width, n=1, inner=0):
+        super().__init__()
+        self.width = width
+        self.inp, self.out = nn.Linear(width, width), nn.Linear(width, 4)
+        self.blocks = nn.ModuleList([_Residual(width, inner) for _ in range(n)])
+
+    def forward(self, x):
+        x = self.inp(x)
+        for block in self.blocks:
+            x = block(x)
+        return self.out(x)
+
+
+@pytest.mark.parametrize("check", [False, True])
+@pytest.mark.parametrize("n", [0, 2])
+def test_a_declared_stack_must_hold_one_block(n, check):
+    """Two blocks would trace as one repeated unit of two layers; none leaves nothing to repeat."""
+    with pytest.raises(FrontendError, match=re.escape(f"stack 'blocks': trace one block per stack (the build has {n} "
+                                                      f"blocks: {[str(i) for i in range(n)]})")):
+        trace(lambda width: _Stacked(width, n), TOKENS, (8, 16), {"x": "BTF"}, stacks={"blocks": "depth"},
+              check=check)
+
+
+def test_a_declared_stack_names_a_module():
+    with pytest.raises(FrontendError, match="stack 'block': the model has no module 'block'"):
+        trace(_Stacked, TOKENS, (8, 16), {"x": "BTF"}, stacks={"block": "depth"})
+
+
+@pytest.mark.parametrize("stacks", [{"blocks": "depth", "blocks.0.inner": "depth_inner"},
+                                    {"blocks.0.inner": "depth_inner", "blocks": "depth"}])
+def test_nested_stacks_are_refused(stacks):
+    with pytest.raises(FrontendError, match="stacks 'blocks' and 'blocks.0.inner' are nested"):
+        trace(lambda width: _Stacked(width, inner=1), TOKENS, (8, 16), {"x": "BTF"}, stacks=stacks, check=False)
