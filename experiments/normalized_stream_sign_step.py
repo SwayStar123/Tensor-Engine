@@ -9,8 +9,8 @@ from collections.abc import Iterable, Sequence
 import numpy as np
 import torch
 
-from experiments.normalized_stream_common import D
-from experiments.normalized_stream_depth import build_case, ratio_of_means
+from experiments.normalized_stream_common import D, ratio_of_means
+from experiments.normalized_stream_depth import build_case
 from experiments.normalized_stream_drift_theory import (
     branch_factor_inverse_moments,
     movement_slope_recursion,

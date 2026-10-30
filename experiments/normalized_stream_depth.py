@@ -28,7 +28,7 @@ import numpy as np
 import torch
 
 from experiments.normalized_stream_common import D, block_values, forward, stream_states, train_step
-from experiments.prenorm_depth_alpha import BASE_EPS, BASE_LR, mean_square, _slope_with_se
+from experiments.prenorm_depth_alpha import BASE_EPS, BASE_LR, mean_square, slope_with_se
 from tensor_engine import ADAM, Assumptions, Mono, derive_for, parameterize
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -145,15 +145,6 @@ def paired_movements(n: int, depth: int, seeds: Iterable[int], base_lrs: Sequenc
     """First-step movement of h_L, shape (rates, seeds); every seed builds one model per rate, same init."""
     seeds = list(seeds)
     return np.array([[movement_profile(n, depth, seed, lr)[-1] * lr for seed in seeds] for lr in base_lrs])
-
-
-def ratio_of_means(numerator: np.ndarray, denominator: np.ndarray) -> tuple[float, float]:
-    """E[numerator] / E[denominator] over paired samples and its delta-method standard error."""
-    if numerator.shape != denominator.shape or numerator.ndim != 1:
-        raise ValueError("paired 1-D samples of equal length required")
-    ratio = numerator.mean() / denominator.mean()
-    residual = numerator - ratio * denominator
-    return float(ratio), float(residual.std(ddof=1) / len(residual) ** 0.5 / denominator.mean())
 
 
 def kink_fit(moves: np.ndarray, base_lrs: Sequence[float], small_lr: float = 0.01, resamples: int = 1000,
@@ -284,7 +275,7 @@ def measurement(widths=(64, 128), depths=(16, 64, 256), seeds=3, base_lr: float 
                 slope = float(np.polyfit(np.log(depths), np.log(changes), 1)[0])
                 slope_se = float("nan")  # Two depths leave no residual degrees of freedom.
             else:
-                slope, slope_se = _slope_with_se(depths, changes)
+                slope, slope_se = slope_with_se(depths, changes)
             rows.append({"width": n, "arm": arm, "base_lr": base_lr, "rows": arm_rows,
                          "own_slope": slope, "own_slope_se": slope_se,
                          "movement_ratio": arm_rows[-1]["means"]["movement_1"] /

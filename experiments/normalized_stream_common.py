@@ -1,6 +1,8 @@
-"""Shared access to the shipped normalised-stream GraphModel: its objective, stream states, one block and one step."""
+"""Shared access to the shipped normalised-stream GraphModel (its objective, stream states, one block and one step)
+and the paired ratio-of-means statistic."""
 from __future__ import annotations
 
+import numpy as np
 import torch
 
 D = torch.float64
@@ -33,3 +35,12 @@ def train_step(model, x, optimizer, *, record=False):
     objective.backward()
     optimizer.step()
     return recorded
+
+
+def ratio_of_means(numerator: np.ndarray, denominator: np.ndarray) -> tuple[float, float]:
+    """E[numerator] / E[denominator] over paired samples and its delta-method standard error."""
+    if numerator.shape != denominator.shape or numerator.ndim != 1:
+        raise ValueError("paired 1-D samples of equal length required")
+    ratio = numerator.mean() / denominator.mean()
+    residual = numerator - ratio * denominator
+    return float(ratio), float(residual.std(ddof=1) / len(residual) ** 0.5 / denominator.mean())
