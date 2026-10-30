@@ -5,7 +5,7 @@ import math
 from dataclasses import replace
 
 from .. import provenance, rulelang, rules
-from ..assumptions import TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, Stated, Structure
+from ..assumptions import VANISHING_Z_DOT, Stated, Structure
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
@@ -130,8 +130,10 @@ class Linear(Primitive):
     def stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ()
-        if assumptions is not None and rules.param_structure(op, assumptions) == Structure.SIGN:
-            update = (TESTED_USE_NONCANCELLATION,) + ((ROUTED_SIGN_COHERENCE,) if "support_over" in op.attrs else ())
+        if assumptions is not None:
+            structure = rules.param_structure(op, assumptions)
+            routed = structure == Structure.SIGN and "support_over" in op.attrs
+            update = rules.tested_use_stated(structure) + ((ROUTED_SIGN_COHERENCE,) if routed else ())
         if op.param.zero_init:
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)

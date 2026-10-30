@@ -7,6 +7,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 (`EXTRA_THEOREMS`)."""
 from __future__ import annotations
 
+from ..assumptions import CONTRACT_GRADIENT_INDEPENDENCE
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Attention"
@@ -249,6 +250,7 @@ CONTRACT_BACKWARD_KEYS = Claim(
     = (N ^ ({c0_grad} * γ + {c0_factor} * κ + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_factor} * κ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
+    regime=CONTRACT_GRADIENT_INDEPENDENCE,
 )
 
 CONTRACT_BACKWARD_QUERIES = Claim(
@@ -289,6 +291,7 @@ CONTRACT_BACKWARD_QUERIES = Claim(
     = (N ^ ({c0_grad} * γ + {c0_factor} * κ + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_factor} * κ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
+    regime=CONTRACT_GRADIENT_INDEPENDENCE,
 )
 
 # ----- causal softmax ------------------------------------------------------------------------------------------
