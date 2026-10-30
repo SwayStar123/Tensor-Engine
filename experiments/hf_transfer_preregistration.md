@@ -12,7 +12,7 @@ and depth on two model families people use, while SP's optimum drifts? This is t
 ## Models (built from configs, random init)
 
 - **Llama:** `transformers.LlamaForCausalLM` (5.20.2, `tests/requirements-corpus.txt`): vocabulary 256 (bytes),
-  sequence 128, head dim 32, heads = width / 32, kv heads = heads / 2 (rounded up to 1), intermediate 11/4 · width,
+  sequence 128, head dim 32, heads = width / 32, kv heads = heads / 2, intermediate 11/4 · width,
   untied embeddings, no dropout, default RoPE. Traced with `stacks={"model.model.layers": "depth"}`: the frontend's
   depth-axis discovery cannot trace a standalone HF decoder layer (a finding, reported, not worked around inside the
   engine); the declaration is the public alternative.
@@ -24,8 +24,8 @@ and depth on two model families people use, while SP's optimum drifts? This is t
 ## Data
 
 - **Llama:** TinyStories V2 (GPT-4) validation shard, raw bytes. Contiguous split: first 90% train, next 5% val, last
-  5% test. Training windows are uniform random 129-byte windows from train (seeded). Val: 256 fixed windows; test:
-  256 fixed windows (fixed seeds, the same for every run).
+  5% test. Training windows are uniform random 129-byte windows from train (seeded). Val: 1024 fixed windows; test:
+  1024 fixed windows (fixed seeds, the same for every run).
 - **ViT:** CIFAR-10. The last 5000 training images (fixed seeded permutation) are val; the other 45000 train; the
   10000 test images are test. Pixels scaled to [-1, 1], no augmentation. Training batches are seeded draws from train.
 - Val selects every constant (grid optimum, best point, proxy lr). Test is only reported.
@@ -35,9 +35,11 @@ and depth on two model families people use, while SP's optimum drifts? This is t
 | arm | init | optimizer groups | clipping |
 |---|---|---|---|
 | **SP** | the model's own init (HF Llama: N(0, 0.02); timm ViT: its default) | one lr; AdamW β (0.9, 0.95), ε 1e-8, wd 0.1 on ≥2-D weights, 0 otherwise | grad norm 1.0 |
-| **μP** | TP5 Table 3, base-width form (`docs/papers/tp5.md` §4, `eqn:MUPMLP_basewidth`), base = proxy width 128: SP init with hidden std × (n₀/fan_in)^½ and output std × n₀/fan_in (var 1/(fan_in · ñ)); input weights and vectors as SP | as SP; hidden and output Adam lr ÷ ñ, ñ = fan_in / base fan_in | grad norm 1.0 |
-| **Engine** | `trace` → `derive` → `parameterize(…, ADAM)` (default gauge); `Traced.init_`, `Traced.apply_multipliers` | `Traced.param_groups(…, base_eps=1e-8, base_weight_decay=0.1, base_betas=(0.9, 0.95))` into `torch.optim.AdamW` | none |
+| **μP** | TP5 Table 3, base-width form (`docs/papers/tp5.md` §4, `eqn:MUPMLP_basewidth`), base = proxy width 128: SP init with hidden std × ñ^(−½) and output std × ñ^(−1), ñ = fan_in / (that tensor's fan_in at d 128); input weights and vectors as SP | as SP; hidden and output Adam lr ÷ ñ (wd lr-coupled, as torch's AdamW) | grad norm 1.0 |
+| **Engine** | `trace` with bases d 128, L 1 → `derive` → `parameterize(…, ADAM)` (default gauge `MultiplierFree()`); `scale` = the condition's {width, depth}; `Traced.init_`, `Traced.apply_multipliers(…, factors=derivation.factors)` | `Traced.param_groups(…, base_eps=1e-8, base_weight_decay=0.1, base_betas=(0.9, 0.95))` into `torch.optim.AdamW` | none |
 
+- μP deviates from `experiments/release/arms.py`, whose μP keeps hidden std constant and divides output variance by
+  ñ only: relative to a constant-std SP, Table 3 needs hidden variance ÷ ñ and output variance ÷ ñ² (tp5.md:72, 83).
 - Hidden / output / input are found by comparing parameter shapes of two builds (the `mup` package's method), never
   names: both dims width-scaled = hidden; only fan-in width-scaled = output; otherwise input / vector.
 - Head dim is fixed and heads grow, so μP keeps 1/√d_head attention (TP5.tex:2521-2525: with n_head → ∞ at fixed
@@ -60,8 +62,9 @@ The **proxy** is d 128, L 2 (shared by both sweeps). The **targets** are d 512, 
 ## Grids and seeds
 
 - lr grids are half-octave (×√2) in log₂ lr. The proxy's grid for every arm is the 7 points centred on log₂ lr = −9
-  (for the engine, its base lr). Every other condition's grid is the 7 points centred on its arm's fitted optimum at
-  the nearest already-run condition of the same sweep (rounded to the half-octave grid); conditions run outward from
+  (for the engine, its base lr). Every other condition's grid is the 7 points centred on its arm's seed-1 optimum (the
+  parabola vertex over seed 1's best point ± 1, else seed 1's best point) at the nearest already-run condition of the
+  same sweep, rounded to the half-octave grid; conditions run outward from
   the proxy (W: 128, 64, 256, 512; L: 2, 4, 8).
 - A grid whose seed-1 minimum is at an edge is extended by 2 points on that side, at most 4 times; a curve still
   without an interior minimum has an undetermined optimum.
@@ -77,30 +80,40 @@ The **proxy** is d 128, L 2 (shared by both sweeps). The **targets** are d 512, 
   3-seed points, any of the three is ∞, or the parabola is not convex.
 - **Drift slope** per (model, arm, sweep): the least-squares slope of the optimum location vs log₂ width (W) or
   log₂ depth (L), in octaves per doubling. **Range:** max − min of the optimum locations.
-- **Seed ranges:** the same fits per seed (each seed's own three losses at the final three points) give per-seed
-  slopes; the report gives their min and max.
+- SP's slope uses its determined optima and is undetermined (W gate fails) with fewer than 3.
+- **Seed ranges:** per seed, the optimum is the parabola vertex through that seed's losses at the final three points
+  if convex with an interior minimum, else that seed's best of the three; per-seed slopes and ranges follow; the report
+  gives min and max. A verdict whose per-seed slopes or ranges straddle its threshold is reported as "pass/fail
+  (noise-limited)".
+- SP and μP runs log the fraction of clipped steps.
 - **Transfer at the targets** (the protocol's claim rule, on test loss): Engine at the target with the proxy's
   optimum base lr (the grid point nearest the proxy's fitted optimum), 3 seeds, vs tuned SP at the target (its
   seed-averaged best grid point, 3 seeds). "Engine matches tuned SP" iff the gap between the 3-seed means is within
   the larger of the two 3-seed ranges; otherwise the sign and size of the gap are reported. SP-transfer and
-  μP-transfer (each arm's proxy lr at the target, 3 seeds) are reported beside them. Missing seeds at those points
-  are run after the sweeps; they do not feed any optimum.
+  μP-transfer (each arm's proxy lr at the target, 3 seeds) are reported beside them. Any of these points not run in
+  the sweep is run with 3 seeds after the sweeps; they feed no optimum. At the L target μP-transfer equals
+  SP-transfer.
 
-## Gate (protocol gate 2.1, scaled; one verdict per model and sweep)
+## Gate (one verdict per model and sweep; W: protocol gate 2.1, same thresholds over the same 3 doublings; L: an extension of 2.1 to depth, not in the protocol)
 
 - **W:** Engine's optimum is determined at every width, its range is ≤ 0.75 octaves and |drift slope| ≤ 0.25 octaves
   per width doubling; **and** SP's drift slope is < 0. Both models must pass for "transfers along width".
 - **L:** Engine's optimum is determined at every depth, its range is ≤ 0.75 octaves and |drift slope| ≤ 0.25 octaves
   per depth doubling. No SP criterion (Table 3 is width-only; the protocol has no depth prediction for SP).
 - μP is reported with the same statistics; it is a check of the baseline, not part of the gate.
+- If Engine fails a W gate and μP also has range > 0.75 or |slope| > 0.25, the failure is read as finite-size
+  first; if μP passes and Engine fails, it is an engine finding.
 - A failing gate is an engine finding to diagnose (coordinate check at the failing condition,
   `validate.module_conformance`), recorded in `docs/findings_log.md`; nothing is re-tuned to pass.
 
 ## Known limits, stated now
 
 - Below TP5's stated minimum scale for transfer (width 256, depth 4, batch 32, sequence 128, 5000 steps;
-  TP5.tex:626): 500 steps, widths from 64, depth from 2. A failure here may be finite-size; it is still reported as
-  measured.
+  TP5.tex:626): 500 steps, widths from 64, depth from 2.
+- Warmup is 10 steps, shorter than β₂ = 0.95's ~20-step memory (kept: the protocol fixes 2%).
+- With 3 depths the L slope's standard error is about 0.7× one optimum's, weaker than W's (about 0.45×).
+- Budget: projected from the proxy runs' times under 4-way load; if over 6 h, drop in order μP seeds 2–3, then
+  SP-/μP-transfer to 1 seed. Nothing gated is dropped.
 - Byte-level text and a quarter-epoch of CIFAR-10: optima reflect early training.
 - Clipping differs by arm (as in the protocol): SP and μP clip at 1.0, Engine does not.
 
