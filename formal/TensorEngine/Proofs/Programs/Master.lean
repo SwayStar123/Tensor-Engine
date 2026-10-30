@@ -177,7 +177,7 @@ theorem lln_mv {k : ℕ} {ψ : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hψ
       rw [mv_sub_left]
       exact (norm_mv_le _ e).trans (mul_le_mul_of_nonneg_right hsumDiff (norm_nonneg e))
     have hb1 : 1 + ‖mv D e‖ + ‖mv Cs e‖ ≤ (1 + 2 * A) * (1 + ‖e‖) := by
-      nlinarith [norm_nonneg e, mul_nonneg hA (norm_nonneg e)]
+      linarith [norm_nonneg e, mul_nonneg hA (norm_nonneg e)]
     have hb2 : ‖e‖ ≤ 1 + ‖e‖ := by linarith
     calc |ψ (mv D e) - ψ (mv Cs e)| ≤ |L| * (1 + ‖mv D e‖ + ‖mv Cs e‖) ^ p * ‖mv D e - mv Cs e‖ :=
           hψ.abs_const _ _

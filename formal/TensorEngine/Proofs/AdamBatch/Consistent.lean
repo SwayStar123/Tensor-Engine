@@ -15,8 +15,6 @@ import TensorEngine.Proofs.Programs.Adam.ThetaCongr
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamBatch
@@ -88,7 +86,7 @@ lemma embB_iB (t : ℕ) (a : Fin (t * c.B) → ℝ) (s : Fin t) (b' : Fin c.B) :
   unfold embB iB
   have h1 : t * c.B ≤ t * c.B + (s * c.B + b') := by omega
   have h2 : t * c.B + (s * c.B + b') < t * c.B + t * c.B := by omega
-  simp only [h1, h2, and_self, dif_pos]
+  simp only [h1, h2, and_self, dite_eq_left]
   congr 2
   omega
 
@@ -116,7 +114,7 @@ lemma idealZ_pair (u m : ℕ → ℝ) : ∀ e < E, idealZ c Fs Gs u m e = idealZ
   have hle := tOf_mul_le c.B (e / 3)
   have hbB := bOf_lt c.Bpos (e / 3)
   by_cases h0 : e % 3 = 0
-  · rw [if_pos h0, if_pos h0, h.1 _ _ hbB (by omega)]
+  · rw [ite_eq_left h0, ite_eq_left h0, h.1 _ _ hbB (by omega)]
     congr 1
     funext r
     have hrt := r.isLt
@@ -126,10 +124,10 @@ lemma idealZ_pair (u m : ℕ → ℝ) : ∀ e < E, idealZ c Fs Gs u m e = idealZ
     unfold histD
     exact dd_congr _ _ _ _ _ _ (fun _ _ => rfl) fun e' he' =>
       ih e' (by unfold eO tOf bOf at *; omega) (by unfold eO tOf bOf at *; omega)
-  rw [if_neg h0, if_neg h0]
+  rw [ite_eq_right h0, ite_eq_right h0]
   by_cases h1 : e % 3 = 1
-  · rw [if_pos h1, if_pos h1]
-  rw [if_neg h1, if_neg h1, h.2 _ _ hbB (by omega)]
+  · rw [ite_eq_left h1, ite_eq_left h1]
+  rw [ite_eq_right h1, ite_eq_right h1, h.2 _ _ hbB (by omega)]
   congr 1
   funext r
   have hrt := r.isLt
@@ -162,7 +160,7 @@ lemma thStar_agree (s t : Fin (K c.B d T)) (hs : (s : ℕ) < min (E + (d + 1) + 
   have hkE : k ≤ E + (d + 1) + 1 := min_le_left _ _
   funext q
   have hpg : ∀ θ : GenX.ParG (K c.B d T), GenX.pg θ q s t = θ s t q := fun θ => by
-    unfold GenX.pg; rw [dif_pos s.isLt, dif_pos t.isLt]
+    unfold GenX.pg; rw [dite_eq_left s.isLt, dite_eq_left t.isLt]
   rw [← hpg (thStar c T Fs Gs), ← hpg (thStar c T Fs' Gs')]
   unfold thStar
   rw [pg_thetaStarGM_stage (aMat c.B d T) (aTr d) _ _ _ hk q hs ht,
@@ -178,17 +176,17 @@ lemma star_agree (ξ : Fin (K c.B d T) → ℝ) :
     intro b hb
     unfold uStar eg
     by_cases hK : b < K c.B d T
-    · rw [dif_pos hK, dif_pos hK]
+    · rw [dite_eq_left hK, dite_eq_left hK]
       exact zG_lt_congr (aMat c.B d T) (aTr d) _ (min_le_right _ _) (fun j hj => idealPhi_agree h j (by omega)) _ _
         (fun s t hs ht => thStar_agree h T s t hs ht) ξ ⟨b, hK⟩ (lt_min hb hK)
-    · rw [dif_neg hK, dif_neg hK]
+    · rw [dite_eq_right hK, dite_eq_right hK]
   have hm : ∀ b < E + (d + 1) + 1, mStar c T Fs Gs b = mStar c T Fs' Gs' b := by
     intro b hb
     unfold mStar GenX.pg
     by_cases hK : b < K c.B d T
-    · rw [dif_pos hK, dif_pos hK, dif_pos hK, dif_pos hK,
+    · rw [dite_eq_left hK, dite_eq_left hK, dite_eq_left hK, dite_eq_left hK,
         thStar_agree h T ⟨b, hK⟩ ⟨b, hK⟩ (lt_min hb hK) (lt_min hb hK)]
-    · rw [dif_neg hK, dif_neg hK]
+    · rw [dite_eq_right hK, dite_eq_right hK]
   refine ⟨hu, hm, fun e he => ?_⟩
   unfold zStar
   rw [idealZ_congr Fs Gs _ (uStar c T Fs' Gs' ξ) _ (mStar c T Fs' Gs') e (fun b hb => hu b (by omega))
@@ -246,16 +244,16 @@ lemma embA_pl {c : Cfg d} (t : ℕ) (e : Fin (t * c.B + t * c.B + 1)) :
     PseudoLipschitz (fun a : Fin (t * c.B) → ℝ => embA c t a e) 1 0 := by
   unfold embA
   by_cases hd : (e : ℕ) < t * c.B
-  · simp only [dif_pos hd]; exact Programs.pseudoLipschitz_coord _
-  · simp only [dif_neg hd]; intro u u'; simp
+  · simp only [dite_eq_left hd]; exact Programs.pseudoLipschitz_coord _
+  · simp only [dite_eq_right hd]; intro u u'; simp
 
 lemma embB_pl {c : Cfg d} (t : ℕ) (e : Fin (t * c.B + t * c.B + 1)) :
     PseudoLipschitz (fun a : Fin (t * c.B) → ℝ => embB c t a e) 1 0 := by
   unfold embB
   by_cases hd : t * c.B ≤ (e : ℕ) ∧ (e : ℕ) < t * c.B + t * c.B
-  · simp only [dif_pos hd]
+  · simp only [dite_eq_left hd]
     exact Programs.pseudoLipschitz_coord _
-  · simp only [dif_neg hd]
+  · simp only [dite_eq_right hd]
     intro u u'
     simp
 
@@ -298,20 +296,20 @@ variable {c}
 
 lemma pairAgree_of {F F' : Fam c} {E : ℕ} (h : ∀ o t, evIdx c o t < E → F o t = F' o t) :
     PairAgree E (pairF c F) (pairG c F) (pairF c F') (pairG c F') :=
-  ⟨fun t b hb hE => by simp only [pairF, dif_pos hb]; exact h _ t (by simp only [evIdx, cond_true]; omega),
-    fun t b hb hE => by simp only [pairG, dif_pos hb]; exact h _ t (by simp only [evIdx, cond_false]; omega)⟩
+  ⟨fun t b hb hE => by simp only [pairF, dite_eq_left hb]; exact h _ t (by simp only [evIdx, Bool.cond_true]; omega),
+    fun t b hb hE => by simp only [pairG, dite_eq_left hb]; exact h _ t (by simp only [evIdx, Bool.cond_false]; omega)⟩
 
 lemma Form_causal (F F' : Fam c) (o : Bool × Fin c.B) (t : ℕ)
     (h : ∀ o' t', evIdx c o' t' < evIdx c o t → F o' t' = F' o' t') : Form c T F o t = Form c T F' o t := by
   obtain ⟨_ | _, b, hb⟩ := o
   · have ha := pairAgree_of h
     funext a
-    simp only [Form, Gform, cond_false]
-    rw [PhiG_agree T t b hb (by simpa only [evIdx, cond_false] using ha)]
+    simp only [Form, Gform, Bool.cond_false]
+    rw [PhiG_agree T t b hb (by simpa only [evIdx, Bool.cond_false] using ha)]
   · have ha := pairAgree_of h
     funext a
-    simp only [Form, Fform, cond_true]
-    rw [PhiF_agree T t b hb (by simpa only [evIdx, cond_true, add_zero] using ha)]
+    simp only [Form, Fform, Bool.cond_true]
+    rw [PhiF_agree T t b hb (by simpa only [evIdx, Bool.cond_true, add_zero] using ha)]
 
 variable (c)
 
@@ -319,10 +317,10 @@ variable (c)
 theorem consistent_star : Consistent c T (Fstar c T) (Gstar c T) := by
   have hfix := EventRec.star_fix _ (evIdx c) (evDec c) (Form c T) (evDec_idx c) (Form_causal T)
   refine ⟨fun t b hb a => ?_, fun t b hb a => ?_⟩
-  · simp only [Fstar, pairF, dif_pos hb]
+  · simp only [Fstar, pairF, dite_eq_left hb]
     rw [hfix]
     rfl
-  · simp only [Gstar, pairG, dif_pos hb]
+  · simp only [Gstar, pairG, dite_eq_left hb]
     rw [hfix]
     rfl
 

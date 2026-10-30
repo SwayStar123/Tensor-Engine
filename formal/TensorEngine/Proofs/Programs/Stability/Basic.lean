@@ -22,8 +22,6 @@ def OpNormBoundC (M : ℕ) (C : ℝ) : Prop :=
   ∀ w : Fin M, Tendsto (fun n => matsLaw M n
     {Ws | ¬ OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) C}) atTop (nhds 0)
 
-lemma opNormBound_iff : OpNormBound M ↔ ∃ C, OpNormBoundC M C := Iff.rfl
-
 lemma ms_nonneg {n : ℕ} (v : Fin n → ℝ) : 0 ≤ ms v :=
   div_nonneg (sum_nonneg fun _ _ => sq_nonneg _) (Nat.cast_nonneg n)
 
@@ -41,6 +39,11 @@ lemma ms_add_le {n : ℕ} (a b : Fin n → ℝ) : ms (a + b) ≤ 2 * ms a + 2 * 
   refine sum_le_sum fun i _ => ?_
   simp only [Pi.add_apply]
   nlinarith [sq_nonneg (a i - b i)]
+
+lemma avg_mul_sq_le {n : ℕ} (a b : Fin n → ℝ) : ((∑ i, a i * b i) / n) ^ 2 ≤ ms a * ms b := by
+  unfold ms
+  rw [div_pow, div_mul_div_comm, ← sq]
+  exact div_le_div_of_nonneg_right (sum_mul_sq_le_sq_mul_sq _ _ _) (sq_nonneg _)
 
 /-- An operator-norm bound passes to the transpose: ‖Aᵀ‖ = ‖A‖. -/
 lemma opNormLe_transpose {n : ℕ} {A : Fin n → Fin n → ℝ} {C : ℝ} (h : OpNormLe A C) :
@@ -123,11 +126,6 @@ lemma msApprox_zero_iff {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} 
 lemma MsApprox.mono {η η' : ℝ} {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} (h : MsApprox η V)
     (hη : η ≤ η') : MsApprox η' V := fun ε hε =>
   tendsto_measure_zero_of_subset' (fun n Ws (hw : η' + ε ≤ _) => (show η + ε ≤ _ by linarith)) (h ε hε)
-
-lemma msToZero_of_msApprox {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} (h : ∀ η, 0 < η → MsApprox η V) :
-    MsToZero V := fun ε hε =>
-  tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ _) => (show ε / 2 + ε / 2 ≤ _ by linarith))
-    (h (ε / 2) (by linarith) (ε / 2) (by linarith))
 
 /-- Domination: if ms V ≤ c · ms U pointwise, U → 0 gives V → 0. -/
 lemma msToZero_of_le {U V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} {c : ℝ}

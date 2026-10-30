@@ -13,8 +13,6 @@ import TensorEngine.Proofs.Programs.InProb.Outer
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamBatch
@@ -232,14 +230,14 @@ variable {t b : ℕ} (u z : ℕ → ℝ) (s : Fin t) (b' : Fin c.B)
 lemma rowF_iA : rowF c t b u z (iA c.B t s b') = dd c u z s b' := by
   have := slot_lt (B := c.B) (r := s) (t := t) (b := b') s.isLt b'.isLt
   unfold rowF iA
-  simp only [this, if_true, slot_div b'.isLt, slot_mod b'.isLt]
+  simp only [this, ite_true, slot_div b'.isLt, slot_mod b'.isLt]
 
 lemma rowF_iB : rowF c t b u z (iB c.B t s b') = x1 c u z s b' := by
   have := slot_lt (B := c.B) (r := s) (t := t) (b := b') s.isLt b'.isLt
   unfold rowF iB
   have h1 : ¬ (t * c.B + (s * c.B + b') < t * c.B) := by omega
   have h2 : t * c.B + (s * c.B + b') < t * c.B + t * c.B := by omega
-  simp only [h1, h2, if_false, if_true, show t * c.B + (s * c.B + b') - t * c.B = s * c.B + b' by omega,
+  simp only [h1, h2, ite_false, ite_true, show t * c.B + (s * c.B + b') - t * c.B = s * c.B + b' by omega,
     slot_div b'.isLt, slot_mod b'.isLt]
 
 lemma rowF_iC : rowF c t b u z (iC c.B t) = x1 c u z t b := by
@@ -249,14 +247,14 @@ lemma rowF_iC : rowF c t b u z (iC c.B t) = x1 c u z t b := by
 lemma rowG_iA : rowG c t b u z (iA c.B t s b') = dd c u z s b' := by
   have := slot_lt (B := c.B) (r := s) (t := t) (b := b') s.isLt b'.isLt
   unfold rowG iA
-  simp only [this, if_true, slot_div b'.isLt, slot_mod b'.isLt]
+  simp only [this, ite_true, slot_div b'.isLt, slot_mod b'.isLt]
 
 lemma rowG_iB : rowG c t b u z (iB c.B t s b') = x1 c u z s b' := by
   have := slot_lt (B := c.B) (r := s) (t := t) (b := b') s.isLt b'.isLt
   unfold rowG iB
   have h1 : ¬ (t * c.B + (s * c.B + b') < t * c.B) := by omega
   have h2 : t * c.B + (s * c.B + b') < t * c.B + t * c.B := by omega
-  simp only [h1, h2, if_false, if_true, show t * c.B + (s * c.B + b') - t * c.B = s * c.B + b' by omega,
+  simp only [h1, h2, ite_false, ite_true, show t * c.B + (s * c.B + b') - t * c.B = s * c.B + b' by omega,
     slot_div b'.isLt, slot_mod b'.isLt]
 
 lemma rowG_iC : rowG c t b u z (iC c.B t) = dd c u z t b := by

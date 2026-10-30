@@ -14,8 +14,6 @@ import TensorEngine.Proofs.Programs.NonSmooth.StagePW
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamRelu

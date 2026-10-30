@@ -140,7 +140,7 @@ lemma avg_diff_sq_le {n K : ℕ} (g g' : Fin n → Fin K → ℝ) {f : (Fin K �
     _ ≤ L ^ 2 * ((A / N) * (B / N)) := mul_le_mul_of_nonneg_left hPN (sq_nonneg L)
     _ ≤ L ^ 2 * (3 * (1 + 4 * (T / N) + Δ) * Δ) := by
         refine mul_le_mul_of_nonneg_left ?_ (sq_nonneg L)
-        exact mul_le_mul hAN hBΔ (div_nonneg hB0 hN0.le) (by positivity)
+        exact mul_le_mul hAN hBΔ (div_nonneg hB0 hN0.le) (by linarith)
     _ = _ := by ring
 
 /-- A finite sum of mean squares that each → 0 in probability → 0 in probability. -/

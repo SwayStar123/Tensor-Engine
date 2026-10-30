@@ -361,11 +361,6 @@ lemma stabAlong_mul_bdd {β h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (s�
 
 /-! ### Stable averages -/
 
-lemma avg_mul_sq_le {n : ℕ} (x y : Fin n → ℝ) : ((∑ i, x i * y i) / n) ^ 2 ≤ Stab.ms x * Stab.ms y := by
-  unfold Stab.ms
-  rw [div_pow, div_mul_div_comm, sq (n : ℝ)]
-  exact div_le_div_of_nonneg_right (Finset.sum_mul_sq_le_sq_mul_sq univ x y) (by positivity)
-
 /-- A product of two stable functions with regular values has stable averages. -/
 theorem avgStabAlong_mul {F H : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (sF : StabAlong G F m0) (sH : StabAlong G H m0)
     (rF : RegAlong G (F m0)) (rH : RegAlong G (H m0)) : AvgStabAlong G (fun m u => F m u * H m u) m0 :=
@@ -400,9 +395,9 @@ theorem avgStabAlong_mul {F H : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (sF
       congr 1
       exact sum_congr rfl fun i _ => by simp only [x, y, f0, h0]; ring
     rw [e]
-    have c1 := avg_mul_sq_le x h0
-    have c2 := avg_mul_sq_le x y
-    have c3 := avg_mul_sq_le f0 y
+    have c1 := Stab.avg_mul_sq_le x h0
+    have c2 := Stab.avg_mul_sq_le x y
+    have c3 := Stab.avg_mul_sq_le f0 y
     have hsq : ∀ p q r : ℝ, (p + q + r) ^ 2 ≤ 4 * (p ^ 2 + q ^ 2 + r ^ 2) := fun p q r => by
       nlinarith [sq_nonneg (p - q), sq_nonneg (q - r), sq_nonneg (p - r)]
     have := hsq ((∑ i, x i * h0 i) / n) ((∑ i, x i * y i) / n) ((∑ i, f0 i * y i) / n)

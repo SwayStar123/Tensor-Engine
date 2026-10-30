@@ -12,6 +12,7 @@
    * `zG_split`: the row map as a linear form (`ecf`) plus the Ż terms (`dterm`). -/
 import TensorEngine.Proofs.Programs.General.X.MCalc
 import TensorEngine.Proofs.Programs.NonSmooth.PivPW
+import TensorEngine.Proofs.TrainingNoAtom.Measure
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -70,29 +71,6 @@ lemma integral_coord_mul_eq_zero_pb {k : ℕ} (j : Fin k) {F : (Fin k → ℝ) �
 
 /-! ### Fubini along a direction -/
 
-/-- Products of absolutely continuous σ-finite measures are absolutely continuous. -/
-theorem pi_absolutelyContinuous : ∀ {k : ℕ} {μ ν : Fin k → Measure ℝ} [∀ i, SigmaFinite (μ i)]
-    [∀ i, SigmaFinite (ν i)], (∀ i, μ i ≪ ν i) → Measure.pi μ ≪ Measure.pi ν
-  | 0, μ, ν, _, _, _ => by rw [Measure.pi_of_empty μ, Measure.pi_of_empty ν]
-  | k + 1, μ, ν, _, _, h => by
-    set e := MeasurableEquiv.piFinSuccAbove (fun _ : Fin (k + 1) => ℝ) 0
-    have key : ∀ (m : Fin (k + 1) → Measure ℝ) [∀ i, SigmaFinite (m i)] (s : Set (Fin (k + 1) → ℝ)),
-        Measure.pi m s = ((m 0).prod (Measure.pi fun j => m (Fin.succAbove 0 j))) (e.symm ⁻¹' s) := by
-      intro m _ s
-      rw [← (measurePreserving_piFinSuccAbove m 0).measure_preimage_equiv]
-      congr 1
-      ext ξ
-      simp [e]
-    refine Measure.AbsolutelyContinuous.mk fun s _ hs => ?_
-    rw [key] at hs ⊢
-    exact (Measure.AbsolutelyContinuous.prod (h 0)
-      (pi_absolutelyContinuous fun j => h (Fin.succAbove 0 j))) hs
-
-/-- The standard Gaussian and Lebesgue measures have the same null sets. -/
-theorem stdPi_null_iff (k : ℕ) {S : Set (Fin k → ℝ)} : stdPi k S = 0 ↔ volume S = 0 :=
-  ⟨fun h => pi_absolutelyContinuous (fun _ => gaussianReal_absolutelyContinuous' 0 one_ne_zero) h,
-    fun h => pi_absolutelyContinuous (fun _ => gaussianReal_absolutelyContinuous 0 one_ne_zero) h⟩
-
 /-- The shear A ξ = ξ - ξ_j e_j + (ξ_j / w_j) w (the identity matrix with column j replaced by w / w_j): it is
     invertible, measurable, and moves ξ_j along w. -/
 lemma shear {k : ℕ} {w : Fin k → ℝ} {j : Fin k} (hj : w j ≠ 0) :
@@ -122,7 +100,9 @@ lemma shear {k : ℕ} {w : Fin k → ℝ} {j : Fin k} (hj : w j ≠ 0) :
 /-- The preimage of a set under an invertible linear map is Gaussian-null iff the set is (Lebesgue measure scales). -/
 lemma stdPi_preimage_null_iff {k : ℕ} {A : (Fin k → ℝ) →ₗ[ℝ] (Fin k → ℝ)} (hdet : LinearMap.det A ≠ 0)
     (S : Set (Fin k → ℝ)) : stdPi k (A ⁻¹' S) = 0 ↔ stdPi k S = 0 := by
-  rw [stdPi_null_iff, stdPi_null_iff, Measure.addHaar_preimage_linearMap volume hdet]
+  have hn : ∀ S : Set (Fin k → ℝ), stdPi k S = 0 ↔ volume S = 0 :=
+    fun S => ⟨fun h => (TrainNoAtom.stdPi_ac k).2 h, fun h => (TrainNoAtom.stdPi_ac k).1 h⟩
+  rw [hn, hn, Measure.addHaar_preimage_linearMap volume hdet]
   simp [hdet]
 
 /-- **Fubini along a direction.** If F is measurable and affine with nonzero slope along every line ξ + x w

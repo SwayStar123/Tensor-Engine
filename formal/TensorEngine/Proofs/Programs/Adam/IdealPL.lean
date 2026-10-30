@@ -1,5 +1,5 @@
 /- Pseudo-Lipschitz calculus for the Adam MLP row functions, and the ideal program is a valid NETSOR⊤+ program
-   (`jointPL_idealPhi`, `jointPL_idealPsi`) when the limit outer functions Fs t, Gs t are Lipschitz.
+   (`jointPL_idealPhi`) when the limit outer functions Fs t, Gs t are Lipschitz.
 
    Generic form: the row u and the events z are functions U v, Zs v of a vector v ∈ ℝ^m with pseudo-Lipschitz
    coordinates (`GenX.Plx`); then every row function at step t is pseudo-Lipschitz in v as soon as the events it
@@ -11,8 +11,6 @@ import TensorEngine.Proofs.Programs.Adam.Congr
 import TensorEngine.Proofs.Programs.General.X.MlpStep
 
 open Finset
-
-set_option linter.deprecated false
 
 noncomputable section
 
@@ -114,21 +112,21 @@ lemma plx_dd {t : ℕ} (ht : 3 * t + 1 < E) : Plx fun v => dd c (U v) (Zs v) t :
 lemma plx_phiRow (k : ℕ) (hk : k ≤ E + 2) : Plx fun v => phiRow c k (U v) (Zs v) := by
   unfold phiRow
   by_cases h0 : 2 ≤ k ∧ (k - 2) % 3 = 0
-  · simp only [if_pos h0]
+  · simp only [ite_eq_left h0]
     exact plx_x1 hc hU hZ (by omega)
-  simp only [if_neg h0]
+  simp only [ite_eq_right h0]
   by_cases h2 : 2 ≤ k ∧ (k - 2) % 3 = 2
-  · simp only [if_pos h2]
+  · simp only [ite_eq_left h2]
     exact plx_dd hc hU hZ (by omega)
-  simp only [if_neg h2]
+  simp only [ite_eq_right h2]
   exact plx_const 1
 
 lemma plx_psiRow (k : ℕ) (hk : k ≤ E + 2) : Plx fun v => psiRow c k (U v) (Zs v) := by
   unfold psiRow
   by_cases h1 : 2 ≤ k ∧ (k - 2) % 3 = 1
-  · simp only [if_pos h1]
+  · simp only [ite_eq_left h1]
     exact (plx_vv hc hU hZ (by omega)).mul ((plx_h2 hc hU hZ (by omega)).comp hc.act)
-  simp only [if_neg h1]
+  simp only [ite_eq_right h1]
   exact plx_const 0
 
 end Plx
@@ -152,14 +150,14 @@ lemma plx_idealZ : ∀ e, Plx fun v => idealZ c Fs Gs (U v) (M v) e := by
   have := Nat.div_mul_le_self e 3
   have := Nat.mod_add_div e 3
   by_cases h0 : e % 3 = 0
-  · simp only [if_pos h0]
+  · simp only [ite_eq_left h0]
     obtain ⟨L, hL⟩ := hF (e / 3)
     exact Plx.comp_vec hL fun r => plx_dd hc hU hZ (by have := r.isLt; omega)
-  simp only [if_neg h0]
+  simp only [ite_eq_right h0]
   by_cases h1 : e % 3 = 1
-  · simp only [if_pos h1]
+  · simp only [ite_eq_left h1]
     exact hM _
-  simp only [if_neg h1]
+  simp only [ite_eq_right h1]
   obtain ⟨L, hL⟩ := hG (e / 3)
   exact Plx.comp_vec hL fun r => plx_x1 hc hU hZ (by have := r.isLt; omega)
 
@@ -177,9 +175,5 @@ include hc hF hG
 /-- **The ideal program's inputs are jointly pseudo-Lipschitz** in (moments, row). -/
 theorem jointPL_idealPhi : JointPL (idealPhi c Fs Gs) := fun a =>
   (plx_ideal_phiRow hc hF hG (fun b => plx_eg_right (a := a) b) (fun b => plx_eg_left (a := a) b) a).pl
-
-/-- **The ideal program's moments are jointly pseudo-Lipschitz** in (moments, row). -/
-theorem jointPL_idealPsi : JointPL (idealPsi c Fs Gs) := fun a =>
-  (plx_ideal_psiRow hc hF hG (fun b => plx_eg_right (a := a) b) (fun b => plx_eg_left (a := a) b) a).pl
 
 end TensorEngine.Programs.AdamMlp

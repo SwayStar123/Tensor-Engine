@@ -18,8 +18,6 @@ import TensorEngine.Proofs.Programs.Adam.Pivots
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamBatch
@@ -36,7 +34,7 @@ lemma fw_decomp {s : ℕ} (hs : s < K c.B d T) (hm : aMat c.B d T s = 0) (htr : 
   have hW : IsW d s := by
     by_contra hW
     unfold aMat at hm
-    rw [if_neg hW] at hm
+    rw [ite_eq_right hW] at hm
     have h1 := congrArg Fin.val hm
     have h0 : ((0 : Fin (K c.B d T + 1)) : ℕ) = 0 := rfl
     rw [h0] at h1
@@ -63,7 +61,7 @@ lemma inpM_eq_phiRow {s u : ℕ} (hs : s ≤ u) (ξ : Fin u → ℝ) :
         (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) ξ)
       = phiRow c s (pRow c T Fs Gs u ξ) (idealZ c Fs Gs (pRow c T Fs Gs u ξ) (pMom c T Fs Gs u)) := by
   unfold GenX.inpM
-  rw [dif_pos hs, one_mul]
+  rw [dite_eq_left hs, one_mul]
   unfold idealPhi
   have hu : ∀ i < s, eg (fun c' : Fin s => GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u
       (pTh c T Fs Gs u) ξ (Fin.castLE hs c')) i = pRow c T Fs Gs u ξ i := fun i hi => by
@@ -71,7 +69,7 @@ lemma inpM_eq_phiRow {s u : ℕ} (hs : s ≤ u) (ξ : Fin u → ℝ) :
       (pTh c T Fs Gs u) ξ) hi
     rw [this]
   have hm : ∀ b < s, eg (fun b' : Fin s => GenX.pg (pTh c T Fs Gs u) 4 b' b') b = pMom c T Fs Gs u b := fun b hb => by
-    simp only [eg, dif_pos hb, dif_pos (lt_of_lt_of_le hb hs)]
+    simp only [eg, dite_eq_left hb, dite_eq_left (lt_of_lt_of_le hb hs)]
   refine phiRow_congr s _ _ _ _ hu fun e he => ?_
   exact idealZ_congr Fs Gs _ _ _ _ e (fun b hb => hu b (by omega)) (fun b hb => hm b (by omega))
 

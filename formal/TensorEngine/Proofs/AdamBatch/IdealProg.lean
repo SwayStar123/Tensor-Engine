@@ -8,8 +8,6 @@ import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamBatch

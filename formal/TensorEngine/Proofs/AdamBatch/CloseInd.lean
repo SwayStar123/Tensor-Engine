@@ -14,14 +14,11 @@ import TensorEngine.Proofs.AdamBatch.CloseBase
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamBatch
 
 open Stab GenX Limits InProb
-
 
 variable {d : ℕ} {c : Cfg d} {T : ℕ} {e : NonSmooth.PExpr 1} {Fs Gs : OuterFns c.B}
 
@@ -69,14 +66,14 @@ lemma rowF_coord_close {t : ℕ} (hS : StepsClose c T Fs Gs t) {b : ℕ} (hx : C
   unfold rowF
   have hbB := bOf_lt c.Bpos (e : ℕ)
   by_cases h1 : (e : ℕ) < t * c.B
-  · simp only [if_pos h1]
+  · simp only [ite_eq_left h1]
     exact (hS _ (tOf_lt (B := c.B) (p := e) h1)).2.2.2.2.2.1 _ hbB
-  simp only [if_neg h1]
+  simp only [ite_eq_right h1]
   by_cases h2 : (e : ℕ) < t * c.B + t * c.B
-  · simp only [if_pos h2]
+  · simp only [ite_eq_left h2]
     have : ((e : ℕ) - t * c.B) / c.B < t := tOf_lt (B := c.B) (p := (e : ℕ) - t * c.B) (by omega)
     exact (hS _ this).2.2.1 _ (Nat.mod_lt _ c.Bpos)
-  simp only [if_neg h2]
+  simp only [ite_eq_right h2]
   exact hx
 
 omit H hcons in
@@ -84,14 +81,14 @@ lemma rowG_coord_close {t : ℕ} (hS : StepsClose c T Fs Gs t) {b : ℕ} (hd : C
     (e : Fin (t * c.B + t * c.B + 1)) : CQ c T Fs Gs fun u z => rowG c t b u z e := by
   unfold rowG
   by_cases h1 : (e : ℕ) < t * c.B
-  · simp only [if_pos h1]
+  · simp only [ite_eq_left h1]
     exact (hS _ (tOf_lt (B := c.B) (p := e) h1)).2.2.2.2.2.1 _ (Nat.mod_lt _ c.Bpos)
-  simp only [if_neg h1]
+  simp only [ite_eq_right h1]
   by_cases h2 : (e : ℕ) < t * c.B + t * c.B
-  · simp only [if_pos h2]
+  · simp only [ite_eq_left h2]
     have : ((e : ℕ) - t * c.B) / c.B < t := tOf_lt (B := c.B) (p := (e : ℕ) - t * c.B) (by omega)
     exact (hS _ this).2.2.1 _ (Nat.mod_lt _ c.Bpos)
-  simp only [if_neg h2]
+  simp only [ite_eq_right h2]
   exact hd
 
 omit hcons in

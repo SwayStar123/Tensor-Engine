@@ -7,8 +7,6 @@ import TensorEngine.Proofs.Programs.Adam.Consistent
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamMlp
@@ -17,11 +15,11 @@ open GenX Limits Stab InProb
 
 lemma eg_castLE' {k K : ℕ} (h : k ≤ K) (w : Fin K → ℝ) {i : ℕ} (hi : i < k) :
     eg (fun c : Fin k => w (Fin.castLE h c)) i = eg w i := by
-  simp only [eg, dif_pos hi, dif_pos (lt_of_lt_of_le hi h)]
+  simp only [eg, dite_eq_left hi, dite_eq_left (lt_of_lt_of_le hi h)]
   rfl
 
 lemma eg_fin {k : ℕ} (f : ℕ → ℝ) {b : ℕ} (hb : b < k) : eg (fun c : Fin k => f c) b = f b := by
-  simp only [eg, dif_pos hb]
+  simp only [eg, dite_eq_left hb]
 
 section Prog
 

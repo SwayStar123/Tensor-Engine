@@ -13,8 +13,6 @@ import TensorEngine.Proofs.Programs.Adam.OuterClose
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamMlp
@@ -25,7 +23,6 @@ variable (c : Cfg) (T : ℕ) (Fs Gs : OuterFns)
 
 /-- A row functional evaluated on the executed rows and on the ideal rows. -/
 abbrev eq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K T + 1) := fun _ Ws i => q (aA c T Ws i) (aZ c T Ws i)
-abbrev iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K T + 1) := fun _ Ws i => q (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i)
 
 /-- The executed and the ideal values of q are close in mean square. -/
 abbrev CQ (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : Prop :=
@@ -50,7 +47,7 @@ lemma idZ_out {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) (i : Fin n) (t : ℕ) :
   show idealZ c Fs Gs _ _ _ = _
   rw [idealZ_eq]
   unfold evIdeal
-  rw [if_neg (by omega), if_pos (by omega), show (3 * t + 1) / 3 = t by omega]
+  rw [ite_eq_right (by omega), ite_eq_left (by omega), show (3 * t + 1) / 3 = t by omega]
 
 lemma aZ_fwd' {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) (i : Fin n) (t : ℕ) :
     aZ c T Ws i (3 * t) = (∑ j, QF c t (rowF c t (aA c T Ws i) (aZ c T Ws i)) (rowF c t (aA c T Ws j) (aZ c T Ws j))) / n := by
@@ -86,7 +83,7 @@ lemma idZ_fwd (hcons : Consistent c T Fs Gs) {n : ℕ} (Ws : Idx (K T + 1) n →
   show idealZ c Fs Gs _ _ _ = _
   rw [idealZ_eq]
   unfold evIdeal
-  rw [if_pos (by omega), show 3 * t / 3 = t by omega, hcons.1]
+  rw [ite_eq_left (by omega), show 3 * t / 3 = t by omega, hcons.1]
   unfold Fform
   exact outerLim_congrF _ fun s => by rw [embA_iA, rowF_iA]
 
@@ -96,7 +93,7 @@ lemma idZ_bwd (hcons : Consistent c T Fs Gs) {n : ℕ} (Ws : Idx (K T + 1) n →
   show idealZ c Fs Gs _ _ _ = _
   rw [idealZ_eq]
   unfold evIdeal
-  rw [if_neg (by omega), if_neg (by omega), show (3 * t + 2) / 3 = t by omega, hcons.2]
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), show (3 * t + 2) / 3 = t by omega, hcons.2]
   unfold Gform
   exact outerLim_congrG _ fun s => by rw [embB_iB, rowG_iB]
 

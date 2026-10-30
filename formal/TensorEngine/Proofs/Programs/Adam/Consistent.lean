@@ -16,8 +16,6 @@ import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamMlp
@@ -92,15 +90,15 @@ lemma idealZ_pair (u m : ℕ → ℝ) : ∀ e < E, idealZ c Fs Gs u m e = idealZ
   have := Nat.div_mul_le_self e 3
   have := Nat.mod_add_div e 3
   by_cases h0 : e % 3 = 0
-  · rw [if_pos h0, if_pos h0, h.1 (e / 3) (by omega)]
+  · rw [ite_eq_left h0, ite_eq_left h0, h.1 (e / 3) (by omega)]
     congr 1
     funext r
     have := r.isLt
     exact dd_congr _ _ _ _ _ (fun _ _ => rfl) fun e' he' => ih e' (by omega) (by omega)
-  rw [if_neg h0, if_neg h0]
+  rw [ite_eq_right h0, ite_eq_right h0]
   by_cases h1 : e % 3 = 1
-  · rw [if_pos h1, if_pos h1]
-  rw [if_neg h1, if_neg h1, h.2 (e / 3) (by omega)]
+  · rw [ite_eq_left h1, ite_eq_left h1]
+  rw [ite_eq_right h1, ite_eq_right h1, h.2 (e / 3) (by omega)]
   congr 1
   funext r
   have := r.isLt
@@ -127,7 +125,7 @@ lemma thStar_agree (s t : Fin (K T)) (hs : (s : ℕ) < min (E + 3) (K T)) (ht : 
   have hkE : k ≤ E + 3 := min_le_left _ _
   funext q
   have hpg : ∀ θ : GenX.ParG (K T), GenX.pg θ q s t = θ s t q := fun θ => by
-    unfold GenX.pg; rw [dif_pos s.isLt, dif_pos t.isLt]
+    unfold GenX.pg; rw [dite_eq_left s.isLt, dite_eq_left t.isLt]
   rw [← hpg (thStar c T Fs Gs), ← hpg (thStar c T Fs' Gs')]
   unfold thStar
   rw [pg_thetaStarGM_stage (aMat T) aTr _ _ _ hk q hs ht, pg_thetaStarGM_stage (aMat T) aTr _ _ _ hk q hs ht,
@@ -142,16 +140,16 @@ lemma star_agree (ξ : Fin (K T) → ℝ) :
     intro b hb
     unfold uStar eg
     by_cases hK : b < K T
-    · rw [dif_pos hK, dif_pos hK]
+    · rw [dite_eq_left hK, dite_eq_left hK]
       exact zG_lt_congr (aMat T) aTr _ (min_le_right _ _) (fun j hj => idealPhi_agree h j (by omega)) _ _
         (fun s t hs ht => thStar_agree h T s t hs ht) ξ ⟨b, hK⟩ (lt_min hb hK)
-    · rw [dif_neg hK, dif_neg hK]
+    · rw [dite_eq_right hK, dite_eq_right hK]
   have hm : ∀ b < E + 3, mStar c T Fs Gs b = mStar c T Fs' Gs' b := by
     intro b hb
     unfold mStar GenX.pg
     by_cases hK : b < K T
-    · rw [dif_pos hK, dif_pos hK, dif_pos hK, dif_pos hK, thStar_agree h T ⟨b, hK⟩ ⟨b, hK⟩ (lt_min hb hK) (lt_min hb hK)]
-    · rw [dif_neg hK, dif_neg hK]
+    · rw [dite_eq_left hK, dite_eq_left hK, dite_eq_left hK, dite_eq_left hK, thStar_agree h T ⟨b, hK⟩ ⟨b, hK⟩ (lt_min hb hK) (lt_min hb hK)]
+    · rw [dite_eq_right hK, dite_eq_right hK]
   refine ⟨hu, hm, fun e he => ?_⟩
   unfold zStar
   rw [idealZ_congr Fs Gs _ (uStar c T Fs' Gs' ξ) _ (mStar c T Fs' Gs') e (fun b hb => hu b (by omega))
@@ -185,14 +183,14 @@ lemma PhiG_agree {c : Cfg} (T t : ℕ) {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree
 lemma embA_pl (t : ℕ) (d : Fin (t + t + 1)) : PseudoLipschitz (fun a : Fin t → ℝ => embA t a d) 1 0 := by
   unfold embA
   by_cases hd : (d : ℕ) < t
-  · simp only [dif_pos hd]; exact Programs.pseudoLipschitz_coord _
-  · simp only [dif_neg hd]; intro u u'; simp
+  · simp only [dite_eq_left hd]; exact Programs.pseudoLipschitz_coord _
+  · simp only [dite_eq_right hd]; intro u u'; simp
 
 lemma embB_pl (t : ℕ) (d : Fin (t + t + 1)) : PseudoLipschitz (fun b : Fin t → ℝ => embB t b d) 1 0 := by
   unfold embB
   by_cases hd : t ≤ (d : ℕ) ∧ (d : ℕ) < t + t
-  · simp only [dif_pos hd]; exact Programs.pseudoLipschitz_coord _
-  · simp only [dif_neg hd]; intro u u'; simp
+  · simp only [dite_eq_left hd]; exact Programs.pseudoLipschitz_coord _
+  · simp only [dite_eq_right hd]; intro u u'; simp
 
 section Reg
 

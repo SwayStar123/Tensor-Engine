@@ -1,6 +1,7 @@
 /- The pivots of all uses of W for a batch whose inputs act' separates (`RidgeSep`), with no rank condition on the
    inputs; for tanh with the logistic loss every batch of nonzero inputs with x_a ≠ ±x_b (a ≠ b) qualifies, including
    B > d (`sep_pivots_tanhCfg`). -/
+import TensorEngine.Proofs.AdamBatch.Exist
 import TensorEngine.Proofs.AdamBatch.FwdRel
 import TensorEngine.Proofs.AdamBatch.Ridge
 import TensorEngine.Proofs.AdamBatch.TanhBatch

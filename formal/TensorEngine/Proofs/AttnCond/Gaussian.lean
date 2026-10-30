@@ -22,7 +22,6 @@ import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Limits.Gaussian
 
 set_option linter.unusedSimpArgs false
-set_option linter.deprecated false
 set_option linter.unusedSectionVars false
 
 open MeasureTheory ProbabilityTheory Finset
@@ -69,12 +68,12 @@ theorem gaussian_row_moments (d n : ℕ) (k : ℝ) (u : Fin n → ℝ) (c c' : F
   rw [e]
   by_cases hcc : c = c'
   · subst hcc
-    simp only [if_true]
+    simp only [ite_true]
     rw [integral_comp_eval (μ := fun _ : Fin d => gaussianReal 0 v) (i := c)
       (f := fun x : ℝ => x * x) (by fun_prop)]
     simp only [← sq]
     rw [integral_sq_gaussianReal_zero, hv]
-  · simp only [hcc, if_false]
+  · simp only [hcc, ite_false]
     have hind : IndepFun (fun z : Fin d → ℝ => z c) (fun z : Fin d → ℝ => z c')
         (Measure.pi fun _ : Fin d => gaussianReal 0 v) :=
       (iIndepFun_pi (μ := fun _ : Fin d => gaussianReal 0 v) (X := fun _ => id)
@@ -236,13 +235,13 @@ theorem contract_gaussian_rows_not_independent (T n d : ℕ) (kq kk : ℝ) (u : 
   have hUsq : ∀ ξ : ℝ, ∫ p, U ξ p ^ 2 ∂(Limits.weightLaw d n) = (kq * Real.sqrt (ξ ^ 2 * α)) ^ 2 := by
     intro ξ
     have := (gaussian_row_moments d n kq (fun l => ξ * u i l) c c).2
-    simp only [if_true, ← sq] at this
+    simp only [ite_true, ← sq] at this
     simp only [U, this, hexp]
     rw [mul_pow, Real.sq_sqrt (by positivity)]
   have hVsq : ∀ ξ : ℝ, ∫ w, V ξ w ^ 2 ∂(Limits.weightLaw d n) = (kk * Real.sqrt (ξ ^ 2 * β)) ^ 2 := by
     intro ξ
     have := (gaussian_row_moments d n kk (fun l => ξ * u j l) c c).2
-    simp only [if_true, ← sq] at this
+    simp only [ite_true, ← sq] at this
     simp only [V, this, hexp]
     rw [mul_pow, Real.sq_sqrt (by positivity)]
   have hsu : ∀ ξ : ℝ, (kq * Real.sqrt (ξ ^ 2 * α)) ^ 2 = kq ^ 2 * α * ξ ^ 2 := fun ξ => by

@@ -160,30 +160,12 @@ theorem netLawD_out0_null (hact : Measurable act) (h0 : ∀ x, act x = 0 → x =
 
 /-! #### The second moments (P5) -/
 
-lemma memLp_sq_gaussian : MemLp (fun x : ℝ => x ^ 2) 2 (gaussianReal 0 1) := by
-  have h := (memLp_id_gaussianReal (μ := 0) (v := 1) 4).integrable_norm_pow (by norm_num)
-  rw [memLp_two_iff_integrable_sq (by fun_prop)]
-  refine h.congr (Filter.Eventually.of_forall fun x => ?_)
-  show ‖x‖ ^ 4 = (x ^ 2) ^ 2
-  rw [Real.norm_eq_abs, ← pow_mul, Even.pow_abs (by decide)]
-
-lemma integral_sq_gaussian : ∫ x, x ^ 2 ∂(gaussianReal 0 1) = 1 := by
-  simpa using integral_sq_gaussianReal_zero 1
-
 lemma cvp_sq_stdPi : CvP (fun n => stdPi n) (fun n v => (∑ i, v i ^ 2) / n) 1 :=
-  (CvP.pi_mean (gaussianReal 0 1) memLp_sq_gaussian).congr_lim integral_sq_gaussian
-
-lemma pl_sq_coord {k : ℕ} (j : Fin k) : Limits.PseudoLipschitz (fun u : Fin k → ℝ => u j ^ 2) 1 1 := by
-  intro u u'
-  have h1 : |u j| ≤ ‖u‖ := by simpa using norm_le_pi_norm u j
-  have h2 : |u' j| ≤ ‖u'‖ := by simpa using norm_le_pi_norm u' j
-  have h3 : |u j - u' j| ≤ ‖u - u'‖ := by simpa using norm_le_pi_norm (u - u') j
-  have h4 : |u j + u' j| ≤ 1 + ‖u‖ + ‖u'‖ := by linarith [abs_add_le (u j) (u' j)]
-  calc |u j ^ 2 - u' j ^ 2| = |u j + u' j| * |u j - u' j| := by
-        rw [← abs_mul]
-        ring_nf
-    _ ≤ (1 + ‖u‖ + ‖u'‖) * ‖u - u'‖ := mul_le_mul h4 h3 (abs_nonneg _) (by positivity)
-    _ = 1 * (1 + ‖u‖ + ‖u'‖) ^ 1 * ‖u - u'‖ := by ring
+  (CvP.pi_mean (gaussianReal 0 1)
+    (Limits.memLp_two_of_growth (f := fun x : ℝ => x ^ 2) (by fun_prop) (C := 1) (p := 2)
+      (fun y => by
+        rw [abs_pow, one_mul]
+        linarith [sq_nonneg |y|]) 1)).congr_lim (by simpa using integral_sq_gaussianReal_zero 1)
 
 lemma netLawD_map_v (d n : ℕ) : (netLawD d n).map (fun θ => θ.2.2) = stdPi n :=
   ((measurePreserving_snd (μ := Limits.weightLaw n n) (ν := stdPi n)).comp
@@ -203,7 +185,7 @@ theorem cvp_V (d : ℕ) : CvP (fun n => netLawD d n) (fun n θ => (∑ i, θ.2.2
 theorem cvp_H : CvP (fun n => netLawD 2 n) (fun n θ => (∑ i, θ.1 i 0 ^ 2) / n) 1 := by
   have h := CvP.transport (μ' := fun n => netLawD 2 n) (f := fun n (θ : (Fin n → Fin 2 → ℝ) ×
     (Fin n → Fin n → ℝ) × (Fin n → ℝ)) => θ.1) (fun n => measurable_fst) (netLawD_map_U 2)
-    ((lln_rows (pl_sq_coord (0 : Fin 2))).congr_lim (by simpa using integral_sq_coord (1 : ℝ) (0 : Fin 2)))
+    ((lln_rows (pseudoLipschitz_coord (0 : Fin 2)).sq).congr_lim (by simpa using integral_sq_coord (1 : ℝ) (0 : Fin 2)))
   exact h
 
 /-! #### The program's array law and `netLawD` (P6) -/

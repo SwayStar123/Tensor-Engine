@@ -17,8 +17,6 @@ import TensorEngine.Proofs.AdamRelu.PivPos
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamRelu
@@ -64,7 +62,7 @@ theorem null_h2 {t : ℕ} (ht : t ≤ T) (hp : pPiv c T Fs Gs (fI t)) :
       = {ξ | (fun ξ : Fin (K T) → ℝ => h2 c (pRow c T Fs Gs (K T) ξ)
           (idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ) (pMom c T Fs Gs (K T))) t) ξ = 0} := by
     ext ξ
-    simp only [Set.mem_setOf_eq, zStar_eq_top, uStar_eq_top]
+    simp only [Set.mem_ofPred_eq, zStar_eq_top, uStar_eq_top]
   rw [e]
   refine stdPi_zero_null_of_affine j
     (meas_row H0.pair.prog (Ev := idealZ c Fs Gs) (a := K T) (q := fun u z => h2 c u z t)
@@ -196,7 +194,7 @@ theorem null_h1_beta0 (hβ : c.β₁ = 0) (hη : c.η ≠ 0) (hpiv : ∀ t < T, 
   have e : ∀ s, {ξ : Fin (K T) → ℝ | h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) s = 0}
       = {ξ | kap c T Fs Gs s ξ = 0} := fun s => by
     ext ξ
-    simp only [Set.mem_setOf_eq, zStar_eq_top, uStar_eq_top, kap]
+    simp only [Set.mem_ofPred_eq, zStar_eq_top, uStar_eq_top, kap]
   intro s
   induction s with
   | zero =>
@@ -232,7 +230,7 @@ theorem null_h1_beta0 (hβ : c.β₁ = 0) (hη : c.η ≠ 0) (hpiv : ∀ t < T, 
         have hx : c.dact (h1 c (pRow c T Fs Gs (K T) ξ) (idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ)
             (pMom c T Fs Gs (K T))) s) = 0 := by
           rw [H0.hc.dact]
-          exact if_neg (not_lt.2 hξ)
+          exact ite_eq_right (not_lt.2 hξ)
         obtain ⟨D, δ, hD, hδ, hform⟩ := adS_beta0 H0.hc hβ (fun r : Fin (s + 1) =>
           d1 c (pRow c T Fs Gs (K T) ξ) (idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ) (pMom c T Fs Gs (K T))) r
             * c.dact (h1 c (pRow c T Fs Gs (K T) ξ) (idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ)
@@ -258,12 +256,12 @@ theorem null_h1_beta0 (hβ : c.β₁ = 0) (hη : c.η ≠ 0) (hpiv : ∀ t < T, 
         (measurableSet_lt measurable_const hm0).inter (hm1 (measurableSet_singleton 0))
       have hsub : {ξ | kap c T Fs Gs (s + 1) ξ = 0} ⊆ {ξ | kap c T Fs Gs s ξ = 0} ∪ N2 := by
         intro ξ hξ
-        simp only [Set.mem_setOf_eq] at hξ
+        simp only [Set.mem_ofPred_eq] at hξ
         by_cases hpos : 0 < kap c T Fs Gs s ξ
         · exact Or.inr ⟨hpos, hξ⟩
         · left
           have := hstay ξ (not_lt.1 hpos)
-          simp only [Set.mem_setOf_eq]
+          simp only [Set.mem_ofPred_eq]
           linarith
       have hconst : ∀ ξ x, kap c T Fs Gs s (Function.update ξ j x) = kap c T Fs Gs s ξ := fun ξ x => by
         unfold kap
@@ -274,7 +272,7 @@ theorem null_h1_beta0 (hβ : c.β₁ = 0) (hη : c.η ≠ 0) (hpiv : ∀ t < T, 
         · have hDh : c.dact (h1 c (pRow c T Fs Gs (K T) ξ) (idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ)
               (pMom c T Fs Gs (K T))) s) = 1 := by
             rw [H0.hc.dact]
-            exact if_pos hpos
+            exact ite_eq_left hpos
           obtain ⟨D, δ, hD, hδ, hform⟩ := adS_beta0 H0.hc hβ (fun r : Fin (s + 1) =>
             d1 c (pRow c T Fs Gs (K T) ξ) (idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ) (pMom c T Fs Gs (K T))) r
               * c.dact (h1 c (pRow c T Fs Gs (K T) ξ) (idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ)
@@ -309,7 +307,7 @@ theorem null_h1_beta0 (hβ : c.β₁ = 0) (hη : c.η ≠ 0) (hpiv : ∀ t < T, 
           exact hsub1.measure_zero volume
         · have : {x : ℝ | Function.update ξ j x ∈ N2} = ∅ := by
             ext x
-            simp only [Set.mem_setOf_eq, Set.mem_empty_iff_false, iff_false, hN2def]
+            simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, hN2def]
             intro hx
             apply hpos
             have := hx.1

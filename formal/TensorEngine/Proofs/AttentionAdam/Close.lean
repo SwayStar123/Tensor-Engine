@@ -21,7 +21,6 @@ variable {S d : ℕ} (c : Cfg S d) (T : ℕ) (Of : OuterFns S)
 
 /-- A row functional evaluated on the executed rows and on the ideal rows. -/
 abbrev eq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K S d T + 4) := fun _ Ws i => q (aA c T Ws i) (aZ c T Ws i)
-abbrev iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K S d T + 4) := fun _ Ws i => q (idA c T Of Ws i) (idZ c T Of Ws i)
 
 /-- The executed and the ideal values of q are close in mean square. -/
 abbrev CQ (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : Prop :=

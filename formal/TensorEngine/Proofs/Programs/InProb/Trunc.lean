@@ -72,13 +72,13 @@ lemma sq_sub_le_trunc (hB : ∀ x, |g x| ≤ B) (hL : ∀ x y, |g x - g y| ≤ L
       have e1 : x r * y r - x' r * y' r = (x r - x' r) * y r + x' r * (y r - y' r) := by ring
       have e2 : ((x r - x' r) * y r + x' r * (y r - y' r)) ^ 2
           ≤ 2 * ((x r - x' r) ^ 2 * y r ^ 2) + 2 * (x' r ^ 2 * (y r - y' r) ^ 2) := by
-        nlinarith [sq_nonneg ((x r - x' r) * y r - x' r * (y r - y' r))]
+        linarith [sq_nonneg ((x r - x' r) * y r - x' r * (y r - y' r))]
       have e3 : (x r - x' r) ^ 2 * y r ^ 2 ≤ (x r - x' r) ^ 2 * s :=
         mul_le_mul_of_nonneg_left (h r).1 (sq_nonneg _)
       have e4 : x' r ^ 2 * (y r - y' r) ^ 2 ≤ s * (y r - y' r) ^ 2 :=
         mul_le_mul_of_nonneg_right (h r).2 (sq_nonneg _)
       rw [e1]
-      nlinarith
+      linarith
     have h4 := sum_le_sum fun r (_ : r ∈ univ) => h3 r
     rw [← mul_sum] at h4
     calc _ ≤ L ^ 2 * ‖(fun r => x r * y r) - fun r => x' r * y' r‖ ^ 2 := h1

@@ -37,9 +37,6 @@ lemma toZero_add {X Y : RV M} (hX : ToZero X) (hY : ToZero Y) : ToZero fun n Ws 
   simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hc
   linarith [abs_add_le (X n Ws) (Y n Ws)]
 
-lemma toZero_neg {X : RV M} (hX : ToZero X) : ToZero fun n Ws => -X n Ws :=
-  toZero_of_le (fun n Ws => by rw [abs_neg]) hX
-
 lemma toZero_const_mul {X : RV M} (hX : ToZero X) (a : ℝ) : ToZero fun n Ws => a * X n Ws := by
   intro ε hε
   have ha : 0 < |a| + 1 := by positivity

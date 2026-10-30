@@ -15,8 +15,6 @@ import TensorEngine.Proofs.Programs.General.X.MPivot
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamBatch
@@ -55,17 +53,17 @@ lemma piv_inp (u : ℕ) (ξ : Fin u → ℝ) :
         (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) ξ)
       = phiRow c u (pRow c T Fs Gs u ξ) (idealZ c Fs Gs (pRow c T Fs Gs u ξ) (pMom c T Fs Gs u)) := by
   unfold GenX.inpM
-  rw [dif_pos le_rfl, one_mul]
+  rw [dite_eq_left le_rfl, one_mul]
   rfl
 
 lemma piv_phi_lt {k : ℕ} (hk : k < d + 1) (m u : Fin k → ℝ) : idealPhi c Fs Gs k m u = 1 := by
   unfold idealPhi phiRow
-  rw [if_neg (fun h => by omega), if_neg (fun h => by omega)]
+  rw [ite_eq_right (fun h => by omega), ite_eq_right (fun h => by omega)]
 
 lemma piv_gram_one {k : ℕ} (hk : k < d + 1) :
     GenX.gramG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k (pTh c T Fs Gs k) k k = 1 := by
   unfold GenX.gramG GenX.inpM
-  simp only [dif_pos le_rfl, piv_phi_lt c Fs Gs hk, mul_one]
+  simp only [dite_eq_left le_rfl, piv_phi_lt c Fs Gs hk, mul_one]
   simp
 
 lemma piv_first {k : ℕ} (hk : k < d + 1) : ∀ s < k, cls (aMat c.B d T) (aTr d) s ≠ cls (aMat c.B d T) (aTr d) k := by
@@ -79,7 +77,7 @@ lemma piv_first {k : ℕ} (hk : k < d + 1) : ∀ s < k, cls (aMat c.B d T) (aTr 
 /-- The first d + 1 G-vars (the columns of U_0 and v_0) are the Gaussian coordinates ξ_k at every later stage. -/
 lemma piv_row_first {u k : ℕ} (hk : k < d + 1) (hu : k < u) (ξ : Fin u → ℝ) :
     pRow c T Fs Gs u ξ k = ξ ⟨k, hu⟩ := by
-  simp only [eg, dif_pos hu]
+  simp only [eg, dite_eq_left hu]
   have hfirst : ∀ s < k, aMat c.B d T s ≠ aMat c.B d T k := fun s hs hm =>
     piv_first c T hk s hs ((cls_eq_iff _ _).2 ⟨hm, by unfold aTr; simp only [decide_eq_decide]; omega⟩)
   rw [show (⟨k, hu⟩ : Fin u) = ⟨k, Nat.succ_le_of_lt hu⟩ from rfl,
@@ -112,8 +110,8 @@ lemma piv_shift_fI (u u' m : ℕ → ℝ) (t b : ℕ) (δ : ℝ) (hu : ∀ i < f
       fun e he => hz e (by unfold eF at *; omega)).symm
   · rw [idealZ_eq, idealZ_eq]
     unfold evIdeal
-    simp only [if_neg (show ¬ (eO c.B t b % 3 = 0) by unfold eO; omega),
-      if_pos (show eO c.B t b % 3 = 1 by unfold eO; omega)]
+    simp only [ite_eq_right (show ¬ (eO c.B t b % 3 = 0) by unfold eO; omega),
+      ite_eq_left (show eO c.B t b % 3 = 1 by unfold eO; omega)]
 
 end Shift
 
@@ -139,13 +137,13 @@ lemma piv_slope_ne (hφ : JointPL (idealPhi c Fs Gs)) {j u : ℕ} (hju : j < u) 
 lemma piv_row_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
     pRow c T Fs Gs u (Function.update ξ j x) i = pRow c T Fs Gs u ξ i := by
   have hiu : i < u := hi.trans j.isLt
-  simp only [eg, dif_pos hiu]
+  simp only [eg, dite_eq_left hiu]
   exact stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
 
 lemma piv_row_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
     pRow c T Fs Gs u (Function.update ξ j x) j
       = pRow c T Fs Gs u ξ j + GenX.pg (pTh c T Fs Gs u) 0 j j * (x - ξ j) := by
-  simp only [eg, dif_pos j.isLt]
+  simp only [eg, dite_eq_left j.isLt]
   exact zG_update_self _ _ _ _ _ ξ j x
 
 /-- A transposed instruction (of the form `bI t b`) of the program, with its slot. -/

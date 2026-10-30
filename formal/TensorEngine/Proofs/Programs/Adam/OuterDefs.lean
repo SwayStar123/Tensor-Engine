@@ -11,8 +11,6 @@ import TensorEngine.Proofs.Programs.Outer.Regular
 
 open MeasureTheory Finset
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamMlp
@@ -115,33 +113,5 @@ lemma sum_qW' {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) :
     ∑ s : Fin t, qW c A Z i j s = Uf c t (fun s => rowG c t (A i) (Z i) (iA t s) * rowG c t (A j) (Z j) (iB t s)) := by
   unfold Uf qW
   simp only [rowG_iA, rowG_iB]
-
-/-! ### Rows with pseudo-Lipschitz coordinates -/
-
-section PlRow
-
-variable (hc : Reg c) {m : ℕ} {U Zs : (Fin m → ℝ) → ℕ → ℝ} (hU : ∀ b, Plx fun v => U v b)
-  (hZ : ∀ e, Plx fun v => Zs v e)
-include hc hU hZ
-
-lemma plx_rowF (t : ℕ) (d : Fin (t + t + 1)) : Plx fun v => rowF c t (U v) (Zs v) d := by
-  unfold rowF
-  by_cases h1 : (d : ℕ) < t
-  · simp only [if_pos h1]; exact plx_dd hc hU (E := 3 * t + 2) (fun e _ => hZ e) (by omega)
-  simp only [if_neg h1]
-  by_cases h2 : (d : ℕ) < t + t
-  · simp only [if_pos h2]; exact plx_x1 hc hU (E := 3 * t) (fun e _ => hZ e) (by omega)
-  simp only [if_neg h2]; exact plx_x1 hc hU (E := 3 * t) (fun e _ => hZ e) le_rfl
-
-lemma plx_rowG (t : ℕ) (d : Fin (t + t + 1)) : Plx fun v => rowG c t (U v) (Zs v) d := by
-  unfold rowG
-  by_cases h1 : (d : ℕ) < t
-  · simp only [if_pos h1]; exact plx_dd hc hU (E := 3 * t + 2) (fun e _ => hZ e) (by omega)
-  simp only [if_neg h1]
-  by_cases h2 : (d : ℕ) < t + t
-  · simp only [if_pos h2]; exact plx_x1 hc hU (E := 3 * t) (fun e _ => hZ e) (by omega)
-  simp only [if_neg h2]; exact plx_dd hc hU (E := 3 * t + 2) (fun e _ => hZ e) (by omega)
-
-end PlRow
 
 end TensorEngine.Programs.AdamMlp

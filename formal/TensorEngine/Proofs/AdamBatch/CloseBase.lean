@@ -11,8 +11,6 @@ import TensorEngine.Proofs.AdamBatch.IdealPW
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamBatch
@@ -23,8 +21,6 @@ variable {d : ℕ} (c : Cfg d) (T : ℕ) (Fs Gs : OuterFns c.B)
 
 /-- A row functional evaluated on the executed rows and on the ideal rows. -/
 abbrev eq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K c.B d T + 1) := fun _ Ws i => q (aA c T Ws i) (aZ c T Ws i)
-abbrev iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K c.B d T + 1) :=
-  fun _ Ws i => q (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i)
 
 /-- The executed and the ideal values of q are close in mean square. -/
 abbrev CQ (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : Prop :=
@@ -99,7 +95,7 @@ lemma idZ_fwd (hcons : Consistent c T Fs Gs) {n : ℕ} (Ws : Idx (K c.B d T + 1)
   show idealZ c Fs Gs _ _ _ = _
   rw [idealZ_eq]
   unfold evIdeal
-  rw [if_pos (by unfold eF; omega), show eF c.B t b / 3 = t * c.B + b by unfold eF; omega, tOf_slot hb, bOf_slot hb,
+  rw [ite_eq_left (by unfold eF; omega), show eF c.B t b / 3 = t * c.B + b by unfold eF; omega, tOf_slot hb, bOf_slot hb,
     hcons.1 t b hb]
   unfold Fform
   exact outerLim_congrF _ fun s b' => by rw [embA_iA, histD_iA, rowF_iA]
@@ -111,7 +107,7 @@ lemma idZ_bwd (hcons : Consistent c T Fs Gs) {n : ℕ} (Ws : Idx (K c.B d T + 1)
   show idealZ c Fs Gs _ _ _ = _
   rw [idealZ_eq]
   unfold evIdeal
-  rw [if_neg (by unfold eB; omega), if_neg (by unfold eB; omega),
+  rw [ite_eq_right (by unfold eB; omega), ite_eq_right (by unfold eB; omega),
     show eB c.B t b / 3 = t * c.B + b by unfold eB; omega, tOf_slot hb, bOf_slot hb, hcons.2 t b hb]
   unfold Gform
   exact outerLim_congrG _ fun s b' => by rw [embB_iB, histX_iB, rowG_iB]

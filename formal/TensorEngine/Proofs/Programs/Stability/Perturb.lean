@@ -12,10 +12,9 @@
    `opNormBound_holds M` and `opNormBoundC_eight M : OpNormBoundC M 8` in Stability/OpNorm.lean;
    Stability/Program.lean has `gvars_msClose'` (no OpNormBound hypothesis) and `gvars_msApprox64` (C² = 64)):
 
-   * `OpNormBoundC M C` : ∀ w : Fin M, P(¬ OpNormLe (blk Ws w / √n) C) → 0;
-     `opNormBound_iff : OpNormBound M ↔ ∃ C, OpNormBoundC M C` (Iff.rfl).
+   * `OpNormBoundC M C` : ∀ w : Fin M, P(¬ OpNormLe (blk Ws w / √n) C) → 0.
    * `MsApprox η V` : ∀ ε > 0, P(η + ε ≤ ms (V n Ws)) → 0   ("ms V ≤ η + o(1) in probability").
-     `msApprox_zero_iff : MsApprox 0 V ↔ MsToZero V`; `msToZero_of_msApprox : (∀ η > 0, MsApprox η V) → MsToZero V`;
+     `msApprox_zero_iff : MsApprox 0 V ↔ MsToZero V`;
      `MsApprox.mono`, `msApprox_add` (ms(a + b) ≤ 2 ms a + 2 ms b), `msToZero_add`, `msToZero_neg`,
      `msToZero_comm` (a − b vs b − a), `msToZero_of_le` (pointwise domination ms V ≤ c · ms U).
 

@@ -7,7 +7,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.DedupThm
 
-set_option linter.deprecated false
 set_option linter.unusedSectionVars false
 
 open Finset MeasureTheory ProbabilityTheory Filter Topology
@@ -140,7 +139,7 @@ theorem weighted_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
     have hb := hselB e
     exact (hD.netQState_eq _ hb _ (dl_signed hB hB' hmap hsgn hκ hmult hb)
       (sel e).1 i).symm
-  simp only [Set.mem_setOf_eq, havg]
+  simp only [Set.mem_ofPred_eq, havg]
   rfl
 
 end Expanded

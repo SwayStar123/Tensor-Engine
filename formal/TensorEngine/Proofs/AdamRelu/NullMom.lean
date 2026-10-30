@@ -18,8 +18,6 @@ import TensorEngine.Proofs.Programs.Adam.Traj
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamRelu
@@ -112,7 +110,7 @@ theorem null_h1_mom (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) (hη : c.η ≠ 
   have e : ∀ s, {ξ : Fin (K T) → ℝ | h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) s = 0}
       = {ξ | kap c T Fs Gs s ξ = 0} := fun s => by
     ext ξ
-    simp only [Set.mem_setOf_eq, zStar_eq_top, uStar_eq_top, kap]
+    simp only [Set.mem_ofPred_eq, zStar_eq_top, uStar_eq_top, kap]
   have h0u : 0 < K T := by
     unfold K
     omega
