@@ -12,7 +12,7 @@ actual constants; analyticity makes cancellation non-generic).
 Floats: a zero that is a product with an exact zero (a zero init's, the deadlock) is exact in IEEE arithmetic too, under
 any rounding or summation order while every value is finite and no eps vanishes in the state dtype (0/0 = NaN,
 `compounding.vanishes`); a zero by cancellation (`cancelled`) and identical copies (`copies.computed`) hold only in exact
-arithmetic (`exact_copies`, `assumptions.EXACT_CANCELLATION`).
+arithmetic (`copies.exact_copies`, `assumptions.EXACT_CANCELLATION`).
 
 Activations: phi(0) == 0 and phi'(0) == 0 are declared per activation (`activations.Activation`), checked against
 the executed functions. A function the frontend traces as a composition is analysed as that composition (cos as an
@@ -26,7 +26,7 @@ from dataclasses import dataclass, field, replace
 import math
 from typing import Callable, Iterable
 
-from .assumptions import EXACT_COPIES, GradientScale, Propagation, Stated
+from .assumptions import GradientScale, Propagation, Stated
 from .exponents import Mono, mono_max, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
@@ -196,13 +196,6 @@ def cancelled(graph: Graph) -> frozenset[str]:
     """Parameters whose gradient is zero by a cancellation, not a product with an exact zero: the loss's invariance,
     at the first block's copies included (`invariant_params`, `first_block_null`)."""
     return invariant_params(graph, _copies(graph))
-
-
-def exact_copies(graph: Graph) -> tuple[Stated, ...]:
-    """The exact-arithmetic assumption on copies computed from copies (`copies.computed`). Cancellations (`cancelled`)
-    are stated per parameter by `solve.derive_for`, where the optimizer says whether a residue acts."""
-    from .copies import computed
-    return (EXACT_COPIES,) if computed(graph) else ()
 
 
 def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],

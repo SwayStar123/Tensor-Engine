@@ -195,7 +195,7 @@ ADAM_EPS_ABOVE_NOISE = Stated(
     "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
 )
 
-# Exact arithmetic (`onset.exact_copies`, `solve.derive_for`). A zero that is a product with an exact zero (the zero-init
+# Exact arithmetic (`copies.exact_copies`, `solve.derive_for`). A zero that is a product with an exact zero (the zero-init
 # deadlock, claim `zero_gradient_fixed_point`) needs none: IEEE arithmetic keeps it under any rounding, summation order or
 # stochastic rounding while every value is finite (inf * 0 = NaN) and no eps vanishes in the state dtype (0/0 = NaN,
 # `compounding.vanishes`).
@@ -215,8 +215,9 @@ EXACT_COPIES = Stated(
     "they stay bitwise identical only if every copy is computed by the same operations in the same order: "
     "nondeterministic reduction order (GPU atomics), stochastic rounding, or a kernel whose summation order depends "
     "on the copy's position makes them differ by ~u, a seed that an unstable symmetric state amplifies. Determinism "
-    "is not permutation-equivariance: deterministic CPU weight-gradient kernels break identical neurons at tile "
-    "remainders of some shapes.")
+    "is not permutation-equivariance, and is kernel-dependent: measured on MKL AVX512 CPU kernels, identical rows "
+    "and columns stayed identical at every probed shape while a weight gradient over identical neurons broke at "
+    "tile remainders; under MKL AVX2 / SSE4_2 some forward products broke too.")
 
 BUILT_DERIVATIVE_ORDER = Stated(
     "built gradients are first order",

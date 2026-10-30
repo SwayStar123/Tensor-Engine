@@ -1,19 +1,19 @@
-"""What floating point does to the engine's exact-arithmetic results (`onset.cancelled`, `onset.exact_copies`), on the
+"""What floating point does to the engine's exact-arithmetic results (`onset.cancelled`, `copies.exact_copies`), on the
 executed path.
 
 (a) A zero that is a product with an exact zero (the zero-init deadlock) is exact in IEEE arithmetic under every
 rounding, summation order and stochastic rounding, while no eps vanishes in the state dtype (0/0 = NaN): no
 assumption. (b) A zero by cancellation (`onset.cancelled`) is a rounding residue ~u, which a non-gradient-linear update
 makes a full-size step (`EXACT_CANCELLATION`). (c) Copies computed from copies stay bitwise identical under copy-alike
-arithmetic; a shuffled reduction order, stochastic rounding or a kernel's tile remainder breaks them at ~u
+arithmetic; a shuffled reduction order, stochastic rounding or (on some CPU kernels) a tile remainder breaks them at ~u
 (`EXACT_COPIES`). Stochastic rounding to bf16 and nondeterministic reduction order are emulated on CPU.
 """
 import pytest
 import torch
 
 from experiments.compounding_bias import grid
-from experiments.exact_arithmetic import (U, derived, first_block_ratios, kernel_case, key_bias_step, shuffled_matmul,
-                                          sr_bf16)
+from experiments.exact_arithmetic import (SIZES, U, derived, first_block_ratios, kernel_case, key_bias_step,
+                                          shuffled_matmul, sr_bf16)
 from tensor_engine import ADAM, LION, SGD, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES
@@ -136,14 +136,16 @@ def test_computed_copies_stay_bitwise_identical_at_the_tested_shapes():
             optimizer.zero_grad()
 
 
-def test_deterministic_weight_gradient_kernels_break_identical_neurons_at_tile_remainders():
-    """Determinism is not permutation-equivariance (`EXACT_COPIES`): the weight gradient dY^T X with identical columns
-    of dY (identical neurons) differs between them at shapes from the probe's failure set (`kernels`: 5 of 216 in fp32),
-    by at most ~8 u, while the forward products with identical rows / columns at the same shapes stay identical."""
-    for m, k, n in ((129, 1, 129), (129, 1, 1000)):
-        differs, rel = kernel_case(torch.float32, m, k, n, "grad")
-        assert differs and 0 < rel <= 8, (m, k, n, rel)
-        assert not any(kernel_case(torch.float32, m, k, n, mode)[0] for mode in ("rows", "cols"))
+def test_kernels_that_break_copies_differ_within_the_summation_bound():
+    """Determinism is not permutation-equivariance (`EXACT_COPIES`), and whether a CPU kernel keeps identical rows,
+    columns or neurons bitwise identical depends on its instruction set (MKL AVX512: only the weight gradient breaks, at
+    tile remainders; AVX2 / SSE4_2: some forward products too), so no break is asserted. Wherever the probe's shapes
+    do break on this platform, the copies differ by at most 2 (reduction length) u sum|terms|: each is within the
+    summation bound of the exact value."""
+    for mode in ("rows", "cols", "grad"):
+        for m, k, n in SIZES:
+            differs, rel, length = kernel_case(torch.float32, m, k, n, mode)
+            assert not differs or 0 < rel <= 2 * length, (mode, m, k, n, rel)
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -210,6 +212,10 @@ def test_a_gradient_linear_update_does_not_state_the_cancellation():
     assert not any(EXACT_CANCELLATION in stated for stated in d.param_stated.values())
 
 
-def test_lint_reports_a_cancelled_parameter_as_zero_in_exact_arithmetic_only():
-    (dead,) = [f for f in lint(_attention(rotated=False), sizes={"d_model": 16}) if f.kind == "dead"]
+@pytest.mark.parametrize("optimizer, stated", [(ADAM, True), (SGD, False)])
+def test_lint_reports_a_cancelled_parameter_as_zero_in_exact_arithmetic_only(optimizer, stated):
+    """The residue's consequence is worded from the derivation's stated set: a full step only where
+    `EXACT_CANCELLATION` is stated for the parameter, else ~u lr."""
+    (dead,) = [f for f in lint(_attention(rotated=False), optimizer, sizes={"d_model": 16}) if f.kind == "dead"]
     assert dead.params == ("b_k",) and dead.scaling.startswith("zero in exact arithmetic only (a cancellation)")
+    assert ("full-size step" in dead.scaling) == stated and ("~u lr" in dead.scaling) == (not stated)
