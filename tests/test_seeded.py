@@ -252,9 +252,25 @@ def test_a_frozen_matrix_between_the_factors_rotates_the_change_and_sums_its_fan
     assert product_pair(graph, "W_1", "W_2") and coupling(d, SGD, "W_1", "W_2") == Mono()
     assert path_reductions(graph, "W_1", "W_2") == {"W_f forward": Mono.of(width=1), "W_f backward": Mono.of(width=1)}
     assert reduction_seed(graph, "W_1", "W_2") == Mono.of(width=Fraction(1, 2)).max(Mono.of(batch=Fraction(1, 2)))
-    # in a residual block the rotated change is not separated from the other blocks' feedback: undetermined
-    with pytest.raises(ValueError, match="undetermined.*not separated"):
-        coupling(derive_for(_residual_pair(frozen=True), SGD), SGD, "W_a", "W_b")
+    # in a residual block the other blocks' feedback stays off the pair's path: W_f keeps the relative change, so the
+    # coupling is the block's without W_f
+    for branch_scale, expected in ((None, Mono()), (Mono.of(depth=Fraction(-1, 2)), Mono.of(depth=Fraction(-1, 2)))):
+        d = derive_for(_residual_pair(branch_scale, frozen=True), SGD)
+        assert coupling(d, SGD, "W_a", "W_b") == expected
+
+
+def test_coupling_on_a_stream_loop_without_a_random_matrix():
+    """Pre-norm block of two gains: the stream feeds W_a's input back through gains only. Each lr is
+    mu / grad = L n (mu 1, grad (L n)^-1), and one W_a step moves W_b's input by its own size (rho = 1), so
+    ||C|| = grad_b rho / mu_a = (L n)^-1 (both factors n entries) and x = L n (L n)^-1 = 1."""
+    g = Graph()
+    d_in, d, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in, encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.gain(g.gain(g.norm(h, "ln"), "W_a", (d,)), "W_b", (d,)), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), d_out, "W_out"))
+    d = derive_for(g, SGD)
+    assert [d.scales[n].mu - d.params[n].grad for n in ("W_a", "W_b")] == [Mono.of(depth=1, width=1)] * 2
+    assert coupling(d, SGD, "W_a", "W_b") == Mono()
 
 
 def test_gradient_linearity_is_declared_not_read_from_the_degree():

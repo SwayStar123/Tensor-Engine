@@ -2728,18 +2728,32 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> tupl
             {t.name: v for t, v in grad.items()}, param_grads)
 
 
-def direct_change(d: Derivation, name: str, channels: tuple[Channel, ...] = CHANNELS) -> dict[str, Mono | None]:
-    """Change per step that parameter ``name``'s update alone sets on each tensor (None: none), the largest over
-    ``channels`` (`rules.Channel`: shared where set directly, local once a fixed random matrix rotates it or other
-    blocks' updates feed back through a stream), read with every tensor at its trained scale (`Derivation.trained`;
-    the other updates off only as sources of change)."""
-    scales = {p: s if p == name else replace(s, mu=None) for p, s in d.scales.items()}
+def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[str, Mono]:
+    """Change per step that parameter ``name``'s update alone sets on its output and along ``path`` (ops after it,
+    each with the input it is reached through), by tensor name, the largest over the change channels: its op's change
+    rule (`rules.delta`) at unchanged inputs, then each path op's on the path input's change alone (every other
+    source of change off), every tensor at its trained scale (`Derivation.trained`) and the copies at their trained
+    deviations (`state`'s sweep)."""
     a = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
-    trained = {t: d.trained(t) for t in d.forward}
-    ctx, _, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=trained)
+    ctx = _sweep(d.graph, d.scales, a, d.evaluated_factors, forward=d.forward)[0]
+    frozen = {p: replace(s, mu=None) for p, s in d.scales.items()}
+    through = {id(op): i for op, i in path}
+    change: dict[Tensor, dict] = {}
+    for op in d.graph.ops:
+        own = op.param is not None and op.param.name == name
+        if not own and id(op) not in through:
+            continue
+        param = op.param.name if op.param else None
+        inputs = {t: NO_CHANGE for t in op.inputs}
+        if not own:
+            entering = op.inputs[through[id(op)]]
+            inputs[entering] = change[entering]
+        terms = _delta_terms(op, [d.trained(t.name) for t in op.inputs], inputs,
+                             d.scales[name] if own else frozen.get(param), frozen.get(param), ctx)
+        change[op.output] = {c: mono_max(terms[c]) for c in CHANNELS}
     if ctx.issues:
         raise DerivationError("invalid training state: " + "; ".join(ctx.issues))
-    return {t.name: mono_max(c[channel] for channel in channels if c[channel] is not None) for t, c in change.items()}
+    return {t.name: mono_max(v for v in c.values() if v is not None) for t, c in change.items()}
 
 
 def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
