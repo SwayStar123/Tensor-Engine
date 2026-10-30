@@ -57,6 +57,11 @@ theorem prenorm_adam_trained_alpha_half_sym_identity_holds : prenorm_adam_traine
     Rules.TrainedDeep.prenorm_trained_half_sym_natural hr H0 hg hme hma hmb hmo hinde hlawe hinda hlawa hindb hlawb
       hindo hlawo hmeas hsym
 
+theorem prenorm_stream_init_part_one_identity_holds : prenorm_stream_init_part_one_identity :=
+  fun _ _ hr _ _ _ _ _ _ _ _ _ H0 _ _ _ _ hg hmeas hsym hme hma hmb hmo =>
+    Rules.TrainedDeep.prenorm_stream_init_part_one hr ⟨H0, Rules.TrainedDeep.pnHop_of_gauss hg⟩
+      ⟨hmeas, Rules.TrainedDeep.measurableSet_pnEvent hme hma hmb hmo, hsym⟩
+
 theorem prenorm_trained_nonvacuous_history_half_identity_holds : prenorm_trained_nonvacuous_history_half_identity :=
   fun _ _ _ hb1 hb1' hb2 hb2' hε t ht c =>
     ⟨Rules.TrainedDeep.Witness.histNetH_base0 hb1 hb1' hb2 hb2' hε ht c,

@@ -358,11 +358,14 @@ PRENORM_GAIN_TRAINED_NONVACUOUS = Claim(
 # ---------------------------------------------------------------------------------------------------------------------
 
 _SUB = (
-    "SUBLAYER STACK on T tokens of width n (`Sub`, `substate`): a sublayer maps the stream x and the stream's change s (carried in "
-    "the prop channel) to its output b(x) and the three channels of its change db(x, s) (shared, local, prop); the stream obeys "
-    "x_(l+1) = x_l + k b_l(x_l), s_(l+1) = s_l + k (db_l,S + db_l,L + db_l,P)(x_l, s_l), as in `PNNet.state`. The norm `mxs` is the "
-    "largest token mean square (the prefix maximum at the last position). The FOUR POINTWISE BOUNDS of sublayer l along the "
-    "realised trajectory (`SubOK`): mxs b <= F, mxs db_S <= U0, mxs db_L <= U1 and the prop channel's LIPSCHITZ bound "
+    "SUBLAYER STACK on T tokens of width n (`Sub`, `substate`): a sublayer maps the stream x and the stream's change s "
+    "(carried in the prop channel) to its output b(x) and the three channels of its change db(x, s) (shared, local, "
+    "prop); this family keeps THREE channels: its prop channel is the exact change f(x + s; θ') - f(x; θ') through the "
+    "trained point, the engine's prop and prop_grown merged, so its bounds hold for their sum, not for the two channels "
+    "the engine reads separately; the stream obeys x_(l+1) = x_l + k b_l(x_l), s_(l+1) = s_l + k (db_l,S + db_l,L + "
+    "db_l,P)(x_l, s_l), as in `PNNet.state`. The norm `mxs` is the largest token mean square (the prefix maximum at the "
+    "last position). The FOUR POINTWISE BOUNDS of sublayer l along the realised trajectory (`SubOK`): mxs b <= F, mxs "
+    "db_S <= U0, mxs db_L <= U1 and the prop channel's LIPSCHITZ bound "
     "mxs db_P <= Λ mxs s. ")
 
 SUBSTACK_STREAM_BOUND = Claim(
@@ -451,14 +454,16 @@ ATTENTION_SUBLAYER_BOUNDS = Claim(
              "sequence length and depth, and of width when ν = |κ| n stays bounded (the engine's score multiplier n^-1 at a "
              "fixed head count; not 1/sqrt(D))"),
     statement=("Deterministic, global in the stream and its change (no ball), fixed head count. " + _ATTN + "Statement, for every "
-               "stream x, change s and position i: the three channels sum EXACTLY to f(x + s; θ') - f(x; θ) (telescope); "
-               "ms f_i <= F; ms db_S,i <= U0; ms db_L,i <= U1; and in the PREFIX norm, if ms s_j <= D for every j <= i then "
-               "ms db_P,i <= Λ D (a bound in s_i alone is false: earlier keys and values move output i). Proof: RMSNorm and "
-               "softmax global Lipschitz (`attention_ops_global`), the value route (a causal row combines vectors without growth) "
-               "and the probability route (a row change of l1 size Δ combines them into at most Δ times their size), the score "
-               "change by Cauchy-Schwarz per head through the feature maps' constants. The value routes cost a factor H (each "
-               "head attends to its own positions): a growing head count at fixed head size is NOT covered "
-               "(`deep_transformer`'s default scale_heads=True), and with the 1/sqrt(D) score scale ν = H sqrt(D) grows with "
+               "stream x, change s and position i: the three channels (prop merging the engine's prop and prop_grown) "
+               "sum EXACTLY to f(x + s; θ') - f(x; θ) (telescope); ms f_i <= F; ms db_S,i <= U0; ms db_L,i <= U1; and "
+               "in the PREFIX norm, if ms s_j <= D for every j <= i then ms db_P,i <= Λ D (a bound in s_i alone is "
+               "false: earlier keys and values move output i). Proof: RMSNorm and softmax global Lipschitz "
+               "(`attention_ops_global`), the value route (a causal row combines vectors without growth) and the "
+               "probability route (a row change of l1 size Δ combines them into at most Δ times their size), the score "
+               "change by Cauchy-Schwarz per head through the feature maps' constants. The value routes cost a factor H "
+               "(each head attends to its own positions): a growing head count at fixed head size is NOT covered "
+               "(`deep_transformer`'s default scale_heads=True), and with the 1/sqrt(D) score scale ν = H sqrt(D) grows "
+               "with "
                "width. The envelopes are discharged for trained networks in `prenorm_transformer_trained_alpha_one`."),
     terms=(),
     lean_identity="""∀ (T n H D : ℕ) (c : Rules.TrainedDeep.AttnCfg) (e : Fin n ≃ Fin H × Fin D) (θ θ' : Rules.TrainedDeep.AttnPar n)
@@ -480,11 +485,12 @@ MLP_SUBLAYER_BOUNDS = Claim(
              "not the engine's channel model"),
     statement=("Deterministic, global, per token. The MLP SUBLAYER (`mlpSub`: f(x; θ) = linear(kb, W_down) φ(linear(ka, W_up) "
                "rmsnormGain(eps, g, x)) on every token, θ = (g, W_up, W_down)) from θ to θ', with its whole own change "
-               "f(x; θ') - f(x; θ) in the shared channel, local channel 0, prop channel f(x + s; θ') - f(x; θ'): the channels sum "
-               "EXACTLY to f(x + s; θ') - f(x; θ). ACTIVATIONS (`ActOK φ Lφ`): |φ a| <= |a| and Lφ-Lipschitz; the executed relu "
-               "(Lφ = 1) and gelu (exact erf form, Lφ = 5/4) qualify. ENVELOPES (`MlpEnv`): eps > 0, gains at most G, gain step at "
-               "most δg, W_up and W_down of θ and θ' with squared gains aA², aB², their steps δA², δB². Statement: for every "
-               "stream and change, mxs f <= F = aB² aA² G², mxs db_S <= U0 = 2 G² δB² aA² + 2 aB² Lφ² (2 G² δA² + 2 aA² δg²), "
+               "f(x; θ') - f(x; θ) in the shared channel, local channel 0, prop channel f(x + s; θ') - f(x; θ') (the "
+               "engine's prop and prop_grown merged): the channels sum EXACTLY to f(x + s; θ') - f(x; θ). ACTIVATIONS "
+               "(`ActOK φ Lφ`): |φ a| <= |a| and Lφ-Lipschitz; the executed relu (Lφ = 1) and gelu (exact erf form, Lφ "
+               "= 5/4) qualify. ENVELOPES (`MlpEnv`): eps > 0, gains at most G, gain step at most δg, W_up and W_down "
+               "of θ and θ' with squared gains aA², aB², their steps δA², δB². Statement: for every stream and change, "
+               "mxs f <= F = aB² aA² G², mxs db_S <= U0 = 2 G² δB² aA² + 2 aB² Lφ² (2 G² δA² + 2 aA² δg²), "
                "db_L = 0, mxs db_P <= Λ mxs s with Λ = aB² Lφ² aA² G²/eps (`SubBound`)."),
     terms=(),
     lean_identity="""(Rules.TrainedDeep.ActOK (Ops.relu : ℝ → ℝ) 1 ∧ Rules.TrainedDeep.ActOK (Ops.gelu : ℝ → ℝ) (5 / 4)) ∧
