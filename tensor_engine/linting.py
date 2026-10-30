@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields
 
-from .assumptions import Assumptions
+from .assumptions import Assumptions, Stated
 from .calculus import ADAM
 from .exponents import ray_label
 from .sde import Undetermined
@@ -25,10 +25,12 @@ class Finding:
     reason: str                     # the structural reason
     scaling: str                    # how it behaves along the scaling axes
     fix: str                        # the design change that removes it
+    assumes: tuple[Stated, ...] = ()    # the stated assumptions it rests on
 
     def __str__(self) -> str:
+        rests = "".join(f"; rests on: {s.name}" for s in self.assumes)
         return (f"[{self.kind}] {', '.join(self.params) or '-'}: {self.reason}; scaling: {self.scaling}; "
-                f"fix: {self.fix}")
+                f"fix: {self.fix}{rests}")
 
 
 def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), training=None, sizes=None,
@@ -95,7 +97,7 @@ def _dead(graph, sizes, seq: int | None) -> list[Finding]:
         cuts = sorted(reasons[name], key=str)
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in cuts))
         found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(map(str, cuts))}",
-                             "an exact zero gradient by structure at the executed sizes", fix))
+                             "an exact zero gradient by structure at the executed sizes", fix, live.assumes))
     return found
 
 

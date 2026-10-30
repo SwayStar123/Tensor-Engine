@@ -63,6 +63,7 @@ class Liveness:
     params: dict[str, torch.Tensor]                 # parameter copy (`GraphModel` key) -> its live entries
     dims: dict[str, tuple[str, ...]]                # parameter copy -> its stored axes' dim names
     reasons: dict[str, tuple[Cut, ...]]             # parameter copy with a dead entry -> why
+    assumes: tuple[Stated, ...]                     # `LOSS_READS_ALL`, unless ``roots`` were given
 
     @property
     def dead(self) -> list[str]:
@@ -145,6 +146,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         known = of(op).constants(op, step)
         constants.append(varying(out.shape) if known is None else known)
     demand = [torch.zeros(step.out_shape, dtype=torch.bool) for step in steps]
+    roots_given = roots is not None
     if roots is None:
         roots = {t.name: True for t in (*graph.loss_inputs, *graph.return_inputs) if t.producer is not None}
     for name, mask in roots.items():
@@ -225,7 +227,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
     for i, (op, layer, _, _) in enumerate(tape):
         key = (op.output.name, layer)
         tensors[key] = demand[i] if key not in tensors else tensors[key] | demand[i]
-    return Liveness(tensors, params, dims, reasons)
+    return Liveness(tensors, params, dims, reasons, () if roots_given else (LOSS_READS_ALL,))
 
 
 def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth: int = 2, batch: int = 2,

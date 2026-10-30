@@ -430,6 +430,19 @@ def test_zero_init_readout_learns_features_from_step_two():
     assert all("from step 1" in r.verdict for r in bad if r.step == 0)
 
 
+def test_comparison_reports_the_transient_orders_assumption_when_it_reads_them():
+    """A "TP smaller" row is annotated from the engine's transient orders (`onset.orders`), which rest on
+    `TRANSIENT_PROPAGATION`: that run reports it; a run that reads none of them does not."""
+    from tensor_engine.onset import TRANSIENT_PROPAGATION
+
+    def reported(rows):
+        return [r for r in rows if r.quantity == "limit" and r.name == "transient orders"]
+
+    (row,) = reported(_verdicts(mlp_zero_readout(), SGD, MLP_BASE, lr=0.5))
+    assert row.note == f"{TRANSIENT_PROPAGATION.name}: {TRANSIENT_PROPAGATION.statement}"
+    assert reported(_verdicts(mlp(depth=3, act="tanh"), SGD, MLP_BASE)) == []
+
+
 def _tf_data():
     gen = torch.Generator().manual_seed(0)
     return torch.randint(0, 16, (2, 4), generator=gen), torch.randint(0, 16, (2, 4), generator=gen)
