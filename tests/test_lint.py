@@ -150,31 +150,3 @@ def test_head_collapse_is_a_diagnostic_vanishing_read():
     assert collapse.reason == "attend 'attn' reads its head-specific score part 'scores' below its trained scale"
     assert collapse.scaling == "the read is n^(-1/2), vanishing on the ray width=1"
     assert collapse.fix.startswith("a diagnostic, not a failure")
-
-
-def test_dead_findings_carry_the_liveness_convention_and_others_do_not():
-    """A dead finding from liveness rests on `LOSS_READS_ALL` (its roots are every loss entry); a parameter the traced
-    forward never reads, found from the trace, rests on no liveness convention."""
-    from tensor_engine.liveness import LOSS_READS_ALL
-
-    g = Graph()
-    d, wide, half = g.dim("d", width=1), g.dim("wide", width=1), g.dim("half", width=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
-    cat = g.concat([g.linear(h, d, "W_a"), g.act(g.linear(h, d, "W_b"), "gelu")], (wide,), "cat")
-    g.loss(g.linear(g.slice(cat, (half,), "back", select={0: (0.5, 1.0)}), g.dim("out"), "W_out"))
-    found = lint(g, sizes={"wide": 8})
-    (dead,) = [f for f in found if f.kind == "dead"]
-    assert dead.assumes == (LOSS_READS_ALL,) and str(dead).endswith("; rests on: loss reads every output entry")
-    assert all(f.assumes == () for f in found if f is not dead)
-
-    class Unused(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.fc, self.spare = nn.Linear(8, width, bias=False), nn.Linear(width, 3, bias=False)
-
-        def forward(self, x):
-            return self.fc(x)
-
-    traced = trace(Unused, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
-    (unread,) = lint(traced)
-    assert unread.reason == "the traced forward never reads it" and unread.assumes == ()

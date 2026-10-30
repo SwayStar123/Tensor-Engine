@@ -397,7 +397,8 @@ def test_unrouted_expert_dead():
 
 
 def test_liveness_states_its_loss_convention_unless_roots_are_given():
-    """Default roots (every entry of the loss) rest on `LOSS_READS_ALL`; roots the caller names do not."""
+    """The live set under the default roots (every entry of the loss) rests on `LOSS_READS_ALL`; roots the caller names
+    rest on nothing."""
     from tensor_engine.liveness import LOSS_READS_ALL
 
     model, inputs = generic_model(unrouted_graph(), 0, sizes={"live": 3, "one": 1, "experts": 4, "top": 2})

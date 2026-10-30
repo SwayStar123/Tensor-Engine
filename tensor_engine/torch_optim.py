@@ -419,11 +419,6 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         cos = torch.stack([(p * p0).sum() / (p.norm() * p0.norm()) for p, p0 in self.anchors])
         return torch.arccos(cos.clamp(-1.0, 1.0)).pow(2).mean().sqrt().item()
 
-    @property
-    def clip_assumptions(self) -> tuple:
-        """What the score clip applied after each step rests on (none without one)."""
-        return () if self.score_clip is None else self.score_clip.assumes
-
     @torch.no_grad()
     def step(self):
         if not self.lr_free:
