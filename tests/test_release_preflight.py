@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -32,6 +34,9 @@ def release(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("RELEASE_ROOT", str(root))
     monkeypatch.setenv("RELEASE_VENV", str(venv))
+    monkeypatch.setenv("EBROOTPYTORCH", str(Path(torch.__file__).parents[1]))    # the module route, torch provided by "the module"
+    monkeypatch.delenv("RELEASE_CONTAINER", raising=False)
+    monkeypatch.setattr(check_env, "QUOTA_TOOLS", ())
     monkeypatch.setattr(check_env.shutil, "disk_usage", lambda path: SimpleNamespace(free=10**15))
     return root
 
@@ -51,7 +56,7 @@ def test_preflight_flags_binaries_built_for_another_machine(release, monkeypatch
     other = "aarch64" if platform.machine() == "x86_64" else "x86_64"
     monkeypatch.setattr(check_env.platform, "machine", lambda: other)
     problems = _fails()
-    for name in check_env.COMPILED:
+    for name in ("torch", "numpy", "scipy", "highspy", "pyarrow", "tokenizers", "safetensors", "matplotlib"):
         assert any(p.startswith(f"{name}: ") and f"this host is {other}" in p for p in problems), name
 
 
@@ -66,6 +71,50 @@ def test_preflight_flags_a_pip_torch_shadowing_the_module(release, monkeypatch):
     problems = _fails()
     assert any(p.startswith("torch is a pip copy inside RELEASE_VENV") for p in problems)
     assert any(p.startswith("numpy is a pip copy inside RELEASE_VENV") for p in problems)
+
+
+def test_torch_must_come_from_the_provider_of_the_route(release, monkeypatch, tmp_path):
+    torch_root = Path(torch.__file__).parents[1]
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    # module route: under $EBROOTPYTORCH passes (the fixture); anywhere else, or no module loaded, fails
+    monkeypatch.setenv("EBROOTPYTORCH", str(elsewhere))
+    assert any(p.startswith("torch comes from") and "EBROOTPYTORCH" in p for p in _fails())
+    monkeypatch.delenv("EBROOTPYTORCH")
+    assert any(p.startswith("EBROOTPYTORCH is not set") for p in _fails())
+    # container route: under the container's prefix passes, a host or user-site copy fails
+    monkeypatch.setenv("RELEASE_CONTAINER", "/containers/release.sif")
+    monkeypatch.setattr(sys, "base_prefix", str(torch_root))
+    assert _fails() == []
+    monkeypatch.setattr(sys, "base_prefix", str(elsewhere))
+    assert any(p.startswith("torch comes from") and "sys.base_prefix" in p for p in _fails())
+
+
+def test_a_user_site_or_venv_torch_fails_whichever_route(release, monkeypatch, tmp_path):
+    user_site = tmp_path / "home" / ".local" / "lib" / "python3" / "site-packages"
+    venv = tmp_path / "venv"
+    for copy in (user_site, venv / "lib" / "site-packages"):
+        assert check_env._torch_origin_problem(copy / "torch" / "__init__.py") is not None    # module route: EBROOTPYTORCH is elsewhere
+    monkeypatch.setenv("RELEASE_CONTAINER", "/containers/release.sif")
+    monkeypatch.setattr(sys, "base_prefix", "/usr")
+    for copy in (user_site, venv / "lib" / "site-packages"):
+        assert check_env._torch_origin_problem(copy / "torch" / "__init__.py") is not None
+    assert check_env._torch_origin_problem("/usr/local/lib/python3/dist-packages/torch/__init__.py") is None
+
+
+def test_every_pinned_requirement_is_probed(release, monkeypatch, tmp_path):
+    requirements = tmp_path / "requirements.txt"
+    requirements.write_text("scipy==1.0\npytest==8.0\n")    # pure Python: probed and versioned, but it ships no .so to check
+    monkeypatch.setattr(check_env, "REQUIREMENTS", requirements)
+    info, problems = check_env.preflight("small", gpu=False)
+    assert problems == []
+    assert [line.split()[0] for line in info[1:-1]] == ["torch", "numpy", "scipy", "pytest"]
+    assert check_env._required_packages()[:2] == ("torch", "numpy")
+
+
+def test_the_shipped_requirements_are_all_probed():
+    pinned = {line.split("==")[0].replace("-", "_") for line in check_env.REQUIREMENTS.read_text().split()}
+    assert pinned and pinned <= set(check_env._required_packages())
 
 
 def test_preflight_requires_cuda_only_in_gpu_mode(release, monkeypatch):
@@ -94,8 +143,21 @@ def test_preflight_fails_when_the_disk_is_too_small(release, monkeypatch):
     monkeypatch.setattr(check_env.shutil, "disk_usage", lambda path: SimpleNamespace(free=10 * GIB))
     problems = _fails()
     assert len(problems) == 1
-    assert "10 GiB filesystem free space (quota not checked)" in problems[0] and "in-flight checkpoints on 8 nodes" in problems[0]
+    assert "10 GiB filesystem free space" in problems[0] and "quota not checked" in problems[0] and "in-flight checkpoints on 8 nodes" in problems[0]
     assert "tokens" not in problems[0]    # the shards already exist
+
+
+def test_preflight_shows_the_quota_tool_output_next_to_the_estimate(release, monkeypatch, tmp_path):
+    tool = tmp_path / "bin" / "jutil"
+    tool.parent.mkdir()
+    tool.write_text("#!/bin/bash\necho \"quota args: $*\"\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tool.parent}:{os.environ['PATH']}")
+    monkeypatch.setattr(check_env, "QUOTA_TOOLS", (("jutil", "user", "dataquota"),))
+    info, problems = check_env.preflight("small", gpu=False)
+    assert problems == []
+    assert any("quota: `jutil user dataquota` exit 0:\nquota args: user dataquota" in line for line in info)
+    assert not any("quota not checked" in line for line in info)
 
 
 def test_preflight_counts_the_shards_while_the_data_is_missing(release, monkeypatch):

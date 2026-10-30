@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from experiments.p06_jupiter import staged_inputs
-from experiments.release import check_env
+from experiments.release import check_env, sweep
 from experiments.release.pack import commands, outcome
 from tests.test_release_train import _records, _tiny_config, _write_data
 
@@ -72,15 +72,24 @@ def test_run_requeue_target_handles_array_and_plain_jobs():
 
 def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
     seen = []
+    traced = object()
 
     class Derivation:
         issues = ()
 
     def fake_engine(config):
         seen.append(config)
-        return object(), Derivation(), object()
+        return traced, Derivation(), object()
+
+    linted = []
+
+    def fake_lint(graph, optimizer, *, training, derivation):
+        linted.append((graph, optimizer, training, derivation))
+        return ["dead parameter x"] if len(linted) == 2 else []
 
     monkeypatch.setattr(check_env.arms, "_engine", fake_engine)
+    monkeypatch.setattr(check_env.arms, "engine_training", lambda graph: ("training", graph))
+    monkeypatch.setattr(check_env, "lint", fake_lint)
     llama = check_env._trace_arch("llama")
     deepseek = check_env._trace_arch("deepseek")
     assert (seen[0].width, seen[0].depth, seen[0].dims) == (1024, 16, {})
@@ -88,6 +97,10 @@ def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
     assert seen[1].dims == check_env.DEEPSEEK_DIMS
     assert llama["issues"] == [] and llama["seconds"] >= 0
     assert deepseek["issues"] == [] and deepseek["seconds"] >= 0
+    assert [(g, o, t) for g, o, t, _ in linted] == [(traced, check_env.ADAM, ("training", traced))] * 2    # as the train test lints
+    assert (llama["lint_findings"], deepseek["lint_findings"]) == (0, 1)
+    assert deepseek["lint_messages"] == ["dead parameter x"]
+    assert llama["max_rss_gib"] > 0
 
 
 def test_stage1b_submits_distributed_bench_and_requeue_jobs():
@@ -97,6 +110,12 @@ def test_stage1b_submits_distributed_bench_and_requeue_jobs():
     assert "--nodes=2 --time=00:20:00" in script
     assert "--signal=B:USR1@300" in script
     assert "smoke-requeue-n2.list" in script
+
+
+def test_the_node_cap_is_one_constant():
+    assert check_env.MAX_NODES is sweep.MAX_NODES
+    width, depth = sweep.PROTOCOL["variants"]["medium"]["targets"]["llama"]
+    assert sweep.base_config("medium", "T", "llama", "engine", width, depth, -8, 1)["nodes"] <= sweep.MAX_NODES
 
 
 def test_slurm_jobs_resolve_repository_from_submit_directory():
@@ -145,9 +164,15 @@ def _fake_env_sh(submit_dir, root):
     slurm.mkdir(parents=True)
     for name in ("run.sbatch", "pack.sbatch", "requeue.sh"):
         shutil.copy(SLURM / name, slurm / name)
+    # the interpreter, except that the GPU preflight (no GPU here) is logged and answers with $PREFLIGHT_EXIT
+    python = _script(
+        submit_dir / "release_python",
+        f'#!/bin/bash\nif [[ $* == *experiments.release.check_env* ]]; then echo "$*" >>"$STUB_LOG.preflight"\n'
+        f'    echo "PREFLIGHT FAIL: stub" >&2\n    exit "${{PREFLIGHT_EXIT:-0}}"\nfi\nexec "{Path(sys.executable).as_posix()}" "$@"\n',
+    )
     (slurm / "env.sh").write_text(
         f"REPO={ROOT.as_posix()}\nexport RELEASE_ROOT={root.as_posix()}\nexport PYTHONPATH={ROOT.as_posix()}\n"
-        f'release_python=("{Path(sys.executable).as_posix()}")\nMASTER_ADDR=node1\nMASTER_PORT=1\n'
+        f'release_python=("{python.as_posix()}")\nMASTER_ADDR=node1\nMASTER_PORT=1\n'
     )
     return slurm
 
@@ -319,10 +344,10 @@ def test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes(clu
     ]
 
 
-def _pack(cluster, tmp_path, commands, index=0):
+def _pack(cluster, tmp_path, commands, index=0, **env):
     task_list = tmp_path / "tasks"
     task_list.write_text("".join(f"{command}\n" for command in commands))
-    result = _run_sbatch(cluster, tmp_path, "pack.sbatch", [task_list, 4], SLURM_ARRAY_TASK_ID=str(index))
+    result = _run_sbatch(cluster, tmp_path, "pack.sbatch", [task_list, 4], SLURM_ARRAY_TASK_ID=str(index), **env)
     failed = tmp_path / "root" / "logs" / "tasks" / "failed.txt"
     return result, failed.read_text().splitlines() if failed.exists() else []
 
@@ -443,8 +468,6 @@ def cluster_with_venv(cluster, tmp_path):
 )
 def test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory(cluster_with_venv, tmp_path, script):
     if script[0] == "advance.sh":    # stage 2 needs Stage 1b's calibration of every shape it submits
-        from experiments.release import sweep
-
         shapes = {
             sweep.shape_key(c): c["micro_seqs"]
             for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", Path("/nonexistent"))
@@ -456,7 +479,53 @@ def test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory(cl
         env=cluster_with_venv["env"], text=True, capture_output=True, cwd=ROOT / "experiments",
     )
     assert result.returncode == 0, result.stderr[-2000:]    # the sbatch stub refuses a script path that does not exist
-    assert [line for line in _calls(cluster_with_venv) if line.startswith("sbatch")]
+    calls = [line for line in _calls(cluster_with_venv) if line.startswith("sbatch")]
+    assert calls
+    arrays = [call for call in calls if "--array=" in call]
+    assert arrays
+    for call in arrays:    # at most MAX_NODES nodes of the array's elements run at once
+        nodes = int(call.split("--nodes=")[1].split()[0]) if "--nodes=" in call else 1
+        assert call.split("--array=")[1].split()[0].endswith(f"%{sweep.MAX_NODES // nodes}"), call
+
+
+def test_stage1b_holds_every_gpu_job_until_the_environment_passes(cluster_with_venv):
+    result, submitted = _login(cluster_with_venv, ["stage1b.sh"])
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert "check_env.sbatch" in submitted[0] and "--dependency" not in submitted[0]
+    assert len(submitted) > 2
+    for call in submitted[1:]:
+        assert "--dependency=afterok:4242" in call.split(), call    # the stub's id for the environment job
+    assert any("--signal=B:USR1@300" in call for call in submitted[1:])
+
+
+@pytest.mark.parametrize("preflight_exit", ["0", "1"])
+def test_pack_checks_the_gpu_environment_before_any_task(cluster, tmp_path, preflight_exit):
+    marker = tmp_path / "ran"
+    result, _ = _pack(cluster, tmp_path, [f"bash -c 'touch {marker.as_posix()}'"], PREFLIGHT_EXIT=preflight_exit)
+    assert Path(f"{cluster['log']}.preflight").read_text().split() == [
+        "-m", "experiments.release.check_env", "--preflight", "--gpu",
+    ]
+    assert marker.exists() is (preflight_exit == "0")
+    assert result.returncode == int(preflight_exit)
+    if preflight_exit == "1":
+        assert "PREFLIGHT FAIL: stub" in result.stderr and "no task started" in result.stderr
+    assert _calls(cluster) == []    # a failed environment is never requeued
+
+
+def test_env_container_route_loads_no_module_and_keeps_only_the_repository_on_pythonpath(cluster, tmp_path, module_stub):
+    modules = tmp_path / "modules.log"
+    module_stub.write_text(f'module() {{ echo "$*" >>{modules.as_posix()}; export PYTHONPATH=/module/site; }}\n')
+    container = _source_env(
+        cluster, tmp_path, module_stub, "set -eu", 'echo "$PYTHONPATH|$PYTHONNOUSERSITE"', RELEASE_CONTAINER="/c/release.sif",
+        PYTHONPATH="/host/site",
+    )
+    assert container.returncode == 0, container.stderr
+    assert container.stdout.strip() == f"{ROOT}|1"
+    assert "load" not in modules.read_text()
+    modules.unlink()
+    host = _source_env(cluster, tmp_path, module_stub, "set -eu", 'echo "$PYTHONPATH"')
+    assert "load Stages/2026 GCC OpenMPI PyTorch" in modules.read_text()
+    assert host.stdout.strip().endswith("/module/site")
 
 
 def test_shell_scripts_are_checked_out_with_unix_line_endings():

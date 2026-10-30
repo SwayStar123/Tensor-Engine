@@ -75,7 +75,7 @@ def _environment(path):
         and payload.get("nodes", 0) >= 2
         and isinstance(payload.get("gpus_per_node"), list)
         and len(payload["gpus_per_node"]) == payload.get("nodes")
-        and all(count == 4 for count in payload["gpus_per_node"])
+        and all(count == sweep.GPUS_PER_NODE for count in payload["gpus_per_node"])
     )
     required &= all(
         payload.get(key)

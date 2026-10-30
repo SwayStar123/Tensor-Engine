@@ -3,7 +3,12 @@ nounset=false
 [[ $- == *u* ]] && nounset=true
 set +u    # the JSC module scripts read unset variables
 module --force purge
-module load Stages/2026 GCC OpenMPI PyTorch
+if [[ -n ${RELEASE_CONTAINER:-} ]]; then    # the container brings its own torch: the host module's must not reach it through the inherited env
+    unset PYTHONPATH
+    export PYTHONNOUSERSITE=1    # Apptainer mounts $HOME, so a ~/.local torch would otherwise shadow the image's
+else
+    module load Stages/2026 GCC OpenMPI PyTorch
+fi
 $nounset && set -u
 for variable in RELEASE_ROOT RELEASE_VENV; do
     [[ -n ${!variable:-} ]] || {

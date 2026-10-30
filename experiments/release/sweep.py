@@ -17,6 +17,7 @@ from experiments.models.llama import Llama
 from . import arms
 
 GPUS_PER_NODE = 4    # JUPITER booster node
+MAX_NODES = 8    # 32 GPUs, the most any stage runs at once (the disk estimate and the compute table assume it)
 
 # Single source of truth for protocol dimensions, grids, and compute accounting.
 PROTOCOL = {
@@ -148,7 +149,7 @@ def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, exper
     if nodes is None:
         work = _flops_per_token(arch, width, depth, seq, vocab, experts) * tokens
         capacity_10h = 10 * 3600 * GPUS_PER_NODE * PROTOCOL["peak_flops"] * _assumed_mfu(arch, width)
-        nodes = min(8, max(1, math.ceil(work / capacity_10h)))
+        nodes = min(MAX_NODES, max(1, math.ceil(work / capacity_10h)))
     parallel = "fsdp" if params > 1.5e9 else "ddp"
     state = 16 * params / (GPUS_PER_NODE * nodes if parallel == "fsdp" else 1)
     if arch == "llama":

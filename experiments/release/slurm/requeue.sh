@@ -1,7 +1,8 @@
 #!/bin/bash
 # A job's work is at most ~11.8 h of its 12 h limit. The longest planned run (MEDIUM Llama, sweep.py: 9.1 h on 4 nodes at
-# the assumed MFU) takes one job; at a third of the assumed MFU it takes three (two requeues). Cap 5 leaves room for
-# preemption and node-failure requeues, which also count in SLURM_RESTART_COUNT, but stops a crash or STOP loop.
+# the assumed MFU) takes one job; at a third of the assumed MFU it takes three (two requeues). The literal cap 5 is chosen
+# from this arithmetic: it leaves room for preemption and node-failure requeues, which also count in SLURM_RESTART_COUNT,
+# but stops a crash or STOP loop.
 RELEASE_MAX_REQUEUES=${RELEASE_MAX_REQUEUES:-5}
 
 request_requeue() {
