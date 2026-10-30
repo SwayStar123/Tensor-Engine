@@ -1,4 +1,13 @@
 # Done
+- **P0.8.4 (b) cited theorems tied to their rules (2026-10-30).** The trained-network theorems conclude bounds on
+  `EvaluatesTo 1 <ops> vs`, the evaluation the differential test compares with the engine (which now also asserts the
+  engine equals the Lean reading on residual streams). The map's statement test counts the evaluator only, not
+  exponent literals or tables, and credits a claim whose proof lies inside an engine root's (via use). Rules read
+  their claims' facts (proved Lean propositions), the Newton-Schulz band (proved down to 1/500, also in
+  `muon_rank_cap`), `centred_mean_square` (LayerNorm) and the momentum ledger; unmasked softmax shift invariance is
+  proved. `Stated` links the claims proving its consequence or a special case; backward reliances reach the
+  parameters upstream through claim regimes; no assumption is silent. Map: rule model 24% (old test) -> 20%, cited
+  4% -> 6%, single-source 8%; 20 of 107 assumptions have their consequence proved.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

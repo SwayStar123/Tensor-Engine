@@ -304,10 +304,8 @@ RESEARCH_AREA_REASONS = {
     "TrainingNoAtom": "training regularity research, not a shipped rule",
     "RatesPair": "finite-width pairing-rate research, not a shipped rule",
     "ErfBridge": "verified numerical-function infrastructure, not a shipped exponent rule",
-    "TrainedAttention": "trained-attention theory, not a shipped rule",
     "PreNormLimit": "pre-norm limit research, not a shipped rule",
     "AttentionHeads": "growing-head limit research, not a shipped rule",
-    "TrainedStack": "trained-stack theory, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
 }
