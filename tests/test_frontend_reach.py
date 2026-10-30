@@ -228,6 +228,14 @@ def test_addmm_with_flattened_tokens_is_a_linear_map():
     assert [op.kind for op in traced.graph.ops][:2] == ["linear", "bias"]
 
 
+def test_flattened_tokens_flattened_again_are_the_same_rows():
+    """Mixtral flattens the tokens for its MoE block, and its router flattens them again (a same-shape reshape)."""
+    def body(self, y):
+        b, t, d = y.shape
+        return self.proj(y.view(-1, d).reshape(-1, d)).view(b, t, d)
+    assert _kinds(_trace(body)) == ["linear", "linear", "linear"]
+
+
 class _Timestep(nn.Module):
     def __init__(self, width, consume=False):
         super().__init__()

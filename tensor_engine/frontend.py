@@ -4131,6 +4131,8 @@ class _Builder:
         axis. So splitting heads keeps features, token merge (2x2 positions folded with the
         channels) gives features, and token split (features unfolded next to positions) gives
         positions again."""
+        if self.shapes(n) == self.shapes(n.args[0]):
+            return x                            # the identity, e.g. flattened token rows flattened again
         shape_args = n.args[1:]
         if len(shape_args) == 1 and isinstance(shape_args[0], fx.Node) and shape_args[0].target is torch.Size:
             shape_args = shape_args[0].args     # a torch.Size built from sizes, e.g. x.size()[:-1] + (n,)
