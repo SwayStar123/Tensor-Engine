@@ -423,7 +423,7 @@ def test_attained_step_magnitude_follows_the_damping_not_the_transform():
     every = set(small.params)
     vectors = {name for name, p in small.params.items() if not p.is_matrix}
     for optimizer in (ADAM, ADAFACTOR, SHAMPOO, SOAP, Sphere(ADAM),
-                      Chain(Grafted(Elementwise(), Orthogonal()))):     # Adam sizes the graft; no shared homogeneity
+                      Chain(Grafted(Elementwise(), Rotated()))):        # both parts damped, one shared scale
         assert attained(small, optimizer) == every, optimizer.name
     for optimizer in (MUON, Chain(UnitRMS(Orthogonal(), 0.2), "rms"),
                       Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "rms_actual")):
