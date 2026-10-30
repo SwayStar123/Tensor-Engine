@@ -87,21 +87,23 @@ class DepthRead(Primitive):
     sums = Sums.DECLARED
 
     def sum_rule(self, op, d):
-        """Per source the key's mean square over the features (aligned) and its logit w . u over them (CLT for a random
-        query; a zero or trained query read aligned, `QUERY_UPDATE`); over the n sources the softmax's denominator
-        (positive, aligned) and the mixture sum_s alpha_s v_s (uniform weights on `UNCORRELATED` sources at init, the
-        convex bound for a random query; `product_sum`). Backward (`backward_sum`): the mixing weights' g . v_s over the
+        """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
+        query read aligned, `QUERY_UPDATE`; else CLT); over the n sources the softmax's denominator (positive,
+        aligned) and the mixture sum_s alpha_s v_s (`product_sum`: weights 1/n, on `UNCORRELATED` sources for a zero
+        query, the convex bound for a random one). Backward (`backward_sum`): the mixing weights' g . v_s over the
         features, sum_s alpha_s dalpha_s over the sources, each key's radial projection over the features; the query's
-        gradient over its uses times the sources (`weight_gradient`). The stack's gradient summed over the blocks
-        reading it is the graph's repeated-read sum (`solve._repeated_reads`), not this op's."""
+        gradient over its uses times the sources (`weight_gradient`). The stack's gradient over its later reads is
+        `DepthPush`'s."""
         n, features = sources(op), op.output.size
         aligned = rules.aligned_gain(features, Coherence.ALIGNED)
-        random = d.scales[op.param.name].sigma is not None
-        logits = (Accumulation("logits", features, aligned, (TRAINED_GAIN_READING,))
-                  if op.param.trainable or not random else Accumulation("logits", features, rules.init_gain(features)))
+        logits = (Accumulation("logits", features, aligned, (TRAINED_GAIN_READING,)) if op.param.trainable else
+                  Accumulation("logits", features, rules.init_gain(features)))
+        (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=n)
+        term = weight + mono_max([d.trained(t.name) for t in op.inputs])
+        uncorrelated = (UNCORRELATED,) if d.scales[op.param.name].sigma is None else ()
         sums = (Accumulation("key mean square", features, aligned), logits,
                 Accumulation("denominator", n, rules.aligned_gain(n, Coherence.ALIGNED)),
-                product_sum("mixture", n, Coherence.ALIGNED if random else Coherence.INDEPENDENT, op, d))
+                product_sum("mixture", n, term, op, d, uncorrelated))
         inputs = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
         if d.grad.get(op.output.name) is not None and (inputs or op.param.trainable):
             sums += (backward_sum("mixing-weight gradient", features, d), backward_sum("weighted gradient", n, d))

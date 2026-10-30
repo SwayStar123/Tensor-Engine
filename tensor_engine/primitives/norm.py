@@ -12,8 +12,8 @@ from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import OpBound, const, feature_axes, no_rule, normaliser, trailing
-from .base import (SCALE, Accumulation, Primitive, RegimeRead, Sums, backward_coherence, mapped_parameter, passes,
-                   weight_gradient)
+from .base import (SCALE, Accumulation, Primitive, RegimeRead, Sums, backward_sum, gradient_formed, mapped_parameter,
+                   passes, weight_gradient)
 
 
 def _statistic_axes(op, shape) -> tuple[int, ...]:
@@ -163,12 +163,9 @@ class Norm(Primitive):
                 Accumulation("mean", size, rules.init_gain(size), (LAYER_NORM_IID,)))
         sums = (mean,) if layer else ()
         sums += (Accumulation("mean square", size, aligned),)
-        x = op.inputs[0]
-        if x.producer is not None and d.grad.get(x.name) is not None:     # a graph input's gradient is not formed
-            how, stated = backward_coherence(d)
+        if gradient_formed(op, d, 0):
             gradient = (("mean gradient",) if layer else ()) + ("radial gradient",)
-            sums += tuple(Accumulation(what, size, rules.aligned_gain(size, how), stated)
-                          for what in gradient)
+            sums += tuple(backward_sum(what, size, d) for what in gradient)
         if op.param is not None and op.param.trainable:
             gradient = weight_gradient(op, d, d.graph.positions)
             slots = sum((e.scale for e in op.attrs["over"].extents if isinstance(e, Count)), Mono())

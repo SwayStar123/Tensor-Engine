@@ -101,12 +101,12 @@ class HyperResidual(Primitive):
 
     def sum_rule(self, op, d):
         """Over the depth, one write c b per block (`stream_depth_sums`, its writes read as a residual's under
-        `FIXED_MIXING`); over the n streams (fixed: the builder requires it) the mixing sum_j M_jk X_j and,
-        backward, the stream's M g and the branch's sum_k c_k g_k; the mixing's and the write's gradients sum g x over
+        `FIXED_MIXING`); over the n streams the mixing sum_j M_jk X_j and, backward, the stream's M g and the branch's
+        sum_k c_k g_k: K = 1, the builder rejecting a growing n; the mixing's and the write's gradients sum g x over
         the stream's features (claims.COEFFICIENT_GRADIENT, `backward_coherence`)."""
         n, features = op.inputs[0].dims[0].size, total_size(op.inputs[0].dims[1:])
         sums = (Accumulation("streams", n, rules.aligned_gain(n, Coherence.ALIGNED)),)
-        sums += stream_depth_sums(op, d, op.inputs[3].name)
+        sums += stream_depth_sums(op, d, op.inputs[3].name, (FIXED_MIXING,))
         gradients = (("stream gradient", n), ("mixing gradient", features), ("write gradient", features),
                      ("branch gradient", n))
         return sums + tuple(backward_sum(what, length, d) for i, (what, length) in enumerate(gradients)

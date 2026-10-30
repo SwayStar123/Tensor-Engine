@@ -19,6 +19,14 @@ from .base import (POSITION, Accumulation, Primitive, Sums, backward_sum, derive
                    stream_depth_sums, undeclared, weight_gradient)
 
 
+UNCORRELATED_WRITES = Stated(
+    "normalised-stream writes uncorrelated",
+    "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
+    "random branches at init), so renormalising (1 - c) x + c b restores the -c x shrink to first order and the stream "
+    "forgets its past over 1/c^2 blocks (at most the depth); writes aligned with the stream forget over 1/c, so the "
+    "declared length is then an upper bound")
+
+
 def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
 
@@ -37,23 +45,28 @@ class Residual(Primitive):
     builders = ("residual",)
 
     def sum_rule(self, op, d):
-        """Over the depth (`stream_depth_sums`). A normalised stream h = (1 - c) x + c b (c = factor x step) carries
-        the stream with weight 1 - c, so it remembers M = 1/c blocks (at most the depth): each write c (b - x) adds to a
-        stream (and each block's gradient to a carried gradient) M times its size, the -c x parts coherent (gain M);
-        its renormalisation sums squares over the features (aligned), its backward the radial projection
-        (`backward_coherence`), and the step's weight gradient its uses."""
+        """Over the depth (`stream_depth_sums`). A normalised stream h = (1 - c) x + c b (c = factor x step): with
+        writes uncorrelated with the stream (`UNCORRELATED_WRITES`) the renormalisation undoes the -c x shrink to
+        first order, so it forgets its past over M = min(depth, 1/c^2) blocks, each write c (b - x) adding to a stream
+        x / (c max(x, b)) times its size (the carried gradient alike, under `NORMALIZED_STREAM_TRANSPORT`); its
+        renormalisation sums squares over the features (aligned), its backward the radial projection
+        (`backward_sum`), and the step's weight gradient its uses."""
         if not _normalized(op):
             return stream_depth_sums(op, d, op.inputs[1].name)
         depth, size = op.attrs["depth"], op.output.size
-        memory = -(derived_factor(op, d) + d.scales[op.param.name].trained)
-        if not (ONE.le(memory) and memory.le(depth)):
-            undeclared(self.kind, f"a normalised stream whose interpolation weight {-memory} is not within "
-                                  f"[1 / {depth}, 1]: its blocks' writes are no sum of comparable terms")
-        aligned = rules.aligned_gain(memory, Coherence.ALIGNED)
-        sums = (Accumulation("depth", memory, aligned),
+        x, branch = (d.trained(t.name) for t in op.inputs)
+        inverse = -(derived_factor(op, d) + d.scales[op.param.name].trained)       # 1 / c
+        forgets = inverse * 2
+        memory = depth if depth.le(forgets) else forgets if forgets.le(depth) else None
+        gain = inverse + x - mono_max([x, branch])
+        if memory is None or not (ONE.le(inverse) and (memory / 2).le(gain) and gain.le(memory)):
+            undeclared(self.kind, f"a normalised stream with interpolation weight {-inverse} over {depth} blocks, "
+                                  f"its writes {gain} times smaller than it: no sum of comparable terms")
+        stated = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
+        sums = (Accumulation("depth", memory, gain, stated),
                 Accumulation("mean square", size, rules.aligned_gain(size, Coherence.ALIGNED)))
         if d.grad.get(op.output.name) is not None:
-            sums += (Accumulation("depth gradient", memory, aligned), backward_sum("radial gradient", size, d))
+            sums += (Accumulation("depth gradient", memory, gain, stated), backward_sum("radial gradient", size, d))
         if op.param.trainable:
             sums += (weight_gradient(op, d, d.graph.positions),)
         return sums

@@ -13,8 +13,8 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
 from ..lipschitz import OpBound, feature_axes, no_rule, trailing
-from .base import (POSITION, Accumulation, Primitive, Sums, base_std, derived_factor, passes, undeclared,
-                   weight_gradient, weight_std)
+from .base import (POSITION, Accumulation, Primitive, Sums, base_std, derived_factor, gradient_formed, passes,
+                   undeclared, weight_gradient, weight_std)
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads (`Graph.fans`, the stored fans as used) with a lookup's fan-in replaced by the one
@@ -274,7 +274,7 @@ class Linear(Primitive):
         factor = derived_factor(op, d)
         trained = (TRAINED_GAIN_READING,)
         sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x), trained)]
-        if op.inputs[0].producer is not None and d.grad.get(x) is not None:    # a graph input's gradient is not formed
+        if gradient_formed(op, d, 0):
             p = d.params[op.param.name]
             contribution, = self.backward(op, [d.trained(x)], p.grad_out, s, factor, d.assumptions)
             sums.append(Accumulation("input gradient", fo, contribution - factor - entry - p.grad_out, trained))

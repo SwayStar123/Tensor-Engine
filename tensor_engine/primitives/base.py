@@ -667,17 +667,13 @@ def backward_sum(what: str, length: Mono, d: Derivation) -> Accumulation:
     return Accumulation(what, length, rules.aligned_gain(length, how), stated)
 
 
-def product_sum(what: str, length: Mono, init: Coherence, op: Op, d: Derivation) -> Accumulation:
-    """A forward sum of products over ``length`` terms: at the op's init coherence ``init`` and, once its output changes
-    in training, at least as coherent as the changes (`Assumptions.activation_alignment`, the op's delta reading: an
-    upper bound before training, `TRAINED_GAIN_READING`)."""
-    gain = rules.aligned_gain(length, init)
-    if d.delta.get(op.output.name) is None:
-        return Accumulation(what, length, gain)
-    change = rules.aligned_gain(length, d.assumptions.activation_alignment)
-    if change.le(gain):
-        return Accumulation(what, length, gain)
-    return Accumulation(what, length, mono_max([gain, change]), (TRAINED_GAIN_READING,))
+def product_sum(what: str, length: Mono, term: Scale, op: Op, d: Derivation,
+                assumes: tuple[Stated, ...] = ()) -> Accumulation:
+    """A forward sum of ``length`` products of trained scale ``term`` (factor included): its gain is the output's
+    trained scale over a term's (as `Linear.sum_rule`), resting on the op's own readings ``assumes`` and, once the
+    output changes in training, on `TRAINED_GAIN_READING`."""
+    trained = (TRAINED_GAIN_READING,) if d.delta.get(op.output.name) is not None else ()
+    return Accumulation(what, length, d.trained(op.output.name) - term, assumes + trained)
 
 
 def gradient_formed(op: Op, d: Derivation, index: int) -> bool:
@@ -686,10 +682,11 @@ def gradient_formed(op: Op, d: Derivation, index: int) -> bool:
     return d.grad.get(op.output.name) is not None and x.producer is not None and d.grad.get(x.name) is not None
 
 
-def stream_depth_sums(op: Op, d: Derivation, branch: str) -> tuple[Accumulation, ...]:
+def stream_depth_sums(op: Op, d: Derivation, branch: str,
+                      assumes: tuple[Stated, ...] = ()) -> tuple[Accumulation, ...]:
     """A stream update's sums over the depth (``op.attrs["depth"]`` blocks): one write of ``branch`` per block, its
-    init, own and propagated parts adding as `rules.depth_coherence` reads them; backward, one branch gradient per
-    block."""
+    init, own and propagated parts adding as `rules.depth_coherence` reads them (resting on ``assumes``); backward,
+    one branch gradient per block."""
     depth, tied = op.attrs["depth"], rules.stream_depth_tied(op, d.assumptions)
     parts = [(d.forward[branch], Coherence.ALIGNED if tied else Coherence.INDEPENDENT),
              (d.own.get(branch), rules.depth_coherence(rules.Channel.SHARED, tied)),
@@ -697,7 +694,7 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str) -> tuple[Accumulation,
     present = [(scale, how) for scale, how in parts if scale is not None]
     gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])
             - mono_max([scale for scale, _ in present]))
-    sums = (Accumulation("depth", depth, gain, (TRAINED_GAIN_READING,) if len(present) > 1 else ()),)
+    sums = (Accumulation("depth", depth, gain, assumes + ((TRAINED_GAIN_READING,) if len(present) > 1 else ())),)
     if d.grad.get(op.output.name) is None:
         return sums
     how, stated = backward_coherence(d)
