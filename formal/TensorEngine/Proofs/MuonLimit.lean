@@ -7,11 +7,13 @@
    regularity; the clipped normalisation), `Cont` / `Stab` (continuity of the core; mean-square stability),
    `FrozenLimit` (the limit with no pivot condition, the trained averages), `Limit` (the limit of the clipped
    program), `Pivots` (nondegeneracy), `Final`
-   (the clip internal), `TauGen` / `TauPos` (τ*_w > 0). -/
+   (the clip internal), `TauGen` / `TauPos` (τ*_w > 0), `Eps0` / `Eps0Limit` (ε0 = 0 at a degenerate limit gradient:
+   the exact one-step output, no limit, the limit program does not determine it). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.MuonLimit
 import TensorEngine.Proofs.Programs.Muon.FrozenLimit
 import TensorEngine.Proofs.Programs.Muon.TauPos
+import TensorEngine.Proofs.Programs.Muon.Eps0Limit
 
 open MeasureTheory ProbabilityTheory
 
@@ -36,5 +38,17 @@ theorem muon_mlp_trained_averages_identity_holds : muon_mlp_trained_averages_ide
 theorem muon_mlp_t_steps_pivots_identity_holds : muon_mlp_t_steps_pivots_identity := by
   intro T μ ks act dact dl η lam ε0 ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ
   exact muon_exec_limit_full ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ
+
+theorem muon_eps0_one_step_identity_holds : muon_eps0_one_step_identity :=
+  fun dl ks lam _ hn θ => muon_eps0_one_step dl ks lam hn θ
+
+theorem muon_eps0_degenerate_no_limit_identity_holds : muon_eps0_degenerate_no_limit_identity :=
+  fun ks lam hlam => muon_eps0_degenerate_no_limit ks hlam
+
+theorem muon_tau_alternative_needed_identity_holds : muon_tau_alternative_needed_identity :=
+  fun ks lam hlam => muon_tau_alternative_needed ks hlam
+
+theorem muon_eps0_degenerate_undetermined_identity_holds : muon_eps0_degenerate_undetermined_identity :=
+  fun ks lam hlam => muon_eps0_degenerate_undetermined ks hlam
 
 end TensorEngine

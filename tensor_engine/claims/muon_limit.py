@@ -19,7 +19,8 @@ from __future__ import annotations
 from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "MuonLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Muon.Defs",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Muon.Defs", "TensorEngine.Proofs.NetLaw.Muon",
+                                 "TensorEngine.Proofs.UpdatesBasic")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _NETWORK = ("Network (`Programs.GenX.netOut`, as in `netsor_mlp_sgd_step_executed`): x ↦ f = ⟨v, act(W act(U x)/√n)⟩_n "
@@ -135,9 +136,11 @@ _HYPS_TEXT = ("Hypotheses: act, act' (dact), ℓ' (dl) Lipschitz; act' bounded (
               "input N_w, computed from the executed program's limit moments (`Programs.GenX.Muon.muMomStar` with nz = "
               "`nzExec ε0`): the executed normalisation τ ↦ 1/(√τ + ε0) is then continuous at every τ*_w the program reads "
               "(`continuousAt_nzExec`). For ε0 > 0 there is no condition on the limit; for ε0 = 0, τ*_w > 0 holds under "
-              "`muon_mlp_t_steps_pivots`. The condition is needed: with the squared loss and target 0, f*_0 = 0 and τ*_0 = 0, "
-              "and at ε0 = 0 Muon normalises the vanishing gradient, so W moves by Θ(1) along the random sign of f_0 and "
-              "f_1 does not concentrate (tests/test_claims_muon_limit.py::test_tau_condition_is_needed_at_eps0_zero). NO "
+              "`muon_mlp_t_steps_pivots`. The τ alternative cannot be dropped: in the setting of `muon_eps0_degenerate_no_limit` "
+              "(squared loss, target 0, so f*_0 = 0 and τ*_0 = 0) every other hypothesis holds at ε0 = 0 and conclusion "
+              "(3) fails (`muon_tau_alternative_needed`: at ε0 = 0 Muon normalises the vanishing gradient, so W moves by "
+              "Θ(1) along the random sign of f_0 and f_1 has no limit; regression check: "
+              "tests/test_claims_muon_limit.py::test_tau_condition_is_needed_at_eps0_zero). NO "
               "pivot, injectivity or nondegeneracy condition, any μ and η (act = silu, not injective, is checked against "
               "the shipped optimizer).")
 
@@ -269,7 +272,146 @@ MUON_MLP_T_STEPS_PIVOTS = Claim(
 """,
 )
 
+_MUON_ENGINE_TIE = ("The width-scaled ε rules of `calculus.MUON` (eps exponent (fan_in − fan_out)/2: a positive ε0 on the "
+                    "effective weight, width-independent) are load-bearing: at ε0 = 0 the μP limit is undefined at a "
+                    "degenerate limit gradient (`muon_eps0_degenerate_no_limit`), and `muon_mlp_t_steps_limit` needs ε0 > 0 "
+                    "or τ*_w > 0")
+
+_EPS0_SETTING = ("Setting (the witness): one step (T = 1), no momentum (μ = 0), act = id, act' = 1, η = 0 so U and v are "
+                 "frozen and only the hidden matrix moves, x0 = (1, 0), ε0 = 0, any ks and λ, network of "
+                 "`muon_mlp_t_steps_executed`. With ℓ' = id (squared loss, target 0) f*_0 = 0, so the limit gradient "
+                 "vanishes (ℓ'(f*_0) = 0, τ*_0 = 0).")
+
+
+def _fout(dl: str, eps0: str, t: str = "1") -> str:
+    """The executed output after t steps in the setting of `_EPS0_SETTING`, from the program's arrays Ws."""
+    state = f"(Programs.GenX.Muon.muState 1 0 ks id (fun _ => 1) {dl} 0 lam Ws {eps0} {t})"
+    return f"Programs.GenX.netOut id {state}.2.1 {state}.1 {state}.2.2.1 ![1, 0]"
+
+
+def _no_limit(dl: str, eps0: str) -> str:
+    return (f"(∀ c : ℝ, ¬ ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {{Ws | ε ≤ "
+            f"|{_fout(dl, eps0)} - c|}}) Filter.atTop (nhds 0))")
+
+
+def _limit(dl: str, eps0: str, c: str) -> str:
+    return (f"(∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {{Ws | ε ≤ "
+            f"|{_fout(dl, eps0)} - ({c})|}}) Filter.atTop (nhds 0))")
+
+
+def _theta(dl: str) -> str:
+    phi = f"Programs.GenX.Muon.muPhi 1 0 ks nz id (fun _ => 1) {dl} 0 lam"
+    psi = f"Programs.GenX.Muon.muPsi 1 0 ks nz id (fun _ => 1) {dl} 0 lam"
+    return (f"Programs.GenX.thetaStarG (Programs.GenX.tMat 1) (Programs.GenX.tTr 1) (fun _ => 1) ({phi}) ({psi}) "
+            "(Programs.GenX.tK 1)")
+
+
+_TAU0 = ("Programs.GenX.Muon.tauM 1 0 (Programs.GenX.Muon.muMomStar 1 0 ks (Programs.GenX.Muon.nzExec 0) id "
+         "(fun _ => 1) id 0 lam) 0")
+
+MUON_EPS0_ONE_STEP = Claim(
+    name="muon_eps0_one_step",
+    used_by=("`muon_eps0_degenerate_no_limit`, `muon_eps0_degenerate_undetermined`: the exact executed output of one "
+             "Muon step at ε0 = 0. " + _MUON_ENGINE_TIE),
+    statement=("Exact, every width n ≥ 1, every weight value (U, W, v), every ks, λ, ℓ'. Setting: μ = 0, act = id, "
+               "act' = 1, η = 0 (U and v frozen), ε0 = 0, x0 = (1, 0), network of `muon_mlp_t_steps_executed` "
+               "(`Programs.GenX.Muon.muRun`). The output after one executed Muon step is f_0 − λ s_ks sign(ℓ'(f_0)) "
+               "√(V H) with s_ks = `Updates.nsPoly^[ks] 1` ∈ [17/25, 121/100] (Muon's quintic iterated ks times from 1), "
+               "V = ‖v‖²/n, H = ‖U_·0‖²/n. Proof: the gradient is rank one, δ xᵀ/(n√n) with δ = ℓ'(f_0) v, x = U_·0 "
+               "(`netGradW`), so by `muon_orthogonalise_core` the update is δ (R/n) xᵀ with the 1 x 1 core R = s_ks "
+               "(√(pq))⁻¹, p = ℓ'(f_0)² V, q = H, when ε0 = 0 (`coreIter_one_eps0`: Newton-Schulz is 0-homogeneous "
+               "after the Frobenius normalisation, so its size is s_ks whatever the size of the gradient). Division by "
+               "0 reads as 0 and sign 0 = 0 in Lean; these differ from torch (NaN) only on the event "
+               "ℓ'(f_0) V H = 0, which is null under the iid Gaussian law when ℓ' = id (`netLawD_out0_null`)."),
+    terms=(),
+    lean_identity="""
+∀ (dl : ℝ → ℝ) (ks : ℕ) (lam : ℝ) {n : ℕ}, 0 < n →
+  ∀ (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)),
+    Programs.GenX.netOut id (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) dl 0 lam 0 θ 1).2.1
+        (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) dl 0 lam 0 θ 1).1
+        (Programs.GenX.Muon.muRun 0 ks id (fun _ => 1) dl 0 lam 0 θ 1).2.2.1 ![1, 0]
+      = Programs.GenX.netOut id θ.2.1 θ.1 θ.2.2 ![1, 0]
+        - lam * Updates.nsPoly^[ks] 1 * Real.sign (dl (Programs.GenX.netOut id θ.2.1 θ.1 θ.2.2 ![1, 0]))
+          * Real.sqrt ((∑ i, θ.2.2 i ^ 2) / n * ((∑ i, θ.1 i 0 ^ 2) / n))
+""",
+)
+
+MUON_EPS0_DEGENERATE_NO_LIMIT = Claim(
+    name="muon_eps0_degenerate_no_limit",
+    used_by=("the ε0 > 0 hypothesis alternative of `muon_mlp_t_steps_limit` is needed. " + _MUON_ENGINE_TIE),
+    statement=(_EPS0_SETTING + " Limit in probability as n → ∞ (weights iid N(0, 1): `Programs.matsLaw`). For every ks and "
+               "λ ≠ 0: (1) τ*_0 = 0. (2) At ε0 = 0 the executed output after one step has NO limit in probability. (3) At "
+               "every ε0 > 0 it tends to 0. Proof: (1) f*_0 = 0 (`momStar_out0`: the limit moment is the integral of an "
+               "odd function of ξ_1), so the limit gradient vanishes. (2) By `muon_eps0_one_step` the output is f_0 − λ "
+               "s_ks sign(f_0) √(VH): f_0 → 0, V, H → 1 (law of large numbers), so |f_1 − f_0| → |λ| s_ks > 0, while the "
+               "output is odd under v ↦ −v, which preserves the law, so any limit would be 0 (`CvP.eq_zero_of_odd`): the "
+               "update follows the sign of the CLT-scale fluctuation f_0 = O(n^-1/2), which no NETSOR⊤+ moment carries. "
+               "(3) For ε0 > 0 a limit exists (`muon_out_limit_netLaw`, the iid-law form of `muon_frozen_limit`) and is 0 by the same symmetry. Hence `muon_mlp_t_steps_limit` "
+               "fails without its τ alternative (`muon_tau_alternative_needed`); τ*_w > 0 is sufficient (`muon_frozen_limit`) "
+               "and cannot be dropped. Not claimed: that τ*_w = 0 forces non-convergence (with ℓ' ≡ 0 the update is 0 and "
+               "the limit exists)."),
+    terms=(),
+    lean_identity="""
+∀ (ks : ℕ) (lam : ℝ), lam ≠ 0 →
+  """ + _TAU0 + """ = 0 ∧
+  """ + _no_limit("id", "0") + """ ∧
+  (∀ ε0 : ℝ, 0 < ε0 → """ + _limit("id", "ε0", "0") + """)
+""",
+)
+
+MUON_TAU_ALTERNATIVE_NEEDED = Claim(
+    name="muon_tau_alternative_needed",
+    used_by=("states that the τ alternative of `muon_mlp_t_steps_limit` cannot be dropped (witness of "
+             "`muon_eps0_degenerate_no_limit`). " + _MUON_ENGINE_TIE),
+    statement=(_EPS0_SETTING + " At this witness every hypothesis of `muon_mlp_t_steps_limit` except the alternative "
+               "holds (act = id, act' = 1, ℓ' = id Lipschitz, act' bounded by 1, ε0 = 0 ≥ 0), the alternative fails "
+               "(τ*_0 = 0 and ε0 = 0), and conclusion (3) at t = 1 (the executed output converges to its limit "
+               "moment f*_1) fails for every ks and λ ≠ 0."),
+    terms=(),
+    lean_identity="""
+∀ (ks : ℕ) (lam : ℝ), lam ≠ 0 →
+  Programs.GenX.Lip id ∧ Programs.GenX.Lip (fun _ : ℝ => (1 : ℝ)) ∧ Programs.GenX.Lip id ∧
+  (∃ B : ℝ, ∀ _ : ℝ, |(1 : ℝ)| ≤ B) ∧ (0 : ℝ) ≤ 0 ∧
+  ¬ ((0 : ℝ) < 0 ∨ ∀ w < 1, 0 < Programs.GenX.Muon.tauM 1 0 (Programs.GenX.Muon.muMomStar 1 0 ks
+      (Programs.GenX.Muon.nzExec 0) id (fun _ => 1) id 0 lam) w) ∧
+  ¬ (∀ t ≤ 1, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK 1 + 1) n {Ws | ε ≤
+      |""" + _fout("id", "0", "t") + """
+        - Programs.GenX.Muon.muMomStar 1 0 ks (Programs.GenX.Muon.nzExec 0) id (fun _ => 1) id 0 lam
+            (Programs.GenX.outIdx 1 t)|}) Filter.atTop (nhds 0))
+""",
+)
+
+MUON_EPS0_DEGENERATE_UNDETERMINED = Claim(
+    name="muon_eps0_degenerate_undetermined",
+    used_by=("at τ*_w = 0 the limit program need not determine the executed limit at ε0 = 0: the normalisation map "
+             "nz cannot be repaired at 0 (the ε0-width rules of `calculus.MUON` avoid the degenerate point). "
+             + _MUON_ENGINE_TIE),
+    statement=(_EPS0_SETTING + " An existence statement (the losses ℓ'' = |·|, −|·| below are not standard losses; "
+               "they are Lipschitz, vanish at 0 and have constant sign elsewhere). For every normalisation map nz "
+               "(any function of τ, replacing τ ↦ 1/(√τ + ε0)) and every ℓ'' with ℓ''(0) = 0: (1) the limit row map "
+               "(`thetaStarG`, at every stage up to tK 1) and every limit moment of the program with ℓ'' are those of the "
+               "squared loss ℓ' = id, since every read of ℓ' in the program is at f*_0 = 0 (`stored_out0`, "
+               "`dl_agree`, via `GenX.thetaStarG_congr_at`). Yet the executed outputs differ in the limit: (2) no "
+               "limit for ℓ' = id (`muon_eps0_degenerate_no_limit`), (3) the limit −λ s_ks for ℓ'' = |·| and (4) +λ s_ks "
+               "for ℓ'' = −|·|, s_ks = `Updates.nsPoly^[ks] 1` ≥ 17/25 (`muon_eps0_one_step`, f_0 → 0, V, H → 1, "
+               "f_0 ≠ 0 a.s.). So at ε0 = 0 the executed limit is not a function of the limit program when τ*_0 = 0: it "
+               "is governed by the sign of √n f_0, a CLT-scale quantity that no NETSOR⊤+ moment carries."),
+    terms=(),
+    lean_identity="""
+∀ (ks : ℕ) (lam : ℝ), lam ≠ 0 →
+  (∀ (nz dl₂ : ℝ → ℝ), dl₂ 0 = 0 →
+    (∀ a ≤ Programs.GenX.tK 1, """ + _theta("dl₂") + """ a = """ + _theta("id") + """ a) ∧
+    (∀ b < Programs.GenX.tK 1, Programs.GenX.Muon.muMomStar 1 0 ks nz id (fun _ => 1) dl₂ 0 lam b
+      = Programs.GenX.Muon.muMomStar 1 0 ks nz id (fun _ => 1) id 0 lam b)) ∧
+  """ + _no_limit("id", "0") + """ ∧
+  """ + _limit("(fun x => |x|)", "0", "-(lam * Updates.nsPoly^[ks] 1)") + """ ∧
+  """ + _limit("(fun x => -|x|)", "0", "lam * Updates.nsPoly^[ks] 1") + """
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (MUON_ORTHOGONALISE_CORE, MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT,
-                             MUON_MLP_TRAINED_AVERAGES, MUON_MLP_T_STEPS_PIVOTS)
+                             MUON_MLP_TRAINED_AVERAGES, MUON_MLP_T_STEPS_PIVOTS, MUON_EPS0_ONE_STEP,
+                             MUON_EPS0_DEGENERATE_NO_LIMIT, MUON_TAU_ALTERNATIVE_NEEDED,
+                             MUON_EPS0_DEGENERATE_UNDETERMINED)
 
 __all__ = claim_exports(globals())
