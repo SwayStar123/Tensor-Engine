@@ -85,6 +85,7 @@ from .activations import (ACTIVATIONS, resolve, traced_formulas, traced_function
                           traced_shifted)
 from .assumptions import Stated
 from .exponents import ONE, Mono
+from .fused_reference import REFERENCES, SDPA_ROLES
 from .graph import Count, Dim, Graph, Op, Reduction, Tensor
 from .init_law import InitLaw, matrices, orthogonal_
 from .norm_ball import NormBall
@@ -335,6 +336,8 @@ class Traced:
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
     layout_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor holding a node's entries -> that node
     unobservable: dict[tuple[str, str], str] = field(default_factory=dict)   # (quantity, engine tensor) no FX node has
+    # engine tensor inside a fused op -> (its FX node, role): measured on the op's reference path (`fused_reference`)
+    internal_nodes: dict[str, tuple[str, str]] = field(default_factory=dict)
     # output -> executed (input, output) nodes and whether the use is transposed in parameter storage
     linear_nodes: dict[str, tuple[str, str, bool]] = field(default_factory=dict)
     storage_member_dims: dict[str, tuple[Dim, Dim]] = field(default_factory=dict)
@@ -2110,12 +2113,12 @@ class _Builder:
             self.values[n1.name] = value
             for op in self.g.ops[first_op:]:
                 self.alias_layout(op)
+                if op.output.name in self.traced.internal_nodes:
+                    self.observe(op.output.name)
             if isinstance(value, Value) and value.tensor is not None:
                 name = value.tensor.name
                 self.traced.tensor_nodes[name] = n1.name
-                self.traced.layout_nodes.pop(name, None)
-                for quantity in ("forward", "grad", "delta"):
-                    self.traced.unobservable.pop((quantity, name), None)
+                self.observe(name)
         self.current_stack = None
         self.hide_shared_layout_grads()
         uses = {name: [op for op in self.g.ops if op.param is param]
@@ -2124,6 +2127,12 @@ class _Builder:
                          if ops and all(op.attrs.get("parameter_detached") for op in ops)}
         self.g.freeze(*(name for name in self.g.params if self.frozen(name) or name in detached_only),
                       pretrained=self.pretrained)
+
+    def observe(self, name: str) -> None:
+        """The engine tensor ``name`` has its own measured value: not a layout alias, nothing hidden."""
+        self.traced.layout_nodes.pop(name, None)
+        for quantity in ("forward", "grad", "delta"):
+            self.traced.unobservable.pop((quantity, name), None)
 
     def hide(self, name: str, reason: str, quantities=("forward", "grad", "delta")) -> None:
         """Record that no FX node observes these quantities of the engine tensor ``name``."""
@@ -2848,8 +2857,14 @@ class _Builder:
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
+        reference = n.target in REFERENCES and not any(dropout)
+        reason = (f"internal to the fused attention {n.name}, whose dropout mask no reference path reproduces"
+                  if n.target in REFERENCES else f"internal to the fused attention {n.name}")
         for op in self.g.ops[first_op:]:
-            self.hide(op.output.name, f"internal to the fused attention {n.name}")
+            if reference:
+                self.traced.internal_nodes[op.output.name] = (n.name, SDPA_ROLES[op.kind])
+            else:
+                self.hide(op.output.name, reason)
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
 
     def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):
@@ -3987,8 +4002,9 @@ class _Builder:
 
     def attention_operand(self, n, x: Value, source, suffix: str, *, positions: int,
                           singleton_indices=(), target_features: list[Axis] | None = None,
-                          grouped: bool = False) -> Value:
-        """Canonicalize an attention key/value, removing physical singleton axes and sharing grouped features."""
+                          grouped: bool = False, shared_role: str | None = None) -> Value:
+        """Canonicalize an attention key/value, removing physical singleton axes and sharing grouped features
+        (``shared_role``: the role its copies have on the fused op's reference path, if it has one)."""
         singletons = [k for k in singleton_indices if x.axes[k].role == "pos"]
         if singletons:
             if any(size != 1 for k in singletons for size in self.sizes(source, k)):
@@ -4026,6 +4042,8 @@ class _Builder:
                         inserted = True
             x = replace(x, tensor=self.g.expand(x.tensor, self.feat_dims(axes), n.name + suffix + "_shared"),
                         axes=axes)
+            if shared_role is not None:
+                self.traced.internal_nodes[x.tensor.name] = (n.name, shared_role)
         return x
 
     def matmul(self, n, args) -> Value:
@@ -4045,7 +4063,8 @@ class _Builder:
             a = self.canonical_operand(n, a, "_query_canonical")
             b = self.attention_operand(n, b, n.args[1], "_key", positions=1,
                                        singleton_indices=range(len(b.axes) - 1),
-                                       target_features=[axis for axis in a.axes if axis.role == "feat"])
+                                       target_features=[axis for axis in a.axes if axis.role == "feat"],
+                                       shared_role="operand_shared")
             y = self.g.contract(a.tensor, b.tensor, over=a.axes[-1].dim, name=n.name,
                                 key_count=checked_key_count(n, position_axis(n, a), b.axes[-1],
                                                             query_sizes, key_sizes))
@@ -4057,7 +4076,7 @@ class _Builder:
             v = self.attention_operand(n, b, n.args[1], "_value", positions=1,
                                        singleton_indices=range(len(b.axes) - 2),
                                        target_features=[axis for axis in probs.axes if axis.role == "feat"]
-                                       + value_features[-1:])
+                                       + value_features[-1:], shared_role="operand_shared")
             query_axis, key_axis = [axis for axis in probs.axes if axis.role == "pos"][-2:]
             count = checked_key_count(n, query_axis, key_axis, self.sizes(n.args[0], -2), self.sizes(n.args[0], -1))
             # the output has the queries' positions, not the values'
@@ -4086,14 +4105,16 @@ class _Builder:
         query_features = [axis for axis in q.axes if axis.role == "feat"]
         k_features = [axis for axis in args[1].axes if axis.role == "feat"]
         v_features = [axis for axis in args[2].axes if axis.role == "feat"]
+        rates = self.literal(n, 4, "dropout_p", 0.0)         # SDPA always applies dropout when nonzero
+        reproducible = not any(rates)
         k = self.attention_operand(n, args[1], n.args[1], "_key", positions=1,
                                    singleton_indices=key_singleton_heads,
                                    target_features=query_features[:-1] + k_features[-1:] if enable_gqa[0] else None,
-                                   grouped=enable_gqa[0])
+                                   grouped=enable_gqa[0], shared_role="key_shared" if reproducible else None)
         v = self.attention_operand(n, args[2], n.args[2], "_value", positions=1,
                                    singleton_indices=value_singleton_heads,
                                    target_features=query_features[:-1] + v_features[-1:] if enable_gqa[0] else None,
-                                   grouped=enable_gqa[0])
+                                   grouped=enable_gqa[0], shared_role="value_shared" if reproducible else None)
         query_sizes = self.sizes(n.args[0], -2)
         key_sizes = self.sizes(n.args[1], -2)
         causal = bool(arg("is_causal", 5, False))
@@ -4106,7 +4127,6 @@ class _Builder:
         heads = self.sizes(n.args[0], -1)
         scales = self.literal(n, 6, "scale")              # as each build traced it
         cs = tuple(1 / math.sqrt(h) if s is None else s for s, h in zip(scales, heads))
-        rates = self.literal(n, 4, "dropout_p", 0.0)         # SDPA always applies dropout when nonzero
         attended, _ = self.attention(n, q.tensor, k.tensor, v.tensor, q.axes[-1].dim,
                                      q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
                                      mask=mask, mask_count=mask_count, keys=self.factor(*key_sizes), dropout=rates,

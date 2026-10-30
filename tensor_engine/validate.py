@@ -35,6 +35,7 @@ from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
+from .fused_reference import REFERENCES
 
 
 class UnsupportedMeasurementError(RuntimeError):
@@ -388,10 +389,14 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
 
 
 class _ModuleRecorder(torch.fx.Interpreter):
-    """Execute the user's FX graph and retain the tensor value produced by every node."""
+    """Execute the user's FX graph and retain the tensor value produced by every node, and under ``(node, role)`` the
+    intermediates of each node at a structural position of ``reference_positions``: those run on their reference path
+    (`fused_reference`), which must equal the fused op's output at every pass, and whose output the rest of the graph
+    then reads."""
 
-    def __init__(self, model, stacks):
+    def __init__(self, model, stacks, reference_positions=frozenset()):
         super().__init__(_symbolic_trace(model))
+        self.reference_positions = reference_positions
         self.values = {}
         self.objectives = []        # values marked `objective`: auxiliary loss terms (the graph's loss inputs)
         self.positions = _node_positions(self.module, stacks)
@@ -408,8 +413,22 @@ class _ModuleRecorder(torch.fx.Interpreter):
             raise ValueError("the user's module must return a tensor or a sequence of tensors")
         return sum(x.sum() for x in tensors) + sum(x[~torch.isneginf(x)].sum() for x in self.objectives)
 
+    def run_reference(self, node):
+        args, kwargs = self.fetch_args_kwargs_from_env(node)
+        with torch.no_grad():
+            fused = super().run_node(node)
+        value, internals = REFERENCES[node.target](*args, **kwargs)
+        torch.testing.assert_close(value, fused, msg=lambda message: f"{node.name}: the reference path differs from "
+                                                                     f"the fused op: {message}")
+        for role, x in internals.items():
+            if x.requires_grad:
+                x.retain_grad()
+            self.values[node.name, role] = x
+        return value
+
     def run_node(self, node):
-        value = super().run_node(node)
+        value = (self.run_reference(node) if self.positions[node.name] in self.reference_positions
+                 else super().run_node(node))
         if node.target is objective:
             self.objectives.append(value)
         position = self.positions[node.name]
@@ -459,17 +478,19 @@ def _node_positions(gm, stacks):
     return positions
 
 
-def _recorded_values(recorder, name, position):
-    """Floating values at one structural position, across every repeated block."""
+def _recorded_values(recorder, name, position, role=None):
+    """Floating values at one structural position, across every repeated block: the nodes' values, or with ``role``
+    their reference path's intermediate of that role."""
     if position[0] == "stream":
         return recorder.streams[position[1]]
     selected = [node for node, candidate in recorder.positions.items() if candidate == position]
     if not selected:
         raise ValueError(f"{name}: traced tensor has no FX node at structural position {position}")
-    non_tensors = [node for node in selected if node not in recorder.values]
+    keys = selected if role is None else [(node, role) for node in selected]
+    non_tensors = [key for key in keys if key not in recorder.values]
     if non_tensors:
         raise ValueError(f"{name}: FX nodes {non_tensors} did not produce floating tensors")
-    return [recorder.values[node] for node in selected]
+    return [recorder.values[key] for key in keys]
 
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
@@ -484,15 +505,17 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 
     base_model = build_at(base)
     base_positions = _node_positions(_symbolic_trace(base_model), traced.stacks)
-    positions = {}
-    for name, node in {**traced.layout_nodes, **traced.tensor_nodes}.items():
+    positions = {}      # engine tensor -> (structural position, role on its node's reference path or None)
+    located = {name: (node, None) for name, node in {**traced.layout_nodes, **traced.tensor_nodes}.items()}
+    for name, (node, role) in {**located, **traced.internal_nodes}.items():
         if node not in base_positions:
             raise ValueError(f"{name}: traced FX node {node!r} is absent from the base build")
-        positions[name] = base_positions[node]
+        positions[name] = base_positions[node], role
     for prefix in traced.stacks:
         stream = f"{prefix}.stream"
         if stream in traced.graph.tensors:
-            positions[stream] = ("stream", prefix)
+            positions[stream] = ("stream", prefix), None
+    reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     out = {}
     previous_multipliers = dict(_MULTIPLIERS)
     try:
@@ -513,11 +536,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     traced.apply_multipliers(model, rules, scale, d.factors)
                     inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
                     model.eval()
-                    recorder = _ModuleRecorder(model, traced.stacks)
+                    recorder = _ModuleRecorder(model, traced.stacks, reference_positions)
                     recorder.loss(recorder.run(*inputs)).backward()
                     recorded = {}
-                    for name, position in positions.items():
-                        xs = _recorded_values(recorder, name, position)
+                    for name, (position, role) in positions.items():
+                        xs = _recorded_values(recorder, name, position, role)
                         recorded[name] = xs
                         if ("forward", name) not in traced.unobservable:
                             acc.setdefault(("forward", name), []).append(_rms(xs))
@@ -530,7 +553,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         opt.zero_grad()
                         held.rewind()
                         model.train()
-                        stepper = _ModuleRecorder(model, traced.stacks)
+                        stepper = _ModuleRecorder(model, traced.stacks, reference_positions)
                         stepper.loss(stepper.run(*inputs)).backward()
                         if step == 0:
                             for torch_name, p in model.named_parameters():
@@ -541,10 +564,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     held.rewind()
                     model.eval()
                     with torch.no_grad():
-                        after = _ModuleRecorder(model, traced.stacks)
+                        after = _ModuleRecorder(model, traced.stacks, reference_positions)
                         after.run(*inputs)
-                    for name, position in positions.items():
-                        xs = _recorded_values(after, name, position)
+                    for name, (position, role) in positions.items():
+                        xs = _recorded_values(after, name, position, role)
                         if len(xs) != len(before[name]):
                             raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
                         if ("delta", name) not in traced.unobservable:

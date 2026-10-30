@@ -716,8 +716,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        eps C rho^(K-1) (exact zero only at eps = 0; findings 2026-10-23). Open astra target (statement in
        `docs/research/spectral_view.md` 1.5): executed Sinkhorn column-sum sensitivity <= eps C rho^(K-1), rho < 1 from
        the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
-    2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
-       unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
+    2. **Conformance on the user's module: done.** See `docs/done.md`; fused SDPA / broadcast-matmul intermediates
+       are measured on a reference path checked equal to the fused op (`fused_reference`); only SDPA dropout stays
+       unobservable (`allow_unobservable`). Depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
        `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
        ResNet and the diffusers UNet. Its rejections are the open items: width-dependent fixed tables (RoPE over a

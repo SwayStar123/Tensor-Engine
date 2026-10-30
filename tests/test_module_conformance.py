@@ -10,6 +10,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, parameterize
 from tensor_engine.frontend import FrontendError, Traced, _Builder, _MULTIPLIERS, multiplier, trace
+from tensor_engine.fused_reference import REFERENCES, matmul, sdpa
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _change,
@@ -74,25 +75,13 @@ def test_user_module_conformance_small_frontend_model():
 
 
 @pytest.mark.slow
-def test_user_module_conformance_reports_unobservable_attention_intermediates():
+def test_user_module_conformance_measures_the_attention_intermediates_of_a_fused_sdpa():
     build, traced, derivation, rules = _gpt_case()
-    with pytest.raises(UnsupportedMeasurementError, match="scaled_dot_product_attention_(scores|probs)"):
-        module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM,
-                           ratios=(4, 8, 16), seeds=1)
-
-
-@pytest.mark.slow
-def test_user_module_conformance_lists_unobservable_attention_intermediates_when_allowed():
-    build, traced, derivation, rules = _gpt_case()
-    result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM,
-                                ratios=(4, 8, 16), seeds=1, allow_unobservable=True)
+    result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM, ratios=(4, 8, 16), seeds=1)
     prefix = "scaled_dot_product_attention_"
-    listed = {(u.quantity, u.name) for u in result.unobservable}
-    assert listed == {(quantity, prefix + part) for quantity in ("forward", "grad", "delta")
-                      for part in ("scores", "probs")}
-    assert {u.op for u in result.unobservable} == {"contract", "softmax"}      # SDPA's scores and probabilities only
-    assert all(u.axis in result and u.reason for u in result.unobservable)
-    assert not measured(result["width"]) & listed
+    assert {(q, prefix + part) for q in ("forward", "grad", "delta") for part in ("scores", "probs")
+            } <= measured(result["width"])
+    assert result.unobservable == []
 
 
 class AuxiliaryObjective(nn.Module):
@@ -141,20 +130,137 @@ SDPA_EXAMPLE = lambda model: (torch.randn(2, 6, 16),)  # noqa: E731
 SDPA = "scaled_dot_product_attention_"
 
 
-def test_layout_steps_of_a_fused_attention_are_measured_and_only_its_internals_and_copy_gradients_are_unobservable():
-    traced = trace(SharedHeadsAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+def _sdpa_inputs(heads=4, kv_heads=4, queries=5, keys=5):
+    torch.manual_seed(0)
+    return (torch.randn(2, heads, queries, 8), torch.randn(2, kv_heads, keys, 8), torch.randn(2, kv_heads, keys, 8))
+
+
+VISIBLE = (torch.arange(5)[:, None] - torch.arange(5)[None, :]) % 3 != 1        # every row sees its own key
+
+
+@pytest.mark.parametrize("kwargs, heads", [
+    ({"is_causal": True}, (4, 4)),
+    ({}, (4, 4)),
+    ({"scale": 0.3, "is_causal": True}, (4, 4)),
+    ({"attn_mask": VISIBLE}, (4, 4)),
+    ({"attn_mask": torch.zeros(5, 5).masked_fill(~VISIBLE, -torch.inf)}, (4, 4)),
+    ({"is_causal": True, "enable_gqa": True}, (4, 2)),
+    ({"attn_mask": VISIBLE, "scale": 0.5, "enable_gqa": True}, (4, 1)),
+], ids=["causal", "no mask", "custom scale", "boolean mask", "float mask", "gqa", "mqa with mask and scale"])
+def test_the_sdpa_reference_equals_the_fused_op(kwargs, heads):
+    q, k, v = _sdpa_inputs(*heads)
+    out, roles = sdpa(q, k, v, **kwargs)
+    torch.testing.assert_close(out, F.scaled_dot_product_attention(q, k, v, **kwargs))
+    assert ("masked" in roles) == bool(kwargs.get("is_causal") or "attn_mask" in kwargs)
+    assert ("key_shared" in roles) == kwargs.get("enable_gqa", False)
+    if "key_shared" in roles:
+        assert roles["key_shared"].shape == roles["value_shared"].shape == (2, 4, 5, 8)
+    if "masked" in roles:
+        assert torch.equal(roles["probs"] == 0, torch.isneginf(roles["masked"]))
+    assert roles["scores"].shape == roles["probs"].shape == (2, 4, 5, 5)
+    assert not torch.isneginf(roles["scores"]).any()
+
+
+def test_the_sdpa_reference_refuses_what_it_cannot_reproduce():
+    q, k, v = _sdpa_inputs()
+    with pytest.raises(ValueError, match="dropout_p"):
+        sdpa(q, k, v, dropout_p=0.1)
+    with pytest.raises(ValueError, match="is_causal"):
+        sdpa(q, k, v, attn_mask=torch.ones(5, 5, dtype=torch.bool), is_causal=True)
+
+
+def test_the_matmul_reference_equals_the_fused_op_and_broadcasts_its_second_operand():
+    torch.manual_seed(0)
+    a, b = torch.randn(2, 4, 5, 8), torch.randn(2, 1, 8, 5)
+    out, roles = matmul(a, b)
+    torch.testing.assert_close(out, a @ b)
+    assert roles["operand_shared"].shape == (2, 4, 8, 5)
+    assert torch.equal(roles["operand_shared"][:, 3], b[:, 0])
+
+
+def _conformance(cls, example, axes, **options):
+    traced = trace(cls, example, (16, 32), axes)
     derivation = derive(traced.graph)
-    result = module_conformance(SharedHeadsAttention, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM),
-                                ADAM, seeds=1, allow_unobservable=True)
-    listed = {(u.quantity, u.name) for u in result.unobservable}
-    assert listed == {(q, SDPA + part) for q in ("forward", "grad", "delta") for part in ("scores", "probs")} | {
-        ("grad", SDPA + "key_shared"), ("grad", SDPA + "value_shared")}
-    assert {u.op for u in result.unobservable} == {"contract", "softmax", "expand"}
+    return traced, module_conformance(cls, example, traced, derivation, parameterize(derivation, ADAM), ADAM, **options)
+
+
+def _assert_internals_measured_and_conform(traced, result, names):
+    assert result.unobservable == []
+    assert not [name for name in names if name in traced.unobservable]
+    checks = measured(result["width"])
+    assert {(q, name) for q in ("forward", "grad", "delta") for name in names} <= checks
+    assert not [str(c) for c in result["width"] if c.name in names and c.exceeds(0.4)]
+
+
+def test_the_internals_of_a_fused_gqa_attention_are_measured_by_a_reference_path_and_conform():
+    traced, result = _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    names = [SDPA + part for part in ("scores", "probs", "key_shared", "value_shared")]
+    assert {name: traced.internal_nodes[name][1] for name in names} == {
+        SDPA + role: role for role in ("scores", "probs", "key_shared", "value_shared")}
+    _assert_internals_measured_and_conform(traced, result, names)
     checks = measured(result["width"])
     for name in ("key", "value"):
         for step in ("singletons", "canonical"):
             assert {(q, f"{SDPA}{name}_{step}") for q in ("forward", "grad", "delta")} <= checks
-        assert {("forward", f"{SDPA}{name}_shared"), ("delta", f"{SDPA}{name}_shared")} <= checks
+
+
+class SharedHeadsMatmulAttention(SharedHeadsAttention):
+    """Attention as two broadcasting matmuls: one key / value head shared by every query head."""
+
+    def forward(self, x):
+        B, T, _ = x.shape
+        q = self.q(x).view(B, T, self.heads, 8).transpose(1, 2)
+        probs = torch.softmax(q @ self.k(x)[:, None].transpose(-1, -2) * 8 ** -0.5, dim=-1)
+        return self.out((probs @ self.v(x)[:, None]).transpose(1, 2).reshape(B, T, -1))
+
+
+def test_the_broadcast_operands_of_a_matmul_attention_are_measured_by_a_reference_path_and_conform():
+    traced, result = _conformance(SharedHeadsMatmulAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    names = ["matmul_key_shared", "matmul_1_value_shared"]
+    assert {name: traced.internal_nodes[name][1] for name in names} == dict.fromkeys(names, "operand_shared")
+    _assert_internals_measured_and_conform(traced, result, names)
+
+
+class DroppedAttention(SharedHeadsAttention):
+    """SDPA with attention dropout: its random mask has no reference path."""
+
+    def forward(self, x):
+        B, T, _ = x.shape
+        q = self.q(x).view(B, T, self.heads, 8).transpose(1, 2)
+        y = F.scaled_dot_product_attention(q, self.k(x)[:, None], self.v(x)[:, None], dropout_p=0.1, is_causal=True,
+                                           enable_gqa=True)
+        return self.out(y.transpose(1, 2).reshape(B, T, -1))
+
+
+def test_a_fused_sdpa_with_dropout_keeps_its_internals_unobservable():
+    # check=False: the graph check cannot replay the fused op's random draws in the engine's layout
+    traced = trace(DroppedAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
+    assert traced.internal_nodes == {}
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM)
+    with pytest.raises(UnsupportedMeasurementError, match="scaled_dot_product_attention_(scores|probs)"):
+        module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
+    result = module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, derivation, rules, ADAM, seeds=1,
+                                allow_unobservable=True)
+    listed = {(u.quantity, u.name) for u in result.unobservable}
+    assert listed == {(q, SDPA + part) for q in ("forward", "grad", "delta") for part in ("scores", "probs", "probs_drop")
+                      } | {("grad", SDPA + "key_shared"), ("grad", SDPA + "value_shared")}
+    assert {u.op for u in result.unobservable} == {"contract", "softmax", "dropout", "expand"}
+    assert all("dropout mask" in u.reason for u in result.unobservable if u.op != "expand")
+    assert not measured(result["width"]) & listed
+
+
+def test_a_reference_path_that_differs_from_the_fused_op_fails_the_measured_pass(monkeypatch):
+    def perturbed(*args, **kwargs):
+        out, internals = sdpa(*args, **kwargs)
+        return out + 1e-3, internals
+
+    traced = trace(SharedHeadsAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    derivation = derive(traced.graph)
+    monkeypatch.setitem(REFERENCES, F.scaled_dot_product_attention, perturbed)
+    with pytest.raises(AssertionError, match="reference path differs from the fused op"):
+        module_conformance(SharedHeadsAttention, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                           seeds=1)
 
 
 class SharedKeyTwice(SharedHeadsAttention):
@@ -203,15 +309,14 @@ def _projection_values(cls, name):
 
 def test_aliased_layout_steps_measure_the_values_of_the_tensor_they_hold():
     traced, values, passes = _projection_values(SharedHeadsAttention, "k")
-    exact = {"singletons": ("forward", "grad", "delta"), "canonical": ("forward", "grad", "delta"),
-             "shared": ("forward", "delta")}
     for (probe, _, after), measured_values in zip(passes, values.values()):
         expected = {"forward": _rms([probe]), "grad": _rms([probe.grad], [probe]),
                     "delta": _rms([after - probe.detach()])}
         assert {key for key in measured_values if "_key_" in key[1]} == {
-            (quantity, f"{SDPA}key_{step}") for step, quantities in exact.items() for quantity in quantities}
+            (quantity, f"{SDPA}key_{step}") for step in ("singletons", "canonical", "shared")
+            for quantity in ("forward", "grad", "delta")}
         for (quantity, name), value in measured_values.items():
-            if "_key_" in name:
+            if "_key_" in name and not (quantity == "grad" and name.endswith("_shared")):    # a copy's gradient is its own
                 assert value == pytest.approx(expected[quantity], rel=1e-5)
 
 
@@ -264,10 +369,12 @@ def test_only_gradient_carrying_users_make_a_node_gradient_shared():
 @pytest.mark.parametrize("cls", [SharedKeyTwice, SharedKeyAlsoOutput])
 def test_a_layout_tensor_of_a_node_with_two_consumers_has_no_measured_gradient(cls):
     traced, values, passes = _projection_values(cls, "k")
+    assert ("grad", SDPA + "key_shared") not in traced.unobservable         # each copy's gradient is its own
     for name in (SDPA + "key_singletons", SDPA + "key_canonical", SDPA + "key_shared"):
-        assert ("grad", name) in traced.unobservable
+        hidden = name != SDPA + "key_shared"
+        assert (("grad", name) in traced.unobservable) == hidden
         for (probe, _, _), measured_values in zip(passes, values.values()):
-            assert ("grad", name) not in measured_values
+            assert (("grad", name) in measured_values) != hidden
             assert measured_values["forward", name] == pytest.approx(_rms([probe]), rel=1e-5)
     assert ("grad", SDPA + "value_canonical") not in traced.unobservable
 
@@ -401,8 +508,9 @@ def test_user_module_conformance_never_hides_missing_checks_behind_wrong_rules()
     build, traced, derivation, wrong = _gpt_case()
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-0.5))
              if name.endswith("proj.weight") else rule for name, rule in wrong.items()}
+    unmapped = replace(traced, internal_nodes={})           # the attention internals have no FX node nor a hidden reason
     with pytest.raises(UnsupportedMeasurementError, match="module measurement missing"):
-        module_conformance(build, GPT_EXAMPLE, traced, derivation, wrong, ADAM,
+        module_conformance(build, GPT_EXAMPLE, unmapped, derivation, wrong, ADAM,
                            ratios=(4, 8, 16), seeds=1)
 
 

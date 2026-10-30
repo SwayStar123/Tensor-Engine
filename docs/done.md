@@ -995,6 +995,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   enter the loss, layout steps of fused attention are measured through their node only for the quantities they keep exactly
   (a reshape: all; an expand: value and change; an offset: change and gradient; a scale or slice: not aliased), gradients
   only where the node has one gradient-carrying consumer, and `allow_unobservable=True` lists the rest in `result.unobservable`.
+  Fused SDPA's scores / probs and the shared key / value copies (SDPA `enable_gqa`, broadcasting matmul) are recorded on
+  an explicit reference path (`fused_reference`, `Traced.internal_nodes`) asserted equal to the fused op at every pass.
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and
