@@ -13,7 +13,7 @@ import math
 from typing import Mapping
 
 from .assumptions import PAIR_SADDLE, PATH_CURVATURE, ROUNDING_POSITION, GradientScale, Stated
-from .copies import computed
+from .copies import computed, exact_axes
 from .errors import DerivationError
 from .exponents import ONE, Mono, Scale, mono_max, mono_min
 from .graph import Graph, Op, total_size
@@ -92,16 +92,16 @@ def _between(op: Op, i: int) -> str | None:
 
 
 def pair_path(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
-    """The ops between a pair's factors, each with the input it is reached through. Raises unless both factors' ops
-    are linear in their parameter and input (`Primitive.homogeneous`, `affine`: no second derivative in either factor)
-    and ``left``'s output reaches the loss only through ``right``'s input, each op on the way passing the gradient
-    (`backward_zero`), training no parameter (the two uses are consecutive), staying off a depth-repeated stream and
-    reached through one input. The ops may be nonlinear (an activation, a norm, a frozen bias): their curvature is the
-    mode's diagonal block (`blocks`)."""
+    """The ops between a pair's factors that reach ``right``, each with the input it is reached through, in graph
+    order. Raises unless both factors' ops are linear in their parameter and ``right``'s in the input reached
+    (`Primitive.linear_inputs`: no second derivative in either factor) and ``left``'s output reaches the loss only
+    through ``right``'s input, each op on the way passing the gradient (`backward_zero`), training no parameter (the
+    two uses are consecutive), staying off a depth-repeated stream and reached through one input. The ops may be
+    nonlinear (an activation, a norm, a frozen bias): their curvature is the mode's diagonal block (`blocks`)."""
     first, last = _use(graph, left), _use(graph, right)
     for op in (first, last):
-        if not (of(op).affine and "param" in of(op).homogeneous(op)):
-            raise ValueError(f"not a pair: {op.param.name}'s {op.kind} is not linear in its parameter and input")
+        if "param" not in of(op).linear_inputs(op):
+            raise ValueError(f"not a pair: {op.param.name}'s {op.kind} is not linear in its parameter")
     consumers: dict[str, list[tuple[Op, int]]] = {}
     for op in graph.ops:
         for i, t in enumerate(op.inputs):
@@ -114,7 +114,7 @@ def pair_path(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
             raise ValueError(f"not a pair: {left} reaches the loss at {t.name} without passing through {right}")
         for op, i in consumers.get(t.name, []):
             if op is last:
-                if i not in of(op).homogeneous(op):
+                if i not in of(op).linear_inputs(op):
                     raise ValueError(f"not a pair: {right}'s {op.kind} is not linear in input {i}")
                 reached = True
                 continue
@@ -128,7 +128,11 @@ def pair_path(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
                 todo.append(op.output)
     if not reached:
         raise ValueError(f"not a pair: {left}'s output does not reach {right}")
-    return list(between.values())
+    reaching = {t.name for t in last.inputs}        # drop dead-end branches: they never feed the mode back
+    for op in reversed(graph.ops):
+        if id(op) in between and op.output.name in reaching:
+            reaching.add(op.inputs[between[id(op)][1]].name)
+    return [between[id(op)] for op in graph.ops if id(op) in between and op.output.name in reaching]
 
 
 def _mono(value, what: str) -> Mono:
@@ -139,18 +143,18 @@ def _mono(value, what: str) -> Mono:
 
 def _curved(op: Op, i: int) -> bool:
     """Whether ``op``'s Jacobian on input ``i`` moves with that input: not affine (`Primitive.affine`, its parameter
-    frozen on the path), not returning it unchanged (`value_preserving_inputs`), and not linear in it (homogeneous
-    there and multiplied by another operand, `multiplicative_inputs`: a GLU's up branch, attention's values)."""
+    frozen on the path), not returning it unchanged (`value_preserving_inputs`), and not linear in it
+    (`linear_inputs`: a GLU's up branch, attention's values, dropout, a rotation)."""
     p = of(op)
-    linear = i in p.homogeneous(op) and i in {value for value, _ in p.multiplicative_inputs(op)}
-    return not (p.affine or linear or i in p.value_preserving_inputs(op))
+    return not (p.affine or i in p.linear_inputs(op) or i in p.value_preserving_inputs(op))
 
 
 def blocks(d: Derivation, optimizer, left: str, right: str,
            rules: Mapping[str, Rule] | None = None) -> tuple[Mono, Mono | None]:
     """Exponents (cross x, diagonal y) of the pair's mode Hessian in lr units, M = P^(1/2) H P^(1/2) =
-    [[y, x], [x, 0]] blockwise, for a `pair_path` with ``left`` feeding ``right`` at a symmetric saddle (`PAIR_SADDLE`):
-    the GD step maps the mode z to (I - M) z. On the copies' zero-sum mode the right factor's output does not move at
+    [[y, x], [x, 0]] blockwise, for a `pair_path` with ``left`` feeding ``right`` at a symmetric saddle (`PAIR_SADDLE`,
+    the caller's statement: not checked, e.g. by `symmetric_pairs`; elsewhere the Gauss-Newton part need not vanish and
+    these are only the saddle's block exponents): the GD step maps the mode z to (I - M) z. On the copies' zero-sum mode the right factor's output does not move at
     first order (the copies cancel in its contraction), so the Gauss-Newton part and the right's diagonal block
     vanish exactly (it is linear in its parameter); what is left is the residual weighted second derivative of the
     right's output: the cross block C (the right's weight gradient per unit change of the left's weight, through the
@@ -204,9 +208,9 @@ def _dominated(cross: Mono, diagonal: Mono | None) -> None:
 
 
 def coupling(d: Derivation, optimizer, left: str, right: str, rules: Mapping[str, Rule] | None = None) -> Mono:
-    """Exponent of the pair's GD growth increment x (lambda = ln(1 + x)): the cross block's (`blocks`), the
-    unstable eigenvalue of [[y, x], [x, 0]] being Theta(x) wherever y = O(x) (`_dominated`; its lower bound
-    x^2 / (|y| + x) and upper bound |y| + x, whatever y's sign)."""
+    """Exponent of the pair's GD growth increment x (lambda = ln(1 + x)) at its symmetric saddle (`blocks`, which does
+    not check the saddle): the cross block's, the unstable eigenvalue of [[y, x], [x, 0]] being Theta(x) wherever
+    y = O(x) (`_dominated`; its lower bound x^2 / (|y| + x) and upper bound |y| + x, whatever y's sign)."""
     cross, diagonal = blocks(d, optimizer, left, right, rules)
     _dominated(cross, diagonal)
     return cross
@@ -264,13 +268,14 @@ def reduction_seed(graph: Graph, left: str, right: str) -> Scale:
 def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
     """(left, right, copy axis) for each `pair_path` sitting at a symmetric saddle only rounding leaves: its shared
     tensor carries a computed copy axis (`copies.computed`, bitwise copies only in exact arithmetic) that indexes both
-    factors, the right one starting equal along it (zero init in the derivation, ``derive_for(init=...)`` included, or
-    a constant parameter; distinct slices split the copies at first order, no seed needed) and contracting it (so the
-    copies' zero-sum mode leaves its output unmoved at first order), and no other trainable parameter carrying it (a
-    third factor of the mode). A zero-initialised pair has no derivation (`onset.DegenerateInit`): its zeros are
+    factors and stays exact up to the right's input (`copies.exact_axes`: a frozen random bias or a non-copy operand
+    along it on the path splits the copies at first order), the right one starting equal along it (zero init in the
+    derivation, ``derive_for(init=...)`` included, or a constant parameter; distinct slices split the copies at first
+    order, no seed needed) and contracting it (so the copies' zero-sum mode leaves its output unmoved at first order),
+    and no other trainable parameter carrying it (a third factor of the mode). A zero-initialised pair has no derivation (`onset.DegenerateInit`): its zeros are
     products with an exact zero, which no rounding seeds (`zero_gradient_fixed_point`)."""
     graph = d.graph
-    copied = computed(graph)
+    copied, exact = computed(graph), exact_axes(graph)
     found = []
     for first in graph.ops:
         for last in graph.ops:
@@ -287,8 +292,11 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
                 if carriers != {first.param.name, last.param.name}:
                     continue
                 try:
-                    pair_path(graph, first.param.name, last.param.name)
+                    path = pair_path(graph, first.param.name, last.param.name)
                 except ValueError:
+                    continue
+                reached = {first.output.name} | {op.output.name for op, _ in path}
+                if not any(axis in exact[t.name] for t in last.inputs if t.name in reached):
                     continue
                 found.append((first.param.name, last.param.name, axis))
     return found

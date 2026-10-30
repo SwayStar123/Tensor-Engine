@@ -102,6 +102,9 @@ class Dropout(Primitive):
     def homogeneous(self, op):
         return (0,)  # m x / q
 
+    def linear_inputs(self, op):
+        return (0,)
+
     def carried(self, op):
         return op.inputs
 

@@ -97,6 +97,9 @@ class Contract(Primitive):
     def homogeneous(self, op):
         return (0, 1)  # bilinear
 
+    def linear_inputs(self, op):
+        return (0, 1)
+
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)
 

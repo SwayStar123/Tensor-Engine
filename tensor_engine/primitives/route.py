@@ -89,6 +89,9 @@ class Route(Primitive):
     def multiplicative_inputs(self, op):
         return ((1, 0),)
 
+    def linear_inputs(self, op):
+        return (1,)  # the scores pick the members (top-k) and weight them: linear in the values only
+
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
               normalize: bool = True, scale: Mono | None = ONE, base_scale: float = 1.0,
