@@ -319,9 +319,9 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    "${release_python[@]}" -m experiments.release.preprocess download --out "$RELEASE_ROOT/source" --train-tokens 26000000000
    ```
 
-3. **Tokenize** (1 booster node, CPU only, ≤ 4 h; billed as a node, ≤ 16 GPU-h). Its log reports the train tokens; they must be ≥ 11B for Stages 1–2
-   (the parity run needs 10B) and ≥ 26B for MEDIUM. If short, download more files, delete `$RELEASE_ROOT/data` and
-   resubmit.
+3. **Tokenize** (1 booster node, CPU only, ≤ 4 h; billed as a node, ≤ 16 GPU-h). Its log reports the train tokens; they
+   must be ≥ 11B for Stages 1–2 (the parity run needs 10B) and ≥ 26B for MEDIUM. If short, download more files, delete
+   `$RELEASE_ROOT/data` and resubmit.
 
    ```bash
    sbatch --account="$ACCOUNT" experiments/release/slurm/preprocess.sbatch
@@ -349,9 +349,9 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    ```
 
 6. **Stage 1b** (if 1a passes, except 1a.1's logit rows, which fail by construction until the change-log decision
-   below): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it first reruns the environment preflight with CUDA and the CPU
-   mask on every rank), the throughput benches (60 steps per micro-batch per shape, ≈ 4 GPU-h) and then
-   the 2-node requeue job (two or three 20-min slices, ≤ 8 GPU-h; after the benches, which hold the 8 nodes).
+   below): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it first reruns the environment preflight with CUDA and the
+   CPU mask on every rank), the throughput benches (60 steps per micro-batch per shape, ≈ 4 GPU-h) and then the 2-node
+   requeue job (two or three 20-min slices, ≤ 8 GPU-h; after the benches, which hold the 8 nodes).
 
    ```bash
    bash experiments/release/slurm/stage1b.sh
@@ -412,10 +412,11 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
 **Requeue and failures.** Training jobs checkpoint every 30 min and on SIGUSR1 (10 min before the 12-h limit),
 then requeue themselves. Checkpoints are written to `step_N.tmp` and renamed when complete, so a killed save leaves
 the previous checkpoint loadable, and a resumed run cuts `log.jsonl` back to its checkpoint, so its records equal an
-uninterrupted run's. A finished run deletes its checkpoints once `final.json` is written (nothing reads them), so
-the disk peak is the checkpoints in flight (the preflight prints the estimate). A job requeues at most `RELEASE_MAX_REQUEUES` (default 5) times; beyond that it exits with a
-message and keeps its checkpoint. A resume with a different number of processes than the checkpoint fails loudly.
-Compute jobs run with the Hugging Face libraries offline.
+uninterrupted run's. A finished run deletes its checkpoints once `final.json` is written (nothing reads them), so the
+disk peak is the checkpoints in flight (the preflight prints the estimate). A job requeues at most
+`RELEASE_MAX_REQUEUES` (default 5) times; beyond that it exits with a message and keeps its checkpoint. A resume with a
+different number of processes than the checkpoint fails loudly. Compute jobs run with the Hugging Face libraries
+offline.
 
 **Host memory.** Each rank of an engine run traces its model at start (float64 graph check), > 11 GB host RAM at the
 release vocabulary and sequence length; the 1b environment job measures time, peak RSS and lint there (1b summary).
@@ -427,12 +428,12 @@ Apptainer fallback:
    container's) in every shell, then source `env.sh` again.
 3. Re-run `setup_env.sh`; all launchers then use the container with `--nv`.
 
-For other independent one-GPU commands, put one command per line in `TASKS` and submit `sbatch
---account="$ACCOUNT" --array=0-<elements - 1>%8 experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE]`. The packer assigns one GPU per command and requeues an
-array element when any trainer exits with the checkpoint code. The P0.6 bundle: `"${release_python[@]}" -m
-experiments.p06_jupiter prefetch` (it refuses unless `HF_HOME`, `TE_DATA` and `TE_BASES` are env.sh's, under
-`$RELEASE_ROOT`), then the `sbatch` lines `"${release_python[@]}" -m experiments.p06_jupiter tasks --out-dir DIR`
-prints.
+For other independent one-GPU commands, put one command per line in `TASKS` and submit `sbatch --account="$ACCOUNT"
+--array=0-<elements - 1>%8 experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE]`. The packer assigns one GPU per
+command and requeues an array element when any trainer exits with the checkpoint code. The P0.6 bundle:
+`"${release_python[@]}" -m experiments.p06_jupiter prefetch` (it refuses unless `HF_HOME`, `TE_DATA` and `TE_BASES` are
+env.sh's, under `$RELEASE_ROOT`), then the `sbatch` lines `"${release_python[@]}" -m experiments.p06_jupiter tasks
+--out-dir DIR` prints.
 
 ## Engine lint (2026-10-29)
 
@@ -453,8 +454,8 @@ test pins the same at smaller vocab / seq / widths):
   recorded in the coord JSON. The RMS-slope criteria are unchanged.
 - 2026-10-29: the μP arm's init now follows its stated definition (TP5 Table 3, base-width form). The code kept SP's
   fixed std for hidden weights and divided the output std by √ñ; with this SP's width-independent std that is not
-  Table 3. A CPU coordinate check (Llama, widths 256–1024, 1 seed) had μP block RMS growing +1.29 log₂ per width doubling;
-  after the fix +0.005. μP still equals SP at the base width.
+  Table 3. A CPU coordinate check (Llama, widths 256–1024, 1 seed) had μP block RMS growing +1.29 log₂ per width
+  doubling; after the fix +0.005. μP still equals SP at the base width.
 - 2026-10-29, open, needs the user's decision (gate not edited): under Table 3 the logits at init scale like
   width^-1/2 (TP5: a GP of variance Θ(σ²/width)), so 1a.1's ±0.15 logit criterion fails for μP and Engine by
   construction (CPU, 1 seed: init slope −0.50 for both, −0.35 to −0.46 after 3 steps, the init part still dominating).
