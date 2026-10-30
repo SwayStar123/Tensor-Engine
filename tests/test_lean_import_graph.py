@@ -11,8 +11,9 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # Rebuild sizes (the module and its transitive importers) measured on 2026-10-14 after the split, rounded up to the
 # next ten; before it they were 347 (Generated.Norm, the largest area), 228 (Rules.Model), 229 (the claim table) and
 # 432 (Ops.Norm). Master's trained-stack modules genuinely use Norm; the merged sizes are 114 and 143, and 151 once
-# the attention-ball claims (statements about the executed RMS-norm VJP) joined Ops.Norm's importers, and 163 with the
-# NormAdam program (Adam training through the executed RMS norm).
+# the attention-ball claims (statements about the executed RMS-norm VJP) joined Ops.Norm's importers, and 170 with the
+# NormAdam program (Adam training through the executed RMS norm: its 21 proof modules all read `NormNet.NetDefs`, which
+# runs the executed `rmsnormGain`, so they rebuild with an edit of Ops.Norm).
 BUDGETS = {"TensorEngine.Rules.Model": 70, "TensorEngine.Rules.Forward": 80, "TensorEngine.Rules.Delta": 90,
            "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 170}
 GENERATED_BUDGET = 120

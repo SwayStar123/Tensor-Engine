@@ -4,8 +4,8 @@ trained gain.
 Network x -> <v, tanh(W x1/sqrt(n))>_n, x1 = g * RMSNorm(tanh(U x)) (`torch_ops.norm`, eps inside the root, the gain g a
 parameter starting at GAMMA), logistic loss, trained on x0 = (1, 0) by the shipped `EngineOptimizer` Adam with the muP
 groups of `adam_programs.groups` and, for g, lr ETA_G and eps EPS0/n (the engine's gain rule), float64. Numerically
-tested: `norm_mlp_adam_t_steps_executed`, `norm_mlp_adam_t_steps_limit` and, at eps 0, the clipped program of
-`norm_mlp_adam_eps0_limit`. The executed program
+tested: `norm_mlp_adam_t_steps_executed` and `norm_mlp_adam_t_steps_limit`; at eps 0 only the identity run =
+clipped program of `norm_mlp_adam_eps0_limit` is tested (no limit check at eps 0). The executed program
 (`Programs.NormAdamExec.Xexec`, formal/TensorEngine/Proofs/NormAdam/Construction.lean, transcribed as the spec `_prog`:
 G-vars of W_0 by the executed op, the events mu_t, yF_t, f_t, yB_t, tau_t as exact averages over the n rows, the norm
 scale `NormNet.sN`, the gain row `gm`) is the shipped optimizer's run with torch autograd: f_t, h1_t, mu_t, g_t, x1_t,
