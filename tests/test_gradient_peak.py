@@ -12,7 +12,9 @@ import math
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize, rules
+from tensor_engine.assumptions import GradientScale, Stated
+from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.tp.finite import finite_trace
 
@@ -57,6 +59,25 @@ def test_the_training_gradient_sizes_sgd_where_it_is_the_larger():
 def test_normalised_steps_do_not_read_the_init_gradient(optimizer):
     d = derive_for(normalised_projection(), optimizer)
     assert all(r.grad_init is None for r in d.params.values())
+
+
+def test_a_regime_read_only_at_init_reaches_the_parameters_whose_sgd_step_the_init_gradient_sizes(monkeypatch):
+    """A regime the readout's backward reads at the init gradient scale only reaches the parameters upstream whose init
+    gradient exceeds the training one (embed, ln, W_r), not ln_r (sized by its training gradient), nor any parameter
+    under a normalised step (Adam)."""
+    probe = Stated("init-only probe", "read by the readout's backward at the init gradient scale only")
+    backward = rules.backward
+
+    def probed(op, xs, g, p, factor, a):
+        if op.param is not None and op.param.name == "unembed" and a.gradient_scale == GradientScale.INIT:
+            read_under(probe)
+        return backward(op, xs, g, p, factor, a)
+
+    monkeypatch.setattr(rules, "backward", probed)
+    d = derive_for(normalised_projection(), SGD)
+    assert {name for name, stated in d.param_stated.items() if probe in stated} == {"embed", "ln", "W_r"}
+    assert probe in d.stated
+    assert probe not in derive_for(normalised_projection(), ADAM).stated
 
 
 def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seeds=3, positions=4) -> float:

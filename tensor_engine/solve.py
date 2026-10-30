@@ -1459,10 +1459,16 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
             optimizer.noise_powers(p, geometry[name])[0] for name, p in graph.params.items() if p.trainable):
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
-        at_init = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT), d.evaluated_factors)
+        init_scale = replace(d.assumptions, gradient_scale=GradientScale.INIT)
+        at_init = _evaluate(graph, d.scales, init_scale, d.evaluated_factors)
+        init_regimes = backward_regimes(graph, init_scale, d.scales)
         for name, r in d.params.items():
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
+                if (r.param.trainable and optimizer.noise_powers(r.param, geometry[name])[0]
+                        and not r.grad_init.le(r.grad)):    # its step is sized by the init gradient: its readings too
+                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
+                    d.param_stated[name] = tuple(dict.fromkeys(read))
     from .onset import onset
     zero = {name for name, p in graph.params.items()
             if (p.zero_init or (init or {}).get(name) == "zero") and not p.pretrained}
