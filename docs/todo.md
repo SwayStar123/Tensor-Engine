@@ -357,9 +357,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;
           mixed optimizers beyond Muon matrices + Adam
-          gains; a model with a separate gain channel (the engine's gain
-          graph puts the gain's change in the norm's shared channel, the absorbed model in the next layer's shared
-          channel, so the engine's per-channel table is not what is bounded);
+          gains; a model with a separate gain channel (P0.8.4);
         - HPOS for t ≥ 1 of `prenorm_t_steps_eps0` (positivity of the limit norm moments along training): a stated
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
         - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
@@ -477,8 +475,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         `positivity.rms_norm_backward_lower_init`; positivity area);
       - `SPECTRAL_ENTRY_SCALE` (r <= (2500/7)^2, 3^k growth) and `coefficient_certificates.NS_DELTA` (7/2500) still use
         the older Newton-Schulz band; `newton_schulz_band` now proves delta = 1/500;
-      - the learned-gain stack's final evaluation differs from the evaluation of `PreNorm.ops` in the shared / local channels of `ln`,
-        `W_a`, `act`, `W_out`: check the gain theorems' absorbed-network conclusion covers the gain graph;
+      - the gain theorems (`prenorm_gain_*`) bound the ABSORBED network (ln, ln_f without the gain; the gain folded into
+        W_a, W_out) by `PreNorm.vals` / `valsHalf`. The engine's gain-graph table (Adam and Muon) dominates these entrywise,
+        strictly only at ln / ln_f shared and W_a / act / W_out local (none -> 1 at alpha = 1; ln, W_a, act -> L^-1/2 at
+        alpha = 1/2), tested (`test_gain_graph_dominates_the_bounded_exponents`). Not proved: the gain network's own
+        channels there (g * u, the gain's change in W_a's local channel). Needs a gain-norm op in `Rules/` and a model
+        with the gain's change in the norm's shared channel;
       - `DEPTH_COHERENCE` is stated at alpha = 1 although the tied reading gives the same values there
         (`evaluate_aligned_eq`); `GROWN_MAP_ATTAINMENT` has no proof (`forced_response_exact` shows only that some
         forcing attains the bound).
