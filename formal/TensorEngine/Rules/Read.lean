@@ -10,9 +10,11 @@ namespace TensorEngine.Rules
 
 open Claims
 
-/-- Executable stated coherence policy. Graph structure supplies only the tied/untied selector. -/
+/-- `rules.depth_coherence`: the executable stated coherence policy. Graph structure supplies only the tied/untied
+    selector. -/
 def depthCoherencePolicy (channel : String) (tied : Bool) : String :=
-  if channel == "shared" || channel == "local" || channel == "deviation" || (tied && channel == "prop") then "aligned"
+  if channel == "shared" || channel == "local" || channel == "prop_grown" || channel == "deviation" ||
+      (tied && channel == "prop") then "aligned"
   else "independent"
 
 def opDepthCoherencePolicy (op : OpInfo) (a : Assumptions) (channel : String) : String :=
@@ -20,6 +22,38 @@ def opDepthCoherencePolicy (op : OpInfo) (a : Assumptions) (channel : String) : 
 
 theorem untiedPropPolicyEvaluatesIndependent : depthCoherencePolicy "prop" false = "independent" := by decide
 theorem tiedPropPolicyEvaluatesAligned : depthCoherencePolicy "prop" true = "aligned" := by decide
+theorem propGrownPolicyEvaluatesAligned (tied : Bool) : depthCoherencePolicy "prop_grown" tied = "aligned" := by
+  cases tied <;> decide
+
+/-- `rules.acting_routes`: where a parameter map acting on an input change sends its init and grown parts (`none`:
+    kept in `channel`). The grown part goes to `prop_grown`; an init map drawn independently per block with mean zero
+    (`decorrelates`) to `prop`; a constant init map keeps the incoming channel. -/
+def actingRoutes (channel : String) (decorrelates : Bool) : Option String × Option String :=
+  if channel == "prop" then (none, some "prop_grown")
+  else if channel == "prop_grown" && decorrelates then (some "prop", none)
+  else (none, none)
+
+def emitAll (channel : String) : List Exp → RuleM Unit
+  | [] => pure ()
+  | t :: ts => do emit channel t; emitAll channel ts
+
+/-- `rules.route`: `terms` kept (`to = none`), else emitted to `to` (none kept). -/
+def route (to : Option String) (terms : List Exp) : RuleM (List Exp) :=
+  match to with
+  | none => pure terms
+  | some c => do emitAll c terms; return []
+
+/-- `semantics._eval_Acting`: the components (index, terms) of a parameter map acting on an input change, in order;
+    those listed in `init` / `grown` are its init / grown parts, routed by `actingRoutes`, the others kept. -/
+def actOn (channel : String) (init grown : List Nat) (decorrelates : Bool) (components : List (Nat × List Exp)) :
+    RuleM (List Exp) := do
+  let (toInit, toGrown) := actingRoutes channel decorrelates
+  components.foldlM (init := []) fun out (i, ts) => do
+    return out ++ (← route (if init.contains i then toInit else if grown.contains i then toGrown else none) ts)
+
+/-- `rules.parameter_dx_terms`: a hand-written rule's init and grown parts, acted as the two components of `actOn`. -/
+def parameterDxTerms (channel : String) (init grown : List Exp) (decorrelates : Bool) : RuleM (List Exp) :=
+  actOn channel [0] [1] decorrelates [(0, init), (1, grown)]
 
 /-- `rules._structure`: the parameter's update structure (`dict(structures)`: the last entry of a name wins). -/
 def structureOf (op : OpInfo) (a : Assumptions) : RuleM String := do
@@ -57,7 +91,7 @@ def shareOf (op : OpInfo) (a : Assumptions) : Option Exp :=
 
 /-- `primitives.depth_read._logit_change`: the query's update, and its init and grown parts on a changed (unit) key. -/
 def depthReadLogitChanges (op : OpInfo) (dxs : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
-    RuleM (List Exp) := do
+    RuleM (List Exp × List Exp × List Exp) := do
   let gains ← updateGains op.outputSize Exp.one (← structureOf op a) (positionsOf op)
   let changed := dxs.any Option.isSome
   let gain ← propagationGain op.outputSize Exp.one (shareOf op a)
@@ -70,7 +104,7 @@ def depthReadLogitChanges (op : OpInfo) (dxs : List (Option Exp)) (p : Option Pa
   let grown := match p.bind (·.grown) with
     | some g => if changed then gains.map (g.add ·) else []
     | none => []
-  return update ++ init ++ grown
+  return (update, init, grown)
 
 /-- `rules.broadcast_mean`: the mean a broadcast parameter sum reads at the op's use (none: exactly zero, or built by
     training alone while the gradient scale is the init one). -/

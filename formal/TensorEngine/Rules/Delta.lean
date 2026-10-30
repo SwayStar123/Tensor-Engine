@@ -93,13 +93,16 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let n ← need op.depth "the depth stack's sources"
     let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", n)]) 0 "weight"
     let partialChange := (dxs[1]?).join
-    let mut terms := keep [dx, partialChange.map (·.add weight)]
-    for dl in ← depthReadLogitChanges op dxs p a do
+    -- sum_s dalpha_s v_s for each logit change, which must be O(1)
+    let read (dls : List Exp) : RuleM (List Exp) := dls.foldlM (init := []) fun out dl => do
       requireLe dl Exp.one
       let dw ← nth (← DEPTHMIX_SPREAD_WEIGHTS.exponent [("dl", dl), ("sources", n)]) 0 "weight"
-      terms := terms ++ [((dw.add x).add (← alignedGain n a.activationAlignment))]
-      if let some part := xs[1]? then terms := terms ++ [dw.add part]
-    return terms
+      let own := [((dw.add x).add (← alignedGain n a.activationAlignment))]
+      return out ++ own ++ (xs[1]?.map dw.add).toList
+    let (update, init, grown) ← depthReadLogitChanges op dxs p a
+    let updates ← read update
+    let acted ← parameterDxTerms ctx.channel (← read init) (← read grown) true
+    return keep [dx, partialChange.map (·.add weight)] ++ updates ++ acted
   if kind == "mix" then
     let gain := (← alignedGain (← need op.over "attrs[over]") a.activationAlignment).add (← ctxFactor ctx)
     return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
@@ -124,7 +127,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
       if let some g := p.grown then
         grown := grown ++ [← nth (← SHORTCONV_WINDOW.exponent
           [("sigma", g), ("taps", taps), ("x", d)]) aligned "grown taps"]
-    return update ++ init ++ grown
+    return update ++ (← parameterDxTerms ctx.channel init grown true)
   if kind == "sink_softmax" then
     let keys ← need op.keys "attrs[keys]"
     let mut terms := []
@@ -209,22 +212,24 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let mut grown := []
     for gain in overDepth do
       grown := grown ++ mixed.map (·.add gain)
-    return writes ++ through ++ grown
+    -- the transport is by the mixing's init part, a fixed matrix: it keeps the incoming channel
+    return writes ++ (← parameterDxTerms ctx.channel through grown false)
   throw s!"NotImplementedError {kind}"
 
-/-- `solve._delta_terms`: the delta terms of op's output in every channel, in the order solve runs them (shared,
-    local, prop); the parameter is live only in "shared" (`frozen`: no step), and each channel's own terms are
-    followed by the terms the other channels' calls emitted to it (a random W rotates a shared change into a local
-    one). -/
-def deltaChannels (op : OpInfo) (xs : List Exp) (dS dL dP : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
-    RuleM (List Exp × List Exp × List Exp) := do
+/-- `solve._delta_terms`: the delta terms of op's output in every change channel, in the order solve runs them
+    (shared, local, prop, prop_grown); the parameter is live only in "shared" (`frozen`: no step), and each channel's
+    own terms are followed by the terms the other channels' calls emitted to it (a random W rotates a shared change
+    into a local one; a map acting on a propagated change routes its init and grown parts, `actingRoutes`). -/
+def deltaChannels (op : OpInfo) (xs : List Exp) (dS dL dP dG : List (Option Exp)) (p : Option ParamScales)
+    (ctx : Ctx) : RuleM (List Exp × List Exp × List Exp × List Exp) := do
   let before := (← get).emits.length
   let frozen := p.map fun q => ({ q with mu := none } : ParamScales)
   let tS ← delta op xs dS p { ctx with channel := "shared" }
   let tL ← delta op xs dL frozen { ctx with channel := "local" }
   let tP ← delta op xs dP frozen { ctx with channel := "prop" }
+  let tG ← delta op xs dG frozen { ctx with channel := "prop_grown" }
   let emitted := (← get).emits.drop before
   let into (c : String) : List Exp := (emitted.filter (·.1 == c)).map (·.2)
-  return (tS ++ into "shared", tL ++ into "local", tP ++ into "prop")
+  return (tS ++ into "shared", tL ++ into "local", tP ++ into "prop", tG ++ into "prop_grown")
 
 end TensorEngine.Rules

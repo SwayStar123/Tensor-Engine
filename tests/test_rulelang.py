@@ -154,48 +154,27 @@ def test_a_requirement_without_terms_reads_no_bound():
     assert _forward(Require(NOTHING, "w", bound=NOTHING)) == []
 
 
-def test_a_requirement_compares_with_its_bound_and_lean_reads_the_difference():
+def test_a_requirement_compares_with_its_bound_in_python_and_lean():
     ctx = _Ctx()
     ctx.require_le = lambda expr, bound, why: ctx.calls.append(("require", expr, bound, why))
     assert _forward(Require(Input(0), "{name}", bound=Input(1)), [W, L], ctx) == []
     assert ctx.calls == [("require", W, L, "y")]
-    assert expr(Require(Input(0), "w", bound=Input(1))) == "(.require (.sub (.input 0) (.input 1)))"
-    assert expr(Require(Input(0), "w")) == "(.require (.input 0))"
+    assert expr(Require(Input(0), "w", bound=Input(1))) == "(.require (.input 0) (.input 1))"
+    assert expr(Require(Input(0), "w")) == "(.require (.input 0) .unit)"
 
 
-def test_lean_reads_a_condition_on_the_channel_over_its_own_channels():
-    from tensor_engine.rulelang import And, Not, Or, Str, str_eq
-    from tensor_engine.rulelang.lean import LEAN_CHANNELS
-    grown, prop = str_eq(Str("channel"), "prop_grown"), str_eq(Str("channel"), "prop")
-    assert set(LEAN_CHANNELS) == {c.value for c in rules.Channel} - {"prop_grown"}
-    for decided, arm in ((grown, "(.input 1)"), (And(grown, Absent(Change(0))), "(.input 1)"),
-                         (Not(grown), "(.input 0)"), (Or(grown, Not(grown)), "(.input 0)")):
-        assert expr(If(decided, Input(0), Input(1))) == arm
-    assert expr(If(Or(grown, prop), Input(0), Input(1))) == expr(If(prop, Input(0), Input(1))) == \
-        '(.ite (.strIn (.var .channel) ["prop"]) (.input 0) (.input 1))'
-    assert "prop_grown" not in TARGET.read_text(encoding="utf-8")
-
-
-def test_the_lean_channels_are_the_ones_the_lean_model_names():
-    from tensor_engine.rulelang.lean import LEAN_CHANNELS
+def test_the_lean_model_names_every_channel():
     sources = "".join(p.read_text(encoding="utf-8") for p in TARGET.parent.glob("*.lean") if p != TARGET)
     named = set(re.findall(r'channel\s*(?::=|==)\s*"([a-z_]+)"', sources))
     noise = re.search(r"def noiseChannels : List String := \[([^]]*)\]", sources).group(1)
-    assert named | set(re.findall(r'"([a-z_]+)"', noise)) == set(LEAN_CHANNELS)
+    assert named | set(re.findall(r'"([a-z_]+)"', noise)) == {c.value for c in rules.Channel}
 
 
-def test_the_lean_walk_reads_what_the_generated_rule_reads():
-    from tensor_engine.rulelang import And, Flag, Or, Str, Unit, str_eq
-    from tensor_engine.rulelang.lean import lean_view, rule_sets
-    grown, prop = str_eq(Str("channel"), "prop_grown"), str_eq(Str("channel"), "prop")
-    c = Or(And(grown, Le(If(Flag("normalized"), claim("GAIN_DELTA"), Input(1)), Unit())), prop)
-    rs = RuleSet("t", If(c, Input(0), Input(1)), NOTHING, ())
-    assert expr(rs.forward) == '(.ite (.strIn (.var .channel) ["prop"]) (.input 0) (.input 1))'
-    assert [text for (_, _, text, _) in arms(rs).values()] == ['(.strIn (.var .channel) ["prop"])'] * 2
-    assert rs.claims(view=lean_view) == ()
-    for rs in rule_sets():          # the claims the Lean walk reads are the claims the generated rule names
+def test_the_claims_a_rule_set_reads_are_the_ones_its_generated_rule_names():
+    from tensor_engine.rulelang.lean import rule_sets
+    for rs in rule_sets():
         text = " ".join(expr(e) for _, roots in rs.roots() for e in roots)
-        assert set(rs.claims(view=lean_view)) == set(re.findall(r"Claims\.(\w+)", text)), rs.name
+        assert set(rs.claims()) == set(re.findall(r"Claims\.(\w+)", text)), rs.name
 
 
 ACTED = Cat(Input(0), Change(0), Change(1))         # own, init and grown parts
@@ -213,7 +192,8 @@ def test_acting_routes_a_maps_init_and_grown_parts_and_keeps_the_rest_in_order(c
     e = Acting(ACTED, init=(1,), grown=(2,), decorrelates=decorrelates)
     assert run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], [L, W * 2], None, ctx) == kept
     assert ctx.calls == [("emit", c, t) for c, t in emitted]
-    assert expr(e) == expr(ACTED)          # Lean reads both parts in its one propagated channel (decision B)
+    assert expr(e) == ("(.acting (.cons (.input 0) (.cons (.change 0) (.cons (.change 1) .nil))) [1] [2] "
+                       f"{str(decorrelates).lower()})")
 
 
 def test_acting_on_a_present_claim_routes_claim_terms_in_claim_order():
@@ -224,6 +204,7 @@ def test_acting_on_a_present_claim_routes_claim_terms_in_claim_order():
     xs = [W, L, W * 3, L * 2]
     assert run_delta(RuleSet("t", NOTHING, e, ()), _Op(), xs, [W * 5], None, ctx) == [L + W * 5, W * 4]
     assert ctx.calls == [("emit", rules.Channel.PROP_GROWN, L * 2 + W * 5)]
+    assert expr(e) == expr(gain).replace("(.claim ", "(.actingClaim ").replace(" true)", " [0] [2] false)")
     with pytest.raises(ValueError, match="components of claim GAIN_DELTA, which has 3"):
         Acting(gain, (0,), (3,), False)
 
