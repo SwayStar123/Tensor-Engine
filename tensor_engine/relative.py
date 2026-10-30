@@ -112,7 +112,7 @@ class Relative(Wrapper):
         if not self.normalised:
             return u * scale
         size = u.pow(2).mean().sqrt()
-        return u * (scale / size) if size > 0 else u        # a zero step has no direction to rescale
+        return u * (scale / size.clamp_min(torch.finfo(u.dtype).tiny))       # a zero step stays zero (no host sync)
 
 
 # Both papers put their decay inside the normalised direction; here decay is decoupled and acts before the step (which
