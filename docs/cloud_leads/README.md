@@ -49,8 +49,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 - **Claims about papers** must be checked against `docs/papers/`, never stated from memory.
 
 ## Rules for cloud leads (override CLAUDE.md "Agents")
-- **Claude models only; there is no Codex.** You and your Claude subagents write the code, so ignore CLAUDE.md's Codex
-  instructions.
+- **Models.** You and your Claude subagents write the code.
   - Sonnet for checkable work: implementation against tests, measurement, review.
   - Opus for judgement calls and theory.
   - Name the model on every subagent call.

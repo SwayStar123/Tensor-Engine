@@ -66,20 +66,21 @@ or stated, never filled in empirically. Results resting on an approximation say 
 
 ## Agents
 
-- **Codex writes the code** whenever it can: Codex Cloud first, then local `codex exec`, and only then a Claude worker.
-  - Cloud: `codex cloud exec --env "SwayStar123/Tensor-Engine" --branch <branch> -c model='"gpt-6.1-sol"' "<prompt>"`;
-    `codex cloud status|diff|apply <id>` (apply leaves an `error.log`; delete it). Push the branch first; fix-up rounds
-    go to a pushed branch.
-  - Local: `codex exec -m gpt-6.1-sol -s workspace-write|read-only -o <file> "<prompt>" < /dev/null`. Without
-    `< /dev/null` a backgrounded run waits on stdin forever.
-  - Prompts state the binding rules (this file), ask for the real pytest summary line, and forbid regenerating the
-    execution golden (it is regenerated on the Windows reference machine). Never trust Codex's test claims: run the full
-    suite here before merging.
-- **Codex reviews Codex.** Every change (cloud diff, local branch, PR) gets a review by a separate Codex instance before
-  it merges, prompted to be ruthless about correctness, shortcuts and silent fallbacks, generality, code quality and
-  bloat, including overlong docs. Must-fix items are fixed and re-reviewed before merging. Review items whose only
-  concern is breakage or compatibility are discarded. New Lean theorems also get the adversarial statement review
-  (`docs/cloud_tasks.md`, "Statement quality bar").
+- **Pool agents write the code.** Implementation, fixes, reviews and verification go to the ccpool MCP
+  (`pool_dispatch`), which picks the account with the most headroom.
+  - Cloud mode (default): the VM clones the pushed branch, so push first. A task ends in a pushed `cl-<name>` branch or
+    PR; `pool_result` gives only its status, so reports go into the PR. Leads: "do docs/cloud_leads/N.md"
+    (`docs/cloud_leads/README.md` holds their rules).
+  - Local mode (headless, own worktree on this PC) only for work that needs this machine, one at a time.
+  - Follow-ups go to the same task (`pool_send`); `pool_done` once it is merged or abandoned.
+  - Prompts are self-contained, state the binding rules (this file), ask for the real pytest summary line, and forbid
+    regenerating the execution golden (it is regenerated on the Windows reference machine). Never trust an agent's
+    test claims: merge only on raw logs.
+- **A separate agent reviews every change** (branch, PR) before it merges, without the author's reasoning, prompted to
+  be ruthless about correctness, shortcuts and silent fallbacks, generality, code quality and bloat, including
+  overlong docs. Must-fix items are fixed and re-reviewed before merging. Review items whose only concern is breakage
+  or compatibility are discarded. New Lean theorems also get the adversarial statement review (`docs/cloud_tasks.md`,
+  "Statement quality bar").
 - **Claude** leads, verifies (suites, goldens, probes), adjudicates review findings, and does what needs this machine
   (GPU, the Windows execution golden). Claude workers run on Sonnet when their output is checkable (tests, Lean build,
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call

@@ -934,7 +934,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       and Muon spectral-gap condition remain unproved.
 
 12. **Test runtime follow-up.** Cut the uncached rulecheck corpus build further (no case, input, assertion or output
-    change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a Codex Cloud CPU task. Lean
+    change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a cloud pool task. Lean
     fan-out (~230 proofs import the whole rule model) stays parked.
 
 12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
