@@ -194,7 +194,7 @@ private lemma exp_half_le_one_add {x : ℝ} (h0 : 0 ≤ x) (h1 : x ≤ 1) : Real
 /-- n^k = exp(k log n) <= exp(c n^eps) eventually, as log n = o(n^eps). -/
 private lemma pow_le_exp_rpow {ε c k : ℝ} (hε : 0 < ε) (hc : 0 < c) :
     ∀ᶠ n : ℕ in atTop, (n : ℝ) ^ k ≤ Real.exp (c * (n : ℝ) ^ ε) := by
-  have hb := (Real.isLittleO_log_rpow_atTop hε).def (div_pos hc (by positivity : (0 : ℝ) < |k| + 1))
+  have hb := (isLittleO_log_rpow_atTop hε).def (div_pos hc (by positivity : (0 : ℝ) < |k| + 1))
   filter_upwards [tendsto_natCast_atTop_atTop.eventually hb,
     tendsto_natCast_atTop_atTop.eventually (eventually_gt_atTop (0 : ℝ))] with n h hpos
   simp only [Real.norm_eq_abs] at h
