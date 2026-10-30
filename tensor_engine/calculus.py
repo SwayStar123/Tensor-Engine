@@ -1641,7 +1641,7 @@ class Chain(Optimizer):
         """lr = stored update - entry(gradient). A transform whose step grows with the gradient (``noise_powers`` degree
         above 0, SGD) is sized by the largest gradient of the run (`ParamResult.grad_peak`), so that no step is larger than
         the update the rules ask for; a normalised step does not depend on it. A weight-relative step's entry is per
-        unit of the stored weight's scale, which is subtracted too (`relative.weight_scale`; undetermined without one)."""
+        unit of the stored weight's scale, which is subtracted too (`weight_scale`; undetermined without one)."""
         transform = self._for(r.param, r.geometry)
         degree = self.noise_powers(r.param, r.geometry)[0]
         lr = (r.mu - alpha) - transform.entry(*self._stored(r, alpha, r.grad_peak if degree else None))
