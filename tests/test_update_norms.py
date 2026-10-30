@@ -538,7 +538,8 @@ def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
-    from tensor_engine.validate import _inputs, _objective
+    from tensor_engine.validate import _inputs, _mean_loss
+    seq = 8
     for graph, base, depth in ((zoo_mlp(), {"in": 16, "hidden": 32, "out": 8}, {}),
                                (deep_transformer(modern=True),
                                 {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"stream": 2})):
@@ -546,7 +547,7 @@ def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
         torch.manual_seed(0)
         shape = Shape(base, {"width": 2.0, "depth": 1.0}, depth)
         model = GraphModel(graph, d, parameterize(d, chain), shape)
-        groups = param_groups(model, 1e-2, 1e-8, optimizer=chain)
+        groups = param_groups(model, 1e-2, 1e-8 / seq, optimizer=chain)       # eps per position, as `validate.measure`
         for group in groups:
             (p,) = group["params"]
             if p.dim() >= 2:
@@ -556,8 +557,8 @@ def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
                 assert group["transform"] == Elementwise(memory_class="fixed")
         before = {k: p.detach().clone() for k, p in model.params.items()}
         opt = EngineOptimizer(groups)
-        logits, _ = model(None, inputs=_inputs(graph, shape, 4, 8))
-        sum(_objective(t, y, None, 4) for t, y in zip(graph.loss_inputs, logits)).backward()
+        logits, _ = model(None, inputs=_inputs(graph, shape, 4, seq))
+        _mean_loss(graph, logits, None, 4).backward()
         opt.step()
         for group in groups:
             (p,) = group["params"]
