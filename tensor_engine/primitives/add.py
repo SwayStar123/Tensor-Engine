@@ -42,7 +42,8 @@ class Add(Primitive):
         return op.inputs
 
     def dependence(self, op):
-        return Dependence(((0, 1),))   # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
+        # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
+        return Dependence(((0, 1),), sum=True)
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])

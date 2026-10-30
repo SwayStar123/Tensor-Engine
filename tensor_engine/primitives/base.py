@@ -107,12 +107,14 @@ class Dependence:
     """What a primitive's init rules read as independent: input ``pairs``; the entries of an input along a feature dim
     (``along``: (input, dim)) or over its stream's layers (``layers``: input indices); ``averaged``: how the count they
     are averaged over grows (None: a sum or a product), an average of dependent terms keeping its exponent only over a
-    fixed count; ``weights``: the parameter whose zero init makes it that average (random: a convex bound)."""
+    fixed count; ``weights``: the parameter whose zero init makes it that average (random: a convex bound); ``sum``:
+    its init moment adds its pairs' second moments, which needs only their cross moments to vanish."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, "Dim"], ...] = ()
     layers: tuple[int, ...] = ()
     averaged: Mono | None = None
     weights: str | None = None
+    sum: bool = False
 
 
 class UnsupportedFirstStepError(NotImplementedError):
@@ -286,9 +288,7 @@ class Primitive:
     stream_role: str | None = None
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
     joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
-    # adds its operands (possibly weighted): x + f(x) through it is a skip, and its init moment adds their second
-    # moments (it needs only their cross moments to vanish, `provenance.Correlated.uncorrelated`)
-    sums_operands: bool = False
+    sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
     # its parameter is a weight matrix applied to its input (W x): a random source at init unless zero-initialised,

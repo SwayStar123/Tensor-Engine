@@ -246,7 +246,7 @@ class GraphModel(torch.nn.Module):
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
             for c in self.correlated.get(op.output.name, ()):
-                if not (c.uncorrelated and of(op).sums_operands):    # a sum of second moments needs only E[a b] = 0
+                if not (c.uncorrelated and of(op).dependence(op).sum):     # needs only E[a b] = 0
                     c.reject("init moment")
             y = of(op).predict(op, xs, ctx)
             if make_unit and of(op).unit_constant and y[0] > 0:

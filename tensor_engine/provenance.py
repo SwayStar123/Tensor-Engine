@@ -362,9 +362,9 @@ NONCANCELLING = Stated(
     "correlated operands do not cancel",
     "ops reading operands that share a source as independent (`provenance.correlated_operands`): a sum's or "
     "product's exponent is read as not cancelling at leading order (a sum's the larger, a product's the sum); an "
-    "average over a fixed-size axis keeps its exponent whatever the dependence (over a growing one the derivation "
-    "refuses); every constant read from their independence (init moments, unit-scaling and first-step constants) "
-    "rejects")
+    "average keeps its exponent whatever the dependence over a fixed count or under random weights (a convex bound), "
+    "and over a growing count at uniform weights the derivation refuses; every constant read from their independence "
+    "(init moments, unit-scaling and first-step constants) rejects")
 
 
 def noncancelling(found: list[Correlated]) -> Stated:
@@ -378,7 +378,7 @@ class Correlated:
     """An op whose rules read a dependence of its operands as absent (``reason``) through ``sources``. ``derived``: its
     exponents account for it (a coherent contraction); ``growing``: the axes the count it averages them over grows
     along; ``uncorrelated``: their cross moments vanish (a product odd under a source flip; an own-value flip is a
-    symmetry of the width limit only), so a sum of their second moments (`Primitive.sums_operands`) holds."""
+    symmetry of the width limit only), so a sum of their second moments (`Dependence.sum`) holds."""
     op: str
     kind: str
     reason: str
