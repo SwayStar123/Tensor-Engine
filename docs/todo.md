@@ -769,7 +769,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        they merge;
        cross-build pool configurations, dtype-changing reductions, and unequal-rank virtual broadcasts reject.
        The rope op's frequency-vector form (a module buffer, or frequencies recorded at a fixed head size) has no
-       Lean executable op or differential case (`Ops.rope` takes a base).
+       Lean executable op or differential case (`Ops.rope` takes a base). Rope frequencies computed in forward from a
+       literal pow base are checked as base^(-2i/d) at the traced head sizes only. `lint`'s liveness cannot execute a
+       graph that loads module buffers (growing rope frequencies, added tables, BatchNorm eval): `Traced` keeps no
+       module or buffers to load (`[unchecked]`).
        Other rejected frontend items: width-dependent tables other than rope's cos/sin and an added buffer (a
        multiplied one has no entry-scale rule; one not read from a module buffer has no values at other scales),
        noncanonical position selection,

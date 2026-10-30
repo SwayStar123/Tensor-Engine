@@ -2,6 +2,7 @@
 runtime-built masks, hand-written norms and activations, KV-cache and GQA shapes, token flattening, Dynamo-inlined
 modules and integer-input feature maps. Every trace runs the graph-equals-model check."""
 import math
+import operator
 from fractions import Fraction
 
 import pytest
@@ -100,18 +101,20 @@ def test_concatenating_an_empty_cache_is_the_identity():
 
 def test_grouped_query_heads_copied_per_query_head():
     """transformers' ``repeat_kv``: each of width / 8 key heads copied to the 2 query heads of its group."""
-    class Grouped(_Block):
+    class Grouped(nn.Module):
         def __init__(self, width):
-            super().__init__(width, Grouped.attend)
-            self.key = nn.Linear(width, width // 2, bias=False)
+            super().__init__()
+            self.width = width
+            self.small = nn.Linear(width, 8, bias=False)
+            self.out = nn.Linear(8, 3, bias=False)
+            self.register_buffer("inv_freq", _inverse_frequencies(4))
 
-        @staticmethod
-        def attend(self, y):
-            b, t, _ = y.shape
-            q = y.view(b, t, -1, 4).transpose(1, 2)
-            k = self.key(y).view(b, t, -1, 4).transpose(1, 2)
-            k = k[:, :, None].expand(b, k.shape[1], 2, t, 4).reshape(b, -1, t, 4)
-            return F.scaled_dot_product_attention(q, k, k).transpose(1, 2).reshape(b, t, -1)
+        def forward(self, x):
+            b, t, _ = x.shape
+            q = self.small(x).view(b, t, 2, 4)
+            freqs = _times(torch.arange(2), self.inv_freq)
+            emb = torch.cat((freqs, freqs), dim=-1)
+            return self.out((q * emb.cos() + _rotate_half(q) * emb.sin()).reshape(b, t, 8))
 
     traced = trace(Grouped, TOKENS, (8, 16), {"x": "BTF"})
     assert "expand" in _kinds(traced)
@@ -456,24 +459,30 @@ def _inverse_rotate_half(x):
     return _rotate_half(x, -1)
 
 
+def _inverse_frequencies(dim, base=10000.0):
+    """transformers' float32 inverse frequencies."""
+    return 1.0 / (base ** (torch.arange(0, dim, 2, dtype=torch.float) / dim))
+
+
+def _times(positions, frequencies):
+    return positions[:, None].float() * frequencies
+
+
 class _Rotary(_Block):
-    """transformers' RoPE (two heads by default): a float32 inverse-frequency buffer (or ``in_forward``, computed from
-    the base in forward), cos / sin tables of the positions (times ``position_scale``) times it, scaled by
+    """transformers' RoPE (two heads by default): cos / sin tables of ``angles(positions, frequencies)`` (positions
+    times ``position_scale``; frequencies ``law(dim)``, a buffer or, ``in_forward``, computed in forward), scaled by
     ``factor``, and ``q * cos + rotate(q) * sin`` over (batch, heads, positions, head_dim), on the first ``rotated``
     dims of each head (all by default); ``leaf`` calls `rotary` instead."""
 
-    def __init__(self, width, head_dim=None, base=10000.0, rotate=_rotate_half, tables=(torch.cos, torch.sin),
-                 leaf=False, in_forward=False, position_scale=1, factor=1, rotated=None):
+    def __init__(self, width, head_dim=None, rotate=_rotate_half, tables=(torch.cos, torch.sin), leaf=False,
+                 law=_inverse_frequencies, in_forward=False, angles=_times, position_scale=1, factor=1, rotated=None):
         super().__init__(width, _Rotary.attend)
         self.head_dim = head_dim or width // 2
         self.rotated = rotated or self.head_dim
-        self.base, self.in_forward, self.position_scale, self.factor = base, in_forward, position_scale, factor
-        self.register_buffer("inv_freq", self.frequencies())
+        self.law, self.in_forward, self.angles = law, in_forward, angles
+        self.position_scale, self.factor = position_scale, factor
+        self.register_buffer("inv_freq", law(self.rotated))
         self.rotate, self.tables, self.leaf = rotate, tables, leaf
-
-    def frequencies(self, rotated=None):
-        rotated = rotated or self.rotated
-        return 1.0 / (self.base ** (torch.arange(0, rotated, 2, dtype=torch.float) / rotated))
 
     @staticmethod
     def attend(self, y):
@@ -485,7 +494,7 @@ class _Rotary(_Block):
             q = rotary(q.transpose(1, 2), inverse=self.rotate is _inverse_rotate_half).transpose(1, 2)
         else:
             positions = torch.arange(t) * self.position_scale if self.position_scale != 1 else torch.arange(t)
-            freqs = positions[:, None].float() * (self.frequencies(q.shape[-1]) if self.in_forward else self.inv_freq)
+            freqs = self.angles(positions, self.law(q.shape[-1]) if self.in_forward else self.inv_freq)
             emb = torch.cat((freqs, freqs), dim=-1)
             cos, sin = self.tables
             q = q * (cos(emb) * self.factor)[None, None] + self.rotate(q) * (sin(emb) * self.factor)[None, None]
@@ -499,8 +508,8 @@ def _coefficients(traced):
     return {name: (r.multiplier, r.init_std, r.lr, r.eps, r.weight_decay) for name, r in rules.items()}
 
 
-def _rope(**options):
-    traced = trace(lambda width: _Rotary(width, **options), TOKENS, (8, 16), {"x": "BTF"})
+def _rope(use_export=False, **options):
+    traced = trace(lambda width: _Rotary(width, **options), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
     return traced, next(op for op in traced.graph.ops if op.kind == "rope")
 
 
@@ -525,7 +534,19 @@ def test_rotary_frequencies_of_a_fixed_head_dim_are_recorded():
 @pytest.mark.parametrize("base", [5e5, 5e4, 1e6])
 def test_rotary_base_computed_in_forward_is_read_from_its_pow(base):
     """Exact at head_dim 4 / 8, where float32 frequencies of neighbouring bases coincide."""
-    assert _rope(base=base, in_forward=True)[1].attrs["base"] == base
+    law = lambda dim: _inverse_frequencies(dim, base)  # noqa: E731
+    assert _rope(law=law, in_forward=True)[1].attrs["base"] == base
+
+
+@pytest.mark.parametrize("angles", [
+    lambda positions, frequencies: torch.outer(positions.float(), frequencies),
+    lambda positions, frequencies: torch.einsum("i,j->ij", positions.float(), frequencies),
+    lambda positions, frequencies: (frequencies[:, None] @ positions[None, :].float()).transpose(0, 1),
+], ids=["outer", "einsum", "matmul"])
+def test_rotary_angles_as_an_outer_product_are_rope(angles):
+    """transformers' ``inv_freq_expanded @ position_ids_expanded``: a contraction over a size-1 axis (traced by Dynamo,
+    which keeps the indexed buffer)."""
+    assert _rope(angles=angles, use_export=True)[1].attrs["buffer"] == "inv_freq"
 
 
 def test_rotary_position_scale_is_read_from_its_literal():
@@ -559,18 +580,63 @@ def test_rotary_tables_read_from_a_parameter_are_not_rope():
         trace(Learned, TOKENS, (8, 16), {"x": "BTF"})
 
 
-@pytest.mark.parametrize("near_miss", [
-    {"tables": (torch.sin, torch.cos)},
-    {"rotate": lambda x: torch.cat((x[..., x.shape[-1] // 2:], x[..., :x.shape[-1] // 2]), dim=-1)},
-    {"tables": (torch.cos, lambda emb: torch.sin(emb * emb))},
-], ids=["swapped tables", "unsigned rotation", "angles not linear in position"])
-def test_rotary_near_miss_is_not_rope(near_miss):
-    """At a fixed head_dim the tables stay fixed-table scales; growing, they reject."""
+@pytest.mark.parametrize("near_miss, reason", [
+    ({"tables": (torch.sin, torch.cos)}, "its tables are not c . cos.a. and c . sin.a. of one angle table"),
+    ({"tables": (torch.cos, lambda emb: 2 * torch.sin(emb))}, "its tables are not c . cos.a. and c . sin.a."),
+    ({"tables": (torch.cos, lambda emb: torch.sin(emb * 1))}, "of one angle table"),
+    ({"tables": (torch.cos, lambda emb: torch.sin(emb * emb))}, "of one angle table"),
+    ({"angles": lambda positions, frequencies: _times(positions, frequencies) * 2.0},
+     "its positions are not arange.T. times a literal"),
+    ({"law": lambda dim: 1.0 / (torch.tensor(1e4) ** (torch.arange(0, dim, 2).float() / dim)), "in_forward": True},
+     "its frequencies are neither a module buffer nor computed from one literal pow base"),
+    ({"law": lambda dim: 1.0 / (1e4 ** (torch.arange(0, dim, 2).float() / (2 * dim))), "in_forward": True},
+     "its tables differ from c . cos and c . sin of positions times its frequencies"),
+    ({"rotate": lambda x: torch.cat((x[..., x.shape[-1] // 2:], x[..., :x.shape[-1] // 2]), dim=-1)},
+     "a multiplied table that grows"),
+], ids=["swapped tables", "two factors", "two angle tables", "angles not linear in position", "scaled angles",
+        "non-literal base", "not base^(-2i/d)", "unsigned rotation"])
+def test_rotary_near_miss_is_not_rope(near_miss, reason):
+    """At a fixed head_dim the tables stay fixed-table scales; growing, they reject with the reason."""
     fixed = trace(lambda width: _Rotary(width, head_dim=4, **near_miss), TOKENS, (8, 16), {"x": "BTF"})
     assert "rope" not in _kinds(fixed) and any("table_value" in op.attrs for op in fixed.graph.ops)
-    reason = "multiplied table that grows" if "rotate" in near_miss else "not rope: its tables are not c . cos"
     with pytest.raises(FrontendError, match=reason):
         trace(lambda width: _Rotary(width, **near_miss), TOKENS, (8, 16), {"x": "BTF"})
+
+
+def test_rotary_tables_along_the_batch_axis_stay_fixed_tables():
+    """Angles over the batch rows (arange over the batch axis): not a rotation along positions."""
+    class Rows(_Rotary):
+        def __init__(self, width):
+            super().__init__(width, head_dim=4)
+            self.body = Rows.attend
+
+        @staticmethod
+        def attend(self, y):
+            b, t, _ = y.shape
+            q = y.view(b, t, -1, 4)
+            freqs = _times(torch.arange(b), self.inv_freq)
+            emb = torch.cat((freqs, freqs), dim=-1)
+            return (q * emb.cos()[:, None, None] + _rotate_half(q) * emb.sin()[:, None, None]).reshape(b, t, -1)
+
+    traced = trace(Rows, TOKENS, (8, 16), {"x": "BTF"})
+    assert "rope" not in _kinds(traced) and any("table_value" in op.attrs for op in traced.graph.ops)
+
+
+def test_fixed_table_reads_no_parameter_of_a_called_module():
+    from tensor_engine.frontend import _fixed_table
+
+    class Tables(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.register_buffer("table", torch.ones(4))
+            self.scale = nn.Linear(4, 4)
+
+        def forward(self, x):
+            return x * self.table, x * self.scale(self.table)
+
+    gm = torch.fx.symbolic_trace(Tables())
+    products = {node.name: node.args[1] for node in gm.graph.nodes if node.target is operator.mul}
+    assert [_fixed_table(gm, table) for table in products.values()] == [True, False]
 
 
 def _sincos(positions, width):

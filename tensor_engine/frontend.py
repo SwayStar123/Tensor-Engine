@@ -27,9 +27,9 @@ trace (`Primitive.traced`, e.g. mix, sinkhorn and hyper_residual for multi-strea
 traced stream update's first argument is the stream). Dynamo graphs (transformers 5, diffusers) are canonicalised first:
 hand-written RMS norms and registry activation formulas become the identical op, inlined Conv2d calls their module,
 addmm a linear map; masks and rotary angles built from position indices are fixed tables. RoPE written out with its
-tables (``x * cos + rotate_half(x) * sin``, cos / sin of positions times a frequency buffer or literal-base
-frequencies) is the rope primitive whatever the head size; an added buffer that grows along features is loaded from the module at each scale. Anything else raises an
-error naming the op.
+tables (``x * cos + rotate_half(x) * sin`` along a position axis, cos / sin of positions times a frequency buffer or
+literal-base frequencies) is the rope primitive whatever the head size; an added buffer that grows along features is
+loaded from the module at each scale. Anything else raises an error naming the op.
 
 Depth: a residual stack is a module prefix whose blocks repeat, with the depth axis it grows along,
 e.g. {"h": "depth"} or HDiT's {"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}. Found by
@@ -1699,8 +1699,9 @@ def _rotary_candidates(gms: list[fx.GraphModule], models: list[nn.Module],
         reason = next((match for match in matches if isinstance(match, str)), None)
         if reason is None and any(match is None for match in matches):
             continue
-        keys = {(m["x"].name, m["sign"], m["axis"], m["law"]["position_scale"], m["law"]["factor"], m["law"].get("base"),
-                 getattr(m["law"].get("frequencies"), "name", None)) for m in matches if isinstance(m, dict)}
+        keys = {(m["x"].name, m["sign"], m["axis"], m["law"]["position_scale"], m["law"]["factor"],
+                 m["law"].get("base"), getattr(m["law"].get("frequencies"), "name", None))
+                for m in matches if isinstance(m, dict)}
         if reason is None and len(keys) != 1:
             reason = "its rotation, position axis or rope law differs between builds"
         if reason is None:
