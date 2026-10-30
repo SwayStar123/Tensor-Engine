@@ -106,7 +106,7 @@ def test_trace_probe_uses_release_shapes_and_cached_engine(monkeypatch):
 def test_stage1b_submits_distributed_bench_and_requeue_jobs():
     script = (SLURM / "stage1b.sh").read_text()
     assert '--nodes="$nodes"' in script
-    assert "experiments/release/slurm/run.sbatch \"$list\"" in script
+    assert "experiments/release/slurm/run.sbatch \"${lists[i]}\"" in script
     assert "--nodes=2 --time=00:20:00" in script
     assert "--signal=B:USR1@300" in script
     assert "smoke-requeue-n2.list" in script
@@ -466,25 +466,124 @@ def cluster_with_venv(cluster, tmp_path):
     [["stage1a.sh"], ["stage1b.sh"], ["advance.sh", "--variant", "small"]],
 )
 def test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory(cluster_with_venv, tmp_path, script):
-    if script[0] == "advance.sh":    # stage 2 needs Stage 1b's calibration of every shape it submits
-        shapes = {
-            sweep.shape_key(c): c["micro_seqs"]
-            for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", Path("/nonexistent"))
-        }
-        (tmp_path / "root" / "calibration").mkdir()
-        (tmp_path / "root" / "calibration" / "micro.json").write_text(json.dumps(shapes))
+    if script[0] == "advance.sh":
+        _calibrate(tmp_path / "root")
     result = subprocess.run(
         [shutil.which("bash"), str(SLURM / script[0]), *script[1:]],
         env=cluster_with_venv["env"], text=True, capture_output=True, cwd=ROOT / "experiments",
     )
     assert result.returncode == 0, result.stderr[-2000:]    # the sbatch stub refuses a script path that does not exist
     calls = [line for line in _calls(cluster_with_venv) if line.startswith("sbatch")]
-    assert calls
+    assert [call for call in calls if "--array=" in call]
+    assert _concurrent_nodes(calls) <= sweep.MAX_NODES
+
+
+def _calibrate(root):
+    """Stage 1b's calibration of every shape the Stage 2 grid submits."""
+    shapes = {
+        sweep.shape_key(c): c["micro_seqs"]
+        for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", Path("/nonexistent"))
+    }
+    (root / "calibration").mkdir()
+    (root / "calibration" / "micro.json").write_text(json.dumps(shapes))
+
+
+def _option(call, name, default):
+    return next((word.split("=", 1)[1] for word in call.split() if word.startswith(f"--{name}=")), default)
+
+
+def _concurrent_nodes(calls):
+    """The most nodes one submission's GPU jobs hold at once: the sum of throttle * nodes over its arrays and jobs."""
+    total = 0
+    for call in calls:
+        if "check_env.sbatch" in call or "afterany:" in call:    # the environment job runs first; afterany: after the rest
+            continue
+        array = _option(call, "array", None)
+        assert array is None or "%" in array, call
+        total += int(_option(call, "nodes", "1")) * (int(array.split("%")[1]) if array else 1)
+    return total
+
+
+@pytest.mark.parametrize(
+    ("pairs", "expected"),
+    [(["1:100", "4:10", "2:3"], ["%2", "%1", "%1"]), (["2:1", "1:2", "4:5"], ["%1", "%2", "%1"]), (["1:3"], ["%3"]), (["8:5"], ["%1"])],
+)
+def test_array_throttles_share_the_node_cap(pairs, expected):
+    function = (SLURM / "preflight.sh").read_text().split("\narray_throttles() {", 1)[1]
+    result = subprocess.run(
+        [shutil.which("bash"), "-c", f"max_nodes=8\narray_throttles() {{{function}\narray_throttles \"$@\"", "_", *pairs],
+        text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == expected
+
+
+def test_array_throttles_refuse_jobs_that_cannot_run_at_once():
+    function = (SLURM / "preflight.sh").read_text().split("\narray_throttles() {", 1)[1]
+    result = subprocess.run(
+        [shutil.which("bash"), "-c", f"max_nodes=8\narray_throttles() {{{function}\narray_throttles 4:3 8:1"],
+        text=True, capture_output=True,
+    )
+    assert result.returncode == 1 and "need more than MAX_NODES=8" in result.stderr and result.stdout == ""
+
+
+def test_advance_merges_a_phase_into_one_array_per_node_count(cluster_with_venv, tmp_path):
+    _calibrate(tmp_path / "root")
+    result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
+    assert result.returncode == 0, result.stderr[-2000:]
     arrays = [call for call in calls if "--array=" in call]
-    assert arrays
-    for call in arrays:    # at most MAX_NODES nodes of the array's elements run at once
-        nodes = int(call.split("--nodes=")[1].split()[0]) if "--nodes=" in call else 1
-        assert call.split("--array=")[1].split()[0].endswith(f"%{sweep.MAX_NODES // nodes}"), call
+    nodes = [_option(call, "nodes", "1") for call in arrays]
+    assert len(nodes) == len(set(nodes))
+    grid = [c for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", Path("/nonexistent"))]
+    assert sorted(set(nodes)) == sorted({str(c["nodes"]) for c in grid})
+    listed = [Path(line).stem for call in arrays for line in Path(call.split()[-1]).read_text().split()]
+    assert sorted(listed) == sorted(c["name"] for c in grid)    # every run once, in the array of its node count
+    for call in arrays:
+        assert _option(call, "array", None).startswith(f"0-{len(Path(call.split()[-1]).read_text().split()) - 1}%")
+    assert _concurrent_nodes(calls) <= sweep.MAX_NODES
+    assert "--dependency=afterany:" + ":".join(["4242"] * len(arrays)) in calls[-1]    # the follow-up
+
+
+def _queue(cluster_with_venv, tmp_path, ids):
+    _script(tmp_path / "bin" / "squeue", "#!/bin/bash\nprintf '%s\\n' " + " ".join(ids) + "\n")
+    cluster_with_venv["env"]["USER"] = "me"
+
+
+def test_advance_while_the_phase_runs_arms_one_follow_up(cluster_with_venv, tmp_path):
+    _calibrate(tmp_path / "root")
+    log = tmp_path / "root" / "advance" / "log.jsonl"
+    log.parent.mkdir()
+    log.write_text(json.dumps({"kind": "phase", "variant": "small", "phase": "grid", "jobs": ["77"]}) + "\n")
+    _queue(cluster_with_venv, tmp_path, ["77"])
+    result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert len(calls) == 1 and "--dependency=afterany:77" in calls[0] and "--wrap=" in calls[0]
+    assert json.loads(log.read_text().splitlines()[-1]) == {"kind": "followup", "variant": "small", "phase": "grid", "jobs": ["4242"]}
+    _queue(cluster_with_venv, tmp_path, ["77", "4242"])    # the follow-up just armed is queued: no second one
+    result, again = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert again == calls
+
+
+def test_advance_retry_clears_stopped_and_resubmits_only_the_missing_runs(cluster_with_venv, tmp_path):
+    root = tmp_path / "root"
+    _calibrate(root)
+    grid = [c for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", Path("/nonexistent"))]
+    done = root / "runs" / grid[0]["name"]
+    done.mkdir(parents=True)
+    (done / "config.json").write_text(json.dumps(grid[0]))
+    (done / "final.json").write_text(json.dumps({**grid[0], "config": grid[0], "finished": True, "val_loss": 1.0}))
+    (root / "advance").mkdir()
+    (root / "advance" / "log.jsonl").write_text(json.dumps({"kind": "phase", "variant": "small", "phase": "grid", "jobs": ["77"]}) + "\n")
+    _queue(cluster_with_venv, tmp_path, [])
+    result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
+    assert result.returncode == 1 and calls == []
+    assert "missing run" in (root / "advance" / "STOPPED").read_text()
+    result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small", "--retry"])
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert not (root / "advance" / "STOPPED").exists()
+    listed = [Path(line).stem for call in calls if "--array=" in call for line in Path(call.split()[-1]).read_text().split()]
+    assert sorted(listed) == sorted(c["name"] for c in grid[1:])
 
 
 def test_stage1b_holds_every_gpu_job_until_the_environment_passes(cluster_with_venv):
@@ -493,9 +592,11 @@ def test_stage1b_holds_every_gpu_job_until_the_environment_passes(cluster_with_v
     assert "check_env.sbatch" in submitted[0] and "--dependency" not in submitted[0]
     assert len(submitted) > 2
     for call in submitted[1:]:
-        assert "--dependency=afterok:4242" in call.split(), call    # the stub's id for the environment job
+        assert _option(call, "dependency", "").split(",")[0] == "afterok:4242", call    # the stub's id for the environment job
         assert "--kill-on-invalid-dep=yes" in call.split(), call
-    assert any("--signal=B:USR1@300" in call for call in submitted[1:])
+    (requeue,) = [call for call in submitted[1:] if "--signal=B:USR1@300" in call]
+    bench = [call for call in submitted[1:] if "--array=" in call]
+    assert _option(requeue, "dependency", "") == "afterok:4242,afterany:" + ":".join(["4242"] * len(bench))    # after the bench
 
 
 @pytest.mark.parametrize("preflight_exit", ["0", "1"])

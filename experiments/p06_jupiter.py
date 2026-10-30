@@ -19,6 +19,7 @@ import numpy as np
 from scipy.stats import t
 
 from experiments.reporting import bootstrap_optimum, drift, quadratic_optimum  # shared release statistics
+from experiments.release.sweep import MAX_NODES
 
 SEEDS = range(5)
 EXPERIMENTS = ("lora", "hyperp", "rank", "frontier", "mhc")
@@ -146,7 +147,7 @@ def write_tasks(out_dir: Path, names: tuple[str, ...]) -> None:
         estimate = sum(_run_hours(name, task) for task in MATRIX[name])
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"{path}: {len(lines)} tasks; estimated {estimate:.1f} GPU-hours (placeholder)")
-        print(f"sbatch --account=$ACCOUNT --array=0-{nodes - 1} experiments/release/slurm/pack.sbatch {path} 4")
+        print(f"sbatch --account=$ACCOUNT --array=0-{nodes - 1}%{MAX_NODES} experiments/release/slurm/pack.sbatch {path} 4")
         total += len(lines)
     print(f"total: {total} tasks")
     print("before submitting, on the login node (compute nodes are offline): "

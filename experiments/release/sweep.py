@@ -297,15 +297,24 @@ def _results(root):
     return ans
 
 
+def _loss(row, field="val_loss"):
+    """A diverged run (loss None) counts as loss = infinity (PROTOCOL.md)."""
+    value = row.get(field)
+    return value if value is not None and math.isfinite(value) else math.inf
+
+
+def _finite_min(values, what):
+    if not any(math.isfinite(value) for value in values):
+        raise ValueError(f"every run diverged: {what}")
+    return min(range(len(values)), key=values.__getitem__)
+
+
 def best_lr(rows):
     if not rows:
         return None
-
-    def loss(row):
-        value = row.get("val_loss")
-        return value if value is not None and math.isfinite(value) else math.inf
-
-    return min(rows, key=lambda row: (loss(row), row["log2_lr"]))["log2_lr"]
+    rows = sorted(rows, key=lambda row: row["log2_lr"])
+    names = ", ".join(sorted(row["name"] for row in rows))
+    return rows[_finite_min([_loss(row) for row in rows], names)]["log2_lr"]
 
 
 def target_sp_center(rows, arch):
@@ -322,7 +331,7 @@ def target_sp_center(rows, arch):
     for (_, _), values in grouped.items():
         by_lr = {}
         for row in values:
-            by_lr.setdefault(row["log2_lr"], []).append(row.get("val_loss", math.inf))
+            by_lr.setdefault(row["log2_lr"], []).append(_loss(row))
         xs = sorted(by_lr)
         ys = [sum(by_lr[x]) / len(by_lr[x]) for x in xs]
         best = min(range(len(ys)), key=ys.__getitem__)
@@ -358,12 +367,10 @@ def fitted_role_lrs(rows, arch, gauge):
         by_multiplier = {}
         for row in candidates:
             multiplier = row["role_lr"][role]
-            by_multiplier.setdefault(multiplier, []).append(
-                math.inf if row.get("val_loss") is None else row["val_loss"]
-            )
+            by_multiplier.setdefault(multiplier, []).append(_loss(row))
         xs = sorted(math.log2(value) for value in by_multiplier)
         ys = [sum(by_multiplier[2**x]) / len(by_multiplier[2**x]) for x in xs]
-        best = xs[min(range(len(ys)), key=ys.__getitem__)]
+        best = xs[_finite_min(ys, f"{arch} {gauge} {role} role scan")]
         role_lrs[role] = 2 ** (round(2 * best) / 2)
     return role_lrs
 
@@ -476,19 +483,16 @@ def generate(variant, stage, phase, results):
                 and r.get("stage") == stage
                 and r.get("seed") == 1
             ]
-            optimum = best_lr(curve)
-            if optimum is None:
-                continue
-            lrs = sorted(r["log2_lr"] for r in curve)
-            chosen = (
-                (
-                    [lrs[0] - 1, lrs[0] - 0.5]
-                    if optimum == lrs[0]
-                    else [lrs[-1] + 0.5, lrs[-1] + 1] if optimum == lrs[-1] else []
+            if phase == "extend":    # decided by the grid alone: at most one extension, whatever it finds
+                grid = half_grid(PROTOCOL["centres"][key[0]][key[1]], PROTOCOL["grid_points"][stage])
+                optimum = best_lr([r for r in curve if r["log2_lr"] in grid])
+                chosen = (
+                    [grid[0] - 1, grid[0] - 0.5] if optimum == grid[0]
+                    else [grid[-1] + 0.5, grid[-1] + 1] if optimum == grid[-1] else []
                 )
-                if phase == "extend"
-                else [optimum - 0.5, optimum, optimum + 0.5]
-            )
+            else:
+                optimum = best_lr(curve)
+                chosen = [optimum - 0.5, optimum, optimum + 0.5]
             for lr in chosen:
                 for seed in [1] if phase == "extend" else [2, 3]:
                     config = base_config(variant, stage, *key[:2], key[2], key[3], lr, seed)
@@ -726,12 +730,7 @@ def generate(variant, stage, phase, results):
             ]
             if not candidates:
                 raise ValueError(f"missing conditional {gauge} transfer result")
-            chosen = min(
-                candidates,
-                key=lambda row: (
-                    math.inf if row.get("test_loss") is None else row["test_loss"]
-                ),
-            )
+            chosen = candidates[_finite_min([_loss(row, "test_loss") for row in candidates], f"{gauge} transfer")]
             c = base_config(
                 variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], 1
             )
