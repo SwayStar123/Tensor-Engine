@@ -626,3 +626,48 @@ def test_added_buffer_growing_along_positions_rejects():
 
     with pytest.raises(FrontendError, match="grows along axis 1 \\(pos\\), not as a feature axis"):
         trace(Rows, TOKENS, (8, 16), {"x": "BTF"})
+
+
+class _RotaryBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.query = nn.Linear(width, width, bias=False)
+
+    def forward(self, x, cos, sin):
+        b, t, width = x.shape
+        q = self.query(x).view(b, t, 2, width // 2).transpose(1, 2)
+        q = q * cos + _rotate_half(q) * sin
+        return x + F.scaled_dot_product_attention(q, q, q).transpose(1, 2).reshape(b, t, -1)
+
+
+class _SharedRotary(nn.Module):
+    """transformers' layout: the top module holds the frequency buffer and passes cos / sin to every block."""
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.width, head_dim = width, width // 2
+        self.register_buffer("inv_freq", 1.0 / (10000.0 ** (torch.arange(0, head_dim, 2).float() / head_dim)))
+        self.blocks = nn.ModuleList(_RotaryBlock(width) for _ in range(depth))
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, x):
+        freqs = torch.arange(x.shape[1])[:, None].float() * self.inv_freq
+        emb = torch.cat((freqs, freqs), dim=-1)
+        cos, sin = emb.cos()[None, None], emb.sin()[None, None]
+        for block in self.blocks:
+            x = block(x, cos, sin)
+        return self.out(x)
+
+
+def test_top_level_frequency_buffer_serves_every_block():
+    """Checked at width 16 and depth 2: each block's rope loads the one buffer of the top module."""
+    from tensor_engine.frontend import _Recorder, _check_graph
+    traced = trace(_SharedRotary, TOKENS, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    assert next(op for op in traced.graph.ops if op.kind == "rope").attrs["buffer"] == "inv_freq"
+    model = _SharedRotary(16, 2)
+    inputs = (torch.randn(2, 4, 16),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    with torch.no_grad():
+        recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 16, "depth": 2}))
