@@ -473,33 +473,86 @@ def test_conv1d_traces_with_a_time_axis_and_derives(stride, padding, use_export)
 
 
 class _PositionTable(nn.Module):
-    """Whisper's decoder: token embeddings plus a learned table read at position ids replicated over ``extent``'s axis,
-    then split into heads (which needs the replicated axis to be the batch)."""
+    """Whisper's decoder: token embeddings plus a learned table read at position ids replicated over an extent read
+    in one of several ways, then split into heads (which needs a replicated batch axis to be the batch)."""
 
-    def __init__(self, width, replicate, extent):
+    def __init__(self, width, replicate, extent, reduce=False):
         super().__init__()
         self.width = width
         self.replicate = replicate
         self.extent = extent
+        self.reduce = reduce
         self.embedding = nn.Embedding(16, width)
         self.table = nn.Parameter(torch.randn(8, width))
         self.out = nn.Linear(width, 3, bias=False)
 
     def forward(self, tokens):
         ids = torch.arange(tokens.shape[1]).unsqueeze(0)
-        count = tokens.shape[0] if self.extent == "batch" else tokens.shape[1]
-        ids = ids.repeat(count, 1) if self.replicate == "repeat" else ids.expand(count, -1)
+        if self.extent == "unpack":
+            count, _ = tokens.shape[:2]
+        elif self.extent == "arithmetic":
+            count = tokens.shape[0] * 1
+        elif self.extent == "literal":
+            count = 2
+        else:
+            count = tokens.shape[0] if self.extent == "batch" else tokens.shape[1]
+        if self.extent == "shape_slice":
+            ids = ids.expand(tokens.shape[:2])
+        elif self.extent == "size_slice":
+            ids = ids.expand(tokens.size()[:2])
+        else:
+            ids = ids.repeat(count, 1) if self.replicate == "repeat" else ids.expand(count, -1)
+        if self.reduce:
+            return self.out(self.table[ids].mean(0))
         h = self.embedding(tokens) + self.table[ids]
         heads = h.view(tokens.shape[0], tokens.shape[1], 2, -1).transpose(1, 2)
         return self.out(heads.transpose(1, 2).reshape(tokens.shape[0], tokens.shape[1], -1))
 
 
+def _trace_positions(replicate, extent, use_export, **options):
+    return trace(lambda width: _PositionTable(width, replicate, extent, **options),
+                 lambda m: (torch.randint(0, 16, (2, 4)),), (8, 16), {"tokens": "BT"}, use_export=use_export)
+
+
 @pytest.mark.parametrize("use_export", [False, True])
 @pytest.mark.parametrize("replicate", ["repeat", "expand"])
-def test_position_ids_replicated_over_the_batch_index_a_table(replicate, use_export):
-    """The replicated axis reads the batch extent, so it is the batch axis (fails as a position axis)."""
-    trace(lambda width: _PositionTable(width, replicate, "batch"), lambda m: (torch.randint(0, 16, (2, 4)),), (8, 16),
-          {"tokens": "BT"}, use_export=use_export)
+@pytest.mark.parametrize("extent", ["batch", "unpack", "arithmetic"])
+def test_position_ids_replicated_over_the_batch_index_a_table(extent, replicate, use_export):
+    """The replicated axis's extent reads the batch (directly, through ``b, t = x.shape[:2]`` or arithmetic), so it is
+    the batch axis (fails as a position axis), and a mean over it is rejected as a batch reduction."""
+    _trace_positions(replicate, extent, use_export)
+    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+        _trace_positions(replicate, extent, use_export, reduce=True)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("extent", ["shape_slice", "size_slice"])
+def test_position_ids_expanded_to_a_shape_slice_index_a_table(extent, use_export):
+    _trace_positions("expand", extent, use_export)
+    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+        _trace_positions("expand", extent, use_export, reduce=True)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("replicate", ["repeat", "expand"])
+def test_position_ids_replicated_to_a_literal_extent_reject(replicate, use_export):
+    with pytest.raises(FrontendError, match=r"grows an axis of ids to extent 2, which reads no batch or position"):
+        _trace_positions(replicate, "literal", use_export)
+
+
+def test_position_id_sizes_that_do_not_list_the_output_axes_reject():
+    class Sized(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.table = nn.Parameter(torch.randn(8, width))
+
+        def forward(self, x):
+            ids = torch.arange(x.shape[1])[None, :, None]
+            return self.table[ids.expand(x.shape[:2] + (1,))]
+
+    with pytest.raises(FrontendError, match="do not list the 3 axes of its output"):
+        trace(Sized, TOKENS, (8, 16), {"x": "BTF"})
 
 
 @pytest.mark.parametrize("use_export", [False, True])

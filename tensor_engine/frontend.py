@@ -1902,28 +1902,52 @@ class _Builder:
         except FrontendError:
             return sizes[0], None
 
-    def read_axis(self, value) -> Axis | None:
-        """The axis of a traced value whose extent an FX scalar expression directly reads (``x.shape[k]``,
-        ``x.size(k)``, ``sym_size``)."""
+    def shape_axes(self, value) -> list[Axis] | None:
+        """The axes a shape-valued FX expression lists (``x.shape``, ``x.size()``, a slice of one)."""
         if not isinstance(value, fx.Node):
             return None
-        shape_source = None
-        axis = None
+        if (value.target is getattr and len(value.args) == 2 and value.args[1] == "shape"
+                or value.op == "call_method" and value.target == "size" and len(value.args) == 1):
+            shaped = self.values.get(value.args[0].name) if isinstance(value.args[0], fx.Node) else None
+            return list(shaped.axes) if isinstance(shaped, Value) else None
+        if value.target is operator.getitem and len(value.args) == 2 and isinstance(value.args[1], slice):
+            axes = self.shape_axes(value.args[0])
+            return None if axes is None else axes[value.args[1]]
+        return None
+
+    def read_axis(self, value) -> Axis | None:
+        """The axis of a traced value whose extent an FX scalar expression directly reads (``x.shape[k]``,
+        ``b, t = x.shape[:2]``, ``x.size(k)``, ``sym_size``)."""
+        if not isinstance(value, fx.Node):
+            return None
+        axes = None
         if value.target is operator.getitem and len(value.args) == 2:
-            source, axis = value.args
-            if (isinstance(source, fx.Node) and source.target is getattr
-                    and len(source.args) == 2 and source.args[1] == "shape"):
-                shape_source = source.args[0]
-            elif (isinstance(source, fx.Node) and source.op == "call_method"
-                  and source.target == "size" and len(source.args) == 1):
-                shape_source = source.args[0]
+            axes, axis = self.shape_axes(value.args[0]), value.args[1]
         elif (value.op == "call_method" and value.target == "size"
               or value.target is torch.ops.aten.sym_size.int) and len(value.args) == 2:
-            shape_source, axis = value.args
-        shaped = self.values.get(shape_source.name) if isinstance(shape_source, fx.Node) else None
-        if isinstance(shaped, Value) and isinstance(axis, int) and shaped.axes:
-            return shaped.axes[axis % len(shaped.axes)]
+            shaped = self.values.get(value.args[0].name) if isinstance(value.args[0], fx.Node) else None
+            axes, axis = (list(shaped.axes) if isinstance(shaped, Value) else None), value.args[1]
+        if axes and isinstance(axis, int):
+            return axes[axis % len(axes)]
         return None
+
+    def extent_role(self, extent) -> str | None:
+        """The role of the one axis kind a scalar extent derives from (reads of axes through arithmetic); None for a
+        literal, a mix of roles, or a value that is not an axis extent."""
+        arithmetic = (operator.add, operator.sub, operator.mul, operator.floordiv)
+        roles = set()
+        pending = [extent]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, Axis):
+                roles.add(value.role)
+            elif isinstance(value, fx.Node) and self.read_axis(value) is not None:
+                roles.add(self.read_axis(value).role)
+            elif isinstance(value, fx.Node) and value.op == "call_function" and value.target in arithmetic:
+                pending.extend(value.args)
+            elif not isinstance(value, numbers.Number):
+                return None
+        return roles.pop() if len(roles) == 1 else None
 
     def runtime_extent(self, value):
         """The runtime position extent read by an FX scalar expression, if it directly reads one."""
@@ -3465,18 +3489,35 @@ class _Builder:
         if n1.op == "call_method" and t in ("expand", "repeat") and args[0].kind == "float":
             return self.copies(n1, args[0])
         if n1.op == "call_method" and t in ("expand", "repeat") and args[0].kind == "ids":
-            # ids repeated along new leading (batch) axes or size-1 axes: still the same ids per position
-            new = len(self.shapes(n1)[0]) - len(args[0].axes)
+            # ids repeated along new leading axes or size-1 axes: still the same ids per position; a grown axis has
+            # the role of the axis its new extent reads
+            rank = len(self.shapes(n1)[0])
+            new = rank - len(args[0].axes)
+            sizes = n1.args[1:]
+            if len(sizes) == 1 and isinstance(sizes[0], fx.Node) and sizes[0].target is torch.Size:
+                sizes = sizes[0].args       # a Dynamo size built from extents
+            extents = self.shape_axes(sizes[0]) if len(sizes) == 1 else None
+            if extents is None:
+                extents = list(sizes[0] if len(sizes) == 1 and isinstance(sizes[0], (tuple, list)) else sizes)
+            if len(extents) != rank:
+                raise FrontendError(f"{n1.name}: {t} sizes {extents} do not list the {rank} axes of its output")
             if t == "repeat" and not all(
                     out == source or source == 1 for k in range(len(args[0].axes))
                     for out, source in zip(self.sizes(n1, k + new), self.sizes(n1.args[0], k))):
                 raise FrontendError(f"{n1.name}: repeat tiles a non-singleton axis of ids")
-            sizes = n1.args[1:]
-            sizes = sizes[0] if len(sizes) == 1 and isinstance(sizes[0], (tuple, list)) else sizes
-            # an axis whose new extent reads a batch axis is a batch axis; other growth keeps its position role
-            reads_batch = [getattr(self.read_axis(size), "role", None) == "batch" for size in sizes[new:]]
-            axes = [Axis("batch") if batch else axis for batch, axis in zip(reads_batch, args[0].axes)]
-            return replace(args[0], axes=[Axis("batch") for _ in range(new)] + axes)
+            axes = []
+            for k, extent in enumerate(extents):
+                source = args[0].axes[k - new] if k >= new else None
+                before = self.sizes(n1.args[0], k - new) if source is not None else (1,) * len(self.records)
+                if self.sizes(n1, k) == before:
+                    axes.append(source or Axis("batch"))
+                    continue
+                role = self.extent_role(extent)
+                if role not in ("batch", "pos"):
+                    raise FrontendError(f"{n1.name}: {t} grows an axis of ids to extent {extent}, which reads no "
+                                        "batch or position axis")
+                axes.append(source if role == "pos" and source is not None else Axis(role))
+            return replace(args[0], axes=axes)
         if t is torch.arange:
             return Value(None, [Axis("pos")], "ids", encoding="position_index")
         if t in RANDOM_OPS:
