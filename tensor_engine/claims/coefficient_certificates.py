@@ -1408,10 +1408,6 @@ def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_d
 
 def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> None:
     p = op.param.name
-    if op.kind == "score_bias":
-        t.reason = (f"{p}: a score bias's rows are read by unequal numbers of (query, key) pairs, so its update has no "
-                    "single per-entry coefficient")
-        return
     delta = bwd.get(op.output.name)
     if delta is None or isinstance(delta, Unavailable):
         t.reason = f"gradient of {op.output.name}: " + (delta.reason if delta is not None else "not reached")

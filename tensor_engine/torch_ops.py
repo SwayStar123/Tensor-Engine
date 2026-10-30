@@ -177,12 +177,14 @@ def bias(x: torch.Tensor, b: torch.Tensor, axis: int | None = None) -> torch.Ten
 
 
 def indexed_bias(x: torch.Tensor, b: torch.Tensor, index) -> torch.Tensor:
-    """Scores (B, Tq, Tk, *dims) plus row ``index[q][k]`` of the table ``b`` (rows, *dims); -1 adds nothing."""
+    """Scores (B, Tq, Tk, *x dims) plus row ``index[q][k]`` of the table ``b`` (rows, *a suffix of the x dims), shared
+    along the other dims; -1 adds nothing."""
     index = torch.as_tensor(index, dtype=torch.long, device=x.device)
     if tuple(index.shape) != tuple(x.shape[1:3]):
         raise ValueError(f"an index table of shape {tuple(index.shape)} for (query, key) extents {tuple(x.shape[1:3])}")
     rows = torch.cat([b, b.new_zeros((1, *b.shape[1:]))])    # row -1: the zero row
-    return x + rows[index]
+    shared = (1,) * (x.dim() - 3 - (b.dim() - 1))
+    return x + rows[index].reshape(*index.shape, *shared, *b.shape[1:])
 
 
 def mix_streams(mixing: torch.Tensor, stream: torch.Tensor) -> torch.Tensor:

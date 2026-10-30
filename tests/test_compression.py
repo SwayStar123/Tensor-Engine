@@ -264,9 +264,9 @@ def test_visible_keys_reach_the_contraction_softmax_and_attend():
     assert probs.producer.attrs["keys"] == T and g.attend(probs, x, "a").producer.attrs["keys"] == T
 
 
-def _window_graph():
-    """A window key mask (4 keys) over growing positions, an unrestricted score tensor and values."""
-    g = Graph(seq=T)
+def _window_graph(seq=T):
+    """A window key mask (4 keys) over ``seq`` positions (growing), an unrestricted score tensor and values."""
+    g = Graph(seq=seq, positions=seq)
     d, hd, heads = g.dim("d", width=1), g.dim("hd"), g.dim("heads")
     h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
     project = lambda name: g.linear(h, (heads, hd), name)         # noqa: E731
@@ -282,21 +282,52 @@ def _shifted_window(shift):
                "inf_offset": lambda: g.offset(masked, "o", value=float("inf")),
                "scale": lambda: g.scale(masked, Mono(), "s"), "free_scale": lambda: g.scale(masked, None, "s"),
                "add": lambda: g.add(masked, other, "a"), "add_masked": lambda: g.add(masked, masked, "a"),
-               "gain": lambda: g.gain(masked, "g", (heads,)),
-               "score_bias": lambda: g.score_bias(masked, "sb", g.dim("rows", base_size=2),
-                                                  [[1 if key < query else 0 for key in range(8)] for query in range(8)],
-                                                  (heads,))}[shift]()
+               "gain": lambda: g.gain(masked, "g", (heads,)), "mul": lambda: g.mul(masked, other, "m"),
+               "dropout": lambda: g.dropout(masked, 0.1, "drop")}[shift]()
     return g.softmax(shifted, "probs", mask="none").producer.attrs["keys"]
 
 
-@pytest.mark.parametrize("shift", ["bias", "offset", "scale", "free_scale", "add", "score_bias"])
+@pytest.mark.parametrize("shift", ["bias", "offset", "scale", "free_scale", "add"])
 def test_a_finite_shift_or_positive_scaling_keeps_masked_logits(shift):
     assert _shifted_window(shift) == Mono()                # the window's 4 keys, not the growing sequence
 
 
-@pytest.mark.parametrize("shift", ["inf_offset", "gain"])
-def test_an_infinite_shift_or_a_gain_of_either_sign_drops_masked_logits(shift):
-    assert _shifted_window(shift) == T                     # -inf + inf is NaN; -inf g has g's sign
+@pytest.mark.parametrize("shift", ["inf_offset", "gain", "mul", "dropout"])
+def test_a_softmax_refuses_masked_logits_an_op_does_not_keep(shift):
+    # -inf + inf and -inf 0 are NaN; -inf g has g's sign: neither the window's keys nor all of them
+    with pytest.raises(ValueError, match=f"the keys of .* are needed: {'offset' if shift == 'inf_offset' else shift} "
+                                         ".* does not keep masked logits at -inf"):
+        _shifted_window(shift)
+
+
+def test_a_score_bias_keeps_masked_logits():
+    g, masked, _, _, heads = _window_graph(Mono())
+    biased = g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[min(abs(key - query), 1) for key in range(4)]
+                                                                     for query in range(4)], (heads,))
+    assert of(biased.producer).visible_keys(biased.producer) == of(masked.producer).visible_keys(masked.producer)
+
+
+def test_a_score_bias_over_growing_positions_is_refused():
+    g, masked, _, _, heads = _window_graph()
+    with pytest.raises(ValueError, match="a fixed index table over growing positions .* needs its row-exposure law"):
+        g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[0, 1], [1, 0]], (heads,))
+
+
+@pytest.mark.parametrize("dims", ["shared", "suffix"])
+def test_a_score_bias_table_lands_on_its_own_dims(dims):
+    """Executed scores (batch, query, key, groups, heads): a table over the heads, or shared by every dim."""
+    g = Graph()
+    d, groups, heads, hd = g.dim("d", width=1), g.dim("groups"), g.dim("heads"), g.dim("hd")
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+    scores = g.contract(g.linear(h, (groups, heads, hd), "W_q"), g.linear(h, (groups, heads, hd), "W_k"), over=hd,
+                        name="scores")
+    index = [[min(abs(key - query), 3) for key in range(5)] for query in range(5)]
+    op = g.score_bias(scores, "sb", g.dim("rows", base_size=4), index, () if dims == "shared" else (heads,)).producer
+    table = torch.arange(4.0) if dims == "shared" else torch.arange(8.0).reshape(4, 2)
+    out = of(op).run(op, [torch.zeros(2, 5, 5, 3, 2)], table, None)
+    expected = (torch.tensor(index, dtype=torch.float)[:, :, None, None].expand(5, 5, 3, 2) if dims == "shared" else
+                torch.stack([2 * torch.tensor(index), 2 * torch.tensor(index) + 1], -1)[:, :, None].expand(5, 5, 3, 2))
+    assert torch.equal(out, expected.expand(2, 5, 5, 3, 2).to(out.dtype))
 
 
 def test_two_masked_logits_added_are_not_combined_where_a_softmax_reads_them():
@@ -335,18 +366,12 @@ def test_zero_weights_summed_with_an_underived_restriction_stay_underived():
         _attended(lambda s: s.g.add(s.g.mul(s.window, s.full, "prod"), s.window, "sum"))
 
 
-@pytest.mark.parametrize("shift", ["mul", "dropout"])
-def test_masked_logits_do_not_pass_through_products(shift):
-    g, masked, other, _, heads = _window_graph()
-    out = g.mul(masked, other, "prod") if shift == "mul" else g.dropout(masked, 0.1, "drop")
-    assert g.softmax(out, "probs", mask="none").producer.attrs["keys"] == T      # -inf times either sign, or 0
-
-
-def test_concatenated_mixed_restrictions_are_none():
+def test_masked_logits_concatenated_with_other_parts_are_not_derived():
     g, masked, other, _, heads = _window_graph()
     window = g.softmax(masked, "window", mask="none")
     mixed = g.concat([masked, window], (heads,), "mixed", along="positions")
-    assert of(mixed.producer).visible_keys(mixed.producer) is None
+    restriction = of(mixed.producer).visible_keys(mixed.producer)
+    assert restriction.keys is None and restriction.hidden == MASKED
 
 
 def test_only_a_positive_recorded_scaling_keeps_a_restriction():
@@ -374,7 +399,7 @@ def test_only_a_positive_recorded_scaling_keeps_a_restriction():
     ("fixed", [[0, -2]], "index must be a rectangular"),
 ])
 def test_score_bias_builder_refuses_malformed_tables(rows, index, message):
-    g, masked, _, _, heads = _window_graph()
+    g, masked, _, _, heads = _window_graph(Mono())
     table = g.dim("rows", base_size=2) if rows == "fixed" else g.dim("rows", width=1)
     with pytest.raises(ValueError, match=message):
         g.score_bias(masked, "sb", table, index, (heads,))

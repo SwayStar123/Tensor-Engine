@@ -417,12 +417,14 @@ class Primitive:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
         the one restricted input's through an op that keeps its hidden entries (`keeps_hidden`); several: underived."""
         found = [r for r in (visible_keys(t) for t in op.inputs) if r is not None]
-        if not found or not all(self.keeps_hidden(op, r.hidden) for r in found):
-            return None
-        if len(found) > 1:
-            return KeyRestriction(None, found[0].hidden, f"{op.kind} {op.output.name} combines {len(found)} key "
-                                                         "restrictions: the keys it leaves visible are not derived")
-        return found[0]
+        if any(r.hidden == MASKED and not self.keeps_hidden(op, MASKED) for r in found):
+            # the masked logits become finite, NaN or +inf (or stay -inf through an unknown sign): never all visible
+            return KeyRestriction(None, MASKED, f"{op.kind} {op.output.name} does not keep masked logits at -inf")
+        kept = [r for r in found if self.keeps_hidden(op, r.hidden)]       # zero weights an op moves off 0 are visible
+        if len(kept) > 1:
+            return KeyRestriction(None, kept[0].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
+                                                        "restrictions: the keys it leaves visible are not derived")
+        return kept[0] if kept else None
 
     def own_through(self, op: Op, ins: list, fwd: dict, scales: dict, ctx) -> Any:
         """Scale of an own (source-row) component through the op (`solve._own_component_issues`), given the inputs'
@@ -653,6 +655,11 @@ def weight_std(op: Op, ctx) -> float:
     if scale is None:
         return 0.0
     return base_std(op, ctx) * scale * ctx.multiplier(op)
+
+
+def every_entry(table, test) -> bool:
+    """Whether ``test`` holds for every entry of a recorded constant (a number or a nested-list table)."""
+    return all(every_entry(entry, test) for entry in table) if isinstance(table, list) else test(table)
 
 
 def visible_keys(t) -> KeyRestriction | None:
