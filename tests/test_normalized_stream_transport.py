@@ -510,6 +510,7 @@ def test_run_insertion_case_rows_are_each_variants_insertion_norms_and_the_path_
     variants = {"trained": path.perturbations, "own": own,
                 "rotation": rotation_drift(path.rotations, path.initial_states),
                 "coherent": coherent_control(path.perturbations, path.initial_states)}
+    # strict=False: only the first four rows are deterministic; the sign and permuted nulls are random draws.
     for (_, name, _, *values), maps in zip(rows, variants.values(), strict=False):
         maxima, full = insertion_norms(path.initial, maps, 2)
         norms = [_norm(matrix) for matrix in maps]
@@ -1277,10 +1278,34 @@ def test_main_runs_each_mode_on_a_tiny_stack(monkeypatch, capsys, mode, rows):
     assert all(len(line.split()) == len(header.split()) for line in lines), header
 
 
-@pytest.mark.parametrize("mode", [["--control"], ["--insertion", "--control"], ["--gelu"],
-                                  ["--flip-coupling", "--linear-adam"], ["--series-order", "2"],
-                                  ["--insertion", "--series"]])
-def test_main_rejects_options_without_their_mode(monkeypatch, mode):
+@pytest.mark.parametrize("mode, message", [
+    (["--control"], "--control needs --flip-coupling or --rotation-coupling"),
+    (["--insertion", "--control"], "--control needs --flip-coupling or --rotation-coupling"),
+    (["--gelu"], "--linear-adam and --gelu need --rotation-coupling"),
+    (["--flip-coupling", "--linear-adam"], "--linear-adam and --gelu need --rotation-coupling"),
+    (["--series-order", "2"], "--series-steps and --series-order need --series"),
+    (["--insertion", "--series"], "argument --series: not allowed with argument --insertion"),
+])
+def test_main_rejects_options_without_their_mode(monkeypatch, capsys, mode, message):
     monkeypatch.setattr(sys, "argv", ["normalized_stream_transport", *TINY, *mode])
     with pytest.raises(SystemExit):
         main()
+    assert message in capsys.readouterr().err
+
+
+def test_constants_main_prints_the_full_and_truncated_rows(monkeypatch, capsys):
+    """n = 32 with the dense scans cut to L <= 2000 (suffix) and L <= 300 (stream; the 256 floor needs it): L0 = 40 and
+    L_* = 16 lie inside both, so those two columns are the full scans' values."""
+    import experiments.normalized_stream_constants as constants
+
+    monkeypatch.setattr(constants, "DENSE_SUFFIX", 2000)
+    monkeypatch.setattr(constants, "DENSE_STREAM", 300)
+    monkeypatch.setattr(sys, "argv", ["normalized_stream_constants", "--widths", "32", "--operator-depths", "16", "64"])
+    constants.main()
+    header, *rows = capsys.readouterr().out.splitlines()
+    assert header.startswith("width variant square")
+    assert [row.split()[:2] for row in rows] == [["32", "full"], ["32", "truncated"]]
+    for row in rows:
+        fields = row.split()
+        assert len(fields) == 27 and (fields[12], fields[14]) == ("40", "16")
+    assert rows[0].split()[25] == "-" and float(rows[1].split()[25]) > 0

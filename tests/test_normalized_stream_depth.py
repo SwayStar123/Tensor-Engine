@@ -1,4 +1,6 @@
+import json
 import math
+import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -7,6 +9,7 @@ import torch
 from scipy.integrate import quad
 from scipy.special import ndtr
 
+from experiments import normalized_stream_common as common
 from experiments import normalized_stream_depth as experiment
 from experiments import normalized_stream_drift_theory as theory
 from experiments import normalized_stream_sign_step as sign_step
@@ -82,19 +85,19 @@ def test_paired_movements_and_ratio_of_means():
     moves = experiment.paired_movements(16, 4, seeds, rates)
     for row, lr in zip(moves, rates, strict=True):
         assert row == pytest.approx([experiment.movement_profile(16, 4, seed, lr)[-1] * lr for seed in seeds])
-    assert experiment.ratio_of_means(moves[0], moves[2])[0] == pytest.approx(moves[0].sum() / moves[2].sum())
+    assert common.ratio_of_means(moves[0], moves[2])[0] == pytest.approx(moves[0].sum() / moves[2].sum())
 
 
 def test_ratio_of_means_matches_the_textbook_delta_method():
     numerator, denominator = np.array([1.0, 2.0, 9.0]), np.array([1.0, 2.0, 3.0])
-    ratio, error = experiment.ratio_of_means(numerator, denominator)
+    ratio, error = common.ratio_of_means(numerator, denominator)
     assert ratio == pytest.approx(2.0)
     # the mean of ratios (5/3) differs from the ratio of means
     covariance = np.cov(numerator, denominator)
     variance = (covariance[0, 0] - 2 * ratio * covariance[0, 1] + ratio ** 2 * covariance[1, 1]) / 3
     assert error == pytest.approx(variance ** 0.5 / denominator.mean())
     with pytest.raises(ValueError, match="equal length"):
-        experiment.ratio_of_means(numerator, denominator[:2])
+        common.ratio_of_means(numerator, denominator[:2])
 
 
 def test_inverse_width_fit_recovers_the_limit_and_the_coefficient():
@@ -237,6 +240,17 @@ def test_width_limit_movement_requires_and_uses_base_lr():
     small = experiment.width_limit_movement(4, 0.05, virtual=32, sample=64)
     large = experiment.width_limit_movement(4, 0.5, virtual=32, sample=64)
     assert large > 3 * small
+
+
+def test_width_limit_movement_matches_the_one_layer_closed_form():
+    """The TP calculator at L = 1 against ``_one_layer_movement``, which is exact in lr (no O(lr^2) allowance): the
+    only error is the calculator's seed noise, per-seed sd 4-5% at lr = 0.05 and not shrinking with ``virtual``
+    (seeds 0-7 at virtual 512, 2048, 8192 gave z = -0.6, -1.5, +0.3), so 16 seeds give an SE near 1.1%."""
+    lr = 0.05
+    values = np.array([experiment.width_limit_movement(1, lr, seed) for seed in range(16)])
+    error = values.std(ddof=1) / len(values) ** 0.5
+    assert abs(values.mean() - _one_layer_movement(lr)) < 3 * error
+    assert error < 0.02 * _one_layer_movement(lr)
 
 
 def test_width_limit_comparison_uses_the_measured_series_lr(monkeypatch):
@@ -451,7 +465,7 @@ def test_flip_free_monte_carlo_matches_the_one_layer_closed_form():
     _, _, j_free = _interpolated_coefficients(_one_layer_flip_free_movement)
     lr = 0.0025
     samples = sign_step.kink_samples(256, 1, range(200), [lr], flips=False)
-    ratio, error = experiment.ratio_of_means((samples[1] + samples[2]) / 2, samples[0])
+    ratio, error = common.ratio_of_means((samples[1] + samples[2]) / 2, samples[0])
     assert abs((ratio - 1) / (2 * lr * lr) - j_free) < 3 * error / (2 * lr * lr)
     assert error / (2 * lr * lr) < 0.015
 
@@ -622,3 +636,38 @@ def test_kink_fit_recovers_the_kink_and_curvature_coefficients():
     small = (k + j * (rates[1:3] + rates[0])) / reference
     assert small.min() - 1e-6 <= fit["k_small"] <= small.max() + 1e-6
     assert 0 < fit["k_se"] < 1e-3
+
+
+def _run_main(monkeypatch, capsys, *args):
+    monkeypatch.setattr(sys, "argv", ["normalized_stream_depth", *args])
+    experiment.main()
+    return capsys.readouterr().out.splitlines()
+
+
+def test_main_runs_each_mode_on_a_tiny_stack(monkeypatch, capsys, tmp_path):
+    """Default (rules and the three arms), --structured, --drift with --out, then --analyse and --tp-compare on it."""
+    tiny = ["--n", "8", "--depths", "2", "4", "--seeds", "1"]
+    lines = _run_main(monkeypatch, capsys, *tiny)
+    assert sum(line.startswith("RULE ") for line in lines) == 6
+    assert sum(line.startswith("SUMMARY ") for line in lines) == len(experiment.ARMS)
+    assert sum(line.startswith("STRUCTURED ") for line in _run_main(monkeypatch, capsys, "--structured")) == 12
+    out = tmp_path / "drift.json"
+    lines = _run_main(monkeypatch, capsys, *tiny, "--drift", "--out", str(out))
+    assert [line.split()[0] for line in lines if not line.startswith("RULE ")] == ["arm=alpha_half"] * 2 + ["SUMMARY"]
+    [record] = json.loads(out.read_text())
+    assert [row["depth"] for row in record["rows"]] == [2, 4] and len(record["rows"][0]["samples"]["movement_1"]) == 1
+    # two depths leave no held-out fit
+    assert _run_main(monkeypatch, capsys, "--analyse", str(out)) == ["VERDICT n=8 base_lr=0.5 inconclusive"]
+    compared = _run_main(monkeypatch, capsys, "--tp-compare", str(out))
+    assert [line.split()[3] for line in compared] == ["L=2", "L=4"]
+
+
+@pytest.mark.parametrize("args, message", [
+    (["--out", "x.json"], "--out needs --drift"),
+    (["--drift", "--structured"], "argument --structured: not allowed with argument --drift"),
+])
+def test_main_rejects_meaningless_combinations(monkeypatch, capsys, args, message):
+    monkeypatch.setattr(sys, "argv", ["normalized_stream_depth", *args])
+    with pytest.raises(SystemExit):
+        experiment.main()
+    assert message in capsys.readouterr().err
