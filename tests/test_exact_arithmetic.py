@@ -17,6 +17,7 @@ from experiments.exact_arithmetic import (SIZES, U, derived, first_block_ratios,
 from tensor_engine import ADAM, LION, SGD, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES
+from tensor_engine.calculus import ManifoldStep, Sphere
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.onset import cancelled, onset
 from tensor_engine.parameterize import parameterize
@@ -211,6 +212,10 @@ def test_a_gradient_linear_update_does_not_state_the_cancellation():
     d = derive_for(_attention(rotated=False), SGD)
     assert EXACT_CANCELLATION not in d.stated
     assert not any(EXACT_CANCELLATION in stated for stated in d.param_stated.values())
+    # on a normalised sphere the step is lr * radius whatever the residue's size: stated again
+    for step, stated in ((ManifoldStep.NORMALIZED, True), (ManifoldStep.RAW, False)):
+        d = derive_for(conformance_graph(eps=0.0), Sphere(SGD, step=step))
+        assert all((EXACT_CANCELLATION in d.param_stated[p]) == stated for p in ("W_pre", "W_res"))
 
 
 @pytest.mark.parametrize("optimizer, stated", [(ADAM, True), (SGD, False)])

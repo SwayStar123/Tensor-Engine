@@ -110,9 +110,11 @@ class Optimizer:
         return self.transform_for(param, geometry).output_homogeneity
 
     def gradient_linear(self, param, geometry: ParamGeometry) -> bool:
-        """Whether the update is linear in the gradient history (`Transform.linear`). A manifold step counts by its
-        transform: its tangent projection is linear, and a retraction changes it at second order only."""
-        return self.transform_for(param, geometry).linear
+        """Whether the update is linear in the gradient history (`Transform.linear`). A raw manifold step keeps its
+        transform's (to first order: a sphere's retraction adds a second-order term, a spectral ball's projection is
+        nonexpansive); a normalised one rescales the step to lr * radius, whatever the gradient's size."""
+        manifold = self.manifold_for(param, geometry)
+        return self.transform_for(param, geometry).linear and (manifold is None or manifold.step == ManifoldStep.RAW)
 
     def damping_homogeneity_for(self, param, geometry: ParamGeometry):
         return self.transform_for(param, geometry).damping_homogeneity

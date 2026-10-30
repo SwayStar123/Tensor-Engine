@@ -206,8 +206,8 @@ EXACT_CANCELLATION = Stated(
     "floats it is a rounding residue ~u times its terms, not 0, and a scale-invariant update (sign, Lion, Muon; Adam "
     "with eps below the residue) makes it a full-size step. The parameter then moves although onset reports it never "
     "does; the loss ignores that only where the invariance is exact for every value (not up to a norm's eps). Stated "
-    "only under an update not linear in the gradient (`Transform.linear`): a gradient-linear one (SGD) moves it "
-    "by ~u lr.")
+    "only under an update not linear in the gradient (`Optimizer.gradient_linear`; a normalised manifold step is "
+    "not): a gradient-linear one (SGD, or SGD with raw sphere steps) moves it by ~u lr.")
 
 EXACT_COPIES = Stated(
     "bitwise copies",

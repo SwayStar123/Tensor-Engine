@@ -1451,7 +1451,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     zero = {name for name, p in graph.params.items()
             if (p.zero_init or (init or {}).get(name) == "zero") and not p.pretrained}
     updates, cancels = onset(graph, zero).update, cancelled(graph)
-    # a residue ~u acts only through an update not linear in the gradient (`Transform.linear`); SGD moves it ~u lr
+    # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
     by_param = {name: optimizer.assumptions_for(p, geometry[name], updates[name])
                 + ((EXACT_CANCELLATION,) if name in cancels and not optimizer.gradient_linear(p, geometry[name]) else ())
                 for name, p in graph.params.items() if p.trainable}
