@@ -630,7 +630,8 @@ class SecondMoment(Choice):
         if self is SecondMoment.FACTORED:
             state["r"].mul_(b2).add_(square.sum(1), alpha=1 - b2)
             state["c"].mul_(b2).add_(square.sum(0), alpha=1 - b2)
-            return torch.outer(state["r"], state["c"]) / state["r"].sum()
+            total = state["r"].sum().clamp_min(torch.finfo(g.dtype).tiny)       # an all-zero gradient: V = 0
+            return torch.outer(state["r"], state["c"]) / total
         return state["v"].mul_(b2).add_(self.block_mean(square), alpha=1 - b2)
 
     def sign_first_step(self, law) -> bool:

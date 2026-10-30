@@ -300,3 +300,13 @@ def test_derive_and_execute_on_zoo_models(model, optimizer):
         current.backward()
         opt.step()
     assert math.isfinite(current.item()) and current.item() < first.item()
+
+
+@pytest.mark.parametrize("power", [1, 2])
+@pytest.mark.parametrize("moment", ["factored", "rows", "columns", "entry"])
+def test_zero_gradient_gives_a_zero_finite_step(moment, power):
+    """A zero-init readout gives hidden weights exactly zero gradient: V = 0 and the step is m / (0 + eps) = 0 (Adam's),
+    not 0 / 0."""
+    step = Elementwise(power=power, moment=moment).execute(torch.zeros(4, 6), {}, 1, BETAS, 1e-8)
+    assert torch.isfinite(step).all()
+    assert step.abs().max() == 0
