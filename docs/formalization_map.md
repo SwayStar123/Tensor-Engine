@@ -243,8 +243,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - key-contrast witness — conditional modelling assumption — per-position factors need not vary the shared mean's projection: `capture.KEY_CONTRAST`
 - loss reads every output entry — diagnostic convention, not proved: liveness's default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots: `liveness.LOSS_READS_ALL`
 - mask-independent gradient — conditional modelling assumption — the output gradient depends on the current mask through downstream computation: `primitives.dropout.MASK_INDEPENDENT_GRADIENT`, `primitives.dropout.Dropout.assumes`
-- mean-field ratchet — approximation, no error bound: `compounding.ratchet_path`; matched executed bf16 Adam within 2% in tests/test_compounding_bias.py: `assumptions.MEAN_FIELD_RATCHET`, `compounding.MEAN_FIELD_RATCHET`
-- mean-field sum — approximation, no error bound: `compounding.accumulation_path`; matched bf16 .grad accumulation within 1% in tests/test_compounding_bias.py: `assumptions.MEAN_FIELD_SUM`, `compounding.MEAN_FIELD_SUM`
+- mean-field ratchet — approximation, no error bound: `compounding.ratchet_path`; matched executed bf16 Adam within 2% in tests/test_compounding_bias.py: `assumptions.MEAN_FIELD_RATCHET`
+- mean-field sum — approximation, no error bound: `compounding.accumulation_path`; matched bf16 .grad accumulation within 1% in tests/test_compounding_bias.py: `assumptions.MEAN_FIELD_SUM`
 - mixing independent of the writes — conditional modelling assumption — learned mixing can correlate with the values it combines: `primitives.hyper_residual.FIXED_MIXING`, `primitives.hyper_residual.HyperResidual.assumes`
 - momentum frame ledger — conditional modelling assumption — the input drift per step against the gradient is a constant-level condition: `capture.MOMENTUM_LEDGER`
 - momentum numerator noncancellation — conditional modelling assumption — filtered gradients can cancel across steps: `assumptions.MOMENTUM_NONCANCELLATION`, `damping.MOMENTUM_NONCANCELLATION`
