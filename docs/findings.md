@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Attention blocks do not grow the transport supremum in depth](findings_log.md#2026-10-29--attention-blocks-do-not-grow-the-transport-supremum-in-depth)
 - [Exchangeable pairs for trained transport: the ReLU flip sets leave a square-root coupling](findings_log.md#2026-10-29--exchangeable-pairs-for-trained-transport-the-relu-flip-sets-leave-a-square-root-coupling)
 - [The alpha-half O(lr^2) bookkeeping checks out exactly in lr](findings_log.md#2026-10-29--the-alpha-half-olr2-bookkeeping-checks-out-exactly-in-lr)
 - [Init transport constants are within a few times of the measured moments](findings_log.md#2026-10-29--init-transport-constants-are-within-a-few-times-of-the-measured-moments)
