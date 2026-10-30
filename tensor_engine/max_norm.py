@@ -5,7 +5,7 @@ On the parameter's (rows, cols) view each use's norm is a scale times the operat
 axis or the largest entry (`Atom`; a sliced use: its part of a one-row view). On each group of uses with overlapping
 parts the use that governs it along the scaling axes (`ParamNorm.governs`) has C = max_j sup_D n_j(D) / n_k(D)
 (`bound`) at the executed sizes. The step is its own step rescaled into every ball (`rescaled`). For an exact own step
-that is within max(1, C) of steepest descent and steepest descent when C <= 1 (claim `max_norm_step`); the executed
+that is within max(1, C) of steepest descent and steepest descent when C <= 1 (claim `max_norm_step` (g)); the executed
 own step is Newton-Schulz's for an operator norm and damped, so the guarantee is for that idealisation (tested only at
 a 2 x 5 tied view against Newton-Schulz's band). Its exact norms cost an SVD per operator use: about 2-4x a lone
 Newton-Schulz step on CPU at the shapes measured. ``exact``: an ADMM solve where C > 1, stopped at a certified gap
@@ -54,8 +54,8 @@ def atom(norm, rows, cols) -> Atom:
 
 
 def bound(j: Atom, k: Atom, rows, cols):
-    """log of an upper bound on sup_D n_j(D) / n_k(D) over D on a (rows, cols) part both read (claim `max_norm_step`).
-    That it is attained is checked numerically at one shape (3 x 5), not formalised."""
+    """log of an upper bound on sup_D n_j(D) / n_k(D) over D on a (rows, cols) part both read, attained in every
+    case (claim `max_norm_step` (a)-(e))."""
     sizes = (rows, cols)
     if j.form == "entry" or k.form == "op" or (j.form == k.form == "line" and j.axis == k.axis):
         return j.scale - k.scale
@@ -143,8 +143,10 @@ def step(uses, u, own, eps: float, exact: bool, gap: float):
 
 def rescaled(local, d):
     """d / max(1, max_j n_j(d)): in every use's ball exactly (to rounding; norms in at least float32, which half
-    precisions' SVDs need); d itself if it already is."""
+    precisions' SVDs need); d itself if it already is. Claim `max_norm_step` (g) for ``d`` the governing use's step."""
     import torch
+    if not local:
+        raise ValueError(f"{MAX_NORM_STEP.name} (g): a rescaling needs the governing use's ball")
     x = d.to(torch.promote_types(d.dtype, torch.float32))
     size = torch.stack([_value(a, x[:, lo:hi]) for a, (lo, hi) in local]).max()
     return (x / size.clamp_min(1.0)).to(d.dtype)
@@ -270,4 +272,4 @@ def certified(local, g, gap: float):
             rho *= factor
             w = [wk / factor for wk in w]
     raise RuntimeError(f"dual: the exact max-norm step reached a relative gap of {(high - low) / high:.3g}, not "
-                       f"{gap:g}, in {ITERATIONS} iterations")
+                       f"{gap:g}, in {ITERATIONS} iterations ({MAX_NORM_STEP.name} (f)'s certificate)")

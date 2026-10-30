@@ -6,8 +6,9 @@ coefficients (depth, batch, duration), in place of Modula's masses and sensitivi
 
 A parameter whose uses read it differently or in slices (a tied lookup and head, a packed bias) steps in the max of
 its uses' norms (`max_norm`), with the rules of the use whose norm bounds the others' up to Θ(1) along the scaling axes
-(`ParamNorm.uses`): its own step, rescaled into every use's ball, is within that factor of steepest descent and that
-use binds. The uses' derived multipliers are not in their norms (findings 2026-10-30).
+(`ParamNorm.uses`): its own step, rescaled into every use's ball, is within max(1, C) of steepest descent, C the
+use norms' ratio bound (`max_norm`), and steepest descent with that use binding when C <= 1. The uses' derived
+multipliers are not in their norms (findings 2026-10-30).
 """
 from __future__ import annotations
 
