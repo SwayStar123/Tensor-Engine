@@ -458,12 +458,27 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - which hypotheses could fail at Gaussian init;
       - whether the witness is nondegenerate.
    4. **Formalization map follow-ups** (the map is done 2026-10-04: `docs/formalization_map.md`, `tools/formalization_map.py`,
-      regenerate after formal changes, ~20 min; `docs/done.md`). (a) done (`docs/done.md`).
+      regenerate after formal changes, ~20 min; `docs/done.md`). (a), (b) done (`docs/done.md`).
       Open, from the map:
-      - **(b)** route the cited trained-network theorems (3.4% cited only) through the rules they justify, or
-        through the rule model;
       - **(A)** a 4-channel Lean rule model (PROP, PROP_GROWN separate), closing the depth coherence gap in
-        `docs/formalization.md`.
+        `docs/formalization.md`. Until then the differential test compares residual / depth_push / hyper_residual
+        against a patched engine reading (`_lean_reading`) that under-reads PROP_GROWN: the trained theorems bound
+        exponents at most the engine's (sound), but an upward drift of the engine's reading is not caught;
+      - the transformer theorems (`prenorm_transformer_trained_alpha_one`, `_alpha_half_trained`) conclude uniform
+        constants S, Xs, not bounds on an evaluated graph: restate on `Deep.ops`' evaluation (needs PNTf <-> `Deep.ops`
+        correspondence lemmas);
+      - backward reliances not yet carried upstream by a claim regime (`provenance.backward_regimes`): DeltaRule's scan
+        gradient independence, Mix's coefficient-gradient independence, HyperResidual's stream-gradient independence,
+        Grouped's aligned members (read through `SPARSE_ALIGNED_SUM`, shared with linear's routed grown part);
+      - LayerNorm's backward centring term `(1 + r(2 - r))/n` is not derived from a claim (a centred analogue of
+        `positivity.rms_norm_backward_lower_init`; positivity area);
+      - `SPECTRAL_ENTRY_SCALE` (r <= (2500/7)^2, 3^k growth) and `coefficient_certificates.NS_DELTA` (7/2500) still use
+        the older Newton-Schulz band; `newton_schulz_band` now proves delta = 1/500;
+      - the learned-gain stack's final evaluation differs from `PreNorm.vals` in the shared / local channels of `ln`,
+        `W_a`, `act`, `W_out`: check the gain theorems' absorbed-network conclusion covers the gain graph;
+      - `DEPTH_COHERENCE` is stated at alpha = 1 although the tied reading gives the same values there
+        (`evaluate_aligned_eq`); `GROWN_MAP_ATTAINMENT` has no proof (`forced_response_exact` shows only that some
+        forcing attains the bound).
    5. **P0.8.5 completed; see `done.md`.**
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.
