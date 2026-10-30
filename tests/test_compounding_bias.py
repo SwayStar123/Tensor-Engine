@@ -1,15 +1,19 @@
 """The stored-EMA rounding model against torch's CPU kernels and optimizers, and its derived conditions."""
+import math
 from fractions import Fraction
 
 import numpy as np
 import pytest
 import torch
+from scipy import special
 
-from tensor_engine import ADAM, TrainingScale, derive_for
-from tensor_engine.compounding import (Base, Execution, constant_level, ema_step, exponents, flush_gradient,
-                                       freezes, frozen_below, onsets, ratchet_path, rise_band, vanishes)
+from tensor_engine import ADAM, SGD, TrainingScale, derive_for
+from tensor_engine.compounding import (Base, Execution, accumulation_path, constant_level, ema_step,
+                                       exponents, flush_gradient, freezes, frozen_below, onsets, ratchet_path,
+                                       rise_band, rounded_mean, update_bias, vanishes)
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import gpt
+from tensor_engine.sde import Undetermined
 from tensor_engine.torch_optim import EngineOptimizer
 from experiments.compounding_bias import FP32, f32, grid
 
@@ -175,21 +179,93 @@ def test_fp16_flush_and_vanishing_eps_blow_up_torch_adam():
                 assert abs(float(p.detach())) > 1e4 * 1e-3    # the step m / eps is 10^4 lr and more
 
 
+def test_rounded_mean_is_the_gaussian_sum():
+    """The Fourier form against the direct sum over grid points k h of k h P(y rounds to k h)."""
+    for mean, sd in ((0.3, 0.01), (0.3, 0.2), (0.7, 0.05), (1.3, 2.0), (-0.8, 0.3), (0.49, 1e-3)):
+        k = np.arange(math.floor(mean - 12 * sd) - 1, math.ceil(mean + 12 * sd) + 2)
+        direct = float(k @ (special.ndtr((k + 0.5 - mean) / sd) - special.ndtr((k - 0.5 - mean) / sd)))
+        assert rounded_mean(mean, sd, 1.0) == pytest.approx(direct, abs=1e-12)
+    assert [rounded_mean(m, 0.0, 1.0) for m in (0.49, 0.51, 1.4, -0.7)] == [0, 1, 1, -1]
+
+
+@pytest.mark.parametrize("ratio", [0.25, 0.75, 1.0, 2.0])
+def test_update_bias_is_torch_adams_first_bf16_step(ratio):
+    """Adam's first step is lr sign(g): Gaussian bf16 weights realise update_bias of it on average; the fp32 run of
+    the same weights is the intended step. (At ratio 8 the entries crossing a binade's foot, which the model leaves
+    out, shift the mean by 1e-3.)"""
+    store, rms, n = grid(torch.bfloat16), 0.05, 1 << 20
+    lr = ratio * float(store.u) * rms
+    gen = torch.Generator().manual_seed(5)
+    w0 = (torch.randn(n, generator=gen) * rms).to(torch.bfloat16)
+    g = torch.where(torch.rand(n, generator=gen) < 0.5, -1.0, 1.0)
+    moved = []
+    for dtype in (torch.bfloat16, torch.float32):
+        p = w0.to(dtype).clone().requires_grad_(True)
+        opt = torch.optim.Adam([p], lr=lr, foreach=False)
+        p.grad = g.to(dtype)
+        opt.step()
+        moved.append(p.detach().double() - w0.double())
+    realised = moved[0] / moved[1]
+    se = float(realised.std()) / math.sqrt(n)
+    assert abs(float(realised.mean()) - update_bias(lr, rms, store)) < 5 * se
+
+
+def test_structured_grad_accumulation_stalls_at_constant_level():
+    """Autograd's bf16 .grad accumulation of identical micro-batches is `constant_level` (decay = gain = 1) per entry,
+    stalling after [1/u, 2/u) micro-batches; `accumulation_path` stops within a step of it."""
+    store, count = grid(torch.bfloat16), 1024
+    y = (torch.rand(64, generator=torch.Generator().manual_seed(6)) + 0.01).to(torch.bfloat16)
+    p = torch.zeros(64, dtype=torch.bfloat16, requires_grad=True)
+    for _ in range(count):
+        (p * y).sum().backward()
+    for yi, stored in zip(exact(y), exact(p.grad)):
+        level, stopped = constant_level(yi, 1, 1, store, FP32, Execution.TWO_STEP, count)
+        assert stored == level and 1 / store.u <= stopped < 2 / store.u
+        path = accumulation_path(float(yi), 0.0, count, grid(torch.bfloat16))
+        assert abs(next(t for t in range(1, count) if path[t] == path[t - 1]) - stopped) <= 1
+
+
+@pytest.mark.parametrize("sd", [0.3, 1.0])
+def test_noisy_grad_accumulation_follows_the_mean_field(sd):
+    """Micro-batch increments N(1, sd^2) / M into bf16 .grad: the stored mean falls short of the fp64 sum as
+    `accumulation_path` predicts (MEAN_FIELD_SUM, to 1%), the dither of sd lifting it above the structured stall."""
+    store, count, n = grid(torch.bfloat16), 1024, 20000
+    gen = torch.Generator().manual_seed(7)
+    p = torch.zeros(n, dtype=torch.bfloat16, requires_grad=True)
+    total = torch.zeros(n, dtype=torch.float64)
+    for _ in range(count):
+        y = ((1 + sd * torch.randn(n, generator=gen)) / count).to(torch.bfloat16)
+        (p * y).sum().backward()
+        total += y.double()
+    predicted = accumulation_path(1 / count, sd / count, count, store)[-1]
+    assert predicted < 0.85 and abs(float(total.mean()) - 1) < 1e-3
+    assert abs(float(p.grad.double().mean()) / predicted - 1) < 0.01
+    assert predicted > accumulation_path(1 / count, 0.0, count, store)[-1]
+
+
 def test_exponents_on_gpt():
     d = derive_for(gpt(), ADAM)
     plain = exponents(d, ADAM)
     trained = exponents(d, ADAM, training=TrainingScale.weak_force())
     n = Mono.of(width=1)
     assert plain["W_q0"].freeze == Mono() and plain["W_q0"].flush == -n
+    assert plain["W_q0"].update == Mono.of(width="-1/2")      # lr n^-1 times a unit Adam step over an n^-1/2 init
+    assert all(e.accumulate == Mono.of(batch=-1) for e in plain.values())
+    assert isinstance(plain["b_q0"].update, Undetermined)      # zero init
     q = trained["W_q0"]
     assert q.freeze == Mono.of(batch=1, tokens=-1)
     assert q.flush == Mono.of(width=-1, tokens="-1/2")       # n^-1 gradient, B^-1/2 minibatch mean, (B/D)^1/2
+    assert q.update == Mono.of(width="-1/2", batch="1/2", tokens="-1/2")     # the SDE lr factor (B/D)^1/2
     assert all(e.eps == e.flush for e in trained.values())    # eps tracks the gradient, so its margin moves with it
+    sgd = exponents(derive_for(gpt(), SGD), SGD, training=TrainingScale.weak_force())["W_q0"]
+    assert sgd.freeze is sgd.flush is sgd.eps is None
+    assert sgd.update == q.update
 
 
 def test_onsets_solve_their_conditions():
     e = exponents(derive_for(gpt(), ADAM), ADAM, training=TrainingScale.weak_force())["W_q0"]
-    store, base = grid(torch.float16), Base(one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6)
+    store = grid(torch.float16)
+    base = Base(update=1e-2, micro_batches=4, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6)
     sizes = {"width": 64.0, "tokens": 1e6, "batch": 32.0}
     out = onsets(e, base, sizes, store, level=0.5)
     flush = flush_gradient(base.one_minus_beta2, store.tiny)
@@ -198,3 +274,13 @@ def test_onsets_solve_their_conditions():
     n = out["flush"]["width"]
     assert flush_gradient(base.one_minus_beta2, store.tiny) / (base.gradient_rms * 64 / n) == pytest.approx(0.6744897)
     assert out["eps"]["width"] == pytest.approx(64 * base.eps / flush)
+    u = float(store.u)
+    assert base.update * (out["stall"]["width"] / 64) ** -0.5 == pytest.approx(u)
+    assert base.update * (out["quantise"]["tokens"] / 1e6) ** -0.5 == pytest.approx(2 * u)
+    assert out["accumulate"]["batch"] == pytest.approx(32 / (u * base.micro_batches))
+    assert out["accumulate"]["width"] is None
+    sgd = exponents(derive_for(gpt(), SGD), SGD)["W_q0"]
+    assert set(onsets(sgd, Base(update=1e-2, micro_batches=4), sizes, store, 0.5)) == {"stall", "quantise",
+                                                                                      "accumulate"}
+    with pytest.raises(ValueError):
+        onsets(e, Base(update=1e-2, micro_batches=4), sizes, store, 0.5)
