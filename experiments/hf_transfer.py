@@ -857,6 +857,7 @@ def plot(out) -> list[Path]:
         for row, sweep in enumerate(("W", "L")):
             conds = sorted(conditions(p, sweep), key=lambda c: c[AXIS[sweep]])
             fits = sweep_fits(runs, p, sweep)
+            shown = {}                         # column -> finite plotted losses of every arm
             for arm in ARMS[sweep]:
                 style = {"color": COLORS[arm], "marker": MARKERS[arm]}
                 seeds = arm_seeds(p, arm)
@@ -874,9 +875,8 @@ def plot(out) -> list[Path]:
                     ax.set_title(f"{model} {sweep}: d{cond[0]} L{cond[1]}", fontsize=9)
                     ax.set_xlabel("log2 lr")
                     ax.set_ylabel("val loss")
-                    finite = [v for v in [*(val[(k, 1)] for k in ks), *means] if np.isfinite(v)]
-                    if finite:
-                        ax.set_ylim(min(finite) * 0.98, min(max(finite), min(finite) * 1.5))
+                    shown.setdefault(col, []).extend(v for v in [*(val[(k, 1)] for k in ks), *means]
+                                                     if np.isfinite(v))
                 axis = [math.log2(c[AXIS[sweep]]) for c in conds]
                 by_cond = dict(zip(conditions(p, sweep), fits[arm]))
                 ordered = [by_cond[c] for c in conds]
@@ -888,6 +888,10 @@ def plot(out) -> list[Path]:
             opt_axes[row].set_xticks(axis)
             opt_axes[row].set_xlabel("log2 width" if sweep == "W" else "log2 depth")
             opt_axes[row].set_ylabel("optimum log2 lr")
+            for col, values in shown.items():          # the y range shows every arm's minimum
+                if values:
+                    low = min(values)
+                    loss_axes[row][col].set_ylim(low * 0.98, min(max(values), low * 1.5))
             for col in range(len(conds), columns):
                 loss_axes[row][col].set_visible(False)
         loss_axes[0][0].legend(fontsize=8)
