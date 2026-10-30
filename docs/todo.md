@@ -720,9 +720,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
        `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
-       ResNet, the diffusers UNet, T5, Llama with head_dim ∝ width and Whisper (eval; its frozen sin-cos table
-       traces under fresh-draw semantics, `init_` redraws it: keeping its values needs `pretrained`). Train-mode
-       Whisper rejects exactly (LayerDrop is a Python `if` on a random draw, even at layerdrop 0). Its rejections are the open items: top-k MoE
+       ResNet, the diffusers UNet, T5, Llama with head_dim ∝ width and Whisper (eval; its frozen sin-cos table is a
+       fresh draw that `init_` redraws, keeping its values needs `pretrained`). Train-mode Whisper rejects exactly:
+       LayerDrop branches on a random draw, even at layerdrop 0. The open items are top-k MoE
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
        recognition; runtime-derived selectors (SD3's cropped position table); runtime padding masks
        (reject up front, naming the input: the attention moments and unit-scaling / first-step / limit constants
@@ -738,9 +738,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        unit-scaling constants or Lipschitz bound (its statistic couples positions).
        The FX-to-Dynamo random-draw guard (`_symbolic_trace`) sees the default CPU generator only: draws from a
        user `torch.Generator`, CUDA or numpy / Python `random` still bake into an FX trace.
-       `lint`'s liveness cannot execute the GPT-2, Whisper, both ViT and UNet traces (an explicit `[unchecked]` finding): their
-       batch x position flatten, timestep inputs without positions and fixed-length position tables carry concrete traced
-       extents `liveness.executed` does not know (record them in `position_extents`, or execute at the example shapes).
+       `lint`'s liveness cannot execute the GPT-2, Whisper, both ViT and UNet traces (an explicit `[unchecked]`
+       finding): their batch x position flatten, timestep inputs without positions and fixed-length position tables
+       carry concrete traced extents `liveness.executed` does not know (record them in `position_extents`, or execute
+       at the example shapes).
        DUAL refuses tied embeddings (GPT-2, Gemma, Gemma3: the uses read different blocks, no closed-form dual).
        Value ops on float-cast integer ids (`torch.tanh(ids.float())`, `ids.float() + 1`) crash or reject imprecisely;
        only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.

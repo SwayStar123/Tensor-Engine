@@ -950,6 +950,10 @@ class _PositionTable(nn.Module):
             count = 2
         elif self.extent == "mixed":
             count = tokens.shape[0] * tokens.shape[1]
+        elif self.extent == "feature":
+            count = self.embedding(tokens).shape[2]
+        elif self.extent == "opaque":
+            count = self.embedding(tokens).numel()
         elif self.extent == "size_call":
             count = tokens.size(0)
         else:
@@ -1029,8 +1033,26 @@ def test_a_batch_of_one_keeps_its_role_under_fx_and_rejects_under_export(replica
     build(False)
     with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
         build(False, reduce=True)
-    with pytest.raises(FrontendError, match="keeps a size-1 axis of ids at a literal extent"):
+    with pytest.raises(FrontendError, match="a literal size-1 extent may be the batch"):
         build(True)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+def test_a_grown_position_extent_with_a_batch_of_one_rejects(use_export):
+    """Dynamo reduces ``tokens.shape[0] * tokens.shape[1]`` to the position extent when the batch is 1, so a position
+    extent cannot be trusted; at batch 2 the mix of roles rejects on its own."""
+    with pytest.raises(FrontendError, match=r"a position extent may be the batch|mixes the roles"):
+        trace(lambda width: _PositionTable(width, "expand", "mixed", reduce=True),
+              lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=use_export)
+
+
+@pytest.mark.parametrize("extent, reason, use_export", [
+    ("literal", "which reads no axis", False), ("literal", "which reads no axis", True),
+    ("feature", "which reads a feat axis", False),          # Dynamo makes a feature extent a literal
+    ("opaque", "which is not built from axis extents", False)])
+def test_position_ids_grown_to_an_extent_that_is_no_batch_or_position_reject(extent, reason, use_export):
+    with pytest.raises(FrontendError, match=f"grows an axis of ids to extent .*{reason}, not a batch or position"):
+        _trace_positions("expand", extent, use_export, reduce=True)
 
 
 def test_position_ids_replicated_over_a_mix_of_roles_reject():
