@@ -16,8 +16,6 @@ nothing over the members (each member's input gradient is its own output gradien
 """
 from __future__ import annotations
 
-from dataclasses import replace
-
 from ..assumptions import GradientScale, Stated
 from ..claims import LINEAR_BACKWARD_RANDOM, SPARSE_ALIGNED_SUM
 from ..exponents import ONE, Mono, mono_max
@@ -71,14 +69,10 @@ class Grouped(Linear):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    def sum_rule(self, op, d):
-        """The linear map's per member; a broadcast use's input gradient also sums over the members (dx = sum_g W_g^T
-        dy_g: G x fan-out terms, its gain from this backward rule, `ALIGNED_MEMBERS`)."""
-        sums = super().sum_rule(op, d)
-        if op.attrs["batched"]:
-            return sums
-        return tuple(replace(s, length=op.param.group + s.length, assumes=s.assumes + (ALIGNED_MEMBERS,))
-                     if s.what == "input gradient" else s for s in sums)
+    def gradient_members(self, op):
+        """A broadcast use's input gradient sums over the members too (dx = sum_g W_g^T dy_g, its gain this backward
+        rule's under `ALIGNED_MEMBERS`); a batched member's is its own."""
+        return () if op.attrs["batched"] else op.param.group_dims
 
     # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------
     def backward(self, op, xs, g, p, factor, a):

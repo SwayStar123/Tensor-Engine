@@ -141,7 +141,7 @@ class Accumulation:
 
 class Sums(Enum):
     """What a primitive's `accumulations` covers (a str in its place names the sums not declared yet)."""
-    NONE = "none"           # it sums nothing
+    NONE = "none"           # no sum along a scaling axis
     DECLARED = "declared"   # its `sum_rule`
 
 
@@ -634,20 +634,33 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
-def weight_gradient(op: Op, d: Derivation, effective: Mono) -> Accumulation:
-    """A weight gradient's sum over its hard per-step count: the batch times its use's ``uses`` (positions x broadcast
-    copies, measured on a traced model) unless ``uses`` already scales with batch. P_eff (``effective`` <= uses) sets
-    only its coherence: independent over batch x P_eff in training, over every term at init
-    (claims.EQUICORRELATED_SUM)."""
+def sequence_uses(op: Op) -> Mono:
+    """A use's hard count per example: its ``uses`` (positions x broadcast copies) without a batch factor."""
     uses = op.attrs.get("uses", ONE)
-    if not effective.le(uses):
-        raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
-                         "uses (the per-step positions) as well as its positions")
     if uses.get("batch") not in (0, 1):
         raise ValueError(f"{op.output.name}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
-    batch = ONE if uses.get("batch") == 1 else Mono.of(batch=1)
-    count = batch + uses
-    independent = count if d.assumptions.gradient_scale == GradientScale.INIT else batch + effective
+    return uses - Mono.of(batch=uses.get("batch"))
+
+
+def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE) -> Accumulation:
+    """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
+    the fraction of those terms one entry's gradient reads nonzero, e.g. a routed member's k / N; the others add exact
+    zeros). P_eff (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over
+    all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM)."""
+    if not effective.le(op.attrs.get("uses", ONE)):
+        raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {op.attrs.get('uses', ONE)}; "
+                         "declare the graph's uses (the per-step positions) as well as its positions")
+    if not share.le(ONE):
+        raise ValueError(f"{op.output.name}: a share {share} of the uses that grows")
+    batch = Mono.of(batch=1)
+    count, pooled = batch + sequence_uses(op) + share, batch + effective
+    if d.assumptions.gradient_scale == GradientScale.INIT or count.le(pooled):
+        independent = count
+    elif pooled.le(count):
+        independent = pooled
+    else:
+        raise ValueError(f"{op.output.name}: the weight gradient's {count} terms and batch x P_eff {pooled} are "
+                         "incomparable; project the graph onto a scaling ray with Graph.along")
     trained = independent != count
     return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)),
                         (TRAINED_GAIN_READING,) if trained else ())

@@ -16,8 +16,10 @@ import torch
 from experiments.precision_emulation import recursive_sum, relative_rms_error
 from experiments.reporting import slope
 from tensor_engine import ADAM, Graph, Mono, derive, parameterize
-from tensor_engine.assumptions import TRAINED_GAIN_READING
-from tensor_engine.model_zoo.models import multi_stream
+from tensor_engine.assumptions import TRAINED_GAIN_READING, UNIFORM_IDS
+from tensor_engine.model_zoo.models import lookup_mlp, multi_stream
+from tensor_engine.primitives.route import support_stated
+from tests.test_routing import _router_rule_graph
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.torch_models import MLP
@@ -25,9 +27,7 @@ from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums
 from tensor_engine.primitives.feature_reduce import INDEPENDENT_COORDINATES
 from tensor_engine.primitives.grouped import ALIGNED_MEMBERS
-from tensor_engine.primitives.linear import TOKEN_FREQUENCY
 from tensor_engine.primitives.pool import SPREAD_POOLING
-from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.precision.accumulation import accumulation_errors
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -103,11 +103,13 @@ def reductions() -> Graph:
 
 
 def pooled() -> Graph:
-    """A softmax pooling (no positional bias) of two maps of a hidden layer over blocks growing along compression."""
+    """A softmax pooling with a positional bias over blocks growing along compression, of values (a map of a hidden
+    layer) and logits read from an input of their own (logits and values of one input are correlated per channel)."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
-    pool = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z"), g.dim("block", compression=1), "pooled", bias=False)
+    logits = g.linear(g.input("x_z", g.dim("in_z"), encoding="dense"), d, "W_z")
+    pool = g.pool(g.linear(h, d, "W_v"), logits, g.dim("block", compression=1), "pooled")
     g.loss(g.linear(pool, g.dim("out"), "W_out"))
     return g
 
@@ -125,21 +127,19 @@ def grouped() -> Graph:
 
 GRAPH = block()
 D = derive(GRAPH)
-SETUPS = {"block": (GRAPH, D, BASE, {}, "d_model"), "stack": (stack(), None, {"in": 16, "d_model": 32, "out": 8},
-                                                              {"stream": 4}, "in"),
-          "copies": (copies(), None, {"in": 16, "d": 16, "copies": 32, "out": 8}, {}, "in"),
-          "lookup": (lookup(), None, {"vocab": 64, "ctx": 64, "d": 128, "out": 64}, {}, None),
-          "reductions": (reductions(), None, {"in": 16, "width": 32, "one": 1, "out": 8}, {}, "in"),
-          "pooled": (pooled(), None, {"in": 16, "d": 16, "block": 8, "out": 8}, {}, "in"),
+SETUPS = {"block": (GRAPH, D, BASE, {}), "stack": (stack(), None, {"in": 16, "d_model": 32, "out": 8}, {"stream": 4}),
+          "copies": (copies(), None, {"in": 16, "d": 16, "copies": 32, "out": 8}, {}),
+          "lookup": (lookup(), None, {"vocab": 4, "ctx": 256, "d": 128, "out": 64}, {}),
+          "reductions": (reductions(), None, {"in": 16, "width": 32, "one": 1, "out": 8}, {}),
+          "pooled": (pooled(), None, {"in": 16, "in_z": 16, "d": 16, "block": 8, "out": 8}, {}),
           "grouped": (grouped(), None, {"in": 16, "d_model": 32, "heads": 4, "head_dim": 8, "merged": 32, "out": 8},
-                      {}, "in")}
-SETUPS = {key: (g, d if d is not None else derive(g), base, depth, input_dim)
-          for key, (g, d, base, depth, input_dim) in SETUPS.items()}
+                      {})}
+SETUPS = {key: (g, d if d is not None else derive(g), base, depth) for key, (g, d, base, depth) in SETUPS.items()}
 
 
 def model_at(width: float, seed: int = 0, setup: str = "block", depth: float = 1.0, axes=None) -> GraphModel:
     """``axes``: the other axes' ratios (groups, compression)."""
-    graph, d, base, base_depth, _ = SETUPS[setup]
+    graph, d, base, base_depth = SETUPS[setup]
     torch.manual_seed(seed)
     ratios = {"width": width, "seq": 1.0, "depth": depth, "groups": 1.0, "compression": 1.0, **(axes or {})}
     return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, ratios, base_depth)).double()
@@ -147,17 +147,14 @@ def model_at(width: float, seed: int = 0, setup: str = "block", depth: float = 1
 
 def run(width: float, seq: int, batch: int, seed: int = 0, setup: str = "block", depth: float = 1.0, axes=None):
     """The model's recorded tensors (with gradients) at init, float64: each tensor at its first layer, and every
-    layer's under ``"@layers"``. A setup without a dense input reads tokens, every fourth one id 0 (`TOKEN_FREQUENCY`:
-    id 0 holds a fixed fraction of the positions)."""
+    layer's under ``"@layers"``. A setup without a dense input reads tokens, each id equally often (`UNIFORM_IDS`, its
+    count exact); else every dense input is drawn (``"x"`` the main one)."""
     model = model_at(width, seed, setup, depth, axes)
-    graph, _, base, _, input_dim = SETUPS[setup]
-    if input_dim is None:
-        tokens = torch.randint(1, base["vocab"], (batch, seq))
-        tokens[:, ::4] = 0
-        x, inputs = tokens, None
-    else:
-        x, tokens = torch.randn(batch, seq, model.shape.size(graph, input_dim), dtype=torch.float64), None
-        inputs = {"x": x}
+    graph, _, base, _ = SETUPS[setup]
+    inputs = {t.name: torch.randn(batch, seq, model.shape.size(graph, t.dims[0].name), dtype=torch.float64)
+              for t in graph.tensors.values() if t.producer is None and t.encoding == "dense"}
+    tokens = None if inputs else (torch.randperm(batch * seq) % base["vocab"]).reshape(batch, seq)
+    x = inputs["x"] if inputs else tokens
     losses, recorded = model(tokens, record=True, retain_grad=True, inputs=inputs)
     sum((y * torch.randn_like(y)).sum() for y in losses).backward(retain_graph=True)    # kept for contributions
     return model, {"x": x, "@layers": recorded, **{name: values[0] for name, values in recorded.items()}}
@@ -332,6 +329,13 @@ def _row_gradient(model, rec):
     return terms, f * model.use_multiplier(op) * terms.sum(-1), stored.grad[:, 0]
 
 
+def _position_row_gradient(model, rec):
+    """Position 0's row: the output gradients at position 0 of each sequence."""
+    op, stored, _, f = weight(model, "pos_embed")
+    terms = rec["pos_embed"].grad[:, 0].T                                  # (d, B)
+    return terms, f * model.use_multiplier(op) * terms.sum(-1), stored.grad[:, 0]
+
+
 def _position_reduction(model, rec):
     terms = rec["x"].transpose(1, 2)                                       # (B, in, T)
     return terms, terms.sum(-1) / terms.shape[-1], rec["pooled"][:, 0]
@@ -348,23 +352,36 @@ def _blocks(model, t):
     return t.reshape(t.shape[0], -1, r, t.shape[-1]).transpose(-1, -2)
 
 
+def _logits(model, rec):
+    """The pooled logits with the positional bias (r, d) added, blocked."""
+    return _blocks(model, rec["W_z"]) + weight(model, "pooled")[2].T
+
+
 def _pool_denominator(model, rec):
-    z, v = _blocks(model, rec["W_z"]), _blocks(model, rec["W_v"])
+    z, v = _logits(model, rec), _blocks(model, rec["W_v"])
     terms = torch.exp(z - z.amax(-1, keepdim=True))
     return terms, (terms / terms.sum(-1, keepdim=True) * v).sum(-1), rec["pooled"]
 
 
 def _pooled_values(model, rec):
-    terms = torch.softmax(_blocks(model, rec["W_z"]), -1) * _blocks(model, rec["W_v"])
+    terms = torch.softmax(_logits(model, rec), -1) * _blocks(model, rec["W_v"])
     return terms, terms.sum(-1), rec["pooled"]
 
 
 def _pool_weighted_gradient(model, rec):
     """sum_j p_j (g v)_j over a block; the logits' gradient is p (g v - that sum)."""
-    p, gv = torch.softmax(_blocks(model, rec["W_z"]), -1), rec["pooled"].grad[..., None] * _blocks(model, rec["W_v"])
+    p, gv = torch.softmax(_logits(model, rec), -1), rec["pooled"].grad[..., None] * _blocks(model, rec["W_v"])
     terms = p * gv
     computed = (p * (gv - terms.sum(-1, keepdim=True))).transpose(-1, -2).reshape(rec["W_z"].shape)
     return terms, computed, rec["W_z"].grad
+
+
+def _pool_bias_gradient(model, rec):
+    """Slot j's bias gradient: the logits' gradients at slot j of every block, over the batch."""
+    op, stored, _, _ = weight(model, "pooled")
+    p, gv = torch.softmax(_logits(model, rec), -1), rec["pooled"].grad[..., None] * _blocks(model, rec["W_v"])
+    terms = (p * (gv - (p * gv).sum(-1, keepdim=True))).flatten(0, 1).permute(2, 1, 0)   # (r, d, B T / r)
+    return terms, model.use_multiplier(op) * terms.sum(-1), stored.grad
 
 
 def _grouped_forward(model, rec):
@@ -413,6 +430,7 @@ CASES = {
     ("pool", "denominator"): ("pooled", "pooled", "compression", _pool_denominator),
     ("pool", "pooled values"): ("pooled", "pooled", "compression", _pooled_values),
     ("pool", "weighted gradient"): ("pooled", "pooled", "compression", _pool_weighted_gradient),
+    ("pool", "weight gradient"): ("pooled", "pooled", "compression", _pool_bias_gradient),
     ("grouped", "forward"): ("grouped", "W_q", "width", _grouped_forward),
     ("grouped", "input gradient"): ("grouped", "W_q", "groups", _grouped_input_gradient),
     ("grouped", "weight gradient"): ("grouped", "W_q", "batch", _parameter_gradient(
@@ -431,6 +449,9 @@ TRAINED_GAINS = {("contract", "contraction"), ("contract", "query gradient"), ("
                  ("residual", "depth"), ("residual", "depth gradient"), ("expand", "copies gradient"),
                  ("feature_reduce", "reduction"), ("pool", "pooled values"), ("pool", "weighted gradient"),
                  ("grouped", "forward"), ("grouped", "input gradient")}
+# Trained readings whose terms are independent at init: measured there at K / 2, which the reading must not undercut
+INIT_INDEPENDENT = {("feature_reduce", "reduction"), ("pool", "pooled values"), ("pool", "weighted gradient"),
+                    ("grouped", "forward"), ("grouped", "input gradient")}
 # (width, seq, batch, depth, other axes' ratios); compression: blocks of 8 to 128 of 128 positions
 SIZES = {"width": [(w, 8, 64, 1.0, {}) for w in WIDTHS], "seq": [(1.0, t, 64, 1.0, {}) for t in SEQS],
          "batch": [(1.0, 16, b, 1.0, {}) for b in BATCHES], "depth": [(1.0, 8, 16, r, {}) for r in (1, 2, 4, 8, 16)],
@@ -519,40 +540,60 @@ def _per_sequence_lookups():
 def test_declared_lengths_and_gains():
     """Hand derivations (n: width, B: batch, G: groups, c: compression; gains at the training gradient scale):
 
-    - lookup, id t's row: the output gradients at the positions holding t. A token: the most frequent one holds a fixed
-      fraction of the B x uses positions (`TOKEN_FREQUENCY`): K = B (uses fixed), B seq (uses seq); terms independent
-      over batch x P_eff = K (P_eff = uses): gain K / 2. A position index: once per sequence, K = B whatever seq,
-      independent examples: B^1/2, nothing stated.
+    - lookup, id t's row: the output gradients at the positions holding t. A token id holds 1 / vocab of the B x uses
+      positions (`UNIFORM_IDS`): K = B (uses, vocab fixed), B seq (uses seq), B / n (vocab n); terms independent
+      over batch x P_eff >= K: gain K / 2. A position index: once per sequence, K = B whatever seq, independent
+      examples: B^1/2, nothing stated.
     - position_reduce over the seq positions of a graph input (no change): K = seq, independent at init
       (`INDEPENDENT_POSITIONS`): seq^1/2.
     - feature_reduce, the mean over n of h = W_in x: h is Theta(1) with a Theta(1) aligned change, so mean = n^-1 (h
       summed with gain n/2 at init, n for the change): trained 1, factor n^-1, gain 1 - (-n) - 0 = n, a trained reading.
     - pool over c slots: the normaliser's positive terms add aligned, c; the values (Theta(1)) times weights c^-1 give
       an output whose change w dv adds aligned (c^-1 c = 1): gain 1 - (-c) - 0 = c, read with `SPREAD_POOLING`; the
-      weighted gradient at the training scale: aligned, c.
+      weighted gradient at the training scale: aligned, c. The positional bias's slot j sums the logits' gradients
+      at its slot of the B x T / r blocks (uses fixed): K = B c^-1, independent blocks (P_eff = positions / r = K / B):
+      (B c^-1)^1/2.
     - grouped W_q (broadcast, fan-in n, G members of head_dim fixed): forward n (aligned as a linear's); the input
       gradient sums G x head_dim terms, aligned over the members (`ALIGNED_MEMBERS`): G; the weight gradient sums the B
       positions (uses fixed): B^1/2. The batched W_block's input gradient sums its fixed fan-out only: K = gain = 1.
+    - routed experts (top-1 of n, `Graph.route`): a member's output gradient is nonzero at its selected positions
+      only. expert_up's input gradient sums n x ff terms of which ff = n are nonzero: K = n; the backward rule's
+      aligned sum over the active member, (k + N) / 2 + ... = n over the RMS over all members, is n - n/2 over the
+      nonzero terms' RMS (N / k)^1/2 larger: n^1/2 (one member's fan-out). The gate's input gradient: one nonzero
+      score, K = gain = 1. A member's weight gradient: the B / n positions selecting it, (B n^-1)^1/2. All rest on the
+      route's balance (`support_stated`).
     """
     half = Fraction(1, 2)
     n, b, groups, c = Mono.of(width=1), Mono.of(batch=1), Mono.of(groups=1), Mono.of(compression=1)
     seq = Mono.of(seq=1)
     trained = TRAINED_GAIN_READING
+    routed = support_stated(_router_rule_graph(True).tensors["gate"].producer)
+    assert len(routed) == 2
 
     def sums(setup, name, graph=None):
-        graph, d = (graph, derive(graph)) if graph is not None else SETUPS[setup][:2]
+        graph, d = graph if graph is not None else SETUPS[setup][:2]
         op = graph.tensors[name].producer
         return {s.what: (s.length, s.gain, s.assumes) for s in of(op).accumulations(op, d)}
 
-    assert sums("lookup", "embed") == {"row gradient": (b, b * half, (TOKEN_FREQUENCY,))}
+    def derived(graph):
+        return graph, derive(graph)
+
+    assert sums("lookup", "embed") == {"row gradient": (b, b * half, (UNIFORM_IDS,))}
     assert sums("lookup", "pos_embed") == {"row gradient": (b, b * half, ())}
-    per_sequence = _per_sequence_lookups()
-    assert sums(None, "embed", per_sequence) == {"row gradient": (b + seq, (b + seq) * half, (TOKEN_FREQUENCY,))}
+    per_sequence = derived(_per_sequence_lookups())
+    assert sums(None, "embed", per_sequence) == {"row gradient": (b + seq, (b + seq) * half, (UNIFORM_IDS,))}
     assert sums(None, "pos_embed", per_sequence) == {"row gradient": (b, b * half, ())}
+    growing_vocab = derived(lookup_mlp())
+    assert sums(None, "embed", growing_vocab)["row gradient"][:2] == (b - n, (b - n) * half)
+    routed_graph = derived(_router_rule_graph(True))
+    assert sums(None, "expert_up", routed_graph)["input gradient"] == (n, n * half, (trained, ALIGNED_MEMBERS) + routed)
+    assert sums(None, "gate", routed_graph)["input gradient"] == (Mono(), Mono(), (trained,) + routed)
+    assert sums(None, "expert_up", routed_graph)["weight gradient"] == (b - n, (b - n) * half, routed)
     assert sums("reductions", "pooled") == {"reduction": (seq, seq * half, (INDEPENDENT_POSITIONS,))}
     assert sums("reductions", "mean") == {"reduction": (n, n, (INDEPENDENT_COORDINATES, trained))}
     assert sums("pooled", "pooled") == {"denominator": (c, c, ()), "pooled values": (c, c, (SPREAD_POOLING, trained)),
-                                        "weighted gradient": (c, c, (trained,))}
+                                        "weighted gradient": (c, c, (trained,)),
+                                        "weight gradient": (b - c, (b - c) * half, ())}
     assert sums("grouped", "W_q") == {"forward": (n, n, (trained,)),
                                       "input gradient": (groups, groups, (trained, ALIGNED_MEMBERS)),
                                       "weight gradient": (b, b * half, ())}
@@ -560,10 +601,7 @@ def test_declared_lengths_and_gains():
 
 
 def test_undeclared_sums_raise():
-    """A pool's positional bias (its gradient's T / r terms are no recorded count) and frontier primitives (mix,
-    sinkhorn)."""
-    with pytest.raises(UndeclaredSums, match="positional bias's weight gradient"):
-        accumulation_errors(derive(pool_graph()), BF16, "nearest")
+    """Frontier primitives (mix, sinkhorn)."""
     with pytest.raises(UndeclaredSums, match="(mix|sinkhorn): accumulation of .* is not declared"):
         accumulation_errors(derive(multi_stream()), BF16, "nearest")
 
@@ -584,7 +622,16 @@ def _measure(extract, setup, width, seq, batch, depth, axes):
 
 @pytest.mark.parametrize("case", sorted(CASES), ids=lambda c: f"{c[0]}-{c[1]}")
 def test_conformance(case):
-    setup, name, axis, extract = CASES[case]
+    _conform(case, *CASES[case])
+
+
+@pytest.mark.parametrize("axis", ["batch", "seq"])
+def test_position_row_conformance(axis):
+    """A position table's row sums the batch's gradients at its position: K = B, not growing with seq."""
+    _conform(("linear", "row gradient"), "lookup", "pos_embed", axis, _position_row_gradient)
+
+
+def _conform(case, setup, name, axis, extract):
     s = declared(setup, name, case[1])
     keys = (("fp16", False), ("fp16", True), ("fp32", False))
     lengths, gains, errors = [], [], {key: [] for key in keys}
@@ -599,7 +646,7 @@ def test_conformance(case):
                          for seed in range(SR_DRAWS if stochastic else 1)) / (SR_DRAWS if stochastic else 1)) ** 0.5
             assert error <= float({"fp16": FP16, "fp32": FP32}[fmt].unit_roundoff) * k ** 0.5
             errors[(fmt, stochastic)].append(error)
-    ratios = [size[4].get(axis) or size[{"width": 0, "seq": 1, "batch": 2, "depth": 3}[axis]] for size in SIZES[axis]]
+    ratios = [{**dict(zip(("width", "seq", "batch", "depth"), size[:4])), **size[4]}[axis] for size in SIZES[axis]]
     others = dict.fromkeys(s.length.axes, 1.0)
     assert [n / lengths[0] for n in lengths] == pytest.approx([s.length.value({**others, axis: r / ratios[0]})
                                                                for r in ratios])
@@ -609,6 +656,9 @@ def test_conformance(case):
     assert max(errors[("fp32", False)]) < 1e-2 * min(errors[("fp16", False)])
     if case not in TRAINED_GAINS:
         assert slope(ratios, gains) == pytest.approx(float(s.gain.get(axis)), abs=SLOPE_TOL)
+    if case in INIT_INDEPENDENT:
+        init = float(s.length.get(axis)) / 2
+        assert slope(ratios, gains) == pytest.approx(init, abs=SLOPE_TOL) and float(s.gain.get(axis)) >= init
 
 
 def test_trained_readout_forward_gain():
