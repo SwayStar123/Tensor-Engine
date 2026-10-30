@@ -5,6 +5,7 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [Open rule findings settled: four narrowed conditions, one double count, one table misreading](findings_log.md#2026-10-29--open-rule-findings-settled-four-narrowed-conditions-one-double-count-one-table-misreading)
+- [Optimizer calculus additions: what the derivations say about the papers' rules](findings_log.md#2026-10-29--optimizer-calculus-additions-what-the-derivations-say-about-the-papers-rules)
 - [Gain-only lr transfer across width (CPU, short horizon)](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)
 - [Per-step Adam feature movement is not guaranteed for clamped activations](findings_log.md#2026-10-29--per-step-adam-feature-movement-is-not-guaranteed-for-clamped-activations)
 - [Gain lr rests on attained step magnitude, not cotangent alignment](findings_log.md#2026-10-28--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)
@@ -581,8 +582,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - **Trained limits beyond one step with a trained stream / readout:** the rectangular and per-head init theorem
   and one-layer trained limits are proved (T10), but T ≥ 2 with a trained stream / readout remains open.
 - **O(1) per-group constants** from the limit (T11).
-- **Adafactor's descriptor** is Adam with ε on g²: it drops the factored second moment (exact only for a rank-one g²
-  mean), the relative step and update clipping, now stated as `ADAFACTOR_ENTRYWISE` (2026-10-25; todo 11).
+- **Adafactor's β₂ clock** (1 − β₂_t = t^-0.8): no memory class expresses it; the factored moment, update clipping and
+  relative step are executed (2026-10-29; todo 13).
 - **Uniqueness modulo gauge:** the full quotient theorem remains open; the two-sided form is false (T8).
 - **Primitive coverage:** every primitive has a TP limit (T12); Lean rule-model coverage for frontier primitives
   remains open (todo P0.8).

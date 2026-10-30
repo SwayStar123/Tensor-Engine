@@ -910,12 +910,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
         soundness (unit-scaling gauge; precision-range lint pending).
 
-11. **Paper-reference follow-ups.** Every `PAPER_CLAIM_RECORDS` field has TeX evidence (findings 2026-10-25). Open:
-    deriving Adafactor's own geometry (factored moment, relative step, clipping, β₂ schedule); its rules state the
-    reading they rest on (`ADAFACTOR_ENTRYWISE`, `docs/papers/adafactor.md` 9b). `primitives/sinkhorn.py:1` calls its
-    last step a column step without saying its matrix is mHC's H_res transposed. Papers that README and findings cite
-    only as components (Adam/AdamW, LoRA, RoPE, ALiBi, GQA, MLA, Kimi Linear, ViT, ResNet, LayerNorm, GELU, HDiT,
-    SambaY) have no notes; no rule is attributed to any of them.
+11. **Paper-reference follow-ups.** Every `PAPER_CLAIM_RECORDS` field has TeX evidence (findings 2026-10-25).
+    `primitives/sinkhorn.py:1` calls its last step a column step without saying its matrix is mHC's H_res transposed.
+    Papers that README and findings cite only as components (Adam/AdamW, LoRA, RoPE, ALiBi, GQA, MLA, Kimi Linear,
+    ViT, ResNet, LayerNorm, GELU, HDiT, SambaY) have no notes; no rule is attributed to any of them.
     3. **Gain learning rate.** The constant gain lr rests on the gain step's attained magnitude, now stated (`attained
        step magnitude`, every damped update its transform's own assumptions do not entail), not on cotangent alignment
        (`docs/research/gain_cotangent_nondegeneracy.md`). Proved: alignment and step-1 attainment at init for any
@@ -971,6 +969,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 12. **Test runtime follow-up.** Cut the uncached rulecheck corpus build further (no case, input, assertion or output
     change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a cloud pool task. Lean incremental
     cost: a `delta` edit rebuilds 84 modules; `Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` stay hubs.
+
+13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
+    - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.
+    - Adam-mini's per-head Q/K blocks need the score's contraction axes in `ParamGeometry` (rows are used: constants only).
+    - A weight-relative step from a zero init is not executable (its floor is in units of RMS(W_1) = 0; it would need
+      an absolute floor); LARS's original pre-filter ratio and LAMB's in-direction decay are not executed.
+    - AdaMuon: its rank crosses over near n ~ 1e3 (flat below, capped at ~424 lifted modes above, `SIGN_FULL_RANK`):
+      the engine emits the flat rule at every width. Derive a rule across the crossover, and the shared-input action
+      (`SIGN_SHARED_INPUT`; relu MLPs deviate at step 4).
+    - AdEMAMix's mixed memory (fixed fast EMA, slow EMA on the horizon) is not a memory class; MARS's exact form and
+      global clip are not per-tensor steps.
+    - The capture ledger is certified for Nesterov filters only; `sum_k k |h_k|` for general filters needs a Lean proof.
+    - Lean: no claims were added (the toolchain could not be installed in the task's container). Candidates: the
+      trust-ratio norm identity, the rank-one exactness of the factored second moment, the AdEMAMix per-step bound,
+      and the MARS-approx kernel identity.
 
 ## P1 — the lr-free recipe
 

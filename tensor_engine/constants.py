@@ -89,11 +89,18 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     return math.sqrt(gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, breaks=breaks))
 
 
+def _correlation(rho: float, operation: str) -> float:
+    """``rho`` in [-1, 1]: a correlation mixed from others (`step_constants.mix_uses`, a weighted mean) can round a few
+    ulps past +-1, which is clamped; anything further is an error."""
+    if abs(rho) > 1.0 + 8 * np.finfo(float).eps:
+        raise ValueError(f"{operation} rho must be in [-1, 1], got {rho}")
+    return min(1.0, max(-1.0, rho))
+
+
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
     """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs
     (RMS input_rms) have correlation rho. Computed by feature-scale quadrature."""
-    if not -1.0 <= rho <= 1.0:
-        raise ValueError(f"act_corr rho must be in [-1, 1], got {rho}")
+    rho = _correlation(rho, "act_corr")
     r = abs(input_rms)
     f = ACTIVATIONS[fn]
     if r == 0:
@@ -190,8 +197,7 @@ def _scaled_corr(operation: str, fn, f, r: float, rho: float, conditional: float
 
 def _act_corr_derivative(fn: str, input_rms: float, rho: float) -> float:
     """Correlation of an activation's central-difference derivative."""
-    if not -1.0 <= rho <= 1.0:
-        raise ValueError(f"act_corr_map rho must be in [-1, 1], got {rho}")
+    rho = _correlation(rho, "act_corr_map")
     f = ACTIVATIONS[fn]
     r = abs(input_rms)
     h = 1e-5

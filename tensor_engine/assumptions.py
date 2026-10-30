@@ -31,7 +31,7 @@ class Structure(Choice):
     (`rules.update_gains`). It belongs to the optimizer (`calculus`, `solve.derive_for`)."""
     ALIGNED = "aligned"           # (close to) rank one, built from past inputs: acts coherently (LLN); muP
     FLAT = "flat"                 # flat spectrum over min(fan_in, fan_out) directions (Muon, MuonH)
-    SIGN = "sign"                 # entrywise sign of a sum over positions (Adam, sign descent): diluted by them
+    SIGN = "sign"                 # a normalised sum over positions (Adam, Lion, Adafactor, Adam-mini): diluted by them
     INDEPENDENT = "independent"   # like a random matrix (CLT)
 
 
@@ -207,14 +207,6 @@ ADAM_EPS_ABOVE_NOISE = Stated(
     "adam_eps_above_noise",
     "For structurally absent initial gradients, the limit assumes Adam damping suppresses finite-width numerical noise. "
     "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
-)
-
-ADAFACTOR_ENTRYWISE = Stated(
-    "adafactor_entrywise",
-    "Adafactor's exponents are Adam's: its factored moment R C / 1^T R is taken within constant factors of the entrywise "
-    "one (exact for a rank-one mean of g^2, not in general), the update clipping as inactive (RMS(U) = Theta(1)), beta2 "
-    "as constant (the paper's 1 - beta2_t = t^-0.8 is not modelled), and the lr as absolute (the RMS(X)-relative step "
-    "and its rho_t schedule are not modelled; `docs/papers/adafactor.md` 9b).",
 )
 
 BUILT_DERIVATIVE_ORDER = Stated(

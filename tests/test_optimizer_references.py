@@ -1,0 +1,135 @@
+"""The calculus optimizers' paper records (`tests/references.py`) against the engine's derivation: each field agrees, or
+its mismatch is a `KNOWN_DISAGREEMENTS` entry."""
+import pytest
+
+from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, NORMUON, Mono,
+                           TrainingScale, Undetermined, derive_for, parameterize)
+from tensor_engine.calculus import Chain
+from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.relative import Relative
+from tensor_engine.sde import schedule
+from tests import references as ref
+
+HIDDEN = ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")
+VECTORS = ("ln_attn", "ln_mlp", "q_norm", "k_norm", "ln_f")
+ROLES = {"input": "embed", "hidden": "W_q", "output": "unembed"}
+SCALE = TrainingScale(Mono.of(tokens=-1), Mono(), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                      mean_noise_ratio=1)
+QUANTITIES = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+
+
+def _rules(optimizer, graph=None, **kwargs):
+    return parameterize(derive_for(graph or deep_transformer(), optimizer, **kwargs), optimizer)
+
+
+def _one(values):
+    """The single value of a collection the record claims for every member."""
+    values = set(values)
+    assert len(values) == 1, f"members differ: {values}"
+    return values.pop()
+
+
+def _schedule(optimizer):
+    result = schedule(optimizer.transform, SCALE)
+    return {quantity: getattr(result, quantity) for quantity in QUANTITIES}
+
+
+def _batch(scale, fixed):
+    """The batch exponent with ``fixed`` ("tokens" or "steps", steps ~ D / B) held constant."""
+    if isinstance(scale, Undetermined):
+        return scale
+    return Mono.of(batch=scale.get("batch") + (scale.get("tokens") if fixed == "steps" else 0))
+
+
+def _same(difference):
+    """A zero exponent difference is the category "same" (the value set equal to its reference's)."""
+    return "same" if difference == Mono() else difference
+
+
+def _key(field):
+    return field if isinstance(field, tuple) else (field,)
+
+
+def _compare(name, engine):
+    """Every field of the record the engine has a coefficient for (`NOT_ENGINE_COEFFICIENTS` lists the others)."""
+    record = ref.PAPER_CLAIM_RECORDS[name]
+    absent = {key[1:] for key in ref.NOT_ENGINE_COEFFICIENTS if key[0] == name}
+    assert absent <= {_key(field) for field in record}, f"{name}: stale non-coefficients"
+    assert engine.keys() == {field for field in record if _key(field) not in absent}
+    known = {key[1:] for key in ref.KNOWN_DISAGREEMENTS if key[0] == name}
+    for field, claim in engine.items():
+        assert (engine[field] != record[field]) == (_key(field) in known), \
+            f"{name}/{field}: engine {engine[field]}, paper {record[field]}"
+    assert known <= {_key(field) for field in engine}, f"{name}: stale entries"
+
+
+def test_adam_mini_derives_adamw_exponents():
+    """Same hyperparameters as AdamW: every parameter's lr and eps and every schedule exponent are AdamW's."""
+    mini, adam = _rules(ADAM_MINI), _rules(ADAM)
+    mini_schedule, adam_schedule = _schedule(ADAM_MINI), _schedule(ADAM)
+    _compare("ADAM_MINI_OVER_ADAMW", {
+        "lr": _same(_one(mini[name].lr - adam[name].lr for name in adam)),
+        "eps": _same(_one(mini[name].eps - adam[name].eps for name in adam)),
+        **{beta: _same(mini_schedule[beta] - adam_schedule[beta]) for beta in ("one_minus_beta1", "one_minus_beta2")},
+    })
+    assert mini_schedule == adam_schedule
+
+
+def test_adamuon_hidden_lr_is_wider_than_adamw():
+    adamuon, adam = _rules(ADAMUON), _rules(ADAM)
+    _compare("ADAMUON_LR", {
+        "hidden_over_adamw_hidden": _same(_one(adamuon[name].lr - adam[name].lr for name in HIDDEN)),
+        "hidden_over_adam_vectors": _same(_one(adamuon[name].lr - adam[vector].lr
+                                               for name in HIDDEN for vector in VECTORS)),
+    })
+    assert _one(adamuon[name].lr for name in HIDDEN) == Mono.of(width="-1/2")
+
+
+def test_normuon_depth_mup_lr():
+    """At Depth-muP's L^-1/2 branches the engine's hidden lr has the paper's L^-1/2; its width part is Adam's n^-1."""
+    graph = deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True)
+    rules = _rules(NORMUON, graph, init_independent_of=("depth",))
+    lr = _one(rules[name].lr for name in HIDDEN)
+    _compare("NORMUON_LR", {"hidden_depth": Mono.of(depth=lr.get("depth")),
+                            "hidden_width": Mono.of(width=lr.get("width"))})
+
+
+def test_lamb_and_lars_batch_rules():
+    """Fixed epochs: their betas are fixed (fixed memory); LAMB's square-root lr is undetermined in the engine."""
+    lamb, lars = _schedule(LAMB), _schedule(LARS)
+    assert isinstance(lamb["lr"], Undetermined) and "underived" in lamb["lr"].reason
+    _compare("LAMB_BATCH", {quantity: _batch(lamb[quantity], "tokens") for quantity in ref.LAMB_BATCH})
+    _compare("LARS_BATCH", {"one_minus_beta1": _batch(lars["one_minus_beta1"], "tokens")})
+
+
+def test_ademamix_slow_clock():
+    """1 - beta3 = (1 - beta1) / memory in the executed mixture, so it scales as 1 - beta1 (~ B / D)."""
+    mix = ADEMAMIX.transform
+    slow = [1 - mix.mixture(mix.warmup, 1 - fast)[1] for fast in (0.1, 0.01)]
+    assert slow[0] / slow[1] == pytest.approx(10)
+    _compare("ADEMAMIX_CLOCKS", {"one_minus_beta3": _schedule(ADEMAMIX)["one_minus_beta1"]})
+
+
+def test_mars_batch_study_at_fixed_steps():
+    engine = _schedule(MARS)
+    _compare("MARS_FIXED_STEPS", {quantity: _same(_batch(engine[quantity], "steps"))
+                                  for quantity in ref.MARS_FIXED_STEPS
+                                  if ("MARS_FIXED_STEPS", quantity) not in ref.NOT_ENGINE_COEFFICIENTS})
+
+
+def test_adafactor_box_departures():
+    """The box's momentum-free step and its t^-0.8 decay against the shipped Adafactor's slow-clock schedule."""
+    engine = _schedule(ADAFACTOR)
+    _compare("ADAFACTOR_BOX", {"one_minus_beta1": engine["one_minus_beta1"],
+                               "one_minus_beta2_last_step": engine["one_minus_beta2"]})
+
+
+def test_adafactor_box_constants():
+    """eps1 is the shipped Adafactor's eps; rho is the lr of Algorithm 4's relative step (`Relative`, unnormalised)."""
+    adafactor = _rules(ADAFACTOR)
+    relative = _rules(Chain(Relative(ADAFACTOR.transform, normalised=False), "adafactor_relative"))
+    _compare("ADAFACTOR_HP", {
+        (role, quantity): value
+        for role, name in ROLES.items()
+        for quantity, value in (("eps1", adafactor[name].eps), ("relative_step", relative[name].lr))
+    })

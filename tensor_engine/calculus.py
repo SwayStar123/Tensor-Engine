@@ -9,18 +9,20 @@ matrix-preconditioned optimizers"), each primitive says
 Exponents throughout; ||G||_F = g + (fan_in + fan_out)/2, and Shampoo's eigenvalue lambda = ||G||_F^2.
 Momentum and EMAs change no exponents.
 
-A transform owns everything about its optimizer, so supporting an optimizer is one `Transform` subclass:
-its exponents (above), ``assumes`` (the `Stated` assumptions its rules rest on, reported with every derivation
-that uses it, `solve.derive_for`), ``vectors`` (the transform its vector parameters, biases and gains, run), ``name``
-(display only), and its execution: ``executable``, ``entrywise`` (each entry's update depends on its own gradient
-history only, so a torch optimizer's param groups run it: `parameterize.Rule.plain_step`, codegen), ``variants()``
-(its executed instances: the by-name lookup, `transform_named`, the behaviour dump and the conformance tests read
-them), ``execute`` (the lazily imported torch implementation of the update direction), its execution settings as fields (Muon's momentum, Shampoo's / SOAP's statistics EMA and refresh
-interval), ``momentum_filter`` and
-``correlation_map`` (the two pieces of its derived pure-noise walk, `walk.py`), ``null_from_start`` / ``early_steps``
-(whether, and how, the confinement null follows its steps from step 0: a preconditioner that is not stationary in the
-first steps states its early correlations, `adam_noise`) and ``limit_rule`` (its update in the Tensor Programs limit,
-`tp.limits`, where one exists).
+A transform owns everything about its optimizer, so supporting an optimizer is one `Transform` subclass (or a
+`Wrapper` of another: every declaration is its inner's unless it overrides it): its exponents (above), ``assumes``
+(the `Stated` assumptions its rules rest on, reported with every derivation that uses it, `solve.derive_for`),
+``vectors`` (the transform its vector parameters, biases and gains, run), ``resolved`` (its settings read off a
+parameter's geometry), ``weight_relative`` (its step is a multiple of the weight's RMS: ``entry`` is per unit of it,
+`Chain.lr`), ``name`` (display only), and its execution: ``executable``, ``entrywise`` (each entry's update depends
+on its own gradient history only), ``plain_step`` (a stock torch optimizer given the group's lr / eps / betas / decay
+reproduces the step: `parameterize.Rule.plain_step`, codegen), ``variants()`` (its executed instances: the by-name
+lookup, `transform_named`, the behaviour dump and the conformance tests read them), ``execute`` (the lazily imported
+torch implementation of the update direction), its execution settings as fields (Muon's momentum, Shampoo's / SOAP's
+statistics EMA and refresh interval), ``momentum_filter`` and ``correlation_map`` (the two pieces of its derived
+pure-noise walk, `walk.py`), ``null_from_start`` / ``early_steps`` (whether, and how, the confinement null follows its
+steps from step 0: a preconditioner that is not stationary in the first steps states its early correlations,
+`adam_noise`) and ``limit_rule`` (its update in the Tensor Programs limit, `tp.limits`, where one exists).
 
 `Chain` turns a transform into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains. An
 `Assignment` (data) gives parameters a chain and, optionally, a `Manifold` (a fixed-radius sphere) by predicates on
@@ -36,8 +38,8 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-from .assumptions import (ADAFACTOR_ENTRYWISE, ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE,
-                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, Stated, Structure)
+from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
+                          Stated, Structure)
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
@@ -45,6 +47,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
+from .linear_filter import Filter
 from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 
@@ -132,6 +135,8 @@ class Optimizer:
         # a damped direction reaches its derived size only where the gradient is above its damping, normalised or not
         if self.transform_for(param, geometry).needs_attained_step:
             assumptions += (ATTAINED_STEP_MAGNITUDE,)
+        if self.noise_powers(param, geometry)[0]:       # the gradient peak sizes the step (`lr`)
+            assumptions += (SGD_PEAK,)
         if self.normalises_after_filter(param, geometry):
             assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
         return tuple(dict.fromkeys(assumptions))
@@ -152,6 +157,9 @@ class Optimizer:
         radius principle's content; a zero-init weight has no init radius and falls back to "update". Experiments
         validate these predictions; they do not select a constant for this theory-only engine.
         """
+        from .sde import Undetermined
+        if isinstance(lr, Undetermined):       # (a weight-relative step without a weight scale, `Chain.lr`)
+            return lr
         radius = DecayRadius(radius).value
         # the radius is the step's own scale (ratio 1) unless the init reading has an init to hold
         ratio = r.mu - r.sigma if radius == "init" and r.sigma is not None else ONE
@@ -192,12 +200,6 @@ def _composed_memory_class(owner: str, *parts) -> MemoryClass:
 
 
 # ----- transforms ------------------------------------------------------------------------------------------
-
-def _ema_filter(betas) -> tuple[float, float, float]:
-    """An EMA first moment: h_0 = h_k / beta1^k = 1 - beta1."""
-    b1 = betas[0]
-    return 1 - b1, 1 - b1, b1
-
 
 def _bias_correction(state: dict, moment: str, beta: float) -> float:
     """Return 1 minus the product of this moment's betas through the current step."""
@@ -271,15 +273,20 @@ class Transform:
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
-    entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
+    early_steps_model = False  # ``null_from_start`` rests on `early_steps`' model of its first steps on white gradients
+    rms_by_shape = False    # a full-rank step's RMS is fixed by its shape (`full_rank_rms`)
+    entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
+    # a stock torch optimizer given the param group's lr, eps, betas and weight decay reproduces the step (SGD, Adam,
+    # Lion: `Rule.plain_step`, codegen); not one with settings or state of its own (AdEMAMix, MARS, Muon, ...)
+    plain_step = False
     normalises_after_filter = False  # the direction is normalised after its momentum filter
+    weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
     # Exponents (first moment, root second moment) of the transform output scale.
     output_homogeneity = (1, 0)
     # Exponents of those moments in the quantity receiving damping (None: undamped).
     damping_homogeneity = None
-
     # Declared gradient degree used by the stated centred fixed-memory response law; None means undeclared.
     stationary_response_degree = None
 
@@ -336,9 +343,10 @@ class Transform:
         matrix it executes on (`torch_bridge`; ``transposed``: stored (in, out)): its out dims (in dims)."""
         return len(param.in_dims if transposed else param.out_dims)
 
-    def execute(self, g, state: dict, t: int, betas, eps: float):
+    def execute(self, g, state: dict, t: int, betas, eps: float, *, weight=None):
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
-        ``state`` (`torch_precond`). ``betas``, ``eps``: the param group's."""
+        ``state`` (`torch_precond`). ``betas``, ``eps``: the param group's; ``weight``: the stored (rows, cols)
+        matrix the step updates (read by a weight-relative step, `relative.Relative`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
     def limit_rule(self):
@@ -362,9 +370,8 @@ class Transform:
         the claims of area StepConstants. A transform without a rule says so."""
         raise NotImplementedError(f"first-step coefficients of transform {self}")
 
-    def momentum_filter(self, betas) -> tuple[float, float, float]:
-        """(a, c, r): the executed step's filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1)
-        (`walk.py`)."""
+    def momentum_filter(self, betas) -> Filter:
+        """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`, `walk.py`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
     def correlation_map(self, rows: int, cols: int) -> Callable:
@@ -400,6 +407,76 @@ class Transform:
             raise NotImplementedError(f"no torch execution for transform {self}")
 
 
+def _inner(name: str) -> property:
+    """A wrapper's declaration read from its inner transform."""
+    return property(lambda self: getattr(self.inner, name))
+
+
+def _inner_hook(name: str) -> Callable:
+    """A wrapper's hook answered by its inner transform."""
+    return lambda self, *args, **kwargs: getattr(self.inner, name)(*args, **kwargs)
+
+
+@dataclass(frozen=True)
+class Wrapper(Transform):
+    """A transform over ``inner``: every declaration and hook is the inner's unless a subclass overrides it, its
+    per-parameter forms (`vectors`, `transposed`, `resolved`, `full_rank`) wrap the inner's, and its assumptions add
+    ``own_assumptions``. The step is the wrapper's own: ``execute``, ``first_step``, ``limit_rule`` and ``plain_step``
+    keep `Transform`'s defaults, and `_inner_step` runs the inner on the "inner" part of the state."""
+    inner: Transform
+    own_assumptions = ()
+
+    executable = _inner("executable")
+    entrywise = _inner("entrywise")
+    null_from_start = _inner("null_from_start")
+    early_steps_model = _inner("early_steps_model")
+    rms_by_shape = _inner("rms_by_shape")
+    normalises_after_filter = _inner("normalises_after_filter")
+    weight_relative = _inner("weight_relative")
+    second_moment_normalised = _inner("second_moment_normalised")
+    memory_class = _inner("memory_class")
+    output_homogeneity = _inner("output_homogeneity")
+    damping_homogeneity = _inner("damping_homogeneity")
+    stationary_response_degree = _inner("stationary_response_degree")
+    structure = _inner("structure")
+    cap = _inner("cap")
+    spectral = _inner("spectral")
+
+    entry = _inner_hook("entry")
+    eps = _inner_hook("eps")
+    below_damping_degree = _inner_hook("below_damping_degree")
+    stored_rows = _inner_hook("stored_rows")
+    action_ratio = _inner_hook("action_ratio")
+    momentum_filter = _inner_hook("momentum_filter")
+    correlation_map = _inner_hook("correlation_map")
+    early_steps = _inner_hook("early_steps")
+    null_map_sampler = _inner_hook("null_map_sampler")
+    full_rank_rms = _inner_hook("full_rank_rms")
+
+    @property
+    def assumes(self):
+        return self.assumptions_for(None)
+
+    def assumptions_for(self, first_update):
+        return tuple(dict.fromkeys(self.inner.assumptions_for(first_update) + tuple(self.own_assumptions)))
+
+    def vectors(self):
+        return dataclasses.replace(self, inner=self.inner.vectors())
+
+    def transposed(self):
+        return dataclasses.replace(self, inner=self.inner.transposed())
+
+    def resolved(self, geometry):
+        return dataclasses.replace(self, inner=self.inner.resolved(geometry))
+
+    def full_rank(self):
+        return dataclasses.replace(self, inner=self.inner.full_rank())
+
+    def _inner_step(self, g, state, t, betas, eps, weight):
+        self._executed()
+        return self.inner.execute(g, state.setdefault("inner", {}), t, betas, eps, weight=weight)
+
+
 SGD_PEAK = Stated(
     "sgd sized by its largest gradient",
     "an update linear in the gradient is sized by the largest gradient of the run (`ParamResult.grad_peak`), so no step "
@@ -413,9 +490,9 @@ SGD_PEAK = Stated(
 class Identity(Transform):
     """SGD: Q(G) = G (heavy-ball momentum when executed). Vectors run SGD too."""
     executable = True
-    assumes = (SGD_PEAK,)
     entrywise = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
+    plain_step = True
     memory_class: MemoryClass = MemoryClass.SLOW
     stationary_response_degree = 1
 
@@ -445,13 +522,8 @@ class Identity(Transform):
     def vectors(self):
         return self
 
-    def execute(self, g, state, t, betas, eps):
-        import torch
-
-        if "m" not in state:
-            state["m"] = torch.zeros_like(g)
-        state["m"].mul_(betas[0]).add_(g)
-        return state["m"].clone()
+    def execute(self, g, state, t, betas, eps, *, weight=None):
+        return Momentum.HEAVY_BALL.step(g, state, betas[0]).clone()
 
     def limit_rule(self):
         from .tp.limits import LINEAR
@@ -474,25 +546,137 @@ class Identity(Transform):
         return 1.0 + rho ** 2 + n * (rho ** 2 + 1.0 / k)
 
     def momentum_filter(self, betas):
-        return 1.0, 1.0, betas[0]                          # heavy ball: m <- beta1 m + g
+        return Momentum.HEAVY_BALL.filter(betas[0])
 
     def correlation_map(self, rows, cols):
         return _linear_map(rows, cols)
 
 
+FACTORED_SECOND_MOMENT = Stated(
+    "factored second moment tracks g^2",
+    "Adafactor's V = R C^T / sum R is G o G for a rank-one gradient (the step: Adam's sign outer product); for "
+    "several uses the diagonal rescaling D_r G D_c (rank kept, unlike Adam). Heuristic: O(1) entries unless a row or "
+    "column holds a vanishing share of g^2; the uses dilute its action as a sign step's (n / sqrt(P) + sqrt(n), P "
+    "independent uses).")
+BLOCK_SECOND_MOMENT = Stated(
+    "second-moment blocks are dense",
+    "Adam-mini's step m / sqrt(mean over the block of g^2) has O(1) entries when the gradient is dense on each block. "
+    "The derived partition makes a rank-one gradient's blocks dense: rows (sign(delta_i) x_j / RMS(x): aligned with "
+    "the input), columns where a use reads its input by lookup, whose rows are sparse (delta_i / RMS(delta) on the "
+    "read column). The paper's per-head blocks of query and key are not derived: they need the score's contraction "
+    "axis, which the parameter's geometry does not carry; for comparable signals within a head they change constants "
+    "only.")
+
+
+class SecondMoment(Choice):
+    """The geometry of a second-moment estimator V (`Elementwise.moment`, `update_norms.PostSecondMoment.block`)."""
+    ENTRY = "entry"            # one per entry (Adam)
+    FACTORED = "factored"      # V = R C^T / sum R from the EMAs of g^2's row and column sums (Adafactor)
+    ROWS = "rows"              # one per row of the (fan_out, fan_in) view, the EMA of its mean g^2 (Adam-mini)
+    COLUMNS = "columns"        # one per column (Adam-mini on a lookup: one per one-hot index)
+    BLOCK = "block"            # Adam-mini's partition, read off the parameter (`resolved`)
+
+    @property
+    def entrywise(self) -> bool:
+        return self is SecondMoment.ENTRY
+
+    @property
+    def executable(self) -> bool:
+        return self is not SecondMoment.BLOCK
+
+    @property
+    def published_power(self) -> int:
+        """Where its paper puts eps: on g^2 (2, Adafactor's eps1) or on sqrt(V) (1)."""
+        return 2 if self is SecondMoment.FACTORED else 1
+
+    @property
+    def family(self) -> str:
+        return {SecondMoment.ENTRY: "adam", SecondMoment.FACTORED: "adam_factored", SecondMoment.BLOCK: "adam_mini",
+                SecondMoment.ROWS: "adam_mini_rows", SecondMoment.COLUMNS: "adam_mini_columns"}[self]
+
+    @property
+    def assumption(self) -> Stated | None:
+        """Why its step's entries are O(1) and sign-like (per entry: `ADAM_STEP_BOUND` itself)."""
+        if self is SecondMoment.ENTRY:
+            return None
+        return FACTORED_SECOND_MOMENT if self is SecondMoment.FACTORED else BLOCK_SECOND_MOMENT
+
+    def resolved(self, geometry: ParamGeometry) -> SecondMoment:
+        """Adam-mini's blocks: one per output coordinate (a row: every entry of it shares the backward signal), or one
+        per input coordinate (a column) when a use reads the input by lookup, whose rows are sparse."""
+        if self is not SecondMoment.BLOCK:
+            return self
+        lookup = not geometry.vector and geometry.input_norm == "ℓ1"
+        return SecondMoment.COLUMNS if lookup else SecondMoment.ROWS
+
+    def transposed(self) -> SecondMoment:
+        """The same blocks of the matrix stored transposed."""
+        return {SecondMoment.ROWS: SecondMoment.COLUMNS, SecondMoment.COLUMNS: SecondMoment.ROWS}.get(self, self)
+
+    def block_mean(self, square):
+        """The (rows, cols) torch ``square`` averaged over each block (entry, row or column), broadcastable to it."""
+        if self is SecondMoment.ENTRY:
+            return square
+        if self in (SecondMoment.ROWS, SecondMoment.COLUMNS):
+            return square.mean(1 if self is SecondMoment.ROWS else 0, keepdim=True)
+        raise ValueError(f"second moment {self.value}: not a partition into blocks")
+
+    def new_state(self, g, state: dict) -> None:
+        """Its zero-initialised statistics for a (rows, cols) torch gradient g."""
+        import torch
+
+        if self is SecondMoment.FACTORED:
+            state["r"], state["c"] = g.new_zeros(g.shape[0]), g.new_zeros(g.shape[1])
+        else:
+            state["v"] = torch.zeros_like(self.block_mean(g))
+
+    def update(self, g, state: dict, b2: float, eps: float | None):
+        """Update the statistics with g (``eps``: added to g^2 first, else None); return the uncorrected V, broadcastable
+        to g."""
+        import torch
+
+        if self is SecondMoment.ENTRY:
+            state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
+            return state["v"] if eps is None else state["v"].add_(eps * (1 - b2))
+        square = g * g if eps is None else g * g + eps
+        if self is SecondMoment.FACTORED:
+            state["r"].mul_(b2).add_(square.sum(1), alpha=1 - b2)
+            state["c"].mul_(b2).add_(square.sum(0), alpha=1 - b2)
+            total = state["r"].sum().clamp_min(torch.finfo(g.dtype).tiny)       # an all-zero gradient: V = 0
+            return torch.outer(state["r"], state["c"]) / total
+        return state["v"].mul_(b2).add_(self.block_mean(square), alpha=1 - b2)
+
+    def sign_first_step(self, law) -> bool:
+        """Whether its first step is the sign of the gradient (at eps = 0): per entry, factored on a rank-one gradient
+        (one use, or a vector: its statistics are the unfactored ones), or a vector's column blocks."""
+        if self is SecondMoment.ENTRY:
+            return True
+        if self is SecondMoment.COLUMNS:
+            return not law.matrix
+        return self is SecondMoment.FACTORED and (law.uses == 1 or not law.matrix)
+
+    def whole_vector(self, law) -> bool:
+        """A vector's row block is the whole vector: the first step is g / RMS(g) (at eps = 0)."""
+        return self is SecondMoment.ROWS and not law.matrix
+
+
 @dataclass(frozen=True)
 class Elementwise(Transform):
-    """Adam / sign descent / Lion / Adafactor: every entry normalised by its own scale, so entries are
-    O(1). ``power``: the power of g its damping is added to (Adam: sqrt(v) + eps, power 1;
-    Adafactor: v + eps1, power 2); ``damped=False`` for sign descent and Lion (executed as Lion).
-    Vectors run the same transform (Adafactor's unfactored second moment for vectors keeps its damping
-    on v). Adafactor (power 2) is not executed."""
+    """The Adam family: Q(G) = m_hat / (sqrt(V_hat) + eps), every entry normalised by a running second moment, so
+    entries are O(1). ``moment`` (`SecondMoment`, which holds each estimator's rule): V per entry (Adam), factored
+    (Adafactor, Shazeer & Stern 2018, Alg. 4) or per block (Adam-mini, Zhang et al. 2025; "block" is read off the
+    parameter, `resolved`, before it executes). ``power``: where eps sits (1: sqrt(V) + eps; 2: Adafactor's eps1 on g^2). ``damped=False``: sign descent
+    and Lion (executed as Lion). Vectors run the same transform as a (1, n) row.
+
+    Every estimator keeps Adam's exponents: degree 0 (`ADAM_STEP_BOUND`'s scaling reading), eps tracking g^power, a
+    sign-like step whose coherent part the uses dilute (`FACTORED_SECOND_MOMENT`, `BLOCK_SECOND_MOMENT` state why for
+    the factored and block estimators). Only the per-entry estimator is entrywise, and only Adam and Lion are plain
+    torch steps (eps on g^2 is not torch's)."""
     power: int = 1
     damped: bool = True
     memory_class: MemoryClass | None = None
+    moment: SecondMoment = SecondMoment.ENTRY
     structure = Structure.SIGN
-    entrywise = True            # Adafactor too, by its stated entrywise reading (ADAFACTOR_ENTRYWISE)
-    null_from_start = True      # Lion's sign is stateless given the filter; Adam's early second moment is modelled
 
     def __post_init__(self):
         memory = MemoryClass.SLOW if self.memory_class is None and self.damped else self.memory_class
@@ -501,10 +685,30 @@ class Elementwise(Transform):
         except ValueError:
             raise ValueError(f"transform {self.name}: unknown memory class {memory!r}") from None
         object.__setattr__(self, "memory_class", memory)
-        if self.power != 1 and not self.damped:
-            raise ValueError(f"transform {self.name}: a power-{self.power} damping needs damped=True")
         if not self.damped and memory is MemoryClass.HYBRID:
             raise ValueError(f"transform {self.name} cannot use hybrid memory; it has no running second moment")
+        try:
+            object.__setattr__(self, "moment", SecondMoment(self.moment))
+        except ValueError:
+            raise ValueError(f"Elementwise moment {self.moment!r}: one of {[m.value for m in SecondMoment]}") from None
+        if self.power not in (1, 2):
+            raise ValueError(f"Elementwise power {self.power}: eps is added to sqrt(V) (1) or to g^2 (2)")
+        if not self.damped and (not self.moment.entrywise or self.power != 1):
+            raise ValueError("an undamped (sign) step has no second moment to shape and no damping to place")
+
+    @property
+    def entrywise(self):
+        return self.moment.entrywise
+
+    @property
+    def null_from_start(self):
+        # Lion's sign is stateless given the filter; Adam's early second moment is modelled (`adam_noise`), the
+        # factored and block ones are not
+        return self.moment.entrywise
+
+    @property
+    def early_steps_model(self):
+        return self.damped and self.moment.entrywise
 
     @property
     def output_homogeneity(self):
@@ -527,39 +731,63 @@ class Elementwise(Transform):
         return not self.damped
 
     @property
-    def _reading(self):         # what holds at every step, including the first
-        return (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) + ((ADAFACTOR_ENTRYWISE,) if self.power != 1 else ())
-
-    @property
     def assumes(self):
-        return self._reading + ((ADAM_EPS_ABOVE_NOISE,) if self.damped and self.power == 1 else ())
+        assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+        if self.damped and self.power == 1:
+            assumptions += (ADAM_EPS_ABOVE_NOISE,)
+        if self.moment.assumption is not None:
+            assumptions += (self.moment.assumption,)
+        return assumptions
 
     def assumptions_for(self, first_update: int | None) -> tuple:
-        return self._reading if first_update == 1 else self.assumes
+        if first_update == 1:
+            return tuple(a for a in self.assumes if a is not ADAM_EPS_ABOVE_NOISE)
+        return self.assumes
 
     @property
     def name(self):
-        if self.power != 1:
-            return "adafactor"
-        return "adam" if self.damped else "lion"
+        """By estimator, with the damping's place when it is not the published one (Adafactor: g^2; else sqrt(V))."""
+        if not self.damped:
+            return "lion"
+        return self.moment.family + ("" if self.power == self.moment.published_power else f"_power{self.power}")
 
     @property
     def executable(self):
-        return self.power == 1
+        return self.moment.executable
+
+    @property
+    def plain_step(self):
+        return self.entrywise and self.power == 1     # torch's Adam (eps on sqrt(v)) or Lion
 
     @classmethod
     def variants(cls):
-        return cls(), cls(damped=False)
+        # Adafactor's estimator unclipped (`update_norms.ADAFACTOR` adds the clip)
+        return (cls(), cls(damped=False), cls(power=2, moment="factored"), cls(moment="rows"), cls(moment="columns"))
+
+    def resolved(self, geometry: ParamGeometry) -> Transform:
+        moment = self.moment.resolved(geometry)
+        return self if moment is self.moment else dataclasses.replace(self, moment=moment)
+
+    def transposed(self):
+        self._resolved()
+        return dataclasses.replace(self, moment=self.moment.transposed())
+
+    def _resolved(self) -> None:
+        if not self.moment.executable:
+            raise ValueError(f"transform {self.name}: its blocks are read off a parameter; resolve it first (`resolved`)")
 
     def entry(self, g, fi, fo):
+        # degree-0 homogeneous whatever the estimator (the claim's scaling reading; its O(1) bound is per entry, the
+        # factored and block steps' O(1) is `FACTORED_SECOND_MOMENT` / `BLOCK_SECOND_MOMENT`)
         (out,) = (ADAM_STEP_BOUND if self.damped else SIGN_STEP).exponent(grad=g)
         return out
 
     def eps(self, g, fi, fo):
         if not self.damped:
             return None
-        (root,) = ADAM_DAMPING.exponent(grad=g)       # the exponent of sqrt(v); Adafactor's v is its power
-        return root if self.power == 1 else root * self.power
+        # the exponent of sqrt(V) (for a block: of the root mean square over it, a degree-1 sequence); eps1 tracks g^2
+        (root,) = ADAM_DAMPING.exponent(grad=g)
+        return root * self.power
 
     def below_damping_degree(self):
         return 1 if self.damped else None
@@ -567,64 +795,92 @@ class Elementwise(Transform):
     def vectors(self):
         return self
 
-    def execute(self, g, state, t, betas, eps):
-        self._executed()
+    def _new_state(self, g, state: dict) -> None:
         import torch
 
+        state["m"] = torch.zeros_like(g)
+        self.moment.new_state(g, state)
+
+    def moments(self, g, state: dict, betas, eps: float):
+        """Adam's step on g as (m_hat, its divisor sqrt(V_hat) + eps, or sqrt(V_hat) with eps on g^2), updating
+        ``state``: what `execute` divides, read by transforms that add to the numerator (`AdEMAMix`)."""
+        self._resolved()
+        if not self.damped:
+            raise ValueError(f"transform {self.name}: an undamped step has no second moment")
         b1, b2 = betas
         if "m" not in state:
-            state["m"] = torch.zeros_like(g)
-            state["v"] = torch.zeros_like(g)
-        if not self.damped:
-            update = torch.sign(state["m"] * b1 + g * (1 - b1))
-            state["m"].mul_(b2).add_(g, alpha=1 - b2)
-            _bias_correction(state, "m", b2)
-            return update
+            self._new_state(g, state)
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
-        state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
+        v = self.moment.update(g, state, b2, eps if self.power == 2 else None)
         m_correction = _bias_correction(state, "m", b1)
         v_correction = _bias_correction(state, "v", b2)
-        return (state["m"] / m_correction) / ((state["v"] / v_correction).sqrt() + eps)
+        root = (v / v_correction).sqrt()
+        return state["m"] / m_correction, root + eps if self.power == 1 else root
+
+    def execute(self, g, state, t, betas, eps, *, weight=None):
+        import torch
+
+        if self.damped:
+            numerator, divisor = self.moments(g, state, betas, eps)
+            return numerator / divisor
+        self._resolved()
+        b1, b2 = betas
+        if "m" not in state:
+            self._new_state(g, state)
+        update = torch.sign(state["m"] * b1 + g * (1 - b1))
+        state["m"].mul_(b2).add_(g, alpha=1 - b2)
+        _bias_correction(state, "m", b2)
+        return update
 
     def limit_rule(self):
-        if not (self.damped and self.power == 1):
+        if not (self.damped and self.plain_step):
             raise NotImplementedError(f"limit of transform {self}: only Adam's entrywise update is in the limit")
         from .tp.limits import ADAM_ENTRYWISE
         return ADAM_ENTRYWISE
 
     def first_step(self, law):
-        """Adam's first step (m_hat / (sqrt(v_hat) + eps)) is the sign of the gradient at eps = 0 and Lion's always: the gain
-        is ||G||_1 and the step has one unit entry per nonzero gradient entry (claims.STEP_FIRST_ORDER_GAIN); the
-        gain's expectation is claims.STEP_GAIN_GAUSSIAN's. A damping that is not small against the gradient only
-        lowers it (`positions_step_bound`). In the epsilon-dominant linearisation, `positions_linear_step` gives the
-        same relative 1/P_eff coherent term, while the total second moment also carries w/eps^2. The engine makes that
-        factor exponent zero only because `eps` tracks the gradient scale (`Elementwise.eps`)."""
-        if self.power != 1:
-            raise NotImplementedError(f"first-step coefficients of transform {self}")
+        """The sign step's first step (`SecondMoment.sign_first_step`; Lion's always): the gain is ||G||_1 and the step
+        has one unit entry per nonzero gradient entry (claims.STEP_FIRST_ORDER_GAIN); the gain's expectation is
+        claims.STEP_GAIN_GAUSSIAN's. A
+        damping that is not small against the gradient only lowers it (`positions_step_bound`). In the epsilon-dominant
+        linearisation, `positions_linear_step` gives the same relative 1/P_eff coherent term, while the total second
+        moment also carries w/eps^2. The engine makes that factor exponent zero only because `eps` tracks the gradient
+        scale (`Elementwise.eps`). A vector in one block steps by g / RMS(g): the gain is sqrt(numel) ||g||_F, read as
+        sqrt(numel E ||g||_F^2) (an upper bound by Jensen, exact as the entries' squares concentrate), the size
+        sqrt(numel). Block steps on matrices and factored steps on several uses have no closed form here."""
         from .step_constants import StepResponse
+        if self.moment.whole_vector(law):
+            return StepResponse(math.sqrt(law.numel * law.grad_f2()), math.sqrt(law.numel))
+        if not self.moment.sign_first_step(law):
+            raise NotImplementedError(f"first-step coefficients of transform {self} ({self.moment.value} second "
+                                      f"moment) on a gradient of {law.uses} uses")
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
 
     def action_ratio(self, law):
         """The sign step on K uses of equicorrelated Gaussian inputs: claim `positions_sign_action` gives E (Sum_j x_uj
         sign G_ij)^2 = n (n - 1) (2/pi) gamma^2 / w + n S with gamma^2 / w = S (rho^2 + (1 - rho^2) / K) on average over
         independent backward signals, so the isotropic value n S times 1 + (n - 1) (2/pi) (rho^2 + (1 - rho^2) / K) (a lookup: 1;
-        a damped Adam step only lowers it)."""
+        a damped Adam step only lowers it). The factored step is the sign step on one use; a vector in one block is a
+        scalar rescaling of g, SGD's ratio; otherwise the factored and block steps have no rule here."""
         if law.x is None:
             return 1.0
+        if self.moment.whole_vector(law):
+            return Identity().action_ratio(law)
+        if not self.moment.sign_first_step(law):
+            raise NotImplementedError(f"action ratio of transform {self} ({self.moment.value} second moment) on "
+                                      f"{law.uses} uses")
         n, k, rho = law.cols, law.uses, law.corr
         if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)
             return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action
         return 1.0 + (n - 1) * 2.0 / math.pi * (rho ** 2 + (1.0 - rho ** 2) / k)
 
     def momentum_filter(self, betas):
-        self._executed()
         if self.damped:
-            return _ema_filter(betas)
-        return 1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1]     # Lion's sign argument
+            return Filter.ema(betas[0])
+        return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
 
     def correlation_map(self, rows, cols):
-        self._executed()
-        if self.damped:
+        if self.damped:          # every estimator: a slowly varying positive rescaling of the filtered gradient
             return _linear_map(rows, cols)
         import numpy as np
         return lambda rho: 2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0))     # sign, exact
@@ -632,9 +888,9 @@ class Elementwise(Transform):
     def early_steps(self, betas):
         """Adam's second moment averages k + 1 squared gradients at step k, and step 0 is a sign: the steps' correlations
         from the executed bias-corrected EMAs, exactly for the first steps (`adam_noise`). Lion has no second
-        moment: its stationary map is exact from step 0."""
-        self._executed()
-        if not self.damped:
+        moment: its stationary map is exact from step 0. The factored and block estimators' early steps are not
+        modelled (`null_from_start` is False)."""
+        if not self.early_steps_model:
             return None
         from . import adam_noise
         betas = (float(betas[0]), float(betas[1]))
@@ -664,6 +920,35 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "above the arithmetic's unit roundoff: the rotated gradient's other coordinates are numerically zero, and Adam "
     "in the rotated basis turns any roundoff above eps into O(1) entries (findings 2026-10-02: float32 needs "
     "eps / ||G||_F >~ 1e-5).")
+
+class Momentum(Choice):
+    """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
+    EMA (M, c = 1 - mu) or a Nesterov EMA (mu M + (1 - mu) G, c = 1 - mu; `update_norms.Balanced`)."""
+    NESTEROV = "nesterov"
+    HEAVY_BALL = "heavy_ball"
+    EMA = "ema"
+    NESTEROV_EMA = "nesterov_ema"
+
+    def filter(self, mu: float) -> Filter:
+        """The step's linear filter on the gradient sequence."""
+        if self is Momentum.NESTEROV:
+            return Filter.geometric(1 + mu, mu, mu)
+        if self is Momentum.NESTEROV_EMA:
+            # h_0 = 1 - mu^2 (both G terms), h_k = mu (1 - mu) mu^k (mu M_{t-1})
+            return Filter.geometric(1 - mu * mu, mu * (1 - mu), mu)
+        return Filter.ema(mu) if self is Momentum.EMA else Filter.geometric(1.0, 1.0, mu)
+
+    def step(self, g, state: dict, mu: float):
+        """The filtered gradient the step transforms, updating ``state`` (the returned tensor may be its own)."""
+        import torch
+
+        if "m" not in state:
+            state["m"] = torch.zeros_like(g)
+        state["m"].mul_(mu).add_(g, alpha=1 - mu if self in (Momentum.EMA, Momentum.NESTEROV_EMA) else 1)
+        if self is Momentum.NESTEROV:
+            return g + mu * state["m"]
+        return state["m"] * mu + g * (1 - mu) if self is Momentum.NESTEROV_EMA else state["m"]
+
 
 _NS_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
 _NS_LINEAR_CROSSOVER = _NS_LINEAR_GAIN ** -1
@@ -698,13 +983,15 @@ class Orthogonal(Transform):
     full-rank one (entries 1/sqrt(n)), with the switch where R reaches min(fan_in, fan_out). `resolved(geometry)`
     makes it a Mono ("one" if R is fixed); until then (a bare transform with no parameter) it is uncapped, like
     "full". The lr is sqrt(fan_out / fan_in) in every regime (the stored update size moves with r). Its damping
-    normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum, then
-    Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
+    normalises G by ||G||_F + eps. Vectors run Adam. Executed as ``form`` momentum (`Momentum`, Nesterov by
+    default), then Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
     rank: str | Mono = "full"
-    momentum: float = 0.95      # executed Nesterov momentum
+    momentum: float = 0.95      # mu of the executed momentum
     memory_class: MemoryClass = MemoryClass.FIXED
+    form: Momentum = Momentum.NESTEROV
     executable = True
     null_from_start = True      # stateless given the momentum filter (no preconditioner statistics)
+    rms_by_shape = True
     normalises_after_filter = True
     output_homogeneity = (0, 0)
     damping_homogeneity = (1, 0)
@@ -716,6 +1003,10 @@ class Orthogonal(Transform):
             raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
         if self.memory_class is MemoryClass.HYBRID:
             raise ValueError(f"transform {self.name} cannot use hybrid memory; it has no running second moment")
+        try:
+            object.__setattr__(self, "form", Momentum(self.form))
+        except ValueError:
+            raise ValueError(f"transform {self.name}: unknown momentum form {self.form!r}") from None
         if isinstance(self.rank, Mono):
             if not ONE.le(self.rank):     # a rank is at least 1: no axis may shrink it
                 raise ValueError(f"Orthogonal rank {self.rank}: a rank cannot shrink along an axis (exponents >= 0)")
@@ -766,14 +1057,9 @@ class Orthogonal(Transform):
     def vectors(self):
         return Elementwise(memory_class=self.memory_class)
 
-    def execute(self, g, state, t, betas, eps):
-        import torch
-
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         from .newton_schulz import orthogonalise
-        if "m" not in state:
-            state["m"] = torch.zeros_like(g)
-        state["m"].mul_(self.momentum).add_(g)
-        return orthogonalise(g + self.momentum * state["m"], eps=eps)
+        return orthogonalise(self.form.step(g, state, self.momentum), eps=eps)
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
@@ -799,8 +1085,7 @@ class Orthogonal(Transform):
         return 1.0 + law.corr * (law.cols - r) / r
 
     def momentum_filter(self, betas):
-        mu = self.momentum
-        return 1 + mu, mu, mu            # Nesterov on the gradient sequence
+        return self.form.filter(self.momentum)
 
     def correlation_map(self, rows, cols):
         from .newton_schulz import correlation_map
@@ -941,7 +1226,7 @@ class Kronecker(Transform):
         vals, vecs = torch.linalg.eigh(stat + eps * eye)
         return (vecs * vals.clamp_min(eps).pow(-power)) @ vecs.T
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
         import torch
 
@@ -974,7 +1259,7 @@ class Kronecker(Transform):
 
     def momentum_filter(self, betas):
         self._executed()
-        return _ema_filter(betas)
+        return Filter.ema(betas[0])
 
     def correlation_map(self, rows, cols):
         self._executed()
@@ -1102,7 +1387,7 @@ class Rotated(Transform):
         return dataclasses.replace(self, left=self.right, right=self.left, block=_swapped(self.block), spread=spread,
                                    decay=decay)
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
         import torch
 
@@ -1142,7 +1427,7 @@ class Rotated(Transform):
 
     def momentum_filter(self, betas):
         self._executed()
-        return _ema_filter(betas)
+        return Filter.ema(betas[0])
 
     def correlation_map(self, rows, cols):
         self._executed()
@@ -1165,6 +1450,10 @@ class Grafted(Transform):
     @property
     def normalises_after_filter(self):
         return self.norm.normalises_after_filter
+
+    @property
+    def weight_relative(self):
+        return self.norm.weight_relative
 
     @property
     def second_moment_normalised(self):
@@ -1247,13 +1536,13 @@ class Grafted(Transform):
     def vectors(self):
         return self.norm.vectors()
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
         # Execution has no parameter exponents, so compare the component rules on independent symbolic axes.
         self._shared_damping(Mono.of(graft_gradient=1), Mono.of(graft_fan_in=1),
                              Mono.of(graft_fan_out=1))
-        norm = self.norm.execute(g, state.setdefault("norm", {}), t, betas, eps)
-        direction = self.direction.execute(g, state.setdefault("direction", {}), t, betas, eps)
+        norm = self.norm.execute(g, state.setdefault("norm", {}), t, betas, eps, weight=weight)
+        direction = self.direction.execute(g, state.setdefault("direction", {}), t, betas, eps, weight=weight)
         requested_norm = norm.norm()
         direction_norm = direction.norm()
         if direction_norm == 0:
@@ -1320,6 +1609,19 @@ def group_transform(group: dict) -> Transform:
 
 
 # ----- descriptors -----------------------------------------------------------------------------------------
+
+def weight_scale(r, alpha):
+    """The stored weight's trained scale a weight-relative step (`Transform.weight_relative`) is a multiple of: its
+    init's (``r.sigma - alpha``), or `Undetermined` where it has none the step can start from."""
+    from .sde import Undetermined
+    if r.sigma is None:
+        # the clamp's floor is executed in units of RMS(W_1), which is 0 here: only an absolute floor could start it
+        return Undetermined("weight-relative step from a zero init: not executable (it would need an absolute floor)")
+    if not r.mu.le(r.sigma):
+        # the step grows the weight geometrically, so it reaches its trained scale in a width-dependent number of steps
+        return Undetermined(f"weight-relative step on a weight outgrowing its init (update {r.mu} > init {r.sigma})")
+    return r.sigma - alpha
+
 
 class Chain(Optimizer):
     """An engine optimizer descriptor from a transform: lr = (stored update size) - entry(stored grad),
@@ -1390,19 +1692,32 @@ class Chain(Optimizer):
     def lr(self, r, alpha):
         """lr = stored update - entry(gradient). A transform whose step grows with the gradient (``noise_powers`` degree
         above 0, SGD) is sized by the largest gradient of the run (`ParamResult.grad_peak`), so that no step is larger than
-        the update the rules ask for; a normalised step does not depend on it."""
+        the update the rules ask for; a normalised step does not depend on it. A weight-relative step's entry is per
+        unit of the stored weight's scale, which is subtracted too (`weight_scale`; undetermined without one)."""
         transform = self._for(r.param, r.geometry)
         degree = self.noise_powers(r.param, r.geometry)[0]
-        return (r.mu - alpha) - transform.entry(*self._stored(r, alpha, r.grad_peak if degree else None))
+        lr = (r.mu - alpha) - transform.entry(*self._stored(r, alpha, r.grad_peak if degree else None))
+        if not transform.weight_relative:
+            return lr
+        from .sde import Undetermined
+        scale = weight_scale(r, alpha)
+        return scale if isinstance(scale, Undetermined) else lr - scale
 
     def eps(self, r, alpha):
         return self._for(r.param, r.geometry).eps(*self._stored(r, alpha))
+
+    def weight_decay(self, r, lr, radius: str = "update"):
+        """A weight-relative step shrinks with its weight, so no radius holds at the step's own scale: it takes the
+        init reading, whose lr wd = lr^2 matches decay to the step's own growth of ||W||^2
+        (`relative.RELATIVE_WEIGHT_SCALE`), whatever ``radius`` asks."""
+        relative = self._for(r.param, r.geometry).weight_relative
+        return super().weight_decay(r, lr, DecayRadius.INIT.value if relative else radius)
 
 
 SGD = Chain(Identity(), "sgd")
 ADAM = Chain(Elementwise(), "adam")
 LION = Chain(Elementwise(damped=False), "lion")       # also sign descent: same rules
-ADAFACTOR = Chain(Elementwise(power=2), "adafactor")
+ADAM_MINI = Chain(Elementwise(moment="block"), "adam_mini")
 MUON = Chain(Orthogonal(), "muon")
 SHAMPOO = Chain(Kronecker(0.25, 0.25), "shampoo")
 SHAMPOO2 = Chain(Kronecker(0.5, 0.5), "shampoo2")
@@ -1647,4 +1962,4 @@ class Sphere(Assignment):
 
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
-from . import dual, update_norms  # noqa: E402,F401
+from . import dual, relative, update_norms, filter_transforms  # noqa: E402,F401  (registration order: `executed_transforms`)

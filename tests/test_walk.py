@@ -9,6 +9,7 @@ import torch
 from tensor_engine import newton_schulz, walk
 from tensor_engine import sampled_map
 from tensor_engine.dual import Dual
+from tensor_engine.linear_filter import Filter
 from tensor_engine.torch_optim import momentum_walk, orthogonalise
 from tensor_engine.torch_precond import transform_named
 
@@ -25,12 +26,13 @@ def group(direction, per="matrix", side="in"):
 
 
 @pytest.mark.parametrize("filt", [(0.1, 0.1, 0.9), (1.0, 1.0, 0.9), (1.95, 0.95, 0.95), (0.1, 0.0909, 0.99)])
-def test_lag_correlation_is_the_filters_autocorrelation(filt):
+def test_geometric_filter_autocorrelation_is_kappa_r_to_the_lag(filt):
     a, c, r = filt
     h = np.array([a] + [c * r ** k for k in range(1, 5000)])
-    kappa, ratio = walk.lag_correlation(a, c, r)
+    rho = Filter.geometric(a, c, r).autocorrelation()
+    assert rho.taps == (1.0,) and [ratio for _, ratio in rho.tails] == [r]
     for d in (1, 2, 7, 30):
-        assert kappa * ratio ** d == pytest.approx((h[:-d] * h[d:]).sum() / (h * h).sum(), rel=1e-9)
+        assert rho(d) == pytest.approx((h[:-d] * h[d:]).sum() / (h * h).sum(), rel=1e-9)
 
 
 def test_ema_with_a_linear_direction_is_momentum_walk():
@@ -193,7 +195,7 @@ def test_raw_steps_are_not_derived():
 @pytest.mark.parametrize("beta", [0.0, 0.5, 0.9, 0.95])
 def test_filter_walk_is_the_ema_formula_at_unit_kappa_and_the_double_sum_otherwise(beta):
     for t in (1, 2, 7, 100):
-        assert walk.filter_walk(t, 1.0, beta) == pytest.approx(momentum_walk(t, beta), rel=1e-12)
+        assert walk.filter_walk(t, Filter((1.0,), ((1.0, beta),))) == pytest.approx(momentum_walk(t, beta), rel=1e-12)
         kappa = 0.6
         double = t + 2 * sum((t - d) * kappa * beta ** d for d in range(1, t))
-        assert walk.filter_walk(t, kappa, beta) == pytest.approx(math.sqrt(double), rel=1e-12)
+        assert walk.filter_walk(t, Filter((1.0,), ((kappa, beta),))) == pytest.approx(math.sqrt(double), rel=1e-12)

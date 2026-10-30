@@ -18,10 +18,11 @@ _AXES = {
 # Symbols known scale-free: the blue base values of CompleteP's Table 1 (its caption: additional tunable parameters).
 _SYMBOLS = {symbol: axis for axis, group in _AXES.items() for symbol in group}
 _SYMBOLS.update({rf"\{name}_{{\text{{base}}}}": None for name in ("sigma", "eta", "lambda", "epsilon")})
-# Complete(d)P's macros (`docs/papers/complete_d_p.md`, [tab:7-13]); colour only.
+# Rewritten before parsing: Complete(d)P's macros (`docs/papers/complete_d_p.md`, [tab:7-13], colour only) and prose
+# stating a reciprocal.
 _MACROS = {
     r"\mNmone": "m_N^{-1}", r"\mNmtwo": "m_N^{-2}", r"\mNN": "m_N", r"\mLalphamone": r"m_L^{\alpha-1}",
-    r"\mLmalpha": r"m_L^{-\alpha}", r"\mBB": "m_B", r"\mDD": "m_D",
+    r"\mLmalpha": r"m_L^{-\alpha}", r"\mBB": "m_B", r"\mDD": "m_D", "inversely proportional to": "/",
 }
 _MACRO = re.compile("(?:" + "|".join(re.escape(m) for m in sorted(_MACROS, key=len, reverse=True)) + ")(?![A-Za-z])")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
@@ -201,7 +202,8 @@ def _parse_exponents(source, root):
 
 
 ROOT = Path(__file__).resolve().parents[1]
-_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent"}  # what a Quote must say per category
+# What a Quote must say per category; "same": a value set equal to its reference's (another optimizer's, other runs').
+_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent", "same": r"\bsame\b|\breuse\b"}
 
 
 def _check_coverage(records, evidence):
@@ -308,6 +310,7 @@ def test_parser_reads_extremes_monomial_symbols_and_equations(tmp_path):
     assert parse(r"T^{-0.5}", bind=(("T", Mono.of(tokens=1, parameters=-1)),)) == Mono.of(tokens="-1/2", parameters="1/2")
     assert parse(r"$x_{a}=1/\sqrt{A}$", term=r"x_{a}=1/\sqrt{A}", bind=width) == Mono.of(width="-1/2")
     assert parse(r"$A^\top$", bind=width) == Mono.of(width=1)  # a transpose, not a power
+    assert parse(r"inversely proportional to $\sqrt{A}$", bind=width) == Mono.of(width="-1/2")
     with pytest.raises(ValueError, match="not a number"):
         parse(r"$2^{A}$", bind=width)
     half = width + (("a", ref.Number("f.md", "t:1", "a=1/2")),)

@@ -244,13 +244,9 @@ class ScheduleExponents:
 
 
 def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> float:
-    """S3/S2^(3/2) for the exact geometric filter returned by a transform."""
-    a, c, r = transform.momentum_filter(betas)
-    if abs(r) >= 1:
-        raise ValueError(f"transform {transform}: momentum filter is not summable")
-    s2 = a * a + c * c * r * r / (1 - r * r)
-    s3 = abs(a) ** 3 + abs(c) ** 3 * abs(r) ** 3 / (1 - abs(r) ** 3)
-    return s3 / s2 ** 1.5
+    """S3/S2^(3/2), S_p = sum_k |h_k|^p, for the filter returned by a transform."""
+    filt = transform.momentum_filter(betas)
+    return filt.power_sum(3) / filt.power_sum(2) ** 1.5
 
 
 def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, betas,
@@ -310,6 +306,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     if not isinstance(exposure, Exposure):
         raise ValueError("exposure must be an Exposure")
     data = _rule_data(transform)
+    name = data.transform.name         # reasons name it: a repr's fields would churn them
     memory = data.memory_class
     default_clocks = MemoryClocks(H if memory is MemoryClass.SLOW else Mono(),
                                   Mono() if memory is MemoryClass.FIXED else H)
@@ -324,7 +321,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
                              f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
     if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
-        raise ValueError(f"second_moment_normalised: transform {transform} has no running second moment")
+        raise ValueError(f"second_moment_normalised: transform {name} has no running second moment")
     batch = B + exposure.scale
     tokens = D + exposure.scale
     horizon = batch - tokens
@@ -342,12 +339,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     if eps_response is EpsilonResponse.UNDETERMINED:
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
     if custom_clocks and not declared_response and not moment_error:
-        moment_error = f"transform {transform}: nonstandard memory clocks require a declared response and covariance"
+        moment_error = f"transform {name}: nonstandard memory clocks require a declared response and covariance"
     biased_drift = None
     explicitly_undetermined = (memory is MemoryClass.FIXED and
                                scale.stationary_response is StationaryResponse.UNDETERMINED)
     if explicitly_undetermined:
-        moment_error = f"transform {transform} fixed-beta stationary response is explicitly undetermined"
+        moment_error = f"transform {name} fixed-beta stationary response is explicitly undetermined"
     if memory is MemoryClass.FIXED and scale.stationary_response is StationaryResponse.SKEWED:
         if scale.skew_batch_regime is None:
             raise ValueError("fixed-beta skewed response requires the stated B versus sqrt(D) regime")
@@ -374,7 +371,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                  "integrated Ornstein-Uhlenbeck first moment" if memory is MemoryClass.SLOW else None)
 
     if b is None or (a is None and memory is not MemoryClass.FIXED):
-        raise ValueError(f"transform {transform}: required moment scale was not resolved")
+        raise ValueError(f"transform {name}: required moment scale was not resolved")
     output = data.output_homogeneity
     damping = data.damping_homogeneity
     degree = data.stationary_response_degree
@@ -426,7 +423,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         else:
             m = gamma = None
             response_source = "underived"
-            moment_error = f"transform {transform} fixed-beta stationary response and integrated covariance are underived"
+            moment_error = f"transform {name} fixed-beta stationary response and integrated covariance are underived"
         matching = None if moment_error else SDE_FIXED_MATCHING.exponent(
             mean_response=m, integrated_covariance=gamma)[0]
         if not moment_error and matching != horizon:

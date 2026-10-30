@@ -375,6 +375,98 @@ ATTENTION_LOGIT_SCALE = {"TP5": n(-1), "U_MUP": n(-1), "MULTIHEAD_LIMITS": n(-1)
 # (`docs/papers/dit_mup.md:32`).
 ATTENTION_LOGIT_SCALE_HEADS = {"TP5": ONE, "DIT_MUP": ONE}
 
+# Optimizers of the calculus (`tests/test_optimizer_references.py`). Width records are exponents over the zoo's roles;
+# "same" records a value the paper sets equal to its reference's (AdamW's, or its main runs').
+# Adam-mini (`docs/papers/adam_mini.md`, §4.3, [M:1013], [E:13]): the same lr, betas and eps as AdamW.
+ADAM_MINI_OVER_ADAMW = {quantity: "same" for quantity in ("lr", "eps", "one_minus_beta1", "one_minus_beta2")}
+# AdaMuon (`docs/papers/adamuon.md`, §4): its step is RMS-aligned to Adam's so that Adam's lr is reused [0:5, 3:78],
+# and one lr is shared with the Adam that steps the remaining parameters [4:10]: the hidden lr against AdamW's hidden
+# lr and against the vectors' Adam lr.
+ADAMUON_LR = {"hidden_over_adamw_hidden": "same", "hidden_over_adam_vectors": "same"}
+# NorMuon (`docs/papers/normuon.md`, §4, [L:379, L:383]): Depth-muP's lr ~ 1/sqrt(depth) on models of width 128 depth,
+# with no width factor: the depth and width parts of the hidden lr.
+NORMUON_LR = {"hidden_depth": Mono.of(depth="-1/2"), "hidden_width": ONE}
+# LAMB (`docs/papers/lamb.md`, §4.4-4.5): betas (0.9, 0.999) in all experiments [exp:6], untuned across batch at fixed
+# epochs. Batch exponents at fixed tokens. Its square-root lr rule is prose only (`lamb.md` 9b), so not a record.
+LAMB_BATCH = {"one_minus_beta1": ONE, "one_minus_beta2": ONE}
+# LARS (`docs/papers/lars.md`, §4.3): momentum 0.9 at every batch, 512 to 32K, fixed epochs [L:296, L:378].
+LARS_BATCH = {"one_minus_beta1": ONE}
+# AdEMAMix (`docs/papers/ademamix.md`, §4.2-4.4): beta3 = 0.9999 in all language-model runs [L:365], whatever their
+# batch and duration, and the alpha / beta3 warmup T_{alpha,beta3} = T, the run's steps D / B [L:312].
+ADEMAMIX_CLOCKS = {"one_minus_beta3": ONE, "warmup": Mono.of(tokens=1, batch=-1)}
+# MARS (`docs/papers/mars.md`, §4.6): batch 240 / 480 / 960 at 80,000 steps with the main runs' other hyperparameters
+# [L:2106] (gamma = 0.025, (beta1, beta2) = (0.95, 0.99) [L:2175, L:2190]): the same at every batch at fixed steps.
+MARS_FIXED_STEPS = {quantity: "same" for quantity in ("lr", "weight_decay", "one_minus_beta1", "one_minus_beta2",
+                                                      "gamma")}
+# Adafactor's proposed hyperparameters (`docs/papers/adafactor.md`, §4.5, [main:484-487]): eps1 = 1e-30, eps2 = 1e-3
+# and the relative step's cap 1e-2, one value for every parameter.
+ADAFACTOR_HP = {(role, quantity): ONE for role in ("input", "hidden", "output")
+                for quantity in ("eps1", "eps2", "relative_step")}
+# Adafactor's box against the shipped one (`update_norms.ADAFACTOR`): no momentum, 1 - beta1 = 1 [main:223]; the decay
+# 1 - beta2_t = t^-0.8 [main:488], at a run's last step (D / B)^-4/5; the clip threshold d = 1 [main:486] on U_t.
+ADAFACTOR_BOX = {"one_minus_beta1": ONE, "one_minus_beta2_last_step": Mono.of(batch="4/5", tokens="-4/5"),
+                 "clip_threshold": ONE}
+
+KNOWN_DISAGREEMENTS.update({
+    ("ADAMUON_LR", "hidden_over_adamw_hidden"): (
+        "The engine's AdaMuon direction, Newton-Schulz of Sign(M) divided by its entrywise second moment, is flat and "
+        "full rank with O(1) entries once M holds several terms (`SIGN_FULL_RANK`, `ENTRY_MOMENTS_SPREAD`): it acts on "
+        "a fan_in input as sqrt(fan_in), so its hidden lr is n^-1/2, where AdamW's aligned step acts as fan_in (n^-1). "
+        "The 0.2 RMS alignment matches the entries' size, not their action. Not settled: for one rank-one term per step "
+        "the lifted modes saturate at ~424 near n ~ 1e3 (`SIGN_FULL_RANK`), so asymptotically the step is rank-capped "
+        "and the flat rule holds only below that width; relu inputs deviate from it too (`SIGN_SHARED_INPUT`)."),
+    ("ADAMUON_LR", "hidden_over_adam_vectors"): (
+        "Same cause: the engine's vector (Adam) lr is width-free and its hidden AdaMuon lr is n^-1/2; one shared lr "
+        "fixes their ratio, which holds at one width only."),
+    ("NORMUON_LR", "hidden_width"): (
+        "The depth part agrees under Depth-muP's imposed L^-1/2 branches (the engine's own desideratum picks L^-1, "
+        "`_DEPTH_DESIDERATUM`). The paper grows width as 128 depth [L:379] and gives the lr no width factor; NorMuon's "
+        "step is pinned to Adam's RMS (0.2), and on the zoo's rank-one update it acts on its input like Adam's, so the "
+        "engine's hidden lr is n^-1 (L^-3/2 along the paper's ladder, not L^-1/2). Checked by the paper at two sizes "
+        "(depth 16, 28), not derived; we believe the engine."),
+    ("ADEMAMIX_CLOCKS", "one_minus_beta3"): (
+        "A differing assumption: the engine runs beta3 on the slow first-moment clock, 1 - beta3 = (1 - beta1) / "
+        "memory ~ B/D (`ADEMAMIX_CLOCK`); the paper holds beta3 = 0.9999 while B/D varies. Its own fewer-iterations "
+        "study (main.tex:1077-1118: 17B tokens, batch 64 to 512, 256k to 32k steps) finds beta3 = 0.999 better at 32k "
+        "and 64k steps and 0.9999 at 128k and 256k: B/D 8x larger moves 1 - beta3 from 1e-4 toward 8e-4, the engine's "
+        "direction and size. We believe the engine; the constant holds at fixed B/D."),
+    **{("ADAFACTOR_HP", role, "eps1"): (
+        "eps1 is added to g^2, so the engine scales it as g^2 (`claims` adam_damping, degree 2); the paper's 1e-30 is "
+        "a division-by-zero guard (its TeX comment, [main:484]) far below any g^2, so both give the same step until "
+        "g^2 entries near 1e-30, past any practical scale. We believe the engine: it keeps eps1's relative role fixed.")
+       for role in ("input", "hidden")},
+    ("ADAFACTOR_BOX", "one_minus_beta1"): (
+        "A differing choice: the box turns momentum off to save its accumulator [main:223]; the shipped Adafactor runs "
+        "the group's beta1 momentum before the normalisation, on the slow first-moment clock (1 - beta1 ~ B / D). The "
+        "paper's own momentum row (P) [main:425] is on par with (O) at one scale; neither changes a width exponent."),
+    ("ADAFACTOR_BOX", "one_minus_beta2_last_step"): (
+        "A differing assumption: the box lengthens V's memory as t^0.8 within the run [main:488], so a run's last step "
+        "averages ~(D / B)^0.8 steps, a shrinking fraction of the run; the engine holds 1 - beta2 per run on the slow "
+        "clock (memory ~ D / B) with Adam's bias correction, which is the box's form with a fixed beta2 [main:329-333]. "
+        "The paper compares t^-0.5, t^-0.8, t^-1 at one scale [main:419-421]; neither duration rule is derived there."),
+    ("ADAFACTOR_HP", "hidden", "relative_step"): (
+        "The engine's relative lr is the step's size over the weight's (`RELATIVE_WEIGHT_SCALE`): an aligned hidden "
+        "update n^-1 over a weight n^-1/2 is n^-1/2, while embedding and head steps are width-free. The box's one rho "
+        "for every parameter is a constant choice at the paper's one width, which states no width rule."),
+})
+
+# Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.
+NOT_ENGINE_COEFFICIENTS = {
+    ("ADEMAMIX_CLOCKS", "warmup"): (
+        "the engine's warmup is an absolute step count (`AdEMAMix.warmup`); that it spans a fixed fraction of the steps "
+        "is stated (`ADEMAMIX_CLOCK`), not derived"),
+    ("MARS_FIXED_STEPS", "gamma"): (
+        "the engine executes the gain gamma beta1 / (1 - beta1) as an O(1) constant (`Corrected.gain`), so gamma ~ "
+        "1 - beta1 is stated (`MARS_APPROXIMATE`), not an emitted coefficient"),
+    ("ADAFACTOR_BOX", "clip_threshold"): (
+        "the engine executes d as the constant `Clipped.d` (1.0) and emits no coefficient for it; it clips "
+        "m_hat / sqrt(V) after the group's momentum, where the box clips the unfiltered U_t = G_t / sqrt(V_t) [main:457]"),
+    **{("ADAFACTOR_HP", role, "eps2"): (
+        "the engine's clamp on RMS(W) is executed in units of RMS(W_1) (`Relative.floor`) and emits no absolute floor; "
+        "an absolute 1e-3 binds once RMS(W) falls below it as the model grows (hidden n^-1/2, head n^-1)")
+       for role in ("input", "hidden", "output")},
+}
+
 
 PAPER_CLAIM_RECORDS = {
     name: globals()[name] for name in (
@@ -384,6 +476,8 @@ PAPER_CLAIM_RECORDS = {
         "COMPLETE_MUE_ROUTER", "MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III",
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
         "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
+        "ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR", "LAMB_BATCH", "LARS_BATCH", "ADEMAMIX_CLOCKS",
+        "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX",
     )
 }
 
@@ -429,6 +523,15 @@ _DEPTHWISE = "docs/papers/depthwise.md"
 _YAO = "docs/papers/infinite_depth_dynamics.md"
 _MHL = "docs/papers/multihead_limits.md"
 _DIT = "docs/papers/dit_mup.md"
+_ADAM_MINI = "docs/papers/adam_mini.md"
+_ADAMUON = "docs/papers/adamuon.md"
+_NORMUON = "docs/papers/normuon.md"
+_LAMB = "docs/papers/lamb.md"
+_LARS = "docs/papers/lars.md"
+_ADEMAMIX = "docs/papers/ademamix.md"
+_MARS = "docs/papers/mars.md"
+_ADAFACTOR = "docs/papers/adafactor.md"
+_STEPS = Mono.of(tokens=1, batch=-1)  # a run's steps D / B
 
 # CompleteP Table 1 rows (three TeX lines each, first line given); cell 3 is the alpha column.
 _CP_ROWS = {
@@ -663,5 +766,42 @@ PAPER_CLAIM_EVIDENCE = {
     "ATTENTION_LOGIT_SCALE_HEADS": {
         "TP5": Source(_TP5, "tex:520", term="1/d", bind=(("d", None),)),
         "DIT_MUP": Source(_DIT, "L:271", term=r"/\sqrt{d}", bind=(("d", None),)),
+    },
+    "ADAM_MINI_OVER_ADAMW": {
+        quantity: Quote(_ADAM_MINI, "M:1013", r"the same hyperparameters as AdamW} (including learning rate, $\beta_1, "
+                        r"\beta_2, \epsilon$, etc.)")
+        for quantity in ADAM_MINI_OVER_ADAMW
+    },
+    "ADAMUON_LR": {
+        "hidden_over_adamw_hidden": Quote(_ADAMUON, "0:5", "allowing direct reuse of existing learning rate schedules"),
+        "hidden_over_adam_vectors": Quote(_ADAMUON, "4:10", "we set the learning rates of both optimizers to be the same"),
+    },
+    # d is the depth ("based on model depth"), so the rule's width part is constant
+    "NORMUON_LR": {
+        field: Source(_NORMUON, "L:383", term=r"inversely proportional to $\sqrt{d}$", bind=(("d", axis),))
+        for field, axis in (("hidden_depth", "depth"), ("hidden_width", None))
+    },
+    # A beta held at one value: the sentence fixing it, its value read as a constant (1 - beta likewise).
+    "LAMB_BATCH": {"one_minus_beta1": Source(_LAMB, "exp:6", term="$0.9$"),
+                   "one_minus_beta2": Source(_LAMB, "exp:6", term="$0.999$")},
+    "LARS_BATCH": {"one_minus_beta1": Source(_LARS, "L:296", term="momentum=0.9")},
+    "ADEMAMIX_CLOCKS": {
+        "one_minus_beta3": Source(_ADEMAMIX, "L:365", term=r"\beta_3=0.9999"),
+        "warmup": Source(_ADEMAMIX, "L:312", term=r"T_{\alpha,\beta_3}=T", bind=(("T", _STEPS),)),
+    },
+    "MARS_FIXED_STEPS": {
+        quantity: Quote(_MARS, "L:2106", "We fix other hyper-parameters the same as the main experiments")
+        for quantity in MARS_FIXED_STEPS
+    },
+    "ADAFACTOR_HP": {
+        (role, quantity): Source(_ADAFACTOR, line, term=term)
+        for role in ("input", "hidden", "output")
+        for quantity, line, term in (("eps1", "main:484", "10^{-30}"), ("eps2", "main:485", "10^{-3}"),
+                                     ("relative_step", "main:487", "10^{-2}"))
+    },
+    "ADAFACTOR_BOX": {
+        "one_minus_beta1": Source(_ADAFACTOR, "main:223", term=r"\beta_1=0"),
+        "one_minus_beta2_last_step": Source(_ADAFACTOR, "main:488", term="t^{-0.8}", bind=(("t", _STEPS),)),
+        "clip_threshold": Source(_ADAFACTOR, "main:486", term="d = 1"),
     },
 }

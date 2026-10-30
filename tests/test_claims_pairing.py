@@ -16,7 +16,7 @@ from tensor_engine.claims import (ADAM_FIRST_STEP_PAIRING, AREAS, BATCH_GRADIENT
                                   GRAFTED_PAIRING, KRONECKER_PAIRING, MOMENTUM_LATE_STEP_NO_PAIRING,
                                   NEWTON_SCHULZ_BAND, ORTHOGONAL_PAIRING, ROTATED_PAIRING, SGD_PAIRING,
                                   SIGN_PAIRING, ZERO_GRADIENT_FIXED_POINT)
-from tensor_engine.calculus import Kronecker
+from tensor_engine.calculus import Kronecker, transform_named
 from tensor_engine.torch_precond import KINDS, chain_direction, orthogonalise
 
 DT = torch.float64
@@ -78,7 +78,7 @@ def test_first_step_descent_on_the_executed_linear_op():
     assert math.isclose(_inner(delta, torch_ops.linear(x, D, 1, 1, factor=k)), _inner(G, D), rel_tol=1e-12)
     h = 1e-6
     for kind in KINDS:
-        D = _step1(kind, G)
+        D = _step1(kind, G, weight=W)
         slope = (loss(W - h * D) - loss(W + h * D)).item() / (2 * h)       # d/d eta L(W - eta D)
         assert math.isclose(slope, -_inner(G, D), rel_tol=1e-6), kind
         assert _inner(G, D) > 0, kind
@@ -228,12 +228,13 @@ def test_zero_gradient_is_a_fixed_point_of_every_executor():
     """`zero_gradient_fixed_point`: every executed direction is 0 at zero state and zero gradient (eps > 0); with
     eps = 0 torch's 0/0 gives NaN for Adam / Muon / SOAP (every executed config has eps > 0)."""
     g = torch.zeros(4, 3, dtype=DT)
+    weight = _randn(4, 3, seed=5)
     for kind in KINDS:
         state = {}
         for t in range(1, 4):
-            u = chain_direction(kind, g, state, t, BETAS, 1e-8)
+            u = chain_direction(kind, g, state, t, BETAS, 1e-8, weight=weight)
             assert torch.equal(u, torch.zeros_like(u)), kind
-    assert torch.isnan(_step1("adam", g, eps=0.0)).all()
+    assert torch.isnan(_step1("adam", g, eps=0.0, weight=weight)).all()
     assert torch.isnan(orthogonalise(g, eps=0.0)).all()
 
 
@@ -254,7 +255,11 @@ def test_two_zero_layers_never_train(kind):
         assert torch.equal(xin.grad, torch.zeros_like(xin))
         with torch.no_grad():
             for W, state in zip((W1, W2), states):
-                u = chain_direction(kind, W.grad, state, t, BETAS, 1e-8)
+                if transform_named(kind).weight_relative:
+                    with pytest.raises(ValueError, match="zero weight at its first step"):
+                        chain_direction(kind, W.grad, state, t, BETAS, 1e-8, weight=W)
+                    return
+                u = chain_direction(kind, W.grad, state, t, BETAS, 1e-8, weight=W)
                 W.sub_(0.1 * (u + 0.01 * W))
                 W.grad = None
         assert torch.equal(W1, torch.zeros_like(W1)) and torch.equal(W2, torch.zeros_like(W2))

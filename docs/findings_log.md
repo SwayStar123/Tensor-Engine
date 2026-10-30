@@ -54,6 +54,34 @@ Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphMod
 - **Found in passing (open, todo P2.15a).** MoE granularity conformance passes on 3 seeds only through one top-k flip:
   the 6-seed median routed change is about -0.45 against the engine's 0.
 
+## 2026-10-29 — Optimizer calculus additions: what the derivations say about the papers' rules
+
+- **Adafactor.** On a rank-one gradient the factored second moment is exact (the step is Adam's sign outer product);
+  on a sum of uses it is a rank-keeping two-sided diagonal rescaling whose coherent part dilutes like a sign step's.
+  eps1 sits on g^2 before the row and column sums, so it tracks g^2 (twice Adam's exponent). The factored moment,
+  update clipping and relative step are executed, replacing 2026-10-25's entrywise reading; the t^-0.8 β₂ clock
+  stays open.
+- **Adam-mini.** A lookup's rows are sparse: a row block makes the step grow like sqrt(vocab), so the per-token
+  (column) partition is forced by structure. Per-head Q/K blocks need the score's contraction axes (open).
+- **Weight-relative steps.** A trust ratio's lr exponent is mu - sigma, independent of the multiplier; from a zero
+  init the step is not executable (its floor is relative to the init; an absolute floor would be needed). Decoupled
+  decay has no restoring equilibrium under it (the init reading is used).
+- **AdaMuon.** Sign before orthogonalisation removes Muon's rank cap only up to a width: Sign of a sum of two
+  rank-one terms has normalised modes 2/(pi k) at any width, and Newton-Schulz lifts those above its crossover
+  (s* = 1.5e-3), about 424 of them. So NS(Sign(M)) is flat (the engine's full-rank rule, hidden lr n^-1/2) for
+  n below ~1e3 and rank-capped beyond (lifted fraction 0.45 at n = 256, 0.10 at 4096): no single width exponent
+  covers practical widths. A relu input shared across steps also acts coherently on it (+0.43 on a relu MLP's hidden
+  weight at step 4, `SIGN_SHARED_INPUT`).
+- **AdEMAMix.** The entry is O(1) only by homogeneity: a bound uniform in the gradients needs beta3^2 < beta2, which
+  the paper's (0.999, 0.9999) violates (a spike then silence gives |u| > 1e3 at eps = 0). Its slow EMA runs on the
+  first-moment clock; the paper's fixed beta3 under growing T disagrees, and its own fewer-iterations study favours
+  1 - beta3 growing with B/D.
+- **MARS.** The approximate correction is a two-tap prefilter; its invariant is gamma beta1 / (1 - beta1), so a
+  fixed gamma transfers only with fixed beta1. Under slow memory (1 - beta1 ~ B/D) neither transfer keeps both: gamma
+  fixed makes the gain grow like D/B and the corrected gradient's noise power (v's) like (D/B)^2; the gain fixed makes
+  gamma ~ B/D and the correction vanishes from m. The exact form (a second backward pass) and the global clip are not
+  per-tensor optimizer steps.
+
 ## 2026-10-29 — Gain-only lr transfer across width (CPU, short horizon)
 
 `lr_transfer.py --scale-op norm` (norm-gain lr multiplier swept, other groups at engine base 2^-7, the 200-step optimum

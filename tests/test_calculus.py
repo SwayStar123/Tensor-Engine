@@ -4,12 +4,14 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import (ADAFACTOR_ENTRYWISE, ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE,
+from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE,
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, SIMPLE_GIA_CHECK, STATED_DESIDERATA,
                                        TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT)
-from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
+from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
+                                   Momentum, Orthogonal, Rotated)
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.update_norms import ADAFACTOR, Clipped
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 
@@ -37,12 +39,14 @@ def test_chains_give_the_classic_closed_forms():
 
 def test_every_damped_transform_states_its_below_damping_degree():
     """The transient rule belongs to the transform, including wrappers; Chain resolves matrices and vectors."""
-    from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker
+    from tensor_engine.calculus import Elementwise, Grafted, Kronecker
     from tensor_engine.update_norms import UnitRMS
 
     damped = (
         (Elementwise(), 1),
         (Elementwise(power=2), 1),
+        (ADAFACTOR.transform, 1),
+        (ADAM_MINI.transform, 1),
         (Orthogonal(), 1),
         (Kronecker(), 1),
         (Rotated(), 1),
@@ -110,9 +114,11 @@ TABLE = {
     "soap": table(lambda i, o: (o - i) / 2, lambda i, o: (i - o) / 2),
     "soap_left": table(lambda i, o: o / 2 - i, lambda i, o: -o / 2),       # sqrt(b_out)/d_in, sqrt(b_out)/d_out
     "adafactor": table(lambda i, o: -i, lambda i, o: -o * 2),              # eps1 added to g^2
+    "adam_mini": table(lambda i, o: -i, lambda i, o: -o),                  # eps added to the block's root mean square
 }
 CHAINS = {"sgd": SGD, "adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "shampoo2": SHAMPOO2,
-          "soap": SOAP, "soap_left": Chain(Rotated(True, False), "soap_left"), "adafactor": ADAFACTOR}
+          "soap": SOAP, "soap_left": Chain(Rotated(True, False), "soap_left"), "adafactor": ADAFACTOR,
+          "adam_mini": ADAM_MINI}
 
 
 @pytest.mark.parametrize("name", sorted(TABLE))
@@ -137,7 +143,7 @@ def test_depth_rules_match_qiu_et_al_appendix_c():
 
 def test_normalising_is_derived_from_the_transform():
     assert not SGD.normalises_gradient and not SHAMPOO2.normalises_gradient
-    assert all(o.normalises_gradient for o in (ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR))
+    assert all(o.normalises_gradient for o in (ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR, ADAM_MINI))
 
 
 def test_blocked_preconditioners_match_qiu_et_al():
@@ -312,7 +318,7 @@ def test_soap_on_the_sphere_keeps_the_radius():
 def test_execution_reads_the_transform_from_the_descriptor():
     """Shampoo^2 executes with its own exponents (1/2, 1/2), not Shampoo's defaults; Lion's vectors take
     sign steps (the chain's vector rule), not Adam's."""
-    from tensor_engine.calculus import Elementwise, Identity, Kronecker, Sphere
+    from tensor_engine.calculus import Elementwise, Kronecker, Sphere
     from tensor_engine.torch_optim import update_config
     from tensor_engine.model_zoo.models import mlp
 
@@ -327,17 +333,20 @@ def test_execution_reads_the_transform_from_the_descriptor():
     assert update_config(ADAM, b, geometry["b_h1"])["transform"] == Elementwise()
     assert update_config(SGD, b, geometry["b_h1"])["transform"] == Identity()
     assert update_config(MUON, b, geometry["b_h1"])["transform"] == Elementwise(memory_class="fixed")
+    assert update_config(ADAFACTOR, w, geometry["W_h1"])["transform"] == ADAFACTOR.transform
+    assert update_config(ADAM_MINI, w, geometry["W_h1"])["transform"] == Elementwise(moment="rows")
     with pytest.raises(ValueError, match="no torch execution"):
-        update_config(ADAFACTOR, w, geometry["W_h1"])
+        update_config(Chain(Kronecker(block=(Mono(), Mono()))), w, geometry["W_h1"])
 
 
 def test_every_transform_states_its_vector_rule():
     """Each transform says what its vectors run (no default): SGD -> SGD, the elementwise family -> itself
-    (Adafactor keeps its damping on v, power 2), Muon / Shampoo / SOAP -> Adam, a graft -> its norm's."""
-    from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker
+    (Adafactor keeps its eps1 on g^2, power 2), Muon / Shampoo / SOAP -> Adam, a graft -> its norm's."""
+    from tensor_engine.calculus import Elementwise, Grafted, Kronecker
     adam = Elementwise()
     assert SGD.vectors == Identity() and ADAM.vectors == adam and LION.vectors == Elementwise(damped=False)
-    assert ADAFACTOR.vectors == Elementwise(power=2)
+    assert ADAFACTOR.vectors == Clipped(Elementwise(power=2, moment="factored"), 1.0)
+    assert ADAM_MINI.vectors == Elementwise(moment="block")
     assert MUON.vectors == Elementwise(memory_class="fixed")
     assert SHAMPOO.vectors == SOAP.vectors == adam
     assert Grafted(Identity(), Kronecker()).vectors() == Identity()
@@ -365,11 +374,10 @@ def test_sphere_vectors_follow_the_inner_optimizers_vector_rule():
 def test_executability_is_the_transforms_own_answer():
     from tensor_engine.calculus import Elementwise, Grafted, Kronecker, Rotated
     one = Mono()
-    assert not Elementwise(power=2).executable and not Kronecker(block=(one, one)).executable
+    assert Elementwise(power=2, moment="factored").executable and not Kronecker(block=(one, one)).executable
     assert not Rotated(True, False).executable and Grafted(Elementwise(), Kronecker()).executable
-    for t in (Elementwise(power=2), Kronecker(block=(one, one))):
-        with pytest.raises(NotImplementedError, match="no torch execution"):
-            t.momentum_filter((0.9, 0.99))
+    with pytest.raises(NotImplementedError, match="no torch execution"):
+        Kronecker(block=(one, one)).momentum_filter((0.9, 0.99))
     assert Kronecker(0.5, 0.25).transposed() == Kronecker(0.25, 0.5)
 
 
@@ -377,13 +385,14 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
-    from tensor_engine.calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH,
-                                        POST_FILTER_NORMALISATION_MEMORY, Elementwise, Grafted, Kronecker)
+    from tensor_engine.calculus import (FACTORED_SECOND_MOMENT, FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE,
+                                        ORTHOGONAL_SATURATED_BRANCH, POST_FILTER_NORMALISATION_MEMORY, Elementwise,
+                                        Grafted, Kronecker)
     orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
-    assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAFACTOR_ENTRYWISE)
-    with pytest.raises(ValueError, match="needs damped=True"):
+    assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+    with pytest.raises(ValueError, match="no damping to place"):
         Elementwise(power=2, damped=False)
     assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
     assert Grafted(Elementwise(), Orthogonal()).assumes == (
@@ -403,7 +412,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_MEMORY)
     assert transforms(Chain(Kronecker())) == (ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
-    assert ADAFACTOR_ENTRYWISE in transforms(ADAFACTOR)
+    assert FACTORED_SECOND_MOMENT in transforms(ADAFACTOR)
 
 
 def test_attained_step_magnitude_follows_the_damping_not_the_transform():
@@ -554,8 +563,11 @@ def test_executed_transforms_come_from_the_transform_classes():
     and transposes both parts."""
     from tensor_engine.calculus import Elementwise, Grafted, Kronecker, executed_transforms
     from tensor_engine.torch_precond import KINDS
-    assert KINDS == tuple(t.name for t in executed_transforms()) == ("sgd", "adam", "lion", "muon", "shampoo", "soap",
-                                                                                   "muon_rms", "balanced")
+    assert KINDS == tuple(t.name for t in executed_transforms()) == (
+        "sgd", "adam", "lion", "adam_factored", "adam_mini_rows", "adam_mini_columns", "muon", "shampoo", "soap",
+        "adam_trust", "sgd_trust", "adam_factored_clipped_relative", "muon_rms", "muon_rows_moment_rms",
+        "sign_muon_entry_moment_rms", "adam_factored_clipped", "balanced", "ademamix", "mars_adam", "mars_lion",
+        "mars_muon")
     assert all(t.executable for t in executed_transforms())
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
     capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
@@ -605,3 +617,16 @@ def test_manifold_names_are_str_enums():
     assert str(manifold.per) == "row" and str(manifold.step) == "raw"
     with pytest.raises(ValueError, match="unknown sphere"):
         Manifold("column", "raw")
+
+
+@pytest.mark.parametrize("form", list(Momentum), ids=str)
+def test_momentum_forms_declare_their_executed_filter(form):
+    """Each form's filter is the impulse response of its executed step (SGD runs heavy ball, Balanced the Nesterov
+    EMA): linear, so the response is the filter exactly."""
+    import numpy as np
+    import torch
+
+    state, mu = {}, 0.8
+    out = [form.step(torch.tensor([1.0 if k == 0 else 0.0], dtype=torch.float64), state, mu).item() for k in range(20)]
+    np.testing.assert_allclose(out, form.filter(mu)(np.arange(20)), rtol=1e-12, atol=1e-15)
+    assert Identity().momentum_filter((mu, 0.99)) == Momentum.HEAVY_BALL.filter(mu)

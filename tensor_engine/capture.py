@@ -1,6 +1,7 @@
 """Per-parameter Muon input-capture certificates derived from graph structure; see adam_clock_rule.md for the four obligations."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -280,15 +281,28 @@ def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_state
                                             "if diffuse)", (), correction)
 
 
-def _persistence(law: Law, drift: str, spans: bool, decay: float | None) -> Obligation:
-    if decay is None:
-        return Obligation(Outcome.UNDETERMINED, "the transform states no momentum filter to bound")
-    if decay == 0:
+def _nesterov_momentum(filt) -> float | None:
+    """mu when the filter is Nesterov's, proportional to h_0 = 1 + mu, h_k = mu^(k+1) (the one `LEDGER_BOUND` is
+    proved for); else None."""
+    if len(filt.taps) != 1 or len(filt.tails) != 1:
+        return None
+    (c, mu), a = filt.tails[0], filt.taps[0]
+    return mu if 0 < mu < 1 and math.isclose(a * mu, c * (1 + mu), rel_tol=1e-12) else None
+
+
+def _persistence(law: Law, drift: str, spans: bool, filt) -> Obligation:
+    if filt is None:
+        return Obligation(Outcome.UNDETERMINED, "the transform is not executed: it has no momentum filter to bound")
+    if not filt.tails and len(filt.taps) == 1:
         return Obligation(Outcome.DERIVED, "no momentum: every update is a first update")
     if spans:
         return Obligation(Outcome.DERIVED, "its own inputs span the input space: no old momentum leaves the frame")
     if law is Law.FRAME and drift == "none":
         return Obligation(Outcome.DERIVED, "the input is a fixed dictionary frame training does not move")
+    decay = _nesterov_momentum(filt)
+    if decay is None:
+        return Obligation(Outcome.UNDETERMINED, f"momentum ledger: the bound is proved for Nesterov's filter only, "
+                                                f"not for {filt}")
     constant = ledger(decay)
     if drift == "vanishing":
         return Obligation(Outcome.DERIVED, f"the input's relative drift per step vanishes: the ledger "
@@ -316,7 +330,7 @@ def _depth_axes(graph: Graph) -> dict[str, Mono]:
 
 
 def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None]) -> dict[str, Capture]:
-    from .calculus import FLAT_SPECTRUM, Transform
+    from .calculus import FLAT_SPECTRUM
     from .onset import invariances
     from .param_geometry import param_geometry
     from .primitives import of
@@ -361,9 +375,11 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
             single_plain_linear_use = _uses_executed_linear(uses)
             own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP, single_plain_linear_use)
             population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP, single_plain_linear_use)
-            stated_filter = type(transform).momentum_filter is not Transform.momentum_filter
-            decay = momentum_filter(transform)[2] if stated_filter else None
-            persistence = _persistence(law, drift, g.read_fan_in.le(frame), decay)
+            try:
+                filt = momentum_filter(transform)
+            except NotImplementedError:     # not executed: no filter to bound
+                filt = None
+            persistence = _persistence(law, drift, g.read_fan_in.le(frame), filt)
         if name not in depth:
             depth_obligation = None
         elif name in graph.depth_tied:

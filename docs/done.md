@@ -10,6 +10,11 @@
   positions axis grown with the batch double counts, stated as `PER_TOKEN_POSITIONS`); `validate` / `step_constants`
   step on the use mean the rules assume; Complete(d)P's ε √(D/B) a paper error. Evidence:
   `tests/test_rule_findings.py`.
+- **Task 24: more optimizers in the calculus (2026-10-29).** Adafactor and Adam-mini (`SecondMoment` estimators,
+  `Clipped`), LAMB, LARS and Adafactor's relative step (`relative.Relative`, `started_matrices`), NorMuon and AdaMuon
+  (`PostSecondMoment`, `SignOrthogonal`, `UnitRMS(by="actual")`), AdEMAMix and MARS-AdamW / -Lion / -Shampoo
+  (`linear_filter.Filter`, `Corrected`) as general rules over `calculus.Wrapper` and one `Momentum`: each executed,
+  conformance-checked, derive-and-execute checked on two zoo models, recorded against its paper (`tests/references.py`).
 - **P0.11.6 Adam feature learning; gain lr attainment (2026-10-28, task 13).** Lean, row `rsA`, batch 1, any `d`:
   per-step and cumulative moving-event iffs (`adam_moving_event_iff`, `adam_cumulative_moving_event_iff`), their
   integral forms and executed-run limits (`*_adam_feature_moves`); bounded activations (tanh, sigmoid) per step and
