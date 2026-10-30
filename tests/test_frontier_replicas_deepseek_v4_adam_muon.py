@@ -1,9 +1,14 @@
 """DeepSeek-V4 replica: the Adam and Muon derivations and its trace structure (see `test_frontier_replicas.py`)."""
 
+import copy
+
+import pytest
+
 from experiments.models.frontier import REPLICAS
 from experiments.models import deepseek
+from tensor_engine import MUON, derive_for, parameterize
 from tests import frontier_replicas_shared as shared
-from tests.frontier_replicas_shared import traced
+from tests.frontier_replicas_shared import rules, traced
 
 
 shared.define_tests(globals(), "deepseek_v4_adam_muon")
@@ -93,3 +98,77 @@ def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output():
     decoder_projection = next(op for op in v41.ops if op.param is not None
                               and op.param.name == "dec.0.attn.body.out.wo_b.weight")
     assert v41.ops.index(global_rope) < v41.ops.index(decoder_projection)
+
+
+@pytest.mark.slow
+def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
+    """The exported certificates apply the propagated input law, not a feedback-name proxy."""
+    import json
+
+    from tensor_engine import export_rules, load_rules
+    from tensor_engine.capture import DICTIONARY_GAP, Law, Outcome
+
+    feedback = (
+        "blocks.0.csa.hc.fn.weight",
+        "blocks.0.hca.hc.fn.weight",
+        "blocks.0.moe1.hc.fn.weight",
+        "blocks.0.moe2.hc.fn.weight",
+    )
+    controls = (
+        "blocks.0.csa.body.wkv.weight",
+        "blocks.0.csa.body.wgate_c.weight",
+        "blocks.0.hca.body.wkv.weight",
+        "blocks.0.hca.body.wgate_c.weight",
+        "collapse.fn.weight",
+    )
+
+    derivation = rules("deepseek_v4", "muon")[0]
+    renamed = copy.deepcopy(derivation.graph)
+    targets = feedback + controls
+    names = list(renamed.params)
+    ordered = [*targets, *(name for name in names if name not in targets)]
+    shift = len(targets)
+    if len(ordered) < 2 * shift:
+        raise ValueError("DeepSeek-V4 graph has too few non-target parameters for the rename probe")
+    rename = dict(zip(ordered, ordered[shift:] + ordered[:shift]))
+    renamed.params = {rename[name]: param for name, param in renamed.params.items()}
+    for name, param in renamed.params.items():
+        param.name = name
+    renamed.depth_tied = {rename[name] for name in renamed.depth_tied}
+
+    renamed_derivation = derive_for(renamed, MUON, init_independent_of=())
+    muon_rules = parameterize(derivation, MUON)
+    renamed_rules = parameterize(renamed_derivation, MUON)
+    exported = json.loads(json.dumps(export_rules(
+        derivation, muon_rules, optimizer=MUON,
+        base_sizes={"width": 32, "depth": 1, "experts": 1, "granularity": 1})))
+    renamed_exported = json.loads(json.dumps(export_rules(
+        renamed_derivation, renamed_rules, optimizer=MUON,
+        base_sizes={"width": 32, "depth": 1, "experts": 1, "granularity": 1})))
+    loaded = load_rules(exported)
+    renamed_loaded = load_rules(renamed_exported)
+    for name in targets:
+        certificate = derivation.capture[name]
+        renamed_name = rename[name]
+        assert renamed_name not in targets
+        assert renamed_derivation.capture[renamed_name] == certificate
+        assert certificate.law is Law.FRAME
+        assert not certificate.position_null
+        assert certificate.population.outcome is Outcome.CONDITIONAL
+        assert certificate.population.stated == (DICTIONARY_GAP,)
+
+        serialized = exported["parameters"][name]["capture"]
+        assert renamed_exported["parameters"][renamed_name]["capture"] == serialized
+        assert serialized["law"] == Law.FRAME.value
+        assert serialized["position_null"] is False
+        assert serialized["population"]["outcome"] == Outcome.CONDITIONAL.value
+        assert serialized["population"]["rests_on"] == [
+            {"name": DICTIONARY_GAP.name, "statement": DICTIONARY_GAP.statement}]
+
+        round_tripped = loaded.rules[name].capture
+        assert renamed_loaded.rules[renamed_name].capture == round_tripped
+        assert round_tripped is not None
+        assert round_tripped.law is Law.FRAME
+        assert not round_tripped.position_null
+        assert round_tripped.population.outcome is Outcome.CONDITIONAL
+        assert round_tripped.population.stated == (DICTIONARY_GAP,)

@@ -117,16 +117,21 @@ def text(m) -> str | None:
 
 
 def snapshot(graph, optimizer, assumptions: Assumptions | None = None, independent_of: tuple = ("depth",)) -> dict:
-    """The engine's exponents at every contraction of ``graph`` under ``optimizer``: for each use, its fans, the change of
-    its input and of its output, and its weight's init scale, update scale and gradient scale; and the issues the
-    derivation reported. ``independent_of``: the axes the init is required to be independent of (the test graphs'
-    depth stack; the traced frontier replicas are derived without, as `tests/test_frontier_replicas.py` does)."""
+    """`read_snapshot` of the derivation of ``graph`` under ``optimizer`` (or its error, if no stable parameterization
+    exists). ``independent_of``: the axes the init is required to be independent of (the test graphs' depth stack; the
+    traced frontier replicas are derived without, as `tests/test_frontier_replicas.py` does)."""
     try:
         d = derive_for(graph, optimizer, assumptions or Assumptions(), init_independent_of=independent_of)
     except DerivationError as e:             # e.g. a reading under which no stable parameterization exists
         return {"error": str(e)}
+    return read_snapshot(d)
+
+
+def read_snapshot(d) -> dict:
+    """The engine's exponents at every contraction of the derivation's graph: for each use, its fans, the change of its
+    input and of its output, and its weight's init scale, update scale and gradient scale; and the issues reported."""
     uses = {}
-    for op in contractions(graph):
+    for op in contractions(d.graph):
         from tensor_engine.primitives.linear import read_fans
         fi, fo = read_fans(op)
         p = d.params[op.param.name]

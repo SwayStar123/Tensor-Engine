@@ -17,7 +17,7 @@ import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import DATA, DERIVED, OLD, SHARDS, define_frozen_test
+from tests.propagation_prereg_shared import CASE_KEYS, DATA, DERIVED, FRONTIER_KEYS, OLD, check_derived_frozen
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")
@@ -199,7 +199,10 @@ def _at(value, path):
     return value
 
 
-define_frozen_test(globals(), "main")
+@pytest.mark.slow
+@pytest.mark.parametrize("key", CASE_KEYS)
+def test_derived_predictions_are_frozen(key):
+    check_derived_frozen(key)
 
 
 @pytest.mark.parametrize("key", sorted(DERIVED))
@@ -317,4 +320,7 @@ def test_the_share_iteration_ends_at_one_fixed_point_from_every_start(name, opt)
 
 
 def test_every_shard_names_an_existing_file():
-    assert all((Path(__file__).parent / f"test_propagation_prereg_{v}.py").exists() for v in SHARDS.values())
+    """The frontier keys' frozen test runs in the frontier replica file that derives them."""
+    from tests.frontier_replicas_shared import shard
+    files = {shard(*key.rsplit("/", 1)) for key in FRONTIER_KEYS}
+    assert all((Path(__file__).parent / f"test_frontier_replicas_{v}.py").exists() for v in files)

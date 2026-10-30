@@ -1,13 +1,11 @@
 """Helpers of the frontier-replica test files (`tests/test_frontier_replicas*.py`).
 
 One file would take over an hour, and `--dist loadfile` runs a file on one worker, so the frontier derivations (minutes
-each) are split over files; the traces and derivations are cached per process (no consumer mutates them). A
-(model, optimizer) is derived in the file its cases are sharded to, and again where another file's test needs it
-(kimi_k3 / muon in the `kimi_k3_residual` file). `shard` assigns a case, or a model, to the file that runs it (`SHARDS`;
-anything unlisted runs in the main file `test_frontier_replicas.py`), and `define_tests` defines each file's per-case
-tests from `CASES` / `REPLICAS`, so every case runs in exactly one file."""
-import functools
-
+each) are split over files; the traces and derivations are cached per process and handed out as copies. A
+(model, optimizer) is derived in the file its cases are sharded to, and its frozen prereg prediction
+(`tests/golden/propagation_preregistered.json`) is read from that derivation. `shard` assigns a case, or a model, to
+the file that runs it (`SHARDS`; anything unlisted runs in the main file `test_frontier_replicas.py`), and
+`define_tests` defines each file's per-case tests from `CASES` / `REPLICAS`, so every case runs in exactly one file."""
 import pytest
 import torch
 
@@ -19,9 +17,12 @@ from tensor_engine.parameterize import parameterize
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REPLICAS
+from tests.cached import copied
+from tests.propagation_cases import read_snapshot
+from tests.propagation_prereg_shared import DERIVED, FRONTIER_KEYS
 
 
-@functools.cache
+@copied
 def traced(model):
     rep = REPLICAS[model]
     torch.manual_seed(0)
@@ -29,7 +30,7 @@ def traced(model):
                  axes=rep.trace_axes)
 
 
-@functools.cache
+@copied
 def rules(model, optimizer):
     opt = OPTIMIZERS[optimizer]
     d = derive_for(traced(model).graph, opt)
@@ -53,7 +54,7 @@ SHARDS = {
     **{("deepseek_v41", o): "deepseek_v41_muon" for o in ("muon", "deepseek_v41")},
     ("deepseek_v41", "dual"): "deepseek_v41_dual",
     **{("kimi_k3", o): "kimi_k3" for o in ("adam", "muon", "dual", "hyperp", "moonlight", None)},
-    **{("kimi_k3_residual", o): "kimi_k3_residual" for o in ("adam", "muon", "dual", None)},
+    **{("kimi_k3_residual", o): "kimi_k3" for o in ("adam", "muon", "dual", None)},
 }
 MHC_PAIRS = [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")]
 
@@ -237,9 +238,14 @@ def define_tests(namespace, name):
     def test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric(model, prefix):
         check_mhc_first_block_logits_are_not_copy_symmetric(model, prefix)
 
+    def test_derived_predictions_are_frozen(key):
+        assert read_snapshot(rules(*key.rsplit("/", 1))[0]) == DERIVED[key]["engine"]
+
     for test in (test_replica_issues_are_exactly_the_known_degenerate_reads,
                  test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate):
         add(test, "model,optimizer", CASES, lambda case: case)
+    add(pytest.mark.slow(test_derived_predictions_are_frozen), "key", FRONTIER_KEYS,
+        lambda key: tuple(key.rsplit("/", 1)))
     add(test_moe_replica_runs_and_traces_along_each_axis, "model", sorted(set(REPLICAS) - {"kimi_kda"}),
         lambda model: (model,))
     add(test_liveness_matches_the_replica_modules_gradients, "model", sorted(REPLICAS), lambda model: (model,))

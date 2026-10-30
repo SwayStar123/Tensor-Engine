@@ -174,7 +174,7 @@ def test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_g
         assert before[old].role_key == after[new].role_key
         assert {mapping[name] for name in before[old].gates} == set(after[new].gates)
 
-    v41 = copy.deepcopy(traced("deepseek_v41").graph)
+    v41 = traced("deepseek_v41").graph
     target = "enc.0.moe.body.shared_up.weight"
     assert parameter_roles(v41)[target].gates[0] == "enc.0.moe.body.shared_gate.weight"
     gate = next(op for op in v41.ops if op.kind == "mul" and op.inputs[1].producer is not None

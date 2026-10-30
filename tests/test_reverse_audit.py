@@ -46,7 +46,6 @@ AUDITED = (
     'tests/test_frontier_replicas_deepseek_v4_adam_muon.py',
     'tests/test_frontier_replicas_deepseek_v4_dual_hyperp.py',
     'tests/test_frontier_replicas_kimi_k3.py',
-    'tests/test_frontier_replicas_kimi_k3_residual.py',
     'tests/frontier_replicas_shared.py',
     'tests/test_gradient_peak.py',
     'tests/test_recurrence.py',
