@@ -49,7 +49,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 - **Claims about papers** must be checked against `docs/papers/`, never stated from memory.
 
 ## Rules for cloud leads (override CLAUDE.md "Agents")
-- **Models.** You and your Claude subagents write the code.
+- **Native subagents only.** You and your Claude subagents (Agent tool) write the code. Never use the ccpool MCP
+  (`pool_*`), even if it is available: only the orchestrator dispatches pool agents.
   - Sonnet for checkable work: implementation against tests, measurement, review.
   - Opus for judgement calls and theory.
   - Name the model on every subagent call.

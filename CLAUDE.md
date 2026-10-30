@@ -66,13 +66,15 @@ or stated, never filled in empirically. Results resting on an approximation say 
 
 ## Agents
 
-- **Pool agents write the code.** Implementation, fixes, reviews and verification go to the ccpool MCP
-  (`pool_dispatch`), which picks the account with the most headroom.
-  - Cloud mode (default): the VM clones the pushed branch, so push first. A task ends in a pushed `cl-<name>` branch or
-    PR; `pool_result` gives only its status, so reports go into the PR. Leads: "do docs/cloud_leads/N.md"
-    (`docs/cloud_leads/README.md` holds their rules).
-  - Local mode (headless, own worktree on this PC) only for work that needs this machine, one at a time.
-  - Follow-ups go to the same task (`pool_send`); `pool_done` once it is merged or abandoned.
+- **Only the orchestrator uses ccpool.** The main session (`docs/cloud_leads/CTO.md`) sends implementation, fixes,
+  reviews and verification to the ccpool MCP (`pool_dispatch`, `pool_dispatch_many`) in place of the Agent tool; ccpool
+  picks the account with the most headroom. Leads and every other pool agent never call ccpool: they use their native
+  subagents (Agent tool), so each lead's work stays in one session.
+  - Cloud mode: push first. A task ends in a pushed `cl-<name>` branch or PR holding its report. Leads: "do
+    docs/cloud_leads/N.md" (`docs/cloud_leads/README.md` holds their rules).
+  - Local mode (own worktree on this PC) only for work that needs this machine, one heavy job at a time; reviewers
+    and searches run `readonly`.
+  - `pool_send` for follow-ups, `pool_stop` for a runaway, `pool_done` once a task is merged or abandoned.
   - Prompts are self-contained, state the binding rules (this file), ask for the real pytest summary line, and forbid
     regenerating the execution golden (it is regenerated on the Windows reference machine). Never trust an agent's
     test claims: merge only on raw logs.
@@ -84,7 +86,7 @@ or stated, never filled in empirically. Results resting on an approximation say 
 - **Claude** leads, verifies (suites, goldens, probes), adjudicates review findings, and does what needs this machine
   (GPU, the Windows execution golden). Claude workers run on Sonnet when their output is checkable (tests, Lean build,
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call
-  names its model. At most 3 local workers per lead (Lean builds are heavy).
+  and pool dispatch names its model. At most 3 local workers per lead (Lean builds are heavy).
 - **Git:** other sessions share this checkout. Do agent work in `git worktree`s, commit with explicit paths
   (`git commit -- <paths>`), squash-merge to master, push freely (never force-push).
 
