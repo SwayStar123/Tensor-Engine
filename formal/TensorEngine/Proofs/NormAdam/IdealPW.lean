@@ -4,10 +4,8 @@
    `kinksBelow_top`), so its rows obey the LLN for piecewise row functionals with no pivot hypothesis (`rowsLLN`, from
    `NonSmooth.frozen_rows_lln_pw`); the row functions are such functionals (`genPW_*`); and the stored limit moments
    are the expectations over the limit rows (`mStar_psi`). As `AdamMlp.IdealPW`. -/
-import TensorEngine.Proofs.NormAdam.Exec
 import TensorEngine.Proofs.NormAdam.IdealProg
 import TensorEngine.Proofs.NormAdam.RowPW
-import TensorEngine.Proofs.Programs.NonSmooth.FrozenRowsPW
 
 open MeasureTheory
 

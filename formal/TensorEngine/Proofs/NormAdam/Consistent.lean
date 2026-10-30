@@ -8,7 +8,6 @@
    `recG`). -/
 import TensorEngine.Proofs.NormAdam.Outer
 import TensorEngine.Proofs.Programs.Adam.Consistent
-import TensorEngine.Proofs.Programs.Outer.Basic
 
 open MeasureTheory Finset
 

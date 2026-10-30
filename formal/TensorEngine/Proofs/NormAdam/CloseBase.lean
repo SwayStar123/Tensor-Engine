@@ -8,6 +8,7 @@
    `momE` (`aZ_mom`), the frozen ideal event is the limit moment m* (`idZ_mom`), and `momI` converges (`momI_lim`).
    The outer events are close once the row coordinates they read are (`close_fwd_event`, `close_bwd_event`). -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.NormAdam.Exec
 import TensorEngine.Proofs.NormAdam.IdealPW
 import TensorEngine.Proofs.Programs.Adam.OuterClose
 
