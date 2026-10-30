@@ -496,9 +496,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     artefact, not a rate), and the last hidden layer's scale (u) at the end of pretraining;
     `experiments/lora_coord_check.py` reports coordinate concentration;
   - SGD / damped onset: a math helper gives the conditional leading log-width coefficient for an explicit scalar
-    deficit and supplied zero-diagonal two-factor Jacobian (findings 2026-10-22). Open: derive product-pair structure
-    and its Jacobian from graph rules before attaching this prediction to `onset.orders`; extend to block Jacobians;
-    calibrate shipped-path SGD crossings, including the undetermined amplitude/threshold intercept. The required O(1)
+    deficit and supplied zero-diagonal two-factor Jacobian (findings 2026-10-22); `seeded.blocks` derives the pair's
+    block Jacobian from graph rules (findings 2026-10-30). Open: attach it to `onset.orders`; calibrate shipped-path SGD crossings, including the undetermined amplitude/threshold intercept. The required O(1)
     derivatives remain task statistics;
   - Adam / Muon finite-width validation remains open: calibrate an Adam curve detector on separate seeds, test
     removed/sign-flipped/step-shuffled/time-shifted nulls, validate the proposed 1/k transient on held-out seeds,
@@ -887,13 +886,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - accumulation error (Higham–Mary √K·u, a stated assumption).
       Crossings are evaluated at the user's base constants. The results become lint checks.
       Pathwise effects (cloud task 17; findings 2026-10-29/30). Open:
-      - seeded escape (`seeded`): block Jacobians (a nonlinearity, bias or norm between the factors breaks the bilinear
-        pair, so no zoo model has a `symmetric_pairs` finding); λ for Adam / sign / Muon (a noise statistic); λ under
-        gradient-coupled L2 and unequal 1-β₁ or lr·wd exponents of the two factors; λ's batch exponent (SGD's SDE lr
-        ∝ B makes the coupling grow along B; `sde` has no critical batch to saturate it); the O(1) projection of a
-        rounding error onto the mode (shuffled predictions are anchored); `coupling` on a right factor dominated by its
-        random init; sparse seeds (bf16 round-to-nearest storage); `expand` between the factors (not declared
-        homogeneous);
+      - seeded escape (`seeded`): λ where the path's curvature block outgrows the cross block (its sign, a task
+        statistic, picks x ∈ [x²/y, y]); a trainable op between the factors (a bias over the copies is a third factor
+        of the mode); a norm / softmax between them (its internal sums are no declared reduction, so the seed is
+        undetermined); equal-row neurons (the IR expresses copies only through `expand`: an init override marking a
+        parameter's slices along a dim equal, read by `copies.computed`, would express them); λ for Adam / sign / Muon
+        (a noise statistic); λ under gradient-coupled L2 and unequal 1-β₁ or lr·wd exponents of the two factors; λ's
+        batch exponent (SGD's SDE lr ∝ B makes the coupling grow along B; `sde` has no critical batch to saturate it);
+        the O(1) projection of a rounding error onto the mode (shuffled predictions are anchored); `coupling` on a
+        right factor dominated by its random init; sparse seeds (bf16 round-to-nearest storage);
       - `adam_eps_above_noise` (fires when `first_update != 1`): decide whether its "finite-width noise" is the TP
         limit's sampling noise (then it stands) or rounding (then zero-init exact zeros carry none and it belongs to
         the `onset.cancelled` parameters);

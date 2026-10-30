@@ -3,6 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — The seeded escape extends to block Jacobians; a positive curvature block lets decay hold the saddle
+
+On the copies' zero-sum mode the right factor's output does not move at first order, so the Gauss-Newton term and the
+right's diagonal block vanish exactly (measured |H_RR| = 0 on every run). The mode map is I - M,
+M = [[Y, Xᵀ], [X, 0]]: X the cross block (φ' on the path), Y the left's curvature block (residual-weighted φ''; ReLU
+gives exactly 0 on a finite batch off its kinks). x = -λ_min(M) is Θ(‖X‖) wherever ‖Y‖ = O(‖X‖), ties included,
+for either sign of Y; beyond that it lies in [‖X‖²/‖Y‖, ‖Y‖], and Y's sign picks the end. So `seeded.blocks` reports
+both exponents and lambda is undetermined only where the curvature outgrows the cross block. Under GD alone the mode
+is always unstable (det M < 0). `pair_path` now admits activations, norms, frozen biases and skips; trainable ops,
+stream ops and ops reached through two inputs are rejected. 42 zoo pairs pass (1 before), every one at
+(cross, curvature) = (Θ(1), Θ(1)) under SGD. `symmetric_pairs` is still empty on the zoo, because equal-row neurons
+are outside the IR. Shipped path (`experiments/seeded_escape_curved.py`, one neuron's copies, φ between the factors,
+x read off the shipped Hessian, 10 seeds, n = 64/256/1024):
+- Fixed-order fp32 never splits the copies.
+- Injected modes grow at exactly the predicted rate (5 digits).
+- bf16 stochastic-rounding escapes match the prediction for tanh (14.3/16.8/16.1 against 14.1/14.5/14.6), GELU
+  (12.2/13.7/13.6 against 12.9/13.9/13.6) and ReLU (16.8/15.5/13.3 against 13.4/13.7/13.6, at 64 +3.4 ± 1.1).
+- The shuffled-order shift from n = 64 follows the √n reduction seed within noise.
+- With decoupled decay (plain GD, lr·wd = 0.12), the decayed fixed point's Y is positive definite. Measured growth
+  equals the block prediction, -0.014/-0.058/-0.053, while the cross block alone gives +0.048/+0.012/+0.025, and
+  stochastic rounding never escapes in 300 steps.
+- The saddle search fails for some GELU seeds (6, 9 and 5 of 10 found).
+
 ## 2026-10-30 — Quantisation bias leaves a residual deviation, not an instability
 
 A stored round-to-nearest GD step on a quadratic at margin m = ηS/2 stalls (2mk < ½, deviation k in spacings) or
