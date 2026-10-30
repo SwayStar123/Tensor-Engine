@@ -271,7 +271,8 @@ ATTENTION_ADAM_STEP1_OUTPUT_SIGN = Claim(
 
 ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
     name="attention_adam_step1_pivot_vanishes",
-    used_by="statement quality: why `attention_adam_limit` uses the frozen ideal program for S ≥ 2",
+    used_by=("`attention_adam_limit` compares with the frozen ideal program because for S ≥ 2 the moment-reading "
+             "one has a zero pivot"),
     statement=("For every configuration with `Prog.Reg`, at least two positions (S ≥ 2) and every T (for T ≥ 1 these "
                "uses are in the program), the limit pivots of the step-1 forward uses of W_O at positions 0 and 1 are "
                "not both nonzero. The step-0 W_V gradient is "

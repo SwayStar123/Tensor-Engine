@@ -13,7 +13,7 @@ import TensorEngine.Proofs.BatchLimit.Trained
 
 namespace TensorEngine
 
-/-- For x0 = (1, 0), one SGD step has zero gradient and no update in U's second column, and the output is invariant under replacing that column. No regularity hypothesis is needed; all other weights remain arbitrary, so the witness is not a one-point network.
+/-- For x0 = (1, 0), one SGD step has zero gradient and no update in U's second column, and the output is invariant under replacing that column. No regularity hypothesis is needed; all other weights remain arbitrary.
     Used by: the iid-network-law transport. -/
 def network_unused_input_column_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (η : ℝ) {n : ℕ} (W : Fin n → Fin n → ℝ)
@@ -49,7 +49,7 @@ def adam_network_unused_input_column_run_identity : Prop :=
       Programs.GenX.netOut c.act b.W b.U b.v Programs.AdamMlp.x0 =
         Programs.GenX.netOut c.act a.W a.U a.v Programs.AdamMlp.x0
 
-/-- Three distinct Gaussian driving blocks map exactly to the product law of two iid standard-Gaussian vectors and one iid standard-Gaussian matrix. Distinctness is the only hypothesis; the full product law is nondegenerate rather than a marginal witness.
+/-- Three distinct Gaussian driving blocks map exactly to the product law of two iid standard-Gaussian vectors and one iid standard-Gaussian matrix. Distinctness is the only hypothesis.
     Used by: transporting program-array limits to iid network initialization. -/
 def network_initial_weights_joint_law_identity : Prop :=
   ∀ {M n : ℕ} (w₀ w₁ w₂ : Fin M), w₀ ≠ w₁ → w₀ ≠ w₂ → w₁ ≠ w₂ →
@@ -57,7 +57,7 @@ def network_initial_weights_joint_law_identity : Prop :=
       ((Programs.GenX.gaussianColumn Ws w₁, Programs.GenX.gaussianColumn Ws w₂), Programs.blk Ws w₀)) =
       ((Programs.stdPi n).prod (Programs.stdPi n)).prod (Limits.weightLaw n n)
 
-/-- The first two G-vars of every finite-step SGD program are the Gaussian columns of fresh blocks 1 and 2. No analytic training hypothesis is needed; all entries of the distinct driving blocks remain free, so the initialization is not a one-point witness.
+/-- The first two G-vars of every finite-step SGD program are the Gaussian columns of fresh blocks 1 and 2. No analytic training hypothesis is needed.
     Used by: the measure-map transport from the executed SGD program to iid network initialization. -/
 def network_program_initial_columns_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T n : ℕ)
@@ -75,7 +75,7 @@ def network_law_event_transport_identity : Prop :=
     Measurable f → MeasureTheory.Measure.map f μ = ν →
       ∀ E : Set β, MeasurableSet E → μ (f ⁻¹' E) = ν E
 
-/-- At every finite width and step count, the executed SGD output bad event is measurable when act, dact, and dl are measurable (relu' = 1[· > 0] included). Weights and the target remain unrestricted, so the event is not a one-point witness.
+/-- At every finite width and step count, the executed SGD output bad event is measurable when act, dact, and dl are measurable (relu' = 1[· > 0] included). Weights and the target remain unrestricted.
     Used by: the iid-network-law transfer for every finite executed SGD horizon. -/
 def network_sgd_bad_event_measurable_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ), Measurable act → Measurable dact → Measurable dl →
@@ -85,7 +85,7 @@ def network_sgd_bad_event_measurable_identity : Prop :=
           (Programs.GenX.sgdRun act dact dl η θ t).1
           (Programs.GenX.sgdRun act dact dl η θ t).2.2 ![1, 0] - c|}
 
-/-- Four distinct Gaussian driving blocks map exactly to two iid input columns, an independent hidden matrix, and an independent readout vector. Distinctness is the only hypothesis; the full product Gaussian law is nondegenerate rather than a marginal witness.
+/-- Four distinct Gaussian driving blocks map exactly to two iid input columns, an independent hidden matrix, and an independent readout vector. Distinctness is the only hypothesis.
     Used by: the full iid-network initialization transport, including U's otherwise unused second column. -/
 def network_initial_weights_with_unused_column_identity : Prop :=
   ∀ {M n : ℕ} (w₀ w₁ w₂ w₃ : Fin M), w₀ ≠ w₁ → w₀ ≠ w₂ → w₀ ≠ w₃ →

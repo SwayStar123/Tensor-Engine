@@ -175,9 +175,10 @@ ADAM_BATCH_LIMIT = Claim(
     name="adam_batch_limit",
     used_by=("validation (tests/test_claims_adam_batch.py): the infinite-width limit of T executed μP Adam steps "
              "(entrywise, with ε, batch-mean gradient) of an MLP with an n x n hidden matrix on a batch of B > 1 "
-             "inputs exists and is the ideal NETSOR⊤+ program's limit (Tensor Programs IVb): under the engine's μP Adam "
-             "rules the training dynamics of a hidden matrix trained by Adam on a batch have a finite, width-independent "
-             "limit (O(1)); that the limit moves (Θ(1) feature learning) is checked numerically, not proved"),
+             "inputs exists and is the ideal NETSOR⊤+ program's limit (Tensor Programs IVb): for bounded act and act' "
+             "(tanh, sigmoid), under the engine's μP Adam rules the training dynamics of a hidden matrix trained by "
+             "Adam on a batch have a finite, width-independent limit (O(1)); that the limit moves (Θ(1) feature "
+             "learning) is checked numerically, not proved"),
     statement=(_NET + " Hypotheses: act, act', ℓ'_b (b < B) Lipschitz; act and act' bounded (tanh with the logistic "
                "loss); 0 < β₂ < 1; ε > 0 (`AdamBatch.Reg`). NO pivot, rank or input condition: repeated, dependent, "
                "zero and antipodal inputs and classes whose signed labels cancel (zero limit pivots, "

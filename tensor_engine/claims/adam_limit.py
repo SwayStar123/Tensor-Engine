@@ -135,9 +135,9 @@ ADAM_MLP_T_STEPS_LIMIT = Claim(
     name="adam_mlp_t_steps_limit",
     used_by=("validation (tests/test_claims_adam_limit.py): the infinite-width limit of T executed μP Adam steps "
              "(entrywise, with ε) of an MLP with an n x n hidden matrix exists and is the ideal NETSOR⊤+ program's "
-             "limit (Tensor Programs IVb): under the engine's μP Adam rules the training dynamics of a hidden matrix "
-             "trained by Adam have a finite, width-independent limit (O(1)); that the limit moves (Θ(1) feature "
-             "learning) is checked numerically, not proved"),
+             "limit (Tensor Programs IVb): for bounded act and act' (tanh, sigmoid), under the engine's μP Adam "
+             "rules the training dynamics of a hidden matrix trained by Adam have a finite, width-independent limit "
+             "(O(1)); that the limit moves (Θ(1) feature learning) is checked numerically, not proved"),
     statement=(_NET + " Hypotheses: act, act', ℓ' Lipschitz; act and act' bounded (tanh with the logistic loss); "
                "0 < β₂ < 1; ε > 0 (`AdamMlp.Reg`). NO pivot or rank condition (zero limit pivots, e.g. of the "
                "transposed uses when the limit backward signals are dependent, are allowed). Then (1) the executed "

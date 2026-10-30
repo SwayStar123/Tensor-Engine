@@ -157,7 +157,7 @@ def attention_adam_step1_output_sign_identity : Prop :=
       * Programs.AttentionAdam.Prog.momLim c T (.fm 1 0) < 0
 
 /-- For every configuration with `Prog.Reg`, at least two positions (S ≥ 2) and every T (for T ≥ 1 these uses are in the program), the limit pivots of the step-1 forward uses of W_O at positions 0 and 1 are not both nonzero. The step-0 W_V gradient is rank one (every position's backward signal is ℓ'_p(f_0p) times the transposed G-var v̂_0 = W_Oᵀ v_0/√n), so the step-1 W_V event at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; H_q − λ_q c is uncorrelated with c = Σ_p κ_p H_p, hence averages out (reflection symmetry of the Gaussian image law), so G_q(κ y) = λ_q g(y) for one g. The inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) then add at most one direction to span{V_0q} = span{A_0q}: A_10 or A_11 is a fixed combination of earlier inputs of the class, a zero pivot (`GenX.pivot_zero_of_comb`). Checked on the shipped run in tests/test_claims_attention_adam.py.
-    Used by: statement quality: why `attention_adam_limit` uses the frozen ideal program for S ≥ 2. -/
+    Used by: `attention_adam_limit` compares with the frozen ideal program because for S ≥ 2 the moment-reading one has a zero pivot. -/
 def attention_adam_step1_pivot_vanishes_identity : Prop :=
   ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ) (hS : 2 ≤ S), Programs.AttentionAdam.Prog.Reg c →
     ¬ (Programs.AttentionAdam.Prog.pPiv c T (Programs.AttentionAdam.Prog.idx (.fo 1 ⟨0, by omega⟩ : Programs.AttentionAdam.Prog.Slot S d)) ∧

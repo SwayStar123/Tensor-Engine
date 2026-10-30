@@ -200,9 +200,9 @@ _NS = "Programs.GenX.NonSmooth"
 
 BATCH_RELU_MLP_T_STEPS = Claim(
     name="batch_relu_mlp_t_steps",
-    used_by=("T batch SGD steps of a RELU MLP at the infinite-width limit (round 3's `netsor_relu_mlp_t_steps` for "
-             "B = 1), under the no-atom hypothesis of the piecewise master theorem, repeated or dependent inputs "
-             "included; tests/test_claims_batch_limit.py checks it numerically, for generic inputs and for a repeated "
+    used_by=("T batch SGD steps of a RELU MLP at the infinite-width limit (`netsor_relu_mlp_t_steps` is the B = 1 "
+             "program), under the assumed no-atom hypothesis (`KinksOK`) of the piecewise master theorem, repeated or "
+             "dependent inputs included; tests/test_claims_batch_limit.py checks it numerically, for generic inputs and for a repeated "
              "input whose pivot vanishes"),
     statement=("CONDITIONAL theorem (no atom at the kinks). The program of `batch_mlp_t_steps_executed` with act = relu "
                "(`Ops.relu`) and act' = 1[· > 0] (`NonSmooth.heav`, torch's relu'(0) = 0), written as piecewise "
@@ -213,9 +213,11 @@ BATCH_RELU_MLP_T_STEPS = Claim(
                "G-vars, every moment and the executed output on every batch and evaluation input after t ≤ T steps "
                "converge in probability (`Cfg.relu_limit`, via `netsor_piecewise_master_frozen` and "
                "`netsor_piecewise_rank_stable`). Under (ND) `Programs.GenX.NonDegenerateG` too, averages of every "
-               "degree converge (`Cfg.relu_limit_of_pivots`). NOT proved here: KO for B > 1 (round 3 proves it for one "
-               "input, `relu_t_kinksOK`); tests/test_claims_batch_limit.py checks it numerically at its two runs "
-               "(generic and repeated input: the limit mass of h1_s, h2_s within δ of 0 shrinks like δ). " + _INIT),
+               "degree converge (`Cfg.relu_limit_of_pivots`). NOT proved here: KO for B > 1 (it fails whenever a training or "
+               "evaluation input is 0; `relu_t_kinksOK` proves the analogous condition for the program of "
+               "`netsor_relu_mlp_t_steps`, not for this `Cfg`); tests/test_claims_batch_limit.py checks it "
+               "numerically at its two runs (generic and repeated input: the limit mass of h1_s, h2_s within δ of 0 "
+               "shrinks like δ). " + _INIT),
     terms=(),
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →

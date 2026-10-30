@@ -20,7 +20,7 @@ NETWORK_UNUSED_INPUT_COLUMN = Claim(
     used_by="the iid-network-law transport",
     statement=("For x0 = (1, 0), one SGD step has zero gradient and no update in U's second column, and the output "
                "is invariant under replacing that column. No regularity hypothesis is needed; all other weights "
-               "remain arbitrary, so the witness is not a one-point network."),
+               "remain arbitrary."),
     terms=(),
     lean_identity="""
 ∀ (act dact dl : ℝ → ℝ) (η : ℝ) {n : ℕ} (W : Fin n → Fin n → ℝ)
@@ -77,8 +77,7 @@ NETWORK_INITIAL_WEIGHTS_JOINT_LAW = Claim(
     name="network_initial_weights_joint_law",
     used_by="transporting program-array limits to iid network initialization",
     statement=("Three distinct Gaussian driving blocks map exactly to the product law of two iid standard-Gaussian "
-               "vectors and one iid standard-Gaussian matrix. Distinctness is the only hypothesis; the full product "
-               "law is nondegenerate rather than a marginal witness."),
+               "vectors and one iid standard-Gaussian matrix. Distinctness is the only hypothesis."),
     terms=(),
     lean_identity="""
 ∀ {M n : ℕ} (w₀ w₁ w₂ : Fin M), w₀ ≠ w₁ → w₀ ≠ w₂ → w₁ ≠ w₂ →
@@ -92,8 +91,7 @@ NETWORK_PROGRAM_INITIAL_COLUMNS = Claim(
     name="network_program_initial_columns",
     used_by=("the measure-map transport from the executed SGD program to iid network initialization"),
     statement=("The first two G-vars of every finite-step SGD program are the Gaussian columns of fresh blocks 1 "
-               "and 2. No analytic training hypothesis is needed; all entries of the distinct driving blocks remain "
-               "free, so the initialization is not a one-point witness."),
+               "and 2. No analytic training hypothesis is needed."),
     terms=(),
     lean_identity="""
 ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T n : ℕ)
@@ -126,7 +124,7 @@ NETWORK_SGD_BAD_EVENT_MEASURABLE = Claim(
     used_by="the iid-network-law transfer for every finite executed SGD horizon",
     statement=("At every finite width and step count, the executed SGD output bad event is measurable when act, "
                "dact, and dl are measurable (relu' = 1[· > 0] included). Weights and the target remain "
-               "unrestricted, so the event is not a one-point witness."),
+               "unrestricted."),
     terms=(),
     lean_identity="""
 ∀ (act dact dl : ℝ → ℝ), Measurable act → Measurable dact → Measurable dl →
@@ -142,8 +140,7 @@ NETWORK_INITIAL_WEIGHTS_WITH_UNUSED_COLUMN = Claim(
     name="network_initial_weights_with_unused_column",
     used_by="the full iid-network initialization transport, including U's otherwise unused second column",
     statement=("Four distinct Gaussian driving blocks map exactly to two iid input columns, an independent hidden "
-               "matrix, and an independent readout vector. Distinctness is the only hypothesis; the full product "
-               "Gaussian law is nondegenerate rather than a marginal witness."),
+               "matrix, and an independent readout vector. Distinctness is the only hypothesis."),
     terms=(),
     lean_identity="""
 ∀ {M n : ℕ} (w₀ w₁ w₂ w₃ : Fin M), w₀ ≠ w₁ → w₀ ≠ w₂ → w₀ ≠ w₃ →

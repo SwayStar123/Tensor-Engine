@@ -134,10 +134,11 @@ _HYPS_TEXT = ("Hypotheses: act, act' (dact), ℓ' (dl) Lipschitz; act' bounded (
               "where τ*_w = `tauM T μ muMomStar w` = tr(C_wᵀ P*_w C_w Q*_w) is the limit of n ‖N_w‖_F² for the Nesterov "
               "input N_w, computed from the executed program's limit moments (`Programs.GenX.Muon.muMomStar` with nz = "
               "`nzExec ε0`): the executed normalisation τ ↦ 1/(√τ + ε0) is then continuous at every τ*_w the program reads "
-              "(`continuousAt_nzExec`). For ε0 > 0 there is no condition on the limit; for ε0 = 0, τ*_w > 0 holds under "
-              "`muon_mlp_t_steps_pivots`. The condition is needed: with the squared loss and target 0, f*_0 = 0 and τ*_0 = 0, "
-              "and at ε0 = 0 Muon normalises the vanishing gradient, so W moves by Θ(1) along the random sign of f_0 and "
-              "f_1 does not concentrate (tests/test_claims_muon_limit.py::test_tau_condition_is_needed_at_eps0_zero). NO "
+              "(`continuousAt_nzExec`). For ε0 > 0 there is no condition on the limit (when τ*_w = 0 this is a limit statement "
+              "only: findings 2026-10-29); for ε0 = 0, τ*_w > 0 holds under `muon_mlp_t_steps_pivots`. Numerically, f_1 "
+              "does not concentrate at ε0 = 0 without it (6 seeds, n ≤ 1024): with the squared loss and target 0, f*_0 = 0 "
+              "and τ*_0 = 0, and Muon normalises the vanishing gradient, so W moves by Θ(1) along the random sign of f_0 "
+              "(tests/test_claims_muon_limit.py::test_tau_condition_is_needed_at_eps0_zero). NO "
               "pivot, injectivity or nondegeneracy condition, any μ and η (act = silu, not injective, is checked against "
               "the shipped optimizer).")
 

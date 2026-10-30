@@ -184,9 +184,9 @@ NORM_MLP_ADAM_OUTER_CONSISTENT = Claim(
 NORM_MLP_ADAM_T_STEPS_LIMIT = Claim(
     name="norm_mlp_adam_t_steps_limit",
     used_by=("the infinite-width limit of T executed μP Adam steps of a network with an RMS normalisation exists "
-             "and is the ideal NETSOR⊤+ program's limit (Tensor Programs IVb): the engine's μP Adam rules keep a "
-             "normalised network's training dynamics finite and width-independent; that the limit moves (Θ(1) "
-             "feature learning) is not proved here"),
+             "and is the ideal NETSOR⊤+ program's limit (Tensor Programs IVb): for bounded act and act' (tanh, "
+             "sigmoid), the engine's μP Adam rules keep a normalised network's training dynamics finite and "
+             "width-independent; that the limit moves (Θ(1) feature learning) is not proved here"),
     statement=("For the network and programs of `norm_mlp_adam_t_steps_executed`, the consistent pair of "
                "`norm_mlp_adam_outer_consistent` and " + _HYP + "; NO pivot or rank condition. Then (1) the executed "
                "output after t ≤ T steps converges in probability to "
