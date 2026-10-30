@@ -168,6 +168,50 @@ DUAL_STEP = Claim(
 """,
 )
 
+MAX_NORM_STEP = Claim(
+    name="max_norm_step",
+    used_by=("max_norm.bound (the largest ratio of two use norms of a parameter: which use's norm the max of its uses' "
+             "norms is, `max_norm.governing`, read by `param_geometry` along the scaling axes and by `dual.Dual` at "
+             "the executed sizes), max_norm._certified (the gap a decomposition certifies)"),
+    statement=("On a real m x n matrix M (columns of length m, n of them; rows of length n): (a) if ||M x|| <= c ||x|| "
+               "for every x, every column and every row has l2 norm <= c; (b) if every column has norm <= b, ||M x|| "
+               "<= sqrt(n) b ||x||; if every row has, ||M x|| <= sqrt(m) b ||x||; (c) if every entry has |M_ij| <= a, "
+               "every column has norm <= sqrt(m) a; if every row has norm <= b, every column has norm <= sqrt(m) b; an "
+               "entry is at most its column's norm (rows: (c) on the transpose). So between an operator norm, a "
+               "largest line and a largest entry, each scaled, sup_D n_j(D) / n_k(D) is the ratio of the scales times "
+               "1 or the square root of one count: the line's length, the number of lines, or m n ((b) then (c)); each "
+               "is attained (a unit vector, equal lines, one line, a constant matrix). (d) Weak duality: if <H_k, D> "
+               "<= d_k for every k, <sum_k H_k, D> <= sum_k d_k; if every column of D has norm <= 1, <H, D> <= sum_j "
+               "||H_j||; if every |D_ij| <= 1, <H, D> <= sum |H_ij| (scaled norms by linearity; the operator norm's "
+               "dual is `dual_step` (c)). So a D in every use's unit ball and a decomposition G = sum_k G_k bracket "
+               "the steepest-descent value in the max of the norms: <G, D> <= max <= sum_k ||G_k||_k*. Exponent "
+               "reading: the square root of a count N^size is N^(size / 2)."),
+    terms=((("size", F(1, 2)),),),
+    lean_identity="""
+(∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (c : ℝ),
+  (∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) →
+    (∀ j, ∑ i, M i j ^ 2 ≤ c ^ 2) ∧ ∀ i, ∑ j, M i j ^ 2 ≤ c ^ 2) ∧
+(∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (b : ℝ), (∀ j, ∑ i, M i j ^ 2 ≤ b ^ 2) →
+  ∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ (Real.sqrt n * b) ^ 2 * ∑ j, x j ^ 2) ∧
+(∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (b : ℝ), (∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) →
+  ∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ (Real.sqrt m * b) ^ 2 * ∑ j, x j ^ 2) ∧
+(∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (a : ℝ), (∀ i j, M i j ^ 2 ≤ a ^ 2) →
+  ∀ j, ∑ i, M i j ^ 2 ≤ (Real.sqrt m * a) ^ 2) ∧
+(∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (b : ℝ), (∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) →
+  ∀ j, ∑ i, M i j ^ 2 ≤ (Real.sqrt m * b) ^ 2) ∧
+(∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (i : Fin m) (j : Fin n), M i j ^ 2 ≤ ∑ i', M i' j ^ 2) ∧
+(∀ (K m n : ℕ) (H : Fin K → Matrix (Fin m) (Fin n) ℝ) (D : Matrix (Fin m) (Fin n) ℝ) (d : Fin K → ℝ),
+  (∀ k, ∑ i, ∑ j, H k i j * D i j ≤ d k) → ∑ i, ∑ j, (∑ k, H k i j) * D i j ≤ ∑ k, d k) ∧
+(∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ), (∀ j, ∑ i, D i j ^ 2 ≤ 1) →
+  ∑ i, ∑ j, H i j * D i j ≤ ∑ j, Real.sqrt (∑ i, H i j ^ 2)) ∧
+∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ), (∀ i j, |D i j| ≤ 1) →
+  ∑ i, ∑ j, H i j * D i j ≤ ∑ i, ∑ j, |H i j|
+""",
+    lean_scaling="""
+∀ (N s : ℝ), 0 < N → Real.sqrt (N ^ s) = N ^ ({c0_size} * s)
+""",
+)
+
 FLAT_SINGULAR_VALUE = Claim(
     name="flat_singular_value",
     used_by="calculus._singular (full-rank block: ||G||_F spread over r = min(b_in, b_out) comparable singular values)",
@@ -640,9 +684,9 @@ ROTATED_DAMPING = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    RANK_ONE_FROBENIUS, SPECTRAL_ENTRY_SCALE, DUAL_STEP, FLAT_SINGULAR_VALUE, GRAM_EIGENVALUE, KRONECKER_RANK_ONE,
-    KRONECKER_SINGULAR_MAP, ADAM_STEP_BOUND, SIGN_STEP, SGD_MOMENTUM, ADAM_DAMPING, ORTHOGONAL_DAMPING,
-    KRONECKER_DAMPING, GRAFT_NORM, ROTATED_RANK_ONE, ROTATED_DAMPING,
+    RANK_ONE_FROBENIUS, SPECTRAL_ENTRY_SCALE, DUAL_STEP, MAX_NORM_STEP, FLAT_SINGULAR_VALUE, GRAM_EIGENVALUE,
+    KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ADAM_STEP_BOUND, SIGN_STEP, SGD_MOMENTUM, ADAM_DAMPING,
+    ORTHOGONAL_DAMPING, KRONECKER_DAMPING, GRAFT_NORM, ROTATED_RANK_ONE, ROTATED_DAMPING,
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check

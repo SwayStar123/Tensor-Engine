@@ -1,4 +1,8 @@
 # Done
+- **DUAL for tied and packed parameters (2026-10-30).** A parameter whose uses read it differently or in slices steps
+  in the max of their norms (`max_norm`): a use's own step where its norm bounds the others' (tight ratios, claim
+  `max_norm_step`), disjoint slices apart, else a solve stopped on a certified duality gap; exponent rules from the use
+  whose norm the max is along the scaling axes. Tied embeddings and packed MHA biases derive and execute.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

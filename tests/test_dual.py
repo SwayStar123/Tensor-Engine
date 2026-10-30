@@ -40,6 +40,7 @@ EXPECTED = {
     "grouped": (conformance_cases()["grouped"].graph, {"W_block": "spectral", "embed": "columns", "ln": "sign",
                                                          "ln_f": "sign"}),
     "depth_read": (conformance_cases()["depth_read"].graph, _READS),
+    "tied": (lambda: M.deep_transformer(tied=True), {**_TRANSFORMER, "embed": "spectral"}),     # the max of two uses
 }
 
 
@@ -65,15 +66,6 @@ def test_block_fans_follow_the_roles():
     assert fans["W_up"] == (n, n) and fans["unembed"] == (n, ONE)
     reads = param_geometry(conformance_cases()["depth_read"].graph())
     assert (reads["read_out"].norm.fan_in, reads["read_out"].norm.fan_out) == (n, ONE)
-
-
-def test_a_tied_parameter_has_no_closed_form_dual():
-    """A tied embedding / head is a lookup and an RMS→RMS operator: its norm is their max, whose dual has no closed form,
-    so DUAL refuses the model instead of picking one of them."""
-    norm = param_geometry(M.deep_transformer(tied=True))["embed"].norm
-    assert norm.kind is None and "embed" in norm.reason and "unembed" in norm.reason
-    with pytest.raises(DerivationError, match="no steepest-descent step"):
-        derive_for(M.deep_transformer(tied=True), DUAL)
 
 
 def test_derived_lrs_carry_no_width_or_depth_exponent():

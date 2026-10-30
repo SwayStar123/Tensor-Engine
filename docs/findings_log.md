@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — A tied matrix under DUAL steps in its head's norm, with lr n
+
+`dual.DUAL` steps a parameter with several uses in the max of their norms (`max_norm`). For a tied embedding / head
+(stored d x vocab) the head's RMS→RMS norm bounds the lookup's largest column RMS by sqrt(vocab) / d (tight, claim
+`max_norm_step`), so with vocab fixed the max is the head's norm along width and the step its scaled polar factor. At
+GPT-2 (768, 50257) and Gemma sizes sqrt(vocab) <= d, so the executed step is exactly that; below it both uses can bind
+and a certified solve runs. On `deep_transformer(tied=True)` the tied matrix's lr is n (eps n^-1/2), every other lr
+n^0: the derivation gives the head use an n^-1 output multiplier (the lookup needs Θ(1) entries), the use norms carry
+no multipliers, so per unit lr the head's output moves by n^-1 and the lr restores it. Both uses move Θ(1) per step;
+neither is lazy. With the multiplier in the head's norm the two norms are equivalent up to Θ(1) (vocab fixed) and the
+lookup's column step would give lr n^0, Modula-style; not done, since multipliers are derived after the norms. With
+vocab growing (`lookup_mlp(tied=True)`) the head still governs, lr n^(1/2).
+
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
 All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence
