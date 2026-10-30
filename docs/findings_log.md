@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — Act-generic Adam limits need no bounded act; relu Adam needs a no-atom device, disjoint supports give it for batches
+
+The act-generic Adam limits (batch, NormAdam) need act' bounded and Lipschitz (or a piecewise expression with no atom
+along the limit rows, `KinkFree`), not act bounded. For relu, `KinkFree` is `NullTop` (no atom of h1*_(r,b), h2*_(t,b)
+at 0), proved for the single-input MLP, for NormAdam with a trained gain at every program scale (ε_norm ≥ 0, ℓ' never
+0) and for batches with nonzero inputs of pairwise disjoint supports (`adam_batch_relu_null_top`). Disjointness is a
+proof device: with overlapping supports the same-coordinate separation fails (counter-direction x_b = (1, 1),
+w ∝ (1, −1)), and `NullTop` there is open, as is what the limit does at an atom (zero input). Shipped-optimizer checks:
+the relu outputs concentrate like n^(-1/2) across seeds for the one-hot batch and for NormAdam.
+
 ## 2026-10-30 — A zero input breaks batch ReLU's syntactic KinksOK; at one step it is the only obstruction
 
 `KinksOK` asks for no atom at 0 of every kink argument h1_s, h2_r in the limit. A zero input puts that atom under the

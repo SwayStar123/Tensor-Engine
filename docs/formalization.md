@@ -871,7 +871,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Executed shipped Adam (`EngineOptimizer` free path) on round 2's MLP (U, W n×n, v), μP lr / ε, batch 1, T steps,
   is exactly a GenX program whose events are the finite-n outer averages over the entrywise update history
   (`adam_mlp_t_steps_executed`); the limit outer functions are Lipschitz and consistent (`adam_outer_consistent`)
-- [x] Limit (`adam_mlp_t_steps_limit`): act, act', ℓ' Lipschitz, act and act' bounded, 0 < β2 < 1, ε > 0; no pivot or
+- [x] Limit (`adam_mlp_t_steps_limit`): act, act', ℓ' Lipschitz, act' bounded (act need not be), 0 < β2 < 1, ε > 0; no pivot or
   rank hypothesis (frozen ideal program); the executed output and every degree-1 average of the network's trained
   quantities (h1, act(h1), h2, v, δh2) converge; tanh + logistic for every η, β1 (`adam_mlp_tanh_logistic`). Structure:
   the transposed pivots are nonzero (δh2*_t L²-independent) for η ≠ 0, act injective, act' never 0 and not constant,
@@ -900,6 +900,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   weighted run identity (`adam_batch_tanh_weighted`) and the expanded batch's trained averages in terms of the weighted
   distinct batch (`adam_batch_tanh_weighted_limit`; δh2 compared after dividing by the class weight).
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
+- [x] Relu batch Adam (`adam_batch_relu_*`): `adam_batch_relu_limit` keeps the no-atom hypothesis `NullTop`;
+  `adam_batch_relu_null_top` discharges it for nonzero inputs with pairwise disjoint supports (a proof device, forces
+  B ≤ d; witness `adam_batch_relu_witness`, one-hot), giving `adam_batch_relu_limit_disjoint` and the network law.
+  Not covered: `NullTop` for overlapping, repeated or cancelling batches (the device fails; counter-direction
+  x_b = (1, 1), w ∝ (1, −1)), T = 1 for any inputs
 - [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, `adam_batch_network_law`; shared transport `netLaw_tendsto_cols` / `netLawD_tendsto`)
 - Open: the ε = 0 limit at ℓ'(f*_0) ≠ 0 (an a.e. outer LLN for the 0-homogeneous Q = m̂/√v̂ is missing); that the limit moves
   (checked numerically)
@@ -985,7 +990,9 @@ network form is restated for every MLP instance, batch programs included (`*_net
   law: `norm_mlp_adam_t_steps_network_law`; Monte Carlo check of the limit, rejecting the frozen-gain limit (slow test).
   ε_norm = 0 (the executed network at eps 0): through clipped programs equal to it where every μ_t ≥ δ, a δ-uniform
   moment floor and P(some μ_t < δ) → 0 (`norm_mlp_adam_eps0_limit`, tanh witness, network law); act bounded away from 0
-  on a half-line is a proof device for that floor. Not covered: relu, batch > 1
+  on a half-line is a proof device for that floor. Relu (trained gain, ε_norm ≥ 0, ℓ' never 0): the no-atom hypothesis
+  is proved for every program scale (`norm_mlp_adam_relu_null_top`), so `norm_mlp_adam_relu_limit`,
+  `norm_mlp_adam_relu_eps0_limit` and their network laws hold. Not covered: batch > 1
 - [x] Residual stream (`claims/residual_limit.py`; branch c·W_l act(x_l)/√n, NO normalisation in the branch: pre-norm
   not covered): limit recursion q_(l+1) = q_l + c²σw² E act(√q_l Z)² (`residual_init_limit`); with c = c0 L^−α bounded
   in L for α ≥ ½, divergent for α < ½ (`residual_init_depth`); T SGD steps exact and convergent with no pivots

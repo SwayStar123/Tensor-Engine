@@ -96,7 +96,7 @@ theorem norm_mlp_adam_relu_eps0_limit_identity_holds : norm_mlp_adam_relu_eps0_l
   exact ⟨hμ, hbad, fun t ht ε hε => hout t ht ε hε, fun sel hsel f L hf ε hε => havg sel hsel hf ε hε⟩
 
 theorem norm_mlp_adam_relu_logistic_identity_holds : norm_mlp_adam_relu_logistic_identity := by
-  intro η β₁ β₂ εA εN γ ηG T hb2 hb2' hεA c
+  intro η β₁ β₂ εA εN γ ηG c
   exact Programs.NormAdamExec.reluCfg_hyps η β₁ β₂ εA εN γ ηG
 
 theorem norm_mlp_adam_moments_executed_identity_holds : norm_mlp_adam_moments_executed_identity := by

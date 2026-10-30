@@ -379,10 +379,11 @@ NORM_MLP_ADAM_TANH_EPS0 = Claim(
 _RELU_HYP = ("act = `Ops.relu`, act' = 1[· > 0] = `NonSmooth.heav` (relu'(0) = 0 as torch), ℓ' Lipschitz and never 0, "
              "η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, any T and any gain learning rate η_G (frozen "
              "included)")
-_RELU_HYP_L = ("c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → Programs.GenX.Lip c.dl → (∀ f, c.dl f ≠ 0) → "
+RELU_HYP_L = ("c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → Programs.GenX.Lip c.dl → (∀ f, c.dl f ≠ 0) → "
                "c.η ≠ 0 → c.γ ≠ 0 → 0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ → c.β₂ < 1 → 0 < c.εAdam →")
-_RELU_DEVICES = ("The no-atom hypothesis is a sufficient proof device, not a claim that the limit fails without it; "
-                 "γ ≠ 0 is needed only to prove it (γ = 0 makes x1_0 ≡ 0 and h2*_0 ≡ 0), as is η ≠ 0. ")
+_RELU_DEVICES = ("The no-atom hypothesis is a sufficient proof device, not a claim that the limit fails without it. "
+                 "ℓ' never 0 (excluding the squared loss), η ≠ 0 and 0 ≤ β₁ are used only to prove it; γ ≠ 0 is "
+                 "necessary for it (γ = 0 makes x1_0 ≡ 0 and h2*_0 ≡ 0, an atom at 0). ")
 
 NORM_MLP_ADAM_RELU_NULL_TOP = Claim(
     name="norm_mlp_adam_relu_null_top",
@@ -393,15 +394,8 @@ NORM_MLP_ADAM_RELU_NULL_TOP = Claim(
                "`NormAdamExec.Cfg` with its scale: the network's program or `clip c δ`): `NormAdamExec.RegA p` (the "
                "scale Lipschitz and positive), " + _RELU_HYP + ". Then for the constructed pair the limit "
                "pre-activations h1*_r (r < T) and h2*_t (t ≤ T) have no atom at 0 (`NormAdamExec.NullTop`). " +
-               _RELU_DEVICES + "Proof: h2*_t is affine in the coordinate of the forward use of W with slope its "
-               "pivot. The pivots are nonzero (`relu_piv_all`): the forward input x1_t = g_t h1_t s(μ_t) of step "
-               "t ≥ 1, on {h1_(t-1) > R} (`pos_h1_R`), along the coordinate of the transposed use at t − 1, is a "
-               "continuous function of its row value y: Adam's newest entry moves h1_t by −η A and g_t by −η_G B, "
-               "with A, B → ±c₀ as the entry → ±∞, so the limits at ±∞ differ by 2 c₀ s (η_G h1 + η |g|) ≠ 0 for "
-               "h1 > R (`AdamMlp.gain_sep`); the transposed input jumps with h2. h1* and the trained gain are Adam "
-               "histories gated by 1[h1 > 0] (`AdamMlp.traj`): their level sets at the last active step r are "
-               "null along ξ_(bI r), slope g_r s(μ_r) L resp. s(μ_r) h1_r L (`AdamMlp.frz_null`, with η_G for the "
-               "gain), and {g_r = 0} is null (`null_gm`)."),
+               _RELU_DEVICES + "Proof: the nonzero pivots (`relu_piv_all`) make h2*_t affine "
+               "and the level sets of h1*, g* null along a Gaussian coordinate (`Proofs/NormAdam/ReluNull.lean`)."),
     terms=(),
     lean_identity=f"""
 ∀ (p : {P}.Cfg) (T : ℕ), {P}.RegA p → p.act = Ops.relu → p.dact = Programs.GenX.NonSmooth.heav →
@@ -412,8 +406,9 @@ NORM_MLP_ADAM_RELU_NULL_TOP = Claim(
 NORM_MLP_ADAM_RELU_LIMIT = Claim(
     name="norm_mlp_adam_relu_limit",
     used_by=("the infinite-width limit of T executed μP Adam steps of a relu network with an RMS normalisation and "
-             "a trained gain, with no hypothesis beyond the hyperparameter ranges: the engine's μP Adam rules keep "
-             "its training finite and width-independent"),
+             "a trained gain, with no atom hypothesis (only the ranges of `norm_mlp_adam_relu_null_top`, which "
+             "include ℓ' never 0): the engine's μP Adam rules keep its training finite and width-independent "
+             "(validation: tests/test_claims_norm_adam.py)"),
     statement=("The instance of `norm_mlp_adam_pw_limit` with e = step(var 0) whose no-atom hypothesis is "
                "`norm_mlp_adam_relu_null_top` (for the network's program, ε_norm > 0): the network of "
                "`norm_mlp_adam_t_steps_executed` with " + _RELU_HYP + " and ε_norm > 0. Conclusions and proof as "
@@ -421,7 +416,7 @@ NORM_MLP_ADAM_RELU_LIMIT = Claim(
                "input, batch 1."),
     terms=(),
     lean_identity=f"""
-∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {_RELU_HYP_L} 0 < c.εNorm →
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {RELU_HYP_L} 0 < c.εNorm →
   {_LIMITS}
 """,
 )
@@ -438,7 +433,7 @@ NORM_MLP_ADAM_RELU_EPS0_LIMIT = Claim(
                "and route as `norm_mlp_adam_pw_eps0_limit`. " + _RELU_DEVICES + "One input, batch 1."),
     terms=(),
     lean_identity=f"""
-∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {_RELU_HYP_L} 0 ≤ c.εNorm →
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {RELU_HYP_L} 0 ≤ c.εNorm →
   {_EPS0}
 """,
 )
@@ -452,7 +447,7 @@ NORM_MLP_ADAM_RELU_LOGISTIC = Claim(
                "0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, any η_G and ε_norm (> 0, resp. ≥ 0)."),
     terms=(),
     lean_identity=f"""
-{_HPAR}
+∀ η β₁ β₂ εA εN γ ηG : ℝ,
   let c := {P}.reluCfg η β₁ β₂ εA εN γ ηG
   c.act = Ops.relu ∧ c.dact = Programs.GenX.NonSmooth.heav ∧ Programs.GenX.Lip c.dl ∧ ∀ f, c.dl f ≠ 0
 """,

@@ -164,10 +164,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      B = 2 at T = 1 (`batch_relu_fresh_witness`). Open: a B ≥ 2, T ≥ 2 witness (needs the pivot of a step's second
      example and the transposed pivots of the last step), and a freshness-free statement for T ≥ 2 (cancelling
      histories, e.g. a repeated input with conflicting labels, fail freshness);
-   - Adam + ReLU (`adam_relu_*`, one input): the instance act' = step(var 0) of the act-generic MLP limit
-     `adam_mlp_pw_limit` (frozen piecewise route, no pivots; act unbounded, act' any bounded Lipschitz piecewise
-     expression without atoms, `KinkFree`); the no-atom conditions are proved (`adam_relu_t_steps_limit_momentum`).
-     Open: batch Adam + ReLU and NormAdam + relu on the same seam (`GenX.RowsLLN P`, `NonSmooth.frozen_rows_lln_pw`);
+   - Adam + ReLU: the instance act' = step(var 0) of the act-generic limits (MLP, batch, NormAdam; frozen piecewise
+     route, no pivots; act unbounded, act' any bounded Lipschitz piecewise expression without atoms, `KinkFree`).
+     Done: one input (`adam_relu_t_steps_limit_momentum`); batch Adam under pairwise disjoint nonzero input supports,
+     a proof device (`adam_batch_relu_limit_disjoint`, `NullTop` by relu pivots, one-hot witness) and other batches
+     conditional on `NullTop` (`adam_batch_relu_limit`); NormAdam with a trained gain for ε_norm ≥ 0
+     (`norm_mlp_adam_relu_*`); network laws. Open: `NullTop` for overlapping supports (`null_h1_overlap`: the device
+     fails, counter-direction x_b = (1, 1), w ∝ (1, −1)), the h2 FwdFresh port, T = 1 for any inputs (missing
+     `null_h2_one`);
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
    - **Parked 2026-10-22:** TailUI (degree ≥ 2 tests) for Adam's h2_t. Done: δh2_t and every non-h2 quantity at every
      degree under `Reg` (`adam_net_avg_all_degrees`, network law `adam_net_avg_all_degrees_network_law`), h2_t (t ≥ 1)
@@ -175,8 +179,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Open: h2_t pivot-free. Missing lemma `adam_fwd_gvar_mom`: the 2r-th empirical moment of the forward G-var
      W_0 x1_t/√n is bounded in probability without bounding the inverse empirical pivots of the transposed uses, a
      finite-width Stein / CLT-rate bound (mean-square closeness to the frozen program transfers no higher moment).
-   - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 done): ε_norm = 0 needs act bounded away from 0 on a
-     half-line (a proof device for a δ-uniform moment floor); relu (`KinksOK`); batch > 1;
+   - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 and relu done): ε_norm = 0 needs act bounded away from 0
+     on a half-line (a proof device for a δ-uniform moment floor). Open: batch > 1 (a new program, ~2600 + 700 lines;
+     relu with a trained gain: the pivot route fails even with disjoint supports);
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

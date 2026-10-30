@@ -32,7 +32,8 @@ from tensor_engine.claims import (ADAM_BATCH_CANCEL_PIVOT_ZERO, ADAM_BATCH_EXECU
                                   ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_WEIGHTED_LIMIT)
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .adam_programs import BETAS, D, EPS0, ETA, T, adam_hist, groups, outer_avg, outer_avg_T, run_program
+from .adam_programs import (BETAS, D, EPS0, ETA, T, adam_hist, check_concentration, groups, outer_avg, outer_avg_T,
+                            run_program)
 from tensor_engine.model_zoo.models import mlp
 from .tp_helpers import _limit_m
 
@@ -145,14 +146,14 @@ def _run_exec(n, gen):
     return g, m, W0
 
 
-def _net(U, W, v):
+def _net(U, W, v, act=torch.tanh):
     n = v.shape[0]
     h1s, fs = [], []
     for x in XS:
         h1 = torch_ops.linear(torch.tensor(x, dtype=D), U, 1, 1)
-        h2 = torch_ops.linear(torch.tanh(h1), W, 1, 1, factor=1 / math.sqrt(n))
+        h2 = torch_ops.linear(act(h1), W, 1, 1, factor=1 / math.sqrt(n))
         h1s.append(h1)
-        fs.append(torch_ops.linear(torch.tanh(h2), v.reshape(1, n), 1, 1, factor=1 / n)[0])
+        fs.append(torch_ops.linear(act(h2), v.reshape(1, n), 1, 1, factor=1 / n)[0])
     return h1s, fs
 
 
@@ -160,13 +161,13 @@ def _batch_loss(fs):
     return sum(torch.log1p(torch.exp(-y * f)) for y, f in zip(YS, fs)) / B
 
 
-def _train(U, W, v, group_list):
+def _train(U, W, v, group_list, act=torch.tanh):
     """T steps of the shipped optimizer on the batch-mean loss; returns f_(t,b), h1_(t,b) and v_t for t = 0..T."""
     params = [p.clone().requires_grad_(True) for p in (U, W, v)]
     opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(group_list, params)], betas=BETAS)
     fs, h1s, vs = [], [], []
     for t in range(T + 1):
-        h1, f = _net(*params)
+        h1, f = _net(*params, act)
         fs.append([float(x.detach()) for x in f])
         h1s.append([x.detach().clone() for x in h1])
         vs.append(params[2].detach().clone())
@@ -578,3 +579,25 @@ def test_signed_batch_trains_like_the_weighted_distinct_batch():
         zero = _quantities(U, W, v, _signed_inputs()[2], lambda f: -1.0 / (1 + torch.exp(f)))
         assert float(_out(U, W, v, _signed_inputs()[2])) == 0.0
         assert torch.allclose(zero[4], -0.5 * v, rtol=0, atol=1e-12)
+
+
+def test_relu_batch_outputs_concentrate(monkeypatch):
+    """`adam_batch_relu_limit_disjoint` / `adam_batch_relu_witness` on the shipped optimizer: relu, the one-hot batch
+    x_b = e_b with labels (1, -1) (the witness' inputs and loss), the outputs f_(T,b) after T shipped Adam steps
+    concentrate as the width grows (the limit is deterministic): their spread across seeds falls with the width at
+    the slope of `check_concentration` (null: spread independent of the width; control: a hidden coordinate h1_(T,0),
+    whose spread is width independent), and the mean output has moved (the run is not trivial)."""
+    _set_batch(monkeypatch, ((1.0, 0.0), (0.0, 1.0)), (1.0, -1.0))
+    cache = {}
+
+    def run(n, seed):
+        if (n, seed) not in cache:
+            gen = torch.Generator().manual_seed(1000 * n + seed)
+            U, W, v = (torch.randn(shape, generator=gen, dtype=D) for shape in ((n, DIM), (n, n), (n,)))
+            fs, h1s, _ = _train(U, W, v, groups(n), torch.relu)
+            cache[n, seed] = (np.array(fs[T]), float(h1s[T][0][0]))
+        return cache[n, seed]
+
+    widths = (128, 512, 2048)
+    check_concentration(lambda n, s: run(n, s)[0], widths, 16, lambda n, s: run(n, s)[1])
+    assert np.all(np.abs(np.mean([run(2048, s)[0] for s in range(16)], axis=0)) > 0.05)

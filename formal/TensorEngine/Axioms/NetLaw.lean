@@ -19,6 +19,8 @@ namespace TensorEngine
 #print axioms adam_net_avg_all_degrees_network_law_identity_holds
 #print axioms norm_mlp_adam_t_steps_network_law_identity_holds
 #print axioms norm_mlp_adam_eps0_network_law_identity_holds
+#print axioms norm_mlp_adam_relu_network_law_identity_holds
+#print axioms norm_mlp_adam_relu_eps0_network_law_identity_holds
 #print axioms norm_mlp_t_steps_network_law_identity_holds
 #print axioms norm_mlp_tanh_network_law_identity_holds
 #print axioms adam_relu_t_steps_network_law_identity_holds

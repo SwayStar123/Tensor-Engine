@@ -5,7 +5,10 @@
   degree under `Reg` except h2_t, which needs the transposed pivots (`adam_net_avg_all_degrees`, network law). ε = 0
   at a degenerate limit gradient: Muon and Adam have no limit (`muon_eps0_degenerate_no_limit`,
   `adam_eps0_degenerate_no_limit`), Muon's limit is not a function of the limit program
-  (`muon_eps0_degenerate_undetermined`). Findings 2026-10-30.
+  (`muon_eps0_degenerate_undetermined`). Act-generic batch Adam and NormAdam limits (no bounded act); relu Adam on
+  the same seam: batch under disjoint nonzero input supports (`adam_batch_relu_limit_disjoint`) and NormAdam with a
+  trained gain for ε_norm ≥ 0 (`norm_mlp_adam_relu_eps0_limit`), with network laws and CPU concentration checks of the
+  shipped optimizer. Findings 2026-10-30.
 - **Task 12: Tensor Programs Master Theorem items (2026-10-25/29).** Every Adam limit without pivot or rank hypotheses
   (ε > 0): the executed program is compared with the frozen ideal program, which reads the limit moments and is
   moment-free (`GenX.phiFrozen`, `Degenerate/FrozenRows.lean`): MLP, batch (any inputs, cancelling classes included),

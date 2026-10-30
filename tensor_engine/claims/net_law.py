@@ -6,7 +6,7 @@ from .muon_batch import MOM_STAR, TRAINED_LIMIT, lean_ns as muon_batch_ns
 from .batch_limit import FRESH_COVER
 from .core import Claim, claim_exports
 from .stable_degree import all_degrees_identity
-from .norm_adam import EPS0_FLOOR, EPS0_HYPS
+from .norm_adam import EPS0_FLOOR, EPS0_HYPS, RELU_HYP_L
 
 AREA = "NetLaw"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam",
@@ -310,6 +310,35 @@ NORM_MLP_ADAM_EPS0_NETWORK_LAW = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {EPS0_HYPS}
+  {EPS0_FLOOR}{_norm_netlaw(_NCLIP)}
+""",
+)
+
+NORM_MLP_ADAM_RELU_NETWORK_LAW = Claim(
+    name="norm_mlp_adam_relu_network_law",
+    used_by="the limit of `norm_mlp_adam_relu_limit` for the relu normalised network's own iid-Gaussian initialization",
+    statement=("The conclusions of `norm_mlp_adam_relu_limit` under the iid NETWORK law (`netLawD 2`, gain γ, zero Adam "
+               "moments, `NormAdam.netState`, as `norm_mlp_adam_t_steps_network_law`), under the same hypotheses: act = "
+               "relu, act' = `NonSmooth.heav`, ℓ' Lipschitz and never 0, η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, "
+               "ε_Adam > 0, ε_norm > 0, any η_G. Proof: `norm_mlp_adam_relu_limit` and `NormAdamExec.out_netLaw` / "
+               "`avg_netLaw` (relu' is measurable, not Lipschitz). Non-vacuity: `norm_mlp_adam_relu_logistic`."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {RELU_HYP_L} 0 < c.εNorm →{_NORM_NETLAW}
+""",
+)
+
+NORM_MLP_ADAM_RELU_EPS0_NETWORK_LAW = Claim(
+    name="norm_mlp_adam_relu_eps0_network_law",
+    used_by=("the limit of `norm_mlp_adam_relu_eps0_limit` (ε_norm = 0 included) for the relu normalised network's own "
+             "iid-Gaussian initialization"),
+    statement=("The floor and limit conclusions of `norm_mlp_adam_relu_eps0_limit` (not its bad-event clause) under the "
+               "iid NETWORK law, as `norm_mlp_adam_eps0_network_law`, under the same hypotheses as "
+               "`norm_mlp_adam_relu_eps0_limit` (ε_norm ≥ 0). Proof: the transport `NormAdamExec.out_netLaw` / "
+               "`avg_netLaw` applied to `norm_mlp_adam_relu_eps0_limit`. Non-vacuity: `norm_mlp_adam_relu_logistic`."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {RELU_HYP_L} 0 ≤ c.εNorm →
   {EPS0_FLOOR}{_norm_netlaw(_NCLIP)}
 """,
 )
@@ -697,6 +726,8 @@ CLAIMS: tuple[Claim, ...] = (
     ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW,
     NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
     NORM_MLP_ADAM_EPS0_NETWORK_LAW,
+    NORM_MLP_ADAM_RELU_NETWORK_LAW,
+    NORM_MLP_ADAM_RELU_EPS0_NETWORK_LAW,
     NORM_MLP_T_STEPS_NETWORK_LAW,
     NORM_MLP_TANH_NETWORK_LAW,
     ADAM_RELU_T_STEPS_NETWORK_LAW,

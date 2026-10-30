@@ -2,7 +2,7 @@ import TensorEngine.Generated.NetLaw
 import TensorEngine.Proofs.AdamRelu.Momentum
 import TensorEngine.Proofs.NetLaw.AdamBatchRelu
 import TensorEngine.Proofs.NetLaw.AdamDegree
-import TensorEngine.Proofs.NetLaw.NormAdam
+import TensorEngine.Proofs.NetLaw.NormAdamRelu
 import TensorEngine.Proofs.NetLaw.ReluFresh
 import TensorEngine.Proofs.NetLaw.Sgd
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
@@ -99,6 +99,21 @@ theorem norm_mlp_adam_eps0_network_law_identity_holds : norm_mlp_adam_eps0_netwo
   obtain ⟨hμ, -, hout, havg⟩ := h δ hδ hδδ₀
   exact ⟨hμ, fun t ht => Programs.NormAdamExec.out_netLaw ha hd' hl (hout t ht),
     fun sel hsel f L hf => Programs.NormAdamExec.avg_netLaw ha hd' hl sel hf.continuous (havg sel hsel hf)⟩
+
+theorem norm_mlp_adam_relu_network_law_identity_holds : norm_mlp_adam_relu_network_law_identity := by
+  intro c T hact hdact hdl hne hη hγ hβ0 hβ1 hβ₂ hβ₂' hε hεN
+  exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_relu_out_netLaw hact hdact hdl hne hη hγ hβ0 hβ1 hβ₂ hβ₂' hε hεN ht,
+    fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_relu_avg_netLaw hact hdact hdl hne hη hγ hβ0 hβ1 hβ₂ hβ₂' hε
+      hεN sel hsel hf⟩
+
+theorem norm_mlp_adam_relu_eps0_network_law_identity_holds : norm_mlp_adam_relu_eps0_network_law_identity := by
+  intro c T hact hdact hdl hne hη hγ hβ0 hβ1 hβ₂ hβ₂' hε hεN
+  obtain ⟨δ₀, hδ₀, h⟩ := Programs.NormAdamExec.norm_adam_relu_eps0_limit c T hact hdact hdl hne hη hγ hβ0 hβ1 hβ₂ hβ₂' hε hεN
+  obtain ⟨ha, hd, hl⟩ := Programs.NormAdamExec.relu_measurable hact hdact hdl
+  refine ⟨δ₀, hδ₀, fun δ hδ hδδ₀ => ?_⟩
+  obtain ⟨hμ, -, hout, havg⟩ := h δ hδ hδδ₀
+  exact ⟨hμ, fun t ht => Programs.NormAdamExec.out_netLaw ha hd hl (hout t ht),
+    fun sel hsel f L hf => Programs.NormAdamExec.avg_netLaw ha hd hl sel hf.continuous (havg sel hsel hf)⟩
 
 theorem norm_mlp_t_steps_network_law_identity_holds : norm_mlp_t_steps_network_law_identity := by
   intro act dact dl η γ ε T ha hd ⟨B, hB⟩ hl hε t ht

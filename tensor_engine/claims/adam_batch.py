@@ -204,9 +204,9 @@ ADAM_BATCH_PW_LIMIT = Claim(
                "device of the proof (it makes act' of a close pre-activation close); the claim does not say that the "
                "limit fails at an atom. act need not be bounded. NO pivot or rank condition. For the step-free instance e = "
                "`fnE act' (var 0)` (`adam_batch_limit`) repeated, dependent, zero and antipodal inputs and classes whose "
-               "signed labels cancel are all covered. For a step e (relu' = step(var 0)) the claim holds exactly "
-               "when `KinkFree` does, which can fail: a zero input x_b = 0 gives h1*_(0,b) = 0 almost surely, an atom "
-               "of e at 0 (the limit itself is expected to hold there, not proved here); what is proved for relu is "
+               "signed labels cancel are all covered. For a step e (relu' = step(var 0)) the claim applies only "
+               "under `KinkFree`, which can fail: a zero input x_b = 0 gives h1*_(0,b) = 0 almost surely, an atom "
+               "of e at 0 (what the limit does there is not proved here); what is proved for relu is "
                "`adam_batch_relu_limit` (`NullTop` as a hypothesis) and `adam_batch_relu_limit_disjoint` (`NullTop` "
                "discharged for nonzero inputs with disjoint supports). " + _CONCL + "Proved against the FROZEN ideal "
                "program (inputs reading the limit moments, `GenX.phiFrozen`), which is moment-free and with act' = e "
@@ -258,8 +258,8 @@ _RELU_NET = ("Network and conclusion of `adam_batch_pw_limit` with act = `Ops.re
 ADAM_BATCH_RELU_LIMIT = Claim(
     name="adam_batch_relu_limit",
     used_by=("the relu batch Adam limit (the instance of `adam_batch_pw_limit` with e = step(var 0)), the form that "
-             "keeps the no-atom condition `NullTop` as a hypothesis: it covers the batches (repeated, overlapping, "
-             "cancelling) that `adam_batch_relu_limit_disjoint` does not"),
+             "keeps the no-atom condition `NullTop` as a hypothesis: for the batches (repeated, overlapping, "
+             "cancelling) outside `adam_batch_relu_limit_disjoint` it is conditional on `NullTop`, open there"),
     statement=(_RELU_NET + " Hypotheses: ℓ'_b Lipschitz (b < B), 0 < β₂ < 1, ε > 0, `NullTop`. No condition on η, β₁, "
                "the inputs or the labels. " + _CONCL + _TAIL),
     terms=(),
@@ -286,14 +286,9 @@ ADAM_BATCH_RELU_NULL_TOP = Claim(
     name="adam_batch_relu_null_top",
     used_by=("the no-atom hypothesis `NullTop` of `adam_batch_relu_limit` discharged for disjoint supports "
              "(`adam_batch_relu_limit_disjoint`)"),
-    statement=(_RELU_NET + " " + _RELU_DISJ + " Then `NullTop` holds for every T. Proof: the limit pivots of every "
-               "forward and transposed use of W of every slot are nonzero (`AdamBatch.relu_piv_all`: positive-measure "
-               "residual along one Gaussian coordinate, Fubini; for the forward use at step t ≥ 1 the weighted Adam "
-               "update separates the newest gradient entry from its negative), so h2*_(t,b) is affine in the "
-               "coordinate of the forward use with that pivot as slope (`AdamBatch.null_h2`), and h1*_(r,b) is a "
-               "weighted Adam trajectory gated by relu' whose level sets along the coordinate of the transposed use "
-               "are null (identity theorem for analytic functions or strict monotonicity, `AdamMlp.frz_null_w`; "
-               "`AdamBatch.null_h1`)."),
+    statement=(_RELU_NET + " " + _RELU_DISJ + " Then `NullTop` holds for every T (proof: the nonzero "
+               "pivots `AdamBatch.relu_piv_all` make h2*_(t,b) affine and the level sets of h1*_(r,b) null along a "
+               "Gaussian coordinate, `Proofs/AdamBatch/ReluNull.lean`)."),
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), """) + RELU_HYP + lean_ns(" §NullTop c T\n"),
@@ -314,10 +309,10 @@ ADAM_BATCH_RELU_LIMIT_DISJOINT = Claim(
 ADAM_BATCH_RELU_WITNESS = Claim(
     name="adam_batch_relu_witness",
     used_by="the hypotheses of `adam_batch_relu_null_top` and `adam_batch_relu_limit_disjoint` are satisfiable",
-    statement=("The hypotheses of `adam_batch_relu_limit_disjoint` hold for a configuration with d = B = 2, relu, "
-               "ℓ'_b = `ylogistic (±1)` (ℓ_b = log(1 + e^(−y_b f)), y = (1, −1)), η = 1, β₁ = 9/10, β₂ = 999/1000, "
-               "ε = 10⁻⁸ and ONE-HOT inputs x_b = e_b (the witness is one-hot: the only disjoint-support batches it "
-               "exhibits are coordinate vectors)."),
+    statement=("The hypotheses of `adam_batch_relu_limit_disjoint` hold for some configuration with d = B = 2 and "
+               "ONE-HOT inputs (x_(b,j) ∈ {0, 1}; the only disjoint-support batches it exhibits are coordinate "
+               "vectors). The witness `reluBatchCfg` takes ℓ'_b = `ylogistic (±1)`; the identity asserts the listed "
+               "properties, not its hyperparameter values."),
     terms=(),
     lean_identity=lean_ns("""
 ∃ c : §Cfg 2, c.B = 2 ∧ (∀ b < c.B, ∀ j, c.xs b j = 0 ∨ c.xs b j = 1) ∧
