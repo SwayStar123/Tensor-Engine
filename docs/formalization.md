@@ -504,7 +504,12 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   {width, seq}), `deep_witness_bounds` (`deep_adam_bounds_derived(_orth)` on {width, depth}). Weak by design: only the
   key count and the block count grow (value / stream width 1), the deep witness has one key, the other tensors are
   zero-change scalar quantities, attention weights deterministic, ρ = 0, depth sums zero: they show joint satisfiability
-  and exponent consistency, not that trained networks meet the independence / orthogonality hypotheses
+  and exponent consistency, not that trained networks meet the independence / orthogonality hypotheses.
+  Composed (task 31): `attend_claims_spread` (spread causal softmax discharges p2, linear values of fixed tokens the
+  forward fields, value independence a token-Gram condition; witness `asWitness_claims`: random spread weights, nonzero
+  dV) and `residual_claims_last_matrix` (blocks ending in a random matrix give the forward and prop orthogonality for
+  `Deep.ods`, any multiplier scale; witness `rlWitness_claims`: nonzero propagated change). Still assumed there: p1 / p3,
+  fixed tokens, pointwise bounded scores, the prop independence (fails under backpropagation)
 - [x] Round 4, dropout in the rule model (`Rules/Model.lean`: forward, delta incl. the noise channel, backward; the
   differential test covers it, 61,575 queries equal); per-op soundness and links from the proven dropout claims
   (`PerOpDropout`, `LinkDropout`), a growing-ray witness (`WitnessDropout`); ATTAINS entries for dropout. Found engine
