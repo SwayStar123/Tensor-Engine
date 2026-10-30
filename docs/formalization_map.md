@@ -57,7 +57,7 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
 - **single-source (claims the engine reads): 8%** (11399 of 141632 lines); **claim-count share: 24%** (144 of 604 claims).
 - **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 24%** (34602 of 141632 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 33%; 33% including TP. Generated Lean is not counted in those hand-written shares: 29719 lines, of which 19653 are verified by a certificate bridge.
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 33%; 33% including TP. Generated Lean is not counted in those hand-written shares: 29725 lines, of which 19653 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -99,7 +99,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Composition | 2271 | 3% | cited | 1 / 7 | primitives | 272 (0) |
 | NormLimit | 2180 | 0% | research | 0 / 9 | - | 171 (0) |
 | Rates | 2076 | 0% | extra | 0 / 2 | - | 81 (0) |
-| RuleModel | 1705 | 100% | rule model | - | - | 565 (0) |
+| RuleModel | 1705 | 100% | rule model | - | - | 571 (0) |
 | Solver | 1679 | 0% | cited | 0 / 3 | - | 18905 (18889) |
 | StreamMix | 1640 | 96% | rule | 10 / 10 | primitives | 205 (0) |
 | UpdateActions | 1575 | 96% | rule model | 0 / 10 | - | 66 (0) |
@@ -243,6 +243,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - iso-horizon training dynamics — conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics: `sde.ISO_HORIZON`
 - joint capture independence — conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on: `assumptions.JOINT_CAPTURE_INDEPENDENCE`, `primitives.delta_rule.JOINT_CAPTURE_INDEPENDENCE`, `primitives.mul.JOINT_CAPTURE_INDEPENDENCE`, `primitives.pool.JOINT_CAPTURE_INDEPENDENCE`, `primitives.route.JOINT_CAPTURE_INDEPENDENCE`
 - key-contrast witness — conditional modelling assumption — per-position factors need not vary the shared mean's projection: `capture.KEY_CONTRAST`
+- loaded table entries — conditional modelling assumption — a table loaded per scale from a module buffer can grow or shrink with the scale; two builds do not determine its entry law: `assumptions.LOADED_TABLE_ENTRIES`, `primitives.offset.LOADED_TABLE_ENTRIES`, `primitives.scale.LOADED_TABLE_ENTRIES`
 - loss reads every output entry — diagnostic convention, not proved: liveness's default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots: `liveness.LOSS_READS_ALL`
 - mask-independent gradient — conditional modelling assumption — the output gradient depends on the current mask through downstream computation: `primitives.dropout.MASK_INDEPENDENT_GRADIENT`, `primitives.dropout.Dropout.assumes`
 - mixing independent of the writes — conditional modelling assumption — learned mixing can correlate with the values it combines: `primitives.hyper_residual.FIXED_MIXING`, `primitives.hyper_residual.HyperResidual.assumes`
@@ -268,6 +269,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - sgd sized by its largest gradient — conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention: `calculus.SGD_PEAK`, `calculus.Identity.assumes`
 - slow-memory OU limit — conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon: `sde.SLOW_MEMORY_RESPONSE`
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth: `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
+- spread feature softmax — conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on the largest weights; sharp logits violate the 1/N weights: `primitives.feature_softmax.SPREAD_MEMBERS`, `primitives.feature_softmax.FeatureSoftmax.assumes`
 - spread pooling — conditional modelling assumption — pooled inputs may remain correlated instead of averaging down: `primitives.pool.SPREAD_POOLING`, `primitives.pool.Pool.assumes`
 - spread routing weights — conditional modelling assumption — routers may concentrate mass on a bounded number of experts: `primitives.route.SPREAD_ROUTING`, `primitives.route.Route.assumes`
 - steady-state transient propagation — conditional modelling approximation — transient paths use their steady-state propagation shares: `onset.TRANSIENT_PROPAGATION`
@@ -281,6 +283,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 **Rule code intentionally requiring no claim:**
 
+- primitive `score_bias` (primitives.score_bias) — runs bias's rule set and claims (`rule_set` is Bias's); its own module adds only the index table
 - primitive `spatial_pool` (primitives.spatial_pool) — a fixed-count reduction; its exponent rule is the identity
 - primitive `spatial_transform` (primitives.spatial_transform) — fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows directly from fixed-count coordinate selection and constants
 - primitive `stop_gradient` (primitives.stop_gradient) — a structural gradient cut; its zero backward is definitional and needs no asymptotic claim
