@@ -768,9 +768,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        and output tap-count fans (attrs); depends on PR #15/#16 (formal/TensorEngine/Rules/, rule language), do after
        they merge;
        cross-build pool configurations, dtype-changing reductions, and unequal-rank virtual broadcasts reject.
+       The rope op's frequency-vector form (a module buffer, or frequencies recorded at a fixed head size) has no
+       Lean executable op or differential case (`Ops.rope` takes a base).
        Other rejected frontend items: width-dependent tables other than rope's cos/sin and an added buffer (a
-       multiplied one has no entry-scale rule; one computed in forward has no values at other scales; the added
-       buffer's Θ(1) entries are stated, `LOADED_TABLE_ENTRIES`), noncanonical position selection,
+       multiplied one has no entry-scale rule; one not read from a module buffer has no values at other scales),
+       noncanonical position selection,
        runtime-ID comparison execution,
        runtime-variable execution after splitting a position axis or merging it with a non-position axis
        (need executable redistribution rules),

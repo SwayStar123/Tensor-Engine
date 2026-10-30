@@ -274,12 +274,13 @@ ALIGNED_HEAD_CHANGE = Stated(
     "horizon can depend on the O(1) step-size constant")
 
 
-# stated by the offset primitive
+# stated by the offset and scale primitives
 LOADED_TABLE_ENTRIES = Stated(
     "loaded table entries",
-    "a fixed table added from the module's buffer at each scale (one whose shape grows with a scaling axis, e.g. a "
-    "sin-cos position table over the width, or BatchNorm's running mean) has Theta(1) entries at every scale; two "
-    "builds do not determine its entry-scale law")
+    "a fixed table read from the module's buffer at each scale (its shape may grow with a scaling axis) has entries "
+    "bounded by a constant that does not grow with the scale when added (O(1): a sin-cos position table, BatchNorm's "
+    "running mean, 0 at init) and, when multiplied by, also bounded away from zero (Theta(1): BatchNorm's inverse "
+    "running deviation); two builds do not determine these laws")
 
 
 # stated by the norm primitive and the normalised residual (which renormalises like a norm)

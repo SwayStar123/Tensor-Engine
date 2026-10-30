@@ -67,20 +67,23 @@ def _gpt2(width: int) -> nn.Module:
     return _TokenOutput(model)
 
 
-def _llama(width: int) -> nn.Module:
-    transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
-    config = transformers.LlamaConfig(
-        vocab_size=32,
-        hidden_size=width,
-        intermediate_size=2 * width,
-        num_hidden_layers=1,
-        num_attention_heads=2,
-        num_key_value_heads=2,
-        max_position_embeddings=8,
-        attention_dropout=0.0,
-    )
-    model = transformers.LlamaForCausalLM(config)
-    return _TokenOutput(model)
+def _llama(**rope_parameters) -> Callable[[int], nn.Module]:
+    """Llama with head_dim = width / 2; ``rope_parameters`` select a scaled RoPE (frequencies in its buffer)."""
+    def build(width: int) -> nn.Module:
+        transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
+        config = transformers.LlamaConfig(
+            vocab_size=32,
+            hidden_size=width,
+            intermediate_size=2 * width,
+            num_hidden_layers=1,
+            num_attention_heads=2,
+            num_key_value_heads=2,
+            max_position_embeddings=8,
+            attention_dropout=0.0,
+            **({"rope_parameters": rope_parameters} if rope_parameters else {}),
+        )
+        return _TokenOutput(transformers.LlamaForCausalLM(config))
+    return build
 
 
 def _causal_lm(config_name: str, **options) -> Callable[[int], nn.Module]:
@@ -233,7 +236,15 @@ ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over ex
 CASES = (
     CorpusCase("hf_gpt2", "transformers", _gpt2, TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_llama", "transformers", _causal_lm("LlamaConfig"), TOKEN_INPUT, {"tokens": "BT"}, None),
-    CorpusCase("hf_llama_growing_head_dim", "transformers", _llama, TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_llama_growing_head_dim", "transformers", _llama(), TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_llama3_rope_growing_head_dim", "transformers",
+               _llama(rope_type="llama3", rope_theta=500000.0, factor=8.0, low_freq_factor=1.0, high_freq_factor=4.0,
+                      original_max_position_embeddings=4), TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_yarn_rope_growing_head_dim", "transformers",
+               _llama(rope_type="yarn", rope_theta=10000.0, factor=4.0, original_max_position_embeddings=2),
+               TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_linear_rope_growing_head_dim", "transformers",
+               _llama(rope_type="linear", rope_theta=10000.0, factor=2.0), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_qwen2", "transformers", _causal_lm("Qwen2Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_qwen3", "transformers", _causal_lm("Qwen3Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_mistral_sliding", "transformers", _causal_lm("MistralConfig", sliding_window=2), TOKEN_INPUT,

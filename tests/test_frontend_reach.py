@@ -457,29 +457,39 @@ def _inverse_rotate_half(x):
 
 
 class _Rotary(_Block):
-    """transformers' RoPE (two heads by default): a float32 inverse-frequency buffer, cos / sin tables of the
-    positions times it, ``q * cos + rotate(q) * sin`` over (batch, heads, positions, head_dim); ``leaf`` calls
-    `rotary` instead."""
+    """transformers' RoPE (two heads by default): a float32 inverse-frequency buffer (or ``in_forward``, computed from
+    the base in forward), cos / sin tables of the positions (times ``position_scale``) times it, scaled by
+    ``factor``, and ``q * cos + rotate(q) * sin`` over (batch, heads, positions, head_dim), on the first ``rotated``
+    dims of each head (all by default); ``leaf`` calls `rotary` instead."""
 
     def __init__(self, width, head_dim=None, base=10000.0, rotate=_rotate_half, tables=(torch.cos, torch.sin),
-                 leaf=False):
+                 leaf=False, in_forward=False, position_scale=1, factor=1, rotated=None):
         super().__init__(width, _Rotary.attend)
         self.head_dim = head_dim or width // 2
-        exponents = torch.arange(0, self.head_dim, 2, dtype=torch.float) / self.head_dim
-        self.register_buffer("inv_freq", 1.0 / (base ** exponents))
+        self.rotated = rotated or self.head_dim
+        self.base, self.in_forward, self.position_scale, self.factor = base, in_forward, position_scale, factor
+        self.register_buffer("inv_freq", self.frequencies())
         self.rotate, self.tables, self.leaf = rotate, tables, leaf
+
+    def frequencies(self, rotated=None):
+        rotated = rotated or self.rotated
+        return 1.0 / (self.base ** (torch.arange(0, rotated, 2, dtype=torch.float) / rotated))
 
     @staticmethod
     def attend(self, y):
         b, t, _ = y.shape
         q = y.view(b, t, -1, self.head_dim).transpose(1, 2)
+        partial = self.rotated < self.head_dim
+        q, rest = (q[..., :self.rotated], q[..., self.rotated:]) if partial else (q, None)
         if self.leaf:
             q = rotary(q.transpose(1, 2), inverse=self.rotate is _inverse_rotate_half).transpose(1, 2)
         else:
-            freqs = torch.arange(t)[:, None].float() * self.inv_freq
+            positions = torch.arange(t) * self.position_scale if self.position_scale != 1 else torch.arange(t)
+            freqs = positions[:, None].float() * (self.frequencies(q.shape[-1]) if self.in_forward else self.inv_freq)
             emb = torch.cat((freqs, freqs), dim=-1)
             cos, sin = self.tables
-            q = q * cos(emb)[None, None] + self.rotate(q) * sin(emb)[None, None]
+            q = q * (cos(emb) * self.factor)[None, None] + self.rotate(q) * (sin(emb) * self.factor)[None, None]
+        q = torch.cat((q, rest), dim=-1) if partial else q
         return F.scaled_dot_product_attention(q, q, q).transpose(1, 2).reshape(b, t, -1)
 
 
@@ -489,22 +499,64 @@ def _coefficients(traced):
     return {name: (r.multiplier, r.init_std, r.lr, r.eps, r.weight_decay) for name, r in rules.items()}
 
 
+def _rope(**options):
+    traced = trace(lambda width: _Rotary(width, **options), TOKENS, (8, 16), {"x": "BTF"})
+    return traced, next(op for op in traced.graph.ops if op.kind == "rope")
+
+
 @pytest.mark.parametrize("use_export", [False, True])
 @pytest.mark.parametrize("rotate", [_rotate_half, _inverse_rotate_half])
 def test_rotary_tables_over_a_growing_head_dim_are_rope(use_export, rotate):
-    """Its float32 frequencies are executed as the module rounds them; the coefficients are the `rotary` leaf's."""
+    """The rope op reads the module's frequency buffer at each scale; the coefficients are the `rotary` leaf's."""
     traced = trace(lambda width: _Rotary(width, rotate=rotate), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
     rope = next(op for op in traced.graph.ops if op.kind == "rope")
-    assert rope.attrs["over"].size == Mono.of(width=1) and rope.attrs["frequency_dtype"] == "float32"
-    assert rope.attrs.get("inverse", False) == (rotate is _inverse_rotate_half) and "base" not in rope.attrs
+    assert rope.attrs["over"].size == Mono.of(width=1) and rope.attrs["buffer"] == "inv_freq"
+    assert rope.attrs.get("inverse", False) == (rotate is _inverse_rotate_half)
     assert not any("table_value" in op.attrs for op in traced.graph.ops)
     leaf = trace(lambda width: _Rotary(width, rotate=rotate, leaf=True), TOKENS, (8, 16), {"x": "BTF"})
     assert _coefficients(traced) == _coefficients(leaf)
 
 
-def test_rotary_base_is_read_from_the_tables():
-    traced = trace(lambda width: _Rotary(width, base=1e6), TOKENS, (8, 16), {"x": "BTF"})
-    assert next(op for op in traced.graph.ops if op.kind == "rope").attrs["base"] == 1e6
+def test_rotary_frequencies_of_a_fixed_head_dim_are_recorded():
+    _, rope = _rope(head_dim=4)
+    assert rope.attrs["frequencies"] == tuple(_Rotary(8, head_dim=4).inv_freq.tolist()) and "buffer" not in rope.attrs
+
+
+@pytest.mark.parametrize("base", [5e5, 5e4, 1e6])
+def test_rotary_base_computed_in_forward_is_read_from_its_pow(base):
+    """Exact at head_dim 4 / 8, where float32 frequencies of neighbouring bases coincide."""
+    assert _rope(base=base, in_forward=True)[1].attrs["base"] == base
+
+
+def test_rotary_position_scale_is_read_from_its_literal():
+    assert _rope(position_scale=0.5)[1].attrs["position_scale"] == 0.5
+
+
+def test_scaled_rotary_tables_are_rope_times_their_factor():
+    """YaRN's attention factor scales cos and sin."""
+    traced, _ = _rope(factor=1.25)
+    assert any(op.kind == "scale" and op.inputs[0].producer.kind == "rope" for op in traced.graph.ops)
+
+
+def test_partial_rotary_is_rope_on_its_slice():
+    """GPT-NeoX's partial rotary: rope on the first half of each head, the rest passed through."""
+    traced = trace(lambda width: _Rotary(width, rotated=width // 4), TOKENS, (8, 16), {"x": "BTF"})
+    rope = next(op for op in traced.graph.ops if op.kind == "rope")
+    assert rope.attrs["over"].size == Mono.of(width=1) and rope.attrs["over"].base_size == 2
+
+
+def test_rotary_tables_read_from_a_parameter_are_not_rope():
+    """An embedding module holding cos / sin is trainable: its tables are not fixed, so they keep their own reason."""
+    class Learned(_Rotary):
+        def __init__(self, width):
+            super().__init__(width, head_dim=4)
+            angles = torch.arange(4)[:, None] * torch.cat([self.inv_freq, self.inv_freq])
+            self.cos, self.sin = (nn.Embedding.from_pretrained(f(angles), freeze=False) for f in (torch.cos, torch.sin))
+            self.tables = tuple(lambda emb, table=table: table(torch.arange(emb.shape[0])) for table in (self.cos,
+                                                                                                         self.sin))
+
+    with pytest.raises(FrontendError, match="cos: an embedding read at a fixed index table"):
+        trace(Learned, TOKENS, (8, 16), {"x": "BTF"})
 
 
 @pytest.mark.parametrize("near_miss", [
@@ -516,7 +568,8 @@ def test_rotary_near_miss_is_not_rope(near_miss):
     """At a fixed head_dim the tables stay fixed-table scales; growing, they reject."""
     fixed = trace(lambda width: _Rotary(width, head_dim=4, **near_miss), TOKENS, (8, 16), {"x": "BTF"})
     assert "rope" not in _kinds(fixed) and any("table_value" in op.attrs for op in fixed.graph.ops)
-    with pytest.raises(FrontendError, match="a multiplied table that grows with a scaling axis"):
+    reason = "multiplied table that grows" if "rotate" in near_miss else "not rope: its tables are not c . cos"
+    with pytest.raises(FrontendError, match=reason):
         trace(lambda width: _Rotary(width, **near_miss), TOKENS, (8, 16), {"x": "BTF"})
 
 
@@ -527,22 +580,49 @@ def _sincos(positions, width):
     return torch.cat([angles.sin(), angles.cos()], dim=1).float()
 
 
-def test_added_sin_cos_buffer_over_the_width_is_loaded_at_each_scale():
-    """The graph adds the module's own table at each width and states that its entries stay Theta(1)."""
+class _Positioned(_Block):
+    """A sin-cos table over the width added to the tokens: a buffer read as stored or through ``[None]``, or
+    (``attribute``) a plain tensor attribute."""
+
+    def __init__(self, width, view=False, attribute=False):
+        super().__init__(width, lambda self, y: y + (self.table[None] if view else self.table))
+        table = _sincos(4, width) if view else _sincos(4, width)[None]
+        if attribute:
+            self.table = table
+        else:
+            self.register_buffer("table", table)
+
+
+@pytest.mark.parametrize("use_export, view", [(False, False), (True, False), (True, True)])
+def test_added_sin_cos_buffer_over_the_width_is_loaded_at_each_scale(use_export, view):
+    """The graph adds the module's own table at each width and states the bound on its entries; Dynamo keeps a view
+    of the buffer, which FX folds to a constant (rejected below)."""
     from tensor_engine import derive
     from tensor_engine.assumptions import LOADED_TABLE_ENTRIES
 
-    class Positioned(_Block):
-        def __init__(self, width):
-            super().__init__(width, lambda self, y: y + self.table)
-            self.register_buffer("table", _sincos(4, width)[None])
-
-    traced = trace(Positioned, TOKENS, (8, 16), {"x": "BTF"})
+    traced = trace(lambda width: _Positioned(width, view), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
     offset = next(op for op in traced.graph.ops if op.kind == "offset")
     assert offset.attrs["buffer"] == "table" and "table_value" not in offset.attrs
     assert LOADED_TABLE_ENTRIES in derive(traced.graph).stated
 
 
-def test_added_sin_cos_table_computed_in_forward_over_the_width_rejects():
-    with pytest.raises(FrontendError, match="a table computed in forward that grows with a scaling axis"):
-        _trace(lambda self, y: y + _sincos(y.shape[1], y.shape[2]))
+@pytest.mark.parametrize("use_export", [False, True])
+def test_added_sin_cos_table_that_is_no_module_buffer_rejects(use_export):
+    """Computed in forward, a plain attribute (a constant of either graph), or a buffer view FX folds."""
+    reason = "grows with a scaling axis .* is not read from a module buffer"
+    with pytest.raises(FrontendError, match=reason):
+        _trace(lambda self, y: y + _sincos(y.shape[1], y.shape[2]), use_export=use_export)
+    with pytest.raises(FrontendError, match=reason):
+        trace(lambda width: _Positioned(width, attribute=True), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+    with pytest.raises(FrontendError, match=reason + ".* FX folded from a buffer view"):
+        trace(lambda width: _Positioned(width, view=True), TOKENS, (8, 16), {"x": "BTF"})
+
+
+def test_added_buffer_growing_along_positions_rejects():
+    class Rows(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda self, y: y + self.table)
+            self.register_buffer("table", torch.ones(1 if width == 8 else 4, width))
+
+    with pytest.raises(FrontendError, match="grows along axis 1 \\(pos\\), not as a feature axis"):
+        trace(Rows, TOKENS, (8, 16), {"x": "BTF"})
