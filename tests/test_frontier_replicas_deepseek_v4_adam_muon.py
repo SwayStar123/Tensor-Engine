@@ -1,7 +1,5 @@
 """DeepSeek-V4 replica: the Adam and Muon derivations and its trace structure (see `test_frontier_replicas.py`)."""
 
-import copy
-
 import pytest
 
 from experiments.models.frontier import REPLICAS
@@ -11,7 +9,7 @@ from tests import frontier_replicas_shared as shared
 from tests.frontier_replicas_shared import rules, traced
 
 
-shared.define_tests(globals(), "deepseek_v4_adam_muon")
+shared.define_tests(globals())
 
 
 def test_replica_granularity_trades_expert_width_for_count_and_keeps_exposure():
@@ -123,7 +121,7 @@ def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
     )
 
     derivation = rules("deepseek_v4", "muon")[0]
-    renamed = copy.deepcopy(derivation.graph)
+    renamed = traced("deepseek_v4").graph
     targets = feedback + controls
     names = list(renamed.params)
     ordered = [*targets, *(name for name in names if name not in targets)]

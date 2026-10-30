@@ -4,4 +4,4 @@
 from tests import frontier_replicas_shared as shared
 
 
-shared.define_tests(globals(), "deepseek_v41_muon")
+shared.define_tests(globals())

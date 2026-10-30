@@ -59,6 +59,7 @@ from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import Reduction, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
+from tests.cached import cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
@@ -1877,7 +1878,7 @@ def _gc_paused():
             gc.enable()
 
 
-@functools.cache
+@cache
 def _attribute_corpus_payload():
     return pickle.dumps(_build_attribute_corpus())
 
@@ -1912,7 +1913,7 @@ def test_attribute_corpus_preserves_mutated_query_owners():
     assert {False, True} in states.values()
 
 
-@functools.cache
+@cache
 def _attribute_supplemental_calls():
     impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
@@ -2019,7 +2020,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     return witnesses
 
 
-@functools.cache
+@cache
 def _attribute_witness_payload():
     return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
 

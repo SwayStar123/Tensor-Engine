@@ -11,7 +11,6 @@ one, the Tensor Programs limit's verdicts under each, and measured width slopes 
   changed (`CHANGED`);
 * the readings the old engine could be configured with disagree exactly where the derivation says the choice matters.
 """
-from pathlib import Path
 
 import pytest
 
@@ -318,9 +317,3 @@ def test_the_share_iteration_ends_at_one_fixed_point_from_every_start(name, opt)
     assert ends["whole"] == ends["nothing"] == ends["weak"], ends
     assert ends["whole"][2] == ()
 
-
-def test_every_shard_names_an_existing_file():
-    """The frontier keys' frozen test runs in the frontier replica file that derives them."""
-    from tests.frontier_replicas_shared import shard
-    files = {shard(*key.rsplit("/", 1)) for key in FRONTIER_KEYS}
-    assert all((Path(__file__).parent / f"test_frontier_replicas_{v}.py").exists() for v in files)

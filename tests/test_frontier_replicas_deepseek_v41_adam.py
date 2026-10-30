@@ -18,7 +18,7 @@ from tests import frontier_replicas_shared as shared
 from tests.frontier_replicas_shared import STREAM, rules, traced
 
 
-shared.define_tests(globals(), "deepseek_v41_adam")
+shared.define_tests(globals())
 
 
 def _llama():

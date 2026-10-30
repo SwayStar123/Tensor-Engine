@@ -27,6 +27,7 @@ if "PYTEST_XDIST_WORKER" in os.environ:
 import pytest
 import torch
 
+from tests import cached
 from tests.lean_runner import LEAN_SKIP_REASON
 
 # tests that take more than ~10 s, measured under `-n 4 --dist loadfile` on 4 cores in the full run and in the run
@@ -204,3 +205,9 @@ def one_thread():
     torch.set_num_threads(1)
     yield
     torch.set_num_threads(threads)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _clear_caches_after_module():
+    yield
+    cached.clear()

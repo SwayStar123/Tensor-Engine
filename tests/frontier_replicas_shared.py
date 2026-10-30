@@ -151,7 +151,8 @@ def check_replica_issues(model, optimizer):
                 and note.endswith("per-axis product kept, joint optimality is not checked")}
         assert kept == {f"mu[{name}]" for name in routers}
     module = REPLICAS[model].build(**REPLICAS[model].defaults)
-    names = {traced(model).engine_name(n) for n, _ in module.named_parameters()}
+    t = traced(model)
+    names = {t.engine_name(n) for n, _ in module.named_parameters()}
     assert set(r) == names
 
 
@@ -213,8 +214,11 @@ def check_liveness_matches_the_replica_modules_gradients(model):
     assert {t.engine_name(name) for name in zero} == {key.rsplit("__", 1)[0] for key in live.dead}
 
 
-def define_tests(namespace, name):
-    """Define in the test module ``namespace`` the per-case tests of the cases `shard` assigns to ``name``."""
+def define_tests(namespace):
+    """Define in the test module ``namespace`` the per-case tests of the cases `shard` assigns to its file
+    (`test_frontier_replicas.py` is "main", `test_frontier_replicas_<suffix>.py` is "<suffix>")."""
+    name = namespace["__name__"].rpartition("test_frontier_replicas")[2].removeprefix("_") or "main"
+
     def add(test, argnames, values, key):
         chosen = [value for value in values if shard(*key(value)) == name]
         if chosen:

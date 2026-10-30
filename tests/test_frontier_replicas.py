@@ -26,7 +26,7 @@ from tests import frontier_replicas_shared as shared
 from tests.frontier_replicas_shared import STREAM, traced
 
 
-shared.define_tests(globals(), "main")
+shared.define_tests(globals())
 
 
 class _RoleReplica(nn.Module):
@@ -389,5 +389,8 @@ def test_hyper_connection_first_block_mixing_gradient_contracts_per_iteration():
     assert response[-1] > 1e-18
 
 
-def test_every_shard_names_an_existing_file():
-    assert all((Path(__file__).parent / f"test_frontier_replicas_{v}.py").exists() for v in shared.SHARDS.values())
+def test_shards_and_shard_files_are_the_same_set():
+    """No shard is orphaned (a value without a file) and no file selects nothing (a file that is no shard value)."""
+    files = {path.stem.removeprefix("test_frontier_replicas_") for path in Path(__file__).parent.glob(
+        "test_frontier_replicas_*.py")}
+    assert files == set(shared.SHARDS.values())

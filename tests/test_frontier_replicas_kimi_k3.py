@@ -9,7 +9,7 @@ from tests.frontier_replicas_shared import rules
 F = Mono.of
 
 
-shared.define_tests(globals(), "kimi_k3")
+shared.define_tests(globals())
 
 
 def test_rms_matched_muon_does_not_transfer_across_width_on_its_own():

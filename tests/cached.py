@@ -3,12 +3,15 @@ import copy
 import functools
 import inspect
 
+_caches = []
+
 
 def cache(fn):
     """`functools.cache` keyed on the bound arguments with defaults applied, so default and explicit arguments (and
     positional and keyword ones) share an entry."""
     signature = inspect.signature(fn)
     by_key = functools.cache(lambda key: fn(**dict(key)))
+    _caches.append(by_key)
 
     @functools.wraps(fn)
     def call(*args, **kwargs):
@@ -26,3 +29,9 @@ def copied(fn):
     def call(*args, **kwargs):
         return copy.deepcopy(cached(*args, **kwargs))
     return call
+
+
+def clear():
+    """Empty every cache `cache` made (a module's entries must not stay alive in the worker for later files)."""
+    for by_key in _caches:
+        by_key.cache_clear()

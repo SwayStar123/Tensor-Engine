@@ -1,6 +1,7 @@
 """Every `SLOW` entry of `tests/conftest.py` names a test that exists (and, with parameters, a collected case), so a
 rename cannot silently unmark it."""
 import importlib
+from pathlib import Path
 
 import pytest
 
@@ -15,11 +16,14 @@ class Collector:
         self.nodeids = {item.nodeid for item in items}
 
 
-def test_every_slow_entry_names_an_existing_test():
+def test_every_slow_entry_names_an_existing_test(monkeypatch):
     cased = sorted(entry for entry in SLOW if "[" in entry)
     collector = Collector()
-    files = sorted({entry.split("::")[0] for entry in cased})
-    assert pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", *files], plugins=[collector]) == 0
+    root = Path(__file__).parent.parent
+    files = sorted({str(root / entry.split("::")[0]) for entry in cased})
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)     # a user's addopts must not start a nested xdist run
+    assert pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", *files],
+                       plugins=[collector]) == 0
     missing = []
     for entry in sorted(SLOW):
         path, name = entry.split("::")
