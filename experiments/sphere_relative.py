@@ -26,7 +26,7 @@ from torch import nn
 from tensor_engine import derive_for, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_optim import DEFAULT_EPS, EngineOptimizer
 from experiments.block_coherence import p_eff
 from experiments.group_lr import group_of
 from experiments.lr_transfer import gpt_task
@@ -49,7 +49,7 @@ def probe(width: int, log2_lr: float = -6, train_steps=(0, 50, 200), seed: int =
     torch.manual_seed(seed)
     model = task.build(width).cuda()
     traced.init_(model, rules, {"width": width})
-    opt = EngineOptimizer(traced.param_groups(model, rules, {"width": width}, 2 ** log2_lr, 1e-12, optimizer=HYPERP))
+    opt = EngineOptimizer(traced.param_groups(model, rules, {"width": width}, 2 ** log2_lr, DEFAULT_EPS, optimizer=HYPERP))
     mods = {n: m for n, m in model.named_modules() if isinstance(m, MODULES)}
     rng = np.random.default_rng(seed)
     done, out = 0, {}
