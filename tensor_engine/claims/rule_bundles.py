@@ -50,7 +50,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 
 _SEMANTICS = ("Semantics: for every N, a probability space Omega N; a tensor's quantity is its expected mean square "
               "(`Rules.EQ`), a change's the expected mean square of the change of the executed op when its inputs move "
-              "by their channel changes (shared / local / prop), as for every other per-op bundle (Link3-9).")
+              "by their channel changes (shared / local / prop / prop_grown), as for every other per-op bundle (Link3-9).")
 
 ATTEND_COHERENT_BOUND = Claim(
     name="attend_coherent_bound",
@@ -241,7 +241,7 @@ RESIDUAL_DEPTH_SUMS = Claim(
                "i.e. (L + rho L^2) times the average for c = rho * average, the engine's K_eff = 1/rho reading. "
                "The expected coherent bound for blocks with integrable mean squares is "
                "`Rules.Bundles.depthSum_coherent`. The stated coherence policy used per channel "
-               "(`rules.depth_coherence`) reads shared and local coherently and prop independently unless the "
+               "(`rules.depth_coherence`) reads shared, local and prop_grown coherently and prop independently unless the "
                "structural selector marks the blocks depth-tied. "
                "Consequence: shared / local changes are proved bounds (coherent) while the prop channel's reading "
                "L (not L^2), which is what the dumped model's rule uses, is conditional on the propagated "
@@ -368,8 +368,8 @@ RESIDUAL_CLAIMS_REAL = Claim(
     statement=(_SEMANTICS + " For a real residual stack over L(N) blocks, a count of order N^d (c1 N^d <= L(N) <= c2 N^d "
                "for N >= 1, `SizeTheta`; L >= 1 follows, `hLpos`) (`Rules.Bundles.ResData`: output "
                "`Ops.residualStack`, change in channel c the executed stack at the moved inputs minus at the base "
-               "point = DX_c + kf sum_l DB_c,l; the stream's real change is carried in the prop channel as the sum "
-               "of the three, `streamChg`), the bundle `ResidualClaims` holds with the representative branch's "
+               "point = DX_c + kf sum_l DB_c,l; the stream's real change is routed into the propagated channels, prop "
+               "as is and prop_grown with shared and local summed in, `streamChg`), the bundle `ResidualClaims` holds with the representative branch's "
                "quantities the layer averages over the L blocks (E ms B_l averaged over l; the changes' too). "
                "Hypotheses, all in `Rules.Bundles.ResidualReal` (satisfiable on a growing depth ray: "
                "`Rules.Bundles.rsWitness`, L = ceil(N) + 1, Rademacher branches, multiplier depth^-1, zero "
@@ -380,12 +380,12 @@ RESIDUAL_CLAIMS_REAL = Claim(
                "everything earlier, `residual_branch_orthogonal`); DEPTH SUMS per channel c: "
                "E ms(sum_l DB_c,l) <= Dsum_c * (average E ms DB_c,l) with Dsum_c of the scale of the engine's "
                "depth sum ods_c (`hDups`): proved unconditionally for the coherent reading Dsum = L^2 "
-               "(`hDsum_coherent`: the engine's shared / local reading), for orthogonal changes Dsum = L "
+               "(`hDsum_coherent`: the engine's shared / local / prop_grown reading), for orthogonal changes Dsum = L "
                "(`hDsum_orth`: the engine's prop reading, needs E cross(DB_l, DB_l') = 0), and equicorrelated "
                "L + rho L^2 (`hDsum_corr`). The change of the stack in channel c is then <= (2 + 2/c1) "
                "(chq qx c + kk Dsum_c chq qb c) with kk = (L(N)/N^d) kf^2, so N^d kk = L kf^2 (the ratio of the integer count to "
-               "its order is absorbed into the multiplier, so the forward identity stays exact); the stream's change <= 3 times the sum of the "
-               "channels. Finding (which hypothesis the bound needs): the engine reads the blocks' own updates "
+               "its order is absorbed into the multiplier, so the forward identity stays exact); the stream's change "
+               "through the init maps is the prop channel's, through the grown maps <= 3 times the sum of the others. Finding (which hypothesis the bound needs): the engine reads the blocks' own updates "
                "(shared, local) coherently, a bound that holds for any blocks and any training, and the propagated "
                "change (prop) incoherently, L instead of L^2 (the dumped model's rule), which holds IF the "
                "aggregate cross terms of the propagated changes of different blocks are <= 0, e.g. they are "
@@ -396,13 +396,13 @@ RESIDUAL_CLAIMS_REAL = Claim(
                "trained stack, and the unconditional bound is L^2 (a toy trained stack measured near-orthogonal "
                "propagated changes, blocks sharing a matrix coherent ones). Not covered: the update's "
                "action inside a block (other bundles), the blocks' non-identical scales (the representative "
-               "layer is the average). For the dumped deep transformer (`Deep.ods`: shared and local [depth], prop "
-               "[depth/2]) `ResidualBase.toDeep` builds the `ResidualReal` from the base bundle plus the single "
+               "layer is the average). For the dumped deep transformer (`Deep.ods`: shared, local and prop_grown "
+               "[depth], prop [depth/2]) `ResidualBase.toDeep` builds the `ResidualReal` from the base bundle plus the single "
                "orthogonality hypothesis of the propagated change, and `deep_adam_bounds_derived_orth` restates "
                "`deep_adam_bounds` with it."),
     terms=(),
     lean_identity="""
-∀ {A : Finset String} {r : String → ℝ} {k d : Rules.Exp} {ods : Fin 3 → List Rules.Exp} {Ω : ℝ → Type}
+∀ {A : Finset String} {r : String → ℝ} {k d : Rules.Exp} {ods : Fin 4 → List Rules.Exp} {Ω : ℝ → Type}
     [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb : ℝ → ℕ}
     (R : Rules.Bundles.ResidualReal A r k d ods Ω n Lb),
   Rules.ResidualClaims A r R.D.qx R.D.qb R.D.qz k d ods

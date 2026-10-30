@@ -39,15 +39,16 @@ variable {n Lb : ℝ → ℕ}
 /-- **`ResidualClaims` for a real residual stack.** Forward: claims.RESIDUAL_FORWARD (orthogonal branches).
     Change per channel: `(a + b)² ≤ 2 (a² + b²)` and the channel's depth sum `hDsum` (E ms(Σ_l ΔB_l) ≤ D · average of
     the blocks' E ms ΔB_l: coherent D = L² unconditionally, orthogonal D = L, equicorrelated D = L + ρ L², see
-    `depthSum_*`); the stream's real change, the sum of the three channels (at most 3 times their sum). -/
-theorem residualClaims_of_real {k d : Exp} {ods : Fin 3 → List Exp} (D : ResData Ω n Lb)
+    `depthSum_*`); the stream's real change routed as `streamChg` (prop as is; prop_grown, shared and local summed,
+    at most 3 times their sum). -/
+theorem residualClaims_of_real {k d : Exp} {ods : Fin 4 → List Exp} (D : ResData Ω n Lb)
     (hL : SizeTheta A r Lb d)
     (hk2 : Upper A r (fun N => D.kf N ^ 2) k)
     (hX2 : ∀ N i, MemLp (fun ω => D.X N ω i) 2) (hB2 : ∀ N l i, MemLp (fun ω => D.B N l ω i) 2)
     (hDX2 : ∀ c N i, MemLp (fun ω => D.DX c N ω i) 2) (hDB2 : ∀ c N l i, MemLp (fun ω => D.DB c N l ω i) 2)
     (horthX : ∀ N l, ∫ ω, cross (fun i => D.X N ω i) (fun i => D.B N l ω i) = 0)
     (horthB : ∀ N l l', l ≠ l' → ∫ ω, cross (fun i => D.B N l ω i) (fun i => D.B N l' ω i) = 0)
-    (Dsum : Fin 3 → ℝ → ℝ) (hDnn : ∀ c, Nonneg (Dsum c)) (hDups : ∀ c, UpperSum A r (Dsum c) (ods c))
+    (Dsum : Fin 4 → ℝ → ℝ) (hDnn : ∀ c, Nonneg (Dsum c)) (hDups : ∀ c, UpperSum A r (Dsum c) (ods c))
     (hDsum : ∀ c (N : ℝ), 1 ≤ N →
       ∫ ω, Ops.meanSquare (n N) (fun i => ∑ l, D.DB c N l ω i) ≤ Dsum c N * EQL Ω n Lb (D.DB c) N) :
     ResidualClaims A r D.qx D.qb D.qz k d ods := by
@@ -68,8 +69,8 @@ theorem residualClaims_of_real {k d : Exp} {ods : Fin 3 → List Exp} (D : ResDa
     upper_fmul hρ (fun N _ => sq_nonneg _) hk2,
     fun N _ => rfl, hDups,
     ⟨fun N hN => mul_nonneg (hL.ratio_pos hN).le (sq_nonneg _), EQ_nonneg n D.X, EQL_nonneg Ω n Lb D.B, fun c => ⟨hDnn c, CQ_nonneg n D.X D.DX c, ?_⟩⟩,
-    fun N hN => ?_, fun c N hN => ?_, ⟨EQ_nonneg n _, EQ_nonneg n _, EQ_nonneg n _, EQ_nonneg n _⟩,
-    fun N _ => ⟨hzero N, hzero N⟩, fun N hN => ?_⟩
+    fun N hN => ?_, fun c N hN => ?_, ⟨CQ_nonneg n _ _, EQ_nonneg n _, EQ_nonneg n _⟩,
+    fun N _ => ⟨hzero N, hzero N⟩, fun N hN => ?_, fun N hN => ?_⟩
   · rw [ResData.chq_qb]; exact EQL_nonneg Ω n Lb _
   · -- the forward
     show EQ Ω n D.out N = EQ Ω n D.X N + N ^ val A r d * (sizeRatio A r Lb d N * D.kf N ^ 2) * EQL Ω n Lb D.B N
@@ -116,17 +117,22 @@ theorem residualClaims_of_real {k d : Exp} {ods : Fin 3 → List Exp} (D : ResDa
     have h5 : 0 ≤ sizeRatio A r Lb d N * D.kf N ^ 2 * Dsum c N * EQL Ω n Lb (D.DB c) N :=
       mul_nonneg (mul_nonneg (mul_nonneg (hL.ratio_pos hN).le hk0) hDn) hb
     nlinarith [mul_nonneg h3 ha, mul_nonneg h3 h5]
-  · -- the prop channel: the sum of the three channel changes
-    show EQ Ω n (streamChg D.chg 2) N ≤ 3 * (chq D.qv 0 N + chq D.qv 1 N + chq D.qv 2 N)
-    have := EQ_add3_le (D.chg 0) (D.chg 1) (D.chg 2) (msInt_of_memLp n _ fun N i => hchg2 0 N i)
-      (msInt_of_memLp n _ fun N i => hchg2 1 N i) (msInt_of_memLp n _ fun N i => hchg2 2 N i) N
+  · -- the stream's change through the init maps: the prop channel's
+    show EQ Ω n (D.chg 2) N ≤ 3 * chq D.qv 2 N
+    have := EQ_nonneg n (D.chg 2) N hN
+    rw [ResData.qv, chq_CQ]
+    linarith
+  · -- through the grown maps: the sum of the prop_grown, shared and local channels' changes
+    show EQ Ω n (streamChg D.chg 3) N ≤ 3 * (chq D.qv 3 N + chq D.qv 0 N + chq D.qv 1 N)
+    have := EQ_add3_le (D.chg 3) (D.chg 0) (D.chg 1) (msInt_of_memLp n _ fun N i => hchg2 3 N i)
+      (msInt_of_memLp n _ fun N i => hchg2 0 N i) (msInt_of_memLp n _ fun N i => hchg2 1 N i) N
     simpa [ResData.qv, chq_CQ, streamChg] using this
 
 /-! ### the depth sums -/
 
 /-- Coherent reading (ods = [depth], `sum_gains` aligned): E ms(Σ_l ΔB_l) ≤ L² · average, for ANY blocks. -/
 theorem hDsum_coherent (D : ResData Ω n Lb) (hLpos : ∀ N : ℝ, 1 ≤ N → 0 < Lb N)
-    (hDB2 : ∀ c N l i, MemLp (fun ω => D.DB c N l ω i) 2) (c : Fin 3) (N : ℝ) (hN : 1 ≤ N) :
+    (hDB2 : ∀ c N l i, MemLp (fun ω => D.DB c N l ω i) 2) (c : Fin 4) (N : ℝ) (hN : 1 ≤ N) :
     ∫ ω, Ops.meanSquare (n N) (fun i => ∑ l, D.DB c N l ω i) ≤ (Lb N : ℝ) ^ 2 * EQL Ω n Lb (D.DB c) N := by
   have hLN : (0 : ℝ) < Lb N := by exact_mod_cast hLpos N hN
   have hy : ∀ l, Integrable (fun ω => Ops.meanSquare (n N) (fun i => D.DB c N l ω i)) := fun l => by
@@ -142,7 +148,7 @@ theorem hDsum_coherent (D : ResData Ω n Lb) (hLpos : ∀ N : ℝ, 1 ≤ N → 0
 theorem hDsum_orth (D : ResData Ω n Lb) (hLpos : ∀ N : ℝ, 1 ≤ N → 0 < Lb N)
     (hDB2 : ∀ c N l i, MemLp (fun ω => D.DB c N l ω i) 2)
     (horth : ∀ c N l l', l ≠ l' → ∫ ω, cross (fun i => D.DB c N l ω i) (fun i => D.DB c N l' ω i) = 0)
-    (c : Fin 3) (N : ℝ) (hN : 1 ≤ N) :
+    (c : Fin 4) (N : ℝ) (hN : 1 ≤ N) :
     ∫ ω, Ops.meanSquare (n N) (fun i => ∑ l, D.DB c N l ω i) = (Lb N : ℝ) * EQL Ω n Lb (D.DB c) N := by
   have hLN : (0 : ℝ) < Lb N := by exact_mod_cast hLpos N hN
   rw [ms_sum_orth (fun l i ω => D.DB c N l ω i) (fun l i => hDB2 c N l i) (horth c N)]
@@ -153,7 +159,7 @@ theorem hDsum_corr (D : ResData Ω n Lb) (hLpos : ∀ N : ℝ, 1 ≤ N → 0 < L
     (hDB2 : ∀ c N l i, MemLp (fun ω => D.DB c N l ω i) 2) (ρ : ℝ → ℝ) (hρ : ∀ N, 0 ≤ ρ N)
     (hcorr : ∀ c N l l', l ≠ l' →
       ∫ ω, cross (fun i => D.DB c N l ω i) (fun i => D.DB c N l' ω i) ≤ ρ N * EQL Ω n Lb (D.DB c) N)
-    (c : Fin 3) (N : ℝ) (hN : 1 ≤ N) :
+    (c : Fin 4) (N : ℝ) (hN : 1 ≤ N) :
     ∫ ω, Ops.meanSquare (n N) (fun i => ∑ l, D.DB c N l ω i)
       ≤ ((Lb N : ℝ) + ρ N * (Lb N : ℝ) ^ 2) * EQL Ω n Lb (D.DB c) N := by
   have hLN : (0 : ℝ) < Lb N := by exact_mod_cast hLpos N hN
