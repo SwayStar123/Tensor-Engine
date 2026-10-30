@@ -3,7 +3,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.TrainedDeep
 import TensorEngine.Proofs.TrainedDeep.Alpha
-import TensorEngine.Proofs.TrainedDeep.Uniform
 
 open MeasureTheory ProbabilityTheory
 
@@ -24,11 +23,19 @@ theorem prenorm_adam_trained_alpha_half_identity_holds : prenorm_adam_trained_al
 
 theorem prenorm_stream_uniform_alpha_one_identity_holds : prenorm_stream_uniform_alpha_one_identity :=
   fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg _ _ _ _ _ _ _ _ =>
-    Rules.TrainedDeep.prenorm_stream_uniform_one_natural hr H0 hg
+    ⟨_, Rules.PreNorm.evaluates, fun i hi => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
+      rcases hi with rfl | rfl <;>
+        exact ⟨_, rfl, Rules.TrainedDeep.changeR_qStream
+          (Rules.TrainedDeep.prenorm_stream_uniform_one_natural hr H0 hg)⟩⟩
 
 theorem prenorm_stream_uniform_alpha_half_identity_holds : prenorm_stream_uniform_alpha_half_identity :=
   fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg Hh hme hma hmb hmo _ _ _ _ _ _ _ _ =>
-    Rules.TrainedDeep.prenorm_stream_uniform_half_natural hr H0 hg hme hma hmb hmo Hh
+    ⟨_, Rules.PreNorm.evaluates_half, fun i hi => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
+      rcases hi with rfl | rfl <;>
+        exact ⟨_, rfl, Rules.TrainedDeep.changeR_qStream
+          (Rules.TrainedDeep.prenorm_stream_uniform_half_natural hr H0 hg hme hma hmb hmo Hh)⟩⟩
 
 theorem prenorm_trained_nonvacuous_identity_holds : prenorm_trained_nonvacuous_identity :=
   ⟨Rules.TrainedDeep.Witness.net1_base0, Rules.TrainedDeep.Witness.netH_base0,
