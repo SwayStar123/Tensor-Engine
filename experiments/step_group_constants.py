@@ -133,7 +133,7 @@ class Gpt:
         keys = {k: p for k, p in model.params.items() if p.grad is not None}
         saved = {k: p.detach().clone() for k, p in keys.items()}
         grads = {k: p.grad.clone() for k, p in keys.items()}
-        pgroups = param_groups(model, lr, None, optimizer=self.optimizer)
+        pgroups = param_groups(model, lr, 1e-12, optimizer=self.optimizer)
         for g in pgroups:
             if g["name"].rsplit("__", 1)[0] not in set(names):
                 g["lr"] = 0.0

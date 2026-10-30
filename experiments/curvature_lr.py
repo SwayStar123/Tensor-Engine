@@ -54,7 +54,7 @@ def main():
     torch.manual_seed(0)
     model = task.build(args.width).cuda()
     traced.init_(model, rules, {"width": args.width})
-    lrs = {g["name"]: g["lr"] for g in traced.param_groups(model, rules, {"width": args.width}, 1.0)}
+    lrs = {g["name"]: g["lr"] for g in traced.param_groups(model, rules, {"width": args.width}, 1.0, base_eps=1e-12)}
     opt = torch.optim.Adam(traced.param_groups(model, rules, {"width": args.width}, 2 ** args.log2_lr, base_eps=1e-12),
                            betas=(0.9, 0.99))
     rng = np.random.default_rng(0)

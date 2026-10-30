@@ -67,7 +67,7 @@ def test_lr_free_needs_sphere_parameters():
     model = GraphModel(graph, d, rules, Shape({"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32},
                                               {"width": 1.0, "depth": 1.0}, {"stream": 2}))
     with pytest.raises(ValueError):
-        EngineOptimizer(param_groups(model, 1.0, optimizer=geometry.optimizer), lr_free=True)
+        EngineOptimizer(param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer), lr_free=True)
 
 
 def test_lr_free_rejects_raw_sphere_steps():
