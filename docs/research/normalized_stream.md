@@ -553,7 +553,7 @@ the α = 0 positive control); a calibration scale that ignores token structure, 
    Θ(1) random pattern that moves Θ(1) with the stream drift.
 4. *Choice.* `non_lazy` fails for the branch interior at both corners, so enforcement falls back to the upstream-first
    order (W_q's lr first, then the gain product): a convention, not a derived priority. `desiderata=("nondegenerate",)`
-   alone attains the unit-gain corner (findings 2026-10-26).
+   alone attains the unit-gain corner (findings 2026-10-28).
 
 **Measured** (`python -m experiments.half_depth_scores`; d_model 64, T 8, base lr 0.01, seeds 0–2, seed sd ≤ 13%; L =
 4 / 16 / 64 / 256; derived corner | unit gains):
