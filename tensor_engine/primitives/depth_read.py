@@ -175,9 +175,6 @@ class DepthRead(Primitive):
     def carried(self, op):
         return op.inputs                    # mixes the sources' coordinates
 
-    def independent_inputs(self, op):
-        return ((0, 1),) if _partial(op) else ()    # claims.depthmix_mean's uncorrelated sources (UNCORRELATED)
-
     # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
     def forward_zero(self, op, z, pz):
         return all(z)

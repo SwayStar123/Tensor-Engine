@@ -2788,9 +2788,11 @@ def _copy_stated(a: Assumptions) -> tuple:
 
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
-    order."""
+    order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`)."""
+    from .provenance import correlated_operands     # cycle: provenance imports solve
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
+              *correlated_operands(graph)[1],
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
     growing = [change[op.output] for op in graph.ops if primitives.of(op).stream_role == "update"
                and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]

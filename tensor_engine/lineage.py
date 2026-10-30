@@ -1,40 +1,20 @@
-"""Source lineage: which entries of which sources each tensor reads at init, to reject correlated operands.
+"""Source lineage: which entries of which init sources each tensor reads, feature coordinate by coordinate.
 
-A source is a graph input or a use of a randomly initialised matrix. Given its input, a random matrix's output is
-independent of everything not read through that matrix (claims.MUL_FORWARD's conditional independence), so each use
-starts a source named by its parameter (tied uses share it); two uses are one source only when their inputs read a
-common source (their Gram entry E[x y] can be nonzero), else independent in the width limit. A zero-initialised matrix
-reads nothing at init; a frozen or pretrained one counts by its random init. Every other op hands its inputs' lineage
-on by its primitive's rule (`Primitive.lineage`).
+The sources are `provenance`'s (graph inputs and random matrices, named by their parameter):
+`provenance.init_provenance` tracks each tensor's lineage alongside its parity, every op handing its inputs' lineage on
+by its primitive's rule (`Primitive.lineage`). This module is the coordinate algebra.
 
 A tensor reads a source through pieces of its feature coordinates, read in a `Frame` of the source's entries: an own
 piece maps each entry of a box to one source entry, axis by axis (a regrouping, a slice, a concatenation); a spread
 piece lets every entry of its box read any entry of a box of the source (a contraction, a broadcast). Positions are not
 tracked: entries of one source at different positions are never taken as independent.
-
-`correlated_operands` rejects an op whose rules read two inputs as independent (`Primitive.independent_inputs`) when
-some output coordinate reads one source entry through both. Operands that read one source only at distinct coordinates,
-or distinct graph inputs, rest on `DISTINCT_COORDINATES`.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from itertools import product
-
-from .assumptions import Stated
 
 WHOLE = (Fraction(0), Fraction(1))      # an interval [start, stop) of an axis, in fractions of its extent
-
-DISTINCT_COORDINATES = Stated(
-    "independent distinct coordinates",
-    "operands an op reads as independent read one source only at distinct coordinates (other rows of one random "
-    "matrix, e.g. a packed projection's slices; other coordinates of one tensor, e.g. table-written rotary "
-    "embeddings), one random matrix's rows applied to inputs that read no common source, or distinct graph inputs, "
-    "and are taken as independent: exact for distinct rows of a random matrix given its input, in the width limit for "
-    "inputs without a common source (their Gram entry vanishes), and the iid-coordinate and independent-input reading "
-    "of the data otherwise; a normalisation statistic shared by the coordinates (an RMS over a head) is taken not to "
-    "couple them")
 
 
 @dataclass(frozen=True)
@@ -50,14 +30,15 @@ class Piece:
     region: tuple           # the tensor's coordinates it covers: an interval per feature axis
     image: tuple            # the source coordinates it reads: an interval per frame axis
     own: bool               # each entry reads the one entry the per-axis increasing affine map region -> image gives
-    via: frozenset          # a random matrix's: the sources its input reads
+    via: frozenset | None   # a matrix use's input parity (`provenance.distinct_uses`); None: its uses are one source
+    coupled: bool = False   # its entries passed a statistic over a fixed-size group of them (a norm over a head)
 
 
 def whole(dims) -> tuple:
     return (WHOLE,) * len(dims)
 
 
-def source(name: str, dims, via: frozenset = frozenset()) -> dict:
+def source(name: str, dims, via: frozenset | None = None) -> dict:
     """The lineage of a source's output: each entry reads itself."""
     return {name: frozenset({Piece(Frame(tuple(dims)), whole(dims), whole(dims), True, via)})}
 
@@ -74,6 +55,16 @@ def spread(lineage: dict, dims) -> dict:
     """Every entry of a tensor of ``dims`` reads all that the entries of ``lineage``'s tensor read."""
     return {name: frozenset(replace(p, region=whole(dims), own=False) for p in pieces)
             for name, pieces in lineage.items()}
+
+
+def coupled(lineage: dict) -> dict:
+    """Every entry having passed a statistic over a fixed-size group of entries."""
+    return {name: frozenset(replace(p, coupled=True) for p in pieces) for name, pieces in lineage.items()}
+
+
+def onto(lineage: dict, dims, out_dims) -> dict:
+    """A tensor of ``dims`` carried coordinate by coordinate into one of ``out_dims`` (spread where they differ)."""
+    return lineage if tuple(dims) == tuple(out_dims) else spread(lineage, out_dims)
 
 
 def regrouped(lineage: dict, before, after) -> dict:
@@ -130,8 +121,7 @@ def meet(p: Piece, q: Piece) -> bool:
     overlapping blocks are not compared: taken to meet)."""
     common = [(max(a0, b0), min(a1, b1)) for (a0, a1), (b0, b1) in zip(p.region, q.region)]
     (a0, a1), (b0, b1) = p.frame.block, q.frame.block
-    if (any(lo >= hi for lo, hi in common) or (p.via != q.via and p.via.isdisjoint(q.via))
-            or max(a0, b0) >= min(a1, b1)):
+    if any(lo >= hi for lo, hi in common) or max(a0, b0) >= min(a1, b1):
         return False
     if p.frame != q.frame:
         return True
@@ -143,7 +133,8 @@ def meet(p: Piece, q: Piece) -> bool:
 
 
 def _axis_meets(p: Piece, q: Piece, axis: int, lo, hi) -> bool:
-    """Along one axis, on [lo, hi) of the region: own ``p`` reads an entry ``q`` reads (q own: the same entry)."""
+    """Along one axis, on [lo, hi) of the region: own ``p`` reads an entry ``q`` reads (q own: the same entry; own
+    pieces of one frame on one tensor axis have one slope, the ratio of the axis's extent to the frame axis's)."""
     def line(piece):
         (r0, r1), (i0, i1) = piece.region[axis], piece.image[axis]
         slope = (i1 - i0) / (r1 - r0)
@@ -152,31 +143,4 @@ def _axis_meets(p: Piece, q: Piece, axis: int, lo, hi) -> bool:
     if not q.own:
         j0, j1 = q.image[axis]
         return max(lo, (j0 - offset) / slope) < min(hi, (j1 - offset) / slope)
-    other, other_offset = line(q)
-    if slope == other:
-        return offset == other_offset
-    return lo <= (other_offset - offset) / (slope - other) < hi
-
-
-def correlated_operands(graph) -> tuple[list[str], tuple[Stated, ...]]:
-    """The ops reading two inputs as independent that read one source entry at the same output coordinate (a message
-    each), and the assumptions the other such pairs rest on."""
-    from .primitives import of
-    inputs = {t.name for t in graph.tensors.values() if t.producer is None}
-    lineages = {name: source(name, graph.tensors[name].dims) for name in inputs}
-    found, stated = [], ()
-    for op in graph.ops:
-        primitive, ins = of(op), [lineages[t.name] for t in op.inputs]
-        for i, j in primitive.independent_inputs(op):
-            a, b = op.inputs[i], op.inputs[j]
-            la, lb = (ins[i], ins[j]) if a.dims == b.dims else (spread(ins[i], ()), spread(ins[j], ()))
-            common = sorted(la.keys() & lb.keys())
-            met = [name for name in common if any(meet(p, q) for p, q in product(la[name], lb[name]))]
-            if met:
-                found.append(f"{op.output.name}: {op.kind} reads {a.name} and {b.name} as independent at init, but both "
-                             f"read {', '.join(map(repr, met))} at the same coordinates (correlated operands have no "
-                             "rule)")
-            elif common or (inputs & la.keys() and inputs & lb.keys()):
-                stated = (DISTINCT_COORDINATES,)
-        lineages[op.output.name] = primitive.lineage(op, ins)
-    return found, stated
+    return line(q) == (slope, offset)

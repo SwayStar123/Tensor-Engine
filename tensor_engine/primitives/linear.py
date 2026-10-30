@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from functools import reduce
 
-from .. import provenance, rulelang, rules
+from .. import lineage, provenance, rulelang, rules
 from ..assumptions import SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, Stated, Structure
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -211,10 +212,17 @@ class Linear(Primitive):
     def carried(self, op):
         return ()                           # a new coordinate space
 
-    def lineage(self, op, ins):
-        from .. import lineage
-        # a random matrix's output is a source of its own, reading through its input's sources; a zero one reads nothing
-        return {} if op.param.zero_init else lineage.source(op.param.name, op.output.dims, frozenset(ins[0]))
+    def lineage(self, op, ins, sweep):
+        # a use's output is a source named by its parameter (tied uses share it; a zero-init one is the source its
+        # updates build), two uses one unless `provenance.distinct_uses`; after the other orientation it also reads,
+        # coordinate by coordinate, the vectors fed to that (the Z-dot term W W^T y ~ y, as in `init_parity`)
+        p = op.param
+        via = frozenset(sweep.out.parity[op.inputs[0].name].items()) if provenance.grows(summed_side(op)) else None
+        own = lineage.source(p.name, op.output.dims, via)
+        if op.output.name not in sweep.out.zdot:
+            return own
+        fed = sweep.fed[(p.name, not op.attrs.get("transpose"))]
+        return lineage.merged([own, *(lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in fed)])
 
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
     def invariance(self, op, out, copies):
@@ -244,11 +252,12 @@ class Linear(Primitive):
             y = provenance.par_mul(provenance.without_own(x), src)
             if (p.name, not transpose) in sweep.hist:          # x passed through the other side: Z-dot term,
                 sweep.out.zdot.append(op.output.name)          # a combination of the vectors fed to it
-                fed = sweep.fed[(p.name, not transpose)]
+                fed = reduce(provenance.par_merge,
+                             (sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
                 leaf = provenance.par_mul(provenance.without_own(fed), src)
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
             key = (p.name, transpose)
-            sweep.fed[key] = provenance.par_merge(sweep.fed[key], x) if key in sweep.fed else dict(x)
+            sweep.fed.setdefault(key, []).append(op.inputs[0])
             sweep.hist = sweep.hist | {key}
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x

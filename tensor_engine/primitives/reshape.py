@@ -7,7 +7,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from .. import rulelang
+from .. import lineage, rulelang
 from ..capture import Law
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
@@ -113,8 +113,7 @@ class Reshape(Gather, Primitive):
     def carried(self, op):
         return op.inputs
 
-    def lineage(self, op, ins):
-        from .. import lineage
+    def lineage(self, op, ins, sweep):
         x, y = op.inputs[0], op.output
         if self.keeps_entries(op):
             if y.dims == x.dims:

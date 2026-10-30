@@ -436,11 +436,10 @@ def test_eval_batch_norm_uses_each_repeated_stack_members_buffers():
     class Block(nn.Module):
         def __init__(self):
             super().__init__()
-            self.mix = nn.Conv2d(3, 3, 1, bias=False)          # a random map apart from the skip
-            self.norm = nn.BatchNorm2d(3).eval()
+            self.norm = nn.BatchNorm1d(3).eval()
 
         def forward(self, x):
-            return x + self.norm(self.mix(x))
+            return x + self.norm(x)
 
     class Model(nn.Module):
         def __init__(self, depth):
@@ -453,9 +452,9 @@ def test_eval_batch_norm_uses_each_repeated_stack_members_buffers():
             return x
 
     def example(_):
-        return (torch.randn(2, 3, 2, 2, requires_grad=True),)
+        return (torch.randn(2, 3, 4, requires_grad=True),)
 
-    traced = trace(Model, example, None, {"x": "BCHW"}, axes={"depth": (1, 2)})
+    traced = trace(Model, example, None, {"x": "BCT"}, axes={"depth": (1, 2)})
     model = Model(2)
     model.blocks[0].norm.running_mean.copy_(torch.tensor([-2.0, 0.5, 1.0]))
     model.blocks[0].norm.running_var.copy_(torch.tensor([0.25, 1.5, 3.0]))
@@ -677,12 +676,11 @@ def test_probe_sums_shared_parameter_uses_before_measuring(sign):
             super().__init__()
             self.proj = nn.Linear(width, width, bias=False)
 
-        def forward(self, x, y):
-            return self.proj(x) + sign * self.proj(y)
+        def forward(self, x):
+            return self.proj(x), self.proj(x)       # two uses of one input, combined only by the loss
 
-    # two equal inputs: one input in both uses would make the sum's operands one source
-    traced = trace(Shared, lambda m: (torch.ones(2, 3, m.proj.in_features), torch.ones(2, 3, m.proj.in_features)),
-                   (4, 8), {"x": "BTF", "y": "BTF"}, probe_loss=lambda y: y.sum())
+    traced = trace(Shared, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
+                   probe_loss=lambda y: y[0].sum() + sign * y[1].sum())
     report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
     for first, second in zip(report.uses[0], report.uses[1]):
         assert first == pytest.approx(second)
@@ -892,12 +890,12 @@ def test_probe_checks_joint_gradient_against_autograd(monkeypatch):
             super().__init__()
             self.proj = nn.Linear(width, width, bias=False)
 
-        def forward(self, x, y):
-            return self.proj(x) + self.proj(y)
+        def forward(self, x):
+            return self.proj(x), self.proj(x)
 
     with pytest.raises(FrontendError, match=r"proj\.weight.*joint use gradient differs from autograd"):
-        trace(Projection, lambda m: (torch.ones(2, 3, m.proj.in_features), torch.ones(2, 3, m.proj.in_features)),
-              (4, 8), {"x": "BTF", "y": "BTF"}, probe_loss=lambda y: 1e-7 * y.sum())
+        trace(Projection, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
+              probe_loss=lambda y: 1e-7 * (y[0].sum() + y[1].sum()))
 
 
 def test_probe_rejects_nonfinite_derived_diagnostic(monkeypatch):
@@ -1871,15 +1869,15 @@ def test_parameter_detachment_and_value_maps_are_per_use():
     class PerUse(nn.Module):
         def __init__(self, width, mapped=False):
             super().__init__()
-            self.fc, self.other = nn.Linear(8, width, bias=False), nn.Linear(8, width, bias=False)
+            self.fc = nn.Linear(8, width, bias=False)
             self.gain = nn.Parameter(torch.ones(width))
             self.mapped = mapped
 
         def forward(self, x):
-            h, k = self.fc(x), self.other(x)
+            h = self.fc(x)
             if self.mapped:
-                return h * self.gain.sqrt() + k * self.gain.square()
-            return h * self.gain + k * self.gain.detach()
+                return h * self.gain.sqrt() + h * self.gain.square()
+            return h * self.gain + h * self.gain.detach()
 
     example = lambda m: (torch.randn(2, 8),)
     detached = trace(lambda width: PerUse(width), example, (16, 32), {"x": "BF"})
@@ -1908,11 +1906,12 @@ def test_graph_model_executes_parameter_map_chains_after_perturbation():
     class MappedBranches(nn.Module):
         def __init__(self, width):
             super().__init__()
-            self.fc, self.other = nn.Linear(8, width, bias=False), nn.Linear(8, width, bias=False)
+            self.fc = nn.Linear(8, width, bias=False)
             self.gain = nn.Parameter(torch.ones(width))
 
         def forward(self, x):
-            return self.fc(x) * self.gain.sqrt() + self.other(x) * self.gain.square()
+            h = self.fc(x)
+            return h * self.gain.sqrt() + h * self.gain.square()
 
     example = lambda m: (torch.randn(2, 8),)  # noqa: E731
     traced = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"})
@@ -3784,7 +3783,6 @@ class CausalRoute(nn.Module):
         self.route = route
         self.width = width
         self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
-        self.value = nn.Linear(width, width)                  # sdpa's values: projected apart from its keys
         allowed = torch.arange(key)[None, :] <= torch.arange(query)[:, None]
         # MHA needs a mask alongside its flag; an all-visible one leaves the flag as the only causal source
         self.register_buffer("mask", allowed if route == "sdpa_mask" else ~allowed & (route == "mha_mask"))
@@ -3794,8 +3792,8 @@ class CausalRoute(nn.Module):
             flag = self.route == "mha_flag"
             return self.attn(query, memory, memory, attn_mask=self.mask, is_causal=flag, need_weights=False)[0]
         if self.route == "sdpa_flag":
-            return F.scaled_dot_product_attention(query, memory, self.value(memory), is_causal=True)
-        return F.scaled_dot_product_attention(query, memory, self.value(memory), attn_mask=self.mask)
+            return F.scaled_dot_product_attention(query, memory, memory, is_causal=True)
+        return F.scaled_dot_product_attention(query, memory, memory, attn_mask=self.mask)
 
 
 def _causal_example(m):
@@ -3890,6 +3888,7 @@ class WindowRoute(nn.Module):
         self.register_buffer("mask", (cols <= rows) & (rows - cols < window))
 
     def forward(self, query, memory):
+        # values projected apart from the keys: the predictions read attention weights independent of the values
         return F.scaled_dot_product_attention(self.proj(query), memory, self.value(memory), attn_mask=self.mask)
 
 
@@ -4170,13 +4169,12 @@ def test_a_scaled_use_does_not_mutate_another_use_of_the_same_output(through_vie
         def forward(self, x):
             h = self.fc(x)
             a, b = (h.view(2, -1), h.view(2, -1)) if through_views else (h, h)
-            return a * (32 / self.fc.out_features), torch.sigmoid(b)    # returned apart: a sum would correlate them
+            return a * (32 / self.fc.out_features) + torch.sigmoid(b)
 
-    traced, derivation, _ = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
-    linear, scale, act = traced.graph.ops
+    traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
+    rule = rules["fc.weight"]
     assert derivation.issues == []
-    assert (linear.factor, scale.factor) == (Mono(), n(-1))           # the scale is not fused into fc
-    assert scale.inputs == act.inputs == (linear.output,)             # and the sigmoid reads the unscaled output
+    assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (Mono(), Mono(), Mono(), Mono())
 
 
 def test_a_single_scaled_use_is_fused_into_its_producer():
@@ -6306,18 +6304,18 @@ _SCALAR_LAYOUT_CONSTRUCTS = {
     "cos": lambda m, y: torch.cos(y),
     "neg": lambda m, y: -y,
     "clone": lambda m, y: y.clone(),
-    "detach": lambda m, y: y + m.inner(y.detach()),
-    "add": lambda m, y: y + m.inner(y),
+    "detach": lambda m, y: y + y.detach(),
+    "add": lambda m, y: y + y,
     "offset": lambda m, y: y + 0.5,
     "table_offset": lambda m, y: y + m.scalar_buffer,
-    "multiply": lambda m, y: y * m.inner(y),
+    "multiply": lambda m, y: y * y,
     "literal_scale": lambda m, y: y * 0.5,
     "divide": lambda m, y: y / m.scalar_buffer,
     "gain": lambda m, y: y * m.gain,
     "mapped_gain": lambda m, y: y * m.gain.sigmoid(),
     "detached_gain": lambda m, y: y * m.gain.detach(),
     "bias": lambda m, y: y + m.bias,
-    "lerp": lambda m, y: torch.lerp(y, m.inner(y) * 0.5, m.gain),
+    "lerp": lambda m, y: torch.lerp(y, y * 0.5, m.gain),
     "cat": lambda m, y: torch.cat((y, y), dim=-1),
     "slice": lambda m, y: y[..., :m.width // 2],
     "chunk": lambda m, y: y.chunk(2, dim=-1)[0],
@@ -6349,7 +6347,6 @@ def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_compositio
             self.proj = nn.Linear(3, width)
             self.inner = nn.Linear(width, width)
             self.head_proj = nn.Linear(width, 3 * width)
-            self.value_proj = nn.Linear(width, 3 * width)
             self.layer_norm = nn.LayerNorm(width)
             self.rms_norm = nn.RMSNorm(width)
             self.activation = nn.GELU()
@@ -6363,13 +6360,12 @@ def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_compositio
             self.out = nn.Linear(factor * width // divisor, 2)
 
         def attend(self, y, fused):
-            heads, values = (proj(y).reshape(2, 5, 3, self.width).transpose(1, 2)
-                             for proj in (self.head_proj, self.value_proj))
+            heads = self.head_proj(y).reshape(2, 5, 3, self.width).transpose(1, 2)
             if fused:
-                attended = F.scaled_dot_product_attention(heads, heads, values)
+                attended = F.scaled_dot_product_attention(heads, heads, heads)
             else:
                 scores = (heads @ heads.transpose(-1, -2)) / self.width ** 0.5
-                attended = scores.softmax(dim=-1) @ values
+                attended = scores.softmax(dim=-1) @ heads
             return attended.transpose(1, 2).reshape(2, 5, 3 * self.width)
 
         def forward(self, x):
@@ -6805,9 +6801,9 @@ def test_handlers_materialize_metadata_layout_or_reject(operation):
             elif operation == "dropout":
                 y = F.dropout(y, p=0.0)
             elif operation == "add":
-                y = y + self.conv(y)
+                y = y + y
             elif operation == "multiply":
-                y = y * self.conv(y)
+                y = y * y
             elif operation == "concat":
                 y = torch.cat((y, y), dim=3)
             elif operation == "repeat":
@@ -6960,14 +6956,13 @@ def test_mean_sequential_singleton_reduction_executes(keepdim, intervening, chec
         def __init__(self, width):
             super().__init__()
             self.linear = nn.Linear(4, 2)
-            self.mix = nn.Linear(4, 4)
 
         def forward(self, x):
             y = x.mean(1, keepdim=keepdim)
             if not keepdim:
                 y = y.unsqueeze(1)
             if intervening:
-                y = y + self.mix(y)
+                y = y + y
             return self.linear(y.mean(1))
 
     inputs = (torch.randn(2, 3, 4),)
@@ -7799,12 +7794,12 @@ def test_chained_matmul_cross_attention_keeps_query_lineage_and_source_key_count
             super().__init__()
             self.q = nn.Linear(width, width)
             self.k = nn.Linear(width, width)
-            self.v, self.u = nn.Linear(width, width), nn.Linear(width, width)
+            self.v = nn.Linear(width, width)
 
         def forward(self, x, source):
-            k = self.k(source).transpose(-2, -1)
-            first = torch.softmax(self.q(x) @ k, dim=-1) @ self.v(source)
-            return torch.softmax(first @ k, dim=-1) @ self.u(source)
+            k, v = self.k(source).transpose(-2, -1), self.v(source)
+            first = torch.softmax(self.q(x) @ k, dim=-1) @ v
+            return torch.softmax(first @ k, dim=-1) @ v
 
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),
@@ -7824,13 +7819,12 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
             super().__init__()
             self.q = nn.Linear(width, width, bias=False)
             self.k = nn.Linear(width, width, bias=False)
-            self.v, self.u = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
             self.head = nn.Linear(width, 5, bias=False)
 
         def forward(self, x, source):
             key = self.k(source).transpose(-2, -1)
-            first = torch.softmax(self.q(x) @ key, dim=-1) @ self.v(source)
-            return self.head(torch.softmax(first @ key, dim=-1) @ self.u(source))
+            first = torch.softmax(self.q(x) @ key, dim=-1) @ source
+            return self.head(torch.softmax(first @ key, dim=-1) @ source)
 
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),

@@ -62,6 +62,7 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from .. import lineage
 from ..rulelang import semantics
 from ..assumptions import Stated
 from ..capture import Law
@@ -391,17 +392,16 @@ class Primitive:
 
     def independent_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
         """Pairs of inputs its init rules read as independent (a sum's or product's moments, its first-step
-        statistics), which `lineage.correlated_operands` rejects when they read one source entry at the same coordinates.
-        Default: none."""
+        statistics, not a stated approximation that covers their dependence): where they read one source entry at the
+        same coordinates (`provenance.correlated_operands`) those constants reject. Default: none."""
         return ()
 
-    def lineage(self, op: Op, ins: list[dict]) -> dict:
-        """The output's source lineage (`lineage`) from the inputs': a carried input of the output's dims hands its
-        pieces on, any other input is spread over the output."""
-        from .. import lineage
+    def lineage(self, op: Op, ins: list[dict], sweep) -> dict:
+        """The output's source lineage (`lineage`) from the inputs' (``sweep``: `provenance.init_provenance`'s state):
+        a carried input of the output's dims hands its pieces on, any other input is spread over the output."""
         carried = self.carried(op)
-        return lineage.merged(l if t in carried and t.dims == op.output.dims else lineage.spread(l, op.output.dims)
-                              for t, l in zip(op.inputs, ins))
+        return lineage.merged(lineage.onto(l, t.dims, op.output.dims) if t in carried
+                              else lineage.spread(l, op.output.dims) for t, l in zip(op.inputs, ins))
 
     def param_is_multiplier(self, op: Op) -> bool:
         """Whether the op's parameter acts as a multiplier rather than an init scale (`derive`'s

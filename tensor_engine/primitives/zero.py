@@ -35,7 +35,7 @@ class Zero(Primitive):
     def carried(self, op):
         return ()
 
-    def lineage(self, op, ins):
+    def lineage(self, op, ins, sweep):
         return {}                           # an exact zero reads nothing
 
     def own_through(self, op, ins, fwd, scales, ctx):

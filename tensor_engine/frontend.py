@@ -87,7 +87,6 @@ from .assumptions import Stated
 from .exponents import ONE, Mono
 from .graph import Count, Dim, Graph, Op, Reduction, Tensor
 from .init_law import InitLaw, matrices, orthogonal_
-from .lineage import correlated_operands
 from .norm_ball import NormBall
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
@@ -634,10 +633,6 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                        pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
-    correlated, stated = correlated_operands(builder.g)
-    if correlated:
-        raise FrontendError("; ".join(correlated))
-    builder.g.stated.extend(s for s in stated if s not in builder.g.stated)
     if probe_loss is not None:
         _probe_effective_positions(builder, examples, probe_loss)
     for prefix in stacks:

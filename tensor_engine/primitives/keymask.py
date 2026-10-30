@@ -113,6 +113,10 @@ class Keymask(Primitive):
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
 
+    def independent_inputs(self, op):
+        # `predict` keeps the scores' moments on the selected keys: a top-k selection independent of the scores
+        return ((0, 1),) if op.attrs["mode"] == "topk" else ()
+
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]
 
