@@ -89,7 +89,7 @@ class ShortConv(Primitive):
             read_under(TAP_INDEPENDENCE)
             terms.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=g)[1])
         if p.grown is not None and (a.gradient_scale == GradientScale.TRAINING or p.sigma is None):
-            read_under(BACKWARD_ALIGNMENT)      # the grown taps act aligned on g
+            read_under(BACKWARD_ALIGNMENT)
             terms.append(SHORTCONV_WINDOW.exponent(sigma=p.grown, taps=taps, x=g)[0])
         return [mono_max(terms)]
 

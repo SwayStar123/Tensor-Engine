@@ -52,7 +52,7 @@ def momentum_ledger_identity : Prop :=
       μ * ∑ s ∈ Finset.range (T + 1), (1 - μ) * μ ^ (T - s) * (q s * ∑ k ∈ Finset.Ioc s T, d k)
         ≤ μ ^ 2 / (1 - μ) * qmax * dmax)
 
-/-- The causal and the unmasked softmax are invariant to row-constant score shifts and the key-projection gradient annihilates position-constant input directions.
+/-- The causal and the unmasked softmax are invariant to row-constant score shifts and the key-projection gradient annihilates position-constant input directions. The proof covers finite scores; a key mask's -inf entries are handled by restricting to the visible keys, which Lean does not prove.
     Used by: primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, `softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' operand: `key_gradient_annihilates_position_constants`), which `onset.invariances` composes into capture's ``position_null``.
     Read by (generated): primitives.contract.Contract.invariance, primitives.softmax.Softmax.invariance. -/
 def key_position_null_identity : Prop :=

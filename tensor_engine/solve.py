@@ -219,10 +219,11 @@ class Derivation(DesiderataReport):
     # coupled rules, by variable: either certified on the cone or certificate-checked on sampled rays
     coupled: dict[str, str] = field(default_factory=dict)
     joint_optimality_unchecked: list[str] = field(default_factory=list)  # coupled variables left at the product
-    # Graph.stated plus the primitives' assumptions, each once in graph order; `derive_for` appends those of the
-    # transforms the trained parameters run (`calculus.Transform.assumes`).
+    # Graph.stated plus the primitives' assumptions, each once in graph order, and the backward regimes (`derive`);
+    # `derive_for` appends those of the transforms the trained parameters run (`calculus.Transform.assumes`).
     stated: tuple[Stated, ...] = ()
-    # Assumptions attached by the optimizer transform selected for each trained parameter.
+    # What each trained parameter rests on: the regimes of the backward readings its gradient passes (`derive`), and
+    # the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
@@ -1474,7 +1475,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     for name, assumptions in _broadcast_param_stated(graph, d.assumptions).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
-    for name, regimes in backward_regimes(graph, d.assumptions, d.scales).items():    # its gradient's readings
+    for name, regimes in d.param_stated.items():            # its gradient's readings (`derive`)
         by_param[name] = tuple(dict.fromkeys(by_param[name] + regimes))
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
@@ -1545,6 +1546,9 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     try:
         derivation = _derive(graph, assumptions, init_independent_of, init)
         _report_balls(graph, derivation)
+        derivation.param_stated = backward_regimes(graph, derivation.assumptions, derivation.scales)
+        derivation.stated = tuple(dict.fromkeys(
+            derivation.stated + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",

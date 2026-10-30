@@ -148,6 +148,14 @@ def test_random_backward_independence_rests_on_the_parameters_upstream_of_the_re
     assert _carriers(_readout_chain(), assumptions=Assumptions(gradient_scale=gradient_scale)) == {"V"}
 
 
+def test_derive_reports_the_backward_regimes_without_an_optimizer():
+    """`derive` (no optimizer) states the regimes a trained gradient's backward readings rest on."""
+    from tensor_engine import derive
+    d = derive(_readout_chain())
+    assert RANDOM_BACKWARD_INDEPENDENCE in d.stated
+    assert {name for name, found in d.param_stated.items() if RANDOM_BACKWARD_INDEPENDENCE in found} == {"V"}
+
+
 @pytest.mark.parametrize("cut", ["frozen", "stop_gradient"])
 def test_random_backward_independence_is_not_stated_where_no_trained_gradient_passes(cut):
     assert _carriers(_readout_chain(cut)) == set()
@@ -158,15 +166,25 @@ def test_random_backward_independence_passes_a_frozen_parameter():
     assert _carriers(_readout_chain("frozen W")) == {"V"}
 
 
-@pytest.mark.parametrize("optimizer, sign", [("SGD", False), ("ADAM", True)])
+@pytest.mark.parametrize("optimizer, sign", [("SGD", False), ("ADAM", True), ("MUON", False)])
 def test_backward_alignment_rests_on_the_parameters_upstream_of_a_grown_part(optimizer, sign):
-    """R's grown part acts on g with the fans swapped: V's and W's gradients pass it (aligned structure:
-    claims.LINEAR_BACKWARD_ALIGNED's regime; sign: the swapped update action, and its tested-use condition)."""
+    """R's grown part acts on g with the fans swapped, with the optimizer's update structure (aligned: SGD,
+    claims.LINEAR_BACKWARD_ALIGNED; sign: Adam, with its tested-use condition; flat: Muon): V's and W's gradients pass it."""
     import tensor_engine
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     opt = getattr(tensor_engine, optimizer)
     assert _carriers(_readout_chain(), BACKWARD_ALIGNMENT, opt) == {"V", "W"}
     assert _carriers(_readout_chain(), TESTED_USE_NONCANCELLATION, opt) == ({"V", "W", "R"} if sign else set())
+
+
+def test_backward_alignment_rests_on_the_parameters_upstream_with_independent_updates():
+    """The independent structure (no optimizer: `derive`) reads the grown part's W^T g too, as a CLT action."""
+    from tensor_engine import derive
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    d = derive(_readout_chain(), Assumptions(update_alignment="independent"))
+    assert BACKWARD_ALIGNMENT in d.stated
+    assert {name for name, found in d.param_stated.items() if BACKWARD_ALIGNMENT in found} == {"V", "W"}
+    assert TESTED_USE_NONCANCELLATION not in d.stated
 
 
 def test_backward_regimes_are_read_from_the_claims(monkeypatch):
@@ -248,9 +266,16 @@ def test_short_convolution_backward_regimes_reach_upstream(zero_init):
 
 def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_scores():
     """dS treated as independent of the operands' noise (claims.CONTRACT_BACKWARD_KEYS / _QUERIES' regime): the
-    query and key paths' parameters, not the value path's or those after attention."""
+    query and key paths' parameters, not the value path's or those after attention; with all of them frozen
+    nothing rests on it, so the derivation does not state it."""
+    from tensor_engine import derive
     from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE
     assert _carriers(M.attention_block(), CONTRACT_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_q", "W_k"}
+    g = M.attention_block()
+    for name in ("embed", "ln", "W_q", "W_k"):
+        g.freeze(name)
+    assert CONTRACT_GRADIENT_INDEPENDENCE not in derive(g).stated
+    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == set()
 
 
 def _stream_graph(normalized):
