@@ -280,9 +280,8 @@ _SPARSE_GROWN = ("upper_only: grown part acting on a gradient supported on the r
                  "the active members (sparse_aligned_sum, attained by equal entries) is a training statement "
                  "(stated: aligned members)")
 _ROUTE_ALIGNED = ("upper_only: assumed alignment of the k selected members' changes (activation_alignment aligned); "
-                  "measured: the members' own changes add aligned along width and experts but as sqrt(k) along "
-                  "granularity (findings 2026-10-30), the weights' change (score change x the members' independent "
-                  "outputs) nearly independently")
+                  "measured: the members' own changes add aligned along width and experts, as sqrt(k) along "
+                  "granularity (findings 2026-10-30); the weights' change nearly independently")
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----
     **{("act", "forward", "act_softplus_forward", 0, f"{fn}: 1"): "lower: act_softplus_forward"

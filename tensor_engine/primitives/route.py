@@ -436,14 +436,13 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
 # expert's hidden width shrinks)
 MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shared_ff": 32}
 # measured deviations (findings): conformance of the MoE block, Adam and Muon, along width and experts, at batch 2 x
-# seq 16. The granularity axis is measured by tests/test_routing.py, with its own open Muon deviation in the experts'
-# changes.
+# seq 16. The granularity axis is measured by tests/test_routing.py, with its own open deviations (Muon: the experts'
+# changes; both: the routed change, `Route.delta`'s aligned member sum, findings 2026-10-30).
 MOE_EXPECTED: tuple = (
     (("experts", "delta", "routed"),
-     "not re-selection (selections are held over the step, which leaves the slope unchanged): Adam +0.28 at 4-16 "
-     "experts, falling to +0.24 at 8-32 and +0.12 at 16-64 (Muon +0.08): pre-asymptotic in P k / N, the positions "
-     "routed to a member per step (+0.09 at P = 4, +0.27 at P = 128 over 4-16 experts), whose sign-update dilution "
-     "the engine's P_eff -> 1 drops; the member sum is not involved (k fixed); width conforms (Adam 0.00, Muon +0.11)"),
+     "pre-asymptotic in P k / N, the positions routed to a member per step, whose sign-update dilution the engine's "
+     "P_eff -> 1 drops (stated, measured: Adam +0.28 at 4-16 experts, +0.12 at 16-64; +0.09 at P = 4; findings "
+     "2026-10-30)"),
     (("param", "W_router"),
      "pre-asymptotic normaliser: at the base shape the router logits are O(1), so the selected scores are top-k order "
      "statistics (S > k act(0)); the readout init shrinks the logits as n^-1/2 and S falls to k act(0), a constant "

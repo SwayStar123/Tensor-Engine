@@ -952,7 +952,7 @@ def test_module_conformance_measures_every_axis_with_each_stack_at_its_smallest_
     traced, derivation, rules = _prenorm_case()
     built = []
     module_conformance(_counting_prenorm_build(built), PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
-                       ratios={"depth": (2, 4, 8)}, seeds=1)
+                       ratios={"depth": (4, 2, 8)}, seeds=1)
     # (8, 1) is the trace base each measurement builds for its node positions; width runs at two blocks
     assert set(built) == {(8, 1), (8, 2), (16, 2), (32, 2), (8, 4), (8, 8)}
 

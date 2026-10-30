@@ -310,7 +310,7 @@ def measure_seeds(graph, optimizer, axis: str, ratios, base: dict, base_depth: d
                 opt.step()
 
             inputs, targets = batch_and_targets()
-            # the measured passes (before, step, after) reuse one top-k selection; the preceding updates do not
+            # the passes before and after the step reuse one top-k selection; the preceding updates do not
             with HeldSelection() as held:
                 opt.zero_grad()
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
@@ -669,7 +669,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         raise ValueError("the trace has no scaling axes")
     if isinstance(ratios, Mapping) and set(ratios) - set(axes):
         raise ValueError(f"ratios for unknown axes {sorted(set(ratios) - set(axes))}; the trace's axes: {axes}")
-    executed_ratios = {}
+    executed_sizes = {}
     for axis in axes:
         axis_ratios = ratios.get(axis, DEFAULT_RATIOS) if isinstance(ratios, Mapping) else ratios
         if len(axis_ratios) < 3:
@@ -687,12 +687,12 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             raise ValueError(f"{axis}: the smallest stack has {min(rounded)} block: a one-block stack has no in-stack "
                              f"update upstream of its first block; measure stacks from 2 blocks, "
                              f"e.g. ratios={{{axis!r}: (2, 4, 8)}}")
-        executed_ratios[axis] = rounded
-    stack_sizes = {axis: min(executed_ratios[axis]) for axis in set(traced.stacks.values()) & set(axes)}
+        executed_sizes[axis] = rounded
+    stack_sizes = {axis: min(executed_sizes[axis]) for axis in set(traced.stacks.values()) & set(axes)}
     result = ModuleConformance()
     for axis in axes:
         base_size = traced.bases[axis]
-        executed = tuple(size / base_size for size in executed_ratios[axis])
+        executed = tuple(size / base_size for size in executed_sizes[axis])
         data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
                                base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device,
                                stack_sizes=stack_sizes, init_law=init_law)

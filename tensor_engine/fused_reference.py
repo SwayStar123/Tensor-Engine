@@ -59,27 +59,28 @@ _SDPA_OPS = {"contract": SCORES, "keymask": MASKED, "softmax": PROBS}
 _SDPA = Reference(sdpa, _SDPA_OPS, {1: KEY_SHARED, 2: VALUE_SHARED},
                   lambda dropout_p=(0.0,): "dropout mask no reference path reproduces" if any(dropout_p) else None)
 _MATMUL = Reference(matmul, operands={1: OPERAND_SHARED})
+_NO_REFERENCE = Reference(None)
 REFERENCES = {("call_function", F.scaled_dot_product_attention): _SDPA, ("call_function", operator.matmul): _MATMUL,
               ("call_function", torch.matmul): _MATMUL, ("call_method", "matmul"): _MATMUL}
 
 
+def _reference(node) -> Reference:
+    return REFERENCES.get((node.op, node.target), _NO_REFERENCE)
+
+
 def usable_roles(node, **literals) -> tuple[frozenset[str], str | None]:
     """The roles of ``node``'s reference for its literal arguments (one per build), and what stops it, if anything."""
-    reference = REFERENCES.get((node.op, node.target))
-    if reference is None:
-        return frozenset(), None
+    reference = _reference(node)
     obstacle = reference.obstacle(**literals)
     return (frozenset() if obstacle else reference.roles), obstacle
 
 
 def op_roles(node, roles: frozenset[str]) -> dict[str, str]:
     """Engine op kind -> role, for the ``roles`` of ``node``'s reference that an engine op of its lowering returns."""
-    reference = REFERENCES.get((node.op, node.target))
-    return {} if reference is None else {kind: role for kind, role in reference.ops.items() if role in roles}
+    return {kind: role for kind, role in _reference(node).ops.items() if role in roles}
 
 
 def operand_role(node, index: int, roles: frozenset[str]) -> str | None:
     """The role of argument ``index``'s shared copies on ``node``'s reference path, if usable (in ``roles``)."""
-    reference = REFERENCES.get((node.op, node.target))
-    role = None if reference is None else reference.operands.get(index)
+    role = _reference(node).operands.get(index)
     return role if role in roles else None
