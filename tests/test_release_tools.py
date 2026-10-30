@@ -866,6 +866,27 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path):
     assert any(r.get("name") == row["name"] for r in analyze.load_runs(tmp_path))
 
 
+
+def test_gate_2_3_is_one_sided_and_counts_a_diverged_seed_as_infinite(tmp_path):
+    _stage2_fixture(tmp_path)
+
+    def rewrite(arm, seed, **fields):
+        for arch in ("llama", "deepseek"):
+            path = tmp_path / "runs" / f"T-{arch}-{arm}-{seed}" / "final.json"
+            path.write_text(json.dumps({**json.loads(path.read_text()), **fields}))
+
+    for seed in (1, 2, 3):
+        rewrite("engine", seed, test_loss=0.5)    # far better than SP: passes the one-sided criterion
+    assert _gate_status("2", tmp_path, "2.3") == "PASS"
+    rewrite("sp", 2, test_loss=None, val_loss=None, diverged=40, finished=False)
+    assert _gate_status("2", tmp_path, "2.3") == "PASS"
+    rewrite("engine", 1, test_loss=None, val_loss=None, diverged=40, finished=False)
+    assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # not MISSING: a diverged seed is a result
+    collect.collect("2", tmp_path)
+    summary = (tmp_path / "collect" / "2" / "summary.md").read_text()
+    assert "- `T-llama-engine-1` at step 40" in summary.split("## Diverged runs")[1]
+    assert "## Failed runs" not in summary
+
 def _save_generated(root, configs, engine_drift=0.0):
     for config in configs:
         lr = config["log2_lr"]

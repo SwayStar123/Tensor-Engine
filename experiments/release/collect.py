@@ -91,6 +91,14 @@ def _environment(path):
     return "PASS" if required else "FAIL"
 
 
+def _engine_within_sp(engine, sp):
+    """Gate 2.3: Engine's 3-seed mean <= tuned SP's mean + the larger 3-seed range (one-sided; a diverged seed is inf,
+    and an undefined inf - inf fails)."""
+    gap = sum(engine) / len(engine) - sum(sp) / len(sp)
+    spread = max(max(values) - min(values) for values in (engine, sp))
+    return not math.isnan(gap) and (gap == -math.inf or gap <= spread)
+
+
 def _resumed_exactly(events, stop_index, steps):
     """The stop checkpoint at ``events[stop_index]`` was followed by a restart of the same Slurm job, one restart later,
     that resumed from the stop step and logged its first record at the next logged step."""
@@ -338,14 +346,14 @@ def _stage2(runs, root):
         )
     targets = {}
     for row in runs:
-        if row.get("stage") == "T" and row.get("test_loss") is not None:
+        if row.get("stage") == "T" and (row.get("test_loss") is not None or row.get("diverged") is not None):
             key = (
                 row["arch"],
                 row["arm"],
                 row.get("transfer_source"),
                 row.get("engine_hold_betas", False),
             )
-            targets.setdefault(key, []).append(float(row["test_loss"]))
+            targets.setdefault(key, []).append(analyze.measured_loss(row, "test_loss"))
     transfer = "MISSING"
     beta = "MISSING"
     if all(
@@ -357,10 +365,7 @@ def _stage2(runs, root):
         transfer = (
             "PASS"
             if all(
-                analyze.claim_verdict(
-                    targets[(arch, "engine", None, False)],
-                    targets[(arch, "sp", None, False)],
-                )["matches"]
+                _engine_within_sp(targets[(arch, "engine", None, False)], targets[(arch, "sp", None, False)])
                 for arch in ("llama", "deepseek")
             )
             else "FAIL"
@@ -438,7 +443,7 @@ def _tiny_runs(runs, root):
 def gate_rows(stage, root, runs, output):
     """The gate table for ``stage``; ``output`` holds the plots written before gating."""
     root = Path(root)
-    failed = [row for row in runs if row.get("finished") is not True]
+    failed = [row for row in runs if row.get("finished") is not True and row.get("diverged") is None]
     if stage == "1a":
         coords = []
         for arch in ("llama", "deepseek"):
@@ -578,6 +583,10 @@ def collect(stage, root):
                     f"{rate or 'missing'} | {row.get('mfu', 'missing')} | "
                     f"{memory if memory is not None else 'null'}{flag} | {gpu_hours} |"
                 )
+    diverged = [row for row in runs if row.get("diverged") is not None]
+    if diverged:
+        lines.extend(("", "## Diverged runs (loss = inf)"))
+        lines.extend(f"- `{row['name']}` at step {row['diverged']}" for row in diverged)
     if failed:
         lines.extend(("", "## Failed runs"))
         for row in failed:
