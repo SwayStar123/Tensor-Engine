@@ -275,7 +275,7 @@ structure RealSetup (P : CSpec) (d : Fin P.C → ℕ) (μ : ℕ → ℕ) (n1 : �
   κ_pos : 0 < κ
   η_nonneg : 0 ≤ η
   lower1 : ∀ᶠ w in atTop, ∀ c, κ * w ≤ n1 w c
-  lower2 : ∀ᶠ w in atTop, ∀ c, κ * w ≤ μ w * d c
+  lower2 : ∀ᶠ w in atTop, ∀ c, κ * w ≤ ((μ w * d c : ℕ) : ℝ)
   close : ∀ᶠ w in atTop, ∀ c, |(n1 w c : ℝ) - (μ w * d c : ℕ)| ≤ η * w
 
 /-- The coefficient of the earlier columns' mean squares in the input difference of instruction k. -/
@@ -297,6 +297,124 @@ lemma sum_Tco (A E : ℕ → ℝ) (k : ℕ) : ∑ s : Fin k, 64 * (A s * Upre A 
     simp only [Fin.val_castSucc, Fin.val_last]
     rw [ih]
     simp [Upre]
+
+lemma sq_sub_le_abs {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) : (a - b) ^ 2 ≤ |a ^ 2 - b ^ 2| := by
+  have : a ^ 2 - b ^ 2 = (a - b) * (a + b) := by ring
+  rw [this, abs_mul, abs_of_nonneg (add_nonneg ha hb), ← sq_abs (a - b), sq]
+  exact mul_le_mul_of_nonneg_left (abs_le.2 ⟨by linarith, by linarith⟩) (abs_nonneg _)
+
+variable {P : CSpec} {d : Fin P.C → ℕ} {μ : ℕ → ℕ} {n1 : ℕ → Fin P.C → ℕ} {κ η : ℝ}
+
+/-- The input difference of the class program and the block program, eventually in the width. -/
+lemma input_det (L : ℕ → NNReal) (hL : ∀ k, LipschitzWith (L k) (P.φ k)) (B : ℕ → ℝ)
+    (hB : ∀ k u, |P.φ k u| ≤ B k) (H : RealSetup P d μ n1 κ η) (k : ℕ) :
+    ∀ᶠ w in atTop, ∀ Ws : Idx P.M w → ℝ,
+      Stab.ms (xin (cX P n1) (gvarsT P.mat P.tr (cX P n1) w k Ws) k
+        - xin (cX P (blkSize P d μ)) (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws) k)
+      ≤ Aco P L κ k * ∑ s : Fin k, Stab.ms (fun i => gvarsT P.mat P.tr (cX P n1) w k Ws i s
+          - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i s) + Eco P B κ k * η := by
+  filter_upwards [H.lower1, H.lower2, H.close, eventually_gt_atTop 0] with w h1 h2 h3 hw0 Ws
+  have hκ := H.κ_pos
+  have hη := H.η_nonneg
+  have hw0' : (0 : ℝ) < w := by exact_mod_cast hw0
+  let φ' : (Fin k → ℝ) → ℝ := fun u => P.φ k (fun t => if P.outC t = P.inC k then u t else 0)
+  have hφ' : ∀ u v, |φ' u - φ' v| ≤ (L k : ℝ) * ‖u - v‖ := fun u v => lip_mask (P.φ k) (hL k) _ u v
+  have hx : (xin (cX P n1) (gvarsT P.mat P.tr (cX P n1) w k Ws) k
+        - xin (cX P (blkSize P d μ)) (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws) k)
+      = fun j : Fin w => (if (j : ℕ) < n1 w (P.inC k) then Real.sqrt ((w : ℝ) / n1 w (P.colC (P.mat k)))
+            * (P.σ k * φ' (gvarsT P.mat P.tr (cX P n1) w k Ws j)) else 0)
+        - (if (j : ℕ) < blkSize P d μ w (P.inC k) then Real.sqrt ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))
+            * (P.σ k * φ' (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j)) else 0) := by
+    funext j
+    simp only [Pi.sub_apply, Stab.xin_self]
+    rfl
+  rw [hx]
+  refine (ms_input_le_b (n1 w (P.inC k)) (blkSize P d μ w (P.inC k)) _ _ (P.σ k) (B k)
+    (fun j => φ' (gvarsT P.mat P.tr (cX P n1) w k Ws j))
+    (fun j => φ' (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j)) (fun j => hB k _) (fun j => hB k _)).trans ?_
+  have hms := Stab.ms_rowwise_le φ' hφ' (gvarsT P.mat P.tr (cX P n1) w k Ws)
+    (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws)
+  set S := ∑ s : Fin k, Stab.ms (fun i => gvarsT P.mat P.tr (cX P n1) w k Ws i s
+          - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i s) with hS
+  have hS0 : 0 ≤ S := Finset.sum_nonneg fun s _ => Stab.ms_nonneg _
+  set c := P.colC (P.mat k) with hc
+  have hn1 : κ * w ≤ n1 w c := h1 c
+  have hn2 : κ * w ≤ (blkSize P d μ w c : ℕ) := h2 c
+  have hn1p : (0 : ℝ) < n1 w c := lt_of_lt_of_le (by positivity) hn1
+  have hn2p : (0 : ℝ) < (blkSize P d μ w c : ℕ) := lt_of_lt_of_le (by positivity) hn2
+  have hsq : ∀ (n : ℕ), Real.sqrt ((w : ℝ) / n) ^ 2 = (w : ℝ) / n := fun n =>
+    Real.sq_sqrt (div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _))
+  have ha1 : (w : ℝ) / n1 w c ≤ 1 / κ := by
+    rw [div_le_div_iff₀ hn1p hκ]
+    nlinarith
+  have ha2 : (w : ℝ) / (blkSize P d μ w c : ℕ) ≤ 1 / κ := by
+    rw [div_le_div_iff₀ hn2p hκ]
+    nlinarith
+  have hdiff : (Real.sqrt ((w : ℝ) / n1 w c) - Real.sqrt ((w : ℝ) / (blkSize P d μ w c : ℕ))) ^ 2 ≤ η / κ ^ 2 := by
+    refine (sq_sub_le_abs (Real.sqrt_nonneg _) (Real.sqrt_nonneg _)).trans ?_
+    rw [hsq, hsq]
+    have e : (w : ℝ) / n1 w c - (w : ℝ) / (blkSize P d μ w c : ℕ)
+        = w * ((blkSize P d μ w c : ℕ) - n1 w c) / (n1 w c * (blkSize P d μ w c : ℕ)) := by
+      field_simp
+    rw [e, abs_div, abs_mul, abs_of_pos hw0', abs_of_pos (mul_pos hn1p hn2p), abs_sub_comm]
+    have h3c := h3 c
+    rw [div_le_div_iff₀ (mul_pos hn1p hn2p) (by positivity)]
+    have hk2 : (κ * w) * (κ * w) ≤ n1 w c * (blkSize P d μ w c : ℕ) :=
+      mul_le_mul hn1 hn2 (by positivity) hn1p.le
+    have : (w : ℝ) * |(n1 w c : ℝ) - (blkSize P d μ w c : ℕ)| ≤ w * (η * w) :=
+      mul_le_mul_of_nonneg_left h3c hw0'.le
+    nlinarith [mul_nonneg hη (sq_nonneg (w : ℝ)), sq_nonneg κ]
+  have hcard : (((Finset.univ : Finset (Fin w)).filter (fun j : Fin w => min (n1 w (P.inC k))
+        (blkSize P d μ w (P.inC k)) ≤ (j : ℕ) ∧ (j : ℕ) < max (n1 w (P.inC k)) (blkSize P d μ w (P.inC k)))).card
+        : ℝ) / w ≤ η := by
+    rw [div_le_iff₀ hw0']
+    have hc1 := card_Ico_le (w := w) (min (n1 w (P.inC k)) (blkSize P d μ w (P.inC k)))
+      (max (n1 w (P.inC k)) (blkSize P d μ w (P.inC k)))
+    have hc2 : (((Finset.univ : Finset (Fin w)).filter (fun j : Fin w => min (n1 w (P.inC k))
+        (blkSize P d μ w (P.inC k)) ≤ (j : ℕ) ∧ (j : ℕ) < max (n1 w (P.inC k)) (blkSize P d μ w (P.inC k)))).card
+        : ℝ) ≤ |(n1 w (P.inC k) : ℝ) - (blkSize P d μ w (P.inC k) : ℕ)| := by
+      have hle : min (n1 w (P.inC k)) (blkSize P d μ w (P.inC k)) ≤ max (n1 w (P.inC k)) (blkSize P d μ w (P.inC k)) :=
+        (min_le_left _ _).trans (le_max_left _ _)
+      have := (Nat.cast_le (α := ℝ)).2 hc1
+      rw [Nat.cast_sub hle] at this
+      refine this.trans ?_
+      rcases le_total (n1 w (P.inC k)) (blkSize P d μ w (P.inC k)) with h | h
+      · rw [min_eq_left h, max_eq_right h, abs_sub_comm]
+        exact le_abs_self _
+      · rw [min_eq_right h, max_eq_left h]
+        exact le_abs_self _
+    exact hc2.trans (h3 (P.inC k))
+  have hσ := sq_nonneg (P.σ k)
+  have hBk : 0 ≤ B k := (abs_nonneg _).trans (hB k 0)
+  have t1 : 2 * P.σ k ^ 2 * Real.sqrt ((w : ℝ) / n1 w c) ^ 2 * Stab.ms (fun j =>
+      φ' (gvarsT P.mat P.tr (cX P n1) w k Ws j) - φ' (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j))
+      ≤ Aco P L κ k * S := by
+    rw [hsq]
+    calc _ ≤ 2 * P.σ k ^ 2 * ((w : ℝ) / n1 w c) * ((L k : ℝ) ^ 2 * S) :=
+          mul_le_mul_of_nonneg_left hms (by positivity)
+      _ ≤ 2 * P.σ k ^ 2 * (1 / κ) * ((L k : ℝ) ^ 2 * S) :=
+          mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left ha1 (by positivity)) (by positivity)
+      _ = Aco P L κ k * S := by unfold Aco; field_simp
+  have t2 : 2 * P.σ k ^ 2 * (Real.sqrt ((w : ℝ) / n1 w c) - Real.sqrt ((w : ℝ) / (blkSize P d μ w c : ℕ))) ^ 2
+      * B k ^ 2 ≤ 2 * P.σ k ^ 2 * B k ^ 2 * (η / κ ^ 2) := by
+    calc _ = 2 * P.σ k ^ 2 * B k ^ 2 * (Real.sqrt ((w : ℝ) / n1 w c)
+          - Real.sqrt ((w : ℝ) / (blkSize P d μ w c : ℕ))) ^ 2 := by ring
+      _ ≤ _ := mul_le_mul_of_nonneg_left hdiff (by positivity)
+  have t3 : P.σ k ^ 2 * B k ^ 2 * (Real.sqrt ((w : ℝ) / n1 w c) ^ 2
+      + Real.sqrt ((w : ℝ) / (blkSize P d μ w c : ℕ)) ^ 2) * ((((Finset.univ : Finset (Fin w)).filter
+        (fun j : Fin w => min (n1 w (P.inC k)) (blkSize P d μ w (P.inC k)) ≤ (j : ℕ) ∧
+          (j : ℕ) < max (n1 w (P.inC k)) (blkSize P d μ w (P.inC k)))).card : ℝ) / w)
+      ≤ P.σ k ^ 2 * B k ^ 2 * (2 / κ) * η := by
+    rw [hsq, hsq]
+    have : (w : ℝ) / n1 w c + (w : ℝ) / (blkSize P d μ w c : ℕ) ≤ 2 / κ := by
+      have := add_le_add ha1 ha2
+      linarith [show 1 / κ + 1 / κ = 2 / κ by ring]
+    exact mul_le_mul (mul_le_mul_of_nonneg_left this (by positivity)) hcard (by positivity) (by positivity)
+  have e : Eco P B κ k * η = 2 * P.σ k ^ 2 * B k ^ 2 * (η / κ ^ 2) + P.σ k ^ 2 * B k ^ 2 * (2 / κ) * η := by
+    unfold Eco
+    ring
+  rw [e]
+  linarith [t1, t2, t3]
 
 end Quant
 

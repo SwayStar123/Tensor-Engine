@@ -258,6 +258,10 @@ lemma pr2_blockPL : BlockPL (pr2Spec dI) := by
 
 local notation "P2" => pr2Spec dI
 
+/-- The assembled block row t of the limit of `pr2Spec` (K = 4). -/
+abbrev pr2Row (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) (t : ℕ) (b : Fin (2 + dI)) : ℝ :=
+  asmRow (2 + dI) (GenX.zG (eMat P2) (eTr P2) (eσ P2) (eφ P2) (4 * ((2 + dI) * (2 + dI))) (rθ P2 4) ξ) t b
+
 lemma rdc_fin {D k : ℕ} (u : Fin k → Fin D → ℝ) (t : ℕ) (ht : t < k) (c : Fin D) : rdc u t c = u ⟨t, ht⟩ c := by
   simp [rdc, ht, c.isLt]
 
@@ -299,15 +303,16 @@ lemma pr2_bInp1 (b : Fin (2 + dI)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ
   simp [bInp, pr2Spec, Spec.mk']
 
 lemma pr2_bInp2 (b : Fin (2 + dI)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) :
-    bInp P2 4 2 b ξ = asmRow (2 + dI) (GenX.zG (eMat P2) (eTr P2) (eσ P2) (eφ P2) (4 * ((2 + dI) * (2 + dI)))
-      (rθ P2 4) ξ) 0 b + prc b := by
-  simp [bInp, pr2Spec, Spec.mk', rdc_fin _ 0 (by norm_num : 0 < 2)]
+    bInp P2 4 2 b ξ = pr2Row dI ξ 0 b + prc b := by
+  unfold bInp
+  show 1 * (rdc (fun t : Fin 2 => pr2Row dI ξ t) 0 b + prc b) = _
+  rw [rdc_fin _ 0 (by norm_num), one_mul]
 
 lemma pr2_bInp3 (b : Fin (2 + dI)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) :
-    bInp P2 4 3 b ξ = asmRow (2 + dI) (GenX.zG (eMat P2) (eTr P2) (eσ P2) (eφ P2) (4 * ((2 + dI) * (2 + dI)))
-      (rθ P2 4) ξ) 1 b + asmRow (2 + dI) (GenX.zG (eMat P2) (eTr P2) (eσ P2) (eφ P2)
-        (4 * ((2 + dI) * (2 + dI))) (rθ P2 4) ξ) 2 b := by
-  simp [bInp, pr2Spec, Spec.mk', rdc_fin _ 1 (by norm_num : 1 < 3), rdc_fin _ 2 (by norm_num : 2 < 3)]
+    bInp P2 4 3 b ξ = pr2Row dI ξ 1 b + pr2Row dI ξ 2 b := by
+  unfold bInp
+  show 1 * (rdc (fun t : Fin 3 => pr2Row dI ξ t) 1 b + rdc (fun t : Fin 3 => pr2Row dI ξ t) 2 b) = _
+  rw [rdc_fin _ 1 (by norm_num), rdc_fin _ 2 (by norm_num), one_mul]
 
 lemma pr2_bChol00 (c : Fin (2 + dI)) : bChol P2 4 c 0 0 = 1 := by
   unfold bChol
@@ -316,9 +321,8 @@ lemma pr2_bChol00 (c : Fin (2 + dI)) : bChol P2 4 c 0 0 = 1 := by
 
 /-- The Gaussian g of the first use, at channel b < 2: its own coordinate. -/
 lemma pr2_asm0 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) :
-    asmRow (2 + dI) (GenX.zG (eMat P2) (eTr P2) (eσ P2) (eφ P2) (4 * ((2 + dI) * (2 + dI))) (rθ P2 4) ξ) 0 b
-      = rd ξ (eIdx 0 b ⟨0, by omega⟩) := by
-  unfold asmRow
+    pr2Row dI ξ 0 b = rd ξ (eIdx 0 b ⟨0, by omega⟩) := by
+  unfold pr2Row asmRow
   have h1 : ∀ c : Fin (2 + dI), rd (GenX.zG (eMat P2) (eTr P2) (eσ P2) (eφ P2) (4 * ((2 + dI) * (2 + dI)))
       (rθ P2 4) ξ) (0 * ((2 + dI) * (2 + dI)) + ((c : ℕ) + (2 + dI) * (b : ℕ)))
       = if (c : ℕ) < 1 then rd ξ (eIdx 0 b c) else 0 := by
@@ -337,6 +341,102 @@ lemma pr2_asm0 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) (ξ : Fin (4 * ((2 + dI) 
     intro h
     exact hc (Fin.ext (by simp at h ⊢; omega))
   · simp
+
+lemma pr2_g_mean (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) :
+    ∫ ξ, pr2Row dI ξ 0 b ∂(stdPi (4 * ((2 + dI) * (2 + dI)))) = 0 := by
+  simp_rw [pr2_asm0 dI b hb]
+  exact integral_rd _ _
+
+lemma pr2_g_sq (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) :
+    ∫ ξ, pr2Row dI ξ 0 b * pr2Row dI ξ 0 b ∂(stdPi (4 * ((2 + dI) * (2 + dI)))) = 1 := by
+  simp_rw [pr2_asm0 dI b hb]
+  rw [integral_rd_mul_rd, if_pos]
+  exact ⟨rfl, eIdx_lt (by norm_num) _ _⟩
+
+lemma pr2_g_integrable (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) :
+    Integrable (fun ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ => pr2Row dI ξ 0 b) (stdPi _) := by
+  simp_rw [pr2_asm0 dI b hb]
+  exact integrable_rd _ _
+
+lemma pr2_g_sq_integrable (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) :
+    Integrable (fun ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ => pr2Row dI ξ 0 b * pr2Row dI ξ 0 b) (stdPi _) := by
+  simp_rw [pr2_asm0 dI b hb]
+  exact integrable_rd_mul _ _ _
+
+/-! ### The per-channel Gram and Cholesky factor -/
+
+lemma pr2_cls01 : cls (P2).mat (P2).tr 0 ≠ cls (P2).mat (P2).tr 1 := by
+  intro h
+  rw [cls_eq_iff] at h
+  simp [pr2Spec, Spec.mk'] at h
+
+lemma pr2_prc_pos (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) : 0 < prc b := by
+  unfold prc
+  split_ifs with h0 h1
+  · norm_num
+  · norm_num
+  · omega
+
+lemma pr2_bGram11 (b : Fin (2 + dI)) : bGram P2 4 b 1 1 = prc b * prc b := by
+  simp [bGram, pr2_bInp1]
+
+lemma pr2_bGram12 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) : bGram P2 4 b 1 2 = prc b * prc b := by
+  have e : ∀ ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ, bInp P2 4 1 b ξ * bInp P2 4 2 b ξ
+      = prc b * pr2Row dI ξ 0 b + prc b * prc b := fun ξ => by
+    rw [pr2_bInp1, pr2_bInp2]
+    ring
+  unfold bGram
+  simp only [e]
+  rw [integral_add ((pr2_g_integrable dI b hb).const_mul _) (integrable_const _), integral_const_mul,
+    pr2_g_mean dI b hb]
+  simp
+
+lemma pr2_bGram21 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) : bGram P2 4 b 2 1 = prc b * prc b := by
+  rw [← pr2_bGram12 dI b hb]
+  unfold bGram
+  simp only [mul_comm]
+
+lemma pr2_bGram22 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) : bGram P2 4 b 2 2 = 1 + prc b * prc b := by
+  have e : ∀ ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ, bInp P2 4 2 b ξ * bInp P2 4 2 b ξ
+      = (pr2Row dI ξ 0 b * pr2Row dI ξ 0 b + (2 * prc b) * pr2Row dI ξ 0 b) + prc b * prc b := fun ξ => by
+    rw [pr2_bInp2]
+    ring
+  unfold bGram
+  simp only [e]
+  have hi : Integrable (fun ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ =>
+      pr2Row dI ξ 0 b * pr2Row dI ξ 0 b + (2 * prc b) * pr2Row dI ξ 0 b) (stdPi _) :=
+    (pr2_g_sq_integrable dI b hb).add ((pr2_g_integrable dI b hb).const_mul _)
+  have hA : ∫ ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ,
+      (pr2Row dI ξ 0 b * pr2Row dI ξ 0 b + (2 * prc b) * pr2Row dI ξ 0 b) ∂(stdPi _) = 1 := by
+    rw [integral_add (pr2_g_sq_integrable dI b hb) ((pr2_g_integrable dI b hb).const_mul _), integral_const_mul,
+      pr2_g_mean dI b hb, pr2_g_sq dI b hb]
+    simp
+  rw [integral_add hi (integrable_const _), hA]
+  simp
+
+lemma pr2_bChol11 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) : bChol P2 4 b 1 1 = prc b := by
+  unfold bChol
+  rw [cholRec_diag, Fin.sum_univ_one, Fin.val_zero, if_neg (pr2_cls01 dI), pr2_bGram11, sub_zero,
+    Real.sqrt_mul_self (pr2_prc_pos dI b hb).le]
+
+lemma pr2_bChol21 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) : bChol P2 4 b 2 1 = prc b := by
+  unfold bChol
+  rw [cholRec_lt_same _ _ (by norm_num : 1 < 2) (pr2_cls_12 dI), Fin.sum_univ_one, Fin.val_zero,
+    if_neg (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)),
+    pr2_bGram21 dI b hb]
+  have := pr2_bChol11 dI b hb
+  unfold bChol at this
+  rw [this]
+  have := (pr2_prc_pos dI b hb).ne'
+  field_simp
+  simp
+
+lemma pr2_bChol22 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) : bChol P2 4 b 2 2 = 1 := by
+  have h21 := pr2_bChol21 dI b hb
+  unfold bChol at h21 ⊢
+  rw [cholRec_diag, Fin.sum_univ_two, Fin.val_zero, Fin.val_one,
+    if_neg (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)), if_pos (pr2_cls_12 dI), h21, pr2_bGram22 dI b hb]
+  simp
 
 end Two
 
