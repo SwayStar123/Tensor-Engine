@@ -7,11 +7,14 @@
    limit theorems), `Trained` (averages of the trained quantities), `Grad` / `GradMean` (the executed backward map is
    the gradient of the mean loss), `ReluDefs` / `ReluEval` / `Relu` (the relu program as piecewise expressions and the
    relu theorems under no atom at the kinks), `ReluStab` / `ReluKinks` (stability along the frozen program, kinks at
-   the horizon), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
+   the horizon), `ReluFresh` / `ReluRow` / `ReluNull` / `ReluKinksOK` / `ReluNecessity` / `ReluFreshLimit` (no atom at
+   the kinks from nonzero inputs and freshness, the zero-input failure, the limits without it), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.BatchLimit
 import TensorEngine.Proofs.BatchLimit.GradMean
 import TensorEngine.Proofs.BatchLimit.Relu
+import TensorEngine.Proofs.BatchLimit.ReluFreshLimit
+import TensorEngine.Proofs.BatchLimit.ReluNecessity
 
 open MeasureTheory ProbabilityTheory
 
@@ -47,6 +50,18 @@ theorem batch_relu_mlp_t_steps_identity_holds : batch_relu_mlp_t_steps_identity 
 theorem batch_relu_trained_averages_identity_holds : batch_relu_trained_averages_identity := by
   intro c hact hdact hl hKO t ht b hb φ hφ
   exact BatchLimit.Cfg.relu_trained_avg hact hdact hl hKO ht hb hφ
+
+theorem batch_relu_kinks_ok_identity_holds : batch_relu_kinks_ok_identity :=
+  ⟨fun _ hact hdact hl hX hF hB => BatchLimit.Cfg.batch_relu_kinksOK hact hdact hl hX hF hB,
+    fun _ hT _ hb h0 => BatchLimit.Cfg.not_kinksOK_of_zero_input hT hb h0,
+    fun _ hND hlast => BatchLimit.Cfg.fresh_of_nonDegenerate hND hlast⟩
+
+theorem batch_relu_mlp_t_steps_fresh_identity_holds : batch_relu_mlp_t_steps_fresh_identity :=
+  fun _ hact hdact hl hX hF hB => BatchLimit.Cfg.relu_limit_fresh hact hdact hl hX hF hB
+
+theorem batch_relu_trained_averages_fresh_identity_holds : batch_relu_trained_averages_fresh_identity := by
+  intro c hact hdact hl hX hF hB t ht b hb φ hφ
+  exact BatchLimit.Cfg.relu_trained_avg_fresh hact hdact hl hX hF hB ht hb hφ
 
 theorem batch_mlp_tanh_logistic_identity_holds : batch_mlp_tanh_logistic_identity := by
   refine ⟨BatchLimit.hasDerivAt_logY, BatchLimit.lip_dlogY, ?_⟩

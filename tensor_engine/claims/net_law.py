@@ -12,7 +12,7 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.N
                 "TensorEngine.Proofs.NetLaw.MuonBatch", "TensorEngine.Proofs.NetLaw.AttentionAdam",
                 "TensorEngine.Proofs.NormAdam.Eps0",
                 "TensorEngine.Proofs.AdamRelu.Cfg", "TensorEngine.Proofs.BatchLimit.ReluDefs",
-                "TensorEngine.Proofs.BatchLimit.Trained")
+                "TensorEngine.Proofs.BatchLimit.ReluFresh", "TensorEngine.Proofs.BatchLimit.Trained")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 NETWORK_UNUSED_INPUT_COLUMN = Claim(
@@ -415,14 +415,32 @@ BATCH_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
     statement=("The output conclusion of `batch_relu_mlp_t_steps` and the conclusions of "
                "`batch_relu_trained_averages` under the iid NETWORK law (`GenX.netLawD`), trained by t ≤ T executed "
                "batch SGD steps from those weights (`BatchLimit.Cfg.netRun`) with act = relu, act' = relu' = "
-               "1[· > 0]. Same hypotheses: every ℓ'_b Lipschitz and no atom at the kinks (`KinksOK`, assumed, not "
-               "proved, as there); no pivot hypothesis. Then on every batch or evaluation input b < B + E the output "
+               "1[· > 0]. Same hypotheses: every ℓ'_b Lipschitz and no atom at the kinks (`KinksOK`, assumed here; "
+               "discharged by `batch_relu_kinks_ok`, see `batch_relu_network_law_fresh`); no pivot hypothesis. "
+               "Then on every batch or evaluation input b < B + E the output "
                "converges in probability to f*_(tP+b), and the averages of Lipschitz φ of the first layer, second "
                "layer and readout weights converge to their Gaussian limits."),
     terms=(),
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
   {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
+{_BCONCL}""",
+)
+
+BATCH_RELU_NETWORK_LAW_FRESH = Claim(
+    name="batch_relu_network_law_fresh",
+    used_by=("executed batch relu SGD under the engine's μP rules from the network's own iid-Gaussian initialization "
+             "has an infinite-width limit with no pivot hypothesis"),
+    statement=("`batch_relu_mlp_t_steps_network_law` with KinksOK replaced by nonzero inputs (hX: if T ≥ 1, every input "
+               "x_b, b < B + E, has a nonzero entry; for an evaluation input this is a layout artefact), FwdFresh and "
+               "BwdFresh (`batch_relu_kinks_ok`; sufficient proof devices, not necessary). Then on every batch or "
+               "evaluation input b < B + E the output converges in probability to f*_(tP+b), and the averages of "
+               "Lipschitz φ of the first layer, second layer and readout weights converge to their Gaussian limits."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  (0 < c.T → ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) → c.FwdFresh → c.BwdFresh →
+  ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
 {_BCONCL}""",
 )
 
@@ -618,6 +636,7 @@ CLAIMS: tuple[Claim, ...] = (
     ADAM_RELU_T_STEPS_NETWORK_LAW,
     BATCH_MLP_T_STEPS_NETWORK_LAW,
     BATCH_RELU_MLP_T_STEPS_NETWORK_LAW,
+    BATCH_RELU_NETWORK_LAW_FRESH,
     ADAM_BATCH_NETWORK_LAW,
     MUON_BATCH_NETWORK_LAW,
     MUON_MLP_T_STEPS_NETWORK_LAW,

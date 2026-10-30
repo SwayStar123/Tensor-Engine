@@ -13,6 +13,9 @@ namespace TensorEngine
 #print axioms batch_mlp_trained_averages_identity_holds
 #print axioms batch_relu_mlp_t_steps_identity_holds
 #print axioms batch_relu_trained_averages_identity_holds
+#print axioms batch_relu_kinks_ok_identity_holds
+#print axioms batch_relu_mlp_t_steps_fresh_identity_holds
+#print axioms batch_relu_trained_averages_fresh_identity_holds
 #print axioms batch_mlp_tanh_logistic_identity_holds
 #print axioms batch_mlp_tanh_weighted_identity_holds
 
