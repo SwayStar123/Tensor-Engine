@@ -152,6 +152,7 @@ def test_normalised_sum_over_uses_is_diluted_like_a_sign_step(transform):
             squares.append(((step @ x.T).pow(2).mean() / x.pow(2).mean()).item())
         gains.append(math.sqrt(sum(squares) / seeds))
     slope = np.polyfit(np.log(uses), np.log(gains), 1)[0]
+    # offset over 12 seeds: factored +0.039 (sd 0.001: the systematic sqrt(n) term beside n / sqrt(P)), sign <= 0.006
     assert slope == pytest.approx(-0.5, abs=0.06), (gains, slope)
 
 
@@ -305,8 +306,9 @@ def test_derive_and_execute_on_zoo_models(model, optimizer):
 @pytest.mark.parametrize("power", [1, 2])
 @pytest.mark.parametrize("moment", ["factored", "rows", "columns", "entry"])
 def test_zero_gradient_gives_a_zero_finite_step(moment, power):
-    """A zero-init readout gives hidden weights exactly zero gradient: V = 0 and the step is m / (0 + eps) = 0 (Adam's),
-    not 0 / 0."""
+    """A zero-init readout gives hidden weights exactly zero gradient: eps on sqrt(V) (power 1) meets V = 0, and the
+    step is m / (0 + eps) = 0 (Adam's), not 0 / 0 (the factored V = R C^T / sum R is then 0 by `SecondMoment.update`'s
+    guard); eps on g^2 (power 2) keeps V = eps > 0."""
     step = Elementwise(power=power, moment=moment).execute(torch.zeros(4, 6), {}, 1, BETAS, 1e-8)
     assert torch.isfinite(step).all()
     assert step.abs().max() == 0

@@ -21,7 +21,8 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
                                         ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON, POST_MOMENT_SHARED_DAMPING,
                                         SIGN_FULL_RANK, SIGN_RANK_ONE_STEP, SIGN_SHARED_INPUT, Balanced,
-                                        PostSecondMoment, SignOrthogonal, UnitRMS, clip_factor, score_clip_factors)
+                                        Clipped, PostSecondMoment, SignOrthogonal, UnitRMS, clip_factor,
+                                        score_clip_factors)
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -407,6 +408,8 @@ def test_post_moment_entries_are_order_one_and_its_damped_quantity_is_the_inner_
         for block, sign in (("rows", False), ("entry", True)):
             t = PostSecondMoment((SignOrthogonal if sign else Orthogonal)(rank=rank, momentum=momentum), block)
             entries, roots = _post_moment_sizes(t, rank, sizes)
+            # null spread over 40 seeds: max/min of the entries <= 1.16 (a rank-one row's mean square fluctuates by
+            # sqrt(2 / 32) at the smallest size), the slope's offset from the inner's <= 0.024 (finite size)
             assert max(entries) <= (1 - t.beta) ** -0.5 and max(entries) / min(entries) < 1.25, (rank, block, entries)
             assert _slope(sizes, roots) == pytest.approx(inner_slope, abs=0.05), (rank, block, roots)
             assert t.entry(Mono.of(gradient=1), n, n) == ONE
@@ -481,12 +484,14 @@ def test_post_moment_rules_and_settings():
         PostSecondMoment(Orthogonal(rank=rank), "entry")
     with pytest.raises(ValueError, match="no rank cap"):
         SignOrthogonal(rank=rank)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="one of"):
         PostSecondMoment(block="row")
+    with pytest.raises(ValueError, match="one of"):
+        PostSecondMoment(block="factored")
     assert PostSecondMoment(block="rows").transposed() == PostSecondMoment(block="columns")
     assert PostSecondMoment().memory_class == "fixed" and PostSecondMoment().vectors() == Elementwise(memory_class="fixed")
     with pytest.raises(ValueError, match="incompatible memory"):
-        PostSecondMoment(Elementwise()).memory_class
+        PostSecondMoment(Elementwise())
     assert transform_named("muon_rows_moment_rms") == NORMUON.transform
     assert transform_named("sign_muon_entry_moment_rms") == ADAMUON.transform
     full = PostSecondMoment(SignOrthogonal())
@@ -501,6 +506,21 @@ def test_post_moment_rules_and_settings():
     assert SignOrthogonal().damping_homogeneity == (0, 0) and not SignOrthogonal().spectral
     assert Orthogonal(form="heavy_ball").momentum_filter(None) == Filter.geometric(1.0, 1.0, 0.95)
     assert Orthogonal(form="ema").momentum_filter(None) == Filter.ema(0.95)
+
+
+def test_a_full_rank_rms_is_fixed_by_the_shape_only_where_the_transform_says_so():
+    """`full_rank_rms` is None where the shape does not fix the RMS (the one fact `rms_by_shape` reads): Adam's, its
+    clip, a post-moment-normalised step's; `UnitRMS(by="shape")` over those is not executable and
+    its first step refuses."""
+    from tensor_engine.step_constants import GradientLaw, Stat
+    assert Elementwise().full_rank_rms(8, 8) is None and PostSecondMoment().full_rank_rms(8, 8) is None
+    assert Clipped(Elementwise()).full_rank_rms(8, 8) is None
+    assert Orthogonal().rms_by_shape and Clipped(Orthogonal()).full_rank_rms(8, 8) == pytest.approx(8 ** -0.5)
+    assert not Elementwise().rms_by_shape and not Clipped(Elementwise()).rms_by_shape
+    assert not UnitRMS(PostSecondMoment()).executable and UnitRMS(PostSecondMoment(), by="actual").executable
+    law = GradientLaw(rows=4, columns=(), multiplier=1.0, delta=Stat(1.0), uses=1)
+    with pytest.raises(NotImplementedError, match="fixes"):
+        UnitRMS(Elementwise()).first_step(law)
 
 
 def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
