@@ -277,6 +277,10 @@ class Transform:
     damping_homogeneity = None
     # Declared gradient degree used by the stated centred fixed-memory response law; None means undeclared.
     stationary_response_degree = None
+    # the executed update is Newton-Schulz of its filtered gradient up to a left map (its rows stay in that row space),
+    # as `capture.py`'s rules need; False for a step computing none
+    keeps_row_space = False
+    has_momentum_filter = False     # it states its executed `momentum_filter` (a graft of two steps does not)
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -287,7 +291,12 @@ class Transform:
         """Whether its derived step rests on `attained step magnitude`: it is damped (the group's eps enters its step)
         and none of its own assumptions entails attainment (``assumes``: an entailing one holds at every onset).
         Wrappers and grafts answer from their parts, so it is defined for every composition."""
-        return self.damping_homogeneity is not None and not _entails_attainment(self.assumes)
+        return self.needs_attainment(certified=True)
+
+    def needs_attainment(self, certified: bool) -> bool:
+        """`needs_attained_step` inside compositions that keep its certified capture (``certified``) or replace it
+        by the uncertified one (`keeps_row_space`), which entails nothing."""
+        return self.damping_homogeneity is not None and not _entails_attainment(_certified(self.assumes, certified))
 
     @classmethod
     def variants(cls) -> tuple:
@@ -361,11 +370,6 @@ class Transform:
         """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`, `walk.py`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
-    @property
-    def has_momentum_filter(self) -> bool:
-        """Whether the transform states `momentum_filter` (a graft of two steps does not)."""
-        return type(self).momentum_filter is not Transform.momentum_filter
-
     def correlation_map(self, rows: int, cols: int) -> Callable:
         """f: the executed direction's correlation as a function of its input's (`walk.py`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
@@ -394,11 +398,6 @@ class Transform:
         the shape does not fix it (Muon's, fixed: 1/sqrt(max(rows, cols))); what `UnitRMS(by="shape")` divides by."""
         return None
 
-    @property
-    def rms_by_shape(self) -> bool:
-        """Whether the shape fixes a full-rank step's RMS (`full_rank_rms` is not None, whatever the shape)."""
-        return self.full_rank_rms(1, 1) is not None
-
     def _executed(self) -> None:
         if not self.executable:
             raise NotImplementedError(f"no torch execution for transform {self}")
@@ -406,6 +405,13 @@ class Transform:
 
 def _entails_attainment(assumptions) -> bool:
     return any(ATTAINED_STEP_MAGNITUDE in s.entails for s in assumptions)
+
+
+def _certified(assumptions, kept: bool) -> tuple:
+    """``assumptions`` without repeats, Muon's certified capture replaced by the uncertified one unless the row space
+    is ``kept``."""
+    swap = {} if kept else {ORTHOGONAL_INPUT_CAPTURE: UNCERTIFIED_INPUT_CAPTURE}
+    return tuple(dict.fromkeys(swap.get(s, s) for s in assumptions))
 
 
 def _inner(name: str) -> property:
@@ -421,8 +427,9 @@ def _inner_hook(name: str) -> Callable:
 @dataclass(frozen=True)
 class Wrapper(Transform):
     """A transform over ``inner``: declarations and hooks are the inner's unless overridden, the per-parameter forms
-    wrap the inner's, ``own_assumptions`` add to its assumptions. The step is the wrapper's own (`execute`,
-    `first_step`, `limit_rule`, `plain_step` keep `Transform`'s defaults; `_inner_step` runs the inner)."""
+    wrap the inner's, ``own_assumptions`` add to its assumptions, and the inner's certified capture becomes the
+    uncertified one where the wrapper leaves its row space (`keeps_row_space`). The step is the wrapper's own
+    (`execute`, `first_step`, `limit_rule`, `plain_step` keep `Transform`'s defaults; `_inner_step` runs the inner)."""
     inner: Transform
     own_assumptions = ()
     own_damping = False     # it adds a damping of its own to the inner's (`update_norms.PostSecondMoment`)
@@ -441,6 +448,7 @@ class Wrapper(Transform):
     structure = _inner("structure")
     cap = _inner("cap")
     spectral = _inner("spectral")
+    keeps_row_space = _inner("keeps_row_space")
     has_momentum_filter = _inner("has_momentum_filter")
 
     entry = _inner_hook("entry")
@@ -466,14 +474,14 @@ class Wrapper(Transform):
     def assumes(self):
         return self.assumptions_for(None)
 
-    @property
-    def needs_attained_step(self):
+    def needs_attainment(self, certified):
         """The inner's need or its own damping's, discharged only by its own assumptions (an inner's entailing
         assumption is about the inner's step: a graft part's covers that part only)."""
-        return (self.inner.needs_attained_step or self.own_damping) and not _entails_attainment(self.own_assumptions)
+        inner = self.inner.needs_attainment(certified and self.keeps_row_space)
+        return (inner or self.own_damping) and not _entails_attainment(self.own_assumptions)
 
     def assumptions_for(self, first_update):
-        return tuple(dict.fromkeys(self.inner.assumptions_for(first_update) + tuple(self.own_assumptions)))
+        return _certified(self.inner.assumptions_for(first_update) + tuple(self.own_assumptions), self.keeps_row_space)
 
     def vectors(self):
         return dataclasses.replace(self, inner=self.inner.vectors())
@@ -508,6 +516,7 @@ class Identity(Transform):
     entrywise = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
     plain_step = True
+    has_momentum_filter = True
     memory_class: MemoryClass = MemoryClass.SLOW
     stationary_response_degree = 1
 
@@ -594,6 +603,12 @@ class Blocks(Choice):
         """The same blocks of the matrix stored transposed."""
         return {Blocks.ROWS: Blocks.COLUMNS, Blocks.COLUMNS: Blocks.ROWS}.get(self, self)
 
+    @property
+    def moment(self) -> SecondMoment:
+        """The Adam-family estimator with one second moment per block."""
+        return {Blocks.ENTRY: SecondMoment.ENTRY, Blocks.ROWS: SecondMoment.ROWS,
+                Blocks.COLUMNS: SecondMoment.COLUMNS}[self]
+
     def mean(self, square):
         """The (rows, cols) torch ``square`` averaged over each block, broadcastable to it."""
         if self is Blocks.ENTRY:
@@ -605,14 +620,14 @@ class SecondMoment(Choice):
     """The estimator of the Adam family's second moment V (`Elementwise.moment`)."""
     ENTRY = "entry"            # one per entry (Adam)
     FACTORED = "factored"      # V = R C^T / sum R from the EMAs of g^2's row and column sums (Adafactor)
-    ROWS = "rows"              # `Blocks.ROWS` (Adam-mini)
-    COLUMNS = "columns"        # `Blocks.COLUMNS`
+    ROWS = "rows"              # one per row (Adam-mini)
+    COLUMNS = "columns"        # one per column
     BLOCK = "block"            # Adam-mini's partition, read off the parameter (`resolved`)
 
     @property
     def blocks(self) -> Blocks | None:
-        """The partition it averages over (None: factored, or "block" before it is resolved)."""
-        return Blocks(self.value) if self.value in Blocks else None
+        """The partition it averages over (`Blocks.moment`; None: factored, or "block" before it is resolved)."""
+        return next((b for b in Blocks if b.moment is self), None)
 
     @property
     def entrywise(self) -> bool:
@@ -649,7 +664,7 @@ class SecondMoment(Choice):
 
     def transposed(self) -> SecondMoment:
         """The same blocks of the matrix stored transposed."""
-        return self if self.blocks is None else SecondMoment(self.blocks.transposed().value)
+        return self if self.blocks is None else self.blocks.transposed().moment
 
     def new_state(self, g, state: dict) -> None:
         """Its zero-initialised statistics for a (rows, cols) torch gradient g."""
@@ -709,6 +724,7 @@ class Elementwise(Transform):
     memory_class: MemoryClass | None = None
     moment: SecondMoment = SecondMoment.ENTRY
     structure = Structure.SIGN
+    has_momentum_filter = True
 
     def __post_init__(self):
         memory = MemoryClass.SLOW if self.memory_class is None and self.damped else self.memory_class
@@ -1000,6 +1016,14 @@ ORTHOGONAL_INPUT_CAPTURE = Stated(
     "input energy its rank captures (all of kappa_in's derived value). Each parameter's own-input, population, "
     "persistence and depth obligations are derived or stated in `Derivation.capture` (`capture.py`).",
     entails=(ATTAINED_STEP_MAGNITUDE,))
+UNCERTIFIED_INPUT_CAPTURE = Stated(
+    "uncertified input capture",
+    "The learning-rate width exponent assumes kappa_in = Theta(1) (`orthogonal input-covariance capture`) for an "
+    "executed update that is not Newton-Schulz of its filtered gradient up to a left map (Newton-Schulz of Sign(M); "
+    "an entrywise or column rescaling of a Newton-Schulz output; Muon's norm grafted onto another direction). Not "
+    "certified per parameter: the capture rules (`capture.py`) need the rows in that output's row space. It does not "
+    "include `attained step magnitude`: kappa_in has the update's scale divided out, and a damping that dominates a "
+    "rescaling's quantity keeps that shape while it shrinks the step.")
 
 @dataclass(frozen=True)
 class Orthogonal(Transform):
@@ -1026,6 +1050,8 @@ class Orthogonal(Transform):
     normalises_after_filter = True
     output_homogeneity = (0, 0)
     damping_homogeneity = (1, 0)
+    keeps_row_space = True      # U V^T: the polar factor of M has M's row space
+    has_momentum_filter = True
 
     def __post_init__(self):
         try:
@@ -1181,6 +1207,7 @@ class Kronecker(Transform):
 
     spectral = True
     second_moment_normalised = True
+    has_momentum_filter = True
     damping_homogeneity = (0, 2)
 
     def __post_init__(self):
@@ -1328,6 +1355,7 @@ class Rotated(Transform):
     second_moment_normalised = True
     output_homogeneity = (1, -1)
     damping_homogeneity = (0, 1)
+    has_momentum_filter = True
 
     def __post_init__(self):
         try:
@@ -1470,7 +1498,8 @@ class Grafted(Transform):
     """Q1#Q2: the direction of Q2 with the Frobenius norm of Q1 (e.g. Adam#Shampoo). For updates of low
     stable rank Frobenius and spectral norms agree, so the step has Q1's scale (Qiu et al. B.4): entries
     and lr as Q1. Vectors follow Q1 (the norm's transform). If both components use damping, execution requires
-    their exponents to agree because an optimizer group supplies only one damping scalar."""
+    their exponents to agree because an optimizer group supplies only one damping scalar. Its rows are the direction's:
+    either part's certified capture stays only if the direction keeps its row space."""
     norm: Transform
     direction: Transform
 
@@ -1502,9 +1531,13 @@ class Grafted(Transform):
         return norm if norm is not None else direction
 
     @property
-    def needs_attained_step(self):
+    def keeps_row_space(self):
+        return self.direction.keeps_row_space       # the step is a positive multiple of the direction's
+
+    def needs_attainment(self, certified):
         """Either part's: the norm sizes the step, the direction shapes it."""
-        return self.norm.needs_attained_step or self.direction.needs_attained_step
+        kept = certified and self.keeps_row_space
+        return self.norm.needs_attainment(kept) or self.direction.needs_attainment(kept)
 
     @property
     def executable(self):
@@ -1520,11 +1553,11 @@ class Grafted(Transform):
 
     @property
     def assumes(self):
-        return tuple(dict.fromkeys(self.norm.assumes + self.direction.assumes))
+        return _certified(self.norm.assumes + self.direction.assumes, self.keeps_row_space)
 
     def assumptions_for(self, first_update: int | None) -> tuple:
-        return tuple(dict.fromkeys(self.norm.assumptions_for(first_update) +
-                                   self.direction.assumptions_for(first_update)))
+        return _certified(self.norm.assumptions_for(first_update) + self.direction.assumptions_for(first_update),
+                          self.keeps_row_space)
 
     @property
     def structure(self):

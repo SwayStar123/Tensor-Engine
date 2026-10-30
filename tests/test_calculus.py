@@ -596,3 +596,18 @@ def test_momentum_forms_declare_their_executed_filter(form):
     out = [form.step(torch.tensor([1.0 if k == 0 else 0.0], dtype=torch.float64), state, mu).item() for k in range(20)]
     np.testing.assert_allclose(out, form.filter(mu)(np.arange(20)), rtol=1e-12, atol=1e-15)
     assert Identity().momentum_filter((mu, 0.99)) == Momentum.HEAVY_BALL.filter(mu)
+
+
+def test_every_executed_variant_declares_whether_it_has_a_filter():
+    """`has_momentum_filter` is declared: a declaring transform returns its filter, any other refuses (a graft)."""
+    from tensor_engine.calculus import Elementwise, Grafted, Orthogonal, executed_transforms
+    from tensor_engine.linear_filter import Filter
+    from tensor_engine.update_norms import UnitRMS
+    for transform in (*executed_transforms(), Grafted(Identity(), Orthogonal()),
+                      UnitRMS(Grafted(Elementwise(), Orthogonal()), by="actual")):
+        if transform.has_momentum_filter:
+            assert isinstance(transform.momentum_filter((0.9, 0.99)), Filter), transform.name
+        else:
+            with pytest.raises(NotImplementedError):
+                transform.momentum_filter((0.9, 0.99))
+    assert not Grafted(Identity(), Orthogonal()).has_momentum_filter and Orthogonal().has_momentum_filter

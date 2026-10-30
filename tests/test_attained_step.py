@@ -1,21 +1,27 @@
 """`attained step magnitude` follows each executed step's damping (`calculus.Transform.needs_attained_step`): stated
 for a damped step unless an assumption of its own entails it, for every transform and composition the calculus
-executes, and "damped" checked against the executed step."""
+executes, and "damped" checked against the executed step. Muon's certified capture holds only where the executed
+rows stay in the Newton-Schulz output's row space (`Transform.keeps_row_space`)."""
+import dataclasses
+
 import pytest
 import torch
 
 import tensor_engine
 from tensor_engine import ADAMUON, DUAL, LION, MUON, NORMUON, SGD, SHAMPOO, SOAP, Sphere, derive_for
-from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
-from tensor_engine.calculus import (ADAM, ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, Grafted, Identity, Optimizer,
-                                    Orthogonal, Rotated, executed_transforms)
+from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, Stated
+from tensor_engine.calculus import (ADAM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, Blocks, Chain,
+                                    Elementwise, Grafted, Identity, Optimizer, Orthogonal, Rotated, Wrapper,
+                                    executed_transforms)
 from tensor_engine.dual import Dual
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.update_norms import ADAFACTOR, SIGN_INPUT_CAPTURE, UnitRMS
+from tensor_engine.update_norms import (ADAFACTOR, ADAMUON_STEP, NORMUON_STEP, Clipped, PostSecondMoment,
+                                        SignOrthogonal, UnitRMS)
 
 SHIPPED = tuple(v for v in (getattr(tensor_engine, name) for name in tensor_engine.__all__) if isinstance(v, Optimizer))
 VARIANTS = executed_transforms()
+BETAS = (0.9, 0.99)
 
 
 def _attained(graph, optimizer):
@@ -45,9 +51,44 @@ def _walk():
     yield deep_transformer(biases=True), DUAL
 
 
-def test_every_executed_step_states_attainment_exactly_when_its_rule_says():
-    """Each parameter states `attained step magnitude` iff its selected transform needs it; a damped step that does not
-    states an assumption entailing it."""
+def _step(transform, scale=1.0, eps=1e-8):
+    """The executed (8, 6) step after two float64 gradients, from a fresh state."""
+    gen = torch.Generator().manual_seed(0)
+    gradients = [torch.randn(8, 6, generator=gen, dtype=torch.float64) for _ in range(2)]
+    weight = torch.randn(8, 6, generator=gen, dtype=torch.float64)
+    state = {}
+    for t, g in enumerate(gradients, 1):
+        u = transform.execute(scale * g, state, t, BETAS, eps, weight=weight)
+    return u
+
+
+def _eps_enters(transform) -> bool:
+    reference = _step(transform)
+    return bool((_step(transform, eps=1e3) - reference).norm() > 1e-2 * reference.norm())
+
+
+def _discharged(transform, entailing):
+    """``transform`` with every part whose own assumptions include one of ``entailing`` executed at eps = 0 (an
+    entailing assumption covers its owner's damping), so only the other parts' damping can reach the step."""
+    own = (transform.own_assumptions if isinstance(transform, Wrapper) else () if isinstance(transform, Grafted)
+           else transform.assumes)
+    if set(own) & entailing:
+        covered = dataclasses.replace(transform)        # a fresh instance: the shipped one stays untouched
+        execute = type(covered).execute
+        object.__setattr__(covered, "execute", lambda g, state, t, betas, eps, weight=None:
+                           execute(covered, g, state, t, betas, 0.0, weight=weight))
+        return covered
+    if isinstance(transform, Wrapper):
+        return dataclasses.replace(transform, inner=_discharged(transform.inner, entailing))
+    if isinstance(transform, Grafted):
+        return Grafted(_discharged(transform.norm, entailing), _discharged(transform.direction, entailing))
+    return transform
+
+
+def test_every_executed_step_states_attainment_exactly_when_its_executed_damping_is_uncovered():
+    """Each parameter states `attained step magnitude` iff eps still reaches its executed step once the parts covered
+    by a stated assumption entailing attainment run undamped: computed from the execution and the stated assumptions,
+    not from the transforms' declarations, so a mis-declared transform fails."""
     seen = set()
     for graph, optimizer in _walk():
         geometry = param_geometry(graph)
@@ -55,12 +96,11 @@ def test_every_executed_step_states_attainment_exactly_when_its_rule_says():
         assert stated, optimizer.name
         for name, assumptions in stated.items():
             transform = optimizer.transform_for(graph.params[name], geometry[name])
-            needs = transform.needs_attained_step
-            assert (ATTAINED_STEP_MAGNITUDE in assumptions) == needs, (optimizer.name, name)
-            if transform.damping_homogeneity is not None and not needs:
-                assert any(ATTAINED_STEP_MAGNITUDE in s.entails for s in assumptions), (optimizer.name, name)
-            seen.add(needs)
-    assert seen == {True, False}
+            entailing = {s for s in assumptions if ATTAINED_STEP_MAGNITUDE in s.entails}
+            expected = _eps_enters(transform) and _eps_enters(_discharged(transform, entailing))
+            assert (ATTAINED_STEP_MAGNITUDE in assumptions) == expected, (optimizer.name, name)
+            seen.add((expected, bool(entailing)))
+    assert seen == {(True, True), (True, False), (False, True), (False, False)}
 
 
 def _executed_transforms():
@@ -81,39 +121,32 @@ def test_damped_is_what_the_executed_step_does(transform):
     """Undamped: the group's eps never enters the step and the step is exactly homogeneous of its declared degree in the
     gradient (powers of two scale float64 exactly). Damped: eps changes the step, and where the damped quantity scales
     with the gradient, a gradient far below eps changes it beyond that degree. A mis-declared transform fails."""
-    gen = torch.Generator().manual_seed(0)
-    gradients = [torch.randn(8, 6, generator=gen, dtype=torch.float64) for _ in range(2)]
-    weight = torch.randn(8, 6, generator=gen, dtype=torch.float64)
-
-    def step(scale, eps):
-        state = {}
-        for t, g in enumerate(gradients, 1):
-            u = transform.execute(scale * g, state, t, (0.9, 0.99), eps, weight=weight)
-        return u
-
     degree = float(sum(transform.output_homogeneity))
-    reference = step(1.0, 1e-8)
+    reference = _step(transform)
     if transform.damping_homogeneity is None:
-        assert torch.equal(step(1.0, 1e3), reference)
+        assert torch.equal(_step(transform, eps=1e3), reference)
         for scale in (2.0 ** -40, 2.0 ** 40):
-            assert torch.equal(step(scale, 1e-8), scale ** degree * reference)
+            assert torch.equal(_step(transform, scale), scale ** degree * reference)
         return
-    assert (step(1.0, 1e3) - reference).norm() > 1e-2 * reference.norm()
+    assert _eps_enters(transform)
     if sum(transform.damping_homogeneity) > 0:
         scale = 2.0 ** -40
         expected = scale ** degree * reference
-        assert (step(scale, 1e-8) - expected).norm() > 1e-2 * expected.norm()
+        assert (_step(transform, scale) - expected).norm() > 1e-2 * expected.norm()
 
 
 def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     """A wrapper needs it if its inner or its own damping does, and only its own assumptions discharge it; a graft if
     either part does (the norm sizes the step, the direction shapes it). Normalising afterwards (sphere, update RMS)
     does not discharge it. Defined for every composition: a graft the rules reject (mixed damping scales) and a graft
-    part's entailing assumption, which covers that part only, do not leak through a wrapper."""
+    part's entailing assumption, which covers that part only, do not leak through a wrapper. Muon's capture entails it
+    only where it stays certified: a graft onto a direction without Newton-Schulz (SGD, Dual's columns) states the
+    uncertified capture, so Muon's norm damping rests on attainment."""
     small = mlp()
     every = set(small.params)
     vectors = {name for name, p in small.params.items() if not p.is_matrix}
-    for optimizer in (ADAM, ADAFACTOR, SHAMPOO, SOAP, NORMUON, ADAMUON, Sphere(ADAM)):
+    for optimizer in (ADAM, ADAFACTOR, SHAMPOO, SOAP, NORMUON, ADAMUON, Sphere(ADAM),
+                      Chain(Grafted(Elementwise(), Orthogonal()))):
         assert _attained(small, optimizer) == every, optimizer.name
     for optimizer in (MUON, Chain(UnitRMS(Orthogonal(), 0.2), "rms"),
                       Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "rms_actual")):
@@ -127,12 +160,12 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
                             (Grafted(Elementwise(), Rotated(spread=1)), every),
                             (Grafted(Elementwise(), Elementwise(damped=False)), every),
                             (Grafted(Orthogonal(), Orthogonal(rank="one")), vectors),
-                            (Grafted(Orthogonal(), Identity()), vectors),
+                            (Grafted(Orthogonal(), Identity()), every),
                             (Grafted(Identity(), Orthogonal()), set())):
         for optimizer in (Chain(graft), Chain(UnitRMS(graft, by="actual"), "rms")):
             assert _attained(small, optimizer) == attained, optimizer.name
     columns = Grafted(Orthogonal(), Dual(kind="columns"))
-    assert ORTHOGONAL_INPUT_CAPTURE in UnitRMS(columns).assumes
+    assert UNCERTIFIED_INPUT_CAPTURE in UnitRMS(columns).assumes and ORTHOGONAL_INPUT_CAPTURE not in columns.assumes
     assert columns.needs_attained_step and UnitRMS(columns).needs_attained_step
     mixed = Grafted(Orthogonal(), Elementwise())
     with pytest.raises(ValueError, match="incompatible damping scales"):
@@ -146,16 +179,65 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     assert all(ORTHOGONAL_INPUT_CAPTURE in stated[name] for name, kind in kinds.items() if kind == "spectral")
 
 
-def test_sign_muon_states_its_own_capture():
-    """Newton-Schulz of Sign(M) is not certified by the capture rules (Sign's rows leave the input span): AdaMuon's
-    matrices state `SIGN_INPUT_CAPTURE` (which entails attainment of its own Newton-Schulz damping), not Muon's capture,
-    and get no capture certificate; NorMuon's row rescaling keeps Muon's."""
+def test_a_wrappers_own_entailing_assumption_discharges_its_inner(monkeypatch):
+    """Only a wrapper's own assumptions discharge its need: one entailing attainment covers the damped Adam it clips."""
+    entailing = Stated("test step attained", "the clipped step is attained", entails=(ATTAINED_STEP_MAGNITUDE,))
+    clipped = Clipped(Elementwise())
+    assert clipped.needs_attained_step
+    monkeypatch.setattr(Clipped, "own_assumptions", (entailing,))
+    assert not clipped.needs_attained_step and not UnitRMS(clipped, by="actual").needs_attained_step
+    stated = derive_for(mlp(), Chain(clipped, "clipped")).param_stated
+    assert all(entailing in s and ATTAINED_STEP_MAGNITUDE not in s for s in stated.values())
+
+
+# executed steps computing Newton-Schulz of a filtered gradient, or grafting onto one (data)
+NEWTON_SCHULZ_STEPS = [Orthogonal(), SignOrthogonal(), Dual(kind="spectral"),
+                       *(PostSecondMoment(Orthogonal(), block) for block in Blocks),
+                       *(UnitRMS(PostSecondMoment(Orthogonal(), block), by="actual") for block in Blocks),
+                       NORMUON_STEP, ADAMUON_STEP, Grafted(Identity(), Orthogonal()),
+                       Grafted(Orthogonal(), Elementwise(damped=False)), Grafted(Orthogonal(), Dual(kind="columns"))]
+
+
+@pytest.mark.parametrize("transform", NEWTON_SCHULZ_STEPS, ids=lambda t: t.name)
+def test_keeps_row_space_is_what_the_executed_step_does(transform):
+    """Gradients delta x^T with inputs x in a 3-dimensional subspace of fan-in 12: the executed update's rows stay in it
+    (the row space of Newton-Schulz of the filtered gradient) iff the transform declares it."""
+    gen = torch.Generator().manual_seed(1)
+    basis = torch.linalg.qr(torch.randn(12, 3, generator=gen, dtype=torch.float64))[0]
+    state = {}
+    for t in range(1, 5):
+        x = basis @ torch.randn(3, 1, generator=gen, dtype=torch.float64)
+        g = torch.randn(8, 1, generator=gen, dtype=torch.float64) @ x.T
+        u = transform.execute(g, state, t, BETAS, 1e-8, weight=torch.ones_like(g))
+    outside = float((u - u @ basis @ basis.T).norm() / u.norm())
+    assert (outside < 1e-10) if transform.keeps_row_space else (outside > 1e-2), outside
+
+
+def test_a_rows_post_moment_stored_transposed_is_the_same_left_rescaling():
+    """`transposed` swaps the block for a matrix stored (in, out): it executes the same rows (left) rescaling."""
+    gen = torch.Generator().manual_seed(2)
+    rows = PostSecondMoment(Orthogonal(), "rows")
+    stored, plain = {}, {}
+    for t in range(1, 4):
+        g = torch.randn(8, 6, generator=gen, dtype=torch.float64)
+        u = rows.execute(g, plain, t, BETAS, 1e-8)
+        v = rows.transposed().execute(g.T, stored, t, BETAS, 1e-8)
+    torch.testing.assert_close(v.T, u)
+
+
+def test_capture_is_certified_only_where_the_row_space_is_kept():
+    """Muon's capture certificates need the executed rows in the Newton-Schulz output's row space: a rows post-moment
+    (NorMuon, D Q) keeps them; per entry, per column (Q D) or Newton-Schulz of Sign(M) (AdaMuon) the parameter states
+    the uncertified capture, which does not entail attainment, and gets no certificate."""
     graph = mlp()
-    adamuon, normuon = derive_for(graph, ADAMUON), derive_for(graph, NORMUON)
     matrices = {name for name, p in graph.params.items() if p.is_matrix}
-    for name in matrices:
-        assert SIGN_INPUT_CAPTURE in adamuon.param_stated[name]
-        assert ORTHOGONAL_INPUT_CAPTURE not in adamuon.param_stated[name]
-        assert ORTHOGONAL_INPUT_CAPTURE in normuon.param_stated[name]
-    assert ATTAINED_STEP_MAGNITUDE in SIGN_INPUT_CAPTURE.entails
-    assert adamuon.capture == {} and set(normuon.capture) == matrices
+    for optimizer, certified in ((NORMUON, True), (ADAMUON, False),
+                                 (Chain(PostSecondMoment(Orthogonal(), "rows"), "rows"), True),
+                                 (Chain(PostSecondMoment(Orthogonal(), "entry"), "entry"), False),
+                                 (Chain(PostSecondMoment(Orthogonal(), "columns"), "columns"), False)):
+        d = derive_for(graph, optimizer)
+        assert set(d.capture) == (matrices if certified else set()), optimizer.name
+        for name in matrices:
+            assert (ORTHOGONAL_INPUT_CAPTURE in d.param_stated[name]) == certified, (optimizer.name, name)
+            assert (UNCERTIFIED_INPUT_CAPTURE in d.param_stated[name]) != certified, (optimizer.name, name)
+    assert not UNCERTIFIED_INPUT_CAPTURE.entails and SignOrthogonal().needs_attained_step

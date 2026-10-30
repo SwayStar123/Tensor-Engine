@@ -34,9 +34,9 @@ import dataclasses
 import math
 from dataclasses import dataclass
 
-from .assumptions import ATTAINED_STEP_MAGNITUDE, USES_RANK, Stated, Structure
-from .calculus import (ORTHOGONAL_SATURATED_BRANCH, Blocks, Chain, Elementwise, MemoryClass, Momentum, Orthogonal,
-                       Transform, Wrapper, _linear_map)
+from .assumptions import USES_RANK, Stated, Structure
+from .calculus import (ORTHOGONAL_SATURATED_BRANCH, UNCERTIFIED_INPUT_CAPTURE, Blocks, Chain, Elementwise, MemoryClass,
+                       Momentum, Orthogonal, Transform, Wrapper, _linear_map)
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
@@ -85,7 +85,7 @@ class UnitRMS(Wrapper):
 
     @property
     def executable(self):
-        return self.inner.executable and (self.by == "actual" or self.inner.rms_by_shape)
+        return self.inner.executable and (self.by == "actual" or self.inner.full_rank_rms(1, 1) is not None)
 
     @property
     def entrywise(self):
@@ -238,6 +238,7 @@ class Balanced(Transform):
     iterations: int = 11
     memory_class = MemoryClass.FIXED
     side: str = "in"
+    has_momentum_filter = True
     executable = True
     normalises_after_filter = True
     output_homogeneity = (0, 0)
@@ -349,12 +350,6 @@ SIGN_CORRELATION_MAP = Stated(
     "sign_correlation_map",
     "The walk reads Sign's exact entry map 2/pi arcsin(rho), then Newton-Schulz's Gaussian map, valid for sign "
     "matrices only by universality (not proved).")
-SIGN_INPUT_CAPTURE = Stated(
-    "sign_input_capture",
-    "The lr width exponent assumes kappa_in = Theta(1) (`orthogonal input-covariance capture`) for the executed "
-    "Newton-Schulz of Sign(M), which includes `attained step magnitude` as Muon's does (||Sign(M)||_F is fixed by M's "
-    "support). Not certified per parameter: Sign's rows leave the input span the capture rules (`capture.py`) need.",
-    entails=(ATTAINED_STEP_MAGNITUDE,))
 
 
 @dataclass(frozen=True)
@@ -363,10 +358,11 @@ class SignOrthogonal(Orthogonal):
     damped quantity ||Sign(M)||_F = sqrt(fan_in fan_out) does not depend on the gradient (degree 0, never damped by
     it). Rank: Sign(M) of a rank-one M is the sign outer product (`SIGN_RANK_ONE_STEP`); of two or more terms it is
     spread (`SIGN_FULL_RANK`), so "auto" resolves to "full" unless there is one use and no momentum; a growing rank
-    cap R is refused (Sign does not keep it). Its input capture is stated, not certified (`SIGN_INPUT_CAPTURE`). Not a
-    variant on its own (`ADAMUON`)."""
+    cap R is refused (Sign does not keep it). Its rows leave M's row space, so its input capture is stated, not
+    certified (`UNCERTIFIED_INPUT_CAPTURE`). Not a variant on its own (`ADAMUON`)."""
     spectral = False                # Sign(M) mixes M's singular directions
     damping_homogeneity = (0, 0)
+    keeps_row_space = False         # Newton-Schulz's input is Sign(M)
 
     def __post_init__(self):
         super().__post_init__()
@@ -384,7 +380,7 @@ class SignOrthogonal(Orthogonal):
     @property
     def assumes(self):
         regime = () if self.rank == "one" else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
-        return SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, ORTHOGONAL_SATURATED_BRANCH, SIGN_INPUT_CAPTURE
+        return SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, ORTHOGONAL_SATURATED_BRANCH, UNCERTIFIED_INPUT_CAPTURE
 
     def resolved(self, geometry):
         if self.rank != "auto":
@@ -453,9 +449,10 @@ class PostSecondMoment(Wrapper):
 
     Entries are O(1), degree 0: |Q| <= sqrt(V / (1 - beta)), so |u| <= (1 - beta)^-1/2 per entry (per row RMS for row
     blocks). Eps tracks sqrt(V) (the inner's entry scale) or, where smaller, the inner's damped quantity (one group
-    eps, `POST_MOMENT_SHARED_DAMPING`). A row or column block is a diagonal rescaling D Q (rank and cap kept; flat
-    under `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a full-rank
-    flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused. Its eps is a damping of its own
+    eps, `POST_MOMENT_SHARED_DAMPING`). A row or column block is a diagonal rescaling D Q or Q D (rank and cap kept;
+    flat under `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a
+    full-rank flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused. Only a rows block (D Q) keeps the
+    inner's row space and so its certified capture (`Transform.keeps_row_space`). Its eps is a damping of its own
     (``own_damping``): no inner assumption covers it, so the step rests on `attained step magnitude` whatever the
     inner. Vectors run the inner's vector rule; the walk is the inner's, V read as slowly varying and even over
     blocks (Adam's approximation)."""
@@ -493,6 +490,12 @@ class PostSecondMoment(Wrapper):
     @property
     def entrywise(self):
         return self.block is Blocks.ENTRY and self.inner.entrywise
+
+    @property
+    def keeps_row_space(self):
+        # in the (fan_out, fan_in) view the rules read (`transposed` is an execution form: it swaps the block), one
+        # statistic per row rescales from the left; per entry or per column (Q D) the rows leave Q's row space
+        return self.inner.keeps_row_space and self.block is Blocks.ROWS
 
     @property
     def damping_homogeneity(self):

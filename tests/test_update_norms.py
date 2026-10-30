@@ -509,14 +509,14 @@ def test_post_moment_rules_and_settings():
 
 
 def test_a_full_rank_rms_is_fixed_by_the_shape_only_where_the_transform_says_so():
-    """`full_rank_rms` is None where the shape does not fix the RMS (the one fact `rms_by_shape` reads): Adam's, its
-    clip, a post-moment-normalised step's; `UnitRMS(by="shape")` over those is not executable and
-    its first step refuses."""
+    """`full_rank_rms` is None where the shape does not fix the RMS: Adam's, its clip, a post-moment-normalised
+    step's; `UnitRMS(by="shape")` over those is not executable and its first step refuses."""
     from tensor_engine.step_constants import GradientLaw, Stat
     assert Elementwise().full_rank_rms(8, 8) is None and PostSecondMoment().full_rank_rms(8, 8) is None
     assert Clipped(Elementwise()).full_rank_rms(8, 8) is None
-    assert Orthogonal().rms_by_shape and Clipped(Orthogonal()).full_rank_rms(8, 8) == pytest.approx(8 ** -0.5)
-    assert not Elementwise().rms_by_shape and not Clipped(Elementwise()).rms_by_shape
+    assert Clipped(Orthogonal()).full_rank_rms(8, 8) == pytest.approx(8 ** -0.5)
+    assert UnitRMS(Orthogonal()).executable and UnitRMS(Clipped(Orthogonal())).executable
+    assert not UnitRMS(Elementwise()).executable and not UnitRMS(Clipped(Elementwise())).executable
     assert not UnitRMS(PostSecondMoment()).executable and UnitRMS(PostSecondMoment(), by="actual").executable
     law = GradientLaw(rows=4, columns=(), multiplier=1.0, delta=Stat(1.0), uses=1)
     with pytest.raises(NotImplementedError, match="fixes"):

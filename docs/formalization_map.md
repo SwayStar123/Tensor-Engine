@@ -281,7 +281,6 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - sgd sized by its largest gradient — conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention: `calculus.SGD_PEAK`
 - sign_correlation_map — approximation, not proved: the Sign-then-Newton-Schulz correlation map by universality: `update_norms.SIGN_CORRELATION_MAP`
 - sign_full_rank — conditional modelling assumption with a measured scope: flat below n ~ 1e3, rank-capped beyond (modes pinned by a test); open across the crossover: `update_norms.SIGN_FULL_RANK`
-- sign_input_capture — conditional modelling assumption, not proved: Newton-Schulz of Sign(M) captures a Theta(1) input share; the capture rules need rows in the input span, which Sign leaves: `update_norms.SIGN_INPUT_CAPTURE`
 - sign_rank_one_step — exact case: the first step of a one-use run (or zero momentum) is rank one and aligned: `update_norms.SIGN_RANK_ONE_STEP`
 - sign_shared_input — open limitation, not proved: a shared input component acts coherently on the spread Sign step (relu deviates at step 4): `update_norms.SIGN_SHARED_INPUT`
 - slow-memory OU limit — conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon: `sde.SLOW_MEMORY_RESPONSE`
@@ -292,6 +291,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - stream-gradient independence — conditional modelling assumption — a trained stream can correlate with its backward signal: `primitives.hyper_residual.STREAM_GRADIENT_INDEPENDENCE`, `primitives.hyper_residual.HyperResidual.assumes`
 - tap independence — conditional modelling assumption — convolution taps can be correlated by the input process: `primitives.shortconv.TAP_INDEPENDENCE`, `primitives.shortconv.ShortConv.assumes`
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action: `assumptions.TESTED_USE_NONCANCELLATION`, `primitives.depth_read.TESTED_USE_NONCANCELLATION`, `primitives.linear.TESTED_USE_NONCANCELLATION`
+- uncertified input capture — conditional modelling assumption, not proved: an update that is not Newton-Schulz of its filtered gradient up to a left map (of Sign(M), an entrywise or column rescaling, a graft onto another direction) captures a Theta(1) input share; the capture rules need that output's row space: `calculus.UNCERTIFIED_INPUT_CAPTURE`, `update_norms.UNCERTIFIED_INPUT_CAPTURE`
 - uncorrelated depth sources — conditional modelling assumption — depth readouts may share trained directions: `primitives.depth_read.UNCORRELATED`, `primitives.depth_read.DepthRead.assumes`
 - uncorrelated scores — conditional modelling assumption — recurrent scan scores can correlate across time: `primitives.delta_rule.UNCORRELATED_SCORES`, `primitives.delta_rule.DeltaRule.assumes`
 - uncorrelated selected members — conditional modelling assumption — router selection can choose correlated experts: `primitives.route.UNCORRELATED_MEMBERS`, `primitives.route.Route.assumes`

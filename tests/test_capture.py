@@ -1008,14 +1008,15 @@ def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
 
 
 def test_a_wrapper_over_an_unexecuted_inner_has_no_filter_to_bound():
-    """A Wrapper forwards the inner's filter, so an unexecuted inner (a graft) leaves persistence undetermined (the
-    certificate asks for the filter, it does not read the class); over Muon it is derived."""
+    """A Wrapper forwards the inner's filter declaration, so an unexecuted inner (a graft) leaves persistence
+    undetermined; over Muon it is derived. A graft onto Adam's direction leaves Muon's row space: no certificate."""
     from tensor_engine.update_norms import UnitRMS
     graph = _block("gelu", False, rope=False)
-    for opt in (Chain(UnitRMS(Grafted(Orthogonal(), Elementwise())), "graft_rms"),
-                Chain(Grafted(Orthogonal(), Elementwise()), "graft")):
+    for opt in (Chain(UnitRMS(Grafted(Elementwise(), Orthogonal())), "graft_rms"),
+                Chain(Grafted(Elementwise(), Orthogonal()), "graft")):
         capture = derive_for(graph, opt).capture.values()
         assert {c.persistence.outcome for c in capture} == {Outcome.UNDETERMINED}
         assert all("not executed" in c.persistence.reason for c in capture)
+    assert derive_for(graph, Chain(Grafted(Orthogonal(), Elementwise()), "adam_direction")).capture == {}
     executed = derive_for(graph, Chain(UnitRMS(Orthogonal()), "muon_rms")).capture
     assert {c.persistence.outcome for c in executed.values()} == {Outcome.DERIVED}
