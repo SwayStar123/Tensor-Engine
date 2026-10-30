@@ -126,7 +126,9 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Ref):
         return f"(.ref {_string(n.name)})"
     if isinstance(n, Require):
-        return f"(.require {expr(n.e if isinstance(n.bound, Unit) else Sub(n.e, n.bound), names)})"
+        if not isinstance(n.bound, Unit):
+            raise ValueError("Lean reads no requirement against a bound")
+        return f"(.require {expr(n.e, names)})"
     if isinstance(n, Fail):
         return f"(.fail {_string(n.what)})"
     if isinstance(n, Regime):

@@ -152,10 +152,9 @@ KNOWN_DISAGREEMENTS = {
         "stream, which should move by O(1)); muS also uses a constant. Settle empirically."
     ),
     **{("MODULA_MLP", role, "dual_step"): (
-        "against Modula's code (not a paper claim), a differing assumption: it keeps the network's total output change O(1) by splitting a fixed mass over the "
-        "atoms (each layer of a plain MLP moves the output by 1/L); the engine has no depth axis for a non-residual "
-        "stack and asks each layer for its own maximal update. On residual stacks they agree: Modula's 1/(2L) branch "
-        "and the engine's L^-1 multiplier (MODULA_GPT).") for role in ("input", "hidden", "output")},
+        "Modula's code, not a paper: it splits a fixed mass over the atoms so each layer of a plain MLP moves the "
+        "output by 1/L; the engine has no depth axis there and gives each layer its own maximal update. Residual "
+        "stacks agree (MODULA_GPT).") for role in ("input", "hidden", "output")},
 }
 
 KNOWN_DISAGREEMENTS[("MOONLIGHT_MUON", "hidden", "muon_lr")] = (
