@@ -1377,9 +1377,9 @@ def test_muons_step_size_is_inside_the_proved_rank_cap_bracket(batch):
 
 
 def test_the_rank_cap_range_counts_the_executed_normalisation_and_steps(monkeypatch):
-    """The lower bound counts d_j = (s_j / (||G||_F + eps))^2 >= delta^2 and needs steps >= 5: with delta between the top
-    normalised singular value for eps = 0 and for eps = ||G||_F (half of it) the executed eps counts none, and fewer
-    steps keep only the upper bound."""
+    """The lower bound counts d_j = (s_j / (||G||_F + eps))^2 >= delta^2 and needs steps >= 5: with delta between the
+    top normalised singular value for eps = 0 and for eps = ||G||_F (half of it) the executed eps counts none, and
+    fewer steps keep only the upper bound."""
     from fractions import Fraction
 
     from tensor_engine import step_constants as sc

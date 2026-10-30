@@ -277,8 +277,8 @@ def test_rotated_rank_one_reads_its_proved_fact(monkeypatch):
 
 
 def test_blocked_rotated_rank_one_is_not_read_as_the_unit_rank_one_step(monkeypatch):
-    """The fact is about unblocked two-sided rotation: blocked SOAP on its own eigenbases keeps the general (sign) reading
-    even though the fact is present."""
+    """The fact is about unblocked two-sided rotation: blocked SOAP on its own eigenbases keeps the general (sign)
+    reading even though the fact is present."""
     blocked = Rotated(True, True, block=(Mono.of(width=F(1, 2)), ONE))
     assert "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts
     assert blocked.structure is Structure.SIGN

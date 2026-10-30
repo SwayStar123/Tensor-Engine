@@ -476,11 +476,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - `coefficient_certificates.NS_DELTA` (7/2500) still uses the older Newton-Schulz band; `newton_schulz_band` now
         proves delta = 1/500;
       - the gain theorems (`prenorm_gain_*`) bound the ABSORBED network (ln, ln_f without the gain; the gain folded into
-        W_a, W_out) by `PreNorm.vals` / `valsHalf`. The engine's gain-graph table (Adam and Muon) dominates these entrywise,
-        strictly only at ln / ln_f shared and W_a / act / W_out local (none -> 1 at alpha = 1; ln, W_a, act -> L^-1/2 at
-        alpha = 1/2), tested (`test_gain_graph_dominates_the_bounded_exponents`). Not proved: the gain network's own
-        channels there (g * u, the gain's change in W_a's local channel). Needs a gain-norm op in `Rules/` and a model
-        with the gain's change in the norm's shared channel;
+        W_a, W_out) by `PreNorm.vals` / `valsHalf`. The engine's gain-graph table (Adam and Muon) dominates these
+        entrywise, strictly only at ln / ln_f shared and W_a / act / W_out local (none -> 1 at alpha = 1; ln, W_a, act
+        -> L^-1/2 at alpha = 1/2), tested (`test_gain_graph_dominates_the_bounded_exponents`). Not proved: the gain
+        network's own channels there (g * u, the gain's change in W_a's local channel). Needs a gain-norm op in `Rules/`
+        and a model with the gain's change in the norm's shared channel;
       - `DEPTH_COHERENCE` is stated at alpha = 1 although the tied reading gives the same values there
         (`evaluate_aligned_eq`); `GROWN_MAP_ATTAINMENT` has no proof (`forced_response_exact` shows only that some
         forcing attains the bound).
