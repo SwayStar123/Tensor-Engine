@@ -149,8 +149,7 @@ ROW_SPACE_SHARE = Stated(
 MOMENTUM_LEDGER = Stated(
     "momentum frame ledger",
     "With backward RMS q, paired input drift d, F = ||Y||_F, and momentum decay mu, "
-    "(mu^2 / (1 - mu)) max q max d / min F <= l < 1.",
-    consequence=("momentum_ledger",))
+    "(mu^2 / (1 - mu)) max q max d / min F <= l < 1.")
 DEPTH_RESIDUAL_SHARE = Stated(
     "depth residual-support share",
     "The residual direction has a depth-uniform positive share rho* in every block gradient.")

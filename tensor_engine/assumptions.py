@@ -144,14 +144,14 @@ class Stated:
     that makes it, and reported with the derivation that used it (e.g. a softmax derivative read for spread
     attention, K_eff ~ K; an orthogonalised update with a flat singular spectrum over its rank).
 
-    ``consequence``: claims (`Claim.name`) proving what the rule computes from this assumption, taking it as a
-    hypothesis. ``special_cases``: claims proving the assumption itself in a narrower setting their statements name.
-    Neither discharges it; `tools/formalization_map.py` reports both with the flag. They are not part of the
-    assumption's identity (an exported derivation keeps name and statement only)."""
+    ``consequence``: claims (`Claim.name`) from which the rule's reading follows given this assumption (as a
+    hypothesis, or as the value of a parameter the claim leaves free). ``special_cases``: claims proving the
+    assumption itself in a narrower setting their statements name. Neither discharges it;
+    `tools/formalization_map.py` reports both with the flag."""
     name: str
     statement: str
-    consequence: tuple[str, ...] = field(default=(), compare=False)
-    special_cases: tuple[str, ...] = field(default=(), compare=False)
+    consequence: tuple[str, ...] = ()
+    special_cases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -214,9 +214,7 @@ CONTRACT_GRADIENT_INDEPENDENCE = Stated(
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Growing untied init-map propagation (PROP) is read independently over depth; this assumes a depth-uniform "
-    "init-map prefix bound: k^2 ms(sum_{l<j} Q_l) <= (K0 / L) sum_{l<j} ms s_l with K0 = O(1), Q_l the init "
-    "sublayer's response to its moved input and s_l the stream's change.",
-    consequence=("prenorm_transformer_alpha_half_reduction",),
+    "init-map prefix bound.",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
 
@@ -299,12 +297,8 @@ SPREAD_ATTENTION = Stated(
     "spread attention",
     "attention weights are spread over the keys: the effective number of keys 1 / sum_k p_k^2 is Theta(keys), so the "
     "weights are ~1/keys and the softmax derivative's exponent is v - keys. A score range bounded independently of "
-    "the scaling axes suffices; Gaussian init scores do not have one (their range is unbounded, growing like "
-    "sqrt(log keys) w.h.p.), though K_eff = Theta(keys) holds there in expectation. Sharp heads or attention sinks "
-    "(K_eff ~ O(1)) make "
-    "the rules under-estimate",
-    consequence=("softmax_derivative",),
-    special_cases=("softmax_uniform_init", "attention_init_uniform", "heads_init_uniform"))
+    "the scaling axes suffices. Sharp heads or attention sinks (K_eff ~ O(1)) make the rules under-estimate",
+    special_cases=("softmax_uniform_init",))
 
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",
