@@ -553,7 +553,9 @@ def _expected(terms, requires=(), emits=()):
 
 
 # the change channels in `solve._delta_terms`' order (a `delta_terms` answer's), with their inputs' query keys
-DELTA_TERMS_CHANNELS = tuple(zip(rules.CHANGE_CHANNELS, ("dxs_s", "dxs_l", "dxs_p", "dxs_g")))
+DELTA_TERMS_KEYS = ("dxs_s", "dxs_l", "dxs_p", "dxs_g")
+assert len(DELTA_TERMS_KEYS) == len(rules.CHANGE_CHANNELS)
+DELTA_TERMS_CHANNELS = tuple(zip(rules.CHANGE_CHANNELS, DELTA_TERMS_KEYS))
 
 
 ERROR = "error"
@@ -756,9 +758,11 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
         for c, key in DELTA_TERMS_CHANNELS:
             fields[key] = _l([change[t][c] for t in op.inputs])
         # the channels' terms, `None`-separated
-        terms = functools.reduce(lambda a, b: a + (None,) + b, (tuple(expected[c]) for c, _ in DELTA_TERMS_CHANNELS))
+        terms: tuple = ()
+        for i, (c, _) in enumerate(DELTA_TERMS_CHANNELS):
+            terms += ((None,) if i else ()) + tuple(expected[c])
         answer = (terms, (), ())
-        _l([m for m in terms if m is not None])
+        _l([m for m in terms if m is not None])     # a piecewise term raises: the call is compared along rays
         q = _query("delta_terms", fields)
         assert queries.setdefault(q, answer) == answer, q
 
@@ -805,12 +809,8 @@ def _pinned(args):
                                     propagation=provenance.derive_propagation(derived)), *args[3:])
 
 
-def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tuple]:
-    """The `sweep` query of the evaluation `args` and its expected answer: solve's own run of `_propagate` (every call recorded; the last one is the result), its convergence and the
-    streams it ends with. ``values_only``: every tensor's forward scale and change per channel instead."""
-    graph = args[0]
-    assert calls is None or args[2].propagation is not None, "recorded calls are of the pinned evaluation"
-    args = _pinned(args)
+def _propagate_calls(args) -> list:
+    """Every call of `solve._propagate` in the evaluation ``args``: (scales, ctx, streams in, its output)."""
     captured = []
     real = solve._propagate
 
@@ -819,19 +819,30 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
         captured.append((scales, ctx, dict(streams), out))
         return out
 
+    solve._propagate = spy
+    try:
+        solve._evaluated(*args)
+    finally:
+        solve._propagate = real
+    return captured
+
+
+def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tuple]:
+    """The `sweep` query of the evaluation `args` and its expected answer: solve's own run of `_propagate` (every
+    call recorded; the last one is the result), its convergence and the streams it ends with. ``values_only``: every
+    tensor's forward scale and change per channel instead."""
+    graph = args[0]
+    assert calls is None or args[2].propagation is not None, "recorded calls are of the pinned evaluation"
+    args = _pinned(args)
     if calls is None:
-        solve._propagate = spy
-        try:
-            solve._evaluated(*args)
-        finally:
-            solve._propagate = real
-        calls = captured
+        calls = _propagate_calls(args)
     # the last round of `solve._sweep`: the changes' convergence at the copies' final deviations
     calls = [c for c in calls if c[1].deviations is calls[-1][1].deviations]
     scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
     inputs = [t for t in graph.tensors.values() if t.producer is None]
     if values_only:
-        return [[fwd[t], *(change[t][c] for c in rules.CHANGE_CHANNELS)] for t in inputs + [op.output for op in graph.ops]]
+        return [[fwd[t], *(change[t][c] for c in rules.CHANGE_CHANNELS)]
+                for t in inputs + [op.output for op in graph.ops]]
     order = inputs + [op.output for op in graph.ops]
     assert len(order) == len(graph.tensors) == len(fwd), "every tensor is a graph input or one op's output"
     index = {t: i for i, t in enumerate(order)}
@@ -859,32 +870,56 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
 
 def _sweep_queries(args, calls=None) -> list[tuple[str, tuple]]:
     """Query an evaluation directly or along the finite ray sample returned by `_rays`."""
+    args = _pinned(args)
+    if calls is None:
+        calls = _propagate_calls(args)
     try:
         return [_sweep_query(args, calls=calls)]
     except _Piecewise:
-        return [_sweep_query(_along_args(args, rates)) for rates in _rays(_evaluation_axes(args))]
+        return [_sweep_query(_along_args(args, rates)) for rates in _rays(_evaluation_axes(calls))]
 
 
-def _evaluation_axes(args) -> list[str]:
-    """Every axis of a piecewise value the sweep query of ``args`` encodes: forward scales, every channel's change
-    and every stream's prop / prop_grown value of solve's runs of `_propagate`."""
-    captured = []
-    real = solve._propagate
+def _envelope_axes(value) -> set[str]:
+    """The axes of every piecewise scale inside ``value`` (nested mappings, sequences and records)."""
+    if isinstance(value, Envelope):
+        return set(value.axes)
+    if isinstance(value, dict):
+        value = list(value.values())
+    elif hasattr(value, "__dataclass_fields__"):
+        value = [getattr(value, f) for f in value.__dataclass_fields__]
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return set().union(*(_envelope_axes(v) for v in value))
+    return set()
 
-    def spy(g, scales, ctx, streams, *rest):
-        out = real(g, scales, ctx, streams, *rest)
-        captured.append((dict(streams), out))
-        return out
 
-    solve._propagate = spy
-    try:
-        solve._evaluated(*_pinned(args))
-    finally:
-        solve._propagate = real
-    values = [v for streams, (fwd, change, updated) in captured
-              for v in [*fwd.values(), *(m for c in change.values() for m in c.values()),
-                        *(m for s in (*streams.values(), *updated.values()) for m in s.values())]]
-    return sorted({a for v in values if isinstance(v, Envelope) for a in v.axes})
+def _evaluation_axes(calls) -> list[str]:
+    """Every axis of a piecewise value the sweep query of recorded `_propagate` calls encodes: the parameters' scales,
+    the multipliers, the copies' deviations, the forward scales, every channel's change and every stream's prop /
+    prop_grown value. Called only once a query met a piecewise value, so it is never empty."""
+    axes = set().union(*(_envelope_axes([scales, ctx.factors, ctx.deviations, streams, out])
+                         for scales, ctx, streams, out in calls))
+    assert axes, "a piecewise value the recorded evaluation does not hold"
+    return sorted(axes)
+
+
+@requires_lean
+def test_sweep_compares_both_stream_values():
+    """A stream's init-map and grown-map values are compared separately: on the deep transformer both are present and
+    differ (depth^-1/2 through the blocks' independent init maps, Theta(1) through the grown maps), and an expected
+    answer with the pair swapped is a mismatch."""
+    args = _final_evaluation(SHARED_GRAPHS["deep"](), ADAM, Assumptions())
+    queries = dict(_sweep_queries(args))
+
+    def streams(answer):
+        return [part.split(">", 1) for part in answer.split(" streams=", 1)[1].split("|")]
+
+    pairs = [value.split("~") for answer in queries.values() for _, value in streams(answer[1])]
+    assert pairs and all(p != "_" and g != "_" and p != g for p, g in pairs), pairs
+    assert not _mismatches(queries)
+    swapped = {q: (kind, answer.split(" streams=", 1)[0] + " streams=" + "|".join(
+        f"{name}>{'~'.join(reversed(value.split('~')))}" for name, value in streams(answer)))
+        for q, (kind, answer) in queries.items()}
+    assert len(_mismatches(swapped)) == len(queries)
 
 
 def test_sweep_query_reuses_recorded_propagation(monkeypatch):
@@ -1035,9 +1070,10 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
             queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=dxs, p=p,
                                          assumptions=assumptions))
         # a random query on a changed key, in the propagated channels (the init map's logit change)
-        queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=[None, Mono.of(width=Fraction(-1, 5))],
-                                     p=rules.ParamScales(Mono.of(width=Fraction(-1, 2)), None, None),
-                                     assumptions=assumptions, channel="prop"))
+        for channel in ("prop", "prop_grown"):
+            queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=[None, Mono.of(width=Fraction(-1, 5))],
+                                         p=rules.ParamScales(Mono.of(width=Fraction(-1, 2)), None, None),
+                                         assumptions=assumptions, channel=channel))
     if graphs is None or "frontier_grouped_routed" in graphs:
         graph = grouped_routed_graph()
         op = next(op for op in graph.ops if op.kind == "grouped")
@@ -1263,7 +1299,13 @@ def test_lean_rule_model_equals_rules_py():
     from tests.test_rulecheck import MODELLED_KINDS
     assert kinds >= MODELLED_KINDS, kinds
     assert all(any(q.startswith("delta ") and f" channel={c} " in q for q in lines)
-               for c in ("shared", "local", "prop", "noise", "example_noise"))
+               for c in ("shared", "local", "prop", "prop_grown", "deviation", "noise", "example_noise"))
+    # the kinds that route a map's init / grown parts or read the grown-map channel coherently, in that channel
+    for kind in ("residual", "depth_push", "hyper_residual", "linear", "gain", "lerp", "shortconv", "depth_read"):
+        assert any(q.startswith("delta ") and f" kind={kind} " in q and " channel=prop_grown " in q
+                   for q in lines), kind
+    assert any(re.search(r" dxs_g=\S*[^_;\-\s]", q) for q in lines if q.startswith("delta_terms ")), \
+        "a delta_terms query with a prop_grown change"
     # dropout in every rule direction, per coordinate and per example, and the noise channels' rules of other ops
     for fn in ("forward", "delta", "backward"):
         for per in ("coordinate", "example"):
@@ -1278,6 +1320,9 @@ def test_lean_rule_model_equals_rules_py():
     sweeps = [queries[q][1] for q in lines if q.startswith("sweep ")]
     assert len(sweeps) == len({q.split(" ops=", 1)[1] for q in lines if q.startswith("sweep ")})
     assert any(" iters=1 " not in a and " conv=1 " in a for a in sweeps), "a stream needed more than one sweep"
+    stream_values = [part.split(">", 1)[1].split("~") for a in sweeps for part in a.split("streams=", 1)[1].split("|")
+                     if ">" in part]
+    assert any(grown != "_" for _, grown in stream_values), "a stream with a prop_grown value"
 
 
 def _rewired(kind: str, fn: str, wrong):
@@ -1670,7 +1715,8 @@ def test_each_propagated_channel_is_its_own_query():
     xs, dxs = [Mono()], [Mono.of(batch=1)]
     p = rules.ParamScales(Mono.of(width=-1), None, Mono.of(depth=1))
     (prop_query, prop), (grown_query, grown) = (
-        _call({"delta": rules.delta}, "delta", op, xs, dxs, None, p, Mono(), None, Assumptions(), c) for c in (PROP, GROWN))
+        _call({"delta": rules.delta}, "delta", op, xs, dxs, None, p, Mono(), None, Assumptions(), c)
+        for c in (PROP, GROWN))
     assert " channel=prop " in prop_query and " channel=prop_grown " in grown_query
     assert [c for c, _ in prop[2]] == [GROWN] and [c for c, _ in grown[2]] == [PROP]
     assert prop[0] == tuple(t for _, t in grown[2]) and grown[0] == tuple(t for _, t in prop[2])
