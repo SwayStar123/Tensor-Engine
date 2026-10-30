@@ -31,8 +31,10 @@ import torch
 from experiments.exact_arithmetic import stochastic_round
 from experiments.seeded_escape_shipped import LOG_ABS_NORMAL, mean, shuffled_reductions
 from tensor_engine import SGD, Graph, derive_for
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.parameterize import parameterize
-from tensor_engine.seeded import blocks, escape_steps, momentum_log_growth, stochastic_rounding_seed
+from tensor_engine.seeded import (blocks, escape_steps, momentum_log_growth, reduction_seed,
+                                  stochastic_rounding_seed)
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -142,8 +144,25 @@ def saddle(fn: str, width: int, seed: int, dtype=torch.float32, decay: float = 0
         loss.backward()
         return loss
 
-    for _ in range(5):
+    balanced = ACTIVATIONS[fn].scale == "homogeneous" and not decay
+    for _ in range(20):
         search.step(closure)
+        if balanced:
+            # (c w, v / c) is the same network: balance |w|^2 / lr_1 = |v|^2 / lr_2 (gradient flow conserves the
+            # gap), else L-BFGS drifts along the flat direction
+            with torch.no_grad():
+                c = ((v.norm() ** 2 / lrs["W_2"]) / ((basis @ alpha).norm() ** 2 / lrs["W_1"])) ** 0.25
+                alpha.mul_(c)
+                v.div_(c)
+            search = torch.optim.LBFGS([alpha, v], lr=1, max_iter=2000, tolerance_grad=1e-15, tolerance_change=0,
+                                       history_size=50, line_search_fn="strong_wolfe")
+        closure()
+        gradient = max(p.grad.norm() / p.norm() for p in (alpha, v)).item()
+        if gradient < 1e-6:     # the line search's float64 floor is ~1e-8
+            break
+    else:
+        raise ValueError(f"no symmetric fixed point found ({fn}, n = {width}, seed {seed}): relative gradient "
+                         f"{gradient:.1e}")
     w, v = basis @ alpha.detach(), v.detach()
 
     def split(a, b):           # loss at the copies' half difference (a in the inputs' span, b)
@@ -179,7 +198,8 @@ def mode_coordinate(s: Saddle) -> float:
 
 
 def step(s: Saddle, stochastic: int | None = None, g: torch.Generator | None = None) -> None:
-    """One SGD step of the shipped optimizer; ``stochastic``: then round the weights stochastically to that many bits."""
+    """One SGD step of the shipped optimizer; ``stochastic``: then round the weights stochastically to that many
+    bits."""
     (f,), _ = s.model(None, inputs={"x": s.xi})
     (0.5 * ((f - s.y) ** 2).sum(-1).mean()).backward()
     s.optimizer.step()
@@ -233,9 +253,10 @@ def mode_steps(s: Saddle, mu: float, coupling: float | None = None) -> float:
     return escape_steps(math.log(r1), mu * (1 + x - r2) / (r1 - r2), s.threshold)
 
 
-def predicted_steps(s: Saddle, u: float) -> float:
-    """Mean escape step of a stochastic-rounding seed entering at step 1 (as `seeded_escape_shipped.predicted_steps`)."""
-    return 1.5 + mode_steps(s, stochastic_rounding_seed(u) * s.mode_seed * math.exp(LOG_ABS_NORMAL))
+def predicted_steps(s: Saddle, u: float, coupling: float | None = None) -> float:
+    """Mean escape step of a stochastic-rounding seed entering at step 1 (as `seeded_escape_shipped.predicted_steps`);
+    ``coupling`` as in `mode_steps`."""
+    return 1.5 + mode_steps(s, stochastic_rounding_seed(u) * s.mode_seed * math.exp(LOG_ABS_NORMAL), coupling)
 
 
 def stochastic_escape(fn: str, width: int, seed: int, bits: int, horizon: int):
@@ -249,6 +270,18 @@ def shuffled_escape(fn: str, width: int, seed: int, horizon: int):
         return s, run(s, horizon)
 
 
+def _saddles(fn: str, width: int, seeds) -> list[int]:
+    """The seeds whose symmetric fixed point the search finds (`saddle` raises otherwise)."""
+    found = []
+    for seed in seeds:
+        try:
+            saddle(fn, width, seed, torch.float64)
+            found.append(seed)
+        except ValueError:
+            pass
+    return found
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--seeds", type=int, default=10)
@@ -256,27 +289,46 @@ def main():
     parser.add_argument("--horizon", type=int, default=300)
     args = parser.parse_args()
     torch.set_num_threads(1)
-    seeds = range(args.seeds)
     for fn in ("relu", "tanh", "gelu"):
-        _, d = derived(fn)
-        print(f"\n== {fn}: engine blocks (cross, curvature) {[str(m) for m in blocks(d, SGD, 'W_1', 'W_2')]}")
+        graph, d = derived(fn)
+        engine_seed = reduction_seed(graph, "W_1", "W_2")
+        print(f"\n== {fn}: engine blocks (cross, curvature) {[str(m) for m in blocks(d, SGD, 'W_1', 'W_2')]}, "
+              f"reduction seed u {engine_seed}")
+        anchor = None
         for width in args.widths:
+            seeds = _saddles(fn, width, range(args.seeds))
             runs = [stochastic_escape(fn, width, seed, 8, args.horizon) for seed in seeds]
             steps = [t for _, (t, _) in runs]
-            print(f"  n={width}: x {mean([s.coupling for s, _ in runs]):.4f} cross "
-                  f"{mean([s.cross for s, _ in runs]):.4f} min curvature eigenvalue "
-                  f"{mean([s.curvature[0] for s, _ in runs]):+.4f} |H_RR| {max(s.right_block for s, _ in runs):.1e}; "
-                  f"bf16 SR escape {steps} mean {mean([t for t in steps if t is not None]):.2f}, predicted "
-                  f"{mean([predicted_steps(s, 2.0 ** -8) for s, _ in runs]):.2f}")
+            print(f"  n={width} ({len(seeds)}/{args.seeds} seeds with a found saddle): x "
+                  f"{mean([s.coupling for s, _ in runs]):.4f} cross {mean([s.cross for s, _ in runs]):.4f} min "
+                  f"curvature eigenvalue {mean([s.curvature[0] for s, _ in runs]):+.4f} |H_RR| "
+                  f"{max(s.right_block for s, _ in runs):.1e}")
+            print(f"    bf16 SR escape {steps}: mean {mean([t for t in steps if t is not None]):.2f}, predicted "
+                  f"{mean([predicted_steps(s, 2.0 ** -8) for s, _ in runs]):.2f} (cross block alone "
+                  f"{mean([predicted_steps(s, 2.0 ** -8, s.cross) for s, _ in runs]):.2f})")
             null = [run(saddle(fn, width, seed), 100) for seed in seeds[:3]]
-            print(f"    null fixed-order fp32: {null}")
-            shuffled = [shuffled_escape(fn, width, seed, args.horizon) for seed in seeds[:3]]
-            print(f"    shuffled fp32: {[r for _, r in shuffled]}")
+            print(f"    null fixed-order fp32 (escape, identical): {null}")
+            shuffled = [shuffled_escape(fn, width, seed, args.horizon) for seed in seeds]
+            times = [t for _, (t, _) in shuffled]
+            lam = mean([s.log_growth() for s, _ in shuffled])
+            anchor = mean(times) if anchor is None else anchor
+            grown = engine_seed.value({"width": width / args.widths[0], "batch": 1.0})
+            print(f"    shuffled fp32 escape {times}: mean {mean(times):.2f}, engine seed shift from n="
+                  f"{args.widths[0]}: {anchor - math.log(grown) / lam:.2f}")
         s = saddle(fn, BASE, 0, torch.float64)
         mu = 1e-6 * s.threshold / THRESHOLD
         inject(s, mu)
         print(f"  injected float64: escape {run(s, args.horizon)[0]}, mode_steps {mode_steps(s, mu):.2f} (cross "
               f"block alone: {mode_steps(s, mu, s.cross):.2f})")
+    print("\nstable case: tanh, plain GD (beta 0), decoupled lr wd")
+    for decay in (0.0, 0.06, 0.12):
+        for seed in range(3):
+            s = saddle("tanh", BASE, seed, torch.float64, decay=decay, momentum=0.0)
+            line = (f"  lr wd {decay} seed {seed}: x {s.coupling:.4f} cross {s.cross:.4f} curvature "
+                    f"{[round(e, 4) for e in s.curvature]}; growth predicted {s.log_growth():+.5f}, cross alone "
+                    f"{s.log_growth(s.cross):+.5f}, measured {measured_growth(s, 1e-10, 60):+.5f}")
+            seeded = saddle("tanh", BASE, seed, decay=decay, momentum=0.0)
+            print(line + f"; bf16 SR escape {run(seeded, args.horizon, 8, torch.Generator().manual_seed(seed))}")
 
 
 if __name__ == "__main__":
