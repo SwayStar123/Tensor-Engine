@@ -1,6 +1,6 @@
 /- Which rules emit: `KE m` says the computation leaves the emitted terms unchanged. Every helper and the delta rule of
-   every op kind except `linear` and `grouped` (the kinds that call `emit`) keep them; so `deltaChannels` of any other op is
-   just its three channels' delta terms. -/
+   every op kind outside `emittingKinds` (the kinds that call `emit`, or route a map's parts between the propagated
+   channels) keep them; so `deltaChannels` of any other op is just its four channels' delta terms. -/
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.GenRules
@@ -85,7 +85,7 @@ theorem ke_foldlM {α β : Type} (f : β → α → RuleM β) (hf : ∀ b a, KE 
   | nil => intro b; exact ke_pure _
   | cons a l ih => intro b; rw [List.foldlM_cons]; exact ke_bind (hf b a) ih
 
-theorem ke_requireAll : ∀ ts, KE (requireAll ts) := by
+theorem ke_requireAll (b : Exp) : ∀ ts, KE (requireAll b ts) := by
   intro ts
   induction ts with
   | nil => exact ke_pure _
@@ -98,7 +98,7 @@ theorem ke_oneTerm (ts : List Exp) : KE (oneTerm ts) := by
 /-- Discharge a `KE` goal by structure. -/
 macro "ke_tac" : tactic => `(tactic| repeat' (first
   | exact ke_pure _ | exact ke_throw _ | exact ke_need _ _ | exact ke_requireLe _ _ | exact ke_present _ _
-  | exact ke_exponent _ _ | exact ke_lift _ | exact ke_requireAll _ | exact ke_oneTerm _
+  | exact ke_exponent _ _ | exact ke_lift _ | exact ke_requireAll _ _ | exact ke_oneTerm _
   | refine ke_bind ?_ (fun _ => ?_) | refine ke_ite _ ?_ ?_ | refine ke_map _ ?_ | refine ke_mapM _ (fun _ => ?_) _
   | refine ke_forIn _ _ _ (fun _ _ => ?_) | refine ke_foldlM _ (fun _ _ => ?_) _ _ | split
   | assumption | dsimp only))
@@ -171,12 +171,13 @@ theorem ke_residualFactor (op : OpInfo) (p : Option ParamScales) (k : Exp) : KE 
   unfold residualFactor; ke_tac
 
 mutual
-/-- The expression has no `emit` (its evaluation emits nothing, `ke_eval`). -/
+/-- The expression has no `emit` and no `acting` (its evaluation emits nothing, `ke_eval`). -/
 def Expr.emitFree : Expr → Bool
-  | .emit _ _ => false
+  | .emit _ _ | .acting _ _ _ _ | .actingClaim _ _ _ _ _ => false
   | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .seq a b | .letE _ a b | .regime a b _ =>
     a.emitFree && b.emitFree
-  | .scale _ _ e | .maxOf e | .term e _ _ | .need e _ | .require e | .sumGains e _ => e.emitFree
+  | .require e bound => e.emitFree && bound.emitFree
+  | .scale _ _ e | .maxOf e | .term e _ _ | .need e _ | .sumGains e _ => e.emitFree
   | .claim _ args _ => args.emitFree
   | .ite c a b => c.emitFree && a.emitFree && b.emitFree
   | .case _ cases => cases.emitFree
@@ -301,9 +302,10 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     simp only [eval]; ke_tac
     exact ke_eval _ body h.2
   | .ref name, _ => by simp only [eval]; exact ke_need _ _
-  | .require e, h => by
-    simp only [Expr.emitFree] at h
-    have := ke_eval env e h
+  | .require e bound, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env e h.1
+    have := ke_eval env bound h.2
     simp only [eval]; ke_tac
   | .fail what, _ => by simp only [eval]; ke_tac
   | .regime operand gain saturates, h => by
@@ -312,6 +314,8 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     have := ke_eval env gain h.2
     simp only [eval]; ke_tac
   | .emit channel e, h => by simp [Expr.emitFree] at h
+  | .acting _ _ _ _, h => by simp [Expr.emitFree] at h
+  | .actingClaim _ _ _ _ _, h => by simp [Expr.emitFree] at h
   | .seq effect next, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h
     have := ke_eval env effect h.1
@@ -386,29 +390,37 @@ theorem ke_holds (env : Env) : ∀ c : Cond, c.emitFree = true → KE (holds env
     simp only [holds]; ke_tac
 end
 
-/-- Every generated delta rule but `linear`'s (which `grouped` shares) is free of `emit` (computed by the kernel over
-    the dispatch table). -/
-theorem delta_emitFree (kind : String) (hl : kind ≠ "linear") (hg : kind ≠ "grouped") (rs : RuleSet)
-    (hrs : Gen.deltaRules kind = some rs) : rs.delta.emitFree = true :=
-  (by decide +kernel : ∀ p ∈ Gen.deltaTable, p.1 ≠ "linear" → p.1 ≠ "grouped" → p.2.delta.emitFree = true) _
-    (lookup_mem hrs) hl hg
+/-- The kinds whose delta rule may emit: `linear` (and `grouped`, which runs its rules) calls `emit`; these and `gain`,
+    `lerp`, `shortconv`, `depth_read` and `hyper_residual` route a map's init and grown parts between the propagated
+    channels (`actingRoutes`). -/
+def emittingKinds : List String := ["linear", "grouped", "gain", "lerp", "shortconv", "depth_read", "hyper_residual"]
 
-/-- The generated delta rules of the kinds that are neither `linear` nor `grouped` emit nothing. -/
-theorem ke_runDelta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "grouped") (rs : RuleSet)
+/-- Every generated delta rule of a kind outside `emittingKinds` is free of `emit` and `acting` (computed by the kernel
+    over the dispatch table). -/
+theorem delta_emitFree (kind : String) (hk : kind ∉ emittingKinds) (rs : RuleSet)
+    (hrs : Gen.deltaRules kind = some rs) : rs.delta.emitFree = true :=
+  (by decide +kernel : ∀ p ∈ Gen.deltaTable, p.1 ∉ emittingKinds → p.2.delta.emitFree = true) _ (lookup_mem hrs) hk
+
+/-- The generated delta rules of the kinds outside `emittingKinds` emit nothing. -/
+theorem ke_runDelta (op : OpInfo) (hk : op.kind ∉ emittingKinds) (rs : RuleSet)
     (hrs : Gen.deltaRules op.kind = some rs) (xs : List Exp) (ds : List (Option Exp)) (p : Option ParamScales)
     (ctx : Ctx) : KE (rs.runDelta op xs ds p ctx) :=
-  ke_eval _ _ (delta_emitFree op.kind hl hg rs hrs)
+  ke_eval _ _ (delta_emitFree op.kind hk rs hrs)
 
 theorem ke_hyperMixed (op : OpInfo) (dMixing : Option Exp) (deviations means : List Exp) (sources : Exp) :
     KE (hyperMixed op dMixing deviations means sources) := by
   unfold hyperMixed
   ke_tac
 
-/-- The delta rule of every op kind but `linear` and `grouped` emits nothing. -/
-theorem ke_delta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "grouped")
-    (xs : List Exp) (ds : List (Option Exp))
+/-- The delta rule of every op kind outside `emittingKinds` emits nothing. -/
+theorem ke_delta (op : OpInfo) (hk : op.kind ∉ emittingKinds) (xs : List Exp) (ds : List (Option Exp))
     (p : Option ParamScales) (ctx : Ctx) : KE (delta op xs ds p ctx) := by
+  have hsc : (op.kind == "shortconv") = false := by simp only [emittingKinds] at hk; simpa using fun h => hk (by simp [h])
+  have hdr : (op.kind == "depth_read") = false := by simp only [emittingKinds] at hk; simpa using fun h => hk (by simp [h])
+  have hhr : (op.kind == "hyper_residual") = false := by
+    simp only [emittingKinds] at hk; simpa using fun h => hk (by simp [h])
   unfold delta
+  simp only [hsc, hdr, hhr, Bool.false_eq_true, ite_false, if_false]
   have h1 := ke_effectiveCount
   have h2 := ke_sumGains
   have h3 := ke_alignedGain
@@ -420,14 +432,13 @@ theorem ke_delta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "gr
   have h9 := ke_nth (α := Option Exp)
   have h10 := ke_ctxFactor
   have h11 := ke_bounded
-  have h12 := ke_depthReadLogitChanges
   have h13 := ke_hyperMixed
   have h14 := ke_propagationGain
   ke_tac
   all_goals first
     | exact h1 _ _ _ | exact h2 _ _ _ | exact h3 _ _ | exact h4 _ _ | exact h5 _ _ | exact h6 _ _ _ _ _
-    | exact h7 _ _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h10 _ | exact h11 _ | exact h12 _ _ _ _
+    | exact h7 _ _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h10 _ | exact h11 _
     | exact h13 _ _ _ _ _ | exact h14 _ _ _
-    | exact ke_runDelta op hl hg _ ‹_› _ _ _ _
+    | exact ke_runDelta op hk _ ‹_› _ _ _ _
 
 end TensorEngine.Rules

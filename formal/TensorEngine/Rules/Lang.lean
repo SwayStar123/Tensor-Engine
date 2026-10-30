@@ -3,11 +3,11 @@
    A primitive's rules are written once, as data, in `tensor_engine/primitives` (`Primitive.rule_set`); the generator
    (`python -m tensor_engine.rulelang --write`) emits them into `Rules/Gen.lean` as `RuleSet` values, and `eval` below
    runs them. A value is the list of terms whose max is the scale: `sum` adds every pair of terms (first operand
-   outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`) go through
-   `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not: a factor that
-   is one of its unknowns, `factorUnknown`, is never true here). `saturate` reads its operand at xs[0] = `ctx.exact`
-   (every Mono caller passes the exact input scale); `Regime.divisor` is Python-only (it marks a regime read as a
-   division, not an exponent).
+   outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`, `acting`'s
+   routing) go through `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not:
+   a factor that is one of its unknowns, `factorUnknown`, is never true here). `saturate` reads its operand at xs[0] =
+   `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` is Python-only (it marks a regime
+   read as a division, not an exponent).
    The vocabulary (`Var`, `Attr`, `StrVar`, `Flag`) reads `OpInfo`, `ParamScales`, `Ctx` and `Assumptions` as the
    Python resolvers (`rulelang.VARS`, ...) read the op; `tests/test_rulelang.py` checks the two lists agree.
    Lean core only (linked into the `rulecheck` executable). -/
@@ -44,7 +44,7 @@ inductive Str
 
 mutual
 /-- `rulelang.Expr`; n-ary Python nodes are emitted as left-nested binary ones (`Sum(a, b, c)` is
-    `sum (sum a b) c`, `Cat()` is `none`). -/
+    `sum (sum a b) c`, `Cat()` is `none`), except an `Acting`'s `Cat`, whose part indices it names (`Parts`). -/
 inductive Expr
   | input (i : Nat)
   | change (i : Nat)
@@ -71,10 +71,14 @@ inductive Expr
   | need (e : Expr) (what : String)
   | letE (name : String) (value body : Expr)
   | ref (name : String)
-  | require (e : Expr)
+  | require (e bound : Expr)                      -- `require_le(t, bound)` for every term t of e (bound: one term)
   | fail (what : String)
   | regime (operand gain : Expr) (saturates : Bool)
   | emit (channel : String) (e : Expr)
+  -- `rulelang.Acting` over a `Cat`'s parts or a present claim's terms: the components listed in `init` / `grown` are
+  -- a parameter map's init / grown parts acting on an input change, routed by `actingRoutes`
+  | acting (parts : Parts) (init grown : List Nat) (decorrelates : Bool)
+  | actingClaim (c : Claim) (args : Args) (init grown : List Nat) (decorrelates : Bool)
   | seq (effect next : Expr)
   | updateGains (fanIn fanOut : Expr) (how : Str) (positions rank : Expr)
   | sumGains (size : Expr) (how : Str)
@@ -84,6 +88,11 @@ inductive Expr
 inductive Args
   | nil
   | cons (name : String) (e : Expr) (rest : Args)
+
+/-- The parts of an `acting` `Cat`, in order (their indices are the components `init` and `grown` name). -/
+inductive Parts
+  | nil
+  | cons (e : Expr) (rest : Parts)
 
 /-- A `case`'s alternatives: the strings each one lists and its expression. -/
 inductive Cases
@@ -216,13 +225,23 @@ def claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
     let ts ← if present then c.present (env.map fun (n, v) => (n, some v)) else c.exponent env
     return acc ++ ts
 
-def requireAll : List Exp → RuleM Unit
+def requireAll (bound : Exp) : List Exp → RuleM Unit
   | [] => pure ()
-  | t :: ts => do requireLe t Exp.one; requireAll ts
+  | t :: ts => do requireLe t bound; requireAll bound ts
 
-def emitAll (channel : String) : List Exp → RuleM Unit
-  | [] => pure ()
-  | t :: ts => do emit channel t; emitAll channel ts
+/-- Each of `terms`' index (from `i`) and its value if its inputs are all present (`rules._present_terms`). -/
+def presentEach (c : Claim) (inputs : List (String × Option Exp)) : Nat → List (List (String × Rat)) →
+    RuleM (List (Nat × List Exp))
+  | _, [] => pure []
+  | i, t :: ts => do
+    let v ← ({ c with terms := [t] } : Claim).present inputs
+    return (i, v) :: (← presentEach c inputs (i + 1) ts)
+
+/-- `semantics._components` of a present claim: for every combination of its arguments' terms (first argument
+    outermost), each claim term's index and its value if its inputs are all present. -/
+def claimComponents (c : Claim) (args : List (String × List Exp)) : RuleM (List (Nat × List Exp)) :=
+  (combinations args).foldlM (init := []) fun acc env => do
+    return acc ++ (← presentEach c (env.map fun (n, v) => (n, some v)) 0 c.terms)
 
 /-- The environment `ctx.saturate` reads its operand in: the first input at its exact scale (`ctx.exact`, as the
     solver's context substitutes the exact scale of a negatively read input), where the context gives one. -/
@@ -290,7 +309,10 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     let v ← eval env value
     eval { env with bound := (name, v) :: env.bound } body
   | .ref name => need ((env.bound.find? (·.1 == name)).map (·.2)) s!"bound {name}"
-  | .require e => do requireAll (← eval env e); return []
+  | .require e bound => do
+    let ts ← eval env e
+    if !ts.isEmpty then requireAll (← oneTerm (← eval env bound)) ts
+    return []
   | .fail what => throw what
   | .regime operand gain saturates => do
     let x ← oneTerm (← eval env operand)
@@ -298,6 +320,9 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     if saturates then requireLe (x.add g) Exp.one
     return []
   | .emit channel e => do emitAll channel (← eval env e); return []
+  | .acting parts init grown decorrelates => do actOn env.ctx.channel init grown decorrelates (← evalParts env 0 parts)
+  | .actingClaim c args init grown decorrelates => do
+    actOn env.ctx.channel init grown decorrelates (← claimComponents c (← evalArgs env args))
   | .seq effect next => do
     let _ ← eval env effect
     eval env next
@@ -320,6 +345,13 @@ def evalArgs (env : Env) : Args → RuleM (List (String × List Exp))
   | .cons name e rest => do
     let ts ← eval env e
     return (name, ts) :: (← evalArgs env rest)
+
+/-- Each part's index (from `i`) and terms, all evaluated before any is routed (`semantics._components`). -/
+def evalParts (env : Env) (i : Nat) : Parts → RuleM (List (Nat × List Exp))
+  | .nil => pure []
+  | .cons e rest => do
+    let ts ← eval env e
+    return (i, ts) :: (← evalParts env (i + 1) rest)
 
 /-- The first alternative listing `v` (`rulelang.Case`). -/
 def evalCase (env : Env) (v : String) : Cases → RuleM (List Exp)

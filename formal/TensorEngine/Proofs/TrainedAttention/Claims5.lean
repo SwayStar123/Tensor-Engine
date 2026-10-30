@@ -31,7 +31,7 @@ noncomputable def qPre (A : Finset String) (r : String → ℝ) (p : Par) (V H D
   | _ => q5 A r p V H D
 
 theorem chq_le_of (q : ChangeQ) (h0 : Upper A r q.2.1 one) (h1 : Upper A r q.2.2.1 one)
-    (h2 : ∀ N : ℝ, 1 ≤ N → q.2.2.2 N = 0) :
+    (h2 : ∀ N : ℝ, 1 ≤ N → q.2.2.2.1 N = 0) (h3 : ∀ N : ℝ, 1 ≤ N → q.2.2.2.2 N = 0) :
     ∃ C : ℝ, 0 ≤ C ∧ ∀ N : ℝ, 1 ≤ N → ∀ c, chq q c N ≤ C := by
   obtain ⟨C0, hC0, a0⟩ := bound_of_upper_one h0
   obtain ⟨C1, hC1, a1⟩ := bound_of_upper_one h1
@@ -39,8 +39,10 @@ theorem chq_le_of (q : ChangeQ) (h0 : Upper A r q.2.1 one) (h1 : Upper A r q.2.2
   fin_cases c
   · exact (a0 N hN).trans (by linarith)
   · exact (a1 N hN).trans (by linarith)
-  · show q.2.2.2 N ≤ _
+  · show q.2.2.2.1 N ≤ _
     rw [h2 N hN]; linarith
+  · show q.2.2.2.2 N ≤ _
+    rw [h3 N hN]; linarith
 
 /-- **Uniform constants for the prefix**: the forward quantities of embed, W_q, W_k, W_v and the changes of W_q, W_k,
     W_v in every channel are bounded by one constant for all N ≥ 1 (the prefix's own evaluation, `attn_prefix_bounds`). -/
@@ -62,9 +64,9 @@ theorem prefix_uppers (hr : ∀ a, 0 ≤ r a) (S : Scales A r p V H D T ed hk) :
   obtain ⟨C3, hC3, a3⟩ := bound_of_upper_one u3
   obtain ⟨C4, hC4, a4⟩ := bound_of_upper_one u4
   obtain ⟨C5, hC5, a5⟩ := bound_of_upper_one u5
-  obtain ⟨D3, hD3, d3⟩ := chq_le_of (q3 A r p V H D) h3.2.1 h3.2.2.1 h3.2.2.2
-  obtain ⟨D4, hD4, d4⟩ := chq_le_of (q4 A r p V H D) h4.2.1 h4.2.2.1 h4.2.2.2
-  obtain ⟨D5, hD5, d5⟩ := chq_le_of (q5 A r p V H D) h5.2.1 h5.2.2.1 h5.2.2.2
+  obtain ⟨D3, hD3, d3⟩ := chq_le_of (q3 A r p V H D) h3.2.1 h3.2.2.1 h3.2.2.2.1 h3.2.2.2.2
+  obtain ⟨D4, hD4, d4⟩ := chq_le_of (q4 A r p V H D) h4.2.1 h4.2.2.1 h4.2.2.2.1 h4.2.2.2.2
+  obtain ⟨D5, hD5, d5⟩ := chq_le_of (q5 A r p V H D) h5.2.1 h5.2.2.1 h5.2.2.2.1 h5.2.2.2.2
   refine ⟨C1 + C3 + C4 + C5 + D3 + D4 + D5, by positivity, fun N hN => ⟨?_, ?_, ?_, ?_, fun c => ⟨?_, ?_, ?_⟩⟩⟩
   · linarith [a1 N hN]
   · linarith [a3 N hN]
@@ -82,16 +84,16 @@ theorem linear_claims_gen (k s a g : ℝ → ℝ) (nn : ℝ → ℕ) (ρ P : ℝ
     (ha : Upper A r (fun N => a N ^ 2) μ) (hg : Upper A r (fun N => g N ^ 2) μ) (Cρ : ℝ)
     (hρ : ∀ N : ℝ, 1 ≤ N → 1 ≤ ρ N ∧ ρ N ≤ Cρ) (hP : Upper A r P pg) (hP0 : Nonneg P)
     (hGq : UpperSum A r (fun N => (nn N : ℝ) ^ 2) gs)
-    (hin : Nonneg qx.1 ∧ Nonneg qx.2.1 ∧ Nonneg qx.2.2.1 ∧ Nonneg qx.2.2.2)
-    (hy : Nonneg qy.2.1 ∧ Nonneg qy.2.2.1 ∧ Nonneg qy.2.2.2)
+    (hin : Nonneg qx.1 ∧ ∀ c, Nonneg (chq qx c)) (hy : ∀ c, Nonneg (chq qy c))
     (hF : ∀ N : ℝ, 1 ≤ N → qy.1 N = k N ^ 2 * ρ N * s N ^ 2 * (N ^ val A r fi * qx.1 N))
     (h0 : ∀ N : ℝ, 1 ≤ N → qy.2.1 N ≤ 3 * ((nn N : ℝ) ^ 2 * (k N ^ 2 * ρ N * a N ^ 2 * qx.1 N)
       + (nn N : ℝ) ^ 2 * (k N ^ 2 * ρ N * (a N ^ 2 + g N ^ 2) * qx.2.1 N)))
     (h1 : ∀ N : ℝ, 1 ≤ N → qy.2.2.1 N ≤ 3 * (k N ^ 2 * ρ N * s N ^ 2 * P N * qx.2.2.1 N
       + (nn N : ℝ) ^ 2 * (k N ^ 2 * ρ N * (a N ^ 2 + g N ^ 2) * qx.2.2.1 N)
       + k N ^ 2 * ρ N * s N ^ 2 * P N * qx.2.1 N))
-    (h2 : ∀ N : ℝ, 1 ≤ N → qy.2.2.2 N ≤ 3 * (k N ^ 2 * ρ N * s N ^ 2 * P N * qx.2.2.2 N
-      + (nn N : ℝ) ^ 2 * (k N ^ 2 * ρ N * (a N ^ 2 + g N ^ 2) * qx.2.2.2 N))) :
+    (h2 : ∀ N : ℝ, 1 ≤ N → qy.2.2.2.1 N ≤ 3 * (k N ^ 2 * ρ N * s N ^ 2 * P N * (qx.2.2.2.1 N + qx.2.2.2.2 N)))
+    (h3 : ∀ N : ℝ, 1 ≤ N → qy.2.2.2.2 N ≤ 3 * ((nn N : ℝ) ^ 2 * (k N ^ 2 * ρ N * (a N ^ 2 + g N ^ 2)
+      * (qx.2.2.2.1 N + qx.2.2.2.2 N)))) :
     LinearInitClaims A r qx qy σ μ μ kx fi pg gs := by
   have hkk : Upper A r (fun N => k N ^ 2 * ρ N) kx := by
     have := upper_fmul (q := fun N => k N ^ 2) (ρ := ρ) (c := Cρ) (fun N hN => ⟨by linarith [(hρ N hN).1],
@@ -101,7 +103,7 @@ theorem linear_claims_gen (k s a g : ℝ → ℝ) (nn : ℝ → ℕ) (ρ P : ℝ
   have nqG : Nonneg (fun N => a N ^ 2 + g N ^ 2) := fun N _ => by positivity
   exact ⟨fun N => s N ^ 2, fun N => k N ^ 2 * ρ N, fun N => N ^ val A r fi, fun N => a N ^ 2,
     fun N => a N ^ 2 + g N ^ 2, P, fun N => (nn N : ℝ) ^ 2, 3, hs, hkk, fun N _ => rfl, ha, upper_add ha hg, hP, hGq,
-    ⟨nonneg_sq s, nkk, nonneg_sq a, nqG, hP0, fun N _ => sq_nonneg _⟩, hin, hy, hF, h0, h1, h2⟩
+    ⟨nonneg_sq s, nkk, nonneg_sq a, nqG, hP0, fun N _ => sq_nonneg _⟩, hin, hy, hF, h0, h1, h2, h3⟩
 
 /-! ### facts about the quantities -/
 
@@ -123,15 +125,15 @@ theorem q9_nonnegQ (S : Scales A r p V H D T ed hk) (hβ : 0 ≤ β) (hKS : 0 < 
     (q7_nonnegQ M0 M1 _ (q6_nonnegQ β KS hβ hKS _ _ (prefix_nonneg S).1 (prefix_nonneg S).2.1))
     (Zf V H D T net E) Zf_nonneg
 
-theorem chq_q10 (β KS M0 M1 : ℝ) (c : Fin 3) (N : ℝ) :
+theorem chq_q10 (β KS M0 M1 : ℝ) (c : Fin 4) (N : ℝ) :
     chq (q10 A r p V H D T net E β KS M0 M1) c N = tE E (fun N ω => meanSquare (H N * D N) ((net N ω).dO c)) N := by
   fin_cases c <;> rfl
 
-theorem chq_q11 (β KS M0 M1 : ℝ) (c : Fin 3) (N : ℝ) :
+theorem chq_q11 (β KS M0 M1 : ℝ) (c : Fin 4) (N : ℝ) :
     chq (q11 A r p V H D T net E β KS M0 M1) c N = tE E (fun N ω => meanSquare (H N * D N) ((net N ω).dres c)) N := by
   fin_cases c <;> rfl
 
-theorem chq_q12 (c : Fin 3) (N : ℝ) :
+theorem chq_q12 (c : Fin 4) (N : ℝ) :
     chq (q12 p V H D T net E) c N = tE E (fun N ω => meanSquare (H N * D N) ((net N ω).dy c)) N := by
   fin_cases c <;> rfl
 

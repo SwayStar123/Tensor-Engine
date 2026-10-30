@@ -153,7 +153,7 @@ theorem abs_adamDir_le_one_of_eq {b ε : ℝ} (hb0 : 0 < b) (hb1 : b < 1) (hε :
 /-- **The actions for any bound `cB` on Adam's steps 1 ≤ s ≤ t** (`actions_of_adam` with the constant a parameter:
     `adamBound`, the sharper `adamCS` per step, 1 for β₁ = β₂, or any other bound). -/
 theorem actions_of_adam_const {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
     (hm : ∀ N, 0 < m N) (hn : ∀ N, 0 < nn N)
     (hX2 : ∀ N j, MemLp (fun ω => X N ω j) 2) (hD2 : ∀ c N j, MemLp (fun ω => DX c N ω j) 2)
     (hW2 : ∀ N i j, MemLp (L.W0 N i j) 2)
@@ -189,7 +189,7 @@ theorem actions_of_adam_const {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : �
 /-- **Adam's actions with the Cauchy-Schwarz constant**: cB = Σ_{1 ≤ s ≤ t} S_s (`adamCS`), for 0 ≤ β₁ < 1, 0 < β₂ < 1,
     ε ≥ 0 (no relation between β₁ and β₂). -/
 theorem actions_of_adam_cs {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
     (hm : ∀ N, 0 < m N) (hn : ∀ N, 0 < nn N)
     (hX2 : ∀ N j, MemLp (fun ω => X N ω j) 2) (hD2 : ∀ c N j, MemLp (fun ω => DX c N ω j) 2)
     (hW2 : ∀ N i j, MemLp (L.W0 N i j) 2)

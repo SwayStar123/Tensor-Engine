@@ -166,13 +166,9 @@ def test_unitrms_transform_gate_rejects_zero_symbolic_entries(monkeypatch):
 def _modelled_claims() -> set[str]:
     """The claims the modelled kinds' rules and the shared helpers read."""
     from tensor_engine import activations, primitives, rules
-    from tensor_engine.rulelang.lean import lean_view
     used = set(rules.HELPER_CLAIMS)
     for kind in MODELLED_KINDS:
-        p = primitives.PRIMITIVES[kind]
-        # a rule set's claims on branches the model's channels never take are Python's only (`lean_view`)
-        python_only = set() if p.rule_set is None else set(p.rule_set.claims()) - set(p.rule_set.claims(view=lean_view))
-        used |= set(p.claims) - python_only
+        used |= set(primitives.PRIMITIVES[kind].claims)
     # act reads its activations' claims by name: leave out those only the activations the model does not cover read
     new_activations = NOT_YET_MODELLED_ACTIVATIONS
 

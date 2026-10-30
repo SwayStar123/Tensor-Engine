@@ -60,7 +60,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
       if let some g := p.grown then
         grown := grown ++ [← nth (← SHORTCONV_WINDOW.exponent
           [("sigma", g), ("taps", taps), ("x", d)]) aligned "grown taps"]
-    return update ++ init ++ grown
+    return update ++ (← parameterDxTerms ctx.channel init grown true)
   if kind == "route" then
     let (weight, normalizer) ← routeWeights op x
     let dscore := dx
@@ -128,22 +128,24 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let mut grown := []
     for gain in overDepth do
       grown := grown ++ mixed.map (·.add gain)
-    return writes ++ through ++ grown
+    -- the transport is by the mixing's init part, a fixed matrix: it keeps the incoming channel
+    return writes ++ (← parameterDxTerms ctx.channel through grown false)
   throw s!"NotImplementedError {kind}"
 
-/-- `solve._delta_terms`: the delta terms of op's output in every channel, in the order solve runs them (shared,
-    local, prop); the parameter is live only in "shared" (`frozen`: no step), and each channel's own terms are
-    followed by the terms the other channels' calls emitted to it (a random W rotates a shared change into a local
-    one). -/
-def deltaChannels (op : OpInfo) (xs : List Exp) (dS dL dP : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
-    RuleM (List Exp × List Exp × List Exp) := do
+/-- `solve._delta_terms`: the delta terms of op's output in every change channel, in the order solve runs them
+    (shared, local, prop, prop_grown); the parameter is live only in "shared" (`frozen`: no step), and each channel's
+    own terms are followed by the terms the other channels' calls emitted to it (a random W rotates a shared change
+    into a local one; a map acting on a propagated change routes its init and grown parts, `actingRoutes`). -/
+def deltaChannels (op : OpInfo) (xs : List Exp) (dS dL dP dG : List (Option Exp)) (p : Option ParamScales)
+    (ctx : Ctx) : RuleM (List Exp × List Exp × List Exp × List Exp) := do
   let before := (← get).emits.length
   let frozen := p.map fun q => ({ q with mu := none } : ParamScales)
   let tS ← delta op xs dS p { ctx with channel := "shared" }
   let tL ← delta op xs dL frozen { ctx with channel := "local" }
   let tP ← delta op xs dP frozen { ctx with channel := "prop" }
+  let tG ← delta op xs dG frozen { ctx with channel := "prop_grown" }
   let emitted := (← get).emits.drop before
   let into (c : String) : List Exp := (emitted.filter (·.1 == c)).map (·.2)
-  return (tS ++ into "shared", tL ++ into "local", tP ++ into "prop")
+  return (tS ++ into "shared", tL ++ into "local", tP ++ into "prop", tG ++ into "prop_grown")
 
 end TensorEngine.Rules

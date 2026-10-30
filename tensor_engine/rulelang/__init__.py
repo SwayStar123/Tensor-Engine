@@ -179,9 +179,8 @@ class Fail(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Require(Expr):
-    """``ctx.require_le(term, bound, why)`` for every term of e (no terms of its own); ``why`` may name {kind}, {name}.
-    Lean, which reads exact exponents, requires each term of e - bound to be O(1) (no rule it reads has a bound yet:
-    residual's grown-map row is on a channel it does not have)."""
+    """``ctx.require_le(term, bound, why)`` for every term of e (no terms of its own; the bound is read only if e has
+    terms); ``why`` may name {kind}, {name}."""
     e: Expr
     why: str
     bound: Expr = Unit()        # one term
@@ -210,9 +209,8 @@ class Emit(Expr):
 @dataclass(frozen=True, eq=False)
 class Acting(Expr):
     """``e`` (a `Cat`, or a present `Claim`) whose components ``init`` and ``grown`` (part or claim-term indices) are a
-    parameter map's init and grown parts acting on an input change, the others its own terms. Python sends the two
-    parts to their channels (`rules.acting_routes`); Lean reads ``e``: its one propagated channel takes them together
-    (decision B, docs/formalization.md "Depth coherence gap")."""
+    parameter map's init and grown parts acting on an input change, the others its own terms: the two parts are sent
+    to their channels (`rules.acting_routes`)."""
     e: Expr
     init: tuple[int, ...]
     grown: tuple[int, ...]
@@ -381,9 +379,9 @@ class RuleSet:
         return [("forward", (self.forward,)), ("delta", (self.delta,)), ("backward", backward),
                 ("param_activation", () if self.param_activation is None else (self.param_activation,))]
 
-    def claims(self, direction: str | None = None, view=lambda n: n) -> tuple[str, ...]:
-        """The names of the claims its rules (or the one rule ``direction``) read (through ``view``, `walk`)."""
-        nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r, view)]
+    def claims(self, direction: str | None = None) -> tuple[str, ...]:
+        """The names of the claims its rules (or the one rule ``direction``) read."""
+        nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r)]
         return tuple(sorted({n.name for n in nodes if isinstance(n, Claim)}
                             | {n.claim for n in nodes if isinstance(n, Scale)}))
 
@@ -393,14 +391,12 @@ def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:
     return RuleSet(name, forward=X, delta=DX, backward=(G,), forward_homogeneity=forward_homogeneity)
 
 
-def walk(node, view=lambda n: n):
-    """The node and everything under it (expressions, conditions, strings), in pre-order; ``view``: the node read in
-    place of each node."""
-    node = view(node)
+def walk(node):
+    """The node and everything under it (expressions, conditions, strings), in pre-order."""
     yield node
     for value in vars(node).values():
         for child in (value if isinstance(value, tuple) else (value,)):
             if isinstance(child, tuple):        # a claim's (name, argument) or a case's (values, expression)
                 child = child[1]
             if isinstance(child, (Expr, Cond, Str)):
-                yield from walk(child, view)
+                yield from walk(child)

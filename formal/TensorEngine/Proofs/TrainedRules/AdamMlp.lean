@@ -30,7 +30,7 @@ variable {m nn : ℝ → ℕ}
 
 /-- `TClaims` without its `actions` field, with the changes' entries in L² (so their mean squares are integrable). -/
 structure TBase (L : LinLayer Ω m nn) (A : Finset String) (r : String → ℝ)
-    (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) (σ k fi fo : Exp) : Prop where
+    (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) (σ k fi fo : Exp) : Prop where
   hm : ∀ N, 0 < m N
   hnn : ∀ N, 0 < nn N
   hn : ThetaSize A r nn fi
@@ -45,7 +45,7 @@ structure TBase (L : LinLayer Ω m nn) (A : Finset String) (r : String → ℝ)
   hk2 : Upper A r (fun N => L.kf N ^ 2) k
 
 theorem TBase.toClaims {L : LinLayer Ω m nn} {X : ∀ N, Ω N → Fin (nn N) → ℝ}
-    {DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ} {σ k fi fo μ gr : Exp} {gs : List Exp} {E : ∀ N, Set (Ω N)}
+    {DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ} {σ k fi fo μ gr : Exp} {gs : List Exp} {E : ∀ N, Set (Ω N)}
     (hb : TBase L A r X DX σ k fi fo) (ha : ActionsHyp L A r X DX μ gr gs) :
     TClaims L A r E X DX σ μ gr k fi fo gs :=
   ⟨hb.hm, hb.hnn, hb.hn, hb.hmN, hb.hW2, hb.hX2, hb.horth, hb.hsd, hb.hind, hb.hs, hb.hk2,

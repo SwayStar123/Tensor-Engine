@@ -60,7 +60,7 @@ theorem stream_half_sym (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : �
     simp only [U1]; unfold blkU1; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
   have nG : ∀ N, 0 ≤ GG N := fun N => by
     simp only [GG]; unfold blkG; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
-  set GP : ℝ → ℝ := fun N => 2 * (gB N + (Lb N : ℝ) * tB N) * (3 * (gA N + tA N) * (4 / M.eps)) with hGPdef
+  set GP : ℝ → ℝ := fun N => 2 * (gB N + (Lb N : ℝ) * tB N) * (2 * (3 * (gA N + tA N) * (4 / M.eps))) with hGPdef
   have nGP : ∀ N, 0 ≤ GP N := fun N => by
     simp only [GP]
     obtain ⟨_, _, _⟩ := G.nA N
@@ -98,10 +98,10 @@ theorem stream_half_sym (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : �
       calc _ ≤ _ := h
         _ ≤ A0 N * (1 + 4 * M.kres N ^ 2 * (L : ℝ) * GG N) ^ L :=
             mul_le_mul hA hpow (pow_nonneg (by linarith) _) (nA0 N)
-    have p2 : ∀ ω ∈ E N, ∀ j ≤ L, ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i) ≤ L * (L * (GG N * Bpt)) := by
+    have p2 : ∀ ω ∈ E N, ∀ j ≤ L, ms (n N) (fun i => ∑ l ∈ range j, propSum (M.db N ω l) i) ≤ L * (L * (GG N * Bpt)) := by
       intro ω hω j hj
-      have h1 := ms_sum_range_le (n N) j (fun l => M.db N ω l 2)
-      have h2 : ∑ l ∈ range j, ms (n N) (M.db N ω l 2) ≤ L * (GG N * Bpt) := by
+      have h1 := ms_sum_range_le (n N) j (fun l => propSum (M.db N ω l))
+      have h2 : ∑ l ∈ range j, ms (n N) (propSum (M.db N ω l)) ≤ L * (GG N * Bpt) := by
         calc _ ≤ ∑ _l ∈ range j, GG N * Bpt := Finset.sum_le_sum fun l hl => by
               have hl' : l < L := by have := Finset.mem_range.1 hl; omega
               exact (M.db_bounds heps (hg ω hω l hl')).2.2.trans
@@ -109,12 +109,12 @@ theorem stream_half_sym (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : �
           _ = j * (GG N * Bpt) := by simp
           _ ≤ L * (GG N * Bpt) := mul_le_mul_of_nonneg_right (by exact_mod_cast hj) (mul_nonneg (nG N) nBpt)
       have hj' : (j : ℝ) ≤ L := by exact_mod_cast hj
-      have h20 : 0 ≤ ∑ l ∈ range j, ms (n N) (M.db N ω l 2) := Finset.sum_nonneg fun _ _ => ms_nonneg _ _
-      calc _ ≤ (j : ℝ) * ∑ l ∈ range j, ms (n N) (M.db N ω l 2) := h1
-        _ ≤ (L : ℝ) * ∑ l ∈ range j, ms (n N) (M.db N ω l 2) := mul_le_mul_of_nonneg_right hj' h20
+      have h20 : 0 ≤ ∑ l ∈ range j, ms (n N) (propSum (M.db N ω l)) := Finset.sum_nonneg fun _ _ => ms_nonneg _ _
+      calc _ ≤ (j : ℝ) * ∑ l ∈ range j, ms (n N) (propSum (M.db N ω l)) := h1
+        _ ≤ (L : ℝ) * ∑ l ∈ range j, ms (n N) (propSum (M.db N ω l)) := mul_le_mul_of_nonneg_right hj' h20
         _ ≤ _ := mul_le_mul_of_nonneg_left h2 hLpos.le
     have p3 : ∀ ω ∈ E N, ∀ j ≤ L, ms (n N) (M.ss N ω j)
-        ≤ A0 N + 4 * kk N * ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i) := by
+        ≤ A0 N + 4 * kk N * ms (n N) (fun i => ∑ l ∈ range j, propSum (M.db N ω l) i) := by
       intro ω hω j hj
       have hjL : (j : ℝ) ≤ L := by exact_mod_cast hj
       have hj0 : (0 : ℝ) ≤ j := Nat.cast_nonneg _
@@ -149,11 +149,11 @@ theorem stream_half_sym (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : �
     have iss : ∀ j ≤ L, Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω j)) := fun j hj =>
       integrable_ind (Hs.hEm N) (aesm_ms (M.aesm_ss Hs.meas heps N j)) Bpt nBpt fun ω hω => by
         rw [abs_of_nonneg (ms_nonneg _ _)]; exact p1 ω hω j hj
-    have isum : ∀ j ≤ L, Integrable ((E N).indicator fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) :=
+    have isum : ∀ j ≤ L, Integrable ((E N).indicator fun ω => ms (n N) (fun i => ∑ l ∈ range j, propSum (M.db N ω l) i)) :=
       fun j hj => by
-        have hm : AEStronglyMeasurable (fun ω => fun i => ∑ l ∈ range j, M.db N ω l 2 i) volume := by
-          have := Finset.aestronglyMeasurable_sum (range j) (f := fun l ω => M.db N ω l 2)
-            (fun l _ => (continuous_apply (2 : Fin 3)).comp_aestronglyMeasurable (M.aesm_db Hs.meas heps N l))
+        have hm : AEStronglyMeasurable (fun ω => fun i => ∑ l ∈ range j, propSum (M.db N ω l) i) volume := by
+          have := Finset.aestronglyMeasurable_sum (range j) (f := fun l ω => propSum (M.db N ω l))
+            (fun l _ => cont_propSum.comp_aestronglyMeasurable (M.aesm_db Hs.meas heps N l))
           refine this.congr (ae_of_all _ fun ω => ?_)
           funext i; simp [Finset.sum_apply]
         exact integrable_ind (Hs.hEm N) (aesm_ms hm) ((L : ℝ) * (L * (GG N * Bpt)))
@@ -165,7 +165,7 @@ theorem stream_half_sym (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : �
       intro j hj
       have step1 : ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω
           ≤ ∫ ω, (A0 N + 4 * kk N * (E N).indicator
-              (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω) := by
+              (fun ω => ms (n N) (fun i => ∑ l ∈ range j, propSum (M.db N ω l) i)) ω) := by
         refine integral_mono_of_nonneg (ae_of_all _ fun ω => Set.indicator_nonneg (fun _ _ => ms_nonneg _ _) ω)
           ((integrable_const _).add ((isum j hj).const_mul _)) (ae_of_all _ fun ω => ?_)
         by_cases hω : ω ∈ E N
@@ -174,14 +174,14 @@ theorem stream_half_sym (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : �
           have := nA0 N; have := nkk N; nlinarith
       rw [integral_add (integrable_const _) ((isum j hj).const_mul _), integral_const_mul, integral_const,
         probReal_univ, one_smul] at step1
-      have step2 : ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω
+      have step2 : ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, propSum (M.db N ω l) i)) ω
           ≤ GP N * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω :=
         agg_bound_at Hs.meas Hs.hEm heps N (fun l hl => Hs.sym N l hl) (fun ω hω l hl => G.gb N ω hω l hl)
           (G.nA N).1 (G.nA N).2.2 (G.nB N).1 (G.nB N).2.2 nBpt (fun ω hω l hl => p1 ω hω l hl)
           (fun l hl => iss l hl) j hj
       have hk4 : 0 ≤ 4 * kk N := by have := nkk N; positivity
       calc _ ≤ A0 N + 4 * kk N * ∫ ω, (E N).indicator
-              (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω := step1
+              (fun ω => ms (n N) (fun i => ∑ l ∈ range j, propSum (M.db N ω l) i)) ω := step1
         _ ≤ A0 N + 4 * kk N * (GP N * ∑ l ∈ range j,
               ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω) := by
             nlinarith [mul_le_mul_of_nonneg_left step2 hk4]
@@ -225,8 +225,8 @@ theorem stream_half_sym (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : �
       have a := ub_prod (w := 0) (UB.add G.uB.1 (G.uB.2.2.mono huS0)) (UB.add G.uA.1 (G.uA.2.2.mono huS0))
         (fun N => add_nonneg (G.nB N).1 (G.nB N).2.2) (fun N _ => add_nonneg (G.nA N).1 (G.nA N).2.2)
         (by norm_num)
-      have c0 : (0 : ℝ) ≤ 3 * 3 * (4 / M.eps) := by positivity
-      refine (UB.const_mul (3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
+      have c0 : (0 : ℝ) ≤ 2 * 3 * 3 * (4 / M.eps) := by positivity
+      refine (UB.const_mul (2 * 3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
       simp only [GG]; unfold blkG; exact le_of_eq (by ring)
     have hA0 : UB A0 0 := by
       refine UB.add (UB.const_mul 4 (by norm_num) (UB.const_mul 9 (by norm_num)
@@ -249,7 +249,7 @@ theorem stream_half_sym (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : �
       ub_prod (w := 0) hk hLtB (fun N => by positivity)
         (fun N _ => mul_nonneg (Nat.cast_nonneg _) (G.nB N).2.2) (by norm_num)
     have hGPub : UB (fun N => kk N * (Lb N : ℝ) * GP N) 0 := by
-      have h := ub_prod (w := 0) (UB.const_mul 2 (by norm_num) (UB.add hGP1 hGP2)) hc3
+      have h := ub_prod (w := 0) (UB.const_mul 4 (by norm_num) (UB.add hGP1 hGP2)) hc3
         (fun N => by
           have := (G.nB N).1; have := (G.nB N).2.2
           have h0 : (0 : ℝ) ≤ kk N * (Lb N : ℝ) := mul_nonneg (nkk N) (Nat.cast_nonneg _)
@@ -391,7 +391,7 @@ theorem prenorm_trained_half_sym (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3
     exact this.mono (by rw [hvd]; linarith)
   obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half_sym hr H G huS0 Hs hk hLU
   rw [valsHalf_eq]
-  exact core_bounds hr H G rfl huS0 hS hX hSc hXc
+  exact core_bounds hr H G rfl huS0 hS hX hSc hXc _
 
 /-- **alpha = 1/2, Gaussian init, sign-symmetric history** (natural form). -/
 theorem prenorm_trained_half_sym_natural (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}

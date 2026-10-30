@@ -435,9 +435,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    2. **One source for the rules** (first fragment done 2026-10-23: 32 of 40 kinds; `done.md`). Open:
       - port the other kinds: delta_rule (slots), route, hyper_residual, mix (its fixed-sum change reads the copies'
         deviation: protocol fields) and shortconv (slot inputs) need vocabulary or constructs first;
-      - the init-map / grown-map routing (`rulelang.Acting`, P0.7.4) is Python semantics only: the generated Lean
-        reads both parts in its one propagated channel and takes the alternative of a branch on the grown-map channel
-        (decision B, `rulelang.lean.LEAN_CHANNELS`; closing it is P0.8.4 (A));
       - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`); generic
         attribute reads need `OpInfo` to carry an attribute map (a protocol change);
       - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
@@ -462,8 +459,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       Open, from the map:
       - **(b)** route the cited trained-network theorems (3.4% cited only) through the rules they justify, or
         through the rule model;
-      - **(A)** a 4-channel Lean rule model (PROP, PROP_GROWN separate), closing the depth coherence gap in
-        `docs/formalization.md`.
    5. **P0.8.5 completed; see `done.md`.**
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.

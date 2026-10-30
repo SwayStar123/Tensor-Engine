@@ -5,6 +5,12 @@
   coefficient and `UPDATE`; vocabulary gains `dominant_input_size`, `stack_depth` (Lean `OpInfo.stackDepth`, any op's
   stream or depth stack), `block_size`, `rows_size`, `per`, `activation_alignment`, `value_independence`, `owns_param`,
   `same_inputs` and the `factor_unknown` flag (an LP variable: never true in the Mono-only Lean model).
+- **Four-channel Lean rule model (P0.8.4 (A), 2026-10-30).** `Lang.acting` / `actingClaim` route a map's init and
+  grown parts as `rules.acting_routes` (one helper with the hand-written kinds), `require` carries its bound, and
+  `deltaChannels` / the sweep carry prop and prop_grown separately (streams hold both); the generator emits Acting and
+  Require(bound) as they are (decision B's view removed) and the differential test compares every query exactly in
+  all four channels. Proofs, concrete networks and real-op links follow; the trained stacks read the stream's change
+  through the grown maps.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

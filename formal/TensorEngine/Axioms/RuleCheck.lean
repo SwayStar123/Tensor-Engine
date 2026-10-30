@@ -151,7 +151,8 @@ namespace TensorEngine
 #print axioms Rules.ke_delta
 #print axioms Rules.deltaChannels_split
 #print axioms Rules.deltaChannelsSound_of_channels
-#print axioms Rules.deltaChannels_linear_sound_none
+#print axioms Rules.deltaHyp_gain_sound
+#print axioms Rules.deltaHyp_lerp_sound
 #print axioms Rules.deltaHyp_linear_sound
 #print axioms Rules.delta_concat_run
 #print axioms Rules.deltaHyp_sound
@@ -161,6 +162,7 @@ namespace TensorEngine
 #print axioms Rules.evaluateStreams_grows
 #print axioms Rules.evaluateStreams_fixed
 #print axioms Rules.nodeRun_sound
+#print axioms Rules.stream_value_sound
 #print axioms Rules.upper_of_upperSum_le
 #print axioms Rules.fold_sound
 #print axioms Rules.sweep_fixed_point_sound

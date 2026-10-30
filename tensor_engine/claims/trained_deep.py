@@ -44,7 +44,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.BSymAt.dbW_flip", "Rules.TrainedDeep.BSymAt.dbG_fix", "Rules.TrainedDeep.BSymAt.b_flip",
     "Rules.TrainedDeep.horth_of_sym", "Rules.TrainedDeep.E_ms_Sw", "Rules.TrainedDeep.agg_bound_at",
     "Rules.TrainedDeep.stream_half_sym", "Rules.TrainedDeep.prenorm_trained_half_sym",
-    "Rules.TrainedDeep.prenorm_trained_half_sym_natural", "Rules.TrainedDeep.PNNet.db_two",
+    "Rules.TrainedDeep.prenorm_trained_half_sym_natural", "Rules.TrainedDeep.PNNet.db_prop",
     "Rules.TrainedDeep.Witness.wnet_bsym", "Rules.TrainedDeep.Witness.hist_adamHalf",
     "Rules.TrainedDeep.Witness.histHalf_nonzero", "Rules.TrainedDeep.Witness.witness_half_hist",
 )
@@ -52,11 +52,12 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 _SEMANTICS = (
     "Semantics (as `trained_rules`): for each width N >= 1 a probability space Omega_N carries the network's "
     "randomness; a tensor is a random vector, its quantity its expected mean square E[ms X], and so is each channel's "
-    "change (shared, local, prop). The network `PNNet` is the stack above with an INDEXED family of blocks l < L(N) "
+    "change (shared, local, prop, prop_grown). The network `PNNet` is the stack above with an INDEXED family of blocks l < L(N) "
     "(each with its own W_a, W_b), the layers' steps and grown parts, and the branch multiplier k(N); the model's "
     "hybrid base point puts every matrix at its init value W0. The stream's change s_l (the total change of the stream "
-    "x_l, which the model carries in the prop channel) starts at the embedding's channel changes and grows by "
-    "k times the sum of block l's channel changes, block l reading x_l with input change (0, 0, s_l). The "
+    "x_l, which the model reads entirely through the grown maps: prop_grown, none in prop) starts at the embedding's "
+    "channel changes and grows by k times the sum of block l's channel changes, block l reading x_l with input change "
+    "s_l in prop_grown (its init maps carry it into prop, its grown parts into prop_grown). The "
     "representative block of the model's graph stands for the L blocks: its quantities are the AVERAGES over the "
     "blocks of E[1_E ms X_l]. A bound `ChangeR` / `Upper` means q(N) <= C N^(2 val e) for all N >= 1 along a ray of "
     "the scaling axes (rates r >= 0) for the exponent e the kernel computes. ")
@@ -193,7 +194,7 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF = Claim(
                "orthogonal to the stream it is added to (true at initialisation: the sign symmetry of the block's "
                "last Gaussian matrix, `Witness.wnet_horth`), and (c) HDEPTH (the one hypothesis on the TRAINED "
                "network): there is kappa >= 0 with E[1_E ms(sum_{l<j} dB_l,P)] <= kappa sum_{l<j} E[1_E ms dB_l,P] for "
-               "every j <= L, N >= 1, where dB_l,P is block l's PROPAGATED (prop-channel) change: the aggregate cross "
+               "every j <= L, N >= 1, where dB_l,P is block l's PROPAGATED (prop plus prop_grown) change: the aggregate cross "
                "terms of different blocks' propagated changes are at most (kappa - 1) times their diagonal (kappa = 1: "
                "orthogonal; kappa = 1 + rho L: equicorrelation rho = O(1/L)). This is exactly what the engine's "
                "alpha = 1/2 rules read (the incoherent L reading of the prop channel instead of the coherent L^2 "
@@ -223,10 +224,10 @@ _UNIFORM_TEXT = (
     "`{main}`; the model's representative block reads the stream's quantities as averages over the blocks, this "
     "gives them at EVERY block index): there is C >= 0 such that for all N >= 1 and every block index l <= L(N) the "
     "truncated expected mean squares of the base-point stream x_l and of its accumulated change s_l (the total "
-    "change of the stream before block l, carried in the prop channel) are both at most C: the stream's forward "
+    "change of the stream before block l, carried in the prop_grown channel) are both at most C: the stream's forward "
     "scale and accumulated change stay Theta(1) through the whole depth, not only on average. Same hypotheses and "
     "scope as `{main}`{extra}. The RMS norms' quantities (the norm tensors of `PreNorm.vals`, forward <= 1, "
-    "prop change <= (4/eps) times the stream's change) are the corresponding entries of `{main}`'s conclusion. "
+    "prop_grown change <= (4/eps) times the stream's change) are the corresponding entries of `{main}`'s conclusion. "
     "Not covered: the lower bound (the stream's scale attaining Theta(1)), the same exclusions as `{main}`.")
 
 PRENORM_STREAM_UNIFORM_ALPHA_ONE = Claim(
@@ -343,7 +344,8 @@ PRENORM_HDEPTH_FROM_SYMMETRY = Claim(
              "`prenorm_adam_trained_alpha_half`, DERIVED from the sign symmetry of the blocks' second init matrices "
              "(tests/test_claims_trained_deep_sym.py)"),
     statement=(
-        _SEMANTICS + "Block l's propagated change splits as db_l,P = k_B W0_B,l dh_l + k_B G_B,l dh_l (`PNNet.db_two`): the part through "
+        _SEMANTICS + "Block l's propagated change (prop plus prop_grown) splits as db_l,P + db_l,PG = k_B W0_B,l dh_l + k_B G_B,l dh_l "
+        "(`PNNet.db_prop`, dh_l the relu's propagated change): the part through "
         "the init matrix of its second layer (`dbW`) and the part through that layer's grown part (`dbG`). The SIGN SYMMETRY of block l "
         "(`BSym`): a measure-preserving equivalence tau of the draws of width N that fixes the event E, the input, every layer's "
         "step and grown part and every init matrix except W0_B,l, which it negates. It fixes the stream x_k and its change s_k "
@@ -352,8 +354,8 @@ PRENORM_HDEPTH_FROM_SYMMETRY = Claim(
         "E[1_E <x_l, b_l>_n] = 0 (`horth_of_sym`). (2) exact orthogonality of the init matrices' parts: E[1_E ms(Σ_(l<j) dbW_l)] = "
         "Σ_(l<j) E[1_E ms(dbW_l)] (`E_ms_Sw`: cross terms are odd under tau_j; needs the pointwise bound of ms dbW on E for "
         "integrability, and the matrices' measurability). (3) HDEPTH in the form the recursion uses (`agg_bound_at`): on the "
-        "operator-norm event, with the layers' gains (gA, tA; gB, tB) of the blocks, E[1_E ms(Σ_(l<j) db_l,P)] <= GP "
-        "Σ_(l<j) E[1_E ms s_l], GP = 2 (gB + L tB) 3 (gA + tA) (4/eps): the init matrices' parts add in quadrature (bound "
+        "operator-norm event, with the layers' gains (gA, tA; gB, tB) of the blocks, E[1_E ms(Σ_(l<j) (db_l,P + db_l,PG))] "
+        "<= GP Σ_(l<j) E[1_E ms s_l], GP = 2 (gB + L tB) 2 3 (gA + tA) (4/eps): the init matrices' parts add in quadrature (bound "
         "gB per block) and the grown parts (bounded entries, gain tB = O(1/L) at alpha = 1/2) coherently (Cauchy–Schwarz, "
         "costing L tB = O(1)). Not a hypothesis on the trained network: the symmetry holds for every history invariant under "
         "the sign flip of each block's last init matrix, in particular every history independent of the init matrices "
@@ -386,8 +388,8 @@ PRENORM_HDEPTH_FROM_SYMMETRY = Claim(
     (∀ ω ∈ E N, ∀ l < L, M.BlockGains N ω l gA sA tA gB sB tB) → 0 ≤ gA → 0 ≤ tA → 0 ≤ gB → 0 ≤ tB → 0 ≤ Bs →
     (∀ ω ∈ E N, ∀ l ≤ L, Rules.TrainedDeep.ms (n N) (M.ss N ω l) ≤ Bs) →
     (∀ l ≤ L, Integrable ((E N).indicator fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω l))) →
-    ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun i => ∑ l ∈ Finset.range j, M.db N ω l 2 i)) ω
-      ≤ 2 * (gB + L * tB) * (3 * (gA + tA) * (4 / M.eps)) *
+    ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun i => ∑ l ∈ Finset.range j, Rules.TrainedDeep.propSum (M.db N ω l) i)) ω
+      ≤ 2 * (gB + L * tB) * (2 * (3 * (gA + tA) * (4 / M.eps))) *
         ∑ l ∈ Finset.range j, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω l)) ω)
 """,
 )

@@ -48,8 +48,8 @@ end Mlp2
 
 /-- Pointwise congruence of a bias's change in its arguments at a draw. -/
 theorem biasChg_congr {n : ℝ → ℕ} (X B ΔB X' B' ΔB' : ∀ N, Ω N → Fin (n N) → ℝ)
-    (DX DX' : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) (N : ℝ) (ω : Ω N) (hX : X N ω = X' N ω) (hB : B N ω = B' N ω)
-    (hΔ : ΔB N ω = ΔB' N ω) (hD : ∀ c, DX c N ω = DX' c N ω) (c : Fin 3) :
+    (DX DX' : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (N : ℝ) (ω : Ω N) (hX : X N ω = X' N ω) (hB : B N ω = B' N ω)
+    (hΔ : ΔB N ω = ΔB' N ω) (hD : ∀ c, DX c N ω = DX' c N ω) (c : Fin 4) :
     Mlp2Net.biasChg X B ΔB DX c N ω = Mlp2Net.biasChg X' B' ΔB' DX' c N ω := by
   unfold Mlp2Net.biasChg
   funext i
@@ -59,8 +59,8 @@ theorem biasChg_congr {n : ℝ → ℕ} (X B ΔB X' B' ΔB' : ∀ N, Ω N → Fi
   have hD' := fun c => congrFun (hD c) i
   fin_cases c <;> simp [stepIn, hX', hB', hΔ', hD']
 
-theorem reluChg_congr {n : ℝ → ℕ} (X X' : ∀ N, Ω N → Fin (n N) → ℝ) (DX DX' : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ)
-    (N : ℝ) (ω : Ω N) (hX : X N ω = X' N ω) (hD : ∀ c, DX c N ω = DX' c N ω) (c : Fin 3) :
+theorem reluChg_congr {n : ℝ → ℕ} (X X' : ∀ N, Ω N → Fin (n N) → ℝ) (DX DX' : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ)
+    (N : ℝ) (ω : Ω N) (hX : X N ω = X' N ω) (hD : ∀ c, DX c N ω = DX' c N ω) (c : Fin 4) :
     Mlp2Net.reluChg X DX c N ω = Mlp2Net.reluChg X' DX' c N ω := by
   unfold Mlp2Net.reluChg
   funext i
@@ -70,8 +70,8 @@ theorem reluChg_congr {n : ℝ → ℕ} (X X' : ∀ N, Ω N → Fin (n N) → �
 
 /-- On E a truncated layer has the change of the layer itself (given inputs agreeing at the draw). -/
 theorem chg_trLayer {m nn : ℝ → ℕ} (E : ∀ N, Set (Ω N)) (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX DX' : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) (N : ℝ) (ω : Ω N) (hω : ω ∈ E N)
-    (hD : ∀ c, DX c N ω = DX' c N ω) (c : Fin 3) : (trLayer E L).chg X DX c N ω = L.chg X DX' c N ω := by
+    (DX DX' : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) (N : ℝ) (ω : Ω N) (hω : ω ∈ E N)
+    (hD : ∀ c, DX c N ω = DX' c N ω) (c : Fin 4) : (trLayer E L).chg X DX c N ω = L.chg X DX' c N ω := by
   unfold LinLayer.chg linearChange linRV
   have hG : (trLayer E L).G N ω = L.G N ω := by funext i j; simp [trLayer, hω]
   have hW : (trLayer E L).ΔW N ω = L.ΔW N ω := by funext i j; simp [trLayer, hω]

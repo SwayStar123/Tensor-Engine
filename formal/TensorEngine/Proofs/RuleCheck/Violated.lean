@@ -32,13 +32,13 @@ variable {A : Finset String} {r : String → ℝ}
     neither run gives a value). -/
 def reqsHold (op : OpInfo) (p : Option ParamScales) (ctx : Ctx) (vs : List ChangeVal) : Bool :=
   match (forward op (vs.map (·.1)) p ctx).run {}, (deltaChannels op (vs.map (·.1)) (vs.map (·.2.1))
-      (vs.map (·.2.2.1)) (vs.map (·.2.2.2)) p ctx).run {} with
+      (vs.map (·.2.2.1)) (vs.map (·.2.2.2.1)) (vs.map (·.2.2.2.2)) p ctx).run {} with
   | .ok (_, fe), .ok (_, de) => fe.requires.all (fun b => b.1.le b.2) && de.requires.all (fun b => b.1.le b.2)
   | _, _ => true
 
 /-- An op whose checks hold computes the same in the lax and the strict run. -/
 theorem nodeRun_strict_of_lax {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {vs : List ChangeVal}
-    {t : Exp × List Exp × List Exp × List Exp} (h : nodeRun false op p ctx vs = some t)
+    {t : Exp × List Exp × List Exp × List Exp × List Exp} (h : nodeRun false op p ctx vs = some t)
     (hreq : reqsHold op p ctx vs = true) : nodeRun true op p ctx vs = some t := by
   simp only [nodeRun] at h ⊢
   unfold reqsHold at hreq
@@ -46,11 +46,11 @@ theorem nodeRun_strict_of_lax {op : OpInfo} {p : Option ParamScales} {ctx : Ctx}
   | error e => rw [hf] at h; cases h
   | ok fr =>
     obtain ⟨fts, fe⟩ := fr
-    cases hd : (deltaChannels op (vs.map (·.1)) (vs.map (·.2.1)) (vs.map (·.2.2.1)) (vs.map (·.2.2.2)) p
-      ctx).run {} with
+    cases hd : (deltaChannels op (vs.map (·.1)) (vs.map (·.2.1)) (vs.map (·.2.2.1)) (vs.map (·.2.2.2.1))
+      (vs.map (·.2.2.2.2)) p ctx).run {} with
     | error e => rw [hf, hd] at h; cases h
     | ok dr =>
-      obtain ⟨⟨tS, tL, tP⟩, de⟩ := dr
+      obtain ⟨⟨tS, tL, tP, tG⟩, de⟩ := dr
       simp only [hf, hd, Bool.not_false, Bool.true_or, if_true] at h hreq ⊢
       simp only [Bool.not_true, Bool.false_or, hreq, if_true]
       exact h
@@ -128,7 +128,7 @@ theorem fold_lax_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (S : Stream
       obtain ⟨env', U'⟩ := st
       simp only [hst, Option.bind_eq_bind, Option.bind_some] at h
       have hgrow := fold_grows false S rest env' U' vals S h
-      obtain ⟨vs, f, tS, tL, tP, hm, hn, hcase⟩ := sweepOp_ok hst
+      obtain ⟨vs, f, tS, tL, tP, tG, hm, hn, hcase⟩ := sweepOp_ok hst
       have hnew : ∃ v, env' = env ++ [v] ∧ (G env.length = true → ChangeR A r (q env.length) v) := by
         cases hs : o.stream with
         | none =>
@@ -144,9 +144,10 @@ theorem fold_lax_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (S : Stream
           obtain ⟨hF, hrest⟩ := hN
           rw [hs] at hrest
           dsimp only at hrest
-          obtain ⟨hD, n1, n2, n3⟩ := hrest
-          obtain ⟨hF', hS, hL, hP⟩ := nodeRun_sound hr hF (deltaHyp_sound hr hD) hn' hvs
-          exact ⟨hF', optScale_of_upperSum hr hS n1, optScale_of_upperSum hr hL n2, optScale_of_upperSum hr hP n3⟩
+          obtain ⟨hD, n1, n2, n3, n4⟩ := hrest
+          obtain ⟨hF', hS, hL, hP, hG⟩ := nodeRun_sound hr hF (deltaHyp_sound hr hD) hn' hvs
+          exact ⟨hF', optScale_of_upperSum hr hS n1, optScale_of_upperSum hr hL n2, optScale_of_upperSum hr hP n3,
+            optScale_of_upperSum hr hG n4⟩
         | some s =>
           rw [hs] at hcase
           dsimp only at hcase
@@ -161,45 +162,9 @@ theorem fold_lax_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (S : Stream
           obtain ⟨hF, hrest⟩ := hN
           rw [hs] at hrest
           dsimp only at hrest
-          obtain ⟨qv, K, hD, n1, n2, n3, nP, hzero, hprop⟩ := hrest
-          obtain ⟨hF', hS, hL, hP⟩ := nodeRun_sound hr hF (deltaHyp_sound hr hD) hn' hvs
-          refine ⟨hF', fun N hN => (hzero N hN).1, fun N hN => (hzero N hN).2, ?_⟩
-          -- the stream's value at the fixed point is above every term of this op
-          obtain ⟨b, hb, hub⟩ := hgrow s (maxList (tS ++ (tL ++ (tP ++ (((S.find s).getD none).toList ++
-            ((U.find s).getD none).toList))))) (by rw [hU', find_set]; simp)
-          have hsum : UpperSum A r (q env.length).2.2.2 (tS ++ tL ++ tP) :=
-            upperSum_of_le (upperSum_append (upperSum_append hS hL (fun N _ => le_refl _)) hP
-              (fun N _ => le_refl _)) K hprop (fun N hN => by
-                have := n1 N hN; have := n2 N hN; have := n3 N hN; positivity)
-          have hterms : ∀ t ∈ tS ++ tL ++ tP, ∃ m, b = some m ∧ ∀ x, get t x ≤ get m x := by
-            intro t ht
-            obtain ⟨mu, hmu, hle⟩ := le_maxList_some (t := t)
-              (ts := tS ++ (tL ++ (tP ++ (((S.find s).getD none).toList ++ ((U.find s).getD none).toList))))
-              (by simp only [List.mem_append] at ht ⊢; tauto)
-            rw [hmu] at hub
-            cases b with
-            | none => exact hub.elim
-            | some m => exact ⟨m, rfl, fun x => le_trans (hle x) (hub x)⟩
-          simp only [hb]
-          cases b with
-          | none =>
-            have hnil : tS ++ tL ++ tP = [] := by
-              cases hl : tS ++ tL ++ tP with
-              | nil => rfl
-              | cons t ts =>
-                obtain ⟨m, hm, -⟩ := hterms t (by rw [hl]; exact List.mem_cons_self)
-                cases hm
-            rw [hnil] at hsum
-            obtain ⟨C, hC⟩ := hsum
-            intro N hN
-            have := hC N hN
-            simp only [List.map_nil, List.sum_nil, mul_zero] at this
-            exact le_antisymm this (nP N hN)
-          | some m =>
-            refine upper_of_upperSum_le hr hsum fun t ht => ?_
-            obtain ⟨m', hm', hle⟩ := hterms t ht
-            cases hm'
-            exact hle
+          obtain ⟨qv, K, hD, hqv⟩ := hrest
+          obtain ⟨hF', hS, hL, hP, hG⟩ := nodeRun_sound hr hF (deltaHyp_sound hr hD) hn' hvs
+          exact stream_value_sound hr hU' hgrow hF' hS hL hP hG hqv
       obtain ⟨v, rfl, hv⟩ := hnew
       refine ih (env ++ [v]) U' vals h ?_ ?_
       · intro i hi hG
@@ -238,7 +203,7 @@ theorem sweep_lax_sound_upto (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (ops 
 theorem evaluate_lax_sound_upto (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (ops : List GOp) (nIn : Nat)
     (vals : List ChangeVal) (S : Streams) (k : Nat) (G : Nat → Bool)
     (h : evaluateStreams false ops (inputVals nIn) MAX_STREAM_ITERATIONS [] 0 = some (vals, S, true, k))
-    (hin : ∀ i, i < nIn → G i = true → ChangeR A r (q i) (Exp.one, none, none, none))
+    (hin : ∀ i, i < nIn → G i = true → ChangeR A r (q i) (Exp.one, none, none, none, none))
     (hnode : ∀ j (hj : j < ops.length), G (nIn + j) = true →
       (∀ i ∈ ops[j].inputs, G i = true) ∧ NodeHyp A r ops[j] (ops[j].inputs.map q) (q (nIn + j)) ∧
       ∀ vs, ops[j].inputs.mapM (vals[·]?) = some vs → reqsHold ops[j].op ops[j].p ops[j].ctx vs = true)

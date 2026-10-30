@@ -37,8 +37,8 @@ theorem nodeHyp_linear_split {op : OpInfo} {i : Nat} {σ μ gr k pg s : Exp} {ct
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs)
     (hpgc : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (hsh : shareOf op ctx.assumptions = some s) (hs0 : ∀ x, get s x ≤ 0) (hr : ∀ a, 0 ≤ r a)
-    (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ)
-    (B Ee : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ)
+    (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
+    (B Ee : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
     (hop : ∀ N, ∀ ω ∈ E N, OpBound (m N) (nn N) (64 * L.sd N ^ 2) (fun i j => L.W0 N i j ω))
     (hEm : ∀ N, MeasurableSet (E N))
     (hdec : ∀ c N ω j, DX c N ω j = (E N).indicator (fun ω => B c N ω j + Ee c N ω j) ω)
@@ -55,21 +55,23 @@ theorem nodeHyp_linear_split {op : OpInfo} {i : Nat} {σ μ gr k pg s : Exp} {ct
   rw [hsh] at hpgs
   obtain ⟨hg1, hg2, -⟩ := propagationGain_ge hpgs
   have hg2' := hg2 s rfl
-  -- one share function and one constant for every channel: take the largest of the three channels' (they are three
+  -- one share function and one constant for every channel: take the largest of the four channels' (they are four
   -- numbers each); `Upper` and `Nonneg` are closed under the sum
   choose qs hqsU hqsN hqsB using hshare
   choose Ke hKe0 hKeB using hrest
-  set qS : ℝ → ℝ := fun N => qs 0 N + qs 1 N + qs 2 N with hqS
-  have hqS_N : Nonneg qS := fun N hN => add_nonneg (add_nonneg (hqsN 0 N hN) (hqsN 1 N hN)) (hqsN 2 N hN)
+  set qS : ℝ → ℝ := fun N => qs 0 N + qs 1 N + qs 2 N + qs 3 N with hqS
+  have hqS_N : Nonneg qS := fun N hN =>
+    add_nonneg (add_nonneg (add_nonneg (hqsN 0 N hN) (hqsN 1 N hN)) (hqsN 2 N hN)) (hqsN 3 N hN)
   have hqS_U : Upper A r qS s := by
     obtain ⟨C0, h0⟩ := hqsU 0
     obtain ⟨C1, h1⟩ := hqsU 1
     obtain ⟨C2, h2⟩ := hqsU 2
-    exact ⟨C0 + C1 + C2, fun N hN => by
-      have := add_le_add (add_le_add (h0 N hN) (h1 N hN)) (h2 N hN)
+    obtain ⟨C3, h3⟩ := hqsU 3
+    exact ⟨C0 + C1 + C2 + C3, fun N hN => by
+      have := add_le_add (add_le_add (add_le_add (h0 N hN) (h1 N hN)) (h2 N hN)) (h3 N hN)
       simp only [hqS]; linarith⟩
-  set KE : ℝ := Ke 0 + Ke 1 + Ke 2 with hKE
-  have hKE0 : 0 ≤ KE := add_nonneg (add_nonneg (hKe0 0) (hKe0 1)) (hKe0 2)
+  set KE : ℝ := Ke 0 + Ke 1 + Ke 2 + Ke 3 with hKE
+  have hKE0 : 0 ≤ KE := add_nonneg (add_nonneg (add_nonneg (hKe0 0) (hKe0 1)) (hKe0 2)) (hKe0 3)
   have hP : Upper A r (fun N => 128 * qS N * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / m N) + 2 * KE * (nn N : ℝ)) pg :=
     upper_split_gain hr hL.hn hL.hmN hqS_U hqS_N hs0 KE hKE0 hg1 hg2'
   have hP0 : Nonneg (fun N => 128 * qS N * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / m N) + 2 * KE * (nn N : ℝ)) := by
@@ -79,7 +81,7 @@ theorem nodeHyp_linear_split {op : OpInfo} {i : Nat} {σ μ gr k pg s : Exp} {ct
     have : (0 : ℝ) ≤ (nn N : ℝ) ^ 2 / m N := by positivity
     positivity
   refine ⟨FwdHyp.prim (fwdHyp_linearInit_theta hk hf hcoh m nn hL.hm L.kf L.sd L.W0 X hL.hW2 hL.hX2 hL.horth hL.hsd hL.hind
-    hL.hn hL.hs hL.hk2) rfl, ?_, CQ_nonneg m _ _ 0, CQ_nonneg m _ _ 1, CQ_nonneg m _ _ 2⟩
+    hL.hn hL.hs hL.hk2) rfl, ?_, CQ_nonneg m _ _ 0, CQ_nonneg m _ _ 1, CQ_nonneg m _ _ 2, CQ_nonneg m _ _ 3⟩
   refine deltaHyp_linear_of_actions hk hst hrank hug hf hpgc m nn L.kf L.W0' L.G L.ΔW X DX qmu qG
     (fun N => L.sd N ^ 2)
     (fun N => 128 * qS N * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / m N) + 2 * KE * (nn N : ℝ)) Gq hmu hG hL.hs hL.hk2 hP hGq
@@ -95,14 +97,14 @@ theorem nodeHyp_linear_split {op : OpInfo} {i : Nat} {σ μ gr k pg s : Exp} {ct
     have hD0 := EQ_nonneg nn (DX c) N hN
     have : qs c N ≤ qS N := by
       simp only [hqS]
-      fin_cases c <;> simp <;> linarith [hqsN 0 N hN, hqsN 1 N hN, hqsN 2 N hN]
+      fin_cases c <;> simp <;> linarith [hqsN 0 N hN, hqsN 1 N hN, hqsN 2 N hN, hqsN 3 N hN]
     exact mul_le_mul_of_nonneg_right this hD0
   have hqE : EQ Ω nn (Ee c) N ≤ KE * EQ Ω nn (DX c) N := by
     refine (hKeB c N hN).trans ?_
     have hD0 := EQ_nonneg nn (DX c) N hN
     have : Ke c ≤ KE := by
       simp only [hKE]
-      fin_cases c <;> simp <;> linarith [hKe0 0, hKe0 1, hKe0 2]
+      fin_cases c <;> simp <;> linarith [hKe0 0, hKe0 1, hKe0 2, hKe0 3]
     exact mul_le_mul_of_nonneg_right this hD0
   have hk2 : 0 ≤ L.kf N ^ 2 * L.sd N ^ 2 := by positivity
   have hG0 : 0 ≤ (nn N : ℝ) + (nn N : ℝ) ^ 2 / m N := by

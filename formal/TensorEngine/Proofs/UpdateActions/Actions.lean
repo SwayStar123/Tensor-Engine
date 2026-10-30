@@ -25,7 +25,7 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
     Gq ~ gs (the update gain) and Ka ≥ 1, the step on the input x and on the shared change, and the grown part on
     each channel's change, act at most Ka times their model value. -/
 def ActionsField {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (A : Finset String) (r : String → ℝ)
-    (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) (μ gr : Exp) (gs : List Exp) :
+    (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) (μ gr : Exp) (gs : List Exp) :
     Prop :=
   ∃ (qmu qG Gq : ℝ → ℝ) (Ka : ℝ), Upper A r qmu μ ∧ Upper A r qG gr ∧ UpperSum A r Gq gs ∧ 1 ≤ Ka ∧
     (Nonneg qmu ∧ Nonneg qG ∧ Nonneg Gq) ∧
@@ -39,7 +39,7 @@ def ActionsField {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (A : Finset String)
 
 /-- `ActionsField` is exactly the `actions` field of `LinLayer.Claims`: a layer's claims with `actions` replaced by it. -/
 theorem actions_field {m nn : ℝ → ℕ} {L : LinLayer Ω m nn} {X : ∀ N, Ω N → Fin (nn N) → ℝ}
-    {DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ} {σ μ gr k fi pg : Exp} {gs : List Exp}
+    {DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ} {σ μ gr k fi pg : Exp} {gs : List Exp}
     (hL : L.Claims A r X DX σ μ gr k fi pg gs) : ActionsField L A r X DX μ gr gs := hL.actions
 
 section Integrability
@@ -104,7 +104,7 @@ end Integrability
     * the init part W0's hypotheses only for the integrability of its action on each change (L² entries, rows
       independent of the changes, as in `LinLayer.Claims`). -/
 theorem actions_of_opBound {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
     (hm : ∀ N, 0 < m N) (hn : ∀ N, 0 < nn N)
     (hX2 : ∀ N j, MemLp (fun ω => X N ω j) 2) (hD2 : ∀ c N j, MemLp (fun ω => DX c N ω j) 2)
     (hW2 : ∀ N i j, MemLp (L.W0 N i j) 2)

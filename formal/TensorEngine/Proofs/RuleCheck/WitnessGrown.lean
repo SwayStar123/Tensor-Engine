@@ -40,7 +40,7 @@ namespace GrownWitness
 def X : ∀ N, WΩ N → Fin (wn2 N) → ℝ := fun _ _ _ => 1
 
 /-- Its input changes: none. -/
-def DX : Fin 3 → ∀ N, WΩ N → Fin (wn2 N) → ℝ := fun _ _ _ _ => 0
+def DX : Fin 4 → ∀ N, WΩ N → Fin (wn2 N) → ℝ := fun _ _ _ _ => 0
 
 /-- The grown part: every entry N^-1. -/
 noncomputable def gc : ℝ → ℝ := fun N => N ^ (-1 : ℝ)

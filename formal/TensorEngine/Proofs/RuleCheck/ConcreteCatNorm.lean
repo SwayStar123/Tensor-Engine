@@ -25,7 +25,7 @@ def ConcatPairClaims (A : Finset String) (r : String → ℝ) (qa qb qz : Change
   ∃ (na nb : ℝ → ℝ) (Kf c K : ℝ), (∀ N : ℝ, 1 ≤ N → na N = N ^ val A r sa) ∧
     (∀ N : ℝ, 1 ≤ N → nb N = N ^ val A r sb) ∧
     (Nonneg qa.1 ∧ Nonneg qb.1 ∧ ∀ c, Nonneg (chq qa c) ∧ Nonneg (chq qb c)) ∧
-    (Nonneg qz.2.1 ∧ Nonneg qz.2.2.1 ∧ Nonneg qz.2.2.2) ∧
+    (Nonneg qz.2.1 ∧ Nonneg qz.2.2.1 ∧ Nonneg qz.2.2.2.1 ∧ Nonneg qz.2.2.2.2) ∧
     (∀ N : ℝ, 1 ≤ N → qz.1 N * N ^ val A r tot ≤ Kf * (na N * qa.1 N + nb N * qb.1 N)) ∧
     (0 < c ∧ ∀ N : ℝ, 1 ≤ N → c * (na N * qa.1 N) ≤ qz.1 N * N ^ val A r tot) ∧
     ∀ c (N : ℝ), 1 ≤ N → chq qz c N * N ^ val A r tot ≤ K * (na N * chq qa c N + nb N * chq qb c N)
@@ -57,8 +57,8 @@ theorem nodeHyp_concatPair {op : OpInfo} {i j : Nat} {p : Option ParamScales} {c
 
 /-- What the evaluator computes for `CatNorm.ops` (tensors x, W_1, W_2, cat, ln, W_out). -/
 def CatNorm.vals : List ChangeVal :=
-  [(one, none, none, none), (one, some one, none, none), (one, some one, none, none), (one, some one, none, none),
-   (one, some one, none, none), (Ex.width (-1/2), some one, some one, none)]
+  [(one, none, none, none, none), (one, some one, none, none, none), (one, some one, none, none, none),
+   (one, some one, none, none, none), (one, some one, none, none, none), (Ex.width (-1/2), some one, some one, none, none)]
 
 theorem CatNorm.evaluate_eq :
     evaluateStreams true CatNorm.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0 = some (CatNorm.vals, [], true, 1) := by
@@ -74,7 +74,7 @@ def CatNorm.lowerSet (i : Nat) : Bool := i == 0 || i == 1 || i == 3
     lower form of claims.CONCAT_FORWARD (in `hcat`); the concatenation's lower bound, which the norm's delta needs, is
     carried through it (`evaluate_sound_lowerC`, slot 0). -/
 theorem cat_norm_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none)) (hxl : Lower A r (q 0).1 one)
+    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hW_1 : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hW_1_low : LinearInitLower A r (q 0) (q 1) one one one)
     (hW_2 : LinearInitClaims A r (q 0) (q 2) one one one one one one [one])

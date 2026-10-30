@@ -392,8 +392,8 @@ Not done:
 
 ## Rule-level verification (`claims/rulecheck.py`, `formal/TensorEngine/Rules/`)
 Both real engine bugs so far were rules.py applying a correct fact wrongly; the claims layer cannot catch that.
-- [x] Executable Lean model of the rules (`Rules/Model.lean` and the modules it names: forward, delta in all three
-  channels with requirements and emits, backward, param_activation and their helpers, 37 of the 40 kinds
+- [x] Executable Lean model of the rules (`Rules/Model.lean` and the modules it names: forward, delta in all four
+  change channels with requirements and emits, backward, param_activation and their helpers, 37 of the 40 kinds
   (`feature_reduce`, `unfold`, `zero` are not yet modelled); claims' coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
   by the `rulecheck` exe
 - [x] One source for 32 of 40 kinds in the Lean model (P0.8.2; `unfold` reuses reshape's rule set in Python): their rules are rule-language data (`tensor_engine/rulelang`,
@@ -418,15 +418,16 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`rule_model_forward_graph_from_claims`, via an inductive of per-op hypotheses), backward (reverse order, ops reading a
   tensor in several slots), change channels (`change_graph_sound`; linear's emitted local term). The model's
   `deltaChannels` equals `solve._delta_terms` (differential test, 45,517 queries)
-- [ ] **Depth coherence gap (P0.7.4, decision B).** Lean keeps three channels; its `prop` is the engine's
-  max(PROP, PROP_GROWN) read independently over depth. On residual, depth_push and hyper_residual the engine's
-  coherent PROP_GROWN read (and residual's near-identity requirement) is above it, so Lean does not certify those
-  exponents; there the differential test compares Lean exactly with `_lean_reading()` (routing off, PROP_GROWN read
-  as PROP), elsewhere with the engine. The generated rules carry this reading: `rulelang.Acting` keeps both parts
-  and a branch on the grown-map channel is generated as its alternative (`rulelang.lean.LEAN_CHANNELS`): the rule
-  theorems are about the model's channels only. The 4-channel model is todo P0.8.4 (A).
+- [x] **Four change channels (P0.7.4 depth coherence, P0.8.4 (A)).** The Lean model has the engine's PROP and
+  PROP_GROWN as separate channels: `acting` / `actingClaim` route a map's init and grown parts (`actingRoutes`, shared
+  with the hand-written kinds' `parameterDxTerms`), `require` carries its bound, `deltaChannels` runs the four channels
+  and `Sweep.lean` carries both stream values; prop_grown is read aligned over depth, so residual's grown-map response
+  (`GROWN_RESPONSE`, its near-identity requirement) is generated and checked. The differential test compares every
+  query exactly in all four channels. The trained stacks (`TrainedDeep`, `TrainedStack`) read the stream's whole
+  change through the grown maps (none in prop), so the engine's depth^-1/2 prop value of the stream is met trivially
+  there, not exercised.
 - [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
-  the differential test compares every derivation's whole propagation (forward + three channels, final streams,
+  the differential test compares every derivation's whole propagation (forward + four channels, final streams,
   convergence, sweep count) with solve: 131 sweeps, 45,649 queries, all equal. Proved: sweeps only grow the streams;
   a converged loop is a fixed point; with the streams computed (not assumed) every value bounds the real quantities
   given per-op hypotheses (`rule_model_evaluate_sound`); per-channel delta bridges for every op except norm;
@@ -444,7 +445,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `gronwall_discrete`, `streamClaims_of_blocks`, `ngpt_sphere_bounds_blocks`); a concatenation feeding a norm with lower
   bounds carried through it (`cat_norm_adam_bounds`, `evaluate_sound_lowerC`)
 - [x] Round 3, the stream loop: converges iff an iterate within the cap is a fixed point (`evaluateStreams_converges_iff`);
-  stabilises within K(|V| + 1) + 1 sweeps when the values stay in a finite set (`iterFrom_reaches_fixed`); no
+  stabilises within 2K(|V| + 1) + 1 sweeps when the values stay in a finite set (`iterFrom_reaches_fixed`); no
   structural cap below 80 exists (`slowStream_sweeps_40_80`: same-structure graphs need 40 and 80 sweeps), so solve
   reports a non-converged stream as an issue. The cap is a parameter: a converged run is unchanged by a larger cap
   (`evaluateStreams_fuel_mono`, `evaluate_sound_cap`); the differential test passes `solve.MAX_STREAM_ITERATIONS` (20 in
