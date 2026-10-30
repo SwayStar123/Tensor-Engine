@@ -1,0 +1,107 @@
+# CPU transfer on Hugging Face models: pre-registration
+
+Written and committed before any run of `experiments/hf_transfer.py`. Changes after the first run go in the change
+log at the end, each with its reason; the criteria are never edited after a run.
+
+## Question
+
+Through the public API only, does the engine's coefficient set keep the Adam learning-rate optimum fixed across width
+and depth on two model families people use, while SP's optimum drifts? This is the CPU-scale copy of
+`experiments/release/PROTOCOL.md` stages W, L and gate 2.1.
+
+## Models (built from configs, random init)
+
+- **Llama:** `transformers.LlamaForCausalLM` (5.20.2, `tests/requirements-corpus.txt`): vocabulary 256 (bytes),
+  sequence 128, head dim 32, heads = width / 32, kv heads = heads / 2 (rounded up to 1), intermediate 11/4 · width,
+  untied embeddings, no dropout, default RoPE. Traced with `stacks={"model.model.layers": "depth"}`: the frontend's
+  depth-axis discovery cannot trace a standalone HF decoder layer (a finding, reported, not worked around inside the
+  engine); the declaration is the public alternative.
+- **ViT:** `timm.models.vision_transformer.VisionTransformer` (1.0.30): 32×32 images, patch 4 (64 patches + class
+  token), head dim 32, heads = width / 32, MLP ratio 4, 10 classes. Traced with `axes={"width": ..., "depth": (1, 2)}`
+  (the depth stack is discovered). HF `ViTForImageClassification` traces only with a declared stack, like HF Llama;
+  timm is chosen so that one model exercises the discovered depth axis.
+
+## Data
+
+- **Llama:** TinyStories V2 (GPT-4) validation shard, raw bytes. Contiguous split: first 90% train, next 5% val, last
+  5% test. Training windows are uniform random 129-byte windows from train (seeded). Val: 256 fixed windows; test:
+  256 fixed windows (fixed seeds, the same for every run).
+- **ViT:** CIFAR-10. The last 5000 training images (fixed seeded permutation) are val; the other 45000 train; the
+  10000 test images are test. Pixels scaled to [-1, 1], no augmentation. Training batches are seeded draws from train.
+- Val selects every constant (grid optimum, best point, proxy lr). Test is only reported.
+
+## Arms (`experiments/release/PROTOCOL.md`, at CPU scale)
+
+| arm | init | optimizer groups | clipping |
+|---|---|---|---|
+| **SP** | the model's own init (HF Llama: N(0, 0.02); timm ViT: its default) | one lr; AdamW β (0.9, 0.95), ε 1e-8, wd 0.1 on ≥2-D weights, 0 otherwise | grad norm 1.0 |
+| **μP** | TP5 Table 3, base-width form (`docs/papers/tp5.md` §4, `eqn:MUPMLP_basewidth`), base = proxy width 128: SP init with hidden std × (n₀/fan_in)^½ and output std × n₀/fan_in (var 1/(fan_in · ñ)); input weights and vectors as SP | as SP; hidden and output Adam lr ÷ ñ, ñ = fan_in / base fan_in | grad norm 1.0 |
+| **Engine** | `trace` → `derive` → `parameterize(…, ADAM)` (default gauge); `Traced.init_`, `Traced.apply_multipliers` | `Traced.param_groups(…, base_eps=1e-8, base_weight_decay=0.1, base_betas=(0.9, 0.95))` into `torch.optim.AdamW` | none |
+
+- Hidden / output / input are found by comparing parameter shapes of two builds (the `mup` package's method), never
+  names: both dims width-scaled = hidden; only fan-in width-scaled = output; otherwise input / vector.
+- Head dim is fixed and heads grow, so μP keeps 1/√d_head attention (TP5.tex:2521-2525: with n_head → ∞ at fixed
+  d_k the rules "already work").
+- μP is width-only (Table 3): on the depth sweep, at the base width, it equals SP and is not run separately.
+- An engine run refuses to start if `derivation.issues` is non-empty or any lr / eps / weight-decay / beta rule it
+  uses is `Undetermined`. The derivation's stated assumptions are written to the results.
+- Every arm: linear warmup over 2% of steps, then cosine to 10% of peak. 500 steps. Llama batch 16 sequences
+  (2048 tokens); ViT batch 32 images. fp32, CPU, one thread per run.
+
+## Conditions
+
+| sweep | Llama | ViT | arms |
+|---|---|---|---|
+| **W** width | d ∈ {64, 128, 256, 512}, L 2 | d ∈ {64, 128, 256, 512}, L 2 | SP, μP, Engine |
+| **L** depth | L ∈ {2, 4, 8}, d 128 | L ∈ {2, 4, 8}, d 128 | SP (= μP), Engine |
+
+The **proxy** is d 128, L 2 (shared by both sweeps). The **targets** are d 512, L 2 and d 128, L 8.
+
+## Grids and seeds
+
+- lr grids are half-octave (×√2) in log₂ lr. The proxy's grid for every arm is the 7 points centred on log₂ lr = −9
+  (for the engine, its base lr). Every other condition's grid is the 7 points centred on its arm's fitted optimum at
+  the nearest already-run condition of the same sweep (rounded to the half-octave grid); conditions run outward from
+  the proxy (W: 128, 64, 256, 512; L: 2, 4, 8).
+- A grid whose seed-1 minimum is at an edge is extended by 2 points on that side, at most 4 times; a curve still
+  without an interior minimum has an undetermined optimum.
+- Seed 1 runs the grid. Seeds 2 and 3 run seed 1's best point and its two neighbours. If the seed-averaged minimum of
+  those three is at an end, seeds 2 and 3 run the next point outward (and seed 1 too if missing), at most twice.
+- A seed controls init, data order and nothing else; val and test sets are fixed.
+- A diverged run (non-finite training or eval loss) counts as loss = ∞.
+
+## Analysis
+
+- **Optimum location** per (model, arm, condition): the vertex of the parabola in log₂ lr through the seed-averaged
+  val losses at the seed-averaged best point and its two neighbours. Undetermined if the best is at an end of the
+  3-seed points, any of the three is ∞, or the parabola is not convex.
+- **Drift slope** per (model, arm, sweep): the least-squares slope of the optimum location vs log₂ width (W) or
+  log₂ depth (L), in octaves per doubling. **Range:** max − min of the optimum locations.
+- **Seed ranges:** the same fits per seed (each seed's own three losses at the final three points) give per-seed
+  slopes; the report gives their min and max.
+- **Transfer at the targets** (the protocol's claim rule, on test loss): Engine at the target with the proxy's
+  optimum base lr (the grid point nearest the proxy's fitted optimum), 3 seeds, vs tuned SP at the target (its
+  seed-averaged best grid point, 3 seeds). "Engine matches tuned SP" iff the gap between the 3-seed means is within
+  the larger of the two 3-seed ranges; otherwise the sign and size of the gap are reported. SP-transfer and
+  μP-transfer (each arm's proxy lr at the target, 3 seeds) are reported beside them. Missing seeds at those points
+  are run after the sweeps; they do not feed any optimum.
+
+## Gate (protocol gate 2.1, scaled; one verdict per model and sweep)
+
+- **W:** Engine's optimum is determined at every width, its range is ≤ 0.75 octaves and |drift slope| ≤ 0.25 octaves
+  per width doubling; **and** SP's drift slope is < 0. Both models must pass for "transfers along width".
+- **L:** Engine's optimum is determined at every depth, its range is ≤ 0.75 octaves and |drift slope| ≤ 0.25 octaves
+  per depth doubling. No SP criterion (Table 3 is width-only; the protocol has no depth prediction for SP).
+- μP is reported with the same statistics; it is a check of the baseline, not part of the gate.
+- A failing gate is an engine finding to diagnose (coordinate check at the failing condition,
+  `validate.module_conformance`), recorded in `docs/findings_log.md`; nothing is re-tuned to pass.
+
+## Known limits, stated now
+
+- Below TP5's stated minimum scale for transfer (width 256, depth 4, batch 32, sequence 128, 5000 steps;
+  TP5.tex:626): 500 steps, widths from 64, depth from 2. A failure here may be finite-size; it is still reported as
+  measured.
+- Byte-level text and a quarter-epoch of CIFAR-10: optima reflect early training.
+- Clipping differs by arm (as in the protocol): SP and μP clip at 1.0, Engine does not.
+
+## Change log
