@@ -248,6 +248,25 @@ _ADAM_SEL = """(fun n Ws i d => Programs.AdamMlp.netQ {c} T Ws (sel d).1 (sel d)
           (Programs.AdamMlp.uStar {c} T (Programs.AdamMlp.Fstar {c} T) (Programs.AdamMlp.Gstar {c} T) ξ)
           (Programs.AdamMlp.zStar {c} T (Programs.AdamMlp.Fstar {c} T) (Programs.AdamMlp.Gstar {c} T) ξ))"""
 
+
+def all_degrees_identity(conclusion: str) -> str:
+    """The three hypothesis/conclusion cases of `adam_net_avg_all_degrees` (pivot hypothesis; no h2_t at t >= 1; tanh
+    with the logistic loss) around `conclusion`, the statement about the network of configuration `c` (degree p)."""
+    return ("""
+(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
+  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) →
+    (∀ d, (sel d).1 = 2 → ∀ t < (sel d).2, """ + PIVOT + """) → ∀ p : ℕ,
+    """ + conclusion + """) ∧
+(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
+  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → (∀ d, (sel d).1 = 2 → (sel d).2 = 0) → ∀ p : ℕ,
+    """ + conclusion + """) ∧
+(∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
+  let c := Programs.AdamMlp.Cfg.mk Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η β₁ β₂ e0
+  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ p : ℕ,
+    """ + conclusion + """)
+""")
+
+
 ADAM_NET_AVG_DEGREE_FREE = Claim(
     name="adam_net_avg_degree_free",
     used_by=("the executed Adam network (`adam_mlp_t_steps_limit`): the first two executed G-vars h1_0 = g^0 and "
@@ -285,19 +304,7 @@ ADAM_NET_AVG_ALL_DEGREES = Claim(
                "(1/n) sum_i |g^(fI t)_i|^(2r) of the forward G-var g^(fI t) = W_0 x1_t/√n is bounded in probability "
                "with no bound on the inverse empirical pivots of the transposed uses."),
     terms=(),
-    lean_identity="""
-(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
-  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) →
-    (∀ d, (sel d).1 = 2 → ∀ t < (sel d).2, """ + PIVOT + """) → ∀ p : ℕ,
-    Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c="c") + """) ∧
-(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
-  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → (∀ d, (sel d).1 = 2 → (sel d).2 = 0) → ∀ p : ℕ,
-    Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c="c") + """) ∧
-(∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
-  let c := Programs.AdamMlp.Cfg.mk Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η β₁ β₂ e0
-  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ p : ℕ,
-    Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c="c") + """)
-""",
+    lean_identity=all_degrees_identity("Programs.StableDeg.ConvDeg p " + _ADAM_SEL.format(c="c")),
 )
 
 

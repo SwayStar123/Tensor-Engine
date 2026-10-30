@@ -1,6 +1,7 @@
 import TensorEngine.Generated.NetLaw
 import TensorEngine.Proofs.AdamRelu.Momentum
 import TensorEngine.Proofs.BatchLimit.Relu
+import TensorEngine.Proofs.NetLaw.AdamDegree
 import TensorEngine.Proofs.NetLaw.NormAdam
 import TensorEngine.Proofs.NetLaw.ReluFresh
 import TensorEngine.Proofs.NetLaw.Sgd
@@ -74,6 +75,14 @@ theorem adam_mlp_t_steps_network_law_identity_holds : adam_mlp_t_steps_network_l
   intro c T hc
   exact ⟨fun t ht => Programs.AdamMlp.adam_out_limit_netLaw hc ht,
     fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc sel hsel hf⟩
+
+theorem adam_net_avg_all_degrees_network_law_identity_holds : adam_net_avg_all_degrees_network_law_identity := by
+  refine ⟨fun c T hc _D sel hsel hpiv p f L hf =>
+      Programs.StableDeg.adam_net_avg_all_degrees_network_law hc sel hsel hpiv p f L hf,
+    fun c T hc _D sel hsel hk p f L hf =>
+      Programs.StableDeg.adam_net_avg_all_degrees_no_pivot_network_law hc sel hsel hk p f L hf, ?_⟩
+  intro η β₁ β₂ e0 T hb2 hb2' he hη hb0 hb1 c _D sel hsel p f L hf
+  exact Programs.StableDeg.adam_tanh_all_degrees_network_law η β₁ β₂ e0 T hb2 hb2' he hη hb0 hb1 sel hsel p f L hf
 
 theorem norm_mlp_adam_t_steps_network_law_identity_holds : norm_mlp_adam_t_steps_network_law_identity := by
   intro c T ha hε
