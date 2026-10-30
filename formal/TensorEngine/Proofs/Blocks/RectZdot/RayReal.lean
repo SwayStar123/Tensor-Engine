@@ -1,4 +1,9 @@
-/- Transfer to real class ratios (`class_ray_transfer_real'`), bounded Lipschitz nonlinearities and tests. -/
+/- Transfer to real class ratios (`class_ray_transfer_real`), bounded Lipschitz nonlinearities and tests. The class
+   program and the block program of a rational point d / q within δ of ρ run as two masked square programs on the
+   same matrices; with bounded nonlinearities the mismatch rows carry deterministic energy, so the quantitative
+   stability theorem (`gvars_msApprox64`) bounds their G-var difference by 64 η T_s, η ~ δ (`gvar_approx`), and the
+   class averages differ by Ψ(η) (`avg_prob`). Two such block limits are then within Ψ(δ_a) + Ψ(δ_b) (`gap_le`), so the
+   limits along a reference sequence of rational points are Cauchy. -/
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
 
@@ -900,8 +905,10 @@ structure Appr (P : CSpec) (ρ : Fin P.C → ℝ) (ρ0 : ℝ) (K0 : ℕ) where
   hδ : δ ≤ ρ0 / 2
   hdev : ∀ c, |ρ c - d c / q| < δ
 
-/-- **Transfer to real class ratios** (the statement of `class_ray_transfer_real`). -/
-theorem class_ray_transfer_real' (P : CSpec) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
+/-- **Transfer to real class ratios** (bounded Lipschitz nonlinearities, bounded Lipschitz test functions). For class
+    sizes with n_c(N) / N → ρ_c > 0 (any reals) the class-c average converges in probability to a deterministic L, and
+    L is the limit of the block limits of every rational approximation d_c(j) / q(j) → ρ_c. -/
+theorem class_ray_transfer_real (P : CSpec) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
     (hφb : ∀ k, ∃ B : ℝ, ∀ u, |P.φ k u| ≤ B) (n : ℕ → Fin P.C → ℕ) (ρ : Fin P.C → ℝ) (hρ : ∀ c, 0 < ρ c)
     (hn : ∀ c, Tendsto (fun N => (n N c : ℝ) / N) atTop (𝓝 (ρ c))) (K : ℕ) (c : Fin P.C)
     (f : (Fin K → ℝ) → ℝ) (Lf : NNReal) (hf : LipschitzWith Lf f) (hfb : ∃ B : ℝ, ∀ u, |f u| ≤ B) :
