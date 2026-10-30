@@ -85,7 +85,7 @@ from .activations import (ACTIVATIONS, resolve, traced_formulas, traced_function
                           traced_shifted)
 from .assumptions import Stated
 from .exponents import ONE, Mono
-from .fused_reference import REFERENCES, SDPA_ROLES
+from .fused_reference import KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, SCORES, VALUE_SHARED, usable_roles
 from .graph import Count, Dim, Graph, Op, Reduction, Tensor
 from .init_law import InitLaw, matrices, orthogonal_
 from .norm_ball import NormBall
@@ -2835,9 +2835,12 @@ class _Builder:
         return replace(x, tensor=y)
 
     def attention(self, n, q, k, v, over, axes, scales, *, mask, mask_count, keys, dropout, training, prefix,
-                  output_name, attention_layout, query_axis, key_axis, query_sizes, key_sizes):
+                  output_name, attention_layout, query_axis, key_axis, query_sizes, key_sizes,
+                  roles: frozenset[str] = frozenset(), obstacle: str | None = None):
         """Compose attention once for module and functional frontends. A key position extent that differs from
-        the query's (cross-attention, appended positions) is the finite key count."""
+        the query's (cross-attention, appended positions) is the finite key count. Its intermediates of the
+        ``roles`` the caller's reference path returns are measured there; the others are hidden (``obstacle``: why
+        the reference cannot return them)."""
         count = checked_key_count(n, query_axis, key_axis, query_sizes, key_sizes)
         first_op = len(self.g.ops)
         scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales), keys=keys,
@@ -2857,12 +2860,11 @@ class _Builder:
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
-        reference = n.target in REFERENCES and not any(dropout)
-        reason = (f"internal to the fused attention {n.name}, whose dropout mask no reference path reproduces"
-                  if n.target in REFERENCES else f"internal to the fused attention {n.name}")
+        role_of = {"contract": SCORES, "keymask": MASKED, "softmax": PROBS}      # engine op kind -> role
+        reason = f"internal to the fused attention {n.name}" + (f", whose {obstacle}" if obstacle else "")
         for op in self.g.ops[first_op:]:
-            if reference:
-                self.traced.internal_nodes[op.output.name] = (n.name, SDPA_ROLES[op.kind])
+            if role_of.get(op.kind) in roles:
+                self.traced.internal_nodes[op.output.name] = (n.name, role_of[op.kind])
             else:
                 self.hide(op.output.name, reason)
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
@@ -4048,6 +4050,7 @@ class _Builder:
 
     def matmul(self, n, args) -> Value:
         a, b = args
+        shared = OPERAND_SHARED if OPERAND_SHARED in usable_roles(n)[0] else None
         if any(isinstance(v, Value) and v.kind == "param" for v in (a, b)):
             raise FrontendError(TOKEN_MIXING.format(f"{n.name}: matmul with a parameter used directly") + "; a "
                                 "feature map should be an nn.Linear")
@@ -4064,7 +4067,7 @@ class _Builder:
             b = self.attention_operand(n, b, n.args[1], "_key", positions=1,
                                        singleton_indices=range(len(b.axes) - 1),
                                        target_features=[axis for axis in a.axes if axis.role == "feat"],
-                                       shared_role="operand_shared")
+                                       shared_role=shared)
             y = self.g.contract(a.tensor, b.tensor, over=a.axes[-1].dim, name=n.name,
                                 key_count=checked_key_count(n, position_axis(n, a), b.axes[-1],
                                                             query_sizes, key_sizes))
@@ -4076,7 +4079,7 @@ class _Builder:
             v = self.attention_operand(n, b, n.args[1], "_value", positions=1,
                                        singleton_indices=range(len(b.axes) - 2),
                                        target_features=[axis for axis in probs.axes if axis.role == "feat"]
-                                       + value_features[-1:], shared_role="operand_shared")
+                                       + value_features[-1:], shared_role=shared)
             query_axis, key_axis = [axis for axis in probs.axes if axis.role == "pos"][-2:]
             count = checked_key_count(n, query_axis, key_axis, self.sizes(n.args[0], -2), self.sizes(n.args[0], -1))
             # the output has the queries' positions, not the values'
@@ -4106,15 +4109,15 @@ class _Builder:
         k_features = [axis for axis in args[1].axes if axis.role == "feat"]
         v_features = [axis for axis in args[2].axes if axis.role == "feat"]
         rates = self.literal(n, 4, "dropout_p", 0.0)         # SDPA always applies dropout when nonzero
-        reproducible = not any(rates)
+        roles, obstacle = usable_roles(n, dropout_p=rates)
         k = self.attention_operand(n, args[1], n.args[1], "_key", positions=1,
                                    singleton_indices=key_singleton_heads,
                                    target_features=query_features[:-1] + k_features[-1:] if enable_gqa[0] else None,
-                                   grouped=enable_gqa[0], shared_role="key_shared" if reproducible else None)
+                                   grouped=enable_gqa[0], shared_role=KEY_SHARED if KEY_SHARED in roles else None)
         v = self.attention_operand(n, args[2], n.args[2], "_value", positions=1,
                                    singleton_indices=value_singleton_heads,
                                    target_features=query_features[:-1] + v_features[-1:] if enable_gqa[0] else None,
-                                   grouped=enable_gqa[0], shared_role="value_shared" if reproducible else None)
+                                   grouped=enable_gqa[0], shared_role=VALUE_SHARED if VALUE_SHARED in roles else None)
         query_sizes = self.sizes(n.args[0], -2)
         key_sizes = self.sizes(n.args[1], -2)
         causal = bool(arg("is_causal", 5, False))
@@ -4132,7 +4135,8 @@ class _Builder:
                                      mask=mask, mask_count=mask_count, keys=self.factor(*key_sizes), dropout=rates,
                                      training=[True] * len(rates), prefix=n.name, output_name=n.name,
                                      attention_layout=False, query_axis=position_axis(n, q),
-                                     key_axis=position_axis(n, k), query_sizes=query_sizes, key_sizes=key_sizes)
+                                     key_axis=position_axis(n, k), query_sizes=query_sizes, key_sizes=key_sizes,
+                                     roles=roles, obstacle=obstacle)
         return attended
 
     def reshape(self, n, x: Value) -> Value:
