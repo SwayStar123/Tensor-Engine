@@ -776,6 +776,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (need executable redistribution rules),
        uses of a runtime-selected fixed table other than views, selections, + and * (e.g. a scalar multiple of it),
        and selection arguments that scale with the width (SD3's crop reshapes to the width; with growing tables),
+       a fixed table indexed by a tensor built from the batch extent (`table[arange(x.shape[0])]`) is frozen at the
+       traced batch, not rejected,
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing position-axis selection and duplicate index tables (need selected-use covariance rules), reordered feature axes,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
