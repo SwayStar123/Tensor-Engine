@@ -373,6 +373,16 @@ theorem key_position_null_identity_holds : key_position_null_identity := by
         rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun j _ => by rw [hx j]; ring
     _ = 0 := by rw [hkey a, mul_zero]
 
+theorem key_position_null_causal_softmax_shift_invariant_holds : key_position_null_causal_softmax_shift_invariant :=
+  key_position_null_identity_holds.1
+
+theorem key_position_null_softmax_shift_invariant_holds : key_position_null_softmax_shift_invariant :=
+  key_position_null_identity_holds.2.1
+
+theorem key_position_null_key_gradient_annihilates_position_constants_holds :
+    key_position_null_key_gradient_annihilates_position_constants :=
+  fun T dk n p g q x v c hp hx => (key_position_null_identity_holds.2.2 T dk n p g q x v c hp hx).2.2
+
 theorem depth_cone_identity_holds : depth_cone_identity := by
   intro r w lam a b ha hab hw hlam
   have hb : 0 < b := lt_of_lt_of_le ha hab

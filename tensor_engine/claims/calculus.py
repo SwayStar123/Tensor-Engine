@@ -69,35 +69,34 @@ SPECTRAL_ENTRY_SCALE = Claim(
              "dual.Dual.entry (singular values `dual_step`'s), "
              "calculus.Kronecker.entry (full rank: singular values s^(1-2e)), calculus.Rotated.entry "
              "(two-sided SOAP, full rank: U V^T)"),
-    statement=("A matrix Q = U diag(sigma) V^T with U (m x r) and V (n x r) having orthonormal columns "
-               "(U^T U = V^T V = 1) has ||Q||_F^2 = sum_k sigma_k^2 (exact); for equal singular values s it is "
-               "r s^2, so the RMS of the m n entries is s sqrt(r / (m n)). Muon's Q = U V^T has s = 1; the "
-               "'flat' assumption of the rule is that the entries are all of this RMS scale (the identity "
-               "fixes only the RMS). With m = N^fan_out, n = N^fan_in, r = N^rank and s = N^sing the entry "
-               "exponent is sing + (rank - fan_in - fan_out)/2: for r = min(fan_in, fan_out) this is "
-               "sing - max(fan_in, fan_out)/2, for r = 1 it is sing - (fan_in + fan_out)/2. For r = min(R, "
-               "min(fan_in, fan_out)) the entry N^((r - fan_in - fan_out)/2) is increasing in r, so it is the min of "
-               "this reading at rank = R and at rank = min(fan_in, fan_out): the rule applies the claim to each and "
-               "takes the min (one power law when R and the fans are ordered on every axis, else an Envelope). About "
-               "the mathematical matrix (Mathlib `Matrix`), not an executable op. "
-               "Second part (round 3), how far the executed Muon (`Ops.orthogonalise` = torch_optim.orthogonalise, "
-               "k Newton-Schulz steps of the quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 on the normalised "
-               "singular values t = s / (||s||_2 + eps), `newton_schulz_spectral`) realises s = 1: (a) for t in "
-               "[0, 1], min(3^k t, 17/25) <= p^k(t) <= min(3.4445^k t, 121/100): below the band the orbit grows "
-               "geometrically, between 3x and 3.4445x per step, so a small singular value comes out as Theta(t) "
-               "times a k-dependent constant, not 1; (b) explicit step count: if 3^k t_min >= 17/25 (k >= "
-               "log_3(17/(25 t_min))), every t in [t_min, 1] ends in the band [17/25, 121/100] (k = 5: t_min = "
-               "7/2500; `newton_schulz_band` lowers it with a sharper growth factor); (c) for the executed output O of g = U diag(s) V^T (orthonormal "
-               "columns, s >= 0, eps >= 0) and 3^k t_min >= 17/25: (17/25)^2 #{i : s_i > 0, s_i >= t_min (||s||_2 + "
-               "eps)} <= ||O||_F^2 <= (121/100)^2 #{i : s_i != 0}; (d) the honest condition on the normalisation: "
-               "s_i >= t_min (sqrt(r) s_max + eps) implies s_i >= t_min (||s||_2 + eps) (r = number of singular "
-               "values, s_max >= all of them). Normalisation alone guarantees no t_min > 0: t_i <= s_i / ||s||_2 can "
-               "be arbitrarily small, and for r comparable singular values t ~ r^-1/2. So the s = 1 reading of the "
-               "rule (sing = 0) holds within [0.68, 1.21] for the singular values with s_i / s_max >= t_min "
-               "(sqrt(r) + eps / s_max); with the fixed k = 5 a flat spectrum is covered for r <= (2500/7)^2 ~ "
-               "1.3e5 (proved; ~4e5 numerically), while for r -> infinity at fixed k the output singular values "
-               "are <= 3.4445^5 r^-1/2 -> 0, i.e. exponent -rank/2 instead of 0 (a fixed step count is a "
-               "finite-width approximation of the polar factor)."),
+    statement=("A matrix Q = U diag(sigma) V^T with U (m x r) and V (n x r) having orthonormal columns (U^T U = V^T V "
+               "= 1) has ||Q||_F^2 = sum_k sigma_k^2 (exact); for equal singular values s it is r s^2, so the RMS of "
+               "the m n entries is s sqrt(r / (m n)). Muon's Q = U V^T has s = 1; the 'flat' assumption of the rule is "
+               "that the entries are all of this RMS scale (the identity fixes only the RMS). With m = N^fan_out, n = "
+               "N^fan_in, r = N^rank and s = N^sing the entry exponent is sing + (rank - fan_in - fan_out)/2: for r = "
+               "min(fan_in, fan_out) this is sing - max(fan_in, fan_out)/2, for r = 1 it is sing - (fan_in + "
+               "fan_out)/2. For r = min(R, min(fan_in, fan_out)) the entry N^((r - fan_in - fan_out)/2) is increasing "
+               "in r, so it is the min of this reading at rank = R and at rank = min(fan_in, fan_out): the rule "
+               "applies the claim to each and takes the min (one power law when R and the fans are ordered on every "
+               "axis, else an Envelope). About the mathematical matrix (Mathlib `Matrix`), not an executable op. "
+               "Second part (round 3), how far the executed Muon (`Ops.orthogonalise` = torch_optim.orthogonalise, k "
+               "Newton-Schulz steps of the quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 on the normalised "
+               "singular values t = s / (||s||_2 + eps), `newton_schulz_spectral`) realises s = 1: (a) for t in [0, "
+               "1], min(3^k t, 17/25) <= p^k(t) <= min(3.4445^k t, 121/100): below the band the orbit grows "
+               "geometrically, between 3x and 3.4445x per step, so a small singular value comes out as Theta(t) times "
+               "a k-dependent constant, not 1; (b) explicit step count: if 3^k t_min >= 17/25 (k >= log_3(17/(25 "
+               "t_min))), every t in [t_min, 1] ends in the band [17/25, 121/100] (k = 5: t_min = 7/2500; "
+               "`newton_schulz_band` lowers it with a sharper growth factor); (c) for the executed output O of g = U "
+               "diag(s) V^T (orthonormal columns, s >= 0, eps >= 0) and 3^k t_min >= 17/25: (17/25)^2 #{i : s_i > 0, "
+               "s_i >= t_min (||s||_2 + eps)} <= ||O||_F^2 <= (121/100)^2 #{i : s_i != 0}; (d) the honest condition on "
+               "the normalisation: s_i >= t_min (sqrt(r) s_max + eps) implies s_i >= t_min (||s||_2 + eps) (r = number "
+               "of singular values, s_max >= all of them). Normalisation alone guarantees no t_min > 0: t_i <= s_i / "
+               "||s||_2 can be arbitrarily small, and for r comparable singular values t ~ r^-1/2. So the s = 1 "
+               "reading of the rule (sing = 0) holds within [0.68, 1.21] for the singular values with s_i / s_max >= "
+               "t_min (sqrt(r) + eps / s_max); with the fixed k = 5 a flat spectrum is covered for r <= (2500/7)^2 ~ "
+               "1.3e5 (proved; ~4e5 numerically), while for r -> infinity at fixed k the output singular values are <= "
+               "3.4445^5 r^-1/2 -> 0, i.e. exponent -rank/2 instead of 0 (a fixed step count is a finite-width "
+               "approximation of the polar factor)."),
     terms=((("sing", F(1)), ("rank", F(1, 2)), ("fan_in", F(-1, 2)), ("fan_out", F(-1, 2))),),
     lean_identity="""
 (∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (σ : Fin r → ℝ),
@@ -134,18 +133,18 @@ DUAL_STEP = Claim(
     name="dual_step",
     used_by=("dual.Dual.entry (steepest descent in each parameter's derived norm, `param_geometry.ParamNorm`: the "
              "singular values of its unit-norm step, which `spectral_entry_scale` turns into the entry scale)"),
-    statement=("A block from R^n (RMS norm) to R^m (RMS norm) has operator norm sqrt(n / m) ||W||_op. Let G = U diag(s) "
-               "V^T (U, V orthonormal columns, s >= 0) and D = sqrt(m / n) U V^T. Exact: (a) RMS(D x) <= RMS(x) for every "
-               "x, with equality on V's column span, so D has unit RMS→RMS norm; (b) <G, D>_F = sqrt(m / n) sum_k s_k; "
-               "(c) every D' with RMS(D' x) <= RMS(x) for all x has <G, D'>_F <= sqrt(m / n) sum_k s_k: D is the "
-               "steepest-descent direction at unit norm. Exponent reading: its singular values are sqrt(m / n); with "
-               "m = N^fan_out and n = N^fan_in, sing = (fan_out - fan_in) / 2. The vector blocks of a `ParamNorm` are "
-               "this formula at r = 1: a unit-RMS column (n = 1), a row against an RMS input (m = 1), a sign (m = n = 1). "
-               "Stated, not proved here: a norm that is the max over independent blocks (diag indices, a stack's "
-               "members, a lookup's columns, whose ℓ1→RMS operator norm is the largest column's RMS) has its dual "
-               "block by block. "
-               "About the mathematical step; the executed `dual.Dual` reaches a matrix block's polar factor by "
-               "Newton-Schulz (`spectral_entry_scale`'s band) and normalises vector blocks exactly."),
+    statement=("A block from R^n (RMS norm) to R^m (RMS norm) has operator norm sqrt(n / m) ||W||_op. Let G = U "
+               "diag(s) V^T (U, V orthonormal columns, s >= 0) and D = sqrt(m / n) U V^T. Exact: (a) RMS(D x) <= "
+               "RMS(x) for every x, with equality on V's column span, so D has unit RMS→RMS norm; (b) <G, D>_F = "
+               "sqrt(m / n) sum_k s_k; (c) every D' with RMS(D' x) <= RMS(x) for all x has <G, D'>_F <= sqrt(m / n) "
+               "sum_k s_k: D is the steepest-descent direction at unit norm. Exponent reading: its singular values are "
+               "sqrt(m / n); with m = N^fan_out and n = N^fan_in, sing = (fan_out - fan_in) / 2. The vector blocks of "
+               "a `ParamNorm` are this formula at r = 1: a unit-RMS column (n = 1), a row against an RMS input (m = "
+               "1), a sign (m = n = 1). Stated, not proved here: a norm that is the max over independent blocks (diag "
+               "indices, a stack's members, a lookup's columns, whose ℓ1→RMS operator norm is the largest column's "
+               "RMS) has its dual block by block. About the mathematical step; the executed `dual.Dual` reaches a "
+               "matrix block's polar factor by Newton-Schulz (`spectral_entry_scale`'s band) and normalises vector "
+               "blocks exactly."),
     terms=((("fan_out", F(1, 2)), ("fan_in", F(-1, 2))),),
     lean_identity="""
 ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : Fin r → ℝ),
@@ -215,20 +214,18 @@ GRAM_EIGENVALUE = Claim(
 KRONECKER_RANK_ONE = Claim(
     name="kronecker_rank_one",
     used_by="calculus.Kronecker.entry (rank one: Q(G) = lambda^-(e_left + e_right) G, lambda = ||G||_F^2)",
-    statement=("For a rank-one G = a b^T (a, b nonzero) with lambda = ||G||_F^2 = sum_ij G_ij^2, and ANY "
-               "functions f, h of the eigenvalues (the matrix function is Mathlib's continuous functional "
-               "calculus `cfc` of the symmetric matrices L = G G^T and R = G^T G, equal to the spectral "
-               "function on the spectrum {0, lambda}): f(L) G h(R) = f(lambda) h(lambda) G (exact; "
-               "f(0), h(0) drop out because G lives on the eigenvalue-lambda eigenspaces). With "
-               "f(x) = (x + eps)^-e_left, h(x) = (x + eps)^-e_right (Shampoo's damped inverse roots, "
-               "eps >= 0, executed as `calculus.Kronecker.inverse_root`) this gives "
-               "Q(G) = (lambda + eps)^-(e_left + e_right) G. Entry exponent (eps = 0): entry - e lambda with "
-               "e = e_left + e_right and lambda's exponent as in `gram_eigenvalue` read for the singular "
-               "value ||G||_F (the rule passes lam_power = e * lambda's exponent). Matrix powers are "
-               "Mathlib's `cfc`, a mathematical transform, not an executable op. The executed Shampoo accumulates "
-               "L, R as EMAs of G G^T over steps (using the group's beta2), which is rank one only for one example / step: "
-               "that the statistics are rank one is the rule's assumption (Qiu et al.), the identity is about "
-               "L = G G^T itself."),
+    statement=("For a rank-one G = a b^T (a, b nonzero) with lambda = ||G||_F^2 = sum_ij G_ij^2, and ANY functions f, "
+               "h of the eigenvalues (the matrix function is Mathlib's continuous functional calculus `cfc` of the "
+               "symmetric matrices L = G G^T and R = G^T G, equal to the spectral function on the spectrum {0, "
+               "lambda}): f(L) G h(R) = f(lambda) h(lambda) G (exact; f(0), h(0) drop out because G lives on the "
+               "eigenvalue-lambda eigenspaces). With f(x) = (x + eps)^-e_left, h(x) = (x + eps)^-e_right (Shampoo's "
+               "damped inverse roots, eps >= 0, executed as `calculus.Kronecker.inverse_root`) this gives Q(G) = "
+               "(lambda + eps)^-(e_left + e_right) G. Entry exponent (eps = 0): entry - e lambda with e = e_left + "
+               "e_right and lambda's exponent as in `gram_eigenvalue` read for the singular value ||G||_F (the rule "
+               "passes lam_power = e * lambda's exponent). Matrix powers are Mathlib's `cfc`, a mathematical "
+               "transform, not an executable op. The executed Shampoo accumulates L, R as EMAs of G G^T over steps "
+               "(using the group's beta2), which is rank one only for one example / step: that the statistics are rank "
+               "one is the rule's assumption (Qiu et al.), the identity is about L = G G^T itself."),
     terms=((("entry", F(1)), ("lam_power", F(-1))),),
     lean_identity="""
 ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ), a ≠ 0 → b ≠ 0 →
@@ -414,9 +411,9 @@ ADAM_DAMPING = Claim(
 
 ORTHOGONAL_DAMPING = Claim(
     name="orthogonal_damping",
-    used_by=("calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, `torch_optim.orthogonalise`), "
-             "calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F), dual.Dual.eps (each block's "
-             "G / (||G||_F + eps))"),
+    used_by=("calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, "
+             "`torch_optim.orthogonalise`), calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F), "
+             "dual.Dual.eps (each block's G / (||G||_F + eps))"),
     statement=("The executed Muon input normalisation X = G / (||G||_F + eps) is invariant under "
                "G -> c G, eps -> c eps for c > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps)); "
                "||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, "
@@ -438,8 +435,8 @@ ORTHOGONAL_DAMPING = Claim(
 
 KRONECKER_DAMPING = Claim(
     name="kronecker_damping",
-    used_by=("calculus.Kronecker.eps (Shampoo: eps is added to the eigenvalues of L and R, `calculus.Kronecker.inverse_root`; "
-             "exponent = lambda's)"),
+    used_by=("calculus.Kronecker.eps (Shampoo: eps is added to the eigenvalues of L and R, "
+             "`calculus.Kronecker.inverse_root`; exponent = lambda's)"),
     statement=("Shampoo's damped inverse root of an eigenvalue is f(lambda) = (lambda + eps)^-e. The eigenvalue "
                "lambda = sigma^2 is homogeneous of degree 2 in the gradient (`gram_eigenvalue`), so eps must be "
                "of degree 2 as well: scaling G by c and eps by c^2 gives f_{c^2 eps}(c^2 lambda) = c^-2e "
@@ -478,6 +475,19 @@ GRAFT_NORM = Claim(
   Real.sqrt (N ^ fo * N ^ fi * (N ^ s) ^ 2 / (N ^ fo * N ^ fi)) = N ^ ({c0_norm_entry} * s)
 """,
 )
+
+# a rank-one gradient a b^T in bases whose first columns are a / |a| and b / |b| (its own eigenbases)
+_OWN_EIGENBASES = """∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 →
+  ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ),
+    Matrix.transpose QL * QL = 1 → Matrix.transpose QR * QR = 1 →
+    (∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a)) →
+    (∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)) →
+    ∀ G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ, G = Matrix.vecMulVec a b →"""
+# its sign step rotated back is the unit rank-one (a / |a|)(b / |b|)^T
+_UNIT_RANK_ONE_STEP = """∀ i j, (QL
+          * Matrix.of (fun k l => ((SignType.sign ((Matrix.transpose QL * G * QR) k l) : SignType) : ℝ))
+          * Matrix.transpose QR) i j
+        = a i / Real.sqrt (dotProduct a a) * (b j / Real.sqrt (dotProduct b b))"""
 
 ROTATED_RANK_ONE = Claim(
     name="rotated_rank_one",
@@ -528,21 +538,13 @@ ROTATED_RANK_ONE = Claim(
                "(the one-sided rule's rotated_in = 1). About mathematical matrices, not an executable op "
                "(tests/test_claims_calculus.py checks (1) on the executed `torch_precond` SOAP at step 1)."),
     terms=(),
-    facts=frozenset({"own_eigenbasis_sign_step_is_unit_rank_one"}),
-    lean_identity="""
-(∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 →
-  ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ),
-    Matrix.transpose QL * QL = 1 → Matrix.transpose QR * QR = 1 →
-    (∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a)) →
-    (∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)) →
-    ∀ G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ, G = Matrix.vecMulVec a b →
+    facts={"own_eigenbasis_sign_step_is_unit_rank_one": _OWN_EIGENBASES + "\n      " + _UNIT_RANK_ONE_STEP},
+    lean_identity="\n(" + _OWN_EIGENBASES + """
       (∀ i j, (Matrix.transpose QL * G * QR) i j
           = if i = 0 ∧ j = 0 then Real.sqrt (dotProduct a a) * Real.sqrt (dotProduct b b) else 0) ∧
       (∀ i j, ((SignType.sign ((Matrix.transpose QL * G * QR) i j) : SignType) : ℝ)
           = if i = 0 ∧ j = 0 then 1 else 0) ∧
-      (∀ i j, (QL * Matrix.of (fun k l => ((SignType.sign ((Matrix.transpose QL * G * QR) k l) : SignType) : ℝ))
-          * Matrix.transpose QR) i j
-        = a i / Real.sqrt (dotProduct a a) * (b j / Real.sqrt (dotProduct b b)))) ∧
+      (""" + _UNIT_RANK_ONE_STEP + """)) ∧
 (∀ (m n : ℕ) (G : Matrix (Fin m) (Fin n) ℝ) (QL : Matrix (Fin m) (Fin m) ℝ) (QR : Matrix (Fin n) (Fin n) ℝ),
   Matrix.transpose QL * QL = 1 → Matrix.transpose QR * QR = 1 → ∀ eps : ℝ, 0 ≤ eps →
   (∑ i, ∑ j, (QL * Matrix.of (fun k l => (Matrix.transpose QL * G * QR) k l

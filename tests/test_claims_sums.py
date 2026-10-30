@@ -7,6 +7,7 @@ claims in tensor_engine/claims/sums.py.
 (b) tests marked ``# needs rule integration`` fail until `rules.sum_gains` / `rules._effective_count` read
     ``rules.EQUICORRELATED_SUM`` (see the integration snippets in the worker report).
 """
+import dataclasses
 import itertools
 from fractions import Fraction
 
@@ -161,7 +162,7 @@ def test_centred_mean_square_needs_only_the_off_diagonal_sum():
 
     def centred(terms):
         return lambda o: sum((x(o) - sum(y(o) for y in terms) / n) ** 2 for x in terms) / n
-    assert _expect(outcomes, centred(X)) == (1 - CENTRED_MEAN_SQUARE.value("removed") / n) * v
+    assert _expect(outcomes, centred(X)) == (1 - F(1, n)) * v
     assert CENTRED_MEAN_SQUARE.evaluate(ms=float(v), n=n) == pytest.approx(float(_expect(outcomes, centred(X))))
     shifted = [lambda o, x=x: x(o) - sum(y(o) for y in X) / n for x in X]      # centred: off-diagonal sum < 0
     v_shifted = sum(_expect(outcomes, lambda o, x=x: x(o) ** 2) for x in shifted) / n
@@ -193,5 +194,6 @@ def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
         r = ms / (ms + 1.0)
         return pytest.approx(((r ** 0.5), ((1 - (1 + r * (2 - r)) / 8) / (ms + 1.0)) ** 0.5))
     assert readings() == closed_form(4 * (1 - 1 / 8))
-    patch_claim(monkeypatch, norm_module, "CENTRED_MEAN_SQUARE", with_constants(CENTRED_MEAN_SQUARE, removed=4))
+    patch_claim(monkeypatch, norm_module, "CENTRED_MEAN_SQUARE",
+                dataclasses.replace(CENTRED_MEAN_SQUARE, evaluator=lambda constants, *, ms, n: ms * (1 - 4 / n)))
     assert readings() == closed_form(4 * (1 - 4 / 8))

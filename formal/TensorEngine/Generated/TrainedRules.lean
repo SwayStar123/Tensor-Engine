@@ -14,7 +14,8 @@ namespace TensorEngine
 /-- Deterministic. If an m x n matrix W (m, n >= 1) has |W v|^2 <= C (m + n) |v|^2 for every vector v (`OpBound`: squared operator norm at most C (m + n)), then for every factor k and EVERY vector u (no hypothesis on how u was produced: it may be built from W^T by backpropagation, depend on W through training, anything), the executed `Ops.linear k W u` has ms <= k^2 C (n + n^2/m) ms(u). Exponent reading: with C = 64 sd^2, W of fan_in n = N^fi and fan_out m = N^fo, the squared RMS gain 64 k^2 sd^2 (n + n^2/m) has scale sigma + factor + max(fi - fo/2, fi/2) - the engine's spectral propagation gain exactly (it exceeds the 'independent' reading n only when fi > fo, e.g. a readout). Not covered: a bound for the matrix itself; it is the hypothesis `OpBound` (for Gaussian entries on an event of probability 1 - (9 e^-8)^(m+n), `trained_gaussian_event`).
     Used by: rules.propagation_gain ('spectral', the default): the gain of a random init matrix on an input change that may depend on the matrix in any way (backpropagation through it included); `LinLayer.TClaims` / `nodeHyp_linear_trained`. -/
 def trained_opnorm_gain_identity : Prop :=
-  ∀ (m nn : ℕ), 0 < m → 0 < nn → ∀ (k C : ℝ) (W : Fin m → Fin nn → ℝ), Rules.Trained.OpBound m nn C W →
+  ∀ (m nn : ℕ), 0 < m → 0 < nn → ∀ (k C : ℝ) (W : Fin m → Fin nn → ℝ),
+    Rules.Trained.OpBound m nn C W →
     ∀ u : Fin nn → ℝ,
       Ops.meanSquare m (Ops.linear k W u) ≤ k ^ 2 * C * ((nn : ℝ) + (nn : ℝ) ^ 2 / m) * Ops.meanSquare nn u
 
@@ -63,7 +64,8 @@ def propagation_split_scaling : Prop :=
 /-- For every sizes m, p >= 1 and every k != 0 there is a probability space with a p x m matrix Z of independent N(0, 1) entries, b = k Z^T 1 (b_j = k sum_i Z_ij: built from W^T, so NOT independent of Z: E[Z_0j b_j] = k != 0) and e a vector of independent N(0, 1) entries independent of Z, satisfying every hypothesis of `propagation_split`, with E b_j^2 = k^2 p and E e_j^2 = 1 both nonzero: the split is not degenerate (neither part zero, the built part dependent on W). The `Ops.linear` output's exact second moment for such b is `transpose_reuse_mixed`'s; this claim is only that the hypotheses are met.
     Used by: `propagation_split`: its hypotheses are satisfiable by a built part that depends on W. -/
 def propagation_split_nonvacuous_identity : Prop :=
-  ∀ (m p : ℕ), 0 < m → 0 < p → ∀ k : ℝ, k ≠ 0 → ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω))
+  ∀ (m p : ℕ), 0 < m → 0 < p → ∀ k : ℝ, k ≠ 0 →
+    ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω))
       (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
     (∀ i j, Measurable (Z i j)) ∧ iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) ∧
     (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) ∧ (∀ j, MemLp (b j) 2) ∧ (∀ j, MemLp (e j) 2) ∧
@@ -126,7 +128,7 @@ def trained_output_in_probability_identity : Prop :=
     (M T : Rules.Mlp2Net Ω d0 n1 n2 n3),
     (∀ N (ω : Ω N), ω ∈ E N → Rules.Trained.Mlp2Agree M T N ω) → (∀ c, Rules.MsInt Ω n3 (T.dz3 c)) →
     ∀ vs, Rules.EvaluatesTo 1 Rules.Mlp2.ops vs → (∀ i (hi : i < vs.length), Rules.ChangeR A r (T.q i) vs[i]) →
-    ∀ (h8 : 8 < vs.length), let v := vs[8]
+    ∃ (h8 : 8 < vs.length), let v := vs[8]
     (∀ e, v.2.1 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
       volume.real {ω : Ω N | t * (C * N ^ (2 * Rules.Exp.val A r e)) ≤ Ops.meanSquare (n3 N) (M.dz3 0 N ω)}
         ≤ 1 / t + volume.real (E N)ᶜ) ∧

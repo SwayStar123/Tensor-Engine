@@ -135,7 +135,8 @@ theorem trained_nonvacuous_history_muon_identity_holds : trained_nonvacuous_hist
       fun hc N hN => Rules.Trained.Witness.histMuonE_nonzero heps c hc N hN⟩
 
 theorem trained_output_in_probability_identity_holds : trained_output_in_probability_identity :=
-  fun A r _ _ _ _ _ _ _ E M T hag hMs _ _ hT h8 =>
-    Rules.Trained.mlp2_output_change_inProb (A := A) (r := r) E M T hag hMs (hT 8 h8)
+  fun A r _ _ _ _ _ _ _ E M T hag hMs _ hvs hT =>
+    have h8 : 8 < _ := by rw [hvs.unique Rules.Mlp2.evaluates]; decide
+    ⟨h8, Rules.Trained.mlp2_output_change_inProb (A := A) (r := r) E M T hag hMs (hT 8 h8)⟩
 
 end TensorEngine

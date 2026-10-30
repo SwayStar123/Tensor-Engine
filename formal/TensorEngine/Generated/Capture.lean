@@ -59,11 +59,28 @@ def key_position_null_identity : Prop :=
   (∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
     Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧
   (∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ), Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s) ∧
-  ∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ) (v : Fin n → ℝ) (c : ℝ),
+  ∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
+      (v : Fin n → ℝ) (c : ℝ),
     (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →
     (∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0) ∧
     (∀ a, ∑ j, ∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a = 0) ∧
     (∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0)
+
+/-- Consequence `causal_softmax_shift_invariant` of `key_position_null_identity`, read by the rules. -/
+def key_position_null_causal_softmax_shift_invariant : Prop :=
+  ∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
+    Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s
+
+/-- Consequence `softmax_shift_invariant` of `key_position_null_identity`, read by the rules. -/
+def key_position_null_softmax_shift_invariant : Prop :=
+  ∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ), Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s
+
+/-- Consequence `key_gradient_annihilates_position_constants` of `key_position_null_identity`, read by the rules. -/
+def key_position_null_key_gradient_annihilates_position_constants : Prop :=
+  ∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
+      (v : Fin n → ℝ) (c : ℝ),
+    (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →
+    ∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0
 
 /-- The weighted Kantorovich inequality gives the stated cone-coherence bound.
     Used by: capture.DEPTH_CONE_GEOMETRY (a pure inequality, tied to the engine only through that stated assumption). -/

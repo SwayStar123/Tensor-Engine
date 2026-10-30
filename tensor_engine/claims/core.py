@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Callable, Mapping
 
@@ -82,7 +82,8 @@ class Claim:
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
     (`regimes_read`).
-    ``facts``: named exact consequences that non-exponent rules consume.
+    ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
+    Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
     ``evaluator``: optional executable reading whose exact constants come from ``constants``.
     """
     name: str
@@ -95,7 +96,7 @@ class Claim:
     unattained: str = ""
     regime: Stated | None = None
     activation: str | None = None                    # executed activation instantiated by an activation-specific claim
-    facts: frozenset[str] = frozenset()
+    facts: Mapping[str, str] = field(default_factory=dict, hash=False)
     evaluator: Callable[..., Any] | None = None
     term_indices: tuple[int, ...] = ()
 
@@ -140,7 +141,7 @@ class Claim:
 
     def theorems(self) -> list[str]:
         """Names of the Lean theorems that must prove this claim."""
-        parts = ["identity"] + (["scaling"] if self.lean_scaling is not None else [])
+        parts = ["identity"] + (["scaling"] if self.lean_scaling is not None else []) + list(self.facts)
         return [f"{self.name}_{part}_holds" for part in parts]
 
     def _fill(self, template: str) -> str:
@@ -165,6 +166,9 @@ class Claim:
             out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine)."
                     f"{regime} -/\n"
                     f"def {self.name}_scaling : Prop :=\n{indent(self._fill(self.lean_scaling))}\n")
+        for fact, template in self.facts.items():
+            out += (f"\n/-- Consequence `{fact}` of `{self.name}_identity`, read by the rules. -/\n"
+                    f"def {self.name}_{fact} : Prop :=\n{indent(self._fill(template))}\n")
         return out
 
 

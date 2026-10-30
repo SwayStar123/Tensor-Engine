@@ -61,6 +61,11 @@ def with_constants(claim, **constants):
                                                                     for k, v in claim.constants)})
 
 
+def without_facts(claim, *facts):
+    """A copy of `claim` without the named `Claim.facts`."""
+    return claim.__class__(**{**claim.__dict__, "facts": {k: v for k, v in claim.facts.items() if k not in facts}})
+
+
 def patch_depth_coherence(monkeypatch, **channels):
     """Read the named channels' depth sums (`rules.depth_coherence`, e.g. ``prop="aligned"``) with the given coherence
     instead of the stated depth-coherence policy, whether the block is tied or not. These counterfactual policy changes

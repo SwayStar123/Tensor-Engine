@@ -5,7 +5,6 @@ and the claims hold for the code torch executes.
     hold numerically for the executed optimizer code (`torch_optim`, `torch_precond`), CPU float64.
 (b) tests marked ``# needs rule integration`` fail until `tensor_engine/calculus.py` reads its exponents from the
     claims (changing a claim's coefficient must change the transform's output)."""
-import dataclasses
 import itertools
 import math
 from fractions import Fraction
@@ -23,7 +22,7 @@ from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STE
                                   SIGN_STEP, SPECTRAL_ENTRY_SCALE)
 from tensor_engine import dual
 from tensor_engine.dual import Dual
-from tests.patching import patch_claim
+from tests.patching import patch_claim, without_facts
 
 F = Fraction
 ONE = Mono()
@@ -272,7 +271,7 @@ def test_rotated_rank_one_reads_its_proved_fact(monkeypatch):
     assert rank_one.structure is Structure.ALIGNED
     fact = "own_eigenbasis_sign_step_is_unit_rank_one"
     patch_claim(monkeypatch, calculus, "ROTATED_RANK_ONE",
-                dataclasses.replace(ROTATED_RANK_ONE, facts=ROTATED_RANK_ONE.facts - {fact}))
+                without_facts(ROTATED_RANK_ONE, fact))
     assert rank_one.structure is Structure.SIGN
     assert full.structure is Structure.FLAT                          # the full-rank reading is not this claim's
 
