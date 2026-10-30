@@ -67,7 +67,7 @@ from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          violates as _violates)
 from .claims.core import claim_terms_used, claims_used
-from .claims.attainment import attains_table, forward_upper_only
+from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
                           attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
@@ -677,7 +677,7 @@ def _attained_change(op, xs, change, live, frozen, partial, update_ok, claims_ok
 
 
 def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
-           with_desiderata: bool = False):
+           with_desiderata: bool = False, structure: InitStructure | None = None):
     """Build the LP rows and metadata, including negatively read forward tensors and each output's classified
     forward alternatives.
 
@@ -896,11 +896,11 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                                              len(forward_metadata[out][1]))
             relevant.update(var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
                             if var.kind == "F" and coefficient)
-    positivity = attains_table()
+    positivity, structure = attains_table(), structure or InitStructure(graph)
     forward_attainment = {}
     for out, roles in role_terms_of.items():
         op, terms, term_reads, claims_attained = forward_metadata[out]
-        term_attained = [not forward_upper_only(op, term, role, term_reads, positivity)
+        term_attained = [not forward_upper_only(op, term, role, term_reads, positivity, structure)
                          for term, role in zip(terms, roles)]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
     pruning = _pruned(desiderata)
@@ -1904,7 +1904,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
-    built = _build(graph, assumptions, known, zero, grown)
+    structure = InitStructure(graph)
+    built = _build(graph, assumptions, known, zero, grown, structure=structure)
     rows, stability = built.rows, built.stability
     reads, exempt, divided, imposed = built.reads, built.exempt, built.divided, built.imposed
     forward_attainment = built.forward_attainment
@@ -1975,7 +1976,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
     def desiderata() -> tuple[Desideratum, ...]:
         if not wanted:
-            built = _build(graph, assumptions, known, zero, grown, True)
+            built = _build(graph, assumptions, known, zero, grown, True, structure)
             wanted.append(built.desiderata)
             pruning.append(built.pruning)
         return wanted[0]
@@ -2036,6 +2037,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
+    derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})

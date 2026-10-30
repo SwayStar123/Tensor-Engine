@@ -292,7 +292,7 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     pruning = solve.Pruning((), (), ())
     built = solve.Build(rows=rows, stability=(), desiderata=(), reads=(), exempt=(), divided=frozenset(),
                         forward_attainment={}, imposed=(), pruning=pruning)
-    monkeypatch.setattr(solve, "_build", lambda *args: built)
+    monkeypatch.setattr(solve, "_build", lambda *args, **kwargs: built)
     monkeypatch.setattr(solve, "_objective_order", lambda *args: list(order))
 
     def evaluated(g, scales, assumptions, factors):

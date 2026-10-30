@@ -117,6 +117,9 @@ class Residual(Primitive):
     def eps_moment(self, op, ins):
         return ins[0] * 2 if _normalized(op) else None      # the renormalisation divides by sqrt(ms + eps)
 
+    def renormalises_output(self, op):
+        return _normalized(op)
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         if _normalized(op):

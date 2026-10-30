@@ -36,6 +36,8 @@ namespace TensorEngine
 #print axioms mul_lower_glu_identity_holds
 #print axioms mul_lower_glu_scaling_holds
 #print axioms gaussian_layer_kurtosis_identity_holds
+#print axioms normalized_residual_forward_lower_identity_holds
+#print axioms normalized_residual_forward_lower_scaling_holds
 #print axioms centred_sum_noncancel_rademacher
 #print axioms fresh_weight_conditioning_witness
 #print axioms rms_norm_backward_lower_init_independent
@@ -50,5 +52,7 @@ namespace TensorEngine
 #print axioms Positivity.sq_integral_le
 #print axioms Positivity.gaussian_layer_moments
 #print axioms Positivity.glu_inner
+#print axioms normalized_residual_forward_lower_flip
+#print axioms normalized_residual_forward_lower_rotation
 
 end TensorEngine

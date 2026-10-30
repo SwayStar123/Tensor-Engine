@@ -69,11 +69,10 @@ output over the visible keys, so that output reaches Theta(1) at some visible ke
 
 * SGD (`sgd_pairing`, `first_step_descent`): the change k dW x = -eta k^2 delta |x|^2, so C = eta^2 k^4 ms(delta)
   (fan_in ms(x))^2 (exact). Bias: eta^2 k^4 ms(delta).
-* Adam step 1 (`adam_first_step_pairing`: <G, U> >= ||G||_1 - nnz(G) eps; `first_step_descent` with Cauchy-Schwarz:
-  |change| >= eta <G, U> / |delta|): C >= eta^2 fan_in^2 (k A_delta A_x - nz eps)^2 / B_delta, A = mean |.|, B = mean
-  square, nz >= the fraction of nonzero gradient entries (1/2 behind a relu, 1/d for a one-hot input, else 1);
-  certified with the side condition k A_delta A_x - nz eps > 0 (a lower bound). Bias: fan_in = A_x = 1; norm
-  gain: A_x = E|x_hat| of the normalised input.
+* Adam step 1 (`adam_first_step_pairing`, `first_step_descent` with Cauchy-Schwarz: |change| >= eta <G, U> / |delta|):
+  C >= eta^2 fan_in^2 (s^2 / (s + nz eps))^2 / B_delta (`_pairing`), s = k A_delta A_x, A = mean |.|, B = mean square,
+  nz >= the fraction of nonzero gradient entries (1/2 behind a relu, 1/d for a one-hot input, else 1); a lower bound,
+  positive wherever s is, uncertified where eps dominates s. Bias: fan_in = A_x = 1; norm gain: A_x = E|x_hat|.
 * Muon step 1 on a rank-one G (`newton_schulz_spectral`, `newton_schulz_band`): the update is s u v^T with s in
   [0.68, 1.21] (the box of constant `ns_gain`) if the normalised singular value is >= 7/2500, so C = k^2 eta^2 s^2
   fan_in ms(x) / fan_out (exact given s), with the side condition (2493/2500) ||G||_F - (7/2500) eps > 0. Vectors
@@ -103,7 +102,7 @@ assumption).
 Expressions are evaluated in exact rational interval arithmetic over the configuration box (the same algorithm as
 Lean's `Coefficients.check`, mirrored by `verify`); a coefficient is certified iff its interval excludes 0, else it is
 reported "undetermined". Products are kept in a normal form (powers of constants), so e.g. d * (1 / d) cancels; never for a constant whose box
-contains 0 (eps), where x * x^-1 = 1 fails at x = 0.
+contains 0 (eps), where x * x^-1 = 1 fails at x = 0. A sum's shared positive factors are pulled out, so they cancel too.
 
 What is not certified, and why, is reported per target (`format_report`): witness paths through local / propagated / grown
 / stream rows, assumption rows (residual multipliers: depth coherence), requirement rows, onset steps >= 2 (the TP
@@ -322,31 +321,26 @@ def inv(a: Expr) -> Expr:
     return mul(("inv", a)) if a[0] in ("lit", "mul", "inv", "theta") or _is_root(a) or _positive(a) else ("inv", a)
 
 
+def _powers(e: Expr) -> dict:
+    coef, powers = [Fraction(1)], {}
+    _factors(e, Fraction(1), coef, powers)
+    return powers
+
+
 def add(a: Expr, b: Expr) -> Expr:
+    """a + b with the positive factors both share pulled out (c (a / c + b / c)), so that they cancel against the other
+    factors of a product and are not taken at opposite box ends across a difference (subdistributivity: never wider)."""
     if a == lit(0):
         return b
     if b == lit(0):
         return a
-    return ("add", a, b)
-
-
-def factored_sum(*terms: Expr) -> Expr:
-    """The sum of the terms with the factors they all share (equal powers of a positive constant or atom) pulled out
-    once: c (a / c + b / c) = a + b for c > 0, so interval arithmetic no longer evaluates a shared factor at different
-    ends of its box in different terms (the dependency problem across a difference)."""
-    parts = []
-    for t in terms:
-        coef, powers = [Fraction(1)], {}
-        _factors(t, Fraction(1), coef, powers)
-        parts.append(powers)
-    common = {e: p for e, p in parts[0].items()
-              if p != 0 and all(q.get(e) == p for q in parts[1:]) and not _may_vanish(e) and _positive(e)}
-    c = mul(*(_power(e, p) for e, p in sorted(common.items(), key=lambda kv: repr(kv[0])))) if common else ONE_E
-    rest = [mul(t, inv(c)) for t in terms] if common else list(terms)
-    out = rest[0]
-    for t in rest[1:]:
-        out = add(out, t)
-    return mul(c, out) if common else out
+    pa, pb = _powers(a), _powers(b)
+    shared = [_power(f, min(pa[f], pb[f]) if pa[f] > 0 else max(pa[f], pb[f]))
+              for f in sorted(pa.keys() & pb.keys(), key=repr) if pa[f] * pb[f] > 0 and _positive(f)]
+    if not shared:
+        return ("add", a, b)
+    common = mul(*shared)
+    return mul(common, ("add", mul(a, inv(common)), mul(b, inv(common))))
 
 
 def neg(a: Expr) -> Expr:
@@ -358,7 +352,17 @@ def sub(a: Expr, b: Expr) -> Expr:
 
 
 def sqrt(a: Expr) -> Expr:
-    return mul(("sqrt", a, None)) if _is_root(("sqrt", a, None)) else ("sqrt", a, None)
+    """sqrt(a), with sqrt(f^p) = f^(p/2) taken out for every positive factor f of a product (so they cancel against
+    the other factors even where the rest of a, e.g. a factor holding a root, stays an opaque sqrt)."""
+    coef, powers = [Fraction(1)], {}
+    _factors(a, Fraction(1), coef, powers)
+    out = [_power(f, q / 2) for f, q in powers.items() if q and (q / 2).denominator <= 2 and _positive(f)]
+    rest = mul(lit(coef[0]), *(_power(f, q) for f, q in powers.items()
+                               if q and not ((q / 2).denominator <= 2 and _positive(f))))
+    if rest == ONE_E:
+        return mul(*out)
+    root = mul(("sqrt", rest, None)) if _is_root(("sqrt", rest, None)) else ("sqrt", rest, None)
+    return mul(*out, root)
 
 
 def render_lean(e: Expr, variables: dict[str, str]) -> str:
@@ -1307,7 +1311,9 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
             error = errors[0]
             for term in errors[1:]:
                 error = Q(add(error.e, term.e), error.x)
-            side = Q(factored_sum(r.ms.sqrt().e, *(neg(term.e) for term in errors)), r.ms.sqrt().x)
+            side = r.ms.sqrt()
+            for term in errors:
+                side = Q(sub(side.e, term.e), side.x)
             bound = interval(annotate(side.e, box_of(thetas(side.e))), box_of(thetas(side.e)))
             return bound is not None and bound[0] > 0, errors, error, side
 
@@ -1450,20 +1456,21 @@ def _attended_input(x: Reading, attend: Op) -> Reading:
     return reading
 
 
-def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_delta: Q):
-    """Adam step 1 lower bound eta^2 fan^2 (k A_d A_x - nz eps)^2 / B_d and its bracket (None: eps dominates); nz
-    bounds the fraction of nonzero gradient entries (adam_first_step_pairing: <G, U> >= ||G||_1 - nnz(G) eps)."""
-    signal = k * a_delta * a_x
+def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_delta: Q) -> Q | None:
+    """The Adam step-1 bound P (s / (s + nz eps))^2, P = eta^2 fan^2 s^2 / B_d (module docstring); increasing in s,
+    decreasing in nz. None where eps dominates s (the step is not at s's scale)."""
+    s = k * a_delta * a_x
     damp = None if eps is None else nz * eps
-    bracket = signal if damp is None else q_sub(signal, damp)
-    if bracket is None:
-        return None, None
-    if damp is not None and signal.x == damp.x:
-        side = Q(sub(signal.e, damp.e), signal.x)
-        bound = interval(annotate(side.e, box_of(thetas(side.e))), box_of(thetas(side.e)))
-        if bound is None or bound[0] <= 0:
-            return None, side
-    return eta.sq() * fan.sq() * bracket.sq() * b_delta.inv(), bracket
+    p = eta.sq() * fan.sq() * s.sq() * b_delta.inv()
+    if damp is not None and (damp.x == s.x or _depth_only_dominated(damp.x, s.x)):
+        # 1 / (1/P + 2 r / P + r^2 / P), r = damp / s lifted to its supremum over depth: each term a product whose shared
+        # factors cancel, all decreasing in s (P (1 + r)^-2 would decorrelate P's and r's dependence on the same constants)
+        r = (damp if damp.x == s.x else _at_depth_floor(damp, s.x)) * s.inv()
+        q = p.inv()
+        return Q(inv(add(add(q.e, mul(lit(2), r.e, q.e)), mul(r.e, r.e, q.e))), p.x)
+    if damp is None or _dominated(damp.x, s.x):
+        return p
+    return None
 
 
 def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> None:
@@ -1516,17 +1523,10 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
             t.reason = f"{p}: the Adam bound needs E|delta|, an upper bound on ms(delta) and E|x| (not available)"
             return
         nz = delta.nonzero * (C(1) if x is None else x.nonzero)
-        coef, bracket = _pairing(eta, fan_in, k, delta.abs, a_x, nz, eps, delta.ms_hi)
+        coef = _pairing(eta, fan_in, k, delta.abs, a_x, nz, eps, delta.ms_hi)
         if coef is None:
-            if bracket is not None:
-                bound = interval(annotate(bracket.e, box_of(thetas(bracket.e))), box_of(thetas(bracket.e)))
-                t.reason = f"{p}: Adam pairing bracket is not positive over the constants box ({bound})"
-            else:
-                t.reason = f"{p}: Adam's eps ({eps.x}) dominates the gradient entries: the step is not sign-like"
+            t.reason = f"{p}: Adam's eps ({eps.x}) dominates the gradient entries: the step is not sign-like"
             return
-        if eps is not None and bracket.x == eps.x:
-            side.append(Entry(f"{t.target} side: k E|delta| E|x| - nz eps > 0 (Adam step 1 pairing bound valid)",
-                              bracket.e, side=True))
         exact = False
         cites += delta.abs_cites + (() if x is None else x.abs_cites) + ("first_step_descent", "adam_first_step_pairing")
         assumptions += delta.abs_assumptions + (() if x is None else x.abs_assumptions)
@@ -2100,12 +2100,13 @@ def certify_derivation(run, optimizer, gauge, eta_range=BOXES["eta"]):
     """
     from .. import nondegeneracy as nd
     from ..parameterize import parameterize
+    if not BOXES["eta"][0] <= Fraction(eta_range[0]) <= Fraction(eta_range[1]) <= BOXES["eta"][1]:
+        # the trees are built (factors judged positive, `_positive`) over the default boxes
+        raise ValueError(f"eta: base-lr range {eta_range} is not within the default box {BOXES['eta']}")
     derivation, onset, _, reports = nd.nondegeneracy(run)
     rules = parameterize(derivation, optimizer, gauge)
     tgts = targets(derivation, rules, optimizer, reports, onset)
     with boxes_override({"eta": eta_range}):
-        if BOXES["eta"][0] <= 0 or BOXES["eta"][0] > BOXES["eta"][1]:
-            raise ValueError(f"eta: invalid base-lr range {BOXES['eta']}")
         for target in tgts:
             for entry in target.entries:
                 if entry.side:

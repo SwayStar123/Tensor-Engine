@@ -18,6 +18,7 @@ import TensorEngine.Proofs.Positivity.Attention
 import TensorEngine.Proofs.Positivity.Conditioning
 import TensorEngine.Proofs.Positivity.Elementwise
 import TensorEngine.Proofs.Positivity.Norm
+import TensorEngine.Proofs.Positivity.NormalizedResidual
 
 open MeasureTheory ProbabilityTheory
 
@@ -390,5 +391,60 @@ theorem mul_lower_glu_gaussian {Ω' : Type*} [MeasureSpace Ω'] [IsProbabilityMe
     hI G1.2.1 G2.2.1 (fun j => by rw [Real.sq_sqrt v1.coe_nonneg]; exact G1.2.2.1 j)
     (fun j => by rw [Real.sq_sqrt v2.coe_nonneg]; exact G2.2.2.1 j) hu
   exact key.2
+
+
+/-! ### Normalised residual (nGPT): depth-uniform lower bound -/
+
+theorem normalized_residual_forward_lower_identity_holds : normalized_residual_forward_lower_identity := by
+  intro n eps a factor s x b heps ha ha1 hb hcross hrec hx0 l
+  induction l with
+  | zero => exact hx0
+  | succ l ih =>
+    rw [hrec l]
+    exact Positivity.normResidual_step eps a factor (s l) (x l) (b l) heps ha ha1 ih (hb l) (hcross l)
+
+theorem normalized_residual_forward_lower_scaling_holds : normalized_residual_forward_lower_scaling := by
+  intro N a _
+  simp
+
+/-- What the engine's structural reading (`attainment` flip sources) gives: a measure-preserving flip of the init law
+(a per-layer weight's sign) that negates the integrable product x_i b_i has E[x_i b_i] = 0. The step from this
+expectation to the claim's coordinate average (its width limit) is the stated reading, not proved here. -/
+theorem normalized_residual_forward_lower_flip {Ω : Type*} [MeasureSpace Ω] {n : ℕ} (X B : Ω → Fin n → ℝ)
+    (σ : Ω ≃ᵐ Ω) (hσ : MeasurePreserving σ volume volume) (i : Fin n)
+    (_hint : Integrable (fun ω => X ω i * B ω i))
+    (hflip : ∀ ω, X (σ ω) i * B (σ ω) i = -(X ω i * B ω i)) : ∫ ω, X ω i * B ω i = 0 := by
+  have h := hσ.integral_comp' (fun ω => X ω i * B ω i)
+  simp only [hflip, integral_neg] at h
+  linarith
+
+/-- A quarter-turn of the plane: orthogonal to its argument, with the same mean square. -/
+def quarterTurn (v : Fin 2 → ℝ) : Fin 2 → ℝ := ![-(v 1), v 0]
+
+/-- The stack x_(l+1) = normResidual(x_l, quarterTurn x_l) from x_0 = (1, 1), with any steps. -/
+noncomputable def rotationStack (eps factor : ℝ) (s : ℕ → ℝ) : ℕ → Fin 2 → ℝ
+  | 0 => fun _ => 1
+  | l + 1 => normResidual eps factor (fun _ => s l) (rotationStack eps factor s l)
+      (quarterTurn (rotationStack eps factor s l))
+
+/-- Nondegenerate witness: every layer's branch is exactly orthogonal to the stream and has its mean square, the steps
+are arbitrary, and the stream keeps ms ≥ 1/2 at every depth (eps ≤ 1/8). -/
+theorem normalized_residual_forward_lower_rotation (eps factor : ℝ) (s : ℕ → ℝ) (heps : 0 ≤ eps)
+    (heps8 : eps ≤ 1 / 8) (l : ℕ) :
+    (∑ i, rotationStack eps factor s l i * quarterTurn (rotationStack eps factor s l) i) = 0 ∧
+      meanSquare 2 (quarterTurn (rotationStack eps factor s l)) = meanSquare 2 (rotationStack eps factor s l) ∧
+      1 / 2 ≤ meanSquare 2 (rotationStack eps factor s l) := by
+  have hcross : ∀ v : Fin 2 → ℝ, ∑ i, v i * quarterTurn v i = 0 := fun v => by
+    simp [quarterTurn, Fin.sum_univ_two]; ring
+  have hms : ∀ v : Fin 2 → ℝ, meanSquare 2 (quarterTurn v) = meanSquare 2 v := fun v => by
+    simp [meanSquare_eq, quarterTurn, Fin.sum_univ_two]; ring
+  refine ⟨hcross _, hms _, ?_⟩
+  induction l with
+  | zero => norm_num [rotationStack, meanSquare_eq]
+  | succ l ih =>
+    refine Positivity.normResidual_step eps (1 / 2) factor (s l) _ _ heps (by norm_num) (by linarith) ih
+      ((hms _).symm ▸ ih) ?_
+    rw [hcross, zero_div, abs_zero, mul_zero]
+    norm_num
 
 end TensorEngine
