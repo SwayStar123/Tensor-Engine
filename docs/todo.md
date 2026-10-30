@@ -838,22 +838,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - range (fp16 loss scale per group, fp8 drift per gauge);
       - accumulation error (Higham–Mary √K·u, a stated assumption).
       Crossings are evaluated at the user's base constants. The results become lint checks.
-      Pathwise effects (cloud task 17; findings 2026-10-29). Open:
-      - seeded escape (`seeded`): the product pair is verified from the graph (`product_pair`: consecutive bilinear
-        uses); a nonlinearity between the factors gives the Jacobian a nonzero diagonal, so MLP / transformer up-down
-        pairs have no escape rule yet (extend to block Jacobians, the SGD-onset item above);
-        λ for degree-0 transforms (Adam, sign, Muon: their response to a ~u gradient difference is a noise statistic);
-        the sparse-seed regime (bf16 round-to-nearest storage); the escape-time K dependence is 1.4× the √K
-        prediction; the seed law of tree / split-K reductions; escape times as `lint()` findings;
-      - `adam_eps_above_noise` fires on zero-init parameters (`first_update != 1`), whose absent steps are exact zeros
-        in floats; the eps-vs-rounding-residue condition bites for the cancellation parameters (`onset.cancelled`);
-      - compounding (`compounding`): the sign of v's bias needs each entry's gradient SNR over the 1/(1-β₂) window (a
-        task statistic: both branches reported); the fused Adam kernel is unmodelled; no error bound for the
-        mean-field ratchet; the low-bias branch's loss-spike feedback is derived, not tested; move `Grid` onto task
-        16's `formats` when #41 lands;
-      - width and divergence: the saturation plateau and a coherent-rounding floor O(u) need longer runs / larger n;
-        an escape-time distribution (many seeds) for reordered fp32; the r^-1/2 fluctuation after init (item 5) would
-        make the bound's rate an engine computation.
+      Pathwise effects (cloud task 17; findings 2026-10-29/30). Open:
+      - seeded escape (`seeded`): block Jacobians (a nonlinearity, bias or norm between the factors breaks the bilinear
+        pair, so no zoo model has a `symmetric_pairs` finding); λ for Adam / sign / Muon (a noise statistic); the O(1)
+        projection of a rounding error onto the mode (shuffled predictions are anchored); p = 8 escapes 1.3 steps late;
+        sparse seeds (bf16 round-to-nearest storage); `expand` between the factors (not declared homogeneous);
+      - `adam_eps_above_noise` (fires when `first_update != 1`): decide whether its "finite-width noise" is the TP
+        limit's sampling noise (then it stands) or rounding (then zero-init exact zeros carry none and it belongs to
+        the `onset.cancelled` parameters);
+      - compounding (`compounding`): the sign of v's bias and the noisy-accumulation onset need per-entry gradient SNR
+        (task statistics; both branches reported); fused Adam kernel unmodelled; no error bound for the mean-field
+        ratchet / sum; loss-level tests of the ×2 overshoot near the stability edge and of the duration stall; move
+        `Grid` onto task 16's `formats` when #41 lands;
+      - width and divergence: the TP σ bound needs a forward-mode tangent of a `Series` and an iid-perturbed matrix
+        kind (the tape is reverse-mode), and the r^-1/2 rate after init (item 5); widths ≥ 1024 at saturation;
+        escape-time distribution for reordered fp32;
+      - frontend: base init stds are the sample std of unseeded draws (`frontend.py`, `base_init`), so constants move
+        1-3% between processes; derive them from the declared init law;
       - release power (`PROTOCOL.md`, "Noise floor and power"): measure r̂ from Stage 2's P residuals before go / no-go
         on gates 2.1 / 2.3. User decisions: an all-seed fit window, an SE-based claim rule, the seed count if
         r̂ ≳ 0.75; whether "P optimum" is seed 1's argmin (`sweep.proxy_lr`, as implemented) or the parabola fit.

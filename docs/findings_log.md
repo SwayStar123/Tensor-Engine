@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — Round-to-nearest biases structured steps by round(r)/r; noise dithers the accumulation stall
+
+A stored add of a structured increment δ moves by δ rounded to the spacing of its binade: the effective-lr factor is
+round(r)/r ∈ [0, 2), r = lr·|s|/spacing(w) (`compounding.update_bias`; noise of sd ≳ spacing/2 dithers it away,
+`rounded_mean`). Under Adam the hidden ratio is n^-1/2·(B/D)^1/2, so bf16-stored hidden weights stall as width or
+duration grows. Measured (engine MLP, bf16 weights, 3 seeds): one-step factor matches `update_bias` within 5 SE; over
+20 steps fc2 moves 12% less than the fp32-master null at 0.63u and up to 1.4% more at 0.9-1.8u; no loss penalty in 200
+steps. bf16 `.grad` accumulation: identical micro-batches stall exactly at `constant_level` (after 1/u-2/u); noisy
+ones are dithered, so the stall sits near M ~ 1/(uρ) (ρ the micro-batch |μ|/σ): -0.15% at K = 256, -6.8% at 1024 for
+ρ ≈ 0.33 (mean-field `accumulation_path` -5.8%). `experiments/compounding_bias.py`.
+
 ## 2026-10-29 — The release protocol's seed power: 3 seeds fail gate 2.1 by noise once r ≳ 0.75
 
 Derived in `experiments/release/PROTOCOL.md` ("Noise floor and power"), checked by `experiments/optimum_power.py` (a
@@ -12,21 +23,24 @@ estimator gives SE ≈ 0.3r octaves at 3 seeds, and extra seeds barely help once
 points only seed 1 ran). Gate 2.1 false-fails 14-19% per architecture at r = 0.75, 33-36% at r = 1. The range claim
 rule calls a true 2σ gap a match 55% of the time at 3 seeds and grows more lenient with more seeds. Loss noise is
 first order in function divergence (σ_L ∝ D_f); σ² = σ²_init (engine ∝ 1/n) + σ²_data (not width-tamed, predicted) +
-σ²_prec (0.7-100% of σ²_init). No arm, gate or seed count was changed.
+σ²_prec (≈ 0.6 σ²_init once the toy's bf16 divergence saturates at 0.79× the seed null). No arm, gate or seed count was changed.
 
-## 2026-10-29 — Width tames bf16 rounding divergence like n^-1/2; reordered fp32 escapes by rare events
+## 2026-10-29 — Width tames bf16 rounding divergence at the seed-null scale; reordered fp32 escapes by rare events
 
-Preregistered (`experiments/width_butterfly_preregistration.md`, committed before the run); model-zoo MLP, Adam, 300
-steps, widths 64-2048, 3 seeds (`experiments/width_butterfly.py`). Function divergence between same-seed fp32 and bf16
-runs falls like n^-1/2 under the engine's rules (slope -0.48, seeds -0.49..-0.47) and under SP with lr ∝ 1/n (-0.43);
-SP at a fixed lr grows (+0.77). Mechanism: an incoherent perturbation of relative size ρ (weight divergence over the
-update, width-independent: fc2 slope -0.01) moves the output by ρ·n^-1/2 (CLT vs LLN), not saturation; nothing
-saturated within 300 steps (precision/seed-null ratio 0.08-0.09). Refuted (H2): fp32 with reordered batch rows stays
-at u level until a discrete event (one ReLU gate flip) fires, whose rate grows with width, so wider nets diverge more.
-Adam's first step turns a relative-u gradient error into ρ0 ≈ 2√u (sign flips). Premise corrections: the bound needs a
-deterministic limit, incoherent rounding, fixed T and compute (not storage) precision, not μP as such; SP with lr ∝
-1/n is deterministic only conditional on its O(1) Gaussian f0, so its seed null does not shrink. The r^-1/2 rate after
-init is assumed, not computed by the engine (todo 5).
+Preregistered (`experiments/width_butterfly_preregistration.md`; saturation addendum
+`width_butterfly_saturation_preregistration.md`, each committed before its run); model-zoo MLP, Adam, 3 seeds; verdict
+tables via `python -m experiments.width_butterfly --report`. 300 steps, n = 64-2048: same-seed fp32 vs bf16 function
+divergence falls like n^-0.47 under the engine's rules (H1) and n^-0.43 under SP with lr ∝ 1/n; SP at a fixed lr grows
+(+0.77); every hypothesis confirmed except H2 (refuted) and H9 (not evaluable: nothing saturated). Mechanism: an
+incoherent perturbation of relative size ρ (weight divergence over the update, width-independent) moves the output by
+ρ·n^-1/2 (CLT vs LLN). 10k steps, n = 64-512: pairs saturate at 0.79× the seed null at every width (t* ≈ 3000,
+width-free) and keep the null's slope (n^-0.38 each, ratio slope 0.00); fc2 weight divergence is width-flat at 0.57×
+the null. So width tames the function to the fluctuation scale, which itself falls more slowly than n^-1/2 here.
+Refuted (H2): fp32 with reordered batch rows stays at u level until a discrete event (one ReLU gate flip) fires, whose
+rate grows with width. Adam's first step turns a relative-u gradient error into ρ0 ≈ 2√u (sign flips). Premise
+corrections: the bound needs a deterministic limit, incoherent rounding, fixed T and compute (not storage) precision,
+not μP as such; SP with lr ∝ 1/n is deterministic only conditional on its O(1) Gaussian f0. The r^-1/2 rate after init
+is assumed, not computed by the engine (todo 5).
 
 ## 2026-10-29 — Low-precision Adam v is biased high, not low, in bf16 minibatch training
 
@@ -37,18 +51,21 @@ within 6k steps (effective lr collapse, no blow-up). v is biased low only for st
 [0.26, 0.51)·g²: steps ×1.4, ×1.95 fused) and under fp16 flush (v = 0 for |g| ≤ 5.5e-3; eps ≤ 3e-8 also flushes and the
 step is non-finite at step 1, predicted per group from the derived exponents). Under the engine's clock 1-β₂ ∝ B/D
 every long bf16 run reaches the freeze. Torch CPU facts: `add_` casts alpha to the state dtype; foreach casts β to it
-(bf16(0.999) = 1). A bf16 gradient accumulator stops counting after 256-512 micro-batches. The task's "biased low,
+(bf16(0.999) = 1). The task's "biased low,
 larger steps" premise holds only for those two narrow cases. `experiments/compounding_bias.py`.
 
-## 2026-10-29 — Rounding-seeded escape follows ln(c/s)/λ
+## 2026-10-29 — Rounding-seeded escape follows ln(c/s)/λ on the shipped path
 
-Copies of a two-layer linear net at its rank-1 saddle escape as the engine's product pair (λ = ln(1 + ησ₂),
-`onset.linearized_log_growth_factor`). Fixed-order arithmetic never escapes (500 steps, 4 formats × 3 seeds: copies
-bitwise identical). Injected seeds 1e-3..1e-12 match `seeded.escape_steps` to +1.3 steps; slope of the escape step vs
-ln(1/u): 8.33 (shuffled order) and 8.56 (stochastic rounding) against 1/λ = 8.49 (3 seeds). The reordered-sum seed
-grows like √K·u, at 0.70-0.97 of the independent-error constant (same-grid summands round alike). Open: the √K
-difference in escape time is 1.4× the prediction; sparse seeds (bf16 round-to-nearest storage) do not follow the RMS
-law. `experiments/seeded_escape.py`.
+`GraphModel` + `EngineOptimizer` (SGD, heavy ball) from a symmetric rank-1 saddle whose copies `seeded.symmetric_pairs`
+finds (`experiments/seeded_escape_shipped.py`, 10 seeds, n = 64-1024). Fixed-order fp32 and native CPU bf16 never
+escape (copies bitwise identical). Injected seeds escape at ceil(predicted step) in 60/60 runs. Stochastic rounding:
+escape steps are width-free and match the prediction from the shipped lrs within ~1 step at p = 11-17 (slope vs
+ln(1/u) 1.78 against 1/λ = 1.73; p = 8 is 1.3 steps late, open). The first engine coupling (x ∝ n^-1/4) was refuted
+here and corrected: x = √(η_L η_R)·‖C‖ with C the cross block at training scale gives Θ(1). Shuffled reductions seed
+through the width sum between the factors (√n·u: 3.7 steps earlier from n = 64 to 1024, 2.4 predicted, anchored at
+64); the reordered-sum constant is 0.70-0.97 of the independent-error one. The rule is narrow: `symmetric_pairs` is
+empty on the whole model zoo (it needs consecutive bilinear factors and a computed copy axis indexing both; equal-row
+neurons are outside the IR), and zero-init pairs are the exact deadlock, never rounding-seeded.
 
 ## 2026-10-29 — Exact zeros survive floats; cancellation zeros and copies do not
 

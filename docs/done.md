@@ -1,10 +1,11 @@
 # Done
-- **Pathwise precision effects (2026-10-29, cloud task 17).** Exact arithmetic is stated where results rest on it:
-  `EXACT_CANCELLATION` (invariance zeros, `onset.cancelled`) and `EXACT_COPIES` (computed copies, `copies.computed`);
-  the zero-init deadlock is exact in floats. `seeded`: escape after ln(c/s)/λ with seed laws and coupling exponents.
-  `compounding`: stored-EMA rounding (bit-exact against torch CPU kernels), freeze / ratchet / stall / flush
-  conditions with per-group onsets. Preregistered width test (`experiments/width_butterfly*`) and a derived seed-power
-  analysis in `experiments/release/PROTOCOL.md`.
+- **Pathwise precision effects (2026-10-30, cloud task 17).** Exact arithmetic is stated where results rest on it:
+  `EXACT_CANCELLATION` (invariance zeros under updates not linear in the gradient) and `EXACT_COPIES` (computed copies);
+  the zero-init deadlock is exact in floats unless eps vanishes. `seeded`: bilinear pairs read from the graph, escape
+  after ln(c/s)/λ with a scale-free coupling and path reduction seeds, a `lint` finding; validated on the shipped path.
+  `compounding`: stored-add rounding (bit-exact against torch CPU kernels): Adam-v freeze / ratchet / flush, structured
+  update bias, accumulation stall, per-group onsets. Preregistered width test with a saturation addendum; a derived
+  seed-power analysis in `experiments/release/PROTOCOL.md`.
 
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.

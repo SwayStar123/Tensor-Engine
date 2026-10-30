@@ -126,16 +126,16 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
 - Loss noise is first order in function divergence: L(f_a) − L(f_b) = ⟨∇_f L, f_a − f_b⟩ + O(D_f²), and ∇_f L ≠ 0 at
   a trained net's val loss (softmax − label ≠ 0), so σ_L = c·D_f with c a task statistic (assumption: smooth L,
   generic direction); only the mean shift is O(D_f²).
-- σ_init: engine ∝ n^-½ (same-data seed null D_f slope −0.45), SP not (−0.15 fixed lr). σ_data: the TP limit is
+- σ_init: engine ∝ n^-½ at step 300 (same-data seed null D_f slope −0.45), SP not (−0.15 fixed lr). σ_data: the TP limit is
   deterministic given the data, not across data orders, so σ_data has no width taming (prediction). Engine:
   σ²(n) = σ²_data + a²/n, so the narrowest W width sets gate 2.1's noise; κ width-independent is the transfer
   assumption itself.
 - σ_prec: every release run is non-deterministic bf16 (`deterministic: False` outside 0.2 / 1a.3). Rounding seeds a
-  divergence of ~√K·u (reordered K-term sums) or ~2√u (Adam's first step) that grows; bf16-vs-fp32 D_f was 0.083–0.094
-  of the init null at step 300 at every width 64–2048, still rising, and fp32 reorder stayed ≤ 2·10⁻⁷ except rare
-  escapes (to ~10⁻³ at n ≥ 1024, engine arm). The growth rate for Adam is undetermined, so the release horizon may
-  saturate: σ²_prec ∈ [0.007, 1]·σ²_init. Seeds stay independent; a rerun of the same seed is a new draw of σ_prec,
-  not a replicate, and gate 1a.3's 1e-3 tolerance is predicted to hold over 60 steps unless such an escape occurs.
+  divergence (~√K·u for reordered K-term sums, ~2√u after Adam's first step) that grows: on the toy, bf16-vs-fp32 D_f
+  was 0.09 of the seed null at step 300 and saturated at 0.79 of it by step ~3000 at every width (10k-step addendum),
+  so over a release horizon σ_prec ≈ 0.8 σ_init: a rerun of the same seed is a nearly independent draw, not a
+  replicate. Gate 1a.3's 1e-3 tolerance over 60 steps is predicted to hold unless a rare fp32 escape fires.
+- σ_init at saturation fell like n^-0.38 (64-512), not n^-½: the narrowest W width still sets gate 2.1's noise.
 
 **Plugging in the pilot.** σ and κ are task statistics; the engine does not supply them. κ̂ = 2a of the parabola fit
 (1a.2 gives it, seed 1 only, so no σ̂). σ̂ first comes from Stage 2: the lr × seed two-way residuals of P's 9 × 3 grid
