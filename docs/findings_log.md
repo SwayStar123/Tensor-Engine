@@ -156,8 +156,9 @@ every term, so the relaxed maximum met them while the exact check failed and the
 Holding each such variable at one of its terms (`solve._term_splits`) makes `desiderata=("nondegenerate",)` attain the
 unit-gain point on the α = ½ normalised and pre-norm transformers, and `attn_plain` under independent activations with
 β = ½ value independence became non-lazy (then W_v init seq^-1/4, W_o seq^1/2; superseded by 2026-10-30 "Averaged
-value changes keep the values' common part": W_v 1, W_o seq^1/4) for all five optimizers; no other derivation changed. Where the term row is `Frozen` the split holds at the previous solve's divisor scales, so a conflict resting on
-one is qualified.
+value changes keep the values' common part": W_v 1, W_o seq^1/4) for all five optimizers; no other derivation
+changed. Where the term row is `Frozen` the split holds at the previous solve's divisor scales, so a conflict resting
+on one is qualified.
 Measured on the shipped path (`experiments/attn_seq_nonlazy`, Adam, d_model 64, seq 16-1024, 5 seeds, tokens over seq^½
 distinct embeddings so β = ½), log-seq slopes, derived split / pre-split against measured split / pre-split: W_v init
 -¼ / 0 vs -0.250 / 0.000; W_o init ½ / ¼ vs 0.500 / 0.250; attn output -½ / -¼ vs -0.468±0.009 / -0.218±0.009 (the

@@ -50,7 +50,6 @@ def test_sum_gains_special_cases():
     assert sum_gains(K, "1/2") == [K * Fraction(3, 4)]          # K^beta independent: K^(1 - beta/2)
 
 
-
 def _value_change(size, align, beta):
     a = Assumptions(activation_alignment=align, value_independence=beta)
     return value_change_gains(size, a), value_change_stated(size, a)
