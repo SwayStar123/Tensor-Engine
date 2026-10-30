@@ -3377,6 +3377,10 @@ class _Builder:
             x = args[0]
             if x.axes[dim].merged is not None:
                 raise FrontendError(f"{n1.name}: softmax over flattened batch and position axes is not supported")
+            table = self.added_table(x.tensor)
+            if table is not None:
+                raise FrontendError(f"{n1.name}: softmax of scores with a fixed table {table!r} added (an additive "
+                                    "mask or position bias) is not modelled")
             if x.axes[dim].role == "feat":
                 return self.feature_softmax(n1, x, dim)
             if x.axes[dim].role != "pos":
@@ -3385,10 +3389,6 @@ class _Builder:
             if (len(positions) != 2 or dim % len(x.axes) != positions[-1]
                     or any(size == 1 for size in self.sizes(n1.args[0], positions[0]))):
                 raise FrontendError(f"{n1.name}: softmax requires an executable query/key position layout")
-            table = self.added_table(x.tensor)
-            if table is not None:
-                raise FrontendError(f"{n1.name}: softmax of scores with a fixed table {table!r} added (an additive "
-                                    "mask or position bias) is not modelled")
             # every key the code computes scores for is attended: masking is only expressible by adding a fixed
             # table (refused above) or masked_fill (unsupported)
             x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
@@ -3771,9 +3771,12 @@ class _Builder:
 
     def feature_softmax(self, n, x: Value, dim: int) -> Value:
         """A softmax over feature axis ``dim`` (`Graph.feature_softmax`), which must be executed last."""
-        if self.executed_axes(n, x)[dim] != len(x.axes) - 1 or x.tensor.dims[-1] != x.axes[dim].dim:
+        if self.executed_axes(n, x)[dim] != len(x.axes) - 1:
             raise FrontendError(f"{n.name}: softmax over a feature axis that is not executed last is not supported")
-        return replace(x, tensor=self.g.feature_softmax(x.tensor, x.axes[dim].dim, n.name))
+        try:
+            return replace(x, tensor=self.g.feature_softmax(x.tensor, x.axes[dim].dim, n.name))
+        except ValueError as error:
+            raise FrontendError(str(error)) from None
 
     def count(self, n, x: Value, k: int) -> Count:
         """The count of batch or position axis ``k`` of ``x`` (the input of the reducing FX node ``n``)."""

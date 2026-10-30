@@ -974,7 +974,8 @@ class MoE(nn.Module):
 def _trace(router, normalize=True):
     from tensor_engine.frontend import trace
     return trace(lambda width, experts: MoE(width, experts, router=router, normalize=normalize),
-                 lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)})
+                 lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                 axes={"width": (32, 64), "experts": (4, 8)})
 
 
 @pytest.mark.parametrize("router", ["sigmoid", "sqrt_softplus"])
@@ -992,27 +993,31 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
     assert rules_["w_down"].eps.get("experts") == F_(-1, 2)
 
 
+COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay")
+
+
 @pytest.mark.parametrize("normalize", [True, False])
 def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
     """probs = softmax(router(x)) over the experts feeds the route (Mixtral renormalises the selected k, Qwen3-MoE does
-    not): renormalised, the softmax's 1/N cancels and the rules are the sigmoid router's; read raw, the routed output and
-    every expert's gradient carry it."""
+    not): renormalised, the softmax's 1/N cancels and every parameter's coefficients are the sigmoid router's under
+    Adam, Muon and SGD (the router keeps its routed support through the softmax, `FeatureSoftmax.local_along`); read
+    raw, the routed output and every expert's gradient carry it."""
     t = _trace("softmax", normalize)
     softmax = next(op for op in t.graph.ops if op.kind == "feature_softmax")
     route_op = next(op for op in t.graph.ops if op.kind == "route")
     assert route_op.inputs[0] is softmax.output and softmax.attrs["over"].size == Mono.of(experts=1)
+    sigmoid = _trace("sigmoid").graph
     for opt in (ADAM, MUON, SGD):
         d = derive_for(t.graph, opt)
         assert not d.issues, (opt.name, d.issues)
+        rules_, reference = parameterize(d, opt), parameterize(derive_for(sigmoid, opt), opt)
+        assert set(rules_) == {name for name, _ in MoE().named_parameters()}
+        differ = {(name, c) for name in rules_ for c in COEFFICIENTS
+                  if getattr(rules_[name], c) != getattr(reference[name], c)}
+        assert bool(differ) != normalize, (opt.name, sorted(differ))
     d = derive_for(t.graph, ADAM)
-    rules_ = parameterize(d, ADAM)
-    assert set(rules_) == {name for name, _ in MoE().named_parameters()}
     assert _along(d.forward[route_op.output.name], "experts") == (0 if normalize else -1)
-    assert rules_["w_down"].eps.get("experts") == (F_(-1, 2) if normalize else F_(-3, 2))
-    sigmoid = parameterize(derive_for(_trace("sigmoid").graph, ADAM), ADAM)["router.weight"]
-    coefficients = ("multiplier", "init_std", "lr", "eps", "weight_decay")
-    same = [getattr(rules_["router.weight"], c) == getattr(sigmoid, c) for c in coefficients]
-    assert all(same) if normalize else same == [True, True, True, False, True]
+    assert parameterize(d, ADAM)["w_down"].eps.get("experts") == (F_(-1, 2) if normalize else F_(-3, 2))
 
 
 def test_traced_param_groups_step_each_member():

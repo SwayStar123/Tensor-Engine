@@ -3,8 +3,8 @@ router probabilities over N experts, which a `route` then selects from).
 
 Theory: a softmax over n slots (claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE, the claims of `pool`'s
 weights), read with n = N: each weight is ~1/N under spread logits (`SPREAD_MEMBERS`), and the weights' change from a
-logit change and the logits' gradient are dp = p (ds - <p, ds>): v - N. N may grow along any scaling axis (members,
-width): the readings hold for every N under the stated spread. Unlike `softmax` (attention weights over the implicit key
+logit change and the logits' gradient are dp = p (ds - <p, ds>): v - N. N may grow along any scaling axis but the
+width (a dim growing with it is refused: not validated). Unlike `softmax` (attention weights over the implicit key
 positions), the normalised entries are a tensor dim, so the op mixes that dim's coordinates and keeps the positions.
 """
 from __future__ import annotations
@@ -23,14 +23,10 @@ from .base import Primitive
 
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
-    "a softmax over a feature dim of N entries has spread weights: its logits' range over the N entries is O(1) (a "
-    "zero-initialised readout gives exactly 1/N), so each weight is ~1/N and its derivative's exponent v - N "
-    "(claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE); a sharp softmax (weights on O(1) entries) makes "
-    "the rules under-estimate. I.i.d. logits of RMS sigma have a range ~ sqrt(log N): every weight's RMS stays "
-    "e^{sigma^2 / 2} / N, but the k largest (a top-k selection read without renormalising) carry e^{sigma E max_N}, "
-    "below any power of N yet an apparent slope of +0.5 at sigma = 1 (+0.35 for N = 64..256). A gradient supported on k "
-    "of the N entries (a top-k selection downstream) leaks p_e <p, g> <= (k / N) p_e max|g| onto every other entry: "
-    "summed over positions, at most the supported part's order, so the support and its count k are kept (`local_along`)")
+    "the logits' scale over the N entries is O(1 / sqrt(log N)): each weight is ~1/N and the derivative's exponent "
+    "v - N (claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). At O(1) logits of RMS sigma the rules "
+    "omit a factor e^{sigma sqrt(2 ln N)} on the largest weights, an effective exponent +sigma / sqrt(2 ln N) at "
+    "practical N (0.5 at N = 8, 0.3 at N = 256 for sigma = 1); a sharp softmax makes them under-estimate")
 
 OVER = Var("over_size")
 
@@ -54,11 +50,14 @@ class FeatureSoftmax(Primitive):
         layout = x.physical_layout
         if layout is not None and layout[-1] != over:
             raise ValueError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
+        if over.size.get("width"):
+            raise ValueError(f"feature_softmax {name}: a softmax over {over}, which grows with the width, is not "
+                             "validated (its weights' change and Tensor Programs limit depart from the rules)")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def local_along(self, op, dim, index):
-        return True         # per position; along ``over`` the support is kept under spread weights (`SPREAD_MEMBERS`)
+        return True         # along ``over``: up to a leak p_e <p, g> bounded by the supported part (`SPREAD_MEMBERS`)
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",
@@ -113,12 +112,7 @@ class FeatureSoftmax(Primitive):
         return math.sqrt(same / n), member_overlap(n, round(x, 3), round(rho, 3)) / same
 
     def limit(self, op, model, xs, layer, name):
-        if model.layout.grows(op.attrs["over"]):
-            # its normaliser would be the particles' sum scaled up (`Layout.sum_factor`); finite widths moved away from
-            # that limit between r = 8 and 32 after two Adam steps (findings 2026-10-30)
-            raise NotImplementedError(f"{name}: the TP limit of a softmax over a dim growing with the width is not "
-                                      "validated")
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
+        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)       # a fixed number of entries
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
@@ -144,8 +138,8 @@ SELECTED_WEIGHTS = (
     "N; tests/test_feature_softmax.py measures it), and every quantity carrying them shifts by about +0.5 (the routed "
     "output -0.54)")
 WEIGHTS_CHANGE = (
-    "the weights' change measures -0.52 (Adam) and -0.16 (Muon) for -1; it reads above the engine also with no selection "
-    "downstream (findings 2026-10-30 'A raw top-k of softmax router weights carries an order-statistic factor', open)")
+    "the weights' change measures -0.52 (Adam) and -0.16 (Muon) for -1, also renormalised; not derived (docs/todo.md, "
+    "frontend reach: a softmax over a dim growing with the width shows the same)")
 
 
 @lru_cache(maxsize=None)

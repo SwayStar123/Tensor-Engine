@@ -5,19 +5,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-30 — A raw top-k of softmax router weights carries an order-statistic factor
 
-`feature_softmax` (router probabilities over N experts) reads each weight as ~1/N under spread logits. Renormalised over
-the k selected (Mixtral) the 1/N cancels exactly and the derived rules equal the sigmoid router's. Read raw (Qwen3-MoE's
-default), the selected weights carry e^{sigma E max_N} at logit RMS sigma: below any power of N, yet the routed output
-measures -0.54 for the engine's -1 over N = 4..16 at sigma = 1.0, matching fixed-seed draws of the top-2 weights (-0.49,
-`tests/test_feature_softmax.py`); the draws still give -0.65 over N = 64..256. Every quantity carrying the selected
-weights shifts with it (the conformance case's expected entries). Open: (1) the renormalised softmax router shows the
-W_router parameter-gradient width deviation (-0.22 for -0.5) that `route.MOE_EXPECTED` attributes to the sigmoid
-router's normaliser S; with a softmax S cancels, so that attribution is incomplete. (2) Over a dim growing with the
-width (N = 32..256, a linear read-back, 512 positions), the weights' change measures -0.83 (Adam) and -0.54 (Muon) for
-the engine's -1 while the logits' change conforms; the TP limit of that softmax (a particles' sum normaliser) was
-approached at r = 8 but not at r = 32 after two Adam steps, so it is refused. A hypothesis, not tested: the update
-weights the logits by p, so the change reads the weights' upper tail, whose moments converge only for N >> e^{c
-sigma^2}.
+`feature_softmax` reads each of N weights as ~1/N. Renormalised over the k selected (Mixtral) the 1/N cancels and the
+derived coefficients equal the sigmoid router's. Read raw (Qwen3-MoE), the selected weights carry e^{sigma E max_N} at
+logit RMS sigma, below any power of N: at sigma = 1.0, N = 4..16, the routed output measures -0.52 (256 positions, 3
+seeds) for the engine's -1, matching fixed-seed draws of the top-2 weights (-0.49), and the experts' gradients shift
+alike (W_down -0.97 for -1.5). Open items are in `docs/todo.md` (frontend reach).
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 

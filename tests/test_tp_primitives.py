@@ -809,28 +809,25 @@ def test_moe_limit(optimizer):
     assert_converges(cmp)
 
 
-def test_feature_softmax_limit():
-    """A softmax over a fixed member count (a router's probabilities, read raw by a route); over a dim growing with the
-    width the limit refuses. The raw selected weights carry the logits' r^-1/2 fluctuation, a finite-width correction
-    of the routed sum after a step (measured: its error halves from r = 8 to 32), so that sum is checked to shrink."""
+@pytest.mark.parametrize("normalize, optimizer", [(True, MUON), (False, ADAM)], ids=["renormalised-muon", "raw-adam"])
+def test_feature_softmax_limit(normalize, optimizer):
+    """A router's probabilities over a fixed number of experts, renormalised over the selection or read raw. Read raw,
+    the selected weights carry the logits' r^-1/2 fluctuation, a finite-width correction of the routed sum after a step
+    (measured: its error halves from r = 8 to 32), so that sum is checked to shrink rather than to match."""
     from tensor_engine.primitives.route import moe_block
-    from tensor_engine.tp.program import LimitModel
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
-    cmp = limit_vs_finite(moe_block("softmax", shared_act="softplus", normalize=False), ADAM, base, tokens, targets, 2)
+    graph = moe_block("softmax", shared_act="softplus", normalize=normalize)
+    cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 2)
+    if normalize:
+        assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8,
+                       slack=0.08)
+        assert_converges(cmp)
+        return
     assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "moe", "res"}, at_least=8)
     trained = [row for key, row in cmp.rows.items() if key[1][0] == "routed" and key[0] > 0]
     errors = [[abs(row["fin"][r] / row["lim"][r] - 1) for r in cmp.ratios] for row in trained]
     assert trained and all(large < small for small, large in errors), errors
-    g = Graph()
-    d, members = g.dim("d", width=1), g.dim("members", width=1)
-    probs = g.feature_softmax(g.linear(g.input("tokens", g.dim("vocab")), members, "W_logits"), members, "probs")
-    g.loss(g.linear(probs, d, "W_read"))
-    derivation = derive_for(g, ADAM)
-    model = LimitModel(g, derivation, parameterize(derivation, ADAM), ADAM, {"vocab": 16, "d": 4, "members": 4},
-                       virtual=4, sample=16, seed=0)
-    with pytest.raises(NotImplementedError, match="softmax over a dim growing with the width"):
-        model.forward(tokens)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
@@ -991,8 +988,9 @@ VALUE_CHECKED = {
     "keymask": "test_compressed_attention_limit", "pool": "test_compressed_attention_limit",
     "concat": "test_compressed_attention_limit", "stop_gradient": "test_compressed_attention_limit",
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
-    "route": "test_moe_limit", "feature_softmax": "test_feature_softmax_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
+    "route": "test_moe_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
     "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
+    "feature_softmax": "test_feature_softmax_limit",
 }
 # primitives with no limit, with the reason (empty: every registered primitive has one)
 NO_LIMIT: dict[str, str] = {}

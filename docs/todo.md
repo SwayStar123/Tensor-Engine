@@ -778,6 +778,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing position-axis selection and duplicate index tables (need selected-use covariance rules), reordered feature axes,
        a softmax over a feature axis not executed last (`feature_softmax` reads the last axis; needs a layout step),
+       a softmax over a dim growing with the width (N = 32..256: its weights' change measures -0.83 Adam / -0.54 Muon
+       for -1 while the logits' change conforms, and its TP limit left finite widths between r = 8 and 32),
+       (not frontend) `norm`'s reduced dim has `feature_softmax`'s leak-bounded locality (`Primitive.local_along`),
+       undeclared; `route.MOE_EXPECTED` blames the W_router width deviation on the sigmoid normaliser S, but a
+       renormalised softmax router (S cancels) shows it too (findings 2026-10-30),
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` where the ball binds or, at p = inf, may bind (the clipped table's scale law is not derived;
        Θ(1) table entries (μP init or Adam updates) bind any fixed radius at a growing width) and in the Tensor
