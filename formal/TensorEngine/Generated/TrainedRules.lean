@@ -76,7 +76,7 @@ def propagation_split_nonvacuous_identity : Prop :=
     Used by: `rules.propagation_gain` (the coherent term: the gain of W on the part of its input built through W^T at every fixed aspect ratio); `provenance.built_parts` (the built part is the class-filtered projection of the input's residual, at most the residual, zero for one independent of the opposite uses' Gaussians).
     Read by (generated): rules.propagation_gain. -/
 def propagation_zdot_identity : Prop :=
-  ∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.LabInj S → ∀ {K k : ℕ} (hk : k < K),
+  ∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.LabInj S → ∀ {K k : ℕ}, k < K →
     ((∀ b : Fin (S.inD k), Blocks.bBuilt S K k (S.chI k b)
           ≤ ∫ ξ, Blocks.bRes S K k (S.chI k b) ξ ^ 2 ∂(Programs.stdPi (K * (D * D)))) ∧
       ∑ a : Fin (S.outD k), ∑ t : Fin k, (if Blocks.OppUse S t k then Blocks.bZdotC S K k t (S.chO k a) ^ 2 else 0)

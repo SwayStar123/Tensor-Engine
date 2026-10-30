@@ -10,6 +10,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Blocks
 import TensorEngine.Proofs.Blocks.MoeTrainAE
+import TensorEngine.Proofs.Blocks.RectZdot
 
 open MeasureTheory ProbabilityTheory
 

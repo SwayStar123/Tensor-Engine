@@ -93,4 +93,221 @@ lemma deltaOf_supp {K k : ℕ} (c : Fin D) (hc : (c : ℕ) < S.inD k) (d : Fin (
     congr 2
   · cases h : S.tr k <;> simp_all
 
+/-- The transposed channel Cholesky factors restricted to the opposite uses. -/
+def Lcoef (K k : ℕ) (a : Fin (S.outD k)) (j t : ℕ) : ℝ :=
+  if OppUse S j k ∧ OppUse S t k then bChol S K (S.chO k a) j t else 0
+
+/-- A perturbation supported on the opposite pairs has zero Gaussian part at every non-opposite use. -/
+lemma eGauss_deltaOf_zero (hlab : LabInj S) {K k : ℕ} (c : Fin D) (hc : (c : ℕ) < S.inD k)
+    (d : Fin (S.outD k) → Fin k → ℝ) (x : ℝ) {t : ℕ} (a b' : Fin D) (hto : ¬ OppUse S t k) :
+    eGauss S K (eIdx t a b') (x • deltaOf S K k c d) = 0 := by
+  unfold eGauss
+  refine Finset.sum_eq_zero fun v _ => ?_
+  split_ifs with hv
+  · by_cases hδ : (x • deltaOf S K k c d) v = 0
+    · rw [hδ, mul_zero]
+    · obtain ⟨t', a'', hvt, -, hw, ho, -⟩ := deltaOf_supp S c hc d x v hδ
+      rw [hvt] at hv
+      obtain ⟨hw', htr', -, -⟩ := eq_of_cls_eIdx S hlab hv.2
+      refine absurd ((cls_eq_opp_iff S.mat S.tr).2 ⟨hw'.symm.trans hw, ?_⟩) hto
+      rw [← htr', ho]
+      cases S.tr k <;> simp
+  · rfl
+
+/-- **The Gaussian parts of the perturbation.** -/
+lemma bGauss_deltaOf (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (b : Fin (S.inD k))
+    (d : Fin (S.outD k) → Fin k → ℝ) (x : ℝ) {t : ℕ} (ht : t < k) :
+    bGauss S K t (S.chI k b) (x • deltaOf S K k (S.chI k b) d)
+      = x * (Real.sqrt (S.dI (S.mat k)))⁻¹ * ∑ a : Fin (S.outD k), ∑ u : Fin k, Lcoef S K k a t u * d a u := by
+  by_cases hto : OppUse S t k
+  · obtain ⟨hout, hin⟩ := S.dims_of_opp hto
+    have hmat := ((cls_eq_opp_iff S.mat S.tr).1 hto).1
+    rw [bGauss_formula S hPL hlab (ht.trans hk) (S.chI k b) (by rw [hout]; exact b.isLt) _ ht, hmat,
+      sum_castLE_congr hin (S.inD_le t) (S.outD_le k)
+        (fun a'' => ∑ u : Fin k, if cls S.mat S.tr u = cls S.mat S.tr t then
+          bChol S K a'' t u * rd (x • deltaOf S K k (S.chI k b) d) (eIdx u (S.chI k b) a'') else 0)]
+    have hiff : ∀ u : Fin k, cls S.mat S.tr u = cls S.mat S.tr t ↔ OppUse S u k := fun u => by
+      rw [show cls S.mat S.tr t = oppClass S.mat S.tr k from hto]
+    have hsum : (∑ a : Fin (S.outD k), ∑ u : Fin k, if cls S.mat S.tr u = cls S.mat S.tr t then
+          bChol S K (S.chO k a) t u * rd (x • deltaOf S K k (S.chI k b) d) (eIdx u (S.chI k b) (S.chO k a))
+          else 0)
+        = x * ∑ a : Fin (S.outD k), ∑ u : Fin k, Lcoef S K k a t u * d a u := by
+      rw [Finset.mul_sum]
+      refine Finset.sum_congr rfl fun a _ => ?_
+      rw [Finset.mul_sum]
+      refine Finset.sum_congr rfl fun u _ => ?_
+      rw [rd_smul, rd_deltaOf S hk (S.chI k b) d u a]
+      by_cases hu : OppUse S u k
+      · rw [if_pos ((hiff u).2 hu), if_pos hu, Lcoef, if_pos ⟨hto, hu⟩]
+        ring
+      · rw [if_neg (mt (hiff u).1 hu), Lcoef, if_neg (fun h => hu h.2)]
+        ring
+    rw [hsum]
+    ring
+  · have h0 : ∀ a : Fin (S.inD t), eGauss S K (eIdx t (S.chI k b) (S.chI t a))
+        (x • deltaOf S K k (S.chI k b) d) = 0 := fun a => eGauss_deltaOf_zero S hlab _ b.isLt d x _ _ hto
+    unfold bGauss
+    rw [Finset.sum_eq_zero fun a _ => h0 a]
+    simp [Lcoef, hto]
+
+/-! ### The projections are the transposed Cholesky factors of one vector -/
+
+/-- A weight family whose Cholesky images cancel over the output channels is orthogonal to the residual. -/
+lemma proj_ker (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (b : Fin (S.inD k))
+    (d : Fin (S.outD k) → Fin k → ℝ) (hker : ∀ j : Fin k, ∑ a, ∑ u : Fin k, Lcoef S K k a j u * d a u = 0) :
+    ∑ a : Fin (S.outD k), ∑ t : Fin k,
+      (if OppUse S t k then d a t * bProj S K k t (S.chO k a) (S.chI k b) else 0) = 0 := by
+  obtain ⟨L, p, hF⟩ := (plx_bRes S hPL K k (S.chI k b)).pl
+  have hinv : ∀ (ξ : Fin (K * (D * D)) → ℝ) (x : ℝ),
+      bRes S K k (S.chI k b) (ξ + x • deltaOf S K k (S.chI k b) d) = bRes S K k (S.chI k b) ξ := by
+    intro ξ x
+    refine bRes_shift_prefix S hPL hlab (S.chI k b) (S.mat k) (!S.tr k) (x • deltaOf S K k (S.chI k b) d)
+      (fun i hi => deltaOf_supp S _ b.isLt d x i hi) (fun t ht => ?_) (S.chI k b) ξ
+    rw [bGauss_deltaOf S hPL hlab hk b d x ht, hker ⟨t, ht⟩, mul_zero]
+  have h := integral_lin_mul_eq_zero_of_invariant (deltaOf S K k (S.chI k b) d) hF hinv
+  have hint : ∀ (a : Fin (S.outD k)) (t : Fin k), Integrable (fun ξ : Fin (K * (D * D)) → ℝ =>
+      rd ξ (eIdx t (S.chI k b) (S.chO k a)) * bRes S K k (S.chI k b) ξ) (stdPi (K * (D * D))) :=
+    fun a t => integrable_mul_plx (plx_rd _ _) (plx_bRes S hPL K k (S.chI k b))
+  have e1 : ∀ ξ : Fin (K * (D * D)) → ℝ,
+      (∑ a : Fin (S.outD k), ∑ t : Fin k, if OppUse S t k then d a t * rd ξ (eIdx t (S.chI k b) (S.chO k a)) else 0)
+        * bRes S K k (S.chI k b) ξ
+      = ∑ a : Fin (S.outD k), ∑ t : Fin k, if OppUse S t k then
+          d a t * (rd ξ (eIdx t (S.chI k b) (S.chO k a)) * bRes S K k (S.chI k b) ξ) else 0 := by
+    intro ξ
+    rw [Finset.sum_mul]
+    refine Finset.sum_congr rfl fun a _ => ?_
+    rw [Finset.sum_mul]
+    refine Finset.sum_congr rfl fun t _ => ?_
+    split_ifs
+    · ring
+    · simp
+  have hi : ∀ (a : Fin (S.outD k)) (t : Fin k), Integrable (fun ξ : Fin (K * (D * D)) → ℝ =>
+      if OppUse S t k then d a t * (rd ξ (eIdx t (S.chI k b) (S.chO k a)) * bRes S K k (S.chI k b) ξ) else 0)
+      (stdPi (K * (D * D))) := by
+    intro a t
+    by_cases ht : OppUse S t k
+    · simp only [if_pos ht]
+      exact (hint a t).const_mul _
+    · simp only [if_neg ht]
+      exact integrable_zero _ _ _
+  simp only [sum_deltaOf_mul S hk, e1] at h
+  rw [integral_finsetSum _ fun a _ => integrable_finsetSum _ fun t _ => hi a t] at h
+  refine Eq.trans ?_ h
+  refine Finset.sum_congr rfl fun a _ => ?_
+  rw [integral_finsetSum _ fun t _ => hi a t]
+  refine Finset.sum_congr rfl fun t _ => ?_
+  by_cases ht : OppUse S t k
+  · simp only [if_pos ht, bProj]
+    rw [integral_const_mul]
+  · simp only [if_neg ht, integral_zero]
+
+/-- **The projections of the residual of channel b are the transposed channel factors of one vector μ_b**, for every
+    output channel at once. -/
+lemma proj_eq_chol (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (b : Fin (S.inD k)) :
+    ∃ μ : Fin k → ℝ, ∀ (a : Fin (S.outD k)) (t : Fin k), OppUse S t k →
+      bProj S K k t (S.chO k a) (S.chI k b) = ∑ j : Fin k, μ j * Lcoef S K k a j t := by
+  let Lm : Fin k → (Fin (S.outD k) → Fin k → ℝ) →ₗ[ℝ] ℝ := fun j =>
+    { toFun := fun d => ∑ a, ∑ u : Fin k, Lcoef S K k a j u * d a u
+      map_add' := fun d e => by
+        simp only [Pi.add_apply, mul_add, Finset.sum_add_distrib]
+      map_smul' := fun r d => by
+        simp only [Pi.smul_apply, smul_eq_mul, RingHom.id_apply, Finset.mul_sum]
+        refine Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun u _ => by ring }
+  let gm : (Fin (S.outD k) → Fin k → ℝ) →ₗ[ℝ] ℝ :=
+    { toFun := fun d => ∑ a : Fin (S.outD k), ∑ t : Fin k,
+        (if OppUse S t k then d a t * bProj S K k t (S.chO k a) (S.chI k b) else 0)
+      map_add' := fun d e => by
+        simp only [Pi.add_apply, ← Finset.sum_add_distrib]
+        refine Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun t _ => ?_
+        split_ifs <;> ring
+      map_smul' := fun r d => by
+        simp only [Pi.smul_apply, smul_eq_mul, RingHom.id_apply, Finset.mul_sum]
+        refine Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun t _ => ?_
+        split_ifs <;> ring }
+  have hle : (⨅ j, LinearMap.ker (Lm j)) ≤ LinearMap.ker gm := by
+    intro d hd
+    rw [Submodule.mem_iInf] at hd
+    exact proj_ker S hPL hlab hk b d fun j => LinearMap.mem_ker.1 (hd j)
+  obtain ⟨μ, hμ⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).1 (_root_.mem_span_of_iInf_ker_le_ker hle)
+  refine ⟨μ, fun a t ht => ?_⟩
+  have h := LinearMap.congr_fun hμ (fun a' t' => if a' = a then (if t' = t then 1 else 0) else 0)
+  simp only [LinearMap.sum_apply, LinearMap.smul_apply, smul_eq_mul] at h
+  have hg : gm (fun a' t' => if a' = a then (if t' = t then 1 else 0) else 0)
+      = bProj S K k t (S.chO k a) (S.chI k b) := by
+    show ∑ a' : Fin (S.outD k), ∑ t' : Fin k, (if OppUse S t' k then
+      (if a' = a then (if t' = t then (1 : ℝ) else 0) else 0) * bProj S K k t' (S.chO k a') (S.chI k b) else 0) = _
+    rw [Finset.sum_eq_single a]
+    · rw [Finset.sum_eq_single t]
+      · simp [ht]
+      · intro t' _ ht'
+        simp [ht']
+      · simp
+    · intro a' _ ha'
+      refine Finset.sum_eq_zero fun t' _ => ?_
+      simp [ha']
+    · simp
+  have hL : ∀ j : Fin k, Lm j (fun a' t' => if a' = a then (if t' = t then 1 else 0) else 0)
+      = Lcoef S K k a j t := by
+    intro j
+    show ∑ a' : Fin (S.outD k), ∑ u : Fin k, Lcoef S K k a' j u *
+      (if a' = a then (if u = t then (1 : ℝ) else 0) else 0) = _
+    rw [Finset.sum_eq_single a]
+    · rw [Finset.sum_eq_single t]
+      · simp
+      · intro u _ hu
+        simp [hu]
+      · simp
+    · intro a' _ ha'
+      refine Finset.sum_eq_zero fun u _ => ?_
+      simp [ha']
+    · simp
+  rw [← hg, ← h]
+  exact Finset.sum_congr rfl fun j _ => by rw [hL j]
+
+/-- **The Ż term is one combination of the inputs for every output channel.** -/
+theorem bZdot_eq_span (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) :
+    ∃ κ : Fin k → ℝ, ∀ (a : Fin (S.outD k)) (ξ : Fin (K * (D * D)) → ℝ),
+      bZdot S K k (S.chO k a) ξ
+        = ∑ j : Fin k, if OppUse S j k then κ j * bInp S K j (S.chO k a) ξ else 0 := by
+  choose μ hμ using fun b : Fin (S.inD k) => proj_eq_chol S hPL hlab hk b
+  refine ⟨fun j => (∑ b : Fin (S.inD k), μ b j) / Real.sqrt (S.dI (S.mat k)), fun a ξ => ?_⟩
+  rw [(rect_zdot_coef' S hPL hlab hk a).1 ξ]
+  have hz : ∀ t : Fin k, OppUse S t k → bZdotC S K k t (S.chO k a)
+      = ∑ j : Fin k, (∑ b : Fin (S.inD k), μ b j) / Real.sqrt (S.dI (S.mat k)) * Lcoef S K k a j t := by
+    intro t ht
+    rw [(rect_zdot_coef' S hPL hlab hk a).2 t t.isLt ht, Finset.sum_div]
+    simp only [hμ _ a t ht, Finset.sum_div, Finset.sum_mul]
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun b _ => ?_
+    ring
+  have h1 : ∀ t : Fin k, (if OppUse S t k then bZdotC S K k t (S.chO k a) * bDir S K (S.chO k a) ξ t else 0)
+      = ∑ j : Fin k, (∑ b : Fin (S.inD k), μ b j) / Real.sqrt (S.dI (S.mat k)) *
+          (Lcoef S K k a j t * bDir S K (S.chO k a) ξ t) := by
+    intro t
+    by_cases ht : OppUse S t k
+    · rw [if_pos ht, hz t ht, Finset.sum_mul]
+      exact Finset.sum_congr rfl fun j _ => by ring
+    · rw [if_neg ht]
+      symm
+      refine Finset.sum_eq_zero fun j _ => ?_
+      rw [Lcoef, if_neg (fun h => ht h.2)]
+      ring
+  simp only [h1]
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  by_cases hj : OppUse S j k
+  · rw [if_pos hj, bInp_eq_sum_fin S hPL K j.isLt (S.chO k a) ξ, ← Finset.mul_sum]
+    congr 1
+    refine Finset.sum_congr rfl fun t _ => ?_
+    have hiff : cls S.mat S.tr t = cls S.mat S.tr j ↔ OppUse S t k := by
+      rw [show cls S.mat S.tr (j : ℕ) = oppClass S.mat S.tr k from hj]
+    by_cases ht : OppUse S t k
+    · rw [if_pos (hiff.2 ht), Lcoef, if_pos ⟨hj, ht⟩]
+    · rw [if_neg (mt hiff.1 ht), Lcoef, if_neg (fun h => ht h.2)]
+      ring
+  · rw [if_neg hj]
+    refine Finset.sum_eq_zero fun t _ => ?_
+    rw [Lcoef, if_neg (fun h => hj h.1)]
+    ring
+
 end TensorEngine.Blocks
