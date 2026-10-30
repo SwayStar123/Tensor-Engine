@@ -676,6 +676,11 @@ def _attained_change(op, xs, change, live, frozen, partial, update_ok, claims_ok
     return [term for c in CHANNELS for term in terms[c]]
 
 
+def _init_structure(graph: Graph, zero: set[str]) -> InitStructure:
+    from .onset import zero_at_init           # (imports solve)
+    return InitStructure(graph, *zero_at_init(graph, zero))
+
+
 def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
            with_desiderata: bool = False, structure: InitStructure | None = None):
     """Build the LP rows and metadata, including negatively read forward tensors and each output's classified
@@ -896,7 +901,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                                              len(forward_metadata[out][1]))
             relevant.update(var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
                             if var.kind == "F" and coefficient)
-    positivity, structure = attains_table(), structure or InitStructure(graph)
+    positivity, structure = attains_table(), structure or _init_structure(graph, zero)
     forward_attainment = {}
     for out, roles in role_terms_of.items():
         op, terms, term_reads, claims_attained = forward_metadata[out]
@@ -1658,7 +1663,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     _check_frozen(graph, zero)
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
-    onset(graph, {z for z in zero if not graph.params[z].pretrained})   # raises DegenerateInit, a DerivationError
+    onset(graph, zero)                        # raises DegenerateInit, a DerivationError
     if not pretrained:
         pretrained["factors"], pretrained["trained_with"] = {}, {}
         pretrained["pretraining"] = _pretraining(graph, given, init_independent_of, init, pretrained["factors"],
@@ -1904,7 +1909,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
-    structure = InitStructure(graph)
+    structure = _init_structure(graph, zero)
     built = _build(graph, assumptions, known, zero, grown, structure=structure)
     rows, stability = built.rows, built.stability
     reads, exempt, divided, imposed = built.reads, built.exempt, built.divided, built.imposed
