@@ -1,12 +1,15 @@
 """Compounding rounding bias: a state stored in a low-precision format and updated in place by round-to-nearest-even,
-whose rounding error keeps one sign along the path (Adam's moments, sums fed structured increments).
+whose rounding error keeps one sign along the path (Adam's moments, weights under steady steps, long sums).
 
 A format enters as a `Grid` (u, tiny), never by name. A state x and an input y >= 0 (Adam's v and g^2) under an EMA
 with 1 - decay <= u/2 never decrease (`freezes`; below `frozen_below` in any format), rise only when y exceeds a band
 above x (`rise_band`), stall below a constant y (`constant_level`: biased low) and ratchet above a noisy one
 (`ratchet_path`: biased high). A zero state stays zero below `flush_gradient`, where an eps that rounds to zero
-(`vanishes`) leaves a zero denominator. `exponents` and `onsets` carry the freeze, flush and eps conditions along the
-engine's axes per parameter.
+(`vanishes`) leaves a zero denominator. decay = gain = 1 is a plain stored add: a weight under its step or a gradient
+accumulator under micro-batches. An increment realises `rounded_mean` (structured: rounded to the spacing every step,
+so 0 below half a spacing and up to 2x below one; noise dithers it back to unbiased), so a weight's effective lr is
+biased by `update_bias` and a long sum follows `accumulation_path`. `exponents` and `onsets` carry the freeze, flush,
+eps, update-stall and accumulation-stall conditions along the engine's axes per parameter.
 """
 from __future__ import annotations
 
@@ -32,6 +35,15 @@ GAUSSIAN_GRADIENT = Stated("Gaussian gradient entries",
 MEAN_FIELD_RATCHET = Stated("mean-field ratchet",
                             "One entry's v follows its expected one-step rise from a grid point (`ratchet_path`); the "
                             "spread of v across entries of one variance and its off-grid mean are not modelled.")
+GAUSSIAN_WEIGHTS = Stated("Gaussian weight entries at init scale",
+                          "Weight entries are centred Gaussians at the rule's init RMS: the updates have not moved "
+                          "them off it (`update_bias`, the update condition of `exponents`).")
+STRUCTURED_STEP = Stated("structured step",
+                         "An entry's step keeps its value (and sign) across steps, as a sign-like or normalised step "
+                         "of a steady gradient does; noise in it dithers the rounding (`rounded_mean`).")
+MEAN_FIELD_SUM = Stated("mean-field sum",
+                        "A stored sum follows its expected realised increment at the spacing of its mean "
+                        "(`accumulation_path`); its spread across entries of one increment law is not modelled.")
 
 
 def _floor_log2(x: Fraction) -> int:
@@ -154,6 +166,42 @@ def ratchet_path(variances: Sequence[float], decay: float, gain: float, grid: Gr
     return path
 
 
+def rounded_mean(mean: float, sd: float, spacing: float) -> float:
+    """E[round(x + y) - x] for y ~ N(mean, sd^2) from a grid point x of a uniform grid (exact while x + y stays in x's
+    binade; ties excluded at sd = 0): the sawtooth's Fourier series with its j-th harmonic damped by
+    exp(-2 (pi j sd / spacing)^2), so sd >~ spacing / 2 leaves it unbiased."""
+    if sd == 0:
+        return spacing * round(mean / spacing)
+    j = np.arange(1, math.ceil(1.5 * spacing / sd) + 2)    # the dropped harmonics are damped below e^-44
+    damping = np.exp(-2 * (math.pi * j * sd / spacing) ** 2)
+    harmonics = (-1.0) ** (j + 1) * np.sin(2 * math.pi * j * mean / spacing) * damping / j
+    return mean - spacing / math.pi * float(harmonics.sum())
+
+
+def update_bias(step: float, weight_rms: float, grid: Grid, sd: float = 0.0) -> float:
+    """Realised over intended mean change of weight entries ~ N(0, weight_rms^2) (GAUSSIAN_WEIGHTS) under one stored
+    step N(step, sd^2): `rounded_mean` at each binade's spacing, weighted by the binade's mass. Structured (sd = 0),
+    a binade's factor is round(r) / r for r = |step| / spacing: 0 below r = 1/2 (the entry stalls), up to 2 below 1,
+    within 1 +- 1 / (2r) beyond. Entries within |step| of a binade's foot (a fraction ~ 2ur of them) cross into the
+    finer binade below; they are not modelled."""
+    top = math.ceil(math.log2(weight_rms)) + 7
+    edges = 2.0 ** np.arange(top - 60, top + 1)
+    mass = -np.diff(special.erfc(edges / (weight_rms * math.sqrt(2))))
+    realised = [rounded_mean(step, sd, float(grid.spacing(edge))) for edge in edges[:-1]]
+    return float(mass @ realised) / step
+
+
+def accumulation_path(mean: float, sd: float, count: int, grid: Grid) -> list[float]:
+    """A stored sum of ``count`` increments N(mean, sd^2) from zero (MEAN_FIELD_SUM). Its sd -> 0 limit stops where
+    `constant_level` with decay = gain = 1 (the exact structured sum) does, to within a step: once the spacing passes
+    2 |mean|, after [1/u, 2/u) increments, without the sub-spacing offsets a crossing into a coarser binade leaves."""
+    total, path = 0.0, []
+    for _ in range(count):
+        total += rounded_mean(mean, sd, float(grid.spacing(total)))
+        path.append(total)
+    return path
+
+
 def flush_gradient(gain, tiny: Fraction) -> float:
     """|g| at or below which a zero state stays zero: gain g^2 <= tiny / 2 rounds to zero (ties to even)."""
     return math.sqrt(tiny / (2 * Fraction(gain)))
@@ -172,10 +220,12 @@ def flushed_fraction(gradient_rms: float, gain, tiny: Fraction) -> float:
 
 @dataclass(frozen=True)
 class GroupExponents:
-    """A parameter's exponents of the quantities `onsets` compares with a threshold."""
-    freeze: Mono | Undetermined     # 1 - beta2
-    flush: Mono | Undetermined      # one step's stored gradient RMS over the flush gradient: g (1 - beta2)^(1/2)
-    eps: Mono | Undetermined        # eps over the flush gradient: eps (1 - beta2)^(1/2)
+    """A parameter's exponents of the quantities `onsets` compares with a threshold (None: no running second moment)."""
+    update: Mono | Undetermined     # one stored step entry over the stored weight RMS: lr |step| / |w|
+    accumulate: Mono                # one micro-batch's share of the step, 1 / M = b / B at a fixed micro-batch b
+    freeze: Mono | Undetermined | None     # 1 - beta2
+    flush: Mono | Undetermined | None      # one step's stored gradient RMS over the flush gradient: g (1 - beta2)^(1/2)
+    eps: Mono | Undetermined | None        # eps over the flush gradient: eps (1 - beta2)^(1/2)
     assumes: tuple[Stated, ...] = ()
 
 
@@ -189,50 +239,80 @@ def _sum(*parts: Mono | Undetermined) -> Mono | Undetermined:
     return next((p for p in parts if isinstance(p, Undetermined)), None) or sum(parts, Mono())
 
 
+def _update(name: str, rule, r, optimizer: Optimizer, gradient: Mono | Undetermined) -> Mono | Undetermined:
+    """lr times the transform's entry at the stored gradient, over the stored init RMS."""
+    if rule.init_std is None:
+        return Undetermined(f"{name}: zero init; a structured walk from zero stalls after [1/u, 2/u) steps "
+                            "(`constant_level` with decay = gain = 1)")
+    if optimizer.manifold_for(r.param, r.geometry) is not None:
+        return Undetermined(f"{name}: a manifold step; its retraction's rounding is not modelled")
+    if isinstance(gradient, Undetermined):
+        return gradient
+    entry = optimizer.transform_for(r.param, r.geometry).entry(gradient, r.geometry.read_fan_in, r.param.fan_out)
+    weight = _mono(rule.init_std, f"{name}: init")
+    return _sum(_mono(rule.lr, f"{name}: lr"), entry, weight if isinstance(weight, Undetermined) else -weight)
+
+
 def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
               training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> dict[str, GroupExponents]:
-    """Per trainable parameter whose update divides by a running second moment, from `parameterize`. One step's stored
-    gradient is the effective gradient times the gauge's multiplier, times the minibatch mean's root second moment
-    when ``training`` is given (without it no exponent carries batch or tokens)."""
+    """Per trainable parameter, from `parameterize`. One step's stored gradient is the effective gradient times the
+    gauge's multiplier, times the minibatch mean's root second moment when ``training`` is given (without it no
+    exponent carries batch or tokens but ``accumulate``)."""
     rules = parameterize(d, optimizer, gauge, training)
     out = {}
     for name, rule in rules.items():
         r = d.params[name]
-        if rule.lr is None or not optimizer.second_moment_normalised(r.param, r.geometry):
+        if rule.lr is None:
             continue
         gradient = _sum(r.grad, _mono(rule.multiplier, f"{name}: multiplier"))
-        assumes = [GAUSSIAN_GRADIENT, *rule.assumes]
+        assumes = [GAUSSIAN_WEIGHTS, STRUCTURED_STEP, *rule.assumes]
         if training is not None:
             scale = training[name] if isinstance(training, Mapping) else training
             exposure = rule.exposure.scale
             _, b, dominance, error = scale.moments(batch=B + exposure, tokens=D + exposure, require_first=False)
             gradient = _sum(gradient, Undetermined(error) if error else b)
             assumes.append(dominance)
-        decay = _mono(rule.one_minus_beta2, f"{name}: 1 - beta2")
-        half = decay if isinstance(decay, Undetermined) else decay / 2
-        out[name] = GroupExponents(decay, _sum(gradient, half), _sum(_mono(rule.eps, f"{name}: eps"), half),
+        moments = (None, None, None)
+        if optimizer.second_moment_normalised(r.param, r.geometry):
+            decay = _mono(rule.one_minus_beta2, f"{name}: 1 - beta2")
+            half = decay if isinstance(decay, Undetermined) else decay / 2
+            moments = (decay, _sum(gradient, half), _sum(_mono(rule.eps, f"{name}: eps"), half))
+            assumes.insert(0, GAUSSIAN_GRADIENT)
+        out[name] = GroupExponents(_update(name, rule, r, optimizer, gradient), -B, *moments,
                                    tuple(dict.fromkeys(assumes)))
     return out
 
 
 @dataclass(frozen=True)
 class Base:
-    """A parameter's values at the base sizes, supplied by the caller."""
-    one_minus_beta2: float
-    gradient_rms: float
-    eps: float
+    """A parameter's values at the base sizes, supplied by the caller; the second-moment ones only where it has one."""
+    update: float                   # lr |step| / weight RMS
+    micro_batches: int
+    one_minus_beta2: float | None = None
+    gradient_rms: float | None = None
+    eps: float | None = None
 
 
 def onsets(e: GroupExponents, base: Base, sizes: Mapping[str, float], grid: Grid,
            level: float) -> dict[str, dict[str, float | Undetermined | None]]:
     """Per condition and axis, the size (others at base) where it is met; None where it does not move along the axis.
-    ``freeze``: 1 - beta2 = u/2, below which normal v can no longer decrease. ``flush``: a fraction ``level`` of first v
-    entries stays zero (v ~ g^2 is then also under `frozen_below`). ``eps``: eps equals the flush gradient; below it a
-    flushed entry's step m / eps exceeds lr."""
-    flush = flush_gradient(base.one_minus_beta2, grid.tiny)
-    conditions = {"freeze": (e.freeze, base.one_minus_beta2, float(grid.u) / 2),
-                  "flush": (e.flush, base.gradient_rms / flush, 1 / NormalDist().inv_cdf((1 + level) / 2)),
-                  "eps": (e.eps, base.eps / flush, 1.0)}
+    The stored-add band (u/2, u] of `rise_band` (decay = gain = 1) sets ``stall``: the update ratio at u, below which
+    RMS-size entries at a binade's foot stop moving (all by u/2), and ``quantise``: at 2u, below which they step a full
+    spacing (up to 2x their lr; `update_bias`). ``accumulate``: 1/M at u, past which structured micro-batch increments
+    are lost (all by M = 2/u; noise delays it, `accumulation_path`). ``freeze``: 1 - beta2 = u/2, below which normal v
+    can no longer decrease. ``flush``: a fraction ``level`` of first v entries stays zero (v ~ g^2 is then also under
+    `frozen_below`). ``eps``: eps equals the flush gradient; below it a flushed entry's step m / eps exceeds lr."""
+    _, edge = rise_band(1, 1, grid.u, Execution.TWO_STEP)
+    conditions = {"stall": (e.update, base.update, float(edge)),
+                  "quantise": (e.update, base.update, float(2 * edge)),
+                  "accumulate": (e.accumulate, 1 / base.micro_batches, float(edge))}
+    if e.freeze is not None:
+        if None in (base.one_minus_beta2, base.gradient_rms, base.eps):
+            raise ValueError("a second-moment parameter needs base one_minus_beta2, gradient_rms and eps")
+        flush = flush_gradient(base.one_minus_beta2, grid.tiny)
+        conditions |= {"freeze": (e.freeze, base.one_minus_beta2, float(grid.u) / 2),
+                       "flush": (e.flush, base.gradient_rms / flush, 1 / NormalDist().inv_cdf((1 + level) / 2)),
+                       "eps": (e.eps, base.eps / flush, 1.0)}
     out = {}
     for name, (exponent, value, threshold) in conditions.items():
         out[name] = {}
