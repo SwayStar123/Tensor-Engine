@@ -545,27 +545,6 @@ class Identity(Transform):
         return _linear_map(rows, cols)
 
 
-class SecondMoment(Choice):
-    """The geometry of a second-moment estimator V (`Elementwise.moment`, `update_norms.PostSecondMoment.block`)."""
-    ENTRY = "entry"            # one per entry (Adam)
-    FACTORED = "factored"      # V = R C^T / sum R from the EMAs of g^2's row and column sums (Adafactor)
-    ROWS = "rows"              # one per row of the (fan_out, fan_in) view, the EMA of its mean g^2 (Adam-mini)
-    COLUMNS = "columns"        # one per column (Adam-mini on a lookup: one per one-hot index)
-    BLOCK = "block"            # Adam-mini's partition, read off the parameter (`Elementwise.resolved`)
-
-    def transposed(self) -> SecondMoment:
-        """The same blocks of the matrix stored transposed."""
-        return {SecondMoment.ROWS: SecondMoment.COLUMNS, SecondMoment.COLUMNS: SecondMoment.ROWS}.get(self, self)
-
-    def block_mean(self, square):
-        """The (rows, cols) torch ``square`` averaged over each block (entry, row or column), broadcastable to it."""
-        if self is SecondMoment.ENTRY:
-            return square
-        if self in (SecondMoment.ROWS, SecondMoment.COLUMNS):
-            return square.mean(1 if self is SecondMoment.ROWS else 0, keepdim=True)
-        raise ValueError(f"second moment {self.value}: not a partition into blocks")
-
-
 FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",
     "Adafactor's V = R C^T / sum R equals G o G exactly for a rank-one gradient (G o G is rank one), so its step is "
@@ -583,12 +562,103 @@ BLOCK_SECOND_MOMENT = Stated(
     "only.")
 
 
+class SecondMoment(Choice):
+    """The geometry of a second-moment estimator V (`Elementwise.moment`, `update_norms.PostSecondMoment.block`)."""
+    ENTRY = "entry"            # one per entry (Adam)
+    FACTORED = "factored"      # V = R C^T / sum R from the EMAs of g^2's row and column sums (Adafactor)
+    ROWS = "rows"              # one per row of the (fan_out, fan_in) view, the EMA of its mean g^2 (Adam-mini)
+    COLUMNS = "columns"        # one per column (Adam-mini on a lookup: one per one-hot index)
+    BLOCK = "block"            # Adam-mini's partition, read off the parameter (`resolved`)
+
+    @property
+    def entrywise(self) -> bool:
+        return self is SecondMoment.ENTRY
+
+    @property
+    def executable(self) -> bool:
+        return self is not SecondMoment.BLOCK
+
+    @property
+    def published_power(self) -> int:
+        """Where its paper puts eps: on g^2 (2, Adafactor's eps1) or on sqrt(V) (1)."""
+        return 2 if self is SecondMoment.FACTORED else 1
+
+    @property
+    def family(self) -> str:
+        return {SecondMoment.ENTRY: "adam", SecondMoment.FACTORED: "adam_factored", SecondMoment.BLOCK: "adam_mini",
+                SecondMoment.ROWS: "adam_mini_rows", SecondMoment.COLUMNS: "adam_mini_columns"}[self]
+
+    @property
+    def assumption(self) -> Stated | None:
+        """Why its step's entries are O(1) and sign-like (per entry: `ADAM_STEP_BOUND` itself)."""
+        if self is SecondMoment.ENTRY:
+            return None
+        return FACTORED_SECOND_MOMENT if self is SecondMoment.FACTORED else BLOCK_SECOND_MOMENT
+
+    def resolved(self, geometry: ParamGeometry) -> SecondMoment:
+        """Adam-mini's blocks: one per output coordinate (a row: every entry of it shares the backward signal), or one
+        per input coordinate (a column) when a use reads the input by lookup, whose rows are sparse."""
+        if self is not SecondMoment.BLOCK:
+            return self
+        lookup = not geometry.vector and geometry.input_norm == "ℓ1"
+        return SecondMoment.COLUMNS if lookup else SecondMoment.ROWS
+
+    def transposed(self) -> SecondMoment:
+        """The same blocks of the matrix stored transposed."""
+        return {SecondMoment.ROWS: SecondMoment.COLUMNS, SecondMoment.COLUMNS: SecondMoment.ROWS}.get(self, self)
+
+    def block_mean(self, square):
+        """The (rows, cols) torch ``square`` averaged over each block (entry, row or column), broadcastable to it."""
+        if self is SecondMoment.ENTRY:
+            return square
+        if self in (SecondMoment.ROWS, SecondMoment.COLUMNS):
+            return square.mean(1 if self is SecondMoment.ROWS else 0, keepdim=True)
+        raise ValueError(f"second moment {self.value}: not a partition into blocks")
+
+    def new_state(self, g, state: dict) -> None:
+        """Its zero-initialised statistics for a (rows, cols) torch gradient g."""
+        import torch
+
+        if self is SecondMoment.FACTORED:
+            state["r"], state["c"] = g.new_zeros(g.shape[0]), g.new_zeros(g.shape[1])
+        else:
+            state["v"] = torch.zeros_like(self.block_mean(g))
+
+    def update(self, g, state: dict, b2: float, eps: float | None):
+        """Update the statistics with g (``eps``: added to g^2 first, else None); return the uncorrected V, broadcastable
+        to g."""
+        import torch
+
+        if self is SecondMoment.ENTRY:
+            state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
+            return state["v"] if eps is None else state["v"].add_(eps * (1 - b2))
+        square = g * g if eps is None else g * g + eps
+        if self is SecondMoment.FACTORED:
+            state["r"].mul_(b2).add_(square.sum(1), alpha=1 - b2)
+            state["c"].mul_(b2).add_(square.sum(0), alpha=1 - b2)
+            return torch.outer(state["r"], state["c"]) / state["r"].sum()
+        return state["v"].mul_(b2).add_(self.block_mean(square), alpha=1 - b2)
+
+    def sign_first_step(self, law) -> bool:
+        """Whether its first step is the sign of the gradient (at eps = 0): per entry, factored on a rank-one gradient
+        (one use, or a vector: its statistics are the unfactored ones), or a vector's column blocks."""
+        if self is SecondMoment.ENTRY:
+            return True
+        if self is SecondMoment.COLUMNS:
+            return not law.matrix
+        return self is SecondMoment.FACTORED and (law.uses == 1 or not law.matrix)
+
+    def whole_vector(self, law) -> bool:
+        """A vector's row block is the whole vector: the first step is g / RMS(g) (at eps = 0)."""
+        return self is SecondMoment.ROWS and not law.matrix
+
+
 @dataclass(frozen=True)
 class Elementwise(Transform):
     """The Adam family: Q(G) = m_hat / (sqrt(V_hat) + eps), every entry normalised by a running second moment, so
-    entries are O(1). ``moment`` (`SecondMoment`): V per entry (Adam), factored (Adafactor, Shazeer & Stern 2018,
-    Alg. 4) or per block (Adam-mini, Zhang et al. 2025; "block" is read off the parameter, `resolved`, before it
-    executes). ``power``: where eps sits (1: sqrt(V) + eps; 2: Adafactor's eps1 on g^2). ``damped=False``: sign descent
+    entries are O(1). ``moment`` (`SecondMoment`, which holds each estimator's rule): V per entry (Adam), factored
+    (Adafactor, Shazeer & Stern 2018, Alg. 4) or per block (Adam-mini, Zhang et al. 2025; "block" is read off the
+    parameter, `resolved`, before it executes). ``power``: where eps sits (1: sqrt(V) + eps; 2: Adafactor's eps1 on g^2). ``damped=False``: sign descent
     and Lion (executed as Lion). Vectors run the same transform as a (1, n) row.
 
     Every estimator keeps Adam's exponents: degree 0 (`ADAM_STEP_BOUND`'s scaling reading), eps tracking g^power, a
@@ -616,22 +686,22 @@ class Elementwise(Transform):
             raise ValueError(f"Elementwise moment {self.moment!r}: one of {[m.value for m in SecondMoment]}") from None
         if self.power not in (1, 2):
             raise ValueError(f"Elementwise power {self.power}: eps is added to sqrt(V) (1) or to g^2 (2)")
-        if not self.damped and (self.moment is not SecondMoment.ENTRY or self.power != 1):
+        if not self.damped and (not self.moment.entrywise or self.power != 1):
             raise ValueError("an undamped (sign) step has no second moment to shape and no damping to place")
 
     @property
     def entrywise(self):
-        return self.moment is SecondMoment.ENTRY
+        return self.moment.entrywise
 
     @property
     def null_from_start(self):
         # Lion's sign is stateless given the filter; Adam's early second moment is modelled (`adam_noise`), the
         # factored and block ones are not
-        return self.moment is SecondMoment.ENTRY
+        return self.moment.entrywise
 
     @property
     def early_steps_model(self):
-        return self.damped and self.moment is SecondMoment.ENTRY
+        return self.damped and self.moment.entrywise
 
     @property
     def output_homogeneity(self):
@@ -658,10 +728,8 @@ class Elementwise(Transform):
         assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
         if self.damped and self.power == 1:
             assumptions += (ADAM_EPS_ABOVE_NOISE,)
-        if self.moment is SecondMoment.FACTORED:
-            assumptions += (FACTORED_SECOND_MOMENT,)
-        elif self.moment is not SecondMoment.ENTRY:
-            assumptions += (BLOCK_SECOND_MOMENT,)
+        if self.moment.assumption is not None:
+            assumptions += (self.moment.assumption,)
         return assumptions
 
     def assumptions_for(self, first_update: int | None) -> tuple:
@@ -674,14 +742,11 @@ class Elementwise(Transform):
         """By estimator, with the damping's place when it is not the published one (Adafactor: g^2; else sqrt(V))."""
         if not self.damped:
             return "lion"
-        names = {SecondMoment.ENTRY: "adam", SecondMoment.FACTORED: "adam_factored", SecondMoment.BLOCK: "adam_mini",
-                 SecondMoment.ROWS: "adam_mini_rows", SecondMoment.COLUMNS: "adam_mini_columns"}
-        published = 2 if self.moment is SecondMoment.FACTORED else 1
-        return names[self.moment] + ("" if self.power == published else f"_power{self.power}")
+        return self.moment.family + ("" if self.power == self.moment.published_power else f"_power{self.power}")
 
     @property
     def executable(self):
-        return self.moment is not SecondMoment.BLOCK
+        return self.moment.executable
 
     @property
     def plain_step(self):
@@ -693,19 +758,15 @@ class Elementwise(Transform):
         return (cls(), cls(damped=False), cls(power=2, moment="factored"), cls(moment="rows"), cls(moment="columns"))
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        """Adam-mini's blocks: one per output coordinate (a row: every entry of it shares the backward signal), or one
-        per input coordinate (a column) when a use reads the input by lookup, whose rows are sparse."""
-        if self.moment is not SecondMoment.BLOCK:
-            return self
-        lookup = not geometry.vector and geometry.input_norm == "ℓ1"
-        return dataclasses.replace(self, moment=SecondMoment.COLUMNS if lookup else SecondMoment.ROWS)
+        moment = self.moment.resolved(geometry)
+        return self if moment is self.moment else dataclasses.replace(self, moment=moment)
 
     def transposed(self):
         self._resolved()
         return dataclasses.replace(self, moment=self.moment.transposed())
 
     def _resolved(self) -> None:
-        if self.moment is SecondMoment.BLOCK:
+        if not self.moment.executable:
             raise ValueError(f"transform {self.name}: its blocks are read off a parameter; resolve it first (`resolved`)")
 
     def entry(self, g, fi, fo):
@@ -727,29 +788,11 @@ class Elementwise(Transform):
     def vectors(self):
         return self
 
-    def _second_moment(self, g, state: dict, b2: float, eps: float):
-        """Update the running second-moment statistics with g; return the (uncorrected) estimate V, broadcastable to g.
-        With ``power`` 2, eps is added to g^2 before the statistics."""
-        import torch
-
-        if self.moment is SecondMoment.ENTRY:
-            state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
-            return state["v"].add_(eps * (1 - b2)) if self.power == 2 else state["v"]
-        square = g * g + eps if self.power == 2 else g * g
-        if self.moment is SecondMoment.FACTORED:
-            state["r"].mul_(b2).add_(square.sum(1), alpha=1 - b2)
-            state["c"].mul_(b2).add_(square.sum(0), alpha=1 - b2)
-            return torch.outer(state["r"], state["c"]) / state["r"].sum()
-        return state["v"].mul_(b2).add_(self.moment.block_mean(square), alpha=1 - b2)
-
     def _new_state(self, g, state: dict) -> None:
         import torch
 
         state["m"] = torch.zeros_like(g)
-        if self.moment is SecondMoment.FACTORED:
-            state["r"], state["c"] = g.new_zeros(g.shape[0]), g.new_zeros(g.shape[1])
-        else:
-            state["v"] = torch.zeros_like(self.moment.block_mean(g))
+        self.moment.new_state(g, state)
 
     def moments(self, g, state: dict, betas, eps: float):
         """Adam's step on g as (m_hat, its divisor sqrt(V_hat) + eps, or sqrt(V_hat) with eps on g^2), updating
@@ -761,7 +804,7 @@ class Elementwise(Transform):
         if "m" not in state:
             self._new_state(g, state)
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
-        v = self._second_moment(g, state, b2, eps)
+        v = self.moment.update(g, state, b2, eps if self.power == 2 else None)
         m_correction = _bias_correction(state, "m", b1)
         v_correction = _bias_correction(state, "v", b2)
         root = (v / v_correction).sqrt()
@@ -788,22 +831,10 @@ class Elementwise(Transform):
         from .tp.limits import ADAM_ENTRYWISE
         return ADAM_ENTRYWISE
 
-    def _sign_first_step(self, law) -> bool:
-        """Whether the first step is the sign of the gradient: per entry (at eps = 0, Lion always), factored on a
-        rank-one gradient (one use, or a vector: its statistics are the unfactored ones), or a vector's column blocks."""
-        if self.moment is SecondMoment.ENTRY:
-            return True
-        if self.moment is SecondMoment.COLUMNS:
-            return not law.matrix
-        return self.moment is SecondMoment.FACTORED and (law.uses == 1 or not law.matrix)
-
-    def _whole_vector(self, law) -> bool:
-        """A vector's row block is the whole vector: the first step is g / RMS(g) (at eps = 0)."""
-        return self.moment is SecondMoment.ROWS and not law.matrix
-
     def first_step(self, law):
-        """The sign step's first step (`_sign_first_step`): the gain is ||G||_1 and the step has one unit entry per
-        nonzero gradient entry (claims.STEP_FIRST_ORDER_GAIN); the gain's expectation is claims.STEP_GAIN_GAUSSIAN's. A
+        """The sign step's first step (`SecondMoment.sign_first_step`; Lion's always): the gain is ||G||_1 and the step
+        has one unit entry per nonzero gradient entry (claims.STEP_FIRST_ORDER_GAIN); the gain's expectation is
+        claims.STEP_GAIN_GAUSSIAN's. A
         damping that is not small against the gradient only lowers it (`positions_step_bound`). In the epsilon-dominant
         linearisation, `positions_linear_step` gives the same relative 1/P_eff coherent term, while the total second
         moment also carries w/eps^2. The engine makes that factor exponent zero only because `eps` tracks the gradient
@@ -811,9 +842,9 @@ class Elementwise(Transform):
         sqrt(numel E ||g||_F^2) (an upper bound by Jensen, exact as the entries' squares concentrate), the size
         sqrt(numel). Block steps on matrices and factored steps on several uses have no closed form here."""
         from .step_constants import StepResponse
-        if self._whole_vector(law):
+        if self.moment.whole_vector(law):
             return StepResponse(math.sqrt(law.numel * law.grad_f2()), math.sqrt(law.numel))
-        if not self._sign_first_step(law):
+        if not self.moment.sign_first_step(law):
             raise NotImplementedError(f"first-step coefficients of transform {self} ({self.moment.value} second "
                                       f"moment) on a gradient of {law.uses} uses")
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
@@ -826,9 +857,9 @@ class Elementwise(Transform):
         scalar rescaling of g, SGD's ratio; otherwise the factored and block steps have no rule here."""
         if law.x is None:
             return 1.0
-        if self._whole_vector(law):
+        if self.moment.whole_vector(law):
             return Identity().action_ratio(law)
-        if not self._sign_first_step(law):
+        if not self.moment.sign_first_step(law):
             raise NotImplementedError(f"action ratio of transform {self} ({self.moment.value} second moment) on "
                                       f"{law.uses} uses")
         n, k, rho = law.cols, law.uses, law.corr
