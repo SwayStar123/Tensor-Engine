@@ -50,7 +50,8 @@ EFFECTIVE_MEMORY = Stated(
     "a decay whose executed values are bounded away from 1, as certified for ``bounded_decay``, or an erasure with "
     "beta ||k||^2 = Theta(1), which for random keys forgets in ~ dk / (beta ||k||^2) steps); a given scaling, not "
     "derived from the decay. The decay is read as Theta(1) (required O(1)); a decay -> 0 shortens the memory and makes "
-    "the rule an over-estimate")
+    "the rule an over-estimate",
+    consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
     "first-order change",

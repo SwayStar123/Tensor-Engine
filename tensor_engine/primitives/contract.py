@@ -26,7 +26,8 @@ class Contract(Primitive):
     kind = "contract"
     assumes = (Stated("gradient independence",
                       "a contraction's score gradient dS is independent of its operands' noise; the init reading of "
-                      "the operands' common part (value_independence beta) is exact for repeated content only"),)
+                      "the operands' common part (value_independence beta) is exact for repeated content only",
+                      consequence=("contract_backward_keys", "contract_backward_queries")),)
     output_factor = True
     bilinear_score = True
 

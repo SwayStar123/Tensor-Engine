@@ -21,7 +21,8 @@ BOUNDED_LOGITS = Stated(
     "proved for pure normalisations; an executed eps > 0 step changes an entry's relative size by at most a factor "
     "of two per normalisation (the log-ratio lemmas of claims.SINKHORN_EXECUTED), so for the fixed iters the "
     "constant is O(1) (4^iters-type), not iteration-uniform; logits whose range grows (a sharpening assignment) "
-    "make the entries and the derivative rules under-estimates")
+    "make the entries and the derivative rules under-estimates",
+    consequence=("sinkhorn_executed",))
 
 FIXED_SIZE_DEFECT_SENSITIVITY = Stated(
     "fixed-size Sinkhorn defect sensitivity",
