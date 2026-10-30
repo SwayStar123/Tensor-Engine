@@ -1,25 +1,20 @@
 # Done
-- **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
-  routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
-  the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
-  `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`: its submodule shadowed the lazy export.
-- **Open rule findings, P2.13-15 (2026-10-29).** Gain / lerp grown terms confirmed (grid and one-step checks); sharp
-  attention, contract with dependent values, the norm's radial share and concat's training backward narrowed with the
-  conditions stated (`SPREAD_ATTENTION`, `Contract.assumes`, `Norm.assumes`, `INPUT_PROPORTIONAL_UPDATE`); the concat
-  builder refuses a joined dim off the parts' leading order; the position sum reconciled with `sde`'s batch (a
-  positions axis grown with the batch double counts, stated as `PER_TOKEN_POSITIONS`); `validate` / `step_constants`
-  step on the use mean the rules assume; Complete(d)P's ε √(D/B) a paper error. Evidence:
+- **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
+  the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
+  `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`.
+- **Open rule findings, P2.13-15 (2026-10-29, task 21).** Gain / lerp grown terms confirmed; sharp attention, dependent
+  contract values, the norm's radial share and concat's training backward narrowed to stated conditions
+  (`SPREAD_ATTENTION`, `INPUT_PROPORTIONAL_UPDATE`); the concat builder refuses an off-order joined dim; positions grown
+  with the batch double count (`PER_TOKEN_POSITIONS`); `validate` / `step_constants` step on the mean loss. Evidence:
   `tests/test_rule_findings.py`.
-- **Task 24: more optimizers in the calculus (2026-10-29).** Adafactor and Adam-mini (`SecondMoment` estimators,
-  `Clipped`), LAMB, LARS and Adafactor's relative step (`relative.Relative`, `started_matrices`), NorMuon and AdaMuon
-  (`PostSecondMoment`, `SignOrthogonal`, `UnitRMS(by="actual")`), AdEMAMix and MARS-AdamW / -Lion / -Shampoo
-  (`linear_filter.Filter`, `Corrected`) as general rules over `calculus.Wrapper` and one `Momentum`: each executed,
-  conformance-checked, derive-and-execute checked on two zoo models, recorded against its paper (`tests/references.py`).
-- **Task 12: Tensor Programs Master Theorem items (2026-10-25/29).** Adam (ε > 0) and Muon limits need no pivot,
-  rank or input hypothesis: the executed program stays close to the moment-free frozen ideal program (`GenX.phiFrozen`,
-  one generic closeness theorem `GenX.rows_close`) for the MLP, batches, NormAdam, multi-position attention and their
-  iid network laws; batch ReLU SGD rank stable from `KinksOK` alone (`netsor_piecewise_rank_stable`). Pivot facts kept
-  as structure (`*_pivots`, the step-1 attention sign).
+- **More optimizers in the calculus (2026-10-29, task 24).** Adafactor, Adam-mini, LAMB, LARS, NorMuon, AdaMuon,
+  AdEMAMix and MARS as general rules over `calculus.Wrapper` (`SecondMoment`, `Clipped`, `relative.Relative`,
+  `PostSecondMoment`, `SignOrthogonal`, `linear_filter.Filter`): executed, conformance-checked, derive-and-execute
+  checked on two zoo models, recorded against their papers (`tests/references.py`).
+- **Tensor Programs Master Theorem items (2026-10-25/29, task 12).** Adam (ε > 0) and Muon limits need no pivot, rank
+  or input hypothesis: the executed program stays close to the moment-free frozen ideal program (`GenX.phiFrozen`,
+  `GenX.rows_close`) for the MLP, batches, NormAdam and multi-position attention; batch ReLU SGD is rank stable from
+  `KinksOK` alone (`netsor_piecewise_rank_stable`).
 - **P0.11.6 Adam feature learning; gain lr attainment (2026-10-28, task 13).** Lean, row `rsA`, batch 1, any `d`:
   per-step and cumulative moving-event iffs and executed-run limits (tanh, sigmoid, relu6, hardsigmoid, relu; relu6
   per-step counterexample). Gain lr rests on attained step magnitude, stated for every damped update unless the
@@ -557,8 +552,6 @@
   earlier uncalibrated counts are not conclusions and the detector lacks a measured power control.
 
 - **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps; the TP limit rejects every sphere mode explicitly.
-
-- **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps and explicit sphere rejection.
 
 - **P0.7.3 AdamPositions linear theorem** (2026-10-11): proved exact Gaussian first and second moments for the
   unbounded response G/ε. Its relative coherent term is 1/P_eff and its total scale is w/ε²; the latter has zero
