@@ -18,7 +18,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Assumptions, Graph, Mono, Propagation, primitives, rules
+from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, derive_for, primitives, rules, torch_ops
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
@@ -502,8 +502,8 @@ def test_forward_attainment_classifies_pretrained_grown_terms(graph, optimizer, 
     seen = []
     classify = solve.forward_upper_only
 
-    def recorded(op, term, role_term, records, table, graph):
-        upper = classify(op, term, role_term, records, table, graph)
+    def recorded(op, term, role_term, records, table, structure):
+        upper = classify(op, term, role_term, records, table, structure)
         if any(name == "grown" for name, _ in symbols(role_term, op)):
             seen.append((op.output.name, upper))
         return upper
@@ -714,20 +714,21 @@ NORMALIZED_KEY = ("residual", "forward", "normalized_residual_forward", 0, "1")
 ALL_MET = frozenset({"orthogonal inputs", "constant step", "renormalised inputs"})
 
 
-def _normalized_stream(branch, start_norm=True):
-    """One nGPT block on a stream started by embed (normalised or not), with the branch ``branch(g, h, d)``."""
+def _normalized_stream(*branches, start_norm=True):
+    """nGPT blocks on a stream started by embed (normalised or not): one residual per ``branch(g, h, d, name)``."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
     h = g.stream(g.norm(x, "n0", gain=False) if start_norm else x, "stream", depth=Mono.of(depth=1))
-    h = g.residual(h, branch(g, h, d), "res", normalized="step")
+    for k, branch in enumerate(branches, 1):
+        h = g.residual(h, branch(g, h, d, f"W{k}"), f"res{k}", normalized=f"step{k}")
     g.loss(g.linear(h, vocab, "unembed"))
     return g
 
 
 def _normed(fn):
     """A branch norm(fn(W h)): odd in W exactly when fn is odd."""
-    return lambda g, h, d: g.norm(g.act(g.linear(h, d, "W"), fn, name="act"), "bn", gain=False)
+    return lambda g, h, d, w: g.norm(g.act(g.linear(h, d, w), fn, name=w + "_act"), w + "_norm", gain=False)
 
 
 def _residual_conditions(g):
@@ -743,31 +744,40 @@ def test_normalized_residual_lower_matches_the_rule():
 
 
 def test_normalized_residual_side_conditions_follow_the_graph():
-    assert _residual_conditions(_normalized_stream(_normed("tanh"))) == {"res": ALL_MET}
-    # relu is not odd: W's flip does not negate the branch
-    assert _residual_conditions(_normalized_stream(_normed("relu"))) == {"res": ALL_MET - {"orthogonal inputs"}}
+    assert _residual_conditions(_normalized_stream(_normed("tanh"))) == {"res1": ALL_MET}
     # an unnormalised Gaussian branch or stream start has no per-draw lower bound by construction
-    assert _residual_conditions(_normalized_stream(lambda g, h, d: g.linear(h, d, "W"))) == {
-        "res": ALL_MET - {"renormalised inputs"}}
+    linear = lambda g, h, d, w: g.linear(h, d, w)       # noqa: E731
+    assert _residual_conditions(_normalized_stream(linear)) == {"res1": ALL_MET - {"renormalised inputs"}}
     assert _residual_conditions(_normalized_stream(_normed("tanh"), start_norm=False)) == {
-        "res": ALL_MET - {"renormalised inputs"}}
-    # a pretrained weight is no sign-symmetric source; a pretrained step is no constant
-    for frozen, lost in (("W", "orthogonal inputs"), ("step", "constant step")):
+        "res1": ALL_MET - {"renormalised inputs"}}
+    # relu is not odd, so W's flip does not negate the branch; the stream then holds an underived update
+    assert _residual_conditions(_normalized_stream(_normed("relu"))) == {"res1": frozenset({"constant step"})}
+    # a pretrained weight is no sign-symmetric source; a pretrained step is no constant (either fails the stream too)
+    for frozen, kept in (("W1", "constant step"), ("step1", "orthogonal inputs")):
         g = _normalized_stream(_normed("tanh"))
         g.freeze(frozen, pretrained=True)
-        assert _residual_conditions(g) == {"res": ALL_MET - {lost}}, frozen
+        assert _residual_conditions(g) == {"res1": frozenset({kept})}, frozen
+
+
+def test_an_underived_update_blocks_the_updates_after_it():
+    """res1 (relu branch) is not derived, so res2's stream input (res1's output) has no derived lower bound."""
+    g = _normalized_stream(_normed("relu"), _normed("tanh"))
+    assert _residual_conditions(g) == {"res1": frozenset({"constant step"}),
+                                       "res2": ALL_MET - {"renormalised inputs"}}
+    value = attains(*NORMALIZED_KEY)
+    init = attainment.InitStructure(g)
+    res2 = next(op for op in g.ops if op.output.name == "res2")
+    assert attainment.gated(NORMALIZED_KEY, value, lambda: init.met(res2))[0] == "upper_only"
 
 
 def test_two_updates_in_one_block_use_their_own_flip_sources():
-    """res_mlp's stream already holds this layer's W_o (mixed parity): only W_down (its branch's own odd weight)
-    witnesses it, so sharing W_down across depth removes res_mlp's orthogonality but not res_attn's."""
+    """res_mlp's stream already holds this layer's W_o (mixed parity): only W_down witnesses its orthogonality, so
+    sharing W_down across depth fails res_mlp, and with it the stream res_attn reads at the next layer."""
     assert _residual_conditions(M.deep_transformer(stream="normalized")) == {"res_attn": ALL_MET, "res_mlp": ALL_MET}
     g = M.deep_transformer(stream="normalized")
     g.tie_depth("W_down")
-    assert _residual_conditions(g) == {"res_attn": ALL_MET, "res_mlp": ALL_MET - {"orthogonal inputs"}}
-    tied = M.deep_transformer(stream="normalized", tied_depth=True)
-    assert _residual_conditions(tied) == {"res_attn": ALL_MET - {"orthogonal inputs"},
-                                          "res_mlp": ALL_MET - {"orthogonal inputs"}}
+    assert _residual_conditions(g) == {"res_attn": ALL_MET - {"renormalised inputs"},
+                                       "res_mlp": frozenset({"constant step"})}
 
 
 def test_structural_lower_entry_needs_every_condition():
@@ -784,7 +794,6 @@ def test_structural_lower_entry_needs_every_condition():
 def test_normalized_residual_stack_keeps_its_lower_bound_over_depth():
     """The executed op over 32 layers from Gaussian init (per-layer branch norm(W h), W fresh): every cross-moment
     hypothesis holds at width 1024 and ms stays >= a = 1/2, the claim's depth-uniform bound."""
-    from tensor_engine import torch_ops
     torch.manual_seed(0)
     n, eps, a, c = 1024, torch_ops.NORMALIZED_EPS, 0.5, 0.5
     x = torch_ops.normalized_residual(torch.randn(n, dtype=torch.float64), torch.zeros(n, dtype=torch.float64),
@@ -798,15 +807,13 @@ def test_normalized_residual_stack_keeps_its_lower_bound_over_depth():
 
 
 def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():
-    """W_down's forward scale is a divisor that rests on the stream's unit RMS: attained (no stated
-    "attained divisors") where the residual ops derive their side conditions, stated where depth-tied weights leave
-    no per-layer source."""
-    from tensor_engine import ADAM, derive_for
-
-    def divisors(**kw):
+    """W_down's forward scale is a divisor resting on the stream's unit RMS: attained, with the width-limit reading
+    stated, where the residual ops derive their side conditions; "attained divisors" is stated where depth-tied
+    weights leave no per-layer source."""
+    def stated(**kw):
         graph = M.deep_transformer(stream="normalized", logit_scale=True, **kw)
-        return [s.statement for s in derive_for(graph, ADAM, init_independent_of=("depth",)).stated
-                if s.name == "attained divisors"]
-    assert divisors() == []
-    (tied,) = divisors(tied_depth=True)
-    assert "forward scales of W_down," in tied
+        return {s.name: s.statement for s in derive_for(graph, ADAM, init_independent_of=("depth",)).stated}
+    derived, tied = stated(), stated(tied_depth=True)
+    assert "attained divisors" not in derived and "init stream/branch orthogonality" in derived
+    assert "forward scales of W_down," in tied["attained divisors"]
+    assert "init stream/branch orthogonality" not in tied

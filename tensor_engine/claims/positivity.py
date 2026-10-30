@@ -20,6 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
+from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY
 from .core import F, Claim, PROBABILITY, claim_exports
 from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD
 from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
@@ -472,10 +473,13 @@ NORMALIZED_RESIDUAL_FORWARD_LOWER = Claim(
                "x_(l+1) = normResidual(x_l, b_l) with a uniform step s_l per layer, c_l = factor s_l. If 0 < a <= "
                "1 - 4 eps, ms(x_0) >= a, every branch has ms(b_l) >= a and every cross moment is small, "
                "2 |c_l (1 - c_l)| |sum_i x_l,i b_l,i / n| <= a / 4, then ms(x_l) >= a at every depth (per draw). "
-               "The cross moment is 0 in the width limit when a per-layer random weight flips x_i b_i "
-               "(`normalized_residual_forward_lower_flip`, `provenance` parities); a = min(1 - 4 eps, g^2 / 2) for "
-               "renormalised inputs with constant gain g (`rms_norm_output_lower`, under norm eps dominance). "
-               "Exponent 0 attained with constant a."),
+               "Read with the cross moment at its width-limit value 0, width before depth (stated: init "
+               "stream/branch orthogonality): E[x_i b_i] = 0 when a per-layer random weight flips x_i b_i "
+               "(`normalized_residual_forward_lower_flip`); the law-of-large-numbers step to the coordinate average is "
+               "the reading, not proved; at width n the cross moment is O(n^-1/2) per layer, so at a fixed width a "
+               "deep enough stack breaks the hypothesis. a = min(1 - 4 eps, g^2 / 2) for renormalised inputs with "
+               "constant gain g (`rms_norm_output_lower`, under norm eps dominance). Exponent 0 attained with "
+               "constant a."),
     terms=NORMALIZED_RESIDUAL_FORWARD.terms,
     lean_identity="""
 ∀ (n : ℕ) (eps a factor : ℝ) (s : ℕ → ℝ) (x b : ℕ → Fin n → ℝ),
@@ -495,7 +499,7 @@ NORMALIZED_RESIDUAL_FORWARD_LOWER = Claim(
 # The claim's hypotheses read from the graph, per op (``init``: `attainment.InitStructure`).
 
 def _orthogonal_inputs(op, init) -> bool:
-    """A per-layer random weight flips x_i b_i (inputs 0, 1): the cross moment vanishes in the width limit."""
+    """A per-layer random weight flips x_i b_i (inputs 0, 1): the cross moment's width-limit value is 0."""
     x, b = (init.parity[t.name] for t in op.inputs[:2])
     return any(x.get(source, 1) * b.get(source, 1) == -1 for source in init.flip_sources(op))
 
@@ -505,34 +509,18 @@ def _constant_step(op, init) -> bool:
     return op.param is not None and not (op.param.zero_init or op.param.pretrained)
 
 
-def _renormalised(t, graph) -> bool:
-    """ms(t) >= g^2 / 2 per draw by construction (under norm eps dominance): an RMS norm with no gain or a fresh
-    constant one, or a normalised residual; a stream tensor if its start and every update are."""
-    op = t.producer
-    if op is None:
-        return False
-    if op.kind == "stream":
-        updates = [o for o in graph.ops if o.attrs.get("stream") == t.name]
-        return _renormalised(op.inputs[0], graph) and all(
-            o.kind == "residual" and o.attrs.get("normalized") for o in updates)
-    if op.kind == "residual":
-        return bool(op.attrs.get("normalized"))
-    if op.kind != "norm" or op.attrs.get("norm_kind", "rms") != "rms" or op.attrs.get("constant_gain", 1.0) == 0:
-        return False
-    return op.param is None or not (op.param.zero_init or op.param.pretrained)
-
-
 def _renormalised_inputs(op, init) -> bool:
-    return all(_renormalised(t, init.graph) for t in op.inputs[:2])
+    return all(init.renormalised(t) for t in op.inputs[:2])
 
 
 # Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
-# where one fails the entry reads as upper_only for that op.
+# where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated.
 STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
 }
+READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY}
 
 CLAIMS: tuple[Claim, ...] = (
     NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, NONCANCEL_STRICT_DOMINANCE,

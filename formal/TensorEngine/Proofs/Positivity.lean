@@ -361,10 +361,12 @@ theorem normalized_residual_forward_lower_scaling_holds : normalized_residual_fo
   intro N a _
   simp
 
-/-- The cross-moment hypothesis from the engine's structural reading (`attainment` flip sources): a measure-preserving
-flip of the init law (a per-layer weight's sign) that negates the product x_i b_i gives E[x_i b_i] = 0. -/
+/-- What the engine's structural reading (`attainment` flip sources) gives: a measure-preserving flip of the init law
+(a per-layer weight's sign) that negates the integrable product x_i b_i has E[x_i b_i] = 0. The step from this
+expectation to the claim's coordinate average (its width limit) is the stated reading, not proved here. -/
 theorem normalized_residual_forward_lower_flip {Ω : Type*} [MeasureSpace Ω] {n : ℕ} (X B : Ω → Fin n → ℝ)
     (σ : Ω ≃ᵐ Ω) (hσ : MeasurePreserving σ volume volume) (i : Fin n)
+    (_hint : Integrable (fun ω => X ω i * B ω i))
     (hflip : ∀ ω, X (σ ω) i * B (σ ω) i = -(X ω i * B ω i)) : ∫ ω, X ω i * B ω i = 0 := by
   have h := hσ.integral_comp' (fun ω => X ω i * B ω i)
   simp only [hflip, integral_neg] at h

@@ -3,13 +3,14 @@ from types import SimpleNamespace
 import pytest
 
 from tensor_engine import ADAM, derive_for, nondegeneracy as nd
+from tensor_engine.model_zoo import models as M
 from tensor_engine.solve import DerivationError
+from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tools import positivity_init_survey as survey
 
 
 def test_survey_corpus_matches_derivation_and_frontier_suites():
     from experiments.models.frontier import REPLICAS
-    from tests.derivation_grid import GRAPHS, OPTIMIZERS
     from experiments.frontier_rules import cases as frontier_cases
 
     derivation = {(model, optimizer) for model in GRAPHS for optimizer in OPTIMIZERS}
@@ -48,8 +49,6 @@ def test_survey_rejects_an_uncited_init_row(monkeypatch):
 def test_normalized_residual_init_rows_are_attained_for_the_structural_reason():
     """The 50 + 65 init witness rows citing the nGPT residual's unit RMS (normalized_residual_forward#0) are attained by
     `normalized_residual_forward_lower`, whose side conditions each residual op derives from the graph."""
-    from tests.derivation_grid import GRAPHS, OPTIMIZERS
-
     table = nd.attains_table()
     rows = {"deep_normalized_alpha_half": [], "deep_normalized_logit": []}
     for model in rows:
@@ -71,19 +70,18 @@ def test_normalized_residual_init_rows_are_attained_for_the_structural_reason():
 
 
 def test_normalized_residual_init_rows_stay_blocked_without_a_per_layer_source():
-    """Weights shared across depth leave no per-layer sign flip: the stream / branch orthogonality is not derived."""
-    from tensor_engine.model_zoo import models as M
-
+    """Weights shared across depth leave no per-layer sign flip: the stream / branch orthogonality is not derived, nor
+    therefore the stream's lower bound over depth."""
     graph = M.deep_transformer(stream="normalized", logit_scale=True, tied_depth=True)
     _, _, _, reports = nd.nondegeneracy(lambda: derive_for(graph, ADAM, init_independent_of=("depth",)))
     rows = [w for report in reports for ws in report.witness.values() for w in ws
             if w.row.cls == "init" and ("normalized_residual_forward", 0) in {(r.claim, r.term) for r in w.row.cited}]
     assert rows
     for witness in rows:
-        assert witness.row.holds == {"constant step", "renormalised inputs"}
+        assert witness.row.holds == {"constant step"}
         assert witness.status == "upper_only"
         assert witness.basis == ["normalized_residual_forward#0: normalized_residual_forward_lower needs orthogonal "
-                                 "inputs, not derived from the graph for this op"]
+                                 "inputs, renormalised inputs, not derived from the graph for this op"]
 
 
 def test_survey_rejects_unknown_selected_model():

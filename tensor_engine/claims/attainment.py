@@ -10,7 +10,7 @@ from .. import primitives, provenance, roles
 from ..exponents import ONE, Affine, Var
 from ..errors import DerivationError
 from ..graph import Graph, Op
-from .positivity import STRUCTURAL
+from .positivity import READINGS, STRUCTURAL
 
 MATCHES = ("term", "shifted", "coef", "constant")
 
@@ -112,6 +112,7 @@ class InitStructure:
         self._parity: dict | None = None
         self._sources: dict[int, frozenset[str]] = {}
         self._met: dict[int, frozenset[str]] = {}
+        self._renormalising: set[int] | None = None
 
     @property
     def parity(self) -> dict[str, dict]:
@@ -141,12 +142,42 @@ class InitStructure:
             self._sources[id(op)] = frozenset(sources)
         return self._sources[id(op)]
 
+    def renormalised(self, t) -> bool:
+        """Whether ms(t) is bounded below per draw by construction: its producer renormalises its output
+        (`Primitive.renormalises_output`) and meets its own structural conditions; a stream tensor if its start is and
+        so is every update (the induction over depth). The renormalising ops are a greatest fixed point."""
+        if self._renormalising is None:
+            self._renormalising = {id(o) for o in self.graph.ops if primitives.of(o).renormalises_output(o)}
+            changed = True
+            while changed:
+                failing = {id(o) for o in self.graph.ops if id(o) in self._renormalising
+                           and not all(holds(o, self) for holds in self._conditions(o).values())}
+                self._renormalising -= failing
+                changed = bool(failing)
+        op = t.producer
+        if op is None:
+            return False
+        if primitives.of(op).stream_role == "start":
+            updates = [o for o in self.graph.ops
+                       if primitives.of(o).stream_role == "update" and self.graph.stream_of(o.output) is t]
+            return self.renormalised(op.inputs[0]) and all(id(o) in self._renormalising for o in updates)
+        return id(op) in self._renormalising
+
+    def _conditions(self, op: Op) -> dict:
+        return {name: holds for key, conditions in STRUCTURAL.items() if key[0] == op.kind
+                for name, holds in conditions.items()}
+
     def met(self, op: Op) -> frozenset[str]:
         """The structural side conditions of op's kind that op meets."""
         if id(op) not in self._met:
-            self._met[id(op)] = frozenset(name for key, conditions in STRUCTURAL.items() if key[0] == op.kind
-                                          for name, holds in conditions.items() if holds(op, self))
+            self._met[id(op)] = frozenset(name for name, holds in self._conditions(op).items() if holds(op, self))
         return self._met[id(op)]
+
+    def readings(self) -> tuple:
+        """What attained structural entries rest on (`positivity.READINGS`): stated where some op meets all of an
+        entry's conditions."""
+        return tuple(reading for key, reading in READINGS.items()
+                     if any(o.kind == key[0] and set(STRUCTURAL[key]) <= self.met(o) for o in self.graph.ops))
 
 
 def forward_upper_only(op: Op, term: Affine, role_term: Affine,
