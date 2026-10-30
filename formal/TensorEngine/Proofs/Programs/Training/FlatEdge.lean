@@ -8,7 +8,8 @@
    current or earlier θ yet an empty moving event: relu6 (η = 1000, ε = 1, β₁ = 0;
    `relu6_adam_moving_event_counterexample`) and ReLU at β₂ = 0 < β₁ (β₁ = 1/2, η ≥ 4ε;
    `relu_adam_moving_event_counterexample_beta2_zero`). Per-step movement holds when a learning-rate window keeps the
-   row on one linear piece (`adam_moving_event_of_window`). -/
+   row on one linear piece: iff `θ t ≠ 0` at β₁ = 0 (`adam_moving_event_iff_of_window`); for β₁ > 0 only the
+   sufficient `tailP_t = Σ_j β₁^(t−j) θ_j ≠ 0` (`adam_moving_event_of_window`), which can vanish while `θ t ≠ 0`. -/
 import TensorEngine.Proofs.Programs.Training.AdamMove
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

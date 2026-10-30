@@ -137,14 +137,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      batch (any inputs, cancelling classes included), NormAdam (ε_norm ≥ 0) and attention (every S, d, T, Lipschitz
      loss, row averages; `attention_adam_limit`, `attention_adam_avg_limit`). Open: ε → 0 (Adam's update is
      Lipschitz in the history only for ε > 0) and degree ≥ 2 tests (TailUI, below);
-   - Muon limits need no pivot or input condition either (frozen route; act, act', ℓ' Lipschitz, act' bounded,
+   - Muon limits need no pivot or input condition either, given ε0 > 0 or τ*_w > 0 (at ε0 = 0 only under `*_pivots`; frozen route; act, act', ℓ' Lipschitz, act' bounded,
      ε0 > 0 or τ*_w > 0), batch and B = 1, trained averages included. Open: ε0 = 0 without τ*_w > 0 (Newton–Schulz
      is discontinuous at a vanishing Gram; findings 2026-10-29);
    - batch pivots, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
      zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
      the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
-     ReLU batches: no pivot condition (`batch_relu_mlp_t_steps`, piecewise frozen route); open: `KinksOK` for B > 1
-     (missing: a no-atom proof for the second and later forward uses of a step; one input: `relu_t_kinksOK`);
+     ReLU batches: no pivot condition (`batch_relu_mlp_t_steps`, piecewise frozen route); conditional on `KinksOK`, which has no Lean
+     witness for any `BatchLimit.Cfg` (so the conclusion may be vacuous); open: that proof (missing: a no-atom proof for
+     the second and later forward uses of a step; round 3's `relu_t_kinksOK` is for its own one-input program);
    - Adam + ReLU (`adam_relu_*`, one input): `NonDegenerateG` and the no-atom conditions are proved
      (`adam_relu_t_steps_limit_momentum`); its ℓ' ≠ 0, η ≠ 0 are what the `KinksOK` proof needs, so the piecewise
      frozen route would remove no hypothesis. Open: a batch Adam + ReLU program (`KinksOK` as for batch SGD);
@@ -464,7 +465,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        higher-order bound for degenerate first-order spreads, and a tight cross-matrix covariance model that preserves
        the shipped detector's power;
      - G6: split `frontend` / `solve` / `calculus`;
-     - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...);
+     - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...); across Adam
+       variants NormAdam/Consistent is ~71% like Programs/Adam/Consistent, NormAdam/Congr and AdamBatch/Congr copy
+       Programs/Adam/Congr, and CloseBase/CloseInd repeat: one consistency lemma parameterised by the event layout
+       would remove them;
      - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
      (UD5, `frontend.multiplier` along depth axes, stays under "Open, mHC" below.)
    - Generality (UD10): loss as a registry primitive. `validate` and `torch_model` assume cross-entropy over one class

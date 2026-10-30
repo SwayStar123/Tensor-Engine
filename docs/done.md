@@ -11,13 +11,15 @@
   AdEMAMix and MARS as general rules over `calculus.Wrapper` (`SecondMoment`, `Clipped`, `relative.Relative`,
   `PostSecondMoment`, `SignOrthogonal`, `linear_filter.Filter`): executed, conformance-checked, derive-and-execute
   checked on two zoo models, recorded against their papers (`tests/references.py`).
-- **Tensor Programs Master Theorem items (2026-10-25/29, task 12).** Adam (ε > 0) and Muon limits need no pivot, rank
-  or input hypothesis: the executed program stays close to the moment-free frozen ideal program (`GenX.phiFrozen`,
+- **Tensor Programs Master Theorem items (2026-10-25/29, task 12).** Adam (ε > 0) and Muon (ε0 > 0, or τ*_w > 0, which
+  at ε0 = 0 is proved only under the `muon_mlp_t_steps_pivots` / `muon_batch_pivots` hypotheses) limits need no pivot,
+  rank or input hypothesis (ReLU excepted: `NonDegenerateG` and no-atom): the executed program stays close to the moment-free frozen ideal program (`GenX.phiFrozen`,
   `GenX.rows_close`) for the MLP, batches, NormAdam and multi-position attention; batch ReLU SGD is rank stable from
-  `KinksOK` alone (`netsor_piecewise_rank_stable`).
+  `KinksOK` alone (`netsor_piecewise_rank_stable`; conditional: no Lean witness that `KinksOK` holds for any
+  `BatchLimit.Cfg`).
 - **P0.11.6 Adam feature learning; gain lr attainment (2026-10-28, task 13).** Lean, row `rsA`, batch 1, any `d`:
-  per-step and cumulative moving-event iffs and executed-run limits (tanh, sigmoid, relu6, hardsigmoid, relu; relu6
-  per-step counterexample). Gain lr rests on attained step magnitude, stated for every damped update unless the
+  per-step and cumulative moving-event iffs and executed-run limits (SiLU, GELU, tanh, sigmoid; ReLU under bounded ℓ' and small η/ε; relu6 /
+  hardsigmoid on the limit row only; relu6 per-step counterexample). Gain lr rests on attained step magnitude, stated for every damped update unless the
   transform's own assumption entails it (Muon's input capture).
 - **P0.10.3 frontend reach for current community models (2026-10-25).** transformers 5 / diffusers / timm models trace
   through Dynamo; the corpus derives 11 of 16 models (was 1 of 5) and rejects the rest with exact reasons. Rules: fixed

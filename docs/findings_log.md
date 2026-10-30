@@ -106,18 +106,21 @@ Refines "Adam feature learning" (todo 11.6). For relu6 the per-step iff that hol
 activations fails: at η = 1000, ε = 1, β₁ = 0 and any β₂, θ = (3/1000, −3/1000, 1, ...) has θ₂ ≠ 0 yet no row of the
 width limit moves at step 3 (`relu6_adam_moving_event_counterexample`, Lean): saturation is absorbing and these θ push
 every in-window row out within two steps (hardsigmoid alike, numerically, with θ × 6; β₁ > 0 counterexamples found
-numerically). The cumulative iff still holds for every hyperparameter (`adam_cumulative_moving_event_iff_flat`), and the
-per-step one while the total drift stays inside the linear piece (η‖c‖₁Σ adamC < half its length; shrinks with t). ReLU
+numerically). The cumulative iff still holds for every hyperparameter (`adam_cumulative_moving_event_iff_flat`). Under
+the window (total drift η‖c‖₁Σ adamC < half the linear piece; shrinks with t) the per-step event holds iff θ_t ≠ 0 at
+β₁ = 0 (`adam_moving_event_iff_of_window`); for β₁ > 0 only the sufficient condition tailP_t = Σ_j β₁^(t−j) θ_j ≠ 0
+(`adam_moving_event_of_window`), which can vanish while θ_t ≠ 0. ReLU
 fails the same way at β₂ = 0 < β₁ (η ≥ 4ε; `..._beta2_zero`), so `adam_moving_event_iff`'s β₂ = 0 ⇒ β₁ = 0 restriction
 is necessary; ReLU's cumulative iff holds for every β₂. The shipped hardsigmoid backward multiplies by float32(1/6), not
 1/6.
 
-## 2026-10-29 — Muon limits need no pivot condition; with a vanishing gradient Gram, ε0 concentrates the output only slowly
+## 2026-10-29 — Muon limits need no pivot condition when ε0 > 0; with a vanishing gradient Gram, ε0 concentrates the output only slowly
 
 The frozen route carries over to Muon: its Newton–Schulz core is continuous in the moments where the normaliser is
 (`Muon/Cont.lean`), so the batch and B = 1 Muon programs are mean-square stable at their limit moments and their
 outputs and trained averages converge for any inputs (rank, B > d, repeats, non-injective act such as silu) under
-act, act', ℓ' Lipschitz, act' bounded and ε0 > 0 or τ*_w > 0 (`muon_batch_limit`, `muon_mlp_t_steps_limit`,
+act, act', ℓ' Lipschitz, act' bounded and ε0 > 0 or τ*_w > 0 (at ε0 = 0, τ*_w > 0 is proved only under `muon_batch_pivots` /
+`muon_mlp_t_steps_pivots`) (`muon_batch_limit`, `muon_mlp_t_steps_limit`,
 `muon_mlp_trained_averages`). The alternative is needed: with squared loss and target 0, τ*_0 = 0 and at ε0 = 0 the
 shipped run's f_1 keeps a random sign across seeds (|f_1| > 0.1, rms not shrinking from n = 256 to 1024). ε0 > 0 is
 a limit statement only: Newton–Schulz amplifies small singular values up to a^ks ≈ 485× before ε0/√n dominates, so
@@ -128,29 +131,20 @@ deterministic.
 
 ## 2026-10-29 — Adam limits need no rank stability: compare with the frozen ideal program
 
-Supersedes the framing of the 2026-10-26, 2026-10-28 and 2026-10-29 pivot entries: no pivot, `StructRel` or input
+Replaces the pivot-conditioned framing of Adam's limits (never on master): no pivot, `StructRel` or input
 condition is needed for Adam's limits. With ε > 0 Adam's update is Lipschitz in the gradient history, so the executed
 program can be compared with the frozen ideal program, whose inputs read the limit moments m* instead of its own
 (`GenX.phiFrozen`). It is moment-free, hence rank stable, obeys the master theorem with no pivot hypothesis and has the
 same limit rows; every executed column, event and moment stays close to it. So the MLP, batch (cancelling classes
-included), NormAdam (ε_norm = 0 included) and attention (every S, d, T, Lipschitz loss, dependent tokens) Adam limits
+included), NormAdam (ε_norm = 0 included) and attention (every S, d, T, loss with Lipschitz ℓ', dependent tokens) Adam limits
 hold under regularity alone (`adam_mlp_t_steps_limit`, `adam_batch_limit`, `norm_mlp_adam_eps0_limit`,
-`attention_adam_limit`). The zero pivots of the moment-reading ideal program (cancelling classes, step-1 attention at
-S ≥ 2) stand, as structure of the limit rather than gaps. Scope: degree-1 tests and moments; ε → 0 excluded; Adam with
+`attention_adam_limit`; ε_norm = 0 additionally assumes |act| ≥ m > 0 on a half-line). The zero pivots of the moment-reading ideal program (cancelling classes, step-1 attention at
+S ≥ 2) stand, as structure of the limit rather than gaps. Measurements that stand (shipped run, one head): the step-0 W_V gradient is exactly
+rank one, and the finite-width step-1 pivots that vanish in the limit are small but nonzero (1e-9 to 1e-6 of the first,
+n = 128-2048; S = 3, T = 2: predicted-zero uses ≤ 2.5e-6 of the first and shrinking with n, others ≥ 9.5e-5; visible
+only at small ε). For batches, proportional inputs do not zero a pivot (`adam_batch_tanh_dependent`); only zero inputs,
+x_a = ±x_b with an odd activation, and cancelling signed labels do (`adam_batch_cancel_pivot_zero`). Scope: degree-1 tests and moments; ε → 0 excluded; Adam with
 ReLU still needs `NonDegenerateG` and no-atom (the piecewise master theorem takes them).
-
-## 2026-10-29 — The degenerate W_O relation can involve earlier steps; a zero step-2 pivot forces it
-
-Framing superseded by 2026-10-29 'Adam limits need no rank stability: compare with the frozen ideal program'
-(its results and measurements stand).
-
-Refines 2026-10-28. At step 2 a zero W_O pivot forces an exact identity between the step-2 W_V events of a token
-combination and those of earlier steps (`pivot_fo2`; `StructRel` now allows earlier-step inputs), so the dichotomy of
-`attention_adam_limit` is exhaustive at T = 2 except where that identity holds at the limit moments but on no
-neighbourhood. The identity is orthogonality to every k_r except in the β₁ = 0, ⟨k_0, k_1⟩ = 0 corner, where Adam's
-two-entry update is odd in its newest entry and A_2p − Σ γ A_2p' is a combination of A_10 and V_0· without being
-orthogonal (`structRel_corner`; shown at a moment vector, not at a limit). The corner is codimension one, so a limit in
-it generically falls in the uncovered case.
 
 ## 2026-10-28 — Gain lr rests on attained step magnitude, not cotangent alignment
 
@@ -167,53 +161,6 @@ whenever that gap is Θ(1). Open: the trained width limit's nonvanishing
 (`docs/research/gain_cotangent_nondegeneracy.md`). Batch: alignment holds with
 $\psi_V=\min_{x\in\operatorname{span}h_b}\|x\|_1/(\sqrt n\|x\|_2)$ in place of κ; per-input κ is not enough
 (near-identical inputs with opposite labels drive the ratio to 0).
-
-## 2026-10-28 — Multi-position Adam attention is rank stable in probability: degenerate W_O inputs are exact locally
-
-Framing superseded by 2026-10-29 'Adam limits need no rank stability: compare with the frozen ideal program'
-(its results and measurements stand).
-
-The zero step-t W_O pivots of the 2026-10-26 entry are structural: the step-t W_V events are E[F(k_0·ξ, …,
-k_(t−1)·ξ)(x_q·ξ)] with k_r = Σ_q κ_rq x_q, so a token combination orthogonal to every k_r averages out, and whenever
-w_p − Σ_(p'<p) γ_p' w_p' ⊥ k_r (w_p = Σ_q P_tpq x_q) the input A_tp is an exact combination of A_0·, A_tp' (p' < p) at
-every moment vector satisfying that condition (`fo_rel`). If it holds on a neighbourhood of the limit moments, the
-ideal program's empirical pivot at width n is exactly 0 with probability → 1, since the empirical moments converge
-(`GenX.rankStableG_of_localRel`: rank stability for inputs that read the moments, when the degenerate ones are exact
-combinations near the limit). The executed run's pivots stay small but nonzero; the closeness argument absorbs them.
-The limit follows for every S and T when each W_O use has a nonzero pivot or this local relation
-(`attention_adam_limit`); generic at T = 1 (x_0·k_0 ≠ 0), witnessed at every T with loss at position 0. Measured on
-the executed run (S = 3, T = 2, labels (1, −1, 1), base ε 0.03, n = 256-2048, 3 seeds): each predicted use has
-pivot ≤ 2.5e-6 of the first and shrinks with n, each other one ≥ 9.5e-5 and does not. A visible contrast needs both
-well-conditioned k_r (equal labels: cos(k_0, k_1) > 0.99) and small ε: at base ε 0.3 Adam is nearly linear, the
-rank-one W_V gradient adds one direction per step, and the predicted-nonzero (2,1) pivot is ~1e-6 (heuristic). Supersedes the 2026-10-26
-entry's "needs a master theorem without rank stability".
-
-## 2026-10-26 — Linear dependence does not zero Tensor Program pivots; sign symmetry and cancelling labels do
-
-Framing superseded by 2026-10-29 'Adam limits need no rank stability: compare with the frozen ideal program'
-(its results and measurements stand).
-
-For the batch MLP the earlier proofs assumed a nonsingular input Gram, citing zero forward pivots for dependent
-inputs. That reason was wrong: act(⟨u, x⟩) for proportional x are linearly independent functions, so pivots stay
-nonzero (numerically stable across widths) and the limit holds for any rank, B > d included, once inputs are nonzero
-and pairwise distinct up to sign (`adam_batch_tanh_dependent`, `muon_batch_dependent`). Exact zeros come only from
-zero inputs and x_a = ±x_b with an odd activation; signed deduplication removes them when signed labels agree, and a
-class whose signed labels cancel has a provably zero transposed pivot (`adam_batch_cancel_pivot_zero`).
-
-## 2026-10-26 — Multi-position Adam attention is not a rank-stable Tensor Program
-
-Superseded by 2026-10-28, then by 2026-10-29 'Adam limits need no rank stability: compare with the frozen ideal
-program' (its measurements stand).
-
-In the μP Adam attention program (one head, frozen embedding, S ≥ 2 positions) every position's step-0 backward
-signal is a multiple of W_Oᵀv₀, so the step-0 W_V gradient is exactly rank one. Its Adam update is entrywise nonlinear
-and not rank one at finite width, but in the limit its action on each token is λ_q·g for one shared function g. The
-step-1 attention inputs A_1p then add at most one new direction, so some step-1 W_O pivot is exactly 0 in the limit
-for every configuration (`attention_adam_step1_pivots_fail`), while the finite-width pivots are small but nonzero
-(1e-9 to 1e-6 of the first; shipped run, n = 128-2048). The pivot-conditioned limit (`Prog.limits_of_pivots`, formerly
-the claim `attention_adam_t_steps_limit`) is therefore vacuous for S ≥ 2, T ≥ 1; one position is unconditional (`attention_adam_one_position_limit`). The
-multi-position limit needs a master theorem without rank stability. The engine's Adam exponents for attention are not
-affected: this is a gap in the limit proof, not evidence against the rules.
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
@@ -3253,7 +3200,7 @@ test use's own contribution (not averaged down): the engine's eps growing like s
 `deep_modern_tied_pos`) is this identity; it overlaps the SDE B^-1/2 only through the loss normalisation.
 
 **Part B1: singular-Gram batches. Only REPEATED inputs are covered.**
-- Adam (`adam_batch_dedup`, `adam_batch_tanh_repeated`): a batch in which several samples share an input trains EXACTLY
+- Adam (`adam_batch_dedup`, `adam_batch_tanh_weighted`): a batch in which several samples share an input trains EXACTLY
   like the batch of its distinct inputs with the loss derivative of each class aggregated, l~'_u = (B'/B) sum_(b in class u)
   l'_b: the batch-mean gradient is linear in each sample's loss derivative, so the gradients, the executed Adam runs
   (every width, every initial network) and the outputs coincide (proved, `Dedup.run_eq`). Convergence in probability then

@@ -360,7 +360,9 @@ def test_tau_condition_is_needed_at_eps0_zero():
     gradient vanishes in the limit (τ*_0 = 0). At ε0 = 0 Muon normalises it anyway: W moves by Θ(1) along the sign of
     f_0, so f_1 keeps a random sign across seeds and |f_1| does not shrink with n. At ε0 > 0 the update vanishes as
     n → ∞, slowly (Newton-Schulz amplifies small singular values up to a^ks ≈ 485 before ε0 wins), so a large ε0 = 30
-    shows the concentration at these widths."""
+    shows the concentration at these widths. Seed noise of the ε0 = 30 width ratio rms[1024] / rms[256] (48 seeds:
+    0.57, bootstrap 95% [0.43, 0.74]; 6 seeds: 0.54): the 0.7 bound is only about 1.5 standard deviations above it,
+    so this side is a weak check (clear margin needs a few hundred seeds); the ε0 = 0 side is far from its bounds."""
     rms = {}
     for width in (256, 1024):
         gen = torch.Generator().manual_seed(2024)

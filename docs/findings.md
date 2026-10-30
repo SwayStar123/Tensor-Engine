@@ -127,8 +127,10 @@ The six-input batch construction has exact population first-step orthogonality; 
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
 For `B = 1`, any `d` and one repeated input, the width-limit row moves at step t+1 on a positive-measure set iff θ_t ≠ 0
 ∨ (β₁ > 0 ∧ an earlier θ ≠ 0) (for β₂ > 0 or β₁ = 0; it fails for ReLU at β₂ = 0 < β₁), and cumulatively (φ(Z_t) ≠
-φ(Z_0)) iff some θ_q ≠ 0, q < t (Lean; positivity only, from far-tail events); the executed run's movements have
-positive limits exactly under these conditions on θ* (SiLU/GELU, tanh/sigmoid; ReLU under small lr and bounded ℓ'). The
+φ(Z_0)) iff some θ_q ≠ 0, q < t (Lean; positivity only, from far-tail events; linear tails need β₂ > 0, ReLU, bounded and
+clamped activations any β₂); the executed run's movements have positive limits exactly under these conditions on θ*
+(SiLU/GELU, tanh/sigmoid; ReLU under bounded ℓ' and η/ε below a t-dependent threshold (`lipSeq`), e.g. at t = 0
+η < ε√d/(2M‖x‖₁): the ε-dominated regime, not typical η ≫ ε). The
 large-|v₀| route to cumulative movement fails (Σ tailA can vanish); the proof uses the kink of the limit at v₀ = 0. For
 clamped activations (relu6, hardsigmoid) cumulative movement holds for every hyperparameter, but per-step movement can
 fail at large η
@@ -220,8 +222,9 @@ before they are relied on.
     caveats.
   - **Infinite-width limits** are proved for MLP, batch, Adam / Muon, relu (any β1), norm, residual, pre-norm, several
     heads and a trained embedding. In the μP limit, attention learns one step late (proved for steps 0 and 1). Adam
-    (ε > 0) and Muon limits need no pivot, rank or input hypothesis (comparison with the moment-free frozen ideal
-    program; 2026-10-29); open: ε → 0, Muon at ε0 = 0 without τ*_w > 0, degree ≥ 2 tests.
+    (ε > 0) and Muon limits (ε0 > 0, or τ*_w > 0, which at ε0 = 0 is proved only under the `*_pivots` hypotheses) need
+    no pivot, rank or input hypothesis (comparison with the moment-free frozen ideal program; 2026-10-29); open:
+    ε → 0, Muon at ε0 = 0 without τ*_w > 0, degree ≥ 2 tests.
 - **Depth α.**
   - The tested own/local sums were coherent and init-Jacobian propagation independent, but the preregistered P1/P2
     block-sign null failed and the coherent grown PROP component made P3 fail 3/24 and P4 fail 11/24 cells.
@@ -414,13 +417,9 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [Optimizer calculus additions: what the derivations say about the papers' rules](findings_log.md#2026-10-29--optimizer-calculus-additions-what-the-derivations-say-about-the-papers-rules)
 - [Gain-only lr transfer across width (CPU, short horizon)](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)
 - [Per-step Adam feature movement is not guaranteed for clamped activations](findings_log.md#2026-10-29--per-step-adam-feature-movement-is-not-guaranteed-for-clamped-activations)
-- [Muon limits need no pivot condition; with a vanishing gradient Gram, ε0 concentrates the output only slowly](findings_log.md#2026-10-29--muon-limits-need-no-pivot-condition-with-a-vanishing-gradient-gram-ε0-concentrates-the-output-only-slowly)
+- [Muon limits need no pivot condition when ε0 > 0; with a vanishing gradient Gram, ε0 concentrates the output only slowly](findings_log.md#2026-10-29--muon-limits-need-no-pivot-condition-when-ε0--0-with-a-vanishing-gradient-gram-ε0-concentrates-the-output-only-slowly)
 - [Adam limits need no rank stability: compare with the frozen ideal program](findings_log.md#2026-10-29--adam-limits-need-no-rank-stability-compare-with-the-frozen-ideal-program)
-- [The degenerate W_O relation can involve earlier steps; a zero step-2 pivot forces it (superseded 2026-10-29)](findings_log.md#2026-10-29--the-degenerate-w_o-relation-can-involve-earlier-steps-a-zero-step-2-pivot-forces-it)
 - [Gain lr rests on attained step magnitude, not cotangent alignment](findings_log.md#2026-10-28--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)
-- [Multi-position Adam attention is rank stable in probability: degenerate W_O inputs are exact locally (superseded 2026-10-29)](findings_log.md#2026-10-28--multi-position-adam-attention-is-rank-stable-in-probability-degenerate-w_o-inputs-are-exact-locally)
-- [Linear dependence does not zero Tensor Program pivots; sign symmetry and cancelling labels do (superseded 2026-10-29)](findings_log.md#2026-10-26--linear-dependence-does-not-zero-tensor-program-pivots-sign-symmetry-and-cancelling-labels-do)
-- [Multi-position Adam attention is not a rank-stable Tensor Program (superseded 2026-10-28, 2026-10-29)](findings_log.md#2026-10-26--multi-position-adam-attention-is-not-a-rank-stable-tensor-program)
 - [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)

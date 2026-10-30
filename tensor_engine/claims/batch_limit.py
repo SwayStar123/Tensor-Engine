@@ -204,7 +204,8 @@ BATCH_RELU_MLP_T_STEPS = Claim(
              "B = 1), under the no-atom hypothesis of the piecewise master theorem, repeated or dependent inputs "
              "included; tests/test_claims_batch_limit.py checks it numerically, for generic inputs and for a repeated "
              "input whose pivot vanishes"),
-    statement=("CONDITIONAL theorem (no atom at the kinks). The program of `batch_mlp_t_steps_executed` with act = relu "
+    statement=("CONDITIONAL theorem (no atom at the kinks; no Lean witness that KinksOK holds for any `BatchLimit.Cfg`, at any B, so "
+               "the conclusion may be vacuous). The program of `batch_mlp_t_steps_executed` with act = relu "
                "(`Ops.relu`) and act' = 1[· > 0] (`NonSmooth.heav`, torch's relu'(0) = 0), written as piecewise "
                "expressions (`Cfg.tPhiE`, `Cfg.tPsiE`; `NonSmooth.pwFun` of them IS `c.tPhi`, `c.tPsi`: first two "
                "conjuncts). Hypotheses: every ℓ'_b Lipschitz, and (KO) `NonSmooth.KinksOK`, ASSUMED, not proved: no "
@@ -213,8 +214,8 @@ BATCH_RELU_MLP_T_STEPS = Claim(
                "G-vars, every moment and the executed output on every batch and evaluation input after t ≤ T steps "
                "converge in probability (`Cfg.relu_limit`, via `netsor_piecewise_master_frozen` and "
                "`netsor_piecewise_rank_stable`). Under (ND) `Programs.GenX.NonDegenerateG` too, averages of every "
-               "degree converge (`Cfg.relu_limit_of_pivots`). NOT proved here: KO for B > 1 (round 3 proves it for one "
-               "input, `relu_t_kinksOK`); tests/test_claims_batch_limit.py checks it numerically at its two runs "
+               "degree converge (`Cfg.relu_limit_of_pivots`). NOT proved here: KO for any Cfg (round 3's `relu_t_kinksOK` is "
+               "for its own one-input program, not a `Cfg`); tests/test_claims_batch_limit.py checks it numerically at its two runs "
                "(generic and repeated input: the limit mass of h1_s, h2_s within δ of 0 shrinks like δ). " + _INIT),
     terms=(),
     lean_identity=f"""
@@ -242,7 +243,8 @@ BATCH_RELU_TRAINED_AVERAGES = Claim(
              "RELU network converges at infinite width under no atom at the kinks, with no pivot hypothesis "
              "(`batch_mlp_trained_averages` for relu)"),
     statement=("The executed relu network of `batch_relu_mlp_t_steps` (act = relu, act' = relu' = 1[· > 0], every ℓ'_b "
-               "Lipschitz) under the no-atom hypothesis `NonSmooth.KinksOK`, ASSUMED, not proved, as there; no pivot "
+               "Lipschitz) under the no-atom hypothesis `NonSmooth.KinksOK`, ASSUMED, not proved, as there (conditional: no Lean "
+               "witness that KinksOK holds for this program at any B, so the conclusion may be vacuous); no pivot "
                "hypothesis. Then for every t ≤ T, every input b < B + E and every Lipschitz φ : ℝ → ℝ, the averages of "
                "φ(h1_i), φ(h2_i), φ(v_i) (the executed first layer `BatchLimit.netH1`, second layer `netH2` and readout "
                "weights after t steps) converge in probability to E φ(h1F(Z; m*)), E φ(h2F(Z; m*)), E φ(vF(Z; m*)) "
