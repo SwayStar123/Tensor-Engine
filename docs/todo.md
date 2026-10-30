@@ -467,8 +467,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - the transformer theorems (`prenorm_transformer_trained_alpha_one`, `_alpha_half_trained`) conclude uniform
         constants S, Xs, not bounds on an evaluated graph: restate on `Deep.ops`' evaluation (needs PNTf <-> `Deep.ops`
         correspondence lemmas);
-      - a backward reliance not yet carried upstream (`provenance.backward_regimes`): Grouped's aligned members (read
-        through `SPARSE_ALIGNED_SUM`, shared with linear's routed grown part);
       - LayerNorm's backward centring term `(1 + r(2 - r))/n` is not derived from a claim (a centred analogue of
         `positivity.rms_norm_backward_lower_init`; positivity area);
       - `SPECTRAL_ENTRY_SCALE` (r <= (2500/7)^2, 3^k growth) and `coefficient_certificates.NS_DELTA` (7/2500) still use

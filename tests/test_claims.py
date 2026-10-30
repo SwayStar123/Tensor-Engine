@@ -155,7 +155,7 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
     reader outside the primitives, or one without such an op here, fails: extend the graphs or this test."""
     import inspect
 
-    from tensor_engine import ADAM, SGD, Graph, derive_for
+    from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.core import claims_used
     from tensor_engine.model_zoo.models import deep_transformer, hdit_graph
@@ -168,8 +168,17 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
         g.loss(g.grouped(h, group, out, "W_b"))
         return g
 
+    def routed():                                   # a router on the routed experts dim, a trained V upstream
+        g = Graph(positions=Mono.of(positions=1))
+        d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+        group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+        h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+        scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
+        g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
+        return g
+
     runs = [(deep_transformer(), ADAM), (deep_transformer(stream="normalized"), ADAM), (hdit_graph(), ADAM),
-            (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD),
+            (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD), (routed(), ADAM),
             (hyper_residual.conformance_graph(), ADAM)]   # mix and hyper_residual: claims.COEFFICIENT_GRADIENT
     read_in = []                                    # per run: its graph, derivation and the claims it read
     for graph, optimizer in runs:

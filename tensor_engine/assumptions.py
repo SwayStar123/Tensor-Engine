@@ -212,6 +212,13 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "gradient fixed, independent of the noise of the vector it multiplies (claims.COEFFICIENT_GRADIENT); in training "
     "the two are correlated, which the aligned (training) reading takes as complete alignment")
 
+ALIGNED_MEMBERS = Stated(
+    "aligned members",
+    "the row blocks of a weight's grown part that receive a gradient (a broadcast group's members, a routed output's "
+    "blocks) act on it along the shared input's past directions, so their contributions to the input's gradient are "
+    "aligned (a coherent sum over them, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated inputs "
+    "would add incoherently")
+
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Growing untied init-map propagation (PROP) is read independently over depth; this assumes a depth-uniform "

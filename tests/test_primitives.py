@@ -379,6 +379,49 @@ def test_stream_gradient_independence_rests_on_the_parameters_upstream_of_the_br
     assert _carriers(g, STREAM_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"}
 
 
+def _routed_experts(cut=None):
+    """x -> A -> router (a linear map on the routed experts dim); x -> B -> broadcast experts -> batched experts C; a
+    top-k route -> R. ``cut``: A frozen, or B's output detached before the experts (B then reaches the loss through a
+    dense readout D only)."""
+    from tensor_engine import Graph, Mono
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, d, out = g.dim("in"), g.dim("d", width=1), g.dim("out")
+    experts, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+    x = g.input("x", d_in, encoding="dense")
+    a, b = g.linear(x, d, "A"), g.linear(x, d, "B")
+    scores = g.act(g.linear(a, experts, "router"), "sigmoid", "scores")
+    member_in = g.stop_gradient(b, "b_detached") if cut == "stop_gradient" else b
+    values = g.grouped(g.act(g.grouped(member_in, experts, d, "expert"), "relu", "hidden"), experts, d, "C")
+    y = g.linear(g.route(scores, values, experts, top, "routed"), out, "R")
+    g.loss(g.add(y, g.linear(b, out, "D"), "sum") if cut == "stop_gradient" else y)
+    if cut == "frozen":
+        g.freeze("A")
+    return g
+
+
+@pytest.mark.parametrize("cut,expected", [(None, {"A", "B"}), ("frozen", {"B"}), ("stop_gradient", {"A"})])
+def test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks(cut, expected):
+    """claims.SPARSE_ALIGNED_SUM's regime: the routed router's and the broadcast experts' grown blocks summed over the
+    active ones (A, B), not the batched experts' input (expert: C sums no members) or the readouts; at the init
+    gradient scale the grown parts are not read, so nothing rests on it."""
+    from tensor_engine.assumptions import ALIGNED_MEMBERS
+    assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS) == expected
+    assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS, assumptions=Assumptions(gradient_scale="init")) == set()
+
+
+def test_aligned_members_are_read_from_the_shared_claim(monkeypatch):
+    """Replacing claims.SPARSE_ALIGNED_SUM's regime moves what both readers' upstream parameters rest on."""
+    from dataclasses import replace
+
+    from tensor_engine import claims
+    from tensor_engine.assumptions import ALIGNED_MEMBERS, Stated
+    from tests.patching import patch_claim
+    other = Stated("other members", "a replaced regime")
+    patch_claim(monkeypatch, claims, "SPARSE_ALIGNED_SUM", replace(claims.SPARSE_ALIGNED_SUM, regime=other))
+    assert _carriers(_routed_experts(), other) == {"A", "B"}
+    assert _carriers(_routed_experts(), ALIGNED_MEMBERS) == set()
+
+
 def _stream_graph(normalized):
     """tokens -> embedding -> a stream with one block (a linear layer) -> readout; no norm op: only the residual
     renormalises, when ``normalized``."""
