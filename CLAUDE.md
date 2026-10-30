@@ -72,6 +72,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
   subagents (Agent tool), so each lead's work stays in one session.
   - Cloud mode: push first. A task ends in a pushed `cl-<name>` branch or PR holding its report. Leads: "do
     docs/cloud_leads/N.md" (`docs/cloud_leads/README.md` holds their rules).
+  - Cloud VMs start bare (Python and numpy only). Cloud agents are allowed to install whatever they need without
+    asking: the Python requirements, pytest, elan with the toolchain in `formal/lean-toolchain`, and the Mathlib cache.
   - Local mode (own worktree on this PC) only for work that needs this machine, one heavy job at a time; reviewers
     and searches run `readonly`.
   - `pool_send` for follow-ups, `pool_stop` for a runaway, `pool_done` once a task is merged or abandoned.

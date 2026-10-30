@@ -82,8 +82,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - `python -m tensor_engine.claims.coefficient_certificates --write`
   - `python -m tests.gen_rulecheck_claims`
   - `python tools/behaviour_dump.py <section> --update`, only when every diff line is explained.
-- **Lean.** Install elan (the toolchain is in `formal/lean-toolchain`) and fetch the Mathlib cache
-  (`lake exe cache get` in `formal/`). Then:
+- **Lean.** You are allowed to install it; don't ask. Install elan (the toolchain is in `formal/lean-toolchain`) and
+  fetch the Mathlib cache (`lake exe cache get` in `formal/`). Then:
   - build every module you touch, plus all their transitive importers (`tools/lean_import_graph.py --changed <module>`);
   - build `lake build rulecheck`;
   - run `python tools/lean_imports.py --write` after moving declarations.
