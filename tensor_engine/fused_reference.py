@@ -51,8 +51,8 @@ def matmul(a, b):
     return a @ shared, {OPERAND_SHARED: shared}
 
 
-_SDPA = Reference(sdpa, frozenset({SCORES, MASKED, PROBS, KEY_SHARED, VALUE_SHARED}),
-                  {"contract": SCORES, "keymask": MASKED, "softmax": PROBS},
+_SDPA_OPS = {"contract": SCORES, "keymask": MASKED, "softmax": PROBS}
+_SDPA = Reference(sdpa, frozenset({*_SDPA_OPS.values(), KEY_SHARED, VALUE_SHARED}), _SDPA_OPS,
                   lambda dropout_p=(0.0,): "dropout mask no reference path reproduces" if any(dropout_p) else None)
 _MATMUL = Reference(matmul, frozenset({OPERAND_SHARED}))
 REFERENCES = {("call_function", F.scaled_dot_product_attention): _SDPA, ("call_function", operator.matmul): _MATMUL,

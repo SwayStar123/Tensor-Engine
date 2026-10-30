@@ -157,11 +157,11 @@ def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
     assert seen["arm"] == "engine"
 
 
-def test_coord_gates_unmeasurable_conformance(tmp_path, monkeypatch):
-    def unmeasurable(cfg, **options):
+def test_coord_gates_a_conformance_measurement_error(tmp_path, monkeypatch):
+    def failing(cfg, **options):
         raise ValueError("delta keymask: non-finite or negative RMS")
 
-    monkeypatch.setattr(coord, "engine_conformance", unmeasurable)
+    monkeypatch.setattr(coord, "engine_conformance", failing)
     out = tmp_path / "coord.json"
     args = ["--arch", "llama", "--widths", "128,256,512", "--seeds", "1", "--steps", "1", "--out", str(out), "--device", "cpu"]
     monkeypatch.setattr("sys.argv", ["coord", *args])

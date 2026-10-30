@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .. import provenance, rulelang, torch_ops
+from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..claims import KEYMASK_VISIBLE_COUNTS
 from ..exponents import ONE, Mono
@@ -293,6 +293,7 @@ def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | 
             finite = torch.isfinite(selector)
             top = selector.detach().topk(min(count, Tk), dim=-1).indices
             return torch.zeros_like(finite).scatter(-1, top, True) & finite
+        from .. import torch_ops
         return torch_ops.select(draw)
     raise ValueError(f"unknown keymask mode {mode!r}")
 

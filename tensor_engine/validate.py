@@ -374,7 +374,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, s
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = d
-    # the other reading reuses the derivation's `assumptions.propagation` fixed point unchanged (as solve.py, damping.py)
+    # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
         grads = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
                           d.evaluated_factors)

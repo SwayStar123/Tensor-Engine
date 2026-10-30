@@ -31,7 +31,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import provenance, rules, torch_ops
+from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import Law, averaged
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
@@ -236,6 +236,7 @@ class Route(Primitive):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
+        from .. import torch_ops
         return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx))
 
     def predict(self, op, xs, ctx):
@@ -411,6 +412,7 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
     Balancing state is updated only when the caller explicitly passes ``update_state=True`` (normally
     ``update_state=module.training``).
     scores (..., N), values (..., N, d) -> (..., d)."""
+    from .. import torch_ops
     experts = scores.shape[-1]
     if isinstance(k, bool) or not isinstance(k, int) or not 0 < k <= experts:
         raise ValueError(f"route: k must be a positive integer no greater than the {experts} experts, got {k!r}")

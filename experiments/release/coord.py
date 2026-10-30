@@ -79,7 +79,7 @@ def _config(args, arch, arm, width, seed, widths):
 
 def conformance_failures(args, widths):
     """Engine-arm checks missing the measured slope by more than TOLERANCE, or the error that stopped the measurement
-    (unsupported model, invalid measured quantity); PROTOCOL 1a.1 gates both."""
+    (any ValueError, e.g. an unsupported model or an invalid measured quantity); PROTOCOL 1a.1 gates both."""
     cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
     try:
         checks = engine_conformance(

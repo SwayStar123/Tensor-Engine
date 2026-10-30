@@ -2861,8 +2861,9 @@ class _Builder:
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
         reason = f"internal to the fused attention {n.name}" + (f", whose {obstacle}" if obstacle else "")
+        roles = roles or {}
         for op in self.g.ops[first_op:]:
-            if op.kind in (roles or {}):
+            if op.kind in roles:
                 self.traced.internal_nodes[op.output.name] = (n.name, roles[op.kind])
             else:
                 self.hide(op.output.name, reason)
