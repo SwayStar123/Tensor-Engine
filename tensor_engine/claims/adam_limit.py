@@ -290,8 +290,8 @@ _EPS0_NET = """Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤ |
 ADAM_EPS0_SIGN_STEP = Claim(
     name="adam_eps0_sign_step",
     used_by=("`adam_eps0_degenerate_no_limit`: the exact one-step update at ε = 0 is the sign update, which follows the "
-             "sign of the output at init; ε > 0 is needed for the limit, and what is verified is the engine's "
-             "requirement of a positive ε in Adam's rules"),
+             "sign of the output at init; ε > 0 is needed for the limit; the shipped optimizer's ε = 0 step is "
+             "checked in tests/test_claims_adam_limit.py"),
     statement=(_EPS0_SETTING + " Exact, every width n and weights θ = (U, W, v): after one Adam step from zero "
                "moments the readout weight is v_i − η g_i/(|g_i| + ε/n), g_i = ℓ'(f_0) act(h2_0,i)/n = `netGradV` "
                "(bias correction cancels the moments' scale: `Training.adamUpd` of ((1−β₁) g, (1−β₂) g²) at t = 1); at "
@@ -314,8 +314,8 @@ ADAM_EPS0_SIGN_STEP = Claim(
 ADAM_EPS0_DEGENERATE_NO_LIMIT = Claim(
     name="adam_eps0_degenerate_no_limit",
     used_by=("the hypothesis ε > 0 of `adam_mlp_t_steps_limit` cannot be removed: at ε = 0 the limit does not exist at a "
-             "degenerate limit gradient (ℓ'(f*_0) = 0); what is verified is the engine's requirement of a positive ε "
-             "in Adam's rules"),
+             "degenerate limit gradient (ℓ'(f*_0) = 0); the shipped optimizer's ε = 0 step is checked in "
+             "tests/test_claims_adam_limit.py"),
     statement=(_EPS0_SETTING + " Test: f(u) = (u_0 − u_1) tanh(u_2) (pseudo-Lipschitz of degree 1) on the selection "
                "sel = (v_0, v_1, h2_0), i.e. the average of (v_0 − v_1) tanh(h2_0) over the neurons, T = 1: exactly "
                "conclusion (2) of `adam_mlp_t_steps_limit` (the `netQ` average under `matsLaw`). (1) At ε = 0 and "
@@ -352,8 +352,7 @@ ADAM_EPS0_NETWORK_LAW = Claim(
     statement=(_EPS0_SETTING + " Same test and selection as `adam_eps0_degenerate_no_limit`, for the network law "
                "`netLawD 2` (`stateQ` of the run from `networkState θ`): no limit in probability at ε = 0 (η ≠ 0), "
                "limit 0 for every ε > 0 (0 < β₂ < 1), and at ε = 0 the test average is η sign(f_0) L0 up to a term "
-               "tending to 0 in probability, L0 > 0: its sign is the sign of the output at init, a CLT-scale quantity "
-               "of order n^(-1/2)."),
+               "tending to 0 in probability, L0 > 0: its sign is the sign of the output at init."),
     terms=(),
     lean_identity="""
 ∀ (η β₁ β₂ : ℝ),

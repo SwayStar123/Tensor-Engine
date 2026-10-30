@@ -130,6 +130,15 @@ _REG = """Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip
 _ALT = """(0 < ε0 ∨ ∀ w < T, 0 < Programs.GenX.Muon.tauM T μ (""" + _MS + """) w) →"""
 _HYPS = _REG + "\n  " + _ALT
 
+# Conclusion (3): the executed network's output after t <= T steps converges to its limit moment.
+_OUT_LIMIT = """(∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
+          |Programs.GenX.netOut act (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.1
+              (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).1
+              (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.2.1 ![1, 0]
+            - """ + _MS + """ (Programs.GenX.outIdx T t)|})
+        Filter.atTop (nhds 0))"""
+
 _HYPS_TEXT = ("Hypotheses: act, act' (dact), ℓ' (dl) Lipschitz; act' bounded (needed for the stability of the backward "
               "inputs ℓ'(f) v act'(h2); the pivot route did not need it, so an unbounded Lipschitz act' is covered only "
               "by `muon_mlp_t_steps_pivots`); ε0 ≥ 0; and ε0 > 0 or τ*_w > 0 for every w < T, "
@@ -187,13 +196,7 @@ MUON_MLP_T_STEPS_LIMIT = Claim(
           (Programs.GenX.Muon.muG T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
         - ∫ ξ, f (""" + _ZROW + """) ∂(Programs.stdPi (Programs.GenX.tK T))|})
         Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
-          |Programs.GenX.netOut act (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.1
-              (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).1
-              (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.2.1 ![1, 0]
-            - """ + _MS + """ (Programs.GenX.outIdx T t)|})
-        Filter.atTop (nhds 0))
+    """ + _OUT_LIMIT + """
 """,
 )
 
@@ -262,19 +265,12 @@ MUON_MLP_T_STEPS_PIVOTS = Claim(
           (Programs.GenX.Muon.muG T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
         - ∫ ξ, f (""" + _ZROW + """) ∂(Programs.stdPi (Programs.GenX.tK T))|})
         Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
-          |Programs.GenX.netOut act (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.1
-              (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).1
-              (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.2.1 ![1, 0]
-            - """ + _MS + """ (Programs.GenX.outIdx T t)|})
-        Filter.atTop (nhds 0))
+    """ + _OUT_LIMIT + """
 """,
 )
 
-_MUON_ENGINE_TIE = ("ε0 > 0 is needed for the limit at a degenerate limit gradient; what is verified is the engine's "
-                    "requirement of a positive ε in Muon's rules (`calculus.MUON`), not their width scaling (the witness "
-                    "is a square n x n matrix, eps exponent 0)")
+_MUON_ENGINE_TIE = ("ε0 > 0 is needed for the limit at a degenerate limit gradient; the shipped optimizer's ε0 = 0 step "
+                    "is checked in tests/test_claims_muon_limit.py")
 
 _EPS0_SETTING = ("Setting (the witness): one step (T = 1), no momentum (μ = 0), act = id, act' = 1, η = 0 so U and v are "
                  "frozen and only the hidden matrix moves, x0 = (1, 0), ε0 = 0, any ks and λ, network of "
@@ -340,7 +336,7 @@ MUON_EPS0_DEGENERATE_NO_LIMIT = Claim(
     statement=(_EPS0_SETTING + " Limit in probability as n → ∞ (weights iid N(0, 1): `Programs.matsLaw`). For every ks and "
                "λ ≠ 0: (1) τ*_0 = 0. (2) At ε0 = 0 the executed output after one step has NO limit in probability. (3) At "
                "every ε0 > 0 it tends to 0. (2): by `muon_eps0_one_step` the output is f_0 − λ s_ks sign(f_0) √(VH) with "
-               "f_0 → 0 and V, H → 1, so it moves by |λ| s_ks along the sign of the O(n^-1/2) fluctuation f_0, while it is "
+               "f_0 → 0 and V, H → 1, so it moves by |λ| s_ks along the sign of f_0, while it is "
                "odd under v ↦ −v (which preserves the iid law), so a limit would be 0 (`CvP.eq_zero_of_odd`). (3): the "
                "limit exists (`muon_out_limit_netLaw`) and is 0 by the same oddness. τ*_w > 0 is sufficient "
                "(`muon_frozen_limit`) and cannot be dropped at ε0 = 0. Not claimed: that τ*_w = 0 forces "
@@ -366,13 +362,7 @@ MUON_TAU_ALTERNATIVE_NEEDED = Claim(
     lean_identity="""
 ¬ (∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
   """ + _REG + """
-    (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
-          |Programs.GenX.netOut act (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.1
-              (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).1
-              (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.2.1 ![1, 0]
-            - """ + _MS + """ (Programs.GenX.outIdx T t)|})
-        Filter.atTop (nhds 0)))
+    """ + _OUT_LIMIT + """)
 """,
 )
 

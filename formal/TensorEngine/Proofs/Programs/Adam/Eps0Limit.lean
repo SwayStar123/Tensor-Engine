@@ -4,7 +4,7 @@
    The test is the average of (v_0 − v_1) tanh(h2_0) over the neurons (v_t the readout weight after t steps) for tanh
    with the squared loss ℓ' = id and the muP rules of `AdamMlp.step`:
    * at ε = 0 it is η sign(f_0) ⟨|tanh h2_0|⟩_n (`eps0Avg_eq`), the sign of the output at init, which is
-     almost surely nonzero (`netLawD_out0_null`) and tends to 0 at the CLT scale, times a positive average
+     almost surely nonzero (`netLawD_out0_null`), times a positive average
      (`absTanh_cvp`); the iid network law is invariant under v ↦ −v and the test is odd under it, so a limit would be
      0 (`CvP.eq_zero_of_odd`), which |test| ≥ |η| L0 / 2 with probability → 1 contradicts (`eps0_no_limit_netLaw`);
    * for ε > 0 the limit exists (`adam_net_avg_limit`) and is 0 by the same oddness (`eps0_pos_limit_matsLaw`);

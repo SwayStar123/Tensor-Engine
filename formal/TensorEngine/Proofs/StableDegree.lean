@@ -33,7 +33,7 @@ theorem mlp_t_steps_degree_identity_holds : mlp_t_steps_degree_identity :=
 theorem adam_net_avg_degree_identity_holds : adam_net_avg_degree_identity :=
   fun c T hc _D sel hsel p => Programs.StableDeg.adam_net_avg_degree hc sel hsel p
 
-theorem adam_net_avg_degree_free_identity_holds : adam_net_avg_degree_free_identity :=
+theorem adam_init_gvars_tailui_identity_holds : adam_init_gvars_tailui_identity :=
   fun c T p => Programs.StableDeg.tailUI_initCols c T p
 
 theorem adam_net_avg_all_degrees_identity_holds : adam_net_avg_all_degrees_identity := by

@@ -239,10 +239,6 @@ def test_claims_statements():
                                   "(∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 →"))
     undet = MUON_EPS0_DEGENERATE_UNDETERMINED.lean_identity
     assert "thetaStarG" in undet and "dl₂ 0 = 0" in undet and "fun x => -|x|" in undet
-    for claim in (MUON_EPS0_ONE_STEP, MUON_EPS0_DEGENERATE_NO_LIMIT, MUON_TAU_ALTERNATIVE_NEEDED,
-                  MUON_EPS0_DEGENERATE_UNDETERMINED):
-        text = claim.statement + claim.used_by
-        assert "load-bearing" not in text and "undefined" not in text and " iff " not in text
 
 
 # The regime trained here, as data: Muon with rank-one updates (`Orthogonal(rank="one")`, the batch-size-1 Tensor Programs

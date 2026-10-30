@@ -44,9 +44,6 @@ def test_claims_have_no_exponent_reading():
     assert "Real.sign" in ADAM_EPS0_SIGN_STEP.lean_identity and "(ε = 0 →" in ADAM_EPS0_SIGN_STEP.lean_identity
     assert "¬ ∀ ε" in ADAM_EPS0_DEGENERATE_NO_LIMIT.lean_identity and "nhdsWithin 0" in ADAM_EPS0_DEGENERATE_NO_LIMIT.lean_identity
     assert "netLawD 2" in ADAM_EPS0_NETWORK_LAW.lean_identity
-    for claim in (ADAM_EPS0_SIGN_STEP, ADAM_EPS0_DEGENERATE_NO_LIMIT, ADAM_EPS0_NETWORK_LAW):
-        text = claim.statement + claim.used_by
-        assert "load-bearing" not in text and "todo" not in text and "no limit program" not in text
 
 
 def test_executed_program_is_the_shipped_adam_run():

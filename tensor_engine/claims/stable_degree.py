@@ -23,17 +23,20 @@ AREA = "StableDegree"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Adam.Limit", "TensorEngine.Proofs.StableDegree.Defs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
-_DEFS = ("Notation. M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`); a \"width-indexed array\" "
-         "is a function of n and of the matrices to n rows of length k (rows G_i in R^k, sup norm |.|). "
-         "\"In probability\" is stated with the (outer) measure of the bad set: P(bad) -> 0 as n -> infinity. "
-         "`Programs.StableDeg.tailPow q R G` = (1/n) sum_i |G_i|^q 1{|G_i|^q > R}, the empirical tail of the q-th "
-         "power of the row norm; `Programs.StableDeg.TailUI q G` (empirical uniform integrability of the q-th powers "
-         "in probability): for every eta > 0 there is a level R with P(tailPow q R (G) >= eta) -> 0; "
-         "`Programs.StableDeg.ConvDeg p G Z` (Z : R^j -> R^k the limit row map, xi ~ N(0, I_j)): for every f "
-         "pseudo-Lipschitz of degree p (|f u - f u'| <= L (1 + |u| + |u'|)^p |u - u'|, growth |u|^(p+1)) and every "
-         "eps > 0, P(|(1/n) sum_i f(G_i) - E f(Z(xi))| >= eps) -> 0. `Programs.StableDeg.WeakTailUI q G` (tightness of the "
-         "tails, weaker than TailUI): for every eta > 0 and delta > 0 there is a level R with P(tailPow q R (G) >= eta) "
-         "<= delta for all large n; a bounded 2q-th empirical moment in probability implies it. "
+_TAILUI_DEFS = ("Notation. M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`); a \"width-indexed array\" "
+                "is a function of n and of the matrices to n rows of length k (rows G_i in R^k, sup norm |.|). "
+                "\"In probability\" is stated with the (outer) measure of the bad set: P(bad) -> 0 as n -> infinity. "
+                "`Programs.StableDeg.tailPow q R G` = (1/n) sum_i |G_i|^q 1{|G_i|^q > R}, the empirical tail of the q-th "
+                "power of the row norm; `Programs.StableDeg.TailUI q G` (empirical uniform integrability of the q-th "
+                "powers in probability): for every eta > 0 there is a level R with P(tailPow q R (G) >= eta) -> 0.")
+
+_CONVDEG_DEFS = ("`Programs.StableDeg.ConvDeg p G Z` (G : n rows, Z : R^j -> R^k the limit row map, xi ~ N(0, I_j)): for "
+                 "every f pseudo-Lipschitz of degree p (|f u - f u'| <= L (1 + |u| + |u'|)^p |u - u'|, growth "
+                 "|u|^(p+1)) and every eps > 0, P(|(1/n) sum_i f(G_i) - E f(Z(xi))| >= eps) -> 0.")
+
+_DEFS = (_TAILUI_DEFS + " " + _CONVDEG_DEFS + " `Programs.StableDeg.WeakTailUI q G` (tightness of the tails, weaker "
+         "than TailUI): for every eta > 0 and delta > 0 there is a level R with P(tailPow q R (G) >= eta) <= delta for "
+         "all large n; a bounded 2q-th empirical moment in probability implies it. "
          "`Programs.StableDeg.clip R u` clips every coordinate of u to [-R, R].")
 
 DEGREE_TRANSFER = Claim(
@@ -266,11 +269,11 @@ def all_degrees_identity(conclusion: str) -> str:
 """)
 
 
-ADAM_NET_AVG_DEGREE_FREE = Claim(
-    name="adam_net_avg_degree_free",
+ADAM_INIT_GVARS_TAILUI = Claim(
+    name="adam_init_gvars_tailui",
     used_by=("the executed Adam network (`adam_mlp_t_steps_limit`): the first two executed G-vars h1_0 = g^0 and "
              "v_0 = g^1, to which h1_t, act(h1_t), v_t and δh2_t are compared in `adam_net_avg_all_degrees`"),
-    statement=(_DEFS + " For every configuration c, T and p (no hypothesis), the first two G-vars of the executed Adam "
+    statement=(_TAILUI_DEFS + " For every configuration c, T and p (no hypothesis), the first two G-vars of the executed Adam "
                "program (`Programs.AdamMlp.aA` at the instructions 0, 1) have empirically uniformly integrable "
                "(p+1)-th powers: TailUI (p+1) of the array of rows (h1_0, v_0)_i."),
     terms=(),
@@ -287,10 +290,8 @@ ADAM_NET_AVG_ALL_DEGREES = Claim(
              "under nonzero transposed pivots"),
     statement=("Notation. M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`), `Reg c` and the quantities "
                "of `adam_net_avg_degree` (`netQ c T Ws k t i`: neuron i of h1_t, act(h1_t), h2_t, v_t, δh2_t for k = 0, "
-               "..., 4, after t <= T executed steps; `trainQ` at the limit rows); `Programs.StableDeg.ConvDeg p G Z` "
-               "(G : n rows, Z : R^j -> R^k the limit row map, xi ~ N(0, I_j)): for every f pseudo-Lipschitz of degree p "
-               "(|f u - f u'| <= L (1 + |u| + |u'|)^p |u - u'|) and every eps > 0, "
-               "P(|(1/n) sum_i f(G_i) - E f(Z(xi))| >= eps) -> 0. Let sel select D quantities (t <= T). "
+               "..., 4, after t <= T executed steps; `trainQ` at the limit rows); " + _CONVDEG_DEFS
+               + " Let sel select D quantities (t <= T). "
                "(1) Under `Reg c`, if for every selected h2_t the limit pivots of the transposed uses bI s of W (s < t) are "
                "nonzero (the predicate of `adam_transposed_pivots`), then for every p ALL degree-p averages of the executed "
                "network converge in probability to the expectation under the limit rows. (2) The same with no pivot "
@@ -353,7 +354,7 @@ TAILUI_ALGEBRA = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (DEGREE_TRANSFER, DEGREE_UPGRADE, STABLE_MASTER_DEGREE, MLP_T_STEPS_DEGREE,
-                             ADAM_NET_AVG_DEGREE, ADAM_NET_AVG_DEGREE_FREE, ADAM_NET_AVG_ALL_DEGREES, ADAM_LOSS_SCALAR_BOUND,
+                             ADAM_NET_AVG_DEGREE, ADAM_INIT_GVARS_TAILUI, ADAM_NET_AVG_ALL_DEGREES, ADAM_LOSS_SCALAR_BOUND,
                              TAILUI_ALGEBRA)
 
 __all__ = claim_exports(globals())
