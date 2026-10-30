@@ -402,9 +402,8 @@ the disk peak is the checkpoints in flight (the preflight prints the estimate). 
 message and keeps its checkpoint. A resume with a different number of processes than the checkpoint fails loudly.
 Compute jobs run with the Hugging Face libraries offline.
 
-**Host memory.** Each rank of an engine run traces its model at start (float64 graph check): budget > 12 GB host RAM
-and a few minutes per rank at the release vocabulary and sequence length (measured below 11 GB only at reduced
-sizes).
+**Host memory.** Each rank of an engine run traces its model at start (float64 graph check), > 11 GB host RAM at the
+release vocabulary and sequence length; the 1b environment job measures time, peak RSS and lint there (1b summary).
 
 Apptainer fallback:
 1. Build once: `apptainer build "$RELEASE_ROOT/release.sif" experiments/release/slurm/release.def` (the base image is
@@ -427,7 +426,7 @@ test pins the same at smaller vocab / seq / widths):
 - Llama (vocab 4096, seq 1024) and DeepSeek (vocab 512, seq 256): 0 findings, 0 derivation issues (12 and 31 stated
   assumptions). DeepSeek's indexer is live only through `keymask.objective` (its KL loss; hard top-k gives it no LM
   gradient), by design.
-- Not measured at vocab 50304 / seq 1024: the trace exceeded the 11 GB of the machine that ran it.
+- At vocab 50304 / seq 1024 (over 11 GB) the 1b environment job runs it and reports the findings.
 - `arms.make_groups` refuses rules AdamW cannot execute (non-plain steps, ungrouped parameters, missing
   coefficients). `tests/test_release_train.py::test_engine_arm_lint_has_no_unexpected_findings` pins the empty set.
 
