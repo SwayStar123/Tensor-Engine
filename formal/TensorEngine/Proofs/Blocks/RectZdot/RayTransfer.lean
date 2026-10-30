@@ -822,4 +822,311 @@ theorem ray_core (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWi
 
 end Core
 
+/-! ### Reduction to strictly increasing widths -/
+
+section Reduce
+
+/-- The probability that the class-c average of the class program of sizes nn is ε away from ℓ. -/
+def ClsDev (P : CSpec) (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (ℓ ε : ℝ) (nn : Fin P.C → ℕ) : ENNReal :=
+  cLaw P nn {W | ε ≤ |cAvg P nn W K c f - ℓ|}
+
+open Classical in
+/-- A sequence indexed by the strictly increasing widths W l, extended arbitrarily elsewhere, has the same limit. -/
+lemma tendsto_extend {α : Type*} {F : Filter α} {W : ℕ → ℕ} (hW : StrictMono W) {a : ℕ → α} {b : ℕ → α}
+    (ha : Tendsto a atTop F) (hb : Tendsto b atTop F) :
+    Tendsto (fun w => if h : ∃ l, W l = w then b h.choose else a w) atTop F := by
+  classical
+  intro s hs
+  obtain ⟨N1, hN1⟩ := Filter.eventually_atTop.1 (ha hs)
+  obtain ⟨L1, hL1⟩ := Filter.eventually_atTop.1 (hb hs)
+  refine Filter.eventually_atTop.2 ⟨max N1 (W L1), fun w hw => ?_⟩
+  show (if h : ∃ l, W l = w then b h.choose else a w) ∈ s
+  by_cases h : ∃ l, W l = w
+  · simp only [h, dite_true]
+    refine hL1 _ ?_
+    have hle : W L1 ≤ W h.choose := by
+      rw [h.choose_spec]
+      exact (le_max_right _ _).trans hw
+    exact hW.le_iff_le.1 hle
+  · simp only [h, dite_false]
+    exact hN1 w ((le_max_left _ _).trans hw)
+
+lemma tendsto_floor_div {Dm : ℕ} (hDm : 0 < Dm) :
+    Tendsto (fun w : ℕ => ((w / Dm : ℕ) : ℝ) / w) atTop (𝓝 (1 / (Dm : ℝ))) := by
+  have hD : (0 : ℝ) < Dm := by exact_mod_cast hDm
+  have hup : ∀ w : ℕ, ((w / Dm : ℕ) : ℝ) / w ≤ 1 / (Dm : ℝ) := fun w => by
+    rcases Nat.eq_zero_or_pos w with rfl | hw
+    · simp
+    · rw [div_le_div_iff₀ (by exact_mod_cast hw) hD, one_mul]
+      have := Nat.div_mul_le_self w Dm
+      have h2 : ((w / Dm : ℕ) : ℝ) * Dm ≤ w := by exact_mod_cast this
+      exact h2
+  have hlow : ∀ w : ℕ, 0 < w → 1 / (Dm : ℝ) - 1 / w ≤ ((w / Dm : ℕ) : ℝ) / w := fun w hw => by
+    have hw' : (0 : ℝ) < w := by exact_mod_cast hw
+    have h1 := Nat.lt_div_mul_add (a := w) hDm
+    have h2 : (w : ℝ) < ((w / Dm : ℕ) : ℝ) * Dm + Dm := by exact_mod_cast h1
+    rw [div_sub_div _ _ hD.ne' hw'.ne', div_le_div_iff₀ (mul_pos hD hw') hw']
+    nlinarith
+  have hlim : Tendsto (fun w : ℕ => 1 / (Dm : ℝ) - 1 / w) atTop (𝓝 (1 / (Dm : ℝ))) := by
+    simpa using (tendsto_const_nhds (x := 1 / (Dm : ℝ))).sub tendsto_one_div_atTop_nhds_zero_nat
+  exact tendsto_of_tendsto_of_tendsto_of_le_of_le' hlim tendsto_const_nhds
+    ((Filter.eventually_gt_atTop 0).mono hlow) (Eventually.of_forall hup)
+
+lemma exists_strictMono_comp {a : ℕ → ℕ} (ha : Tendsto a atTop atTop) :
+    ∃ g : ℕ → ℕ, StrictMono g ∧ StrictMono (fun j => a (g j)) := by
+  have hex : ∀ j : ℕ, ∃ i, j < i ∧ a j < a i := fun j => by
+    obtain ⟨i, hi⟩ := Filter.eventually_atTop.1 ((Filter.tendsto_atTop.1 ha (a j + 1)).and (Filter.eventually_gt_atTop j))
+    exact ⟨i, (hi i le_rfl).2, (hi i le_rfl).1⟩
+  choose h hh using hex
+  refine ⟨fun n => h^[n] 0, strictMono_nat_of_lt_succ fun n => ?_, strictMono_nat_of_lt_succ fun n => ?_⟩
+  · rw [Function.iterate_succ_apply']
+    exact (hh _).1
+  · simp only [Function.iterate_succ_apply']
+    exact (hh _).2
+
+section Seq
+
+variable (P : CSpec) {D : ℕ} (d : Fin P.C → ℕ) (hD : 0 < D) (hdD : ∀ c, d c ≤ D)
+
+open Classical in
+include hD hdD in
+/-- **The transfer along strictly increasing widths**: class sizes nn l ≤ ml l d inside the block program of sizes
+    ml l d, inside the width Wl l, all of relative size d_c / Dm. -/
+theorem ray_core_seq (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
+    {Dm : ℕ} (hDm : ∀ c, d c ≤ Dm) {Wl ml : ℕ → ℕ} (hW : StrictMono Wl) {nn : ℕ → Fin P.C → ℕ}
+    (h12 : ∀ l c, nn l c ≤ ml l * d c) (h2w : ∀ l c, ml l * d c ≤ Wl l)
+    (hr1 : ∀ c, Tendsto (fun l => (nn l c : ℝ) / Wl l) atTop (𝓝 ((d c : ℝ) / Dm)))
+    (hr2 : ∀ c, Tendsto (fun l => ((ml l * d c : ℕ) : ℝ) / Wl l) atTop (𝓝 ((d c : ℝ) / Dm)))
+    (hml : Tendsto ml atTop atTop) (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (L : ℝ)
+    (hf : PseudoLipschitz f L 1) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun l => ClsDev P K c f (blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f)) ε (nn l))
+      atTop (𝓝 0) := by
+  have hDm0 : 0 < Dm := lt_of_lt_of_le (hd c) (hDm c)
+  set μ : ℕ → ℕ := fun w => if h : ∃ l, Wl l = w then ml h.choose else w / Dm with hμ
+  set n1 : ℕ → Fin P.C → ℕ := fun w => if h : ∃ l, Wl l = w then nn h.choose else fun c => (w / Dm) * d c
+    with hn1
+  have hin : ∀ l, μ (Wl l) = ml l ∧ n1 (Wl l) = nn l := by
+    intro l
+    have h : ∃ l', Wl l' = Wl l := ⟨l, rfl⟩
+    have e : h.choose = l := hW.injective h.choose_spec
+    simp only [hμ, hn1, h, dite_true, e, and_self]
+  have hout : ∀ w, (¬ ∃ l, Wl l = w) → μ w = w / Dm ∧ n1 w = fun c => (w / Dm) * d c := by
+    intro w h
+    simp only [hμ, hn1, h, dite_false, and_self]
+  have hcase : ∀ w, (∃ l, Wl l = w) → ∃ l, Wl l = w ∧ μ w = ml l ∧ n1 w = nn l := by
+    intro w ⟨l, hl⟩
+    subst hl
+    exact ⟨l, rfl, hin l⟩
+  have hDd : ∀ w c, (w / Dm) * d c ≤ w := fun w c =>
+    (Nat.mul_le_mul_left _ (hDm c)).trans (Nat.div_mul_le_self w Dm |>.trans' (by rw [mul_comm]))
+  have hfl : ∀ c, Tendsto (fun w : ℕ => (((w / Dm) * d c : ℕ) : ℝ) / w) atTop (𝓝 ((d c : ℝ) / Dm)) := by
+    intro c
+    have := (tendsto_floor_div hDm0).mul_const (d c : ℝ)
+    have e : (1 / (Dm : ℝ)) * d c = d c / Dm := by ring
+    rw [e] at this
+    refine this.congr fun w => ?_
+    push_cast
+    ring
+  have hset : RaySetup P d μ n1 (fun c => (d c : ℝ) / Dm) := by
+    refine ⟨fun w c => ?_, fun w c => ?_, fun c => ?_, fun c => ?_, fun c => ?_, ?_⟩
+    · by_cases h : ∃ l, Wl l = w
+      · obtain ⟨l, hl, e1, e2⟩ := hcase w h
+        rw [e1, e2]
+        exact h12 l c
+      · rw [(hout w h).2, (hout w h).1]
+    · by_cases h : ∃ l, Wl l = w
+      · obtain ⟨l, hl, e1, e2⟩ := hcase w h
+        rw [e1, ← hl]
+        exact h2w l c
+      · rw [(hout w h).1]
+        exact hDd w c
+    · exact div_pos (by exact_mod_cast hd c) (by exact_mod_cast hDm0)
+    · have hext := tendsto_extend hW (F := 𝓝 ((d c : ℝ) / Dm)) (a := fun w : ℕ => (((w / Dm) * d c : ℕ) : ℝ) / w)
+        (b := fun l => (nn l c : ℝ) / Wl l) (hfl c) (hr1 c)
+      refine hext.congr fun w => ?_
+      by_cases h : ∃ l, Wl l = w
+      · obtain ⟨l, hl, e1, e2⟩ := hcase w h
+        simp only [h, dite_true]
+        have hc : h.choose = l := hW.injective (h.choose_spec.trans hl.symm)
+        rw [hc, e2, ← hl]
+      · simp only [h, dite_false]
+        rw [(hout w h).2]
+    · have hext := tendsto_extend hW (F := 𝓝 ((d c : ℝ) / Dm)) (a := fun w : ℕ => (((w / Dm) * d c : ℕ) : ℝ) / w)
+        (b := fun l => ((ml l * d c : ℕ) : ℝ) / Wl l) (hfl c) (hr2 c)
+      refine hext.congr fun w => ?_
+      by_cases h : ∃ l, Wl l = w
+      · obtain ⟨l, hl, e1, e2⟩ := hcase w h
+        simp only [h, dite_true]
+        have hc : h.choose = l := hW.injective (h.choose_spec.trans hl.symm)
+        rw [hc, e1, ← hl]
+      · simp only [h, dite_false]
+        rw [(hout w h).1]
+    · have hext := tendsto_extend hW (F := atTop) (a := fun w : ℕ => w / Dm) (b := ml)
+        (Nat.tendsto_div_const_atTop hDm0.ne') hml
+      refine hext.congr fun w => ?_
+      by_cases h : ∃ l, Wl l = w
+      · obtain ⟨l, hl, e1, e2⟩ := hcase w h
+        simp only [h, dite_true]
+        have hc : h.choose = l := hW.injective (h.choose_spec.trans hl.symm)
+        rw [hc, e1]
+      · simp only [h, dite_false]
+        rw [(hout w h).1]
+  have hcore := ray_core P d hD hdD hd hφ hset K c f L hf ε hε
+  have hcomp := hcore.comp hW.tendsto_atTop
+  refine hcomp.congr fun l => ?_
+  show ClsDev P K c f _ ε (n1 (Wl l)) = ClsDev P K c f _ ε (nn l)
+  rw [(hin l).2]
+
+end Seq
+
+end Reduce
+
+/-! ### The block count: the smallest m' with d_c m' ≥ n_c for every class -/
+
+section BlockCount
+
+/-- If n_c / m → d_c and m' is a block count with n_c ≤ m' d_c for all c and m' d_c ≤ n_c + d_c for some c,
+    then m' / m → 1. -/
+lemma ratio_mp {C : ℕ} (d : Fin C → ℕ) (hd : ∀ c, 0 < d c) (n : ℕ → Fin C → ℕ) (m mp : ℕ → ℕ)
+    (hm : Tendsto m atTop atTop) (hr : ∀ c, Tendsto (fun N => (n N c : ℝ) / m N) atTop (𝓝 (d c)))
+    (hlow : ∀ N c, (n N c : ℝ) ≤ mp N * d c) (hup : ∀ N, ∃ c, (mp N : ℝ) * d c ≤ n N c + d c) :
+    Tendsto (fun N => (mp N : ℝ) / m N) atTop (𝓝 1) := by
+  set ε : ℕ → ℝ := fun N => ∑ c, |(n N c : ℝ) / m N - d c| with hε
+  have hε0 : Tendsto ε atTop (𝓝 0) := by
+    have := tendsto_finsetSum (Finset.univ : Finset (Fin C)) fun c _ => ((hr c).sub_const (d c : ℝ)).abs
+    simpa using this
+  have hm1 : Tendsto (fun N => 1 / (m N : ℝ)) atTop (𝓝 0) :=
+    tendsto_const_nhds.div_atTop (tendsto_natCast_atTop_atTop.comp hm)
+  have hlo : Tendsto (fun N => 1 - ε N) atTop (𝓝 1) := by simpa using (tendsto_const_nhds (x := (1 : ℝ))).sub hε0
+  have hhi : Tendsto (fun N => 1 + ε N + 1 / (m N : ℝ)) atTop (𝓝 1) := by
+    simpa using ((tendsto_const_nhds (x := (1 : ℝ))).add hε0).add hm1
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' hlo hhi ?_ ?_
+  · filter_upwards [hm.eventually_gt_atTop 0] with N hN
+    obtain ⟨c0, -⟩ := hup N
+    have hmN : (0 : ℝ) < m N := by exact_mod_cast hN
+    have hdc : (1 : ℝ) ≤ d c0 := by exact_mod_cast hd c0
+    have h1 : |(n N c0 : ℝ) / m N - d c0| ≤ ε N :=
+      Finset.single_le_sum (f := fun c => |(n N c : ℝ) / m N - d c|) (fun c _ => abs_nonneg _) (Finset.mem_univ c0)
+    have h2 := (abs_le.1 h1).1
+    have h3 : (m N : ℝ) * (d c0 - ε N) ≤ n N c0 := by
+      have := (le_div_iff₀ hmN).1 (by linarith : (d c0 : ℝ) - ε N ≤ n N c0 / m N)
+      linarith
+    have hε1 : 0 ≤ ε N := Finset.sum_nonneg fun c _ => abs_nonneg _
+    have h4 := hlow N c0
+    have hdpos : (0 : ℝ) < d c0 := by linarith
+    have h5 : (d c0 : ℝ) * ((1 - ε N) * m N) ≤ d c0 * mp N := by
+      nlinarith [mul_nonneg (sub_nonneg.2 hdc) (mul_nonneg hmN.le hε1)]
+    rw [le_div_iff₀ hmN]
+    exact le_of_mul_le_mul_left h5 hdpos
+  · filter_upwards [hm.eventually_gt_atTop 0] with N hN
+    obtain ⟨c0, hc0⟩ := hup N
+    have hmN : (0 : ℝ) < m N := by exact_mod_cast hN
+    have hdc : (1 : ℝ) ≤ d c0 := by exact_mod_cast hd c0
+    have h1 : |(n N c0 : ℝ) / m N - d c0| ≤ ε N :=
+      Finset.single_le_sum (f := fun c => |(n N c : ℝ) / m N - d c|) (fun c _ => abs_nonneg _) (Finset.mem_univ c0)
+    have h2 := (abs_le.1 h1).2
+    have h3 : (n N c0 : ℝ) ≤ m N * (d c0 + ε N) := by
+      have := (div_le_iff₀ hmN).1 (by linarith : (n N c0 : ℝ) / m N ≤ d c0 + ε N)
+      linarith
+    have hε1 : 0 ≤ ε N := Finset.sum_nonneg fun c _ => abs_nonneg _
+    have hdpos : (0 : ℝ) < d c0 := by linarith
+    have h5 : (d c0 : ℝ) * mp N ≤ d c0 * (m N * (1 + ε N) + 1) := by
+      nlinarith [mul_nonneg (sub_nonneg.2 hdc) (mul_nonneg hmN.le hε1)]
+    have h6 := le_of_mul_le_mul_left h5 hdpos
+    rw [div_le_iff₀ hmN, add_mul, add_mul, one_div, inv_mul_cancel₀ hmN.ne']
+    linarith
+
+variable (P : CSpec) {D : ℕ} (d : Fin P.C → ℕ) (hD : 0 < D) (hdD : ∀ c, d c ≤ D)
+
+include hD hdD in
+/-- **Transfer to inexact class sizes** (the statement of `class_ray_transfer`): a dimension-class program with
+    Lipschitz nonlinearities, at class sizes n_c(N) = d_c m(N) + o(m(N)), has class-c averages of degree-1
+    pseudo-Lipschitz tests converging in probability to the limit of the block program of exact sizes d_c m. -/
+theorem class_ray_transfer' (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
+    (n : ℕ → Fin P.C → ℕ) (m : ℕ → ℕ) (hm : Tendsto m atTop atTop)
+    (hn : ∀ c, Tendsto (fun N => ((n N c : ℝ) - d c * m N) / m N) atTop (𝓝 0))
+    (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (L : ℝ) (hf : PseudoLipschitz f L 1) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun N => cLaw P (n N)
+      {W | ε ≤ |cAvg P (n N) W K c f - blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f)|})
+      atTop (𝓝 0) := by
+  classical
+  set Dm : ℕ := Finset.univ.sup d with hDmdef
+  have hDm : ∀ c, d c ≤ Dm := fun c => Finset.le_sup (Finset.mem_univ c)
+  have hDm0 : 0 < Dm := lt_of_lt_of_le (hd c) (hDm c)
+  set q : ℕ → Fin P.C → ℕ := fun N c => (n N c + d c - 1) / d c with hq
+  set mp : ℕ → ℕ := fun N => Finset.univ.sup (q N) with hmp
+  have hq1 : ∀ N c, n N c ≤ q N c * d c := fun N c => by
+    have h1 := Nat.div_add_mod (n N c + d c - 1) (d c)
+    have h2 := Nat.mod_lt (n N c + d c - 1) (hd c)
+    show n N c ≤ (n N c + d c - 1) / d c * d c
+    have : d c * ((n N c + d c - 1) / d c) = (n N c + d c - 1) / d c * d c := mul_comm _ _
+    omega
+  have hq2 : ∀ N c, q N c * d c ≤ n N c + d c := fun N c => by
+    have := Nat.div_mul_le_self (n N c + d c - 1) (d c)
+    show (n N c + d c - 1) / d c * d c ≤ n N c + d c
+    omega
+  have h12 : ∀ N c, n N c ≤ mp N * d c := fun N c =>
+    (hq1 N c).trans (Nat.mul_le_mul_right _ (Finset.le_sup (f := q N) (Finset.mem_univ c)))
+  have hup : ∀ N, ∃ c, (mp N : ℝ) * d c ≤ n N c + d c := fun N => by
+    obtain ⟨c', -, hc'⟩ := Finset.exists_mem_eq_sup (Finset.univ : Finset (Fin P.C)) ⟨c, Finset.mem_univ c⟩ (q N)
+    refine ⟨c', ?_⟩
+    have : mp N * d c' ≤ n N c' + d c' := by
+      show Finset.univ.sup (q N) * d c' ≤ _
+      rw [hc']
+      exact hq2 N c'
+    exact_mod_cast this
+  have hmne : ∀ᶠ N in atTop, m N ≠ 0 := (hm.eventually_gt_atTop 0).mono fun N h => h.ne'
+  have hr : ∀ c, Tendsto (fun N => (n N c : ℝ) / m N) atTop (𝓝 (d c)) := fun c => by
+    have := (hn c).add_const (d c : ℝ)
+    rw [zero_add] at this
+    refine this.congr' ?_
+    filter_upwards [hmne] with N hN
+    have : (m N : ℝ) ≠ 0 := by exact_mod_cast hN
+    field_simp
+    ring
+  have hratio := ratio_mp d hd n m mp hm hr (fun N c => by exact_mod_cast h12 N c) hup
+  have hmp : Tendsto mp atTop atTop := by
+    refine tendsto_atTop.2 fun B => ?_
+    filter_upwards [hratio.eventually (lt_mem_nhds (by norm_num : (1 / 2 : ℝ) < 1)),
+      hm.eventually_ge_atTop (2 * B), hm.eventually_gt_atTop 0] with N h1 h2 h3
+    have hmN : (0 : ℝ) < m N := by exact_mod_cast h3
+    have h4 : (1 / 2 : ℝ) * m N ≤ mp N := by
+      have := (lt_div_iff₀ hmN).1 h1
+      linarith
+    have h5 : (2 * B : ℝ) ≤ m N := by exact_mod_cast h2
+    have : (B : ℝ) ≤ mp N := by linarith
+    exact_mod_cast this
+  have hmpne : ∀ᶠ N in atTop, mp N ≠ 0 := (hmp.eventually_gt_atTop 0).mono fun N h => h.ne'
+  have hr1 : ∀ c, Tendsto (fun N => (n N c : ℝ) / ((Dm * mp N : ℕ) : ℝ)) atTop (𝓝 ((d c : ℝ) / Dm)) := fun c => by
+    have := (hr c).div (tendsto_const_nhds.mul hratio : Tendsto (fun N => (Dm : ℝ) * ((mp N : ℝ) / m N)) atTop _)
+      (by simpa using (by exact_mod_cast hDm0.ne' : (Dm : ℝ) ≠ 0))
+    rw [mul_one] at this
+    refine this.congr' ?_
+    filter_upwards [hmne, hmpne] with N h1 h2
+    have h1' : (m N : ℝ) ≠ 0 := by exact_mod_cast h1
+    have h2' : (mp N : ℝ) ≠ 0 := by exact_mod_cast h2
+    have h3 : (Dm : ℝ) ≠ 0 := by exact_mod_cast hDm0.ne'
+    simp only [Pi.div_apply]
+    push_cast
+    field_simp
+  have hr2 : ∀ c, Tendsto (fun N => ((mp N * d c : ℕ) : ℝ) / ((Dm * mp N : ℕ) : ℝ)) atTop
+      (𝓝 ((d c : ℝ) / Dm)) := fun c => by
+    refine tendsto_const_nhds.congr' ?_
+    filter_upwards [hmpne] with N h2
+    have h2' : (mp N : ℝ) ≠ 0 := by exact_mod_cast h2
+    have h3 : (Dm : ℝ) ≠ 0 := by exact_mod_cast hDm0.ne'
+    push_cast
+    field_simp
+  refine tendsto_of_subseq_tendsto fun ns hns => ?_
+  obtain ⟨g, hg, hga⟩ := exists_strictMono_comp (a := fun j => Dm * mp (ns j))
+    (tendsto_atTop_mono (fun j => Nat.le_mul_of_pos_left _ hDm0) (hmp.comp hns))
+  refine ⟨g, ?_⟩
+  exact ray_core_seq P d hD hdD hd hφ hDm (Wl := fun l => Dm * mp (ns (g l))) (ml := fun l => mp (ns (g l)))
+    hga (nn := fun l => n (ns (g l))) (fun l c => h12 _ c)
+    (fun l c => (Nat.mul_le_mul_left _ (hDm c)).trans_eq (mul_comm _ _))
+    (fun c => (hr1 c).comp ((hns.comp hg.tendsto_atTop))) (fun c => (hr2 c).comp (hns.comp hg.tendsto_atTop))
+    (hmp.comp (hns.comp hg.tendsto_atTop)) K c f L hf ε hε
+
+end BlockCount
+
 end TensorEngine.Blocks
