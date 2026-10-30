@@ -206,8 +206,8 @@ EXACT_CANCELLATION = Stated(
     "floats it is a rounding residue ~u times its terms, not 0, and a scale-invariant update (sign, Lion, Muon; Adam "
     "with eps below the residue) makes it a full-size step. The parameter then moves although onset reports it never "
     "does; the loss ignores that only where the invariance is exact for every value (not up to a norm's eps). Stated "
-    "only under an update not linear in the gradient (output homogeneity degree != 1): a gradient-linear one (SGD) "
-    "moves it by ~u lr.")
+    "only under an update not linear in the gradient (`Transform.linear`): a gradient-linear one (SGD) moves it "
+    "by ~u lr.")
 
 EXACT_COPIES = Stated(
     "bitwise copies",
@@ -218,6 +218,23 @@ EXACT_COPIES = Stated(
     "is not permutation-equivariance, and is kernel-dependent: measured on MKL AVX512 CPU kernels, identical rows "
     "and columns stayed identical at every probed shape while a weight gradient over identical neurons broke at "
     "tile remainders; under MKL AVX2 / SSE4_2 some forward products broke too.")
+
+# Seeded escape (`seeded`): the rounding seed and the saddle it grows from.
+ROUNDING_POSITION = Stated(
+    "uniform rounding position",
+    "Each rounded result sits uniformly within its rounding interval, its significand is log-uniform (Benford), and "
+    "the errors of different operations are independent (for two summation orders an upper estimate).")
+
+PRODUCT_PAIR = Stated(
+    "product-pair saddle",
+    "The pair's output is bilinear in its two factors (`seeded.product_pair` checks this from the graph); the state "
+    "is a saddle whose unstable mode moves the output only through both factors together (copies' zero-sum "
+    "difference, or a zero factor), so its GD Jacobian is the two-factor one (`onset`) with one scalar diagonal: "
+    "both factors share beta1 and the decoupled decay lr wd (heavy ball, `seeded.momentum_log_growth`); the base "
+    "point escapes (x0 > (1 - beta0) lr0 wd0, a base-constant condition the theory leaves open); the top singular "
+    "pair of its cross block is aligned (LLN) and spread evenly over both factors' entries; the cross-gradient "
+    "derivatives are task statistics, fixed in batch and duration.")
+
 
 BUILT_DERIVATIVE_ORDER = Stated(
     "built gradients are first order",

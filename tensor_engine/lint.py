@@ -50,7 +50,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
     found = [*_unused(model), *_dead(graph, sizes, seq, derivation), *_conflicts(derivation),
-             *_vanishing(graph, derivation), *_lazy(graph, derivation), *_seeded(derivation, optimizer),
+             *_vanishing(graph, derivation), *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules),
              *_undetermined(rules)]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
@@ -150,15 +150,16 @@ def _lazy(graph, derivation) -> list[Finding]:
             for change, tensors in by_change.items()]
 
 
-def _seeded(derivation, optimizer) -> list[Finding]:
-    from .seeded import coupling, escape_scaling, reduction_seed, symmetric_pairs
+def _seeded(derivation, optimizer, rules) -> list[Finding]:
+    from .seeded import escape_scaling, symmetric_pairs
     found = []
-    for left, right, axis in symmetric_pairs(derivation.graph):
-        seed = reduction_seed(derivation, left, right)
+    for left, right, axis in symmetric_pairs(derivation):
         try:
-            scaling = escape_scaling(coupling(derivation, optimizer, left, right), seed)
-            when = (f"escapes after ln(c / s) / ln(1 + x) steps, coupling x ~ {scaling.coupling}, seed s ~ u "
-                    f"{scaling.seed} (u the unit roundoff)")
+            scaling = escape_scaling(derivation, optimizer, left, right, rules)
+            when = (f"escapes after ln(c / s) / lambda steps, lambda ~ {scaling.growth} (heavy ball: coupling x ~ "
+                    f"{scaling.coupling}, 1 - beta1 ~ {scaling.momentum}, decay lr wd ~ {scaling.decay}), seed s ~ u "
+                    f"{scaling.seed} (u the unit roundoff); assumes "
+                    f"{', '.join(item.name for item in scaling.stated)}")
         except ValueError as error:
             when = f"escape time undetermined ({error})"
         found.append(Finding("seeded", (left, right), f"a symmetric product-pair saddle along the copies {axis!r}: "
