@@ -2,7 +2,7 @@
    have n_c coordinates for ANY sizes (n_c(N) / N → ρ_c, inexact or irrational), and its block program for exact
    sizes n_c = d_c m (`toBlock`). Matrix w is a dense n_(rowC w) × n_(colC w) matrix with iid N(0, 1) entries,
    executed as `Ops.linear (1/√n_(colC w))` (or `Ops.linearT`, the same fused factor); instruction k reads coordinate i
-   of the earlier vectors of its input class (vectors of other classes read as 0). Statements: index in `RectZdot.lean`. -/
+   of the earlier vectors of its input class (vectors of other classes read as 0). Statements: `RectRay`, `ClassRay`, `RayTransfer`, `RayReal`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.Square
 

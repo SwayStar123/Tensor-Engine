@@ -19,8 +19,8 @@ from .core import F, PROBABILITY, Claim  # noqa: F401
 
 AREA = "TrainedRules"
 LEAN_IMPORTS: tuple[str, ...] = (
-                                 "Mathlib.Probability.Moments.Basic", "TensorEngine.Proofs.Programs.General.X.MMom",
-                                 "TensorEngine.Proofs.Blocks.RectZdot.Gain", "TensorEngine.Proofs.RuleCheck.Concrete",
+                                 "Mathlib.Probability.Moments.Basic", "TensorEngine.Proofs.Blocks.PL",
+                                 "TensorEngine.Proofs.Blocks.RectZdot.Defs", "TensorEngine.Proofs.RuleCheck.Concrete",
                                  "TensorEngine.Proofs.TrainedRules.SplitBasic",
                                  "TensorEngine.Proofs.TrainedRules.WitnessHist4",
                                  "TensorEngine.Proofs.TrainedRules.WitnessHist5", "TensorEngine.Rules.Gains")

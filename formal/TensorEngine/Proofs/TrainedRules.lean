@@ -3,15 +3,13 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.TrainedRules
-import TensorEngine.Proofs.Blocks.RectZdot.Coef
-import TensorEngine.Proofs.Blocks.RectZdot.Gain
 import TensorEngine.Proofs.TrainedRules.InProbMlp
-import TensorEngine.Proofs.TrainedRules.SplitWitness
-import TensorEngine.Proofs.TrainedRules.WitnessHist3ModelClaims
-import TensorEngine.Proofs.TrainedRules.WitnessHist6
 import TensorEngine.Proofs.TrainedRules.SplitNodeB
 import TensorEngine.Proofs.TrainedRules.SplitTight
+import TensorEngine.Proofs.TrainedRules.SplitWitness
+import TensorEngine.Proofs.TrainedRules.WitnessHist3ModelClaims
 import TensorEngine.Proofs.TrainedRules.WitnessHist4ModelClaims
+import TensorEngine.Proofs.TrainedRules.WitnessHist6
 
 open MeasureTheory ProbabilityTheory
 

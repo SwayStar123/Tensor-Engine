@@ -19,10 +19,12 @@ from .core import Claim, claim_exports
 
 AREA = "Blocks"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Multivariate",
-                                 "TensorEngine.Proofs.Blocks.ClassExp", "TensorEngine.Proofs.Blocks.GqaG",
+                                 "TensorEngine.Proofs.Blocks.GqaG",
                                  "TensorEngine.Proofs.Blocks.MoeShared", "TensorEngine.Proofs.Blocks.MoeTrainGrad",
                                  "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandOut",
-                                 "TensorEngine.Proofs.Blocks.RectZdot", "TensorEngine.Proofs.Blocks.TrainGrad", "TensorEngine.Proofs.Blocks.TrainWit2")
+                                 "TensorEngine.Proofs.Blocks.RectZdot.ClassRay",
+                                 "TensorEngine.Proofs.Blocks.RectZdot.OppPair", "TensorEngine.Proofs.Blocks.RectZdot.Witness",
+                                 "TensorEngine.Proofs.Blocks.TrainGrad", "TensorEngine.Proofs.Blocks.TrainWit2")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _SETTING = (

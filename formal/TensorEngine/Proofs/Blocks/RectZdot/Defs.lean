@@ -7,8 +7,19 @@
    of k's class form their own Gram-Schmidt recursion (`bGram`, `bChol`, `bDir`, `bRes`); the opposite side is
    summed over the output channels (`cGram`: the class-normalised Gram, average over the outD k channels), its
    Gram-Schmidt recursion (`cChol`, `cDir`) and its Gaussians (`bGauss` the Gaussian part of channel b of t's output,
-   `cXi` standardised by `cChol`). `bZdot` is the embedded row map's Ż term (`newG`) summed over the input channels;
-   `cZdotC` the class-level coefficient. Statements: see the index in `RectZdot.lean`. -/
+   `cXi` standardised by `cChol`); `cZdotC` the class-level coefficient. The factor of w is κ = 1/√(m dI) in both
+   orientations. In the embedded limit the Ż term of channel a of k is `bZdot`: the embedded row map's Ż terms summed
+   over the input channels b, i.e. the Ż of the Gram-Schmidt residual of k's input, not the whole coherent part (which also carries the earlier same-class uses' Ż terms through the
+   Cholesky factor).
+   * `Channel`, `Coef`: `rect_res_channel`, `rect_zdot_coef` (the Ż term is Σ_t bZdotC_t D_t over the earlier opposite
+     uses with class-filtered Gaussian projection coefficients), `rect_zdot_bessel`, `rect_zdot_gia`, `rect_zdot_gia_all`;
+   * `Gain`: `rect_zdot_gain`, the coherent gain κ² n_in (n_in / n_out) at fixed block sizes;
+   * `Class`, `ClassGauss`: the class-normalised Gram-Schmidt recursion (`rect_zdot_class`, `rect_class_gs`);
+   * `Gauss`, `FirstUse`: the Gaussian-row calculus and the rows of a first use of its class, used by the witnesses;
+   * `Witness`, `Profile`, `OppPair`: explicit programs attaining the bounds (`rect_zdot_witness`, `rect_zdot_profile`,
+     `rect_zdot_two_uses`);
+   * `RectRay`, `ClassRay`, `RayTransfer`: arbitrary class sizes (`rect_ray_witness`, `class_ray_witness`,
+     `class_ray_witness_block`, `class_ray_transfer`), and `RayReal` (`class_ray_transfer_real`, real ratios). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.Embed
 
