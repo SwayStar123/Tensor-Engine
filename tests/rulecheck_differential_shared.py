@@ -1050,6 +1050,15 @@ def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_in
     return captured[-1]
 
 
+def final_values(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
+                 init_independent_of: tuple = ()) -> dict[str, list]:
+    """Per tensor name, its forward scale and shared, local and merged changes in the evaluation `derive_for` ends
+    with: the values `sweep_builtin` has the Lean model check for the same arguments."""
+    args = _final_evaluation(graph, optimizer, assumptions, init_independent_of)
+    order = [t for t in graph.tensors.values() if t.producer is None] + [op.output for op in graph.ops]
+    return {t.name: values for t, values in zip(order, _sweep_answer(args, values_only=True), strict=True)}
+
+
 def _expect(fn, *args) -> tuple | str:
     """The expected answer of a helper call (a list of monomials), or ERROR if rules.py raises."""
     try:

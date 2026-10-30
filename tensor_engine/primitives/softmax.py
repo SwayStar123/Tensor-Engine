@@ -8,6 +8,7 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Stated
+from ..claims import KEY_POSITION_NULL
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -30,6 +31,12 @@ SCORE_ROWS = Stated(
     "independent across positions (correlated ones need the law of their shared realised correlations). Executed "
     "per-entry RMS within 20% on a dense input, a 4-token lookup and a second attention layer at width 8 and T = 4; it "
     "degrades with T (W_q 0.77, W_v 0.79 at T = 16)")
+
+
+UNMASKED_SHIFT_INVARIANCE = Stated(
+    "unmasked softmax shift invariance",
+    "softmax(s + c) = softmax(s) for c constant along the keys is read for mask='none' (every query sees every visible "
+    "key), which `claims.KEY_POSITION_NULL` proves for the causal softmax only (Ops.causalSoftmax)")
 
 
 class Softmax(Primitive):
@@ -87,8 +94,13 @@ class Softmax(Primitive):
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
 
+    def stated(self, op, assumptions=None):
+        return self.assumes + ((UNMASKED_SHIFT_INVARIANCE,) if _mask(op) == "none" else ())
+
     def invariance(self, op, out, copies):
-        return [passes(out) | {KEYS}]       # softmax(s + c) = softmax(s) for any c constant along the keys
+        # softmax(s + c) = softmax(s) for any c constant along the keys: proved for the causal softmax only
+        shifts = _mask(op) == "none" or "causal_softmax_shift_invariant" in KEY_POSITION_NULL.facts
+        return [passes(out) | ({KEYS} if shifts else set())]
 
     def forward_zero(self, op, z, pz):
         return False                        # weights summing to 1

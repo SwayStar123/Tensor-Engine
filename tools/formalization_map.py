@@ -162,6 +162,7 @@ ASSUMPTION_DISPOSITIONS = {
     "key-contrast witness": "conditional modelling assumption — per-position factors need not vary the shared mean's projection",
     "diffuse input law": "conditional modelling assumption — the population input covariance off its structural frames need not be spread",
     "row-space share": "conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law",
+    "unmasked softmax shift invariance": "elementary identity, not proved: `key_position_null` proves the row-constant shift invariance for the causal softmax (`Ops.causalSoftmax`) only",
     "momentum frame ledger": "conditional modelling assumption — the input drift per step against the gradient is a constant-level condition",
     "depth residual-support share": "conditional modelling assumption — the residual-tangent projection and its depth-uniform positive share are not derived",
     "depth cone geometry": "conditional modelling assumption — conditioning, comparable size, transport and momentum preservation are not derived",

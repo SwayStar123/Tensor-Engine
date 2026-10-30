@@ -3,6 +3,7 @@ update-RMS matching (`UnitRMS`), the Sinkhorn-balanced update (`Balanced`), and 
 `update_norms.clip_factor`): their rules, their execution against the closed forms, and the engine's view of them.
 
 """
+import dataclasses
 import math
 from fractions import Fraction
 
@@ -10,11 +11,14 @@ import pytest
 import torch
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import USES_RANK, Assumptions
+from tensor_engine.assumptions import USES_RANK, Assumptions, Structure
 from tensor_engine.calculus import ADAM, MUON, Chain, Elementwise, Orthogonal, executed_transforms, transform_named
+from tensor_engine.claims import update_norms as update_norm_claims
+from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import param_geometry
+from tests.patching import patch_claim
 from tensor_engine.update_norms import (BALANCED_FLAT_SPECTRUM, CLIP_AS_MULTIPLIER, Balanced, UnitRMS, clip_factor,
                                         score_clip_factors)
 
@@ -241,6 +245,21 @@ def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
     assert lrs(mlp(n), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=n)))
     assert lrs(mlp(positions=n * 2, uses=n), BALANCED) == lrs(mlp(n), BALANCED)
     assert lrs(mlp(), BALANCED) == lrs(mlp(), Chain(Balanced(rank="one")))
+
+
+def test_balanced_rules_read_their_proved_facts(monkeypatch):
+    """The rank cap is `step_rank_at_most_gradient_rank` and the rank-one aligned structure with its exact flat
+    spectrum is `rank_one_step_is_sign_outer_product`: without a fact the rule does not assume what it proves."""
+    graph, one = mlp(), Balanced(rank="one")
+    assert (Balanced(rank=n).cap, one.cap, one.structure, one.assumes) == (n, ONE, Structure.ALIGNED, ())
+    capped = lrs(graph, BALANCED)
+    patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
+                dataclasses.replace(BALANCED_RANK_ONE_SIGN, facts=frozenset()))
+    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (BALANCED_FLAT_SPECTRUM,))
+    patch_claim(monkeypatch, update_norm_claims, "BALANCED_DIAGONAL",
+                dataclasses.replace(BALANCED_DIAGONAL, facts=frozenset()))
+    assert Balanced(rank=n).cap is None and one.cap is None and Balanced().cap is None
+    assert lrs(graph, BALANCED) != capped
 
 
 def test_balanced_settings_validation_and_sides():

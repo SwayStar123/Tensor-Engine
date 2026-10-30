@@ -136,6 +136,7 @@ BALANCED_DIAGONAL = Claim(
                "(`update_norms.BALANCED_FLAT_SPECTRUM`), exact for R = 1 (`balanced_rank_one_sign`). About the "
                "mathematical normalisations (Mathlib `Matrix.rank`)."),
     terms=(),
+    facts=frozenset({"step_rank_at_most_gradient_rank"}),
     lean_identity="∀ (m n : ℕ)," + _NORMALISATIONS + """
   ∀ (G : Matrix (Fin m) (Fin n) ℝ) (keep : Fin m → ℝ) (k : ℕ),
     ∃ (d : Fin m → ℝ) (e : Fin n → ℝ),
@@ -160,6 +161,7 @@ BALANCED_RANK_ONE_SIGN = Claim(
                "the aligned gain). Only K = 1 (one row normalisation) differs: sign(a) (b / RMS(b))^T, the input's "
                "magnitudes kept. About the mathematical normalisations (Mathlib `Matrix.vecMulVec`)."),
     terms=(),
+    facts=frozenset({"rank_one_step_is_sign_outer_product"}),
     lean_identity="∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ)," + _NORMALISATIONS + f"""
   rowN (Matrix.vecMulVec a b)
       = Matrix.vecMulVec (fun i => {_SIGN.format(x='a i')}) (fun j => b j / Real.sqrt (∑ j', b j' ^ 2)) ∧

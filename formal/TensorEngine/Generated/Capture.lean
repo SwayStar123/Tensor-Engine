@@ -37,7 +37,8 @@ def linear_mean_decomposition_identity : Prop :=
         k * ∑ j, y j i * (x j l - (N : ℝ)⁻¹ * ∑ j', x j' l)
 
 /-- Nesterov momentum leakage outside the current input frame satisfies the stated ledger bound.
-    Used by: capture.certificates (the persistence obligation's constant mu^2 / (1 - mu), `ledger`). -/
+    Used by: capture.certificates (the persistence obligation's constant mu^2 / (1 - mu), the claim's evaluator).
+    Read by (generated): capture._persistence. -/
 def momentum_ledger_identity : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (μ qmax dmax : ℝ) (T : ℕ) (G : ℕ → E) (P : E →ₗ[ℝ] E)
       (q d : ℕ → ℝ), 0 ≤ μ → μ < 1 →
@@ -51,7 +52,8 @@ def momentum_ledger_identity : Prop :=
         ≤ μ ^ 2 / (1 - μ) * qmax * dmax)
 
 /-- Causal softmax is shift-invariant and its key-projection gradient annihilates position-constant input directions.
-    Used by: primitives.softmax.Softmax.invariance (KEYS) and primitives.contract.Contract.invariance (POSITION on the keys' operand), which `onset.invariances` composes into capture's ``position_null``. -/
+    Used by: primitives.softmax.Softmax.invariance (KEYS, causal mask: `causal_softmax_shift_invariant`) and primitives.contract.Contract.invariance (POSITION on the keys' operand: `key_gradient_annihilates_position_constants`), which `onset.invariances` composes into capture's ``position_null``.
+    Read by (generated): primitives.contract.Contract.invariance, primitives.softmax.Softmax.invariance. -/
 def key_position_null_identity : Prop :=
   (∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
     Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧

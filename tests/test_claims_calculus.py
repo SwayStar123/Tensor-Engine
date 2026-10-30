@@ -5,6 +5,7 @@ and the claims hold for the code torch executes.
     hold numerically for the executed optimizer code (`torch_optim`, `torch_precond`), CPU float64.
 (b) tests marked ``# needs rule integration`` fail until `tensor_engine/calculus.py` reads its exponents from the
     claims (changing a claim's coefficient must change the transform's output)."""
+import dataclasses
 import itertools
 import math
 from fractions import Fraction
@@ -13,6 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import Mono, calculus
+from tensor_engine.assumptions import Structure
 from tensor_engine.exponents import Envelope
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
 from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STEP, FLAT_SINGULAR_VALUE, GRAFT_NORM,
@@ -261,6 +263,20 @@ def test_soap_rank_one_rotation_model():
     signs = torch.sign(torch.where(rotated.abs() > 1e-9, rotated, torch.zeros_like(rotated)))
     assert torch.equal(signs, (expected != 0).double())          # the single entry 1, zeros elsewhere
     assert torch.allclose(QL @ signs @ QR.T, torch.outer(a / a.norm(), b / b.norm()), atol=1e-9)
+
+
+def test_rotated_rank_one_reads_its_proved_fact(monkeypatch):
+    """The rank-one two-sided reading (aligned, unit entries) is `rotated_rank_one`'s own-eigenbasis fact: without it
+    the rule falls back to the sign reading of the rotated fans."""
+    g, fi, fo = Mono.of(width=-1), N, Mono.of(width=F(1, 2))
+    rank_one, full = Rotated(True, True), Rotated(True, True, rank="full")
+    assert (rank_one.structure, rank_one.entry(g, fi, fo)) == (Structure.ALIGNED, -(fi + fo) / 2)
+    fact = "own_eigenbasis_sign_step_is_unit_rank_one"
+    patch_claim(monkeypatch, calculus, "ROTATED_RANK_ONE",
+                dataclasses.replace(ROTATED_RANK_ONE, facts=ROTATED_RANK_ONE.facts - {fact}))
+    assert rank_one.structure is Structure.SIGN
+    assert rank_one.entry(g, fi, fo) == -rank_one._rotated(fi, fo)
+    assert full.structure is Structure.FLAT                           # the full-rank reading is not this claim's
 
 
 def test_grafting_keeps_the_norm_of_the_first_transform():

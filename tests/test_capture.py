@@ -1,6 +1,7 @@
 """Input capture of Muon updates (`tensor_engine.capture`): the facts its certificates rest on, checked on the executed
 quintic and optimizer, and the certificates the graph rules produce (docs/research/adam_clock_rule.md, sixth and
 seventh follow-ups)."""
+import dataclasses
 import math
 
 import mpmath
@@ -14,11 +15,13 @@ from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Orthogonal
 from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
                                    DEPTH_RESIDUAL_SHARE, DICTIONARY_GAP, DIFFUSE_LAW,
                                    KEY_CONTRAST, MOMENTUM_LEDGER, ROW_SPACE_SHARE, Law, Outcome, input_laws)
-from tensor_engine.claims.capture import LINEAR_MEAN_DECOMPOSITION
+from tensor_engine.claims import capture as capture_claims
+from tensor_engine.claims.capture import KEY_POSITION_NULL, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION
 from tensor_engine.exponents import Mono
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.primitives.route import route
 from tensor_engine.walk import momentum_filter
+from tests.patching import patch_claim
 
 A = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
 
@@ -83,10 +86,10 @@ def test_rule_a_frame_capture():
 
 def test_momentum_ledger():
     """The executed momentum filter satisfies its frame-leakage ledger."""
-    from tensor_engine.claims.capture import LEDGER_BOUND, ledger
+    from tensor_engine.claims.capture import LEDGER_BOUND
     transform = Orthogonal()
     mu = momentum_filter(transform)[2]
-    assert ledger(mu) == pytest.approx(18.05) and "μ ^ 2 / (1 - μ)" in LEDGER_BOUND.lean_identity
+    assert LEDGER_BOUND.evaluate(mu=mu) == pytest.approx(18.05) and "μ ^ 2 / (1 - μ)" in LEDGER_BOUND.lean_identity
     rng = np.random.default_rng(1)
     worst = 0.0
     for _ in range(30):
@@ -286,7 +289,7 @@ def test_data_dependent_weighting_does_not_preserve_a_diffuse_law():
     assert JOINT_CAPTURE_INDEPENDENCE in conditional.stated
 
 
-def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = False) -> Graph:
+def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = False, mask: str = "causal") -> Graph:
     """Build one pre-norm attention and MLP block."""
     g = Graph()
     d_in, d, heads, head_dim, d_ff = (g.dim("d_in", width=1), g.dim("d", width=1), g.dim("heads", width=1),
@@ -298,7 +301,7 @@ def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = Fal
     q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
     if rope:
         q, k = g.rope(q, "rope_q", over=head_dim), g.rope(k, "rope_k", over=head_dim)
-    o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None), "probs"), v, "attn")
+    o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None), "probs", mask=mask), v, "attn")
     h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
     m = g.norm(h, "ln_mlp")
     up = g.linear(m, d_ff, "W_up")
@@ -440,6 +443,38 @@ def test_key_null_derived_and_executed(rope):
              / model.params[GraphModel.key(name, 0)].grad.norm() for name in ("W_q", "W_k", "W_v")}
     assert share["W_q"] > 1e-3 and share["W_v"] > 1e-3
     assert (share["W_k"] < 1e-10) is not rope
+
+
+def _without_facts(claim, *facts):
+    return dataclasses.replace(claim, facts=claim.facts - set(facts))
+
+
+def test_key_position_null_reads_each_proved_fact(monkeypatch):
+    """Each fact of `key_position_null` is a link of W_k's position null: dropping the softmax's or the contraction's
+    removes it for the causal softmax; the unmasked softmax (which the claim does not cover) states its shift
+    invariance instead of reading the claim."""
+    from tensor_engine.primitives.softmax import UNMASKED_SHIFT_INVARIANCE
+    causal = _block("gelu", False, rope=False, mean=True)
+    unmasked = _block("gelu", False, rope=False, mean=True, mask="none")
+    assert derive_for(causal, RANK_ONE).capture["W_k"].position_null
+    assert UNMASKED_SHIFT_INVARIANCE not in derive_for(causal, RANK_ONE).stated
+    assert UNMASKED_SHIFT_INVARIANCE in derive_for(unmasked, RANK_ONE).stated
+    for fact in KEY_POSITION_NULL.facts:
+        monkeypatch.undo()
+        patch_claim(monkeypatch, capture_claims, "KEY_POSITION_NULL", _without_facts(KEY_POSITION_NULL, fact))
+        assert not derive_for(causal, RANK_ONE).capture["W_k"].position_null, fact
+        stated_only = fact == "causal_softmax_shift_invariant"     # the unmasked softmax does not read it
+        assert derive_for(unmasked, RANK_ONE).capture["W_k"].position_null is stated_only, fact
+
+
+def test_momentum_ledger_constant_comes_from_the_claim(monkeypatch):
+    """The persistence obligation's ledger constant is the claim's evaluator."""
+    certificate = lambda: derive_for(_block("gelu", False, rope=False), RANK_ONE).capture["W_q"].persistence
+    mu = momentum_filter(RANK_ONE.transform)[2]
+    assert f"momentum ledger {LEDGER_BOUND.evaluate(mu=mu):.4g} q d / F" in certificate().reason
+    patch_claim(monkeypatch, capture_claims, "LEDGER_BOUND",
+                dataclasses.replace(LEDGER_BOUND, evaluator=lambda constants, *, mu: 2.5))
+    assert "momentum ledger 2.5 q d / F" in certificate().reason
 
 
 def test_persistence_and_depth_obligations():
