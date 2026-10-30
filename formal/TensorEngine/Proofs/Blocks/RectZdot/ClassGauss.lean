@@ -5,6 +5,7 @@
    module (`rect_class_gs_xi`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.ClassGS
 import TensorEngine.Proofs.Blocks.RectZdot.Factor
+import TensorEngine.Proofs.Blocks.RectZdot.Profile
 
 set_option linter.deprecated false
 
@@ -94,12 +95,6 @@ lemma plx_cXi (K k : ℕ) (b : Fin D) (t : ℕ) : Plx fun ξ : Fin (K * (D * D))
 
 /-! ### Second moments of linear forms -/
 
-lemma integral_rd_mul_rd {N e e' : ℕ} (he : e < N) (he' : e' < N) :
-    ∫ ξ, rd ξ e * rd ξ e' ∂(stdPi N) = if e = e' then 1 else 0 := by
-  simp only [rd, dif_pos he, dif_pos he']
-  rw [integral_coord_mul N ⟨e, he⟩ ⟨e', he'⟩]
-  simp only [Fin.mk.injEq]
-
 /-- E[(Σ_i x_i ξ_(ι i))(Σ_i y_i ξ_(ι i))] = Σ_i x_i y_i for distinct coordinates. -/
 lemma integral_lin_rd {N : ℕ} {α : Type*} [Fintype α] (ι : α → ℕ) (hι : Function.Injective ι) (hN : ∀ i, ι i < N)
     (x y : α → ℝ) :
@@ -114,9 +109,9 @@ lemma integral_lin_rd {N : ℕ} {α : Type*} [Fintype α] (ι : α → ℕ) (hι
   rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hint i j).const_mul _]
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [integral_finsetSum _ fun j _ => (hint i j).const_mul _]
-  simp only [integral_const_mul, integral_rd_mul_rd (hN _) (hN _)]
+  simp only [integral_const_mul, integral_rd_mul_rd]
   rw [Finset.sum_eq_single i]
-  · simp
+  · simp [hN i]
   · intro j _ hji
     have : ¬ ι i = ι j := fun h => hji (hι h).symm
     simp [this]
