@@ -43,8 +43,8 @@ __all__ = [
     "Derivation", "DerivationError", "ParamResult", "Capture", "Obligation", "Outcome", "Law",
     "Rule", "LoadedRules", "Envelope", "Mono",
     "Graph", "InitLaw", "export_rules", "load_rules", "linear_effective_positions", "optimizer_response_fraction",
-    "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate", "lipschitz", "lipschitz_growth", "lint",
-    "Finding",
+    "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate", "lipschitz",
+    "lipschitz_growth", "lint", "Finding",
 ]
 
 # public name -> (module, attribute); attribute None means the module itself

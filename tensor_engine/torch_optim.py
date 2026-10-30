@@ -4,14 +4,15 @@ Every param group carries, besides ``lr`` (and ``eps``), how its parameter is up
 ``transform`` (the `calculus.Transform` it runs, which executes itself; a group may instead name it by
 ``direction``, its `Transform.name`, with ``transform_args``: `calculus.group_transform`), ``sphere``
 (kept at its init radius), ``per`` ("matrix" or "row") and ``step`` ("normalized", the default as in
-`calculus.Manifold`: the step is rescaled to lr * radius; "raw": the transform's own step; "tangent": steepest
-descent on the sphere's or Stiefel manifold's tangent space in the transform's norm, `tangent.steepest`, to the
-certified relative gap ``tangent_gap`` (default 1e-3) within ``tangent_iterations`` (default 5000), else it raises,
-after the momentum update, so a retried step() counts that gradient twice; each matrix's state holds the gap and
-iterations reached, ``tangent_share`` (||P_T g|| / ||g|| of its filtered gradient: the step is undamped, so a share
-at roundoff takes a unit step in roundoff's direction) and ``tangent_u``, ADMM's multiplier for the next step's warm
-start (one more matrix per parameter); in a max of uses' norms the gap is the governing use's ball's and the step is
-then rescaled into every use's ball, `tangent.UnitBall.within_uses`), and ``out_ndim``: how many leading dims are output
+`calculus.Manifold`: the step is rescaled to lr * radius, which on a tied matrix discards `dual.Dual.direction`'s
+in-ball guarantee; "raw": the transform's own step; "tangent": steepest descent on the sphere's or Stiefel manifold's
+tangent space in the transform's norm, `tangent.steepest`, to the certified relative gap ``tangent_gap`` (default
+1e-3) within ``tangent_iterations`` (default 5000), else it raises. It runs after the momentum update, so a retried
+step() counts that gradient twice. Each matrix's state holds the gap and iterations reached, ``tangent_share``
+(||P_T g|| / ||g|| of its filtered gradient; the step is undamped, so a share at roundoff takes a unit step in
+roundoff's direction) and ``tangent_u``, ADMM's multiplier for the next step's warm start (one more matrix per
+parameter). In a max of uses' norms the gap is the governing use's ball's and the step is then rescaled into every
+use's ball, `tangent.UnitBall.within_uses`), and ``out_ndim``: how many leading dims are output
 dims (the rest are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model)
 matrix; ``side``: for per="row", which vectors are unit: "in" (fan-in vectors, rows) or "out" (fan-out
 vectors, columns). nGPT normalises the vectors along the model (residual stream) dimension, which is
@@ -183,12 +184,12 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             if any(g["sphere"] and g.get("group_ndim", 0) for g in self.param_groups):
                 raise NotImplementedError("lr_free with a stack of sphere matrices (`Param.group_dims`): the angle "
                                           "bookkeeping is per stored parameter, not per member")
-            raw = [g.get("name", i) for i, g in enumerate(self.param_groups)
-                   if g["sphere"] and g["step"] != ManifoldStep.NORMALIZED.value]
-            if raw:
+            unnormalized = [g.get("name", i) for i, g in enumerate(self.param_groups)
+                            if g["sphere"] and g["step"] != ManifoldStep.NORMALIZED.value]
+            if unnormalized:
                 raise ValueError(
-                    f"lr_free sets one global step angle, but sphere groups {raw} take raw or tangent steps, whose "
-                    "angle (lr |u| / radius) depends on the direction's size, which changes with the gradient's "
+                    f"lr_free sets one global step angle, but sphere groups {unnormalized} take raw or tangent steps, "
+                    "whose angle (lr |u| / radius) depends on the direction's size, which changes with the gradient's "
                     "signal-to-noise ratio; no lr is an angle there. Use Sphere(..., step='normalized').")
             self.t, self.r_max, self.r_eps, self.measure_every = 0, r_eps, r_eps, measure_every
             # the pure-noise walk of each sphere matrix's own step, derived per distinct (shape, update

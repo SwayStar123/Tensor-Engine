@@ -13,7 +13,8 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive, lipschitz as L, lipschitz_growth as G, parameterize
+from tensor_engine import ADAM, derive, derive_for, lipschitz as L, lipschitz_growth as G, parameterize
+from tensor_engine.dual import DUAL
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph, Reduction
 from tensor_engine.activations import ACTIVATIONS, numpy_functions
@@ -25,7 +26,8 @@ from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.primitives.route import executed_k, moe_block
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.norm import couples_slots
-from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _draw_inputs
 
 from .lipschitz_harness import OpCheck
@@ -1132,7 +1134,7 @@ def test_a_block_factor_zero_at_the_stated_leaves_forgets_the_stream():
     not zero."""
     stream = L.symbol(L.STREAM)
     numel = L.const(4.0, Mono.of(width=1))
-    entry = L.Measured("rms", L.ONE, numel, sources={"input:x": L.ONE})
+    entry = L.Measured("rms", L.UNIT_BOUND, numel, sources={"input:x": L.UNIT_BOUND})
     exit = L.Measured("rms", L.symbol("w") * stream + L.const(0.5, Mono.of(depth=-1)), numel,
                       sources={L.LAYER: L.symbol("w"), "input:x": L.const(0.5)})
     stack = L.Stack("s", Mono.of(depth=1), 4, entry, exit, frozenset(), {"size": "size", "input:x": "x"})
@@ -1189,7 +1191,7 @@ def test_a_regroup_counts_its_touched_slots_with_their_growth():
     y = g.reshape(x, x.dims, "regroup")              # the slot sizes compared are given below
     y.producer.attrs.update(physical_shape=("batch", a), source_batch_axis=0)
     n, m, k = Mono.of(width=1), Mono.of(width=2), Mono.of(depth=1)
-    assert _touched(y.producer, L.const(4, n), L.const(4, n)) is L.ONE                # equal slots: one each
+    assert _touched(y.producer, L.const(4, n), L.const(4, n)) is L.UNIT_BOUND                # equal slots: one each
     assert _touched(y.producer, L.const(8, m), L.const(4, n)).scale == Mono()
     assert _touched(y.producer, L.const(4, n), L.const(8, m)).scale == n
     assert isinstance(_touched(y.producer, L.const(4, n), L.const(8, k)).scale, str)
@@ -1304,3 +1306,29 @@ def test_weight_scales_match_the_measured_norms(name, graph, base):
             slope = math.log(measured[-1][s] / measured[-2][s]) / math.log(ratios[-1] / ratios[-2])
             excess = slope - float(scale.get("width"))
             assert (excess if bound else abs(excess)) < 0.2, (s, scale, slope)
+
+
+def test_weight_scales_read_a_flat_step_s_spectrum():
+    """Under DUAL on a tied transformer (width 8-32, one step on 2 sequences) each weight's per-step change in its use's
+    norm has a last log-slope within 0.2 of `weight_scales`' step part: a flat-spectrum step moves a spectral norm by
+    its Frobenius norm over sqrt(rank) (entry -1/2 plus gain fan_in - rank / 2 = 1/2 gives 0 for the square matrices),
+    not the aligned rank-one bound entry + fan_in = 1/2; the tied head's rows-norm change grows like its fan-in."""
+    graph = models.deep_transformer(tied=True)
+    d = derive_for(graph, DUAL)
+    rules = parameterize(d, DUAL)
+    base = {"vocab": 32, "d_model": 8, "heads": 2, "head_dim": 4, "d_ff": 16}
+    lr, ratios, changes = 1e-3, (1, 2, 4), []
+    for ratio in ratios:
+        torch.manual_seed(0)
+        model = GraphModel(graph, d, rules, Shape(base, {"width": float(ratio), "depth": 1.0}, {"stream": 1})).double()
+        certificate = L.certify(model, 4)
+        uses = {s: (op, layer, model.used_parameter(op, layer).detach().clone())
+                for s, (_, op, layer) in certificate.weights.items()}
+        tokens, targets = torch.randint(0, 32, (2, 4)), torch.randint(0, 32, (2, 4))
+        loss_fn(model(tokens)[0], targets).backward()
+        EngineOptimizer(param_groups(model, lr, 1e-12, optimizer=DUAL), momentum=0.0).step()
+        changes.append({s: of(op).weight_norm(op, model.used_parameter(op, layer).detach() - w, model.ctx)
+                        for s, (op, layer, w) in uses.items()})
+    for s, scale in G.weight_scales(certificate, d, init=False).items():
+        slope = math.log(changes[-1][s] / changes[-2][s]) / math.log(ratios[-1] / ratios[-2])
+        assert abs(slope - float(scale.get("width"))) < 0.2, (s, scale, slope)

@@ -22,6 +22,7 @@ CPU slopes per doubling (d 32-128, vocab 512, 3 seeds) and why:
   (column RMS at most sqrt(vocab) / d of the head's norm per unit lr). Hypothesis, not measured: the step's gradient
   has rank r ~ min(d, P), P about twice the positions, so a batch column of the rescaled head step moves like
   lr sqrt(r) / d = n^(1/2) while d < P and flat once d > P; `Dual`'s `rank="full"` reads only the flat regime.
+
 ## 2026-10-30 — Certificate growth: which constants stay Theta(1), derived
 
 `lipschitz_growth.exponents` (upper exponents; bound log-slopes at growing shapes agree within 0.2):

@@ -877,9 +877,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       buys maximality, not safety"); open as a per-transform step (normalised SGD, declared non-worst-case update
       structures) with the duality-based optimizer below;
     - per-slice orthogonal init of a fused matrix (one stored QKV is drawn as one orthogonal matrix, `init_law`);
-    - steepest descent on the manifold (done: `step="tangent"`, ADMM with a certified gap). Open: its cost, orders of
-      magnitude over a raw step, most for rectangular matrices and the ℓ∞ ball (see `tangent`); the multiplier's warm
-      start saves little;
+    - the cost of the tangent step, orders of magnitude over a raw step, most for rectangular matrices and the ℓ∞ ball
+      (see `tangent`); the multiplier's warm start saves little;
     - **Precision theory (2026-10-25; cloud task 16).** Number formats as rules. Format constants (max, min, u)
       against each tensor's scaling exponents give, per group:
       - update stagnation under low-precision weights (per width / depth / schedule tail);
@@ -911,10 +910,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         - no rule: grouped convolution and unsplit spatial unfold (two dims in one executed axis), batch-statistics
           norms, position sums (the constant is the reduced count, which the certificate's context does not carry);
           no finite bound: top-k routing and key masks;
-        - growth (`lipschitz_growth.exponents`) is per axis alone, not along joint rays; along depth only for blocks affine
-          in their stream input's magnitude with a Lipschitz constant free of it (pre-norm streams); unit scaling's op
-          constants, fixed tables and dim-read key counts have no derived growth. Theta(1) along depth at alpha = 1
-          hides exp(sum c) (findings 2026-10-30): a certificate tight in depth needs more than the bound algebra.
+        - growth (`lipschitz_growth.exponents`) is per axis alone, not along joint rays; along depth only for blocks
+          affine in their stream input's magnitude with a Lipschitz constant free of it (pre-norm streams); unit
+          scaling's op constants, fixed tables and dim-read key counts have no derived growth. Theta(1) along depth at
+          alpha = 1 hides exp(sum c) (findings 2026-10-30): a certificate tight in depth needs more than the bound
+          algebra.
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
         soundness (unit-scaling gauge; precision-range lint pending).
 

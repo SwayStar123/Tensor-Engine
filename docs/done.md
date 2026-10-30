@@ -7,16 +7,17 @@
 - **Lipschitz certificates' growth (Modula superset, task 30 goal 3, 2026-10-30).** Size factors are `Bound` constants
   carrying their monomial (`extent`, `factor`); `lipschitz_growth.exponents` derives each constant's upper exponent
   per axis (`claims.GROWTH_ALGEBRA`), weight norms by `weight_scales`, and along depth from one block's recurrence
-  (`Stack`, `claims.STACK_RECURRENCE`, `claims.RESIDUAL_PRODUCT`), with its assumptions. Attention's rules take a stated head-spread premise
-  (`spread`, `measured_spreads`), which makes gpt's constants Theta(1) in width (findings 2026-10-30).
+  (`Stack`, `claims.STACK_RECURRENCE`, `claims.RESIDUAL_PRODUCT`), with its assumptions. Attention's rules take a
+  stated head-spread premise (`spread`, `measured_spreads`), which makes gpt's constants Theta(1) in width (findings
+  2026-10-30).
 - **Steepest descent on the manifold (2026-10-30, task 30).** `Manifold` / `Stiefel` take `step="tangent"`: the step
   maximises <G, A> over tangent A in the unit ball of the transform's norm (`Transform.unit_ball`: Muon, Lion, DUAL),
   then retracts. Executed by ADMM (`tangent.steepest`; plain dual descent stalls on non-extreme optima), tangent to
   float64 rounding and of unit norm, to a certified relative duality gap (claim `tangent_duality`, proved in Lean); an
   unmet gap raises, the gap reached is in the state. Rules: the raw step's lr, undamped by choice (stated
   `TANGENT_STEP`); Adam, SGD, Shampoo, SOAP are refused (no LMO). A tied DUAL parameter's tangent step is the
-  governing use's divided by max(1, its uses' norms): within max(1, C) of optimal (`max_norm_step` (g)); disjoint
-  slices are refused.
+  governing use's divided by max(1, its uses' norms), with `max_norm_step` (g)'s guarantee; disjoint slices are
+  refused.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

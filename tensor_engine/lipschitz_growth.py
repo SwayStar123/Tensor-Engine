@@ -13,13 +13,15 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Mapping
 
+from .assumptions import Structure
 from .claims import GROWTH_ALGEBRA, RESIDUAL_PRODUCT, STACK_RECURRENCE
 from .exponents import Scale, mono_max
-from .lipschitz import FLOOR, LAYER, ONE, SPREAD, STREAM, UNIT, ZERO, Bound, Stack, postorder, product, total
+from .lipschitz import FLOOR, LAYER, SPREAD, STREAM, UNIT, UNIT_BOUND, ZERO, Bound, Stack, postorder, product, total
 
 ASSUMED = (
     "weight norms grow as `weight_scales` derives: i.i.d. centred (sub-)Gaussian init entries, a fixed number of steps "
-    "with entries O(the derived step), no cancellation between the init and the trained part",
+    "with entries O(the derived step), no cancellation between the init and the trained part; the step part is exact "
+    "for aligned and flat-spectrum steps and an upper bound for the other structures (sign, independent)",
     "along depth, every layer's weight norms are in the same Theta class",
     "dense inputs' magnitudes and the normalisers' floors are Theta(1); the head spreads are too where `typical`",
     "exponents ignore log factors (the measured spread grows like sqrt(log heads)); a product of blocks at total "
@@ -116,7 +118,7 @@ def _affine(bound: Bound) -> tuple[Bound, Bound]:
         parts = [out[id(a)] for a in node.args]
         linear = [i for i, (a, _) in enumerate(parts) if not _is_zero(a)]
         if node.kind == "symbol" and node.name == STREAM:
-            part = (ONE, ZERO)
+            part = (UNIT_BOUND, ZERO)
         elif not linear:
             part = (ZERO, node)
         elif node.kind == "sum":
@@ -254,8 +256,11 @@ def weight_scales(certificate, derivation, init: bool = True, steps: bool = True
     """Each weight symbol's growth under the derived rules (a `solve.Derivation`; a str: why none is derived; None:
     zero): the larger of its ``init`` part, the effective init entry scale times a random block's gain in the use's
     norm (`param_geometry.use_norm`), and its ``steps`` part, a step's entry scale times fan-in for operator and row
-    norms (attained by an aligned rank-one step), else 1. Assumed: `ASSUMED`'s first entry."""
+    norms (attained by an aligned rank-one step; for a flat-spectrum step, Muon's or a dual's, the spectral norm's
+    gain is fan_in - rank / 2, `rules.update_gains`), else 1; a step of any other structure is bounded by the aligned
+    one, loose for it. Assumed: `ASSUMED`'s first entry."""
     from .param_geometry import use_norm
+    from .rules import param_structure, update_gains, update_rank
 
     def scale(op):
         result = derivation.params.get(op.param.name)
@@ -269,7 +274,10 @@ def weight_scales(certificate, derivation, init: bool = True, steps: bool = True
         fan_in, fan_out = norm.fan_in, norm.fan_out
         # a Gaussian block's operator norm is Theta(sqrt(rows) + sqrt(cols)) with high probability
         random = {"spectral": (fan_in - fan_out / 2).max(fan_in / 2), "rows": fan_in}.get(norm.kind, UNIT)
-        step = fan_in if norm.kind in ("spectral", "rows") else UNIT
+        if norm.kind == "spectral" and param_structure(op, derivation.assumptions) == Structure.FLAT:
+            step = mono_max(update_gains(fan_in, fan_out, Structure.FLAT, rank=update_rank(op, derivation.assumptions)))
+        else:
+            step = fan_in if norm.kind in ("spectral", "rows") else UNIT
         parts = [s + gain for s, gain in ((result.sigma if init else None, random),
                                           (result.mu if steps else None, step)) if s is not None]
         return mono_max(parts) if parts else None

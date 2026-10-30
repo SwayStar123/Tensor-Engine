@@ -6,8 +6,7 @@ coefficients (depth, batch, duration), in place of Modula's masses and sensitivi
 
 A parameter whose uses read it differently or in slices (a tied lookup and head, a packed bias) steps in the max of
 its uses' norms (`max_norm`), with the rules of the use whose norm bounds the others' up to Θ(1) along the scaling axes
-(`ParamNorm.uses`): its own step, rescaled into every use's ball, is within max(1, C) of steepest descent, C the
-use norms' ratio bound (`max_norm`), and steepest descent with that use binding when C <= 1. The uses' derived
+(`ParamNorm.uses`): its own step, rescaled into every use's ball (the guarantee: `max_norm`). The uses' derived
 multipliers are not in their norms (findings 2026-10-30).
 """
 from __future__ import annotations
@@ -33,9 +32,8 @@ class Dual(Transform):
     """``kind`` "auto" is a descriptor: `resolved` gives each parameter its norm's kind, block fans, stored ``rows`` and
     ``flipped`` layout (an explicit kind must match the derived one) and, for a max of uses' norms, the ``uses``; only a
     resolved step executes. ``rank``, ``momentum``: as `Orthogonal`'s (Muon's defaults). ``exact``: in a max of uses'
-    norms, solve the steepest step where no use's norm bounds the others' at the executed sizes (`max_norm.certified`,
-    ADMM: one SVD per operator use per iteration, a gradient-dependent number of iterations) instead of the rescaled
-    step within a factor C of it; ``gap``: the relative duality gap it stops at."""
+    norms, solve the step by ADMM where C > 1 (`max_norm.certified`, one SVD per operator use per iteration) instead
+    of rescaling the governing use's; ``gap``: the relative duality gap it stops at."""
     kind: str = "auto"
     fan_in: Mono | None = None
     fan_out: Mono | None = None
@@ -152,9 +150,10 @@ class Dual(Transform):
         return _nesterov(g, state, self.momentum)
 
     def unit_ball(self):
-        """The ball `direction` is the (damped, for vectors; Newton-Schulz, for a matrix) LMO of. In a max of uses' norms,
-        the governing use's, carrying the uses its tangent step is rescaled into (`tangent.UnitBall.within_uses`);
-        disjoint slices each have their own governing use, and no one ball holds them."""
+        """The ball `direction` is the (damped, for vectors; Newton-Schulz, for a matrix) LMO of. In a max of uses'
+        norms, the governing use's, carrying the uses its tangent step is rescaled into
+        (`tangent.UnitBall.within_uses`); disjoint slices each have their own governing use, and no one ball holds
+        them."""
         self._executed()
         if self.uses:
             if self.exact:
@@ -165,8 +164,8 @@ class Dual(Transform):
                 raise DerivationError(f"dual: a tangent step in a max of uses' norms needs one governing use, and "
                                       f"{len(leads)} disjoint groups of uses have one each: no one ball holds them")
             if leads[0].slice is not None:
-                raise DerivationError(f"dual: the governing use ({leads[0].reason}) reads only part {leads[0].slice} of "
-                                      "the parameter: the tangent step's ball is on the whole view")
+                raise DerivationError(f"dual: the governing use ({leads[0].reason}) reads only part {leads[0].slice} "
+                                      "of the parameter: the tangent step's ball is on the whole view")
             return dataclasses.replace(self._of(leads[0]).unit_ball(), uses=self.uses)
         if self.kind == "sign":
             return UnitBall("entries")
@@ -183,10 +182,8 @@ class Dual(Transform):
 
     def direction(self, u, eps: float = 1e-7):
         """The unit-norm step of the momentum-filtered gradient ``u`` (stateless). In a max of uses' norms,
-        `max_norm.step`: the governing use's own step rescaled into every ball (feasible to rounding; about 2-4x a lone
-        Newton-Schulz step on CPU for the exact norms). Where its C <= 1
-        (to the log tolerance `max_norm.TOLERANCE`) that is the steepest step only as far as the own step is:
-        Newton-Schulz's band for an operator norm, exact for lines and the sign. With ``exact``, the certified solve
+        `max_norm.step`: the governing use's step rescaled into every ball, steepest only as far as that step is
+        (Newton-Schulz's band for an operator norm, exact for lines and the sign); with ``exact``, the certified solve
         where C > 1."""
         import torch
 

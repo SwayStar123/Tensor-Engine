@@ -12,15 +12,11 @@ and the certificate are float64, so the step is tangent to float64 rounding (amp
 manifold) with unit norm and optimal to the relative gap ``gap``. Not reaching it in ``iterations`` raises.
 
 In a max of uses' norms (`max_norm`) the step is that of the governing use's ball, divided by s = max(1, max_j n_j) of
-its step (`UnitBall.within_uses`): tangent, in every use's ball (norm 1/s in the governing one), and with descent at
-least (1 - ``gap``) / max(1, C) of the optimum over their intersection: within max(1, C) of an exact LMO, the LMO to
-``gap`` (claim `max_norm_step` (g) with P the tangent space; the intersection lies in the governing ball).
+its step (`UnitBall.within_uses`): tangent, in every use's ball (norm 1/s in the governing one), with the guarantee of
+claim `max_norm_step` (g), P the tangent space, times (1 - ``gap``).
 
-Cost per step, machine-dependent; measured single-threaded on one CPU (float32, gap 1e-3; another machine measured
-1.8-2.4 s, 220-280x, at 512 x 256): Muon's ~15x a raw Newton-Schulz step for a square
-matrix (2 iterations, 0.6 s at 512^2), ~150-200x for a rectangular one (~10^2 iterations, 1.5 s at 512 x 256, 12 s at
-1024 x 512); the ℓ∞ ball (Lion, DUAL's sign) converges sublinearly, ~10^3 iterations, ~10^5x a sign step (17 s at
-512^2). The warm start saves ~30% of the iterations on a rectangular matrix, none on the ℓ∞ ball.
+Cost per step, machine-dependent: about 15x a raw Newton-Schulz step for a square matrix, 10^2x for a rectangular one
+and 10^5x a sign step for the ℓ∞ ball (Lion, DUAL's sign), which converges sublinearly (seconds at 512 x 256).
 """
 from __future__ import annotations
 
@@ -82,8 +78,8 @@ class UnitBall:
 
     def within_uses(self, a):
         """The tangent step ``a`` of this ball's optimum divided by max(1, max_j n_j(a)): still tangent, in every use's
-        ball, within max(1, C) of an exact LMO's descent over their intersection, the LMO to `steepest`'s gap
-        (`max_norm.rescaled`, claim `max_norm_step` (g) with P the tangent space). ``a`` itself without ``uses``."""
+        ball, with claim `max_norm_step` (g)'s guarantee (`max_norm.rescaled`, P the tangent space), the LMO to
+        `steepest`'s gap. ``a`` itself without ``uses``."""
         if not self.uses:
             return a
         groups = max_norm.plan(self.uses, *a.shape)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from .. import rulelang
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import ONE, OpBound, extent
+from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
 from .base import Primitive
 from .dependence import Gather
@@ -90,7 +90,7 @@ class Expand(Gather, Primitive):
         # every feature copied equally often: a slot's RMS, largest entry and key sums are kept, its l1 norm multiplied
         x = xs[0]
         copies = extent(ctx, op.output.dims) / extent(ctx, op.inputs[0].dims)
-        k = {n: copies if n == "l1" else ONE for n in (x.norm, *x.also)}
+        k = {n: copies if n == "l1" else UNIT_BOUND for n in (x.norm, *x.also)}
         return OpBound((x.norm,), (k[x.norm],), k[x.norm] * x.size, x.norm, keys=x.keys,
                        also={n: k[n] * b for n, b in x.also.items()})
 

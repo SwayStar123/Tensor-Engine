@@ -10,7 +10,7 @@ from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
 from ..exponents import mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor
-from ..lipschitz import ONE, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
+from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub,
                         Sum, Term, Var, broadcast_pick, claim, str_eq)
 from .base import SCALE, Primitive, mapped_parameter, passes
@@ -228,7 +228,7 @@ class Norm(Primitive):
         # (its groups are feature entries of one slot: the reduction holds no count); an l2 norm's output has unit l2
         # norm per group, so RMS sqrt(groups / n) over the slot's n features
         over = op.attrs["over"]
-        unit = (over.groups / extent(ctx, over.extents)) ** 0.5 if op.attrs["norm_kind"] == "l2" else ONE
+        unit = (over.groups / extent(ctx, over.extents)) ** 0.5 if op.attrs["norm_kind"] == "l2" else UNIT_BOUND
         g = const(1.0) if weight is None else weight
         return OpBound(("rms",), (c * g * normaliser(op, _eps(op, ctx)),), c * g * unit,
                        weight=None if weight is None else c * unit)
