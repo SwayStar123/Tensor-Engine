@@ -134,9 +134,8 @@ theorem delta_contract_sound (op : OpInfo) (hk : op.kind = "contract") (o ag k :
   exact productDelta_sound (some a) (some b) da db _ s ts s' h qz qa qb qda qdb _ ha hb hda hdb hGk
     ⟨h0.1, h0.2.1, h0.2.2.1, h0.2.2.2.1, fun N hN => mul_nonneg (h0.2.2.2.2.1 N hN) (h0.2.2.2.2.2 N hN)⟩ K hid
 
-/-- `averagedProductDelta` with one weights' change, bounded by the alignment gain `ag` on all three terms: the moved
-    terms carry `ag`, and the weights on the values' change carry the gains of `valueChangeGains`, one of which
-    dominates `ag` (its alignment gain is among the pruned ones), so a larger read keeps the bound. -/
+/-- `averagedProductDelta` is sound under the declared alignment's bound (a monotonicity argument: every value-change
+    gain it reads is at least that alignment's gain); the beta reading itself is not proved (VALUE_CHANGE_COHERENCE). -/
 theorem averagedProductDelta_sound (hr : ∀ a, 0 ≤ r a) (w v kx ag : Exp) (dw dv : Option Exp) (a : Assumptions)
     (hag : alignedGain kx a.activationAlignment = pure ag) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (averagedProductDelta w [dw] v dv kx a).run s = .ok (ts, s'))
@@ -215,8 +214,8 @@ theorem averagedProductDelta_sound (hr : ∀ a, 0 ≤ r a) (w v kx ag : Exp) (dw
   have := na N hN; have := nb N hN; have := nda N hN; have := ndb N hN; have := nG N hN
   positivity
 
-/-- `delta` of the attention average: `averagedProductDelta` over the keys, bounded by the alignment gain (`hag`) on
-    all three terms: ms ≤ K G (…). -/
+/-- `delta` of the attention average is sound under the declared alignment's bound (`averagedProductDelta_sound`);
+    the beta reading is stated (VALUE_CHANGE_COHERENCE), not proved. -/
 theorem delta_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "attend") (kx ag : Exp)
     (hkeys : op.keys = some kx) (ctx : Ctx) (hag : alignedGain kx ctx.assumptions.activationAlignment = pure ag)
     (a b : Exp) (xr : List Exp) (da db : Option Exp) (dr : List (Option Exp)) (p : Option ParamScales) (s : Effects)
