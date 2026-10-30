@@ -410,9 +410,9 @@ python -m pytest -m "not lean"                                                  
 python -m pytest -m "not reference"                                                 # no prodigyopt / references/
 ```
 
-On 4 cores and 15 GB the fast tier takes ~11 min and the full suite ~1 h without the Lean tests (they add ~12 min of
-4 workers). No file needs more than ~3.7 GB, but a worker keeps freed memory, so its high-water reached 5.6 GB; `-n 4`
-completes in 15 GB. `--dist loadfile` runs each file on
+On 4 cores and 15 GB the fast tier takes ~12 min and the full suite ~75 min without the Lean tests (they add ~20 min
+of 4 workers). No file needs more than ~4.1 GB, but a worker keeps freed memory, so its high-water reached 5.6 GB;
+`-n 4` completes in 15 GB. `--dist loadfile` runs each file on
 one worker, so module fixtures are computed once per file; it needs pytest-xdist (in the `dev` extra). Each worker's
 intra-op threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a
 stale per-user temp directory. The markers only select tests; an unmarked run executes everything

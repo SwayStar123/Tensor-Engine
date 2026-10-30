@@ -1,11 +1,12 @@
 # Done
-- **Test suite speed and memory (2026-10-30).** `pytest -n 4 --dist loadfile` (4 cores, 15 GB) completes in 55-59 min
-  without Lean; master never completed (a 7.6 GB rulecheck worker was OOM-killed and xdist hung). Workers cap intra-op
-  threads at their share of the cores; frontier tests are sharded over files with each replica derived once (26 large
-  derivations -> 17); identical builds are shared as deep copies (`tests/cached.copied`), caches are cleared per module;
-  large Gaussian draws are blocked (bit-identical); the rulecheck corpus holds one copy at a time (7.6 -> 3.7 GB);
-  `lake build`s take an OS file lock; `SLOW` is per parametrisation and re-measured without the slow tests: the fast
-  tier takes ~11 min. Coverage of `tensor_engine/` is unchanged line for line.
+- **Test suite speed and memory (2026-10-30).** `pytest -n 4 --dist loadfile` (4 cores, 15 GB) completes in ~76 min
+  without Lean (9163 tests); master never completed (a 7.6 GB rulecheck worker was OOM-killed and xdist hung). Workers
+  cap intra-op threads at their share of the cores; frontier tests are sharded over files with each replica derived once
+  (26 large derivations -> 17); identical builds are shared as deep copies (`tests/cached.copied`), caches are cleared
+  per module; large Gaussian draws are blocked (bit-identical); the rulecheck corpus holds one copy at a time (7.6 ->
+  4.0 GB), and all its consumers share one file (master built it twice); `lake build`s take an OS file lock; `SLOW` is
+  per parametrisation and re-measured without the slow tests: the fast tier takes ~12 min. Coverage of `tensor_engine/`
+  is unchanged line for line.
 
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
