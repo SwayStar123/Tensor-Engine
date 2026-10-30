@@ -785,4 +785,172 @@ theorem attention_query_backward_energy_identity_holds : attention_query_backwar
   fun K d vq vk eps f sigma gq gk g hg hgm hd hvq heps =>
     AttnQuery.query_backward_energy K d vq vk eps f sigma gq gk g hg hgm hd hvq heps
 
+/-- For a fixed matrix M and standard Gaussian g, E[a |Mg|] >= (3/32) a |M|_F (Paley-Zygmund at θ = 1/4,
+    `gaussian_matrix_small_ball`). -/
+theorem lintegral_norm_lin_lower {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    {d T : ℕ} {g : Fin T → Ω → ℝ} (hg : StdNoise g) (hgm : ∀ j, Measurable (g j)) (M : Fin d → Fin T → ℝ)
+    (a : ℝ) (ha : 0 ≤ a) :
+    ENNReal.ofReal (3 / 32 * a * Real.sqrt (∑ c, ∑ l, M c l ^ 2))
+      ≤ ∫⁻ ω, ENNReal.ofReal (a * Real.sqrt (∑ c, (∑ l, M c l * g l ω) ^ 2)) := by
+  set F := ∑ c, ∑ l, M c l ^ 2
+  have hF0 : 0 ≤ F := Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => sq_nonneg _
+  rcases hF0.lt_or_eq with hF | hF
+  swap
+  · rw [← hF]
+    simp
+  set A : Set Ω := {ω | 1 / 4 * F ≤ ∑ c, (lin (M c) g ω) ^ 2}
+  have hA : MeasurableSet A := measurableSet_le measurable_const
+    (Finset.measurable_sum _ fun c _ => (Finset.measurable_sum _ fun l _ =>
+      measurable_const.mul (hgm l)).pow_const 2)
+  have hP : ENNReal.ofReal (3 / 16) ≤ volume A := by
+    have h := gaussian_matrix_small_ball_identity_holds d T M g (1 / 4) hg
+      (fun j => (hgm j).stronglyMeasurable) hF (by norm_num) (by norm_num)
+    rw [ENNReal.ofReal_le_iff_le_toReal (measure_ne_top _ _)]
+    norm_num at h ⊢
+    simpa [A] using h
+  calc ENNReal.ofReal (3 / 32 * a * Real.sqrt F)
+      = ENNReal.ofReal (a * (Real.sqrt F / 2)) * ENNReal.ofReal (3 / 16) := by
+        rw [← ENNReal.ofReal_mul (by positivity)]
+        ring_nf
+    _ ≤ ENNReal.ofReal (a * (Real.sqrt F / 2)) * volume A := by gcongr
+    _ = ∫⁻ ω, A.indicator (fun _ => ENNReal.ofReal (a * (Real.sqrt F / 2))) ω := by
+        rw [lintegral_indicator_const hA]
+    _ ≤ _ := by
+        refine lintegral_mono fun ω => ?_
+        by_cases hω : ω ∈ A
+        · rw [Set.indicator_of_mem hω]
+          refine ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_left ?_ ha)
+          have hω' : 1 / 4 * F ≤ ∑ c, (∑ l, M c l * g l ω) ^ 2 := hω
+          calc Real.sqrt F / 2 = Real.sqrt (1 / 4 * F) := by
+                rw [Real.sqrt_mul (by norm_num), show Real.sqrt (1 / 4 : ℝ) = 1 / 2 by
+                  rw [show (1 / 4 : ℝ) = (1 / 2) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]]
+                ring
+            _ ≤ _ := Real.sqrt_le_sqrt hω'
+        · rw [Set.indicator_of_notMem hω]
+          exact bot_le
+
+open AttnQuery in
+theorem attention_query_backward_abs_identity_holds : attention_query_backward_abs_identity := by
+  intro Ω _ _ K d vq vk eps f sigma γq γk g hg hgm hd hvq heps
+  set μQ := Measure.pi fun _ : Fin d => gaussianReal 0 vq
+  set μK := keyLaw d (K + 1) vk
+  set mk := (∑ c, ∫ x, Ops.rmsnormGain eps (fun _ => γk) x c ^ 2
+    ∂(Measure.pi fun _ : Fin d => gaussianReal 0 vk)) / d
+  set m := Real.exp (-(2 * (|f| * d * |γq| * |γk|))) / ((K : ℝ) + 1)
+  set Smax := ((K + 1 : ℕ) : ℝ) * (d * γk ^ 2)
+  set G := fun w : (Fin d → ℝ) × ((Fin (K + 1) → Fin d → ℝ) × Ω) =>
+    ENNReal.ofReal (|γq| / Real.sqrt (meanSquare d w.1 + eps) *
+      Real.sqrt (∑ c, (∑ l, lastRowMatrix eps f sigma γq γk w.1 w.2.1 c l * g l w.2.2) ^ 2))
+  have hdR : (0 : ℝ) < d := by exact_mod_cast hd
+  have hmk : 0 ≤ mk := div_nonneg (Finset.sum_nonneg fun c _ => integral_nonneg fun x => sq_nonneg _) hdR.le
+  have hm : 0 ≤ m := by positivity
+  -- pointwise: Σ|δ_c| >= |δ| >= |γq|/sqrt(ms+eps) |P⊥y|
+  have hpt : ∀ w, G w ≤ ENNReal.ofReal (∑ c, |Ops.rmsnormGainVjp eps (fun _ => γq)
+      (Ops.contractBackA f (fun _ : Fin 1 => Ops.causalSoftmaxBackRow (Fin.last K)
+          (scores eps f γq γk w.1 w.2.1) (fun j => sigma * g j w.2.2))
+        (fun j => Ops.rmsnormGain eps (fun _ => γk) (w.2.1 j)) 0) w.1 c|) := by
+    intro w
+    refine ENNReal.ofReal_le_ofReal ?_
+    have h := tangent_energy_le eps f sigma γq γk heps w.1 w.2.1 fun j => g j w.2.2
+    set δ := Ops.rmsnormGainVjp eps (fun _ => γq)
+      (Ops.contractBackA f (fun _ : Fin 1 => Ops.causalSoftmaxBackRow (Fin.last K)
+          (scores eps f γq γk w.1 w.2.1) (fun j => sigma * g j w.2.2))
+        (fun j => Ops.rmsnormGain eps (fun _ => γk) (w.2.1 j)) 0) w.1
+    have hr : 0 ≤ meanSquare d w.1 + eps := add_nonneg (meanSquare_nonneg d w.1) heps
+    have hl1 : Real.sqrt (∑ c, δ c ^ 2) ≤ ∑ c, |δ c| := by
+      rw [Real.sqrt_le_left (Finset.sum_nonneg fun _ _ => abs_nonneg _)]
+      simpa [sq_abs] using Finset.sum_sq_le_sq_sum_of_nonneg (s := Finset.univ) (f := fun c => |δ c|)
+        (fun _ _ => abs_nonneg _)
+    refine le_trans ?_ hl1
+    rw [show |γq| / Real.sqrt (meanSquare d w.1 + eps) = Real.sqrt (γq ^ 2 / (meanSquare d w.1 + eps)) by
+      rw [Real.sqrt_div' _ hr, Real.sqrt_sq_eq_abs], ← Real.sqrt_mul
+        (div_nonneg (sq_nonneg _) hr)]
+    exact Real.sqrt_le_sqrt h
+  have hMm : ∀ c l, Measurable fun w : (Fin d → ℝ) × ((Fin (K + 1) → Fin d → ℝ) × Ω) =>
+      lastRowMatrix eps f sigma γq γk w.1 w.2.1 c l := fun c l =>
+    measurable_lastRowMatrix eps f sigma γq γk
+      (q := fun w : (Fin d → ℝ) × ((Fin (K + 1) → Fin d → ℝ) × Ω) => w.1) (k := fun w => w.2.1)
+      (fun i => (measurable_pi_apply i).comp measurable_fst) (fun j i => by fun_prop) c l
+  have hGm : Measurable G := by
+    refine ENNReal.measurable_ofReal.comp (Measurable.mul ?_ (Finset.measurable_sum _ fun c _ =>
+      (Finset.measurable_sum _ fun l _ => (hMm c l).mul ((hgm l).comp
+        (measurable_snd.comp measurable_snd))).pow_const 2).sqrt)
+    have hms : Measurable fun w : (Fin d → ℝ) × ((Fin (K + 1) → Fin d → ℝ) × Ω) => meanSquare d w.1 := by
+      simp only [meanSquare_eq]
+      exact (Finset.measurable_sum _ fun i _ => ((measurable_pi_apply i).comp measurable_fst).pow_const 2).div_const _
+    exact measurable_const.div (hms.add_const eps).sqrt
+  -- innermost (g), then the trace bound
+  have hinner : ∀ q k, ENNReal.ofReal (3 / 32 * (|γq| / Real.sqrt (meanSquare d q + eps)) * (|sigma * f| * m) *
+      (∑ c, ∑ j, (keyPerp eps γk q (k j) c - (∑ i, keyPerp eps γk q (k i) c) / ((K + 1 : ℕ) : ℝ)) ^ 2)
+        / Real.sqrt Smax) ≤ ∫⁻ ω, G (q, (k, ω)) := by
+    intro q k
+    have ha : 0 ≤ |γq| / Real.sqrt (meanSquare d q + eps) := by positivity
+    refine le_trans ?_ (lintegral_norm_lin_lower hg hgm (lastRowMatrix eps f sigma γq γk q k) _ ha)
+    refine ENNReal.ofReal_le_ofReal ?_
+    have htr := queryMatrix_sq_ge sigma f (|f| * d * |γq| * |γk|) (Fin.last K) (scores eps f γq γk q k)
+      (fun j => keyPerp eps γk q (k j)) fun j _ => score_abs_le eps f γq γk heps q k j
+    simp only [Fin.le_last, ite_true, Fin.val_last] at htr
+    have hcast : ((K + 1 : ℕ) : ℝ) = (K : ℝ) + 1 := by push_cast; ring
+    set S := ∑ c, ∑ j, (keyPerp eps γk q (k j) c - (∑ i, keyPerp eps γk q (k i) c) / ((K + 1 : ℕ) : ℝ)) ^ 2
+    have hS0 : 0 ≤ S := Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => sq_nonneg _
+    have hSle : S ≤ Smax := spread_le eps γk heps q k (Nat.succ_pos K)
+    have hfrob : |sigma * f| * m * Real.sqrt S ≤ Real.sqrt (∑ c, ∑ l, lastRowMatrix eps f sigma γq γk q k c l ^ 2) := by
+      rw [show |sigma * f| * m = Real.sqrt (sigma ^ 2 * f ^ 2 * m ^ 2) by
+        rw [show sigma ^ 2 * f ^ 2 * m ^ 2 = (|sigma * f| * m) ^ 2 by rw [mul_pow, sq_abs]; ring,
+          Real.sqrt_sq (by positivity)], ← Real.sqrt_mul (by positivity)]
+      refine Real.sqrt_le_sqrt ?_
+      simpa [S, hcast, lastRowMatrix] using htr
+    have hSq : S / Real.sqrt Smax ≤ Real.sqrt S := div_sqrt_le_sqrt hS0 hSle
+    calc 3 / 32 * (|γq| / Real.sqrt (meanSquare d q + eps)) * (|sigma * f| * m) * S / Real.sqrt Smax
+        = 3 / 32 * (|γq| / Real.sqrt (meanSquare d q + eps)) * ((|sigma * f| * m) * (S / Real.sqrt Smax)) := by ring
+      _ ≤ 3 / 32 * (|γq| / Real.sqrt (meanSquare d q + eps)) * ((|sigma * f| * m) * Real.sqrt S) := by gcongr
+      _ ≤ 3 / 32 * (|γq| / Real.sqrt (meanSquare d q + eps)) *
+          Real.sqrt (∑ c, ∑ l, lastRowMatrix eps f sigma γq γk q k c l ^ 2) := by gcongr
+  -- the keys
+  have hmiddle : ∀ q, ENNReal.ofReal (3 / 32 * (|γq| / Real.sqrt (meanSquare d q + eps)) * (|sigma * f| * m) *
+      (K * (d - 1) * mk) / Real.sqrt Smax) ≤ ∫⁻ k, ∫⁻ ω, G (q, (k, ω)) ∂volume ∂μK := by
+    intro q
+    have hc0 : 0 ≤ 3 / 32 * (|γq| / Real.sqrt (meanSquare d q + eps)) * (|sigma * f| * m) / Real.sqrt Smax := by
+      positivity
+    obtain ⟨hA, hB2⟩ := integrable_spread vk (K := K + 1) eps γk heps q
+    have hS : Integrable (fun k : Fin (K + 1) → Fin d → ℝ =>
+        ∑ c, ∑ j, (keyPerp eps γk q (k j) c - (∑ i, keyPerp eps γk q (k i) c) / ((K + 1 : ℕ) : ℝ)) ^ 2) μK := by
+      simp_rw [spread_decomp _ (Nat.succ_pos K)]
+      exact hA.sub (hB2.div_const _)
+    calc ENNReal.ofReal (3 / 32 * (|γq| / Real.sqrt (meanSquare d q + eps)) * (|sigma * f| * m) *
+          (K * (d - 1) * mk) / Real.sqrt Smax)
+        ≤ ENNReal.ofReal (∫ k, 3 / 32 * (|γq| / Real.sqrt (meanSquare d q + eps)) * (|sigma * f| * m) / Real.sqrt Smax *
+          ∑ c, ∑ j, (keyPerp eps γk q (k j) c - (∑ i, keyPerp eps γk q (k i) c) / ((K + 1 : ℕ) : ℝ)) ^ 2
+          ∂μK) := by
+          refine ENNReal.ofReal_le_ofReal ?_
+          rw [integral_const_mul]
+          calc 3 / 32 * (|γq| / Real.sqrt (meanSquare d q + eps)) * (|sigma * f| * m) *
+                (K * (d - 1) * mk) / Real.sqrt Smax
+              = 3 / 32 * (|γq| / Real.sqrt (meanSquare d q + eps)) * (|sigma * f| * m) / Real.sqrt Smax *
+                (K * (d - 1) * mk) := by ring
+            _ ≤ _ := mul_le_mul_of_nonneg_left (keys_spread_ge vk hd eps γk heps q) hc0
+      _ ≤ ∫⁻ k, ENNReal.ofReal (3 / 32 * (|γq| / Real.sqrt (meanSquare d q + eps)) * (|sigma * f| * m) /
+          Real.sqrt Smax *
+          ∑ c, ∑ j, (keyPerp eps γk q (k j) c - (∑ i, keyPerp eps γk q (k i) c) / ((K + 1 : ℕ) : ℝ)) ^ 2)
+          ∂μK := ofReal_integral_le_lintegral (hS.const_mul _)
+      _ ≤ _ := lintegral_mono fun k => le_trans (le_of_eq (by congr 1; ring)) (hinner q k)
+  calc ENNReal.ofReal (3 / 32 * |γq| * |sigma * f| * m * (K * (d - 1) * mk) / Real.sqrt Smax /
+        Real.sqrt (vq + eps))
+      ≤ ∫⁻ q, ENNReal.ofReal (3 / 32 * |γq| * |sigma * f| * m * (K * (d - 1) * mk) / Real.sqrt Smax /
+          Real.sqrt (meanSquare d q + eps)) ∂μQ := by
+        refine inv_sqrt_meanSquare_lower hd vq hvq eps _ heps ?_
+        have : (0 : ℝ) ≤ d - 1 := by
+          have : (1 : ℝ) ≤ d := by exact_mod_cast hd
+          linarith
+        positivity
+    _ ≤ ∫⁻ q, ∫⁻ k, ∫⁻ ω, G (q, (k, ω)) ∂volume ∂μK ∂μQ := by
+        refine lintegral_mono fun q => le_trans (le_of_eq ?_) (hmiddle q)
+        congr 1
+        ring
+    _ = ∫⁻ w, G w ∂(μQ.prod (μK.prod volume)) := by
+        rw [lintegral_prod _ hGm.aemeasurable]
+        refine lintegral_congr fun q => ?_
+        exact (lintegral_prod (fun y => G (q, y)) (hGm.comp measurable_prodMk_left).aemeasurable).symm
+    _ ≤ _ := lintegral_mono hpt
+
 end TensorEngine

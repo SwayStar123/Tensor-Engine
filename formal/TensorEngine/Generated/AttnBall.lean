@@ -240,4 +240,24 @@ def attention_query_backward_energy_identity : Prop :=
         ∂((Measure.pi fun _ : Fin d ↦ gaussianReal 0 vq).prod
           ((Measure.pi fun _ : Fin (K + 1) ↦ Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk).prod volume))
 
+/-- Mean-absolute companion of `attention_query_backward_energy`, same executed chain and explicit product law: E sum_c |delta_c| (a lintegral) >= (3/32) |gq| |sigma f| m K (d-1) mk / (sqrt((K+1) d gk^2) sqrt(vq+eps_norm)), m = exp(-2|f| d |gq| |gk|)/(K+1). Steps: sum_c |delta_c| >= |delta| >= |gq| |P_q^perp y|/sqrt(ms(q)+eps_norm); given (q, k), |P_q^perp y| = |M g| with M = sigma f J_p P_q^perp k_hat, and E|Mg| >= (3/32)|M|_F (`gaussian_matrix_small_ball` at theta = 1/4); |M|_F >= |sigma f| m sqrt(S), sqrt(S) >= S/sqrt((K+1) d gk^2) (S <= (K+1) d gk^2); E_k S >= K (d-1) mk; E[1/sqrt(ms(q)+eps_norm)] >= 1/sqrt(vq+eps_norm) (Jensen). The per-coordinate mean E|delta_c| is this over d (exchangeable coordinates); the bound sum_c |delta_c| >= |delta| loses up to sqrt(d) against the Gaussian ideal. Same weakness (deterministic softmax floor) and joint-law assumption as `attention_query_backward_energy`. `attention_init_law`: q, k_j ~ N(0,s^2 I_d) and a ~ N(0,sigma^2 I_K), all independent; for W_v, u ~ N(0,sigma_u^2 I_d). Exact only conditional on orthonormal token inputs with independent Gaussian projection rows; a_j=<dO_h,v_j> being independent Gaussian is a width-limit reading.
+    Used by: P0.3 W_q's Adam first step (E|delta^q|); not yet read by the coefficient certificates. -/
+def attention_query_backward_abs_identity : Prop :=
+  ∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+    (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
+    AdamPositions.StdNoise g → (∀ j, Measurable (g j)) → 0 < d → 0 < vq → 0 ≤ eps →
+    ENNReal.ofReal (3 / 32 * |gq| * |sigma * f| *
+        (Real.exp (-(2 * (|f| * d * |gq| * |gk|))) / ((K : ℝ) + 1)) *
+        (K * (d - 1) * ((∑ c, ∫ x, Ops.rmsnormGain eps (fun _ ↦ gk) x c ^ 2
+          ∂(Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk)) / d)) /
+        Real.sqrt (((K + 1 : ℕ) : ℝ) * (d * gk ^ 2)) / Real.sqrt (vq + eps))
+      ≤ ∫⁻ w, ENNReal.ofReal (∑ c, |Ops.rmsnormGainVjp eps (fun _ ↦ gq)
+          (Ops.contractBackA f (fun _ : Fin 1 ↦ Ops.causalSoftmaxBackRow (Fin.last K)
+              (Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps (fun _ ↦ gq) w.1)
+                (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0)
+              (fun j ↦ sigma * g j w.2.2))
+            (fun j ↦ Ops.rmsnormGain eps (fun _ ↦ gk) (w.2.1 j)) 0) w.1 c|)
+        ∂((Measure.pi fun _ : Fin d ↦ gaussianReal 0 vq).prod
+          ((Measure.pi fun _ : Fin (K + 1) ↦ Measure.pi fun _ : Fin d ↦ gaussianReal 0 vk).prod volume))
+
 end TensorEngine

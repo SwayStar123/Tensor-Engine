@@ -28,6 +28,7 @@ namespace TensorEngine
 #print axioms attention_spread_radius_event_identity_holds
 #print axioms conditional_event_small_ball_identity_holds
 #print axioms attention_query_backward_energy_identity_holds
+#print axioms attention_query_backward_abs_identity_holds
 #print axioms attention_average_energy_sharp
 
 end TensorEngine

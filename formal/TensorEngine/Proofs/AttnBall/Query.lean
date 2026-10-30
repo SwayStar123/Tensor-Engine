@@ -634,6 +634,24 @@ theorem measurable_lastRowMatrix {α : Type*} [MeasurableSpace α] {d K : ℕ} (
   simp only [lastRowMatrix, queryMatrix]
   exact ((measurable_causalSoftmaxBackRow (Fin.last K) hz hw l).const_mul f).const_mul sigma
 
+/-- Pointwise: the executed delta keeps the q-tangent part, linear in the cotangent's noise a with matrix
+    `lastRowMatrix`: γq^2/(ms(q)+eps) Σ_c (Σ_l M_cl a_l)^2 <= |delta|^2. -/
+theorem tangent_energy_le {d K : ℕ} (eps f sigma γq γk : ℝ) (heps : 0 ≤ eps) (q : Fin d → ℝ)
+    (k : Fin (K + 1) → Fin d → ℝ) (a : Fin (K + 1) → ℝ) :
+    γq ^ 2 / (meanSquare d q + eps) * ∑ c, (∑ l, lastRowMatrix eps f sigma γq γk q k c l * a l) ^ 2
+      ≤ ∑ c, Ops.rmsnormGainVjp eps (fun _ => γq)
+          (Ops.contractBackA f (fun _ : Fin 1 => Ops.causalSoftmaxBackRow (Fin.last K)
+              (scores eps f γq γk q k) (fun j => sigma * a j))
+            (fun j => Ops.rmsnormGain eps (fun _ => γk) (k j)) 0) q c ^ 2 := by
+  have h := rmsnormVjp_perp_sq eps heps (fun i =>
+    Ops.contractBackA f (fun _ : Fin 1 => Ops.causalSoftmaxBackRow (Fin.last K)
+        (scores eps f γq γk q k) (fun j => sigma * a j))
+      (fun j => Ops.rmsnormGain eps (fun _ => γk) (k j)) 0 i * γq) q
+  simp only [perp_mul, perp_contractBack] at h
+  refine le_trans (le_of_eq ?_) h
+  simp only [lastRowMatrix, keyPerp, mul_pow, ← Finset.sum_mul]
+  ring
+
 /-- **W_q's backward signal through one causal row has energy bounded below at init.** The executed chain
     delta = rmsnormGainVjp(q) ∘ contractBackA ∘ causalSoftmaxBackRow applied to the probability cotangent sigma g, at
     the last of K + 1 keys (all visible), with q ~ N(0, vq I_d), iid keys k_j ~ N(0, vk I_d), g iid N(0, 1), all
@@ -665,17 +683,8 @@ theorem query_backward_energy {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasu
   have hpt : ∀ w, F w ≤ ENNReal.ofReal (∑ c, Ops.rmsnormGainVjp eps (fun _ => γq)
       (Ops.contractBackA f (fun _ : Fin 1 => Ops.causalSoftmaxBackRow (Fin.last K)
           (scores eps f γq γk w.1 w.2.1) (fun j => sigma * g j w.2.2))
-        (fun j => Ops.rmsnormGain eps (fun _ => γk) (w.2.1 j)) 0) w.1 c ^ 2) := by
-    intro w
-    refine ENNReal.ofReal_le_ofReal ?_
-    have h := rmsnormVjp_perp_sq eps heps (fun i =>
-      Ops.contractBackA f (fun _ : Fin 1 => Ops.causalSoftmaxBackRow (Fin.last K)
-          (scores eps f γq γk w.1 w.2.1) (fun j => sigma * g j w.2.2))
-        (fun j => Ops.rmsnormGain eps (fun _ => γk) (w.2.1 j)) 0 i * γq) w.1
-    simp only [perp_mul, perp_contractBack] at h
-    refine le_trans (le_of_eq ?_) h
-    simp only [lastRowMatrix, keyPerp, mul_pow, ← Finset.sum_mul]
-    ring
+        (fun j => Ops.rmsnormGain eps (fun _ => γk) (w.2.1 j)) 0) w.1 c ^ 2) := fun w =>
+    ENNReal.ofReal_le_ofReal (tangent_energy_le eps f sigma γq γk heps w.1 w.2.1 fun j => g j w.2.2)
   have hMm : ∀ c l, Measurable fun w : (Fin d → ℝ) × ((Fin (K + 1) → Fin d → ℝ) × Ω) =>
       lastRowMatrix eps f sigma γq γk w.1 w.2.1 c l := fun c l =>
     measurable_lastRowMatrix eps f sigma γq γk
@@ -755,5 +764,99 @@ theorem query_backward_energy {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasu
         refine lintegral_congr fun q => ?_
         exact (lintegral_prod (fun y => F (q, y)) (hFm.comp measurable_prodMk_left).aemeasurable).symm
     _ ≤ _ := lintegral_mono hpt
+
+/-! ### Mean absolute value (Adam's E|delta|) -/
+
+theorem sum_keyPerp_sq_le {d : ℕ} (eps γ : ℝ) (heps : 0 ≤ eps) (q x : Fin d → ℝ) :
+    ∑ c, keyPerp eps γ q x c ^ 2 ≤ d * γ ^ 2 := by
+  have h2 := sum_perp_sq_le q (Ops.rmsnormGain eps (fun _ => γ) x)
+  have h3 := meanSquare_rmsnormGain_le d eps γ heps x
+  rcases Nat.eq_zero_or_pos d with hd | hd
+  · subst hd
+    simp
+  rw [meanSquare_eq, div_le_iff₀ (by exact_mod_cast hd : (0 : ℝ) < d)] at h3
+  simp only [keyPerp]
+  linarith
+
+/-- The centred spread of the projected normalised keys is at most K d γ^2. -/
+theorem spread_le {d K : ℕ} (eps γ : ℝ) (heps : 0 ≤ eps) (q : Fin d → ℝ) (k : Fin K → Fin d → ℝ) (hK : 0 < K) :
+    ∑ c, ∑ j, (keyPerp eps γ q (k j) c - (∑ i, keyPerp eps γ q (k i) c) / K) ^ 2 ≤ K * (d * γ ^ 2) := by
+  rw [spread_decomp _ hK]
+  calc (∑ j, ∑ c, keyPerp eps γ q (k j) c ^ 2) - (∑ c, (∑ j, keyPerp eps γ q (k j) c) ^ 2) / K
+      ≤ ∑ j, ∑ c, keyPerp eps γ q (k j) c ^ 2 :=
+        sub_le_self _ (div_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (Nat.cast_nonneg _))
+    _ ≤ ∑ _j : Fin K, d * γ ^ 2 := Finset.sum_le_sum fun j _ => sum_keyPerp_sq_le eps γ heps q (k j)
+    _ = K * (d * γ ^ 2) := by simp
+
+/-- S / sqrt(Smax) <= sqrt S for 0 <= S <= Smax. -/
+theorem div_sqrt_le_sqrt {S Smax : ℝ} (hS : 0 ≤ S) (hSM : S ≤ Smax) : S / Real.sqrt Smax ≤ Real.sqrt S := by
+  rcases hS.lt_or_eq with hS | hS
+  · have hM : 0 < Real.sqrt Smax := Real.sqrt_pos.2 (hS.trans_le hSM)
+    rw [div_le_iff₀ hM]
+    calc S = Real.sqrt S * Real.sqrt S := (Real.mul_self_sqrt hS.le).symm
+      _ ≤ Real.sqrt S * Real.sqrt Smax := mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt hSM) (Real.sqrt_nonneg _)
+  · rw [← hS]
+    simp
+
+/-- For a Gaussian query, E[C / sqrt(ms(q) + eps)] >= C / sqrt(v + eps) (Jensen through the tangent line of
+    x^(-1/2)). -/
+theorem inv_sqrt_meanSquare_lower {d : ℕ} (hd : 0 < d) (v : NNReal) (hv : 0 < v) (eps C : ℝ) (heps : 0 ≤ eps)
+    (hC : 0 ≤ C) :
+    ENNReal.ofReal (C / Real.sqrt (v + eps)) ≤
+      ∫⁻ q, ENNReal.ofReal (C / Real.sqrt (meanSquare d q + eps)) ∂(Measure.pi fun _ : Fin d => gaussianReal 0 v) := by
+  set μ := Measure.pi fun _ : Fin d => gaussianReal 0 v
+  set a : ℝ := v + eps
+  have ha : 0 < a := by positivity
+  set b := Real.sqrt a
+  have hb : 0 < b := Real.sqrt_pos.2 ha
+  have hbb : b * b = a := Real.mul_self_sqrt ha.le
+  obtain ⟨hint, hmean⟩ := integral_meanSquare_gaussian hd v
+  have hnull : μ {z | z = 0} = 0 := by
+    rw [show {z : Fin d → ℝ | z = 0} = ({0} : Set (Fin d → ℝ)) by ext z; simp]
+    rw [Measure.pi_singleton]
+    have hn : (gaussianReal 0 v) {0} = 0 :=
+      @measure_singleton _ _ _ (nullSingletonClass_gaussianReal (ne_of_gt hv)) 0
+    simp [hn, hd.ne']
+  have hae : ∀ᵐ z ∂μ, z ≠ 0 := by
+    rw [ae_iff]
+    simpa only [not_ne_iff] using hnull
+  set h : (Fin d → ℝ) → ℝ := fun q => C * (3 / (2 * b) - (meanSquare d q + eps) / (2 * (a * b)))
+  have hI : Integrable (fun q => (meanSquare d q + eps) / (2 * (a * b))) μ :=
+    (hint.add (integrable_const eps)).div_const _
+  have hh : Integrable h μ := ((integrable_const _).sub hI).const_mul C
+  have hint_h : ∫ q, h q ∂μ = C / b := by
+    have e2 : ∫ q, (meanSquare d q + eps) / (2 * (a * b)) ∂μ = a / (2 * (a * b)) := by
+      rw [integral_div, integral_add hint (integrable_const eps), hmean]
+      simp [a]
+    simp only [h]
+    rw [integral_const_mul, integral_sub (integrable_const _) hI, e2]
+    simp only [integral_const, probReal_univ, smul_eq_mul, one_mul]
+    field_simp
+    ring
+  calc ENNReal.ofReal (C / b) = ENNReal.ofReal (∫ q, h q ∂μ) := by rw [hint_h]
+    _ ≤ ∫⁻ q, ENNReal.ofReal (h q) ∂μ := ofReal_integral_le_lintegral hh
+    _ ≤ ∫⁻ q, ENNReal.ofReal (C / Real.sqrt (meanSquare d q + eps)) ∂μ := by
+        refine lintegral_mono_ae (hae.mono fun q hq => ENNReal.ofReal_le_ofReal ?_)
+        have hpos : 0 < ∑ i, q i ^ 2 := by
+          obtain ⟨i, hi⟩ := Function.ne_iff.mp hq
+          exact lt_of_lt_of_le (sq_pos_of_ne_zero hi)
+            (Finset.single_le_sum (f := fun i => q i ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ i))
+        have hx : 0 < meanSquare d q + eps := by
+          rw [meanSquare_eq]
+          have : (0 : ℝ) < d := by exact_mod_cast hd
+          positivity
+        simp only [h]
+        generalize meanSquare d q + eps = x at hx ⊢
+        set s := Real.sqrt x
+        have hs : 0 < s := Real.sqrt_pos.2 hx
+        have hss : s * s = x := Real.mul_self_sqrt hx.le
+        rw [← hss, ← hbb]
+        have key : 0 ≤ C * ((s - b) ^ 2 * (s + 2 * b)) / (2 * s * (b * b * b)) := by positivity
+        have expand : C * ((s - b) ^ 2 * (s + 2 * b)) / (2 * s * (b * b * b))
+            = C / s - C * (3 / (2 * b) - s * s / (2 * (b * b * b))) := by
+          field_simp
+          ring
+        rw [show 2 * (b * b * b) = 2 * ((b * b) * b) by ring] at expand
+        linarith
 
 end TensorEngine.AttnQuery
