@@ -14,7 +14,9 @@
   then retracts. Executed by ADMM (`tangent.steepest`; plain dual descent stalls on non-extreme optima), tangent to
   float64 rounding and of unit norm, to a certified relative duality gap (claim `tangent_duality`, proved in Lean); an
   unmet gap raises, the gap reached is in the state. Rules: the raw step's lr, undamped by choice (stated
-  `TANGENT_STEP`); Adam, SGD, Shampoo, SOAP are refused (no LMO).
+  `TANGENT_STEP`); Adam, SGD, Shampoo, SOAP are refused (no LMO). A tied DUAL parameter's tangent step is the
+  governing use's divided by max(1, its uses' norms): within max(1, C) of optimal (`max_norm_step` (g)); disjoint
+  slices are refused.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

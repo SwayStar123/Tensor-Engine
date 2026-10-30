@@ -200,11 +200,13 @@ MAX_NORM_STEP = Claim(
                "norms / a, for the largest entry the sum of |entries|. Not formalised: that `certified`'s multipliers and "
                "residual parts add up to g with each zero off its part (its arithmetic), and that the code's scaled "
                "operator, line and entry values are the n_k of these statements (the definitions). (g) Over any "
-               "nonnegative positively homogeneous n_j, with n_k(D) <= 1 and D maximising <G, .> over n_k <= 1, n_j <= C "
-               "n_k, s = max(1, max_j n_j(D)) (`rescaled`): every n_j(D / s) <= 1 and every X in all balls has <G, X> / "
-               "max(1, C) <= <G, D / s>; if C <= 1, s = 1 and D maximises <G, .> over the intersection of the balls (the "
-               "executed own step is Newton-Schulz's, damped: the idealisation, see `max_norm`). Exponent reading: "
-               "sqrt(N^size) = N^(size / 2)."),
+               "nonnegative positively homogeneous n_j and any set P of matrices closed under nonnegative scaling (the "
+               "plain step: all matrices; the tangent step: a tangent space), with D in P, n_k(D) <= 1, D maximising <G, "
+               ".> over P with n_k <= 1, n_j <= C n_k on P, s = max(1, max_j n_j(D)) (`rescaled`, and the tangent step "
+               "through `tangent.UnitBall.within_uses`): D / s is in P and every n_j(D / s) <= 1, and every X in P and "
+               "all balls has <G, X> / max(1, C) <= <G, D / s>; if C <= 1, s = 1 and D maximises <G, .> over P with all "
+               "balls (the executed own step is Newton-Schulz's, damped: the idealisation, see `max_norm`). Exponent "
+               "reading: sqrt(N^size) = N^(size / 2)."),
     terms=((("size", F(1, 2)),),),
     lean_identity=f"""
 (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (c : ℝ),
@@ -257,14 +259,16 @@ MAX_NORM_STEP = Claim(
   {_pair('H', 'D')} ≤ (∑ i, Real.sqrt (∑ j, H i j ^ 2)) / a) ∧
 (∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ), (∀ i j, |D i j| ≤ 1) →
   {_pair('H', 'D')} ≤ ∑ i, ∑ j, |H i j|) ∧
-∀ (K m n : ℕ) (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ → ℝ) (k : Fin K) (C : ℝ) (G D : Matrix (Fin m) (Fin n) ℝ),
-  (∀ j (t : ℝ) X, 0 ≤ t → nrm j (t • X) = t * nrm j X) → (∀ j X, 0 ≤ nrm j X) → nrm k D ≤ 1 →
-  (∀ X, nrm k X ≤ 1 → {_pair('G', 'X')} ≤ {_pair('G', 'D')}) → (∀ j X, nrm j X ≤ C * nrm k X) →
+∀ (K m n : ℕ) (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ → ℝ) (k : Fin K) (C : ℝ) (G D : Matrix (Fin m) (Fin n) ℝ)
+    (P : Matrix (Fin m) (Fin n) ℝ → Prop),
+  (∀ (t : ℝ) X, P X → 0 ≤ t → P (t • X)) → (∀ j (t : ℝ) X, 0 ≤ t → nrm j (t • X) = t * nrm j X) →
+  (∀ j X, 0 ≤ nrm j X) → P D → nrm k D ≤ 1 →
+  (∀ X, P X → nrm k X ≤ 1 → {_pair('G', 'X')} ≤ {_pair('G', 'D')}) → (∀ j X, P X → nrm j X ≤ C * nrm k X) →
   ∀ s, s = max 1 (Finset.univ.sup' ⟨k, Finset.mem_univ k⟩ fun j => nrm j D) →
-    (∀ j, nrm j (s⁻¹ • D) ≤ 1) ∧
-    (∀ X, (∀ j, nrm j X ≤ 1) → ({_pair('G', 'X')}) / max 1 C ≤ {_pair('G', 's⁻¹ • D')}) ∧
+    P (s⁻¹ • D) ∧ (∀ j, nrm j (s⁻¹ • D) ≤ 1) ∧
+    (∀ X, P X → (∀ j, nrm j X ≤ 1) → ({_pair('G', 'X')}) / max 1 C ≤ {_pair('G', 's⁻¹ • D')}) ∧
     (C ≤ 1 → s = 1 ∧ (∀ j, nrm j D ≤ 1) ∧
-      ∀ X, (∀ j, nrm j X ≤ 1) → {_pair('G', 'X')} ≤ {_pair('G', 'D')})
+      ∀ X, P X → (∀ j, nrm j X ≤ 1) → {_pair('G', 'X')} ≤ {_pair('G', 'D')})
 """,
     lean_scaling="""
 ∀ (N s : ℝ), 0 < N → Real.sqrt (N ^ s) = N ^ ({c0_size} * s)

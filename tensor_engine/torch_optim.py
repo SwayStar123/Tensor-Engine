@@ -10,7 +10,8 @@ certified relative gap ``tangent_gap`` (default 1e-3) within ``tangent_iteration
 after the momentum update, so a retried step() counts that gradient twice; each matrix's state holds the gap and
 iterations reached, ``tangent_share`` (||P_T g|| / ||g|| of its filtered gradient: the step is undamped, so a share
 at roundoff takes a unit step in roundoff's direction) and ``tangent_u``, ADMM's multiplier for the next step's warm
-start (one more matrix per parameter)), and ``out_ndim``: how many leading dims are output
+start (one more matrix per parameter); in a max of uses' norms the gap is the governing use's ball's and the step is
+then rescaled into every use's ball, `tangent.UnitBall.within_uses`), and ``out_ndim``: how many leading dims are output
 dims (the rest are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model)
 matrix; ``side``: for per="row", which vectors are unit: "in" (fan-in vectors, rows) or "out" (fan-out
 vectors, columns). nGPT normalises the vectors along the model (residual stream) dimension, which is
@@ -685,9 +686,10 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         """The tangent step at ``matrix`` (per unit lr) of the transform's filtered gradient (`tangent.steepest`)."""
         transform = group["transform"]
         u = transform.filtered(g, state, group["betas"])
-        step = steepest(u, matrix, transform.unit_ball(), group["constraint"], group["per"], group["side"],
+        ball = transform.unit_ball()
+        step = steepest(u, matrix, ball, group["constraint"], group["per"], group["side"],
                         group["tangent_gap"], group["tangent_iterations"], state)
-        return step.to(matrix.dtype)
+        return ball.within_uses(step).to(matrix.dtype)
 
     def _direction(self, group, state, g: torch.Tensor) -> torch.Tensor:
         """The update direction (per unit lr; sphere-normalised if the group's step is) of one (rows, cols) matrix

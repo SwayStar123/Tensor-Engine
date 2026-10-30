@@ -11,6 +11,10 @@ ADMM iterates in float32 (float64 for a float64 parameter) from the previous ste
 and the certificate are float64, so the step is tangent to float64 rounding (amplified by cond(W^T W) on a Stiefel
 manifold) with unit norm and optimal to the relative gap ``gap``. Not reaching it in ``iterations`` raises.
 
+In a max of uses' norms (`max_norm`) the step is that of the governing use's ball, divided by s = max(1, max_j n_j) of
+its step (`UnitBall.within_uses`): tangent, in every use's ball, and within max(1, C) of the optimum over their
+intersection (claim `max_norm_step` (g) with P the tangent space, since that intersection lies in the governing ball).
+
 Cost per step, machine-dependent; measured single-threaded on one CPU (float32, gap 1e-3; another machine measured
 1.8-2.4 s, 220-280x, at 512 x 256): Muon's ~15x a raw Newton-Schulz step for a square
 matrix (2 iterations, 0.6 s at 512^2), ~150-200x for a rectangular one (~10^2 iterations, 1.5 s at 512 x 256, 12 s at
@@ -22,7 +26,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .claims import TANGENT_DUALITY
+from . import max_norm
+from .claims import MAX_NORM_STEP, TANGENT_DUALITY
 
 BLOCKS = ("matrix", "columns", "rows", "entries")
 
@@ -30,9 +35,12 @@ BLOCKS = ("matrix", "columns", "rows", "entries")
 @dataclass(frozen=True)
 class UnitBall:
     """{A : ||A|| <= 1}, ||A|| = max over blocks of a block's spectral norm / r: the whole matrix ("matrix"), its
-    columns or rows (Euclidean norms), or its entries (absolute values); r = rows^a cols^b, ``radius`` = (a, b)."""
+    columns or rows (Euclidean norms), or its entries (absolute values); r = rows^a cols^b, ``radius`` = (a, b).
+    ``uses``: in a max of uses' norms (`max_norm`), the uses (`param_geometry.ParamNorm`) whose balls `within_uses`
+    rescales a step of this one (the governing use's) into."""
     blocks: str
     radius: tuple[float, float] = (0.0, 0.0)
+    uses: tuple = ()
 
     def __post_init__(self):
         if self.blocks not in BLOCKS:
@@ -70,6 +78,18 @@ class UnitBall:
         if self.blocks == "entries":
             return y.clamp(-r, r)
         return y * (r / self._vector_norms(y).clamp_min(r))
+
+    def within_uses(self, a):
+        """The tangent step ``a`` of this ball's optimum divided by max(1, max_j n_j(a)): still tangent, in every use's
+        ball, within max(1, C) of the optimum over their intersection (`max_norm.rescaled`, claim `max_norm_step`
+        (g) with P the tangent space). ``a`` itself without ``uses``."""
+        if not self.uses:
+            return a
+        groups = max_norm.plan(self.uses, *a.shape)
+        if len(groups) != 1:
+            raise ValueError(f"{MAX_NORM_STEP.name} (g): one governing use's step is rescaled, not {len(groups)} "
+                             "groups' (disjoint slices)")
+        return max_norm.rescaled(groups[0][1], a)
 
     def norm(self, a) -> float:
         import torch
