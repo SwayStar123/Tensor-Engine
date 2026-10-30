@@ -216,10 +216,11 @@ class Value:
     storage_axes: tuple[str, ...] | None = None
 
     def __post_init__(self):
-        if self.storage_axes is None and self.tensor is not None:
+        if self.storage_axes is None and self.tensor is not None:   # a flattened axis is stored as its parts
+            parts = [part for axis in self.axes for part in ([p for p, _ in axis.merged] if axis.merged else [axis])]
             self.storage_axes = (tuple(self.physical_axes) if self.physical_axes is not None else
                                  tuple(axis.role for role in ("batch", "pos", "feat")
-                                       for axis in self.axes if axis.role == role))
+                                       for axis in parts if axis.role == role))
 
 
 @dataclass(frozen=True)
@@ -615,8 +616,11 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                 if any(type(amount) is bool for amount in amounts):
                     raise FrontendError(f"{node.name}: F.pad requires integer padding")
     records, exact_records = [], []
+    from .topk_dispatch import canonical_routes
     for gm, inputs in zip(gms, examples):
         record = _record(gm, inputs)
+        if canonical_routes(gm, record):
+            record = _record(gm, inputs)
         if _canonical_rms_norms(gm, record):
             record = _record(gm, inputs)
         records.append(record)
@@ -957,8 +961,11 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
         torch.cuda.set_rng_state(state, device)
     # the gradient check differentiates this output twice; the fused SDPA kernels have no double backward on some
     # torch versions, and the math kernel computes the same function
-    with sdpa_kernel(SDPBackend.MATH), _FloatDtype():
-        output = model(*inputs)
+    try:
+        with sdpa_kernel(SDPBackend.MATH), _FloatDtype():
+            output = model(*inputs)
+    except RuntimeError as exc:
+        raise FrontendError(f"graph check could not run the module in float64: {exc}") from exc
     module_outputs = list(output) if isinstance(output, (tuple, list)) else [output]
     return module_outputs, engine_outputs
 
@@ -989,8 +996,11 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
             parameter.grad = None
         engine.zero_grad(set_to_none=True)
         trainable = [parameter for parameter in parameters.values() if parameter.requires_grad]
-        gradients = torch.autograd.grad((module_output.to(dtype) * projection).sum(), trainable,
-                                        retain_graph=True, create_graph=True, allow_unused=True) if trainable and module_output.requires_grad else []
+        try:        # differentiable gradients: the roundoff bound differentiates them by the projection
+            gradients = torch.autograd.grad((module_output.to(dtype) * projection).sum(), trainable,
+                                            retain_graph=True, create_graph=True, allow_unused=True) if trainable and module_output.requires_grad else []
+        except RuntimeError as exc:
+            raise FrontendError(f"graph check could not differentiate the module's gradients: {exc}") from exc
         module_gradients = dict(zip((id(parameter) for parameter in trainable), gradients))
         differentiable = [value for value in inputs if isinstance(value, torch.Tensor) and value.requires_grad]
         module_inputs = torch.autograd.grad((module_output.to(dtype) * projection).sum(), differentiable,
