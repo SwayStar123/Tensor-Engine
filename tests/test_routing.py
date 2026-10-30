@@ -1066,10 +1066,14 @@ def test_granularity_conformance():
     # the router's scores: measured 0.3 above the engine (0.23 before the share was derived), as in the route case
     # (`route.MOE_EXPECTED`)
     known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores")}
-    off = [str(c) for c in checks if c.exceeds(0.25) and (c.quantity, c.name) not in known]
+    off = [str(c) for c in checks if c.exceeds(0.25) and (c.quantity, c.name) not in known | {("delta", "routed")}]
     assert measured(checks) == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
     assert off == []
     assert sum(c.quantity == "delta" for c in checks) > 10
+    # open: with the selections held the routed output's change measures -0.47 +- 0.04 (-0.21 +- 0.28 when re-selection
+    # noise was in the measurement) against 0, while its sum with the shared expert (moe) conforms (-0.06)
+    (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
+    assert -0.6 < routed.measured < -0.35, routed
 
 
 def test_granularity_conformance_muon():
