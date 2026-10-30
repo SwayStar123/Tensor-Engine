@@ -22,7 +22,7 @@ open Exp Claims
 
 /-- The layer's typing context (`LinLayer.Claims` without its scales and its `actions`). -/
 structure LayerCtx {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] {m nn : ℝ → ℕ} (L : LinLayer Ω m nn)
-    (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) : Prop where
+    (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) : Prop where
   hm : ∀ N, 0 < m N
   hn : ∀ N, 0 < nn N
   hX2 : ∀ N j, MemLp (fun ω => X N ω j) 2
@@ -36,7 +36,7 @@ structure LayerCtx {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] {m nn : ℝ 
 def AdamActionsStatement : Prop :=
   ∀ {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (A : Finset String) (r : String → ℝ) {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}, LayerCtx L X DX →
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}, LayerCtx L X DX →
     ∀ {b1 b2 ε : ℝ}, 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε →
     ∀ (g : ∀ N, Ω N → Fin (m N) → Fin (nn N) → ℕ → ℝ) (t : ℕ), 1 ≤ t → ∀ (η : ℕ → ℝ → ℝ) (ηm : ℝ → ℝ),
     (∀ s, 1 ≤ s → s ≤ t → ∀ N, |η s N| ≤ ηm N) →
@@ -54,7 +54,7 @@ theorem adamActionsStatement_holds : AdamActionsStatement := by
 def AdamCsActionsStatement : Prop :=
   ∀ {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (A : Finset String) (r : String → ℝ) {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}, LayerCtx L X DX →
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}, LayerCtx L X DX →
     ∀ {b1 b2 ε : ℝ}, 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε →
     ∀ (g : ∀ N, Ω N → Fin (m N) → Fin (nn N) → ℕ → ℝ) (t : ℕ), 1 ≤ t → ∀ (η : ℕ → ℝ → ℝ) (ηm : ℝ → ℝ),
     (∀ s, 1 ≤ s → s ≤ t → ∀ N, |η s N| ≤ ηm N) →
@@ -72,7 +72,7 @@ theorem adamCsActionsStatement_holds : AdamCsActionsStatement := by
 def LionActionsStatement : Prop :=
   ∀ {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (A : Finset String) (r : String → ℝ) {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}, LayerCtx L X DX →
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}, LayerCtx L X DX →
     ∀ (b1 b2 : ℝ) (g : ∀ N, Ω N → Fin (m N) → Fin (nn N) → ℕ → ℝ) (t : ℕ), 1 ≤ t →
     ∀ (η : ℕ → ℝ → ℝ) (ηm : ℝ → ℝ),
     (∀ s, 1 ≤ s → s ≤ t → ∀ N, |η s N| ≤ ηm N) →
@@ -90,7 +90,7 @@ theorem lionActionsStatement_holds : LionActionsStatement := by
 def MuonActionsStatement : Prop :=
   ∀ {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (A : Finset String) (r : String → ℝ) {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}, LayerCtx L X DX →
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}, LayerCtx L X DX →
     ∀ (ks : ℕ) (eps : ℝ → ℝ), (∀ N, 0 ≤ eps N) → ∀ (d : ∀ N, Ω N → ℕ → Fin (m N) → Fin (nn N) → ℝ) (t : ℕ), 1 ≤ t →
     ∀ (η : ℕ → ℝ → ℝ) (ηm : ℝ → ℝ), (∀ s, 1 ≤ s → s ≤ t → ∀ N, |η s N| ≤ ηm N) →
     (∀ N ω i j, L.ΔW N ω i j = -(η t N) * Ops.orthogonalise ks (eps N) (d N ω t) i j) →
@@ -109,7 +109,7 @@ theorem muonActionsStatement_holds : MuonActionsStatement := by
 def SgdActionsStatement : Prop :=
   ∀ {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (A : Finset String) (r : String → ℝ) {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}, LayerCtx L X DX →
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}, LayerCtx L X DX →
     ∀ {b : ℝ}, 0 ≤ b → b ≤ 1 → ∀ (g : ∀ N, Ω N → Fin (m N) → Fin (nn N) → ℕ → ℝ) (γ : ℝ → ℝ), Nonneg γ →
     ∀ (t : ℕ), 1 ≤ t → (∀ N ω k, k < t → ∑ i, ∑ j, g N ω i j k ^ 2 ≤ m N * nn N * γ N) →
     ∀ (η : ℕ → ℝ → ℝ) (ηm : ℝ → ℝ), (∀ s, 1 ≤ s → s ≤ t → ∀ N, |η s N| ≤ ηm N) →
@@ -127,7 +127,7 @@ theorem sgdActionsStatement_holds : SgdActionsStatement := by
 def SignCoherentActionsStatement : Prop :=
   ∀ {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (A : Finset String) (r : String → ℝ) {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}, LayerCtx L X DX →
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}, LayerCtx L X DX →
     ∀ (bμ bG P : ℝ → ℝ), (∀ N : ℝ, bμ N ≤ bG N) →
     (∀ N ω i j, |L.ΔW N ω i j| ≤ bμ N) → (∀ N ω i j, |L.G N ω i j| ≤ bG N) → (∀ N : ℝ, 1 ≤ N → 0 < P N) →
     (∀ N i, iIndepFun (fun j ω => (X N ω j, L.ΔW N ω i j))) →

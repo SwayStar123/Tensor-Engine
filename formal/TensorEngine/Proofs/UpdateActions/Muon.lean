@@ -29,7 +29,7 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
     r = min(R, fan_in, fan_out)), qmu = σ² rk/(m n) (the flat entry scale) and Gq = n²/rk (the flat gain): the
     `actions` field holds with Ka = 1. Hypotheses: `hmu`, `hgr` (qmu has the scales μ, gr), `hgs` (Gq the gains). -/
 theorem actions_of_muon {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
     (hm : ∀ N, 0 < m N) (hn : ∀ N, 0 < nn N)
     (hX2 : ∀ N j, MemLp (fun ω => X N ω j) 2) (hD2 : ∀ c N j, MemLp (fun ω => DX c N ω j) 2)
     (hW2 : ∀ N i j, MemLp (L.W0 N i j) 2)

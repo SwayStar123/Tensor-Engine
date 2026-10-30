@@ -41,8 +41,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 
 _LAYER = (
     "Layer (`Rules.LinLayer`, as in `LinLayer.Claims`): kf the multiplier, W0 the init part, G the grown part (the sum of "
-    "the past steps), dW the current step, X the layer's input and DX c the changes of the input in the three channels "
-    "(shared, local, prop), all random vectors on a probability space per width N; the executed linear map "
+    "the past steps), dW the current step, X the layer's input and DX c the changes of the input in the four channels "
+    "(shared, local, prop, prop_grown), all random vectors on a probability space per width N; the executed linear map "
     "`Ops.linear` (`Rules.linRV`); the quantity of a tensor is E ms(.) (`Rules.EQ`). `Rules.Actions.LayerCtx`: m, n > 0, "
     "entries of X and of every DX c in L^2, entries of W0 in L^2 with each row independent of each change (used only for "
     "the integrability of the init part's action on a change), entries of dW and G measurable. "

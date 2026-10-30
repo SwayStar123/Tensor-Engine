@@ -64,9 +64,9 @@ theorem linQ_claims (k s a g : ℝ → ℝ) (nn : ℝ → ℕ) (ρ P : ℝ → �
     (ha : Upper A r (fun N => a N ^ 2) μ) (hg : Upper A r (fun N => g N ^ 2) μ) (Cρ : ℝ)
     (hρ : ∀ N : ℝ, 1 ≤ N → 1 ≤ ρ N ∧ ρ N ≤ Cρ) (hP : Upper A r P pg) (hP0 : Nonneg P)
     (hGq : UpperSum A r (fun N => (nn N : ℝ) ^ 2) gs)
-    (hin : Nonneg qin.1 ∧ Nonneg qin.2.1 ∧ Nonneg qin.2.2.1 ∧ Nonneg qin.2.2.2) :
+    (hin : Nonneg qin.1 ∧ Nonneg qin.2.1 ∧ Nonneg qin.2.2.1 ∧ Nonneg qin.2.2.2.1 ∧ Nonneg qin.2.2.2.2) :
     LinearInitClaims A r qin (linQ k s a g nn ρ P (fun N => N ^ val A r fi) qin) σ μ μ kx fi pg gs := by
-  obtain ⟨n1, n2, n3, n4⟩ := hin
+  obtain ⟨n1, n2, n3, n4, n5⟩ := hin
   have hkk : Upper A r (fun N => k N ^ 2 * ρ N) kx := by
     have := upper_fmul (q := fun N => k N ^ 2) (ρ := ρ) (c := Cρ) (fun N hN => ⟨by linarith [(hρ N hN).1],
       (hρ N hN).2⟩) (fun N _ => sq_nonneg _) hk
@@ -75,17 +75,22 @@ theorem linQ_claims (k s a g : ℝ → ℝ) (nn : ℝ → ℕ) (ρ P : ℝ → �
   have nqG : Nonneg (fun N => a N ^ 2 + g N ^ 2) := fun N _ => by positivity
   refine ⟨fun N => s N ^ 2, fun N => k N ^ 2 * ρ N, fun N => N ^ val A r fi, fun N => a N ^ 2,
     fun N => a N ^ 2 + g N ^ 2, P, fun N => (nn N : ℝ) ^ 2, 3, hs, hkk, fun N _ => rfl, ha, upper_add ha hg, hP, hGq,
-    ⟨nonneg_sq s, nkk, nonneg_sq a, nqG, hP0, fun N _ => sq_nonneg _⟩, ⟨n1, n2, n3, n4⟩, ⟨?_, ?_, ?_⟩,
-    fun N _ => by simp only [linQ], fun N _ => le_refl _, fun N _ => le_refl _, fun N _ => le_refl _⟩
+    ⟨nonneg_sq s, nkk, nonneg_sq a, nqG, hP0, fun N _ => sq_nonneg _⟩,
+    ⟨n1, fun c => by fin_cases c <;> assumption⟩, fun c => ?_, fun N _ => by simp only [linQ], fun N _ => le_refl _,
+    fun N _ => le_refl _, fun N _ => le_refl _, fun N _ => le_refl _⟩
+  fin_cases c
   · intro N hN
     have := n1 N hN; have := n2 N hN; have := nkk N hN; have := nqG N hN
-    simp only [linQ]; positivity
+    simp only [chq, linQ]; positivity
   · intro N hN
     have := n2 N hN; have := n3 N hN; have := nkk N hN; have := nqG N hN; have := hP0 N hN
-    simp only [linQ]; positivity
+    simp only [chq, linQ]; positivity
   · intro N hN
-    have := n4 N hN; have := nkk N hN; have := nqG N hN; have := hP0 N hN
-    simp only [linQ]; positivity
+    have := n4 N hN; have := n5 N hN; have := nkk N hN; have := hP0 N hN
+    simp only [chq, linQ]; positivity
+  · intro N hN
+    have := n4 N hN; have := n5 N hN; have := nkk N hN; have := nqG N hN
+    simp only [chq, linQ]; positivity
 
 end TensorEngine.Rules.TrainedAttn
 
@@ -102,9 +107,10 @@ variable {p : Par} {V H D T : ℝ → ℕ} {ed hk : Exp}
 /-- The quantities of a linear op are nonnegative. -/
 theorem linQ_nonneg (k s a g : ℝ → ℝ) (nn : ℝ → ℕ) (ρ P Nfi : ℝ → ℝ) (qin : ChangeQ) (N : ℝ) (hρ : 0 ≤ ρ N)
     (hP : 0 ≤ P N) (hNf : 0 ≤ Nfi N) (h1 : 0 ≤ qin.1 N) (h2 : 0 ≤ qin.2.1 N) (h3 : 0 ≤ qin.2.2.1 N)
-    (h4 : 0 ≤ qin.2.2.2 N) :
+    (h4 : 0 ≤ qin.2.2.2.1 N) (h5 : 0 ≤ qin.2.2.2.2 N) :
     0 ≤ (linQ k s a g nn ρ P Nfi qin).1 N ∧ 0 ≤ (linQ k s a g nn ρ P Nfi qin).2.1 N ∧
-    0 ≤ (linQ k s a g nn ρ P Nfi qin).2.2.1 N ∧ 0 ≤ (linQ k s a g nn ρ P Nfi qin).2.2.2 N := by
+    0 ≤ (linQ k s a g nn ρ P Nfi qin).2.2.1 N ∧ 0 ≤ (linQ k s a g nn ρ P Nfi qin).2.2.2.1 N ∧
+    0 ≤ (linQ k s a g nn ρ P Nfi qin).2.2.2.2 N := by
   have hk := sq_nonneg (k N)
   have hs := sq_nonneg (s N)
   have ha := sq_nonneg (a N)
@@ -114,13 +120,14 @@ theorem linQ_nonneg (k s a g : ℝ → ℝ) (nn : ℝ → ℕ) (ρ P Nfi : ℝ �
   have hkrs : 0 ≤ k N ^ 2 * ρ N * s N ^ 2 := mul_nonneg hkr hs
   have hkrsP : 0 ≤ k N ^ 2 * ρ N * s N ^ 2 * P N := mul_nonneg hkrs hP
   have hkrg : 0 ≤ k N ^ 2 * ρ N * (a N ^ 2 + g N ^ 2) := mul_nonneg hkr hag
-  refine ⟨?_, ?_, ?_, ?_⟩ <;> simp only [linQ]
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> simp only [linQ]
   · exact mul_nonneg hkrs (mul_nonneg hNf h1)
   · exact mul_nonneg (by norm_num) (add_nonneg (mul_nonneg hn (mul_nonneg (mul_nonneg hkr ha) h1))
       (mul_nonneg hn (mul_nonneg hkrg h2)))
   · exact mul_nonneg (by norm_num) (add_nonneg (add_nonneg (mul_nonneg hkrsP h3) (mul_nonneg hn (mul_nonneg hkrg h3)))
       (mul_nonneg hkrsP h2))
-  · exact mul_nonneg (by norm_num) (add_nonneg (mul_nonneg hkrsP h4) (mul_nonneg hn (mul_nonneg hkrg h4)))
+  · exact mul_nonneg (by norm_num) (mul_nonneg hkrsP (add_nonneg h4 h5))
+  · exact mul_nonneg (by norm_num) (mul_nonneg hn (mul_nonneg hkrg (add_nonneg h4 h5)))
 
 theorem size_one_le {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) : ∀ N : ℝ, 1 ≤ N → (1 : ℝ) ≤ n N := by
   intro N hN
@@ -165,21 +172,25 @@ theorem upper_PS (S : Scales A r p V H D T ed hk) : Upper A r (PS H D) (Attn.wid
 theorem PS_nonneg : Nonneg (PS H D) := fun N _ => by unfold PS; positivity
 
 theorem q2_nonneg (S : Scales A r p V H D T ed hk) :
-    Nonneg (q2 p V H D).1 ∧ Nonneg (q2 p V H D).2.1 ∧ Nonneg (q2 p V H D).2.2.1 ∧ Nonneg (q2 p V H D).2.2.2 := by
+    Nonneg (q2 p V H D).1 ∧ Nonneg (q2 p V H D).2.1 ∧ Nonneg (q2 p V H D).2.2.1 ∧ Nonneg (q2 p V H D).2.2.2.1 ∧
+      Nonneg (q2 p V H D).2.2.2.2 := by
   have hrel : ∀ b : ℝ → ℝ, Nonneg b → Nonneg (relQ p.γ p.xl b) := fun b hb N hN => by
     have := lower_pos S.xl N hN
     have := hb N hN
     unfold relQ; exact mul_nonneg (by positivity) (le_min (by positivity) (by norm_num))
-  have n0 : Nonneg (q0 V).1 ∧ Nonneg (q0 V).2.1 ∧ Nonneg (q0 V).2.2.1 ∧ Nonneg (q0 V).2.2.2 :=
-    ⟨fun N _ => by simp [q0], fun N _ => le_rfl, fun N _ => le_rfl, fun N _ => le_rfl⟩
-  have n1 : Nonneg (q1 p V H D).2.1 ∧ Nonneg (q1 p V H D).2.2.1 ∧ Nonneg (q1 p V H D).2.2.2 := by
+  have n0 : Nonneg (q0 V).1 ∧ Nonneg (q0 V).2.1 ∧ Nonneg (q0 V).2.2.1 ∧ Nonneg (q0 V).2.2.2.1 ∧
+      Nonneg (q0 V).2.2.2.2 :=
+    ⟨fun N _ => by simp [q0], fun N _ => le_rfl, fun N _ => le_rfl, fun N _ => le_rfl, fun N _ => le_rfl⟩
+  have n1 : Nonneg (q1 p V H D).2.1 ∧ Nonneg (q1 p V H D).2.2.1 ∧ Nonneg (q1 p V H D).2.2.2.1 ∧
+      Nonneg (q1 p V H D).2.2.2.2 := by
     have h := fun N (hN : 1 ≤ N) => linQ_nonneg p.ke p.sE p.aE p.gE V (rho (PE V H D) (fun _ => 1)) (PE V H D)
       (fun _ => 1) (q0 V) N (le_trans zero_le_one (one_le_rho _ _ _)) (by unfold PE; positivity) zero_le_one
-      (n0.1 N hN) (n0.2.1 N hN) (n0.2.2.1 N hN) (n0.2.2.2 N hN)
-    exact ⟨fun N hN => (h N hN).2.1, fun N hN => (h N hN).2.2.1, fun N hN => (h N hN).2.2.2⟩
+      (n0.1 N hN) (n0.2.1 N hN) (n0.2.2.1 N hN) (n0.2.2.2.1 N hN) (n0.2.2.2.2 N hN)
+    exact ⟨fun N hN => (h N hN).2.1, fun N hN => (h N hN).2.2.1, fun N hN => (h N hN).2.2.2.1,
+      fun N hN => (h N hN).2.2.2.2⟩
   exact ⟨fun N _ => sq_nonneg _, fun N hN => by
       have := hrel _ n1.1 N hN; simp only [q2]; positivity,
-    hrel _ n1.2.1, hrel _ n1.2.2⟩
+    hrel _ n1.2.1, hrel _ n1.2.2.1, hrel _ n1.2.2.2⟩
 
 end Prefix
 

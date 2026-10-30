@@ -61,7 +61,7 @@ theorem abs_lionDir_le (b1 b2 : ℝ) (g : ℕ → ℝ) (s : ℕ) : |lionDir b1 b
 
 /-- **Lion / sign descent: the same with entries at most 1** (claims.SIGN_STEP). -/
 theorem actions_of_lion {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
     (hm : ∀ N, 0 < m N) (hn : ∀ N, 0 < nn N)
     (hX2 : ∀ N j, MemLp (fun ω => X N ω j) 2) (hD2 : ∀ c N j, MemLp (fun ω => DX c N ω j) 2)
     (hW2 : ∀ N i j, MemLp (L.W0 N i j) 2)

@@ -31,13 +31,16 @@ theorem mlp2_output_change_inProb (E : ∀ N, Set (Ω N)) (M T : Mlp2Net Ω d0 n
     (∀ e, v.2.2.1 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
       volume.real {ω : Ω N | t * (C * N ^ (2 * val A r e)) ≤ Ops.meanSquare (n3 N) (M.dz3 1 N ω)}
         ≤ 1 / t + volume.real (E N)ᶜ) ∧
-    (∀ e, v.2.2.2 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
+    (∀ e, v.2.2.2.1 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
       volume.real {ω : Ω N | t * (C * N ^ (2 * val A r e)) ≤ Ops.meanSquare (n3 N) (M.dz3 2 N ω)}
+        ≤ 1 / t + volume.real (E N)ᶜ) ∧
+    (∀ e, v.2.2.2.2 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
+      volume.real {ω : Ω N | t * (C * N ^ (2 * val A r e)) ≤ Ops.meanSquare (n3 N) (M.dz3 3 N ω)}
         ≤ 1 / t + volume.real (E N)ᶜ) := by
   intro v
   have h8 := hT 8 (by decide)
-  obtain ⟨-, h1, h2, h3⟩ := h8
-  refine ⟨fun e he => ?_, fun e he => ?_, fun e he => ?_⟩
+  obtain ⟨-, h1, h2, h3, h4⟩ := h8
+  refine ⟨fun e he => ?_, fun e he => ?_, fun e he => ?_, fun e he => ?_⟩
   · rw [he] at h1
     exact inProb_of_upper (A := A) (r := r) (M.dz3 0) (T.dz3 0) E (fun N ω hω => ((hag N ω hω) 0).2.2.2.2.2.2.2.symm)
       (hMs 0) h1
@@ -47,5 +50,8 @@ theorem mlp2_output_change_inProb (E : ∀ N, Set (Ω N)) (M T : Mlp2Net Ω d0 n
   · rw [he] at h3
     exact inProb_of_upper (A := A) (r := r) (M.dz3 2) (T.dz3 2) E (fun N ω hω => ((hag N ω hω) 2).2.2.2.2.2.2.2.symm)
       (hMs 2) h3
+  · rw [he] at h4
+    exact inProb_of_upper (A := A) (r := r) (M.dz3 3) (T.dz3 3) E (fun N ω hω => ((hag N ω hω) 3).2.2.2.2.2.2.2.symm)
+      (hMs 3) h4
 
 end TensorEngine.Rules.Trained

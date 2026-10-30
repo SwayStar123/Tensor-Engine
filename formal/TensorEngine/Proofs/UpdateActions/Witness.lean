@@ -56,7 +56,7 @@ def layer (dW : ∀ N, Unit → Fin (nn N) → Fin (nn N) → ℝ) : LinLayer (f
   ΔW := dW
 
 def X0 : ∀ N, Unit → Fin (nn N) → ℝ := fun _ _ _ => 0
-def DX0 : Fin 3 → ∀ N, Unit → Fin (nn N) → ℝ := fun _ _ _ _ => 0
+def DX0 : Fin 4 → ∀ N, Unit → Fin (nn N) → ℝ := fun _ _ _ _ => 0
 
 theorem ctx (dW : ∀ N, Unit → Fin (nn N) → Fin (nn N) → ℝ) : LayerCtx (layer dW) X0 DX0 where
   hm := nn_pos

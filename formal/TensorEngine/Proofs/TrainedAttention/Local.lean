@@ -45,19 +45,19 @@ noncomputable def spec (s : ℝ) (m nn : ℕ) : ℝ := 64 * s ^ 2 * ((nn : ℝ) 
 theorem spec_nonneg (s : ℝ) (m nn : ℕ) : 0 ≤ spec s m nn := by unfold spec; positivity
 
 /-- **A trained linear op, locally**: the init part through its operator norm, the step and the grown part through
-    their entry bounds (a, g), for ANY input and changes. The three channel bounds are the shapes of the model's
+    their entry bounds (a, g), for ANY input and changes. The four channel bounds are the shapes of the model's
     linear delta (K = 3). -/
 theorem linear_local {m nn : ℕ} (hm : 0 < m) (hnn : 0 < nn) (k s a g : ℝ) (W0 G ΔW : Fin m → Fin nn → ℝ)
     (hW0 : OpB m nn (64 * s ^ 2) W0) (hΔ : ∀ i j, |ΔW i j| ≤ a) (hG : ∀ i j, |G i j| ≤ g)
-    (x : Fin nn → ℝ) (dx : Fin 3 → Fin nn → ℝ) (X : ℝ) (B : Fin 3 → ℝ) (hX : meanSquare nn x ≤ X)
+    (x : Fin nn → ℝ) (dx : Fin 4 → Fin nn → ℝ) (X : ℝ) (B : Fin 4 → ℝ) (hX : meanSquare nn x ≤ X)
     (hB : ∀ c, meanSquare nn (dx c) ≤ B c) :
     meanSquare m (linear k W0 x) ≤ k ^ 2 * spec s m nn * X ∧
     meanSquare m (lchg k W0 G ΔW x dx 0) ≤ 3 * ((nn : ℝ) ^ 2 * k ^ 2 * a ^ 2 * X
       + (nn : ℝ) ^ 2 * k ^ 2 * (a ^ 2 + g ^ 2) * B 0) ∧
     meanSquare m (lchg k W0 G ΔW x dx 1) ≤ 3 * (k ^ 2 * spec s m nn * B 1
       + (nn : ℝ) ^ 2 * k ^ 2 * (a ^ 2 + g ^ 2) * B 1 + k ^ 2 * spec s m nn * B 0) ∧
-    meanSquare m (lchg k W0 G ΔW x dx 2) ≤ 3 * (k ^ 2 * spec s m nn * B 2
-      + (nn : ℝ) ^ 2 * k ^ 2 * (a ^ 2 + g ^ 2) * B 2) := by
+    meanSquare m (lchg k W0 G ΔW x dx 2) ≤ 3 * (k ^ 2 * spec s m nn * (B 2 + B 3)) ∧
+    meanSquare m (lchg k W0 G ΔW x dx 3) ≤ 3 * ((nn : ℝ) ^ 2 * k ^ 2 * (a ^ 2 + g ^ 2) * (B 2 + B 3)) := by
   have hk2 := sq_nonneg k
   have hsp := spec_nonneg s m nn
   have hn2 : (0 : ℝ) ≤ (nn : ℝ) ^ 2 := sq_nonneg _
@@ -71,7 +71,7 @@ theorem linear_local {m nn : ℕ} (hm : 0 < m) (hnn : 0 < nn) (k s a g : ℝ) (W
   have hGa : ∀ u, meanSquare m (linear k G u) ≤ (nn : ℝ) ^ 2 * k ^ 2 * g ^ 2 * meanSquare nn u := fun u => by
     have := ms_linear_entry k g G hG u; linarith
   have hm0 : ∀ u : Fin nn → ℝ, 0 ≤ meanSquare nn u := meanSquare_nonneg nn
-  refine ⟨(hP x).trans (mul_le_mul_of_nonneg_left hX (by positivity)), ?_, ?_, ?_⟩
+  refine ⟨(hP x).trans (mul_le_mul_of_nonneg_left hX (by positivity)), ?_, ?_, ?_, ?_⟩
   · have h3 := ms_add3 m (linear k ΔW x) (linear k ΔW (dx 0)) (linear k G (dx 0))
     have e1 := hU x
     have e2 := hU (dx 0)
@@ -98,17 +98,27 @@ theorem linear_local {m nn : ℕ} (hm : 0 < m) (hnn : 0 < nn) (k s a g : ℝ) (W
       mul_le_mul_of_nonneg_left (hB 0) (by positivity)
     show meanSquare m (fun i => linear k W0 (dx 1) i + linear k G (dx 1) i + linear k W0 (dx 0) i) ≤ _
     linarith
-  · have h2 := ms_add2 m (linear k W0 (dx 2)) (linear k G (dx 2))
+  · have h2 := ms_add2 m (linear k W0 (dx 2)) (linear k W0 (dx 3))
     have e1 := hP (dx 2)
-    have e2 := hGa (dx 2)
+    have e2 := hP (dx 3)
     have c1 : k ^ 2 * spec s m nn * meanSquare nn (dx 2) ≤ k ^ 2 * spec s m nn * B 2 :=
       mul_le_mul_of_nonneg_left (hB 2) (by positivity)
-    have c2 : (nn : ℝ) ^ 2 * k ^ 2 * g ^ 2 * meanSquare nn (dx 2) ≤ (nn : ℝ) ^ 2 * k ^ 2 * (a ^ 2 + g ^ 2) * B 2 :=
+    have c2 : k ^ 2 * spec s m nn * meanSquare nn (dx 3) ≤ k ^ 2 * spec s m nn * B 3 :=
+      mul_le_mul_of_nonneg_left (hB 3) (by positivity)
+    have c4 : 0 ≤ k ^ 2 * spec s m nn * (B 2 + B 3) :=
+      mul_nonneg (by positivity) (add_nonneg (le_trans (hm0 _) (hB 2)) (le_trans (hm0 _) (hB 3)))
+    show meanSquare m (fun i => linear k W0 (dx 2) i + linear k W0 (dx 3) i) ≤ _
+    nlinarith
+  · have h2 := ms_add2 m (linear k G (dx 2)) (linear k G (dx 3))
+    have e1 := hGa (dx 2)
+    have e2 := hGa (dx 3)
+    have c1 : (nn : ℝ) ^ 2 * k ^ 2 * g ^ 2 * meanSquare nn (dx 2) ≤ (nn : ℝ) ^ 2 * k ^ 2 * (a ^ 2 + g ^ 2) * B 2 :=
       mul_le_mul (mul_le_mul_of_nonneg_left hga (by positivity)) (hB 2) (hm0 _) (by positivity)
-    have hB2 : 0 ≤ B 2 := le_trans (hm0 _) (hB 2)
-    have c4 : 0 ≤ k ^ 2 * spec s m nn * B 2 := by positivity
-    have c5 : 0 ≤ (nn : ℝ) ^ 2 * k ^ 2 * (a ^ 2 + g ^ 2) * B 2 := by positivity
-    show meanSquare m (fun i => linear k W0 (dx 2) i + linear k G (dx 2) i) ≤ _
-    linarith
+    have c2 : (nn : ℝ) ^ 2 * k ^ 2 * g ^ 2 * meanSquare nn (dx 3) ≤ (nn : ℝ) ^ 2 * k ^ 2 * (a ^ 2 + g ^ 2) * B 3 :=
+      mul_le_mul (mul_le_mul_of_nonneg_left hga (by positivity)) (hB 3) (hm0 _) (by positivity)
+    have c4 : 0 ≤ (nn : ℝ) ^ 2 * k ^ 2 * (a ^ 2 + g ^ 2) * (B 2 + B 3) :=
+      mul_nonneg (by positivity) (add_nonneg (le_trans (hm0 _) (hB 2)) (le_trans (hm0 _) (hB 3)))
+    show meanSquare m (fun i => linear k G (dx 2) i + linear k G (dx 3) i) ≤ _
+    nlinarith
 
 end TensorEngine.Rules.TrainedAttn

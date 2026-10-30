@@ -14,9 +14,9 @@ open Ops
 
 /-! ### norms -/
 
-theorem norm_local {n : ℕ} (eps : ℝ) (heps : 0 ≤ eps) (G dG x : Fin n → ℝ) (dx : Fin 3 → Fin n → ℝ)
+theorem norm_local {n : ℕ} (eps : ℝ) (heps : 0 ≤ eps) (G dG x : Fin n → ℝ) (dx : Fin 4 → Fin n → ℝ)
     (γ a xl : ℝ) (hG : ∀ i, |G i| ≤ γ) (hdG : ∀ i, |dG i| ≤ a) (hxl : 0 < xl) (hx : xl ≤ meanSquare n x)
-    (B : Fin 3 → ℝ) (hB : ∀ c, meanSquare n (dx c) ≤ B c) :
+    (B : Fin 4 → ℝ) (hB : ∀ c, meanSquare n (dx c) ≤ B c) :
     meanSquare n (rmsnormGain eps G x) ≤ γ ^ 2 ∧
     ∀ c, meanSquare n (nchg eps G dG x dx c)
       ≤ 2 * γ ^ 2 * min (4 * B c / xl) 4 + (if c = 0 then 2 * a ^ 2 else 0) := by

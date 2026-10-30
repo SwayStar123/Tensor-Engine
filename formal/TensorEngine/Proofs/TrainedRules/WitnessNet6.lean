@@ -24,10 +24,10 @@ theorem sdq_upper (q : ℝ) (e : Exp) (hq : val A r e = q) : Upper A r (fun N : 
   rw [← Real.rpow_natCast, ← Real.rpow_mul (by linarith), hq, one_mul]
   norm_num [mul_comm]
 
-theorem tn_dh1_memLp (c : Fin 3) (N : ℝ) (j : Fin (n1 N)) : MemLp (fun ω : Om N => Tn.dh1 c N ω j) 2 :=
+theorem tn_dh1_memLp (c : Fin 4) (N : ℝ) (j : Fin (n1 N)) : MemLp (fun ω : Om N => Tn.dh1 c N ω j) 2 :=
   memLp_of_zero N _ (fun ω => (tn_zero N ω c).2.2.1) j
 
-theorem tn_dh2_memLp (c : Fin 3) (N : ℝ) (j : Fin (n2 N)) : MemLp (fun ω : Om N => Tn.dh2 c N ω j) 2 :=
+theorem tn_dh2_memLp (c : Fin 4) (N : ℝ) (j : Fin (n2 N)) : MemLp (fun ω : Om N => Tn.dh2 c N ω j) 2 :=
   memLp_of_zero N _ (fun ω => (tn_zero N ω c).2.2.2.2.2.1) j
 
 theorem witness_tbase : Mlp2TBase Tn A r := by
