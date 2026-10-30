@@ -111,6 +111,28 @@ def _spatial_tuple(value, dimensions: int) -> tuple:
     return (value,) * dimensions if isinstance(value, int) else tuple(value)
 
 
+def _expression(value) -> str:
+    """An FX scalar expression as source text, for messages."""
+    if not isinstance(value, fx.Node):
+        return str(value)
+    if value.op in ("placeholder", "get_attr"):
+        return value.name
+    args = [_expression(arg) for arg in value.args]
+    name = getattr(value.target, "__name__", str(value.target))
+    symbol = {"add": "+", "sub": "-", "mul": "*", "floordiv": "//"}.get(name)
+    if symbol and len(args) == 2:
+        return f"({args[0]} {symbol} {args[1]})"
+    if value.target is getattr:
+        return f"{args[0]}.{value.args[1]}"
+    if name == "getitem":
+        return f"{args[0]}[{args[1]}]"
+    if name == "sym_size.int" or value.op == "call_method" and name == "size":
+        return f"{args[0]}.shape[{args[1]}]" if len(args) == 2 else f"{args[0]}.size()"
+    if value.op == "call_method":
+        return f"{args[0]}.{name}({', '.join(args[1:])})"
+    return f"{name}({', '.join(args)})"
+
+
 def original_parameter_name(name: str) -> str:
     """The model's parameter name before torch parametrization renamed its state-dict key."""
     match = _PARAMETRIZATION_NAME.match(name)
@@ -1836,6 +1858,7 @@ class _Builder:
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
         self.exact_records = exact_records     # float64 values, for the fixed tables the graph stores
         self.pretrained = pretrained
+        self.unit_batch = False                    # an input's example has batch extent 1 (Dynamo erases it)
         self.axis_ratios = [v[1] / v[0] for v in axes.values()]
         self.layouts, self.free, self.stacks = layouts, free, stacks
         self.stream_input: dict[str, str] = {}     # stack prefix -> name of the node that enters it
@@ -1931,23 +1954,22 @@ class _Builder:
             return axes[axis % len(axes)]
         return None
 
-    def extent_role(self, extent) -> str | None:
-        """The role of the one axis kind a scalar extent derives from (reads of axes through arithmetic); None for a
-        literal, a mix of roles, or a value that is not an axis extent."""
+    def extent_roles(self, extent) -> set[str] | None:
+        """The roles of the axes a scalar extent reads through arithmetic (empty for a literal); None if it is built
+        from anything else."""
         arithmetic = (operator.add, operator.sub, operator.mul, operator.floordiv)
         roles = set()
         pending = [extent]
         while pending:
             value = pending.pop()
-            if isinstance(value, Axis):
-                roles.add(value.role)
-            elif isinstance(value, fx.Node) and self.read_axis(value) is not None:
-                roles.add(self.read_axis(value).role)
+            axis = value if isinstance(value, Axis) else self.read_axis(value)
+            if axis is not None:
+                roles.add(axis.role)
             elif isinstance(value, fx.Node) and value.op == "call_function" and value.target in arithmetic:
                 pending.extend(value.args)
             elif not isinstance(value, numbers.Number):
                 return None
-        return roles.pop() if len(roles) == 1 else None
+        return roles
 
     def runtime_extent(self, value):
         """The runtime position extent read by an FX scalar expression, if it directly reads one."""
@@ -2626,6 +2648,7 @@ class _Builder:
         axes = []
         for k, letter in enumerate(layout):
             role = {"B": "batch", "F": "feat", "C": "feat"}.get(letter, "pos")
+            self.unit_batch |= role == "batch" and 1 in self.sizes(n, k)
             dynamic = ("input", n.name, k) if role == "pos" else None
             if dynamic is not None:
                 self.g.position_extents[(n.name, k)] = self.extent(n, k)
@@ -3493,14 +3516,15 @@ class _Builder:
             # the role of the axis its new extent reads
             rank = len(self.shapes(n1)[0])
             new = rank - len(args[0].axes)
-            sizes = n1.args[1:]
+            sizes = n1.args[1:] or tuple(v for key, v in n1.kwargs.items() if key in ("size", "repeats"))
             if len(sizes) == 1 and isinstance(sizes[0], fx.Node) and sizes[0].target is torch.Size:
                 sizes = sizes[0].args       # a Dynamo size built from extents
             extents = self.shape_axes(sizes[0]) if len(sizes) == 1 else None
             if extents is None:
                 extents = list(sizes[0] if len(sizes) == 1 and isinstance(sizes[0], (tuple, list)) else sizes)
             if len(extents) != rank:
-                raise FrontendError(f"{n1.name}: {t} sizes {extents} do not list the {rank} axes of its output")
+                raise FrontendError(f"{n1.name}: {t} sizes {[_expression(e) for e in extents]} do not list the {rank} "
+                                    "axes of its output")
             if t == "repeat" and not all(
                     out == source or source == 1 for k in range(len(args[0].axes))
                     for out, source in zip(self.sizes(n1, k + new), self.sizes(n1.args[0], k))):
@@ -3508,15 +3532,27 @@ class _Builder:
             axes = []
             for k, extent in enumerate(extents):
                 source = args[0].axes[k - new] if k >= new else None
-                before = self.sizes(n1.args[0], k - new) if source is not None else (1,) * len(self.records)
-                if self.sizes(n1, k) == before:
+                roles = self.extent_roles(extent)
+                grown = self.sizes(n1, k) != (self.sizes(n1.args[0], k - new) if source is not None
+                                              else (1,) * len(self.records))
+                if roles == {"batch"}:
+                    axes.append(Axis("batch"))
+                elif not grown:
+                    if roles == set() and source is not None and source.role == "pos" and self.unit_batch \
+                            and set(self.sizes(n1, k)) == {1}:
+                        raise FrontendError(
+                            f"{n1.name}: {t} keeps a size-1 axis of ids at a literal extent, which with a batch "
+                            "extent of 1 in the example may be the batch (Dynamo erases size-1 extents); use an "
+                            "example with batch > 1")
                     axes.append(source or Axis("batch"))
-                    continue
-                role = self.extent_role(extent)
-                if role not in ("batch", "pos"):
-                    raise FrontendError(f"{n1.name}: {t} grows an axis of ids to extent {extent}, which reads no "
-                                        "batch or position axis")
-                axes.append(source if role == "pos" and source is not None else Axis(role))
+                elif roles == {"pos"}:
+                    axes.append(source or Axis("pos"))
+                else:
+                    reason = ("is not built from axis extents" if roles is None else
+                              "reads no axis" if not roles else f"mixes the roles {sorted(roles)}"
+                              if len(roles) > 1 else f"reads a {next(iter(roles))} axis")
+                    raise FrontendError(f"{n1.name}: {t} grows an axis of ids to extent {_expression(extent)}, which "
+                                        f"{reason}, not a batch or position axis")
             return replace(args[0], axes=axes)
         if t is torch.arange:
             return Value(None, [Axis("pos")], "ids", encoding="position_index")

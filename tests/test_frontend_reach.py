@@ -494,12 +494,20 @@ class _PositionTable(nn.Module):
             count = tokens.shape[0] * 1
         elif self.extent == "literal":
             count = 2
+        elif self.extent == "mixed":
+            count = tokens.shape[0] * tokens.shape[1]
+        elif self.extent == "size_call":
+            count = tokens.size(0)
         else:
-            count = tokens.shape[0] if self.extent == "batch" else tokens.shape[1]
+            count = tokens.shape[0] if self.extent in ("batch", "keyword") else tokens.shape[1]
         if self.extent == "shape_slice":
             ids = ids.expand(tokens.shape[:2])
         elif self.extent == "size_slice":
             ids = ids.expand(tokens.size()[:2])
+        elif self.extent == "torch_size":
+            ids = ids.expand(torch.Size([tokens.shape[0], tokens.shape[1]]))
+        elif self.extent == "keyword":
+            ids = ids.expand(size=(count, -1)) if self.replicate == "expand" else ids.repeat(repeats=(count, 1))
         else:
             ids = ids.repeat(count, 1) if self.replicate == "repeat" else ids.expand(count, -1)
         if self.reduce:
@@ -516,7 +524,7 @@ def _trace_positions(replicate, extent, use_export, **options):
 
 @pytest.mark.parametrize("use_export", [False, True])
 @pytest.mark.parametrize("replicate", ["repeat", "expand"])
-@pytest.mark.parametrize("extent", ["batch", "unpack", "arithmetic"])
+@pytest.mark.parametrize("extent", ["batch", "unpack", "arithmetic", "size_call"])
 def test_position_ids_replicated_over_the_batch_index_a_table(extent, replicate, use_export):
     """The replicated axis's extent reads the batch (directly, through ``b, t = x.shape[:2]`` or arithmetic), so it is
     the batch axis (fails as a position axis), and a mean over it is rejected as a batch reduction."""
@@ -526,7 +534,7 @@ def test_position_ids_replicated_over_the_batch_index_a_table(extent, replicate,
 
 
 @pytest.mark.parametrize("use_export", [False, True])
-@pytest.mark.parametrize("extent", ["shape_slice", "size_slice"])
+@pytest.mark.parametrize("extent", ["shape_slice", "size_slice", "torch_size"])
 def test_position_ids_expanded_to_a_shape_slice_index_a_table(extent, use_export):
     _trace_positions("expand", extent, use_export)
     with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
@@ -535,9 +543,46 @@ def test_position_ids_expanded_to_a_shape_slice_index_a_table(extent, use_export
 
 @pytest.mark.parametrize("use_export", [False, True])
 @pytest.mark.parametrize("replicate", ["repeat", "expand"])
-def test_position_ids_replicated_to_a_literal_extent_reject(replicate, use_export):
-    with pytest.raises(FrontendError, match=r"grows an axis of ids to extent 2, which reads no batch or position"):
-        _trace_positions(replicate, "literal", use_export)
+def test_position_ids_replicated_by_keyword_sizes(replicate, use_export):
+    _trace_positions(replicate, "keyword", use_export)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+def test_position_ids_replicated_over_another_inputs_batch_extent(use_export):
+    class TwoInputs(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.table = nn.Parameter(torch.randn(8, width))
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x, y):
+            ids = torch.arange(x.shape[1]).unsqueeze(0).expand(y.shape[0], -1)
+            return self.out(x + self.table[ids] + y).mean(1)
+
+    trace(TwoInputs, lambda m: (torch.randn(2, 4, m.width), torch.randn(2, 4, m.width)), (8, 16),
+          {"x": "BTF", "y": "BTF"}, use_export=use_export)
+
+
+@pytest.mark.parametrize("replicate", ["repeat", "expand"])
+def test_a_batch_of_one_keeps_its_role_under_fx_and_rejects_under_export(replicate):
+    """FX keeps the batch extent's lineage; Dynamo erases a size-1 extent to a literal, so the replicated axis cannot
+    be told from a position axis and the example is rejected rather than traced differently."""
+    def build(use_export, **options):
+        return trace(lambda width: _PositionTable(width, replicate, "batch", **options),
+                     lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=use_export)
+
+    build(False)
+    with pytest.raises(FrontendError, match="mean over the batch axis is not supported"):
+        build(False, reduce=True)
+    with pytest.raises(FrontendError, match="keeps a size-1 axis of ids at a literal extent"):
+        build(True)
+
+
+def test_position_ids_replicated_over_a_mix_of_roles_reject():
+    with pytest.raises(FrontendError, match=r"to extent \(tokens.shape\[0\] \* tokens.shape\[1\]\), which mixes the "
+                                            r"roles \['batch', 'pos'\]"):
+        _trace_positions("expand", "mixed", False, reduce=True)
 
 
 def test_position_id_sizes_that_do_not_list_the_output_axes_reject():
@@ -695,37 +740,24 @@ def test_same_padded_convolution_is_live_at_its_executed_sizes(use_export):
     assert [finding.kind for finding in lint(traced)] == []
 
 
-class _Frozen(nn.Module):
-    """Each kind of parameter read: a lookup table, a linear weight, a bias and a norm gain."""
+def test_a_pretrained_frozen_lookup_table_summed_into_a_normalised_stream_derives():
+    """The table's grown part has value 1, which equals `propagation_split`'s second term; the claim has no forward
+    classification for it, so the term is classified by its role, as a dense pretrained weight's is."""
+    from tensor_engine import ADAM, derive, parameterize
 
-    def __init__(self, width, frozen):
-        super().__init__()
-        self.width = width
-        self.table = nn.Parameter(torch.randn(8, width), requires_grad=frozen != "table")
-        self.proj = nn.Linear(width, width, bias=False)
-        self.norm = nn.LayerNorm(width)
-        self.shift = nn.Parameter(torch.randn(width), requires_grad=frozen != "bias")
-        self.proj.weight.requires_grad_(frozen != "linear")
-        self.norm.weight.requires_grad_(frozen != "gain")
-        self.out = nn.Linear(width, 3, bias=False)
+    class Positions(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.table = nn.Parameter(torch.randn(8, width), requires_grad=False)
+            self.proj = nn.Linear(width, width, bias=False)
+            self.norm = nn.LayerNorm(width)
+            self.out = nn.Linear(width, 3, bias=False)
 
-    def forward(self, x):
-        h = x + self.table[torch.arange(x.shape[1])].unsqueeze(0)
-        return self.out(self.norm(self.proj(h)) + self.shift)
+        def forward(self, x):
+            return self.out(self.norm(self.proj(x + self.table[torch.arange(x.shape[1])].unsqueeze(0))))
 
-
-@pytest.mark.parametrize("frozen", ["table", "linear", "bias", "gain"])
-def test_a_frozen_parameter_states_that_its_values_stand_for_the_derived_init(frozen):
-    from tensor_engine import derive
-    from tensor_engine.assumptions import FROZEN_VALUES
-    states = lambda kind, **options: FROZEN_VALUES in derive(  # noqa: E731
-        trace(lambda width: _Frozen(width, kind), TOKENS, (8, 16), {"x": "BTF"}, **options).graph).stated
-    assert states(frozen)
-    assert not states(None)
-
-
-def test_a_pretrained_frozen_weight_does_not_state_frozen_values():
-    from tensor_engine import derive
-    from tensor_engine.assumptions import FROZEN_VALUES
-    traced = trace(lambda width: _Frozen(width, "linear"), TOKENS, (8, 16), {"x": "BTF"}, pretrained=True)
-    assert FROZEN_VALUES not in derive(traced.graph).stated
+    traced = trace(Positions, TOKENS, (8, 16), {"x": "BTF"}, pretrained=True)
+    rules = parameterize(derive(traced.graph), ADAM)
+    assert set(rules) == set(traced.graph.params)
+    assert rules["table"].lr is None

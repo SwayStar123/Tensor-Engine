@@ -274,13 +274,6 @@ ALIGNED_HEAD_CHANGE = Stated(
     "horizon can depend on the O(1) step-size constant")
 
 
-# stated by `solve._stated` for every op reading such a parameter
-FROZEN_VALUES = Stated(
-    "frozen values",
-    "a frozen parameter that was not pretrained keeps its module's values; they stand for the derived init, so its "
-    "entries must have the init scale the rules assign it (O(1) for a lookup table such as a sin-cos position table)")
-
-
 # stated by the norm primitive and the normalised residual (which renormalises like a norm)
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",

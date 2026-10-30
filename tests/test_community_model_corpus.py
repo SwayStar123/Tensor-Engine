@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import importlib.metadata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -22,6 +22,7 @@ class CorpusCase:
     example: Callable[[nn.Module], tuple]
     layouts: dict[str, str]
     expected: str | None
+    options: dict = field(default_factory=dict)       # extra `trace` arguments
 
 
 class _TokenOutput(nn.Module):
@@ -295,6 +296,8 @@ CASES = (
                "position bias; added to attention scores it needs a score-bias rule the engine does not have"),
     CorpusCase("hf_whisper", "transformers", _whisper(False), SPEECH_INPUT,
                {"features": "BCT", "decoder_tokens": "BT"}, None),
+    CorpusCase("hf_whisper_pretrained_table", "transformers", _whisper(False), SPEECH_INPUT,
+               {"features": "BCT", "decoder_tokens": "BT"}, None, {"pretrained": True}),
     CorpusCase("hf_whisper_train", "transformers", _whisper(True), SPEECH_INPUT,
                {"features": "BCT", "decoder_tokens": "BT"}, LAYER_DROP),
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
@@ -326,7 +329,7 @@ def test_community_model_corpus(case, record_property):
             f"outcomes are recorded at {package}=={_pinned(package)}, installed {installed}: install " \
             "tests/requirements-corpus.txt"
     try:
-        traced = trace(case.build, case.example, (8, 16), case.layouts)
+        traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
     except FrontendError as error:
         record_property("status", str(error))
         assert str(error) == case.expected

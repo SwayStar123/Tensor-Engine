@@ -1,10 +1,12 @@
 # Done
-- **Whisper traces; Conv1d-3d; exact LayerDrop rejection (2026-10-30).** The corpus now traces 12 of 18 cases. One
+- **Whisper traces; Conv1d-3d; exact LayerDrop rejection (2026-10-30).** The corpus now traces 13 of 19 cases. One
   convolution rule serves any spatial rank (executor, liveness, Lipschitz channel axis). Position ids replicated by
   `repeat` / `expand` index a learned table; a grown id axis takes the role its extent's lineage reads (batch or
-  position), and an unreadable extent rejects. A frozen, unpretrained parameter states `FROZEN_VALUES`. A forward
-  branching on a tensor (LayerDrop's random draw) rejects with torch's own lineage; an FX trace that drew random numbers
-  falls back to Dynamo instead of baking the draw.
+  position), an unreadable extent rejects, and an example batch extent of 1 rejects (Dynamo erases it). Whisper's
+  frozen sin-cos table traces under fresh-draw semantics (`init_` redraws it); keeping its values needs `pretrained`,
+  which derives now (an output equal to a term only by scale is no citation for the positivity table). A forward
+  branching on a tensor (LayerDrop's random draw) rejects with torch's own lineage; an FX trace that drew random
+  numbers falls back to Dynamo instead of baking the draw.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
