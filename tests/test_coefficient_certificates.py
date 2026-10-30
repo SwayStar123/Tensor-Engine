@@ -25,6 +25,21 @@ READOUT = {"sigma[W_out]", "sigma[unembed]"}
 CERTS = {name: certify(SHIPPED[name]) for name in CERTIFIED}
 
 
+def _sgd_transformer():
+    from tensor_engine import SGD, MultiplierFree, derive_for
+    from tensor_engine.model_zoo.models import deep_transformer
+    spec = CertificateDerivation("DeepTransformerSgd", "derive_for(deep_transformer(), SGD)",
+                                 lambda: derive_for(deep_transformer(), SGD, init_independent_of=("depth",)), SGD,
+                                 MultiplierFree())
+    return certify(spec), spec.optimizer
+
+
+# validated against the executed model: the shipped derivations and the SGD transformer (its mu[W_v] reads attend's
+# value backward; not shipped: its mu[W_o] / mu[W_v] lower ends are ~1e7 below the sampled minimum, MAX_SLACK)
+RUNS = {name: (CERTS[name], SHIPPED[name].optimizer) for name in CERTIFIED}
+RUNS["DeepTransformerSgd"] = _sgd_transformer()
+
+
 def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_registration():
     from tensor_engine import Graph, MultiplierFree, SGD, UnitInit, derive_for
 
@@ -363,7 +378,7 @@ EXPECTED = {
     "DeepTransformerAdam": {"sigma[embed]", "sigma[ln_attn]", "sigma[W_q]", "sigma[W_k]", "sigma[W_v]", "sigma[W_o]",
                             "sigma[ln_mlp]", "sigma[W_up]", "sigma[W_down]", "sigma[ln_f]", "mu[ln_f]", "mu[unembed]",
                             "sigma[unembed]", "sigma[q_norm]", "sigma[k_norm]", "mu[ln_mlp]", "mu[W_up]",
-                            "mu[W_down]", "mu[W_o]", "alpha[scores]"},
+                            "mu[W_down]", "mu[W_o]", "mu[W_v]", "alpha[scores]"},
 }
 
 
@@ -377,16 +392,19 @@ def test_reasons_for_what_is_not_certified():
     reasons = {(name, t.target): t.reason for name in CERTIFIED for t in CERTS[name][2] if not t.certified}
     dt = {t: r for (n, t), r in reasons.items() if n == "DeepTransformerAdam"}
     assert all(DEPTH_COHERENCE.name in dt[f"alpha[{r}]"] for r in ("res_attn", "res_mlp"))
-    for target in ("mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]"):
-        assert "attention backward is not read" in dt[target], target
+    for target in ("mu[W_q]", "mu[W_k]", "mu[q_norm]", "mu[k_norm]"):
+        assert "the gradient of the attention probabilities is not read" in dt[target], target
+    for target in ("mu[ln_attn]", "mu[embed]"):
+        assert "its gradient is p_j u over the keys of attn" in dt[target], target
     assert "a sum over 2 uses" in dt["mu[embed]"] and "a sum over 3 uses" in dt["mu[ln_attn]"]
-    assert set(dt) == {"mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]",
+    assert set(dt) == {"mu[W_q]", "mu[W_k]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]",
                        "alpha[res_attn]", "alpha[res_mlp]"}
     assert {n for n, _ in reasons} == {"DeepTransformerAdam"}
 
 
 @pytest.mark.parametrize("name, target", [("MlpAdam", "mu[W_in]"), ("MlpTanhAdam", "mu[W_in]"),
-                                          ("MlpGeluAdam", "mu[W_in]"), ("DeepTransformerAdam", "mu[W_o]")])
+                                          ("MlpGeluAdam", "mu[W_in]"), ("DeepTransformerAdam", "mu[W_o]"),
+                                          ("DeepTransformerAdam", "mu[W_v]")])
 def test_adam_targets_closed_by_the_cauchy_schwarz_pairing(name, target):
     """These rows were open under <G, U> >= ||G||_1 - nnz eps; s^2 / (s + nz eps) certifies them with no Adam side
     condition, citing the pairing claim, and W_o's input reading the attention forward claims and value independence."""
@@ -395,10 +413,46 @@ def test_adam_targets_closed_by_the_cauchy_schwarz_pairing(name, target):
     assert t.certified and t.step == 1 and not t.exact
     assert {"first_step_descent", "adam_first_step_pairing", "linear_backward_random"} <= set(t.cites)
     assert {"vanishing_logits", "gradient_independence", "one_sample_one_position"} <= set(t.assumptions)
-    assert all("depth reverse-triangle" in e.label for e in t.entries if e.side)
+    depth_side = f"{target} side: depth reverse-triangle bracket > 0 for every depth ratio N >= L0 = 16384"
+    assert [e.label for e in t.entries if e.side] == ([depth_side] if name == "DeepTransformerAdam" else [])
     if target == "mu[W_o]":
         assert {"attend_mean_plus_noise", "attend_noise_lower"} <= set(t.cites)
         assert {"value_independence", "gp_limit"} <= set(t.assumptions)
+    if target == "mu[W_v]":
+        assert {"attention_value_weight_gradient", "attention_average_energy"} <= set(t.cites)
+        assert {"attended_input_correlation", "attention_conditional_law"} <= set(t.assumptions)
+
+
+def test_value_projection_update_reads_the_attended_input():
+    """A linear feeding an attend's values: its gradient is k u x_bar_h^T per probability row, read with x_bar's bounds
+    ms(x) / K <= ms(x_bar) <= ms_hi(x); certified under SGD, refused (rank up to the heads) under rank-one Muon, and
+    nothing upstream reads the per-key gradient p_j u."""
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tensor_engine import MultiplierFree, derive_for
+    from tensor_engine.model_zoo.models import deep_transformer
+
+    (_, d, tgts, _), _ = RUNS["DeepTransformerSgd"]
+    t = next(t for t in tgts if t.target == "mu[W_v]")
+    assert t.certified and t.step == 1 and not t.exact
+    assert {"attention_value_weight_gradient", "attention_average_energy", "sgd_pairing"} <= set(t.cites)
+    assert "attended_input_correlation" in t.assumptions and "attention_conditional_law" not in t.assumptions
+    assert "change of attn at fixed probabilities" in t.entries[0].label
+    assert "at most the largest change of W_v over the visible keys" in t.entries[0].label
+    cfg = cc.Config(d.graph, d, parameterize(d, RUNS["DeepTransformerSgd"][1]))
+    fwd = cc.forward_readings(cfg)
+    bwd = cc.backward_readings(cfg, fwd)
+    attend = next(op for op in d.graph.ops if op.kind == "attend")
+    assert bwd["W_v"].key_average is attend and bwd["W_v"].ms == bwd["attn"].ms
+    xbar = cc._attended_input(fwd["ln_attn"], attend)
+    point = cc.point_of(cc.thetas(xbar.ms.e))
+    assert cc.value(xbar.ms.e, point) == pytest.approx(cc.value(fwd["ln_attn"].ms.e, point) / point["keys"])
+    assert xbar.ms_hi is fwd["ln_attn"].ms_hi and xbar.abs_assumptions == ("attention_conditional_law",)
+    assert isinstance(bwd["ln_attn"], cc.Unavailable) and "p_j u" in bwd["ln_attn"].reason
+    muon = Chain(Orthogonal(rank="one"), "muon")
+    _, _, muon_targets, _ = certify(CertificateDerivation(
+        "DeepTransformerMuon", "muon", lambda: derive_for(deep_transformer(), muon, init_independent_of=("depth",)),
+        muon, MultiplierFree()))
+    assert "rank up to the heads" in next(t for t in muon_targets if t.target == "mu[W_v]").reason
 
 
 def test_report_lists_every_target():
@@ -438,8 +492,7 @@ def test_readings_have_the_engines_exponents(name):
 def _run(name, base, ratios, base_depth, tokens, loss_at_last):
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
-    _, d, tgts, cert = CERTS[name]
-    optimizer = optimizers()[name]
+    (_, d, tgts, cert), optimizer = RUNS[name]
     model = GraphModel(d.graph, d, parameterize(d, optimizer), Shape(base, ratios, base_depth))
     opt = EngineOptimizer(param_groups(model, 1e-2, 1e-12, optimizer=optimizer))
     (logits,), rec = model(tokens, record=True)
@@ -451,7 +504,7 @@ def _run(name, base, ratios, base_depth, tokens, loss_at_last):
         if op.param is not None and op.kind in ("linear", "norm"):
             src = op.inputs[0].name
             x = rec[src][-1] if src in rec else                 F.one_hot(tokens, model.shape.size(d.graph, op.inputs[0].dims[0].name)).float()
-            inputs[op.param.name] = x[0, -1].detach().clone()
+            inputs[op.param.name] = x[0].detach().clone()
     before = {k: v.detach().clone() for k, v in model.params.items()}
     loss.backward()
     opt.step()
@@ -474,8 +527,14 @@ def _run(name, base, ratios, base_depth, tokens, loss_at_last):
         # layers' attention from the other positions
         layer = len(rec[op.output.name]) - 1
         dw = (model.params[f"{p}__{layer}"] - before[f"{p}__{layer}"]) * k
-        if op.kind == "linear":
-            change = inputs[p] @ dw.T
+        attend = next((o for o in d.graph.ops if o.kind == "attend" and o.inputs[1] is op.output), None)
+        if op.kind == "linear" and attend is not None:
+            # the attend output's change at fixed probabilities: k dW x_bar_h, x_bar_h = sum_j p_hj x_j at the loss row
+            probs = rec[attend.inputs[0].name][layer][0, -1].detach()                    # (keys, *probability rows)
+            xbar = torch.einsum("k...,ki->...i", probs, inputs[p])
+            change = (dw * xbar.reshape(*xbar.shape[:-1], *[1] * (dw.dim() - xbar.dim()), -1)).sum(-1)
+        elif op.kind == "linear":
+            change = inputs[p][-1] @ dw.T
         elif op.kind == "bias":
             change = dw
         else:                                   # norm gain: dg * x_hat, x_hat = output / gain
@@ -495,7 +554,7 @@ def _measure(name, seeds, vocab_in, positions, **kw):
 
 
 def _predicted(name, keys=16):
-    _, _, tgts, cert = CERTS[name]
+    (_, _, tgts, cert), _ = RUNS[name]
     point = cc.point_of(cert.names)
     point.update({"keys": float(keys), "size[head_dim]": 1.0})
     return {t.target: (cc.value(t.entries[0].expr, point), t.exact) for t in tgts
@@ -522,9 +581,10 @@ def test_mlp_coefficients_match_the_executed_first_step(name):
             assert ratio >= 0.95, (target, ratio)
 
 
-@pytest.mark.parametrize("name,depth", [("DeepTransformerAdam", 1.0), ("DeepTransformerAdam", 8.0)])
+@pytest.mark.parametrize("name,depth", [("DeepTransformerAdam", 1.0), ("DeepTransformerAdam", 8.0),
+                                        ("DeepTransformerSgd", 1.0), ("DeepTransformerSgd", 8.0)])
 def test_transformer_coefficients_lower_bound_the_executed_model(name, depth):
-    """Deep transformer (Adam): 16 positions, loss at the last one, base width 64 (heads of size 1), 10 tokens, width
+    """Deep transformer (Adam, SGD): 16 positions, loss at the last one, base width 64 (heads of size 1), 10 tokens, width
     ratio 4, depth ratio 1 (2 layers) and 8 (16 layers: the residual factor 1/8, the depth limit the stream's upper bound
     and the summed gradient are read in). Every certified coefficient is a lower bound (or exact) on the measured mean
     square of the LAST layer's step-1 change (its gradient is rank one)."""
@@ -751,6 +811,21 @@ def test_a_depth_dominated_gradient_branch_has_a_uniform_threshold():
     assert cc._combine_uses("g", [big]) is big
 
 
+def test_add_pulls_a_shared_factor_out_of_a_difference():
+    """a x - b x over a box of x: unfactored, interval arithmetic takes x at opposite ends in the two terms; factored,
+    x (a - b) has the exact range. Same value at every point; a constant that may vanish is never pulled out."""
+    x, eps = cc.theta("size[x]"), cc.theta("eps")
+    diff = cc.sub(cc.mul(cc.lit(2), x), x)
+    box = cc.box_of(cc.thetas(diff))
+    assert cc.interval(cc.annotate(diff, box), box) == (Q(1), Q(2 ** 16))
+    plain = ("add", cc.mul(cc.lit(2), x), cc.mul(cc.lit(-1), x))
+    assert cc.interval(cc.annotate(plain, box), box)[0] < 0
+    for point in ({"size[x]": 1.0}, {"size[x]": 300.0}):
+        assert cc.value(diff, point) == cc.value(plain, point)
+    kept = cc.sub(cc.mul(cc.lit(2), eps), eps)
+    assert kept[0] == "add"
+
+
 def test_a_small_rational_depth_gap_has_an_exact_finite_threshold():
     """Exact threshold search must not overflow when a valid rational depth gap is very small."""
     from tensor_engine import Mono
@@ -822,12 +897,15 @@ def test_independent_single_use_weights_sum_without_cancellation_and_reuse_does_
     assert combined.ms_hi is combined.ms
     assert combined.abs == contributions[0].abs
     assert combined.occurrences == ("right", "left")
-    assert "conditional_weight_independence" in combined.assumptions
-    assert "centred_sum_noncancel" in combined.cites
-    assumption = cc.ASSUMPTION_TEXT["conditional_weight_independence"]
-    assert "E[A B] = 0" in assumption
-    assert "E|A+B| = E|A-B|" in assumption
-    assert "sign-symmetric Gaussian weight" in assumption
+    # the fresh part's independence is the stated gradient_independence reading; the conditioning is proved
+    assert combined.cites[-2:] == ("fresh_weight_conditioning", "centred_sum_noncancel")
+    assert "gradient_independence" in contributions[0].assumptions
+    assert set(combined.assumptions) == set(contributions[0].assumptions) | set(contributions[1].assumptions)
+    from tensor_engine.claims import CLAIMS
+    assert all(name in CLAIMS for name in ("fresh_weight_conditioning", "centred_sum_noncancel"))
+    assert "conditional_weight_independence" not in cc.ASSUMPTION_TEXT
+    readings = [r for r in backward.values() if isinstance(r, cc.Reading)]
+    assert all("conditional_weight_independence" not in r.assumptions for r in readings)
 
     _, _, reused_backward, reused_hidden, _, _ = traverse(True)
     reused = reused_backward[reused_hidden.name]
@@ -954,7 +1032,9 @@ def test_transformer_forward_jacobians_prevent_a_false_fresh_weight_certificate(
 
 def test_w_o_adam_certificate_holds_where_the_subtraction_bound_is_negative():
     """At this corner k E|delta| E|x| - eps < 0 (the subtraction pairing bound fails), while s^2 / (s + eps) stays
-    positive and the certified tree there lies above its claimed lower enclosure."""
+    positive and the certified tree there lies above its claimed lower enclosure. E|delta| is read at its depth floor
+    L0 = 2^14 (tighter intervals lowered it from 2^26, a smaller lower bound valid at more depths: the signal here moved
+    from 2.361e-9 to 2.302e-9)."""
     _, d, tgts, cert = CERTS["DeepTransformerAdam"]
     cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
     fwd = cc.forward_readings(cfg)
@@ -981,16 +1061,26 @@ def test_w_o_adam_certificate_holds_where_the_subtraction_bound_is_negative():
 
 
 def test_adam_pairing_bracket_by_exponent_case():
-    """s^2 / (s + nz eps): equal exponents keep the exact quotient (positive even where s < eps), a dominated eps
-    drops out, a dominating eps leaves no coefficient (the step is not at s's scale)."""
+    """P (s / (s + nz eps))^2, P = s^2 here: equal exponents keep the exact quotient (positive even where s < eps), an
+    eps smaller only in depth is lifted to its supremum at depth ratio 1, a width-dominated eps drops out, a dominating
+    eps leaves no coefficient (the step is not at s's scale)."""
     from tensor_engine import Mono
     one, signal = cc.C(1), cc.Q(cc.lit(Fraction(1, 2)))
-    width = Mono.of(width=1)
-    assert cc.value(cc._pairing(one, one, one, signal, one, one, cc.C(1), one).e, {}) == pytest.approx(1 / 36)
-    assert cc.value(cc._pairing(one, one, one, signal, one, one, cc.Q(cc.lit(1), -width), one).e, {}) == pytest.approx(1 / 4)
-    assert cc._pairing(one, one, one, signal, one, one, cc.Q(cc.lit(1), width), one) is None
+    width, depth = Mono.of(width=1), Mono.of(depth=-1)
+
+    def pairing(eps):
+        return cc._pairing(one, one, one, signal, one, one, eps, one)
+    assert cc.value(pairing(cc.C(1)).e, {}) == pytest.approx(1 / 36)               # 1/4 / (1 + 2)^2
+    assert cc.value(pairing(cc.Q(cc.lit(1), depth)).e, {}) == pytest.approx(1 / 36)
+    assert cc.value(pairing(cc.Q(cc.lit(1), -width)).e, {}) == pytest.approx(1 / 4)
+    assert pairing(cc.Q(cc.lit(1), width)) is None
 
 
+def test_eta_range_outside_the_default_box_is_rejected():
+    """Factors are judged positive over the default boxes, so a declared base-lr range must lie inside them."""
+    from dataclasses import replace
+    with pytest.raises(ValueError, match="not within the default box"):
+        certify(replace(SHIPPED["MlpAdam"], eta_range=(Fraction(1, 10 ** 5), Fraction(1))))
 
 
 @pytest.mark.parametrize("head_dim", [1, 4, 16])

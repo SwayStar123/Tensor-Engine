@@ -109,14 +109,14 @@ def sampled_minimum(expr, names, box, samples: int = 200, seed: int = 0) -> floa
                 point[n] = rng.uniform(lo, hi)
         points.append(point)
     best = min(points, key=lambda p: value(expr, p))
-    improved = True
-    while improved:
-        improved = False
-        for n, end in itertools.product(names, (0, 1)):
-            moved = {**best, n: ends[names.index(n)][end]}
-            if value(expr, moved) < value(expr, best):
-                best, improved = moved, True
-    return value(expr, best)
+    low = value(expr, best)
+    moves = [(n, end) for n, pair in zip(names, ends) for end in pair]
+    while True:
+        candidates = [{**best, n: end} for n, end in moves]
+        found = min(((value(expr, p), i) for i, p in enumerate(candidates)), default=(low, None))
+        if found[0] >= low:
+            return low
+        low, best = found[0], candidates[found[1]]
 
 
 def tightness(name: str, samples: int = 200):
