@@ -618,7 +618,7 @@ theorem avg_prob (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (L : �
       gvarsT P.mat P.tr (cX P n1) n K Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) n K Ws i s)})
       atTop (𝓝 0) := by
     simpa using tendsto_finsetSum (Finset.univ : Finset (Fin K)) fun s _ => gvar_approx L hL B hB H K s ε₁ hε₁pos
-  have hblk := cvp_block_real P d hD hdD hφ H K c f _ (pl_of_lip hf) (ε' / 2) (half_pos hε')
+  have hblk := cvp_block_real hD hdD hφ H K c f _ (pl_of_lip hf) (ε' / 2) (half_pos hε')
   have hup := hsum.add hblk
   rw [zero_add] at hup
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hup
