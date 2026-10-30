@@ -13,7 +13,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, rules
-from tensor_engine.claims import EQUICORRELATED_SUM, SUM_OF_MEAN_PLUS_NOISE
+from tensor_engine.claims import CENTRED_MEAN_SQUARE, EQUICORRELATED_SUM, SUM_OF_MEAN_PLUS_NOISE
 from tests.patching import patch_claim
 
 F = Fraction
@@ -148,3 +148,55 @@ def test_average_correlation_form_exact():
     v, c = sum(second) / K, sum(off) / (K * (K - 1))
     assert _expect(outcomes, lambda o: sum(x(o) for x in X) ** 2) == K * v + K * (K - 1) * c
     assert c <= v
+
+
+def test_centred_mean_square_needs_only_the_off_diagonal_sum():
+    """`centred_mean_square`: centring removes exactly 1/n of the average second moment when the off-diagonal products
+    sum to zero, here for correlated terms with unequal second moments (X = (Z, Z + S, 2T - Z, Z + U), independent
+    signs: pair products 1, -1, 1, -1, 1, -1); an already centred input loses nothing more."""
+    outcomes = list(itertools.product((-1, 1), repeat=4))
+    X = [lambda o: o[0], lambda o: o[0] + o[1], lambda o: 2 * o[2] - o[0], lambda o: o[0] + o[3]]
+    n = len(X)
+    off = sum(_expect(outcomes, lambda o, i=i, j=j: X[i](o) * X[j](o)) for i in range(n) for j in range(n) if i != j)
+    assert off == 0
+    assert _expect(outcomes, lambda o: X[0](o) * X[1](o)) != 0               # not pairwise uncorrelated
+    second = [_expect(outcomes, lambda o, j=j: X[j](o) ** 2) for j in range(n)]
+    assert len(set(second)) > 1
+    v = sum(second) / n
+
+    def centred(terms):
+        return lambda o: sum((x(o) - sum(y(o) for y in terms) / n) ** 2 for x in terms) / n
+    assert _expect(outcomes, centred(X)) == (1 - CENTRED_MEAN_SQUARE.value("removed") / n) * v
+    assert CENTRED_MEAN_SQUARE.evaluate(ms=float(v), n=n) == pytest.approx(float(_expect(outcomes, centred(X))))
+    shifted = [lambda o, x=x: x(o) - sum(y(o) for y in X) / n for x in X]      # centred: off-diagonal sum < 0
+    v_shifted = sum(_expect(outcomes, lambda o, x=x: x(o) ** 2) for x in shifted) / n
+    assert _expect(outcomes, centred(shifted)) == v_shifted != (1 - F(1, n)) * v_shifted
+
+def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
+    """LayerNorm's init prediction and first-step rule read their centring correction from `centred_mean_square`;
+    `LAYER_NORM_IID` names it as its consequence."""
+    from types import SimpleNamespace
+    from tensor_engine import Graph
+    from tensor_engine.assumptions import LAYER_NORM_IID
+    from tensor_engine.primitives import norm as norm_module
+    from tensor_engine.primitives.norm import Norm
+    from tensor_engine.step_constants import Stat
+    assert LAYER_NORM_IID.consequence == ("centred_mean_square",)
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    op = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=1.0).producer
+    ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0, init_scale=lambda op: 1.0,
+                          attrs={}, eps=lambda op: 1.0)
+
+    def readings():
+        gain, _ = Norm().predict(op, [(2.0, 0.0)], ctx)
+        step = Norm().first_step(op, [Stat(2.0)], (1.0,), SimpleNamespace(ctx=ctx)).backward(Stat(1.0))[0].rms
+        return gain, step
+    ms = 4 * (1 - 1 / 8)
+    assert readings()[0] == pytest.approx((ms / (ms + 1.0)) ** 0.5)
+    shipped = readings()
+    patch_claim(monkeypatch, norm_module, "CENTRED_MEAN_SQUARE", _with_constants(CENTRED_MEAN_SQUARE, removed=4))
+    ms = 4 * (1 - 4 / 8)
+    patched = readings()
+    assert patched[0] == pytest.approx((ms / (ms + 1.0)) ** 0.5)
+    assert patched[1] != pytest.approx(shipped[1])

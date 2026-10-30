@@ -50,4 +50,15 @@ def equicorrelated_sum_scaling : Prop :=
     (N ^ k) ^ 2 * (N ^ e)⁻¹ + N ^ k
       = (N ^ ((1 : ℝ) * k + ((-1 : ℝ) / 2) * e)) ^ 2 + (N ^ (((1 : ℝ) / 2) * k)) ^ 2
 
+/-- Centring n coordinates removes 1/n of their expected mean square when their off-diagonal products sum to zero: X_1..X_n in L^2 (any joint law) with sum_{i != j} E[X_i X_j] = 0 (e.g. pairwise uncorrelated with zero means; neither zero means nor equal second moments are needed) have, exactly, E[mean_i (X_i - mean_j X_j)^2] = (1 - removed/n) mean_i E[X_i^2], removed = 1: LayerNorm's centred mean square (as `norm.normalised_rms` executes it) at the average second moment. The corollary of `equicorrelated_sum` at c = 0 (E[(sum_j X_j)^2] = n v) and mean_i (X_i - m)^2 = mean_i X_i^2 - m^2. Correlated coordinates break it (an already centred input loses nothing).
+    Used by: primitives.norm (LayerNorm's centring correction: Norm.predict, Norm.first_step).
+    Read by (generated): primitives.norm.Norm.predict, primitives.norm.Norm.first_step. -/
+def centred_mean_square_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (X : Fin n → Ω → ℝ),
+    (∀ j, MemLp (X j) 2) →
+    ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = 0 →
+    ∫ ω, (∑ i, (X i ω - (∑ j, X j ω) / n) ^ 2) / n
+      = (1 - (1 : ℝ) / n) * ((∑ i, ∫ ω, (X i ω) ^ 2) / n)
+
 end TensorEngine

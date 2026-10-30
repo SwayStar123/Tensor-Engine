@@ -296,8 +296,11 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
 
 LAYER_NORM_IID = Stated(
     "LayerNorm iid coordinates",
-    "a LayerNorm input has iid, zero-mean feature coordinates, so centring multiplies its expected second moment "
-    "by 1 - 1/n; nonzero means and correlations, including those created by an earlier LayerNorm, violate this law")
+    "a LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation "
+    "(sum_{i != j} E[x_i x_j] = 0, e.g. pairwise uncorrelated with zero means; iid is not needed), so centring "
+    "multiplies its expected mean square by 1 - 1/n; a common mean and correlations, including those created by an "
+    "earlier LayerNorm, violate this",
+    consequence=("centred_mean_square",))
 
 
 @dataclass(frozen=True)
