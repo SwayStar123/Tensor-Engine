@@ -3,7 +3,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Sphere, TrainingScale, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Sphere, TrainingScale, derive_for, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_bridge import param_groups, stream_sides
@@ -67,7 +67,7 @@ def test_frozen_parameters_get_no_group():
     frozen = {"h.0.c_attn.weight", "h.1.c_fc.weight"}
     for name, p in model.named_parameters():
         p.requires_grad_(name not in frozen)
-    groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, optimizer=optimizer)
+    groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=optimizer)
     assert {g["name"] for g in groups} == {n for n, _ in model.named_parameters()} - frozen
     opt = EngineOptimizer(groups, lr_free=True)
     assert opt.anchors and all(p.requires_grad for p, _ in opt.anchors)
@@ -79,7 +79,7 @@ def test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere():
     t, rules = traced_gpt(ROW_SPHERE)
     assert "wte.weight" in t.transposed and "h.0.c_fc.weight" not in t.transposed
     model = GPT(64, n_layer=2)
-    groups = {g["name"]: g for g in t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, optimizer=ROW_SPHERE)}
+    groups = {g["name"]: g for g in t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=ROW_SPHERE)}
     wte = groups["wte.weight"]
     assert (wte["side"], wte["out_ndim"]) == ("in", 1)          # rows of the (vocab, d) storage
     assert groups["h.0.c_out.weight"]["side"] == "out"           # writes the stream: fan-out vectors
@@ -217,13 +217,12 @@ def test_extra_leading_size_one_stored_dims_are_not_rows():
 
 
 def test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer():
-    """``base_weight_decay`` x the rule's `Rule.weight_decay` per group (none without it); a sphere's rule has none,
+    """``base_weight_decay`` x the rule's `Rule.weight_decay` per group (0 without it); a sphere's rule has none,
     so EngineOptimizer (which refuses decay on a sphere) takes the groups."""
     t, rules = traced_gpt(ADAM)
     model = GPT(64, n_layer=2)
     ratios = t.ratios({"width": 64, "depth": 2})
-    assert all("weight_decay" not in g for g in t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2))
-    groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, optimizer=ADAM, base_weight_decay=0.1)
+    groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=ADAM, base_weight_decay=0.1)
     for g in groups:
         assert g["weight_decay"] == 0.1 * rules[t.engine_name(g["name"])].weight_decay.value(ratios), g["name"]
     assert len({g["weight_decay"] for g in groups}) > 1                       # the rules differ between parameters
@@ -232,10 +231,32 @@ def test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer():
 
     hyperp = PRESETS["hyperp"].optimizer
     t, rules = traced_gpt(hyperp)
-    groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, optimizer=hyperp, base_weight_decay=0.1)
+    groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=hyperp, base_weight_decay=0.1)
     assert all(g["weight_decay"] == 0.0 for g in groups if g["sphere"])
     assert any(g["weight_decay"] > 0 for g in groups if not g["sphere"])
     EngineOptimizer(groups)
+
+
+def test_no_base_weight_decay_is_no_decay_not_the_optimizers_default():
+    """AdamW's own default (0.01) must not stand in for the rule: without ``base_weight_decay`` every group says 0."""
+    t, rules = traced_gpt(ADAM)
+    groups = t.param_groups(GPT(64, n_layer=2), rules, {"width": 64, "depth": 2}, 1e-2, 1e-8)
+    assert all(g["weight_decay"] == 0.0 for g in groups)
+    assert all(g["weight_decay"] == 0.0 for g in torch.optim.AdamW(groups).param_groups)
+
+
+def test_base_eps_is_required_where_the_rule_scales_eps():
+    """Adam-like rules scale eps: without ``base_eps`` the optimizer's own default would apply unscaled, so it raises.
+    A rule without eps (SGD) needs none and its groups carry none."""
+    t, rules = traced_gpt(ADAM)
+    model = GPT(64, n_layer=2)
+    with pytest.raises(ValueError, match="rule scales eps.*pass base_eps"):
+        t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2)
+    t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
+    sgd = parameterize(derive_for(t.graph, SGD), SGD)
+    assert all(rule.eps is None for rule in sgd.values())
+    groups = t.param_groups(MLP(64), sgd, {"width": 64}, 1e-2)
+    assert groups and all("eps" not in g for g in groups)
 
 
 def test_absolute_batch_and_duration_targets_apply_sde_factors():

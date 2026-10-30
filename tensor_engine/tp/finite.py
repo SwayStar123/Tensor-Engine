@@ -26,10 +26,11 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
     """``inputs``: graph inputs not built from ``tokens`` (dense ones), as `GraphModel.forward`.
 
     ``base_eps`` scales the engine epsilon; the zero-gradient limit assumes damping dominates finite-width noise.
+    None: the damping-free limit, run at eps 1e-12 (times each rule's eps exponent).
     """
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, rules, Shape(base, _Ones(ratios), base_depth or {}))
-    groups = param_groups(model, base_lr, base_eps, optimizer=optimizer)
+    groups = param_groups(model, base_lr, 1e-12 if base_eps is None else base_eps, optimizer=optimizer)
     opt = EngineOptimizer(groups, betas=betas, momentum=momentum)
     values, grads, params = [], [], []
     for t in range(steps + 1):

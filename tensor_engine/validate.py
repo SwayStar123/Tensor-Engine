@@ -825,7 +825,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
 
     def step(active):
         saved = {key: p.detach().clone() for key, p in keys.items()}
-        pgroups = param_groups(model, eta, None, optimizer=optimizer)
+        pgroups = param_groups(model, eta, 1e-12, optimizer=optimizer)      # first-order step: damping negligible
         for g in pgroups:
             if g["name"] not in active:
                 g["lr"] = 0.0

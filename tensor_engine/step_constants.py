@@ -1113,7 +1113,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     out: dict[tuple[str, int], ParamStep] = {}
     backward: dict[str, list[float]] = {}
     loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
-    groups = {g["name"]: g for g in param_groups(model, base_lr, None, optimizer=optimizer)}
+    groups = {g["name"]: g for g in param_groups(model, base_lr, 1e-12, optimizer=optimizer)}
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]
         g = totals[iid]
