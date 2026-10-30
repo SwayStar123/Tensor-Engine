@@ -381,6 +381,8 @@ The two Z-dot terms are leading order, and dropping them lowers m(4) by 57%:
 
 The non-Gaussian pieces enter the second moment only through `(2/π)arcsin` for sign–sign pairs, `E|X||Y|`, and Stein.
 `movement_slope_recursion` evaluates the result exactly in O(L²).
+The slope recursion, the kink and the width-limit evaluators live in `experiments/normalized_stream_drift_theory.py`;
+the by-hand sign step and its Monte-Carlo estimators in `experiments/normalized_stream_sign_step.py`.
 
 **Depth limit.** Write `K(u,w) = (2/π²)(1+4u)(1+4w)r + (√2/π)(2+4u+4w)κr + (5/π + 2E|X||Y|_{r/2})(2/π)arcsin r`, with
 `r = e^{−|u−w|/2}` and `κ = 3√2/π`. The coherent part is `coh(t) = ∫∫_{[0,t]²} e^{−(2t−u−w)/2} K`. The fresh-noise

@@ -15,7 +15,7 @@ from scipy.sparse.linalg import svds
 
 from experiments.half_depth_scores import gain_ops
 from experiments.normalized_stream_transport import null_maps, suffix_norms
-from experiments.prenorm_depth_alpha import _slope_with_se
+from experiments.prenorm_depth_alpha import slope_with_se
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
@@ -242,7 +242,7 @@ def summarise(paths: list[str], min_depth: int = 0) -> None:
             for k in values:
                 usable = [row for row in chosen if math.isfinite(row[k]) and row[k] > 0]
                 if len({row["depth"] for row in usable}) >= 3:
-                    slope, se = _slope_with_se([row["depth"] for row in usable], [row[k] for row in usable])
+                    slope, se = slope_with_se([row["depth"] for row in usable], [row[k] for row in usable])
                     fits.append(f"{k}={slope:+.3f}±{se:.3f}")
             print(*(f"{v:g}" for v in cell), "slope", " ".join(fits))
 
