@@ -47,12 +47,14 @@ def lipschitz_growth_algebra_identity : Prop :=
     Filter.Tendsto (fun n => Real.log (min (f n) (g n)) / Real.log (n : ℝ)) Filter.atTop Filter.atTop ∧
     Filter.Tendsto (fun n => Real.log (max (f n) (g n)) / Real.log (n : ℝ)) Filter.atTop Filter.atTop)
 
-/-- Products of residual factors. For finitely many c_i >= 0: 1 + sum_i c_i <= prod_i (1 + c_i) <= exp(sum_i c_i), and exp(sum_i min(c_i, 1) / 2) <= prod_i (1 + c_i); and for eps, c > 0 and any k, n^k <= exp(c n^eps) eventually. So L blocks multiplying by 1 + c_l give a product between 1 and e^C when sum_l c_l <= C, and one that eventually exceeds every power of n when sum_l min(c_l, 1) >= 2 c n^eps.
-    Used by: lipschitz_growth.exponents (the growth along depth of the constants a stream's blocks carry). -/
+/-- Products of residual factors. For finitely many c_i >= 0: 1 + sum_i c_i <= prod_i (1 + c_i) <= exp(sum_i c_i), and exp(sum_i min(c_i, 1) / 2) <= prod_i (1 + c_i). For families of such products indexed by n: if sum_i min(c_i, 1) >= 2 a n^eps eventually (a, eps > 0), then the product exceeds n^k eventually, for every k. So L blocks multiplying by 1 + c_l give a product between 1 and e^C when sum_l c_l <= C, and one faster than every power when sum_l min(c_l, 1) grows like a positive power.
+    Used by: lipschitz_growth.blocks_product (the product along depth of a stream's blocks' factors). -/
 def lipschitz_residual_product_identity : Prop :=
   (∀ (s : Finset ℕ) (c : ℕ → ℝ), (∀ i ∈ s, 0 ≤ c i) →
     1 + ∑ i ∈ s, c i ≤ ∏ i ∈ s, (1 + c i) ∧ ∏ i ∈ s, (1 + c i) ≤ Real.exp (∑ i ∈ s, c i) ∧
     Real.exp ((∑ i ∈ s, min (c i) 1) / 2) ≤ ∏ i ∈ s, (1 + c i)) ∧
-  (∀ (ε c k : ℝ), 0 < ε → 0 < c → ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ Real.exp (c * (n : ℝ) ^ ε))
+  (∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (ε a k : ℝ), 0 < ε → 0 < a → (∀ n, ∀ i ∈ s n, 0 ≤ c n i) →
+    (∀ᶠ n : ℕ in Filter.atTop, 2 * a * (n : ℝ) ^ ε ≤ ∑ i ∈ s n, min (c n i) 1) →
+    ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ ∏ i ∈ s n, (1 + c n i))
 
 end TensorEngine

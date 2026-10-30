@@ -283,6 +283,9 @@ of the weights, each measured in the norm `DUAL` steps in (`param_geometry.Param
 op without a finite bound (top-k routing) is reported unbounded with its reason. A norm's global constant is
 1/sqrt(eps); stating a floor on its input RMS (`lipschitz.measured_floors` reads one off a batch) replaces it. Under
 the derived rules with `Stiefel` weights an MLP's certified constants do not grow with width.
+`lipschitz_growth.exponents(certificate, lipschitz_growth.weight_scales(certificate, derivation))` derives how every
+constant grows per scaling axis (depth through the blocks' recurrence) and what it assumes; attention's head-spread
+premise (`lipschitz.measured_spreads`) makes a transformer's constants width-independent where the worst case is not.
 
 ## What it covers
 

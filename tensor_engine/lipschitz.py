@@ -48,7 +48,8 @@ class Bound:
     """A node: "const" (``value``, growing like the monomial ``scale``; a str: why its growth is not derived), "symbol"
     (``name``), "sum" / "product" / "min" / "max" of ``args``, or "unbounded" (``reasons``). Build with
     `const`, `extent`, `factor`, `symbol`, `unbounded`, ``+``, ``*``, ``/``, ``**`` (of a constant), `least` and
-    `largest`; they simplify (constants of one scale fold), so a bound is either one unbounded node or has none inside."""
+    `largest`; they simplify (constants of one scale fold), so a bound is either one unbounded node or has none
+    inside."""
     kind: str
     value: float = 0.0
     name: str = ""
@@ -88,12 +89,12 @@ class Bound:
         return self.kind != "unbounded"
 
     def symbols(self) -> set[str]:
-        return {node.name for node in _postorder(self) if node.kind == "symbol"}
+        return {node.name for node in postorder(self) if node.kind == "symbol"}
 
     def evaluate(self, values: Mapping[str, float]) -> float:
         """The bound at these symbol values (inf if unbounded)."""
         out: dict[int, float] = {}
-        for node in _postorder(self):
+        for node in postorder(self):
             args = [out[id(a)] for a in node.args]
             out[id(node)] = {"const": lambda: node.value, "symbol": lambda: float(values[node.name]),
                              "sum": lambda: math.fsum(args), "product": lambda: 0.0 if 0.0 in args else math.prod(args),
@@ -107,13 +108,13 @@ class Bound:
             return self.name
         if self.kind == "unbounded":
             return f"unbounded({'; '.join(sorted(self.reasons))})"
-        nodes = _postorder(self)
+        nodes = postorder(self)
         if len(nodes) < 40:
             return f"{self.kind}({', '.join(map(repr, self.args))})"
         return f"<{self.kind} bound in {sum(n.kind == 'symbol' for n in nodes)} symbols>"
 
 
-def _postorder(root: Bound) -> list[Bound]:
+def postorder(root: Bound) -> list[Bound]:
     """The DAG's distinct nodes, children first (iterative: an unrolled network's bounds are deep)."""
     seen, order, stack = set(), [], [(root, False)]
     while stack:
@@ -210,7 +211,8 @@ def product(*xs) -> Bound:
     rest = [x for x in xs if x.kind != "const"]
     if consts:
         open_ = sorted({c.scale for c in consts if isinstance(c.scale, str)})
-        c = const(math.prod(c.value for c in consts), "; ".join(open_) if open_ else sum((c.scale for c in consts), UNIT))
+        scale = "; ".join(open_) if open_ else sum((c.scale for c in consts), UNIT)
+        c = const(math.prod(c.value for c in consts), scale)
         if c.value != 1 or c.scale != UNIT:
             rest.append(c)
     return ONE if not rest else rest[0] if len(rest) == 1 else Bound("product", args=tuple(rest))
@@ -430,6 +432,69 @@ def _op_scale(model, op, layer: int) -> Bound:
     return const(model.op_scale[op, layer], f"{op.output.name}: unit scaling's op constant")
 
 
+# ----- a stream's blocks as a recurrence (`lipschitz_growth`) ---------------------------------------------------------
+
+STREAM, LAYER, _STACK = "S", "layer", "stack|"    # a block's symbolic stream input and the stacks' symbols' prefix
+
+
+@dataclass(frozen=True)
+class Stack:
+    """A stream's ``blocks`` blocks (their count growing like ``depth``) as a recurrence: the stream's state before the
+    first (``entry``) and one block's output (``exit``) on a symbolic input of magnitude ``STREAM`` carrying every
+    source with constant ``LAYER`` (`_collapse`); ``own``: its block's parameters, a new source at every layer (layer
+    0's symbols); ``symbols``: the symbols standing for the last layer's magnitude ("size") and constants (by
+    source)."""
+    name: str
+    depth: Mono
+    blocks: int
+    entry: Measured
+    exit: Measured
+    own: frozenset
+    symbols: Mapping[str, str]
+
+
+def _collapse(model, run, states) -> tuple[dict[str, Stack], str]:
+    """`GraphModel._walk` with each stream's block run once (as layer 0) on its symbolic input, and the ops after it
+    reading its `Stack`'s symbols. Returns the stacks and why the outputs do not read only those ("" if they do): an
+    op or a loss reads a tensor inside a stream's blocks, whose state here is its first layer's."""
+    from .primitives import of
+    stacks, done, inner = {}, set(), {}
+
+    def refused(op) -> str:
+        read = [t for t in op.inputs if t in inner]
+        return f"{op.output.name} reads {read[0].name}, inside the blocks of stream {inner[read[0]]}" if read else ""
+
+    for op in model.graph.ops:
+        if op in done:
+            continue
+        if op not in model.in_block:
+            if why := refused(op):
+                return stacks, why
+            run(op, 0)
+            continue
+        name = model.in_block[op]
+        block, start = model.blocks[name], model.graph.tensors[name].producer
+        entry = states[block.stream]
+        states[block.stream] = Measured(entry.norm, symbol(STREAM), entry.numel, entry.keys, {LAYER: ONE})
+        for block_op in block.ops:
+            if why := refused(block_op):
+                return stacks, why
+            run(block_op, 0)
+        exit = states[block.output]
+        keys = sorted((set(entry.sources) | set(exit.sources)) - {LAYER})
+        symbols = {"size": f"{_STACK}{name}|size", **{k: f"{_STACK}{name}|{k}" for k in keys}}
+        own = frozenset(weight_symbol(model._key(o, 0), o) for o in block.ops
+                        if o.param is not None and o.param.name not in model.graph.depth_tied)
+        stacks[name] = Stack(name, of(start).stream_depth(start), model.shape.blocks(model.graph, name), entry, exit,
+                             own, symbols)
+        states[block.stream] = states[block.output] = Measured(
+            exit.norm, symbol(symbols["size"]), entry.numel, entry.keys, {k: symbol(symbols[k]) for k in keys})
+        inner.update({o.output: name for o in block.ops if o.output is not block.output})
+        done.update(block.ops)
+    losses = [t for t in model.graph.loss_inputs if t in inner]
+    return stacks, f"loss {losses[0].name} is inside the blocks of stream {inner[losses[0]]}" if losses else ""
+
+
 # ----- the certificate ------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -437,14 +502,14 @@ class Certificate:
     """``outputs``: each loss input (by tensor name) in "rms"; ``tensors``: every tensor's state (a block tensor's at
     the last layer); ``weights``: symbol -> (parameter key, op, layer) of every parameter use, for `weight_norms`;
     ``axes``: the graph's scaling axes, ``fixed`` those that grow the positions (which ``seq_len`` fixes here);
-    ``stacks`` and ``folded``: each stream's `lipschitz_growth.Stack` and the outputs over them (`collapse`), which
+    ``stacks`` and ``folded``: each stream's `Stack` and the outputs over them (`_collapse`), which
     growth along a depth axis reads, or ``unfolded``: why there are none."""
     outputs: Mapping[str, Measured]
     tensors: Mapping[str, Measured]
     weights: Mapping[str, tuple]
     axes: tuple[str, ...] = ()
     fixed: frozenset = frozenset()
-    stacks: Mapping[str, object] = field(default_factory=dict)
+    stacks: Mapping[str, Stack] = field(default_factory=dict)
     folded: Mapping[str, Measured] = field(default_factory=dict)
     unfolded: str = ""
 
@@ -480,6 +545,7 @@ class Certificate:
         _, op, _ = self.weights[source]
         return f"{op.param.name}|{op.output.name}"
 
+
 def _losses(model, states) -> dict[str, Measured]:
     out = {}
     for t in model.graph.loss_inputs:
@@ -501,7 +567,6 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
     """The certificate of a `torch_model.GraphModel` at its shape, for ``seq_len`` positions. ``inputs``: magnitude
     bounds of dense graph inputs (in "rms"); a dense input not given is the symbol ``|name|``. One-hot and
     position-index inputs have l1 norm 1."""
-    from .lipschitz_growth import collapse
     ctx = replace(model.ctx, seq_len=seq_len)
     given = dict(inputs or {})
     weights = {}
@@ -542,7 +607,7 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
     states = entry()
     model._walk(runner(states), states)
     collapsed = entry()
-    stacks, unfolded = collapse(model, runner(collapsed), collapsed)
+    stacks, unfolded = _collapse(model, runner(collapsed), collapsed)
     return Certificate(_losses(model, states), {t.name: m for t, m in states.items()}, weights, *_axes(model.graph),
                        stacks, {} if unfolded else _losses(model, collapsed), unfolded)
 

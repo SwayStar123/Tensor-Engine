@@ -37,7 +37,7 @@ from ..capture import Law, averaged
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Op, Tensor
-from ..lipschitz import OpBound, const, extent, no_rule
+from ..lipschitz import OpBound, extent, factor, no_rule
 from ..sde import Exposure
 from .base import Primitive
 
@@ -206,7 +206,7 @@ class Route(Primitive):
             return no_rule(op, "no finite bound: s / sum(s) is unbounded where the scores sum to 0")
         # every member selected: out = c sum_e s_e v_e, and ||sum_e s_e v_e|| <= ||s|| ||v||_F (Cauchy-Schwarz over the
         # N members): RMS at most |c| N RMS(s) RMS(v); bilinear, so each factor's change times the other's bound
-        c = const(abs(executed_scale(op, ctx)), ctx.factor_scale(op)) * members
+        c = abs(op.attrs["base_scale"]) * factor(ctx, op) * members          # |`executed_scale`| N
         s, v = (x.size_in("rms") for x in xs)
         return OpBound(("rms", "rms"), (c * v, c * s), c * s * v)
 

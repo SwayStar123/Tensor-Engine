@@ -261,7 +261,7 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
     x, y, attrs = op.inputs[0], op.output, op.attrs
     fx, fy = feature_axes(x), feature_axes(y)
     if attrs.get("physical_identity"):
-        return SINGLE if fx == fy else None              # the same executed tensor
+        return SINGLE if fx == fy else None           # the same executed tensor
     if "order" in attrs:                              # a permutation of the axes
         rank = len(attrs["order"])
         return SINGLE if sorted(attrs["order"].index(rank + f) for f in fx) == [rank + f for f in fy] else None
@@ -275,6 +275,8 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
         # n_out grows no faster than n_in, Theta(n_out / n_in) where n_in grows no faster than n_out
         a, b = int(n_in.value), int(n_out.value)
         count = -(-(a - math.gcd(a, b) + b) // a)
+        if a == b and n_in.scale == n_out.scale:
+            return SINGLE                             # equal slots at every shape: one each
         if n_out.scale.le(n_in.scale):
             return const(count)
         if n_in.scale.le(n_out.scale):

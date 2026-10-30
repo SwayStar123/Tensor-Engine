@@ -914,11 +914,11 @@ def test_the_stack_recurrence_reproduces_the_unrolled_certificate(name, graph, b
     for stack in certificate.stacks.values():
         size, constants = stack.entry.size.evaluate(at), {k: b.evaluate(at) for k, b in stack.entry.sources.items()}
         for layer in range(stack.blocks):
-            point = at | {G.STREAM: size}
-            lipschitz = stack.exit.sources.get(G.LAYER, L.ZERO).evaluate(point)
+            point = at | {L.STREAM: size}
+            lipschitz = stack.exit.sources.get(L.LAYER, L.ZERO).evaluate(point)
             constants = {k: lipschitz * constants.get(k, 0.0) + (b.evaluate(point) if k not in stack.own or layer == 0
                                                                    else 0.0)
-                         for k, b in {**dict.fromkeys(constants, L.ZERO), **stack.exit.sources}.items() if k != G.LAYER}
+                         for k, b in {**dict.fromkeys(constants, L.ZERO), **stack.exit.sources}.items() if k != L.LAYER}
             size = stack.exit.size.evaluate(point)
         at |= {stack.symbols["size"]: size} | {stack.symbols[k]: v for k, v in constants.items()}
     folded = certificate.folded[name_out]
@@ -932,7 +932,7 @@ def test_the_stack_recurrence_reproduces_the_unrolled_certificate(name, graph, b
 def residual_stack(variant: str = "plain"):
     """A pre-norm residual ReLU stack (W_e -> L blocks [norm, W_a, relu, W_b] -> norm, W_out), or a variant: "zero"
     (W_b zero-initialised), "tanh" (no norm and a capped tanh: its magnitude enters a min), "unfolded" (the head also
-    reads the block's inner activation)."""
+    reads the block's inner activation), "aux" (the inner activation is also a loss input)."""
     g = Graph()
     d_in, d, d_out = g.dim("in"), g.dim("d", width=1), g.dim("out")
     h = g.stream(g.linear(g.input("x", d_in, encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
@@ -941,6 +941,8 @@ def residual_stack(variant: str = "plain"):
     out = g.residual(h, g.linear(inner, d, "W_b", zero_init=variant == "zero"), "res")
     final = g.linear(g.norm(out, "ln_f", gain=False), d_out, "W_out")
     g.loss(g.add(final, g.linear(inner, d_out, "W_side"), "both") if variant == "unfolded" else final)
+    if variant == "aux":
+        g.loss(inner)
     return g
 
 
@@ -974,11 +976,53 @@ def test_stacks_the_recurrence_does_not_read_are_open(variant, why):
         assert derived[label].kind == "open" and why in derived[label].why, (label, derived[label])
 
 
+def test_a_loss_inside_the_blocks_leaves_depth_open():
+    """A loss read inside a stream's blocks (an auxiliary loss) has no folded state past the first layer: the
+    certificate says so (`unfolded`) and every growth along depth is open."""
+    graph = residual_stack("aux")
+    d = derive(graph)
+    certificate = L.certify(build(graph, blocks=2, derivation=d), SEQ)
+    assert certificate.unfolded == "loss act is inside the blocks of stream stream"
+    result = G.exponents(certificate, G.weight_scales(certificate, d))
+    assert len(result.outputs) == 2
+    assert all(per["depth"].kind == "open" for rows in result.outputs.values() for per in rows.values())
+
+
+def test_a_block_factor_zero_at_the_stated_leaves_forgets_the_stream():
+    """A block whose magnitude and Lipschitz factor are w S + b and w with w of zero growth (a zero-initialised weight)
+    forgets its input: the last layer's magnitude grows like b and the input's constant like its per-block part,
+    not zero."""
+    stream = L.symbol(L.STREAM)
+    numel = L.const(4.0, Mono.of(width=1))
+    entry = L.Measured("rms", L.ONE, numel, sources={"input:x": L.ONE})
+    exit = L.Measured("rms", L.symbol("w") * stream + L.const(0.5, Mono.of(depth=-1)), numel,
+                      sources={L.LAYER: L.symbol("w"), "input:x": L.const(0.5)})
+    stack = L.Stack("s", Mono.of(depth=1), 4, entry, exit, frozenset(), {"size": "size", "input:x": "x"})
+    grown = G._stack_growths(stack, "depth", {"w": G.Growth("zero")}.__getitem__)
+    assert grown == {"size": G.power(-1), "x": G.power(0)}
+
+
+def test_spread_ratio_reads_the_layout_dim_order():
+    """A head's RMS ratio is read with the feature axes in the layout's dim order (heads last here): all energy in head
+    0 gives sqrt(heads); a layout naming other dims than the tensor's raises."""
+    g = Graph()
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    q, k = (g.input(name, (heads, head_dim), encoding="dense") for name in "qk")
+    scores = g.contract(q, k, over=head_dim, name="scores")
+    value = torch.zeros(1, 2, 2, 3, dtype=torch.float64)          # (batch, positions, head_dim, heads)
+    value[..., 0] = 1.0
+    q.layout = k.layout = ("batch", g.seq, head_dim, heads)
+    assert L.spread_ratio(scores.producer, [value, value], None) == pytest.approx(math.sqrt(3))
+    q.layout = ("batch", g.seq, head_dim, g.dim("other"))
+    with pytest.raises(ValueError, match="does not name its dims"):
+        L.spread_ratio(scores.producer, [value, value], None)
+
+
 def test_the_blocks_product_by_its_constant_part():
     """One block's factor c + R along depth: c = 1 with R ~ 1/L stays Theta(1) and R ~ L^(-1/2) grows faster than
     every power; c > 1 grows faster; c < 1, c = 0 (no identity path) and an undetermined Theta(1) constant (a weight
     norm) are open; along an axis that does not grow the stack the product is the explicit one over its blocks."""
-    stack = G.Stack("s", Mono.of(depth=1), 4, None, None, frozenset(), {})
+    stack = L.Stack("s", Mono.of(depth=1), 4, None, None, frozenset(), {})
     leaf = {"w": G.power(0), "v": G.power(1)}.__getitem__
     per_block = L.const(0.3, Mono.of(depth=-1))
 

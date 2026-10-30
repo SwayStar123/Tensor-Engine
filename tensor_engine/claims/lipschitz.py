@@ -12,7 +12,8 @@ exponents a + b, max, min, max (`GROWTH_ALGEBRA`). That form is monotone (a smal
 for the certificate's bounds evaluated at upper bounds of the weight norms. With exact exponents (limits of
 log f / log n) the same algebra is exact, and carries "faster than every power" (ratio to +inf). A stream's L blocks
 multiply their constants by factors 1 + c_l: between 1 + sum c and exp(sum c), and at least exp(sum min(c, 1) / 2), which
-exceeds every power of n once sum min(c, 1) >= c' n^eps (`RESIDUAL_PRODUCT`).
+exceeds every power of n once sum min(c, 1) >= 2 a n^eps (`RESIDUAL_PRODUCT`); the recurrence reads its exponents as
+exact.
 
 Lean: statement generated into `formal/TensorEngine/Generated/Lipschitz.lean`; proof in
 `formal/TensorEngine/Proofs/Lipschitz.lean`."""
@@ -121,26 +122,29 @@ GROWTH_ALGEBRA = ConstClaim(
 
 
 def _residual_product(exponent):
-    """The exponent of the product of the blocks' factors 1 + c_l from that of sum_l c_l: 0 if it is at most 0 (exactly 0:
-    sum c bounded, so no log factors), None (faster than every power) if it grows."""
+    """The exponent of the product of the blocks' factors 1 + c_l from that of sum_l c_l, read as exact (two-sided): 0 if
+    it is at most 0 (at 0, sum c bounded: no log factors), None (faster than every power) if it is positive (sum
+    min(c, 1) at least a positive power: the implication proved)."""
     return 0 if exponent <= 0 else None
 
 
 RESIDUAL_PRODUCT = ConstClaim(
     name="lipschitz_residual_product",
-    used_by="lipschitz_growth.exponents (the growth along depth of the constants a stream's blocks carry)",
+    used_by="lipschitz_growth.blocks_product (the product along depth of a stream's blocks' factors)",
     statement=("Products of residual factors. For finitely many c_i >= 0: 1 + sum_i c_i <= prod_i (1 + c_i) <= "
-               "exp(sum_i c_i), and exp(sum_i min(c_i, 1) / 2) <= prod_i (1 + c_i); and for eps, c > 0 and any k, "
-               "n^k <= exp(c n^eps) eventually. So L blocks multiplying by 1 + c_l give a product between 1 and e^C "
-               "when sum_l c_l <= C, and one that eventually exceeds every power of n when sum_l min(c_l, 1) >= "
-               "2 c n^eps."),
+               "exp(sum_i c_i), and exp(sum_i min(c_i, 1) / 2) <= prod_i (1 + c_i). For families of such products "
+               "indexed by n: if sum_i min(c_i, 1) >= 2 a n^eps eventually (a, eps > 0), then the product exceeds n^k "
+               "eventually, for every k. So L blocks multiplying by 1 + c_l give a product between 1 and e^C when "
+               "sum_l c_l <= C, and one faster than every power when sum_l min(c_l, 1) grows like a positive power."),
     terms=(),
     formula=_residual_product,
     lean_identity="""
 (∀ (s : Finset ℕ) (c : ℕ → ℝ), (∀ i ∈ s, 0 ≤ c i) →
   1 + ∑ i ∈ s, c i ≤ ∏ i ∈ s, (1 + c i) ∧ ∏ i ∈ s, (1 + c i) ≤ Real.exp (∑ i ∈ s, c i) ∧
   Real.exp ((∑ i ∈ s, min (c i) 1) / 2) ≤ ∏ i ∈ s, (1 + c i)) ∧
-(∀ (ε c k : ℝ), 0 < ε → 0 < c → ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ Real.exp (c * (n : ℝ) ^ ε))
+(∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (ε a k : ℝ), 0 < ε → 0 < a → (∀ n, ∀ i ∈ s n, 0 ≤ c n i) →
+  (∀ᶠ n : ℕ in Filter.atTop, 2 * a * (n : ℝ) ^ ε ≤ ∑ i ∈ s n, min (c n i) 1) →
+  ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ ∏ i ∈ s n, (1 + c n i))
 """,
 )
 

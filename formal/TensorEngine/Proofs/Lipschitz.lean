@@ -1,7 +1,7 @@
 /- Proofs of the generated claim statements of area Lipschitz (`TensorEngine/Generated/Lipschitz.lean`, generated
    from `tensor_engine/claims/lipschitz.py`): l1-combined Lipschitz bounds compose by the matrix product; upper
    exponents and exponents (limits of log f / log n) combine by +, max and min; products of residual factors 1 + c lie
-   between 1 + sum c, exp(sum min(c, 1) / 2) and exp(sum c), and exp(c n^eps) eventually exceeds every power. -/
+   between 1 + sum c, exp(sum min(c, 1) / 2) and exp(sum c), so past every power once sum min(c, 1) >= 2 a n^eps. -/
 import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import TensorEngine.Generated.Lipschitz
@@ -209,8 +209,11 @@ private lemma pow_le_exp_rpow {ε c k : ℝ} (hε : 0 < ε) (hc : 0 < c) :
     _ = c / (|k| + 1) * |k| * (n : ℝ) ^ ε := by ring
     _ ≤ c * (n : ℝ) ^ ε := mul_le_mul_of_nonneg_right hk (Real.rpow_nonneg hpos.le ε)
 
-theorem lipschitz_residual_product_identity_holds : lipschitz_residual_product_identity := by
-  refine ⟨fun s c hc => ⟨one_add_sum_le_prod s c hc, ?_, ?_⟩, fun ε c k hε hc => pow_le_exp_rpow hε hc⟩
+/-- The product of residual factors between its bounds. -/
+private lemma residual_bounds (s : Finset ℕ) (c : ℕ → ℝ) (hc : ∀ i ∈ s, 0 ≤ c i) :
+    1 + ∑ i ∈ s, c i ≤ ∏ i ∈ s, (1 + c i) ∧ ∏ i ∈ s, (1 + c i) ≤ Real.exp (∑ i ∈ s, c i) ∧
+    Real.exp ((∑ i ∈ s, min (c i) 1) / 2) ≤ ∏ i ∈ s, (1 + c i) := by
+  refine ⟨one_add_sum_le_prod s c hc, ?_, ?_⟩
   · rw [Real.exp_sum]
     exact Finset.prod_le_prod₀ (fun i hi => by linarith [hc i hi])
       fun i _ => (add_comm 1 (c i)).le.trans (Real.add_one_le_exp _)
@@ -218,5 +221,11 @@ theorem lipschitz_residual_product_identity_holds : lipschitz_residual_product_i
     refine Finset.prod_le_prod₀ (fun i _ => (Real.exp_pos _).le) fun i hi => ?_
     have hm0 : 0 ≤ min (c i) 1 := le_min (hc i hi) zero_le_one
     exact (exp_half_le_one_add hm0 (min_le_right _ _)).trans (by linarith [min_le_left (c i) 1])
+
+theorem lipschitz_residual_product_identity_holds : lipschitz_residual_product_identity := by
+  refine ⟨residual_bounds, fun s c ε a k hε ha hc hsum => ?_⟩
+  filter_upwards [hsum, pow_le_exp_rpow (k := k) hε ha] with n hn hk
+  refine hk.trans ((Real.exp_le_exp.2 ?_).trans (residual_bounds (s n) (c n) (hc n)).2.2)
+  linarith
 
 end TensorEngine
