@@ -416,6 +416,45 @@ lemma input_det (L : ℕ → NNReal) (hL : ∀ k, LipschitzWith (L k) (P.φ k)) 
   rw [e]
   linarith [t1, t2, t3]
 
+/-- **The inputs are close if the earlier columns are** (quantitative form: ms ≤ θ + o(1) in probability). -/
+lemma input_approx (L : ℕ → NNReal) (hL : ∀ k, LipschitzWith (L k) (P.φ k)) (B : ℕ → ℝ)
+    (hB : ∀ k u, |P.φ k u| ≤ B k) (H : RealSetup P d μ n1 κ η) (k : ℕ) (θ : ℕ → ℝ)
+    (hθ : Aco P L κ k * ∑ c : Fin k, 64 * θ c + Eco P B κ k * η ≤ θ k)
+    (hc : ∀ c : Fin k, Stab.MsApprox (64 * θ c) (fun w Ws i => gvarsT P.mat P.tr (cX P n1) w k Ws i c
+        - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i c)) :
+    Stab.MsApprox (θ k) (fun w Ws => xin (cX P n1) (gvarsT P.mat P.tr (cX P n1) w k Ws) k
+        - xin (cX P (blkSize P d μ)) (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws) k) := by
+  intro ε hε
+  have hA : 0 ≤ Aco P L κ k := div_nonneg (by positivity) H.κ_pos.le
+  set Ak := Aco P L κ k with hAk
+  set ε₁ : ℝ := ε / (2 * (Ak * k + 1)) with hε₁
+  have hε₁pos : 0 < ε₁ := by positivity
+  have hsum : Tendsto (fun n => ∑ c : Fin k, matsLaw P.M n {Ws | 64 * θ c + ε₁ ≤ Stab.ms (fun i =>
+      gvarsT P.mat P.tr (cX P n1) n k Ws i c - gvarsT P.mat P.tr (cX P (blkSize P d μ)) n k Ws i c)})
+      atTop (𝓝 0) := by
+    simpa using tendsto_finsetSum (Finset.univ : Finset (Fin k)) fun c _ => hc c ε₁ hε₁pos
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hsum
+    (Eventually.of_forall fun n => zero_le) ?_
+  filter_upwards [input_det L hL B hB H k] with w hw
+  refine (measure_mono (t := ⋃ c : Fin k, {Ws | 64 * θ c + ε₁ ≤ Stab.ms (fun i =>
+      gvarsT P.mat P.tr (cX P n1) w k Ws i c - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i c)})
+    fun Ws (hWs : θ k + ε ≤ _) => ?_).trans (measure_iUnion_fintype_le _ _)
+  by_contra hcon
+  simp only [Set.mem_iUnion, Set.mem_ofPred_eq, not_exists, not_le] at hcon
+  have h1 := hw Ws
+  have h2 : ∑ c : Fin k, Stab.ms (fun i => gvarsT P.mat P.tr (cX P n1) w k Ws i c
+      - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i c) ≤ ∑ c : Fin k, (64 * θ c + ε₁) :=
+    Finset.sum_le_sum fun c _ => (hcon c).le
+  rw [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at h2
+  have h3 : Ak * ∑ c : Fin k, Stab.ms (fun i => gvarsT P.mat P.tr (cX P n1) w k Ws i c
+      - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i c)
+      ≤ Ak * (∑ c : Fin k, 64 * θ c + k * ε₁) := mul_le_mul_of_nonneg_left h2 hA
+  have h4 : Ak * (k * ε₁) ≤ ε / 2 := by
+    rw [hε₁, ← mul_assoc, mul_div_assoc']
+    rw [div_le_div_iff₀ (by positivity) (by norm_num)]
+    nlinarith [mul_nonneg hA (Nat.cast_nonneg k : (0 : ℝ) ≤ k)]
+  nlinarith
+
 end Quant
 
 end TensorEngine.Blocks

@@ -439,6 +439,74 @@ lemma pr2_bChol22 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) : bChol P2 4 b 2 2 = 1
   have : 1 + prc b * prc b - (0 + prc b ^ 2) = 1 := by ring
   rw [this, Real.sqrt_one]
 
+lemma pr2_bDir1 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) :
+    bDir P2 4 b ξ 1 = 1 := by
+  rw [bDir.eq_1, Fin.sum_univ_one, Fin.val_zero, if_neg (pr2_cls01 dI), pr2_bChol11 dI b hb, pr2_bInp1]
+  have := (pr2_prc_pos dI b hb).ne'
+  field_simp
+  simp
+
+lemma pr2_bDir2 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) :
+    bDir P2 4 b ξ 2 = bInp P2 4 2 b ξ - prc b := by
+  rw [bDir.eq_1, Fin.sum_univ_two, Fin.val_zero, Fin.val_one,
+    if_neg (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)), if_pos (pr2_cls_12 dI), pr2_bChol22 dI b hb,
+    pr2_bChol21 dI b hb, pr2_bDir1 dI b hb]
+  simp
+
+/-- The residual of the forward use is the sum of the Gaussian parts of the two transposed uses. -/
+lemma pr2_bRes3 (b : Fin (2 + dI)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) :
+    bRes P2 4 3 b ξ = bGauss P2 4 1 b ξ + bGauss P2 4 2 b ξ := by
+  rw [bRes_first P2 (pr2_first3 dI) b ξ, pr2_bInp3]
+  unfold pr2Row
+  rw [asmRow_gauss P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 1 < 4) (pr2_nopp1 dI) b ξ,
+    asmRow_gauss P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 2 < 4) (pr2_nopp2 dI) b ξ]
+
+lemma pr2_opp1 : OppUse P2 1 3 := (pr2_opp_iff dI (by norm_num)).2 (Or.inl rfl)
+
+lemma pr2_opp2 : OppUse P2 2 3 := (pr2_opp_iff dI (by norm_num)).2 (Or.inr rfl)
+
+lemma pr2_nopp_0 : ¬ OppUse P2 0 3 := fun h => by
+  rcases (pr2_opp_iff dI (by norm_num)).1 h with h | h <;> omega
+
+/-- The projection of the residual on the pair (t; b, a). -/
+lemma pr2_bProj3 {t : ℕ} (ht : t < 3) (a : Fin ((P2).outD 3)) (b : Fin ((P2).inD 3)) :
+    bProj P2 4 3 t ((P2).chO 3 a) ((P2).chI 3 b)
+      = (Real.sqrt ((P2).dI ((P2).mat 3)))⁻¹ *
+        ((if cls (P2).mat (P2).tr t = cls (P2).mat (P2).tr 1 then bChol P2 4 ((P2).chO 3 a) 1 t else 0)
+          + (if cls (P2).mat (P2).tr t = cls (P2).mat (P2).tr 2 then bChol P2 4 ((P2).chO 3 a) 2 t else 0)) := by
+  have hPL := pr2_blockPL dI
+  have hlab := pr2_labInj dI
+  have hint : ∀ u : ℕ, Integrable (fun ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ =>
+      rd ξ (eIdx t ((P2).chI 3 b) ((P2).chO 3 a)) * bGauss P2 4 u ((P2).chI 3 b) ξ) (stdPi _) :=
+    fun u => integrable_mul_plx (plx_rd _ _) (plx_bGauss P2 4 u _)
+  unfold bProj
+  simp only [pr2_bRes3, mul_add]
+  rw [integral_add (hint 1) (hint 2),
+    integral_rd_bGauss P2 hPL hlab (by norm_num : 3 < 4) (by norm_num : 1 < 3) (pr2_opp1 dI) ht b a,
+    integral_rd_bGauss P2 hPL hlab (by norm_num : 3 < 4) (by norm_num : 2 < 3) (pr2_opp2 dI) ht b a]
+  rw [mul_add]
+
+lemma pr2_dI3 : (P2).dI ((P2).mat 3) = dI := rfl
+
+lemma pr2_inD3 : (P2).inD 3 = dI := rfl
+
+lemma pr2_outD3 : (P2).outD 3 = 2 := rfl
+
+lemma pr2_chO_lt (a : Fin ((P2).outD 3)) : (((P2).chO 3 a : Fin (2 + dI)) : ℕ) < 2 := a.isLt
+
+lemma pr2_bZdotC (hI : 0 < dI) {t : ℕ} (ht : t < 3) (ho : OppUse P2 t 3) (a : Fin ((P2).outD 3)) :
+    bZdotC P2 4 3 t ((P2).chO 3 a)
+      = (if cls (P2).mat (P2).tr t = cls (P2).mat (P2).tr 1 then bChol P2 4 ((P2).chO 3 a) 1 t else 0)
+        + (if cls (P2).mat (P2).tr t = cls (P2).mat (P2).tr 2 then bChol P2 4 ((P2).chO 3 a) 2 t else 0) := by
+  rw [(rect_zdot_coef' P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 3 < 4) a).2 t ht ho]
+  rw [Finset.sum_congr rfl fun b _ => pr2_bProj3 dI ht a b, Finset.sum_const, Finset.card_univ,
+    Fintype.card_fin, nsmul_eq_mul, pr2_inD3, pr2_dI3]
+  have hd : (0 : ℝ) < dI := by exact_mod_cast hI
+  have hp : 0 < Real.sqrt dI := Real.sqrt_pos.2 hd
+  have hs := Real.mul_self_sqrt hd.le
+  field_simp
+  nlinarith [hs]
+
 end Two
 
 end TensorEngine.Blocks
