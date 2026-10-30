@@ -44,9 +44,11 @@ class Add(Primitive):
     def visible_keys(self, op):
         # weights zero outside their keys sum to weights zero outside the union: as many keys as the larger part
         parts = [visible_keys(t) for t in op.inputs]
-        if all(r is not None and r.hidden == ZERO and r.keys is not None for r in parts):
-            return KeyRestriction(mono_max([r.keys for r in parts]), ZERO)
-        return super().visible_keys(op)
+        if not all(r is not None and r.hidden == ZERO for r in parts):
+            return super().visible_keys(op)
+        if any(r.keys is None for r in parts):
+            return next(r for r in parts if r.keys is None)
+        return KeyRestriction(mono_max([r.keys for r in parts]), ZERO)
 
     def carried(self, op):
         return op.inputs

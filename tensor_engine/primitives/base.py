@@ -408,16 +408,13 @@ class Primitive:
         return False
 
     def keeps_hidden(self, op: Op, hidden: str) -> bool:
-        """Whether the output holds the entries a restricted input holds at ``hidden`` (`KeyRestriction`) the same
-        way and keeps the others off it, so the restriction passes through (`visible_keys`)."""
+        """Whether a restricted input's entries held at ``hidden`` stay so held and the others stay off it, so its
+        `KeyRestriction` passes through; the rules assume finite activations and parameters."""
         return False
 
     def visible_keys(self, op: Op) -> KeyRestriction | None:
-        """For an op whose output is a pairwise (query, key) tensor restricted to fewer keys than its key positions (a
-        key mask, a softmax over them, their concatenation along keys), the `KeyRestriction`; None: the op says nothing
-        about it. A softmax built on masked logits and an attend reading zero-hidden weights take its count as their
-        ``keys`` when not given (`Graph.softmax`, `Graph.attend`). By default an op keeping its one restricted input's
-        hidden entries (`keeps_hidden`) shows that input's restriction; several restricted inputs are not derived."""
+        """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
+        the one restricted input's through an op that keeps its hidden entries (`keeps_hidden`); several: underived."""
         found = [r for r in (visible_keys(t) for t in op.inputs) if r is not None]
         if not found or not all(self.keeps_hidden(op, r.hidden) for r in found):
             return None

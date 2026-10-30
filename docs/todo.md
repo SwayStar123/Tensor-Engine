@@ -729,8 +729,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Learned score biases (T5) trace as `score_bias`; its per-row pair counts are constants valid only at the traced
        length (T5's far buckets collect Θ(T) to Θ(T²) pairs: a growing position axis rejects until that row-exposure
        law is stated). Open: its first-step constants, TP limit and Lipschitz bound; eager attention's additive
-       lowest-value masks (T5 eager's decoder rejects at its softmax); a key restriction through a gain (a parameter of
-       either sign) or a negative scale is not carried to the softmax's keys (`Primitive.keeps_key_mask`).
+       lowest-value masks (T5 eager's decoder rejects at its softmax); masked logits are not carried through a gain,
+       mul, dropout or negative scale to the softmax's keys (`Primitive.keeps_hidden`).
        `gelu_tanh` has no Lean claim of its own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do
        not name it. GroupNorm (a grouped
        `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit, unit-scaling constants or

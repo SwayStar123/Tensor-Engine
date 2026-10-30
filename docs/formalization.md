@@ -396,7 +396,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   channels with requirements and emits, backward, param_activation and their helpers, 38 of the 41 kinds
   (`feature_reduce`, `unfold`, `zero` are not yet modelled); claims' coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
   by the `rulecheck` exe
-- [x] One source for 23 of 41 kinds in the Lean model (P0.8.2; `unfold` reuses reshape's rule set in Python; `score_bias` runs bias's, which the model dispatches for it, but the per-op RuleCheck soundness theorems name kind "bias" only): their rules are rule-language data (`tensor_engine/rulelang`,
+- [x] One source for 23 of 41 kinds in the Lean model (P0.8.2; `unfold` reuses reshape's rule set in Python;
+  `score_bias` runs bias's, which the model dispatches for it, but the per-op RuleCheck soundness theorems name kind
+  "bias" only): their rules are rule-language data (`tensor_engine/rulelang`,
   `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`) and run by
   `Rules/Lang.lean`'s `eval`; `Proofs/RuleCheck/GenRules.lean` evaluates their named parts for the per-op proofs.
   The evaluator, vocabulary and shared gains remain two implementations (Python / Lean), tied by the differential test.

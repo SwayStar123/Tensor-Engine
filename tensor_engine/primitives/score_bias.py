@@ -87,7 +87,9 @@ def conformance_graph() -> Graph:
     g = Graph()
     feats, d, classes = g.dim("feats"), g.dim("d_model", width=1), g.dim("classes")
     heads, head_dim, buckets = g.dim("heads", width=1), g.dim("head_dim"), g.dim("buckets", base_size=4)
-    h = g.linear(g.input("x", feats, encoding="dense"), d, "embed")     # dense: no repeated token ties two keys
+    # dense: test_liveness draws every input dense, so a one-hot input (unit gain per column) saturated a softmax row
+    # to an exact 1 (a rounding zero gradient) at seed 2
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "embed")
     q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     index = [[min(query - key, 3) if key <= query else -1 for key in range(SEQ)] for query in range(SEQ)]

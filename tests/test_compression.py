@@ -7,6 +7,7 @@ DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 from tensor_engine.primitives.attend import attend_moments
 
 import math
+from types import SimpleNamespace
 from fractions import Fraction as F
 
 import pytest
@@ -304,22 +305,48 @@ def test_two_masked_logits_added_are_not_combined_where_a_softmax_reads_them():
 
 
 def _attended(weights):
-    """The keys an attend sums over, its weights ``weights(g, window, full)`` of two softmaxes."""
+    """The keys an attend sums over, its weights ``weights(s)`` of ``s``: the graph ``g``, the window's softmax
+    ``window`` (zero weights), an unrestricted softmax ``full``, the masked logits ``masked``, unrestricted scores
+    ``other`` and the ``heads`` dim."""
     g, masked, other, v, heads = _window_graph()
-    window, full = g.softmax(masked, "window", mask="none"), g.softmax(other, "full", mask="none")
-    return g.attend(weights(g, window, full, heads), v, "att").producer.attrs["keys"]
+    s = SimpleNamespace(g=g, masked=masked, other=other, heads=heads, window=g.softmax(masked, "window", mask="none"),
+                        full=g.softmax(other, "full", mask="none"))
+    return g.attend(weights(s), v, "att").producer.attrs["keys"]
 
 
 @pytest.mark.parametrize("weights,keys", [
-    (lambda g, window, full, heads: g.add(window, full, "sum"), T),                  # zero outside the union
-    (lambda g, window, full, heads: g.add(window, g.scale(window, Mono(), "w2"), "sum"), Mono()),
-    (lambda g, window, full, heads: g.gain(window, "g", (heads,)), Mono()),          # 0 g = 0
-    (lambda g, window, full, heads: g.mul(window, g.offset(full, "o", value=1.0), "prod"), Mono()),
-    (lambda g, window, full, heads: g.offset(window, "o", value=1.0), T),           # a shifted zero is not zero
-    (lambda g, window, full, heads: g.bias(window, "b"), T),
+    (lambda s: s.g.add(s.window, s.full, "sum"), T),                                 # zero outside the union
+    (lambda s: s.g.add(s.window, s.g.scale(s.window, Mono(), "w2"), "sum"), Mono()),
+    (lambda s: s.g.scale(s.window, Mono(), "w2"), Mono()),                           # a positive scale keeps zeros
+    (lambda s: s.g.gain(s.window, "g", (s.heads,)), Mono()),                         # 0 g = 0
+    (lambda s: s.g.mul(s.window, s.g.offset(s.full, "o", value=1.0), "prod"), Mono()),
+    (lambda s: s.g.dropout(s.window, 0.1, "drop"), Mono()),                          # a kept or dropped 0 stays 0
+    (lambda s: s.g.mul(s.window, s.masked, "prod"), T),                              # -inf weights carry no zeros
+    (lambda s: s.g.add(s.window, s.other, "sum"), T),                                # 0 + y is not 0
+    (lambda s: s.g.offset(s.window, "o", value=1.0), T),                             # a shifted zero is not zero
+    (lambda s: s.g.bias(s.window, "b"), T),
 ])
 def test_zero_weights_pass_only_through_maps_keeping_zeros(weights, keys):
     assert _attended(weights) == keys
+
+
+def test_zero_weights_summed_with_an_underived_restriction_stay_underived():
+    with pytest.raises(ValueError, match="the keys of sum are needed: mul prod combines 2 key restrictions"):
+        _attended(lambda s: s.g.add(s.g.mul(s.window, s.full, "prod"), s.window, "sum"))
+
+
+@pytest.mark.parametrize("shift", ["mul", "dropout"])
+def test_masked_logits_do_not_pass_through_products(shift):
+    g, masked, other, _, heads = _window_graph()
+    out = g.mul(masked, other, "prod") if shift == "mul" else g.dropout(masked, 0.1, "drop")
+    assert g.softmax(out, "probs", mask="none").producer.attrs["keys"] == T      # -inf times either sign, or 0
+
+
+def test_concatenated_mixed_restrictions_are_none():
+    g, masked, other, _, heads = _window_graph()
+    window = g.softmax(masked, "window", mask="none")
+    mixed = g.concat([masked, window], (heads,), "mixed", along="positions")
+    assert of(mixed.producer).visible_keys(mixed.producer) is None
 
 
 def test_only_a_positive_recorded_scaling_keeps_a_restriction():
