@@ -8,8 +8,6 @@ import TensorEngine.Proofs.Programs.General.X.Base
 
 open MeasureTheory
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamMlp
@@ -114,9 +112,9 @@ lemma measurable_execZ {Ω : Type*} [MeasurableSpace Ω] {A : Ω → Fin n → �
   have hZ : Measurable fun ω => fun (i : Fin n) (e' : ℕ) => if e' < e then execZ c (A ω) e' i else 0 := by
     refine measurable_pi_iff.2 fun l => measurable_pi_iff.2 fun e' => ?_
     by_cases he : e' < e
-    · simp only [if_pos he]
+    · simp only [ite_eq_left he]
       exact ih e' he l
-    · simp only [if_neg he]
+    · simp only [ite_eq_right he]
       exact measurable_const
   have hc := (measurable_evExec ha hd hl e i).comp (hA.prodMk hZ)
   exact hc
@@ -129,9 +127,9 @@ lemma meas_Xexec : GenX.Meas (Xexec c) := fun n a => by
     refine measurable_pi_iff.2 fun b => ?_
     unfold eg
     by_cases hb : b < a
-    · simp only [dif_pos hb]
+    · simp only [dite_eq_left hb]
       exact (measurable_pi_apply _).comp (measurable_pi_apply j)
-    · simp only [dif_neg hb]
+    · simp only [dite_eq_right hb]
       exact measurable_const
   have hA : Measurable fun G : Fin n → Fin a → ℝ => fun i => eg (G i) := measurable_pi_iff.2 hrow
   refine measurable_pi_iff.2 fun j => ?_

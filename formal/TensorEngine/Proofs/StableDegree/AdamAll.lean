@@ -18,11 +18,11 @@ import TensorEngine.Proofs.Programs.Adam.TanhAdam
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.StableDegree.Adam
 import TensorEngine.Proofs.StableDegree.AdamFree
-import TensorEngine.Proofs.StableDegree.Moments
+import TensorEngine.Proofs.StableDegree.Moments.Alg
+import TensorEngine.Proofs.StableDegree.Moments.GVar
+import TensorEngine.Proofs.StableDegree.Moments.Tight
 
 open MeasureTheory Filter Topology Finset
-
-set_option linter.deprecated false
 
 noncomputable section
 
@@ -49,7 +49,7 @@ lemma inpM_star (Fs Gs : OuterFns) {a : ℕ} (ha : a ≤ K T) (ξ : Fin (K T) �
       (GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (K T) (pTh c T Fs Gs (K T)) ξ)
       = phiRow c a (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) := by
   unfold GenX.inpM
-  rw [dif_pos ha, one_mul]
+  rw [dite_eq_left ha, one_mul]
   refine phiRow_congr a _ _ _ _ (fun i hi => eg_castLE' ha _ hi) (fun e he => ?_)
   refine idealZ_congr Fs Gs _ _ _ _ e (fun b hb => eg_castLE' ha _ (by omega)) (fun b hb => ?_)
   exact AdamMlp.eg_fin (fun c' => GenX.pg (thStar c T Fs Gs) 4 c' c') (show b < a by omega)
@@ -92,35 +92,35 @@ include hc
 /-- Every input phiRow of the program is close, in mean square, to its ideal value. -/
 lemma closeQ_phiRow {k : ℕ} (hk : k ≤ K T) : CQ c T (Fstar c T) (Gstar c T) (phiRow c k) := by
   by_cases h0 : 2 ≤ k ∧ (k - 2) % 3 = 0
-  · have : phiRow c k = fun u z => x1 c u z ((k - 2) / 3) := funext₂ fun u z => if_pos h0
+  · have : phiRow c k = fun u z => x1 c u z ((k - 2) / 3) := funext₂ fun u z => ite_eq_left h0
     rw [this]
     exact trained_close hc (t := (k - 2) / 3) (by unfold K at hk; omega) 1
   by_cases h2 : 2 ≤ k ∧ (k - 2) % 3 = 2
   · have : phiRow c k = fun u z => dd c u z ((k - 2) / 3) := funext₂ fun u z => by
       unfold phiRow
-      rw [if_neg h0, if_pos h2]
+      rw [ite_eq_right h0, ite_eq_left h2]
     rw [this]
     exact trained_close hc (t := (k - 2) / 3) (by unfold K at hk; omega) 4
   · have : phiRow c k = fun _ _ => 1 := funext₂ fun u z => by
       unfold phiRow
-      rw [if_neg h0, if_neg h2]
+      rw [ite_eq_right h0, ite_eq_right h2]
     rw [this]
     exact GenX.rowClose_const 1
 
 lemma genPL_phiRow (k : ℕ) : GenPL (phiRow c k) := by
   by_cases h0 : 2 ≤ k ∧ (k - 2) % 3 = 0
-  · have : phiRow c k = fun u z => x1 c u z ((k - 2) / 3) := funext₂ fun u z => if_pos h0
+  · have : phiRow c k = fun u z => x1 c u z ((k - 2) / 3) := funext₂ fun u z => ite_eq_left h0
     rw [this]
     exact genPL_x1 hc _
   by_cases h2 : 2 ≤ k ∧ (k - 2) % 3 = 2
   · have : phiRow c k = fun u z => dd c u z ((k - 2) / 3) := funext₂ fun u z => by
       unfold phiRow
-      rw [if_neg h0, if_pos h2]
+      rw [ite_eq_right h0, ite_eq_left h2]
     rw [this]
     exact genPL_dd hc _
   · have : phiRow c k = fun _ _ => 1 := funext₂ fun u z => by
       unfold phiRow
-      rw [if_neg h0, if_neg h2]
+      rw [ite_eq_right h0, ite_eq_right h2]
     rw [this]
     exact genPL_const 1
 
@@ -153,14 +153,14 @@ theorem empGram_cvp (a b : ℕ) :
       unfold GenX.gramG GenX.inpM
       rw [not_and_or] at hab
       rcases hab with h | h
-      · simp [dif_neg h]
-      · simp [dif_neg h]
+      · simp [dite_eq_right h]
+      · simp [dite_eq_right h]
     rw [h0]
     refine CvP.congr (fun n Ws => ?_) (CvP.const 0)
     unfold GenX.empGram
     rcases not_and_or.1 hab with h | h
-    · rw [show GenX.xin (Xexec c) (aG c T Ws) a = 0 by unfold GenX.xin; rw [dif_neg h], ip_zero_left]
-    · rw [show GenX.xin (Xexec c) (aG c T Ws) b = 0 by unfold GenX.xin; rw [dif_neg h], ip_zero_right]
+    · rw [show GenX.xin (Xexec c) (aG c T Ws) a = 0 by unfold GenX.xin; rw [dite_eq_right h], ip_zero_left]
+    · rw [show GenX.xin (Xexec c) (aG c T Ws) b = 0 by unfold GenX.xin; rw [dite_eq_right h], ip_zero_right]
 
 end Gram
 
@@ -181,7 +181,7 @@ lemma cls_bI_le {u s : ℕ} (hu : u ≤ bI s) (hs : s < T) (h : cls (aMat T) aTr
 lemma cls_opp_fI {u t : ℕ} (hu : u < fI t) (ht : t ≤ T)
     (h : cls (aMat T) aTr u = oppClass (aMat T) aTr (fI t)) : ∃ s < t, u = bI s := by
   have hopp : oppClass (aMat T) aTr (fI t) = cls (aMat T) aTr (bI 0) := by
-    simp only [oppClass, cls, aTr_fI, aTr_bI, aMat_fI, aMat_bI, Bool.false_eq_true, if_false, if_true, bClass]
+    simp only [oppClass, cls, aTr_fI, aTr_bI, aMat_fI, aMat_bI, Bool.false_eq_true, ite_false, ite_true, bClass]
   have h2 := piv_cls_bI T (lt_of_lt_of_le hu (fI_lt_K ht).le) (hopp ▸ h)
   refine ⟨(u - 4) / 3, ?_, ?_⟩
   · unfold fI at hu
@@ -232,23 +232,11 @@ section Moments
 
 variable {c : Cfg} {T : ℕ}
 
-lemma mom_le_pow {n : ℕ} (q : ℕ) {v : Fin n → ℝ} {B : ℝ} (hB : 0 ≤ B) (h : ∀ i, |v i| ≤ B) : mom q v ≤ B ^ q := by
-  unfold mom
-  rcases Nat.eq_zero_or_pos n with rfl | hn
-  · simp only [Nat.cast_zero, div_zero]
-    positivity
-  rw [div_le_iff₀ (Nat.cast_pos.2 hn)]
-  calc ∑ i, |v i| ^ q ≤ ∑ _i : Fin n, B ^ q := sum_le_sum fun i _ => pow_le_pow_left₀ (abs_nonneg _) (h i) q
-    _ = B ^ q * n := by simp [mul_comm]
-
-lemma ip_self_eq_mom {n : ℕ} (v : Fin n → ℝ) : ip v v = mom 2 v := by
-  simp only [ip, mom, sq, abs_mul_abs_self]
-
 /-- **Every selected quantity except h2_t has bounded empirical moments of every order.** -/
 lemma mom_netQ_bdd (hc : Reg c) {k : Fin 5} (hk : k ≠ 2) {t : ℕ} (ht : t ≤ T) {q : ℕ} (hq : 1 ≤ q) :
     Stab.BddInProb fun n (Ws : Idx (K T + 1) n → ℝ) => mom q fun i => netQ c T Ws k t i := by
   have h := bddInProb_mom_of_tailUI
-    (tailUI_netQ_ne_two hc (D := 1) (fun _ => (k, t)) (fun _ => ht) (fun _ => hk) (q - 1)) 0
+    (tailUI_netQ_ne_h2 hc (D := 1) (fun _ => (k, t)) (fun _ => ht) (fun _ => hk) (q - 1)) 0
   rwa [Nat.sub_add_cancel hq] at h
 
 /-- The input of the forward use at step t. -/
@@ -301,12 +289,6 @@ lemma abs_aZ_fwd_le {B Bact : ℝ} (hB : ∀ t ≤ T, ∀ g : Fin t → ℝ, |ad
         rw [abs_mul]
         exact mul_le_mul (hq j) (hBact _) (abs_nonneg _) (by positivity)
     _ = t * B * Bact * n := by simp [mul_comm]
-
-lemma mom_sub_le {n : ℕ} (a b : Fin n → ℝ) {r : ℕ} (hr : 1 ≤ r) :
-    mom (2 * r) (a - b) ≤ 2 ^ (2 * r) * (mom (2 * r) a + mom (2 * r) b) := by
-  have h := mom_sub_sum_le a (Finset.univ : Finset (Fin 1)) (fun _ => b) hr
-  norm_num at h
-  exact h
 
 end Moments
 
@@ -363,18 +345,6 @@ section Main
 
 variable {c : Cfg} {T : ℕ}
 
-lemma norm_pow_le_sum {D : ℕ} (v : Fin D → ℝ) {m : ℕ} (hm : m ≠ 0) : ‖v‖ ^ m ≤ ∑ d, |v d| ^ m := by
-  rcases isEmpty_or_nonempty (Fin D) with h | h
-  · have : v = 0 := Subsingleton.elim _ _
-    subst this
-    simp [hm]
-  obtain ⟨d0, -, hd0⟩ := exists_max_image univ (fun d => |v d|) univ_nonempty
-  have h1 : ‖v‖ ≤ |v d0| := (pi_norm_le_iff_of_nonneg (abs_nonneg _)).2 fun d => by
-    rw [Real.norm_eq_abs]
-    exact hd0 d (mem_univ d)
-  exact (pow_le_pow_left₀ (norm_nonneg _) h1 m).trans
-    (single_le_sum (f := fun d => |v d| ^ m) (fun d _ => by positivity) (mem_univ d0))
-
 /-- **The empirical moments of the selected rows are bounded in probability.** -/
 theorem mom_sel_bdd (hc : Reg c) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
     (hpiv : ∀ d, (sel d).1 = 2 → ∀ s < (sel d).2, cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1)
@@ -410,6 +380,14 @@ theorem adam_net_avg_all_degrees (hc : Reg c) {D : ℕ} (sel : Fin D → Fin 5 �
       (fun ξ d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) :=
   adam_net_avg_of_weakTailUI hc sel hsel p (weakTailUI_of_bdd_moment (mom_sel_bdd hc sel hsel hpiv p))
+
+/-- **No pivot hypothesis for selections without h2_t, t ≥ 1** (h2_0 is the first use of W). -/
+theorem adam_net_avg_all_degrees_no_pivot (hc : Reg c) {D : ℕ} (sel : Fin D → Fin 5 × ℕ)
+    (hsel : ∀ d, (sel d).2 ≤ T) (hk : ∀ d, (sel d).1 = 2 → (sel d).2 = 0) (p : ℕ) :
+    ConvDeg p (fun _ Ws i d => netQ c T Ws (sel d).1 (sel d).2 i)
+      (fun ξ d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
+        (zStar c T (Fstar c T) (Gstar c T) ξ)) :=
+  adam_net_avg_all_degrees hc sel hsel (fun d h2 s hs => absurd hs (by rw [hk d h2]; exact Nat.not_lt_zero s)) p
 
 /-- **tanh with the logistic loss, every selection and degree** (η ≠ 0, 0 ≤ β₁ < 1: the pivots are nonzero). -/
 theorem adam_tanh_all_degrees (η β₁ β₂ e0 : ℝ) (T : ℕ) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (he : 0 < e0) (hη : η ≠ 0)

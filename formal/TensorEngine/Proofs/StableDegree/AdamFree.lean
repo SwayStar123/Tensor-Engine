@@ -270,7 +270,7 @@ lemma netQ_dom (hc : AdamMlp.Reg c) {k : Fin 5} (hk : k ≠ 2) {t : ℕ} (ht : t
 
 /-- **Uniform integrability of every selected quantity except h2_t**, every order: all are dominated by a loss
     scalar (bounded with probability tending to one) times (1 + ‖(h1_0, v_0)‖), the Gaussian first two G-vars. -/
-theorem tailUI_netQ_ne_two (hc : AdamMlp.Reg c) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
+theorem tailUI_netQ_ne_h2 (hc : AdamMlp.Reg c) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
     (hk : ∀ d, (sel d).1 ≠ 2) (p : ℕ) :
     TailUI (p + 1) (fun _ Ws i d => AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i) := by
   choose C hC0 hCb using fun d => netQ_dom hc (hk d) (hsel d)

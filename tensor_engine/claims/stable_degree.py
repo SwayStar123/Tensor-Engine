@@ -222,8 +222,7 @@ ADAM_NET_AVG_DEGREE = Claim(
                "at the limit row) IF AND ONLY IF the (p+1)-th powers of the selected quantities' row norms are "
                "empirically uniformly integrable in probability. Degree 1 (ms of any of them, ms(h2_t - h2_0), inner "
                "products) needs no such hypothesis (`adam_mlp_t_steps_limit`); degree p >= 2 (|h2|^4, cubic tests) "
-               "needs it. It is proved for h1_t, act(h1_t), v_t and δh2_t, which are dominated by a loss scalar times the "
-               "Gaussian first two G-vars (`adam_net_avg_degree_free`), and for h2_t under a pivot hypothesis "
+               "needs it. It is proved for every selection without h2_t at t >= 1, and for h2_t under a pivot hypothesis "
                "(`adam_net_avg_all_degrees`); h2_t without it is open: the executed network is only close to the frozen "
                "ideal program (moment-free, hence rank stable, `stable_master_degree` (2)) in mean square, which controls no "
                "higher moment, and h2_t involves W_0 applied to vectors that depend on W_0. "
@@ -244,8 +243,6 @@ ADAM_NET_AVG_DEGREE = Claim(
 """,
 )
 
-_TANH_CFG = "(Programs.AdamMlp.Cfg.mk Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η β₁ β₂ e0)"
-
 _ADAM_SEL = """(fun n Ws i d => Programs.AdamMlp.netQ {c} T Ws (sel d).1 (sel d).2 i)
         (fun ξ d => Programs.AdamMlp.trainQ {c} (sel d).1 (sel d).2
           (Programs.AdamMlp.uStar {c} T (Programs.AdamMlp.Fstar {c} T) (Programs.AdamMlp.Gstar {c} T) ξ)
@@ -253,81 +250,53 @@ _ADAM_SEL = """(fun n Ws i d => Programs.AdamMlp.netQ {c} T Ws (sel d).1 (sel d)
 
 ADAM_NET_AVG_DEGREE_FREE = Claim(
     name="adam_net_avg_degree_free",
-    used_by=("the executed Adam network (`adam_mlp_t_steps_limit`): every-degree averages of the first-layer "
-             "pre-activation h1_t, act(h1_t), the readout weights v_t and the backprop signal δh2_t, e.g. the first-layer "
-             "feature change (1/n) sum_i (h1_t - h1_0)_i^4, with no uniform integrability hypothesis (the Reg c hypothesis of `adam_mlp_t_steps_limit` remains)"),
-    statement=(_DEFS + " The network and notation of `adam_net_avg_degree`. (1) UNCONDITIONAL (no hypothesis on the "
-               "configuration c or on T; the only part of this claim with no hypothesis): the first two executed G-vars, "
-               "h1_0 = g^0 and v_0 = g^1 (`Programs.AdamMlp.aA` at 0, 1), are empirically uniformly integrable at every order: they are the G-vars of a two-instruction program with constant inputs "
-               "(two independent matrices applied to the vector 1, exact N(0, 1) row sums), which is rank "
-               "stable, so `netsor_moment_master_theorem` (every degree) and `degree_upgrade` give it. (2) UNDER the "
-               "hypothesis of `adam_mlp_t_steps_limit` (Reg c; it is used for the degree-1 convergence, only the "
-               "integrability hypothesis is removed; no pivot condition), and any "
-               "selection sel of quantities among h1_t, act(h1_t), v_t, δh2_t (quantity indices 0, 1, 3, 4) and h2_0 "
-               "(index 2 at t = 0), i.e. NO h2_t with t >= 1, "
-               "every degree-p average of the executed network converges in probability to its expectation under the "
-               "limit rows, for every p. Proof: Adam's update is bounded by one constant B (`adam_map_bounded_lipschitz`), "
-               "so |h1_t - h1_0| <= t η B and |v_t - v_0| <= t η B, and |act| <= B_act, |act'| <= B_act'; hence h1_t, "
-               "act(h1_t), v_t are dominated, |row_i| <= C (1 + |(h1_0, v_0)_i|), and δh2_t = ℓ'(f_t) v_t act'(h2_t) by "
-               "|ℓ'(f_t)| C (1 + |(h1_0, v_0)_i|), where ℓ'(f_t) exceeds one fixed threshold only with vanishing probability "
-               "(`adam_loss_scalar_bound`: the executed output converges and ℓ' is Lipschitz); so the (p+1)-th powers are uniformly "
-               "integrable (domination: tail of the dominated array <= K times tail of the dominating one, "
-               "`tailui_algebra`) and `adam_net_avg_degree` applies. h2_0 = W_0 act(h1_0)/√n is the first use of W: "
-               "`adam_net_avg_all_degrees`, whose pivot hypothesis only concerns h2_t with t >= 1. "
-               "tanh with the logistic loss satisfies Reg c (`adam_mlp_tanh_logistic`). Not covered here: h2_t with t >= 1 "
-               "(`adam_net_avg_all_degrees`)."),
+    used_by=("the executed Adam network (`adam_mlp_t_steps_limit`): the first two executed G-vars h1_0 = g^0 and "
+             "v_0 = g^1, to which h1_t, act(h1_t), v_t and δh2_t are compared in `adam_net_avg_all_degrees`"),
+    statement=(_DEFS + " For every configuration c, T and p (no hypothesis), the first two G-vars of the executed Adam "
+               "program (`Programs.AdamMlp.aA` at the instructions 0, 1) have empirically uniformly integrable "
+               "(p+1)-th powers: TailUI (p+1) of the array of rows (h1_0, v_0)_i."),
     terms=(),
     lean_identity="""
-(∀ (c : Programs.AdamMlp.Cfg) (T p : ℕ), Programs.StableDeg.TailUI (p + 1)
-    (fun n Ws i (j : Fin 2) => Programs.AdamMlp.aA c T Ws i (j : ℕ))) ∧
-(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
-  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → (∀ d, (sel d).1 = 2 → (sel d).2 = 0) → ∀ p : ℕ,
-    Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c="c") + """)
+∀ (c : Programs.AdamMlp.Cfg) (T p : ℕ), Programs.StableDeg.TailUI (p + 1)
+    (fun n Ws i (j : Fin 2) => Programs.AdamMlp.aA c T Ws i (j : ℕ))
 """,
 )
 
 ADAM_NET_AVG_ALL_DEGREES = Claim(
     name="adam_net_avg_all_degrees",
-    used_by=("the polynomial-moment form of \"activations Θ(1)\" (recipe step 2) after T μP Adam steps of the executed "
-             "network (`adam_mlp_t_steps_limit`): fourth moments and cubic tests of h2_t, δh2_t, h1_t, v_t are "
-             "width-independent and equal their limit-row expectations, so the engine's Θ(1) exponents hold for "
-             "polynomial statistics, not only for mean squares"),
-    statement=(_DEFS + " The network and notation of `adam_net_avg_degree`. (1) Under `Reg c`, for every selection sel "
-               "of D trained quantities (h1_t, act(h1_t), h2_t, v_t, δh2_t, t <= T) such that, for every selected h2_t, "
-               "the limit pivots of the transposed uses bI s of W (s < t) are nonzero (the hypothesis `hpiv`, the "
-               "predicate of `adam_transposed_pivots`; no hypothesis for the other quantities, nor for h2_0), and for "
-               "every p, ALL degree-p averages (1/n) sum_i f(q_sel(i)) of the executed network converge in probability to "
-               "E f(q_sel at the limit row). (2) Non-vacuity: tanh with the logistic loss (η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, "
-               "ε > 0) satisfies `Reg c` and every `hpiv` (`adam_mlp_tanh_logistic`), so (1) holds for every selection and "
-               "every p. `hpiv` is a PROOF DEVICE and is not known to be necessary; its only discharge here is an injective act "
-               "with act' ≠ 0 (`adam_transposed_pivots`), so relu, SiLU and GELU are not covered. The statement without "
-               "`hpiv` is OPEN: its missing lemma is `adam_fwd_gvar_mom`, the boundedness in probability of the "
-               "empirical 2r-th moment (1/n) sum_i |g^(fI t)_i|^(2r) of the forward G-var g^(fI t) = W_0 x1_t/√n with no "
-               "bound on the inverse empirical pivots of the transposed uses (when a limit pivot vanishes the "
-               "executed Gram-Schmidt direction is a normalised o(1) residual of unknown shape, and a spiky direction "
-               "breaks the moment bound). Proof: `degree_upgrade` (6) reduces degree p to a bounded "
-               "2(p+1)-th empirical moment of the selected rows, with degree 1 from `adam_mlp_t_steps_limit`. In every "
-               "quantity except h2_t the moment is bounded by domination (`adam_net_avg_degree_free`: Adam's update, act and "
-               "act' bounded, the loss scalar bounded with probability → 1, and the Gaussian first two G-vars). h2_t = "
-               "g^(fI t) - η yF_t with |yF_t| <= t B ‖act‖. In the exact resampling law of the executed program "
-               "(`netsor_general_resample_law`, valid for the executed Adam program since its input map is measurable), the "
-               "G-var g^(fI t) is a combination, with coefficients of order 1 (Cholesky coefficients of the empirical Gram "
-               "matrix, at most the row norm of the input), of iid N(0, 1) columns projected off earlier directions and of "
-               "the unit Gram-Schmidt directions of the earlier transposed uses; the directions of the forward class do "
-               "not enter, so the moment bound needs only the moments of the transposed directions. These are bounded "
-               "because their inputs δh2_s have bounded moments (domination) and the inverse empirical pivots are "
-               "bounded: the empirical Gram matrix of the executed inputs converges to the limit Gram matrix (the "
-               "closeness of the executed and the ideal program, `adam_mlp_t_steps_limit`) and a nonzero limit pivot "
-               "gives a bounded inverse (continuity of the Cholesky recursion in probability)."),
+    used_by=("bounded-activation (tanh-class) μP Adam MLPs (`Reg c`) after T steps (`adam_mlp_t_steps_limit`): degree-p "
+             "(polynomial) averages of h1_t, act(h1_t), v_t, δh2_t and h2_0, e.g. fourth moments; of h2_t (t >= 1) "
+             "under nonzero transposed pivots"),
+    statement=("Notation. M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`), `Reg c` and the quantities "
+               "of `adam_net_avg_degree` (`netQ c T Ws k t i`: neuron i of h1_t, act(h1_t), h2_t, v_t, δh2_t for k = 0, "
+               "..., 4, after t <= T executed steps; `trainQ` at the limit rows); `Programs.StableDeg.ConvDeg p G Z` "
+               "(G : n rows, Z : R^j -> R^k the limit row map, xi ~ N(0, I_j)): for every f pseudo-Lipschitz of degree p "
+               "(|f u - f u'| <= L (1 + |u| + |u'|)^p |u - u'|) and every eps > 0, "
+               "P(|(1/n) sum_i f(G_i) - E f(Z(xi))| >= eps) -> 0. Let sel select D quantities (t <= T). "
+               "(1) Under `Reg c`, if for every selected h2_t the limit pivots of the transposed uses bI s of W (s < t) are "
+               "nonzero (the predicate of `adam_transposed_pivots`), then for every p ALL degree-p averages of the executed "
+               "network converge in probability to the expectation under the limit rows. (2) The same with no pivot "
+               "hypothesis when no selected quantity is h2_t with t >= 1 (h2_0 is allowed). (3) tanh with the logistic loss "
+               "(`adam_mlp_tanh_logistic`; η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0) satisfies `Reg c` and every pivot "
+               "hypothesis, so the conclusion holds for it for every selection and every p. "
+               "The pivot hypothesis is a proof device, not known to be necessary; its only discharge here is an "
+               "injective act with act' ≠ 0, so relu, SiLU and GELU are not covered. Without it the statement for h2_t "
+               "(t >= 1) is open; the missing lemma is `adam_fwd_gvar_mom`: the 2r-th empirical moment "
+               "(1/n) sum_i |g^(fI t)_i|^(2r) of the forward G-var g^(fI t) = W_0 x1_t/√n is bounded in probability "
+               "with no bound on the inverse empirical pivots of the transposed uses."),
     terms=(),
     lean_identity="""
 (∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
   ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) →
     (∀ d, (sel d).1 = 2 → ∀ t < (sel d).2, """ + PIVOT + """) → ∀ p : ℕ,
     Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c="c") + """) ∧
+(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
+  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → (∀ d, (sel d).1 = 2 → (sel d).2 = 0) → ∀ p : ℕ,
+    Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c="c") + """) ∧
 (∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
+  let c := Programs.AdamMlp.Cfg.mk Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η β₁ β₂ e0
   ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ p : ℕ,
-    Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c=_TANH_CFG) + """)
+    Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c="c") + """)
 """,
 )
 
