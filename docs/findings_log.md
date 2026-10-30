@@ -5,16 +5,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-30 — A tied matrix under DUAL steps in its head's norm, with lr n
 
-`dual.DUAL` steps a parameter with several uses in the max of their norms (`max_norm`). For a tied embedding / head
-(stored d x vocab) the head's RMS→RMS norm bounds the lookup's largest column RMS by sqrt(vocab) / d (tight, claim
-`max_norm_step`), so with vocab fixed the max is the head's norm along width and the step its scaled polar factor. At
-GPT-2 (768, 50257) and Gemma sizes sqrt(vocab) <= d, so the executed step is exactly that; below it both uses can bind
-and a certified solve runs. On `deep_transformer(tied=True)` the tied matrix's lr is n (eps n^-1/2), every other lr
-n^0: the derivation gives the head use an n^-1 output multiplier (the lookup needs Θ(1) entries), the use norms carry
-no multipliers, so per unit lr the head's output moves by n^-1 and the lr restores it. Both uses move Θ(1) per step;
-neither is lazy. With the multiplier in the head's norm the two norms are equivalent up to Θ(1) (vocab fixed) and the
-lookup's column step would give lr n^0, Modula-style; not done, since multipliers are derived after the norms. With
-vocab growing (`lookup_mlp(tied=True)`) the head still governs, lr n^(1/2).
+A tied d x vocab matrix's head norm bounds its lookup norm by sqrt(vocab) / d (claim `max_norm_step`), so with vocab
+fixed the head governs the max of the two (`max_norm`). On `deep_transformer(tied=True)` its lr is n (eps n^-1/2), every
+other lr n^0: the head use gets a derived n^-1 multiplier, which the use norms do not carry. Both uses move Θ(1) per
+step; neither is lazy. Multiplier-weighted norms would make the two Θ(1)-equivalent and the lr n^0, but the multipliers
+are derived after the norms. With vocab growing (`lookup_mlp(tied=True)`) the head still governs, lr n^(1/2).
+CPU conformance (d 32-128, vocab 512, 3 seeds): at 4 positions per step the lookup's change has the engine's exponent
+(+0.04 per doubling) while the head's change slopes -0.58 (its init forward -0.47), as under MUON (-0.57) and ADAM
+(-0.60), so not from DUAL's step. At 128 positions the lookup's change slopes +0.47 under DUAL and MUON alike, inside
+DUAL's hard bound (its column RMS at most sqrt(vocab) / d of the head's norm, per unit lr); both are open.
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 

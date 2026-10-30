@@ -306,7 +306,7 @@ lemma sum_le_sqrt_mul_sq {k : ℕ} (f : Fin k → ℝ) (a : ℝ) (h : ∀ i, f i
     _ = k * a ^ 2 := by simp [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
 
 theorem max_norm_step_identity_holds : max_norm_step_identity := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro m n M c hM
     refine ⟨fun j => ?_, fun i => ?_⟩
     · have hx : ∑ j', (Pi.single j (1 : ℝ) : Fin n → ℝ) j' ^ 2 = 1 := by
@@ -355,6 +355,20 @@ theorem max_norm_step_identity_holds : max_norm_step_identity := by
     calc H i j * D i j ≤ |H i j * D i j| := le_abs_self _
       _ = |H i j| * |D i j| := abs_mul _ _
       _ ≤ |H i j| := mul_le_of_le_one_right (abs_nonneg _) (hD i j)
+  · intro K n k C s v opt hk hC hs hn hmax hv hopt
+    have hspos : 0 < s := by linarith
+    have hM : s ≤ max 1 C := by
+      rcases hmax with h | ⟨j, h⟩
+      · rw [h]
+        exact le_max_left _ _
+      · have := hC j
+        rw [hk, mul_one] at this
+        rw [h]
+        exact this.trans (le_max_right _ _)
+    have hMpos : 0 < max 1 C := lt_of_lt_of_le one_pos (le_max_left _ _)
+    refine ⟨fun j => (div_le_one hspos).mpr (hn j), ?_⟩
+    rw [div_le_div_iff₀ hMpos hspos]
+    nlinarith [mul_le_mul_of_nonneg_right hopt hspos.le, mul_le_mul_of_nonneg_left hM hv]
 
 theorem max_norm_step_scaling_holds : max_norm_step_scaling := by
   intro N s hN

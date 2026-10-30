@@ -170,22 +170,27 @@ DUAL_STEP = Claim(
 
 MAX_NORM_STEP = Claim(
     name="max_norm_step",
-    used_by=("max_norm.bound (the largest ratio of two use norms of a parameter: which use's norm the max of its uses' "
-             "norms is, `max_norm.governing`, read by `param_geometry` along the scaling axes and by `dual.Dual` at "
-             "the executed sizes), max_norm._certified (the gap a decomposition certifies)"),
+    used_by=("max_norm.bound (an upper bound on the ratio of two use norms of a parameter: the use governing their "
+             "max, `max_norm.governing` along the scaling axes and `max_norm.plan` at the executed sizes)"),
     statement=("On a real m x n matrix M (columns of length m, n of them; rows of length n): (a) if ||M x|| <= c ||x|| "
                "for every x, every column and every row has l2 norm <= c; (b) if every column has norm <= b, ||M x|| "
                "<= sqrt(n) b ||x||; if every row has, ||M x|| <= sqrt(m) b ||x||; (c) if every entry has |M_ij| <= a, "
                "every column has norm <= sqrt(m) a; if every row has norm <= b, every column has norm <= sqrt(m) b; an "
                "entry is at most its column's norm (rows: (c) on the transpose). So between an operator norm, a "
-               "largest line and a largest entry, each scaled, sup_D n_j(D) / n_k(D) is the ratio of the scales times "
-               "1 or the square root of one count: the line's length, the number of lines, or m n ((b) then (c)); each "
-               "is attained (a unit vector, equal lines, one line, a constant matrix). (d) Weak duality: if <H_k, D> "
-               "<= d_k for every k, <sum_k H_k, D> <= sum_k d_k; if every column of D has norm <= 1, <H, D> <= sum_j "
-               "||H_j||; if every |D_ij| <= 1, <H, D> <= sum |H_ij| (scaled norms by linearity; the operator norm's "
-               "dual is `dual_step` (c)). So a D in every use's unit ball and a decomposition G = sum_k G_k bracket "
-               "the steepest-descent value in the max of the norms: <G, D> <= max <= sum_k ||G_k||_k*. Exponent "
-               "reading: the square root of a count N^size is N^(size / 2)."),
+               "largest line and a largest entry, each scaled, n_j <= C_jk n_k with C_jk the ratio of the scales times "
+               "1 or the square root of one count: the line's length, the number of lines, or m n ((b) then (c)). "
+               "These upper bounds are what soundness needs; that each is attained (a unit vector, equal lines, one "
+               "line, a constant matrix), which only makes a refusal non-conservative, is checked numerically, not "
+               "here. (d) Weak duality: if <H_k, D> <= d_k for every k, <sum_k H_k, D> <= sum_k d_k; if every column "
+               "of D has norm <= 1, <H, D> <= sum_j ||H_j||; if every |D_ij| <= 1, <H, D> <= sum |H_ij| (scaled norms "
+               "by linearity; the operator norm's dual is `dual_step` (c)). So a D in every use's ball and a "
+               "decomposition G = sum_k G_k bracket the steepest value OPT in the max of the norms: <G, D> <= OPT <= "
+               "sum_k ||G_k||_k*; with G_k = G for one use, OPT <= ||G||_k*. (e) The rescaled step: if use k's own "
+               "unit step D has n_k(D) = 1, <G, D> = ||G||_k* and n_j(D) <= C n_k(D) for every j, then D / s with s = "
+               "max(1, max_j n_j(D)) is in every ball and <G, D / s> >= OPT / max(1, C). (a)-(e) are the Lean "
+               "statement ((e) over the norms' values); `max_norm.bound` reads (a)-(c), `max_norm.rescaled` relies on "
+               "(e), `max_norm.certified` on (d). Exponent reading: the square root of a count N^size is "
+               "N^(size / 2)."),
     terms=((("size", F(1, 2)),),),
     lean_identity="""
 (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (c : ℝ),
@@ -204,8 +209,11 @@ MAX_NORM_STEP = Claim(
   (∀ k, ∑ i, ∑ j, H k i j * D i j ≤ d k) → ∑ i, ∑ j, (∑ k, H k i j) * D i j ≤ ∑ k, d k) ∧
 (∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ), (∀ j, ∑ i, D i j ^ 2 ≤ 1) →
   ∑ i, ∑ j, H i j * D i j ≤ ∑ j, Real.sqrt (∑ i, H i j ^ 2)) ∧
-∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ), (∀ i j, |D i j| ≤ 1) →
-  ∑ i, ∑ j, H i j * D i j ≤ ∑ i, ∑ j, |H i j|
+(∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ), (∀ i j, |D i j| ≤ 1) →
+  ∑ i, ∑ j, H i j * D i j ≤ ∑ i, ∑ j, |H i j|) ∧
+∀ (K : ℕ) (n : Fin K → ℝ) (k : Fin K) (C s v opt : ℝ), n k = 1 → (∀ j, n j ≤ C * n k) →
+  1 ≤ s → (∀ j, n j ≤ s) → (s = 1 ∨ ∃ j, s = n j) → 0 ≤ v → opt ≤ v →
+  (∀ j, n j / s ≤ 1) ∧ opt / max 1 C ≤ v / s
 """,
     lean_scaling="""
 ∀ (N s : ℝ), 0 < N → Real.sqrt (N ^ s) = N ^ ({c0_size} * s)

@@ -5,12 +5,9 @@ sign ("sign"). The step moves its block's output by O(1) per unit lr, so the lr 
 coefficients (depth, batch, duration), in place of Modula's masses and sensitivities. Registered with `calculus`.
 
 A parameter whose uses read it differently or in slices (a tied lookup and head, a packed bias) steps in the max of
-its uses' norms (`max_norm`): every use's norm of the step is at most 1, so every use's output moves by O(1) per unit
-of lr times its own multiplier. Its exponent rules are those of the use whose norm the max is along the scaling axes
-(`ParamNorm.uses`): the max-norm step lies in that use's ball and is within a Θ(1) factor of its step in descent, and
-that use binds (n_j <= C n_k for every use j and max_j n_j = 1 give n_k >= 1 / C: derived, not assumed); the others
-may sit below 1 at scale, which the derivation's per-use desiderata (`Derivation.lazy`) judge. The derived multipliers
-are not in the uses' norms: a use whose multiplier shrinks against another's moves by its multiplier per unit lr.
+its uses' norms (`max_norm`), with the rules of the use whose norm bounds the others' up to Θ(1) along the scaling axes
+(`ParamNorm.uses`): its own step, rescaled into every use's ball, is within that factor of steepest descent and that
+use binds. The uses' derived multipliers are not in their norms (findings 2026-10-30).
 """
 from __future__ import annotations
 
@@ -33,8 +30,10 @@ KINDS = ("auto", "spectral", "columns", "rows", "sign")
 class Dual(Transform):
     """``kind`` "auto" is a descriptor: `resolved` gives each parameter its norm's kind, block fans, stored ``rows`` and
     ``flipped`` layout (an explicit kind must match the derived one) and, for a max of uses' norms, the ``uses``; only a
-    resolved step executes. ``rank``, ``momentum``: as `Orthogonal`'s (Muon's defaults); ``gap``: the relative gap at
-    which a max-norm solve stops (`max_norm`)."""
+    resolved step executes. ``rank``, ``momentum``: as `Orthogonal`'s (Muon's defaults). ``exact``: in a max of uses'
+    norms, solve the steepest step where no use's norm bounds the others' at the executed sizes (`max_norm.certified`,
+    ADMM: one SVD per operator use per iteration, ~4 s at 16 x 512 and ~25 s at 32 x 2048 on CPU) instead of the
+    rescaled step within a factor C of it; ``gap``: the relative duality gap it stops at."""
     kind: str = "auto"
     fan_in: Mono | None = None
     fan_out: Mono | None = None
@@ -43,6 +42,7 @@ class Dual(Transform):
     uses: tuple[ParamNorm, ...] = ()
     rank: str | Mono = "full"
     momentum: float = 0.95
+    exact: bool = False
     gap: float = 1e-6
     memory_class = MemoryClass.FIXED
     null_from_start = True      # stateless given the momentum filter
@@ -152,15 +152,17 @@ class Dual(Transform):
         return self.direction(g + self.momentum * state["m"], eps)
 
     def direction(self, u, eps: float = 1e-7):
-        """The unit-norm step of the momentum-filtered gradient ``u`` (stateless). In a max of uses' norms: closed form
-        where one use's norm is the max at these sizes (that use's step, as exact as its own), else a certified solve,
-        exactly in every use's ball, damped by eps as the governing use's own step is (`_damping`)."""
+        """The unit-norm step of the momentum-filtered gradient ``u`` (stateless). In a max of uses' norms,
+        `max_norm.step`: the governing use's own step rescaled into every ball (feasible to rounding). Where its C <= 1
+        (to the log tolerance `max_norm.TOLERANCE`) that is the steepest step only as far as the own step is:
+        Newton-Schulz's band for an operator norm, exact for lines and the sign. With ``exact``, the certified solve
+        where C > 1."""
         import torch
 
         from .newton_schulz import orthogonalise
         if self.uses:
-            return max_norm.step(self.uses, u, lambda use, g: self._of(use).direction(g, eps),
-                                 lambda g: self._damping(g, eps), self.gap)
+            return max_norm.step(self.uses, u, lambda use, g: self._of(use).direction(g, eps), eps, self.exact,
+                                 self.gap)
         rows, cols = u.shape
         if self.kind == "sign":
             return torch.sign(u)
@@ -174,26 +176,19 @@ class Dual(Transform):
         scale = length ** 0.5 if out_side else length ** -0.5
         return u * (scale / (u.norm(dim=axis, keepdim=True) + eps))
 
-    def _damping(self, g, eps: float) -> float:
-        """m / (m + eps), m the largest block's ||g||_F in the governing use's layout (as its own step is damped: degree
-        one below eps, `damping_homogeneity`); 1 for the undamped sign."""
-        shape = max_norm.atom(self, 0.0, 0.0)
-        if shape.form == "entry":
-            return 1.0
-        m = (g.norm() if shape.form == "op" else g.norm(dim=shape.axis).max()).item()
-        return m / (m + eps)
-
     def momentum_filter(self, betas):
         return self._orthogonal.momentum_filter(betas)
 
     def correlation_map(self, rows, cols):
         self._executed()
-        if self.uses:
-            leads = [lead for *_, lead in max_norm.plan(self.uses, rows, cols)]
-            if None in leads or len({lead.kind for lead in leads}) > 1:
-                raise NotImplementedError(
-                    f"dual: at {rows} x {cols} no single kind of use norm is the max of its uses' norms on every part, "
-                    "so the step is a convex solve, whose pure-noise correlation map is neither stated nor measured")
+        if self.uses:          # the governing use's map: a rescaled step has its correlations
+            if self.exact and max_norm.solves(self.uses, rows, cols):
+                raise NotImplementedError(f"dual exact: at {rows} x {cols} the step is a convex solve, whose "
+                                          "pure-noise correlation map is neither stated nor measured")
+            leads = [lead for _, _, lead, _ in max_norm.plan(self.uses, rows, cols)]
+            if len({lead.kind for lead in leads}) > 1:
+                raise NotImplementedError(f"dual: at {rows} x {cols} its parts are governed by norms of different "
+                                          "kinds: no single stated map")
             return self._of(leads[0]).correlation_map(rows, cols)
         if self.kind == "sign":
             return Elementwise(damped=False).correlation_map(rows, cols)      # the sign's arcsine law, exact
@@ -204,8 +199,7 @@ class Dual(Transform):
 
     def null_map_sampler(self):
         """The step's stateless form, measured per shape by the confinement null where the map above is approximate
-        (its default eps negligible against pure-noise vector norms, as for Muon's); a max of uses' norms always (its
-        closed form at a shape, which `correlation_map` checks exists)."""
+        (its default eps negligible against pure-noise vector norms, as for Muon's); a max of uses' norms always."""
         return None if self.kind == "sign" and not self.uses else self.direction
 
 
