@@ -12,48 +12,87 @@ the Lean constants and their channels sum exactly, and the prefix norm is needed
 from __future__ import annotations
 
 import functools
+from fractions import Fraction
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive, parameterize, torch_ops
+from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize, solve, torch_ops
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import deep_transformer
+from tests.rulecheck_differential_shared import final_values
 from .prenorm_scaffolding import BETAS, D
+
+F = Fraction
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
+# `deep_transformer(scale_heads=False)` at the branch scale each alpha imposes (None: derived)
+BRANCH_SCALE = {"1": None, "1/2": Mono.of(depth="-1/2")}
+
+
 @functools.lru_cache(maxsize=None)
-def _derived(scale_heads, qk_norm):
-    d = derive(deep_transformer(biases=False, scale_heads=scale_heads, qk_norm=qk_norm), init_independent_of=("depth",))
-    return parameterize(d, ADAM), d.factors
+def _derived(qk_norm, alpha):
+    graph = lambda: deep_transformer(BRANCH_SCALE[alpha], biases=False, scale_heads=False, qk_norm=qk_norm)   # noqa: E731
+    d = derive(graph(), init_independent_of=("depth",))
+    return parameterize(d, ADAM), d.factors, graph(), final_values(graph(), ADAM, Assumptions(), ("depth",))
 
 
+# The scales the hypotheses of `PTAdamW` assume (Proofs/TrainedStack/TfNet.lean `PAAdamW`, `PMAdamW`, `PTAdamW`), as
+# (width, depth) exponents of the scale. Each is a bound `q <= C N^(2 val e)` on the square of the scale: an upper bound.
+HYPOTHESES = {
+    "multiplier": (0, 0),             # PAAdamW.kq kk kv ko, PMAdamW.kE ku kd: kf^2 Upper one
+    "embedding init": (0, 0),         # PMAdamW.sE: sd^2 Upper one
+    "block init": (F(-1, 2), 0),      # PAAdamW.sq sk sv so, PMAdamW.su sd: sd^2 Upper (width (-1/2))
+    "embedding lr": (0, 0),           # PMAdamW.adam: mE^2 Upper one
+    "block lr": (-1, 0),              # PTAdamW's mu = width (-1): mW^2 Upper (width (-1))
+    "gain lr": (0, 0),                # PMAdamW.adam, PAAdamW.adam: UB (mG^2) uG, uG = 0
+    "lr times decay": (0, 0),         # AWLay: 0 <= eta wd <= 2 (`Sched`) with O(1) base constants
+    "score factor": (-1, 0),          # PAAdamW.hκ: (κ n)^2 Upper one
+    "branch multiplier 1": (0, -1),   # PTAdamW.kres at kexp = depth (-1) (`prenorm_transformer_trained_alpha_one`)
+    "branch multiplier 1/2": (0, F(-1, 2)),   # at kexp = depth (-1/2) (`prenorm_transformer_alpha_half_trained`)
+}
+
+
+@pytest.mark.parametrize("alpha", ["1", "1/2"])
 @pytest.mark.parametrize("qk_norm", [False, True])
-def test_engine_rules_are_the_theorems_scales(qk_norm):
-    """`PTAdamW`'s alpha = 1 scales are the engine's derivation for `deep_transformer(scale_heads=False)` under Adam: multipliers
-    1, the embedding's init and lr width^0, every block matrix's init width^-1/2 and lr width^-1, every gain's lr width^0,
-    every group's lr times weight decay width^0 (`AWLay`: 0 <= η λ <= 2 with O(1) base constants), the score factor
-    width^-1 (`hκ`: κ n = O(1)) and the residual factor depth^-1."""
-    rules, factors = _derived(False, qk_norm)
-    exps = lambda m: (m.get("width"), m.get("depth"))                                               # noqa: E731
+def test_engine_derivation_is_the_transformer_theorems_hypotheses_and_conclusion(qk_norm, alpha):
+    """The scales `PTAdamW` assumes are the engine's derivation for `deep_transformer(scale_heads=False)` under Adam,
+    plain and QK-norm attention: at alpha = 1 (derived) equal to it; at alpha = 1/2 (branch scale imposed; the theorem is
+    conditional on its own-sum and prefix hypotheses) at least the engine's (its blocks' and gains' lr carry a further
+    depth^-1/2). The conclusion bounds the stream's forward scale and its displacement from init by constants: the
+    engine's final evaluation has the stream at every sublayer (the graph's stream ops) forward O(1) and every channel's
+    change at most O(1), not zero."""
+    rules, factors, graph, values = _derived(qk_norm, alpha)
+    assumed = {name: Mono.of(width=w, depth=d) for name, (w, d) in HYPOTHESES.items()}
+    exact = alpha == "1"
+    meets = lambda actual, bound: actual == bound if exact else actual.le(bound)     # noqa: E731
     mats = ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")
     gains = ("ln_attn", "ln_mlp") + (("q_norm", "k_norm") if qk_norm else ())
     for k in mats + gains + ("embed",):
-        assert exps(rules[k].multiplier) == (0, 0), k
-    assert exps(rules["embed"].init_std) == (0, 0) and exps(rules["embed"].lr) == (0, 0)
+        assert rules[k].multiplier == assumed["multiplier"], k
+        assert meets(rules[k].lr + rules[k].weight_decay, assumed["lr times decay"]), k
+    assert rules["embed"].init_std == assumed["embedding init"] and rules["embed"].lr == assumed["embedding lr"]
     for k in mats:
-        assert exps(rules[k].init_std) == (-0.5, 0) and exps(rules[k].lr) == (-1, 0), k
+        assert rules[k].init_std == assumed["block init"], k
+        assert meets(rules[k].lr, assumed["block lr"]), k
     for k in gains:
-        assert exps(rules[k].lr) == (0, 0), k
-    for k in mats + gains + ("embed",):
-        assert tuple(a + b for a, b in zip(exps(rules[k].lr), exps(rules[k].weight_decay))) == (0, 0), k
-    assert exps(factors["scores"]) == (-1, 0)
-    assert exps(factors["res_attn"]) == exps(factors["res_mlp"]) == (0, -1)
+        assert meets(rules[k].lr, assumed["gain lr"]), k
+    assert meets(factors["scores"], assumed["score factor"])
+    branch = {op.output.name: factors.get(op.output.name, op.attrs["factor"])      # derived, else the imposed scale
+              for op in graph.ops if op.kind == "residual"}
+    assert set(branch) == {"res_attn", "res_mlp"}
+    assert all(meets(f, assumed[f"branch multiplier {alpha}"]) for f in branch.values()), branch
+    streams = [op.output.name for op in graph.ops if op.kind in solve.STREAM_OPS]
+    assert len(streams) == 3
+    for name in streams:
+        forward, *changes = values[name]
+        assert forward == Mono(), name
+        assert all(c.le(Mono()) for c in changes if c is not None) and changes[-1] is not None, name
 
 
 def test_adam_positive_epsilon_executes_zero_gradient_without_nan():
