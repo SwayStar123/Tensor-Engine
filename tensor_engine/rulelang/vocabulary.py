@@ -126,7 +126,7 @@ STRS: dict[str, Callable] = {
 FLAGS: dict[str, Callable] = {
     "has_param": lambda env: env.p is not None,
     "owns_param": lambda env: env.op.param is not None,
-    "same_inputs": lambda env: env.op.inputs[0] is env.op.inputs[1],
+    "same_inputs": lambda env: len(env.op.inputs) >= 2 and env.op.inputs[0] is env.op.inputs[1],
     "init_coherent": lambda env: rules.init_coherent(env.op, env.a),
     "depth_tied": lambda env: rules.stream_depth_tied(env.op, env.a),
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),
