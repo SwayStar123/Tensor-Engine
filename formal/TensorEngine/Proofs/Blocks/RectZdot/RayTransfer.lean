@@ -278,17 +278,25 @@ lemma input_pt {p1 p2 : ℕ} (hp : p1 ≤ p2) (a1 a2 σ u1 u2 : ℝ) (j : ℕ) :
       ≤ 4 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 + 4 * σ ^ 2 * (a1 - a2) ^ 2 * (if j < p2 then u2 ^ 2 else 0)
         + 2 * σ ^ 2 * a2 ^ 2 * (if p1 ≤ j ∧ j < p2 then u2 ^ 2 else 0) := by
   have h1 : 0 ≤ 4 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 := by positivity
+  have h2 : 0 ≤ 4 * σ ^ 2 * (a1 - a2) ^ 2 * u2 ^ 2 := by positivity
   by_cases hj1 : j < p1
   · have hj2 : j < p2 := lt_of_lt_of_le hj1 hp
     have h3 : ¬ (p1 ≤ j ∧ j < p2) := fun h => absurd h.1 (not_le.2 hj1)
     simp only [hj1, hj2, h3, if_true, if_false, mul_zero, add_zero]
-    nlinarith [sq_nonneg (σ * a1 * (u1 - u2) - σ * (a1 - a2) * u2)]
+    set x := σ * a1 * (u1 - u2)
+    set y := σ * (a1 - a2) * u2
+    have e : a1 * (σ * u1) - a2 * (σ * u2) = x + y := by simp only [x, y]; ring
+    have e1 : 4 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 = 4 * x ^ 2 := by simp only [x]; ring
+    have e2 : 4 * σ ^ 2 * (a1 - a2) ^ 2 * u2 ^ 2 = 4 * y ^ 2 := by simp only [y]; ring
+    rw [e, e1, e2]
+    nlinarith [sq_nonneg (x - y)]
   · by_cases hj2 : j < p2
     · have h3 : p1 ≤ j ∧ j < p2 := ⟨not_lt.1 hj1, hj2⟩
-      simp only [hj1, hj2, h3, if_true, if_false, and_self]
-      have : 0 ≤ 4 * σ ^ 2 * (a1 - a2) ^ 2 * u2 ^ 2 := by positivity
-      nlinarith [sq_nonneg (σ * a2 * u2)]
-    · simp only [hj1, hj2, if_false, mul_zero, sub_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow]
+      simp only [hj1, hj2, h3, if_true, if_false, and_self, sub_eq_zero, zero_sub, neg_sq, mul_pow]
+      have : 0 ≤ σ ^ 2 * a2 ^ 2 * u2 ^ 2 := by positivity
+      linarith [mul_pow a2 (σ * u2) 2, mul_pow σ u2 2]
+    · simp only [hj1, hj2, if_false, sub_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, mul_zero,
+        add_zero, and_false]
       positivity
 
 lemma ms_input_le {w : ℕ} {p1 p2 : ℕ} (hp : p1 ≤ p2) (a1 a2 σ : ℝ) (u1 u2 : Fin w → ℝ) :

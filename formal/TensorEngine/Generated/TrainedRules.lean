@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/TrainedRules.lean. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MMom
+import TensorEngine.Proofs.Blocks.RectZdot.Gain
 import TensorEngine.Proofs.RuleCheck.Concrete
 import TensorEngine.Proofs.TrainedRules.SplitBasic
 import TensorEngine.Proofs.TrainedRules.WitnessHist4
@@ -33,8 +34,7 @@ def trained_gaussian_event_identity : Prop :=
       9 * Real.exp (-8) < 1
 
 /-- The init weight's action on a change splits by how the change depends on W. Let W be a p x m matrix of independent N(0, 1) entries (fan_in m, fan_out p; the scale s sits in k) and dx = b + e a change of its input where b is ANY random vector (any dependence on W: built by backpropagation through W itself, or anything else) and e is independent of W (any law). Let E = {|W u|^2 <= 64 (m + p) |u|^2 for every u} be the operator-norm event (probability 1 - (9 e^-8)^(m+p) or more: `transpose_reuse_spectral`). Then the output z = `Ops.linear` k W dx satisfies, on E, E[1_E ms(z)] <= 128 k^2 (m + m^2/p) E ms(b) + 2 k^2 m E ms(e), ms the mean square over the coordinates (the first from the operator norm: no hypothesis on how b depends on W; the second from the independence and the orthogonality of W's entries: exactly E ms(k W e) = k^2 m E ms(e)). In RMS exponents (m = N^fan_in, p = N^fan_out, b of RMS N^(dx + share), e of RMS N^dx): the gain over sigma + factor + dx is at most max(fan_in/2, fan_in - fan_out/2 + share), within the constant 130 (`propagation_split_scaling`, share <= 0, i.e. the built part is no larger than the change). This is the rule: exponent(W dx) = max(CLT gain + |dx|, coherent gain + |built part|), the CLT gain fan_in/2 for the part independent of W and the coherent gain fan_in - fan_out/2 for the part built through W^T. It is an upper bound for any built part and attained by the canonical one, b = k W^T v (v fixed): `transpose_reuse_mixed` gives exactly E|z|^2 = k^4 m ((m + p - 2) s^4 + mu4) |v|^2 + k^2 s^2 p E|e|^2, whose first term is the coherent term (m^2/p) times the built part's second moment. The lower side is proved too (`propagation_split_tight`, from that identity and s^4 <= mu4): for b = k W^T v and any independent mean-zero e, E sum_i z_i^2 >= k^2 s^2 ((m + p - 1) E|b|^2 + p E|e|^2) with E|b|^2 = k^2 s^2 m |v|^2, i.e. E ms(z) >= k^2 s^2 ((m^2/p) E ms(b) + m E ms(e)) up to the lower-order m/p: each of the two terms is attained within the constant 128 of the upper bound, so the max of the rule is the scale of the operator, not only an upper bound. The statement has instances with a built part that genuinely depends on W (`propagation_split_nonvacuous`: b = k W^T 1, e Gaussian, both nonzero, W not independent of b), and the node theorem built on it (`nodeHyp_linear_split`) has an instance at a share below 0 inside a network layer (`node_split_has_instances`: fan-in ⌈N⌉ + 1, fan-out 1, Gaussian init, a nonzero input change independent of W (a stop-gradient input) truncated to the operator-norm event, share N^-1/2, every hypothesis discharged; its built part is zero, and the layer's own update and grown part are zero). Not covered here: the size of the built part (the engine derives it; it enters the proof as the hypothesis share), whether the rest of a TRAINED network's change is independent of W (it is only for changes not built through W^T: in the infinite-width limit the Z-dot term of a product W x is exactly the part of x built through W^T, `netsor_yang_zdot`, and the rest meets W only through Gram entries), and Gaussian entries (the operator-norm tail uses the Gaussian law).
-    Used by: rules.propagation_gain: the exponent of a fixed init weight W acting on a change of its input, from the part of the change built through W^T (the engine derives its size, `provenance.derive_propagation`, `Assumptions.propagation`); `Linear.rule_set` (delta), `ShortConv.delta`.
-    Read by (generated): rules.propagation_gain. -/
+    Used by: the finite-width soundness of `rules.propagation_gain`: the exponent of a fixed init weight W acting on a change of its input, from the part of the change built through W^T (the engine derives its size, `provenance.derive_propagation`, `Assumptions.propagation`); its coherent term is `propagation_zdot`'s (single source), which the rule reads, and its CLT term `linear_init_forward`'s. -/
 def propagation_split_identity : Prop :=
   ∀ {Ω : Type} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m p : ℕ), 0 < m → 0 < p → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
@@ -72,19 +72,38 @@ def propagation_split_nonvacuous_identity : Prop :=
     (∀ j, ∫ ω, (b j ω) ^ 2 = k ^ 2 * p) ∧ (∀ j, ∫ ω, (e j ω) ^ 2 = 1) ∧
     (∀ j (i : Fin p), ¬ IndepFun (Z i j) (b j))
 
-/-- The limit (one dimension class, square matrices) of a NETSOR⊤+ program, instruction k and the earlier uses t of the class opposite to k (the transposed uses, for a forward k). The coherent part of W x (x the input of k) is Σ_t c*_tk dir_t with c*_tk = `zdotC` = E[ξ_t res_k(ξ)] (`zdotStar_eq_cov`: the coefficient of the input's Gram-Schmidt residual along the Gaussian ξ_t of the use t, i.e. the coefficients of the L²-projection of res_k on the span of the opposite class's Gaussians: the part of the input built through W^T). (1) Bessel: Σ_t (c*_tk)² <= E res_k² (= L*_kk², `pivot_sq_eq`): the built part is never larger than the input's innovation, whatever its dependence on W (φ jointly pseudo-Lipschitz; no nondegeneracy). (2) GIA: when every φ is differentiable and res_k does not depend on ξ_t, c*_tk = 0 (`zdotGM_eq_zero_of_indep`): a change independent of the earlier transposed uses' Gaussians has nothing built through W^T, so W acts on it with the CLT gain alone (the engine's built share `none`, e.g. a stop-gradient input). Only ONE dimension class n (square matrices) and the limit: there the coherent and CLT gains coincide (fan_in = fan_out), so this theorem fixes the structure (built part = projection, size <= the input's, zero iff independent) but not the exponent claim for a rectangular W (claims.PROPAGATION_SPLIT, proved at finite width from the operator norm and independence); extending the master theorem to rectangular dimension classes (todo P0.7.2) would give the exponent claim from this theorem. The size of the built part of a TRAINED network's change is not computed here (the engine derives it from the gradient flow, `provenance.built_parts`).
-    Used by: `provenance.built_parts`: what the Z-dot theorem (`netsor_moment_zdot_stein`, `netsor_yang_zdot`) says about the part of an input built through W^T: its size is at most the input's, and it is zero for a change independent of the opposite class's Gaussians (the share `none`). -/
+/-- Class-level Ż of a rectangular use, for any block program (`Blocks.Spec`, any dimension classes): a use k of the dense matrix w ((m dO) x (m dI), factor κ = 1/√(m dI)) and the earlier uses t of w in the other orientation. The built part of k's input is the class-filtered projection of its Gram-Schmidt residual on the opposite uses' Gaussians (`rect_zdot_coef`), never larger than the residual (Bessel). The Ż term's mean square over the outD output channels is at most κ² n_in (n_in / n_out) times the built part's, n_in = m inD and n_out = m outD the op's fans: the constant is exact at every fixed ratio (`rect_zdot_gain`; equality for a fully built input, `rect_zdot_witness`); zero for a residual independent of the opposite uses' Gaussians (GIA). The last two conjuncts translate that constant into the op's factor and fans. This fixes the coherent gain's form at every fixed aspect ratio with the ratio dependence explicit; for fans growing at different rates the exponent reading rests on `propagation_split` (operator norm, finite width). The size of the built part of a TRAINED network's change is not computed here (the engine derives it, `provenance.built_parts`).
+    Used by: `rules.propagation_gain` (the coherent term: the gain of W on the part of its input built through W^T at every fixed aspect ratio); `provenance.built_parts` (the built part is the class-filtered projection of the input's residual, at most the residual, zero for one independent of the opposite uses' Gaussians).
+    Read by (generated): rules.propagation_gain. -/
 def propagation_zdot_identity : Prop :=
-  ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
-    (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → ∀ {K k : ℕ},
-    (∑ t ∈ Finset.univ.filter (fun t : Fin k => Programs.cls mat tr t = Programs.oppClass mat tr k),
-        (Programs.GenX.pg (Programs.GenX.thetaStarG mat tr σ φ ψ K (k + 1)) 2 k t) ^ 2
-      ≤ ∫ ξ, Programs.GenX.resStar mat tr σ φ ψ K k ξ * Programs.GenX.resStar mat tr σ φ ψ K k ξ ∂(Programs.stdPi k)) ∧
-    ((∀ a (v : Fin a → ℝ), Differentiable ℝ (φ a v)) → ∀ t (htk : t < k),
-      Programs.cls mat tr t = Programs.oppClass mat tr k →
-      (∀ ξ (x : ℝ), Programs.GenX.resStar mat tr σ φ ψ K k (Function.update ξ ⟨t, htk⟩ x)
-        = Programs.GenX.resStar mat tr σ φ ψ K k ξ) →
-      Programs.GenX.pg (Programs.GenX.thetaStarG mat tr σ φ ψ K (k + 1)) 2 k t = 0)
+  ∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.LabInj S → ∀ {K k : ℕ} (hk : k < K),
+    ((∀ b : Fin (S.inD k), Blocks.bBuilt S K k (S.chI k b)
+          ≤ ∫ ξ, Blocks.bRes S K k (S.chI k b) ξ ^ 2 ∂(Programs.stdPi (K * (D * D)))) ∧
+      ∑ a : Fin (S.outD k), ∑ t : Fin k, (if Blocks.OppUse S t k then Blocks.bZdotC S K k t (S.chO k a) ^ 2 else 0)
+        ≤ (S.inD k : ℝ) / S.dI (S.mat k) * ∑ b : Fin (S.inD k), Blocks.bBuilt S K k (S.chI k b)) ∧
+    (∑ a : Fin (S.outD k), ∫ ξ, Blocks.bZdot S K k (S.chO k a) ξ ^ 2 ∂(Programs.stdPi (K * (D * D)))
+          = ∑ a : Fin (S.outD k), ∑ t : Fin k,
+              (if Blocks.OppUse S t k ∧ Blocks.bChol S K (S.chO k a) t t ≠ 0 then Blocks.bZdotC S K k t (S.chO k a) ^ 2
+                else 0) ∧
+      (∑ a : Fin (S.outD k), ∫ ξ, Blocks.bZdot S K k (S.chO k a) ξ ^ 2 ∂(Programs.stdPi (K * (D * D)))) / S.outD k
+        ≤ (S.inD k : ℝ) / S.dI (S.mat k) * ((S.inD k : ℝ) / S.outD k)
+          * ((∑ b : Fin (S.inD k), Blocks.bBuilt S K k (S.chI k b)) / S.inD k)) ∧
+    (∀ t : ℕ, t < k → Blocks.OppUse S t k →
+      (∀ (a : Fin (S.outD k)) (b : Fin (S.inD k)) (ξ : Fin (K * (D * D)) → ℝ) (x : ℝ),
+        Blocks.bRes S K k (S.chI k b) (Blocks.updAt ξ (Blocks.eIdx t (S.chI k b) (S.chO k a)) x)
+          = Blocks.bRes S K k (S.chI k b) ξ) →
+      ∀ (a : Fin (S.outD k)) (b : Fin (S.inD k)),
+        Blocks.eZdotC S K (Blocks.eIdx k (S.chO k a) (S.chI k b)) (Blocks.eIdx t (S.chI k b) (S.chO k a)) = 0) ∧
+    (∀ m : ℝ, 0 < m → 0 < S.dI (S.mat k) → 0 < S.outD k →
+      (S.inD k : ℝ) / S.dI (S.mat k) = (1 / Real.sqrt (m * S.dI (S.mat k))) ^ 2 * (m * S.inD k) ∧
+      (S.inD k : ℝ) / S.outD k = (m * S.inD k) / (m * S.outD k))
+
+/-- Exponent reading of `propagation_zdot_identity` (coefficients generated from the engine). -/
+def propagation_zdot_scaling : Prop :=
+  ∀ (N κ σ fi fo ε ς : ℝ), 0 < N →
+    (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * N ^ fi * (N ^ fi / N ^ fo) * (N ^ (ε + ς)) ^ 2
+      = (N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ
+          + (1 : ℝ) * ς)) ^ 2
 
 /-- For any exponent vectors fi (fan-in) and fo (fan-out) and any share s (the exponent of the built part of the change relative to the change, or none: nothing is built through W): if the Lean model of `rules.propagation_gain` returns pg, then pg >= fi/2 on every axis, and, when the share is s, pg >= fi - fo/2 + s on every axis (it is their componentwise maximum; claims.PROPAGATION_SPLIT's two terms); with no built part pg = fi/2 exactly. With the whole change built (share 0: the operator-norm bound, `trained_opnorm_gain`) this is the old 'spectral' value max(fi/2, fi - fo/2), an upper bound for the action of the init matrix on every input change, for every shape. A share below 0 (only part of the change is built through W) lowers the coherent term by exactly that share: it is sound only if the built part's size is, which is the hypothesis `nodeHyp_linear_split` takes and the engine derives (`provenance.derive_propagation`); no share is claimed for a change in general.
     Used by: `rules.propagation_gain`: the exponent the model returns dominates both terms of `propagation_split` (the CLT gain of the independent part and the coherent gain of the built part), for every fan-in, fan-out and share. -/

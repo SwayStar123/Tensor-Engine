@@ -225,4 +225,16 @@ theorem block_moe_train_grad_identity_holds : block_moe_train_grad_identity := b
   · intro ds df N hds m kk ys act act' hm hact
     exact Blocks.moe_step_grad_ae hds kk ys hm hact
 
+theorem block_rect_zdot_identity_holds : block_rect_zdot_identity :=
+  ⟨@Blocks.rect_res_channel, @Blocks.rect_zdot_coef, @Blocks.rect_zdot_class, @Blocks.rect_class_gs⟩
+
+theorem block_rect_zdot_witness_identity_holds : block_rect_zdot_witness_identity :=
+  ⟨@Blocks.rect_zdot_witness, @Blocks.rect_zdot_profile, @Blocks.rect_zdot_two_uses⟩
+
+theorem block_ray_witness_identity_holds : block_ray_witness_identity :=
+  ⟨@Blocks.rect_ray_witness, @Blocks.class_ray_witness, @Blocks.class_ray_witness_block⟩
+
+theorem block_ray_transfer_identity_holds : block_ray_transfer_identity :=
+  ⟨@Blocks.class_ray_transfer, @Blocks.class_ray_transfer_real⟩
+
 end TensorEngine

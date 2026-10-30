@@ -5,7 +5,7 @@
     correlation that breaks independence after one step (`sgd_step_correlation`), the sign of a rank-one gradient
     (`sign_rank_one_action`);
 (b) the claims' exponent readings equal what the current rules compute (`rules.propagation_gain`, `update_gains`);
-(c) changing a claim's coefficient changes the rule (rules.propagation_gain reads ``rules.PROPAGATION_SPLIT``
+(c) changing a claim's coefficient changes the rule (rules.propagation_gain reads ``rules.PROPAGATION_ZDOT``
     and ``rules.LINEAR_INIT_FORWARD``);
 (d) round 3: which input changes attain the spectral gain (`transpose_reuse_mixed`: backprop part + independent part,
     exact moments) and the gain bound for an input change with any dependence on W (`transpose_reuse_upper`).
@@ -19,7 +19,7 @@ import torch
 
 from tensor_engine import Mono, Propagation, rules, torch_ops
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_FORWARD,
-                                  PROPAGATION_SPLIT, SGD_STEP_CORRELATION, SGD_STEP_TWO_LAYER, SIGN_RANK_ONE_ACTION,
+                                  PROPAGATION_SPLIT, PROPAGATION_ZDOT, SGD_STEP_CORRELATION, SGD_STEP_TWO_LAYER, SIGN_RANK_ONE_ACTION,
                                   SIGN_UPDATE_COHERENCE, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.model_zoo.models import transformer
@@ -193,9 +193,12 @@ def test_split_is_max_of_clt_gain_on_the_change_and_coherent_gain_on_the_built_p
     expected = sigma + k + mono_max([fi / 2 + dx, fi - fo / 2 + built])
     got = sigma + rules.propagation_gain(fi, fo, share) + dx + k
     assert got == expected
-    # the split's two terms are the claim's, in order: coherent (built part), CLT (the change)
+    # the split's two terms, in order: coherent (built part; the same object as `propagation_zdot`'s term), CLT (the change)
+    assert PROPAGATION_SPLIT.terms[0] is PROPAGATION_ZDOT.terms[0]
     assert PROPAGATION_SPLIT.exponent(sigma=sigma, fan_in=fi, fan_out=fo, dx=dx, factor=k, share=share) == [
         sigma + fi - fo / 2 + dx + k + share, sigma + fi / 2 + dx + k]
+    assert PROPAGATION_ZDOT.exponent(sigma=sigma, fan_in=fi, fan_out=fo, dx=dx, factor=k, share=share) == [
+        sigma + fi - fo / 2 + dx + k + share]
     # a built part no larger than the change can only lower the gain, to the CLT term at the least
     assert (fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")).le(rules.propagation_gain(fi, fo, share))
     assert rules.propagation_gain(fi, fo, share).le(rules.propagation_gain(fi, fo, ONE))
@@ -274,10 +277,9 @@ def test_deterministic_claims_have_no_reading():
 def test_propagation_gain_uses_its_claim(monkeypatch):
     n, m = Mono.of(width=2), Mono.of(width=1)
     assert rules.propagation_gain(n, m, ONE) == n - m / 2
-    changed = _with_terms(PROPAGATION_SPLIT, (
-        (("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 4)), ("dx", F(1)), ("factor", F(1)), ("share", F(1))),
-        (("sigma", F(1)), ("fan_in", F(1, 2)), ("dx", F(1)), ("factor", F(1)))))
-    patch_claim(monkeypatch, rules, "PROPAGATION_SPLIT", changed)
+    changed = _with_terms(PROPAGATION_ZDOT, (
+        (("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 4)), ("dx", F(1)), ("factor", F(1)), ("share", F(1))),))
+    patch_claim(monkeypatch, rules, "PROPAGATION_ZDOT", changed)
     assert rules.propagation_gain(n, m, ONE) == n - m / 4
     assert rules.propagation_gain(n, m, Mono.of(width="-1/2")) == n - m / 4 - Mono.of(width="1/2")
 
