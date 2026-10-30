@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from fractions import Fraction
+from itertools import combinations
 
 WHOLE = (Fraction(0), Fraction(1))      # an interval [start, stop) of an axis, in fractions of its extent
 
@@ -130,6 +131,25 @@ def meet(p: Piece, q: Piece) -> bool:
     if not p.own:
         p, q = q, p
     return all(_axis_meets(p, q, axis, lo, hi) for axis, (lo, hi) in enumerate(common))
+
+
+def repeated_along(lineage: dict, axis: int, extent: int | None) -> list[str]:
+    """The sources a tensor reads one entry of at two coordinates that differ along feature ``axis`` (of ``extent``
+    entries; None: unknown): a spread piece spanning more than one of them, or two pieces whose regions meet off the
+    axis reading overlapping entries (an own piece alone reads distinct entries along it)."""
+    def spans(p):
+        r0, r1 = p.region[axis]
+        return extent is None or (r1 - r0) * extent > 1
+
+    def overlap(p, q):
+        (a0, a1), (b0, b1) = p.frame.block, q.frame.block
+        off_axis = all(max(c0, d0) < min(c1, d1) for k, ((c0, c1), (d0, d1)) in enumerate(zip(p.region, q.region))
+                       if k != axis)
+        return off_axis and max(a0, b0) < min(a1, b1) and (
+            p.frame != q.frame or all(max(c0, d0) < min(c1, d1) for (c0, c1), (d0, d1) in zip(p.image, q.image)))
+    return sorted(name for name, pieces in lineage.items()
+                  if any(not p.own and spans(p) for p in pieces)
+                  or any(overlap(p, q) for p, q in combinations(pieces, 2)))
 
 
 def _axis_meets(p: Piece, q: Piece, axis: int, lo, hi) -> bool:

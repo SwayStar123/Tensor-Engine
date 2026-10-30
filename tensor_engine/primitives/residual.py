@@ -41,6 +41,7 @@ def _normalized(op) -> bool:
 
 class Residual(Primitive):
     kind = "residual"
+    moment_of_sum = True
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones

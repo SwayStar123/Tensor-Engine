@@ -214,9 +214,12 @@ class GraphModel(torch.nn.Module):
     # ----- init-time scale theory ---------------------------------------------------------------
     @cached_property
     def correlated(self) -> dict:
-        """The ops reading correlated operands as independent (`provenance.correlated_operands`) by output name: every
-        constant read from their rules rejects."""
-        return {c.op: c for c in correlated_operands(self.graph)[0]}
+        """The ops reading correlated operands as independent (`provenance.correlated_operands`) by output name, with
+        their records: every constant read from their independence rejects."""
+        out = {}
+        for c in correlated_operands(self.graph)[0]:
+            out.setdefault(c.op, []).append(c)
+        return out
 
     def weight_std(self, op: Op) -> float:
         """Entry std of the effective weight (multiplier x stored) at init, from the rules."""
@@ -241,8 +244,9 @@ class GraphModel(torch.nn.Module):
 
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
-            if op.output.name in self.correlated:
-                self.correlated[op.output.name].reject("init moment")
+            for c in self.correlated.get(op.output.name, ()):
+                if not (c.uncorrelated and of(op).moment_of_sum):    # a sum of second moments needs only E[a b] = 0
+                    c.reject("init moment")
             y = of(op).predict(op, xs, ctx)
             if make_unit and of(op).unit_constant and y[0] > 0:
                 self.op_scale[(op, layer)] = 1.0 / y[0]

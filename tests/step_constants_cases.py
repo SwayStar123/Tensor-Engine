@@ -227,7 +227,8 @@ def test_restricted_visibility_rejects_missing_joint_attention_mass_law():
     query = g.linear(h, head_dim, "W_q")
     key = g.linear(h, head_dim, "W_k")
     score = g.contract(query, key, over=head_dim, name="score")
-    selector = g.contract(h, h, over=width, name="selector")
+    selector = g.contract(h, g.linear(h, width, "W_s"), over=width, name="selector")   # a CLT sum (not h . h)
+    g.freeze("W_s")                                                 # the top-k selection passes it no gradient
     masked = g.keymask(score, "masked", "topk", count=2, selector=selector)
     probs = g.softmax(masked, "probs", mask="none")
     attended = g.attend(probs, g.linear(h, head_dim, "W_v"), "attended")
@@ -708,10 +709,11 @@ def test_weights_read_by_two_attends_merge_the_values_key_covariances(monkeypatc
         q, k, v = (g.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
         probs = g.softmax(g.contract(q, k, over=head, name="scores"), "probs", mask="causal")
         out = g.attend(probs, v, "attended")
-        if second:
+        logits = g.linear(out, classes, "W_out")
+        if second:            # read out apart: a sum of the two attends (sharing their weights) has no first-step rule
             dense = g.linear(g.input("y", width, encoding="dense"), head, "W_v2")
-            out = g.add(out, g.attend(probs, dense, "attended2"), "sum")
-        g.loss(g.linear(out, classes, "W_out"))
+            logits = g.add(logits, g.linear(g.attend(probs, dense, "attended2"), classes, "W_out2"), "sum")
+        g.loss(logits)
         return g
     seen = []
 

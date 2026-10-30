@@ -206,11 +206,10 @@ def test_graph_model_rejects_a_mismatched_feature_concat_extent():
         GraphModel(g, None, {}, shape)
 
 
-def test_tied_uses_get_their_own_unit_scale_base_gain():
-    """Unit scaling's base multiplier is per use: a tied embedding (one-hot ids select a column: gain 1) and head
-    (a CLT sum over the stream: 1/sqrt(fan-in of the transposed use)) sharing one weight both start at unit-scale
-    RMS, as predicted. (The head's own-row diagonal, which the prediction leaves out, adds d / vocab to its mean
-    square: small at vocab >> d.)"""
+def test_a_tied_head_s_unit_scale_rejects_its_coherent_sum():
+    """A tied embedding and head: the head sums over a stream holding its own columns, coherently at init (its
+    own-row diagonal adds d / vocab to its mean square, which grows with width at a fixed vocab), while its init moment
+    is a CLT sum: unit scaling's op constants reject naming the head."""
     from tensor_engine import UnitInit
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
@@ -218,16 +217,10 @@ def test_tied_uses_get_their_own_unit_scale_base_gain():
     g.loss(g.linear(g.norm(h, "ln", gain=False), vocab, "head", shared="embed"))
     deriv = derive_for(g, ADAM)
     rules = parameterize(deriv, ADAM, UnitInit())
-    torch.manual_seed(0)
-    model = GraphModel(g, deriv, rules, Shape({"vocab": 4096, "d": 64}, {"width": 1.0}, {}), unit=True)
-    with torch.no_grad():
-        _, rec = model(torch.randint(0, 4096, (8, 16)), record=True)
-    predicted = model.predicted_rms(16)
-    for name in ("embed", "head"):
-        measured = rec[name][0].pow(2).mean().sqrt().item()
-        assert abs(measured - 1) < 0.1 and abs(predicted[name][0] - 1) < 1e-6, (name, measured, predicted[name])
-    ops = {op.output.name: op for op in g.ops}
-    assert model.use_multiplier(ops["head"]) == pytest.approx(model.use_multiplier(ops["embed"]) / 8)   # 1/sqrt(d)
+    with pytest.raises(NotImplementedError) as error:
+        GraphModel(g, deriv, rules, Shape({"vocab": 4096, "d": 64}, {"width": 1.0}, {}), unit=True, seq_len=16)
+    assert str(error.value) == ("head: linear reads its sum as a CLT sum, but it is coherent at init (input shares "
+                                "source embed): its init moment has no rule for correlated operands")
 
 
 def test_a_size_changing_slice_is_not_executed():

@@ -274,6 +274,7 @@ class Primitive:
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
     joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
+    moment_of_sum: bool = False             # its init moment adds its independent inputs': needs only E[a b] = 0
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
     # its parameter is a weight matrix applied to its input (W x): a random source at init unless zero-initialised,
@@ -395,6 +396,16 @@ class Primitive:
         statistics, not a stated approximation that covers their dependence): where they read one source entry at the
         same coordinates (`provenance.correlated_operands`) those constants reject. Default: none."""
         return ()
+
+    def independent_along(self, op: Op) -> tuple[tuple[int, "Dim"], ...]:
+        """(input, feature dim) pairs whose entries along the dim its init rules read as independent (a sum over it):
+        where they read one source entry at two coordinates along it, those constants reject. Default: none."""
+        return ()
+
+    def averaged(self, op: Op) -> Mono | None:
+        """How the count it averages its independent inputs over grows (attention's keys, a pool's block); None for a
+        sum or product. An average of dependent operands keeps its exponent only over a fixed count."""
+        return None
 
     def lineage(self, op: Op, ins: list[dict], sweep) -> dict:
         """The output's source lineage (`lineage`) from the inputs' (``sweep``: `provenance.init_provenance`'s state):

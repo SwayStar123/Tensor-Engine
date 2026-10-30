@@ -194,6 +194,9 @@ class Mix(Primitive):
     def carried(self, op):
         return op.inputs[1:]                # the values' other coordinates
 
+    def independent_along(self, op):
+        return tuple((1, dim) for dim in op.attrs["over"])     # `predict`'s orthogonal terms
+
     def own_through(self, op, ins, fwd, scales, ctx):
         # an own component present in every term (copies) adds coherently: the weights' sum times it
         x = ins[1]

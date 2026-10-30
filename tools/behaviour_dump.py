@@ -414,7 +414,12 @@ def model_section(frozen) -> list[str]:
                 if oname == "adam":
                     for name, xs in rec.items():
                         out.append(f"  rec {name} " + " | ".join(_summary(x) for x in xs))
-                    for name, vals in model.predicted_rms(8, with_rho=True).items():
+                    try:
+                        predicted = model.predicted_rms(8, with_rho=True)
+                    except NotImplementedError as e:        # a constant with no rule (correlated operands)
+                        predicted = {}
+                        out.append(f"  rms ERROR {e}")
+                    for name, vals in predicted.items():
                         out.append(f"  rms {name} " + " ".join(f"({_fl(r)},{_fl(p)})" for r, p in vals))
                 try:
                     eopt = EngineOptimizer(groups)
