@@ -238,7 +238,7 @@ def test_lean_atoms_and_proofs_are_registered():
 
 READOUT = {"MlpSgd": "sigma[W_out]", "MlpAdam": "sigma[W_out]", "MlpMuon": "sigma[W_out]",
            "MlpTanhAdam": "sigma[W_out]", "MlpSigmoidMuon": "sigma[W_out]", "DeepTransformerAdam": "sigma[unembed]",
-           "MlpSiluSgd": "sigma[W_out]", "MlpGeluAdam": "sigma[W_out]"}
+           "DeepTransformerSgd": "sigma[unembed]", "MlpSiluSgd": "sigma[W_out]", "MlpGeluAdam": "sigma[W_out]"}
 _CERTS = {}
 
 

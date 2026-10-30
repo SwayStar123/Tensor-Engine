@@ -25,19 +25,8 @@ READOUT = {"sigma[W_out]", "sigma[unembed]"}
 CERTS = {name: certify(SHIPPED[name]) for name in CERTIFIED}
 
 
-def _sgd_transformer():
-    from tensor_engine import SGD, MultiplierFree, derive_for
-    from tensor_engine.model_zoo.models import deep_transformer
-    spec = CertificateDerivation("DeepTransformerSgd", "derive_for(deep_transformer(), SGD)",
-                                 lambda: derive_for(deep_transformer(), SGD, init_independent_of=("depth",)), SGD,
-                                 MultiplierFree())
-    return certify(spec), spec.optimizer
-
-
-# validated against the executed model: the shipped derivations and the SGD transformer (its mu[W_v] reads attend's
-# value backward; not shipped: its mu[W_o] / mu[W_v] lower ends are ~1e7 below the sampled minimum, MAX_SLACK)
+# validated against the executed model: every shipped derivation with its optimizer
 RUNS = {name: (CERTS[name], SHIPPED[name].optimizer) for name in CERTIFIED}
-RUNS["DeepTransformerSgd"] = _sgd_transformer()
 
 
 def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_registration():
@@ -194,9 +183,10 @@ def test_the_box_contains_the_executed_defaults(name):
 # slack = (smallest value the expression takes at sampled points of its box) / (certified lower end): >= 1 up to sampling,
 # 1 is tight. Before the sqrt normal form and the x / (x + eps) rewrite, 39 of the 83 coefficients had slack above 10 and
 # the worst (mu[ln_mlp], mu[W_o]) 1e12: the interval product decorrelated sqrt(x) sqrt(x), x (x + eps)^-1 and the
-# (1 - 1/V) factors of the loss gradient. The remaining slack is the factor (V - 1) / V^2 over classes in [2, 2^16]
-# (a factor 2), the Gaussian-moment atoms' brackets over a wide variance range (silu, gelu: up to 13) and mu[W_o]'s
-# Adam pairing quotient 1 / (1/P + 2 r/P + r^2/P) (13).
+# (1 - 1/V) factors of the loss gradient. Largest remaining (measured): DeepTransformerAdam mu[W_o] 12.7 (the Adam
+# pairing quotient 1 / (1/P + 2 r/P + r^2/P)), MlpSgd sigma[W_out] 7.9 (the arctan atom over the base-lr range: 2.7 at
+# one lr), DeepTransformerSgd mu[W_o] / mu[W_v] 6.9 (5.8 with the init stds or gains fixed), the Gaussian-moment
+# brackets over a wide variance range (silu 4.9, gelu 4.4) and the factor (V - 1) / V^2 over classes in [2, 2^16] (2).
 MAX_SLACK = 20
 
 
@@ -380,6 +370,8 @@ EXPECTED = {
                             "sigma[unembed]", "sigma[q_norm]", "sigma[k_norm]", "mu[ln_mlp]", "mu[W_up]",
                             "mu[W_down]", "mu[W_o]", "mu[W_v]", "alpha[scores]"},
 }
+# SGD: the same targets; its norm gains' step-1 change through `gain_sgd_step`
+EXPECTED["DeepTransformerSgd"] = EXPECTED["DeepTransformerAdam"]
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -390,16 +382,18 @@ def test_certified_targets(name):
 
 def test_reasons_for_what_is_not_certified():
     reasons = {(name, t.target): t.reason for name in CERTIFIED for t in CERTS[name][2] if not t.certified}
-    dt = {t: r for (n, t), r in reasons.items() if n == "DeepTransformerAdam"}
-    assert all(DEPTH_COHERENCE.name in dt[f"alpha[{r}]"] for r in ("res_attn", "res_mlp"))
-    for target in ("mu[W_q]", "mu[W_k]", "mu[q_norm]", "mu[k_norm]"):
-        assert "the gradient of the attention probabilities is not read" in dt[target], target
-    for target in ("mu[ln_attn]", "mu[embed]"):
-        assert "its gradient is p_j u over the keys of attn" in dt[target], target
-    assert "a sum over 2 uses" in dt["mu[embed]"] and "a sum over 3 uses" in dt["mu[ln_attn]"]
-    assert set(dt) == {"mu[W_q]", "mu[W_k]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]",
-                       "alpha[res_attn]", "alpha[res_mlp]"}
-    assert {n for n, _ in reasons} == {"DeepTransformerAdam"}
+    transformers = {"DeepTransformerAdam", "DeepTransformerSgd"}
+    for name in transformers:
+        dt = {t: r for (n, t), r in reasons.items() if n == name}
+        assert all(DEPTH_COHERENCE.name in dt[f"alpha[{r}]"] for r in ("res_attn", "res_mlp"))
+        for target in ("mu[W_q]", "mu[W_k]", "mu[q_norm]", "mu[k_norm]"):
+            assert "the gradient of the attention probabilities is not read" in dt[target], (name, target)
+        for target in ("mu[ln_attn]", "mu[embed]"):
+            assert "its gradient is p_j u over the keys of attn" in dt[target], (name, target)
+        assert "a sum over 2 uses" in dt["mu[embed]"] and "a sum over 3 uses" in dt["mu[ln_attn]"]
+        assert set(dt) == {"mu[W_q]", "mu[W_k]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]",
+                           "alpha[res_attn]", "alpha[res_mlp]"}, name
+    assert {n for n, _ in reasons} == transformers
 
 
 @pytest.mark.parametrize("name, target", [("MlpAdam", "mu[W_in]"), ("MlpTanhAdam", "mu[W_in]"),
@@ -421,6 +415,36 @@ def test_adam_targets_closed_by_the_cauchy_schwarz_pairing(name, target):
     if target == "mu[W_v]":
         assert {"attention_value_weight_gradient", "attention_average_energy"} <= set(t.cites)
         assert {"attended_input_correlation", "attention_conditional_law"} <= set(t.assumptions)
+
+
+def test_sgd_norm_gain_reads_the_jensen_bound():
+    """SGD on a norm gain: change_i = -eta k^2 delta_i x_hat_i^2, so C >= eta^2 k^4 ms(delta) ms(x_hat)^2 (`gain_sgd_step`,
+    delta independent of x_hat), on any graph: the transformer's two gains and a gain between two linears."""
+    from tensor_engine import Graph, SGD, MultiplierFree, derive_for
+
+    def check(d, tgts, p):
+        t = next(t for t in tgts if t.target == f"mu[{p}]")
+        assert t.certified and t.step == 1 and not t.exact
+        assert {"sgd_pairing", "gain_sgd_step"} <= set(t.cites) and "first_step_descent" not in t.cites
+        assert "gradient_independence" in t.assumptions
+        cfg = cc.Config(d.graph, d, parameterize(d, SGD, MultiplierFree()))
+        fwd = cc.forward_readings(cfg)
+        bwd = cc.backward_readings(cfg, fwd)
+        op = cc._op_of(d.graph, p)
+        x_hat = cc._norm_input_reading(fwd[op.inputs[0].name])
+        expected = cfg.lr(p).sq() * cfg.mult(p).sq().sq() * bwd[op.output.name].ms * x_hat.ms.sq()
+        assert t.entries[0].expr == expected.e
+
+    _, d, tgts, _ = CERTS["DeepTransformerSgd"]
+    for p in ("ln_mlp", "ln_f"):
+        check(d, tgts, p)
+    graph = Graph()
+    feature, hidden, output = graph.dim("feature"), graph.dim("channel", width=1), graph.dim("result")
+    h = graph.norm(graph.linear(graph.input("sample", feature), hidden, "first"), "gain")
+    graph.loss(graph.linear(h, output, "last"))
+    _, d, tgts, _ = certify(CertificateDerivation("GainMlp", "gain", lambda: derive_for(graph, SGD), SGD,
+                                                  MultiplierFree()))
+    check(d, tgts, "gain")
 
 
 def test_value_projection_update_reads_the_attended_input():
@@ -864,6 +888,22 @@ def test_graph_depth_merge_propagates_its_finite_domain_through_activation():
     assert propagated.depth_sides == depth_sum.depth_sides
 
 
+def test_several_fresh_parts_cite_the_k_part_conditioning():
+    """An anchor plus two parts, each with its own single-occurrence weight: mean squares add under
+    `fresh_weight_conditioning_sum`; one weight read by both parts leaves no reading."""
+    from dataclasses import replace
+
+    def fresh(ms, weight):
+        return replace(_reading(Q(ms)), centred_in=frozenset({weight}), occurrences=(weight,))
+
+    combined = cc._combine_uses("h", [_reading(Q(1)), fresh(2, "W_1"), fresh(3, "W_2")])
+    assert isinstance(combined, cc.Reading)
+    assert cc.value(combined.ms.e, {}) == 6 and combined.exact
+    assert combined.cites[-2:] == ("fresh_weight_conditioning_sum", "centred_sum_noncancel")
+    reused = cc._combine_uses("h", [_reading(Q(1)), fresh(2, "W_1"), fresh(3, "W_1")])
+    assert isinstance(reused, cc.Unavailable) and "none dominating" in reused.reason
+
+
 def test_independent_single_use_weights_sum_without_cancellation_and_reuse_does_not():
     """Real graph traversal establishes freshness; tying either backward weight invalidates the same sum."""
     from tensor_engine import Graph, SGD, UnitInit, derive_for
@@ -903,9 +943,6 @@ def test_independent_single_use_weights_sum_without_cancellation_and_reuse_does_
     assert set(combined.assumptions) == set(contributions[0].assumptions) | set(contributions[1].assumptions)
     from tensor_engine.claims import CLAIMS
     assert all(name in CLAIMS for name in ("fresh_weight_conditioning", "centred_sum_noncancel"))
-    assert "conditional_weight_independence" not in cc.ASSUMPTION_TEXT
-    readings = [r for r in backward.values() if isinstance(r, cc.Reading)]
-    assert all("conditional_weight_independence" not in r.assumptions for r in readings)
 
     _, _, reused_backward, reused_hidden, _, _ = traverse(True)
     reused = reused_backward[reused_hidden.name]
@@ -1063,7 +1100,7 @@ def test_w_o_adam_certificate_holds_where_the_subtraction_bound_is_negative():
 def test_adam_pairing_bracket_by_exponent_case():
     """P (s / (s + nz eps))^2, P = s^2 here: equal exponents keep the exact quotient (positive even where s < eps), an
     eps smaller only in depth is lifted to its supremum at depth ratio 1, a width-dominated eps drops out, a dominating
-    eps leaves no coefficient (the step is not at s's scale)."""
+    eps leaves no coefficient (the step is not at s's scale), and so does an incomparable one, with its own reason."""
     from tensor_engine import Mono
     one, signal = cc.C(1), cc.Q(cc.lit(Fraction(1, 2)))
     width, depth = Mono.of(width=1), Mono.of(depth=-1)
@@ -1073,7 +1110,10 @@ def test_adam_pairing_bracket_by_exponent_case():
     assert cc.value(pairing(cc.C(1)).e, {}) == pytest.approx(1 / 36)               # 1/4 / (1 + 2)^2
     assert cc.value(pairing(cc.Q(cc.lit(1), depth)).e, {}) == pytest.approx(1 / 36)
     assert cc.value(pairing(cc.Q(cc.lit(1), -width)).e, {}) == pytest.approx(1 / 4)
-    assert pairing(cc.Q(cc.lit(1), width)) is None
+    dominating = pairing(cc.Q(cc.lit(1), width))
+    assert isinstance(dominating, cc.Unavailable) and "dominates the gradient entries" in dominating.reason
+    incomparable = pairing(cc.Q(cc.lit(1), width + depth))
+    assert isinstance(incomparable, cc.Unavailable) and "incomparable exponents" in incomparable.reason
 
 
 def test_eta_range_outside_the_default_box_is_rejected():

@@ -8,6 +8,7 @@ namespace TensorEngine
 
 #print axioms first_step_descent_identity_holds
 #print axioms sgd_pairing_identity_holds
+#print axioms gain_sgd_step_identity_holds
 #print axioms sign_pairing_identity_holds
 #print axioms adam_first_step_pairing_identity_holds
 #print axioms momentum_late_step_no_pairing_identity_holds

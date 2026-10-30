@@ -24,10 +24,10 @@ from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "Pairing"
-# Lean modules the generated statements import: the executable Newton-Schulz `Ops.orthogonalise` over ℝ
+# Lean modules the generated statements import: the executable Newton-Schulz `Ops.orthogonalise` and the gain ops over ℝ
 LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "Mathlib.Basic.Real.Sign", "Mathlib.Probability.Moments.Basic",
-                                 "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
+                                 "TensorEngine.Ops.Updates", "TensorEngine.OpsReal.Elementwise")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _NOT_ROUTED = "nondegeneracy (training does something; not routed: a lower bound, no exponent reading)"
@@ -85,6 +85,28 @@ SGD_PAIRING = Claim(
   (∑ i, ∑ j, G 0 i j * M 1 i j = ∑ i, ∑ j, G 0 i j ^ 2) ∧
   (G 0 ≠ 0 → 0 < ∑ i, ∑ j, G 0 i j * M 1 i j) ∧
   (b = 0 → ∀ t, ∑ i, ∑ j, G t i j * M (t + 1) i j = ∑ i, ∑ j, G t i j ^ 2)
+""",
+)
+
+GAIN_SGD_STEP = Claim(
+    name="gain_sgd_step",
+    used_by=(f"{_NOT_ROUTED}: the first SGD step of a norm gain (coefficient_certificates: _update_coefficient, "
+             "the SGD reading on a norm op)"),
+    statement=("A gain w = k g as executed (`Ops.gainMul` x_i w_i) on one sample, output gradient delta: the gain's "
+               "gradient is k `Ops.gainVjpW` delta x = k delta_i x_i, so the SGD step g -> g - eta k delta x changes "
+               "output i by exactly -eta k^2 delta_i x_i^2 (no higher order). If delta_i and x_i are independent "
+               "with x_i^2 in L^2: E[change_i^2] = eta^2 k^4 E[delta_i^2] E[x_i^4] >= eta^2 k^4 E[delta_i^2] "
+               "(E[x_i^2])^2 (Jensen on x_i^2). The certificate reads x as the normalised input x_hat and the "
+               "independence as `gradient_independence`." + _FREE),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (k η : ℝ) (g : Fin n → ℝ) (δ x : Fin n → Ω → ℝ),
+  let change := fun ω i =>
+    Ops.gainMul (x i ω) (k * (g i - η * (k * Ops.gainVjpW (K := 1) (fun _ j => δ j ω) (fun _ j => x j ω) i)))
+      - Ops.gainMul (x i ω) (k * g i)
+  (∀ ω i, change ω i = -(η * k ^ 2 * δ i ω * x i ω ^ 2)) ∧
+  ∀ i, IndepFun (δ i) (x i) → AEStronglyMeasurable (δ i) → MemLp (fun ω => x i ω ^ 2) 2 →
+    η ^ 2 * k ^ 4 * (∫ ω, (δ i ω) ^ 2) * (∫ ω, (x i ω) ^ 2) ^ 2 ≤ ∫ ω, (change ω i) ^ 2
 """,
 )
 
@@ -410,7 +432,7 @@ SPHERE_STEP_NO_PAIRING = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    FIRST_STEP_DESCENT, SGD_PAIRING, SIGN_PAIRING, ADAM_FIRST_STEP_PAIRING, MOMENTUM_LATE_STEP_NO_PAIRING,
+    FIRST_STEP_DESCENT, SGD_PAIRING, GAIN_SGD_STEP, SIGN_PAIRING, ADAM_FIRST_STEP_PAIRING, MOMENTUM_LATE_STEP_NO_PAIRING,
     ORTHOGONAL_PAIRING, KRONECKER_PAIRING, ROTATED_PAIRING, GRAFTED_PAIRING, ZERO_GRADIENT_FIXED_POINT,
     BATCH_GRADIENT_IID, SPHERE_STEP_PAIRING, SPHERE_STEP_NO_PAIRING,
 )

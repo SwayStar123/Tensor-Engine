@@ -38,7 +38,7 @@ def _step1(kind, g, eps=1e-3, **kw):
 
 def test_every_claim_of_the_area_is_covered_here():
     assert {c.name for c in PAIRING.CLAIMS} == {
-        "first_step_descent", "sgd_pairing", "sign_pairing", "adam_first_step_pairing",
+        "first_step_descent", "sgd_pairing", "gain_sgd_step", "sign_pairing", "adam_first_step_pairing",
         "momentum_late_step_no_pairing", "orthogonal_pairing", "kronecker_pairing", "rotated_pairing",
         "grafted_pairing", "zero_gradient_fixed_point", "batch_gradient_iid",
         "sphere_step_pairing", "sphere_step_no_pairing"}
@@ -94,6 +94,27 @@ def test_sgd_pairing():
     for t, g in enumerate(G, start=1):                                        # b = 0: every step
         u = chain_direction("sgd", g, state, t, (0.0, 0.99), 0.0)
         assert math.isclose(_inner(g, u), g.pow(2).sum().item(), rel_tol=1e-14)
+
+
+def test_gain_sgd_step_on_the_executed_norm():
+    """`gain_sgd_step`: autograd's gradient of the executed norm's gain w = k g is k delta x_hat, an SGD step changes the
+    output by exactly -eta k^2 delta x_hat^2, and with delta independent of x_hat (a product of empirical laws)
+    E[change^2] = eta^2 k^4 E delta^2 E x_hat^4 >= eta^2 k^4 E delta^2 (E x_hat^2)^2."""
+    n, k, eta = 8, 0.7, 0.3
+    x, g, c = _randn(n, seed=1), 1 + 0.1 * _randn(n, seed=2), _randn(n, seed=3)
+    gv = g.clone().requires_grad_(True)
+    y = torch_ops.norm(x, (-1,), k * gv)
+    y.retain_grad()
+    (torch.tanh(y) * c).sum().backward()
+    delta, x_hat = y.grad, torch_ops.norm(x, (-1,))
+    assert torch.allclose(gv.grad, k * delta * x_hat, rtol=1e-12)
+    change = torch_ops.norm(x, (-1,), k * (g - eta * gv.grad)) - torch_ops.norm(x, (-1,), k * g)
+    assert torch.allclose(change, -eta * k ** 2 * delta * x_hat ** 2, rtol=1e-10, atol=1e-14)
+    deltas, x_hats = _randn(200, seed=4), torch_ops.norm(_randn(300, n, seed=5), (-1,))[:, 0]
+    second = (eta * k ** 2 * deltas[:, None] * x_hats[None, :] ** 2).pow(2).mean().item()
+    assert math.isclose(second, eta ** 2 * k ** 4 * deltas.pow(2).mean().item() * x_hats.pow(4).mean().item(),
+                        rel_tol=1e-12)
+    assert second >= eta ** 2 * k ** 4 * deltas.pow(2).mean().item() * x_hats.pow(2).mean().item() ** 2
 
 
 def test_sign_pairing():

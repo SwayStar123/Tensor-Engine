@@ -54,6 +54,8 @@ def derivations() -> tuple[CertificateDerivation, ...]:
         case("MlpMuon", "derive_for(mlp(), Chain(Orthogonal(rank='one'), 'muon'))", mlp(), muon, eta_range=wide_eta),
         case("DeepTransformerAdam", "derive_for(deep_transformer(), ADAM, init_independent_of=('depth',))",
              deep_transformer(), ADAM, init_independent_of=("depth",), eta_range=wide_eta),
+        case("DeepTransformerSgd", "derive_for(deep_transformer(), SGD, init_independent_of=('depth',))",
+             deep_transformer(), SGD, init_independent_of=("depth",), eta_range=wide_eta),
         case("MlpTanhAdam", "derive_for(mlp(act='tanh'), adam)", mlp(act="tanh"), ADAM, eta_range=wide_eta),
         case("MlpSiluSgd", "derive_for(mlp(act='silu'), sgd)", mlp(act="silu"), SGD),
         case("MlpSigmoidMuon", "derive_for(mlp(act='sigmoid'), muon, rank one)", mlp(act="sigmoid"), muon, eta_range=wide_eta),

@@ -48,7 +48,7 @@ def centred_sum_noncancel_identity : Prop :=
     (∫ ω, (Ops.biasAdd (A ω) (B ω)) ^ 2) = (∫ ω, (A ω) ^ 2) + ∫ ω, (B ω) ^ 2 ∧
     (∫ ω, |A ω|) ≤ ∫ ω, |Ops.biasAdd (A ω) (B ω)|
 
-/-- Product-space conditioning for a fresh backward weight. On (Omega, mu) x weightLaw (iid N(0, 1), the Gaussian init law with the std in the factor), let A, the multiplier k, a linear readout c and the upstream gradient g be functions of omega only, and B = c . linearT k W g (the executed W^T g, then any linear readout fixed given omega). If A and every k c_j g_i are in L^2: B is in L^2, E[AB] = 0 and E|A+B| = E|A-B| (the hypotheses of `centred_sum_noncancel`), E B^2 = E[k^2 |c|^2 |g|^2], E(A+B)^2 = E A^2 + E B^2 and E|A+B| >= E|A|. Several fresh parts follow by iterating with A' = A + B_1 (Omega enlarged by W_1). `fresh_weight_conditioning_witness`: nonconstant A, E B^2 = 1.
+/-- Product-space conditioning for a fresh backward weight. On (Omega, mu) x weightLaw (iid N(0, 1), the Gaussian init law with the std in the factor), let A, the multiplier k, a linear readout c and the upstream gradient g be functions of omega only, and B = c . linearT k W g (the executed W^T g, then any linear readout fixed given omega). If A and every k c_j g_i are in L^2: B is in L^2, E[AB] = 0 and E|A+B| = E|A-B| (the hypotheses of `centred_sum_noncancel`), E B^2 = E[k^2 |c|^2 |g|^2], E(A+B)^2 = E A^2 + E B^2 and E|A+B| >= E|A|. Several fresh parts: `fresh_weight_conditioning_sum`. `fresh_weight_conditioning_witness`: nonconstant A, E B^2 = 1.
     Used by: coefficient certificate fresh-weight backward sums (`_combine_uses`, with `centred_sum_noncancel`). -/
 def fresh_weight_conditioning_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
@@ -63,6 +63,21 @@ def fresh_weight_conditioning_identity : Prop :=
     (∫ z, (B z) ^ 2 ∂P) = ∫ ω, k ω ^ 2 * (∑ j, c ω j ^ 2) * ∑ i, g ω i ^ 2 ∂μ ∧
     (∫ z, (Ops.biasAdd (A z.1) (B z)) ^ 2 ∂P) = (∫ ω, (A ω) ^ 2 ∂μ) + ∫ z, (B z) ^ 2 ∂P ∧
     (∫ ω, |A ω| ∂μ) ≤ ∫ z, |Ops.biasAdd (A z.1) (B z)| ∂P
+
+/-- K fresh backward parts at once. On (Omega, mu) x (weightLaw(m_1, n_1) x ... x weightLaw(m_K, n_K)) (K independent iid N(0, 1) weights W_i of any shapes), let A, k_i, c_i, g_i be functions of omega only and B_i = c_i . linearT k_i W_i g_i (each part reads its own weight, once). If A and every k_i c_ij g_ia are in L^2: E B_i^2 = E[k_i^2 |c_i|^2 |g_i|^2], E(A + sum_i B_i)^2 = E A^2 + sum_i E B_i^2 and E|A + sum_i B_i| >= E|A| (the sum as executed: `Ops.biasAdd`, `Ops.sumFin`). Proof: negating W_i alone preserves the law, fixes A and every B_j (j != i) and negates B_i; induction over the parts with `centred_sum_noncancel` at each step. `fresh_weight_conditioning_sum_witness`: K = 2, nonconstant A, E(A + B_1 + B_2)^2 = 3.
+    Used by: coefficient certificate backward sums with several fresh parts (`_combine_uses`). -/
+def fresh_weight_conditioning_sum_identity : Prop :=
+  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    (K : ℕ) (m n : Fin K → ℕ) (A : Ω → ℝ) (k : Fin K → Ω → ℝ) (c : (i : Fin K) → Ω → Fin (n i) → ℝ)
+    (g : (i : Fin K) → Ω → Fin (m i) → ℝ),
+    MemLp A 2 μ →
+    (∀ i a b, MemLp (fun ω => k i ω * c i ω b * g i ω a) 2 μ) →
+    let P := μ.prod (Measure.pi fun i => Limits.weightLaw (m i) (n i))
+    let B := fun (i : Fin K) (z : Ω × ((j : Fin K) → Fin (m j) → Fin (n j) → ℝ)) =>
+      Ops.dot (n i) (c i z.1) (Ops.linearT (k i z.1) (z.2 i) (g i z.1))
+    (∀ i, (∫ z, (B i z) ^ 2 ∂P) = ∫ ω, k i ω ^ 2 * (∑ b, c i ω b ^ 2) * ∑ a, g i ω a ^ 2 ∂μ) ∧
+    (∫ z, (Ops.biasAdd (A z.1) (Ops.sumFin K fun i => B i z)) ^ 2 ∂P) = (∫ ω, (A ω) ^ 2 ∂μ) + ∑ i, ∫ z, (B i z) ^ 2 ∂P ∧
+    (∫ ω, |A ω| ∂μ) ≤ ∫ z, |Ops.biasAdd (A z.1) (Ops.sumFin K fun i => B i z)| ∂P
 
 /-- A strictly dominant term survives any other term, with NO correlation hypothesis (reverse triangle inequality in L^2): for X, Y in L^2 with 4 E[Y^2] <= E[X^2], E[(X + Y)^2] >= E[X^2] / 4 (the sum as executed: `Ops.biasAdd`; pointwise (x + y)^2 >= x^2 / 2 - y^2). The same holds deterministically for vectors (changes, which are correlated by construction): 4 ms(y) <= ms(x) implies ms(x + y) >= ms(x) / 4. Exponent reading: if E[X^2] = a N^(2e) and E[Y^2] <= b N^(2e') with e' < e (the other terms bounded by the upper-bound soundness of the rules), then 4 b N^(2e') <= a N^(2e) as soon as N >= N0 = (4b/a)^(1/(2(e - e'))), so the sum attains the dominant exponent e (with constant 1/4) for N >= N0. Only TIES (e' = e) with possibly negative correlation need a hypothesis (`noncancel_correlated`); they are the cancellation cases recorded as upper_only in ATTAINS.
     Used by: ATTAINS (any sum whose attained term strictly dominates the others in exponent: add / bias / residual / lerp changes in training, where ties can cancel). -/

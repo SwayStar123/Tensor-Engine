@@ -9,6 +9,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Pairing
 import TensorEngine.Proofs.Pairing.Lemmas
+import TensorEngine.Proofs.Positivity.NonCancel
 import TensorEngine.Proofs.Updates
 
 open MeasureTheory ProbabilityTheory
@@ -81,6 +82,28 @@ theorem sgd_pairing_identity_holds : sgd_pairing_identity := by
     simp only [hM1, sq]
   refine ⟨hsq, fun hG => hsq ▸ dsum_sq_pos hG, fun hb t => ?_⟩
   simp only [hrec, hb, zero_mul, zero_add, sq]
+
+theorem gain_sgd_step_identity_holds : gain_sgd_step_identity := by
+  intro Ω _ _ n k η g δ x change
+  have hchange : ∀ ω i, change ω i = -(η * k ^ 2 * δ i ω * x i ω ^ 2) := by
+    intro ω i
+    simp only [change, Ops.gainMul, Ops.gainVjpW_eq, Fin.sum_univ_one]
+    ring
+  refine ⟨hchange, fun i hind hδ hx2 => ?_⟩
+  have hpt : ∀ ω, (change ω i) ^ 2 = η ^ 2 * k ^ 4 * ((δ i ω) ^ 2 * (x i ω ^ 2) ^ 2) := fun ω => by
+    rw [hchange]
+    ring
+  have hind' : IndepFun (fun ω => (δ i ω) ^ 2) (fun ω => (x i ω ^ 2) ^ 2) :=
+    hind.comp (φ := fun t : ℝ => t ^ 2) (ψ := fun t : ℝ => (t ^ 2) ^ 2) (by fun_prop) (by fun_prop)
+  have hprod := hind'.integral_fun_mul_eq_mul_integral (hδ.pow 2) (hx2.aestronglyMeasurable.pow 2)
+  have hjensen := Positivity.sq_integral_le _ hx2
+  have hD : 0 ≤ ∫ ω, (δ i ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
+  simp_rw [hpt]
+  rw [integral_const_mul, hprod]
+  have hc : 0 ≤ η ^ 2 * k ^ 4 := by positivity
+  calc η ^ 2 * k ^ 4 * (∫ ω, (δ i ω) ^ 2) * (∫ ω, (x i ω) ^ 2) ^ 2
+      = η ^ 2 * k ^ 4 * ((∫ ω, (δ i ω) ^ 2) * (∫ ω, (x i ω) ^ 2) ^ 2) := by ring
+    _ ≤ _ := mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hjensen hD) hc
 
 /-! ### Sign descent / Lion -/
 
