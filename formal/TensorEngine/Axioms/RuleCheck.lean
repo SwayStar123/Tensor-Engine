@@ -13,7 +13,11 @@ namespace TensorEngine
 #print axioms rule_model_mlp2_real_identity_holds
 #print axioms rule_model_mlp2_real_nonvacuous_identity_holds
 #print axioms rule_model_pretrained_head_nonvacuous_identity_holds
+#print axioms rule_language_sound_identity_holds
+#print axioms rule_language_forward_graph_sound_identity_holds
 #print axioms rule_model_certified_forward_homogeneity
+#print axioms Rules.act_forward_reads
+#print axioms Rules.linear_init_forward_reads
 #print axioms Rules.Exp.get_build
 #print axioms Rules.Exp.get_add
 #print axioms Rules.Exp.get_sub

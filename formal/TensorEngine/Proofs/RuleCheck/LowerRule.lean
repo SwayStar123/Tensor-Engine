@@ -1,6 +1,6 @@
 /- The part of `Proofs/RuleCheck/Lower.lean` with the results about the rule model's records and helpers. -/
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Proofs.RuleCheck.LowerBasic
-import TensorEngine.Rules.Read
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

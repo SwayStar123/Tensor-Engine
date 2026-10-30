@@ -19,6 +19,7 @@
      propagation_gain   fi fo share (opt)      -> [rules.propagation_gain(fi, fo, share)]
      effective_count    size how diluted       -> [rules._effective_count(size, how, diluted)]
      init_gain          size                   -> [rules.init_gain(size)]
+     eval_regime        xs saturates           -> evaluate Regime with xs[0] as operand and xs[1] as gain
      prune              terms                  -> rules._prune(terms)
      sweep              n_in strict ops        -> solve.evaluate's propagation (`Sweep.lean`): `ops` is the ops'
                                                   field strings (the keys above plus `in`: input tensor indices
@@ -41,19 +42,19 @@
                                                   `prenorm_stack_adam` (`PreNorm.ops`), `prenorm_stack_half_adam`
                                                   (`PreNorm.opsHalf`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
-     transpose, positions, uses, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt),
+     transpose, positions, uses, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt), size (opt),
      depth (opt), normalized, defect (opt), stream_axis,
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
-   Context keys: channel (`shared`, `local`, `prop`, `deviation`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])), deviation_axis and deviation (the stream's trained deviation along that axis).
+   Context keys: channel (`shared`, `local`, `prop`, `deviation`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])), deviation_axis and deviation (the stream's deviation along that axis: `_` absent, `exact` exact copies, or a mono).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
      vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), uru (the names whose update rank cap is
      the sentinel `USES_RANK`, `name|name`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
-     `_` None).
+     `_` None), bm (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
 import TensorEngine.Rules.AttnHeadDim
@@ -125,6 +126,12 @@ def parseRank (item : String) : Except String (String × Exp) :=
   | [n, m] => do pure (n, ← parseMono m)
   | _ => throw s!"bad update rank '{item}'"
 
+/-- `name>mean>trainingOnly` (a mean is a mono or `_`: exactly zero). -/
+def parseBroadcastMean (item : String) : Except String (String × Option Exp × Bool) :=
+  match item.splitOn ">" with
+  | [n, m, t] => do pure (n, ← parseOpt m, t == "1")
+  | _ => throw s!"bad broadcast mean '{item}'"
+
 /-- `name>share` (a share is a mono or `_`: no part built; names are percent-encoded by the caller if needed). -/
 def parseShare (item : String) : Except String (String × Option Exp) :=
   match item.splitOn ">" with
@@ -144,6 +151,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let depthTied := if dt == "-" then [] else dt.splitOn "|"
   let cc := str f "cc" "_"
   let copyCommon := if cc == "_" then none else if cc == "-" then some [] else some (cc.splitOn "|")
+  let bm := str f "bm" "-"
+  let broadcastMeans ← if bm == "-" then pure [] else (bm.splitOn "|").mapM parseBroadcastMean
   let pr := str f "pr" "-"
   let shares ← if pr == "-" then pure [] else (pr.splitOn "|").mapM parseShare
   let default ← match lookupField f "prd" with
@@ -151,7 +160,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
     | none => pure (some Exp.one)
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, depthTied, copyCommon }
+           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, depthTied, copyCommon,
+           broadcastMeans }
 
 def opInfo (f : Fields) : Except String OpInfo := do
   let pname := str f "pname" "_"
@@ -162,13 +172,14 @@ def opInfo (f : Fields) : Except String OpInfo := do
            positions := ← opt f "positions", uses := ← opt f "uses", actionPositions := ← opt f "action_positions",
            backwardActionPositions := ← opt f "backward_action_positions",
            normKind := str f "norm_kind", over := ← opt f "over",
-           keys := ← opt f "keys", top := ← opt f "top", rows := ← opt f "rows",
+           keys := ← opt f "keys", size := ← opt f "size", top := ← opt f "top", rows := ← opt f "rows",
            depth := ← opt f "depth",
            block := ← opt f "block", summed := ← opt f "summed", targets := ← opt f "targets",
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
            supportOver := ← opt f "support_over",
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
-           normalized := bool f "normalized", normalize := bool f "normalize", sameInputs := bool f "same",
+           normalized := bool f "normalized", normalize := bool f "normalize",
+           insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
            inputSizes := ← list f "insizes",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
@@ -184,9 +195,13 @@ def params (f : Fields) : Except String (Option ParamScales) := do
 
 def context (f : Fields) : Except String Ctx := do
   let deviationAxis := str f "deviation_axis" "-"
+  let deviation ← match lookupField f "deviation" with
+    | some "exact" => pure (some none)
+    | some s => (·.map some) <$> parseOpt s
+    | none => pure none
   return { assumptions := ← assumptions f, channel := str f "channel" "shared", factor := ← opt f "factor",
            exact := ← opt f "exact", deviationAxis := if deviationAxis == "-" then "" else deviationAxis,
-           deviation := ← opt f "deviation" }
+           deviation }
 
 def showOpt : Option Exp → String
   | some e => e.toStr
@@ -311,6 +326,9 @@ def answer (fn : String) (f : Fields) : Except String String := do
     return runRule ((fun e => [some e]) <$> effectiveCount (← mono f "size") (str f "how") (← mono f "diluted"))
   if fn == "init_gain" then
     return runRule (pure [some (initGain (← mono f "size"))])
+  if fn == "eval_regime" then
+    let env : Env := { op := ← opInfo f, xs := ← list f "xs", p := none, ctx := ← context f }
+    return runRule (some' (eval env (.regime (.input 0) (.input 1) (bool f "saturates"))))
   if fn == "sweep" || fn == "sweep_builtin" then
     return ← answerSweep f
   if fn == "prune" then

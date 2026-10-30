@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Proofs.RuleCheck.Present
 import TensorEngine.Rules.Delta
 
@@ -83,7 +84,7 @@ theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.
     subst how
     cases dx <;> cases dy <;>
     simp [delta, hk, hn, hf, hd, hsg, nth, need, ctxFactor, residualFactor, keep, sumOpt] at h <;>
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> simp [branchTerms, List.filterMap_map, Function.comp_def]
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> simp [branchTerms, List.filterMap_map, Function.comp_def, ← List.map_eq_flatMap]
   subst hts
   obtain ⟨ns, nb, nkk, nD⟩ := h0
   -- the stream's change

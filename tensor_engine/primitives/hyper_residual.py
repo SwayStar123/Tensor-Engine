@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import DEPTH_COHERENCE, Coherence, GradientScale, Stated
+from ..assumptions import Coherence, GradientScale, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION,
                       HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
@@ -93,8 +93,7 @@ class HyperResidual(Primitive):
                          mixing_bound=bound.stated)
 
     def stated(self, op, assumptions=None):
-        depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
-        return self.assumes + (op.attrs["mixing_bound"],) + depth
+        return self.assumes + (op.attrs["mixing_bound"],)
 
     def copy_flow(self, op, copies):
         """Identical streams stay identical when the mixing's columns sum to one and keep that if the
@@ -167,7 +166,10 @@ class HyperResidual(Primitive):
         trained = rules._keep(stream, d_stream)
         mixes = [t + gain for gain in over_depth
                  for t in self._mixed(op, d_mixing, trained if deviation is None else deviation, trained, sources)]
-        return rules._keep(*through, *writes, *mixes)
+        # the transport is by the mixing's init part, a fixed matrix rather than an independent mean-zero draw, so it
+        # keeps the incoming channel; the mixing's own change is the grown map
+        acted = rules.parameter_dx_terms(ctx, through, mixes, decorrelates=False)
+        return rules._keep(*writes, *acted)
 
     @staticmethod
     def _mixed(op, d_mixing, deviations, means, sources):

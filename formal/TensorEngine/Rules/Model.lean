@@ -1,8 +1,7 @@
 /- Executable Lean model of `tensor_engine/rules.py` (`Mono` evaluation only), checked against it by
-   `tests/test_rulecheck_differential*.py`. Split by rule so proofs import only what they use: `Forward`, `Delta`,
-   `Backward` and this file (`forward`, `paramActivation`); helpers in `Gains` / `Read`, records in `Op`. -/
-import TensorEngine.Rules.Claims.BroadcastBackwardSum
-import TensorEngine.Rules.Claims.GainParamGradient
+   `tests/test_rulecheck_differential*.py`. Rule-language kinds run the generated rule sets (`Rules/Gen.lean`,
+   semantics `Rules/Lang.lean`); the others are hand-written. Split by rule: `Forward`, `Delta`, `Backward` and this
+   file (`forward`, `paramActivation`); helpers in `Gains` / `Read`, records in `Op`. -/
 import TensorEngine.Rules.Delta
 import TensorEngine.Rules.Forward
 
@@ -24,26 +23,8 @@ def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) :
 
 /-- `rules.param_activation`: gradient entries of the effective parameter are (output grad) + this. -/
 def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Exp := Exp.one) : RuleM Exp := do
-  if op.kind == "linear" || op.kind == "grouped" then return (← nth xs 0 "xs[0]").add factor
+  if let some rs := Gen.paramActivationRules op.kind then return ← rs.runParamActivation op xs a factor
   let _ ← need op.paramName "op.param"
-  let copies := op.outputSize.sub op.paramFanOut
-  let one := Exp.one
-  if op.kind == "bias" then
-    return ← pick (← BROADCAST_BACKWARD_SUM.exponent [("copies", copies), ("mean", one), ("noise", one)]) a
-  if op.kind == "norm" then
-    return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", ← l2Shift op), ("mean", one),
-                                                     ("noise", one)]) a
-  if op.kind == "gain" then
-    return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", ← nth xs 0 "xs[0]"), ("mean", one),
-                                                     ("noise", one)]) a
-  if op.kind == "lerp" then
-    let x := (← nth xs 0 "xs[0]").max (← nth xs 1 "xs[1]")
-    return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", x), ("mean", one), ("noise", one)]) a
-  if op.kind == "residual" then
-    let x := (← nth xs 0 "xs[0]").max (← nth xs 1 "xs[1]")
-    let activation ← pick (← GAIN_PARAM_GRADIENT.exponent
-      [("copies", copies), ("x", x), ("mean", one), ("noise", one)]) a
-    return factor.add activation
   if op.kind == "pool" then
     return ← nth (← BLOCK_SOFTMAX_DERIVATIVE.exponent
       [("v", ← nth xs 0 "xs[0]"), ("size", ← need op.block "attrs[block].size")]) 0 "d_bias"

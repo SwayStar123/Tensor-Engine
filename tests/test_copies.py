@@ -14,7 +14,7 @@ from tensor_engine.primitives.add import Add
 from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
-from tensor_engine.rules import ParamScales
+from tensor_engine.rules import Channel, ParamScales
 from tensor_engine.torch_ops import sinkhorn
 
 from tensor_engine.model_zoo.models import gated_residual, multi_stream
@@ -416,8 +416,9 @@ def test_copy_deviation_nonconvergence_is_reported(monkeypatch):
 
 def test_stream_change_nonconvergence_is_reported(monkeypatch):
     graph = multi_stream()
+    stream_changes = {"stream": {Channel.PROP: ONE, Channel.PROP_GROWN: ONE}}
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    monkeypatch.setattr(solve, "_propagate", lambda *args: ({}, {}, {"stream": ONE}))
+    monkeypatch.setattr(solve, "_propagate", lambda *args: ({}, {}, stream_changes))
     ctx = solve._sweep_changes(graph, {}, solve.resolve_assumptions(graph, solve.Assumptions()), {}, None, {})[0]
     assert any("stream changes did not reach a fixed point" in issue and "last state:" in issue for issue in ctx.issues)
 
