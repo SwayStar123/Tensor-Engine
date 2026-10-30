@@ -3605,6 +3605,13 @@ class TwoDims(nn.Module):
         return self.fc(x)
 
 
+class SwappedLinear(nn.Module):
+    """TwoDims' weight stored the other way round: (32, width) where the trace has (width, 32)."""
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(width, 32, bias=False)
+
+
 class FloorHidden(nn.Module):
     """A hidden width the builder floors, as llama's int(8 * width / 3) does."""
     def __init__(self, width):
@@ -3676,6 +3683,16 @@ def test_setup_compares_each_dim_not_the_entries(setup):
 
 
 @pytest.mark.parametrize("setup", SETUPS)
+def test_setup_refuses_a_weight_stored_the_other_way_round(setup):
+    """Orientation drives the optimizer's side and rows and the init's matrix view: the same dims swapped are another
+    model."""
+    t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    with pytest.raises(ValueError, match=re.escape("fc.weight: (32, 128) is not its shape at scale {'width': 128}")):
+        SETUPS[setup](t, SwappedLinear(128), rules, {"width": 128})
+
+
+@pytest.mark.parametrize("setup", SETUPS)
 def test_setup_accepts_a_hidden_width_the_builder_floors(setup):
     """int(8 * width / 3) is 266 at width 100 where round(800 / 3) is 267: either rounding of the exact size is the
     model, a size further away is not."""
@@ -3696,6 +3713,25 @@ def test_codegen_accepts_a_hidden_width_the_builder_floors():
     assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, 1e-8, numeric_scales=d.numeric_scales).groups
     with pytest.raises(ValueError, match="is not its shape at scale"):
         generate(t, FloorHidden(104), rules, {"width": 100}, 1e-3, 1e-8, numeric_scales=d.numeric_scales)
+
+
+@pytest.mark.parametrize("width", [64, 100, 130])
+def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
+    """The matrix view of an orthogonal draw is the stored tensor's, not a rounded ``base * ratio``: at width 100 the
+    floored hidden width is 266 where rounding gives 267."""
+    from tensor_engine.codegen import generate
+
+    t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
+    d = derive(t.graph)
+    rules = parameterize(d, ADAM)
+    generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, 1e-8, numeric_scales=d.numeric_scales,
+                         init_law="orthogonal").load()
+    for init in (lambda m: t.init_(m, rules, {"width": width}, init_law="orthogonal"), generated["init_"]):
+        model = FloorHidden(width)
+        init(model)
+        for weight in (model.up.weight, model.down.weight):
+            singular = torch.linalg.svdvals(weight)
+            assert torch.allclose(singular, singular[0].expand_as(singular), rtol=1e-4)
 
 
 @pytest.mark.parametrize("setup", SETUPS)

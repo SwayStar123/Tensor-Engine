@@ -33,7 +33,7 @@ from .primitives import of
 from .primitives.keymask import objective, topk_chooser
 from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
-from .torch_optim import EngineOptimizer
+from .torch_optim import DEFAULT_EPS, EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
 
 
@@ -808,14 +808,14 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
 
 def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                        base_depth: dict | None = None, groups: Mapping[str, Sequence[str]] | None = None,
-                       eta: float = 1e-6, data=None, derivation: Derivation | None = None,
+                       eta: float = 1e-6, base_eps: float = DEFAULT_EPS, data=None, derivation: Derivation | None = None,
                        init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN) -> StepMeasure:
     """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`, `EngineOptimizer`), in
     float64 with the loss summed over positions and averaged over the batch (as `measure`). ``data``: the data's laws
     (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name -> engine parameter names, whose
     function-space steps are measured (one group stepped at a time). ``eta``: the base lr of the measured steps, small
-    enough that the loss is linear in it (the gains are then its first-order coefficients). ``init_law``: as
-    `measure`'s."""
+    enough that the loss is linear in it (the gains are then its first-order coefficients). ``base_eps``: the
+    optimizer's damping (times each rule's eps exponent). ``init_law``: as `measure`'s."""
     model, inputs, logits, rec, t_out = _backward_pass(
         graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed, base_depth=base_depth, data=data,
         derivation=derivation, init_independent_of=init_independent_of, init_law=init_law)
@@ -825,7 +825,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
 
     def step(active):
         saved = {key: p.detach().clone() for key, p in keys.items()}
-        pgroups = param_groups(model, eta, 1e-12, optimizer=optimizer)      # first-order step: damping negligible
+        pgroups = param_groups(model, eta, base_eps, optimizer=optimizer)
         for g in pgroups:
             if g["name"] not in active:
                 g["lr"] = 0.0

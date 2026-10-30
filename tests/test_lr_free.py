@@ -66,7 +66,7 @@ def test_lr_free_needs_sphere_parameters():
     rules = parameterize(d, geometry.optimizer)
     model = GraphModel(graph, d, rules, Shape({"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32},
                                               {"width": 1.0, "depth": 1.0}, {"stream": 2}))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="lr_free measures angles on sphere parameters; the optimizer has none"):
         EngineOptimizer(param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer), lr_free=True)
 
 
