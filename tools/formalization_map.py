@@ -177,6 +177,8 @@ ASSUMPTION_DISPOSITIONS = {
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",
     "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth",
+    "spread feature softmax": "conditional modelling assumption — sharp logits, and a top-k of i.i.d. logits read raw "
+                              "(an order-statistic factor below any power of N), violate the 1/N weights",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
