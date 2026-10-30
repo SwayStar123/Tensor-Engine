@@ -2,7 +2,7 @@
 import pytest
 
 from tensor_engine import Assumptions, activations, primitives
-from tensor_engine.assumptions import (SIMPLE_GIA_CHECK, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
+from tensor_engine.assumptions import (EXPANDING_GRADIENT_INDEPENDENCE, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
                                        VANISHING_Z_DOT)
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
@@ -79,7 +79,7 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     stated = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",)).stated
     assert SPREAD_ATTENTION in stated and len(stated) == len(set(stated))
     linear = derive_for(M.mlp(2), ADAM).stated
-    assert {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION} <= set(linear)
+    assert {VANISHING_Z_DOT, TESTED_USE_NONCANCELLATION} <= set(linear)
     assert STATED_DESIDERATA["non_lazy"] in derive_for(M.mlp(2), ADAM).stated
     assert STATED_DESIDERATA["non_lazy"] not in derive_for(M.mlp(2), ADAM, Assumptions(desiderata=())).stated
 
@@ -100,23 +100,69 @@ def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
         g.loss(y)
         return set(derive_for(g, ADAM).stated)
 
-    assert {VANISHING_Z_DOT, SIMPLE_GIA_CHECK} <= stated("dense")
-    assert {VANISHING_Z_DOT, SIMPLE_GIA_CHECK} <= stated("conv")
-    assert VANISHING_Z_DOT not in stated("lookup") and SIMPLE_GIA_CHECK in stated("lookup")
-    assert VANISHING_Z_DOT not in stated("zero") and SIMPLE_GIA_CHECK not in stated("zero")
+    assert VANISHING_Z_DOT in stated("dense") and VANISHING_Z_DOT in stated("conv")
+    assert VANISHING_Z_DOT not in stated("lookup") and VANISHING_Z_DOT not in stated("zero")
     assert TESTED_USE_NONCANCELLATION in stated("zero")
-    assert VANISHING_Z_DOT not in stated("activation") and SIMPLE_GIA_CHECK not in stated("activation")
+    assert VANISHING_Z_DOT not in stated("activation")
+    # each layer reads a graph input: its backward reaches no trained parameter, so no gradient independence is read
+    assert all(EXPANDING_GRADIENT_INDEPENDENCE not in stated(kind) for kind in ("dense", "conv", "lookup", "zero"))
 
 
 def test_coherent_tied_linear_use_does_not_report_the_clt_forward_assumption():
     from tensor_engine import ADAM, derive_for
     g = M.deep_transformer(tied=True)
     derivation = derive_for(g, ADAM)
-    assert SIMPLE_GIA_CHECK in derivation.stated
     assert VANISHING_Z_DOT in derivation.stated       # the graph's other dense layers use CLT forward
     readout = next(op for op in g.ops if op.output.name == "unembed")
-    assert primitives.of(readout).stated(readout, derivation.assumptions) == (
-        SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION)
+    assert primitives.of(readout).stated(readout, derivation.assumptions) == (TESTED_USE_NONCANCELLATION,)
+
+
+def test_gradient_independence_is_stated_where_the_structure_does_not_give_it():
+    """The backward W0^T g of a use whose fan-out outgrows its fan-in rests on gradient independence. TP3's Simple
+    GIA Check gives it at init (`tied_roundtrip(tied=False)` passes: no matrix in both orientations, fresh readouts);
+    with W used transposed (`tied_roundtrip()`) or at the training gradient scale it is stated. A graph failing the
+    Check whose uses do not expand (the tied transformer) states nothing: the operator norm bounds them."""
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.provenance import gradient_independence_uses, simple_gia_violations
+    init, training = Assumptions(gradient_scale="init"), Assumptions()
+    tied, untied, transformer = M.tied_roundtrip(), M.tied_roundtrip(tied=False), M.deep_transformer(tied=True)
+    assert simple_gia_violations(untied) == []
+    assert simple_gia_violations(tied) == ["W is used in both orientations", "a width-growing tensor depends on readout W"]
+    assert simple_gia_violations(transformer) == ["embed is used in both orientations",
+                                                  "a width-growing tensor depends on readout embed"]
+    assert gradient_independence_uses(untied, init) == []
+    assert gradient_independence_uses(tied, init) == gradient_independence_uses(untied, training) == ["Wt"]
+    assert gradient_independence_uses(transformer, init) == gradient_independence_uses(transformer, training) == []
+    assert EXPANDING_GRADIENT_INDEPENDENCE not in derive_for(untied, ADAM, init).stated
+    assert EXPANDING_GRADIENT_INDEPENDENCE in derive_for(tied, ADAM, init).stated
+    assert EXPANDING_GRADIENT_INDEPENDENCE in derive_for(untied, ADAM, training).stated
+    assert EXPANDING_GRADIENT_INDEPENDENCE not in derive_for(transformer, ADAM).stated
+
+
+def test_simple_gia_check_fails_on_a_loss_seeded_by_the_forward_pass():
+    """TP3's counterexample (1^T x / n read by the loss) and a loss on a width-growing tensor seed the gradient with
+    the forward pass; a pretrained readout is not a fresh init."""
+    from tensor_engine import Graph
+    from tensor_engine.provenance import simple_gia_violations
+
+    def graph(readout):
+        g = Graph()
+        d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+        h = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "relu", name="h")
+        if readout == "mean":
+            g.loss(g.feature_reduce(h, n, g.dim("one", base_size=1), "pooled", "mean", (2,), True))
+        elif readout == "none":
+            g.loss(h)
+        else:
+            g.loss(g.linear(h, out, "W_out"))
+            if readout == "pretrained":
+                g.freeze("W_out", pretrained=True)
+        return g
+
+    assert simple_gia_violations(graph("fresh")) == []
+    assert simple_gia_violations(graph("mean")) == ["pooled reduces width-growing h without a readout weight"]
+    assert simple_gia_violations(graph("none")) == ["the loss reads width-growing h"]
+    assert simple_gia_violations(graph("pretrained")) == ["readout W_out is pretrained, not a fresh init"]
 
 
 def _stream_graph(normalized):

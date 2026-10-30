@@ -5,7 +5,7 @@ import math
 from dataclasses import replace
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, Stated, Structure
+from ..assumptions import TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, Stated, Structure
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
@@ -136,7 +136,7 @@ class Linear(Primitive):
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
         forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
-        return self.assumes + forward + (SIMPLE_GIA_CHECK,) + update
+        return self.assumes + forward + update
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
