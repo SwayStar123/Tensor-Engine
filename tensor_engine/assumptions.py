@@ -174,9 +174,18 @@ def declared_positions(positions: Mono) -> Stated:
     """The P_eff a sign-like update's gain reads (`rules.update_gains`), as declared rather than derived."""
     return Stated("declared P_eff",
                   f"A sign-like update reads P_eff = {positions} effective positions in its weight gradient per step, "
-                  "as declared (the graph's or the use's `positions`), not derived: it is fixed along every axis it "
-                  "does not name. Content partly independent across the positions of a growing axis "
-                  "(value_independence > 0 along seq) makes the true P_eff grow there.")
+                  "as declared or derived from the declared positions (the graph's or the use's `positions`), not "
+                  "from the data: it is fixed along every axis it does not name. Content partly independent across "
+                  "the positions of a growing axis (value_independence > 0 along seq) makes the true P_eff grow there.")
+
+
+VALUE_CHANGE_COHERENCE = Stated(
+    "value-change coherence",
+    "Without aligned activations, a change of the values an average reads (attention over keys, pooling over a "
+    "block) is read as carrying the values' common part over the positions (value_independence beta < 1) and no "
+    "more: its average shrinks by T^(-beta/2). A typical reading, not a bound: a position-shared value change (a "
+    "value bias, an input shift common to every position) averages without shrinking, so the change is "
+    "under-estimated; activation_alignment=\"aligned\" covers that case.")
 
 
 VANISHING_Z_DOT = Stated(
@@ -422,9 +431,9 @@ class Assumptions:
     value_independence: beta in [0, 1]; the values attention averages over T key positions behave like
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
-        then ~ T^(-beta/2) of the value scale. A change of the values keeps that common part (one position-shared
-        weight change acts on every position's input), so averaging it shrinks it by T^(-beta/2) at most
-        (`rules.value_change_gains`). See docs/findings.md for measured values.
+        then ~ T^(-beta/2) of the value scale. A change of the values is read as keeping that common part and no
+        more (one position-shared weight change acts on every position's input; `rules.value_change_gains`): a
+        typical reading, not a bound (`VALUE_CHANGE_COHERENCE`). See docs/findings.md for measured values.
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `USES_RANK`

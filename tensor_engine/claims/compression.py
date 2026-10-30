@@ -242,7 +242,8 @@ ATTAINS_ENTRIES = {
         "upper_only: the bias gradient is the logits' " + _SPREAD,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): 'upper_only: ' + _ALIGNED,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'):
-        'upper_only: ' + _ALIGNED + ", or the values' common part (value_independence)",
+        ('upper_only: ' + _ALIGNED + "; the convex average's upper bound is the aligned gain, the beta term "
+         "(value_independence) a typical reading, not a bound (VALUE_CHANGE_COHERENCE)"),
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+mu'): 'upper_only: ' + _ALIGNED,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'): 'upper_only: ' + _ALIGNED,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'): 'upper_only: ' + _ALIGNED,

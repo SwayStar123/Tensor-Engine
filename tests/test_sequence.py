@@ -60,9 +60,12 @@ def test_averaged_value_change_keeps_the_values_common_part():
 
 def test_attention_sequence_exponents_hold_on_the_shipped_path():
     """GraphModel + EngineOptimizer under the beta = 1/2 coefficients: W_v / W_o init and the attention output follow the
-    derived seq powers (finite-size slack 0.1), the attention average of W_v's own change falls no faster than the
-    change times seq^-beta/2 (the CLT null, keys' signs made independent, falls by about seq^-1/2), and W_v's and W_o's
-    own sign updates act as the sign law predicts at the data's measured P_eff (tested-use ratio flat in seq)."""
+    derived seq powers (finite-size slack 0.1); the attention average of W_v's own change, relative to the change, falls
+    between the aligned reading (flat) and the beta reading (seq^-1/4), apart from the CLT null (keys' signs made
+    independent); W_v's and W_o's own sign updates act as the sign law predicts at the data's measured P_eff
+    (tested-use ratio flat in seq). The one-step Delta attn / attn is not asserted: the graph declares P_eff fixed
+    along seq while the data's grows like seq^0.42, so W_v's own change falls (-0.19) where the derivation keeps it
+    flat (findings_log)."""
     from experiments.attn_seq_nonlazy import slope, stats
     seqs = [16, 256]
     previous = torch.get_default_dtype()
@@ -78,4 +81,4 @@ def test_attention_sequence_exponents_hold_on_the_shipped_path():
         assert got == pytest.approx(exponent, abs=slack), key
     kept, _ = slope(seqs, [[r["P own W_v / own"] for r in rs] for rs in runs])
     null, _ = slope(seqs, [[r["P own W_v null / own"] for r in rs] for rs in runs])
-    assert kept > -1 / 4 and kept - null > 0.1, (kept, null)
+    assert -1 / 4 - 0.05 < kept < -0.05 and kept - null > 0.1, (kept, null)

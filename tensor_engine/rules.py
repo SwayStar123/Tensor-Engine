@@ -29,7 +29,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from .assumptions import Assumptions, Choice, Coherence, GradientScale, Propagation, Structure, coherence
+from .assumptions import (VALUE_CHANGE_COHERENCE, Assumptions, Choice, Coherence, GradientScale, Propagation, Stated,
+                          Structure, coherence)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
@@ -206,8 +207,27 @@ def aligned_gain(size: Mono, how: Coherence | str) -> Mono:
 def value_change_gains(size: Mono, a: Assumptions) -> list[Mono]:
     """`sum_gains` over ``size`` averaged positions of a change of the values an average reads: as coherent as training
     aligns it (activation_alignment) or as the values themselves are (value_independence), whichever is more: one
-    position-shared weight change acting on every position's input keeps the inputs' common part, as the values do."""
+    position-shared weight change acting on every position's input keeps the inputs' common part, as the values do
+    (a typical reading, `VALUE_CHANGE_COHERENCE`)."""
     return _prune(sum_gains(size, a.activation_alignment) + sum_gains(size, a.value_independence))
+
+
+def value_change_stated(a: Assumptions) -> tuple[Stated, ...]:
+    """The condition `value_change_gains` rests on: stated where it reads the values' common part below the aligned
+    gain."""
+    reads_beta = a.activation_alignment != Coherence.ALIGNED and a.value_independence.fraction < 1
+    return (VALUE_CHANGE_COHERENCE,) if reads_beta else ()
+
+
+def averaged_product_delta(weight: Mono, dweights: list, values: Mono, dvalues: Mono | None, size: Mono,
+                           a: Assumptions) -> list:
+    """Change of a normalised average sum_k w_k v_k over ``size`` positions (claims.MUL_DELTA): each weights' change
+    (summing to zero over the positions, so it reads the values' deviation) acts on the values and on their change with
+    the alignment gain; the weights act on the values' change with `value_change_gains`."""
+    gain = aligned_gain(size, a.activation_alignment)
+    return ([t for dw in dweights for t in _product_delta(None, dw, values, None, gain)]
+            + [t for g in value_change_gains(size, a) for t in _product_delta(weight, None, values, dvalues, g)]
+            + [t for dw in dweights for t in _product_delta(None, dw, None, dvalues, gain)])
 
 
 def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE, rank: Mono | None = None) -> list[Mono]:

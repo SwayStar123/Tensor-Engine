@@ -46,3 +46,15 @@ def test_sum_gains_special_cases():
     assert sum_gains(K, "aligned") == [K]
     assert sum_gains(K, "independent") == [K / 2]
     assert sum_gains(K, "1/2") == [K * Fraction(3, 4)]          # K^beta independent: K^(1 - beta/2)
+
+
+def test_value_change_gains_take_the_more_coherent_reading():
+    from tensor_engine import Assumptions
+    from tensor_engine.rules import value_change_gains
+    K = Mono.of(seq=1)
+    gains = lambda align, beta: value_change_gains(K, Assumptions(activation_alignment=align,  # noqa: E731
+                                                                  value_independence=beta))
+    assert gains("aligned", "1/2") == gains("aligned", "1") == [K]           # aligned dominates
+    assert gains("independent", "1") == [K / 2]                              # beta = 1: the CLT gain
+    assert gains("independent", "1/2") == [K * Fraction(3, 4)]
+    assert gains("independent", "0") == [K]                                  # beta = 0: the aligned gain
