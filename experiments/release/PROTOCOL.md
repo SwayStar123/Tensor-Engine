@@ -370,7 +370,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
 
 8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 850 GPU-h; ≥ 1.1 days on 32
    GPUs: phases run in sequence, each as long as its longest run, ≈ 7 h for the targets). `advance.sh` submits one
-   phase at a time (one array per node count, together ≤ 8 nodes) and a 10-min follow-up job that submits the next.
+   phase at a time (one array per node count, together ≤ 8 nodes) and a follow-up job (≤ 30 min) that submits the
+   next; a failure in it is written to `STOPPED` too.
    A diverged run is a result (loss ∞). The ladder stops, writing the reason to `$RELEASE_ROOT/advance/STOPPED`, when
    a run crashes, a run is missing after its phase ends, or a curve has only diverged runs. After fixing the cause
    (for a failed run, one whose `final.json` is neither finished nor diverged, delete `$RELEASE_ROOT/runs/<name>`;
