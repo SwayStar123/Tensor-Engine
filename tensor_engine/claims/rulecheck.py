@@ -394,7 +394,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "Exp.le_maxList", "Exp.val_le_maxList",
     # a claim's reading, generically; the prune; optional inputs
     "termValue_val", "termProd_le", "exponent_sound", "exponent_sound_max", "upper_of_upperSum", "present_sound",
-    "present_sound_opt", "prune_dominates", "upperSum_prune", "upperSum_map_add", "upperSum_congr",
+    "present_sound_opt", "prune_dominates", "upperSum_of_dominated", "upperSum_prune", "upperSum_map_add",
+    "upperSum_congr",
     # forward, per op
     "forward_linear_init_sound", "forward_linear_coherent_sound", "forward_linear_zero_init_aligned_sound",
     "forward_bias_sound", "forward_bias_zero_sound", "forward_add_sound", "forward_offset_sound", "forward_gain_sound",
@@ -410,7 +411,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # delta, per op
     "delta_add_sound", "delta_act_sound", "delta_bias_sound", "delta_mul_sound", "delta_norm_rms_sound",
     "drop_of_absent", "scaled_of_inputs", "delta_gain_sound", "delta_lerp_sound", "productDelta_sound",
-    "delta_contract_sound", "delta_attend_sound", "delta_reshape_sound", "delta_expand_sound", "delta_rope_sound",
+    "averagedProductDelta_sound", "delta_contract_sound", "delta_attend_sound", "delta_reshape_sound",
+    "delta_expand_sound", "delta_rope_sound",
     "delta_offset_sound", "delta_stream_sound", "delta_scale_sound", "delta_linear_shared_aligned_sound",
     "sumGains_sound", "delta_residual_sound",
     # backward, per op

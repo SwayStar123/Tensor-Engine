@@ -124,6 +124,21 @@ theorem ke_concat (op : OpInfo) (parts : List (Option Exp)) : KE (concat op part
 theorem ke_productDelta (a da b db : Option Exp) (g : Exp) : KE (productDelta a da b db g) := by
   unfold productDelta; ke_tac
 
+theorem ke_valueChangeGains (size : Exp) (a : Assumptions) : KE (valueChangeGains size a) := by
+  unfold valueChangeGains
+  have := ke_sumGains size
+  ke_tac
+  all_goals exact this _ one
+
+theorem ke_averagedProductDelta (w : Exp) (dws : List (Option Exp)) (v : Exp) (dv : Option Exp) (size : Exp)
+    (a : Assumptions) : KE (averagedProductDelta w dws v dv size a) := by
+  unfold averagedProductDelta
+  have := ke_alignedGain size a.activationAlignment
+  have := ke_valueChangeGains size a
+  have := ke_productDelta
+  ke_tac
+  all_goals exact this _ _ _ _ _
+
 theorem ke_structureOf (op : OpInfo) (a : Assumptions) : KE (structureOf op a) := by unfold structureOf; ke_tac
 
 theorem ke_rankOf (op : OpInfo) (a : Assumptions) : KE (rankOf op a) := by unfold rankOf; ke_tac
@@ -170,10 +185,11 @@ theorem ke_delta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "gr
   have h11 := ke_bounded
   have h12 := ke_depthReadLogitChanges
   have h13 := ke_hyperMixed
+  have h14 := ke_averagedProductDelta
   ke_tac
   all_goals first
     | exact h1 _ _ _ | exact h2 _ _ _ | exact h3 _ _ | exact h4 _ _ | exact h5 _ _ | exact h6 _ _ _ _ _
     | exact h7 _ _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h10 _ | exact h11 _ | exact h12 _ _ _ _
-    | exact h13 _ _ _ _ _
+    | exact h13 _ _ _ _ _ | exact h14 _ _ _ _ _ _
 
 end TensorEngine.Rules

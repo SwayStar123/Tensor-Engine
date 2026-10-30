@@ -147,6 +147,20 @@ def test_pool_delta_channels():
     assert rules.delta(op, [Mono(), Mono()], [None, None], None, ctx) == []
 
 
+def test_pool_value_change_keeps_the_values_common_part():
+    """Without aligned activations the weights average the values' change like the values (beta = 1/2: r^-1/4), not
+    as a CLT sum (beta = 1: r^-1/2), and say so."""
+    g, op = _pool_graph()
+    dx = Mono.of(width=F(-1, 2))
+    clt, kept = (rules.delta(op, [Mono(), Mono()], [dx, None], None,
+                             _Ctx(Assumptions(activation_alignment="independent", value_independence=beta)))
+                 for beta in ("1", "1/2"))
+    assert clt == [dx - R / 2] and kept == [dx - R / 4]
+    assert of(op).stated(op, Assumptions(activation_alignment="independent", value_independence="1/2"))[-1].name == (
+        "value-change coherence")
+    assert of(op).stated(op, Assumptions(value_independence="1/2")) == of(op).assumes
+
+
 def test_pool_builder_checks_overlap_dims():
     g = Graph()
     d, d2, block = g.dim("d", width=1), g.dim("d2", width=1), g.dim("block")

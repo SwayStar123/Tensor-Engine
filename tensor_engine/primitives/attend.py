@@ -27,6 +27,9 @@ class Attend(Primitive):
 
     builders = ("attend",)
 
+    def stated(self, op, assumptions=None):
+        return self.assumes + (() if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions))
+
     def multiplicative_inputs(self, op):
         return ((1, 0),)
 
@@ -79,10 +82,8 @@ class Attend(Primitive):
                                                             noise=xs[1]))
 
     def delta(self, op, xs, dxs, p, ctx):
-        # Learned changes of the weights (or of the values) are aligned with what is attended to, so they add
-        # coherently over keys.
-        gain = rules.aligned_gain(op.attrs["keys"], ctx.assumptions.activation_alignment)
-        return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
+        # the probabilities' change and the weights on the values' change (`rules.averaged_product_delta`)
+        return rules.averaged_product_delta(xs[0], dxs[:1], xs[1], dxs[1], op.attrs["keys"], ctx.assumptions)
 
     def backward(self, op, xs, g, p, factor, a):
         probs, v = op.inputs
