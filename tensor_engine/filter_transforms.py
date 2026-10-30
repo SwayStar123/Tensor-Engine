@@ -121,6 +121,9 @@ class Corrected(Wrapper):
     def early_steps(self, betas):
         return None
 
+    def first_step(self, law):
+        return self.inner.first_step(law)       # c_1 = g_1: the first step is uncorrected
+
     def execute(self, g, state, t, betas, eps, *, weight=None):
         previous = state.get("previous")
         corrected = g if previous is None else (1 + self.gain) * g - self.gain * previous

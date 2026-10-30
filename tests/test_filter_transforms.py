@@ -339,3 +339,12 @@ def test_corrected_null_is_not_exact_from_the_start():
     assert Identity().null_from_start and Orthogonal().null_from_start and Elementwise().null_from_start
     assert not any(Corrected(inner).null_from_start for inner in (Identity(), Orthogonal(), Elementwise()))
 
+
+
+@pytest.mark.parametrize("chain", [MARS, MARS_LION, MARS_SHAMPOO], ids=lambda c: c.name)
+def test_corrected_first_step_is_the_inners(chain):
+    """c_1 = g_1: the first step is uncorrected, so its coefficients are the inner's."""
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
+    x = Stat(1.0)
+    law = GradientLaw(16, dense_columns(16, 8, x), 1.0, Stat(0.1), 8.0, True, x)
+    assert chain.transform.first_step(law) == chain.transform.inner.first_step(law)
