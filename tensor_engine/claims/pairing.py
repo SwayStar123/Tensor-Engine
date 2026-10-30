@@ -90,23 +90,22 @@ SGD_PAIRING = Claim(
 
 GAIN_SGD_STEP = Claim(
     name="gain_sgd_step",
-    used_by=(f"{_NOT_ROUTED}: the first SGD step of a norm gain (coefficient_certificates: _update_coefficient, "
-             "the SGD reading on a norm op)"),
-    statement=("A gain w = k g as executed (`Ops.gainMul` x_i w_i) on one sample, output gradient delta: the gain's "
-               "gradient is k `Ops.gainVjpW` delta x = k delta_i x_i, so the SGD step g -> g - eta k delta x changes "
-               "output i by exactly -eta k^2 delta_i x_i^2 (no higher order). If delta_i and x_i are independent "
-               "with x_i^2 in L^2: E[change_i^2] = eta^2 k^4 E[delta_i^2] E[x_i^4] >= eta^2 k^4 E[delta_i^2] "
-               "(E[x_i^2])^2 (Jensen on x_i^2). The certificate reads x as the normalised input x_hat and the "
-               "independence as `gradient_independence`." + _FREE),
+    used_by=f"{_NOT_ROUTED}: SGD on a norm gain (coefficient_certificates._update_coefficient)",
+    statement=("An unconstrained gain w = k g as executed (`Ops.gainMul`, gradient k `Ops.gainVjpW` delta x): an SGD "
+               "step changes output i by exactly -eta k^2 delta_i x_i^2. With delta_i independent of x_i, x_i^2 in L^2 "
+               "and lower bounds d <= E delta_i^2, 0 <= v <= E x_i^2 shared by every coordinate: sum_i E change_i^2 "
+               ">= n eta^2 k^4 d v^2 (Jensen: E x^4 >= (E x^2)^2). `gain_sgd_step_witness`: independent nonconstant "
+               "two-point delta, x with E x^4 = 8 > 4 = (E x^2)^2."),
     terms=(),
     lean_identity=PROBABILITY + """
-  (n : ℕ) (k η : ℝ) (g : Fin n → ℝ) (δ x : Fin n → Ω → ℝ),
+  (n : ℕ) (k η d v : ℝ) (g : Fin n → ℝ) (δ x : Fin n → Ω → ℝ),
   let change := fun ω i =>
     Ops.gainMul (x i ω) (k * (g i - η * (k * Ops.gainVjpW (K := 1) (fun _ j => δ j ω) (fun _ j => x j ω) i)))
       - Ops.gainMul (x i ω) (k * g i)
   (∀ ω i, change ω i = -(η * k ^ 2 * δ i ω * x i ω ^ 2)) ∧
-  ∀ i, IndepFun (δ i) (x i) → AEStronglyMeasurable (δ i) → MemLp (fun ω => x i ω ^ 2) 2 →
-    η ^ 2 * k ^ 4 * (∫ ω, (δ i ω) ^ 2) * (∫ ω, (x i ω) ^ 2) ^ 2 ≤ ∫ ω, (change ω i) ^ 2
+  ((∀ i, IndepFun (δ i) (x i)) → (∀ i, MemLp (δ i) 2) → (∀ i, MemLp (fun ω => x i ω ^ 2) 2) →
+    (∀ i, d ≤ ∫ ω, (δ i ω) ^ 2) → 0 ≤ v → (∀ i, v ≤ ∫ ω, (x i ω) ^ 2) →
+    η ^ 2 * k ^ 4 * d * v ^ 2 * n ≤ ∑ i, ∫ ω, (change ω i) ^ 2)
 """,
 )
 
@@ -438,7 +437,7 @@ CLAIMS: tuple[Claim, ...] = (
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = ("gain_sgd_step_witness",)
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

@@ -69,9 +69,8 @@ output over the visible keys, so that output reaches Theta(1) at some visible ke
 (else G has rank up to the heads):
 
 * SGD (`sgd_pairing`, `first_step_descent`): the change k dW x = -eta k^2 delta |x|^2, so C = eta^2 k^4 ms(delta)
-  (fan_in ms(x))^2 (exact). Bias: eta^2 k^4 ms(delta). Norm gain: the change -eta k^2 delta_i x_hat_i^2, delta
-  independent of x_hat (`gradient_independence`), so C >= eta^2 k^4 ms(delta) ms(x_hat)^2 (`gain_sgd_step`: Jensen on
-  x_hat^2; a lower bound).
+  (fan_in ms(x))^2 (exact). Bias: eta^2 k^4 ms(delta). Norm gain: the change -eta k^2 delta_i x_hat_i^2, so
+  C >= eta^2 k^4 ms(delta) ms(x_hat)^2 (`gain_sgd_step`: Jensen on x_hat^2, under `norm_gain_independence`).
 * Adam step 1 (`adam_first_step_pairing`, `first_step_descent` with Cauchy-Schwarz: |change| >= eta <G, U> / |delta|):
   C >= eta^2 fan_in^2 (s^2 / (s + nz eps))^2 / B_delta (`_pairing`), s = k A_delta A_x, A = mean |.|, B = mean square,
   nz >= the fraction of nonzero gradient entries (1/2 behind a relu, 1/d for a one-hot input, else 1); a lower bound,
@@ -1525,11 +1524,10 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
         exact = all(r.exact for r in readings)
         cites += ("first_step_descent", "sgd_pairing")
     elif kind == "sgd" and op.kind == "norm":
-        # change_i = -eta k^2 delta_i x_hat_i^2, delta independent of x_hat: E x_hat^4 >= (E x_hat^2)^2 (Jensen)
         coef = eta.sq() * k.sq().sq() * delta.ms * x.ms.sq()
         exact = False
         cites += ("sgd_pairing", "gain_sgd_step")
-        assumptions += ("gradient_independence",)
+        assumptions += ("norm_gain_independence",)
     elif kind == "adam":
         a_x = C(1) if x is None else x.abs
         if delta.abs is None or delta.ms_hi is None or a_x is None:
@@ -1657,6 +1655,10 @@ ASSUMPTION_TEXT = {
                              "`fresh_weight_conditioning` (W independent of the other contributions, the multiplier "
                              "and the downstream map). The backward W is the forward W, so in a real network this is "
                              "the Tensor Programs gradient-independence assumption, not exact",
+    "norm_gain_independence": "the gradient at a norm's output is independent of that norm's normalised input, "
+                              "coordinate by coordinate (a width-limit reading: at finite width it depends on x_hat "
+                              "through the later layers), and ms(delta), ms(x_hat) lower-bound every coordinate's "
+                              "second moment (exchangeable coordinates): the hypotheses of `gain_sgd_step`",
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
     "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
     "value_independence": "values at different attended keys are uncorrelated at init",

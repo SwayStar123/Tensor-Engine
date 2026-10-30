@@ -20,5 +20,6 @@ namespace TensorEngine
 #print axioms batch_gradient_iid_identity_holds
 #print axioms sphere_step_pairing_identity_holds
 #print axioms sphere_step_no_pairing_identity_holds
+#print axioms gain_sgd_step_witness
 
 end TensorEngine

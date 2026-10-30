@@ -417,16 +417,16 @@ def test_adam_targets_closed_by_the_cauchy_schwarz_pairing(name, target):
         assert {"attended_input_correlation", "attention_conditional_law"} <= set(t.assumptions)
 
 
-def test_sgd_norm_gain_reads_the_jensen_bound():
-    """SGD on a norm gain: change_i = -eta k^2 delta_i x_hat_i^2, so C >= eta^2 k^4 ms(delta) ms(x_hat)^2 (`gain_sgd_step`,
-    delta independent of x_hat), on any graph: the transformer's two gains and a gain between two linears."""
+def test_sgd_norm_gain_coefficient():
+    """SGD on a norm gain: the module docstring's norm-gain coefficient, citing `gain_sgd_step` under
+    `norm_gain_independence`, on the transformer's two gains and on a norm gain between two linears."""
     from tensor_engine import Graph, SGD, MultiplierFree, derive_for
 
     def check(d, tgts, p):
         t = next(t for t in tgts if t.target == f"mu[{p}]")
         assert t.certified and t.step == 1 and not t.exact
         assert {"sgd_pairing", "gain_sgd_step"} <= set(t.cites) and "first_step_descent" not in t.cites
-        assert "gradient_independence" in t.assumptions
+        assert "norm_gain_independence" in t.assumptions and "norm_gain_independence" in cc.ASSUMPTION_TEXT
         cfg = cc.Config(d.graph, d, parameterize(d, SGD, MultiplierFree()))
         fwd = cc.forward_readings(cfg)
         bwd = cc.backward_readings(cfg, fwd)
