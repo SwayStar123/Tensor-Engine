@@ -9,7 +9,6 @@ import TensorEngine.Proofs.Programs.General.X.MStein
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
-set_option linter.unusedSectionVars false
 
 open MeasureTheory ProbabilityTheory Finset
 

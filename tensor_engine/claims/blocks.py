@@ -1416,8 +1416,16 @@ BLOCK_MOE_TRAIN_GRAD = Claim(
 
 BLOCK_RECT_ZDOT = Claim(
     name="block_rect_zdot",
-    used_by=("`propagation_zdot` (its coherent gain is bounded through these coefficients); the exact class-level Ż of a rectangular use, replacing the square-class and expansion-family statements (`block_class_zdot`, `block_class_zdot_expansion`)"),
-    statement=("The class-level Ż of a rectangular use of ANY block program (`Blocks.Spec`, any dimension classes dO, dI of any ratio; BlockPL, injective labels). A use k of the dense matrix w ((m dO) x (m dI), factor 1/√(m dI)) and the earlier uses t of w in the other orientation. In the embedded limit the Ż term of output channel a is Σ_t c_t(a) D_t(a), the sum over those uses (no nondegeneracy), and c_t(a) is the class-filtered Gaussian projection coefficient Σ_b E[ξ_(t; b, a) res_k(b)] / √(dI w) of the input's Gram-Schmidt residual res_k(b) on the opposite class's Gaussians (`rect_zdot_coef`; `rect_res_channel`: the embedded residual of the pair (k; a, b) is res_k(b) / √(dI w) for every a). The class-normalised recursion (`rect_zdot_class`, `rect_class_gs`) writes the same Ż term with one coefficient set for all outD output channels, class directions orthonormal for (1/outD) Σ_a E and class Gaussians standard and uncorrelated at every input channel, when the earlier class pivots are nonzero."),
+    used_by=("`propagation_zdot` (its coherent gain is bounded through these coefficients); the class-level Ż of a rectangular use, generalising `block_class_zdot` and `block_class_zdot_expansion`"),
+    statement=("Class-level Ż of a rectangular use k of ANY block program (`Blocks.Spec`, dimension classes dO, dI of any "
+               "ratio; BlockPL, injective labels): w is (m dO) x (m dI) with factor 1/√(m dI), and t ranges over the earlier "
+               "uses of w in the other orientation. The Ż term of output channel a is Σ_t c_t(a) D_t(a) over those uses (no "
+               "nondegeneracy), c_t(a) the class-filtered Gaussian projection coefficient Σ_b E[ξ_(t; b, a) res_k(b)] / "
+               "√(dI w) of the input's Gram-Schmidt residual on the opposite class's Gaussians (`rect_zdot_coef`; "
+               "`rect_res_channel`: the embedded residual of (k; a, b) is res_k(b) / √(dI w) for every a). The "
+               "class-normalised recursion (`rect_zdot_class`, `rect_class_gs`) writes the same term with one coefficient "
+               "set for all outD channels (class directions orthonormal for (1/outD) Σ_a E, class Gaussians standard and "
+               "uncorrelated) when the earlier class pivots are nonzero."),
     terms=(),
     lean_identity="""
 (∀ {D : ℕ} (S : Blocks.Spec D) (hPL : Blocks.BlockPL S) (hlab : Blocks.LabInj S) {K k : ℕ} (hk : k < K) (a : Fin (S.outD k)) (b : Fin (S.inD k)) (ξ : Fin (K * (D * D)) → ℝ),
@@ -1449,7 +1457,14 @@ BLOCK_RECT_ZDOT = Claim(
 BLOCK_RECT_ZDOT_WITNESS = Claim(
     name="block_rect_zdot_witness",
     used_by=("validation that `block_rect_zdot` and `propagation_zdot`'s gain constant are attained and ratio-dependent, not vacuous"),
-    statement=("Three explicit block programs satisfying every hypothesis of `block_rect_zdot` and the Bessel / gain bounds of `propagation_zdot`. `rzSpec dO dI`: W used transposed on the constant 1, then forward on its output, any dO, dI >= 1 (dO ≠ dI allowed): the class coefficient is 1, the Ż term of every output channel is the transposed input 1, the residual is wholly built so the gain bound holds with equality, and the limit of the forward output summed over its dO channels is dO (gradient independence predicts 0). `prSpec` (dO = 2, channel profile (1, 2)): per-channel pivots differ (1 and 2), the class-normalised pivot is √(5/2), and the Ż term of channel a is the profile c_a. `pr2Spec`: two correlated opposite uses, class Gram [[5/2, 5/2], [5/2, 7/2]], Cholesky coefficients (√10, 1), Ż term 2 c_a + g_a, limit 2 c_a."),
+    statement=("Three block programs satisfying every hypothesis of `block_rect_zdot` and the bounds of `propagation_zdot`. "
+               "`rzSpec dO dI` (any dO, dI >= 1, dO ≠ dI allowed): W transposed on the constant 1, then forward on its output; the class "
+               "coefficient is 1, the Ż term of every output channel is 1, the residual is wholly built so the gain bound "
+               "holds with equality, and the limit of the forward output summed over its dO channels is dO (gradient "
+               "independence predicts 0). `prSpec` (dO = 2, profile (1, 2)): channel pivots 1 and 2, class pivot √(5/2), Ż "
+               "term of channel a the profile c_a. `pr2Spec`: two correlated opposite uses, class Gram [[5/2, 5/2], "
+               "[5/2, 7/2]], Cholesky entries √(5/2), √(5/2), 1, Ż coefficients (cZdotC) √10 and 1, Ż term 2 c_a + g_a, "
+               "limit 2 c_a."),
     terms=(),
     lean_identity="""
 (∀ (dO dI : ℕ) (hO : 0 < dO) (hI : 0 < dI),
@@ -1492,7 +1507,7 @@ BLOCK_RECT_ZDOT_WITNESS = Claim(
 
 BLOCK_RAY_WITNESS = Claim(
     name="block_ray_witness",
-    used_by=("validation that the class-level Ż coefficient does not need exact block ratios: it holds on any sizes n_O(n) / n_I(n) -> rho, irrational and inexact ratios included"),
+    used_by=("validation, on two witness programs, that the class-level coefficient is also the limit at inexact and irrational size ratios (not a general transfer: `block_ray_transfer`)"),
     statement=("Two witnesses on arbitrary positive size sequences, with no block structure assumed. (1) `rect_ray_witness`: U an n_O x n_I matrix of iid N(0, 1), used forward on 1 and transposed on act(U 1/√n_I) (act Lipschitz), both with factor 1/√n_I. Exactly, the mean of the transposed output over its n_I coordinates is (n_O / n_I) times the mean of act(g1) g1 over g1's n_O coordinates; for any sizes with n_I -> ∞ and n_O / n_I -> ρ > 0 it converges in probability to ρ E[ξ act(ξ)]. (2) `class_ray_witness` (`rayP`: W, n_0 x n_1, forward on 1 then transposed on its output): exactly, the class-1 mean of vector 1 is (n_0 / n_1) times the class-0 mean square of vector 0, and for any sizes with n_c(N) / N -> ρ_c > 0 it converges in probability to ρ_0 / ρ_1, nonzero and ratio-dependent; `class_ray_witness_block`: the block program of `rayP` at exact sizes d has the class-1 limit d_0 / d_1."),
     terms=(),
     lean_identity="""
@@ -1520,7 +1535,7 @@ BLOCK_RAY_WITNESS = Claim(
 
 BLOCK_RAY_TRANSFER = Claim(
     name="block_ray_transfer",
-    used_by=("validation that the block limits describe programs at inexact class sizes: the transfer from `block_rect_zdot`'s exact block ratios to growing sizes"),
+    used_by=("the block limits describe class-size programs: (1) rational limit ratios with inexact sizes, (2) real ratios for bounded Lipschitz nonlinearities and test functions"),
     statement=("Transfer of the block limit to dimension-class programs (`Blocks.CSpec`: classes of sizes n_c, matrices dense n_(rowC) x n_(colC) iid N(0, 1)). (1) `class_ray_transfer`: with Lipschitz nonlinearities and class sizes n_c(N) = d_c m(N) + o(m(N)), m(N) -> ∞, the class-c average of any pseudo-Lipschitz (degree 1) test function converges in probability to the limit of the block program of exact sizes d_c m (`toBlock`). (2) `class_ray_transfer_real`: for bounded Lipschitz nonlinearities and test functions and any real ratios n_c(N) / N -> ρ_c > 0 the class average converges in probability to a deterministic L, and L is the limit of the block limits of every rational approximation d_c(j) / q(j) -> ρ_c. Programs with an unbounded nonlinearity are covered by (1) at rational ratios only."),
     terms=(),
     lean_identity="""

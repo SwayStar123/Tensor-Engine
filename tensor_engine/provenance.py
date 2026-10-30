@@ -29,7 +29,7 @@ From that the module derives what the engine otherwise configures:
   parameter updates (e.g. a zero-init readout leaves the hidden layers' first update exactly zero).
 * `built_parts` / `derive_propagation`: for every contraction (a linear use with fan_in > fan_out), the SIZE of the part
   of its input's change that was built through its own weight's transpose (the Z-dot term of a product W x), which
-  gets the coherent gain while the rest gets the CLT gain (`rules.propagation_gain`, claims.PROPAGATION_ZDOT). It
+  gets the coherent gain while the rest gets the CLT gain (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). It
   replaces the `delta_propagation` choice.
 
 The numerical limit (`tensor_engine.tp`) uses the same parity algebra and checks these predictions.

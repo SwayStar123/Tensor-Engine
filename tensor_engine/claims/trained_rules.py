@@ -126,20 +126,18 @@ _RECT_HEAD = "∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.Lab
 PROPAGATION_ZDOT = Claim(
     name="propagation_zdot",
     used_by=("`rules.propagation_gain` (the coherent term: the gain of W on the part of its input built through W^T at "
-             "every fixed aspect ratio); `provenance.built_parts` (the built part is the class-filtered projection of the "
-             "input's residual, at most the residual, zero for one independent of the opposite uses' Gaussians)"),
-    statement=("Class-level Ż of a rectangular use, for any block program (`Blocks.Spec`, any dimension classes): a use k "
-               "of the dense matrix w ((m dO) x (m dI), factor κ = 1/√(m dI)) and the earlier uses t of w in the other "
-               "orientation. The built part of k's input is the class-filtered projection of its Gram-Schmidt residual on "
-               "the opposite uses' Gaussians (`rect_zdot_coef`), never larger than the residual (Bessel). The Ż term's "
-               "mean square over the outD output channels is at most κ² n_in (n_in / n_out) times the built part's, "
-               "n_in = m inD and n_out = m outD the op's fans: the constant is exact at every fixed ratio "
-               "(`rect_zdot_gain`; equality for a fully built input, `rect_zdot_witness`); zero for a residual independent of the opposite "
-               "uses' Gaussians (GIA). The last two conjuncts translate that constant into the op's factor and fans. This "
-               "fixes the coherent gain's form at every fixed aspect ratio with the ratio dependence explicit; for fans "
-               "growing at different rates the exponent reading rests on `propagation_split` (operator norm, finite "
-               "width). The size of the built part of a TRAINED network's change is not computed here (the engine "
-               "derives it, `provenance.built_parts`)."),
+             "every fixed aspect ratio); `provenance.built_parts` (the structure it assumes: built part = projection; "
+             "size <= the input's; zero when independent)"),
+    statement=("Class-level Ż of a rectangular use k of the dense matrix w ((m dO) x (m dI), factor κ = 1/√(m dI)) in any "
+               "block program (`Blocks.Spec`), with the earlier uses t of w in the other orientation. The built part of "
+               "k's input is the class-filtered projection of its Gram-Schmidt residual on the opposite uses' Gaussians "
+               "(`rect_zdot_coef`), at most the residual (Bessel). The Ż term's mean square over the outD output channels "
+               "is at most (inD / dI)(inD / outD) times the built part's mean, tight at every fixed ratio (equality for a "
+               "fully built input, `rect_zdot_witness`), and the Ż coefficient is zero for a residual independent of the "
+               "opposite uses' Gaussians (GIA). The last conjunct is pure algebra: the constant is κ² n_in (n_in / n_out) "
+               "with the op's fans n_in = m inD, n_out = m outD. For fans growing at different rates the exponent reading "
+               "rests on `propagation_split` (operator norm, finite width). The size of the built part of a TRAINED "
+               "network's change is not computed here (`provenance.built_parts`)."),
     terms=((("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 2)), ("dx", F(1)), ("factor", F(1)),
             ("share", F(1))),),
     lean_identity=_RECT_HEAD + """

@@ -20,6 +20,7 @@ scan); this file validates what they say against executed torch programs, the TP
     and for the identity it is the engine's coherent term k² fan_in s² = d;
   * `test_rect_witness_attains_the_coherent_gain` (`block_rect_zdot_witness`, `propagation_zdot`): W used transposed on 1
     then forward, any dO / dI: the executed Ż term is 1 = kappa^2 n_in (n_in / n_out) ms(built part), the gain bound's constant;
+    `test_rect_mixed_input_stays_under_the_coherent_gain`: a built part plus independent noise, Ż term under the bound;
     `test_rect_ray_witness_on_inexact_sizes` (`block_ray_witness`): irrational n_O / n_I, exact identity and limit rho E[xi act(xi)];
   * `test_mqa_key_groups_random_limit`: multi-query attention with G key heads (`block_mqa_key_groups`): the executed head
     average equals the AVERAGE over the G key groups of the conditional limits at their own keys, and its spread across key
@@ -269,6 +270,32 @@ def test_rect_witness_attains_the_coherent_gain(d_out, d_in):
     assert np.mean(built) == pytest.approx(d_out / d_in, rel=0.05)            # ms of the transposed input
     assert gain == pytest.approx(1.0, rel=0.05)                               # the bound's constant, exact
     assert np.mean(means) == pytest.approx(1.0, rel=0.05)                     # the executed Ż term is 1 (independence: 0)
+
+
+@pytest.mark.parametrize("d_out, d_in", [(3, 2), (1, 4), (5, 5)])
+def test_rect_mixed_input_stays_under_the_coherent_gain(d_out, d_in):
+    """`propagation_zdot`'s inequality side: the input is a built part kappa W^T v (v = 1 on the first half of the output
+    coordinates, 0 on the rest) plus independent noise; the Ż term (the coordinate means of kappa W x over the two halves,
+    the noise contributing none) has mean square at most kappa^2 n_in (n_in / n_out) ms(built part), here with equality."""
+    m, trials = 150, 40
+    g = gen(17 * d_out + d_in)
+    n_in, n_out = m * d_in, m * d_out
+    kappa = 1 / math.sqrt(n_in)
+    half = n_out // 2
+    v = torch.zeros(n_out, dtype=D)
+    v[:half] = 1
+    zdot, built = [], []
+    for _ in range(trials):
+        w = torch.randn(n_out, n_in, generator=g, dtype=D)
+        y = kappa * (w.T @ v)
+        x = y + torch.randn(n_in, generator=g, dtype=D)              # independent noise of mean square 1
+        z = kappa * (w @ x)
+        zdot.append((z[:half].mean().item() ** 2 + z[half:].mean().item() ** 2) / 2)
+        built.append((y ** 2).mean().item())
+    bound = kappa ** 2 * n_in * (n_in / n_out) * np.mean(built)
+    assert bound == pytest.approx(half / n_out, rel=0.1)           # ms(v) of the built direction
+    assert np.mean(zdot) <= 1.05 * bound
+    assert np.mean(zdot) == pytest.approx(bound, rel=0.1)
 
 
 @pytest.mark.parametrize("ratio", [math.sqrt(2), 1 / math.pi])

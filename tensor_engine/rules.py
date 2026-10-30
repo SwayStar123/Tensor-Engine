@@ -34,7 +34,7 @@ from .assumptions import (USES_RANK, Assumptions, Choice, Coherence, GradientSca
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
-                     PROPAGATION_ZDOT)
+                     PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max
 from .errors import DerivationError
 from .graph import Op
@@ -248,15 +248,14 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
     W W^T dy is a coherent sum over fan_in). The built part has the relative size ``share`` (<= 0; 0: the whole change
     is built, the operator-norm bound, ||W||_op ~ sqrt(fi) + sqrt(fo), RMS gain ||W||_op sqrt(fi / fo); None: nothing is
     built). The gain exponent is the max of the two terms, so exponent(W dx) = max(CLT gain + |dx|, coherent gain +
-    |built part|) (coherent term claims.PROPAGATION_ZDOT, CLT term claims.LINEAR_INIT_FORWARD; claims.PROPAGATION_SPLIT
-    proves the max sound for any dependence of the built part on W, by the operator norm, and independence of the rest)."""
-    # claims.PROPAGATION_ZDOT: the built part (attained by dx = W^T dy, claims.TRANSPOSE_REUSE_ACTION; for any other built
-    # part an operator-norm upper bound); claims.LINEAR_INIT_FORWARD: the CLT term of the rest
-    (clt,) = LINEAR_INIT_FORWARD.exponent(sigma=ONE, fan_in=fi, x=ONE, factor=ONE)   # input independent of W
+    |built part|) (claims.PROPAGATION_SPLIT, whose finite-width operator-norm bound covers fans growing at different
+    rates and any dependence of the built part on W, with independence of the rest)."""
+    # claims.PROPAGATION_SPLIT: term 0 for the built part (claims.PROPAGATION_ZDOT's coherent term, the rectangular Z-dot
+    # theorem: tight at every fixed fan ratio; attained by dx = W^T dy, claims.TRANSPOSE_REUSE_ACTION), term 1 the
+    # CLT term of the rest
     if share is None:
-        return clt
-    (coherent,) = PROPAGATION_ZDOT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
-    return mono_max([coherent, clt])
+        return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")             # claims.LINEAR_INIT_FORWARD (input independent of W)
+    return mono_max(PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share))
 
 
 def param_structure(op: Op, a: Assumptions) -> Structure | str:
@@ -471,7 +470,7 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
 
 # The claims the shared helpers above read (imported above); each primitive declares its own (`Primitive.claims`).
 HELPER_CLAIMS = ("SUM_OF_MEAN_PLUS_NOISE", "EQUICORRELATED_SUM", "FLAT_UPDATE_ACTION", "ALIGNED_UPDATE_ACTION",
-                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "PROPAGATION_ZDOT",
+                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "PROPAGATION_SPLIT",
                  "MUL_DELTA")
 
 
