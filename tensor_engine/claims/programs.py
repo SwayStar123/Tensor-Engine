@@ -591,8 +591,8 @@ NETSOR_MOMENT_MASTER_STABLE = Claim(
              "programs (`netsor_mlp_sgd_step_limit_free`, `netsor_mlp_t_steps_free`), including the degenerate uses "
              "that read a moment, which `netsor_moment_master_theorem` needs rank stability for"),
     statement=("Master theorem for NETSOR⊤+ with mean-square stable nonlinearities, in probability, with NO rank or "
-               "nondegeneracy hypothesis. " + _PROGRAM_M + " Hypotheses: ψ jointly pseudo-Lipschitz "
-               "(`Programs.GenX.JointPL`); every input nonlinearity φ_k (k < K) is mean-square stable at the limit "
+               "nondegeneracy hypothesis. " + _PROGRAM_M + " Hypotheses (none on the joint regularity of ψ in "
+               "the moments): every input nonlinearity φ_k (k < K) is mean-square stable at the limit "
                "moments m* (`Programs.GenX.MsStab`, m*_b = `Programs.GenX.momStar … K b` = E ψ_b(m*_(<b); Z^(b))): "
                "φ_k(m*; ·) is pseudo-Lipschitz and, for every width-indexed array G obeying the master theorem with "
                "a pseudo-Lipschitz limit row map (`Programs.GenX.Good`), every array G' whose columns are close to "
@@ -614,7 +614,9 @@ NETSOR_MOMENT_MASTER_STABLE = Claim(
                "comparison below controls G-var differences in mean square only). Proof: the FROZEN program (every "
                "moment in the inputs replaced by its limit value, `Programs.GenX.phiFrozen`) is moment-free, hence "
                "rank stable (`netsor_rank_stability`), so its master theorem holds at every stage "
-               "(`Programs.GenX.good_frozen`), and it has the same limit parameters (`Programs.GenX.thetaStar_frozen`: "
+               "(`Programs.GenX.good_frozen`; its G-vars read ψ only through inputs that ignore it, so it is also the "
+               "frozen program of ψ frozen at m*, `Programs.GenX.psiFrozen`, jointly pseudo-Lipschitz as each "
+               "ψ_b(m*; ·) is), and it has the same limit parameters (`Programs.GenX.thetaStar_frozen`: "
                "the original limit row map reads the moments from the limit parameters, which are m*). On the same "
                "matrices the original program's G-vars stay within o(1) of the frozen program's in mean square in "
                "probability (`Programs.Stab.gvars_msClose'`, the operator-norm bound discharged), by induction over "
@@ -623,8 +625,8 @@ NETSOR_MOMENT_MASTER_STABLE = Claim(
                "(`Programs.Stab.avg_limit_transfer`). Gaussian weights, square n x n matrices; no rate."),
     terms=(),
     lean_identity="""
-∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
-  Programs.GenX.JointPL ψ → ∀ (K : ℕ),
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
+  (K : ℕ),
   (∀ k < K, Programs.GenX.MsStab (φ k) (fun c : Fin k => Programs.GenX.momStar mat tr σ φ ψ K c)) →
   (∀ b ≤ K, Programs.GenX.AvgStab (ψ b) (fun c : Fin b => Programs.GenX.momStar mat tr σ φ ψ K c)) →
   (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →

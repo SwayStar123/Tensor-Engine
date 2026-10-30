@@ -142,6 +142,10 @@ lemma pl_sum (n : ℕ) : PseudoLipschitz (fun v : Fin n → ℝ => ∑ i, v i) n
         Finset.sum_le_sum fun i _ => by simpa [Real.norm_eq_abs] using norm_le_pi_norm (u - u') i
     _ = n * ‖u - u'‖ := by simp
 
+lemma lip_relu : Lip Ops.relu :=
+  ⟨1, zero_le_one, fun x y => by
+    simpa [Ops.relu_real] using abs_max_sub_max_le_abs x y 0⟩
+
 lemma pl_fn {g : ℝ → ℝ} (hg : Lip g) : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun v : Fin 1 → ℝ => g (v 0)) L p := by
   obtain ⟨L, hL, h⟩ := hg
   refine ⟨L, 0, fun u u' => ?_⟩

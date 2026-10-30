@@ -6,7 +6,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.GqaWit
-import TensorEngine.Proofs.Blocks.TrainWit
+import TensorEngine.Proofs.Blocks.Train
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

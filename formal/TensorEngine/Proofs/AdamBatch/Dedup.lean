@@ -1,9 +1,10 @@
-/- Repeated inputs: a batch in which several samples share an input trains EXACTLY like the batch of its distinct inputs
-   with the loss derivatives of each class aggregated. The batch-mean gradient is a sum over samples of terms that
-   depend on the sample only through its input and its loss derivative, and linearly in the latter (δh2 = ℓ'(f) v act'(h2)),
-   so the samples of a class add up to one sample of the aggregated loss derivative: for classes σ : sample ↦ distinct
-   input, ℓ̃'_u = (B'/B) Σ_(b ∈ class u) ℓ'_b. The Adam run (a function of the gradients) is therefore the same at every
-   width, and every statement about the executed network of the distinct batch is one about the repeated batch. -/
+/- Expanded batches: a batch whose inputs are signed copies s_b x'_(σ b) of the inputs of a batch of distinct inputs
+   (s_b = 1: a repeated input; −1: an antipodal one, act odd and act' even; 0: a zero input, act(0) = 0) trains EXACTLY
+   like the distinct batch with the loss derivatives of each class aggregated, ℓ̃'_u(f) = (B'/B) Σ_(σ b = u) s_b ℓ'_b(s_b f)
+   (`Programs.Agg`): each per-sample gradient is s_b ℓ'_b(s_b f) times the class's gradient for the loss derivative 1
+   (`BatchLimit.netGrad*_smul`), so the batch-mean gradients agree (`BatchLimit.meanGrad*_agg`). The Adam run (a function
+   of the gradients) is therefore the same at every width; the output on sample b is s_b times its class's, and every
+   statement about the executed network of the distinct batch is one about the expanded batch. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.Limit
 import TensorEngine.Proofs.Programs.Restrict
@@ -19,124 +20,104 @@ namespace TensorEngine.Programs.AdamBatch
 
 variable {d : ℕ}
 
-/-- `c'` is the deduplication of `c` along `σ`: same activation, learning rate and Adam constants; the samples b < B of c
-    are inputs x'_(σ b) of c' (so c' has at most as many samples); the loss derivative of a class of c' is
-    (B'/B) times the sum over its samples. -/
-structure Dedup (c c' : Cfg d) (σ : ℕ → ℕ) : Prop where
+/-- `c'` is the deduplication of `c` along σ with signs s: same activation, learning rate and Adam constants; sample b
+    of c has the input s_b x'_(σ b); act(s_b z) = s_b act(z) and, if s_b ≠ 0, act'(s_b z) = act'(z); the loss derivatives
+    aggregate (`Programs.Agg`). -/
+structure Dedup (c c' : Cfg d) (σ : ℕ → ℕ) (s : ℕ → ℝ) : Prop where
   act : c'.act = c.act
   dact : c'.dact = c.dact
   η : c'.η = c.η
   β₁ : c'.β₁ = c.β₁
   β₂ : c'.β₂ = c.β₂
   ε : c'.ε = c.ε
-  maps : ∀ b < c.B, σ b < c'.B
-  xs : ∀ b < c.B, c.xs b = c'.xs (σ b)
-  dl : ∀ u < c'.B, ∀ f, c'.dl u f = (c'.B : ℝ) / c.B * ∑ b ∈ (range c.B).filter (fun b => σ b = u), c.dl b f
+  agg : Agg c'.B c.B σ s c.dl c'.dl
+  act_s : ∀ b < c.B, ∀ z, c.act (s b * z) = s b * c.act z
+  dact_s : ∀ b < c.B, s b ≠ 0 → ∀ z, c.dact (s b * z) = c.dact z
+  xs : ∀ b < c.B, c.xs b = fun j => s b * c'.xs (σ b) j
 
-variable {c c' : Cfg d} {σ : ℕ → ℕ}
-
-/-- The batch-mean of terms dl_b(θ(σ b)) ψ(σ b): grouping by classes. -/
-lemma Dedup.mean_eq (h : Dedup c c' σ) (θ ψ : ℕ → ℝ) :
-    (∑ b ∈ range c.B, c.dl b (θ (σ b)) * ψ (σ b)) / c.B = (∑ u ∈ range c'.B, c'.dl u (θ u) * ψ u) / c'.B := by
-  have hB : (0 : ℝ) < c.B := by exact_mod_cast c.Bpos
-  have hB' : (0 : ℝ) < c'.B := by exact_mod_cast c'.Bpos
-  rw [← Finset.sum_fiberwise_of_maps_to (g := σ) (t := range c'.B) (fun b hb => mem_range.2 (h.maps b (mem_range.1 hb)))]
-  have : ∀ u ∈ range c'.B, ∑ b ∈ (range c.B).filter (fun b => σ b = u), c.dl b (θ (σ b)) * ψ (σ b)
-      = (c.B : ℝ) / c'.B * (c'.dl u (θ u) * ψ u) := by
-    intro u hu
-    rw [h.dl u (mem_range.1 hu) (θ u)]
-    rw [Finset.sum_congr rfl (fun b hb => by rw [(Finset.mem_filter.1 hb).2])]
-    rw [← Finset.sum_mul]
-    field_simp
-  rw [Finset.sum_congr rfl this, ← Finset.mul_sum]
-  field_simp
-
-
-section Linear
-
-variable {n : ℕ}
-
-lemma bDelta2_apply (act dact dlb : ℝ → ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
-    (x : Fin d → ℝ) (i : Fin n) :
-    bDelta2 act dact dlb W U v x i = dlb (bOut act W U v x) * (v i * dact (bH2 act W U x i)) := by
-  simp only [bDelta2]; ring
-
-/-- δx1 is linear in the loss derivative at the output. -/
-lemma bDx1_eq (act dact dlb : ℝ → ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
-    (x : Fin d → ℝ) (i : Fin n) :
-    bDx1 act dact dlb W U v x i = dlb (bOut act W U v x)
-      * ((∑ l, v l * dact (bH2 act W U x l) * W l i) * (1 / Real.sqrt n)) := by
-  rw [bDx1_apply]
-  simp only [bDelta2_apply]
-  rw [← mul_assoc, Finset.mul_sum]
-  congr 1
-  exact Finset.sum_congr rfl fun l _ => by ring
-
-end Linear
+variable {c c' : Cfg d} {σ : ℕ → ℕ} {s : ℕ → ℝ}
 
 section Gradients
 
-variable {n : ℕ} (h : Dedup c c' σ)
+variable {n : ℕ}
+
+lemma gradV_mean (act : ℝ → ℝ) (B : ℕ) (xs : ℕ → Fin d → ℝ) (dl : ℕ → ℝ → ℝ) (W : Fin n → Fin n → ℝ)
+    (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (i : Fin n) :
+    gradV act B xs dl W U v i = 1 / (B : ℝ) * ∑ b : Fin B, BatchLimit.netGradV act (dl b) W U v (xs b) i := by
+  unfold gradV
+  rw [Fin.sum_univ_eq_sum_range (fun b => BatchLimit.netGradV act (dl b) W U v (xs b) i) B]
+  ring
+
+lemma gradW_mean (act dact : ℝ → ℝ) (B : ℕ) (xs : ℕ → Fin d → ℝ) (dl : ℕ → ℝ → ℝ) (W : Fin n → Fin n → ℝ)
+    (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (i j : Fin n) :
+    gradW act dact B xs dl W U v i j
+      = 1 / (B : ℝ) * ∑ b : Fin B, BatchLimit.netGradW act dact (dl b) W U v (xs b) i j := by
+  unfold gradW
+  rw [Fin.sum_univ_eq_sum_range (fun b => BatchLimit.netGradW act dact (dl b) W U v (xs b) i j) B]
+  ring
+
+lemma gradU_mean (act dact : ℝ → ℝ) (B : ℕ) (xs : ℕ → Fin d → ℝ) (dl : ℕ → ℝ → ℝ) (W : Fin n → Fin n → ℝ)
+    (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (i : Fin n) (j : Fin d) :
+    gradU act dact B xs dl W U v i j
+      = 1 / (B : ℝ) * ∑ b : Fin B, BatchLimit.netGradU act dact (dl b) W U v (xs b) i j := by
+  unfold gradU
+  rw [Fin.sum_univ_eq_sum_range (fun b => BatchLimit.netGradU act dact (dl b) W U v (xs b) i j) B]
+  ring
+
+variable (h : Dedup c c' σ s)
 include h
+
+/-- The expanded batch's inputs, as the signed copies of the classes' (inside the sums over Fin c.B). -/
+lemma Dedup.xs_fin (b : Fin c.B) : c.xs b = fun j => s b * c'.xs (σ b) j := h.xs b b.2
 
 lemma Dedup.gradV_eq (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) :
     gradV c'.act c'.B c'.xs c'.dl W U v = gradV c.act c.B c.xs c.dl W U v := by
   funext i
-  unfold gradV
-  rw [h.act]
-  have e : ∀ b ∈ range c.B, c.dl b (bOut c.act W U v (c.xs b)) * (1 / (n : ℝ)) * c.act (bH2 c.act W U (c.xs b) i)
-      = c.dl b (bOut c.act W U v (c'.xs (σ b))) * ((1 / (n : ℝ)) * c.act (bH2 c.act W U (c'.xs (σ b)) i)) := by
-    intro b hb
-    rw [h.xs b (mem_range.1 hb)]; ring
-  rw [Finset.sum_congr rfl e,
-    h.mean_eq (fun u => bOut c.act W U v (c'.xs u)) (fun u => (1 / (n : ℝ)) * c.act (bH2 c.act W U (c'.xs u) i))]
-  congr 1
-  exact Finset.sum_congr rfl fun u _ => by ring
+  have e : ∑ b : Fin c.B, BatchLimit.netGradV c.act (c.dl b) W U v (c.xs b) i
+      = ∑ b : Fin c.B, BatchLimit.netGradV c.act (c.dl b) W U v (fun k => s b * c'.xs (σ b) k) i :=
+    Finset.sum_congr rfl fun b _ => by rw [h.xs_fin b]
+  rw [gradV_mean, gradV_mean, h.act, e]
+  exact (BatchLimit.meanGradV_agg c.act c'.Bpos c.Bpos h.agg h.act_s c'.xs W U v i).symm
 
 lemma Dedup.gradW_eq (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) :
     gradW c'.act c'.dact c'.B c'.xs c'.dl W U v = gradW c.act c.dact c.B c.xs c.dl W U v := by
   funext i j
-  unfold gradW
-  rw [h.act, h.dact]
-  have e : ∀ b ∈ range c.B, 1 / (n : ℝ) * bDelta2 c.act c.dact (c.dl b) W U v (c.xs b) i * c.act (bH1 U (c.xs b) j)
-        * (1 / Real.sqrt n)
-      = c.dl b (bOut c.act W U v (c'.xs (σ b))) * (1 / (n : ℝ) * (v i * c.dact (bH2 c.act W U (c'.xs (σ b)) i))
-          * c.act (bH1 U (c'.xs (σ b)) j) * (1 / Real.sqrt n)) := by
-    intro b hb
-    rw [h.xs b (mem_range.1 hb), bDelta2_apply]; ring
-  rw [Finset.sum_congr rfl e,
-    h.mean_eq (fun u => bOut c.act W U v (c'.xs u))
-      (fun u => 1 / (n : ℝ) * (v i * c.dact (bH2 c.act W U (c'.xs u) i)) * c.act (bH1 U (c'.xs u) j) * (1 / Real.sqrt n))]
-  congr 1
-  exact Finset.sum_congr rfl fun u _ => by rw [bDelta2_apply]; ring
+  have e : ∑ b : Fin c.B, BatchLimit.netGradW c.act c.dact (c.dl b) W U v (c.xs b) i j
+      = ∑ b : Fin c.B, BatchLimit.netGradW c.act c.dact (c.dl b) W U v (fun k => s b * c'.xs (σ b) k) i j :=
+    Finset.sum_congr rfl fun b _ => by rw [h.xs_fin b]
+  rw [gradW_mean, gradW_mean, h.act, h.dact, e]
+  exact (BatchLimit.meanGradW_agg c.act c.dact c'.Bpos c.Bpos h.agg h.act_s h.dact_s c'.xs W U v i j).symm
 
 lemma Dedup.gradU_eq (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) :
     gradU c'.act c'.dact c'.B c'.xs c'.dl W U v = gradU c.act c.dact c.B c.xs c.dl W U v := by
   funext i j
-  unfold gradU
-  rw [h.act, h.dact]
-  have e : ∀ b ∈ range c.B, 1 / (n : ℝ) * bDx1 c.act c.dact (c.dl b) W U v (c.xs b) i * c.dact (bH1 U (c.xs b) i)
-        * c.xs b j
-      = c.dl b (bOut c.act W U v (c'.xs (σ b))) * (1 / (n : ℝ)
-          * ((∑ l, v l * c.dact (bH2 c.act W U (c'.xs (σ b)) l) * W l i) * (1 / Real.sqrt n))
-          * c.dact (bH1 U (c'.xs (σ b)) i) * c'.xs (σ b) j) := by
-    intro b hb
-    rw [h.xs b (mem_range.1 hb), bDx1_eq]; ring
-  rw [Finset.sum_congr rfl e,
-    h.mean_eq (fun u => bOut c.act W U v (c'.xs u))
-      (fun u => 1 / (n : ℝ) * ((∑ l, v l * c.dact (bH2 c.act W U (c'.xs u) l) * W l i) * (1 / Real.sqrt n))
-        * c.dact (bH1 U (c'.xs u) i) * c'.xs u j)]
-  congr 1
-  exact Finset.sum_congr rfl fun u _ => by rw [bDx1_eq]; ring
+  have e : ∑ b : Fin c.B, BatchLimit.netGradU c.act c.dact (c.dl b) W U v (c.xs b) i j
+      = ∑ b : Fin c.B, BatchLimit.netGradU c.act c.dact (c.dl b) W U v (fun k => s b * c'.xs (σ b) k) i j :=
+    Finset.sum_congr rfl fun b _ => by rw [h.xs_fin b]
+  rw [gradU_mean, gradU_mean, h.act, h.dact, e]
+  exact (BatchLimit.meanGradU_agg c.act c.dact c'.Bpos c.Bpos h.agg h.act_s h.dact_s c'.xs W U v i j).symm
 
 end Gradients
 
+/-! ### The trained quantities of a signed copy -/
+
+/-- The quantity read for sample b of a signed class: the δh2 of a zero sample is the readout weight (index 3). -/
+def qIdx (s : ℝ) (k : Fin 5) : Fin 5 := if s = 0 ∧ k = 4 then 3 else k
+
+/-- The factor of that quantity: s for h1, act(h1), h2; 1 for v; s r for δh2 (r the loss-derivative ratio), and z for
+    the δh2 of a zero sample (its δh2 is ℓ'_b(0) act'(0) v). -/
+def qCoef (s r z : ℝ) (k : Fin 5) : ℝ := ![s, s, s, 1, if s = 0 then z else s * r] k
+
+lemma qIdx_one (k : Fin 5) : qIdx 1 k = k := by simp [qIdx]
+
+lemma qCoef_one (z : ℝ) (k : Fin 5) : qCoef 1 1 z k = 1 := by fin_cases k <;> simp [qCoef]
+
 section Run
 
-variable {n : ℕ} (h : Dedup c c' σ)
+variable {n : ℕ} (h : Dedup c c' σ s)
 include h
 
-/-- One executed Adam step of the deduplicated batch is the step of the repeated batch (same weights and moments). -/
+/-- One executed Adam step of the deduplicated batch is the step of the expanded batch (same weights and moments). -/
 lemma Dedup.step_eq (S : Net n d) (t : ℕ) : step c' S t = step c S t := by
   unfold step
   simp only [h.gradU_eq, h.gradW_eq, h.gradV_eq, h.η, h.β₁, h.β₂, h.ε]
@@ -147,17 +128,40 @@ lemma Dedup.run_eq (S0 : Net n d) (t : ℕ) : run c' S0 t = run c S0 t := by
   | zero => rfl
   | succ t ih => show step c' (run c' S0 t) t = step c (run c S0 t) t; rw [ih, h.step_eq]
 
-/-- The network's output on the input of sample b of c is the output of c' on its class's input. -/
+/-- The network's output on the input of sample b of c is s_b times the output of c' on its class's input. -/
 lemma Dedup.out_eq (S : Net n d) {b : ℕ} (hb : b < c.B) :
-    bOut c'.act S.W S.U S.v (c'.xs (σ b)) = bOut c.act S.W S.U S.v (c.xs b) := by
-  rw [h.act, h.xs b hb]
+    BatchLimit.netOut c.act S.W S.U S.v (c.xs b) = s b * BatchLimit.netOut c'.act S.W S.U S.v (c'.xs (σ b)) := by
+  rw [h.act, h.xs b hb, BatchLimit.netOut_smul _ _ _ _ (h.act_s b hb)]
 
-/-- Every selectable trained quantity agrees on a sample and its deduplicated class when the network state agrees. -/
-lemma Dedup.netQState_eq (S : Net n d) {b : ℕ} (hb : b < c.B) (hdl : c'.dl (σ b) = c.dl b)
-    (k : Fin 5) (i : Fin n) :
-    netQState c' S k (σ b) i = netQState c S k b i := by
+/-- **Every selectable trained quantity of sample b is a fixed multiple of one of its class's**, when the sample's loss
+    derivative at s_b f is s_b r times the class's at f (s_b ≠ 0). -/
+lemma Dedup.netQState_eq (S : Net n d) {b : ℕ} (hb : b < c.B) (r : ℝ)
+    (hdl : s b ≠ 0 → ∀ f, c.dl b (s b * f) = s b * r * c'.dl (σ b) f) (k : Fin 5) (i : Fin n) :
+    netQState c S k b i = qCoef (s b) r (c.dl b 0 * c.dact 0) k * netQState c' S (qIdx (s b) k) (σ b) i := by
   have hx := h.xs b hb
-  fin_cases k <;> simp [netQState, h.act, h.dact, hx, hdl]
+  have hs := h.act_s b hb
+  have e1 : BatchLimit.netH1 S.U (c.xs b) i = s b * BatchLimit.netH1 S.U (c'.xs (σ b)) i := by
+    rw [hx, BatchLimit.netH1_smul]
+  have e2 : BatchLimit.netH2 c.act S.W S.U (c.xs b) i = s b * BatchLimit.netH2 c'.act S.W S.U (c'.xs (σ b)) i := by
+    rw [hx, BatchLimit.netH2_smul _ _ _ hs, h.act]
+  have ed : BatchLimit.netDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i
+      = c.dl b (s b * BatchLimit.netOut c'.act S.W S.U S.v (c'.xs (σ b))) * S.v i
+        * c.dact (s b * BatchLimit.netH2 c'.act S.W S.U (c'.xs (σ b)) i) := by
+    unfold BatchLimit.netDelta2
+    rw [h.out_eq S hb, e2]
+  fin_cases k
+  · simp [netQState, qIdx, qCoef, e1]
+  · simp [netQState, qIdx, qCoef, e1, hs, h.act]
+  · simp [netQState, qIdx, qCoef, e2]
+  · simp [netQState, qIdx, qCoef]
+  · by_cases h0 : s b = 0
+    · simp only [netQState, qIdx, qCoef, ed, h0, zero_mul]
+      simp
+      ring
+    · simp only [netQState, qIdx, qCoef, ed, h0, hdl h0, h.dact_s b hb h0, h.act, h.dact]
+      simp
+      unfold BatchLimit.netDelta2
+      ring
 
 end Run
 
@@ -215,7 +219,7 @@ section Transfer
 
 open Filter Topology InProb
 
-variable {c c' : Cfg d} {σ : ℕ → ℕ} (h : Dedup c c' σ) (hle : c'.B ≤ c.B) (T t : ℕ)
+variable {c c' : Cfg d} {σ : ℕ → ℕ} {s : ℕ → ℝ} (h : Dedup c c' σ s) (hle : c'.B ≤ c.B) (T t : ℕ)
 include h hle
 
 /-- The deviation-event bound for any observable of the trained network transfers from the deduplicated batch. -/
@@ -229,17 +233,20 @@ lemma Dedup.observable_event_le (F : ∀ n, Net n d → ℝ) {n : ℕ} (ε L : �
   rw [init_resWs T hle Ws, h.run_eq]
   exact hWs
 
-/-- The output deviation-event bound is the observable bound specialized using equal inputs. -/
-lemma Dedup.event_le {n b : ℕ} (hb : b < c.B) (ε L : ℝ) :
-    matsLaw (K c.B d T + 1) n {Ws | ε ≤ |bOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
-        (run c (init c T Ws) t).v (c.xs b) - L|}
-      ≤ matsLaw (K c'.B d T + 1) n {Ws | ε ≤ |bOut c'.act (run c' (init c' T Ws) t).W (run c' (init c' T Ws) t).U
+/-- The output deviation-event bound: sample b's output is s_b times its class's, so a deviation ε forces ε'. -/
+lemma Dedup.event_le {n b : ℕ} (hb : b < c.B) {ε ε' : ℝ} (hεε : ∀ x, ε ≤ |s b| * x → ε' ≤ x) (L : ℝ) :
+    matsLaw (K c.B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+        (run c (init c T Ws) t).v (c.xs b) - s b * L|}
+      ≤ matsLaw (K c'.B d T + 1) n {Ws | ε' ≤ |BatchLimit.netOut c'.act (run c' (init c' T Ws) t).W (run c' (init c' T Ws) t).U
         (run c' (init c' T Ws) t).v (c'.xs (σ b)) - L|} := by
-  simpa only [h.out_eq _ hb] using
-    h.observable_event_le hle T t (fun n S => bOut c.act S.W S.U S.v (c.xs b)) ε L
+  refine le_trans (measure_mono fun Ws hWs => ?_) (h.observable_event_le hle T t
+    (fun n S => BatchLimit.netOut c'.act S.W S.U S.v (c'.xs (σ b))) ε' L)
+  simp only [Set.mem_setOf_eq] at hWs ⊢
+  rw [h.out_eq _ hb, ← mul_sub, abs_mul] at hWs
+  exact hεε _ hWs
 
 /-- **Convergence in probability of every trained-network observable transfers from a deduplicated batch.**
-    Taking `F` to be an empirical pseudo-Lipschitz average of `bH1`, `bH2`, or `v` gives the corresponding
+    Taking `F` to be an empirical pseudo-Lipschitz average of `BatchLimit.netH1`, `BatchLimit.netH2`, or `v` gives the corresponding
     non-output limits for a repeated batch. -/
 theorem Dedup.observable_toConst (F : ∀ n, Net n d → ℝ) {L : ℝ}
     (hL : ToConst (M := K c'.B d T + 1) (fun n Ws => F n (run c' (init c' T Ws) t)) L) :
@@ -261,15 +268,18 @@ theorem Dedup.trajectory_toConst (F : ∀ n, (ℕ → Net n d) → ℝ) {L : ℝ
   simp_rw [init_resWs T hle Ws, h.run_eq]
   exact hWs
 
-/-- **Convergence in probability transfers from the deduplicated batch to the repeated one**: if the executed output of
-    c' on the input of the class of sample b converges in probability to L, so does the executed output of c on x_b. -/
+/-- **Convergence in probability transfers from the deduplicated batch to the expanded one**: if the executed output
+    of c' on the input of the class of sample b converges in probability to L, the executed output of c on x_b converges
+    to s_b L. -/
 theorem Dedup.toConst {b : ℕ} (hb : b < c.B) {L : ℝ}
-    (hL : ToConst (M := K c'.B d T + 1) (fun n Ws => bOut c'.act (run c' (init c' T Ws) t).W
+    (hL : ToConst (M := K c'.B d T + 1) (fun n Ws => BatchLimit.netOut c'.act (run c' (init c' T Ws) t).W
         (run c' (init c' T Ws) t).U (run c' (init c' T Ws) t).v (c'.xs (σ b))) L) :
-    ToConst (M := K c.B d T + 1) (fun n Ws => bOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
-        (run c (init c T Ws) t).v (c.xs b)) L := by
-  apply h.observable_toConst hle T t (fun n S => bOut c.act S.W S.U S.v (c.xs b))
-  simpa only [h.out_eq _ hb] using hL
+    ToConst (M := K c.B d T + 1) (fun n Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+        (run c (init c T Ws) t).v (c.xs b)) (s b * L) := by
+  intro ε hε
+  obtain ⟨ε', hε', hεε⟩ := exists_eps_of_smul hε (s b)
+  exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hL ε' hε') (fun n => zero_le)
+    (fun n => h.event_le hle T t hb hεε L)
 
 end Transfer
 

@@ -134,40 +134,8 @@ variable {c : Cfg} (hc : RegR c) (T : ℕ)
 include hc
 
 /-- **The constructed outer functions are Lipschitz** (relu). -/
-theorem outerPL_star_relu : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
-  have key : ∀ t, (∃ L, PseudoLipschitz (Fstar c T t) L 0) ∧ (∃ L, PseudoLipschitz (Gstar c T t) L 0) := by
-    intro t
-    induction t using Nat.strong_induction_on with
-    | _ t ih =>
-    have hF : OuterPL (pairF (trunc c T (2 * t))) := fun t' => by
-      rw [pairF_trunc]
-      split_ifs with h
-      · exact (ih t' (by omega)).1
-      · exact zero_pl
-    have hG : OuterPL (pairG (trunc c T (2 * t))) := fun t' => by
-      rw [pairG_trunc]
-      split_ifs with h
-      · exact (ih t' (by omega)).2
-      · exact zero_pl
-    have hFt : ∃ L, PseudoLipschitz (Fstar c T t) L 0 := by
-      rw [Fstar_eq]
-      exact Fform_pl_relu ⟨hc, hF, hG⟩ T t
-    refine ⟨hFt, ?_⟩
-    have hF' : OuterPL (pairF (trunc c T (2 * t + 1))) := fun t' => by
-      rw [pairF_trunc]
-      split_ifs with h
-      · rcases (show t' < t ∨ t' = t by omega) with h' | rfl
-        · exact (ih t' h').1
-        · exact hFt
-      · exact zero_pl
-    have hG' : OuterPL (pairG (trunc c T (2 * t + 1))) := fun t' => by
-      rw [pairG_trunc]
-      split_ifs with h
-      · exact (ih t' (by omega)).2
-      · exact zero_pl
-    rw [Gstar_eq]
-    exact Gform_pl_relu ⟨hc, hF', hG'⟩ T t
-  exact ⟨fun t => (key t).1, fun t => (key t).2⟩
+theorem outerPL_star_relu : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) :=
+  rec_outerPL _ _ (fun _ _ hF hG t => Fform_pl_relu ⟨hc, hF, hG⟩ T t) (fun _ _ hF hG t => Gform_pl_relu ⟨hc, hF, hG⟩ T t)
 
 end Construct
 

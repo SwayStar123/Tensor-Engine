@@ -651,7 +651,7 @@ BLOCK_TRAIN_WITNESS = Claim(
                "theorem's limit is the Gaussian expectation over one head's row (`Blocks.twit_blockLimit`). "
                "(0) The limit output of the first forward pass is f*_p = 0 at every position (`Blocks.twMom1_f0`): it is the "
                "Gaussian integral of (1/dh) Σ_c u_c o_p,c, odd under u ↦ −u (the readout adjoint W_Oᵀ r is its own row), and "
-               "negating a block of coordinates preserves the standard Gaussian (`Blocks.integral_odd_zero`); so the limit "
+               "negating a block of coordinates preserves the standard Gaussian (`Programs.integral_odd_zero`); so the limit "
                "loss gradient is −y*_p, computed, not assumed. (1) For (v¹_(S−1)(0) − v⁰_(S−1)(0))², the squared one-step "
                "change of the last position's value vector, the head average converges in probability to `Blocks.twLimit`, "
                "STRICTLY POSITIVE whenever η ≠ 0 and y*_(S−1) ≠ 0 (probe row u = e_0: (η y*/S)²). (2) Attention itself "
@@ -1442,7 +1442,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.class_adjoint", "Blocks.class_zdot_limit", "Blocks.ea_blockLimit_zRight", "Blocks.eaRows_law", "Blocks.stdG_coord_mul",
     "Blocks.train_limit", "Blocks.exec_state", "Blocks.exec_moments", "Blocks.eF_eq", "Blocks.lin_step", "Blocks.eU_step",
     "Blocks.headDQ_smul", "Blocks.ts_row_x", "Blocks.ts_row_proj", "Blocks.ts_row_u", "Blocks.train_exec_limit",
-    "Blocks.integral_odd_zero", "Blocks.twMom1_f0", "Blocks.twAttnStat_at", "Blocks.twit_attn_positive",
+    "Programs.integral_odd_zero", "Blocks.twMom1_f0", "Blocks.twAttnStat_at", "Blocks.twit_attn_positive",
     "Blocks.twit_value_positive", "Blocks.train_all_program_limit", "Blocks.all_exec_state", "Blocks.all_exec_moments",
     "Blocks.aBX_eq", "Blocks.aQ_step", "Blocks.aU_step", "Blocks.aX_step", "Blocks.aRo_step", "Blocks.headDQ_unit",
     "Blocks.headDK_decomp", "Blocks.headDV_decomp", "Blocks.allSpec_blockPL", "Blocks.ar_Z", "Blocks.ar_B",
