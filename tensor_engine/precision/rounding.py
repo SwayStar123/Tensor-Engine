@@ -16,11 +16,11 @@ from fractions import Fraction
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import Optimizer
 from ..claims import STOCHASTIC_ROUNDING_VARIANCE
-from ..exponents import Mono
+from ..exponents import Mono, Scale
 from ..formats import Format
 from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
-from .quantity import Open, Quantity, monomial, scheduled
+from .quantity import Open, Quantity, scheduled, weight_scale
 from .stagnation import INDEPENDENT_STEP, StepLaw
 
 NORMAL_RANGE = Stated("normal-range storage", "For the bound: the stepped values w + Δ are normal numbers of the "
@@ -149,15 +149,15 @@ class RoundingNoise:
                 float(STOCHASTIC_ROUNDING_VARIANCE.value("square") * u ** 2))
 
     @staticmethod
-    def _pieces(known: tuple[Quantity, Quantity, Quantity]) -> tuple[Mono, Mono]:
+    def _pieces(known: tuple[Quantity, Quantity, Quantity]) -> tuple[Scale, Scale]:
         w, du, s = (part.exponent for part in known)
         return w + du - s * 2, w * 2 - s * 2
 
     @property
-    def exponents(self) -> tuple[Mono, Mono, tuple[Open, ...]] | Undetermined:
-        """Exponents at constant lr of the ratio bound in the small-update (|Δ| < u|W|/2) and large-update regimes,
-        and the axes the inputs are open along, one `Open` per reason (the pieces have no part along them);
-        undetermined when an input is."""
+    def exponents(self) -> tuple[Scale, Scale, tuple[Open, ...]] | Undetermined:
+        """Exponents at constant lr of the ratio bound in the small-update (|Δ| < u|W|/2) and large-update regimes
+        (piecewise when an input is: no crossing, read per axis), and the axes the inputs are open along, one `Open`
+        per reason (the pieces have no part along them); undetermined when an input is."""
         known = self._known()
         if isinstance(known, Undetermined):
             return known
@@ -200,10 +200,10 @@ class RoundingNoise:
 
     def crossings(self, axis: str, base_size: float, threshold: float = 1.0) -> tuple[float, ...] | None:
         """Sizes along ``axis`` (other axes at base) where the constant-lr ratio bound equals ``threshold``; None
-        without base values or with an input undetermined along ``axis``."""
+        without base values, with an input undetermined along ``axis`` or piecewise (no single power law)."""
         known = self._known()
         if (isinstance(known, Undetermined) or None in (part.base for part in known)
-                or any(part.open and axis in part.open.axes for part in known)):
+                or any(part.open and axis in part.open.axes or not isinstance(part.exponent, Mono) for part in known)):
             return None
         w, du, s = known
         linear, square = self._bound()
@@ -224,8 +224,7 @@ def rounding_noise(d: Derivation, optimizer: Optimizer, training: TrainingScale 
     result = {}
     for name, s in parameter_schedules(d, optimizer, training).items():
         values = (base or {}).get(name, (None, None, None))
-        weight = monomial(d.scales[name].trained, f"{name}: weight")
-        step = monomial(d.params[name].mu, f"{name}: step")
+        weight, step = weight_scale(d, name), d.params[name].mu
         parts = (weight if isinstance(weight, Undetermined) else Quantity(weight, values[0]),
                  scheduled(step, s.update, s.axes, values[1]), scheduled(step, s.step_diffusion, s.axes, values[2]))
         result[name] = RoundingNoise(name, fmt, *parts, s.steps, s.one_minus_beta1 + s.steps,

@@ -69,11 +69,6 @@ class Grouped(Linear):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    def gradient_members(self, op):
-        """A broadcast use's input gradient sums over the members too (dx = sum_g W_g^T dy_g, its gain this backward
-        rule's under `ALIGNED_MEMBERS`); a batched member's is its own."""
-        return () if op.attrs["batched"] else op.param.group_dims
-
     # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------
     def backward(self, op, xs, g, p, factor, a):
         if op.attrs["batched"]:

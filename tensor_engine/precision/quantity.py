@@ -17,13 +17,15 @@ class Open:
 
 @dataclass(frozen=True)
 class Quantity:
-    exponent: Scale     # a piecewise (envelope) exponent has no single crossing
+    exponent: Scale     # a piecewise (envelope) exponent has no value or crossing: its piece constants are unknown
     base: float | None = None    # value at the base sizes; None: not supplied, so no crossing is evaluated
     open: Open | None = None     # axes it has no crossing along
 
     def at(self, ratios: Mapping[str, float]) -> float:
         if self.base is None:
             raise ValueError("no base value supplied")
+        if not isinstance(self.exponent, Mono):
+            raise ValueError(f"piecewise ({self.exponent}): a value needs one power law")
         if self.open and any(ratios.get(axis, 1) != 1 for axis in self.open.axes):
             raise ValueError(f"{', '.join(sorted(self.open.axes))}: {self.open.why.reason}")
         return self.base * self.exponent.value(ratios)
@@ -43,6 +45,12 @@ def monomial(scale: Scale | Undetermined, what: str) -> Mono | Undetermined:
     if isinstance(scale, (Mono, Undetermined)):
         return scale
     return Undetermined(f"{what} is piecewise ({scale}), not one power law")
+
+
+def weight_scale(d, name: str) -> Scale | Undetermined:
+    """Parameter ``name``'s trained stored-weight exponent (`ParamScales.trained`), or why there is none."""
+    trained = d.scales[name].trained
+    return Undetermined("no init or accumulated scale derived") if trained is None else trained
 
 
 def scheduled(exponent: Scale | Undetermined, factor: Mono | Undetermined, axes: Iterable[str],

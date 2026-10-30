@@ -110,6 +110,7 @@ class Pool(Primitive):
             how, stated = backward_coherence(d)
             sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated),)
         if op.param is not None and op.param.trainable:
+            # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
             sums += (weight_gradient(op, d, d.graph.positions - size, -size),)
         return sums
 

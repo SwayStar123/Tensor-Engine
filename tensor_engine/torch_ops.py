@@ -380,6 +380,10 @@ class Encoding:
     row_share: Callable[[Mono, Mono], Mono] | None = None
     row_stated: tuple[Stated, ...] = ()      # what ``row_share`` rests on
 
+    def __post_init__(self):
+        if self.selects and self.row_share is None:
+            raise ValueError("a selecting encoding declares its row_share (a lookup's row gradient reads it)")
+
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
     ids = torch.arange(tokens.shape[1], device=tokens.device).expand_as(tokens)
