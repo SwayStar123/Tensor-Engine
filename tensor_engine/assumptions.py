@@ -206,8 +206,8 @@ EXACT_CANCELLATION = Stated(
     "floats it is a rounding residue ~u times its terms, not 0, and a scale-invariant update (sign, Lion, Muon; Adam "
     "with eps below the residue) makes it a full-size step. The parameter then moves although onset reports it never "
     "does; the loss ignores that only where the invariance is exact for every value (not up to a norm's eps). Stated "
-    "only under an update not linear in the gradient (`Transform.linear`): a gradient-linear one (SGD) moves it "
-    "by ~u lr.")
+    "only under an update not linear in the gradient (`Optimizer.gradient_linear`; a normalised manifold step is "
+    "not): a gradient-linear one (SGD, or SGD with raw sphere steps) moves it by ~u lr.")
 
 EXACT_COPIES = Stated(
     "bitwise copies",
@@ -234,6 +234,32 @@ PRODUCT_PAIR = Stated(
     "point escapes (x0 > (1 - beta0) lr0 wd0, a base-constant condition the theory leaves open); the top singular "
     "pair of its cross block is aligned (LLN) and spread evenly over both factors' entries; the cross-gradient "
     "derivatives are task statistics, fixed in batch and duration.")
+
+# Compounding rounding bias of stored low-precision states (`compounding`).
+GAUSSIAN_GRADIENT_ENTRIES = Stated(
+    "Gaussian gradient entries",
+    "Each gradient entry is a centred Gaussian of the stated variance, independent across steps (`ratchet_drift`, "
+    "`flushed_fraction`).")
+
+MEAN_FIELD_RATCHET = Stated(
+    "mean-field ratchet",
+    "One entry's v follows its expected one-step rise from a grid point (`ratchet_path`); the spread of v across "
+    "entries of one variance and its off-grid mean are not modelled.")
+
+GAUSSIAN_WEIGHTS = Stated(
+    "Gaussian weight entries at init scale",
+    "Weight entries are centred Gaussians at the rule's init RMS: the updates have not moved them off it "
+    "(`update_bias`, the update condition of `exponents`).")
+
+STRUCTURED_STEP = Stated(
+    "structured step",
+    "An entry's step keeps its value (and sign) across steps, as a sign-like or normalised step of a steady gradient "
+    "does; noise in it dithers the rounding (`rounded_mean`).")
+
+MEAN_FIELD_SUM = Stated(
+    "mean-field sum",
+    "A stored sum follows its expected realised increment at the spacing of its mean (`accumulation_path`); its "
+    "spread across entries of one increment law is not modelled.")
 
 
 BUILT_DERIVATIVE_ORDER = Stated(
@@ -549,21 +575,3 @@ def _unit(value, what: str):
     if isinstance(value, Beta) and not 0 <= value.fraction <= 1:
         raise ValueError(f"{what} = {value} is outside [0, 1]")
     return value
-
-
-# Compounding rounding bias of stored low-precision states (`compounding`).
-GAUSSIAN_GRADIENT_ENTRIES = Stated("Gaussian gradient entries",
-                                   "Each gradient entry is a centred Gaussian of the stated variance, independent "
-                                   "across steps (`ratchet_drift`, `flushed_fraction`).")
-MEAN_FIELD_RATCHET = Stated("mean-field ratchet",
-                            "One entry's v follows its expected one-step rise from a grid point (`ratchet_path`); the "
-                            "spread of v across entries of one variance and its off-grid mean are not modelled.")
-GAUSSIAN_WEIGHTS = Stated("Gaussian weight entries at init scale",
-                          "Weight entries are centred Gaussians at the rule's init RMS: the updates have not moved "
-                          "them off it (`update_bias`, the update condition of `exponents`).")
-STRUCTURED_STEP = Stated("structured step",
-                         "An entry's step keeps its value (and sign) across steps, as a sign-like or normalised step "
-                         "of a steady gradient does; noise in it dithers the rounding (`rounded_mean`).")
-MEAN_FIELD_SUM = Stated("mean-field sum",
-                        "A stored sum follows its expected realised increment at the spacing of its mean "
-                        "(`accumulation_path`); its spread across entries of one increment law is not modelled.")

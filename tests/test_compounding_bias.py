@@ -9,7 +9,7 @@ from scipy import special
 
 from tensor_engine import ADAM, SGD, TrainingScale, derive_for
 from tensor_engine.compounding import (Base, Execution, accumulation_path, constant_level, ema_step,
-                                       exponents, flush_gradient, freezes, frozen_below, onsets, ratchet_path,
+                                       exponents, flush_gradient, freezes, onsets, ratchet_path,
                                        residual_deviation, rise_band, rounded_mean, update_bias,
                                        vanishes)
 from tensor_engine.exponents import Mono
@@ -111,7 +111,7 @@ def test_freeze_condition_is_exact():
 
 
 def test_small_states_freeze_in_any_format():
-    store, limit = grid(torch.float16), float(frozen_below(f32(0.999), grid(torch.float16).tiny))
+    store, limit = grid(torch.float16), float(flush_gradient(1 - f32(0.999), grid(torch.float16).tiny) ** 2)
     assert limit < float(store.tiny / (2 * store.u))      # fp16 at beta2 = 0.999: the frozen range is subnormal
     x = torch.arange(1, 2048, dtype=torch.float64).mul(float(store.tiny)).to(torch.float16)
     out = x.clone().mul_(0.999)
@@ -239,6 +239,31 @@ def test_quantised_gd_on_a_quadratic_keeps_its_residual(lr):
     held = k0.abs() <= bound
     assert bool(held.any()) and all(bool((k[held] == k0.abs()[held]).all()) for k in paths[torch.bfloat16])
     assert bool((paths[torch.bfloat16][0][~held] < k0.abs()[~held]).all())
+
+
+@pytest.mark.parametrize("lr", [0.3125, 1.796875, 1.90625])
+def test_quantised_gd_off_the_grid_ends_within_its_residual(lr):
+    """As above with the optimum a quarter spacing off the bf16 grid (deviations k - 1/4, gradients exact in bf16):
+    every run ends within `residual_deviation`, which then bounds what is held but, for a margin toward the edge,
+    some deviations within it still contract."""
+    h, bound = 2.0 ** -7, residual_deviation(lr / 2)
+    k = torch.arange(-32, 32, dtype=torch.float64) - 0.25
+    star = (1.5 + h * (torch.arange(64) % 8)).double() + h / 4
+    p = (star + k * h).to(torch.bfloat16)
+    assert torch.equal(p.double(), star + k * h)
+    p.requires_grad_(True)
+    opt = torch.optim.SGD([p], lr=lr, foreach=False)
+    path = []
+    for _ in range(200):
+        g = p.detach().double() - star
+        assert torch.equal(g.to(torch.bfloat16).double(), g)
+        p.grad = g.to(torch.bfloat16)
+        opt.step()
+        path.append((p.detach().double() - star).abs() / h)
+    assert bool((path[-1] <= bound).all()) and bool((path[-1] == path[-2]).all())
+    held = torch.stack(path).eq(k.abs()).all(0)
+    assert bool((k.abs()[held] <= bound).all())
+    assert bool(((k.abs() <= bound) & ~held).any()) == (lr > 1)
 
 
 def test_structured_grad_accumulation_stalls_at_constant_level():

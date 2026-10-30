@@ -120,7 +120,7 @@ ASSUMPTION_DISPOSITIONS = {
     "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
     "exact cancellation": "conditional numerical regime, not proved: the Lean statements are over ℝ; executed in floats a cancelled gradient is a rounding residue (tests/test_exact_arithmetic.py)",
     "bitwise copies": "conditional numerical regime, not proved: the Lean statements are over ℝ; copies stay bitwise identical only under copy-alike arithmetic (tests/test_exact_arithmetic.py)",
-    "uniform rounding position": "conditional numerical model, not proved: seed laws of `seeded` (reordered sums, stochastic rounding, storage); checked against executed rounding in tests/test_seeded.py",
+    "uniform rounding position": "conditional numerical model, not proved: seed laws of `seeded` (reordered sums, stochastic rounding); checked against executed rounding in tests/test_seeded.py",
     "product-pair saddle": "conditional modelling assumption — the pair's structure is checked from the graph (`seeded.product_pair`); the cross-gradient constants are task statistics",
     "Gaussian gradient entries": "conditional statistical model, not proved: `compounding.ratchet_drift` / `flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py",
     "mean-field ratchet": "approximation, no error bound: `compounding.ratchet_path`; matched executed bf16 Adam within 2% in tests/test_compounding_bias.py",

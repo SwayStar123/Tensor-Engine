@@ -18,9 +18,8 @@ from .exponents import ONE, Mono, Scale, mono_max, mono_min
 from .graph import Graph, Op, total_size
 from .parameterize import Rule, parameterize
 from .primitives import of
-from .rules import Channel
 from .sde import B as BATCH, parameter_exposures
-from .solve import Derivation, direct_change, state
+from .solve import Derivation, path_change, state
 
 BENFORD_INVERSE_SQUARE = 3 / (8 * math.log(2))   # E[1/m^2] for a log-uniform significand m in [1, 2)
 
@@ -73,15 +72,6 @@ def reordered_sum_seed(u: float, terms: int, coherent: bool) -> float:
 def stochastic_rounding_seed(u: float) -> float:
     """RMS relative difference between two independent stochastic roundings of one value: u / sqrt(2 ln 2)."""
     return u / math.sqrt(2 * math.log(2))
-
-
-def stored_seed(seed: float, u: float) -> float:
-    """RMS relative difference after rounding two values a Gaussian relative ``seed`` apart to nearest with unit
-    roundoff ``u >> seed``: they differ by one spacing with probability |delta| / spacing, so the seed becomes
-    sqrt(sqrt(2 / pi) u seed / ln 2), the geometric mean of the two up to that constant."""
-    if not 0 < seed < u:
-        raise ValueError("a stored seed needs 0 < seed < u")
-    return math.sqrt(math.sqrt(2 / math.pi) * u * seed / math.log(2))
 
 
 def _use(graph: Graph, name: str) -> Op:
@@ -154,12 +144,12 @@ def coupling(d: Derivation, optimizer, left: str, right: str, rules: Mapping[str
     factor's weight gradient per unit change of the left's weight: the gradient at the right's output times the
     fixed linear path from the left's weight to the right's input), so x = sqrt(lr_L lr_R) ||C||, whatever the
     factors' current scales. In entry exponents, every quantity at its training scale (`solve.state`): lr = mu - the
-    weight gradient; one left step moves the right's input by its own relative size rho (`solve.direct_change` minus
-    `Derivation.trained`), and the right's weight gradient, linear in that input, by the same, so C's aligned entry
+    weight gradient; one left step moves the right's input by its own relative size rho (`solve.path_change` along
+    the pair's path minus `Derivation.trained`), and the right's weight gradient, linear in that input, by the same, so C's aligned entry
     gain is K = grad_R + rho - mu_L; on a top singular pair spread over the N_L and N_R entries of the factors,
     ||C|| = K + (N_R - N_L) / 2. ``rules``: `parameterize`'s (same derivation and optimizer), whose lr over the
     optimizer's own (`Optimizer.lr`) is the schedule's (`sde.schedule`, batch and duration)."""
-    product_pair(d.graph, left, right)
+    path = product_pair(d.graph, left, right)
     for name in (left, right):
         r = d.params[name]
         if not optimizer.gradient_linear(r.param, r.geometry):
@@ -169,18 +159,10 @@ def coupling(d: Derivation, optimizer, left: str, right: str, rules: Mapping[str
             raise ValueError(f"{name}: lambda is undetermined: a manifold step projects the two-factor Jacobian "
                              "(`onset`) onto its tangent space")
     try:
-        change = direct_change(d, left)
-        # other blocks' updates feeding back into the left's own input reach the path in the non-shared channels too
-        feedback = any(change[t.name] is not None for t in _use(d.graph, left).inputs)
-        if feedback:
-            change = direct_change(d, left, (Channel.SHARED,))
+        change = path_change(d, left, path)
     except DerivationError as error:
         raise ValueError(f"lambda is undetermined: {error}") from error
-    into = [t for t in _use(d.graph, right).inputs if change[t.name] is not None]
-    if len(into) != 1:
-        raise ValueError(f"lambda is undetermined: {left}'s update sets a change on {len(into)} of {right}'s inputs, "
-                         "not one" + (" in the shared channel (a fixed matrix on the path rotates it out of it, and "
-                                      "the feedback through the stream is not separated from it)" if feedback else ""))
+    (into,) = [t for t in _use(d.graph, right).inputs if t.name in change]
     _, _, grads = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
     rates = {}
     for name in (left, right):
@@ -189,7 +171,7 @@ def coupling(d: Derivation, optimizer, left: str, right: str, rules: Mapping[str
             unscheduled = optimizer.lr(d.params[name], rules[name].multiplier)
             scheduled = _mono(rules[name].lr, f"{name}'s lr") - _mono(unscheduled, f"{name}'s unscheduled lr")
         rates[name] = d.scales[name].mu - grads[name] + scheduled
-    rho = change[into[0].name] - d.trained(into[0].name)
+    rho = _mono(change[into.name], f"{left}'s change at {into.name}") - d.trained(into.name)
     entries = {name: total_size(d.graph.params[name].shape) for name in (left, right)}
     cross = grads[right] + rho - d.scales[left].mu + (entries[right] - entries[left]) / 2
     return _mono((rates[left] + rates[right]) / 2 + cross, "the coupling")

@@ -2,9 +2,9 @@
 whose rounding error keeps one sign along the path (Adam's moments, weights under steady steps, long sums).
 
 A format enters as a `Grid` (u, tiny), never by name. A state x and an input y >= 0 (Adam's v and g^2) under an EMA
-with 1 - decay <= u/2 never decrease (`freezes`; below `frozen_below` in any format), rise only when y exceeds a band
-above x (`rise_band`), stall below a constant y (`constant_level`: biased low) and ratchet above a noisy one
-(`ratchet_path`: biased high). A zero state stays zero below `flush_gradient`, where an eps that rounds to zero
+with 1 - decay <= u/2 never decrease (`freezes`; in any format below `flush_gradient` squared), rise only when y
+exceeds a band above x (`rise_band`), stall below a constant y (`constant_level`: biased low) and ratchet above a
+noisy one (`ratchet_path`: biased high). A zero state stays zero below `flush_gradient`, where an eps that rounds to zero
 (`vanishes`) leaves a zero denominator. decay = gain = 1 is a plain stored add: a weight under its step or a gradient
 accumulator under micro-batches. An increment realises `rounded_mean` (structured: rounded to the spacing every step,
 so 0 below half a spacing and up to 2x below one; noise dithers it back to unbiased), so a weight's effective lr is
@@ -31,6 +31,7 @@ from .exponents import Mono
 from .parameterize import Gauge, MultiplierFree, parameterize
 from .sde import B, D, TrainingScale, Undetermined
 from .solve import Derivation
+
 
 def _floor_log2(x: Fraction) -> int:
     e = x.numerator.bit_length() - x.denominator.bit_length()
@@ -86,15 +87,10 @@ def ema_step(x, y, decay, gain, store: Grid, compute: Grid, execution: Execution
 
 def freezes(decay, u: Fraction) -> bool:
     """Whether no positive normal state can decrease under y >= 0: a decrease needs (1 - decay) x - gain y to reach half
-    the spacing below x, which is >= u x / 2 (equal at a power of two, whose even significand keeps the tie). Below
-    the normal range the spacing is tiny: see `frozen_below`."""
+    the spacing below x, which is >= u x / 2 (equal at a power of two, whose even significand keeps the tie). In any
+    format a state below tiny / (2 (1 - decay)) = ``flush_gradient(1 - decay, tiny) ** 2`` cannot decrease either:
+    (1 - decay) x stays under half the spacing, which is >= tiny / 2."""
     return 1 - Fraction(decay) <= u / 2
-
-
-def frozen_below(decay, tiny: Fraction) -> Fraction:
-    """States below tiny / (2 (1 - decay)), which equals ``flush_gradient(1 - decay, tiny) ** 2``, cannot decrease
-    under y >= 0 in any format: (1 - decay) x stays under half the spacing, which is >= tiny / 2."""
-    return tiny / (2 * (1 - Fraction(decay)))
 
 
 def rise_band(decay, gain, u: Fraction, execution: Execution) -> tuple[Fraction, Fraction]:
@@ -204,8 +200,8 @@ def residual_deviation(margin: float) -> float:
     """The largest deviation from a quadratic's optimum, in spacings of its binade, that stored round-to-nearest GD at
     margin m = lr sharpness / 2 in (0, 1) does not reduce. A deviation of k spacings steps round(2mk) of them, the
     quantised factor f = round(2mk) / (2mk) of `update_bias` with r = 2mk: it stalls (f = 0) iff 2mk < 1/2 and keeps
-    a period-2 oscillation (m f >= 1: the stability edge lr sharpness < 2 moved to < 2 / f) iff k <= 1 / (4 (1 - m)),
-    ties aside. Larger deviations contract, as f -> 1 with k: the bias never blows the run up but leaves a loss floor
+    a period-2 oscillation (m f >= 1: the stability edge lr sharpness < 2 moved to < 2 / f) only if
+    k <= 1 / (4 (1 - m)), and for an optimum on the grid (integer k) iff, ties aside. Larger deviations contract, as f -> 1 with k: the bias never blows the run up but leaves a loss floor
     of sharpness / 2 (bound spacing)^2, steepest toward the edge. Sharpness and margin are the caller's constants."""
     if not 0 < margin < 1:
         raise ValueError(f"margin {margin} outside (0, 1): GD on the quadratic is unstable in exact arithmetic")
@@ -239,7 +235,7 @@ class GroupExponents:
     assumes: tuple[Stated, ...] = ()
 
 
-def _mono(scale, what: str) -> Mono | Undetermined:
+def _exponent(scale, what: str) -> Mono | Undetermined:
     if scale is None:
         return Undetermined(f"{what}: none derived")
     return scale if isinstance(scale, (Mono, Undetermined)) else Undetermined(f"{what} is piecewise ({scale})")
@@ -259,8 +255,8 @@ def _update(name: str, rule, r, optimizer: Optimizer, gradient: Mono | Undetermi
     if isinstance(gradient, Undetermined):
         return gradient
     entry = optimizer.transform_for(r.param, r.geometry).entry(gradient, r.geometry.read_fan_in, r.param.fan_out)
-    weight = _mono(rule.init_std, f"{name}: init")
-    return _sum(_mono(rule.lr, f"{name}: lr"), entry, weight if isinstance(weight, Undetermined) else -weight)
+    weight = _exponent(rule.init_std, f"{name}: init")
+    return _sum(_exponent(rule.lr, f"{name}: lr"), entry, weight if isinstance(weight, Undetermined) else -weight)
 
 
 def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
@@ -274,7 +270,7 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
         r = d.params[name]
         if rule.lr is None:
             continue
-        gradient = _sum(r.grad, _mono(rule.multiplier, f"{name}: multiplier"))
+        gradient = _sum(r.grad, _exponent(rule.multiplier, f"{name}: multiplier"))
         assumes = [GAUSSIAN_WEIGHTS, STRUCTURED_STEP, *rule.assumes]
         if training is not None:
             scale = training[name] if isinstance(training, Mapping) else training
@@ -284,9 +280,9 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             assumes.append(dominance)
         moments = (None, None, None)
         if optimizer.second_moment_normalised(r.param, r.geometry):
-            decay = _mono(rule.one_minus_beta2, f"{name}: 1 - beta2")
+            decay = _exponent(rule.one_minus_beta2, f"{name}: 1 - beta2")
             half = decay if isinstance(decay, Undetermined) else decay / 2
-            moments = (decay, _sum(gradient, half), _sum(_mono(rule.eps, f"{name}: eps"), half))
+            moments = (decay, _sum(gradient, half), _sum(_exponent(rule.eps, f"{name}: eps"), half))
             assumes.insert(0, GAUSSIAN_GRADIENT_ENTRIES)
         out[name] = GroupExponents(_update(name, rule, r, optimizer, gradient), -B, *moments,
                                    tuple(dict.fromkeys(assumes)))
@@ -311,7 +307,7 @@ def onsets(e: GroupExponents, base: Base, sizes: Mapping[str, float], grid: Grid
     spacing (up to 2x their lr; `update_bias`). ``accumulate``: 1/M at u, past which structured micro-batch increments
     are lost (all by M = 2/u; noise delays it, `accumulation_path`). ``freeze``: 1 - beta2 = u/2, below which normal v
     can no longer decrease. ``flush``: a fraction ``level`` of first v entries stays zero (v ~ g^2 is then also under
-    `frozen_below`). ``eps``: eps equals the flush gradient; below it a flushed entry's step m / eps exceeds lr."""
+    `freezes`). ``eps``: eps equals the flush gradient; below it a flushed entry's step m / eps exceeds lr."""
     _, edge = rise_band(1, 1, grid.u, Execution.TWO_STEP)
     conditions = {"stall": (e.update, base.update, float(edge)),
                   "quantise": (e.update, base.update, float(2 * edge)),

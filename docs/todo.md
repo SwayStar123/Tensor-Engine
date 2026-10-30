@@ -841,10 +841,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       Pathwise effects (cloud task 17; findings 2026-10-29/30). Open:
       - seeded escape (`seeded`): block Jacobians (a nonlinearity, bias or norm between the factors breaks the bilinear
         pair, so no zoo model has a `symmetric_pairs` finding); λ for Adam / sign / Muon (a noise statistic); λ under
-        gradient-coupled L2, unequal 1-β₁ or lr·wd exponents of the two factors, and a fixed matrix inside a residual
-        block (rotated change not separated from stream feedback); the O(1) projection of a rounding error onto the mode
-        (shuffled predictions are anchored); `coupling` on a right factor dominated by its random init; sparse seeds
-        (bf16 round-to-nearest storage); `expand` between the factors (not declared homogeneous);
+        gradient-coupled L2 and unequal 1-β₁ or lr·wd exponents of the two factors; λ's batch exponent (SGD's SDE lr
+        ∝ B makes the coupling grow along B; `sde` has no critical batch to saturate it); the O(1) projection of a
+        rounding error onto the mode (shuffled predictions are anchored); `coupling` on a right factor dominated by its
+        random init; sparse seeds (bf16 round-to-nearest storage); `expand` between the factors (not declared
+        homogeneous);
       - `adam_eps_above_noise` (fires when `first_update != 1`): decide whether its "finite-width noise" is the TP
         limit's sampling noise (then it stands) or rounding (then zero-init exact zeros carry none and it belongs to
         the `onset.cancelled` parameters);

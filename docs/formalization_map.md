@@ -193,6 +193,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 **Stated assumptions** (`assumptions.Stated`), with their audited disposition and locations:
 
+- Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py: `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
+- Gaussian weight entries at init scale — conditional statistical model, not proved: `compounding.update_bias` and the update condition of `compounding.exponents`; checked against torch Adam's first bf16 step in tests/test_compounding_bias.py: `assumptions.GAUSSIAN_WEIGHTS`, `compounding.GAUSSIAN_WEIGHTS`
 - LayerNorm iid coordinates — conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1): `assumptions.LAYER_NORM_IID`, `primitives.norm.LAYER_NORM_IID`
 - Simple GIA Check — conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern: `assumptions.SIMPLE_GIA_CHECK`, `primitives.linear.SIMPLE_GIA_CHECK`
 - adam_eps_above_noise — conditional numerical regime — finite-width gradient noise can exceed Adam's damping: `assumptions.ADAM_EPS_ABOVE_NOISE`, `calculus.ADAM_EPS_ABOVE_NOISE`
@@ -200,7 +202,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - aligned members — conditional modelling assumption — routed members' update directions depend on training data and state: `primitives.grouped.ALIGNED_MEMBERS`, `primitives.grouped.Grouped.assumes`
 - balanced exposure — conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router: `primitives.route.BALANCED_EXPOSURE`, `primitives.route.Route.assumes`
 - balanced_flat_spectrum — conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient: `update_norms.BALANCED_FLAT_SPECTRUM`
-- bitwise copies — conditional numerical regime, not proved: the Lean statements are over ℝ; copies stay bitwise identical only under copy-alike arithmetic (tests/test_exact_arithmetic.py): `assumptions.EXACT_COPIES`, `onset.EXACT_COPIES`
+- bitwise copies — conditional numerical regime, not proved: the Lean statements are over ℝ; copies stay bitwise identical only under copy-alike arithmetic (tests/test_exact_arithmetic.py): `assumptions.EXACT_COPIES`, `copies.EXACT_COPIES`
 - bounded radial share — conditional modelling assumption — the radial component depends on the current input and update: `primitives.norm.Norm.assumes`
 - bounded sinkhorn logits — conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph: `primitives.sinkhorn.BOUNDED_LOGITS`, `primitives.sinkhorn.Sinkhorn.assumes`
 - built gradients are first order — generic-operating-point assumption; structurally vanishing primitive paths are undetermined: `assumptions.BUILT_DERIVATIVE_ORDER`, `damping.BUILT_DERIVATIVE_ORDER`
@@ -221,7 +223,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - dictionary frame gap — conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights: `capture.DICTIONARY_GAP`
 - diffuse input law — conditional modelling assumption — the population input covariance off its structural frames need not be spread: `capture.DIFFUSE_LAW`
 - effective memory — conditional modelling assumption — the scan's memory length depends on its gates and input sequence: `primitives.delta_rule.EFFECTIVE_MEMORY`, `primitives.delta_rule.DeltaRule.assumes`
-- exact cancellation — conditional numerical regime, not proved: the Lean statements are over ℝ; executed in floats a cancelled gradient is a rounding residue (tests/test_exact_arithmetic.py): `assumptions.EXACT_CANCELLATION`, `onset.EXACT_CANCELLATION`, `solve.EXACT_CANCELLATION`
+- exact cancellation — conditional numerical regime, not proved: the Lean statements are over ℝ; executed in floats a cancelled gradient is a rounding residue (tests/test_exact_arithmetic.py): `assumptions.EXACT_CANCELLATION`, `lint.EXACT_CANCELLATION`, `solve.EXACT_CANCELLATION`
 - feature-reduction coordinate independence — conditional modelling assumption, not proved: init forward assumes independent coordinates (sqrt count), the update rule assumes trained changes add fully coherently (count); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions): `primitives.feature_reduce.INDEPENDENT_COORDINATES`, `primitives.feature_reduce.FeatureReduce.assumes`
 - first-moment forgetting condition — conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment: `sde.FORGETTING_CONDITION`
 - first-order change — conditional modelling assumption — neglecting higher-order update products requires a small-step regime: `primitives.delta_rule.FIRST_ORDER_CHANGE`, `primitives.delta_rule.DeltaRule.assumes`
@@ -241,6 +243,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - key-contrast witness — conditional modelling assumption — per-position factors need not vary the shared mean's projection: `capture.KEY_CONTRAST`
 - loss reads every output entry — diagnostic convention, not proved: liveness's default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots: `liveness.LOSS_READS_ALL`
 - mask-independent gradient — conditional modelling assumption — the output gradient depends on the current mask through downstream computation: `primitives.dropout.MASK_INDEPENDENT_GRADIENT`, `primitives.dropout.Dropout.assumes`
+- mean-field ratchet — approximation, no error bound: `compounding.ratchet_path`; matched executed bf16 Adam within 2% in tests/test_compounding_bias.py: `assumptions.MEAN_FIELD_RATCHET`, `compounding.MEAN_FIELD_RATCHET`
+- mean-field sum — approximation, no error bound: `compounding.accumulation_path`; matched bf16 .grad accumulation within 1% in tests/test_compounding_bias.py: `assumptions.MEAN_FIELD_SUM`, `compounding.MEAN_FIELD_SUM`
 - mixing independent of the writes — conditional modelling assumption — learned mixing can correlate with the values it combines: `primitives.hyper_residual.FIXED_MIXING`, `primitives.hyper_residual.HyperResidual.assumes`
 - momentum frame ledger — conditional modelling assumption — the input drift per step against the gradient is a constant-level condition: `capture.MOMENTUM_LEDGER`
 - momentum numerator noncancellation — conditional modelling assumption — filtered gradients can cancel across steps: `assumptions.MOMENTUM_NONCANCELLATION`, `damping.MOMENTUM_NONCANCELLATION`
@@ -256,6 +260,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - position-reduction initialization independence and trained-change coherence — conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count: `primitives.position_reduce.INDEPENDENT_POSITIONS`, `primitives.position_reduce.PositionReduce.assumes`
 - positive sinkhorn epsilon transfer — conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading: `primitives.sinkhorn.POSITIVE_EPS_TRANSFER`
 - post-filter normalisation memory class — conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived: `calculus.POST_FILTER_NORMALISATION_MEMORY`
+- product-pair saddle — conditional modelling assumption — the pair's structure is checked from the graph (`seeded.product_pair`); the cross-gradient constants are task statistics: `assumptions.PRODUCT_PAIR`, `seeded.PRODUCT_PAIR`
 - query update as a readout — conditional modelling assumption — query updates behave as readouts only under the stated dependence structure: `primitives.depth_read.QUERY_UPDATE`, `primitives.depth_read.DepthRead.assumes`
 - routed sign coherence — conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law: `primitives.linear.ROUTED_SIGN_COHERENCE`
 - row-space share — conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law: `capture.ROW_SPACE_SHARE`
@@ -268,11 +273,13 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread routing weights — conditional modelling assumption — routers may concentrate mass on a bounded number of experts: `primitives.route.SPREAD_ROUTING`, `primitives.route.Route.assumes`
 - steady-state transient propagation — conditional modelling approximation — transient paths use their steady-state propagation shares: `onset.TRANSIENT_PROPAGATION`
 - stream-gradient independence — conditional modelling assumption — a trained stream can correlate with its backward signal: `primitives.hyper_residual.STREAM_GRADIENT_INDEPENDENCE`, `primitives.hyper_residual.HyperResidual.assumes`
+- structured step — conditional regime assumption: a steady step rounds the same way every step (`compounding.update_bias`, `constant_level` with decay = gain = 1); noisy steps go through `rounded_mean`: `assumptions.STRUCTURED_STEP`, `compounding.STRUCTURED_STEP`
 - tap independence — conditional modelling assumption — convolution taps can be correlated by the input process: `primitives.shortconv.TAP_INDEPENDENCE`, `primitives.shortconv.ShortConv.assumes`
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action: `assumptions.TESTED_USE_NONCANCELLATION`, `primitives.depth_read.TESTED_USE_NONCANCELLATION`, `primitives.linear.TESTED_USE_NONCANCELLATION`
 - uncorrelated depth sources — conditional modelling assumption — depth readouts may share trained directions: `primitives.depth_read.UNCORRELATED`, `primitives.depth_read.DepthRead.assumes`
 - uncorrelated scores — conditional modelling assumption — recurrent scan scores can correlate across time: `primitives.delta_rule.UNCORRELATED_SCORES`, `primitives.delta_rule.DeltaRule.assumes`
 - uncorrelated selected members — conditional modelling assumption — router selection can choose correlated experts: `primitives.route.UNCORRELATED_MEMBERS`, `primitives.route.Route.assumes`
+- uniform rounding position — conditional numerical model, not proved: seed laws of `seeded` (reordered sums, stochastic rounding); checked against executed rounding in tests/test_seeded.py: `assumptions.ROUNDING_POSITION`, `seeded.ROUNDING_POSITION`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish: `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
 **Rule code intentionally requiring no claim:**

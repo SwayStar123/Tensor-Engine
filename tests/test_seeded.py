@@ -1,3 +1,4 @@
+import dataclasses
 import math
 from fractions import Fraction
 
@@ -7,15 +8,16 @@ import torch
 
 from experiments import seeded_escape_shipped as shipped
 from tensor_engine import ADAM, SGD, Mono, derive_for, lint
-from tensor_engine.calculus import Chain, Grafted, Identity, Orthogonal
+from tensor_engine.calculus import Chain, Grafted, Identity, ManifoldStep, Orthogonal, Sphere
 from tensor_engine.graph import Graph
+from tensor_engine.lint import _seeded
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.onset import DegenerateInit, linearized_log_growth_factor
 from tensor_engine.parameterize import parameterize
 from tensor_engine.sde import TrainingScale, parameter_exposures, schedule
 from tensor_engine.seeded import (EscapeScaling, coupling, escape_scaling, escape_steps, momentum_log_growth,
                                   path_reductions, product_pair, reduction_seed, reductions, reordered_sum_seed,
-                                  stochastic_rounding_seed, stored_seed, symmetric_pairs)
+                                  stochastic_rounding_seed, symmetric_pairs)
 from tensor_engine.update_norms import UnitRMS
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -122,7 +124,7 @@ def test_reordered_float32_sums_follow_the_seed_estimate(coherent):
     assert math.log(measured[1024] / measured[64]) / math.log(16) == pytest.approx(0.5, abs=0.08)
 
 
-def test_stochastic_and_stored_seeds_match_executed_rounding():
+def test_stochastic_seed_matches_executed_rounding():
     rng = np.random.default_rng(2)
     x = np.exp(rng.uniform(-5, 5, 200_000))
 
@@ -134,10 +136,6 @@ def test_stochastic_and_stored_seeds_match_executed_rounding():
         u = 2.0 ** -bits
         diff = (rounded(x, bits, rng.random(x.shape)) - rounded(x, bits, rng.random(x.shape))) / x
         assert math.sqrt(np.mean(diff ** 2)) == pytest.approx(stochastic_rounding_seed(u), rel=0.02)
-        for seed in (1e-4, 1e-5):      # >= 500 differing entries each: a 2% standard error on the RMS
-            y = x * (1 + seed * rng.normal(size=x.shape))
-            diff = (rounded(x, bits, 0.5) - rounded(y, bits, 0.5)) / x
-            assert math.sqrt(np.mean(diff ** 2)) == pytest.approx(stored_seed(seed, u), rel=0.07)
 
 
 def _linear_chain(stop: bool = False):
@@ -252,9 +250,25 @@ def test_a_frozen_matrix_between_the_factors_rotates_the_change_and_sums_its_fan
     assert product_pair(graph, "W_1", "W_2") and coupling(d, SGD, "W_1", "W_2") == Mono()
     assert path_reductions(graph, "W_1", "W_2") == {"W_f forward": Mono.of(width=1), "W_f backward": Mono.of(width=1)}
     assert reduction_seed(graph, "W_1", "W_2") == Mono.of(width=Fraction(1, 2)).max(Mono.of(batch=Fraction(1, 2)))
-    # in a residual block the rotated change is not separated from the other blocks' feedback: undetermined
-    with pytest.raises(ValueError, match="undetermined.*not separated"):
-        coupling(derive_for(_residual_pair(frozen=True), SGD), SGD, "W_a", "W_b")
+    # in a residual block the other blocks' feedback stays off the pair's path: W_f keeps the relative change, so the
+    # coupling is the block's without W_f
+    for branch_scale, expected in ((None, Mono()), (Mono.of(depth=Fraction(-1, 2)), Mono.of(depth=Fraction(-1, 2)))):
+        d = derive_for(_residual_pair(branch_scale, frozen=True), SGD)
+        assert coupling(d, SGD, "W_a", "W_b") == expected
+
+
+def test_coupling_on_a_stream_loop_without_a_random_matrix():
+    """Pre-norm block of two gains: the stream feeds W_a's input back through gains only. Each lr is
+    mu / grad = L n (mu 1, grad (L n)^-1), and one W_a step moves W_b's input by its own size (rho = 1), so
+    ||C|| = grad_b rho / mu_a = (L n)^-1 (both factors n entries) and x = L n (L n)^-1 = 1."""
+    g = Graph()
+    d_in, d, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in, encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.gain(g.gain(g.norm(h, "ln"), "W_a", (d,)), "W_b", (d,)), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), d_out, "W_out"))
+    d = derive_for(g, SGD)
+    assert [d.scales[n].mu - d.params[n].grad for n in ("W_a", "W_b")] == [Mono.of(depth=1, width=1)] * 2
+    assert coupling(d, SGD, "W_a", "W_b") == Mono()
 
 
 def test_gradient_linearity_is_declared_not_read_from_the_degree():
@@ -267,6 +281,9 @@ def test_gradient_linearity_is_declared_not_read_from_the_degree():
         assert Chain(transform).gradient_linear(r.param, r.geometry) == linear, transform
     assert sum(Grafted(Identity(), Orthogonal()).output_homogeneity) == 1
     assert not ADAM.gradient_linear(r.param, r.geometry)
+    # a normalised sphere step rescales the update to lr * radius; a raw one keeps it to first order
+    assert not Sphere(SGD).gradient_linear(r.param, r.geometry)
+    assert Sphere(SGD, step=ManifoldStep.RAW).gradient_linear(r.param, r.geometry)
 
 
 def test_reduction_seed_is_the_longest_reduction():
@@ -334,6 +351,16 @@ def test_lint_reports_the_seeded_escape():
                            "rounding position")
     (adam,) = [f for f in lint(graph, ADAM) if f.kind == "seeded"]
     assert adam.scaling.startswith("escape time undetermined") and "not linear in the gradient" in adam.scaling
+    # where only the decay leaves lambda undetermined (here unequal lr wd exponents), the finding is conditional on it
+    d = derive_for(graph, SGD)
+    rules = parameterize(d, SGD)
+    rules["W_2"] = dataclasses.replace(rules["W_2"], weight_decay=rules["W_2"].weight_decay + Mono.of(width=-1))
+    undecayed = escape_scaling(d, SGD, "W_1", "W_2", rules, decayed=False)
+    (finding,) = _seeded(d, SGD, rules)
+    assert finding.scaling.startswith(f"at base weight decay 0 escapes after ln(c / s) / lambda steps, lambda ~ "
+                                      f"{undecayed.growth} (heavy ball: coupling x ~ {undecayed.coupling}, 1 - beta1 ~ "
+                                      f"{undecayed.momentum}), seed")
+    assert "; under a nonzero one undetermined (lambda is undetermined: W_1 and W_2 have different" in finding.scaling
     assert not [f for f in lint(_copied_pair(right_zero=False), SGD) if f.kind == "seeded"]
 
 
