@@ -373,7 +373,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    phase at a time (one array per node count, together ≤ 8 nodes) and a follow-up job (≤ 30 min) that submits the
    next; a failure in it is written to `STOPPED` too.
    A diverged run is a result (loss ∞). The ladder stops, writing the reason to `$RELEASE_ROOT/advance/STOPPED`, when
-   a run crashes, a run is missing after its phase ends, or a curve has only diverged runs. After fixing the cause
+   a run crashes, a run is missing after its phase ends, or a curve has only diverged runs (a DeepSeek transfer
+   source whose seed-1 runs all diverged just does not qualify for the optional target run). After fixing the cause
    (for a failed run, one whose `final.json` is neither finished nor diverged, delete `$RELEASE_ROOT/runs/<name>`;
    a run without `final.json` resumes from its checkpoint), `bash experiments/release/slurm/stage2.sh --retry`
    (`stage3.sh --retry`) resubmits the phase's missing runs.
@@ -468,3 +469,8 @@ test pins the same at smaller vocab / seq / widths):
   the 3-seed val mean at the source's best point (the code chose by single test losses, one run per gauge, scaled from
   the wrong reference); tuned SP's target grid is centred on the W fit at the target's non-embedding parameters (the
   code used the largest W model); MEDIUM's W / L runs are named apart from SMALL's (the code reused SMALL's).
+- 2026-10-30: implementation: tuned SP's target centre uses each W SP optimum whose seed-1 best is interior with
+  finite neighbours (gate 2.5's anchor; the location stays the seed-averaged parabola); a variant's runs are identified
+  by shape and tokens only, so 1b.2 adjustments between SMALL and MEDIUM keep the shared P, D and X results. Gate 2.3
+  reads FAIL, not a vacuous PASS, when tuned SP diverged at every seed-1 target grid point (no baseline): open for
+  the user to confirm.
