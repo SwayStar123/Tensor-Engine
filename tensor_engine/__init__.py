@@ -21,7 +21,7 @@ from .calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP
                        SpectralBall, Sphere, Stiefel, Transform, Wrapper)
 from .dual import DUAL, Dual
 from .relative import LAMB, LARS, Relative, started_matrices
-from .update_norms import ADAFACTOR, ADAMUON, NORMUON
+from .update_norms import ADAFACTOR, ADAMUON, NORMUON, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
 from .filter_transforms import ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, AdEMAMix, Corrected
 from .geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
 from .parameterize import Gauge, MultiplierFree, Rule, UnitInit, format_table, parameterize
@@ -42,6 +42,7 @@ __all__ = [
     "Undetermined", "NO_JOINT_DRIFT_DIFFUSION_SCALING",
     "SGD", "ADAM", "LION", "ADAFACTOR", "ADAM_MINI", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP", "DUAL", "Dual", "LAMB",
     "LARS", "Relative", "started_matrices", "NORMUON", "ADAMUON", "ADEMAMIX", "AdEMAMix", "MARS", "MARS_LION", "MARS_SHAMPOO", "Corrected",
+    "Clipped", "PostSecondMoment", "SignOrthogonal", "UnitRMS",
     "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "BLOCK_UNIT_RMS", "DEEPSEEK_V41",
     "Assumptions", "Beta", "BroadcastMean", "Coherence", "GradientScale", "JointLaw", "Propagation", "Structure",
     "Derivation", "DerivationError", "ParamResult", "Capture", "Obligation", "Outcome", "Law",
