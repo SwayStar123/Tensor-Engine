@@ -103,7 +103,8 @@ INTENTIONAL_RULE_GAPS = {
     "Clipped": "forwards its inner's exponents; the clip is an O(1) rescale (stated, `UPDATE_CLIPPING`)",
     "Corrected": "forwards its inner's exponents; the prefilter's taps are O(1) (stated, `MARS_APPROXIMATE`)",
     "AdEMAMix": "Adam's exponents by degree-0 homogeneity; its per-step bound is a Lean candidate (todo P0.13)",
-    "Relative": "its trust-ratio norm identity is a Lean candidate (todo P0.13); the toolchain was unavailable",
+    "Relative": "the inner's exponents shifted by the weight scale over the update's (a ratio of two derived scales); "
+                "its trust-ratio norm identity is a Lean candidate (todo P0.13)",
     "PostSecondMoment": "its degree-0 bound |u| <= sqrt(V / (1 - beta)) is a Lean candidate (todo P0.13)",
     "SignOrthogonal": "Orthogonal's exponents on a unit-entry Sign(M); its rank reading is stated (`SIGN_FULL_RANK`)",
 }
@@ -139,7 +140,6 @@ ASSUMPTION_DISPOSITIONS = {
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
     "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",
-    "adafactor_entrywise": "modelling simplification — Adafactor's factored moment, relative step and clipping are not derived",
     "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
     "attained step magnitude": "conditional modelling assumption — damping claims are upper bounds; step-1 attainment at init is proved for a norm gain (a batch: under an aggregated-cotangent condition), trained attainment is not derived (docs/research/gain_cotangent_nondegeneracy.md)",
     "aligned members": "conditional modelling assumption — routed members' update directions depend on training data and state",
