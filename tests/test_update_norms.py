@@ -599,8 +599,6 @@ def test_engine_optimizer_applies_the_clip_after_each_step():
         loss_fn(model(tokens)[0], tokens).backward()
         opt.step()
     assert len(clip.history) == 3 and clip.history[0].get("scores", 0) > 0
-    assert opt.clip_assumptions == (CLIP_AS_MULTIPLIER,)
-    assert EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=MUON)).clip_assumptions == ()
 
 
 def _attention(scale):
@@ -641,6 +639,10 @@ def test_clip_under_engine_rules_binds_by_a_constant_and_is_the_score_multiplier
     assert clip_factor(Mono.of(width=-1)) == ONE
     from tensor_engine.score_clip import ScoreClip
     assert ScoreClip.assumes == (CLIP_AS_MULTIPLIER,)
+
+
+def test_clip_factors_report_the_multiplier_assumption_only_with_a_score_to_read():
+    assert score_clip_factors(derive_for(mlp(), MUON)) == ({}, ())
 
 
 def test_homogeneous_declarations_hold_on_the_executed_ops():

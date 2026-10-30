@@ -189,6 +189,35 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
                 f"{label} reads {claim.name} but states no `{claim.regime.name}`"
 
 
+
+
+def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
+    """On the pre-norm, normalised-stream and hierarchical-DiT test graphs under Adam and SGD, each derivation that reads a claim with a
+    `Claim.regime` (`claims_used`) lists that regime in `Derivation.stated`; every such claim read by an engine function
+    (`claim_readers.readers`) is read by one of these derivations, and the claims with no reader are the listed ones."""
+    from tensor_engine import ADAM, SGD, derive_for
+    from tensor_engine.claim_readers import readers
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.model_zoo.models import deep_transformer, hdit_graph
+
+    read_in = []                                    # per graph: its derivation and the claims it read
+    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph()):
+        for optimizer in (ADAM, SGD):
+            with claims_used() as read:
+                derivation = derive_for(graph, optimizer)
+            read_in.append((derivation, {claim.name for claim in read}))
+    regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
+    unread = {claim.name for claim in regime_claims if claim.name not in readers()}
+    assert unread == {"rms_norm_output_nonuniform"}
+    for claim in regime_claims:
+        if claim.name in unread:
+            continue
+        reading = [derivation for derivation, read in read_in if claim.name in read]
+        assert reading, f"no graph here reads {claim.name} ({readers()[claim.name]}): extend the graphs"
+        for derivation in reading:
+            assert claim.regime in derivation.stated, f"a derivation reads {claim.name} without stating `{claim.regime.name}`"
+
+
 # ----- the Lean checks --------------------------------------------------------------------------------------------
 #
 # A proof is accepted when every theorem the area states depends on no axioms beyond Lean's three standard ones.
