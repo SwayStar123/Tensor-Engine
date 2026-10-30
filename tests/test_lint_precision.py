@@ -5,11 +5,11 @@ import pytest
 
 from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, Precision, TrainingScale, derive_for, lint
 from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SHARED_BATCH_MEAN,
-                                       TRAINED_GAIN_READING)
+                                       TRAINED_GAIN_READING, UNIFORM_IDS)
 from tensor_engine.findings import KINDS
 from tensor_engine.formats import BF16, E4M3, FP16, FP32, MXFP8_E4M3
 from tensor_engine.graph import Count, Reduction
-from tensor_engine.model_zoo.models import gpt, hdit_graph, mlp
+from tensor_engine.model_zoo.models import deep_transformer, gpt, hdit_graph, mlp
 from tensor_engine.parameterize import UnitInit
 from tensor_engine.precision.accumulation import Rounding, op_errors
 from tensor_engine.precision import lint as precision_lint
@@ -446,19 +446,32 @@ def test_batch_statistics_need_declared_uses():
         op_errors(d, op, BF16, "nearest")
 
 
+def test_gpt_sums_are_all_declared():
+    """Every sum of the model zoo's GPT is declared, its lookups' row gradients too: no accumulation is unchecked; the
+    token table's (K like B: B x uses / vocab, both fixed) rests on `UNIFORM_IDS`, the position table's (one position
+    per sequence) on nothing."""
+    found = lint(gpt(), ADAM, sizes={"ctx": 9, "d_model": 16}, precision=Precision(BF16, BF16, BF16))
+    assert not [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("accumulation:")]
+    rows = {f.params: f for f in of_kind(found, "accumulation") if f.reason.startswith("row gradient")}
+    assert set(rows) == {("wte",), ("wpe",)} and {f.scaling for f in rows.values()} == {"K like B"}
+    assert UNIFORM_IDS in rows[("wte",)].assumes and UNIFORM_IDS not in rows[("wpe",)].assumes
+
+
 def test_analyses_that_cannot_run_are_unchecked():
-    """Undeclared sums (a trainable lookup) and a missing training scale (batch and tokens, and SR at all, in one note):
-    each an unchecked finding naming the analysis and why. Exponents open along batch / tokens leave width checked."""
-    found = lint(gpt(), ADAM, sizes={"ctx": 9, "d_model": 16},
+    """Undeclared sums (nGPT's normalised residual) and a missing training scale (batch and tokens, and SR at all, in
+    one note): each an unchecked finding naming the analysis and why. Exponents open along batch / tokens leave width
+    checked."""
+    found = lint(deep_transformer(stream="normalized"), ADAM,
                  precision=Precision(BF16, BF16, BF16, Rounding.STOCHASTIC))
     unchecked = sorted((f.reason, f.params) for f in of_kind(found, "precision unchecked"))
     assert len(unchecked) == 3
-    lookup = "accumulation: linear: accumulation of a lookup's weight gradient"
-    assert [params for reason, params in unchecked[:2] if reason.startswith(lookup)] == [("wpe",), ("wte",)]
+    undeclared = "accumulation: residual: accumulation of a normalised stream's renormalisation"
+    assert [params for reason, params in unchecked[:2] if reason.startswith(undeclared)] == [("step_attn",),
+                                                                                              ("step_mlp",)]
     assert unchecked[2][0] == ("range: no training scale, so batch and tokens are not checked; rounding: weighed "
                                "against the batch noise, so not checked at all")
     # the other ops' sums are still checked: the attention and MLP matrices' forward sums over the width
-    (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward") and "W_q0" in f.params]
+    (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward") and "W_q" in f.params]
     assert forward.scaling == "K like n"
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration")
     found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,

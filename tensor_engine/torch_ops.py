@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as F
 
 from .activations import torch_functions
+from .assumptions import UNIFORM_IDS, Stated
 from .exponents import Mono
 from .graph import CountExpr, Dim, Op, count_value
 from .init_law import InitLaw
@@ -374,6 +375,10 @@ class Encoding:
     # probability that two uses in different sequences hold the identical input (given the input's size and the
     # sequence length): a token id repeats with chance 1/size, a position index at the same position of two sequences
     identical_across: Callable[[int, int], float] = lambda size, seq_len: 0.0
+    # a selecting input: the share of an example's uses that hold one given id, an exponent of (the input's size, the
+    # uses per example): a token id 1/size, a position index one use per sequence
+    row_share: Callable[[Mono, Mono], Mono] | None = None
+    row_stated: tuple[Stated, ...] = ()      # what ``row_share`` rests on
 
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
@@ -385,10 +390,12 @@ ENCODINGS: dict[str, Encoding] = {
     # random tokens: two positions hold the same token with chance 1/size, unless given
     "one_hot": Encoding(lambda tokens, size: F.one_hot(tokens, size).to(torch.get_default_dtype()),
                         lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho), True,
-                        from_ids=True, identical_across=lambda size, seq_len: 1.0 / size),
+                        from_ids=True, identical_across=lambda size, seq_len: 1.0 / size,
+                        row_share=lambda size, uses: -size, row_stated=(UNIFORM_IDS,)),
     # different positions never share an index
     "position_index": Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0), True,
-                               identical_across=lambda size, seq_len: 1.0 / min(seq_len, size)),
+                               identical_across=lambda size, seq_len: 1.0 / min(seq_len, size),
+                               row_share=lambda size, uses: -uses),
     # assumed unit RMS, independent and zero-mean across positions
     "dense": Encoding(None, lambda size, input_rho: (1.0, 0.0), False),
 }

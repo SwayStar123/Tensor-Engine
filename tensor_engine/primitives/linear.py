@@ -10,11 +10,12 @@ from ..assumptions import (TRAINED_GAIN_READING, USES_RANK, SIMPLE_GIA_CHECK, TE
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
                       LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, ROUTED_EFFECTIVE_POSITIONS, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Dim, Graph, Tensor, as_dims
+from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import is_lookup_input
 from ..lipschitz import OpBound, feature_axes, no_rule, trailing
-from .base import (POSITION, Accumulation, Primitive, Sums, base_std, derived_factor, passes, undeclared,
+from .base import (POSITION, Accumulation, Primitive, Sums, base_std, derived_factor, passes, sequence_uses,
                    weight_gradient, weight_std)
+from .route import support_stated
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads (`Graph.fans`, the stored fans as used) with a lookup's fan-in replaced by the one
@@ -262,25 +263,40 @@ class Linear(Primitive):
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     def sum_rule(self, op, d):
-        """W x over fan-in, W^T g over fan-out and the weight gradient. A one-hot input selects a column: no forward
-        sum."""
+        """W x over fan-in, W^T g over fan-out (and `gradient_members`) and the weight gradient. A one-hot input
+        selects a column: no forward sum, and its weight gradient is a row's (`_row_gradient`). A routed use's output
+        gradient is nonzero on k of the N members (`Graph.route`; the others add exact zeros): its sums count the
+        nonzero terms, k / N of them, and the input gradient's gain is read over their RMS, (N / k)^1/2 the RMS over
+        all that the backward rule reads."""
         if _selects(op):
-            if op.param.trainable:
-                undeclared(self.kind, "a lookup's weight gradient (a scatter over the positions holding each token)")
-            return ()
+            return (_row_gradient(op, d),) if op.param.trainable else ()
         fi, fo = read_fans(op)
         x, y, s = op.inputs[0].name, op.output.name, d.scales[op.param.name]
         entry = s.trained
         factor = derived_factor(op, d)
         trained = (TRAINED_GAIN_READING,)
+        over = op.attrs.get("support_over")
+        share = ONE if over is None else op.attrs["support"] - over.size
+        routed = support_stated(op)
         sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x), trained)]
         if op.inputs[0].producer is not None and d.grad.get(x) is not None:    # a graph input's gradient is not formed
             p = d.params[op.param.name]
             contribution, = self.backward(op, [d.trained(x)], p.grad_out, s, factor, d.assumptions)
-            sums.append(Accumulation("input gradient", fo, contribution - factor - entry - p.grad_out, trained))
+            members = self.gradient_members(op)
+            summed = members + (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims)
+            active = share if over in summed else ONE
+            sums.append(Accumulation("input gradient", fo + total_size(members) + active,
+                                     contribution - factor - entry - p.grad_out + active / 2,
+                                     trained + (self.assumes if members else ()) + (routed if over in summed else ())))
         if op.param.trainable:
-            sums.append(weight_gradient(op, d, _positions(op)))
+            gradient = weight_gradient(op, d, _positions(op), share)
+            sums.append(replace(gradient, assumes=gradient.assumes + routed))
         return tuple(sums)
+
+    def gradient_members(self, op) -> tuple:
+        """Member dims (`Param.group_dims`) the input gradient sums over besides the fan-out (the gain resting on the
+        primitive's `assumes`): none for one matrix."""
+        return ()
 
     # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
     def lipschitz_layouts(self, op):
@@ -437,6 +453,18 @@ def _structure(op, a):
     """Update structure of op's parameter: optimizers can differ per parameter (e.g. HyperP: Muon for hidden
     matrices, Adam for the head)."""
     return dict(a.structures).get(op.param.name, a.update_alignment)
+
+
+def _row_gradient(op, d) -> Accumulation:
+    """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
+    holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses one id
+    holds, its encoding's law (`torch_ops.Encoding.row_share`: a position index once per sequence, a token id 1 /
+    size of them under `UNIFORM_IDS`)."""
+    from ..torch_ops import ENCODINGS
+    x = op.inputs[0]
+    encoding = ENCODINGS[x.encoding]
+    s = weight_gradient(op, d, _positions(op), encoding.row_share(x.size, sequence_uses(op)))
+    return replace(s, what="row gradient", assumes=s.assumes + encoding.row_stated)
 
 
 def _positions(op):

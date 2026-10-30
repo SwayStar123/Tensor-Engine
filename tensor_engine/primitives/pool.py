@@ -29,13 +29,13 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw, Stated
 from ..capture import Law, averaged
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEAN_PLUS_NOISE
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, const, least
-from .base import Primitive, RegimeRead
+from .base import Accumulation, Primitive, RegimeRead, Sums, backward_coherence, weight_gradient
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -57,7 +57,7 @@ class Pool(Primitive):
 
     builders = ("pool",)
 
-    sums = "its pooled sum and weight gradient"
+    sums = Sums.DECLARED
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
@@ -93,6 +93,25 @@ class Pool(Primitive):
 
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
+
+    def sum_rule(self, op, d):
+        """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the
+        spread weight times a value, their gain the forward and change rules': a trained reading once the values,
+        logits or bias change) and, backward, the softmax's sum_j p_j (g v)_j (`backward_coherence`); a positional
+        bias's gradient: slot j's over the batch x T / r blocks, 1 / r of the logits' uses."""
+        size, (values, logits), out = _size(op), op.inputs, op.output.name
+        (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
+        changes = [d.delta.get(t.name) for t in op.inputs] + [None if op.param is None else d.params[op.param.name].mu]
+        trained = (TRAINED_GAIN_READING,) if any(c is not None for c in changes) else ()
+        sums = (Accumulation("denominator", size, rules.aligned_gain(size, Coherence.ALIGNED)),
+                Accumulation("pooled values", size, d.trained(out) - weight - d.trained(values.name),
+                             (SPREAD_POOLING,) + trained))
+        if d.grad.get(out) is not None and d.grad.get(logits.name) is not None:
+            how, stated = backward_coherence(d)
+            sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated),)
+        if op.param is not None and op.param.trainable:
+            sums += (weight_gradient(op, d, d.graph.positions - size, -size),)
+        return sums
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def regime_reads(self, op):
@@ -258,9 +277,9 @@ class Pool(Primitive):
             builder.record_param(name, weight)
         out = builder.g.pool(values.tensor, logits.tensor, block, node.name, overlap=overlap, bias=name,
                              out=builder.feat_dims(axes), zero_init=bool(name) and builder.is_zero(name))
-        if name:
-            feature_axes = tuple(i for i, axis in enumerate(axes) if axis.role == "feat")
-            out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
+        if name:     # the logits' count, as the builder's: the bias's gradient reads 1 / r of it (`sum_rule`)
+            feature_axes = tuple(i for i, axis in enumerate(logits.axes) if axis.role == "feat")
+            out.producer.attrs["uses"] = builder.parameter_uses(node.args[1].name, feature_axis=feature_axes)
         return Value(out, axes)
 
 

@@ -3,7 +3,7 @@ import math
 
 from .. import provenance, rules
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
-from .base import passes
+from .base import Sums, passes
 from .reshape import Reshape
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
@@ -91,7 +91,7 @@ class SpatialPool(Reshape):
 
     claims = ()
 
-    sums = "its pooled sum"
+    sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
 
     def output_layout(self, op):
         """Pooling changes physical extents; its builder does not establish the output layout."""
