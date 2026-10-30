@@ -151,7 +151,7 @@ def _train(U, W, v, n, eps_n=EPS_N):
     for t in range(T + 1):
         h1 = torch_ops.linear(x0, params[0], 1, 1)
         a = act(h1)
-        x1 = torch_ops.norm(a, 1, params[3], eps_n, "rms")
+        x1 = torch_ops.norm(a, (-1,), params[3], eps_n, "rms")
         h2 = torch_ops.linear(x1, params[1], 1, 1, factor=1 / math.sqrt(n))
         f = torch_ops.linear(act(h2), params[2].reshape(1, n), 1, 1, factor=1 / n)[0]
         for z in (a, x1, h2):
