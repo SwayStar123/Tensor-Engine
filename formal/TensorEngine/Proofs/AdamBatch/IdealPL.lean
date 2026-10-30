@@ -40,7 +40,7 @@ lemma Reg.ad (hc : Reg c) : AdamMlp.Reg c.ad :=
   ⟨hc.act, hc.dact, ⟨0, le_rfl, fun x y => by simp [Cfg.ad]⟩, hc.actB, hc.dactB, hc.β₂pos, hc.β₂lt, hc.εpos⟩
 
 lemma adS_pl (hc : Reg c) (t : ℕ) : ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => adS c g) L 0 :=
-  AdamMlp.adS_pl hc.ad t
+  AdamMlp.adS_pl hc.ad.regA t
 
 section Plx
 

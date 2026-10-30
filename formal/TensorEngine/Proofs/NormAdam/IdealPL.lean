@@ -81,7 +81,7 @@ lemma plx_hg : ∀ t, 5 * t ≤ E →
           (Plx fun v => dx c (U v) (Zs v) r) ∧ Plx fun v => sc c (Zs v) r := fun r => by
         have := r.isLt
         exact ⟨ih r (by omega) (by omega), plx_dx hU hZ (by omega), plx_sc hc hZ (by omega)⟩
-      obtain ⟨L, hL⟩ := AdamMlp.adS_pl hc.adam (t + 1)
+      obtain ⟨L, hL⟩ := AdamMlp.adS_pl hc.adam.regA (t + 1)
       have ht' := ih t (Nat.lt_succ_self t) (by omega)
       refine ⟨ht'.1.sub ((plx_const _).mul (AdamMlp.Plx.comp_vec hL fun r => ?_)),
         ht'.2.sub ((plx_const _).mul (AdamMlp.Plx.comp_vec hL fun r => ?_))⟩
@@ -123,7 +123,7 @@ lemma plx_gV {r : ℕ} (hr : 5 * r + 2 < E) : Plx fun v => gV c (U v) (Zs v) r :
 lemma plx_vv {t : ℕ} (ht : 5 * t ≤ E) : Plx fun v => vv c (U v) (Zs v) t := by
   unfold vv
   refine (hU 1).sub ((plx_const _).mul (AdamMlp.Plx.sum _ fun s _ => ?_))
-  obtain ⟨L, hL⟩ := AdamMlp.adS_pl hc.adam (s + 1)
+  obtain ⟨L, hL⟩ := AdamMlp.adS_pl hc.adam.regA (s + 1)
   refine AdamMlp.Plx.comp_vec hL fun r => plx_gV hc hU hZ ?_
   have := r.isLt
   have := s.isLt

@@ -53,7 +53,7 @@ lemma gm_eq_Uf (u z : ℕ → ℝ) (t : ℕ) : gm c u z t = c.γ - c.ηG * Uf c.
 
 /-- The gain stays bounded: Adam's updates are. -/
 lemma gm_bound (hc : Reg c) (t : ℕ) : ∃ B, 0 ≤ B ∧ ∀ u z, |gm c u z t| ≤ B := by
-  obtain ⟨B, hB0, hB⟩ := Uf_bound hc.adam t
+  obtain ⟨B, hB0, hB⟩ := Uf_bound hc.adam.regA t
   refine ⟨|c.γ| + |c.ηG| * B, by positivity, fun u z => ?_⟩
   rw [gm_eq_Uf]
   refine (abs_sub _ _).trans (add_le_add_right ?_ _)

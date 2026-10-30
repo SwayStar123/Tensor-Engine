@@ -7,6 +7,7 @@
    (`outerPL_star`, `consistent_star`): it is defined by recursion over the events (`AdamMlp.recF`, `recG`). -/
 import TensorEngine.Proofs.NormAdam.Outer
 import TensorEngine.Proofs.Programs.Adam.Consistent
+import TensorEngine.Proofs.Programs.Outer.Basic
 
 open MeasureTheory Finset
 
@@ -189,13 +190,13 @@ lemma PhiG_pl (t : ℕ) (d : Fin (t + t + 1)) :
 
 lemma Fform_pl (t : ℕ) : ∃ L, PseudoLipschitz (Fform c T Fs Gs t) L 0 := by
   obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiF_pl hc T hF hG t)
-  obtain ⟨B, L, -, hQ⟩ := regular_QF hc.adam t
+  obtain ⟨B, L, -, hQ⟩ := regular_QF hc.adam.regA t
   have h1 := Outer.outerLim_pl (stdPi (K T)) (PhiF c T Fs Gs t) hcont.measurable.aemeasurable hmom hQ
   exact ⟨_, Outer.pl_comp_lip h1 (embA_pl t)⟩
 
 lemma Gform_pl (t : ℕ) : ∃ L, PseudoLipschitz (Gform c T Fs Gs t) L 0 := by
   obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiG_pl hc T hF hG t)
-  obtain ⟨B, L, -, hQ⟩ := regular_QG hc.adam t
+  obtain ⟨B, L, -, hQ⟩ := regular_QG hc.adam.regA t
   have h1 := Outer.outerLim_pl (stdPi (K T)) (PhiG c T Fs Gs t) hcont.measurable.aemeasurable hmom hQ
   exact ⟨_, Outer.pl_comp_lip h1 (embB_pl t)⟩
 

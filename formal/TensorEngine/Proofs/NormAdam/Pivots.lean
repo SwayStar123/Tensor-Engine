@@ -486,7 +486,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
             funext fun r => by split_ifs <;> first | rfl | (simp only [ym]; field_simp; ring)
           have h4 := mul_left_cancel₀ hη (sub_right_injective h2)
           rw [e1, e2] at h4
-          exact AdamMlp.piv_adS_flip hc.adam hβ0 hβ1 g hDh h4
+          exact AdamMlp.piv_adS_flip hc.adam.regA hβ0 hβ1 g hDh h4
         · -- a trained gain: at a row whose earlier gain gradients vanish (`zeroRow`) and whose h1 stays in a window
           -- where act is nearly a nonzero constant A, the newest gain update takes two values gp ≠ gq while
           -- act(h1_(t'+1)) ≈ A at both row values
@@ -495,11 +495,11 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
           set e : ℝ → Fin (t' + 1) → ℝ := fun q r => if (r : ℕ) = t' then q else 0 with he
           set gp := c.γ - c.ηG * adS c (e 1)
           set gq := c.γ - c.ηG * adS c (e (-1))
-          have hgpq : gp ≠ gq := fun h => AdamMlp.piv_adS_flip hc.adam hβ0 hβ1 (fun _ => 0) one_ne_zero
+          have hgpq : gp ≠ gq := fun h => AdamMlp.piv_adS_flip hc.adam.regA hβ0 hβ1 (fun _ => 0) one_ne_zero
             (mul_left_cancel₀ hG0 (sub_right_injective h))
           have hk : 0 < |gp - gq| := abs_pos.2 (sub_ne_zero.2 hgpq)
-          obtain ⟨B1, hB10, hB1⟩ := AdamMlp.Uf_bound hc.adam t'
-          obtain ⟨B2, hB20, hB2⟩ := AdamMlp.Uf_bound hc.adam (t' + 1)
+          obtain ⟨B1, hB10, hB1⟩ := AdamMlp.Uf_bound hc.adam.regA t'
+          obtain ⟨B2, hB20, hB2⟩ := AdamMlp.Uf_bound hc.adam.regA (t' + 1)
           set ε := |gp - gq| * |A| / (|gp - gq| + 2 * |gp| + 1)
           have hεlt : ε < |A| := by
             rw [div_lt_iff₀ (by positivity)]
@@ -572,7 +572,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
     intro s hs hcl
     have hcs := piv_cls_bI T (hs.trans hBK) hcl
     unfold fI bI at *; omega
-  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.adam t
+  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.adam.regA t
   set u := bI t with hu
   set mo := pMom c T Fs Gs u
   set R : ℝ := 1 + |c.η| * B with hR

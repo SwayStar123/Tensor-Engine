@@ -327,7 +327,7 @@ theorem wS_avoid (xs : ℕ → Fin d → ℝ) {β₁ β₂ ε : ℝ} (hβ₂ : 0
               (Gstar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T) ξ) t u)
           ∂(stdPi (K 1 d T))) ≠ 0 := by
   have hreg1 := reg_aggTanhCfg (B := 9) one_pos (fun _ => 0) wS (fun _ => 1) xs (η := 1) (β₁ := β₁) hβ₂ hβ₂' hε
-  choose B hB0 hB using fun t => AdamMlp.Uf_bound hreg1.ad t
+  choose B hB0 hB using fun t => AdamMlp.Uf_bound hreg1.ad.regA t
   set S := 1 + ∑ s ∈ range (T + 1), B s with hS
   have hS0 : 0 < S := by have := sum_nonneg fun s (_ : s ∈ range (T + 1)) => hB0 s; linarith
   refine ⟨1 / S, by positivity, fun η hη t ht u hu => ?_⟩

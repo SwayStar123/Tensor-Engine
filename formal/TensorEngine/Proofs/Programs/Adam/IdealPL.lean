@@ -31,12 +31,23 @@ structure Reg (c : Cfg) : Prop where
   β₂lt : c.β₂ < 1
   εpos : 0 < c.ε
 
+/-- Regularity of the act-generic limit: act and ℓ' Lipschitz, 0 < β₂ < 1, ε > 0 (act' is a piecewise expression,
+    `AdamMlp.PwHyp`). -/
+structure RegA (c : Cfg) : Prop where
+  act : Lip c.act
+  dl : Lip c.dl
+  β₂pos : 0 < c.β₂
+  β₂lt : c.β₂ < 1
+  εpos : 0 < c.ε
+
+lemma Reg.regA {c : Cfg} (hc : Reg c) : RegA c := ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos⟩
+
 /-- The limit outer functions are Lipschitz (pseudo-Lipschitz of degree 0, sup norm). -/
 def OuterPL (Fs : OuterFns) : Prop := ∀ t, ∃ L, PseudoLipschitz (Fs t) L 0
 
 variable {c : Cfg}
 
-lemma adS_pl (hc : Reg c) (t : ℕ) : ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => adS c g) L 0 := by
+lemma adS_pl (hc : RegA c) (t : ℕ) : ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => adS c g) L 0 := by
   obtain ⟨L, -, hL⟩ := adS_lip hc.β₂pos hc.β₂lt hc.εpos t
   exact ⟨L, fun g g' => by simpa using hL g g'⟩
 
@@ -69,7 +80,7 @@ lemma plx_h1 : ∀ t, 3 * t ≤ E → Plx fun v => h1 c (U v) (Zs v) t := by
   | zero => simp only [h1_zero]; exact hU 0
   | succ t =>
       simp only [h1_succ]
-      obtain ⟨L, hL⟩ := adS_pl hc (t + 1)
+      obtain ⟨L, hL⟩ := adS_pl hc.regA (t + 1)
       refine (ih t (Nat.lt_succ_self t) (by omega)).sub ((plx_const _).mul (Plx.comp_vec hL fun r => ?_))
       have := r.isLt
       exact (plx_d1 hc hU hZ (by omega)).mul ((ih r (by omega) (by omega)).comp hc.dact)
@@ -88,7 +99,7 @@ lemma plx_gV {r : ℕ} (hr : 3 * r + 1 < E) : Plx fun v => gV c (U v) (Zs v) r :
 lemma plx_vv {t : ℕ} (ht : 3 * t ≤ E) : Plx fun v => vv c (U v) (Zs v) t := by
   unfold vv
   refine (hU 1).sub ((plx_const _).mul (Plx.sum _ fun s _ => ?_))
-  obtain ⟨L, hL⟩ := adS_pl hc (s + 1)
+  obtain ⟨L, hL⟩ := adS_pl hc.regA (s + 1)
   refine Plx.comp_vec hL fun r => plx_gV hc hU hZ ?_
   have := r.isLt
   have := s.isLt

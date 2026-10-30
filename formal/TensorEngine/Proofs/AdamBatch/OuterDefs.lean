@@ -190,23 +190,23 @@ variable (hc : Reg c)
 include hc
 
 lemma regular_QF (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QF c t) B L := by
-  obtain ⟨B, -, hB⟩ := AdamMlp.Uf_bound hc.ad t
-  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad t
+  obtain ⟨B, -, hB⟩ := AdamMlp.Uf_bound hc.ad.regA t
+  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad.regA t
   exact ⟨B, L, hL0, regular_of_pair _ hL0 hB hL _ (pairP_sub_left c.Bpos t _ _) (pairP_sub_right c.Bpos t _ _) _⟩
 
 lemma regular_QG (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QG c t) B L := by
-  obtain ⟨B, -, hB⟩ := AdamMlp.Uf_bound hc.ad t
-  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad t
+  obtain ⟨B, -, hB⟩ := AdamMlp.Uf_bound hc.ad.regA t
+  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad.regA t
   exact ⟨B, L, hL0, regular_of_pair _ hL0 hB hL _ (pairP_sub_left c.Bpos t _ _) (pairP_sub_right c.Bpos t _ _) _⟩
 
 lemma QF_lipT (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ InProb.OuterLipT (QF c t) L B := by
-  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.ad t
-  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad t
+  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.ad.regA t
+  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad.regA t
   exact ⟨L, B, hL0, hB0, lipT_of_pair _ hL0 hB0 hB hL _ (pairP_sub_left c.Bpos t _ _) (pairP_sub_right c.Bpos t _ _) _⟩
 
 lemma QG_lipT (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ InProb.OuterLipT (QG c t) L B := by
-  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.ad t
-  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad t
+  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.ad.regA t
+  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad.regA t
   exact ⟨L, B, hL0, hB0, lipT_of_pair _ hL0 hB0 hB hL _ (pairP_sub_left c.Bpos t _ _) (pairP_sub_right c.Bpos t _ _) _⟩
 
 end RegSec

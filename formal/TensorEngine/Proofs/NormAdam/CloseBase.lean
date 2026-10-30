@@ -154,8 +154,8 @@ end Gen
 
 /-- The ideal rows obey the LLN for row functionals. -/
 lemma rowsLLN (hc : Reg c) (T : ℕ) (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs) :
-    RowsLLN (fun _ Ws => idA c T Fs Gs Ws) (fun _ Ws => idZ c T Fs Gs Ws) (uStar c T Fs Gs) (zStar c T Fs Gs) :=
-  ⟨ideal_rows_lln hc T hF hG, plx_uStar hc T hF hG, plx_zStar hc T hF hG⟩
+    RowsLLN GenPL (fun _ Ws => idA c T Fs Gs Ws) (fun _ Ws => idZ c T Fs Gs Ws) (uStar c T Fs Gs) (zStar c T Fs Gs) :=
+  ⟨ideal_rows_lln hc T hF hG, genPL_pb (plx_uStar hc T hF hG) (plx_zStar hc T hF hG)⟩
 
 section Ideal
 
@@ -172,13 +172,15 @@ lemma momI_lim (k : ℕ) : ToConst (momI c T Fs Gs k)
 lemma close_fwd_event (hcons : Consistent c T Fs Gs) (t : ℕ)
     (hR : ∀ d : Fin (t + t + 1), CQ c T Fs Gs fun u z => rowF c t u z d) :
     CQ c T Fs Gs fun _ z => z (5 * t + 1) :=
-  (rowsLLN hc T hF hG).outer_close (genPL_rowF hc t) hR (AdamMlp.QF_lipT hc.adam t) (AdamMlp.regular_QF hc.adam t)
+  (rowsLLN hc T hF hG).outer_close (genPL_rowF hc t) hR (AdamMlp.QF_lipT hc.adam.regA t)
+    (AdamMlp.regular_QF hc.adam.regA t)
     (fun _ Ws i => aZ_fwd' Ws i t) fun _ Ws i => idZ_fwd hcons Ws i t
 
 lemma close_bwd_event (hcons : Consistent c T Fs Gs) (t : ℕ)
     (hR : ∀ d : Fin (t + t + 1), CQ c T Fs Gs fun u z => rowG c t u z d) :
     CQ c T Fs Gs fun _ z => z (5 * t + 3) :=
-  (rowsLLN hc T hF hG).outer_close (genPL_rowG hc t) hR (AdamMlp.QG_lipT hc.adam t) (AdamMlp.regular_QG hc.adam t)
+  (rowsLLN hc T hF hG).outer_close (genPL_rowG hc t) hR (AdamMlp.QG_lipT hc.adam.regA t)
+    (AdamMlp.regular_QG hc.adam.regA t)
     (fun _ Ws i => aZ_bwd' Ws i t) fun _ Ws i => idZ_bwd hcons Ws i t
 
 end Ideal

@@ -201,7 +201,7 @@ theorem pivot_bI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B) (hf : pPiv c T
     unfold bI at hst
     unfold fI
     omega
-  obtain ⟨B0, hB0, hB⟩ := AdamMlp.Uf_bound hc.ad t
+  obtain ⟨B0, hB0, hB⟩ := AdamMlp.Uf_bound hc.ad.regA t
   set u := bI c.B d t b with hu
   set mo := pMom c T Fs Gs u
   set R : ℝ := 1 + |c.η| * B0 with hR

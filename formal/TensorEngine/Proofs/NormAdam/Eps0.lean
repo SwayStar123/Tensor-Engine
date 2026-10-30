@@ -9,7 +9,6 @@
    act(h1_t)² (`ramp_le_aa`), which converges to I = E φ(±ξ₀) > 0 for every clip. For every δ ≤ I/2,
    P(some μ_t < δ) → 0 and the network's output and degree-1 averages converge to the limit of `clip c δ`, whose
    moments μ*_t ≥ I exceed δ (`norm_adam_eps0_limit`). -/
-import TensorEngine.Proofs.ActLower.Pointwise
 import TensorEngine.Proofs.NormAdam.Limit
 import TensorEngine.Proofs.NormAdam.Tanh
 
@@ -55,7 +54,7 @@ lemma scaleOK_clip {T n : ℕ} {Ws : Idx (K T + 1) n → ℝ}
     row. -/
 lemma h1_sub_le (hc : AdamMlp.Reg c.adam) (T : ℕ) :
     ∃ R, ∀ p : Cfg, p.toCfg = c → ∀ t ≤ T, ∀ u z, |h1 p u z t - u 0| ≤ R := by
-  choose B hB0 hB using fun t => AdamMlp.Uf_bound hc t
+  choose B hB0 hB using fun t => AdamMlp.Uf_bound hc.regA t
   refine ⟨|c.η| * ∑ t ∈ range (T + 1), B t, fun p hp t ht u z => ?_⟩
   subst hp
   rw [h1_eq_Uf, sub_sub_cancel_left, abs_neg, abs_mul]
