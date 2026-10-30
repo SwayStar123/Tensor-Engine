@@ -5,7 +5,9 @@
   the frontier-replica and pre-registered-propagation tests are split by derivation over files (`SHARDS`, so every
   case runs in one file); repeated identical derivations share one build through `tests/sharing.copied` (a deep copy
   per consumer); large Gaussian draws are blocked (bit-identical); the rulecheck corpus holds one copy at a time
-  (7.6 -> 3.6 GB). No assertion, input or test id changed except the moved files' names.
+  (7.6 -> 3.6 GB); workers' `lake build`s take turns (they had raced on an object file). `SLOW` is re-measured, also
+  without the slow tests (a cached derivation is paid by whichever test asks first): the fast tier takes ~10 min. No
+  assertion, input or test id changed except the moved files' names.
 
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
