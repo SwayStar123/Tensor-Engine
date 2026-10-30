@@ -667,7 +667,8 @@ def orthogonal_saturated_branch() -> Stated:
         f"singular directions, assuming a Theta(1) fraction of them has t = s / (||G||_F + eps) >= delta = {delta}, "
         f"which maps into [lo, hi] = [{lo}, {hi}] (a smaller t only to >= min(({growth})^K t, lo), below the band: "
         f"the linear crossover is a^-K = {crossover:.3g}). It fails past a width-independent rank window: a flat "
-        f"rank-r spectrum (t = 1/sqrt(r) when eps << ||G||_F) is in the branch for r <= delta^-2 = {math.floor(delta ** -2)} only, and a "
+        f"rank-r spectrum (t = 1/sqrt(r) when eps << ||G||_F) is in the branch for r <= delta^-2 = "
+        f"{math.floor(delta ** -2)} only, and a "
         "square Gaussian gradient has about 2 delta sqrt(n) / pi of its directions below delta (1% at n = 64).",
         consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"))
 

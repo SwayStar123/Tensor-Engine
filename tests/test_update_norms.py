@@ -19,8 +19,8 @@ from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
 from tests.patching import patch_claim, without_facts
-from tensor_engine.update_norms import (BALANCED_FLAT_SPECTRUM, CLIP_AS_MULTIPLIER, Balanced, UnitRMS, clip_factor,
-                                        score_clip_factors)
+from tensor_engine.update_norms import (BALANCED_FLAT_SPECTRUM, CLIP_AS_MULTIPLIER, DENSE_RANK_ONE_FACTOR, Balanced,
+                                        UnitRMS, clip_factor, score_clip_factors)
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -232,7 +232,9 @@ def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
     matrix is diluted to fan_in - min(fans)/2 (as Adam's sign), but a matrix with a fixed fan is not diluted at all
     (the readout keeps n^-1 where Adam's sign drops to n^-1/2)."""
     assert Balanced().cap == USES_RANK and BALANCED_FLAT_SPECTRUM in Balanced().assumes
-    assert BALANCED_FLAT_SPECTRUM not in Balanced(rank="one").assumes and Balanced(rank="full").cap is None
+    assert Balanced(rank="one").assumes == (DENSE_RANK_ONE_FACTOR,) and Balanced(rank="full").cap is None
+    one_pass = Balanced(rank="one", iterations=1)      # the sign fact is proved for three normalisations or more
+    assert one_pass.structure == Structure.FLAT and one_pass.assumes == (BALANCED_FLAT_SPECTRUM,)
     for pos in (ONE, n):
         graph = mlp(pos)
         rules = parameterize(derive_for(graph, BALANCED), BALANCED)
@@ -254,7 +256,8 @@ def test_balanced_rules_read_their_proved_facts(monkeypatch):
     graph, one = mlp(), Balanced(rank="one")
     x = Stat(1.0)
     one_use = GradientLaw(16, dense_columns(16, 1, x), 1.0, Stat(0.1), 1.0, True, x)
-    assert (Balanced(rank=n).cap, one.cap, one.structure, one.assumes) == (n, ONE, Structure.ALIGNED, ())
+    assert (Balanced(rank=n).cap, one.cap, one.structure) == (n, ONE, Structure.ALIGNED)
+    assert one.assumes == (DENSE_RANK_ONE_FACTOR,)
     assert Balanced().first_step(one_use) == Elementwise().first_step(one_use)
     capped = lrs(graph, BALANCED)
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",

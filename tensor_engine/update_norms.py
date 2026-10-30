@@ -40,6 +40,13 @@ BALANCED_FLAT_SPECTRUM = Stated(
     "nearly orthogonal terms, as for Muon's flat spectrum.",
     special_cases=("balanced_rank_one_sign",))
 
+DENSE_RANK_ONE_FACTOR = Stated(
+    "dense rank-one factor",
+    "A rank-one gradient a b^T's fan-in factor b has no zero entries: the balanced step is then exactly "
+    "sign(a) sign(b)^T at unit RMS (claims.BALANCED_RANK_ONE_SIGN); n_b < n nonzero entries dilute its action by "
+    "sqrt(n_b / n), a smaller step than the sign rule reads when the input is sparse.",
+    consequence=("balanced_rank_one_sign",))
+
 CLIP_AS_MULTIPLIER = Stated(
     "clip_as_multiplier",
     "QK-Clip's repeated rescaling of a score's two factors acts on training like a fixed score multiplier of the "
@@ -172,9 +179,10 @@ class UnitRMS(Transform):
         return self.inner.null_map_sampler()
 
 
-def _rank_one_is_sign() -> bool:
-    """Balanced on a rank-one gradient is a sign outer product (claims.BALANCED_RANK_ONE_SIGN)."""
-    return "rank_one_step_is_sign_outer_product" in BALANCED_RANK_ONE_SIGN.facts
+def _rank_one_is_sign(iterations: int) -> bool:
+    """Balanced on a rank-one gradient is a sign outer product (claims.BALANCED_RANK_ONE_SIGN, proved for at least
+    three normalisations; one keeps the fan-in factor's magnitudes)."""
+    return iterations >= 3 and "rank_one_step_is_sign_outer_product" in BALANCED_RANK_ONE_SIGN.facts
 
 
 @dataclass(frozen=True)
@@ -233,11 +241,11 @@ class Balanced(Transform):
 
     @property
     def _sign_outer_product(self):
-        return self.rank == "one" and _rank_one_is_sign()
+        return self.rank == "one" and _rank_one_is_sign(self.iterations)
 
     @property
     def assumes(self):
-        return () if self._sign_outer_product else (BALANCED_FLAT_SPECTRUM,)
+        return (DENSE_RANK_ONE_FACTOR,) if self._sign_outer_product else (BALANCED_FLAT_SPECTRUM,)
 
     @property
     def cap(self):
@@ -269,7 +277,7 @@ class Balanced(Transform):
         Several uses: the update is the fixed point of alternating row / column normalisations of a rank-R matrix, for
         which the engine has no Gaussian-spectrum model (`BALANCED_FLAT_SPECTRUM` only states a flat spectrum), so no
         coefficients."""
-        if law.uses > 1 or not _rank_one_is_sign():
+        if law.uses > 1 or not _rank_one_is_sign(self.iterations):
             raise NotImplementedError("first-step coefficients of Balanced: a closed form only where the step is a "
                                       "sign outer product (one use, `balanced_rank_one_sign`), none for the Sinkhorn "
                                       "fixed point of a rank-R Gaussian matrix")

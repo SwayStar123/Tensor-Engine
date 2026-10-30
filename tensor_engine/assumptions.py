@@ -187,9 +187,9 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
     "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from the backward signal g's dependence on W0 neither exceeds "
-    "the CLT term nor cancels it. It is proved (Gaussian init, width limit) only for a matrix used at most once "
-    "forward and once transposed; elsewhere the operator norm bounds W0^T g above when fan-out <= fan-in "
-    "(claims.PROPAGATION_SPLIT).",
+    "the CLT term nor cancels it. It is proved (Gaussian init, width limit, differentiable nonlinearities) only for "
+    "a matrix used at most once forward and once transposed; elsewhere the operator norm bounds W0^T g above when "
+    "fan-out <= fan-in (claims.PROPAGATION_SPLIT).",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot"),
 )
 
@@ -321,8 +321,8 @@ LAYER_NORM_UNCORRELATED = Stated(
     "a LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation "
     "(sum_{i != j} E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or "
     "correlations, including those created by an earlier LayerNorm, violate this. The first-step rule plugs this "
-    "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n)), and its "
-    "backward's (1 + r(2 - r))/n is not derived from a claim",
+    "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed "
+    "width), and its backward's (1 + r(2 - r))/n is not derived from a claim",
     consequence=("centred_mean_square",))
 
 
