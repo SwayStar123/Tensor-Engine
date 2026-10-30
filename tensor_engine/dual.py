@@ -157,10 +157,16 @@ class Dual(Transform):
         disjoint slices each have their own governing use, and no one ball holds them."""
         self._executed()
         if self.uses:
+            if self.exact:
+                raise DerivationError("dual: an exact tangent step over the intersection of the uses' balls is not "
+                                      "implemented (`exact` solves the plain max-norm step only)")
             leads = [use for use in self.uses if use.governs]
-            if len(leads) != 1 or leads[0].slice is not None:
-                raise DerivationError("dual: a tangent step in a max of uses' norms needs one governing use reading "
-                                      f"the whole parameter, not {[use.reason for use in leads]}")
+            if len(leads) != 1:
+                raise DerivationError(f"dual: a tangent step in a max of uses' norms needs one governing use, and "
+                                      f"{len(leads)} disjoint groups of uses have one each: no one ball holds them")
+            if leads[0].slice is not None:
+                raise DerivationError(f"dual: the governing use ({leads[0].reason}) reads only part {leads[0].slice} of "
+                                      "the parameter: the tangent step's ball is on the whole view")
             return dataclasses.replace(self._of(leads[0]).unit_ball(), uses=self.uses)
         if self.kind == "sign":
             return UnitBall("entries")

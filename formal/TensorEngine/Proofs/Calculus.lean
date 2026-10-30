@@ -424,7 +424,7 @@ lemma max_norm_rescale {K m n : ℕ} (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ
     rw [hs]
     exact max_eq_left (Finset.sup'_le _ _ fun j _ => hD1 j)
 
-/-- The plain step (`P` all matrices) of `max_norm_rescale`, as it was stated before the tangent case. -/
+/-- The case `P = True` of `max_norm_rescale`: the plain step. -/
 example {K m n : ℕ} (nrm : Fin K → Matrix (Fin m) (Fin n) ℝ → ℝ) (k : Fin K) (C : ℝ) (G D : Matrix (Fin m) (Fin n) ℝ)
     (hhom : ∀ j (t : ℝ) X, 0 ≤ t → nrm j (t • X) = t * nrm j X) (hnn : ∀ j X, 0 ≤ nrm j X) (hk : nrm k D ≤ 1)
     (hopt : ∀ X, nrm k X ≤ 1 → ∑ i, ∑ j, G i j * X i j ≤ ∑ i, ∑ j, G i j * D i j)
