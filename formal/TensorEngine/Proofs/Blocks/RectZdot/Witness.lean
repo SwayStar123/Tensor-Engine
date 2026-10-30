@@ -4,6 +4,7 @@
    The witness `rzSpec` (W transposed on the constant 1, then forward on that output) is evaluated with them: class
    coefficient 1, Ż term exactly the transposed input, Bessel with equality, and the observable limit dO (the adjoint
    identity and the exact law of the transposed output). -/
+import TensorEngine.Proofs.Blocks.RectZdot.Factor
 import TensorEngine.Proofs.Blocks.RectZdot.Gain
 import TensorEngine.Proofs.Blocks.RectZdot.Ray
 import TensorEngine.Proofs.Blocks.ClassExp
@@ -30,7 +31,7 @@ abbrev FirstUse (k : ℕ) : Prop :=
 /-- A pair in the opposite class of (k; a, b) is (s; a', b') of an opposite use s. -/
 lemma exists_opp_of_cls (hlab : LabInj S) {k : ℕ} (a b : Fin D) {e : ℕ}
     (h : cls (eMat S) (eTr S) e = oppClass (eMat S) (eTr S) (eIdx k a b)) :
-    ∃ s a' b', e = eIdx s a' b' ∧ OppUse S s k := by
+    ∃ (s : ℕ) (a' b' : Fin D), e = eIdx s a' b' ∧ OppUse S s k := by
   obtain ⟨s, a', b', rfl⟩ := exists_eIdx S.hD e
   rw [cls_eq_opp_iff] at h
   simp only [eMat_eIdx, eTr_eIdx] at h
@@ -80,7 +81,7 @@ lemma inpM_eIdx_pad {K k : ℕ} (hk : k < K) (a b : Fin D) (hv : ¬ ((a : ℕ) <
 variable (S)
 
 /-- The Gram of a pair of a first use: the channel Gram over dI w inside the block sizes, 0 on padding. -/
-lemma gram_first_diag (hPL : BlockPL S) {K k : ℕ} (hk : k < K) (a b : Fin D) :
+lemma gram_first_diag {K k : ℕ} (hk : k < K) (a b : Fin D) :
     GenX.gramG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) (eIdx k a b) (eIdx k a b)
       = if (a : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k then bGram S K b k k / S.dI (S.mat k) else 0 := by
   split_ifs with hv
@@ -95,7 +96,7 @@ lemma pg_first (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (hF 
   rw [pg_star_chol (eMat S) (eTr S) (eσ S) (eψ S) (jointPL_eφ S hPL) (eIdx_lt hk a b) le_rfl, cholRec_diag,
     sum_cls_first S hlab hF a b (fun t => cholRec (cls (eMat S) (eTr S))
       (GenX.gramG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K)) (eIdx k a b) t ^ 2),
-    sub_zero, gram_first_diag S hPL hk a b]
+    sub_zero, gram_first_diag S hk a b]
   split_ifs <;> simp
 
 /-- The Gaussian part of a pair of a first use. -/
@@ -117,8 +118,7 @@ lemma zG_first (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (hF 
   rw [zG_eq S hPL (eIdx_lt hk a b), eGauss_first S hPL hlab hk hF a b]
   have h0 := sum_opp_first S hlab hF a b (fun t => cxU (eMat S) (eTr S) (eσ S) (eφ S) (eψ S) (K * (D * D))
     (K * (D * D)) (eIdx k a b) t * sg (rSt S K ξ) 1 t)
-  simp only [mul_ite, mul_zero] at h0 ⊢
-  rw [h0, add_zero]
+  exact (congrArg (fun x => _ + x) h0).trans (add_zero _)
 
 /-- The assembled block row of a first use at output channel o: the sum of the Gaussian parts over the input channels. -/
 lemma asmRow_first (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (hF : FirstUse S k) (o : Fin D)
@@ -132,8 +132,10 @@ lemma asmRow_first (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) 
       = if (i : ℕ) < S.inD k then Real.sqrt (bGram S K i k k / S.dI (S.mat k)) * rd ξ (eIdx k o i) else 0 := by
     intro i
     have := zG_first S hPL hlab hk hF o i ξ
-    rw [rd, dif_pos (eIdx_lt hk o i)]
-    refine this.trans ?_
+    have hrd : rd (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ) (eIdx k o i)
+        = GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ ⟨eIdx k o i, eIdx_lt hk o i⟩ :=
+      dif_pos _
+    refine hrd.trans (this.trans ?_)
     simp [ho]
   simp only [h1]
   exact sum_fin_pad (S.inD k) (S.inD_le k) (fun i => Real.sqrt (bGram S K i k k / S.dI (S.mat k))

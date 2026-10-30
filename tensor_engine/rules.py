@@ -252,10 +252,11 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
     proves the max sound for any dependence of the built part on W, by the operator norm, and independence of the rest)."""
     # claims.PROPAGATION_ZDOT: the built part (attained by dx = W^T dy, claims.TRANSPOSE_REUSE_ACTION; for any other built
     # part an operator-norm upper bound); claims.LINEAR_INIT_FORWARD: the CLT term of the rest
+    (clt,) = LINEAR_INIT_FORWARD.exponent(sigma=ONE, fan_in=fi, x=ONE, factor=ONE)   # input independent of W
     if share is None:
-        return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")             # input independent of W
+        return clt
     (coherent,) = PROPAGATION_ZDOT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
-    return mono_max([coherent, fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")])
+    return mono_max([coherent, clt])
 
 
 def param_structure(op: Op, a: Assumptions) -> Structure | str:

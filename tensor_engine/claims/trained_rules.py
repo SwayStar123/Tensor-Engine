@@ -121,7 +121,7 @@ TRAINED_GAUSSIAN_EVENT = Claim(
     9 * Real.exp (-8) < 1""",
 )
 
-_RECT_HEAD = "∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.LabInj S → ∀ {K k : ℕ} (hk : k < K),"
+_RECT_HEAD = "∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.LabInj S → ∀ {K k : ℕ}, k < K →"
 
 PROPAGATION_ZDOT = Claim(
     name="propagation_zdot",

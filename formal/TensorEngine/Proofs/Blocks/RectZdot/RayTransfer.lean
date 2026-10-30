@@ -281,8 +281,8 @@ lemma input_pt {p1 p2 : ℕ} (hp : p1 ≤ p2) (a1 a2 σ u1 u2 : ℝ) (j : ℕ) :
   have h2 : 0 ≤ 4 * σ ^ 2 * (a1 - a2) ^ 2 * u2 ^ 2 := by positivity
   by_cases hj1 : j < p1
   · have hj2 : j < p2 := lt_of_lt_of_le hj1 hp
-    have h3 : ¬ (p1 ≤ j ∧ j < p2) := fun h => absurd h.1 (not_le.2 hj1)
-    simp only [hj1, hj2, h3, if_true, if_false, mul_zero, add_zero]
+    have h3 : ¬ p1 ≤ j := not_le.2 hj1
+    simp only [hj1, hj2, h3, ite_true, ite_false, false_and, mul_zero, add_zero]
     set x := σ * a1 * (u1 - u2)
     set y := σ * (a1 - a2) * u2
     have e : a1 * (σ * u1) - a2 * (σ * u2) = x + y := by simp only [x, y]; ring
@@ -292,10 +292,10 @@ lemma input_pt {p1 p2 : ℕ} (hp : p1 ≤ p2) (a1 a2 σ u1 u2 : ℝ) (j : ℕ) :
     nlinarith [sq_nonneg (x - y)]
   · by_cases hj2 : j < p2
     · have h3 : p1 ≤ j ∧ j < p2 := ⟨not_lt.1 hj1, hj2⟩
-      simp only [hj1, hj2, h3, if_true, if_false, and_self, sub_eq_zero, zero_sub, neg_sq, mul_pow]
+      simp only [hj1, hj2, h3, ite_true, ite_false, zero_sub, neg_sq, mul_pow, and_self]
       have : 0 ≤ σ ^ 2 * a2 ^ 2 * u2 ^ 2 := by positivity
-      linarith [mul_pow a2 (σ * u2) 2, mul_pow σ u2 2]
-    · simp only [hj1, hj2, if_false, sub_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, mul_zero,
+      linarith
+    · simp only [hj1, hj2, ite_false, sub_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, mul_zero,
         add_zero, and_false]
       positivity
 
@@ -304,17 +304,389 @@ lemma ms_input_le {w : ℕ} {p1 p2 : ℕ} (hp : p1 ≤ p2) (a1 a2 σ : ℝ) (u1 
         - (if (j : ℕ) < p2 then a2 * (σ * u2 j) else 0))
       ≤ 4 * σ ^ 2 * a1 ^ 2 * Stab.ms (fun j => u1 j - u2 j)
         + 4 * σ ^ 2 * (a1 - a2) ^ 2 * ((∑ j : Fin w, if (j : ℕ) < p2 then u2 j ^ 2 else 0) / w)
-        + 2 * σ ^ 2 * a2 ^ 2 * ((∑ j ∈ Finset.univ.filter (fun j : Fin w => p1 ≤ (j : ℕ) ∧ (j : ℕ) < p2), u2 j ^ 2) / w) := by
+        + 2 * σ ^ 2 * a2 ^ 2 *
+          ((∑ j ∈ Finset.univ.filter (fun j : Fin w => p1 ≤ (j : ℕ) ∧ (j : ℕ) < p2), u2 j ^ 2) / w) := by
   unfold Stab.ms
-  rw [← Finset.sum_filter, ← mul_div_assoc, ← mul_div_assoc, ← mul_div_assoc, ← add_div, ← add_div]
-  refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg w)
-  rw [Finset.mul_sum, Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
-  refine Finset.sum_le_sum fun j _ => ?_
-  have := input_pt hp a1 a2 σ (u1 j) (u2 j) j
-  have e : (∑ j ∈ Finset.univ.filter (fun j : Fin w => p1 ≤ (j : ℕ) ∧ (j : ℕ) < p2), u2 j ^ 2) =
-      ∑ j : Fin w, if p1 ≤ (j : ℕ) ∧ (j : ℕ) < p2 then u2 j ^ 2 else 0 := Finset.sum_filter _ _
-  sorry
+  rw [Finset.sum_filter]
+  calc (∑ j : Fin w, ((if (j : ℕ) < p1 then a1 * (σ * u1 j) else 0)
+          - (if (j : ℕ) < p2 then a2 * (σ * u2 j) else 0)) ^ 2) / w
+      ≤ (∑ j : Fin w, (4 * σ ^ 2 * a1 ^ 2 * (u1 j - u2 j) ^ 2
+          + 4 * σ ^ 2 * (a1 - a2) ^ 2 * (if (j : ℕ) < p2 then u2 j ^ 2 else 0)
+          + 2 * σ ^ 2 * a2 ^ 2 * (if p1 ≤ (j : ℕ) ∧ (j : ℕ) < p2 then u2 j ^ 2 else 0))) / w :=
+        div_le_div_of_nonneg_right (Finset.sum_le_sum fun j _ => input_pt hp a1 a2 σ (u1 j) (u2 j) j)
+          (Nat.cast_nonneg w)
+    _ = _ := by
+        simp only [Finset.sum_add_distrib, ← Finset.mul_sum]
+        ring
+
+
+/-- A Lipschitz function composed with a coordinate mask is Lipschitz (sup norm). -/
+lemma lip_mask {k : ℕ} (φ : (Fin k → ℝ) → ℝ) {L : NNReal} (h : LipschitzWith L φ) (m : Fin k → Prop)
+    [DecidablePred m] (u v : Fin k → ℝ) :
+    |φ (fun t => if m t then u t else 0) - φ (fun t => if m t then v t else 0)| ≤ (L : ℝ) * ‖u - v‖ := by
+  have h1 := h.dist_le_mul (fun t => if m t then u t else 0) (fun t => if m t then v t else 0)
+  rw [Real.dist_eq, dist_eq_norm] at h1
+  refine h1.trans (mul_le_mul_of_nonneg_left ?_ L.2)
+  refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun t => ?_
+  by_cases ht : m t
+  · simpa [ht] using norm_le_pi_norm (u - v) t
+  · simp [ht]
+
+lemma sq_lip_bound {k : ℕ} (φ : (Fin k → ℝ) → ℝ) {L : NNReal} (h : LipschitzWith L φ) (u : Fin k → ℝ) :
+    φ u ^ 2 ≤ 2 * φ 0 ^ 2 + 2 * (L : ℝ) ^ 2 * ‖u‖ ^ 2 := by
+  have h1 := h.dist_le_mul u 0
+  rw [Real.dist_eq, dist_eq_norm, sub_zero] at h1
+  have h2 : |φ u| ≤ |φ 0| + L * ‖u‖ := by
+    have := abs_sub_abs_le_abs_sub (φ u) (φ 0)
+    linarith
+  have h3 : φ u ^ 2 ≤ (|φ 0| + L * ‖u‖) ^ 2 := by
+    rw [← sq_abs]
+    exact pow_le_pow_left₀ (abs_nonneg _) h2 2
+  nlinarith [sq_nonneg (|φ 0| - L * ‖u‖), sq_abs (φ 0)]
+
+/-- The square of a Lipschitz function is pseudo-Lipschitz of degree 1. -/
+lemma pl_sq_lip {k : ℕ} (φ : (Fin k → ℝ) → ℝ) {L : NNReal} (h : LipschitzWith L φ) :
+    PseudoLipschitz (fun u => φ u ^ 2) ((L : ℝ) * (2 * |φ 0| + L)) 1 := by
+  intro u v
+  have hd := h.dist_le_mul u v
+  rw [Real.dist_eq, dist_eq_norm] at hd
+  have bu : |φ u| ≤ |φ 0| + L * ‖u‖ := by
+    have := h.dist_le_mul u 0
+    rw [Real.dist_eq, dist_eq_norm, sub_zero] at this
+    have := abs_sub_abs_le_abs_sub (φ u) (φ 0)
+    linarith
+  have bv : |φ v| ≤ |φ 0| + L * ‖v‖ := by
+    have := h.dist_le_mul v 0
+    rw [Real.dist_eq, dist_eq_norm, sub_zero] at this
+    have := abs_sub_abs_le_abs_sub (φ v) (φ 0)
+    linarith
+  have hs : |φ u + φ v| ≤ (2 * |φ 0| + L) * (1 + ‖u‖ + ‖v‖) := by
+    have := abs_add_le (φ u) (φ v)
+    have h0 := abs_nonneg (φ 0)
+    have hL : (0 : ℝ) ≤ L := L.2
+    nlinarith [norm_nonneg u, norm_nonneg v, mul_nonneg h0 (norm_nonneg u), mul_nonneg h0 (norm_nonneg v)]
+  have e : φ u ^ 2 - φ v ^ 2 = (φ u - φ v) * (φ u + φ v) := by ring
+  rw [e, abs_mul, pow_one]
+  calc |φ u - φ v| * |φ u + φ v| ≤ (L * ‖u - v‖) * ((2 * |φ 0| + L) * (1 + ‖u‖ + ‖v‖)) :=
+        mul_le_mul hd hs (abs_nonneg _) (by positivity)
+    _ = (L : ℝ) * (2 * |φ 0| + L) * (1 + ‖u‖ + ‖v‖) * ‖u - v‖ := by ring
 
 end Det
+
+/-! ### The inputs of the two programs are close -/
+
+section Inputs
+
+variable (P : CSpec) {D : ℕ} (d : Fin P.C → ℕ) (hD : 0 < D) (hdD : ∀ c, d c ≤ D)
+  {μ : ℕ → ℕ} {n1 : ℕ → Fin P.C → ℕ} {ρ : Fin P.C → ℝ}
+
+/-- The class sum of a degree-1 test of the block program's masked rows, normalised by the width. -/
+lemma cvp_class_sum (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (H : RaySetup P d μ n1 ρ) (K : ℕ)
+    (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (L : ℝ) (hf : PseudoLipschitz f L 1) :
+    CvP (fun n => matsLaw P.M n) (fun w Ws => (∑ j : Fin w, if (j : ℕ) < blkSize P d μ w c then
+        f (fun t : Fin K => if P.outC t = c then gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0)
+        else 0) / w)
+      (ρ c * blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f)) := by
+  have h1 := (cvp_of_tendsto (M := P.M) (H.r2 c)).mul (cvp_block P d hD hdD hφ H K c f L hf)
+  refine cvp_congr_ev (Eventually.of_forall fun w Ws => ?_) h1
+  have hnw := H.le2w w c
+  rw [cAvg_eq_gvarsT P (blkSize P d μ) (H.le2w w) Ws K c f]
+  rw [sum_fin_lt hnw (fun j => f (fun t : Fin K => if P.outC t = c then
+    gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0))]
+  by_cases h0 : blkSize P d μ w c = 0
+  · have : IsEmpty (Fin (blkSize P d μ w c)) := by rw [h0]; infer_instance
+    simp [Finset.univ_eq_empty]
+  · have hw0 : (w : ℝ) ≠ 0 := by
+      have : 0 < w := lt_of_lt_of_le (Nat.pos_of_ne_zero h0) hnw
+      exact_mod_cast this.ne'
+    have h0' : (blkSize P d μ w c : ℝ) ≠ 0 := by exact_mod_cast h0
+    have e : ((μ w * d c : ℕ) : ℝ) = (blkSize P d μ w c : ℕ) := rfl
+    rw [e]
+    field_simp
+    rfl
+
+/-- The rows of the block program that the class program lacks (class c): indices in [n1_c, μ d_c). -/
+abbrev mmSet (d : Fin P.C → ℕ) (μ : ℕ → ℕ) (n1 : ℕ → Fin P.C → ℕ) (c : Fin P.C) (w : ℕ) : Finset (Fin w) :=
+  Finset.univ.filter (fun j : Fin w => n1 w c ≤ (j : ℕ) ∧ (j : ℕ) < blkSize P d μ w c)
+
+lemma card_frac (H : RaySetup P d μ n1 ρ) (c : Fin P.C) :
+    Tendsto (fun w => ((mmSet P d μ n1 c w).card : ℝ) / w) atTop (𝓝 0) := by
+  have hlim : Tendsto (fun w => ((blkSize P d μ w c : ℕ) : ℝ) / w - (n1 w c : ℝ) / w) atTop (𝓝 (ρ c - ρ c)) :=
+    (H.r2 c).sub (H.r1 c)
+  rw [sub_self] at hlim
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hlim
+    (fun w => div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)) fun w => ?_
+  have hcard : (mmSet P d μ n1 c w).card ≤ blkSize P d μ w c - n1 w c := by
+    have := Finset.card_le_card_of_injOn (s := mmSet P d μ n1 c w) (t := Finset.Ico (n1 w c) (blkSize P d μ w c))
+      (fun j : Fin w => (j : ℕ)) (fun j hj => Finset.mem_Ico.2 (Finset.mem_filter.1 hj).2)
+      (fun j _ j' _ h => Fin.ext h)
+    simpa using this
+  have hc : ((mmSet P d μ n1 c w).card : ℝ) ≤ (blkSize P d μ w c : ℝ) - n1 w c := by
+    have := (Nat.cast_le (α := ℝ)).2 hcard
+    rwa [Nat.cast_sub (H.le12 w c)] at this
+  rw [← sub_div]
+  exact div_le_div_of_nonneg_right hc (Nat.cast_nonneg w)
+
+include hD hdD in
+/-- The block program's mass on the mismatch rows vanishes. -/
+lemma cvp_mismatch (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
+    (H : RaySetup P d μ n1 ρ) (K : ℕ) (c : Fin P.C) :
+    CvP (fun n => matsLaw P.M n) (fun w Ws => (∑ j ∈ mmSet P d μ n1 c w,
+      ‖(fun t : Fin K => if P.outC t = c then gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0)‖ ^ 2) / w)
+      0 := by
+  have hsum := CvP.finset_sum (μ := fun n => matsLaw P.M n) (Finset.univ : Finset (Fin K)) (X := fun (t : Fin K) (w : ℕ) (Ws : Idx P.M w → ℝ) =>
+      (∑ i ∈ mmSet P d μ n1 c w, (if (i : ℕ) < blkSize P d μ w (P.outC t) then
+        gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws i t else 0) ^ 2) / w) (a := fun _ => 0)
+    (fun t _ => cvp_zero_of_empUI (block_empUI P d hD hdD hd hφ H K t) (mmSet P d μ n1 c) (card_frac P d H c))
+  rw [Finset.sum_const_zero] at hsum
+  refine cvp_zero_le hsum (fun w Ws => div_nonneg (Finset.sum_nonneg fun j _ => sq_nonneg _) (Nat.cast_nonneg _))
+    (Eventually.of_forall fun w Ws => ?_)
+  rw [← Finset.sum_div]
+  refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg w)
+  rw [Finset.sum_comm]
+  refine Finset.sum_le_sum fun j hj => (Stab.norm_sq_le_sum_sq _).trans (Finset.sum_le_sum fun t _ => ?_)
+  by_cases ht : P.outC t = c
+  · have hjc : (j : ℕ) < blkSize P d μ w c := (Finset.mem_filter.1 hj).2.2
+    simp [ht, hjc]
+  · simp [ht]; positivity
+
+include hD hdD in
+/-- **The inputs of the class program and of the block program are close in mean square** when their earlier
+    G-vars are. -/
+lemma input_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
+    (H : RaySetup P d μ n1 ρ) (k : ℕ)
+    (hc : ∀ c : Fin k, Stab.MsToZero (fun w Ws i => gvarsT P.mat P.tr (cX P n1) w k Ws i c
+        - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i c)) :
+    Stab.MsToZero (fun w Ws => xin (cX P n1) (gvarsT P.mat P.tr (cX P n1) w k Ws) k
+        - xin (cX P (blkSize P d μ)) (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws) k) := by
+  obtain ⟨L, hL⟩ := hφ k
+  have hρ := H.ρ_pos
+  have hr1 : Tendsto (fun w : ℕ => (w : ℝ) / n1 w (P.colC (P.mat k))) atTop (𝓝 (ρ (P.colC (P.mat k)))⁻¹) := by
+    simpa [inv_div] using (H.r1 (P.colC (P.mat k))).inv₀ (hρ _).ne'
+  have hr2 : Tendsto (fun w : ℕ => (w : ℝ) / blkSize P d μ w (P.colC (P.mat k))) atTop
+      (𝓝 (ρ (P.colC (P.mat k)))⁻¹) := by
+    simpa [inv_div] using (H.r2 (P.colC (P.mat k))).inv₀ (hρ _).ne'
+  have ha1 := hr1.sqrt
+  have ha2 := hr2.sqrt
+  have hsq : ∀ (w n : ℕ), Real.sqrt ((w : ℝ) / n) ^ 2 = (w : ℝ) / n := fun w n =>
+    Real.sq_sqrt (div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _))
+  let φ' : (Fin k → ℝ) → ℝ := fun u => P.φ k (fun t => if P.outC t = P.inC k then u t else 0)
+  have hφ' : ∀ u v, |φ' u - φ' v| ≤ (L : ℝ) * ‖u - v‖ := fun u v => lip_mask (P.φ k) hL _ u v
+  have hx : ∀ (w : ℕ) (Ws : Idx P.M w → ℝ),
+      (xin (cX P n1) (gvarsT P.mat P.tr (cX P n1) w k Ws) k
+        - xin (cX P (blkSize P d μ)) (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws) k)
+      = fun j : Fin w => (if (j : ℕ) < n1 w (P.inC k) then Real.sqrt ((w : ℝ) / n1 w (P.colC (P.mat k)))
+            * (P.σ k * φ' (gvarsT P.mat P.tr (cX P n1) w k Ws j)) else 0)
+        - (if (j : ℕ) < blkSize P d μ w (P.inC k) then Real.sqrt ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))
+            * (P.σ k * φ' (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j)) else 0) := by
+    intro w Ws
+    funext j
+    simp only [Pi.sub_apply, Stab.xin_self]
+    rfl
+  -- the three bounding quantities
+  set σk := P.σ k with hσk
+  set φ0 := P.φ k 0 with hφ0
+  refine msToZero_of_cvp (Y := fun w Ws =>
+      (4 * σk ^ 2 * ((w : ℝ) / n1 w (P.colC (P.mat k))) * (L : ℝ) ^ 2) * ∑ s : Fin k, Stab.ms (fun i =>
+        gvarsT P.mat P.tr (cX P n1) w k Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i s)
+      + (4 * σk ^ 2 * (Real.sqrt ((w : ℝ) / n1 w (P.colC (P.mat k)))
+          - Real.sqrt ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) ^ 2) *
+        ((∑ j : Fin w, if (j : ℕ) < blkSize P d μ w (P.inC k) then
+          (P.φ k (fun t : Fin k => if P.outC t = P.inC k then
+            gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j t else 0)) ^ 2 else 0) / w)
+      + (2 * σk ^ 2 * ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) *
+        (2 * φ0 ^ 2 * (((mmSet P d μ n1 (P.inC k) w).card : ℝ) / w) + 2 * (L : ℝ) ^ 2 *
+          ((∑ j ∈ mmSet P d μ n1 (P.inC k) w, ‖(fun t : Fin k => if P.outC t = P.inC k then
+            gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j t else 0)‖ ^ 2) / w))) ?_ ?_
+  · -- convergence
+    have hT1 := (cvp_of_tendsto (M := P.M) ((hr1.const_mul (4 * σk ^ 2)).mul_const ((L : ℝ) ^ 2))).mul
+      (CvP.finset_sum (μ := fun n => matsLaw P.M n) (Finset.univ : Finset (Fin k))
+        (X := fun (s : Fin k) (w : ℕ) (Ws : Idx P.M w → ℝ) => Stab.ms (fun i =>
+          gvarsT P.mat P.tr (cX P n1) w k Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i s))
+        (a := fun _ => 0) (fun s _ => cvp_zero_of_msToZero (hc s)))
+    have hc2 : Tendsto (fun w : ℕ => 4 * σk ^ 2 * (Real.sqrt ((w : ℝ) / n1 w (P.colC (P.mat k)))
+        - Real.sqrt ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) ^ 2) atTop (𝓝 0) := by
+      have := ((ha1.sub ha2).pow 2).const_mul (4 * σk ^ 2)
+      simpa using this
+    have hY := cvp_class_sum P d hD hdD hφ H k (P.inC k) (fun u => P.φ k u ^ 2) _ (pl_sq_lip (P.φ k) hL)
+    have hT2 := (cvp_of_tendsto (M := P.M) hc2).mul hY
+    have hZb : CvP (fun n => matsLaw P.M n) (fun w Ws =>
+        2 * φ0 ^ 2 * (((mmSet P d μ n1 (P.inC k) w).card : ℝ) / w) + 2 * (L : ℝ) ^ 2 *
+          ((∑ j ∈ mmSet P d μ n1 (P.inC k) w, ‖(fun t : Fin k => if P.outC t = P.inC k then
+            gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j t else 0)‖ ^ 2) / w)) (0 + 2 * (L : ℝ) ^ 2 * 0) :=
+      (cvp_of_tendsto (M := P.M) (by simpa using (card_frac P d H (P.inC k)).const_mul (2 * φ0 ^ 2))).add
+        ((CvP.const (μ := fun n => matsLaw P.M n) (2 * (L : ℝ) ^ 2)).mul (cvp_mismatch P d hD hdD hd hφ H k (P.inC k)))
+    have hc3 : Tendsto (fun w : ℕ => 2 * σk ^ 2 * ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) atTop
+        (𝓝 (2 * σk ^ 2 * (ρ (P.colC (P.mat k)))⁻¹)) := hr2.const_mul _
+    have hT3 := (cvp_of_tendsto (M := P.M) hc3).mul hZb
+    have := (hT1.add hT2).add hT3
+    refine this.congr_lim ?_
+    simp
+  · refine Eventually.of_forall fun w Ws => ?_
+    rw [hx w Ws]
+    refine (ms_input_le (H.le12 w (P.inC k)) _ _ σk (fun j => φ' (gvarsT P.mat P.tr (cX P n1) w k Ws j))
+      (fun j => φ' (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j))).trans ?_
+    have hms := Stab.ms_rowwise_le φ' hφ' (gvarsT P.mat P.tr (cX P n1) w k Ws)
+      (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws)
+    have hA : 4 * σk ^ 2 * Real.sqrt ((w : ℝ) / n1 w (P.colC (P.mat k))) ^ 2 * Stab.ms (fun j =>
+        φ' (gvarsT P.mat P.tr (cX P n1) w k Ws j) - φ' (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j))
+        ≤ (4 * σk ^ 2 * ((w : ℝ) / n1 w (P.colC (P.mat k))) * (L : ℝ) ^ 2) * ∑ s : Fin k, Stab.ms (fun i =>
+          gvarsT P.mat P.tr (cX P n1) w k Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i s) := by
+      rw [hsq]
+      calc _ ≤ 4 * σk ^ 2 * ((w : ℝ) / n1 w (P.colC (P.mat k))) * ((L : ℝ) ^ 2 * ∑ s : Fin k, Stab.ms (fun i =>
+            gvarsT P.mat P.tr (cX P n1) w k Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i s)) :=
+          mul_le_mul_of_nonneg_left hms (by positivity)
+        _ = _ := by ring
+    have hZ : (∑ j ∈ mmSet P d μ n1 (P.inC k) w, φ' (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j) ^ 2) / w
+        ≤ 2 * φ0 ^ 2 * (((mmSet P d μ n1 (P.inC k) w).card : ℝ) / w) + 2 * (L : ℝ) ^ 2 *
+          ((∑ j ∈ mmSet P d μ n1 (P.inC k) w, ‖(fun t : Fin k => if P.outC t = P.inC k then
+            gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j t else 0)‖ ^ 2) / w) := by
+      calc _ ≤ (∑ j ∈ mmSet P d μ n1 (P.inC k) w, ((2 : ℝ) * φ0 ^ 2 + 2 * (L : ℝ) ^ 2 * ‖(fun t : Fin k =>
+            if P.outC t = P.inC k then gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j t else 0)‖ ^ 2)) / (w : ℝ) :=
+          div_le_div_of_nonneg_right (Finset.sum_le_sum fun j _ => sq_lip_bound (P.φ k) hL _) (Nat.cast_nonneg w)
+        _ = _ := by
+          rw [Finset.sum_add_distrib, Finset.sum_const, nsmul_eq_mul, ← Finset.mul_sum]
+          ring
+    have hC : 2 * σk ^ 2 * Real.sqrt ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k))) ^ 2 *
+        ((∑ j ∈ mmSet P d μ n1 (P.inC k) w, φ' (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j) ^ 2) / w)
+        ≤ (2 * σk ^ 2 * ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) *
+          (2 * φ0 ^ 2 * (((mmSet P d μ n1 (P.inC k) w).card : ℝ) / w) + 2 * (L : ℝ) ^ 2 *
+            ((∑ j ∈ mmSet P d μ n1 (P.inC k) w, ‖(fun t : Fin k => if P.outC t = P.inC k then
+              gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j t else 0)‖ ^ 2) / w)) := by
+      rw [hsq]
+      exact mul_le_mul_of_nonneg_left hZ (by positivity)
+    exact add_le_add (add_le_add hA le_rfl) hC
+
+end Inputs
+
+/-! ### Averages -/
+
+section Averages
+
+variable (P : CSpec) {D : ℕ} (d : Fin P.C → ℕ) (hD : 0 < D) (hdD : ∀ c, d c ≤ D)
+  {μ : ℕ → ℕ} {n1 : ℕ → Fin P.C → ℕ} {ρ : Fin P.C → ℝ}
+
+lemma RaySetup.le1w {P : CSpec} {d : Fin P.C → ℕ} {μ : ℕ → ℕ} {n1 : ℕ → Fin P.C → ℕ} {ρ : Fin P.C → ℝ}
+    (H : RaySetup P d μ n1 ρ) (w : ℕ) (c : Fin P.C) : n1 w c ≤ w :=
+  (H.le12 w c).trans (H.le2w w c)
+
+include hD hdD in
+/-- Every G-var column of the class program is close to that of the block program, in mean square. -/
+lemma gvar_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
+    (H : RaySetup P d μ n1 ρ) (K : ℕ) (s : Fin K) :
+    Stab.MsToZero (fun w Ws i => gvarsT P.mat P.tr (cX P n1) w K Ws i s
+      - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws i s) :=
+  Stab.gvars_msClose' P.mat P.tr (cX P n1) (cX P (blkSize P d μ)) K
+    (fun k hk hs => input_close P d hD hdD hd hφ H k (Stab.cols_restrict P.mat P.tr _ _ hk.le hs)) s
+
+/-- The array of the first n rows of a class-c masked array (other classes and rows read as 0). -/
+def maskA (c : Fin P.C) (n : ℕ) {w K : ℕ} (G : Fin w → Fin K → ℝ) : Fin w → Fin K → ℝ :=
+  fun (i : Fin w) (t : Fin K) => if P.outC t = c ∧ (i : ℕ) < n then G i t else 0
+
+lemma maskA_of_lt (c : Fin P.C) {n : ℕ} {w K : ℕ} (G : Fin w → Fin K → ℝ) {i : Fin w} (hi : (i : ℕ) < n) :
+    maskA P c n G i = fun t : Fin K => if P.outC t = c then G i t else 0 := by
+  funext t
+  simp [maskA, hi]
+
+lemma maskA_of_ge (c : Fin P.C) {n : ℕ} {w K : ℕ} (G : Fin w → Fin K → ℝ) {i : Fin w} (hi : ¬ (i : ℕ) < n) :
+    maskA P c n G i = 0 := by
+  funext t
+  simp [maskA, hi]
+
+/-- Degree-1 pseudo-Lipschitz functions are bounded by a multiple of 1 + ‖u‖². -/
+lemma pl1_bound {K : ℕ} {f : (Fin K → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) (u : Fin K → ℝ) :
+    |f u| ≤ |f 0| + |L| + 2 * |L| * ‖u‖ ^ 2 := by
+  have h := hf u 0
+  simp only [norm_zero, add_zero, sub_zero, pow_one] at h
+  have h1 : |f u| ≤ |f 0| + |L| * ((1 + ‖u‖) * ‖u‖) := by
+    have := abs_sub_abs_le_abs_sub (f u) (f 0)
+    have e : L * (1 + ‖u‖) * ‖u‖ ≤ |L| * ((1 + ‖u‖) * ‖u‖) := by
+      rw [mul_assoc]
+      exact mul_le_mul_of_nonneg_right (le_abs_self L) (by positivity)
+    linarith
+  have h2 : (1 + ‖u‖) * ‖u‖ ≤ 1 + 2 * ‖u‖ ^ 2 := by nlinarith [sq_nonneg (‖u‖ - 1)]
+  have := mul_le_mul_of_nonneg_left h2 (abs_nonneg L)
+  linarith
+
+lemma cvp_zero_of_abs_le {M : ℕ} {X Y : (n : ℕ) → (Idx M n → ℝ) → ℝ}
+    (hY : CvP (fun n => matsLaw M n) Y 0) (hle : ∀ᶠ n in atTop, ∀ Ws, |X n Ws| ≤ Y n Ws) :
+    CvP (fun n => matsLaw M n) X 0 := by
+  intro ε hε
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (hY ε hε)
+    (Eventually.of_forall fun n => zero_le) ?_
+  filter_upwards [hle] with n hn
+  refine measure_mono fun Ws (hw : ε ≤ |X n Ws - 0|) => ?_
+  show ε ≤ |Y n Ws - 0|
+  rw [sub_zero] at hw ⊢
+  exact hw.trans ((hn Ws).trans (le_abs_self _))
+
+include hD hdD in
+/-- **The class averages of the class program converge in probability to the block limit**, on the width-w
+    square matrices. -/
+lemma avg_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
+    (H : RaySetup P d μ n1 ρ) (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (L : ℝ)
+    (hf : PseudoLipschitz f L 1) :
+    CvP (fun n => matsLaw P.M n) (fun w Ws => cAvg P (n1 w) (cRestrict P (n1 w) (H.le1w w) Ws) K c f)
+      (blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f)) := by
+  set ℓ := blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f) with hℓ
+  have hρ := H.ρ_pos c
+  -- the three normalised sums
+  set Q1 : (w : ℕ) → (Idx P.M w → ℝ) → ℝ := fun w Ws => (∑ j : Fin w, if (j : ℕ) < n1 w c then
+    f (fun t : Fin K => if P.outC t = c then gvarsT P.mat P.tr (cX P n1) w K Ws j t else 0) else 0) / w with hQ1
+  set Q2' : (w : ℕ) → (Idx P.M w → ℝ) → ℝ := fun w Ws => (∑ j : Fin w, if (j : ℕ) < n1 w c then
+    f (fun t : Fin K => if P.outC t = c then gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0)
+    else 0) / w with hQ2'
+  set Q2 : (w : ℕ) → (Idx P.M w → ℝ) → ℝ := fun w Ws => (∑ j : Fin w, if (j : ℕ) < blkSize P d μ w c then
+    f (fun t : Fin K => if P.outC t = c then gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0)
+    else 0) / w with hQ2
+  have hY2 := cvp_class_sum P d hD hdD hφ H K c f L hf
+  -- (a) the class program against the block program on the first n1 rows
+  have ha : CvP (fun n => matsLaw P.M n) (fun w Ws => Q1 w Ws - Q2' w Ws) 0 := by
+    have hcol : ∀ s : Fin K, Stab.MsToZero (fun w Ws i =>
+        maskA P c (n1 w c) (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws) i s
+          - maskA P c (n1 w c) (gvarsT P.mat P.tr (cX P n1) w K Ws) i s) := by
+      intro s
+      refine Stab.msToZero_of_le (c := 1) (fun w Ws => ?_) (Stab.msToZero_comm.1 (gvar_close P d hD hdD hd hφ H K s))
+      rw [one_mul]
+      unfold Stab.ms
+      refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg w)
+      unfold maskA
+      by_cases h : P.outC s = c ∧ (i : ℕ) < n1 w c
+      · simp only [h, and_self, ite_true]
+        exact le_rfl
+      · simp only [h, ite_false, sub_self]
+        rw [zero_pow two_ne_zero]
+        exact sq_nonneg _
+    have hb : Stab.BddInProb (fun w Ws => (∑ i : Fin w,
+        ‖maskA P c (n1 w c) (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws) i‖ ^ 2) / w) := by
+      have hcv := cvp_class_sum P d hD hdD hφ H K c (fun u => ‖u‖ ^ 2) 1 Stab.pseudoLipschitz_normSq
+      refine bdd_of_le (Stab.bddInProb_of_tendsto _ hcv) fun w Ws => ?_
+      refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg w)
+      by_cases hi : (i : ℕ) < n1 w c
+      · rw [maskA_of_lt P c _ hi, if_pos (lt_of_lt_of_le hi (H.le12 w c))]
+      · rw [maskA_of_ge P c _ hi]
+        split_ifs <;> simp
+    have h := Stab.avg_transfer (fun w Ws => maskA P c (n1 w c) (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws))
+      (fun w Ws => maskA P c (n1 w c) (gvarsT P.mat P.tr (cX P n1) w K Ws)) hcol hb hf
+    intro ε hε
+    have hsumeq : ∀ (w : ℕ) (Ws : Idx P.M w → ℝ),
+        (∑ i : Fin w, f (maskA P c (n1 w c) (gvarsT P.mat P.tr (cX P n1) w K Ws) i)) / w
+          - (∑ i : Fin w, f (maskA P c (n1 w c) (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws) i)) / w
+          = Q1 w Ws - Q2' w Ws := by
+      intro w Ws
+      simp only [hQ1, hQ2', ← sub_div, ← Finset.sum_sub_distrib]
+      congr 1
+      refine Finset.sum_congr rfl fun i _ => ?_
+      by_cases hi : (i : ℕ) < n1 w c
+      · rw [maskA_of_lt P c _ hi, maskA_of_lt P c _ hi]
+        simp [hi]
+      · rw [maskA_of_ge P c _ hi, maskA_of_ge P c _ hi]
+        simp [hi]
+    have := h ε hε
+    simp only [hsumeq] at this
+    simpa using this
+  sorry
+
+end Averages
 
 end TensorEngine.Blocks

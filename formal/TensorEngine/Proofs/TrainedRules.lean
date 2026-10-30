@@ -75,8 +75,8 @@ theorem propagation_zdot_identity_holds : propagation_zdot_identity := by
 
 theorem propagation_zdot_scaling_holds : propagation_zdot_scaling := by
   intro N κ σ fi fo ε ς hN
-  rw [rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, Real.rpow_sub hN, ← Real.rpow_add hN,
-    ← Real.rpow_add hN, ← Real.rpow_add hN, ← Real.rpow_add hN, ← Real.rpow_add hN]
+  rw [← Real.rpow_sub hN, rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, ← Real.rpow_add hN,
+    ← Real.rpow_add hN, ← Real.rpow_add hN, ← Real.rpow_add hN]
   congr 1
   ring
 
