@@ -135,6 +135,7 @@ def _tangent(opt, manifold):
                                  if t.unit_ball() is not None]
                          + [_tangent(MUON, Stiefel(step="tangent")), _tangent(DUAL, Stiefel(step="tangent"))],
                          ids=lambda v: v.name)
+@pytest.mark.usefixtures("one_thread")
 def test_mlp_width_tangent_step(opt):
     """Every transform with a unit ball (`Transform.unit_ball`) taking the tangent step on the Frobenius sphere, and
     Muon's and DUAL's on the Stiefel manifold (the ℓ∞ ball's ADMM is too slow there at width 1024): the measured

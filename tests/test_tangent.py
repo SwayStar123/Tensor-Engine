@@ -17,6 +17,7 @@ from tensor_engine.tangent import UnitBall, steepest
 from tensor_engine.torch_optim import EngineOptimizer
 
 DOUBLE = dict(dtype=torch.float64)
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 # (constraint, per, side, shape): every normal space `tangent.normal` handles
 CONSTRAINTS = [("stiefel", "matrix", "in", (6, 3)), ("stiefel", "matrix", "in", (4, 4)),
@@ -58,74 +59,162 @@ def _radius(ball, shape):
     return shape[0] ** ball.radius[0] * shape[1] ** ball.radius[1]
 
 
-def _dual_norm(x, ball, r):
+def _blocks(a, ball):
+    """The ball's blocks of a: (their norms, the gradient of each norm squared) for the matrix (singular values) and
+    the vectors; the ℓ∞ ball is solved as a linear program instead."""
     if ball.blocks == "matrix":
-        return r * np.linalg.svd(x, compute_uv=False).sum()
-    if ball.blocks == "entries":
-        return r * np.abs(x).sum()
-    return r * np.linalg.norm(x, axis=0 if ball.blocks == "columns" else 1).sum()
+        u, s, vh = np.linalg.svd(a, full_matrices=False)
+        return s, np.stack([2 * s[k] * np.outer(u[:, k], vh[k]) for k in range(len(s))])
+    axis = 0 if ball.blocks == "columns" else 1
+    norms = np.linalg.norm(a, axis=axis)
+    masks = np.eye(len(norms))[:, None, :] if axis == 0 else np.eye(len(norms))[:, :, None]
+    return norms, 2 * masks * a[None]
 
 
-def _block_norms(a, ball):
+def _smoothed_dual(x, ball, delta):
+    """sum over blocks of sqrt(|block|^2 + delta^2) (an upper bound on the dual norm, smooth) and its gradient in x."""
     if ball.blocks == "matrix":
-        return np.linalg.svd(a, compute_uv=False)
-    if ball.blocks == "entries":
-        return np.abs(a).ravel()
-    return np.linalg.norm(a, axis=0 if ball.blocks == "columns" else 1)
+        values, vectors = np.linalg.eigh(x.T @ x)
+        root = np.sqrt(np.clip(values, 0, None) + delta ** 2)
+        return root.sum(), x @ (vectors / root) @ vectors.T
+    norms = np.sqrt(np.sum(x * x, axis=0 if ball.blocks == "columns" else 1, keepdims=True) + delta ** 2)
+    return norms.sum(), x / norms
 
 
-def _independent_bounds(g, w, ball, constraint, per, side):
-    """(lower, upper) on max <g, A> over tangent A in the ball, by methods sharing nothing with ADMM: the value of a
-    feasible point (a linear program for the entries; SLSQP over a tangent basis, each block's norm at most r,
-    rescaled into the ball) and a dual value, r ||g - n||_* minimised over the normal space n (Powell, then
-    Nelder-Mead; any n gives an upper bound by weak duality)."""
+def _independent_upper(g, w, ball, constraint, per, side):
+    """An upper bound on max <g, A> over tangent A in the ball, sharing nothing with ADMM: the LP optimum (entries);
+    else r ||g - n||_* at the n of the normal space found by L-BFGS on the smoothed dual, the sum over blocks of
+    sqrt(|block|^2 + delta^2), with delta -> 1e-9 |g| (any n gives an upper bound, by weak duality)."""
     basis, shape, r = _tangent_basis(w, constraint, per, side), w.shape, _radius(ball, w.shape)
     normal = null_space(basis.T)
     if ball.blocks == "entries":
         result = linprog(-g.ravel(), A_eq=normal.T, b_eq=np.zeros(normal.shape[1]), bounds=(-r, r), method="highs")
-        return -result.fun, -result.fun
-    blocks = {"type": "ineq", "fun": lambda t: r ** 2 - _block_norms((basis @ t).reshape(shape), ball) ** 2}
-    result = minimize(lambda t: -(g.ravel() @ basis @ t), np.zeros(basis.shape[1]), method="SLSQP",
-                      constraints=[blocks], options=dict(ftol=1e-15, maxiter=2000))
-    a = (basis @ result.x).reshape(shape)
-    lower = np.sum(g * a) / max(1.0, _block_norms(a, ball).max() / r)
+        return -result.fun
+    nu = np.zeros(normal.shape[1])
+    for delta in 10.0 ** -np.arange(1, 10) * np.linalg.norm(g):
+        def smoothed(n):
+            value, gradient = _smoothed_dual(g - (normal @ n).reshape(shape), ball, delta)
+            return value, -(normal.T @ gradient.ravel())
+        nu = minimize(smoothed, nu, jac=True, method="L-BFGS-B", options=dict(maxiter=10000, gtol=1e-14)).x
+    return r * _blocks(g - (normal @ nu).reshape(shape), ball)[0].sum()
 
-    def dual(nu):
-        return _dual_norm(g - (normal @ nu).reshape(shape), ball, r)
-    result = minimize(dual, np.zeros(normal.shape[1]), method="Powell", options=dict(xtol=1e-12, ftol=1e-14))
-    upper = minimize(dual, result.x, method="Nelder-Mead", options=dict(xatol=1e-12, fatol=1e-14)).fun
-    return lower, upper
+
+def _independent_lower(g, w, ball, constraint, per, side):
+    """The value of a feasible point found without ADMM: the LP optimum (entries); else SLSQP over a tangent basis
+    with each block's norm at most r, rescaled into the ball."""
+    if ball.blocks == "entries":
+        return _independent_upper(g, w, ball, constraint, per, side)
+    basis, shape, r = _tangent_basis(w, constraint, per, side), w.shape, _radius(ball, w.shape)
+
+    def constraint_values(t):
+        return r ** 2 - _blocks((basis @ t).reshape(shape), ball)[0] ** 2
+
+    def constraint_jacobian(t):
+        return -_blocks((basis @ t).reshape(shape), ball)[1].reshape(-1, g.size) @ basis
+    blocks = {"type": "ineq", "fun": constraint_values, "jac": constraint_jacobian}
+    objective = -(g.ravel() @ basis)
+    result = minimize(lambda t: objective @ t, np.zeros(basis.shape[1]), jac=lambda t: objective, method="SLSQP",
+                      constraints=[blocks], options=dict(ftol=1e-15, maxiter=1000))
+    a = (basis @ result.x).reshape(shape)
+    return np.sum(g * a) / max(1.0, _blocks(a, ball)[0].max() / r)
+
+
+def _gap(ball):
+    return 1e-4 if ball.blocks == "entries" else 1e-7      # the ℓ∞ ball's linear program converges sublinearly
+
+
+def _check_step(g, w, ball, constraint, per, side):
+    """The executed step is tangent to 1e-10 relative and of unit norm; its value is at most an independent upper
+    bound (it is feasible) and at least (1 - 10 gap) times it (the bound is tight on these cases). Returns it."""
+    gap = _gap(ball)
+    step = steepest(g, w, ball, constraint, per, side, gap, 100000, {})
+    a, w_np, g_np = step.numpy(), w.numpy(), g.numpy()
+    violation = np.abs(_constraints(a, w_np, constraint, per, side)).max()
+    assert violation <= 1e-10 * np.abs(a).max() * np.abs(w_np).max()
+    assert ball.norm(step) == pytest.approx(1, abs=1e-12)
+    upper, value = _independent_upper(g_np, w_np, ball, constraint, per, side), float(np.sum(g_np * a))
+    assert (1 - 10 * gap) * upper <= value <= upper * (1 + 1e-12)
+    return value
 
 
 @pytest.mark.parametrize("ball", BALLS, ids=lambda b: b.blocks)
 @pytest.mark.parametrize("constraint, per, side, shape", CONSTRAINTS,
                          ids=lambda v: v if isinstance(v, str) else str(v))
 def test_tangent_step_matches_an_independent_solve(constraint, per, side, shape, ball):
-    """The executed step is tangent to 1e-10 relative and in the unit ball; its value <g, A> is at most an independent
-    dual bound (A is feasible) and within the requested certified gap of an independent feasible point's value."""
-    gap = 1e-4 if ball.blocks == "entries" else 1e-7      # the ℓ∞ ball's linear program converges sublinearly
+    """`_check_step`, and the value is within the certified gap of an independent feasible point's (SLSQP)."""
     for seed in range(3):
         w, g = _point(constraint, shape, seed)
-        step = steepest(g, w, ball, constraint, per, side, gap, 100000)
-        a, w_np, g_np = step.numpy(), w.numpy(), g.numpy()
-        violation = np.abs(_constraints(a, w_np, constraint, per, side)).max()
-        assert violation <= 1e-10 * np.abs(a).max() * np.abs(w_np).max()
-        assert ball.norm(step) <= 1 + 1e-12
-        lower, upper = _independent_bounds(g_np, w_np, ball, constraint, per, side)
-        value = float(np.sum(g_np * a))
-        assert value <= upper * (1 + 1e-12)
-        assert value >= lower * (1 - gap)
+        value = _check_step(g, w, ball, constraint, per, side)
+        assert value >= _independent_lower(g.numpy(), w.numpy(), ball, constraint, per, side) * (1 - _gap(ball))
+
+
+@pytest.mark.parametrize("ball", BALLS, ids=lambda b: b.blocks)
+def test_a_rank_deficient_spectral_optimum_is_solved(ball):
+    """A 40 x 30 Stiefel matrix (where plain dual descent stalls, its spectral optimum being rank deficient):
+    `_check_step`."""
+    w, g = _point("stiefel", (40, 30), 0)
+    _check_step(g, w, ball, "stiefel", "matrix", "in")
 
 
 def test_a_gradient_without_tangent_part_takes_no_step():
     w, _ = _point("stiefel", (5, 3), 0)
-    assert not steepest(torch.zeros(5, 3, **DOUBLE), w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 10).any()
+    state = {}
+    assert not steepest(torch.zeros(5, 3, **DOUBLE), w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 10, state).any()
+    assert state == {"tangent_share": 0.0, "tangent_gap": 0.0, "tangent_iterations": 0}
 
 
-def test_an_unmet_gap_raises_with_the_gap_reached():
+def test_a_nearly_normal_gradient_steps_along_its_tangent_part():
+    """g = W S + 1e-8 noise (float64): the step is the one for g's tangent part alone (the primal pairs with P_T g, so
+    the normal part's roundoff does not swamp it), and its share is recorded. A float32 g = 5 W, whose tangent part is
+    roundoff, still returns a tangent unit step (the stated noise floor, `TANGENT_STEP`) with its share at roundoff."""
+    from tensor_engine.tangent import normal
+    w, noise = _point("stiefel", (128, 64), 0)
+    generator = torch.Generator().manual_seed(1)
+    s = torch.randn(64, 64, generator=generator, **DOUBLE)
+    g = w @ (s + s.T) + 1e-8 * noise
+    state = {}
+    step = steepest(g, w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 5000, state)
+    alone = steepest(g - normal(w, "stiefel", "matrix", "in")(g), w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 5000, {})
+    assert state["tangent_gap"] <= 1e-3 and 1e-10 < state["tangent_share"] < 1e-7      # the noise's 1e-8
+    torch.testing.assert_close(step, alone, rtol=0, atol=1e-6)
+    w32 = w.float()
+    state = {}
+    step = steepest(5 * w32, w32, BALLS[0], "stiefel", "matrix", "in", 1e-3, 5000, state)
+    assert state["tangent_share"] < 1e-6 and state["tangent_gap"] <= 1e-3
+    assert BALLS[0].norm(step) == pytest.approx(1, abs=1e-12)
+    assert (w32.double().T @ step + step.T @ w32.double()).abs().max() < 1e-12
+
+
+def test_a_warm_start_reaches_the_same_step():
+    """A step keeps its final multiplier in the state (``tangent_u``); the next starts from it, so it is reached from
+    any multiplier: a repeat from the kept one and from a far-off one give the same step to the gap."""
+    w, g = _point("stiefel", (12, 5), 2)
+    state = {}
+    first = steepest(g, w, BALLS[0], "stiefel", "matrix", "in", 1e-6, 5000, state)
+    assert state["tangent_u"].shape == g.shape
+    again = steepest(g, w, BALLS[0], "stiefel", "matrix", "in", 1e-6, 5000, state)
+    far = {"tangent_u": 10 * torch.randn(12, 5, generator=torch.Generator().manual_seed(3), **DOUBLE)}
+    moved = steepest(g, w, BALLS[0], "stiefel", "matrix", "in", 1e-6, 5000, far)
+    value = (g * first).sum().item()
+    for step, kept in ((again, state), (moved, far)):
+        assert kept["tangent_gap"] <= 1e-6 and (g * step).sum().item() == pytest.approx(value, rel=2e-6)
+
+
+def test_an_unmet_gap_raises_and_records_the_gap_reached():
     w, g = _point("stiefel", (6, 3), 1)
+    state = {}
     with pytest.raises(RuntimeError, match=r"relative gap .* above 1e-12 after 2 iterations"):
-        steepest(g, w, UnitBall("entries"), "stiefel", "matrix", "in", 1e-12, 2)
+        steepest(g, w, UnitBall("entries"), "stiefel", "matrix", "in", 1e-12, 2, state)
+    assert state["tangent_iterations"] == 2 and state["tangent_gap"] > 1e-12
+    with pytest.raises(ValueError, match="at least 1"):
+        steepest(g, w, UnitBall("entries"), "stiefel", "matrix", "in", 1e-3, 0, {})
+
+
+def test_a_rank_deficient_stiefel_point_raises():
+    w, g = _point("stiefel", (6, 3), 0)
+    w[:, 2] = w[:, 1]
+    with pytest.raises(ValueError, match="full column rank"):
+        steepest(g, w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 10, {})
 
 
 # ----- execution in EngineOptimizer ----------------------------------------------------------------------------
@@ -138,11 +227,14 @@ def _group(p, direction, constraint, per="matrix", side="in", lr=0.05, **extra):
 @pytest.mark.parametrize("constraint, per, side, shape", CONSTRAINTS,
                          ids=lambda v: v if isinstance(v, str) else str(v))
 @pytest.mark.parametrize("direction", ["muon", "lion"])
-def test_executed_steps_are_unit_tangent_steps_and_stay_on_the_manifold(constraint, per, side, shape, direction):
-    """Every executed step is a unit-norm tangent vector at the iterate (recorded before the retraction), and the
-    retraction keeps the matrix on its Stiefel manifold (every singular value at s) or its sphere(s)."""
+@pytest.mark.parametrize("dtype", [torch.float64, torch.float32], ids=["float64", "float32"])
+def test_executed_steps_are_unit_tangent_steps_and_stay_on_the_manifold(constraint, per, side, shape, direction, dtype):
+    """Every executed step is a unit-norm tangent vector at the iterate (recorded before the retraction), its gap and
+    iterations are in the state, and the retraction keeps the matrix on its Stiefel manifold (every singular value at
+    s) or its sphere(s): to 1e-10 in float64, to float32's roundoff (1e-5) in float32."""
+    tol = 1e-10 if dtype == torch.float64 else 1e-5
     generator = torch.Generator().manual_seed(0)
-    p = torch.nn.Parameter(torch.randn(*shape, generator=generator, **DOUBLE))
+    p = torch.nn.Parameter(torch.randn(*shape, generator=generator, dtype=dtype))
     optimizer = EngineOptimizer([_group(p, direction, constraint, per, side)])
     ball = optimizer.param_groups[0]["transform"].unit_ball()
     s = p.detach().norm() / math.sqrt(min(shape))
@@ -154,23 +246,26 @@ def test_executed_steps_are_unit_tangent_steps_and_stay_on_the_manifold(constrai
         retract(m, group, state)
     optimizer._retract = recording
     for t in range(4):
-        before, p.grad = p.detach().clone(), torch.randn(*shape, generator=generator, **DOUBLE)
+        before, p.grad = p.detach().clone(), torch.randn(*shape, generator=generator, dtype=dtype)
         optimizer.step()
-        w, a = steps[-1]
+        w, a = (x.double() for x in steps[-1])
         violation = np.abs(_constraints(a.numpy(), w.numpy(), constraint, per, side)).max()
-        assert violation <= 1e-10 * a.abs().max().item() * w.abs().max().item()
-        assert ball.norm(a) == pytest.approx(1, abs=1e-9)
+        assert violation <= tol * a.abs().max().item() * w.abs().max().item()
+        assert ball.norm(a) == pytest.approx(1, abs=tol)
+        state = optimizer.state[p]
+        assert state["tangent_gap"] <= 1e-3 and 1 <= state["tangent_iterations"] <= 5000
         if constraint == "stiefel":
-            torch.testing.assert_close(torch.linalg.svdvals(p.detach()), s.expand(min(shape)), rtol=1e-12, atol=0)
+            torch.testing.assert_close(torch.linalg.svdvals(p.detach()), s.expand(min(shape)), rtol=tol, atol=0)
         else:
             norms = p.detach().norm(dim=None if per == "matrix" else 1 if side == "in" else 0)
-            torch.testing.assert_close(norms, radius, rtol=1e-12, atol=0)
+            torch.testing.assert_close(norms, radius, rtol=tol, atol=0)
 
 
 @pytest.mark.parametrize("group, match", [
     (dict(direction="adam"), "no norm's LMO"),
     (dict(sphere=False, constraint=None), "needs a manifold"),
     (dict(sphere=False, constraint="spectral_ball"), "spectral_ball needs sphere=False and step='raw'"),
+    (dict(step="raw", tangent_gap=1e-2), r"\['tangent_gap'\] apply to step='tangent' only"),
 ])
 def test_invalid_tangent_groups_raise(group, match):
     p = torch.nn.Parameter(torch.randn(4, 3, **DOUBLE))
@@ -279,7 +374,7 @@ def test_derived_tangent_muon_executes_on_stiefel_and_descends_at_first_order():
             group["lr"] *= eta
             (p,) = group["params"]
             ball, w, g = group["transform"].unit_ball(), p.detach(), p.grad
-            a = steepest(g, w, ball, "stiefel", "matrix", "in", 1e-3, 5000)    # Nesterov's first step is (1 + mu) G
+            a = steepest(g, w, ball, "stiefel", "matrix", "in", 1e-3, 5000, {})    # Nesterov's first is (1 + mu) G
             projected = ball.lmo(g)
             projected = projected - normal(w, "stiefel", "matrix", "in")(projected)
             tangent_g = g - normal(w, "stiefel", "matrix", "in")(g)

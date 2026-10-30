@@ -1,16 +1,20 @@
 """Steepest descent on a constraint set's tangent space (`calculus.ManifoldStep.TANGENT`): the step maximises <G, A>
-over the tangent vectors A at W with ||A|| <= 1 in the transform's norm (`calculus.Transform.unit_ball`). Derived here
-from first principles (claim `tangent_duality`).
+over tangent A at W with ||A|| <= 1 in the transform's norm (`calculus.Transform.unit_ball`); derived here from first
+principles.
 
-Duality: the normal space N at W (Stiefel: {W S, S symmetric}; a sphere: multiples of each unit vector) is orthogonal
-to every tangent A, so for every X in G + N, <G, A> = <X, A> <= ||X||_* (the dual norm, <X, lmo(X)>); the minimum
-over X equals the maximum over A (a linear objective over a compact convex set with interior point 0). Dual descent
-on ||X||_* alone does not recover A where the optimum is not an extreme point of the ball (the ℓ∞ ball's linear
-program; a rank-deficient spectral optimum, e.g. a 40 x 30 Stiefel matrix), so the step is found by ADMM on A = Z, A
-tangent, Z in the ball (the ball's projection): its scaled multiplier U gives the dual point X = P_T G + P_N(rho U),
-its tangent iterate rescaled into the ball the primal, so every iterate carries a certified gap ||X||_* - <G, A>. The
-executed step is exactly tangent (P_T in float64 at the actual W) and in the ball; only its optimality is
-approximate, to the relative gap ``gap``; not reaching it in ``iterations`` raises.
+Certificate (weak duality, claim `tangent_duality`): the normal space N at W (Stiefel: {W S, S symmetric}; a sphere:
+multiples of each unit vector) is orthogonal to every tangent A, so <G, A> = <X, A> <= ||X||_* = <X, lmo(X)> for every
+X in G + N. The step is found by ADMM on A = Z, A tangent, Z in the ball (plain dual descent stalls where the optimum
+is no extreme point of the ball: the ℓ∞ ball's linear program, a rank-deficient spectral optimum): its scaled
+multiplier U gives the dual point X = P_T G + P_N(rho U), its tangent iterate the primal, normalised to unit norm.
+ADMM iterates in float32 (float64 for a float64 parameter) from the previous step's U; the primal, its projection
+and the certificate are float64, so the step is exactly tangent with unit norm and optimal to the relative gap
+``gap``. Not reaching it in ``iterations`` raises.
+
+Cost per step, measured single-threaded on CPU (float32, gap 1e-3): Muon's ~15x a raw Newton-Schulz step for a square
+matrix (2 iterations, 0.6 s at 512^2), ~150-200x for a rectangular one (~10^2 iterations, 1.5 s at 512 x 256, 12 s at
+1024 x 512); the ℓ∞ ball (Lion, DUAL's sign) converges sublinearly, ~10^3 iterations, ~10^5x a sign step (17 s at
+512^2). The warm start saves ~30% of the iterations on a rectangular matrix, none on the ℓ∞ ball.
 """
 from __future__ import annotations
 
@@ -79,10 +83,10 @@ class UnitBall:
 
 
 def normal(w, constraint: str | None, per: str, side: str):
-    """P_N: the Frobenius projection onto the normal space at w (claim `tangent_duality`), as a function. Stiefel
-    (tall): a -> W S, S symmetric solving W^T W S + S W^T W = W^T a + a^T W (a Lyapunov equation in W^T W's
-    eigenbasis, exact off the manifold too); a per-vector sphere: each row's multiple <w_i, a_i> / |w_i|^2 of w_i; the
-    wide Stiefel, per-column and per-matrix cases are these for the transpose or the flattened matrix (one row)."""
+    """P_N, the Frobenius projection onto the normal space at w (claim `tangent_duality`), as a function. Stiefel
+    (tall, of full column rank, else it raises): a -> W S, S symmetric solving W^T W S + S W^T W = W^T a + a^T W in
+    W^T W's eigenbasis; a per-vector sphere: each row's multiple <w_i, a_i> / |w_i|^2 of w_i. The wide Stiefel,
+    per-column and per-matrix cases are these for the transpose or the flattened matrix (one row)."""
     import torch
 
     if constraint == "stiefel" and w.shape[0] < w.shape[1] or constraint is None and per == "row" and side == "out":
@@ -90,6 +94,9 @@ def normal(w, constraint: str | None, per: str, side: str):
         return lambda a: project(a.T).T
     if constraint == "stiefel":
         d, v = torch.linalg.eigh(w.T @ w)
+        if not d.min() > d.max() * w.shape[1] * torch.finfo(d.dtype).eps:
+            raise ValueError(f"a tangent step on a Stiefel manifold needs W of full column rank (W^T W's eigenvalues "
+                             f"{d.min().item():.3g} .. {d.max().item():.3g})")
         scale = d[:, None] + d[None, :]
         return lambda a: w @ (v @ ((v.T @ (w.T @ a + a.T @ w) @ v) / scale) @ v.T)
     if per == "matrix":
@@ -101,33 +108,66 @@ def normal(w, constraint: str | None, per: str, side: str):
     return lambda a: w * ((w * a).sum(1, keepdim=True) / squares)
 
 
-def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, gap: float, iterations: int):
-    """The tangent step at w for the (filtered) gradient g: tangent, in ``ball``, with certified relative gap
-    (||X||_* - <g, A>) / ||X||_* <= ``gap``. Zero when g's tangent part is exactly zero (every feasible A then gives 0);
-    undamped, so a tangent part at roundoff takes a unit step, like every undamped scale-invariant step."""
+def _checked(k: int) -> bool:
+    """Whether iteration k (1-based) checks the gap: 1, 2, 4, 8, then every 16th (a check costs about two
+    iterations: the primal's norm and the dual's LMO)."""
+    return k & (k - 1) == 0 if k < 16 else k % 16 == 0
+
+
+def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, gap: float, iterations: int,
+             state: dict):
+    """The tangent step at w for the (filtered) gradient g, in float64: tangent, of unit norm in ``ball``, with
+    certified relative gap (||X||_* - <g, A>) / ||X||_* <= ``gap``. ADMM starts from the cold iterate lmo(P_T g) and
+    the previous step's multiplier (``state``'s ``tangent_u``); ``state`` records the gap reached, the iterations
+    taken and the share ||P_T g||_F / ||g||_F of g's tangent part. Zero when that part is exactly zero (every feasible
+    A then gives 0)."""
     import torch
 
-    g, w = g.double(), w.double()
-    project_normal = normal(w, constraint, per, side)
-    tangent_g = g - project_normal(g)
+    if iterations < 1:
+        raise ValueError(f"tangent step: iterations {iterations} must be at least 1")
+    g64 = g.double()
+    exact = normal(w.double(), constraint, per, side)
+    tangent_g = g64 - exact(g64)
+    state["tangent_share"] = (tangent_g.norm() / g64.norm()).item() if g.any() else 0.0
     if not tangent_g.any():
-        return torch.zeros_like(g)
-    z = ball.lmo(tangent_g)
-    rho = (tangent_g * z).sum() / (z * z).sum()      # the scale of g per unit step
-    u = torch.zeros_like(g)
-    primal, dual, best = -math.inf, math.inf, None
-    for _ in range(iterations):
+        state.update(tangent_gap=0.0, tangent_iterations=0)
+        return torch.zeros_like(tangent_g)
+    dtype = torch.float64 if w.dtype == torch.float64 else torch.float32
+    work = exact if dtype == torch.float64 else normal(w.to(dtype), constraint, per, side)
+    tangent_work = tangent_g.to(dtype)
+    first = ball.lmo(tangent_work)
+    rho = (tangent_work * first).sum() / (first * first).sum()      # the scale of g per unit step
+
+    def advance(z, u):
         a = z - u
-        a = a - project_normal(a) + tangent_g / rho
+        a = a - work(a) + tangent_work / rho
         z = ball.project(a + u)
-        u += a - z
-        step = a / max(1.0, ball.norm(a))
-        value = (g * step).sum().item()
-        if value > primal:
-            primal, best = value, step
-        x = tangent_g + project_normal(rho * u)
+        return a, z, u + a - z
+
+    primal, best, dual = -math.inf, None, math.inf
+
+    def record(a, u) -> None:
+        """Add the bounds at (a, u): the primal a made exactly tangent and of unit norm, if it ascends; the dual at u."""
+        nonlocal primal, best, dual
+        step = a.double() - exact(a.double())
+        if (tangent_g * step).sum() > 0:
+            step = step / ball.norm(step)
+            value = (tangent_g * step).sum().item()
+            if value > primal:
+                primal, best = value, step
+        x = tangent_g + exact(rho.double() * u.double())
         dual = min(dual, (x * ball.lmo(x)).sum().item())
-        if dual - primal <= gap * dual:
-            return best
-    raise RuntimeError(f"tangent step: relative gap {(dual - primal) / dual:.3g} above {gap} after {iterations} "
-                       f"iterations ({TANGENT_DUALITY.name}'s certificate); raise tangent_iterations or tangent_gap")
+
+    z, u, k = first, state.get("tangent_u", torch.zeros_like(first)), 0
+    while best is None or dual - primal > gap * dual:
+        if k >= iterations:
+            reached = (dual - primal) / dual
+            state.update(tangent_u=u, tangent_gap=reached, tangent_iterations=k)
+            raise RuntimeError(f"tangent step: relative gap {reached:.3g} above {gap} after {k} iterations "
+                               f"({TANGENT_DUALITY.name}'s certificate); raise tangent_iterations or tangent_gap")
+        k += 1
+        a, z, u = advance(z, u)
+        if _checked(k) or k == iterations:
+            record(a, u)
+    state.update(tangent_u=u, tangent_gap=(dual - primal) / dual, tangent_iterations=k)
+    return best

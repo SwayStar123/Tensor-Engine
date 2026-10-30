@@ -877,8 +877,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       buys maximality, not safety"); open as a per-transform step (normalised SGD, declared non-worst-case update
       structures) with the duality-based optimizer below;
     - per-slice orthogonal init of a fused matrix (one stored QKV is drawn as one orthogonal matrix, `init_law`);
-    - steepest descent on the manifold (done: `step="tangent"`, ADMM with a certified gap). Open: warm-starting its
-      multiplier across steps; the ℓ∞ ball (Lion, DUAL's sign) converges sublinearly (~10^3 iterations at gap 1e-3);
+    - steepest descent on the manifold (done: `step="tangent"`, ADMM with a certified gap). Open: its cost, per step
+      ~15x a raw Muon step (square), ~150-200x (rectangular, ~10^2 ADMM iterations), ~10^5x a sign step for the ℓ∞
+      ball (Lion, DUAL's sign: ~10^3 iterations); the multiplier's warm start saves ~30% (rectangular) only;
     - **Precision theory (2026-10-25; cloud task 16).** Number formats as rules. Format constants (max, min, u)
       against each tensor's scaling exponents give, per group:
       - update stagnation under low-precision weights (per width / depth / schedule tail);

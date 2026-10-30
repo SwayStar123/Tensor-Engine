@@ -6,10 +6,9 @@ Every param group carries, besides ``lr`` (and ``eps``), how its parameter is up
 (kept at its init radius), ``per`` ("matrix" or "row") and ``step`` ("normalized", the default as in
 `calculus.Manifold`: the step is rescaled to lr * radius; "raw": the transform's own step; "tangent": steepest
 descent on the sphere's or Stiefel manifold's tangent space in the transform's norm, `tangent.steepest`, to the
-certified relative gap ``tangent_gap`` (default 1e-3) within ``tangent_iterations`` (default 5000), else it raises),
-and
-``out_ndim``: how many leading dims are output dims (the rest
-are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model)
+certified relative gap ``tangent_gap`` (default 1e-3) within ``tangent_iterations`` (default 5000), else it raises;
+the gap and iterations reached are in each matrix's state), and ``out_ndim``: how many leading dims are output
+dims (the rest are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model)
 matrix; ``side``: for per="row", which vectors are unit: "in" (fan-in vectors, rows) or "out" (fan-out
 vectors, columns). nGPT normalises the vectors along the model (residual stream) dimension, which is
 the fan-in of W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.
@@ -46,6 +45,7 @@ from .walk import noise_walk as derived_walk
 
 
 CONSTRAINTS = (None, "stiefel", "spectral_ball")
+TANGENT_DEFAULTS = {"tangent_gap": 1e-3, "tangent_iterations": 5000}      # a tangent group's (`tangent.steepest`)
 
 
 def momentum_walk(t: int, beta: float) -> float:
@@ -153,7 +153,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         self.score_clip = score_clip
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False, constraint=None,
                         per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0,
-                        memory_clocks=None, gradient_coupled_l2=False, tangent_gap=1e-3, tangent_iterations=5000)
+                        memory_clocks=None, gradient_coupled_l2=False)
         super().__init__(groups, defaults)
         execution_scale = TrainingScale.weak_force()
         self.beta_duration_rules = []
@@ -285,9 +285,14 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     @staticmethod
     def _validate_tangent(group):
-        if group["step"] != ManifoldStep.TANGENT.value:
-            return
         name = group.get("name", "")
+        if group["step"] != ManifoldStep.TANGENT.value:
+            given = sorted(TANGENT_DEFAULTS.keys() & group.keys())
+            if given:
+                raise ValueError(f"param group {name!r}: {given} apply to step='tangent' only")
+            return
+        for key, value in TANGENT_DEFAULTS.items():
+            group.setdefault(key, value)
         if not group["sphere"]:
             raise ValueError(f"param group {name!r}: a tangent step needs a manifold (sphere=True)")
         if group["transform"].unit_ball() is None:
@@ -679,7 +684,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         transform = group["transform"]
         u = transform.filtered(g, state, group["betas"])
         step = steepest(u, matrix, transform.unit_ball(), group["constraint"], group["per"], group["side"],
-                        group["tangent_gap"], group["tangent_iterations"])
+                        group["tangent_gap"], group["tangent_iterations"], state)
         return step.to(matrix.dtype)
 
     def _direction(self, group, state, g: torch.Tensor) -> torch.Tensor:
