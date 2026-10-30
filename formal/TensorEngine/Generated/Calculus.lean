@@ -76,6 +76,36 @@ def dual_step_scaling : Prop :=
   ∀ (N fo fi : ℝ), 0 < N →
     Real.sqrt (N ^ fo / N ^ fi) = N ^ (((1 : ℝ) / 2) * fo + ((-1 : ℝ) / 2) * fi)
 
+/-- On a real m x n matrix (columns of length m, rows of length n): (a) a column's and a row's l2 norm are at most any c with ||M x|| <= c ||x|| for all x; (b) if every column (row) has norm <= b, ||M x|| <= sqrt(n) b ||x|| (sqrt(m) b ||x||); (c) if every |M_ij| <= a, every column has norm <= sqrt(m) a; if every row has norm <= b, every column has norm <= sqrt(m) b; an entry is at most its column's norm (rows: on the transpose). So between scaled operator, largest-line and largest-entry norms, n_j <= C n_k with C the scales' ratio times 1 or the square root of one count. (d) Weak duality: <H_k, D> <= d_k for every k gives <sum H_k, D> <= sum d_k; columns of norm <= 1 give <H, D> <= sum_j ||H_j||, entries |D_ij| <= 1 give <H, D> <= sum |H_ij| (the operator norm's dual: `dual_step` (c)); so a decomposition G = sum G_k bounds the steepest value OPT in the max by sum ||G_k||_k*, and OPT <= ||G||_k*. (e) If n_k(D) = 1, <G, D> = ||G||_k* and n_j <= C n_k, D / max(1, max_j n_j(D)) is in every ball with <G, .> >= OPT / max(1, C). Formalised: (a)-(e), (e) over the norms' values; not: that (a)-(c) are attained (checked numerically). Exponent reading: sqrt(N^size) = N^(size / 2).
+    Used by: max_norm.bound (an upper bound on the ratio of two use norms of a parameter: the use governing their max, `max_norm.governing` along the scaling axes and `max_norm.plan` at the executed sizes).
+    Read by (generated): max_norm.bound. -/
+def max_norm_step_identity : Prop :=
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (c : ℝ),
+    (∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) →
+      (∀ j, ∑ i, M i j ^ 2 ≤ c ^ 2) ∧ ∀ i, ∑ j, M i j ^ 2 ≤ c ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (b : ℝ), (∀ j, ∑ i, M i j ^ 2 ≤ b ^ 2) →
+    ∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ (Real.sqrt n * b) ^ 2 * ∑ j, x j ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (b : ℝ), (∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) →
+    ∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ (Real.sqrt m * b) ^ 2 * ∑ j, x j ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (a : ℝ), (∀ i j, M i j ^ 2 ≤ a ^ 2) →
+    ∀ j, ∑ i, M i j ^ 2 ≤ (Real.sqrt m * a) ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (b : ℝ), (∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) →
+    ∀ j, ∑ i, M i j ^ 2 ≤ (Real.sqrt m * b) ^ 2) ∧
+  (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (i : Fin m) (j : Fin n), M i j ^ 2 ≤ ∑ i', M i' j ^ 2) ∧
+  (∀ (K m n : ℕ) (H : Fin K → Matrix (Fin m) (Fin n) ℝ) (D : Matrix (Fin m) (Fin n) ℝ) (d : Fin K → ℝ),
+    (∀ k, ∑ i, ∑ j, H k i j * D i j ≤ d k) → ∑ i, ∑ j, (∑ k, H k i j) * D i j ≤ ∑ k, d k) ∧
+  (∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ), (∀ j, ∑ i, D i j ^ 2 ≤ 1) →
+    ∑ i, ∑ j, H i j * D i j ≤ ∑ j, Real.sqrt (∑ i, H i j ^ 2)) ∧
+  (∀ (m n : ℕ) (H D : Matrix (Fin m) (Fin n) ℝ), (∀ i j, |D i j| ≤ 1) →
+    ∑ i, ∑ j, H i j * D i j ≤ ∑ i, ∑ j, |H i j|) ∧
+  ∀ (K : ℕ) (n : Fin K → ℝ) (k : Fin K) (C s v opt : ℝ), n k = 1 → (∀ j, n j ≤ C * n k) →
+    1 ≤ s → (∀ j, n j ≤ s) → (s = 1 ∨ ∃ j, s = n j) → 0 ≤ v → opt ≤ v →
+    (∀ j, n j / s ≤ 1) ∧ opt / max 1 C ≤ v / s
+
+/-- Exponent reading of `max_norm_step_identity` (coefficients generated from the engine). -/
+def max_norm_step_scaling : Prop :=
+  ∀ (N s : ℝ), 0 < N → Real.sqrt (N ^ s) = N ^ (((1 : ℝ) / 2) * s)
+
 /-- If G = U diag(s, ..., s) V^T with r orthonormal columns in U and V (all r singular values equal, the 'comparable singular values' assumption), then s = ||G||_F / sqrt(r) (exact; this is `spectral_entry_scale` read the other way). Exponent: sing = frob - rank/2. The equal-singular-value hypothesis is an assumption of the rule: the identity says nothing about a general spectrum. About the mathematical matrix, not an executable op.
     Used by: calculus._singular (full-rank block: ||G||_F spread over r = min(b_in, b_out) comparable singular values).
     Read by (generated): calculus._singular, calculus._check_spectral_cap. -/

@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — A tied matrix under DUAL steps in its head's norm, with lr n
+
+The head's norm bounds the lookup's by sqrt(vocab) / d (claim `max_norm_step`), so with vocab fixed the head governs
+(`max_norm`). On `deep_transformer(tied=True)` the tied lr is n (eps n^-1/2), every other lr n^0: the head use gets a
+derived n^-1 multiplier, which use norms do not carry (multiplier-weighted norms would give n^0; they are derived after
+the norms). Neither use is lazy.
+
+CPU slopes per doubling (d 32-128, vocab 512, 3 seeds) and why:
+- Head, -1/2 for its init forward and its change. The engine reads the head coherent at init (`provenance`: its
+  input shares source `embed`): the last hidden state carries the input token's own column, so that token's logit is
+  (1/n) n = Θ(1), the other vocab - 1 are CLT, n^-1/2. In a step the batch's tokens' columns move Θ(1), the rest
+  n^-1/2. The RMS over vocab scales like sqrt(a k / vocab + b / n) for k aligned classes, with O(1) amplitudes a, b:
+  -1/2 while the CLT classes dominate (they do at these sizes, so the whole-vocab slope does not test the engine), 0
+  once n >> vocab / k. Measured apart: own logit -0.03, others -0.51; batch columns' change about 0, the rest -0.54;
+  the same under MUON and ADAM. A finite-size crossover, not an engine error.
+- Lookup at 128 positions per step, +0.47 under DUAL and MUON alike (+0.04 at 4 positions), inside DUAL's hard bound
+  (column RMS at most sqrt(vocab) / d of the head's norm per unit lr). Hypothesis, not measured: the step's gradient
+  has rank r ~ min(d, P), P about twice the positions, so a batch column of the rescaled head step moves like
+  lr sqrt(r) / d = n^(1/2) while d < P and flat once d > P; `Dual`'s `rank="full"` reads only the flat regime.
+
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
 All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence

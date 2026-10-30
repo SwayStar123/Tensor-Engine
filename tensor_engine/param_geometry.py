@@ -16,12 +16,16 @@ orientation has its gradient on the selected columns only: its fan-in as an oper
 predicates read that; the stored shape is still `fan_in`.
 
 Each parameter's norm (`ParamNorm`, what `calculus.Dual` takes steepest-descent steps in) is read off the same uses:
-every primitive says how it applies each stored axis of its parameter (`Primitive.param_roles`). torch-free.
+every primitive says how it applies each stored axis of its parameter (`Primitive.param_roles`). Uses that read it
+differently (a tied lookup and head) or read slices of it (a packed bias) give the max of their norms (`max_norm`).
+torch-free.
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 from itertools import groupby
 
 from .exponents import ONE, Mono
@@ -47,17 +51,25 @@ class ParamNorm:
     * "columns" (out axes only: an added vector, a lookup's columns): the largest column's RMS;
     * "rows" (RMS in axes only, a scalar per index): the largest sqrt(fan_in) ||w_row||_2;
     * "sign" (neither: entrywise): max |w|;
-    * None: uses that disagree (a tied embedding and head), sliced uses or no use; ``reason`` says which.
+    * None: no use, a layout with no executed view, or uses whose max no single use's norm bounds along the scaling
+      axes; ``reason`` says which.
 
     Growth does not choose the norm (along a fixed axis norms agree up to constants); ``fan_in`` / ``fan_out`` are one
     block's. ``rows``: leading stored axes (after a stack's members) forming the executed view's rows; ``flipped``: the
-    view holds the block transposed."""
+    view holds the block transposed; ``slice``: a sliced use's part of the single stored axis (`Bias` param_slice).
+    ``uses``: when its uses read it differently or in slices, each use's norm; the parameter's norm is their max
+    (`max_norm`), ``kind`` to ``flipped`` are those of the use whose norm the max is up to a Θ(1) factor along the
+    scaling axes (`max_norm.bound`) and ``rows`` the uses' common view; ``governs``: a use that is so on its group of
+    overlapping parts, the one `max_norm.step` steps by at every size."""
     kind: str | None
     reason: str
     fan_in: Mono = ONE
     fan_out: Mono = ONE
     rows: int = 0
     flipped: bool = False
+    slice: tuple[Fraction, Fraction] | None = None
+    uses: tuple[ParamNorm, ...] = ()
+    governs: bool = False
 
 
 # runs of roles (after a stack's members) -> (kind, flipped, whether the first run is the view's rows); a lookup's in
@@ -90,16 +102,51 @@ def _param_norm(param: Param, uses: list[tuple]) -> ParamNorm:
     """``uses``: (op, whether it reads a one-hot input)."""
     if not uses:
         return ParamNorm(None, "no use applies it")
-    sliced = [op.output.name for op, _ in uses if op.attrs.get("param_slice") is not None]
-    if sliced:
-        return ParamNorm(None, f"{', '.join(sliced)} use slices of it, each its own block: no executed layout")
-    reads = {_use_read(op, lookup): op for op, lookup in uses}
-    names = ", ".join(f"{op.kind} {op.output.name}" for op, _ in uses)
-    if len(reads) > 1:
-        found = "; ".join(f"{op.kind} {op.output.name} as {roles} ({norm})" for (roles, norm), op in reads.items())
-        return ParamNorm(None, f"its uses read different blocks ({found}): their max has no closed-form dual")
-    ((roles, input_norm),) = reads
-    return _block_norm(param, roles, input_norm, names)
+    reads: dict[tuple, list] = {}           # (read, slice) -> the ops reading it so
+    for op, lookup in uses:
+        reads.setdefault((_use_read(op, lookup), op.attrs.get("param_slice")), []).append(op)
+    names = [", ".join(f"{op.kind} {op.output.name}" for op in ops) + (f" [{part[0]}, {part[1]})" if part else "")
+             for (_, part), ops in reads.items()]
+    norms = tuple(dataclasses.replace(_block_norm(param, *read, name), slice=part)
+                  for ((read, part), name) in zip(reads, names))
+    if len(norms) == 1 and norms[0].slice is None:
+        return norms[0]
+    return _max_norm(param, norms, names)
+
+
+def _max_norm(param: Param, norms: tuple[ParamNorm, ...], names: list[str]) -> ParamNorm:
+    """The max of several uses' norms, carried by the use whose norm it is along the scaling axes: on each group of
+    overlapping parts the first use whose norm bounds every other one's up to a Θ(1) factor (`max_norm.governing`),
+    the same rule on every group."""
+    from .max_norm import atom, governing
+    unlaid = [norm.reason for norm in norms if norm.kind is None]
+    if unlaid:
+        return ParamNorm(None, unlaid[0])
+    dims = param.shape[len(param.group_dims):]
+    if len(dims) > 1 and any(norm.slice is not None for norm in norms):
+        return ParamNorm(None, f"slices of a parameter with stored axes {dims}: no executed layout of a sliced block")
+    splits = {norm.rows for norm in norms if norm.kind != "sign"}      # an entrywise norm reads any view
+    if len(splits) > 1:
+        return ParamNorm(None, "its uses split its stored axes into rows and columns differently "
+                               f"({'; '.join(norm.reason for norm in norms)}): no common view")
+    rows = splits.pop() if splits else 0
+    view = (total_size(dims[:rows]), total_size(dims[rows:]))      # a slice's sizes: the axis's, up to a constant
+    parts = [norm.slice or (Fraction(0), Fraction(1)) for norm in norms]
+    plan = governing([atom(norm, *view) for norm in norms], [view] * len(norms), parts, lambda x: x.le(ONE))
+    found = "; ".join(norm.reason for norm in norms)
+    if any(k is None for _, k in plan):
+        return ParamNorm(None, f"the max of its uses' norms ({found}): no use's norm bounds the others' along the "
+                               "scaling axes, so the step's scale depends on the gradient (not derived)")
+    rules = {(norms[k].kind, norms[k].fan_in, norms[k].fan_out) for _, k in plan}
+    if len(rules) > 1:
+        return ParamNorm(None, f"the max of its uses' norms ({found}): its disjoint parts are bounded by norms of "
+                               f"different rules {sorted(map(str, rules))}")
+    lead = norms[plan[0][1]]
+    reason = (f"{lead.kind}: the max of its uses' norms ({found}); along the scaling axes the norm of "
+              f"{', '.join(names[k] for _, k in plan)} up to a Θ(1) factor")
+    leads = {k for _, k in plan}
+    norms = tuple(dataclasses.replace(norm, governs=i in leads) for i, norm in enumerate(norms))
+    return ParamNorm(lead.kind, reason, lead.fan_in, lead.fan_out, rows, lead.flipped, uses=norms)
 
 
 def use_norm(op) -> ParamNorm:
@@ -116,16 +163,34 @@ def _blocks(norm: ParamNorm, members: int, w):
     return w.reshape(math.prod(w.shape[:members]), rows, -1)
 
 
+def slice_bounds(norm: ParamNorm, size: int) -> tuple[int, int]:
+    """(lo, hi) of a use's part of a stored axis of ``size``: its slice, or all of it."""
+    if norm.slice is None:
+        return 0, size
+    lo, hi = (size * end for end in norm.slice)
+    if lo.denominator != 1 or hi.denominator != 1:
+        raise ValueError(f"slice {norm.slice} of a stored axis of size {size}: non-integral endpoints")
+    return int(lo), int(hi)
+
+
+def part(norm: ParamNorm, w):
+    """A use's part of ``w`` (torch, its last axis the sliced one; `Bias` param_slice)."""
+    lo, hi = slice_bounds(norm, w.shape[-1])
+    return w[..., lo:hi]
+
+
 def _vector_axis(norm: ParamNorm) -> int:
     """The view axis holding a "columns" norm's out vectors or a "rows" norm's in vectors (`calculus.Dual.direction`)."""
     return 1 if (norm.kind == "columns") != norm.flipped else 2
 
 
 def norm_value(norm: ParamNorm, members: int, w) -> float:
-    """``w`` (torch) in ``norm``, the largest over its blocks (`_blocks`)."""
+    """``w`` (torch) in ``norm``, the largest over its blocks (`_blocks`) and, for a max of uses' norms, its uses."""
     import torch
     if norm.kind is None:
         raise ValueError(f"no norm: {norm.reason}")
+    if norm.uses:
+        return max(norm_value(use, members, part(use, w)) for use in norm.uses)
     m = _blocks(norm, members, w)
     if norm.kind == "sign":
         return m.abs().max().item()

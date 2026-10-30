@@ -733,7 +733,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `lint`'s liveness cannot execute the GPT-2, both ViT and UNet traces (an explicit `[unchecked]` finding): their
        batch x position flatten, timestep inputs without positions and fixed-length position tables carry concrete traced
        extents `liveness.executed` does not know (record them in `position_extents`, or execute at the example shapes).
-       DUAL refuses tied embeddings (GPT-2, Gemma, Gemma3: the uses read different blocks, no closed-form dual).
+       DUAL on the traced GPT-2 / Gemma / Gemma3 (tied embeddings, now the max-norm step) is not re-run.
        Value ops on float-cast integer ids (`torch.tanh(ids.float())`, `ids.float() + 1`) crash or reject imprecisely;
        only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
@@ -893,9 +893,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - hypothesis: under μP, function-space divergence between precisions is O(n^-1/2);
       - the run-to-run noise floor for the JUPITER protocol.
     - **superset of Modula (2026-10-23).** Missing today:
-      - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied parameter's norm is the
-        max of its uses' (lookup and RMS→RMS operator), whose dual has no closed form: DUAL refuses it. A packed bias
-        with sliced uses is refused (each slice is its own block). Width transfer of one base lr under DUAL is
+      - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied or packed parameter's step
+        is within a factor C of steepest descent in the max of its uses' norms (`max_norm`; for an exact own step, which
+        the executed Newton-Schulz one is not); `Dual(exact=True)` solves it exactly at one SVD per operator use per
+        ADMM iteration, a gradient-dependent number of them, too slow as a default. A max no use's norm bounds along the
+        scaling axes is refused, and the uses' derived multipliers are not in their norms (findings 2026-10-30). A tied
+        lookup's change grows like n^(1/2) at 128 positions, d <= 128 (hypothesis: d below its gradient's rank):
+        `Dual(rank="auto")`, which reads that rank, is not validated on it. Width transfer of one base lr under DUAL is
         validated only by CPU conformance; a GPU lr sweep is not packaged. Grouped W_o's 4-16 head crossover is
         unexplained, steeper under DUAL through the lookup's column step (findings 2026-10-23). Lr-free nulls assume
         dense pure-noise gradients; a lookup on a sphere (Sphere(DUAL)) gets column-sparse ones, not modelled.

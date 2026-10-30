@@ -291,6 +291,91 @@ theorem dual_step_scaling_holds : dual_step_scaling := by
   congr 1
   ring
 
+/-- `‖M x‖² ≤ ‖M‖_F² ‖x‖²` (Cauchy-Schwarz on each row). -/
+lemma sum_sq_mulVec_le_frob {m n : ℕ} (M : Matrix (Fin m) (Fin n) ℝ) (x : Fin n → ℝ) :
+    ∑ i, (M.mulVec x i) ^ 2 ≤ (∑ i, ∑ j, M i j ^ 2) * ∑ j, x j ^ 2 := by
+  rw [Finset.sum_mul]
+  exact Finset.sum_le_sum fun i _ => by
+    simpa [Matrix.mulVec, dotProduct] using Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun j => M i j) x
+
+/-- `∑ over k indices of a bound a²` is `(√k a)²`. -/
+lemma sum_le_sqrt_mul_sq {k : ℕ} (f : Fin k → ℝ) (a : ℝ) (h : ∀ i, f i ≤ a ^ 2) :
+    ∑ i, f i ≤ (Real.sqrt k * a) ^ 2 := by
+  rw [mul_pow, Real.sq_sqrt (Nat.cast_nonneg k)]
+  calc ∑ i, f i ≤ ∑ _i : Fin k, a ^ 2 := Finset.sum_le_sum fun i _ => h i
+    _ = k * a ^ 2 := by simp [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+
+theorem max_norm_step_identity_holds : max_norm_step_identity := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro m n M c hM
+    refine ⟨fun j => ?_, fun i => ?_⟩
+    · have hx : ∑ j', (Pi.single j (1 : ℝ) : Fin n → ℝ) j' ^ 2 = 1 := by
+        rw [Finset.sum_eq_single j (fun b _ hb => by simp [Pi.single_apply, hb]) (by simp)]
+        simp
+      have hv : ∀ i, M.mulVec (Pi.single j 1) i = M i j := fun i => by
+        simp [Matrix.mulVec, dotProduct, Pi.single_apply, mul_ite, Finset.sum_ite_eq']
+      simpa [hv, hx] using hM (Pi.single j 1)
+    · set r := ∑ j, M i j ^ 2 with hr
+      have hv : M.mulVec (fun j => M i j) i = r := by simp [Matrix.mulVec, dotProduct, hr, sq]
+      have hone : r ^ 2 ≤ ∑ i', (M.mulVec (fun j => M i j) i') ^ 2 := by
+        rw [← hv]
+        exact Finset.single_le_sum (f := fun i' => (M.mulVec (fun j => M i j) i') ^ 2)
+          (fun _ _ => sq_nonneg _) (Finset.mem_univ i)
+      have h : ∑ i', (M.mulVec (fun j => M i j) i') ^ 2 ≤ c ^ 2 * r := hM _
+      have hr0 : 0 ≤ r := Finset.sum_nonneg fun _ _ => sq_nonneg _
+      nlinarith [hone, h, sq_nonneg c, hr0]
+  · intro m n M b hb x
+    refine (sum_sq_mulVec_le_frob M x).trans (mul_le_mul_of_nonneg_right ?_ (Finset.sum_nonneg fun _ _ => sq_nonneg _))
+    rw [Finset.sum_comm]
+    exact sum_le_sqrt_mul_sq _ b hb
+  · intro m n M b hb x
+    exact (sum_sq_mulVec_le_frob M x).trans
+      (mul_le_mul_of_nonneg_right (sum_le_sqrt_mul_sq _ b hb) (Finset.sum_nonneg fun _ _ => sq_nonneg _))
+  · intro m n M a ha j
+    exact sum_le_sqrt_mul_sq _ a fun i => ha i j
+  · intro m n M b hb j
+    exact sum_le_sqrt_mul_sq _ b fun i => (Finset.single_le_sum (f := fun j' => M i j' ^ 2)
+      (fun _ _ => sq_nonneg _) (Finset.mem_univ j)).trans (hb i)
+  · intro m n M i j
+    exact Finset.single_le_sum (f := fun i' => M i' j ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ i)
+  · intro K m n H D d hk
+    calc ∑ i, ∑ j, (∑ k, H k i j) * D i j = ∑ k, ∑ i, ∑ j, H k i j * D i j := by
+          simp only [Finset.sum_mul]
+          calc ∑ i, ∑ j, ∑ k, H k i j * D i j = ∑ i, ∑ k, ∑ j, H k i j * D i j :=
+                Finset.sum_congr rfl fun i _ => Finset.sum_comm
+            _ = _ := Finset.sum_comm
+      _ ≤ ∑ k, d k := Finset.sum_le_sum fun k _ => hk k
+  · intro m n H D hD
+    rw [Finset.sum_comm]
+    refine Finset.sum_le_sum fun j _ => ?_
+    refine (Real.sum_mul_le_sqrt_mul_sqrt Finset.univ (fun i => H i j) (fun i => D i j)).trans ?_
+    exact mul_le_of_le_one_right (Real.sqrt_nonneg _) ((Real.sqrt_le_sqrt (hD j)).trans_eq Real.sqrt_one)
+  · intro m n H D hD
+    refine Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => ?_
+    calc H i j * D i j ≤ |H i j * D i j| := le_abs_self _
+      _ = |H i j| * |D i j| := abs_mul _ _
+      _ ≤ |H i j| := mul_le_of_le_one_right (abs_nonneg _) (hD i j)
+  · intro K n k C s v opt hk hC hs hn hmax hv hopt
+    have hspos : 0 < s := by linarith
+    have hM : s ≤ max 1 C := by
+      rcases hmax with h | ⟨j, h⟩
+      · rw [h]
+        exact le_max_left _ _
+      · have := hC j
+        rw [hk, mul_one] at this
+        rw [h]
+        exact this.trans (le_max_right _ _)
+    have hMpos : 0 < max 1 C := lt_of_lt_of_le one_pos (le_max_left _ _)
+    refine ⟨fun j => (div_le_one hspos).mpr (hn j), ?_⟩
+    rw [div_le_div_iff₀ hMpos hspos]
+    nlinarith [mul_le_mul_of_nonneg_right hopt hspos.le, mul_le_mul_of_nonneg_left hM hv]
+
+theorem max_norm_step_scaling_holds : max_norm_step_scaling := by
+  intro N s hN
+  rw [Real.sqrt_eq_rpow, ← Real.rpow_mul hN.le]
+  congr 1
+  ring
+
 theorem flat_singular_value_identity_holds : flat_singular_value_identity := by
   intro m n r U V s hr hU hV
   rw [frob_sq_semi U V _ hU hV]
