@@ -12,7 +12,7 @@ rev = "v4.34.1"
 [[lean_lib]]
 name = "TensorEngine"
 roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsReal.Sinkhorn",
-         "TensorEngine.OpsReal.HyperResidual", "TensorEngine.Proofs.Programs.InProb.Bridge",
+         "TensorEngine.OpsReal.HyperResidual",
          "TensorEngine.Proofs.RuleCheck.ClassifierFixtures", "TensorEngine.Proofs.Sched3.LowerTail",
          "TensorEngine.Rules.Protocol"]
 

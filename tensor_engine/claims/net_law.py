@@ -13,7 +13,6 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.N
                 "TensorEngine.Proofs.NormAdam.Eps0",
                 "TensorEngine.Proofs.AdamRelu.Cfg", "TensorEngine.Proofs.BatchLimit.ReluDefs",
                 "TensorEngine.Proofs.BatchLimit.Trained")
-AXIOM_IMPORTS = ("TensorEngine.Proofs.NetLaw.Lemmas",)
 # plumbing of the iid-network-law transport: unused input column, initial columns and weight laws, bad-event measurability
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.GenX.netOut_replace_second", "Programs.GenX.sgdRun_replace_second",

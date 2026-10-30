@@ -3,7 +3,6 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.NetLaw
-import TensorEngine.Proofs.NetLaw.Lemmas
 
 namespace TensorEngine
 
