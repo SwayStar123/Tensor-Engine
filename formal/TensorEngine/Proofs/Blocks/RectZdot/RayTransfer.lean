@@ -663,7 +663,8 @@ lemma avg_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWit
       refine bdd_of_le (Stab.bddInProb_of_tendsto _ hcv) fun w Ws => ?_
       refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg w)
       by_cases hi : (i : ℕ) < n1 w c
-      · rw [maskA_of_lt P c _ hi, if_pos (lt_of_lt_of_le hi (H.le12 w c))]
+      · rw [maskA_of_lt P c _ hi]
+        simp [lt_of_lt_of_le hi (H.le12 w c)]
       · rw [maskA_of_ge P c _ hi]
         split_ifs <;> simp
     have h := Stab.avg_transfer (fun w Ws => maskA P c (n1 w c) (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws))
@@ -685,7 +686,62 @@ lemma avg_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWit
     have := h ε hε
     simp only [hsumeq] at this
     simpa using this
-  sorry
+  -- (d) the rows [n1, μ d) of the block program carry vanishing mass
+  have hd2 : CvP (fun n => matsLaw P.M n) (fun w Ws => Q2' w Ws - Q2 w Ws) 0 := by
+    have hY := (cvp_of_tendsto (M := P.M) (c := 0)
+      (by simpa using (card_frac P d H c).const_mul (|f 0| + |L|))).add
+      ((CvP.const (μ := fun n => matsLaw P.M n) (2 * |L|)).mul (cvp_mismatch P d hD hdD hd hφ H K c))
+    refine cvp_zero_of_abs_le (hY.congr_lim (by simp)) (Eventually.of_forall fun w Ws => ?_)
+    have hw0 : (0 : ℝ) ≤ w := Nat.cast_nonneg w
+    have key : Q2' w Ws - Q2 w Ws = -((∑ j ∈ mmSet P d μ n1 c w, f (fun t : Fin K => if P.outC t = c then
+        gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0)) / w) := by
+      simp only [hQ2', hQ2, ← sub_div, ← neg_div, ← Finset.sum_sub_distrib, Finset.sum_filter]
+      congr 1
+      rw [← Finset.sum_neg_distrib]
+      refine Finset.sum_congr rfl fun j _ => ?_
+      by_cases h1 : (j : ℕ) < n1 w c
+      · have h2 : (j : ℕ) < blkSize P d μ w c := lt_of_lt_of_le h1 (H.le12 w c)
+        simp [h1, h2, not_le.2 h1]
+      · by_cases h2 : (j : ℕ) < blkSize P d μ w c
+        · simp [h1, h2, not_lt.1 h1]
+        · simp [h1, h2]
+    rw [key, abs_neg, abs_div, abs_of_nonneg hw0]
+    have hS := Finset.abs_sum_le_sum_abs (fun j => f (fun t : Fin K => if P.outC t = c then
+        gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0)) (mmSet P d μ n1 c w)
+    have hS2 : ∑ j ∈ mmSet P d μ n1 c w, |f (fun t : Fin K => if P.outC t = c then
+        gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0)|
+        ≤ ∑ j ∈ mmSet P d μ n1 c w, ((|f 0| + |L|) + 2 * |L| * ‖(fun t : Fin K => if P.outC t = c then
+          gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0)‖ ^ 2) :=
+      Finset.sum_le_sum fun j _ => by
+        have := pl1_bound hf (fun t : Fin K => if P.outC t = c then
+          gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0)
+        linarith
+    refine (div_le_div_of_nonneg_right (hS.trans hS2) hw0).trans_eq ?_
+    rw [Finset.sum_add_distrib, Finset.sum_const, nsmul_eq_mul, ← Finset.mul_sum]
+    ring
+  -- (e) the class program's sum
+  have hQ1c : CvP (fun n => matsLaw P.M n) Q1 (ρ c * ℓ) := by
+    have := (ha.add hd2).add hY2
+    refine (this.congr (fun w Ws => ?_)).congr_lim (by rw [hℓ]; simp)
+    show Q1 w Ws - Q2' w Ws + (Q2' w Ws - Q2 w Ws) + Q2 w Ws = Q1 w Ws
+    ring
+  -- (f) normalise by the class size
+  have hr : Tendsto (fun w : ℕ => (w : ℝ) / n1 w c) atTop (𝓝 (ρ c)⁻¹) := by
+    simpa [inv_div] using (H.r1 c).inv₀ hρ.ne'
+  have hfin := (cvp_of_tendsto (M := P.M) hr).mul hQ1c
+  have hpos : ∀ᶠ w : ℕ in atTop, 0 < (n1 w c : ℝ) / w := (H.r1 c).eventually (lt_mem_nhds hρ)
+  refine cvp_congr_ev ?_ (hfin.congr_lim (by field_simp))
+  filter_upwards [hpos] with w hw Ws
+  have hn0 : n1 w c ≠ 0 := fun h => by simp [h] at hw
+  have hw0 : w ≠ 0 := fun h => by simp [h] at hw
+  have hn0' : (n1 w c : ℝ) ≠ 0 := by exact_mod_cast hn0
+  have hw0' : (w : ℝ) ≠ 0 := by exact_mod_cast hw0
+  rw [cAvg_eq_gvarsT P n1 (H.le1w w) Ws K c f]
+  simp only [hQ1]
+  rw [sum_fin_lt (H.le1w w c) (fun j => f (fun t : Fin K => if P.outC t = c then
+    gvarsT P.mat P.tr (cX P n1) w K Ws j t else 0))]
+  field_simp
+  rfl
 
 end Averages
 

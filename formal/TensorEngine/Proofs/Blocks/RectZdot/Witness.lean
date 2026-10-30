@@ -1,17 +1,14 @@
-/- Rectangular-class Ż: the rectangular witness. First-use rows (a use whose matrix was not used before in either
-   orientation has no earlier class member and no opposite member): its embedded G-vars are the Gaussian parts
-   L_i ξ_e (`zG_first`), so the assembled block row is the sum of the Gaussian parts (`asmRow_first`, `bGauss_first`).
-   The witness `rzSpec` (W transposed on the constant 1, then forward on that output) is evaluated with them: class
-   coefficient 1, Ż term exactly the transposed input, Bessel with equality, and the observable limit dO (the adjoint
-   identity and the exact law of the transposed output). -/
-import TensorEngine.Proofs.Blocks.RectZdot.Factor
-import TensorEngine.Proofs.Blocks.RectZdot.Gain
-import TensorEngine.Proofs.Blocks.RectZdot.Ray
-import TensorEngine.Proofs.Blocks.ClassExp
+/- Rectangular-class Ż: the rectangular witness. `rzSpec` (W transposed on the constant 1, then forward on that output)
+   is the instance of `TwoUse` (`RectZdot/Profile.lean`) with the constant profile 1, so the per-channel pivots, the
+   pair coefficient 1/√dI, the block coefficient, the Ż term, the class pivot and class coefficient are the
+   `TwoUse` lemmas at cp = 1. What remains is the Bessel bookkeeping (the whole residual is built, Σ_b built = Σ_b
+   E res² = dO, the gain with equality) and the observable: the limit of the forward output summed over its dO
+   channels is dO, the sum of the per-channel limits `TwoUse.blockLimit1`. -/
+import TensorEngine.Proofs.Blocks.RectZdot.Profile
 
 set_option linter.deprecated false
 
-open MeasureTheory ProbabilityTheory Filter Topology
+open MeasureTheory ProbabilityTheory
 
 noncomputable section
 
@@ -20,135 +17,162 @@ namespace TensorEngine.Blocks
 open Programs Programs.GenX
 open Limits (PseudoLipschitz)
 
-variable {D : ℕ} (S : Spec D)
+section Rz
 
-/-! ### First-use rows -/
+variable (dO dI : ℕ) (hO : 0 < dO)
 
-/-- No earlier use of the matrix of k in either orientation. -/
-abbrev FirstUse (k : ℕ) : Prop :=
-  ∀ s < k, cls S.mat S.tr s ≠ cls S.mat S.tr k ∧ ¬ OppUse S s k
+lemma rz_Φ0 (μ : Fin 0 → ℝ) (u : Fin 0 → Fin (dO + dI) → ℝ) (b : Fin (dO + dI)) :
+    (rzSpec dO dI hO).Φ 0 μ u b = 1 := by
+  simp [rzSpec, toBlock, rzP]
 
-/-- A pair in the opposite class of (k; a, b) is (s; a', b') of an opposite use s. -/
-lemma exists_opp_of_cls (hlab : LabInj S) {k : ℕ} (a b : Fin D) {e : ℕ}
-    (h : cls (eMat S) (eTr S) e = oppClass (eMat S) (eTr S) (eIdx k a b)) :
-    ∃ (s : ℕ) (a' b' : Fin D), e = eIdx s a' b' ∧ OppUse S s k := by
-  obtain ⟨s, a', b', rfl⟩ := exists_eIdx S.hD e
-  rw [cls_eq_opp_iff] at h
-  simp only [eMat_eIdx, eTr_eIdx] at h
-  obtain ⟨h1, h2⟩ := h
-  obtain ⟨hw, -, -⟩ := hlab _ _ _ _ _ _ h1
-  exact ⟨s, a', b', rfl, (cls_eq_opp_iff S.mat S.tr).2 ⟨hw, h2⟩⟩
+lemma rz_Φ1 (μ : Fin 1 → ℝ) (u : Fin 1 → Fin (dO + dI) → ℝ) (b : Fin (dO + dI)) :
+    (rzSpec dO dI hO).Φ 1 μ u b = u 0 b := by
+  simp [rzSpec, toBlock, rzP, CSpec.outC, CSpec.inC]
 
-/-- The class sum of a pair of a first use is empty. -/
-lemma sum_cls_first (hlab : LabInj S) {k : ℕ} (hF : FirstUse S k) (a b : Fin D) (F : ℕ → ℝ) :
-    (∑ t : Fin (eIdx k a b), if cls (eMat S) (eTr S) t = cls (eMat S) (eTr S) (eIdx k a b) then F t else 0) = 0 := by
-  rw [sum_pair S hlab a b k F]
-  exact Finset.sum_eq_zero fun t _ => by simp [(hF t t.isLt).1]
+lemma rz_labInj : LabInj (rzSpec dO dI hO) := by
+  intro w w' a a' b b' h
+  have h1 := finProdFinEquiv.injective h
+  have h2 := finProdFinEquiv.injective (Prod.mk.inj h1).1
+  exact ⟨(Prod.mk.inj h2).1, (Prod.mk.inj h2).2, (Prod.mk.inj h1).2⟩
 
-/-- The opposite sum of a pair of a first use is empty. -/
-lemma sum_opp_first (hlab : LabInj S) {k : ℕ} (hF : FirstUse S k) (a b : Fin D) (F : ℕ → ℝ) :
-    (∑ t : Fin (eIdx k a b), if cls (eMat S) (eTr S) t = oppClass (eMat S) (eTr S) (eIdx k a b) then F t else 0)
-      = 0 := by
-  refine Finset.sum_eq_zero fun t _ => ?_
-  rw [if_neg]
-  intro h
-  obtain ⟨s, a', b', hs, hopp⟩ := exists_opp_of_cls S hlab a b h
-  have hlt : eIdx s a' b' < eIdx k a b := hs ▸ t.isLt
-  have hsk : s < k := by
-    by_contra hge
-    exact absurd hlt (not_lt.2 (by
-      rcases (not_lt.1 hge).eq_or_lt with rfl | hlt'
-      · have := (cls_eq_opp_iff S.mat S.tr).1 hopp
-        exact absurd rfl this.2
-      · exact (eIdx_lt_eIdx_of_lt hlt' _ _ _ _).le))
-  exact (hF s hsk).2 hopp
+lemma rz_momentFree : BlockMomentFree (rzSpec dO dI hO) := fun _ _ _ _ _ => rfl
 
-variable {S}
+lemma rz_blockPL : BlockPL (rzSpec dO dI hO) := by
+  intro k
+  refine ⟨fun b => ?_, PLx.const 0⟩
+  show PLx (fun v : Fin (k + k * (dO + dI)) → ℝ => rzP.φ k (fun t : Fin k =>
+    if rzP.outC t = rzP.inC k then viewB v t b else 0))
+  by_cases hk : k = 0
+  · subst hk
+    exact PLx.const _
+  · have hk' : 0 < k := Nat.pos_of_ne_zero hk
+    have : ∀ v : Fin (k + k * (dO + dI)) → ℝ, rzP.φ k (fun t : Fin k =>
+        if rzP.outC t = rzP.inC k then viewB v t b else 0)
+        = if rzP.outC 0 = rzP.inC k then v (Fin.natAdd k (finProdFinEquiv (⟨0, hk'⟩, b))) else 0 := by
+      intro v
+      simp [rzP, hk, hk']
+      rfl
+    simp_rw [this]
+    by_cases hc : rzP.outC 0 = rzP.inC k
+    · simp only [hc, if_true]
+      exact PLx.coord _
+    · simp only [hc, if_false]
+      exact PLx.const _
 
-/-- The embedded input at a padding pair is 0. -/
-lemma inpM_eIdx_pad {K k : ℕ} (hk : k < K) (a b : Fin D) (hv : ¬ ((a : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k))
-    (ξ : Fin (K * (D * D)) → ℝ) :
-    inpM (eσ S) (eφ S) (rθ S K) (K * (D * D)) (eIdx k a b)
-        (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ) = 0 := by
-  unfold inpM
-  rw [dif_pos (eIdx_lt hk a b).le]
-  have : eφ S (eIdx k a b) (fun c : Fin (eIdx k a b) => GenX.pg (rθ S K) 4 c c)
-      (fun c : Fin (eIdx k a b) => GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ
-        (Fin.castLE (eIdx_lt hk a b).le c)) = 0 :=
-    (eφ_block S k a b _ _).trans (if_neg hv)
-  rw [this, mul_zero]
+/-- The witness is the two-use program on the constant channel profile 1. -/
+lemma rz_twoUse : TwoUse (rzSpec dO dI hO) (fun _ => 1) where
+  mat k := rfl
+  tr0 := rfl
+  tr1 := rfl
+  σ0 := rfl
+  σ1 := rfl
+  Φ0 m u b := rz_Φ0 dO dI hO m u b
+  Φ1 m u b := rz_Φ1 dO dI hO m u b
+  nonneg b := zero_le_one
 
-variable (S)
+lemma rz_outD1 : (rzSpec dO dI hO).outD 1 = dO := rfl
 
-/-- The Gram of a pair of a first use: the channel Gram over dI w inside the block sizes, 0 on padding. -/
-lemma gram_first_diag {K k : ℕ} (hk : k < K) (a b : Fin D) :
-    GenX.gramG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) (eIdx k a b) (eIdx k a b)
-      = if (a : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k then bGram S K b k k / S.dI (S.mat k) else 0 := by
-  split_ifs with hv
-  · exact gram_pair S hk hk rfl a b hv.1 hv.2
-  · unfold GenX.gramG
-    simp only [inpM_eIdx_pad hk a b hv, mul_zero, integral_zero]
+lemma rz_dI0 : (rzSpec dO dI hO).dI ((rzSpec dO dI hO).mat 0) = dI := rfl
 
-/-- The Cholesky pivot of a pair of a first use. -/
-lemma pg_first (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (hF : FirstUse S k) (a b : Fin D) :
-    GenX.pg (rθ S K) 0 (eIdx k a b) (eIdx k a b)
-      = if (a : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k then Real.sqrt (bGram S K b k k / S.dI (S.mat k)) else 0 := by
-  rw [pg_star_chol (eMat S) (eTr S) (eσ S) (eψ S) (jointPL_eφ S hPL) (eIdx_lt hk a b) le_rfl, cholRec_diag,
-    sum_cls_first S hlab hF a b (fun t => cholRec (cls (eMat S) (eTr S))
-      (GenX.gramG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K)) (eIdx k a b) t ^ 2),
-    sub_zero, gram_first_diag S hk a b]
-  split_ifs <;> simp
+lemma rz_card_in1 : (Finset.univ : Finset (Fin ((rzSpec dO dI hO).inD 1))).card = dI := by
+  rw [Finset.card_fin]
+  rfl
 
-/-- The Gaussian part of a pair of a first use. -/
-lemma eGauss_first (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (hF : FirstUse S k) (a b : Fin D)
-    (ξ : Fin (K * (D * D)) → ℝ) :
-    eGauss S K (eIdx k a b) ξ
-      = if (a : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k then
-          Real.sqrt (bGram S K b k k / S.dI (S.mat k)) * rd ξ (eIdx k a b) else 0 := by
-  rw [eGauss_eq S (eIdx_lt hk a b), sum_cls_first S hlab hF a b (fun s => GenX.pg (rθ S K) 0 (eIdx k a b) s * eg ξ s),
-    zero_add, pg_first S hPL hlab hk hF a b]
-  split_ifs <;> simp [eg, rd]
+lemma rz_card_out1 : (Finset.univ : Finset (Fin ((rzSpec dO dI hO).outD 1))).card = dO := by
+  rw [Finset.card_fin]
+  rfl
 
-/-- **The G-var of a first use is its Gaussian part.** -/
-lemma zG_first (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (hF : FirstUse S k) (a b : Fin D)
-    (ξ : Fin (K * (D * D)) → ℝ) :
-    GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ ⟨eIdx k a b, eIdx_lt hk a b⟩
-      = if (a : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k then
-          Real.sqrt (bGram S K b k k / S.dI (S.mat k)) * rd ξ (eIdx k a b) else 0 := by
-  rw [zG_eq S hPL (eIdx_lt hk a b), eGauss_first S hPL hlab hk hF a b]
-  have h0 := sum_opp_first S hlab hF a b (fun t => cxU (eMat S) (eTr S) (eσ S) (eφ S) (eψ S) (K * (D * D))
-    (K * (D * D)) (eIdx k a b) t * sg (rSt S K ξ) 1 t)
-  exact (congrArg (fun x => _ + x) h0).trans (add_zero _)
+lemma rz_sqrt_sq : (Real.sqrt dI) ^ 2 = dI := Real.sq_sqrt (Nat.cast_nonneg _)
 
-/-- The assembled block row of a first use at output channel o: the sum of the Gaussian parts over the input channels. -/
-lemma asmRow_first (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (hF : FirstUse S k) (o : Fin D)
-    (ho : (o : ℕ) < S.outD k) (ξ : Fin (K * (D * D)) → ℝ) :
-    asmRow D (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ) k o
-      = ∑ i : Fin (S.inD k), Real.sqrt (bGram S K (S.chI k i) k k / S.dI (S.mat k))
-          * rd ξ (eIdx k o (S.chI k i)) := by
-  unfold asmRow
-  have h1 : ∀ i : Fin D, rd (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ)
-      (k * (D * D) + ((i : ℕ) + D * (o : ℕ)))
-      = if (i : ℕ) < S.inD k then Real.sqrt (bGram S K i k k / S.dI (S.mat k)) * rd ξ (eIdx k o i) else 0 := by
-    intro i
-    have := zG_first S hPL hlab hk hF o i ξ
-    have hrd : rd (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ) (eIdx k o i)
-        = GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ ⟨eIdx k o i, eIdx_lt hk o i⟩ :=
-      dif_pos _
-    refine hrd.trans (this.trans ?_)
-    simp [ho]
-  simp only [h1]
-  exact sum_fin_pad (S.inD k) (S.inD_le k) (fun i => Real.sqrt (bGram S K i k k / S.dI (S.mat k))
-    * rd ξ (eIdx k o i))
+/-- The class pivot is 1. -/
+lemma rz_cChol0 : cChol (rzSpec dO dI hO) 2 1 0 0 = 1 := by
+  rw [(rz_twoUse dO dI hO).cChol0]
+  have : (dO : ℝ) ≠ 0 := by positivity
+  simp [rz_outD1, this]
 
-/-- The Gaussian part of channel o of the output of a first use is its assembled row. -/
-lemma bGauss_first (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (hF : FirstUse S k) (o : Fin D)
-    (ho : (o : ℕ) < S.outD k) (ξ : Fin (K * (D * D)) → ℝ) :
-    bGauss S K k o ξ
-      = asmRow D (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ) k o := by
-  rw [asmRow_first S hPL hlab hk hF o ho]
-  unfold bGauss
-  refine Finset.sum_congr rfl fun i _ => ?_
-  rw [eGauss_first S hPL hlab hk hF, if_pos ⟨ho, i.isLt⟩]
+lemma rz_bBuilt (hPL : BlockPL (rzSpec dO dI hO)) (hlab : LabInj (rzSpec dO dI hO))
+    (b : Fin ((rzSpec dO dI hO).inD 1)) :
+    bBuilt (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chI 1 b) = (dO : ℝ) / dI := by
+  unfold bBuilt
+  rw [Fin.sum_univ_succ, Fin.sum_univ_zero, add_zero]
+  simp only [Fin.val_zero]
+  rw [if_pos (rz_twoUse dO dI hO).opp,
+    Finset.sum_congr rfl fun a _ => by rw [(rz_twoUse dO dI hO).bProj1 hPL hlab a b, rz_dI0],
+    Finset.sum_const, rz_card_out1, nsmul_eq_mul]
+  simp only [div_pow, rz_sqrt_sq]
+  ring
+
+lemma rz_sum_bBuilt (hPL : BlockPL (rzSpec dO dI hO)) (hlab : LabInj (rzSpec dO dI hO)) (hI : 0 < dI) :
+    ∑ b : Fin ((rzSpec dO dI hO).inD 1), bBuilt (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chI 1 b) = dO := by
+  rw [Finset.sum_congr rfl fun b _ => rz_bBuilt dO dI hO hPL hlab b, Finset.sum_const, rz_card_in1, nsmul_eq_mul]
+  have : (dI : ℝ) ≠ 0 := by positivity
+  field_simp
+
+lemma rz_sum_int_bRes_sq (hPL : BlockPL (rzSpec dO dI hO)) (hlab : LabInj (rzSpec dO dI hO)) (hI : 0 < dI) :
+    ∑ b : Fin ((rzSpec dO dI hO).inD 1), ∫ ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ,
+      bRes (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chI 1 b) ξ ^ 2 ∂(stdPi (2 * ((dO + dI) * (dO + dI)))) = dO := by
+  have hu := rz_twoUse dO dI hO
+  have : ∀ b : Fin ((rzSpec dO dI hO).inD 1), ∫ ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ,
+      bRes (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chI 1 b) ξ ^ 2 ∂(stdPi (2 * ((dO + dI) * (dO + dI))))
+      = (dO : ℝ) / dI := fun b => by
+    have hb : (((rzSpec dO dI hO).chI 1 b : Fin (dO + dI)) : ℕ) < (rzSpec dO dI hO).outD 0 := by
+      rw [hu.outD0, ← hu.inD1]
+      exact b.isLt
+    have h1 : ∀ ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ,
+        bRes (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chI 1 b) ξ ^ 2
+        = bGauss (rzSpec dO dI hO) 2 0 ((rzSpec dO dI hO).chI 1 b) ξ
+          * bGauss (rzSpec dO dI hO) 2 0 ((rzSpec dO dI hO).chI 1 b) ξ := fun ξ => by
+      rw [hu.bRes_gauss hPL hlab _ hb, sq]
+    rw [integral_congr_ae (Filter.Eventually.of_forall h1), hu.integral_bGauss_sq hPL hlab _ hb, rz_dI0]
+    simp [rz_outD1]
+  rw [Finset.sum_congr rfl fun b _ => this b, Finset.sum_const, rz_card_in1, nsmul_eq_mul]
+  have : (dI : ℝ) ≠ 0 := by positivity
+  field_simp
+
+/-- The limit of the forward output summed over its dO channels: the sum of the per-channel limits. -/
+lemma rz_blockLimit (hPL : BlockPL (rzSpec dO dI hO)) (hlab : LabInj (rzSpec dO dI hO)) (hI : 0 < dI) :
+    blockLimit (rzSpec dO dI hO) 2
+      (fun r => ∑ a : Fin ((rzSpec dO dI hO).outD 1), r 1 ((rzSpec dO dI hO).chO 1 a)) = dO := by
+  have h : ∀ a : Fin ((rzSpec dO dI hO).outD 1), ∫ ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ,
+      blockZ (rzSpec dO dI hO) 2 ξ 1 ((rzSpec dO dI hO).chO 1 a) ∂(stdPi (2 * ((dO + dI) * (dO + dI)))) = 1 :=
+    fun a => (rz_twoUse dO dI hO).blockLimit1 hPL hlab hI a
+  unfold blockLimit
+  rw [integral_finset_sum _ fun a _ => Integrable.of_integral_ne_zero (by rw [h a]; exact one_ne_zero),
+    Finset.sum_congr rfl fun a _ => h a, Finset.sum_const, rz_card_out1, nsmul_eq_mul, mul_one]
+
+/-- **The rectangular witness.** -/
+theorem rect_zdot_witness' (hI : 0 < dI) :
+    BlockPL (rzSpec dO dI hO) ∧ BlockMomentFree (rzSpec dO dI hO) ∧ LabInj (rzSpec dO dI hO) ∧
+    cChol (rzSpec dO dI hO) 2 1 0 0 = 1 ∧ (rzSpec dO dI hO).outD 1 = dO ∧ (rzSpec dO dI hO).inD 1 = dI ∧
+    cZdotC (rzSpec dO dI hO) 2 1 0 = 1 ∧
+    (∀ (a : Fin ((rzSpec dO dI hO).outD 1)) (ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ),
+      bZdot (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chO 1 a) ξ = 1) ∧
+    ∑ b : Fin ((rzSpec dO dI hO).inD 1), bBuilt (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chI 1 b) = dO ∧
+    ∑ b : Fin ((rzSpec dO dI hO).inD 1),
+      ∫ ξ, bRes (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chI 1 b) ξ ^ 2 ∂(stdPi (2 * ((dO + dI) * (dO + dI)))) = dO ∧
+    (∑ a : Fin ((rzSpec dO dI hO).outD 1), ∫ ξ, bZdot (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chO 1 a) ξ ^ 2
+        ∂(stdPi (2 * ((dO + dI) * (dO + dI))))) / dO
+      = (dI : ℝ) / dI * ((dI : ℝ) / dO)
+        * ((∑ b : Fin ((rzSpec dO dI hO).inD 1), bBuilt (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chI 1 b)) / dI) ∧
+    blockLimit (rzSpec dO dI hO) 2
+      (fun r => ∑ a : Fin ((rzSpec dO dI hO).outD 1), r 1 ((rzSpec dO dI hO).chO 1 a)) = dO := by
+  have hu := rz_twoUse dO dI hO
+  have hPL := rz_blockPL dO dI hO
+  have hlab := rz_labInj dO dI hO
+  have hd : 0 < (rzSpec dO dI hO).dI ((rzSpec dO dI hO).mat 0) := hI
+  have hc := rz_cChol0 dO dI hO
+  have hbz : ∀ (a : Fin ((rzSpec dO dI hO).outD 1)) (ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ),
+      bZdot (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chO 1 a) ξ = 1 := fun a ξ => hu.bZdot1 hPL hlab hd a ξ
+  have hsum := rz_sum_bBuilt dO dI hO hPL hlab hI
+  refine ⟨hPL, rz_momentFree dO dI hO, hlab, hc, rfl, rfl, ?_, hbz, hsum,
+    rz_sum_int_bRes_sq dO dI hO hPL hlab hI, ?_, rz_blockLimit dO dI hO hPL hlab hI⟩
+  · rw [hu.cZdotC0 hPL hlab hd (by rw [rz_outD1]; exact hO) (by rw [hc]; exact one_ne_zero), hc]
+  · simp only [hbz, one_pow, integral_const, probReal_univ, smul_eq_mul, mul_one]
+    rw [Finset.sum_const, rz_card_out1, nsmul_eq_mul, hsum]
+    have h1 : (dI : ℝ) ≠ 0 := by positivity
+    have h2 : (dO : ℝ) ≠ 0 := by positivity
+    field_simp
+
+end Rz
 
 end TensorEngine.Blocks

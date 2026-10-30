@@ -158,7 +158,7 @@ lemma eIdx_chan_injective {k : ℕ} (c : Fin D) :
 lemma integral_bGauss_mul (hPL : BlockPL S) (hlab : LabInj S) {K k t j : ℕ} (hk : k < K) (ht : t < k) (hj : j < k)
     (hto : OppUse S t k) (hjo : OppUse S j k) (b : Fin (S.inD k)) :
     ∫ ξ, bGauss S K t (S.chI k b) ξ * bGauss S K j (S.chI k b) ξ ∂(stdPi (K * (D * D)))
-      = (S.dI (S.mat k))⁻¹ * ∑ a : Fin (S.outD k), bGram S K (S.chO k a) t j := by
+      = ((S.dI (S.mat k) : ℕ) : ℝ)⁻¹ * ∑ a : Fin (S.outD k), bGram S K (S.chO k a) t j := by
   have hcls : cls S.mat S.tr t = cls S.mat S.tr j := hto.trans hjo.symm
   simp only [bGauss_eq_lin S hPL hlab hk ht hto b, bGauss_eq_lin S hPL hlab hk hj hjo b]
   rw [integral_lin_rd (fun q : Fin (S.outD k) × Fin k => eIdx (q.2 : ℕ) (S.chI k b) (S.chO k q.1))
@@ -167,10 +167,10 @@ lemma integral_bGauss_mul (hPL : BlockPL S) (hlab : LabInj S) {K k t j : ℕ} (h
   refine Finset.sum_congr rfl fun a _ => ?_
   rw [bGram_eq_sum S hPL K (S.chO k a) hcls ht, Finset.mul_sum]
   refine Finset.sum_congr rfl fun u _ => ?_
-  have hd : (Real.sqrt (S.dI (S.mat k)))⁻¹ * (Real.sqrt (S.dI (S.mat k)))⁻¹ = (S.dI (S.mat k))⁻¹ := by
+  have hd : (Real.sqrt (S.dI (S.mat k)))⁻¹ * (Real.sqrt (S.dI (S.mat k)))⁻¹ = ((S.dI (S.mat k) : ℕ) : ℝ)⁻¹ := by
     rw [← mul_inv, Real.mul_self_sqrt (Nat.cast_nonneg _)]
   by_cases hu : cls S.mat S.tr u = cls S.mat S.tr t
-  · simp only [hu, hcls ▸ hu, if_true]
+  · simp only [hu, hcls, if_true]
     rw [← hd]
     ring
   · simp [hu]
@@ -216,8 +216,61 @@ lemma gram_xi (hPL : BlockPL S) (hlab : LabInj S) {K k t j : ℕ} (hk : k < K) (
   unfold cGram bGram
   rcases Nat.eq_zero_or_pos (S.outD k) with h0 | hpos
   · simp [h0]
-  · have hd : (0 : ℝ) < S.dI (S.mat k) := by exact_mod_cast S.dI_pos (a := S.chO k ⟨0, hpos⟩) hpos b.isLt
+  · have hd : (0 : ℝ) < S.dI (S.mat k) := by exact_mod_cast S.dI_pos (s := k) (a := S.chO k ⟨0, hpos⟩) (b := S.chI k b) (by show (0 : ℕ) < S.outD k; exact hpos) b.isLt
     rw [div_pow, Real.sq_sqrt hd.le, Real.sq_sqrt (Nat.cast_nonneg _)]
     field_simp
+
+/-! ### The class Gaussians are a Gram-Schmidt recursion -/
+
+/-- The standardised Gaussian parts and the class Gaussians as elements of the L² module. -/
+def xiPL (K k : ℕ) (b : Fin D) (t : ℕ) : plSub (K * (D * D)) :=
+  ⟨fun ξ => Real.sqrt (S.dI (S.mat k)) / Real.sqrt (S.outD k) * bGauss S K t b ξ,
+    (plx_const _).mul (plx_bGauss S K t b)⟩
+
+/-- **The class Gaussians at an input channel are orthonormal or zero** (no pivot hypothesis). -/
+theorem cXi_orth0 (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (b : Fin (S.inD k)) {t u : ℕ}
+    (ht : t < k) (hu : u < k) (hto : OppUse S t k) (huo : OppUse S u k) :
+    ∫ ξ, cXi S K k (S.chI k b) ξ t * cXi S K k (S.chI k b) ξ u ∂(stdPi (K * (D * D)))
+      = if t = u ∧ cChol S K k t t ≠ 0 then 1 else 0 := by
+  let D' : ℕ → plSub (K * (D * D)) := fun s => ⟨fun ξ => cXi S K k (S.chI k b) ξ s, plx_cXi S K k (S.chI k b) s⟩
+  have hgram : ∀ a b' : ℕ, a < k → b' < k → cls S.mat S.tr a = oppClass S.mat S.tr k →
+      cls S.mat S.tr b' = oppClass S.mat S.tr k →
+      gramB (l2Form (K * (D * D))) (xiPL S K k (S.chI k b)) a b' = cGram S K k a b' := by
+    intro a b' ha hb' hac hbc
+    exact gram_xi S hPL hlab hk ha hb' hac hbc b
+  have hchol := cholRec_congr_class (cls S.mat S.tr) (oppClass S.mat S.tr k) k hgram
+  have hD : ∀ s < k, cls S.mat S.tr s = oppClass S.mat S.tr k →
+      D' s = (cholRec (cls S.mat S.tr) (gramB (l2Form (K * (D * D))) (xiPL S K k (S.chI k b))) s s)⁻¹ •
+        (xiPL S K k (S.chI k b) s - ∑ t : Fin s, (if cls S.mat S.tr t = cls S.mat S.tr s then
+          cholRec (cls S.mat S.tr) (gramB (l2Form (K * (D * D))) (xiPL S K k (S.chI k b))) s t • D' t else 0 :
+            plSub (K * (D * D)))) := by
+    intro s hs hsc
+    apply Subtype.ext
+    funext ξ
+    simp only [D', xiPL, Submodule.coe_smul, Pi.smul_apply, smul_eq_mul, Submodule.coe_sub, Pi.sub_apply,
+      Submodule.coe_sum, Finset.sum_apply, cXi.eq_1 S K k (S.chI k b) ξ s, hchol s hs hsc s]
+    refine congrArg₂ (· * ·) rfl (congrArg₂ (· - ·) rfl (Finset.sum_congr rfl fun c _ => ?_))
+    split_ifs with h
+    · simp only [Submodule.coe_smul, Pi.smul_apply, smul_eq_mul, hchol s hs hsc c]
+      rfl
+    · rfl
+  have h := gs_orth_class (l2Form (K * (D * D))) (cls S.mat S.tr) (xiPL S K k (S.chI k b)) l2Form_symm
+    l2Form_nonneg (k := k) (w := oppClass S.mat S.tr k) D' hD t ht hto u hu huo
+  rw [l2Form_apply, hchol t ht hto t] at h
+  exact h
+
+/-- **Goal 2: the class Gaussians and the class directions are Gram-Schmidt.** -/
+theorem rect_class_gs' (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) :
+    (∀ t u : Fin k, OppUse S t k → OppUse S u k →
+      (∑ a : Fin (S.outD k), ∫ ξ, cDir S K k (S.chO k a) ξ t * cDir S K k (S.chO k a) ξ u ∂(stdPi (K * (D * D))))
+          / S.outD k = if t = u ∧ cChol S K k t t ≠ 0 then 1 else 0) ∧
+    (∀ (b : Fin (S.inD k)) (t u : Fin k), OppUse S t k → OppUse S u k →
+      ∫ ξ, cXi S K k (S.chI k b) ξ t * cXi S K k (S.chI k b) ξ u ∂(stdPi (K * (D * D)))
+        = if t = u ∧ cChol S K k t t ≠ 0 then 1 else 0) := by
+  refine ⟨fun t u hto huo => ?_, fun b t u hto huo => ?_⟩
+  · rw [cDir_orth0 S hPL K k (hto.trans huo.symm)]
+    simp only [Fin.val_inj]
+  · rw [cXi_orth0 S hPL hlab hk b t.isLt u.isLt hto huo]
+    simp only [Fin.val_inj]
 
 end TensorEngine.Blocks
