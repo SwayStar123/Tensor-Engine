@@ -1,4 +1,8 @@
 # Done
+- **Task 35: CPU transfer evidence on HF models (2026-10-30).** `experiments/hf_transfer.py` (pre-registered;
+  smoke and analysis tests in `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT
+  through the public API, widths 64-512 and depths 2-8, 386 runs. All four drift gates pass (three noise-limited);
+  results in findings 2026-10-30.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

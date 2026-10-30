@@ -3,6 +3,46 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — HF Llama and timm ViT on CPU: the lr optimum transfers; along width the engine trails tuned SP, as μP does
+
+Pre-registered (`experiments/hf_transfer_preregistration.md`), public API only (`experiments/hf_transfer.py`):
+`transformers` `LlamaForCausalLM` on TinyStories bytes and `timm` `VisionTransformer` on CIFAR-10, from configs; arms
+SP, μP (TP5 Table 3, base-width form) and Engine (`trace` → `derive` → `parameterize` → `init_` / `apply_multipliers`
+/ `param_groups` → AdamW); half-octave grids, 400 steps, val selects, test reports; widths 64-512 at L 2, depths 2-8
+at d 128; proxy d 128 L 2. Engine and SP: 3 seeds at the best point ± 1; μP 1 seed (pre-registered budget drop).
+
+| model, sweep | SP slope / range | μP slope / range | Engine slope / range (seed slopes) | gate |
+|---|---|---|---|---|
+| Llama W | -0.76 / 2.22 | +0.11 / 0.59 | -0.00 / 0.19 (-0.13..0.15) | pass |
+| Llama L | -0.08 / 0.57 | (= SP) | +0.21 / 0.57 (0.17..0.24) | pass (noise-limited) |
+| ViT W | -0.51 / 1.64 | +0.03 / 0.23 | +0.19 / 0.74 (0.07..0.23) | pass (noise-limited) |
+| ViT L | -0.50 / 0.99 | (= SP) | +0.08 / 0.24 (-0.10..0.33) | pass (noise-limited) |
+
+Slopes in octaves of the optimum lr per doubling, ranges in octaves; "noise-limited": some seed's range or slope is
+on the other side of 0.75 / 0.25. Transfer at the targets (test loss, the proxy's lr; tuned SP at its own best;
+3-seed means ± range):
+
+| target | Engine | tuned SP | SP-transfer (1 seed) | μP-transfer (1 seed) |
+|---|---|---|---|---|
+| Llama d 512 | 1.2331 ± 0.016 | 1.2073 ± 0.007 | 1.3753 | 1.2256 |
+| Llama L 8 | 1.2805 ± 0.010 | 1.3639 ± 0.041 | 1.3863 | (= SP) |
+| ViT d 512 | 1.7399 ± 0.045 | 1.6249 ± 0.043 | 1.6488 | 1.7404 |
+| ViT L 8 | 1.7521 ± 0.014 | 1.8241 ± 0.020 | 1.7972 | (= SP) |
+
+- The optimum transfers along width and depth on both models; SP's drifts along width as TP5 predicts.
+- Along depth the engine beats tuned SP at L 8 (by 0.083 and 0.072).
+- Along width it loses to tuned SP at d 512 (by 0.026 and 0.115), outside seed noise. μP loses by the same amount
+  (best val at d 512: Llama engine 1.246, μP 1.239, SP 1.219; ViT 1.751, 1.750, 1.642), so this is the μP-family
+  parametrization at this size and duration (below TP5.tex:626's minimum; ViT sees a quarter epoch), not an engine
+  coefficient. Unexplained, not tested: whether it closes with training length or with per-group constants tuned on
+  the proxy (the engine leaves those to the user).
+- SP and μP clip at norm 1 on a median 99.8% of steps (range 3-100%); the engine arm does not clip and decays norm
+  gains and biases (its rules).
+- Frontend: depth-axis discovery cannot trace a standalone HF decoder layer (`repeated_blocks` traces the block
+  without inputs), so HF models need `stacks=`; timm's stack is discovered.
+- `experiments/release/arms.py`'s μP keeps hidden init constant and divides output variance by ñ only; Table 3
+  against a constant-std SP needs ÷ ñ and ÷ ñ² (tp5.md:72, 83).
+
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
 All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence

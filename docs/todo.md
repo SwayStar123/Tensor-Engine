@@ -803,9 +803,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        prospectively validate vector/matrix convergence with held-out null/power and a preregistered GPU run. See
        `docs/research/adam_clock_rule.md` (external response laws remain unverified). Prove the ordinary-exposure
        product limit under a vanishing-maximum hypothesis (the exact-log identity alone is trivial and not claimed).
-    7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
-       coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
-       γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
+    7. **Public transfer evidence.** CPU evidence on HF Llama and timm ViT is in (findings 2026-10-30). Open: one GPT
+       run at ≥ 2k width transferred from a small proxy with the engine's coefficients, base constants tuned on the
+       proxy; whether the engine's (and μP's) loss gap to tuned SP at width 512 closes with training length. Batch and
+       duration transfer are the weakest axes (P1.7's γ ≈ 0.36 vs ½), so state them as such in the docs until
+       validated. Two items from that run:
+       - depth-axis discovery on HF models: `repeated_blocks` traces a standalone decoder layer without inputs, which
+         FX and export both reject, so HF Llama / ViT need `stacks=`; capture each block's call inputs instead;
+       - `experiments/release/arms.py`'s μP is not TP5 Table 3 for its constant-std SP (hidden variance needs ÷ ñ,
+         output ÷ ñ²); a release-protocol change, for the main session before Stage 1a.
     8. **Muon width rule under a fixed-depth quintic (partial).** The fixed-K per-direction criterion and joint
        evaluated-input capture are stated; MP and weighted-covariance behavior is tested around the bulk crossover.
        `Derivation.capture` (`capture.py`, exported in `Rule.capture`) derives or states own-input, population,
