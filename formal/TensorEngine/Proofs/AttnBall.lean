@@ -1,4 +1,5 @@
 import TensorEngine.Generated.AttnBall
+import TensorEngine.Proofs.AttnBall.Query
 import TensorEngine.Proofs.AdamPositions.Linear
 import TensorEngine.Proofs.Composition.Lemmas
 import TensorEngine.Proofs.Positivity.Attention
@@ -566,31 +567,8 @@ theorem attention_query_conditional_trace_identity_holds :
 
 theorem attention_query_spread_identity_holds : attention_query_spread_identity := by
   intro K d v hK
-  have hKr : (K : ℝ) ≠ 0 := by exact_mod_cast (ne_of_gt hK)
-  have hc : ∀ c : Fin d,
-      (∑ j, (v j c - (∑ i, v i c) / K) ^ 2) =
-        (∑ j, v j c ^ 2) - (∑ j, v j c) ^ 2 / K := by
-    intro c
-    generalize hS : (∑ j, v j c) = S
-    simp_rw [sub_sq]
-    simp only [Finset.sum_add_distrib, Finset.sum_sub_distrib, ← Finset.mul_sum,
-      Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-    rw [show (∑ x, 2 * v x c * (S / K)) = 2 * S * (S / K) by
-      rw [← Finset.sum_mul]
-      rw [show (∑ i, 2 * v i c) = 2 * S by rw [← Finset.mul_sum, hS]]]
-    field_simp
-    ring
-  constructor
-  · simp_rw [hc]
-    rw [Finset.sum_sub_distrib, Finset.sum_comm]
-    simp only [Finset.sum_div]
-  · calc
-      _ = (∑ j, ∑ c, v j c ^ 2) - (∑ c, (∑ j, v j c) ^ 2) / K := by
-        simp_rw [hc]
-        rw [Finset.sum_sub_distrib, Finset.sum_comm]
-        simp only [Finset.sum_div]
-      _ ≤ ∑ j, ∑ c, v j c ^ 2 := sub_le_self _ (div_nonneg
-        (Finset.sum_nonneg fun _ _ ↦ sq_nonneg _) (by positivity))
+  rw [AttnQuery.spread_decomp v hK]
+  exact ⟨rfl, sub_le_self _ (div_nonneg (Finset.sum_nonneg fun _ _ ↦ sq_nonneg _) (by positivity))⟩
 
 theorem gaussian_rms_direction_moment_identity_holds :
     gaussian_rms_direction_moment_identity := by
@@ -802,5 +780,9 @@ theorem conditional_event_small_ball_identity_holds :
       simpa [S] using hconditional
     _ ≤ ((volume : Measure OmegaQ).prod (volume : Measure OmegaA)) F := hmass
     _ = _ := by rfl
+
+theorem attention_query_backward_energy_identity_holds : attention_query_backward_energy_identity :=
+  fun K d vq vk eps f sigma gq gk g hg hgm hd hvq heps =>
+    AttnQuery.query_backward_energy K d vq vk eps f sigma gq gk g hg hgm hd hvq heps
 
 end TensorEngine
