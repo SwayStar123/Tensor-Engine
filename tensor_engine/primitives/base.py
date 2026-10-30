@@ -167,7 +167,8 @@ class Primitive:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
         and at one position (or a fixed window of positions, which widens a routed count by O(1)), so a gradient
         supported on some (position, coordinate) pairs keeps that support (`route.carried_selections`); None: not
-        determined."""
+        determined. An op mixing ``dim`` may answer True when its leak onto the other coordinates is at most the
+        supported part's order under an assumption it states (`assumes`), e.g. a softmax over ``dim``."""
         return True if self.elementwise else None
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:

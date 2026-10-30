@@ -10,7 +10,7 @@ engine graph sees only feature axes (positions are implicit).
 Engine parameter names are the torch parameter names, so derived rules turn directly into
 optimizer param groups and a re-initialisation (`Traced.param_groups`, `Traced.init_`).
 
-Supported: nn.Linear, nn.Embedding, nn.Conv2d, nn.LayerNorm / nn.RMSNorm / nn.BatchNorm1d-3d,
+Supported: nn.Linear, nn.Embedding, nn.Conv1d-3d, nn.LayerNorm / nn.RMSNorm / nn.BatchNorm1d-3d,
 activation modules, functions and methods (`activations.ACTIVATIONS`; cos as a shifted sin), dropout,
 adds, scalar multiplies/divides (fused into a preceding matmul/linear, as kernels do), elementwise
 products, view/reshape/transpose/permute/flatten/unsqueeze/contiguous, split/chunk + indexing along
@@ -25,7 +25,7 @@ a fixed buffer (Fourier features); copies along a new feature axis (unsqueeze + 
 repeat_interleave: a stream copied into n streams, one key shared by every head); the plain functions primitives
 trace (`Primitive.traced`, e.g. mix, sinkhorn and hyper_residual for multi-stream residuals: inside a stack a
 traced stream update's first argument is the stream). Dynamo graphs (transformers 5, diffusers) are canonicalised first:
-hand-written RMS norms and registry activation formulas become the identical op, inlined Conv2d calls their module,
+hand-written RMS norms and registry activation formulas become the identical op, inlined ConvNd calls their module,
 addmm a linear map; masks and rotary angles built from position indices are fixed tables. RoPE written out with its
 tables (``x * cos + rotate_half(x) * sin`` along a position axis, cos / sin of positions times a frequency buffer or
 literal-base frequencies) is the rope primitive whatever the head size; an added buffer that grows along features is
@@ -107,9 +107,33 @@ TRANSPOSED_CONVOLUTION_UNSUPPORTED = (
 
 TRANSPOSED_CONVOLUTION_FUNCTIONS = (F.conv_transpose1d, F.conv_transpose2d, F.conv_transpose3d)
 
+CONVOLUTION_MODULES = (nn.Conv1d, nn.Conv2d, nn.Conv3d)
+
 
 def _spatial_tuple(value, dimensions: int) -> tuple:
     return (value,) * dimensions if isinstance(value, int) else tuple(value)
+
+
+def _expression(value) -> str:
+    """An FX scalar expression as source text, for messages."""
+    if not isinstance(value, fx.Node):
+        return str(value)
+    if value.op in ("placeholder", "get_attr"):
+        return value.name
+    args = [_expression(arg) for arg in value.args]
+    name = getattr(value.target, "__name__", str(value.target))
+    symbol = {"add": "+", "sub": "-", "mul": "*", "floordiv": "//"}.get(name)
+    if symbol and len(args) == 2:
+        return f"({args[0]} {symbol} {args[1]})"
+    if value.target is getattr:
+        return f"{args[0]}.{value.args[1]}"
+    if name == "getitem":
+        return f"{args[0]}[{args[1]}]"
+    if name == "sym_size.int" or value.op == "call_method" and name == "size":
+        return f"{args[0]}.shape[{args[1]}]" if len(args) == 2 else f"{args[0]}.size()"
+    if value.op == "call_method":
+        return f"{args[0]}.{name}({', '.join(args[1:])})"
+    return f"{name}({', '.join(args)})"
 
 
 def original_parameter_name(name: str) -> str:
@@ -256,9 +280,11 @@ SELECTOR_OPERATIONS = {operator.add: "add", operator.sub: "sub", operator.mul: "
 SELECTOR_CLASS = ("an integer expression of runtime position extents (+, -, negation, * and floor division by a "
                   "positive constant)")
 # ops that shift or view position indices, keeping them indices (`_Builder.call_function`)
-POSITION_VIEWS = {"add", "iadd", "sub", "getitem", "unsqueeze", "expand", "view", "reshape", *IDENTITY_METHODS}
-RANDOM_OPS = {torch.rand, torch.rand_like, torch.bernoulli, torch.randn, torch.randn_like, "bernoulli_", "bernoulli",
-              "new_empty", "uniform_"}
+POSITION_VIEWS = {"add", "iadd", "sub", "getitem", "unsqueeze", "expand", "repeat", "view", "reshape",
+                  *IDENTITY_METHODS}
+RANDOM_OPS = {torch.rand, torch.rand_like, torch.randn, torch.randn_like, torch.randint, torch.randint_like,
+              torch.randperm, torch.normal, torch.multinomial, torch.bernoulli, "bernoulli", "bernoulli_",
+              "uniform_", "normal_", "random_", "exponential_"}
 FEATURE_MAP_USE = ("a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters "
                    "the network only through a linear map")
 EMBEDDED_FEATURE_MAP = ("a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout "
@@ -1305,6 +1331,22 @@ def _leaf_functions() -> dict:
     return leaves
 
 
+def _data_dependent_branch(error: Exception) -> str | None:
+    """The rejection for a forward that branches on a tensor value (torch's graph-break type), naming the ops torch
+    reports computing the condition; it is a random draw only if a random op is among them (torch may list only the
+    last ops); None for any other error."""
+    if getattr(error, "gb_type", None) != "Data-dependent branching":
+        return None
+    report = str(error).split("computed as follows:", 1)[-1].split("Hint:", 1)[0]
+    ops = re.findall(r"^\s+\w+ = (\w+)\(", report, re.MULTILINE)
+    random = {getattr(op, "__name__", op) for op in RANDOM_OPS}.intersection(ops)
+    cause = "a random draw (e.g. LayerDrop: `if torch.rand([]) < p`)" if random else "tensor values"
+    computed = (f"torch reports its condition computed by {', '.join(ops)}" if ops
+                else "torch's report lists no ops for its condition")
+    return (f"the forward branches on {cause}; {computed}: no single graph describes both outcomes, so no trace is "
+            "made (trace with the branch off, e.g. in eval mode, or write it without Python control flow)")
+
+
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                     leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it."""
@@ -1315,10 +1357,15 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
     tracer = ModuleTracer(autowrap_functions=tuple(_leaf_functions()))
     symbolic_error = None
     if not use_export:
+        random_state = torch.get_rng_state()     # the default CPU generator only
         try:
-            return fx.GraphModule(m, tracer.trace(m))
+            graph = tracer.trace(m)
+            if torch.equal(torch.get_rng_state(), random_state):
+                return fx.GraphModule(m, graph)
+            symbolic_error = "the forward drew random numbers in Python, which the graph would fix"
         except (AssertionError, RuntimeError, TypeError, torch.fx.proxy.TraceError) as error:
             symbolic_error = error
+        torch.set_rng_state(random_state)
     if not hasattr(torch.fx.experimental._config, "use_duck_shape"):
         raise FrontendError("torch.fx.experimental._config.use_duck_shape is missing in this torch: Dynamo export would "
                             "give equal input extents one symbol")
@@ -1326,6 +1373,9 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
         with torch.fx.experimental._config.patch(use_duck_shape=False):   # equal extents keep their own symbols
             exported = torch._dynamo.export(m, aten_graph=False)(*inputs)[0]
     except Exception as export_error:
+        branch = _data_dependent_branch(export_error)
+        if branch is not None:
+            raise FrontendError(branch) from export_error
         prefix = "forced torch.export tracing failed" if symbolic_error is None else \
             f"FX tracing failed ({symbolic_error}); torch.export tracing also failed"
         raise FrontendError(f"{prefix}: {export_error}") from export_error
@@ -1373,18 +1423,21 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
 
 
 def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
-    """Make ``conv2d(x, weight, bias, ...)`` a call of the `nn.Conv2d` that owns that weight and bias when its options
+    """Make ``convNd(x, weight, bias, ...)`` a call of the `nn.ConvNd` that owns that weight and bias when its options
     are that module's (Dynamo inlines modules into functional calls), so the module rule applies."""
     defaults = (None, 1, 0, 1, 1)
     owners = {id(module.weight): (path, module) for path, module in model.named_modules()
-              if type(module) is nn.Conv2d}
+              if type(module) in CONVOLUTION_MODULES}
     parameters = dict(model.named_parameters(remove_duplicate=False))
     for node in list(gm.graph.nodes):
-        weight = node.args[1] if node.target is torch.conv2d and len(node.args) > 1 else None
+        weight = node.args[1] if node.op == "call_function" and len(node.args) > 1 else None
         if not isinstance(weight, fx.Node) or weight.op != "get_attr" \
                 or id(parameters.get(weight.target)) not in owners:
             continue
         path, module = owners[id(parameters[weight.target])]
+        rank = len(module.kernel_size)
+        if node.target is not getattr(torch, f"conv{rank}d"):
+            continue
         options = [node.kwargs.get(name, node.args[k + 2] if len(node.args) > k + 2 else default)
                    for k, (name, default) in enumerate(zip(("bias", "stride", "padding", "dilation", "groups"),
                                                            defaults))]
@@ -1393,9 +1446,9 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
             continue                                # a computed or buffer bias is not the module's
         bound_bias = parameters[bias.target] if isinstance(bias, fx.Node) else bias
         if module.padding_mode != "zeros" or bound_bias is not module.bias \
-                or _spatial_tuple(stride, 2) != module.stride or groups != module.groups \
-                or _spatial_tuple(dilation, 2) != module.dilation \
-                or (padding if isinstance(padding, str) else _spatial_tuple(padding, 2)) != module.padding:
+                or _spatial_tuple(stride, rank) != module.stride or groups != module.groups \
+                or _spatial_tuple(dilation, rank) != module.dilation \
+                or (padding if isinstance(padding, str) else _spatial_tuple(padding, rank)) != module.padding:
             continue
         gm.add_submodule(path, module)
         with gm.graph.inserting_before(node):
@@ -2203,6 +2256,7 @@ class _Builder:
                              for name in inner}
         self.exact_records = exact_records     # float64 values, for the fixed tables the graph stores
         self.pretrained = pretrained
+        self.unit_batch = False                    # an input's example has batch extent 1 (Dynamo erases it)
         self.axis_ratios = [v[1] / v[0] for v in axes.values()]
         self.layouts, self.free, self.stacks = layouts, free, stacks
         self.stream_input: dict[str, str] = {}     # stack prefix -> name of the node that enters it
@@ -2269,32 +2323,56 @@ class _Builder:
         except FrontendError:
             return sizes[0], None
 
+    def shape_axes(self, value) -> list[Axis] | None:
+        """The axes a shape-valued FX expression lists (``x.shape``, ``x.size()``, a slice of one)."""
+        if not isinstance(value, fx.Node):
+            return None
+        if (value.target is getattr and len(value.args) == 2 and value.args[1] == "shape"
+                or value.op == "call_method" and value.target == "size" and len(value.args) == 1):
+            shaped = self.values.get(value.args[0].name) if isinstance(value.args[0], fx.Node) else None
+            return list(shaped.axes) if isinstance(shaped, Value) else None
+        if value.target is operator.getitem and len(value.args) == 2 and isinstance(value.args[1], slice):
+            axes = self.shape_axes(value.args[0])
+            return None if axes is None else axes[value.args[1]]
+        return None
+
+    def read_axis(self, value) -> Axis | None:
+        """The axis of a traced value whose extent an FX scalar expression directly reads (``x.shape[k]``,
+        ``b, t = x.shape[:2]``, ``x.size(k)``, ``sym_size``)."""
+        if not isinstance(value, fx.Node):
+            return None
+        axes = None
+        if value.target is operator.getitem and len(value.args) == 2:
+            axes, axis = self.shape_axes(value.args[0]), value.args[1]
+        elif (value.op == "call_method" and value.target == "size"
+              or value.target is torch.ops.aten.sym_size.int) and len(value.args) == 2:
+            shaped = self.values.get(value.args[0].name) if isinstance(value.args[0], fx.Node) else None
+            axes, axis = (list(shaped.axes) if isinstance(shaped, Value) else None), value.args[1]
+        if axes and isinstance(axis, int):
+            return axes[axis % len(axes)]
+        return None
+
+    def extent_roles(self, extent) -> set[str] | None:
+        """The roles of the axes a scalar extent reads through arithmetic (empty for a literal); None if it is built
+        from anything else."""
+        arithmetic = (operator.add, operator.sub, operator.mul, operator.floordiv)
+        roles = set()
+        pending = [extent]
+        while pending:
+            value = pending.pop()
+            axis = value if isinstance(value, Axis) else self.read_axis(value)
+            if axis is not None:
+                roles.add(axis.role)
+            elif isinstance(value, fx.Node) and value.op == "call_function" and value.target in arithmetic:
+                pending.extend(value.args)
+            elif not isinstance(value, numbers.Number):
+                return None
+        return roles
+
     def runtime_extent(self, value):
         """The runtime position extent read by an FX scalar expression, if it directly reads one."""
         axis = self.read_axis(value)
         return None if axis is None else axis.runtime_position
-
-    def read_axis(self, value) -> Axis | None:
-        """The axis whose extent an FX scalar expression directly reads, if any."""
-        if not isinstance(value, fx.Node):
-            return None
-        shape_source = None
-        axis = None
-        if value.target is operator.getitem and len(value.args) == 2:
-            source, axis = value.args
-            if (isinstance(source, fx.Node) and source.target is getattr
-                    and len(source.args) == 2 and source.args[1] == "shape"):
-                shape_source = source.args[0]
-            elif (isinstance(source, fx.Node) and source.op == "call_method"
-                  and source.target == "size" and len(source.args) == 1):
-                shape_source = source.args[0]
-        elif (value.op == "call_method" and value.target == "size"
-              or value.target is torch.ops.aten.sym_size.int) and len(value.args) == 2:
-            shape_source, axis = value.args
-        shaped = self.values.get(shape_source.name) if isinstance(shape_source, fx.Node) else None
-        if isinstance(shaped, Value) and isinstance(axis, int) and shaped.axes:
-            return shaped.axes[axis % len(shaped.axes)]
-        return None
 
     def rebase_position_lineage(self, axes: list[Axis], graph_input: Tensor, source) -> list[Axis]:
         """Make extents represented by an encoded input (the FX node ``source``) read that Graph input's physical
@@ -2687,7 +2765,7 @@ class _Builder:
             linear = isinstance(module, nn.Linear) and all(
                 value.axes[-1].role == "feat" and all(axis.role != "feat" for axis in value.axes[:-1])
                 for value in physical)
-            if not linear and not isinstance(module, (nn.Conv2d, nn.Unfold,
+            if not linear and not isinstance(module, (*CONVOLUTION_MODULES, nn.Unfold,
                                                        nn.Flatten, nn.MultiheadAttention, _BatchNorm,
                                                        nn.LayerNorm, nn.RMSNorm, nn.GroupNorm, *POOL_MODULES)):
                 raise FrontendError(f"{n1.name}: operation {target} does not handle non-token physical layout")
@@ -3168,6 +3246,7 @@ class _Builder:
         axes = []
         for k, letter in enumerate(layout):
             role = {"B": "batch", "F": "feat", "C": "feat"}.get(letter, "pos")
+            self.unit_batch |= role == "batch" and 1 in self.sizes(n, k)
             dynamic = ("input", n.name, k) if role == "pos" else None
             if dynamic is not None:
                 self.g.position_extents[(n.name, k)] = self.extent(n, k)
@@ -3249,15 +3328,16 @@ class _Builder:
             if any(config != configs[0] for config in configs[1:]):
                 raise FrontendError(f"{path}: nn.Unfold configuration differs between builds")
             return self.spatial_unfold(n, x, configs[0], path)
-        if isinstance(mod, nn.Conv2d):
-            if [axis.role for axis in x.axes] != ["batch", "feat", "pos", "pos"]:
-                raise FrontendError(f"{n.name}: Conv2d requires batch, channel, and two spatial axes")
+        if isinstance(mod, CONVOLUTION_MODULES):
+            rank, kind = len(mod.kernel_size), type(mod).__name__
+            if [axis.role for axis in x.axes] != ["batch", "feat"] + ["pos"] * rank:
+                raise FrontendError(f"{n.name}: {kind} requires batch, channel, and {rank} spatial axes")
             if any((modules[path].groups == 1) != (mod.groups == 1) for modules in self.modules):
-                raise FrontendError(f"{path}: Conv2d changes between grouped and ungrouped builds")
+                raise FrontendError(f"{path}: {kind} changes between grouped and ungrouped builds")
             for option in ("kernel_size", "stride", "padding", "dilation", "padding_mode"):
                 values = [getattr(modules[path], option) for modules in self.modules]
                 if any(value != values[0] for value in values[1:]):
-                    raise FrontendError(f"{path}: Conv2d {option} differs between builds: {values}")
+                    raise FrontendError(f"{path}: {kind} {option} differs between builds: {values}")
             out = self.dim(*self.sizes(n, 1))
             k = int(math.prod(mod.kernel_size))
             kernel = self.dim(*([k] * len(self.records)))
@@ -3283,14 +3363,14 @@ class _Builder:
                 y.producer.attrs["physical_identity"] = True
             convolution = grouped.producer if mod.groups != 1 else y.producer
             spatial = {"kernel_size": tuple(mod.kernel_size)}
-            if tuple(mod.stride) != (1, 1):
+            if tuple(mod.stride) != (1,) * rank:
                 spatial["stride"] = tuple(mod.stride)
-            if mod.padding != (0, 0) and mod.padding_mode == "zeros":
+            if mod.padding != (0,) * rank and mod.padding_mode == "zeros":
                 spatial["padding"] = mod.padding if isinstance(mod.padding, str) else tuple(mod.padding)
             if mod.padding_mode != "zeros":
                 spatial["padding_mode"] = mod.padding_mode
                 spatial["pre_padding"] = tuple(mod._reversed_padding_repeated_twice)
-            if tuple(mod.dilation) != (1, 1):
+            if tuple(mod.dilation) != (1,) * rank:
                 spatial["dilation"] = tuple(mod.dilation)
             if mod.groups != 1:
                 spatial["groups"] = groups
@@ -4028,17 +4108,18 @@ class _Builder:
             x = args[0]
             if x.axes[dim].merged is not None:
                 raise FrontendError(f"{n1.name}: softmax over flattened batch and position axes is not supported")
-            if x.axes[dim].role != "pos":
-                raise FrontendError(f"{n1.name}: softmax over a feature axis (e.g. router scores over experts) is not "
-                                    "supported; top-k routing traces through the route primitive")
-            positions = [k for k, axis in enumerate(x.axes) if axis.role == "pos"]
-            if (len(positions) != 2 or dim % len(x.axes) != positions[-1]
-                    or any(size == 1 for size in self.sizes(n1.args[0], positions[0]))):
-                raise FrontendError(f"{n1.name}: softmax requires an executable query/key position layout")
             table = self.added_table(x.tensor)
             if table is not None:
                 raise FrontendError(f"{n1.name}: softmax of scores with a fixed table {table!r} added (an additive "
                                     "mask or position bias) is not modelled")
+            if x.axes[dim].role == "feat":
+                return self.feature_softmax(n1, x, dim)
+            if x.axes[dim].role != "pos":
+                raise FrontendError(f"{n1.name}: softmax over the batch axis is not supported")
+            positions = [k for k, axis in enumerate(x.axes) if axis.role == "pos"]
+            if (len(positions) != 2 or dim % len(x.axes) != positions[-1]
+                    or any(size == 1 for size in self.sizes(n1.args[0], positions[0]))):
+                raise FrontendError(f"{n1.name}: softmax requires an executable query/key position layout")
             # every key the code computes scores for is attended: masking is only expressible by adding a fixed
             # table (refused above) or masked_fill (unsupported)
             x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
@@ -4077,10 +4158,49 @@ class _Builder:
             return replace(x, axes=axes)
         if n1.op == "call_method" and t in ("expand", "repeat") and args[0].kind == "float":
             return self.copies(n1, args[0])
-        if n1.op == "call_method" and t == "expand" and args[0].kind == "ids":
-            # ids repeated along new leading (batch) axes or size-1 axes: still the same ids per position
-            new = len(self.shapes(n1)[0]) - len(args[0].axes)
-            return replace(args[0], axes=[Axis("batch") for _ in range(new)] + list(args[0].axes))
+        if n1.op == "call_method" and t in ("expand", "repeat") and args[0].kind == "ids":
+            # ids repeated along new leading axes or size-1 axes: still the same ids per position; a grown axis has
+            # the role of the axis its new extent reads
+            rank = len(self.shapes(n1)[0])
+            new = rank - len(args[0].axes)
+            sizes = n1.args[1:] or tuple(v for key, v in n1.kwargs.items() if key in ("size", "repeats"))
+            if len(sizes) == 1 and isinstance(sizes[0], fx.Node) and sizes[0].target is torch.Size:
+                sizes = sizes[0].args       # a Dynamo size built from extents
+            extents = self.shape_axes(sizes[0]) if len(sizes) == 1 else None
+            if extents is None:
+                extents = list(sizes[0] if len(sizes) == 1 and isinstance(sizes[0], (tuple, list)) else sizes)
+            if len(extents) != rank:
+                raise FrontendError(f"{n1.name}: {t} sizes {[_expression(e) for e in extents]} do not list the {rank} "
+                                    "axes of its output")
+            if t == "repeat" and not all(
+                    out == source or source == 1 for k in range(len(args[0].axes))
+                    for out, source in zip(self.sizes(n1, k + new), self.sizes(n1.args[0], k))):
+                raise FrontendError(f"{n1.name}: repeat tiles a non-singleton axis of ids")
+            axes = []
+            for k, extent in enumerate(extents):
+                source = args[0].axes[k - new] if k >= new else None
+                roles = self.extent_roles(extent)
+                grown = self.sizes(n1, k) != (self.sizes(n1.args[0], k - new) if source is not None
+                                              else (1,) * len(self.records))
+                if roles == {"batch"}:
+                    axes.append(Axis("batch"))
+                elif not grown:
+                    if roles == set() and source is not None and source.role == "pos" and self.unit_batch \
+                            and set(self.sizes(n1, k)) == {1}:
+                        raise FrontendError(
+                            f"{n1.name}: {t} keeps a size-1 axis of ids at a literal extent, which with a batch "
+                            "extent of 1 in the example may be the batch (Dynamo erases size-1 extents); use an "
+                            "example with batch > 1")
+                    axes.append(source or Axis("batch"))
+                elif roles == {"pos"}:
+                    axes.append(source or Axis("pos"))
+                else:
+                    reason = ("is not built from axis extents" if roles is None else
+                              "reads no axis" if not roles else f"mixes the roles {sorted(roles)}"
+                              if len(roles) > 1 else f"reads a {next(iter(roles))} axis")
+                    raise FrontendError(f"{n1.name}: {t} grows an axis of ids to extent {_expression(extent)}, which "
+                                        f"{reason}, not a batch or position axis")
+            return replace(args[0], axes=axes)
         if t is torch.arange:
             return Value(None, [Axis("pos")], "ids", encoding="position_index")
         if t in RANDOM_OPS:
@@ -4560,6 +4680,15 @@ class _Builder:
             x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
         extent = axis.dim if axis.role == "feat" else self.count(n, x, dim)
         return x, Reduction.of(self.g, (extent,), n.name, ((self.executed_axes(n, x)[dim],), len(roles)))
+
+    def feature_softmax(self, n, x: Value, dim: int) -> Value:
+        """A softmax over feature axis ``dim`` (`Graph.feature_softmax`), which must be executed last."""
+        if self.executed_axes(n, x)[dim] != len(x.axes) - 1:
+            raise FrontendError(f"{n.name}: softmax over a feature axis that is not executed last is not supported")
+        try:
+            return replace(x, tensor=self.g.feature_softmax(x.tensor, x.axes[dim].dim, n.name))
+        except ValueError as error:
+            raise FrontendError(f"{n.name} (over axis {dim % len(x.axes)}): {error}") from None
 
     def count(self, n, x: Value, k: int) -> Count:
         """The count of batch or position axis ``k`` of ``x`` (the input of the reducing FX node ``n``)."""

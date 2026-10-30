@@ -415,7 +415,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
-   from the engine's rule sets for 23 of the 41 kinds (P0.8.2); for the others it is a second implementation of
+   from the engine's rule sets for 24 of the 42 kinds (P0.8.2); for the others it is a second implementation of
    `rules.py`, tied to it by a differential test (~155k queries), not by construction.
    Coverage is gated: every registered kind and activation is modelled or listed as not yet modelled (`feature_reduce`,
    `unfold`, `zero`).
@@ -432,7 +432,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
-   2. **One source for the rules** (first fragment done 2026-10-23: 23 of 41 kinds; `done.md`). Open:
+   2. **One source for the rules** (first fragment done 2026-10-23; now 24 of 42 kinds; `done.md`). Open:
       - port the other kinds: concat (`concat_total`), dropout (noise channels), the depth stack / read / push
         (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
         shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
@@ -720,11 +720,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
        `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
-       ResNet, the diffusers UNet, T5 and Llama with head_dim ∝ width. Its rejections are the open items: top-k MoE
+       ResNet, the diffusers UNet, T5, Llama with head_dim ∝ width and Whisper (eval; its frozen sin-cos table
+       traces under fresh-draw semantics, `init_` redraws it: keeping its values needs `pretrained`). Train-mode
+       Whisper rejects exactly (LayerDrop is a Python `if` on a random draw, even at layerdrop 0). Its rejections are the open items: top-k MoE
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
        recognition; SD3's head split of tokens whose positions come from a conv and flatten (splitting the features of a
-       recorded physical layout needs a redistribution rule); Whisper's Conv1d and train-mode LayerDrop; runtime
-       padding masks
+       recorded physical layout needs a redistribution rule); runtime padding masks
        (reject up front, naming the input: the attention moments and unit-scaling / first-step / limit constants
        need the per-sequence visible-key distribution, a data statistic, and a runtime mask mode).
        Learned score biases (T5) trace as `score_bias`; its per-row pair counts are constants valid only at the traced
@@ -736,7 +737,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        not name it.
        GroupNorm (a grouped `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit,
        unit-scaling constants or Lipschitz bound (its statistic couples positions).
-       `lint`'s liveness cannot execute the GPT-2, both ViT and UNet traces (an explicit `[unchecked]` finding): their
+       The FX-to-Dynamo random-draw guard (`_symbolic_trace`) sees the default CPU generator only: draws from a
+       user `torch.Generator`, CUDA or numpy / Python `random` still bake into an FX trace.
+       `lint`'s liveness cannot execute the GPT-2, Whisper, both ViT and UNet traces (an explicit `[unchecked]` finding): their
        batch x position flatten, timestep inputs without positions and fixed-length position tables carry concrete traced
        extents `liveness.executed` does not know (record them in `position_extents`, or execute at the example shapes).
        DUAL refuses tied embeddings (GPT-2, Gemma, Gemma3: the uses read different blocks, no closed-form dual).
@@ -797,6 +800,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        traced batch, not rejected,
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing position-axis selection and duplicate index tables (need selected-use covariance rules), reordered feature axes,
+       a softmax over a feature axis not executed last (`feature_softmax` reads the last axis; needs a layout step),
+       a softmax over a dim growing with the width (N = 32..256: its weights' change measures -0.83 Adam / -0.54 Muon
+       for -1 while the logits' change conforms, and its TP limit left finite widths between r = 8 and 32),
+       (not frontend) `norm`'s reduced dim has `feature_softmax`'s leak-bounded locality (`Primitive.local_along`),
+       undeclared; `route.MOE_EXPECTED` blames the W_router width deviation on the sigmoid normaliser S, but a
+       renormalised softmax router (S cancels) shows it too (findings 2026-10-30),
+       (not frontend) derive a selection-switching rule for `route` (the routed change's sqrt(lr) part from positions
+       whose k-th and (k+1)-th scores cross; sigmoid and softmax routers; findings 2026-10-30),
+       (not frontend) a softmax router's weights' change along experts: Adam -0.52 for -1 (its concentration on the
+       largest weights is not derived), Muon -0.16 (no law for its step's logit change over the members),
+       (not frontend) the softmax router's parameter gradient measures 0.13 above its Gaussian-law slope (its logit
+       gradient conforms to the law; the position sum adds it; not derived),
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` where the ball binds or, at p = inf, may bind (the clipped table's scale law is not derived;
        Θ(1) table entries (μP init or Adam updates) bind any fixed radius at a growing width) and in the Tensor

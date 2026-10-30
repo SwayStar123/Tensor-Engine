@@ -1,4 +1,15 @@
 # Done
+- **Whisper traces; Conv1d-3d; exact LayerDrop rejection (2026-10-30).** One
+  convolution rule serves any spatial rank (executor, liveness, Lipschitz channel axis). Position ids replicated by
+  `repeat` / `expand` index a learned table; a grown id axis takes the role its extent's lineage reads (batch or
+  position), an unreadable extent rejects, and an example batch extent of 1 rejects (Dynamo erases it). Whisper's
+  frozen sin-cos table traces under fresh-draw semantics (`init_` redraws it); keeping its values needs `pretrained`,
+  which derives now (an output equal to a term only by scale is no citation for the positivity table). A forward
+  branching on a tensor (LayerDrop's random draw) rejects with torch's own lineage; an FX trace that drew random
+  numbers falls back to Dynamo instead of baking the draw.
+- **Softmax over a feature dim (2026-10-30).** `feature_softmax` (router probabilities over experts, before a top-k
+  `route`) reads the n-slot softmax claims at the dim's size; the frontend builds it for a softmax over a feature axis
+  executed last (24 of 42 kinds single-source).
 - **T5's learned score bias (2026-10-30).** A parameter table read at a fixed (query, key) index table and added to
   attention scores traces as `score_bias` (a bias's rules, rows read per pair; 23 of 41 kinds now single-source), so
   the corpus's T5 derives.

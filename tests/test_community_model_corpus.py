@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import importlib.metadata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -22,6 +22,7 @@ class CorpusCase:
     example: Callable[[nn.Module], tuple]
     layouts: dict[str, str]
     expected: str | None
+    options: dict = field(default_factory=dict)       # extra `trace` arguments
 
 
 class _TokenOutput(nn.Module):
@@ -236,9 +237,46 @@ def _diffusers_unet(width: int) -> nn.Module:
     return _DiffusionOutput(model)
 
 
+class _SpeechOutput(nn.Module):
+    def __init__(self, model: nn.Module):
+        super().__init__()
+        self.model = model
+
+    def forward(self, features, decoder_tokens):
+        return self.model(input_features=features, decoder_input_ids=decoder_tokens, return_dict=False)[0]
+
+
+def _whisper(train: bool) -> Callable[[int], nn.Module]:
+    def build(width: int) -> nn.Module:
+        transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
+        config = transformers.WhisperConfig(
+            vocab_size=32,
+            num_mel_bins=4,
+            d_model=width,
+            encoder_layers=1,
+            decoder_layers=1,
+            encoder_attention_heads=2,
+            decoder_attention_heads=2,
+            encoder_ffn_dim=2 * width,
+            decoder_ffn_dim=2 * width,
+            max_source_positions=4,
+            max_target_positions=8,
+            dropout=0.0,
+            attention_dropout=0.0,
+            activation_dropout=0.0,
+            bos_token_id=1,
+            eos_token_id=2,
+            pad_token_id=0,
+            decoder_start_token_id=0,
+        )
+        return _SpeechOutput(transformers.WhisperForConditionalGeneration(config)).train(train)
+    return build
+
+
 TOKEN_INPUT = lambda _model: (torch.randint(0, 32, (2, 4)),)  # noqa: E731
 PADDED_TOKEN_INPUT = lambda _model: (torch.randint(0, 32, (2, 4)),  # noqa: E731
                                      torch.tensor([[1, 1, 1, 1], [1, 1, 1, 0]]))
+SPEECH_INPUT = lambda _model: (torch.randn(2, 4, 8), torch.randint(0, 32, (2, 3)))  # noqa: E731
 IMAGE_INPUT = lambda _model: (torch.randn(2, 3, 8, 8),)  # noqa: E731
 SEQ2SEQ_INPUT = lambda _model: (torch.randint(0, 32, (2, 4)), torch.randint(0, 32, (2, 3)))  # noqa: E731
 MMDIT_INPUT = lambda _model: (torch.randn(2, 4, 8, 8), torch.randn(2, 3, 8), torch.randn(2, 8),  # noqa: E731
@@ -246,8 +284,11 @@ MMDIT_INPUT = lambda _model: (torch.randn(2, 4, 8, 8), torch.randn(2, 3, 8), tor
 DIFFUSION_INPUT = lambda _model: (torch.randn(2, 3, 8, 8), torch.tensor(1))  # noqa: E731
 
 PADDING_MASK = f"attn_output: {runtime_mask_reason(['attention_mask'])}"
-ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over experts) is not supported; top-k routing "
-          "traces through the route primitive")
+ROUTER = "topk: operation topk does not handle non-token physical layout"
+
+LAYER_DROP = ("the forward branches on a random draw (e.g. LayerDrop: `if torch.rand([]) < p`); torch reports its "
+              "condition computed by rand, lt: no single graph describes both outcomes, so no trace is made (trace "
+              "with the branch off, e.g. in eval mode, or write it without Python control flow)")
 
 # expected: None when the model traces, else the exact rejection
 CASES = (
@@ -280,6 +321,12 @@ CASES = (
                _causal_lm("Qwen3MoeConfig", num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8),
                TOKEN_INPUT, {"tokens": "BT"}, ROUTER),
     CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"}, None),
+    CorpusCase("hf_whisper", "transformers", _whisper(False), SPEECH_INPUT,
+               {"features": "BCT", "decoder_tokens": "BT"}, None),
+    CorpusCase("hf_whisper_pretrained_table", "transformers", _whisper(False), SPEECH_INPUT,
+               {"features": "BCT", "decoder_tokens": "BT"}, None, {"pretrained": True}),
+    CorpusCase("hf_whisper_train", "transformers", _whisper(True), SPEECH_INPUT,
+               {"features": "BCT", "decoder_tokens": "BT"}, LAYER_DROP),
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("diffusers_sd3_mmdit", "diffusers", _sd3_mmdit, MMDIT_INPUT,
                {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"},
@@ -310,7 +357,7 @@ def test_community_model_corpus(case, record_property):
             f"outcomes are recorded at {package}=={_pinned(package)}, installed {installed}: install " \
             "tests/requirements-corpus.txt"
     try:
-        traced = trace(case.build, case.example, (8, 16), case.layouts)
+        traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
     except FrontendError as error:
         record_property("status", str(error))
         assert str(error) == case.expected
