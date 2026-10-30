@@ -4,10 +4,12 @@ from __future__ import annotations
 from .adam_batch import lean_ns as adam_batch_ns
 from .muon_batch import MOM_STAR, TRAINED_LIMIT, lean_ns as muon_batch_ns
 from .core import Claim, claim_exports
+from .stable_degree import all_degrees_identity
 from .norm_adam import EPS0_FLOOR, EPS0_HYPS
 
 AREA = "NetLaw"
-LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.NormNet",
+LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.AdamDegree",
+                "TensorEngine.Proofs.NetLaw.NormNet",
                 "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NetLaw.Batch",
                 "TensorEngine.Proofs.NetLaw.MuonBatch", "TensorEngine.Proofs.NetLaw.AttentionAdam",
                 "TensorEngine.Proofs.NormAdam.Eps0",
@@ -217,6 +219,28 @@ ADAM_MLP_T_STEPS_NETWORK_LAW = Claim(
 """,
 )
 
+_DEGREE_NETLAW = f"""∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L p → ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |(∑ i, f fun d =>
+        {_A}stateQ c ({_A}run c ({_A}networkState θ) (sel d).2) (sel d).1 i) / n
+      - ∫ ξ, f (fun d => {_A}trainQ c (sel d).1 (sel d).2 {_STAR}) ∂(Programs.stdPi ({_A}K T))|}})
+      Filter.atTop (nhds 0)"""
+
+ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW = Claim(
+    name="adam_net_avg_all_degrees_network_law",
+    used_by="the degree-p limits of `adam_net_avg_all_degrees` for the network's own iid-Gaussian initialization",
+    statement=("`adam_net_avg_all_degrees` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) "
+               "entries (`netLawD 2`) and zero Adam moments, trained on x0 = (1, 0) by t ≤ T executed μP Adam steps. Same "
+               "three cases and hypotheses (`Reg c` with nonzero transposed pivots before every selected h2_t, t ≥ 1; no "
+               "pivot hypothesis when no selected quantity is h2_t at t ≥ 1; tanh with the logistic loss for every "
+               "selection). Conclusion: for every p, every pseudo-Lipschitz f of degree p, "
+               "(1/n) sum_i f(q_sel(i)) of the network (`stateQ`) converges in probability to E f(q_sel at the limit "
+               "row). The program-array statement `ConvDeg p` is exactly this for each f, so it transports through "
+               "`avg_netLaw`; the pivot hypothesis is a proof device, as there."),
+    terms=(),
+    lean_identity=all_degrees_identity(_DEGREE_NETLAW),
+)
+
+
 _N = "Programs.NormAdamExec."
 _NRUN = f"({_N}run c (Programs.NormAdam.netState c θ) t)"
 
@@ -416,7 +440,8 @@ BATCH_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
                "`batch_relu_trained_averages` under the iid NETWORK law (`GenX.netLawD`), trained by t ≤ T executed "
                "batch SGD steps from those weights (`BatchLimit.Cfg.netRun`) with act = relu, act' = relu' = "
                "1[· > 0]. Same hypotheses: every ℓ'_b Lipschitz and no atom at the kinks (`KinksOK`, assumed here; "
-               "discharged by `batch_relu_kinks_ok`, see `batch_relu_network_law_fresh`); no pivot hypothesis. "
+               "discharged by `batch_relu_kinks_ok`, see `batch_relu_network_law_fresh`); no `NonDegenerateG` "
+               "hypothesis. "
                "Then on every batch or evaluation input b < B + E the output "
                "converges in probability to f*_(tP+b), and the averages of Lipschitz φ of the first layer, second "
                "layer and readout weights converge to their Gaussian limits."),
@@ -430,10 +455,11 @@ BATCH_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
 BATCH_RELU_NETWORK_LAW_FRESH = Claim(
     name="batch_relu_network_law_fresh",
     used_by=("executed batch relu SGD under the engine's μP rules from the network's own iid-Gaussian initialization "
-             "has an infinite-width limit with no pivot hypothesis"),
-    statement=("`batch_relu_mlp_t_steps_network_law` with KinksOK replaced by nonzero inputs (hX: if T ≥ 1, every input "
-               "x_b, b < B + E, has a nonzero entry; for an evaluation input this is a layout artefact), FwdFresh and "
-               "BwdFresh (`batch_relu_kinks_ok`; sufficient proof devices, not necessary). Then on every batch or "
+             "has an infinite-width limit with no `NonDegenerateG` hypothesis"),
+    statement=("`batch_relu_mlp_t_steps_network_law` with KinksOK replaced by hX, FwdFresh and BwdFresh as defined in "
+               "`batch_relu_kinks_ok` (not claimed necessary). Freshness is witnessed for B = 1 at every T, for B ≥ 2 "
+               "only at T = 1 (where it is not needed); B ≥ 2 with T ≥ 2 is open (`batch_relu_fresh_witness`). "
+               "Then on every batch or "
                "evaluation input b < B + E the output converges in probability to f*_(tP+b), and the averages of "
                "Lipschitz φ of the first layer, second layer and readout weights converge to their Gaussian limits."),
     terms=(),
@@ -645,6 +671,7 @@ CLAIMS: tuple[Claim, ...] = (
     NETWORK_INITIAL_WEIGHTS_WITH_UNUSED_COLUMN,
     NETSOR_MLP_T_STEPS_NETWORK_LAW,
     ADAM_MLP_T_STEPS_NETWORK_LAW,
+    ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW,
     NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
     NORM_MLP_ADAM_EPS0_NETWORK_LAW,
     NORM_MLP_T_STEPS_NETWORK_LAW,

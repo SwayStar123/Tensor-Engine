@@ -2,6 +2,7 @@
 
    * `stdPi_zero_null_of_dir` (Fubini along a direction): a measurable F that is affine with nonzero slope along
      every line ξ + x w has no atom at 0 (a shear and Lebesgue measure reduce it to `stdPi_zero_null_of_affine`);
+   * `stdPi_pos_of_dir`: positivity by Fubini along a direction (the same shear, with `stdPi_pos_of_sections`);
    * `integral_coord_mul_eq_zero_pb`: E[ξ_j F] = 0 for a PB F not depending on ξ_j;
    * `zG_add_dir`: the limit row map along a same-class direction w moves coordinate k by x Σ_j L_kj w_j;
    * `cholRec_eq_zero_of_diag`, `cholRec_diag_ne`: zero pivots and positive residuals of the Cholesky recursion;
@@ -92,13 +93,11 @@ theorem stdPi_null_iff (k : ℕ) {S : Set (Fin k → ℝ)} : stdPi k S = 0 ↔ v
   ⟨fun h => pi_absolutelyContinuous (fun _ => gaussianReal_absolutelyContinuous' 0 one_ne_zero) h,
     fun h => pi_absolutelyContinuous (fun _ => gaussianReal_absolutelyContinuous 0 one_ne_zero) h⟩
 
-/-- **Fubini along a direction.** If F is measurable and affine with nonzero slope along every line ξ + x w
-    (w ≠ 0; slope and intercept may depend on the line), the zero set of F has standard Gaussian measure 0. -/
-theorem stdPi_zero_null_of_dir {k : ℕ} {w : Fin k → ℝ} (hw : w ≠ 0) {F : (Fin k → ℝ) → ℝ} (hF : Measurable F)
-    (h : ∀ ξ, ∃ a b : ℝ, a ≠ 0 ∧ ∀ x, F (ξ + x • w) = a * x + b) : stdPi k {ξ | F ξ = 0} = 0 := by
-  obtain ⟨j, hj⟩ := Function.ne_iff.1 hw
-  replace hj : w j ≠ 0 := hj
-  -- the shear A ξ = ξ - ξ_j e_j + (ξ_j / w_j) w: the identity matrix with column j replaced by w / w_j
+/-- The shear A ξ = ξ - ξ_j e_j + (ξ_j / w_j) w (the identity matrix with column j replaced by w / w_j): it is
+    invertible, measurable, and moves ξ_j along w. -/
+lemma shear {k : ℕ} {w : Fin k → ℝ} {j : Fin k} (hj : w j ≠ 0) :
+    ∃ A : (Fin k → ℝ) →ₗ[ℝ] (Fin k → ℝ), LinearMap.det A ≠ 0 ∧ Measurable A ∧
+      ∀ (ξ : Fin k → ℝ) (y : ℝ), A (Function.update ξ j y) = A ξ + ((y - ξ j) / w j) • w := by
   set M : Matrix (Fin k) (Fin k) ℝ := Matrix.updateCol 1 j fun i => w i / w j with hM
   set A : (Fin k → ℝ) →ₗ[ℝ] (Fin k → ℝ) := Matrix.toLin' M with hA
   have hdet : LinearMap.det A ≠ 0 := by
@@ -108,19 +107,25 @@ theorem stdPi_zero_null_of_dir {k : ℕ} {w : Fin k → ℝ} (hw : w ≠ 0) {F :
     rw [hA, Matrix.toLin'_apply, Matrix.mulVec_single_one]
     funext i
     simp [hM]
-  have hAu : ∀ ξ y, A (Function.update ξ j y) = A ξ + ((y - ξ j) / w j) • w := by
-    intro ξ y
-    have : Function.update ξ j y = ξ + (y - ξ j) • (Pi.single j 1 : Fin k → ℝ) := by
-      funext i
-      by_cases hi : i = j
-      · subst hi
-        simp
-      · simp [hi]
-    rw [this, map_add, map_smul, hAj]
+  refine ⟨A, hdet, (LinearMap.continuous_of_finiteDimensional A).measurable, fun ξ y => ?_⟩
+  have : Function.update ξ j y = ξ + (y - ξ j) • (Pi.single j 1 : Fin k → ℝ) := by
     funext i
-    simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul]
-    ring
-  have hAm : Measurable A := (LinearMap.continuous_of_finiteDimensional A).measurable
+    by_cases hi : i = j
+    · subst hi
+      simp
+    · simp [hi]
+  rw [this, map_add, map_smul, hAj]
+  funext i
+  simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul]
+  ring
+
+/-- **Fubini along a direction.** If F is measurable and affine with nonzero slope along every line ξ + x w
+    (w ≠ 0; slope and intercept may depend on the line), the zero set of F has standard Gaussian measure 0. -/
+theorem stdPi_zero_null_of_dir {k : ℕ} {w : Fin k → ℝ} (hw : w ≠ 0) {F : (Fin k → ℝ) → ℝ} (hF : Measurable F)
+    (h : ∀ ξ, ∃ a b : ℝ, a ≠ 0 ∧ ∀ x, F (ξ + x • w) = a * x + b) : stdPi k {ξ | F ξ = 0} = 0 := by
+  obtain ⟨j, hj⟩ := Function.ne_iff.1 hw
+  replace hj : w j ≠ 0 := hj
+  obtain ⟨A, hdet, hAm, hAu⟩ := shear hj
   have h1 : stdPi k {ξ | F (A ξ) = 0} = 0 := by
     refine stdPi_zero_null_of_affine j (hF.comp hAm) fun ξ => ?_
     obtain ⟨a, b, ha, hab⟩ := h (A ξ)
@@ -134,6 +139,48 @@ theorem stdPi_zero_null_of_dir {k : ℕ} {w : Fin k → ℝ} (hw : w ≠ 0) {F :
   rcases mul_eq_zero.1 h2 with h3 | h3
   · exact absurd h3 (by simpa using inv_ne_zero hdet)
   · exact h3
+
+/-- **Fubini positivity along a direction.** If A0 has positive measure, is invariant along the direction w, and
+    the section along w of S at every point of A0 has positive length, then S has positive measure. -/
+theorem stdPi_pos_of_dir {k : ℕ} {w : Fin k → ℝ} (hw : w ≠ 0) {S A0 : Set (Fin k → ℝ)} (hS : MeasurableSet S)
+    (hA : MeasurableSet A0) (hAinv : ∀ (ξ : Fin k → ℝ) (x : ℝ), ξ + x • w ∈ A0 ↔ ξ ∈ A0) (hApos : stdPi k A0 ≠ 0)
+    (hsec : ∀ ξ : Fin k → ℝ, ξ ∈ A0 → volume {x : ℝ | ξ + x • w ∈ S} ≠ 0) : stdPi k S ≠ 0 := by
+  obtain ⟨j, hj⟩ := Function.ne_iff.1 hw
+  replace hj : w j ≠ 0 := hj
+  obtain ⟨A, hdet, hAm, hAu⟩ := shear hj
+  have key : stdPi k (A ⁻¹' S) ≠ 0 := by
+    refine stdPi_pos_of_sections j (S := A ⁻¹' S) (A := A ⁻¹' A0) (hAm hS) (hAm hA) (fun ξ x => ?_) ?_ ?_
+    · simp only [Set.mem_preimage, hAu]
+      exact hAinv _ _
+    · intro h0
+      have h1 : volume (A ⁻¹' A0) = 0 := (stdPi_null_iff k).1 h0
+      rw [Measure.addHaar_preimage_linearMap volume hdet] at h1
+      apply hApos
+      refine (stdPi_null_iff k).2 ?_
+      rcases mul_eq_zero.1 h1 with h3 | h3
+      · exact absurd h3 (by simpa using inv_ne_zero hdet)
+      · exact h3
+    · intro ξ hξ
+      have h := hsec (A ξ) hξ
+      have e : {x : ℝ | Function.update ξ j x ∈ A ⁻¹' S}
+          = (fun x : ℝ => (w j)⁻¹ * (x + -ξ j)) ⁻¹' {y : ℝ | A ξ + y • w ∈ S} := by
+        ext x
+        simp only [Set.mem_preimage, Set.mem_ofPred_eq, hAu]
+        congr! 2
+        rw [sub_eq_add_neg, div_eq_inv_mul]
+      rw [e]
+      intro h0
+      apply h
+      have h1 : volume ((fun x : ℝ => x + -ξ j) ⁻¹' ((fun y : ℝ => (w j)⁻¹ * y) ⁻¹' {y : ℝ | A ξ + y • w ∈ S})) = 0 := h0
+      rw [measure_preimage_add_right, Real.volume_preimage_mul_left (inv_ne_zero hj)] at h1
+      rcases mul_eq_zero.1 h1 with h3 | h3
+      · exact absurd h3 (by simpa using hj)
+      · exact h3
+  intro h0
+  apply key
+  have h1 : volume S = 0 := (stdPi_null_iff k).1 h0
+  refine (stdPi_null_iff k).2 ?_
+  rw [Measure.addHaar_preimage_linearMap volume hdet, h1, mul_zero]
 
 /-! ### The row map along a same-class direction -/
 

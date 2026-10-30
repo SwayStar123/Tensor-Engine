@@ -232,13 +232,14 @@ BATCH_RELU_MLP_T_STEPS = Claim(
                "(`Ops.relu`) and act' = 1[· > 0] (`NonSmooth.heav`, torch's relu'(0) = 0), written as piecewise "
                "expressions (`Cfg.tPhiE`, `Cfg.tPsiE`; `NonSmooth.pwFun` of them IS `c.tPhi`, `c.tPsi`: first two "
                "conjuncts). Hypotheses: every ℓ'_b Lipschitz, and (KO) `NonSmooth.KinksOK`, ASSUMED, not proved: no "
-               "atom at 0 of any kink argument h1_s, h2_r in the limit. Then, with NO pivot hypothesis (repeated inputs "
-               "and positive multiples, whose pivots vanish, included), every degree-1 pseudo-Lipschitz average of the "
+               "atom at 0 of any kink argument h1_s, h2_r in the limit. Then, with no `NonDegenerateG` hypothesis (inputs "
+               "whose pivots vanish, e.g. repeated inputs, included), every degree-1 pseudo-Lipschitz average of the "
                "G-vars, every moment and the executed output on every batch and evaluation input after t ≤ T steps "
                "converge in probability (`Cfg.relu_limit`, via `netsor_piecewise_master_frozen` and "
                "`netsor_piecewise_rank_stable`). Under (ND) `Programs.GenX.NonDegenerateG` too, averages of every "
                "degree converge (`Cfg.relu_limit_of_pivots`). KO is not proved here; for B > 1 it follows from nonzero "
-               "inputs and freshness (`batch_relu_kinks_ok`, whence `batch_relu_mlp_t_steps_fresh` without KO). "
+               "inputs and freshness (`batch_relu_kinks_ok`, whence `batch_relu_mlp_t_steps_fresh` without KO) "
+               "and for T = 1 from nonzero inputs alone (`batch_relu_kinks_ok_one_step`). "
                "tests/test_claims_batch_limit.py checks it numerically at its two runs (generic and repeated input: "
                "the limit mass of h1_s, h2_s within δ of 0 shrinks like δ). " + _INIT),
     terms=(),
@@ -264,11 +265,12 @@ BATCH_RELU_MLP_T_STEPS = Claim(
 BATCH_RELU_TRAINED_AVERAGES = Claim(
     name="batch_relu_trained_averages",
     used_by=("the empirical distribution of the trained first layer, second layer and readout weights of the executed "
-             "RELU network converges at infinite width under no atom at the kinks, with no pivot hypothesis "
+             "RELU network converges at infinite width under no atom at the kinks, with no `NonDegenerateG` hypothesis "
              "(`batch_mlp_trained_averages` for relu)"),
     statement=("The executed relu network of `batch_relu_mlp_t_steps` (act = relu, act' = relu' = 1[· > 0], every ℓ'_b "
                "Lipschitz) under the no-atom hypothesis `NonSmooth.KinksOK`, ASSUMED here (discharged by "
-               "`batch_relu_kinks_ok`; see `batch_relu_trained_averages_fresh`); no pivot hypothesis. Then for every t ≤ T, every input b < B + E and every Lipschitz φ : ℝ → ℝ, the averages of "
+               "`batch_relu_kinks_ok`; see `batch_relu_trained_averages_fresh`); no `NonDegenerateG` hypothesis. "
+               "Then for every t ≤ T, every input b < B + E and every Lipschitz φ : ℝ → ℝ, the averages of "
                "φ(h1_i), φ(h2_i), φ(v_i) (the executed first layer `BatchLimit.netH1`, second layer `netH2` and readout "
                "weights after t steps) converge in probability to E φ(h1F(Z; m*)), E φ(h2F(Z; m*)), E φ(vF(Z; m*)) "
                "at the sub-step tP + b (Z = `Cfg.zRow ξ`, m* = `Cfg.mStar`, as in `batch_mlp_trained_averages`). "
@@ -286,14 +288,24 @@ BATCH_RELU_TRAINED_AVERAGES = Claim(
 """,
 )
 
-_FRESH = ("cholL c i j = L*_ij is the limit Cholesky factor of the program's inputs (the factor whose diagonal is the "
-          "pivot of `NonDegenerateG`). FwdFresh: for every sub-step s ≥ P some direction w has Σ_j L*_(fIdx s, j) w_j ≠ 0 "
-          "and Σ_j L*_(fIdx q, j) w_j = 0 for the batch sub-steps q < cut s (η ≠ 0). BwdFresh: for every sub-step "
-          "s ≥ P and every set S of batch sub-steps of the previous step with some ⟨x_q, x_s⟩ ≠ 0, some sub-step q' "
-          "of that step has Σ_(q ∈ S) ⟨x_q, x_s⟩ L*_(bIdx q, bIdx q') ≠ 0 (η ≠ 0). Both are sufficient proof devices, not "
-          "necessary; tests/test_claims_batch_limit.py checks them numerically (and a case where FwdFresh fails).")
+_FRESH = ("cholL c i j = L*_ij is the limit Cholesky factor of the program's inputs (the factor whose diagonal is "
+          "the pivot of `NonDegenerateG`). FwdFresh: for every sub-step s ≥ P some direction w has "
+          "Σ_j L*_(fIdx s, j) w_j ≠ 0 and Σ_j L*_(fIdx q, j) w_j = 0 for the batch sub-steps q < cut s (η ≠ 0). "
+          "BwdFresh: for every sub-step s ≥ P and every set S of batch sub-steps of the previous step with some "
+          "⟨x_q, x_s⟩ ≠ 0, some sub-step q' of that step has Σ_(q ∈ S) ⟨x_q, x_s⟩ L*_(bIdx q, bIdx q') ≠ 0 (η ≠ 0). "
+          "Both are sufficient proof devices, not claimed necessary: tests/test_claims_batch_limit.py checks them "
+          "numerically, and in one example where FwdFresh fails the kink mass still shrinks (numerical evidence "
+          "only).")
 _HX = ("hX: if T ≥ 1, every input x_b, b < B + E, has a nonzero entry (for an evaluation input this is a layout "
        "artefact: its step nodes enter h1_s with coefficient 0)")
+_REF = "hX, FwdFresh and BwdFresh as defined in `batch_relu_kinks_ok`"
+_COVER = ("No `NonDegenerateG` is assumed; freshness, a pivot-like condition on the limit Cholesky factor, replaces "
+          "it. T ≥ 2 histories in which a step cancels (e.g. a repeated input with conflicting labels) fail freshness "
+          "and stay open; T = 1 is covered completely by the `_one_step` claims. Freshness is witnessed for B = 1 at "
+          "every T and for B ≥ 2 only at T = 1, where it is not needed; B ≥ 2 with T ≥ 2 is open "
+          "(`batch_relu_fresh_witness`).")
+_COVER1 = ("Freshness is witnessed for B = 1 at every T, for B ≥ 2 only at T = 1 (where it is not needed); B ≥ 2 "
+           "with T ≥ 2 is open (`batch_relu_fresh_witness`).")
 _FRESH_HYPS = f"""c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
   (0 < c.T → ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) → c.FwdFresh → c.BwdFresh →"""
 _KO = f"{_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K"
@@ -303,10 +315,11 @@ BATCH_RELU_KINKS_OK = Claim(
     used_by="proof lemma of `batch_relu_mlp_t_steps_fresh` and `batch_relu_trained_averages_fresh` (no engine reading "
             "of its own)",
     statement=("The no-atom hypothesis `KinksOK` of `batch_relu_mlp_t_steps` (act = relu, act' = 1[· > 0], every ℓ'_b "
-               "Lipschitz), any B ≥ 1, E, T, η, repeated or dependent inputs. (1) " + _HX + ", FwdFresh and BwdFresh "
-               "imply KinksOK. (2) A zero input with T ≥ 1 makes KinksOK false: the atom sits under the coefficient "
-               "wt ⟨x_b, x_s⟩ = 0, so this concerns the syntactic hypothesis, not the limit, which holds there. (3) "
-               "`NonDegenerateG` and a nonzero pivot of the last forward use imply FwdFresh and BwdFresh. " + _FRESH),
+               "Lipschitz), any B ≥ 1, E, T, η. (1) " + _HX + ", FwdFresh and BwdFresh imply KinksOK. (2) A zero input "
+               "with T ≥ 1 makes KinksOK false: the atom sits under the coefficient wt ⟨x_b, x_s⟩ = 0, so this "
+               "concerns the syntactic hypothesis; the limit itself is expected to exist there, not proved. (3) "
+               "`NonDegenerateG` and a nonzero pivot of the last forward use imply FwdFresh and BwdFresh. "
+               + _FRESH + " " + _COVER),
     terms=(),
     lean_identity=f"""
 (∀ (c : BatchLimit.Cfg), {_FRESH_HYPS}
@@ -317,16 +330,15 @@ BATCH_RELU_KINKS_OK = Claim(
 """,
 )
 
-_ENGINE = ("executed batch relu SGD under the engine's μP rules has an infinite-width limit with no pivot "
-           "hypothesis")
+_ENGINE = ("executed batch relu SGD under the engine's μP rules has an infinite-width limit with no "
+           "`NonDegenerateG` hypothesis")
 
 BATCH_RELU_MLP_T_STEPS_FRESH = Claim(
     name="batch_relu_mlp_t_steps_fresh",
-    used_by=_ENGINE + " (the engine's relu SGD run for B ≥ 1, repeated inputs included, without assuming KinksOK)",
-    statement=("`batch_relu_mlp_t_steps` with KinksOK replaced by " + _HX + ", FwdFresh and BwdFresh "
-               "(`batch_relu_kinks_ok`): every degree-1 pseudo-Lipschitz average of the G-vars, every moment and the "
-               "executed output on every batch and evaluation input after t ≤ T steps converge in probability. "
-               + _FRESH + " " + _INIT),
+    used_by=_ENGINE + " (the engine's relu SGD run for B ≥ 1 under freshness, without assuming KinksOK)",
+    statement=("`batch_relu_mlp_t_steps` with KinksOK replaced by " + _REF + ": every degree-1 pseudo-Lipschitz "
+               "average of the G-vars, every moment and the executed output on every batch and evaluation input "
+               "after t ≤ T steps converge in probability. " + _COVER1 + " " + _INIT),
     terms=(),
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), {_FRESH_HYPS}
@@ -337,10 +349,9 @@ BATCH_RELU_MLP_T_STEPS_FRESH = Claim(
 BATCH_RELU_TRAINED_AVERAGES_FRESH = Claim(
     name="batch_relu_trained_averages_fresh",
     used_by=_ENGINE + " (the empirical distribution of the trained first layer, second layer and readout weights)",
-    statement=("`batch_relu_trained_averages` with KinksOK replaced by " + _HX + ", FwdFresh and BwdFresh "
-               "(`batch_relu_kinks_ok`): for every t ≤ T, input b < B + E and Lipschitz φ, the averages of φ(h1_i), "
-               "φ(h2_i), φ(v_i) of the executed network converge in probability to the Gaussian limits. " + _FRESH
-               + " " + _INIT),
+    statement=("`batch_relu_trained_averages` with KinksOK replaced by " + _REF + ": for every t ≤ T, input "
+               "b < B + E and Lipschitz φ, the averages of φ(h1_i), φ(h2_i), φ(v_i) of the executed network converge "
+               "in probability to the Gaussian limits. " + _COVER1 + " " + _INIT),
     terms=(),
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), {_FRESH_HYPS}
@@ -398,14 +409,27 @@ BATCH_RELU_TRAINED_AVERAGES_ONE_STEP = Claim(
 BATCH_RELU_FRESH_WITNESS = Claim(
     name="batch_relu_fresh_witness",
     used_by="non-vacuity of `batch_relu_kinks_ok` and the `_fresh` claims",
-    statement=("`BatchLimit.witCfg`: T = 1, B = 2 training inputs e₀ and e₀ + e₁ in ℝ² (Gram matrix [[1, 1], [1, 2]], "
-               "not orthogonal), no evaluation input, relu, ℓ'_b ≡ 1, η = 1. It satisfies FwdFresh and BwdFresh, and "
-               "the premise of BwdFresh is met (η ≠ 0, a sub-step s of the last step, the batch sub-steps of the "
-               "previous step with a nonzero Gram entry), so the conditions are satisfiable and not vacuous. Open: a "
-               "witness with T ≥ 2 (at T = 1 freshness is not needed, `batch_relu_kinks_ok_one_step`)."),
+    statement=("Two witnesses that FwdFresh and BwdFresh are satisfiable and their premise is met. (1) "
+               "`BatchLimit.cfg1 dl η T`: one input, any T, relu, every ℓ' Lipschitz and never 0, η ≠ 0: the batch "
+               "program is round 3's single-input T-step program, so its nondegeneracy gives both conditions "
+               "(`cfg1_fresh`); concretely T = 2, ℓ' ≡ 1, η = 1, where BwdFresh applies at s = 2 with S = {1}. "
+               "(2) `BatchLimit.witCfg`: T = 1, B = 2 inputs e₀ and e₀ + e₁ (Gram matrix [[1, 1], [1, 2]]), no "
+               "evaluation input, ℓ'_b ≡ 1, η = 1: batch coupling (S = {0, 1}, s = 3), though at T = 1 freshness is "
+               "not needed (`batch_relu_kinks_ok_one_step`). Open: B ≥ 2 with T ≥ 2, which needs the pivot of the "
+               "second example of a step and the transposed pivots of the last step."),
     terms=(),
     lean_identity="""
-BatchLimit.witCfg.FwdFresh ∧ BatchLimit.witCfg.BwdFresh ∧ BatchLimit.witCfg.η ≠ 0 ∧
+(∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →
+    (BatchLimit.cfg1 dl η T).FwdFresh ∧ (BatchLimit.cfg1 dl η T).BwdFresh) ∧
+  (BatchLimit.cfg1 (fun _ => 1) 1 2).FwdFresh ∧ (BatchLimit.cfg1 (fun _ => 1) 1 2).BwdFresh ∧
+  (BatchLimit.cfg1 (fun _ => 1) 1 2).η ≠ 0 ∧
+  (∃ (s : ℕ) (S : Finset ℕ), (BatchLimit.cfg1 (fun _ => 1) 1 2).P ≤ s ∧ s < (BatchLimit.cfg1 (fun _ => 1) 1 2).nb ∧
+    (∀ q ∈ S, (BatchLimit.cfg1 (fun _ => 1) 1 2).cut s - (BatchLimit.cfg1 (fun _ => 1) 1 2).P ≤ q ∧
+      q < (BatchLimit.cfg1 (fun _ => 1) 1 2).cut s ∧ (BatchLimit.cfg1 (fun _ => 1) 1 2).ex q <
+        (BatchLimit.cfg1 (fun _ => 1) 1 2).B) ∧
+    (∃ q ∈ S, (BatchLimit.cfg1 (fun _ => 1) 1 2).gram ((BatchLimit.cfg1 (fun _ => 1) 1 2).ex q)
+      ((BatchLimit.cfg1 (fun _ => 1) 1 2).ex s) ≠ 0)) ∧
+  BatchLimit.witCfg.FwdFresh ∧ BatchLimit.witCfg.BwdFresh ∧ BatchLimit.witCfg.η ≠ 0 ∧
   ∃ (s : ℕ) (S : Finset ℕ), BatchLimit.witCfg.P ≤ s ∧ s < BatchLimit.witCfg.nb ∧
     (∀ q ∈ S, BatchLimit.witCfg.cut s - BatchLimit.witCfg.P ≤ q ∧ q < BatchLimit.witCfg.cut s ∧
       BatchLimit.witCfg.ex q < BatchLimit.witCfg.B) ∧

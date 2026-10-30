@@ -8,7 +8,8 @@ import math
 
 import torch
 
-from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW, ATTENTION_ADAM_NETWORK_LAW,
+from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW, ADAM_NET_AVG_ALL_DEGREES, ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW,
+                                  ATTENTION_ADAM_NETWORK_LAW,
                                   ADAM_BATCH_NETWORK_LAW, ADAM_RELU_T_STEPS_NETWORK_LAW, AREAS,
                                   BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW,
                                   BATCH_RELU_NETWORK_LAW_FRESH, BATCH_RELU_NETWORK_LAW_ONE_STEP, MUON_BATCH_NETWORK_LAW,
@@ -52,9 +53,19 @@ def test_claims_registered():
         assert "Programs.GenX.netLawD 2 n" in claim.lean_identity
     for claim in d_column:
         assert "Programs.GenX.netLawD" in claim.lean_identity and "Programs.matsLaw" not in claim.lean_identity
+    assert ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW in AREAS["NetLaw"].CLAIMS
     assert ATTENTION_ADAM_NETWORK_LAW in AREAS["NetLaw"].CLAIMS
     assert "Programs.GenX.attnLawD" in ATTENTION_ADAM_NETWORK_LAW.lean_identity
     assert "Programs.matsLaw" not in ATTENTION_ADAM_NETWORK_LAW.lean_identity
+
+
+def test_adam_all_degrees_network_law_keeps_the_hypotheses_of_the_program_statement():
+    """Same three cases and hypotheses as `adam_net_avg_all_degrees`; only the conclusion moves to `netLawD 2`."""
+    program, network = ADAM_NET_AVG_ALL_DEGREES.lean_identity, ADAM_NET_AVG_ALL_DEGREES_NETWORK_LAW.lean_identity
+    assert "Programs.GenX.netLawD 2 n" in network and "Programs.matsLaw" not in network
+    assert network.count("PseudoLipschitz f L p") == 3
+    hyps = lambda text: [part.split("→ ∀ p : ℕ,")[0] for part in text.split("∧\n(")]
+    assert hyps(program) == hyps(network)
 
 
 def test_batch_relu_network_law_has_the_smooth_conclusions():
@@ -65,8 +76,7 @@ def test_batch_relu_network_law_has_the_smooth_conclusions():
     assert "BatchLimit.netH2" in conclusion(BATCH_RELU_MLP_T_STEPS_NETWORK_LAW)
     fresh = BATCH_RELU_NETWORK_LAW_FRESH.lean_identity
     assert fresh.split("∀ t ≤ c.T, ∀ b : ℕ, b < c.P →", 1)[1].strip() == conclusion(BATCH_RELU_MLP_T_STEPS_NETWORK_LAW)
-    assert "c.FwdFresh → c.BwdFresh" in fresh and "KinksOK" not in fresh
-    assert "pivot hypothesis" in BATCH_RELU_NETWORK_LAW_FRESH.used_by
+    assert "c.FwdFresh → c.BwdFresh →" in fresh and "KinksOK" not in fresh and "NonDegenerate" not in fresh
     one = BATCH_RELU_NETWORK_LAW_ONE_STEP.lean_identity
     assert one.split("∀ t ≤ c.T, ∀ b : ℕ, b < c.P →", 1)[1].strip() == conclusion(BATCH_RELU_MLP_T_STEPS_NETWORK_LAW)
     assert "c.T = 1" in one and "Fresh" not in one and "KinksOK" not in one
