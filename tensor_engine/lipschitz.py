@@ -430,13 +430,14 @@ def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, flo
     """`weight_norms` with every matrix an `torch_optim.EngineOptimizer` keeps on a sphere, Stiefel manifold or spectral
     ball bounded from its constraint's radius (`param_geometry.spectral_factor`) instead of measured: a bound that holds at
     every step of training (exact for a Stiefel matrix measured in RMS -> RMS, unless a score clip rescales it after
-    the retraction). Parameters it has not stepped yet, frozen and mapped parameters stay measured, but for the ball
-    below. A `certify_module` certificate's model holds copies of the module's parameters, so an optimizer of the module
+    the retraction). Parameters it has not stepped yet, frozen and mapped parameters stay measured, except for the
+    ball below. A `certify_module` certificate's model holds copies of the module's parameters, so an optimizer of the module
     does not apply.
 
     A column lookup of a table with a `norm_ball.NormBall` (torch's ``max_norm``) is bounded, whatever the optimizer, by
     the column RMS the radius implies (`NormBall.column_rms`), also through a layout map. Only the columns a forward
-    pass reads are bounded, and the weight terms are those of the weights as that pass reads them (the clipped values).
+    pass reads are bounded: the certificate holds for the table as the next forward renormalises it, not for the stored
+    table after a step.
     The table's other uses stay measured."""
     from .param_geometry import block_shape, spectral_factor, use_norm
     groups = {id(p): g for g in optimizer.param_groups for p in g["params"]}
