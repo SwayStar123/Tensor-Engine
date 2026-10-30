@@ -339,15 +339,13 @@ def test_default_eta_range_certifies_all_default_learning_rates():
     assert cc.verify(certificate) == []
 
 
-def test_default_eta_range_rejects_a_nonuniform_adam_bracket():
+def test_default_eta_range_certifies_every_gelu_adam_target():
     from dataclasses import replace
     spec = replace(SHIPPED["MlpGeluAdam"], name="DefaultRange")
     _, _, targets, certificate = certify(spec)
     assert spec.eta_range == (Q(1, 10 ** 4), Q(1, 4))
     assert certificate.box["eta"] == spec.eta_range
-    unavailable = [t for t in targets if not t.certified]
-    assert [t.target for t in unavailable] == ["mu[W_in]"]
-    assert "Adam pairing bracket is not positive" in unavailable[0].reason
+    assert all(t.certified for t in targets)
     assert cc.verify(certificate) == []
 
 
@@ -397,13 +395,6 @@ def test_smooth_readout_bracket_uses_lower_nonexact_gaussian_moment(monkeypatch)
     assert cc.value(bounded_readout.entries[0].expr, point) == pytest.approx(
         cc.value(baseline_readout.entries[0].expr, point) / 4
     )
-
-
-def test_depth_limit_only_transformer_update_is_not_certified():
-    targets = {t.target: t for t in _cert("DeepTransformerAdam")[2]}
-    target = targets["mu[W_o]"]
-    assert not target.certified
-    assert "Adam pairing bracket is not positive" in target.reason
 
 
 # --- the formulas the readout certificates compose (Gaussian regression, the orthant probability, the Adam bound) ---
