@@ -26,7 +26,9 @@ repeat_interleave: a stream copied into n streams, one key shared by every head)
 trace (`Primitive.traced`, e.g. mix, sinkhorn and hyper_residual for multi-stream residuals: inside a stack a
 traced stream update's first argument is the stream). Dynamo graphs (transformers 5, diffusers) are canonicalised first:
 hand-written RMS norms and registry activation formulas become the identical op, inlined Conv2d calls their module,
-addmm a linear map; masks and rotary angles built from position indices are fixed tables. Anything else raises an
+addmm a linear map; masks and rotary angles built from position indices are fixed tables. RoPE written out with its
+tables (``x * cos + rotate_half(x) * sin``, the tables rope's angles in every build) is the rope primitive whatever the
+head size; an added buffer that grows along features is loaded from the module at each scale. Anything else raises an
 error naming the op.
 
 Depth: a residual stack is a module prefix whose blocks repeat, with the depth axis it grows along,
@@ -240,6 +242,7 @@ ACTIVATION_METHODS = traced_methods()
 SHIFTED_FUNCTIONS, SHIFTED_METHODS = traced_shifted()      # e.g. cos(x) = sin(x + pi/2)
 SHAPE_ONLY = {"expand", "view", "reshape", "repeat"}                 # scalar arguments set only the shape
 FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the given shape
+EXPORT_CONSTANT = "_tensor_engine_export_constant_"   # a Dynamo graph's tensor constant, as a module buffer
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 # ops that shift or view position indices, keeping them indices (`_Builder.call_function`)
@@ -621,6 +624,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             record = _record(gm, inputs)
         records.append(record)
         exact_records.append(_exact_record(gm, inputs))
+    if _canonical_rotary(gms, exact_records):
+        records = [_record(gm, inputs) for gm, inputs in zip(gms, examples)]
+        exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
     builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, dict(stacks or {}),
                        pretrained)
     builder.result.build_axes = tuple(base)
@@ -1248,7 +1254,7 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
             elif isinstance(value, torch.Tensor) and pointer in buffers:
                 node.target = buffers[pointer]
             else:
-                target = f"_tensor_engine_export_constant_{index}"
+                target = f"{EXPORT_CONSTANT}{index}"
                 if isinstance(value, torch.Tensor):
                     m.register_buffer(target, value.detach().clone())
                 else:
@@ -1442,6 +1448,167 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
             rewritten = True
             break
     if rewritten:
+        gm.recompile()
+    return rewritten
+
+
+# ops that move entries or scale them by a literal without reading their values, and the shape arithmetic their
+# arguments may use
+ENTRY_MOVES = {"getitem", "neg", "mul", "cat", "chunk", "split", "narrow", "contiguous", "clone", "floordiv", "getattr",
+               "size", "sym_size.int"}
+
+
+def _size_read(node) -> bool:
+    """Whether ``node`` reads only a tensor's shape."""
+    return _op_key(node) in ("size", "sym_size.int") or node.target is getattr and node.args[1:] == ("shape",)
+
+
+def _fixed_table(gm: fx.GraphModule, node) -> bool:
+    """Whether ``node`` reads no parameter and the module's inputs only through their sizes: a function of positions
+    and buffers."""
+    parameters = dict(gm.named_parameters())
+    pending, seen = [node], set()
+    while pending:
+        current = pending.pop()
+        if current in seen or _size_read(current):
+            continue
+        seen.add(current)
+        if current.op == "placeholder" or current.op == "get_attr" and current.target in parameters:
+            return False
+        fx.map_arg((current.args, current.kwargs), pending.append)
+    return True
+
+
+def _rotate_half_sign(node, source, shape) -> tuple[int, set] | None:
+    """``(1, read)`` when ``node`` computes rotate_half(source) = cat(-x2, x1) over the last axis through entry moves
+    only (`ENTRY_MOVES`; evaluated on distinct entries, which fixes the signed permutation), ``(-1, read)`` for
+    cat(x2, -x1); ``read`` holds the nodes between them."""
+    probe = torch.arange(1, math.prod(shape) + 1, dtype=torch.float64).reshape(shape)
+    values = {source: probe}
+
+    def evaluate(current):
+        if not isinstance(current, fx.Node):
+            return current
+        if current not in values:
+            if _op_key(current) not in ENTRY_MOVES:
+                raise LookupError
+            args, kwargs = fx.map_arg((current.args, current.kwargs), evaluate)
+            tensors = sum(isinstance(arg, torch.Tensor) for arg in args)
+            if _op_key(current) == "floordiv" and tensors or _op_key(current) == "mul" and tensors > 1:
+                raise LookupError           # a floor of entries or a product of two reads their values
+            values[current] = current.target(*args, **kwargs) if current.op == "call_function" else \
+                getattr(args[0], current.target)(*args[1:], **kwargs)
+        return values[current]
+
+    try:
+        value = evaluate(node)
+    except (LookupError, TypeError, IndexError, ValueError, RuntimeError):
+        return None
+    first, second = probe.chunk(2, -1)
+    read = set(values) - {source}
+    for sign in (1, -1):
+        if isinstance(value, torch.Tensor) and torch.equal(value, torch.cat([-sign * second, sign * first], -1)):
+            return sign, read
+    return None
+
+
+def _rotary_match(gm: fx.GraphModule, node, record) -> dict | None:
+    """``node`` as ``x * C + rotate_half(x) * S`` with fixed tables C and S that vary along one axis of x besides its
+    last (the position axis): x, the rotation's sign, that axis, the (positions, features) tables and the nodes read."""
+    if _op_key(node) != "add" or node.kwargs or len(node.args) != 2 \
+            or any(not isinstance(arg, fx.Node) or _op_key(arg) != "mul" or arg.kwargs or len(arg.args) != 2
+                   for arg in node.args):
+        return None
+    for first, second in (node.args, node.args[::-1]):
+        for x, cos in (first.args, first.args[::-1]):
+            for rotated, sin in (second.args, second.args[::-1]):
+                if not all(isinstance(arg, fx.Node) and isinstance(record.get(arg.name), torch.Tensor)
+                           for arg in (x, cos, rotated, sin)) or record[x.name].ndim < 3:
+                    continue
+                shape = tuple(record[x.name].shape)
+                tables = [record[table.name] for table in (cos, sin)]
+                if shape[-1] % 2 or _fixed_table(gm, x) or not all(_fixed_table(gm, table) for table in (cos, sin)) \
+                        or any(table.ndim > len(shape) or any(a not in (1, b) for a, b in zip(table.shape[::-1],
+                                                                                             shape[::-1]))
+                               for table in tables):
+                    continue
+                rotation = _rotate_half_sign(rotated, x, shape)
+                if rotation is None:
+                    continue
+                tables = [table.expand(shape) for table in tables]
+                varying = [k for k in range(len(shape) - 1)
+                           if any(not torch.equal(table, table.narrow(k, 0, 1).expand(shape)) for table in tables)]
+                if len(varying) != 1:
+                    continue
+                axis = varying[0]
+                tables = [table.movedim(axis, 0).reshape(shape[axis], -1, shape[-1])[:, 0] for table in tables]
+                return {"x": x, "sign": rotation[0], "axis": axis, "tables": tables,
+                        "read": rotation[1] | {node, first, second}}
+    return None
+
+
+def _rope_law(tables: list) -> dict | None:
+    """The angle law (`torch_ops.rope_angles`) whose cos and sin are every build's (positions, features) tables: the
+    position scale and frequencies read at position 1, the base seeded from the widest build's slowest frequency and
+    searched outward on the frequency dtype's grid (float32 first, as a float32 buffer holds them), each candidate
+    checked on every build to float64 rounding."""
+    if any(cos.shape[0] < 2 for cos, _ in tables):
+        return None
+    cos, sin = max(tables, key=lambda pair: pair[0].shape[1])
+    half = cos.shape[1] // 2
+    angles = torch.atan2(sin[1, :half], cos[1, :half])
+    scale = float(angles[0])
+    if half < 2 or not scale > 0 or not bool((angles > 0).all()):
+        return None
+    seed = float(angles[-1] / scale) ** (-half / (half - 1))
+
+    def rope_tables(width: int, positions: int, base: float, dtype) -> tuple:
+        angles = ops.rope_angles(positions, width, base, scale, torch.float64, frequency_dtype=dtype).repeat(1, 2)
+        return angles.cos(), angles.sin(), 4 * torch.finfo(torch.float64).eps * (1 + float(angles.abs().max()))
+
+    for dtype in (torch.float32, torch.float64):
+        lower = upper = torch.tensor(seed, dtype=dtype)
+        candidates = [upper]
+        for _ in range(64):
+            lower, upper = torch.nextafter(lower, lower - 1), torch.nextafter(upper, upper + 1)
+            candidates += [upper, lower]
+        for base in map(float, candidates):
+            laws = [rope_tables(cos.shape[1], cos.shape[0], base, dtype) for cos, _ in tables]
+            if all(float((cos - c).abs().max()) <= tolerance and float((sin - s).abs().max()) <= tolerance
+                   for (cos, sin), (c, s, tolerance) in zip(tables, laws)):
+                return {"position_scale": scale, "base": base, "frequency_dtype": dtype}
+    return None
+
+
+def _canonical_rotary(gms: list[fx.GraphModule], records: list[Mapping[str, Any]]) -> bool:
+    """Rewrite ``x * C + rotate_half(x) * S`` whose fixed tables C and S are, in every build, the cos and sin of one
+    rope angle law along x's position axis (`_rope_law`) to the identical `rotary` call: RoPE written out with its
+    tables, whatever their size. ``records`` are float64 (`_exact_record`). Returns whether it rewrote."""
+    from .primitives.rope import rotary
+    named = [{node.name: node for node in gm.graph.nodes} for gm in gms]
+    rewritten = False
+    for name in [node.name for node in gms[0].graph.nodes if _op_key(node) == "add"]:
+        nodes = [names.get(name) for names in named]
+        matches = [None if node is None else _rotary_match(gm, node, record)
+                   for gm, node, record in zip(gms, nodes, records)]
+        if any(match is None for match in matches) or len({(m["sign"], m["axis"]) for m in matches}) != 1:
+            continue
+        law = _rope_law([match["tables"] for match in matches])
+        if law is None:
+            continue
+        axis = matches[0]["axis"]
+        for gm, node, match in zip(gms, nodes, matches):
+            with gm.graph.inserting_before(node):
+                moved = match["x"] if axis == 1 else gm.graph.call_method("movedim", (match["x"], axis, 1))
+                output = gm.graph.call_function(rotary, (moved,), {"inverse": match["sign"] < 0, **law})
+                if axis != 1:
+                    output = gm.graph.call_method("movedim", (output, 1, axis))
+            node.replace_all_uses_with(output)
+            for dead in [current for current in reversed(gm.graph.nodes) if current in match["read"]]:
+                if not dead.users:
+                    gm.graph.erase_node(dead)
+        rewritten = True
+    for gm in gms if rewritten else ():
         gm.recompile()
     return rewritten
 
@@ -3690,9 +3857,10 @@ class _Builder:
         tables = [record[table_node.name].detach().cpu() for record in self.exact_records]
         shapes = [tuple(table.shape) for table in tables]
         if len(set(shapes)) != 1:
-            raise FrontendError(f"{n.name}: fixed table shape differs between builds {shapes}; a table that grows "
-                                "with a scaling axis (e.g. rotary cos/sin over a growing head_dim) has no entry-scale "
-                                "rule")
+            raise FrontendError(f"{n.name}: fixed table shape differs between builds {shapes}; a multiplied table "
+                                "that grows with a scaling axis has no entry-scale rule; rotary cos/sin tables read as "
+                                "rope only in x * cos + rotate_half(x) * sin with rope's angles (position x "
+                                "base^(-2i/d))")
         if any(table.dtype != tables[0].dtype or not torch.equal(table, tables[0]) for table in tables[1:]):
             raise FrontendError(f"{n.name}: fixed table values differ between builds")
         return tables
@@ -3831,12 +3999,31 @@ class _Builder:
             return x
         shapes = [tuple(r[table_node.name].shape) for r in self.records]
         if len(set(shapes)) != 1:
-            raise FrontendError(f"{n.name}: fixed table shape differs between builds {shapes}; scalable tables are "
-                                "not supported")
+            return self.add_loaded_table(n, x, x_node, table_node, shapes)
         tables = self.fixed_table_values(n, table_node)
         output = self.g.offset(x.tensor, n.name, table=table_node.name)
         output.producer.attrs["table_value"] = self.executor_table(n, x, tables[0]).tolist()
         output.producer.attrs["table_dtype"] = str(self.records[0][table_node.name].dtype).removeprefix("torch.")
+        return replace(x, tensor=output)
+
+    def add_loaded_table(self, n, x: Value, x_node, table_node, shapes) -> Value:
+        """x + T for a buffer T whose shape grows with a scaling axis along features: the graph loads the module's
+        buffer at each scale instead of recording one (`Offset.stated`: its entries are read as Theta(1))."""
+        if table_node.op != "get_attr" or table_node.target.startswith(EXPORT_CONSTANT) \
+                or table_node.target not in dict(self.models[0].named_buffers()):
+            raise FrontendError(f"{n.name}: fixed table shape differs between builds {shapes}; a table computed in "
+                                "forward that grows with a scaling axis has no values at other scales (the graph loads "
+                                "only a buffer added as it is stored)")
+        rank = len(x.axes)
+        for j, sizes in enumerate(zip(*shapes)):
+            k = rank - len(shapes[0]) + j
+            if len(set(sizes)) != 1 and (x.axes[k].role != "feat" or sizes != self.sizes(x_node, k)):
+                raise FrontendError(f"{n.name}: an added table grows along axis {k} ({x.axes[k].role}) other than as "
+                                    "a feature axis of the tensor it is added to")
+        order = list(range(rank)) if x.physical_axes is not None else \
+            [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
+        output = self.g.offset(x.tensor, n.name, table=table_node.target)
+        output.producer.attrs.update(buffer=table_node.target, physical_rank=rank, buffer_order=order)
         return replace(x, tensor=output)
 
     def multiply(self, n, args, divide: bool) -> Value:

@@ -4081,7 +4081,7 @@ def test_probe_evaluation_exception_names_operation_and_parameter():
                              torch.ones(4, 4), torch.ones(4, 4), {}, "weight")
 
 
-def test_export_fallback_rejects_width_dependent_buffers():
+def test_export_fallback_loads_width_dependent_buffers():
     class BufferedAssert(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -4092,8 +4092,8 @@ def test_export_fallback_rejects_width_dependent_buffers():
             assert x.shape[1] < 8
             return self.proj(x) + self.offset
 
-    with pytest.raises(FrontendError, match="fixed table shape differs between builds"):
-        trace(BufferedAssert, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    traced = trace(BufferedAssert, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    assert next(op for op in traced.graph.ops if op.kind == "offset").attrs["buffer"] == "offset"
 
 
 def test_unsupported_tensor_tuple_producer_is_explicit():
@@ -4467,17 +4467,18 @@ def test_depthwise_convolution_executes_at_second_width():
     _check_graph(traced, model, inputs, gm, recorder.values, {"width": 2.0})
 
 
-def test_width_dependent_fixed_table_is_rejected_without_check():
+def test_width_dependent_table_computed_in_forward_is_rejected():
+    """An added buffer is loaded at each scale; a table computed in forward has no values at other scales."""
     class Table(nn.Module):
         def __init__(self, width):
             super().__init__()
+            self.width = width
             self.proj = nn.Linear(3, width)
-            self.register_buffer("table", torch.ones(width))
 
         def forward(self, x):
-            return self.proj(x) + self.table
+            return self.proj(x) + torch.ones(self.width)
 
-    with pytest.raises(FrontendError, match="fixed table shape differs between builds"):
+    with pytest.raises(FrontendError, match="fixed table shape differs between builds .* computed in forward"):
         trace(Table, lambda _m: (torch.randn(2, 3),), (4, 8), {"x": "BF"})
 
 

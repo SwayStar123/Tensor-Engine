@@ -12,6 +12,7 @@ from torch import nn
 from tensor_engine import Mono
 from tensor_engine.frontend import FrontendError, _exact_record, _symbolic_trace, trace
 from tensor_engine.graph import Count, Dim
+from tensor_engine.primitives.rope import rotary
 
 TOKENS = lambda m: (torch.randn(2, 4, m.width),)  # noqa: E731
 
@@ -443,3 +444,105 @@ def test_group_norm_coefficients_conform_across_widths(affine):
         ("forward", norm), ("grad", norm), ("delta", norm), ("forward", "mix.weight")}
     failures = [check for axis_checks in checks.values() for check in axis_checks if check.exceeds(0.15)]
     assert not failures, "\n".join(map(str, failures))
+
+
+
+def _rotate_half(x, sign=1):
+    half = x.shape[-1] // 2
+    return torch.cat((-sign * x[..., half:], sign * x[..., :half]), dim=-1)
+
+
+def _inverse_rotate_half(x):
+    return _rotate_half(x, -1)
+
+
+class _Rotary(_Block):
+    """transformers' RoPE (two heads by default): a float32 inverse-frequency buffer, cos / sin tables of the
+    positions times it, ``q * cos + rotate(q) * sin`` over (batch, heads, positions, head_dim); ``leaf`` calls
+    `rotary` instead."""
+
+    def __init__(self, width, head_dim=None, base=10000.0, rotate=_rotate_half, tables=(torch.cos, torch.sin),
+                 leaf=False):
+        super().__init__(width, _Rotary.attend)
+        self.head_dim = head_dim or width // 2
+        exponents = torch.arange(0, self.head_dim, 2, dtype=torch.float) / self.head_dim
+        self.register_buffer("inv_freq", 1.0 / (base ** exponents))
+        self.rotate, self.tables, self.leaf = rotate, tables, leaf
+
+    @staticmethod
+    def attend(self, y):
+        b, t, _ = y.shape
+        q = y.view(b, t, -1, self.head_dim).transpose(1, 2)
+        if self.leaf:
+            q = rotary(q.transpose(1, 2), inverse=self.rotate is _inverse_rotate_half).transpose(1, 2)
+        else:
+            freqs = torch.arange(t)[:, None].float() * self.inv_freq
+            emb = torch.cat((freqs, freqs), dim=-1)
+            cos, sin = self.tables
+            q = q * cos(emb)[None, None] + self.rotate(q) * sin(emb)[None, None]
+        return F.scaled_dot_product_attention(q, q, q).transpose(1, 2).reshape(b, t, -1)
+
+
+def _coefficients(traced):
+    from tensor_engine import ADAM, derive, parameterize
+    rules = parameterize(derive(traced.graph), ADAM)
+    return {name: (r.multiplier, r.init_std, r.lr, r.eps, r.weight_decay) for name, r in rules.items()}
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("rotate", [_rotate_half, _inverse_rotate_half])
+def test_rotary_tables_over_a_growing_head_dim_are_rope(use_export, rotate):
+    """Its float32 frequencies are executed as the module rounds them; the coefficients are the `rotary` leaf's."""
+    traced = trace(lambda width: _Rotary(width, rotate=rotate), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+    rope = next(op for op in traced.graph.ops if op.kind == "rope")
+    assert rope.attrs["over"].size == Mono.of(width=1) and rope.attrs["frequency_dtype"] == "float32"
+    assert rope.attrs.get("inverse", False) == (rotate is _inverse_rotate_half) and "base" not in rope.attrs
+    assert not any("table_value" in op.attrs for op in traced.graph.ops)
+    leaf = trace(lambda width: _Rotary(width, rotate=rotate, leaf=True), TOKENS, (8, 16), {"x": "BTF"})
+    assert _coefficients(traced) == _coefficients(leaf)
+
+
+def test_rotary_base_is_read_from_the_tables():
+    traced = trace(lambda width: _Rotary(width, base=1e6), TOKENS, (8, 16), {"x": "BTF"})
+    assert next(op for op in traced.graph.ops if op.kind == "rope").attrs["base"] == 1e6
+
+
+@pytest.mark.parametrize("near_miss", [
+    {"tables": (torch.sin, torch.cos)},
+    {"rotate": lambda x: torch.cat((x[..., x.shape[-1] // 2:], x[..., :x.shape[-1] // 2]), dim=-1)},
+    {"tables": (torch.cos, lambda emb: torch.sin(emb * emb))},
+], ids=["swapped tables", "unsigned rotation", "angles not linear in position"])
+def test_rotary_near_miss_is_not_rope(near_miss):
+    """At a fixed head_dim the tables stay fixed-table scales; growing, they reject."""
+    fixed = trace(lambda width: _Rotary(width, head_dim=4, **near_miss), TOKENS, (8, 16), {"x": "BTF"})
+    assert "rope" not in _kinds(fixed) and any("table_value" in op.attrs for op in fixed.graph.ops)
+    with pytest.raises(FrontendError, match="a multiplied table that grows with a scaling axis"):
+        trace(lambda width: _Rotary(width, **near_miss), TOKENS, (8, 16), {"x": "BTF"})
+
+
+def _sincos(positions, width):
+    """A 1-D sin-cos position table (`diffusers.models.embeddings.get_1d_sincos_pos_embed_from_grid`)."""
+    omega = 1.0 / 10000 ** (torch.arange(width // 2, dtype=torch.float64) / (width / 2.0))
+    angles = torch.arange(positions, dtype=torch.float64)[:, None] * omega
+    return torch.cat([angles.sin(), angles.cos()], dim=1).float()
+
+
+def test_added_sin_cos_buffer_over_the_width_is_loaded_at_each_scale():
+    """The graph adds the module's own table at each width and states that its entries stay Theta(1)."""
+    from tensor_engine import derive
+    from tensor_engine.assumptions import LOADED_TABLE_ENTRIES
+
+    class Positioned(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda self, y: y + self.table)
+            self.register_buffer("table", _sincos(4, width)[None])
+
+    traced = trace(Positioned, TOKENS, (8, 16), {"x": "BTF"})
+    offset = next(op for op in traced.graph.ops if op.kind == "offset")
+    assert offset.attrs["buffer"] == "table" and "table_value" not in offset.attrs
+    assert LOADED_TABLE_ENTRIES in derive(traced.graph).stated
+
+
+def test_added_sin_cos_table_computed_in_forward_over_the_width_rejects():
+    with pytest.raises(FrontendError, match="a table computed in forward that grows with a scaling axis"):
+        _trace(lambda self, y: y + _sincos(y.shape[1], y.shape[2]))

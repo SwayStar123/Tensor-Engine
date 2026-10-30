@@ -1,4 +1,10 @@
 # Done
+- **Width-dependent fixed tables, part of P0.10.3 (2026-10-30).** RoPE written out with its tables
+  (``x * cos + rotate_half(x) * sin``, rotate_half any spelling of entry moves) is the rope primitive when the tables
+  are, in every build, the cos and sin of rope's angles along one position axis: base, position scale and the dtype the
+  inverse frequencies are computed in are read from the tables and checked to float64 rounding, and the rope op
+  executes HF's float32 frequencies exactly (Llama with head_dim ∝ width traces). An added buffer that grows along
+  features is loaded from the module at each scale; its Θ(1) entries are stated (`LOADED_TABLE_ENTRIES`).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

@@ -11,10 +11,11 @@ from ..rulelang import DX, G, X, claim, present
 from .base import Primitive
 
 
-def rotary(x, inverse: bool = False, position_scale: float = 1):
-    """Torch-level RoPE marker used by models that trace through the engine."""
+def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = 10000.0, frequency_dtype=None):
+    """Torch-level RoPE marker used by models that trace through the engine; ``frequency_dtype`` is the dtype the
+    inverse frequencies are computed in (`torch_ops.rope_angles`)."""
     from ..torch_ops import rope
-    return rope(x, x.dim() - 3, inverse=inverse, position_scale=position_scale)
+    return rope(x, x.dim() - 3, base, inverse, position_scale, frequency_dtype)
 
 
 class Rope(Primitive):
@@ -30,7 +31,7 @@ class Rope(Primitive):
 
     @staticmethod
     def rope(graph: Graph, x: Tensor, name: str, over: Dim, inverse: bool = False,
-             position_scale: float = 1) -> Tensor:
+             position_scale: float = 1, base: float = 10000.0, frequency_dtype: str | None = None) -> Tensor:
         """Rotary position embedding: rotate pairs of ``over`` (a suffix dim, e.g. head_dim) by
         position-dependent angles. Orthogonal at every position, so scales, changes and gradients
         pass through unchanged."""
@@ -46,6 +47,10 @@ class Rope(Primitive):
             attrs["inverse"] = True
         if position_scale != 1:
             attrs["position_scale"] = position_scale
+        if base != 10000.0:
+            attrs["base"] = base
+        if frequency_dtype is not None:
+            attrs["frequency_dtype"] = frequency_dtype
         return graph._op(Rope.kind, (x,), x.dims, name, **attrs)
 
     def traced(self):
@@ -63,16 +68,19 @@ class Rope(Primitive):
         odd = next((size for size in sizes if size % 2), None)
         if odd is not None:
             raise ValueError(f"rope: rotary feature dimension must be even, got {odd}")
-        inverses = builder.literal(node, 1, "inverse", False)
-        if len(set(inverses)) != 1:
-            raise FrontendError(f"rope {node.name}: inverse differs between builds")
-        position_scales = builder.literal(node, 2, "position_scale", 1)
-        if len(set(position_scales)) != 1:
-            raise FrontendError(f"rope {node.name}: position_scale differs between builds")
-        inverse = inverses[0]
-        position_scale = position_scales[0]
-        return Value(builder.g.rope(x.tensor, node.name, x.tensor.dims[-1], inverse=inverse,
-                                    position_scale=position_scale), list(x.axes))
+        if len(x.axes) < 3 or x.axes[1].role != "pos":
+            raise FrontendError(f"rope {node.name}: rotary rotates (batch, position, ..., features) with positions at "
+                                f"axis 1, got roles {[axis.role for axis in x.axes]}")
+        options = {}
+        for index, key, default in ((1, "inverse", False), (2, "position_scale", 1), (3, "base", 10000.0),
+                                    (4, "frequency_dtype", None)):
+            values = builder.literal(node, index, key, default)
+            if len(set(values)) != 1:
+                raise FrontendError(f"rope {node.name}: {key} differs between builds")
+            options[key] = values[0]
+        if options["frequency_dtype"] is not None:
+            options["frequency_dtype"] = str(options["frequency_dtype"]).removeprefix("torch.")
+        return Value(builder.g.rope(x.tensor, node.name, x.tensor.dims[-1], **options), list(x.axes))
 
     def capture_law(self, op, laws, scales):
         # a rotation that differs per position: a centred law stays centred, a shared mean does not stay shared
@@ -141,7 +149,7 @@ class Rope(Primitive):
         from ..torch_ops import rope_angles
         shape = step.shapes[0]
         lead = len(shape) - 3
-        angles = rope_angles(shape[1], shape[-1], position_scale=op.attrs.get("position_scale", 1))
+        angles = rope_angles(shape[1], shape[-1], **_options(op))
         cos, sin = (f.reshape(1, shape[1], *[1] * lead, -1) != 0 for f in (angles.cos(), angles.sin()))
         first, second = out.chunk(2, -1)
         return [torch.cat([first & cos | second & sin, first & sin | second & cos], -1)], None
@@ -150,8 +158,7 @@ class Rope(Primitive):
         from .. import torch_ops
         position_axis = op.attrs.get("position_axis", 1)
         value = xs[0].movedim(position_axis, 1)
-        value = torch_ops.rope(value, value.dim() - 3, inverse=op.attrs.get("inverse", False),
-                               position_scale=op.attrs.get("position_scale", 1))
+        value = torch_ops.rope(value, value.dim() - 3, inverse=op.attrs.get("inverse", False), **_options(op))
         return value.movedim(1, position_axis)
 
     def predict(self, op, xs, ctx):
@@ -170,3 +177,11 @@ class Rope(Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _options(op) -> dict:
+    """The op's angle law (`torch_ops.rope_angles`): base, position scale and frequency dtype."""
+    import torch
+    dtype = op.attrs.get("frequency_dtype")
+    return {"base": op.attrs.get("base", 10000.0), "position_scale": op.attrs.get("position_scale", 1),
+            "frequency_dtype": None if dtype is None else getattr(torch, dtype)}

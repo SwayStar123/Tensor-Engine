@@ -287,13 +287,13 @@ def dropout(x: torch.Tensor, p: float, per_example: bool = False) -> torch.Tenso
 
 
 def rope(x: torch.Tensor, lead: int, base: float = 10000.0, inverse: bool = False,
-         position_scale: float = 1) -> torch.Tensor:
+         position_scale: float = 1, frequency_dtype: torch.dtype | None = None) -> torch.Tensor:
     """Rotate-half RoPE over the last dim of x (B, T, *heads, d); ``lead`` is the number of dims between
     T and the last and ``position_scale`` spaces positions uniformly."""
     T, d = x.shape[1], x.shape[-1]
     if isinstance(d, int) and d % 2:
         raise ValueError(f"rope: rotary feature dimension must be even, got {d}")
-    angles = rope_angles(T, d, base, position_scale, x.dtype, x.device)
+    angles = rope_angles(T, d, base, position_scale, x.dtype, x.device, frequency_dtype)
     cos, sin = angles.cos(), angles.sin()
     shape = (1, T) + (1,) * lead + (d // 2,)
     cos, sin = cos.view(shape), sin.view(shape)
@@ -304,9 +304,12 @@ def rope(x: torch.Tensor, lead: int, base: float = 10000.0, inverse: bool = Fals
 
 
 def rope_angles(T: int, d: int, base: float = 10000.0, position_scale: float = 1, dtype=torch.float64,
-                device=None) -> torch.Tensor:
-    """The rotation angle of each position and feature pair (i, i + d/2), (T, d/2)."""
-    inv = base ** (-torch.arange(0, d, 2, device=device, dtype=dtype) / d)
+                device=None, frequency_dtype: torch.dtype | None = None) -> torch.Tensor:
+    """The rotation angle of each position and feature pair (i, i + d/2), (T, d/2). The inverse frequencies
+    1 / base^(2i/d) are computed in ``frequency_dtype`` (default ``dtype``), as a module holding them in a float32
+    buffer rounds them."""
+    exponents = torch.arange(0, d, 2, device=device, dtype=frequency_dtype or dtype) / d
+    inv = (1.0 / base ** exponents).to(dtype)
     return (torch.arange(T, device=device, dtype=dtype) * position_scale)[:, None] * inv[None]
 
 
