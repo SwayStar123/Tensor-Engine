@@ -68,7 +68,7 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
                          violates as _violates)
 from .claims.core import claim_terms_used, claims_used
 from .claims.attainment import attains_table, forward_upper_only
-from .assumptions import (DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
+from .assumptions import (DEPTH_COHERENCE, FROZEN_VALUES, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
                           attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
@@ -2790,7 +2790,9 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) 
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order."""
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
-    stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
+    frozen = (FROZEN_VALUES,) if any(op.param is not None and not op.param.trainable and op.param.pretrained is None
+                                     for op in graph.ops) else ()
+    stated = [*graph.stated, *copied, *frozen, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
     growing = [change[op.output] for op in graph.ops if primitives.of(op).stream_role == "update"
                and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]

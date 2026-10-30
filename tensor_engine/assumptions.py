@@ -274,12 +274,11 @@ ALIGNED_HEAD_CHANGE = Stated(
     "horizon can depend on the O(1) step-size constant")
 
 
-# stated by the linear primitive (a frozen parameter), the offset and scale primitives (a buffer)
-LOADED_TABLE_ENTRIES = Stated(
-    "loaded table entries",
-    "a fixed table read from the module's buffer or frozen parameter at each scale (its shape may grow with a scaling "
-    "axis) has entries bounded by a constant that does not grow with the scale (O(1): a sin-cos position table); "
-    "two builds do not determine this law")
+# stated by `solve._stated` for every op reading such a parameter
+FROZEN_VALUES = Stated(
+    "frozen values",
+    "a frozen parameter that was not pretrained keeps its module's values; they stand for the derived init, so its "
+    "entries must have the init scale the rules assign it (O(1) for a lookup table such as a sin-cos position table)")
 
 
 # stated by the norm primitive and the normalised residual (which renormalises like a norm)

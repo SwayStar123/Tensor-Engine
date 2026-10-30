@@ -720,7 +720,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
        `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
-       ResNet, Whisper (eval; its frozen sinusoidal encoder table is read as given and states `LOADED_TABLE_ENTRIES`)
+       ResNet, Whisper (eval; its frozen sinusoidal encoder table is read as given and states `FROZEN_VALUES`)
        and the diffusers UNet. Train-mode Whisper rejects exactly (LayerDrop is a Python `if` on a random draw, even at
        layerdrop 0). The other rejections are the open items: width-dependent fixed tables (RoPE over a
        growing head_dim, sin-cos tables over the width; Llama with head_dim ∝ width, SD3) need a table recomputed per

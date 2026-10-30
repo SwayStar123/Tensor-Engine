@@ -695,21 +695,37 @@ def test_same_padded_convolution_is_live_at_its_executed_sizes(use_export):
     assert [finding.kind for finding in lint(traced)] == []
 
 
-def test_a_frozen_table_states_that_its_loaded_entries_are_bounded():
+class _Frozen(nn.Module):
+    """Each kind of parameter read: a lookup table, a linear weight, a bias and a norm gain."""
+
+    def __init__(self, width, frozen):
+        super().__init__()
+        self.width = width
+        self.table = nn.Parameter(torch.randn(8, width), requires_grad=frozen != "table")
+        self.proj = nn.Linear(width, width, bias=False)
+        self.norm = nn.LayerNorm(width)
+        self.shift = nn.Parameter(torch.randn(width), requires_grad=frozen != "bias")
+        self.proj.weight.requires_grad_(frozen != "linear")
+        self.norm.weight.requires_grad_(frozen != "gain")
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, x):
+        h = x + self.table[torch.arange(x.shape[1])].unsqueeze(0)
+        return self.out(self.norm(self.proj(h)) + self.shift)
+
+
+@pytest.mark.parametrize("frozen", ["table", "linear", "bias", "gain"])
+def test_a_frozen_parameter_states_that_its_values_stand_for_the_derived_init(frozen):
     from tensor_engine import derive
-    from tensor_engine.assumptions import LOADED_TABLE_ENTRIES
+    from tensor_engine.assumptions import FROZEN_VALUES
+    states = lambda kind, **options: FROZEN_VALUES in derive(  # noqa: E731
+        trace(lambda width: _Frozen(width, kind), TOKENS, (8, 16), {"x": "BTF"}, **options).graph).stated
+    assert states(frozen)
+    assert not states(None)
 
-    class Frozen(nn.Module):
-        def __init__(self, width, frozen):
-            super().__init__()
-            self.width = width
-            self.table = nn.Parameter(torch.randn(8, width), requires_grad=not frozen)
-            self.out = nn.Linear(width, 3, bias=False)
 
-        def forward(self, x):
-            return self.out(x + self.table[torch.arange(x.shape[1])].unsqueeze(0))
-
-    stated = {frozen: derive(trace(lambda width: Frozen(width, frozen), TOKENS, (8, 16), {"x": "BTF"}).graph).stated
-              for frozen in (False, True)}
-    assert LOADED_TABLE_ENTRIES in stated[True]
-    assert LOADED_TABLE_ENTRIES not in stated[False]
+def test_a_pretrained_frozen_weight_does_not_state_frozen_values():
+    from tensor_engine import derive
+    from tensor_engine.assumptions import FROZEN_VALUES
+    traced = trace(lambda width: _Frozen(width, "linear"), TOKENS, (8, 16), {"x": "BTF"}, pretrained=True)
+    assert FROZEN_VALUES not in derive(traced.graph).stated

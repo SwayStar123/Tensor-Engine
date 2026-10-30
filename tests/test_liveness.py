@@ -244,11 +244,11 @@ def delta_graph(erase: bool, decay: str | None, beta: bool):
 
 
 def conv_graph(groups: int = 1, padding_mode: str = "zeros", zero_rows: bool = False, rank: int = 2,
-               same: bool = False):
+               same: tuple[int, int] | None = None):
     """A strided, dilated 2x2 convolution (grouped, or with a non-zero padding mode) of a 3x3 image of channels,
     average-pooled and read out per pixel; ``zero_rows``: the image's first two rows are exact zeros. ``rank`` 1: a
-    strided, dilated width-2 convolution of 9 positions, read out per output position. ``same``: a width-3 kernel with
-    padding "same" and default stride and dilation."""
+    strided, dilated width-2 convolution of 9 positions, read out per output position. ``same``: (kernel, dilation) of
+    a convolution with padding "same" and unit stride (an even kernel pads one side more)."""
     g = Graph()
     h, width = dense(g)
     if zero_rows:
@@ -256,8 +256,9 @@ def conv_graph(groups: int = 1, padding_mode: str = "zeros", zero_rows: bool = F
                       g.slice(h, h.dims, "bottom", position_index=(1, slice(6, 9)))], h.dims, "rows", along="positions")
     image = g.reshape(h, h.dims, "image")
     kernel, out = g.dim("kernel"), g.dim("channels", width=1)
-    taps = 3 ** rank if same else 2 ** rank
-    options = {"kernel_size": (3,) * rank, "padding": "same"} if same else {
+    taps = same[0] ** rank if same else 2 ** rank
+    options = {"kernel_size": (same[0],) * rank, "padding": "same", **({"dilation": (same[1],) * rank}
+                                                                      if same[1] != 1 else {})} if same else {
         "kernel_size": (2,) * rank, "padding": (1,) * rank, "stride": (2,) if rank == 1 else (1, 2),
         "dilation": (2,) if rank == 1 else (2, 1), "padding_mode": padding_mode, "pre_padding": (1, 1) * rank}
     shape = (9,) if rank == 1 else (3, 3)
@@ -370,8 +371,10 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "conv": (conv_graph, {"seq": 9}),
     "conv_grouped": (lambda: conv_graph(groups=2), {"seq": 9}),
     "conv_reflect": (lambda: conv_graph(padding_mode="reflect"), {"seq": 9}),
-    "conv_same": (lambda: conv_graph(same=True), {"seq": 9}),
-    "conv1d_same": (lambda: conv_graph(rank=1, same=True), {"seq": 9}),
+    "conv_same": (lambda: conv_graph(same=(3, 1)), {"seq": 9}),
+    "conv_same_even_dilated": (lambda: conv_graph(same=(2, 3)), {"seq": 9}),
+    "conv1d_same": (lambda: conv_graph(rank=1, same=(3, 1)), {"seq": 9}),
+    "conv1d_same_even_dilated": (lambda: conv_graph(rank=1, same=(2, 3)), {"seq": 9}),
     "conv1d": (lambda: conv_graph(rank=1), {"seq": 9}),
     "conv1d_grouped": (lambda: conv_graph(groups=2, rank=1), {"seq": 9}),
     "conv1d_replicate": (lambda: conv_graph(padding_mode="replicate", rank=1), {"seq": 9}),
