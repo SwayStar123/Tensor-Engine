@@ -32,8 +32,8 @@ class Dual(Transform):
     ``flipped`` layout (an explicit kind must match the derived one) and, for a max of uses' norms, the ``uses``; only a
     resolved step executes. ``rank``, ``momentum``: as `Orthogonal`'s (Muon's defaults). ``exact``: in a max of uses'
     norms, solve the steepest step where no use's norm bounds the others' at the executed sizes (`max_norm.certified`,
-    ADMM: one SVD per operator use per iteration, ~4 s at 16 x 512 and ~25 s at 32 x 2048 on CPU) instead of the
-    rescaled step within a factor C of it; ``gap``: the relative duality gap it stops at."""
+    ADMM: one SVD per operator use per iteration, a gradient-dependent number of iterations) instead of the rescaled
+    step within a factor C of it; ``gap``: the relative duality gap it stops at."""
     kind: str = "auto"
     fan_in: Mono | None = None
     fan_out: Mono | None = None
@@ -153,7 +153,8 @@ class Dual(Transform):
 
     def direction(self, u, eps: float = 1e-7):
         """The unit-norm step of the momentum-filtered gradient ``u`` (stateless). In a max of uses' norms,
-        `max_norm.step`: the governing use's own step rescaled into every ball (feasible to rounding). Where its C <= 1
+        `max_norm.step`: the governing use's own step rescaled into every ball (feasible to rounding; 5-10x a lone
+        Newton-Schulz step on CPU for the exact norms). Where its C <= 1
         (to the log tolerance `max_norm.TOLERANCE`) that is the steepest step only as far as the own step is:
         Newton-Schulz's band for an operator norm, exact for lines and the sign. With ``exact``, the certified solve
         where C > 1."""
@@ -181,7 +182,7 @@ class Dual(Transform):
 
     def correlation_map(self, rows, cols):
         self._executed()
-        if self.uses:          # the governing use's map: a rescaled step has its correlations
+        if self.uses:          # the governing use's map, approximate: the rescale s depends on the gradient
             if self.exact and max_norm.solves(self.uses, rows, cols):
                 raise NotImplementedError(f"dual exact: at {rows} x {cols} the step is a convex solve, whose "
                                           "pure-noise correlation map is neither stated nor measured")

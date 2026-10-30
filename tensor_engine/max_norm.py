@@ -3,9 +3,12 @@ packed bias's slices).
 
 On the parameter's (rows, cols) view each use's norm is a scale times the operator norm, the largest l2 line along an
 axis or the largest entry (`Atom`; a sliced use: its part of a one-row view). On each group of uses with overlapping
-parts the use k with the least C_k = max_j sup_D n_j(D) / n_k(D) (`bound`) governs. The step is k's own step rescaled
-into every ball (`rescaled`): within a factor max(1, C_k) of steepest descent, and steepest descent itself when
-C_k <= 1 (claim `max_norm_step`). ``exact``: where C_k > 1, an ADMM solve stopped at a certified gap (`certified`).
+parts the use that governs it along the scaling axes (`ParamNorm.governs`) has C = max_j sup_D n_j(D) / n_k(D)
+(`bound`) at the executed sizes. The step is its own step rescaled into every ball (`rescaled`). For an exact own step
+that is within max(1, C) of steepest descent and steepest descent when C <= 1 (claim `max_norm_step`); the executed
+own step is Newton-Schulz's for an operator norm and damped, so the guarantee is for that idealisation (tested only at
+a 2 x 5 tied view against Newton-Schulz's band floor). Its exact norms cost an SVD per operator use: 5-10x a lone
+Newton-Schulz step on CPU. ``exact``: an ADMM solve where C > 1, stopped at a certified gap (`certified`).
 """
 from __future__ import annotations
 
@@ -49,9 +52,8 @@ def atom(norm, rows, cols) -> Atom:
 
 
 def bound(j: Atom, k: Atom, rows, cols):
-    """log of an upper bound on sup_D n_j(D) / n_k(D) over D on a (rows, cols) part both read (claim `max_norm_step`;
-    attained, which tests check numerically and the claim does not formalise: a refusal it leads to is not
-    conservative)."""
+    """log of an upper bound on sup_D n_j(D) / n_k(D) over D on a (rows, cols) part both read (claim `max_norm_step`).
+    That it is attained is checked numerically at one shape (3 x 5), not formalised."""
     sizes = (rows, cols)
     if j.form == "entry" or k.form == "op" or (j.form == k.form == "line" and j.axis == k.axis):
         return j.scale - k.scale
@@ -97,19 +99,16 @@ def governing(atoms, views, parts, at_most_one) -> list[tuple[list[int], int | N
 @cache
 def plan(uses, rows: int, cols: int) -> tuple:
     """Per group of overlapping parts on an executed (rows, cols) view: ((lo, hi), its uses as (atom, part within it),
-    the governing use (the least C; at scale the one `param_geometry` picks, or one equivalent to it), log C)."""
+    the governing use (`ParamNorm.governs`, the derived one at every size), log C)."""
     parts = [slice_bounds(use, cols) for use in uses]
     views = [(math.log(rows), math.log(hi - lo)) for lo, hi in parts]
     atoms = [atom(use, *view) for use, view in zip(uses, views)]
     out = []
     for group in _groups(parts):
-        spans = {k: max(logs) for k in group if (logs := _logs(atoms, views, parts, k, group)) is not None}
-        if not spans:
-            raise ValueError(f"uses {[uses[k].reason for k in group]}: no use's part holds the others'")
-        lead = min(spans, key=spans.get)
+        (lead,) = [k for k in group if uses[k].governs]
         lo, hi = min(parts[i][0] for i in group), max(parts[i][1] for i in group)
         local = tuple((atoms[i], (parts[i][0] - lo, parts[i][1] - lo)) for i in group)
-        out.append(((lo, hi), local, uses[lead], spans[lead]))
+        out.append(((lo, hi), local, uses[lead], max(_logs(atoms, views, parts, lead, group))))
     return tuple(out)
 
 
@@ -120,13 +119,13 @@ def solves(uses, rows: int, cols: int) -> bool:
 
 def step(uses, u, own, eps: float, exact: bool, gap: float):
     """The step of the gradient ``u`` (a (rows, cols) view): per group, the governing use's own step (``own(use, g)``,
-    damped by eps) `rescaled`; with ``exact``, `certified` where C > 1, damped as that own step is."""
+    damped by eps) `rescaled`; with ``exact``, `certified` where C > 1 times one factor `_damping`."""
     import torch
     pieces, at = [], 0
     for (lo, hi), local, lead, span in plan(uses, *u.shape):
         g = u[:, lo:hi]
         if exact and span > TOLERANCE:
-            damping = _damping(atom(lead, 0.0, 0.0), g, eps)
+            damping = _damping(*shape(lead), g, eps)
             piece = certified(local, _unit_frobenius(g), gap).to(u.dtype) * damping
         else:
             piece = rescaled(local, own(lead, g))
@@ -136,18 +135,21 @@ def step(uses, u, own, eps: float, exact: bool, gap: float):
 
 
 def rescaled(local, d):
-    """d / max(1, max_j n_j(d)): in every use's ball exactly (to rounding); d itself if it already is."""
+    """d / max(1, max_j n_j(d)): in every use's ball exactly (to rounding; norms in at least float32, which half
+    precisions' SVDs need); d itself if it already is."""
     import torch
-    size = torch.stack([_value(a, d[:, lo:hi]) for a, (lo, hi) in local]).max()
-    return d / size.clamp_min(1.0)
+    x = d.to(torch.promote_types(d.dtype, torch.float32))
+    size = torch.stack([_value(a, x[:, lo:hi]) for a, (lo, hi) in local]).max()
+    return d / size.clamp_min(1.0).to(d.dtype)
 
 
-def _damping(a: Atom, g, eps: float) -> float:
-    """m / (m + eps), m the use's own step's damped quantity: ||g||_F for an operator norm, the largest line's norm
-    (each line's own, as that step damps them); 1 for the undamped sign."""
-    if a.form == "entry":
+def _damping(form: str, axis: int | None, g, eps: float) -> float:
+    """m / (m + eps), m ||g||_F (an operator norm) or the largest line's norm; 1 for the undamped sign. One factor on
+    the whole solved step: the own step damps each line by its own norm and Newton-Schulz takes g / (||g||_F + eps), so
+    the two differ where eps is comparable to ||g|| (a stated deviation of the exact option)."""
+    if form == "entry":
         return 1.0
-    m = (g.norm() if a.form == "op" else g.norm(dim=a.axis).max()).item()
+    m = (g.norm() if form == "op" else g.norm(dim=axis).max()).item()
     return m / (m + eps)
 
 

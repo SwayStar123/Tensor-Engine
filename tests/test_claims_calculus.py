@@ -17,10 +17,11 @@ from tensor_engine.exponents import Envelope
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
 from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STEP, FLAT_SINGULAR_VALUE, GRAFT_NORM,
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                                  ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS, ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM,
-                                  SIGN_STEP, SPECTRAL_ENTRY_SCALE)
-from tensor_engine import dual
+                                  MAX_NORM_STEP, ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS, ROTATED_DAMPING,
+                                  ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
+from tensor_engine import dual, max_norm
 from tensor_engine.dual import Dual
+from tensor_engine.max_norm import Atom, bound
 from tests.patching import patch_claim
 
 F = Fraction
@@ -49,7 +50,8 @@ def _scalar(claim, **inputs):
 
 def test_every_claim_of_the_area_is_covered_here():
     names = {c.name for c in CALCULUS.CLAIMS}
-    assert names == {"rank_one_frobenius", "spectral_entry_scale", "dual_step", "flat_singular_value", "gram_eigenvalue",
+    assert names == {"rank_one_frobenius", "spectral_entry_scale", "dual_step", "max_norm_step", "flat_singular_value",
+                     "gram_eigenvalue",
                      "kronecker_rank_one", "kronecker_singular_map", "adam_step_bound", "sign_step", "sgd_momentum",
                      "adam_damping", "orthogonal_damping", "kronecker_damping", "graft_norm", "rotated_rank_one",
                      "rotated_damping"}
@@ -299,6 +301,24 @@ def test_executed_dual_singular_values_are_the_claims():
     assert math.isclose(torch.linalg.svdvals(row).item(), math.sqrt(1 / 20), rel_tol=1e-9)
 
 
+# the four forms of a use norm on a (rows, cols) view, unit scales; lines: 0 columns, 1 rows
+_OP, _COLUMN, _ROW, _ENTRY = (Atom("op", None, ONE), Atom("line", 0, ONE), Atom("line", 1, ONE),
+                              Atom("entry", None, ONE))
+
+
+@pytest.mark.parametrize("rows,cols", FANS)
+def test_use_norm_bounds_are_the_claims_square_roots_of_counts(rows, cols):
+    """`max_norm.bound` on exponents: the bounds that need no count are the scales' ratio (1); the rest are
+    `max_norm_step`'s reading of one count: a line's length, the number of lines, or rows x cols."""
+    def root(size):
+        return _scalar(MAX_NORM_STEP, size=size)
+    assert bound(_ENTRY, _OP, rows, cols) == bound(_COLUMN, _OP, rows, cols) == bound(_ROW, _ROW, rows, cols) == ONE
+    assert bound(_COLUMN, _ENTRY, rows, cols) == bound(_COLUMN, _ROW, rows, cols) == root(rows) == rows / 2
+    assert bound(_ROW, _COLUMN, rows, cols) == root(cols)
+    assert bound(_OP, _COLUMN, rows, cols) == root(cols) and bound(_OP, _ROW, rows, cols) == root(rows)
+    assert bound(_OP, _ENTRY, rows, cols) == root(rows + cols)
+
+
 # ---------------------------------------------------------------- (b) the transforms compute from the claims
 
 def _patch(monkeypatch, name, claim, **coefs):
@@ -324,6 +344,12 @@ def test_dual_comes_from_its_claim(monkeypatch):
     fi, fo = N, Mono.of(width=F(1, 2))
     patch_claim(monkeypatch, dual, "DUAL_STEP", _with_terms(DUAL_STEP, _coefs(DUAL_STEP, fan_out=1, fan_in=0)))
     assert Dual(kind="spectral", fan_in=fi, fan_out=fo).entry(ONE, ONE, ONE) == fo + (fi.min(fo) - fi - fo) / 2
+
+
+def test_use_norm_bounds_come_from_their_claim(monkeypatch):
+    rows, cols = N, Mono.of(width=F(1, 2))
+    patch_claim(monkeypatch, max_norm, "MAX_NORM_STEP", _with_terms(MAX_NORM_STEP, _coefs(MAX_NORM_STEP, size=1)))
+    assert bound(_COLUMN, _ENTRY, rows, cols) == rows and bound(_OP, _ENTRY, rows, cols) == rows + cols
 
 
 # needs rule integration

@@ -1,7 +1,8 @@
 # Done
 - **DUAL for tied and packed parameters (2026-10-30).** A parameter whose uses read it differently or in slices steps
-  in the max of their norms (`max_norm`): the governing use's own step rescaled into every ball, within the norms'
-  ratio C of steepest descent and exact when C <= 1 (claim `max_norm_step`); `exact=True` adds a certified ADMM solve.
+  in the max of their norms (`max_norm`): the governing use's own step rescaled into every ball; for an exact own
+  step (not Newton-Schulz's) within the norms' ratio C of steepest descent and steepest when C <= 1 (claim
+  `max_norm_step`). `exact=True` adds a certified ADMM solve.
   Tied embeddings and packed MHA biases derive and execute.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);

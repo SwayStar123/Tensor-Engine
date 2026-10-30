@@ -5,15 +5,23 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-30 — A tied matrix under DUAL steps in its head's norm, with lr n
 
-A tied d x vocab matrix's head norm bounds its lookup norm by sqrt(vocab) / d (claim `max_norm_step`), so with vocab
-fixed the head governs the max of the two (`max_norm`). On `deep_transformer(tied=True)` its lr is n (eps n^-1/2), every
-other lr n^0: the head use gets a derived n^-1 multiplier, which the use norms do not carry. Both uses move Θ(1) per
-step; neither is lazy. Multiplier-weighted norms would make the two Θ(1)-equivalent and the lr n^0, but the multipliers
-are derived after the norms. With vocab growing (`lookup_mlp(tied=True)`) the head still governs, lr n^(1/2).
-CPU conformance (d 32-128, vocab 512, 3 seeds): at 4 positions per step the lookup's change has the engine's exponent
-(+0.04 per doubling) while the head's change slopes -0.58 (its init forward -0.47), as under MUON (-0.57) and ADAM
-(-0.60), so not from DUAL's step. At 128 positions the lookup's change slopes +0.47 under DUAL and MUON alike, inside
-DUAL's hard bound (its column RMS at most sqrt(vocab) / d of the head's norm, per unit lr); both are open.
+The head's norm bounds the lookup's by sqrt(vocab) / d (claim `max_norm_step`), so with vocab fixed the head governs
+(`max_norm`). On `deep_transformer(tied=True)` the tied lr is n (eps n^-1/2), every other lr n^0: the head use gets a
+derived n^-1 multiplier, which use norms do not carry (multiplier-weighted norms would give n^0; they are derived after
+the norms). Neither use is lazy.
+
+CPU slopes per doubling (d 32-128, vocab 512, 3 seeds) and why:
+- Head, -1/2 for its init forward and its change. The engine reads the head coherent at init (`provenance`: its
+  input shares source `embed`): the last hidden state carries the input token's own column, so that token's logit is
+  (1/n) n = Θ(1), the other vocab - 1 are CLT, n^-1/2. In a step the batch's tokens' columns move Θ(1), the rest
+  n^-1/2. The RMS over vocab is sqrt(k / vocab + 1 / n) for k aligned classes: slope -1/2 while n << vocab / k, the
+  engine's 0 beyond. Measured apart: own logit -0.03, others -0.51; batch columns' change about 0, the rest -0.54. It
+  is the same under MUON and ADAM. This is a finite-size crossover, not an engine error.
+- Lookup at 128 positions per step, +0.47 under DUAL and MUON alike (+0.04 at 4 positions). The step's gradient has
+  rank r ~ min(d, P), with P about twice the positions. A batch column of the rescaled head step moves like
+  lr sqrt(r) / d = n^(1/2) while d < P, and flat once d > P. The engine's Dual reads the asymptotic flat rank
+  (`rank="full"`), so this is a pre-asymptotic rank regime; it stays inside DUAL's hard bound (column RMS at most
+  sqrt(vocab) / d of the head's norm per unit lr).
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 

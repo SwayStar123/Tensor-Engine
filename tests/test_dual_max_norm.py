@@ -20,7 +20,7 @@ from tensor_engine.param_geometry import norm_value, param_geometry
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import conformance
+from tensor_engine.validate import conformance, expected_quantities, measured
 
 n = Mono.of(width=1)
 ONE = Mono()
@@ -179,9 +179,9 @@ def _value(local, d):
 
 
 def _check_guarantees(local, g, constraints):
-    """Against SLSQP's optimum over the same balls: the rescaled exact own step of the use with the least C is in every
-    ball and has descent >= OPT / max(1, C), = OPT when C <= 1; the exact solve is in every ball and within its gap of
-    OPT. Returns C."""
+    """Against SLSQP's optimum over the same balls: the rescaled exact own step of a use (here the one with the least
+    C; the bound holds for any use with its own C) is in every ball and has descent >= OPT / max(1, C), = OPT when
+    C <= 1; the exact solve is in every ball and within its gap of OPT. Returns C."""
     views = [(math.log(g.shape[0]), math.log(hi - lo)) for _, (lo, hi) in local]
     logs = {k: max(bound(a, b, *view) for (a, _), view in zip(local, views)) for k, (b, _) in enumerate(local)}
     reference = _slsqp(g.numpy().ravel(), constraints, g.numel())
@@ -217,7 +217,8 @@ def test_the_rescaled_step_and_the_exact_solve_against_slsqp_on_every_pair_of_no
 def test_the_tied_step_against_slsqp(which):
     """A 2 x 5 tied view (sqrt(vocab) / d > 1: the head governs with C = sqrt(5) / 2): `_check_guarantees` on the
     executed layout, and the shipped steps: the default is the head's own Newton-Schulz step rescaled into both balls
-    (so in both), the exact option the certified solve, within its gap of SLSQP's optimum."""
+    (so in both) with descent >= 17/25 OPT / C (`spectral_entry_scale`'s band floor; not proven for Newton-Schulz, whose
+    band holds only above its criterion), the exact option the certified solve, within its gap of SLSQP's optimum."""
     g = _gradients(2, 5)[which]
     norm = param_geometry(M.deep_transformer(tied=True))["embed"].norm
     ((_, local, lead, span),) = plan(norm.uses, 2, 5)
@@ -231,6 +232,35 @@ def test_the_tied_step_against_slsqp(which):
     reference = _slsqp(g.numpy().ravel(), constraints, 10)
     solved = (g * exact).sum().item()
     assert solved >= reference * (1 - RELAXED) and reference >= solved * (1 - 1e-6)
+    assert (g * default).sum().item() >= 17 / 25 * reference / math.exp(span) * (1 - RELAXED)
+
+
+def test_the_executed_lead_is_the_derived_one_at_every_size():
+    """The derived lead is the head (its norm bounds the lookup's by sqrt(vocab) / d along width); at d = 1, vocab 64
+    the lookup would have the smaller C (1 against 8), and the step still is the head's own, rescaled (C = 8); a packed
+    bias read whole and in slices steps by the whole at every size."""
+    norm = param_geometry(M.deep_transformer(tied=True))["embed"].norm
+    for rows, cols in ((1, 64), (2, 5), (16, 64)):
+        ((_, _, lead, span),) = plan(norm.uses, rows, cols)
+        assert lead.kind == "spectral" and lead.governs and math.exp(span) == pytest.approx(max(1, cols ** 0.5 / rows))
+    torch.manual_seed(7)
+    g = torch.randn(1, 64, dtype=torch.double)
+    own = Dual(kind="spectral", flipped=True).direction(g, eps=1e-12)
+    torch.testing.assert_close(_tied().direction(g, eps=1e-12),
+                               own / max(1.0, max(norm_value(use, 0, own) for use in norm.uses)))
+    bias = param_geometry(_packed(OVERLAP))["bias"].norm
+    assert [use.slice for use in bias.uses if use.governs] == [(Fraction(0), Fraction(1))]
+    assert all(lead.slice == (Fraction(0), Fraction(1)) for _, _, lead, _ in plan(bias.uses, 1, 6))
+
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
+def test_the_step_runs_in_half_precision(dtype):
+    """Half precision: the norms are computed in float32, and the step lies in every use's ball to its rounding."""
+    torch.manual_seed(8)
+    g = torch.randn(16, 64).to(dtype)
+    step = _tied().direction(g, eps=1e-7)
+    norm = param_geometry(M.deep_transformer(tied=True))["embed"].norm
+    assert step.dtype == dtype and max(norm_value(use, 0, step.float()) for use in norm.uses) <= 1.02
 
 
 @pytest.mark.parametrize("which", [0, 1, 2])
@@ -411,21 +441,62 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
         torch.testing.assert_close(d, g * 4 / g.norm())
 
 
-# quantity -> measured band of its slope per doubling (3 seeds): the tied head's, the same under MUON (-0.57, forward
-# -0.47) and ADAM (-0.60, -0.47), so not DUAL's step (findings 2026-10-30)
-TIED_HEAD = {("delta", "unembed"): (-0.75, -0.40), ("forward", "unembed"): (-0.60, -0.35)}
+# the tied head at d << vocab (findings 2026-10-30): its RMS over vocab classes mixes k Θ(1) aligned logits (the
+# input token's at init, the batch's tokens' in the update) with vocab - k CLT logits at n^-1/2, so it slopes -1/2 until
+# n >> vocab / k, where it reaches the engine's 0
+TIED_HEAD = {("forward", "unembed"): Fraction(-1, 2), ("delta", "unembed"): Fraction(-1, 2)}
+_TIED_BASE = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 
 
 @pytest.mark.slow
 def test_tied_transformer_conformance_across_widths():
     """deep_transformer(tied=True) under DUAL on the shipped path at d_model 32-128, vocab 512 (sqrt(vocab) <= d <<
-    vocab: the head's own step, rescaled): every tensor's forward, gradient and per-step change has the engine's width
-    exponent within 0.3 per doubling (`test_conformance.test_transformer_width`'s tolerance), the lookup's change
-    included, but for the tied head's listed slopes, each required in its band."""
-    base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
-    checks = conformance(M.deep_transformer(tied=True), DUAL, "width", ratios=(1, 2, 4), base=base,
-                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")
+    vocab: the head's own step, rescaled), 4 positions per step: every expected quantity is measured, and has the
+    engine's width exponent within 0.3 per doubling (`test_conformance.test_transformer_width`'s tolerance), the
+    lookup's change included, but the tied head's two, which have the crossover's -1/2 within the same tolerance."""
+    graph = M.deep_transformer(tied=True)
+    checks = conformance(graph, DUAL, "width", ratios=(1, 2, 4), base=_TIED_BASE, base_depth={"stream": 2}, batch=1,
+                         seq=4, seeds=3, gradient_scale="init")
+    assert measured(checks) == expected_quantities(graph)
     listed = {(c.quantity, c.name): c.measured for c in checks if (c.quantity, c.name) in TIED_HEAD}
-    assert set(listed) == set(TIED_HEAD) and all(low < listed[key] < high for key, (low, high) in TIED_HEAD.items())
-    assert any((c.quantity, c.name) == ("delta", "embed") for c in checks)
+    assert {key: abs(value - TIED_HEAD[key]) <= 0.3 for key, value in listed.items()} == dict.fromkeys(TIED_HEAD, True)
     assert [str(c) for c in checks if c.exceeds(0.3) and (c.quantity, c.name) not in TIED_HEAD] == []
+
+
+def _slope(values, ratios):
+    return np.polyfit(np.log2(ratios), np.log2(values), 1)[0]
+
+
+@pytest.mark.slow
+def test_the_tied_heads_aligned_logits_have_the_engines_exponent():
+    """The crossover's two parts, measured apart on the shipped path (d_model 32-256, vocab 512, 3 seeds, 4 positions):
+    the input token's own logit at init and the batch's tokens' logit changes in a step are Θ(1) (the engine's
+    coherent reading, slope 0), the other classes' logits n^-1/2 (slope -1/2), each within 0.3 per doubling."""
+    graph = M.deep_transformer(tied=True)
+    d = derive_for(graph, DUAL)
+    rules = parameterize(d, DUAL)
+    ratios, rows = (1, 2, 4, 8), []
+    for ratio in ratios:
+        parts = []
+        for seed in range(3):
+            torch.manual_seed(seed)
+            model = GraphModel(graph, d, rules, Shape(_TIED_BASE, {"width": float(ratio), "depth": 1.0},
+                                                      {"stream": 2})).double()
+            optimizer = EngineOptimizer(param_groups(model, 1e-3, 1e-4, optimizer=DUAL))
+            tokens, targets = torch.randint(0, 512, (1, 4)), torch.randint(0, 512, (1, 4))
+            (before,), _ = model(tokens)
+            loss_fn([before], targets).backward()
+            optimizer.step()
+            with torch.no_grad():
+                (after,), _ = model(tokens)
+            own = torch.zeros_like(before, dtype=torch.bool).scatter_(-1, tokens.unsqueeze(-1), True)
+            batch = torch.zeros(512, dtype=torch.bool)
+            batch[torch.cat([tokens.ravel(), targets.ravel()])] = True
+            change = (after - before).detach()
+            parts.append([before.detach()[own].square().mean().sqrt().item(),
+                          before.detach()[~own].square().mean().sqrt().item(),
+                          change[:, :, batch].square().mean().sqrt().item(),
+                          change[:, :, ~batch].square().mean().sqrt().item()])
+        rows.append(np.mean(parts, axis=0))
+    slopes = [_slope(column, ratios) for column in np.array(rows).T]
+    assert [abs(slope - expected) <= 0.3 for slope, expected in zip(slopes, (0, -0.5, 0, -0.5))] == [True] * 4, slopes

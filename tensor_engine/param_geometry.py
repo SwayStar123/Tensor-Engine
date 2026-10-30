@@ -59,7 +59,8 @@ class ParamNorm:
     view holds the block transposed; ``slice``: a sliced use's part of the single stored axis (`Bias` param_slice).
     ``uses``: when its uses read it differently or in slices, each use's norm; the parameter's norm is their max
     (`max_norm`), ``kind`` to ``flipped`` are those of the use whose norm the max is up to a Θ(1) factor along the
-    scaling axes (`max_norm.bound`) and ``rows`` the uses' common view."""
+    scaling axes (`max_norm.bound`) and ``rows`` the uses' common view; ``governs``: a use that is so on its group of
+    overlapping parts, the one `max_norm.step` steps by at every size."""
     kind: str | None
     reason: str
     fan_in: Mono = ONE
@@ -68,6 +69,7 @@ class ParamNorm:
     flipped: bool = False
     slice: tuple[Fraction, Fraction] | None = None
     uses: tuple[ParamNorm, ...] = ()
+    governs: bool = False
 
 
 # runs of roles (after a stack's members) -> (kind, flipped, whether the first run is the view's rows); a lookup's in
@@ -142,6 +144,8 @@ def _max_norm(param: Param, norms: tuple[ParamNorm, ...], names: list[str]) -> P
     lead = norms[plan[0][1]]
     reason = (f"{lead.kind}: the max of its uses' norms ({found}); along the scaling axes the norm of "
               f"{', '.join(names[k] for _, k in plan)} up to a Θ(1) factor")
+    leads = {k for _, k in plan}
+    norms = tuple(dataclasses.replace(norm, governs=i in leads) for i, norm in enumerate(norms))
     return ParamNorm(lead.kind, reason, lead.fan_in, lead.fan_out, rows, lead.flipped, uses=norms)
 
 

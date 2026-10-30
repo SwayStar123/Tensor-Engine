@@ -172,25 +172,18 @@ MAX_NORM_STEP = Claim(
     name="max_norm_step",
     used_by=("max_norm.bound (an upper bound on the ratio of two use norms of a parameter: the use governing their "
              "max, `max_norm.governing` along the scaling axes and `max_norm.plan` at the executed sizes)"),
-    statement=("On a real m x n matrix M (columns of length m, n of them; rows of length n): (a) if ||M x|| <= c ||x|| "
-               "for every x, every column and every row has l2 norm <= c; (b) if every column has norm <= b, ||M x|| "
-               "<= sqrt(n) b ||x||; if every row has, ||M x|| <= sqrt(m) b ||x||; (c) if every entry has |M_ij| <= a, "
-               "every column has norm <= sqrt(m) a; if every row has norm <= b, every column has norm <= sqrt(m) b; an "
-               "entry is at most its column's norm (rows: (c) on the transpose). So between an operator norm, a "
-               "largest line and a largest entry, each scaled, n_j <= C_jk n_k with C_jk the ratio of the scales times "
-               "1 or the square root of one count: the line's length, the number of lines, or m n ((b) then (c)). "
-               "These upper bounds are what soundness needs; that each is attained (a unit vector, equal lines, one "
-               "line, a constant matrix), which only makes a refusal non-conservative, is checked numerically, not "
-               "here. (d) Weak duality: if <H_k, D> <= d_k for every k, <sum_k H_k, D> <= sum_k d_k; if every column "
-               "of D has norm <= 1, <H, D> <= sum_j ||H_j||; if every |D_ij| <= 1, <H, D> <= sum |H_ij| (scaled norms "
-               "by linearity; the operator norm's dual is `dual_step` (c)). So a D in every use's ball and a "
-               "decomposition G = sum_k G_k bracket the steepest value OPT in the max of the norms: <G, D> <= OPT <= "
-               "sum_k ||G_k||_k*; with G_k = G for one use, OPT <= ||G||_k*. (e) The rescaled step: if use k's own "
-               "unit step D has n_k(D) = 1, <G, D> = ||G||_k* and n_j(D) <= C n_k(D) for every j, then D / s with s = "
-               "max(1, max_j n_j(D)) is in every ball and <G, D / s> >= OPT / max(1, C). (a)-(e) are the Lean "
-               "statement ((e) over the norms' values); `max_norm.bound` reads (a)-(c), `max_norm.rescaled` relies on "
-               "(e), `max_norm.certified` on (d). Exponent reading: the square root of a count N^size is "
-               "N^(size / 2)."),
+    statement=("On a real m x n matrix (columns of length m, rows of length n): (a) a column's and a row's l2 norm are "
+               "at most any c with ||M x|| <= c ||x|| for all x; (b) if every column (row) has norm <= b, ||M x|| <= "
+               "sqrt(n) b ||x|| (sqrt(m) b ||x||); (c) if every |M_ij| <= a, every column has norm <= sqrt(m) a; if "
+               "every row has norm <= b, every column has norm <= sqrt(m) b; an entry is at most its column's norm "
+               "(rows: on the transpose). So between scaled operator, largest-line and largest-entry norms, n_j <= C "
+               "n_k with C the scales' ratio times 1 or the square root of one count. (d) Weak duality: <H_k, D> <= "
+               "d_k for every k gives <sum H_k, D> <= sum d_k; columns of norm <= 1 give <H, D> <= sum_j ||H_j||, "
+               "entries |D_ij| <= 1 give <H, D> <= sum |H_ij| (the operator norm's dual: `dual_step` (c)); so a "
+               "decomposition G = sum G_k bounds the steepest value OPT in the max by sum ||G_k||_k*, and OPT <= "
+               "||G||_k*. (e) If n_k(D) = 1, <G, D> = ||G||_k* and n_j <= C n_k, D / max(1, max_j n_j(D)) is in every "
+               "ball with <G, .> >= OPT / max(1, C). Formalised: (a)-(e), (e) over the norms' values; not: that "
+               "(a)-(c) are attained (checked numerically). Exponent reading: sqrt(N^size) = N^(size / 2)."),
     terms=((("size", F(1, 2)),),),
     lean_identity="""
 (∀ (m n : ℕ) (M : Matrix (Fin m) (Fin n) ℝ) (c : ℝ),
