@@ -284,13 +284,14 @@ def mean_map_scale(c: float) -> float:
     return (1 - c) / math.sqrt(1 - 2 * c + 2 * c * c)
 
 
-def null_maps(width: int, depth: int, seed: int, kind: str):
+def null_maps(width: int, depth: int, seed: int, kind: str, step: float | None = None):
     """Null block maps on R^(n-1) with the shipped block's large-n form ((1 - c + c xi) I + c G) / sqrt(1 - 2c + 2c^2):
     G_ij i.i.d. N(0, 1/n) and scalar xi ~ N(0, 1/n) match its first-order covariance, the mean is lambda(c) I and
-    E|A v|^2 = 1 exactly. ``ginibre`` uses c = L^-1/2, ``fixed_step`` c = 1/4 at every depth."""
+    E|A v|^2 = 1 exactly. c is ``step`` if given; otherwise L^-1/2 for ``ginibre`` and 1/4 at every depth for
+    ``fixed_step``."""
     if kind not in {"ginibre", "fixed_step"}:
         raise ValueError(f"unknown null {kind!r}")
-    c = depth ** -0.5 if kind == "ginibre" else 0.25
+    c = step if step is not None else depth ** -0.5 if kind == "ginibre" else 0.25
     generator = torch.Generator().manual_seed(seed)
     eye = torch.eye(width - 1, dtype=D)
     scale = width ** -0.5
