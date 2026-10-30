@@ -4,7 +4,7 @@ import Mathlib.Analysis.Matrix.HermitianFunctionalCalculus
 import Mathlib.Basic.Real.Sign
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Ops.Updates
-import TensorEngine.OpsReal
+import TensorEngine.OpsReal.Elementwise
 open MeasureTheory
 open ProbabilityTheory
 
@@ -31,6 +31,19 @@ def sgd_pairing_identity : Prop :=
     (∑ i, ∑ j, G 0 i j * M 1 i j = ∑ i, ∑ j, G 0 i j ^ 2) ∧
     (G 0 ≠ 0 → 0 < ∑ i, ∑ j, G 0 i j * M 1 i j) ∧
     (b = 0 → ∀ t, ∑ i, ∑ j, G t i j * M (t + 1) i j = ∑ i, ∑ j, G t i j ^ 2)
+
+/-- An unconstrained gain w = k g as executed (`Ops.gainMul`, gradient k `Ops.gainVjpW` delta x): an SGD step changes output i by exactly -eta k^2 delta_i x_i^2. With delta_i independent of x_i, x_i^2 in L^2 and lower bounds d <= E delta_i^2, 0 <= v <= E x_i^2 shared by every coordinate: sum_i E change_i^2 >= n eta^2 k^4 d v^2 (Jensen: E x^4 >= (E x^2)^2). `gain_sgd_step_witness`: independent nonconstant two-point delta, x with E x^4 = 8 > 4 = (E x^2)^2.
+    Used by: nondegeneracy (training does something; not routed: a lower bound, no exponent reading): SGD on a norm gain (coefficient_certificates._update_coefficient). -/
+def gain_sgd_step_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (k η d v : ℝ) (g : Fin n → ℝ) (δ x : Fin n → Ω → ℝ),
+    let change := fun ω i =>
+      Ops.gainMul (x i ω) (k * (g i - η * (k * Ops.gainVjpW (K := 1) (fun _ j => δ j ω) (fun _ j => x j ω) i)))
+        - Ops.gainMul (x i ω) (k * g i)
+    (∀ ω i, change ω i = -(η * k ^ 2 * δ i ω * x i ω ^ 2)) ∧
+    ((∀ i, IndepFun (δ i) (x i)) → (∀ i, MemLp (δ i) 2) → (∀ i, MemLp (fun ω => x i ω ^ 2) 2) →
+      (∀ i, d ≤ ∫ ω, (δ i ω) ^ 2) → 0 ≤ v → (∀ i, v ≤ ∫ ω, (x i ω) ^ 2) →
+      η ^ 2 * k ^ 4 * d * v ^ 2 * n ≤ ∑ i, ∫ ω, (change ω i) ^ 2)
 
 /-- The executed Lion / sign step u = sign(m b1 + g (1 - b1)) (torch.sign, sign(0) = 0; `calculus.Elementwise.execute`) with b1 < 1, at the first step (zero-initialised m) or without momentum (b1 = 0): u = sign(G), so <G, u>_F = sum_ij |G_ij| = ||G||_1 (exact), which is >= ||G||_F ((sum |G|)^2 >= sum G^2) and > 0 whenever G != 0. Later steps with b1 > 0 need not pair (`momentum_late_step_no_pairing`). UNCONSTRAINED parameters only (the step applied as is): on a sphere (calculus.Sphere, `torch_optim.EngineOptimizer` with sphere=True: HyperP / nGPT / synthesis) the retraction removes the radial part, the pairing is with the tangent gradient, and sign / Adam / Lion / Muon steps can ascend (`sphere_step_pairing`, `sphere_step_no_pairing`).
     Used by: nondegeneracy (training does something; not routed: a lower bound, no exponent reading): calculus.Elementwise(damped=False) (sign descent / Lion, executed `calculus.Elementwise.execute`). -/

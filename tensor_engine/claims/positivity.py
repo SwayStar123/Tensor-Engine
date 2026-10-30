@@ -111,9 +111,8 @@ FRESH_WEIGHT_CONDITIONING = Claim(
                "the upstream gradient g be functions of omega only, and B = c . linearT k W g (the executed W^T g, "
                "then any linear readout fixed given omega). If A and every k c_j g_i are in L^2: B is in L^2, "
                "E[AB] = 0 and E|A+B| = E|A-B| (the hypotheses of `centred_sum_noncancel`), E B^2 = "
-               "E[k^2 |c|^2 |g|^2], E(A+B)^2 = E A^2 + E B^2 and E|A+B| >= E|A|. Several fresh parts follow by "
-               "iterating with A' = A + B_1 (Omega enlarged by W_1). `fresh_weight_conditioning_witness`: "
-               "nonconstant A, E B^2 = 1."),
+               "E[k^2 |c|^2 |g|^2], E(A+B)^2 = E A^2 + E B^2 and E|A+B| >= E|A|. Several fresh parts: "
+               "`fresh_weight_conditioning_sum`. `fresh_weight_conditioning_witness`: nonconstant A, E B^2 = 1."),
     terms=(),
     lean_identity="""∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
   (m n : ℕ) (A k : Ω → ℝ) (c : Ω → Fin n → ℝ) (g : Ω → Fin m → ℝ),
@@ -127,6 +126,32 @@ FRESH_WEIGHT_CONDITIONING = Claim(
   (∫ z, (B z) ^ 2 ∂P) = ∫ ω, k ω ^ 2 * (∑ j, c ω j ^ 2) * ∑ i, g ω i ^ 2 ∂μ ∧
   (∫ z, (Ops.biasAdd (A z.1) (B z)) ^ 2 ∂P) = (∫ ω, (A ω) ^ 2 ∂μ) + ∫ z, (B z) ^ 2 ∂P ∧
   (∫ ω, |A ω| ∂μ) ≤ ∫ z, |Ops.biasAdd (A z.1) (B z)| ∂P
+""",
+)
+
+FRESH_WEIGHT_CONDITIONING_SUM = Claim(
+    name="fresh_weight_conditioning_sum",
+    used_by="coefficient certificate backward sums with several fresh parts (`_combine_uses`)",
+    statement=("K fresh backward parts at once. On (Omega, mu) x (weightLaw(m_1, n_1) x ... x weightLaw(m_K, n_K)) "
+               "(K independent iid N(0, 1) weights W_i of any shapes), let A, k_i, c_i, g_i be functions of omega "
+               "only and B_i = c_i . linearT k_i W_i g_i (each part reads its own weight, once). If A and every "
+               "k_i c_ij g_ia are in L^2: E B_i^2 = E[k_i^2 |c_i|^2 |g_i|^2], E(A + sum_i B_i)^2 = E A^2 + sum_i "
+               "E B_i^2 and E|A + sum_i B_i| >= E|A| (the sum as executed: `Ops.biasAdd`, `Ops.sumFin`). Proof: "
+               "negating W_i alone preserves the law, fixes A and every B_j (j != i) and negates B_i; induction "
+               "over the parts with `centred_sum_noncancel` at each step. `fresh_weight_conditioning_sum_witness`: "
+               "K = 2, nonconstant A, E(A + B_1 + B_2)^2 = 3."),
+    terms=(),
+    lean_identity="""∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+  (K : ℕ) (m n : Fin K → ℕ) (A : Ω → ℝ) (k : Fin K → Ω → ℝ) (c : (i : Fin K) → Ω → Fin (n i) → ℝ)
+  (g : (i : Fin K) → Ω → Fin (m i) → ℝ),
+  MemLp A 2 μ →
+  (∀ i a b, MemLp (fun ω => k i ω * c i ω b * g i ω a) 2 μ) →
+  let P := μ.prod (Measure.pi fun i => Limits.weightLaw (m i) (n i))
+  let B := fun (i : Fin K) (z : Ω × ((j : Fin K) → Fin (m j) → Fin (n j) → ℝ)) =>
+    Ops.dot (n i) (c i z.1) (Ops.linearT (k i z.1) (z.2 i) (g i z.1))
+  (∀ i, (∫ z, (B i z) ^ 2 ∂P) = ∫ ω, k i ω ^ 2 * (∑ b, c i ω b ^ 2) * ∑ a, g i ω a ^ 2 ∂μ) ∧
+  (∫ z, (Ops.biasAdd (A z.1) (Ops.sumFin K fun i => B i z)) ^ 2 ∂P) = (∫ ω, (A ω) ^ 2 ∂μ) + ∑ i, ∫ z, (B i z) ^ 2 ∂P ∧
+  (∫ ω, |A ω| ∂μ) ≤ ∫ z, |Ops.biasAdd (A z.1) (Ops.sumFin K fun i => B i z)| ∂P
 """,
 )
 
@@ -550,7 +575,8 @@ STRUCTURAL = {
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY}
 
 CLAIMS: tuple[Claim, ...] = (
-    NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, FRESH_WEIGHT_CONDITIONING, NONCANCEL_STRICT_DOMINANCE,
+    NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, FRESH_WEIGHT_CONDITIONING, FRESH_WEIGHT_CONDITIONING_SUM,
+    NONCANCEL_STRICT_DOMINANCE,
     RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, L2_NORM_BACKWARD_LOWER_INIT,
     SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
     LERP_LOWER, OFFSET_LOWER, MUL_LOWER_GLU,
@@ -561,6 +587,7 @@ CLAIMS: tuple[Claim, ...] = (
 # further Lean theorems whose axioms the tests check: non-vacuity corollaries (independent, mean-zero entries, e.g.
 # Gaussian init, satisfy the uncorrelatedness hypotheses)
 EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_weight_conditioning_witness",
+                                  "fresh_weight_conditioning_sum_witness",
                                   "rms_norm_backward_lower_init_independent", "l2_norm_backward_lower_init_independent",
                                    "softmax_backward_lower_init_independent", "attend_noise_lower_independent",
                                    "mul_lower_glu_gaussian",

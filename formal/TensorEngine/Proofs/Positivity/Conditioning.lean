@@ -1,9 +1,11 @@
-/- Product-space conditioning for fresh-weight backward sums (`fresh_weight_conditioning` in `Proofs/Positivity.lean`):
-   a contribution odd in a weight drawn independently from a negation-invariant law (the standard Gaussian init law)
-   is conditionally centred against everything else, which gives the two hypotheses of `centred_sum_noncancel`. -/
+/- Product-space conditioning for fresh-weight backward sums (`fresh_weight_conditioning` and
+   `fresh_weight_conditioning_sum` in `Proofs/Positivity.lean`): a contribution odd in a weight drawn independently from
+   a negation-invariant law (the standard Gaussian init law) is conditionally centred against everything else, which
+   gives the two hypotheses of `centred_sum_noncancel`; several such contributions, one weight each, by induction. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.Positivity.NonCancel
 
 open MeasureTheory ProbabilityTheory
 
@@ -148,5 +150,140 @@ lemma fresh_centred {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProba
   refine odd_involution T hT (fun z => A z.1) B (fun _ => rfl) fun z => ?_
   have hz : T z = (z.1, -z.2) := rfl
   simp only [B, hz, fresh_expand, Pi.neg_apply, mul_neg, Finset.sum_neg_distrib]
+
+/-- E[AB] = 0 and E|A + B| = E|A - B| give E(A + B)² = EA² + EB² and E|A| ≤ E|A + B|. -/
+lemma centred_sum {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (A B : Ω → ℝ)
+    (hA : MemLp A 2) (hB : MemLp B 2) (hcross : ∫ ω, A ω * B ω = 0)
+    (hsymm : ∫ ω, |A ω + B ω| = ∫ ω, |A ω - B ω|) :
+    ∫ ω, (A ω + B ω) ^ 2 = (∫ ω, (A ω) ^ 2) + ∫ ω, (B ω) ^ 2 ∧ ∫ ω, |A ω| ≤ ∫ ω, |A ω + B ω| := by
+  constructor
+  · rw [integral_add_sq A B hA hB, hcross]
+    ring
+  · have hab : Integrable (fun ω => |A ω + B ω|) := (hA.add hB).integrable (by norm_num) |>.norm
+    have hdiff : Integrable (fun ω => |A ω - B ω|) := (hA.sub hB).integrable (by norm_num) |>.norm
+    have hpoint : ∀ ω, 2 * |A ω| ≤ |A ω + B ω| + |A ω - B ω| := by
+      intro ω
+      calc
+        2 * |A ω| = |(A ω + B ω) + (A ω - B ω)| := by
+          rw [show (A ω + B ω) + (A ω - B ω) = 2 * A ω by ring, abs_mul]
+          norm_num
+        _ ≤ _ := abs_add_le _ _
+    have hint := integral_mono ((hA.integrable (by norm_num)).norm.const_mul 2) (hab.add hdiff) hpoint
+    rw [integral_const_mul] at hint
+    change 2 * ∫ ω, |A ω| ≤ ∫ ω, |A ω + B ω| + |A ω - B ω| at hint
+    rw [integral_add hab hdiff, hsymm] at hint
+    linarith
+
+/-- Parts B_i, each odd under its own measure-preserving T_i and invariant under the others' T_j, around an A invariant
+under every T_i: E(A + Σ_S B_i)² = EA² + Σ_S EB_i² and E|A| ≤ E|A + Σ_S B_i| (`centred_sum` once per part). -/
+lemma odd_sum {Z ι : Type*} [MeasureSpace Z] [IsProbabilityMeasure (volume : Measure Z)] [DecidableEq ι]
+    (T : ι → Z ≃ᵐ Z) (hT : ∀ i, MeasurePreserving (T i) volume volume) (A : Z → ℝ) (B : ι → Z → ℝ)
+    (hA : MemLp A 2) (hB : ∀ i, MemLp (B i) 2) (hAT : ∀ i z, A (T i z) = A z)
+    (hBT : ∀ i j z, B j (T i z) = if j = i then -B j z else B j z) (S : Finset ι) :
+    ∫ z, (A z + ∑ i ∈ S, B i z) ^ 2 = (∫ z, (A z) ^ 2) + ∑ i ∈ S, ∫ z, (B i z) ^ 2 ∧
+      ∫ z, |A z| ≤ ∫ z, |A z + ∑ i ∈ S, B i z| := by
+  induction S using Finset.induction_on with
+  | empty => simp
+  | insert j S hj ih =>
+    have hA' : MemLp (fun z => A z + ∑ i ∈ S, B i z) 2 := hA.add (memLp_finsetSum _ fun i _ => hB i)
+    have hinv : ∀ z, A (T j z) + ∑ i ∈ S, B i (T j z) = A z + ∑ i ∈ S, B i z := by
+      intro z
+      rw [hAT]
+      congr 1
+      refine Finset.sum_congr rfl fun i hi => ?_
+      simp [hBT, show i ≠ j from fun h => hj (h ▸ hi)]
+    have hodd : ∀ z, B j (T j z) = -B j z := fun z => by simp [hBT]
+    obtain ⟨hc, hs⟩ := odd_involution (T j) (hT j) (fun z => A z + ∑ i ∈ S, B i z) (B j) hinv hodd
+    obtain ⟨hsq, habs⟩ := centred_sum _ (B j) hA' (hB j) hc hs
+    have hsplit : ∀ z, A z + ∑ i ∈ insert j S, B i z = (A z + ∑ i ∈ S, B i z) + B j z := fun z => by
+      rw [Finset.sum_insert hj]
+      ring
+    simp_rw [hsplit, Finset.sum_insert hj]
+    refine ⟨?_, ih.2.trans habs⟩
+    rw [hsq, ih.1]
+    ring
+
+/-- Negating the i-th weight of a family preserves the product of the Gaussian weight laws. -/
+lemma weightLaws_flip {K : ℕ} (m n : Fin K → ℕ) (i : Fin K) :
+    MeasurePreserving (fun (W : (j : Fin K) → Fin (m j) → Fin (n j) → ℝ) j => if j = i then -W j else W j)
+      (Measure.pi fun j => Limits.weightLaw (m j) (n j)) (Measure.pi fun j => Limits.weightLaw (m j) (n j)) := by
+  have hx : ∀ (a b : ℕ) (p : Prop) [Decidable p],
+      MeasurePreserving (fun w : Fin a → Fin b → ℝ => if p then -w else w) (Limits.weightLaw a b)
+        (Limits.weightLaw a b) := by
+    intro a b p _
+    by_cases hp : p
+    · simp only [hp, ite_true]
+      exact weightLaw_neg a b
+    · simp only [hp, ite_false]
+      exact MeasurePreserving.id _
+  exact measurePreserving_pi _ _ fun j => hx (m j) (n j) (j = i)
+
+/-- `weightLaws_flip` as a measurable involution. -/
+def weightsFlip {K : ℕ} (m n : Fin K → ℕ) (i : Fin K) :
+    ((j : Fin K) → Fin (m j) → Fin (n j) → ℝ) ≃ᵐ ((j : Fin K) → Fin (m j) → Fin (n j) → ℝ) where
+  toFun W j := if j = i then -W j else W j
+  invFun W j := if j = i then -W j else W j
+  left_inv W := funext fun j => by by_cases h : j = i <;> simp [h]
+  right_inv W := funext fun j => by by_cases h : j = i <;> simp [h]
+  measurable_toFun := (weightLaws_flip m n i).measurable
+  measurable_invFun := (weightLaws_flip m n i).measurable
+
+lemma dot_linearT_neg {m n : ℕ} (k : ℝ) (W : Fin m → Fin n → ℝ) (c : Fin n → ℝ) (g : Fin m → ℝ) :
+    Ops.dot n c (Ops.linearT k (-W) g) = -Ops.dot n c (Ops.linearT k W g) := by
+  simp only [Ops.dot_eq, Ops.linearT_apply, Pi.neg_apply, mul_neg, neg_mul, Finset.sum_neg_distrib]
+
+/-- K fresh parts B_i = c_i · linearT k_i W_i g_i, one independent Gaussian weight each (the product of the K weight
+laws), (k_i, c_i, g_i) and A functions of ω only: E B_i² = E[k_i² |c_i|² |g_i|²], E(A + Σ B_i)² = EA² + Σ EB_i² and
+E|A + Σ B_i| ≥ E|A|. -/
+lemma fresh_sum {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] {K : ℕ}
+    (m n : Fin K → ℕ) (A : Ω → ℝ) (k : Fin K → Ω → ℝ) (c : (i : Fin K) → Ω → Fin (n i) → ℝ)
+    (g : (i : Fin K) → Ω → Fin (m i) → ℝ) (hA : MemLp A 2 μ)
+    (hF : ∀ i a b, MemLp (fun ω => k i ω * c i ω b * g i ω a) 2 μ) :
+    let P := μ.prod (Measure.pi fun i => Limits.weightLaw (m i) (n i))
+    let B := fun (i : Fin K) (z : Ω × ((j : Fin K) → Fin (m j) → Fin (n j) → ℝ)) =>
+      Ops.dot (n i) (c i z.1) (Ops.linearT (k i z.1) (z.2 i) (g i z.1))
+    (∀ i, ∫ z, (B i z) ^ 2 ∂P = ∫ ω, k i ω ^ 2 * (∑ b, c i ω b ^ 2) * ∑ a, g i ω a ^ 2 ∂μ) ∧
+    ∫ z, (A z.1 + ∑ i, B i z) ^ 2 ∂P = (∫ ω, (A ω) ^ 2 ∂μ) + ∑ i, ∫ z, (B i z) ^ 2 ∂P ∧
+    ∫ ω, |A ω| ∂μ ≤ ∫ z, |A z.1 + ∑ i, B i z| ∂P := by
+  intro P B
+  have hproj : ∀ i, MeasurePreserving (Prod.map id (fun W : (j : Fin K) → Fin (m j) → Fin (n j) → ℝ => W i)) P
+      (μ.prod (Limits.weightLaw (m i) (n i))) := fun i =>
+    (MeasurePreserving.id μ).prod (measurePreserving_eval (fun j => Limits.weightLaw (m j) (n j)) i)
+  have hB : ∀ i, MemLp (B i) 2 P := fun i =>
+    (fresh_memLp μ (k i) (c i) (g i) (hF i)).comp_measurePreserving (hproj i)
+  have hsq : ∀ i, ∫ z, (B i z) ^ 2 ∂P = ∫ ω, k i ω ^ 2 * (∑ b, c i ω b ^ 2) * ∑ a, g i ω a ^ 2 ∂μ := by
+    intro i
+    have hmeas : AEStronglyMeasurable
+        (fun z : Ω × (Fin (m i) → Fin (n i) → ℝ) => (Ops.dot (n i) (c i z.1) (Ops.linearT (k i z.1) z.2 (g i z.1))) ^ 2)
+        (Measure.map (Prod.map id fun W : (j : Fin K) → Fin (m j) → Fin (n j) → ℝ => W i) P) := by
+      rw [(hproj i).map_eq]
+      exact (fresh_memLp μ (k i) (c i) (g i) (hF i)).aestronglyMeasurable.pow 2
+    have h := integral_map (hproj i).measurable.aemeasurable hmeas
+    rw [(hproj i).map_eq] at h
+    rw [← fresh_sq μ (k i) (c i) (g i) (hF i)]
+    exact h.symm
+  let T : Fin K → (Ω × ((j : Fin K) → Fin (m j) → Fin (n j) → ℝ)) ≃ᵐ
+      (Ω × ((j : Fin K) → Fin (m j) → Fin (n j) → ℝ)) := fun i =>
+    MeasurableEquiv.prodCongr (MeasurableEquiv.refl Ω) (weightsFlip m n i)
+  have hT : ∀ i, MeasurePreserving (T i) P P := fun i => (MeasurePreserving.id μ).prod (weightLaws_flip m n i)
+  have hBT : ∀ i j z, B j (T i z) = if j = i then -B j z else B j z := by
+    intro i j z
+    have hz : T i z = (z.1, fun l => if l = i then -z.2 l else z.2 l) := rfl
+    by_cases h : j = i
+    · subst h
+      simp only [hz, B, ite_true, dot_linearT_neg]
+    · simp only [hz, B, h, ite_false]
+  -- `odd_sum` is stated on `volume`: make P the volume of the product space
+  let _ : MeasureSpace (Ω × ((j : Fin K) → Fin (m j) → Fin (n j) → ℝ)) := ⟨P⟩
+  have : IsProbabilityMeasure (volume : Measure (Ω × ((j : Fin K) → Fin (m j) → Fin (n j) → ℝ))) :=
+    inferInstanceAs (IsProbabilityMeasure P)
+  obtain ⟨hsum, habs⟩ := odd_sum T hT (fun z => A z.1) B (hA.comp_fst _) hB (fun _ _ => rfl) hBT Finset.univ
+  have hfst : ∀ f : Ω → ℝ, ∫ z, f z.1 ∂P = ∫ ω, f ω ∂μ := fun f => by
+    simp [P, integral_fun_fst]
+  refine ⟨hsq, ?_, ?_⟩
+  · rw [← hfst fun ω => (A ω) ^ 2]
+    exact hsum
+  · rw [← hfst fun ω => |A ω|]
+    exact habs
 
 end TensorEngine.Positivity

@@ -42,8 +42,9 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   `gradient_independence`), and records the fresh weight which conditionally centres it. This provenance is preserved
   by backward maps linear in the gradient (activation/norm/reshape/residual); a sum is conditionally centred relative
   to the other parts only when every non-anchor part has a recorded fresh weight absent from every other part, and then
-  mean squares add and E|.| keeps the anchor's (`fresh_weight_conditioning`, `centred_sum_noncancel`; the weight's
-  independence from the rest is `gradient_independence`);
+  mean squares add and E|.| keeps the anchor's (`fresh_weight_conditioning`, several parts
+  `fresh_weight_conditioning_sum`, `centred_sum_noncancel`; the weight's independence from the rest is
+  `gradient_independence`);
   relu backward: mask of a symmetric pre-activation, ms / 2, E|.| = sqrt(ms / pi);
   RMS norm backward over a growing dim: the Gaussian u / r, ms = ms(u) / (ms(x) + eps) between the input's bounds
   (`_norm_backward`: `rms_norm_backward`, the radial term is O(n^-1/2)); residual backward: the stream gets g, the branch
@@ -68,7 +69,8 @@ output over the visible keys, so that output reaches Theta(1) at some visible ke
 (else G has rank up to the heads):
 
 * SGD (`sgd_pairing`, `first_step_descent`): the change k dW x = -eta k^2 delta |x|^2, so C = eta^2 k^4 ms(delta)
-  (fan_in ms(x))^2 (exact). Bias: eta^2 k^4 ms(delta).
+  (fan_in ms(x))^2 (exact). Bias: eta^2 k^4 ms(delta). Norm gain: the change -eta k^2 delta_i x_hat_i^2, so
+  C >= eta^2 k^4 ms(delta) ms(x_hat)^2 (`gain_sgd_step`: Jensen on x_hat^2, under `norm_gain_independence`).
 * Adam step 1 (`adam_first_step_pairing`, `first_step_descent` with Cauchy-Schwarz: |change| >= eta <G, U> / |delta|):
   C >= eta^2 fan_in^2 (s^2 / (s + nz eps))^2 / B_delta (`_pairing`), s = k A_delta A_x, A = mean |.|, B = mean square,
   nz >= the fraction of nonzero gradient entries (1/2 behind a relu, 1/d for a one-hot input, else 1); a lower bound,
@@ -1259,8 +1261,8 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
     between terms there is one case: a term whose mean square is of a strictly larger exponent than every other's UPPER
     bound dominates in the limit (ms(a + b) is within (sqrt ms(a) +- sqrt ms(b))^2 and E|a + b| >= E|a| - sqrt ms(b), so
     depth-only dominated terms are retained at their supremum from an explicit L0, while width-only dominated terms vanish.
-    Else no reading. Fresh parts first: mean squares add (`fresh_weight_conditioning`); several fresh parts by iterating
-    it with A' = A + B_1 (Omega enlarged by W_1), which the sole-occurrence check licenses."""
+    Else no reading. Fresh parts first: mean squares add (`fresh_weight_conditioning`; several at once
+    `fresh_weight_conditioning_sum`, each part's weight read once: the sole-occurrence check)."""
     n = len(parts)
     if n == 1:
         return parts[0]
@@ -1286,10 +1288,10 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
         cites, assumptions = _merge(*parts)
         exact = all(o.exact for o in parts) and ms == ms_hi
         # each fresh part is odd in its weight, independent of the rest under `gradient_independence` (carried from
-        # `linear_backward_random`): `fresh_weight_conditioning`
+        # `linear_backward_random`)
+        conditioning = "fresh_weight_conditioning" if len(others) == 1 else "fresh_weight_conditioning_sum"
         result = Reading(ms, ms if exact else ms_hi, anchor.abs, anchor.law,
-                         cites + ("fresh_weight_conditioning", "centred_sum_noncancel"),
-                         assumptions, anchor.nz, anchor.abs_cites)
+                         cites + (conditioning, "centred_sum_noncancel"), assumptions, anchor.nz, anchor.abs_cites)
         _gradient_provenance(result, *parts)
         result.centred_in = frozenset()
         return result
@@ -1456,9 +1458,10 @@ def _attended_input(x: Reading, attend: Op) -> Reading:
     return reading
 
 
-def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_delta: Q) -> Q | None:
+def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_delta: Q) -> Q | Unavailable:
     """The Adam step-1 bound P (s / (s + nz eps))^2, P = eta^2 fan^2 s^2 / B_d (module docstring); increasing in s,
-    decreasing in nz. None where eps dominates s (the step is not at s's scale)."""
+    decreasing in nz. Unavailable where nz eps dominates s (the step is not at s's scale) or the exponents are
+    incomparable."""
     s = k * a_delta * a_x
     damp = None if eps is None else nz * eps
     p = eta.sq() * fan.sq() * s.sq() * b_delta.inv()
@@ -1470,7 +1473,10 @@ def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_d
         return Q(inv(add(add(q.e, mul(lit(2), r.e, q.e)), mul(r.e, r.e, q.e))), p.x)
     if damp is None or _dominated(damp.x, s.x):
         return p
-    return None
+    if _dominated(s.x, damp.x):
+        return Unavailable(f"Adam's eps ({damp.x}) dominates the gradient entries ({s.x}): the step is not sign-like")
+    return Unavailable(f"Adam's eps ({damp.x}) and the gradient entries ({s.x}) have incomparable exponents: neither "
+                       "dominates over the whole limit")
 
 
 def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> None:
@@ -1517,6 +1523,11 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
             coef = coef * (fan_in * x.ms).sq()
         exact = all(r.exact for r in readings)
         cites += ("first_step_descent", "sgd_pairing")
+    elif kind == "sgd" and op.kind == "norm":
+        coef = eta.sq() * k.sq().sq() * delta.ms * x.ms.sq()
+        exact = False
+        cites += ("sgd_pairing", "gain_sgd_step")
+        assumptions += ("norm_gain_independence",)
     elif kind == "adam":
         a_x = C(1) if x is None else x.abs
         if delta.abs is None or delta.ms_hi is None or a_x is None:
@@ -1524,8 +1535,8 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
             return
         nz = delta.nonzero * (C(1) if x is None else x.nonzero)
         coef = _pairing(eta, fan_in, k, delta.abs, a_x, nz, eps, delta.ms_hi)
-        if coef is None:
-            t.reason = f"{p}: Adam's eps ({eps.x}) dominates the gradient entries: the step is not sign-like"
+        if isinstance(coef, Unavailable):
+            t.reason = f"{p}: {coef.reason}"
             return
         exact = False
         cites += delta.abs_cites + (() if x is None else x.abs_cites) + ("first_step_descent", "adam_first_step_pairing")
@@ -1644,6 +1655,10 @@ ASSUMPTION_TEXT = {
                              "`fresh_weight_conditioning` (W independent of the other contributions, the multiplier "
                              "and the downstream map). The backward W is the forward W, so in a real network this is "
                              "the Tensor Programs gradient-independence assumption, not exact",
+    "norm_gain_independence": "the gradient at a norm's output is independent of that norm's normalised input, "
+                              "coordinate by coordinate (a width-limit reading: at finite width it depends on x_hat "
+                              "through the later layers), and ms(delta), ms(x_hat) lower-bound every coordinate's "
+                              "second moment (exchangeable coordinates): the hypotheses of `gain_sgd_step`",
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
     "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
     "value_independence": "values at different attended keys are uncorrelated at init",
