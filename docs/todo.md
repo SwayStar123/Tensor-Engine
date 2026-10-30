@@ -722,7 +722,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
        ResNet, the diffusers UNet and Llama with head_dim ∝ width. Its rejections are the open items: top-k MoE
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
-       recognition; SD3's float timestep embedded sin-cos in forward (`emb_1`: a broadcast along the added axis); T5's
+       recognition; SD3's head split of tokens whose positions are a conv-patched grid (a feature reshape in a recorded
+       physical layout); T5's
        learned relative-position score bias; Whisper's Conv1d and train-mode LayerDrop; runtime padding masks
        (reject up front, naming the input: the attention moments and unit-scaling / first-step / limit constants
        need the per-sequence visible-key distribution, a data statistic, and a runtime mask mode). `gelu_tanh` has

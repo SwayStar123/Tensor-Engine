@@ -1,6 +1,6 @@
 """Frontend rules for the code paths current community models trace through (`test_community_model_corpus.py`):
 runtime-built masks, hand-written norms and activations, KV-cache and GQA shapes, token flattening, Dynamo-inlined
-modules and integer-input feature maps. Every trace runs the graph-equals-model check."""
+modules and input feature maps. Every trace runs the graph-equals-model check."""
 import math
 import operator
 from fractions import Fraction
@@ -247,13 +247,27 @@ class _Timestep(nn.Module):
         return self.out(self.proj(x) + self.embed(features)[:, None])
 
 
-def test_integer_input_feature_map_enters_through_a_linear_map():
-    """A diffusion timestep's sinusoidal embedding is a dense input of the time-embedding linear map."""
-    example = lambda m: (torch.randn(1, 4, 8), torch.tensor(7))  # noqa: E731
-    traced = trace(_Timestep, example, (8, 16), {"x": "BTF", "timestep": ""})
-    assert any(s.name == "integer-input feature map" for s in traced.graph.stated)
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("timestep, layout", [(torch.tensor(7), ""), (torch.tensor([0.3, 2.5]), "B")],
+                         ids=["integer", "per-sample float"])
+def test_input_feature_map_enters_through_a_linear_map(timestep, layout, use_export):
+    """A diffusion timestep's sinusoidal embedding (an integer, or SD3's float per sample) is a dense input of the
+    time-embedding linear map; any other use rejects."""
+    class PerSample(_Timestep):
+        def forward(self, x, timestep):
+            angles = timestep[:, None].float() * self.frequencies[None]
+            features = torch.cat([angles.sin(), angles.cos()], dim=-1)
+            if self.consume:
+                return self.out(self.proj(x) + features.sum())
+            return self.out(self.proj(x) + self.embed(features)[:, None])
+
+    module = _Timestep if layout == "" else PerSample
+    example = lambda m: (torch.randn(len(timestep.reshape(-1)), 4, 8), timestep)  # noqa: E731
+    traced = trace(module, example, (8, 16), {"x": "BTF", "timestep": layout}, use_export=use_export)
+    assert any(s.name == "input feature map" for s in traced.graph.stated)
     with pytest.raises(FrontendError, match="only through a linear map"):
-        trace(lambda width: _Timestep(width, consume=True), example, (8, 16), {"x": "BTF", "timestep": ""})
+        trace(lambda width: module(width, consume=True), example, (8, 16), {"x": "BTF", "timestep": layout},
+              use_export=use_export)
 
 
 def test_identity_dropout_reads_any_layout():

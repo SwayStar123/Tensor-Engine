@@ -285,7 +285,8 @@ CASES = (
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("diffusers_sd3_mmdit", "diffusers", _sd3_mmdit, MMDIT_INPUT,
                {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"},
-               "emb_1: broadcast expansion along pos axis 1 is not modelled"),
+               "view: reshape changes the features of a tensor in a recorded physical layout ['batch', 'pos', "
+               "'feat'] (e.g. a conv-patched position grid); only a canonical one splits features"),
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"}, None),
     CorpusCase("diffusers_unet", "diffusers", _diffusers_unet, DIFFUSION_INPUT, {"sample": "BCHW", "timestep": ""},

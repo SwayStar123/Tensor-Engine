@@ -257,8 +257,8 @@ SELECTOR_CLASS = ("an integer expression of runtime position extents (+, -, nega
 POSITION_VIEWS = {"add", "iadd", "sub", "getitem", "unsqueeze", "expand", "view", "reshape", *IDENTITY_METHODS}
 RANDOM_OPS = {torch.rand, torch.rand_like, torch.bernoulli, torch.randn, torch.randn_like, "bernoulli_", "bernoulli",
               "new_empty", "uniform_"}
-FEATURE_MAP_USE = ("a feature map of integer inputs (e.g. a sinusoidal timestep embedding) enters the network only "
-                   "through a linear map")
+FEATURE_MAP_USE = ("a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters "
+                   "the network only through a linear map")
 EMBEDDED_FEATURE_MAP = ("a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout "
                         "an embedding reads")
 FIXED_INDEX_EMBEDDING = ("an embedding read at a fixed index table (e.g. relative-position buckets) is a learned "
@@ -1234,9 +1234,13 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
         if isinstance(value, torch.Tensor) and value.is_complex():
             raise FrontendError(f"graph check cannot convert input {index} with dtype {value.dtype} to float64")
     check_model.to(dtype=torch.float64)
-    check_inputs = tuple(value.detach().to(torch.float64).requires_grad_(True)
+    # an input the graph reads only as a feature map (`_Builder.feature_input`) is data: the forward comparison checks
+    # the map, and no gradient flows to it in the graph
+    graph_inputs = {name for name, tensor in traced.graph.tensors.items() if tensor.producer is None}
+    placeholders = [node.name for node in gm.graph.nodes if node.op == "placeholder"]
+    check_inputs = tuple(value.detach().to(torch.float64).requires_grad_(name in graph_inputs)
                          if isinstance(value, torch.Tensor) and value.is_floating_point()
-                         else copy.deepcopy(value) for value in inputs)
+                         else copy.deepcopy(value) for name, value in zip(placeholders, inputs))
     check_recorded = {name: value.detach().to(torch.float64)
                       if isinstance(value, torch.Tensor) and value.is_floating_point() else value
                       for name, value in recorded.items()}
@@ -2978,13 +2982,15 @@ class _Builder:
         return self.call_function(n1)
 
     def feature_input(self, node) -> Value:
-        """A feature map computed from integer inputs and fixed tables only, as a dense graph input."""
+        """A feature map computed from integer or per-sample scalar inputs and fixed tables only, as a dense graph
+        input."""
         if any(len(shape) != 2 for shape in self.shapes(node)):
-            raise FrontendError(f"{node.name}: a feature map of integer inputs must be (batch, features)")
+            raise FrontendError(f"{node.name}: a feature map of integer or per-sample scalar inputs must be (batch, "
+                                "features)")
         assumption = Stated(
-            "integer-input feature map",
-            "a feature map computed only from integer inputs and fixed tables (e.g. a sinusoidal timestep "
-            "embedding) is a dense input of O(1) entries")
+            "input feature map",
+            "a feature map computed only from integer inputs, per-sample scalar inputs (no feature or position axis) "
+            "and fixed tables (e.g. a sinusoidal timestep embedding) is a dense input of O(1) entries")
         if assumption not in self.g.stated:
             self.g.stated.append(assumption)
         features = self.dim(*self.sizes(node, 1))
@@ -3119,8 +3125,10 @@ class _Builder:
                              source_extent=("input", n.name, k) if role != "feat" else None))
         if not self.records[0][n.name].is_floating_point():
             return Value(None, axes, "ids")
-        value = Value(self.g.input(n.name, self.feat_dims(axes), encoding="dense"), axes)
         roles = [axis.role for axis in axes]
+        if not {"feat", "pos"} & set(roles):
+            return Value(None, axes, "feature_map")    # a per-sample scalar (a diffusion timestep), read as features
+        value = Value(self.g.input(n.name, self.feat_dims(axes), encoding="dense"), axes)
         if not self.standard_layout(value) and roles != ["batch", "feat"]:
             value.physical_axes = [axis.role for axis in axes]
             value.tensor.layout = tuple("batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
@@ -4889,7 +4897,9 @@ class _Builder:
         if same_features:
             return replace(x, axes=axes)
         if x.physical_axes is not None:
-            raise FrontendError(f"{n.name}: reshape changes features in non-token physical layout")
+            raise FrontendError(f"{n.name}: reshape changes the features of a tensor in a recorded physical layout "
+                                f"{x.physical_axes} (e.g. a conv-patched position grid); only a canonical one splits "
+                                "features")
         if select is None and sum((d.size for d in new), ONE) == x.tensor.size:
             return Value(self.g.reshape(x.tensor, new, n.name), axes)
         return Value(self.g.slice(x.tensor, new, n.name, select), axes)   # e.g. positions folded into features
