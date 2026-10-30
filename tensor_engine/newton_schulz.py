@@ -28,6 +28,7 @@ from .claims.updates import NEWTON_SCHULZ_BAND
 
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
 NEWTON_SCHULZ_STEPS = 5
+NEWTON_SCHULZ_EPS = 1e-7
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,7 @@ ORTHOGONAL_HIGHER = (
 )
 
 
-def orthogonalise(g, steps: int = NEWTON_SCHULZ_STEPS, eps: float = 1e-7):
+def orthogonalise(g, steps: int = NEWTON_SCHULZ_STEPS, eps: float = NEWTON_SCHULZ_EPS):
     """Newton-Schulz iteration towards the nearest semi-orthogonal matrix (Muon's quintic) of a 2-d torch
     tensor. ``eps`` damps the normalisation by ||G||_F (the engine's `Orthogonal.eps` rule)."""
     a, b, c = NEWTON_SCHULZ

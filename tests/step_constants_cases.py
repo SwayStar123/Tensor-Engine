@@ -1376,6 +1376,28 @@ def test_muons_step_size_is_inside_the_proved_rank_cap_bracket(batch):
             assert lower * 0.999 <= m.step_fro[key] <= upper * 1.001, (key, lower, m.step_fro[key], upper)
 
 
+def test_the_rank_cap_range_counts_the_executed_normalisation_and_steps(monkeypatch):
+    """The lower bound counts d_j = (s_j / (||G||_F + eps))^2 >= delta^2 and needs steps >= 5: with delta between the top
+    normalised singular value for eps = 0 and for eps = ||G||_F (half of it) the executed eps counts none, and fewer
+    steps keep only the upper bound."""
+    from fractions import Fraction
+
+    from tensor_engine import step_constants as sc
+    from tensor_engine.claims import MUON_RANK_CAP
+    from tests.patching import patch_claim, with_constants
+    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    law = next(p.law for p in predict(graph, MUON, base, {"width": 1.0}, 8, 1).params.values() if p.law.matrix)
+    s, frob = sc.gradient_spectrum(law)
+    rank = int(np.sum(s > 1e-12 * s.max()))
+    top = s.max() / frob
+    patch_claim(monkeypatch, sc, "MUON_RANK_CAP", with_constants(MUON_RANK_CAP, delta=Fraction(3 * top / 4)))
+    kept = int(np.sum(s / frob >= 3 * top / 4))
+    upper = 121 / 100 * math.sqrt(rank)
+    assert sc.muon_rank_cap_range(law, eps=0.0) == pytest.approx((17 / 25 * math.sqrt(kept), upper), rel=1e-12)
+    assert sc.muon_rank_cap_range(law, eps=float(frob)) == pytest.approx((0.0, upper), rel=1e-12)
+    assert sc.muon_rank_cap_range(law, steps=4, eps=0.0) == pytest.approx((0.0, upper), rel=1e-12)
+
+
 def test_the_rank_cap_range_reads_the_claims_constants(monkeypatch):
     """`muon_rank_cap_range` takes delta, lo and hi from claim `muon_rank_cap`: patched constants give the bracket's
     closed form with the patched values (a delta between two normalised singular values drops the smaller ones)."""
