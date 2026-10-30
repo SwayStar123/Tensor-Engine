@@ -362,6 +362,26 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     assert recorder.loss(roles_at).item() == pytest.approx(total.item() / 12, rel=1e-6)
 
 
+class FlatScores(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.q = nn.Linear(16, width, bias=False)
+        self.k = nn.Linear(16, width, bias=False)
+
+    def forward(self, x):
+        return (self.q(x) @ self.k(x).transpose(-1, -2)).flatten(1)
+
+
+def test_scores_with_keys_flattened_into_the_queries_have_no_loss_roles():
+    """The merged axis is (query, key) pairs: neither the queries a pairwise loss averages over nor plain positions."""
+    traced = trace(FlatScores, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    assert traced.loss_roles == {}
+    recorder = _ModuleRecorder(FlatScores(16), traced.stacks)
+    recorder.run(*SDPA_EXAMPLE(None))
+    with pytest.raises(ValueError, match="no traced axis roles"):
+        recorder.rows({})
+
+
 def _topk(selector):
     return keymask(torch.zeros(1, 3), "topk", count=1, selector=selector)
 

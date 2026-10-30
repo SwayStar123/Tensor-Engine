@@ -14,9 +14,8 @@ theory (an experiment), never an input to a derivation.
 Conventions matching the engine's: the step is the mean loss's (over the batch and the loss's positions,
 `torch_model.loss_fn`; on a user's module, `_ModuleRecorder.loss`), the mean over a parameter's uses the rules assume
 (`rules.param_activation`) wherever a parameter is used once per loss position; tensor gradients are reported on the
-summed loss (`Derivation.grad`, O(1) per output entry; `measure` holds the batch fixed and averages over it);
-base_eps is relative to the position-summed loss's gradient at the base seq (BASE_EPS's calibration), so the step
-runs base_eps / seq; block tensors are averaged over layers.
+loss summed over the batch and positions (`Derivation.grad`, O(1) per output entry); base_eps is relative to the
+mean loss's gradient (BASE_EPS's calibration); block tensors are averaged over layers.
 Finite sizes bias slopes towards zero; compare with a tolerance.
 """
 from __future__ import annotations
@@ -158,7 +157,7 @@ def _ratios(axis: str, ratio: float) -> dict:
     return _Ones({axis: float(ratio)})
 
 
-# The base eps relative to the position-summed loss's gradient at the base seq (module docstring), times each rule's
+# The base eps relative to the mean loss's gradient (calibrated at batch 1 x 1 position), times each rule's
 # eps exponent. Small enough to leave every rule's damped quantity alone, but well above float32's unit roundoff
 # (1.2e-7) relative to it: a damping below the arithmetic's noise is not resolved. SOAP at a rank-one gradient needs it
 # (findings 2026-10-02): the float32 gradient is rank one only to ~1e-7 relative and the rotation adds ~1e-7 ||G||_F
@@ -248,11 +247,11 @@ def _loss_positions(t, y, batch: int) -> int:
 def _mean_loss(graph, logits, targets, batch: int):
     """The mean loss: the sum of every loss input's `_objective` over the loss inputs' common position count T
     (`_loss_positions`), so the step averages each parameter's uses (`rules.param_activation`). Loss inputs of different
-    position counts raise: the T that rescales tensor gradients to the position-summed loss's would be ambiguous."""
+    position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
     counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
         raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
-                                  "the count rescaling tensor gradients to the position-summed loss is ambiguous")
+                                  "the count rescaling tensor gradients to the summed loss is ambiguous")
     return sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
 
 
@@ -289,7 +288,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-            opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer))
+            opt = EngineOptimizer(param_groups(model, base_lr, base_eps, optimizer=optimizer))
 
             def batch_and_targets():
                 inputs = _inputs(graph, shape, batch, T)
@@ -307,8 +306,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             opt.zero_grad()
             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
             _mean_loss(graph, logits, targets, batch).backward()
-            # the mean's T, rescaling tensor gradients to the position-summed loss
-            count = _loss_positions(graph.loss_inputs[0], logits[0], batch)
+            # the mean's batch x T, rescaling tensor gradients to the summed loss's
+            count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
             for name, xs in rec.items():
                 acc.setdefault(("forward", name), []).append(_rms(xs))
                 if all(x.grad is not None for x in xs):
@@ -438,12 +437,13 @@ class _ModuleRecorder(torch.fx.Interpreter):
             roles = roles_at.get(self.positions[name])
             x = self.values[name]
             if roles is None or len(roles) != x.dim():
-                raise ValueError(f"{name}: no traced axis roles for its {x.dim()} axes")
+                raise ValueError(f"{name}: no traced axis roles for its {x.dim()} axes (pairwise scores in a recorded "
+                                 "executor order or with flattened keys, or a tuple / duplicate return)")
             rows.add(tuple(math.prod(size for size, r in zip(x.shape, roles) if r == role)
                            for role in ("batch", "pos")))
         if len(rows) != 1:
             raise NotImplementedError(f"a mean loss over loss values of different (batch, positions) {sorted(rows)}: "
-                                      "the count rescaling tensor gradients to the position-summed loss is ambiguous")
+                                      "the count rescaling tensor gradients to the summed loss is ambiguous")
         return rows.pop()
 
     def loss(self, roles_at):
@@ -548,7 +548,6 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         if stream in traced.graph.tensors:
             positions[stream] = ("stream", prefix)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
-    eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out = {}
     previous_multipliers = dict(_MULTIPLIERS)
     try:
@@ -573,7 +572,6 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     recorder.run(*inputs)
                     recorder.loss(roles_at).backward()
                     batch, T = recorder.rows(roles_at)
-                    eps = base_eps / T if eps is None else eps
                     recorded = {}
                     for name, position in positions.items():
                         xs = _recorded_values(recorder, name, position)
@@ -583,7 +581,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
                             acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
-                    groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer)
+                    groups = traced.param_groups(model, rules, scale, base_lr, base_eps, optimizer=optimizer)
                     opt = EngineOptimizer(groups)
                     for step in range(steps):
                         opt.zero_grad()

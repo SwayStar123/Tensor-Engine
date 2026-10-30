@@ -143,7 +143,8 @@ class Axis:
     # Execution lineage is not part of structural axis equality (e.g. token and position embeddings align).
     runtime_position: tuple | None = field(default=None, compare=False)
     source_extent: tuple | None = field(default=None, compare=False)
-    keys: bool = field(default=False, compare=False)   # the key positions of pairwise (query, key) scores
+    # the key positions of pairwise (query, key) scores; None: keys flattened with other positions (no loss role)
+    keys: bool | None = field(default=False, compare=False)
 
 
 def position_axis(n, value: "Value") -> Axis:
@@ -215,7 +216,10 @@ class Value:
 
     def loss_roles(self) -> tuple[str, ...] | None:
         """The roles of the torch axes as a loss reads them: pairwise scores' key axis is "key" (its loss positions
-        are the queries); None for pairwise scores in a recorded executor order (the key axis is not located there)."""
+        are the queries); None for pairwise scores in a recorded executor order (the key axis is not located there) or
+        with the keys flattened into other positions."""
+        if any(axis.keys is None for axis in self.axes):
+            return None
         if self.physical_axes is None:
             return tuple("key" if axis.keys else axis.role for axis in self.axes)
         return None if any(axis.keys for axis in self.axes) else tuple(self.physical_axes)
@@ -2007,6 +2011,7 @@ class _Builder:
                 raise FrontendError("module outputs must be tensors")
             for k, ((item, _), value) in enumerate(zip(returned, values)):
                 read = value.loss_roles()
+                # a node returned more than once or a tuple value gets no roles, so module conformance raises
                 single = isinstance(item, torch.fx.Node) and sum(other is item for other, _ in returned) == 1
                 if single and read is not None:
                     self.traced.loss_roles[item.name] = read
@@ -3900,8 +3905,11 @@ class _Builder:
             sources = [a.runtime_position if a.runtime_position is not None else self.sizes(n.args[0], start + k)[0]
                        for k, a in enumerate(group)]
             runtime_position = ("mul", *sources) if any(a.runtime_position is not None for a in group) else None
+            # the keys alone stay keys; merged with other positions the axis is (query, key) pairs: no loss role
+            spread = [k for k, a in enumerate(group) if any(size != 1 for size in self.sizes(n.args[0], start + k))]
+            keys = (all(group[k].keys for k in spread) or None) if any(a.keys for a in group) else False
             return self.regroup(n, x, x.axes[:start]
-                                + [Axis("pos", runtime_position=runtime_position)]
+                                + [Axis("pos", runtime_position=runtime_position, keys=keys)]
                                 + after)
         sizes_in = self.shapes(n.args[0])[0]
         if any(a.role != "feat" and sizes_in[start + k] != 1 for k, a in enumerate(group)):

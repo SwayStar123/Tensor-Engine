@@ -990,7 +990,7 @@ def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4
     shape = _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, optimizer), shape)
-    opt = EngineOptimizer(param_groups(model, 1e-3, validate.BASE_EPS / positions, optimizer=optimizer))
+    opt = EngineOptimizer(param_groups(model, 1e-3, validate.BASE_EPS, optimizer=optimizer))
 
     def gradient(record: bool):
         inputs = validate._inputs(graph, shape, batch, positions)
