@@ -251,13 +251,14 @@ _EPS0_NET = """Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤ |
 
 ADAM_EPS0_SIGN_STEP = Claim(
     name="adam_eps0_sign_step",
-    used_by=("μP Adam's width-scaled ε is load-bearing (`adam_eps0_degenerate_no_limit`): the exact one-step update "
-             "at ε = 0 is the sign update, which follows the sign of the output at init"),
+    used_by=("`adam_eps0_degenerate_no_limit`: the exact one-step update at ε = 0 is the sign update, which follows the "
+             "sign of the output at init; ε > 0 is needed for the limit, and what is verified is the engine's "
+             "requirement of a positive ε in Adam's rules"),
     statement=(_EPS0_SETTING + " Exact, every width n and weights θ = (U, W, v): after one Adam step from zero "
                "moments the readout weight is v_i − η g_i/(|g_i| + ε/n), g_i = ℓ'(f_0) act(h2_0,i)/n = `netGradV` "
                "(bias correction cancels the moments' scale: `Training.adamUpd` of ((1−β₁) g, (1−β₂) g²) at t = 1); at "
-               "ε = 0 this is v_i − η sign(f_0 tanh(h2_0,i)). Lean reads 0/0 as 0 where g_i = 0 (torch gives NaN); "
-               "that event is null for f_0 (`netLawD_out0_null`), so the formula is the executed update almost surely."),
+               "ε = 0 this is v_i − η sign(f_0 tanh(h2_0,i)). Lean reads 0/0 as 0 where g_i = 0, i.e. where "
+               "f_0 tanh(h2_0,i) = 0 (torch gives NaN there); the part f_0 = 0 is null (`netLawD_out0_null`)."),
     terms=(),
     lean_identity="""
 ∀ (η β₁ β₂ ε : ℝ), β₁ ≠ 1 → β₂ ≠ 1 →
@@ -274,22 +275,21 @@ ADAM_EPS0_SIGN_STEP = Claim(
 
 ADAM_EPS0_DEGENERATE_NO_LIMIT = Claim(
     name="adam_eps0_degenerate_no_limit",
-    used_by=("μP Adam's width-scaled ε is load-bearing: at ε = 0 the limit of `adam_mlp_t_steps_limit` does not "
-             "exist at a degenerate limit gradient (ℓ'(f*_0) = 0), so its hypothesis ε > 0 cannot be dropped"),
+    used_by=("the hypothesis ε > 0 of `adam_mlp_t_steps_limit` cannot be removed: at ε = 0 the limit does not exist at a "
+             "degenerate limit gradient (ℓ'(f*_0) = 0); what is verified is the engine's requirement of a positive ε "
+             "in Adam's rules"),
     statement=(_EPS0_SETTING + " Test: f(u) = (u_0 − u_1) tanh(u_2) (pseudo-Lipschitz of degree 1) on the selection "
                "sel = (v_0, v_1, h2_0), i.e. the average of (v_0 − v_1) tanh(h2_0) over the neurons, T = 1: exactly "
                "conclusion (2) of `adam_mlp_t_steps_limit` (the `netQ` average under `matsLaw`). (1) At ε = 0 and "
-               "η ≠ 0 it has NO limit in probability, for any L: by `adam_eps0_sign_step` it equals "
-               "η sign(f_0) ⟨|tanh h2_0|⟩_n, where f_0 ≠ 0 almost surely (`netLawD_out0_null`), f_0 is odd under "
-               "v ↦ −v, an invariance of the iid network law, so any limit is 0 (`CvP.eq_zero_of_odd`), while "
-               "⟨|tanh h2_0|⟩_n → L0 > 0 (the first forward pivot is nonzero, `pivot_fI_zero`, so h2*_0 is a "
-               "nondegenerate Gaussian) keeps |test| ≥ |η| L0/2 with probability → 1. (2) For every ε > 0 and "
+               "η ≠ 0 it has NO limit in probability, for any L: it is η sign(f_0) ⟨|tanh h2_0|⟩_n "
+               "(`adam_eps0_sign_step`) with ⟨|tanh h2_0|⟩_n → L0 > 0 and f_0 odd under v ↦ −v (`CvP.eq_zero_of_odd`). "
+               "(2) For every ε > 0 and "
                "0 < β₂ < 1 the limit exists (`adam_net_avg_limit`) and is 0, by the same oddness. (3) At every "
                "width n and every network the test average at ε tends to its value at ε = 0 as ε → 0⁺ (Adam's first "
                "update g/(|g| + ε/n) → sign g, also where g = 0). So for every ε > 0 the test tends to 0 in "
                "probability, the ε → 0⁺ limit exists at each width, and the width limit at ε = 0 does not exist; the "
                "limit in probability at ε = 0 is not the limit of the ε > 0 ones. At a nondegenerate limit gradient "
-               "(ℓ'(f*_0) ≠ 0) the ε = 0 statement is open (see todo)."),
+               "(ℓ'(f*_0) ≠ 0) the ε = 0 statement is open."),
     terms=(),
     lean_identity="""
 ∀ (η β₁ β₂ : ℝ),
@@ -315,7 +315,7 @@ ADAM_EPS0_NETWORK_LAW = Claim(
                "`netLawD 2` (`stateQ` of the run from `networkState θ`): no limit in probability at ε = 0 (η ≠ 0), "
                "limit 0 for every ε > 0 (0 < β₂ < 1), and at ε = 0 the test average is η sign(f_0) L0 up to a term "
                "tending to 0 in probability, L0 > 0: its sign is the sign of the output at init, a CLT-scale quantity "
-               "of order n^(-1/2) that no limit program carries."),
+               "of order n^(-1/2)."),
     terms=(),
     lean_identity="""
 ∀ (η β₁ β₂ : ℝ),

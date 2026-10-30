@@ -34,10 +34,6 @@ lemma adamUpd_neg (β₁ β₂ ε : ℝ) (t : ℕ) (m w : ℝ) :
 
 variable {c : Cfg} (hdl : ∀ x, c.dl (-x) = -c.dl x) {n : ℕ}
 
-lemma netOut_neg_v (act : ℝ → ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 2 → ℝ) (v : Fin n → ℝ) :
-    netOut act W U (-v) x0 = -netOut act W U v x0 := by
-  simp [netOut, Ops.linear_apply, Finset.sum_neg_distrib]
-
 include hdl
 
 lemma netDelta2_neg_v (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 2 → ℝ) (v : Fin n → ℝ) :
@@ -105,21 +101,6 @@ lemma pl_eps0Test : ∃ L, PseudoLipschitz eps0Test L 1 := by
   exact ⟨_, PseudoLipschitz.mul' hs ht⟩
 
 /-! ### No limit at ε = 0 -/
-
-/-- If X_n → 0 in probability then |X_n| ≥ δ cannot hold with probability tending to 1. -/
-lemma CvP.false_of_ge {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-    [∀ n, IsProbabilityMeasure (μ n)] {X : ∀ n, Ω n → ℝ} {δ : ℝ} (hδ : 0 < δ) (h : CvP μ X 0)
-    (hlow : Tendsto (fun n => μ n {ω | ¬ δ ≤ |X n ω|}) atTop (𝓝 0)) : False := by
-  have hone : ∀ n, 1 ≤ μ n {ω | δ ≤ |X n ω - 0|} + μ n {ω | ¬ δ ≤ |X n ω|} := fun n =>
-    calc (1 : ENNReal) = μ n Set.univ := measure_univ.symm
-      _ ≤ μ n ({ω | δ ≤ |X n ω - 0|} ∪ {ω | ¬ δ ≤ |X n ω|}) :=
-          measure_mono fun ω _ => by
-            by_cases hω : δ ≤ |X n ω|
-            · exact Or.inl (by simpa using hω)
-            · exact Or.inr hω
-      _ ≤ _ := measure_union_le _ _
-  have := ge_of_tendsto ((h δ hδ).add hlow) (Eventually.of_forall hone)
-  simp at this
 
 variable {η β₁ β₂ : ℝ}
 

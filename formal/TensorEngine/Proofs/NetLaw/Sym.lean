@@ -14,6 +14,8 @@ import TensorEngine.Proofs.Programs.OddGauss
 import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
 import TensorEngine.Proofs.Programs.Master
 import TensorEngine.Proofs.Programs.General.X.MlpNet
+import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.Programs.General.Example
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
@@ -28,22 +30,33 @@ section Cvp
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
   {X : ∀ n, Ω n → ℝ}
 
+/-- Two families of events that cover everything and whose probabilities tend to 0 are impossible. -/
+lemma CvP.false_of_cover {A B : ∀ n, Set (Ω n)} (hA : Tendsto (fun n => μ n (A n)) atTop (𝓝 0))
+    (hB : Tendsto (fun n => μ n (B n)) atTop (𝓝 0)) (hcov : ∀ n ω, ω ∈ A n ∨ ω ∈ B n) : False := by
+  have hone : ∀ n, 1 ≤ μ n (A n) + μ n (B n) := fun n =>
+    calc (1 : ENNReal) = μ n Set.univ := measure_univ.symm
+      _ ≤ μ n (A n ∪ B n) := measure_mono fun ω _ => hcov n ω
+      _ ≤ _ := measure_union_le _ _
+  have := ge_of_tendsto (hA.add hB) (Eventually.of_forall hone)
+  simp at this
+
 /-- **P2.** Limits in probability are unique. -/
 lemma CvP.unique {c d : ℝ} (hc : CvP μ X c) (hd : CvP μ X d) : c = d := by
   by_contra hne
   have hε : 0 < |c - d| / 2 := half_pos (abs_pos.2 (sub_ne_zero.2 hne))
-  have hsum := (hc _ hε).add (hd _ hε)
-  have hone : ∀ n, 1 ≤ μ n {ω | |c - d| / 2 ≤ |X n ω - c|} + μ n {ω | |c - d| / 2 ≤ |X n ω - d|} := fun n =>
-    calc (1 : ENNReal) = μ n Set.univ := measure_univ.symm
-      _ ≤ μ n ({ω | |c - d| / 2 ≤ |X n ω - c|} ∪ {ω | |c - d| / 2 ≤ |X n ω - d|}) :=
-          measure_mono fun ω _ => by
-            by_contra hω
-            simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hω
-            have := abs_sub_le c (X n ω) d
-            linarith [abs_lt.1 hω.1, abs_lt.1 hω.2, abs_sub_comm c (X n ω)]
-      _ ≤ _ := measure_union_le _ _
-  have := ge_of_tendsto hsum (Eventually.of_forall hone)
-  simp at this
+  refine CvP.false_of_cover (hc _ hε) (hd _ hε) fun n ω => ?_
+  by_contra hω
+  simp only [Set.mem_ofPred_eq, not_or, not_le] at hω
+  have := abs_sub_le c (X n ω) d
+  linarith [abs_lt.1 hω.1, abs_lt.1 hω.2, abs_sub_comm c (X n ω)]
+
+/-- A limit 0 in probability excludes |X_n| ≥ δ with probability tending to 1. -/
+lemma CvP.false_of_ge {δ : ℝ} (hδ : 0 < δ) (h : CvP μ X 0)
+    (hlow : Tendsto (fun n => μ n {ω | ¬ δ ≤ |X n ω|}) atTop (𝓝 0)) : False :=
+  CvP.false_of_cover (h δ hδ) hlow fun n ω => by
+    by_cases hω : δ ≤ |X n ω|
+    · exact Or.inl (by simpa using hω)
+    · exact Or.inr hω
 
 /-- **P3.** A measure-preserving involution-type symmetry under which X is odd forces the limit to be 0. -/
 lemma CvP.eq_zero_of_odd {c : ℝ} (hX : ∀ n, Measurable (X n)) (ρ : ∀ n, Ω n → Ω n)
@@ -68,9 +81,13 @@ section Law
 
 variable {d n : ℕ}
 
-instance (m k : ℕ) : IsProbabilityMeasure (Limits.weightLaw m k) := by unfold Limits.weightLaw; infer_instance
+instance (m k : ℕ) : IsProbabilityMeasure (Limits.weightLaw m k) := by
+  unfold Limits.weightLaw
+  infer_instance
 
-instance (d n : ℕ) : IsProbabilityMeasure (netLawD d n) := by unfold netLawD; infer_instance
+instance (d n : ℕ) : IsProbabilityMeasure (netLawD d n) := by
+  unfold netLawD
+  infer_instance
 
 /-- **P1.** Flipping the sign of the readout v preserves the iid network law. -/
 lemma netLawD_flipV (d n : ℕ) :
@@ -113,6 +130,16 @@ lemma weightLaw_row_null {m k : ℕ} (i : Fin m) {κ : (Fin k → ℝ) → ℝ} 
 
 variable {act : ℝ → ℝ}
 
+lemma netOut_neg_v (act : ℝ → ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 2 → ℝ) (v : Fin n → ℝ)
+    (x : Fin 2 → ℝ) : netOut act W U (-v) x = -netOut act W U v x := by
+  simp [netOut_apply, Finset.sum_neg_distrib]
+
+lemma measurable_netOut (hact : Measurable act) (n : ℕ) :
+    Measurable fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>
+      netOut act θ.2.1 θ.1 θ.2.2 ![1, 0] := by
+  simp only [netOut_apply, netH2_apply, netH1_apply]
+  fun_prop
+
 /-- **P4.** The output at init has no atom at 0 when act vanishes only at 0. -/
 theorem netLawD_out0_null (hact : Measurable act) (h0 : ∀ x, act x = 0 → x = 0) (hn : 0 < n) :
     netLawD 2 n {θ | netOut act θ.2.1 θ.1 θ.2.2 ![1, 0] = 0} = 0 := by
@@ -120,10 +147,7 @@ theorem netLawD_out0_null (hact : Measurable act) (h0 : ∀ x, act x = 0 → x =
   have hsq : Real.sqrt n ≠ 0 := (Real.sqrt_pos.2 (by exact_mod_cast hn)).ne'
   have hn' : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
   have hS : MeasurableSet {θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) |
-      netOut act θ.2.1 θ.1 θ.2.2 ![1, 0] = 0} := by
-    refine measurableSet_eq_fun ?_ measurable_const
-    simp only [netOut_apply, netH2_apply, netH1_apply]
-    fun_prop
+      netOut act θ.2.1 θ.1 θ.2.2 ![1, 0] = 0} := measurable_netOut hact n (measurableSet_singleton 0)
   unfold netLawD
   rw [Measure.measure_prod_null hS]
   have hU : ∀ᵐ U ∂(Limits.weightLaw n 2), U i0 0 ≠ 0 := by
@@ -164,11 +188,7 @@ lemma memLp_sq_gaussian : MemLp (fun x : ℝ => x ^ 2) 2 (gaussianReal 0 1) := b
   rw [Real.norm_eq_abs, ← pow_mul, Even.pow_abs (by decide)]
 
 lemma integral_sq_gaussian : ∫ x, x ^ 2 ∂(gaussianReal 0 1) = 1 := by
-  have h := variance_id_gaussianReal (μ := 0) (v := 1)
-  rw [variance_eq_sub (memLp_id_gaussianReal 2)] at h
-  have h1 : ∫ x, id x ∂(gaussianReal 0 1) = 0 := integral_id_gaussianReal
-  rw [h1] at h
-  simpa using h
+  simpa using integral_sq_gaussianReal_zero 1
 
 lemma cvp_sq_stdPi : CvP (fun n => stdPi n) (fun n v => (∑ i, v i ^ 2) / n) 1 := by
   refine CvP.of_le (fun ε n => ENNReal.ofReal (Var[fun x : ℝ => x ^ 2; gaussianReal 0 1] / (n * ε ^ 2)))
@@ -190,15 +210,11 @@ lemma pl_sq_coord {k : ℕ} (j : Fin k) : Limits.PseudoLipschitz (fun u : Fin k 
   have h2 : |u' j| ≤ ‖u'‖ := by simpa using norm_le_pi_norm u' j
   have h3 : |u j - u' j| ≤ ‖u - u'‖ := by simpa using norm_le_pi_norm (u - u') j
   have h4 : |u j + u' j| ≤ 1 + ‖u‖ + ‖u'‖ := by linarith [abs_add_le (u j) (u' j)]
-  calc |u j ^ 2 - u' j ^ 2| = |u j + u' j| * |u j - u' j| := by rw [← abs_mul]; ring_nf
+  calc |u j ^ 2 - u' j ^ 2| = |u j + u' j| * |u j - u' j| := by
+        rw [← abs_mul]
+        ring_nf
     _ ≤ (1 + ‖u‖ + ‖u'‖) * ‖u - u'‖ := mul_le_mul h4 h3 (abs_nonneg _) (by positivity)
     _ = 1 * (1 + ‖u‖ + ‖u'‖) ^ 1 * ‖u - u'‖ := by ring
-
-lemma integral_sq_coord (j : Fin 2) : ∫ ξ, ξ j ^ 2 ∂(stdPi 2) = 1 := by
-  have h := (measurePreserving_eval (fun _ : Fin 2 => gaussianReal 0 1) j).map_eq
-  rw [← integral_sq_gaussian, ← h, integral_map (measurable_pi_apply j).aemeasurable
-    (by fun_prop : Measurable fun x : ℝ => x ^ 2).aestronglyMeasurable]
-  rfl
 
 lemma netLawD_map_v (d n : ℕ) : (netLawD d n).map (fun θ => θ.2.2) = stdPi n :=
   ((measurePreserving_snd (μ := Limits.weightLaw n n) (ν := stdPi n)).comp
@@ -218,7 +234,7 @@ theorem cvp_V (d : ℕ) : CvP (fun n => netLawD d n) (fun n θ => (∑ i, θ.2.2
 theorem cvp_H : CvP (fun n => netLawD 2 n) (fun n θ => (∑ i, θ.1 i 0 ^ 2) / n) 1 := by
   have h := CvP.transport (μ' := fun n => netLawD 2 n) (f := fun n (θ : (Fin n → Fin 2 → ℝ) ×
     (Fin n → Fin n → ℝ) × (Fin n → ℝ)) => θ.1) (fun n => measurable_fst) (netLawD_map_U 2)
-    ((lln_rows (pl_sq_coord (0 : Fin 2))).congr_lim (integral_sq_coord 0))
+    ((lln_rows (pl_sq_coord (0 : Fin 2))).congr_lim (by simpa using integral_sq_coord (1 : ℝ) (0 : Fin 2)))
   exact h
 
 /-! #### The program's array law and `netLawD` (P6) -/

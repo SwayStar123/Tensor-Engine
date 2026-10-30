@@ -55,14 +55,17 @@ lemma measurable_muOut1 (hdl : Continuous dl) (n : ℕ) : Measurable (muOut1 ks 
     `netLawD 2`. -/
 lemma cvP_muF_iff (hdl : Continuous dl) (L : ℝ) :
     CvP (fun n => matsLaw (tK 1 + 1) n) (muF ks dl lam ε0) L ↔ CvP (fun n => netLawD 2 n) (muOut1 ks dl lam ε0) L := by
+  have hM : 3 < tK 1 + 1 := by
+    have := three_lt_tK 1
+    omega
   have e : muF ks dl lam ε0 = fun n Ws => muOut1 ks dl lam ε0 n
-      ((fun i => ![muRw 1 0 ks (nzExec ε0) id (fun _ => 1) dl 0 lam Ws i 0, 0]), blk Ws (blkI (by have := three_lt_tK 1; omega) 0),
+      ((fun i => ![muRw 1 0 ks (nzExec ε0) id (fun _ => 1) dl 0 lam Ws i 0, 0]), blk Ws (blkI hM 0),
         fun i => muRw 1 0 ks (nzExec ε0) id (fun _ => 1) dl 0 lam Ws i 1) := by
     funext n Ws
     simp only [muF, muOut1, muState_eq_muRun]
     rfl
   rw [e]
-  refine cvP_matsLaw_iff_netLawD (by have := three_lt_tK 1; omega) (fun n θ => muOut1 ks dl lam ε0 n θ)
+  refine cvP_matsLaw_iff_netLawD hM (fun n θ => muOut1 ks dl lam ε0 n θ)
     (measurable_muOut1 ks dl lam ε0 hdl) (fun n θ z => ?_)
     (fun n Ws i k => muRw 1 0 ks (nzExec ε0) id (fun _ => 1) dl 0 lam Ws i k)
     (fun n Ws => (muRw_eq_gaussianColumn 0 ks id (fun _ => 1) dl 0 lam ε0 1 Ws).1)
@@ -78,8 +81,7 @@ lemma lip_id : Lip (id : ℝ → ℝ) := ⟨1, zero_le_one, fun x y => by simp�
 lemma muOut1_flipV (n : ℕ) (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :
     muOut1 ks id lam ε0 n (θ.1, θ.2.1, -θ.2.2) = -muOut1 ks id lam ε0 n θ := by
   obtain ⟨U, W, v⟩ := θ
-  have hout : netOut id W U (-v) ![1, 0] = -netOut id W U v ![1, 0] := by
-    simp [netOut_apply, Finset.sum_neg_distrib]
+  have hout : netOut id W U (-v) ![1, 0] = -netOut id W U v ![1, 0] := netOut_neg_v id W U v _
   have hG : netGradW id (fun _ => 1) id W U (-v) ![1, 0] = netGradW id (fun _ => 1) id W U v ![1, 0] := by
     funext i j
     simp only [netGradW, netDelta2, hout, Pi.neg_apply, id]
@@ -98,25 +100,13 @@ lemma muOut1_flipV (n : ℕ) (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n
   rw [hU, hU, hv, hv, hW, netOut_apply, netOut_apply]
   simp [Finset.sum_neg_distrib]
 
-lemma measurable_netOut0 (n : ℕ) :
-    Measurable fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>
-      netOut id θ.2.1 θ.1 θ.2.2 ![1, 0] := by
-  have ha' : Measurable (id : ℝ → ℝ) := measurable_id
-  unfold netOut netH2 netH1
-  simp only [Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
-  fun_prop
-
-lemma netOut0_flipV (n : ℕ) (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :
-    netOut id θ.2.1 θ.1 (-θ.2.2) ![1, 0] = -netOut id θ.2.1 θ.1 θ.2.2 ![1, 0] := by
-  simp [netOut_apply, Finset.sum_neg_distrib]
-
 /-- **M1.** The output at init tends to 0 (its limit exists by `muon_out_limit_netLaw` and is 0 by symmetry). -/
 lemma out0_cvp_zero : CvP (fun n => netLawD 2 n) (fun n θ => netOut id θ.2.1 θ.1 θ.2.2 ![1, 0]) 0 := by
   have h := muon_out_limit_netLaw (T := 1) (μ := 0) (ks := 0) (act := id) (dact := fun _ => 1) (dl := id)
     (η := 0) (lam := 0) (ε0 := 1) (B := 1) (ha := lip_id) (hd := ⟨0, le_rfl, by simp⟩) (hdB := fun x => by simp)
     (hl := lip_id) (hε := zero_le_one) (hτ := Or.inl one_pos) (t := 0) (ht := Nat.zero_le _)
-  have hc := CvP.eq_zero_of_odd (fun n => measurable_netOut0 n) (fun n θ => (θ.1, θ.2.1, -θ.2.2))
-    (fun n => netLawD_flipV 2 n) (fun n θ => netOut0_flipV n θ) h
+  have hc := CvP.eq_zero_of_odd (fun n => measurable_netOut measurable_id n) (fun n θ => (θ.1, θ.2.1, -θ.2.2))
+    (fun n => netLawD_flipV 2 n) (fun n θ => netOut_neg_v id θ.2.1 θ.1 θ.2.2 _) h
   rw [hc] at h
   exact h
 
@@ -129,16 +119,28 @@ variable {T : ℕ} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {dact dl : ℝ → �
 /-- **f*_0 = 0** (act = id): the integrand ξ_1 · (L ξ_f) of the limit moment of f_0 is odd in ξ_1. -/
 lemma momStar_out0 (hT : 0 < T) : muMomStar T μ ks nz id dact dl η lam (outIdx T 0) = 0 := by
   set b := outIdx T 0 with hbdef
-  have hf : fIdx T 0 < b := by rw [hbdef]; unfold fIdx outIdx; omega
-  have h1 : 1 < b := by rw [hbdef]; unfold outIdx; omega
+  have hf : fIdx T 0 < b := by
+    rw [hbdef]
+    unfold fIdx outIdx
+    omega
+  have h1 : 1 < b := by
+    rw [hbdef]
+    unfold outIdx
+    omega
   have hfirst : ∀ s < fIdx T 0, tMat T s ≠ tMat T (fIdx T 0) := by
     intro s hs hm
     rw [tMat_fIdx] at hm
     have hsK : s < tK T := hs.trans (fIdx_lt_tK T (Nat.zero_le T))
     refine tMat_ne_zero T hsK (fun hW => ?_) hm
     rcases (isW_iff T).1 hW with ⟨t, rfl⟩ | ⟨t, _, rfl⟩
-    · exact absurd hs (not_lt.2 (by unfold fIdx; have := Nat.zero_le (bsz T * t); omega))
-    · exact absurd hs (not_lt.2 (by unfold fIdx bIdx; have := Nat.zero_le (bsz T * t); omega))
+    · refine absurd hs (not_lt.2 ?_)
+      unfold fIdx
+      have := Nat.zero_le (bsz T * t)
+      omega
+    · refine absurd hs (not_lt.2 ?_)
+      unfold fIdx bIdx
+      have := Nat.zero_le (bsz T * t)
+      omega
   set θ := muTh T μ ks nz id dact dl η lam b
   set Lf := pg θ 0 (fIdx T 0) (fIdx T 0)
   have hint : ∀ ξ : Fin b → ℝ,
@@ -146,10 +148,17 @@ lemma momStar_out0 (hT : 0 < T) : muMomStar T μ ks nz id dact dl η lam (outIdx
           (zG (tMat T) (tTr T) (fun _ => 1) (muPhi T μ ks nz id dact dl η lam) b θ ξ)
         = ξ ⟨1, h1⟩ * (Lf * ξ ⟨fIdx T 0, hf⟩) := by
     intro ξ
-    have hp : posOf T b = T + 1 := posOf_eq T (by unfold bsz; omega)
-    have hs : stepOf T b = 0 := stepOf_eq T (by unfold bsz; omega)
+    have hbsz : T + 1 < bsz T := by
+      unfold bsz
+      omega
+    have hp : posOf T b = T + 1 := posOf_eq T hbsz
+    have hs : stepOf T b = 0 := stepOf_eq T hbsz
+    have h2b : 2 ≤ b := by
+      rw [hbdef]
+      unfold outIdx
+      omega
     unfold muPsi
-    rw [hp, hs, if_neg (by omega), if_pos ⟨by rw [hbdef]; unfold outIdx; omega, rfl⟩]
+    rw [hp, hs, if_neg (by omega), if_pos ⟨h2b, rfl⟩]
     have hx1 := muRow_first T μ ks nz id dact dl η lam (k := 1) (by norm_num) h1 ξ
     simp only [muRow] at hx1
     have hzf : eg (zG (tMat T) (tTr T) (fun _ => 1) (muPhi T μ ks nz id dact dl η lam) b θ ξ) (fIdx T 0)
@@ -171,7 +180,9 @@ lemma momStar_out0 (hT : 0 < T) : muMomStar T μ ks nz id dact dl η lam (outIdx
 lemma momStar_q00_zero {act : ℝ → ℝ} (hT : 0 < T)
     (h : dl (muMomStar T μ ks nz act dact dl η lam (outIdx T 0)) = 0) :
     muMomStar T μ ks nz act dact dl η lam (qIdx T 0 0) = 0 := by
-  have hb : outIdx T 0 < qIdx T 0 0 := by unfold outIdx qIdx; omega
+  have hb : outIdx T 0 < qIdx T 0 0 := by
+    unfold outIdx qIdx
+    omega
   unfold muMomStar
   refine integral_eq_zero_of_ae (ae_of_all _ fun ξ => ?_)
   simp only [Pi.zero_apply]
@@ -286,7 +297,7 @@ theorem muon_eps0_degenerate_no_limit (ks : ℕ) {lam : ℝ} (hlam : lam ≠ 0) 
     tauM 1 0 (muMomStar 1 0 ks (nzExec 0) id (fun _ => 1) id 0 lam) 0 = 0 ∧
     (∀ c : ℝ, ¬ CvP (fun n => matsLaw (tK 1 + 1) n) (muF ks id lam 0) c) ∧
     (∀ ε0 > 0, CvP (fun n => matsLaw (tK 1 + 1) n) (muF ks id lam ε0) 0) :=
-  ⟨tau0_eq_zero one_pos (by rw [momStar_out0 one_pos]; rfl),
+  ⟨tau0_eq_zero one_pos (by simp [momStar_out0 one_pos]),
     fun c h => muOut1_no_limit ks lam hlam c ((cvP_muF_iff ks id lam 0 continuous_id c).1 h),
     fun ε0 hε => (cvP_muF_iff ks id lam ε0 continuous_id 0).2 (muOut1_eps0_pos ks lam hε)⟩
 

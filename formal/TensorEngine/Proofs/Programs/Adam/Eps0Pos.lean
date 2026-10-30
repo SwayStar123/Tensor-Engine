@@ -11,8 +11,6 @@ import TensorEngine.Proofs.Programs.Adam.TanhAdam
 
 open MeasureTheory Filter Topology
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamMlp
@@ -33,13 +31,20 @@ theorem pivot_fI_zero (hact : ∃ a, c.act a ≠ 0) :
   obtain ⟨a, ha⟩ := hact
   have hfirst : ∀ s < fI 0, cls (aMat T) aTr s ≠ cls (aMat T) aTr (fI 0) := by
     intro s hs hcl
-    have := piv_cls_fI T (show s < K T by unfold fI at hs; have := piv_K_ge T; omega) hcl
+    have hsK : s < K T := by
+      unfold fI at hs
+      have := piv_K_ge T
+      omega
+    have := piv_cls_fI T hsK hcl
     unfold fI at hs
     omega
   refine GenX.pivot_first_ne _ _ _ _ _ (jointPL_idealPhi hc hF hG) hfirst (fun _ => a) ?_
   rw [piv_inp, phiRow_fI]
   unfold x1
-  rw [h1_zero, piv_row_first c T Fs Gs (k := 0) (by norm_num) (by unfold fI; omega)]
+  have hk0 : 0 < fI 0 := by
+    unfold fI
+    omega
+  rw [h1_zero, piv_row_first c T Fs Gs (k := 0) (by norm_num) hk0]
   exact ha
 
 end Pivot
@@ -53,12 +58,19 @@ lemma uStar_fI_zero (ξ : Fin (K T) → ℝ) :
     uStar c T Fs Gs ξ (fI 0) = GenX.pg (thStar c T Fs Gs) 0 (fI 0) (fI 0) * ξ ⟨fI 0, fI_lt_K (Nat.zero_le T)⟩ := by
   have hk : ∀ s < fI 0, aMat T s ≠ aMat T (fI 0) := by
     intro s hs hm
-    have hW : ¬ IsW s := by unfold IsW; unfold fI at hs; omega
-    have h := piv_aMat_ne_zero T (show s < K T by unfold fI at hs; have := piv_K_ge T; omega) hW
+    have hW : ¬ IsW s := by
+      unfold IsW
+      unfold fI at hs
+      omega
+    have hsK : s < K T := by
+      unfold fI at hs
+      have := piv_K_ge T
+      omega
+    have h := piv_aMat_ne_zero T hsK hW
     rw [hm, aMat_fI] at h
     simp at h
   unfold uStar thStar
-  simp only [eg, dif_pos (fI_lt_K (Nat.zero_le T))]
+  simp only [eg, fI_lt_K (Nat.zero_le T), ↓reduceDIte]
   exact GenX.zG_first_use (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) hk (K T) (fI_lt_K (Nat.zero_le T)) _ ξ
 
 /-- The forward outer term of the empty history does not depend on the row. -/
@@ -66,7 +78,7 @@ lemma zStar_zero_const (ξ ξ' : Fin (K T) → ℝ) : zStar c T Fs Gs ξ 0 = zSt
   unfold zStar
   rw [idealZ_eq, idealZ_eq]
   unfold evIdeal
-  rw [if_pos rfl, if_pos rfl]
+  simp only [↓reduceIte]
   exact congrArg (Fs (0 / 3)) (funext fun r => r.elim0)
 
 end Row
@@ -91,7 +103,11 @@ theorem absTanh_limit_pos (hact : ∃ a, c.act a ≠ 0) :
   set Gs := Gstar c 0
   have hfirst : ∀ s < fI 0, cls (aMat 0) aTr s ≠ cls (aMat 0) aTr (fI 0) := by
     intro s hs hcl
-    have := piv_cls_fI 0 (show s < K 0 by unfold fI at hs; have := piv_K_ge 0; omega) hcl
+    have hsK : s < K 0 := by
+      unfold fI at hs
+      have := piv_K_ge 0
+      omega
+    have := piv_cls_fI 0 hsK hcl
     unfold fI at hs
     omega
   have hp : GenX.pg (thStar c 0 Fs Gs) 0 (fI 0) (fI 0) ≠ 0 := by

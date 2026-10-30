@@ -86,7 +86,8 @@ lemma eps0_algebra (lam s d V H : ℝ) (hV : 0 ≤ V) (hH : 0 ≤ H) :
     field_simp
     linear_combination (-lam * s) * hww
 
-/-- **A1: the exact one-step formula at ε0 = 0.** -/
+/-- **A1: the exact one-step formula at ε0 = 0**, every θ (the sign and the division by 0 read 0 where ℓ'(f_0) V H = 0;
+    for ℓ' = |·|, −|·| the sign is ±1 off f_0 = 0, `muOut1_limit`). -/
 theorem muon_eps0_one_step (dl : ℝ → ℝ) (ks : ℕ) (lam : ℝ) {n : ℕ} (hn : 0 < n)
     (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :
     netOut id (muRun 0 ks id (fun _ => 1) dl 0 lam 0 θ 1).2.1 (muRun 0 ks id (fun _ => 1) dl 0 lam 0 θ 1).1
@@ -128,7 +129,13 @@ theorem muon_eps0_one_step (dl : ℝ → ℝ) (ks : ℕ) (lam : ℝ) {n : ℕ} (
       smul_eq_mul, hH]
     rw [one_div_mul_eq_div]
     simp only [sq]
-  have hR := coreIter_one_eps0 ks (gramN A A) (gramN B B) (by rw [hp]; positivity) (by rw [hq]; positivity)
+  have hp0 : 0 ≤ gramN A A 0 0 := by
+    rw [hp]
+    positivity
+  have hq0 : 0 ≤ gramN B B 0 0 := by
+    rw [hq]
+    positivity
+  have hR := coreIter_one_eps0 ks (gramN A A) (gramN B B) hp0 hq0
   rw [hG]
   have hO := orthogonalise_core hn ks 0 A B 1
   rw [hp, hq] at hR

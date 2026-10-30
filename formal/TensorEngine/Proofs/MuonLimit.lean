@@ -45,8 +45,10 @@ theorem muon_eps0_one_step_identity_holds : muon_eps0_one_step_identity :=
 theorem muon_eps0_degenerate_no_limit_identity_holds : muon_eps0_degenerate_no_limit_identity :=
   fun ks lam hlam => muon_eps0_degenerate_no_limit ks hlam
 
-theorem muon_tau_alternative_needed_identity_holds : muon_tau_alternative_needed_identity :=
-  fun ks lam hlam => muon_tau_alternative_needed ks hlam
+theorem muon_tau_alternative_needed_identity_holds : muon_tau_alternative_needed_identity := by
+  intro h
+  obtain ⟨hid, hone, -, hB, h0, -, hno⟩ := muon_tau_alternative_needed 0 (lam := 1) one_ne_zero
+  exact hno (h 1 0 0 id (fun _ => 1) id 0 1 0 hid hone hid hB h0)
 
 theorem muon_eps0_degenerate_undetermined_identity_holds : muon_eps0_degenerate_undetermined_identity :=
   fun ks lam hlam => muon_eps0_degenerate_undetermined ks hlam
