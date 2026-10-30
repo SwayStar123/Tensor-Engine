@@ -3,8 +3,9 @@
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
 stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
-degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), and
-coefficients the theory leaves undetermined (`parameterize`).
+degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), symmetric
+product pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`), and coefficients the theory
+leaves undetermined (`parameterize`).
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from .calculus import ADAM
 from .exponents import ray_label
 from .sde import Undetermined
 
-KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "undetermined")      # by severity
+KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "seeded", "undetermined")      # by severity
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
     found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
-             *_lazy(graph, derivation), *_undetermined(rules)]
+             *_lazy(graph, derivation), *_seeded(derivation, optimizer), *_undetermined(rules)]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 
@@ -143,6 +144,26 @@ def _lazy(graph, derivation) -> list[Finding]:
                     "let the engine derive the fixed multipliers on their path (graph.scale, a residual's scale=None) "
                     "so the desiderata can raise their change, or accept the lazy regime")
             for change, tensors in by_change.items()]
+
+
+def _seeded(derivation, optimizer) -> list[Finding]:
+    from .seeded import coupling, escape_scaling, reduction_seed, symmetric_pairs
+    found = []
+    for left, right, axis in symmetric_pairs(derivation.graph):
+        seed = reduction_seed(derivation.graph, left).max(reduction_seed(derivation.graph, right))
+        try:
+            scaling = escape_scaling(coupling(derivation, optimizer, left, right), seed)
+            when = (f"escapes after ln(c / s) / ln(1 + x) steps, coupling x ~ {scaling.coupling}, seed s ~ u "
+                    f"{scaling.seed} (u the unit roundoff)")
+        except ValueError as error:
+            when = f"escape time undetermined ({error})"
+        found.append(Finding("seeded", (left, right), f"a symmetric product-pair saddle along the copies {axis!r}: "
+                             "exact arithmetic, or one permutation-equivariant summation order, never leaves it; "
+                             "reordered reductions (atomics) and stochastic rounding seed its escape where it is "
+                             "unstable (`seeded`, `assumptions.EXACT_COPIES`)", when,
+                             f"break the copies' symmetry at init (distinct slices of {right} along {axis!r}), or "
+                             "accept a rounding-timed escape"))
+    return found
 
 
 def _undetermined(rules) -> list[Finding]:

@@ -4,14 +4,15 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, SGD, Mono, derive_for
+from tensor_engine import ADAM, SGD, Mono, derive_for, lint
 from tensor_engine.calculus import Identity
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.onset import linearized_log_growth_factor
-from tensor_engine.sde import TrainingScale, schedule
+from tensor_engine.sde import TrainingScale, parameter_exposures, schedule
 from tensor_engine.seeded import (coupling, escape_scaling, escape_steps, momentum_log_growth, product_pair,
-                                  reduction_seed, reordered_sum_seed, stochastic_rounding_seed, stored_seed)
+                                  reduction_seed, reductions, reordered_sum_seed, stochastic_rounding_seed, stored_seed,
+                                  symmetric_pairs)
 from experiments.seeded_escape import LR, S2, THRESHOLD, Arithmetic, run
 
 
@@ -132,16 +133,44 @@ def _residual_pair(branch_scale=None):
     return g
 
 
+def _skip_pair(residual: bool = False):
+    """h = W_0 x; z = h + W_1 h (an add, or a residual without a norm); loss(W_2 z): affine, not linear, in W_1's
+    output, so W_2 z is not bilinear in (W_1, W_2)."""
+    g = Graph()
+    d_in, d, d_out = g.dim("in"), g.dim("d", width=1), g.dim("out")
+    h = g.linear(g.input("x", d_in), d, "W_0")
+    if residual:
+        h = g.stream(h, "stream", depth=Mono.of(depth=1))
+        z = g.residual(h, g.linear(h, d, "W_1"), "z")
+    else:
+        z = g.add(h, g.linear(h, d, "W_1"), "z")
+    g.loss(g.linear(z, d_out, "W_2"))
+    return g
+
+
+def _copied_pair(right_zero: bool = True):
+    """x -> W_0 -> expand into copies -> per-copy gain W_1 (ones) -> W_2 over (copies, d): identical copies along
+    ``copies`` while W_2's slices along it start equal (``right_zero``)."""
+    g = Graph()
+    d_in, d, copies, d_out = g.dim("in"), g.dim("d", width=1), g.dim("copies"), g.dim("out")
+    h = g.expand(g.linear(g.input("x", d_in), d, "W_0"), (copies, d), "h")
+    h = g.gain(h, "W_1", (copies, d))
+    g.loss(g.linear(h, d_out, "W_2", zero_init=right_zero))
+    return g
+
+
 def test_product_pair_is_read_from_the_graph():
     product_pair(_linear_chain(), "W_1", "W_2")
     product_pair(_residual_pair(), "W_a", "W_b")
     rejected = [
         (mlp(depth=3, biases=False), "W_h1", "W_h2", "h1 .act. after W_h1 is not affine"),
-        (mlp(depth=3), "W_h1", "W_h2", "b_h1 .bias. after W_h1 trains"),
+        (mlp(depth=3), "W_h1", "W_h2", "b_h1 .bias. after W_h1 is affine, not linear, in input 0"),
         (_linear_chain(), "W_1", "W_3", "W_2 .linear. after W_1 trains"),
         (_linear_chain(), "W_2", "W_1", "W_3 .linear. after W_2 trains"),
         (_linear_chain(stop=True), "W_1", "W_2", "stop_gradient.* after W_1 stops the gradient"),
         (_residual_pair(), "W_b", "W_out", "W_b reaches the loss|after W_b is not affine"),
+        (_skip_pair(), "W_1", "W_2", r"z \(add\) after W_1 is affine, not linear, in input 1"),
+        (_skip_pair(residual=True), "W_1", "W_2", r"z \(residual\) after W_1 is not affine"),
     ]
     for graph, left, right, why in rejected:
         with pytest.raises(ValueError, match=why):
@@ -163,10 +192,55 @@ def test_coupling_exponents_follow_the_derivation():
     assert coupling(complete, SGD, "W_a", "W_b") == Mono()
 
 
-def test_reduction_seed_is_half_the_fan_in():
+def test_reduction_seed_is_the_longest_reduction():
     graph = _linear_chain()
-    assert reduction_seed(graph, "W_1") == Mono()                         # contracts the fixed input
-    assert reduction_seed(graph, "W_2") == Mono.of(width=Fraction(1, 2))   # contracts the growing hidden width
+    batch = Mono.of(batch=1)
+    # W_1: forward over the fixed input, backward over the growing hidden width; every weight gradient over the batch
+    assert reductions(graph, "W_1") == {"fan-in": Mono(), "fan-out": Mono.of(width=1), "examples": batch}
+    assert reductions(graph, "W_3") == {"fan-in": Mono.of(width=1), "fan-out": Mono(), "examples": batch}
+    half = Mono.of(width=Fraction(1, 2)).max(Mono.of(batch=Fraction(1, 2)))
+    for name in ("W_1", "W_2", "W_3"):
+        assert reduction_seed(graph, name) == half
+    assert half.at({"width": Fraction(1)}) == half.at({"batch": Fraction(1)}) == Fraction(1, 2)
+    # a gain applies no matrix: only its gradient's sum over examples
+    assert reductions(_copied_pair(), "W_1") == {"examples": batch}
+
+
+def test_reduction_seed_counts_positions_and_exposure():
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    g.loss(g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2, top=1), "routed"))
+    assert parameter_exposures(g)["expert"].scale == Mono.of(experts=-1)     # B a / N, a fixed
+    for name in ("router", "expert"):
+        assert reductions(g, name)["examples"] == Mono.of(batch=1, positions=1) + parameter_exposures(g)[name].scale
+    assert reductions(_linear_chain(), "W_2")["examples"] == Mono.of(batch=1)      # positions fixed, no routing
+
+
+def test_symmetric_pairs_need_copies_and_equal_right_slices():
+    assert symmetric_pairs(_copied_pair()) == [("W_1", "W_2", "copies")]
+    assert symmetric_pairs(_copied_pair(right_zero=False)) == []     # W_2's distinct slices split the copies
+    assert symmetric_pairs(_linear_chain()) == []                     # a pair, but no copies
+    zero = Graph()
+    d_in, n, d_out = zero.dim("in"), zero.dim("hidden", width=1), zero.dim("out")
+    h = zero.linear(zero.input("x", d_in), n, "W_1", zero_init=True)
+    zero.loss(zero.linear(h, d_out, "W_2", zero_init=True))
+    assert symmetric_pairs(zero) == []          # the exact deadlock: no rounding seeds it
+
+
+def test_lint_reports_the_seeded_escape():
+    graph = _copied_pair()
+    (sgd,) = [f for f in lint(graph, SGD) if f.kind == "seeded"]
+    d = derive_for(graph, SGD)
+    seed = reduction_seed(graph, "W_1").max(reduction_seed(graph, "W_2"))
+    assert sgd.params == ("W_1", "W_2") and "'copies'" in sgd.reason
+    assert sgd.scaling == (f"escapes after ln(c / s) / ln(1 + x) steps, coupling x ~ {coupling(d, SGD, 'W_1', 'W_2')}, "
+                           f"seed s ~ u {seed} (u the unit roundoff)")
+    (adam,) = [f for f in lint(graph, ADAM) if f.kind == "seeded"]
+    assert adam.scaling.startswith("escape time undetermined") and "not linear in the gradient" in adam.scaling
+    assert not [f for f in lint(_copied_pair(right_zero=False), SGD) if f.kind == "seeded"]
 
 
 def test_escape_scaling_is_the_executed_crossing_at_each_width():

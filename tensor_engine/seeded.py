@@ -12,9 +12,11 @@ import math
 from typing import Mapping
 
 from .assumptions import Stated
-from .exponents import Mono
+from .copies import computed
+from .exponents import Mono, Scale, mono_max
 from .graph import Graph, Op
 from .primitives import of
+from .sde import B as BATCH, parameter_exposures
 from .solve import Derivation, direct_change
 
 ROUNDING_POSITION = Stated(
@@ -97,13 +99,17 @@ def _between(op: Op, i: int) -> str | None:
         return "is not affine"
     if of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)[0][i]:
         return "stops the gradient"
+    if i not in of(op).homogeneous(op):
+        return f"is affine, not linear, in input {i}"
     return "trains" if op.param is not None and op.param.trainable else None
 
 
 def product_pair(graph: Graph, left: str, right: str) -> None:
     """Raises unless the pair's output is bilinear in the two factors: both ops linear in their parameter and input
     (`Primitive.homogeneous`, `affine`), and ``left``'s output reaching the loss only through ``right``'s input, along
-    affine, gradient-passing ops (`backward_zero`) with no trainable parameter (the two uses are consecutive)."""
+    gradient-passing ops (`backward_zero`) with no trainable parameter (the two uses are consecutive), each linear in
+    the input it is reached through: affine and homogeneous there, so its other inputs do not enter (an added skip or
+    bias makes the path affine, not linear; a sum of two paths from ``left`` is linear but rejected)."""
     first, last = _use(graph, left), _use(graph, right)
     for op in (first, last):
         if not (of(op).affine and "param" in of(op).homogeneous(op)):
@@ -154,19 +160,58 @@ def coupling(d: Derivation, optimizer, left: str, right: str, lr: Mapping[str, M
     product_pair(d.graph, left, right)
     for name in (left, right):
         r = d.params[name]
-        degree = sum(optimizer.output_homogeneity_for(r.param, r.geometry))
-        if degree != 1 or optimizer.manifold_for(r.param, r.geometry) is not None:
-            raise ValueError(f"{name}: lambda is undetermined: its update is not linear in the gradient (degree "
-                             f"{degree}, or a manifold step), so its linearisation depends on gradient statistics")
+        if not optimizer.gradient_linear(r.param, r.geometry):
+            raise ValueError(f"{name}: lambda is undetermined: its update is not linear in the gradient, so its "
+                             "linearisation depends on gradient statistics")
+        if optimizer.manifold_for(r.param, r.geometry) is not None:
+            raise ValueError(f"{name}: lambda is undetermined: a manifold step projects the two-factor Jacobian "
+                             "(`onset`) onto its tangent space")
     lr = lr or {}
     return (own_change(d, left) + own_change(d, right) + lr.get(left, Mono()) + lr.get(right, Mono())) / 2
 
 
-def reduction_seed(graph: Graph, name: str) -> Mono:
-    """Exponent of the seed a reordered forward reduction of parameter ``name``'s op puts on its output:
-    `reordered_sum_seed` ~ K^(1/2) u with K its fan-in (`Graph.fans`) and u fixed in every scaling axis. Its other
-    reductions (the gradients' over fan-out and over examples) seed at their own lengths."""
-    return Graph.fans(_use(graph, name))[0] / 2
+def reductions(graph: Graph, name: str) -> dict[str, Mono]:
+    """Lengths of the reductions parameter ``name``'s op runs each step: its matrix's forward fan-in and backward
+    fan-out (`Graph.fans`; an op applying no matrix has neither), and its weight gradient's sum over examples, batch
+    times the use's positions (P_eff, as `linear` reads its ``positions``) times its data exposure
+    (`sde.parameter_exposures`, B a / N for a routed expert)."""
+    op = _use(graph, name)
+    examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph)[name].scale
+    if not of(op).applies_matrix:
+        return {"examples": examples}
+    fan_in, fan_out = Graph.fans(op)
+    return {"fan-in": fan_in, "fan-out": fan_out, "examples": examples}
+
+
+def reduction_seed(graph: Graph, name: str) -> Scale:
+    """Exponent of the largest seed a reordered reduction of parameter ``name``'s op puts on what it computes:
+    `reordered_sum_seed` ~ K^(1/2) u over its `reductions`, u fixed in every scaling axis. Each seeds the copies'
+    difference (the output, the input gradient, the weight gradient), so the dominant one is their max."""
+    return mono_max(length / 2 for length in reductions(graph, name).values())
+
+
+def symmetric_pairs(graph: Graph) -> list[tuple[str, str, str]]:
+    """(left, right, copy axis) for each `product_pair` sitting at a symmetric state only rounding leaves: its shared
+    tensor carries a computed copy axis (`copies.computed`, bitwise copies only in exact arithmetic) that indexes both
+    factors, the right one starting equal along it (zero or constant init; distinct slices split the copies at first
+    order, no seed needed). A zero-initialised pair is not one: its zeros are products with an exact zero, which no
+    rounding seeds (`zero_gradient_fixed_point`)."""
+    copied = computed(graph)
+    found = []
+    for first in graph.ops:
+        for last in graph.ops:
+            if first.param is None or last.param is None or first.param is last.param or not (
+                    first.param.trainable and last.param.trainable):
+                continue
+            equal = last.param.zero_init or of(last).constant_param
+            axes = {d.name for d in first.param.shape} & {d.name for d in last.param.shape}
+            for axis in sorted(copied.get(first.output.name, frozenset()) & axes if equal else ()):
+                try:
+                    product_pair(graph, first.param.name, last.param.name)
+                except ValueError:
+                    continue
+                found.append((first.param.name, last.param.name, axis))
+    return found
 
 
 @dataclass(frozen=True)
@@ -175,7 +220,7 @@ class EscapeScaling:
     law: 1 / ln(1 + x) = Theta(1 / x) for x = O(1) carries n^power; ln(c / s) = ln(c / s0) - sum_a seed_a ln n_a
     carries scale only through a log, which is all of t's scaling where x = Theta(1)."""
     coupling: Mono
-    seed: Mono
+    seed: Scale
     stated: tuple[Stated, ...] = (PRODUCT_PAIR, ROUNDING_POSITION)
 
     @property
@@ -189,7 +234,7 @@ class EscapeScaling:
                             threshold)
 
 
-def escape_scaling(pair_coupling: Mono, seed: Mono) -> EscapeScaling:
+def escape_scaling(pair_coupling: Mono, seed: Scale) -> EscapeScaling:
     """From the coupling's (`coupling`) and the seed's (e.g. `reduction_seed`) exponents."""
     growing = [axis for axis, power in pair_coupling.powers if power > 0]
     if growing:

@@ -109,6 +109,11 @@ class Optimizer:
     def output_homogeneity_for(self, param, geometry: ParamGeometry) -> tuple[int, int]:
         return self.transform_for(param, geometry).output_homogeneity
 
+    def gradient_linear(self, param, geometry: ParamGeometry) -> bool:
+        """Whether the update is linear in the gradient (output homogeneity degree 1, SGD's). A manifold step counts by
+        its degree: its tangent projection is linear, and a retraction changes it at second order only."""
+        return sum(self.output_homogeneity_for(param, geometry)) == 1
+
     def damping_homogeneity_for(self, param, geometry: ParamGeometry):
         return self.transform_for(param, geometry).damping_homogeneity
 
