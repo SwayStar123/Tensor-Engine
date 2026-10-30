@@ -1,6 +1,5 @@
 /- Proofs of the generated claim statements of area TrainedRules (`TensorEngine/Generated/TrainedRules.lean`, generated
    from `tensor_engine/claims/trained_rules.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/TrainedRules/`. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.TrainedRules
 import TensorEngine.Proofs.Blocks.RectZdot.Gain
