@@ -5,8 +5,6 @@
 import TensorEngine.Proofs.Blocks.RectZdot.Gain
 import TensorEngine.Proofs.Programs.General.X.MYang
 
-set_option linter.deprecated false
-
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
@@ -182,7 +180,7 @@ lemma bInp_eq_sum_cDir (K k : ℕ) {s m : ℕ} (hm : s < m) (hs : cChol S K k s 
       cChol S K k s w * cDir S K k a ξ w else 0 := by
   rw [sum_fin_upto (f := fun w => if cls S.mat S.tr w = cls S.mat S.tr s then
       cChol S K k s w * cDir S K k a ξ w else 0) hm
-    (fun w hw => by simp only [cChol, cholRec_gt _ _ hw, zero_mul, ite_self]), if_pos rfl, cDir.eq_1,
+    (fun w hw => by simp only [cChol, cholRec_gt _ _ hw, zero_mul, ite_self]), ite_eq_left rfl, cDir.eq_1,
     ← mul_assoc, mul_inv_cancel₀ hs, one_mul]
   simp
 

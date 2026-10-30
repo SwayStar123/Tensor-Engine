@@ -75,7 +75,7 @@ lemma xin_cX (k : ℕ)
           Real.sqrt ((N : ℝ) / nf N (P.colC (P.mat k))) * cInp P (cvars P (nf N) (cRestrict P (nf N) hn Ws) k) j
         else 0 := by
   unfold GenX.xin cX cInp
-  rw [dif_pos le_rfl]
+  rw [dite_eq_left le_rfl]
   by_cases h : (j : ℕ) < nf N (P.inC k)
   · simp only [h, ite_true]
     congr 3
@@ -130,7 +130,7 @@ theorem gvarsT_cX (nf : ℕ → Fin P.C → ℕ) {N : ℕ} (hn : ∀ c, nf N c �
       unfold cNext
       by_cases htr : P.tr k = true
       · simp only [CSpec.outC, htr, ite_true, Fin.val_last] at hi ⊢
-        rw [dif_pos hi]
+        rw [dite_eq_left hi]
         simp only [Ops.linearT_apply, hx]
         have hin : P.inC k = P.rowC (P.mat k) := by simp [CSpec.inC, htr]
         simp only [hin, ite_mul, zero_mul]
@@ -138,7 +138,7 @@ theorem gvarsT_cX (nf : ℕ → Fin P.C → ℕ) {N : ℕ} (hn : ∀ c, nf N c �
           * cInp P (cvars P (nf N) (cRestrict P (nf N) hn Ws) k) p * blk Ws (P.mat k) p ⟨i, lt_of_lt_of_le hi (hn _)⟩)]
         exact scaled_sum (hn _) (lt_of_le_of_lt (Nat.zero_le i) hi) _ _
       · simp only [CSpec.outC, htr, Bool.false_eq_true, ite_false, Fin.val_last] at hi ⊢
-        rw [dif_pos hi]
+        rw [dite_eq_left hi]
         simp only [Ops.linear_apply, hx]
         have hin : P.inC k = P.colC (P.mat k) := by simp [CSpec.inC, htr]
         simp only [hin, mul_ite, mul_zero]
@@ -185,7 +185,7 @@ lemma flatIn_binp (m k : ℕ) (dd : ℕ) (hdd : dd = d (P.inC k)) (G : Fin m →
     flatIn m dd (binp (toBlock P d hD hdD) m G) q = cInp P Gc q := by
   obtain ⟨⟨j, b⟩, rfl⟩ := finProdFinEquiv.surjective q
   have hb : (b : ℕ) < D := lt_of_lt_of_le (hdd ▸ b.2) (hdd ▸ hdD _)
-  simp only [flatIn, Equiv.symm_apply_apply, dif_pos hb, binp, cInp]
+  simp only [flatIn, Equiv.symm_apply_apply, dite_eq_left hb, binp, cInp]
   show P.σ k * P.φ k _ = P.σ k * P.φ k _
   congr 2
   funext t
@@ -218,16 +218,16 @@ theorem cvars_eq_bvars (m : ℕ) (W : CIdx P (fun c => m * d c) → ℝ) :
       · simp only [CSpec.outC, htr, ite_true, Fin.val_last] at ha ⊢
         have hidx : (a : ℕ) + d (P.colC (P.mat k)) * j < m * d (P.colC (P.mat k)) :=
           (finProdFinEquiv (j, (⟨a, ha⟩ : Fin (d (P.colC (P.mat k)))))).isLt
-        rw [dif_pos hidx]
+        rw [dite_eq_left hidx]
         unfold readOut
-        rw [dif_pos ha, funext (hx (d (P.rowC (P.mat k))) (by simp [CSpec.inC, htr]))]
+        rw [dite_eq_left ha, funext (hx (d (P.rowC (P.mat k))) (by simp [CSpec.inC, htr]))]
         rfl
       · simp only [CSpec.outC, htr, Bool.false_eq_true, ite_false, Fin.val_last] at ha ⊢
         have hidx : (a : ℕ) + d (P.rowC (P.mat k)) * j < m * d (P.rowC (P.mat k)) :=
           (finProdFinEquiv (j, (⟨a, ha⟩ : Fin (d (P.rowC (P.mat k)))))).isLt
-        rw [dif_pos hidx]
+        rw [dite_eq_left hidx]
         unfold readOut
-        rw [dif_pos ha, funext (hx (d (P.colC (P.mat k))) (by simp [CSpec.inC, htr]))]
+        rw [dite_eq_left ha, funext (hx (d (P.colC (P.mat k))) (by simp [CSpec.inC, htr]))]
         rfl
     · intro j a ha
       simp only [bvars, cvars, Fin.snoc_castSucc]

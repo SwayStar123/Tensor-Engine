@@ -5,8 +5,6 @@
    coefficients `cZdotC` (`rect_zdot_class`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.ClassSpan
 
-set_option linter.deprecated false
-
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
@@ -46,8 +44,8 @@ lemma int_bGauss_res (hPL : BlockPL S) (hlab : LabInj S) {K k u : ℕ} (hk : k <
   have hiff : cls S.mat S.tr w = cls S.mat S.tr u ↔ OppUse S w k := by
     rw [show cls S.mat S.tr (u : ℕ) = oppClass S.mat S.tr k from huo]
   by_cases hw : OppUse S w k
-  · rw [if_pos (hiff.2 hw), if_pos hw, bProj]
-  · rw [if_neg (mt hiff.1 hw), if_neg hw]
+  · rw [ite_eq_left (hiff.2 hw), ite_eq_left hw, bProj]
+  · rw [ite_eq_right (mt hiff.1 hw), ite_eq_right hw]
     ring
 
 /-- Summed over the input channels, the projections are the block coefficients. -/
@@ -61,7 +59,7 @@ lemma sum_bGauss_res (hPL : BlockPL S) (hlab : LabInj S) {K k u : ℕ} (hk : k <
   rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun w _ => ?_
   by_cases hw : OppUse S w k
-  · simp only [if_pos hw]
+  · simp only [ite_eq_left hw]
     rw [(rect_zdot_coef S hPL hlab hk a).2 w w.isLt hw]
     simp only [Finset.sum_div, Finset.mul_sum]
     exact Finset.sum_congr rfl fun b _ => by ring
@@ -87,14 +85,14 @@ lemma integral_bZdot_inp (hPL : BlockPL S) (hlab : LabInj S) {K k u : ℕ} (hk :
   rw [integral_finsetSum _ fun w _ => ?_]
   · refine Finset.sum_congr rfl fun w _ => ?_
     by_cases hw : OppUse S w k
-    · simp only [if_pos hw]
+    · simp only [ite_eq_left hw]
       rw [integral_const_mul, integral_dir_inp S hPL K (S.chO k a) (hw.trans huo.symm)]
       ring
     · simp [hw]
   · by_cases hw : OppUse S w k
-    · simp only [if_pos hw]
+    · simp only [ite_eq_left hw]
       exact (hint w).const_mul _
-    · simp only [if_neg hw]
+    · simp only [ite_eq_right hw]
       exact integrable_zero _ _ _
 
 /-! ### The class coefficients -/
@@ -106,7 +104,7 @@ lemma gauss_eq_sum_cXi (K k : ℕ) {u m : ℕ} (hm : u < m) (hu : cChol S K k u 
       = ∑ w : Fin m, if cls S.mat S.tr w = cls S.mat S.tr u then cChol S K k u w * cXi S K k b ξ w else 0 := by
   rw [sum_fin_upto (f := fun w => if cls S.mat S.tr w = cls S.mat S.tr u then
       cChol S K k u w * cXi S K k b ξ w else 0) hm
-    (fun w hw => by simp only [cChol, cholRec_gt _ _ hw, zero_mul, ite_self]), if_pos rfl, cXi.eq_1,
+    (fun w hw => by simp only [cChol, cholRec_gt _ _ hw, zero_mul, ite_self]), ite_eq_left rfl, cXi.eq_1,
     ← mul_assoc, mul_inv_cancel₀ hu, one_mul]
   simp
 
@@ -141,21 +139,21 @@ lemma cChol_cZdotC (hPL : BlockPL S) {K k u : ℕ} (hu : u < k) (huo : OppUse S 
       rw [← mul_assoc, gauss_eq_sum_cXi S K k hu hpu (S.chI k b) ξ, Finset.sum_mul]
       refine Finset.sum_congr rfl fun w _ => ?_
       by_cases hw : OppUse S w k
-      · rw [if_pos ((hiff w).2 hw), if_pos hw]
+      · rw [ite_eq_left ((hiff w).2 hw), ite_eq_left hw]
         ring
-      · rw [if_neg (mt (hiff w).1 hw), if_neg hw]
+      · rw [ite_eq_right (mt (hiff w).1 hw), ite_eq_right hw]
         ring
     simp only [e]
     rw [integral_finsetSum _ fun w _ => ?_]
     · refine Finset.sum_congr rfl fun w _ => ?_
       by_cases hw : OppUse S w k
-      · simp only [if_pos hw]
+      · simp only [ite_eq_left hw]
         rw [integral_const_mul]
-      · simp only [if_neg hw, integral_zero]
+      · simp only [ite_eq_right hw, integral_zero]
     · by_cases hw : OppUse S w k
-      · simp only [if_pos hw]
+      · simp only [ite_eq_left hw]
         exact (hint b w).const_mul _
-      · simp only [if_neg hw]
+      · simp only [ite_eq_right hw]
         exact integrable_zero _ _ _
   have h2 : Real.sqrt (S.dI (S.mat k)) / Real.sqrt (S.outD k) *
       ∑ b : Fin (S.inD k), ∫ ξ, bGauss S K u (S.chI k b) ξ * bRes S K k (S.chI k b) ξ ∂(stdPi (K * (D * D)))
@@ -166,7 +164,7 @@ lemma cChol_cZdotC (hPL : BlockPL S) {K k u : ℕ} (hu : u < k) (huo : OppUse S 
     rw [Finset.sum_comm, Finset.mul_sum]
     refine Finset.sum_congr rfl fun w _ => ?_
     by_cases hw : OppUse S w k
-    · simp only [if_pos hw]
+    · simp only [ite_eq_left hw]
       rw [← Finset.mul_sum, cZdotC]
       field_simp
     · simp [hw]
@@ -214,14 +212,14 @@ theorem rect_zdot_class (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k 
           (stdPi (K * (D * D))) := by
         intro j
         by_cases hj : OppUse S j k
-        · simp only [if_pos hj]
+        · simp only [ite_eq_left hj]
           exact (integrable_mul_plx (bInpPL S hPL K j _).2 (bInpPL S hPL K u _).2).const_mul _
-        · simp only [if_neg hj]
+        · simp only [ite_eq_right hj]
           exact integrable_zero _ _ _
       rw [integral_finsetSum _ fun j _ => hi j]
       refine Finset.sum_congr rfl fun j _ => ?_
       by_cases hj : OppUse S j k
-      · simp only [if_pos hj]
+      · simp only [ite_eq_left hj]
         rw [integral_const_mul]
         rfl
       · simp [hj]
@@ -230,7 +228,7 @@ theorem rect_zdot_class (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k 
         / S.outD k = if OppUse S j k then κ j * cGram S K k j u else 0 := by
       intro j
       by_cases hj : OppUse S j k
-      · simp only [if_pos hj]
+      · simp only [ite_eq_left hj]
         rw [← Finset.mul_sum, mul_div_assoc]
         rfl
       · simp [hj]
@@ -245,40 +243,40 @@ theorem rect_zdot_class (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k 
         ((hj.trans huo.symm)) (hpiv j j.isLt hj) (hpiv u u.isLt huo)]
       refine Finset.sum_congr rfl fun w _ => ?_
       by_cases hw : OppUse S w k
-      · rw [if_pos ((hiff j w hj).2 hw), if_pos hw]
+      · rw [ite_eq_left ((hiff j w hj).2 hw), ite_eq_left hw]
         ring
-      · rw [if_neg (mt (hiff j w hj).1 hw), if_neg hw]
+      · rw [ite_eq_right (mt (hiff j w hj).1 hw), ite_eq_right hw]
     have hL : (∑ j : Fin k, if OppUse S j k then κ j * cGram S K k j u else 0)
         = ∑ j : Fin k, ∑ w : Fin k, if OppUse S j k ∧ OppUse S w k then
             κ j * (cChol S K k u w * cChol S K k j w) else 0 := by
       refine Finset.sum_congr rfl fun j _ => ?_
       by_cases hj : OppUse S j k
-      · rw [if_pos hj, key j hj, Finset.mul_sum]
+      · rw [ite_eq_left hj, key j hj, Finset.mul_sum]
         refine Finset.sum_congr rfl fun w _ => ?_
         by_cases hw : OppUse S w k
-        · rw [if_pos hw, if_pos ⟨hj, hw⟩]
-        · rw [if_neg hw, if_neg (fun h => hw h.2)]
+        · rw [ite_eq_left hw, ite_eq_left ⟨hj, hw⟩]
+        · rw [ite_eq_right hw, ite_eq_right (fun h => hw h.2)]
           ring
-      · rw [if_neg hj]
+      · rw [ite_eq_right hj]
         symm
-        exact Finset.sum_eq_zero fun w _ => if_neg (fun h => hj h.1)
+        exact Finset.sum_eq_zero fun w _ => ite_eq_right (fun h => hj h.1)
     have hR : (∑ w : Fin k, if OppUse S w k then cChol S K k u w * lam w else 0)
         = ∑ j : Fin k, ∑ w : Fin k, if OppUse S j k ∧ OppUse S w k then
             κ j * (cChol S K k u w * cChol S K k j w) else 0 := by
       rw [Finset.sum_comm]
       refine Finset.sum_congr rfl fun w _ => ?_
       by_cases hw : OppUse S w k
-      · rw [if_pos hw]
+      · rw [ite_eq_left hw]
         simp only [lam, Finset.mul_sum]
         refine Finset.sum_congr rfl fun j _ => ?_
         by_cases hj : OppUse S j k
-        · rw [if_pos hj, if_pos ⟨hj, hw⟩]
+        · rw [ite_eq_left hj, ite_eq_left ⟨hj, hw⟩]
           ring
-        · rw [if_neg hj, if_neg (fun h => hj h.1)]
+        · rw [ite_eq_right hj, ite_eq_right (fun h => hj h.1)]
           ring
-      · rw [if_neg hw]
+      · rw [ite_eq_right hw]
         symm
-        exact Finset.sum_eq_zero fun j _ => if_neg (fun h => hw h.2)
+        exact Finset.sum_eq_zero fun j _ => ite_eq_right (fun h => hw h.2)
     rw [hL, hR]
   have hε : ∀ n : ℕ, ∀ hn : n < k, OppUse S n k → cZdotC S K k n = lam n := by
     intro n
@@ -298,9 +296,9 @@ theorem rect_zdot_class (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k 
     have h1 : ∑ w : Fin n, (if OppUse S w k then cChol S K k n w * (cZdotC S K k w - lam w) else 0) = 0 :=
       Finset.sum_eq_zero fun w _ => by
         by_cases hw : OppUse S w k
-        · rw [if_pos hw, ih w w.isLt (w.isLt.trans hn) hw, sub_self, mul_zero]
-        · rw [if_neg hw]
-    rw [h1, zero_add, if_pos hno] at h0
+        · rw [ite_eq_left hw, ih w w.isLt (w.isLt.trans hn) hw, sub_self, mul_zero]
+        · rw [ite_eq_right hw]
+    rw [h1, zero_add, ite_eq_left hno] at h0
     have := (mul_eq_zero.1 h0).resolve_left (hpiv n hn hno)
     exact sub_eq_zero.1 this
   have hbi : ∀ j : Fin k, OppUse S j k →
@@ -313,28 +311,28 @@ theorem rect_zdot_class (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k 
         else 0 := by
     intro j
     by_cases hj : OppUse S j k
-    · rw [if_pos hj, hbi j hj, Finset.mul_sum]
+    · rw [ite_eq_left hj, hbi j hj, Finset.mul_sum]
       refine Finset.sum_congr rfl fun w _ => ?_
       by_cases hw : OppUse S w k
-      · rw [if_pos ((hiff j w hj).2 hw), if_pos ⟨hj, hw⟩]
-      · rw [if_neg (mt (hiff j w hj).1 hw), if_neg (fun h => hw h.2)]
+      · rw [ite_eq_left ((hiff j w hj).2 hw), ite_eq_left ⟨hj, hw⟩]
+      · rw [ite_eq_right (mt (hiff j w hj).1 hw), ite_eq_right (fun h => hw h.2)]
         ring
-    · rw [if_neg hj]
+    · rw [ite_eq_right hj]
       symm
-      exact Finset.sum_eq_zero fun w _ => if_neg (fun h => hj h.1)
+      exact Finset.sum_eq_zero fun w _ => ite_eq_right (fun h => hj h.1)
   simp only [hl]
   rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun w _ => ?_
   by_cases hw : OppUse S w k
-  · rw [if_pos hw, hε w w.isLt hw]
+  · rw [ite_eq_left hw, hε w w.isLt hw]
     simp only [lam, Finset.sum_mul]
     refine Finset.sum_congr rfl fun j _ => ?_
     by_cases hj : OppUse S j k
-    · rw [if_pos ⟨hj, hw⟩, if_pos hj]
+    · rw [ite_eq_left ⟨hj, hw⟩, ite_eq_left hj]
       ring
-    · rw [if_neg (fun h => hj h.1), if_neg hj]
+    · rw [ite_eq_right (fun h => hj h.1), ite_eq_right hj]
       ring
-  · rw [if_neg hw]
-    exact Finset.sum_eq_zero fun j _ => if_neg (fun h => hw h.2)
+  · rw [ite_eq_right hw]
+    exact Finset.sum_eq_zero fun j _ => ite_eq_right (fun h => hw h.2)
 
 end TensorEngine.Blocks

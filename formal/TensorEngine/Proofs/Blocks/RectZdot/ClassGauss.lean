@@ -7,8 +7,6 @@ import TensorEngine.Proofs.Blocks.RectZdot.ClassGS
 import TensorEngine.Proofs.Blocks.RectZdot.Factor
 import TensorEngine.Proofs.Blocks.RectZdot.Gauss
 
-set_option linter.deprecated false
-
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
@@ -37,7 +35,7 @@ lemma eGauss_pair (hPL : BlockPL S) (hlab : LabInj S) {K t : ℕ} (ht : t < K) (
     sum_pair S hlab c a t (fun s => GenX.pg (rθ S K) 0 (eIdx t c a) s * eg δ s),
     sum_fin_upto (f := fun u => if cls S.mat S.tr u = cls S.mat S.tr t then bChol S K a t u * rd δ (eIdx u c a)
       else 0) hm (fun u hu => by simp only [bChol, cholRec_gt _ _ hu, zero_mul, ite_self]),
-    if_pos rfl, mul_add, Finset.mul_sum]
+    ite_eq_left rfl, mul_add, Finset.mul_sum]
   congr 1
   · refine Finset.sum_congr rfl fun u _ => ?_
     split_ifs with hu
@@ -60,18 +58,18 @@ lemma bGauss_formula (hPL : BlockPL S) (hlab : LabInj S) {K t : ℕ} (ht : t < K
 
 lemma plx_rd (N e : ℕ) : Plx fun ξ : Fin N → ℝ => rd ξ e := by
   by_cases h : e < N
-  · simp only [rd, dif_pos h]
+  · simp only [rd, dite_eq_left h]
     exact plx_coord _
-  · simp only [rd, dif_neg h]
+  · simp only [rd, dite_eq_right h]
     exact plx_const 0
 
 lemma plx_eGauss (K e : ℕ) : Plx fun ξ : Fin (K * (D * D)) → ℝ => eGauss S K e ξ := by
   unfold eGauss
   refine LocPL.finset_sum _ fun u _ => ?_
   by_cases h : (u : ℕ) ≤ e ∧ cls (eMat S) (eTr S) u = cls (eMat S) (eTr S) e
-  · simp only [h, and_self, if_true]
+  · simp only [h, and_self, ite_true]
     exact (plx_const _).mul (plx_coord u)
-  · simp only [h, if_false]
+  · simp only [h, ite_false]
     exact plx_const 0
 
 lemma plx_bGauss (K t : ℕ) (b : Fin D) : Plx fun ξ : Fin (K * (D * D)) → ℝ => bGauss S K t b ξ := by
@@ -88,9 +86,9 @@ lemma plx_cXi (K k : ℕ) (b : Fin D) (t : ℕ) : Plx fun ξ : Fin (K * (D * D))
   rw [h]
   refine (plx_const _).mul (((plx_const _).mul (plx_bGauss S K t b)).sub (LocPL.finset_sum _ fun u _ => ?_))
   by_cases hu : cls S.mat S.tr u = cls S.mat S.tr t
-  · simp only [hu, if_true]
+  · simp only [hu, ite_true]
     exact (plx_const _).mul (ih u u.isLt)
-  · simp only [hu, if_false]
+  · simp only [hu, ite_false]
     exact plx_const 0
 
 /-! ### The covariance of the Gaussian parts is the class Gram -/
@@ -155,7 +153,7 @@ lemma integral_bGauss_mul (hPL : BlockPL S) (hlab : LabInj S) {K k t j : ℕ} (h
   have hd : (Real.sqrt (S.dI (S.mat k)))⁻¹ * (Real.sqrt (S.dI (S.mat k)))⁻¹ = ((S.dI (S.mat k) : ℕ) : ℝ)⁻¹ := by
     rw [← mul_inv, Real.mul_self_sqrt (Nat.cast_nonneg _)]
   by_cases hu : cls S.mat S.tr u = cls S.mat S.tr t
-  · simp only [hu, hcls, if_true]
+  · simp only [hu, hcls, ite_true]
     rw [← hd]
     ring
   · simp [hu]

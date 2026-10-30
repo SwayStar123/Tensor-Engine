@@ -8,8 +8,6 @@ import TensorEngine.Proofs.Blocks.RectZdot.Coef
 import TensorEngine.Proofs.Blocks.Heads
 import TensorEngine.Proofs.Blocks.RectZdot.FirstUse
 
-set_option linter.deprecated false
-
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
@@ -124,7 +122,7 @@ lemma bGauss0 (hPL : BlockPL S) (hlab : LabInj S) (b : Fin D) (hb : (b : ℕ) < 
     bGauss S 2 0 b ξ = ∑ c : Fin (S.inD 0), cp c / Real.sqrt (S.dI (S.mat 0)) * rd ξ (eIdx 0 b (S.chI 0 c)) := by
   unfold bGauss
   refine Finset.sum_congr rfl fun c _ => ?_
-  rw [eGauss_first S hlab (by norm_num) b (S.chI 0 c) (first_zero S), hu.pg0 hPL hlab, if_pos ⟨hb, c.isLt⟩]
+  rw [eGauss_first S hlab (by norm_num) b (S.chI 0 c) (first_zero S), hu.pg0 hPL hlab, ite_eq_left ⟨hb, c.isLt⟩]
   rfl
 
 
@@ -167,7 +165,7 @@ lemma bZdot1 (hPL : BlockPL S) (hlab : LabInj S) (hd : 0 < S.dI (S.mat 0)) (a : 
   rw [(rect_zdot_coef S hPL hlab (by norm_num : 1 < 2) a).1 ξ, Fin.sum_univ_one]
   show (if OppUse S 0 1 then bZdotC S 2 1 0 (S.chO 1 a) * bDir S 2 (S.chO 1 a) ξ 0 else 0) = _
   have e : ((S.chO 1 a : Fin D) : ℕ) = (a : ℕ) := rfl
-  rw [if_pos hu.opp, hu.bZdotC1 hPL hlab hd, hu.bDir0, e]
+  rw [ite_eq_left hu.opp, hu.bZdotC1 hPL hlab hd, hu.bDir0, e]
   by_cases h : cp a = 0
   · simp [h]
   · field_simp
@@ -285,9 +283,9 @@ lemma prSpec_blockPL (dI : ℕ) : BlockPL (prSpec dI) := by
   refine ⟨fun b => ?_, PLx.const 0⟩
   show PLx (fun v : Fin (k + k * (2 + dI)) → ℝ => if k = 0 then prc b else rdc (viewB v) 0 b)
   by_cases h : k = 0
-  · simp only [h, if_true]
+  · simp only [h, ite_true]
     exact PLx.const _
-  · simp only [h, if_false]
+  · simp only [h, ite_false]
     exact plx_rdc _ _ _ _
 
 lemma prSpec_labInj (dI : ℕ) : LabInj (prSpec dI) := by

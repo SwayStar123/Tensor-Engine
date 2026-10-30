@@ -8,8 +8,6 @@ import TensorEngine.Proofs.Blocks.RectZdot.Class
 import TensorEngine.Proofs.Blocks.RectZdot.FirstUse
 import TensorEngine.Proofs.Blocks.RectZdot.Profile
 
-set_option linter.deprecated false
-
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
@@ -53,18 +51,18 @@ lemma pr2_blockPL : BlockPL (pr2Spec dI) := by
     if k = 0 then 1 else if k = 1 then prc b else if k = 2 then rdc (viewB v) 0 b + prc b
       else if k = 3 then rdc (viewB v) 1 b + rdc (viewB v) 2 b else 0)
   by_cases h0 : k = 0
-  · simp only [if_pos h0]
+  · simp only [ite_eq_left h0]
     exact PLx.const _
   by_cases h1 : k = 1
-  · simp only [if_neg h0, if_pos h1]
+  · simp only [ite_eq_right h0, ite_eq_left h1]
     exact PLx.const _
   by_cases h2 : k = 2
-  · simp only [if_neg h0, if_neg h1, if_pos h2]
+  · simp only [ite_eq_right h0, ite_eq_right h1, ite_eq_left h2]
     exact (plx_rdc _ _ _ _).add (PLx.const _)
   by_cases h3 : k = 3
-  · simp only [if_neg h0, if_neg h1, if_neg h2, if_pos h3]
+  · simp only [ite_eq_right h0, ite_eq_right h1, ite_eq_right h2, ite_eq_left h3]
     exact (plx_rdc _ _ _ _).add (plx_rdc _ _ _ _)
-  · simp only [if_neg h0, if_neg h1, if_neg h2, if_neg h3]
+  · simp only [ite_eq_right h0, ite_eq_right h1, ite_eq_right h2, ite_eq_right h3]
     exact PLx.const _
 
 /-! ### The class structure and the inputs of `pr2Spec` -/
@@ -140,13 +138,13 @@ lemma pr2_asm0 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) (ξ : Fin (4 * ((2 + dI) 
     rw [this, zG_first_pair P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num) (first_zero P2) (nopp_zero P2) b c ξ,
       pr2_bChol00]
     by_cases hc : (c : ℕ) < 1
-    · rw [if_pos hc, if_pos ⟨hb, hc⟩]
+    · rw [ite_eq_left hc, ite_eq_left ⟨hb, hc⟩]
       simp
-    · rw [if_neg hc, if_neg (fun h => hc h.2), zero_mul]
+    · rw [ite_eq_right hc, ite_eq_right (fun h => hc h.2), zero_mul]
   rw [Finset.sum_congr rfl fun c _ => h1 c, Finset.sum_eq_single (⟨0, by omega⟩ : Fin (2 + dI))]
   · simp
   · intro c _ hc
-    rw [if_neg]
+    rw [ite_eq_right]
     intro h
     exact hc (Fin.ext (by simp at h ⊢; omega))
   · simp
@@ -159,7 +157,7 @@ lemma pr2_g_mean (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) :
 lemma pr2_g_sq (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) :
     ∫ ξ, pr2Row dI ξ 0 b * pr2Row dI ξ 0 b ∂(stdPi (4 * ((2 + dI) * (2 + dI)))) = 1 := by
   simp_rw [pr2_asm0 dI b hb]
-  rw [integral_rd_mul_rd, if_pos]
+  rw [integral_rd_mul_rd, ite_eq_left]
   exact ⟨rfl, eIdx_lt (by norm_num) _ _⟩
 
 lemma pr2_g_integrable (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) :
@@ -225,13 +223,13 @@ lemma pr2_bGram22 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) : bGram P2 4 b 2 2 = 1
 
 lemma pr2_bChol11 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) : bChol P2 4 b 1 1 = prc b := by
   unfold bChol
-  rw [cholRec_diag, Fin.sum_univ_one, Fin.val_zero, if_neg (pr2_cls01 dI), pr2_bGram11, sub_zero,
+  rw [cholRec_diag, Fin.sum_univ_one, Fin.val_zero, ite_eq_right (pr2_cls01 dI), pr2_bGram11, sub_zero,
     Real.sqrt_mul_self (pr2_prc_pos dI b hb).le]
 
 lemma pr2_bChol21 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) : bChol P2 4 b 2 1 = prc b := by
   unfold bChol
   rw [cholRec_lt_same _ _ (by norm_num : 1 < 2) (pr2_cls_12 dI), Fin.sum_univ_one, Fin.val_zero,
-    if_neg (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)),
+    ite_eq_right (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)),
     pr2_bGram21 dI b hb]
   have := pr2_bChol11 dI b hb
   unfold bChol at this
@@ -244,13 +242,13 @@ lemma pr2_bChol22 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) : bChol P2 4 b 2 2 = 1
   have h21 := pr2_bChol21 dI b hb
   unfold bChol at h21 ⊢
   rw [cholRec_diag, Fin.sum_univ_two, Fin.val_zero, Fin.val_one,
-    if_neg (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)), if_pos (pr2_cls_12 dI), h21, pr2_bGram22 dI b hb]
+    ite_eq_right (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)), ite_eq_left (pr2_cls_12 dI), h21, pr2_bGram22 dI b hb]
   have : 1 + prc b * prc b - (0 + prc b ^ 2) = 1 := by ring
   rw [this, Real.sqrt_one]
 
 lemma pr2_bDir1 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) :
     bDir P2 4 b ξ 1 = 1 := by
-  rw [bDir.eq_1, Fin.sum_univ_one, Fin.val_zero, if_neg (pr2_cls01 dI), pr2_bChol11 dI b hb, pr2_bInp1]
+  rw [bDir.eq_1, Fin.sum_univ_one, Fin.val_zero, ite_eq_right (pr2_cls01 dI), pr2_bChol11 dI b hb, pr2_bInp1]
   have := (pr2_prc_pos dI b hb).ne'
   field_simp
   simp
@@ -258,7 +256,7 @@ lemma pr2_bDir1 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) (ξ : Fin (4 * ((2 + dI)
 lemma pr2_bDir2 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) :
     bDir P2 4 b ξ 2 = bInp P2 4 2 b ξ - prc b := by
   rw [bDir.eq_1, Fin.sum_univ_two, Fin.val_zero, Fin.val_one,
-    if_neg (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)), if_pos (pr2_cls_12 dI), pr2_bChol22 dI b hb,
+    ite_eq_right (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)), ite_eq_left (pr2_cls_12 dI), pr2_bChol22 dI b hb,
     pr2_bChol21 dI b hb, pr2_bDir1 dI b hb]
   simp
 
@@ -317,12 +315,12 @@ lemma pr2_bZdotC (hI : 0 < dI) {t : ℕ} (ht : t < 3) (ho : OppUse P2 t 3) (a : 
 
 lemma pr2_bZdotC1 (hI : 0 < dI) (a : Fin ((P2).outD 3)) :
     bZdotC P2 4 3 1 ((P2).chO 3 a) = 2 * prc ((P2).chO 3 a) := by
-  rw [pr2_bZdotC dI hI (by norm_num) (pr2_opp1 dI) a, if_pos rfl, if_pos (pr2_cls_12 dI),
+  rw [pr2_bZdotC dI hI (by norm_num) (pr2_opp1 dI) a, ite_eq_left rfl, ite_eq_left (pr2_cls_12 dI),
     pr2_bChol11 dI _ (pr2_chO_lt dI a), pr2_bChol21 dI _ (pr2_chO_lt dI a)]
   ring
 
 lemma pr2_bZdotC2 (hI : 0 < dI) (a : Fin ((P2).outD 3)) : bZdotC P2 4 3 2 ((P2).chO 3 a) = 1 := by
-  rw [pr2_bZdotC dI hI (by norm_num) (pr2_opp2 dI) a, if_pos (pr2_cls_12 dI).symm, if_pos rfl,
+  rw [pr2_bZdotC dI hI (by norm_num) (pr2_opp2 dI) a, ite_eq_left (pr2_cls_12 dI).symm, ite_eq_left rfl,
     pr2_bChol22 dI _ (pr2_chO_lt dI a)]
   have : bChol P2 4 ((P2).chO 3 a) 1 2 = 0 := cholRec_gt _ _ (by norm_num)
   rw [this, zero_add]
@@ -334,7 +332,7 @@ lemma pr2_bZdot (hI : 0 < dI) (a : Fin ((P2).outD 3)) (ξ : Fin (4 * ((2 + dI) *
     Fin.sum_univ_eq_sum_range (fun t => if OppUse P2 t 3 then bZdotC P2 4 3 t ((P2).chO 3 a) *
       bDir P2 4 ((P2).chO 3 a) ξ t else 0) 3]
   simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add]
-  rw [if_neg (pr2_nopp_0 dI), if_pos (pr2_opp1 dI), if_pos (pr2_opp2 dI), pr2_bZdotC1 dI hI,
+  rw [ite_eq_right (pr2_nopp_0 dI), ite_eq_left (pr2_opp1 dI), ite_eq_left (pr2_opp2 dI), pr2_bZdotC1 dI hI,
     pr2_bZdotC2 dI hI, pr2_bDir1 dI _ (pr2_chO_lt dI a), pr2_bDir2 dI _ (pr2_chO_lt dI a), pr2_bInp1]
   ring
 
@@ -373,7 +371,7 @@ lemma pr2_cGram22 : cGram P2 4 3 2 2 = 7 / 2 := by
 
 lemma pr2_cChol11 : cChol P2 4 3 1 1 = Real.sqrt (5 / 2) := by
   unfold cChol
-  rw [cholRec_diag, Fin.sum_univ_one, Fin.val_zero, if_neg (pr2_cls01 dI)]
+  rw [cholRec_diag, Fin.sum_univ_one, Fin.val_zero, ite_eq_right (pr2_cls01 dI)]
   have := pr2_cGram11 dI
   unfold cGram at this ⊢
   rw [this, sub_zero]
@@ -383,7 +381,7 @@ lemma pr2_cChol21 : cChol P2 4 3 2 1 = Real.sqrt (5 / 2) := by
   have h21 := pr2_cGram21 dI
   unfold cChol at h11 ⊢
   rw [cholRec_lt_same _ _ (by norm_num : 1 < 2) (pr2_cls_12 dI), Fin.sum_univ_one, Fin.val_zero,
-    if_neg (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)), h11, sub_zero]
+    ite_eq_right (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)), h11, sub_zero]
   have h21' : cGram P2 4 3 2 1 = 5 / 2 := h21
   rw [h21']
   exact Real.div_sqrt
@@ -393,7 +391,7 @@ lemma pr2_cChol22 : cChol P2 4 3 2 2 = 1 := by
   have h22 := pr2_cGram22 dI
   unfold cChol at h21 ⊢
   rw [cholRec_diag, Fin.sum_univ_two, Fin.val_zero, Fin.val_one,
-    if_neg (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)), if_pos (pr2_cls_12 dI), h21]
+    ite_eq_right (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)), ite_eq_left (pr2_cls_12 dI), h21]
   have h22' : cGram P2 4 3 2 2 = 7 / 2 := h22
   rw [h22', zero_add, Real.sq_sqrt (by norm_num)]
   norm_num
@@ -436,7 +434,7 @@ lemma pr2_cZdotC1 (hI : 0 < dI) : cZdotC P2 4 3 1 = Real.sqrt 10 := by
   have h := pr2_cZ_eq dI hI (u := 1) (by norm_num) (pr2_opp1 dI) (by rw [pr2_cChol11]; positivity)
   rw [Fin.sum_univ_eq_sum_range (fun w => if OppUse P2 w 3 then cChol P2 4 3 1 w * cZdotC P2 4 3 w else 0) 3] at h
   simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add] at h
-  rw [if_neg (pr2_nopp_0 dI), if_pos (pr2_opp1 dI), if_pos (pr2_opp2 dI), pr2_cChol11, pr2_cChol12, zero_mul,
+  rw [ite_eq_right (pr2_nopp_0 dI), ite_eq_left (pr2_opp1 dI), ite_eq_left (pr2_opp2 dI), pr2_cChol11, pr2_cChol12, zero_mul,
     add_zero, pr2_sum_out, pr2_sum_out] at h
   rw [pr2_bGram11, pr2_bGram12 dI _ (pr2_chO_lt dI _), pr2_bGram11, pr2_bGram12 dI _ (pr2_chO_lt dI _),
     pr2_prc_chO0, pr2_prc_chO1] at h
@@ -452,7 +450,7 @@ lemma pr2_cZdotC2 (hI : 0 < dI) : cZdotC P2 4 3 2 = 1 := by
   have h := pr2_cZ_eq dI hI (u := 2) (by norm_num) (pr2_opp2 dI) (by rw [pr2_cChol22]; norm_num)
   rw [Fin.sum_univ_eq_sum_range (fun w => if OppUse P2 w 3 then cChol P2 4 3 2 w * cZdotC P2 4 3 w else 0) 3] at h
   simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add] at h
-  rw [if_neg (pr2_nopp_0 dI), if_pos (pr2_opp1 dI), if_pos (pr2_opp2 dI), pr2_cChol21, pr2_cChol22, h1,
+  rw [ite_eq_right (pr2_nopp_0 dI), ite_eq_left (pr2_opp1 dI), ite_eq_left (pr2_opp2 dI), pr2_cChol21, pr2_cChol22, h1,
     pr2_sum_out, pr2_sum_out] at h
   rw [pr2_bGram21 dI _ (pr2_chO_lt dI _), pr2_bGram22 dI _ (pr2_chO_lt dI _), pr2_bGram21 dI _ (pr2_chO_lt dI _),
     pr2_bGram22 dI _ (pr2_chO_lt dI _), pr2_prc_chO0, pr2_prc_chO1] at h

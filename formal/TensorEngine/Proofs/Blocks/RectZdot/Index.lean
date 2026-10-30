@@ -92,8 +92,8 @@ lemma oppClass_eIdx_iff (hlab : LabInj S) {k : ℕ} (a : Fin (S.outD k)) (b : Fi
       exact hw)
     refine ⟨s, ?_, hOpp⟩
     obtain ⟨-, ha, hb⟩ := hlab _ _ _ _ _ _ h1
-    cases hk : S.tr k <;> simp only [hk, h2', Bool.not_false, Bool.not_true, Bool.false_eq_true, if_false,
-      if_true] at ha hb
+    cases hk : S.tr k <;> simp only [hk, h2', Bool.not_false, Bool.not_true, Bool.false_eq_true, ite_false,
+      ite_true] at ha hb
     · rw [ha, hb]
     · rw [ha, hb]
   · rintro ⟨t, ht, hc⟩
@@ -103,8 +103,8 @@ lemma oppClass_eIdx_iff (hlab : LabInj S) {k : ℕ} (a : Fin (S.outD k)) (b : Fi
       cases hs : S.tr s <;> cases hk : S.tr k <;> simp_all
     rw [hw]
     refine ⟨?_, htr⟩
-    cases hk : S.tr k <;> simp only [hk, h2', Bool.not_false, Bool.not_true, Bool.false_eq_true, if_false,
-      if_true]
+    cases hk : S.tr k <;> simp only [hk, h2', Bool.not_false, Bool.not_true, Bool.false_eq_true, ite_false,
+      ite_true]
 
 /-! ### The embedded input at a pair -/
 
@@ -122,14 +122,14 @@ lemma inpM_eIdx {K k : ℕ} (hk : k < K) (a : Fin (S.outD k)) (b : Fin (S.inD k)
       = S.Φ k (mrect D (fun c : Fin (eIdx k (S.chO k a) (S.chI k b)) => GenX.pg (rθ S K) 4 c c) k)
           (fun t : Fin k => asmRow D (fun c : Fin (eIdx k (S.chO k a) (S.chI k b)) =>
             GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ (Fin.castLE hle c)) t) (S.chI k b) := by
-    exact (eφ_block S k (S.chO k a) (S.chI k b) _ _).trans (if_pos hv)
+    exact (eφ_block S k (S.chO k a) (S.chI k b) _ _).trans (ite_eq_left hv)
   have hm : mrect D (fun c : Fin (eIdx k (S.chO k a) (S.chI k b)) =>
         GenX.pg (rθ S K) 4 c c) k = fun c : Fin k => GenX.pg (rθ S K) 4 (c * (D * D)) (c * (D * D)) := by
     funext t
     have ht : (t : ℕ) * (D * D) < eIdx k (S.chO k a) (S.chI k b) :=
       (Nat.mul_lt_mul_of_pos_right t.isLt (Nat.mul_pos S.hD S.hD)).trans_le (le_eIdx k _ _)
     unfold mrect
-    rw [rd, dif_pos ht]
+    rw [rd, dite_eq_left ht]
   have hr : (fun t : Fin k => asmRow D (fun c : Fin (eIdx k (S.chO k a) (S.chI k b)) =>
         GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ (Fin.castLE hle c)) t)
       = fun t : Fin k => asmRow D (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ) t := by
@@ -139,7 +139,7 @@ lemma inpM_eIdx {K k : ℕ} (hk : k < K) (a : Fin (S.outD k)) (b : Fin (S.inD k)
     have h2 := le_eIdx k (S.chO k a) (S.chI k b)
     nlinarith
   unfold inpM
-  rw [dif_pos hle, eσ_eIdx, hφ, hm, hr]
+  rw [dite_eq_left hle, eσ_eIdx, hφ, hm, hr]
   unfold bInp
   ring
 
@@ -169,7 +169,7 @@ lemma plx_bInp (hPL : BlockPL S) (K k : ℕ) (b : Fin D) :
     split_ifs with ht
     · rfl
     · unfold GenX.pg
-      rw [dif_neg ht]
+      rw [dite_eq_right ht]
   exact ⟨L, p, hb ▸ h⟩
 
 end TensorEngine.Blocks

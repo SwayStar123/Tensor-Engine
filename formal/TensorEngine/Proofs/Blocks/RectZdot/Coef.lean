@@ -10,8 +10,6 @@ import TensorEngine.Proofs.Blocks.RectZdot.Gauss
 import TensorEngine.Proofs.Blocks.RectZdot.Orth
 import TensorEngine.Proofs.TrainedRules.ZdotBound
 
-set_option linter.deprecated false
-
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
@@ -39,9 +37,9 @@ lemma plx_bRes (hPL : BlockPL S) (K k : ℕ) (b : Fin D) : Plx (bRes S K k b) :=
       bChol S K b k s * bDir S K b ξ s else 0 := by
     refine LocPL.finset_sum _ fun s _ => ?_
     by_cases hs : cls S.mat S.tr s = cls S.mat S.tr k
-    · simp only [hs, if_true]
+    · simp only [hs, ite_true]
       exact (plx_const _).mul (plx_bDir S hPL K b s)
-    · simp only [hs, if_false]
+    · simp only [hs, ite_false]
       exact plx_const 0
   exact h1.sub h2
 
@@ -77,7 +75,7 @@ lemma sum_opp_pair (hlab : LabInj S) {k : ℕ} (a : Fin (S.outD k)) (b : Fin (S.
   · exact Finset.mem_range.2 (eIdx_lt_eIdx_of_lt (Finset.mem_range.1 ht) _ _ _ _)
   · have hc : cls (eMat S) (eTr S) e = oppClass (eMat S) (eTr S) (eIdx k (S.chO k a) (S.chI k b)) := by
       by_contra h
-      exact hne (if_neg h)
+      exact hne (ite_eq_right h)
     obtain ⟨t, rfl, hopp⟩ := (oppClass_eIdx_iff S hlab a b e).1 hc
     have htk : t < k := by
       by_contra hge
@@ -120,7 +118,7 @@ theorem eZdotC_pair (hPL : BlockPL S) (hlab : LabInj S) {K k t : ℕ} (hk : k < 
   funext ξ
   have h2 : Fin.castLE hle ⟨eIdx t (S.chI k b) (S.chO k a), he'⟩
       = ⟨eIdx t (S.chI k b) (S.chO k a), he'.trans_le hle⟩ := rfl
-  rw [rect_res_channel S hPL hlab hk a b ξ, rd, dif_pos (he'.trans_le hle)]
+  rw [rect_res_channel S hPL hlab hk a b ξ, rd, dite_eq_left (he'.trans_le hle)]
   show ξ (Fin.castLE hle ⟨_, he'⟩) * _ = _
   rw [h2]
   ring
@@ -143,12 +141,12 @@ theorem rect_zdot_coef (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k <
     rw [Finset.sum_comm]
     refine Finset.sum_congr rfl fun t _ => ?_
     by_cases ht : OppUse S t k
-    · simp only [if_pos ht]
+    · simp only [ite_eq_left ht]
       unfold bZdotC
       rw [Finset.sum_mul]
       refine Finset.sum_congr rfl fun b _ => ?_
       rw [dir_eIdx_opp S hPL hlab hk t.isLt ht a b ξ]
-    · simp only [if_neg ht, Finset.sum_const_zero]
+    · simp only [ite_eq_right ht, Finset.sum_const_zero]
   · unfold bZdotC
     rw [Finset.sum_div]
     exact Finset.sum_congr rfl fun b _ => eZdotC_pair S hPL hlab hk htk ht a b
@@ -178,13 +176,13 @@ theorem rect_zdot_bessel (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k
       unfold bBuilt
       refine Finset.sum_congr rfl fun t _ => ?_
       by_cases ht : OppUse S t k
-      · simp only [if_pos ht]
+      · simp only [ite_eq_left ht]
         refine Finset.sum_congr rfl fun a _ => ?_
         unfold bProj
         congr 2
         funext ξ
-        rw [rd, dif_pos (eIdx_lt (t.isLt.trans hk) _ _)]
-      · simp only [if_neg ht, Finset.sum_const_zero]
+        rw [rd, dite_eq_left (eIdx_lt (t.isLt.trans hk) _ _)]
+      · simp only [ite_eq_right ht, Finset.sum_const_zero]
     rw [hbuilt]
     calc _ ≤ ∫ ξ, bRes S K k (S.chI k b) ξ * bRes S K k (S.chI k b) ξ ∂(stdPi (K * (D * D))) := hbes
       _ = _ := by simp only [sq]
@@ -194,7 +192,7 @@ theorem rect_zdot_bessel (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k
           (if OppUse S t k then bProj S K k t (S.chO k a) (S.chI k b) ^ 2 else 0) := by
       intro a t
       by_cases ht : OppUse S t k
-      · simp only [if_pos ht]
+      · simp only [ite_eq_left ht]
         rw [(rect_zdot_coef S hPL hlab hk a).2 t t.isLt ht, Finset.sum_div]
         calc _ ≤ (Finset.univ : Finset (Fin (S.inD k))).card
               * ∑ b : Fin (S.inD k), (bProj S K k t (S.chO k a) (S.chI k b) / Real.sqrt (S.dI (S.mat k))) ^ 2 :=
@@ -202,7 +200,7 @@ theorem rect_zdot_bessel (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k
           _ = _ := by
             simp only [div_pow, Real.sq_sqrt hd, Finset.card_univ, Fintype.card_fin, ← Finset.sum_div]
             ring
-      · simp only [if_neg ht, Finset.sum_const_zero, mul_zero, le_refl]
+      · simp only [ite_eq_right ht, Finset.sum_const_zero, mul_zero, le_refl]
     have hsw : ∀ g : Fin (S.outD k) → Fin k → Fin (S.inD k) → ℝ,
         ∑ a, ∑ t, ∑ b, g a t b = ∑ b, ∑ t, ∑ a, g a t b := fun g =>
       calc _ = ∑ a, ∑ b, ∑ t, g a t b := Finset.sum_congr rfl fun a _ => Finset.sum_comm
@@ -219,8 +217,8 @@ theorem rect_zdot_bessel (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k
         unfold bBuilt
         refine Finset.sum_congr rfl fun t _ => ?_
         by_cases ht : OppUse S t k
-        · simp only [if_pos ht]
-        · simp only [if_neg ht, Finset.sum_const_zero]
+        · simp only [ite_eq_left ht]
+        · simp only [ite_eq_right ht, Finset.sum_const_zero]
 
 /-! ### Gradient independence -/
 
@@ -248,7 +246,7 @@ theorem rect_zdot_gia_all (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : 
   by_cases ht : OppUse S t k
   · have : bZdotC S K k t (S.chO k a) = 0 :=
       Finset.sum_eq_zero fun b _ => rect_zdot_gia S hPL hlab hk t.isLt ht (hind t t.isLt ht) a b
-    rw [if_pos ht, this, zero_mul]
-  · rw [if_neg ht]
+    rw [ite_eq_left ht, this, zero_mul]
+  · rw [ite_eq_right ht]
 
 end TensorEngine.Blocks

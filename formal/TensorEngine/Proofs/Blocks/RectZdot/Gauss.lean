@@ -19,9 +19,9 @@ open Limits (PseudoLipschitz)
 lemma continuous_rd {N : ℕ} (e : ℕ) : Continuous fun ξ : Fin N → ℝ => rd ξ e := by
   unfold rd
   by_cases h : e < N
-  · simp only [dif_pos h]
+  · simp only [dite_eq_left h]
     exact continuous_apply _
-  · simp only [dif_neg h]
+  · simp only [dite_eq_right h]
     exact continuous_const
 
 lemma abs_rd_le {N : ℕ} (ξ : Fin N → ℝ) (e : ℕ) : |rd ξ e| ≤ 1 + ‖ξ‖ := by
@@ -63,7 +63,7 @@ lemma integral_rd_mul_rd (N e e' : ℕ) :
       simp [Fin.ext_iff, he]
     · have : ∀ ξ : Fin N → ℝ, rd ξ e' = 0 := fun ξ => by simp [rd, he']
       simp only [this, mul_zero, integral_zero]
-      rw [if_neg]
+      rw [ite_eq_right]
       rintro ⟨rfl, -⟩
       exact he' he
   · have : ∀ ξ : Fin N → ℝ, rd ξ e = 0 := fun ξ => by simp [rd, he]
@@ -75,10 +75,10 @@ lemma integral_lin_mul_lin {N : ℕ} {ι : Type*} (s : Finset ι) (u w : ι → 
     ∫ ξ : Fin N → ℝ, (∑ i ∈ s, u i * rd ξ (e i)) * ∑ j ∈ s, w j * rd ξ (e j) ∂(stdPi N)
       = ∑ i ∈ s, u i * w i := by
   simp_rw [Finset.sum_mul]
-  rw [integral_finset_sum _ fun i _ => ?_]
+  rw [integral_finsetSum _ fun i _ => ?_]
   · refine Finset.sum_congr rfl fun i hi => ?_
     simp_rw [Finset.mul_sum]
-    rw [integral_finset_sum _ fun j _ => ?_]
+    rw [integral_finsetSum _ fun j _ => ?_]
     · have hij : ∀ j ∈ s, ∫ ξ : Fin N → ℝ, u i * rd ξ (e i) * (w j * rd ξ (e j)) ∂(stdPi N)
           = u i * w j * (if e i = e j then 1 else 0) := by
         intro j hj
@@ -87,12 +87,12 @@ lemma integral_lin_mul_lin {N : ℕ} {ι : Type*} (s : Finset ι) (u w : ι → 
         simp_rw [h]
         rw [integral_const_mul, integral_rd_mul_rd]
         by_cases hh : e i = e j
-        · rw [if_pos hh, if_pos ⟨hh, hlt i hi⟩, mul_one]
-        · rw [if_neg hh, if_neg (fun h => hh h.1), mul_zero]
+        · rw [ite_eq_left hh, ite_eq_left ⟨hh, hlt i hi⟩, mul_one]
+        · rw [ite_eq_right hh, ite_eq_right (fun h => hh h.1), mul_zero]
       rw [Finset.sum_congr rfl hij, Finset.sum_eq_single_of_mem i hi]
       · simp
       · intro j hj hji
-        rw [if_neg (fun h => hji (hinj hj hi h.symm)), mul_zero]
+        rw [ite_eq_right (fun h => hji (hinj hj hi h.symm)), mul_zero]
     · have h : ∀ ξ : Fin N → ℝ, u i * rd ξ (e i) * (w j * rd ξ (e j)) = (u i * w j) * (rd ξ (e i) * rd ξ (e j)) :=
         fun ξ => by ring
       simp_rw [h]
@@ -102,7 +102,7 @@ lemma integral_lin_mul_lin {N : ℕ} {ι : Type*} (s : Finset ι) (u w : ι → 
       rw [Finset.mul_sum]
       exact Finset.sum_congr rfl fun j _ => by ring
     simp_rw [h]
-    exact integrable_finset_sum _ fun j _ => (integrable_rd_mul N _ _).const_mul _
+    exact integrable_finsetSum _ fun j _ => (integrable_rd_mul N _ _).const_mul _
 
 /-- The pairing of one coordinate with a linear combination of distinct coordinates. -/
 lemma integral_rd_mul_lin {N : ℕ} {ι : Type*} (s : Finset ι) (w : ι → ℝ) (e : ι → ℕ) (i0 : ι) (hi0 : i0 ∈ s)

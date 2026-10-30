@@ -6,8 +6,6 @@
 import TensorEngine.Proofs.Blocks.RectZdot.Index
 import TensorEngine.Proofs.Programs.General.X.MCalc
 
-set_option linter.deprecated false
-
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
@@ -40,7 +38,7 @@ lemma sum_reindex (c : ℕ → Fin M) (c' : ℕ → Fin M') (ι : ℕ → ℕ) (
   · exact Finset.mem_range.2 (hmono (Finset.mem_range.1 ht))
   · have hc : c e = c (ι n) := by
       by_contra h
-      exact hne (if_neg h)
+      exact hne (ite_eq_right h)
     obtain ⟨s, rfl⟩ := hsurj n e (Finset.mem_range.1 he) hc
     refine ⟨s, Finset.mem_range.2 (hmono.lt_iff_lt.1 (Finset.mem_range.1 he)), ?_, rfl⟩
     rw [hpt]
@@ -74,9 +72,9 @@ theorem cholRec_transport (c : ℕ → Fin M) (c' : ℕ → Fin M') (Γ Γ' : �
         refine Finset.sum_congr rfl fun t _ => ?_
         rw [← hc]
         by_cases ht : c' t = c' s
-        · rw [if_pos ht, if_pos ht, ihk s hsk t (hsk.trans hkN) hsκ, ihs t t.isLt hkN hκ]
+        · rw [ite_eq_left ht, ite_eq_left ht, ihk s hsk t (hsk.trans hkN) hsκ, ihs t t.isLt hkN hκ]
           ring
-        · rw [if_neg ht, if_neg ht, mul_zero]
+        · rw [ite_eq_right ht, ite_eq_right ht, mul_zero]
       rw [hsum]
       by_cases h0 : cholRec c' Γ' s s = 0
       · simp [h0]
@@ -90,9 +88,9 @@ theorem cholRec_transport (c : ℕ → Fin M) (c' : ℕ → Fin M') (Γ Γ' : �
       rw [Finset.mul_sum]
       refine Finset.sum_congr rfl fun t _ => ?_
       by_cases ht : c' t = c' s
-      · rw [if_pos ht, if_pos ht, ihs t t.isLt hkN hκ]
+      · rw [ite_eq_left ht, ite_eq_left ht, ihs t t.isLt hkN hκ]
         ring
-      · rw [if_neg ht, if_neg ht, mul_zero]
+      · rw [ite_eq_right ht, ite_eq_right ht, mul_zero]
     rw [hsum, ← mul_sub, Real.sqrt_mul (sq_nonneg lam), Real.sqrt_sq hlam.le]
   · rw [cholRec_gt c Γ (hmono hks), cholRec_gt c' Γ' hks, mul_zero]
 
@@ -150,7 +148,7 @@ lemma exists_of_cls_eIdx (hlab : LabInj S) (a b : Fin D) (u e : ℕ)
   obtain ⟨-, ha, hb⟩ := hlab _ _ _ _ _ _ h1
   rw [h2] at ha hb
   refine ⟨s, ?_⟩
-  cases htr : S.tr u <;> simp only [htr, Bool.false_eq_true, if_false, if_true] at ha hb <;> rw [ha, hb]
+  cases htr : S.tr u <;> simp only [htr, Bool.false_eq_true, ite_false, ite_true] at ha hb <;> rw [ha, hb]
 
 lemma eMat_eq_of_cls (hlab : LabInj S) (a b : Fin D) {s u : ℕ} (h : cls S.mat S.tr s = cls S.mat S.tr u) :
     eMat S (eIdx s a b) = eMat S (eIdx u a b) :=
@@ -224,7 +222,7 @@ lemma dir_eIdx_gen (hPL : BlockPL S) (hlab : LabInj S) {K : ℕ} (ξ : Fin (K * 
   rw [sg_dir_rec (eMat S) (eTr S) (eσ S) (eφ S) (hlt.trans huK) (rθ S K) ξ]
   have h3 : GenX.pg (rθ S K) 3 (eIdx s a b) (eIdx s a b)
       = ((Real.sqrt (S.dI (S.mat s)))⁻¹ * bChol S K b s s)⁻¹ := by
-    rw [pg_star_lam (eMat S) (eTr S) (eσ S) (eφ S) (eψ S) hφ (hlt.trans huK), if_pos ⟨u, hu, hmu⟩,
+    rw [pg_star_lam (eMat S) (eTr S) (eσ S) (eφ S) (eψ S) hφ (hlt.trans huK), ite_eq_left ⟨u, hu, hmu⟩,
       pg_star_chol (eMat S) (eTr S) (eσ S) (eψ S) hφ (hlt.trans huK) le_rfl, hchol s s hsK rfl]
   have hsum : (∑ t : Fin (eIdx s a b), if cls (eMat S) (eTr S) t = cls (eMat S) (eTr S) (eIdx s a b) then
         GenX.pg (rθ S K) 0 (eIdx s a b) t * sg (rSt S K ξ) 1 t else 0)
@@ -234,12 +232,12 @@ lemma dir_eIdx_gen (hPL : BlockPL S) (hlab : LabInj S) {K : ℕ} (ξ : Fin (K * 
     refine Finset.sum_congr rfl fun t _ => ?_
     by_cases ht : cls S.mat S.tr t = cls S.mat S.tr s
     · have hts : eIdx t a b < eIdx s a b := strictMono_eIdx a b t.isLt
-      rw [if_pos ht, if_pos ht,
+      rw [ite_eq_left ht, ite_eq_left ht,
         pg_star_chol (eMat S) (eTr S) (eσ S) (eψ S) hφ (hlt.trans huK) hts.le, hchol s t hsK rfl,
         ih t t.isLt a b ((S.outD_eq_of_cls ht).1 ▸ ha) ((S.outD_eq_of_cls ht).2 ▸ hb)
           ⟨u, Finset.mem_Ioo.2 ⟨hts.trans hlt, huK⟩, hmu.trans (eMat_eq_of_cls S hlab a b ht.symm)⟩]
       ring
-    · rw [if_neg ht, if_neg ht, mul_zero]
+    · rw [ite_eq_right ht, ite_eq_right ht, mul_zero]
   rw [h3, hsum, inpM_eIdx' S hsK a b ha hb, bDir, div_eq_inv_mul, mul_inv, ← mul_sub]
   have hl : ((Real.sqrt (S.dI (S.mat s)))⁻¹)⁻¹ * (Real.sqrt (S.dI (S.mat s)))⁻¹ = 1 := inv_mul_cancel₀ hlam.ne'
   calc _ = ((Real.sqrt (S.dI (S.mat s)))⁻¹)⁻¹ * (Real.sqrt (S.dI (S.mat s)))⁻¹ * (bChol S K b s s)⁻¹ *
@@ -267,7 +265,7 @@ lemma inpM_stage {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ �
         (zG mat tr σ φ e (thetaStarG mat tr σ φ ψ K e) (fun i => ξ (Fin.castLE h i)))
       = inpM σ φ (thetaStarG mat tr σ φ ψ K K) K e (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) := by
   unfold inpM
-  rw [dif_pos le_rfl, dif_pos h]
+  rw [dite_eq_left le_rfl, dite_eq_left h]
   congr 2
   · funext b
     exact (pg_thetaStarGM_stage mat tr σ φ ψ h 4 b.isLt b.isLt).symm
@@ -294,8 +292,8 @@ lemma res_eIdx_gen (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) 
           (eIdx k a b) u * sg (rSt S K ξ) 1 u := by
     intro u
     rw [cholRec_congr (cls (eMat S) (eTr S)) (eIdx k a b)
-      (fun c d hc hd => (gramGM_stage (eMat S) (eTr S) (eσ S) hφ hle hc hd).symm) u, sg, dif_pos u.isLt, sg,
-      dif_pos (u.isLt.trans_le hle)]
+      (fun c d hc hd => (gramGM_stage (eMat S) (eTr S) (eσ S) hφ hle hc hd).symm) u, sg, dite_eq_left u.isLt, sg,
+      dite_eq_left (u.isLt.trans_le hle)]
     congr 1
     exact (stG_stage (eMat S) (eTr S) (eσ S) (eφ S) (eψ S) hle ξ ⟨u, u.isLt⟩ 1).symm
   simp only [hstage]
@@ -309,12 +307,12 @@ lemma res_eIdx_gen (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) 
     intro s
     by_cases hs : cls S.mat S.tr s = cls S.mat S.tr k
     · have hsk : (s : ℕ) < k := s.isLt
-      rw [if_pos hs, if_pos hs, hchol k s hk rfl, dir_eIdx_gen S hPL hlab ξ s a b
+      rw [ite_eq_left hs, ite_eq_left hs, hchol k s hk rfl, dir_eIdx_gen S hPL hlab ξ s a b
         ((S.outD_eq_of_cls hs).1 ▸ ha) ((S.outD_eq_of_cls hs).2 ▸ hb)
         ⟨eIdx k a b, Finset.mem_Ioo.2 ⟨eIdx_lt_eIdx_of_lt hsk _ _ _ _, eIdx_lt hk _ _⟩,
           (eMat_eq_of_cls S hlab a b hs).symm⟩]
       ring
-    · rw [if_neg hs, if_neg hs, mul_zero]
+    · rw [ite_eq_right hs, ite_eq_right hs, mul_zero]
   rw [Finset.sum_congr rfl fun s _ => hterm s, ← Finset.mul_sum, bRes]
   ring
 

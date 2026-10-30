@@ -9,8 +9,6 @@
 import TensorEngine.Proofs.Blocks.RectZdot.ClassGauss
 import Mathlib.LinearAlgebra.Dual.Lemmas
 
-set_option linter.deprecated false
-
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
@@ -37,7 +35,7 @@ lemma rd_deltaOf {K k : ℕ} (hk : k < K) (c : Fin D) (d : Fin (S.outD k) → Fi
     (a0 : Fin (S.outD k)) :
     rd (deltaOf S K k c d) (eIdx u c (S.chO k a0)) = if OppUse S u k then d a0 u else 0 := by
   have hlt := eIdx_lt (u.isLt.trans hk) c (S.chO k a0)
-  simp only [rd, dif_pos hlt, deltaOf]
+  simp only [rd, dite_eq_left hlt, deltaOf]
   rw [Finset.sum_eq_single a0]
   · rw [Finset.sum_eq_single u]
     · by_cases h : OppUse S u k <;> simp [h]
@@ -84,7 +82,7 @@ lemma deltaOf_supp {K k : ℕ} (c : Fin D) (hc : (c : ℕ) < S.inD k) (d : Fin (
   obtain ⟨t, -, ht⟩ := Finset.exists_ne_zero_of_sum_ne_zero ha
   have hcond : OppUse S t k ∧ (i : ℕ) = eIdx t c (S.chO k a) := by
     by_contra h
-    exact ht (if_neg h)
+    exact ht (ite_eq_right h)
   obtain ⟨hopp, hit⟩ := hcond
   obtain ⟨hout, hin⟩ := S.dims_of_opp hopp
   obtain ⟨hmat, htr⟩ := (cls_eq_opp_iff S.mat S.tr).1 hopp
@@ -138,9 +136,9 @@ lemma bGauss_deltaOf (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K
       refine Finset.sum_congr rfl fun u _ => ?_
       rw [rd_smul, rd_deltaOf S hk (S.chI k b) d u a]
       by_cases hu : OppUse S u k
-      · rw [if_pos ((hiff u).2 hu), if_pos hu, Lcoef, if_pos ⟨hto, hu⟩]
+      · rw [ite_eq_left ((hiff u).2 hu), ite_eq_left hu, Lcoef, ite_eq_left ⟨hto, hu⟩]
         ring
-      · rw [if_neg (mt (hiff u).1 hu), Lcoef, if_neg (fun h => hu h.2)]
+      · rw [ite_eq_right (mt (hiff u).1 hu), Lcoef, ite_eq_right (fun h => hu h.2)]
         ring
     rw [hsum]
     ring
@@ -186,9 +184,9 @@ lemma proj_ker (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (b :
       (stdPi (K * (D * D))) := by
     intro a t
     by_cases ht : OppUse S t k
-    · simp only [if_pos ht]
+    · simp only [ite_eq_left ht]
       exact (hint a t).const_mul _
-    · simp only [if_neg ht]
+    · simp only [ite_eq_right ht]
       exact integrable_zero _ _ _
   simp only [sum_deltaOf_mul S hk, e1] at h
   rw [integral_finsetSum _ fun a _ => integrable_finsetSum _ fun t _ => hi a t] at h
@@ -197,9 +195,9 @@ lemma proj_ker (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (b :
   rw [integral_finsetSum _ fun t _ => hi a t]
   refine Finset.sum_congr rfl fun t _ => ?_
   by_cases ht : OppUse S t k
-  · simp only [if_pos ht, bProj]
+  · simp only [ite_eq_left ht, bProj]
     rw [integral_const_mul]
-  · simp only [if_neg ht, integral_zero]
+  · simp only [ite_eq_right ht, integral_zero]
 
 /-- **The projections of the residual of channel b are the transposed channel factors of one vector μ_b**, for every
     output channel at once. -/
@@ -285,29 +283,29 @@ theorem bZdot_eq_span (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < 
           (Lcoef S K k a j t * bDir S K (S.chO k a) ξ t) := by
     intro t
     by_cases ht : OppUse S t k
-    · rw [if_pos ht, hz t ht, Finset.sum_mul]
+    · rw [ite_eq_left ht, hz t ht, Finset.sum_mul]
       exact Finset.sum_congr rfl fun j _ => by ring
-    · rw [if_neg ht]
+    · rw [ite_eq_right ht]
       symm
       refine Finset.sum_eq_zero fun j _ => ?_
-      rw [Lcoef, if_neg (fun h => ht h.2)]
+      rw [Lcoef, ite_eq_right (fun h => ht h.2)]
       ring
   simp only [h1]
   rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun j _ => ?_
   by_cases hj : OppUse S j k
-  · rw [if_pos hj, bInp_eq_sum_fin S hPL K j.isLt (S.chO k a) ξ, ← Finset.mul_sum]
+  · rw [ite_eq_left hj, bInp_eq_sum_fin S hPL K j.isLt (S.chO k a) ξ, ← Finset.mul_sum]
     congr 1
     refine Finset.sum_congr rfl fun t _ => ?_
     have hiff : cls S.mat S.tr t = cls S.mat S.tr j ↔ OppUse S t k := by
       rw [show cls S.mat S.tr (j : ℕ) = oppClass S.mat S.tr k from hj]
     by_cases ht : OppUse S t k
-    · rw [if_pos (hiff.2 ht), Lcoef, if_pos ⟨hj, ht⟩]
-    · rw [if_neg (mt hiff.1 ht), Lcoef, if_neg (fun h => ht h.2)]
+    · rw [ite_eq_left (hiff.2 ht), Lcoef, ite_eq_left ⟨hj, ht⟩]
+    · rw [ite_eq_right (mt hiff.1 ht), Lcoef, ite_eq_right (fun h => ht h.2)]
       ring
-  · rw [if_neg hj]
+  · rw [ite_eq_right hj]
     refine Finset.sum_eq_zero fun t _ => ?_
-    rw [Lcoef, if_neg (fun h => hj h.1)]
+    rw [Lcoef, ite_eq_right (fun h => hj h.1)]
     ring
 
 end TensorEngine.Blocks

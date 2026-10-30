@@ -6,8 +6,6 @@
    `bRes` unchanged. -/
 import TensorEngine.Proofs.Blocks.RectZdot.Channel
 
-set_option linter.deprecated false
-
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
@@ -36,7 +34,7 @@ lemma eq_of_cls_eIdx (hlab : LabInj S) {t t' : ℕ} {a b a' b' : Fin D}
   obtain ⟨hw, ha, hb⟩ := hlab _ _ _ _ _ _ h1
   rw [h2] at ha hb
   refine ⟨hw, h2, ?_⟩
-  cases htr : S.tr t' <;> simp only [htr, Bool.false_eq_true, if_false, if_true] at ha hb
+  cases htr : S.tr t' <;> simp only [htr, Bool.false_eq_true, ite_false, ite_true] at ha hb
   · exact ⟨ha, hb⟩
   · exact ⟨hb, ha⟩
 
@@ -95,11 +93,11 @@ lemma eGauss_eq {K e : ℕ} (he : e < K * (D * D)) (ξ : Fin (K * (D * D)) → �
     unfold eGauss
     refine Finset.sum_congr rfl fun u _ => ?_
     simp only [hg, eg_of_lt]
-  rw [h1, ← sum_fin_extend (Nat.succ_le_of_lt he) g (fun t ht => by simp only [hg]; rw [if_neg]; omega),
+  rw [h1, ← sum_fin_extend (Nat.succ_le_of_lt he) g (fun t ht => by simp only [hg]; rw [ite_eq_right]; omega),
     Fin.sum_univ_castSucc]
   congr 1
   · refine Finset.sum_congr rfl fun s _ => ?_
-    simp only [hg, Fin.coe_castSucc]
+    simp only [hg, Fin.val_castSucc]
     have : (s : ℕ) ≤ e := s.isLt.le
     simp [this]
   · simp [hg]
@@ -129,7 +127,7 @@ lemma asmRow_eq_zero {N : ℕ} (u : Fin N → ℝ) {t : ℕ} (h : N ≤ t * (D *
   unfold asmRow
   refine Finset.sum_eq_zero fun b _ => ?_
   unfold rd
-  rw [dif_neg (by omega)]
+  rw [dite_eq_right (by omega)]
 
 /-- The assembled block t moves by the channel sums of the Gaussian parts, which vanish. -/
 lemma asmRow_shift (hlab : LabInj S) {K k : ℕ} {b : Fin D} {w : Fin S.M} {o : Bool}
@@ -149,7 +147,7 @@ lemma asmRow_shift (hlab : LabInj S) {K k : ℕ} {b : Fin D} {w : Fin S.M} {o : 
     intro b'
     have hlt : t * (D * D) + ((b' : ℕ) + D * (a : ℕ)) < K * (D * D) := eIdx_lt htK a b'
     unfold rd
-    rw [dif_pos hlt, dif_pos hlt]
+    rw [dite_eq_left hlt, dite_eq_left hlt]
     exact hB ⟨eIdx t a b', hlt⟩ (eIdx_lt_succ t a b')
   rw [Finset.sum_congr rfl fun b' _ => hpt b', Finset.sum_add_distrib, sum_eGauss_row S hlab hsupp t hsum a, add_zero]
 
@@ -171,7 +169,7 @@ lemma inpM_shift {K e : ℕ} (hle : e ≤ K * (D * D)) (ξ ξ' : Fin (K * (D * D
       = inpM (eσ S) (eφ S) (rθ S K) (K * (D * D)) e
         (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ) := by
   unfold inpM
-  rw [dif_pos hle, dif_pos hle]
+  rw [dite_eq_left hle, dite_eq_left hle]
   congr 1
   refine eφ_asm S _ _ _ _ fun t ht => ?_
   have h1 : (t + 1) * (D * D) ≤ e :=

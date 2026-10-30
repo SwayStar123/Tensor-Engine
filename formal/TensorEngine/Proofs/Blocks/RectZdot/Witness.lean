@@ -7,8 +7,6 @@
 import TensorEngine.Proofs.Blocks.RectZdot.Profile
 import TensorEngine.Proofs.Blocks.RectZdot.Ray
 
-set_option linter.deprecated false
-
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
@@ -80,9 +78,9 @@ lemma rz_blockPL : BlockPL (rzSpec dO dI hO) := by
       rfl
     simp_rw [this]
     by_cases hc : rzP.outC 0 = rzP.inC k
-    · simp only [hc, if_true]
+    · simp only [hc, ite_true]
       exact PLx.coord _
-    · simp only [hc, if_false]
+    · simp only [hc, ite_false]
       exact PLx.const _
 
 /-- The witness is the two-use program on the constant channel profile 1. -/
@@ -122,7 +120,7 @@ lemma rz_bBuilt (hPL : BlockPL (rzSpec dO dI hO)) (hlab : LabInj (rzSpec dO dI h
   unfold bBuilt
   rw [Fin.sum_univ_succ, Fin.sum_univ_zero, add_zero]
   simp only [Fin.val_zero]
-  rw [if_pos (rz_twoUse dO dI hO).opp,
+  rw [ite_eq_left (rz_twoUse dO dI hO).opp,
     Finset.sum_congr rfl fun a _ => by rw [(rz_twoUse dO dI hO).bProj1 hPL hlab a b, rz_dI0],
     Finset.sum_const, rz_card_out1, nsmul_eq_mul]
   simp only [div_pow, rz_sqrt_sq]
@@ -163,7 +161,7 @@ lemma rz_blockLimit (hPL : BlockPL (rzSpec dO dI hO)) (hlab : LabInj (rzSpec dO 
       blockZ (rzSpec dO dI hO) 2 ξ 1 ((rzSpec dO dI hO).chO 1 a) ∂(stdPi (2 * ((dO + dI) * (dO + dI)))) = 1 :=
     fun a => (rz_twoUse dO dI hO).blockLimit1 hPL hlab hI a
   unfold blockLimit
-  rw [integral_finset_sum _ fun a _ => Integrable.of_integral_ne_zero (by rw [h a]; exact one_ne_zero),
+  rw [integral_finsetSum _ fun a _ => Integrable.of_integral_ne_zero (by rw [h a]; exact one_ne_zero),
     Finset.sum_congr rfl fun a _ => h a, Finset.sum_const, rz_card_out1, nsmul_eq_mul, mul_one]
 
 /-- **The rectangular witness** (`rzSpec`: W used transposed on 1, then forward on its output; any block sizes
