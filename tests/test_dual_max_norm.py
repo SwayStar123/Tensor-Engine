@@ -1,4 +1,5 @@
 """DUAL on a parameter with several uses (`max_norm`): a tied lookup and head, a packed bias with sliced uses."""
+import dataclasses
 import itertools
 import math
 from fractions import Fraction
@@ -217,8 +218,9 @@ def test_the_rescaled_step_and_the_exact_solve_against_slsqp_on_every_pair_of_no
 def test_the_tied_step_against_slsqp(which):
     """A 2 x 5 tied view (sqrt(vocab) / d > 1: the head governs with C = sqrt(5) / 2): `_check_guarantees` on the
     executed layout, and the shipped steps: the default is the head's own Newton-Schulz step rescaled into both balls
-    (so in both) with descent >= 17/25 OPT / C (`spectral_entry_scale`'s band floor; not proven for Newton-Schulz, whose
-    band holds only above its criterion), the exact option the certified solve, within its gap of SLSQP's optimum."""
+    (so in both) with descent >= (17/25) / (121/100) OPT / C (`spectral_entry_scale`'s band floor over its ceiling,
+    which s can reach; the band holds only above Newton-Schulz's criterion, so this is not proven for every gradient),
+    the exact option the certified solve, within its gap of SLSQP's optimum."""
     g = _gradients(2, 5)[which]
     norm = param_geometry(M.deep_transformer(tied=True))["embed"].norm
     ((_, local, lead, span),) = plan(norm.uses, 2, 5)
@@ -232,7 +234,7 @@ def test_the_tied_step_against_slsqp(which):
     reference = _slsqp(g.numpy().ravel(), constraints, 10)
     solved = (g * exact).sum().item()
     assert solved >= reference * (1 - RELAXED) and reference >= solved * (1 - 1e-6)
-    assert (g * default).sum().item() >= 17 / 25 * reference / math.exp(span) * (1 - RELAXED)
+    assert (g * default).sum().item() >= 68 / 121 * reference / math.exp(span) * (1 - RELAXED)
 
 
 def test_the_executed_lead_is_the_derived_one_at_every_size():
@@ -254,13 +256,28 @@ def test_the_executed_lead_is_the_derived_one_at_every_size():
 
 
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
-def test_the_step_runs_in_half_precision(dtype):
-    """Half precision: the norms are computed in float32, and the step lies in every use's ball to its rounding."""
+@pytest.mark.parametrize("rows", [16, 1])
+def test_the_step_runs_in_half_precision(dtype, rows):
+    """Half precision: the norms are computed and the rescale divided in float32, and the step lies in every use's
+    ball to its rounding, with C <= 1 (16 x 64) and with the rescale active (1 x 64: C = 8, s > 1)."""
     torch.manual_seed(8)
-    g = torch.randn(16, 64).to(dtype)
+    g = torch.randn(rows, 64).to(dtype)
     step = _tied().direction(g, eps=1e-7)
     norm = param_geometry(M.deep_transformer(tied=True))["embed"].norm
+    own = Dual(kind="spectral", flipped=True).direction(g.float(), eps=1e-7)
+    assert (max(norm_value(use, 0, own) for use in norm.uses) > 1.5) == (rows == 1)       # the rescale acts
     assert step.dtype == dtype and max(norm_value(use, 0, step.float()) for use in norm.uses) <= 1.02
+
+
+def test_a_max_of_norms_with_no_governing_use_is_refused_and_a_zero_gradient_steps_zero():
+    """A hand-built `Dual` whose uses mark no governing one raises with the reason; the exact option on a zero gradient
+    with eps 0 steps by zero (no 0 / 0 in its damping)."""
+    norm = param_geometry(M.deep_transformer(tied=True))["embed"].norm
+    loose = tuple(dataclasses.replace(use, governs=False) for use in norm.uses)
+    with pytest.raises(DerivationError, match="no single governing use"):
+        Dual(kind="spectral", flipped=True, rows=1, uses=loose).direction(torch.randn(2, 5, dtype=torch.double))
+    zero = torch.zeros(2, 5, dtype=torch.double)
+    assert torch.equal(_tied(exact=True).direction(zero, eps=0.0), zero)
 
 
 @pytest.mark.parametrize("which", [0, 1, 2])
@@ -442,8 +459,9 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
 
 
 # the tied head at d << vocab (findings 2026-10-30): its RMS over vocab classes mixes k Θ(1) aligned logits (the
-# input token's at init, the batch's tokens' in the update) with vocab - k CLT logits at n^-1/2, so it slopes -1/2 until
-# n >> vocab / k, where it reaches the engine's 0
+# input token's at init, the batch's tokens' in the update) with vocab - k CLT logits at n^-1/2, scaling like
+# sqrt(a k / vocab + b / n) with O(1) amplitudes a, b: -1/2 while the CLT classes dominate, as at these sizes, and the
+# engine's 0 once n >> vocab / k. The whole-vocab slope only shows the CLT part; the parts measured apart are the check
 TIED_HEAD = {("forward", "unembed"): Fraction(-1, 2), ("delta", "unembed"): Fraction(-1, 2)}
 _TIED_BASE = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 
@@ -471,7 +489,8 @@ def _slope(values, ratios):
 def test_the_tied_heads_aligned_logits_have_the_engines_exponent():
     """The crossover's two parts, measured apart on the shipped path (d_model 32-256, vocab 512, 3 seeds, 4 positions):
     the input token's own logit at init and the batch's tokens' logit changes in a step are Θ(1) (the engine's
-    coherent reading, slope 0), the other classes' logits n^-1/2 (slope -1/2), each within 0.3 per doubling."""
+    coherent reading, slope 0), the other classes' logits n^-1/2 (slope -1/2), each within 0.3 per doubling. This, not
+    the whole-vocab slope (dominated by the CLT classes at these sizes), checks the engine's exponent."""
     graph = M.deep_transformer(tied=True)
     d = derive_for(graph, DUAL)
     rules = parameterize(d, DUAL)

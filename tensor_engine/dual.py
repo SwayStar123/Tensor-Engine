@@ -153,7 +153,7 @@ class Dual(Transform):
 
     def direction(self, u, eps: float = 1e-7):
         """The unit-norm step of the momentum-filtered gradient ``u`` (stateless). In a max of uses' norms,
-        `max_norm.step`: the governing use's own step rescaled into every ball (feasible to rounding; 5-10x a lone
+        `max_norm.step`: the governing use's own step rescaled into every ball (feasible to rounding; about 2-4x a lone
         Newton-Schulz step on CPU for the exact norms). Where its C <= 1
         (to the log tolerance `max_norm.TOLERANCE`) that is the steepest step only as far as the own step is:
         Newton-Schulz's band for an operator norm, exact for lines and the sign. With ``exact``, the certified solve

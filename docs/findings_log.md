@@ -14,14 +14,14 @@ CPU slopes per doubling (d 32-128, vocab 512, 3 seeds) and why:
 - Head, -1/2 for its init forward and its change. The engine reads the head coherent at init (`provenance`: its
   input shares source `embed`): the last hidden state carries the input token's own column, so that token's logit is
   (1/n) n = Θ(1), the other vocab - 1 are CLT, n^-1/2. In a step the batch's tokens' columns move Θ(1), the rest
-  n^-1/2. The RMS over vocab is sqrt(k / vocab + 1 / n) for k aligned classes: slope -1/2 while n << vocab / k, the
-  engine's 0 beyond. Measured apart: own logit -0.03, others -0.51; batch columns' change about 0, the rest -0.54. It
-  is the same under MUON and ADAM. This is a finite-size crossover, not an engine error.
-- Lookup at 128 positions per step, +0.47 under DUAL and MUON alike (+0.04 at 4 positions). The step's gradient has
-  rank r ~ min(d, P), with P about twice the positions. A batch column of the rescaled head step moves like
-  lr sqrt(r) / d = n^(1/2) while d < P, and flat once d > P. The engine's Dual reads the asymptotic flat rank
-  (`rank="full"`), so this is a pre-asymptotic rank regime; it stays inside DUAL's hard bound (column RMS at most
-  sqrt(vocab) / d of the head's norm per unit lr).
+  n^-1/2. The RMS over vocab scales like sqrt(a k / vocab + b / n) for k aligned classes, with O(1) amplitudes a, b:
+  -1/2 while the CLT classes dominate (they do at these sizes, so the whole-vocab slope does not test the engine), 0
+  once n >> vocab / k. Measured apart: own logit -0.03, others -0.51; batch columns' change about 0, the rest -0.54;
+  the same under MUON and ADAM. A finite-size crossover, not an engine error.
+- Lookup at 128 positions per step, +0.47 under DUAL and MUON alike (+0.04 at 4 positions), inside DUAL's hard bound
+  (column RMS at most sqrt(vocab) / d of the head's norm per unit lr). Hypothesis, not measured: the step's gradient
+  has rank r ~ min(d, P), P about twice the positions, so a batch column of the rescaled head step moves like
+  lr sqrt(r) / d = n^(1/2) while d < P and flat once d > P; `Dual`'s `rank="full"` reads only the flat regime.
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 

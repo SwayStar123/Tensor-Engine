@@ -898,7 +898,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         the executed Newton-Schulz one is not); `Dual(exact=True)` solves it exactly at one SVD per operator use per
         ADMM iteration, a gradient-dependent number of them, too slow as a default. A max no use's norm bounds along the
         scaling axes is refused, and the uses' derived multipliers are not in their norms (findings 2026-10-30). A tied
-        lookup's change grows like n^(1/2) while d is below its gradient's rank (128 positions, d <= 128):
+        lookup's change grows like n^(1/2) at 128 positions, d <= 128 (hypothesis: d below its gradient's rank):
         `Dual(rank="auto")`, which reads that rank, is not validated on it. Width transfer of one base lr under DUAL is
         validated only by CPU conformance; a GPU lr sweep is not packaged. Grouped W_o's 4-16 head crossover is
         unexplained, steeper under DUAL through the lookup's column step (findings 2026-10-23). Lr-free nulls assume

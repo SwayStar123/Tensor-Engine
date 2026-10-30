@@ -7,8 +7,9 @@ parts the use that governs it along the scaling axes (`ParamNorm.governs`) has C
 (`bound`) at the executed sizes. The step is its own step rescaled into every ball (`rescaled`). For an exact own step
 that is within max(1, C) of steepest descent and steepest descent when C <= 1 (claim `max_norm_step`); the executed
 own step is Newton-Schulz's for an operator norm and damped, so the guarantee is for that idealisation (tested only at
-a 2 x 5 tied view against Newton-Schulz's band floor). Its exact norms cost an SVD per operator use: 5-10x a lone
-Newton-Schulz step on CPU. ``exact``: an ADMM solve where C > 1, stopped at a certified gap (`certified`).
+a 2 x 5 tied view against Newton-Schulz's band). Its exact norms cost an SVD per operator use: about 2-4x a lone
+Newton-Schulz step on CPU at the shapes measured. ``exact``: an ADMM solve where C > 1, stopped at a certified gap
+(`certified`).
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from .claims import MAX_NORM_STEP
+from .errors import DerivationError
 from .param_geometry import slice_bounds
 
 ITERATIONS = 20000          # the exact solve's cap; checked every `CHECK` iterations
@@ -105,10 +107,15 @@ def plan(uses, rows: int, cols: int) -> tuple:
     atoms = [atom(use, *view) for use, view in zip(uses, views)]
     out = []
     for group in _groups(parts):
-        (lead,) = [k for k in group if uses[k].governs]
+        leads = [k for k in group if uses[k].governs]
+        logs = _logs(atoms, views, parts, leads[0], group) if len(leads) == 1 else None
+        if logs is None:
+            raise DerivationError(f"dual: uses {[uses[k].reason for k in group]} have no single governing use whose "
+                                  "part holds the others' (`ParamNorm.governs`, set by `param_geometry`)")
+        lead = leads[0]
         lo, hi = min(parts[i][0] for i in group), max(parts[i][1] for i in group)
         local = tuple((atoms[i], (parts[i][0] - lo, parts[i][1] - lo)) for i in group)
-        out.append(((lo, hi), local, uses[lead], max(_logs(atoms, views, parts, lead, group))))
+        out.append(((lo, hi), local, uses[lead], max(logs)))
     return tuple(out)
 
 
@@ -140,7 +147,7 @@ def rescaled(local, d):
     import torch
     x = d.to(torch.promote_types(d.dtype, torch.float32))
     size = torch.stack([_value(a, x[:, lo:hi]) for a, (lo, hi) in local]).max()
-    return d / size.clamp_min(1.0).to(d.dtype)
+    return (x / size.clamp_min(1.0)).to(d.dtype)
 
 
 def _damping(form: str, axis: int | None, g, eps: float) -> float:
@@ -150,7 +157,7 @@ def _damping(form: str, axis: int | None, g, eps: float) -> float:
     if form == "entry":
         return 1.0
     m = (g.norm() if form == "op" else g.norm(dim=axis).max()).item()
-    return m / (m + eps)
+    return m / (m + eps) if m > 0 else 0.0           # a zero gradient: a zero step
 
 
 def _unit_frobenius(g):
