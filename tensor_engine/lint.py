@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields
 
-from .assumptions import Assumptions
+from .assumptions import EXACT_CANCELLATION, Assumptions
 from .calculus import ADAM
 from .exponents import ray_label
 from .sde import Undetermined
@@ -49,8 +49,9 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     elif derivation.graph is not graph:
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
-    found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
-             *_lazy(graph, derivation), *_seeded(derivation, optimizer), *_undetermined(rules)]
+    found = [*_unused(model), *_dead(graph, sizes, seq, derivation), *_conflicts(derivation),
+             *_vanishing(graph, derivation), *_lazy(graph, derivation), *_seeded(derivation, optimizer),
+             *_undetermined(rules)]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 
@@ -68,7 +69,7 @@ def _unused(model) -> list[Finding]:
                     "remove it, or use it in forward") for name in getattr(model, "unused", ())]
 
 
-def _dead(graph, sizes, seq: int | None) -> list[Finding]:
+def _dead(graph, sizes, seq: int | None, derivation) -> list[Finding]:
     from .liveness import Unexecuted, executed, liveness, ranges
     model, inputs = executed(graph, sizes, seq=seq)
     try:
@@ -95,9 +96,12 @@ def _dead(graph, sizes, seq: int | None) -> list[Finding]:
                  ", ".join(f"layer {layer}: {what}" for layer, what in sorted(dead.items())))
         cuts = sorted(reasons[name], key=str)
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in cuts))
+        residue = ("a full-size step (`exact cancellation`, stated here: the update is not linear in the gradient)"
+                   if EXACT_CANCELLATION in derivation.param_stated.get(name, ()) else
+                   "a ~u lr step under this optimizer")
         scaling = "; ".join(dict.fromkeys(
-            "zero in exact arithmetic only (a cancellation): executed, a rounding residue that an update not "
-            "linear in the gradient can make a full-size step (`exact cancellation`, stated under such updates)" if cut.cancels else
+            f"zero in exact arithmetic only (a cancellation): executed, a rounding residue ~u times its terms, "
+            f"which the update turns into {residue}" if cut.cancels else
             "an exact zero gradient by structure at the executed sizes" for cut in cuts))
         found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(map(str, cuts))}",
                              scaling, fix))

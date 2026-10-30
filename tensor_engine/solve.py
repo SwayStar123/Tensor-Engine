@@ -1659,7 +1659,8 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
         raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     _check_frozen(graph, zero)
-    from .onset import exact_copies, onset   # (imports solve) structural zeros: an exact zero-init saddle
+    from .copies import exact_copies
+    from .onset import onset   # (imports solve) structural zeros: an exact zero-init saddle
     onset(graph, {z for z in zero if not graph.params[z].pretrained})   # raises DegenerateInit, a DerivationError
     if not pretrained:
         pretrained["factors"], pretrained["trained_with"] = {}, {}

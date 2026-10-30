@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from . import rules
-from .assumptions import Stated
+from .assumptions import EXACT_COPIES, Stated
 from .exponents import Mono, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
@@ -48,6 +48,12 @@ def computed(graph: Graph) -> dict[str, frozenset[str]]:
         if axes:
             out[op.output.name] = axes
     return out
+
+
+def exact_copies(graph: Graph) -> tuple[Stated, ...]:
+    """The exact-arithmetic assumption on copies computed from copies (`computed`). Cancellations (`onset.cancelled`)
+    are stated per parameter by `solve.derive_for`, where the optimizer says whether a residue acts."""
+    return (EXACT_COPIES,) if computed(graph) else ()
 
 
 def flows(graph: Graph) -> tuple[Flow, ...]:

@@ -40,30 +40,35 @@ def shuffled_matmul(x: torch.Tensor, w: torch.Tensor, generator: torch.Generator
     return acc.to(x.dtype)
 
 
-def kernel_case(dtype, m, k, n, mode) -> tuple[bool, float]:
+SIZES = list(itertools.product([2, 3, 17, 64, 129, 1000], [1, 7, 64, 255, 1025, 4097], [2, 3, 17, 64, 129, 1000]))
+
+
+def kernel_case(dtype, m, k, n, mode) -> tuple[bool, float, int]:
+    """(copies differ, max |dy| / (u sum|terms|), reduction length): identical rows / columns of an (m, k) @ (k, n)
+    product (``mode`` "rows" / "cols"), or identical neurons in the weight gradient dY^T X (``"grad"``, length m)."""
     g = torch.Generator().manual_seed(m * 1000003 + k * 101 + n)
     if mode == "rows":
-        y = torch.randn(1, k, generator=g).expand(m, k).to(dtype) @ torch.randn(k, n, generator=g).to(dtype)
-        ref = y[:1]
+        a, b = torch.randn(1, k, generator=g).expand(m, k).to(dtype), torch.randn(k, n, generator=g).to(dtype)
+        ref, length = slice(0, 1), k
     elif mode == "cols":
-        y = torch.randn(m, k, generator=g).to(dtype) @ torch.randn(k, 1, generator=g).expand(k, n).to(dtype)
-        ref = y[:, :1]
+        a, b = torch.randn(m, k, generator=g).to(dtype), torch.randn(k, 1, generator=g).expand(k, n).to(dtype)
+        ref, length = (slice(None), slice(0, 1)), k
     else:
-        x = torch.randn(m, k, generator=g).to(dtype)
-        y = torch.randn(m, 1, generator=g).expand(m, n).contiguous().to(dtype).t() @ x
-        ref = y[:1]
-    differ = y != ref
-    rel = ((y.float() - ref.float()).abs() / y.float().abs().clamp_min(1e-30)).max().item() / U[dtype]
-    return bool(differ.any()), rel
+        a = torch.randn(m, 1, generator=g).expand(m, n).contiguous().to(dtype).t()
+        b = torch.randn(m, k, generator=g).to(dtype)
+        ref, length = slice(0, 1), m
+    y, terms = a @ b, a.abs().float() @ b.abs().float()
+    spread = (y.float() - y[ref].float()).abs()
+    return bool((y != y[ref]).any()), (spread / terms.clamp_min(1e-30)).max().item() / U[dtype], length
 
 
 def kernels():
-    sizes = list(itertools.product([2, 3, 17, 64, 129, 1000], [1, 7, 64, 255, 1025, 4097], [2, 3, 17, 64, 129, 1000]))
     for dtype, mode in itertools.product((torch.float32, torch.bfloat16), ("rows", "cols", "grad")):
-        broken = [(m, k, n, rel) for m, k, n in sizes for differ, rel in [kernel_case(dtype, m, k, n, mode)] if differ]
+        cases = [(m, k, n, *kernel_case(dtype, m, k, n, mode)) for m, k, n in SIZES]
+        broken = [(m, k, n, rel) for m, k, n, differ, rel, _ in cases if differ]
         worst = max((rel for *_, rel in broken), default=0.0)
-        print(f"kernel {mode:4s} {str(dtype):14s} broken {len(broken):3d}/{len(sizes)} worst |dy|/(u|y|) {worst:.2f} "
-              f"shapes {[(m, k, n) for m, k, n, _ in broken][:6]}")
+        print(f"kernel {mode:4s} {str(dtype):14s} broken {len(broken):3d}/{len(SIZES)} worst |dy|/(u sum|terms|) "
+              f"{worst:.2f} shapes {[(m, k, n) for m, k, n, _ in broken][:6]}")
 
 
 def breaking(seeds=(0, 1, 2), m=64, k=256, n=48):

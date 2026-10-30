@@ -56,9 +56,12 @@ Zeros that are a product with an exact zero (the zero-init deadlock, index-dead 
 arithmetic under every rounding mode, order and stochastic rounding while values are finite (every executed optimizer
 kind, fp32 / bf16 / SR, weight decay on). Cancellation zeros do not: gpt's key bias gets a gradient of 1-6u relative to
 a live bias (fp32 and fp64), and Adam with eps below it, or Lion, steps it fully. CPU matmul keeps identical rows
-bitwise identical (216 shapes, fp32 / bf16) but a weight gradient over identical neurons breaks at tile remainders
-(5/216 shapes, ≤ 7.8u, deterministic): determinism does not imply permutation equivariance. Shuffled order breaks 92%
-of copied entries, stochastic rounding to bf16 32-43%. Now stated: `EXACT_CANCELLATION`, `EXACT_COPIES`.
+bitwise identical (216 shapes, fp32 / bf16) on MKL AVX512 kernels, but a weight gradient over identical neurons breaks
+at tile remainders (6/216 shapes, ≤ 0.5u of the terms' sum, deterministic): determinism does not imply permutation
+equivariance. The break is kernel-dependent: under MKL AVX2 / SSE4_2 fp32 forward products with identical rows or columns
+break too (14-50/216 shapes, ≤ 4.1u of the terms' sum) while bf16 stays identical, so the test asserts only the
+summation bound where a break occurs. Shuffled order breaks 92% of copied entries, stochastic rounding to bf16 32-43%.
+Now stated: `EXACT_CANCELLATION`, `EXACT_COPIES`.
 `experiments/exact_arithmetic.py`.
 
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
