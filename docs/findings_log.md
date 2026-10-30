@@ -28,8 +28,8 @@ at every width evaluated). Values (ε_b = 1e-12): untruncated n = 16 is vacuous 
 over all L is 2.2e4; at L = 256 the per-block bounds are within 1.2–1.3× of measured moments (n ≥ 32), (P_op) 1.7–3.7×
 loose. Stream ε > 0: P(G^c) ≤ C_1 ε² and ε_0 ≈ 1.6–2.1e-6 over L ≥ 16, so the shipped 1e-12 meets the hypotheses for
 every L ≥ 16 at n ≥ 32 and at n = 16 truncated. Lean (`TensorEngine.StreamTransport`): Doob over intervals (every real
-p > 1); the moving frame on an abstract equivariant block model, its hypotheses only tested for the shipped block (no
-nontrivial Lean instance). Measured: the init sup is flat in L = 16–256; over n ≥ 128 a 20% drift in n is not excluded.
+p > 1); the moving frame on an abstract equivariant block model, its hypotheses only tested for the shipped block (jointly
+satisfiable by a nontrivial Householder block, which is not the shipped one). Measured: the init sup is flat in L = 16–256; over n ≥ 128 a 20% drift in n is not excluded.
 Open: an expectation bound on G^c; ε of order one. `normalized_stream.md`, "Init transport".
 
 ## 2026-10-29 — Trained transport is open: decoupling fails, and ReLU flip sets leave a square-root coupling

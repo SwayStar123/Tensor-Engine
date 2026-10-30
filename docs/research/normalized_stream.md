@@ -38,12 +38,12 @@ evaluated). Recompute every constant: `python -m experiments.normalized_stream_c
 minimal rotation from h_j to h_{j+1}, the maps Ã_j = Q_{j+1}^T A_j Q_j on e_1^⊥ are i.i.d., ‖T_{m←l}‖ =
 ‖Ã_{m−1}…Ã_l‖ and Schur over O(n−1) gives E Ã = λI. So E ‖T_{L←0}‖_F² = (n−1)(E|Ãe|²)^L.
 
-**Lean** (`Proofs/StreamTransport/{MovingFrame,FrameLaw,BlockFrame}.lean`, generic): the norm identity for isometric
+**Lean** (`Proofs/StreamTransport/{MovingFrame,FrameLaw,BlockFrame,HouseholderBlock}.lean`, generic): the norm identity for isometric
 frames (`stream_transport_frame_change`); the scalar mean from invariance under line reflections
 (`stream_transport_scalar_mean`); a past-driven reframing keeps i.i.d. weights i.i.d. (`iIndepFun_reframe`); and
 `stream_transport_moving_frame`: on an abstract block model with an O(E)-invariant weight law, the Ã_j are i.i.d. with
 mean λI and Doob over intervals holds. Its hypotheses (O(E)-equivariance of block, tangent map and R; the sphere
-identity R h (F h w) h = F h w; a fixed h_0) are only tested for the shipped block; no nontrivial Lean instance. R must
+identity R h (F h w) h = F h w; a fixed h_0) are only tested for the shipped block. They are jointly satisfiable by a nontrivial block (reflection in a Gaussian weight, F linear in h, λ not shown nonzero; `householder_block_transport`), which is not the shipped one. R must
 also be extended to antipodal pairs and zero vectors, F to a zero pre-normalisation state (NaN in the code at ε = 0);
 a random embedding needs conditioning; stream ε = 0.
 

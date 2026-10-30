@@ -155,8 +155,8 @@ ASSUMPTION_DISPOSITIONS = {
                                     "n >= n_0(eps_b), at stream eps 0 and, in the same small-eps range (eps <= eps_0, "
                                     "conditional on r_0 >= 1 - sqrt(eps)), at eps > 0; numerically useless (w = n - 1 "
                                     "at every width evaluated); order-one eps is open; the Lean StreamTransport "
-                                    "theorems are generic (Doob over intervals, perturbation expansion, summation by "
-                                    "parts, moving frame on an abstract equivariant block model), not tied to the "
+                                    "theorems are research steps (Doob over intervals, moving frame on an abstract "
+                                    "equivariant block model, a nontrivial Householder instance), not tied to the "
                                     "shipped block; trained and attention bounds unproved"),
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
