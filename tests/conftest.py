@@ -49,6 +49,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lr_free.py::test_anytime_fires_at_different_steps_across_conditions",
     "test_lr_free.py::test_anytime_first_check_is_after_one_memory_and_calibrated_on_noise",
     "test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement",
+    "test_precision_lint_executed.py::test_range_flags_exactly_the_tensors_whose_rms_drifts",
+    "test_precision_lint_executed.py::test_stagnation_flags_exactly_the_parameters_whose_stall_grows",
     "test_rulecheck_differential_model.py::test_lean_rule_model_equals_rules_py",
 ))
 
