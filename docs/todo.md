@@ -687,7 +687,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        independence (init moments, unit scaling, first step) rejects, and an average of dependent entries over a growing
        count is refused. Open: covariance rules for correlated operands (ReLU² as `u * u`, `h * sigmoid(h)` GLUs, K = V
        attention, coherent contractions), the update part's lineage (first-step operands built from updates), exact
-       cancellation (`proj(h) - proj(h)` makes the non-cancellation assumption false, undetected), and unit scaling of
+       cancellation (`proj(h) - proj(h)` makes the non-cancellation assumption false, undetected), random-query tied depth
+       reads (still stated UNCORRELATED and averaged as independent by `param_activation`: `Primitive.stated` cannot see the
+       derivation's correlated records), and unit scaling of
        tied embeddings (refused: the head's own-row term adds d/V to its mean square, about 25% at d = 8192, V = 32k;
        needs an own-component constant rule). Exact treatment needs stochastic source correlations, position-dependent
        variance and nonmatching coordinate maps.
