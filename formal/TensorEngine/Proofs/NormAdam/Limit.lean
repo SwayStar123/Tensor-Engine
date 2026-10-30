@@ -18,8 +18,6 @@ import TensorEngine.Proofs.NormAdam.Exist
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.NormAdamExec
@@ -121,7 +119,7 @@ theorem prog_pw_out_limit {t : ℕ} (ht : t ≤ T) :
   refine fun ε hε => (h ε hε).congr' (Eventually.of_forall fun n => ?_)
   congr 1
   ext Ws
-  simp only [Set.mem_setOf_eq, momE]
+  simp only [Set.mem_ofPred_eq, momE]
   simp_rw [psiRow_oI]
 
 /-- Every degree-1 pseudo-Lipschitz average of the executed program's trained rows (t ≤ T) converges in probability
@@ -165,7 +163,7 @@ theorem norm_adam_pw_out_limit {t : ℕ} (ht : t ≤ T) :
   ext Ws
   have h := (run_identity (scaleOK_ofNet T Ws c) ht).1
   simp only [Cfg.ofNet_toCfg] at h
-  simp only [Set.mem_setOf_eq, h, Cfg.ofNet_toCfg]
+  simp only [Set.mem_ofPred_eq, h, Cfg.ofNet_toCfg]
 
 /-- **Every degree-1 pseudo-Lipschitz average of the network's trained quantities after t ≤ T executed Adam steps
     converges in probability** to its expectation over the limit rows. -/
@@ -178,7 +176,7 @@ theorem norm_adam_pw_net_avg_limit {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hse
     (Eventually.of_forall fun n => ?_)
   congr 1
   ext Ws
-  simp only [Set.mem_setOf_eq]
+  simp only [Set.mem_ofPred_eq]
   simp_rw [netQ_ofNet (hsel _)]
 
 omit he hde hk

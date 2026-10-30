@@ -138,10 +138,6 @@ lemma genPW_dA {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => dA c u z t 
   pw_dA H.hc H.he.wf H.hde AdamMlp.pw_rowV (pw_zV H le_rfl) (by unfold K; omega)
     fun r hr => (kinksBelow_top H.hk le_rfl r).1 (by unfold K; omega)
 
-lemma genPW_gG {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => gG c u z t :=
-  pw_gG H.hc H.he.wf H.hde AdamMlp.pw_rowV (pw_zV H le_rfl) (by unfold K; omega)
-    fun r hr => (kinksBelow_top H.hk le_rfl r).1 (by unfold K; omega)
-
 lemma genPW_h2 {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => h2 c u z t :=
   pw_h2 AdamMlp.pw_rowV (pw_zV H le_rfl) (by unfold K; omega)
 

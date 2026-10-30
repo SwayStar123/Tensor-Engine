@@ -110,11 +110,6 @@ lemma pw_dA {t : ℕ} (ht : 5 * t + 4 < E) (hn : ∀ r < t, NoKinkAlong μ pt e 
     (pw_sc hc hZ (by omega)) (hZ _ ht) hc.act
 
 include hc he hde hU hZ in
-lemma pw_gG {t : ℕ} (ht : 5 * t + 3 < E) (hn : ∀ r < t, NoKinkAlong μ pt e fun v => h1 c (U v) (Zs v) r) :
-    PW μ pt fun v => gG c (U v) (Zs v) t :=
-  pw_gG_of (pw_h1 hc he hde hU hZ (by omega) hn) (pw_dx hU hZ ht) (pw_sc hc hZ (by omega)) hc.act
-
-include hc he hde hU hZ in
 lemma pw_x1 {t : ℕ} (ht : 5 * t < E) (hn : ∀ r < t, NoKinkAlong μ pt e fun v => h1 c (U v) (Zs v) r) :
     PW μ pt fun v => x1 c (U v) (Zs v) t :=
   ((pw_gm hc he hde hU hZ ht.le hn).mul (pw_aa hc he hde hU hZ ht.le hn)).mul (pw_sc hc hZ ht)
