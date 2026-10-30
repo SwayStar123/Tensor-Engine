@@ -10,7 +10,7 @@ probabilities' change on the values (dP v) and the attention average of W_v's ow
 null whose keys' changes are made independent by random signs (a CLT sum: seq^-1/2 of the change; the engine reads it
 with the values' common part, seq^-beta/2, `rules.value_change_gains`).
 
-    python -m experiments.attn_seq_nonlazy --out results/attn_seq_new.json
+    python -m experiments.attn_seq_nonlazy --out results/attn_seq.json
 """
 from __future__ import annotations
 

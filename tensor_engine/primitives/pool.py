@@ -58,7 +58,7 @@ class Pool(Primitive):
     builders = ("pool",)
 
     def stated(self, op, assumptions=None):
-        return self.assumes + (rules.value_change_stated(assumptions) if assumptions is not None else ())
+        return self.assumes + (() if assumptions is None else rules.value_change_stated(_size(op), assumptions))
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,

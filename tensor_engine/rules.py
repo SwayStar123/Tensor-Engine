@@ -205,18 +205,15 @@ def aligned_gain(size: Mono, how: Coherence | str) -> Mono:
 
 
 def value_change_gains(size: Mono, a: Assumptions) -> list[Mono]:
-    """`sum_gains` over ``size`` averaged positions of a change of the values an average reads: as coherent as training
-    aligns it (activation_alignment) or as the values themselves are (value_independence), whichever is more: one
-    position-shared weight change acting on every position's input keeps the inputs' common part, as the values do
-    (a typical reading, `VALUE_CHANGE_COHERENCE`)."""
+    """`sum_gains` of an averaged values' change over ``size`` positions: the more coherent of activation_alignment
+    and value_independence (one position-shared weight change keeps its inputs' common part)."""
     return _prune(sum_gains(size, a.activation_alignment) + sum_gains(size, a.value_independence))
 
 
-def value_change_stated(a: Assumptions) -> tuple[Stated, ...]:
-    """The condition `value_change_gains` rests on: stated where it reads the values' common part below the aligned
-    gain."""
-    reads_beta = a.activation_alignment != Coherence.ALIGNED and a.value_independence.fraction < 1
-    return (VALUE_CHANGE_COHERENCE,) if reads_beta else ()
+def value_change_stated(size: Mono, a: Assumptions) -> tuple[Stated, ...]:
+    """`VALUE_CHANGE_COHERENCE` where the values' own reading changes `value_change_gains` (beats the alignment's)."""
+    beats = value_change_gains(size, a) != _prune(sum_gains(size, a.activation_alignment))
+    return (VALUE_CHANGE_COHERENCE,) if beats else ()
 
 
 def averaged_product_delta(weight: Mono, dweights: list, values: Mono, dvalues: Mono | None, size: Mono,

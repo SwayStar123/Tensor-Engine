@@ -28,7 +28,7 @@ class Attend(Primitive):
     builders = ("attend",)
 
     def stated(self, op, assumptions=None):
-        return self.assumes + (rules.value_change_stated(assumptions) if assumptions is not None else ())
+        return self.assumes + (() if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions))
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
