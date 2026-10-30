@@ -102,6 +102,15 @@ def _causal_lm(config_name: str, **options) -> Callable[[int], nn.Module]:
     return build
 
 
+def _batched_mm(build: Callable[[int], nn.Module]) -> Callable[[int], nn.Module]:
+    """``build`` with transformers' batched_mm experts dispatch (gathered member matrices) instead of grouped_mm."""
+    def batched(width: int) -> nn.Module:
+        model = build(width)
+        model.model.config._experts_implementation = "batched_mm"
+        return model
+    return batched
+
+
 class _Seq2SeqOutput(nn.Module):
     def __init__(self, model: nn.Module):
         super().__init__()
@@ -228,6 +237,8 @@ DIFFUSION_INPUT = lambda _model: (torch.randn(2, 3, 8, 8), torch.tensor(1))  # n
 
 GROWING_TABLE = ("mul_5: fixed table shape differs between builds [(1, 1, 4, 4), (1, 1, 4, 8)]; a table that grows "
                  "with a scaling axis (e.g. rotary cos/sin over a growing head_dim) has no entry-scale rule")
+MIXTRAL = _causal_lm("MixtralConfig", num_local_experts=4, num_experts_per_tok=2, router_jitter_noise=0.0)
+QWEN3_MOE = _causal_lm("Qwen3MoeConfig", num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8)
 ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over experts) is not supported; top-k routing "
           "traces through the route primitive")
 
@@ -243,12 +254,11 @@ CASES = (
     CorpusCase("hf_gemma", "transformers", _causal_lm("GemmaConfig"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_gemma3", "transformers", _causal_lm("Gemma3TextConfig", sliding_window=2), TOKEN_INPUT,
                {"tokens": "BT"}, None),
-    CorpusCase("hf_mixtral", "transformers",
-               _causal_lm("MixtralConfig", num_local_experts=4, num_experts_per_tok=2, router_jitter_noise=0.0),
-               TOKEN_INPUT, {"tokens": "BT"}, ROUTER),
-    CorpusCase("hf_qwen3_moe", "transformers",
-               _causal_lm("Qwen3MoeConfig", num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8),
-               TOKEN_INPUT, {"tokens": "BT"}, ROUTER),
+    CorpusCase("hf_mixtral", "transformers", MIXTRAL, TOKEN_INPUT, {"tokens": "BT"}, ROUTER),
+    CorpusCase("hf_mixtral_batched_mm", "transformers", _batched_mm(MIXTRAL), TOKEN_INPUT, {"tokens": "BT"}, ROUTER),
+    CorpusCase("hf_qwen3_moe", "transformers", QWEN3_MOE, TOKEN_INPUT, {"tokens": "BT"}, ROUTER),
+    CorpusCase("hf_qwen3_moe_batched_mm", "transformers", _batched_mm(QWEN3_MOE), TOKEN_INPUT, {"tokens": "BT"},
+               ROUTER),
     CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"},
                "values: an embedding read at a fixed index table (e.g. relative-position buckets) is a learned "
                "position bias; added to attention scores it needs a score-bias rule the engine does not have"),

@@ -1,7 +1,7 @@
-"""Top-k dispatch written with index ops (transformers' sort / grouped-matmul and gathered-matrix experts, an argsort /
-index_add variant) traces as `route` over dense member evaluations (`tensor_engine.topk_dispatch`); near misses reject
-with their reason. Every trace runs the graph-equals-model check; transformers' grouped matmul has no float64 kernel and
-no double backward, so the check cannot execute it and its rewrite is compared with the module directly."""
+"""Top-k dispatch written with index ops (transformers' gathered-matrix experts, an argsort / index_add variant) traces
+as `route` over dense member evaluations (`tensor_engine.topk_dispatch`); near misses, and an op with no known
+semantics on slot rows (transformers' grouped-matmul dispatch), reject with their reason. Every trace runs the
+graph-equals-model check."""
 from dataclasses import replace
 
 import pytest
@@ -11,25 +11,16 @@ from torch import nn
 
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine import topk_dispatch
-from tensor_engine.frontend import FrontendError, _record, _symbolic_trace, trace
-from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.route import route
+from tensor_engine.frontend import FrontendError, trace
 
 TOKENS = lambda m: (torch.randint(0, 32, (2, 4)),)  # noqa: E731
-
-
-@pytest.fixture
-def grouped_mm():
-    """transformers' registered grouped matmul, the op its default experts dispatch exports."""
-    pytest.importorskip("transformers.integrations.moe", reason="the grouped dispatch needs transformers' grouped mm")
-    return torch.ops.transformers.grouped_mm_fallback
 
 
 class _MoE(nn.Module):
     """Embedding -> sigmoid router -> top-k -> a dispatch over (members, out, in) expert matrices (gated: silu(gate) *
     up from one stacked matrix, else gelu) -> residual -> head. ``variant`` makes one near miss."""
 
-    def __init__(self, width, members=4, k=2, dispatch="grouped", normalize=True, gated=True, variant=None):
+    def __init__(self, width, members=4, k=2, dispatch="batched", normalize=True, gated=True, variant=None):
         super().__init__()
         self.embed = nn.Embedding(32, width)
         self.router = nn.Linear(width, members, bias=False)
@@ -67,16 +58,12 @@ class _MoE(nn.Module):
         a grouped matmul per projection, the weighted rows unsorted by the inverse permutation, summed per token."""
         k, d = members.shape[-1], x.shape[-1]
         ids, order = torch.sort(members.reshape(-1))
-        rows = x[order // (k + 1 if self.variant == "stride" else k)]
-        if self.variant == "capacity":         # drops the last slot in member order
-            rows = rows * (torch.arange(order.size(0)) < order.size(0) - 1).unsqueeze(-1)
+        rows = x[order // k]
         counts = torch.histc(ids.float(), bins=self.members, min=0, max=self.members - 1)
         offsets = torch.cumsum(counts, dim=0, dtype=torch.int32)
         grouped_mm = torch.ops.transformers.grouped_mm_fallback
         h = self.expert(grouped_mm(rows, self.up.transpose(-2, -1), offs=offsets))
         y = grouped_mm(h, self.down.transpose(-2, -1), offs=offsets) * weights.reshape(-1)[order].unsqueeze(-1)
-        if self.variant == "unsorted":
-            return y.view(-1, k, d).sum(1)
         inverse = torch.empty_like(order)
         inverse[order] = torch.arange(order.size(0))
         return y[inverse].view(-1, k, d).sum(1)
@@ -92,12 +79,17 @@ class _MoE(nn.Module):
 
     def scattered(self, x, members, weights):
         """Slots ordered by member (argsort), gathered member matrices, each row added into its token's by index_add."""
-        k = members.shape[-1]
+        k, d = members.shape[-1], x.shape[-1]
         ids = members.reshape(-1)
         order = ids.argsort()
-        tokens = order // k
-        h = self.expert(torch.bmm(self.up[ids[order]], x[tokens].unsqueeze(-1)).squeeze(-1))
+        tokens = order // (k + 1 if self.variant == "stride" else k)
+        rows = x[tokens]
+        if self.variant == "capacity":         # drops the last slot in member order
+            rows = rows * (torch.arange(order.size(0)) < order.size(0) - 1).unsqueeze(-1)
+        h = self.expert(torch.bmm(self.up[ids[order]], rows.unsqueeze(-1)).squeeze(-1))
         y = torch.bmm(self.down[ids[order]], h.unsqueeze(-1)).squeeze(-1) * weights.reshape(-1)[order].unsqueeze(-1)
+        if self.variant == "unsorted":
+            return y.view(-1, k, d).sum(1)
         added = ids.argsort(stable=True) // k if self.variant == "misordered" else tokens   # another sort's order
         return torch.zeros_like(x).index_add_(0, added, y)
 
@@ -125,31 +117,19 @@ def test_topk_dispatch_traces_as_a_route_over_grouped_members(dispatch, k, norma
     assert set(rules) == set(traced.graph.params) == {"embed.weight", "router.weight", "up", "down", "head.weight"}
 
 
-@pytest.mark.parametrize("k, normalize, gated", [(2, True, True), (1, False, False)])
-def test_grouped_dispatch_rewrites_to_the_module_function(grouped_mm, k, normalize, gated):
-    model = _MoE(8, k=k, normalize=normalize, gated=gated)
-    example = TOKENS(model)
-    gm = _symbolic_trace(model, example)
-    assert topk_dispatch.canonical_routes(gm, _record(gm, example))
-    targets = [node.target for node in gm.graph.nodes]
-    assert targets.count(route) == 1 and targets.count(grouped_linear) == 2
-    assert not {torch.topk, torch.sort, torch.histc, grouped_mm} & set(targets)
-    projection = torch.randn(2, 4, 32)
-    parameters = list(model.parameters())
-    expected, actual = ((function(*example) * projection).sum() for function in (model, gm))
-    torch.testing.assert_close(actual, expected)
-    for want, got in zip(torch.autograd.grad(expected, parameters), torch.autograd.grad(actual, parameters)):
-        torch.testing.assert_close(got, want)
-
-
-def test_grouped_dispatch_stops_at_the_graph_check(grouped_mm):
-    with pytest.raises(FrontendError, match=r"^graph check could not differentiate the module's gradients: mm\(\): "
-                                            r"functions with out=\.\.\. arguments don't support automatic"):
+def test_grouped_matmul_dispatch_rejects_at_an_op_of_unknown_semantics():
+    """transformers' default dispatch: member segments from a histogram for a library grouped matmul, an op whose
+    semantics on slot rows the index algebra does not know (nor could the graph check run it: torch's grouped_mm has
+    no float64 kernel, transformers' fallback no double backward)."""
+    pytest.importorskip("transformers.integrations.moe", reason="the grouped dispatch needs transformers' grouped mm")
+    with pytest.raises(FrontendError) as error:
         _trace(dispatch="grouped")
+    assert str(error.value) == "counts: top-k dispatch from topk: histc of the member ids has no known semantics in " \
+                               "the index algebra"
 
 
 def test_routed_members_get_their_exposure_along_the_member_count():
-    traced = trace(lambda width, members: _MoE(width, members, dispatch="batched"), TOKENS, None, {"tokens": "BT"},
+    traced = trace(lambda width, members: _MoE(width, members), TOKENS, None, {"tokens": "BT"},
                    axes={"width": (8, 16), "members": (4, 8)})
     rules = parameterize(derive(traced.graph), ADAM)
     assert rules["down"].eps.get("members") == rules["up"].eps.get("members") == -0.5    # exposure k / N
@@ -185,18 +165,16 @@ def test_transformers_batched_mm_dispatch_traces():
 @pytest.mark.parametrize("variant, dispatch, message", [
     ("biased", "batched", "gather: top-k dispatch from topk: routing weights gathered from a tensor other than the "
                           "scores top-k selected from (a selection bias has no traced rule)"),
-    ("epsilon", "batched", "add: top-k dispatch from topk: add of the weight_sum is not certified by the index "
-                           "algebra"),
-    ("stride", "grouped", "floordiv: top-k dispatch from topk: only slot indices floor-divided by k = 2 are tokens"),
-    ("unsorted", "grouped", "view: top-k dispatch from topk: slot rows in a permuted order reshaped to (tokens, k): "
-                            "a missing inverse permutation"),
-    ("capacity", "grouped", "rows_1: top-k dispatch from topk: mul broadcasts a tensor over the slot rows"),
+    ("epsilon", "batched", "add: top-k dispatch from topk: add of the weight_sum has no known semantics in the "
+                           "index algebra"),
+    ("stride", "scattered", "floordiv: top-k dispatch from topk: only slot indices floor-divided by k = 2 are tokens"),
+    ("unsorted", "scattered", "view: top-k dispatch from topk: slot rows in a permuted order reshaped to (tokens, k): "
+                              "a missing inverse permutation"),
+    ("capacity", "scattered", "mul: top-k dispatch from topk: mul broadcasts a tensor over the slot rows"),
     ("misordered", "scattered", "index_add_: top-k dispatch from topk: rows added at the tokens of another slot "
                                 "order"),
 ])
-def test_near_miss_dispatch_rejects(variant, dispatch, message, request):
-    if dispatch == "grouped":
-        request.getfixturevalue("grouped_mm")
+def test_near_miss_dispatch_rejects(variant, dispatch, message):
     with pytest.raises(FrontendError) as error:
         _trace(dispatch=dispatch, variant=variant)
     assert str(error.value) == message
@@ -212,4 +190,4 @@ def test_graph_check_rejects_a_wrong_rewrite(monkeypatch):
             else value
     monkeypatch.setattr(topk_dispatch._Region, "weight_op", unnormalised)
     with pytest.raises(FrontendError, match="graph check output differs"):
-        _trace(dispatch="batched")
+        _trace()

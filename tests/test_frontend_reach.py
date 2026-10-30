@@ -12,6 +12,7 @@ from torch import nn
 from tensor_engine import Mono
 from tensor_engine.frontend import FrontendError, _exact_record, _symbolic_trace, trace
 from tensor_engine.graph import Count, Dim
+from tensor_engine.primitives.grouped import grouped_linear
 
 TOKENS = lambda m: (torch.randn(2, 4, m.width),)  # noqa: E731
 
@@ -234,6 +235,23 @@ def test_flattened_tokens_flattened_again_are_the_same_rows():
         b, t, d = y.shape
         return self.proj(y.view(-1, d).reshape(-1, d)).view(b, t, d)
     assert _kinds(_trace(body)) == ["linear", "linear", "linear"]
+
+
+def test_new_feature_axes_of_flattened_tokens_keep_their_token_storage():
+    """A map that adds a feature axis to flattened token rows (a group of matrices) is stored per (batch, position),
+    so its rows unflatten back to them."""
+    class Members(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.weight = nn.Parameter(torch.randn(2, width, width) / width ** 0.5)
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            b, t, d = x.shape
+            return self.out(grouped_linear(x.view(-1, d), self.weight).view(b, t, 2, d).sum(2))
+
+    assert _kinds(trace(Members, TOKENS, (8, 16), {"x": "BTF"}))[:1] == ["grouped"]
 
 
 class _Timestep(nn.Module):

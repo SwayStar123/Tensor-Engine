@@ -1,16 +1,15 @@
-"""Top-k dispatch written with index ops (e.g. transformers' sort / grouped-matmul and gathered-matrix experts),
-rewritten to dense member evaluations (`grouped_linear`) and the `route` primitive.
+"""Top-k dispatch written with index ops (e.g. transformers' gathered-matrix experts), rewritten to dense member
+evaluations (`grouped_linear`) and the `route` primitive.
 
 A top-k over the scores' last axis (the members) gives each token t (a position of the scores) k slots s = t k + j,
 with token t(s) = s // k, member e(s) = indices[t, j] and weight w(s) = values[t, j] (over the selected values' sum:
 normalize; times a constant: scale). Each tensor the region derives from the selection is certified as a slot tensor:
 row r holds a slot quantity at slot p(r), p a composition of sort permutations and their inverses (a sort's indices,
-gathers by them, scatters into a fresh tensor, the argsort of a permutation); member-sorted rows let a grouped matmul's
-segments (cumulative member counts) read each row's own member. Rows gathered from tokens, x[t(p(r))], through row-wise
-ops and member matrices (W[e(p(r))], or a grouped matmul) hold f(x_t; theta_e) at slot p(r); weighted by w(p(r)) and
+gathers by them, scatters into a fresh tensor, the argsort of a permutation). Rows gathered from tokens, x[t(p(r))],
+through row-wise ops and member matrices W[e(p(r))] hold f(x_t; theta_e) at slot p(r); weighted by w(p(r)) and
 summed over each token's k slots they are route(scores, f(x; theta) for every member, k). The rewrite evaluates every
 member densely: the same function, executed against the module by the trace's graph check. A region the index algebra
-cannot certify rejects.
+cannot certify rejects, an op with no known semantics on slot rows (e.g. a library's grouped matmul) included.
 """
 from __future__ import annotations
 
@@ -68,7 +67,7 @@ class Slots:
 
 @dataclass(frozen=True)
 class Other:
-    """A region value that is not a slot tensor: ``kind`` topk, sort, weight_sum, counts, offsets, fresh, chunks (a
+    """A region value that is not a slot tensor: ``kind`` topk, sort, weight_sum, fresh, chunks (a
     tuple of row-wise slices, ``of`` their Slots) or bmm (``of`` the Slots its squeeze gives)."""
     kind: str
     of: object = None
@@ -86,14 +85,6 @@ def _compose(*words: tuple) -> tuple:
 
 def _inverse(word: tuple) -> tuple:
     return tuple((node, -sign) for node, sign in reversed(word))
-
-
-def _grouped_mm(target) -> bool:
-    """transformers' registered grouped matmul (the op its default experts dispatch exports): out[r] = a[r] @ b[g]
-    on row segment g = [offs[g-1], offs[g]). The graph check cannot execute either (torch's grouped_mm has no float64
-    kernel, the fallback's backward no double backward): such a trace stops at the check."""
-    return getattr(getattr(target, "overloadpacket", target), "_qualified_op_name", None) == \
-        "transformers::grouped_mm_fallback"
 
 
 def _argument(node: fx.Node, index: int, key: str, default=None):
@@ -174,8 +165,6 @@ class _Region:
         first = self.values.get(node.args[0]) if node.args and isinstance(node.args[0], fx.Node) else None
         if node.op == "output":
             raise self.reject(node, "the module returns a value of the dispatch itself")
-        if _grouped_mm(node.target):
-            return self.grouped_mm(node)
         if key in ("getitem", "getattr") and isinstance(first, Other):
             return self.item(node, first)
         if node.op == "call_method" and key in IDENTITY_METHODS:
@@ -194,10 +183,6 @@ class _Region:
             return self.sort(node, key)
         if key in ("floordiv", "floor_divide") or key == "div" and node.kwargs.get("rounding_mode") == "floor":
             return self.token_of(node)
-        if key == "histc":
-            return self.counts(node)
-        if key == "cumsum" and first == Other("counts") and self.number(node, 1, "dim") in (0, -1):
-            return Other("offsets")
         if key in ("bmm", "matmul"):
             return self.bmm(node)
         if key == "squeeze" and isinstance(first, Other) and first.kind == "bmm" \
@@ -218,7 +203,7 @@ class _Region:
         value = self.values[source]
         if isinstance(value, Slots) and isinstance(value.quantity, Dense):
             return self.row_wise(node, key, value)
-        raise self.reject(node, f"{key} of the {self.describe(node)} is not certified by the index algebra")
+        raise self.reject(node, f"{key} of the {self.describe(node)} has no known semantics in the index algebra")
 
     def describe(self, node: fx.Node) -> str:
         """The region values ``node`` reads."""
@@ -354,35 +339,6 @@ class _Region:
         if not value.quantity.members:
             raise self.reject(node, "the routed rows do not depend on the member")
 
-    def counts(self, node):
-        value = self.values.get(node.args[0])
-        bins, low, high = (self.number(node, i, key, default) for i, key, default in
-                           ((1, "bins", 100), (2, "min", 0), (3, "max", 0)))
-        exact = low < high and torch.equal(torch.histc(torch.arange(self.members, dtype=torch.float64), bins, low,
-                                                       high), torch.ones(self.members, dtype=torch.float64))
-        if not (isinstance(value, Slots) and value.quantity == MEMBER and value.tokens is None) or not exact:
-            raise self.reject(node, f"a histogram that does not count each of the {self.members} members' slots "
-                                    "in its own bin")
-        return Other("counts")
-
-    def grouped_mm(self, node):
-        rows, matrices = node.args[:2]
-        value = self.values.get(rows)
-        offsets = self.values.get(_argument(node, 2, "offs"))
-        if offsets != Other("offsets"):
-            raise self.reject(node, "grouped matmul segments that are not the cumulative member counts")
-        if not (isinstance(value, Slots) and isinstance(value.quantity, Dense) and value.weight is None
-                and value.tokens is None):
-            raise self.reject(node, "a grouped matmul of something other than unweighted slot rows")
-        if len(value.order) != 1 or value.order[0][1] != 1:
-            raise self.reject(node, "grouped matmul rows that are not in member-sorted order")
-        weight = matrices.args[0] if _op_key(matrices) == "transpose" and \
-            {d % 3 for d in matrices.args[1:]} == {1, 2} else None
-        if not self.parameter(weight) or len(self.shape(weight)) != 3 or self.shape(weight)[0] != self.members:
-            raise self.reject(node, "the grouped matmul's matrices are not a (members, out, in) parameter read "
-                                    "transposed")
-        return Slots(Dense("grouped", weight, (value.quantity,), True), value.order)
-
     def bmm(self, node):
         matrices, columns = (self.values.get(arg) for arg in node.args[:2])
         if not (isinstance(matrices, Slots) and isinstance(matrices.quantity, tuple)):
@@ -469,7 +425,7 @@ class _Region:
             raise self.reject(node, f"{key} of weighted rows before their sum over each token's selected members")
         operands = [arg for arg in node.all_input_nodes if arg in self.values]
         if not self.certified_row_op(node, key, value):
-            raise self.reject(node, f"{key} on slot rows is not certified to act on each row alone")
+            raise self.reject(node, f"{key} has no known per-row semantics on slot rows")
         values = [self.values[arg] for arg in operands]
         if any(not isinstance(other, Slots) or not isinstance(other.quantity, Dense) or other.weight is not None
                or (other.order, other.tokens) != (value.order, value.tokens) for other in values):
