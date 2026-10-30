@@ -222,10 +222,11 @@ def _windows(step: Step, out_shape, kernel_size, stride=1, padding=0, dilation=1
     if padding_mode != "zeros":            # the pre-padding is a gather of the input (reflect, replicate, circular)
         (index,), _ = copies(lambda xs: F.pad(xs[0], pre_padding, mode=padding_mode), [step.shapes[0]])
         nonzero, padding = nonzero.reshape(-1)[index], 0
+    stride, dilation = ((value,) * rank if isinstance(value, int) else value for value in (stride, dilation))
     if isinstance(padding, str):
         padding = (0,) * rank if padding == "valid" else tuple(d * (k - 1) // 2 for k, d in zip(kernel_size, dilation))
-    stride, padding, dilation = ((value,) * rank if isinstance(value, int) else value
-                                 for value in (stride, padding, dilation))
+    elif isinstance(padding, int):
+        padding = (padding,) * rank
     axes = tuple(windows(nonzero.shape[2 + i], out_shape[2 + i], kernel_size[i], stride[i], padding[i], dilation[i])
                  for i in range(rank))
     return nonzero, axes, index, (out_shape[1] // groups, nonzero.shape[1] // groups)

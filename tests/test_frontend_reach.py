@@ -473,25 +473,54 @@ def test_conv1d_traces_with_a_time_axis_and_derives(stride, padding, use_export)
 
 
 class _PositionTable(nn.Module):
-    """A learned table read at position ids replicated over the batch (Whisper's decoder positions)."""
+    """Whisper's decoder: token embeddings plus a learned table read at position ids replicated over ``extent``'s axis,
+    then split into heads (which needs the replicated axis to be the batch)."""
 
-    def __init__(self, width, replicate):
+    def __init__(self, width, replicate, extent):
         super().__init__()
         self.width = width
         self.replicate = replicate
+        self.extent = extent
+        self.embedding = nn.Embedding(16, width)
         self.table = nn.Parameter(torch.randn(8, width))
         self.out = nn.Linear(width, 3, bias=False)
 
-    def forward(self, x):
-        ids = torch.arange(x.shape[1]).unsqueeze(0)
-        ids = ids.repeat(x.shape[0], 1) if self.replicate == "repeat" else ids.expand(x.shape[0], -1)
-        return self.out(x + self.table[ids])
+    def forward(self, tokens):
+        ids = torch.arange(tokens.shape[1]).unsqueeze(0)
+        count = tokens.shape[0] if self.extent == "batch" else tokens.shape[1]
+        ids = ids.repeat(count, 1) if self.replicate == "repeat" else ids.expand(count, -1)
+        h = self.embedding(tokens) + self.table[ids]
+        heads = h.view(tokens.shape[0], tokens.shape[1], 2, -1).transpose(1, 2)
+        return self.out(heads.transpose(1, 2).reshape(tokens.shape[0], tokens.shape[1], -1))
 
 
 @pytest.mark.parametrize("use_export", [False, True])
 @pytest.mark.parametrize("replicate", ["repeat", "expand"])
 def test_position_ids_replicated_over_the_batch_index_a_table(replicate, use_export):
-    trace(lambda width: _PositionTable(width, replicate), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+    """The replicated axis reads the batch extent, so it is the batch axis (fails as a position axis)."""
+    trace(lambda width: _PositionTable(width, replicate, "batch"), lambda m: (torch.randint(0, 16, (2, 4)),), (8, 16),
+          {"tokens": "BT"}, use_export=use_export)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("replicate", ["repeat", "expand"])
+def test_position_ids_replicated_over_a_position_extent_stay_a_position_axis(replicate, use_export):
+    """A T x T grid of ids (the replicated axis reads the position extent) is a position axis: a mean over it is a
+    position reduction, not a batch reduction."""
+    class Grid(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.table = nn.Parameter(torch.randn(8, width))
+            self.out = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            ids = torch.arange(x.shape[1]).unsqueeze(0)
+            ids = ids.repeat(x.shape[1], 1) if replicate == "repeat" else ids.expand(x.shape[1], -1)
+            return self.out(self.table[ids].mean(0))
+
+    traced = trace(Grid, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+    assert [op.kind for op in traced.graph.ops] == ["linear", "position_reduce", "linear"]
 
 
 def test_position_ids_tiled_along_a_position_axis_reject():

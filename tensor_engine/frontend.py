@@ -1899,8 +1899,9 @@ class _Builder:
         except FrontendError:
             return sizes[0], None
 
-    def runtime_extent(self, value):
-        """The runtime position extent read by an FX scalar expression, if it directly reads one."""
+    def read_axis(self, value) -> Axis | None:
+        """The axis of a traced value whose extent an FX scalar expression directly reads (``x.shape[k]``,
+        ``x.size(k)``, ``sym_size``)."""
         if not isinstance(value, fx.Node):
             return None
         shape_source = None
@@ -1918,8 +1919,13 @@ class _Builder:
             shape_source, axis = value.args
         shaped = self.values.get(shape_source.name) if isinstance(shape_source, fx.Node) else None
         if isinstance(shaped, Value) and isinstance(axis, int) and shaped.axes:
-            return shaped.axes[axis % len(shaped.axes)].runtime_position
+            return shaped.axes[axis % len(shaped.axes)]
         return None
+
+    def runtime_extent(self, value):
+        """The runtime position extent read by an FX scalar expression, if it directly reads one."""
+        axis = self.read_axis(value)
+        return None if axis is None else axis.runtime_position
 
     def rebase_position_lineage(self, axes: list[Axis], graph_input: Tensor, source) -> list[Axis]:
         """Make extents represented by an encoded input (the FX node ``source``) read that Graph input's physical
@@ -3462,9 +3468,11 @@ class _Builder:
                     out == source or source == 1 for k in range(len(args[0].axes))
                     for out, source in zip(self.sizes(n1, k + new), self.sizes(n1.args[0], k))):
                 raise FrontendError(f"{n1.name}: repeat tiles a non-singleton axis of ids")
-            grown = [any(out != source for out, source in zip(self.sizes(n1, k + new), self.sizes(n1.args[0], k)))
-                     for k in range(len(args[0].axes))]
-            axes = [Axis("batch") if grow else axis for grow, axis in zip(grown, args[0].axes)]
+            sizes = n1.args[1:]
+            sizes = sizes[0] if len(sizes) == 1 and isinstance(sizes[0], (tuple, list)) else sizes
+            # an axis whose new extent reads a batch axis is a batch axis; other growth keeps its position role
+            reads_batch = [getattr(self.read_axis(size), "role", None) == "batch" for size in sizes[new:]]
+            axes = [Axis("batch") if batch else axis for batch, axis in zip(reads_batch, args[0].axes)]
             return replace(args[0], axes=[Axis("batch") for _ in range(new)] + axes)
         if t is torch.arange:
             return Value(None, [Axis("pos")], "ids", encoding="position_index")
