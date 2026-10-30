@@ -120,14 +120,17 @@ lemma step_x1 {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Col
     | succ t =>
         have he : (fun u z => h1 c u z (t + 1)) = fun u z => h1 c u z t
             - c.η * adS c (fun r : Fin (t + 1) => c.dact (h1 c u z r) * dA c u z r) := by
-          funext u z; exact h1_succ c u z t
+          funext u z
+          exact h1_succ c u z t
         have hge : (fun u z => gm c u z (t + 1)) = fun u z => gm c u z t
             - c.ηG * adS c (fun r : Fin (t + 1) =>
               (c.scale (z (5 * r)) * dx c u z r) * aa c u z r) := by
           funext u z
           have hr : (fun r : Fin (t + 1) => gG c u z r)
               = fun r : Fin (t + 1) => (c.scale (z (5 * r)) * dx c u z r) * aa c u z r :=
-            funext fun r => by unfold gG sc; ring
+            funext fun r => by
+              unfold gG sc
+              ring
           rw [gm_succ, hr]
         rw [he, hge]
         obtain ⟨L, hL0, hL⟩ := AdamMlp.adS_lip H.hc.β₂pos H.hc.β₂lt H.hc.εAdam (c := c.adam) (t + 1)
@@ -137,7 +140,9 @@ lemma step_x1 {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Col
             (fun r => rowClose_comp (hS r (by have := r.isLt; omega)).1.1 H.hc.act) (fun r => ?_)
             (fun r => genPW_aa H (by have := r.isLt; omega)) hBa hL) _)⟩
         · have hr := hS r (by have := r.isLt; omega)
-          have hrT : (r : ℕ) < T := by have := r.isLt; omega
+          have hrT : (r : ℕ) < T := by
+            have := r.isLt
+            omega
           have h := (rowsLLN H).rowClose_mul_bdd hr.2.2.2.2.1
             (CQ_dact H hr.1.1 (genPW_h1 H hrT.le) (H.hk.1 r hrT)) (genPW_dA H hrT.le) hBd0 fun u z => hBd _
           refine close_of_eq ?_ ?_ h <;> funext n Ws i <;> exact mul_comm _ _
@@ -160,7 +165,8 @@ lemma step_mid {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Co
     refine close_fwd_event H hcons ht fun d => ?_
     unfold rowF
     by_cases h1 : (d : ℕ) < t
-    · simp only [if_pos h1]; exact (hS d h1).1.2.2.2.2.2.2.2.2.2
+    · simp only [if_pos h1]
+      exact (hS d h1).1.2.2.2.2.2.2.2.2.2
     simp only [if_neg h1]
     by_cases h2 : (d : ℕ) < t + t
     · simp only [if_pos h2]; exact (hS (d - t) (by omega)).1.2.2.1
@@ -181,7 +187,9 @@ lemma step_mid {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Co
     hdl (rowClose_comp hh2 H.hc.act) ((genPW_h2 H ht).fn H.hc.act)
   have hdd : CQ c T Fs Gs (fun u z => dd c u z t) := by
     have he : (fun u z => dd c u z t) = fun u z => c.dl (z (5 * t + 2)) * (vv c u z t * c.dact (h2 c u z t)) := by
-      funext u z; unfold dd; ring
+      funext u z
+      unfold dd
+      ring
     rw [he]
     exact hdl ((rowsLLN H).rowClose_mul_bdd hv (CQ_dact H hh2 (genPW_h2 H ht) (H.hk.2 t ht)) (genPW_vv H ht) hBd0
       fun u z => hBd _) ((genPW_vv H ht).mul (genPW_dact H (genPW_h2 H ht) (H.hk.2 t ht)))
@@ -195,7 +203,8 @@ lemma step_bwd {t : ℕ} (ht : t < T) (hS : StepsClose c T Fs Gs t) (hfw : FwdCl
     refine close_bwd_event H hcons ht.le fun d => ?_
     unfold rowG
     by_cases h1 : (d : ℕ) < t
-    · simp only [if_pos h1]; exact (hS d h1).1.2.2.2.2.2.2.2.2.2
+    · simp only [if_pos h1]
+      exact (hS d h1).1.2.2.2.2.2.2.2.2.2
     simp only [if_neg h1]
     by_cases h2 : (d : ℕ) < t + t
     · simp only [if_pos h2]; exact (hS (d - t) (by omega)).1.2.2.1
@@ -244,20 +253,29 @@ theorem input_close {k : ℕ} (hk : k < K T) (hcol : ColsClose c T Fs Gs k) :
       funext u z; unfold phiRow; rw [if_pos h1]
     rw [he]
     set t := (k - 2) / 5
-    have htT : t ≤ T := by unfold K at hk; omega
+    have htT : t ≤ T := by
+      unfold K at hk
+      omega
     have hS := steps_close H hcons t htT fun s hs => hcol s (by unfold muI at hs; omega)
     exact (step_x1 H htT hS fun s hs => hcol s (by unfold muI at hs; omega)).2.2.1
   by_cases h3 : 2 ≤ k ∧ (k - 2) % 5 = 3
   · have he : (fun u z => phiRow c k u z) = fun u z => dd c u z ((k - 2) / 5) := by
-      funext u z; unfold phiRow; rw [if_neg h1, if_pos h3]
+      funext u z
+      unfold phiRow
+      rw [if_neg h1, if_pos h3]
     rw [he]
     set t := (k - 2) / 5
-    have htT : t < T := by unfold K at hk; omega
+    have htT : t < T := by
+      unfold K at hk
+      omega
     have hS := steps_close H hcons t htT.le fun s hs => hcol s (by unfold muI at hs; omega)
     exact (step_mid H hcons htT.le hS fun s hs => hcol s (by unfold oI at hs; omega)).2.2.2.2.2.2.2.2.2
   · have he : (fun u z => phiRow c k u z) = fun _ _ => 1 := by
-      funext u z; unfold phiRow; rw [if_neg h1, if_neg h3]
-    rw [he]; exact rowClose_const 1
+      funext u z
+      unfold phiRow
+      rw [if_neg h1, if_neg h3]
+    rw [he]
+    exact rowClose_const 1
 
 /-- **Every G-var of the executed program is close to the ideal one.** -/
 theorem gvars_close : ColsClose c T Fs Gs (K T) :=

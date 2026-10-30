@@ -32,15 +32,7 @@ section Top
 
 variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns}
 
-lemma mStar_eq_pMom : mStar c T Fs Gs = pMom c T Fs Gs (K T) := by
-  funext b
-  unfold mStar pMom eg
-  by_cases hb : b < K T
-  · rw [dif_pos hb]
-    rfl
-  · rw [dif_neg hb]
-    unfold GenX.pg
-    rw [dif_neg hb]
+lemma mStar_eq_pMom : mStar c T Fs Gs = pMom c T Fs Gs (K T) := (eg_pg_diag _).symm
 
 lemma zStar_eq_top (ξ : Fin (K T) → ℝ) :
     zStar c T Fs Gs ξ = idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ) (pMom c T Fs Gs (K T)) := by
@@ -63,7 +55,9 @@ include H0
 /-- **No atom at 0 for h2*_t** (t ≤ T), from the nonzero pivot of the forward use at step t. -/
 theorem null_h2 {t : ℕ} (ht : t ≤ T) (hp : pPiv c T Fs Gs (fI t)) :
     stdPi (K T) {ξ | h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t = 0} = 0 := by
-  have hjlt : fI t < K T := by unfold fI K; omega
+  have hjlt : fI t < K T := by
+    unfold fI K
+    omega
   set j : Fin (K T) := ⟨fI t, hjlt⟩ with hjdef
   have hL : GenX.pg (pTh c T Fs Gs (K T)) 0 (fI t) (fI t) ≠ 0 := piv_slope_pw H0.pair.prog hjlt hp
   have e : {ξ : Fin (K T) → ℝ | h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t = 0}
@@ -221,7 +215,9 @@ theorem null_h1_beta0 (hβ : c.β₁ = 0) (hη : c.η ≠ 0) (hpiv : ∀ t < T, 
       intro hs
       have hsT : s < T := hs
       rw [e]
-      have hjlt : bI s < K T := by unfold bI K; omega
+      have hjlt : bI s < K T := by
+        unfold bI K
+        omega
       set j : Fin (K T) := ⟨bI s, hjlt⟩ with hjdef
       have hL : GenX.pg (pTh c T Fs Gs (K T)) 0 (bI s) (bI s) ≠ 0 := piv_slope_pw H0.pair.prog hjlt (hpiv s hsT)
       have hN0 := ih hsT.le

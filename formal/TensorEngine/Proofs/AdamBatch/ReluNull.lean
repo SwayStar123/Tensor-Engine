@@ -29,15 +29,7 @@ section Top
 
 variable {c : Cfg d} {T : ℕ} {Fs Gs : OuterFns c.B}
 
-lemma mStar_eq_pMom : mStar c T Fs Gs = pMom c T Fs Gs (K c.B d T) := by
-  funext b
-  unfold mStar pMom eg
-  by_cases hb : b < K c.B d T
-  · rw [dif_pos hb]
-    rfl
-  · rw [dif_neg hb]
-    unfold GenX.pg
-    rw [dif_neg hb]
+lemma mStar_eq_pMom : mStar c T Fs Gs = pMom c T Fs Gs (K c.B d T) := (eg_pg_diag _).symm
 
 lemma zStar_eq_top (ξ : Fin (K c.B d T) → ℝ) : zStar c T Fs Gs ξ = sEv c T Fs Gs (K c.B d T) ξ := by
   unfold zStar

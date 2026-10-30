@@ -223,7 +223,9 @@ lemma h1F_first {s : ℕ} (hs : s < c.P) (u m : ℕ → ℝ) : c.h1F u m s = ∑
   have h0 : c.cut s = 0 := by
     unfold cut
     rw [Nat.div_eq_of_lt hs, Nat.mul_zero]
-  have hr : ∀ r : Fin (c.cut s), False := fun r => by have := r.isLt; omega
+  have hr : ∀ r : Fin (c.cut s), False := fun r => by
+    have := r.isLt
+    omega
   rw [h1F_eq, Finset.sum_eq_zero fun r _ => (hr r).elim, mul_zero, sub_zero]
 
 include hact hdact hl in

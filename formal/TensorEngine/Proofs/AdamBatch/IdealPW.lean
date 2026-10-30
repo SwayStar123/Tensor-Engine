@@ -55,7 +55,9 @@ lemma kinksBelow_top (hk : KinkFree c T e Fs Gs) {a N : ℕ} (ha : a ≤ K c.B d
   intro r b hb
   refine ⟨fun hr => ?_, fun hr => ?_⟩
   · have hrT : r < T := by
-      have : (r + 1) * c.B < (T + 1) * c.B := by unfold sI K at *; omega
+      have : (r + 1) * c.B < (T + 1) * c.B := by
+        unfold sI K at *
+        omega
       have := Nat.lt_of_mul_lt_mul_right this
       omega
     have hs := sI_mono (B := c.B) (d := d) (show r ≤ r + 1 by omega)
@@ -111,7 +113,9 @@ theorem PwHyp.prog : ProgPW (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs G
       (fun e' he' => pw_zV H ha.le le_rfl ha e' (by omega)) a (by omega) (kinksBelow_top H.hk ha.le le_rfl ha)
   psi b hb := by
     rw [atV_idealPsi]
-    have : 0 < K c.B d T := by unfold K; omega
+    have : 0 < K c.B d T := by
+      unfold K
+      omega
     exact pw_psiRow H.hc AdamMlp.pw_rowV (E := b - (d + 1))
       (fun e' he' => pw_zV H hb (N := b - 1) (Nat.sub_le _ _) (by omega) e' (by omega)) b (by omega)
 
@@ -165,7 +169,8 @@ lemma genPW_x1 {t : ℕ} (ht : t ≤ T) (b : ℕ) : GenPW c T Fs Gs fun u z => x
 
 lemma genPW_h2 {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) : GenPW c T Fs Gs fun u z => h2 c u z t b :=
   pw_h2 AdamMlp.pw_rowV (pwTop H) (by have := slot_lt (B := c.B) (r := t) (t := T + 1) (b := b) (by omega) hb
-                                      unfold eF; omega)
+                                      unfold eF
+                                      omega)
 
 lemma genPW_vv {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => vv c u z t := by
   have := slot_mono (B := c.B) (s := t) (t := T + 1) (by omega)
@@ -173,7 +178,8 @@ lemma genPW_vv {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => vv c u z t 
 
 lemma genPW_d1 {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) : GenPW c T Fs Gs fun u z => d1 c u z t b :=
   pw_d1 AdamMlp.pw_rowV (pwTop H) (by have := slot_lt (B := c.B) (r := t) (t := T + 1) (b := b) (by omega) hb
-                                      unfold eB; omega)
+                                      unfold eB
+                                      omega)
 
 lemma genPW_dd {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) : GenPW c T Fs Gs fun u z => dd c u z t b := by
   have := slot_lt (B := c.B) (r := t) (t := T + 1) (b := b) (by omega) hb

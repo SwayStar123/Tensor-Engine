@@ -33,15 +33,7 @@ section Top
 
 variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns}
 
-lemma mStar_eq_pMom : mStar c T Fs Gs = pMom c T Fs Gs (K T) := by
-  funext b
-  unfold mStar pMom eg
-  by_cases hb : b < K T
-  · rw [dite_eq_left hb]
-    rfl
-  · rw [dite_eq_right hb]
-    unfold GenX.pg
-    rw [dite_eq_right hb]
+lemma mStar_eq_pMom : mStar c T Fs Gs = pMom c T Fs Gs (K T) := (eg_pg_diag _).symm
 
 lemma zStar_eq_top (ξ : Fin (K T) → ℝ) :
     zStar c T Fs Gs ξ = idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ) (pMom c T Fs Gs (K T)) := by

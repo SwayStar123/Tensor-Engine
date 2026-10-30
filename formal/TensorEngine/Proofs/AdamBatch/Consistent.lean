@@ -253,8 +253,11 @@ lemma embB_pl {c : Cfg d} (t : ℕ) (e : Fin (t * c.B + t * c.B + 1)) :
     PseudoLipschitz (fun a : Fin (t * c.B) → ℝ => embB c t a e) 1 0 := by
   unfold embB
   by_cases hd : t * c.B ≤ (e : ℕ) ∧ (e : ℕ) < t * c.B + t * c.B
-  · simp only [dif_pos hd]; exact Programs.pseudoLipschitz_coord _
-  · simp only [dif_neg hd]; intro u u'; simp
+  · simp only [dif_pos hd]
+    exact Programs.pseudoLipschitz_coord _
+  · simp only [dif_neg hd]
+    intro u u'
+    simp
 
 /-! ### Construction by recursion over the events -/
 

@@ -64,7 +64,10 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
     intro s hs hcl
     have hcs := piv_cls_fI T (hs.trans hFK) (hu ▸ hcl)
     have hst : s = fI ((s - 2) / 3) := by unfold fI; omega
-    have ht' : (s - 2) / 3 < t := by rw [hu] at hs; unfold fI at hs; omega
+    have ht' : (s - 2) / 3 < t := by
+      rw [hu] at hs
+      unfold fI at hs
+      omega
     rw [hst]
     exact (ih _ ht').1
   refine piv_of_resid_pos H0.pair.prog hFK hprev ?_
@@ -205,7 +208,10 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
 theorem piv_bwd_relu (hdl : ∀ f, c.dl f ≠ 0) {t u : ℕ} (hu : u = bI t) (htT : t < T)
     (hF : pPiv c T Fs Gs (fI t)) (ih : ∀ m < t, pPiv c T Fs Gs (fI m) ∧ pPiv c T Fs Gs (bI m)) :
     pPiv c T Fs Gs u := by
-  have hBK : u < K T := by rw [hu]; unfold bI K; omega
+  have hBK : u < K T := by
+    rw [hu]
+    unfold bI K
+    omega
   have hjlt : fI t < u := by
     rw [hu]
     unfold fI bI

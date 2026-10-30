@@ -458,13 +458,6 @@ lemma wit_eta : witCfg.η ≠ 0 := one_ne_zero
 
 section Idx
 
-lemma wit_f0 : witCfg.fIdx 0 = 5 := rfl
-lemma wit_f1 : witCfg.fIdx 1 = 12 := rfl
-lemma wit_f2 : witCfg.fIdx 2 = 19 := rfl
-lemma wit_f3 : witCfg.fIdx 3 = 26 := rfl
-lemma wit_b0 : witCfg.bIdx 0 = 9 := rfl
-lemma wit_b1 : witCfg.bIdx 1 = 16 := rfl
-
 lemma wit_cut0 : witCfg.cut 0 = 0 := rfl
 lemma wit_cut1 : witCfg.cut 1 = 0 := rfl
 lemma wit_cut2 : witCfg.cut 2 = 1 + 1 := rfl
@@ -474,9 +467,6 @@ lemma wit_ex0 : witCfg.ex 0 = 0 := rfl
 lemma wit_ex1 : witCfg.ex 1 = 1 := rfl
 lemma wit_ex2 : witCfg.ex 2 = 0 := rfl
 lemma wit_ex3 : witCfg.ex 3 = 1 := rfl
-
-lemma wit_nb : witCfg.nb = 4 := rfl
-lemma wit_N : witCfg.N = 2 := rfl
 
 lemma wit_gram01 : witCfg.gram 0 1 = 1 := by
   show (∑ j : Fin 2, witCfg.X 0 j * witCfg.X 1 j) = 1
@@ -492,10 +482,6 @@ lemma wit_gram11 : witCfg.gram 1 1 = 2 := by
   norm_num [Fin.sum_univ_two, witCfg]
 
 lemma wit_ex_lt (s : ℕ) : witCfg.ex s < witCfg.B := Nat.mod_lt _ (by norm_num [Cfg.P, witCfg])
-
-lemma wit_wt (b : ℕ) (hb : b < 2) : witCfg.wt b = 1 / 2 := by
-  rw [witCfg.wt_of_lt (show b < witCfg.B from hb)]
-  norm_num [witCfg]
 
 end Idx
 
@@ -701,19 +687,25 @@ theorem witCfg_bwdFresh : witCfg.BwdFresh := by
     have : witCfg.nb = 4 := rfl
     omega
   have hc : witCfg.cut s = 2 := by rcases hs with rfl | rfl <;> rfl
-  have hcP : witCfg.cut s - witCfg.P = 0 := by rw [hc]; rfl
+  have hcP : witCfg.cut s - witCfg.P = 0 := by
+    rw [hc]
+    rfl
   have hS' : ∀ q ∈ S, q = 0 ∨ q = 1 := fun q hq => by
     have := (hS q hq).2.1
     rw [hc] at this
     omega
   have hg1 : witCfg.gram (witCfg.ex 1) (witCfg.ex s) ≠ 0 := by
     rcases hs with rfl | rfl
-    · rw [wit_ex1, wit_ex2, wit_gram10]; norm_num
-    · rw [wit_ex1, wit_ex3, wit_gram11]; norm_num
+    · rw [wit_ex1, wit_ex2, wit_gram10]
+      norm_num
+    · rw [wit_ex1, wit_ex3, wit_gram11]
+      norm_num
   have hg0 : witCfg.gram (witCfg.ex 0) (witCfg.ex s) ≠ 0 := by
     rcases hs with rfl | rfl
-    · rw [wit_ex0, wit_ex2, wit_gram00]; norm_num
-    · rw [wit_ex0, wit_ex3, wit_gram01]; norm_num
+    · rw [wit_ex0, wit_ex2, wit_gram00]
+      norm_num
+    · rw [wit_ex0, wit_ex3, wit_gram01]
+      norm_num
   by_cases h1S : 1 ∈ S
   · refine ⟨1, by omega, by rw [hc]; norm_num, wit_ex_lt 1, ?_⟩
     rw [Finset.sum_eq_single_of_mem 1 h1S]
@@ -746,7 +738,9 @@ theorem witCfg_bwdFresh_nonvacuous : witCfg.η ≠ 0 ∧ ∃ (s : ℕ) (S : Fins
   ⟨wit_eta, 3, {0, 1}, by decide, by decide, fun q hq => by
     simp only [Finset.mem_insert, Finset.mem_singleton] at hq
     rcases hq with rfl | rfl <;> exact ⟨by decide, by decide, wit_ex_lt _⟩,
-    0, by simp, by rw [wit_ex0, wit_ex3, wit_gram01]; norm_num⟩
+    0, by simp, by
+      rw [wit_ex0, wit_ex3, wit_gram01]
+      norm_num⟩
 
 /-! ### One input, any number of steps: the batch program is the single-input program -/
 
@@ -908,7 +902,9 @@ theorem cfg1_fresh (hl : Lip dl) (hdl : ∀ f, dl f ≠ 0) (hη : η ≠ 0) :
   · refine nonDegenerateG_recast _ _ _ _ _ _ hM (cfg1_K dl η T) (cfg1_tMat dl η T) ?_
     rw [cfg1_tTr, cfg1_tPhi, cfg1_tPsi]
     exact relu_t_nonDegenerate hl hη hdl
-  · have hnb : (cfg1 dl η T).nb - 1 = T := by rw [cfg1_nb]; rfl
+  · have hnb : (cfg1 dl η T).nb - 1 = T := by
+      rw [cfg1_nb]
+      rfl
     rw [hnb, cfg1_fIdx]
     unfold Cfg.cholL
     rw [cholK_recast _ _ _ _ _ _ hM (cfg1_K dl η T) (cfg1_tMat dl η T), cfg1_tTr, cfg1_tPhi, cfg1_tPsi]

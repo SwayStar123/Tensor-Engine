@@ -104,7 +104,9 @@ lemma step_h1 {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Col
         obtain ⟨L, -, hL⟩ := adS_lip H.hc.β₂pos H.hc.β₂lt H.hc.εpos (c := c) (t + 1)
         refine rowClose_sub (hS t (Nat.lt_succ_self t)).1 (rowClose_const_mul (rowClose_vec (fun r => ?_) hL) _)
         have hr := hS r (by have := r.isLt; omega)
-        have hrT : (r : ℕ) < T := by have := r.isLt; omega
+        have hrT : (r : ℕ) < T := by
+          have := r.isLt
+          omega
         exact (rowsLLN H).rowClose_mul_bdd hr.2.2.2.2.2.1
           (CQ_dact H hr.1 (genPW_h1 H hrT.le) (H.hk.1 r hrT)) (genPW_d1 H hrT.le) hBd0 fun u z => hBd _
   exact ⟨hh, rowClose_comp hh H.hc.act⟩
@@ -170,8 +172,13 @@ theorem input_close {k : ℕ} (hk : k < K T) (hcol : ColsClose c T Fs Gs k) :
       rw [if_pos h0]
     rw [he]
     set t := (k - 2) / 3
-    have hkt : k = fI t := by unfold fI; omega
-    have htT : t ≤ T := by unfold K at hk; unfold fI at hkt; omega
+    have hkt : k = fI t := by
+      unfold fI
+      omega
+    have htT : t ≤ T := by
+      unfold K at hk
+      unfold fI at hkt
+      omega
     have hS := steps_close H hcons t htT fun s hs => hcol s (by omega)
     exact (step_h1 H htT hS fun s hs => hcol s (by omega)).2
   by_cases h2 : 2 ≤ k ∧ (k - 2) % 3 = 2
@@ -181,8 +188,12 @@ theorem input_close {k : ℕ} (hk : k < K T) (hcol : ColsClose c T Fs Gs k) :
       rw [if_neg h0, if_pos h2]
     rw [he]
     set t := (k - 2) / 3
-    have hkt : k = bI t := by unfold bI; omega
-    have htT : t < T := by unfold K at hk; omega
+    have hkt : k = bI t := by
+      unfold bI
+      omega
+    have htT : t < T := by
+      unfold K at hk
+      omega
     have hS := steps_close H hcons t htT.le fun s hs => hcol s (by unfold fI at hs; omega)
     have hx := step_h1 H htT.le hS fun s hs => hcol s (by unfold fI at hs; omega)
     exact (step_mid H hcons htT.le hS (fun s hs => hcol s (by unfold oI at hs; omega)) hx).2.2.2.2.2

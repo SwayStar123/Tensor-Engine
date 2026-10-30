@@ -110,7 +110,9 @@ include hc he hde hU hZ in
 lemma pw_dd {t b : ℕ} (hb : b < c.B) (h : eO c.B t b < E) (hn : NoKinkAlong μ pt e fun v => h2 c (U v) (Zs v) t b) :
     PW μ pt fun v => dd c (U v) (Zs v) t b := by
   unfold dd
-  have : 3 * (t * c.B) ≤ E := by unfold eO at h; omega
+  have : 3 * (t * c.B) ≤ E := by
+    unfold eO at h
+    omega
   exact (((hZ _ h).fn (hc.dl b hb)).mul (pw_vv hc hU hZ this)).mul
     (PW.dact he hde (pw_h2 hU hZ (by unfold eF eO at *; omega)) hn)
 

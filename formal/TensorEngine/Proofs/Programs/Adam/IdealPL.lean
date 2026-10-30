@@ -77,7 +77,9 @@ lemma plx_h1 : ∀ t, 3 * t ≤ E → Plx fun v => h1 c (U v) (Zs v) t := by
   | _ t ih =>
   intro ht
   cases t with
-  | zero => simp only [h1_zero]; exact hU 0
+  | zero =>
+    simp only [h1_zero]
+    exact hU 0
   | succ t =>
       simp only [h1_succ]
       obtain ⟨L, hL⟩ := adS_pl hc.regA (t + 1)

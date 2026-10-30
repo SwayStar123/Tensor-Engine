@@ -39,7 +39,8 @@ theorem cholRec_diag_ne {k : ℕ} (h0 : ∀ t < k, c t = c k → cholRec c Γ k 
   have : (∑ t : Fin k, if c t = c k then cholRec c Γ k t ^ 2 else 0) = 0 :=
     Finset.sum_eq_zero fun t _ => by
       split_ifs with hc
-      · rw [h0 t t.isLt hc]; norm_num
+      · rw [h0 t t.isLt hc]
+        norm_num
       · rfl
   rw [this, sub_zero]
   exact (Real.sqrt_pos.2 hΓ).ne'
@@ -522,7 +523,9 @@ lemma IsDG.sum {ι : Type*} (S : Finset ι) {F : ι → (Fin a → ℝ) → ℝ}
 lemma IsDG.integral_coord_mul {F : (Fin a → ℝ) → ℝ} (hF : IsDG j F) {t : Fin a} (ht : t ≠ j) :
     ∫ ξ, ξ t * F ξ ∂(stdPi a) = 0 := by
   obtain ⟨G, hG, hI, he⟩ := hF
-  have : ∀ ξ, ξ t * F ξ = ξ j * (ξ t * G ξ) := fun ξ => by rw [he]; ring
+  have : ∀ ξ, ξ t * F ξ = ξ j * (ξ t * G ξ) := fun ξ => by
+    rw [he]
+    ring
   simp_rw [this]
   exact integral_coord_mul_eq_zero_pb j ((PB.coord t).mul hG) fun ξ x => by
     rw [Function.update_of_ne ht, hI]

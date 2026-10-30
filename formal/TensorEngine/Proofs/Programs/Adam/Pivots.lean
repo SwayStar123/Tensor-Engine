@@ -367,7 +367,8 @@ theorem piv_all : ∀ t < T, pPiv c T Fs Gs (fI t) ∧ pPiv c T Fs Gs (bI t) := 
   have hjs : ∀ s < bI t, cls (aMat T) aTr s = cls (aMat T) aTr (bI t) → s < fI t := by
     intro s hs hcl
     have hcs := piv_cls_bI T (hs.trans hBK) hcl
-    unfold fI bI at *; omega
+    unfold fI bI at *
+    omega
   obtain ⟨B, hB0, hB⟩ := Uf_bound hc.regA t
   set u := bI t with hu
   set mo := pMom c T Fs Gs u

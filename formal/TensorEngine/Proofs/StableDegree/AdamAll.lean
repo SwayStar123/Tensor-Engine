@@ -207,7 +207,9 @@ theorem inv_pivot_bI_bdd (hc : Reg c) {s : ℕ} (hs : s < T)
       (pTh c T (Fstar c T) (Gstar c T) (K T))) (fun a b => empGram_cvp hc a b) (bI s)
     (fun u hu hcl => by
       obtain ⟨r, hr, rfl⟩ := cls_bI_le hu.le hs hcl
-      have hrs : r < s := by unfold bI at hu; omega
+      have hrs : r < s := by
+        unfold bI at hu
+        omega
       rw [pivot_stage hc (hrs.trans hs)]
       exact hpiv r hrs.le) (bI s)
   have hP : CvP (matsLaw (K T + 1)) (fun n Ws => gsNrm (cls (aMat T) aTr) (GenX.xin (Xexec c) (aG c T Ws))

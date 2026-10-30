@@ -27,6 +27,16 @@ abbrev stageRow (u : ℕ) (ξ : Fin u → ℝ) : ℕ → ℝ :=
 /-- The stored limit moments at stage u, by index. -/
 abbrev stageMom (u : ℕ) : ℕ → ℝ := eg fun b : Fin u => pg (thetaStarG mat tr σ φ ψ K u) 4 b b
 
+/-- The stored moments of a stage-k array read by index: `pg` vanishes off the array. -/
+lemma eg_pg_diag {k : ℕ} (θ : ParG k) : eg (fun b : Fin k => pg θ 4 b b) = fun b => pg θ 4 b b := by
+  funext b
+  unfold eg
+  by_cases hb : b < k
+  · rw [dite_eq_left hb]
+  · rw [dite_eq_right hb]
+    unfold pg
+    rw [dite_eq_right hb]
+
 /-- A continuous function with two different values is not a.e. constant: {h ≠ B} has positive length. -/
 lemma vol_ne_of_cont {h : ℝ → ℝ} (hc : Continuous h) {x1 x2 : ℝ} (hne : h x1 ≠ h x2) (B : ℝ) :
     volume {x : ℝ | h x - B ≠ 0} ≠ 0 := by

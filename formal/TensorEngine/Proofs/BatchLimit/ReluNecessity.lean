@@ -22,7 +22,9 @@ variable {c : Cfg}
 /-- A sub-step of the first step on a zero input has h1 ≡ 0. -/
 lemma eval_h1E_zero_input {a b : ℕ} (hb : c.cut b = 0) (h0 : ∀ j : Fin c.d, c.X (c.ex b) j = 0)
     (x : Fin (a + a) → ℝ) : (c.h1E a b).eval x = 0 := by
-  have hr : ∀ r : Fin (c.cut b), False := fun r => by have := r.isLt; omega
+  have hr : ∀ r : Fin (c.cut b), False := fun r => by
+    have := r.isLt
+    omega
   rw [h1E]
   simp only [eval_sub2E, eval_smulE, eval_sumE, h0]
   rw [Finset.sum_eq_zero fun r _ => (hr r).elim]

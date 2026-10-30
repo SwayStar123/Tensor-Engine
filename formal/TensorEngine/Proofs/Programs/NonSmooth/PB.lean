@@ -49,7 +49,9 @@ lemma PB.comp_pl {r : ℕ} {g : (Fin r → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hg
     nlinarith
   calc |g fun i => f i ξ| ≤ (|g 0| + |L|) * (1 + ‖fun i => f i ξ‖) ^ (p + 1) := hg.growth _
     _ ≤ (|g 0| + |L|) * ((1 + Ca) * (1 + ‖ξ‖) ^ Q) ^ (p + 1) := by gcongr
-    _ = (|g 0| + |L|) * (1 + Ca) ^ (p + 1) * (1 + ‖ξ‖) ^ (Q * (p + 1)) := by rw [mul_pow, ← pow_mul]; ring
+    _ = (|g 0| + |L|) * (1 + Ca) ^ (p + 1) * (1 + ‖ξ‖) ^ (Q * (p + 1)) := by
+      rw [mul_pow, ← pow_mul]
+      ring
 
 lemma PB.add {f g : (Fin m → ℝ) → ℝ} (hf : PB f) (hg : PB g) : PB fun ξ => f ξ + g ξ := by
   have h := PB.comp_pl pl_add2 (f := ![f, g]) (fun i => by fin_cases i <;> assumption)

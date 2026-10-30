@@ -168,7 +168,9 @@ theorem norm_adam_pw_eps0_limit {e : NonSmooth.PExpr 1} (hc : AdamMlp.RegA c.ada
     · exact ⟨y₁, 1, abs_one, fun y hy => h y (by linarith)⟩
     · exact ⟨-y₁, -1, by simp, fun y hy => h y (by linarith)⟩
   obtain ⟨R, hR⟩ := h1_sub_le hc T
-  have hK : 0 < K T := by unfold K; omega
+  have hK : 0 < K T := by
+    unfold K
+    omega
   set I := ∫ ξ, ramp m (y₀ + R) (s * ξ ⟨0, hK⟩) ∂(stdPi (K T)) with hIdef
   have hI : 0 < I := ramp_integral_pos hm hs _
   refine ⟨min (I / 2) δ₁, lt_min (half_pos hI) hδ₁, fun δ hδ hδm => ?_⟩

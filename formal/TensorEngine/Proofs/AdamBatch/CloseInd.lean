@@ -76,7 +76,8 @@ lemma rowF_coord_close {t : ℕ} (hS : StepsClose c T Fs Gs t) {b : ℕ} (hx : C
   · simp only [if_pos h2]
     have : ((e : ℕ) - t * c.B) / c.B < t := tOf_lt (B := c.B) (p := (e : ℕ) - t * c.B) (by omega)
     exact (hS _ this).2.2.1 _ (Nat.mod_lt _ c.Bpos)
-  simp only [if_neg h2]; exact hx
+  simp only [if_neg h2]
+  exact hx
 
 omit H hcons in
 lemma rowG_coord_close {t : ℕ} (hS : StepsClose c T Fs Gs t) {b : ℕ} (hd : CQ c T Fs Gs fun u z => dd c u z t b)
@@ -90,7 +91,8 @@ lemma rowG_coord_close {t : ℕ} (hS : StepsClose c T Fs Gs t) {b : ℕ} (hd : C
   · simp only [if_pos h2]
     have : ((e : ℕ) - t * c.B) / c.B < t := tOf_lt (B := c.B) (p := (e : ℕ) - t * c.B) (by omega)
     exact (hS _ this).2.2.1 _ (Nat.mod_lt _ c.Bpos)
-  simp only [if_neg h2]; exact hd
+  simp only [if_neg h2]
+  exact hd
 
 omit hcons in
 /-- Stage t of the first layer: hh_t, h1_(t,b), x1_(t,b) are close once the columns below the stage are. -/
@@ -120,7 +122,9 @@ lemma step_h1 {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Col
         refine rowClose_div_const (rowClose_fsum _ fun b hb => ?_) _
         have hbB := mem_range.1 hb
         have hr := hS r (by have := r.isLt; omega)
-        have hrT : (r : ℕ) < T := by have := r.isLt; omega
+        have hrT : (r : ℕ) < T := by
+          have := r.isLt
+          omega
         refine rowClose_mul_const ((rowsLLN H).rowClose_mul_bdd (hr.2.2.2.2.2.2.1 b hbB)
           (CQ_dact H (hr.2.1 b hbB) (genPW_h1 H hrT.le b) ((H.hk b hbB).1 r hrT)) (genPW_d1 H hrT.le hbB) hBd0
           fun u z => hBd _) _
@@ -222,7 +226,9 @@ theorem input_close {k : ℕ} (hk : k < K c.B d T) (hcol : ColsClose c T Fs Gs k
       unfold phiRow
       rw [ite_eq_left h0]
     rw [he]
-    have hkt : k = fI c.B d t b := by unfold fI; omega
+    have hkt : k = fI c.B d t b := by
+      unfold fI
+      omega
     have htT : t ≤ T := by
       unfold K at hk
       by_contra hcon
@@ -236,7 +242,9 @@ theorem input_close {k : ℕ} (hk : k < K c.B d T) (hcol : ColsClose c T Fs Gs k
       unfold phiRow
       rw [ite_eq_right h0, ite_eq_left h2]
     rw [he]
-    have hkt : k = bI c.B d t b := by unfold bI; omega
+    have hkt : k = bI c.B d t b := by
+      unfold bI
+      omega
     have htT : t ≤ T := by
       unfold K at hk
       by_contra hcon

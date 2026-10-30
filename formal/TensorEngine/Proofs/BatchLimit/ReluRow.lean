@@ -274,7 +274,9 @@ lemma o_le_K : c.o ≤ c.K := by
   omega
 
 lemma tMat_val_of_lt {k : ℕ} (hk : k < c.o) : (c.tMat k).val = k + 1 := by
-  have h : ¬ c.isW k := fun h => by have := h.1; omega
+  have h : ¬ c.isW k := fun h => by
+    have := h.1
+    omega
   have := c.o_le_K
   unfold tMat
   rw [ite_eq_right h]

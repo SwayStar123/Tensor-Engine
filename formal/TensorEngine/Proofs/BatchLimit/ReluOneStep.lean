@@ -132,7 +132,9 @@ private lemma inp_bwd (hT : c.T = 1) (hact : c.act = Ops.relu) (hdact : c.dact =
     (hqB : c.ex q < c.B) (θ : GenX.ParG a) (hba : c.bIdx q ≤ a) (Z : Fin a → ℝ) :
     inpM (fun _ => 1) (pwFun c.tPhiE) θ a (c.bIdx q) Z
       = c.dl (c.ex q) (pg θ 4 (c.outIdx q) (c.outIdx q)) * eg Z c.d * heav (eg Z (c.fIdx q)) := by
-  have hqN : q < c.N := by rw [c.N_eq_P hT]; exact hq
+  have hqN : q < c.N := by
+    rw [c.N_eq_P hT]
+    exact hq
   unfold inpM
   simp only [hba, ↓reduceDIte]
   rw [pwFun_tPhiE hact hdact, c.tPhi_bIdx hqN hqB]
@@ -159,7 +161,9 @@ private lemma isDG_sg_bwd (hT : c.T = 1) (hact : c.act = Ops.relu) (hdact : c.da
   induction q using Nat.strong_induction_on with
   | _ q ih =>
   intro hq hqB hqa
-  have hqN : q < c.N := by rw [c.N_eq_P hT]; exact hq
+  have hqN : q < c.N := by
+    rw [c.N_eq_P hT]
+    exact hq
   have hrec : (fun ξ : Fin a → ℝ => sg (c.sE a ξ) 1 (c.bIdx q)) = fun ξ => pg (c.thE a) 3 (c.bIdx q) (c.bIdx q) *
       (inpM (fun _ => 1) (pwFun c.tPhiE) (c.thE a) a (c.bIdx q) (c.zE a ξ) - ∑ t : Fin (c.bIdx q),
         if cls c.tMat c.tTr t = cls c.tMat c.tTr (c.bIdx q) then pg (c.thE a) 0 (c.bIdx q) t * sg (c.sE a ξ) 1 t
@@ -178,7 +182,9 @@ private lemma isDG_sg_bwd (hT : c.T = 1) (hact : c.act = Ops.relu) (hdact : c.da
 private lemma zdot_bwd (hT : c.T = 1) (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b))
     {a q t : ℕ} (hq : q < c.P) (hqB : c.ex q < c.B) (hqa : c.bIdx q < a) (ht : t < c.bIdx q)
     (hc : cls c.tMat c.tTr t = oppClass c.tMat c.tTr (c.bIdx q)) : pg (c.thE a) 2 (c.bIdx q) t = 0 := by
-  have hqN : q < c.N := by rw [c.N_eq_P hT]; exact hq
+  have hqN : q < c.N := by
+    rw [c.N_eq_P hT]
+    exact hq
   obtain ⟨r, hr⟩ := c.fwd_of_opp_bwd hqN hqB hc
   have hda : c.d < c.bIdx q := c.d_lt_bIdx q
   have hdt : c.d < t := hr ▸ c.d_lt_fIdx r
@@ -211,7 +217,9 @@ private lemma zdot_bwd (hT : c.T = 1) (hact : c.act = Ops.relu) (hdact : c.dact 
 private lemma zE_bwd (hT : c.T = 1) (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b))
     {a q : ℕ} (hq : q < c.P) (hqB : c.ex q < c.B) (hqa : c.bIdx q < a) (ξ : Fin a → ℝ) :
     c.zE a ξ ⟨c.bIdx q, hqa⟩ = ∑ i : Fin a, ecf c.tMat c.tTr (c.thE a) (c.bIdx q) i * ξ i := by
-  have hqN : q < c.N := by rw [c.N_eq_P hT]; exact hq
+  have hqN : q < c.N := by
+    rw [c.N_eq_P hT]
+    exact hq
   have hθ1 : ∀ s t, pg (c.thE a) 1 s t = 0 := fun s t => pg_thetaStarG_one _ _ _ _ _ a s t
   unfold zE
   rw [zG_split (c.thE a) hθ1 hqa, dterm_zero _ _ fun s hs hcs t hts hct => ?_, add_zero]

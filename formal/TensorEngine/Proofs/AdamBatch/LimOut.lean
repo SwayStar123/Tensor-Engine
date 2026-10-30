@@ -21,7 +21,9 @@ lemma fLim_eq (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs) {t b : ℕ} (ht :
       * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b) ∂(stdPi (K c.B d T)) := by
   rw [← mStar_oI (e := NonSmooth.fnE c.dact (.var 0))
     ⟨hc.regA, (AdamMlp.lipWF_fnE hc.dact).wf, fun _ => rfl, hF, hG⟩ ht hb]
-  have hkb : oI c.B d t b < bI c.B d t b := by unfold oI bI; omega
+  have hkb : oI c.B d t b < bI c.B d t b := by
+    unfold oI bI
+    omega
   show eg (fun i : Fin (bI c.B d t b) => GenX.pg (pTh c T Fs Gs (bI c.B d t b)) 4 i i) _ = GenX.pg (thStar c T Fs Gs) 4 _ _
   rw [AdamMlp.eg_fin (fun j => GenX.pg (pTh c T Fs Gs (bI c.B d t b)) 4 j j) hkb, thStar,
     GenX.momStar_eq _ _ _ _ _ (oI_lt_K ht hb), GenX.momStar_eq _ _ _ _ _ hkb]
