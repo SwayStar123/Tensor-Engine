@@ -241,6 +241,31 @@ def test_quantised_gd_on_a_quadratic_keeps_its_residual(lr):
     assert bool((paths[torch.bfloat16][0][~held] < k0.abs()[~held]).all())
 
 
+@pytest.mark.parametrize("lr", [0.3125, 1.796875, 1.90625])
+def test_quantised_gd_off_the_grid_ends_within_its_residual(lr):
+    """As above with the optimum a quarter spacing off the bf16 grid (deviations k - 1/4, gradients exact in bf16):
+    every run ends within `residual_deviation`, which then bounds what is held but, for a margin toward the edge,
+    some deviations within it still contract."""
+    h, bound = 2.0 ** -7, residual_deviation(lr / 2)
+    k = torch.arange(-32, 32, dtype=torch.float64) - 0.25
+    star = (1.5 + h * (torch.arange(64) % 8)).double() + h / 4
+    p = (star + k * h).to(torch.bfloat16)
+    assert torch.equal(p.double(), star + k * h)
+    p.requires_grad_(True)
+    opt = torch.optim.SGD([p], lr=lr, foreach=False)
+    path = []
+    for _ in range(200):
+        g = p.detach().double() - star
+        assert torch.equal(g.to(torch.bfloat16).double(), g)
+        p.grad = g.to(torch.bfloat16)
+        opt.step()
+        path.append((p.detach().double() - star).abs() / h)
+    assert bool((path[-1] <= bound).all()) and bool((path[-1] == path[-2]).all())
+    held = torch.stack(path).eq(k.abs()).all(0)
+    assert bool((k.abs()[held] <= bound).all())
+    assert bool(((k.abs() <= bound) & ~held).any()) == (lr > 1)
+
+
 def test_structured_grad_accumulation_stalls_at_constant_level():
     """Autograd's bf16 .grad accumulation of identical micro-batches is `constant_level` (decay = gain = 1) per entry,
     stalling after [1/u, 2/u) micro-batches; `accumulation_path` stops within a step of it (also for power-of-two

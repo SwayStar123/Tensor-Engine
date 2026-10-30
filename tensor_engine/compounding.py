@@ -204,8 +204,8 @@ def residual_deviation(margin: float) -> float:
     """The largest deviation from a quadratic's optimum, in spacings of its binade, that stored round-to-nearest GD at
     margin m = lr sharpness / 2 in (0, 1) does not reduce. A deviation of k spacings steps round(2mk) of them, the
     quantised factor f = round(2mk) / (2mk) of `update_bias` with r = 2mk: it stalls (f = 0) iff 2mk < 1/2 and keeps
-    a period-2 oscillation (m f >= 1: the stability edge lr sharpness < 2 moved to < 2 / f) iff k <= 1 / (4 (1 - m)),
-    ties aside. Larger deviations contract, as f -> 1 with k: the bias never blows the run up but leaves a loss floor
+    a period-2 oscillation (m f >= 1: the stability edge lr sharpness < 2 moved to < 2 / f) only if
+    k <= 1 / (4 (1 - m)), and for an optimum on the grid (integer k) iff, ties aside. Larger deviations contract, as f -> 1 with k: the bias never blows the run up but leaves a loss floor
     of sharpness / 2 (bound spacing)^2, steepest toward the edge. Sharpness and margin are the caller's constants."""
     if not 0 < margin < 1:
         raise ValueError(f"margin {margin} outside (0, 1): GD on the quadratic is unstable in exact arithmetic")
