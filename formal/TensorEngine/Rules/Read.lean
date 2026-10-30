@@ -139,15 +139,6 @@ def slotParts (op : OpInfo) (values : List α) : List (String × α) := op.slots
 def slot (op : OpInfo) (values : List α) (name : String) : Option α :=
   (slotParts op values).find? (·.1 == name) |>.map (·.2)
 
-/-- `rules.NOISE_CHANNELS`: the channels of a fresh-per-step perturbation (a dropout mask), as strings
-    (`Channel.NOISE`, `Channel.EXAMPLE_NOISE`). -/
-def noiseChannels : List String := ["noise", "example_noise"]
-
-/-- `Dropout.noise_channel`: the noise channel the op injects into (per coordinate: `noise`, per example:
-    `example_noise`). -/
-def dropoutNoiseChannel (op : OpInfo) : String :=
-  if op.per == "coordinate" then "noise" else "example_noise"
-
 /-- A pretrained frozen weight (`Param.pretrained`) with a random part: `ParamScales(sigma, None, grown)`, a random part,
     a grown part and no update. -/
 def pretrainedShape : Option ParamScales → Bool

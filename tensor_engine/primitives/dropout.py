@@ -19,17 +19,23 @@ from __future__ import annotations
 
 import math
 
-from .. import rules
+from .. import rulelang, rules
 from ..assumptions import Stated
-from ..claims.dropout import DROPOUT_FORWARD, DROPOUT_NOISE
 from ..capture import averaged
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
+from ..rulelang import (DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Not, Or, Require, Str, StrIn, claim, present,
+                        str_eq)
 from .base import Primitive
 from .dependence import pointwise
 
 PER = ("coordinate", "example")
+NOISE = StrIn(Str("channel"), tuple(c.value for c in rules.NOISE_CHANNELS))
+# the context's channel is the one the op's own mask injects its noise into (`Dropout.noise_channel`)
+COORDINATE = str_eq(Str("per"), "coordinate")
+OWN_CHANNEL = Or(And(COORDINATE, str_eq(Str("channel"), rules.Channel.NOISE.value)),
+                 And(Not(COORDINATE), str_eq(Str("channel"), rules.Channel.EXAMPLE_NOISE.value)))
 
 MASK_INDEPENDENCE = Stated(
     "fresh masks",
@@ -51,7 +57,6 @@ class Dropout(Primitive):
     elementwise = True
     layout_preserving = True
 
-    claims = ("DROPOUT_FORWARD", "DROPOUT_NOISE")
     assumes = (MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT)
 
     builders = ("dropout",)
@@ -73,28 +78,23 @@ class Dropout(Primitive):
         return averaged(laws[0])             # fresh masks: a dictionary's mean stays, its finite support does not
 
     # ----- theory: mean passes, noise of relative size r is injected -----------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        r = ctx.factor(op)
-        if not isinstance(r, Mono):
-            # a derived ratio (an LP variable): the desideratum, noise at most the signal at the op's own output
-            ctx.require_le(r, ONE, f"{op.output.name}: the mask's noise is at most its signal (r = O(1))")
-        return DROPOUT_FORWARD.exponent(x=xs[0], ratio=r)
-
-    def delta(self, op, xs, dxs, p, ctx):
-        r = ctx.factor(op)
-        if ctx.channel in rules.NOISE_CHANNELS:
-            # input noise is masked as the input is (second moment times 1 + r^2, claims.DROPOUT_FORWARD), and the
-            # op's own channel gets the fresh noise of the input at its trained scale (which bounds its change, so
-            # this also holds the masked part of a change, r dx: noise, independent over blocks)
-            passed = [] if dxs[0] is None else DROPOUT_FORWARD.exponent(x=dxs[0], ratio=r)
-            return passed + (DROPOUT_NOISE.exponent(x=xs[0], ratio=r) if ctx.channel == self.noise_channel(op) else [])
-        # a change: its mean passes with factor exactly 1 (a fresh mask has mean 1, claims.DROPOUT_FRESH_PAIR); its
-        # masked part r dx is fresh noise, counted in the noise channel above
-        return rules._keep(dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        # m g / q: the same identity; its terms are a max for the one input (a list entry per input)
-        return [mono_max(DROPOUT_FORWARD.exponent(x=g, ratio=factor))]
+    rule_set = rulelang.RuleSet(
+        "dropout",
+        # a derived ratio (an LP variable): the desideratum, noise at most the signal at the op's own output
+        forward=Do(If(Flag("factor_unknown"), Require(K, "{name}: the mask's noise is at most its signal (r = O(1))"),
+                      NOTHING),
+                   claim("DROPOUT_FORWARD", x=X, ratio=K)),
+        # input noise is masked as the input is (second moment times 1 + r^2, claims.DROPOUT_FORWARD), and the op's own
+        # channel gets the fresh noise of the input at its trained scale (which bounds its change, so this also holds
+        # the masked part of a change, r dx: noise, independent over blocks). A change: its mean passes with factor
+        # exactly 1 (a fresh mask has mean 1, claims.DROPOUT_FRESH_PAIR); its masked part is the noise above
+        delta=If(NOISE,
+                 Cat(present("DROPOUT_FORWARD", x=DX, ratio=K),
+                     If(OWN_CHANNEL, claim("DROPOUT_NOISE", x=X, ratio=K), NOTHING)),
+                 DX),
+        # m g / q: the same identity
+        backward=(claim("DROPOUT_FORWARD", x=G, ratio=K),))
+    claims = rule_set.claims()
 
     def noise_channel(self, op):
         return rules.Channel.NOISE if op.attrs["per"] == "coordinate" else rules.Channel.EXAMPLE_NOISE

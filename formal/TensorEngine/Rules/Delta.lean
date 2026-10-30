@@ -6,14 +6,11 @@ import TensorEngine.Rules.Claims.DeltaRuleUnroll
 import TensorEngine.Rules.Claims.DepthmixSpreadWeights
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
 import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
-import TensorEngine.Rules.Claims.DropoutForward
-import TensorEngine.Rules.Claims.DropoutNoise
 import TensorEngine.Rules.Claims.FixedSumAnnihilation
 import TensorEngine.Rules.Claims.HyperStreamDeviation
 import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.SinkSoftmaxNormalisation
-import TensorEngine.Rules.Claims.SinkhornStepDerivative
 import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Rules
@@ -50,23 +47,6 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "attend" then
     let gain ← alignedGain (← need op.keys "attrs[keys]") a.activationAlignment
     return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
-  if kind == "dropout" then
-    let r ← ctxFactor ctx
-    if noiseChannels.contains ctx.channel then
-      -- input noise is masked as the input is (claims.DROPOUT_FORWARD on its change), and the op's own channel gets
-      -- the fresh noise of the input at its trained scale (claims.DROPOUT_NOISE)
-      let passed ← match dx with
-        | none => pure []
-        | some d => DROPOUT_FORWARD.exponent [("x", d), ("ratio", r)]
-      let own ← if ctx.channel == dropoutNoiseChannel op then DROPOUT_NOISE.exponent [("x", x), ("ratio", r)]
-        else pure []
-      return passed ++ own
-    -- a change: its mean passes with factor exactly 1 (a fresh mask has mean 1); the masked part is noise
-    return keep [dx]
-  if kind == "depth_stack" then
-    let weight ← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", ← need op.depth "attrs[depth]")]
-    let w ← nth weight 0 "weight"
-    return keep [dx.map fun d => d.add w]
   if kind == "pool" then
     let dz ← nth dxs 1 "dxs[1]"
     let db := p.bind (·.mu)
@@ -82,13 +62,6 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let mut out := []
     for dw in movedOpts do out := out ++ (← productDelta (some weight) dw (some x) dx gain)
     return out
-  if kind == "depth_push" then
-    let depth ← need op.depth "the depth stack's sources"
-    let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", depth)]) 0 "weight"
-    let how := opDepthCoherencePolicy op a ctx.channel
-    let gains ← sumGains depth how Exp.one
-    let entry ← nth dxs 1 "dxs[1]"
-    return keep ([dx] ++ gains.map fun gain => sumOpt [entry, some gain, some weight])
   if kind == "depth_read" then
     let n ← need op.depth "the depth stack's sources"
     let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", n)]) 0 "weight"
@@ -147,12 +120,6 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let value ← nth xs 1 "xs[1]"
     let scale ← ctxFactor ctx
     return (← productDelta (some weight) dweight (some value) dvalue gain).map (·.add scale)
-  if kind == "sinkhorn" then
-    match dx with
-    | none => return []
-    | some d =>
-      bounded d
-      return ← SINKHORN_STEP_DERIVATIVE.exponent [("v", d), ("size", ← need op.rows "attrs[rows].size")]
   if kind == "delta_rule" then
     let q ← need (slot op xs "q") "q"
     let k ← need (slot op xs "k") "k"

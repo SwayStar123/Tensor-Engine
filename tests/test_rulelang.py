@@ -48,9 +48,9 @@ LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward"
 
 
 # the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
-_PORTED = {"act", "add", "bias", "expand", "gain", "grouped", "keymask", "lerp", "linear", "mul", "norm", "offset", "position_reduce",
-           "reshape", "residual", "rope", "scale", "softmax", "spatial_pool", "spatial_transform",
-           "stop_gradient", "stream"}
+_PORTED = {"act", "add", "bias", "depth_push", "depth_stack", "dropout", "expand", "gain", "grouped", "keymask", "lerp",
+           "linear", "mul", "norm", "offset", "position_reduce", "reshape", "residual", "rope", "scale", "sinkhorn",
+           "softmax", "spatial_pool", "spatial_transform", "stop_gradient", "stream"}
 _PARAMS = {"bias", "gain", "grouped", "lerp", "linear", "norm", "residual"}
 PORTED = {d: _PARAMS if d == "param_activation" else _PORTED for d in LEAN_RULES}
 
@@ -115,7 +115,7 @@ def test_sum_adds_every_combination_first_operand_outermost():
 
 
 def test_an_absent_quantity_is_the_empty_list():
-    """`rules._sum` / `_keep`: a sum with an absent part is absent, a concatenation drops it."""
+    """A sum with an absent part is absent, a concatenation drops it (the hand-written `_sum` / `rules._keep`)."""
     def delta(e, dxs):
         return run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], dxs, None, _Ctx())
     assert delta(Cat(Sum(Change(0), Input(0)), Input(0)), [None]) == [W]
@@ -178,10 +178,11 @@ def test_lean_reads_a_condition_on_the_channel_over_its_own_channels():
 
 def test_the_lean_channels_are_the_ones_the_lean_model_names():
     from tensor_engine.rulelang.lean import LEAN_CHANNELS
-    sources = "".join(p.read_text(encoding="utf-8") for p in TARGET.parent.glob("*.lean") if p != TARGET)
+    sources = "".join(p.read_text(encoding="utf-8") for p in TARGET.parent.glob("*.lean"))
     named = set(re.findall(r'channel\s*(?::=|==)\s*"([a-z_]+)"', sources))
-    noise = re.search(r"def noiseChannels : List String := \[([^]]*)\]", sources).group(1)
-    assert named | set(re.findall(r'"([a-z_]+)"', noise)) == set(LEAN_CHANNELS)
+    for listed in re.findall(r"\(\.strIn \(\.var \.channel\) \[([^\]]*)\]", sources):     # a generated rule's condition
+        named |= set(re.findall(r'"([a-z_]+)"', listed))
+    assert named == set(LEAN_CHANNELS)
 
 
 def test_the_lean_walk_reads_what_the_generated_rule_reads():

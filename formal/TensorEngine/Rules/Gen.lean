@@ -16,6 +16,9 @@ import TensorEngine.Rules.Claims.AddBound
 import TensorEngine.Rules.Claims.AddForward
 import TensorEngine.Rules.Claims.BoundedDecayForward
 import TensorEngine.Rules.Claims.BroadcastBackwardSum
+import TensorEngine.Rules.Claims.DepthmixUniformWeights
+import TensorEngine.Rules.Claims.DropoutForward
+import TensorEngine.Rules.Claims.DropoutNoise
 import TensorEngine.Rules.Claims.ExpandForward
 import TensorEngine.Rules.Claims.GainBackward
 import TensorEngine.Rules.Claims.GainDelta
@@ -45,6 +48,8 @@ import TensorEngine.Rules.Claims.RmsNormBackward
 import TensorEngine.Rules.Claims.RmsNormOutput
 import TensorEngine.Rules.Claims.RopeRotation
 import TensorEngine.Rules.Claims.RoutedEffectivePositions
+import TensorEngine.Rules.Claims.SinkhornExecuted
+import TensorEngine.Rules.Claims.SinkhornStepDerivative
 import TensorEngine.Rules.Claims.SoftmaxDerivative
 import TensorEngine.Rules.Claims.SoftmaxUniformInit
 import TensorEngine.Rules.Claims.SparseAlignedSum
@@ -52,6 +57,10 @@ import TensorEngine.Rules.Claims.SparseAlignedSum
 namespace TensorEngine.Rules.Gen
 
 open TensorEngine.Rules
+
+/-- `primitives.depth_stack.UNIFORM_WEIGHT` -/
+def depth_stackUniformWeight : Expr :=
+  (.term (.claim Claims.DEPTHMIX_UNIFORM_WEIGHTS (.cons "sources" (.need (.attr .depth) "attrs[depth]") .nil) false) 0 (some 1))
 
 /-- `primitives.grouped.MEMBERS` -/
 def groupedMembers : Expr :=
@@ -158,6 +167,27 @@ def softmaxVisible : Expr :=
   backward := [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
   paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))))
 
+/-- `depth_push` -/
+@[simp] def depth_push : RuleSet where
+  forward := (.seq (.require (.sub (.input 1) (.input 0))) (.input 0))
+  delta := (.cat (.change 0) (.sum (.sum (.change 1) (.sumGains (.var .streamDepth) (.var .depthHow))) (.term (.claim Claims.DEPTHMIX_UNIFORM_WEIGHTS (.cons "sources" (.var .streamDepth) .nil) false) 0 (some 1))))
+  backward := [(.var .grad), (.var .grad)]
+  paramActivation := none
+
+/-- `depth_stack` -/
+@[simp] def depth_stack : RuleSet where
+  forward := (.input 0)
+  delta := (.sum (.change 0) depth_stackUniformWeight)
+  backward := [(.var .grad)]
+  paramActivation := none
+
+/-- `dropout` -/
+@[simp] def dropout : RuleSet where
+  forward := (.seq (.ite (.flag .factorUnknown) (.require (.var .factor)) .none) (.claim Claims.DROPOUT_FORWARD (.cons "x" (.input 0) (.cons "ratio" (.var .factor) .nil)) false))
+  delta := (.ite (.strIn (.var .channel) ["noise", "example_noise"]) (.cat (.claim Claims.DROPOUT_FORWARD (.cons "x" (.change 0) (.cons "ratio" (.var .factor) .nil)) true) (.ite (.or (.and (.strIn (.var .per) ["coordinate"]) (.strIn (.var .channel) ["noise"])) (.and (.not (.strIn (.var .per) ["coordinate"])) (.strIn (.var .channel) ["example_noise"]))) (.claim Claims.DROPOUT_NOISE (.cons "x" (.input 0) (.cons "ratio" (.var .factor) .nil)) false) .none)) (.change 0))
+  backward := [(.claim Claims.DROPOUT_FORWARD (.cons "x" (.var .grad) (.cons "ratio" (.var .factor) .nil)) false)]
+  paramActivation := none
+
 /-- `expand` -/
 @[simp] def expand : RuleSet where
   forward := (.claim Claims.EXPAND_FORWARD (.cons "x" (.input 0) .nil) false)
@@ -256,6 +286,13 @@ def softmaxVisible : Expr :=
   backward := [(.claim Claims.GAIN_BACKWARD (.cons "g" (.var .grad) (.cons "sigma" (.var .factor) .nil)) false)]
   paramActivation := none
 
+/-- `sinkhorn` -/
+@[simp] def sinkhorn : RuleSet where
+  forward := (.seq (.regime (.input 0) .unit true) (.claim Claims.SINKHORN_EXECUTED (.cons "size" (.var .rowsSize) .nil) true))
+  delta := (.ite (.absent (.change 0)) .none (.seq (.require (.change 0)) (.claim Claims.SINKHORN_STEP_DERIVATIVE (.cons "v" (.change 0) (.cons "size" (.var .rowsSize) .nil)) false)))
+  backward := [(.claim Claims.SINKHORN_STEP_DERIVATIVE (.cons "v" (.var .grad) (.cons "size" (.var .rowsSize) .nil)) false)]
+  paramActivation := none
+
 /-- `softmax` -/
 @[simp] def softmax : RuleSet where
   forward := (.seq (.regime (.input 0) .unit true) (.claim Claims.SOFTMAX_UNIFORM_INIT (.cons "keys" softmaxVisible .nil) false))
@@ -293,30 +330,33 @@ def softmaxVisible : Expr :=
 
 /-- The rule set the primitive of each kind runs for `forward` (a kind not listed: a hand-written rule). -/
 @[simp] def forwardTable : List (String × RuleSet) :=
-  [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
-   ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
+  [("act", act), ("add", add), ("bias", bias), ("depth_push", depth_push), ("depth_stack", depth_stack),
+   ("dropout", dropout), ("expand", expand), ("gain", gain), ("grouped", grouped), ("keymask", keymask), ("lerp",
+   lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset), ("position_reduce",
+   position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale", scale), ("sinkhorn",
+   sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
    ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def forwardRules (kind : String) : Option RuleSet := forwardTable.lookup kind
 
 /-- The rule set the primitive of each kind runs for `delta` (a kind not listed: a hand-written rule). -/
 @[simp] def deltaTable : List (String × RuleSet) :=
-  [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
-   ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
+  [("act", act), ("add", add), ("bias", bias), ("depth_push", depth_push), ("depth_stack", depth_stack),
+   ("dropout", dropout), ("expand", expand), ("gain", gain), ("grouped", grouped), ("keymask", keymask), ("lerp",
+   lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset), ("position_reduce",
+   position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale", scale), ("sinkhorn",
+   sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
    ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def deltaRules (kind : String) : Option RuleSet := deltaTable.lookup kind
 
 /-- The rule set the primitive of each kind runs for `backward` (a kind not listed: a hand-written rule). -/
 @[simp] def backwardTable : List (String × RuleSet) :=
-  [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
-   ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
+  [("act", act), ("add", add), ("bias", bias), ("depth_push", depth_push), ("depth_stack", depth_stack),
+   ("dropout", dropout), ("expand", expand), ("gain", gain), ("grouped", grouped), ("keymask", keymask), ("lerp",
+   lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset), ("position_reduce",
+   position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale", scale), ("sinkhorn",
+   sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
    ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def backwardRules (kind : String) : Option RuleSet := backwardTable.lookup kind

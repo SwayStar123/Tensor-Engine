@@ -42,7 +42,7 @@
   (`route.carried_selections`); a union of two routes' selections is rejected. Routed rules state the route's balance
   and spread and the coherence step. Measured on the executed route with router-dependent weights (3 seeds).
 
-- **P0.8.2 one source for the rules, first fragment (2026-10-23).** 22 of 40 kinds write their exponent rules once in a
+- **P0.8.2 one source for the rules, first fragment (2026-10-23).** 26 of 40 kinds write their exponent rules once in a
   rule language (`tensor_engine/rulelang`, `Primitive.rule_set`), evaluated in Python and generated into
   `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`); their hand-written Python and Lean rules are deleted,
   and spatial_pool / spatial_transform enter the Lean model. `Saturate` calls the context's saturate in

@@ -1268,7 +1268,7 @@ def test_every_branch_of_a_modelled_rule_is_exercised():
     # the universe did not collapse: the rules' dispatchers, the primitives' own rules and the grown-part branch are in
     assert taken[GROWN_PART] is True
     files = {arm.file.rsplit("/", 1)[-1] for arm, _ in arms}
-    assert {"rules.py", "attend.py", "dropout.py", "pool.py"} <= files, files
+    assert {"rules.py", "attend.py", "pool.py"} <= files, files
     missing = {arm.key: arm for arm, was_taken in arms if not was_taken}
     unlisted = sorted(set(missing) - set(UNEXERCISED_BRANCHES))
     assert not unlisted, ("branches of the modelled rules no differential query reaches (add a graph or a query that "
@@ -1503,10 +1503,9 @@ def test_comparison_sees_a_dropout_wiring_bug(monkeypatch):
     into the per-coordinate channel (the channel its noise term goes to is a wiring choice), or the noise claim read
     without the ratio (as a Python-side claim edit the model copies), is seen by the comparison where the model's
     own reading differs."""
-    from tensor_engine.primitives.dropout import Dropout
     assert not _mismatches(_dropout_queries())
     with monkeypatch.context() as m:
-        m.setattr(Dropout, "noise_channel", lambda self, op: rules.Channel.NOISE)
+        m.setitem(vocabulary.STRS, "per", lambda env: "coordinate")
         assert _mismatches(_dropout_queries())
     original = claims.DROPOUT_FORWARD       # the forward identity read as if the mask had no noise ratio
     patch_everywhere(monkeypatch, "DROPOUT_FORWARD", original,

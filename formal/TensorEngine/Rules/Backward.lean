@@ -13,11 +13,9 @@ import TensorEngine.Rules.Claims.DeltaRuleBackwardQuery
 import TensorEngine.Rules.Claims.DeltaRuleBackwardValue
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
 import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
-import TensorEngine.Rules.Claims.DropoutForward
 import TensorEngine.Rules.Claims.RouteBackwardValues
 import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.ShortconvWindow
-import TensorEngine.Rules.Claims.SinkhornStepDerivative
 import TensorEngine.Rules.Claims.SparseRms
 import TensorEngine.Rules.Claims.WeightedSumCoherent
 import TensorEngine.Rules.Claims.WeightedSumOrthogonal
@@ -61,16 +59,12 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let dValues ← ATTEND_BACKWARD_VALUES.exponent [("weight", ← nth xs 0 "xs[0]"), ("count", keys),
                                                     ("mean", g.add gCommon), ("noise", g)]
     return [some (← maxOf dProbs), some (← maxOf dValues)]
-  if kind == "dropout" then    -- m g / q: the same identity as the forward
-    return [some (← maxOf (← DROPOUT_FORWARD.exponent [("x", g), ("ratio", ← need factor "factor")]))]
-  if kind == "depth_stack" then return [some g]
   if kind == "pool" then
     let size ← need op.block "attrs[block].size"
     let weight ← nth (← BLOCK_SOFTMAX_WEIGHTS.exponent [("size", size)]) 0 "weight"
     let dLogits ← nth (← BLOCK_SOFTMAX_DERIVATIVE.exponent
       [("v", g.add (← nth xs 0 "xs[0]")), ("size", size)]) 0 "d_logits"
     return [some (g.add weight), some dLogits]
-  if kind == "depth_push" then return [some g, some g]
   if kind == "depth_read" then
     let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent
       [("sources", ← need op.depth "the depth stack's sources")]) 0 "weight"
@@ -116,9 +110,6 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
       perMember := changed.flatten
     let sparse ← perMember.mapM fun m => SPARSE_RMS.exponent [("x", m), ("active", top), ("total", over)]
     return [Exp.maxList sparse.flatten, Exp.maxList dValues]
-  if kind == "sinkhorn" then
-    return somes (← SINKHORN_STEP_DERIVATIVE.exponent
-      [("v", g), ("size", ← need op.rows "attrs[rows].size")])
   if kind == "delta_rule" then
     let q ← need (slot op xs "q") "q"
     let k ← need (slot op xs "k") "k"

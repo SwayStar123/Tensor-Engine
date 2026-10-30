@@ -288,16 +288,6 @@ def _regime(ctx: Context, op: Op, x, input_index: int | None, what: str, saturat
         _bounded(ctx, op, x + gain, what)
 
 
-def _sum(*parts):
-    """Sum of exponents, or None if any part is absent (a change that does not occur)."""
-    if any(x is None for x in parts):
-        return None
-    total = parts[0]
-    for x in parts[1:]:
-        total = total + x
-    return total
-
-
 def _keep(*terms) -> list:
     return [t for t in terms if t is not None]
 
