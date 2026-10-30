@@ -36,6 +36,10 @@ incoherent perturbation of relative size ρ (weight divergence over the update, 
 ρ·n^-1/2 (CLT vs LLN). 10k steps, n = 64-512: pairs saturate at 0.79× the seed null at every width (t* ≈ 3000,
 width-free) and keep the null's slope (n^-0.38 each, ratio slope 0.00); fc2 weight divergence is width-flat at 0.57×
 the null. So width tames the function to the fluctuation scale, which itself falls more slowly than n^-1/2 here.
+Addendum verdicts (band; mean [min, max]): S1 bf16/null D_f ≥ 0.5: 0.77 [0.75, 0.78] confirmed; S2 bf16 D_f slope
+[-0.75, -0.15]: -0.38 [-0.40, -0.36] confirmed; S3 fc2 D_W/null ≥ 0.5: 0.57 confirmed, its slope [-0.25, 0.25]: +0.03
+confirmed; S4 ratio slope [-0.25, 0.25]: -0.00 confirmed; S5 sp_inv ratio slope [-0.75, -0.15]: -0.38 [-0.51, -0.21]
+confirmed; S6 sign of t*(n) (σ = 0.30): confirmed but weak (t* ties at 3000 at almost every width).
 Refuted (H2): fp32 with reordered batch rows stays at u level until a discrete event (one ReLU gate flip) fires, whose
 rate grows with width. Adam's first step turns a relative-u gradient error into ρ0 ≈ 2√u (sign flips). Premise
 corrections: the bound needs a deterministic limit, incoherent rounding, fixed T and compute (not storage) precision,
