@@ -244,7 +244,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 | gate | criterion | reference / null | on failure |
 |---|---|---|---|
 | 2.1 engine optimum fixed | Engine's fitted optimum over W widths 256 to 2048 (Llama and DeepSeek): range ≤ 0.75 octaves, and the drift slope magnitude ≤ 0.25 octaves per width doubling. SP's drift slope < 0 (lr* falls with width). | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
-| 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `analyze.py --reference-gpt2` | stop; audit data / loss / loop |
+| 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `gpt2_reference.py` | stop; audit data / loss / loop |
 | 2.3 transfer | Engine's 3-seed mean test loss at the pilot target ≤ tuned SP's 3-seed mean + the larger of the two 3-seed ranges, for each architecture | tuned SP | stop and diagnose before MEDIUM |
 | 2.4 β control | report the control − Engine gap. If the control is better by more than the Engine's seed range, flag it to the user before MEDIUM. The headline arm stays as pre-registered. | Engine headline run | decision for the user |
 | 2.5 stability | no divergence at the best grid point or its neighbours in any seed, and every curve has an interior minimum after at most one 2-point extension | — | widen / shift the grid for MEDIUM (logged) |
@@ -333,7 +333,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    `PREFLIGHT FAIL` line before submitting.
 
    ```bash
-   "${release_python[@]}" -m experiments.release.check_env --preflight --variant small
+   "${release_python[@]}" -m experiments.release.check_env --preflight release --variant small
    ```
 
 5. **Stage 1a** (one array of 1-node elements, 4 tasks each: 126 tiny-landscape runs, 8 resume runs, 2 coordinate
@@ -349,8 +349,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    ```
 
 6. **Stage 1b** (if 1a passes, except 1a.1's logit rows, which fail by construction until the change-log decision
-   below): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it reruns the preflight with
-   `--gpu` on every rank first), the throughput benches (60 steps per micro-batch per shape, ≈ 4 GPU-h) and then
+   below): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it first reruns the environment preflight with CUDA and the CPU
+   mask on every rank), the throughput benches (60 steps per micro-batch per shape, ≈ 4 GPU-h) and then
    the 2-node requeue job (two or three 20-min slices, ≤ 8 GPU-h; after the benches, which hold the 8 nodes).
 
    ```bash
@@ -387,7 +387,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    GPUs, the Llama target ≈ 9 h per run on 4 nodes). Rerun the preflight for MEDIUM's disk and tokens first:
 
    ```bash
-   "${release_python[@]}" -m experiments.release.check_env --preflight --variant medium
+   "${release_python[@]}" -m experiments.release.check_env --preflight release --variant medium
    ```
 
    ```bash
