@@ -177,27 +177,33 @@ def coupling(d: Derivation, optimizer, left: str, right: str, rules: Mapping[str
     return _mono((rates[left] + rates[right]) / 2 + cross, "the coupling")
 
 
+def _fans(op: Op) -> tuple[Mono, Mono]:
+    """(fan_in, fan_out) of an op's matrix as applied: a transposed shared weight swaps them."""
+    p = op.param
+    return (p.fan_out, p.fan_in) if of(op).param_transposed(op) else (p.fan_in, p.fan_out)
+
+
 def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     """Lengths of the reductions parameter ``name``'s op runs each step: its matrix's forward fan-in and backward
-    fan-out (`Graph.fans`; an op applying no matrix has neither), and its weight gradient's sum over examples, batch
+    fan-out (`_fans`; an op applying no matrix has neither), and its weight gradient's sum over examples, batch
     times the use's positions (P_eff, as `linear` reads its ``positions``) times its data exposure
     (`sde.parameter_exposures`, B a / N for a routed expert)."""
     op = _use(graph, name)
     examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph)[name].scale
     if not of(op).applies_matrix:
         return {"examples": examples}
-    fan_in, fan_out = Graph.fans(op)
+    fan_in, fan_out = _fans(op)
     return {"fan-in": fan_in, "fan-out": fan_out, "examples": examples}
 
 
 def path_reductions(graph: Graph, left: str, right: str) -> dict[str, Mono]:
     """Lengths of the sums each op between a `product_pair`'s factors runs on the input it is reached through,
-    forward and backward: a matrix's fan-in and fan-out (`Graph.fans`); otherwise the sizes of the input's dims its
+    forward and backward: a matrix's fan-in and fan-out (`_fans`); otherwise the sizes of the input's dims its
     output drops (forward) and of the output's dims the input lacks (backward, e.g. an expand's copies)."""
     found = {}
     for op, i in product_pair(graph, left, right):
         if of(op).applies_matrix:
-            forward, backward = Graph.fans(op)
+            forward, backward = _fans(op)
         else:
             ins, outs = ({dim.name: dim for dim in t.dims} for t in (op.inputs[i], op.output))
             forward = total_size(tuple(dim for name, dim in ins.items() if name not in outs))
