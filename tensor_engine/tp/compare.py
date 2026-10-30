@@ -28,7 +28,7 @@ from fractions import Fraction
 
 from ..copies import deviation_dependencies, flows, stream_updates
 from ..exponents import mono_max
-from ..onset import TRANSIENT_PROPAGATION, orders
+from ..onset import orders
 from ..primitives import of
 from . import BASE_EPS
 from .program import LimitModel, Trace, to_scalar
@@ -161,13 +161,13 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
             unavailable = ", ".join(f"{quantity} {dependency}" for quantity, dependency in missing)
             rows.append(Row("deviation", f"{name}@{axis}", last, claim, None, 0.0, "unavailable",
                             f"fixed point unavailable: {unavailable} do not reach their steady orders at a fixed step; "
-                            f"{TRANSIENT_PROPAGATION.name}"))
+                            f"{_transient(ahead)}"))
             continue
         first = max((step for _, _, step in first_steps), default=1)
         if first > last:
             rows.append(Row("deviation", f"{name}@{axis}", last, claim, None, 0.0, "unavailable",
                             f"dependencies reach their steady orders at step {first}, after trace step {last}; "
-                            f"{TRANSIENT_PROPAGATION.name}"))
+                            f"{_transient(ahead)}"))
             continue
         for step, step_values in enumerate(trace.values[first:], start=first):
             series = []
@@ -182,7 +182,7 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
             verdict = "agree" if actual == claim else "TP LARGER" if claim is None or (
                 actual is not None and actual > claim) else "TP smaller"
             rows.append(Row("deviation", f"{name}@{axis}", step, claim, actual, coefficient, verdict,
-                            TRANSIENT_PROPAGATION.name if dependencies else ""))   # reads the engine's transient orders
+                            _transient(ahead) if dependencies else ""))   # reads the engine's transient orders
     return rows
 
 
@@ -260,9 +260,9 @@ def verdicts(rows, engine: dict, noise: dict | None = None, shifts: dict | None 
 STEP_QUANTITIES = {"delta": ("delta", 0), "update": ("update", 0), "grad": ("tensor_grad", -1)}
 
 
-def _rests_on_transient(row: Row) -> None:
-    """Mark a row that reads the engine's transient orders (`onset.orders`)."""
-    row.note = f"{row.note}; {TRANSIENT_PROPAGATION.name}" if row.note else TRANSIENT_PROPAGATION.name
+def _transient(ahead) -> str:
+    """What a row reading the engine's transient orders (`onset.orders`) rests on."""
+    return "; ".join(s.name for s in ahead.stated)
 
 
 def _first_steps(rows: list[Row], ahead, ratios: dict | None = None) -> list[Row]:
@@ -284,7 +284,7 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None) -> list[Row
             r.verdict += "; as the engine predicts at this step (its order at no fixed step)"
         else:
             r.verdict += f"; engine's order from step {first + shift}"
-        _rests_on_transient(r)
+        r.note = f"{r.note}; {_transient(ahead)}" if r.note else _transient(ahead)
     return rows
 
 

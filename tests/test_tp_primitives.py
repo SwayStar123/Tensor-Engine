@@ -555,6 +555,7 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
     import torch
 
     from tensor_engine.exponents import Mono
+    from tensor_engine.onset import TRANSIENT_PROPAGATION
     import tensor_engine.tp.compare as compare_module
     from tensor_engine.tp.series import Series
 
@@ -562,7 +563,7 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
         return {("update", "required"): None, ("delta", "moving"): None, ("delta", "late"): 5}.get(
             (quantity, name), 1 if name not in {"settled"} else None)
 
-    ahead = SimpleNamespace(first=first)
+    ahead = SimpleNamespace(first=first, stated=(TRANSIENT_PROPAGATION,))
     dims = [SimpleNamespace(name="width")]
     required = SimpleNamespace(name="required")
     unrelated_op = SimpleNamespace(inputs=(), param=required)
