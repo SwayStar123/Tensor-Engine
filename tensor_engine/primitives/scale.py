@@ -52,8 +52,9 @@ class Scale(Primitive):
     def keeps_entries(self, op):
         return True
 
-    def keeps_key_mask(self, op):
-        # a positive multiplier (a derived factor is positive); a negative or zero one turns -inf into +inf or NaN
+    def keeps_hidden(self, op, hidden):
+        # a positive recorded multiplier (a derived factor is positive) keeps -inf and 0; a negative or zero one turns
+        # -inf into +inf or NaN, and a zero one hides visible weights too; a buffer's entries are not recorded
         return op.attrs.get("base_factor", 1.0) > 0 and "buffer" not in op.attrs and _positive(
             op.attrs.get("table_value", 1.0))
 

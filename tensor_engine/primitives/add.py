@@ -7,7 +7,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import SHIFTS, Primitive, mix, passes
+from .base import MASKED, SHIFTS, ZERO, KeyRestriction, Primitive, mix, passes, visible_keys
 from .dependence import pointwise
 
 
@@ -38,8 +38,15 @@ class Add(Primitive):
         backward=(claim("ADD_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)))
     claims = rule_set.claims()
 
-    def keeps_key_mask(self, op):
-        return True                         # -inf + y = -inf for a finite y
+    def keeps_hidden(self, op, hidden):
+        return hidden == MASKED             # -inf + y = -inf for a finite y
+
+    def visible_keys(self, op):
+        # weights zero outside their keys sum to weights zero outside the union: as many keys as the larger part
+        parts = [visible_keys(t) for t in op.inputs]
+        if all(r is not None and r.hidden == ZERO and r.keys is not None for r in parts):
+            return KeyRestriction(mono_max([r.keys for r in parts]), ZERO)
+        return super().visible_keys(op)
 
     def carried(self, op):
         return op.inputs

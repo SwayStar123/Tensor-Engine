@@ -12,8 +12,8 @@ from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
-from .base import (KEYS, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes,
-                   require_square_first_step, visible_keys)
+from .base import (KEYS, MASKED, ZERO, KeyRestriction, Primitive, UnsupportedFirstStepError, count_attrs,
+                   finite_keys, passes, require_square_first_step, visible_count)
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 VISIBLE = Need(Attr("keys"), "attrs[keys]")
@@ -82,7 +82,7 @@ class Softmax(Primitive):
         return grads, centered
 
     def visible_keys(self, op):
-        return op.attrs["keys"]             # its probabilities are spread over these (an attend sums over them)
+        return KeyRestriction(op.attrs["keys"], ZERO)     # its probabilities are spread over these (an attend sums them)
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
@@ -167,7 +167,7 @@ def softmax_keys(graph: Graph, x: Tensor, mask: str, keys: Mono | None) -> Mono:
     """The keys a softmax over ``x`` normalises over: given, else a key-restricted input's visible keys
     (`Primitive.visible_keys`), else the graph's ``seq``. A restricted input already sets which keys each query sees,
     so its softmax takes no mask of its own."""
-    visible = visible_keys(x)
+    visible = visible_count(x, MASKED)
     if visible is not None and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
     if keys is not None:

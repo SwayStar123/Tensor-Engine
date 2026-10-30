@@ -70,9 +70,8 @@ class ScoreBias(Bias):
         from .. import torch_ops
         return torch_ops.indexed_bias(xs[0], w, op.attrs["index_table"])
 
-    first_step = Primitive.first_step
+    first_step = Primitive.first_step       # excluded (`first_step_excluded`), and no tape rule: not Bias's
     limit = Primitive.limit
-    limit_fluctuation = Primitive.limit_fluctuation
 
     def conformance_case(self):
         from ..validate import ConformanceCase

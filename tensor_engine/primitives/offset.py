@@ -8,7 +8,7 @@ from ..capture import shifted
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
-from .base import Primitive
+from .base import MASKED, Primitive
 from .dependence import pointwise
 
 
@@ -46,8 +46,9 @@ class Offset(Primitive):
     def keeps_entries(self, op):
         return True
 
-    def keeps_key_mask(self, op):
-        return True                         # -inf + c = -inf for a finite c (the frontend refuses non-finite tables)
+    def keeps_hidden(self, op, hidden):
+        # -inf + c = -inf for a recorded finite c (an infinite one makes NaN); 0 + c is not 0
+        return hidden == MASKED and _finite(op.attrs.get("value", op.attrs.get("table_value", math.nan)))
 
     def exact_quantities(self, op):
         return ("grad", "delta")        # x + c: the same change and gradient, not the same value
@@ -135,6 +136,11 @@ class Offset(Primitive):
             shape = (1,) * len(xs[0].shape)
             constant = Node(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
         return model.tape.add(xs[0], constant, name)
+
+
+def _finite(table) -> bool:
+    """Whether every entry of a recorded constant (a number or a nested-list table) is finite."""
+    return all(map(_finite, table)) if isinstance(table, list) else math.isfinite(table)
 
 
 def _constant(op, like=None, ctx=None):

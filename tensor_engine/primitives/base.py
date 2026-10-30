@@ -73,6 +73,19 @@ if TYPE_CHECKING:
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
 
+MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
+
+
+@dataclass(frozen=True)
+class KeyRestriction:
+    """The keys each query sees, out of a pairwise tensor's key positions: how their count grows (None: not derived,
+    ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO` weights an
+    attend skips)."""
+    keys: Mono | None
+    hidden: str
+    why: str = ""
+
+
 @dataclass(frozen=True)
 class RegimeRead:
     """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None) the op's own
@@ -394,24 +407,24 @@ class Primitive:
         ``init_independent_of`` then leaves it free)."""
         return False
 
-    def keeps_key_mask(self, op: Op) -> bool:
-        """Whether every -inf entry of each input stays -inf in the output and every finite entry finite (adding finite
-        values, multiplying by positive constants), so a key restriction upstream (`visible_keys`) passes through."""
+    def keeps_hidden(self, op: Op, hidden: str) -> bool:
+        """Whether the output holds the entries a restricted input holds at ``hidden`` (`KeyRestriction`) the same
+        way and keeps the others off it, so the restriction passes through (`visible_keys`)."""
         return False
 
-    def visible_keys(self, op: Op):
-        """How the number of keys each query sees grows (a `Mono`), for an op whose output is a pairwise (query, key)
-        tensor restricted to fewer keys than its key positions (a key mask, a softmax over them, their concatenation
-        along keys); None: the op says nothing about it. A softmax built on such a tensor and an attend reading its
-        probabilities take it as their ``keys`` when not given (`Graph.softmax`, `Graph.attend`). By default an op that
-        keeps its inputs' masks (`keeps_key_mask`) shows the restriction of the one restricted input."""
-        if not self.keeps_key_mask(op):
+    def visible_keys(self, op: Op) -> KeyRestriction | None:
+        """For an op whose output is a pairwise (query, key) tensor restricted to fewer keys than its key positions (a
+        key mask, a softmax over them, their concatenation along keys), the `KeyRestriction`; None: the op says nothing
+        about it. A softmax built on masked logits and an attend reading zero-hidden weights take its count as their
+        ``keys`` when not given (`Graph.softmax`, `Graph.attend`). By default an op keeping its one restricted input's
+        hidden entries (`keeps_hidden`) shows that input's restriction; several restricted inputs are not derived."""
+        found = [r for r in (visible_keys(t) for t in op.inputs) if r is not None]
+        if not found or not all(self.keeps_hidden(op, r.hidden) for r in found):
             return None
-        restricted = [keys for keys in map(visible_keys, op.inputs) if keys is not None]
-        if len(restricted) > 1:
-            raise ValueError(f"{op.kind} {op.output.name}: the keys left visible by two key restrictions combined are "
-                             "not derived")
-        return restricted[0] if restricted else None
+        if len(found) > 1:
+            return KeyRestriction(None, found[0].hidden, f"{op.kind} {op.output.name} combines {len(found)} key "
+                                                         "restrictions: the keys it leaves visible are not derived")
+        return found[0]
 
     def own_through(self, op: Op, ins: list, fwd: dict, scales: dict, ctx) -> Any:
         """Scale of an own (source-row) component through the op (`solve._own_component_issues`), given the inputs'
@@ -644,10 +657,21 @@ def weight_std(op: Op, ctx) -> float:
     return base_std(op, ctx) * scale * ctx.multiplier(op)
 
 
-def visible_keys(t) -> "Mono | None":
-    """The visible-key count of a pairwise tensor from its producer (`Primitive.visible_keys`), or None."""
+def visible_keys(t) -> KeyRestriction | None:
+    """A pairwise tensor's key restriction from its producer (`Primitive.visible_keys`), or None."""
     from . import of
     return None if t.producer is None else of(t.producer).visible_keys(t.producer)
+
+
+def visible_count(t, hidden: str) -> Mono | None:
+    """How the visible keys of ``t`` grow when its hidden entries are held at ``hidden``, None when they are not; a
+    restriction whose count is not derived refuses to be read."""
+    restriction = visible_keys(t)
+    if restriction is None or restriction.hidden != hidden:
+        return None
+    if restriction.keys is None:
+        raise ValueError(f"the keys of {t.name} are needed: {restriction.why}")
+    return restriction.keys
 
 
 def count_attrs(key_count) -> dict:

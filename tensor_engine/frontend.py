@@ -4221,6 +4221,9 @@ class _Builder:
         def arg(name, index, default=None):
             return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
 
+        if len(n.args) < 3:
+            raise FrontendError(f"{n.name}: scaled_dot_product_attention's query, key and value passed by keyword are "
+                                "not supported")
         enable_gqa = self.literal(n, 7, "enable_gqa", False)
         if len(set(enable_gqa)) != 1 or not all(type(value) is bool for value in enable_gqa):
             raise FrontendError(f"{n.name}: scaled_dot_product_attention enable_gqa must be one fixed boolean")

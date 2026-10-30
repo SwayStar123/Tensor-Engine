@@ -3932,7 +3932,8 @@ class BucketBias(nn.Module):
     """Attention whose scores get a learned (bucket, head) table read at the buckets of |key - query| (T5's relative
     position bias), added to the scores ("eager"), as SDPA's mask ("sdpa") or masked causally with -inf or the
     dtype's lowest value; the near misses: buckets of the token ids (a data-dependent map), a scaled table, a finite
-    fill, a table added to a parameter, a table that varies along the batch."""
+    fill, a table added to a parameter, a table that varies along the batch, a table passed as SDPA's value (by
+    keyword) and SDPA's operands all passed by keyword."""
 
     def __init__(self, width, mode, batch=2, buckets=4):
         super().__init__()
@@ -3952,6 +3953,10 @@ class BucketBias(nn.Module):
         bias = self.rel(bucket).permute(2, 0, 1).unsqueeze(0)
         if self.mode == "eager":
             att = F.softmax(q @ k.transpose(-1, -2) + bias, dim=-1) @ v
+        elif self.mode == "as_value":
+            att = v + F.scaled_dot_product_attention(q, k, value=bias).sum(-1, keepdim=True)
+        elif self.mode == "keywords":
+            att = F.scaled_dot_product_attention(query=q, key=k, value=v, attn_mask=bias)
         else:
             mask = {"sdpa": lambda: bias, "causal": lambda: torch.where(causal, bias, float("-inf")),
                     "lowest": lambda: torch.where(causal, bias, torch.finfo(torch.float32).min),
@@ -4008,6 +4013,8 @@ def test_score_bias_rows_must_not_scale():
     ("finite", "scaled_dot_product_attention: a score bias with finite fixed entries"),
     ("parameter", "add: a parameter table read at a fixed index table .* enters the network only added to attention"),
     ("batch", "scaled_dot_product_attention: a gathered table whose entries vary along batch"),
+    ("as_value", "scaled_dot_product_attention: a parameter table read at a fixed index table .* enters the network"),
+    ("keywords", "scaled_dot_product_attention: scaled_dot_product_attention's query, key and value passed by keyword"),
 ])
 def test_score_bias_near_misses_reject(mode, message):
     with pytest.raises(FrontendError, match=message):

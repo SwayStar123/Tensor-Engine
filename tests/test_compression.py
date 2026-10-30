@@ -16,6 +16,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import MASKED
 from tensor_engine.primitives.keymask import SELECTION_FIXED, Visibility, keymask, objective, visible
 from tensor_engine.primitives.pool import SPREAD_POOLING, pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
@@ -262,17 +263,25 @@ def test_visible_keys_reach_the_contraction_softmax_and_attend():
     assert probs.producer.attrs["keys"] == T and g.attend(probs, x, "a").producer.attrs["keys"] == T
 
 
-def _shifted_window(shift):
-    """The softmax's keys behind a window key mask (4 keys) followed by ``shift``, with the sequence growing."""
+def _window_graph():
+    """A window key mask (4 keys) over growing positions, an unrestricted score tensor and values."""
     g = Graph(seq=T)
     d, hd, heads = g.dim("d", width=1), g.dim("hd"), g.dim("heads")
     h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
-    scores = g.contract(g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k"), over=hd, name="scores")
-    masked = g.keymask(scores, "masked", "window", count=4)
-    other = g.contract(g.linear(h, (heads, hd), "W_c"), g.linear(h, (heads, hd), "W_e"), over=hd, name="other")
+    project = lambda name: g.linear(h, (heads, hd), name)         # noqa: E731
+    masked = g.keymask(g.contract(project("W_q"), project("W_k"), over=hd, name="scores"), "masked", "window", count=4)
+    other = g.contract(project("W_c"), project("W_e"), over=hd, name="other")
+    return g, masked, other, project("W_v"), heads
+
+
+def _shifted_window(shift):
+    """The softmax's keys behind the window key mask followed by ``shift``."""
+    g, masked, other, _, heads = _window_graph()
     shifted = {"bias": lambda: g.bias(masked, "b"), "offset": lambda: g.offset(masked, "o", value=1.0),
+               "inf_offset": lambda: g.offset(masked, "o", value=float("inf")),
                "scale": lambda: g.scale(masked, Mono(), "s"), "free_scale": lambda: g.scale(masked, None, "s"),
                "add": lambda: g.add(masked, other, "a"), "add_masked": lambda: g.add(masked, masked, "a"),
+               "gain": lambda: g.gain(masked, "g", (heads,)),
                "score_bias": lambda: g.score_bias(masked, "sb", g.dim("rows", base_size=2),
                                                   [[1 if key < query else 0 for key in range(8)] for query in range(8)],
                                                   (heads,))}[shift]()
@@ -280,25 +289,68 @@ def _shifted_window(shift):
 
 
 @pytest.mark.parametrize("shift", ["bias", "offset", "scale", "free_scale", "add", "score_bias"])
-def test_a_finite_shift_or_positive_scaling_keeps_the_key_restriction(shift):
+def test_a_finite_shift_or_positive_scaling_keeps_masked_logits(shift):
     assert _shifted_window(shift) == Mono()                # the window's 4 keys, not the growing sequence
 
 
-def test_two_key_restrictions_added_are_not_combined():
-    with pytest.raises(ValueError, match="two key restrictions combined are not derived"):
+@pytest.mark.parametrize("shift", ["inf_offset", "gain"])
+def test_an_infinite_shift_or_a_gain_of_either_sign_drops_masked_logits(shift):
+    assert _shifted_window(shift) == T                     # -inf + inf is NaN; -inf g has g's sign
+
+
+def test_two_masked_logits_added_are_not_combined_where_a_softmax_reads_them():
+    with pytest.raises(ValueError, match="the keys of a are needed: add a combines 2 key restrictions"):
         _shifted_window("add_masked")
 
 
-def test_only_a_positive_scaling_keeps_the_key_restriction():
+def _attended(weights):
+    """The keys an attend sums over, its weights ``weights(g, window, full)`` of two softmaxes."""
+    g, masked, other, v, heads = _window_graph()
+    window, full = g.softmax(masked, "window", mask="none"), g.softmax(other, "full", mask="none")
+    return g.attend(weights(g, window, full, heads), v, "att").producer.attrs["keys"]
+
+
+@pytest.mark.parametrize("weights,keys", [
+    (lambda g, window, full, heads: g.add(window, full, "sum"), T),                  # zero outside the union
+    (lambda g, window, full, heads: g.add(window, g.scale(window, Mono(), "w2"), "sum"), Mono()),
+    (lambda g, window, full, heads: g.gain(window, "g", (heads,)), Mono()),          # 0 g = 0
+    (lambda g, window, full, heads: g.mul(window, g.offset(full, "o", value=1.0), "prod"), Mono()),
+    (lambda g, window, full, heads: g.offset(window, "o", value=1.0), T),           # a shifted zero is not zero
+    (lambda g, window, full, heads: g.bias(window, "b"), T),
+])
+def test_zero_weights_pass_only_through_maps_keeping_zeros(weights, keys):
+    assert _attended(weights) == keys
+
+
+def test_only_a_positive_recorded_scaling_keeps_a_restriction():
     g, ops = _keymask_graph("window")
-    negated = g.scale(ops["masked"].output, Mono(), "negated")
-    negated.producer.attrs["base_factor"] = -1.0           # -inf becomes +inf: no restriction is claimed
-    assert not of(negated.producer).keeps_key_mask(negated.producer)
-    halved = g.scale(ops["masked"].output, Mono(), "halved")
-    halved.producer.attrs["table_value"] = [[0.5, 2.0]]
-    assert of(halved.producer).keeps_key_mask(halved.producer)
-    halved.producer.attrs["table_value"] = [[0.5, 0.0]]
-    assert not of(halved.producer).keeps_key_mask(halved.producer)
+    scale = g.scale(ops["masked"].output, Mono(), "scaled").producer
+    keeps = lambda: of(scale).keeps_hidden(scale, MASKED)    # noqa: E731
+    assert keeps()
+    scale.attrs["base_factor"] = -1.0                       # -inf becomes +inf: no restriction is claimed
+    assert not keeps()
+    scale.attrs["base_factor"] = 1.0
+    scale.attrs["table_value"] = [[0.5, 2.0]]
+    assert keeps()
+    scale.attrs["table_value"] = [[0.5, 0.0]]
+    assert not keeps()
+    del scale.attrs["table_value"]
+    scale.attrs["buffer"] = "factors"                       # a buffer's entries (and signs) are not recorded
+    assert not keeps()
+
+
+@pytest.mark.parametrize("rows,index,message", [
+    ("fixed", [], "an empty index table"),
+    ("growing", [[0]], "its rows .* must be a fixed count, not scale"),
+    ("fixed", [[0, 1], [0]], "index must be a rectangular"),
+    ("fixed", [[0, 2]], "index must be a rectangular"),            # row 2 of 2 rows
+    ("fixed", [[0, -2]], "index must be a rectangular"),
+])
+def test_score_bias_builder_refuses_malformed_tables(rows, index, message):
+    g, masked, _, _, heads = _window_graph()
+    table = g.dim("rows", base_size=2) if rows == "fixed" else g.dim("rows", width=1)
+    with pytest.raises(ValueError, match=message):
+        g.score_bias(masked, "sb", table, index, (heads,))
 
 
 def test_a_restricted_softmax_takes_no_mask_of_its_own():
@@ -354,7 +406,7 @@ def test_concat_along_positions_runs_on_activations_and_on_keys():
     from tensor_engine.primitives.keymask import conformance_graph
     g = conformance_graph()
     ops = {op.output.name: op for op in g.ops}
-    assert ops["scores"].kind == "concat" and of(ops["scores"]).visible_keys(ops["scores"]) == Mono()
+    assert ops["scores"].kind == "concat" and of(ops["scores"]).visible_keys(ops["scores"]).keys == Mono()
     run = of(ops["scores"]).run
     a, b = torch.randn(2, 6, 6, 4), torch.randn(2, 6, 3, 4)            # pairwise: (batch, queries, keys, heads)
     assert run(ops["scores"], [a, b], None, None).shape == (2, 6, 9, 4)
