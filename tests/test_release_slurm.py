@@ -495,6 +495,7 @@ def test_stage1b_holds_every_gpu_job_until_the_environment_passes(cluster_with_v
     assert len(submitted) > 2
     for call in submitted[1:]:
         assert "--dependency=afterok:4242" in call.split(), call    # the stub's id for the environment job
+        assert "--kill-on-invalid-dep=yes" in call.split(), call
     assert any("--signal=B:USR1@300" in call for call in submitted[1:])
 
 
