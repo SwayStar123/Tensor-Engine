@@ -19,7 +19,7 @@ from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Or
 from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STEP, FLAT_SINGULAR_VALUE, GRAFT_NORM,
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
                                   ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS, ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM,
-                                  SIGN_STEP, SPECTRAL_ENTRY_SCALE)
+                                  NEWTON_SCHULZ_BAND, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
 from tensor_engine import dual
 from tensor_engine.dual import Dual
 from tests.patching import patch_claim, without_facts
@@ -537,10 +537,13 @@ def _quintic(t, k):
 
 
 def test_executed_newton_schulz_orbit_and_band():
-    """`spectral_entry_scale` (second part): the executed `orthogonalise` maps normalised singular values t by the
-    quintic's k-th iterate with min(3^k t, 17/25) <= p^k(t) <= min(3.4445^k t, 121/100); with 3^k t_min >= 17/25
-    every t in [t_min, 1] is in the band; ||O||_F^2 lies between (17/25)^2 #{in band} and (121/100)^2 #{s != 0}."""
+    """`spectral_entry_scale` (second part, constants lo, hi, g read from the claim): the executed `orthogonalise` maps
+    normalised singular values t by the quintic's k-th iterate with min(g^k t, lo) <= p^k(t) <= min(3.4445^k t, hi);
+    with g^k t_min >= lo every t in [t_min, 1] is in the band; ||O||_F^2 lies between lo^2 #{in band} and
+    hi^2 #{s != 0}; a flat spectrum is in the band at 5 steps up to r = delta^-2 (delta of `newton_schulz_band`)."""
     from tensor_engine.torch_optim import orthogonalise
+    band_lo, band_hi, growth = (float(SPECTRAL_ENTRY_SCALE.value(k)) for k in ("lo", "hi", "growth"))
+    assert all(SPECTRAL_ENTRY_SCALE.value(k) == NEWTON_SCHULZ_BAND.value(k) for k in ("lo", "hi", "growth"))
     m, n, r = 40, 30, 30
     U, V = _semi_orthogonal(m, r, 21), _semi_orthogonal(n, r, 22)
     s = torch.logspace(-6, 0, r, dtype=torch.float64)
@@ -553,22 +556,25 @@ def test_executed_newton_schulz_orbit_and_band():
             assert torch.allclose(U @ torch.diag(out) @ V.T, O, atol=1e-12)
             t = s / (s.norm() + eps)
             assert torch.allclose(out, _quintic(t, k), atol=1e-12)
-            lo = torch.minimum(3.0 ** k * t, torch.full_like(t, 17 / 25))
-            hi = torch.minimum(3.4445 ** k * t, torch.full_like(t, 121 / 100))
+            lo = torch.minimum(growth ** k * t, torch.full_like(t, band_lo))
+            hi = torch.minimum(3.4445 ** k * t, torch.full_like(t, band_hi))
             assert torch.all(out >= lo - 1e-12) and torch.all(out <= hi + 1e-12)
-            tmin = (17 / 25) / 3.0 ** k
+            tmin = band_lo / growth ** k
             band = t >= tmin
-            assert torch.all(out[band] >= 17 / 25 - 1e-12) and torch.all(out[band] <= 121 / 100 + 1e-12)
+            assert band.any() and not band.all()
+            assert torch.all(out[band] >= band_lo - 1e-12) and torch.all(out[band] <= band_hi + 1e-12)
             frob = O.pow(2).sum().item()
             in_band = int(((s > 0) & (s >= tmin * (s.norm() + eps))).sum())
-            assert (17 / 25) ** 2 * in_band <= frob * (1 + 1e-12)
-            assert frob <= (121 / 100) ** 2 * int((s != 0).sum()) * (1 + 1e-12)
-    # flat spectrum of rank r: t = r^-1/2; five steps keep it in the band only while 3^5 / sqrt(r) >= 17/25
-    for rank in (10 ** 3, 10 ** 5, 10 ** 7):
+            assert band_lo ** 2 * in_band <= frob * (1 + 1e-12)
+            assert frob <= band_hi ** 2 * int((s != 0).sum()) * (1 + 1e-12)
+    # flat spectrum of rank r: t = r^-1/2, in the band after five steps for r <= delta^-2 (proved threshold)
+    r_max = int(NEWTON_SCHULZ_BAND.value("delta") ** -2)
+    assert growth ** 5 * r_max ** -0.5 >= band_lo
+    for rank in (10 ** 3, 10 ** 5, r_max, 10 ** 7):
         out = _quintic(rank ** -0.5, 5)
         assert out <= 3.4445 ** 5 * rank ** -0.5 + 1e-12
-        if 3 ** 5 * rank ** -0.5 >= 17 / 25:
-            assert 17 / 25 <= out <= 121 / 100
+        if rank <= r_max:
+            assert band_lo <= out <= band_hi
     assert _quintic(1e-7 ** 0.5, 5) < 0.2                     # r = 1e7: far below 1 (exponent -rank/2 at fixed k)
 
 

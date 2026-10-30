@@ -184,9 +184,10 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
     gradients with bounded magnitude ratio make it two-sided. Zero-mean sign-flipping gradients not covered); sign
     entries ±1, scale-invariant (`sign_step`)
   - [x] Orthogonal: ‖U diag σ Vᵀ‖_F² = Σσ², = r s² when flat (`spectral_entry_scale`: −max/2 or −(fi+fo)/2). Round 3,
-    how far the executed Newton–Schulz realises s = 1: orbit bounds min(3^k t, 0.68) ≤ p^k(t) ≤ min(3.4445^k t, 1.21),
-    explicit step count for a band, and Frobenius bounds on the executed output. Normalisation alone gives no t_min: the
-    fixed 5 steps cover a flat spectrum up to r ≈ 1.3e5 (proved), and give −rank/2 instead of 0 as r → ∞ (engine finding 2)
+    how far the executed Newton–Schulz realises s = 1: orbit bounds min(3.21^k t, 0.68) ≤ p^k(t) ≤ min(3.4445^k t, 1.21)
+    (constants read from `newton_schulz_band`), explicit step count for a band, and Frobenius bounds on the executed
+    output. Normalisation alone gives no t_min: the fixed 5 steps cover a flat spectrum up to r = 500² = 250000
+    (proved), and give −rank/2 instead of 0 as r → ∞ (engine finding 2)
   - [x] Kronecker rank one: cfc f(GGᵀ) G cfc h(GᵀG) = f(λ) h(λ) G, λ = ‖G‖_F², incl. the damped root
     (`kronecker_rank_one`); full rank via the spectral power on the range (`kronecker_singular_map`,
     `gram_eigenvalue`, `flat_singular_value`)
@@ -1210,7 +1211,7 @@ Recorded in `docs/findings.md`; listed here so each is traceable to the claim th
 1. The softmax backward / delta reading (−keys) assumes spread attention (K_eff ~ K); it under-estimates for
    intermediate p_max (`softmax_derivative`; findings 2026-10-02, now a stated assumption of the primitive).
 2. Orthogonal assumes unit singular values; the fixed 5 Newton–Schulz steps give −rank/2 as r → ∞ (irrelevant up to
-   ~1.3e5 proved; spectral decay is the practical gap) (`spectral_entry_scale`, `muon_mlp_t_steps_limit`).
+   250000 proved; spectral decay is the practical gap) (`spectral_entry_scale`, `muon_mlp_t_steps_limit`).
 3. With `solve.MAX_STREAM_ITERATIONS` = 20, contrived slowly converging streams are misreported (graphs of one
    structure need 40 and 80 sweeps, `slowStream_sweeps_40_80`); the Lean cap is a parameter, raising solve's to 200 is
    planned.

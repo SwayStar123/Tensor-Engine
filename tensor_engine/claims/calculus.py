@@ -16,6 +16,7 @@ from __future__ import annotations
 from fractions import Fraction
 
 from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
+from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "Calculus"
 # Lean modules the generated statements import: Muon's executed `Ops.orthogonalise` over ℝ (for the Newton-Schulz band
@@ -62,6 +63,8 @@ RANK_ONE_FROBENIUS = Claim(
 
 # ------------------------------------------------------------------------------------------------ Orthogonal
 
+_DELTA, _LO, _HI, _GROWTH = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo", "hi", "growth"))
+
 SPECTRAL_ENTRY_SCALE = Claim(
     name="spectral_entry_scale",
     used_by=("calculus.Orthogonal.entry (Muon: U V^T, singular values 1, rank r = min(R, fan_in, fan_out) with R the "
@@ -81,23 +84,25 @@ SPECTRAL_ENTRY_SCALE = Claim(
                "axis, else an Envelope). About the mathematical matrix (Mathlib `Matrix`), not an executable op. "
                "Second part (round 3), how far the executed Muon (`Ops.orthogonalise` = torch_optim.orthogonalise, k "
                "Newton-Schulz steps of the quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 on the normalised "
-               "singular values t = s / (||s||_2 + eps), `newton_schulz_spectral`) realises s = 1: (a) for t in [0, "
-               "1], min(3^k t, 17/25) <= p^k(t) <= min(3.4445^k t, 121/100): below the band the orbit grows "
-               "geometrically, between 3x and 3.4445x per step, so a small singular value comes out as Theta(t) times "
-               "a k-dependent constant, not 1; (b) explicit step count: if 3^k t_min >= 17/25 (k >= log_3(17/(25 "
-               "t_min))), every t in [t_min, 1] ends in the band [17/25, 121/100] (k = 5: t_min = 7/2500; "
-               "`newton_schulz_band` lowers it with a sharper growth factor); (c) for the executed output O of g = U "
-               "diag(s) V^T (orthonormal columns, s >= 0, eps >= 0) and 3^k t_min >= 17/25: (17/25)^2 #{i : s_i > 0, "
-               "s_i >= t_min (||s||_2 + eps)} <= ||O||_F^2 <= (121/100)^2 #{i : s_i != 0}; (d) the honest condition on "
-               "the normalisation: s_i >= t_min (sqrt(r) s_max + eps) implies s_i >= t_min (||s||_2 + eps) (r = number "
-               "of singular values, s_max >= all of them). Normalisation alone guarantees no t_min > 0: t_i <= s_i / "
-               "||s||_2 can be arbitrarily small, and for r comparable singular values t ~ r^-1/2. So the s = 1 "
-               "reading of the rule (sing = 0) holds within [0.68, 1.21] for the singular values with s_i / s_max >= "
-               "t_min (sqrt(r) + eps / s_max); with the fixed k = 5 a flat spectrum is covered for r <= (2500/7)^2 ~ "
-               "1.3e5 (proved; ~4e5 numerically), while for r -> infinity at fixed k the output singular values are <= "
-               "3.4445^5 r^-1/2 -> 0, i.e. exponent -rank/2 instead of 0 (a fixed step count is a finite-width "
-               "approximation of the polar factor)."),
+               "singular values t = s / (||s||_2 + eps), `newton_schulz_spectral`) realises s = 1, with the band "
+               f"[lo, hi] = [{_LO}, {_HI}] and growth g = {_GROWTH} of `newton_schulz_band`: (a) for t in [0, 1], "
+               "min(g^k t, lo) <= p^k(t) <= min(3.4445^k t, hi): below the band the orbit grows geometrically, "
+               "between g and 3.4445 times per step, so a small singular value comes out as Theta(t) times a "
+               "k-dependent constant, not 1; (b) explicit step count: if g^k t_min >= lo (k >= log_g(lo / t_min)), "
+               f"every t in [t_min, 1] ends in the band (k = 5: t_min = delta = {_DELTA}, `newton_schulz_band` (1)); "
+               "(c) for the executed output O of G = U diag(s) V^T (orthonormal columns, s >= 0, eps >= 0) and "
+               "g^k t_min >= lo: lo^2 #{i : s_i > 0, s_i >= t_min (||s||_2 + eps)} <= ||O||_F^2 <= hi^2 "
+               "#{i : s_i != 0}; (d) the honest condition on the normalisation: s_i >= t_min (sqrt(r) s_max + eps) "
+               "implies s_i >= t_min (||s||_2 + eps) (r = number of singular values, s_max >= all of them). "
+               "Normalisation alone guarantees no t_min > 0: t_i <= s_i / ||s||_2 can be arbitrarily small, and for r "
+               "comparable singular values t ~ r^-1/2. So the s = 1 reading of the rule (sing = 0) holds within "
+               f"[{float(_LO):g}, {float(_HI):g}] for the singular values with s_i / s_max >= t_min (sqrt(r) + "
+               "eps / s_max); with the fixed k = 5 a flat spectrum (eps = 0) is covered for r <= delta^-2 = "
+               f"{int(_DELTA ** -2)} (proved; ~4e5 numerically), while for r -> infinity at fixed k the output "
+               "singular values are <= 3.4445^5 r^-1/2 -> 0, i.e. exponent -rank/2 instead of 0 (a fixed step count "
+               "is a finite-width approximation of the polar factor)."),
     terms=((("sing", F(1)), ("rank", F(1, 2)), ("fan_in", F(-1, 2)), ("fan_out", F(-1, 2))),),
+    constants=(("lo", _LO), ("hi", _HI), ("growth", _GROWTH)),
     lean_identity="""
 (∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (σ : Fin r → ℝ),
   Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 →
@@ -105,20 +110,20 @@ SPECTRAL_ENTRY_SCALE = Claim(
   (∀ s : ℝ, (∀ k, σ k = s) →
     ∑ i, ∑ j, (U * Matrix.diagonal σ * Matrix.transpose V) i j ^ 2 = r * s ^ 2)) ∧
 (∀ (k : ℕ) (t : ℝ), 0 ≤ t → t ≤ 1 →
-  min (3 ^ k * t) (17 / 25) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
-    (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ min (3.4445 ^ k * t) (121 / 100)) ∧
-(∀ (k : ℕ) (tmin t : ℝ), 0 < tmin → 17 / 25 ≤ 3 ^ k * tmin → tmin ≤ t → t ≤ 1 →
-  17 / 25 ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
-    (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ 121 / 100) ∧
+  min ({k_growth} ^ k * t) {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
+    (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ min (3.4445 ^ k * t) {k_hi}) ∧
+(∀ (k : ℕ) (tmin t : ℝ), 0 < tmin → {k_lo} ≤ {k_growth} ^ k * tmin → tmin ≤ t → t ≤ 1 →
+  {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
+    (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi}) ∧
 (∀ (m n r k : ℕ) (eps tmin : ℝ) (U : Matrix (Fin m) (Fin r) ℝ) (s : Fin r → ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
   Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → (∀ i, 0 ≤ s i) → 0 ≤ eps → 0 < tmin →
-  17 / 25 ≤ 3 ^ k * tmin →
-  (17 / 25) ^ 2 * (∑ i, if 0 < s i ∧ tmin * (Real.sqrt (∑ i', s i' ^ 2) + eps) ≤ s i then (1 : ℝ) else 0)
+  {k_lo} ≤ {k_growth} ^ k * tmin →
+  {k_lo} ^ 2 * (∑ i, if 0 < s i ∧ tmin * (Real.sqrt (∑ i', s i' ^ 2) + eps) ≤ s i then (1 : ℝ) else 0)
       ≤ ∑ a, ∑ b, (Matrix.of (Ops.orthogonalise k eps
           (Matrix.of.symm (U * Matrix.diagonal s * Matrix.transpose V)))) a b ^ 2 ∧
     ∑ a, ∑ b, (Matrix.of (Ops.orthogonalise k eps
           (Matrix.of.symm (U * Matrix.diagonal s * Matrix.transpose V)))) a b ^ 2
-      ≤ (121 / 100) ^ 2 * ∑ i, (if s i ≠ 0 then (1 : ℝ) else 0)) ∧
+      ≤ {k_hi} ^ 2 * ∑ i, (if s i ≠ 0 then (1 : ℝ) else 0)) ∧
 ∀ (r : ℕ) (s : Fin r → ℝ) (smax eps tmin : ℝ), (∀ i, 0 ≤ s i) → (∀ i, s i ≤ smax) → 0 ≤ tmin →
   ∀ i, tmin * (Real.sqrt r * smax + eps) ≤ s i → tmin * (Real.sqrt (∑ i', s i' ^ 2) + eps) ≤ s i
 """,
