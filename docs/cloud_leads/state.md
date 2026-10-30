@@ -38,8 +38,10 @@ Superseded and closed: #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (
 - **Running:** every task 1–25 has been launched; 12, 13, 19, 21 and 24 are complete. Task 18 (remove the lr-free
   research) is running; whichever of it and a train lands second merges master first.
 - **Task 26** (integration train 4: #42, #39, #45, #35): running.
-- **Tasks 27–33** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
-  part 2, rectangular Z-dot): running.
+- **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
+  part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
+- **Critical path to the release:** 34 (gate 1a.1 measures both models), 23 (JUPITER submit-ready), then the user
+  submits Stage 1a; 35 is the public evidence until JUPITER results exist; release hygiene after 18.
 - **Queued, not yet written:**
   - nondegeneracy beyond task 25 (after 25 lands);
   - after 18: release hygiene (a README focused on transfer, a quickstart, API docs, packaging).
