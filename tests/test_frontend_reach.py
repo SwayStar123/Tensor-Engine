@@ -101,20 +101,18 @@ def test_concatenating_an_empty_cache_is_the_identity():
 
 def test_grouped_query_heads_copied_per_query_head():
     """transformers' ``repeat_kv``: each of width / 8 key heads copied to the 2 query heads of its group."""
-    class Grouped(nn.Module):
+    class Grouped(_Block):
         def __init__(self, width):
-            super().__init__()
-            self.width = width
-            self.small = nn.Linear(width, 8, bias=False)
-            self.out = nn.Linear(8, 3, bias=False)
-            self.register_buffer("inv_freq", _inverse_frequencies(4))
+            super().__init__(width, Grouped.attend)
+            self.key = nn.Linear(width, width // 2, bias=False)
 
-        def forward(self, x):
-            b, t, _ = x.shape
-            q = self.small(x).view(b, t, 2, 4)
-            freqs = _times(torch.arange(2), self.inv_freq)
-            emb = torch.cat((freqs, freqs), dim=-1)
-            return self.out((q * emb.cos() + _rotate_half(q) * emb.sin()).reshape(b, t, 8))
+        @staticmethod
+        def attend(self, y):
+            b, t, _ = y.shape
+            q = y.view(b, t, -1, 4).transpose(1, 2)
+            k = self.key(y).view(b, t, -1, 4).transpose(1, 2)
+            k = k[:, :, None].expand(b, k.shape[1], 2, t, 4).reshape(b, -1, t, 4)
+            return F.scaled_dot_product_attention(q, k, k).transpose(1, 2).reshape(b, t, -1)
 
     traced = trace(Grouped, TOKENS, (8, 16), {"x": "BTF"})
     assert "expand" in _kinds(traced)
