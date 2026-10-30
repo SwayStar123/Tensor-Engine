@@ -74,7 +74,12 @@ def test_hard_kill_resume_equals_the_uninterrupted_run(dry):
         assert report["exits"][f"dryrun-kill-{arch}"] == [dryrun.KILLED, 0]
         killed = dryrun.records(root, f"dryrun-kill-{arch}")
         config = json.loads((root / "runs" / f"dryrun-kill-{arch}" / "config.json").read_text())
-        full = dryrun.records(root, sweep.run_name(config))    # the uninterrupted twin differs only in name and timer
+        timer = {"name": None, "ckpt_minutes": None}
+        (twin,) = [    # the uninterrupted twin differs only in name and timer
+            path.parent.name for path in (root / "runs").glob("*/config.json")
+            if path.parent.name != config["name"] and {**json.loads(path.read_text()), **timer} == {**config, **timer}
+        ]
+        full = dryrun.records(root, twin)
         assert killed == full
     assert report["resume"] == {"llama": True, "deepseek": True}
 

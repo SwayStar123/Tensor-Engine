@@ -1,4 +1,5 @@
 import csv
+import functools
 import json
 import math
 import random
@@ -910,6 +911,12 @@ def seed_noise(config):
     return (0.01 if config["seed"] == 1 else 0.08) * random.Random(config["name"]).uniform(-1, 1)
 
 
+@functools.cache
+def nonembedding_params(arch, width, depth):
+    """As train.py records them (the target SP grid is centred on the W fit at the target's count)."""
+    return sweep.nonembedding_params(sweep.base_config("small", "W", arch, "sp", width, depth, 0.0, 1))
+
+
 def _save_generated(root, configs, engine_drift=0.0, noise=True):
     for config in configs:
         lr = config["log2_lr"]
@@ -927,7 +934,7 @@ def _save_generated(root, configs, engine_drift=0.0, noise=True):
             "test_loss": loss,
             "finished": True,
             "gpu_seconds": 3600.0 * config["nodes"] * 4,
-            "nonembedding_params": config["width"] ** 2 * config["depth"],
+            "nonembedding_params": nonembedding_params(config["arch"], config["width"], config["depth"]),
         }
         _write_run(root, row)
 
@@ -941,7 +948,9 @@ def _synthetic_small_run(root, engine_drift=0.0, noise=True):
     for stage in ("W", "L", "D", "P"):
         for phase in ("grid", "extend", "seeds"):
             save(stage, phase)
-    for stage, phase in (("T", "target"), ("T", "target-seeds"), ("T", "parity"), ("X", "xglobal")):
+    for stage, phase in (
+        ("T", "target"), ("T", "target-seeds"), ("T", "parity"), ("X", "xglobal"), ("X", "xglobal-seeds"),
+    ):
         save(stage, phase)
     for role in ("in", "hidden", "write", "out", "vector"):
         assert {row["scan_role"] for row in save("X", "xroles")} == {role}
@@ -957,7 +966,7 @@ def test_xglobal_generates_only_the_unit_gauge_and_no_x_config_duplicates_a_p_co
     everything = [
         c
         for stage, phase in (
-            ("P", "grid"), ("X", "xglobal"), ("X", "xroles"), ("X", "xfinal"), ("X", "xtransfer"), ("X", "xtransfer-seeds"), ("XT", "xtarget"),
+            ("P", "grid"), ("X", "xglobal"), ("X", "xglobal-seeds"), ("X", "xroles"), ("X", "xfinal"), ("X", "xtransfer"), ("X", "xtransfer-seeds"), ("XT", "xtarget"),
         )
         for c in sweep.generate("small", stage, phase, runs)
     ]

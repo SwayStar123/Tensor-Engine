@@ -2,9 +2,9 @@
 
 import json
 import math
-import random
 
 from experiments.release import advance, analyze, collect, sweep
+from tests.test_release_tools import nonembedding_params, seed_noise
 
 PARITY_TOKENS = 4096
 
@@ -16,9 +16,8 @@ def _optimum(config):
 
 def _finish(root, config):
     """One finished run as train.py leaves it: seeded seed noise, and W / L runs 1.5 octaves above the optimum diverge."""
-    noise = (0.01 if config["seed"] == 1 else 0.08) * random.Random(config["name"]).uniform(-1, 1)
     gap = config["log2_lr"] - _optimum(config)
-    loss = 1 + 0.2 * gap**2 + noise + sum(math.log2(value) ** 2 for value in config["role_lr"].values())
+    loss = 1 + 0.2 * gap**2 + seed_noise(config) + sum(math.log2(value) ** 2 for value in config["role_lr"].values())
     row = {
         **config,
         "config": config,
@@ -26,7 +25,7 @@ def _finish(root, config):
         "val_loss": loss,
         "test_loss": loss,
         "gpu_seconds": 3600.0 * config["nodes"] * sweep.GPUS_PER_NODE,
-        "nonembedding_params": config["width"] ** 2 * config["depth"],
+        "nonembedding_params": nonembedding_params(config["arch"], config["width"], config["depth"]),
     }
     if config["stage"] in ("W", "L") and gap >= 1.5:
         row.update(finished=False, diverged=17, val_loss=None, test_loss=None)
@@ -72,20 +71,20 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     medium = _climb(tmp_path, "medium", planned)
 
     rows = [json.loads(path.read_text()) for path in (tmp_path / "runs").glob("*/final.json")]
-    xtarget = {"xtarget": 2} if advance.transfer_qualifies(rows) else {}
     # curves: W 2 archs x 3 arms x 4 widths, L 2 x 3 x 4 depths, D 2 x 2 arms x 3 durations, P 2 x 3; each gets
     # seeds 2 and 3 at three points. Edge minima extend by two points: μP (planted at -8, grid centre -10) on W, L and
     # P, and SP at d2048 on W (planted at -11.5, the grid's low end).
     assert small == {
         "grid": 168 + 168 + 84 + 54, "extend": 2 * (2 * 5 + 2 * 4 + 2), "seeds": 6 * (24 + 24 + 12 + 6),
-        "target": 2 * (5 + 3 + 1 + 2), "target-seeds": 4, "parity": 1, "xglobal": 18,
+        "target": 2 * (5 + 3 + 1 + 2), "target-seeds": 4, "parity": 1, "xglobal": 18, "xglobal-seeds": 4,
         **{f"xroles-{role}": 20 for role in ("in", "hidden", "write", "out", "vector")},
-        "xfinal": 12, "xtransfer": 20, "xtransfer-seeds": 4, **xtarget,
+        "xfinal": 12, "xtransfer": 20, "xtransfer-seeds": 4, "xtarget": 1,
     }
-    # MEDIUM trains its own W and L (other tokens; Llama's L at d1024) and target, and shares P, D and X with the pilot
+    # MEDIUM trains its own W and L (other tokens; Llama's L at d1024), targets and DeepSeek transfer target (the planted
+    # transfer qualifies), and shares P, D and X with the pilot
     assert medium == {
         "grid": 168 + 168, "extend": 2 * (2 * 5 + 2 * 4), "seeds": 6 * (24 + 24),
-        "target": 2 * (5 + 3 + 1 + 2), "target-seeds": 4, **xtarget,
+        "target": 2 * (5 + 3 + 1 + 2), "target-seeds": 4, "xtarget": 1,
     }
     tokens = {variant: spec["D_W"] for variant, spec in sweep.PROTOCOL["variants"].items()}
     for variant in ("small", "medium"):

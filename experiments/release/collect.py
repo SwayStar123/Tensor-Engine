@@ -280,11 +280,15 @@ def _stage2(runs, root):
         for row in values:
             by_lr.setdefault(coordinate(row), []).append(analyze.measured_loss(row))
         xs = sorted(by_lr)
+        stage, source = key[0], key[10]
+        seeds = {seed: {coordinate(row) for row in values if row["seed"] == seed} for seed in (1, 2, 3)}
+        if stage == "X" and source in ("own", "llama-zero"):    # one lr, three seeds
+            complete &= all(seeds[seed] == set(xs) for seed in (1, 2, 3))
+            continue
         if len(xs) < 3:
             continue
         checked_curves += 1
         ys = [float(sum(losses) / len(losses)) for losses in map(by_lr.get, xs)]
-        seeds = {seed: {coordinate(row) for row in values if row["seed"] == seed} for seed in (1, 2, 3)}
         try:
             anchor = analyze.best_lr(values, coordinate)
         except ValueError:    # every seed-1 run diverged: no finite minimum
@@ -295,10 +299,10 @@ def _stage2(runs, root):
             continue
         best = xs.index(anchor)    # checked around the best seed-1 point, where the generator ran seeds 2 and 3
         neighbour_lrs = set(xs[max(0, best - 1) : min(len(xs), best + 2)])
-        stage, source = key[0], key[10]
         if stage in ("W", "L", "D", "P"):
             curve_complete = all(seeds[seed] >= neighbour_lrs for seed in (1, 2, 3))
-        elif stage == "T" or source == "llama-retuned":
+        elif stage == "T" or source == "llama-retuned" or (stage == "X" and not key[8] and not source):
+            # grids with seeds 2 and 3 at the best point: tuned SP, retuned transfer, the unit gauge's global grid
             curve_complete = seeds[1] >= set(xs) and all(xs[best] in seeds[seed] for seed in (2, 3))
         else:
             curve_complete = seeds[1] >= set(xs)
