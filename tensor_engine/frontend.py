@@ -1788,12 +1788,12 @@ def _rotary_operands(gm: fx.GraphModule, record, x, cos, rotated, sin) -> bool:
     return broadcast and not _fixed_table(gm, x) and _fixed_table(gm, cos) and _fixed_table(gm, sin)
 
 
-def _read_only_by(gm: fx.GraphModule, nodes: set[str], root: str) -> set[str]:
-    """The largest subset S of ``nodes`` whose every node is read only by S and ``root`` (a fixpoint)."""
+def _read_only_by(gm: fx.GraphModule, nodes: set[str], roots: set[str]) -> set[str]:
+    """The largest subset S of ``nodes`` whose every node is read only by S and ``roots`` (a fixpoint)."""
     users = {node.name: {user.name for user in node.users} for node in gm.graph.nodes}
     kept = set(nodes)
     while True:
-        dropped = {name for name in kept if not users[name] <= kept | {root}}
+        dropped = {name for name in kept if not users[name] <= kept | roots}
         if not dropped:
             return kept
         kept -= dropped
@@ -2186,8 +2186,11 @@ class _Builder:
                  rotary=None):
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
         self.rotary = rotary or {}                 # add -> its rope reading (`_rotary_candidates`)
-        self.rotary_inner = {inner: add for add, match in self.rotary.items()
-                             for inner in _read_only_by(gms[0], match["read"] - {add}, add)}
+        # node -> the candidates reading it, for the nodes only candidates read (a rotation two of them share too)
+        inner = _read_only_by(gms[0], {name for add, match in self.rotary.items() for name in match["read"] - {add}},
+                              set(self.rotary))
+        self.rotary_inner = {name: [add for add, match in self.rotary.items() if name in match["read"]]
+                             for name in inner}
         self.exact_records = exact_records     # float64 values, for the fixed tables the graph stores
         self.pretrained = pretrained
         self.axis_ratios = [v[1] / v[0] for v in axes.values()]
@@ -2584,9 +2587,10 @@ class _Builder:
 
     def visit(self, n1):
         try:
-            add = self.rotary_inner.get(n1.name, n1.name)
-            if add in self.rotary and self.rotary_position(add):
-                return self.rotary_rope(n1) if add == n1.name else None
+            if n1.name in self.rotary and self.rotary_position(n1.name):
+                return self.rotary_rope(n1)
+            if n1.name in self.rotary_inner and all(map(self.rotary_position, self.rotary_inner[n1.name])):
+                return None
             return self.visit_materialized(n1)
         except ValueError as exc:
             raise FrontendError(f"{n1.name}: {exc}") from exc
@@ -2646,7 +2650,7 @@ class _Builder:
             tuple(axis.role for axis in value.axes) == tuple(
                 axis.role for role in ("batch", "pos", "feat")
                 for axis in value.axes if axis.role == role)
-            and value.axes[0].role == "batch" and value.axes[1].role == "pos"
+            and len(value.axes) > 1 and value.axes[0].role == "batch" and value.axes[1].role == "pos"
             and value.axes[-1].role == "feat" for value in physical)
         if token_order:
             handles_layout = handles_layout or target in {"cos", "neg", "clone", "detach", "cat",
@@ -3028,10 +3032,30 @@ class _Builder:
                 raise FrontendError(f"{n.name}: a runtime selector of a table computed from the input; only a fixed "
                                     "table's selection is executed")
             shapes = [tuple(record[n.args[0].name].shape) for record in self.records]
-            if len(set(shapes)) != 1:
-                raise FrontendError(f"{n.name}: a fixed table selected by runtime extents grows with a scaling axis "
-                                    f"{shapes}; replaying the selection on a table loaded per scale is not supported")
-            self.fixed_table_values(n, n.args[0])
+            if len(set(shapes)) == 1:
+                self.fixed_table_values(n, n.args[0])
+            else:
+                views = self.buffer_views(n.args[0])
+                if views is None:
+                    raise FrontendError(f"{n.name}: a fixed table selected by runtime extents grows with a scaling "
+                                        f"axis {shapes} and is not a module buffer (or its view), which the graph "
+                                        "would load per scale")
+                source = views[0].name
+                steps = tuple(self.selection_step(view, _op_key(view)) for view in views[1:])
+        return Value(None, [], "const", selection=(source, steps + (self.selection_step(n, method),)))
+
+    def buffer_views(self, node) -> list | None:
+        """``[buffer, view, ...]`` when ``node`` is a module buffer read through views and selections (`TABLE_VIEWS`),
+        else None."""
+        chain = []
+        while isinstance(node, fx.Node) and _op_key(node) in TABLE_VIEWS and node.op != "call_module" \
+                and not node.kwargs:
+            chain.append(node)
+            node = node.args[0]
+        return [node, *reversed(chain)] if module_buffer(self.models[0], node) else None
+
+    def selection_step(self, n, method: str):
+        """The selection step node ``n`` (a view or selection, ``method``) takes in every build, as one step."""
         built = []
         for node in self.groups[n.name]:
             args = node.args[1:]
@@ -3040,9 +3064,23 @@ class _Builder:
             if method == "getitem":
                 args = tuple(args[0]) if isinstance(args[0], tuple) else args
             built.append((method, tuple(self.selector_expression(n, arg) for arg in args)))
-        if any(step != built[0] for step in built[1:]):
-            raise FrontendError(f"{n.name}: the runtime selection of a fixed table differs between builds")
-        return Value(None, [], "const", selection=(source, steps + (built[0],)))
+        return self.unified_step(n, built)
+
+    def unified_step(self, n, built: list):
+        """One build-independent selection step from each build's: arguments equal in every build, or integers that
+        are, build by build, the sizes of one feature `Dim` (a width-valued reshape of a growing table)."""
+        if all(step == built[0] for step in built[1:]):
+            return built[0]
+        if all(type(step) is int for step in built) and tuple(built) in self.dims:
+            return self.dims[tuple(built)]
+        kinds = {type(step) for step in built}
+        if kinds == {slice}:
+            return slice(*(self.unified_step(n, [getattr(step, part) for step in built])
+                           for part in ("start", "stop", "step")))
+        if kinds == {tuple} and len({len(step) for step in built}) == 1:
+            return tuple(self.unified_step(n, list(parts)) for parts in zip(*built))
+        raise FrontendError(f"{n.name}: the runtime selection of a fixed table differs between builds "
+                            "other than by a feature size")
 
     def selector_expression(self, n, value):
         """An integer argument of a table selection as a count expression (`graph.count_value`) over runtime
@@ -4274,7 +4312,7 @@ class _Builder:
                                         for k, axis in enumerate(x.axes) if axis.role == role)),)
         selection = self.val(table_node).selection
         if selection is not None:
-            return {"table_value": table.tolist(), "table_selection": selection[1] + steps}
+            return {"table_selection": selection[1] + steps} | ({} if table is None else {"table_value": table.tolist()})
         if table.numel() == 1:
             return {"table_value": table.reshape(()).tolist()}
         return {"table_value": selected_table(table, steps, None).tolist()}
@@ -4402,26 +4440,30 @@ class _Builder:
         """x + T for a module buffer T (read through casts and leading broadcast axes) whose shape grows with a
         scaling axis along features: the graph loads the buffer at each scale instead of recording one
         (`LOADED_TABLE_ENTRIES`)."""
-        buffer = _table_source(table_node)
+        selection = self.val(table_node).selection
+        buffer = self.groups[selection[0]][0] if selection is not None else _table_source(table_node)
         if not module_buffer(self.models[0], buffer):
             raise FrontendError(f"{n.name}: an added table that grows with a scaling axis {shapes} is not read from "
                                 "a module buffer, so the graph has no values for it at other scales (it is computed "
                                 "in forward, a plain tensor attribute, or a constant FX folded from a buffer view, "
                                 "which use_export=True keeps)")
         stored = [tuple(record[buffer.name].shape) for record in self.records]
-        if any(shape[len(shape) - len(own):] != own or set(shape[:len(shape) - len(own)]) - {1}
-               for shape, own in zip(shapes, stored)):
+        if selection is None and any(shape[len(shape) - len(own):] != own or set(shape[:len(shape) - len(own)]) - {1}
+                                     for shape, own in zip(shapes, stored)):
             raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} is added through a view other than "
                                 "leading broadcast axes")
-        rank = len(x.axes)
+        rank, shapes = len(x.axes), [tuple(record[table_node.name].shape) for record in self.records]
         for j, sizes in enumerate(zip(*shapes)):
             k = rank - len(shapes[0]) + j
             if len(set(sizes)) != 1 and (x.axes[k].role != "feat" or sizes != self.sizes(x_node, k)):
                 raise FrontendError(f"{n.name}: an added table grows along axis {k} ({x.axes[k].role}), not as a "
                                     "feature axis of the tensor it is added to")
+        output = self.g.offset(x.tensor, n.name, table=buffer.target)
+        if selection is not None:           # replayed on the buffer loaded per scale
+            output.producer.attrs.update(buffer=buffer.target, **self.executor_table(n, x, table_node, None))
+            return replace(x, tensor=output)
         order = list(range(rank)) if x.physical_axes is not None else \
             [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
-        output = self.g.offset(x.tensor, n.name, table=buffer.target)
         output.producer.attrs.update(buffer=buffer.target, physical_rank=rank, buffer_order=order)
         return replace(x, tensor=output)
 

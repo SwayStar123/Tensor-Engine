@@ -283,10 +283,10 @@ def _centred(self, y):
     return self.table[top: top + y.shape[1]]
 
 
-def _check_at(model, inputs, traced):
-    """The graph-equals-model check at other inputs than the trace's."""
+def _check_at(model, inputs, traced, ratios=None):
+    """The graph-equals-model check at other inputs (and with ``ratios`` other scales) than the trace's."""
     gm = _symbolic_trace(model, inputs)
-    _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs))
+    _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs), ratios)
 
 
 @pytest.mark.parametrize("use_export", [False, True])
@@ -376,17 +376,65 @@ def test_runtime_table_selection_outside_its_class_rejects(body, message, use_ex
         trace(lambda width: _Cropped(width, body), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
 
 
+class _GrowingCrop(nn.Module):
+    """SD3's position table: a sin-cos buffer over an 8 x 8 grid and the width, centre-cropped to the input's grid
+    and added to its patch tokens (width-valued reshapes, ``sincos`` 2-D)."""
+
+    def __init__(self, width, view="2d"):
+        super().__init__()
+        self.width, self.view = width, view
+        self.proj = nn.Linear(width, width, bias=False)
+        self.out = nn.Linear(width, 3, bias=False)
+        self.register_buffer("table", _sincos(64, width)[None])
+
+    def forward(self, x):
+        b, h, w, _ = x.shape
+        if self.view == "prefix":
+            crop = self.table[:, : h * w]
+        else:
+            top, left = (8 - h) // 2, (8 - w) // 2
+            grid = self.table.reshape(1, 8, 8, -1)[:, top: top + h, left: left + w, :]
+            crop = grid.reshape(1, -1, grid.shape[-1])
+        return self.out(self.proj(x).reshape(b, h * w, -1) + crop)
+
+
+GRID = lambda m: (torch.randn(2, 2, 3, m.width),)  # noqa: E731
+
+
+@pytest.mark.parametrize("view", ["2d", "prefix"])
+def test_runtime_selection_of_a_growing_buffer_replays_on_the_loaded_buffer(view):
+    """The crop is replayed at the runtime grid on the buffer loaded at each width; the width-valued reshape reads the
+    feature `Dim` (8 and 16 in the two builds)."""
+    traced = trace(lambda width: _GrowingCrop(width, view), GRID, (8, 16), {"x": "BHWF"}, use_export=True)
+    offset = next(op for op in traced.graph.ops if op.kind == "offset")
+    assert offset.attrs["buffer"] == "table" and "table_value" not in offset.attrs
+    assert any(isinstance(arg, Dim) for _, args in offset.attrs["table_selection"] for arg in args) == (view == "2d")
+    for width, h, w in ((8, 2, 3), (16, 2, 3), (8, 5, 4), (16, 3, 3)):
+        _check_at(_GrowingCrop(width, view), (torch.randn(2, h, w, width),), traced, traced.ratios({"width": width}))
+
+
 @pytest.mark.parametrize("use_export", [False, True])
-def test_runtime_selection_of_a_growing_table_rejects(use_export):
-    """A crop of a buffer that grows with the width (SD3's sin-cos table) would replay on the table loaded per scale."""
+def test_runtime_selection_of_a_growing_table_that_is_no_buffer_rejects(use_export):
     class Growing(_Block):
         def __init__(self, width):
             super().__init__(width, lambda self, y: y + self.table[: y.shape[1]])
-            self.register_buffer("table", torch.linspace(-1.0, 1.0, 8 * width).reshape(8, width))
+            self.table = torch.linspace(-1.0, 1.0, 8 * width).reshape(8, width)
 
     with pytest.raises(FrontendError, match=r"a fixed table selected by runtime extents grows with a scaling axis "
-                                            r"\[\(8, 8\), \(8, 16\)\]; replaying the selection"):
+                                            r"\[\(8, 8\), \(8, 16\)\] and is not a module buffer"):
         trace(Growing, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+
+
+def test_runtime_selection_differing_by_other_than_a_feature_size_rejects():
+    """A crop to width / 2 + 1 features (5 and 9) names no feature size."""
+    class Shifted(_GrowingCrop):
+        def forward(self, x):
+            b, h, w, _ = x.shape
+            crop = self.table[:, : h * w, : self.width // 2 + 1]
+            return self.out(self.proj(x).reshape(b, h * w, -1) + crop.sum(-1, True))
+
+    with pytest.raises(FrontendError, match="differs between builds other than by a feature size"):
+        trace(Shifted, GRID, (8, 16), {"x": "BHWF"}, use_export=True)
 
 
 def test_embedding_at_a_fixed_index_table_rejects():
@@ -885,3 +933,47 @@ def test_top_level_frequency_buffer_serves_every_block():
     with torch.no_grad():
         recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 16, "depth": 2}))
+
+
+def test_einsum_with_a_summed_label_of_size_above_one_is_not_rope():
+    """``ik,jk->ij`` sums k over 5 positions of the first factor: 5 t f, not a product of the two."""
+    angles = lambda positions, frequencies: torch.einsum(  # noqa: E731
+        "ik,jk->ij", positions[:, None].float().expand(-1, 5), frequencies[:, None])
+    with pytest.raises(FrontendError, match="its angle table is not cat.f, f. over the last axis"):
+        trace(lambda width: _Rotary(width, angles=angles), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
+
+
+def test_lint_states_why_a_buffer_loading_graph_is_unchecked():
+    from tensor_engine import lint
+    traced, _ = _rope()
+    (finding,) = [f for f in lint(traced) if f.kind == "unchecked"]
+    assert "the graph loads module buffers ['inv_freq'], which a trace does not keep" in finding.reason
+
+
+class _TwoRotations(_Rotary):
+    """Two RoPEs (base 10^4 and 10^6 frequency buffers) of one query sharing its rotate_half."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.body = _TwoRotations.attend
+        self.register_buffer("slow_freq", _inverse_frequencies(self.head_dim, 1e6))
+
+    @staticmethod
+    def attend(self, y):
+        b, t, _ = y.shape
+        q = y.view(b, t, -1, self.head_dim).transpose(1, 2)
+        rotated = _rotate_half(q)
+        outputs = []
+        for frequencies in (self.inv_freq, self.slow_freq):
+            freqs = _times(torch.arange(t), frequencies)
+            emb = torch.cat((freqs, freqs), dim=-1)
+            outputs.append(q * emb.cos()[None, None] + rotated * emb.sin()[None, None])
+        q = outputs[0] + outputs[1]
+        return F.scaled_dot_product_attention(q, q, q).transpose(1, 2).reshape(b, t, -1)
+
+
+def test_two_rotations_sharing_rotate_half_leave_no_dead_ops():
+    """The shared rotate_half is read only by the two ropes, so neither its slices nor its concat stay in the graph."""
+    traced = trace(_TwoRotations, TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
+    kinds = _kinds(traced)
+    assert kinds.count("rope") == 2 and "concat" not in kinds

@@ -722,7 +722,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
        ResNet, the diffusers UNet and Llama with head_dim ∝ width. Its rejections are the open items: top-k MoE
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
-       recognition; runtime-derived selectors (SD3's cropped position table); T5's
+       recognition; SD3's float timestep embedded sin-cos in forward (`emb_1`: a broadcast along the added axis); T5's
        learned relative-position score bias; Whisper's Conv1d and train-mode LayerDrop; runtime padding masks
        (reject up front, naming the input: the attention moments and unit-scaling / first-step / limit constants
        need the per-sequence visible-key distribution, a data statistic, and a runtime mask mode). `gelu_tanh` has
@@ -781,7 +781,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        runtime-variable execution after splitting a position axis or merging it with a non-position axis
        (need executable redistribution rules),
        uses of a runtime-selected fixed table other than views, selections, + and * (e.g. a scalar multiple of it),
-       and selection arguments that scale with the width (SD3's crop reshapes to the width; with growing tables),
+       selection arguments that scale with the width other than as a feature size, and multiplying by a growing
+       runtime-selected buffer,
        a fixed table indexed by a tensor built from the batch extent (`table[arange(x.shape[0])]`) is frozen at the
        traced batch, not rejected,
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
