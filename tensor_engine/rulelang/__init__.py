@@ -31,6 +31,11 @@ class Var(Expr):
 
 
 @dataclass(frozen=True, eq=False)
+class Item(Expr):
+    what: str                   # a read of the input an `Each` is at: its scale, change or size (`ITEMS`)
+
+
+@dataclass(frozen=True, eq=False)
 class Attr(Expr):
     name: str                   # a monomial attribute of the op (`ATTRS`; absent if not set)
 
@@ -67,6 +72,15 @@ class Cat(Expr):
 
     def __init__(self, *parts: Expr):
         object.__setattr__(self, "parts", parts)
+
+
+@dataclass(frozen=True, eq=False)
+class Each(Expr):
+    """``body`` at every input from ``first`` on (a variable-arity op's), their terms concatenated in input order;
+    ``Item`` reads the input it is at. As a rule set's ``backward``: the gradient of every input is ``body`` at it
+    (the max of its terms)."""
+    body: Expr
+    first: int = 0
 
 
 @dataclass(frozen=True, eq=False)
@@ -318,16 +332,22 @@ DIRECTIONS = ("forward", "delta", "backward", "param_activation")
 @dataclass(frozen=True, eq=False)
 class RuleSet:
     """A primitive's four rules. ``backward``: one expression per input, each read as the max of its terms (None if
-    it has none); ``param_activation``: one term (None: the op has no parameter)."""
+    it has none), or an `Each` for a variable number of inputs; ``param_activation``: one term (None: the op has no
+    parameter)."""
     name: str                   # its Lean name (`Rules/Gen.lean`)
     forward: Expr
     delta: Expr
-    backward: tuple[Expr, ...]
+    backward: tuple[Expr, ...] | Each
     param_activation: Expr | None = None
     forward_homogeneity: str | None = None      # the Lean theorem that its forward is covariant under exponent shifts
 
+    def __post_init__(self):
+        if isinstance(self.backward, Each) and self.backward.first:
+            raise ValueError(f"{self.name}: a backward Each reads every input, not from {self.backward.first}")
+
     def roots(self) -> list[tuple[str, tuple]]:
-        return [("forward", (self.forward,)), ("delta", (self.delta,)), ("backward", self.backward),
+        backward = (self.backward,) if isinstance(self.backward, Each) else self.backward
+        return [("forward", (self.forward,)), ("delta", (self.delta,)), ("backward", backward),
                 ("param_activation", () if self.param_activation is None else (self.param_activation,))]
 
     def claims(self, direction: str | None = None, view=lambda n: n) -> tuple[str, ...]:

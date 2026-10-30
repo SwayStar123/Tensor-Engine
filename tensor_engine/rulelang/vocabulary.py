@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Callable
 
 from .. import rules
+from ..exponents import mono_max
 from ..param_geometry import is_lookup_input
 
 
@@ -57,6 +58,34 @@ def _inserts_constant(env):
     return inserts_constant(env.op.attrs["transform"])
 
 
+def _dominant_input_size(env):
+    """The largest input's size, which must be one of the inputs' sizes (inputs growing along different axes have no
+    single leading one: their sum is an envelope)."""
+    sizes = [t.size for t in env.op.inputs]
+    largest = mono_max(sizes)
+    if largest not in sizes:
+        raise NotImplementedError(f"{env.op.kind} {env.op.output.name}: no input size dominates ({sizes})")
+    return largest
+
+
+def _stack_depth(env):
+    from ..primitives.depth_stack import stack_depth
+    return stack_depth(env.op.inputs[0])
+
+
+def _item(env) -> int:
+    if env.item is None:
+        raise ValueError(f"{env.op.kind} {env.op.output.name}: an Item read outside an Each")
+    return env.item
+
+
+# name -> resolver(env) giving the monomial or None (absent) of the input an `Each` is at
+ITEMS: dict[str, Callable] = {
+    "input": lambda env: env.xs[_item(env)],
+    "change": lambda env: env.dxs[_item(env)],
+    "size": lambda env: env.op.inputs[_item(env)].size,
+}
+
 # name -> resolver(env) giving a monomial or None (absent)
 VARS: dict[str, Callable] = {
     "sigma": _param_part("sigma"), "mu": _param_part("mu"), "grown": _param_part("grown"),
@@ -66,6 +95,8 @@ VARS: dict[str, Callable] = {
     "param_fan_out": lambda env: env.op.param.fan_out,
     "output_size": lambda env: env.op.output.size,
     "input_size": lambda env: env.op.inputs[0].size,
+    "dominant_input_size": _dominant_input_size,
+    "stack_depth": _stack_depth,
     "over_size": lambda env: env.op.attrs["over"].size,
     "routed_output": _routed_output,
     "support_over_size": _support_over_size,
@@ -80,6 +111,7 @@ STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),
     "depth_how": lambda env: rules.depth_coherence(env.ctx.channel, rules.stream_depth_tied(env.op, env.a)),
     "gradient_scale": lambda env: env.a.gradient_scale,
+    "activation_alignment": lambda env: env.a.activation_alignment,
     "channel": lambda env: env.ctx.channel,
     "fn": lambda env: env.op.attrs["fn"],
     "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
