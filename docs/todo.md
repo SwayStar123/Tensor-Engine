@@ -981,7 +981,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       and Muon spectral-gap condition remain unproved.
 
 12. **Test runtime follow-up.** Cut the uncached rulecheck corpus build further (no case, input, assertion or output
-    change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a Codex Cloud CPU task. Lean incremental
+    change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a cloud pool task. Lean incremental
     cost: a `delta` edit rebuilds 84 modules; `Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` stay hubs.
 
 ## P1 — the lr-free recipe

@@ -16,6 +16,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 21 | settle the open rule findings (P2 items 13–15); start now, rule changes after 19 |
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
 | 23 | JUPITER pipeline submit-ready (dry run, requeue, robustness); start now |
+| 24 | more optimizers in the calculus (Adafactor, LAMB/LARS, Muon variants, AdEMAMix, Adam-mini, MARS); start now |
+| 25 | close the open coefficient certificates (todo item 3); start now |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -47,8 +49,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 - **Claims about papers** must be checked against `docs/papers/`, never stated from memory.
 
 ## Rules for cloud leads (override CLAUDE.md "Agents")
-- **Claude models only; there is no Codex.** You and your Claude subagents write the code, so ignore CLAUDE.md's Codex
-  instructions.
+- **Native subagents only.** You and your Claude subagents (Agent tool) write the code. Never use the ccpool MCP
+  (`pool_*`), even if it is available: only the orchestrator dispatches pool agents.
   - Sonnet for checkable work: implementation against tests, measurement, review.
   - Opus for judgement calls and theory.
   - Name the model on every subagent call.
@@ -80,8 +82,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - `python -m tensor_engine.claims.coefficient_certificates --write`
   - `python -m tests.gen_rulecheck_claims`
   - `python tools/behaviour_dump.py <section> --update`, only when every diff line is explained.
-- **Lean.** Install elan (the toolchain is in `formal/lean-toolchain`) and fetch the Mathlib cache
-  (`lake exe cache get` in `formal/`). Then:
+- **Lean.** You are allowed to install it; don't ask. Install elan (the toolchain is in `formal/lean-toolchain`) and
+  fetch the Mathlib cache (`lake exe cache get` in `formal/`). Then:
   - build every module you touch, plus all their transitive importers (`tools/lean_import_graph.py --changed <module>`);
   - build `lake build rulecheck`;
   - run `python tools/lean_imports.py --write` after moving declarations.
