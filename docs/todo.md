@@ -785,6 +785,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        renormalised softmax router (S cancels) shows it too (findings 2026-10-30),
        (not frontend) derive a selection-switching rule for `route` (the routed change's sqrt(lr) part from positions
        whose k-th and (k+1)-th scores cross; sigmoid and softmax routers; findings 2026-10-30),
+       (not frontend) a softmax router's weights' change along experts: Adam -0.52 for -1 (its concentration on the
+       largest weights is not derived), Muon -0.16 (no law for its step's logit change over the members),
+       (not frontend) the softmax router's parameter gradient measures 0.13 above its Gaussian-law slope (its logit
+       gradient conforms to the law; the position sum adds it; not derived),
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` where the ball binds or, at p = inf, may bind (the clipped table's scale law is not derived;
        Θ(1) table entries (μP init or Adam updates) bind any fixed radius at a growing width) and in the Tensor

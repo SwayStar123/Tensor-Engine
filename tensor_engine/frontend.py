@@ -3776,7 +3776,7 @@ class _Builder:
         try:
             return replace(x, tensor=self.g.feature_softmax(x.tensor, x.axes[dim].dim, n.name))
         except ValueError as error:
-            raise FrontendError(str(error)) from None
+            raise FrontendError(f"{n.name} (over axis {dim % len(x.axes)}): {error}") from None
 
     def count(self, n, x: Value, k: int) -> Count:
         """The count of batch or position axis ``k`` of ``x`` (the input of the reducing FX node ``n``)."""

@@ -95,7 +95,8 @@ COUNTS = [MOE_BASE["experts"] * r for r in RATIOS]
 @pytest.fixture(scope="module")
 def raw_router():
     """The conformance case's MoE block (softmax router read raw, logit RMS ~1) measured along the experts at 256
-    positions, 3 seeds: {quantity: slope over N}, and the measured logit RMS."""
+    positions (the case's 32 give the same slopes within 0.1: routed output -0.54 there, -0.52 here), 3 seeds:
+    {quantity: slope over N}, and the measured logit RMS."""
     _, _, data = measure(moe_block("softmax", shared_act="softplus", normalize=False), ADAM, "experts", RATIOS,
                          MOE_BASE, {}, seq=64, batch=4, seeds=3)
     slopes = {key: np.polyfit(np.log(COUNTS), np.log([data[r][key] for r in RATIOS]), 1)[0] for key in data[1]}
@@ -159,15 +160,33 @@ def test_a_softmax_over_a_feature_axis_not_executed_last_is_rejected():
         trace(Heads, lambda m: (torch.randn(2, 3, m.proj.in_features),), (16, 32), {"x": "BTF"})
 
 
+WIDE = ("a softmax over {}, which grows with the width, is not validated (its weights' change and Tensor Programs "
+        "limit depart from the rules)")
+
+
 def test_the_builder_refuses_a_dim_it_does_not_execute_last_or_one_growing_with_the_width():
     g = Graph()
-    a, b = g.dim("a"), g.dim("b")
-    with pytest.raises(ValueError, match="feature_softmax p: x's last dim must be a, not "):
+    a, b, wide = g.dim("a"), g.dim("b"), g.dim("wide", width=1)
+    with pytest.raises(ValueError) as error:
         g.feature_softmax(g.input("x", (a, b), encoding="dense"), a, "p")
-    wide = g.dim("wide", width=1)
-    with pytest.raises(ValueError, match="feature_softmax q: a softmax over wide, which grows with the width, is not "
-                                         "validated"):
+    assert str(error.value) == "feature_softmax p: x's last dim must be a, not b"
+    with pytest.raises(ValueError) as error:
         g.feature_softmax(g.input("y", wide, encoding="dense"), wide, "q")
+    assert str(error.value) == "feature_softmax q: " + WIDE.format("wide")
+
+
+def test_a_softmax_over_a_dim_growing_with_the_width_is_refused_by_the_frontend():
+    class Wide(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.router, self.out = nn.Linear(8, width), nn.Linear(width, 3)
+
+        def forward(self, x):
+            return self.out(self.router(x).softmax(-1))
+
+    with pytest.raises(FrontendError) as error:
+        trace(Wide, lambda m: (torch.randn(2, 3, 8),), (16, 32), {"x": "BTF"})
+    assert str(error.value) == "softmax (over axis 2): feature_softmax softmax: " + WIDE.format("n16")
 
 
 class _Logits(nn.Module):

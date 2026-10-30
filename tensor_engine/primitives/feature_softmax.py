@@ -26,7 +26,9 @@ SPREAD_MEMBERS = Stated(
     "the logits' scale over the N entries is O(1 / sqrt(log N)): each weight is ~1/N and the derivative's exponent "
     "v - N (claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). At O(1) logits of RMS sigma the rules "
     "omit a factor e^{sigma sqrt(2 ln N)} on the largest weights, an effective exponent +sigma / sqrt(2 ln N) at "
-    "practical N (0.5 at N = 8, 0.3 at N = 256 for sigma = 1); a sharp softmax makes them under-estimate")
+    "practical N (0.5 at N = 8, 0.3 at N = 256 for sigma = 1); a sharp softmax makes them under-estimate. A gradient "
+    "on k selected entries leaks p_e <p, g> <= (k / N) p_e max|g| onto the others, at most the supported part's order "
+    "while the selected weights are comparable")
 
 OVER = Var("over_size")
 
@@ -46,7 +48,8 @@ class FeatureSoftmax(Primitive):
     def feature_softmax(graph: Graph, x: Tensor, over: Dim, name: str) -> Tensor:
         """Softmax of ``x`` along its last dim ``over``, executed along the last axis."""
         if not x.dims or x.dims[-1] != over:
-            raise ValueError(f"feature_softmax {name}: {x.name}'s last dim must be {over}, not {x.dims}")
+            raise ValueError(f"feature_softmax {name}: {x.name}'s last dim must be {over}, not "
+                             f"{x.dims[-1] if x.dims else 'absent'}")
         layout = x.physical_layout
         if layout is not None and layout[-1] != over:
             raise ValueError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
@@ -119,16 +122,19 @@ class FeatureSoftmax(Primitive):
         from ..validate import ConformanceCase
         from .route import MOE_BASE, MOE_EXPECTED, moe_block
         moe = dict(MOE_EXPECTED)
-        predicted = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"),
-                     *((q, name) for q in ("grad", "param") for name in ("W_router", "W_gate", "W_up", "W_down")))
+        predicted = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
+                     *((q, name) for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")))
         return ConformanceCase(
             graph=lambda: moe_block("softmax", shared_act="softplus", normalize=False), axes=("width", "experts"),
             optimizers=("adam", "muon"), tol=0.25,
             kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 3),
                     ("gradient_scale", "init")),
-            expected=((("param", "ln_f"), moe[("param", "ln_f")]), (("delta", "routed"), SWITCHING),
-                      *((key, moe[key]) for key in (("delta", "W_down"), ("delta", "glu"), ("delta", "W_router"))),
-                      (("experts", "delta", "scores"), WEIGHTS_CHANGE))
+            expected=((("width", "param", "ln_f"), moe[("param", "ln_f")]),
+                      (("experts", "delta", "routed"), SWITCHING),
+                      *((("experts", "delta", name), moe[("delta", name)]) for name in ("glu", "W_down")),
+                      (("experts", "delta", "W_router"), MUON_RANK),
+                      (("experts", "delta", "scores"), WEIGHTS_CHANGE),
+                      (("experts", "param", "W_router"), ROUTER_SUM))
             + tuple((("experts", *key), SELECTED_WEIGHTS) for key in predicted))
 
 
@@ -136,14 +142,21 @@ class FeatureSoftmax(Primitive):
 SELECTED_WEIGHTS = (
     "`SPREAD_MEMBERS`: at O(1) logits the k selected weights carry e^{sigma sqrt(2 ln N)}; each quantity's slope over "
     "N is predicted from the Gaussian logit law and checked (tests/test_feature_softmax.py, order-statistic tests)")
+ROUTER_SUM = (
+    "the logit gradient's law summed over positions (tested against the measured logit gradient); measured 0.13 above "
+    "the law, not derived")
 SWITCHING = (
-    "`route.FIXED_SELECTION`: positions whose k-th and (k+1)-th scores cross over the step jump by w (v_e' - v_e); "
-    "measured -0.16 (Adam) and -0.28 (Muon) for -1 along experts; it grows as the logit scale or the step shrinks "
-    "(findings 2026-10-30 'Selection switching dominates the routed change at small logit scale')")
+    "measured -0.16 (Adam) and -0.28 (Muon) for -1: `SPREAD_MEMBERS`' order-statistic factor (about +0.5, as "
+    "measured on the routed output) and `route.FIXED_SELECTION`'s switching (positions whose k-th and (k+1)-th scores "
+    "cross jump by w (v_e' - v_e)) the remainder, not measured separately (findings 2026-10-30 'Selection switching "
+    "dominates the routed change at small logit scale')")
+MUON_RANK = (
+    "Muon: the router's gradient is N x d_model with N = 4..16 below the positions, so its rank is N and grows along "
+    "experts, at the edge of the flat-spectrum reading of the orthogonalised step; +0.29 at 32 positions and +0.26 at "
+    "256 (not the positions)")
 WEIGHTS_CHANGE = (
-    "the weights' change: Adam -0.52 for -1, near -1 + sigma / sqrt(2 ln N) = -0.51 (`SPREAD_MEMBERS`'s omitted "
-    "factor, read on the largest weights; that the change concentrates there is not derived); Muon -0.16, not derived "
-    "(its orthogonalised step's distribution of the logits' change over the members has no law)")
+    "the weights' change: Adam -0.52 for -1, matches -1 + sigma / sqrt(2 ln N) = -0.51; not derived. Muon -0.16, no "
+    "law for its orthogonalised step's logit change over the members")
 
 
 @lru_cache(maxsize=None)
