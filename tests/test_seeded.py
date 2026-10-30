@@ -3,7 +3,10 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
+import torch
 
+from experiments import seeded_escape_shipped as shipped
+from experiments.seeded_escape import LR, S2, THRESHOLD, Arithmetic, run
 from tensor_engine import ADAM, SGD, Mono, derive_for, lint
 from tensor_engine.calculus import Identity
 from tensor_engine.graph import Graph
@@ -13,7 +16,8 @@ from tensor_engine.sde import TrainingScale, parameter_exposures, schedule
 from tensor_engine.seeded import (coupling, escape_scaling, escape_steps, momentum_log_growth, product_pair,
                                   reduction_seed, reductions, reordered_sum_seed, stochastic_rounding_seed, stored_seed,
                                   symmetric_pairs)
-from experiments.seeded_escape import LR, S2, THRESHOLD, Arithmetic, run
+
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def _pair_escape(left_lr, right_lr, cross, seed, threshold, beta=0.0):
@@ -243,7 +247,10 @@ def test_lint_reports_the_seeded_escape():
     assert not [f for f in lint(_copied_pair(right_zero=False), SGD) if f.kind == "seeded"]
 
 
-def test_escape_scaling_is_the_executed_crossing_at_each_width():
+def test_escape_scaling_steps_are_the_pair_crossing_at_its_scaled_coupling_and_seed():
+    """Algebra only: `EscapeScaling.steps` at each width is the executed crossing of a two-factor pair given the
+    coupling and seed its exponents scale to (lr fed in as x0 n^c). Whether a network's escape follows the engine's
+    exponents is `test_shipped_escape_is_width_free_and_the_null_never_escapes`."""
     x0, s0, cross = 0.3, 1e-6, -0.5
     for pair_coupling, seed in ((Mono(), Mono.of(width=Fraction(1, 2))), (Mono.of(width=-1), Mono())):
         scaling = escape_scaling(pair_coupling, seed)
@@ -262,3 +269,50 @@ def test_escape_scaling_is_the_executed_crossing_at_each_width():
     assert vanishing.steps(x0, s0, {"width": 1e6}) / 1e6 == pytest.approx(math.log(1 / s0) / x0, rel=1e-5)
     with pytest.raises(ValueError, match="grows along width"):
         escape_scaling(Mono.of(width=1), Mono())
+
+
+def _width_gap_tolerance(lam: float, seeds: int) -> float:
+    """4 standard deviations of a difference of two seed-means of escape steps: one seed's step varies by
+    ln|Z| / lambda (Z the Gaussian projection of the seed on the mode, sd pi / sqrt(8)) plus the integer crossing
+    (uniform, variance 1/12)."""
+    return 4 * math.sqrt(2 / seeds * (math.pi ** 2 / 8 / lam ** 2 + 1 / 12))
+
+
+def test_shipped_escape_is_width_free_and_the_null_never_escapes():
+    """`GraphModel` + `EngineOptimizer` (SGD, heavy ball) under the engine's rules, from the symmetric saddle of
+    `shipped.bottleneck` (`symmetric_pairs` finds its pair): fixed-order fp32 and native bf16 keep the copies bitwise
+    identical and never escape; stochastic rounding of the stored weights to bf16's grid seeds the escape, at the step
+    `shipped.predicted_steps` gives from x read off the shipped lrs (Theta(1) in width), the same at n = 64 and 1024."""
+    assert symmetric_pairs(shipped.bottleneck()) == [("W_1", "W_2", "copies")]
+    for width in (64, 1024):
+        for dtype in (torch.float32, torch.bfloat16):
+            assert shipped.run(shipped.saddle(width, 0, dtype), 100) == (None, True)
+    seeds = range(10)
+    runs = {width: [shipped.stochastic_escape(width, seed, 8, 100) for seed in seeds] for width in (64, 1024)}
+    measured = {width: np.mean([t for _, (t, _) in r]) for width, r in runs.items()}
+    predicted = {width: np.mean([shipped.predicted_steps(s, 2.0 ** -8) for s, _ in r]) for width, r in runs.items()}
+    lam = min(shipped.log_growth(s) for r in runs.values() for s, _ in r)
+    gap = (measured[1024] - measured[64]) - (predicted[1024] - predicted[64])
+    assert abs(gap) < _width_gap_tolerance(lam, len(seeds)), (measured, predicted)
+
+
+def test_shipped_escape_slope_in_the_format_is_one_over_lambda():
+    """Two stochastic-rounding grids 6 bits apart: the escape step moves by 6 ln 2 / lambda; shuffled fp32
+    reductions on the shipped path split the copies too."""
+    seeds = range(10)
+    runs = {bits: [shipped.stochastic_escape(64, seed, bits, 100) for seed in seeds] for bits in (11, 17)}
+    lam = np.mean([shipped.log_growth(s) for r in runs.values() for s, _ in r])
+    shift = np.mean([t for _, (t, _) in runs[17]]) - np.mean([t for _, (t, _) in runs[11]])
+    assert abs(shift - 6 * math.log(2) / lam) < _width_gap_tolerance(lam, len(seeds))
+    _, (escaped, identical) = shipped.shuffled_escape(64, 0, 100)
+    assert escaped is not None and not identical
+
+
+@pytest.mark.xfail(strict=True, reason="`coupling` reads W_2's own change with W_1's growth switched off (z at its "
+                   "init scale n^-1/2), so it gives n^-1/4 where the executed coupling is Theta(1) "
+                   "(experiments/seeded_escape_shipped.py)")
+def test_engine_coupling_exponent_matches_the_shipped_coupling():
+    _, d = shipped.derived()
+    exponent = coupling(d, SGD, "W_1", "W_2")
+    x = {width: np.mean([shipped.saddle(width, seed).coupling for seed in range(3)]) for width in (64, 1024)}
+    assert x[1024] / x[64] == pytest.approx(exponent.value({"width": 16}), rel=0.2)
