@@ -69,6 +69,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - **Shared-box limit.** Subagents share your container's memory. Parallelise the coding, the theory and the
     reviews, but run at most one heavy job at a time (the full pytest suite, a full `lake build`). Subagents run only
     their own targeted test files or Lean modules.
+  - **Never end your turn while subagents run.** The orchestrator reads an idle session as a finished task. Wait on
+    them in the same turn; end it only when the PR is open or you are blocked on a question for the orchestrator.
 - **Review before every PR.** Use a separate subagent that has not seen your reasoning, prompted to be ruthless about:
   - correctness, shortcuts and silent fallbacks;
   - generality;
