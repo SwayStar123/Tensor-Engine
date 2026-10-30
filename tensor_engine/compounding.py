@@ -235,7 +235,7 @@ class GroupExponents:
     assumes: tuple[Stated, ...] = ()
 
 
-def _mono(scale, what: str) -> Mono | Undetermined:
+def _exponent(scale, what: str) -> Mono | Undetermined:
     if scale is None:
         return Undetermined(f"{what}: none derived")
     return scale if isinstance(scale, (Mono, Undetermined)) else Undetermined(f"{what} is piecewise ({scale})")
@@ -255,8 +255,8 @@ def _update(name: str, rule, r, optimizer: Optimizer, gradient: Mono | Undetermi
     if isinstance(gradient, Undetermined):
         return gradient
     entry = optimizer.transform_for(r.param, r.geometry).entry(gradient, r.geometry.read_fan_in, r.param.fan_out)
-    weight = _mono(rule.init_std, f"{name}: init")
-    return _sum(_mono(rule.lr, f"{name}: lr"), entry, weight if isinstance(weight, Undetermined) else -weight)
+    weight = _exponent(rule.init_std, f"{name}: init")
+    return _sum(_exponent(rule.lr, f"{name}: lr"), entry, weight if isinstance(weight, Undetermined) else -weight)
 
 
 def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
@@ -270,7 +270,7 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
         r = d.params[name]
         if rule.lr is None:
             continue
-        gradient = _sum(r.grad, _mono(rule.multiplier, f"{name}: multiplier"))
+        gradient = _sum(r.grad, _exponent(rule.multiplier, f"{name}: multiplier"))
         assumes = [GAUSSIAN_WEIGHTS, STRUCTURED_STEP, *rule.assumes]
         if training is not None:
             scale = training[name] if isinstance(training, Mapping) else training
@@ -280,9 +280,9 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             assumes.append(dominance)
         moments = (None, None, None)
         if optimizer.second_moment_normalised(r.param, r.geometry):
-            decay = _mono(rule.one_minus_beta2, f"{name}: 1 - beta2")
+            decay = _exponent(rule.one_minus_beta2, f"{name}: 1 - beta2")
             half = decay if isinstance(decay, Undetermined) else decay / 2
-            moments = (decay, _sum(gradient, half), _sum(_mono(rule.eps, f"{name}: eps"), half))
+            moments = (decay, _sum(gradient, half), _sum(_exponent(rule.eps, f"{name}: eps"), half))
             assumes.insert(0, GAUSSIAN_GRADIENT_ENTRIES)
         out[name] = GroupExponents(_update(name, rule, r, optimizer, gradient), -B, *moments,
                                    tuple(dict.fromkeys(assumes)))
