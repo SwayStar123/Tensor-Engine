@@ -24,7 +24,6 @@ import functools
 import shutil
 import struct
 import subprocess
-import tempfile
 from pathlib import Path
 
 import filelock
@@ -39,11 +38,14 @@ requires_lean = pytest.mark.skipif(LAKE is None, reason=LEAN_SKIP_REASON)
 
 
 def lake(*args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
-    """`lake <args>` in formal/ (text output); builds are serialised machine-wide (concurrent ones race on the tree's
-    object files) by an OS lock, released if the process dies; `timeout` bounds the wait for it too."""
-    lock = filelock.FileLock(Path(tempfile.gettempdir()) / "tensor-engine-lake-build.lock",
-                             timeout=-1 if timeout is None else timeout)
-    with lock if args[0] == "build" else contextlib.nullcontext():
+    """`lake <args>` in formal/ (text output); builds of one checkout are serialised (concurrent ones race on the tree's
+    object files) by an OS lock under `formal/.lake`, released if the process dies; `timeout` bounds the wait too."""
+    if args[0] == "build":
+        (FORMAL / ".lake").mkdir(exist_ok=True)
+        lock = filelock.FileLock(FORMAL / ".lake" / "build.lock", timeout=-1 if timeout is None else timeout)
+    else:
+        lock = contextlib.nullcontext()
+    with lock:
         return subprocess.run([LAKE, *args], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               encoding="utf-8", timeout=timeout)
 

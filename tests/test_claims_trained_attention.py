@@ -423,8 +423,11 @@ class GaussWitness:
         self.xh = self.h / torch.sqrt(ms + 1.0)                              # RMS norm, gain 1, eps 1
         q, self.Zq_head = project(g, "bij,bj->bi", self.xh[:, T - 1])        # the query row is the last position
         k, self.Zk_head = project(g, "bij,bsj->bsi", self.xh)
-        v, self.Zv_head = project(g, "bij,bsj->bsi", self.xh)
-        if value_seed is not None:                                           # fresh values, rest of the stream as is
+        if value_seed is None:
+            v, self.Zv_head = project(g, "bij,bsj->bsi", self.xh)
+        else:                                                                # fresh values, rest of the stream as is
+            for _ in randn_blocks(B, (n, n), 64, g, D64):                    # skip the draws g spends on the values
+                pass
             v, self.Zv_head = project(torch.Generator().manual_seed(value_seed), "bij,bsj->bsi", self.xh)
         self.q, self.k, self.v = q, k, v
         kappa = 1.0 / self.D

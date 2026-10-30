@@ -23,13 +23,8 @@ HALF = Mono.of(depth="-1/2")
 
 
 @copied
-def _derived_deep(tied, optimizer, assumptions):
-    return derive_for(M.deep_transformer(tied_depth=tied), optimizer, assumptions, init_independent_of=("depth",))
-
-
 def _deep(tied, optimizer=ADAM, assumptions=Assumptions()):
-    """The deep transformer's derivation, once per case (defaults and explicit arguments share one cache key)."""
-    return _derived_deep(tied, optimizer, assumptions)
+    return derive_for(M.deep_transformer(tied_depth=tied), optimizer, assumptions, init_independent_of=("depth",))
 
 
 def test_a_tied_block_is_one_whose_every_weight_is_shared_across_depth():

@@ -1865,7 +1865,8 @@ def _build_attribute_corpus():
 
 @contextlib.contextmanager
 def _gc_paused():
-    """Millions of long-lived objects are created here: collection passes over them cost more than they free."""
+    """Around a load only: millions of long-lived objects are created, and collection passes over them cost more than
+    they free (during a build, pausing saves no time and costs memory)."""
     enabled = gc.isenabled()
     gc.collect()                                          # the graphs are cyclic: drop earlier copies before a new one
     gc.disable()
@@ -1878,8 +1879,7 @@ def _gc_paused():
 
 @functools.cache
 def _attribute_corpus_payload():
-    with _gc_paused():
-        return pickle.dumps(_build_attribute_corpus())
+    return pickle.dumps(_build_attribute_corpus())
 
 
 def _attribute_corpus():
@@ -2021,8 +2021,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
 
 @functools.cache
 def _attribute_witness_payload():
-    with _gc_paused():
-        return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
+    return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
 
 
 def _attribute_encoding_witnesses():

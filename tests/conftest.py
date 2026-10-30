@@ -29,21 +29,21 @@ import torch
 
 from tests.lean_runner import LEAN_SKIP_REASON
 
-# node ids (file::test, without parameters) of the tests where a parametrisation takes more than ~10 s, measured under
-# `-n 4 --dist loadfile` on 4 cores in the full run and in the run without them (a cached derivation is paid by
-# whichever test asks first); the Lean tests are `lean`, not listed here
+# tests that take more than ~10 s, measured under `-n 4 --dist loadfile` on 4 cores in the full run and in the run
+# without them (a cached derivation is paid by whichever test asks first); the Lean tests are `lean`, not listed here.
+# An entry is `file::test` (every parametrisation) or a full node id with parameters (that case only), the other
+# cases of the function staying in the fast tier.
 SLOW = frozenset(f"tests/{name}" for name in (
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden",
     "test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden",
     "test_capture.py::test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability",
-    "test_claims.py::test_no_references_to_deleted_torch_preconditioners",
     "test_claims_adam_batch.py::test_adam_batch_limit",
     "test_claims_adam_limit.py::test_adam_t_steps_limit",
-    "test_claims_adam_positions.py::test_engine_exponent_reading_matches_measured_gain",
+    "test_claims_adam_positions.py::test_engine_exponent_reading_matches_measured_gain[p2]",
     "test_claims_adam_relu.py::test_limit_has_no_atom_at_the_kinks",
     "test_claims_adam_relu.py::test_relu_adam_t_steps_limit",
-    "test_claims_blocks.py::test_attention_witness_matches_limit",
+    "test_claims_blocks.py::test_attention_witness_matches_limit[4-0.7]",
     "test_claims_blocks.py::test_moe_topk_selection_frequency",
     "test_claims_limits.py::test_gp_kernel_recursion_numeric",
     "test_claims_limits.py::test_netsor_master_theorem_numeric",
@@ -58,18 +58,20 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_programs.py::test_mlp_sgd_step_zero_loss_derivative_numeric",
     "test_claims_programs.py::test_transpose_master_theorem_and_gia_numeric",
     "test_claims_programs.py::test_two_input_mlp_kernel_numeric",
-    "test_claims_schedules.py::test_shipped_detector_decisions_for_sign_and_orthogonal_steps",
+    "test_claims_schedules.py::test_shipped_detector_decisions_for_sign_and_orthogonal_steps[muon]",
     "test_claims_trained_attention.py::test_value_independence_is_one_over_T",
     "test_codegen.py::test_small_gpt_with_depth_and_weight_decay",
     "test_confinement_null.py::test_shipped_detector_is_calibrated_on_pure_noise",
-    "test_conformance.py::test_primitive_case",
-    "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims",
-    "test_cross_arch_toys.py::test_gate_search_converges",
+    "test_conformance.py::test_primitive_case[route-width-muon]",
+    "test_conformance.py::test_primitive_case[route-experts-muon]",
+    "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[fixed_slot-adam]",
+    "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[growing_slot-adam]",
+    "test_cross_arch_toys.py::test_gate_search_converges[0.1]",
     "test_damping_regime.py::test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth",
     "test_depth_tied.py::test_a_tied_stream_is_read_per_stream_not_by_one_global_flag",
     "test_desiderata.py::test_no_desideratum_is_imposed_through_an_unattained_gradient",
     "test_desiderata_scan.py::test_shipped_derivation_desiderata_outcomes_are_stable",
-    "test_dropout.py::test_stack_depth_noise_conformance",
+    "test_dropout.py::test_stack_depth_noise_conformance[alpha-half]",
     "test_formalization_map.py::test_declared_certificate_bridges_exist_and_cover_every_certified_name",
     "test_frontend.py::test_a_cls_token_is_an_embedding_of_one_constant_id",
     "test_frontend.py::test_a_parameter_added_is_a_position_table_or_a_bias",
@@ -90,7 +92,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontier_replicas_deepseek_v4_adam_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_deepseek_v4_adam_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_frontier_replicas_deepseek_v4_dual_hyperp.py::"
+    "test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_frontier_replicas_kimi_k3.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_kimi_k3.py::test_rms_matched_muon_does_not_transfer_across_width_on_its_own",
     "test_frontier_replicas_kimi_k3.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
@@ -98,7 +101,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontier_replicas_kimi_k3_residual.py::test_k3_norms_on_vanishing_inputs_carry_the_eps_note",
     "test_frontier_replicas_kimi_k3_residual.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_kimi_k3_residual.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_gpu_experiment_smoke.py::test_gpu_harness_cpu_smoke",
+    "test_gpu_experiment_smoke.py::"
+    "test_gpu_harness_cpu_smoke[experiments.lora_coord_check-arguments0-coord-median h.3.c_out]",
+    "test_gpu_experiment_smoke.py::test_gpu_harness_cpu_smoke[experiments.frontier_transfer-arguments2-smoke wrote]",
     "test_hdit.py::test_couplings_only_where_a_quantity_feeds_several_stacks",
     "test_hdit.py::test_hdit_depth_from_code_gives_each_stack_its_own_axis",
     "test_hdit.py::test_hdit_stacks_found_by_building_two_depths",
@@ -108,27 +113,32 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_imposed_scale.py::test_imposed_scale_derives_balanced_sum_of_64_writers",
     "test_lipschitz.py::test_every_variant_with_a_finite_rule_is_checked",
     "test_lipschitz.py::test_exactly_these_rules_are_unbounded",
-    "test_lipschitz.py::test_primitive_bounds_hold",
+    "test_lipschitz.py::test_primitive_bounds_hold[conformance:depth_stack]",
+    "test_lipschitz.py::test_primitive_bounds_hold[conformance:depth_push]",
+    "test_lipschitz.py::test_primitive_bounds_hold[conformance:depth_read]",
+    "test_lipschitz.py::test_primitive_bounds_hold[gpt]",
+    "test_lipschitz.py::test_primitive_bounds_hold[multi_stream]",
     "test_lr_free.py::test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half",
     "test_lr_free.py::test_anytime_does_not_fire_on_a_random_walk",
     "test_lr_free.py::test_anytime_fires_at_different_steps_across_conditions",
     "test_lr_free.py::test_anytime_first_check_is_at_the_first_window_and_calibrated_on_noise",
     "test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement",
     "test_optimizer_state.py::test_pure_noise_muon_resumes_with_a_cold_cache",
-    "test_optimizer_state.py::test_resumed_run_is_the_uninterrupted_run",
+    "test_optimizer_state.py::test_resumed_run_is_the_uninterrupted_run[lr_free]",
     "test_param_groups.py::test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere",
     "test_param_groups.py::test_frozen_parameters_get_no_group",
-    "test_param_groups.py::test_per_row_sphere_keeps_each_stream_vector_norm",
-    "test_param_groups.py::test_traced_module_trains_with_engine_optimizer_on_the_sphere",
+    "test_param_groups.py::test_per_row_sphere_keeps_each_stream_vector_norm[stacks]",
+    "test_param_groups.py::test_traced_module_trains_with_engine_optimizer_on_the_sphere[row_sphere]",
     "test_param_groups.py::test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer",
     "test_positivity_init_survey.py::test_targeted_normalized_residual_results_count_concrete_rows",
     "test_propagation_prereg.py::test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new",
-    "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine",
-    "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory",
-    "test_release_train.py::test_real_trainer_steps_every_arm_and_parameter",
+    "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer0]",
+    "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer1]",
+    "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory[script2]",
+    "test_release_train.py::test_real_trainer_steps_every_arm_and_parameter[engine-deepseek]",
     "test_release_train.py::test_release_dims_trace_derives_and_sparse_execution_matches",
     "test_routing.py::test_granularity_conformance_muon",
-    "test_routing.py::test_moe_block_derives_and_states_its_assumptions",
+    "test_routing.py::test_moe_block_derives_and_states_its_assumptions[muon]",
     "test_routing.py::test_router_dependent_weights_follow_the_routed_count_exponent",
     "test_rulecheck_differential_attributes_core.py::test_attribute_corpus_preserves_mutated_query_owners",
     "test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions",
@@ -157,11 +167,12 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_tp_primitives.py::test_grouped_heads_limit",
     "test_tp_primitives.py::test_hyper_residual_limit",
     "test_tp_primitives.py::test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term",
-    "test_tp_primitives.py::test_moe_limit",
+    "test_tp_primitives.py::test_moe_limit[muon]",
     "test_tp_primitives.py::test_ready_copy_deviation_orders_are_reported",
     "test_tp_primitives.py::test_residual_gate_transient_disagreements_are_reported",
     "test_xarch_smoke.py::test_anytime_arm_is_the_shipped_optimizer",
-    "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters",
+    "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-lora]",
+    "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[hyperp-lora]",
 ))
 
 
@@ -172,12 +183,19 @@ def pytest_configure(config):
         config.addinivalue_line("markers", line)
 
 
+def is_slow(nodeid):
+    return nodeid in SLOW or nodeid.split("[", 1)[0] in SLOW
+
+
 def pytest_collection_modifyitems(items):
     for item in items:
         if any(m.kwargs.get("reason") == LEAN_SKIP_REASON for m in item.iter_markers("skipif")):
             item.add_marker(pytest.mark.lean)
-        if item.nodeid.split("[", 1)[0] in SLOW:
+        if is_slow(item.nodeid):
             item.add_marker(pytest.mark.slow)
+    # xdist's `--dist loadfile` hands out whole files in collection order, so files with slow tests go first
+    slow_files = {item.nodeid.split("::", 1)[0] for item in items if item.get_closest_marker("slow")}
+    items.sort(key=lambda item: item.nodeid.split("::", 1)[0] not in slow_files)
 
 
 @pytest.fixture(scope="module")
