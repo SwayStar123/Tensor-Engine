@@ -484,6 +484,16 @@ def test_gate_1b1_pass_fail_and_missing(tmp_path):
     assert _gate_status("1b", tmp_path, "1b.1") == "FAIL"
 
 
+
+def test_stage1b_summary_reports_the_release_size_engine_trace(tmp_path):
+    payload = _environment_payload()
+    payload["trace"]["llama"].update(seconds=310.5, max_rss_gib=14.2, lint_findings=0)
+    (tmp_path / "check_env.json").write_text(json.dumps(payload))
+    collect.collect("1b", tmp_path)
+    summary = (tmp_path / "collect" / "1b" / "summary.md").read_text()
+    assert "| llama | 310.5 | 14.2 | 0 |" in summary
+    assert "| deepseek | 1.0 | None | None |" in summary    # absent fields show as None
+
 def _write_bench_matrix(root, variants=collect.BENCH_VARIANTS):
     configs = {c["name"]: c for variant in variants for c in sweep.generate(variant, "1b", "bench", root / "absent")}
     for config in configs.values():

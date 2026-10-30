@@ -310,12 +310,13 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
 
    `setup_env.sh` installs the pinned `slurm/requirements.txt` as binary wheels only and fails if any of them would
    replace the module's torch or numpy.
-2. **Download** (login node, the only networked step; hours, ≈ 2 bytes per token on disk). Resumable: rerun after an
-   interruption and it skips complete files. It also fetches the GPT-2 tokenizer and the GPT-2 124M checkpoint for
-   gate 2.2.
+2. **Download** (login node, the only networked step; hours). It picks the file count for 26B train tokens (MEDIUM's
+   need, so the data is tokenized once) from the remote sizes at an assumed 2 bytes per token with a 25% margin.
+   Resumable: rerun after an interruption and it skips complete files. It also fetches the GPT-2 tokenizer and the
+   GPT-2 124M checkpoint for gate 2.2.
 
    ```bash
-   "${release_python[@]}" -m experiments.release.preprocess download --out "$RELEASE_ROOT/source" --files N
+   "${release_python[@]}" -m experiments.release.preprocess download --out "$RELEASE_ROOT/source" --train-tokens 26000000000
    ```
 
 3. **Tokenize** (1 booster node, CPU only, ≤ 4 h; billed as a node, ≤ 16 GPU-h). Its log reports the train tokens; they must be ≥ 11B for Stages 1–2

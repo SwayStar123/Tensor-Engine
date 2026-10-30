@@ -539,6 +539,13 @@ def collect(stage, root):
         f"| {gate} | {criterion} | **{status}** |" for gate, criterion, status in rows
     )
     if stage == "1b":
+        env = root / "check_env.json"
+        traces = json.loads(env.read_text()).get("trace", {}) if env.exists() else {}
+        if traces:    # reported, not gated
+            lines.extend(("", "## Engine trace at release sizes", "",
+                          "| arch | seconds | peak RSS (GiB) | lint findings |", "|---|---:|---:|---:|"))
+            lines.extend(f"| {arch} | {item.get('seconds')} | {item.get('max_rss_gib')} | {item.get('lint_findings')} |"
+                         for arch, item in sorted(traces.items()))
         benches = [row for row in runs if row.get("bench") is True]
         calibration_status, selected = _bench_calibration(benches)
         if calibration_status == "PASS":
@@ -565,7 +572,7 @@ def collect(stage, root):
                     "small", row["planned_stage"], row["arch"], "engine",
                     row["width"], row["depth"], row["log2_lr"], row["seed"],
                 )
-                gpu_hours = planned["tokens"] * planned["nodes"] * 4 / rate / 3600 if rate else "missing"
+                gpu_hours = planned["tokens"] * planned["nodes"] * sweep.GPUS_PER_NODE / rate / 3600 if rate else "missing"
                 lines.append(
                     f"| {row['arch']} d{row['width']} L{row['depth']} micro {row['micro_seqs']} | "
                     f"{rate or 'missing'} | {row.get('mfu', 'missing')} | "
