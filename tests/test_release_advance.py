@@ -2,6 +2,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from experiments.release import advance, analyze, sweep
 
 
@@ -136,25 +138,95 @@ def test_submitted_phase_is_not_resubmitted(tmp_path):
     assert advance.decide(tmp_path, "small", active_jobs=["123", "9"])[3] == []    # one is queued already
 
 
-def _transfer_rows(gap):
+def _x(gauge, source, seed, lr, val, test):
+    return {
+        "name": f"{gauge}-{source}-{lr}-s{seed}", "stage": "X", "arch": "deepseek", "gauge": gauge, "transfer_source": source,
+        "seed": seed, "log2_lr": lr, "role_lr": {"in": 2.0} if source != "own" else {"in": 0.5}, "val_loss": val, "test_loss": test,
+    }
+
+
+def _transfer_rows(gap, gauges=("mup", "unit"), val=1.0):
     rows = []
     for gauge in ("mup", "unit"):
         for seed, loss in enumerate((1.0, 1.1, 0.9), 1):
-            rows.append({"stage": "X", "arch": "deepseek", "gauge": gauge, "transfer_source": "own", "seed": seed, "log2_lr": -8.0, "test_loss": loss})
-            rows.append({"stage": "X", "arch": "deepseek", "gauge": gauge, "transfer_source": "llama-zero", "seed": seed, "log2_lr": -8.0, "test_loss": loss + gap})
+            rows.append(_x(gauge, "own", seed, -8.0, loss, loss))
+            rows.append(_x(gauge, "llama-zero", seed, -8.0, val, loss + (gap if gauge in gauges else 1.0)))
     return rows
 
 
 def test_xtarget_criterion_both_ways():
-    assert advance.transfer_qualifies(_transfer_rows(0.1))
-    assert not advance.transfer_qualifies(_transfer_rows(0.5))
+    assert sweep.qualifying_transfers(_transfer_rows(0.1))
+    assert not sweep.qualifying_transfers(_transfer_rows(0.5))
 
 
 def test_diverged_selection_inputs_count_as_infinite_loss():
     rows = [{"name": f"r{lr}", "log2_lr": lr, "val_loss": loss} for lr, loss in ((-9, None), (-8, 2.0), (-7, 1.0))]
     assert analyze.best_lr(rows) == -7
-    assert not advance.transfer_qualifies([{**row, "test_loss": None} if row["transfer_source"] == "llama-zero" else row for row in _transfer_rows(0.1)])
-    assert advance.transfer_qualifies([{**row, "test_loss": None} if row["transfer_source"] == "own" and row["seed"] == 1 else row for row in _transfer_rows(0.5)])
+    assert not sweep.qualifying_transfers([{**row, "test_loss": None} if row["transfer_source"] == "llama-zero" else row for row in _transfer_rows(0.1)])
+    assert sweep.qualifying_transfers([{**row, "test_loss": None} if row["transfer_source"] == "own" and row["seed"] == 1 else row for row in _transfer_rows(0.5)])
+
+
+def test_retuned_transfer_qualifies_only_at_its_seed_1_val_best_point():
+    own = [row for row in _transfer_rows(1.0) if row["transfer_source"] == "own"]
+    grid = [_x("mup", "llama-retuned", 1, lr, 2.0 + abs(lr + 9), 5.0) for lr in (-10.0, -9.5, -9.0, -8.5, -8.0)]
+    seeds = [_x("mup", "llama-retuned", seed, -9.0, 2.0, 5.0) for seed in (2, 3)]
+    off_best = [_x("mup", "llama-retuned", seed, -8.0, 9.0, 1.0) for seed in (2, 3)]    # 3 seeds within noise, not the best point
+    assert not sweep.qualifying_transfers(own + grid + seeds + off_best)
+    good = [{**row, "test_loss": 1.0} if row["log2_lr"] == -9.0 else row for row in grid + seeds]
+    assert [[row["name"] for row in point] for point in sweep.qualifying_transfers(own + good)] == [
+        ["mup-llama-retuned--9.0-s1", "mup-llama-retuned--9.0-s2", "mup-llama-retuned--9.0-s3"]
+    ]
+
+
+def _xtarget(tmp_path, rows):
+    for row in rows:    # xtarget reads only these rows: a minimal X-stage config each
+        config = sweep.base_config("small", "X", "deepseek", "engine", 512, 2, row["log2_lr"], row["seed"])
+        config.update(gauge=row["gauge"], transfer_source=row["transfer_source"], role_lr=row["role_lr"], name=row["name"])
+        path = tmp_path / "runs" / row["name"]
+        path.mkdir(parents=True)
+        (path / "final.json").write_text(json.dumps({**config, "config": config, "finished": True, "val_loss": row["val_loss"], "test_loss": row["test_loss"]}))
+        (path / "config.json").write_text(json.dumps(config))
+    return sweep.generate("small", "XT", "xtarget", tmp_path / "runs")
+
+
+def test_xtarget_is_one_run_in_the_only_qualifying_gauge(tmp_path):
+    (run,) = _xtarget(tmp_path, _transfer_rows(0.1, gauges=("unit",)))
+    assert (run["stage"], run["gauge"], run["transfer_source"], run["log2_lr"], run["seed"], run["role_lr"]) == ("XT", "unit", "llama-zero", -8.0, 1, {"in": 2.0})
+    w, d = sweep._shape("T", "deepseek", "small")[0]
+    engine = sweep.base_config("small", "T", "deepseek", "engine", w, d, -8.0, 1)
+    assert {key: run[key] for key in ("width", "depth", "batch_seqs", "tokens", "reference")} == {
+        key: engine[key] for key in ("width", "depth", "batch_seqs", "tokens", "reference")
+    }    # the T shape, transferred from the proxy like the Engine target run
+
+
+def test_xtarget_selects_the_qualifying_pair_by_val_not_test(tmp_path):
+    rows = _transfer_rows(0.1, val=1.5)
+    rows = [{**row, "test_loss": row["test_loss"] - 0.05} if row["gauge"] == "mup" and row["transfer_source"] == "llama-zero" else row for row in rows]
+    rows = [{**row, "val_loss": 1.2} if row["gauge"] == "unit" and row["transfer_source"] == "llama-zero" else row for row in rows]
+    assert len(sweep.qualifying_transfers(rows)) == 2
+    (run,) = _xtarget(tmp_path, rows)
+    assert run["gauge"] == "unit"    # mup has the lower test mean, unit the lower val mean
+
+
+def test_xtarget_refuses_when_no_transfer_qualifies(tmp_path):
+    with pytest.raises(ValueError, match="xtarget is not due"):
+        _xtarget(tmp_path, _transfer_rows(0.5))
+
+
+def test_ladder_runs_the_unit_global_seeds_between_the_global_grid_and_the_role_scans(tmp_path):
+    keys = []
+    while not keys or keys[-1] != "xroles-in":
+        state, due, reason, _ = advance.decide(tmp_path, "small")
+        assert state == "submit", reason
+        configs = advance.expected(due, "small", tmp_path)
+        if due.key == "xglobal-seeds":
+            rows = sweep._results(tmp_path / "runs")
+            assert sorted((c["arch"], c["seed"], c["gauge"], c["log2_lr"], c["role_lr"]) for c in configs) == sorted(
+                (arch, seed, "unit", sweep.proxy_lr(rows, arch, gauge="unit"), {}) for arch in ("llama", "deepseek") for seed in (2, 3)
+            )
+        _finish(tmp_path, configs)
+        keys.append(due.key)
+    assert keys[-3:] == ["xglobal", "xglobal-seeds", "xroles-in"]
 
 
 def test_stage3_refuses_without_explicit_go(tmp_path):
@@ -196,9 +268,9 @@ def test_target_sp_center_skips_a_diverged_w_edge(tmp_path):
     configs = sweep.generate("small", "W", "grid", tmp_path / "runs")
     _finish(tmp_path, configs)
     rows = sweep._results(tmp_path / "runs")
-    clean = sweep.target_sp_center(rows, "llama")
+    clean = sweep.target_sp_center(rows, "llama", 2**28)
     _diverge(tmp_path, [curve[-1] for curve in _curves(configs) if curve[0]["arm"] == "sp"])
-    assert sweep.target_sp_center(sweep._results(tmp_path / "runs"), "llama") == clean    # the parabola uses only the optimum's neighbours
+    assert sweep.target_sp_center(sweep._results(tmp_path / "runs"), "llama", 2**28) == clean    # the parabola uses only the optimum's neighbours
 
 
 def test_advance_prints_only_the_plan_that_advance_sh_parses(tmp_path, capsys):
