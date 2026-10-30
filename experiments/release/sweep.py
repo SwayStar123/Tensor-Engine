@@ -276,7 +276,32 @@ def run_name(c):
         )
         if c.get("dense_moe_benchmark"):
             suffix += "-dense"
-    return f"{c['stage']}-{c['arch']}-{c['arm']}-d{c['width']}-L{c['depth']}-lr{c['log2_lr']:.1f}-s{c['seed']}-B{c['batch_seqs']}{suffix}"
+    # variants share the runs directory, and their W and L runs differ only in tokens
+    return (
+        f"{c['stage']}-{c['arch']}-{c['arm']}-d{c['width']}-L{c['depth']}-lr{c['log2_lr']:.1f}-s{c['seed']}"
+        f"-B{c['batch_seqs']}-tok{c['tokens']}{suffix}"
+    )
+
+
+# What a phase sets on top of base_config (the micro-batch is the calibration's; D scales the tokens).
+PHASE_FIELDS = (
+    "name", "micro_seqs", "tokens", "duration_factor", "engine_hold_betas", "gauge", "role_lr", "transfer_source"
+)
+
+
+def in_variant(variant, row):
+    """Whether a W/L/D/P/T/X/XT run is ``variant``'s: one of its shapes, with every other base_config field the
+    variant's. P, D and X are shared by every variant."""
+    if row["stage"] not in CALIBRATED_STAGES:
+        return False
+    if (row["width"], row["depth"]) not in _shape("P" if row["stage"] == "X" else row["stage"], row["arch"], variant):
+        return False
+    base = base_config(
+        variant, row["stage"], row["arch"], row["arm"], row["width"], row["depth"], row["log2_lr"], row["seed"]
+    )
+    return row["tokens"] == round(base["tokens"] * row["duration_factor"]) and all(
+        row[key] == value for key, value in base.items() if key not in PHASE_FIELDS
+    )
 
 
 def _results(root):
@@ -400,7 +425,7 @@ def qualifying_transfers(rows):
 
 def generate(variant, stage, phase, results):
     arms = ["sp", "mup", "engine"] if stage != "D" else ["sp", "engine"]
-    rows = _results(results)
+    rows = [row for row in _results(results) if in_variant(variant, row)]
     configs = []
     if phase == "tiny":
         for arch in ("llama", "deepseek"):

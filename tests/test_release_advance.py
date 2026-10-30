@@ -160,7 +160,7 @@ def test_xtarget_criterion_both_ways():
 
 
 def test_diverged_selection_inputs_count_as_infinite_loss():
-    rows = [{"name": f"r{lr}", "log2_lr": lr, "val_loss": loss} for lr, loss in ((-9, None), (-8, 2.0), (-7, 1.0))]
+    rows = [{"name": f"r{lr}", "seed": 1, "log2_lr": lr, "val_loss": loss} for lr, loss in ((-9, None), (-8, 2.0), (-7, 1.0))]
     assert analyze.best_lr(rows) == -7
     assert not sweep.qualifying_transfers([{**row, "val_loss": None} if row["transfer_source"] == "llama-zero" and row["seed"] == 2 else row for row in _transfer_rows(0.1)])
     assert sweep.qualifying_transfers([{**row, "val_loss": None} if row["transfer_source"] == "own" and row["seed"] == 1 else row for row in _transfer_rows(0.5)])

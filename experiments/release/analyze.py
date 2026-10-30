@@ -10,6 +10,8 @@ import math
 from pathlib import Path
 import numpy as np
 
+from . import sweep
+
 
 @dataclass(frozen=True)
 class ExperimentIdentity:
@@ -66,17 +68,23 @@ def finite_min(values, what):
     return min(range(len(values)), key=values.__getitem__)
 
 
-def best_lr(rows):
+def log2_lr(row):
+    return row["log2_lr"]
+
+
+def best_lr(rows, coordinate=log2_lr):
+    """The best seed-1 point of a curve: where its seeds 2 and 3 run and where its completeness and stability are
+    checked (the seed-averaged parabola locates the optimum)."""
+    rows = sorted((row for row in rows if row["seed"] == 1), key=coordinate)
     if not rows:
         return None
-    rows = sorted(rows, key=lambda row: row["log2_lr"])
     names = ", ".join(sorted(row["name"] for row in rows))
-    return rows[finite_min([measured_loss(row) for row in rows], names)]["log2_lr"]
+    return coordinate(rows[finite_min([measured_loss(row) for row in rows], names)])
 
 
 def best_point(rows):
     """The rows at the best seed-1 grid point, where a grid's seeds 2 and 3 run (tuned SP, retuned transfer)."""
-    lr = best_lr([row for row in rows if row["seed"] == 1])
+    lr = best_lr(rows)
     return [row for row in rows if row["log2_lr"] == lr]
 
 
@@ -194,10 +202,10 @@ def load_runs(root):
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--root", required=True)
-    p.add_argument("--variant", required=True)
+    p.add_argument("--variant", choices=sweep.PROTOCOL["variants"], required=True)
     p.add_argument("--bench", action="store_true")
     a = p.parse_args(argv)
-    rows = load_runs(a.root)
+    rows = [row for row in load_runs(a.root) if sweep.in_variant(a.variant, row)]
     out = Path(a.root) / "analysis" / a.variant
     out.mkdir(parents=True, exist_ok=True)
     plot_landscapes(rows, out)

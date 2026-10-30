@@ -272,32 +272,37 @@ def _stage2(runs, root):
     width_complete = True
     checked_curves = 0
     for key, values in curves.items():
+
+        def coordinate(row):
+            return math.log2(row["role_lr"][key[8]]) if key[8] else row["log2_lr"]
+
         by_lr = {}
         for row in values:
-            coordinate = (
-                math.log2(row["role_lr"][key[8]]) if key[8] else row["log2_lr"]
-            )
-            by_lr.setdefault(coordinate, []).append(analyze.measured_loss(row))
+            by_lr.setdefault(coordinate(row), []).append(analyze.measured_loss(row))
         xs = sorted(by_lr)
+        stage, source = key[0], key[10]
+        seeds = {seed: {coordinate(row) for row in values if row["seed"] == seed} for seed in (1, 2, 3)}
+        if stage == "X" and source in ("own", "llama-zero"):    # one lr, three seeds
+            complete &= all(seeds[seed] == set(xs) for seed in (1, 2, 3))
+            continue
         if len(xs) < 3:
             continue
         checked_curves += 1
         ys = [float(sum(losses) / len(losses)) for losses in map(by_lr.get, xs)]
-        if not ys or all(not math.isfinite(value) for value in ys):
+        try:
+            anchor = analyze.best_lr(values, coordinate)
+        except ValueError:    # every seed-1 run diverged: no finite minimum
+            stable = False
             continue
-        best = min(range(len(ys)), key=ys.__getitem__)
+        if anchor is None:    # no seed-1 run yet
+            complete = False
+            continue
+        best = xs.index(anchor)    # checked around the best seed-1 point, where the generator ran seeds 2 and 3
         neighbour_lrs = set(xs[max(0, best - 1) : min(len(xs), best + 2)])
-        stage, source = key[0], key[10]
-        seeds = {
-            seed: {
-                math.log2(row["role_lr"][key[8]]) if key[8] else row["log2_lr"]
-                for row in values if row.get("seed") == seed
-            }
-            for seed in (1, 2, 3)
-        }
         if stage in ("W", "L", "D", "P"):
             curve_complete = all(seeds[seed] >= neighbour_lrs for seed in (1, 2, 3))
-        elif stage == "T" or source == "llama-retuned":
+        elif stage == "T" or source == "llama-retuned" or (stage == "X" and not key[8] and not source):
+            # grids with seeds 2 and 3 at the best point: tuned SP, retuned transfer, the unit gauge's global grid
             curve_complete = seeds[1] >= set(xs) and all(xs[best] in seeds[seed] for seed in (2, 3))
         else:
             curve_complete = seeds[1] >= set(xs)
@@ -309,9 +314,7 @@ def _stage2(runs, root):
             math.isfinite(ys[index])
             for index in range(max(0, best - 1), min(len(ys), best + 2))
         )
-        if not math.isfinite(ys[best]):
-            continue
-        if key[0] == "W":
+        if key[0] == "W" and any(math.isfinite(value) for value in ys):    # located by the seed-averaged parabola
             optima[(key[1], key[2], key[3])] = analyze.parabola_optimum(xs, ys)
     gate21 = "MISSING"
     if all(
@@ -416,6 +419,9 @@ def _tiny_runs(runs, root):
     return [row for row in runs if row.get("name") in planned], planned
 
 
+STAGE_VARIANTS = {"2": "small", "3": "medium"}
+
+
 def gate_rows(stage, root, runs, output):
     """The gate table for ``stage``; ``output`` holds the plots written before gating."""
     root = Path(root)
@@ -513,6 +519,8 @@ def collect(stage, root):
         shutil.rmtree(output)
     output.mkdir(parents=True)
     runs = analyze.load_runs(root)
+    if stage in STAGE_VARIANTS:    # the variants share the runs directory; the parity run is variant-independent
+        runs = [row for row in runs if row["stage"] == "parity" or sweep.in_variant(STAGE_VARIANTS[stage], row)]
     analyze.plot_landscapes(_tiny_runs(runs, root)[0] if stage == "1a" else runs, output)
     rows, failed = gate_rows(stage, root, runs, output)
     lines = [f"# Stage {stage}", "", "| gate | criterion | status |", "|---|---|---|"]
