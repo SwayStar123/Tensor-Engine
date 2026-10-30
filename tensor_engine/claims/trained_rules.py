@@ -129,15 +129,20 @@ PROPAGATION_ZDOT = Claim(
              "every fixed aspect ratio); `provenance.built_parts` (the structure it assumes: built part = projection; "
              "size <= the input's; zero when independent)"),
     statement=("Class-level Ż of a rectangular use k of the dense matrix w ((m dO) x (m dI), factor κ = 1/√(m dI)) in any "
-               "block program (`Blocks.Spec`), with the earlier uses t of w in the other orientation. The built part of "
-               "k's input is the class-filtered projection of its Gram-Schmidt residual on the opposite uses' Gaussians "
-               "(`rect_zdot_coef`), at most the residual (Bessel). The Ż term's mean square over the outD output channels "
-               "is at most (inD / dI)(inD / outD) times the built part's mean, tight at every fixed ratio (equality for a "
-               "fully built input, `rect_zdot_witness`), and the Ż coefficient is zero for a residual independent of the "
-               "opposite uses' Gaussians (GIA). The last conjunct is pure algebra: the constant is κ² n_in (n_in / n_out) "
-               "with the op's fans n_in = m inD, n_out = m outD. For fans growing at different rates the exponent reading "
-               "rests on `propagation_split` (operator norm, finite width). The size of the built part of a TRAINED "
-               "network's change is not computed here (`provenance.built_parts`)."),
+               "block program (`Blocks.Spec`), in the embedded LIMIT program (not the executed network at finite width). "
+               "`bZdot` is the Ż term of the Gram-Schmidt residual (innovation) of k's input along the earlier uses t of w "
+               "in the other orientation; earlier same-class uses carry their own Ż. The built part of k's input is the "
+               "class-filtered projection of that residual on the opposite uses' Gaussians (`rect_zdot_coef`), at most the "
+               "residual (Bessel). The Ż term's mean square over the outD output channels is at most (inD / dI)(inD / outD) "
+               "times the built part's mean; equality for a forward use is witnessed (`rect_zdot_witness`: inD / dI = 1, "
+               "only n_in / n_out exercised), the factor inD / dI of a transposed use has no Lean witness (numerical check "
+               "only). Gradient independence: a residual independent of the Gaussians of one opposite use has no Ż "
+               "coefficient on it, and one independent of every opposite use's Gaussians has Ż identically 0 "
+               "(`rect_zdot_gia_all`; the engine's share `none`). The last conjunct is only the algebraic identity naming "
+               "the constant κ² n_in (n_in / n_out) in the op's factor and fans n_in = m inD, n_out = m outD; it says "
+               "nothing about the program. For fans growing at different rates the exponent reading rests on "
+               "`propagation_split` (operator norm, finite width). The built part's size in a TRAINED network is not "
+               "computed here (`provenance.built_parts`)."),
     terms=((("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 2)), ("dx", F(1)), ("factor", F(1)),
             ("share", F(1))),),
     lean_identity=_RECT_HEAD + """
@@ -152,12 +157,16 @@ PROPAGATION_ZDOT = Claim(
     (∑ a : Fin (S.outD k), ∫ ξ, Blocks.bZdot S K k (S.chO k a) ξ ^ 2 ∂(Programs.stdPi (K * (D * D)))) / S.outD k
       ≤ (S.inD k : ℝ) / S.dI (S.mat k) * ((S.inD k : ℝ) / S.outD k)
         * ((∑ b : Fin (S.inD k), Blocks.bBuilt S K k (S.chI k b)) / S.inD k)) ∧
-  (∀ t : ℕ, t < k → Blocks.OppUse S t k →
+  ((∀ t : ℕ, t < k → Blocks.OppUse S t k →
     (∀ (a : Fin (S.outD k)) (b : Fin (S.inD k)) (ξ : Fin (K * (D * D)) → ℝ) (x : ℝ),
       Blocks.bRes S K k (S.chI k b) (Blocks.updAt ξ (Blocks.eIdx t (S.chI k b) (S.chO k a)) x)
         = Blocks.bRes S K k (S.chI k b) ξ) →
     ∀ (a : Fin (S.outD k)) (b : Fin (S.inD k)),
       Blocks.eZdotC S K (Blocks.eIdx k (S.chO k a) (S.chI k b)) (Blocks.eIdx t (S.chI k b) (S.chO k a)) = 0) ∧
+   ((∀ t < k, Blocks.OppUse S t k → ∀ (a : Fin (S.outD k)) (b : Fin (S.inD k)) (ξ : Fin (K * (D * D)) → ℝ) (x : ℝ),
+      Blocks.bRes S K k (S.chI k b) (Blocks.updAt ξ (Blocks.eIdx t (S.chI k b) (S.chO k a)) x)
+        = Blocks.bRes S K k (S.chI k b) ξ) →
+    ∀ (a : Fin (S.outD k)) (ξ : Fin (K * (D * D)) → ℝ), Blocks.bZdot S K k (S.chO k a) ξ = 0)) ∧
   (∀ m : ℝ, 0 < m → 0 < S.dI (S.mat k) → 0 < S.outD k →
     (S.inD k : ℝ) / S.dI (S.mat k) = (1 / Real.sqrt (m * S.dI (S.mat k))) ^ 2 * (m * S.inD k) ∧
     (S.inD k : ℝ) / S.outD k = (m * S.inD k) / (m * S.outD k))""",

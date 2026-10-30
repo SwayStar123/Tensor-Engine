@@ -1418,8 +1418,10 @@ BLOCK_RECT_ZDOT = Claim(
     name="block_rect_zdot",
     used_by=("`propagation_zdot` (its coherent gain is bounded through these coefficients); the class-level Ż of a rectangular use, generalising `block_class_zdot` and `block_class_zdot_expansion`"),
     statement=("Class-level Ż of a rectangular use k of ANY block program (`Blocks.Spec`, dimension classes dO, dI of any "
-               "ratio; BlockPL, injective labels): w is (m dO) x (m dI) with factor 1/√(m dI), and t ranges over the earlier "
-               "uses of w in the other orientation. The Ż term of output channel a is Σ_t c_t(a) D_t(a) over those uses (no "
+               "ratio; BlockPL, injective labels), in the embedded LIMIT program (not the executed network at finite "
+               "width): w is (m dO) x (m dI) with factor 1/√(m dI), and t ranges over the earlier uses of w in the other "
+               "orientation. `bZdot`, the Ż term of output channel a, is that of the Gram-Schmidt residual (innovation) of "
+               "k's input (earlier same-class uses carry their own Ż): Σ_t c_t(a) D_t(a) over those uses (no "
                "nondegeneracy), c_t(a) the class-filtered Gaussian projection coefficient Σ_b E[ξ_(t; b, a) res_k(b)] / "
                "√(dI w) of the input's Gram-Schmidt residual on the opposite class's Gaussians (`rect_zdot_coef`; "
                "`rect_res_channel`: the embedded residual of (k; a, b) is res_k(b) / √(dI w) for every a). The "
@@ -1456,7 +1458,7 @@ BLOCK_RECT_ZDOT = Claim(
 
 BLOCK_RECT_ZDOT_WITNESS = Claim(
     name="block_rect_zdot_witness",
-    used_by=("validation that `block_rect_zdot` and `propagation_zdot`'s gain constant are attained and ratio-dependent, not vacuous"),
+    used_by=("validation that `block_rect_zdot` and `propagation_zdot`'s gain constant are attained (by a forward use) and ratio-dependent, not vacuous"),
     statement=("Three block programs satisfying every hypothesis of `block_rect_zdot` and the bounds of `propagation_zdot`. "
                "`rzSpec dO dI` (any dO, dI >= 1, dO ≠ dI allowed): W transposed on the constant 1, then forward on its output; the class "
                "coefficient is 1, the Ż term of every output channel is 1, the residual is wholly built so the gain bound "
@@ -1508,7 +1510,7 @@ BLOCK_RECT_ZDOT_WITNESS = Claim(
 BLOCK_RAY_WITNESS = Claim(
     name="block_ray_witness",
     used_by=("validation, on two witness programs, that the class-level coefficient is also the limit at inexact and irrational size ratios (not a general transfer: `block_ray_transfer`)"),
-    statement=("Two witnesses on arbitrary positive size sequences, with no block structure assumed. (1) `rect_ray_witness`: U an n_O x n_I matrix of iid N(0, 1), used forward on 1 and transposed on act(U 1/√n_I) (act Lipschitz), both with factor 1/√n_I. Exactly, the mean of the transposed output over its n_I coordinates is (n_O / n_I) times the mean of act(g1) g1 over g1's n_O coordinates; for any sizes with n_I -> ∞ and n_O / n_I -> ρ > 0 it converges in probability to ρ E[ξ act(ξ)]. (2) `class_ray_witness` (`rayP`: W, n_0 x n_1, forward on 1 then transposed on its output): exactly, the class-1 mean of vector 1 is (n_0 / n_1) times the class-0 mean square of vector 0, and for any sizes with n_c(N) / N -> ρ_c > 0 it converges in probability to ρ_0 / ρ_1, nonzero and ratio-dependent; `class_ray_witness_block`: the block program of `rayP` at exact sizes d has the class-1 limit d_0 / d_1."),
+    statement=("Two witnesses on arbitrary positive size sequences, with no block structure assumed. (1) `rect_ray_witness`: U an n_O x n_I matrix of iid N(0, 1), used forward on 1 and transposed on act(U 1/√n_I) (act Lipschitz), both with factor 1/√n_I. Exactly, the mean of the transposed output over its n_I coordinates is (n_O / n_I) times the mean of act(g1) g1 over g1's n_O coordinates; for any sizes with n_I -> ∞ and n_O / n_I -> ρ > 0 it converges in probability to ρ E[ξ act(ξ)]. (2) `class_ray_witness` (`rayP`: W, n_0 x n_1, forward on 1 then transposed on its output): exactly, the class-1 mean of vector 1 is (n_0 / n_1) times the class-0 mean square of vector 0, and for any sizes with n_c(N) / N -> ρ_c > 0 it converges in probability to ρ_0 / ρ_1, nonzero and ratio-dependent."),
     terms=(),
     lean_identity="""
 (∀ (nO nI : ℕ → ℕ) (ρ : ℝ) (hρ : 0 < ρ) (hI : Filter.Tendsto nI Filter.atTop Filter.atTop) (hr : Filter.Tendsto (fun n => (nO n : ℝ) / nI n) Filter.atTop (nhds ρ)) (act : ℝ → ℝ) (Ca : ℝ) (hCa : 0 ≤ Ca) (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|),
@@ -1527,16 +1529,13 @@ BLOCK_RAY_WITNESS = Claim(
        = (n N 0 : ℝ) / n N 1 * ((∑ i : Fin (n N 0), Blocks.cvars Blocks.rayP (n N) W 2 0 i ^ 2) / n N 0)) ∧
      ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun N => Blocks.cLaw Blocks.rayP (n N)
        {W | ε ≤ |Blocks.cAvg Blocks.rayP (n N) W 2 1 (fun r => r 1) - ρ 0 / ρ 1|}) Filter.atTop (nhds 0))
-∧
-(∀ (d : Fin Blocks.rayP.C → ℕ) (hd : ∀ c, 0 < d c) {D : ℕ} (hD : 0 < D) (hdD : ∀ c, d c ≤ D),
-   Blocks.blockLimit (Blocks.toBlock Blocks.rayP d hD hdD) 2 (Blocks.classTest Blocks.rayP d hdD 1 (fun r : Fin 2 → ℝ => r 1)) = (d 0 : ℝ) / d 1)
 """,
 )
 
 BLOCK_RAY_TRANSFER = Claim(
     name="block_ray_transfer",
-    used_by=("the block limits describe class-size programs: (1) rational limit ratios with inexact sizes, (2) real ratios for bounded Lipschitz nonlinearities and test functions"),
-    statement=("Transfer of the block limit to dimension-class programs (`Blocks.CSpec`: classes of sizes n_c, matrices dense n_(rowC) x n_(colC) iid N(0, 1)). (1) `class_ray_transfer`: with Lipschitz nonlinearities and class sizes n_c(N) = d_c m(N) + o(m(N)), m(N) -> ∞, the class-c average of any pseudo-Lipschitz (degree 1) test function converges in probability to the limit of the block program of exact sizes d_c m (`toBlock`). (2) `class_ray_transfer_real`: for bounded Lipschitz nonlinearities and test functions and any real ratios n_c(N) / N -> ρ_c > 0 the class average converges in probability to a deterministic L, and L is the limit of the block limits of every rational approximation d_c(j) / q(j) -> ρ_c. Programs with an unbounded nonlinearity are covered by (1) at rational ratios only."),
+    used_by=("the block limits describe class-size programs: (1) rational limit ratios with inexact sizes, (2) real ratios for bounded Lipschitz nonlinearities and test functions, (3) the limit object of (1) for the `block_ray_witness` program"),
+    statement=("Transfer of the block limit to dimension-class programs (`Blocks.CSpec`: classes of sizes n_c, matrices dense n_(rowC) x n_(colC) iid N(0, 1)). (1) `class_ray_transfer`: with Lipschitz nonlinearities and class sizes n_c(N) = d_c m(N) + o(m(N)), m(N) -> ∞, the class-c average of any pseudo-Lipschitz (degree 1) test function converges in probability to the limit of the block program of exact sizes d_c m (`toBlock`). (2) `class_ray_transfer_real`: for bounded Lipschitz nonlinearities and test functions and any real ratios n_c(N) / N -> ρ_c > 0 the class average converges in probability to a deterministic L, and L is the limit of the block limits of every rational approximation d_c(j) / q(j) -> ρ_c. (3) `class_ray_witness_block`: the block program of `rayP` (`block_ray_witness`) at exact sizes d has the class-1 limit d_0 / d_1, the limit object of (1) for that witness. Programs with an unbounded nonlinearity are covered by (1) at rational ratios only. The nonzero instances on irrational ratios are the linear witnesses of `block_ray_witness`, outside (2)'s bounded hypotheses; a bounded nonzero witness of (2) is open."),
     terms=(),
     lean_identity="""
 (∀ (P : Blocks.CSpec) {D : ℕ} (d : Fin P.C → ℕ) (hD : 0 < D) (hdD : ∀ c, d c ≤ D) (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (n : ℕ → Fin P.C → ℕ) (m : ℕ → ℕ) (hm : Filter.Tendsto m Filter.atTop Filter.atTop) (hn : ∀ c, Filter.Tendsto (fun N => ((n N c : ℝ) - d c * m N) / m N) Filter.atTop (nhds 0)) (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (L : ℝ) (hf : Limits.PseudoLipschitz f L 1) (ε : ℝ) (hε : 0 < ε),
@@ -1551,6 +1550,9 @@ BLOCK_RAY_TRANSFER = Claim(
          (∀ c, Filter.Tendsto (fun j => (d j c : ℝ) / q j) Filter.atTop (nhds (ρ c))) →
          Filter.Tendsto (fun j => Blocks.blockLimit (Blocks.toBlock P (d j) (hD j) (hdD j)) K (Blocks.classTest P (d j) (hdD j) c f))
            Filter.atTop (nhds L))
+∧
+(∀ (d : Fin Blocks.rayP.C → ℕ) (hd : ∀ c, 0 < d c) {D : ℕ} (hD : 0 < D) (hdD : ∀ c, d c ≤ D),
+   Blocks.blockLimit (Blocks.toBlock Blocks.rayP d hD hdD) 2 (Blocks.classTest Blocks.rayP d hdD 1 (fun r : Fin 2 → ℝ => r 1)) = (d 0 : ℝ) / d 1)
 """,
 )
 

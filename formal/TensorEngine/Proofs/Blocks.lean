@@ -233,9 +233,9 @@ theorem block_rect_zdot_witness_identity_holds : block_rect_zdot_witness_identit
   ⟨@Blocks.rect_zdot_witness, @Blocks.rect_zdot_profile, @Blocks.rect_zdot_two_uses⟩
 
 theorem block_ray_witness_identity_holds : block_ray_witness_identity :=
-  ⟨@Blocks.rect_ray_witness, @Blocks.class_ray_witness, @Blocks.class_ray_witness_block⟩
+  ⟨@Blocks.rect_ray_witness, @Blocks.class_ray_witness⟩
 
 theorem block_ray_transfer_identity_holds : block_ray_transfer_identity :=
-  ⟨@Blocks.class_ray_transfer, @Blocks.class_ray_transfer_real⟩
+  ⟨@Blocks.class_ray_transfer, @Blocks.class_ray_transfer_real, @Blocks.class_ray_witness_block⟩
 
 end TensorEngine

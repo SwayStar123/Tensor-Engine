@@ -67,7 +67,8 @@ theorem propagation_split_scaling_holds : propagation_split_scaling := by
 theorem propagation_zdot_identity_holds : propagation_zdot_identity := by
   intro D S hPL hlab K k hk
   refine ⟨Blocks.rect_zdot_bessel S hPL hlab hk, Blocks.rect_zdot_gain S hPL hlab hk,
-    fun t htk ht hind => Blocks.rect_zdot_gia S hPL hlab hk htk ht hind, fun m hm hd ho => ?_⟩
+    ⟨fun t htk ht hind => Blocks.rect_zdot_gia S hPL hlab hk htk ht hind,
+      fun hind => Blocks.rect_zdot_gia_all S hPL hlab hk hind⟩, fun m hm hd ho => ?_⟩
   have hd' : (0 : ℝ) < S.dI (S.mat k) := by exact_mod_cast hd
   have ho' : (0 : ℝ) < S.outD k := by exact_mod_cast ho
   refine ⟨?_, ?_⟩

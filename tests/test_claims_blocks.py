@@ -20,6 +20,7 @@ scan); this file validates what they say against executed torch programs, the TP
     and for the identity it is the engine's coherent term k² fan_in s² = d;
   * `test_rect_witness_attains_the_coherent_gain` (`block_rect_zdot_witness`, `propagation_zdot`): W used transposed on 1
     then forward, any dO / dI: the executed Ż term is 1 = kappa^2 n_in (n_in / n_out) ms(built part), the gain bound's constant;
+    `test_rect_transposed_use_attains_the_coherent_gain`: the transposed use, factor dO / dI;
     `test_rect_mixed_input_stays_under_the_coherent_gain`: a built part plus independent noise, Ż term under the bound;
     `test_rect_ray_witness_on_inexact_sizes` (`block_ray_witness`): irrational n_O / n_I, exact identity and limit rho E[xi act(xi)];
   * `test_mqa_key_groups_random_limit`: multi-query attention with G key heads (`block_mqa_key_groups`): the executed head
@@ -270,6 +271,31 @@ def test_rect_witness_attains_the_coherent_gain(d_out, d_in):
     assert np.mean(built) == pytest.approx(d_out / d_in, rel=0.05)            # ms of the transposed input
     assert gain == pytest.approx(1.0, rel=0.05)                               # the bound's constant, exact
     assert np.mean(means) == pytest.approx(1.0, rel=0.05)                     # the executed Ż term is 1 (independence: 0)
+
+
+@pytest.mark.parametrize("d_out, d_in", [(3, 2), (1, 4), (5, 5)])
+def test_rect_transposed_use_attains_the_coherent_gain(d_out, d_in):
+    """`propagation_zdot` for a TRANSPOSED use (no Lean witness): W forward on 1, then W^T on its output, both with the
+    matrix's factor kappa = 1/sqrt(m dI). The transposed use has n_in = m dO, n_out = m dI and Ż term dO / dI, so its mean
+    square equals kappa^2 n_in (n_in / n_out) ms(built part); dropping either factor (kappa^2 n_in = dO / dI, or
+    n_in / n_out = dO / dI) changes the constant for dO != dI."""
+    m, trials = 150, 40
+    g = gen(23 * d_out + d_in)                                       # fixed seed
+    n_in, n_out = m * d_out, m * d_in                                # of the transposed use
+    kappa = 1 / math.sqrt(n_out)
+    means, built = [], []
+    for _ in range(trials):
+        w = torch.randn(n_in, n_out, generator=g, dtype=D)
+        y = kappa * (w @ torch.ones(n_out, dtype=D))                  # forward use: the input of the transposed use
+        z = kappa * (w.T @ y)
+        means.append(z.mean().item())
+        built.append((y ** 2).mean().item())
+    gain = kappa ** 2 * n_in * (n_in / n_out) * np.mean(built)
+    assert np.mean(means) ** 2 == pytest.approx(gain, rel=0.05)
+    assert gain == pytest.approx((d_out / d_in) ** 2, rel=0.05)
+    if d_out != d_in:
+        for dropped in (kappa ** 2 * n_in * np.mean(built), (n_in / n_out) * np.mean(built)):
+            assert np.mean(means) ** 2 != pytest.approx(dropped, rel=0.05)
 
 
 @pytest.mark.parametrize("d_out, d_in", [(3, 2), (1, 4), (5, 5)])
