@@ -89,7 +89,8 @@ KEY_POSITION_NULL = Claim(
              "operand: `key_gradient_annihilates_position_constants`), which `onset.invariances` composes into "
              "capture's ``position_null``"),
     statement=("The causal and the unmasked softmax are invariant to row-constant score shifts and the key-projection "
-               "gradient annihilates position-constant input directions."),
+               "gradient annihilates position-constant input directions. The proof covers finite scores; a key mask's "
+               "-inf entries are handled by restricting to the visible keys, which Lean does not prove."),
     terms=(),
     facts=frozenset({"causal_softmax_shift_invariant", "softmax_shift_invariant",
                      "key_gradient_annihilates_position_constants"}),

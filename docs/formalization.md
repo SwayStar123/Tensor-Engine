@@ -239,8 +239,8 @@ Statement review (what each says; what it does not):
   when every row has Σ_j (g_i · x_j)² ≥ γ ‖g_i‖²
 - [x] Descent (`capture_descent`): ⟨g, U⟩ ≥ (17/25) ‖g‖_F²/(‖g‖_F + eps) for the executed op
 - [x] Key null (`key_position_null`): `Ops.causalSoftmax` and the unmasked `Ops.softmaxRow` are invariant under
-  row-constant score shifts (the engine's KEYS invariance per mask); the textbook softmax VJP sums to zero over keys and a key projection's gradient then annihilates
-  position-constant input directions
+  row-constant score shifts (the engine's KEYS invariance per mask); the textbook softmax VJP sums to zero over keys
+  and a key projection's gradient then annihilates position-constant input directions
 - [x] Momentum ledger (`momentum_ledger`) and weighted Kantorovich (`depth_cone`)
 - Statement review (what each says; what it does not): `capture_frame` and `capture_descent` are about the executed op.
   The key null's VJP parts take the textbook VJP as given (it is not derived from the executed op's derivative).

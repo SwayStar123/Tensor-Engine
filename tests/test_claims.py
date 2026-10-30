@@ -179,14 +179,36 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
             assert area == "primitives", f"{claim.name} is read by {label}, outside the primitives: state its regime there"
             home = f"tensor_engine.primitives.{module}"
             kinds = {p.kind for p in PRIMITIVES.values() if inspect.getmodule(type(p)).__name__ == home}
-            ops = [(op, derivation) for graph, derivation, read in read_in if claim.name in read
+            ops = [(graph, op, derivation) for graph, derivation, read in read_in if claim.name in read
                    for op in graph.ops if op.kind in kinds]
             assert ops, f"no op of {sorted(kinds)} in the graphs reads {claim.name} ({label})"
-            # a backward reading's regime is given to the parameters upstream (`provenance.backward_regimes`)
-            stated = ((lambda op, d: [s for found in d.param_stated.values() for s in found])
-                      if label.endswith(".backward") else (lambda op, d: of(op).stated(op, d.assumptions)))
-            assert any(claim.regime in stated(op, derivation) for op, derivation in ops), \
-                f"{label} reads {claim.name} but states no `{claim.regime.name}`"
+            if label.endswith(".backward"):
+                assert any(_regime_reaches_upstream(claim.regime, op, graph, derivation)
+                           for graph, op, derivation in ops), \
+                    f"{label} reads {claim.name} but no trained parameter strictly upstream states `{claim.regime.name}`"
+            else:
+                assert any(claim.regime in of(op).stated(op, derivation.assumptions) for _, op, derivation in ops), \
+                    f"{label} reads {claim.name} but states no `{claim.regime.name}`"
+
+
+def _regime_reaches_upstream(regime, op, graph, derivation) -> bool:
+    """Whether a trained parameter strictly upstream of ``op``'s inputs (graph reachability through the ops, cut at
+    stop_gradient; ``op``'s own parameter excluded) rests on ``regime`` through the backward reading, not through a
+    forward statement of the ops that read that parameter."""
+    from tensor_engine.primitives import of
+    upstream, todo = set(), [t for t in op.inputs]
+    while todo:
+        producer = todo.pop().producer
+        if producer is not None and producer.kind != "stop_gradient" and producer not in upstream:
+            upstream.add(producer)
+            todo += producer.inputs
+    for param in {producer.param.name for producer in upstream if producer.param is not None
+                  and producer.param.trainable and producer.param is not op.param}:
+        forward = {s for other in graph.ops if other.param is not None and other.param.name == param
+                   for s in of(other).stated(other, derivation.assumptions)}
+        if regime in derivation.param_stated[param] and regime not in forward:
+            return True
+    return False
 
 
 # ----- the Lean checks --------------------------------------------------------------------------------------------
