@@ -933,7 +933,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (every width) and inherits the output limit; its Gram matrix is singular for m ≥ 2 (witnessed for every batch size). Not covered: B > d
   with distinct inputs, dependent inputs, unequal multiplicities.
 - [x] Round 6 (T3), rank-capped Muon (`muon_rank_cap`, `Proofs/MuonBatch/RankCap.lean`): rank g ≤ R implies ‖orthogonalise g‖_F² ≤ (121/100)² R
-  for every shape / step count / eps ≥ 0; after ≥ 5 steps the band lower bound (17/25)² #{normalised singular values ≥ 7/2500}; exact trace
+  for every shape / step count / eps ≥ 0; after ≥ 5 steps the band lower bound (17/25)² #{normalised singular values ≥ 1/500} (`newton_schulz_band`); exact trace
   identity Σ_j φ^k(d_j). Closes "rank-capped Muon" for the finite-size action / entry scale; the Tensor Programs regime is
   `muon_batch_limit`'s (w+1)B columns.
 - Open: iid-network-law corollary (U and v take SGD steps here)

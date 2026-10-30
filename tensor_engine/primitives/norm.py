@@ -6,7 +6,7 @@ import math
 from fractions import Fraction
 
 from .. import rulelang, rules
-from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
+from ..assumptions import LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import mono_max
@@ -109,7 +109,7 @@ class Norm(Primitive):
         return grads, centered
 
     def stated(self, op, assumptions=None):
-        return self.assumes + ((LAYER_NORM_IID,) if op.attrs.get("norm_kind", "rms") == "layer" else ())
+        return self.assumes + ((LAYER_NORM_UNCORRELATED,) if op.attrs.get("norm_kind", "rms") == "layer" else ())
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
@@ -292,9 +292,9 @@ class Norm(Primitive):
         # y includes epsilon attenuation.  The input Jacobian needs the gains,
         # not that attenuation a second time.
         gain = fixed_gain * mapped_gain
-        # RMSNorm removes r(2-r)/n of an independent gradient's energy.  LayerNorm
-        # additionally projects out the constant direction, giving
-        # (1 + r(2-r))/n.  Here r = ms/(ms+eps), with centred ms for LayerNorm.
+        # RMSNorm removes r(2-r)/n of an uncorrelated gradient's energy (claim `rms_norm_backward_lower_init`); LayerNorm
+        # also projects out the constant direction: its (1 + r(2-r))/n is NOT derived from a claim. r = ms/(ms+eps) and
+        # 1/sqrt(ms+eps) take the expected (centred) ms: a concentration step, O(1/sqrt n) at fixed width.
 
         def backward(g):
             removed = (1 + r * (2 - r)) / n if kind == "layer" else r * (2 - r) / n

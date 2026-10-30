@@ -14,7 +14,7 @@ import pytest
 
 from tensor_engine import Mono, rules
 from tensor_engine.claims import CENTRED_MEAN_SQUARE, EQUICORRELATED_SUM, SUM_OF_MEAN_PLUS_NOISE
-from tests.patching import patch_claim
+from tests.patching import patch_claim, with_constants
 
 F = Fraction
 ONE = Mono()
@@ -25,11 +25,6 @@ HOWS = ("aligned", "independent", "1/2", "3/4", "0", "1")
 
 def _with_terms(claim, terms):
     return claim.__class__(**{**claim.__dict__, "terms": terms})
-
-
-def _with_constants(claim, **constants):
-    return claim.__class__(**{**claim.__dict__, "constants": tuple((k, F(constants.get(k, v)))
-                                                                    for k, v in claim.constants)})
 
 
 def _expect(outcomes, f):
@@ -126,7 +121,7 @@ def test_sum_gains_comes_from_the_equicorrelated_claim(monkeypatch):
 # needs rule integration
 def test_effective_count_comes_from_the_claim_constants(monkeypatch):
     size = Mono.of(width=1)
-    changed = _with_constants(EQUICORRELATED_SUM, aligned_fraction=F(1, 2), independent_fraction=F(2))
+    changed = with_constants(EQUICORRELATED_SUM, aligned_fraction=F(1, 2), independent_fraction=F(2))
     patch_claim(monkeypatch, rules, "EQUICORRELATED_SUM", changed)
     assert rules._effective_count(size, "aligned") == size / 2
     assert rules._effective_count(size, "independent") == size * 2
@@ -172,16 +167,17 @@ def test_centred_mean_square_needs_only_the_off_diagonal_sum():
     v_shifted = sum(_expect(outcomes, lambda o, x=x: x(o) ** 2) for x in shifted) / n
     assert _expect(outcomes, centred(shifted)) == v_shifted != (1 - F(1, n)) * v_shifted
 
+
 def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
     """LayerNorm's init prediction and first-step rule read their centring correction from `centred_mean_square`;
-    `LAYER_NORM_IID` names it as its consequence."""
+    `LAYER_NORM_UNCORRELATED` names it as its consequence."""
     from types import SimpleNamespace
     from tensor_engine import Graph
-    from tensor_engine.assumptions import LAYER_NORM_IID
+    from tensor_engine.assumptions import LAYER_NORM_UNCORRELATED
     from tensor_engine.primitives import norm as norm_module
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
-    assert LAYER_NORM_IID.consequence == ("centred_mean_square",)
+    assert LAYER_NORM_UNCORRELATED.consequence == ("centred_mean_square",)
     graph = Graph()
     d = graph.dim("d", width=1)
     op = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=1.0).producer
@@ -192,11 +188,10 @@ def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
         gain, _ = Norm().predict(op, [(2.0, 0.0)], ctx)
         step = Norm().first_step(op, [Stat(2.0)], (1.0,), SimpleNamespace(ctx=ctx)).backward(Stat(1.0))[0].rms
         return gain, step
-    ms = 4 * (1 - 1 / 8)
-    assert readings()[0] == pytest.approx((ms / (ms + 1.0)) ** 0.5)
-    shipped = readings()
-    patch_claim(monkeypatch, norm_module, "CENTRED_MEAN_SQUARE", _with_constants(CENTRED_MEAN_SQUARE, removed=4))
-    ms = 4 * (1 - 4 / 8)
-    patched = readings()
-    assert patched[0] == pytest.approx((ms / (ms + 1.0)) ** 0.5)
-    assert patched[1] != pytest.approx(shipped[1])
+
+    def closed_form(ms):        # (forward gain, backward rms) at n = 8, eps = 1, unit gains and gradient
+        r = ms / (ms + 1.0)
+        return pytest.approx(((r ** 0.5), ((1 - (1 + r * (2 - r)) / 8) / (ms + 1.0)) ** 0.5))
+    assert readings() == closed_form(4 * (1 - 1 / 8))
+    patch_claim(monkeypatch, norm_module, "CENTRED_MEAN_SQUARE", with_constants(CENTRED_MEAN_SQUARE, removed=4))
+    assert readings() == closed_form(4 * (1 - 4 / 8))

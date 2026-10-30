@@ -377,9 +377,9 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
-    from tensor_engine.calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH,
-                                        POST_FILTER_NORMALISATION_MEMORY, Elementwise, Grafted, Kronecker)
-    orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+    from tensor_engine.calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, POST_FILTER_NORMALISATION_MEMORY,
+                                        Elementwise, Grafted, Kronecker, orthogonal_saturated_branch)
+    orthogonal = (FLAT_SPECTRUM, orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
     assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAFACTOR_ENTRYWISE)
@@ -532,8 +532,8 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
-                                        ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Kronecker)
-    common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+                                        ORTHOGONAL_INPUT_CAPTURE, Kronecker, orthogonal_saturated_branch)
+    common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal(rank="one").assumes == common
     assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
     assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
@@ -543,7 +543,8 @@ def test_assumptions_follow_the_rank_regime():
 
 @pytest.mark.parametrize("graph", [mlp(), deep_transformer()])
 def test_orthogonal_assumptions_follow_each_executed_parameter_transform(graph):
-    from tensor_engine.calculus import (Elementwise, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH)
+    from tensor_engine.calculus import Elementwise, ORTHOGONAL_INPUT_CAPTURE, orthogonal_saturated_branch
+    saturated = orthogonal_saturated_branch()
     geometry = param_geometry(graph)
     derivation = derive_for(graph, MUON, init_independent_of=("depth",))
     for name, param in graph.params.items():
@@ -551,14 +552,14 @@ def test_orthogonal_assumptions_follow_each_executed_parameter_transform(graph):
             continue
         transform = MUON.transform_for(param, geometry[name])
         if isinstance(transform, Orthogonal):
-            assert ORTHOGONAL_SATURATED_BRANCH in transform.assumes, name
+            assert saturated in transform.assumes, name
             assert ORTHOGONAL_INPUT_CAPTURE in transform.assumes, name
-            assert ORTHOGONAL_SATURATED_BRANCH in derivation.param_stated[name], name
+            assert saturated in derivation.param_stated[name], name
             assert ORTHOGONAL_INPUT_CAPTURE in derivation.param_stated[name], name
         elif isinstance(transform, Elementwise):
-            assert ORTHOGONAL_SATURATED_BRANCH not in transform.assumes, name
+            assert saturated not in transform.assumes, name
             assert ORTHOGONAL_INPUT_CAPTURE not in transform.assumes, name
-            assert ORTHOGONAL_SATURATED_BRANCH not in derivation.param_stated[name], name
+            assert saturated not in derivation.param_stated[name], name
             assert ORTHOGONAL_INPUT_CAPTURE not in derivation.param_stated[name], name
         else:
             pytest.fail(f"{name}: unexpected Muon transform {transform}")

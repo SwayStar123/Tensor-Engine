@@ -236,8 +236,8 @@ theorem orthogonal_pairing_identity_holds : orthogonal_pairing_identity := by
       = ∑ k, s k * d k := by
     simp only [hO]
     exact frob_inner_svd hU hV s d
-  have hterm : ∀ k, s k * min (3 ^ steps * (s k / c)) (17 / 25) ≤ s k * d k := fun k =>
-    mul_le_mul_of_nonneg_left (Updates.nsPoly_iterate (ht k).1 (ht k).2 steps).1 (hs k)
+  have hterm : ∀ k, s k * min ((321 / 100) ^ steps * (s k / c)) (17 / 25) ≤ s k * d k := fun k =>
+    mul_le_mul_of_nonneg_left (Updates.nsPoly_iterate_growth (ht k).1 (ht k).2 steps).1 (hs k)
   have hterm0 : ∀ k, 0 ≤ s k * d k := fun k =>
     le_trans (mul_nonneg (hs k) (le_min (mul_nonneg (by positivity) (ht k).1) (by norm_num))) (hterm k)
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
