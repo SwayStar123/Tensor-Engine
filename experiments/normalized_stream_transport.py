@@ -9,11 +9,14 @@ import itertools
 import math
 from dataclasses import dataclass
 from typing import NamedTuple
+from unittest import mock
 
 import torch
 
+from experiments.normalized_stream_common import D, block_values, forward, stream_states, train_step
 from experiments.normalized_stream_constants import branch_derivative_moments, per_block_bounds
-from experiments.normalized_stream_depth import D, _block_values, _forward, _ms, _states, _step, build_case
+from experiments.normalized_stream_depth import build_case
+from experiments.prenorm_depth_alpha import mean_square
 from tensor_engine import torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -23,9 +26,22 @@ def _tangent(state: torch.Tensor) -> torch.Tensor:
     return torch.eye(flat.numel(), dtype=flat.dtype, device=flat.device) - torch.outer(flat, flat) / flat.square().sum()
 
 
+def _products(maps, size: int):
+    """[I, A_0, A_1 A_0, ..., A_(k-1)...A_0] for the ``size``-square maps A_0..A_(k-1)."""
+    products = [torch.eye(size, dtype=D)]
+    for matrix in maps:
+        products.append(matrix @ products[-1])
+    return products
+
+
+def _min_branch_rms(recorded) -> float:
+    """The smallest RMS of the blocks' W_b outputs in a recorded forward."""
+    return min(mean_square(value.detach()) ** 0.5 for value in recorded["W_b"])
+
+
 def _flat_block(model, layer: int, shape):
     def function(x):
-        return _block_values(model, layer, x.reshape(shape))["res"].reshape(-1)
+        return block_values(model, layer, x.reshape(shape))["res"].reshape(-1)
 
     return function
 
@@ -60,7 +76,7 @@ def _residual_factor(model) -> float:
 
 def pre_normalisation(model, layer: int, state: torch.Tensor) -> torch.Tensor:
     """The block's pre-normalisation sum state + factor * step * (branch - state)."""
-    values = _block_values(model, layer, state)
+    values = block_values(model, layer, state)
     step = model.params[f"step__{layer}"]
     return state + _residual_factor(model) * step * (values["branch_norm"] - state)
 
@@ -72,15 +88,12 @@ def _transport_statistics(jacobians):
     worst_norm = -1.0
     worst_length = 0
     for start in range(len(jacobians)):
-        product = torch.eye(jacobians[0].shape[0], dtype=jacobians[0].dtype,
-                            device=jacobians[0].device)
-        for stop in range(start, len(jacobians)):
-            product = jacobians[stop] @ product
+        for length, product in enumerate(_products(jacobians[start:], jacobians[0].shape[0])[1:], 1):
             norm = torch.linalg.matrix_norm(product, ord=2).detach()
             suffixes.append(norm)
             if norm > worst_norm:
                 worst_norm = float(norm)
-                worst_length = stop - start + 1
+                worst_length = length
         full_suffixes.append(suffixes[-1])
     full = torch.stack(full_suffixes)
     return (worst_norm, float(full.median()), float(full.max()),
@@ -88,14 +101,14 @@ def _transport_statistics(jacobians):
 
 
 def measure_model(model, x):
-    _, recorded = _forward(model, x, record=True)
-    states = _states(recorded)
+    _, recorded = forward(model, x, record=True)
+    states = stream_states(recorded)
     maximum, median, full_maximum, log_growth = _transport_statistics(
         block_tangent_jacobians(model, states))
-    branch_rms = min(_ms(value.detach()) ** 0.5 for value in recorded["W_b"])
+    branch_rms = _min_branch_rms(recorded)
     factor = _residual_factor(model)
     assert math.isclose(factor, len(recorded["res"]) ** -0.5), factor
-    pre_rms = [_ms(pre_normalisation(model, layer, state).detach()) ** 0.5
+    pre_rms = [mean_square(pre_normalisation(model, layer, state).detach()) ** 0.5
                for layer, state in enumerate(states[:-1])]
     return TransportMeasurement(maximum, median, full_maximum, log_growth, branch_rms, min(pre_rms))
 
@@ -138,13 +151,11 @@ def init_statistics(model, x):
     ``frobenius_drift`` sums ||A_j||_F^2 / (n - 1) - 1 (the direction-averaged |A_j v|^2 - 1); ``mean_map`` is the
     product of tr(Ã_j) / (n - 1) over the moving-frame maps; ``operator_variance`` sums ||Ã_j - λ I||^2 / λ^2 with
     the large-n mean λ(c), one sample of the product bound's accumulated relative variance v."""
-    _, recorded = _forward(model, x, record=True)
-    states = _states(recorded)
+    _, recorded = forward(model, x, record=True)
+    states = stream_states(recorded)
     jacobians = block_tangent_jacobians(model, states)
     maximum, _, _, _ = _transport_statistics(jacobians)
-    endpoint = torch.eye(jacobians[0].shape[0], dtype=jacobians[0].dtype)
-    for jacobian in jacobians:
-        endpoint = jacobian @ endpoint
+    endpoint = _products(jacobians, jacobians[0].shape[0])[-1]
     tangent_dim = jacobians[0].shape[0] - 1
     drift = sum(float(a.detach().square().sum()) / tangent_dim - 1 for a in jacobians)
     frame_maps = moving_frame_maps(jacobians, states)
@@ -152,20 +163,15 @@ def init_statistics(model, x):
     scale = mean_map_scale(_residual_factor(model))
     eye = torch.eye(tangent_dim, dtype=frame_maps[0].dtype)
     variance = sum(float(torch.linalg.matrix_norm(a - scale * eye, ord=2)) ** 2 for a in frame_maps) / scale ** 2
-    branch_rms = min(_ms(value.detach()) ** 0.5 for value in recorded["W_b"])
-    return maximum, float(torch.linalg.matrix_norm(endpoint.detach(), ord=2)), drift, mean_map, branch_rms, variance
+    return (maximum, float(torch.linalg.matrix_norm(endpoint.detach(), ord=2)), drift, mean_map,
+            _min_branch_rms(recorded), variance)
 
 
-@contextlib.contextmanager
 def stream_eps(eps: float):
     """Run the shipped normalised residual with stream renormalisation ``eps`` (shipped: its 1e-12 default); a
     process-global patch of ``torch_ops.normalized_residual``, restored on exit."""
-    shipped = torch_ops.normalized_residual
-    torch_ops.normalized_residual = functools.partial(shipped, eps=eps)
-    try:
-        yield
-    finally:
-        torch_ops.normalized_residual = shipped
+    patched = functools.partial(torch_ops.normalized_residual, eps=eps)
+    return mock.patch.object(torch_ops, "normalized_residual", patched)
 
 
 def stream_eps_statistics(width: int, depth: int, seed: int, eps: float):
@@ -175,26 +181,9 @@ def stream_eps_statistics(width: int, depth: int, seed: int, eps: float):
     c = _residual_factor(model)
     with stream_eps(eps):
         maximum, endpoint, *_ = init_statistics(model, x)
-        _, recorded = _forward(model, x, record=True)
-    radii = [_ms(state.detach()) ** 0.5 for state in _states(recorded)]
+        _, recorded = forward(model, x, record=True)
+    radii = [mean_square(state.detach()) ** 0.5 for state in stream_states(recorded)]
     return (max(1 - r for r in radii[1:]), eps / (2 * ((1 - c) * min(radii[:-1]) - c) ** 2), maximum, endpoint)
-
-
-@contextlib.contextmanager
-def branch_eps(eps: float):
-    """Run every shipped ``torch_ops.norm`` (the branch norm; the embedding norm too) with ``eps``; a process-global
-    patch, restored on exit."""
-    shipped = torch_ops.norm
-
-    # Not functools.partial: the norm primitive passes eps= itself, which would override a partial's keyword.
-    def patched(*args, **kwargs):
-        return shipped(*args, **{**kwargs, "eps": eps})
-
-    torch_ops.norm = patched
-    try:
-        yield
-    finally:
-        torch_ops.norm = shipped
 
 
 FRAME_COLUMNS = ("square", "mean", "a", "rho", "beta2", "sigma", "tau", "nu", "g2")
@@ -227,7 +216,7 @@ def frame_scalars(model, layer: int, states: torch.Tensor, tangents: torch.Tenso
     count, width = states.shape
 
     def outputs(state):
-        values = _block_values(model, layer, state.reshape(count, 1, width))
+        values = block_values(model, layer, state.reshape(count, 1, width))
         return values["branch_norm"].reshape(count, width), values["res"].reshape(count, width)
 
     def dot(left, right):
@@ -284,13 +273,14 @@ def mean_map_scale(c: float) -> float:
     return (1 - c) / math.sqrt(1 - 2 * c + 2 * c * c)
 
 
-def null_maps(width: int, depth: int, seed: int, kind: str):
+def null_maps(width: int, depth: int, seed: int, kind: str, step: float | None = None):
     """Null block maps on R^(n-1) with the shipped block's large-n form ((1 - c + c xi) I + c G) / sqrt(1 - 2c + 2c^2):
     G_ij i.i.d. N(0, 1/n) and scalar xi ~ N(0, 1/n) match its first-order covariance, the mean is lambda(c) I and
-    E|A v|^2 = 1 exactly. ``ginibre`` uses c = L^-1/2, ``fixed_step`` c = 1/4 at every depth."""
+    E|A v|^2 = 1 exactly. c is ``step`` if given; otherwise L^-1/2 for ``ginibre`` and 1/4 at every depth for
+    ``fixed_step``."""
     if kind not in {"ginibre", "fixed_step"}:
         raise ValueError(f"unknown null {kind!r}")
-    c = depth ** -0.5 if kind == "ginibre" else 0.25
+    c = step if step is not None else depth ** -0.5 if kind == "ginibre" else 0.25
     generator = torch.Generator().manual_seed(seed)
     eye = torch.eye(width - 1, dtype=D)
     scale = width ** -0.5
@@ -313,7 +303,7 @@ def run_case(width: int, depth: int, seed: int, base_lr: float):
     optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
     snapshots = [copy.deepcopy(model)]
     for _ in range(2):
-        _step(model, x, optimizer)
+        train_step(model, x, optimizer)
         snapshots.append(copy.deepcopy(model))
     rows = []
     for step in range(3):
@@ -354,17 +344,16 @@ def rotation_drift(rotations, states):
 def insertion_norms(base, perturbations, order: int = 2):
     """Per degree r = 1..order: (max over intervals, full-interval) operator norm of the r-insertion sum
     sum_(j1<...<jr) A..E_(jr)..E_(j1)..A, the degree-r part of prod_j (A_j + E_j)."""
-    depth = len(base)
-    eye = torch.eye(base[0].shape[0], dtype=base[0].dtype, device=base[0].device)
+    depth, size = len(base), base[0].shape[0]
     maxima = [0.0] * order
     full = [0.0] * order
     for start in range(depth):
-        degrees = [eye] + [torch.zeros_like(eye)] * order
+        degrees = [torch.zeros(size, size, dtype=D)] * order        # degrees 1..order of the interval so far
         history = []
-        for stop in range(start, depth):
-            degrees = [base[stop] @ degrees[0]] + [
-                base[stop] @ degrees[r] + perturbations[stop] @ degrees[r - 1] for r in range(1, order + 1)]
-            history.append(torch.stack(degrees[1:]))
+        for stop, product in zip(range(start, depth), _products(base[start:], size)):   # product: degree 0
+            degrees = [base[stop] @ degree + perturbations[stop] @ lower
+                       for degree, lower in zip(degrees, [product, *degrees[:-1]], strict=True)]
+            history.append(torch.stack(degrees))
         norms = torch.linalg.matrix_norm(torch.stack(history), ord=2)
         maxima = [max(value, float(norms[:, r].max())) for r, value in enumerate(maxima)]
         if start == 0:
@@ -405,8 +394,8 @@ def relu_flips(initial_model, model, initial_states, trained_states) -> int:
 def _path_maps(model, x):
     """The stream states of ``model`` on ``x`` and its block tangent maps there."""
     with torch.no_grad():
-        _, recorded = _forward(model, x, record=True)
-    states = [state.detach() for state in _states(recorded)]
+        _, recorded = forward(model, x, record=True)
+    states = [state.detach() for state in stream_states(recorded)]
     return states, [matrix.detach() for matrix in block_tangent_jacobians(model, states)]
 
 
@@ -431,8 +420,8 @@ def rotation_coupled(model, x, block: int, rotate: bool = True) -> None:
     earlier weights R is fixed and the later Gaussians are rotation invariant (steps are 1 at init), so T keeps the
     init law, and the later init states, cotangents and tangent maps are exactly R-conjugated."""
     def following():
-        _, recorded = _forward(model, x, record=True)
-        return _states(recorded)[block + 1].reshape(-1).clone()
+        _, recorded = forward(model, x, record=True)
+        return stream_states(recorded)[block + 1].reshape(-1).clone()
 
     with torch.no_grad():
         plus = following()
@@ -456,7 +445,8 @@ def _trained_paths(width: int, depth: int, seed: int, base_lr: float, steps: int
                    rotate: bool = True, linear_adam: bool = False):
     """A ``TrainedStep`` per Adam step 1..steps of the shipped alpha = 1/2 path; ``coupled``: of its image under
     ``rotation_coupled`` at that block (``rotate=False``: the plain W_b flip); ``linear_adam``: with the
-    linear-response Adam of the controls."""
+    linear-response Adam of the controls. Every yielded step holds the same model, trained further when the generator
+    resumes: read a step's ``model`` before advancing (its states and maps are snapshots)."""
     model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
     if coupled is not None:
         rotation_coupled(model, x, coupled, rotate)
@@ -466,7 +456,7 @@ def _trained_paths(width: int, depth: int, seed: int, base_lr: float, steps: int
     initial_states, initial = _path_maps(model, x)
     optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
     for step in range(1, steps + 1):
-        _step(model, x, optimizer)
+        train_step(model, x, optimizer)
         trained_states, trained = _path_maps(model, x)
         rotations = state_rotations(initial_states, trained_states)
         yield TrainedStep(step, model, initial_model, initial_states, initial, trained_states, rotations, trained,
@@ -476,7 +466,7 @@ def _trained_paths(width: int, depth: int, seed: int, base_lr: float, steps: int
 def _flips_and_displacement(path: TrainedStep):
     depth = len(path.initial_states) - 1
     flips = relu_flips(path.initial_model, path.model, path.initial_states, path.trained_states) / depth
-    displacement = sum(_ms((new - old).detach()) ** 0.5
+    displacement = sum(mean_square((new - old).detach()) ** 0.5
                        for old, new in zip(path.initial_states, path.trained_states)) / (depth + 1)
     return flips, displacement
 
@@ -520,12 +510,9 @@ def run_series_case(width: int, depth: int, seed: int, base_lr: float, steps: in
 
 def full_insertions(base, perturbations):
     """X_j = A_(L-1)...A_(j+1) E_j A_(j-1)...A_0: the terms of the full-interval first-order insertion sum."""
-    eye = torch.eye(base[0].shape[0], dtype=base[0].dtype, device=base[0].device)
-    prefixes = [eye]
-    for matrix in base[:-1]:
-        prefixes.append(matrix @ prefixes[-1])
+    prefixes = _products(base[:-1], base[0].shape[0])
     terms = []
-    suffix = eye
+    suffix = prefixes[0]
     for layer in reversed(range(len(base))):
         terms.append(suffix @ perturbations[layer] @ prefixes[layer])
         suffix = suffix @ base[layer]
@@ -560,7 +547,7 @@ def second_order_case(width: int, depth: int, seed: int, base_lr: float, steps: 
 
 
 def _patterns(model, states):
-    return [_block_values(model, layer, state)["W_a"] > 0 for layer, state in enumerate(states[:-1])]
+    return [block_values(model, layer, state)["W_a"] > 0 for layer, state in enumerate(states[:-1])]
 
 
 # Linear-response control: Adam eps times 1e14 makes the step ~m / eps (linear in the gradient). Check at init (n = 64,
@@ -569,16 +556,10 @@ def _patterns(model, states):
 LINEAR_EPS_FACTOR, LINEAR_LR_FACTOR = 1e14, 250.0
 
 
-@contextlib.contextmanager
 def smooth_activation():
     """Run the stack's ReLU as GELU (smooth, so pattern flips are not Hölder-½); a process-global patch of
     ``torch_ops.ACTIVATIONS``, restored on exit."""
-    shipped = torch_ops.ACTIVATIONS["relu"]
-    torch_ops.ACTIVATIONS["relu"] = torch.nn.functional.gelu
-    try:
-        yield
-    finally:
-        torch_ops.ACTIVATIONS["relu"] = shipped
+    return mock.patch.dict(torch_ops.ACTIVATIONS, relu=torch.nn.functional.gelu)
 
 
 def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int, steps: int = 2,
@@ -596,7 +577,7 @@ def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int,
     ``transported_perturbations``) and flip-set change sum_j |S_j^+ xor S_j^-| / sum_j |S_j^+|, S_j the units whose
     pattern differs between the initial and the trained path; +inf if only the minus copy has flips, NaN if neither
     has). With ``steps=0`` the three ratios are 0 / 0 = NaN. ``control``: GELU and linear-response Adam, smooth, so
-    without the Hölder-½ loss of ReLU patterns and sign-like steps."""
+    without the Hölder-½ loss of ReLU patterns and sign-like steps; GELU has no kink, so the two flip counts are NaN."""
     with smooth_activation() if control else contextlib.nullcontext():
         return _flip_coupling(width, depth, seed, base_lr, block, steps, control)
 
@@ -611,42 +592,44 @@ def _flip_coupling(width, depth, seed, base_lr, block, steps, control):
             _linear_response(groups)
         initial = copy.deepcopy(model)
         (loss,), recorded = model(None, inputs={"x": x}, record=True, retain_grad=True)
-        cotangent, = torch.autograd.grad(-loss.squeeze(), _states(recorded)[block + 1])
-        states = [state.detach() for state in _states(recorded)]
+        cotangent, = torch.autograd.grad(-loss.squeeze(), stream_states(recorded)[block + 1])
+        states = [state.detach() for state in stream_states(recorded)]
         optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
         for _ in range(steps):
-            _step(model, x, optimizer)
+            train_step(model, x, optimizer)
         with torch.no_grad():
-            _, recorded = _forward(model, x, record=True)
+            _, recorded = forward(model, x, record=True)
         updates = torch.cat([(model.params[name] - initial.params[name]).detach().reshape(-1)
                              for layer in range(block) for name in (f"W_a__{layer}", f"W_b__{layer}")])
         jacobians = [matrix.detach() for matrix in block_tangent_jacobians(initial, states)]
-        product = torch.eye(width, dtype=D)
-        for matrix in jacobians[block + 1:]:
-            product = matrix @ product
-        trained_states = [state.detach() for state in _states(recorded)[:block + 1]]
+        product = _products(jacobians[block + 1:], width)[-1]
+        trained_states = [state.detach() for state in stream_states(recorded)[:block + 1]]
         perturbations = torch.stack(transported_perturbations(
             jacobians[:block], [matrix.detach() for matrix in block_tangent_jacobians(model, trained_states)],
             state_rotations(states[:block + 1], trained_states)))
-        patterns = _patterns(initial, states)
-        flip_sets = torch.stack([old != new for old, new in zip(
-            patterns[:block], _patterns(model, trained_states), strict=True)])
-        copies.append((states, patterns[block + 1:], product, cotangent,
-                       trained_states[block], updates, perturbations, flip_sets))
+        patterns = flip_sets = None
+        if not control:
+            patterns = _patterns(initial, states)
+            flip_sets = torch.stack([old != new for old, new in zip(
+                patterns[:block], _patterns(model, trained_states), strict=True)])
+            patterns = patterns[block + 1:]
+        copies.append((states, patterns, product, cotangent, trained_states[block], updates, perturbations, flip_sets))
     (plus_states, plus_patterns, plus_suffix, plus_cotangent, plus_input, plus_updates, plus_insertions,
      plus_flips), (minus_states, minus_patterns, minus_suffix, minus_cotangent, minus_input, minus_updates,
                    minus_insertions, minus_flips) = copies
     rotations = state_rotations(plus_states, minus_states)
     change = rotations[-1].T @ minus_suffix @ rotations[block + 1] - plus_suffix
-    flips = sum(int((left != right).sum()) for left, right in zip(plus_patterns, minus_patterns, strict=True))
+    flips = flip_set = math.nan
+    if not control:
+        flips = sum(int((left != right).sum()) for left, right in zip(plus_patterns, minus_patterns, strict=True))
+        flip_set = float((plus_flips ^ minus_flips).sum() / plus_flips.sum())
     return (float(torch.linalg.matrix_norm(change, ord=2)), float(change.norm()) / width ** 0.5, flips,
-            (_ms(rotations[block + 1].T @ minus_cotangent.reshape(-1) - plus_cotangent.reshape(-1))
-             / _ms(plus_cotangent)) ** 0.5,
-            _ms(plus_input - minus_input) ** 0.5, _ms(plus_input - plus_states[block]) ** 0.5,
+            (mean_square(rotations[block + 1].T @ minus_cotangent.reshape(-1) - plus_cotangent.reshape(-1))
+             / mean_square(plus_cotangent)) ** 0.5,
+            mean_square(plus_input - minus_input) ** 0.5, mean_square(plus_input - plus_states[block]) ** 0.5,
             float((plus_updates - minus_updates).norm() / plus_updates.norm()),
             float((torch.sign(plus_updates) != torch.sign(minus_updates)).double().mean()),
-            float((plus_insertions - minus_insertions).norm() / plus_insertions.norm()),
-            float((plus_flips ^ minus_flips).sum() / plus_flips.sum()))
+            float((plus_insertions - minus_insertions).norm() / plus_insertions.norm()), flip_set)
 
 
 def _interval_insertion(base, perturbations, start: int, stop: int):
@@ -685,16 +668,16 @@ def coupled_insertion_change(width: int, depth: int, seed: int, base_lr: float, 
     NaN for the plain flip) and the rest, both over ||S||; the earlier W_a, W_b update change ||dW^- - dW^+|| / ||dW^+||;
     the trained input change ||h'_j^- - h'_j^+|| / ||h'_j^+ - h_j|| at the block; the flip-set change
     sum_(k != j) |S_k^+ xor S_k^-| / sum_(k != j) |S_k^+|. Controls: ``linear_adam`` (Adam's step linear in the
-    gradient) and ``gelu`` (smooth patterns)."""
+    gradient) and ``gelu`` (smooth patterns; no kink, so the flip-set change is NaN)."""
     with smooth_activation() if gelu else contextlib.nullcontext():
-        return [(_coupled_change(plus, rotated, block, True), _coupled_change(plus, plain, block, False))
+        return [(_coupled_change(plus, rotated, block, True, gelu), _coupled_change(plus, plain, block, False, gelu))
                 for plus, rotated, plain in zip(
                     _trained_paths(width, depth, seed, base_lr, steps, linear_adam=linear_adam),
                     _trained_paths(width, depth, seed, base_lr, steps, block, True, linear_adam),
                     _trained_paths(width, depth, seed, base_lr, steps, block, False, linear_adam), strict=True)]
 
 
-def _coupled_change(plus: TrainedStep, minus: TrainedStep, block: int, rotate: bool):
+def _coupled_change(plus: TrainedStep, minus: TrainedStep, block: int, rotate: bool, smooth: bool):
     depth = len(plus.initial)
     following = block + 1 if rotate else depth
     frame = _minimal_rotation(plus.initial_states[following].reshape(-1), minus.initial_states[following].reshape(-1))
@@ -710,13 +693,15 @@ def _coupled_change(plus: TrainedStep, minus: TrainedStep, block: int, rotate: b
     names = [f"{name}__{layer}" for layer in range(block) for name in ("W_a", "W_b")]
     updates = [torch.cat([(path.model.params[name] - path.initial_model.params[name]).detach().reshape(-1)
                           for name in names]) for path in (plus, minus)]
-    plus_flips, minus_flips = (torch.stack(_flip_sets(path))[rest] for path in (plus, minus))
+    flip_set = math.nan
+    if not smooth:
+        plus_flips, minus_flips = (torch.stack(_flip_sets(path))[rest] for path in (plus, minus))
+        flip_set = float((plus_flips ^ minus_flips).sum() / plus_flips.sum())
     return (plus.step, float(terms[block].norm()), float((terms[block] + coupled[block]).norm() / terms[block].norm()),
             float(total), float(change.norm() / total), *split,
             float((updates[1] - updates[0]).norm() / updates[0].norm()),
             float((minus.trained_states[block] - plus.trained_states[block]).norm()
-                  / (plus.trained_states[block] - plus.initial_states[block]).norm()),
-            float((plus_flips ^ minus_flips).sum() / plus_flips.sum()))
+                  / (plus.trained_states[block] - plus.initial_states[block]).norm()), flip_set)
 
 
 def measurement(widths=(32, 64, 128), depths=(16, 64, 256), seeds=3,
@@ -732,13 +717,10 @@ def measurement(widths=(32, 64, 128), depths=(16, 64, 256), seeds=3,
 
 
 def suffix_norms(jacobians):
-    """Exact ||T_{L<-l}|| for every l (L matmuls and SVDs, not the L^2 intervals); the l = 0 entry is the endpoint."""
-    product = torch.eye(jacobians[0].shape[0], dtype=jacobians[0].dtype)
-    norms = []
-    for jacobian in reversed(jacobians):
-        product = product @ jacobian.detach()
-        norms.append(float(torch.linalg.matrix_norm(product, ord=2)))
-    return norms[::-1]
+    """Exact ||T_{L<-l}|| for every l (L matmuls and SVDs, not the L^2 intervals); the l = 0 entry is the endpoint.
+    Built as the transposes T_{L<-l}^T, products of the transposed maps from the top (same norms)."""
+    products = _products([jacobian.detach().T for jacobian in reversed(jacobians)], jacobians[0].shape[0])
+    return [float(torch.linalg.matrix_norm(product, ord=2)) for product in products[:0:-1]]
 
 
 def suffix_measurement(widths, depths, seeds):
@@ -748,8 +730,8 @@ def suffix_measurement(widths, depths, seeds):
             for seed in range(seeds):
                 model, x, _, _ = build_case(width, depth, seed, "alpha_half")
                 with torch.no_grad():
-                    _, recorded = _forward(model, x, record=True)
-                    shipped = suffix_norms(block_tangent_jacobians(model, _states(recorded)))
+                    _, recorded = forward(model, x, record=True)
+                    shipped = suffix_norms(block_tangent_jacobians(model, stream_states(recorded)))
                 del model
                 null = suffix_norms(null_maps(width, depth, seed, "ginibre"))
                 yield width, depth, seed, shipped[0], max(shipped), null[0], max(null)
@@ -787,8 +769,8 @@ def operator_deviations(width: int, depth: int, seed: int) -> torch.Tensor:
     tr Ã_j/(n - 1) over its blocks."""
     c = depth ** -0.5
     model, x, _, _ = build_case(width, depth, seed, "alpha_half")
-    _, recorded = _forward(model, x, record=True)
-    states = _states(recorded)
+    _, recorded = forward(model, x, record=True)
+    states = stream_states(recorded)
     maps = moving_frame_maps(block_tangent_jacobians(model, states), states)
     scale = sum(float(torch.trace(matrix)) for matrix in maps) / (len(maps) * (width - 1))
     eye = torch.eye(width - 1, dtype=D)
@@ -830,34 +812,92 @@ def print_second_order(widths, depths, seeds, base_lrs):
             print(width, depth, base_lr, seed, step, " ".join(f"{v:.6g}" for v in values), flush=True)
 
 
+def print_stream_eps(widths, depths, seeds, eps_values):
+    print("width depth seed eps max_radius_defect defect_bound max_tangent_suffix endpoint")
+    for width, depth, seed in itertools.product(widths, depths, range(seeds)):
+        for eps in eps_values:
+            values = stream_eps_statistics(width, depth, seed, eps)
+            print(width, depth, seed, eps, " ".join(f"{v:.17g}" for v in values), flush=True)
+
+
+def print_flip_coupling(widths, depths, seeds, base_lrs, control):
+    print("width depth lr seed suffix_change_op suffix_change_frob_rms downstream_flips cotangent_difference "
+          "input_coupling_rms displacement_rms update_difference sign_differing_fraction "
+          "insertion_change flip_set_change")
+    for width, depth, base_lr, seed in itertools.product(widths, depths, base_lrs, range(seeds)):
+        values = flip_coupling(width, depth, seed, base_lr, depth // 2, control=control)
+        print(width, depth, base_lr, seed, " ".join(f"{v:.6g}" for v in values), flush=True)
+
+
+def print_rotation_coupling(widths, depths, seeds, base_lrs, linear_adam, gelu):
+    print("width depth lr seed rotate step x_j odd_defect S_frob change algebraic remainder earlier_update_change "
+          "input_change flip_set_change")
+    for width, depth, base_lr, seed in itertools.product(widths, depths, base_lrs, range(seeds)):
+        for rows in coupled_insertion_change(width, depth, seed, base_lr, depth // 2,
+                                             linear_adam=linear_adam, gelu=gelu):
+            for rotate, (step, *values) in zip((True, False), rows, strict=True):
+                print(width, depth, base_lr, seed, rotate, step, " ".join(f"{v:.6g}" for v in values), flush=True)
+
+
+def print_per_block(widths, depths, seeds):
+    print("width depth seed mu2_excess se lambda_excess se M2 se Lambda2 se mu2_remainder se lambda_remainder se "
+          "bound_mu2 bound_lambda")
+    for width, depth, seed in itertools.product(widths, depths, range(seeds)):
+        measured, bounds = per_block_measurement(width, depth, seed)
+        print(width, depth, seed, " ".join(f"{v:.6g}" for pair in measured for v in pair),
+              " ".join(f"{v:.6g}" for v in bounds), flush=True)
+
+
+def print_operator(widths, depths, seeds):
+    print("width depth seed mean_operator_deviation se")
+    for width, depth, seed in itertools.product(widths, depths, range(seeds)):
+        deviations = operator_deviations(width, depth, seed)
+        print(width, depth, seed, f"{float(deviations.mean()):.6g}",
+              f"{float(deviations.std() / len(deviations) ** 0.5):.6g}", flush=True)
+
+
+def print_suffixes(widths, depths, seeds):
+    print("width depth seed endpoint max_suffix null_endpoint null_max_suffix")
+    for width, depth, seed, *values in suffix_measurement(widths, depths, seeds):
+        print(width, depth, seed, " ".join(f"{v:.8g}" for v in values), flush=True)
+
+
+def print_init(widths, depths, seeds):
+    print("width depth seed max_tangent_suffix endpoint frobenius_drift mean_map min_branch_rms operator_variance "
+          "null_ginibre_max null_fixed_step_max")
+    for row in init_measurement(widths, depths, seeds):
+        print(" ".join(str(value) if isinstance(value, int) else f"{value:.8g}" for value in row), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--widths", type=int, nargs="+", default=[32, 64, 128])
     parser.add_argument("--depths", type=int, nargs="+", default=[16, 64, 256])
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--base-lrs", type=float, nargs="+", default=[0.05, 0.5])
-    parser.add_argument("--insertion", action="store_true", help="the weighted-insertion statistics instead")
-    parser.add_argument("--series", action="store_true",
-                        help="the trained B_1..B_order and the product norm over --series-steps steps")
-    parser.add_argument("--series-steps", type=int, default=4)
-    parser.add_argument("--series-order", type=int, default=4)
-    parser.add_argument("--init-only", action="store_true",
-                        help="init statistics of the moving-frame theorem and the two null products")
-    parser.add_argument("--suffixes", action="store_true",
-                        help="init endpoint and max over suffixes ||T_(L<-l)|| (not all intervals) vs the ginibre null")
-    parser.add_argument("--per-block", action="store_true",
-                        help="measured per-block moments of the init-suffix theorem against their proved bounds")
-    parser.add_argument("--operator", action="store_true",
-                        help="E||Ã - lambda I||^2/c'^2 per block (P_op) on shipped init stacks")
-    parser.add_argument("--stream-eps", type=float, nargs="+",
-                        help="init radius defect and transport at these stream renormalisation eps")
-    parser.add_argument("--flip-coupling", action="store_true",
-                        help="dependence on the sign of W_b at the middle block (decoupling lemma M1)")
-    parser.add_argument("--second-order", action="store_true",
-                        help="full-interval first-order insertion sum and its cross ratio over block signs (O(L))")
-    parser.add_argument("--rotation-coupling", action="store_true",
-                        help="the exchangeable-pair bootstrap's hypotheses at the middle block, one Adam step, rotation "
-                             "coupling and plain flip")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--insertion", action="store_true", help="the weighted-insertion statistics instead")
+    modes.add_argument("--series", action="store_true",
+                       help="the trained B_1..B_order and the product norm over --series-steps steps")
+    modes.add_argument("--init-only", action="store_true",
+                       help="init statistics of the moving-frame theorem and the two null products")
+    modes.add_argument("--suffixes", action="store_true",
+                       help="init endpoint and max over suffixes ||T_(L<-l)|| (not all intervals) vs the ginibre null")
+    modes.add_argument("--per-block", action="store_true",
+                       help="measured per-block moments of the init-suffix theorem against their proved bounds")
+    modes.add_argument("--operator", action="store_true",
+                       help="E||Ã - lambda I||^2/c'^2 per block (P_op) on shipped init stacks")
+    modes.add_argument("--stream-eps", type=float, nargs="+",
+                       help="init radius defect and transport at these stream renormalisation eps")
+    modes.add_argument("--flip-coupling", action="store_true",
+                       help="dependence on the sign of W_b at the middle block (decoupling lemma M1)")
+    modes.add_argument("--second-order", action="store_true",
+                       help="full-interval first-order insertion sum and its cross ratio over block signs (O(L))")
+    modes.add_argument("--rotation-coupling", action="store_true",
+                       help="the exchangeable-pair bootstrap's hypotheses at the middle block, one Adam step, "
+                            "rotation coupling and plain flip")
+    parser.add_argument("--series-steps", type=int, help="with --series (default 4)")
+    parser.add_argument("--series-order", type=int, help="with --series (default 4)")
     parser.add_argument("--linear-adam", action="store_true",
                         help="with --rotation-coupling: linear-response Adam (the ReLU stays unless --gelu)")
     parser.add_argument("--gelu", action="store_true",
@@ -870,69 +910,36 @@ def main():
         parser.error("widths >= 2, depths >= 1, and seeds >= 1 are required")
     if any(not math.isfinite(lr) or lr <= 0 for lr in args.base_lrs):
         parser.error("base learning rates must be finite and positive")
+    if not args.series and (args.series_steps is not None or args.series_order is not None):
+        parser.error("--series-steps and --series-order need --series")
+    if not args.rotation_coupling and (args.linear_adam or args.gelu):
+        parser.error("--linear-adam and --gelu need --rotation-coupling")
+    if args.control and not (args.flip_coupling or args.rotation_coupling):
+        parser.error("--control needs --flip-coupling or --rotation-coupling")
+    grid = args.widths, args.depths, args.seeds
     if args.stream_eps:
-        print("width depth seed eps max_radius_defect defect_bound max_tangent_suffix endpoint")
-        for width, depth, seed in itertools.product(args.widths, args.depths, range(args.seeds)):
-            for eps in args.stream_eps:
-                values = stream_eps_statistics(width, depth, seed, eps)
-                print(width, depth, seed, eps, " ".join(f"{v:.17g}" for v in values), flush=True)
-        return
-    if args.flip_coupling:
-        print("width depth lr seed suffix_change_op suffix_change_frob_rms downstream_flips cotangent_difference "
-              "input_coupling_rms displacement_rms update_difference sign_differing_fraction "
-              "insertion_change flip_set_change")
-        for width, depth, base_lr, seed in itertools.product(args.widths, args.depths, args.base_lrs,
-                                                             range(args.seeds)):
-            values = flip_coupling(width, depth, seed, base_lr, depth // 2, control=args.control)
-            print(width, depth, base_lr, seed, " ".join(f"{v:.6g}" for v in values), flush=True)
-        return
-    if args.rotation_coupling:
-        print("width depth lr seed rotate step x_j odd_defect S_frob change algebraic remainder earlier_update_change "
-              "input_change flip_set_change")
-        for width, depth, base_lr, seed in itertools.product(args.widths, args.depths, args.base_lrs, range(args.seeds)):
-            for rows in coupled_insertion_change(width, depth, seed, base_lr, depth // 2,
-                                                 linear_adam=args.control or args.linear_adam,
-                                                 gelu=args.control or args.gelu):
-                for rotate, (step, *values) in zip((True, False), rows, strict=True):
-                    print(width, depth, base_lr, seed, rotate, step, " ".join(f"{v:.6g}" for v in values),
-                          flush=True)
-        return
-    if args.per_block:
-        print("width depth seed mu2_excess se lambda_excess se M2 se Lambda2 se mu2_remainder se lambda_remainder se "
-              "bound_mu2 bound_lambda")
-        for width, depth, seed in itertools.product(args.widths, args.depths, range(args.seeds)):
-            measured, bounds = per_block_measurement(width, depth, seed)
-            print(width, depth, seed, " ".join(f"{v:.6g}" for pair in measured for v in pair),
-                  " ".join(f"{v:.6g}" for v in bounds), flush=True)
-        return
-    if args.operator:
-        print("width depth seed mean_operator_deviation se")
-        for width, depth, seed in itertools.product(args.widths, args.depths, range(args.seeds)):
-            deviations = operator_deviations(width, depth, seed)
-            print(width, depth, seed, f"{float(deviations.mean()):.6g}",
-                  f"{float(deviations.std() / len(deviations) ** 0.5):.6g}", flush=True)
-        return
-    if args.series:
-        print_series(args.widths, args.depths, args.seeds, args.base_lrs, args.series_steps, args.series_order)
-        return
-    if args.second_order:
-        print_second_order(args.widths, args.depths, args.seeds, args.base_lrs)
-        return
-    if args.insertion:
-        print_insertions(args.widths, args.depths, args.seeds, args.base_lrs)
-        return
-    if args.suffixes:
-        print("width depth seed endpoint max_suffix null_endpoint null_max_suffix")
-        for width, depth, seed, *values in suffix_measurement(args.widths, args.depths, args.seeds):
-            print(width, depth, seed, " ".join(f"{v:.8g}" for v in values), flush=True)
-        return
-    if args.init_only:
-        print("width depth seed max_tangent_suffix endpoint frobenius_drift mean_map min_branch_rms operator_variance "
-              "null_ginibre_max null_fixed_step_max")
-        for row in init_measurement(args.widths, args.depths, args.seeds):
-            print(" ".join(str(value) if isinstance(value, int) else f"{value:.8g}" for value in row), flush=True)
-        return
-    print_measurement(measurement(args.widths, args.depths, args.seeds, args.base_lrs))
+        print_stream_eps(*grid, args.stream_eps)
+    elif args.flip_coupling:
+        print_flip_coupling(*grid, args.base_lrs, args.control)
+    elif args.rotation_coupling:
+        print_rotation_coupling(*grid, args.base_lrs, args.control or args.linear_adam, args.control or args.gelu)
+    elif args.per_block:
+        print_per_block(*grid)
+    elif args.operator:
+        print_operator(*grid)
+    elif args.series:
+        print_series(*grid, args.base_lrs, *(4 if value is None else value
+                                             for value in (args.series_steps, args.series_order)))
+    elif args.second_order:
+        print_second_order(*grid, args.base_lrs)
+    elif args.insertion:
+        print_insertions(*grid, args.base_lrs)
+    elif args.suffixes:
+        print_suffixes(*grid)
+    elif args.init_only:
+        print_init(*grid)
+    else:
+        print_measurement(measurement(*grid, args.base_lrs))
 
 
 if __name__ == "__main__":

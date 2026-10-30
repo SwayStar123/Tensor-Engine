@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — Attention blocks do not grow the transport supremum in depth
+
+The alpha-half normalised transformer on the shipped path (per-token tangents; attention and MLP residuals as 2L
+blocks at the model's init step c = ½ L^-½; d_model 32 and 64, both Q/K corners, init and 1–2 Adam steps at lr .01
+and .1, 3 seeds, T = 4): log-log slopes of the transport supremum in L for L = 16 to 256 lie in [−.025, +.064] (SE
+.03–.10), so growth beyond about L^.1 is ruled out; the step-matched fixed-step control grows like L^.47 at n = 64
+(5.9 SE) but only L^.27 (2.3 SE) at n = 32, so the n = 32 range from L = 64 to 256 cannot show growth either way. The
+level is 1.2–1.4× the step-matched ginibre null at init and about 1× after training. Observation, not proof
+(`hdepth_one_step.md`, "Attention blocks: transport measured").
+
 ## 2026-10-29 — Exchangeable pairs for trained transport: the ReLU flip sets leave a square-root coupling
 
 Refines 2026-10-28 "Trained transport: the decoupling lemma fails". A rotation coupling (flip W_b at block j,
