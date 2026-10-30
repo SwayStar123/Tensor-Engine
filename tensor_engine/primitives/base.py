@@ -75,10 +75,11 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 
 @dataclass(frozen=True)
 class RegimeRead:
-    """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None) the op's own
-    parameter, read at its init scale (its grown size if zero-init). With ``ratio_of`` set, the read is that tensor's
-    init scale relative to its trained scale, reported apart from derivation failures if ``diagnostic``. ``divisor``
-    marks a reciprocal read even when that rule's change term is inactive on the current graph."""
+    """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None; a rule set's
+    `Regime` only, a hand-written forward declares input reads) the op's own parameter, read at its init scale (its
+    grown size if zero-init). With ``ratio_of`` set, the read is that tensor's init scale relative to its trained
+    scale, reported apart from derivation failures if ``diagnostic``. ``divisor`` marks a reciprocal read even when
+    that rule's change term is inactive on the current graph."""
     input_index: int | None
     what: str
     saturates: bool = True

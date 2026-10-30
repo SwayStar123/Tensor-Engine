@@ -403,17 +403,10 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     for read in primitive.declared_regime_reads(op):
         if read.ratio_of is not None:
             continue
-        if read.input_index is None:
-            if p is None:
-                raise DerivationError(f"{op.kind} op {op.output.name!r} declares its parameter as a regime read, "
-                                      "but has none")
-            operand = p.grown if p.sigma is None else p.sigma
-        elif not 0 <= read.input_index < len(xs):
-            raise DerivationError(f"{op.kind} op {op.output.name!r} declares regime input {read.input_index}, "
-                                  f"but the op has {len(xs)} inputs")
-        else:
-            operand = xs[read.input_index]
-        _regime(ctx, op, operand, read.input_index, read.what, read.saturates, read.gain)
+        if read.input_index is None or not 0 <= read.input_index < len(xs):
+            raise DerivationError(f"{op.kind} op {op.output.name!r} declares regime input {read.input_index}, but the op "
+                                  f"has {len(xs)} inputs (a declared read is an input's: a parameter's is a `Regime` effect)")
+        _regime(ctx, op, xs[read.input_index], read.input_index, read.what, read.saturates, read.gain)
     forward_ctx = _PureForwardContext(op, theorem) if theorem is not None else ctx
     terms = primitive.forward(op, xs, p, forward_ctx)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:

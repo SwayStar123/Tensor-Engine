@@ -351,23 +351,28 @@ def test_a_pool_without_a_bias_has_no_positional_bias_read():
     assert [(r.op, r.what) for r in d.reads if r.kind == "pool"] == [("pooled", "logits")]
 
 
-def test_a_parameter_read_without_a_parameter_is_an_error(monkeypatch):
+def test_a_rule_sets_parameter_read_without_a_parameter_is_an_error():
     from tensor_engine.errors import DerivationError
-    from tensor_engine.primitives.act import Act
-    from tensor_engine.primitives.base import RegimeRead
+    from tensor_engine.rulelang import NOTHING, Do, Regime, RuleSet
+    from tensor_engine.rulelang.semantics import forward
 
-    monkeypatch.setattr(Act, "declared_regime_reads", lambda self, op: (RegimeRead(None, "input"),))
+    (op,) = [o for o in _act_on("gelu", ONE).ops if o.kind == "act"]
+    assert op.param is None
+    probe = RuleSet("probe", Do(Regime(None, "parameter"), NOTHING), NOTHING, ())
     with pytest.raises(DerivationError, match="declares its parameter as a regime read, but has none"):
-        derive_for(_act_on("gelu", ONE), ADAM)
+        forward(probe, op, [ONE], None, None)
 
 
-def test_a_read_with_an_invalid_input_index_is_an_error(monkeypatch):
+@pytest.mark.parametrize("index, message", [(1, "input 1, but the op has 1 inputs"),
+                                            (None, "input None, but the op has 1 inputs")])
+def test_a_declared_read_of_no_input_is_an_error(monkeypatch, index, message):
+    """A hand-written forward declares input reads; a parameter's is a `Regime` effect of a rule set."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.primitives.act import Act
     from tensor_engine.primitives.base import RegimeRead
 
-    monkeypatch.setattr(Act, "declared_regime_reads", lambda self, op: (RegimeRead(1, "input"),))
-    with pytest.raises(DerivationError, match="input 1, but the op has 1 inputs"):
+    monkeypatch.setattr(Act, "declared_regime_reads", lambda self, op: (RegimeRead(index, "input"),))
+    with pytest.raises(DerivationError, match=message):
         derive_for(_act_on("gelu", ONE), ADAM)
 
 
@@ -560,9 +565,11 @@ def test_a_reads_declaration_is_never_applied_beside_a_rule_sets_regime():
     """A primitive either declares the reads its hand-written forward applies or has `Regime` effects in its rule set, so
     no read is applied twice; a rule set's primitive may declare only diagnostic reads (`ratio_of`), which no forward
     applies."""
-    graph = attention_graph(scale_heads=False)
+    graphs = {"attend": attention_graph(scale_heads=False)}      # a graph where the kind's diagnostic read exists
     for kind, primitive in PRIMITIVES.items():
         overrides = type(primitive).declared_regime_reads is not Primitive.declared_regime_reads
         if primitive.runs_rule_set("forward") and overrides:
-            declared = [read for op in graph.ops if op.kind == kind for read in primitive.declared_regime_reads(op)]
+            assert kind in graphs, f"{kind}: a rule set's primitive declares reads; add a graph where they exist"
+            declared = [read for op in graphs[kind].ops if op.kind == kind
+                        for read in primitive.declared_regime_reads(op)]
             assert declared and all(read.ratio_of is not None for read in declared), kind
