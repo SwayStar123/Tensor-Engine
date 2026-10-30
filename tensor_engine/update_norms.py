@@ -451,8 +451,8 @@ class PostSecondMoment(Wrapper):
     blocks). Eps tracks sqrt(V) (the inner's entry scale) or, where smaller, the inner's damped quantity (one group
     eps, `POST_MOMENT_SHARED_DAMPING`). A row or column block is a diagonal rescaling D Q or Q D (rank and cap kept;
     flat under `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a
-    full-rank flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused. Only a rows block (D Q) keeps the
-    inner's row space and so its certified capture (`Transform.keeps_row_space`). Its eps is a damping of its own
+    full-rank flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused; only D Q keeps the certified
+    capture (`keeps_row_space`). Its eps is a damping of its own
     (``own_damping``): no inner assumption covers it, so the step rests on `attained step magnitude` whatever the
     inner. Vectors run the inner's vector rule; the walk is the inner's, V read as slowly varying and even over
     blocks (Adam's approximation)."""
@@ -493,8 +493,7 @@ class PostSecondMoment(Wrapper):
 
     @property
     def keeps_row_space(self):
-        # in the (fan_out, fan_in) view the rules read (`transposed` is an execution form: it swaps the block), one
-        # statistic per row rescales from the left; per entry or per column (Q D) the rows leave Q's row space
+        # one statistic per row of the (fan_out, fan_in) view the rules read (`transposed`, for execution, swaps it)
         return self.inner.keeps_row_space and self.block is Blocks.ROWS
 
     @property

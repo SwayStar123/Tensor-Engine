@@ -357,22 +357,25 @@ def test_non_injective_activation_limit_shipped():
 
 def test_tau_condition_is_needed_at_eps0_zero():
     """Why `muon_mlp_t_steps_limit` asks ε0 > 0 or τ*_w > 0 (squared loss, target 0: τ*_0 = 0). At ε0 = 0 Muon
-    normalises the vanishing gradient: f_1 has a random sign and does not shrink with n. At ε0 = 30 the damped step
-    is linear in the gradient, whose scale is the seed's f_0 √n (an O(1) draw): Muon's change of h2 per unit of it
-    shrinks with n, so the update vanishes (8 seeds: 0.234 at n = 256, 0.118 at 1024, ratio 0.50; per-seed spread 6%
-    and 4% over 32 seeds, bootstrap sd of the 8-seed ratio 0.013)."""
-    rms, gain = {}, {}
+    normalises the vanishing gradient: its change of h2 does not shrink with n (8 seeds: ratio 1.008 from n = 256 to
+    1024, bootstrap sd 0.009) and f_1 has a random sign. At ε0 = 30 the damped step is linear in the gradient, whose
+    scale is the seed's f_0 √n (an O(1) draw): Muon's change per unit of it shrinks with n, so the update vanishes
+    (0.234 at 256, 0.118 at 1024, ratio 0.50; bootstrap sd 0.013). Per unit of f_0 √n the normalised ε0 = 0 change
+    carries f_0's seed noise (8-seed ratio sd 0.40), so that side is checked unnormalised."""
+    rms, change, gain = {}, {}, {}
     for width in (256, 1024):
         gen = torch.Generator().manual_seed(2024)
         nets = [_run_muon(1, width, gen, keep=True) for _ in range(8)]
         for e in (0.0, 30.0):
             runs = [_train_shipped(g[0], g[1], w, 1, loss=lambda f: 0.5 * f ** 2, eps0=e) for g, _, w in nets]
             f0, f1 = (np.array([outs[t] for outs, _ in runs]) for t in (0, 1))
+            dh2 = np.array([float(d.pow(2).mean().sqrt()) for _, d in runs])
             if e == 0.0:
                 assert np.abs(f1).min() > 0.1 and f1.min() < 0 < f1.max(), (width, f1)
                 rms[width] = float(np.sqrt(np.mean(f1 ** 2)))
+                change[width] = float(np.sqrt(np.mean(dh2 ** 2)))
             else:
-                change = np.array([float(dh2.pow(2).mean().sqrt()) for _, dh2 in runs])
-                gain[width] = float(np.mean(change / (np.abs(f0) * math.sqrt(width))))
+                gain[width] = float(np.mean(dh2 / (np.abs(f0) * math.sqrt(width))))
     assert rms[1024] > 0.9 * rms[256], rms                              # does not concentrate
+    assert change[1024] > 0.9 * change[256], change                     # the normalised update does not vanish
     assert gain[1024] < 0.7 * gain[256], gain

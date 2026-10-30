@@ -214,10 +214,11 @@ def product_stat(sc: "StepContext", g: Stat, x: Stat, count: float = 1.0) -> Sta
     return out if count == 1 else replace(out, abs_mean=None, kurt=3.0, mixed=True)
 
 
-def _correlation(mixed: np.ndarray) -> np.ndarray:
-    """A convex combination of correlations clipped to [-1, 1]: only the rounding of its weights is absorbed."""
+def _correlation(mixed: np.ndarray, parts: int) -> np.ndarray:
+    """A convex combination of ``parts`` correlations clipped to [-1, 1]: only its rounding is absorbed (the total's
+    and the partial sums' errors grow with the parts, the weights' and products' once each: below 3 parts eps)."""
     excess = float(np.max(np.abs(mixed), initial=0.0)) - 1.0
-    if excess > 8 * np.finfo(float).eps:
+    if not excess <= 3 * parts * np.finfo(float).eps:     # also a NaN
         raise ValueError(f"mixed use correlation exceeds 1 by {excess:.3g}: an input correlation is not one")
     return np.clip(mixed, -1.0, 1.0)
 
@@ -231,8 +232,8 @@ def mix_uses(sc: "StepContext", parts: Sequence[tuple[Stat, float]]) -> Uses:
     if len(extents) != 1:
         raise ValueError(f"cannot mix use correlations with different position extents {sorted(extents)}")
     extent = us[0][0].seq
-    within = _correlation(sum(w * u.within for u, w in us))
-    across = _correlation(sum(w * u.across_matrix for u, w in us))
+    within = _correlation(sum(w * u.within for u, w in us), len(us))
+    across = _correlation(sum(w * u.across_matrix for u, w in us), len(us))
     spread_w = sum(w * w * (u.spread_within if u.spread_within is not None else np.zeros((extent, extent)))
                    for u, w in us)
     return Uses(within, across, spread_w, sum(w * w * u.spread_across_matrix for u, w in us))

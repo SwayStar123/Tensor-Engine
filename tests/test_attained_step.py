@@ -198,10 +198,9 @@ NEWTON_SCHULZ_STEPS = [Orthogonal(), SignOrthogonal(), Dual(kind="spectral"),
                        Grafted(Orthogonal(), Elementwise(damped=False)), Grafted(Orthogonal(), Dual(kind="columns"))]
 
 
-@pytest.mark.parametrize("transform", NEWTON_SCHULZ_STEPS, ids=lambda t: t.name)
-def test_keeps_row_space_is_what_the_executed_step_does(transform):
-    """Gradients delta x^T with inputs x in a 3-dimensional subspace of fan-in 12: the executed update's rows stay in it
-    (the row space of Newton-Schulz of the filtered gradient) iff the transform declares it."""
+def _outside_input_span(transform) -> float:
+    """Gradients delta x^T with inputs x in a 3-dimensional subspace of fan-in 12: the executed update's share outside
+    it (zero for Newton-Schulz of the filtered gradient up to a left map)."""
     gen = torch.Generator().manual_seed(1)
     basis = torch.linalg.qr(torch.randn(12, 3, generator=gen, dtype=torch.float64))[0]
     state = {}
@@ -209,8 +208,22 @@ def test_keeps_row_space_is_what_the_executed_step_does(transform):
         x = basis @ torch.randn(3, 1, generator=gen, dtype=torch.float64)
         g = torch.randn(8, 1, generator=gen, dtype=torch.float64) @ x.T
         u = transform.execute(g, state, t, BETAS, 1e-8, weight=torch.ones_like(g))
-    outside = float((u - u @ basis @ basis.T).norm() / u.norm())
+    return float((u - u @ basis @ basis.T).norm() / u.norm())
+
+
+@pytest.mark.parametrize("transform", NEWTON_SCHULZ_STEPS, ids=lambda t: t.name)
+def test_keeps_row_space_is_what_the_executed_step_does(transform):
+    """On steps computing Newton-Schulz: the rows stay in the input span iff the transform declares it."""
+    outside = _outside_input_span(transform)
     assert (outside < 1e-10) if transform.keeps_row_space else (outside > 1e-2), outside
+
+
+@pytest.mark.parametrize("transform", VARIANTS, ids=lambda t: t.name)
+def test_every_variant_declaring_the_row_space_keeps_it(transform):
+    """Soundness on every executed variant: a declared row space is kept (a step computing no Newton-Schulz, e.g.
+    SGD's, may keep it and is declared False: it has no certified capture to keep)."""
+    if transform.keeps_row_space:
+        assert _outside_input_span(transform) < 1e-10
 
 
 def test_a_rows_post_moment_stored_transposed_is_the_same_left_rescaling():
@@ -241,3 +254,15 @@ def test_capture_is_certified_only_where_the_row_space_is_kept():
             assert (ORTHOGONAL_INPUT_CAPTURE in d.param_stated[name]) == certified, (optimizer.name, name)
             assert (UNCERTIFIED_INPUT_CAPTURE in d.param_stated[name]) != certified, (optimizer.name, name)
     assert not UNCERTIFIED_INPUT_CAPTURE.entails and SignOrthogonal().needs_attained_step
+    assert {t.name for t in VARIANTS if t.keeps_row_space} == {"muon", "muon_rms", "muon_rows_moment_rms", "mars_muon"}
+
+
+def test_a_graft_states_one_capture_its_directions():
+    """The graft's executed shape is its direction's, so a certified direction's capture supersedes a norm part's
+    uncertified one (the lr read off the norm rests on the executed step's capture), and a direction leaving the row
+    space makes the norm's capture uncertified. Attainment still follows each part's own damping."""
+    sign_norm = Grafted(SignOrthogonal(), Orthogonal())
+    assert ORTHOGONAL_INPUT_CAPTURE in sign_norm.assumes and UNCERTIFIED_INPUT_CAPTURE not in sign_norm.assumes
+    assert sign_norm.needs_attained_step
+    sign_direction = Grafted(Orthogonal(), SignOrthogonal())
+    assert UNCERTIFIED_INPUT_CAPTURE in sign_direction.assumes and ORTHOGONAL_INPUT_CAPTURE not in sign_direction.assumes

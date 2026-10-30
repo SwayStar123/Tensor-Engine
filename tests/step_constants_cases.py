@@ -1565,15 +1565,19 @@ def test_input_reports_identify_supplied_correlations():
 
 
 def test_mixed_use_correlations_absorb_rounding_only():
-    """`mix_uses` clips the rounding of its convex weights; a correlation outside [-1, 1] fails loudly."""
+    """`mix_uses` clips the rounding of its convex combination, which grows with the parts (a wide add or residual:
+    500 unit-correlation terms); a correlation outside [-1, 1] or a NaN fails loudly."""
     from tensor_engine.step_constants import StepContext, Stat, mix_uses
     from tensor_engine.use_kernels import Uses
     sc = StepContext(None, batch=1, seq_len=2)
     unit = Stat(1.0, uses=Uses(np.ones((2, 2)), 1.0), positions=2)
-    weights = (0.2, 0.3, 0.2)
-    assert sum(w / sum(weights) * np.ones(1) for w in weights)[0] > 1.0        # their rounding exceeds one
-    mixed = mix_uses(sc, [(unit, w) for w in weights])
+    energies = [1000.0] + [0.3] * 499         # small weights added to a large partial sum: each rounds the same way
+    total = sum(energies)
+    assert sum(e / total * np.ones(1) for e in energies)[0] - 1.0 > 100 * np.finfo(float).eps
+    mixed = mix_uses(sc, [(unit, e) for e in energies])
     assert np.array_equal(mixed.within, np.ones((2, 2))) and np.array_equal(mixed.across, np.ones((2, 2)))
     bad = Stat(1.0, uses=Uses(np.array([[1.0, 1.5], [1.5, 1.0]]), 0.0), positions=2)
-    with pytest.raises(ValueError, match="exceeds 1"):
-        mix_uses(sc, [(unit, 1.0), (bad, 1.0)])
+    nan = Stat(1.0, uses=Uses(np.array([[1.0, np.nan], [np.nan, 1.0]]), 0.0), positions=2)
+    for wrong in (bad, nan):
+        with pytest.raises(ValueError, match="exceeds 1"):
+            mix_uses(sc, [(unit, 1.0), (wrong, 1.0)])

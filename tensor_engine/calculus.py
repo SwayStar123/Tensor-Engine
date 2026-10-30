@@ -291,12 +291,13 @@ class Transform:
         """Whether its derived step rests on `attained step magnitude`: it is damped (the group's eps enters its step)
         and none of its own assumptions entails attainment (``assumes``: an entailing one holds at every onset).
         Wrappers and grafts answer from their parts, so it is defined for every composition."""
-        return self.needs_attainment(certified=True)
+        return self.needs_attainment(capture_kept=True)
 
-    def needs_attainment(self, certified: bool) -> bool:
-        """`needs_attained_step` inside compositions that keep its certified capture (``certified``) or replace it
-        by the uncertified one (`keeps_row_space`), which entails nothing."""
-        return self.damping_homogeneity is not None and not _entails_attainment(_certified(self.assumes, certified))
+    def needs_attainment(self, capture_kept: bool) -> bool:
+        """`needs_attained_step` inside compositions that keep its certified capture or replace it by the uncertified
+        one (`keeps_row_space`), which entails nothing."""
+        assumes = _with_capture_kept(self.assumes, capture_kept)
+        return self.damping_homogeneity is not None and not _entails_attainment(assumes)
 
     @classmethod
     def variants(cls) -> tuple:
@@ -407,11 +408,14 @@ def _entails_attainment(assumptions) -> bool:
     return any(ATTAINED_STEP_MAGNITUDE in s.entails for s in assumptions)
 
 
-def _certified(assumptions, kept: bool) -> tuple:
-    """``assumptions`` without repeats, Muon's certified capture replaced by the uncertified one unless the row space
-    is ``kept``."""
-    swap = {} if kept else {ORTHOGONAL_INPUT_CAPTURE: UNCERTIFIED_INPUT_CAPTURE}
-    return tuple(dict.fromkeys(swap.get(s, s) for s in assumptions))
+def _with_capture_kept(assumptions, kept: bool) -> tuple:
+    """``assumptions`` without repeats: Muon's certified capture where the row space is ``kept`` (it then supersedes a
+    graft norm's uncertified one: both are about the executed step's shape), else the uncertified one."""
+    if not kept:
+        swapped = (UNCERTIFIED_INPUT_CAPTURE if s is ORTHOGONAL_INPUT_CAPTURE else s for s in assumptions)
+        return tuple(dict.fromkeys(swapped))
+    superseded = UNCERTIFIED_INPUT_CAPTURE if ORTHOGONAL_INPUT_CAPTURE in assumptions else None
+    return tuple(dict.fromkeys(s for s in assumptions if s is not superseded))
 
 
 def _inner(name: str) -> property:
@@ -427,9 +431,9 @@ def _inner_hook(name: str) -> Callable:
 @dataclass(frozen=True)
 class Wrapper(Transform):
     """A transform over ``inner``: declarations and hooks are the inner's unless overridden, the per-parameter forms
-    wrap the inner's, ``own_assumptions`` add to its assumptions, and the inner's certified capture becomes the
-    uncertified one where the wrapper leaves its row space (`keeps_row_space`). The step is the wrapper's own
-    (`execute`, `first_step`, `limit_rule`, `plain_step` keep `Transform`'s defaults; `_inner_step` runs the inner)."""
+    wrap the inner's, ``own_assumptions`` add to its assumptions (the capture as `keeps_row_space` says). The step is
+    the wrapper's own (`execute`, `first_step`, `limit_rule`, `plain_step` keep `Transform`'s defaults; `_inner_step`
+    runs the inner)."""
     inner: Transform
     own_assumptions = ()
     own_damping = False     # it adds a damping of its own to the inner's (`update_norms.PostSecondMoment`)
@@ -474,14 +478,15 @@ class Wrapper(Transform):
     def assumes(self):
         return self.assumptions_for(None)
 
-    def needs_attainment(self, certified):
+    def needs_attainment(self, capture_kept):
         """The inner's need or its own damping's, discharged only by its own assumptions (an inner's entailing
         assumption is about the inner's step: a graft part's covers that part only)."""
-        inner = self.inner.needs_attainment(certified and self.keeps_row_space)
+        inner = self.inner.needs_attainment(capture_kept and self.keeps_row_space)
         return (inner or self.own_damping) and not _entails_attainment(self.own_assumptions)
 
     def assumptions_for(self, first_update):
-        return _certified(self.inner.assumptions_for(first_update) + tuple(self.own_assumptions), self.keeps_row_space)
+        assumptions = self.inner.assumptions_for(first_update) + tuple(self.own_assumptions)
+        return _with_capture_kept(assumptions, self.keeps_row_space)
 
     def vectors(self):
         return dataclasses.replace(self, inner=self.inner.vectors())
@@ -1018,12 +1023,10 @@ ORTHOGONAL_INPUT_CAPTURE = Stated(
     entails=(ATTAINED_STEP_MAGNITUDE,))
 UNCERTIFIED_INPUT_CAPTURE = Stated(
     "uncertified input capture",
-    "The learning-rate width exponent assumes kappa_in = Theta(1) (`orthogonal input-covariance capture`) for an "
-    "executed update that is not Newton-Schulz of its filtered gradient up to a left map (Newton-Schulz of Sign(M); "
-    "an entrywise or column rescaling of a Newton-Schulz output; Muon's norm grafted onto another direction). Not "
-    "certified per parameter: the capture rules (`capture.py`) need the rows in that output's row space. It does not "
-    "include `attained step magnitude`: kappa_in has the update's scale divided out, and a damping that dominates a "
-    "rescaling's quantity keeps that shape while it shrinks the step.")
+    "kappa_in = Theta(1) (`orthogonal input-covariance capture`) for an executed update that is not Newton-Schulz of "
+    "its filtered gradient up to a left map (of Sign(M), an entry or column rescaling, a graft onto another "
+    "direction); not certified (`capture.py` needs that row space). It does not include `attained step magnitude`: "
+    "kappa_in is scale-free, and a damping dominating a rescaling's quantity shrinks the step but keeps its shape.")
 
 @dataclass(frozen=True)
 class Orthogonal(Transform):
@@ -1498,8 +1501,8 @@ class Grafted(Transform):
     """Q1#Q2: the direction of Q2 with the Frobenius norm of Q1 (e.g. Adam#Shampoo). For updates of low
     stable rank Frobenius and spectral norms agree, so the step has Q1's scale (Qiu et al. B.4): entries
     and lr as Q1. Vectors follow Q1 (the norm's transform). If both components use damping, execution requires
-    their exponents to agree because an optimizer group supplies only one damping scalar. Its rows are the direction's:
-    either part's certified capture stays only if the direction keeps its row space."""
+    their exponents to agree because an optimizer group supplies only one damping scalar. Its rows are the direction's,
+    so its capture is the direction's (certified only if that keeps its row space); the lr from the norm rests on it."""
     norm: Transform
     direction: Transform
 
@@ -1534,9 +1537,9 @@ class Grafted(Transform):
     def keeps_row_space(self):
         return self.direction.keeps_row_space       # the step is a positive multiple of the direction's
 
-    def needs_attainment(self, certified):
+    def needs_attainment(self, capture_kept):
         """Either part's: the norm sizes the step, the direction shapes it."""
-        kept = certified and self.keeps_row_space
+        kept = capture_kept and self.keeps_row_space
         return self.norm.needs_attainment(kept) or self.direction.needs_attainment(kept)
 
     @property
@@ -1553,11 +1556,11 @@ class Grafted(Transform):
 
     @property
     def assumes(self):
-        return _certified(self.norm.assumes + self.direction.assumes, self.keeps_row_space)
+        return _with_capture_kept(self.norm.assumes + self.direction.assumes, self.keeps_row_space)
 
     def assumptions_for(self, first_update: int | None) -> tuple:
-        return _certified(self.norm.assumptions_for(first_update) + self.direction.assumptions_for(first_update),
-                          self.keeps_row_space)
+        assumptions = self.norm.assumptions_for(first_update) + self.direction.assumptions_for(first_update)
+        return _with_capture_kept(assumptions, self.keeps_row_space)
 
     @property
     def structure(self):

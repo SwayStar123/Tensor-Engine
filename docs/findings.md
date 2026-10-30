@@ -139,8 +139,9 @@ batch criterion remains open.
 
 The constant Adam gain lr rests on the gain step's attained magnitude, not cotangent alignment: proved at init for any
 readout scale and for a fixed batch whose input span is spread, stated (`attained step magnitude`) for every damped
-update its transform's own assumptions do not entail (Muon's input capture does, but not for NorMuon's or AdaMuon's
-own post-moment eps); trained attainment reduces to a
+update its transform's own assumptions do not entail (Muon's capture does only where the executed step keeps the
+Newton-Schulz row space, so grafts onto a non-Newton-Schulz direction, entry or column post-moments and AdaMuon state
+it; NorMuon too, for its own post-moment eps); trained attainment reduces to a
 nonvanishing width limit, open. A CPU gain-only sweep's optimum settles from width 256 on
 ([log](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)). The reference-cotangent
 premise fails for trained weights
