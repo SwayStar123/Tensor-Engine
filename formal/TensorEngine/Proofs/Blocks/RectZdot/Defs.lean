@@ -142,15 +142,12 @@ def cZdotC (K k t : ℕ) : ℝ :=
   (∑ b : Fin (S.inD k), ∫ ξ, cXi S K k (S.chI k b) ξ t * bRes S K k (S.chI k b) ξ ∂(stdPi (K * (D * D))))
     / (Real.sqrt (S.dI (S.mat k)) * Real.sqrt (S.outD k))
 
-/-- The inputs of the earlier opposite uses of k are linearly independent in L² at every output channel a of k
-    (nonzero per-channel pivots). -/
-def OppIndep (K k : ℕ) : Prop :=
-  ∀ (a : Fin (S.outD k)) (t : ℕ), t < k → OppUse S t k → bChol S K (S.chO k a) t t ≠ 0
-
 /-! ### The embedded Ż term and its coefficients, summed over the channels -/
 
 /-- The Ż term of channel a of block instruction k: Σ over its input channels b of the embedded row map's Ż term
-    Σ_(e' < e, opposite class) c*_(e', e) dir_(e') at e = (k; a, b) (the third sum of `newG`). -/
+    Σ_(e' < e, opposite class) c*_(e', e) dir_(e') at e = (k; a, b) (the third sum of `newG`): the Ż of the
+    Gram-Schmidt RESIDUAL of k's input; the whole coherent part also carries the earlier same-class uses' Ż terms
+    projected through the Cholesky factor (the first sum of `newG`). -/
 def bZdot (K k : ℕ) (a : Fin D) (ξ : Fin (K * (D * D)) → ℝ) : ℝ :=
   ∑ b : Fin (S.inD k), ∑ t : Fin (eIdx k a (S.chI k b)),
     if cls (eMat S) (eTr S) t = oppClass (eMat S) (eTr S) (eIdx k a (S.chI k b)) then

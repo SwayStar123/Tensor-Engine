@@ -2,27 +2,35 @@
    quantities of a block program's embedded limit) and `RectZdot/Ray.lean` (dimension-class programs of arbitrary class
    sizes). Proof plan: the task's plan file; each `sorry` is a work package.
 
-   A use k of the dense matrix w ((m dO) × (m dI), factor 1/√(m dI) in both orientations) and the earlier uses t of w in
-   the other orientation. In the embedded limit the Ż term of channel a of k is `bZdot` (the embedded row map's Ż terms
-   summed over the input channels b). The theorems:
+   A use k (an instruction index) of the dense matrix w ((m dO) × (m dI), executed with the factor κ = 1/√(m dI) in both
+   orientations) and the earlier uses t of w in the other orientation. In the embedded limit the Ż term of channel a of
+   k is `bZdot`: the embedded row map's Ż terms (the third sum of `newG`) summed over the input channels b, i.e. the Ż of
+   the Gram-Schmidt residual of k's input, not the whole coherent part (which also carries the earlier same-class uses'
+   Ż terms through the Cholesky factor). The theorems:
    * `rect_res_channel`: the embedded Gram-Schmidt residual of the pair (k; a, b) is the channel-b residual of the block
      input divided by √(dI w), whatever the output channel a;
-   * `rect_zdot_coef` (goal 1): the opposite class of (k; a, b) is exactly the pairs (t; b, a), and the block Ż coefficient
-     is the class-filtered Gaussian projection coefficient Σ_b E[ξ_(t; b, a) res_k(b)] / √(dI w);
-   * `rect_zdot_class` (goals 1, 2): the class-normalised Gram-Schmidt recursion: the Ż term is Σ_t c_t D_t(a) with the
-     class-normalised directions D_t (orthonormal for (1/outD) Σ_a E) and c_t = Σ_b E[ξ^C_t(b) res_k(b)] / √(dI outD),
-     ξ^C(b) the standardised class Gaussians: the coefficient carries √(ρ_in / ρ_out) times the class-averaged projection;
-   * `rect_zdot_bessel`, `rect_zdot_gain` (goal 2, the engine's coherent gain): ρ-weighted Bessel; per coordinate,
-     ms_out(Ż) <= k² n_in (n_in / n_out) ms_in(built part), k = 1/√(m dI) the op's factor, n_in, n_out its fans;
+   * `rect_zdot_coef` (goal 1): the Ż term of channel a is Σ_t bZdotC_t(a) D_t(a) over the earlier opposite uses, with
+     the per-channel directions D (`bDir`), and bZdotC_t(a) is the class-filtered Gaussian projection coefficient
+     Σ_b E[ξ_(t; b, a) res_k(b)] / √(dI w);
+   * `rect_zdot_class`, `rect_class_gs` (goals 1, 2): the class-normalised Gram-Schmidt recursion: the Ż term is
+     Σ_t c_t D^C_t(a) with the class-normalised directions D^C_t (orthonormal for (1/outD) Σ_a E) and
+     c_t = Σ_b E[ξ^C_t(b) res_k(b)] / √(dI outD) = (inD / √(dI outD)) · avg_b E[ξ^C_t(b) res_k(b)], ξ^C(b) the
+     standardised class Gaussians;
+   * `rect_zdot_bessel`, `rect_zdot_gain` (goal 2): ρ-weighted Bessel; per coordinate, at fixed block sizes,
+     (1/outD) Σ_a E Ż(a)² <= (inD / dI) (inD / outD) (1/inD) Σ_b built(b), i.e. κ² n_in (n_in / n_out) for the op's fans;
    * `rect_zdot_gia`, `rect_zdot_gia_all` (goal 2): nothing is built through the transpose for a residual that does not
      depend on the opposite uses' Gaussians (no differentiability);
    * `rect_zdot_witness`: two classes dO, dI (any, dO ≠ dI allowed), coefficient 1, Ż term = the transposed input,
      Bessel with equality, observable limit dO (gradient independence predicts 0);
+   * `rect_zdot_profile`, `rect_zdot_two_uses`: channel-dependent inputs (per-channel Grams differ), the class
+     normalisation and the recursion across two correlated opposite uses, with explicit coefficients and limits;
    * `rect_ray_witness` (goal 3): the class-level coefficient on ANY sizes n_O(n) / n_I(n) → ρ > 0 (irrational,
      inexact): exact adjoint identity and limit ρ E[ξ act(ξ)];
    * `class_ray_transfer` (goal 3): dimension-class programs with sizes n_c = d_c m + o(m) converge to the block limit;
      `class_ray_transfer_real` (goal 3, bounded Lipschitz nonlinearities and test functions): any real ratios ρ_c > 0,
-     the limit is the limit of the rational block limits. -/
+     the limit is the limit of the rational block limits;
+   * `class_ray_witness`, `class_ray_witness_block` (goal 3): a dimension-class program at any sizes n_c(N) / N → ρ_c
+     with the nonzero, ratio-dependent limit ρ_0 / ρ_1, and its block limit d_0 / d_1 (the transfer's limit object). -/
 import TensorEngine.Proofs.Blocks.RectZdot.Defs
 import TensorEngine.Proofs.Blocks.RectZdot.Ray
 
@@ -46,34 +54,38 @@ theorem rect_res_channel (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k
       = bRes S K k (S.chI k b) ξ / Real.sqrt (S.dI (S.mat k)) := by
   sorry
 
-/-- **Goal 1: the block Ż coefficient is the class-filtered Gaussian projection coefficient.** The Ż term of channel a
-    of k is Σ over the earlier opposite uses t and the input channels b of the pair coefficients times the directions of
-    the pairs (t; b, a) (the opposite class of (k; a, b) is exactly these pairs), and the coefficient summed over b is
-    (1/√(dI w)) Σ_b E[ξ_(t; b, a) res_k(b)]. -/
+/-- **Goal 1: the block Ż coefficient is the class-filtered Gaussian projection coefficient.** The opposite class of
+    (k; a, b) is exactly the pairs (t; b, a) and their directions are the channel-a directions of t's class, so the Ż
+    term of channel a of k is Σ_t bZdotC_t(a) · D_t(a) over the earlier opposite uses (`bDir`, no nondegeneracy); the
+    coefficient summed over the input channels b is (1/√(dI w)) Σ_b E[ξ_(t; b, a) res_k(b)]. -/
 theorem rect_zdot_coef (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (a : Fin (S.outD k)) :
     (∀ ξ : Fin (K * (D * D)) → ℝ, bZdot S K k (S.chO k a) ξ
-      = ∑ t : Fin k, if OppUse S t k then ∑ b : Fin (S.inD k),
-          eZdotC S K (eIdx k (S.chO k a) (S.chI k b)) (eIdx t (S.chI k b) (S.chO k a))
-            * sg (rSt S K ξ) 1 (eIdx t (S.chI k b) (S.chO k a)) else 0) ∧
+      = ∑ t : Fin k, if OppUse S t k then bZdotC S K k t (S.chO k a) * bDir S K (S.chO k a) ξ t else 0) ∧
     ∀ t : ℕ, t < k → OppUse S t k →
       bZdotC S K k t (S.chO k a)
         = (∑ b : Fin (S.inD k), bProj S K k t (S.chO k a) (S.chI k b)) / Real.sqrt (S.dI (S.mat k)) := by
   sorry
 
-/-- **Goals 1-2: the class-normalised Gram-Schmidt recursion.** With the inputs of the earlier opposite uses linearly
-    independent at every output channel: the Ż term of channel a of k is Σ_t c_t D_t(a) (`cZdotC`, `cDir`), the same
-    coefficients for every channel a; the directions are orthonormal for the class-normalised product (1/outD) Σ_a E;
-    the class Gaussians ξ^C_t(b) (`cXi`) are standard and uncorrelated at every input channel b. So
-    c_t = (1/√(dI w · outD k)) Σ_b E[ξ^C_t(b) res_k(b)] = √(k² n_in) √(n_in / n_out) · avg_b E[ξ^C_t(b) res_k(b)]. -/
-theorem rect_zdot_class (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (hO : 0 < S.outD k)
-    (hI : 0 < S.inD k) (hind : OppIndep S K k) :
-    (∀ (a : Fin (S.outD k)) (ξ : Fin (K * (D * D)) → ℝ), bZdot S K k (S.chO k a) ξ
-      = ∑ t : Fin k, if OppUse S t k then cZdotC S K k t * cDir S K k (S.chO k a) ξ t else 0) ∧
+/-- **Goals 1-2: the class-normalised Gram-Schmidt recursion.** If the inputs of the earlier opposite uses are linearly
+    independent for the class-normalised product (nonzero `cChol` pivots; per-channel pivots may vanish, e.g. a channel
+    with zero input), the Ż term of channel a of k is Σ_t c_t D^C_t(a) (`cZdotC`, `cDir`): the same coefficients for
+    every channel a, c_t = (1/√(dI w · outD k)) Σ_b E[ξ^C_t(b) res_k(b)] = (inD / √(dI w · outD k)) avg_b E[ξ^C_t(b) res_k(b)]. -/
+theorem rect_zdot_class (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K)
+    (hpiv : ∀ t < k, OppUse S t k → cChol S K k t t ≠ 0) :
+    ∀ (a : Fin (S.outD k)) (ξ : Fin (K * (D * D)) → ℝ), bZdot S K k (S.chO k a) ξ
+      = ∑ t : Fin k, if OppUse S t k then cZdotC S K k t * cDir S K k (S.chO k a) ξ t else 0 := by
+  sorry
+
+/-- **The class-normalised recursion is a Gram-Schmidt recursion** (no nondegeneracy): the directions D^C are
+    orthonormal for (1/outD) Σ_a E, and the class Gaussians ξ^C(b) (`cXi`) standard and uncorrelated at every input
+    channel b, except that a use with a zero class pivot has a zero direction and a zero Gaussian. -/
+theorem rect_class_gs (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) :
     (∀ t u : Fin k, OppUse S t k → OppUse S u k →
       (∑ a : Fin (S.outD k), ∫ ξ, cDir S K k (S.chO k a) ξ t * cDir S K k (S.chO k a) ξ u ∂(stdPi (K * (D * D))))
-          / S.outD k = if t = u then 1 else 0) ∧
+          / S.outD k = if t = u ∧ cChol S K k t t ≠ 0 then 1 else 0) ∧
     (∀ (b : Fin (S.inD k)) (t u : Fin k), OppUse S t k → OppUse S u k →
-      ∫ ξ, cXi S K k (S.chI k b) ξ t * cXi S K k (S.chI k b) ξ u ∂(stdPi (K * (D * D))) = if t = u then 1 else 0) := by
+      ∫ ξ, cXi S K k (S.chI k b) ξ t * cXi S K k (S.chI k b) ξ u ∂(stdPi (K * (D * D)))
+        = if t = u ∧ cChol S K k t t ≠ 0 then 1 else 0) := by
   sorry
 
 /-- **Goal 2: ρ-weighted Bessel (no nondegeneracy).** The class-filtered projection of each channel's residual is no
@@ -85,16 +97,20 @@ theorem rect_zdot_bessel (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k
       ≤ (S.inD k : ℝ) / S.dI (S.mat k) * ∑ b : Fin (S.inD k), bBuilt S K k (S.chI k b) := by
   sorry
 
-/-- **The coherent gain of the engine (`rules.propagation_gain`).** Per coordinate, at every width m, the Ż term's mean
-    square over the n_out = m outD output coordinates is at most k² n_in (n_in / n_out) times the built part's mean square
-    over the n_in = m inD input coordinates, with k = 1/√(m dI w) the op's fused factor: the coherent RMS gain
-    k √n_in · √(n_in / n_out) (exponent fan_in - fan_out/2 for unit entries) against the CLT gain k √n_in. -/
-theorem rect_zdot_gain (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (hind : OppIndep S K k)
-    (m : ℕ) (hm : 0 < m) :
-    (∑ a : Fin (S.outD k), ∫ ξ, bZdot S K k (S.chO k a) ξ ^ 2 ∂(stdPi (K * (D * D)))) / ((m * S.outD k : ℕ) : ℝ)
-      ≤ (1 / Real.sqrt ((m * S.dI (S.mat k) : ℕ) : ℝ)) ^ 2 * ((m * S.inD k : ℕ) : ℝ)
-        * (((m * S.inD k : ℕ) : ℝ) / ((m * S.outD k : ℕ) : ℝ))
-        * ((∑ b : Fin (S.inD k), bBuilt S K k (S.chI k b)) / ((m * S.inD k : ℕ) : ℝ)) := by
+/-- **The coherent gain at a fixed ratio** (no nondegeneracy). The Ż term's second moment is the sum of the squared block
+    coefficients over the uses with a nonzero channel pivot, and per channel it is at most (inD / dI w) (inD / outD)
+    times the built part's per-channel second moment. The dependence on the class ratio is explicit: with the op's factor
+    κ = 1/√(m dI w), fan-in n_in = m inD and fan-out n_out = m outD the constant is κ² n_in · (n_in / n_out) at every
+    width m (coherent RMS gain κ √n_in √(n_in / n_out) against the CLT gain κ √n_in). This is a statement at fixed block
+    sizes: it gives the coherent gain as a function of the ratio, not an exponent for fans growing at different rates
+    (that reading is `propagation_split`'s finite-width bound). -/
+theorem rect_zdot_gain (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) :
+    ∑ a : Fin (S.outD k), ∫ ξ, bZdot S K k (S.chO k a) ξ ^ 2 ∂(stdPi (K * (D * D)))
+        = ∑ a : Fin (S.outD k), ∑ t : Fin k,
+            (if OppUse S t k ∧ bChol S K (S.chO k a) t t ≠ 0 then bZdotC S K k t (S.chO k a) ^ 2 else 0) ∧
+    (∑ a : Fin (S.outD k), ∫ ξ, bZdot S K k (S.chO k a) ξ ^ 2 ∂(stdPi (K * (D * D)))) / S.outD k
+      ≤ (S.inD k : ℝ) / S.dI (S.mat k) * ((S.inD k : ℝ) / S.outD k)
+        * ((∑ b : Fin (S.inD k), bBuilt S K k (S.chI k b)) / S.inD k) := by
   sorry
 
 /-- **Goal 2: gradient independence at a use.** If no channel's residual depends on the Gaussian coordinates of the pairs
@@ -115,27 +131,55 @@ theorem rect_zdot_gia_all (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : 
   sorry
 
 /-- **The rectangular witness** (`rzSpec`: W used transposed on the constant 1, then forward on its output; block sizes
-    dO, dI ≥ 1, any ratio). Every hypothesis of the theorems above holds; the class coefficient is 1 and the Ż term of
-    every output channel is exactly the transposed input 1; the residual is wholly built (Σ_b built = Σ_b E res² = dO),
-    so `rect_zdot_gain` holds with equality at every width; and the limit of the forward output summed over its dO
-    channels is dO (gradient independence predicts 0). -/
+    dO, dI ≥ 1, any ratio). Every hypothesis of the theorems above holds (the class pivot is 1); the class coefficient is
+    1 and the Ż term of every output channel is exactly the transposed input 1; the residual is wholly built
+    (Σ_b built = Σ_b E res² = dO), so `rect_zdot_gain` holds with equality; and the limit of the forward output summed
+    over its dO channels is dO (gradient independence predicts 0). -/
 theorem rect_zdot_witness (dO dI : ℕ) (hO : 0 < dO) (hI : 0 < dI) :
     BlockPL (rzSpec dO dI hO) ∧ BlockMomentFree (rzSpec dO dI hO) ∧ LabInj (rzSpec dO dI hO) ∧
-    OppIndep (rzSpec dO dI hO) 2 1 ∧ (rzSpec dO dI hO).outD 1 = dO ∧ (rzSpec dO dI hO).inD 1 = dI ∧
+    cChol (rzSpec dO dI hO) 2 1 0 0 = 1 ∧ (rzSpec dO dI hO).outD 1 = dO ∧ (rzSpec dO dI hO).inD 1 = dI ∧
     cZdotC (rzSpec dO dI hO) 2 1 0 = 1 ∧
     (∀ (a : Fin ((rzSpec dO dI hO).outD 1)) (ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ),
       bZdot (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chO 1 a) ξ = 1) ∧
     ∑ b : Fin ((rzSpec dO dI hO).inD 1), bBuilt (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chI 1 b) = dO ∧
     ∑ b : Fin ((rzSpec dO dI hO).inD 1),
       ∫ ξ, bRes (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chI 1 b) ξ ^ 2 ∂(stdPi (2 * ((dO + dI) * (dO + dI)))) = dO ∧
-    (∀ m : ℕ, 0 < m →
-      (∑ a : Fin ((rzSpec dO dI hO).outD 1), ∫ ξ, bZdot (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chO 1 a) ξ ^ 2
-          ∂(stdPi (2 * ((dO + dI) * (dO + dI))))) / ((m * dO : ℕ) : ℝ)
-        = (1 / Real.sqrt ((m * dI : ℕ) : ℝ)) ^ 2 * ((m * dI : ℕ) : ℝ) * (((m * dI : ℕ) : ℝ) / ((m * dO : ℕ) : ℝ))
-          * ((∑ b : Fin ((rzSpec dO dI hO).inD 1), bBuilt (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chI 1 b))
-            / ((m * dI : ℕ) : ℝ))) ∧
+    (∑ a : Fin ((rzSpec dO dI hO).outD 1), ∫ ξ, bZdot (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chO 1 a) ξ ^ 2
+        ∂(stdPi (2 * ((dO + dI) * (dO + dI))))) / dO
+      = (dI : ℝ) / dI * ((dI : ℝ) / dO)
+        * ((∑ b : Fin ((rzSpec dO dI hO).inD 1), bBuilt (rzSpec dO dI hO) 2 1 ((rzSpec dO dI hO).chI 1 b)) / dI) ∧
     blockLimit (rzSpec dO dI hO) 2
       (fun r => ∑ a : Fin ((rzSpec dO dI hO).outD 1), r 1 ((rzSpec dO dI hO).chO 1 a)) = dO := by
+  sorry
+
+/-- **Non-exchangeable channels** (`prSpec`: dO = 2, any dI ≥ 1, the transposed use's input has the channel profile
+    c = (1, 2)). The per-channel pivots differ (1 and 2), the class-normalised pivot is √((1 + 4)/2) and the class
+    coefficient √(5/2); the Ż term of channel a is exactly c_a (one coefficient for both channels), and the limit of
+    channel a of the forward output is c_a. -/
+theorem rect_zdot_profile (dI : ℕ) (hI : 0 < dI) :
+    BlockPL (prSpec dI) ∧ BlockMomentFree (prSpec dI) ∧ LabInj (prSpec dI) ∧ (prSpec dI).outD 1 = 2 ∧
+    (∀ (a : Fin ((prSpec dI).outD 1)) (ξ : Fin (2 * ((2 + dI) * (2 + dI))) → ℝ),
+      bInp (prSpec dI) 2 0 ((prSpec dI).chO 1 a) ξ = prc a) ∧
+    bChol (prSpec dI) 2 ⟨0, by omega⟩ 0 0 = 1 ∧ bChol (prSpec dI) 2 ⟨1, by omega⟩ 0 0 = 2 ∧
+    cChol (prSpec dI) 2 1 0 0 = Real.sqrt (5 / 2) ∧ cZdotC (prSpec dI) 2 1 0 = Real.sqrt (5 / 2) ∧
+    (∀ (a : Fin ((prSpec dI).outD 1)) (ξ : Fin (2 * ((2 + dI) * (2 + dI))) → ℝ),
+      bZdot (prSpec dI) 2 1 ((prSpec dI).chO 1 a) ξ = prc a) ∧
+    ∀ a : Fin ((prSpec dI).outD 1), blockLimit (prSpec dI) 2 (fun r => r 1 ((prSpec dI).chO 1 a)) = prc a := by
+  sorry
+
+/-- **The recursion across two correlated opposite uses** (`pr2Spec`: Wᵀ c, then Wᵀ (g + c) with g = V 1/√m iid N(0, 1)
+    per channel, then W forward on their sum). Class-normalised Gram [[5/2, 5/2], [5/2, 7/2]], Cholesky
+    [[√(5/2), 0], [√(5/2), 1]], coefficients (√10, 1); the Ż term of channel a is ỹ_1(a) + ỹ_2(a) = 2 c_a + g_a, and the
+    limit of channel a of the forward output is 2 c_a. -/
+theorem rect_zdot_two_uses (dI : ℕ) (hI : 0 < dI) :
+    BlockPL (pr2Spec dI) ∧ BlockMomentFree (pr2Spec dI) ∧ LabInj (pr2Spec dI) ∧ (pr2Spec dI).outD 3 = 2 ∧
+    cChol (pr2Spec dI) 4 3 1 1 = Real.sqrt (5 / 2) ∧ cChol (pr2Spec dI) 4 3 2 1 = Real.sqrt (5 / 2) ∧
+    cChol (pr2Spec dI) 4 3 2 2 = 1 ∧ cZdotC (pr2Spec dI) 4 3 1 = Real.sqrt 10 ∧ cZdotC (pr2Spec dI) 4 3 2 = 1 ∧
+    (∀ (a : Fin ((pr2Spec dI).outD 3)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ),
+      bZdot (pr2Spec dI) 4 3 ((pr2Spec dI).chO 3 a) ξ
+        = bInp (pr2Spec dI) 4 1 ((pr2Spec dI).chO 3 a) ξ + bInp (pr2Spec dI) 4 2 ((pr2Spec dI).chO 3 a) ξ) ∧
+    ∀ a : Fin ((pr2Spec dI).outD 3),
+      blockLimit (pr2Spec dI) 4 (fun r => r 3 ((pr2Spec dI).chO 3 a)) = 2 * prc a := by
   sorry
 
 /-! ### Goal 3: arbitrary class sizes -/
@@ -185,6 +229,27 @@ theorem class_ray_transfer_real (P : CSpec) (hφ : ∀ k, ∃ L : NNReal, Lipsch
         (∀ c, Tendsto (fun j => (d j c : ℝ) / q j) atTop (𝓝 (ρ c))) →
         Tendsto (fun j => blockLimit (toBlock P (d j) (hD j) (hdD j)) K (classTest P (d j) (hdD j) c f))
           atTop (𝓝 L) := by
+  sorry
+
+/-- **Goal-3 witness on any sizes** (`rayP`: W ((n_0 × n_1), class 1 → class 0) forward on 1, then transposed on its
+    output). Exactly, the class-1 mean of vector 1 is (n_0 / n_1) times the class-0 mean square of vector 0; for ANY sizes
+    with n_c(N) / N → ρ_c > 0 (inexact, irrational allowed) it converges in probability to ρ_0 / ρ_1, nonzero and
+    ratio-dependent. This program has an unbounded nonlinearity (vector 0 passed on unchanged) and test function, so it
+    is outside `class_ray_transfer_real`; for rational ratios it is an instance of `class_ray_transfer`
+    (`class_ray_witness_block`). -/
+theorem class_ray_witness (n : ℕ → Fin rayP.C → ℕ) (ρ : Fin rayP.C → ℝ) (hρ : ∀ c, 0 < ρ c)
+    (hn : ∀ c, Tendsto (fun N => (n N c : ℝ) / N) atTop (𝓝 (ρ c))) :
+    (∀ N (W : CIdx rayP (n N) → ℝ), cAvg rayP (n N) W 2 1 (fun r => r 1)
+      = (n N 0 : ℝ) / n N 1 * ((∑ i : Fin (n N 0), cvars rayP (n N) W 2 0 i ^ 2) / n N 0)) ∧
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun N => cLaw rayP (n N)
+      {W | ε ≤ |cAvg rayP (n N) W 2 1 (fun r => r 1) - ρ 0 / ρ 1|}) atTop (𝓝 0) := by
+  sorry
+
+/-- The limit object of `class_ray_transfer` for the witness: the block program of `rayP` at exact block sizes d has
+    the class-1 limit d_0 / d_1 (so the transfer theorem's limit is nondegenerate and carries the ratio). -/
+theorem class_ray_witness_block (d : Fin rayP.C → ℕ) (hd : ∀ c, 0 < d c) {D : ℕ} (hD : 0 < D)
+    (hdD : ∀ c, d c ≤ D) :
+    blockLimit (toBlock rayP d hD hdD) 2 (classTest rayP d hdD 1 (fun r : Fin 2 → ℝ => r 1)) = (d 0 : ℝ) / d 1 := by
   sorry
 
 end TensorEngine.Blocks
