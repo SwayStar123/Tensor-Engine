@@ -13,8 +13,8 @@ from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from .base import (Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
-                   require_square_first_step, visible_keys)
+from .base import (ZERO, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
+                   require_square_first_step, visible_count)
 from .softmax import visibility
 
 
@@ -58,7 +58,7 @@ class Attend(Primitive):
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
         if keys is None:
-            keys = visible_keys(probs)
+            keys = visible_count(probs, ZERO)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=graph.seq if keys is None else keys,
                          **count_attrs(key_count))
 

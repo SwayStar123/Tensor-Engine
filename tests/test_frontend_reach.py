@@ -500,15 +500,28 @@ def test_runtime_selection_differing_by_other_than_a_feature_size_rejects():
         trace(Shifted, GRID, (8, 16), {"x": "BHWF"}, use_export=True)
 
 
-def test_embedding_at_a_fixed_index_table_rejects():
-    """T5's relative-position bias."""
+@pytest.mark.parametrize("factory", ["zeros", "ones"])
+def test_a_factory_sized_by_runtime_extents_is_a_fixed_table(factory):
+    """An all-zero additive mask and an all-true boolean one, both sized by the input's positions."""
+    def attend(self, y):
+        size = (1, 1, y.shape[1], y.shape[1])
+        mask = torch.zeros(size) if factory == "zeros" else torch.ones(size, dtype=torch.bool)
+        return F.scaled_dot_product_attention(y, y, y, attn_mask=mask)
+
+    traced = trace(lambda width: _Block(width, attend), TOKENS, (8, 16), {"x": "BTF"})
+    (softmax,) = [op for op in traced.graph.ops if op.kind == "softmax"]
+    assert softmax.attrs["mask"] == "none"
+
+
+def test_embedding_at_a_fixed_index_table_rejects_outside_a_score_bias():
+    """A table looked up at relative-position buckets, averaged over keys and added to the tokens: not a score bias."""
     class Relative(_Block):
         def __init__(self, width):
             super().__init__(width, lambda self, y: y + self.bias(
                 torch.arange(y.shape[1])[:, None] - torch.arange(y.shape[1])[None] + 4).mean(1))
             self.bias = nn.Embedding(8, 1)
 
-    with pytest.raises(FrontendError, match="learned position bias"):
+    with pytest.raises(FrontendError, match="mean: an op on a parameter table read at a fixed index table must copy"):
         trace(Relative, TOKENS, (8, 16), {"x": "BTF"})
 
 
@@ -793,7 +806,8 @@ def test_rotary_tables_read_from_a_parameter_are_not_rope():
             self.tables = tuple(lambda emb, table=table: table(torch.arange(emb.shape[0])) for table in (self.cos,
                                                                                                          self.sin))
 
-    with pytest.raises(FrontendError, match="cos: an embedding read at a fixed index table"):
+    with pytest.raises(FrontendError, match="mul_2: a parameter table read at a fixed index table .* enters the network only added to "
+                                            "attention scores"):
         trace(Learned, TOKENS, (8, 16), {"x": "BTF"})
 
 

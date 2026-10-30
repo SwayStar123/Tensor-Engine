@@ -415,7 +415,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
-   from the engine's rule sets for 22 of the 40 kinds (P0.8.2); for the others it is a second implementation of
+   from the engine's rule sets for 23 of the 41 kinds (P0.8.2); for the others it is a second implementation of
    `rules.py`, tied to it by a differential test (~155k queries), not by construction.
    Coverage is gated: every registered kind and activation is modelled or listed as not yet modelled (`feature_reduce`,
    `unfold`, `zero`).
@@ -432,7 +432,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
-   2. **One source for the rules** (first fragment done 2026-10-23: 22 of 40 kinds; `done.md`). Open:
+   2. **One source for the rules** (first fragment done 2026-10-23: 23 of 41 kinds; `done.md`). Open:
       - port the other kinds: concat (`concat_total`), dropout (noise channels), the depth stack / read / push
         (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
         shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
@@ -720,14 +720,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
        `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
-       ResNet, the diffusers UNet and Llama with head_dim ∝ width. Its rejections are the open items: top-k MoE
+       ResNet, the diffusers UNet, T5 and Llama with head_dim ∝ width. Its rejections are the open items: top-k MoE
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
        recognition; SD3's head split of tokens whose positions come from a conv and flatten (splitting the features of a
-       recorded physical layout needs a redistribution rule); T5's
-       learned relative-position score bias; Whisper's Conv1d and train-mode LayerDrop; runtime padding masks
+       recorded physical layout needs a redistribution rule); Whisper's Conv1d and train-mode LayerDrop; runtime
+       padding masks
        (reject up front, naming the input: the attention moments and unit-scaling / first-step / limit constants
-       need the per-sequence visible-key distribution, a data statistic, and a runtime mask mode). `gelu_tanh` has
-       no Lean claim of its own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do not name it.
+       need the per-sequence visible-key distribution, a data statistic, and a runtime mask mode).
+       Learned score biases (T5) trace as `score_bias`; its per-row pair counts are constants valid only at the traced
+       length (T5's far buckets collect Θ(T) to Θ(T²) pairs: a growing position axis rejects until that row-exposure
+       law is stated). Open: its first-step constants, TP limit and Lipschitz bound; eager attention's additive
+       lowest-value masks (T5 eager's decoder rejects at its softmax); masked logits are not carried through a gain,
+       mul, dropout or negative scale to the softmax's keys (`Primitive.keeps_hidden`).
+       `gelu_tanh` has no Lean claim of its own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do
+       not name it.
        GroupNorm (a grouped `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit,
        unit-scaling constants or Lipschitz bound (its statistic couples positions).
        `lint`'s liveness cannot execute the GPT-2, both ViT and UNet traces (an explicit `[unchecked]` finding): their

@@ -175,6 +175,15 @@ def bias(x: torch.Tensor, b: torch.Tensor, axis: int | None = None) -> torch.Ten
     return x + b.reshape(shape)
 
 
+def indexed_bias(x: torch.Tensor, b: torch.Tensor, index) -> torch.Tensor:
+    """Scores (B, Tq, Tk, *dims) plus row ``index[q][k]`` of the table ``b`` (rows, *dims); -1 adds nothing."""
+    index = torch.as_tensor(index, dtype=torch.long, device=x.device)
+    if tuple(index.shape) != tuple(x.shape[1:3]):
+        raise ValueError(f"an index table of shape {tuple(index.shape)} for (query, key) extents {tuple(x.shape[1:3])}")
+    rows = torch.cat([b, b.new_zeros((1, *b.shape[1:]))])    # row -1: the zero row
+    return x + rows[index]
+
+
 def mix_streams(mixing: torch.Tensor, stream: torch.Tensor) -> torch.Tensor:
     """Mix source streams into targets: ``out[..., k, :] = sum_j mixing[..., j, k] * stream[..., j, :]``."""
     lead = mixing.dim() - 2

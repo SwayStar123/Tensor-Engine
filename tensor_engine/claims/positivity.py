@@ -1027,6 +1027,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: the output is exactly zero, so the source's exponent is a finite upper bound that is never "
          "attained (exponents hold no additive zero)"),
 }
+# a score bias runs the bias's rules (`primitives.score_bias`): its terms attain alike
+ATTAINS.update({("score_bias", *key[1:]): how for key, how in list(ATTAINS.items()) if key[0] == "bias"})
 
 ATTAIN_KINDS = ("exact", "lower", "upper_only")
 

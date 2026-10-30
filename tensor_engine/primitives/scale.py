@@ -17,6 +17,11 @@ def _multiplier(primitive, op, step):
     return primitive.run(op, [torch.ones(step.shapes[0], dtype=torch.float64)], None, step.ctx).expand(step.out_shape)
 
 
+def _positive(table) -> bool:
+    """Whether every entry of a recorded (nested-list) table is positive."""
+    return all(map(_positive, table)) if isinstance(table, list) else table > 0
+
+
 class Scale(Primitive):
     kind = "scale"
     elementwise = True
@@ -50,6 +55,12 @@ class Scale(Primitive):
 
     def keeps_entries(self, op):
         return True
+
+    def keeps_hidden(self, op, hidden):
+        # a positive recorded multiplier (a derived factor is positive) keeps -inf and 0; a negative or zero one turns
+        # -inf into +inf or NaN, and a zero one hides visible weights too; a buffer's entries are not recorded
+        return op.attrs.get("base_factor", 1.0) > 0 and "buffer" not in op.attrs and _positive(
+            op.attrs.get("table_value", 1.0))
 
     def homogeneous(self, op):
         return (0,)
