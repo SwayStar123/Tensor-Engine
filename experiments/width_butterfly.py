@@ -219,14 +219,15 @@ def monotone_t_star(name, results, arm, pair, sigma):
     """t*(n) (seed median per width) non-increasing in n if sigma < 1/2, non-decreasing if sigma > 1/2."""
     stars = [[t_star(results, arm, pair, s, w) for s in range(results["seeds"])] for w in results["widths"]]
     claim = f"{arm} {pair} t*(n) sign, sigma {summary(sigma)}"
+    shown = "t* " + " ".join("/".join("-" if t is None else str(t) for t in ts) for ts in stars)
     if any(v is None for v in sigma) or any(t is None for ts in stars for t in ts):
-        return name, claim, "sign", str(stars), "not evaluable"
+        return name, claim, "sign", shown, "not evaluable"
     medians = [float(np.median(ts)) for ts in stars]
     if np.mean(sigma) < 0.5:
         ok = all(a >= b for a, b in zip(medians, medians[1:]))
     else:
         ok = all(a <= b for a, b in zip(medians, medians[1:]))
-    return name, claim, "sign", str(stars), "confirmed" if ok else "refuted"
+    return name, claim, "sign", shown, "confirmed" if ok else "refuted"
 
 
 def worst_ratio(results, arm, step):
