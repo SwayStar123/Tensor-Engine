@@ -238,8 +238,8 @@ ROUNDING_POSITION = Stated(
 
 PAIR_SADDLE = Stated(
     "pair saddle",
-    "Both factors are linear in their parameter and input and the path between them is frozen (`seeded.pair_path` "
-    "checks this from the graph); the state is a fixed point of the symmetric dynamics whose unstable mode is the "
+    "Both factors are linear in their parameter, the right one also in its path input, and the path between them is "
+    "frozen (`seeded.pair_path` checks this from the graph); the state is a fixed point of the symmetric dynamics whose unstable mode is the "
     "copies' zero-sum difference, contracted by the right factor, so the mode Hessian is [[H_LL, C^T], [C, 0]] "
     "(`seeded.blocks`) with one scalar diagonal in the step: both factors share beta1 and the decoupled decay lr wd "
     "(heavy ball, `seeded.momentum_log_growth`); the base point escapes (x0 > (1 - beta0) lr0 wd0, a base-constant "
@@ -249,7 +249,7 @@ PAIR_SADDLE = Stated(
 
 PATH_CURVATURE = Stated(
     "path curvature",
-    "An op between the pair's factors that is not affine in its path input moves its Jacobian, per step, by at most "
+    "An op between the pair's factors that is not linear in its path input moves its Jacobian, per step, by at most "
     "that input's relative change (a second derivative O(1) at the input's trained scale; at an activation kink, a "
     "bounded input density there, whose population term is of that order, while a finite batch off its kinks has "
     "none); its sign and size are task statistics, so lambda's exponent is determined only where this block is at "
