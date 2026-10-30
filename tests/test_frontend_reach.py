@@ -1,6 +1,6 @@
 """Frontend rules for the code paths current community models trace through (`test_community_model_corpus.py`):
 runtime-built masks, hand-written norms and activations, KV-cache and GQA shapes, token flattening, Dynamo-inlined
-modules and integer-input feature maps. Every trace runs the graph-equals-model check."""
+modules and input feature maps. Every trace runs the graph-equals-model check."""
 import math
 import operator
 from fractions import Fraction
@@ -247,13 +247,120 @@ class _Timestep(nn.Module):
         return self.out(self.proj(x) + self.embed(features)[:, None])
 
 
-def test_integer_input_feature_map_enters_through_a_linear_map():
-    """A diffusion timestep's sinusoidal embedding is a dense input of the time-embedding linear map."""
-    example = lambda m: (torch.randn(1, 4, 8), torch.tensor(7))  # noqa: E731
-    traced = trace(_Timestep, example, (8, 16), {"x": "BTF", "timestep": ""})
-    assert any(s.name == "integer-input feature map" for s in traced.graph.stated)
+class _PerSample(_Timestep):
+    """SD3's timestep: one float per sample (layout "B"), embedded sin-cos."""
+
+    def forward(self, x, timestep):
+        angles = timestep[:, None].float() * self.frequencies[None]
+        features = torch.cat([angles.sin(), angles.cos()], dim=-1)
+        if self.consume:
+            return self.out(self.proj(x) + features.sum())
+        return self.out(self.proj(x) + self.embed(features)[:, None])
+
+
+class _ScalarMap(nn.Module):
+    """A per-sample scalar ``sig`` mapped to width features by ``feature(self, sig)``, read by a linear map."""
+
+    def __init__(self, width, feature):
+        super().__init__()
+        self.width, self.feature = width, feature
+        self.register_buffer("frequencies", _inverse_frequencies(width))
+        self.embed = nn.Linear(width, width)
+        self.out = nn.Linear(width, 3)
+
+    def forward(self, x, sig):
+        return self.out(x + self.embed(self.feature(self, sig))[:, None])
+
+
+def _sin_cos(self, sig):
+    angles = sig[:, None] * self.frequencies[None]
+    return torch.cat([angles.sin(), angles.cos()], dim=-1)
+
+
+SCALAR = lambda m: (torch.randn(2, 4, m.width), torch.rand(2))  # noqa: E731
+
+
+def _scalar_trace(feature):
+    return trace(lambda width: _ScalarMap(width, feature), SCALAR, (8, 16), {"x": "BTF", "sig": "B"})
+
+
+@pytest.mark.parametrize("feature", [
+    lambda self, sig: sig[:, None] * torch.arange(self.width).float()[None],
+    lambda self, sig: sig[:, None] * torch.ones(self.width)[None] / self.width,
+    lambda self, sig: F.one_hot((sig * 3).long(), self.width).float(),
+], ids=["ramp", "shrinking", "one-hot"])
+def test_input_feature_map_whose_rms_changes_with_the_width_rejects(feature):
+    """Each build's map is compared on the base build's draw of ``sig`` (drawn anew per build here), so the draw
+    cannot hide a ramp; a map shrinking with the width, or sparse like a one-hot, rejects as well."""
+    for seed in range(10):
+        torch.manual_seed(seed)
+        with pytest.raises(FrontendError, match="the input feature map's RMS changes with width"):
+            _scalar_trace(feature)
+
+
+def test_input_feature_map_that_is_zero_rejects():
+    with pytest.raises(FrontendError, match="the input feature map is zero on the traced draw"):
+        _scalar_trace(lambda self, sig: sig[:, None] * torch.zeros(self.width)[None])
+
+
+def _sin_cos_matmul(self, sig):
+    """transformers' spelling: a float32 matmul of the scalar column and the frequency row."""
+    angles = sig[:, None].float() @ self.frequencies[None]
+    return torch.cat([angles.sin(), angles.cos()], dim=-1)
+
+
+def test_input_feature_map_is_reevaluated_in_float64():
+    assert any(s.name == "input feature map" for s in _scalar_trace(_sin_cos_matmul).graph.stated)
+
+
+def test_input_feature_map_of_an_input_scaling_with_the_batch_keeps_each_builds_draw():
+    """``sig`` has the batch's extent, which differs between the builds: each build reads its own draw."""
+    class Batched(_ScalarMap):
+        def __init__(self, width, batch):
+            super().__init__(width, lambda self, sig: _sin_cos(self, sig.reshape(self.batch)))
+            self.batch = batch
+
+    traced = trace(Batched, lambda m: (torch.randn(m.batch, 4, m.width), torch.rand(m.batch)), None,
+                   {"x": "BTF", "sig": "B"}, axes={"width": (8, 16), "batch": (2, 4)})
+    assert any(s.name == "input feature map" for s in traced.graph.stated)
+
+
+def test_sin_cos_input_feature_map_enters_as_a_dense_input():
+    """Its mean square is 1/2 at every width, on any draw of ``sig``."""
+    for seed in range(10):
+        torch.manual_seed(seed)
+        traced = _scalar_trace(_sin_cos)
+        assert any(s.name == "input feature map" for s in traced.graph.stated)
+        embed = next(op for op in traced.graph.ops if op.param is traced.graph.params["embed.weight"])
+        assert embed.inputs[0].producer is None and embed.inputs[0].encoding == "dense"
+
+
+def test_graph_check_compares_input_gradients():
+    """A module equal in value and parameter gradients but not in its input's gradient fails the check."""
+    class Shifted(_Block):
+        def forward(self, x):
+            return super().forward(x) + (x - x.detach()).sum()
+
+    traced = _trace(lambda self, y: y)
+    model, inputs = Shifted(8, lambda self, y: y), (torch.randn(2, 4, 8),)
+    gm = _symbolic_trace(model, inputs)
+    with pytest.raises(FrontendError, match="graph check input gradient for input 0 differs"):
+        _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs))
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("timestep, layout", [(torch.tensor(7), ""), (torch.tensor([0.3, 2.5]), "B")],
+                         ids=["integer", "per-sample float"])
+def test_input_feature_map_enters_through_a_linear_map(timestep, layout, use_export):
+    """A diffusion timestep's sinusoidal embedding (an integer, or SD3's float per sample) is a dense input of the
+    time-embedding linear map; any other use rejects."""
+    module = _Timestep if layout == "" else _PerSample
+    example = lambda m: (torch.randn(len(timestep.reshape(-1)), 4, 8), timestep)  # noqa: E731
+    traced = trace(module, example, (8, 16), {"x": "BTF", "timestep": layout}, use_export=use_export)
+    assert any(s.name == "input feature map" for s in traced.graph.stated)
     with pytest.raises(FrontendError, match="only through a linear map"):
-        trace(lambda width: _Timestep(width, consume=True), example, (8, 16), {"x": "BTF", "timestep": ""})
+        trace(lambda width: module(width, consume=True), example, (8, 16), {"x": "BTF", "timestep": layout},
+              use_export=use_export)
 
 
 def test_identity_dropout_reads_any_layout():
@@ -283,10 +390,10 @@ def _centred(self, y):
     return self.table[top: top + y.shape[1]]
 
 
-def _check_at(model, inputs, traced):
-    """The graph-equals-model check at other inputs than the trace's."""
+def _check_at(model, inputs, traced, ratios=None):
+    """The graph-equals-model check at other inputs (and with ``ratios`` other scales) than the trace's."""
     gm = _symbolic_trace(model, inputs)
-    _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs))
+    _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs), ratios)
 
 
 @pytest.mark.parametrize("use_export", [False, True])
@@ -376,17 +483,66 @@ def test_runtime_table_selection_outside_its_class_rejects(body, message, use_ex
         trace(lambda width: _Cropped(width, body), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
 
 
+class _GrowingCrop(nn.Module):
+    """SD3's position table: a sin-cos buffer over an 8 x 8 grid and the width, centre-cropped to the input's grid
+    and added to its patch tokens (width-valued reshapes, ``sincos`` 2-D)."""
+
+    def __init__(self, width, view="2d"):
+        super().__init__()
+        self.width, self.view = width, view
+        self.proj = nn.Linear(width, width, bias=False)
+        self.out = nn.Linear(width, 3, bias=False)
+        self.register_buffer("table", _sincos(64, width)[None])
+
+    def forward(self, x):
+        b, h, w, _ = x.shape
+        if self.view == "prefix":
+            crop = self.table[:, : h * w]
+        else:
+            top, left = (8 - h) // 2, (8 - w) // 2
+            grid = self.table.reshape(1, 8, 8, -1)[:, top: top + h, left: left + w, :]
+            crop = grid.reshape(1, -1, grid.shape[-1])
+        return self.out(self.proj(x).reshape(b, h * w, -1) + crop)
+
+
+GRID = lambda m: (torch.randn(2, 2, 3, m.width),)  # noqa: E731
+
+
+@pytest.mark.parametrize("view", ["2d", "prefix"])
+def test_runtime_selection_of_a_growing_buffer_replays_on_the_loaded_buffer(view):
+    """The crop is replayed at the runtime grid on the buffer loaded at each width; the width-valued reshape reads the
+    feature `Dim` (8 and 16 in the two builds)."""
+    traced = trace(lambda width: _GrowingCrop(width, view), GRID, (8, 16), {"x": "BHWF"}, use_export=True)
+    offset = next(op for op in traced.graph.ops if op.kind == "offset")
+    assert offset.attrs["buffer"] == "table" and "table_value" not in offset.attrs
+    assert any(isinstance(arg, Dim) for _, args in offset.attrs["table_selection"] for arg in args) == (view == "2d")
+    for width, h, w in ((8, 2, 3), (16, 2, 3), (8, 5, 4), (16, 3, 3)):
+        _check_at(_GrowingCrop(width, view), (torch.randn(2, h, w, width),), traced, traced.ratios({"width": width}))
+
+
 @pytest.mark.parametrize("use_export", [False, True])
-def test_runtime_selection_of_a_growing_table_rejects(use_export):
-    """A crop of a buffer that grows with the width (SD3's sin-cos table) would replay on the table loaded per scale."""
+def test_runtime_selection_of_a_growing_table_that_is_no_buffer_rejects(use_export):
+    """A growing table that is a plain attribute has no values at other scales to replay the selection on."""
     class Growing(_Block):
         def __init__(self, width):
             super().__init__(width, lambda self, y: y + self.table[: y.shape[1]])
-            self.register_buffer("table", torch.linspace(-1.0, 1.0, 8 * width).reshape(8, width))
+            self.table = torch.linspace(-1.0, 1.0, 8 * width).reshape(8, width)
 
     with pytest.raises(FrontendError, match=r"a fixed table selected by runtime extents grows with a scaling axis "
-                                            r"\[\(8, 8\), \(8, 16\)\]; replaying the selection"):
+                                            r"\[\(8, 8\), \(8, 16\)\] and is not a module buffer"):
         trace(Growing, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+
+
+def test_runtime_selection_differing_by_other_than_a_feature_size_rejects():
+    """A crop to width / 2 + 1 features (5 and 9) names no feature size."""
+    class Shifted(_GrowingCrop):
+        def forward(self, x):
+            b, h, w, _ = x.shape
+            crop = self.table[:, : h * w, : self.width // 2 + 1]
+            return self.out(self.proj(x).reshape(b, h * w, -1) + crop.sum(-1, True))
+
+    with pytest.raises(FrontendError, match="differs between builds other than by a feature size"):
+        trace(Shifted, GRID, (8, 16), {"x": "BHWF"}, use_export=True)
 
 
 @pytest.mark.parametrize("factory", ["zeros", "ones"])
@@ -899,6 +1055,52 @@ def test_top_level_frequency_buffer_serves_every_block():
     with torch.no_grad():
         recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 16, "depth": 2}))
+
+
+def test_einsum_with_a_summed_label_of_size_above_one_is_not_rope():
+    """``ik,jk->ij`` sums k over 5 positions of the first factor: 5 t f, not a product of the two."""
+    angles = lambda positions, frequencies: torch.einsum(  # noqa: E731
+        "ik,jk->ij", positions[:, None].float().expand(-1, 5), frequencies[:, None])
+    with pytest.raises(FrontendError, match="its angle table is not cat.f, f. over the last axis"):
+        trace(lambda width: _Rotary(width, angles=angles), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
+
+
+def test_lint_states_why_a_buffer_loading_graph_is_unchecked():
+    from tensor_engine import lint
+    traced, _ = _rope()
+    (finding,) = [f for f in lint(traced) if f.kind == "unchecked"]
+    assert "the graph loads module buffers ['inv_freq'], which a trace does not keep" in finding.reason
+
+
+class _TwoRotations(_Rotary):
+    """Two RoPEs (base 10^4 and 10^6 frequency buffers) of one query sharing its rotate_half."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.body = _TwoRotations.attend
+        self.register_buffer("slow_freq", _inverse_frequencies(self.head_dim, 1e6))
+
+    @staticmethod
+    def attend(self, y):
+        b, t, _ = y.shape
+        q = y.view(b, t, -1, self.head_dim).transpose(1, 2)
+        rotated = _rotate_half(q)
+        outputs = []
+        for frequencies in (self.inv_freq, self.slow_freq):
+            freqs = _times(torch.arange(t), frequencies)
+            emb = torch.cat((freqs, freqs), dim=-1)
+            outputs.append(q * emb.cos()[None, None] + rotated * emb.sin()[None, None])
+        q = outputs[0] + outputs[1]
+        return F.scaled_dot_product_attention(q, q, q).transpose(1, 2).reshape(b, t, -1)
+
+
+def test_two_rotations_sharing_rotate_half_leave_no_dead_ops():
+    """The shared rotate_half is read only by the two ropes, so neither its slices nor its concat stay in the graph."""
+    traced = trace(_TwoRotations, TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
+    kinds = _kinds(traced)
+    assert kinds.count("rope") == 2 and "concat" not in kinds
+
+
 class _Convolutions1d(nn.Module):
     """Whisper's front end: a stride-1 and a stride-2 Conv1d over (batch, channel, time), then token features."""
 

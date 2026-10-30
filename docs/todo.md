@@ -724,7 +724,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        fresh draw that `init_` redraws, keeping its values needs `pretrained`). Train-mode Whisper rejects exactly:
        LayerDrop branches on a random draw, even at layerdrop 0. The open items are top-k MoE
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
-       recognition; runtime-derived selectors (SD3's cropped position table); runtime padding masks
+       recognition; SD3's head split of tokens whose positions come from a conv and flatten (splitting the features of a
+       recorded physical layout needs a redistribution rule); runtime padding masks
        (reject up front, naming the input: the attention moments and unit-scaling / first-step / limit constants
        need the per-sequence visible-key distribution, a data statistic, and a runtime mask mode).
        Learned score biases (T5) trace as `score_bias`; its per-row pair counts are constants valid only at the traced
@@ -779,6 +780,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        and output tap-count fans (attrs); depends on PR #15/#16 (formal/TensorEngine/Rules/, rule language), do after
        they merge;
        cross-build pool configurations, dtype-changing reductions, and unequal-rank virtual broadcasts reject.
+       An input feature map's Θ(1) RMS is checked by comparing the builds on one draw of its data inputs (exponent
+       tolerance 1/16): a map of a random per-build table (`sin(t * B)`, B ~ N(0, 1)) varies by more than that between
+       small builds and rejects; its RMS law is not derivable from two builds. A sin-only map whose RMS only converges
+       (`cat(sin(a), sin(1.7 a))`) can likewise reject at that tolerance.
        The rope op's frequency-vector form (a module buffer, or frequencies recorded at a fixed head size) has no
        Lean executable op or differential case (`Ops.rope` takes a base). Rope frequencies computed in forward from a
        literal pow base are checked as base^(-2i/d) at the traced head sizes only. `lint`'s liveness cannot execute a
@@ -791,7 +796,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        runtime-variable execution after splitting a position axis or merging it with a non-position axis
        (need executable redistribution rules),
        uses of a runtime-selected fixed table other than views, selections, + and * (e.g. a scalar multiple of it),
-       and selection arguments that scale with the width (SD3's crop reshapes to the width; with growing tables),
+       selection arguments that scale with the width other than as a feature size, and multiplying by a growing
+       runtime-selected buffer,
        a fixed table indexed by a tensor built from the batch extent (`table[arange(x.shape[0])]`) is frozen at the
        traced batch, not rejected,
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,

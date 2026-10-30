@@ -6,7 +6,7 @@ import math
 from .. import provenance, rulelang
 from ..assumptions import LOADED_TABLE_ENTRIES
 from ..capture import shifted
-from ..graph import Graph, Tensor, count_value
+from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
 from .base import MASKED, Primitive
@@ -173,9 +173,14 @@ def _constant(op, like=None, ctx=None, whole=False):
             return table
         if ctx is None or ctx.runtime_size is None:
             raise ValueError(f"offset {op.output.name}: a runtime-selected table needs the runtime extents")
-        return selected_table(table, op.attrs["table_selection"], lambda extent: ctx.runtime_size(*extent[1:]))
+        return selected_table(table, op.attrs["table_selection"], _extent(ctx))
     if "buffer" in op.attrs and like is not None and ctx is not None and ctx.buffer is not None:
         value = ctx.buffer(op.attrs["buffer"])
+        if whole:
+            return value.to(dtype=like.dtype, device=like.device)
+        if "table_selection" in op.attrs:   # selected at the runtime extents and the current feature sizes
+            return selected_table(value, op.attrs["table_selection"], _extent(ctx)).to(dtype=like.dtype,
+                                                                                       device=like.device)
         if "buffer_order" in op.attrs:      # a table broadcast from the trailing axes, in executor order
             value = value.reshape((1,) * (op.attrs["physical_rank"] - value.ndim) + tuple(value.shape))
             value = value.permute(op.attrs["buffer_order"]).to(dtype=like.dtype, device=like.device)
@@ -185,3 +190,8 @@ def _constant(op, like=None, ctx=None, whole=False):
             value = value.reshape(shape).to(dtype=like.dtype, device=like.device)
         return -value if op.attrs.get("buffer_negate") else value
     raise NotImplementedError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
+
+
+def _extent(ctx):
+    """The value of a selection's leaf at ``ctx``: a feature `Dim`'s size or a graph input's runtime extent."""
+    return lambda extent: ctx.size(extent) if isinstance(extent, Dim) else ctx.runtime_size(*extent[1:])
