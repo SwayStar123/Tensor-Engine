@@ -364,22 +364,54 @@ def test_a_tied_matrix_takes_a_tangent_step_in_every_use_s_ball(manifold, rows, 
     assert max(norm_value(use, 0, a) for use in uses) <= 1 + 1e-10
 
 
+def _independent_upper_in_all(g, w, balls, constraint, per, side):
+    """An upper bound on max <g, A> over tangent A in every ball, sharing nothing with ADMM or SLSQP (weak duality):
+    for any normal N and split g - N = sum_i X_i, <g, A> = <g - N, A> <= sum_i r_i ||X_i||_*; the sum is minimised by
+    L-BFGS on its smoothing (as `_independent_upper`, delta -> 1e-9 |g|) and evaluated unsmoothed."""
+    shape, normal = w.shape, null_space(_tangent_basis(w, constraint, per, side).T)
+    radii, size = [_radius(b, shape) for b in balls], g.size
+
+    def parts(x):
+        n, rest = normal @ x[:normal.shape[1]], x[normal.shape[1]:].reshape(len(balls) - 1, *shape)
+        return n, [*rest, g - n.reshape(shape) - rest.sum(0)]
+
+    def smoothed(x, delta):
+        n, ys = parts(x)
+        values, gradients = zip(*(_smoothed_dual(y, b, delta) for y, b in zip(ys, balls)))
+        last = radii[-1] * gradients[-1]
+        gx = [radii[i] * gradients[i] - last for i in range(len(balls) - 1)]
+        return sum(r * v for r, v in zip(radii, values)), np.concatenate([-(normal.T @ last.ravel()), *map(np.ravel, gx)])
+    x = np.zeros(normal.shape[1] + (len(balls) - 1) * size)
+    for delta in 10.0 ** -np.arange(1, 10) * np.linalg.norm(g):
+        x = minimize(smoothed, x, args=(delta,), jac=True, method="L-BFGS-B",
+                     options=dict(maxiter=10000, gtol=1e-14)).x
+    return sum(r * _blocks(y, b)[0].sum() for r, y, b in zip(radii, parts(x)[1], balls))
+
+
 @pytest.mark.parametrize("manifold", [Stiefel, Manifold], ids=["stiefel", "sphere"])
-@pytest.mark.parametrize("seed", [0, 1])
-def test_a_tied_tangent_step_is_within_max_one_c_of_the_optimum_over_every_ball(manifold, seed):
-    """A 2 x 5 tied view (the head governs, C = sqrt(5) / 2 > 1; the step is rescaled): the executed step's descent is
-    at least OPT_T / max(1, C) (1 - gap) for OPT_T the optimum over tangent A in the lookup's and the head's balls,
-    found by SLSQP over a tangent basis (sharing nothing with ADMM), and at most OPT_T."""
-    group, w, g, a = _tied_step(manifold, 2, 5, seed, tangent_gap=1e-6)
+@pytest.mark.parametrize("rows, cols, seed", [(2, 5, 0), (2, 5, 1), (2, 8, 0), (3, 20, 1)])
+def test_a_tied_tangent_step_is_within_max_one_c_of_the_optimum_over_every_ball(manifold, rows, cols, seed):
+    """Tied views with C = sqrt(vocab) / d > 1 (the head governs; the step is rescaled): the executed step's descent is
+    at least OPT_T / max(1, C) (1 - gap), OPT_T the optimum over tangent A in the lookup's and the head's balls,
+    bracketed by SLSQP over a tangent basis (a feasible value, below OPT_T) and a weak-duality bound (above it), both
+    sharing nothing with ADMM; and at most the upper bound."""
+    group, w, g, a = _tied_step(manifold, rows, cols, seed, tangent_gap=1e-6)
     norm = param_geometry(deep_transformer(tied=True))["embed"].norm
-    ((_, _, lead, span),) = plan(norm.uses, 2, 5)
+    ((_, _, lead, span),) = plan(norm.uses, rows, cols)
     c = math.exp(span)
-    assert lead.kind == "spectral" and c == pytest.approx(math.sqrt(5) / 2)
-    balls = [UnitBall("columns", (0.5, 0.0)), UnitBall("matrix", (-0.5, 0.5))]      # the lookup's, the head's
-    optimum = _independent_lower(g.numpy(), w.numpy(), balls, group["constraint"], group["per"], group["side"])
+    assert lead.kind == "spectral" and c == pytest.approx(math.sqrt(cols) / rows) and c > 1
+    assert max(norm_value(use, 0, a) for use in norm.uses) <= 1 + 1e-10
+    assert norm_value(norm.uses[0], 0, a) == pytest.approx(1)       # the lookup's ball binds: s > 1
+    # the uses' balls written out here (the lookup's columns of norm <= sqrt(d), the head's operator norm <=
+    # sqrt(vocab / d)), not read from `unit_ball`, which the test checks
+    balls = [UnitBall("columns", (0.5, 0.0)), UnitBall("matrix", (-0.5, 0.5))]
+    args = group["constraint"], group["per"], group["side"]
+    lower = _independent_lower(g.numpy(), w.numpy(), balls, *args)
+    upper = _independent_upper_in_all(g.numpy(), w.numpy(), balls, *args)
     descent = (g * a).sum().item()
-    assert descent >= optimum / max(1.0, c) * (1 - 1e-6)
-    assert descent <= optimum * (1 + 1e-6)
+    assert upper * (1 - 1e-4) <= lower <= upper * (1 + 1e-6)         # the bracket is tight: OPT_T is pinned
+    assert descent >= lower / max(1.0, c) * (1 - 1e-6)
+    assert descent <= upper * (1 + 1e-6)
 
 
 def test_a_tied_matrix_derives_and_executes_a_tangent_step():
@@ -422,14 +454,23 @@ def test_a_tied_matrix_derives_and_executes_a_tangent_step():
     assert max(norm_value(use, 0, a) for use in geometry.norm.uses) <= 1 + 1e-10
 
 
-def test_a_tangent_step_refuses_disjoint_slices():
-    """A packed bias read in disjoint slices has one governing use per slice, no one ball holds: refused, and a ball
-    with their uses refuses to rescale."""
+def test_a_tangent_step_refuses_what_no_one_ball_holds():
+    """Refused with the case's own reason: the exact option (its solve is the plain max-norm step's), disjoint slices
+    (one governing use each), a single use reading only a slice (the ball is on the whole view); and a ball with
+    several groups' uses refuses to rescale."""
+    from fractions import Fraction
+
     from tensor_engine.dual import Dual
     from tests.test_dual_max_norm import THIRDS, _packed
+    tied = param_geometry(deep_transformer(tied=True))["embed"]
+    with pytest.raises(DerivationError, match="exact tangent step over the intersection.*not implemented"):
+        Dual(exact=True).resolved(tied).unit_ball()
     thirds = Dual().resolved(param_geometry(_packed(THIRDS))["bias"])
-    with pytest.raises(DerivationError, match="one governing use reading the whole parameter"):
+    with pytest.raises(DerivationError, match="3 disjoint groups"):
         thirds.unit_ball()
+    half = Dual().resolved(param_geometry(_packed([(Fraction(0), Fraction(1, 2))]))["bias"])
+    with pytest.raises(DerivationError, match=r"reads only part \(Fraction\(0, 1\), Fraction\(1, 2\)\)"):
+        half.unit_ball()
     with pytest.raises(ValueError, match="not 3 groups"):
         UnitBall("columns", uses=thirds.uses).within_uses(torch.ones(1, 6))
 

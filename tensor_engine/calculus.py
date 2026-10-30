@@ -1444,7 +1444,11 @@ TANGENT_STEP = Stated(
     "tangent step: undamped, unit norm, the transform's step size",
     "The tangent step (`tangent`) is undamped by choice (eps None, noise powers (0, None)): scale-invariant and "
     "discontinuous where the gradient's tangent part vanishes, so that part is assumed to stay above the noise floor "
-    "(`state['tangent_share']` reports it). It has unit norm and is optimal to the relative gap `tangent_gap`. The "
+    "(`state['tangent_share']` reports it). It has unit norm and is optimal to the relative gap `tangent_gap`; in a "
+    "max of uses' norms (a tied parameter) it is the governing use's such step divided by s = max(1, the uses' norms "
+    "of it), so of norm 1/s there and within max(1, C) / (1 - gap) of the optimum over every use's ball, where s <= "
+    "max(1, C) is Θ(1) along the scaling axes only because the governing use is derived up to Θ(1) "
+    "(`ParamNorm.governs`). The "
     "rules read its entry scale and per-use output change as the transform's LMO step's: the normal space (n(n+1)/2 of "
     "a tall n-column Stiefel matrix's m n directions; one per sphere) removes a bounded fraction of the step's "
     "directions and of its action on the inputs.")

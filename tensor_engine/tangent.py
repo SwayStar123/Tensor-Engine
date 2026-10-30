@@ -12,8 +12,9 @@ and the certificate are float64, so the step is tangent to float64 rounding (amp
 manifold) with unit norm and optimal to the relative gap ``gap``. Not reaching it in ``iterations`` raises.
 
 In a max of uses' norms (`max_norm`) the step is that of the governing use's ball, divided by s = max(1, max_j n_j) of
-its step (`UnitBall.within_uses`): tangent, in every use's ball, and within max(1, C) of the optimum over their
-intersection (claim `max_norm_step` (g) with P the tangent space, since that intersection lies in the governing ball).
+its step (`UnitBall.within_uses`): tangent, in every use's ball (norm 1/s in the governing one), and with descent at
+least (1 - ``gap``) / max(1, C) of the optimum over their intersection: within max(1, C) of an exact LMO, the LMO to
+``gap`` (claim `max_norm_step` (g) with P the tangent space; the intersection lies in the governing ball).
 
 Cost per step, machine-dependent; measured single-threaded on one CPU (float32, gap 1e-3; another machine measured
 1.8-2.4 s, 220-280x, at 512 x 256): Muon's ~15x a raw Newton-Schulz step for a square
@@ -81,8 +82,8 @@ class UnitBall:
 
     def within_uses(self, a):
         """The tangent step ``a`` of this ball's optimum divided by max(1, max_j n_j(a)): still tangent, in every use's
-        ball, within max(1, C) of the optimum over their intersection (`max_norm.rescaled`, claim `max_norm_step`
-        (g) with P the tangent space). ``a`` itself without ``uses``."""
+        ball, within max(1, C) of an exact LMO's descent over their intersection, the LMO to `steepest`'s gap
+        (`max_norm.rescaled`, claim `max_norm_step` (g) with P the tangent space). ``a`` itself without ``uses``."""
         if not self.uses:
             return a
         groups = max_norm.plan(self.uses, *a.shape)
