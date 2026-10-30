@@ -1,9 +1,10 @@
 """Stochastic rounding (SR) of stored weights as a noise source beside the batch noise (`sde.schedule`).
 
 SR of x between grid neighbours a <= |x| < b is unbiased with variance (|x| - a)(b - |x|). With w on the grid and
-x = w + Δ normal, u|x| < b - a <= 2u|x| (u = `Format.unit_roundoff`), so Var_SR <= min(2u|x||Δ|, u^2 |x|^2): relative,
-hence gauge-invariant. SR errors and batch noise are martingale increments, so each accumulates as the sum of its
-per-step variances; the batch noise reaches the weight through the first-moment filter (`RoundingNoise.accumulated`).
+x = w + Δ normal, u|x| < b - a <= 2u|x| (u = `Format.unit_roundoff`), so Var_SR <= min(2u|x||Δ|, u^2 |x|^2)
+(`STOCHASTIC_ROUNDING_VARIANCE`): relative, hence gauge-invariant. SR errors and batch noise are martingale increments,
+so each accumulates as the sum of its per-step variances; the batch noise reaches the weight through the first-moment
+filter (`RoundingNoise.accumulated`).
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from fractions import Fraction
 
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import Optimizer
+from ..claims import STOCHASTIC_ROUNDING_VARIANCE
 from ..exponents import Mono
 from ..formats import Format
 from ..sde import TrainingScale, Undetermined, parameter_schedules
@@ -21,8 +23,14 @@ from ..solve import Derivation
 from .quantity import Open, Quantity, monomial, scheduled
 from .stagnation import INDEPENDENT_STEP, StepLaw
 
-NORMAL_RANGE = Stated("normal-range storage", "For the bound: stored weights and their stepped values are normal "
-                      "numbers of the format (no subnormal spacing, no overflow), so the grid spacing is relative.")
+NORMAL_RANGE = Stated("normal-range storage", "For the bound: the stepped values w + Δ are normal numbers of the "
+                      "format (no subnormal spacing, no overflow), so the grid spacing is relative; Gaussian "
+                      "entries below min_normal violate it, materially for fp16, e5m2 and e4m3.")
+RMS_READING = Stated("SR bound at RMS values", "The pointwise bound min(2u|x||Δ|, u^2 x^2) at x = w + Δ is read at "
+                     "RMS values with |x| the stored weight RMS: the mean over entries is at most min(2u rms(x) "
+                     "rms(Δ), u^2 rms(x)^2) (Cauchy-Schwarz) and rms(x)^2 = rms(w)^2 + rms(Δ)^2 under "
+                     "INDEPENDENT_STEP, so the reading needs the step RMS small against the weight RMS (else it "
+                     "is low by up to a factor 1 + (Δ/w)^2).")
 NOISE_ENTRY_SCALE = Stated("batch-noise entry scale", "The step's batch-noise part has the step's width and depth "
                            "entry exponents; their ratio is a base-point constant.")
 ROUNDING_POSITION = Stated("rounding position", "The rounding position is frac(|Δ| / ulp) at the stepped value's "
@@ -44,7 +52,7 @@ def neighbours(fmt: Format, x: Fraction) -> tuple[Fraction, Fraction]:
 def sr_variance(fmt: Format, x: Fraction) -> Fraction:
     """Exact variance (|x| - a)(b - |x|) of stochastically rounding x."""
     low, high = neighbours(fmt, x)
-    return (abs(Fraction(x)) - low) * (high - abs(Fraction(x)))
+    return STOCHASTIC_ROUNDING_VARIANCE.evaluate(magnitude=abs(Fraction(x)), low=low, high=high)
 
 
 def grid(x, fmt: Format):
@@ -66,9 +74,9 @@ def stochastic_round(x, fmt: Format, generator):
 
 
 def rounding_variance(x, fmt: Format):
-    """`sr_variance` of each entry of a float32 or float64 tensor, in float64 (exact)."""
+    """`sr_variance` of each entry of a float32 or float64 tensor, in float64 (exact for float32 entries)."""
     magnitude, low, spacing = grid(x, fmt)
-    return (magnitude - low) * (low + spacing - magnitude)
+    return STOCHASTIC_ROUNDING_VARIANCE.evaluate(magnitude=magnitude, low=low, high=low + spacing)
 
 
 def _position_variance(r: float, law: StepLaw) -> float:
@@ -117,7 +125,8 @@ class RoundingNoise:
     """Per-step SR variance of a parameter's stored entries against the lifetime diffusion of its step's batch noise.
 
     ``weight``, ``update`` and ``diffusion`` are the stored weight's entry RMS, one step's entry RMS and the RMS
-    lifetime displacement of one step's batch noise, all at constant peak lr; |W| stands for the stepped |w + Δ|."""
+    lifetime displacement of one step's batch noise, all at constant peak lr; |W| stands for the stepped |w + Δ|, read
+    as ``weight`` (`RMS_READING`)."""
     param: str
     format: Format
     weight: Quantity | Undetermined
@@ -132,6 +141,12 @@ class RoundingNoise:
             if isinstance(part, Undetermined):
                 return part
         return self.weight, self.update, self.diffusion
+
+    def _bound(self) -> tuple[float, float]:
+        """(linear u, square u^2): Var_SR <= min(linear u |x||Δ|, square u^2 |x|^2) at |x| = |W|, |Δ| = the step."""
+        u = self.format.unit_roundoff
+        return (float(STOCHASTIC_ROUNDING_VARIANCE.value("linear") * u),
+                float(STOCHASTIC_ROUNDING_VARIANCE.value("square") * u ** 2))
 
     @staticmethod
     def _pieces(known: tuple[Quantity, Quantity, Quantity]) -> tuple[Mono, Mono]:
@@ -153,14 +168,16 @@ class RoundingNoise:
         return *self._pieces(known), tuple(Open(opened, why) for why, opened in axes.items())
 
     def variance(self, ratios: Mapping[str, float], lr_scale: float = 1.0, law: StepLaw | None = None) -> float:
-        """Per-entry SR variance at the sizes and lr scale: the bound, or its expectation under ``law``
+        """Per-entry SR variance at the sizes and lr scale: the bound (`RMS_READING`), or its expectation under ``law``
         (`expected_variance`: GAUSSIAN_ENTRIES, INDEPENDENT_STEP, ROUNDING_POSITION)."""
         known = self._known()
         if isinstance(known, Undetermined):
             raise ValueError(f"{self.param}: {known}")
         w, du = known[0].at(ratios), known[1].at(ratios) * lr_scale
-        u = float(self.format.unit_roundoff)
-        return min(2 * u * w * du, (u * w) ** 2) if law is None else expected_variance(self.format, w, du, law)
+        if law is not None:
+            return expected_variance(self.format, w, du, law)
+        linear, square = self._bound()
+        return min(linear * w * du, square * w ** 2)
 
     def ratio(self, ratios: Mapping[str, float], law: StepLaw | None = None) -> float:
         """SR variance over the step's batch diffusion at the sizes, at constant lr and away from the run's end."""
@@ -189,9 +206,10 @@ class RoundingNoise:
                 or any(part.open and axis in part.open.axes for part in known)):
             return None
         w, du, s = known
-        u = float(self.format.unit_roundoff)
+        linear, square = self._bound()
         small, large = self._pieces(known)
-        pieces = (Quantity(small, 2 * u * w.base * du.base / s.base ** 2), Quantity(large, (u * w.base / s.base) ** 2))
+        pieces = (Quantity(small, linear * w.base * du.base / s.base ** 2),
+                  Quantity(large, square * (w.base / s.base) ** 2))
         at_base = dict.fromkeys(small.axes | large.axes | {axis}, 1.0)
         sizes = {piece.crossing(threshold, axis, base_size) for piece in pieces} - {None}
         return tuple(sorted(size for size in sizes if abs(math.log(
@@ -211,6 +229,6 @@ def rounding_noise(d: Derivation, optimizer: Optimizer, training: TrainingScale 
         parts = (weight if isinstance(weight, Undetermined) else Quantity(weight, values[0]),
                  scheduled(step, s.update, s.axes, values[1]), scheduled(step, s.step_diffusion, s.axes, values[2]))
         result[name] = RoundingNoise(name, fmt, *parts, s.steps, s.one_minus_beta1 + s.steps,
-                                     (NORMAL_RANGE, NOISE_ENTRY_SCALE, GAUSSIAN_ENTRIES, INDEPENDENT_STEP,
+                                     (NORMAL_RANGE, RMS_READING, NOISE_ENTRY_SCALE, GAUSSIAN_ENTRIES, INDEPENDENT_STEP,
                                       ROUNDING_POSITION, *s.assumes))
     return result

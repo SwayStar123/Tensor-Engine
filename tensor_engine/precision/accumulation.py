@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from ..assumptions import BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, Choice, Stated
+from ..claims import ROUND_NEAREST_STALL
 from ..exponents import Mono, Scale
 from ..formats import Format
 from ..primitives import of
@@ -36,15 +37,17 @@ class AccumulationError:
     rounding: Rounding
     error: Quantity             # rms error relative to the result's rms (mean-independent errors)
     worst: Quantity             # mean |error| relative to the result's rms, for any rounding: u_r K (u_r = 2u: SR)
-    swamping: Quantity | None   # round to nearest: u |result| / |term|, exponent the gain R
+    swamping: Quantity | None   # round to nearest: move u |result| / |term| (ROUND_NEAREST_STALL), exponent gain R
     stated: tuple[Stated, ...]
     rho: Fraction | None = None         # round to nearest: the gain is K^rho (`_gain_fraction`)
     why: str | None = None              # round to nearest: why the gain is no power of K
 
     def breaks(self, tolerance: float, axis: str, base_size: float) -> float | None:
         """An UPPER BOUND on the safe size along ``axis`` of a ``format`` accumulator: where ``error`` reaches
-        ``tolerance``, or round to nearest stagnates first (u |result| = |term|: a typical term can be absorbed, the
-        half spacing being in (u|s|/2, u|s|]; certainly from twice that, and earlier for terms with mass near zero).
+        ``tolerance``, or round to nearest stagnates first (`ROUND_NEAREST_STALL`: no term t is absorbed into a normal
+        partial sum s while |t| > u|s|, read at RMS values with |s| <= |result| (`BOUNDED_PARTIAL_SUMS`); past it a
+        typical term can be absorbed, the half spacing being in (u|s|/2, u|s|]; certainly once u|s| > 2|t|, and earlier
+        for terms with mass near zero).
         None when neither grows along ``axis`` or a base value is missing."""
         crossings = [self.error.crossing(tolerance, axis, base_size)]
         if self.swamping is not None:
@@ -81,7 +84,8 @@ def _error(op: str, s: Accumulation, fmt: Format, rounding: Rounding, base: int 
     if not nearest:
         return AccumulationError(op, s, fmt, rounding, error, worst, None, stated)
     rho, why = _gain_fraction(gain, k)
-    swamping = Quantity(gain, None if base is None or rho is None else u * base ** float(rho))
+    move = float(ROUND_NEAREST_STALL.value("move"))
+    swamping = Quantity(gain, None if base is None or rho is None else move * u * base ** float(rho))
     return AccumulationError(op, s, fmt, rounding, error, worst, swamping, stated, rho, why)
 
 

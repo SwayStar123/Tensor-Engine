@@ -48,7 +48,8 @@ def _module_label(module: ModuleType) -> str:
 
 # engine modules outside the primitive / transform registries whose rules read claims (scanned whole: their functions
 # and the methods of the classes they define)
-RULE_MODULES = ("sde", "calculus", "tp.claim_bridge", "capture")
+RULE_MODULES = ("sde", "calculus", "tp.claim_bridge", "capture", "precision.stagnation", "precision.rounding",
+                "precision.accumulation")
 
 
 def module_functions(module: ModuleType) -> list[tuple[str, FunctionType]]:
