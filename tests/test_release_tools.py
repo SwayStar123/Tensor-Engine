@@ -1,6 +1,7 @@
 import csv
 import json
 import math
+import random
 import shutil
 
 import pytest
@@ -767,6 +768,10 @@ def _stage2_fixture(root):
             _save_generated(root, sweep.generate("small", stage, phase, root / "runs"))
     for phase in ("target", "target-seeds"):
         _save_generated(root, sweep.generate("small", "T", phase, root / "runs"))
+    _passing_parity(root)
+
+
+def _passing_parity(root):
     (parity,) = sweep.generate("small", "T", "parity", root / "runs")
     _write_run(
         root,
@@ -894,20 +899,27 @@ def test_gate_2_3_counts_a_diverged_seed_as_infinite(tmp_path):
     assert _gate_status("2", tmp_path, "2.3") == "PASS"    # only SP diverged
 
 
-def _save_generated(root, configs, engine_drift=0.0):
+def seed_noise(config):
+    """A deterministic per-run loss offset: small for seed 1, large enough for seeds 2 and 3 to move the seed-averaged
+    best point off the seed-1 best (where the ladder ran them)."""
+    return (0.01 if config["seed"] == 1 else 0.08) * random.Random(config["name"]).uniform(-1, 1)
+
+
+def _save_generated(root, configs, engine_drift=0.0, noise=True):
     for config in configs:
         lr = config["log2_lr"]
         if config["arm"] == "sp":
             optimum = -10 - 0.5 * math.log2(config["width"] / 256)
         else:
             optimum = -8 + engine_drift * math.log2(config["width"] / 256)
+        loss = 1 + 0.2 * (lr - optimum) ** 2
         row = {
             **config,
-            "val_loss": 1 + 0.2 * (lr - optimum) ** 2 + (
+            "val_loss": loss + (seed_noise(config) if noise else 0) + (    # the target gates' test losses stay exact
                 math.log2(config["role_lr"][config["scan_role"]]) ** 2
                 if config.get("scan_role") else 0
             ),
-            "test_loss": 1 + 0.2 * (lr - optimum) ** 2,
+            "test_loss": loss,
             "finished": True,
             "gpu_seconds": 3600.0 * config["nodes"] * 4,
             "nonembedding_params": config["width"] ** 2 * config["depth"],
@@ -915,47 +927,21 @@ def _save_generated(root, configs, engine_drift=0.0):
         _write_run(root, row)
 
 
-def _synthetic_small_run(root, engine_drift=0.0):
+def _synthetic_small_run(root, engine_drift=0.0, noise=True):
+    def save(stage, phase):
+        configs = sweep.generate("small", stage, phase, root / "runs")
+        _save_generated(root, configs, engine_drift, noise)
+        return configs
+
     for stage in ("W", "L", "D", "P"):
-        _save_generated(
-            root, sweep.generate("small", stage, "grid", root / "runs"), engine_drift
-        )
-        _save_generated(
-            root, sweep.generate("small", stage, "extend", root / "runs"), engine_drift
-        )
-        _save_generated(
-            root, sweep.generate("small", stage, "seeds", root / "runs"), engine_drift
-        )
-    _save_generated(
-        root, sweep.generate("small", "T", "target", root / "runs"), engine_drift
-    )
-    _save_generated(
-        root, sweep.generate("small", "T", "target-seeds", root / "runs"), engine_drift
-    )
-    _save_generated(
-        root, sweep.generate("small", "T", "parity", root / "runs"), engine_drift
-    )
-    _save_generated(
-        root, sweep.generate("small", "X", "xglobal", root / "runs"), engine_drift
-    )
-    for _ in range(5):
-        generated = sweep.generate("small", "X", "xroles", root / "runs")
-        assert {row["scan_role"] for row in generated} == {
-            ("in", "hidden", "write", "out", "vector")[_]
-        }
-        _save_generated(root, generated, engine_drift)
-    _save_generated(
-        root, sweep.generate("small", "X", "xfinal", root / "runs"), engine_drift
-    )
-    _save_generated(
-        root, sweep.generate("small", "X", "xtransfer", root / "runs"), engine_drift
-    )
-    _save_generated(
-        root, sweep.generate("small", "X", "xtransfer-seeds", root / "runs"), engine_drift
-    )
-    _save_generated(
-        root, sweep.generate("small", "XT", "xtarget", root / "runs"), engine_drift
-    )
+        for phase in ("grid", "extend", "seeds"):
+            save(stage, phase)
+    for stage, phase in (("T", "target"), ("T", "target-seeds"), ("T", "parity"), ("X", "xglobal")):
+        save(stage, phase)
+    for role in ("in", "hidden", "write", "out", "vector"):
+        assert {row["scan_role"] for row in save("X", "xroles")} == {role}
+    for stage, phase in (("X", "xfinal"), ("X", "xtransfer"), ("X", "xtransfer-seeds"), ("XT", "xtarget")):
+        save(stage, phase)
 
 
 def test_xglobal_generates_only_the_unit_gauge_and_no_x_config_duplicates_a_p_config(tmp_path):
@@ -980,8 +966,34 @@ def test_xglobal_generates_only_the_unit_gauge_and_no_x_config_duplicates_a_p_co
         assert c["log2_lr"] == sweep.proxy_lr(rows, c["arch"], gauge=c["gauge"])    # P's optimum in the μP gauge
 
 
-def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
+def _averaged_best_moved(rows):
+    """Landscape curves whose seed-averaged best point is not their seed-1 best."""
+    curves = {}
+    for row in rows:
+        if row["stage"] in ("W", "L", "D", "P"):
+            key = (row["stage"], row["arch"], row["arm"], row["width"], row["depth"], row["tokens"])
+            curves.setdefault(key, {}).setdefault(row["log2_lr"], []).append(row)
+    return [
+        key for key, by_lr in curves.items()
+        if min(by_lr, key=lambda lr: sum(map(analyze.measured_loss, by_lr[lr])) / len(by_lr[lr]))
+        != analyze.best_lr([row for values in by_lr.values() for row in values])
+    ]
+
+
+def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_path):
     _synthetic_small_run(tmp_path)
+    _passing_parity(tmp_path)
+    assert _averaged_best_moved(analyze.load_runs(tmp_path))    # the fixture's seed noise exercises the anchor
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == ["PASS"] * 5
+    for seed in (2, 3):    # seed-1 best -8; seeds 2 and 3 make -7.5 the averaged best, whose neighbour -7 has seed 1 only
+        shape = {"stage": "W", "arch": "llama", "arm": "engine", "width": 256, "log2_lr": -7.5, "seed": seed}
+        path = _run_dir(tmp_path, **shape) / "final.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "val_loss": 0.9}))
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == ["PASS"] * 5
+
+
+def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
+    _synthetic_small_run(tmp_path, noise=False)    # the planted optima are exact only without seed noise
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
     output = collect.collect("2", tmp_path)
     assert _gate_status("2", tmp_path, "2.1") == "PASS"
