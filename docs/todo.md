@@ -18,16 +18,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 1. **Normalised-stream leftovers** (findings 2026-10-14, 2026-10-25, 2026-10-28, 2026-10-29). The exact norm min derives
    the external α = ½ rules. Open (`docs/research/hdepth_one_step.md`):
-   - Init transport: proved at fixed n ≥ 4 (stream ε = 0; stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12
-     within the hypotheses for every L ≥ 16 at n ≥ 32, and at n = 16 with window truncation), with explicit per-block
-     constants up to quadrature error, and width-uniform up to n^{o(1)} at every stream ε (numerically useless). Open:
-     for ε > 0 an expectation bound on G^c and ε of order one; the start block and drift bounds bind ε₀, Gordon's
-     bound on H₂ binds κ (20–40× loose); item 1's moving-frame reduction in Lean.
+   - Init transport: proved at fixed n ≥ 4 (stream ε = 0; stream ε > 0 with probability 1 − O(ε²) given the start
+     radius r₀ ≥ 1 − √ε, the shipped 1e-12 within the hypotheses for every L ≥ 16, ε₀ ≈ 2e-6), with explicit per-block
+     constants (certified Riemann-sum bounds; κ 1.7–3.7× loose), and width-uniform up to n^{o(1)} at every stream ε
+     (numerically useless). Item 1 in Lean is proved on an abstract equivariant block model
+     (`stream_transport_moving_frame`). Open: for ε > 0 an expectation bound on G^c (needs fourth moments) and ε of
+     order one; tie the Lean model to the shipped block (equivariance tested, not proved; R extended at antipodes;
+     h_0 fixed; stream ε = 0).
    - Trained transport (the assumption's clause at trained points), at fixed n uniformly in L: (M1) decoupling is
      refuted for the suffix, cotangent and updates (Hölder-½ coupling of ReLU patterns and Adam's sign-like step);
      fixed-n counting needs λ = O(n⁻¹L^-1/2) (moved-input flips ≈ nδ/π per block); the norm-based second-order bounds
-     do not close it, and no filtration exists for martingale tools. Open: cancellation of the mixed sign terms (a
-     noise-sensitivity statement) or robust transport over Adam's step box. Measured: full-interval B_1 and the cross
+     do not close it, and no filtration exists for martingale tools. The exchangeable-pair bootstrap fails too: a rotation
+     coupling (proved law-preserving, exact at init) makes the trained-input dependence Lipschitz, but the rest of the
+     coupled change falls like L^-0.34 against L^-0.61 with GELU under either Adam (6 seeds, one block): the ReLU flip
+     sets. Open: a signed bound (the flips changed by the coupling correlate with X_j only at O(c x_j m)) or robust
+     transport over Adam's step box. Measured: full-interval B_1 and the cross
      ratio flat to L = 4096 (n = 32). A Θ(1) linear
      response at Θ(1) lr also needs a second-order bound (B_2 > B_1 at lr .5) or the non-cancellation assumptions.
      Measured (not a bound): B_2/B_1 < 1 for lr below about .31 / .23 / .18 at steps 2 / 3 / 4 (n = 64, L = 16–64),
@@ -35,11 +40,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      steps, L = 256, n > 128 for the series and n > 256 for insertion.
    - The external skew-orthogonal Adam theorem stays unverified (parked 2026-10-23 after three rounds; numerically
      consistent; missing: (16)).
-   - α = ½ drift: first order and the |λ| kink derived (heuristic Z-dot); the kink matches exact finite-width sign
-     steps at L = 2–4. The O(λ²) term j = −(3/8)slope² + j_flip + j_x is derived except the flip-free remainder j_x
-     (measured; −0.1 to −0.6 where width-extrapolated, single-width values biased); r0 confirms k and the chord only.
-     Open: j_x, an independent check of j_flip, the 1/n offset b beyond its RMS terms (projections, overlaps, a 7–10%
-     gradient-side gap), and a non-heuristic width limit for a sign step.
+   - α = ½ drift: first order, the |λ| kink and the O(λ²) term from the heuristic Z-dot law; j_flip is checked by an
+     independent exact-in-λ width-limit evaluator (L = 2: .10400 ± .00005 vs .10397) and j_x is evaluated from the law
+     (no closed form). Open: a closed form for j_x; an unexplained r0 offset at n = 128 (−.0017 ± .0006); the 1/n
+     offset b beyond its RMS terms (projections, overlaps, and a +0.24 ± 0.035 n-unit gradient-side term in the active
+     units, cause unknown); a non-heuristic width limit for a sign step.
    - k-norm gain score read: settled as real, a forced corner (tradeoff a sketch). No shipped or zoo-variant model
      reaches the enforced-axis exact-check fallback (`coupled_unmet`; 660 derivations), so it stays tested by a patched
      check.

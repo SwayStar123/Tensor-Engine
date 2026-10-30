@@ -104,11 +104,11 @@ class _Basis:
         return self.cols.size
 
     def _parity_index(self, parity) -> int:
-        parity = None if parity is None else self.along(parity)
+        parity = None if parity is None else Parity.of(self.along(parity))
         for i, p in enumerate(self.parities):
             if p == parity:
                 return i
-        self.parities.append(None if parity is None else Parity.of(parity))
+        self.parities.append(parity)
         self._masks = {}
         return len(self.parities) - 1
 
