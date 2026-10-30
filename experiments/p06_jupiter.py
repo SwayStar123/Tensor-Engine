@@ -136,20 +136,32 @@ def release_python() -> str:
     return shlex.join(["apptainer", "exec", "--nv", container, python] if container else [python])
 
 
+def _throttles(elements: list[int]) -> list[int]:
+    """The `%K` of one-node arrays run at once: each K >= 1, the sum within MAX_NODES, nodes handed out round robin."""
+    if len(elements) > MAX_NODES:
+        raise ValueError(f"{len(elements)} arrays cannot run at once on MAX_NODES={MAX_NODES} nodes: submit fewer experiments")
+    throttles = [1] * len(elements)
+    for _ in range(MAX_NODES - len(elements)):
+        grown = [i for i, count in enumerate(elements) if throttles[i] < count]
+        if not grown:
+            break
+        throttles[min(grown, key=lambda i: (throttles[i], i))] += 1
+    return throttles
+
+
 def write_tasks(out_dir: Path, names: tuple[str, ...]) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     python = release_python()
-    total = 0
-    for name in names:
+    tasks = {name: [f"{python} -m experiments.p06_jupiter run {name} {task_id(i)}" for i in range(len(MATRIX[name]))]
+             for name in names}
+    elements = [math.ceil(len(lines) / 4) for lines in tasks.values()]    # pack.sbatch: 4 tasks per one-node element
+    for (name, lines), count, throttle in zip(tasks.items(), elements, _throttles(elements)):
         path = out_dir / f"p06_{name}.txt"
-        lines = [f"{python} -m experiments.p06_jupiter run {name} {task_id(i)}" for i in range(len(MATRIX[name]))]
-        nodes = math.ceil(len(lines) / 4)
         estimate = sum(_run_hours(name, task) for task in MATRIX[name])
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"{path}: {len(lines)} tasks; estimated {estimate:.1f} GPU-hours (placeholder)")
-        print(f"sbatch --account=$ACCOUNT --array=0-{nodes - 1}%{MAX_NODES} experiments/release/slurm/pack.sbatch {path} 4")
-        total += len(lines)
-    print(f"total: {total} tasks")
+        print(f'sbatch --account="$ACCOUNT" --array=0-{count - 1}%{throttle} experiments/release/slurm/pack.sbatch {path} 4')
+    print(f"total: {sum(map(len, tasks.values()))} tasks")
     print("before submitting, on the login node (compute nodes are offline): "
           + _in_release_env(f"{python} -m experiments.p06_jupiter prefetch"))
 

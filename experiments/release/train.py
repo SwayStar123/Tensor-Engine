@@ -35,6 +35,9 @@ from .data import Order, Shards
 
 
 LOG_EVERY = 10
+# Each rank traces the engine and imports before the first collective: the slowest node sets the wait. torch has no
+# public way to shorten the timeout of an initialised group, so a hung rank also holds the nodes this long.
+INIT_TIMEOUT_MINUTES = 60
 
 
 def is_logged(step, steps):
@@ -110,7 +113,7 @@ def _distributed(device):
     local = int(os.environ.get("LOCAL_RANK", "0"))
     if world > 1 and not dist.is_initialized():
         dist.init_process_group(
-            "nccl" if device.type == "cuda" else "gloo", timeout=timedelta(minutes=sweep.INIT_TIMEOUT_MINUTES)
+            "nccl" if device.type == "cuda" else "gloo", timeout=timedelta(minutes=INIT_TIMEOUT_MINUTES)
         )
     return rank, world, local
 

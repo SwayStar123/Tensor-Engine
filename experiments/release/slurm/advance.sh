@@ -1,5 +1,5 @@
 #!/bin/bash
-set -euo pipefail
+set -Eeuo pipefail
 variant=
 dry=false
 retry=false
@@ -15,6 +15,10 @@ done
 repo=$(git rev-parse --show-toplevel) || { echo "run advance.sh from the repository root" >&2; exit 1; }
 cd "$repo"    # the sbatch paths below are relative to the repository root
 : "${RELEASE_ROOT:?RELEASE_ROOT is not set: export RELEASE_ROOT=<path on SCRATCH>}"
+if [[ -n ${SLURM_JOB_ID:-} ]]; then    # inside the follow-up nobody watches the output: leave the failure where `status` looks
+    mkdir -p "$RELEASE_ROOT/advance"
+    trap 'echo "advance follow-up $SLURM_JOB_ID failed at line $LINENO: $BASH_COMMAND" >"$RELEASE_ROOT/advance/STOPPED"' ERR
+fi
 if [[ $variant == medium ]]; then
     summary=$RELEASE_ROOT/collect/2/summary.md
     [[ -f $summary ]] || { echo "Stage 3 requires $summary" >&2; exit 1; }
@@ -31,9 +35,11 @@ log=$RELEASE_ROOT/advance/log.jsonl
 mkdir -p "$RELEASE_ROOT/advance"
 active=()
 if [[ -f $log ]] && command -v squeue >/dev/null; then    # every job of the user but this follow-up itself
+    # %F: the array base id the log stores (%A is per element, gone from the queue once the base record leaves it)
+    queue=$(squeue -h -u "${USER:?}" -o '%F') || { echo "squeue failed: cannot tell which jobs are active" >&2; exit 1; }
     while IFS= read -r id; do
-        [[ $id == "${SLURM_JOB_ID:-}" ]] || active+=(--active-job "$id")
-    done < <(squeue -h -u "${USER:?}" -o '%A' | sort -u)
+        [[ -z $id || $id == "${SLURM_JOB_ID:-}" ]] || active+=(--active-job "$id")
+    done < <(sort -u <<<"$queue")
 fi
 retry_flag=()
 $retry && retry_flag=(--retry)
@@ -43,14 +49,14 @@ state=${fields[0]} phase=${fields[1]} sweep_phase=${fields[2]} stages=${fields[3
 echo "$reason"
 $retry && ! $dry && rm -f "$RELEASE_ROOT/advance/STOPPED"
 if [[ $state == failed ]]; then
-    printf '%s\n' "$reason" >"$RELEASE_ROOT/advance/STOPPED"
+    $dry || printf '%s\n' "$reason" >"$RELEASE_ROOT/advance/STOPPED"
     exit 1
 fi
 
-# a 10-minute job that reruns this script once the jobs $1 (colon-separated ids) have ended
+# a 30-minute job (decide re-reads every run's final.json on GPFS) that reruns this script once the jobs $1 (colon-separated ids) have ended
 follow_up() {
     local follow
-    follow=$(sbatch --parsable --account="${ACCOUNT:?}" --partition=booster --nodes=1 --time=00:10:00 --dependency="afterany:$1" --wrap="cd $(printf %q "$repo") && bash experiments/release/slurm/advance.sh --variant $variant")
+    follow=$(sbatch --parsable --account="${ACCOUNT:?}" --partition=booster --nodes=1 --time=00:30:00 --dependency="afterany:$1" --wrap="cd $(printf %q "$repo") && bash experiments/release/slurm/advance.sh --variant $variant")
     printf '{"kind":"followup","variant":"%s","phase":"%s","jobs":["%s"]}\n' "$variant" "$phase" "${follow%%;*}" >>"$log"
     echo "follow-up ${follow%%;*} after $1"
 }
@@ -101,8 +107,8 @@ jobs=()
 for i in "${!lists[@]}"; do
     job=$(sbatch --parsable --account="${ACCOUNT:?}" --nodes="${pairs[i]%:*}" --array="0-$((${pairs[i]#*:} - 1))${throttles[i]}" experiments/release/slurm/run.sbatch "${lists[i]}")
     jobs+=("${job%%;*}")
+    # after every sbatch (the latest record wins): a failure on a later one must not leave the earlier arrays unrecorded
+    printf '{"kind":"phase","variant":"%s","phase":"%s","jobs":[%s]}\n' "$variant" "$phase" "$(printf '"%s",' "${jobs[@]}" | sed 's/,$//')" >>"$log"
 done
-job_json=$(printf '%s\n' "${jobs[@]}" | "${release_python[@]}" -c 'import json,sys; print(json.dumps([x.strip() for x in sys.stdin if x.strip()]))')
-printf '{"kind":"phase","variant":"%s","phase":"%s","jobs":%s}\n' "$variant" "$phase" "$job_json" >>"$log"
 echo "$phase: ${jobs[*]}"
 follow_up "$(IFS=:; echo "${jobs[*]}")"

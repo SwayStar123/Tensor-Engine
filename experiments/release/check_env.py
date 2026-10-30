@@ -26,8 +26,9 @@ from experiments.models.llama import LlamaBlock
 from experiments.release import arms, preprocess
 from experiments.release.config import RunConfig
 from experiments.release.sweep import (
-    DEEPSEEK_DIMS, GPUS_PER_NODE, INIT_TIMEOUT_MINUTES, MAX_NODES, PROTOCOL, _estimate_params, _shape, base_config,
+    DEEPSEEK_DIMS, GPUS_PER_NODE, MAX_NODES, PROTOCOL, _estimate_params, _shape, base_config,
 )
+from experiments.release.train import INIT_TIMEOUT_MINUTES
 from tensor_engine import ADAM, lint
 
 
