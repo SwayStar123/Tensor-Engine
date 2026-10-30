@@ -1106,6 +1106,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - `gradient_scale=INIT` overstates W_q's SGD lr (understates Adam / Muon eps) by (T / D)^1/2 once T_eff > D (keys
       and values read from one input of width D); `damping` / `onset.orders` step-1 transients likewise. Route: the keys'
       and values' common producer from `provenance`, its width setting the T_eff / D term in `Contract.backward`.
+    - found in passing: MoE granularity conformance (`test_routing.py::test_granularity_conformance`) passes on 3
+      seeds only through one top-k flip; the 6-seed median routed change is about -0.45 against the engine's 0
+      (selection flips at 32 tokens?); grouped / hyperp delta W_o sits at its 0.25 tolerance (0.248).
 15. Validate the final-norm epsilon finding (large width; low priority).
 16. **Weight-decay principle.** Theory done (2026-10-04: claim `weight_decay_equilibrium`, `parameterize(decay_radius=...)`;
     `docs/done.md`). The default reading "update" reproduces the old lr·wd invariant by arithmetic; only "init" carries
