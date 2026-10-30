@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import torch
 
+from experiments import seeded_escape_curved as curved
 from experiments import seeded_escape_shipped as shipped
 from tensor_engine import ADAM, SGD, Mono, derive_for, lint
 from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal, SpectralBall, Sphere,
@@ -16,8 +17,8 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.onset import DegenerateInit, linearized_log_growth_factor
 from tensor_engine.parameterize import parameterize
 from tensor_engine.sde import TrainingScale, parameter_exposures, schedule
-from tensor_engine.seeded import (EscapeScaling, coupling, escape_scaling, escape_steps, momentum_log_growth,
-                                  path_reductions, product_pair, reduction_seed, reductions, reordered_sum_seed,
+from tensor_engine.seeded import (EscapeScaling, blocks, coupling, escape_scaling, escape_steps, momentum_log_growth,
+                                  pair_path, path_reductions, reduction_seed, reductions, reordered_sum_seed,
                                   stochastic_rounding_seed, symmetric_pairs)
 from tensor_engine.update_norms import UnitRMS
 
@@ -26,7 +27,7 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 def _pair_escape(left_lr, right_lr, cross, seed, threshold, beta=0.0, decay=0.0):
     """First step at which GD (heavy ball, decoupled decay: both factors times 1 - decay before the step, as
-    `EngineOptimizer`) on the product pair, seeded on its unstable direction, reaches threshold."""
+    `EngineOptimizer`) on the bilinear pair, seeded on its unstable direction, reaches threshold."""
     direction = np.array([math.sqrt(left_lr), math.sqrt(right_lr)])
     state = seed * direction / np.linalg.norm(direction)
     momentum = np.zeros(2)
@@ -39,7 +40,7 @@ def _pair_escape(left_lr, right_lr, cross, seed, threshold, beta=0.0, decay=0.0)
     raise AssertionError("no escape")
 
 
-def test_escape_steps_is_the_executed_product_pair_crossing():
+def test_escape_steps_is_the_executed_bilinear_pair_crossing():
     lam = linearized_log_growth_factor(0.5, 0.125, -0.75, -0.75)
     for seed in (1e-3, 1e-7, 1e-12):
         assert _pair_escape(0.5, 0.125, -0.75, seed, 1.0) == math.ceil(escape_steps(lam, seed))
@@ -190,22 +191,92 @@ def _copied_pair(right_zero: bool = True):
     return g
 
 
-def test_product_pair_is_read_from_the_graph():
-    product_pair(_linear_chain(), "W_1", "W_2")
-    product_pair(_residual_pair(), "W_a", "W_b")
+def _curved_pair(between: str):
+    """x -> W_1 -> ``between`` -> W_2: "square" multiplies W_1's output by itself, "norm" normalises it (no gain)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.input("x", d_in), n, "W_1")
+    h = g.mul(h, h, "sq") if between == "square" else g.norm(h, "ln", gain=False)
+    g.loss(g.linear(h, d_out, "W_2"))
+    return g
+
+
+def test_pair_path_is_read_from_the_graph():
+    frozen_bias = mlp(depth=3)
+    frozen_bias.freeze("b_h1")
+    accepted = [
+        (_linear_chain(), "W_1", "W_2", []),
+        (_residual_pair(), "W_a", "W_b", []),
+        (mlp(depth=3, biases=False), "W_h1", "W_h2", ["act"]),
+        (frozen_bias, "W_h1", "W_h2", ["bias", "act"]),
+        (_skip_pair(), "W_1", "W_2", ["add"]),           # affine in the path input: a constant Jacobian
+        (_curved_pair("norm"), "W_1", "W_2", ["norm"]),
+        (curved.neuron("tanh"), "W_1", "W_2", ["feature_reduce", "act"]),
+    ]
+    for graph, left, right, kinds in accepted:
+        assert [op.kind for op, _ in pair_path(graph, left, right)] == kinds
     rejected = [
-        (mlp(depth=3, biases=False), "W_h1", "W_h2", "h1 .act. after W_h1 is not affine"),
-        (mlp(depth=3), "W_h1", "W_h2", "b_h1 .bias. after W_h1 is affine, not linear, in input 0"),
-        (_linear_chain(), "W_1", "W_3", "W_2 .linear. after W_1 trains"),
-        (_linear_chain(), "W_2", "W_1", "W_3 .linear. after W_2 trains"),
+        (mlp(depth=3), "W_h1", "W_h2", r"b_h1 \(bias\) after W_h1 trains"),
+        (_linear_chain(), "W_1", "W_3", r"W_2 \(linear\) after W_1 trains"),
+        (_linear_chain(), "W_2", "W_1", r"W_3 \(linear\) after W_2 trains"),
         (_linear_chain(stop=True), "W_1", "W_2", "stop_gradient.* after W_1 stops the gradient"),
-        (_residual_pair(), "W_b", "W_out", "W_b reaches the loss|after W_b is not affine"),
-        (_skip_pair(), "W_1", "W_2", r"z \(add\) after W_1 is affine, not linear, in input 1"),
-        (_skip_pair(residual=True), "W_1", "W_2", r"z \(residual\) after W_1 is not affine"),
+        (_residual_pair(), "W_b", "W_out", "after W_b enters the depth-repeated stream"),
+        (_skip_pair(residual=True), "W_1", "W_2", r"z \(residual\) after W_1 enters the depth-repeated stream"),
+        (_curved_pair("square"), "W_1", "W_2", r"sq \(mul\) after W_1 is reached through two of its inputs"),
     ]
     for graph, left, right, why in rejected:
         with pytest.raises(ValueError, match=why):
-            product_pair(graph, left, right)
+            pair_path(graph, left, right)
+
+
+def _mode_x(cross: np.ndarray, curvature: np.ndarray) -> float:
+    """-lambda_min of the mode map's M = [[Y, X^T], [X, 0]] (`seeded.blocks`)."""
+    zero = np.zeros((cross.shape[0], cross.shape[0]))
+    return -np.linalg.eigvalsh(np.block([[curvature, cross.T], [cross, zero]]))[0]
+
+
+def test_mode_eigenvalue_follows_the_block_exponents():
+    """x = -lambda_min(M) lies in [s^2 / (|y| + s), |y| + s] (s = sigma_max(X), |y| = ||Y||) whatever Y's sign, so
+    x ~ s wherever ||Y|| = O(s) (ties included); beyond, Y's sign picks the end: x ~ s^2 / y for Y >= 0, x ~ |y| for
+    Y <= 0, which is why `coupling` reports those rays undetermined."""
+    rng = np.random.default_rng(3)
+    cross = rng.normal(size=(3, 6))
+    cross /= np.linalg.norm(cross, 2)
+    root = rng.normal(size=(6, 6))
+    indefinite = (root + root.T) / np.linalg.norm(root + root.T, 2)
+    positive = np.eye(6) + indefinite / 2          # eigenvalues in [1/2, 3/2]
+    for name, curvature in (("positive", positive), ("negative", -positive), ("indefinite", indefinite)):
+        for c, a in ((-1, -1), (-1, -1.5), (-1, -0.5)):
+            xs = []
+            for n in (1e4, 1e6):
+                s, y = n ** c, n ** a * np.linalg.norm(curvature, 2)
+                x = _mode_x(s * cross, n ** a * curvature)
+                assert s * s / (y + s) <= x * (1 + 1e-9) and x <= (y + s) * (1 + 1e-9), (name, c, a, n)
+                xs.append(x)
+            slope = math.log(xs[1] / xs[0]) / math.log(100)
+            expected = c if a <= c else {"positive": 2 * c - a, "negative": a}.get(name)
+            if expected is not None:
+                assert slope == pytest.approx(expected, abs=0.02), (name, c, a, slope)
+            else:       # indefinite: its negative part sets x ~ y
+                assert 2 * c - a - 0.02 <= slope <= a + 0.02
+
+
+def test_curvature_outgrowing_the_cross_block_leaves_lambda_undetermined():
+    """Slowing the right factor's lr by n^-1 shrinks the cross block to n^(-1/2) while the left's curvature block
+    stays Theta(1): lambda then hangs on the curvature's sign. Without a curved op there is no such block."""
+    d = curved.derived("tanh")[1]
+    rules = parameterize(d, SGD)
+    assert blocks(d, SGD, "W_1", "W_2", rules) == (Mono(), Mono())
+    slow = dict(rules, W_2=dataclasses.replace(rules["W_2"], lr=rules["W_2"].lr + Mono.of(width=-1)))
+    assert blocks(d, SGD, "W_1", "W_2", slow) == (Mono.of(width=Fraction(-1, 2)), Mono())
+    with pytest.raises(ValueError, match="curvature block y ~ 1 outgrows the cross block"):
+        coupling(d, SGD, "W_1", "W_2", slow)
+    with pytest.raises(ValueError, match="curvature block"):
+        escape_scaling(d, SGD, "W_1", "W_2", slow, decayed=False)
+    linear = derive_for(_copied_pair(), SGD)
+    rules = parameterize(linear, SGD)
+    slow = dict(rules, W_2=dataclasses.replace(rules["W_2"], lr=rules["W_2"].lr + Mono.of(width=-1)))
+    assert blocks(linear, SGD, "W_1", "W_2", slow) == (Mono.of(width=Fraction(-1, 2)), None)
 
 
 def test_coupling_exponents_follow_the_derivation():
@@ -225,8 +296,8 @@ def test_coupling_exponents_follow_the_derivation():
         escape_scaling(d, SGD, "W_1", "W_2", parameterize(d, SGD, training=TrainingScale()))
     with pytest.raises(ValueError, match="undetermined"):
         coupling(derive_for(_linear_chain(), ADAM), ADAM, "W_1", "W_2")
-    with pytest.raises(ValueError, match="not affine"):
-        coupling(derive_for(mlp(depth=3, biases=False), SGD), SGD, "W_h1", "W_h2")
+    # an activation between the factors: its curvature block ties the cross block (both Theta(1) under muP)
+    assert blocks(derive_for(mlp(depth=3, biases=False), SGD), SGD, "W_h1", "W_h2") == (Mono(), Mono())
     half = derive_for(_residual_pair(Mono.of(depth=Fraction(-1, 2))), SGD)
     assert coupling(half, SGD, "W_a", "W_b") == Mono.of(depth=Fraction(-1, 2))
     complete = derive_for(_residual_pair(), SGD)
@@ -248,7 +319,7 @@ def test_a_frozen_matrix_between_the_factors_rotates_the_change_and_sums_its_fan
     size, so the coupling is the direct pair's; W_f sums n terms forward and backward, so the seed is n^(1/2)."""
     graph = _frozen_between()
     d = derive_for(graph, SGD)
-    assert product_pair(graph, "W_1", "W_2") and coupling(d, SGD, "W_1", "W_2") == Mono()
+    assert pair_path(graph, "W_1", "W_2") and coupling(d, SGD, "W_1", "W_2") == Mono()
     assert path_reductions(graph, "W_1", "W_2") == {"W_f forward": Mono.of(width=1), "W_f backward": Mono.of(width=1)}
     assert reduction_seed(graph, "W_1", "W_2") == Mono.of(width=Fraction(1, 2)).max(Mono.of(batch=Fraction(1, 2)))
     # in a residual block the other blocks' feedback stays off the pair's path: W_f keeps the relative change, so the
@@ -335,6 +406,18 @@ def test_symmetric_pairs_need_copies_and_equal_right_slices():
     assert symmetric_pairs(derive_for(distinct, SGD)) == []           # W_2's distinct slices split the copies
     assert symmetric_pairs(derive_for(distinct, SGD, init={"W_2": "zero"})) == [("W_1", "W_2", "copies")]
     assert symmetric_pairs(derive_for(_linear_chain(), SGD)) == []    # a pair, but no copies
+    for fn in ("relu", "tanh"):                                         # a neuron's phi between the factors
+        assert symmetric_pairs(curved.derived(fn)[1]) == [("W_1", "W_2", "copies")]
+    kept, third = Graph(), Graph()
+    for g, w_2 in ((kept, "gain"), (third, "linear")):
+        d_in, d, copies, d_out = g.dim("in"), g.dim("d", width=1), g.dim("copies"), g.dim("out")
+        h = g.expand(g.linear(g.input("x", d_in), d, "W_0"), (copies, d), "h")
+        if g is third:
+            h = g.gain(h, "W_3", (copies, d))
+        h = g.gain(h, "W_1", (copies, d))
+        g.loss(g.gain(h, "W_2", (copies, d)) if w_2 == "gain" else g.linear(h, d_out, "W_2", zero_init=True))
+    # W_2 keeps the copy axis (the mode moves its output: Gauss-Newton enters); W_3 is a third factor of the mode
+    assert symmetric_pairs(derive_for(kept, SGD)) == symmetric_pairs(derive_for(third, SGD)) == []
     zero = Graph()
     d_in, n, d_out = zero.dim("in"), zero.dim("hidden", width=1), zero.dim("out")
     h = zero.linear(zero.input("x", d_in), n, "W_1", zero_init=True)
@@ -350,7 +433,7 @@ def test_lint_reports_the_seeded_escape():
     assert sgd.params == ("W_1", "W_2") and "'copies'" in sgd.reason and "EXACT_COPIES" in sgd.reason
     assert sgd.scaling == (f"escapes after ln(c / s) / lambda steps, lambda ~ {scaling.growth} (heavy ball: coupling "
                            f"x ~ {scaling.coupling}, 1 - beta1 ~ {scaling.momentum}, decay lr wd ~ {scaling.decay}), "
-                           f"seed s ~ u {scaling.seed} (u the unit roundoff); assumes product-pair saddle, uniform "
+                           f"seed s ~ u {scaling.seed} (u the unit roundoff); assumes pair saddle, uniform "
                            "rounding position")
     (adam,) = [f for f in lint(graph, ADAM) if f.kind == "seeded"]
     assert adam.scaling.startswith("escape time undetermined") and "not linear in the gradient" in adam.scaling
@@ -365,6 +448,9 @@ def test_lint_reports_the_seeded_escape():
                                       f"{undecayed.momentum}), seed")
     assert "; under a nonzero one undetermined (lambda is undetermined: W_1 and W_2 have different" in finding.scaling
     assert not [f for f in lint(_copied_pair(right_zero=False), SGD) if f.kind == "seeded"]
+    (tanh,) = [f for f in lint(curved.neuron("tanh"), SGD) if f.kind == "seeded"]
+    assert "coupling x ~ 1, path curvature ~ 1," in tanh.scaling and tanh.scaling.endswith(
+        "assumes pair saddle, uniform rounding position, path curvature")
 
 
 def test_escape_scaling_steps_are_the_pair_crossing_at_its_scaled_coupling_and_seed():
@@ -375,7 +461,7 @@ def test_escape_scaling_steps_are_the_pair_crossing_at_its_scaled_coupling_and_s
     for pair_coupling, seed in ((Mono(), Mono.of(width=Fraction(1, 2))), (Mono.of(width=-1), Mono())):
         scaling = EscapeScaling(pair_coupling, seed)
         assert scaling.power == -pair_coupling
-        assert [item.name for item in scaling.stated] == ["product-pair saddle", "uniform rounding position"]
+        assert [item.name for item in scaling.stated] == ["pair saddle", "uniform rounding position"]
         for n in (1, 4, 16, 64):
             lr = x0 * pair_coupling.value({"width": n}) / -cross       # x = lr |cross| for equal rates
             executed = _pair_escape(lr, lr, cross, s0 * seed.value({"width": n}), 1.0)
@@ -472,3 +558,57 @@ def test_engine_coupling_exponent_matches_the_shipped_coupling():
     assert exponent == Mono()
     x = {width: np.mean([shipped.saddle(width, seed).coupling for seed in range(3)]) for width in (64, 1024)}
     assert x[1024] / x[64] == pytest.approx(exponent.value({"width": 16}), rel=0.2)
+
+
+def test_curved_pair_escape_on_the_shipped_path_is_width_free_and_the_null_never_escapes():
+    """`curved.neuron("tanh")`: phi'' between the factors. From the shipped saddle at n = 64, 256, 1024, fixed-order
+    fp32 keeps the copies identical (no escape); stochastic rounding to bf16's grid escapes at the step
+    `curved.predicted_steps` gives from x = -lambda_min(M) read off the shipped Hessian, Theta(1) in width as the
+    engine's blocks say (cross and curvature both Theta(1))."""
+    assert blocks(curved.derived("tanh")[1], SGD, "W_1", "W_2") == (Mono(), Mono())
+    seeds, widths = range(10), (64, 256, 1024)
+    for width in widths:
+        assert curved.run(curved.saddle("tanh", width, 0), 60) == (None, True)
+    runs = {width: [curved.stochastic_escape("tanh", width, seed, 8, 200) for seed in seeds] for width in widths}
+    assert all(t is not None and not identical for r in runs.values() for _, (t, identical) in r)
+    measured = {width: np.mean([t for _, (t, _) in r]) for width, r in runs.items()}
+    predicted = {width: np.mean([curved.predicted_steps(s, 2.0 ** -8) for s, _ in r]) for width, r in runs.items()}
+    lam = min(s.log_growth() for r in runs.values() for s, _ in r)
+    for width in widths:
+        assert abs(measured[width] - predicted[width]) < _tolerance(lam, len(seeds), 1), (measured, predicted)
+    gap = (measured[1024] - measured[64]) - (predicted[1024] - predicted[64])
+    assert abs(gap) < _tolerance(lam, len(seeds)), (measured, predicted)
+    x = {width: np.mean([s.coupling for s, _ in r]) for width, r in runs.items()}
+    assert x[1024] / x[64] == pytest.approx(1.0, rel=0.2)
+    assert max(s.right_block for r in runs.values() for s, _ in r) == 0       # the right's block vanishes exactly
+
+
+def test_the_curvature_block_sets_the_shipped_growth():
+    """The injected mode's per-step growth on the shipped path (fixed-order float64) is `momentum_log_growth` at
+    x = -lambda_min(M), not at the cross block alone: equal for ReLU (no curvature on a finite batch off its kink),
+    larger under GELU's negative curvature here."""
+    for fn in ("relu", "gelu"):
+        s = curved.saddle(fn, 64, 0, torch.float64)
+        measured = curved.measured_growth(s, 1e-10, 60)
+        assert measured == pytest.approx(s.log_growth(), abs=1e-5), fn
+        if fn == "relu":
+            assert max(map(abs, s.curvature)) == 0 and s.coupling == pytest.approx(s.cross, rel=1e-12)
+        else:
+            assert min(s.curvature) < 0 and measured - s.log_growth(s.cross) > 0.005
+
+
+def test_a_positive_curvature_block_lets_decay_hold_the_saddle():
+    """Plain GD with decoupled decay lr wd = 0.12 (beta 0): at its fixed point the tanh pair's curvature block is
+    positive definite, so x = -lambda_min(M) ~ 0.106 sits below the decay while the cross block alone (~0.169) is
+    above it: the block rule predicts a decaying mode, the bilinear one an escape. The injected mode decays at the
+    predicted rate and stochastic rounding never escapes; without the decay it escapes."""
+    s = curved.saddle("tanh", 64, 0, torch.float64, decay=0.12, momentum=0.0)
+    assert min(s.curvature) > 0 and s.coupling < s.decay < s.cross
+    assert s.log_growth() < 0 < s.log_growth(s.cross)
+    assert curved.measured_growth(s, 1e-10, 60) == pytest.approx(s.log_growth(), abs=1e-5)
+    for seed in range(3):
+        held = curved.saddle("tanh", 64, seed, decay=0.12, momentum=0.0)
+        assert held.log_growth() < 0
+        assert curved.run(held, 300, 8, torch.Generator().manual_seed(seed)) == (None, False)
+        free = curved.saddle("tanh", 64, seed, momentum=0.0)
+        assert curved.run(free, 300, 8, torch.Generator().manual_seed(seed))[0] is not None

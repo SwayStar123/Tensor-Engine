@@ -4,7 +4,7 @@ Sources, most severe first: a graph liveness could not execute, parameters (or s
 loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
 stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
 degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), symmetric
-product pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`), and coefficients the theory
+factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`), and coefficients the theory
 leaves undetermined (`parameterize`).
 """
 from __future__ import annotations
@@ -163,7 +163,7 @@ def _seeded(derivation, optimizer, rules) -> list[Finding]:
                 when = f"at base weight decay 0 {when}; under a nonzero one undetermined ({error})"
         except ValueError as error:
             when = f"escape time undetermined ({error})"
-        found.append(Finding("seeded", (left, right), f"a symmetric product-pair saddle along the copies {axis!r}: "
+        found.append(Finding("seeded", (left, right), f"a symmetric pair saddle along the copies {axis!r}: "
                              "exact arithmetic, or one permutation-equivariant summation order, never leaves it; "
                              "reordered reductions (atomics) and stochastic rounding seed its escape where it is "
                              "unstable (`seeded`, `assumptions.EXACT_COPIES`)", when,
@@ -174,9 +174,10 @@ def _seeded(derivation, optimizer, rules) -> list[Finding]:
 
 def _escape(scaling) -> str:
     decay = "" if scaling.decay is None else f", decay lr wd ~ {scaling.decay}"
+    curvature = "" if scaling.curvature is None else f", path curvature ~ {scaling.curvature}"
     return (f"escapes after ln(c / s) / lambda steps, lambda ~ {scaling.growth} (heavy ball: coupling x ~ "
-            f"{scaling.coupling}, 1 - beta1 ~ {scaling.momentum}{decay}), seed s ~ u {scaling.seed} (u the unit "
-            f"roundoff); assumes {', '.join(item.name for item in scaling.stated)}")
+            f"{scaling.coupling}{curvature}, 1 - beta1 ~ {scaling.momentum}{decay}), seed s ~ u {scaling.seed} (u the "
+            f"unit roundoff); assumes {', '.join(item.name for item in scaling.stated)}")
 
 
 def _undetermined(rules) -> list[Finding]:

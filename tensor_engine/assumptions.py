@@ -236,15 +236,24 @@ ROUNDING_POSITION = Stated(
     "Each rounded result sits uniformly within its rounding interval, its significand is log-uniform (Benford), and "
     "the errors of different operations are independent (for two summation orders an upper estimate).")
 
-PRODUCT_PAIR = Stated(
-    "product-pair saddle",
-    "The pair's output is bilinear in its two factors (`seeded.product_pair` checks this from the graph); the state "
-    "is a saddle whose unstable mode moves the output only through both factors together (copies' zero-sum "
-    "difference, or a zero factor), so its GD Jacobian is the two-factor one (`onset`) with one scalar diagonal: "
-    "both factors share beta1 and the decoupled decay lr wd (heavy ball, `seeded.momentum_log_growth`); the base "
-    "point escapes (x0 > (1 - beta0) lr0 wd0, a base-constant condition the theory leaves open); the top singular "
-    "pair of its cross block is aligned (LLN) and spread evenly over both factors' entries; the cross-gradient "
-    "derivatives are task statistics, fixed in batch and duration.")
+PAIR_SADDLE = Stated(
+    "pair saddle",
+    "Both factors are linear in their parameter and input and the path between them is frozen (`seeded.pair_path` "
+    "checks this from the graph); the state is a fixed point of the symmetric dynamics whose unstable mode is the "
+    "copies' zero-sum difference, contracted by the right factor, so the mode Hessian is [[H_LL, C^T], [C, 0]] "
+    "(`seeded.blocks`) with one scalar diagonal in the step: both factors share beta1 and the decoupled decay lr wd "
+    "(heavy ball, `seeded.momentum_log_growth`); the base point escapes (x0 > (1 - beta0) lr0 wd0, a base-constant "
+    "condition the theory leaves open, and which the curvature's sign moves); the top singular pair of the cross "
+    "block is aligned (LLN) and spread evenly over both factors' entries; the second derivatives are task "
+    "statistics, fixed in batch and duration.")
+
+PATH_CURVATURE = Stated(
+    "path curvature",
+    "An op between the pair's factors that is not affine in its path input moves its Jacobian, per step, by at most "
+    "that input's relative change (a second derivative O(1) at the input's trained scale; at an activation kink, a "
+    "bounded input density there, whose population term is of that order, while a finite batch off its kinks has "
+    "none); its sign and size are task statistics, so lambda's exponent is determined only where this block is at "
+    "most the cross block.")
 
 # Compounding rounding bias of stored low-precision states (`compounding`).
 GAUSSIAN_GRADIENT_ENTRIES = Stated(
