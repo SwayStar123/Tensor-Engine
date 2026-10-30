@@ -933,16 +933,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
       and Muon spectral-gap condition remain unproved.
 
-12. **Test runtime follow-up.** Cut the uncached rulecheck corpus build further (no case, input, assertion or output
-    change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a Codex Cloud CPU task. Lean
-    fan-out (~230 proofs import the whole rule model) stays parked.
-
-12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
-    Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost, remaining (`docs/done.md` 2026-10-14): a
-    `delta` edit rebuilds 84 modules (2.7x), as `forward` calls `delta` and every whole-graph theorem is stated about
-    `forward`; isolating it needs per-rule statements. `Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` stay hubs
-    (160-850 modules; `Ops` is used by 589 at declaration level). Per-claim generated statement files measured no gain
-    over per-area ones (11.7 vs 11.4 modules) for 511 more Lean modules (about +25% full-build CPU).
+12. **Test runtime follow-up.** The full suite takes ~56 min under `pytest -n 4 --dist loadfile` (4 cores, 15 GB;
+    2026-10-30). Most of its CPU is `derive_for` on large graphs: one frontier-replica derivation takes 3-10 min, spent
+    in `solve._propagate` / `rules.delta` on exact `Fraction` monomials (cProfile of DeepSeek-V4: 1.5e9 calls). Next:
+    engine hot paths (pure per-op rule calls, `Mono` arithmetic), checked by the derivation golden. The rulecheck
+    attribute corpus peaks at 3.6 GB: one unpickled copy is 2.4 GB, and less needs its per-version graph copies to share
+    structure, which changes the payload. Lean fan-out (~230 proofs import the whole rule model) stays parked. Lean
+    incremental cost (`docs/done.md` 2026-10-14): a `delta` edit rebuilds 84 modules (2.7x), as `forward` calls `delta`
+    and every whole-graph theorem is stated about `forward`; isolating it needs per-rule statements. `Rules.Exp` /
+    `Claim` / `Op`, `Ops`, `OpsReal` stay hubs (160-850 modules; `Ops` is used by 589 at declaration level). Per-claim
+    generated statement files measured no gain over per-area ones (11.7 vs 11.4 modules) for 511 more Lean modules
+    (about +25% full-build CPU).
 
 ## P1 — the lr-free recipe
 
