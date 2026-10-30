@@ -2,7 +2,9 @@
 along width, depth and experts and derive with no issues under every optimizer, and the rules the findings quote
 (docs/findings.md, 2026-10-03 "Frontier architectures") hold. This file holds the cheap checks, the delta-rule-only
 replica and the role / gate structure on small models; the frontier derivations are split over
-`test_frontier_replicas_<model>_<optimizers>.py` so each is derived in one file."""
+`test_frontier_replicas_<model>_<optimizers>.py` (see `tests/frontier_replicas_shared.py`)."""
+
+from pathlib import Path
 
 import pytest
 import torch
@@ -387,3 +389,5 @@ def test_hyper_connection_first_block_mixing_gradient_contracts_per_iteration():
     assert response[-1] > 1e-18
 
 
+def test_every_shard_names_an_existing_file():
+    assert all((Path(__file__).parent / f"test_frontier_replicas_{v}.py").exists() for v in shared.SHARDS.values())

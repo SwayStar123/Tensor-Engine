@@ -79,7 +79,9 @@ from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEAD
 from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
 
-torch.set_num_threads(1)
+from .gaussian_blocks import randn_blocks
+
+pytestmark = pytest.mark.usefixtures("one_thread")
 D = torch.float64
 ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS, BLOCK_MASTER_FREE,
        BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS, BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS,
@@ -263,15 +265,6 @@ def _head_weights(q, k, tau):
     return causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
 
 
-def _gaussian_blocks(rows, cols, g, block=1024):
-    """The row blocks of torch.randn(rows, cols, generator=g): the same draws (a block holds a multiple of 16 values),
-    without ever holding the whole matrix."""
-    last = rows - (rows - 1) // block * block
-    assert rows <= block or (block * cols % 16 == 0 and last * cols >= 16), "blocked randn would differ from one draw"
-    for r in range(0, rows, block):
-        yield torch.randn(min(block, rows - r), cols, generator=g, dtype=D)
-
-
 @pytest.mark.parametrize("dh,tau", [(3, 1.5), (4, 0.7)])
 def test_attention_witness_matches_limit(dh, tau):
     m = 4000
@@ -281,7 +274,7 @@ def test_attention_witness_matches_limit(dh, tau):
     for p in range(2):
         x[p, :, p] = math.sqrt(dh)
     x = x.reshape(2, m * dh)
-    q, k = (torch.cat([x @ w.T for w in _gaussian_blocks(m * dh, m * dh, g)], 1) / math.sqrt(m * dh)
+    q, k = (torch.cat([x @ w.T for w in randn_blocks(m * dh, (m * dh,), 1024, g, D)], 1) / math.sqrt(m * dh)
             for _ in range(2))
     # per-head rows are iid N(0, 1)
     rows = torch.cat([q.reshape(2, m, dh), k.reshape(2, m, dh)], 0).reshape(-1)
@@ -1034,15 +1027,16 @@ def _topk_groups(ds, df, N, k, m, gen_):
     set = softmax over the selected logits) and the output y = W_down ĝ (m, ds)."""
     n = m * ds
     x = torch.randn(n, m, generator=gen_, dtype=D).sum(-1) / math.sqrt(m)
-    r = (torch.cat([w @ x for w in _gaussian_blocks(m * N, n, gen_)]) / math.sqrt(n)).reshape(m, N)
-    u = (torch.cat([w @ x for w in _gaussian_blocks(m * N * df, n, gen_)]) / math.sqrt(n)).reshape(m, N, df)
+    r = (torch.cat([w @ x for w in randn_blocks(m * N, (n,), 1024, gen_, D)]) / math.sqrt(n)).reshape(m, N)
+    u = (torch.cat([w @ x for w in randn_blocks(m * N * df, (n,), 1024, gen_, D)]) / math.sqrt(n)).reshape(m, N, df)
     sel = torch.zeros(m, N, dtype=D).scatter(1, r.topk(k, dim=-1).indices, 1.0)
     gate = sel * torch.softmax(r, -1) / (sel * torch.softmax(r, -1)).sum(-1, keepdim=True)
     ghat = gate[:, :, None] * torch.tanh(u)
     routed = torch_ops.route(torch.softmax(r, -1), torch.tanh(u), k)       # sum over the selected experts, (m, df)
     assert torch.allclose(routed, ghat.sum(1), atol=1e-12)
     h = ghat.reshape(-1)
-    y = (torch.cat([w @ h for w in _gaussian_blocks(n, m * N * df, gen_)]) / math.sqrt(m * N * df)).reshape(m, ds)
+    y = torch.cat([w @ h for w in randn_blocks(n, (m * N * df,), 1024, gen_, D)]) / math.sqrt(m * N * df)
+    y = y.reshape(m, ds)
     return r, sel, ghat, y
 
 

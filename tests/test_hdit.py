@@ -8,7 +8,7 @@ from tensor_engine.frontend import FrontendError, trace
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.models import hdit_graph
-from tests.sharing import copied
+from tests.cached import copied
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 DEPTHS = ("depth_outer", "depth_mid")

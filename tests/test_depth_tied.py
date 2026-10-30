@@ -17,7 +17,7 @@ from tensor_engine import ADAM, SGD, Assumptions, Mono, derive_for, roles
 from tensor_engine.solve import DerivationError
 from tensor_engine.model_zoo import models as M
 from tests.patching import patch_depth_coherence
-from tests.sharing import copied
+from tests.cached import copied
 
 HALF = Mono.of(depth="-1/2")
 

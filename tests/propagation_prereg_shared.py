@@ -1,4 +1,4 @@
-"""The pre-registered propagation snapshot and the frozen-prediction check, shared by `tests/test_propagation_prereg*.py`.
+"""The pre-registered propagation snapshot and the frozen-prediction check, shared by the prereg test files.
 
 The frontier keys derive for minutes each and `--dist loadfile` runs a file on one worker, so they are split over files:
 `shard` assigns a key to its file (`SHARDS` by model; anything unlisted runs in `test_propagation_prereg.py`) and

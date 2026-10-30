@@ -40,7 +40,7 @@ from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalanc
 from tensor_engine import torch_ops
 from tensor_engine.solve import evaluate
 from tests import references as ref
-from tests.sharing import copied
+from tests.cached import copied
 
 F_ = Fraction
 

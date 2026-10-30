@@ -11,7 +11,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.model_zoo.torch_models import GPT, Llama, MLP
-from tests.sharing import copied
+from tests.cached import copied
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 ROW_SPHERE = Sphere(ADAM, per="row", step="raw")     # engine nGPT optimizer interpretation on a prenorm model

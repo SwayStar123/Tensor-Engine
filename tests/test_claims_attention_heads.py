@@ -41,7 +41,7 @@ from tensor_engine.param_geometry import param_geometry
 
 from .tp_helpers import _limit_m, _moment
 
-torch.set_num_threads(1)
+pytestmark = pytest.mark.usefixtures("one_thread")
 D = torch.float64
 ETA = 0.4
 

@@ -13,7 +13,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for
-from tests.sharing import copied
+from tests.cached import copied
 from tests.tp_models import attention_graph
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES

@@ -11,11 +11,13 @@ one, the Tensor Programs limit's verdicts under each, and measured width slopes 
   changed (`CHANGED`);
 * the readings the old engine could be configured with disagree exactly where the derivation says the choice matters.
 """
+from pathlib import Path
+
 import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import DATA, DERIVED, OLD, define_frozen_test
+from tests.propagation_prereg_shared import DATA, DERIVED, OLD, SHARDS, define_frozen_test
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")
@@ -312,3 +314,7 @@ def test_the_share_iteration_ends_at_one_fixed_point_from_every_start(name, opt)
                        tuple(d.issues))
     assert ends["whole"] == ends["nothing"] == ends["weak"], ends
     assert ends["whole"][2] == ()
+
+
+def test_every_shard_names_an_existing_file():
+    assert all((Path(__file__).parent / f"test_propagation_prereg_{v}.py").exists() for v in SHARDS.values())

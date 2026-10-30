@@ -59,6 +59,7 @@ from tensor_engine.claims import (RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_AT
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import attention_block
+from .gaussian_blocks import randn_blocks
 from .prenorm_scaffolding import loglog_slope, mean_square
 
 D64 = torch.float64
@@ -392,14 +393,11 @@ def test_chi_lower_tail():
     assert base ** 64 < 3e-3
 
 
-HEAD_KEEP = 100                                                              # projection draws GaussWitness keeps
-
-
 class GaussWitness:
     """Python transcription of `Rules.TrainedAttn.Gw.net` (GaussNet.lean) for any shape (T tokens, H heads), batched over
     draws, float64: T >= 2 positions holding the T distinct tokens (token s at position s), H heads, D = ceil(N) + 1,
-    d_model = H D, the query row the last position, six independent Gaussian arrays at the engine's init scales (`Ze`, `Zu` hold all B
-    draws, the four projections only the first HEAD_KEEP, as `Zq_head`, `Zk_head`, `Zv_head`, `Zo_head`)."""
+    d_model = H D, the query row the last position, six independent Gaussian arrays at the engine's init scales (`Ze`,
+    `Zu` hold all B draws, the four projections only the first 100, as `Zq_head`, `Zk_head`, `Zv_head`, `Zo_head`)."""
 
     def __init__(self, N: float, B: int, seed: int, T: int = 2, H: int = 2, value_seed: int | None = None):
         self.N, self.B, self.T, self.H = N, B, T, H
@@ -411,14 +409,12 @@ class GaussWitness:
         sh = 1.0 / math.sqrt(N)
 
         def project(gen_, spec, x):
-            """einsum(spec, W / sqrt(N), x) over the B draws W of torch.randn(B, n, n, generator=gen_), drawn 64 at a time
-            (a multiple of 16 values: the same draws as at once); also the first HEAD_KEEP of the W."""
-            assert B <= 64 or n * n >= 16, "blocked randn differs from one draw: the last block needs >= 16 values"
+            """einsum(spec, W / sqrt(N), x) over the B draws W of torch.randn(B, n, n, generator=gen_), drawn 64 at a
+            time (the same draws as at once); also the first 100 of the W."""
             out, head = [], []
-            for b in range(0, B, 64):
-                w = torch.randn(min(64, B - b), n, n, generator=gen_, dtype=D64)
-                out.append(torch.einsum(spec, w * sh, x[b:b + len(w)]))
-                head.append(w[:max(0, HEAD_KEEP - b)])
+            for i, w in enumerate(randn_blocks(B, (n, n), 64, gen_, D64)):
+                out.append(torch.einsum(spec, w * sh, x[64 * i:64 * i + len(w)]))
+                head.append(w[:max(0, 100 - 64 * i)])
             return torch.cat(out), torch.cat(head)
 
         self.Ze = torch.randn(B, n, self.V, generator=g, dtype=D64)
@@ -428,7 +424,7 @@ class GaussWitness:
         q, self.Zq_head = project(g, "bij,bj->bi", self.xh[:, T - 1])        # the query row is the last position
         k, self.Zk_head = project(g, "bij,bsj->bsi", self.xh)
         v, self.Zv_head = project(g, "bij,bsj->bsi", self.xh)
-        if value_seed is not None:                                           # fresh values, the rest of the stream as is
+        if value_seed is not None:                                           # fresh values, rest of the stream as is
             v, self.Zv_head = project(torch.Generator().manual_seed(value_seed), "bij,bsj->bsi", self.xh)
         self.q, self.k, self.v = q, k, v
         kappa = 1.0 / self.D
@@ -519,7 +515,7 @@ def test_value_independence_is_one_over_T():
             _, sc = w.event_failures()
             assert float((msZ * sc).mean()) <= 8 * q5 / T                     # the theorem is an expectation bound
             # the deterministic chain with measured operator norms (any draw, scores bounded by m)
-            opZv = torch.linalg.matrix_norm(w.Zv_head[:HEAD_KEEP], ord=2) ** 2
+            opZv = torch.linalg.matrix_norm(w.Zv_head[:100], ord=2) ** 2
             opZe = torch.linalg.matrix_norm(w.Ze[:100], ord=2) ** 2
             m = w.S[:100].abs().flatten(1).max(-1).values
             bound = H * (1.0 / N) * opZv * opZe * torch.exp(2 * m) / T

@@ -1,8 +1,9 @@
 """Helpers of the frontier-replica test files (`tests/test_frontier_replicas*.py`).
 
 One file would take over an hour, and `--dist loadfile` runs a file on one worker, so the frontier derivations (minutes
-each) are split over files; the traces and derivations are cached per process (no consumer mutates them), so each
-(model, optimizer) is derived in one file. `shard` assigns a case, or a model, to the file that runs it (`SHARDS`;
+each) are split over files; the traces and derivations are cached per process (no consumer mutates them). A
+(model, optimizer) is derived in the file its cases are sharded to, and again where another file's test needs it
+(kimi_k3 / muon in the `kimi_k3_residual` file). `shard` assigns a case, or a model, to the file that runs it (`SHARDS`;
 anything unlisted runs in the main file `test_frontier_replicas.py`), and `define_tests` defines each file's per-case
 tests from `CASES` / `REPLICAS`, so every case runs in exactly one file."""
 import functools

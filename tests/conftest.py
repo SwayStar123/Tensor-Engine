@@ -18,13 +18,11 @@ Lean tests need `lake` on PATH, otherwise they skip.
 """
 import os
 
-# An xdist worker gets its share of the cores: every worker running every core's worth of intra-op threads
-# oversubscribes the machine (measured under -n 4: a test taking 34 s on one thread did not finish in 18 min).
-# Set before torch / numpy load their thread pools; an explicit setting in the environment wins.
-WORKER_THREADS = max(1, (os.cpu_count() or 1) // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
+# An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
+# torch and OpenBLAS read OMP_NUM_THREADS at import, so set it first; the user's own setting wins.
 if "PYTEST_XDIST_WORKER" in os.environ:
-    for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
-        os.environ.setdefault(variable, str(WORKER_THREADS))
+    share = max(1, (os.cpu_count() or 1) // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
+    os.environ.setdefault("OMP_NUM_THREADS", str(share))
 
 import pytest
 import torch
@@ -125,8 +123,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_param_groups.py::test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer",
     "test_positivity_init_survey.py::test_targeted_normalized_residual_results_count_concrete_rows",
     "test_propagation_prereg.py::test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new",
-    "test_propagation_prereg_deepseek_v4.py::test_derived_predictions_are_frozen",
-    "test_propagation_prereg_kimi_k3.py::test_derived_predictions_are_frozen",
     "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine",
     "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory",
     "test_release_train.py::test_real_trainer_steps_every_arm_and_parameter",

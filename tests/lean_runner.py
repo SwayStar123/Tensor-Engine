@@ -21,14 +21,13 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import os
 import shutil
 import struct
 import subprocess
 import tempfile
-import time
 from pathlib import Path
 
+import filelock
 import pytest
 import torch
 
@@ -39,31 +38,12 @@ LEAN_SKIP_REASON = "Lean toolchain (lake) not installed"
 requires_lean = pytest.mark.skipif(LAKE is None, reason=LEAN_SKIP_REASON)
 
 
-@contextlib.contextmanager
-def _build_lock():
-    """xdist workers' `lake build`s share one tree and race on its object files, so one builds at a time; the lock is
-    per test run, so a crashed run's lock blocks no later run."""
-    run = os.environ.get("PYTEST_XDIST_TESTRUNUID")
-    if run is None:
-        yield
-        return
-    path = Path(tempfile.gettempdir()) / f"tensor-engine-lake-build-{run}.lock"
-    while True:
-        try:
-            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            break
-        except FileExistsError:
-            time.sleep(1)
-    try:
-        yield
-    finally:
-        os.close(handle)
-        os.unlink(path)
-
-
 def lake(*args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
-    """`lake <args>` in formal/ (text output)."""
-    with _build_lock() if args[0] == "build" else contextlib.nullcontext():
+    """`lake <args>` in formal/ (text output); builds are serialised machine-wide (concurrent ones race on the tree's
+    object files) by an OS lock, released if the process dies; `timeout` bounds the wait for it too."""
+    lock = filelock.FileLock(Path(tempfile.gettempdir()) / "tensor-engine-lake-build.lock",
+                             timeout=-1 if timeout is None else timeout)
+    with lock if args[0] == "build" else contextlib.nullcontext():
         return subprocess.run([LAKE, *args], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               encoding="utf-8", timeout=timeout)
 
