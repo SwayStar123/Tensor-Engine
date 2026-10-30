@@ -1061,8 +1061,9 @@ class Rotated(Transform):
     def structure(self):
         if self._own_eigenbases and self.rank == "full":
             return Structure.FLAT
-        # rank one: Q(G) = u v^T, unit u, v (ROTATED_RANK_ONE)
-        unit_rank_one = self._own_eigenbases and "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts
+        # rank one: Q(G) = u v^T, unit u, v (ROTATED_RANK_ONE, unblocked: a blocked step is not proved unit)
+        unit_rank_one = (self._own_eigenbases and self.block is None
+                         and "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts)
         return Structure.ALIGNED if unit_rank_one else Structure.SIGN
 
     def _sides(self, fi, fo) -> dict:
