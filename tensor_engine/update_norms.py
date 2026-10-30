@@ -42,9 +42,11 @@ BALANCED_FLAT_SPECTRUM = Stated(
 
 DENSE_RANK_ONE_FACTOR = Stated(
     "dense rank-one factor",
-    "A rank-one gradient a b^T's fan-in factor b has no zero entries: the balanced step is then exactly "
-    "sign(a) sign(b)^T at unit RMS (claims.BALANCED_RANK_ONE_SIGN); n_b < n nonzero entries dilute its action by "
-    "sqrt(n_b / n), a smaller step than the sign rule reads when the input is sparse.",
+    "A rank-one gradient a b^T's factor along the last-normalised side (b for side=\"in\", a for \"out\") has no zero "
+    "entries, and no entry of the other factor is at most tau x its mean magnitude (zeroed rows): the balanced step is "
+    "then exactly sign(a) sign(b)^T at unit RMS (claims.BALANCED_RANK_ONE_SIGN). n_b < n nonzero entries dilute its "
+    "action by sqrt(n_b / n) and the kept rows by sqrt(kept / m): a smaller step than the sign rule reads when the "
+    "input is sparse.",
     consequence=("balanced_rank_one_sign",))
 
 CLIP_AS_MULTIPLIER = Stated(
