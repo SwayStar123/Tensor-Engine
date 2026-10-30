@@ -1,7 +1,7 @@
 """Explicit constants of the normalised-stream init transport bound (docs/research/normalized_stream.md, "Per-block
-moments" (item 3) and "Stream ε > 0" (P)): branch moments by Riemann-sum bounds over their exact reduction, then the
-closed-form per-block bounds. Nothing here is fitted or measured; ``python -m experiments.normalized_stream_constants``
-prints the doc's tables."""
+moments" (item 3) and "Stream ε > 0" (P)): branch moments as numerical upper bounds (float64 Riemann sums, no interval
+arithmetic) over their reduction to chi^2 laws, then the closed-form per-block bounds. Nothing here is fitted or
+measured; ``python -m experiments.normalized_stream_constants`` prints the doc's values."""
 from __future__ import annotations
 
 import argparse
@@ -18,7 +18,7 @@ SPHERE_CELLS = 1000
 
 def _chi2_cells(k: int, low: float, points: int, quantiles: int) -> tuple[np.ndarray, ...]:
     """A partition of [0, inf) for X ~ chi^2_k: cell edges (log-spaced from e^low plus ``quantiles`` equal-mass
-    points), their exact masses P(cell) and partial means E[X; cell] = k P_(k+2)(cell)."""
+    points), their masses P(cell) (scipy, float64) and partial means E[X; cell] = k P_(k+2)(cell)."""
     log_spaced = np.exp(np.linspace(low, math.log(k + 60 * math.sqrt(k) + 100), points))
     inner = np.unique(np.concatenate([log_spaced, stats.chi2.ppf(np.arange(1, quantiles) / quantiles, k)]))
     left, right = np.concatenate([[0.0], inner]), np.concatenate([inner, [np.inf]])
@@ -59,7 +59,7 @@ def _skipped_bound(width: int, k: int) -> dict[str, float]:
 
 def branch_derivative_moments(width: int, eps: float, points: tuple[int, int, int, int] = (2000, 1000, 100, 600),
                                lower: bool = False) -> dict[str, float]:
-    """Moments of the branch at init, bounded by Riemann sums over the exact reduction to k ~ Bin(n, 1/2) active
+    """Moments of the branch at init, bounded by Riemann sums over the reduction to k ~ Bin(n, 1/2) active
     units, R = |relu(W_a h)|^2 ~ chi^2_k and V ~ chi^2_n, with s^2 = RV/n^2 + eps and g = Db e:
     E[|g|^2 | k, R, V] = (k-1)(n-1)/(n^2 s^2) + eps^2 (V+k-1)/(n^2 s^6).
 
@@ -72,8 +72,8 @@ def branch_derivative_moments(width: int, eps: float, points: tuple[int, int, in
     enter through ``_skipped_bound``.
 
     Every integrand is a decreasing function of (R, V) times 1 or V, so its value at each cell's left edges times
-    the cell's exact mass (or partial mean) bounds it on the cell; the cells cover [0, inf)^2 (the first ones at 0,
-    where s^2 = eps), so the sums are upper bounds with no truncation (floating point aside). ``lower`` evaluates at
+    the cell's mass (or partial mean) bounds it on the cell; the cells cover [0, inf)^2 (the first ones at 0,
+    where s^2 = eps), so the sums are numerical upper bounds (float64) with no truncation. ``lower`` evaluates at
     the right edges instead: lower bounds on every key but ``first``, to show the gap. ``points`` = (log-spaced
     and equal-mass edges for R, the same for V)."""
     n = width
@@ -191,7 +191,7 @@ def _growth_shrink(width: int, cp: float, moments: dict[str, float]) -> tuple[fl
 
 @functools.cache
 def _sphere_cells(width: int) -> tuple[np.ndarray, np.ndarray]:
-    """Right edges and exact masses of a partition of [0, 1] for |u| (u^2 ~ Beta(1/2, (n-1)/2)): uniform plus
+    """Right edges and masses (scipy, float64) of a partition of [0, 1] for |u| (u^2 ~ Beta(1/2, (n-1)/2)): uniform plus
     equal-mass edges."""
     law = stats.beta(0.5, (width - 1) / 2)
     edges = np.unique(np.concatenate([np.linspace(0, 1, SPHERE_CELLS + 1),
@@ -201,7 +201,7 @@ def _sphere_cells(width: int) -> tuple[np.ndarray, np.ndarray]:
 
 def sphere_mean(width: int, function) -> float:
     """Upper bound on E f(|u|) for f increasing on [0, 1] (taking arrays) and u a coordinate of a uniform unit vector
-    in R^n: f at each cell's right edge times its exact mass. Under W_b -> Q W_b, rho = <h, b>/n = beta u with u
+    in R^n: f at each cell's right edge times its mass (float64). Under W_b -> Q W_b, rho = <h, b>/n = beta u with u
     independent of every rotation-invariant scalar (beta, |g|, ||Db P_h||), so a bound increasing in |rho|
     averages over this law."""
     right, mass = _sphere_cells(width)
@@ -377,7 +377,7 @@ def _holds(bounds: dict[str, float]) -> bool:
 
 
 def _holds_from(width: int, floor: int, eps: float, moments: dict[str, float]) -> bool:
-    """Every condition at every L >= ``floor``: exactly up to DENSE_STREAM, by ``stream_eps_tail`` beyond."""
+    """Every condition at every L >= ``floor``: evaluated up to DENSE_STREAM, by ``stream_eps_tail`` beyond."""
     return (all(_holds(stream_eps_bounds(width, depth, eps, moments)) for depth in range(floor, DENSE_STREAM + 1))
             and _holds(stream_eps_tail(width, max(floor, DENSE_STREAM + 1), eps, moments)))
 
