@@ -260,7 +260,7 @@ theorem pivot_fI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
       rw [e1, e2] at h4
       have ha : Dh * lam b / c.B ≠ 0 :=
         div_ne_zero (mul_ne_zero hDh (hD.ne b hbB)) (Nat.cast_ne_zero.2 c.Bpos.ne')
-      exact AdamMlp.piv_adS_flip (c := c.ad) hc.ad.regA hβ0 hβ1 (fun r : Fin (t0 + 1) =>
+      exact AdamMlp.piv_adS_flip (c := c.ad) hc.regA.ad hβ0 hβ1 (fun r : Fin (t0 + 1) =>
         (d1 c r0 (idealZ c Fs Gs r0 mo) r b * c.dact (lam b * hh c r0 (idealZ c Fs Gs r0 mo) r (σ b)) * lam b) / c.B)
         ha h4
 

@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms adam_batch_gradient_identity_holds
 #print axioms adam_batch_executed_identity_holds
 #print axioms adam_batch_outer_consistent_identity_holds
+#print axioms adam_batch_pw_limit_identity_holds
 #print axioms adam_batch_limit_identity_holds
 #print axioms adam_batch_pivots_identity_holds
 #print axioms adam_batch_tanh_logistic_identity_holds

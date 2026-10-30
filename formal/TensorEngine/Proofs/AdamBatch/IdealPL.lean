@@ -36,11 +36,22 @@ def OuterPL {B : ℕ} (Fs : OuterFns B) : Prop := ∀ t b, b < B → ∃ L, Pseu
 
 variable {c : Cfg d}
 
-lemma Reg.ad (hc : Reg c) : AdamMlp.Reg c.ad :=
-  ⟨hc.act, hc.dact, ⟨0, le_rfl, fun x y => by simp [Cfg.ad]⟩, hc.actB, hc.dactB, hc.β₂pos, hc.β₂lt, hc.εpos⟩
+/-- Regularity of the act-generic limit: act, ℓ'_b (b < B) Lipschitz, 0 < β₂ < 1, ε > 0 (act' is a piecewise
+    expression, `AdamBatch.PwHyp`). -/
+structure RegA (c : Cfg d) : Prop where
+  act : Lip c.act
+  dl : ∀ b < c.B, Lip (c.dl b)
+  β₂pos : 0 < c.β₂
+  β₂lt : c.β₂ < 1
+  εpos : 0 < c.ε
 
-lemma adS_pl (hc : Reg c) (t : ℕ) : ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => adS c g) L 0 :=
-  AdamMlp.adS_pl hc.ad.regA t
+lemma Reg.regA (hc : Reg c) : RegA c := ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos⟩
+
+lemma RegA.ad (hc : RegA c) : AdamMlp.RegA c.ad :=
+  ⟨hc.act, ⟨0, le_rfl, fun x y => by simp [Cfg.ad]⟩, hc.β₂pos, hc.β₂lt, hc.εpos⟩
+
+lemma adS_pl (hc : RegA c) (t : ℕ) : ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => adS c g) L 0 :=
+  AdamMlp.adS_pl hc.ad t
 
 section Plx
 
@@ -69,7 +80,7 @@ lemma plx_hh : ∀ t, 3 * (t * c.B) ≤ E → ∀ j, Plx fun v => hh c (U v) (Zs
   | zero => simp only [hh_zero]; exact hU j
   | succ t =>
       simp only [hh_succ]
-      obtain ⟨L, hL⟩ := adS_pl hc (t + 1)
+      obtain ⟨L, hL⟩ := adS_pl hc.regA (t + 1)
       refine (ih t (Nat.lt_succ_self t) (by have := slot_mono (B := c.B) (s := t) (t := t + 1) (by omega); omega) j).sub
         ((plx_const _).mul (AdamMlp.Plx.comp_vec hL fun r => ?_))
       have hr := r.isLt
@@ -103,7 +114,7 @@ lemma plx_gV {r : ℕ} (hr : 3 * ((r + 1) * c.B) ≤ E) : Plx fun v => gV c (U v
 lemma plx_vv {t : ℕ} (ht : 3 * (t * c.B) ≤ E) : Plx fun v => vv c (U v) (Zs v) t := by
   unfold vv
   refine (hU d).sub ((plx_const _).mul (AdamMlp.Plx.sum _ fun s _ => ?_))
-  obtain ⟨L, hL⟩ := adS_pl hc (s + 1)
+  obtain ⟨L, hL⟩ := adS_pl hc.regA (s + 1)
   refine AdamMlp.Plx.comp_vec hL fun r => plx_gV hc hU hZ ?_
   have := r.isLt
   have := s.isLt

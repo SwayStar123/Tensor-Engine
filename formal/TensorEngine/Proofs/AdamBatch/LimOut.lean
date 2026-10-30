@@ -2,7 +2,7 @@
    stated limit E[v*_t act(h2*_(t,b))] of the executed output (`fLim_eq`: stage invariance of the limit parameters and
    of the row map, and the marginal of N(0, I_K) on the first coordinates), and it is at most 1 + |η| B in absolute
    value when |act| ≤ 1 and the Adam readout update is bounded by B (`abs_outLim_le`: v*_t = ξ_d − η Uf). -/
-import TensorEngine.Proofs.AdamBatch.IdealProg
+import TensorEngine.Proofs.AdamBatch.IdealPW
 import TensorEngine.Proofs.AdamBatch.Pivots
 
 open MeasureTheory Finset
@@ -19,7 +19,8 @@ variable {d : ℕ} {c : Cfg d} {T : ℕ} {Fs Gs : OuterFns c.B}
 lemma fLim_eq (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs) {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
     fLim c T Fs Gs t b = ∫ ξ, vv c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t
       * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b) ∂(stdPi (K c.B d T)) := by
-  rw [← mStar_oI hc hF hG ht hb]
+  rw [← mStar_oI (e := NonSmooth.fnE c.dact (.var 0))
+    ⟨hc.regA, (AdamMlp.lipWF_fnE hc.dact).wf, fun _ => rfl, hF, hG⟩ ht hb]
   have hkb : oI c.B d t b < bI c.B d t b := by unfold oI bI; omega
   show eg (fun i : Fin (bI c.B d t b) => GenX.pg (pTh c T Fs Gs (bI c.B d t b)) 4 i i) _ = GenX.pg (thStar c T Fs Gs) 4 _ _
   rw [AdamMlp.eg_fin (fun j => GenX.pg (pTh c T Fs Gs (bI c.B d t b)) 4 j j) hkb, thStar,

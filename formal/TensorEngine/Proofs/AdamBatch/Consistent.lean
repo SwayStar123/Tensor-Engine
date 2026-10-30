@@ -4,16 +4,14 @@
    parameters `thStar`, limit G-var row `uStar ξ` (ξ ~ N(0, I_K)), stored limit moments `mStar`, limit events
    `zStar ξ` and limit rows `PhiF t b ξ`, `PhiG t b ξ`. The pair is CONSISTENT when Fs t b, Gs t b are the limits of
    the outer averages under this limit law: Fs t b a = E QF(a, PhiF t b) and Gs t b a = E QG(a, PhiG t b)
-   (`Outer.outerLim`, `Fform`, `Gform`). A consistent pair with Lipschitz components exists (`exists_consistent`): the
-   functions are defined by recursion over the events (`EventRec.star` of `Programs/Adam/OuterRec.lean`), each from
-   the limit of the program whose earlier outer functions are already defined, using that the limit of the
-   instructions an event reads depends only on the earlier outer functions (`star_agree`, from
-   `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). -/
+   (`Outer.outerLim`, `Fform`, `Gform`). The consistent pair (`Fstar`, `Gstar`, `consistent_star`) is defined by
+   recursion over the events (`EventRec.star` of `Programs/Adam/OuterRec.lean`), each from the limit of the program
+   whose earlier outer functions are already defined, using that the limit of the instructions an event reads depends
+   only on the earlier outer functions (`star_agree`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). Its
+   Lipschitz regularity is `Exist.lean`. -/
 import TensorEngine.Proofs.AdamBatch.OuterDefs
 import TensorEngine.Proofs.Programs.Adam.OuterRec
 import TensorEngine.Proofs.Programs.Adam.ThetaCongr
-import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
-import TensorEngine.Proofs.Programs.Outer.Basic
 
 open MeasureTheory Finset
 
@@ -258,40 +256,6 @@ lemma embB_pl {c : Cfg d} (t : ℕ) (e : Fin (t * c.B + t * c.B + 1)) :
   · simp only [dif_pos hd]; exact Programs.pseudoLipschitz_coord _
   · simp only [dif_neg hd]; intro u u'; simp
 
-section Reg
-
-variable {c : Cfg d} (hc : Reg c) (T : ℕ) {Fs Gs : OuterFns c.B} (hF : OuterPL Fs) (hG : OuterPL Gs)
-include hc hF hG
-
-lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Fs Gs ξ b :=
-  plx_eg_zG (aMat c.B d T) (aTr d) (fun _ => 1) (jointPL_idealPhi hc hF hG) _ b
-
-lemma plx_zStar (e : ℕ) : Plx fun ξ => zStar c T Fs Gs ξ e :=
-  plx_idealZ hc hF hG (U := uStar c T Fs Gs) (M := fun _ => mStar c T Fs Gs) (plx_uStar hc T hF hG)
-    (fun b => plx_const _) e
-
-lemma PhiF_pl (t b : ℕ) (e : Fin (t * c.B + t * c.B + 1)) :
-    ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => PhiF c T Fs Gs t b ξ e) L p :=
-  (plx_rowF hc (plx_uStar hc T hF hG) (plx_zStar hc T hF hG) t b e).pl
-
-lemma PhiG_pl (t b : ℕ) (hb : b < c.B) (e : Fin (t * c.B + t * c.B + 1)) :
-    ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => PhiG c T Fs Gs t b ξ e) L p :=
-  (plx_rowG hc (plx_uStar hc T hF hG) (plx_zStar hc T hF hG) t b hb e).pl
-
-lemma Fform_pl (t b : ℕ) : ∃ L, PseudoLipschitz (Fform c T Fs Gs t b) L 0 := by
-  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiF_pl hc T hF hG t b)
-  obtain ⟨B, L, -, hQ⟩ := regular_QF hc t
-  have h1 := Outer.outerLim_pl (stdPi (K c.B d T)) (PhiF c T Fs Gs t b) hcont.measurable.aemeasurable hmom hQ
-  exact ⟨_, Outer.pl_comp_lip h1 (embA_pl t)⟩
-
-lemma Gform_pl (t b : ℕ) (hb : b < c.B) : ∃ L, PseudoLipschitz (Gform c T Fs Gs t b) L 0 := by
-  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiG_pl hc T hF hG t b hb)
-  obtain ⟨B, L, -, hQ⟩ := regular_QG hc t
-  have h1 := Outer.outerLim_pl (stdPi (K c.B d T)) (PhiG c T Fs Gs t b) hcont.measurable.aemeasurable hmom hQ
-  exact ⟨_, Outer.pl_comp_lip h1 (embB_pl t)⟩
-
-end Reg
-
 /-! ### Construction by recursion over the events -/
 
 section Construct
@@ -358,23 +322,6 @@ theorem consistent_star : Consistent c T (Fstar c T) (Gstar c T) := by
   · simp only [Gstar, pairG, dif_pos hb]
     rw [hfix]
     rfl
-
-variable {c}
-
-/-- **The constructed outer functions are Lipschitz.** -/
-theorem outerPL_star (hc : Reg c) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
-  have hpl := EventRec.star_pl _ (evIdx c) (evDec c) (Form c T) (evDec_idx c) fun F hF o t => by
-    have hF' : OuterPL (pairF c F) := fun t b hb => by simp only [pairF, dif_pos hb]; exact hF _ t
-    have hG' : OuterPL (pairG c F) := fun t b hb => by simp only [pairG, dif_pos hb]; exact hF _ t
-    obtain ⟨_ | _, b, hb⟩ := o
-    · exact Gform_pl hc T hF' hG' t b hb
-    · exact Fform_pl hc T hF' hG' t b
-  exact ⟨fun t b hb => by simp only [Fstar, pairF, dif_pos hb]; exact hpl _ t,
-    fun t b hb => by simp only [Gstar, pairG, dif_pos hb]; exact hpl _ t⟩
-
-/-- **A consistent pair of Lipschitz limit outer functions exists.** -/
-theorem exists_consistent (hc : Reg c) : ∃ Fs Gs, OuterPL Fs ∧ OuterPL Gs ∧ Consistent c T Fs Gs :=
-  ⟨Fstar c T, Gstar c T, (outerPL_star T hc).1, (outerPL_star T hc).2, consistent_star c T⟩
 
 end Construct
 

@@ -109,7 +109,7 @@ theorem adam_batch_out_netLaw {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) : ∀ ε
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t b)
           ∂(stdPi (K c.B d T))|}) atTop (𝓝 0) := by
   refine netLawD_of (F := fun n S => BatchLimit.netOut c.act (run c S t).W (run c S t).U (run c S t).v (c.xs b))
-    (fun n => ?_) (adam_out_limit hc ht hb)
+    (fun n => ?_) (hc.adam_out_limit ht hb)
   have hl : ∀ b < c.B, Measurable (c.dl b) := fun b hb => (Lip.continuous (hc.dl b hb)).measurable
   have ha := (Lip.continuous hc.act).measurable
   obtain ⟨hU, hW, hv, -⟩ := measurable_run ha (Lip.continuous hc.dact).measurable hl (n := n) t
@@ -126,7 +126,7 @@ theorem adam_batch_avg_netLaw {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (h
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K c.B d T))|}) atTop (𝓝 0) := by
   refine netLawD_of
     (F := fun n S => (∑ i, f fun e => netQState c (run c S (sel e).2.1) (sel e).1 (sel e).2.2 i) / n)
-    (fun n => ?_) (adam_net_avg_limit hc sel hsel hselB hf)
+    (fun n => ?_) (hc.adam_net_avg_limit sel hsel hselB hf)
   have hl : ∀ b < c.B, Measurable (c.dl b) := fun b hb => (Lip.continuous (hc.dl b hb)).measurable
   have ha := (Lip.continuous hc.act).measurable
   have hd := (Lip.continuous hc.dact).measurable
