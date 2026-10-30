@@ -446,13 +446,14 @@ def test_key_null_derived_and_executed(rope):
 
 
 def test_key_position_null_reads_each_proved_fact(monkeypatch):
-    """W_k's position null is the contraction's fact and its mask's softmax shift fact: dropping either removes it,
-    dropping the other mask's leaves it."""
-    reads = {"causal": {"causal_softmax_shift_invariant", "key_gradient_annihilates_position_constants"},
-             "none": {"softmax_shift_invariant", "key_gradient_annihilates_position_constants"}}
+    """W_k's position null is the contraction's key-shift fact and its mask's softmax shift fact: dropping either
+    removes it, dropping the other mask's or the end-to-end chain (read by no rule) leaves it."""
+    reads = {"causal": {"causal_softmax_shift_invariant", "contract_key_shift"},
+             "none": {"softmax_shift_invariant", "contract_key_shift"}}
     blocks = {mask: _block("gelu", False, rope=False, mean=True, mask=mask) for mask in reads}
     assert all(derive_for(graph, RANK_ONE).capture["W_k"].position_null for graph in blocks.values())
-    assert set(KEY_POSITION_NULL.facts) == set().union(*reads.values())
+    end_to_end = "key_gradient_annihilates_position_constants"
+    assert set(KEY_POSITION_NULL.facts) == set().union(*reads.values()) | {end_to_end}
     for fact in KEY_POSITION_NULL.facts:
         with monkeypatch.context() as patch:
             patch_claim(patch, capture_claims, "KEY_POSITION_NULL", without_facts(KEY_POSITION_NULL, fact))

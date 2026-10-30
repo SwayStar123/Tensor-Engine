@@ -262,8 +262,8 @@ MUON_RANK_CAP = Claim(
                "this bound counts only the directions with d_j ≥ delta²; the smaller ones grow at least "
                f"{NEWTON_SCHULZ_BAND.value('growth')}-fold per step (`newton_schulz_band` (2)) but need not reach "
                "the band, and the effective rank can be smaller than min(R, m, n) (the `orthogonal_flat_spectrum` "
-               "assumption). (3) The eigendecomposition in (2) exists for every g (spectral theorem), so the "
-               "hypotheses are not vacuous. NOT shown: that R is the "
+               "assumption). (3) The eigendecomposition in (2) exists for every g, wide or tall (spectral "
+               "theorem on XᵀX for m ≤ n, on X Xᵀ for n < m), so the hypotheses of (2) are not vacuous. NOT shown: that R is the "
                "hard number of per-step outer-product terms (a graph / data input, `Graph(uses=...)`), the momentum "
                "horizon's effect on the rank (a factor at most 1/(1 − momentum)), and anything about training dynamics."),
     terms=(),
@@ -273,6 +273,9 @@ MUON_RANK_CAP = Claim(
   (∀ R : ℕ, (Matrix.of g).rank ≤ R → ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ {k_hi} ^ 2 * R) ∧
   (m ≤ n → ∃ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 ∧
     Matrix.transpose (""" + _RC + """normalised eps g) * """ + _RC + """normalised eps g = V * Matrix.diagonal d * Matrix.transpose V) ∧
+  (n < m → ∃ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 ∧
+    """ + _RC + """normalised eps g * Matrix.transpose (""" + _RC + """normalised eps g)
+      = V * Matrix.diagonal d * Matrix.transpose V) ∧
   (m ≤ n → 5 ≤ steps → ∀ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 →
     Matrix.transpose (""" + _RC + """normalised eps g) * """ + _RC + """normalised eps g = V * Matrix.diagonal d * Matrix.transpose V →
     {k_lo} ^ 2 * ((Finset.univ.filter fun j => {k_delta} ^ 2 ≤ d j).card : ℝ)

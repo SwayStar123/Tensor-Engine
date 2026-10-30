@@ -22,7 +22,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Independence.Basic",
                                  "TensorEngine.Proofs.HDepth.ForcedResponse")
 
 # further Lean theorems whose axioms the tests check: the three depth-sum providers of `ResidualReal.hDsum` and their
-# scales, the expected coherent bound, the rule-level corollaries restated with the derived bundles, and the
+# scales, the expected coherent bound, the rule-level corollaries restated with the derived bundles (each also states
+# the evaluator's run `EvaluatesTo`, so they are rule-model roots that use the bundles' proofs), and the
 # NON-VACUITY witnesses (`WitAttend`, `WitResidual`, `WitAttnNet`, `WitDeepNet`, `WitAttendSpread`, `WitLastMatrix`):
 # explicit instances on growing rays of `AttendReal`, `ResidualReal` and of every hypothesis of
 # `attn_plain_adam_bounds_derived` / `deep_adam_bounds_derived(_orth)` (`attn_witness_bounds`, `deep_witness_bounds`
@@ -48,10 +49,15 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Bundles.rsWitness_claims",
     "Rules.Bundles.attn_witness_bounds",
     "Rules.Bundles.deep_witness_bounds",
-    # the same rays for the primitive-hypothesis constructors: moving spread weights with a value change dependent on
-    # them, a nonzero propagated change through the last matrices
+    # the same rays for the primitive-hypothesis constructors: moving spread weights with a value change on their most
+    # peaked draws (p2's true constant above 1, the value change not concentrated), a nonzero propagated change through
+    # the last matrices
     "Rules.Bundles.asWitness_claims",
+    "Rules.Bundles.asWitness_p2_gt",
+    "Rules.Bundles.asDV_moments",
     "Rules.Bundles.rlWitness_claims",
+    "Rules.Bundles.rl_stream",
+    "Rules.Bundles.rl_dstream",
 )
 
 _SEMANTICS = ("Semantics: for every N, a probability space Omega N; a tensor's quantity is its expected mean square "
@@ -245,8 +251,13 @@ ATTEND_CLAIMS_SPREAD = Claim(
                "hV2, hind, hdiag, hoff, hcommon (`attend_linear_values`). At a Gaussian init with fixed tokens the W_v "
                "hypotheses hold; fails: for unbounded (raw Gaussian) scores, tokens sharing a Theta(1) common "
                "component, and in training (tokens and scores depend on W_v, p1 / p3 rest on gradient independence; "
-               "see `attend_spread_product`, `attend_linear_values`). Witness: `asWitness_claims` (moving spread "
-               "weights, tokens with a T^-1/2 common component, dV dependent on the weights)."),
+               "see `attend_spread_product`, `attend_linear_values`). Witness: `asWitness_claims` (T = ceil(N) + 1 "
+               "Rademacher scores, tokens with a T^-1/2 common component, the weights' change 0 in channel 0 so "
+               "the change there rests on p2 alone, dV a common shift of mean avgMs 1 carried by the draws of maximal "
+               "ms(P)): there E[ms(P) avgMs(dV)] > E ms(P) E avgMs(dV) (`asWitness_p2_gt`) and avgMs(dV) reaches 2^T "
+               "(`asDV_moments`), so neither independence (K = 1) nor a concentrated dV (K >= 2^T) gives p2; "
+               "it does not exercise a dV varying over the keys, a dV from a training step, or p1 / p3 under "
+               "dependence."),
     terms=(),
     lean_identity="""
 ∀ {A : Finset String} {r : String → ℝ} {keys eff ag : Rules.Exp} {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
@@ -478,8 +489,10 @@ RESIDUAL_CLAIMS_LAST_MATRIX = Claim(
                "(`residual_branch_orthogonal`); the coherent channels need none (`hDsum_coherent`). At a Gaussian "
                "init every hypothesis holds; fails: the prop independence under backpropagation, where an earlier "
                "block's update is a gradient through W_l (see `residual_branch_orthogonal`; then "
-               "`residual_claims_real` with the coherent reading). Witness: `rlWitness_claims` (width 1, a nonzero "
-               "propagated change)."),
+               "`residual_claims_real` with the coherent reading). Witness: `rlWitness_claims` (width 1, "
+               "k = N^-1: block l reads the residual stream w_l = 1 + k sum_{l'<l} B_l' (`rl_stream`) and the "
+               "change dw_l = k sum_{l'<l} dB_l' + a fresh coin (`rl_dstream`), so earlier branches are dependent "
+               "and only W_l's independence kills the cross terms; a nonzero propagated change)."),
     terms=(),
     lean_identity="""
 ∀ {A : Finset String} {r : String → ℝ} {k : Rules.Exp} {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]

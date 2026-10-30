@@ -40,6 +40,10 @@ namespace TensorEngine
 #print axioms Rules.Bundles.attn_witness_bounds
 #print axioms Rules.Bundles.deep_witness_bounds
 #print axioms Rules.Bundles.asWitness_claims
+#print axioms Rules.Bundles.asWitness_p2_gt
+#print axioms Rules.Bundles.asDV_moments
 #print axioms Rules.Bundles.rlWitness_claims
+#print axioms Rules.Bundles.rl_stream
+#print axioms Rules.Bundles.rl_dstream
 
 end TensorEngine

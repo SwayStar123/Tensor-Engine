@@ -63,6 +63,9 @@ theorem Deep.evaluate_eq :
       = some (Deep.vals, [("stream", some one)], true, 2) := by
   decide +kernel
 
+theorem Deep.evaluates : EvaluatesTo 1 Deep.ops Deep.vals :=
+  evaluatesTo_of_run (S := [("stream", some one)]) (k := 2) (by decide +kernel)
+
 /-- **The engine's derived scales are upper bounds for the derived deep pre-norm transformer** (Adam,
     `Rules/Examples.lean`, solve's network by the differential test), residual stream included: at every tensor, the
     second moment at init and the mean-square change per step in each channel are at most a constant times N^(2 e)

@@ -52,13 +52,15 @@ def momentum_ledger_identity : Prop :=
       μ * ∑ s ∈ Finset.range (T + 1), (1 - μ) * μ ^ (T - s) * (q s * ∑ k ∈ Finset.Ioc s T, d k)
         ≤ μ ^ 2 / (1 - μ) * qmax * dmax)
 
-/-- The causal and the unmasked softmax are invariant to row-constant score shifts and the key-projection gradient annihilates position-constant input directions. The proof covers finite scores; a key mask's -inf entries are handled by restricting to the visible keys, which Lean does not prove.
-    Used by: primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, `softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' operand: `key_gradient_annihilates_position_constants`), which `onset.invariances` composes into capture's ``position_null``.
+/-- Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and `Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a row-constant score shift (`contract_key_shift`). End to end (`key_gradient_annihilates_position_constants`, not read by a rule): for keys k_j = x_j W the key projection's gradient through the softmax backward annihilates every input direction v with x_j . v the same at every position. That chain is linear -> contract -> softmax only; the engine's composition also passes through reshape, scale, add and bias ops, which it does not cover.
+    Used by: primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, `softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``.
     Read by (generated): primitives.contract.Contract.invariance, primitives.softmax.Softmax.invariance. -/
 def key_position_null_identity : Prop :=
   (∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
     Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧
   (∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ), Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s) ∧
+  (∀ (Tq Tk d : ℕ) (k : ℝ) (a : Fin Tq → Fin d → ℝ) (b : Fin Tk → Fin d → ℝ) (b0 : Fin d → ℝ),
+    Ops.contract k a (fun j c => b j c + b0 c) = fun i j => Ops.contract k a b i j + (∑ c, a i c * b0 c) * k) ∧
   ∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
       (v : Fin n → ℝ) (c : ℝ),
     (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →
@@ -74,6 +76,11 @@ def key_position_null_causal_softmax_shift_invariant : Prop :=
 /-- Consequence `softmax_shift_invariant` of `key_position_null_identity`, read by the rules. -/
 def key_position_null_softmax_shift_invariant : Prop :=
   ∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ), Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s
+
+/-- Consequence `contract_key_shift` of `key_position_null_identity`, read by the rules. -/
+def key_position_null_contract_key_shift : Prop :=
+  ∀ (Tq Tk d : ℕ) (k : ℝ) (a : Fin Tq → Fin d → ℝ) (b : Fin Tk → Fin d → ℝ) (b0 : Fin d → ℝ),
+    Ops.contract k a (fun j c => b j c + b0 c) = fun i j => Ops.contract k a b i j + (∑ c, a i c * b0 c) * k
 
 /-- Consequence `key_gradient_annihilates_position_constants` of `key_position_null_identity`, read by the rules. -/
 def key_position_null_key_gradient_annihilates_position_constants : Prop :=
