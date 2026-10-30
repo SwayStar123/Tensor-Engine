@@ -67,6 +67,7 @@ from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPT
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
+from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start, stack_depth
@@ -313,6 +314,7 @@ GRAPHS = {
     "frontier_route": route_graph,
     "frontier_route_unnormalized": lambda: route_graph(normalize=False),
     "frontier_feature_softmax": lambda: route_graph(normalize=False, softmax=True),
+    "frontier_score_bias": score_bias_graph,
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
     "frontier_hyper_residual": hyper_residual_graph,
@@ -1582,6 +1584,7 @@ NEW_KIND_GRAPHS = {
     "sink_softmax": sink_softmax_graph,
     "route": route_graph,
     "feature_softmax": lambda: route_graph(normalize=False, softmax=True),
+    "score_bias": score_bias_graph,
     "sinkhorn": sinkhorn_graph,
     "delta_rule": delta_rule_graph,
     "hyper_residual": hyper_residual_graph,
@@ -1592,7 +1595,7 @@ NEW_KIND_GRAPHS = {
     (kind, direction)
     for kind in NEW_KIND_GRAPHS
     for direction in (("forward", "delta", "backward", "param_activation") if kind in
-                      {"pool", "depth_read", "grouped", "shortconv", "sink_softmax"}
+                      {"pool", "depth_read", "grouped", "shortconv", "sink_softmax", "score_bias"}
                       else ("forward", "delta", "backward"))
 ])
 @requires_lean

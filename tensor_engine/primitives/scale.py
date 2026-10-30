@@ -1,13 +1,15 @@
 """scale: x times a constant ``factor`` (fixed, or None: a free multiplier the engine derives)."""
 from __future__ import annotations
 
+import math
+
 from .. import rulelang
 from ..assumptions import LOADED_TABLE_ENTRIES
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, G, K, X, claim, present
-from .base import POSITION, Primitive, passes
+from .base import MASKED, POSITION, Primitive, every_entry, passes
 from .dependence import pointwise
 
 
@@ -15,11 +17,6 @@ def _multiplier(primitive, op, step):
     """The fixed multiplier of every input entry (the factor times a recorded table's entry), broadcast to the output."""
     import torch
     return primitive.run(op, [torch.ones(step.shapes[0], dtype=torch.float64)], None, step.ctx).expand(step.out_shape)
-
-
-def _positive(table) -> bool:
-    """Whether every entry of a recorded (nested-list) table is positive."""
-    return all(map(_positive, table)) if isinstance(table, list) else table > 0
 
 
 class Scale(Primitive):
@@ -57,10 +54,11 @@ class Scale(Primitive):
         return True
 
     def keeps_hidden(self, op, hidden):
-        # a positive recorded multiplier (a derived factor is positive) keeps -inf and 0; a negative or zero one turns
-        # -inf into +inf or NaN, and a zero one hides visible weights too; a buffer's entries are not recorded
-        return op.attrs.get("base_factor", 1.0) > 0 and "buffer" not in op.attrs and _positive(
-            op.attrs.get("table_value", 1.0))
+        # a finite recorded multiplier keeps 0 (a derived factor is positive); -inf only a positive one (a negative or
+        # zero one makes +inf or NaN); a buffer's entries are not recorded
+        test = (lambda c: c > 0) if hidden == MASKED else math.isfinite
+        return ("buffer" not in op.attrs and test(op.attrs.get("base_factor", 1.0))
+                and every_entry(op.attrs.get("table_value", 1.0), test))
 
     def homogeneous(self, op):
         return (0,)

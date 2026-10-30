@@ -12,7 +12,7 @@ from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
-from .base import SHIFTS, KeyRestriction, Primitive, UnsupportedFirstStepError, passes, visible_keys
+from .base import MASKED, SHIFTS, KeyRestriction, Primitive, UnsupportedFirstStepError, passes, visible_keys
 from .dependence import Gather
 
 
@@ -87,11 +87,13 @@ class Concat(Gather, Primitive):
 
     def visible_keys(self, op):
         """Along positions, parts restricted to fewer keys alike (`Primitive.visible_keys`) show a query the sum of
-        their visible keys: the largest part's count to leading order. None if some part says nothing about it."""
-        if op.attrs.get("along") != "positions":
-            return None
+        their visible keys: the largest part's count to leading order. Masked logits joined otherwise: not derived."""
         parts = [visible_keys(x) for x in op.inputs]
-        if any(r is None or r.hidden != parts[0].hidden for r in parts):
+        alike = all(r is not None and r.hidden == parts[0].hidden for r in parts)
+        if op.attrs.get("along") != "positions" or not alike:
+            if any(r is not None and r.hidden == MASKED for r in parts):
+                return KeyRestriction(None, MASKED, f"concat {op.output.name} joins masked logits with other parts "
+                                                    f"along {op.attrs.get('along')}")
             return None
         if any(r.keys is None for r in parts):
             return next(r for r in parts if r.keys is None)

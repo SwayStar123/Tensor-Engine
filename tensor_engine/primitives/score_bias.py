@@ -29,7 +29,13 @@ class ScoreBias(Bias):
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],
                    dims: tuple[Dim, ...] = (), zero_init: bool = True, param_name: str | None = None) -> Tensor:
         """Add the learned table, stored (``rows``, *``dims``), ``dims`` a suffix of the pairwise ``x``'s (none: shared
-        by every dim). ``rows`` is a fixed dim."""
+        by every dim). ``rows`` is a fixed dim; the queries and keys are fixed counts (a table over growing positions
+        needs its row-exposure law) in the canonical (batch, query, key, *dims) layout."""
+        if graph.seq.powers or graph.positions.powers:
+            raise ValueError(f"score bias {name}: a fixed index table over growing positions ({graph.positions} "
+                             f"queries, {graph.seq} keys) needs its row-exposure law")
+        if x.physical_layout is not None:
+            raise ValueError(f"score bias {name}: scores in the physical layout {x.physical_layout}")
         if rows.size.powers:
             raise ValueError(f"score bias {name}: its rows {rows} must be a fixed count, not scale")
         if not index or not index[0]:
