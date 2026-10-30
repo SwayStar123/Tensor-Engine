@@ -351,7 +351,7 @@ def print_external_bisection(result) -> None:
         print(f"ARM {name} L=256 pre={channels['pre']:.6g} post={channels['post']:.6g}")
 
 
-def slope_with_se(depths, values):
+def _slope_with_se(depths, values):
     x, y = np.log(depths), np.log(values)
     fit = np.polyfit(x, y, 1)
     residual = y - np.polyval(fit, x)
@@ -386,7 +386,7 @@ def measurement(widths=(64, 128), depths=(16, 32, 64, 128, 256), seeds=3):
                         ))
                     slopes, slope_ses, ratios = {}, {}, {}
                     for channel in ("pre", "post"):
-                        slope, se = slope_with_se(depths, [row.means[channel] for row in rows])
+                        slope, se = _slope_with_se(depths, [row.means[channel] for row in rows])
                         slopes[channel] = slope
                         slope_ses[channel] = se
                         ratios[channel] = (rows[depths.index(128)].means[channel]
