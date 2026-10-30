@@ -152,20 +152,21 @@ def _curved(op: Op, i: int) -> bool:
 def blocks(d: Derivation, optimizer, left: str, right: str,
            rules: Mapping[str, Rule] | None = None) -> tuple[Mono, Mono | None]:
     """Exponents (cross x, diagonal y) of the pair's mode Hessian in lr units, M = P^(1/2) H P^(1/2) =
-    [[y, x], [x, 0]] blockwise, for a `pair_path` with ``left`` feeding ``right`` at a symmetric saddle (`PAIR_SADDLE`,
-    the caller's statement: not checked, e.g. by `symmetric_pairs`; elsewhere the Gauss-Newton part need not vanish and
-    these are only the saddle's block exponents): the GD step maps the mode z to (I - M) z. On the copies' zero-sum mode the right factor's output does not move at
-    first order (the copies cancel in its contraction), so the Gauss-Newton part and the right's diagonal block
-    vanish exactly (it is linear in its parameter); what is left is the residual weighted second derivative of the
-    right's output: the cross block C (the right's weight gradient per unit change of the left's weight, through the
-    path's Jacobian, phi' included) and the left's block H_LL = g_z . d^2 z (the gradient at the right's input
-    against the path's second derivative, phi'' included). In entry exponents, at training scale (`solve.state`):
-    lr = mu - the weight gradient (times ``rules``' schedule over the optimizer's own lr, `Optimizer.lr`); one left step
-    moves the right's input by its relative size rho (`solve.path_change` minus `Derivation.trained`), so C's aligned
-    entry gain is grad_R + rho - mu_L and ||C|| adds (N_R - N_L) / 2 on a top singular pair spread over the factors'
-    entries: x = (lr_L + lr_R) / 2 + ||C||. H_LL moves the left's gradient by the relative Jacobian change of each
-    curved path op (`_curved`), at most its input's relative change rho_o per left step (`PATH_CURVATURE`), so
-    y = lr_L + grad_L + max rho_o - mu_L = the left's schedule + max rho_o; None: every path op is affine."""
+    [[y, x], [x, 0]] blockwise, for a `pair_path` with ``left`` feeding ``right`` at a symmetric saddle
+    (`PAIR_SADDLE`, the caller's statement: not checked, e.g. by `symmetric_pairs`; elsewhere the Gauss-Newton part
+    need not vanish and these are only the saddle's block exponents): the GD step maps the mode z to (I - M) z. On
+    the copies' zero-sum mode the right factor's output does not move at first order (the copies cancel in its
+    contraction), so the Gauss-Newton part and the right's diagonal block vanish exactly (it is linear in its
+    parameter); what is left is the residual weighted second derivative of the right's output: the cross block C (the
+    right's weight gradient per unit change of the left's weight, through the path's Jacobian, phi' included) and the
+    left's block H_LL = g_z . d^2 z (the gradient at the right's input against the path's second derivative, phi''
+    included). In entry exponents, at training scale (`solve.state`): lr = mu - the weight gradient (times ``rules``'
+    schedule over the optimizer's own lr, `Optimizer.lr`); one left step moves the right's input by its relative size
+    rho (`solve.path_change` minus `Derivation.trained`), so C's aligned entry gain is grad_R + rho - mu_L and ||C||
+    adds (N_R - N_L) / 2 on a top singular pair spread over the factors' entries: x = (lr_L + lr_R) / 2 + ||C||. H_LL
+    moves the left's gradient by the relative Jacobian change of each curved path op (`_curved`), at most its input's
+    relative change rho_o per left step (`PATH_CURVATURE`), so y = lr_L + grad_L + max rho_o - mu_L = the left's
+    schedule + max rho_o; None: no path op is curved."""
     path = pair_path(d.graph, left, right)
     for name in (left, right):
         r = d.params[name]
@@ -272,8 +273,9 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
     along it on the path splits the copies at first order), the right one starting equal along it (zero init in the
     derivation, ``derive_for(init=...)`` included, or a constant parameter; distinct slices split the copies at first
     order, no seed needed) and contracting it (so the copies' zero-sum mode leaves its output unmoved at first order),
-    and no other trainable parameter carrying it (a third factor of the mode). A zero-initialised pair has no derivation (`onset.DegenerateInit`): its zeros are
-    products with an exact zero, which no rounding seeds (`zero_gradient_fixed_point`)."""
+    and no other trainable parameter carrying it (a third factor of the mode). A zero-initialised pair has no
+    derivation (`onset.DegenerateInit`): its zeros are products with an exact zero, which no rounding seeds
+    (`zero_gradient_fixed_point`)."""
     graph = d.graph
     copied, exact = computed(graph), exact_axes(graph)
     found = []
