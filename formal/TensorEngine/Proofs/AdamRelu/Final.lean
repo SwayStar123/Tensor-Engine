@@ -1,17 +1,17 @@
 /- The infinite-width limit of T executed μP Adam steps of the relu MLP: assembly.
 
-   For the relu configuration `rcfg dl η β₁ β₂ ε` (act = relu, act' = 1[· > 0], ℓ' = dl), the constructed pair of
-   limit outer functions (`Fstar`, `Gstar`) is Lipschitz and consistent (`relu_pair`); the ideal program's limit
-   pivots are all nonzero (`relu_nondegenerate`, ℓ' never 0, η ≠ 0, 0 ≤ β₁ < 1); the limit pre-activations h2*_t
-   have no atom at 0 (`relu_null_h2`); h1*_s have none either when β₁ = 0 (`relu_null_h1_beta0`), and for β₁ > 0
-   this is a hypothesis of `relu_adam_limit` here (discharged for every 0 ≤ β₁ < 1 in `Momentum.lean`,
-   `relu_adam_limit_momentum`); then the executed outputs and trained averages converge
-   (`relu_adam_limit`, `relu_adam_limit_beta0`). -/
+   For the relu configuration `rcfg dl η β₁ β₂ ε` (act = relu, act' = 1[· > 0] = step(var 0), ℓ' = dl), the
+   constructed pair of limit outer functions (`Fstar`, `Gstar`) is Lipschitz and consistent (`relu_pair`); the ideal
+   program's limit pivots are all nonzero (`relu_nondegenerate`, ℓ' never 0, η ≠ 0, 0 ≤ β₁ < 1), so the limit
+   pre-activations h2*_t have no atom at 0 (`relu_null_h2`); h1*_s have none either when β₁ = 0
+   (`relu_null_h1_beta0`), and for β₁ > 0 this is a hypothesis of `relu_adam_limit` here (discharged for every
+   0 ≤ β₁ < 1 in `Momentum.lean`, `relu_adam_limit_momentum`); then the executed outputs and trained averages converge
+   (`relu_adam_limit`, `relu_adam_limit_beta0`: the act-generic limit `AdamMlp.adam_pw_out_limit` with
+   e = step(var 0), whose no-atom hypothesis `AdamMlp.KinkFree` is exactly these null sets, `noKink_step_var`). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.AdamRelu.Exist
-import TensorEngine.Proofs.AdamRelu.LimitRelu
 import TensorEngine.Proofs.AdamRelu.NullRelu
 import TensorEngine.Proofs.AdamRelu.PivRelu
+import TensorEngine.Proofs.Programs.Adam.Limit
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
@@ -31,7 +31,8 @@ variable {dl : ℝ → ℝ} {η β₁ β₂ ε : ℝ}
 lemma relu_H0 (hdl : GenX.Lip dl) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (T : ℕ) :
     Hyp0 (rcfg dl η β₁ β₂ ε) (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) :=
   have hc := regR_rcfg (η := η) (β₁ := β₁) hdl hβ₂ hβ₂' hε
-  ⟨hc, (outerPL_star_relu hc T).1, (outerPL_star_relu hc T).2⟩
+  have hO := outerPL_star (e := .step (.var 0)) hc.regA trivial hc.hde T
+  ⟨hc, hO.1, hO.2⟩
 
 /-- **A consistent pair of Lipschitz limit outer functions exists** (relu). -/
 theorem relu_pair (hdl : GenX.Lip dl) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (T : ℕ) :
@@ -91,32 +92,25 @@ theorem relu_null_h1_beta0 (hβ : β₁ = 0) {s : ℕ} (hs : s ≤ T) :
   have H0 := relu_H0 (η := η) (β₁ := β₁) hdl hβ₂ hβ₂' hε T
   exact null_h1_beta0 H0 hβ hη (fun t ht => (relu_piv_all H0 hη hβ0 hβ1 hne t ht).2) s hs
 
-/-- The hypotheses of the ideal program, from the no-atom hypothesis on h1*. -/
-theorem relu_ideal_hyp
-    (hN1 : ∀ r ≤ T, stdPi (K T) {ξ | h1 (rcfg dl η β₁ β₂ ε) (uStar (rcfg dl η β₁ β₂ ε) T
-        (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) (zStar (rcfg dl η β₁ β₂ ε) T
-        (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) r = 0} = 0) :
-    IdealHyp (rcfg dl η β₁ β₂ ε) T (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) :=
-  have H0 := relu_H0 (η := η) (β₁ := β₁) hdl hβ₂ hβ₂' hε T
-  ⟨H0.hc, H0.hF, H0.hG, fun r hr => ⟨hN1 r hr, relu_null_h2 hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T hr⟩⟩
-
 /-- **The infinite-width limit of T executed μP Adam steps of the relu MLP**, under the no-atom hypothesis on
     the limit h1* (a theorem for β₁ = 0, `relu_adam_limit_beta0`). -/
 theorem relu_adam_limit
-    (hN1 : ∀ r ≤ T, stdPi (K T) {ξ | h1 (rcfg dl η β₁ β₂ ε) (uStar (rcfg dl η β₁ β₂ ε) T
+    (hN1 : ∀ r < T, stdPi (K T) {ξ | h1 (rcfg dl η β₁ β₂ ε) (uStar (rcfg dl η β₁ β₂ ε) T
         (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) (zStar (rcfg dl η β₁ β₂ ε) T
         (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) r = 0} = 0) :
     ReluConcl dl η β₁ β₂ ε T := by
-  have H := relu_ideal_hyp hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T hN1
-  have hND := relu_nondegenerate hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T
-  have hcons := consistent_star (rcfg dl η β₁ β₂ ε) T
-  exact ⟨fun t ht => relu_out_limit H hND hcons ht,
-    fun sel hsel f L hf => relu_net_avg_limit H hND hcons sel hsel hf⟩
+  have hc := regR_rcfg (η := η) (β₁ := β₁) hdl hβ₂ hβ₂' hε
+  have hk : KinkFree (rcfg dl η β₁ β₂ ε) T (.step (.var 0)) (Fstar (rcfg dl η β₁ β₂ ε) T)
+      (Gstar (rcfg dl η β₁ β₂ ε) T) :=
+    ⟨fun r hr => noKink_step_var.2 (hN1 r hr),
+      fun t ht => noKink_step_var.2 (relu_null_h2 hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T ht)⟩
+  exact ⟨fun t ht => adam_pw_out_limit (e := .step (.var 0)) hc.regA hc.dactB trivial hc.hde hk ht,
+    fun sel hsel f L hf => adam_pw_net_avg_limit (e := .step (.var 0)) hc.regA hc.dactB trivial hc.hde hk sel hsel hf⟩
 
 /-- **The same without momentum** (β₁ = 0): no hypothesis on the limit h1*. -/
 theorem relu_adam_limit_beta0 (hβ : β₁ = 0) : ReluConcl dl η β₁ β₂ ε T :=
-  relu_adam_limit hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T fun r hr =>
-    relu_null_h1_beta0 hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T hβ hr
+  relu_adam_limit hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T fun _ hr =>
+    relu_null_h1_beta0 hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T hβ hr.le
 
 end Assembly
 

@@ -9,7 +9,7 @@
    * `pos_v_R`: P(v_t > R) > 0 (v_0 = ξ_1 and the readout update is bounded). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.Ideal0
-import TensorEngine.Proofs.Programs.NonSmooth.PivPW
+import TensorEngine.Proofs.Programs.Adam.Pivots
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -33,13 +33,13 @@ include H0
 lemma pb_pRow0 (a j : ℕ) : PB fun ξ : Fin a → ℝ => pRow c T Fs Gs a ξ j := by
   by_cases hj : j < a
   · have e : (fun ξ : Fin a → ℝ => pRow c T Fs Gs a ξ j) = fun ξ => GenX.stG (aMat T) aTr (fun _ => 1)
-        (pwFun (eφ0 H0)) a (pTh c T Fs Gs a) ξ ⟨j, hj⟩ 0 := by
+        (pwFun (eφ0 H0.prog)) a (pTh c T Fs Gs a) ξ ⟨j, hj⟩ 0 := by
       funext ξ
       unfold pRow eg
-      rw [dif_pos hj, pwFun_eφ0 H0]
+      rw [dif_pos hj, pwFun_eφ0 H0.prog]
       rfl
     rw [e]
-    exact pb_stG (aMat T) aTr (fun _ => 1) (pwF_eφ0 H0) a (pTh c T Fs Gs a) ⟨j, hj⟩ 0
+    exact pb_stG (aMat T) aTr (fun _ => 1) (pwf_eφ0 H0.prog) a (pTh c T Fs Gs a) ⟨j, hj⟩ 0
   · have e : (fun ξ : Fin a → ℝ => pRow c T Fs Gs a ξ j) = fun _ => (0 : ℝ) := by
       funext ξ
       unfold pRow eg
@@ -48,7 +48,7 @@ lemma pb_pRow0 (a j : ℕ) : PB fun ξ : Fin a → ℝ => pRow c T Fs Gs a ξ j 
     exact PB.const 0
 
 lemma pb_stage0 {a : ℕ} {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ}
-    (hq : PW (0 : Measure Unit) (pt0 a) fun v : Fin (a + a) → ℝ => q (rv v) (zv c Fs Gs v)) :
+    (hq : PW (0 : Measure Unit) (fun _ => 0) fun v : Fin (a + a) → ℝ => q (rowV v) (zV c Fs Gs v)) :
     PB fun ξ : Fin a → ℝ => q (pRow c T Fs Gs a ξ)
       (idealZ c Fs Gs (pRow c T Fs Gs a ξ) (pMom c T Fs Gs a)) := by
   obtain ⟨e, hwf, -, heq⟩ := hq
@@ -77,23 +77,24 @@ lemma pb_stage0 {a : ℕ} {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ}
     funext ξ
     show e.eval (Fin.append _ _) = _
     rw [heq]
-    simp only [zv, rv_append, mv_append]
+    simp only [zV, rowV_append, momV_append]
   rwa [e2] at h
 
 lemma meas_row {a : ℕ} {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ}
-    (hq : PW (0 : Measure Unit) (pt0 a) fun v : Fin (a + a) → ℝ => q (rv v) (zv c Fs Gs v)) :
+    (hq : PW (0 : Measure Unit) (fun _ => 0) fun v : Fin (a + a) → ℝ => q (rowV v) (zV c Fs Gs v)) :
     Measurable fun ξ : Fin a → ℝ => q (pRow c T Fs Gs a ξ)
       (idealZ c Fs Gs (pRow c T Fs Gs a ξ) (pMom c T Fs Gs a)) := (pb_stage0 H0 hq).1
 
 lemma meas_h1 (a s : ℕ) : Measurable fun ξ : Fin a → ℝ => h1 c (pRow c T Fs Gs a ξ)
     (idealZ c Fs Gs (pRow c T Fs Gs a ξ) (pMom c T Fs Gs a)) s :=
   meas_row H0 (q := fun u z => h1 c u z s)
-    (pw_h1 H0.hc pw_rv (E := 3 * s) (fun e _ => pw_zv_free H0 e) s le_rfl (fun r _ => nulAt_zero _ _))
+    (pw_h1 (e := .step (.var 0)) H0.hc.regA trivial H0.hc.hde pw_rowV (E := 3 * s) (fun e _ => H0.pw0Z e) s le_rfl
+      fun r _ => (kinksBelow_zero (3 * r + 5) r).1 le_rfl)
 
 lemma meas_res (u : ℕ) : Measurable (resStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs)
     (K T) u) := by
-  have h := (pb_resStar (aMat T) aTr (fun _ => 1) (pwF_eφ0 H0) (eψ := eψ0 H0) (K T) u).1
-  rwa [pwFun_eφ0 H0, pwFun_eψ0 H0] at h
+  have h := (pb_resStar (aMat T) aTr (fun _ => 1) (pwf_eφ0 H0.prog) (eψ := eψ0 H0.prog) (K T) u).1
+  rwa [pwFun_eφ0 H0.prog, pwFun_eψ0 H0.prog] at h
 
 end Meas
 
@@ -110,14 +111,15 @@ lemma piv_stage_pw {s u : ℕ} (hsu : s < u) :
       = cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) s (pTh c T Fs Gs s))
         s s := by
   have h := cholRec_congr (cls (aMat T) aTr) s
-    (fun a b ha hb => gramPW_stage (aMat T) aTr (fun _ => 1) (pwF_eφ0 H0) (eψ := eψ0 H0) (K := K T)
+    (fun a b ha hb => gramPW_stage (aMat T) aTr (fun _ => 1) (pwf_eφ0 H0.prog) (eψ := eψ0 H0.prog) (K := K T)
       hsu.le ha hb) s
-  rw [pwFun_eφ0 H0, pwFun_eψ0 H0] at h
+  rw [pwFun_eφ0 H0.prog, pwFun_eψ0 H0.prog] at h
   exact h
 
 lemma piv_slope_pw {j u : ℕ} (hju : j < u) (hp : pPiv c T Fs Gs j) : GenX.pg (pTh c T Fs Gs u) 0 j j ≠ 0 := by
-  have h := pg_star_chol_pw (aMat T) aTr (fun _ => 1) (pwF_eφ0 H0) (eψ := eψ0 H0) (K := K T) (u := u) hju le_rfl
-  rw [pwFun_eφ0 H0, pwFun_eψ0 H0] at h
+  have h := pg_star_chol_pw (aMat T) aTr (fun _ => 1) (pwf_eφ0 H0.prog) (eψ := eψ0 H0.prog) (K := K T) (u := u) hju
+    le_rfl
+  rw [pwFun_eφ0 H0.prog, pwFun_eψ0 H0.prog] at h
   rw [h, piv_stage_pw H0 hju]
   exact hp
 
@@ -125,12 +127,12 @@ lemma piv_slope_pw {j u : ℕ} (hju : j < u) (hp : pPiv c T Fs Gs j) : GenX.pg (
 lemma piv_of_pos {u : ℕ} (hu : u < K T) (hprev : ∀ s < u, cls (aMat T) aTr s = cls (aMat T) aTr u → pPiv c T Fs Gs s)
     (hpos : stdPi u {ξ | resStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) u ξ ≠ 0}
       ≠ 0) : pPiv c T Fs Gs u := by
-  have h := pivot_ne_pw (aMat T) aTr (fun _ => 1) (pwF_eφ0 H0) (eψ := eψ0 H0) (K := K T) hu
+  have h := pivot_ne_pw (aMat T) aTr (fun _ => 1) (pwf_eφ0 H0.prog) (eψ := eψ0 H0.prog) (K := K T) hu
     (fun s hs hc => by
-      rw [pwFun_eφ0 H0, pwFun_eψ0 H0]
+      rw [pwFun_eφ0 H0.prog, pwFun_eψ0 H0.prog]
       rw [piv_stage_pw H0 hs]
       exact hprev s hs hc)
-  rw [pwFun_eφ0 H0, pwFun_eψ0 H0] at h
+  rw [pwFun_eφ0 H0.prog, pwFun_eψ0 H0.prog] at h
   exact h hpos
 
 end Stage

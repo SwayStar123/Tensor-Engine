@@ -54,12 +54,11 @@ ADAM_RELU_OUTER_PAIR = Claim(
                "outer functions (Fstar, Gstar) of `adam_outer_consistent`, constructed by recursion over the events "
                "from the limit of the program defined by the earlier ones, is Lipschitz (`OuterPL`) and CONSISTENT "
                "(Fs_t(a) = E[Uf_t(a ⊙ X1_(<t)) X1_t], Gs_t(b) = E[Uf_t(Δ_(<t) ⊙ b) Δ_t] over the limit row). "
-               "Round 3's proof of the Lipschitz property used act and act' bounded; here the rows of the outer "
+               "The instance of `adam_outer_consistent` with act' = relu' = step(var 0): the rows of the outer "
                "averages, x1_r = relu(h1_r) and δh2_r = ℓ'(f) v_r relu'(h2_r), are unbounded and discontinuous, but "
-               "they are piecewise expressions of the limit row map (`PW` with the zero measure: well-formedness "
-               "only, no atom condition), which is measurable with polynomial growth (`NonSmooth.pb_stG`), hence "
-               "square integrable under the Gaussian, so that the limit of an outer average of the Adam form is "
-               "Lipschitz in the outer row (`Outer.outerLim_pl`). No atom hypothesis is used."),
+               "they are piecewise expressions of the limit row map (no atom condition), which is measurable with "
+               "polynomial growth (`NonSmooth.pb_stG`), hence square integrable under the Gaussian, so that the limit "
+               "of an outer average of the Adam form is Lipschitz in the outer row (`Outer.outerLim_pl`)."),
     terms=(),
     lean_identity=f"""
 ∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), Programs.GenX.Lip dl → 0 < β₂ → β₂ < 1 → 0 < ε →
@@ -78,8 +77,8 @@ _ZST = (f"(Programs.AdamMlp.zStar {_c()} T (Programs.AdamMlp.Fstar {_c()} T) (Pr
 
 ADAM_RELU_NONDEGENERATE = Claim(
     name="adam_relu_nondegenerate",
-    used_by=("discharges the pivot (nondegeneracy) hypothesis of `adam_relu_t_steps_limit`; the h2 half of its "
-             "no-atom hypothesis"),
+    used_by=("the h2 half of the no-atom hypothesis of `adam_mlp_pw_limit` for relu, and the slopes the no-atom "
+             "proof of h1* (`adam_relu_null_h1`) reads (the limit itself needs no pivot)"),
     statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. Then for the "
                "constructed pair (Fstar, Gstar) (`adam_relu_outer_pair`): (1) `NonDegenerateG` of the ideal "
                "program: every limit pivot of every use of W that is used again (forward and transposed, at every "
@@ -131,22 +130,24 @@ _CONCL_TEXT = ("Conclusions: (1) for every t ≤ T the executed output f_t = net
                "Gaussian arrays (`AdamMlp.init`); from iid N(0, 1) weights: `adam_relu_t_steps_network_law`. ε → 0 "
                "(pure sign) is excluded. ")
 
-_PROOF = ("Proof: the executed program and the FROZEN ideal program (its inputs read the limit moments m*, "
-          "`GenX.phiFrozen`; same limit rows, `GenX.thetaStar_frozen`) run on the same matrices; by induction over the "
-          "instructions every input difference is small in mean square (`Stab.gvars_msClose'`, operator norm "
-          "≤ 8): row functions are Lipschitz compositions except for the two kinds of steps, whose closeness is "
-          "`AdamRelu.close_heav` (ms(heav X − heav X') ≤ avg tent_δ(X') + ms(X − X')/δ²: the tent average of the "
-          "ideal rows converges to E tent_δ(limit) which is small for small δ because the limit has no atom at 0); "
-          "products of an unbounded factor with a step use the fourth moment of the ideal factor; the output event "
-          "is an average of a product of two unbounded factors (`InProb.avg_mul_close`); each outer average is close to "
-          "the same average over the ideal rows (mean squares only) which is close to its limit F_t / G_t of the "
-          "row (`Outer.outer_lln`); the random scalars ℓ'(f_t) converge to ℓ'(m*) (`AdamMlp.mStar_psi_of`); every ideal-side law of large "
-          "numbers is the piecewise master theorem (`netsorPW_master_mom`, `netsorPW_master_pw` of "
-          "`netsor_piecewise_master_theorem`) for the frozen program written with piecewise nonlinearities, whose "
-          "hypotheses hold: `NonDegenerateG` (its limit Gram matrices are those of the ideal program, "
-          "`adam_relu_nondegenerate`) and the no-atom condition `KinksOK` at every kink "
-          "(`AdamRelu.kinksOK_ideal`: each kink is a step of h1*_r or h2*_r, evaluated at the stage-a restriction "
-          "of the top-stage limit row).")
+_PROOF = ("Proof: the instance of the act-generic limit `adam_mlp_pw_limit` with act' = relu' = step(var 0) "
+          "(`AdamMlp.adam_pw_out_limit`, `AdamMlp.adam_pw_net_avg_limit`), whose no-atom hypothesis "
+          "`AdamMlp.KinkFree` for this expression is exactly P(h1*_r = 0) = 0 (r < T) and P(h2*_t = 0) = 0 (t ≤ T) "
+          "(`NonSmooth.noKink_step_var`). There the executed program and the FROZEN ideal program (its inputs read "
+          "the limit moments m*, `GenX.phiFrozen`; same limit rows, `GenX.thetaStar_frozen`) run on the same "
+          "matrices; by induction over the instructions every input difference is small in mean square "
+          "(`Stab.gvars_msClose'`, operator norm ≤ 8): row functions are Lipschitz compositions except for the two "
+          "kinds of steps, whose closeness is `GenX.RowsLLN.rowClose_heav` (ms(heav X − heav X') ≤ avg tent_δ(X') + "
+          "ms(X − X')/δ²: the tent average of the ideal rows converges to E tent_δ(limit) which is small for small δ "
+          "because the limit has no atom at 0); products of an unbounded factor with a step use the fourth moment of "
+          "the ideal factor; the output event is an average of a product of two unbounded factors "
+          "(`GenX.RowsLLN.avg_mul_close`); each outer average is close to the same average over the ideal rows "
+          "(mean squares only) which is close to its limit F_t / G_t of the row (`Outer.outer_lln`); the random "
+          "scalars ℓ'(f_t) converge to ℓ'(m*) (`AdamMlp.mStar_oI`); every ideal-side law of large numbers is the "
+          "piecewise master theorem for the frozen program, which is moment-free, so it needs NO pivot hypothesis "
+          "(`NonSmooth.frozen_rows_lln_pw`, from `NonSmooth.lln_frozen_expr`), only the no-atom condition `KinksOK` "
+          "at every kink (each kink is a step of h1*_r or h2*_r at the stage-a restriction of the top-stage limit "
+          "row, `AdamMlp.kinksBelow_top`).")
 
 ADAM_RELU_T_STEPS_LIMIT = Claim(
     name="adam_relu_t_steps_limit",
@@ -156,16 +157,16 @@ ADAM_RELU_T_STEPS_LIMIT = Claim(
              "rules the training dynamics of a hidden matrix have a finite width-independent limit; that the limit "
              "moves is checked numerically"),
     statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0 (the logistic loss); η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; "
-               "ε > 0; and, for the limit pre-activations of the first layer, NO ATOM AT 0: for every r ≤ T, "
+               "ε > 0; and, for the limit pre-activations of the first layer, NO ATOM AT 0: for every r < T, "
                "P(h1*_r = 0) = 0 under the limit law of the ideal program of the constructed pair (round 4 stated "
                "it as a hypothesis on the limit; round 5 proves it for every 0 ≤ β₁ < 1 under the other hypotheses "
                "(`adam_relu_null_h1`), so `adam_relu_t_steps_limit_momentum` is this theorem with the hypothesis "
-               "removed). The no-atom condition of h2* and the nonzero pivots are proved "
-               "(`adam_relu_nondegenerate`), the pair exists (`adam_relu_outer_pair`). " + _CONCL_TEXT + _PROOF),
+               "removed). The no-atom condition of h2* is proved (`adam_relu_nondegenerate`), the pair exists "
+               "(`adam_relu_outer_pair`). " + _CONCL_TEXT + _PROOF),
     terms=(),
     lean_identity=f"""
 ∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), {_HYP} →
-  (∀ r ≤ T, Programs.stdPi (Programs.AdamMlp.K T) {{ξ | Programs.AdamMlp.h1 {_c()} {_ULT} {_ZST} r = 0}} = 0) →
+  (∀ r < T, Programs.stdPi (Programs.AdamMlp.K T) {{ξ | Programs.AdamMlp.h1 {_c()} {_ULT} {_ZST} r = 0}} = 0) →
   {_concl(_c())}
 """,
 )
@@ -251,7 +252,7 @@ ADAM_RELU_T_STEPS_LIMIT_MOMENTUM = Claim(
              "a non-smooth activation, hyperparameter ranges only (and ℓ' Lipschitz, never 0)"),
     statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0 (the logistic loss); η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; "
                "ε > 0. No hypothesis on the limit: the no-atom condition of h1* is `adam_relu_null_h1`, that of h2* "
-               "and the nonzero pivots are `adam_relu_nondegenerate`, the pair exists (`adam_relu_outer_pair`); "
+               "is `adam_relu_nondegenerate`, the pair exists (`adam_relu_outer_pair`); "
                "this is `adam_relu_t_steps_limit` with its no-atom hypothesis discharged (and contains "
                "`adam_relu_t_steps_limit_beta0` as β₁ = 0). " + _CONCL_TEXT + _PROOF),
     terms=(),

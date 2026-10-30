@@ -157,7 +157,7 @@ include H0
 
 lemma meas_dk (s : ℕ) : Measurable (dk c T Fs Gs s) :=
   meas_row H0 (q := fun u z => d1 c u z s)
-    (pw_d1 pw_rv (E := 3 * s + 3) (fun e _ => pw_zv_free H0 e) (by omega))
+    (pw_d1 pw_rowV (E := 3 * s + 3) (fun e _ => H0.pw0Z e) (by omega))
 
 lemma meas_kap (s : ℕ) : Measurable (kap c T Fs Gs s) := meas_h1 H0 (K T) s
 

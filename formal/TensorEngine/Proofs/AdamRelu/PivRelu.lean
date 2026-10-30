@@ -133,7 +133,7 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
             (pMom c T Fs Gs u)) t') = 1 := by
           rw [H0.hc.dact]
           exact if_pos hpos
-        obtain ⟨Lp, hLp⟩ := H0.hc.adS_pl (t' + 1)
+        obtain ⟨Lp, hLp⟩ := adS_pl H0.hc.regA (t' + 1)
         set hist : ℝ → Fin (t' + 1) → ℝ := fun y r => if (r : ℕ) = t' then y else
           d1 c (pRow c T Fs Gs u ξ) (idealZ c Fs Gs (pRow c T Fs Gs u ξ) (pMom c T Fs Gs u)) r
             * c.dact (h1 c (pRow c T Fs Gs u ξ) (idealZ c Fs Gs (pRow c T Fs Gs u ξ) (pMom c T Fs Gs u)) r)
@@ -169,7 +169,7 @@ theorem piv_fwd_relu {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
           hYc.comp (by fun_prop)
         have hne : hY 1 ≠ hY (-1) := by
           intro h
-          refine piv_adS_flip (c := tame c) H0.hc.reg hβ0 hβ1
+          refine piv_adS_flip H0.hc.regA hβ0 hβ1
             (fun r : Fin (t' + 1) => d1 c (pRow c T Fs Gs u ξ) (idealZ c Fs Gs (pRow c T Fs Gs u ξ)
               (pMom c T Fs Gs u)) r * c.dact (h1 c (pRow c T Fs Gs u ξ) (idealZ c Fs Gs (pRow c T Fs Gs u ξ)
               (pMom c T Fs Gs u)) r)) (a := 1) one_ne_zero ?_
@@ -229,10 +229,7 @@ theorem piv_bwd_relu (hdl : ∀ f, c.dl f ≠ 0) {t u : ℕ} (hu : u = bI t) (ht
     unfold bI at hs
     unfold fI
     omega
-  obtain ⟨Bv, hBv0, hBv0'⟩ := Uf_bound H0.hc.reg t
-  have hBv : ∀ p : Fin t → ℝ, |Uf c t p| ≤ Bv := fun p => by
-    rw [← Uf_tame]
-    exact hBv0' p
+  obtain ⟨Bv, hBv0, hBv⟩ := Uf_bound H0.hc.regA t
   have hne1 : (⟨1, h1u⟩ : Fin u) ≠ j := by
     intro h
     have := congrArg Fin.val h

@@ -850,8 +850,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   Lipschitz and never 0, η ≠ 0, 0 ≤ β1 < 1, 0 < β2 < 1, ε > 0 (`adam_relu_nondegenerate`); executed outputs and degree-1
   averages converge assuming the limit P(h1*_r = 0) = 0 (`adam_relu_t_steps_limit`; proved satisfiable only for
   β1 = 0); β1 = 0 with that hypothesis proved (`adam_relu_t_steps_limit_beta0`), and with the logistic loss nothing
-  beyond the hyperparameter ranges (`adam_relu_logistic_beta0`). New infrastructure: a piecewise master theorem with
-  moments in the test function (`netsorPW_master_mom`), kink-aware closeness. Caveat: the Lean run uses hand-coded
+  beyond the hyperparameter ranges (`adam_relu_logistic_beta0`). New infrastructure: kink-aware closeness, since
+  folded into the act-generic limit `adam_mlp_pw_limit` (no pivot hypothesis, act' any Lipschitz piecewise expression). Caveat: the Lean run uses hand-coded
   gradients and relu'(0) = 0 (torch's convention); the link to autograd at the kink is a numerical test
 - [x] Round 5, Adam with relu WITH MOMENTUM (`claims/adam_relu.py`): the h1* no-atom hypothesis is proved for every
   0 ≤ β1 < 1 (`adam_relu_null_h1`), so `adam_relu_t_steps_limit_momentum` holds with only ℓ' Lipschitz and never 0, η ≠ 0,

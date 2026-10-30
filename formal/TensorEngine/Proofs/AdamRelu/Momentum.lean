@@ -36,7 +36,7 @@ theorem relu_null_h1_mom {s : ℕ} (hs : s ≤ T) :
     the limit. -/
 theorem relu_adam_limit_momentum : ReluConcl dl η β₁ β₂ ε T :=
   relu_adam_limit hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T fun _ hr =>
-    relu_null_h1_mom hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T hr
+    relu_null_h1_mom hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T hr.le
 
 end Momentum
 

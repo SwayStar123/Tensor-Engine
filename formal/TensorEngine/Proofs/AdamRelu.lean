@@ -1,8 +1,7 @@
 /- Proofs of the generated claim statements of area AdamRelu (`TensorEngine/Generated/AdamRelu.lean`, generated
-   from `tensor_engine/claims/adam_relu.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/AdamRelu/`
-   (pipeline: `Cfg`, `PW`, `RowPW`, `MasterMom`, `IdealSetup`, `IdealLLN`, `Heav`, `ClosePW`, `CloseRelu`,
-   `LimitRelu`, `Ideal0`, `Exist`, `PivPos`, `PivRelu`, `NullRelu`, `Final`; round 5, momentum: `MomZero`,
-   `NullMom`, `Momentum`). -/
+   from `tensor_engine/claims/adam_relu.py`). One `<claim>_identity_holds` per claim. The limit is the act-generic
+   one of `Proofs/Programs/Adam/` with act' = step(var 0); lemmas under `Proofs/AdamRelu/` (no-atom proofs: `Cfg`,
+   `Ideal0`, `PivPos`, `PivRelu`, `NullRelu`, `Final`; round 5, momentum: `MomZero`, `NullMom`, `Momentum`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamRelu
 import TensorEngine.Proofs.AdamRelu.Momentum

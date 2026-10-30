@@ -151,9 +151,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
      ReLU batches: no pivot condition (`batch_relu_mlp_t_steps`, piecewise frozen route); open: `KinksOK` for B > 1
      (missing: a no-atom proof for the second and later forward uses of a step; one input: `relu_t_kinksOK`);
-   - Adam + ReLU (`adam_relu_*`, one input): `NonDegenerateG` and the no-atom conditions are proved
-     (`adam_relu_t_steps_limit_momentum`); its ℓ' ≠ 0, η ≠ 0 are what the `KinksOK` proof needs, so the piecewise
-     frozen route would remove no hypothesis. Open: a batch Adam + ReLU program (`KinksOK` as for batch SGD);
+   - Adam + ReLU (`adam_relu_*`, one input): the instance act' = step(var 0) of the act-generic MLP limit
+     `adam_mlp_pw_limit` (frozen piecewise route, no pivots; act unbounded, act' any bounded Lipschitz piecewise
+     expression without atoms, `KinkFree`); the no-atom conditions are proved (`adam_relu_t_steps_limit_momentum`).
+     Open: batch Adam + ReLU and NormAdam + relu on the same seam (`GenX.RowsLLN P`, `NonSmooth.frozen_rows_lln_pw`);
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
    - **Parked 2026-10-22:** TailUI (degree ≥ 2 tests) for Adam's h2_t, δh2_t. Partial results: fixed-threshold scalar
      products and finite sums are done, and the loss coefficient's fixed-threshold premise is proved under `Reg` alone
