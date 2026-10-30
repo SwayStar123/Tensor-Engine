@@ -32,11 +32,27 @@ structure Reg (c : Cfg) : Prop where
   scale : Lip c.scale
   scalePos : ∀ m, 0 < c.scale m
 
+/-- Regularity of the act-generic limit: act, ℓ' Lipschitz, 0 < β₂ < 1, positive Adam epsilon, a Lipschitz positive
+    norm scale (act' is a piecewise expression, `PwHyp`). -/
+structure RegA (c : Cfg) : Prop where
+  act : Lip c.act
+  dl : Lip c.dl
+  β₂pos : 0 < c.β₂
+  β₂lt : c.β₂ < 1
+  εAdam : 0 < c.εAdam
+  scale : Lip c.scale
+  scalePos : ∀ m, 0 < c.scale m
+
 variable {c : Cfg}
+
+lemma Reg.regA (hc : Reg c) : RegA c :=
+  ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εAdam, hc.scale, hc.scalePos⟩
 
 /-- The Adam part of a regular configuration is regular. -/
 lemma Reg.adam (hc : Reg c) : AdamMlp.Reg c.adam :=
   ⟨hc.act, hc.dact, hc.dl, hc.actB, hc.dactB, hc.β₂pos, hc.β₂lt, hc.εAdam⟩
+
+lemma RegA.adam (hc : RegA c) : AdamMlp.RegA c.adam := ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εAdam⟩
 
 lemma sN_pos {ε : ℝ} (hε : 0 < ε) (m : ℝ) : 0 < NormNet.sN ε m :=
   one_div_pos.2 (Real.sqrt_pos.2 (add_pos_of_nonneg_of_pos (le_max_right _ _) hε))
@@ -48,6 +64,10 @@ lemma reg_ofNet_iff {c : NormAdam.Cfg} : Reg c ↔ AdamMlp.Reg c.adam ∧ 0 < c.
   have h := hc.scalePos 0
   simp only [Cfg.ofNet_scale, NormNet.sN, max_self, zero_add, one_div, inv_pos] at h
   exact Real.sqrt_pos.1 h
+
+/-- The network's program is act-generically regular when its Adam part is and ε_norm > 0. -/
+lemma regA_ofNet {c : NormAdam.Cfg} (hc : AdamMlp.RegA c.adam) (hε : 0 < c.εNorm) : RegA c :=
+  ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos, NormNet.sN_lip hε, sN_pos hε⟩
 
 lemma plx_cube {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : Plx f) : Plx fun v => f v ^ 3 :=
   LocPL.congr (fun _ v => by ring) ((hf.mul hf).mul hf)
@@ -100,15 +120,6 @@ lemma plx_gm (t : ℕ) (ht : 5 * t ≤ E) : Plx fun v => gm c (U v) (Zs v) t := 
 
 lemma plx_aa {t : ℕ} (ht : 5 * t ≤ E) : Plx fun v => aa c (U v) (Zs v) t :=
   (plx_h1 hc hU hZ t ht).comp hc.act
-
-lemma plx_dA {t : ℕ} (ht : 5 * t + 4 < E) : Plx fun v => dA c (U v) (Zs v) t := by
-  have hs := plx_sc hc hZ (t := t) (by omega)
-  unfold dA
-  exact (((plx_gm hc hU hZ t (by omega)).mul (plx_dx hU hZ (by omega))).mul hs).sub
-    (((plx_aa hc hU hZ (by omega)).mul (hZ _ ht)).mul (plx_cube hs))
-
-lemma plx_gG {t : ℕ} (ht : 5 * t + 3 < E) : Plx fun v => gG c (U v) (Zs v) t :=
-  ((plx_dx hU hZ ht).mul (plx_aa hc hU hZ (by omega))).mul (plx_sc hc hZ (by omega))
 
 lemma plx_x1 {t : ℕ} (ht : 5 * t < E) : Plx fun v => x1 c (U v) (Zs v) t :=
   ((plx_gm hc hU hZ t ht.le).mul (plx_aa hc hU hZ ht.le)).mul (plx_sc hc hZ ht)

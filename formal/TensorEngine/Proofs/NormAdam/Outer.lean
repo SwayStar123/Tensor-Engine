@@ -52,8 +52,8 @@ lemma gm_eq_Uf (u z : ℕ → ℝ) (t : ℕ) : gm c u z t = c.γ - c.ηG * Uf c.
       ring
 
 /-- The gain stays bounded: Adam's updates are. -/
-lemma gm_bound (hc : Reg c) (t : ℕ) : ∃ B, 0 ≤ B ∧ ∀ u z, |gm c u z t| ≤ B := by
-  obtain ⟨B, hB0, hB⟩ := Uf_bound hc.adam.regA t
+lemma gm_bound (hc : RegA c) (t : ℕ) : ∃ B, 0 ≤ B ∧ ∀ u z, |gm c u z t| ≤ B := by
+  obtain ⟨B, hB0, hB⟩ := Uf_bound hc.adam t
   refine ⟨|c.γ| + |c.ηG| * B, by positivity, fun u z => ?_⟩
   rw [gm_eq_Uf]
   refine (abs_sub _ _).trans (add_le_add_right ?_ _)
@@ -85,31 +85,5 @@ lemma sum_qW' {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) :
       = Uf c.adam t (fun s => rowG c t (A i) (Z i) (iA t s) * rowG c t (A j) (Z j) (iB t s)) := by
   unfold Uf qW
   simp only [rowG_iA, rowG_iB]
-
-section PlRow
-
-variable (hc : Reg c) {m : ℕ} {U Zs : (Fin m → ℝ) → ℕ → ℝ} (hU : ∀ b, Plx fun v => U v b)
-  (hZ : ∀ e, Plx fun v => Zs v e)
-include hc hU hZ
-
-lemma plx_rowF (t : ℕ) (d : Fin (t + t + 1)) : Plx fun v => rowF c t (U v) (Zs v) d := by
-  unfold rowF
-  by_cases h1 : (d : ℕ) < t
-  · simp only [if_pos h1]; exact plx_dd hc hU (E := 5 * t + 3) (fun e _ => hZ e) (by omega)
-  simp only [if_neg h1]
-  by_cases h2 : (d : ℕ) < t + t
-  · simp only [if_pos h2]; exact plx_x1 hc hU (E := 5 * t + 1) (fun e _ => hZ e) (by omega)
-  simp only [if_neg h2]; exact plx_x1 hc hU (E := 5 * t + 1) (fun e _ => hZ e) (by omega)
-
-lemma plx_rowG (t : ℕ) (d : Fin (t + t + 1)) : Plx fun v => rowG c t (U v) (Zs v) d := by
-  unfold rowG
-  by_cases h1 : (d : ℕ) < t
-  · simp only [if_pos h1]; exact plx_dd hc hU (E := 5 * t + 3) (fun e _ => hZ e) (by omega)
-  simp only [if_neg h1]
-  by_cases h2 : (d : ℕ) < t + t
-  · simp only [if_pos h2]; exact plx_x1 hc hU (E := 5 * t + 1) (fun e _ => hZ e) (by omega)
-  simp only [if_neg h2]; exact plx_dd hc hU (E := 5 * t + 3) (fun e _ => hZ e) (by omega)
-
-end PlRow
 
 end TensorEngine.Programs.NormAdamExec

@@ -84,21 +84,20 @@ theorem adam_net_avg_all_degrees_network_law_identity_holds : adam_net_avg_all_d
   exact Programs.StableDeg.adam_tanh_all_degrees_network_law η β₁ β₂ e0 T hb2 hb2' he hη hb0 hb1 sel hsel p f L hf
 
 theorem norm_mlp_adam_t_steps_network_law_identity_holds : norm_mlp_adam_t_steps_network_law_identity := by
-  intro c T ha hε
-  have hc : Programs.NormAdamExec.Reg c := Programs.NormAdamExec.reg_ofNet_iff.2 ⟨ha, hε⟩
-  exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc ht,
-    fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc sel hsel hf⟩
+  intro c T ha hb hd hε
+  exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw ha hb hd hε ht,
+    fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw ha hb hd hε sel hsel hf⟩
 
 theorem norm_mlp_adam_eps0_network_law_identity_holds : norm_mlp_adam_eps0_network_law_identity := by
-  intro c T hc hε hact
-  obtain ⟨δ₀, hδ₀, h⟩ := Programs.NormAdamExec.norm_adam_eps0_limit hc hε hact T
+  intro c T hc hb hd hε hact
+  obtain ⟨δ₀, hδ₀, h⟩ := Programs.NormAdamExec.norm_adam_eps0_limit hc hb hd hε hact T
   have ha := (Programs.GenX.Lip.continuous hc.act).measurable
-  have hd := (Programs.GenX.Lip.continuous hc.dact).measurable
+  have hd' := (Programs.GenX.Lip.continuous hd).measurable
   have hl := (Programs.GenX.Lip.continuous hc.dl).measurable
   refine ⟨δ₀, hδ₀, fun δ hδ hδδ₀ => ?_⟩
   obtain ⟨hμ, -, hout, havg⟩ := h δ hδ hδδ₀
-  exact ⟨hμ, fun t ht => Programs.NormAdamExec.out_netLaw ha hd hl (hout t ht),
-    fun sel hsel f L hf => Programs.NormAdamExec.avg_netLaw ha hd hl sel hf.continuous (havg sel hsel hf)⟩
+  exact ⟨hμ, fun t ht => Programs.NormAdamExec.out_netLaw ha hd' hl (hout t ht),
+    fun sel hsel f L hf => Programs.NormAdamExec.avg_netLaw ha hd' hl sel hf.continuous (havg sel hsel hf)⟩
 
 theorem norm_mlp_t_steps_network_law_identity_holds : norm_mlp_t_steps_network_law_identity := by
   intro act dact dl η γ ε T ha hd ⟨B, hB⟩ hl hε t ht

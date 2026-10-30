@@ -6,7 +6,7 @@
    entry. A trained gain is taken at a row whose earlier gain gradients vanish (`zeroRow`) and whose h1 lies where the bounded injective
    act is nearly a nonzero constant (`window_of_inj`): there the newest gain update separates two row values. -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Proofs.NormAdam.Consistent
+import TensorEngine.Proofs.NormAdam.Exist
 import TensorEngine.Proofs.NormAdam.Exec
 import TensorEngine.Proofs.NormAdam.PivDefs
 import TensorEngine.Proofs.Programs.Adam.Pivots
@@ -626,7 +626,8 @@ end Piv
 theorem allPivots_star {c : Cfg} (hc : Reg c) (T : ℕ) (hη : c.η ≠ 0) (hγ : c.γ ≠ 0)
     (hinj : Function.Injective c.act) (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2)
     (hdl : ∀ f, c.dl f ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) : AllPivots c T (Fstar c T) (Gstar c T) :=
-  have h := piv_all hc (outerPL_star T hc).1 (outerPL_star T hc).2 hη hγ hinj hdact hdact2 hdl hβ0 hβ1
+  have hF := outerPL_star hc.regA (AdamMlp.lipWF_fnE hc.dact).wf (fun _ => rfl) T
+  have h := piv_all hc hF.1 hF.2 hη hγ hinj hdact hdact2 hdl hβ0 hβ1
   ⟨fun t ht => (h t ht).1, fun t ht => (h t ht.le).2 ht⟩
 
 end TensorEngine.Programs.NormAdamExec

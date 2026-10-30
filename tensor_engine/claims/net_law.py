@@ -279,8 +279,9 @@ NORM_MLP_ADAM_T_STEPS_NETWORK_LAW = Claim(
     statement=("The conclusions of `norm_mlp_adam_t_steps_limit` under the iid NETWORK law: initial U (n × 2), "
                "W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`), gain γ and zero Adam moments "
                "(`NormAdam.netState`), trained on x0 = (1, 0) by t ≤ T executed μP Adam steps of the RMS-normalised "
-               "MLP with a trained gain (`NormAdam.run`). Same hypotheses (`AdamMlp.Reg c.adam`: act, act', ℓ' "
-               "Lipschitz, act and act' bounded, 0 < β₂ < 1, ε_Adam > 0; ε_norm > 0; no pivot condition). Then the output "
+               "MLP with a trained gain (`NormAdam.run`). Same hypotheses (`AdamMlp.RegA c.adam`: act, ℓ' Lipschitz, "
+               "0 < β₂ < 1, ε_Adam > 0; act' bounded and Lipschitz; act need not be bounded; ε_norm > 0; no pivot "
+               "condition). Then the output "
                "converges in probability to E[v*_t act(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, "
                "x1_t, h2_t, v_t, δh2_t and the gain g_t (`NormAdamExec.stateQ`) converges to its limit expectation. "
                "Proof: U's second column is unused at x0 (`NormAdamExec.run_replace_second`), the run is measurable, and the read-off "
@@ -288,7 +289,8 @@ NORM_MLP_ADAM_T_STEPS_NETWORK_LAW = Claim(
                "Non-vacuity: `norm_mlp_adam_tanh_logistic`."),
     terms=(),
     lean_identity=f"""
-∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 < c.εNorm →{_NORM_NETLAW}
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.RegA c.adam → (∃ B, ∀ x, |c.dact x| ≤ B) →
+  Programs.GenX.Lip c.dact → 0 < c.εNorm →{_NORM_NETLAW}
 """,
 )
 
@@ -297,8 +299,8 @@ NORM_MLP_ADAM_EPS0_NETWORK_LAW = Claim(
     used_by="the limit of `norm_mlp_adam_eps0_limit` (ε_norm = 0 included) for the network's own iid-Gaussian initialization",
     statement=("The floor and limit conclusions of `norm_mlp_adam_eps0_limit` (not its bad-event clause, which follows from "
                "the act² average limit > δ) under the iid NETWORK law (`netLawD 2`, gain γ, zero "
-               "Adam moments, `NormAdam.netState`), same hypotheses (Adam part regular, ε_norm ≥ 0, act bounded away "
-               "from 0 on a half-line; no pivot condition): some δ₀ > 0 "
+               "Adam moments, `NormAdam.netState`), same hypotheses (Adam part `RegA`, act' bounded and Lipschitz, "
+               "ε_norm ≥ 0, act bounded away from 0 on a half-line; no pivot condition): some δ₀ > 0 "
                "such that for every δ ∈ (0, δ₀], δ lies below every limit moment μ*_t (t ≤ T) of `clip c δ`, and the "
                "output and every degree-1 "
                "pseudo-Lipschitz average of the trained quantities (`stateQ`) after t ≤ T executed μP Adam steps "
