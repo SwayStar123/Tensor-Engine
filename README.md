@@ -279,7 +279,8 @@ output and its Lipschitz constants in every input and every parameter, per posit
 its own bound; the composition multiplies along paths and adds over branches (Lean-proved). Constants are functions
 of the weights, each measured in the norm `DUAL` steps in (`param_geometry.ParamNorm`): evaluate them at
 `lipschitz.weight_norms(...)`, or at `lipschitz.projected_norms(...)`, which bounds every matrix kept on a `Sphere`,
-`Stiefel` manifold or `SpectralBall` by its radius for the whole run (when its matrices are the norm's blocks). An
+`Stiefel` manifold or `SpectralBall` by its radius for the whole run (when its matrices are the norm's blocks), and a
+`max_norm` table's lookup use by the column RMS its radius implies, for the columns a forward pass reads. An
 op without a finite bound (top-k routing) is reported unbounded with its reason. A norm's global constant is
 1/sqrt(eps); stating a floor on its input RMS (`lipschitz.measured_floors` reads one off a batch) replaces it. Under
 the derived rules with `Stiefel` weights an MLP's certified constants do not grow with width.

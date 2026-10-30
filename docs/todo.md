@@ -907,8 +907,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           norms, position sums (the constant is the reduced count, which the certificate's context does not carry);
           no finite bound: top-k routing and key masks;
         - the certificate's width / depth exponents (which constants stay Theta(1)) are not derived.
-        - `projected_norms` does not read a `max_norm` table's radius (its columns' norm is at most the radius at every
-          step), so such a table stays measured.
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
         soundness (unit-scaling gauge; precision-range lint pending).
 

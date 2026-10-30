@@ -28,7 +28,7 @@ import torch.nn.functional as F
 
 from .graph import Graph, Op, Tensor
 from .init_law import InitLaw
-from .norm_ball import is_column_lookup, renorm
+from .norm_ball import applies_ball, renorm
 from .parameterize import Rule
 from . import roles
 from . import torch_ops as ops
@@ -365,7 +365,7 @@ class GraphModel(torch.nn.Module):
         xs = [values[t] for t in op.inputs]
         w = None
         if op.param is not None:
-            if op.param.ball is not None and is_column_lookup(op):
+            if applies_ball(op):
                 renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
             w = self.used_parameter(op, layer)
         ctx = replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer))
