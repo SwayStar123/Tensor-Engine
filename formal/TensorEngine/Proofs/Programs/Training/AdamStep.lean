@@ -48,8 +48,8 @@ theorem adam_first_step_magnitude {n : ℕ} (w g : Fin n → ℝ) (ε : ℝ) (h�
     _ = ∑ j, w j * ((1 / 4) * m j ^ 2) := by rw [mul_sum]; exact sum_congr rfl fun j _ => by ring
     _ ≤ _ := sum_le_sum fun j _ => mul_le_mul_of_nonneg_left (hpt j) (hw j)
 
-/-- The bias-corrected second moment is at most the running max, v̂ = V/(1-β₂^(t+1)) ≤ G², so the shipped update
-    `adamUpd` at step t + 1 from any first moment m is at least |m̂|/(G + ε), m̂ = m/(1-β₁^(t+1)). -/
+/-- For any bound G on |g_s|, s ≤ t, the bias-corrected second moment is at most G², v̂ = V/(1-β₂^(t+1)) ≤ G², so
+    the shipped update `adamUpd` at step t + 1 from any first moment m is at least |m̂|/(G + ε), m̂ = m/(1-β₁^(t+1)). -/
 theorem adam_second_moment_le (β₁ β₂ ε : ℝ) (h0 : 0 < β₂) (h1 : β₂ < 1) (hε : 0 < ε) (V g : ℕ → ℝ) (G m : ℝ)
     (t : ℕ) (hV0 : V 0 = 0) (hV : ∀ s, V (s + 1) = β₂ * V s + (1 - β₂) * g s ^ 2) (hG : ∀ s ≤ t, |g s| ≤ G) :
     Real.sqrt (V (t + 1) / (1 - β₂ ^ (t + 1))) ≤ G ∧

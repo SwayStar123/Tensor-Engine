@@ -290,9 +290,8 @@ private lemma moves_pos_of_iff {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω 
 /-- **The executed Adam run's hidden features move when `ℓ'_0(0) ≠ 0`** (batch 1, one repeated input `x ≠ 0`, any
     `d`, a rule for φ' along the first `t+1` steps): the mean square of `φ(h^(t+1)(x)) − φ(h^0(x))` over the width
     converges in probability to a positive constant, and with `β₁ > 0` so does that of `φ(h^(t+1)(x)) − φ(h^t(x))`.
-    `adam_feature_moves_of_rule` with `θ*_0 = ℓ'_0(0)` (`thetaStarA_zero`); verifies the `non-lazy tensors`
-    desideratum's nondegeneracy witness on the executed run in terms of the loss alone; no lower bound uniform in
-    `t`. -/
+    `adam_feature_moves_of_rule` with `θ*_0 = ℓ'_0(0)` (`thetaStarA_zero`), in terms of the loss alone; no lower
+    bound uniform in `t`. -/
 theorem adam_feature_moves_pos_of_rule {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
     (hφ : TailAct φ φ') (hlip : ∀ a b, |φ a - φ b| ≤ Lφ * |a - b|) (hφ' : Measurable φ')
     (hℓ : ∀ b, Continuous (dloss b)) (h0 : dloss 0 0 ≠ 0) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁)
@@ -425,10 +424,10 @@ theorem gelu_adam_feature_moves {dloss : ℕ → ℝ → ℝ} {η ε β₁ β₂
     (fun _ _ => trivial)
 
 /-- ReLU (bounded loss derivative, learning rate below the no-atom threshold `a_(t+1) < 1` of
-    `adamT_limit_twoSlope_le`): the executed Adam run's hidden-feature movement at step `t+1` converges to `c ≥ 0`,
-    positive exactly under the `thetaStarA` condition (batch 1, one repeated input, any `d`); the movement from
-    initialisation after `t+1` steps converges to `c ≥ 0`, positive iff some `θ*_q ≠ 0`, `q ≤ t`. No bound uniform
-    in `t`. -/
+    `adamT_limit_twoSlope_le`; `lipSeq … < 1` is the ε-dominated regime, η ≲ ε / poly): the executed Adam run's
+    hidden-feature movement at step `t+1` converges to `c ≥ 0`, positive exactly under the `thetaStarA` condition
+    (batch 1, one repeated input, any `d`); the movement from initialisation after `t+1` steps converges to `c ≥ 0`,
+    positive iff some `θ*_q ≠ 0`, `q ≤ t`. No bound uniform in `t`. -/
 theorem relu_adam_feature_moves {dloss : ℕ → ℝ → ℝ} {M η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
     (hℓ : ∀ b, Continuous (dloss b)) (hM : ∀ b z, |dloss b z| ≤ M) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε)
     (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (t : ℕ)
@@ -491,7 +490,8 @@ theorem gelu_adam_feature_moves_pos {dloss : ℕ → ℝ → ℝ} {η ε β₁ �
   moves_pos_of_iff (by rwa [thetaStarA_zero Gelu.gelu_lipschitz])
     (gelu_adam_feature_moves hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t)
 
-/-- ReLU (bounded loss derivative, learning rate below the no-atom threshold of `relu_adam_feature_moves`): the
+/-- ReLU (bounded loss derivative, learning rate below the no-atom threshold of `relu_adam_feature_moves`, the
+    ε-dominated regime η ≲ ε / poly): the
     executed Adam run's hidden features move when `ℓ'_0(0) ≠ 0`: the mean square of `φ(h^(t+1)(x)) − φ(h^0(x))`
     converges in probability to a positive constant, and with `β₁ > 0` so does that of `φ(h^(t+1)(x)) − φ(h^t(x))`
     (batch 1, one repeated input, any `d`; no bound uniform in `t`). -/

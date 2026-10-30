@@ -4,10 +4,10 @@
    `θ q ≠ 0`, `q < t`, for all η, ε > 0, 0 ≤ β₁ < 1, 0 ≤ β₂ < 1 (`adam_cumulative_moving_event_iff_flat`): a row just
    below the edge is carried past it by the first nonzero θ and stays there. Mirroring the input weights carries a
    flat edge on the left (ReLU's dead region) to this case (`adam_cumulative_moving_event_iff_flat_left`), so the ReLU
-   cumulative iff holds at β₂ = 0 too. Per step this fails: saturation is absorbing, and explicit runs have a nonzero
-   current or earlier θ yet an empty moving event: relu6 (η = 1000, ε = 1, β₁ = 0;
-   `relu6_adam_moving_event_counterexample`) and ReLU at β₂ = 0 < β₁ (β₁ = 1/2, η ≥ 4ε;
-   `relu_adam_moving_event_counterexample_beta2_zero`). Per-step movement holds when a learning-rate window keeps the
+   cumulative iff holds at β₂ = 0 too. Per step this fails: saturation is absorbing, and explicit θ sequences in the
+   limit row (not shown to be `thetaStarA` of any loss) have a nonzero current or earlier θ yet an empty moving
+   event: relu6 (η = 1000, ε = 1, β₁ = 0; `relu6_adam_moving_event_counterexample`) and ReLU at β₂ = 0 < β₁
+   (β₁ = 1/2, η ≥ 4ε; `relu_adam_moving_event_counterexample_beta2_zero`). Per-step movement holds when a learning-rate window keeps the
    row on one linear piece (`adam_moving_event_of_window`). -/
 import TensorEngine.Proofs.Programs.Training.AdamMove
 
