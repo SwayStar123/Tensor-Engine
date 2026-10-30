@@ -1,4 +1,7 @@
 # Done
+- **Softmax over a feature dim (2026-10-30).** `feature_softmax` (router probabilities over experts, before a top-k
+  `route`) reads the n-slot softmax claims at the dim's size; the frontend builds it for a softmax over a feature axis
+  executed last (24 of 42 kinds single-source).
 - **T5's learned score bias (2026-10-30).** A parameter table read at a fixed (query, key) index table and added to
   attention scores traces as `score_bias` (a bias's rules, rows read per pair; 23 of 41 kinds now single-source), so
   the corpus's T5 derives.

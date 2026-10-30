@@ -238,13 +238,15 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
     return g
 
 
-def route_graph(*, normalize: bool = True) -> Graph:
+def route_graph(*, normalize: bool = True, softmax: bool = False) -> Graph:
     g = Graph()
     members = g.dim("members", base_size=1, experts=1)
     top = Mono.of(experts=Fraction(1, 2))
     hidden = g.dim("hidden", width=1)
     source = g.input("source", g.dim("in", width=1), encoding="dense")
     scores = g.linear(source, members, "W_scores")
+    if softmax:         # router probabilities over the members
+        scores = g.feature_softmax(scores, members, "probs")
     values = g.linear(source, (members, hidden), "W_values")
     routed = g.route(scores, values, members, top, "routed", normalize=normalize, top_base_size=1,
                      scale=Mono.of(experts=Fraction(-1, 3)))
@@ -310,6 +312,7 @@ GRAPHS = {
     "frontier_gated_broadcast": lambda: M.gated_residual(broadcast=True),
     "frontier_route": route_graph,
     "frontier_route_unnormalized": lambda: route_graph(normalize=False),
+    "frontier_feature_softmax": lambda: route_graph(normalize=False, softmax=True),
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
     "frontier_hyper_residual": hyper_residual_graph,
@@ -1578,6 +1581,7 @@ NEW_KIND_GRAPHS = {
     "shortconv": shortconv_graph,
     "sink_softmax": sink_softmax_graph,
     "route": route_graph,
+    "feature_softmax": lambda: route_graph(normalize=False, softmax=True),
     "sinkhorn": sinkhorn_graph,
     "delta_rule": delta_rule_graph,
     "hyper_residual": hyper_residual_graph,

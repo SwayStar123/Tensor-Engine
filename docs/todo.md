@@ -415,7 +415,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
-   from the engine's rule sets for 23 of the 41 kinds (P0.8.2); for the others it is a second implementation of
+   from the engine's rule sets for 24 of the 42 kinds (P0.8.2); for the others it is a second implementation of
    `rules.py`, tied to it by a differential test (~155k queries), not by construction.
    Coverage is gated: every registered kind and activation is modelled or listed as not yet modelled (`feature_reduce`,
    `unfold`, `zero`).
@@ -432,7 +432,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
-   2. **One source for the rules** (first fragment done 2026-10-23: 23 of 41 kinds; `done.md`). Open:
+   2. **One source for the rules** (first fragment done 2026-10-23; now 24 of 42 kinds; `done.md`). Open:
       - port the other kinds: concat (`concat_total`), dropout (noise channels), the depth stack / read / push
         (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
         shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
@@ -791,6 +791,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        traced batch, not rejected,
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing position-axis selection and duplicate index tables (need selected-use covariance rules), reordered feature axes,
+       a softmax over a feature axis not executed last (`feature_softmax` reads the last axis; needs a layout step),
+       a softmax over a dim growing with the width (N = 32..256: its weights' change measures -0.83 Adam / -0.54 Muon
+       for -1 while the logits' change conforms, and its TP limit left finite widths between r = 8 and 32),
+       (not frontend) `norm`'s reduced dim has `feature_softmax`'s leak-bounded locality (`Primitive.local_along`),
+       undeclared; `route.MOE_EXPECTED` blames the W_router width deviation on the sigmoid normaliser S, but a
+       renormalised softmax router (S cancels) shows it too (findings 2026-10-30),
+       (not frontend) derive a selection-switching rule for `route` (the routed change's sqrt(lr) part from positions
+       whose k-th and (k+1)-th scores cross; sigmoid and softmax routers; findings 2026-10-30),
+       (not frontend) a softmax router's weights' change along experts: Adam -0.52 for -1 (its concentration on the
+       largest weights is not derived), Muon -0.16 (no law for its step's logit change over the members),
+       (not frontend) the softmax router's parameter gradient measures 0.13 above its Gaussian-law slope (its logit
+       gradient conforms to the law; the position sum adds it; not derived),
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` where the ball binds or, at p = inf, may bind (the clipped table's scale law is not derived;
        Θ(1) table entries (μP init or Adam updates) bind any fixed radius at a growing width) and in the Tensor

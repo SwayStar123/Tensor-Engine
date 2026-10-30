@@ -246,8 +246,7 @@ MMDIT_INPUT = lambda _model: (torch.randn(2, 4, 8, 8), torch.randn(2, 3, 8), tor
 DIFFUSION_INPUT = lambda _model: (torch.randn(2, 3, 8, 8), torch.tensor(1))  # noqa: E731
 
 PADDING_MASK = f"attn_output: {runtime_mask_reason(['attention_mask'])}"
-ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over experts) is not supported; top-k routing "
-          "traces through the route primitive")
+ROUTER = "topk: operation topk does not handle non-token physical layout"
 
 # expected: None when the model traces, else the exact rejection
 CASES = (
