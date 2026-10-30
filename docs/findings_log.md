@@ -3,6 +3,33 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — Release-model conformance: Llama conforms, DeepSeek's misses are the step-0 reading and open mHC items
+
+Gate 1a.1's `module_conformance` (tolerance 0.4; widths 128-512, depth 2-8 blocks, experts 4-16; 3 seeds, one step).
+**Llama: 0 of 204 checks miss**, under the training and the init gradient reading. **DeepSeek V4.1: 282 of 2,703 miss**
+under the gate's training reading, 140 under the init reading of the same data. No engine rule was found wrong; the
+misses are:
+- **Step-0 reading (142, pass under init):** gradients measured at init sum independent terms (a shared K = V head's
+  over query heads ∝ width, mHC gates' over near-identical stream copies, the decoder's reads of the reused global KV
+  over L); the training reading (`GradientScale.TRAINING`) adds them coherently. A step-0 measurement cannot test it.
+- **mHC res path (Sinkhorn mixing):** the engine keeps the raw Sinkhorn gradient as an upper bound when ε > 0
+  (todo "Open, mHC"); measured, the res-logit gradient is second order in the copy deviations (≈ L^-2 along depth, n^-1.5
+  along width), and `hc.fn` follows its post path (L^-1). Along depth, the `sinkhorn` output gradient is L^-1/2: with
+  only scale-invariant readers, its radial part is exactly minus the sum of the later writes' gradient·write terms
+  (checked to 1e-15), uncorrelated at init, so the init reading's stream-gradient independence fails there.
+- **First block:** its 4 streams are copies, so its res path is an exact-arithmetic zero (B·X = X) and its pre path is
+  zero up to the norm's eps (RMSNorm's scale invariance, undeclared, `SCALE` in the hook review); measured values are
+  float32 roundoff (1e-15..1e-7), so their slopes are not scales.
+- **Scalar gates** (`hc.alpha_*`, `base_*`, `collapse.alpha` params): 3 seeds do not resolve them (null slope sd 0.4-0.6,
+  P(|null| > 0.4) = 0.3-0.5 along experts; ~24 seeds would); along width they are structural (n^-0.6..-2).
+- **Width deltas of mHC gate chains:** the gate rows' gradients sit far below ε (which tracks the training reading), so
+  Adam's first step is g/ε there (the DeepSeek damping case is `ScaleTooComplex`, todo). Router / `wkv_global` deltas
+  (≈ -0.45): the change propagated through W₀ stays at CLT size where provenance reports the whole change built;
+  unresolved (bound reported as attained, or a coherent part with a small constant).
+Measurement bugs fixed on the way (each would have read as an engine miss): a one-block depth base (Llama's
+attention-norm delta +1.54), unheld MoE route selections (DeepSeek stream deltas -0.5, discrete flips adding as L^-1/2),
+and `gradient_scale="init"` re-solving instead of reading the shipped scales.
+
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
 All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence

@@ -1,8 +1,9 @@
 # Done
-- **Task 34 conformance fix (2026-10-30).** `conformance(gradient_scale=...)` reads the shipped scales under the other
-  gradient-scale assumption (`solve._evaluate`) instead of re-solving a new parameterization, which raised `Infeasible`
-  on the release DeepSeek. `HeldSelection` holds every top-k selection
-  (keymask and route, via `torch_ops.select`), not only keymask's: unheld MoE routes flipped across the measured step.
+- **Task 34: module conformance on both release models (2026-10-30).** `module_conformance` measures every quantity
+  of the release Llama and DeepSeek (P0.10.2 below): fused-op internals on a checked reference path, stacks from 2 blocks,
+  every top-k selection (keymask and route, `torch_ops.select`) held through the step, `Check.se` per slope, and
+  `gradient_scale` reading the shipped scales (it re-solved a new parameterization, `Infeasible` on DeepSeek). Gate 1a.1
+  applies to both models again: Llama passes; DeepSeek fails on mHC items (findings 2026-10-30).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
@@ -994,7 +995,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P0.10.2:** module conformance checks width/depth coefficients and detects incorrect init and depth factors. Tests:
   `tests/test_module_conformance.py`.
-  Every `Check` also reports the slope's standard error from the seeds (`Check.se`, delta method, relative variance pooled over sizes; NaN with one seed); gating unchanged.
+  Every `Check` reports the slope's standard error from the seeds (`Check.se`, delta method, relative variance pooled
+  over sizes; NaN with one seed); gating unchanged.
   Release-model features, tested on small modules (the DeepSeek / Llama replicas are only run by hand): masked `-inf`
   scores leave the measured delta, top-k selections are held fixed through the measured passes, `objective` outputs
   enter the loss, layout steps of fused attention are measured through their node only for the quantities they keep exactly
