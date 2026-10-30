@@ -1,9 +1,4 @@
-import TensorEngine.Generated.AttnBall
 import TensorEngine.Proofs.AttnBall.Query
-import TensorEngine.Proofs.AttnBall.SmallBall
-import TensorEngine.Proofs.AdamPositions.Linear
-import TensorEngine.Proofs.Composition.Lemmas
-import TensorEngine.Proofs.Positivity.Attention
 import TensorEngine.Proofs.TrainedAttention.NormDet
 
 namespace TensorEngine
