@@ -86,8 +86,8 @@ def run_actions(A, gs, q, n, trials, eps, seed, chunk=250):
     k = A.shape[1]
     chunk = min(chunk, max(16, 2 ** 24 // (n * k) // 16 * 16))   # at most 2^24 values at once (n*k is a multiple of 16)
     for Z in randn_blocks(trials, (n, k), chunk, gen, D):
-        tested = (Z @ At[q]).unsqueeze(-1)                    # (c, n, 1)
-        G = Z @ (At.T @ gt.T)                                 # (c, n, m)
+        tested = (Z @ At[q]).unsqueeze(-1)                    # (block, n, 1)
+        G = Z @ (At.T @ gt.T)                                 # (block, n, m)
         step = Elementwise().execute(G.reshape(-1, G.shape[-1]), {}, 1, BETAS, eps).reshape_as(G)
         out.append((tested * step).sum(dim=1))
         ss_terms.append(((tested * step) ** 2).mean(dim=1))
