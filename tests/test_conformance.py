@@ -401,6 +401,27 @@ def test_primitive_case(kind, axis, opt):
     assert case.run(axis, _optimizer(opt)) == []
 
 
+def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_not_of_earlier_steps(monkeypatch):
+    from tensor_engine.primitives import conformance_cases
+    case = conformance_cases()["route"]
+    draws = []
+    mask = validate.HeldSelection.mask
+
+    def spy(self, draw):
+        used = mask(self, draw)
+        draws.append((used, draw()))                                # (the selection used, the one drawn afresh)
+        return used
+
+    monkeypatch.setattr(validate.HeldSelection, "mask", spy)
+    conformance(case.graph(), ADAM, "experts", **{**dict(case.kwargs), "ratios": (1, 2, 4), "seeds": 2, "step": 2})
+    assert len(draws) == 3 * 2 * 2                                  # before and after the step, per seed and ratio
+    moved = False
+    for before, after in (draws[i:i + 2] for i in range(0, len(draws), 2)):
+        assert (after[0] == before[0]).all()
+        moved |= bool((after[1] != before[0]).any())
+    assert moved, "no selection moved: the test would not tell holding from redrawing"
+
+
 # Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and input-backward
 # checks above because growing reductions reject reachable trainable parameters pending count-lineage tracking.
 WITHOUT_OWN_CASE = {

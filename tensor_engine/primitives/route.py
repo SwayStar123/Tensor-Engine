@@ -439,11 +439,10 @@ MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shar
 # seq 16. The granularity axis is measured by tests/test_routing.py, with its own open Muon deviation in the experts'
 # changes.
 MOE_EXPECTED: tuple = (
-    (("delta", "routed"),
-     "discrete re-selection over the step (stated: selection fixed over a step): the positions whose k-th and (k+1)-th "
-     "scores cross (0.5-5% of them, measured) jump by w (v_e' - v_e); the score spacing shrinks like 1 / N, and like "
-     "n^-1/2 under the router's readout init, so the measured RMS change grows (+0.3); without the switched positions "
-     "it is within +0.1 along width"),
+    (("experts", "delta", "routed"),
+     "not re-selection (selections are held over the step, which leaves the slope unchanged): Adam +0.28 at 4-16 "
+     "experts, falling to +0.24 at 8-32 and +0.12 at 16-64 (Muon +0.08), so a pre-asymptotic approach in k / N "
+     "(base 1/2); width conforms (Adam 0.00, Muon +0.11)"),
     (("param", "W_router"),
      "pre-asymptotic normaliser: at the base shape the router logits are O(1), so the selected scores are top-k order "
      "statistics (S > k act(0)); the readout init shrinks the logits as n^-1/2 and S falls to k act(0), a constant "

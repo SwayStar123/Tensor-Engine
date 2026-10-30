@@ -440,7 +440,7 @@ def _projection_values(cls, name):
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
     values = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM, "width",
-                             (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu")
+                             (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu", stack_sizes={})
     values = {ratio: {key: _aggregate(key, v) for key, v in per_seed.items()} for ratio, per_seed in values.items()}
     return traced, values, [captured[i:i + 3] for i in range(0, len(captured), 3)]    # per width: probe, step, after
 
@@ -477,7 +477,8 @@ def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_
     assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
     derivation = derive(traced.graph)
     values = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                             "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu")
+                             "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu",
+                             stack_sizes={})
     values = {ratio: {key: _aggregate(key, v) for key, v in per_seed.items()} for ratio, per_seed in values.items()}
     held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
     for measured_values in values.values():
@@ -937,6 +938,32 @@ def test_module_conformance_refuses_a_one_block_stack_base():
     traced, derivation, rules = _prenorm_case()
     with pytest.raises(ValueError, match="one-block stack has no in-stack update upstream"):
         module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
+
+
+def _counting_prenorm_build(built):
+    def build(width, depth):
+        built.append((width, depth))
+        return PreNormStack(width, depth)
+
+    return build
+
+
+def test_module_conformance_measures_every_axis_with_each_stack_at_its_smallest_measured_size():
+    traced, derivation, rules = _prenorm_case()
+    built = []
+    module_conformance(_counting_prenorm_build(built), PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
+                       ratios={"depth": (2, 4, 8)}, seeds=1)
+    # (8, 1) is the trace base each measurement builds for its node positions; width runs at two blocks
+    assert set(built) == {(8, 1), (8, 2), (16, 2), (32, 2), (8, 4), (8, 8)}
+
+
+def test_module_conformance_validates_every_stack_axis_before_measuring_any_axis():
+    traced, derivation, rules = _prenorm_case()
+    built = []
+    with pytest.raises(ValueError, match="one-block stack has no in-stack update upstream"):
+        module_conformance(_counting_prenorm_build(built), PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
+                           ratios={"depth": (1, 2, 4)}, seeds=1)
+    assert built == []
 
 
 def test_module_conformance_refuses_ratios_for_an_unknown_axis():
