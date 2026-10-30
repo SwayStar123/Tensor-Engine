@@ -267,3 +267,10 @@ def test_wrapping_adam_keeps_its_lr_eps_and_structure(make, relative):
         assert rule.lr == (r.mu - r.sigma if wrapped.weight_relative else adam[name].lr), name
         assert rule.eps == adam[name].eps and r.structure == d_adam.params[name].structure, name
     assert wrapped.structure == ADAM_FIXED.structure and wrapped.cap == ADAM_FIXED.cap
+
+
+def test_only_a_gradient_sized_step_states_the_peak_convention():
+    """LARS's normalised step never reads `ParamResult.grad_peak`; SGD's linear step does."""
+    from tensor_engine.calculus import SGD, SGD_PEAK
+    assert SGD_PEAK in derive_for(mlp(), SGD).stated
+    assert SGD_PEAK not in derive_for(mlp(), LARS).stated
