@@ -292,7 +292,11 @@ def Upre (A E : ℕ → ℝ) : ℕ → ℝ
 lemma sum_Tco (A E : ℕ → ℝ) (k : ℕ) : ∑ s : Fin k, 64 * (A s * Upre A E s + E s) = Upre A E k := by
   induction k with
   | zero => simp [Upre]
-  | succ k ih => rw [Fin.sum_univ_castSucc, ih]; simp [Upre]
+  | succ k ih =>
+    rw [Fin.sum_univ_castSucc]
+    simp only [Fin.val_castSucc, Fin.val_last]
+    rw [ih]
+    simp [Upre]
 
 end Quant
 

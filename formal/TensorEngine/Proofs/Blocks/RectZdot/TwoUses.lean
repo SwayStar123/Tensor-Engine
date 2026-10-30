@@ -309,6 +309,35 @@ lemma pr2_bInp3 (b : Fin (2 + dI)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ
         (4 * ((2 + dI) * (2 + dI))) (rθ P2 4) ξ) 2 b := by
   simp [bInp, pr2Spec, Spec.mk', rdc_fin _ 1 (by norm_num : 1 < 3), rdc_fin _ 2 (by norm_num : 2 < 3)]
 
+lemma pr2_bChol00 (c : Fin (2 + dI)) : bChol P2 4 c 0 0 = 1 := by
+  unfold bChol
+  rw [cholRec_diag]
+  simp [bGram, pr2_bInp0]
+
+/-- The Gaussian g of the first use, at channel b < 2: its own coordinate. -/
+lemma pr2_asm0 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) :
+    asmRow (2 + dI) (GenX.zG (eMat P2) (eTr P2) (eσ P2) (eφ P2) (4 * ((2 + dI) * (2 + dI))) (rθ P2 4) ξ) 0 b
+      = rd ξ (eIdx 0 b ⟨0, by omega⟩) := by
+  unfold asmRow
+  have h1 : ∀ c : Fin (2 + dI), rd (GenX.zG (eMat P2) (eTr P2) (eσ P2) (eφ P2) (4 * ((2 + dI) * (2 + dI)))
+      (rθ P2 4) ξ) (0 * ((2 + dI) * (2 + dI)) + ((c : ℕ) + (2 + dI) * (b : ℕ)))
+      = if (c : ℕ) < 1 then rd ξ (eIdx 0 b c) else 0 := by
+    intro c
+    have : 0 * ((2 + dI) * (2 + dI)) + ((c : ℕ) + (2 + dI) * (b : ℕ)) = eIdx 0 b c := rfl
+    rw [this, zG_first_pair P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num) (pr2_first0 dI) (pr2_nopp0 dI) b c ξ,
+      pr2_bChol00]
+    by_cases hc : (c : ℕ) < 1
+    · rw [if_pos hc, if_pos ⟨hb, hc⟩]
+      simp [pr2Spec, Spec.mk']
+    · rw [if_neg hc, if_neg (fun h => hc h.2), zero_mul]
+  rw [Finset.sum_congr rfl fun c _ => h1 c, Finset.sum_eq_single (⟨0, by omega⟩ : Fin (2 + dI))]
+  · simp
+  · intro c _ hc
+    rw [if_neg]
+    intro h
+    exact hc (Fin.ext (by simp at h ⊢; omega))
+  · simp
+
 end Two
 
 end TensorEngine.Blocks
