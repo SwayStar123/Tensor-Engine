@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Callable
 
 from .. import rules
+from ..exponents import Mono
 from ..param_geometry import is_lookup_input
 
 
@@ -52,6 +53,14 @@ def _required(value, what):
     return value
 
 
+def _stream_depth(env):
+    """How the number of blocks of the stream the op's input 0 belongs to grows (`Primitive.stream_depth` of its start)."""
+    from ..graph import Graph
+    from ..primitives import of
+    start = Graph.stream_of(env.op.inputs[0]).producer
+    return of(start).stream_depth(start)
+
+
 def _inserts_constant(env):
     from ..primitives.spatial_transform import inserts_constant
     return inserts_constant(env.op.attrs["transform"])
@@ -67,6 +76,8 @@ VARS: dict[str, Callable] = {
     "output_size": lambda env: env.op.output.size,
     "input_size": lambda env: env.op.inputs[0].size,
     "over_size": lambda env: env.op.attrs["over"].size,
+    "rows_size": lambda env: env.op.attrs["rows"].size,
+    "stream_depth": _stream_depth,
     "routed_output": _routed_output,
     "support_over_size": _support_over_size,
     "group": lambda env: env.op.param.group,
@@ -83,9 +94,11 @@ STRS: dict[str, Callable] = {
     "channel": lambda env: env.ctx.channel,
     "fn": lambda env: env.op.attrs["fn"],
     "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
+    "per": lambda env: env.op.attrs["per"],
 }
 FLAGS: dict[str, Callable] = {
     "has_param": lambda env: env.p is not None,
+    "factor_unknown": lambda env: not isinstance(env.factor(), Mono),
     "init_coherent": lambda env: rules.init_coherent(env.op, env.a),
     "depth_tied": lambda env: rules.stream_depth_tied(env.op, env.a),
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),

@@ -4,9 +4,10 @@
    (`python -m tensor_engine.rulelang --write`) emits them into `Rules/Gen.lean` as `RuleSet` values, and `eval` below
    runs them. A value is the list of terms whose max is the scale: `sum` adds every pair of terms (first operand
    outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`) go through
-   `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not). `saturate`
-   reads its operand at xs[0] = `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` is
-   Python-only (it marks a regime read as a division, not an exponent).
+   `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not: a factor that
+   is one of its unknowns, `factorUnknown`, is never true here). `saturate` reads its operand at xs[0] = `ctx.exact`
+   (every Mono caller passes the exact input scale); `Regime.divisor` is Python-only (it marks a regime read as a
+   division, not an exponent).
    The vocabulary (`Var`, `Attr`, `StrVar`, `Flag`) reads `OpInfo`, `ParamScales`, `Ctx` and `Assumptions` as the
    Python resolvers (`rulelang.VARS`, ...) read the op; `tests/test_rulelang.py` checks the two lists agree.
    Lean core only (linked into the `rulecheck` executable). -/
@@ -17,7 +18,7 @@ namespace TensorEngine.Rules
 /-- `rulelang.VARS`: monomial quantities of the op, its parameter, context and assumptions (absent: no terms). -/
 inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize
-  | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean
+  | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | rowsSize | streamDepth
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -25,11 +26,11 @@ inductive Attr
 
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
-  | structure | depthHow | gradientScale | channel | fn | normKind
+  | structure | depthHow | gradientScale | channel | fn | normKind | per
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
-  | hasParam | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon | insertsConstant
+  | hasParam | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon | insertsConstant
 
 inductive Str
   | var (v : StrVar)
@@ -137,6 +138,8 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .rank => do return (← rankOf env.op env.ctx.assumptions).toList
   | .share => pure (shareOf env.op env.ctx.assumptions).toList
   | .broadcastMean => do return (← broadcastMeanOf env.op env.ctx.assumptions).toList
+  | .rowsSize => do return [← need env.op.rows "attrs[rows].size"]
+  | .streamDepth => do return [← need env.op.depth "the stream's depth"]
 
 def Env.attr (env : Env) : Attr → List Exp
   | .positions => env.op.positions.toList
@@ -155,9 +158,11 @@ def Env.str (env : Env) : Str → RuleM String
   | .var .channel => pure env.ctx.channel
   | .var .fn => pure env.op.fn
   | .var .normKind => pure env.op.normKind
+  | .var .per => pure env.op.per
 
 def Env.flag (env : Env) : Flag → Bool
   | .hasParam => env.p.isSome
+  | .factorUnknown => false
   | .initCoherent => initCoherent env.op env.ctx.assumptions
   | .depthTied => env.ctx.assumptions.depthTied.contains env.op.outputName
   | .selects => env.op.selects
