@@ -15,11 +15,16 @@ is always unstable (det M < 0). `pair_path` now admits activations, norms, froze
 stream ops and ops reached through two inputs are rejected. 42 zoo pairs pass (1 before), every one at
 (cross, curvature) = (Θ(1), Θ(1)) under SGD. `symmetric_pairs` is still empty on the zoo, because equal-row neurons
 are outside the IR. Shipped path (`experiments/seeded_escape_curved.py`, one neuron's copies, φ between the factors,
-x read off the shipped Hessian, 10 seeds, n = 64/256/1024):
+x read off the shipped Hessian, 10 seeds unless stated, n = 64/256/1024):
 - Fixed-order fp32 never splits the copies.
 - Injected modes grow at exactly the predicted rate (5 digits).
-- bf16 stochastic-rounding escapes match the prediction for tanh (14.3/16.8/16.1 against 14.1/14.5/14.6), GELU
-  (12.2/13.7/13.6 against 12.9/13.9/13.6) and ReLU (16.8/15.5/13.3 against 13.4/13.7/13.6, at 64 +3.4 ± 1.1).
+- bf16 stochastic-rounding escapes are width-free as predicted but run systematically about one step late.
+  Measured minus predicted steps at 40 seeds (38 escaped at tanh n = 1024; ± SE, per-seed sd 3.4-4.5):
+  - tanh: +0.7 ± 0.7, +1.6 ± 0.6, +1.0 ± 0.6;
+  - ReLU: +1.2 ± 0.7, +1.4 ± 0.6, +0.4 ± 0.6.
+  Pooled, each is +1.0 ± 0.35, about 3σ. ReLU has no curvature block, so the curvature rule is not the cause. The
+  10-seed ReLU miss at n = 64 (+3.4 ± 1.1) shrinks to +1.2 ± 0.7 at 40 seeds. GELU at 10 seeds:
+  12.2/13.7/13.6 against 12.9/13.9/13.6. The offset is unexplained (open in `todo.md`).
 - The shuffled-order shift from n = 64 follows the √n reduction seed within noise.
 - With decoupled decay (plain GD, lr·wd = 0.12), the decayed fixed point's Y is positive definite. Measured growth
   equals the block prediction, -0.014/-0.058/-0.053, while the cross block alone gives +0.048/+0.012/+0.025, and

@@ -894,7 +894,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         (a noise statistic); λ under gradient-coupled L2 and unequal 1-β₁ or lr·wd exponents of the two factors; λ's
         batch exponent (SGD's SDE lr ∝ B makes the coupling grow along B; `sde` has no critical batch to saturate it);
         the O(1) projection of a rounding error onto the mode (shuffled predictions are anchored); `coupling` on a
-        right factor dominated by its random init; sparse seeds (bf16 round-to-nearest storage);
+        right factor dominated by its random init; sparse seeds (bf16 round-to-nearest storage); the curved shipped
+        path's bf16 SR escapes run ~1 step late for tanh and ReLU alike (40 seeds, +1.0 ± 0.35 pooled, findings
+        2026-10-30): candidates are the seed's projection constant (`mode_seed`, E ln|Z|), the step-1 entry offset,
+        and kink crossings under rounding (ReLU);
       - `adam_eps_above_noise` (fires when `first_update != 1`): decide whether its "finite-width noise" is the TP
         limit's sampling noise (then it stands) or rounding (then zero-init exact zeros carry none and it belongs to
         the `onset.cancelled` parameters);

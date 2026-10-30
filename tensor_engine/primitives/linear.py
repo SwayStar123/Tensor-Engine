@@ -208,6 +208,9 @@ class Linear(Primitive):
     def homogeneous(self, op):
         return (0, "param")  # W x: degree one in x and in W
 
+    def linear_inputs(self, op):
+        return ("param",) if "embedding" in op.attrs else (0, "param")    # a lookup is linear in the table only
+
     def carried(self, op):
         return ()                           # a new coordinate space
 

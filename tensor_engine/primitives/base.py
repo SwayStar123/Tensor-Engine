@@ -293,6 +293,12 @@ class Primitive:
         score to the parameters that scale it (`score_clip.scaling_param`). Default: nowhere."""
         return ()
 
+    def linear_inputs(self, op: Op) -> tuple:
+        """Where the output is linear (additive and homogeneous), the rest fixed: input indices and "param", as in
+        `homogeneous`; no second derivative there. Read by `seeded` (a pair's factors and path curvature). Default:
+        nowhere."""
+        return ()
+
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
         """Input whose independent ``dims`` scales remain independent at the output; default: none."""
         return None

@@ -192,12 +192,35 @@ def _copied_pair(right_zero: bool = True):
 
 
 def _curved_pair(between: str):
-    """x -> W_1 -> ``between`` -> W_2: "square" multiplies W_1's output by itself, "norm" normalises it (no gain)."""
+    """x -> W_1 -> ``between`` -> W_2: "square" multiplies W_1's output by itself, "norm" normalises it (no gain),
+    "dropout" and "rope" are linear in it, "dead end" also feeds an activation that reaches nothing."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.linear(g.input("x", d_in), n, "W_1")
-    h = g.mul(h, h, "sq") if between == "square" else g.norm(h, "ln", gain=False)
+    if between == "dead end":
+        g.act(h, "tanh", "unused")
+    else:
+        h = {"square": lambda: g.mul(h, h, "sq"), "norm": lambda: g.norm(h, "ln", gain=False),
+             "dropout": lambda: g.dropout(h, 0.1, "drop"), "rope": lambda: g.rope(h, "rot", n)}[between]()
     g.loss(g.linear(h, d_out, "W_2"))
+    return g
+
+
+def _neuron(between: str):
+    """`curved.neuron("tanh")` with ``between`` on the copies before phi: a frozen random "bias" over them, or a "mul"
+    by an input carrying them; either splits the copies at first order."""
+    g = Graph()
+    d_in, d, copies, d_out = g.dim("in"), g.dim("d", width=1), g.dim("copies"), g.dim("out")
+    x = g.linear(g.input("x", d_in, encoding="dense"), d, "W_0")
+    g.freeze("W_0")
+    h = g.gain(g.expand(x, (copies, d), "h"), "W_1", (copies, d))
+    z = g.feature_reduce(h, d, copies, "z", "sum", (-1,), False)
+    if between == "bias":
+        z = g.bias(z, "b", (copies,), zero_init=False)
+        g.freeze("b")
+    else:
+        z = g.mul(z, g.input("r", copies, encoding="dense"), "rz")
+    g.loss(g.linear(g.act(z, "tanh", "a"), d_out, "W_2", zero_init=True))
     return g
 
 
@@ -211,6 +234,9 @@ def test_pair_path_is_read_from_the_graph():
         (frozen_bias, "W_h1", "W_h2", ["bias", "act"]),
         (_skip_pair(), "W_1", "W_2", ["add"]),           # affine in the path input: a constant Jacobian
         (_curved_pair("norm"), "W_1", "W_2", ["norm"]),
+        (_curved_pair("dropout"), "W_1", "W_2", ["dropout"]),
+        (_curved_pair("rope"), "W_1", "W_2", ["rope"]),
+        (_curved_pair("dead end"), "W_1", "W_2", []),     # a branch that never reaches W_2 is no part of the path
         (curved.neuron("tanh"), "W_1", "W_2", ["feature_reduce", "act"]),
     ]
     for graph, left, right, kinds in accepted:
@@ -277,6 +303,8 @@ def test_curvature_outgrowing_the_cross_block_leaves_lambda_undetermined():
     rules = parameterize(linear, SGD)
     slow = dict(rules, W_2=dataclasses.replace(rules["W_2"], lr=rules["W_2"].lr + Mono.of(width=-1)))
     assert blocks(linear, SGD, "W_1", "W_2", slow) == (Mono.of(width=Fraction(-1, 2)), None)
+    for between in ("dropout", "rope"):          # linear in the path input, though not affine: no curvature block
+        assert blocks(derive_for(_curved_pair(between), SGD), SGD, "W_1", "W_2")[1] is None, between
 
 
 def test_coupling_exponents_follow_the_derivation():
@@ -408,6 +436,10 @@ def test_symmetric_pairs_need_copies_and_equal_right_slices():
     assert symmetric_pairs(derive_for(_linear_chain(), SGD)) == []    # a pair, but no copies
     for fn in ("relu", "tanh"):                                         # a neuron's phi between the factors
         assert symmetric_pairs(curved.derived(fn)[1]) == [("W_1", "W_2", "copies")]
+    for between in ("bias", "mul"):         # a pair, but the copies are split before W_2: no saddle to escape
+        graph = _neuron(between)
+        assert [op.kind for op, _ in pair_path(graph, "W_1", "W_2")] == ["feature_reduce", between, "act"]
+        assert symmetric_pairs(derive_for(graph, SGD)) == []
     kept, third = Graph(), Graph()
     for g, w_2 in ((kept, "gain"), (third, "linear")):
         d_in, d, copies, d_out = g.dim("in"), g.dim("d", width=1), g.dim("copies"), g.dim("out")

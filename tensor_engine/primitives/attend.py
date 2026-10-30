@@ -102,6 +102,9 @@ class Attend(Primitive):
     def homogeneous(self, op):
         return (1,)  # sum_k p_k v_k: linear in the values
 
+    def linear_inputs(self, op):
+        return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
+
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions
 
