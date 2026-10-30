@@ -15,9 +15,9 @@ from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, P
                                            matmul, sdpa, usable_roles)
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _change,
-                                    _ModuleRecorder, _module_measure, _node_positions, _rms, expected_quantities,
-                                    measured, module_conformance)
+from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _aggregate,
+                                    _change, _ModuleRecorder, _module_measure, _node_positions, _rms,
+                                    expected_quantities, measured, module_conformance)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -441,6 +441,7 @@ def _projection_values(cls, name):
     derivation = derive(traced.graph)
     values = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM, "width",
                              (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu")
+    values = {ratio: {key: _aggregate(key, v) for key, v in per_seed.items()} for ratio, per_seed in values.items()}
     return traced, values, [captured[i:i + 3] for i in range(0, len(captured), 3)]    # per width: probe, step, after
 
 
@@ -477,6 +478,7 @@ def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_
     derivation = derive(traced.graph)
     values = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                              "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu")
+    values = {ratio: {key: _aggregate(key, v) for key, v in per_seed.items()} for ratio, per_seed in values.items()}
     held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
     for measured_values in values.values():
         assert ("forward", shifted) not in measured_values

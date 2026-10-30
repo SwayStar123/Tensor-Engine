@@ -269,15 +269,15 @@ MLP = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1,
 
 
 def poisoned(monkeypatch, value, key=("forward", "h0")):
-    """`validate.measure` with ``value`` injected as ``key``'s measurement at every ratio."""
-    real = validate.measure
+    """`validate.measure_seeds` with ``value`` injected as ``key``'s measurement of every seed at every ratio."""
+    real = validate.measure_seeds
 
     def measure(*args, **kwargs):
         d, rules, data = real(*args, **kwargs)
         for per_ratio in data.values():
-            per_ratio[key] = value
+            per_ratio[key] = [value] * len(per_ratio[key])
         return d, rules, data
-    monkeypatch.setattr(validate, "measure", measure)
+    monkeypatch.setattr(validate, "measure_seeds", measure)
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.0, 0.0])
@@ -291,13 +291,13 @@ def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value):
 
 @pytest.mark.parametrize("ratio", [2, 8, 32])
 def test_a_quantity_missing_at_a_ratio_raises(monkeypatch, ratio):
-    real = validate.measure
+    real = validate.measure_seeds
 
     def measure(*args, **kwargs):
         d, rules, data = real(*args, **kwargs)
         del data[ratio][("forward", "h0")]
         return d, rules, data
-    monkeypatch.setattr(validate, "measure", measure)
+    monkeypatch.setattr(validate, "measure_seeds", measure)
     with pytest.raises(ValueError, match="not measured at every ratio"):
         conformance(mlp(), ADAM, "width", **MLP)
 
@@ -317,9 +317,9 @@ def test_a_structural_zero_the_engine_predicts_is_left_out():
 
 
 def test_a_nan_error_fails_the_tolerance_filter():
-    nan = Check("forward", "x", 0.0, float("nan"))
+    nan = Check("forward", "x", 0.0, float("nan"), 0.1)
     assert math.isnan(nan.error) and nan.exceeds(0.15) and off([nan], 0.15) == [str(nan)]
-    assert not Check("forward", "x", 0.0, 0.1).exceeds(0.15) and Check("forward", "x", 0.0, 0.2).exceeds(0.15)
+    assert not Check("forward", "x", 0.0, 0.1, 0.1).exceeds(0.15) and Check("forward", "x", 0.0, 0.2, 0.1).exceeds(0.15)
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
@@ -457,13 +457,13 @@ def test_parameter_and_output_gradient_onsets_are_distinct():
 
 @pytest.mark.parametrize("ratio", [2, 32])
 def test_a_quantity_present_only_at_one_ratio_raises(monkeypatch, ratio):
-    real = validate.measure
+    real = validate.measure_seeds
 
     def measure(*args, **kwargs):
         d, rules, data = real(*args, **kwargs)
-        data[ratio][("forward", "unknown")] = 1.0
+        data[ratio][("forward", "unknown")] = [1.0]
         return d, rules, data
 
-    monkeypatch.setattr(validate, "measure", measure)
+    monkeypatch.setattr(validate, "measure_seeds", measure)
     with pytest.raises(ValueError, match="not measured at every ratio"):
         conformance(mlp(), ADAM, "width", **MLP)

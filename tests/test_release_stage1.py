@@ -144,7 +144,7 @@ def _coord_args(**changes):
 
 
 def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
-    checks = {"width": [Check("forward", "ok", 0.0, 0.1), Check("grad", "off", 0.0, 0.5)], "depth": []}
+    checks = {"width": [Check("forward", "ok", 0.0, 0.1, 0.05), Check("grad", "off", 0.0, 0.5, 0.05)], "depth": []}
     seen = {}
 
     def conformance(cfg, **options):

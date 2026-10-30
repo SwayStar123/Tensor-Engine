@@ -990,6 +990,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P0.10.2:** module conformance checks width/depth coefficients and detects incorrect init and depth factors. Tests:
   `tests/test_module_conformance.py`.
+  Every `Check` also reports the slope's standard error from the seeds (`Check.se`, delta method, relative variance pooled over sizes; NaN with one seed); gating unchanged.
   Release-model features, tested on small modules (the DeepSeek / Llama replicas are only run by hand): masked `-inf`
   scores leave the measured delta, top-k selections are held fixed through the measured passes, `objective` outputs
   enter the loss, layout steps of fused attention are measured through their node only for the quantities they keep exactly

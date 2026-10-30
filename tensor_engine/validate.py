@@ -101,6 +101,7 @@ class Check:
     name: str            # tensor or parameter name
     engine: float        # the engine's exponent along the axis
     measured: float      # fitted log-log slope
+    se: float            # standard error of the slope from the seeds (`_slope_se`); NaN: one seed, not estimable
 
     @property
     def error(self) -> float:
@@ -112,7 +113,8 @@ class Check:
         return not abs(self.error) <= tol
 
     def __str__(self) -> str:
-        return f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f}"
+        return (f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f}"
+                f" ± {self.se:.2f}")
 
 
 @dataclass(frozen=True)
@@ -233,12 +235,38 @@ def _objective(t, y, targets, batch: int):
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
 
 
-def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
+def _aggregate(key: tuple[str, str], values: Sequence[float]) -> float:
+    """The seeds' values of one quantity as the measurement: RMS over seeds for a parameter gradient (values are mean
+    squares), the mean of the per-seed RMS otherwise."""
+    return math.sqrt(np.mean(values)) if key[0] == "param" else float(np.mean(values))
+
+
+def _slope_se(key: tuple[str, str], per_ratio: Sequence[Sequence[float]], x) -> float:
+    """Standard error of the log-log slope of `_aggregate` against ``x``, from the spread over seeds (delta method:
+    var(log mean) = s^2 / (k mean^2), a quarter of that for the root of a mean square). The relative variance is
+    pooled over the sizes, so k seeds at n sizes give n (k - 1) degrees of freedom. NaN with one seed."""
+    if any(len(v) < 2 for v in per_ratio):
+        return math.nan
+    relative = float(np.mean([np.var(v, ddof=1) / np.mean(v) ** 2 for v in per_ratio]))
+    scale = 0.25 if key[0] == "param" else 1.0
+    w = (x - x.mean()) / np.sum((x - x.mean()) ** 2)
+    return math.sqrt(sum(wi ** 2 * scale * relative / len(v) for wi, v in zip(w, per_ratio)))
+
+
+def measure(*args, **kwargs):
+    """`measure_seeds` with each quantity aggregated over seeds (`_aggregate`): (derivation, rules,
+    {ratio: {(quantity, name): value}})."""
+    d, rules, per_seed = measure_seeds(*args, **kwargs)
+    return d, rules, {ratio: {key: _aggregate(key, v) for key, v in values.items()}
+                      for ratio, values in per_seed.items()}
+
+
+def measure_seeds(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
             rules: dict | None = None, step: int = 1, seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
-    """Per ratio along ``axis``: RMS of every quantity, averaged over seeds. Returns
-    (derivation, rules, {ratio: {(quantity, name): value}}).
+    """Per ratio along ``axis``: RMS of every quantity for each seed. Returns
+    (derivation, rules, {ratio: {(quantity, name): [value per seed]}}); a parameter's value is its mean square.
 
     ``rules``: the rendered parameterization to run instead of the derivation's own (e.g. one weight's init changed to
     test a rule against the derived one).
@@ -300,7 +328,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 diffs = [torch.where(torch.isneginf(a) | torch.isneginf(b), float("-inf"), a - b)
                          for a, b in zip(xs, before[name])]
                 acc.setdefault(("delta", name), []).append(_rms(diffs))
-        out[ratio] = {k: (math.sqrt(np.mean(v)) if k[0] == "param" else float(np.mean(v))) for k, v in acc.items()}
+        out[ratio] = acc
     return d, rules, out
 
 
@@ -330,7 +358,7 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded literally,
     whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
-    d, rules, data = measure(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
+    d, rules, data = measure_seeds(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
     return _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale,
                    init_independent_of=kwargs.get("init_independent_of", ("depth",)),
                    positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", 16))
@@ -338,7 +366,8 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
 
 def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
             init_independent_of, positions, seq) -> list[Check]:
-    """Fit measurements and compare them with a derivation (shared by both torch executors)."""
+    """Fit measurements (``data``: {ratio: {key: [value per seed]}}) and compare them with a derivation (shared by
+    both torch executors)."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
@@ -356,7 +385,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
-        ys = [data[r][key] for r in ratios]
+        ys = [_aggregate(key, data[r][key]) for r in ratios]
         if not all(math.isfinite(y) and y >= 0 for y in ys):
             raise ValueError(f"{quantity} {name}: non-finite or negative RMS {ys} along {axis}")
         if any(y == 0 for y in ys):
@@ -385,7 +414,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
         # the engine's slope over the same range (an envelope's slope can vary along the axis)
         engine = float(np.polyfit(np.log(np.array(ratios, dtype=float)),
                                   [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
-        checks.append(Check(quantity, name, engine, slope))
+        checks.append(Check(quantity, name, engine, slope, _slope_se(key, [data[r][key] for r in ratios], x)))
     return checks
 
 
@@ -597,8 +626,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         if ("delta", name) not in traced.unobservable:
                             change = _rms([_change(x, y) for x, y in zip(xs, before[name])])
                             acc.setdefault(("delta", name), []).append(change)
-            out[ratio] = {key: (math.sqrt(np.mean(v)) if key[0] == "param" else float(np.mean(v)))
-                          for key, v in acc.items()}
+            out[ratio] = acc
     finally:
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
