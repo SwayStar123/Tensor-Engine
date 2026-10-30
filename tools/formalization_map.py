@@ -151,6 +151,7 @@ ASSUMPTION_DISPOSITIONS = {
     "normalised-stream transport": ("conditional pathwise hypothesis — Gaussian trained MLP and attention operator-norm "
                                     "bounds remain unproved"),
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
+    "init stream/branch orthogonality": "width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
     "dictionary frame gap": "conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights",
