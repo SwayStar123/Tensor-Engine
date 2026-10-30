@@ -1,9 +1,11 @@
 /- Soundness of the model's delta rules, continued: gain, lerp, contract, attend, the shape ops. All through
    `present_sound_opt` (absent changes are zero quantities). -/
+import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Delta2Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.Present
+import TensorEngine.Proofs.RuleCheck.ScaleRule
 import TensorEngine.Rules.Delta
 
 set_option linter.unusedSimpArgs false
@@ -19,9 +21,9 @@ variable {A : Finset String} {r : String → ℝ}
 /-- Every coefficient of the claim is positive and names one of the inputs (a concrete check). -/
 macro "terms_ok " c:ident : tactic => `(tactic| (simp only [$c:ident, List.map_cons, List.map_nil]; decide))
 
-theorem productDelta_eq (a b : Exp) (da db : Option Exp) (g : Exp) :
-    productDelta (some a) da (some b) db g
-      = (fun ts => ts.map (·.add g)) <$> MUL_DELTA.present [("a", some a), ("da", da), ("b", some b), ("db", db)] := by
+theorem productDelta_eq (a b da db : Option Exp) (g : Exp) :
+    productDelta a da b db g
+      = (fun ts => ts.map (·.add g)) <$> MUL_DELTA.present [("a", a), ("da", da), ("b", b), ("db", db)] := by
   unfold productDelta
   rw [map_eq_bind_pure_comp]
   rfl
@@ -84,10 +86,10 @@ theorem delta_lerp_sound (op : OpInfo) (hk : op.kind = "lerp") (a b : Exp) (xr :
   · congr 1; simp [claimSum, termProd, LERP_DELTA, Q] <;> ring
 
 /-- The bilinear change through `_product_delta` (claims.MUL_DELTA), each term shifted by the sum's gain `g`:
-    ms ≤ K · G · (qda qb + qa qdb + qda qdb) with G of scale g. -/
-theorem productDelta_sound (a b : Exp) (da db : Option Exp) (g : Exp) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (productDelta (some a) da (some b) db g).run s = .ok (ts, s'))
-    (qz qa qb qda qdb G : ℝ → ℝ) (ha : Upper A r qa a) (hb : Upper A r qb b) (hda : OptScale A r qda da)
+    ms ≤ K · G · (qda qb + qa qdb + qda qdb) with G of scale g (an absent factor is a zero quantity). -/
+theorem productDelta_sound (a b da db : Option Exp) (g : Exp) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (productDelta a da b db g).run s = .ok (ts, s'))
+    (qz qa qb qda qdb G : ℝ → ℝ) (ha : OptScale A r qa a) (hb : OptScale A r qb b) (hda : OptScale A r qda da)
     (hdb : OptScale A r qdb db) (hG : Upper A r G g)
     (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qda ∧ Nonneg qdb ∧ Nonneg G) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (G N * (qda N * qb N + qa N * qdb N + qda N * qdb N))) :
@@ -129,13 +131,93 @@ theorem delta_contract_sound (op : OpInfo) (hk : op.kind = "contract") (o ag k :
   rw [heq] at h
   have hGk : Upper A r (fun N => G N * kk N) (ag.add k) :=
     upper_of_le_mul hG hkk h0.2.2.2.2.1 h0.2.2.2.2.2 1 (fun N hN => by simp)
-  exact productDelta_sound a b da db _ s ts s' h qz qa qb qda qdb _ ha hb hda hdb hGk
+  exact productDelta_sound (some a) (some b) da db _ s ts s' h qz qa qb qda qdb _ ha hb hda hdb hGk
     ⟨h0.1, h0.2.1, h0.2.2.1, h0.2.2.2.1, fun N hN => mul_nonneg (h0.2.2.2.2.1 N hN) (h0.2.2.2.2.2 N hN)⟩ K hid
 
-/-- `delta` of the attention average: the bilinear change (weights × values) summed over the keys with the sum's
-    gain (`aligned_gain` over the keys, `hag`): ms ≤ K G (…). -/
-theorem delta_attend_sound (op : OpInfo) (hk : op.kind = "attend") (kx ag : Exp) (hkeys : op.keys = some kx)
-    (ctx : Ctx) (hag : alignedGain kx ctx.assumptions.activationAlignment = pure ag)
+/-- `averagedProductDelta` is sound under the declared alignment's bound (a monotonicity argument: every value-change
+    gain it reads is at least that alignment's gain); the beta reading itself is not proved (VALUE_CHANGE_COHERENCE). -/
+theorem averagedProductDelta_sound (hr : ∀ a, 0 ≤ r a) (w v kx ag : Exp) (dw dv : Option Exp) (a : Assumptions)
+    (hag : alignedGain kx a.activationAlignment = pure ag) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (averagedProductDelta w [dw] v dv kx a).run s = .ok (ts, s'))
+    (qz qa qb qda qdb G : ℝ → ℝ) (ha : Upper A r qa w) (hb : Upper A r qb v) (hda : OptScale A r qda dw)
+    (hdb : OptScale A r qdb dv) (hG : Upper A r G ag)
+    (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qda ∧ Nonneg qdb ∧ Nonneg G) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (G N * (qda N * qb N + qa N * qdb N + qda N * qdb N))) :
+    UpperSum A r qz ts := by
+  obtain ⟨na, nb, nda, ndb, nG⟩ := h0
+  have hagr : (alignedGain kx a.activationAlignment).run s = .ok (ag, s) := by rw [hag]; rfl
+  -- the alignment gain is the single term of its `sumGains`
+  have hsum : (sumGains kx a.activationAlignment).run s = .ok ([ag], s) := by
+    unfold alignedGain at hagr
+    obtain ⟨l, s1, hl, hm⟩ := run_bind_ok' _ _ _ _ _ hagr
+    rcases l with _ | ⟨g, _ | ⟨g2, rest⟩⟩
+    · cases hm
+    · cases hm; exact hl
+    · cases hm
+  unfold averagedProductDelta at h
+  obtain ⟨g0, s1, h1, h⟩ := run_bind_ok' _ _ _ _ _ h
+  rw [hagr] at h1
+  cases h1
+  obtain ⟨gs, s2, h2, h⟩ := run_bind_ok' _ _ _ _ _ h
+  obtain ⟨moved, s3, h3, h⟩ := run_bind_ok' _ _ _ _ _ h
+  obtain ⟨avg, s4, h4, h⟩ := run_bind_ok' _ _ _ _ _ h
+  obtain ⟨second, s5, h5, h⟩ := run_bind_ok' _ _ _ _ _ h
+  have hts := (Prod.mk.inj (ok_pure_inj h)).1
+  subst hts
+  -- the value-change gains: `prune ([ag] ++ _)`, so one of them dominates `ag`
+  have hdom : ∃ u ∈ gs, ∀ x, get ag x ≤ get u x := by
+    unfold valueChangeGains at h2
+    obtain ⟨l1, s6, h6, h7⟩ := run_bind_ok' _ _ _ _ _ h2
+    obtain ⟨l2, s7, -, h8⟩ := run_bind_ok' _ _ _ _ _ h7
+    rw [hsum] at h6
+    cases h6
+    have hgs := (Prod.mk.inj (ok_pure_inj h8)).1
+    subst hgs
+    exact prune_dominates _ ag (by simp)
+  have hone : ∀ {β : Type} (f : Option Exp → RuleM β) (x : Option Exp), [x].mapM f = (fun b => [b]) <$> f x := by
+    intro β f x
+    simp [List.mapM_cons, List.mapM_nil]
+  rw [hone] at h3 h5
+  obtain ⟨m0, hm0r, rfl⟩ := run_map_ok _ _ _ _ _ h3
+  obtain ⟨m1, hm1r, rfl⟩ := run_map_ok _ _ _ _ _ h5
+  have z : OptScale A r (fun _ => 0) none := fun _ _ => rfl
+  have nz : Nonneg (fun _ : ℝ => (0 : ℝ)) := fun _ _ => le_refl _
+  -- the weights' change on the values, and on their change, with the alignment gain
+  have hm0 : UpperSum A r (fun N => G N * (qda N * qb N)) m0 :=
+    productDelta_sound none (some v) dw none ag _ m0 _ hm0r _ _ _ _ _ G z hb hda z hG ⟨nz, nb, nda, nz, nG⟩ 1
+      fun N _ => by simp
+  have hm1 : UpperSum A r (fun N => G N * (qda N * qdb N)) m1 :=
+    productDelta_sound none none dw dv ag _ m1 _ hm1r _ _ _ _ _ G z z hda hdb hG ⟨nz, nz, nda, ndb, nG⟩ 1
+      fun N _ => by simp
+  -- the weights on the values' change: claims.MUL_DELTA's `a db` term, read at `ag`, then at the dominating gain
+  let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qa else if nm = "b" then qb else if nm = "db" then qdb
+    else fun _ => 0
+  have havg : UpperSum A r (fun N => qa N * qdb N) avg := by
+    refine present_sound_opt _ _ avg s3 s4 h4 Q ?_ ?_ ?_ _ ⟨1, fun N hN => le_of_eq ?_⟩
+    · intro n N hN
+      have := na N hN; have := nb N hN; have := ndb N hN
+      simp only [Q]; split_ifs <;> first | assumption | exact le_refl _
+    · intro p hp
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | rfl | rfl | rfl <;> simp [Q] <;> first | exact ha | exact hb | exact hdb | exact z
+    · terms_ok MUL_DELTA
+    · simp [claimSum, termProd, MUL_DELTA, Q]
+  have hval : UpperSum A r (fun N => G N * (qa N * qdb N)) (avg.map (·.add ag)) :=
+    upperSum_map_add havg hG (fun N hN => mul_nonneg (na N hN) (ndb N hN)) nG 1 fun N _ => by simp
+  obtain ⟨u, hu, hle⟩ := hdom
+  have hval' : UpperSum A r (fun N => G N * (qa N * qdb N)) (gs.flatMap fun g => avg.map (·.add g)) := by
+    refine upperSum_of_dominated hr hval fun t ht => ?_
+    obtain ⟨t0, ht0, rfl⟩ := List.mem_map.mp ht
+    exact ⟨t0.add u, List.mem_flatMap.mpr ⟨u, hu, List.mem_map_of_mem ht0⟩, fun x => by simp [hle x]⟩
+  have hall := upperSum_append (upperSum_append hm0 hval' (fun N _ => le_refl _)) hm1 (fun N _ => le_refl _)
+  refine upperSum_of_le (by simpa using hall) K (fun N hN => (hid N hN).trans_eq (by ring)) fun N hN => ?_
+  have := na N hN; have := nb N hN; have := nda N hN; have := ndb N hN; have := nG N hN
+  positivity
+
+/-- `delta` of the attention average is sound under the declared alignment's bound (`averagedProductDelta_sound`);
+    the beta reading is stated (VALUE_CHANGE_COHERENCE), not proved. -/
+theorem delta_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "attend") (kx ag : Exp)
+    (hkeys : op.keys = some kx) (ctx : Ctx) (hag : alignedGain kx ctx.assumptions.activationAlignment = pure ag)
     (a b : Exp) (xr : List Exp) (da db : Option Exp) (dr : List (Option Exp)) (p : Option ParamScales) (s : Effects)
     (ts : List Exp) (s' : Effects) (h : (delta op (a :: b :: xr) (da :: db :: dr) p ctx).run s = .ok (ts, s'))
     (qz qa qb qda qdb G : ℝ → ℝ) (ha : Upper A r qa a) (hb : Upper A r qb b) (hda : OptScale A r qda da)
@@ -144,10 +226,10 @@ theorem delta_attend_sound (op : OpInfo) (hk : op.kind = "attend") (kx ag : Exp)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (G N * (qda N * qb N + qa N * qdb N + qda N * qdb N))) :
     UpperSum A r qz ts := by
   have heq : (delta op (a :: b :: xr) (da :: db :: dr) p ctx).run s
-      = (productDelta (some a) da (some b) db ag).run s := by
-    simp [delta, hk, hkeys, hag, nth, need]
+      = (averagedProductDelta a [da] b db kx ctx.assumptions).run s := by
+    simp [delta, hk, hkeys, nth, need]
   rw [heq] at h
-  exact productDelta_sound a b da db ag s ts s' h qz qa qb qda qdb G ha hb hda hdb hG h0 K hid
+  exact averagedProductDelta_sound hr a b kx ag da db _ hag s ts s' h qz qa qb qda qdb G ha hb hda hdb hG h0 K hid
 
 /-! ### shape ops: a change passes through (up to a constant, or the fixed multiplier) -/
 

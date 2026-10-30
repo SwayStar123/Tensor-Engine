@@ -452,7 +452,7 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>
     simp only [List.map_cons] at h
-    exact delta_attend_sound op hk _ _ hkeys { ctx with channel := chName c } hag _ _ _ _ _ _ _ s ts s' h
+    exact delta_attend_sound hr op hk _ _ hkeys { ctx with channel := chName c } hag _ _ _ _ _ _ _ s ts s' h
       _ _ _ _ _ _ h1.fwd h2.fwd (h1.ch c) (h2.ch c) hG
       ⟨hn.2.1, hn.2.2.1, (hn.2.2.2 c).1, (hn.2.2.2 c).2, hn.1⟩ K (hid c)
   | softmax hk hkeys hnk hn K hid =>
