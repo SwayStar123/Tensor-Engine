@@ -6,10 +6,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-10-30 — Release-model conformance: Llama conforms, DeepSeek's misses are the step-0 reading and open mHC items
 
 Gate 1a.1's `module_conformance` (tolerance 0.4; widths 128-512, depth 2-8 blocks, experts 4-16; 3 seeds, one step).
-**Llama: 0 of 204 checks miss**, under the training and the init gradient reading. **DeepSeek V4.1: 282 of 2,703 miss**
-under the gate's training reading, 140 under the init reading of the same data (coord.py's conformance call, CPU).
+**Llama: 0 of 204 checks miss**, under the training and the init gradient reading. **DeepSeek V4.1: 292 of 2,703 miss**
+under the gate's training reading, 148 under the init reading of the same data (coord.py's conformance call, CPU; an
+identical earlier run gave 282 / 140: the first block's roundoff zeros and the scalar gates move between runs).
 These runs show no rule wrong outright; the misses are explained, and the mHC ones are open engine deviations:
-- **Step-0 reading (142, pass under init):** gradients measured at init sum independent terms (a shared K = V head's
+- **Step-0 reading (144, pass under init):** gradients measured at init sum independent terms (a shared K = V head's
   over query heads ∝ width, mHC gates' over near-identical stream copies, the decoder's reads of the reused global KV
   over L); the training reading (`GradientScale.TRAINING`) adds them coherently. A step-0 measurement cannot test it.
 - **mHC res path (Sinkhorn mixing):** the engine keeps the raw Sinkhorn gradient as an upper bound when ε > 0
