@@ -2,7 +2,9 @@
    include relu (not PolySmooth): g⁰ = σ₀ W₀ 1/√n, g¹ = σ₁ W₁ relu(g⁰)/√n on two distinct matrices. The limit of ms(g¹)
    is σ₁² σ₀² / 2 (`limit_relu_two`), positive for σ₀σ₁ ≠ 0, and ms(g¹) converges to it under iid uniform entries both by
    `netsor_general_master_univ_lip_deg` (`ms_relu_two_uniform_lip`) and by `netsor_layered_univ`
-   (`ms_relu_two_uniform_layered`; the program is layered). -/
+   (`ms_relu_two_uniform_layered`; the program is layered), and under Haar-orthogonal matrices by
+   `netsor_layered_haar` (`ms_relu_two_haar`). -/
+import TensorEngine.Proofs.Programs.Univ.Haar.Master
 import TensorEngine.Proofs.Programs.Univ.Layered.Master
 import TensorEngine.Proofs.Programs.Univ.LipschitzDeg
 import TensorEngine.Proofs.Programs.Univ.TwoMatrix
@@ -118,6 +120,19 @@ theorem ms_relu_two_uniform_layered (σ : ℕ → ℝ) (ε : ℝ) (hε : 0 < ε)
   have := std_subG_uniform.1.prob
   have h := netsor_layered_univ std_subG_uniform.1 std_subG_uniform.2.integrable_abs_pow twoMat σ reluNl 2
     layered_reluNl pseudoLipschitz_reluNl (fun u => u 1 ^ 2) L 1 hL ε hε
+  rw [integral_sq_limStage_two (f := fun x => max x 0) (continuous_id.max continuous_const) twoMat_ne reluNl_zero
+    reluNl_one, integral_relu_scaled_sq, ← mul_div_assoc] at h
+  exact h
+
+/-- **Haar witness.** Under independent Haar-orthogonal matrices (entries √n O) the same limit, by
+    `netsor_layered_haar`. -/
+theorem ms_relu_two_haar (σ : ℕ → ℝ) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun n => Haar.haarMats 2 n
+      {Ws | ε ≤ |(∑ i, gvarsR twoMat σ reluNl n 2 Ws i 1 ^ 2) / n - σ 1 ^ 2 * σ 0 ^ 2 / 2|}) atTop (𝓝 0) := by
+  obtain ⟨L, hL⟩ : ∃ L : ℝ, PseudoLipschitz (fun u : Fin 2 → ℝ => u 1 ^ 2) L 1 :=
+    ⟨_, (pseudoLipschitz_coord (1 : Fin 2)).sq⟩
+  have h := Haar.netsor_layered_haar twoMat σ reluNl 2 layered_reluNl pseudoLipschitz_reluNl (fun u => u 1 ^ 2) L 1
+    hL ε hε
   rw [integral_sq_limStage_two (f := fun x => max x 0) (continuous_id.max continuous_const) twoMat_ne reluNl_zero
     reluNl_one, integral_relu_scaled_sq, ← mul_div_assoc] at h
   exact h

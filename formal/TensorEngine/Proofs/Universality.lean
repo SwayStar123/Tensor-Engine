@@ -3,7 +3,6 @@
    the theorem proved under `Proofs/Programs/Univ/`. -/
 import TensorEngine.Generated.Universality
 import TensorEngine.Proofs.NetLaw.Mix
-import TensorEngine.Proofs.Programs.Univ.Haar.Master
 
 namespace TensorEngine
 
@@ -23,7 +22,7 @@ theorem netsor_general_master_univ_lip_identity_holds : netsor_general_master_un
 
 theorem netsor_layered_univ_identity_holds : netsor_layered_univ_identity :=
   ⟨fun hμ hmom => netsor_layered_univ hμ hmom,
-   fun act x0 => ⟨layered_mlp act x0, layered_res act x0⟩⟩
+   fun act x => ⟨layered_batchMlp act x, layered_stream act x⟩⟩
 
 theorem netsor_layered_haar_identity_holds : netsor_layered_haar_identity :=
   Haar.netsor_layered_haar
@@ -50,7 +49,7 @@ theorem netsor_tanh_two_matrix_witness_identity_holds : netsor_tanh_two_matrix_w
 
 theorem netsor_relu_two_matrix_witness_identity_holds : netsor_relu_two_matrix_witness_identity :=
   fun σ => ⟨limit_relu_two σ, fun h0 h1 => limit_relu_two_pos h0 h1, ms_relu_two_uniform_lip σ,
-    ms_relu_two_uniform_layered σ⟩
+    ms_relu_two_uniform_layered σ, ms_relu_two_haar σ⟩
 
 theorem netsor_mlp_t_steps_executed_univ_identity_holds : netsor_mlp_t_steps_executed_univ_identity :=
   fun hμ hs ha hd hB hl haP hdP S => tExec_out_limit_univ hμ hs ha hd hB hl haP hdP S

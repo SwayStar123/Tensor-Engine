@@ -1,6 +1,6 @@
 /- Layered programs (task 41): no input of a use of matrix m depends on matrix m. Defines `Layered`, proves that the
    G-var of instruction k then depends on the matrices only through the blocks w ≤ mat k
-   (`gvarsR_indep_block`), and shows that feed-forward networks on a batch (MLP, skip connections) are layered. -/
+   (`gvarsR_indep_block`). -/
 import TensorEngine.Proofs.Programs.Defs
 
 noncomputable section
@@ -60,70 +60,5 @@ theorem gvarsR_indep_block {K : ℕ} (hL : Layered mat φ K) :
   simp only [hblk, hx]
 
 end Structure
-
-/-! ### Examples: feed-forward programs
-
-Instructions come in blocks of B: matrix l (of L) is used by the instructions lB, ..., lB + B - 1 (one use per input
-of a batch of B). -/
-
-/-- The matrix of instruction k when each matrix is used by B consecutive instructions. -/
-def blockMat (L B : ℕ) [NeZero L] (k : ℕ) : Fin L := Fin.ofNat L (k / B)
-
-/-- Matrices are ordered like the blocks of their instructions. -/
-lemma blockMat_lt {L B : ℕ} [NeZero L] {s k : ℕ} (hs : s < L * B) (hk : k < L * B) :
-    blockMat L B s < blockMat L B k ↔ s / B < k / B := by
-  have h1 : s / B < L := Nat.div_lt_of_lt_mul (by rw [mul_comm]; exact hs)
-  have h2 : k / B < L := Nat.div_lt_of_lt_mul (by rw [mul_comm]; exact hk)
-  simp [blockMat, Fin.lt_def, Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt h2]
-
-/-- A program with L matrices, each used by B consecutive instructions, is layered when the nonlinearity of
-    instruction k reads only instructions of earlier blocks. -/
-theorem layered_blockMat {L B : ℕ} [NeZero L] {K : ℕ} (hK : K ≤ L * B) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
-    (hφ : ∀ k < K, ∀ u u' : Fin k → ℝ, (∀ s : Fin k, (s : ℕ) / B < k / B → u s = u' s) → φ k u = φ k u') :
-    Layered (blockMat L B) φ K := fun k hk u u' h =>
-  hφ k hk u u' fun s hs =>
-    h s ((blockMat_lt (s.isLt.trans (hk.trans_le hK)) (hk.trans_le hK)).2 hs)
-
-/-- A depth-L MLP on a batch of B inputs: use (l, b) = instruction lB + b of matrix l; its input is `act` of the
-    output of use (l - 1, b), and the inputs of layer 0 are the constants `x0`. -/
-def mlpPhi (B : ℕ) (act : ℝ → ℝ) (x0 : ℕ → ℝ) (k : ℕ) (u : Fin k → ℝ) : ℝ :=
-  if h : 0 < B ∧ B ≤ k then act (u ⟨k - B, by omega⟩) else x0 k
-
-/-- Reading j blocks back is a strictly earlier block. -/
-lemma sub_div_lt {B k j : ℕ} (hB : 0 < B) (hj : 0 < j) (h : B * j ≤ k) : (k - B * j) / B < k / B := by
-  have := (Nat.le_div_iff_mul_le hB).2 (by rwa [mul_comm] at h : j * B ≤ k)
-  rw [Nat.sub_mul_div]
-  omega
-
-theorem layered_mlp {L B : ℕ} [NeZero L] (act : ℝ → ℝ) (x0 : ℕ → ℝ) :
-    Layered (blockMat L B) (mlpPhi B act x0) (L * B) := by
-  refine layered_blockMat le_rfl _ fun k _ u u' h => ?_
-  unfold mlpPhi
-  split_ifs with hB
-  · have := sub_div_lt (k := k) (j := 1) hB.1 one_pos (by omega)
-    rw [mul_one] at this
-    rw [h ⟨k - B, by omega⟩ this]
-  · rfl
-
-/-- A residual network on a batch of B inputs: the input of use (l, b) is `act` of the output of use (l - 1, b) plus the
-    output of use (l - 2, b) (a skip connection over one layer). -/
-def resPhi (B : ℕ) (act : ℝ → ℝ) (x0 : ℕ → ℝ) (k : ℕ) (u : Fin k → ℝ) : ℝ :=
-  if h : 0 < B ∧ B ≤ k then
-    act (u ⟨k - B, by omega⟩) + (if h2 : 2 * B ≤ k then u ⟨k - 2 * B, by omega⟩ else 0)
-  else x0 k
-
-theorem layered_res {L B : ℕ} [NeZero L] (act : ℝ → ℝ) (x0 : ℕ → ℝ) :
-    Layered (blockMat L B) (resPhi B act x0) (L * B) := by
-  refine layered_blockMat le_rfl _ fun k _ u u' h => ?_
-  unfold resPhi
-  split_ifs with hB hB2
-  · have h1 := sub_div_lt (k := k) (j := 1) hB.1 one_pos (by omega)
-    have h2 := sub_div_lt (k := k) (j := 2) hB.1 two_pos (by omega)
-    rw [mul_one] at h1
-    rw [h ⟨k - B, by omega⟩ h1, h ⟨k - 2 * B, by omega⟩ (by rwa [mul_comm] at h2)]
-  · have h1 := sub_div_lt (k := k) (j := 1) hB.1 one_pos (by omega)
-    rw [mul_one] at h1
-    rw [h ⟨k - B, by omega⟩ h1]
-  · rfl
 
 end TensorEngine.Programs.Univ

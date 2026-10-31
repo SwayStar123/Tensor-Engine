@@ -13,6 +13,7 @@ from .core import Claim, claim_exports
 AREA = "Universality"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Univ.GeneralWitness",
                                  "TensorEngine.Proofs.Programs.Univ.Haar.Witness",
+                                 "TensorEngine.Proofs.Programs.Univ.Layered.Nets",
                                  "TensorEngine.Proofs.Programs.Univ.ReluWitness")
 LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -32,7 +33,8 @@ _PSEUDO = ("pseudo-Lipschitz of degree p, |ψ u - ψ v| ≤ L (1 + ‖u‖ + ‖
 _STD = ("standardised entry law (`Programs.Univ.Std`: probability, mean 0, variance 1). A law of variance s² is the "
         "standardised one scaled by s; `Ops.linear` is linear in its factor, so s multiplies the factor σ_k/√n of "
         "every instruction using that matrix, i.e. it enters through σ_k (any σ is allowed), not through a separate "
-        "theorem")
+        "theorem. The law μ must not depend on n: low-precision rounding of the draw and width-dependent absolute "
+        "truncation are excluded")
 
 _POLY = ("every φ_k smooth with polynomially bounded derivatives (`Programs.Univ.PolySmooth`; formalised for "
          "constants, coordinates, tanh, 1 - tanh² and their compositions, sums and constant multiples; sigmoid, GELU, "
@@ -124,18 +126,25 @@ NETSOR_LAYERED_UNIV = Claim(
     used_by=("`init_law.stated` for `InitLaw.UNIFORM`: the forward pass at init for any pseudo-Lipschitz "
              "nonlinearity (relu, relu²) under any iid standardised law with every moment finite"),
     statement=("A LAYERED program without transposes (`Programs.gvarsR`: g^k = `Ops.linear (σ_k/√n) W_(mat k) "
-               "φ_k(g^0..g^(k-1))`; `Programs.Univ.Layered`: φ_k reads only G-vars of matrices with smaller index, "
-               "so a matrix never multiplies a vector computed from itself, the init forward pass of a feed-forward "
-               "net) on matrices with i.i.d. standardised entries of "
+               "φ_k(g^0..g^(k-1))`; `Programs.Univ.Layered`: φ_k reads only G-vars of matrices with smaller index: "
+               "an acyclic matrix read-graph, the init forward pass of a feed-forward net; stronger than \"no matrix "
+               "multiplies a vector computed from itself\", which a cross pattern A(B(·)), B(A(·)) would satisfy and "
+               "`Layered` excludes) on matrices with i.i.d. standardised entries of "
                "finite moments of every order (`Integrable |x|^k` for all k); every φ_k pseudo-Lipschitz of any "
                "degree (relu included); ψ pseudo-Lipschitz of ANY degree. "
                "Then for every ε > 0, P(|(1/n) Σ_i ψ(g_i) - E ψ(Z)| ≥ ε) → 0, Z = `Programs.mv (Programs.limStage "
                "mat σ φ K)` of a standard Gaussian vector (the limit of the Gaussian init). Init only: with "
                "transposed uses (the backward pass, training) the layered hypothesis fails and this theorem says "
-               "nothing; vector-like parameters keep the Gaussian law. The hypotheses are satisfiable by real networks: "
-               "for any L, B, act, x0, the depth-L MLP on a batch of B inputs (`Programs.Univ.mlpPhi`: use (l, b) = "
-               "instruction lB + b of matrix l, fed `act` of use (l - 1, b); `blockMat L B` assigns matrices) is "
-               "`Layered`, and so is the residual net `Programs.Univ.resPhi` (skip over one layer; same `blockMat`)."),
+               "nothing; vector-like parameters keep the Gaussian law. The hypotheses are satisfiable by real networks, "
+               "with a general input Gram: for any d, L, B, act and batch inputs x_b ∈ ℝ^d, the program with d input "
+               "maps (instructions j < d, φ = 1, matrices U_j, so g^{0,j} = σ_j U_j 1/√n) and then L hidden matrices "
+               "each used once per input (use (l, b) = instruction d + lB + b; `Programs.Univ.netMat d L B` assigns "
+               "matrices) is `Layered` for (a) the depth-L MLP (`Programs.Univ.batchMlpPhi`: use (0, b) is fed "
+               "act(Σ_j x_bj g^{0,j}), the first-layer pre-activation, a linear map inside φ; use (l, b) is fed act "
+               "of use (l - 1, b)) and (b) the residual-stream network x^{l,b} = x^{l-1,b} + act(h^{l,b}) "
+               "(`Programs.Univ.streamPhi`: use (l, b) is fed Σ_j x_bj g^{0,j} + Σ_{l' < l} act of use (l', b)). "
+               "The batch's input Gram is that of the x_b (any rank up to d); the input maps are matrices of this "
+               "program, so under the law they are drawn from μ, not Gaussian."),
     terms=(),
     lean_identity="""
 (∀ {μ : Measure ℝ}, Programs.Univ.Std μ → (∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) →
@@ -144,9 +153,9 @@ NETSOR_LAYERED_UNIV = Claim(
     ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw μ M n {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsR mat σ φ n K Ws i)) / n
           - ∫ ξ, ψ (Programs.mv (Programs.limStage mat σ φ K) ξ) ∂(Programs.stdPi K)|}) Filter.atTop (nhds 0)) ∧
-  (∀ {L B : ℕ} [NeZero L] (act : ℝ → ℝ) (x0 : ℕ → ℝ),
-    Programs.Univ.Layered (Programs.Univ.blockMat L B) (Programs.Univ.mlpPhi B act x0) (L * B) ∧
-    Programs.Univ.Layered (Programs.Univ.blockMat L B) (Programs.Univ.resPhi B act x0) (L * B))
+  (∀ {d L B : ℕ} [NeZero (d + L)] (act : ℝ → ℝ) (x : ℕ → Fin d → ℝ),
+    Programs.Univ.Layered (Programs.Univ.netMat d L B) (Programs.Univ.batchMlpPhi d B x act) (d + L * B) ∧
+    Programs.Univ.Layered (Programs.Univ.netMat d L B) (Programs.Univ.streamPhi d B x act) (d + L * B))
 """,
 )
 
@@ -158,8 +167,9 @@ NETSOR_LAYERED_HAAR = Claim(
                "matrices) with every φ_k pseudo-Lipschitz of any degree (relu and relu² included) on M independent "
                "Haar-orthogonal n x n matrices "
                "scaled by √n (`Programs.Univ.Haar.haarMats`: entries √n O, entry RMS 1, used with the factor "
-               "1/√n; `init_law.orthogonal_` at std 1 for a square matrix, torch.nn.init.orthogonal_ up to the "
-               "sign convention, Gram-Schmidt of a Gaussian matrix with diag(R) > 0). For ψ pseudo-Lipschitz of "
+               "1/√n; `init_law.orthogonal_` at std s for a square matrix, s entering through σ_k, is exactly "
+               "torch.nn.init.orthogonal_: torch multiplies Q by sign(diag R), which is Gram-Schmidt of a Gaussian "
+               "matrix with diag(R) > 0). For ψ pseudo-Lipschitz of "
                "any degree p and every ε > 0, P(|(1/n) Σ_i ψ(g_i) - E ψ(Z)| ≥ ε) → 0, Z the Gaussian init's "
                "limit (`Programs.mv (Programs.limStage ..)`). Square matrices only (a rectangular Q is not "
                "covered); with transposed uses the limit differs (`haar_transposed_witness`); vector-like "
@@ -320,16 +330,17 @@ NETSOR_TANH_TWO_MATRIX_WITNESS = Claim(
 
 NETSOR_RELU_TWO_MATRIX_WITNESS = Claim(
     name="netsor_relu_two_matrix_witness",
-    used_by=("non-vacuity of `netsor_general_master_univ_lip` and `netsor_layered_univ`, whose nonlinearities include "
-             "relu (not PolySmooth): a relu program with a nonzero limit"),
+    used_by=("non-vacuity of `netsor_general_master_univ_lip`, `netsor_layered_univ` and `netsor_layered_haar`, whose "
+             "nonlinearities include relu (not PolySmooth): a relu program with a nonzero limit"),
     statement=("The two-instruction relu program on two distinct matrices (`Programs.Univ.twoMat`, no transposes; "
                "`Programs.Univ.reluNl`: φ_0 = 1, φ_1 = max(g⁰, 0); any σ): (1) the Gaussian limit of g¹ has "
                "E (Z¹)² = σ_1² σ_0² / 2 (E relu(ξ)² = 1/2 by the symmetry of N(0, 1)); (2) it is > 0 whenever "
                "σ_0 σ_1 ≠ 0; (3) under i.i.d. uniform entries on [-√3, √3], ms(g¹) converges in probability to it, "
                "both as an instance of the Lipschitz theorem (`netsor_general_master_univ_lip`, `Programs.gvarsT` "
                "with tr ≡ false) and of the layered theorem (`netsor_layered_univ`, `Programs.gvarsR`: the program is "
-               "layered). One program and one test function (u₁², degree "
-               "1)."),
+               "layered); (4) under independent Haar-orthogonal matrices (`Programs.Univ.Haar.haarMats 2 n`, entries "
+               "√n O) ms(g¹) converges in probability to the same value, an instance of `netsor_layered_haar`. One "
+               "program and one test function (u₁², degree 1)."),
     terms=(),
     lean_identity="""
 ∀ σ : ℕ → ℝ,
@@ -342,6 +353,9 @@ NETSOR_RELU_TWO_MATRIX_WITNESS = Claim(
       {Ws | ε ≤ |(∑ i, Programs.gvarsT Programs.Univ.twoMat (fun _ => false) σ Programs.Univ.reluNl n 2 Ws i 1 ^ 2) / n
         - σ 1 ^ 2 * σ 0 ^ 2 / 2|}) Filter.atTop (nhds 0)) ∧
   (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw (Programs.Univ.uniformLaw (Real.sqrt 3)) 2 n
+      {Ws | ε ≤ |(∑ i, Programs.gvarsR Programs.Univ.twoMat σ Programs.Univ.reluNl n 2 Ws i 1 ^ 2) / n
+        - σ 1 ^ 2 * σ 0 ^ 2 / 2|}) Filter.atTop (nhds 0)) ∧
+  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n : ℕ => Programs.Univ.Haar.haarMats 2 n
       {Ws | ε ≤ |(∑ i, Programs.gvarsR Programs.Univ.twoMat σ Programs.Univ.reluNl n 2 Ws i 1 ^ 2) / n
         - σ 1 ^ 2 * σ 0 ^ 2 / 2|}) Filter.atTop (nhds 0))
 """,
@@ -430,8 +444,9 @@ NETSOR_MLP_T_STEPS_NETWORK_LAW_UNIV = Claim(
 
 NETSOR_MLP_TANH_LOGISTIC_UNIV = Claim(
     name="netsor_mlp_tanh_logistic_univ",
-    used_by=("non-vacuity of `netsor_mlp_t_steps_network_law_univ` at `InitLaw.UNIFORM`: tanh with the logistic "
-             "loss, the uniform law family (not PyTorch's Linear default, whose variance is 1/(3 fan_in))"),
+    used_by=("the hypotheses of `netsor_mlp_t_steps_network_law_univ` are satisfiable at `InitLaw.UNIFORM` (the limit is "
+             "not shown nonzero): tanh with the logistic loss, the uniform law family (not PyTorch's Linear default, "
+             "whose variance is 1/(3 fan_in))"),
     statement=("(1) tanh and 1 - tanh² are PolySmooth. (2) The uniform law on [-√3, √3] is standardised and "
                "sub-Gaussian. (3) For tanh with the logistic loss (`Programs.GenX.dlogistic`) every hypothesis of "
                "`netsor_mlp_t_steps_network_law_univ` holds, so for every standardised sub-Gaussian μ (in particular "
