@@ -4,7 +4,7 @@
 Adam, LARS over heavy-ball SGD as 1904.00962 Alg. 1 restates it; 1708.03888 Alg. 1's ratio of the raw gradient is not
 covered), or s Q(G) (Adafactor's relative step size, 1804.04235 Alg. 4); s = RMS(W) clamped to [floor, ceiling] x
 RMS(W_1), W_1 the weight at its first step. A trust-ratio step has RMS lr RMS(W) whatever the gradient (degree 0):
-lr = stored update - stored weight scale (`calculus.weight_scale`), ``entry`` per unit of s, so a multiplier (scaling
+lr = stored update - stored weight scale (`calculus._weight_scale`), ``entry`` per unit of s, so a multiplier (scaling
 both) leaves it. `started_matrices(chain)` takes the step only where it can start (matrices with a nonzero init).
 
 The clamp is executed in units of RMS(W_1) to track RMS(W); an absolute bound (LAMB's gamma_l / gamma_u on ||W||_F,
@@ -16,7 +16,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper
+from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _inner
 from .exponents import ONE
 
 RELATIVE_WEIGHT_SCALE = Stated(
@@ -42,9 +42,10 @@ class Relative(Wrapper):
     weight_relative = True
     entrywise = False           # RMS(W) and the normalisation couple the entries
     own_assumptions = (RELATIVE_WEIGHT_SCALE,)
+    keeps_row_space = _inner("keeps_row_space")     # a positive scalar multiple of the inner's step
 
     def __post_init__(self):
-        self._check_memory_class()
+        super().__post_init__()
         if not (0 <= self.floor <= self.ceiling and self.ceiling > 0):
             raise ValueError(f"transform {self.name}: clamp [{self.floor}, {self.ceiling}] is not 0 <= floor <= "
                              "ceiling, ceiling > 0")

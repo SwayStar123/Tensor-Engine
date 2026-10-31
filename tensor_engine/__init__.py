@@ -14,7 +14,7 @@ from .assumptions import (Assumptions, Beta, BroadcastMean, Coherence, GradientS
 from .capture import Capture, Law, Obligation, Outcome
 from .graph import Graph
 from .init_law import InitLaw
-from .calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Blocks, Chain,
+from .calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
                        DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, ManifoldPer, ManifoldStep,
                        MemoryClass, MemoryClocks, Momentum, Optimizer,
                        Orthogonal, Rotated, SecondMoment,
@@ -35,7 +35,7 @@ from .damping import Damping, damping
 __all__ = [
     "__version__", "derive", "derive_for", "parameterize", "format_table", "damping", "Damping",
     "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Wrapper", "Identity", "Elementwise", "SecondMoment",
-    "Blocks", "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "Stiefel", "SpectralBall", "ManifoldPer",
+    "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "Stiefel", "SpectralBall", "ManifoldPer",
     "ManifoldStep", "DecayRadius",
     "Gauge", "MultiplierFree", "UnitInit", "TrainingScale", "Exposure", "MemoryClass", "MemoryClocks", "Momentum",
     "StationaryResponse", "SkewBatchRegime", "EpsilonResponse", "CorrectorStatus",

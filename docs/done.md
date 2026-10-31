@@ -1,7 +1,11 @@
 # Done
+- **General momentum ledger (2026-10-31).** `momentum_ledger` holds for any taps-plus-tails filter (constant: its
+  closed-form sum_k k |h_k|); capture certifies every executed filter at unit DC gain (EMA: beta / (1 - beta)) and
+  leaves only zero-DC-gain filters undetermined.
 - **Integration train 4 (2026-10-31).** #42, #39, #45 and #35 in one branch. `attained step magnitude` follows each
-  transform's own damping through #45's wrappers (`Wrapper.own_damping`); Muon's capture certificates hold only where the
-  executed step keeps the Newton-Schulz row space (`Transform.keeps_row_space`, else `UNCERTIFIED_INPUT_CAPTURE`).
+  transform's own damping through #45's wrappers; Muon's capture certificates use rules A and B only where the executed
+  rows keep the filtered gradient's row space (`Transform.keeps_row_space`); a graft's norm part and a manifold
+  state `UNCERTIFIED_INPUT_CAPTURE`.
   Adafactor's entrywise reading removed (now executed factored, clipped, relative).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
@@ -18,20 +22,18 @@
 - **Tensor Programs Master Theorem items (2026-10-25/29, task 12).** Adam (ε > 0) and Muon (ε0 > 0, or τ*_w > 0, which
   at ε0 = 0 is proved only under the `muon_mlp_t_steps_pivots` / `muon_batch_pivots` hypotheses) limits need no pivot,
   rank or input hypothesis (ReLU excepted: `NonDegenerateG` and no-atom): the executed program stays close to the moment-free frozen ideal program (`GenX.phiFrozen`,
-  `GenX.rows_close`) for the MLP, batches, NormAdam and multi-position attention; batch ReLU SGD is rank stable from
-  `KinksOK` alone (`netsor_piecewise_rank_stable`; conditional: no Lean witness that `KinksOK` holds for any
-  `BatchLimit.Cfg`).
+  `GenX.rows_close`) for the MLP, batches, NormAdam and multi-position attention; batch ReLU SGD limits need no pivot
+  hypothesis beyond `KinksOK` (frozen route: `netsor_piecewise_rank_stable` for the frozen program,
+  `netsor_piecewise_master_frozen`; conditional: no `KinksOK` witness for any `BatchLimit.Cfg`).
 - **P0.11.6 Adam feature learning; gain lr attainment (2026-10-28, task 13).** Lean, row `rsA`, batch 1, any `d`:
-  per-step and cumulative moving-event iffs and executed-run limits (SiLU, GELU, tanh, sigmoid; ReLU under bounded ℓ' and small η/ε; relu6 /
+  per-step and cumulative moving-event iffs and executed-run limits (SiLU, GELU, tanh, sigmoid; executed runs of SiLU / GELU need β₂ > 0; ReLU under bounded ℓ' and small η/ε; relu6 /
   hardsigmoid on the limit row only; relu6 per-step counterexample). Gain lr rests on attained step magnitude, stated for every damped update unless the
-  transform's own assumption entails it (Muon's input capture).
+  transform's own assumption entails it (Muon's certified input capture, where the step keeps the Newton-Schulz row
+  space).
 - **P0.10.3 frontend reach for current community models (2026-10-25).** transformers 5 / diffusers / timm models trace
-  through Dynamo; the corpus derives 11 of 16 models (was 1 of 5) and rejects the rest with exact reasons. Rules: fixed
-  tables (position-built masks, rotary angles), hand-written RMS norms and activation formulas canonicalise to the
-  registry op (unknown options reject), KV-cache concats, `repeat_kv`, GPT-2's Conv1D, Conv2d refolds, scalar buffers,
-  integer-input embeddings, GroupNorm as a grouped `Reduction`; the check computes in float64. Fixed: untracked Dynamo
-  `sym_size` reads, name collisions with renamed inputs, class-token concat extent, conv-layout feature concat, reshape
-  after a pending transpose.
+  through Dynamo; the corpus derives 11 of 16 models (was 1 of 5) and rejects the rest with exact reasons. New
+  canonicalisations: fixed tables, RMS-norm and activation formulas, KV-cache concats, `repeat_kv`, Conv1D / Conv2d,
+  GroupNorm; the check computes in float64. Fixed: untracked `sym_size` reads, name collisions, concat extents.
 - **Paper references sourced (2026-10-25).** All 205 `PAPER_CLAIM_RECORDS` fields parse from literal TeX (prose
   depth-coherence claims as checked quotes); `UNSOURCED_PAPER_CLAIMS` is gone. New records: spectral parametrization,
   Moonlight's and Jordan's Muon, Modula, nGPT. New notes: Lion, Adafactor, Shampoo, Hyper-Connections, mHC.

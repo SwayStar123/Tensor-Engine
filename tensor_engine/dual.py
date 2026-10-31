@@ -36,7 +36,6 @@ class Dual(Transform):
     null_from_start = True      # stateless given the momentum filter
     normalises_after_filter = True
     output_homogeneity = (0, 0)
-    has_momentum_filter = True
 
     def __post_init__(self):
         if self.kind not in KINDS:
@@ -62,7 +61,7 @@ class Dual(Transform):
 
     @property
     def keeps_row_space(self):
-        return self._matrix         # a scaled polar factor, the one kind stating Muon's capture
+        return self._matrix or self.kind == "rows"     # a scaled polar factor, or a left diagonal rescaling
 
     @property
     def _orthogonal(self) -> Orthogonal:

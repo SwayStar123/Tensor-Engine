@@ -1034,7 +1034,7 @@ def test_post_second_moment_first_step_is_each_block_at_unit_rms(block):
     """V_1 = (1 - beta) mean_block(Q^2), uncorrected: the step is each block of Muon's first step Q at unit RMS over
     sqrt(1 - beta), so its size is sqrt(numel / (1 - beta)) whatever the gradient; on one use Q is a positive multiple of
     G, so the step is G's blocks at unit RMS (on the gradient's draw)."""
-    from tensor_engine.calculus import Blocks, Orthogonal
+    from tensor_engine.calculus import Orthogonal, SecondMoment
     from tensor_engine.step_constants import gradient_matrix
     from tensor_engine.update_norms import PostSecondMoment
     for uses in (1, 8):
@@ -1044,7 +1044,7 @@ def test_post_second_moment_first_step_is_each_block_at_unit_rms(block):
         assert 0 < step.gain < step.fro * math.sqrt(law.grad_f2())
         if uses == 1:
             g, _ = gradient_matrix(law)
-            u = g / np.sqrt(0.05 * Blocks(block).mean(torch.from_numpy(g * g)).numpy())
+            u = g / np.sqrt(0.05 * SecondMoment(block).mean(torch.from_numpy(g * g)).numpy())
             assert step.gain == pytest.approx(float(np.sum(g * u)), rel=1e-9)
 
 

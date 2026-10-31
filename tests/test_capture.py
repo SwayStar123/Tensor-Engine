@@ -10,13 +10,14 @@ import torch
 
 from tensor_engine import MUON, Assumptions, Graph, derive_for, parameterize
 from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
-from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, Grafted, Orthogonal
+from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, Grafted, Momentum, Orthogonal
 from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
                                    DEPTH_RESIDUAL_SHARE, DICTIONARY_GAP, DIFFUSE_LAW,
                                    KEY_CONTRAST, MOMENTUM_LEDGER, NORMALISATION_FLOOR, ROW_SPACE_SHARE, Law,
                                    Outcome, input_laws)
 from tensor_engine.claims.capture import LINEAR_MEAN_DECOMPOSITION
 from tensor_engine.exponents import Mono
+from tensor_engine.filter_transforms import Corrected
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.primitives.route import route
 from tensor_engine.walk import momentum_filter
@@ -82,31 +83,45 @@ def test_rule_a_frame_capture():
         assert lower ** 2 * c / r <= kappa <= upper ** 2
 
 
-def test_momentum_ledger():
-    """The executed momentum filter satisfies its frame-leakage ledger."""
-    from tensor_engine.claims.capture import LEDGER_BOUND, ledger
-    transform = Orthogonal()
-    mu = momentum_filter(transform).slowest
-    assert ledger(mu) == pytest.approx(18.05) and "μ ^ 2 / (1 - μ)" in LEDGER_BOUND.lean_identity
+@pytest.mark.parametrize("transform, filtered", [
+    (Orthogonal(), lambda state, g: g + 0.95 * state["m"]),                         # Muon: Nesterov
+    (Orthogonal(form=Momentum.EMA), lambda state, g: state["m"]),                    # NorMuon's EMA
+    (Corrected(Orthogonal(form=Momentum.EMA)), lambda state, g: state["inner"]["m"]),  # MARS-Shampoo
+], ids=("nesterov", "ema", "mars"))
+def test_momentum_ledger(transform, filtered):
+    """The step's filter from a zero state, Y_T = sum_s h_{T-s} G_s, is the executed filtered gradient (MARS: up to its
+    uncorrected first step's - gain f_T G_0, `MOMENTUM_LEDGER`), and its leak outside the current input frame obeys
+    `LEDGER_BOUND`: ||Y P|| <= sum_s |h_{T-s}| q_s sum_{(s, T]} d_k <= C max q max d |gain|, C the evaluated
+    constant at unit DC gain."""
+    from tensor_engine.claims.capture import LEDGER_BOUND
+    filt = momentum_filter(transform)
+    gain = filt.dc_gain
+    constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / gain))
     rng = np.random.default_rng(1)
     worst = 0.0
-    for _ in range(30):
+    for _ in range(20):
         n, m, N = 24, 10, 3
-        x_prev = rng.standard_normal((n, N))
-        state, Q, R = {}, 0.0, 0.0
-        for t in range(25):
-            x = x_prev + rng.uniform(0, 0.3) * rng.standard_normal((n, N))
+        x, state, xs, ds, gs = rng.standard_normal((n, N)), {}, [], [], []
+        for T in range(25):
+            x = x + rng.uniform(0, 0.3) * rng.standard_normal((n, N))
             D = rng.standard_normal((m, N))
             G = D @ x.T / N
-            q, d = np.linalg.norm(D) / math.sqrt(N), np.linalg.norm(x - x_prev) / math.sqrt(N)
-            R = mu * R + mu * d * Q if t else 0.0
-            Q = mu * Q + (1 - mu) * q
-            transform.execute(torch.tensor(G), state, t + 1, None, 1e-12)
-            Y = (1 - mu) * (G + mu * state["m"].numpy())
+            transform.execute(torch.tensor(G), state, T + 1, (0.9, 0.99), 1e-12)
+            xs.append(x)
+            ds.append(D)
+            gs.append(G)
+            h = filt(np.arange(T + 1))
+            Y = sum(h[T - s] * gs[s] for s in range(T + 1))
+            first = transform.gain * transform.inner.momentum_filter(None)(T) * gs[0] \
+                if isinstance(transform, Corrected) else 0.0
+            assert np.allclose(filtered(state, torch.tensor(G)).numpy(), Y - first, rtol=1e-10, atol=1e-12)
+            q = [np.linalg.norm(d) / math.sqrt(N) for d in ds]
+            drift = [0.0] + [np.linalg.norm(xs[k] - xs[k - 1]) / math.sqrt(N) for k in range(1, T + 1)]
+            ledger = sum(abs(h[T - s]) * q[s] * sum(drift[s + 1:]) for s in range(T + 1))
             leak = np.linalg.norm(Y @ (np.eye(n) - x @ np.linalg.pinv(x)))
-            assert leak <= mu * R * (1 + 1e-9) + 1e-12
-            worst = max(worst, leak / (mu * R) if R else 0.0)
-            x_prev = x
+            assert leak <= ledger * (1 + 1e-9) + 1e-12
+            assert ledger <= constant * max(q) * max(drift) * abs(gain) * (1 + 1e-9)
+            worst = max(worst, leak / ledger if ledger else 0.0)
     assert worst > 0.1                  # the bound is exercised, not vacuous
 
 
@@ -648,8 +663,7 @@ def test_concat_passes_position_shifts():
 
 
 def test_undetermined_paths():
-    """Unsupported use, rank ordering, and filter paths remain undetermined."""
-    from tensor_engine.calculus import Elementwise, Grafted
+    """Unsupported use and rank ordering remain undetermined."""
     from tensor_engine.model_zoo.models import lookup_mlp
     tied = derive_for(lookup_mlp(tied=True), RANK_ONE)
     assert any(c.own.outcome is Outcome.UNDETERMINED and "transposed" in c.own.reason for c in tied.capture.values())
@@ -658,8 +672,6 @@ def test_undetermined_paths():
     g.loss(g.linear(g.act(g.linear(g.input("x", d, encoding="dense"), e, "W_r"), "relu"), g.dim("out"), "W_o"))
     unordered = derive_for(g, Chain(Orthogonal(), "muon"))
     assert unordered.capture["W_r"].population.outcome is Outcome.UNDETERMINED
-    grafted = derive_for(_block("gelu", False, rope=False), Chain(Grafted(Elementwise(), Orthogonal())))
-    assert all(c.persistence.outcome is Outcome.UNDETERMINED for c in grafted.capture.values())
 
 
 def test_a_small_mean_does_not_make_a_diffuse_sum_a_mean():
@@ -1007,16 +1019,16 @@ def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
         assert round_tripped.population.stated == (DICTIONARY_GAP, NORMALISATION_FLOOR)
 
 
-def test_a_wrapper_over_an_unexecuted_inner_has_no_filter_to_bound():
-    """A Wrapper forwards the inner's filter declaration, so an unexecuted inner (a graft) leaves persistence
-    undetermined; over Muon it is derived. A graft onto Adam's direction leaves Muon's row space: no certificate."""
+def test_a_grafts_persistence_is_its_directions():
+    """A graft's executed rows are its direction's (a positive multiple each step), so its persistence obligation is
+    the direction's filter's, through a wrapper too. A graft onto Adam's direction has no certified capture (the norm's
+    shape is not executed): no certificate."""
     from tensor_engine.update_norms import UnitRMS
     graph = _block("gelu", False, rope=False)
-    for opt in (Chain(UnitRMS(Grafted(Elementwise(), Orthogonal())), "graft_rms"),
-                Chain(Grafted(Elementwise(), Orthogonal()), "graft")):
-        capture = derive_for(graph, opt).capture.values()
-        assert {c.persistence.outcome for c in capture} == {Outcome.UNDETERMINED}
-        assert all("not executed" in c.persistence.reason for c in capture)
+    muon = {name: c.persistence for name, c in derive_for(graph, Chain(Orthogonal(), "muon")).capture.items()}
+    for opt in (Chain(UnitRMS(Grafted(Elementwise(memory_class="fixed"), Orthogonal())), "graft_rms"),
+                Chain(Grafted(Elementwise(memory_class="fixed"), Orthogonal()), "graft")):
+        assert {name: c.persistence for name, c in derive_for(graph, opt).capture.items()} == muon, opt.name
     assert derive_for(graph, Chain(Grafted(Orthogonal(), Elementwise()), "adam_direction")).capture == {}
     executed = derive_for(graph, Chain(UnitRMS(Orthogonal()), "muon_rms")).capture
     assert {c.persistence.outcome for c in executed.values()} == {Outcome.DERIVED}

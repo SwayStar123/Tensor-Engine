@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, derive_for, parameterize, walk
+from tensor_engine import ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, derive_for, parameterize, walk
 from tensor_engine.calculus import Chain, Elementwise, Identity
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.linear_filter import Filter
@@ -349,19 +349,48 @@ def test_slow_ema_runs_on_the_first_moment_clock(memory):
         assert (1 - beta3) / (1 - beta1) == pytest.approx(1 / 400.0, rel=1e-9)
 
 
-def test_momentum_ledger_is_certified_for_nesterov_filters_only():
-    """`LEDGER_BOUND` is proved for Nesterov's filter (Muon, the balanced update): the ledger mu^2 / (1 - mu) applies;
-    a prefiltered or mixed filter gets no Lean-backed constant and its persistence obligation is undetermined."""
-    from tensor_engine.calculus import Orthogonal
+@pytest.mark.parametrize("name", FILTERS)
+def test_ledger_constant_is_the_brute_force_weighted_sum(name):
+    """`LEDGER_BOUND`'s constant is sum_k k |h_k| over a long truncation, an upper bound only where the tails' terms mix
+    signs past the taps ("mixed"); `Filter.dc_gain` is sum_k h_k."""
+    from tensor_engine.claims.capture import LEDGER_BOUND
+    filt = FILTERS[name]
+    k = np.arange(400_000)
+    h = filt(k)
+    assert filt.dc_gain == pytest.approx(float(np.sum(h)), rel=1e-12)
+    brute = float(np.sum(k * np.abs(h)))
+    constant = LEDGER_BOUND.evaluate(filt=filt)
+    if name == "mixed":
+        assert constant > brute * (1 + 1e-3)
+    else:
+        assert constant == pytest.approx(brute, rel=1e-9)
+
+
+def test_momentum_ledger_certifies_every_executed_filter():
+    """The persistence ledger is sum_k k |h_k| / |sum_k h_k| for each executed filter (brute force over a long
+    truncation): Nesterov's mu^2 / (1 - mu) unchanged (Muon, the balanced update), an EMA's beta / (1 - beta)
+    (NorMuon), MARS-corrected Muon and Lion; a zero-DC-gain filter has no unit-gain output and stays undetermined."""
+    from tensor_engine.calculus import Momentum, Orthogonal
     from tensor_engine.capture import Law, Outcome, _persistence
-    from tensor_engine.claims.capture import ledger
-    from tensor_engine.update_norms import Balanced
-    for transform in (Orthogonal(), Balanced()):
-        obligation = _persistence(Law.MEAN, "order-one", False, transform.momentum_filter(None))
-        assert obligation.outcome is Outcome.CONDITIONAL and f"{ledger(0.95):.4g}" in obligation.reason
-    for transform in (Corrected(Orthogonal()), AdEMAMix()):
-        obligation = _persistence(Law.MEAN, "order-one", False, transform.momentum_filter((0.9, 0.99)))
-        assert obligation.outcome is Outcome.UNDETERMINED and "Nesterov" in obligation.reason
+    from tensor_engine.update_norms import NORMUON_STEP, Balanced
+
+    def brute(filt):
+        k = np.arange(400_000)
+        h = filt(k)
+        return float(np.sum(k * np.abs(h)) / abs(np.sum(h)))
+    closed = {Orthogonal(): 0.95 ** 2 / 0.05, Balanced(): 0.95 ** 2 / 0.05, NORMUON_STEP: 0.95 / 0.05,
+              Corrected(Orthogonal(form=Momentum.EMA)): None, Corrected(Orthogonal()): None,
+              Corrected(Elementwise(damped=False)): None}
+    for transform, value in closed.items():
+        filt = transform.momentum_filter((0.9, 0.99))
+        obligation = _persistence(Law.MEAN, "order-one", False, filt)
+        assert obligation.outcome is Outcome.CONDITIONAL, transform
+        assert f"momentum ledger {brute(filt):.4g} q d / F" in obligation.reason
+        if value is not None:
+            assert brute(filt) == pytest.approx(value, rel=1e-9)
+    for filt in (Filter((1.0, -1.0)), Filter.ema(0.9).convolved((1.0, -1.0))):
+        obligation = _persistence(Law.MEAN, "order-one", False, filt)
+        assert obligation.outcome is Outcome.UNDETERMINED and "zero DC gain" in obligation.reason
     assert _persistence(Law.MEAN, "order-one", False, Orthogonal(momentum=0.0).momentum_filter(None)).outcome \
         is Outcome.DERIVED
 

@@ -62,7 +62,6 @@ def test_targeted_normalized_residual_results_count_concrete_rows():
             ("W_up", "mu[W_up] @ depth"), ("W_up", "mu[W_up] @ width"), ("W_up", "sigma[W_up] @ width"),
             ("step_mlp", "mu[step_mlp] @ depth"), ("step_mlp", "mu[step_mlp] @ width"),
             ("unembed", "mu[unembed] @ depth"), ("unembed", "mu[unembed] @ width")]
-    # the depth-coherence split cleared mu[W_down] @ depth (blocked before it); the rest of its 10 rows stay blocked
     assert {identity[:3] for identity in normalized if identity[0].startswith("deep_normalized_alpha_half/")} == {
         (f"deep_normalized_alpha_half/{optimizer}", parameter, row) for optimizer in optimizers
         for parameter, row in rows}

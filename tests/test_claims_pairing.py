@@ -238,31 +238,42 @@ def test_zero_gradient_is_a_fixed_point_of_every_executor():
     assert torch.isnan(orthogonalise(g, eps=0.0)).all()
 
 
-@pytest.mark.parametrize("kind", KINDS)
+def _zero_layers_backward(W1, W2, t):
+    """One backward pass of y = W2 relu(W1 x) at W1 = W2 = 0: asserts the zero gradients, upstream gradient included."""
+    xin = _randn(8, 5, seed=90).requires_grad_(True)
+    y = torch_ops.linear(torch.relu(torch_ops.linear(xin, W1, 1, 1, factor=0.5)), W2, 1, 1, factor=2.0)
+    ((y - _randn(8, 3, seed=91)) ** 2).sum().backward()
+    assert torch.equal(W1.grad, torch.zeros_like(W1)) and torch.equal(W2.grad, torch.zeros_like(W2)), t
+    assert torch.equal(xin.grad, torch.zeros_like(xin)), t
+
+
+@pytest.mark.parametrize("kind", [k for k in KINDS if not transform_named(k).weight_relative])
 def test_two_zero_layers_never_train(kind):
     """The deadlock: y = W2 relu(W1 x) with W1 = W2 = 0, no biases: autograd's gradients are exactly zero, so no
     executor ever moves them (with weight decay too), and the gradient passed upstream is zero."""
-    x = _randn(8, 5, seed=90)
     W1 = torch.zeros(6, 5, dtype=DT, requires_grad=True)
     W2 = torch.zeros(3, 6, dtype=DT, requires_grad=True)
-    target = _randn(8, 3, seed=91)
     states = ({}, {})
     for t in range(1, 5):
-        xin = x.clone().requires_grad_(True)
-        y = torch_ops.linear(torch.relu(torch_ops.linear(xin, W1, 1, 1, factor=0.5)), W2, 1, 1, factor=2.0)
-        ((y - target) ** 2).sum().backward()
-        assert torch.equal(W1.grad, torch.zeros_like(W1)) and torch.equal(W2.grad, torch.zeros_like(W2))
-        assert torch.equal(xin.grad, torch.zeros_like(xin))
+        _zero_layers_backward(W1, W2, t)
         with torch.no_grad():
             for W, state in zip((W1, W2), states):
-                if transform_named(kind).weight_relative:
-                    with pytest.raises(ValueError, match="zero weight at its first step"):
-                        chain_direction(kind, W.grad, state, t, BETAS, 1e-8, weight=W)
-                    return
                 u = chain_direction(kind, W.grad, state, t, BETAS, 1e-8, weight=W)
                 W.sub_(0.1 * (u + 0.01 * W))
                 W.grad = None
         assert torch.equal(W1, torch.zeros_like(W1)) and torch.equal(W2, torch.zeros_like(W2))
+
+
+@pytest.mark.parametrize("kind", [k for k in KINDS if transform_named(k).weight_relative])
+def test_weight_relative_kinds_refuse_the_two_zero_layers(kind):
+    """The same deadlock for a weight-relative step: its size is relative to the weight, so a zero weight at the
+    first step is refused instead of silently staying at zero."""
+    W1 = torch.zeros(6, 5, dtype=DT, requires_grad=True)
+    W2 = torch.zeros(3, 6, dtype=DT, requires_grad=True)
+    _zero_layers_backward(W1, W2, 1)
+    for W in (W1, W2):
+        with pytest.raises(ValueError, match="zero weight at its first step"):
+            chain_direction(kind, W.grad, {}, 1, BETAS, 1e-8, weight=W)
 
 
 def test_batch_gradient_iid_exact_on_a_finite_law():

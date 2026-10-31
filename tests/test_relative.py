@@ -7,9 +7,10 @@ import pytest
 import torch
 
 from tensor_engine import LAMB, LARS, MultiplierFree, UnitInit, Undetermined, derive_for, parameterize
-from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrapper, weight_scale
+from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrapper, _weight_scale
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.exponents import Mono
 from tensor_engine.relative import RELATIVE_WEIGHT_SCALE, Relative, started_matrices
 from tensor_engine.update_norms import Clipped, PostSecondMoment, UnitRMS
@@ -110,7 +111,7 @@ def test_a_zero_init_or_a_weight_outgrowing_its_init_is_undetermined(optimizer):
     with pytest.raises(ValueError, match="b_in: lr is undetermined"):
         param_groups(params, rules, {"width": 1.0}, 1e-2)
     r = d.params["W_h1"]
-    assert isinstance(weight_scale(dataclasses.replace(r, mu=r.sigma + Mono.of(width=Fraction(1, 4))), Mono()),
+    assert isinstance(_weight_scale(dataclasses.replace(r, mu=r.sigma + Mono.of(width=Fraction(1, 4))), Mono()),
                       Undetermined)
 
 
@@ -271,7 +272,10 @@ def test_wrapping_adam_keeps_its_lr_eps_and_structure(make, relative):
 
 
 def test_only_a_gradient_sized_step_states_the_peak_convention():
-    """LARS's normalised step never reads `ParamResult.grad_peak`; SGD's linear step does."""
-    from tensor_engine.calculus import SGD, SGD_PEAK
+    """LARS's normalised step and Shampoo2's (degree -1: largest at the smallest gradient) never read
+    `ParamResult.grad_peak`; SGD's linear step does."""
+    from tensor_engine.calculus import SGD, SGD_PEAK, SHAMPOO2
     assert SGD_PEAK in derive_for(mlp(), SGD).stated
     assert SGD_PEAK not in derive_for(mlp(), LARS).stated
+    assert SHAMPOO2.noise_powers(mlp().params["W_h1"], param_geometry(mlp())["W_h1"])[0] < 0
+    assert SGD_PEAK not in derive_for(mlp(), SHAMPOO2).stated
