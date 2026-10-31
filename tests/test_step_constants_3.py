@@ -13,5 +13,12 @@ from tests.step_constants_cases import (
     test_input_report_identifies_default_gaussian_law,
     test_input_reports_identify_supplied_correlations,
     test_mixed_use_correlations_absorb_rounding_only,
+    test_drawn_steps_execute_the_transform_on_the_gradients_draw,
+    test_block_and_factored_first_steps_are_their_maps_on_the_draw,
+    test_sign_orthogonal_takes_the_sign_outer_product_on_one_use,
+    test_post_second_moment_first_step_is_each_block_at_unit_rms,
+    test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms,
+    test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps,
+    test_shipped_optimizers_take_a_first_step_on_a_multi_position_model,
 
 )

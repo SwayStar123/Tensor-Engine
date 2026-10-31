@@ -11,7 +11,9 @@ from tensor_engine.calculus import Chain, Elementwise, Identity
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from tensor_engine.step_constants import GradientLaw, Stat
+from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
+
+BETAS = (0.9, 0.99)    # a param group's
 
 FILTERS = {
     "ema": Filter.ema(0.9),
@@ -97,17 +99,32 @@ def test_ademamix_executes_the_papers_algorithm(warmup):
 @pytest.mark.parametrize("warmup", [0, 12])
 def test_ademamix_first_step_is_adams_times_the_slow_emas_first_term(warmup):
     """At t = 1 the bias-corrected fast numerator is g and the uncorrected slow one (1 - beta3_1) g, so the executed
-    step is (1 + alpha_1 (1 - beta3_1)) Adam's, the factor `first_step` would need beta1 for (it refuses)."""
+    step is (1 + alpha_1 (1 - beta3_1)) Adam's: `first_step` gives Adam's gain and size times the executed ratio."""
     g = torch.randn(3, 4, dtype=torch.float64, generator=torch.Generator().manual_seed(2))
     betas, transform = (0.9, 0.999), AdEMAMix(alpha=8.0, memory=1000.0, warmup=warmup)
-    alpha, beta3 = transform.mixture(1, betas[0])
-    factor = 1 + alpha * (1 - beta3)
-    assert factor != 1
     adam = Elementwise().execute(g, {}, 1, betas, 1e-8)
-    torch.testing.assert_close(transform.execute(g, {}, 1, betas, 1e-8), factor * adam, rtol=1e-12, atol=0)
-    law = GradientLaw(rows=3, columns=(), multiplier=1.0, delta=Stat(1.0), uses=1)
-    with pytest.raises(NotImplementedError, match="beta1"):
-        transform.first_step(law)
+    executed = transform.execute(g, {}, 1, betas, 1e-8)
+    factor = float(executed.norm() / adam.norm())
+    assert factor > 1 + 1e-6
+    torch.testing.assert_close(executed, factor * adam, rtol=1e-12, atol=0)
+    x = Stat(1.0)
+    law = GradientLaw(16, dense_columns(16, 8, x), 1.0, Stat(0.1), 8.0, True, x)
+    step, inner = transform.first_step(law, betas), Elementwise().first_step(law, betas)
+    assert step.gain == pytest.approx(factor * inner.gain, rel=1e-12)
+    assert step.fro == pytest.approx(factor * inner.fro, rel=1e-12)
+
+
+def test_ademamix_first_step_refuses_only_where_the_warmup_needs_beta1():
+    """The beta3 warmup starts from beta1's half-life, which beta1 = 0 has not: execution and `first_step` refuse alike;
+    without a warmup beta1 = 0 is a step like any other."""
+    x = Stat(1.0)
+    law = GradientLaw(16, dense_columns(16, 8, x), 1.0, Stat(0.1), 8.0, True, x)
+    g = torch.ones(16, 16, dtype=torch.float64)
+    for call in (lambda: AdEMAMix(warmup=12).first_step(law, (0.0, 0.999)),
+                 lambda: AdEMAMix(warmup=12).execute(g, {}, 1, (0.0, 0.999), 1e-8)):
+        with pytest.raises(ValueError, match="beta1 > 0"):
+            call()
+    assert AdEMAMix().first_step(law, (0.0, 0.999)).gain > Elementwise().first_step(law, (0.0, 0.999)).gain
 
 
 def _paper_mars(grads, b1, gain):
@@ -361,7 +378,6 @@ def test_corrected_null_is_not_exact_from_the_start():
 @pytest.mark.parametrize("chain", [MARS, MARS_LION, MARS_SHAMPOO], ids=lambda c: c.name)
 def test_corrected_first_step_is_the_inners(chain):
     """c_1 = g_1: the first step is uncorrected, so its coefficients are the inner's."""
-    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
     x = Stat(1.0)
     law = GradientLaw(16, dense_columns(16, 8, x), 1.0, Stat(0.1), 8.0, True, x)
-    assert chain.transform.first_step(law) == chain.transform.inner.first_step(law)
+    assert chain.transform.first_step(law, BETAS) == chain.transform.inner.first_step(law, BETAS)

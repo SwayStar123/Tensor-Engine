@@ -356,10 +356,11 @@ class Transform:
         """Its update in the infinite-width limit (`tp.limits.LimitRule`)."""
         raise NotImplementedError(f"limit of transform {self}: no update rule in the limit")
 
-    def action_ratio(self, law) -> float:
+    def action_ratio(self, law, betas) -> float:
         """E ||dW x_u||^2 over its isotropic value ||dW||_F^2 E x^2 for the step dW = T(G) on one use's input x_u whose pair
         correlation over distinct uses is ``law.corr`` (a shared component of the inputs, which G's row space contains, is
-        acted on coherently); 1 for inputs without one. A transform without a rule reads the step as isotropic."""
+        acted on coherently); 1 for inputs without one; ``betas`` as `first_step`'s. A transform without a rule reads the
+        step as isotropic."""
         return 1.0
 
     # whether the step is a function of the gradient's singular values on its own singular vectors, U f(S) V^T (Muon, Shampoo,
@@ -367,10 +368,11 @@ class Transform:
     # different uses add (`step_constants.ParamStep.coupling`)
     spectral = False
 
-    def first_step(self, law) -> "StepResponse":
+    def first_step(self, law, betas) -> "StepResponse":
         """Its first step on a gradient with the Gaussian law ``law`` (`step_constants.GradientLaw`), per unit lr: the gain
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
-        the claims of area StepConstants. A transform without a rule says so."""
+        the claims of area StepConstants; ``betas``: the param group's (an uncorrected EMA's first term reads them,
+        `AdEMAMix`). A transform without a rule says so."""
         raise NotImplementedError(f"first-step coefficients of transform {self}")
 
     def momentum_filter(self, betas) -> Filter:
@@ -564,12 +566,12 @@ class Identity(Transform):
         from .tp.limits import LINEAR
         return LINEAR
 
-    def first_step(self, law):
+    def first_step(self, law, betas):
         from .step_constants import StepResponse
         gain = law.grad_f2()                    # <G, G> = ||G||_F^2 (claims.STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN)
         return StepResponse(gain, math.sqrt(gain))
 
-    def action_ratio(self, law):
+    def action_ratio(self, law, betas):
         """dW = -G: dW x_u = -k Sum_u' delta_u' <x_u', x_u>, so E ||dW x_u||^2 = k^2 m ms_delta [E |x|^4 + (K - 1) E <x_u', x_u>^2]
         with E <x, x'>^2 = n^2 rho^2 S^2 + n S^2 (1 + rho^2) (Gaussian inputs of pair correlation rho): the isotropic
         value times 1 + rho^2 + n (rho^2 + 1/K) (a lookup: 1)."""
@@ -897,7 +899,7 @@ class Elementwise(Transform):
         from .tp.limits import ADAM_ENTRYWISE
         return ADAM_ENTRYWISE
 
-    def first_step(self, law):
+    def first_step(self, law, betas):
         """The sign step's first step (`SecondMoment.sign_first_step`; Lion's always): the gain is ||G||_1 and the step
         has one unit entry per nonzero gradient entry (claims.STEP_FIRST_ORDER_GAIN); the gain's expectation is
         claims.STEP_GAIN_GAUSSIAN's. A damping that is not small against the gradient only lowers it
@@ -905,29 +907,30 @@ class Elementwise(Transform):
         relative 1/P_eff coherent term, while the total second moment also carries w/eps^2. The engine makes that
         factor exponent zero only because `eps` tracks the gradient scale (`Elementwise.eps`). A vector in one block
         steps by g / RMS(g): the gain is sqrt(numel) ||g||_F, read as sqrt(numel E ||g||_F^2) (an upper bound by
-        Jensen, exact as the entries' squares concentrate), the size sqrt(numel). Block steps on matrices and
-        factored steps on several uses have no closed form here."""
-        from .step_constants import StepResponse
+        Jensen, exact as the entries' squares concentrate), the size sqrt(numel). Block steps on matrices (g over its
+        row's or column's RMS) and factored steps on several uses (g_ij sqrt(Sum R) / sqrt(R_i C_j), R and C the row
+        and column sums of g^2) have no closed form over the law: they are read on its draw (`drawn_step`)."""
+        from .step_constants import StepResponse, drawn_step
         if self.moment.whole_vector(law):
             return StepResponse(math.sqrt(law.numel * law.grad_f2()), math.sqrt(law.numel))
         if not self.moment.sign_first_step(law):
-            raise NotImplementedError(f"first-step coefficients of transform {self} ({self.moment.value} second "
-                                      f"moment) on a gradient of {law.uses} uses")
+            return drawn_step(law, self, betas)
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
 
-    def action_ratio(self, law):
+    def action_ratio(self, law, betas):
         """The sign step on K uses of equicorrelated Gaussian inputs: claim `positions_sign_action` gives E (Sum_j x_uj
         sign G_ij)^2 = n (n - 1) (2/pi) gamma^2 / w + n S with gamma^2 / w = S (rho^2 + (1 - rho^2) / K) on average
         over independent backward signals, so the isotropic value n S times 1 + (n - 1) (2/pi) (rho^2 + (1 - rho^2) /
         K) (a lookup: 1; a damped Adam step only lowers it). The factored step is the sign step on one use; a vector
-        in one block is a scalar rescaling of g, SGD's ratio; otherwise the factored and block steps have no rule."""
+        in one block is a scalar rescaling of g, SGD's ratio; the other factored and block steps are read on the
+        gradient's draw (`drawn_action`)."""
         if law.x is None:
             return 1.0
         if self.moment.whole_vector(law):
-            return Identity().action_ratio(law)
+            return Identity().action_ratio(law, betas)
         if not self.moment.sign_first_step(law):
-            raise NotImplementedError(f"action ratio of transform {self} ({self.moment.value} second moment) on "
-                                      f"{law.uses} uses")
+            from .step_constants import drawn_action
+            return drawn_action(law, self, betas)
         n, k, rho = law.cols, law.uses, law.corr
         if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)
             return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action
@@ -1131,7 +1134,7 @@ class Orthogonal(Transform):
         from .tp.limits import ORTHOGONAL
         return ORTHOGONAL
 
-    def first_step(self, law):
+    def first_step(self, law, betas):
         """Muon's first step orthogonalises (1 + mu) G, which Newton-Schulz normalises by ||G||_F: the singular values
         s_j / ||G||_F of the gradient go through the executed quintic (claims.STEP_FIRST_ORDER_GAIN: p^5(1) = 0.6964 for
         one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2)."""
@@ -1141,7 +1144,7 @@ class Orthogonal(Transform):
         from .step_constants import muon_spectrum_response
         return muon_spectrum_response(law, NEWTON_SCHULZ_STEPS)
 
-    def action_ratio(self, law):
+    def action_ratio(self, law, betas):
         """dW = c Sum_j u_j v_j^T over r = min(rows, cols) directions: a component of the input shared by all uses (the share
         rho of its energy) lies in the row space of G and is acted on in full, the rest through the r of n dimensions:
         1 + rho (n - r) / r."""
@@ -1312,7 +1315,7 @@ class Kronecker(Transform):
             state["PR"] = self.inverse_root(state["R"] / stat_correction, self.e_right, eps)
         return state["PL"] @ (state["m"] / m_correction) @ state["PR"]
 
-    def first_step(self, law):
+    def first_step(self, law, betas):
         """Shampoo's first step: L = G G^T and R = G^T G (bias-corrected, so the statistics are the first gradient's), so
         Q(G) = L^-e_left G R^-e_right maps every singular value s_j to s_j^(1 - 2 (e_left + e_right)) on the same singular
         vectors (claim `kronecker_singular_map`), and the gain and step size are the spectral response of that power
@@ -1481,7 +1484,7 @@ class Rotated(Transform):
         m_rotated = ql.T @ (state["m"] / m_correction) @ qr
         return ql @ (m_rotated / ((state["v"] / v_correction).sqrt() + eps)) @ qr.T
 
-    def first_step(self, law):
+    def first_step(self, law, betas):
         """SOAP's first step, two-sided: the rotated gradient Q_L^T G Q_R of the first statistics is diagonal (the singular
         values s_j, zero off the r = rank G diagonal entries), and Adam's first step is its sign, so the step is U V^T:
         the gain is the nuclear norm Sum_j s_j and ||T(G)||_F = sqrt(r) (the rotations keep inner products and norms).
@@ -1625,12 +1628,12 @@ class Grafted(Transform):
             raise ValueError(f"graft {self.name}: zero direction with nonzero requested norm")
         return direction * (requested_norm / direction_norm)
 
-    def first_step(self, law):
+    def first_step(self, law, betas):
         """The direction of Q2 with the Frobenius norm of Q1: T(G) = ||Q1(G)||_F Q2(G) / ||Q2(G)||_F, so the step's size is
         Q1's and the gain is Q1's size times Q2's gain per unit step (both read on the same fixed draw of the gradient's
         spectrum, so the ratio is taken within one realisation, not of independent means)."""
         from .step_constants import StepResponse
-        norm, direction = self.norm.first_step(law), self.direction.first_step(law)
+        norm, direction = self.norm.first_step(law, betas), self.direction.first_step(law, betas)
         return StepResponse(norm.fro * direction.gain / direction.fro if direction.fro > 0 else 0.0, norm.fro)
 
 

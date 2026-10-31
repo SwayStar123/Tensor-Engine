@@ -130,12 +130,12 @@ class UnitRMS(Wrapper):
             rho = u.pow(2).mean().sqrt().clamp_min(1e-30)
         return u * (self.gamma / rho)
 
-    def first_step(self, law):
+    def first_step(self, law, betas):
         """Q'(G) = gamma Q(G) / rho: gain and step size are the inner transform's times gamma / rho (claim `unit_rms_rescale`), rho
         the full-rank RMS at the matrix's shape (``by="shape"``) or the step's own RMS ||Q(G)||_F / sqrt(numel) (``"actual"``,
         which pins the step's RMS to gamma)."""
         from .step_constants import StepResponse
-        inner = self.inner.first_step(law)
+        inner = self.inner.first_step(law, betas)
         if self.by == "shape":
             rho = self._shape_rms(law.rows, law.cols)
         else:
@@ -190,10 +190,10 @@ class Clipped(Wrapper):
         u = self._inner_step(g, state, t, betas, eps, weight)
         return u / (u.pow(2).mean().sqrt() / self.d).clamp_min(1.0)
 
-    def first_step(self, law):
+    def first_step(self, law, betas):
         """The inner first step times min(1, d / RMS), RMS = ||Q(G)||_F / sqrt(numel) read on the inner response."""
         from .step_constants import StepResponse
-        inner = self.inner.first_step(law)
+        inner = self.inner.first_step(law, betas)
         rms = inner.fro / math.sqrt(law.numel) if law.numel > 0 else 0.0
         factor = min(1.0, self.d / rms) if rms > 0 else 1.0
         return StepResponse(factor * inner.gain, factor * inner.fro)
@@ -290,15 +290,15 @@ class Balanced(Transform):
     def vectors(self):
         return Elementwise(memory_class=self.memory_class)
 
-    def first_step(self, law):
+    def first_step(self, law, betas):
         """One use: the gradient is rank one and the balanced update is the sign outer product (claim
         `balanced_rank_one_sign`; ``tau`` taken negligible), the first step of a sign step (`Elementwise.first_step`). Several
-        uses: the update is the fixed point of alternating row / column normalisations of a rank-R matrix, for which the
-        engine has no Gaussian-spectrum model (`BALANCED_FLAT_SPECTRUM` only states a flat spectrum), so no coefficients."""
+        uses: the executed alternating row / column normalisations of a rank-R matrix have no closed form; read on the
+        gradient's draw (`drawn_step`)."""
         if law.uses > 1:
-            raise NotImplementedError("first-step coefficients of Balanced on a gradient of several uses: no closed form for "
-                                      "the Sinkhorn fixed point of a rank-R Gaussian matrix (only R = 1 is a sign outer product)")
-        return Elementwise().first_step(law)
+            from .step_constants import drawn_step
+            return drawn_step(law, self, betas)
+        return Elementwise().first_step(law, betas)
 
     def transposed(self):
         return dataclasses.replace(self, side={"in": "out", "out": "in"}[self.side])
@@ -401,11 +401,27 @@ class SignOrthogonal(Orthogonal):
     def limit_rule(self):
         raise NotImplementedError("limit of Newton-Schulz of Sign(M): not derived")
 
-    def first_step(self, law):
-        raise NotImplementedError("first-step coefficients of Newton-Schulz of Sign(M): not derived")
+    def first_step(self, law, betas):
+        """M_1 is a positive multiple of G. One use: Sign(G) is the sign outer product, rank one with ||.||_F =
+        sqrt(nonzero), so the step is p^K(1) Sign(G) / sqrt(nonzero) (`SIGN_RANK_ONE_STEP`): gain p^K(1) ||G||_1 /
+        sqrt(nonzero), size p^K(1). Several uses: read on the gradient's draw (`drawn_step`)."""
+        from .newton_schulz import NEWTON_SCHULZ_STEPS
+        from .step_constants import StepResponse, drawn_step, ns_iterate
+        if not law.matrix:
+            raise NotImplementedError("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
+        if law.uses > 1:
+            return drawn_step(law, self, betas)
+        nonzero = law.nonzero()
+        p = ns_iterate(NEWTON_SCHULZ_STEPS, 1.0) if nonzero > 0 else 0.0
+        return StepResponse(p * law.grad_l1() / math.sqrt(nonzero) if nonzero > 0 else 0.0, p)
 
-    def action_ratio(self, law):
-        raise NotImplementedError("action ratio of Newton-Schulz of Sign(M): not derived (`SIGN_SHARED_INPUT`)")
+    def action_ratio(self, law, betas):
+        """Read on the gradient's draw (`drawn_action`): Sign(M) leaves G's row space, so Muon's rule does not carry
+        over (`SIGN_SHARED_INPUT`); a lookup's is 1."""
+        if law.x is None:
+            return 1.0
+        from .step_constants import drawn_action
+        return drawn_action(law, self, betas)
 
     def correlation_map(self, rows, cols):
         import numpy as np
@@ -525,8 +541,19 @@ class PostSecondMoment(Wrapper):
         degree = sum(self.inner.output_homogeneity)
         return degree if degree != 0 else None
 
-    def action_ratio(self, law):
-        raise NotImplementedError("action ratio of a row/entry-normalised D Q: not derived")
+    def first_step(self, law, betas):
+        """V_1 = (1 - beta) mean_block(Q^2) (zero-initialised, uncorrected), so the step is Q / sqrt(V_1) at eps = 0:
+        each block of the inner's first step Q at unit RMS, over sqrt(1 - beta). Read on the gradient's draw
+        (`drawn_step`)."""
+        from .step_constants import drawn_step
+        return drawn_step(law, self, betas)
+
+    def action_ratio(self, law, betas):
+        """Read on the gradient's draw (`drawn_action`): a block rescaling is not the inner's action; a lookup's is 1."""
+        if law.x is None:
+            return 1.0
+        from .step_constants import drawn_action
+        return drawn_action(law, self, betas)
 
     def vectors(self):
         return self.inner.vectors()

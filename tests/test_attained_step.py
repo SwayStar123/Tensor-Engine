@@ -41,7 +41,7 @@ def test_the_decision_per_executed_variant():
     assert entailed == {"muon", "muon_rms", "mars_muon"}
     assert needs == {"adam", "adam_factored", "adam_mini_rows", "adam_mini_columns", "shampoo", "soap", "adam_trust",
                      "adam_factored_clipped_relative", "muon_rows_moment_rms", "sign_muon_entry_moment_rms",
-                     "adam_factored_clipped", "ademamix", "mars_adam"}
+                     "adam_factored_clipped", "ademamix_adam", "mars_adam"}
     assert not needs & undamped
 
 

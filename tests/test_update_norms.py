@@ -26,6 +26,8 @@ from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_M
 
 from tensor_engine.model_zoo.models import deep_transformer
 
+BETAS = (0.9, 0.99)    # a param group's (no first step these tests take reads them)
+
 F = Fraction
 n = Mono.of(width=1)
 ONE = Mono()
@@ -520,7 +522,7 @@ def test_a_full_rank_rms_is_fixed_by_the_shape_only_where_the_transform_says_so(
     assert not UnitRMS(PostSecondMoment()).executable and UnitRMS(PostSecondMoment(), by="actual").executable
     law = GradientLaw(rows=4, columns=(), multiplier=1.0, delta=Stat(1.0), uses=1)
     with pytest.raises(NotImplementedError, match="fixes"):
-        UnitRMS(Elementwise()).first_step(law)
+        UnitRMS(Elementwise()).first_step(law, BETAS)
 
 
 def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
@@ -934,9 +936,11 @@ def test_deepseek_v41_assignment_conforms_on_the_transformer():
     assert [str(c) for c in checks if c.exceeds(0.3)] == []
 
 
-def test_post_second_moment_is_not_spectral_and_has_no_action_ratio():
-    """D Q is not U f(S) V^T, and its action ratio is not the inner's."""
+def test_post_second_moment_is_not_spectral_and_its_action_is_its_executed_steps():
+    """D Q is not U f(S) V^T, and its action ratio is not the inner's: it is read on the gradient's draw."""
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_action
     t = PostSecondMoment(Orthogonal(), "rows")
     assert Orthogonal().spectral and not t.spectral
-    with pytest.raises(NotImplementedError, match="not derived"):
-        t.action_ratio(None)
+    x = Stat(1.0)
+    law = GradientLaw(16, dense_columns(24, 4, x), 1.0, Stat(0.1), 4.0, True, x)
+    assert t.action_ratio(law, BETAS) == drawn_action(law, t, BETAS) != Orthogonal().action_ratio(law, BETAS)

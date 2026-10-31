@@ -31,7 +31,9 @@ structure the rules compute (`use_kernels.Uses`: inputs S, signals Gamma, Jacobi
 beyond that); (4) attention scores are i.i.d. Gaussian across keys with the RMS the forward pass predicts; (5) Muon's gain needs
 the gradient's singular values: those of one fixed-seed draw of the Gaussian ensemble of its law, whose inputs and signals have flat
 covariance spectra unless a probe measured them (`assumptions.SpectralProbe`; random matrix theory, not proved here; exact for one
-use); (6) the damping eps is negligible against the gradient (Adam is its sign at step 1); (7) the data's laws are `assumptions.DataLaw`:
+use; the steps without a closed form over the law, `drawn_step`, are the executed steps on that draw, whose Gaussian
+entries miss non-Gaussian signals such as the readout's); (6) the damping eps is negligible against the gradient (Adam is its
+sign at step 1); (7) the data's laws are `assumptions.DataLaw`:
 by default uniform tokens and targets independent of the inputs, so the batch gradient has no population part (E dL/df = 0) and
 everything predicted is the first step's fit of ITS OWN batch; a skewed unigram law of the targets gives every use the same logit
 gradient, whose shared part sums coherently. The law is a structural input, not derivable from the graph.
@@ -639,8 +641,8 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
 
 
 def _gradient_draw(law: GradientLaw, rng: np.random.Generator):
-    """One draw of the assumed ensemble of the summed gradient (`gradient_spectrum`): (Delta, X) with G = Delta X^T when the uses'
-    correlations are drawn (signals rows x K and inputs cols x K), else (G, None). Correlated draws require
+    """One draw of the assumed ensemble of the summed gradient (`gradient_spectrum`): (Delta, X) with G = Delta X^T when the uses
+    are drawn (signals rows x K and inputs cols x K: correlated, or few independent ones), else (G, None). Correlated draws require
     O((rows + cols) * K) memory; they never replace large-K correlations with independence."""
     k, m = int(round(law.uses)), law.rows
     coh = law.coherence
@@ -658,8 +660,8 @@ def _gradient_draw(law: GradientLaw, rng: np.random.Generator):
     if k > 8 * max(m, int(law.cols)):                    # many uses: the sum is an i.i.d. Gaussian matrix
         g = rng.standard_normal((m, int(law.cols)))
         return g * np.sqrt(np.outer(_spectrum(law.delta, m), _spectrum(law.x, int(law.cols)))), None
-    return ((rng.standard_normal((m, k)) * np.sqrt(_spectrum(law.delta, m))[:, None]) @ (
-        rng.standard_normal((int(law.cols), k)) * np.sqrt(_spectrum(law.x, int(law.cols)))[:, None]).T), None
+    return (rng.standard_normal((m, k)) * np.sqrt(_spectrum(law.delta, m))[:, None],
+            rng.standard_normal((int(law.cols), k)) * np.sqrt(_spectrum(law.x, int(law.cols)))[:, None])
 
 
 def gradient_spectrum(law: GradientLaw) -> tuple[np.ndarray, float]:
@@ -800,6 +802,53 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     shared, template = stein_shared(law, lambda t: np.maximum(t, 1e-300) ** power,
                                     lambda t: power * np.maximum(t, 1e-300) ** (power - 1), normalised=False)
     return StepResponse(gain, math.sqrt(float(np.sum(s ** (2 * power)))), shared, *template)
+
+
+def gradient_matrix(law: GradientLaw) -> tuple[np.ndarray, np.ndarray | None]:
+    """One fixed-seed draw of the summed gradient as its (rows, cols) matrix: the noise of `gradient_spectrum`'s draw
+    rescaled to E ||noise||_F^2, zero columns for a lookup's inactive ones, plus the population mean and its spread
+    (`GradientLaw.mean`); and the uses' inputs (cols x K) where the draw has them (None: a lookup, or many i.i.d. uses)."""
+    a, b = _gradient_draw(law, np.random.default_rng(0))
+    g = np.zeros((law.rows, int(round(law.cols))))
+    if a is not None:
+        noise = a if b is None else a @ b.T
+        norm = float(np.linalg.norm(noise))
+        g[:, :noise.shape[1]] = noise * (math.sqrt(_noise_f2(law)) / norm if norm > 0 else 0.0)
+    if law.mean or law.mean_sd:
+        g += law.mean + law.mean_sd * np.random.default_rng(1).standard_normal(g.shape)
+    return g, b
+
+
+def _executed_first(transform, g: np.ndarray, betas) -> np.ndarray:
+    """``transform``'s executed step at t = 1 on the (rows, cols) gradient g at eps = 0 (`Transform.execute`). An entry
+    in an identically zero row or column is 0 / 0 there; it is 0 for every eps > 0, so its limit is taken."""
+    import torch
+
+    u = transform.execute(torch.from_numpy(g), {}, 1, betas, 0.0)
+    return torch.nan_to_num(u, nan=0.0).numpy()
+
+
+def drawn_step(law: GradientLaw, transform, betas) -> StepResponse:
+    """The first step of a transform whose step is a map of the whole gradient matrix without a closed form over the
+    law (a row, column or factored normalisation, Newton-Schulz of Sign(G), a post-step second moment): its executed
+    step at t = 1 (eps = 0) on one fixed-seed draw of the gradient's assumed ensemble (`gradient_matrix`), as
+    `gradient_spectrum` reads Muon's spectrum (random matrix theory: the draw is within O(1 / sqrt(rows cols)) of the
+    ensemble's expectation; not proved)."""
+    g, _ = gradient_matrix(law)
+    u = _executed_first(transform, g, betas)
+    return StepResponse(float(np.sum(g * u)), float(np.linalg.norm(u)))
+
+
+def drawn_action(law: GradientLaw, transform, betas) -> float:
+    """`Transform.action_ratio` of a drawn step (`drawn_step`): E_u ||U x_u||^2 / (||U||_F^2 E x^2) on the draw's own
+    inputs x_u, which carry the uses' correlations. A draw of many i.i.d. uses keeps no inputs: refused."""
+    g, x = gradient_matrix(law)
+    if x is None:
+        raise NotImplementedError(f"action ratio of {transform.name}: the gradient's draw keeps no per-use inputs "
+                                  "(an i.i.d. draw of many uses)")
+    u = _executed_first(transform, g, betas)
+    total = float(np.sum(u ** 2)) * float(np.mean(x ** 2))
+    return float(np.mean(np.sum((u @ x) ** 2, axis=0))) / total if total > 0 else 1.0     # a zero step weighs nothing
 
 
 # ----- the composition -------------------------------------------------------------------------------------------------
@@ -1143,9 +1192,10 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                                         spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
             transform = group["transform"]
             jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
-            out[key] = ParamStep(op.param.name, layer, law, transform.first_step(law), group["lr"] / base_lr,
+            betas = group["betas"]
+            out[key] = ParamStep(op.param.name, layer, law, transform.first_step(law, betas), group["lr"] / base_lr,
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
-                                 transform.action_ratio(law), g.mixed, g.share, law.coherence, transform.spectral,
+                                 transform.action_ratio(law, betas), g.mixed, g.share, law.coherence, transform.spectral,
                                  logit_moment(g, classes) if g.mixed else 1.0)
     reported_inputs = {t.name: stat for t, stat in inputs.items()
                        if not ENCODINGS[t.encoding].selects or t.name in input_stats}

@@ -534,7 +534,7 @@ def test_executed_transforms_come_from_the_transform_classes():
     assert KINDS == tuple(t.name for t in executed_transforms()) == (
         "sgd", "adam", "lion", "adam_factored", "adam_mini_rows", "adam_mini_columns", "muon", "shampoo", "soap",
         "adam_trust", "sgd_trust", "adam_factored_clipped_relative", "muon_rms", "muon_rows_moment_rms",
-        "sign_muon_entry_moment_rms", "adam_factored_clipped", "balanced", "ademamix", "mars_adam", "mars_lion",
+        "sign_muon_entry_moment_rms", "adam_factored_clipped", "balanced", "ademamix_adam", "mars_adam", "mars_lion",
         "mars_muon")
     assert all(t.executable for t in executed_transforms())
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()

@@ -161,11 +161,11 @@ def test_lion_filter_is_the_executed_one():
 
 
 def test_transforms_declare_whether_their_null_is_exact_from_the_start():
-    names = ("sgd", "adam", "lion", "muon", "shampoo", "soap", "muon_rms", "adam_trust", "sgd_trust", "ademamix",
-             "mars_adam")
+    names = ("sgd", "adam", "lion", "muon", "shampoo", "soap", "muon_rms", "adam_trust", "sgd_trust",
+             "ademamix_adam", "mars_adam")
     exact = {t: transform_named(t).null_from_start for t in names}
     assert exact == dict(sgd=True, adam=True, lion=True, muon=True, shampoo=False, soap=False, muon_rms=True,
-                         adam_trust=True, sgd_trust=True, ademamix=False, mars_adam=False)
+                         adam_trust=True, sgd_trust=True, ademamix_adam=False, mars_adam=False)
     assert walk.first_window_start(20, [transform_named("adam"), transform_named("muon")]) == 0
     assert walk.first_window_start(20, [transform_named("adam"), transform_named("soap")]) == 20
 
@@ -201,7 +201,7 @@ def test_null_from_step_0_follows_the_executed_wrappers(name):
     se = theta2.std().item() / math.sqrt(reps)
     assert theta2.mean().item() == pytest.approx(mean, abs=4 * se)
     assert (theta2.std() / theta2.mean()).item() == pytest.approx(math.sqrt(rel_var), rel=0.2)
-    assert walk.first_window_start(20, [transform, transform_named("ademamix")]) == 20
+    assert walk.first_window_start(20, [transform, transform_named("ademamix_adam")]) == 20
     assert walk.first_window_start(20, [transform, transform_named("mars_adam")]) == 20
 
 

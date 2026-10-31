@@ -59,7 +59,7 @@ class AdEMAMix(Wrapper):
 
     @property
     def name(self):
-        return "ademamix" if self.inner.name == "adam" else f"ademamix_{self.inner.name}"
+        return f"ademamix_{self.inner.name}"
 
     @classmethod
     def variants(cls):
@@ -92,10 +92,14 @@ class AdEMAMix(Wrapper):
     def early_steps(self, betas):
         return None
 
-    def first_step(self, law):
-        raise NotImplementedError(f"first-step coefficients of transform {self.name}: Adam's times 1 + alpha_1 (1 - "
-                                  "beta3_1) (the slow EMA's first term is uncorrected), which needs the group's beta1; "
-                                  "`first_step` sees only the gradient law")
+    def first_step(self, law, betas):
+        """The bias-corrected fast numerator is g at t = 1 and the uncorrected slow one (1 - beta3_1) g: the inner's
+        first step times 1 + alpha_1 (1 - beta3_1)."""
+        from .step_constants import StepResponse
+        alpha, beta3 = self.mixture(1, betas[0])
+        inner = self.inner.first_step(law, betas)
+        factor = 1 + alpha * (1 - beta3)
+        return StepResponse(factor * inner.gain, factor * inner.fro)
 
     def momentum_filter(self, betas):
         alpha, b3 = self.mixture(self.warmup, betas[0])     # stationary: past the warmup
@@ -126,8 +130,8 @@ class Corrected(Wrapper):
     def early_steps(self, betas):
         return None
 
-    def first_step(self, law):
-        return self.inner.first_step(law)       # c_1 = g_1: the first step is uncorrected
+    def first_step(self, law, betas):
+        return self.inner.first_step(law, betas)       # c_1 = g_1: the first step is uncorrected
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         previous = state.get("previous")

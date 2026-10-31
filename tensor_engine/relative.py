@@ -93,6 +93,22 @@ class Relative(Wrapper):
         # per unit of s, as ``entry``: the trust ratio's RMS is s whatever the inner's step
         return 1.0 if self.normalised else self.inner.full_rank_rms(rows, cols)
 
+    def first_step(self, law, betas):
+        """The inner's first step Q times s = RMS(W_1) clamp(1, floor, ceiling), W_1 the init (a first step from it takes
+        no decay, `step_constants`), whose RMS is the law's stored init std; normalised, over RMS(Q) = ||Q||_F /
+        sqrt(numel) read on the inner's expected size (exact where it is fixed, as the sign step's sqrt(nonzero); else
+        the ratio of expectations, as `UnitRMS(by="actual")`). A vector's law carries no init scale, and a zero
+        weight has none to step relative to."""
+        from .step_constants import StepResponse
+        if law.stored_std <= 0:
+            raise NotImplementedError(f"first-step coefficients of transform {self.name}: no init scale in the "
+                                      f"gradient law ({'a zero init' if law.matrix else 'a vector parameter'})")
+        inner = self.inner.first_step(law, betas)
+        factor = law.stored_std * min(max(1.0, self.floor), self.ceiling)
+        if self.normalised:
+            factor *= math.sqrt(law.numel) / inner.fro if inner.fro > 0 else 0.0
+        return StepResponse(factor * inner.gain, factor * inner.fro)
+
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
 
