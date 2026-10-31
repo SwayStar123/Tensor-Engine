@@ -505,11 +505,21 @@ SIGNAL_MODEL_ERROR = 0.10
 SIGNAL_SEEDS = 1800
 
 
-def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=None):
+def _with_zero_slot(g, projected, label, suffix, count):
+    """``projected`` with one zero position appended: a slice of its first position, zeroed, concatenated along the
+    positions (the frontend's trace of nn.MultiheadAttention's add_zero_attn)."""
+    token = g.slice(projected, projected.dims, f"{label}_slot_source{suffix}", position_index=(1, slice(0, 1)))
+    return g.concat([projected, g.zero(token, f"{label}_slot{suffix}")], projected.dims, f"{label}_appended{suffix}",
+                    along="positions", source_extent=count)
+
+
+def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=None, zero_slot=False):
     """Square attention on a dense input (or a lookup of a 4-token vocabulary), ``layers`` attention layers (the last one's
     projections are W_q, W_k, W_v; earlier ones are suffixed with their index and mixed back to the width by W_o).
     ``keys``: the keys and values come from a second dense input ``memory`` of that many positions (one layer);
-    ``window``: a sliding window of that many keys, on top of an unmasked softmax."""
+    ``window``: a sliding window of that many keys, on top of an unmasked softmax;
+    ``zero_slot``: one zero key and value position appended to each layer's keys and values, as the frontend traces
+    nn.MultiheadAttention(add_zero_attn=True) (a slice of the projection's first position, zeroed, concatenated)."""
     g = Graph()
     width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
     x = g.linear(g.input("x", g.dim("vocab"), encoding="one_hot"), width, "emb") if lookup else g.input(
@@ -518,10 +528,16 @@ def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=No
     if keys is not None:
         memory, count = g.input("memory", width, encoding="dense"), ("input", "memory", 1)
         g.position_extents[("memory", 1)] = (keys, Mono())
+    if zero_slot:
+        if window is not None:
+            raise ValueError("a zero slot is appended to unwindowed keys only")
+        count = ("add", count, 1)           # the keys' count: the sequence length (None) or the memory's, plus the slot
     for layer in range(layers):
         suffix = "" if layer == layers - 1 else str(layer)
         q = g.linear(x, head, "W_q" + suffix)
         k, v = (g.linear(x if memory is None else memory, head, name + suffix) for name in ("W_k", "W_v"))
+        if zero_slot:
+            k, v = (_with_zero_slot(g, t, label, suffix, count) for t, label in ((k, "k"), (v, "v")))
         scores = g.contract(q, k, over=head, name="scores" + suffix, key_count=count)
         if window is not None:
             scores, mask = g.keymask(scores, "window" + suffix, "window", count=window), "none"
@@ -549,6 +565,8 @@ SIGNAL_CASES = {
     "window3_T8": ({"mask": "none", "window": 3}, ATTENTION_BASE, 8),
     "window3_4q_6k": ({"mask": "none", "window": 3, "keys": 6}, ATTENTION_BASE, 4),
     "window3_6q_4k": ({"mask": "none", "window": 3, "keys": 4}, ATTENTION_BASE, 6),
+    "zero_slot_T4": ({"mask": "none", "zero_slot": True}, ATTENTION_BASE, 4),
+    "zero_slot_cross_4q_6k": ({"mask": "none", "keys": 6, "zero_slot": True}, ATTENTION_BASE, 4),
 }
 # The approximation budget of the per-entry gradient mean square: an explicit budget above the shipped T = 4 values (W_q 0.85,
 # the furthest), not derived. Open: W_q is low at every T (0.85 / 0.80 / 0.764 at T = 4 / 8 / 16, trend not resolved at
