@@ -140,7 +140,7 @@ class Contraction:
                              # (Assumptions.init_coherent defaults to this analysis), or contract(a, a)
     reason: str
     self_contraction: bool = False   # contract(a, a): the engine reads its diagonal whatever init_coherent says
-    operands: bool = False           # a sum of two operands' products (not a weight's moment with its input)
+    lineage: bool = False            # the verdict reads the operands' lineages (`apart`), not only their parities
 
     def __str__(self) -> str:
         tag = "coherent (LLN)" if self.coherent else "independent (CLT)"
@@ -160,6 +160,8 @@ class InitProvenance:
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
+    undetermined: dict[str, frozenset] = field(default_factory=dict)  # tensor -> unsettled sources of its streams
+    moving: list = field(default_factory=list)                       # sources whose parity still changes then
 
 
 @dataclass
@@ -217,7 +219,7 @@ def init_provenance(graph: Graph, init: dict | None = None) -> InitProvenance:
     default the enclosing `memoized`'s) and the coherence of every growing contraction. A graph input is a source of its
     lineage only. A stream's start also carries what its other layers wrote, swept to a fixed point (`_layers`)."""
     out = _cached("init", graph, init, lambda given: _init_provenance(graph, zero_params(graph, given)))
-    _refuse_unsettled_coherence(graph, out)
+    _refuse_undetermined(graph, out)
     return out
 
 
@@ -238,12 +240,9 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
             changed = {} if settled == written else {
                 name: [_changed(before, after) for before, after in zip(written[name], settled[name])]
                 for name in streams}
-            moving = sorted(k for parity, _ in changed.values() for k in parity)
-            if moving:                      # every verdict reads parities: none may be left changing
-                from .errors import DerivationError
-                raise DerivationError(f"init parities of {', '.join(moving)} do not settle within {SWEEP_BUDGET} "
-                                      "sweeps: the derivation's coherence verdicts are undetermined")
+            out.moving = sorted(k for parity, _ in changed.values() for k in parity)
             out.unsettled = {name: sorted(lin) for name, (_, lin) in changed.items() if lin}
+            out.undetermined = _undetermined(graph, streams, out.unsettled)
             out.writes = {name: _local_free(lineage.merged(out.lineage[t.name] for op in block.ops
                                                            if of(op).stream_role == "update" for t in op.inputs[1:]),
                                             local[name])
@@ -257,27 +256,36 @@ def _changed(before: dict, after: dict) -> set[str]:
     return {k.removesuffix(OWN) for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
 
 
-def reads(out: InitProvenance, t: Tensor) -> set[str]:
-    """The sources a tensor reads, by its parity or its lineage (a slice or a zero may drop the latter only)."""
-    return {k.removesuffix(OWN) for k in out.parity[t.name]} | set(out.lineage[t.name])
+def _undetermined(graph: Graph, streams: dict, unsettled: dict[str, list]) -> dict[str, frozenset]:
+    """By tensor, the unsettled sources of the streams it depends on (graph ancestry): whatever its parity or lineage
+    reads at the budget (an even product drops a parity, the lineage may not have arrived), they reach it at the
+    fixed point."""
+    starts = {block.stream.name: frozenset(unsettled.get(name, ())) for name, block in streams.items()}
+    out = {name: starts.get(name, frozenset()) for name, t in graph.tensors.items() if t.producer is None}
+    for op in graph.ops:
+        out[op.output.name] = frozenset().union(starts.get(op.output.name, frozenset()),
+                                                *(out[t.name] for t in op.inputs))
+    return out
 
 
-def _refuse_unsettled_coherence(graph: Graph, out: InitProvenance) -> None:
-    """A sum of two operands' products whose verdict, coherent or not, reads a source still changing at SWEEP_BUDGET
-    (by either operand's parity or lineage) is undetermined: the derivation refuses. A weight's moment with its input
-    reads parities only, which settle within two sweeps (every stream update sums the stream: each source's parity,
-    propagated source by source, is merged with what it was)."""
+def _refuse_undetermined(graph: Graph, out: InitProvenance) -> None:
+    """Raise where the sweep budget left a verdict undetermined: a parity still changing (every verdict reads parities;
+    one stream's settle within two sweeps, its updates summing the stream back in, chained streams may take more), or
+    a contraction's coherence read through `apart`'s lineage of a source that does not settle (coherent or not: more
+    entries can turn either verdict)."""
     from .errors import DerivationError
+    if out.moving:
+        raise DerivationError(f"init parities of {', '.join(out.moving)} do not settle within {SWEEP_BUDGET} sweeps: "
+                              "the derivation's coherence verdicts are undetermined")
     for c in out.contractions:
-        if not c.operands:
+        if not c.lineage:
             continue
-        inputs = graph.tensors[c.op].producer.inputs
-        for name, keys in out.unsettled.items():
-            undetermined = set().union(*(reads(out, t) for t in inputs)) & set(keys)
-            if undetermined:
-                raise DerivationError(f"lineage of stream {name} does not settle within {SWEEP_BUDGET} sweeps: sources "
-                                      f"{', '.join(sorted(undetermined))} undetermined, which {c.op}'s coherence "
-                                      "reads")
+        undetermined = set().union(*(out.undetermined[t.name] for t in graph.tensors[c.op].producer.inputs))
+        if undetermined:
+            streams = sorted(name for name, keys in out.unsettled.items() if undetermined & set(keys))
+            raise DerivationError(f"lineage of stream {', '.join(streams)} does not settle within {SWEEP_BUDGET} "
+                                  f"sweeps: sources {', '.join(sorted(undetermined))} undetermined, which {c.op}'s "
+                                  "coherence reads")
 
 
 def _local(graph: Graph, block) -> set[str]:
@@ -455,11 +463,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     prov = init_provenance(graph, init)
     lineages, pretrained = prov.lineage, prov.pretrained
     inputs = {t.name for t in graph.tensors.values() if t.producer is None}
-    unsettled = {k for keys in prov.unsettled.values() for k in keys}
 
     def undetermined(*tensors) -> list[str]:
-        """The unsettled sources the tensors read (by parity or lineage): read as meeting every entry."""
-        return sorted(set().union(*(reads(prov, t) for t in tensors)) & unsettled)
+        """The unsettled sources the tensors' streams hold: read as meeting every entry."""
+        return sorted(frozenset().union(*(prov.undetermined[t.name] for t in tensors)))
     found, stated = [], []
     for op in graph.ops:
         dependence = of(op).dependence(op)
@@ -482,8 +489,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"they read {_names(unknown)}, which do not settle within {SWEEP_BUDGET} sweeps")
                 odd = not unknown and odd_product(without_sources(prov.parity[a.name], pretrained),
                                                   without_sources(apart(a, b, prov.parity[b.name], prov), pretrained))
-                record(f"reads {a.name} and {b.name} as independent at init, but {but}", met or coupled or unknown,
-                       uncorrelated=odd)
+                record(f"reads {a.name} and {b.name} as independent at init, but {but}",
+                       sorted(set(met or coupled) | set(unknown)), uncorrelated=odd)
             elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)
         for i, dim in dependence.along:

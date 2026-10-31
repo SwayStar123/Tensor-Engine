@@ -476,19 +476,20 @@ def test_a_stream_still_changing_at_the_sweep_budget_only_refuses(monkeypatch):
     assert len(sweeps) == provenance.SWEEP_BUDGET + 1          # the refusal reads the cached sweep
 
 
-
 def test_a_parity_still_changing_at_the_sweep_budget_refuses_the_derivation(monkeypatch):
-    """Every coherence verdict reads parities, so none may be left changing at the budget (parities settle within two
-    sweeps on every graph seen; the refusal guards the unproved general case)."""
+    """Every coherence verdict reads parities, so none may be left changing at the budget (one stream's settle within
+    two sweeps; chained streams may take more, which the refusal guards)."""
     from tensor_engine.errors import DerivationError
     monkeypatch.setattr(provenance, "SWEEP_BUDGET", 1)
     monkeypatch.setattr(provenance, "_changed", lambda before, after: {"W_e"})
     with pytest.raises(DerivationError, match=r"^init parities of W_e do not settle within 1 sweeps"):
         provenance.init_provenance(_rolled_stream(16))
 
+
 def _quarter_stream(width: int, step: int, read):
     """A stream started by W_e in its first quarter only (zero elsewhere), rolled by ``step`` features per layer;
-    ``read(g, x1, x4)`` reads the final norm's first and last quarters, which W_e reaches only after many layers."""
+    ``read(g, quarter)`` reads the final norm's quarters (``quarter(i)``: the i-th, from 1), which W_e reaches after
+    many layers."""
     from fractions import Fraction
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
@@ -507,15 +508,14 @@ def _quarter_stream(width: int, step: int, read):
                        g.slice(hn, (rest,), "restf", select={0: (Fraction(0), cut)})], (d,), "rolled")
     hf = g.norm(g.residual(h, g.act(rolled, "tanh", name="t"), "res"), "ln_f", gain=False)
     g.loss(g.linear(hf, vocab, "head_out"))
-    read(g, g.slice(hf, (q,), "x1", select={0: (Fraction(0), Fraction(1, 4))}),
-         g.slice(hf, (q,), "x4", select={0: (Fraction(3, 4), Fraction(1))}))
+    read(g, lambda i: g.slice(hf, (q,), f"x{i}", select={0: (Fraction(i - 1, 4), Fraction(i, 4))}))
     return g
 
 
 def test_a_source_reaching_one_operand_within_the_budget_is_undetermined_for_both():
     """W_e's lineage reaches the last quarter only after the budget, its parity at once: the product of the quarters
     is found (constants reject) whichever its lineage has reached."""
-    graph = _quarter_stream(128, 1, lambda g, x1, x4: g.loss(g.mul(x1, x4, "prod")))
+    graph = _quarter_stream(128, 1, lambda g, quarter: g.loss(g.mul(quarter(1), quarter(4), "prod")))
     with provenance.memoized({}):
         found = {c.op: c for c in correlated_operands(graph)[0]}
         assert set(provenance.init_provenance(graph).lineage["x4"]) == set()     # W_e not reached by lineage
@@ -527,11 +527,28 @@ def test_a_contraction_s_coherent_verdict_through_an_unsettled_source_refuses():
     """The quarters' contraction reads W_e coherent at the budget and a CLT sum once W_e's rows settle apart: any
     verdict through it refuses."""
     from tensor_engine.errors import DerivationError
-    graph = _quarter_stream(132, 2, lambda g, x1, x4: g.loss(g.softmax(g.contract(x1, x4, (x1.dims[0],), "scores",
-                                                                                  scale=None), "probs")))
+    def read(g, quarter):
+        x1 = quarter(1)
+        g.loss(g.softmax(g.contract(x1, quarter(4), (x1.dims[0],), "scores", scale=None), "probs"))
+    graph = _quarter_stream(132, 2, read)
     with pytest.raises(DerivationError, match=r"^lineage of stream stream does not settle within 16 sweeps: sources W_e "
                                               r"undetermined, which scores's coherence reads$"):
         provenance.init_provenance(graph)
+
+
+def test_an_even_product_of_a_stream_reading_an_unsettled_source_is_undetermined():
+    """Squaring a quarter drops W_e's parity and its lineage has not arrived at the budget: the squares' product still
+    reads W_e through the stream (found, constants reject), as it does once W_e reaches both quarters."""
+    def read(g, quarter):
+        x3, x4 = quarter(3), quarter(4)
+        g.loss(g.mul(g.mul(x3, x3, "x3sq"), g.mul(x4, x4, "x4sq"), "prod"))
+    graph = _quarter_stream(128, 1, read)
+    with provenance.memoized({}):
+        found = {c.op: c for c in correlated_operands(graph)[0]}
+        prov = provenance.init_provenance(graph)
+        assert (prov.parity["x3sq"], set(prov.lineage["x3sq"]), set(prov.lineage["x4sq"])) == ({}, set(), set())
+    assert str(found["prod"]) == ("prod: mul reads x3sq and x4sq as independent at init, but they read 'W_e', which do "
+                                  "not settle within 16 sweeps") and not found["prod"].uncorrelated
 
 
 def test_halves_a_block_never_mixes_contract_as_a_clt_sum():
