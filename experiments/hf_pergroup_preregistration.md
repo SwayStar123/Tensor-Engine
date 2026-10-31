@@ -134,3 +134,6 @@ phases A-B is dropped.
 - #53's limits: a quarter epoch of CIFAR-10, early-training optima.
 
 ## Change log
+- Before any phase B run (phase A running; none of its results read), from the code review: a gap row whose test
+  mean is ∞ never closes; no fraction, paired difference or "above null" label is computed from a non-finite mean.
+  This applies "a mean with any ∞ is ∞" to the gap rules, which were silent on it.

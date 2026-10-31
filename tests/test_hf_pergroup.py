@@ -93,6 +93,15 @@ def test_a_role_multiplier_reaches_exactly_that_roles_groups(model):
         assert hit > 0, role
 
 
+def test_without_multipliers_role_scaling_never_runs(model, monkeypatch):
+    def refuse(*args):
+        raise AssertionError("role scaling ran without a multiplier")
+    monkeypatch.setattr(h, "_scale_role_lr", refuse)
+    for role_lr in (None, {}):
+        _, optimizer = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1, role_lr)
+        assert all("role" not in g for g in optimizer.param_groups)
+
+
 def test_the_multiplier_scales_adamw_decay_with_the_lr(model):
     def decay_after_a_zero_gradient_step(role_lr):
         net, optimizer = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1, role_lr)
@@ -334,6 +343,7 @@ def test_gain_and_above_null():
     assert hp.above_null({"mean": 0.05, "per_seed": [0.3, 0.1, 0.1]}, null) is False   # not above the null's gain
     assert hp.above_null({"mean": 0.2, "per_seed": [0.3, 0.1, 0.0]}, null) is False    # zero is not positive
     assert hp.above_null({"mean": 0.2, "per_seed": [0.3] * 3}, None) is None
+    assert hp.above_null({"mean": INF, "per_seed": [INF] * 3}, null) is None          # every j = 0 seed diverged
 
 
 # ---------------------------------------------------------------- gap rules
@@ -708,6 +718,19 @@ def test_the_report_prints_every_quoted_number_in_its_place(phase_b):
             "Paired, C_P - E: seed 1 -0.1370, seed 2 -0.1370, seed 3 -0.1370 (0 of 3 > 0)",
             "Reading: per-role lr, width-dependent"):
         assert any(line in shown for shown in text.splitlines()), line
+
+
+def test_a_diverged_combined_seed_prints_n_a_and_never_closes(phase_b):
+    runs = phase_b[0]
+    runs[(hp.COMBINED, 512, 2)][(0, 2)]["test"] = None
+    s = h._json_safe({"vit": analysis(runs)})
+    gap = s["vit"]["gap"][1]
+    assert gap["closes"]["C_T"] is False and gap["fractions"]["C_T"] is None
+    assert gap["paired"]["C_T - tuned SP"] is None and gap["paired"]["C_T - E"] is None
+    text = hp.format_analysis(s).split("Gap accounting at d512")[1]
+    assert "| C_T | base × role optima | 3 | n/a | n/a |" in text
+    assert "Fraction of the E - tuned SP gap closed by C_T: not available" in text
+    assert "Paired, C_T" not in text and "Paired, C_P - E: seed 1 -0.1370" in text
 
 
 # ---------------------------------------------------------------- toy end to end, and the one CLI rule

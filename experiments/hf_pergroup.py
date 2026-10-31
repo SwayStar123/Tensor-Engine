@@ -145,9 +145,13 @@ def base_index(base, model: str, p: h.Protocol) -> int:
 
 def check_same_data(base, model: str, provenance: dict) -> None:
     """Refuse a phase B whose provenance (data, constants, library versions) differs from phase A's."""
-    saved = json.loads((Path(base) / "provenance.json").read_text())[model]
+    path = Path(base) / "provenance.json"
+    saved = json.loads(path.read_text()).get(model) if path.exists() else None
+    if saved is None:
+        raise ValueError(f"{path}: phase A has no {model} provenance; run phase A first")
     if saved != provenance:
-        raise ValueError(f"{base} and phase B ran on different {model} provenance: {saved} != {provenance}")
+        raise ValueError(f"{base} and phase B ran on different {model} provenance (data paths compare as strings): "
+                         f"{saved} != {provenance}")
 
 
 def role_members(model: str, p: h.Protocol) -> dict[str, list[str]]:
@@ -246,7 +250,7 @@ def gain(val: dict, fit: h.Fit) -> dict | None:
 
 def above_null(g: dict | None, null: dict | None) -> bool | None:
     """Whether a gain exceeds the null role's at that width and is positive in every seed."""
-    if g is None or null is None:
+    if g is None or null is None or not math.isfinite(g["mean"]) or not math.isfinite(null["mean"]):
         return None
     return g["mean"] > null["mean"] and all(x > 0 for x in g["per_seed"])
 
@@ -275,7 +279,7 @@ def fractions(e: dict | None, x: dict | None, sp: dict | None, present: bool | N
     None unless all three rows ran the same seeds with finite means (so every per-seed loss is finite)."""
     if None in (e, x, sp) or not e["seed_ids"] == x["seed_ids"] == sp["seed_ids"]:
         return None
-    if not all(math.isfinite(row["mean"]) for row in (e, x, sp)):
+    if not _finite(e, x, sp):
         return None
     def fraction(a, b, c):
         return (a - b) / (a - c) if a > c else None
@@ -336,6 +340,10 @@ def phase_a_summary(runs_a: h.Runs, p: h.Protocol, base_k: int, model: str) -> d
     return out
 
 
+def _finite(*rows: dict | None) -> bool:
+    return all(r is not None and math.isfinite(r["mean"]) for r in rows)
+
+
 def gap_report(runs: h.Runs, runs_a: h.Runs, p: h.Protocol) -> list[dict]:
     """Per width: test-loss rows E, C_T, C_P (non-proxy widths), tuned engine and tuned SP; closes(X), the gap,
     fractions closed, paired differences, and at the target the reading."""
@@ -353,8 +361,8 @@ def gap_report(runs: h.Runs, runs_a: h.Runs, p: h.Protocol) -> list[dict]:
             "rows": rows, "closes": closed, "present": present,
             "fractions": {name: fractions(rows["E"], rows[name], rows["tuned SP"], present)
                           for name in ("C_T", "C_P") if name in rows},
-            "paired": {f"{a} - {b}": h.paired_differences(rows[a], rows[b]) if rows.get(a) and rows.get(b) else None
-                       for a, b in PAIRS if a in rows},
+            "paired": {f"{a} - {b}": h.paired_differences(rows[a], rows[b]) if _finite(rows.get(a), rows.get(b))
+                       else None for a, b in PAIRS if a in rows},
             "reading": reading(present, closed["C_T"], closed["C_P"]) if i else None})
     return reports
 
@@ -405,6 +413,10 @@ def _optimum_cell(fit: dict) -> str:
         return h._fmt(fit["optimum"])
     where = f", toward {fit['direction']}" if fit["direction"] else ""
     return f"({fit['why']}{where}; best {h._fmt(fit['best'], 0)})"
+
+
+def _na(x) -> str:
+    return "n/a" if x is None else str(x)
 
 
 def _gain_cell(g: dict | None) -> str:
@@ -462,7 +474,7 @@ def _gap_lines(width: int, gap: dict, target: bool) -> list[str]:
             cells = [lr, str(r["seeds"]), h._fmt(r["mean"], 4), h._fmt(r["range"], 4)]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     lines.append("closes(X) (mean above tuned SP within the larger range): "
-                 + ", ".join(f"{name} {c}" for name, c in gap["closes"].items()) + f"; gap present: {gap['present']}")
+                 + ", ".join(f"{name} {_na(c)}" for name, c in gap["closes"].items()) + f"; gap present: {_na(gap['present'])}")
     for name, f in gap["fractions"].items():
         lines.append(f"Fraction of the E - tuned SP gap closed by {name}: "
                      + ("not available" if f is None else f"mean {h._fmt(f['mean'], 3)}, per seed "
