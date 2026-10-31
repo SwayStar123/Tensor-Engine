@@ -1494,6 +1494,15 @@ def _op_key(node) -> str | None:
     return getattr(node.target, "__name__", node.target)
 
 
+def _apply(node, args, kwargs, modules=None):
+    """The call a function, method or module node makes, on evaluated arguments (``modules``: path to module)."""
+    if node.op == "call_function":
+        return node.target(*args, **kwargs)
+    if node.op == "call_method":
+        return getattr(args[0], node.target)(*args[1:], **kwargs)
+    return modules[node.target](*args, **kwargs)
+
+
 def _computes(template, node, binding: dict) -> bool:
     """Whether ``node`` computes the template expression, up to the order of add / mul operands; ``binding`` maps the
     template's placeholder to the one node it reads."""
@@ -1686,8 +1695,7 @@ def _rotate_half_sign(node, source, shape) -> tuple[int, set] | None:
             tensors = sum(isinstance(arg, torch.Tensor) for arg in args)
             if _op_key(current) == "floordiv" and tensors or _op_key(current) == "mul" and tensors > 1:
                 raise LookupError           # a floor of entries or a product of two reads their values
-            values[current] = current.target(*args, **kwargs) if current.op == "call_function" else \
-                getattr(args[0], current.target)(*args[1:], **kwargs)
+            values[current] = _apply(current, args, kwargs)
         return values[current]
 
     try:
@@ -2051,8 +2059,9 @@ def _parameter_map_signature(node, source_node, record, modules):
 def _apply_parameter_operation(node, record, source_node, modules, replacement, parameter,
                                *, preserve_dtypes=False):
     """Execute one retained elementwise parameter-map node on a new parameter value."""
-    target = node.target
-    target_name = getattr(target, "__name__", str(target))
+    target_name = getattr(node.target, "__name__", str(node.target))
+    if node.op not in ("call_function", "call_method", "call_module"):
+        raise FrontendError(f"{node.name}: unsupported parameter operation {node.op!r}")
 
     def resolve(arg):
         if arg.name == source_node.name:
@@ -2069,16 +2078,10 @@ def _apply_parameter_operation(node, record, source_node, modules, replacement, 
     dtype = contextlib.nullcontext() if preserve_dtypes else _FloatDtype(replacement.dtype)
     try:
         with torch.random.fork_rng(devices=devices), dtype:
-            if node.op == "call_method":
-                return getattr(args[0], target)(*args[1:], **kwargs)
-            if node.op == "call_function":
-                return target(*args, **kwargs)
-            if node.op == "call_module":
-                return modules[target](*args, **kwargs)
+            return _apply(node, args, kwargs, modules)
     except Exception as exc:
         raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} "
                             f"is not an elementwise map: {exc}") from exc
-    raise FrontendError(f"{node.name}: unsupported parameter operation {node.op!r}")
 
 
 def repeated_blocks(base: nn.Module, deeper: nn.Module) -> set[str]:
@@ -3134,7 +3137,7 @@ class _Builder:
         tables are build ``k``'s. A data input whose shape differs between the builds (it scales with an axis, e.g.
         the batch) keeps build ``k``'s own draw: the comparison is like with like only along axes it does not scale
         with."""
-        gm, values = self.gms[k], {}
+        modules, values = dict(self.gms[k].named_modules(remove_duplicate=False)), {}
 
         def evaluate(current):
             if not isinstance(current, fx.Node):
@@ -3147,10 +3150,7 @@ class _Builder:
                     values[current.name] = base if data and base.shape == own.shape else own
                 else:
                     args, kwargs = fx.map_arg((current.args, current.kwargs), evaluate)
-                    function = current.target if current.op == "call_function" else \
-                        gm.get_submodule(current.target) if current.op == "call_module" else \
-                        getattr(args[0], current.target)
-                    values[current.name] = function(*(args if current.op != "call_method" else args[1:]), **kwargs)
+                    values[current.name] = _apply(current, args, kwargs, modules)
             return values[current.name]
 
         try:
