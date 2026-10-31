@@ -41,9 +41,9 @@ lemma hasSubgaussianMGF_linear (hν : ∀ i, HasSubgaussianMGF id c (ν i)) (a :
     (s := Finset.univ) fun k _ => (hcoord k).const_mul (a k)
   refine hasSubgaussianMGF_mono ?_ hsum
   rw [← NNReal.coe_le_coe, NNReal.coe_sum, NNReal.coe_mul]
-  calc ∑ j, ((⟨a j ^ 2, sq_nonneg _⟩ * c : NNReal) : ℝ) = (∑ j, a j ^ 2) * c := by
+  calc ∑ j, (((⟨a j ^ 2, sq_nonneg _⟩ : NNReal) * c : NNReal) : ℝ) = (∑ j, a j ^ 2) * c := by
         rw [Finset.sum_mul]
-        simp
+        simp only [NNReal.coe_mul, NNReal.coe_mk]
     _ ≤ s * c := by gcongr
 
 end Sum
@@ -64,7 +64,8 @@ lemma integrable_exp_abs_mul (hZ : HasSubgaussianMGF Z c P) (t : ℝ) :
   have h1 := hZ.integrable_exp_mul t
   have h2 := hZ.integrable_exp_mul (-t)
   refine (h1.add h2).mono' ?_ (ae_of_all _ fun ω => ?_)
-  · exact (hZ.aestronglyMeasurable.const_mul t).abs.aemeasurable.exp.aestronglyMeasurable
+  · exact (Real.continuous_exp.measurable.comp_aemeasurable
+      (continuous_abs.measurable.comp_aemeasurable (hZ.aemeasurable.const_mul t))).aestronglyMeasurable
   · rw [Real.norm_eq_abs, abs_of_pos (Real.exp_pos _)]
     simpa [neg_mul] using exp_abs_le (t * Z ω)
 
@@ -74,12 +75,11 @@ lemma integral_exp_abs_mul_le (hZ : HasSubgaussianMGF Z c P) (t : ℝ) :
   have h2 := hZ.integrable_exp_mul (-t)
   have hle := integral_mono (integrable_exp_abs_mul hZ t) (h1.add h2) fun ω => by
     simpa [neg_mul] using exp_abs_le (t * Z ω)
+  simp only [Pi.add_apply] at hle
   rw [integral_add h1 h2] at hle
   have a1 := hZ.mgf_le t
   have a2 := hZ.mgf_le (-t)
-  simp only [mgf, neg_sq] at a1 a2
-  simp only [neg_mul] at hle
-  simp only [neg_mul] at a2
+  simp only [mgf, neg_sq, neg_mul] at a1 a2 hle
   linarith
 
 end Exp
