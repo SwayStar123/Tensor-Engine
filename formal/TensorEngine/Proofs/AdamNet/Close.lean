@@ -223,28 +223,35 @@ lemma Good.scl {B : ℕ} (h : net.Good T Of B) {j : ℕ} (hj : j < B) : SCl (net
   SCl.of_toConst (h.mom j hj) (toConst_mI j)
 
 /-- The moment of a step-t instruction below B is a close scalar (0 for the instructions that are not moments). -/
-lemma Good.momR (hwf : net.WF) {B : ℕ} (h : net.Good T Of B) {b : Tag} {t : ℕ} (hb : net.slot b t < B) :
+lemma Good.scl_momR (hwf : net.WF) {B : ℕ} (h : net.Good T Of B) {b : Tag} {t : ℕ} (hb : net.slot b t < B) :
     ∃ α α' : RV (net.nMat T), SCl α α' ∧ (∀ n Ws i, net.momR (net.aZ T Ws i) t b = α n Ws) ∧
       ∀ n Ws i, net.momR (net.idZ T Of Ws i) t b = α' n Ws := by
+  have h0 : (∀ z : ℕ → ℝ, net.momR z t b = 0) → ∃ α α' : RV (net.nMat T), SCl α α' ∧
+      (∀ n Ws i, net.momR (net.aZ T Ws i) t b = α n Ws) ∧ ∀ n Ws i, net.momR (net.idZ T Of Ws i) t b = α' n Ws :=
+    fun hz => ⟨fun _ _ => 0, fun _ _ => 0, SCl.const 0, fun _ _ _ => hz _, fun _ _ _ => hz _⟩
   rcases hi : net.ins b with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
-  all_goals first
-    | exact ⟨fun _ _ => 0, fun _ _ => 0, SCl.const 0, fun n Ws i => by simp only [momR, hi],
-        fun n Ws i => by simp only [momR, hi]⟩
-    | exact ⟨net.mE T (net.slot b t), net.mI T Of (net.slot b t), h.scl hb,
-        fun n Ws i => by
-          simp only [momR, hi]
-          exact aZ_mom T Ws hwf hi i,
-        fun n Ws i => by
-          simp only [momR, hi]
-          exact idealZ_mom hi t _ _⟩
+  · exact h0 fun z => by simp only [momR, hi]
+  · exact h0 fun z => by simp only [momR, hi]
+  · exact h0 fun z => by simp only [momR, hi]
+  · exact ⟨net.mE T (net.slot b t), net.mI T Of (net.slot b t), h.scl hb,
+      fun n Ws i => by
+        simp only [momR, hi]
+        exact aZ_mom T Ws hwf hi i,
+      fun n Ws i => by
+        simp only [momR, hi]
+        exact idealZ_mom hi t _ _⟩
 
 lemma CQ_fbR {B : ℕ} (h : net.Good T Of B) {b : Tag} {t : ℕ} (hb : net.slot b t < B) :
     net.CQ T Of fun u z => net.fbR u z t b := by
-  unfold fbR
   rcases hi : net.ins b with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
-  all_goals first
-    | exact rowClose_sub (h.col _ hb) (rowClose_const_mul (h.ev _ hb) _)
-    | exact rowClose_const 0
+  · simp only [fbR, hi]
+    exact rowClose_sub (h.col _ hb) (rowClose_const_mul (h.ev _ hb) _)
+  · simp only [fbR, hi]
+    exact rowClose_sub (h.col _ hb) (rowClose_const_mul (h.ev _ hb) _)
+  · simp only [fbR, hi]
+    exact rowClose_const 0
+  · simp only [fbR, hi]
+    exact rowClose_const 0
 
 lemma CQ_initR {B : ℕ} (h : net.Good T Of B) {v : Vec} (hv : net.vslot v < B) :
     net.CQ T Of fun u _ => net.initR u v := by
@@ -262,11 +269,11 @@ lemma CQ_vparR (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {B : ℕ} (
   refine net.close_vparR hreg (rowsLLN hreg hO) v t (CQ_initR h (hv v)) fun r hr p => ?_
   obtain ⟨ρ, hρ⟩ := net.exists_rank_bound
   have hw : ∀ v', net.CQ T Of fun u z => net.vparR u z v' r :=
-    ih r hr (fun b r' hr' => ht b r' (hr'.trans hr)) hv
+    fun v' => ih r hr (fun b r' hr' => ht b r' (hr'.trans hr)) v'
   exact ⟨net.close_reR hreg hwf (rowsLLN hreg hO) r (r := ρ) (fun b _ => CQ_fbR h (ht b r hr))
-      (fun b _ => Good.momR hwf h (ht b r hr)) hw (hreg.vgrad v p).1 (RE.reads_of_all hρ _),
+      (fun b _ => Good.scl_momR hwf h (ht b r hr)) hw (hreg.vgrad v p).1 (RE.reads_of_all hρ _),
     net.close_reR hreg hwf (rowsLLN hreg hO) r (r := ρ) (fun b _ => CQ_fbR h (ht b r hr))
-      (fun b _ => Good.momR hwf h (ht b r hr)) hw (hreg.vgrad v p).2 (RE.reads_of_all hρ _)⟩
+      (fun b _ => Good.scl_momR hwf h (ht b r hr)) hw (hreg.vgrad v p).2 (RE.reads_of_all hρ _)⟩
 
 /-- Every row expression of a step whose slots are below B is close. -/
 lemma CQ_reR_all (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {B : ℕ} (h : net.Good T Of B) {r : ℕ}
@@ -274,7 +281,7 @@ lemma CQ_reR_all (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {B : ℕ}
     net.CQ T Of fun u z => net.reR u z r e := by
   obtain ⟨ρ, hρ⟩ := net.exists_rank_bound
   exact net.close_reR hreg hwf (rowsLLN hreg hO) r (r := ρ) (fun b _ => CQ_fbR h (hr b))
-    (fun b _ => Good.momR hwf h (hr b))
+    (fun b _ => Good.scl_momR hwf h (hr b))
     (CQ_vparR hreg hwf hO h (fun b r' hr' => (slot_lt_slot_step hr' b b).trans (hr b)) hv) he (RE.reads_of_all hρ _)
 
 /-- Every row expression of step t reading ranks below that of instruction a, with the slots below `slot a t` close,
@@ -283,9 +290,9 @@ lemma CQ_reR_rank (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {a : Tag
     (h : net.Good T Of B) (hB : net.slot a t ≤ B) {e : RE Tag Vec} (he : e.Reg net.Bdd)
     (hr : e.Reads fun b => net.N.rk b < net.N.rk a) : net.CQ T Of fun u z => net.reR u z t e :=
   net.close_reR hreg hwf (rowsLLN hreg hO) t (r := net.N.rk a)
-    (fun b hb => CQ_fbR h ((slot_lt_slot_rk hb t).trans_le hB))
-    (fun b hb => Good.momR hwf h ((slot_lt_slot_rk hb t).trans_le hB))
-    (CQ_vparR hreg hwf hO h (fun b r hr => (slot_lt_slot_step hr a b).trans_le hB)
+    (fun _ hb => CQ_fbR h ((slot_lt_slot_rk hb t).trans_le hB))
+    (fun _ hb => Good.scl_momR hwf h ((slot_lt_slot_rk hb t).trans_le hB))
+    (CQ_vparR hreg hwf hO h (fun b _ hr => (slot_lt_slot_step hr a b).trans_le hB)
       (fun v => (vslot_lt_slot v a t).trans_le hB)) he hr
 
 /-- The rows of every outer row of a use of instruction a at step t are close. -/
