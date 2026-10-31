@@ -20,11 +20,13 @@ TOKENS = lambda m: (torch.randint(0, 32, (2, 4)),)  # noqa: E731
 
 
 class _MoE(nn.Module):
-    """Embedding -> sigmoid router -> top-k -> a dispatch over (members, out, in) expert matrices (gated: silu(gate) *
-    up from one stacked matrix, else gelu) -> residual -> head. ``dispatch``: a method's name or a function of (self,
-    x, members, weights); ``variant`` makes one near miss."""
+    """Embedding -> sigmoid (or softmax over the members) router -> top-k -> a dispatch over (members, out, in) expert
+    matrices (gated: silu(gate) * up from one stacked matrix, else gelu) -> residual -> head. ``dispatch``: a method's
+    name or a function of (self, x, members, weights); ``variant`` makes one near miss, or ``unflattened`` selects over
+    (batch, seq, members) scores."""
 
-    def __init__(self, width, members=4, k=2, dispatch="batched", normalize=True, gated=True, variant=None):
+    def __init__(self, width, members=4, k=2, dispatch="batched", normalize=True, gated=True, variant=None,
+                 softmax=False):
         super().__init__()
         self.embed = nn.Embedding(32, width)
         self.router = nn.Linear(width, members, bias=False)
@@ -34,7 +36,7 @@ class _MoE(nn.Module):
         self.down = nn.Parameter(torch.randn(members, width, width) / width ** 0.5)
         self.head = nn.Linear(width, 32, bias=False)
         self.members, self.k, self.dispatch, self.normalize, self.gated = members, k, dispatch, normalize, gated
-        self.variant = variant
+        self.variant, self.softmax = variant, softmax
 
     def expert(self, h):
         if not self.gated:
@@ -46,7 +48,8 @@ class _MoE(nn.Module):
         h = self.embed(tokens)
         b, t, d = h.shape
         x = h.reshape(-1, d)
-        scores = torch.sigmoid(self.router(x))
+        logits = self.router(h if self.variant == "unflattened" else x)
+        scores = torch.softmax(logits, dim=-1) if self.softmax else torch.sigmoid(logits)
         if self.variant == "biased":           # select on biased scores, weigh by the unbiased ones
             members = torch.topk(scores + self.bias, self.k, dim=-1).indices
             weights = scores.gather(-1, members)
@@ -124,6 +127,18 @@ def test_topk_dispatch_traces_as_a_route_over_grouped_members(dispatch, k, norma
     assert set(rules) == set(traced.graph.params) == {"embed.weight", "router.weight", "up", "down", "head.weight"}
 
 
+@pytest.mark.parametrize("dispatch", ["batched", "scattered"])
+@pytest.mark.parametrize("normalize", [True, False])
+def test_softmax_router_dispatch_traces_as_a_route(dispatch, normalize):
+    """A router softmax over the members (Mixtral renormalises the selected, Qwen3-MoE keeps them raw)."""
+    traced = _trace(dispatch=dispatch, normalize=normalize, softmax=True)
+    (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
+    assert routed.inputs[0].producer.kind == "feature_softmax"
+    assert routed.attrs["normalize"] is normalize and routed.attrs["top_dim"].base_size == 2
+    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params) == \
+        {"embed.weight", "router.weight", "up", "down", "head.weight"}
+
+
 def test_grouped_matmul_dispatch_rejects_at_an_op_of_unknown_semantics():
     """transformers' default dispatch: member segments from a histogram for a library grouped matmul, an op whose
     semantics on slot rows the index algebra does not know (nor could the graph check run it: torch's grouped_mm has
@@ -142,31 +157,65 @@ def test_routed_members_get_their_exposure_along_the_member_count():
     assert rules["down"].eps.get("members") == rules["up"].eps.get("members") == -0.5    # exposure k / N
 
 
-def test_transformers_batched_mm_dispatch_traces():
+def _transformers_block(has_bias=False, is_transposed=False):
+    """A `_MoE` whose dispatch is transformers' batched_mm experts forward on an experts module with the attributes
+    it reads (``is_transposed``: matrices stored (members, in, out))."""
     moe = pytest.importorskip("transformers.integrations.moe")
 
-    class Experts(nn.Module):           # the attributes transformers' experts dispatch reads
+    class Experts(nn.Module):
         def __init__(self, width, members):
             super().__init__()
-            self.num_experts, self.has_gate, self.has_bias, self.is_transposed = members, True, False, False
+            self.num_experts, self.has_gate, self.has_bias, self.is_transposed = members, True, has_bias, is_transposed
             self.has_post_expert_norm, self._is_expert_parallel, self.act_fn = False, False, F.silu
-            self.gate_up_proj = nn.Parameter(torch.randn(members, 2 * width, width) / width ** 0.5)
-            self.down_proj = nn.Parameter(torch.randn(members, width, width) / width ** 0.5)
+            shapes = [(2 * width, width), (width, width)]
+            self.gate_up_proj, self.down_proj = (nn.Parameter(torch.randn(
+                members, *(shape[::-1] if is_transposed else shape)) / width ** 0.5) for shape in shapes)
+            if has_bias:
+                self.gate_up_proj_bias = nn.Parameter(torch.randn(members, 2 * width))
+                self.down_proj_bias = nn.Parameter(torch.randn(members, width))
 
         def _apply_gate(self, h):
             return moe._default_apply_gate(self, h)
 
     class Block(_MoE):
-        def __init__(self, width):
-            super().__init__(width, dispatch="transformers")
+        def __init__(self, width, **options):
+            super().__init__(width, dispatch="transformers", **options)
             self.experts = Experts(width, self.members)
 
         def transformers(self, x, members, weights):
             return moe.batched_mm_experts_forward(self.experts, x, members, weights)
 
-    traced = trace(Block, TOKENS, (8, 16), {"tokens": "BT"})
-    assert [op.kind for op in traced.graph.ops].count("route") == 1
-    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params)
+    return Block
+
+
+@pytest.mark.parametrize("normalize, softmax", [(True, False), (False, False), (True, True), (False, True)])
+def test_transformers_batched_mm_dispatch_traces(normalize, softmax):
+    """transformers' batched_mm dispatch behind a sigmoid or softmax router, weights renormalised (Mixtral) or raw
+    (Qwen3-MoE): one route of the router's scores over the top-2 members."""
+    block = _transformers_block()
+    traced = trace(lambda width: block(width, normalize=normalize, softmax=softmax), TOKENS, (8, 16),
+                   {"tokens": "BT"})
+    (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
+    assert routed.attrs["top_dim"].base_size == 2 and routed.attrs["normalize"] is normalize
+    assert routed.attrs["base_scale"] == 1.0
+    assert routed.inputs[0].producer.kind == ("feature_softmax" if softmax else "act")
+    assert [op.param.name for op in traced.graph.ops if op.kind == "grouped"] == \
+        ["experts.gate_up_proj", "experts.down_proj"]
+    rules = parameterize(derive(traced.graph), ADAM)
+    assert set(rules) == set(traced.graph.params) == {"embed.weight", "router.weight", "experts.gate_up_proj",
+                                                      "experts.down_proj", "head.weight"}
+
+
+@pytest.mark.parametrize("flags, message", [
+    ({"has_bias": True}, "getitem_6: top-k dispatch from topk: a tensor gathered by member is not a (members, out, "
+                         "in) parameter (per-member biases and computed member tensors have no grouped rule)"),
+    ({"is_transposed": True}, "unsqueeze: top-k dispatch from topk: unsqueeze has no known per-row semantics on slot rows"),
+])
+def test_transformers_experts_layouts_without_a_grouped_rule_reject(flags, message):
+    block = _transformers_block(**flags)
+    with pytest.raises(FrontendError) as error:
+        trace(block, TOKENS, (8, 16), {"tokens": "BT"})
+    assert str(error.value) == message
 
 
 @pytest.mark.parametrize("variant, dispatch, message", [
@@ -185,6 +234,68 @@ def test_near_miss_dispatch_rejects(variant, dispatch, message):
     with pytest.raises(FrontendError) as error:
         _trace(dispatch=dispatch, variant=variant)
     assert str(error.value) == message
+
+
+class _Selection(nn.Module):
+    """A top-k with the given arguments over (tokens, members) router scores, its values summed into the output."""
+
+    def __init__(self, width, **topk):
+        super().__init__()
+        self.embed = nn.Embedding(32, width)
+        self.router = nn.Linear(width, 8, bias=False)
+        self.head = nn.Linear(width, 32, bias=False)
+        self.topk = topk
+
+    def forward(self, tokens):
+        h = self.embed(tokens)
+        values, _ = torch.topk(torch.sigmoid(self.router(h.reshape(-1, h.shape[-1]))), 2, **self.topk)
+        return self.head(h) + values.sum()
+
+
+@pytest.mark.parametrize("topk", [{"largest": False}, {"dim": 0}, {"dim": -2}])
+def test_selection_other_than_the_largest_over_the_members_rejects(topk):
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: _Selection(width, **topk), TOKENS, (8, 16), {"tokens": "BT"})
+    assert str(error.value) == "topk: a dispatch selects the largest scores over their last axis (the members)"
+
+
+def test_selection_over_unflattened_scores_traces():
+    """Scores of shape (batch, seq, members): the route reads them flattened to one row per token."""
+    traced = _trace(variant="unflattened")
+    (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
+    assert routed.attrs["top_dim"].base_size == 2 and routed.attrs["normalize"] is True
+    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params)
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_routing_weights_divided_by_a_constant_trace_as_a_scale(normalize):
+    traced = _trace(normalize=normalize, dispatch=lambda self, x, members, weights: _batched(
+        self, x, members, weights / 4.0))
+    (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
+    assert routed.attrs["base_scale"] == 0.25 and routed.attrs["normalize"] is normalize
+
+
+def test_every_member_selected_traces():
+    traced = _trace(k=4)
+    (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
+    assert routed.attrs["top_dim"].base_size == 4
+    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params)
+
+
+class _SharedExpert(_MoE):
+    """A dense expert (``shared``) every token passes through, added to the routed output."""
+
+    def __init__(self, width):
+        super().__init__(width, dispatch=lambda self, x, members, weights: _batched(self, x, members, weights)
+                         + self.shared(F.gelu(x)))
+        self.shared = nn.Linear(width, width, bias=False)
+
+
+def test_shared_dense_expert_beside_the_routed_ones_traces():
+    traced = trace(_SharedExpert, TOKENS, (8, 16), {"tokens": "BT"})
+    assert [op.kind for op in traced.graph.ops].count("route") == 1
+    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params) == \
+        {"embed.weight", "router.weight", "up", "down", "shared.weight", "head.weight"}
 
 
 def test_graph_check_rejects_a_wrong_rewrite(monkeypatch):

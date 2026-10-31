@@ -849,6 +849,9 @@ def test_rotary_tables_over_a_growing_head_dim_are_rope(use_export, rotate):
     assert not any("table_value" in op.attrs for op in traced.graph.ops)
     leaf = trace(lambda width: _Rotary(width, rotate=rotate, leaf=True), TOKENS, (8, 16), {"x": "BTF"})
     assert _coefficients(traced) == _coefficients(leaf)
+    for width in (24, 32):          # the buffer is loaded at widths between and beyond the two traced
+        model = _Rotary(width, rotate=rotate)
+        _check_at(model, TOKENS(model), traced, traced.ratios({"width": width}))
 
 
 def test_rotary_frequencies_of_a_fixed_head_dim_are_recorded():
@@ -1063,6 +1066,9 @@ def test_added_sin_cos_buffer_over_the_width_is_loaded_at_each_scale(use_export,
     offset = next(op for op in traced.graph.ops if op.kind == "offset")
     assert offset.attrs["buffer"] == "table" and "table_value" not in offset.attrs
     assert LOADED_TABLE_ENTRIES in derive(traced.graph).stated
+    for width in (24, 32):
+        model = _Positioned(width, view)
+        _check_at(model, TOKENS(model), traced, traced.ratios({"width": width}))
 
 
 @pytest.mark.parametrize("use_export", [False, True])
@@ -1226,6 +1232,70 @@ def test_conv1d_traces_with_a_time_axis_and_derives(stride, padding, use_export)
         | ({"padding": (padding,)} if padding else {})
     assert second.attrs["spatial"] == expected
     assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params)
+
+
+class _ConvEdges(nn.Module):
+    """A 3-wide convolution of 4 channels to ``width``, then a second 3-wide one with ``options(width)``, pooled over
+    its spatial axes and read out."""
+
+    def __init__(self, width, dim, options):
+        super().__init__()
+        conv = (nn.Conv1d, nn.Conv2d, nn.Conv3d)[dim - 1]
+        self.dim = dim
+        self.first = conv(4, width, 3)
+        self.second = conv(width, width, 3, **options(width))
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, x):
+        h = F.gelu(self.second(F.gelu(self.first(x))))
+        return self.out(h.mean(tuple(range(2, 2 + self.dim))))
+
+
+def _conv_edges(dim, options, use_export=False):
+    layout = {1: "BCT", 3: "BCDHW"}[dim]
+    return trace(lambda width: _ConvEdges(width, dim, options), lambda m: (torch.randn(2, 4, *(9,) * dim),), (8, 16),
+                 {"x": layout}, use_export=use_export)
+
+
+def _second_conv(traced):
+    return next(op for op in traced.graph.ops if op.param is traced.graph.params["second.weight"])
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("dim, options, spatial, groups", [
+    (1, lambda width: {"dilation": 2}, {"dilation": (2,)}, None),
+    (1, lambda width: {"groups": 2}, {}, Mono()),
+    (1, lambda width: {"groups": width}, {}, Mono.of(width=1)),
+    (1, lambda width: {"padding": "same"}, {"padding": "same"}, None),
+    (1, lambda width: {"padding": "same", "dilation": 2}, {"padding": "same", "dilation": (2,)}, None),
+    (1, lambda width: {"bias": False}, {}, None),
+    (3, lambda width: {"dilation": 2}, {"dilation": (2, 2, 2)}, None),
+    (3, lambda width: {"groups": 2}, {}, Mono()),
+    (3, lambda width: {"groups": width, "bias": False}, {}, Mono.of(width=1)),
+], ids=["dilation", "groups", "depthwise", "same", "same-dilated", "no-bias", "3d-dilation", "3d-groups",
+        "3d-depthwise"])
+def test_convolution_options_trace_and_derive(dim, options, spatial, groups, use_export):
+    """Dilation, groups (a fixed count, or the width for a depthwise convolution), 'same' padding and no bias: each
+    passes the graph-equals-model check and derives coefficients for every parameter."""
+    from tensor_engine import ADAM, derive, parameterize
+    traced = _conv_edges(dim, options, use_export)
+    attrs = dict(_second_conv(traced).attrs["spatial"])
+    found = attrs.pop("groups", None)
+    assert attrs == {"kernel_size": (3,) * dim} | spatial
+    assert (found.size if found is not None else None) == groups
+    assert ("second.bias" in traced.graph.params) == options(8).get("bias", True)
+    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params)
+
+
+@pytest.mark.parametrize("mode", ["reflect", "replicate", "circular"])
+def test_convolution_padding_modes_trace_under_fx_and_reject_under_export(mode):
+    """FX keeps the module's padding mode (a pre-padding of the input); Dynamo has already lowered it to F.pad."""
+    options = lambda width: {"padding": 1, "padding_mode": mode}  # noqa: E731
+    attrs = _second_conv(_conv_edges(1, options)).attrs["spatial"]
+    assert attrs == {"kernel_size": (3,), "padding_mode": mode, "pre_padding": (1, 1)}
+    with pytest.raises(FrontendError) as error:
+        _conv_edges(1, options, use_export=True)
+    assert str(error.value) == f"pad: F.pad supports only constant mode, not '{mode}'"
 
 
 class _PositionTable(nn.Module):

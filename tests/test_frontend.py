@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, parameterize
+from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph,
@@ -4152,22 +4152,23 @@ class BucketBias(nn.Module):
     position bias), added to the scores ("eager"), as SDPA's mask ("sdpa") or masked causally with -inf or the
     dtype's lowest value; the near misses: buckets of the token ids (a data-dependent map), a scaled table, a finite
     fill, a table added to a parameter, a table that varies along the batch, a table passed as SDPA's value (by
-    keyword) and SDPA's operands all passed by keyword."""
+    keyword) and SDPA's operands all passed by keyword. ``bucketing`` maps the key - query offsets to buckets;
+    ``shared``: the table biases two attention layers."""
 
-    def __init__(self, width, mode, batch=2, buckets=4):
+    def __init__(self, width, mode, batch=2, buckets=4, bucketing=lambda offsets: offsets.abs().clamp(max=3)):
         super().__init__()
         self.inp = nn.Linear(3, width)
         self.q, self.k, self.v = (nn.Linear(width, width, bias=False) for _ in range(3))
         self.rel = nn.Embedding(buckets, 2)
         self.out = nn.Linear(width, 5)
-        self.mode, self.batch = mode, batch
+        self.mode, self.batch, self.bucketing = mode, batch, bucketing
 
     def forward(self, x, tokens):
         h = self.inp(x)
         B, T, D = h.shape
         q, k, v = (f(h).view(B, T, 2, -1).transpose(1, 2) for f in (self.q, self.k, self.v))
         pos = torch.arange(T)
-        bucket = (pos[None, :] - pos[:, None]).abs().clamp(max=3)
+        bucket = self.bucketing(pos[None, :] - pos[:, None])
         causal = pos[:, None] >= pos[None, :]
         bias = self.rel(bucket).permute(2, 0, 1).unsqueeze(0)
         if self.mode == "eager":
@@ -4176,6 +4177,9 @@ class BucketBias(nn.Module):
             att = v + F.scaled_dot_product_attention(q, k, value=bias).sum(-1, keepdim=True)
         elif self.mode == "keywords":
             att = F.scaled_dot_product_attention(query=q, key=k, value=v, attn_mask=bias)
+        elif self.mode == "shared":
+            att = F.scaled_dot_product_attention(q, k, v, attn_mask=bias)
+            att = F.scaled_dot_product_attention(q, k, att, attn_mask=bias)
         else:
             mask = {"sdpa": lambda: bias, "causal": lambda: torch.where(causal, bias, float("-inf")),
                     "lowest": lambda: torch.where(causal, bias, torch.finfo(torch.float32).min),
@@ -4211,6 +4215,72 @@ def test_a_table_read_at_fixed_buckets_and_added_to_scores_is_a_score_bias(mode)
     assert softmax.inputs[0] is op.output and softmax.attrs["mask"] == ("causal" if masked else "none")
     rule = parameterize(derive(traced.graph), ADAM)["rel.weight"]
     assert (rule.init_std, rule.lr, rule.eps) == (Mono(), Mono(), Mono())
+
+
+def _bucket_trace(mode="sdpa", **options):
+    return trace(lambda width: BucketBias(width, mode, **options), _bucket_example, (8, 16),
+                 {"x": "BTF", "tokens": "BT"})
+
+
+def _t5_buckets(bidirectional, buckets):
+    """transformers' T5 relative-position map to ``buckets`` buckets (log-spaced up to 8, split by sign if
+    ``bidirectional``)."""
+    t5 = pytest.importorskip("transformers.models.t5.modeling_t5")
+    return lambda offsets: t5.T5Attention._relative_position_bucket(offsets, bidirectional, buckets, 8)
+
+
+def _unread_rows(traced):
+    """The rows lint reports as never reaching the loss (e.g. ``4-5`` or ``3-4, 7``), None if it reports none."""
+    dead = [f for f in lint(traced) if f.kind == "dead"]
+    if not dead:
+        return None
+    (finding,) = dead
+    assert finding.params == ("rel.weight",)
+    match = re.fullmatch(r"never reaches the loss \(f\d+ \[([\d, -]+)\]\): score_bias '\w+'@0 reads .*", finding.reason)
+    assert match, finding.reason
+    return match.group(1)
+
+
+@pytest.mark.parametrize("buckets, unread", [(2, None), (4, None), (6, "4-5")])
+def test_score_bias_over_other_bucket_counts(buckets, unread):
+    """Clamped offsets over 4 positions read buckets 0-3 only: a larger table has unread rows, which lint reports."""
+    bucketing = lambda offsets: offsets.abs().clamp(max=buckets - 1)  # noqa: E731
+    traced = _bucket_trace(buckets=buckets, bucketing=bucketing)
+    (op,) = [op for op in traced.graph.ops if op.kind == "score_bias"]
+    positions = torch.arange(4)
+    assert [d.base_size for d in op.param.shape] == [buckets, 2]
+    assert op.attrs["index_table"] == tuple(map(tuple, bucketing(positions[None, :] - positions[:, None]).tolist()))
+    rule = parameterize(derive(traced.graph), ADAM)["rel.weight"]
+    assert (rule.init_std, rule.lr, rule.eps) == (Mono(), Mono(), Mono())
+    assert _unread_rows(traced) == unread
+
+
+@pytest.mark.parametrize("bidirectional, buckets, unread", [(True, 8, "3-4, 7"), (True, 6, "3"), (False, 4, "3"),
+                                                            (False, 2, None)])
+def test_t5_relative_position_buckets_are_a_score_bias(bidirectional, buckets, unread):
+    """transformers' sign-split, log-spaced bucket map (a graph of log, where, min, casts on the offsets) is a fixed
+    index table: executed on the offsets it is the table the trace records."""
+    bucketing = _t5_buckets(bidirectional, buckets)
+    traced = _bucket_trace(buckets=buckets, bucketing=bucketing)
+    (op,) = [op for op in traced.graph.ops if op.kind == "score_bias"]
+    positions = torch.arange(4)
+    assert op.attrs["index_table"] == tuple(map(tuple, bucketing(positions[None, :] - positions[:, None]).tolist()))
+    assert _unread_rows(traced) == unread
+    rule = parameterize(derive(traced.graph), ADAM)["rel.weight"]
+    assert (rule.init_std, rule.lr, rule.eps) == (Mono(), Mono(), Mono())
+
+
+def test_a_score_bias_table_shared_by_two_attention_layers_is_one_parameter():
+    """Each layer reads the table at the same index table (T5 shares the first layer's table through the stack)."""
+    shared, single = _bucket_trace("shared"), _bucket_trace()
+    biases = [op for op in shared.graph.ops if op.kind == "score_bias"]
+    assert [op.param.name for op in biases] == ["rel.weight"] * 2
+    assert set(shared.graph.params) == set(single.graph.params)
+    assert biases[0].attrs["index_table"] == biases[1].attrs["index_table"]
+    shared_rule, single_rule = (parameterize(derive(traced.graph), ADAM)["rel.weight"] for traced in (shared, single))
+    assert (shared_rule.multiplier, shared_rule.init_std, shared_rule.lr, shared_rule.eps, shared_rule.weight_decay) \
+        == (single_rule.multiplier, single_rule.init_std, single_rule.lr, single_rule.eps, single_rule.weight_decay)
+    assert param_geometry(shared.graph)["rel.weight"].uses == param_geometry(single.graph)["rel.weight"].uses
 
 
 def test_a_score_bias_row_is_read_by_the_whole_batch():

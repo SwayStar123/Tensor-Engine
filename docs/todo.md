@@ -582,6 +582,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - frontend lowering for frozen-table hash, Quantile Balancing and aux-free bias routing selection and state;
       configured eager routes reject until the graph represents them exactly;
     - hash routing (selection by a frozen token table) in the frontier replicas;
+    - derive a selection-switching rule for `route` (positions whose k-th and (k+1)-th scores cross; sigmoid and softmax
+      routers; findings 2026-10-30);
+    - `route.MOE_EXPECTED` blames the W_router width deviation on the sigmoid normaliser S, but a renormalised softmax
+      router (S cancels) shows it too (findings 2026-10-30);
+    - Muon's change of a softmax router's logits along experts is not derived (`feature_softmax.MUON_RANK`; findings
+      2026-10-30);
+    - the softmax router's parameter gradient sits above its Gaussian-law slope, not derived (findings 2026-10-30);
+    - `norm`'s reduced dim has no declared `Primitive.local_along` (`feature_softmax`'s leak-bounded locality);
   - **Open, mHC:**
     - run the finite-checked `experiments/mhc_grown_coherence.py` measurement over depth;
     - when the depth-audit routing of parameter changes (`decorrelates=True` for `HyperResidual`, branch of the
@@ -718,15 +726,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
-    3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
-       `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama (also head_dim ∝ width, Llama-3 / YaRN /
-       linear RoPE), Qwen2/3, Mistral, Gemma, Gemma3, Mixtral and Qwen3-MoE (transformers' `batched_mm` dispatch), T5,
-       Whisper (eval; its frozen sin-cos table is a fresh draw that `init_` redraws, keeping its values needs
-       `pretrained`), two ViTs, ResNet and the diffusers UNet. Train-mode Whisper rejects exactly: LayerDrop branches on
-       a random draw, even at layerdrop 0. Open: SD3's head split of tokens whose positions come from a conv and flatten
-       (splitting the features of a recorded physical layout needs a redistribution rule); runtime padding masks reject
-       up front, naming the input (the attention moments and unit-scaling / first-step / limit constants need the
-       per-sequence visible-key distribution, a data statistic, and a runtime mask mode).
+    3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`) pins each model's
+       outcome and, for the newest traces, its `lint` kinds (Llama RoPE variants `unchecked` + `vanishing`; Mixtral /
+       Qwen3-MoE `batched_mm` clean; T5 `dead` unread buckets and tied aliases, `vanishing`; Whisper `unchecked`
+       position table, `dead` tied proj_out, `vanishing`). Open: SD3's head split of tokens whose positions come from a
+       conv and flatten (a redistribution rule); train-mode Whisper's LayerDrop (a branch on a random draw rejects, even
+       at layerdrop 0); runtime padding masks (reject up front, naming the input: the attention moments and
+       unit-scaling / first-step / limit constants need the per-sequence visible-key distribution, a data statistic);
+       Whisper's frozen position table is a fresh draw that `init_` redraws, so keeping its values needs `pretrained`.
        Learned score biases (T5) trace as `score_bias`; its per-row pair counts are constants valid only at the traced
        length (T5's far buckets collect Θ(T) to Θ(T²) pairs: a growing position axis rejects until that row-exposure
        law is stated). Open: its first-step constants, TP limit and Lipschitz bound; eager attention's additive
@@ -801,25 +808,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        uses of a runtime-selected fixed table other than views, selections, + and * (e.g. a scalar multiple of it),
        selection arguments that scale with the width other than as a feature size, and multiplying by a growing
        runtime-selected buffer,
-       a fixed table indexed by a tensor built from the batch extent (`table[arange(x.shape[0])]`) is frozen at the
-       traced batch, not rejected,
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing position-axis selection and duplicate index tables (need selected-use covariance rules), reordered feature axes,
        a softmax over a feature axis not executed last (`feature_softmax` reads the last axis; needs a layout step),
        a softmax over a dim growing with the dims its logits are computed from (`feature_softmax.joint_growth`; N =
        32..256 with the width: its weights' change measures -0.83 Adam / -0.54 Muon for -1 while the logits' change
        conforms, and its TP limit left finite widths between r = 8 and 32),
-       (not frontend) `norm`'s reduced dim has `feature_softmax`'s leak-bounded locality (`Primitive.local_along`),
-       undeclared; `route.MOE_EXPECTED` blames the W_router width deviation on the sigmoid normaliser S, but a
-       renormalised softmax router (S cancels) shows it too (findings 2026-10-30),
-       (not frontend) derive a selection-switching rule for `route` (the routed change's sqrt(lr) part from positions
-       whose k-th and (k+1)-th scores cross; sigmoid and softmax routers; findings 2026-10-30),
-       (not frontend) a softmax router's weights' change along experts: Adam -0.52 for -1 (its concentration on the
-       largest weights is not derived), Muon -0.16 (no law for its step's logit change over the members),
-       (not frontend) the softmax router's parameter gradient measures 0.13 above its Gaussian-law slope (its logit
-       gradient conforms to the law; the position sum adds it; not derived),
-       (not frontend) Muon's change of a softmax router's logits along experts measures about +0.27 for 0
-       (`feature_softmax.MUON_RANK`; not derived),
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` where the ball binds or, at p = inf, may bind (the clipped table's scale law is not derived;
        Θ(1) table entries (μP init or Adam updates) bind any fixed radius at a growing width) and in the Tensor
