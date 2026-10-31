@@ -347,6 +347,16 @@ def _ancestors(nodes, through=lambda n: True, inputs=lambda n: n.all_input_nodes
     return seen
 
 
+def _chain(node, accepts) -> tuple[Any, list]:
+    """``node`` read back along first arguments through the nodes ``accepts`` takes: the first node it does not, and
+    the nodes passed (outermost first)."""
+    links = []
+    while isinstance(node, fx.Node) and accepts(node):
+        links.append(node)
+        node = node.args[0]
+    return node, links
+
+
 def _runtime_sources(values, own: set) -> list[str]:
     """The runtime inputs whose values reach ``values`` other than through the ``own`` nodes."""
     return sorted(n.name for n in _ancestors(values, lambda n: n not in own, _value_inputs) if n.op == "placeholder")
@@ -1665,17 +1675,10 @@ def _fixed_table(gm: fx.GraphModule, node) -> bool:
     """Whether ``node`` reads no parameter and the module's inputs only through their sizes: a function of positions
     and buffers."""
     parameters = dict(gm.named_parameters())
-    pending, seen = [node], set()
-    while pending:
-        current = pending.pop()
-        if current in seen or _size_read(current):
-            continue
-        seen.add(current)
-        if current.op == "placeholder" or current.op == "get_attr" and current.target in parameters \
-                or current.op == "call_module" and any(True for _ in gm.get_submodule(current.target).parameters()):
-            return False
-        fx.map_arg((current.args, current.kwargs), pending.append)
-    return True
+    return not any(
+        current.op == "placeholder" or current.op == "get_attr" and current.target in parameters
+        or current.op == "call_module" and any(True for _ in gm.get_submodule(current.target).parameters())
+        for current in _ancestors([node], lambda current: not _size_read(current)))
 
 
 def _rotate_half_sign(node, source, shape) -> tuple[int, set] | None:
@@ -1713,17 +1716,21 @@ def _rotate_half_sign(node, source, shape) -> tuple[int, set] | None:
 VIEW_READS = {*IDENTITY_METHODS, "unsqueeze", "expand", "double", "transpose", "permute"}
 
 
+def _keeps_entries(node) -> bool:
+    """Whether ``node`` is a dtype cast or a view that keeps its first argument's entries (`VIEW_READS`, axes added by
+    indexing)."""
+    if _op_key(node) in VIEW_READS:
+        return True
+    if _op_key(node) != "getitem":
+        return False
+    keys = node.args[1] if isinstance(node.args[1], tuple) else (node.args[1],)
+    return all(k is None or k is Ellipsis or k == slice(None) for k in keys)
+
+
 def _view_source(node):
     """``node`` read back through dtype casts and views that keep its entries (unsqueeze, expand, transposes, axes added
     by indexing)."""
-    while isinstance(node, fx.Node):
-        key = node.args[1] if _op_key(node) == "getitem" else None
-        keys = key if isinstance(key, tuple) else (key,)
-        if _op_key(node) not in VIEW_READS and not (_op_key(node) == "getitem" and all(
-                k is None or k is Ellipsis or k == slice(None) for k in keys)):
-            return node
-        node = node.args[0]
-    return node
+    return _chain(node, _keeps_entries)[0]
 
 
 def _literal_product(node) -> tuple[Any, float]:
@@ -3218,12 +3225,8 @@ class _Builder:
     def buffer_views(self, node) -> list | None:
         """``[buffer, view, ...]`` when ``node`` is a module buffer read through views and selections (`TABLE_VIEWS`),
         else None."""
-        chain = []
-        while isinstance(node, fx.Node) and _op_key(node) in TABLE_VIEWS and node.op != "call_module" \
-                and not node.kwargs:
-            chain.append(node)
-            node = node.args[0]
-        return [node, *reversed(chain)] if module_buffer(self.models[0], node) else None
+        node, views = _chain(node, lambda view: _op_key(view) in TABLE_VIEWS and not view.kwargs)
+        return [node, *reversed(views)] if module_buffer(self.models[0], node) else None
 
     def selection_step(self, n, method: str):
         """The selection step node ``n`` (a view or selection, ``method``) takes in every build, as one step."""
@@ -4634,15 +4637,7 @@ class _Builder:
 
     def input_free(self, node) -> bool:
         """Whether ``node`` reads no model input, so not its runtime extents either (buffers and literals only)."""
-        pending, seen = [node], set()
-        while pending:
-            current = pending.pop()
-            if current.op == "placeholder":
-                return False
-            if current not in seen:
-                seen.add(current)
-                fx.map_arg((current.args, current.kwargs), pending.append)
-        return True
+        return all(current.op != "placeholder" for current in _ancestors([node]))
 
     def table_source(self, table_node):
         """The node whose recorded table holds every entry ``table_node`` reads at any runtime extent: the fixed
@@ -4801,21 +4796,13 @@ class _Builder:
         output.producer.attrs["table_dtype"] = str(self.records[0][table_node.name].dtype).removeprefix("torch.")
         return replace(x, tensor=output)
 
-    @staticmethod
-    def chain(node, source) -> list:
-        """The nodes from ``node`` back to ``source`` along first arguments, ``source`` excluded."""
-        nodes = []
-        while node is not source:
-            nodes.append(node)
-            node = node.args[0]
-        return nodes
-
     def add_loaded_table(self, n, x: Value, x_node, table_node, source_shapes) -> Value:
         """x + T for a module buffer T (read through casts and leading broadcast axes) whose shape grows with a
         scaling axis along features: the graph loads the buffer at each scale instead of recording one
         (`LOADED_TABLE_ENTRIES`)."""
         selection = self.val(table_node).selection
-        buffer = self.groups[selection[0]][0] if selection is not None else _view_source(table_node)
+        buffer, views = (self.groups[selection[0]][0], []) if selection is not None else \
+            _chain(table_node, _keeps_entries)
         if not module_buffer(self.models[0], buffer):
             raise FrontendError(f"{n.name}: an added table that grows with a scaling axis {source_shapes} is not "
                                 "read from a module buffer, so the graph has no values for it at other scales (it is "
@@ -4823,7 +4810,7 @@ class _Builder:
                                 "view, which use_export=True keeps)")
         table_shapes = [tuple(record[table_node.name].shape) for record in self.records]
         if selection is None:
-            for view in self.chain(table_node, buffer):
+            for view in views:
                 if _op_key(view) in ("transpose", "permute"):
                     raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} is added through a "
                                         f"{_op_key(view)}, which reorders its axes; only casts, unsqueeze / "
