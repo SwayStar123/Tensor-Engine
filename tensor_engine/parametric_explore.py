@@ -34,8 +34,8 @@ class _SparseFactorization:
         row = {column: value for column, value in form.items() if value}
         rhs = right
         for pivot, existing, existing_rhs in self.rows:
-            factor = row.pop(pivot, Fraction(0))
-            if not factor:
+            factor = row.pop(pivot, None)
+            if factor is None:              # the row holds only nonzero entries
                 continue
             for column, value in existing.items():
                 if column == pivot:
@@ -84,8 +84,9 @@ def _regional_map(family: ParametricFamily, parameter: tuple[Fraction, ...],
     equations = [({pin.variable: Fraction(1)}, pin.value) for pin in family.pins]
     fixed_forms = {pin.variable: pin.value for pin in family.pins}
     stage_values = []
+    row_forms = [(row.form, Fraction(0)) for row in family.rows]
     for target, dual in zip(family.order, duals):
-        combined = combination([(row.form, Fraction(0)) for row in family.rows], dual)
+        combined = combination(row_forms, dual)
         combined[target] = combined.get(target, Fraction(0)) - 1
         value = _affine_zero(len(parameter))
         for row, multiplier in dual.items():
