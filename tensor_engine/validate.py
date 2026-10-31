@@ -697,10 +697,14 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper = _ModuleRecorder(model, traced.stacks, reference_positions)
                         stepper.loss(stepper.run(*inputs)).backward()
                         if step == 0:
+                            squares: dict[str, list[float]] = {}
                             for torch_name, p in model.named_parameters():
                                 if p.grad is not None:
-                                    name = traced.engine_name(torch_name)
-                                    acc.setdefault(("param", name), []).append(p.grad.pow(2).mean().item())
+                                    squares.setdefault(traced.engine_name(torch_name), []).append(
+                                        p.grad.pow(2).mean().item())
+                            # one value per seed (the mean over a stacked name's blocks), so `_slope_se` counts seeds
+                            for name, blocks in squares.items():
+                                acc.setdefault(("param", name), []).append(float(np.mean(blocks)))
                         opt.step()
                     held.rewind()
                     model.eval()

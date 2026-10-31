@@ -155,6 +155,7 @@ def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
     failures = coord.conformance_failures(_coord_args(), [128, 256, 512])
     assert len(failures) == 1 and failures[0].startswith("width: ") and "off" in failures[0]
     assert seen["arm"] == "engine"
+    assert seen["seeds"] == coord.CONFORMANCE_SEEDS     # the gate's derived count, not the coord check's --seeds
 
 
 @pytest.mark.parametrize("error", [
