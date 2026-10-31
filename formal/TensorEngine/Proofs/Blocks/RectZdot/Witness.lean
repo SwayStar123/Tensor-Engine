@@ -5,7 +5,6 @@
    predicts 0. `rzSpec` (W transposed on the constant 1, then forward: κ = 1) is the instance `rect_zdot_witness`; its
    mirror with κ = dO / dI ≠ 1 is `WitnessT`. -/
 import TensorEngine.Proofs.Blocks.RectZdot.Profile
-import TensorEngine.Proofs.Blocks.RectZdot.Ray
 import TensorEngine.Proofs.Blocks.RectZdot.RayExact
 
 open MeasureTheory ProbabilityTheory

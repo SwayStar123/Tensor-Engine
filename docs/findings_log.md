@@ -8,7 +8,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Task 33 (`Blocks/RectZdot`, `propagation_zdot`). For any block program, the Z-dot term of a rectangular use is the
 class-filtered Gaussian projection of its input's Gram-Schmidt residual, with mean square at most
 kappa^2 n_in (n_in / n_out) times the built part's: the engine's coherent term (exponent fan_in - fan_out/2 at unit entry
-scale) is confirmed in form at every fixed aspect ratio, attained for forward uses. Two refinements: (1) the theorem is
+scale) is confirmed in form at every fixed aspect ratio, attained by forward and transposed uses. Two refinements: (1) the theorem is
 about the innovation; earlier same-class uses carry their own Z-dot, and its independence condition (the engine's share
 `none`) is on the residual, not on the change; (2) a fixed-ratio limit cannot fix exponents for fans growing at
 different rates, which still rest on `propagation_split`'s finite-width operator-norm bound. No rule changed.

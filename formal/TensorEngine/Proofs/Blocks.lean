@@ -230,7 +230,7 @@ theorem block_rect_zdot_identity_holds : block_rect_zdot_identity :=
   ⟨@Blocks.rect_res_channel, @Blocks.rect_zdot_coef, @Blocks.rect_zdot_class, @Blocks.rect_class_gs⟩
 
 theorem block_rect_zdot_witness_identity_holds : block_rect_zdot_witness_identity :=
-  ⟨@Blocks.rect_zdot_witness, @Blocks.rect_zdot_profile, @Blocks.rect_zdot_two_uses⟩
+  ⟨@Blocks.rect_zdot_witness, @Blocks.rect_zdot_profile, @Blocks.rect_zdot_two_uses, @Blocks.rect_zdot_witness_tr⟩
 
 theorem block_ray_witness_identity_holds : block_ray_witness_identity :=
   ⟨@Blocks.rect_ray_witness, @Blocks.class_ray_witness⟩

@@ -263,11 +263,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         conservatively not seen as invariant);
       - the share's constants (coherent coefficient b ~ 1e-3 .. 1e-2 in GQA's K / V and tied heads) are not predicted: only
         the exponent is derived (item 6);
-      - the rectangular Z-dot (done 2026-10-30, task 33, `docs/done.md`; goal 4 partial). Open: `rules.propagation_gain`
-        reads `propagation_zdot`'s coherent term only through `propagation_split` (same term object), because the Lean
-        rule model `Rules/Gains.lean` (task 29's area) reads `propagation_split`; so `propagation_zdot` has an empty
-        Read-by (formalization map: research) until `Rules/Gains.lean` and the rule read it directly. The fixed-ratio
-        theorem fixes the gain's form; the exponent for fans growing at different rates rests on `propagation_split`;
+      - the rectangular Z-dot (done 2026-10-30, task 33, `docs/done.md`): `rules.propagation_gain` reads its coherent term
+        from `propagation_zdot`. Open: the theorem fixes the gain's form at every fixed ratio; the exponent for fans
+        growing at different rates rests on `propagation_split` (operator norm); beyond exact ratios: P0.7.2 item 4;
       - uniqueness of the share fixed point beyond the contraction class (consumers coupled through one tensor's total);
    2. **Rectangular weights and per-head blocks in the master theorem** (done 2026-10-04/05, T10, area `Blocks`, `docs/done.md`).
       Open:

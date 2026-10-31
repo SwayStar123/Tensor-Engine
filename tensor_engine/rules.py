@@ -249,7 +249,7 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
     is built, the operator-norm bound, ||W||_op ~ sqrt(fi) + sqrt(fo), RMS gain ||W||_op sqrt(fi / fo); None: nothing is
     built). The gain exponent is the max of the two terms, so exponent(W dx) = max(CLT gain + |dx|, coherent gain +
     |built part|) (coherent term claims.PROPAGATION_ZDOT, the rectangular Z-dot theorem: the gain at every fixed fan
-    ratio, attained for forward uses and by dx = W^T dy; CLT term claims.LINEAR_INIT_FORWARD). claims.PROPAGATION_SPLIT
+    ratio, attained by dx = W^T dy for forward and transposed uses; CLT term claims.LINEAR_INIT_FORWARD). claims.PROPAGATION_SPLIT
     remains the finite-width operator-norm soundness covering fans growing at different rates and any dependence of the
     built part on W, with independence of the rest (its term 0 is PROPAGATION_ZDOT's)."""
     (clt,) = LINEAR_INIT_FORWARD.exponent(sigma=ONE, fan_in=fi, x=ONE, factor=ONE)   # input independent of W

@@ -23,7 +23,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Mul
                                  "TensorEngine.Proofs.Blocks.MoeShared", "TensorEngine.Proofs.Blocks.MoeTrainGrad",
                                  "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandOut",
                                  "TensorEngine.Proofs.Blocks.RectZdot.ClassRay",
-                                 "TensorEngine.Proofs.Blocks.RectZdot.OppPair", "TensorEngine.Proofs.Blocks.RectZdot.Witness",
+                                 "TensorEngine.Proofs.Blocks.RectZdot.OppPair", "TensorEngine.Proofs.Blocks.RectZdot.WitnessT",
                                  "TensorEngine.Proofs.Blocks.TrainGrad", "TensorEngine.Proofs.Blocks.TrainWit2")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -1460,15 +1460,16 @@ BLOCK_RECT_ZDOT = Claim(
 
 BLOCK_RECT_ZDOT_WITNESS = Claim(
     name="block_rect_zdot_witness",
-    used_by=("validation that `block_rect_zdot` and `propagation_zdot`'s gain constant are attained (by a forward use) and ratio-dependent, not vacuous"),
-    statement=("Three block programs satisfying every hypothesis of `block_rect_zdot` and the bounds of `propagation_zdot`. "
+    used_by=("validation that `block_rect_zdot` and `propagation_zdot`'s gain constant are attained (by a forward and a transposed use) and ratio-dependent, not vacuous"),
+    statement=("Four block programs satisfying every hypothesis of `block_rect_zdot` and the bounds of `propagation_zdot`. "
                "`rzSpec dO dI` (any dO, dI >= 1, dO ≠ dI allowed): W transposed on the constant 1, then forward on its output; the class "
                "coefficient is 1, the Ż term of every output channel is 1, the residual is wholly built so the gain bound "
                "holds with equality, and the limit of the forward output summed over its dO channels is dO (gradient "
                "independence predicts 0). `prSpec` (dO = 2, profile (1, 2)): channel pivots 1 and 2, class pivot √(5/2), Ż "
                "term of channel a the profile c_a. `pr2Spec`: two correlated opposite uses, class Gram [[5/2, 5/2], "
                "[5/2, 7/2]], Cholesky entries √(5/2), √(5/2), 1, Ż coefficients (cZdotC) √10 and 1, Ż term 2 c_a + g_a, "
-               "limit 2 c_a."),
+               "limit 2 c_a. `rtSpec dO dI`: the transposed twin of `rzSpec` (W forward on 1, then transposed): class pivot 1, "
+               "class coefficient and Ż term dO / dI, gain bound with equality at inD / dI = dO / dI, summed limit dO."),
     terms=(),
     lean_identity="""
 (∀ (dO dI : ℕ) (hO : 0 < dO) (hI : 0 < dI),
@@ -1506,6 +1507,22 @@ BLOCK_RECT_ZDOT_WITNESS = Claim(
          = Blocks.bInp (Blocks.pr2Spec dI) 4 1 ((Blocks.pr2Spec dI).chO 3 a) ξ + Blocks.bInp (Blocks.pr2Spec dI) 4 2 ((Blocks.pr2Spec dI).chO 3 a) ξ) ∧
      ∀ a : Fin ((Blocks.pr2Spec dI).outD 3),
        Blocks.blockLimit (Blocks.pr2Spec dI) 4 (fun r => r 3 ((Blocks.pr2Spec dI).chO 3 a)) = 2 * Blocks.prc a)
+∧
+(∀ (dO dI : ℕ) (hO : 0 < dO) (hI : 0 < dI),
+   Blocks.BlockPL (Blocks.rtSpec dO dI hO) ∧ Blocks.BlockMomentFree (Blocks.rtSpec dO dI hO) ∧ Blocks.LabInj (Blocks.rtSpec dO dI hO) ∧
+     Blocks.cChol (Blocks.rtSpec dO dI hO) 2 1 0 0 = 1 ∧ (Blocks.rtSpec dO dI hO).outD 1 = dI ∧ (Blocks.rtSpec dO dI hO).inD 1 = dO ∧
+     Blocks.cZdotC (Blocks.rtSpec dO dI hO) 2 1 0 = (dO : ℝ) / dI ∧
+     (∀ (a : Fin ((Blocks.rtSpec dO dI hO).outD 1)) (ξ : Fin (2 * ((dO + dI) * (dO + dI))) → ℝ),
+       Blocks.bZdot (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chO 1 a) ξ = (dO : ℝ) / dI) ∧
+     ∑ b : Fin ((Blocks.rtSpec dO dI hO).inD 1), Blocks.bBuilt (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chI 1 b) = dO ∧
+     ∑ b : Fin ((Blocks.rtSpec dO dI hO).inD 1),
+       ∫ ξ, Blocks.bRes (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chI 1 b) ξ ^ 2 ∂(Programs.stdPi (2 * ((dO + dI) * (dO + dI)))) = dO ∧
+     (∑ a : Fin ((Blocks.rtSpec dO dI hO).outD 1), ∫ ξ, Blocks.bZdot (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chO 1 a) ξ ^ 2
+         ∂(Programs.stdPi (2 * ((dO + dI) * (dO + dI))))) / dI
+       = (dO : ℝ) / dI * ((dO : ℝ) / dI)
+         * ((∑ b : Fin ((Blocks.rtSpec dO dI hO).inD 1), Blocks.bBuilt (Blocks.rtSpec dO dI hO) 2 1 ((Blocks.rtSpec dO dI hO).chI 1 b)) / dO) ∧
+     Blocks.blockLimit (Blocks.rtSpec dO dI hO) 2
+       (fun r => ∑ a : Fin ((Blocks.rtSpec dO dI hO).outD 1), r 1 ((Blocks.rtSpec dO dI hO).chO 1 a)) = dO)
 """,
 )
 

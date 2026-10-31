@@ -275,7 +275,7 @@ def test_rect_witness_attains_the_coherent_gain(d_out, d_in):
 
 @pytest.mark.parametrize("d_out, d_in", [(3, 2), (1, 4), (5, 5)])
 def test_rect_transposed_use_attains_the_coherent_gain(d_out, d_in):
-    """`propagation_zdot` for a TRANSPOSED use (no Lean witness): W forward on 1, then W^T on its output, both with the
+    """`propagation_zdot` for a TRANSPOSED use (`rect_zdot_witness_tr`): W forward on 1, then W^T on its output, both with the
     matrix's factor kappa = 1/sqrt(m dI). The transposed use has n_in = m dO, n_out = m dI and Ż term dO / dI, so its mean
     square equals kappa^2 n_in (n_in / n_out) ms(built part); dropping either factor (kappa^2 n_in = dO / dI, or
     n_in / n_out = dO / dI) changes the constant for dO != dI."""
