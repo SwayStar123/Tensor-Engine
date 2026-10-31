@@ -3,6 +3,51 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-31 — HDiT merge / split: right along each width, but their inits couple the two widths (fixed)
+
+**Derivation.** merge maps fan-in fi = 4 w_outer to fan-out fo = w_mid (split the reverse). Its output change is
+dW x + W0 dx + dW dx. Adam's dW x = lr fi |x| (aligned) gives lr ~ 1/fi on every ray: no coupling. The init has two
+bounds: CLT at init, sigma sqrt(fi) <= 1, and W0 acting on the part of dx built through W0^T (`Assumptions.propagation`),
+sigma fi fo^-1/2 share <= 1. The built share is W0^T g (sigma fo^1/2 |g|) against merge's own grown part dW^T g and
+the skip (both ~ fo / fi |g|): share = min(1, sigma fi fo^-1/2). So sigma <= min(fi^-1/2, fo^1/2 / fi): a readout's 1/w_outer
+along w_outer, an input layer's 1 along w_mid, w^-1/2 on the diagonal (the one-width trace's rule). The engine held
+inits at the per-axis product on joint rays (1/w_outer), below this wherever both widths grow, and did not say so.
+The skip's second consumer only enters merge's share; Adam's position coherence is a hidden layer's.
+
+**Fix.** On joint rays `solve._solve` solves the init of every use whose fan-out grows faster than its fan-in along
+one axis and slower along another (`_crossed_fans`), and `_couplings` returns its envelope from a certified atlas
+only; where the atlas is not certified the inits are held and `joint_optimality_unchecked` says so (MoE's router,
+width -> experts, over three axes). Imposed scales are now required on joint rays too (one more row in
+`PrenormTanhHalfSgd`'s certificate). Built shares become envelopes (merge: min(1, (w_outer / w_mid)^1/2)). HDiT's
+two-width inits are min(w_mid^1/2 w_outer^-1, w_outer^-1/2) for merge and the mirror for split, certified. No golden
+graph changes. The two-width HDiT derive takes ~3x longer (19 s to 61 s on a loaded box).
+
+**Measured** (`experiments/merge_split_diagnostic.py` at a313b74, before the fix; 3 seeds, synthetic diffusion,
+Adam 2^-8, 30 steps; slopes of the last width pair at step 30, seed range where it matters):
+
+| sweep | merge total | split total | lerp | merge W0 x0 | split W0 x0 | merge-path grad share |
+|---|---|---|---|---|---|---|
+| w_outer 32-1024 | +0.06 [0.00, 0.10] | +0.02 | +0.01 | -0.50 | -0.49 | -0.16 |
+| w_mid 64-2048 | -0.02 | +0.00 | -0.02 | -0.01 | -0.50 | -0.12 |
+| diagonal 32-512, product inits | +0.21 [0.15, 0.25] | +0.12 [0.07, 0.15] | +0.07 | -0.47 | -0.97 | -0.31 |
+| diagonal 32-512, joint inits | +0.03 | +0.04 | +0.06 | +0.03 | +0.03 | +0.02 |
+
+- Along w_outer the old -0.4 is a transient: at step 10 merge's total falls by w_outer^-0.30 over 32-256, then is
+  flat (+0.02 at 512-1024). The width dependence sits in init terms: W0 x0, merge's W0 dx (-0.45) and split's dW x0
+  (-0.54; its input at init is merge's init output). merge's kappa = rms(W0 dx) / its CLT size stays ~1: its built
+  part is not visible in 30 steps (its share of the outer gradient starts at the CLT scale, w_outer^-1/2 at step 3).
+  Split's is visible along w_mid (kappa ~ w_mid^0.47), which is why its readout init is needed.
+- On the diagonal the product inits starve the middle level: merge's init output falls as w^-1/2, split's as w^-1,
+  the merge path's share of the outer gradient as w^-0.3, and merge's and split's changes drift up. Under the joint
+  inits every term is flat to +-0.1.
+- The script's prediction holds for the asymptotics and the diagonal inits. It was wrong that the diagonal changes
+  stay flat under the product inits, that merge's kappa rises along w_outer within the run, and that the merge-path
+  share is flat along w_outer at early steps.
+
+Open: only crossed-fan inits are solved on joint rays, and only on rays with no `init_independent_of` axis; any other
+init coupling is still held at the product, unreported (solving every init there broke certification on depth rays:
+gauge and order differences). Merge's built part along w_outer is not yet observed.
+
 ## 2026-10-31 — HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies
 
 `experiments/hf_transfer.py`, pre-registered (`experiments/hf_transfer_preregistration.md`), public API only:

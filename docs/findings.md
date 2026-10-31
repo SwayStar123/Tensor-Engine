@@ -191,6 +191,11 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-10-22)
 
+A matrix whose fan-out grows faster than its fan-in along one axis and slower along another (HDiT's merge / split
+with independent level widths) has the coupled init min(fan_in^-1/2, fan_out^1/2 / fan_in), which the engine
+derives as an envelope; per axis it is a readout's and an input layer's rule, and their product starves the
+middle level when both widths grow (findings 2026-10-31).
+
 The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
 shared-minibatch gradients can make its reported aggregate spread too small.
 
@@ -586,6 +591,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
+- [HDiT merge / split: right along each width, but their inits couple the two widths (fixed)](findings_log.md#2026-10-31--hdit-merge--split-right-along-each-width-but-their-inits-couple-the-two-widths-fixed)
 - [HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies](findings_log.md#2026-10-31--hf-llama-and-timm-vit-on-cpu-the-lr-optimum-transfers-at-width-512-the-engine-trails-tuned-sp-on-vit-even-with-matched-policies)
 - [Correction: the LoRA law is only identified as a squared-norm pushforward](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)
 - [Fixed-rank LoRA's first fixed-gradient change has squared-norm form](findings_log.md#2026-10-22--fixed-rank-loras-first-fixed-gradient-change-has-squared-norm-form)
