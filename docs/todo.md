@@ -596,7 +596,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         row-normalised states, the weighted-L2 bound needs the marginal-oscillation summability (H_osc); Lean targets
         listed there, ε > 0 sup bound conjectured;
       - S5b (copied-stream column sums, ε > 0) is proved in Lean (`sinkhorn_column_sum_sensitivity`, `spectral_view.md`
-        §1.5) with an existential ρ < 1 astronomically close to 1; an informative rate (measured 0.03–0.3) stays open;
+        §1.5) with an existential ρ < 1 astronomically close to 1 and a C carrying a proof artefact exp(2H·κ) (splitting on
+        κv ≤ 1 would make C polynomial in 1/(1−λ)); an informative rate (measured 0.03–0.3) stays open;
       - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
         `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
       - centered backward remains conservative for input-dependent or random Jacobians (`dropout`, `delta_rule`,

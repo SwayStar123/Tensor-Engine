@@ -113,7 +113,10 @@ engine: `Sinkhorn.fixed_sums`, `FIXED_SUM_ANNIHILATION`, `onset.first_block_null
 |Z′ − Z| ≤ v entrywise and every column k, |Σ_i Ops.sinkhorn (K+1) ε Z′ i k − Σ_i Ops.sinkhorn (K+1) ε Z i k| ≤ ε C ρ^K v.
 For a fixed size this is the engine's ε C ρ^(K−1) with K the executed iteration count. The proved ρ = (1 + λ)/2,
 λ = 1 − ηγe^{−R} (u = 8e^{16H} + (n+1)² + 1, θ = log u, γ = e^{−2θ}/(4e^{8H}n u), η = e^{−2θ}/2, R = 4θ + 8H), is
-astronomically close to 1 and gives no usable rate: the engine reads only the ε factor and ρ < 1. Checked
+astronomically close to 1 (1 − λ ≈ 3e-19 at n = 4, H = 0.1) and C is worse (it carries exp(2H(8/(1−λ) + 4)), log₁₀ C ≈
+2.5e18 there; that factor is the proof's, e^{κv} − 1 bounded through v ≤ 2H), so it gives no usable rate. For a fixed K
+`sinkhorn_column_defect_sensitivity` already gives ε C(K) v with a 4^K-type constant; what S5b adds is ρ < 1 uniformly in
+K at a fixed matrix size n (C(n) grows and ρ(n) → 1 with n). Checked
 (`tests/test_streammix.py`, K = 1..5): nonzero and falling by more than 10× per iteration at uniform logits (×ε) and at
 diagonal logits. The measured ρ depends on the logit scale: ≈ 0.06 at scale 0.1 (the replicas' init), ≈ 0.3 at scale 1,
 → 1 as the range grows. At the executed K = 20 the replica's defect is below fp64 resolution (the gradient floors at

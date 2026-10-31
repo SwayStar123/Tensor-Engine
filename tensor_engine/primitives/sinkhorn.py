@@ -39,8 +39,9 @@ def _copy_defect(op, decay) -> Stated:
     """What the copy rule assumes about the executed column sums of identical input copies at ``op``."""
     iters, eps = op.attrs["iters"], op.attrs["eps"]
     open_target = ("C and rho < 1 exist, depending only on the matrix size and the logit bound H (Lean "
-                   "SinkhornColumnSum.sinkhorn_column_sum_sensitivity, under BOUNDED_LOGITS); the proved rho is "
-                   "close to 1 and gives no usable rate, so rho is not a computed constant")
+                   "SinkhornColumnSum.sinkhorn_column_sum_sensitivity, under BOUNDED_LOGITS), for a fixed matrix size: C grows "
+                   "and rho -> 1 with it, so a declared growth must absorb C rho^(K-1) when the size scales; the proved "
+                   "rho is close to 1 and gives no usable rate, so rho is not a computed constant")
     if decay.powers:
         return Stated("declared Sinkhorn iteration growth",
                       f"the iteration count grows with the scaling axes so that rho^(K-1) <= c prod N_axis^(-gamma_axis), "
