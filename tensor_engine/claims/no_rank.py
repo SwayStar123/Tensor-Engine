@@ -2,15 +2,16 @@
 
 Lean: statements generated into `formal/TensorEngine/Generated/NoRank.lean`; proofs in `formal/TensorEngine/Proofs/NoRank.lean`
 (lemmas under `formal/TensorEngine/Proofs/Programs/NoRank/`: `Defs` (`MomBdd`, `RankStableOpp`), `JointStab`, `Close`,
-`Master`, `PLMoments`, `Forward`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `Witness`). Task 40.
+`Master`, `PLMoments`, `Forward`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `Witness`, `MlpStep`). Task 40.
 
 The end-goal theorem is TP3's NETSOR⊤+ master theorem without rank stability (`thm:PLNetsorT+MasterTheoremNoRS`,
 almost sure, every program vector): for jointly pseudo-Lipschitz nonlinearities every pseudo-Lipschitz average and every
 moment converges, with no rank hypothesis. Its in-probability form for G-var averages and moments is reduced here
 exactly to one condition, bounded empirical moments of every order of the executed G-vars (`MomBdd`, necessary and
 sufficient), which is proved for every program whose rank-unstable uses are not read by a later use of the opposite
-orientation (`RankStableOpp`): all programs without transposes, all rank-stable programs, and the mixed cases. Open: `MomBdd` for a zero-limit-pivot use with a nonzero empirical pivot whose Gram-Schmidt
-direction a later opposite use reads (`docs/todo.md` item 4). No rule computes from these claims.
+orientation (`RankStableOpp`): all programs using each matrix in one orientation, all rank-stable programs, and the
+mixed cases. Open: `MomBdd` for a zero-limit-pivot use with a nonzero empirical pivot whose Gram-Schmidt direction a
+later opposite use reads (`docs/todo.md` item 4). No rule computes from these claims.
 """
 from __future__ import annotations
 
@@ -46,7 +47,8 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
                "empirical moments of every order (MomBdd). (2) Under MomBdd every moment m_b, b <= K, converges in "
                "probability to m*_b. So for jointly pseudo-Lipschitz programs (products of unbounded G-vars "
                "included) the master theorem at every degree is exactly MomBdd, with no `RankStableG` (for mean-square "
-               "stable programs that are not jointly pseudo-Lipschitz see `netsor_moment_stable_all_degrees`). Proof: the frozen program (moments replaced by m*, `Programs.GenX.phiFrozen`) is moment "
+               "stable programs that are not jointly pseudo-Lipschitz see `netsor_moment_stable_all_degrees`). "
+               "Proof: the frozen program (moments replaced by m*, `Programs.GenX.phiFrozen`) is moment "
                "free, hence rank stable, and obeys the master theorem at every degree with the same limit row map "
                "(`Programs.GenX.thetaStar_frozen`); by induction over instructions the executed G-vars stay o(1) close "
                "to the frozen ones in mean square (`Programs.Stab.gvars_msClose'`): a jointly pseudo-Lipschitz "
@@ -74,7 +76,8 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
 NETSOR_MOMENT_MASTER_RANK_OPP = Claim(
     name="netsor_moment_master_rank_opp",
     used_by=("the NETSOR⊤+ master theorem at every degree with rank stability required only where a later use of the "
-             "opposite orientation reads the Gram-Schmidt directions: every program without transposes (matrix reuse, "
+             "opposite orientation reads the Gram-Schmidt directions: every program using each matrix in one "
+             "orientation (matrix reuse, "
              "inputs reading moments, rank-unstable uses), every rank-stable program, and the mixed cases"),
     statement=(_PROGRAM + " `Programs.NoRank.RankStableOpp … K`: every use u that is followed (before K) by a use j of "
                "the same matrix with the OPPOSITE orientation (tr u ≠ tr j), and whose limit pivot is zero, has a zero "
@@ -154,13 +157,14 @@ NETSOR_MOMENT_STABLE_ALL_DEGREES = Claim(
     name="netsor_moment_stable_all_degrees",
     used_by=("the mean-square stable (frozen-moment) route of `netsor_moment_master_stable` at every degree, for "
              "nonlinearities that are not jointly pseudo-Lipschitz (moment-continuous coefficients)"),
-    statement=(_PROGRAM + " (1) No transposes, ANY measurable input map X (moments, outer events): if every input's "
-               "mean square ms(x̃^k), k < K, is bounded in probability then MomBdd holds for the executed G-vars, with "
-               "no pivot or rank hypothesis (exact resampling: with no opposite class the new G-var is Σ_s L_ks a_s "
-               "with a_s = e_s or 0 and Σ_s L_ks² <= ms(x̃^k), `Programs.StableDeg.gvar_mom_bdd`). (2) Under the "
+    statement=(_PROGRAM + " (1) Every matrix used in one orientation only before K, ANY measurable input map X "
+               "(moments, outer events): if every input's mean square ms(x̃^k), k < K, is bounded in probability then "
+               "MomBdd holds for the executed G-vars, with no pivot or rank hypothesis (exact resampling: with no "
+               "earlier use of the opposite class the new G-var is Σ_s L_ks a_s with a_s = e_s or 0 and Σ_s L_ks² <= "
+               "ms(x̃^k), `Programs.StableDeg.gvar_mom_bdd`). (2) Under the "
                "hypotheses of `netsor_moment_master_stable` (φ_k mean-square stable at m*, `Programs.GenX.MsStab`; ψ_b "
                "with stable averages, `Programs.GenX.AvgStab`) MomBdd gives every degree. (3) Under the same "
-               "hypotheses, without transposes and with xM measurable, every degree holds (the inputs' mean squares "
+               "hypotheses, one orientation per matrix and xM measurable, every degree holds (the inputs' mean squares "
                "are bounded because they are close to the frozen program's)."),
     terms=(),
     lean_identity="""
@@ -240,8 +244,9 @@ NETSOR_MLP_SGD_STEP_ALL_DEGREES = Claim(
     statement=("The program of `netsor_mlp_sgd_step_limit` (one μP SGD step of x ↦ ⟨v, act(W act(U x)/√n)⟩_n, "
                "`Programs.GenX.mlpMat`, `mlpTr`, `mlpPhi`, `mlpPsi`, σ ≡ 1, K = 7: W forward (use 3), Wᵀ on δh2 = "
                "ℓ'(f) v act'(h2) (use 5), W forward again (use 6)). Hypotheses: act, act' (`dact`) and ℓ' (`dl`) "
-               "Lipschitz. NOT assumed: act' bounded, act ≢ 0, act' ≢ 0, ℓ'(0) ≠ 0 (so ℓ'(f*) = 0 is included: then use "
-               "5 has a zero limit pivot and a nonzero empirical one, read by use 6, outside `RankStableOpp`). Then "
+               "Lipschitz (`dact` any Lipschitz function, act' for the SGD reading). NOT assumed: act' bounded, act ≢ 0, "
+               "act' ≢ 0, ℓ'(0) ≠ 0; so ℓ'(f*) = 0 is included, where use 5 has a zero limit pivot while ℓ'(f) ≠ 0 at "
+               "finite width is possible (not formalized: that the empirical pivot is then nonzero). Then "
                "every pseudo-Lipschitz average of every degree of the seven G-vars and every moment (the output after "
                "the step f' = m7) converge in probability to the limit row map values. Proof: factor ℓ'(m4) out of use "
                "5 (`netsor_moment_factor_rewrite`); in the rewritten program only uses 3 and 5 precede an opposite use, "

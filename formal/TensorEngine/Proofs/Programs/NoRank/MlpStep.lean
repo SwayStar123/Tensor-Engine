@@ -1,8 +1,8 @@
 /- One μP SGD step of the MLP at every test degree, with no pivot hypothesis.
 
    The transposed use 5 of `GenX.mlpMat` has input δh2 = ℓ'(m_4) g_2 act'(g_3), whose limit pivot vanishes when
-   ℓ'(m*_4) = 0 while the empirical one does not, and the forward use 6 reads its direction: the program is outside
-   `RankStableG`. Factoring ℓ'(m_4) out of use 5 (`NoRank.gvarsT_rewrite`) leaves the program P′ whose use 5 reads
+   ℓ'(m*_4) = 0, and the forward use 6 reads its direction (that the empirical pivot is then nonzero is not
+   formalized). Factoring ℓ'(m_4) out of use 5 (`NoRank.gvarsT_rewrite`) leaves the program P′ whose use 5 reads
    g_2 act'(g_3), and P′ is in `RankStableOpp`: the only uses followed by an opposite use are 3 and 5, and for each a
    zero limit pivot forces a zero input at every width (act and act' are continuous, so an input vanishing a.e. in
    the limit vanishes identically). `NoRank.master_of_momBdd` then gives every degree for the original program. -/
