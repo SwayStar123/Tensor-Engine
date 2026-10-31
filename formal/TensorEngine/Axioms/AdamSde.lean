@@ -9,8 +9,15 @@ namespace TensorEngine
 #print axioms adam_sde_scale_invariance_identity_holds
 #print axioms adam_sde_centring_identity_holds
 #print axioms adam_sde_cross_covariance_identity_holds
+#print axioms adam_sde_susceptibility_identity_holds
+#print axioms adam_sde_linear_response_identity_holds
 #print axioms adam_sde_susceptibility_bounds_identity_holds
 #print axioms adam_sde_denominator_second_moment_identity_holds
+#print axioms adam_sde_denominator_fourth_moment_identity_holds
+#print axioms adam_sde_denominator_window_identity_holds
 #print axioms adam_sde_integrated_covariance_identity_holds
+#print axioms adam_sde_executed_tie_identity_holds
+#print axioms adam_sde_ema_rho_identity_holds
+#print axioms adam_sde_var_m_lower_identity_holds
 
 end TensorEngine

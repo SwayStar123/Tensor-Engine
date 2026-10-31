@@ -236,4 +236,15 @@ lemma integral_upd_mul_sum (a c : Fin n → ℝ) {e : ℝ} (he : 0 < e) :
   simp only [psi, sqv]
   ring
 
+/-- The step at shifted innovations on any probability space is the canonical integral. -/
+lemma integral_step_vec {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    {ξ : Fin n → Ω → ℝ} (hind : iIndepFun ξ) (hlaw : ∀ k, HasLaw (ξ k) N1) (a c : Fin n → ℝ) (e r : ℝ) :
+    ∫ ω, (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e) =
+      ∫ x, upd a c e (fun k => x k + r) ∂γ n := by
+  rw [← integral_vec hind hlaw (F := fun x => upd a c e (fun k => x k + r))
+    ((measurable_upd a c e).comp (by fun_prop : Measurable fun (x : Fin n → ℝ) (k : Fin n) => x k + r))]
+  congr 1
+  funext ω
+  simp only [upd, add_comm]
+
 end TensorEngine.AdamSde

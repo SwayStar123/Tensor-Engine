@@ -234,9 +234,27 @@ ADAM_SDE_VAR_M_LOWER = Claim(
 """,
 )
 
+ADAM_SDE_LINEAR_RESPONSE = Claim(
+    name="adam_sde_linear_response",
+    used_by="not yet consumed by the engine; the drift remainder E_1 of the response law",
+    statement=("For iid N(0, 1) innovations, rows with Σ a = Σ c = 1, c ≥ 0 and c_k = 0 ⇒ a_k = 0, e > 0: "
+               "|E u(r) − J r| ≤ (1 + 2Λ) r² / e² for every r, Λ = √(Σ a²/c) (pathwise |m| ≤ Λ √V and "
+               "|u''| ≤ (2 + 4Λ)/e²). For bias-corrected EMA rows Λ_t is bounded in t iff β1² < β2; the β-free "
+               "constant needs E V^{-1} < ∞ (Lemma N), not formalized."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),""" + IID_GAUSSIAN + """ 0 < e →
+  (∀ k, 0 ≤ c k) → (∀ k, c k = 0 → a k = 0) → ∑ k, a k = 1 → ∑ k, c k = 1 →
+  let u : ℝ → Ω → ℝ := fun r ω =>
+    (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)
+  let J := ∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)
+  ∀ r, |(∫ ω, u r ω) - J * r| ≤ (1 + 2 * Real.sqrt (∑ k, a k ^ 2 / c k)) / e ^ 2 * r ^ 2
+""",
+)
+
 CLAIMS = (ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
-          ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_DENOMINATOR_SECOND_MOMENT, ADAM_SDE_DENOMINATOR_FOURTH_MOMENT,
-          ADAM_SDE_DENOMINATOR_WINDOW, ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_EXECUTED_TIE, ADAM_SDE_EMA_RHO,
-          ADAM_SDE_VAR_M_LOWER)
+          ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_DENOMINATOR_SECOND_MOMENT,
+          ADAM_SDE_DENOMINATOR_FOURTH_MOMENT, ADAM_SDE_DENOMINATOR_WINDOW, ADAM_SDE_INTEGRATED_COVARIANCE,
+          ADAM_SDE_EXECUTED_TIE, ADAM_SDE_EMA_RHO, ADAM_SDE_VAR_M_LOWER)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

@@ -17,7 +17,8 @@ variable {Ω ι : Type*} {mΩ : MeasurableSpace Ω} {μ : Measure Ω} [IsProbabi
 lemma integrable_pow_of_memLp {g : Ω → ℝ} (hg : MemLp g 4 μ) {k : ℕ} (hk : k ≤ 4) :
     Integrable (fun ω => g ω ^ k) μ := by
   have hk' : MemLp g k μ := hg.mono_exponent (by exact_mod_cast hk)
-  refine Integrable.mono' hk'.integrable_norm_pow' (hg.aestronglyMeasurable.pow k) (Filter.Eventually.of_forall fun ω => ?_)
+  refine Integrable.mono' hk'.integrable_norm_pow' (hg.aestronglyMeasurable.pow k)
+    (Filter.Eventually.of_forall fun ω => ?_)
   rw [norm_pow]
 
 /-- E(Σ_{i∈s} X_i)⁴ = Σ_{i∈s} (E X_i⁴ − 3 (E X_i²)²) + 3 (Σ_{i∈s} E X_i²)² for independent centred X_i in L⁴

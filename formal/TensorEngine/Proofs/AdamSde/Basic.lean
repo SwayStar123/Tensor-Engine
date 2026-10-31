@@ -273,4 +273,16 @@ lemma abs_upd_le (a c : Fin n → ℝ) {e : ℝ} (he : 0 < e) (x : Fin n → ℝ
     _ ≤ (∑ k, |a k| * |x k|) / e :=
         div_le_div_of_nonneg_left (by positivity) he (by linarith [Real.sqrt_nonneg (∑ k, c k * x k ^ 2)])
 
+lemma integrable_upd_shift {n : ℕ} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (h1 : Integrable (fun y : ℝ => y) μ) (a c : Fin n → ℝ) {e : ℝ} (he : 0 < e) (r : ℝ) :
+    Integrable (fun x : Fin n → ℝ => upd a c e (fun k => r + x k)) (Measure.pi fun _ : Fin n => μ) := by
+  refine Integrable.mono' (g := fun x => (∑ k, |a k| * (|r| + |x k|)) / e) ?_
+    ((measurable_upd a c e).comp (by fun_prop)).aestronglyMeasurable ?_
+  · exact (integrable_finsetSum _ fun k _ =>
+      ((integrable_const |r|).add (integrable_coord_abs h1 k)).const_mul _).div_const e
+  · refine Filter.Eventually.of_forall fun x => ?_
+    rw [Real.norm_eq_abs]
+    refine (abs_upd_le a c he _).trans (div_le_div_of_nonneg_right ?_ he.le)
+    exact Finset.sum_le_sum fun k _ => mul_le_mul_of_nonneg_left (abs_add_le _ _) (abs_nonneg _)
+
 end TensorEngine.AdamSde

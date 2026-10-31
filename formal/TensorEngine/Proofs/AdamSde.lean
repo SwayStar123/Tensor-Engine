@@ -2,7 +2,9 @@
    innovations, for general weight rows (helpers in `AdamSde/`), and its identification with the executed
    `Ops.adamUpdate`. -/
 import TensorEngine.Generated.AdamSde
+import TensorEngine.Proofs.AdamSde.Bounds
 import TensorEngine.Proofs.AdamSde.Fourth
+import TensorEngine.Proofs.AdamSde.Response
 import TensorEngine.Proofs.AdamSde.Shift
 import TensorEngine.Proofs.AdamSde.Tie
 
@@ -26,18 +28,6 @@ theorem adam_sde_scale_invariance_identity_holds : adam_sde_scale_invariance_ide
     show s * Real.sqrt (∑ k, c k * (f / s + ξ k) ^ 2) + e * s
       = s * (Real.sqrt (∑ k, c k * (f / s + ξ k) ^ 2) + e) by ring,
     mul_div_mul_left _ _ hs.ne']
-
-private lemma integrable_upd_shift {n : ℕ} {μ : Measure ℝ} [IsProbabilityMeasure μ]
-    (h1 : Integrable (fun y : ℝ => y) μ) (a c : Fin n → ℝ) {e : ℝ} (he : 0 < e) (r : ℝ) :
-    Integrable (fun x : Fin n → ℝ => upd a c e (fun k => r + x k)) (Measure.pi fun _ : Fin n => μ) := by
-  refine Integrable.mono' (g := fun x => (∑ k, |a k| * (|r| + |x k|)) / e) ?_
-    ((measurable_upd a c e).comp (by fun_prop)).aestronglyMeasurable ?_
-  · exact (integrable_finsetSum _ fun k _ =>
-      ((integrable_const |r|).add (integrable_coord_abs h1 k)).const_mul _).div_const e
-  · refine Filter.Eventually.of_forall fun x => ?_
-    rw [Real.norm_eq_abs]
-    refine (abs_upd_le a c he _).trans (div_le_div_of_nonneg_right ?_ he.le)
-    exact Finset.sum_le_sum fun k _ => mul_le_mul_of_nonneg_left (abs_add_le _ _) (abs_nonneg _)
 
 theorem adam_sde_centring_identity_holds : adam_sde_centring_identity := by
   intro Ω _ _ n μ _ ξ a c e h1 hs hind hlaw he u
@@ -106,12 +96,8 @@ theorem adam_sde_cross_covariance_identity_holds : adam_sde_cross_covariance_ide
 theorem adam_sde_susceptibility_identity_holds : adam_sde_susceptibility_identity := by
   intro Ω _ _ n ξ a c e hind hlaw he u
   have hshift : ∀ r, Measurable fun (x : Fin n → ℝ) (k : Fin n) => x k + r := fun r => by fun_prop
-  have hR : (fun r => ∫ ω, u r ω) = fun r => ∫ x, upd a c e (fun k => x k + r) ∂γ n := funext fun r => by
-    rw [← integral_vec hind hlaw (F := fun x => upd a c e (fun k => x k + r))
-      ((measurable_upd a c e).comp (hshift r))]
-    congr 1
-    funext ω
-    simp only [u, upd, add_comm]
+  have hR : (fun r => ∫ ω, u r ω) = fun r => ∫ x, upd a c e (fun k => x k + r) ∂γ n :=
+    funext fun r => integral_step_vec hind hlaw a c e r
   have hD : ∀ r, ∫ ω, u r ω * ∑ k, ξ k ω = ∫ x, upd a c e (fun k => x k + r) * ∑ k, x k ∂γ n := fun r => by
     rw [← integral_vec hind hlaw (F := fun x => upd a c e (fun k => x k + r) * ∑ k, x k)
       (((measurable_upd a c e).comp (hshift r)).mul (by fun_prop : Measurable fun x : Fin n → ℝ => ∑ k, x k))]
@@ -129,6 +115,23 @@ theorem adam_sde_susceptibility_identity_holds : adam_sde_susceptibility_identit
     refine Finset.sum_congr rfl fun k _ => ?_
     congr 1
     exact integral_vec hind hlaw (F := fun x => x k ^ 2 / (Real.sqrt (∑ l, c l * x l ^ 2) + e)) (by fun_prop)
+
+theorem adam_sde_linear_response_identity_holds : adam_sde_linear_response_identity := by
+  intro Ω _ _ n ξ a c e hind hlaw he hc0 hac ha hc u J r
+  have h1 : Integrable (fun y : ℝ => y) N1 := by simpa using integrable_pow_gauss 1
+  have hR : ∀ r, ∫ ω, u r ω = ∫ x, upd a c e (fun k => x k + r) ∂γ n := integral_step_vec hind hlaw a c e
+  have hu0 : ∫ ω, u 0 ω = 0 := (adam_sde_centring_identity_holds n N1 ξ a c e h1 gauss_symm hind hlaw he).2.2
+  have hbound : ∀ s, |(∫ ω, u s ω) - (∫ ω, u 0 ω) - s * ∫ x, stepD a c e x ∂γ n| ≤
+      (1 + 2 * Real.sqrt (∑ k, a k ^ 2 / c k)) / e ^ 2 * s ^ 2 := fun s => by
+    rw [hR s, hR 0]
+    simpa using response_bound he hc0 hac ha hc s
+  have hder : HasDerivAt (fun r => ∫ ω, u r ω) (∫ x, stepD a c e x ∂γ n) 0 :=
+    hasDerivAt_of_sq_bound hbound
+  have hJ : J = ∫ x, stepD a c e x ∂γ n :=
+    (adam_sde_susceptibility_identity_holds n ξ a c e hind hlaw he).2.unique hder
+  have h := hbound r
+  rw [hu0, sub_zero, ← hJ] at h
+  rwa [mul_comm J]
 
 theorem adam_sde_susceptibility_bounds_identity_holds : adam_sde_susceptibility_bounds_identity := by
   intro Ω _ _ n ξ a c e hind hlaw he ha0 hc0 ha hc J
