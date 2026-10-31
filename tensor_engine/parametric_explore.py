@@ -11,9 +11,8 @@ from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
                          ParameterRegion, ParametricAtlas, ParametricBranch, ParametricFamily,
                          RegionalCertificate, UnboundedCertificate)
 from ._parametric_affine import (_affine_add, _affine_scale, _affine_zero, _charge_work,
-                                 _feasibility_cache, _has_symbolic_bounds, _linear_cell,
-                                 _parameter_point, _primitive, _region_failures, _strict_feasible,
-                                 _work_budget)
+                                 _has_symbolic_bounds, _linear_cell, _memoised_feasibility,
+                                 _parameter_point, _primitive, _region_failures, _strict_feasible, _work_budget)
 from .parametric_verify import (_branch_family, _certificate_outcome, _certificate_stage_values,
                                 _verify_status, certificate_primal, verify_atlas)
 
@@ -440,13 +439,8 @@ def explore(family: ParametricFamily, max_regions: int | None = None) -> Paramet
             return explore(family)
         finally:
             _work_budget.reset(token)
-    if _feasibility_cache.get() is not None:
+    with _memoised_feasibility():
         return _explore(family)
-    token = _feasibility_cache.set({})
-    try:
-        return _explore(family)
-    finally:
-        _feasibility_cache.reset(token)
 
 
 def _explore(family: ParametricFamily) -> ParametricAtlas:
