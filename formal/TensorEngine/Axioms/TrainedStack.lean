@@ -14,6 +14,7 @@ namespace TensorEngine
 #print axioms prenorm_gain_adam_trained_alpha_half_sym_identity_holds
 #print axioms prenorm_gain_muon_trained_identity_holds
 #print axioms prenorm_gain_trained_nonvacuous_identity_holds
+#print axioms prenorm_stream_init_part_one_identity_holds
 #print axioms substack_stream_bound_identity_holds
 #print axioms attention_ops_global_identity_holds
 #print axioms attention_score_features_identity_holds
@@ -34,7 +35,6 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.gs_of_muon
 #print axioms Rules.TrainedDeep.core_bounds_c
 #print axioms Rules.TrainedDeep.stream_one_c
-#print axioms Rules.TrainedDeep.stream_half_sym_c
 #print axioms Rules.TrainedDeep.prenorm_trained_one_muon
 #print axioms Rules.TrainedDeep.prenorm_trained_half_muon_sym
 #print axioms Rules.TrainedDeep.prenorm_trained_one_muon_natural
@@ -161,5 +161,9 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.tf_trained_half_cross
 #print axioms Rules.TrainedDeep.TfWitness.netHalf_adam
 #print axioms Rules.TrainedDeep.TfWitness.tf_half_conditional_bound
+#print axioms Rules.TrainedDeep.stream_init_of_gs
+#print axioms Rules.TrainedDeep.prenorm_stream_init_part_one_natural
+#print axioms Rules.TrainedDeep.prenorm_stream_init_part_one_muon_natural
+#print axioms Rules.TrainedDeep.Witness.witness_stream_init_hist
 
 end TensorEngine
