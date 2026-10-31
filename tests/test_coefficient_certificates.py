@@ -198,6 +198,28 @@ def test_certified_lower_ends_are_close_to_the_sampled_minimum(name):
         assert slack <= MAX_SLACK, (label, slack)
 
 
+# Lower ends below TINY are reported (docs/todo.md), not hidden. They are the box's true minima (slack <= 13, above), so
+# the certified claim is the stated one over the whole box, not a constant to read off:
+# * mu[W_v] / mu[W_o] of the attend-fed linears: ms(x_bar) >= ms(x) / K (`attention_average_energy`, tight for K fully
+#   correlated keys) at K = 2^16 keys; the factor enters squared under SGD and once under Adam (through E|x_bar|).
+#   Sampled minima with K fixed: >= 1.7e-17 (SGD), 6.9e-16 (Adam);
+# * DeepTransformerSgd mu[W_up] / mu[W_down] / mu[ln_mlp]: eta^2 with eta >= 1e-4 and the widths 1 .. 2^16 at opposite
+#   ends; with the widths fixed the sampled minima are >= 1e-18.
+TINY = Q(1, 10 ** 20)
+REPORTED_TINY = {("DeepTransformerAdam", "mu[W_v]"), ("DeepTransformerAdam", "mu[W_o]"),
+                 ("DeepTransformerSgd", "mu[W_v]"), ("DeepTransformerSgd", "mu[W_o]"),
+                 ("DeepTransformerSgd", "mu[W_up]"), ("DeepTransformerSgd", "mu[W_down]"),
+                 ("DeepTransformerSgd", "mu[ln_mlp]")}
+
+
+def test_every_tiny_certified_lower_end_is_reported():
+    """The reported set is exactly the certified coefficients below TINY: a new tiny one must be added to the report
+    (docs/todo.md, the list above), and a reported one that grew past TINY removed."""
+    tiny = {(name, label.split(":")[0]) for name in CERTIFIED for label, _, bound in CERTS[name][3].coefs
+            if " side: " not in label and bound[0] < TINY}
+    assert tiny == REPORTED_TINY
+
+
 def test_enclosures_that_were_astronomically_small_are_meaningful_constants():
     """The retained final-MLP and unembedding enclosures remain meaningful constants."""
     _, _, tgts, _ = CERTS["DeepTransformerAdam"]
