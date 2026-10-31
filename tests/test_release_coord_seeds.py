@@ -97,15 +97,14 @@ def test_a_scalar_parameters_step0_gradient_is_chi_square_one_on_the_shipped_pat
 
 def test_the_gate_catches_a_planted_miss_at_its_seed_count():
     """``down`` drawn width^-1 smaller than the rules say shifts the gain's gradient slope by -1 (the F law catches a
-    deviation of 1 with probability > 0.9999 at this count); the unplanted gain check passes at the init gradient
-    scale, at which the engine reads a step-0 gradient."""
+    deviation of 1 with probability > 0.9999 at this count); the unplanted gain check passes: its step-0 gradient is
+    read at the init gradient scale (`validate._reading`)."""
     assert 1 - _miss(1, CONFORMANCE_SEEDS, deviation=-1.0) < 1e-4
     traced, derivation, rules = _gated()
     planted = {**rules, "down.weight": replace(rules["down.weight"],
                                                init_std=rules["down.weight"].init_std + Mono.of(width=-1))}
     for used, error in ((rules, 0.0), (planted, -1.0)):
-        checks = module_conformance(GatedMLP, EXAMPLE, traced, derivation, used, ADAM, seeds=CONFORMANCE_SEEDS,
-                                    gradient_scale="init")
+        checks = module_conformance(GatedMLP, EXAMPLE, traced, derivation, used, ADAM, seeds=CONFORMANCE_SEEDS)
         gain = next(c for c in checks["width"] if (c.quantity, c.name) == ("param", "gain"))
         assert abs(gain.error - error) < TOLERANCE, gain
         assert gain.exceeds(TOLERANCE) == (error != 0.0), gain
