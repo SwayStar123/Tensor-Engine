@@ -3750,7 +3750,7 @@ def test_window_attention_has_first_step_constants():
     delta = result.params[("proj.weight", 0)].law.delta
     within = delta.uses.within
     assert delta.positions == 3 and np.isfinite(within).all()
-    # query 0 sees one key: its softmax row is constant, so no gradient reaches it (unmasked, row 0 carries energy)
+    # query 0 sees one key: its softmax row is constant, so no gradient reaches it (without the mask it would)
     assert not within[0].any()
     assert (np.diag(within)[1:] > 0).all()
 
@@ -7563,8 +7563,8 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
 def _rejects_appended_keys():
     """The rejection of an appended key position (nn.MultiheadAttention's bias_k / add_zero_attn): its score is not
     exchangeable with the projected keys', so the score rows' i.i.d. law does not hold."""
-    return pytest.raises(NotImplementedError, match=r"score laws take each operand's positions at one law; this "
-                                                    r"operand's per-position variance differs across positions")
+    return pytest.raises(NotImplementedError, match=r"score laws take each operand's positions at one law; the keys' "
+                                                    r"per-position variance differs across positions")
 
 
 @pytest.mark.parametrize("zero_readout", [False, True], ids=["readout", "zero_readout"])    # zero: no backward signal

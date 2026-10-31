@@ -317,7 +317,7 @@ def test_a_capped_score_needs_equal_query_and_key_extents():
 def test_attention_queries_at_another_extent_than_the_loss_length_are_rejected():
     """The forward moments are taken at the loss length: queries of another extent have no first step."""
     base = {"width": 8, "head": 8, "classes": 4}
-    with pytest.raises(NotImplementedError, match=r"query count from the loss length \(4\); the 6 queries have none"):
+    with pytest.raises(NotImplementedError, match=r"query count from the loss length \(4\), so 6 queries have no forward moments"):
         predict(_rectangular_attention(query_extent=6, keys=4), ADAM, base, {}, 4, 4)
 
 

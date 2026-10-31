@@ -287,7 +287,7 @@ def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len
     if queries != seq_len:
         raise UnsupportedFirstStepError(
             op.kind, op, f"`Attend.predict` and the forward moments take the query count from the loss length "
-                         f"({seq_len}); the {queries} queries have none")
+                         f"({seq_len}), so {queries} queries have no forward moments")
     visible = mask.mask(queries, keys)
     empty = np.flatnonzero(~visible.any(axis=1))
     if empty.size:

@@ -3,9 +3,10 @@
 Rectangular causal (torch's top-left tril), unequal-length cross-attention, sliding windows and a longer sequence, on the
 square cases' scale and budgets (`step_constants_cases`: `SIGNAL_MODEL_ERROR` plus three jackknife standard errors on the
 covariances, `RMS_MODEL_ERROR` plus three standard errors on the per-entry mean square). Every comparison runs on three
-disjoint blocks of `SIGNAL_SEEDS` seeds and each block passes on its own. The null of every mask case is the prediction of
-the same graph with the mask's structure ignored (and, for covariances, the identity): it fails every comparison, except
-where it has no power (measured; `IDENTITY_IS_NOT_A_NULL`, `RMS_NULL_POWERLESS`, `COHERENCE_NULL_POWERLESS`).
+disjoint blocks of `SIGNAL_SEEDS` seeds and each block passes on its own. The null of every mask case, on the first block,
+is the prediction of the same graph with the mask's structure ignored (and, for covariances, the identity): it fails every
+comparison except where it has no power (measured: `IDENTITY_IS_NOT_A_NULL`, `RMS_NULL_POWERLESS`,
+`COHERENCE_NULL_POWERLESS`).
 """
 from types import SimpleNamespace
 
@@ -127,17 +128,18 @@ def test_keys_no_query_sees_have_exactly_zero_signal(case, name, data):
         assert np.all(np.diag(kernel.within)[:4] > 0)       # the between-sequence part may vanish (W_k's, W_v's at i.i.d.)
 
 
-def _identity(case, data, name):
+def _identity(case, data, name, field):
     n = _executed_passes(data, case, BLOCKS[0])[name].shape[2]
     return SimpleNamespace(within=np.eye(n), across_matrix=np.zeros((n, n)))
 
 
-def _mask_ignored(case, data, name, field="uses"):
+def _mask_ignored(case, data, name, field):
     return getattr(_law(case, data, name, MASK_CASES[case]).delta, field)
 
 
 # The unmasked rectangle's W_q covariance at the i.i.d. law is the identity's within the budget (measured: 0.3 of it), so the
-# identity null has no power there; every other (case, law, name) has some (>= 1.2 of the budget, measured)
+# identity null has no power there; every other (case, law, name) has some (>= 1.2 of the budget, measured). Its loss-kernel
+# null would repeat its uses null: both compare against the same executed covariance
 IDENTITY_IS_NOT_A_NULL = {("cross_4q_6k", None, "W_q")}
 NULLS = [(case, name, data, field, mutant)
          for case in MASK_CASES for name in NAMES for field, data in LAWS
@@ -151,10 +153,10 @@ NULLS = [(case, name, data, field, mutant)
 def test_a_prediction_ignoring_the_masks_structure_fails_the_executed_comparison(case, name, data, field, mutant):
     """The null: the case's executed kernels against the prediction with the mask's structure ignored (same extents), and
     against the identity covariance, on the first seed block: it fails the comparison the shipped rule passes."""
-    predicted = mutant(case, data, name, field) if mutant is _mask_ignored else mutant(case, data, name)
-    with pytest.raises(AssertionError):
-        _assert_matches_executed(predicted, _executed_signal_kernels(name, data, case=case, seeds=BLOCKS[0]),
-                                 _parts(name, data))
+    predicted = mutant(case, data, name, field)
+    executed = _executed_signal_kernels(name, data, case=case, seeds=BLOCKS[0])
+    with pytest.raises(AssertionError, match=r"^\('(within|across)'"):         # the comparison's own assert
+        _assert_matches_executed(predicted, executed, _parts(name, data))
 
 
 # Measured on the first block, |ratio - 1| over the budget: causal_6q_4k's W_q 0.30, window3_T8's W_q 0.92 (no power)
@@ -168,16 +170,17 @@ def test_an_rms_ignoring_the_masks_structure_fails_the_executed_comparison(case,
     assert abs(ratio - 1) > RMS_MODEL_ERROR + 3 * error, (ratio, error)
 
 
-# The step coherence is one number; ignoring the mask leaves it within the budget (measured on the first block) for every
-# projection of window3_T8, W_k and W_v of window3_6q_4k, and W_k (skewed) and W_q of causal_6q_4k
-COHERENCE_NULL_POWERLESS = ({("window3_T8", n) for n in NAMES} | {("window3_6q_4k", "W_k"), ("window3_6q_4k", "W_v"),
-                                                                 ("causal_6q_4k", "W_k"), ("causal_6q_4k", "W_q")})
+# The step coherence is one number; ignoring the mask leaves it within the budget (each cell measured on the first block)
+COHERENCE_NULL_POWERLESS = ({("window3_T8", n, d) for n, d in COHERENCE_LAWS}
+                            | {("window3_6q_4k", n, d) for n, d in COHERENCE_LAWS if n != "W_q"}
+                            | {("causal_6q_4k", n, d) for n, d in COHERENCE_LAWS if n != "W_v"})
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("case,name,data", [(c, n, d) for c in MASK_CASES for n, d in COHERENCE_LAWS
-                                            if (c, n) not in COHERENCE_NULL_POWERLESS])
+                                            if (c, n, d) not in COHERENCE_NULL_POWERLESS])
 def test_a_step_coherence_ignoring_the_masks_structure_fails_the_executed_comparison(case, name, data):
     shared = _law(case, data, name, MASK_CASES[case]).coherence.shared
-    with pytest.raises(AssertionError):
+    _executed_passes(data, case, BLOCKS[0])                         # executed outside the check (cached)
+    with pytest.raises(AssertionError, match=r"^\((np\.float64\()?-?[0-9]"):  # the comparison's (shared, measured, error)
         _assert_shared_matches_executed(shared, name, data, name != "W_k", case, BLOCKS[0])

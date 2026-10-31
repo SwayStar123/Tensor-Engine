@@ -392,12 +392,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          has it);
       4. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
          `SpectralProbe`; P2.12; probe-conditioned spectra are validation inputs only, never derived group constants);
-      5. first-step rules: single-part fixed masks read the visible-key matrix (top-left aligned; findings
-         2026-10-29). Still rejecting, each needing its own law: joint masks and appended keys (bias_k,
-         add_zero_attn: per-key score laws for non-exchangeable keys); rows with no visible key ("blocks"); top-k
-         (its selector-covariance law); sinks (the sink slot in the rows' moments, its parameter-gradient law);
-         queries off the loss length (`Attend.predict` takes the query count from it); soft-capped scores at
-         unequal extents (no record of which queries see each key). Feature concat needs size-weighted forward
+      5. first-step rules: single-part fixed masks read the visible-key matrix (top-left aligned; findings 2026-10-29).
+         Still rejecting, each needing its own law: joint masks and constant parts of an operand (appended keys: bias_k,
+         add_zero_attn; zero tokens: per-position score laws); rows with no visible key ("blocks"); top-k (its
+         selector-covariance law); sinks (the sink slot in the rows' moments, its parameter-gradient law); queries off
+         the loss length (`Attend.predict` takes the query count from it); soft-capped scores at unequal extents (no
+         record of which queries see each key). Feature concat needs size-weighted forward
          marginal statistics and sliced backward statistics; position concat needs a joint cross-part-use law and changed
          position count. Pool likewise still
          needs output position-count propagation (T -> T // ratio while `StepConstants.uses` remains batch * seq_len).

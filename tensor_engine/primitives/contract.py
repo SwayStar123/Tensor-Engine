@@ -194,13 +194,14 @@ class Contract(Primitive):
         a, b = xs
         queries = sc.extent(a)
         keys = first_step_keys(op, sc, b)
-        for x in xs:        # necessary for the score laws: equal per-position variance (a constant part breaks it)
+        # the score rows' law needs equal per-position variance (a constant part breaks it); independent rows reject too
+        for x, side in ((a, "queries"), (b, "keys")):
             variance = np.diag(sc.uses_of(x).within)
             if not np.allclose(variance, variance.mean(), rtol=1e-9, atol=0.0):
                 raise UnsupportedFirstStepError(
-                    op.kind, op, "the score laws take each operand's positions at one law; this operand's "
-                                 f"per-position variance differs across positions ({variance.round(3).tolist()}): "
-                                 "a part with another law, such as a constant token")
+                    op.kind, op, f"the score laws take each operand's positions at one law; the {side}' per-position "
+                                 f"variance differs across positions ({variance.round(3).tolist()}): a part with another "
+                                 "law, such as a constant token")
         query_independent = Uses(equicorrelated(queries, 0.0), 0.0)
         key_independent = Uses(equicorrelated(keys, 0.0), 0.0)
 

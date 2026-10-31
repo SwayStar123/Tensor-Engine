@@ -12,9 +12,11 @@ The score-row law (`softmax.ScoreRows`) and the value transport (`attend`) read 
 `tests/test_attention_mask_signals.py`), rectangular causal (4 x 6, 6 x 4), unequal-length unmasked (4 x 6) and sliding
 windows (3 over T = 8, 4 x 6, 6 x 4) meet the square cases' budgets for covariances, loss kernels, RMS and step
 coherence, with the square cases' gaps (W_q's RMS 0.80-0.85 of the executed; its skewed between-sequence part). The
-prediction with the mask's structure ignored fails the same comparisons. With top-left alignment the keys > queries
-cases are square causal plus never-visible keys; bottom-right alignment (KV cache) is not expressible. Square causal
-T = 16 degrades as recorded and is pinned: W_q / W_v RMS 0.764 / 0.777, W_v's skewed between-sequence kernel 22% off.
+prediction with the mask's structure ignored fails every covariance and loss-kernel comparison, but not all RMS (2 of 18
+cells) and coherence ones (11 of 30, all of window3_T8's): there those checks cannot tell the mask apart. With top-left
+alignment the masked keys > queries cases are square plus never-visible keys; bottom-right alignment (KV cache) is not
+expressible. Square causal T = 16 degrades as recorded and is pinned: W_q / W_v RMS 0.764 / 0.777, W_v's skewed
+between-sequence kernel 22% off.
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
