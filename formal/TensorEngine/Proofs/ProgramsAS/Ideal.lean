@@ -150,7 +150,9 @@ theorem invSq_summable {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) : InvSqR
 /-- The content of `as_rate_ideals_identity`. -/
 theorem as_rate_ideals :
     RateIdeal ProbRate ∧ RateIdeal SummableRate ∧ RateIdeal InvSqRate ∧
-      ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) → InvSqRate a → SummableRate a :=
-  ⟨rateIdeal_probRate, rateIdeal_summableRate, rateIdeal_invSqRate, fun _ => invSq_summable⟩
+      ∀ I : (ℕ → ENNReal) → Prop, RateIdeal I → ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) →
+        (InvSqRate a → I a) ∧ (I a → ProbRate a) :=
+  ⟨rateIdeal_probRate, rateIdeal_summableRate, rateIdeal_invSqRate,
+    fun _ hI _ h1 => ⟨fun ⟨_, hC, h⟩ => hI.of_inv_sq h1 hC h, hI.null⟩⟩
 
 end TensorEngine.ProgramsAS
