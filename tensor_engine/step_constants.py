@@ -1027,8 +1027,6 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
         raise NotImplementedError("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
     ctx = replace(model.ctx, seq_len=seq_len, notes={})
     data = data or DataLaw()
-    if data.transitions is not None:
-        raise NotImplementedError("first-step constants of a Markov data law: its targets depend on the inputs")
     sc = StepContext(ctx, batch, seq_len, data.tokens)
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)

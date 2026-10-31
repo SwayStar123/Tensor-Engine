@@ -358,6 +358,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
             own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP, single_plain_linear_use)
             population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP, single_plain_linear_use)
             stated_filter = type(transform).momentum_filter is not Transform.momentum_filter
+            # the filter's decay r at EngineOptimizer's default betas (the bound is checked at the executed defaults)
             decay = transform.momentum_filter((0.9, 0.99))[2] if stated_filter else None
             persistence = _persistence(law, drift, g.read_fan_in.le(frame), decay)
         if name not in depth:

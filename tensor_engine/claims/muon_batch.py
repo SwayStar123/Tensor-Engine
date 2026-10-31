@@ -42,7 +42,7 @@ _NETWORK = (
     "∂L/∂U = (1/B) Σ_b (δx1_b ⊙ act'(h1_b)) x_bᵀ/n, ∂L/∂v = (1/B) Σ_b ℓ'(f_b) act(h2_b)/n; they are the coordinate "
     "derivatives of L (`muon_batch_gradient`, act' and ℓ' being the derivatives). U and v take μP SGD steps (learning "
     "rate η n in this gauge: the engine's SGD exponents; `bStepU`, `bStepV`). W takes executed Muon steps "
-    "(`Programs.GenX.Muon.muonStep` = tensor_engine/calculus.Orthogonal.execute then `EngineOptimizer._step` on its free "
+    "(`Programs.GenX.Muon.muonStep` = tensor_engine/calculus.Orthogonal.execute then `EngineOptimizer.step` on its free "
     "path: sphere=False): with G = ∂L/∂W the buffer M ← μ M + G (M_0 = 0), "
     "the direction O = `Ops.orthogonalise ks (ε0/√n) (G + μ M)` (Nesterov; Frobenius normalisation 1/(‖·‖_F + eps), then "
     "ks Newton-Schulz steps with Muon's quintic; the Lean op is differential-tested against "
