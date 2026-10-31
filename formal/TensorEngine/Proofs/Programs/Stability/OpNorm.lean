@@ -32,25 +32,27 @@ lemma eighty_one_exp_lt_one : 81 * Real.exp (-8) < 1 := by
   rw [Real.exp_neg, ← div_eq_mul_inv, div_lt_one (Real.exp_pos 8)]
   exact h8
 
-/-- The bad event of one matrix at width n has probability at most (81 e^(−8))^n. -/
-lemma opNorm_bad_le (M : ℕ) (w : Fin M) (n : ℕ) :
-    matsLaw M n {Ws | ¬ OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) 8}
-      ≤ ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) := by
+/-- Law-free union bound: if every net bilinear form exceeds t √n with probability ≤ δ under P, then
+    ‖W_w / √n‖ > 2 t with probability ≤ 81^n δ. -/
+lemma opNorm_bad_le_of_tail {M n : ℕ} (P : Measure (Idx M n → ℝ)) (w : Fin M) {t δ : ℝ} (ht : 0 ≤ t)
+    (hδ : 0 ≤ δ) (htail : ∀ u v : Fin n → ℝ, (∑ i, u i ^ 2) * (∑ j, v j ^ 2) ≤ 1 →
+      P {Ws | t * Real.sqrt n ≤ ∑ i, ∑ j, u i * Ws (w, i, j) * v j} ≤ ENNReal.ofReal δ) :
+    P {Ws | ¬ OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) (2 * t)} ≤ ENNReal.ofReal (81 ^ n * δ) := by
   obtain ⟨N, hN1, hcov, hcard⟩ := exists_net (n := n) (by norm_num : (0 : ℝ) < 1 / 4)
-  have hsub : {Ws : Idx M n → ℝ | ¬ OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) 8}
-      ⊆ ⋃ p ∈ N ×ˢ N, {Ws | 4 * Real.sqrt n ≤ ∑ i, ∑ j, p.1 i * Ws (w, i, j) * p.2 j} := by
+  have hsub : {Ws : Idx M n → ℝ | ¬ OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) (2 * t)}
+      ⊆ ⋃ p ∈ N ×ˢ N, {Ws | t * Real.sqrt n ≤ ∑ i, ∑ j, p.1 i * Ws (w, i, j) * p.2 j} := by
     intro Ws hW
     by_contra hcon
     simp only [Set.mem_iUnion, not_exists, Set.mem_ofPred_eq, not_le] at hcon
     apply hW
-    have h := opNormLe_of_net (fun i j => blk Ws w i j / Real.sqrt n) (ε := 1 / 4) (t := 4)
-      (by norm_num) (by norm_num) (by norm_num) N hN1 hcov (fun u hu v hv => ?_)
-    · have h8 : (4 : ℝ) / (1 - 2 * (1 / 4)) = 8 := by norm_num
+    have h := opNormLe_of_net (fun i j => blk Ws w i j / Real.sqrt n) (ε := 1 / 4) (t := t)
+      (by norm_num) (by norm_num) ht N hN1 hcov (fun u hu v hv => ?_)
+    · have h8 : t / (1 - 2 * (1 / 4)) = 2 * t := by ring
       rwa [h8] at h
     have hlt := hcon (u, v) (mem_product.2 ⟨hu, hv⟩)
     rcases Nat.eq_zero_or_pos n with hn | hn
     · subst hn
-      simp
+      simpa using ht
     have hs : 0 < Real.sqrt n := Real.sqrt_pos.2 (Nat.cast_pos.2 hn)
     have he : ∑ i, ∑ j, u i * (blk Ws w i j / Real.sqrt n) * v j
         = (∑ i, ∑ j, u i * Ws (w, i, j) * v j) / Real.sqrt n := by
@@ -71,32 +73,40 @@ lemma opNorm_bad_le (M : ℕ) (w : Fin M) (n : ℕ) :
   have hcard9 : (N.card : ℝ) ≤ 9 ^ n := by
     have : (1 + 2 / (1 / 4 : ℝ)) = 9 := by norm_num
     rwa [this] at hcard
+  calc P {Ws | ¬ OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) (2 * t)}
+      ≤ P (⋃ p ∈ N ×ˢ N, {Ws | t * Real.sqrt n ≤ ∑ i, ∑ j, p.1 i * Ws (w, i, j) * p.2 j}) :=
+        measure_mono hsub
+    _ ≤ ∑ p ∈ N ×ˢ N, P {Ws | t * Real.sqrt n ≤ ∑ i, ∑ j, p.1 i * Ws (w, i, j) * p.2 j} :=
+        measure_biUnion_finset_le _ _
+    _ ≤ ∑ p ∈ N ×ˢ N, ENNReal.ofReal δ := by
+        refine sum_le_sum fun p hp => ?_
+        obtain ⟨hp1, hp2⟩ := mem_product.1 hp
+        exact htail p.1 p.2
+          (by
+            have := mul_le_mul (hnorm _ hp1) (hnorm _ hp2) (sum_nonneg fun _ _ => sq_nonneg _) zero_le_one
+            linarith)
+    _ = ENNReal.ofReal ((N.card : ℝ) * N.card * δ) := by
+        rw [sum_const, card_product, nsmul_eq_mul, ENNReal.ofReal_mul (by positivity),
+          ENNReal.ofReal_mul (by positivity), ENNReal.ofReal_natCast, Nat.cast_mul]
+    _ ≤ ENNReal.ofReal (81 ^ n * δ) := by
+        refine ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_right ?_ hδ)
+        rw [show (81 : ℝ) ^ n = 9 ^ n * 9 ^ n by rw [← mul_pow]; norm_num]
+        have h0 : (0 : ℝ) ≤ N.card := Nat.cast_nonneg _
+        exact mul_le_mul hcard9 hcard9 h0 (by positivity)
+
+/-- The bad event of one matrix at width n has probability at most (81 e^(−8))^n. -/
+lemma opNorm_bad_le (M : ℕ) (w : Fin M) (n : ℕ) :
+    matsLaw M n {Ws | ¬ OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) 8}
+      ≤ ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) := by
   have hexp : Real.exp (-((4 * Real.sqrt n) ^ 2) / 2) = Real.exp (-8) ^ n := by
     rw [← Real.exp_nat_mul, mul_pow, Real.sq_sqrt (Nat.cast_nonneg n)]
     congr 1
     ring
-  calc matsLaw M n {Ws | ¬ OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) 8}
-      ≤ matsLaw M n (⋃ p ∈ N ×ˢ N, {Ws | 4 * Real.sqrt n ≤ ∑ i, ∑ j, p.1 i * Ws (w, i, j) * p.2 j}) :=
-        measure_mono hsub
-    _ ≤ ∑ p ∈ N ×ˢ N, matsLaw M n {Ws | 4 * Real.sqrt n ≤ ∑ i, ∑ j, p.1 i * Ws (w, i, j) * p.2 j} :=
-        measure_biUnion_finset_le _ _
-    _ ≤ ∑ p ∈ N ×ˢ N, ENNReal.ofReal (Real.exp (-8) ^ n) := by
-        refine sum_le_sum fun p hp => ?_
-        obtain ⟨hp1, hp2⟩ := mem_product.1 hp
-        rw [← hexp]
-        exact bilinear_tail w (fun i => p.1 i) (fun j => p.2 j)
-          (by
-            have := mul_le_mul (hnorm _ hp1) (hnorm _ hp2) (sum_nonneg fun _ _ => sq_nonneg _) zero_le_one
-            linarith) (by positivity)
-    _ = ENNReal.ofReal ((N.card : ℝ) * N.card * Real.exp (-8) ^ n) := by
-        rw [sum_const, card_product, nsmul_eq_mul, ENNReal.ofReal_mul (by positivity),
-          ENNReal.ofReal_mul (by positivity), ENNReal.ofReal_natCast, Nat.cast_mul]
-    _ ≤ ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) := by
-        refine ENNReal.ofReal_le_ofReal ?_
-        rw [mul_pow, show (81 : ℝ) ^ n = 9 ^ n * 9 ^ n by rw [← mul_pow]; norm_num]
-        have h0 : (0 : ℝ) ≤ N.card := Nat.cast_nonneg _
-        have := mul_le_mul hcard9 hcard9 h0 (by positivity)
-        exact mul_le_mul_of_nonneg_right this (by positivity)
+  have h := opNorm_bad_le_of_tail (matsLaw M n) w (t := 4) (δ := Real.exp (-8) ^ n) (by norm_num)
+    (by positivity) fun u v huv => by
+      rw [← hexp]
+      exact bilinear_tail w u v huv (by positivity)
+  rwa [show (2 : ℝ) * 4 = 8 by norm_num, ← mul_pow] at h
 
 /-- Every matrix of the family, scaled by 1/√n, has operator norm ≤ 8 with probability → 1. -/
 theorem opNormBoundC_eight (M : ℕ) : OpNormBoundC M 8 := by
