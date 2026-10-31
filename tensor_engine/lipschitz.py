@@ -22,7 +22,8 @@ returns `unbounded(reason)`, which propagates with its reason. Bounds are for ex
 for the model's mode (in training, dropout's 1/(1 - p)). Premise symbols: a normalisation's global constant is
 1/sqrt(eps), attained near a zero input; a floor on its input RMS (`normaliser`, `measured_floors`) replaces it. An op
 reading heads (attention's scores and average) is bounded at worst by an input whose energy sits in one head, which
-grows with the head count; a ratio bound on every head's RMS to its slot's (`spread`, `measured_spreads`) replaces it.
+grows with the head count; a stated bound on every head's RMS to its slot's (`spread`; `measured_spreads` reads one
+at a shape, it is not derived from the rules, and training can concentrate a head) replaces it.
 
 A size factor is a `const` recording its monomial in the scaling axes (`extent`, `factor`), so the constants' growth
 can be derived (`lipschitz_growth`). For growth along depth, `certify` also runs each stream's block once on a symbolic
@@ -523,7 +524,9 @@ class Certificate:
                  if s.startswith((FLOOR, SPREAD))}
         return {s: f"every group {s[len(FLOOR):]} normalises has RMS at least 1/{s} at both points compared"
                 if s.startswith(FLOOR) else f"every head {s[len(SPREAD):]} reads has RMS at most {s} times its slot's, "
-                                            "at both points compared and in their difference"
+                                            "at both points compared and in their difference (a stated premise, "
+                                            "measured at one shape by `measured_spreads`, not derived from the rules: "
+                                            "training can concentrate a head)"
                 for s in sorted(names)}
 
     def explain(self, bound: Bound, values: Mapping[str, float]) -> list[str]:

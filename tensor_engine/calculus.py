@@ -47,7 +47,7 @@ from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
-from .tangent import UnitBall
+from .unit_ball import UnitBall
 
 if TYPE_CHECKING:
     from .solve import ParamResult
@@ -1444,16 +1444,14 @@ TANGENT_STEP = Stated(
     "tangent step: undamped, unit norm, the transform's step size",
     "The tangent step (`tangent`) is undamped by choice (eps None, noise powers (0, None)): scale-invariant and "
     "discontinuous where the gradient's tangent part vanishes, so that part is assumed to stay above two floors "
-    "(`state['tangent_share']`, `['tangent_rounding']`). Below the projection's float64 rounding bound "
-    "(`tangent.Normal.rounding`) it is undetermined and the step is zero. The gradient's own dtype rounding (about eps "
-    "of its dtype) is not covered: a float32 gradient in the normal space still takes a unit step along its rounding's "
-    "direction. The step has unit norm and is optimal to the relative gap `tangent_gap`; in a max of uses' norms (a "
-    "tied parameter) it is the governing use's step divided by s = max(1, the uses' norms of it), of norm 1/s there "
-    "and within max(1, C) / (1 - gap) of the optimum over every use's ball, where s <= max(1, C) is Θ(1) along the "
-    "scaling axes only because the governing use is derived up to Θ(1) (`ParamNorm.governs`). The rules read its entry "
-    "scale and per-use output change as the transform's LMO step's: the normal space (n(n+1)/2 of a tall n-column "
-    "Stiefel matrix's m n directions; one per sphere) removes a bounded fraction of the step's directions and of its "
-    "action on the inputs.")
+    "(`state['tangent_share']`, `['tangent_rounding']`). The projection's float64 rounding floor "
+    "(`tangent.Normal.rounding`) is modelled, conservative, not derived: below it the tangent part is undetermined and "
+    "the step is zero. The gradient's own dtype rounding is not covered: a float32 gradient in the normal space still "
+    "takes a unit step along its rounding's direction. The step has unit norm, optimal to the relative gap "
+    "`tangent_gap`; in a max of uses' norms (a tied parameter) it is the governing use's step divided by "
+    "s = max(1, the uses' norms of it), within max(1, C) / (1 - gap) of the optimum over every use's ball "
+    "(`ParamNorm.governs`). The rules read its entry scale and per-use output change as the transform's LMO step's: the "
+    "normal space removes a bounded fraction of the step's directions and of its action on the inputs.")
 
 
 def no_unit_ball(transform: Transform) -> str:

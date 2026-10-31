@@ -894,30 +894,26 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - the run-to-run noise floor for the JUPITER protocol.
     - **superset of Modula (2026-10-23).** Missing today:
       - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied or packed parameter's step
-        is within a factor C of steepest descent in the max of its uses' norms (`max_norm`; for an exact own step, which
-        the executed Newton-Schulz one is not); `Dual(exact=True)` solves it exactly at one SVD per operator use per
-        ADMM iteration, a gradient-dependent number of them, too slow as a default. The default step is steepest only
-        where the governing use's C <= 1: a base proxy with d < sqrt(vocab) (d = 128, vocab 32000: C = 1.4) runs the
-        within-C step and `exact=True` is too slow there, so its tuned base constants carry an O(1) proxy-vs-target
-        factor of at most C. A max no use's norm bounds along the
-        scaling axes is refused, and the uses' derived multipliers are not in their norms (findings 2026-10-30). A tied
-        lookup's change grows like n^(1/2) at 128 positions, d <= 128 (hypothesis: d below its gradient's rank):
-        `Dual(rank="auto")`, which reads that rank, is not validated on it. Width transfer of one base lr under DUAL is
-        validated only by CPU conformance; a GPU lr sweep is not packaged. Grouped W_o's 4-16 head crossover is
+        is within a factor C of steepest descent in the max of its uses' norms for an exact own step (`max_norm`); the
+        executed Newton-Schulz one is not exact. `Dual(solve=True)` solves it by ADMM where C > 1, at one SVD per
+        operator use per iteration, too slow as a default: a base proxy with d < sqrt(vocab) (d = 128, vocab 32000:
+        C = 1.4) runs the within-C step, so its tuned base constants carry an O(1) proxy-vs-target factor of at most C.
+        A max no use's norm bounds along the scaling axes is refused; the uses' derived multipliers are not in their
+        norms (findings 2026-10-30). A tied lookup's change grows like n^(1/2) at 128 positions, d <= 128 (hypothesis:
+        d below its gradient's rank): `Dual(rank="auto")` is not validated on it. Width transfer of one base lr under
+        DUAL is validated only by CPU conformance; a GPU lr sweep is not packaged. Grouped W_o's 4-16 head crossover is
         unexplained, steeper under DUAL through the lookup's column step (findings 2026-10-23). Lr-free nulls assume
         dense pure-noise gradients; a lookup on a sphere (Sphere(DUAL)) gets column-sparse ones, not modelled.
       - *Lipschitz certificates* (`lipschitz`, done). Open:
         - the heads' spread premise (`lipschitz.spread`) covers attention's scores and average, not the delta rule's
-          heads; it is measured, not derived from the rules;
+          heads; it is measured at one shape, not derived from the rules, and training can concentrate a head;
         - Sinkhorn's 4^iters (a contraction argument needs more than the bound algebra's sums, products, min and max);
         - no rule: grouped convolution and unsplit spatial unfold (two dims in one executed axis), batch-statistics
           norms, position sums (the constant is the reduced count, which the certificate's context does not carry);
           no finite bound: top-k routing and key masks;
-        - growth (`lipschitz_growth.exponents`) along depth only for blocks
-          affine in their stream input's magnitude with a Lipschitz constant free of it (pre-norm streams); unit
-          scaling's op constants, fixed tables and dim-read key counts have no derived growth. Theta(1) along depth at
-          alpha = 1 hides exp(sum c) (findings 2026-10-30): a certificate tight in depth needs more than the bound
-          algebra.
+        - growth (`lipschitz_growth.exponents`) along depth only for blocks affine in their stream input's magnitude with
+          a Lipschitz constant free of it (pre-norm streams); unit scaling's op constants, fixed tables and dim-read
+          key counts have none. Theta(1) along depth at alpha = 1 hides exp(sum c) (findings 2026-10-30).
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
         soundness (unit-scaling gauge; precision-range lint pending).
 

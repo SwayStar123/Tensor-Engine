@@ -29,7 +29,9 @@ ASSUMED = (
     "with entries O(the derived step), no cancellation between the init and the trained part; the step part is exact "
     "for aligned and flat-spectrum steps and an upper bound for the other structures (sign, independent)",
     "along a ray growing the block count, every layer's weight norms are in the same Theta class",
-    "dense inputs' magnitudes and the normalisers' floors are Theta(1); the head spreads are too where `typical`",
+    "dense inputs' magnitudes and the normalisers' floors are Theta(1)",
+    "where `typical`, the head spreads are Theta(1): a stated premise, measured at one shape (`measured_spreads`), not "
+    "derived from the rules; training can concentrate a head",
     "exponents ignore log factors (the measured spread grows like sqrt(log heads)); a product of blocks at total "
     "exponent 0 is bounded only if the blocks' factors carry none",
     "along a ray growing the block count the recurrence reads its per-block exponents as exact (two-sided, the "

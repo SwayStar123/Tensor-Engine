@@ -1,8 +1,8 @@
 # Done
-- **DUAL for tied and packed parameters (2026-10-30).** A parameter whose uses read it differently or in slices steps
-  in the max of their norms (`max_norm`): the governing use's own step rescaled into every ball; for an exact own
+- **DUAL for tied and packed parameters (2026-10-30).** A parameter whose uses read it differently or in slices takes
+  the governing use's own step rescaled into every use's ball (`max_norm`); for an exact own
   step (not Newton-Schulz's) within the norms' ratio C of steepest descent and steepest when C <= 1 (claim
-  `max_norm_step`). `exact=True` adds a certified ADMM solve.
+  `max_norm_step`). `Dual(solve=True)` adds a certified ADMM solve where C > 1; where C <= 1 it runs the own step.
   Tied embeddings and packed MHA biases derive and execute.
 - **Lipschitz certificates' growth (Modula superset, task 30 goal 3, 2026-10-30).** Size factors are `Bound` constants
   carrying their monomial (`extent`, `factor`); `lipschitz_growth.exponents` derives each constant's upper exponent
