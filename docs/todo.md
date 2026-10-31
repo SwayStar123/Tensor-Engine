@@ -799,6 +799,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        what is modelled. Rules carry no optimizer identity, so rules from `parameterize(d, ADAM)` executed with a Muon
        descriptor are not refused. `parameterize` renders a derivation with `issues` (export and `lint` carry them).
        Merged or split storage (grouped convolution) names no per-dim sizes: setup sizes it by `round(base * ratio)`.
+       A random pool bias on overlapping blocks refuses its init moment (the blocks share bias entries).
        Masks built from shapes (position comparisons) are classified like fixed masks; runtime key-padding and other
        data-dependent attention masks still need a stated visible-count law, a mask-kind rule
        and exact broadcast-gradient execution.
