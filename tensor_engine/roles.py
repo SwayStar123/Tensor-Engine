@@ -94,18 +94,21 @@ def depth_tied_residuals(graph: Graph) -> list[str]:
 
 
 def _per_block(op: Op, graph: Graph) -> bool:
-    """Whether ``op`` reads something each block holds its own of: a parameter not shared across depth
-    (`Graph.tie_depth`), a per-layer fixed buffer (`GraphModel.fixed_buffer`) or a fresh noise draw
+    """Whether ``op`` reads something that differs across blocks at init: a parameter not shared across depth
+    (`Graph.tie_depth`) that starts as a random draw (`Primitive.random_param`; a gain's ones or a zero bias are the same
+    in every block) or was pretrained, a per-layer fixed buffer (`GraphModel.fixed_buffer`) or a fresh noise draw
     (`Primitive.noise_channel`)."""
-    return ((op.param is not None and op.param.name not in graph.depth_tied) or "buffer" in op.attrs
-            or of(op).noise_channel(op) is not None)
+    per_block = (op.param is not None and op.param.name not in graph.depth_tied
+                 and (of(op).random_param(op) or op.param.pretrained is not None))
+    return per_block or "buffer" in op.attrs or of(op).noise_channel(op) is not None
 
 
 def identical_writes(graph: Graph) -> list[str]:
-    """The output names of the stream updates whose write is the same vector in every block: the update and what it
-    reads besides its stream (input 0) are computed from nothing that differs across blocks (not the stream, nothing
-    `_per_block`; a tensor computed before the stream is read once by every block). The L writes then add coherently,
-    L and not sqrt(L) (claims.RESIDUAL_DEPTH_SUMS (2), attained by identical blocks), as do their changes."""
+    """The output names of the stream updates whose write is the same vector in every block at init: the update and
+    what it reads besides its stream (input 0) are computed from nothing that differs across blocks (not the stream,
+    nothing `_per_block`; a tensor computed before the stream is read once by every block). The L writes then add
+    coherently, L and not sqrt(L) (claims.RESIDUAL_DEPTH_SUMS (2), attained by identical blocks); their changes are
+    read coherently too, the bound."""
     out = []
     for block in blocks(graph).values():
         varies = {id(block.stream)}

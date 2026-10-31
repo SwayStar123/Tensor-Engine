@@ -847,9 +847,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
     **Architecture lint (release item, 2026-10-23; what is done: `docs/done.md`).** Open:
     - a precision-range check;
-    - init depth sums the rules do not derive (lint: unchecked where the change sum alone vanishes): nGPT's residual
-      (claims.NORMALIZED_RESIDUAL_FORWARD gives only the unit RMS), and depth-tied `hyper_residual`, whose forward
-      bound (claims.HYPER_DEPTH_BOUND) reads the writes orthogonal across blocks even when they are the same;
+    - **soundness gap:** `hyper_residual`'s forward bound (claims.HYPER_DEPTH_BOUND) reads the writes orthogonal
+      across blocks even when they are read as one vector (`Assumptions.depth_tied`), so it accepts unstable stacks:
+      the fully tied `conformance_graph` at fixed L^-1/2 derives with no issue (coherent writes L^½ of the stream).
+      The residual's coherent Require does not carry over as is: the writes are transported by the mixing products,
+      and the transport claim (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT) is in max / summed norm, not RMS, so it needs a
+      coherent transported-sum claim, then the rule in Python and `Rules/Forward.lean`; lint's init sum follows it;
+    - nGPT's residual derives no init depth sum (claims.NORMALIZED_RESIDUAL_FORWARD gives only the unit RMS): lint
+      reports it unchecked where the change sum alone vanishes;
+    - identical writes (`roles.identical_writes`) make a tied weight's gradient sum coherent only when every update of
+      its block is depth-tied (`solve._tied_gradient_gains`): a depth-tied projection in a block with untied updates
+      sums as sqrt L although its input is the same; extending it per parameter needs a stated assumption about the
+      stream gradients' coherence across blocks;
     - the demo (`experiments/lint_demo.py`) on the MoE and SD3 models once task 27 lands (`starved` on a real model),
       and on the frontier replicas; claims about real models only after checking the actual architecture;
     - **Index-level liveness** (the dead-parameter check, generalised). Each primitive states, per axis (position,

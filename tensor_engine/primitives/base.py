@@ -412,7 +412,12 @@ class Primitive:
     def depth_share(self, op: Op, derivation) -> DepthShare:
         """For a stream update (``stream_role`` "update"): its L blocks' writes summed over depth as its rules sum them,
         from ``derivation``'s scales."""
-        raise NotImplementedError(f"{self.kind} is not a stream update")
+        raise NotImplementedError(f"{self.kind} defines no depth sum of its blocks' writes")
+
+    def random_param(self, op: Op) -> bool:
+        """Whether the op's parameter starts as a random draw: not zero-initialised, not equal entries
+        (``constant_param``)."""
+        return not op.param.zero_init and not self.constant_param
 
     def keeps_entries(self, op: Op) -> bool:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
