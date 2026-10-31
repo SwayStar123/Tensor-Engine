@@ -170,7 +170,7 @@ def Expr.emitFree : Expr → Bool
   | .case _ cases => cases.emitFree
   | .updateGains fi fo _ positions rank => fi.emitFree && fo.emitFree && positions.emitFree && rank.emitFree
   | .propagationGain fi fo share => fi.emitFree && fo.emitFree && share.emitFree
-  | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .ref _ | .fail _ => true
+  | .input _ | .change _ | .var _ | .item _ _ | .deviation _ _ | .attr _ | .unit | .none | .ref _ | .fail _ => true
 
 def Args.emitFree : Args → Bool
   | .nil => true
@@ -185,7 +185,7 @@ def Cond.emitFree : Cond → Bool
   | .le a b => a.emitFree && b.emitFree
   | .not c => c.emitFree
   | .and a b | .or a b => a.emitFree && b.emitFree
-  | .flag _ | .strIn _ _ => true
+  | .flag _ | .strIn _ _ | .seen _ _ | .deviatingAlong _ => true
 end
 
 theorem ke_envVar (env : Env) (v : Var) : KE (env.var v) := by
@@ -204,6 +204,14 @@ theorem ke_envStr (env : Env) (s : Str) : KE (env.str s) := by
       | exact ke_structureOf _ _
       | exact ke_pure _
       | exact ke_bind (ke_need _ _) fun _ => ke_need _ _
+
+theorem ke_copyDeviation (env : Env) (input : Nat) (axis : String) : KE (env.copyDeviation input axis) := by
+  unfold Env.copyDeviation
+  ke_tac
+
+theorem ke_deviatingAlong (env : Env) (axis : String) : KE (env.deviatingAlong axis) := by
+  unfold Env.deviatingAlong
+  ke_tac
 
 theorem ke_claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
     KE (claimTerms c args present) := by
@@ -330,6 +338,9 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     have := ke_eval env gain h.2
     simp only [eval]; ke_tac
   | .emit channel e, h => by simp [Expr.emitFree] at h
+  | .deviation input axis, _ => by
+    simp only [eval]
+    exact ke_bind (ke_copyDeviation env input axis) fun _ => ke_pure _
   | .acting _ _ _ _, h => by simp [Expr.emitFree] at h
   | .actingClaim _ _ _ _ _, h => by simp [Expr.emitFree] at h
   | .seq effect next, h => by
@@ -382,6 +393,12 @@ theorem ke_holds (env : Env) : ∀ c : Cond, c.emitFree = true → KE (holds env
     have := ke_eval env e h
     simp only [holds]; ke_tac
   | .flag f, _ => by simp only [holds]; exact ke_pure _
+  | .seen input axis, _ => by
+    simp only [holds]
+    exact ke_bind (ke_copyDeviation env input axis) fun _ => ke_pure _
+  | .deviatingAlong axis, _ => by
+    simp only [holds]
+    exact ke_deviatingAlong env axis
   | .strIn s values, _ => by
     have := ke_envStr env s
     simp only [holds]; ke_tac
@@ -423,18 +440,10 @@ theorem ke_runDelta (op : OpInfo) (hk : op.kind ∉ emittingKinds) (rs : RuleSet
     (ctx : Ctx) : KE (rs.runDelta op xs ds p ctx) :=
   ke_eval _ _ (delta_emitFree op.kind hk rs hrs)
 
-theorem ke_hyperMixed (op : OpInfo) (dMixing : Option Exp) (deviations means : List Exp) (sources : Exp) :
-    KE (hyperMixed op dMixing deviations means sources) := by
-  unfold hyperMixed
-  ke_tac
-
 /-- The delta rule of every op kind outside `emittingKinds` emits nothing. -/
 theorem ke_delta (op : OpInfo) (hk : op.kind ∉ emittingKinds) (xs : List Exp) (ds : List (Option Exp))
     (p : Option ParamScales) (ctx : Ctx) : KE (delta op xs ds p ctx) := by
-  have hhr : (op.kind == "hyper_residual") = false := by
-    simp only [emittingKinds] at hk; simpa using fun h => hk (by simp [h])
   unfold delta
-  simp only [hhr, Bool.false_eq_true, ite_false, if_false]
   have h1 := ke_effectiveCount
   have h2 := ke_sumGains
   have h3 := ke_alignedGain
@@ -445,13 +454,12 @@ theorem ke_delta (op : OpInfo) (hk : op.kind ∉ emittingKinds) (xs : List Exp) 
   have h9 := ke_nth (α := Option Exp)
   have h10 := ke_ctxFactor
   have h11 := ke_bounded
-  have h13 := ke_hyperMixed
   have h14 := ke_propagationGain
   ke_tac
   all_goals first
     | exact h1 _ _ _ | exact h2 _ _ _ | exact h3 _ _ | exact h4 _ _ | exact h6 _ _ _ _ _
     | exact h7 _ _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h10 _ | exact h11 _
-    | exact h13 _ _ _ _ _ | exact h14 _ _ _
+    | exact h14 _ _ _
     | exact ke_runDelta op hk _ ‹_› _ _ _ _
 
 end TensorEngine.Rules
