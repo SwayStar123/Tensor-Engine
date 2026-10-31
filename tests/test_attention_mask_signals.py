@@ -7,9 +7,9 @@ covariances, `RMS_MODEL_ERROR` plus three standard errors on the per-entry mean 
 disjoint blocks of `SIGNAL_SEEDS` seeds and each block passes on its own. The null of every mask case, on the first block,
 is the prediction of the same graph with the mask's structure ignored (and, for covariances, the identity): it fails every
 comparison except where it has no power (measured: `IDENTITY_IS_NOT_A_NULL`, `RMS_NULL_POWERLESS`,
-`COHERENCE_NULL_POWERLESS`). A slot case's null reads the slot as an ordinary Gaussian key (no score classes) and runs only
-on the slot's own gradient: one slot among 5 or 7 keys leaves every kernel (at most 0.55 of the budget), every step coherence
-and W_k's and W_v's RMS within budget, and W_q's RMS barely outside it (untested), so those checks cannot tell it apart.
+`COHERENCE_NULL_POWERLESS`). A slot case's null reads the slot as an ordinary Gaussian key (no score classes) and runs on
+the RMS (`SLOT_NULL_POWERLESS`): one slot among 5 or 7 keys leaves every kernel (at most 0.55 of the budget), every step
+coherence and W_k's and W_v's RMS within budget, so those checks cannot tell it apart.
 """
 from types import SimpleNamespace
 
@@ -213,17 +213,18 @@ def test_an_rms_ignoring_the_masks_structure_fails_the_executed_comparison(case,
 
 
 # The slot read as a Gaussian key, engine over executed on the first block (|ratio - 1| over the budget in brackets):
-# the value slot 3.8x (5.8) at T = 4 and 8.7x (8.6) for 4 x 6, 4 x 6's key slot 2.6x (2.7); T = 4's key slot 1.15x (0.39)
-# has no power. Not tested: it moves W_q's RMS to 0.69 (1.2 and 1.25) and leaves W_k's / W_v's at 0.93 / 0.78 (0.27 /
-# 0.96) at T = 4 and 1.00 / 0.80 (0.01 / 0.88) for 4 x 6
-SLOT_NULL_POWERLESS = {("zero_slot_T4", "k")}
+# the value slot 3.8x (5.8) at T = 4 and 8.7x (8.6) for 4 x 6, 4 x 6's key slot 2.6x (2.7), W_q 0.69 (1.2, 1.25); no
+# power: T = 4's key slot 1.15x (0.39), W_k / W_v 0.93 / 0.78 (0.27 / 0.96) at T = 4 and 1.00 / 0.80 (0.01 / 0.88) for 4 x 6
+SLOT_NULL_POWERLESS = {("zero_slot_T4", "k"), *((c, n) for c in SLOT_CASES for n in ("W_k", "W_v"))}
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("case,label", [(c, x) for c in SLOT_CASES for x in "kv" if (c, x) not in SLOT_NULL_POWERLESS])
-def test_a_slot_read_as_a_gaussian_key_fails_the_executed_slot_rms(case, label, monkeypatch):
+@pytest.mark.parametrize("case,target", [(c, x) for c in SLOT_CASES for x in ("k", "v", *NAMES)
+                                         if (c, x) not in SLOT_NULL_POWERLESS])
+def test_a_slot_read_as_a_gaussian_key_fails_the_executed_rms(case, target, monkeypatch):
+    """The slot's gradient (``target`` "k" / "v") or a projection's, against the executed, with no score classes."""
     monkeypatch.setattr(contract, "_score_classes", lambda *args: None)
-    ratio, error = _slot_rms_ratio(case, label, BLOCKS[0])
+    ratio, error = (_slot_rms_ratio if target in "kv" else _rms_ratio)(case, target, BLOCKS[0])
     assert abs(ratio - 1) > RMS_MODEL_ERROR + 3 * error, (ratio, error)
 
 
