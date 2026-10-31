@@ -6,6 +6,7 @@
    `good_of_same_limit` identifies with the limit row map of `good_frozen`. -/
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
+import TensorEngine.Proofs.Programs.InProb.Prob
 import TensorEngine.Proofs.Programs.Univ.General
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -22,7 +23,7 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
 theorem gvarsT_xM_momentFree {φ' : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hφ : GenX.MomentFree φ')
     (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (n k : ℕ) :
     GenX.gvarsT mat tr (GenX.xM σ φ' ψ) n k = gvarsT mat tr σ (fun a u => φ' a 0 u) n k := by
-  have hx : GenX.xM σ φ' ψ = GenX.xM σ (phiMF fun a u => φ' a 0 u) psi0 := by
+  have hx : (fun {n} => GenX.xM σ φ' ψ (n := n)) = fun {n} => GenX.xM σ (phiMF fun a u => φ' a 0 u) psi0 (n := n) := by
     funext n a G j
     exact congrArg (σ a * ·) (hφ a _ 0 _)
   rw [hx]
@@ -71,7 +72,7 @@ theorem good_frozen_univ (hμ : Std μ) (hs : SubG μ) (S : Finset (Fin M))
     (fun f => ∫ ξ, f (zG mat tr σ (fun a u => GenX.phiFrozen mat tr σ φ ψ K a 0 u) k
       (thetaStarG mat tr σ (fun a u => GenX.phiFrozen mat tr σ φ ψ K a 0 u) k k) ξ) ∂(stdPi k))
     (fun f L p hf ε hε => master_univ_mix hμ hs.integrable_abs_pow S mat tr σ _ hφ0 k f L p hf ε hε)
-    fun f L p hf ε hε => netsorGen_master_free mat tr σ (fun a => polySmooth_pseudoLipschitz (hφ0 a)) k f L p hf ε hε
+    fun f L p hf ε hε => netsorGen_master_free mat tr σ _ (fun a => polySmooth_pseudoLipschitz (hφ0 a)) k f L p hf ε hε
 
 /-- **Master theorem for mean-square stable NETSOR⊤+ programs under non-Gaussian matrices**: the matrices in S have
     iid standardised sub-Gaussian entries, the others are Gaussian, and the program's inputs are PolySmooth at the
