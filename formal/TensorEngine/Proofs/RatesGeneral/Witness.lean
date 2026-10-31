@@ -96,15 +96,31 @@ lemma chol_11 (Γ : ℕ → ℕ → ℝ) (h : Γ 1 1 = 1) : cholRec (cls wMat wT
   rw [Programs.cholRec_diag]
   simp [h, cls_01]
 
-/-- Rows of the limit parameters: stage 0 and 1. -/
-lemma row0_L : newRowStar wMat wTr wSig wPhi wPsi 3 0 (wTs 0) ⟨0, by omega⟩ 0 = 1 := by
-  simp only [newRowStar]
-  exact chol_00 _ (gram_00 0 _)
+lemma used_later {k : ℕ} (hk : k < 2) : Programs.usedLater wMat 3 k :=
+  ⟨k + 1, Finset.mem_Ioo.2 ⟨Nat.lt_succ_self k, by omega⟩, rfl⟩
 
-lemma row0_lam : newRowStar wMat wTr wSig wPhi wPsi 3 0 (wTs 0) ⟨0, by omega⟩ 3 = 1 := by
-  simp only [newRowStar]
-  trace_state
-  sorry
+lemma newRow_lam (k : ℕ) (θ : ParG k) (hk : k < 2) :
+    newRowStar wMat wTr wSig wPhi wPsi 3 k θ ⟨k, Nat.lt_succ_self k⟩ 3
+      = (cholRec (cls wMat wTr) (gramG wMat wTr wSig wPhi k θ) k k)⁻¹ := by
+  simp [newRowStar, used_later hk]
 
+lemma newRow_L (k : ℕ) (θ : ParG k) :
+    newRowStar wMat wTr wSig wPhi wPsi 3 k θ ⟨k, Nat.lt_succ_self k⟩ 0
+      = cholRec (cls wMat wTr) (gramG wMat wTr wSig wPhi k θ) k k := by
+  simp [newRowStar]
+
+lemma newRow_h (k : ℕ) (θ : ParG k) (t : Fin (k + 1)) :
+    newRowStar wMat wTr wSig wPhi wPsi 3 k θ t 1 = 0 := by
+  simp [newRowStar]
+
+/-- The pivots of the first two uses. -/
+lemma pivot_0 : cholRec (cls wMat wTr) (gramG wMat wTr wSig wPhi 0 (wTs 0)) 0 0 = 1 :=
+  chol_00 _ (gram_00 0 _)
+
+lemma pivot_1 : cholRec (cls wMat wTr) (gramG wMat wTr wSig wPhi 1 (wTs 1)) 1 1 = 1 :=
+  chol_11 _ (gram_11 le_rfl _)
+
+lemma row1_c : newRowStar wMat wTr wSig wPhi wPsi 3 1 (wTs 1) ⟨0, by omega⟩ 2 = 0 := by
+  simp [newRowStar, opp_1, aRow, inpM_1, cls_01, eg, Programs.integral_coord]
 
 end TensorEngine.RatesGen
