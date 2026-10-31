@@ -105,6 +105,9 @@ class Mul(Primitive):
     def demand(self, op, step, out):
         return pointwise(step, out, product=(0, 1)), None
 
+    def scalar_function(self, op):
+        return True
+
     def run(self, op, xs, w, ctx):
         return xs[0] * xs[1]
 

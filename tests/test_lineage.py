@@ -1,7 +1,9 @@
 """Source lineage (`tensor_engine.lineage`, tracked by `provenance.init_provenance`): an op whose rules read two
 operands as independent while they read one source entry at the same coordinates (`Primitive.dependence`) is
 found on any graph; its exponents derive under a stated non-cancellation and every constant read from its independence
-rejects. A contraction over operands that read one source only at distinct coordinates is a CLT sum."""
+rejects, but the init moment of a scalar function of one tensor (exact, `pointwise`). A contraction over operands that read one source only at distinct coordinates is a CLT sum."""
+import math
+
 import pytest
 import torch
 import torch.nn.functional as F
@@ -230,6 +232,139 @@ def test_a_correlated_product_derives_exponents_and_rejects_its_constants():
     with pytest.raises(NotImplementedError) as error:
         step_constants(model, ADAM, batch=2, seq_len=4)
     assert str(error.value) == message + ": its first-step constant has no rule for correlated operands"
+
+
+def _gaussian(f, r: float, kinks=(0.0,)) -> float:
+    """E[f(r Z)], Z ~ N(0, 1), by adaptive quadrature split at f's ``kinks`` (independent of the engine's composite
+    Gauss-Legendre)."""
+    from scipy.integrate import quad
+    return quad(lambda z: f(r * z) * math.exp(-z * z / 2) / math.sqrt(2 * math.pi), -12, 12,
+                points=[k / r for k in kinks], epsabs=1e-13, epsrel=1e-12, limit=400)[0]
+
+
+def _measured_rms(model, batch: int = 512, positions: int = 8) -> dict[str, list[float]]:
+    """The executed module's RMS of every tensor at init (per layer), over a random batch."""
+    from tensor_engine.validate import _draw_inputs
+    model.tape = []
+    with torch.no_grad():
+        model(torch.randint(0, model.shape.size(model.graph, "vocab"), (batch, positions))
+              if "vocab" in model.graph.dims else None, inputs=None if "vocab" in model.graph.dims else
+              _draw_inputs(model, batch, positions))
+    out = {}
+    for op, _, _, value in model.tape:
+        out.setdefault(op.output.name, []).append(value.double().pow(2).mean().sqrt().item())
+    model.tape = None
+    return out
+
+
+def _gelu(x: float) -> float:
+    return 0.5 * x * (1 + math.erf(x / math.sqrt(2)))
+
+
+def _sigmoid(x: float) -> float:
+    return 1 / (1 + math.exp(-x))
+
+
+@pytest.mark.parametrize("body, op, f, kinks", [
+    (lambda m, x: x + F.gelu(x), "add", lambda z: z + _gelu(z), (0.0,)),
+    (lambda m, x: torch.tanh(x / 2) * torch.sigmoid(x), "mul", lambda z: math.tanh(z / 2) * _sigmoid(z), (0.0,)),
+    (lambda m, x: F.relu(x) * F.relu(x), "mul", lambda z: max(z, 0.0) ** 2, (0.0,)),
+    (lambda m, x: x * F.relu6(x * 2.5), "mul_1", lambda z: z * min(max(2.5 * z, 0.0), 6.0), (0.0, 2.4)),
+], ids=["residual_branch", "two_activations", "relu_squared", "kink_off_the_panel_grid"])
+def test_a_scalar_function_of_one_tensor_has_an_exact_init_moment(body, op, f, kinks):
+    """x + gelu(x), tanh(a / 2) * sigmoid(a), relu(a) * relu(a), a * relu6(2.5 a) (relu6's kink at 6 is a = 2.4, found
+    through the scale): y = F(z) at each coordinate for one zero-mean Gaussian z (`pointwise`), so its init moment is
+    E[F(z)^2], exact (against independent quadrature and the executed module), where it rejected; its first-step
+    constants still reject."""
+    traced = _trace(body)
+    derivation = derive_for(traced.graph, ADAM)
+    torch.manual_seed(0)
+    model = _model(traced, derivation).double()
+    (found,) = correlated_operands(traced.graph)[0]
+    assert model.pointwise[op].source.name == "inp.weight"
+    predicted = model.predicted_rms(8, with_rho=True)
+    (r, rho_z), ((rms, rho),) = predicted["inp.weight"][0], predicted[op]
+    assert rho_z == 0.0
+    assert rms == pytest.approx(math.sqrt(_gaussian(lambda z: f(z) ** 2, r, kinks)), rel=1e-12)
+    assert rho == pytest.approx(_gaussian(f, r, kinks) ** 2 / rms ** 2, rel=1e-10)  # independent positions: (E F)^2
+    measured = _measured_rms(model)[op][0]
+    assert abs(measured / rms - 1) < 0.1, (measured, rms)
+    with pytest.raises(NotImplementedError) as error:
+        step_constants(model, ADAM, batch=2, seq_len=4)
+    assert str(error.value) == str(found) + ": its first-step constant has no rule for correlated operands"
+
+
+def test_a_scalar_function_s_init_moment_reads_the_unit_scaled_activation_inside_it():
+    """Under unit scaling gelu is divided by its init RMS, so x + gelu(x) is x + gelu(x) / rms: the executed one."""
+    traced = _trace(lambda m, x: x + F.gelu(x))
+    derivation = derive_for(traced.graph, ADAM)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    torch.manual_seed(0)
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(base, traced.ratios({"width": 8}), {}), unit=True, seq_len=8).double()
+    gelu = model.graph.tensors["gelu"].producer
+    scale = model.op_scale[(gelu, 0)]
+    r = model.predicted_rms(8)["inp.weight"][0]
+    assert scale == pytest.approx(1 / math.sqrt(_gaussian(lambda z: _gelu(z) ** 2, r)), rel=1e-12)
+    predicted = model.predicted_rms(8)["add"][0]
+    assert predicted == pytest.approx(math.sqrt(_gaussian(lambda z: (z + scale * _gelu(z)) ** 2, r)), rel=1e-12)
+    measured = _measured_rms(model)
+    assert abs(measured["gelu"][0] - 1) < 0.1 and abs(measured["add"][0] / predicted - 1) < 0.1
+
+
+def _relu_squared_transformer():
+    """`completep_transformer` without its ALiBi table and biases: a pre-norm stream whose MLP is W_down relu(u)^2, as
+    mul(act, act)."""
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim, d_ff = g.dim("heads", width=1), g.dim("head_dim"), g.dim("d_ff", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    a = g.norm(h, "ln_attn", kind="layer")
+    q, k, v = (g.linear(a, (heads, head_dim), f"W_{name}") for name in "qkv")
+    o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=Mono.of(width=-1)), "probs"), v, "attn")
+    h = g.residual(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
+    u = g.act(g.linear(g.norm(h, "ln_mlp", kind="layer"), d_ff, "W_up"), "relu", name="act")
+    h = g.residual(h, g.linear(g.mul(u, u, "act_squared"), d, "W_down"), "res_mlp")
+    g.loss(g.linear(g.norm(h, "ln_f", kind="layer"), vocab, "unembed"))
+    return g
+
+
+def test_relu_squared_as_a_product_has_the_exact_init_moment():
+    """mul(relu(u), relu(u)) is relu(u)^2: E[relu(z)^4] = 3/2 r^4 for z ~ N(0, r^2) (claims.MUL_FORWARD's E[u^2]^2 would
+    give 1/4 r^4), per layer, as executed (its first-step rejection is tested on a traced relu(a) * relu(a))."""
+    graph = _relu_squared_transformer()
+    (found,) = correlated_operands(graph)[0]
+    assert str(found) == _correlated("act_squared", "mul", "act", "act", "W_up")
+    derivation = derive_for(graph, ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
+                       Shape({"vocab": 64, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256},
+                             {"width": 1.0, "depth": 1.0}, {"stream": 2})).double()
+    assert model.pointwise["act_squared"].source.name == "W_up"
+    predicted = model.predicted_rms(8)
+    measured = _measured_rms(model)
+    for layer, (z, rms) in enumerate(zip(predicted["W_up"], predicted["act_squared"])):
+        assert rms == pytest.approx(math.sqrt(1.5) * z ** 2, rel=1e-12)
+        assert abs(measured["act_squared"][layer] / rms - 1) < 0.1, (layer, measured["act_squared"][layer], rms)
+
+
+@pytest.mark.parametrize("build", [
+    lambda: _trace(lambda m, x: m.a(x) * m.b(x), _tie),
+    lambda: _trace(lambda m, x: x + _swap_first_quarters(x)),
+    lambda: _trace_inputs(lambda m, x, y: x + F.gelu(x)),
+], ids=["tied_matrix", "permuted_coordinates", "graph_input"])
+def test_operands_sharing_a_source_not_as_a_scalar_function_of_a_zero_mean_tensor_still_reject(build):
+    """W x * W x (two uses of a tied matrix: no single tensor both are functions of), x + swap_quarters(x) (a function
+    of other coordinates), a graph input plus its gelu (no Gaussian law is assumed for data): the init moment rejects."""
+    traced = build()
+    (found,) = correlated_operands(traced.graph)[0]
+    model = _model(traced, derive_for(traced.graph, ADAM))
+    assert model.pointwise == {}
+    with pytest.raises(NotImplementedError) as error:
+        model.predicted_rms(4)
+    assert str(error.value) == str(found) + ": its init moment has no rule for correlated operands"
 
 
 def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its_first_step():
@@ -734,10 +869,10 @@ def test_an_average_of_correlated_operands_over_a_growing_count_is_refused():
     assert noncancelling(found) in derive_for(traced((1, 1)).graph, ADAM).stated
 
 
-def test_completep_s_squared_relu_derives_exponents_and_rejects_its_constants():
+def test_completep_s_squared_relu_derives_exponents_and_has_an_exact_init_moment():
     """The zoo's ReLU^2 is mul(u, u), which claims.MUL_FORWARD does not cover (E[u^4] is not E[u^2]^2): its exponents
-    derive under the stated non-cancellation, its constants reject (the walk stops earlier, at the ALiBi table, which
-    is not executed)."""
+    derive under the stated non-cancellation, its init moment is relu(z)^2's for its pre-activation z (`pointwise`; the
+    walk stops earlier, at the ALiBi table, which is not executed; the moment is checked on the graph without it)."""
     from tensor_engine.model_zoo.models import completep_transformer
     graph = completep_transformer()
     found, stated = correlated_operands(graph)
@@ -750,6 +885,8 @@ def test_completep_s_squared_relu_derives_exponents_and_rejects_its_constants():
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
                        Shape(base, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
     assert model.correlated == {"act_squared": [found[0]]}
+    assert model.pointwise["act_squared"].source.name == "b_up"
+    assert [op.output.name for op in model.pointwise["act_squared"].ops] == ["act", "act_squared"]
 
 
 def test_a_packed_projection_s_query_and_key_rows_contract_as_a_clt_sum():
