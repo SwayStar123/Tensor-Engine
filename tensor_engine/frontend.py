@@ -285,6 +285,7 @@ FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the giv
 EXPORT_CONSTANT = "_tensor_engine_export_constant_"   # a Dynamo graph's tensor constant, as a module buffer
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
 ARITHMETIC = {"add", "mul", "truediv", "div"}
+INDEX_READS = {"getitem", "__getitem__", "index_select", "take", "gather", "embedding"}      # a table read at indices
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 # views and selections of a runtime-selected fixed table, replayed by its executor (`_Builder.select_table`)
 TABLE_VIEWS = {"getitem", "reshape", "view", "flatten", "unsqueeze", "expand"}
@@ -2897,7 +2898,7 @@ class _Builder:
         # angles). Shifting or viewing position indices keeps them indices (`call_function`).
         if values and scalars and len(positions) + len(tables) == len(values) and (
                 tables or len(positions) > 1 or target not in POSITION_VIEWS):
-            if tables and any(axis.role == "batch" for v in positions for axis in v.axes):
+            if _op_key(n1) in INDEX_READS and any(axis.role == "batch" for v in positions for axis in v.axes):
                 raise FrontendError(f"{n1.name}: a fixed table read at indices built from the batch extent would be "
                                     "frozen at the traced batch size")
             return Value(None, [], "const")
