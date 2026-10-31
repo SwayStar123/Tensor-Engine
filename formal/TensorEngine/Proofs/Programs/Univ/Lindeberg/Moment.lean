@@ -17,6 +17,10 @@ def wsum {n B : ℕ} (X : Fin n → Fin B → ℝ) (w : Fin n → ℝ) : Fin B �
 /-- The constant of `moment_wsum`. -/
 def momentConst (B q : ℕ) (c : NNReal) : ℝ := q.factorial * Real.exp 1 * (1 + 2 * B * Real.exp (c / 2))
 
+lemma momentConst_nonneg (B q : ℕ) (c : NNReal) : 0 ≤ momentConst B q c := by
+  unfold momentConst
+  positivity
+
 lemma hasSubgaussianMGF_mono {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} {Z : Ω → ℝ} {c c' : NNReal}
     (h : c ≤ c') (hZ : HasSubgaussianMGF Z c P) : HasSubgaussianMGF Z c' P := by
   refine ⟨hZ.integrable_exp_mul, fun t => (hZ.mgf_le t).trans (Real.exp_le_exp.2 ?_)⟩
@@ -39,8 +43,9 @@ lemma hasSubgaussianMGF_linear (hν : ∀ i, HasSubgaussianMGF id c (ν i)) (a :
   have hsum := HasSubgaussianMGF.sum_of_iIndepFun
     (iIndepFun_pi (μ := ν) (X := fun k (x : ℝ) => a k * x) fun k => by fun_prop)
     (c := fun k => (a k ^ 2).toNNReal * c) (s := Finset.univ) fun k _ =>
-      hasSubgaussianMGF_mono (le_of_eq (NNReal.eq (by simp [Real.coe_toNNReal _ (sq_nonneg _)]; rfl)))
-        ((hcoord k).const_mul (a k))
+      hasSubgaussianMGF_mono (le_of_eq (NNReal.eq (by
+        simp only [NNReal.coe_mul, Real.coe_toNNReal _ (sq_nonneg _)]
+        rfl))) ((hcoord k).const_mul (a k))
   refine hasSubgaussianMGF_mono ?_ hsum
   rw [← NNReal.coe_le_coe]
   push_cast
@@ -125,7 +130,9 @@ lemma one_add_norm_pow_le (Y : Fin B → ℝ) {v : ℝ} (hv : 1 ≤ v) (q : ℕ)
   calc (1 + ‖Y‖) ^ q ≤ (v * (1 + (1 / v) * ‖Y‖)) ^ q := by gcongr
     _ = v ^ q * (1 + (1 / v) * ‖Y‖) ^ q := mul_pow _ _ _
     _ ≤ v ^ q * (q.factorial * Real.exp (1 + (1 / v) * ‖Y‖)) := by gcongr
-    _ = v ^ q * (q.factorial * Real.exp 1 * Real.exp ((1 / v) * ‖Y‖)) := by rw [Real.exp_add]; ring
+    _ = v ^ q * (q.factorial * Real.exp 1 * Real.exp ((1 / v) * ‖Y‖)) := by
+      rw [Real.exp_add]
+      ring
     _ ≤ v ^ q * (q.factorial * Real.exp 1 * (1 + ∑ b, Real.exp |(1 / v) * Y b|)) := by
       gcongr
       exact exp_norm_le Y (by positivity)

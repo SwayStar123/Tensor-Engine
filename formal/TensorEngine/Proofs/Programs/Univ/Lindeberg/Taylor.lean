@@ -87,9 +87,13 @@ lemma ray_third_bound (hψ : ContDiff ℝ 3 ψ) (hC : ∀ u : E, ‖iteratedFDer
     nlinarith [norm_nonneg y, norm_nonneg a, abs_nonneg t, mul_nonneg (norm_nonneg y) (abs_nonneg t),
       mul_nonneg (norm_nonneg a) (abs_nonneg t)]
   calc ‖iteratedFDeriv ℝ 3 ψ (y + t • a)‖ * ‖a‖ ^ 3
-      ≤ C * (1 + ‖y + t • a‖) ^ p * ‖a‖ ^ 3 := by gcongr; exact hC _
+      ≤ C * (1 + ‖y + t • a‖) ^ p * ‖a‖ ^ 3 := by
+        gcongr
+        exact hC _
     _ ≤ C * ((1 + ‖y‖ + ‖a‖) * (1 + |t|)) ^ p * ‖a‖ ^ 3 := by gcongr
-    _ = C * ‖a‖ ^ 3 * (1 + ‖y‖ + ‖a‖) ^ p * (1 + |t|) ^ p := by rw [mul_pow]; ring
+    _ = C * ‖a‖ ^ 3 * (1 + ‖y‖ + ‖a‖) ^ p * (1 + |t|) ^ p := by
+      rw [mul_pow]
+      ring
 
 /-- A C³ function whose third derivative grows like (1 + ‖u‖)^p grows at most like (1 + ‖u‖)^(p+3). -/
 lemma poly_growth (hψ : ContDiff ℝ 3 ψ) (hC : ∀ u : E, ‖iteratedFDeriv ℝ 3 ψ u‖ ≤ C * (1 + ‖u‖) ^ p) :

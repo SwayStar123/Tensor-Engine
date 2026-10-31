@@ -68,7 +68,7 @@ lemma integrable_tailWeight {κ : Measure ℝ} [IsProbabilityMeasure κ] (h : Su
       have : (2 : ℝ) ^ (p - 1) ≤ 2 ^ p := pow_le_pow_right₀ (by norm_num) (Nat.sub_le p 1)
       simp only [one_pow]
       gcongr
-    rw [Real.norm_eq_abs, abs_of_nonneg (by unfold tailWeight; positivity)]
+    rw [Real.norm_eq_abs, abs_of_nonneg (tailWeight_nonneg p x)]
     unfold tailWeight
     calc |x| ^ 3 * (1 + |x|) ^ p ≤ |x| ^ 3 * (2 ^ p * (1 + |x| ^ p)) := by gcongr
       _ = 2 ^ p * (|x| ^ 3 + |x| ^ (p + 3)) := by ring
@@ -134,14 +134,14 @@ theorem swap_coord {ψ : (Fin B → ℝ) → ℝ} (hψ : ContDiff ℝ 3 ψ) {C :
   have hmomint : Integrable (fun w => (1 + ‖wsum X' w‖) ^ p) (restLaw ν₁ j) := hmomint'
   have hmom' : ∫ w, (1 + ‖wsum X' w‖) ^ p ∂restLaw ν₁ j ≤ momentConst B p c * v ^ p := by
     refine hmom.trans ?_
-    have hK : 0 ≤ momentConst B p c := by unfold momentConst; positivity
+    have hK : 0 ≤ momentConst B p c := momentConst_nonneg _ _ _
     have := sum_sq_update_le X j
     gcongr
     linarith
   set T₁ := ∫ x, tailWeight p x ∂ν₁ j
   set T₂ := ∫ x, tailWeight p x ∂ν₂ j
-  have hT₁ : 0 ≤ T₁ := integral_nonneg fun x => by unfold tailWeight; positivity
-  have hT₂ : 0 ≤ T₂ := integral_nonneg fun x => by unfold tailWeight; positivity
+  have hT₁ : 0 ≤ T₁ := integral_nonneg (tailWeight_nonneg p)
+  have hT₂ : 0 ≤ T₂ := integral_nonneg (tailWeight_nonneg p)
   set coeff := C / 6 * (T₁ + T₂) * ‖a‖ ^ 3 * 2 ^ p with hcoeff
   have hcoeff0 : 0 ≤ coeff := by positivity
   have hpoint : ∀ w, |(∫ x, ψ (wsum X (Function.update w j x)) ∂ν₁ j)
@@ -167,7 +167,9 @@ theorem swap_coord {ψ : (Fin B → ℝ) → ℝ} (hψ : ContDiff ℝ 3 ψ) {C :
     calc C * ‖a‖ ^ 3 * (1 + ‖y‖ + ‖a‖) ^ p / 6 * (T₁ + T₂)
         = (C / 6 * (T₁ + T₂) * ‖a‖ ^ 3) * (1 + ‖y‖ + ‖a‖) ^ p := by ring
       _ ≤ (C / 6 * (T₁ + T₂) * ‖a‖ ^ 3) * (2 ^ p * ((1 + ‖y‖) ^ p + v ^ p)) := by gcongr
-      _ = coeff * ((1 + ‖y‖) ^ p + v ^ p) := by rw [hcoeff]; ring
+      _ = coeff * ((1 + ‖y‖) ^ p + v ^ p) := by
+        rw [hcoeff]
+        ring
   have hGint : Integrable (fun w => coeff * ((1 + ‖wsum X' w‖) ^ p + v ^ p)) (restLaw ν₁ j) :=
     (hmomint.add (integrable_const _)).const_mul coeff
   refine (abs_integral_le_integral_abs).trans ((integral_mono_of_nonneg (ae_of_all _ fun w => abs_nonneg _)
@@ -176,4 +178,6 @@ theorem swap_coord {ψ : (Fin B → ℝ) → ℝ} (hψ : ContDiff ℝ 3 ψ) {C :
   simp only [probReal_univ, one_smul]
   calc coeff * (∫ w, (1 + ‖wsum X' w‖) ^ p ∂restLaw ν₁ j + v ^ p)
       ≤ coeff * (momentConst B p c * v ^ p + v ^ p) := by gcongr
-    _ = _ := by rw [hcoeff]; ring
+    _ = _ := by
+      rw [hcoeff]
+      ring

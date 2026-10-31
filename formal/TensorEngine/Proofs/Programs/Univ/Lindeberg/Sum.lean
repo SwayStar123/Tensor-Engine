@@ -6,10 +6,26 @@ import TensorEngine.Proofs.Programs.Univ.Lindeberg.Swap
 
 open MeasureTheory ProbabilityTheory
 
-noncomputable instance (μ : Measure ℝ) [IsProbabilityMeasure μ] {n : ℕ} (j : ℕ) (i : Fin n) :
+noncomputable section
+
+namespace TensorEngine.Programs.Univ
+
+/-- Entries i < j drawn from μ, the others from N(0, 1). -/
+def hybrid (μ : Measure ℝ) {n : ℕ} (j : ℕ) : Fin n → Measure ℝ :=
+  fun i => if i.val < j then μ else gaussianReal 0 1
+
+instance (μ : Measure ℝ) [IsProbabilityMeasure μ] {n : ℕ} (j : ℕ) (i : Fin n) :
     IsProbabilityMeasure (hybrid μ j i) := by
   unfold hybrid
   split_ifs <;> infer_instance
+
+lemma hybrid_zero (μ : Measure ℝ) (n : ℕ) : hybrid μ 0 = fun _ : Fin n => gaussianReal 0 1 := by
+  funext i
+  simp [hybrid]
+
+lemma hybrid_self (μ : Measure ℝ) (n : ℕ) : hybrid μ n = fun _ : Fin n => μ := by
+  funext i
+  simp [hybrid, i.2]
 
 /-- **Lindeberg replacement for weighted sums of iid vectors.** The exponent of (1 + Σ_j ‖X_j‖²) is p. -/
 theorem lindeberg_sum (B p : ℕ) {μ : Measure ℝ} (hstd : Std μ) (hsub : SubG μ) :
@@ -18,7 +34,7 @@ theorem lindeberg_sum (B p : ℕ) {μ : Measure ℝ} (hstd : Std μ) (hsub : Sub
       |∫ w, ψ (fun b => ∑ j, w j * X j b) ∂Measure.pi (fun _ : Fin n => μ)
         - ∫ w, ψ (fun b => ∑ j, w j * X j b) ∂Measure.pi (fun _ : Fin n => gaussianReal 0 1)|
         ≤ K * C * (1 + ∑ j, ‖X j‖ ^ 2) ^ p * ∑ j, ‖X j‖ ^ 3 := by
-  haveI := hstd.prob
+  have := hstd.prob
   obtain ⟨cμ, hcμ⟩ := hsub
   obtain ⟨cγ, hcγ⟩ := subG_gaussian
   set c : NNReal := cμ + cγ with hc
@@ -30,25 +46,22 @@ theorem lindeberg_sum (B p : ℕ) {μ : Measure ℝ} (hstd : Std μ) (hsub : Sub
     exacts [hμc, hγc]
   set Tμ := ∫ x, tailWeight p x ∂μ
   set Tγ := ∫ x, tailWeight p x ∂gaussianReal 0 1
-  have hTμ : 0 ≤ Tμ := integral_nonneg fun x => by unfold tailWeight; positivity
-  have hTγ : 0 ≤ Tγ := integral_nonneg fun x => by unfold tailWeight; positivity
-  have hKc : 0 ≤ momentConst B p c := by unfold momentConst; positivity
+  have hTμ : 0 ≤ Tμ := integral_nonneg (tailWeight_nonneg p)
+  have hTγ : 0 ≤ Tγ := integral_nonneg (tailWeight_nonneg p)
+  have hKc : 0 ≤ momentConst B p c := momentConst_nonneg _ _ _
   refine ⟨(Tμ + Tγ) / 6 * (2 ^ p * (momentConst B p c + 1)), by positivity, fun {ψ C} hψ hC n X => ?_⟩
   have hC0 := nonneg_of_deriv_bound hC
   set F : ℕ → ℝ := fun j => ∫ w, ψ (wsum X w) ∂Measure.pi (hybrid μ j) with hF
   have hFn : F n = ∫ w, ψ (wsum X w) ∂Measure.pi (fun _ : Fin n => μ) := by
-    simp only [hF, hybrid]
-    congr 2
-    funext i
-    simp [i.2]
+    simp only [hF, hybrid_self]
   have hF0 : F 0 = ∫ w, ψ (wsum X w) ∂Measure.pi (fun _ : Fin n => gaussianReal 0 1) := by
-    simp [hF, hybrid]
+    simp only [hF, hybrid_zero]
   have hstep : ∀ j ∈ Finset.range n, |F (j + 1) - F j| ≤
       (Tμ + Tγ) / 6 * (2 ^ p * (momentConst B p c + 1)) * C * (1 + ∑ i, ‖X i‖ ^ 2) ^ p *
         (if h : j < n then ‖X ⟨j, h⟩‖ ^ 3 else 0) := by
     intro j hj
     have hjn := Finset.mem_range.1 hj
-    rw [dif_pos hjn]
+    simp only [hjn, ↓reduceDIte]
     have := swap_coord hψ hC (ν₁ := hybrid μ (j + 1)) (ν₂ := hybrid μ j) (hhyb (j + 1)) (hhyb j) ⟨j, hjn⟩
       (fun i hi => by
         have : i.val ≠ j := fun h => hi (Fin.ext h)
@@ -58,8 +71,21 @@ theorem lindeberg_sum (B p : ℕ) {μ : Measure ℝ} (hstd : Std μ) (hsub : Sub
       (by simp [hybrid, hstd.mean, integral_id_gaussianReal]) (by
         simp [hybrid]
         rw [hstd.var]
-        sorry) X
-    sorry
-  sorry
+        exact std_gaussian.var.symm) X
+    have e1 : hybrid μ (j + 1) ⟨j, hjn⟩ = μ := by simp [hybrid]
+    have e2 : hybrid μ j ⟨j, hjn⟩ = gaussianReal 0 1 := by simp [hybrid]
+    rw [e1, e2] at this
+    exact this.trans_eq (by ring)
+  have htel : F n - F 0 = ∑ j ∈ Finset.range n, (F (j + 1) - F j) := (Finset.sum_range_sub F n).symm
+  have key : |F n - F 0| ≤ (Tμ + Tγ) / 6 * (2 ^ p * (momentConst B p c + 1)) * C *
+      (1 + ∑ j, ‖X j‖ ^ 2) ^ p * ∑ j, ‖X j‖ ^ 3 := by
+    rw [htel]
+    refine (Finset.abs_sum_le_sum_abs _ _).trans ((Finset.sum_le_sum hstep).trans (le_of_eq ?_))
+    rw [← Finset.mul_sum]
+    congr 1
+    rw [← Fin.sum_univ_eq_sum_range (fun j => if h : j < n then ‖X ⟨j, h⟩‖ ^ 3 else 0) n]
+    simp
+  rw [hFn, hF0] at key
+  exact key
 
 end TensorEngine.Programs.Univ

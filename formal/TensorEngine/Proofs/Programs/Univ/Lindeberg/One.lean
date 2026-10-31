@@ -13,6 +13,10 @@ namespace TensorEngine.Programs.Univ
 /-- The weight of the third-order remainder bound. -/
 def tailWeight (p : ℕ) (x : ℝ) : ℝ := |x| ^ 3 * (1 + |x|) ^ p
 
+lemma tailWeight_nonneg (p : ℕ) (x : ℝ) : 0 ≤ tailWeight p x := by
+  unfold tailWeight
+  positivity
+
 /-- The degree-2 Taylor polynomial of f at 0. -/
 def taylor2 (f : ℝ → ℝ) (x : ℝ) : ℝ := f 0 + iteratedDeriv 1 f 0 * x + iteratedDeriv 2 f 0 / 2 * x ^ 2
 
