@@ -56,11 +56,15 @@ structure Hyp {k d : ℕ} (S : Setup k d) : Prop where
   depth : 1 ≤ k
   input : S.x ≠ 0
   mono : StrictMono S.φ
-  /-- With `mono`, every update moves the readout's input coherently with the readout (what pins σ_out = -1) at every
-      constant: the engine's stated aligned-update assumption. Without it the coherent term can vanish at one constant
-      (φ = 1 + logsigmoid, k = 2, SGD: σ_out = -1/2 is stable there; docs/findings.md 2026-10-31). -/
+  /-- With `mono`, every layer's activation keeps a positive correlation with its update, so the readout's coherent
+      term (what pins σ_out = -1) has one sign at every constant. The engine states no such condition: for monotone
+      non-odd φ it can vanish at one constant (φ = 1 + logsigmoid, k = 2; findings 2026-10-31 'The readout's
+      coherent term can vanish for a monotone non-odd activation'). -/
   odd : Function.Odd S.φ
   smooth : ContDiff ℝ 1 S.φ
+  /-- φ' vanishes only on a null set: otherwise a fat Cantor zero set of φ' near 0 lets a tiny hidden init kill every
+      gradient below it, and a larger input step is then stable. -/
+  derivNull : volume {y | deriv S.φ y = 0} = 0
   lip : ∃ L, LipschitzWith L S.φ
   lipDeriv : ∃ L, LipschitzWith L (deriv S.φ)
   loss : ContDiff ℝ 1 S.ℓ
@@ -71,12 +75,12 @@ structure Hyp {k d : ℕ} (S : Setup k d) : Prop where
   consts : ∀ i, 0 < S.c i
   eps : 0 < S.ε₀
 
-/-- Stage 1: for every depth k ≥ 1, input, activation, loss, optimizer (SGD, Adam's first step) and constants meeting
+/-- Stage 1: for every depth k ≥ 1, input, activation, loss, optimizer (normalised SGD, Adam's first step) and constants meeting
     `Hyp`: the end goal; x* is already the lexicographic maximum of the stability set alone (the desiderata are not
     active in this class, so this does not test their encoding); and the gradient's RMS at x* is Θ_P(n^gradExp), the
-    exponent the shipped lr and ε read. Open: the shipped deterministic lr gives x*'s step times a random constant
-    tending to a deterministic one, so transferring the lexicographic claim to it needs these bounds uniformly over
-    compact sets of constants. -/
+    exponent the shipped lr and ε read. Open: the shipped deterministic lr and ε give x*'s step with a random
+    constant (lr) and a random ε₀ tending to deterministic ones, so transferring the lexicographic claim to them needs
+    these bounds uniformly over compact sets of constants. -/
 def Stage1 : Prop :=
   ∀ (k d : ℕ) (S : Setup k d), Hyp S →
     EndGoal (mlp S) ∧ LexMax {p | S.Stable p} (order k) (xstar k) ∧
