@@ -157,6 +157,7 @@ class InitProvenance:
     pretrained: frozenset = frozenset()                              # pretrained parameters (rows not independent)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
+    unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
 
 
 @dataclass
@@ -216,22 +217,52 @@ def init_provenance(graph: Graph, init: dict | None = None) -> InitProvenance:
     return _cached("init", graph, init, lambda given: _init_provenance(graph, zero_params(graph, given)))
 
 
+SWEEP_BUDGET = 16           # sweeps a stream's lineage gets to settle in; what still changes is undetermined
+
+
 def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
     from .primitives import of              # cycle: the primitives import provenance
     from .roles import blocks
     streams = blocks(graph)
     local = {name: _local(graph, block) for name, block in streams.items()}
     written: dict[str, tuple[dict, dict]] = {}
-    while True:                 # monotone over pieces the graph's own fractions form: a finite lattice
-        out = _sweep(graph, written, zero)
+    for sweeps in range(SWEEP_BUDGET + 1):  # monotone over pieces the graph's own fractions form: finite, but a roll
+        out = _sweep(graph, written, zero)  # of the stream moves one feature per sweep
         settled = {name: _layers(block, out, local[name]) for name, block in streams.items()}
-        if settled == written:
+        if settled == written or sweeps == SWEEP_BUDGET:
+            changed = {name: [_changed(before, after) for before, after in zip(written[name], settled[name])]
+                       for name in streams if settled != written}
+            out.unsettled = {name: sorted(set().union(*keys)) for name, keys in changed.items() if any(keys)}
             out.writes = {name: _local_free(lineage.merged(out.lineage[t.name] for op in block.ops
                                                            if of(op).stream_role == "update" for t in op.inputs[1:]),
                                             local[name])
                           for name, block in streams.items()}
+            _refuse_unsettled_coherence(graph, out, changed)
             return out
         written = settled
+
+
+def _changed(before: dict, after: dict) -> set[str]:
+    """The sources whose entry a sweep changed."""
+    return {k.removesuffix(OWN) for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
+
+
+def _refuse_unsettled_coherence(graph: Graph, out: InitProvenance, changed: dict) -> None:
+    """A contraction read as a CLT sum while its operands' parities, or the lineage `apart` separates them by, still
+    change: more entries can only make it coherent, so its coherence is undetermined and the derivation refuses."""
+    from .errors import DerivationError
+    for c in out.contractions:
+        if c.coherent:
+            continue
+        inputs = graph.tensors[c.op].producer.inputs
+        parities = {k.removesuffix(OWN) for t in inputs for k in out.parity[t.name]}
+        apart = set.intersection(*(set(out.lineage[t.name]) for t in inputs)) if c.kind == "contract" else set()
+        for name, (parity, lin) in changed.items():
+            undetermined = (parities & parity) | (apart & lin)
+            if undetermined:
+                raise DerivationError(f"lineage of stream {name} does not settle within {SWEEP_BUDGET} sweeps: sources "
+                                      f"{', '.join(sorted(undetermined))} undetermined, which {c.op}'s coherence "
+                                      "reads")
 
 
 def _local(graph: Graph, block) -> set[str]:
@@ -409,6 +440,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     prov = init_provenance(graph, init)
     lineages, pretrained = prov.lineage, prov.pretrained
     inputs = {t.name for t in graph.tensors.values() if t.producer is None}
+    unsettled = {k for keys in prov.unsettled.values() for k in keys}       # read as meeting every entry
     found, stated = [], []
     for op in graph.ops:
         dependence = of(op).dependence(op)
@@ -422,19 +454,21 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             la, lb = lineages[a.name], lineages[b.name]
             if pretrained & (la.keys() | lb.keys()):
                 stated.append(PRETRAINED_SOURCES)
-            met = met_sources(a, b, la, lb)
+            met = sorted(set(met_sources(a, b, la, lb)) | (la.keys() & lb.keys() & unsettled))
             coupled = sorted(name for name in la.keys() & lb.keys() if any(p.coupled for p in la[name] | lb[name]))
             if met or coupled:
                 where = "at the same coordinates" if met else "within one group a fixed-size statistic couples"
-                odd = odd_product(without_sources(prov.parity[a.name], pretrained),
-                                  without_sources(apart(a, b, prov.parity[b.name], prov), pretrained))
+                odd = not (la.keys() | lb.keys()) & unsettled and odd_product(
+                    without_sources(prov.parity[a.name], pretrained),
+                    without_sources(apart(a, b, prov.parity[b.name], prov), pretrained))
                 record(f"reads {a.name} and {b.name} as independent at init, but both read {_names(met or coupled)} "
                        f"{where}", met or coupled, uncorrelated=odd)
             elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)
         for i, dim in dependence.along:
             t = op.inputs[i]
-            repeated = lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.base_size)
+            repeated = sorted(set(lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.base_size))
+                              | (lineages[t.name].keys() & unsettled))
             if repeated:
                 record(f"reads the entries of {t.name} along {dim.name} as independent at init, but they read "
                        f"{_names(repeated)} at more than one coordinate along it", repeated)
