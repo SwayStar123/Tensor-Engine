@@ -104,6 +104,14 @@ def test_derivation_assumed_rejects_malformed_json(malformed):
      "response_source", "transform_declared"),
     (LION, TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
      "response_source", "underived"),
+    (Chain(Elementwise(memory_class="fixed")),
+     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
+                   innovations="gaussian"),
+     "response_source", "derived"),
+    (Chain(Elementwise(memory_class="fixed")),
+     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
+                   innovations="sign_symmetric"),
+     "offset_certificate_status", "passed"),
 ])
 def test_training_diagnostics_reach_public_rule_and_export(optimizer, training, field, expected):
     derivation = derive_for(mlp(biases=False), optimizer)
@@ -116,6 +124,28 @@ def test_training_diagnostics_reach_public_rule_and_export(optimizer, training, 
     assert data["parameters"]["W_h1"]["diagnostics"][field] == expected
     loaded = load_rules(json.loads(json.dumps(data)))
     assert getattr(loaded.rules["W_h1"], field) == value
+
+
+def test_gaussian_innovations_reach_the_exported_assumptions():
+    optimizer = Chain(Elementwise(memory_class="fixed"))
+    ranges = (("batch", 8, 8), ("tokens", 1024, 1024))
+    derivation = derive_for(mlp(biases=False), optimizer)
+    exported = {}
+    for law in (None, "gaussian"):
+        training = TrainingScale(axis_ranges=ranges, mean_noise_ratio=1, innovations=law)
+        rules = parameterize(derivation, optimizer, training=training)
+        data = export_rules(derivation, rules, optimizer=optimizer, training=training,
+                            base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+        loaded = load_rules(json.loads(json.dumps(data)))
+        assert loaded.rules["W_h1"].assumes == rules["W_h1"].assumes
+        exported[law] = data["parameters"]["W_h1"]
+    stated = {item["name"] for item in exported[None]["rests_on"]}
+    derived = {item["name"] for item in exported["gaussian"]["rests_on"]}
+    assert {"centred fixed-memory response law", "fixed-memory offset condition"} <= stated
+    assert "Gaussian innovations, frozen parameter" in derived and "iid gaussian innovations" in derived
+    assert not derived & {"centred fixed-memory response law", "centred response with nonzero susceptibility",
+                          "fixed-memory offset condition"}
+    assert exported["gaussian"]["entries"] == exported[None]["entries"]
 
 
 def test_undetermined_skew_coefficients_survive_public_export():

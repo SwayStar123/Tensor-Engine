@@ -1609,7 +1609,8 @@ class Assignment(Optimizer):
         data = super().rule_data_for(param, geometry)
         optimizer, manifold = self._update(param, geometry)
         if manifold is not None and manifold.normalises_after_filter(False):
-            return dataclasses.replace(data, stationary_response_degree=None, entrywise=False)
+            return dataclasses.replace(data, stationary_response_degree=None, entrywise=False,
+                                       centring_claims=(), response_claims=())
         return data
 
     def below_damping_degree(self, param, geometry):

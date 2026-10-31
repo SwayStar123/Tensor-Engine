@@ -103,9 +103,10 @@ def adam_lean_cases(grads, betas, eps):
 
 def test_adam_update(lean):
     """Lean `adamUpdate` against `Elementwise().execute`: the same recurrence and bias corrections coordinate by
-    coordinate. There is no summation in either, so the two sides differ only by the order torch fuses
-    `v + (1 - b2) g g` in (the kernel may use an FMA), ~1e-16 per step, and by `beta ** t` evaluated by libm in
-    both; TOL = 1e-12 leaves room for the relative-to-1/(1 - b^t) growth of these at the first steps."""
+    coordinate, no summation on either side. Both evaluate `beta ** t` with libm's pow, so the corrections agree
+    bitwise (including their 1/(1 - b^t) rounding amplification at b2 = 0.999); the sides differ only where torch
+    may fuse `v + (1 - b2) g g` (an FMA), a few ulps (~1e-16) that the contracting recurrences do not amplify.
+    TOL = 1e-12 is that, with margin."""
     g = torch.Generator().manual_seed(3)
     cases, refs = [], []
     for betas in [(0.9, 0.999), (0.5, 0.6), (0.0, 0.9), (0.9, 0.0)]:

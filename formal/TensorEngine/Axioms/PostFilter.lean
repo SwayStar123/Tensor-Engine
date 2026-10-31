@@ -12,5 +12,8 @@ namespace TensorEngine
 #print axioms post_filter_response_exponent_algebra_identity_holds
 #print axioms post_filter_response_exponent_algebra_scaling_holds
 #print axioms post_filter_sign_response_identity_holds
+#print axioms post_filter_muon_odd_identity_holds
+#print axioms post_filter_muon_scale_identity_holds
+#print axioms post_filter_muon_zero_mean_identity_holds
 
 end TensorEngine

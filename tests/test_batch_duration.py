@@ -494,7 +494,7 @@ def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale,
     assert "adam_sde_centring" in offset.statement
 
 
-def test_fixed_dominant_epsilon_keeps_the_stated_response_but_not_the_offset_condition():
+def test_a_fixed_epsilon_keeps_the_stated_response_but_not_the_offset_condition():
     scale = ranged(Mono.of(tokens=-1), epsilon_response="fixed_dominant", innovations="gaussian")
     result = schedule(FIXED_ADAM, scale)
     assert result.response_source == "transform_declared"

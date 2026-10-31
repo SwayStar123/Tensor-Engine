@@ -1,10 +1,11 @@
 /- Proofs for the post-filter clock certificates generated from `tensor_engine/claims/post_filter.py`. -/
 import TensorEngine.Generated.PostFilter
 import TensorEngine.Proofs.Gelu.Cdf
+import TensorEngine.Proofs.MuonBatch.RankCap
 
 namespace TensorEngine
 
-open Ops
+open Ops MeasureTheory
 
 private lemma tail_sum (μ : ℝ) (p : ℕ) (h0 : 0 ≤ μ) (hμ : μ < 1) (hp : 0 < p) :
     HasSum (fun j : ℕ => ((1 - μ) * μ ^ (j + 2)) ^ p)
@@ -97,5 +98,115 @@ theorem post_filter_sign_response_identity_holds : post_filter_sign_response_ide
     filter_upwards [Metric.ball_mem_nhds 0 hs] with f hf
     rw [Metric.mem_ball, dist_zero_right] at hf
     exact hzero f hf
+
+/-! ### Muon's executed map `Ops.orthogonalise`: oddness, scale covariance, zero mean under a symmetric law -/
+
+private lemma nsStepMatrix_neg {p q : ℕ} (a b c : ℝ) (X : Matrix (Fin p) (Fin q) ℝ) :
+    nsStepMatrix a b c (-X) = -nsStepMatrix a b c X := by
+  have h : (-X) * (-X).transpose = X * X.transpose := by simp
+  simp only [nsStepMatrix, h, Matrix.mul_neg, smul_neg, neg_add]
+
+private lemma nsStepMatrix_iterate_neg {p q : ℕ} (a b c : ℝ) (k : ℕ) (X : Matrix (Fin p) (Fin q) ℝ) :
+    (nsStepMatrix a b c)^[k] (-X) = -(nsStepMatrix a b c)^[k] X := by
+  induction k with
+  | zero => rfl
+  | succ k ih => rw [Function.iterate_succ_apply', Function.iterate_succ_apply', ih, nsStepMatrix_neg]
+
+private lemma frob_sq_neg {m n : ℕ} (g : Fin m → Fin n → ℝ) :
+    ∑ i, ∑ j, (-g) i j ^ 2 = ∑ i, ∑ j, g i j ^ 2 := by simp
+
+theorem post_filter_muon_odd_identity_holds : post_filter_muon_odd_identity := by
+  intro m n steps eps g
+  have h1 := orthogonalise_eq steps eps (-g)
+  have h2 := orthogonalise_eq steps eps g
+  rw [frob_sq_neg] at h1
+  have hM : Matrix.of (-g) = -Matrix.of g := rfl
+  have key : Matrix.of (orthogonalise steps eps (-g)) = -Matrix.of (orthogonalise steps eps g) := by
+    rw [h1, h2, hM]
+    split_ifs
+    · simp only [smul_neg, Matrix.transpose_neg, nsStepMatrix_iterate_neg]
+    · simp only [smul_neg, nsStepMatrix_iterate_neg]
+  exact key
+
+theorem post_filter_muon_scale_identity_holds : post_filter_muon_scale_identity := by
+  intro m n steps c eps g hc
+  have hs : Real.sqrt (∑ i, ∑ j, (c • g) i j ^ 2) = c * Real.sqrt (∑ i, ∑ j, g i j ^ 2) := by
+    have : ∑ i, ∑ j, (c • g) i j ^ 2 = c ^ 2 * ∑ i, ∑ j, g i j ^ 2 := by
+      simp only [Pi.smul_apply, smul_eq_mul, mul_pow, ← Finset.mul_sum]
+    rw [this, Real.sqrt_mul (sq_nonneg c), Real.sqrt_sq hc.le]
+  have hden : (c * Real.sqrt (∑ i, ∑ j, g i j ^ 2) + c * eps)⁻¹ • Matrix.of (c • g)
+      = (Real.sqrt (∑ i, ∑ j, g i j ^ 2) + eps)⁻¹ • Matrix.of g := by
+    have e : (c * Real.sqrt (∑ i, ∑ j, g i j ^ 2) + c * eps)⁻¹ * c
+        = (Real.sqrt (∑ i, ∑ j, g i j ^ 2) + eps)⁻¹ := by
+      rw [← mul_add, mul_inv, mul_comm c⁻¹, mul_assoc, inv_mul_cancel₀ hc.ne', mul_one]
+    have hM : Matrix.of (c • g) = c • Matrix.of g := rfl
+    rw [hM, smul_smul, e]
+  have h1 := orthogonalise_eq steps (c * eps) (c • g)
+  have h2 := orthogonalise_eq steps eps g
+  have key : Matrix.of (orthogonalise steps (c * eps) (c • g)) = Matrix.of (orthogonalise steps eps g) := by
+    rw [h1, h2, hs, hden]
+  exact key
+
+private lemma continuous_orthogonalise {m n : ℕ} (steps : ℕ) {eps : ℝ} (heps : 0 < eps) :
+    Continuous (fun g : Fin m → Fin n → ℝ => orthogonalise steps eps g) := by
+  have hN : Continuous fun g : Fin m → Fin n → ℝ =>
+      (Real.sqrt (∑ i, ∑ j, g i j ^ 2) + eps)⁻¹ • Matrix.of g := by
+    have hs : Continuous fun g : Fin m → Fin n → ℝ => Real.sqrt (∑ i, ∑ j, g i j ^ 2) := by fun_prop
+    exact Continuous.smul (Continuous.inv₀ (hs.add continuous_const)
+      fun g => (add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) heps).ne') continuous_id
+  have hstep : Continuous (nsStepMatrix nsA nsB nsC : Matrix (Fin m) (Fin n) ℝ → Matrix (Fin m) (Fin n) ℝ) := by
+    unfold nsStepMatrix
+    fun_prop
+  have hstep' : Continuous (nsStepMatrix nsA nsB nsC : Matrix (Fin n) (Fin m) ℝ → Matrix (Fin n) (Fin m) ℝ) := by
+    unfold nsStepMatrix
+    fun_prop
+  by_cases h : n < m
+  · have e : (fun g : Fin m → Fin n → ℝ => orthogonalise steps eps g) = fun g =>
+        (((nsStepMatrix nsA nsB nsC)^[steps]
+          ((Real.sqrt (∑ i, ∑ j, g i j ^ 2) + eps)⁻¹ • Matrix.of g).transpose).transpose) :=
+      funext fun g => by
+        have := orthogonalise_eq steps eps g
+        simp only [h, ↓reduceIte] at this
+        exact this
+    rw [e]
+    exact ((hstep'.iterate steps).comp hN.matrix_transpose).matrix_transpose
+  · have e : (fun g : Fin m → Fin n → ℝ => orthogonalise steps eps g) = fun g =>
+        (nsStepMatrix nsA nsB nsC)^[steps] ((Real.sqrt (∑ i, ∑ j, g i j ^ 2) + eps)⁻¹ • Matrix.of g) :=
+      funext fun g => by
+        have := orthogonalise_eq steps eps g
+        simp only [h, ↓reduceIte] at this
+        exact this
+    rw [e]
+    exact (hstep.iterate steps).comp hN
+
+private lemma norm_orthogonalise_le {m n : ℕ} (steps : ℕ) {eps : ℝ} (heps : 0 < eps) (g : Fin m → Fin n → ℝ) :
+    ‖orthogonalise steps eps g‖ ≤ Real.sqrt ((121 / 100) ^ 2 * m) := by
+  have hF := Rules.Actions.RankCap.orthogonalise_frobenius_le steps eps heps.le g m
+    (Matrix.rank_le_height (Matrix.of g))
+  refine (pi_norm_le_iff_of_nonneg (Real.sqrt_nonneg _)).2 fun i =>
+    (pi_norm_le_iff_of_nonneg (Real.sqrt_nonneg _)).2 fun j => ?_
+  rw [Real.norm_eq_abs]
+  refine Real.abs_le_sqrt (le_trans ?_ hF)
+  calc orthogonalise steps eps g i j ^ 2
+      ≤ ∑ j', orthogonalise steps eps g i j' ^ 2 :=
+        Finset.single_le_sum (f := fun j' => orthogonalise steps eps g i j' ^ 2)
+          (fun _ _ => sq_nonneg _) (Finset.mem_univ j)
+    _ ≤ ∑ i', ∑ j', orthogonalise steps eps g i' j' ^ 2 :=
+        Finset.single_le_sum (f := fun i' => ∑ j', orthogonalise steps eps g i' j' ^ 2)
+          (fun _ _ => Finset.sum_nonneg fun _ _ => sq_nonneg _) (Finset.mem_univ i)
+
+theorem post_filter_muon_zero_mean_identity_holds : post_filter_muon_zero_mean_identity := by
+  intro m n steps eps heps μ hμ hneg
+  have hc := continuous_orthogonalise (m := m) (n := n) steps heps
+  refine ⟨Integrable.of_bound hc.aestronglyMeasurable _
+    (Filter.Eventually.of_forall fun g => norm_orthogonalise_le steps heps g), ?_⟩
+  have hmap := integral_map (μ := μ) (φ := fun g : Fin m → Fin n → ℝ => -g) (measurable_neg.aemeasurable)
+    (f := fun g => orthogonalise steps eps g) (by rw [hneg]; exact hc.aestronglyMeasurable)
+  rw [hneg] at hmap
+  have hodd : ∫ g, orthogonalise steps eps (-g) ∂μ = -∫ g, orthogonalise steps eps g ∂μ := by
+    simp_rw [post_filter_muon_odd_identity_holds m n steps eps]
+    exact integral_neg _
+  rw [hodd] at hmap
+  exact self_eq_neg.1 hmap
 
 end TensorEngine

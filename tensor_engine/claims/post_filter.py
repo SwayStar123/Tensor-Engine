@@ -4,7 +4,9 @@ from __future__ import annotations
 from .core import F, Claim, claim_exports
 
 AREA = "PostFilter"
-LEAN_IMPORTS = ("Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.Basic.Real.Sign", "TensorEngine.OpsReal.Gelu")
+LEAN_IMPORTS = ("Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.Basic.Real.Sign",
+                "Mathlib.MeasureTheory.Integral.Bochner.Basic", "TensorEngine.Ops.Updates",
+                "TensorEngine.OpsReal", "TensorEngine.OpsReal.Gelu")
 
 FILTER_MOMENTS = Claim(
     name="post_filter_moments",
@@ -81,6 +83,46 @@ SIGN_RESPONSE = Claim(
 """,
 )
 
-CLAIMS = (FILTER_MOMENTS, JOINT_CLOCK_ALGEBRA, RESPONSE_EXPONENT_ALGEBRA, SIGN_RESPONSE)
+MUON_ODD = Claim(
+    name="post_filter_muon_odd",
+    used_by="not yet consumed by the engine; exact oddness of the executed Muon map `Ops.orthogonalise` over the reals",
+    statement=("The executed Newton-Schulz orthogonalisation (any step count and eps, any shape) is odd in the "
+               "gradient: orthogonalise(-g) = -orthogonalise(g)."),
+    terms=(),
+    lean_identity="""
+∀ (m n steps : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ),
+  Ops.orthogonalise steps eps (-g) = -Ops.orthogonalise steps eps g
+""",
+)
+
+MUON_SCALE = Claim(
+    name="post_filter_muon_scale",
+    used_by="not yet consumed by the engine; scale covariance of `Ops.orthogonalise` (eps co-scales with the input)",
+    statement=("For c > 0, scaling the gradient by c and eps by c leaves the executed Muon direction unchanged: "
+               "orthogonalise(c g, c eps) = orthogonalise(g, eps)."),
+    terms=(),
+    lean_identity="""
+∀ (m n steps : ℕ) (c eps : ℝ) (g : Fin m → Fin n → ℝ), 0 < c →
+  Ops.orthogonalise steps (c * eps) (c • g) = Ops.orthogonalise steps eps g
+""",
+)
+
+MUON_ZERO_MEAN = Claim(
+    name="post_filter_muon_zero_mean",
+    used_by=("not yet consumed by the engine; a negation-invariant law of the filtered gradient (e.g. any centred "
+             "Gaussian) gives the executed Muon direction mean zero"),
+    statement=("For eps > 0 and any probability law of the gradient matrix invariant under g -> -g, the executed "
+               "Muon map is integrable (it is bounded and continuous) and its mean is zero."),
+    terms=(),
+    lean_identity="""
+∀ (m n steps : ℕ) (eps : ℝ), 0 < eps → ∀ μ : MeasureTheory.Measure (Fin m → Fin n → ℝ),
+  MeasureTheory.IsProbabilityMeasure μ → μ.map (fun g => -g) = μ →
+  MeasureTheory.Integrable (fun g => Ops.orthogonalise steps eps g) μ ∧
+  MeasureTheory.integral μ (fun g => Ops.orthogonalise steps eps g) = 0
+""",
+)
+
+CLAIMS = (FILTER_MOMENTS, JOINT_CLOCK_ALGEBRA, RESPONSE_EXPONENT_ALGEBRA, SIGN_RESPONSE, MUON_ODD, MUON_SCALE,
+          MUON_ZERO_MEAN)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

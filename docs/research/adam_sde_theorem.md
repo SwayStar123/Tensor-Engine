@@ -339,9 +339,10 @@ manifold normalises after the filter.
 - FIXED_MEMORY_RESPONSE: existence of J_∞, Γ_∞ (above). **Proved** at r = 0 (Γ) and for R_∞(r).
 - Fixed-memory offset condition (b_B = o(√h)): the offset is **exactly 0** at every B (A(2)) for any iid
   sign-symmetric law. The engine's certificate is a distribution-free sufficient condition on ρ3 = E|z|³ (Gaussian:
-  2√(2/π)) and stays UNCHECKED/FAILED even though the offset vanishes. Recommendation (data, not names): a stated
-  "sign-symmetric innovations" input plus a transform datum "step odd in the gradient" (true for damped `Elementwise`,
-  Lion, `Identity`) that discharges the offset assumption for entrywise transforms.
+  2√(2/π)) and stays UNCHECKED/FAILED even though the offset vanishes. Shipped: `TrainingScale.innovations`
+  (`Innovations`) plus the transform data `centring_claims` / `response_claims` (damped power-1 `Elementwise`): a stated
+  law passes the offset certificate; Gaussian also replaces CENTRED_RESPONSE_LAW and _SUSCEPTIBILITY by "Gaussian
+  innovations, frozen parameter" (`response_source` "derived"). Lion and `Identity` are not yet covered.
 - The proofs use only: entrywise; output homogeneity (1,−1); a convex, nonincreasing, bounded, scale-covariant ψ
   (damping (0,p) co-scaled; p = 2 gives ψ = (x+e)^{−1/2}, with |ψ'| ≤ e^{−3/2}/2 replacing P2/P3's constants); E u odd.
   So a rule keyed on that transform data, not on "adam", is justified.

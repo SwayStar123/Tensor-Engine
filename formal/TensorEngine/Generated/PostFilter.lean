@@ -2,6 +2,9 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/PostFilter.lean. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Basic.Real.Sign
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import TensorEngine.Ops.Updates
+import TensorEngine.OpsReal
 import TensorEngine.OpsReal.Gelu
 
 namespace TensorEngine
@@ -56,5 +59,25 @@ def post_filter_sign_response_identity : Prop :=
     HasDerivAt (fun f => 2 * Ops.normCdf (f / s) - 1) (Real.sqrt (2 / Real.pi) / s) 0 ∧
     (∀ f : ℝ, |f| < s → (Real.sign (f + s) + Real.sign (f - s)) / 2 = 0) ∧
     HasDerivAt (fun f => (Real.sign (f + s) + Real.sign (f - s)) / 2) 0 0
+
+/-- The executed Newton-Schulz orthogonalisation (any step count and eps, any shape) is odd in the gradient: orthogonalise(-g) = -orthogonalise(g).
+    Used by: not yet consumed by the engine; exact oddness of the executed Muon map `Ops.orthogonalise` over the reals. -/
+def post_filter_muon_odd_identity : Prop :=
+  ∀ (m n steps : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ),
+    Ops.orthogonalise steps eps (-g) = -Ops.orthogonalise steps eps g
+
+/-- For c > 0, scaling the gradient by c and eps by c leaves the executed Muon direction unchanged: orthogonalise(c g, c eps) = orthogonalise(g, eps).
+    Used by: not yet consumed by the engine; scale covariance of `Ops.orthogonalise` (eps co-scales with the input). -/
+def post_filter_muon_scale_identity : Prop :=
+  ∀ (m n steps : ℕ) (c eps : ℝ) (g : Fin m → Fin n → ℝ), 0 < c →
+    Ops.orthogonalise steps (c * eps) (c • g) = Ops.orthogonalise steps eps g
+
+/-- For eps > 0 and any probability law of the gradient matrix invariant under g -> -g, the executed Muon map is integrable (it is bounded and continuous) and its mean is zero.
+    Used by: not yet consumed by the engine; a negation-invariant law of the filtered gradient (e.g. any centred Gaussian) gives the executed Muon direction mean zero. -/
+def post_filter_muon_zero_mean_identity : Prop :=
+  ∀ (m n steps : ℕ) (eps : ℝ), 0 < eps → ∀ μ : MeasureTheory.Measure (Fin m → Fin n → ℝ),
+    MeasureTheory.IsProbabilityMeasure μ → μ.map (fun g => -g) = μ →
+    MeasureTheory.Integrable (fun g => Ops.orthogonalise steps eps g) μ ∧
+    MeasureTheory.integral μ (fun g => Ops.orthogonalise steps eps g) = 0
 
 end TensorEngine
