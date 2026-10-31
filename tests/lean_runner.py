@@ -39,7 +39,7 @@ requires_lean = pytest.mark.skipif(LAKE is None, reason=LEAN_SKIP_REASON)
 
 def lake(*args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
     """`lake <args>` in formal/ (text output); builds of one checkout are serialised (concurrent ones race on the tree's
-    object files) by an OS lock under `formal/.lake`, released if the process dies; `timeout` bounds the wait too."""
+    object files) by an OS lock under `formal/.lake`, released if the process dies; `timeout` bounds the lock wait and the run each."""
     if args[0] == "build":
         (FORMAL / ".lake").mkdir(exist_ok=True)
         lock = filelock.FileLock(FORMAL / ".lake" / "build.lock", timeout=-1 if timeout is None else timeout)
