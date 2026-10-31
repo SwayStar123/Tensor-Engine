@@ -415,7 +415,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          Open: derive the matrix Daleckii-Krein derivative, its partial trace and normalisation chain rule (including
          fivefold composition and zero singular values); Stein's identity for those weights; the population gradient;
          the invariance sweep (`Primitive.invariance`, `onset.invariant_params`);
-      8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
+      8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18);
+      9. parameter init values the init statistics ignore (`bias` has its rule, 2026-10-31): a random (zero_init=False)
+         pool positional bias, depth_read query or sink logit (`predict` reads them at zero), the normalised residual's
+         step in `Residual.predict`'s rho, and `provenance`'s parity of a random bias (read as deterministic).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
    from the engine's rule sets for 22 of the 40 kinds (P0.8.2); for the others it is a second implementation of

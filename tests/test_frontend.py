@@ -7549,7 +7549,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     value_rms, value_rho = predicted["attn_v_append"][0]
     assert predicted["attn_attended"][0][0] == pytest.approx(
         attend_out(3, 6, predicted["attn_scores"][0][0], value_rms, value_rho, Visibility("none"))[0])
-    with _rejects_appended_keys():
+    with _rejects_appended_keys(random_bias=True):
         step_constants(model, ADAM, batch=2, seq_len=3)
     traced.graph.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
@@ -7560,9 +7560,12 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     assert step_constants(model, ADAM, batch=2, seq_len=3).params[("attn.k_proj_weight", 0)].law.delta.positions == 5
 
 
-def _rejects_appended_keys():
+def _rejects_appended_keys(random_bias: bool = False):
     """The rejection of an appended key position (nn.MultiheadAttention's bias_k / add_zero_attn): its score is not
-    exchangeable with the projected keys', so the score rows' i.i.d. law does not hold."""
+    exchangeable with the projected keys', so the score rows' i.i.d. law does not hold. A random bias_k gives the
+    appended position energy, so the position concat already lacks the joint law of its two parts."""
+    if random_bias:
+        return pytest.raises(NotImplementedError, match=r"position axis needs the joint cross-part-use law")
     return pytest.raises(NotImplementedError, match=r"score laws take each operand's positions at one law; the keys' "
                                                     r"per-position variance differs across positions")
 
@@ -7595,7 +7598,7 @@ def test_multihead_attention_appended_keys_have_no_first_step(option, zero_reado
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(base, traced.ratios({"width": 8}), {}))
-    with _rejects_appended_keys():
+    with _rejects_appended_keys(random_bias=option == "bias_k"):
         step_constants(model, ADAM, batch=2, seq_len=4)
 
 
