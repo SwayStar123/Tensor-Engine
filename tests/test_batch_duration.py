@@ -15,6 +15,7 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
                                momentum_filter_tau, schedule)
 from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import references as ref
 
 
@@ -331,7 +332,7 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
     assert unit.weight_decay == Mono.of(tokens="-1/2", width="-3/2")
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mup},
                           {"width": 2, "batch": 16, "tokens": 4096}, 0.1,
-                          optimizer=optimizer, graph=graph, base_weight_decay=0.01)
+                          optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_weight_decay=0.01)
     assert groups[0]["gradient_coupled_l2"] is True
 
 
@@ -345,7 +346,8 @@ def test_declared_clocks_reach_anytime_beta_updates():
     parameter = torch.nn.Parameter(torch.ones(2, 2))
     groups = param_groups({"W_h1": parameter}, {"W_h1": rules["W_h1"]},
                           {"width": 1, "batch": 1, "tokens": 1}, 1.0,
-                          optimizer=optimizer, graph=graph, base_betas=(0.8, 0.6), base_weight_decay=0.0)
+                          optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_betas=(0.8, 0.6),
+                          base_weight_decay=0.0)
     anchor = torch.nn.Parameter(torch.eye(2))
     groups.append({"params": [anchor], "lr": 1.0, "transform": Elementwise(),
                    "sphere": True, "step": "normalized", "betas": (0.8, 0.6)})
