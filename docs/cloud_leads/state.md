@@ -44,6 +44,8 @@ Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in
 - **Task 26** (integration train 4: #42, #39, #45, #35): running.
 - **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
   part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
+- **DeepSeek in the release (user, 2026-10-31):** gate 1a.1 must pass on its merits, no loosened gate: task 37 (route √k)
+  and task 38 (every #49 miss fixed at its root) before DeepSeek's Stage 1a.
 - **Critical path to the release:** 34 (gate 1a.1 measures both models), 23 (JUPITER submit-ready), then the user
   submits Stage 1a; 35 is the public evidence until JUPITER results exist; release hygiene after 18.
 - **Queued, not yet written:**
