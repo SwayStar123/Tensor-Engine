@@ -187,6 +187,18 @@ def test_near_miss_dispatch_rejects(variant, dispatch, message):
     assert str(error.value) == message
 
 
+def test_a_cast_to_the_dtype_of_a_dispatch_value_rejects():
+    def dispatch(moe, x, members, weights):
+        k, d = members.shape[-1], x.shape[-1]
+        y = moe.evaluate(members.reshape(-1), x.repeat_interleave(k, dim=0)) * weights.reshape(-1).unsqueeze(-1)
+        return y.view(-1, k, d).sum(1).type_as(weights)
+
+    with pytest.raises(FrontendError) as error:
+        _trace(dispatch=dispatch)
+    assert str(error.value) == "type_as: top-k dispatch from topk: type_as reads a value of the dispatch only as its " \
+                               "argument (its dtype or device), which the rewrite does not track"
+
+
 def sort(ids):
     """The user's own function, named like torch's."""
     return torch.sort(ids)

@@ -180,6 +180,9 @@ class _Region:
         if key in ("getitem", "getattr") and isinstance(first, Other):
             return self.item(node, first)
         if node.op == "call_method" and key in IDENTITY_METHODS:
+            if first is None:
+                raise self.reject(node, f"{key} reads a value of the dispatch only as its argument (its dtype or "
+                                        "device), which the rewrite does not track")
             if self.record[node.args[0].name].is_floating_point() and not self.record[node.name].is_floating_point():
                 raise self.reject(node, "a cast of floating slot values to integers")
             return first
