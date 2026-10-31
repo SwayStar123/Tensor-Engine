@@ -57,4 +57,17 @@ lemma pi_eq_map_update : Measure.pi ν =
   refine Finset.prod_congr rfl fun i hi => ?_
   simp [Finset.ne_of_mem_erase hi]
 
+/-- Fubini over the frozen-coordinate law and the j-th law. -/
+lemma split_coord {g : (Fin n → ℝ) → ℝ} (hg : Continuous g) (hint : Integrable g (Measure.pi ν)) :
+    Integrable (fun w => ∫ x, g (Function.update w j x) ∂ν j) (restLaw ν j) ∧
+      ∫ w, g w ∂Measure.pi ν = ∫ w, ∫ x, g (Function.update w j x) ∂ν j ∂restLaw ν j := by
+  classical
+  have hmeas : Measurable (fun q : (Fin n → ℝ) × ℝ => Function.update q.1 j q.2) := measurable_update'
+  rw [pi_eq_map_update ν j] at hint ⊢
+  have hI : Integrable (fun q : (Fin n → ℝ) × ℝ => g (Function.update q.1 j q.2))
+      ((restLaw ν j).prod (ν j)) :=
+    (integrable_map_measure hg.aestronglyMeasurable hmeas.aemeasurable).1 hint
+  refine ⟨hI.integral_prod_left, ?_⟩
+  rw [integral_map hmeas.aemeasurable hg.aestronglyMeasurable, integral_prod _ hI]
+
 end TensorEngine.Programs.Univ

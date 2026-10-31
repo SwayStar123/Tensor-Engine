@@ -50,8 +50,17 @@ lemma eq_of_map_val_eq {μ ν : Measure (O n)} (h : μ.map Subtype.val = ν.map 
   rw [← measurableEmbedding_val.comap_map μ, ← measurableEmbedding_val.comap_map ν, h]
 
 instance : IsProbabilityMeasure (haarOn n) := by
-  refine ⟨?_⟩
-  rw [← Measure.map_apply measurableEmbedding_val.measurable MeasurableSet.univ ] 
-  sorry
+  have : IsProbabilityMeasure ((haarOn n).map Subtype.val) := by
+    rw [map_val_haarOn]
+    infer_instance
+  exact Measure.isProbabilityMeasure_of_map measurableEmbedding_val.measurable.aemeasurable
+
+/-- The orthogonal init is left invariant on the orthogonal group. -/
+instance : (haarOn n).IsMulLeftInvariant := by
+  refine ⟨fun g => eq_of_map_val_eq ?_⟩
+  rw [Measure.map_map measurableEmbedding_val.measurable (continuous_mul_left g).measurable,
+    show (Subtype.val ∘ (g * ·) : O n → _) = ((g : Matrix (Fin n) (Fin n) ℝ) * ·) ∘ Subtype.val from rfl,
+    ← Measure.map_map (measurable_const_mul _) measurableEmbedding_val.measurable, map_val_haarOn,
+    haarLaw_map_mul g.2]
 
 end TensorEngine.Programs.Univ.Haar
