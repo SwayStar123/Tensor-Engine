@@ -8,7 +8,7 @@ open MeasureTheory
 namespace TensorEngine
 
 /-- A NETSOR⊤ program of K instructions on M square n x n matrices W_0..W_(M-1) (`Programs.gvarsT`): instruction k < K computes g^k = `Ops.linear (σ_k/√n) W_(mat k) φ_k(g^0..g^(k-1))` (rowwise: φ_k applied to the earlier G-vars of each row), `Ops.linearT` (W_(mat k)ᵀ) when tr k; any matrix pattern, reuse and transposes, matrices with i.i.d. standardised entry law (`Programs.Univ.Std`: probability, mean 0, variance 1). A law of variance s² is the standardised one scaled by s; `Ops.linear` is linear in its factor, so s multiplies the factor σ_k/√n of every instruction using that matrix, i.e. it enters through σ_k (any σ is allowed), not through a separate theorem entries of finite moments of every order (`Integrable |x|^k` for all k); every φ_k smooth with polynomially bounded derivatives (`Programs.Univ.PolySmooth`; formalised for constants, coordinates, tanh, 1 - tanh² and their compositions, sums and constant multiples; sigmoid, GELU, SiLU, softplus satisfy it on paper, not in Lean; NOT relu, which is not C^∞); ψ pseudo-Lipschitz of degree p, |ψ u - ψ v| ≤ L (1 + ‖u‖ + ‖v‖)^p ‖u - v‖ (sup norm, `Limits.PseudoLipschitz`) of ANY degree p. Then the test average of ψ over the rows converges in probability to its Gaussian-limit expectation (`Programs.Univ.MasterConcl`): for every ε > 0, P(|(1/n) Σ_i ψ(g_i) - E ψ(Z)| ≥ ε) → 0 as n → ∞, Z the Gaussian limit of the G-vars (`Programs.zG` at `Programs.thetaStarG`), P the law of the matrices (the Gaussian entries' limit, `Programs.matsLaw`). Qualitative (convergence in probability, no rate). Only the n x n matrices are drawn from the law: input maps, readouts and other vector-like parameters (fan not growing) are not covered and keep the Gaussian law, as the program's constant first input does. Proof: Lindeberg swap of the entries (cubic bound O(1/√n) on smooth test functions of the program), then the degree-p master theorem by mollification.
-    Used by: `init_law.stated` for `InitLaw.UNIFORM` (and any iid law with all moments): hidden matrices drawn i.i.d. from a standardised law keep the Gaussian init's limit for smooth programs. -/
+    Used by: the general form behind `netsor_general_master_univ_subg` (any iid standardised law with all moments), which `init_law.stated` cites. -/
 def netsor_general_master_univ_identity : Prop :=
   ∀ {μ : Measure ℝ}, Programs.Univ.Std μ →
       (∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) →
@@ -17,7 +17,7 @@ def netsor_general_master_univ_identity : Prop :=
         Limits.PseudoLipschitz ψ L p → Programs.Univ.MasterConcl (Programs.Univ.iidLaw μ M) mat tr σ φ K ψ
 
 /-- `netsor_general_master_univ` with the moment hypothesis replaced by sub-Gaussianity (`Programs.Univ.SubG`: some c with E exp(s x) ≤ exp(c s²/2); every bounded mean-0 law is, so is N(0, 1); sub-Gaussian implies every moment finite). Same conclusion, same exclusions (relu, vector-like parameters).
-    Used by: the sub-Gaussian form (bounded laws such as the uniform one, Rademacher) of `netsor_general_master_univ`, which `init_law.stated` cites for `InitLaw.UNIFORM`. -/
+    Used by: `init_law.stated` for `InitLaw.UNIFORM`: smooth programs keep the Gaussian init's limit under the sub-Gaussian (e.g. bounded) laws the engine draws. -/
 def netsor_general_master_univ_subg_identity : Prop :=
   ∀ {μ : Measure ℝ}, Programs.Univ.Std μ → Programs.Univ.SubG μ →
     ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),

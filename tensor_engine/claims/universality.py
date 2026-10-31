@@ -53,8 +53,8 @@ def _master(hypothesis: str) -> str:
 
 NETSOR_GENERAL_MASTER_UNIV = Claim(
     name="netsor_general_master_univ",
-    used_by=("`init_law.stated` for `InitLaw.UNIFORM` (and any iid law with all moments): hidden matrices drawn "
-             "i.i.d. from a standardised law keep the Gaussian init's limit for smooth programs"),
+    used_by=("the general form behind `netsor_general_master_univ_subg` (any iid standardised law with all "
+             "moments), which `init_law.stated` cites"),
     statement=(f"A {_PROGRAM}, matrices with i.i.d. {_STD} entries of finite moments of every order "
                f"(`Integrable |x|^k` for all k); {_POLY}; ψ {_PSEUDO} of ANY degree p. Then the {_CONCLUSION} "
                "(the Gaussian entries' limit, `Programs.matsLaw`). Qualitative (convergence in probability, no "
@@ -67,8 +67,8 @@ NETSOR_GENERAL_MASTER_UNIV = Claim(
 
 NETSOR_GENERAL_MASTER_UNIV_SUBG = Claim(
     name="netsor_general_master_univ_subg",
-    used_by=("the sub-Gaussian form (bounded laws such as the uniform one, Rademacher) of `netsor_general_master_univ`, "
-             "which `init_law.stated` cites for `InitLaw.UNIFORM`"),
+    used_by=("`init_law.stated` for `InitLaw.UNIFORM`: smooth programs keep the Gaussian init's limit under the "
+             "sub-Gaussian (e.g. bounded) laws the engine draws"),
     statement=("`netsor_general_master_univ` with the moment hypothesis replaced by sub-Gaussianity "
                "(`Programs.Univ.SubG`: some c with E exp(s x) ≤ exp(c s²/2); every bounded mean-0 law is, so is "
                "N(0, 1); sub-Gaussian implies every moment finite). Same conclusion, same exclusions (relu, "
