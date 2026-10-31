@@ -104,40 +104,56 @@ lemma norm_le_sum_abs (w : Fin B → ℝ) : ‖w‖ ≤ ∑ a, |w a| := by
   refine (pi_norm_le_iff_of_nonneg (Finset.sum_nonneg fun _ _ => abs_nonneg _)).2 fun a => ?_
   simpa using Finset.single_le_sum (f := fun a => |w a|) (fun _ _ => abs_nonneg _) (Finset.mem_univ a)
 
+section Prod
+
+variable {β : Type*} [MeasurableSpace β] (ν' : Measure β) [IsProbabilityMeasure ν']
+
+/-- Stein's identity for the first factor of a product law, against a bounded measurable H that is C¹ in g with
+    bounded integrable partial derivatives D. -/
+lemma stein_rowS_prod (X : Fin n → Fin B → ℝ) (a : Fin B) {H : (Fin n → ℝ) × β → ℝ} (hH : Measurable H)
+    {D : (Fin n → ℝ) × β → (Fin n → ℝ) →L[ℝ] ℝ}
+    (hd : ∀ g g', HasFDerivAt (fun g => H (g, g')) (D (g, g')) g) {C : ℝ} (hb : ∀ p, |H p| ≤ C)
+    (hb' : ∀ p j, |D p (Pi.single j 1)| ≤ C) (hDi : ∀ j, Integrable (fun p => D p (Pi.single j 1))
+      ((stdPi n).prod ν')) :
+    ∫ p, rowS X p.1 a * H p ∂(stdPi n).prod ν' = ∑ j, X j a * ∫ p, D p (Pi.single j 1) ∂(stdPi n).prod ν' := by
+  have hint : Integrable (fun p : (Fin n → ℝ) × β => rowS X p.1 a * H p) ((stdPi n).prod ν') := by
+    have := ((integrable_rowS_coord X a).comp_fst ν').bdd_mul (c := C) hH.aestronglyMeasurable
+      (ae_of_all _ fun p => by simpa using hb p)
+    simpa [mul_comm] using this
+  rw [integral_prod_symm _ hint]
+  have hin : ∀ g', ∫ g, rowS X g a * H (g, g') ∂stdPi n = ∑ j, X j a * ∫ g, D (g, g') (Pi.single j 1) ∂stdPi n :=
+    fun g' => stein_rowS X a (hd · g') (fun g => hb _) (fun g j => hb' _ j)
+  simp_rw [hin]
+  rw [integral_finsetSum _ fun j _ => ((hDi j).integral_prod_right).const_mul _]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  rw [integral_const_mul, integral_prod_symm _ (hDi j)]
+
+end Prod
+
 section Mix
 
 variable (X : Fin n → Fin B → ℝ) (X' : Fin n' → Fin B → ℝ)
 
-/-- The interpolated vector cos θ Σ_j g_j X_j + sin θ Σ_j g'_j X'_j. -/
-def mixY (θ : ℝ) (p : (Fin n → ℝ) × (Fin n' → ℝ)) : Fin B → ℝ :=
-  Real.cos θ • rowS X p.1 + Real.sin θ • rowS X' p.2
+/-- c Σ_j g_j X_j + s Σ_j g'_j X'_j. -/
+def mixY (c s : ℝ) (p : (Fin n → ℝ) × (Fin n' → ℝ)) : Fin B → ℝ :=
+  c • rowS X p.1 + s • rowS X' p.2
 
-/-- Its derivative in θ. -/
-def mixV (θ : ℝ) (p : (Fin n → ℝ) × (Fin n' → ℝ)) : Fin B → ℝ :=
-  -Real.sin θ • rowS X p.1 + Real.cos θ • rowS X' p.2
-
-lemma continuous_mixY (θ : ℝ) : Continuous (mixY X X' θ) :=
-  Continuous.add (((continuous_rowS X).comp continuous_fst).const_smul (Real.cos θ))
-    (((continuous_rowS X').comp continuous_snd).const_smul (Real.sin θ))
-
-lemma continuous_mixV (θ : ℝ) : Continuous (mixV X X' θ) :=
-  Continuous.add (((continuous_rowS X).comp continuous_fst).const_smul (-Real.sin θ))
-    (((continuous_rowS X').comp continuous_snd).const_smul (Real.cos θ))
+lemma continuous_mixY (c s : ℝ) : Continuous (mixY X X' c s) :=
+  Continuous.add (((continuous_rowS X).comp continuous_fst).const_smul c)
+    (((continuous_rowS X').comp continuous_snd).const_smul s)
 
 lemma hasDerivAt_mixY (θ : ℝ) (p : (Fin n → ℝ) × (Fin n' → ℝ)) :
-    HasDerivAt (fun θ => mixY X X' θ p) (mixV X X' θ p) θ :=
+    HasDerivAt (fun θ => mixY X X' (Real.cos θ) (Real.sin θ) p) (mixY X X' (-Real.sin θ) (Real.cos θ) p) θ :=
   ((Real.hasDerivAt_cos θ).smul_const (rowS X p.1)).add ((Real.hasDerivAt_sin θ).smul_const (rowS X' p.2))
 
-lemma norm_mixV_le (θ : ℝ) (p : (Fin n → ℝ) × (Fin n' → ℝ)) :
-    ‖mixV X X' θ p‖ ≤ ∑ a, |rowS X p.1 a| + ∑ a, |rowS X' p.2 a| := by
+lemma norm_mixY_le {c s : ℝ} (hc : |c| ≤ 1) (hs : |s| ≤ 1) (p : (Fin n → ℝ) × (Fin n' → ℝ)) :
+    ‖mixY X X' c s p‖ ≤ ∑ a, |rowS X p.1 a| + ∑ a, |rowS X' p.2 a| := by
   refine (norm_add_le _ _).trans (add_le_add ?_ ?_)
-  · rw [norm_smul, norm_neg, Real.norm_eq_abs]
-    calc |Real.sin θ| * ‖rowS X p.1‖ ≤ 1 * ‖rowS X p.1‖ :=
-          mul_le_mul_of_nonneg_right (Real.abs_sin_le_one θ) (norm_nonneg _)
+  · rw [norm_smul, Real.norm_eq_abs]
+    calc |c| * ‖rowS X p.1‖ ≤ 1 * ‖rowS X p.1‖ := mul_le_mul_of_nonneg_right hc (norm_nonneg _)
       _ ≤ _ := by rw [one_mul]; exact norm_le_sum_abs _
   · rw [norm_smul, Real.norm_eq_abs]
-    calc |Real.cos θ| * ‖rowS X' p.2‖ ≤ 1 * ‖rowS X' p.2‖ :=
-          mul_le_mul_of_nonneg_right (Real.abs_cos_le_one θ) (norm_nonneg _)
+    calc |s| * ‖rowS X' p.2‖ ≤ 1 * ‖rowS X' p.2‖ := mul_le_mul_of_nonneg_right hs (norm_nonneg _)
       _ ≤ _ := by rw [one_mul]; exact norm_le_sum_abs _
 
 instance : IsProbabilityMeasure ((stdPi n).prod (stdPi n')) := by
@@ -153,23 +169,25 @@ lemma integrable_abs_rowS_prod :
 
 lemma hasDerivAt_mix {f : (Fin B → ℝ) → ℝ} (hf : ContDiff ℝ 2 f) {C0 C1 : ℝ} (h0 : ∀ x, |f x| ≤ C0)
     (h1 : ∀ x, ‖fderiv ℝ f x‖ ≤ C1) (θ : ℝ) :
-    HasDerivAt (fun θ => ∫ p, f (mixY X X' θ p) ∂(stdPi n).prod (stdPi n'))
-      (∫ p, fderiv ℝ f (mixY X X' θ p) (mixV X X' θ p) ∂(stdPi n).prod (stdPi n')) θ := by
+    HasDerivAt (fun θ => ∫ p, f (mixY X X' (Real.cos θ) (Real.sin θ) p) ∂(stdPi n).prod (stdPi n'))
+      (∫ p, fderiv ℝ f (mixY X X' (Real.cos θ) (Real.sin θ) p) (mixY X X' (-Real.sin θ) (Real.cos θ) p)
+        ∂(stdPi n).prod (stdPi n')) θ := by
   have hfc : Continuous f := hf.continuous
   have hfd : Differentiable ℝ f := hf.differentiable (by norm_num)
   have hC1 : 0 ≤ C1 := (norm_nonneg _).trans (h1 0)
   refine (hasDerivAt_integral_of_dominated_loc_of_deriv_le (s := Set.univ) (Filter.univ_mem)
-    (F := fun θ p => f (mixY X X' θ p))
-    (F' := fun θ p => fderiv ℝ f (mixY X X' θ p) (mixV X X' θ p))
+    (F := fun θ p => f (mixY X X' (Real.cos θ) (Real.sin θ) p))
+    (F' := fun θ p => fderiv ℝ f (mixY X X' (Real.cos θ) (Real.sin θ) p) (mixY X X' (-Real.sin θ) (Real.cos θ) p))
     (bound := fun p => C1 * (∑ a, |rowS X p.1 a| + ∑ a, |rowS X' p.2 a|)) ?_ ?_ ?_ ?_ ?_ ?_).2
-  · exact Filter.Eventually.of_forall fun θ => (hfc.comp (continuous_mixY X X' θ)).aestronglyMeasurable
-  · exact Integrable.of_bound (hfc.comp (continuous_mixY X X' θ)).aestronglyMeasurable C0
+  · exact Filter.Eventually.of_forall fun θ => (hfc.comp (continuous_mixY X X' _ _)).aestronglyMeasurable
+  · exact Integrable.of_bound (hfc.comp (continuous_mixY X X' _ _)).aestronglyMeasurable C0
       (ae_of_all _ fun p => by simpa using h0 _)
-  · refine ((hf.continuous_fderiv (by norm_num)).comp (continuous_mixY X X' θ)).clm_apply
-      (continuous_mixV X X' θ) |>.aestronglyMeasurable
+  · exact ((hf.continuous_fderiv (by norm_num)).comp (continuous_mixY X X' _ _)).clm_apply
+      (continuous_mixY X X' _ _) |>.aestronglyMeasurable
   · refine ae_of_all _ fun p θ' _ => ?_
     refine ((fderiv ℝ f _).le_opNorm _).trans ?_
-    exact mul_le_mul (h1 _) (norm_mixV_le X X' θ' p) (norm_nonneg _) hC1
+    exact mul_le_mul (h1 _) (norm_mixY_le X X' (by simpa using Real.abs_sin_le_one θ')
+      (Real.abs_cos_le_one θ') p) (norm_nonneg _) hC1
   · exact (integrable_abs_rowS_prod X X').const_mul _
   · exact ae_of_all _ fun p θ' _ => (hfd _).hasFDerivAt.comp_hasDerivAt θ' (hasDerivAt_mixY X X' θ' p)
 
