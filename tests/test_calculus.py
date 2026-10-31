@@ -386,8 +386,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
     from tensor_engine.calculus import (FACTORED_SECOND_MOMENT, FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE,
-                                        ORTHOGONAL_SATURATED_BRANCH, POST_FILTER_NORMALISATION_MEMORY, Elementwise,
-                                        Grafted, Kronecker)
+                                        ORTHOGONAL_SATURATED_BRANCH, POST_FILTER_NORMALISATION_MEMORY,
+                                        UNCERTIFIED_INPUT_CAPTURE, Elementwise, Grafted, Kronecker)
     orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
@@ -407,8 +407,10 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
 
     assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
                                 ATTAINED_STEP_MAGNITUDE)
+    # the sphere's retraction leaves Muon's row space: its capture is uncertified (`Manifold.keeps_row_space`)
     assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
-                                                   POST_FILTER_NORMALISATION_MEMORY, *orthogonal)
+                                                   POST_FILTER_NORMALISATION_MEMORY, *orthogonal[:2],
+                                                   UNCERTIFIED_INPUT_CAPTURE)
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_MEMORY)
     assert transforms(Chain(Kronecker())) == (ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
