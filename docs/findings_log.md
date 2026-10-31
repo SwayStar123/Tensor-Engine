@@ -41,8 +41,10 @@ parameters; 3 seeds everywhere; d 128 and d 512, L 2):
 
 - The optimum transfers along width and depth on both models, at CPU scale only, and close to the limits (ViT W range
   0.74 of 0.75; slopes +0.19 and +0.21 of 0.25); SP's drifts along width as TP5 predicts. The depth gates have 3
-  points; Llama's does not separate the arms (SP passes). Matched shifts d 128 → d 512 (per-seed spans): Engine +0.08
-  (0.09-0.24) / +0.26 (0.07-1.00), μP -0.14 (0.09-0.30) / +0.45 (0.28-0.67), SP -1.33 / -0.88 (Llama / ViT).
+  points; Llama's does not separate the arms (SP passes). Matched shifts d 128 → d 512, seed-averaged (signed per-seed
+  min..max), Llama / ViT: Engine +0.08 (-0.09..+0.24) / +0.26 (+0.07..+1.00), μP -0.14 (-0.30..+0.09) / +0.45
+  (-0.50..+0.67), SP -1.33 (-1.49..-1.28) / -0.88 (-1.47..-0.84); single seeds disagree in sign for Llama's engine
+  and both μPs.
 - Matched, the transferred engine is within the registered tolerance of tuned SP on Llama (+0.016 < 0.022), but worse
   in 3 of 3 paired seeds (+0.002 to +0.023); without clipping tuned SP's range widened (0.007 → 0.022) and its best lr
   moved (2^-11 → 2^-10.5). On ViT it trails tuned SP (+0.089 > 0.064; 3 of 3 seeds). Against μP-transfer it is within
@@ -50,8 +52,8 @@ parameters; 3 seeds everywhere; d 128 and d 512, L 2):
   0.042 and -0.022 vs 0.090. Both μP-family arms trail tuned SP on ViT; which coefficient causes it, and whether it
   closes with training length, is not tested (engine and μP also differ in ε and ≥2-D decay: the engine keeps lr·wd
   fixed in width).
-- Clipping medians above are pooled over every run; at the d 512 comparison points it binds on 84-92% (Llama) and
-  100% (ViT) of steps. The follow-up was designed after seeing the d 512 results, so it is post hoc against them,
+- Clipping medians above are pooled over every run; at the d 512 tuned-SP and μP points it binds on 84-92% (Llama)
+  and 100% (ViT) of steps (Llama SP-transfer: 12%). The follow-up was designed after seeing the d 512 results, so it is post hoc against them,
   though registered before its own runs.
 - Along depth the engine beats tuned SP at L 8, under the confounded policies only.
 - Frontend items (HF depth stacks need `stacks=`; `init_` scales a sampled base std): todo 10.7. The release μP arm's
