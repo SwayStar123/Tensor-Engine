@@ -10,7 +10,7 @@
    σ of moments keeps the class of its argument, or vanishes when the moments of non-even class do; g keeps classes
    as `GPar` says); a matrix use has the flip sign of its matrix times its input's class, plus an event that is zero
    (zero own factors: Adam maps a zero gradient history to 0, `Ostar_zero`) or even (even own factors). By induction
-   over steps and ranks (`claim_all`), every moment of non-even class has limit 0 (`mStar_odd`): the frozen average
+   over steps and ranks (`claims`), every moment of non-even class has limit 0 (`mStar_odd`): the frozen average
    is odd under a measure-preserving map, so its limit is 0 (`cvp_zero_of_odd`). Corollaries for the executed
    network: those moments → 0 (`mom_limit_odd`), and a use with zero own factors has a cumulative own update
    (W_t − W_0) e_t/√n of mean square → 0 (`own_ms_zero`). -/
@@ -213,7 +213,7 @@ end Net
 /-- The sign of a flip flag. -/
 def flipSign (b : Bool) : SignType := if b then -1 else 1
 
-lemma PRel.flipSign (b : Bool) (x : ℝ) : PRel (AdamNet.flipSign b) x (AdamNet.flipSign b * x) :=
+lemma PRel.flip (b : Bool) (x : ℝ) : PRel (AdamNet.flipSign b) x (AdamNet.flipSign b * x) :=
   ⟨rfl, fun h => absurd h (by cases b <;> decide)⟩
 
 section Flip
@@ -256,7 +256,8 @@ lemma flipArrE_mp : MeasurePreserving (flipArrE M n F) (matsLaw M n) (matsLaw M 
     fun c => by
       by_cases hc : F c.1
       · simpa [hc] using hneg
-      · simpa [hc] using MeasurePreserving.id (ProbabilityTheory.gaussianReal 0 1)
+      · simp only [hc, Bool.false_eq_true, ite_false]
+        exact MeasurePreserving.id _
   exact h
 
 lemma blk_flipArr (Ws : Idx M n → ℝ) (w : Fin M) (i j : Fin n) :
@@ -267,7 +268,7 @@ lemma blk_flipArr (Ws : Idx M n → ℝ) (w : Fin M) (i j : Fin n) :
 /-- A limit in probability of variables that are odd under the flip is 0. -/
 lemma toConst_odd {X : RV M} {c : ℝ} (hX : ToConst X c) (hodd : ∀ n Ws, X n (flipArr F Ws) = -X n Ws) : c = 0 :=
   AttnNet.cvp_zero_of_odd (μ := fun n => matsLaw M n) (fun ε hε => hX ε hε) (fun n => flipArrE M n F)
-    (fun n => flipArrE_mp F) hodd
+    (fun _ => flipArrE_mp F) hodd
 
 variable {F} {q : SignType} {Ws : Idx M n → ℝ} {x x' : Fin n → ℝ}
 
@@ -275,14 +276,13 @@ variable {F} {q : SignType} {Ws : Idx M n → ℝ} {x x' : Fin n → ℝ}
 lemma PRel.linear (w : Fin M) (hx : ∀ j, PRel q (x j) (x' j)) (k : ℝ) (i : Fin n) :
     PRel (flipSign (F w) * q) (Ops.linear k (blk Ws w) x i) (Ops.linear k (blk (flipArr F Ws) w) x' i) := by
   simp only [Ops.linear_apply, blk_flipArr]
-  refine (PRel.sum _ fun j => (PRel.flipSign (F w) (blk Ws w i j)).mul (hx j)).const_mul k |>.mono (Or.inr rfl)
-    |> fun h => ?_
+  have h := (PRel.sum Finset.univ fun j => (PRel.flip (F w) (blk Ws w i j)).mul (hx j)).const_mul k
   simpa only [mul_comm _ k] using h
 
 lemma PRel.linearT (w : Fin M) (hx : ∀ j, PRel q (x j) (x' j)) (k : ℝ) (i : Fin n) :
     PRel (flipSign (F w) * q) (Ops.linearT k (blk Ws w) x i) (Ops.linearT k (blk (flipArr F Ws) w) x' i) := by
   simp only [Ops.linearT_apply, blk_flipArr]
-  have h := (PRel.sum Finset.univ fun j => (PRel.flipSign (F w) (blk Ws w j i)).mul (hx j)).const_mul k
+  have h := (PRel.sum Finset.univ fun j => (PRel.flip (F w) (blk Ws w j i)).mul (hx j)).const_mul k
   simpa only [mul_comm _ k, mul_comm (x' _), mul_comm (x _)] using h
 
 end Flip
@@ -306,8 +306,9 @@ abbrev flipWs {n : ℕ} (Ws : Idx (net.nMat T) n → ℝ) : Idx (net.nMat T) n �
 
 variable {net T fm fv}
 
-lemma matIdx_inj {k k' : Mat} (h : net.matIdx T k = net.matIdx T k') : k = k' :=
-  (Fintype.equivFin Mat).injective (Fin.ext (congrArg Fin.val h))
+lemma matIdx_inj {k k' : Mat} (h : net.matIdx T k = net.matIdx T k') : k = k' := by
+  have h1 := congrArg Fin.val h
+  exact (Fintype.equivFin Mat).injective (Fin.ext h1)
 
 lemma freshIdx_vslot {v : Vec} : (net.freshIdx T (net.vslot v) : ℕ) = Fintype.card Mat + net.vslot v := by
   simp only [freshIdx, min_eq_left (vslot_lt_K (net := net) T v).le]
@@ -352,12 +353,33 @@ variable {T : ℕ} {Of : net.OuterFns} {n : ℕ} (Ws : Idx (net.nMat T) n → �
 /-- G-var k of the frozen ideal program: the op of its matrix on its input. -/
 lemma idA_col (hwf : net.WF) {k : ℕ} (hk : k < net.K T) (i : Fin n) :
     net.idA T Of Ws i k = (if net.pTr k then
-        Ops.linearT (1 / Real.sqrt n) (blk Ws (net.pMat T k)) (fun j => net.phiR (net.idA T Of Ws j) (net.idZ T Of Ws j) k)
-      else Ops.linear (1 / Real.sqrt n) (blk Ws (net.pMat T k)) (fun j => net.phiR (net.idA T Of Ws j) (net.idZ T Of Ws j) k))
-      i := by
-  show eg (net.idG T Of Ws i) k = _
+        Ops.linearT (1 / Real.sqrt n) (blk Ws (net.pMat T k))
+          (fun j => net.phiR (net.idA T Of Ws j) (net.idZ T Of Ws j) k)
+      else Ops.linear (1 / Real.sqrt n) (blk Ws (net.pMat T k))
+          (fun j => net.phiR (net.idA T Of Ws j) (net.idZ T Of Ws j) k)) i := by
+  show eg (GenX.gvarsT (net.pMat T) net.pTr (net.idX T Of) n (net.K T) Ws i) k = _
   simp only [eg, hk, ↓reduceDIte]
   rw [GenX.gvarsT_col (net.pMat T) net.pTr (net.idX T Of) Ws hk i, funext (xin_ideal Ws hwf hk)]
+
+/-- The free init of vector parameter v in the frozen ideal program: its fresh block on the ones vector. -/
+lemma idA_vslot (hwf : net.WF) (v : Vec) (i : Fin n) : net.idA T Of Ws i (net.vslot v) =
+    Ops.linear (1 / Real.sqrt n) (blk Ws (net.freshIdx T (net.vslot v))) (fun _ => 1) i := by
+  rw [idA_col Ws hwf (vslot_lt_K T v)]
+  simp only [pTr, pMat, phiR, lab_vslot, Bool.false_eq_true, ↓reduceIte]
+
+lemma idA_fwd (hwf : net.WF) {a : Tag} {k : Mat} {e : RE Tag Vec} {t : ℕ} (h : net.ins a = .fwd k e)
+    (ht : net.slot a t < net.K T) (i : Fin n) : net.idA T Of Ws i (net.slot a t) =
+      Ops.linear (1 / Real.sqrt n) (blk Ws (net.matIdx T k))
+        (fun l => net.reR (net.idA T Of Ws l) (net.idZ T Of Ws l) t e) i := by
+  rw [idA_col Ws hwf ht, pTr_fwd h, pMat_fwd T h]
+  simp only [phiR_fwd h, Bool.false_eq_true, ↓reduceIte]
+
+lemma idA_bwd (hwf : net.WF) {a : Tag} {k : Mat} {e : RE Tag Vec} {t : ℕ} (h : net.ins a = .bwd k e)
+    (ht : net.slot a t < net.K T) (i : Fin n) : net.idA T Of Ws i (net.slot a t) =
+      Ops.linearT (1 / Real.sqrt n) (blk Ws (net.matIdx T k))
+        (fun l => net.reR (net.idA T Of Ws l) (net.idZ T Of Ws l) t e) i := by
+  rw [idA_col Ws hwf ht, pTr_bwd h, pMat_bwd T h]
+  simp only [phiR_bwd h, ↓reduceIte]
 
 omit [Fintype Mat] in
 /-- The ideal event of a use: the outer function of its own factors. -/
@@ -396,11 +418,12 @@ lemma Ostar_zero (hwf : net.WF) {a : Tag} {k : Mat} {e : RE Tag Vec} {tr : Bool}
 
 end Ideal
 
+omit [Fintype Mat] in
 lemma step_le {T t : ℕ} {a : Tag} (h : net.slot a t < net.K T) : t ≤ T := by
   have h2 : t * Fintype.card Tag < (T + 1) * Fintype.card Tag := by
     unfold slot K at h
     omega
-  exact Nat.lt_succ_iff.1 (lt_of_mul_lt_mul_right h2)
+  exact Nat.lt_succ_iff.1 (Nat.lt_of_mul_lt_mul_right h2)
 
 /-! ### Sign classes of the instruction table -/
 
@@ -463,6 +486,242 @@ def VClaim (t : ℕ) (v : Vec) : Prop :=
       v t)
 
 end Table
+
+/-! ### The induction over steps and ranks -/
+
+section Induction
+
+variable {T : ℕ} {fm : Mat → Bool} {fv : Vec → Bool} {ρ : ℕ → Tag → SignType} {ρv : ℕ → Vec → SignType} {J : ℕ}
+  (hreg : net.Reg) (hwf : net.WF) (hP : net.Parity T fm fv ρ ρv J)
+
+/-- Everything of step t has its class: the instructions, the vector parameters and the row instructions' tables. -/
+def StepOK (net : Net Tag Mat Vec) (T : ℕ) (fm : Mat → Bool) (fv : Vec → Bool) (ρ : ℕ → Tag → SignType)
+    (ρv : ℕ → Vec → SignType) (t : ℕ) : Prop :=
+  (∀ b, net.Claim T fm fv ρ t b) ∧ (∀ v, net.VClaim T fm fv ρv t v) ∧
+    ∀ b e, net.ins b = .row e → e.HasPar (ρ t) (ρv t) (ρ t b)
+
+include hP in
+lemma row_par {b : Tag} {t : ℕ} (hb : net.slot b t < J) {e : RE Tag Vec} (hi : net.ins b = .row e) :
+    e.HasPar (ρ t) (ρv t) (ρ t b) := by
+  have h := hP.ins b t hb
+  unfold InsPar at h
+  rw [hi] at h
+  exact h
+
+include hwf
+
+/-- A row expression of step t reading the ranks below r has its class on the frozen rows. -/
+lemma reR_par {t r : ℕ} (hC : ∀ b, net.N.rk b < r → net.Claim T fm fv ρ t b)
+    (hrow : ∀ b e, net.N.rk b < r → net.ins b = .row e → e.HasPar (ρ t) (ρv t) (ρ t b))
+    (hV : ∀ v, net.VClaim T fm fv ρv t v) {e : RE Tag Vec} (he : e.Reads fun b => net.N.rk b < r) {s : SignType}
+    (hs : e.HasPar (ρ t) (ρv t) s) {n : ℕ} (Ws : Idx (net.nMat T) n → ℝ) (i : Fin n) :
+    PRel s (net.reR (net.idA T (net.Ostar T) Ws i) (net.idZ T (net.Ostar T) Ws i) t e)
+      (net.reR (net.idA T (net.Ostar T) (net.flipWs T fm fv Ws) i)
+        (net.idZ T (net.Ostar T) (net.flipWs T fm fv Ws) i) t e) := by
+  unfold reR
+  rw [momR_idealZ, momR_idealZ]
+  exact ev_par hwf (fun b hb => (hC b hb).1 n Ws i) hrow (fun b hb hρ => (hC b hb).2 hρ) (fun v => hV v n Ws i) he hs
+
+/-- Any row expression of a step where everything has its class. -/
+lemma reR_par_step {t : ℕ} (h : StepOK net T fm fv ρ ρv t) {e : RE Tag Vec} {s : SignType}
+    (hs : e.HasPar (ρ t) (ρv t) s) {n : ℕ} (Ws : Idx (net.nMat T) n → ℝ) (i : Fin n) :
+    PRel s (net.reR (net.idA T (net.Ostar T) Ws i) (net.idZ T (net.Ostar T) Ws i) t e)
+      (net.reR (net.idA T (net.Ostar T) (net.flipWs T fm fv Ws) i)
+        (net.idZ T (net.Ostar T) (net.flipWs T fm fv Ws) i) t e) := by
+  obtain ⟨R, hR⟩ := net.exists_rank_bound
+  exact reR_par hwf (r := R) (fun b _ => h.1 b) (fun b e _ hi => h.2.2 b e hi) h.2.1 (RE.reads_of_all hR e) hs Ws i
+
+/-- The vector parameters of step t have their classes once the earlier steps do. -/
+lemma vclaim_step {t : ℕ} (hprev : ∀ r < t, StepOK net T fm fv ρ ρv r) (hvec : ∀ v, net.VecPar fv ρ ρv t v) (v : Vec) :
+    net.VClaim T fm fv ρv t v := by
+  intro n Ws i
+  obtain ⟨hinit, hgrad⟩ := hvec v
+  rw [vparR_eq, vparR_eq]
+  refine PRel.sub (PRel.mono ?_ hinit) (PRel.const_mul (PRel.accUpd _ fun r hr => ?_) _)
+  · unfold initR initSign
+    rcases hv : net.vinit v with _ | c
+    · simp only
+      rw [idA_vslot Ws hwf, idA_vslot _ hwf]
+      have h := PRel.linear (F := net.flipBlk T fm fv) (Ws := Ws) (net.freshIdx T (net.vslot v))
+        (fun _ => PRel.even 1) (1 / Real.sqrt n) i
+      rwa [flipBlk_vec, mul_one] at h
+    · simp only
+      by_cases hc : c = 0
+      · simp only [hc, ↓reduceIte]
+        exact PRel.zero 0
+      · simp only [hc, ↓reduceIte]
+        exact PRel.even c
+  · unfold vOuterR
+    refine PRel.sum _ fun p => ?_
+    obtain ⟨q, q', hl, hr', hs⟩ := hgrad r hr p
+    exact ((reR_par_step hwf (hprev r hr) hl Ws i).mul (reR_par_step hwf (hprev r hr) hr' Ws i)).mono hs
+
+/-- The ideal event of a use with zero own factors is 0, on the arrays and on the flipped arrays. -/
+lemma idZ_zero {t : ℕ} (hprev : ∀ r < t, StepOK net T fm fv ρ ρv r) {a : Tag} {k : Mat} {e : RE Tag Vec} {tr : Bool}
+    (h : net.ins a = .fwd k e ∧ tr = false ∨ net.ins a = .bwd k e ∧ tr = true) (hown : net.OwnPar ρ ρv k tr t 0)
+    {n : ℕ} (Ws : Idx (net.nMat T) n → ℝ) (i : Fin n) :
+    net.idZ T (net.Ostar T) Ws i (net.slot a t) = 0 ∧
+      net.idZ T (net.Ostar T) (net.flipWs T fm fv Ws) i (net.slot a t) = 0 := by
+  have hc : ∀ c, net.ownRow k tr e t (net.idA T (net.Ostar T) Ws i) (net.idZ T (net.Ostar T) Ws i) c = 0 ∧
+      net.ownRow k tr e t (net.idA T (net.Ostar T) (net.flipWs T fm fv Ws) i)
+        (net.idZ T (net.Ostar T) (net.flipWs T fm fv Ws) i) c = 0 := fun c => by
+    rw [ownRow_apply, ownRow_apply]
+    have hr := (finProdFinEquiv.symm c).1.isLt
+    exact (reR_par_step hwf (hprev _ hr) (hown _ hr _) Ws i).eq_zero
+  have h0 : ∀ u : ℕ → ℝ, (∀ c, net.ownRow k tr e t u (net.idealZ (net.Ostar T) u (net.mStar T (net.Ostar T))) c = 0) →
+      net.idealZ (net.Ostar T) u (net.mStar T (net.Ostar T)) (net.slot a t) = 0 := fun u hu => by
+    rw [idZ_use h, show net.ownRow k tr e t u _ = 0 from funext hu]
+    exact Ostar_zero hwf h t
+  exact ⟨h0 _ fun c => (hc c).1, h0 _ fun c => (hc c).2⟩
+
+include hreg hP
+
+/-- **The claim at every instruction of step t below J**, by induction on its rank. -/
+lemma claim_step {t : ℕ} (hprev : ∀ r < t, StepOK net T fm fv ρ ρv r) (hV : ∀ v, net.VClaim T fm fv ρv t v) :
+    ∀ a, net.slot a t < J → net.Claim T fm fv ρ t a := by
+  intro a
+  induction hk : net.N.rk a using Nat.strong_induction_on generalizing a with
+  | _ ρ0 ih =>
+  intro ha
+  have hlow : ∀ b, net.N.rk b < net.N.rk a → net.Claim T fm fv ρ t b := fun b hb =>
+    ih _ (hk ▸ hb) b rfl ((slot_lt_slot_rk hb t).trans ha)
+  have hrow : ∀ b e, net.N.rk b < net.N.rk a → net.ins b = .row e → e.HasPar (ρ t) (ρv t) (ρ t b) :=
+    fun b e hb hi => row_par hP ((slot_lt_slot_rk hb t).trans ha) hi
+  have hins := hP.ins a t ha
+  have hK : net.slot a t < net.K T := ha.trans_le hP.le_K
+  have hR := hwf a
+  unfold InsPar at hins
+  have huse : ∀ {k : Mat} {e : RE Tag Vec} {tr : Bool},
+      (net.ins a = .fwd k e ∧ tr = false ∨ net.ins a = .bwd k e ∧ tr = true) →
+      net.UsePar fm ρ ρv k tr e t (ρ t a) → net.Claim T fm fv ρ t a := fun {k e tr} h hu => by
+    obtain ⟨q, hq, hqs, hown⟩ := hu
+    have he : e.Reads fun b => net.N.rk b < net.N.rk a := by
+      rcases h with ⟨hi, -⟩ | ⟨hi, -⟩ <;> simpa only [hi, Ins.Reads] using hR
+    refine ⟨fun n Ws i => ?_, fun _ => by rcases h with ⟨hi, -⟩ | ⟨hi, -⟩ <;> simp only [momR, hi]⟩
+    have hx := reR_par hwf hlow hrow hV he hq Ws
+    have hG : PRel (flipSign (fm k) * q) (net.idA T (net.Ostar T) Ws i (net.slot a t))
+        (net.idA T (net.Ostar T) (net.flipWs T fm fv Ws) i (net.slot a t)) := by
+      rcases h with ⟨hi, -⟩ | ⟨hi, -⟩
+      · rw [idA_fwd Ws hwf hi hK, idA_fwd _ hwf hi hK, ← flipBlk_mat (net := net) (T := T) (fm := fm) (fv := fv) k]
+        exact PRel.linear _ hx _ i
+      · rw [idA_bwd Ws hwf hi hK, idA_bwd _ hwf hi hK, ← flipBlk_mat (net := net) (T := T) (fm := fm) (fv := fv) k]
+        exact PRel.linearT _ hx _ i
+    have hfb : ∀ u z : ℕ → ℝ, net.fbR u z t a = u (net.slot a t) - net.mlr k * z (net.slot a t) := fun u z => by
+      rcases h with ⟨hi, -⟩ | ⟨hi, -⟩ <;> simp only [fbR, hi]
+    rw [hfb, hfb]
+    rcases hown with h0 | ⟨h1, hs1⟩
+    · obtain ⟨hz, hz'⟩ := idZ_zero hwf hprev h h0 Ws i
+      rw [hz, hz']
+      exact (hG.mono hqs).sub ((PRel.zero 0).const_mul _ |>.mono (Or.inl rfl))
+    · have hz : net.idZ T (net.Ostar T) (net.flipWs T fm fv Ws) i (net.slot a t) =
+          net.idZ T (net.Ostar T) Ws i (net.slot a t) := by
+        simp only [idZ]
+        rw [idZ_use h, idZ_use h]
+        congr 1
+        funext c
+        rw [ownRow_apply, ownRow_apply]
+        have hr := (finProdFinEquiv.symm c).1.isLt
+        have h' := (reR_par_step hwf (hprev _ hr) (h1 _ hr (finProdFinEquiv.symm c).2) Ws i).1
+        rw [SignType.coe_one, one_mul] at h'
+        exact h'
+      rw [hz, hs1]
+      exact (hG.mono (hs1 ▸ hqs)).sub (PRel.even _)
+  rcases hi : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
+  · rw [hi] at hins
+    exact huse (Or.inl ⟨hi, rfl⟩) hins
+  · rw [hi] at hins
+    exact huse (Or.inr ⟨hi, rfl⟩) hins
+  · exact ⟨fun n Ws i => by simp only [fbR, hi]; exact PRel.zero _, fun _ => by simp only [momR, hi]⟩
+  · rw [hi] at hins hR
+    refine ⟨fun n Ws i => by simp only [fbR, hi]; exact PRel.zero _, fun hρ => ?_⟩
+    simp only [momR, hi]
+    rcases hins with ⟨q, q', hq, hq', hs⟩ | ⟨-, hm⟩
+    · refine toConst_odd (net.flipBlk T fm fv) (toConst_avgI hreg hwf (outerPL_star T hreg) hK) fun n Ws => ?_
+      have h : PRel (ρ t a) (net.avgI T (net.Ostar T) (net.slot a t) n Ws)
+          (net.avgI T (net.Ostar T) (net.slot a t) n (net.flipWs T fm fv Ws)) := by
+        unfold avgI
+        refine PRel.div (PRel.sum _ fun l => ?_) _
+        rw [psiR_mom hi, psiR_mom hi]
+        exact ((reR_par hwf hlow hrow hV hR.1 hq Ws l).mul (reR_par hwf hlow hrow hV hR.2 hq' Ws l)).mono hs
+      exact h.neg_of_ne_one hρ
+    · exact hm
+
+/-- **Every step with an instruction below J has its classes**, by induction on the step. -/
+theorem claims : ∀ t a, net.slot a t < J → net.Claim T fm fv ρ t a ∧ ∀ v, net.VClaim T fm fv ρv t v := by
+  intro t
+  induction t using Nat.strong_induction_on with
+  | _ t ih =>
+  intro a ha
+  have hprev : ∀ r < t, StepOK net T fm fv ρ ρv r := fun r hr => by
+    have hb : ∀ b, net.slot b r < J := fun b => (slot_lt_slot_step hr a b).trans ha
+    exact ⟨fun b => (ih r hr b (hb b)).1, (ih r hr a (hb a)).2, fun b e hi => row_par hP (hb b) hi⟩
+  have hV := vclaim_step hwf hprev fun v => hP.vec a t v ha
+  exact ⟨claim_step hreg hwf hP hprev hV a ha, hV⟩
+
+/-! ### The limits -/
+
+/-- **Parity: every moment below J of non-even class has limit 0.** -/
+theorem mStar_odd {a : Tag} {t : ℕ} (ha : net.slot a t < J) (hρ : ρ t a ≠ 1) :
+    net.momR (net.mStar T (net.Ostar T)) t a = 0 :=
+  (claims hreg hwf hP t a ha).1.2 hρ
+
+/-- **The executed moments of non-even class converge to 0.** -/
+theorem mom_limit_odd {a : Tag} {t : ℕ} (ha : net.slot a t < J) (hρ : ρ t a ≠ 1) :
+    ToConst (M := net.nMat T) (fun _ Ws => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a) 0 := by
+  have h := mom_limit hreg hwf (step_le (ha.trans_le hP.le_K)) a
+  rwa [mStar_odd hreg hwf hP ha hρ] at h
+
+/-- The steps before a step with an instruction below J have their classes. -/
+lemma stepOK_prev {a : Tag} {t : ℕ} (ha : net.slot a t < J) {r : ℕ} (hr : r < t) : StepOK net T fm fv ρ ρv r := by
+  have hb : ∀ b, net.slot b r < J := fun b => (slot_lt_slot_step hr a b).trans ha
+  exact ⟨fun b => (claims hreg hwf hP r b (hb b)).1, (claims hreg hwf hP r a (hb a)).2,
+    fun b e hi => row_par hP (hb b) hi⟩
+
+/-- **A use with zero own factors does not move**: the executed cumulative own update (W_t − W_0) e_t/√n of a forward
+    use below J whose own factors have class 0 has mean square → 0. -/
+theorem own_ms_zero {a : Tag} {k : Mat} {e : RE Tag Vec} {t : ℕ} (ha : net.slot a t < J)
+    (hi : net.ins a = .fwd k e) (hown : net.OwnPar ρ ρv k false t 0) :
+    ToConst (M := net.nMat T) (fun n Ws => Stab.ms (Ops.linear (1 / Real.sqrt n)
+      (fun i j => (net.exRun T Ws t).W k i j - net.W0 T Ws k i j)
+      (net.reW (net.exRun T Ws t).W (net.exRun T Ws t).w e))) 0 := by
+  have ht := step_le (ha.trans_le hP.le_K)
+  have hown_eq : ∀ n (Ws : Idx (net.nMat T) n → ℝ) i, Ops.linear (1 / Real.sqrt n)
+      (fun i j => (net.exRun T Ws t).W k i j - net.W0 T Ws k i j)
+      (net.reW (net.exRun T Ws t).W (net.exRun T Ws t).w e) i = -net.mlr k * net.aZ T Ws i (net.slot a t) := by
+    intro n Ws i
+    have h1 : net.fbW (net.exRun T Ws t).W (net.exRun T Ws t).w a i =
+        Ops.linear (1 / Real.sqrt n) ((net.exRun T Ws t).W k)
+          (net.reW (net.exRun T Ws t).W (net.exRun T Ws t).w e) i := by
+      rw [fbW, pass_fwd hwf _ _ hi]
+    have h3 : net.aA T Ws i (net.slot a t) =
+        Ops.linear (1 / Real.sqrt n) (net.W0 T Ws k) (net.reW (net.exRun T Ws t).W (net.exRun T Ws t).w e) i := by
+      rw [aA_fwd Ws hwf hi ht i]
+      congr 1
+      funext l
+      rw [reW_exRun hwf ht Ws e l]
+    have h2 := (exec_eq hwf ht Ws i).1 a
+    simp only [fbR, hi] at h2
+    have hsub : Ops.linear (1 / Real.sqrt n) (fun i j => (net.exRun T Ws t).W k i j - net.W0 T Ws k i j)
+        (net.reW (net.exRun T Ws t).W (net.exRun T Ws t).w e) i =
+        Ops.linear (1 / Real.sqrt n) ((net.exRun T Ws t).W k) (net.reW (net.exRun T Ws t).W (net.exRun T Ws t).w e) i -
+          Ops.linear (1 / Real.sqrt n) (net.W0 T Ws k) (net.reW (net.exRun T Ws t).W (net.exRun T Ws t).w e) i := by
+      simp only [Ops.linear_apply, sub_mul, Finset.sum_sub_distrib]
+    rw [hsub, ← h1, ← h3, h2]
+    ring
+  have hev := (good_all hreg hwf (outerPL_star T hreg) (consistent_star T hwf)).ev _ (slot_lt_K ht a)
+  have hZ : ToZero (M := net.nMat T) fun n Ws => Stab.ms fun i => net.aZ T Ws i (net.slot a t) := by
+    intro ε hε
+    have h := hev ε hε
+    refine h.congr fun n => congrArg _ (Set.ext fun Ws => ?_)
+    simp only [Set.mem_ofPred_eq, abs_of_nonneg (Stab.ms_nonneg _), GenX.rowVal]
+    congr! 3 with i
+    rw [(idZ_zero hwf (fun r hr => stepOK_prev hreg hwf hP ha hr) (Or.inl ⟨hi, rfl⟩) hown Ws i).1, sub_zero]
+  refine toZero_of_le (fun n Ws => le_of_eq (congrArg _ ?_)) (toZero_const_mul hZ (net.mlr k ^ 2))
+  simp only [hown_eq, Stab.ms, sub_zero, Finset.mul_sum, mul_div_assoc']
+  congr 1
+  exact Finset.sum_congr rfl fun i _ => by ring
+
+end Induction
 
 end Net
 

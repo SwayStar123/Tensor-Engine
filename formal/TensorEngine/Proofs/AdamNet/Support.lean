@@ -203,6 +203,37 @@ lemma reR0_congr (hz : net.ZeroLr) (hP : net.RowClosed P Q) {u u' z z' : ℕ →
   unfold reR ev
   exact RE.eval_congr_V (rowVal_congr_P hP hfb hmo hv) hmo hv e he heV
 
+/-! ### Evaluating a row expression -/
+
+section Eval
+
+variable (net) (u z : ℕ → ℝ) (t : ℕ)
+
+lemma reR_sum {k : ℕ} (es : Fin k → RE Tag Vec) : net.reR u z t (.sum es) = ∑ i, net.reR u z t (es i) := rfl
+
+lemma reR_scl {k : ℕ} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → Tag) (e : RE Tag Vec) :
+    net.reR u z t (.scl σ ms e) = σ (fun j => net.momR z t (ms j)) * net.reR u z t e := rfl
+
+lemma reR_lip (g : ℝ → ℝ) (e : RE Tag Vec) : net.reR u z t (.lip g e) = g (net.reR u z t e) := rfl
+
+lemma reR_bmul (g : ℝ → ℝ) (e e' : RE Tag Vec) :
+    net.reR u z t (.bmul g e e') = g (net.reR u z t e) * net.reR u z t e' := rfl
+
+lemma reR_vmul (v : Vec) (e : RE Tag Vec) : net.reR u z t (.vmul v e) = net.vparR u z v t * net.reR u z t e := rfl
+
+lemma reR_vpar (v : Vec) : net.reR u z t (.vpar v) = net.vparR u z v t := rfl
+
+lemma reR_cst (c : ℝ) : net.reR u z t (.cst c) = c := rfl
+
+variable {net}
+
+/-- The row of a row instruction is its expression. -/
+lemma reR_row_row (hwf : net.WF) {b : Tag} {e : RE Tag Vec} (h : net.ins b = .row e) :
+    net.reR u z t (.row b) = net.reR u z t e :=
+  rowVal_row hwf h _ _ _
+
+end Eval
+
 /-! ### Slot classes of the program -/
 
 /-- Slot j is a matrix use. -/
@@ -275,10 +306,9 @@ lemma slot_lt_slot0 {a b : Tag} {r : ℕ} (h : net.slot a r < net.slot b 0) : r 
     unfold slot at h
     omega
 
-/-- The slots of the class of a step-0 use below it (`same`: same orientation, else opposite). -/
-lemma cls_use_below {b : Tag} {k : Mat} {e : RE Tag Vec} {tb : Bool}
-    (hb : net.ins b = .fwd k e ∧ tb = false ∨ net.ins b = .bwd k e ∧ tb = true) {t : ℕ} (ht : t < net.slot b 0)
-    (htK : t < net.K T) (hm : net.pMat T t = net.matIdx T k) :
+/-- A slot of matrix k below a step-0 slot is a step-0 use of k of a smaller index. -/
+lemma cls_use_below {b : Tag} {k : Mat} {t : ℕ} (ht : t < net.slot b 0) (htK : t < net.K T)
+    (hm : net.pMat T t = net.matIdx T k) :
     ∃ a e', net.slot a 0 = t ∧ net.N.idx a < net.N.idx b ∧
       (net.ins a = .fwd k e' ∧ net.pTr t = false ∨ net.ins a = .bwd k e' ∧ net.pTr t = true) := by
   by_cases hu : net.useAt t
@@ -292,16 +322,24 @@ lemma cls_use_below {b : Tag} {k : Mat} {e : RE Tag Vec} {tb : Bool}
     simp only [freshIdx] at this
     omega
 
+lemma pMat_slot_use {b : Tag} {k : Mat} {e : RE Tag Vec} (hb : net.ins b = .fwd k e ∨ net.ins b = .bwd k e) (t : ℕ) :
+    net.pMat T (net.slot b t) = net.matIdx T k := by
+  rcases hb with hb | hb
+  · exact pMat_fwd T hb
+  · exact pMat_bwd T hb
+
 /-! ### Independence of the step-0 limit rows from a free vector init -/
 
 variable {Of : net.OuterFns}
 
+omit [Fintype Mat] in
 /-- An ideal event at a step-0 moment slot is the stored moment. -/
 lemma idealZ_mom0 {b : Tag} {e e' : RE Tag Vec} (h : net.ins b = .mom e e') (u m : ℕ → ℝ) :
     net.idealZ Of u m (net.slot b 0) = m (net.slot b 0) := by
   rw [idealZ_eq]
   simp only [evIdeal, lab_slot, h]
 
+omit [Fintype Mat] in
 /-- The input of a placeholder slot is 1. -/
 lemma phiR_not_use {j : ℕ} (h : ¬ net.useAt j) (u z : ℕ → ℝ) : net.phiR u z j = 1 := by
   unfold phiR
@@ -332,34 +370,161 @@ theorem reR0_indep (hz : net.ZeroLr) (v : Vec) {P Dt : Tag → Prop} (hP : net.R
   have hZv : ∀ w, w ≠ v → Zi (net.vslot w) := fun w hw =>
     Or.inl ⟨not_useAt_vslot w, fun h => hw ((Fintype.equivFin Vec).injective (Fin.ext h))⟩
   have hZb : ∀ b, P b → Zi (net.slot b 0) := fun b hb => Or.inr ⟨b, hb, rfl⟩
-  -- the program's classes: a use slot below a step-0 use of k is a step-0 use of k
-  have huse : ∀ {j}, net.useAt j → ∃ b k e tb, j = net.slot b 0 ∨ (∀ b', j ≠ net.slot b' 0) →
-      True := fun _ => ⟨Classical.arbitrary _, Classical.arbitrary _, .cst 0, false, fun _ => trivial⟩
-  clear huse
-  have hsupp := zG_support (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.thStar T Of) (net.vslot v)
-    (Zi := Zi) (Di := Di) (fun k hk hZk => ⟨fun s hs hc hsv => ?_, fun t ht hc => ?_⟩)
-    (fun k hk hDk => ⟨fun s hs hc => ?_, fun z z' hzz => ?_⟩) hξ
-  · -- no class member of a Zi slot is v's placeholder
-    subst hsv
-    have hk' := eq_of_pMat_not_use hk hvK (not_useAt_vslot v) ((cls_eq_iff _ _).1 hc).1.symm
-    subst hk'
-    rcases hZk with ⟨-, hne⟩ | ⟨b, -, hb⟩
-    · exact hne rfl
-    · exact absurd hb (vslot_lt_slot v b 0).ne
-  · -- the opposite-class slots below a Zi slot are in Di
-    obtain ⟨hm, htr⟩ := (cls_eq_opp_iff _ _).1 hc
-    by_cases hu : net.useAt k
-    · obtain ⟨b, -, kk, e₀, hbk, hk, hb⟩ := pMat_use (T := T) hu
-      have hb0 : net.slot b 0 = k := by
-        rcases hZk with ⟨hnu, -⟩ | ⟨b', -, rfl⟩
+  have hZ : ∀ k < net.K T, Zi k → (∀ s ≤ k, cls (net.pMat T) net.pTr s = cls (net.pMat T) net.pTr k →
+      s ≠ net.vslot v) ∧ ∀ t < k, cls (net.pMat T) net.pTr t = oppClass (net.pMat T) net.pTr k → Di t := by
+    intro k hk hZk
+    refine ⟨fun s hs hc hsv => ?_, fun t ht hc => ?_⟩
+    · -- no class member of a Zi slot is v's placeholder
+      subst hsv
+      have hk' := eq_of_pMat_not_use hvK hk (not_useAt_vslot v) ((cls_eq_iff _ _).1 hc).1.symm
+      subst hk'
+      rcases hZk with ⟨-, hne⟩ | ⟨b, -, hb⟩
+      · exact hne rfl
+      · exact absurd hb (vslot_lt_slot v b 0).ne
+    · -- the opposite-class slots below a Zi slot are in Di
+      obtain ⟨hm, htr⟩ := (cls_eq_opp_iff _ _).1 hc
+      rcases hZk with ⟨hnu, -⟩ | ⟨b, hPb, rfl⟩
+      · exact absurd (eq_of_pMat_not_use hk (ht.trans hk) hnu hm) ht.ne
+      by_cases hu : net.useAt (net.slot b 0)
+      · obtain ⟨kk, e₀, hb⟩ := useAt_slot.1 hu
+        obtain ⟨a, e', rfl, hidx, ha⟩ := cls_use_below ht (ht.trans hk) (hm.trans (pMat_slot_use hb 0))
+        refine Or.inr ⟨a, hZo b a kk e₀ e' hPb ?_ hidx, rfl⟩
+        rcases hb with hb | hb <;> rcases ha with ⟨ha, hat⟩ | ⟨ha, hat⟩
+        · exact absurd (hat.trans (pTr_fwd hb).symm) htr
+        · exact Or.inl ⟨hb, ha⟩
+        · exact Or.inr ⟨hb, ha⟩
+        · exact absurd (hat.trans (pTr_bwd hb).symm) htr
+      · exact absurd (eq_of_pMat_not_use hk (ht.trans hk) hu hm) ht.ne
+  have hD : ∀ k < net.K T, Di k → (∀ s < k, cls (net.pMat T) net.pTr s = cls (net.pMat T) net.pTr k → Di s) ∧
+      ∀ z z' : Fin (net.K T) → ℝ, (∀ s : Fin (net.K T), (s : ℕ) < k → Zi s → z s = z' s) →
+        inpM (fun _ => 1) (net.idealPhi Of) (net.thStar T Of) (net.K T) k z =
+          inpM (fun _ => 1) (net.idealPhi Of) (net.thStar T Of) (net.K T) k z' := by
+    intro k hk hDk
+    refine ⟨fun s hs hc => ?_, fun z z' hzz => ?_⟩
+    · -- the class members below a Di slot are in Di
+      obtain ⟨hm, htr⟩ := (cls_eq_iff _ _).1 hc
+      rcases hDk with hnu | ⟨b, hDb, rfl⟩
+      · exact absurd (eq_of_pMat_not_use hk (hs.trans hk) hnu hm) hs.ne
+      by_cases hu : net.useAt (net.slot b 0)
+      · obtain ⟨kk, e₀, hb⟩ := useAt_slot.1 hu
+        obtain ⟨a, e', rfl, hidx, ha⟩ := cls_use_below hs (hs.trans hk) (hm.trans (pMat_slot_use hb 0))
+        refine Or.inr ⟨a, hDc b a kk e₀ e' hDb ?_ hidx, rfl⟩
+        rcases hb with hb | hb <;> rcases ha with ⟨ha, hat⟩ | ⟨ha, hat⟩
+        · exact Or.inl ⟨hb, ha⟩
+        · exact absurd (htr.symm.trans hat) (by rw [pTr_fwd hb]; simp)
+        · exact absurd (htr.symm.trans hat) (by rw [pTr_bwd hb]; simp)
+        · exact Or.inr ⟨hb, ha⟩
+      · exact absurd (eq_of_pMat_not_use hk (hs.trans hk) hu hm) hs.ne
+    · -- the input of a Di slot reads Zi G-vars only
+      have hcong : ∀ j, Zi j → eg (fun c : Fin k => z (Fin.castLE hk.le c)) j =
+          eg (fun c : Fin k => z' (Fin.castLE hk.le c)) j := fun j hj => by
+        unfold eg
+        split_ifs with h
+        · exact hzz ⟨j, h.trans hk⟩ h hj
+        · rfl
+      unfold inpM
+      simp only [hk.le, ↓reduceDIte, one_mul]
+      unfold idealPhi
+      by_cases hu : net.useAt k
+      · rcases hDk with hnu | ⟨b, hDb, rfl⟩
         · exact absurd hu hnu
-        · have := (lab_slot (net := net) b' 0)
-          sorry
-      sorry
-    · exact absurd (eq_of_pMat_not_use hk (ht.trans hk) hu hm) ht.ne
-  · sorry
-  · sorry
-  sorry
+        obtain ⟨kk, e₀, hb⟩ := useAt_slot.1 hu
+        obtain ⟨-, hR, hV⟩ := hDt b kk e₀ hDb hb
+        have hphi : ∀ u z, net.phiR u z (net.slot b 0) = net.reR u z 0 e₀ := fun u z => by
+          rcases hb with hb | hb
+          · exact phiR_fwd hb
+          · exact phiR_bwd hb
+        rw [hphi, hphi]
+        refine reR0_congr hz hP (fun c hc => hcong _ (hZb c hc))
+          (fun c e₁ e₂ _ hcm => by rw [idealZ_mom0 hcm, idealZ_mom0 hcm]) (fun w hw => ?_) hR hV
+        unfold initR
+        split
+        · rfl
+        · exact hcong _ (hZv w hw)
+      · rw [phiR_not_use hu, phiR_not_use hu]
+  have hsupp := zG_support (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.thStar T Of) (net.vslot v)
+    hZ hD hξ
+  -- the rows
+  have hU : ∀ j, Zi j → net.uStar T Of ξ j = net.uStar T Of ξ' j := fun j hj => by
+    unfold uStar eg
+    split_ifs with h
+    · exact (hsupp j h).1 hj
+    · rfl
+  refine reR0_congr (u := net.uStar T Of ξ) (z := net.zStar T Of ξ) (u' := net.uStar T Of ξ')
+    (z' := net.zStar T Of ξ') hz hP (fun c hc => hU _ (hZb c hc))
+    (fun c e₁ e₂ _ hcm => by rw [zStar_mom hcm, zStar_mom hcm]) (fun w hw => ?_) he heV
+  unfold initR
+  split
+  · rfl
+  · exact hU _ (hZv w hw)
+
+/-- The step-0 limit row of a regular expression is pseudo-Lipschitz in ξ. -/
+lemma pl_reR0 (hreg : net.Reg) (hO : net.OuterPL Of) {e : RE Tag Vec} (he : e.Reg net.Bdd) :
+    ∃ L p, PseudoLipschitz (fun ξ => net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) 0 e) L p :=
+  (net.genPL_reR hreg 0 he _ _ _ (plx_uStar hreg T hO) (plx_zStar hreg T hO)).pl
+
+/-- **E[ξ_v · row] = 0** for a step-0 row of a set as in `reR0_indep`. -/
+theorem integral_vslot_mul_reR0 (hreg : net.Reg) (hO : net.OuterPL Of) (hz : net.ZeroLr) (v : Vec)
+    {P Dt : Tag → Prop} (hP : net.RowClosed P (· ≠ v))
+    (hDt : ∀ b k e, Dt b → (net.ins b = .fwd k e ∨ net.ins b = .bwd k e) → P b ∧ e.Reads P ∧ e.ReadsV (· ≠ v))
+    (hDc : ∀ b b' k e e', Dt b → (net.ins b = .fwd k e ∧ net.ins b' = .fwd k e' ∨
+      net.ins b = .bwd k e ∧ net.ins b' = .bwd k e') → net.N.idx b' < net.N.idx b → Dt b')
+    (hZo : ∀ b b' k e e', P b → (net.ins b = .fwd k e ∧ net.ins b' = .bwd k e' ∨
+      net.ins b = .bwd k e ∧ net.ins b' = .fwd k e') → net.N.idx b' < net.N.idx b → Dt b')
+    {e : RE Tag Vec} (he : e.Reads P) (heV : e.ReadsV (· ≠ v)) (hreg_e : e.Reg net.Bdd) :
+    ∫ ξ, ξ ⟨net.vslot v, vslot_lt_K T v⟩ * net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) 0 e
+      ∂(stdPi (net.K T)) = 0 := by
+  obtain ⟨L, p, hpl⟩ := pl_reR0 hreg hO hreg_e
+  refine integral_coord_mul_eq_zero _ hpl fun ξ x => reR0_indep hz v hP hDt hDc hZo he heV fun j hj => ?_
+  rw [Function.update_of_ne (fun h => hj (congrArg Fin.val h))]
+
+omit [Fintype Mat] in
+lemma lab_vslot_lt {j : ℕ} (h : j < Fintype.card Vec) : net.lab j = none := by
+  unfold lab
+  simp only [show ¬ Fintype.card Vec ≤ j by omega, ↓reduceIte]
+
+/-- **The limit G-var of a vector parameter's free init is its Gaussian coordinate** (a placeholder of input 1). -/
+lemma uStar_vslot (v : Vec) (ξ : Fin (net.K T) → ℝ) :
+    net.uStar T Of ξ (net.vslot v) = ξ ⟨net.vslot v, vslot_lt_K T v⟩ := by
+  have hvK := vslot_lt_K (net := net) T v
+  have hnu := not_useAt_vslot (net := net) v
+  have hfirst : ∀ s < net.vslot v, net.pMat T s ≠ net.pMat T (net.vslot v) := fun s hs hm =>
+    hs.ne (eq_of_pMat_not_use hvK (hs.trans hvK) hnu hm)
+  have hcls : ∀ s < net.vslot v, cls (net.pMat T) net.pTr s ≠ cls (net.pMat T) net.pTr (net.vslot v) :=
+    fun s hs hc => hfirst s hs ((cls_eq_iff _ _).1 hc).1
+  have hgram : GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.vslot v)
+      (GenX.thetaStarG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) (net.K T) (net.vslot v))
+      (net.vslot v) (net.vslot v) = 1 := by
+    unfold GenX.gramG inpM
+    simp only [le_refl, ↓reduceDIte, idealPhi, phiR_not_use hnu, mul_one]
+    simp
+  unfold uStar eg
+  simp only [hvK, ↓reduceDIte]
+  rw [show (⟨net.vslot v, hvK⟩ : Fin (net.K T)) = ⟨net.vslot v, Nat.succ_le_of_lt hvK⟩ from rfl,
+    zG_first_use (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) hfirst _ (Nat.succ_le_of_lt hvK)]
+  unfold thStar
+  rw [pivotStar_first _ _ _ _ _ hvK hcls, hgram, Real.sqrt_one, one_mul]
+
+/-- The limit G-vars below m read the coordinates below m only. -/
+lemma uStar_prefix {m : ℕ} {ξ ξ' : Fin (net.K T) → ℝ} (h : ∀ j : Fin (net.K T), (j : ℕ) < m → ξ j = ξ' j) {i : ℕ}
+    (hi : i < m) : net.uStar T Of ξ i = net.uStar T Of ξ' i := by
+  unfold uStar eg
+  split_ifs with hiK
+  · have hle : i + 1 ≤ net.K T := hiK
+    have hc : (⟨i, hiK⟩ : Fin (net.K T)) = Fin.castLE hle (Fin.last i) := rfl
+    unfold GenX.zG
+    rw [hc, stG_castLE _ _ _ _ _ hle, stG_castLE _ _ _ _ _ hle]
+    congr 2
+    funext c
+    exact h _ (lt_of_le_of_lt (Nat.lt_succ_iff.1 c.isLt) hi)
+  · rfl
+
+/-- **A step-0 row reading ranks below a reads the coordinates below a's step-0 slot only.** -/
+lemma reR0_prefix (hwf : net.WF) {a : Tag} {e : RE Tag Vec} (he : e.Reads fun b => net.N.rk b < net.N.rk a)
+    {ξ ξ' : Fin (net.K T) → ℝ} (h : ∀ j : Fin (net.K T), (j : ℕ) < net.slot a 0 → ξ j = ξ' j) :
+    net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) 0 e = net.reR (net.uStar T Of ξ') (net.zStar T Of ξ') 0 e :=
+  reR_congr hwf (fun _ hi => uStar_prefix h hi)
+    (fun _ hi => idealZ_congr _ (fun _ hi' => uStar_prefix h (hi'.trans hi)) fun _ _ => rfl) he
 
 end Net
 
