@@ -531,9 +531,10 @@ SIGNAL_CASES = {
 RMS_MODEL_ERROR = 0.20
 
 
-def _predict_case(case, data=None, batch=4):
-    keywords, base, seq = SIGNAL_CASES[case]
-    return predict(_attention_graph(**keywords), ADAM, base, {}, batch, seq, data=data)
+def _predict_case(case, data=None, batch=4, keywords=None):
+    """The engine's prediction for ``case``; ``keywords``: graph keywords overriding the case's."""
+    base_keywords, base, seq = SIGNAL_CASES[case]
+    return predict(_attention_graph(**{**base_keywords, **(keywords or {})}), ADAM, base, {}, batch, seq, data=data)
 
 
 @functools.cache
@@ -652,10 +653,11 @@ def test_signal_rms_matches_the_executed_backward_signals(case, name):
     assert abs(ratio - 1) <= RMS_MODEL_ERROR + 3 * error, ratio
 
 
-def _rms_ratio(case, name, seeds=range(SIGNAL_SEEDS)):
-    """The engine's per-entry gradient mean square at ``name``'s output over the executed one, and its standard error."""
+def _rms_ratio(case, name, seeds=range(SIGNAL_SEEDS), keywords=None):
+    """The engine's per-entry gradient mean square at ``name``'s output over the executed one, and its standard error;
+    ``keywords``: the prediction's graph keywords overriding the case's."""
     executed = np.array([np.diag(w).mean() for w in _executed_covariances(name, None, case, seeds)[0]])
-    ratio = _predict_case(case).backward[name][-1] / executed.mean()
+    ratio = _predict_case(case, keywords=keywords).backward[name][-1] / executed.mean()
     return ratio, ratio * executed.std() / np.sqrt(len(executed)) / executed.mean()
 
 

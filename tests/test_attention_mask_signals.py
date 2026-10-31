@@ -4,19 +4,17 @@ Rectangular causal (torch's top-left tril), unequal-length cross-attention, slid
 square cases' scale and budgets (`step_constants_cases`: `SIGNAL_MODEL_ERROR` plus three jackknife standard errors on the
 covariances, `RMS_MODEL_ERROR` plus three standard errors on the per-entry mean square). Every comparison runs on three
 disjoint blocks of `SIGNAL_SEEDS` seeds and each block passes on its own. The null of every mask case is the prediction of
-the same graph with the mask's structure ignored (and the identity covariance): it must fail the same comparison.
+the same graph with the mask's structure ignored (and, for covariances, the identity): it fails every comparison, except
+where it has no power (measured; `IDENTITY_IS_NOT_A_NULL`, `RMS_NULL_POWERLESS`, `COHERENCE_NULL_POWERLESS`).
 """
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM
-
-from tests.step_constants_cases import (RMS_MODEL_ERROR, SIGNAL_CASES, SIGNAL_SEEDS, SKEWED_TARGETS,
-                                   _assert_matches_executed, _assert_shared_matches_executed, _attention_graph,
-                                   _executed_passes, _executed_signal_kernels, _predict_case, _query_parts, _rms_ratio,
-                                   predict)
+from tests.step_constants_cases import (RMS_MODEL_ERROR, SIGNAL_SEEDS, SKEWED_TARGETS, _assert_matches_executed,
+                                   _assert_shared_matches_executed, _executed_passes, _executed_signal_kernels,
+                                   _predict_case, _query_parts, _rms_ratio)
 
 BLOCKS = [range(i * SIGNAL_SEEDS, (i + 1) * SIGNAL_SEEDS) for i in range(3)]
 BLOCK_IDS = ["seeds0", "seeds1", "seeds2"]
@@ -32,6 +30,7 @@ MASK_CASES = {
 }
 CASES = [*MASK_CASES, "T16"]
 LAWS = [("uses", None), ("uses", SKEWED_TARGETS), ("loss_kernel", SKEWED_TARGETS)]
+COHERENCE_LAWS = [("W_k", SKEWED_TARGETS), ("W_v", SKEWED_TARGETS), ("W_v", None), ("W_q", SKEWED_TARGETS), ("W_q", None)]
 LAW_IDS = ["uses-iid", "uses-skewed", "loss_kernel-skewed"]
 NAMES = ["W_q", "W_k", "W_v"]
 
@@ -49,13 +48,13 @@ def _parts(name, data, case=None):
     return _query_parts(data) if name == "W_q" else ("within", "across")
 
 
-def _delta(case, data, name, keywords=None):
-    """The engine's first-step kernels of ``name``; ``keywords``: graph keywords overriding the case's."""
-    if keywords is None:
-        return _predict_case(case, data).params[(name, 0)].law.delta
-    base_keywords, base, seq = SIGNAL_CASES[case]
-    graph = _attention_graph(**{**base_keywords, **keywords})
-    return predict(graph, ADAM, base, {}, 4, seq, data=data).params[(name, 0)].law.delta
+def _law(case, data, name, keywords=None):
+    """The engine's first-step law of ``name``; ``keywords``: graph keywords overriding the case's."""
+    return _predict_case(case, data, keywords=keywords).params[(name, 0)].law
+
+
+def _delta(case, data, name):
+    return _law(case, data, name).delta
 
 
 @pytest.mark.slow
@@ -102,15 +101,12 @@ def test_pins_the_open_t16_value_between_sequence_gap(seeds):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("seeds", BLOCKS, ids=BLOCK_IDS)
-@pytest.mark.parametrize("name,data", [("W_k", SKEWED_TARGETS), ("W_v", SKEWED_TARGETS), ("W_v", None),
-                                       ("W_q", SKEWED_TARGETS), ("W_q", None)],
-                         ids=["W_k-skewed", "W_v-skewed", "W_v-iid", "W_q-skewed", "W_q-iid"])
+@pytest.mark.parametrize("name,data", COHERENCE_LAWS, ids=["W_k-skewed", "W_v-skewed", "W_v-iid", "W_q-skewed", "W_q-iid"])
 @pytest.mark.parametrize("case", CASES)
 def test_step_coherence_matches_the_executed_signals(case, name, data, seeds):
     """`Coherence.shared` of each projection's step against the coherence formula on the executed covariances (as the square
     cases' step-coherence tests): the engine's covariances feed it at the case's own input positions."""
-    coherence = _predict_case(case, data).params[(name, 0)].law.coherence
-    _assert_shared_matches_executed(coherence.shared, name, data, name != "W_k", case, seeds)
+    _assert_shared_matches_executed(_law(case, data, name).coherence.shared, name, data, name != "W_k", case, seeds)
 
 
 @pytest.mark.slow
@@ -136,25 +132,52 @@ def _identity(case, data, name):
     return SimpleNamespace(within=np.eye(n), across_matrix=np.zeros((n, n)))
 
 
-def _mask_ignored(case, data, name):
-    return _delta(case, data, name, MASK_CASES[case]).uses
+def _mask_ignored(case, data, name, field="uses"):
+    return getattr(_law(case, data, name, MASK_CASES[case]).delta, field)
 
 
 # The unmasked rectangle's W_q covariance at the i.i.d. law is the identity's within the budget (measured: 0.3 of it), so the
 # identity null has no power there; every other (case, law, name) has some (>= 1.2 of the budget, measured)
 IDENTITY_IS_NOT_A_NULL = {("cross_4q_6k", None, "W_q")}
-NULLS = [(case, name, data, mutant)
-         for case in MASK_CASES for name in NAMES for data in (None, SKEWED_TARGETS) for mutant in (_mask_ignored, _identity)
-         if not (mutant is _identity and (case, data, name) in IDENTITY_IS_NOT_A_NULL)]
+NULLS = [(case, name, data, field, mutant)
+         for case in MASK_CASES for name in NAMES for field, data in LAWS
+         for mutant in (_mask_ignored, _identity)
+         if not (mutant is _identity and ((case, data, name) in IDENTITY_IS_NOT_A_NULL or field == "loss_kernel"))]
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("case,name,data,mutant", NULLS,
-                         ids=[f"{c}-{n}-{'skewed' if d else 'iid'}-{m.__name__.strip('_')}" for c, n, d, m in NULLS])
-def test_a_prediction_ignoring_the_masks_structure_fails_the_executed_comparison(case, name, data, mutant):
+@pytest.mark.parametrize("case,name,data,field,mutant", NULLS,
+                         ids=[f"{c}-{n}-{'skewed' if d else 'iid'}-{f}-{m.__name__.strip('_')}" for c, n, d, f, m in NULLS])
+def test_a_prediction_ignoring_the_masks_structure_fails_the_executed_comparison(case, name, data, field, mutant):
     """The null: the case's executed kernels against the prediction with the mask's structure ignored (same extents), and
     against the identity covariance, on the first seed block: it fails the comparison the shipped rule passes."""
-    predicted = mutant(case, data, name)
+    predicted = mutant(case, data, name, field) if mutant is _mask_ignored else mutant(case, data, name)
     with pytest.raises(AssertionError):
         _assert_matches_executed(predicted, _executed_signal_kernels(name, data, case=case, seeds=BLOCKS[0]),
                                  _parts(name, data))
+
+
+# Measured on the first block, |ratio - 1| over the budget: causal_6q_4k's W_q 0.30, window3_T8's W_q 0.92 (no power)
+RMS_NULL_POWERLESS = {("causal_6q_4k", "W_q"), ("window3_T8", "W_q")}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("case,name", [(c, n) for c in MASK_CASES for n in NAMES if (c, n) not in RMS_NULL_POWERLESS])
+def test_an_rms_ignoring_the_masks_structure_fails_the_executed_comparison(case, name):
+    ratio, error = _rms_ratio(case, name, BLOCKS[0], keywords=MASK_CASES[case])
+    assert abs(ratio - 1) > RMS_MODEL_ERROR + 3 * error, (ratio, error)
+
+
+# The step coherence is one number; ignoring the mask leaves it within the budget (measured on the first block) for every
+# projection of window3_T8, W_k and W_v of window3_6q_4k, and W_k (skewed) and W_q of causal_6q_4k
+COHERENCE_NULL_POWERLESS = ({("window3_T8", n) for n in NAMES} | {("window3_6q_4k", "W_k"), ("window3_6q_4k", "W_v"),
+                                                                 ("causal_6q_4k", "W_k"), ("causal_6q_4k", "W_q")})
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("case,name,data", [(c, n, d) for c in MASK_CASES for n, d in COHERENCE_LAWS
+                                            if (c, n) not in COHERENCE_NULL_POWERLESS])
+def test_a_step_coherence_ignoring_the_masks_structure_fails_the_executed_comparison(case, name, data):
+    shared = _law(case, data, name, MASK_CASES[case]).coherence.shared
+    with pytest.raises(AssertionError):
+        _assert_shared_matches_executed(shared, name, data, name != "W_k", case, BLOCKS[0])
