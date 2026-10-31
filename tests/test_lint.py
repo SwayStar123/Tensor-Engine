@@ -11,7 +11,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, trace
 from tensor_engine.linting import KINDS
-from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp
+from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp, prenorm_mlp_stack
 from tests.test_liveness import window_blocks_graph
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -34,6 +34,53 @@ def test_imposed_depth_scaling_conflicts_and_is_lazy():
     assert vanishing.scaling == "the read is L^(-1/2), vanishing on the ray depth=1"
     (lazy,) = [f for f in found if f.kind == "lazy"]
     assert lazy.scaling == "changes like L^(-1/2) per step" and {"W_up", "W_down", "W_v"} <= set(lazy.params)
+
+
+def _fading(graph, **kwargs):
+    return [f for f in lint(graph, **kwargs) if f.kind == "fading"]
+
+
+def test_blocks_fading_with_depth():
+    """A fixed residual factor L^-3/2: each branch stays O(1) (activations are capped), so a block writes L^-3/2 of the
+    stream, the L blocks L^-1 at init (a CLT sum) and at most L^-1/2 per step (coherent): they vanish from the trained
+    stream, with no conflict and nothing lazy. One finding per residual, naming its branch's own parameters (the
+    stream's other writers excluded). Depth-tied blocks add coherently at init too (L^-1/2). Not fitted: the check
+    reads only each residual's derived scales and factor and the engine's depth sums, no name or axis; the same code
+    reports the width ray in `test_blocks_fading_with_width`."""
+    found = _fading(deep_transformer(branch_scale=Mono.of(depth=Fraction(-3, 2))), sizes={"d_model": 16})
+    assert [f.params for f in found] == [("W_down", "W_up", "ln_mlp"),
+                                         ("W_k", "W_o", "W_q", "W_v", "k_norm", "ln_attn", "q_norm")]
+    attn = found[1]
+    assert attn.reason == "the L blocks of residual 'res_attn' (branch 'W_o') vanish from the trained stream 'stream'"
+    assert attn.scaling == ("per block L^(-3/2) of the stream at init and L^(-3/2) per step; summed over the L blocks "
+                            "L^-1 at init and at most L^(-1/2) per step: at most L^(-1/2) of the trained stream, "
+                            "vanishing on the ray depth=1")
+    assert attn.fix == ("let the engine derive the factor of 'res_attn' (scale=None in Graph.residual), or fix one at "
+                        "which each block's change is Theta(1/L) of the stream's (the depth budget)")
+    tied = _fading(deep_transformer(branch_scale=Mono.of(depth=Fraction(-3, 2)), tied_depth=True),
+                   sizes={"d_model": 16})
+    assert [f.scaling for f in tied] == [
+        "per block L^(-3/2) of the stream at init and L^(-3/2) per step; summed over the L blocks L^(-1/2) at init "
+        "and at most L^(-1/2) per step: at most L^(-1/2) of the trained stream, vanishing on the ray depth=1"] * 2
+
+
+def test_blocks_fading_with_width():
+    """A residual MLP stack with the fixed factor n^-1 L^-1: the depth sums are those of the derived alpha = 1, but each
+    block's write is n^-1 smaller, so the blocks together are n^-1 of the trained stream: reported on the width ray."""
+    (found,) = _fading(prenorm_mlp_stack(branch_scale=Mono.of(width=-1, depth=-1)))
+    assert found.params == ("W_a", "W_b")
+    assert found.reason == "the L blocks of residual 'res' (branch 'W_b') vanish from the trained stream 'stream'"
+    assert found.scaling == ("per block L^-1 n^-1 of the stream at init and L^-1 n^-1 per step; summed over the L "
+                             "blocks L^(-1/2) n^-1 at init and at most n^-1 per step: at most n^-1 of the trained "
+                             "stream, vanishing on the ray width=1")
+
+
+@pytest.mark.parametrize("branch_scale", [None, Mono(), Mono.of(depth=Fraction(-1, 2))])
+def test_blocks_kept_in_the_trained_stream(branch_scale):
+    """Silent where the blocks make up a Theta(1) part of the trained stream: the derived factor L^-1 (its init share
+    L^-1/2 vanishes by design, the updates sum to Theta(1)), a fixed factor 1 (the engine shrinks each branch to L^-1)
+    and alpha = 1/2 imposed (the init sum alone is Theta(1))."""
+    assert _fading(deep_transformer(branch_scale=branch_scale), sizes={"d_model": 16}) == []
 
 
 def test_dead_slices_are_reported_per_dim():

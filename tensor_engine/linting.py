@@ -3,19 +3,23 @@
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
 stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
-degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), and
-coefficients the theory leaves undetermined (`parameterize`).
+degenerate reads and the diagnostic ones, e.g. head collapse), residual blocks that together vanish from the trained
+stream (`_fading`), tensors that do not learn (`Derivation.lazy`), and coefficients the theory leaves undetermined
+(`parameterize`).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
 
-from .assumptions import Assumptions
+from .assumptions import Assumptions, Coherence
 from .calculus import ADAM
-from .exponents import ray_label
+from .exponents import ONE, mono_max, ray_label, witness
+from .primitives.residual import Residual
+from .roles import blocks
+from .rules import aligned_gain, stream_depth_tied
 from .sde import Undetermined
 
-KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "undetermined")      # by severity
+KINDS = ("unchecked", "dead", "conflict", "vanishing", "fading", "lazy", "undetermined")      # by severity
 
 
 @dataclass(frozen=True)
@@ -49,7 +53,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
     found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
-             *_lazy(graph, derivation), *_undetermined(rules)]
+             *_fading(graph, derivation), *_lazy(graph, derivation), *_undetermined(rules)]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 
@@ -125,6 +129,63 @@ def _vanishing(graph, derivation) -> list[Finding]:
                    "(graph.scale) in front of it")
         found.append(Finding("vanishing", params, reason,
                              f"the read is {read.scale(derivation)}, vanishing on the ray {ray_label(ray)}", fix))
+    return found
+
+
+def _fading(graph, derivation) -> list[Finding]:
+    """Residual adds whose L blocks together vanish from the trained stream, on any ray. A block writes factor *
+    branch, a share factor + branch - stream at init (forward) and per step (change). The L blocks sum as the
+    residual's rules sum them: at init as a CLT sum (claims.RESIDUAL_FORWARD; coherent if depth-tied), per step
+    coherently: exact for their own updates (`rules.depth_coherence`), the Cauchy-Schwarz bound
+    (claims.RESIDUAL_DEPTH_SUMS (2)) for the part propagated from the stream, which the derivation does not split off,
+    so no finding rests on the independence reading. Only the trained share counts: at the derived alpha = 1 the init
+    share vanishes by design while the updates make up the stream. Normalised (nGPT) residuals are not checked: their
+    rule renormalises each block and derives no depth sum of the writes (claims.NORMALIZED_RESIDUAL_FORWARD)."""
+    found, block = [], blocks(graph)
+    forward, delta = derivation.forward, derivation.delta
+    for op in graph.ops:
+        if op.kind != Residual.kind or op.attrs["normalized"]:
+            continue
+        branch, out, depth = op.inputs[1].name, op.output.name, op.attrs["depth"]
+        factor = op.factor if op.factor is not None else derivation.factors[out]
+        tied = stream_depth_tied(op, derivation.assumptions)
+        init_sum = factor + forward[branch] + aligned_gain(depth, Coherence.ALIGNED if tied else Coherence.INDEPENDENT)
+        sums, step, step_sum = [init_sum], "no change", "no change"
+        if delta[branch] is not None:
+            sums.append(factor + delta[branch] + aligned_gain(depth, Coherence.ALIGNED))
+            step, step_sum = str(factor + delta[branch] - delta[out]), f"at most {sums[1] - delta[out]}"
+        share = mono_max(sums) - derivation.trained(out)
+        ray = witness(ONE, share)
+        if ray is None:
+            continue
+        name = graph.stream_of(op.output).name
+        found.append(Finding(
+            "fading", _branch_params(op, block[name]),
+            f"the {depth} blocks of residual {out!r} (branch {branch!r}) vanish from the trained stream {name!r}",
+            f"per block {factor + forward[branch] - forward[out]} of the stream at init and {step} per step; summed "
+            f"over the {depth} blocks {init_sum - forward[out]} at init and {step_sum} per step: at most {share} of "
+            f"the trained stream, vanishing on the ray {ray_label(ray)}",
+            f"let the engine derive the factor of {out!r} (scale=None in Graph.residual), or fix one at which each "
+            f"block's change is Theta(1/{depth}) of the stream's (the depth budget)"))
+    return found
+
+
+def _branch_params(op, block) -> tuple[str, ...]:
+    """The parameters of the ops of the repeated ``block`` that feed ``op``'s branch but not the stream it updates."""
+    inside = {id(o) for o in block.ops}
+    stream = _producers(op.inputs[0])
+    return tuple(sorted({o.param.name for i, o in _producers(op.inputs[1]).items()
+                         if i in inside and i not in stream and o.param is not None}))
+
+
+def _producers(tensor) -> dict:
+    """The ops ``tensor`` is computed from, by id."""
+    found, stack = {}, [tensor]
+    while stack:
+        op = stack.pop().producer
+        if op is not None and id(op) not in found:
+            found[id(op)] = op
+            stack.extend(op.inputs)
     return found
 
 
