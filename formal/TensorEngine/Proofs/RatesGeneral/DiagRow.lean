@@ -12,8 +12,7 @@ noncomputable section
 namespace TensorEngine.RatesGen
 
 open TensorEngine.Programs.GenX
-open TensorEngine.Programs (cls cholRec ip gsDir gsRes gsNrm gsCoef gs_chol ip_res_self cholRec_eq_zero_of_ne
-  gsCoef_of_ne)
+open TensorEngine.Programs (cls sg cholRec ip gsDir gsRes gsCoef gs_chol ip_res_self gsCoef_of_ne)
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
   (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
@@ -64,20 +63,21 @@ theorem rowPivot_sq {K k n : ℕ} (hk : k < K) (E : Fin n → Fin k → ℝ) :
     have hm : ∀ b < k, pg (thetaOff θ L) 4 b b = momF ψ G b := fun b hb => by
       rw [pg_thetaOff_old θ L 4 hb hb, h7 b hb]
     unfold resK gsRes
-    rw [restP_thetaOff, inpM_eq_xin σ φ ψ _ G hm k i, Pi.sub_apply, Finset.sum_apply, ← Finset.sum_range]
+    rw [restP_thetaOff, inpM_eq_xin σ φ ψ _ G hm k i, Pi.sub_apply, Finset.sum_apply,
+      Finset.sum_range (fun s => (gsCoef (cls mat tr) x k s • gsDir (cls mat tr) x s) i)]
     congr 1
     refine Finset.sum_congr rfl fun u _ => ?_
     simp only [Pi.smul_apply, smul_eq_mul]
     by_cases hc : cls mat tr u = cls mat tr k
-    · simp only [hc, if_true]
-      rw [pg_thetaOff_new θ L u.isLt, h2 u u.isLt (usedLater_of mat _ u.isLt hk
-        ((cls_eq_iff mat tr).1 hc).1.symm) i, hco u u.isLt, hGM]
-    · simp only [hc, if_false]
+    · simp only [hc, ite_true]
+      rw [pg_thetaOff_new θ L u.isLt, h2 u u.isLt (usedLater_of mat u.isLt hk
+        ((cls_eq_iff mat tr).1 hc).1.symm) i, hco u u.isLt, hL, hGM]
+    · simp only [hc, ite_false]
       rw [gsCoef_of_ne _ _ hc, zero_mul]
   have e : ∀ i, resK mat tr σ φ k (thetaOff θ L) (E i) ^ 2 = gsRes (cls mat tr) x k i * gsRes (cls mat tr) x k i :=
     fun i => by rw [hres i, sq]
   simp_rw [e]
-  rw [← hnrm, ← ip_res_self (cls mat tr) x k]
+  rw [hL, hGM, ← hnrm, ← ip_res_self (cls mat tr) x k]
   rfl
 
 /-! ### Regularity of the residual -/
