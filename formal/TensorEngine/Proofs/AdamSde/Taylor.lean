@@ -2,7 +2,6 @@
    remainder bound at 0 gives the derivative, and a Lipschitz derivative gives the second-order bound. -/
 import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import Mathlib.Analysis.Calculus.Deriv.Pow
-import Mathlib.Analysis.Asymptotics.Lemmas
 
 open Filter Topology Asymptotics
 

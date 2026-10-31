@@ -5,7 +5,6 @@
    is (2 / e²)-Lipschitz. -/
 import Mathlib.Analysis.Calculus.MeanValue
 import Mathlib.Analysis.Calculus.Deriv.Inv
-import Mathlib.Analysis.Calculus.Deriv.Pow
 import Mathlib.Analysis.Calculus.Deriv.Shift
 import Mathlib.Analysis.SpecialFunctions.Sqrt
 import TensorEngine.Proofs.AdamSde.Taylor

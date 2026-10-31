@@ -4,7 +4,7 @@ from __future__ import annotations
 from .core import F, Claim, claim_exports
 
 AREA = "PostFilter"
-LEAN_IMPORTS = ("Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.Basic.Real.Sign",
+LEAN_IMPORTS = ("Mathlib.Basic.Real.Sign",
                 "Mathlib.MeasureTheory.Integral.Bochner.Basic", "TensorEngine.Ops.Updates",
                 "TensorEngine.OpsReal.Gelu")
 
