@@ -374,8 +374,8 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     (A trainable weight's ``grown`` is what its updates will add, not part of its init: ``mu`` is set.)
 
     That change is a parameter update's, so it is read in the shared channel, whichever channel the context was left in
-    by the previous op's delta calls (`solve._delta_terms` ends in "prop": a normalized residual's step sums over depth
-    with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
+    by the previous op's delta calls (`solve._delta_terms` ends in "prop_grown": a normalized residual's step sums
+    over depth with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
     primitive = primitives.of(op)
     theorem = primitives.forward_homogeneity_theorem(op)
     forward_ctx = _PureForwardContext(op, theorem) if theorem is not None else ctx
