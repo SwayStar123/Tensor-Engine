@@ -252,12 +252,6 @@ JOINT_CAPTURE_INDEPENDENCE = Stated(
     "moments. These joint laws preserve the recorded capture law; marginal symmetry or pairwise independence alone "
     "does not.")
 
-INDEPENDENT_CONFINEMENT_RATIOS = Stated(
-    "independent confinement ratios",
-    "The anytime detector aggregates different sphere matrices as independent under its pure-noise null; "
-    "shared minibatches can violate this assumption.",
-)
-
 
 # stated by the softmax and attend primitives (docs/findings.md 2026-10-02 "Two unstated assumptions found by
 # formalization")
