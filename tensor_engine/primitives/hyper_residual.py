@@ -355,15 +355,13 @@ class HyperResidual(Primitive):
         read = "first order in copy deviation"
         eps_width = ("eps (1e-6) read width-constant: its O(eps) terms set the bound and are "
                      "pre-asymptotic at these widths")
-        mixing = ("second order in copy deviation, measured at near-unit Sinkhorn rows (1e-17 at these near-zero "
-                  "logits) and negligible eps; the bound keeps both: " + eps_width)
-        raw = "raw Sinkhorn-gradient upper bound"
         eps = "first-step copy deficit"
         expected = tuple(((q, name), read) for q in ("grad", "param")
                          for name in ("A", "W_pre", "S_pre", "W_head_pre", "S_head_pre"))
-        expected += tuple(((q, name), mixing) for q in ("grad", "param") for name in ("W_res", "S_res"))
         expected += tuple((("grad", name), eps_width) for name in ("xf", "head_pre"))
-        expected += ((("grad", "B"), raw),)
+        expected += ((("width", "param", "S_res"), "inside [attained n^-3/2, bound] up to seed noise: a bias summed over "
+                      "8 positions, -1.75 +- 0.17 at 3 seeds (at 32 positions and 4 seeds it conforms: "
+                      "tests/test_streammix.py, res path)"),)
         expected += tuple((("delta", name), eps) for name in ("B", "W_res", "S_res"))
         return ConformanceCase(graph=conformance_graph, axes=("width", "depth"), optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),
