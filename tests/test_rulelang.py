@@ -275,9 +275,10 @@ def test_acting_reads_a_cat_or_a_present_claim():
 
 
 def test_a_ported_kinds_acting_init_map_decorrelates_unless_its_parameter_starts_constant():
+    """The init map of a kind's own parameter; hyper_residual's acting map is its mixing input (a fixed activation)."""
     from tensor_engine.primitives import PRIMITIVES
     from tensor_engine.rulelang import walk
-    acting = [(kind, n) for kind, p in PRIMITIVES.items() if p.rule_set is not None
+    acting = [(kind, n) for kind, p in PRIMITIVES.items() if p.rule_set is not None and p.rule_set.param_activation
               for _, roots in p.rule_set.roots() for r in roots for n in walk(r) if isinstance(n, Acting)]
     assert acting
     assert all(n.decorrelates != PRIMITIVES[kind].constant_param for kind, n in acting)
