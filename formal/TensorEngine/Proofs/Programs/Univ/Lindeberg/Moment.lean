@@ -121,6 +121,7 @@ lemma pow_le_mul_div {a s : ℝ} (hs : 0 ≤ s) (ha : |a| ≤ s) {c : ℕ} (hc :
     _ ≤ s ^ d * a ^ 2 := by gcongr
     _ = s ^ (d + 2) * (a ^ 2 / s ^ 2) := by
       field_simp
+      ring
 
 /-- A tuple whose values are all met at least twice: Π_l |a_{f l}| ≤ (Σ a²)^(t/2) Π_{β ∈ range f} a_β² / Σ a². -/
 lemma prod_abs_le (a : Fin n → ℝ) {f : Fin t → Fin n} (hf : ∀ β, mult f β ≠ 1) :
@@ -129,10 +130,21 @@ lemma prod_abs_le (a : Fin n → ℝ) {f : Fin t → Fin n} (hf : ∀ β, mult f
   set A := ∑ j, a j ^ 2 with hA
   have hA0 : 0 ≤ A := Finset.sum_nonneg fun _ _ => sq_nonneg _
   have hsq : √A ^ 2 = A := Real.sq_sqrt hA0
-  have hct : √A ^ t = ∏ β ∈ Finset.univ.image f, √A ^ mult f β := by
-    rw [← Finset.prod_const_pow_card ..]
-    sorry
-  sorry
+  have hprod : ∀ F : Fin n → ℝ, ∏ l, F (f l) = ∏ β ∈ Finset.univ.image f, F β ^ mult f β :=
+    fun F => Finset.prod_comp F f
+  calc ∏ l, |a (f l)| = ∏ β ∈ Finset.univ.image f, |a β| ^ mult f β := hprod fun β => |a β|
+    _ ≤ ∏ β ∈ Finset.univ.image f, (√A ^ mult f β * (a β ^ 2 / A)) := by
+      refine Finset.prod_le_prod₀ (fun _ _ => by positivity) fun β hβ => ?_
+      obtain ⟨l, -, hl⟩ := Finset.mem_image.1 hβ
+      have h1 : 0 < mult f β := Finset.card_pos.2 ⟨l, by simp [hl]⟩
+      have h2 := hf β
+      have hab : |a β| ≤ √A := Real.abs_le_sqrt (Finset.single_le_sum (f := fun j => a j ^ 2)
+        (fun _ _ => sq_nonneg _) (Finset.mem_univ β))
+      have := pow_le_mul_div (Real.sqrt_nonneg A) hab (c := mult f β) (by omega)
+      rwa [hsq] at this
+    _ = √A ^ t * ∏ β ∈ Finset.univ.image f, a β ^ 2 / A := by
+      rw [Finset.prod_mul_distrib, ← hprod fun _ => √A]
+      simp
 
 end Tuple
 
