@@ -21,7 +21,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rescaling import LAYER, STREAM, gauges
 from tensor_engine.rules import aligned_gain
 from tensor_engine.solve import evaluate
-from tests.test_liveness import at_point, built, window_blocks_graph
+from tests.test_liveness import FUSED, at_point, built, fused_attention_graph, window_blocks_graph
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -336,11 +336,11 @@ INVARIANT_SLICE = ("never reaches the loss ({}): the loss is invariant to its ch
 def test_fused_key_bias_slice_is_dead(bias, key_readout):
     """The key third of a fused query / key / value bias is dead (a shift along the keys of the scores), reported with
     its slice; silent without the bias or when the loss also reads the keys (`test_liveness`: autograd agrees)."""
-    from tests.test_liveness import FUSED, fused_attention_graph
-    dead = [(f.params, f.reason, f.scaling, f.fix) for f in lint(fused_attention_graph(bias, key_readout), sizes=FUSED)
-            if f.kind == "dead"]
+    found = lint(fused_attention_graph(bias, key_readout), sizes=FUSED)
     reason, *rest = INVARIANT_SLICE
-    assert dead == ([(("b_qkv",), reason.format("fused [4-7]"), *rest)] if bias and not key_readout else [])
+    dead = [("dead", ("b_qkv",), reason.format("fused [4-7]"), *rest)] if bias and not key_readout else []
+    assert [(f.kind, f.params, f.reason, f.scaling, f.fix) for f in found[:len(dead)]] == dead
+    assert [(f.kind, f.params) for f in found[len(dead):]] == [("gauge", ("W_in", "W_qkv"))]
 
 
 class FusedAttention(nn.Module):
@@ -367,9 +367,13 @@ def test_traced_fused_key_bias_slice_is_dead(bias):
     perturbing the query or the value third does not."""
     traced = trace(lambda width: FusedAttention(width, bias), lambda model: (torch.randn(2, 5, 8),), widths=(4, 8),
                    layouts={"x": "BTF"})
-    dead = [(f.params, f.reason, f.scaling, f.fix) for f in lint(traced) if f.kind == "dead"]
+    found = lint(traced)
     reason, *rest = INVARIANT_SLICE
-    assert dead == ([(("qkv.bias",), reason.format("n12 [4-7]"), *rest)] if bias else [])
+    dead = [("dead", ("qkv.bias",), reason.format("n12 [4-7]"), *rest)] if bias else []
+    assert [(f.kind, f.params, f.reason, f.scaling, f.fix) for f in found[:len(dead)]] == dead
+    assert [(f.kind, f.params, f.reason) for f in found[len(dead):]] == [
+        ("gauge", ("embed.weight", "qkv.weight"), "the loss is invariant to rescaling embed.weight by c, qkv.weight by "
+                                                  "c^-1")]
     if not bias:
         return
     torch.manual_seed(0)
