@@ -67,7 +67,7 @@ from typing import TYPE_CHECKING, Any
 from ..rulelang import semantics
 from ..assumptions import Stated
 from ..capture import Law
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, mono_max
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
@@ -704,6 +704,13 @@ def visible_count(t, hidden: str) -> Mono | None:
     if restriction.keys is None:
         raise ValueError(f"the keys of {t.name} are needed: {restriction.why}")
     return restriction.keys
+
+
+def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestriction:
+    """The restriction of weights summed or joined along keys from restricted ``parts`` held at ``hidden``: as many keys
+    as the largest part, to leading order (an underived part's restriction stands)."""
+    unknown = next((r for r in parts if r.keys is None), None)
+    return unknown if unknown is not None else KeyRestriction(mono_max([r.keys for r in parts]), hidden)
 
 
 def count_attrs(key_count) -> dict:
