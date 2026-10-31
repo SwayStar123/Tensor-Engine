@@ -33,6 +33,8 @@ sets name claims and read them from the claims package at call time, so tests ca
 """
 from __future__ import annotations
 
+import contextvars
+
 
 def forward_homogeneous(theorem: str):
     def decorate(rule):
@@ -662,10 +664,34 @@ def every_entry(table, test) -> bool:
     return all(every_entry(entry, test) for entry in table) if isinstance(table, list) else test(table)
 
 
+_VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
+
+
 def visible_keys(t) -> KeyRestriction | None:
-    """A pairwise tensor's key restriction from its producer (`Primitive.visible_keys`), or None."""
+    """A pairwise tensor's key restriction from its producer (`Primitive.visible_keys`), or None. The outermost call
+    evaluates every upstream producer once, inputs first, so the restrictions' walk is linear and not recursive."""
     from . import of
-    return None if t.producer is None else of(t.producer).visible_keys(t.producer)
+    if t.producer is None:
+        return None
+    memo = _VISIBLE.get()
+    if memo is not None:
+        return memo[id(t.producer)]
+    memo, order, seen, stack = {}, [], set(), [(t.producer, False)]
+    while stack:
+        op, expanded = stack.pop()
+        if expanded:
+            order.append(op)
+        elif id(op) not in seen:
+            seen.add(id(op))
+            stack.append((op, True))
+            stack.extend((x.producer, False) for x in op.inputs if x.producer is not None)
+    token = _VISIBLE.set(memo)
+    try:
+        for op in order:
+            memo[id(op)] = of(op).visible_keys(op)
+    finally:
+        _VISIBLE.reset(token)
+    return memo[id(t.producer)]
 
 
 def visible_count(t, hidden: str) -> Mono | None:
