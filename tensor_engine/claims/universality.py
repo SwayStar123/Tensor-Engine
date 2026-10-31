@@ -156,7 +156,8 @@ NETSOR_LAYERED_HAAR = Claim(
     used_by=("`init_law.stated` for `InitLaw.ORTHOGONAL`: the layered forward pass at init from Haar-orthogonal "
              "square matrices has the Gaussian init's limit"),
     statement=("A layered program (as `netsor_layered_univ`: no transposes, φ_k reads only G-vars of earlier "
-               "matrices) with every φ_k Lipschitz (relu included) on M independent Haar-orthogonal n x n matrices "
+               "matrices) with every φ_k pseudo-Lipschitz of any degree (relu and relu² included) on M independent "
+               "Haar-orthogonal n x n matrices "
                "scaled by √n (`Programs.Univ.Haar.haarMats`: entries √n O, entry RMS 1, used with the factor "
                "1/√n; `init_law.orthogonal_` at std 1 for a square matrix, torch.nn.init.orthogonal_ up to the "
                "sign convention, Gram-Schmidt of a Gaussian matrix with diag(R) > 0). For ψ pseudo-Lipschitz of "
@@ -170,7 +171,7 @@ NETSOR_LAYERED_HAAR = Claim(
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ),
-  Programs.Univ.Layered mat φ K → (∀ k, ∃ L : ℝ, ∀ u v, |φ k u - φ k v| ≤ L * ‖u - v‖) →
+  Programs.Univ.Layered mat φ K → (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
   ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n : ℕ => Programs.Univ.Haar.haarMats M n {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsR mat σ φ n K Ws i)) / n
         - ∫ ξ, ψ (Programs.mv (Programs.limStage mat σ φ K) ξ) ∂(Programs.stdPi K)|}) Filter.atTop (nhds 0)
@@ -179,19 +180,21 @@ NETSOR_LAYERED_HAAR = Claim(
 
 HAAR_ORTHOGONAL_INIT = Claim(
     name="haar_orthogonal_init",
-    used_by=("the model of `init_law.orthogonal_`'s draw (orthogonal, right-invariant, an isometry at the engine's "
+    used_by=("the model of `init_law.orthogonal_`'s draw (orthogonal, left and right invariant, an isometry at the engine's "
              "scale) under `netsor_layered_haar`; not cited by `init_law.stated`"),
     statement=("The orthogonal init law (`Programs.Univ.Haar.haarLaw n`: the Q of Gram-Schmidt on the columns of an "
                "n x n matrix with i.i.d. N(0, 1) entries, torch's QR with the diag(R) > 0 sign fix) satisfies: "
-               "(1) it is supported on the orthogonal group, almost surely; (2) it is right-invariant, "
-               "`haarLaw.map (· * V) = haarLaw` for every orthogonal V; (3) under `haarMats` (entries √n O) every "
-               "matrix used with 1/√n has operator norm ≤ 1 almost surely at every width n (probability of the "
-               "complement exactly 0, `Programs.Stab.OpNormLe`): the stability constant is 1 instead of 8√c. "
-               "Square matrices only. No statement about left "
-               "invariance or about entry moments beyond what (1)-(3) imply."),
+               "(1) it is supported on the orthogonal group, almost surely; (2) it is left and right invariant, "
+               "`haarLaw.map (U * ·) = haarLaw` and `haarLaw.map (· * V) = haarLaw` for every orthogonal U, V; "
+               "(3) under `haarMats` (entries √n O) every matrix used with 1/√n has operator norm ≤ 1 almost "
+               "surely at every width n (probability of the complement exactly 0, `Programs.Stab.OpNormLe`): "
+               "the stability constant is 1 instead of 8√c. Square matrices only. No statement about entry "
+               "moments beyond what (1)-(3) imply."),
     terms=(),
     lean_identity="""
 (∀ n : ℕ, ∀ᵐ A ∂Programs.Univ.Haar.haarLaw n, A ∈ Matrix.orthogonalGroup (Fin n) ℝ) ∧
+  (∀ {n : ℕ} {U : Matrix (Fin n) (Fin n) ℝ}, U ∈ Matrix.orthogonalGroup (Fin n) ℝ →
+    (Programs.Univ.Haar.haarLaw n).map (U * ·) = Programs.Univ.Haar.haarLaw n) ∧
   (∀ {n : ℕ} {V : Matrix (Fin n) (Fin n) ℝ}, V ∈ Matrix.orthogonalGroup (Fin n) ℝ →
     (Programs.Univ.Haar.haarLaw n).map (· * V) = Programs.Univ.Haar.haarLaw n) ∧
   (∀ (M n : ℕ) (w : Fin M), Programs.Univ.Haar.haarMats M n

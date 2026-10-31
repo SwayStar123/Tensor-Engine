@@ -8,8 +8,6 @@
    limit for C³ compactly supported tests; the same step run under Gaussian entries (where the master theorem holds)
    identifies the limit; row moments are tight (`Tail`); and `cvp_pl_of_smooth` extends to pseudo-Lipschitz tests.
    The induction needs the instructions sorted by matrix; `Reorder` removes that. -/
-import TensorEngine.Proofs.NetLaw.Sym
-import TensorEngine.Proofs.Programs.Degenerate.Special
 import TensorEngine.Proofs.Programs.Univ.Layered.Extend
 import TensorEngine.Proofs.Programs.Univ.Layered.Ref
 import TensorEngine.Proofs.Programs.Univ.Layered.Reorder

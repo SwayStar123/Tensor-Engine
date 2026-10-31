@@ -29,7 +29,8 @@ theorem netsor_layered_haar_identity_holds : netsor_layered_haar_identity :=
   Haar.netsor_layered_haar
 
 theorem haar_orthogonal_init_identity_holds : haar_orthogonal_init_identity :=
-  ⟨Haar.haarLaw_mem_orthogonalGroup_ae, fun hV => Haar.haarLaw_map_mul_right hV, Haar.haarMats_opNorm_null⟩
+  ⟨Haar.haarLaw_mem_orthogonalGroup_ae, fun hU => Haar.haarLaw_map_mul hU, fun hV => Haar.haarLaw_map_mul_right hV,
+   Haar.haarMats_opNorm_null⟩
 
 theorem haar_transposed_witness_identity_holds : haar_transposed_witness_identity :=
   ⟨fun hn => Haar.ms_witness_haar hn, Haar.ms_witness_gauss⟩
