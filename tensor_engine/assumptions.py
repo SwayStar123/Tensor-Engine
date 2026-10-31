@@ -13,7 +13,7 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from .exponents import Mono
+from .exponents import Envelope, Mono
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -52,18 +52,18 @@ class Propagation:
     and on the built part with the coherent gain: the exponent of W dx is max(CLT gain + |dx|, coherent gain + |built|)
     (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). ``shares`` maps a use (its output tensor's name) to the built
     part's exponent relative to |dx|: 0 (the whole change is built: the operator-norm bound), a negative exponent (a
-    vanishing share, e.g. a use that is one of many consumers of the gradient), or None (nothing is built: the change is
-    independent of W, as a dropout mask's noise is). ``default`` is read for the uses not listed (0: fully built, the
+    vanishing share, e.g. a use that is one of many consumers of the gradient; an `Envelope` where it depends on how the
+    axes grow together), or None (nothing is built: the change is independent of W, as a dropout mask's noise is). ``default`` is read for the uses not listed (0: fully built, the
     worst case). Only uses with fan_in > fan_out on some axis are sensitive to it (otherwise the coherent gain does not
     exceed the CLT one)."""
-    shares: tuple[tuple[str, Mono | None], ...] = ()
+    shares: tuple[tuple[str, Mono | Envelope | None], ...] = ()
     default: Mono | None = Mono()
 
     def __post_init__(self):
         # one entry per use (the last given wins), in name order: equal assumptions compare equal
         object.__setattr__(self, "shares", tuple(sorted(dict(self.shares).items(), key=lambda item: item[0])))
 
-    def share(self, use: str) -> Mono | None:
+    def share(self, use: str) -> Mono | Envelope | None:
         return dict(self.shares).get(use, self.default)
 
     def __str__(self) -> str:

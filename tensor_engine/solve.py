@@ -79,7 +79,7 @@ from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import TOL, FeasibleRows, adjusted, exact_dual, farkas_support, infeasibility_witness, rational_point
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
-from .param_geometry import ParamGeometry, param_geometry
+from .param_geometry import ParamGeometry, param_geometry, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded
 from .parametric_explore import explore
@@ -1621,7 +1621,7 @@ def _maximised(c) -> list[int]:
 def _reproduces(derivation: Derivation, c) -> bool:
     """Whether every returned rule variable takes the certified point's value along its ray."""
     return bool(c.point) and all(_at(_returned(derivation, c.names[i]), c.weights) == c.point[i]
-                                 for i in range(len(c.names)) if c.names[i].startswith(("mu[", "alpha[")))
+                                 for i in range(len(c.names)) if c.names[i].startswith(("sigma[", "mu[", "alpha[")))
 
 
 def _at(rule, weights) -> Fraction:
@@ -1736,7 +1736,8 @@ def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
     evaluation at them has no issue the product's lacks, else the product is kept (`joint_optimality_unchecked`)."""
     if not d.coupled:
         return d
-    scales = {name: s if s.mu is None else replace(s, mu=d.params[name].mu, grown=d.params[name].mu)
+    scales = {name: replace(s, sigma=d.params[name].sigma) if s.mu is None else
+              replace(s, sigma=d.params[name].sigma, mu=d.params[name].mu, grown=d.params[name].mu)
               for name, s in d.scales.items()}
     try:
         returned = _evaluated(graph, scales, d.assumptions, dict(d.factors))
@@ -1748,13 +1749,13 @@ def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
     if failed:
         for label in d.coupled:
             kind, name = label[:-1].split("[", 1)
-            product = d.evaluated_factors[name] if kind == "alpha" else d.scales[name].mu
+            product = d.evaluated_factors[name] if kind == "alpha" else getattr(d.scales[name], kind)
             returned_rule = _returned(d, label)
             if product is None or returned_rule is None or not product.le(returned_rule):
                 raise DerivationError(
                     f"{label}: cannot keep the per-axis product after coupled-rule evaluation failed")
         for name, r in d.params.items():
-            r.mu = d.scales[name].mu
+            r.sigma, r.mu = d.scales[name].sigma, d.scales[name].mu
         d.factors = dict(d.evaluated_factors)
         d.joint_optimality_unchecked += [
             f"{label}: coupled-rule evaluation failed ({failed[0]}); the per-axis product is provably no larger "
@@ -1931,13 +1932,20 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     alpha_axes = {Var("alpha", op.output.name): op.free_axes for op in graph.free_scales}
     attained: dict[Var, dict[str, Fraction]] = {}     # stream changes lowered to what the stream's updates attain
 
-    def pins(axis: str | dict[str, Fraction]) -> dict[Var, Fraction]:
+    crossed = _crossed_fans(graph)
+
+    def pins(axis: str | dict[str, Fraction], hold: bool = False) -> dict[Var, Fraction]:
         if not isinstance(axis, str):
-            # several axes growing together: init scales keep their per-axis solutions, and so
-            # do multipliers restricted to some of the axes (otherwise the solve could move one
-            # axis's scaling into an init or a multiplier restricted to another axis), and stream changes
+            # several axes growing together: stream changes, multipliers restricted to some of the axes (otherwise the
+            # solve could move one axis's scaling into a multiplier restricted to another) and inits keep their per-axis
+            # solutions, except crossed fans' inits (`_crossed_fans`) unless given, held by `init_independent_of` or
+            # ``hold``; the crossing is read over every axis named, zero rates included, so a component's rays share
+            # one support
+            free = set() if hold or set(axis) & set(init_independent_of) else {
+                name for name, gaps in crossed.items() if name not in fixed
+                and any(any(gap.get(a) > 0 for a in axis) and any(gap.get(a) < 0 for a in axis) for gap in gaps)}
             pinned = {v: sum(w * values[v].get(a, Fraction(0)) for a, w in axis.items()) for v in order
-                      if v.kind in ("sigma", "S", "Sprop")
+                      if v.kind in ("S", "Sprop") or (v.kind == "sigma" and v.owner not in free)
                       or (v.kind == "alpha" and alpha_axes[v] is not None and not set(axis) <= set(alpha_axes[v]))}
             pinned.update({Var("alpha", name): m.at(axis)
                            for name, m in (pinned_factors or {}).items()})
@@ -1983,9 +1991,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     pruning: list[Pruning] = []
 
     def mandatory(axis) -> tuple[Desideratum, ...]:
-        if not isinstance(axis, str):
-            return ()
-        return tuple(item for item_axes, item in imposed if axis in item_axes)
+        along = {axis} if isinstance(axis, str) else set(axis)
+        return tuple(item for item_axes, item in imposed if along & set(item_axes))
 
     def desiderata() -> tuple[Desideratum, ...]:
         if not wanted:
@@ -2075,7 +2082,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         solution = request[6]
         evaluated = evaluate_at({variable: {"t": value} for variable, value in solution.items()}, weights)
         request.append(_gradient_sampler(graph, variables, evaluate_at, weights, solution, evaluated))
-    envelopes, sampled, unchecked = _couplings(graph, rows, stability, variables, order, axes, values, pins,
+    envelopes, sampled, unchecked = _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins,
                                                evaluate_at, desiderata if assumptions.desiderata else None, violated,
                                                unmet=derivation.coupled_unmet, conflicts=derivation.desiderata_conflicts)
     for (kind, name), envelope in envelopes.items():
@@ -2090,6 +2097,22 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
 PIECE_STEP = Fraction(1, 8)
 PARAMETRIC_REGION_BUDGET = 256
+
+
+def _crossed_fans(graph: Graph) -> dict[str, list[Mono]]:
+    """By parameter, fan_out / fan_in (`param_geometry.use_norm`) of each use whose fan-out grows faster than its fan-in
+    along some axis and slower along another: a readout along one axis, an input layer along the other. Its largest
+    stable init, min(fan_in^-1/2, fan_out^1/2 / fan_in) (CLT at init; the init matrix acting on an input change built
+    through its transpose, `Assumptions.propagation`), is no product of per-axis rules, so joint rays solve it."""
+    gaps: dict[str, list[Mono]] = {}
+    for op in graph.ops:
+        if op.param is None or op.param.zero_init:
+            continue
+        norm = use_norm(op)
+        gap = norm.fan_out - norm.fan_in
+        if norm.kind == "spectral" and any(p > 0 for _, p in gap.powers) and any(p < 0 for _, p in gap.powers):
+            gaps.setdefault(op.param.name, []).append(gap)
+    return gaps
 
 
 def _rays(k: int, levels: tuple[int, ...]) -> list[tuple[int, ...]]:
@@ -2113,24 +2136,24 @@ def _conflict(error: Infeasible) -> str:
     return f"the stated desiderata conflict with stability ({_reason(error)})"
 
 
-def _couplings(graph, rows, stability, variables, order, axes, values, pins, evaluate_at,
+def _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
                desiderata=None, violated=None, unmet=None, conflicts=None):
     """Return coupled envelopes, their certification notes, and product rules left unchecked.
 
     Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
     sampling boundary that was checked before they are returned."""
     envelopes, sampled, unchecked = {}, {}, []
-    candidates = [v for v in order if v.kind in ("mu", "alpha")]
+    candidates = [v for v in order if v.kind in RULE_KINDS]
 
-    failed: dict[frozenset, str] = {}     # the axes of a ray whose solve has no point (inits held) -> the ray and why
+    failed: dict[frozenset, str] = {}     # the axes of a ray whose solve has no point -> the ray and why
 
-    def solve(w):
+    def solve(w, hold=False):
         requests = _branch_requests.get()
         request_start = len(requests) if requests is not None else 0
         certificate_list = _solve_certificates.get()
         before = len(certificate_list) if certificate_list is not None else 0
         try:
-            solution = _solve_axis(rows, variables, order, w, pins(w), stability)
+            solution = _solve_axis(rows, variables, order, w, pins(w, hold), stability + mandatory(w))
         except (Infeasible, Unbounded) as error:
             key = frozenset(a for a, x in w.items() if x)
             if key not in failed:
@@ -2141,7 +2164,8 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             fallback = None
             ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
             try:
-                enforced = _solve_axis(rows, variables, order, w, pins(w), stability + desiderata())
+                requested = stability + mandatory(w) + desiderata()
+                enforced = _solve_axis(rows, variables, order, w, pins(w, hold), requested)
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
                 if not violated(e, {"t": Fraction(1)}):
                     solution, d = enforced, e
@@ -2183,10 +2207,14 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             ax = group[ax]
         return ax
 
+    made: dict[frozenset, tuple[list, list]] = {}    # each pair's diagonal solve: its certificates and searches
     for i, a in enumerate(axes):
         for b in axes[i + 1:]:
             w = {a: Fraction(1), b: Fraction(1)}
+            certificates, requests = _solve_certificates.get() or [], _branch_requests.get() or []
+            start = len(certificates), len(requests)
             diag = solve(w)
+            made[frozenset(w)] = certificates[start[0]:], requests[start[1]:]
             if diag is None or any(diag[v] != product(v, w) for v in candidates):
                 group[root(a)] = root(b)
     components = {}
@@ -2194,6 +2222,7 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
         components.setdefault(root(ax), []).append(ax)
 
     h = PIECE_STEP
+    held: set[str] = set()                           # the axes of components sampled with every init held
     component_maps: dict[Var, list[tuple[list[str], Envelope | Mono, str]]] = {}
     for comp in (c for c in components.values() if len(c) > 1):
         fallback_reason = None
@@ -2224,9 +2253,10 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             tuple(ParametricPin(index[variable], value) for variable, value in pin_values.items()),
             tuple(index[variable] for variable in order if variable not in pin_values),
             tuple(tuple(ParametricBranch(rows=(parametric_row(alternative),))
-                        for alternative in item.alternatives) for item in stability),
+                        for alternative in item.alternatives) for item in stability + mandatory(comp)),
         )
         atlas = None
+        hold = any(v.kind == "sigma" and v not in interior_pins for v in order)     # an init is solved on its rays
         if not support_is_linear:
             fallback_reason = "sampled after pin support or value changes on a component face"
         try:
@@ -2234,6 +2264,10 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
                 atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET)
         except WorkBudgetExceeded as error:
             fallback_reason = f"sampled-on-budget: {error}"
+        except ValueError as error:       # the explorer certifies no atlas: solved inits are then held
+            if not hold:
+                raise
+            fallback_reason = str(error)
         if atlas is not None:
             problems = verify_atlas(family, atlas)
             if problems:
@@ -2250,6 +2284,16 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
                         component_maps.setdefault(v, []).append((comp, rendered, "certified fixed-support atlas"))
                 continue
 
+        if hold:          # an init's coupling is returned from a certified atlas only: sample with the inits held
+            for pair, (certificates, requests) in made.items():
+                if pair <= set(comp):
+                    _discard(_solve_certificates.get(), certificates)
+                    _discard(_branch_requests.get(), requests)
+            for key in [key for key in failed if key <= set(comp)]:
+                del failed[key]
+            held.update(comp)
+            unchecked.append(f"every sigma over ({', '.join(comp)}): held, its coupling is returned from a certified "
+                             f"atlas only ({fallback_reason}); {PRODUCT_KEPT}")
         pieces = {v: set() for v in candidates}
         samples = {}
         # Slopes are read only where every axis grows: on a boundary ray a one-sided difference can
@@ -2258,8 +2302,8 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
         component_failed = False
         for ray in _rays(len(comp), (1, 2, 4)):
             w = {ax: Fraction(x) for ax, x in zip(comp, ray)}
-            base = samples[ray] = solve(w)
-            steps = [(solve({**w, ax: w[ax] + h}), solve({**w, ax: w[ax] - h})) for ax in comp]
+            base = samples[ray] = solve(w, hold)
+            steps = [(solve({**w, ax: w[ax] + h}, hold), solve({**w, ax: w[ax] - h}, hold)) for ax in comp]
             if base is None or None in itertools.chain(*steps):
                 component_failed = True
                 break
@@ -2275,15 +2319,15 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
                         pieces[v].add(tuple(slope))
         if component_failed:
             unsolved = [why for along, why in failed.items() if along <= set(comp)]
-            unchecked.append(f"every mu / alpha over ({', '.join(comp)}): no stable point with the inits held along "
+            unchecked.append(f"every sigma / mu / alpha over ({', '.join(comp)}): no stable point along "
                              f"{unsolved[0]}; {PRODUCT_KEPT}")
             continue
         for ray in _rays(len(comp), (0, 1, 2)):          # boundary rays: checked, not read
             if ray not in samples and None not in samples.values():
-                samples[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)})
+                samples[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)}, hold)
         unsolved = [why for along, why in failed.items() if along <= set(comp)]
         if unsolved:
-            unchecked.append(f"every mu / alpha over ({', '.join(comp)}): no stable point with the inits held along "
+            unchecked.append(f"every sigma / mu / alpha over ({', '.join(comp)}): no stable point along "
                              f"{unsolved[0]}; {PRODUCT_KEPT}")
             continue
         for v in candidates:
@@ -2311,10 +2355,10 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
         for _, component, _ in found:
             envelope += component
         if len(found) > 1:
-            solved = {ray: solve({ax: Fraction(x) for ax, x in zip(comp, ray)}) for ray in _rays(len(comp), (1, 2))}
+            solved = {ray: solve({ax: Fraction(x) for ax, x in zip(comp, ray)}, bool(held & set(comp)))
+                      for ray in _rays(len(comp), (1, 2))}
             if None in solved.values():
-                unchecked.append(f"{v}: coupled in axis groups whose joint rays have no stable point with the inits "
-                                 f"held; {PRODUCT_KEPT}")
+                unchecked.append(f"{v}: coupled in axis groups whose joint rays have no stable point; {PRODUCT_KEPT}")
                 continue
             if any(envelope.at(dict(zip(comp, ray))) != solution[v] for ray, solution in solved.items()):
                 unchecked.append(f"{v}: coupled in axis groups that do not add up; {PRODUCT_KEPT}")
@@ -2330,6 +2374,12 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
 
 
 RULE_KINDS = ("sigma", "mu", "alpha")
+
+
+def _discard(items: list | None, made: list) -> None:
+    """Remove ``made`` (by identity) from a context list (`_solve_certificates`, `_branch_requests`)."""
+    if items is not None:
+        items[:] = [item for item in items if not any(item is m for m in made)]
 
 
 def _gradient_sampler(graph, variables, evaluate_at, w, solution, evaluated):

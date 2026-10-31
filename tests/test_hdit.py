@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Envelope, Mono, derive, parameterize
-from tensor_engine.exponents import mono_max
+from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.frontend import FrontendError, trace
 
 from tensor_engine.model_zoo.hdit import HDiT
@@ -135,18 +135,22 @@ def test_couplings_only_where_a_quantity_feeds_several_stacks(hdit_derivation, h
 @pytest.mark.slow
 def test_independent_level_widths_derive_cross_level_rules():
     """width_outer and width_mid as separate axes: merge (outer -> middle) is a readout along the
-    outer axis and an input layer along the middle axis, so init and lr ~ 1/width_outer; split is the
-    mirror image; each level's own weights see only their own axis; nothing couples."""
+    outer axis and an input layer along the middle axis, so lr ~ 1/width_outer and, per axis, init ~ 1/width_outer;
+    split is the mirror image. Their inits couple the two axes: min(fan_in^-1/2, fan_out^1/2 / fan_in), which on the
+    diagonal is the one-width trace's n^-1/2 (above), not the per-axis product's 1/n. Each level's own weights see only
+    their own axis."""
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), None, {"x": "BCHW", "c_noise": "BF"},
               axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False)
     d = derive(t.graph)
     r = parameterize(d, ADAM)
-    assert d.issues == [] and d.lazy() == {} and d.coupled == {}
+    assert d.issues == [] and d.lazy() == {} and d.joint_optimality_unchecked == []
+    assert sorted(d.coupled) == ["sigma[merge.proj.weight]", "sigma[split.proj.weight]"]
     o = lambda p: Mono.of(width_outer=p)  # noqa: E731
     m = lambda p: Mono.of(width_mid=p)    # noqa: E731
-    assert (r["merge.proj.weight"].init_std, r["merge.proj.weight"].lr) == (o(-1), o(-1))
-    assert (r["split.proj.weight"].init_std, r["split.proj.weight"].lr) == (m(-1), m(-1))
+    assert r["merge.proj.weight"].init_std == mono_min([o("-1/2"), o(-1) + m("1/2")])
+    assert r["split.proj.weight"].init_std == mono_min([m("-1/2"), m(-1) + o("1/2")])
+    assert (r["merge.proj.weight"].lr, r["split.proj.weight"].lr) == (o(-1), m(-1))
     assert r["down.0.attn.qkv_proj.weight"].lr == o(-1) and r["mid.0.attn.qkv_proj.weight"].lr == m(-1)
     assert r["mid.0.attn.norm.linear.weight"].lr == o(-1)       # fan-in: the (outer-width) conditioning
 
