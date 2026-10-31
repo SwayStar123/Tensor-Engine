@@ -27,6 +27,8 @@ namespace TensorEngine
 #print axioms column_substochastic_transport_scaling_holds
 #print axioms hyper_depth_bound_identity_holds
 #print axioms hyper_depth_bound_scaling_holds
+#print axioms radial_stream_gradient_identity_holds
+#print axioms radial_stream_gradient_scaling_holds
 #print axioms SinkhornColumnSum.sinkhorn_column_sum_sensitivity
 
 end TensorEngine

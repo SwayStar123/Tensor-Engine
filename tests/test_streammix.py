@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace as dc_replace
 from fractions import Fraction
 
 import pytest
@@ -19,8 +20,9 @@ import torch.nn.functional as F
 from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, rules
 from tensor_engine.calculus import MUON
 from tensor_engine.codegen import generate
+from tensor_engine.assumptions import GradientScale
 from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.frontend import FrontendError, _build_check_graph, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
@@ -28,7 +30,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
-from tensor_engine.solve import _along_assumptions, derive, derive_for, resolve_assumptions
+from tensor_engine.solve import _along_assumptions, _evaluate, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
 
 L = Mono.of(depth=1)
@@ -302,6 +304,7 @@ def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration():
     assert "declared Sinkhorn iteration growth" not in fixed
     assert "K=7" in fixed["fixed Sinkhorn iteration count"]
     assert "sinkhorn_column_sum_sensitivity" in fixed["fixed Sinkhorn iteration count"]
+    assert "row sum" in fixed["Sinkhorn marginal contraction"] and "not formalised" in fixed["Sinkhorn marginal contraction"]
     declared = names(regularised, Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2")))
     assert "fixed Sinkhorn iteration count" not in declared
     assert "width: 1/2" in declared["declared Sinkhorn iteration growth"]
@@ -315,19 +318,17 @@ def test_sinkhorn_defect_decay_must_be_positive_exponents(bad):
 
 @pytest.mark.parametrize("random_biases", [False, True])
 def test_declared_sinkhorn_iteration_growth_contracts_the_mixing_gradient(random_biases):
-    """With a fixed iteration count the copy rule keeps the source-constant term at the gradient's scale; a declared
-    growth contracts it to the copies' centered part, which sets the logits' gradient and so Adam's epsilon. Exact
-    column sums (eps = 0) are unchanged by a declaration; a declaration the graph cannot use is refused."""
+    """With a fixed iteration count the copy rule's source-constant term is eps + cotangent (L^-1 L^0: eps * L fixed),
+    no longer the raw gradient (L^0); a declared growth contracts it further, below the copies' first-order centered
+    part (L^-1), which then sets the logits' gradient and so Adam's epsilon either way."""
     def scales(eps, decay):
         d = derive_for(conformance_graph(random_biases=random_biases, eps=eps), ADAM,
                        Assumptions(sinkhorn_defect_decay=decay))
         r = parameterize(d, ADAM)
         return {name: (str(d.params[name].grad_out), str(r[name].eps)) for name in ("W_res", "S_res")}
 
-    fixed = scales(1e-6, Mono())
-    assert fixed == {name: ("1", "1") for name in ("W_res", "S_res")}
-    declared = scales(1e-6, Mono.of(width="1/2"))
-    assert declared == {name: ("L^-1", "L^-1") for name in ("W_res", "S_res")}
+    assert scales(1e-6, Mono()) == scales(1e-6, Mono.of(width="1/2")) == {name: ("L^-1", "L^-1")
+                                                                           for name in ("W_res", "S_res")}
 
 
 def test_sinkhorn_defect_decay_is_refused_where_it_cannot_apply():
@@ -360,6 +361,119 @@ def test_copy_rule_source_constant_takes_the_eps_scale_minus_the_declared_decay(
         assert undeclared == [gradient] and declared == [gradient + eps_scale - decay]
     else:
         assert [term - decay for term in undeclared] == declared
+
+
+def _init_reading(graph):
+    d = derive_for(graph, ADAM, init_independent_of=())
+    return _evaluate(graph, d.scales, dc_replace(d.assumptions, gradient_scale=GradientScale.INIT), d.evaluated_factors)
+
+
+def _norm_read_stream(final_norm: bool) -> Graph:
+    """One mHC sublayer per block; the stream is read through norms, and at its end through a norm or (not) directly."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies"), "stream", depth=L)
+    xh = g.norm(X, "xh", gain=False)
+    A = g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A")
+    C = g.act(g.linear(xh, (n,), "W_post"), "sigmoid", name="C")
+    B = g.sinkhorn(g.linear(xh, (n, n), "W_res"), n, n, "B", eps=1e-6)
+    X = g.hyper_residual(X, B, C, g.linear(g.norm(g.mix(A, X, n, "read"), "ln"), d, "W_down"), "res")
+    pre = g.act(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "sigmoid", name="head_pre")
+    y = g.mix(pre, X, n, "collapse")
+    g.loss(g.linear(g.norm(y, "ln_f") if final_norm else y, vocab, "head"))
+    return g
+
+
+def test_radial_stream_gradient_identity_holds_on_the_executed_updates():
+    """claims.RADIAL_STREAM_GRADIENT on the executed ops: a stream of mHC updates (`torch_ops.hyper_update`, Sinkhorn
+    mixing) read only through norms has <G_l, X_l> = -sum_(m >= l) <G_(m+1), write_m> to roundoff, and the sum is not
+    trivially zero."""
+    torch.manual_seed(3)
+    n, d, blocks = 4, 16, 5
+    dt = torch.float64
+
+    def norm(x):
+        return x / x.pow(2).mean().sqrt()
+    weights = [(torch.randn(n * n, n * d, dtype=dt) / d, torch.randn(n, n * d, dtype=dt) / d,
+                torch.randn(d, d, dtype=dt) / d ** 0.5) for _ in range(blocks)]
+    head = torch.randn(n * d, dtype=dt)
+    streams, writes = [torch.randn(d, dtype=dt).expand(n, d).clone().requires_grad_()], []
+    for w_res, w_post, w_down in weights:
+        X = streams[-1]
+        xh = norm(X.flatten())
+        mixing = sinkhorn((w_res @ xh).reshape(n, n), 20, 1e-6)
+        write, branch = 2 * torch.sigmoid(w_post @ xh), torch.tanh(w_down @ norm(X.mean(0)))
+        writes.append(write[:, None] * branch)
+        streams.append(hyper_update(X, mixing, write, branch))
+        streams[-1].retain_grad()
+    (head @ norm(streams[-1].flatten())).pow(2).backward()
+    for first in range(blocks):
+        radial = (streams[first].grad * streams[first]).sum()
+        later = -sum((streams[m + 1].grad * writes[m]).sum() for m in range(first, blocks))
+        assert abs(radial.item()) > 1e-3
+        assert abs((radial - later).item()) < 1e-12 * abs(radial.item())
+
+
+def test_radial_streams_are_those_read_only_through_scale_invariant_readers():
+    from tensor_engine import copies
+    from tensor_engine.onset import invariances
+    for final_norm, expected in ((True, {"stream"}), (False, set())):
+        g = _norm_read_stream(final_norm)
+        assert copies.radial_streams(g, invariances(g)[0]) == expected
+
+
+@pytest.mark.parametrize("eps", [0.0, 1e-6])
+def test_copied_stream_res_path_reads_radial_and_reports_the_attained_second_order_part(eps):
+    """At the init reading the mixing's gradient is the radial depth sum of the writes' terms, sqrt(L) * (L^-1 n^-1/2)
+    (was L^0, stream-gradient independence); the res logits' gradient is reported as an upper bound (the first-order
+    source-centered part and, for eps > 0, the column defect at eps + cotangent) over its attained, doubly centered
+    part <c_k, X_j - mean X>: n^-3/2 L^-2 (the attn rows of DeepSeek's res chain, findings 2026-10-31)."""
+    d = _init_reading(conformance_graph(eps=eps))
+    assert d.grad["B"] == Mono.of(depth="-1/2", width="-1/2")
+    bound = Mono.of(depth=-1, width=-1)
+    assert d.grad["S_res"] == (bound if eps == 0 else mono_max([bound, Mono.of(depth="-3/2", width="-1/2")]))
+    assert d.attained_grad[("grad", "S_res")] == d.attained_grad[("param", "S_res")] == Mono.of(depth=-2, width="-3/2")
+    assert ("grad", "B") not in d.attained_grad
+    assert "Sinkhorn marginal contraction" in {s.name for s in d.stated}
+
+
+@pytest.mark.parametrize("axis", ["width", "depth"])
+def test_mhc_res_path_conforms_to_the_attained_interval(axis):
+    """Measured, the res logits' gradient is second order in the copy deviations (n^-3/2 along width, L^-1.4 here along
+    depth) and the mixing's gradient radial (L^-1/2): inside the engine's [attained, bound] at the conformance
+    tolerance. Before: the raw Sinkhorn gradient (n^-1/2, L^0) and the independence reading of <g, X> (L^0)."""
+    from tensor_engine.validate import conformance
+    checks = conformance(conformance_graph(eps=1e-6), ADAM, axis, ratios=(1, 2, 4, 8),
+                         base={"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, base_depth={"stream": 2}, batch=4, seq=8,
+                         seeds=4, init_independent_of=())
+    res = {(c.quantity, c.name): c for c in checks if c.name in ("W_res", "S_res", "B", "xh")
+           and c.quantity in ("grad", "param")}
+    assert len(res) == 6
+    assert all(res[q, name].bound is not None for q in ("grad", "param") for name in ("W_res", "S_res"))
+    assert not [str(c) for c in res.values() if c.exceeds(0.25)]
+
+
+def test_float32_measures_a_copy_cancelled_logit_gradient_at_its_rounding_floor():
+    """The res logits' gradient of near-copies is the doubly centered part, second order in the copies' deviation; the
+    copy-constant cotangent the Sinkhorn's marginals cancel leaves a float32 residue of the order of u |cotangent| (u =
+    2^-24), which is what float32 measures once the second-order part falls below it (DeepSeek's MoE sublayers along
+    depth: float32 -0.76, float64 -1.81, findings 2026-10-31). Float64 resolves it."""
+    gen = torch.Generator().manual_seed(0)
+    n, d = 4, 256
+    x, g, logits = torch.randn(d, generator=gen), torch.randn(d, generator=gen), 0.1 * torch.randn(n, n, generator=gen)
+    noise = torch.randn(2, n, d, generator=gen)
+
+    def logit_grad(deviation, dtype):
+        X = (x + deviation * noise[0]).to(dtype)
+        G = (g + deviation * noise[1]).to(dtype)
+        z = logits.to(dtype).detach().clone().requires_grad_()
+        (mix_streams(sinkhorn(z, 20, 1e-6), X) * G).sum().backward()
+        return z.grad.double().norm().item()
+    cotangent = (x @ g).abs().item()
+    for deviation in (1e-1, 1e-2):
+        assert logit_grad(deviation, torch.float32) == pytest.approx(logit_grad(deviation, torch.float64), rel=1e-2)
+    exact, measured = logit_grad(1e-5, torch.float64), logit_grad(1e-5, torch.float32)
+    assert exact < 1e-3 * 2 ** -24 * cotangent < measured < 1e3 * 2 ** -24 * cotangent
 
 
 @pytest.mark.parametrize("iters", [1, 2, 5, 20])

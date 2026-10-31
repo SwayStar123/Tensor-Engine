@@ -146,10 +146,12 @@ row softmax does not annihilate and ε > 0 has no column gauge for (S1). Zero co
 first-block logits (α_res · random per-copy linear `fn` + base_res) are not symmetric at init anyway
 (`tests/test_frontier_replicas.py`).
 
-**Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule states the formula ε C ρ^(K−1) (S5b) and keeps
-the gradient scale as the upper bound for a fixed K; under the declared iteration growth
-`Assumptions.sinkhorn_defect_decay` it takes the ε scale minus γ (γ only matters as a boolean on the reachable fixed-size
-path, where the centered part dominates).
+**Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule bounds the source-constant part at
+SINKHORN_EXECUTED's fixed-size exponent ε + cotangent with coefficient C ρ^(K−1) (S5b, proved below;
+`sinkhorn.MARGINAL_CONTRACTION` also states the ε-independent row-sum analogue, not formalised; under
+`Assumptions.sinkhorn_defect_decay` the ε scale minus γ). Both marginal defects are upper-bound terms only:
+`Derivation.attained_grad` leaves them out, on the executed contraction rather than the proved rate (findings
+2026-10-31, "mHC res path").
 
 ## 2. Normalised stream: a pathwise operator-norm reduction of the transport hypothesis
 

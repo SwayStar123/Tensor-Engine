@@ -209,6 +209,10 @@ class Derivation(DesiderataReport):
     grad: dict[str, Mono | None]
     # the part of it resting on attained claims and updates only (`_propagate`); a missing tensor has none
     attained_delta: dict[str, Mono | None] = field(default_factory=dict)
+    # by ("grad", tensor) or ("param", parameter): the attained reading of a gradient that `grad` / `params` report as
+    # an upper bound resting on stated, unattained copy-backprop terms (`copies.Symmetry.attained`); the gradient lies
+    # in [attained, bound]; absent: the bound is the attained reading
+    attained_grad: dict[tuple[str, str], Mono | None] = field(default_factory=dict)
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     # ops whose fixed eps outgrows its moment: their rules hold only below a crossover (`_eps_notes`)
     assumed: list[str] = field(default_factory=list)
@@ -2663,13 +2667,15 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         s = scales[name]
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
         params[name] = ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure)
+    attained_grad = {} if symmetry is None else _attained_grads(graph, acts, scales, ctx, symmetry, grad, params, null)
+
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
     return Derivation(graph, assumptions, params,
                       forward={t.name: v for t, v in fwd.items()},
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
-                      attained_delta=ctx.attained_change,
+                      attained_delta=ctx.attained_change, attained_grad=attained_grad,
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
@@ -2680,6 +2686,21 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                              for t in graph.tensors.values()} if noise else {},
                       deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
                       scales=scales, evaluated_factors=dict(factors), settled=ctx.settled)
+
+
+def _attained_grads(graph: Graph, acts: dict, scales: dict[str, ParamScales], ctx: _EvalContext, symmetry,
+                    grad: dict, params: dict, null: set[str]) -> dict:
+    """`Derivation.attained_grad`: the backward pass at the attained reading (`copies.Symmetry.attained`), by ("grad",
+    tensor) and ("param", parameter) where it is below the upper bound. A parameter null at the copies' symmetric point
+    keeps its copies-broken reading."""
+    issues = len(ctx.issues)
+    attained, _ = _backward(graph, acts, scales, ctx, symmetry=replace(symmetry, attained=True))
+    ctx.issues[issues:] = [f"attained reading: {issue}" for issue in ctx.issues[issues:]]
+    uses = _param_uses(graph, attained, acts, ctx, names=set(params) - null)
+    out = {("grad", t.name): v for t, v in attained.items() if v != grad[t]}
+    out.update({("param", name): v for name, values in uses.items()
+                if (v := mono_max(values)) != params[name].grad})
+    return out
 
 
 def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str, ParamScales],
@@ -2706,7 +2727,9 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
             parts = [v for v in (s.sigma if random else None, updates.get(name)) if v is not None]
             size = [v for v in (s.sigma, None if init else s.grown) if v is not None]
             relative[(name, flow.axis)] = mono_max(parts) - mono_max(size) if parts and size else None
-    return copies.Symmetry(flows, deviations, relative, invariances(graph)[0])
+    kinds = invariances(graph)[0]
+    return copies.Symmetry(flows, deviations, relative, kinds, copies.radial_streams(graph, kinds),
+                           copies.distant_reads(graph))
 
 
 def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: set[str] | None = None) -> dict:
@@ -3066,6 +3089,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 continue
             gains = repeated.get((id(op), i))
             contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
+            if symmetry is not None and symmetry.attained and (op.output.name, i) in symmetry.distant:
+                continue
             for a, cx in cxs[i].items():
                 if cx is not None:
                     parts.setdefault((t, a), []).extend([cx] if gains is None else [cx + gain for gain in gains])

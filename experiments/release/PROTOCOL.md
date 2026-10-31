@@ -341,3 +341,9 @@ array element when any trainer exits with the checkpoint code.
   A planted deviation of 1 is caught with probability > 0.9999 (`tests/test_release_coord_seeds.py`, which also checks
   the χ²₁ bound numerically for weighted χ²). A parameter's stacked blocks now count as one sample per seed
   (`_module_measure`). Cost: ~16× the 3-seed run (DeepSeek ≈ 1.6 h on the 4-core reference CPU).
+- 2026-10-31, before any stage ran (proposed by task 38's mHC item; the lead decides when it applies): a gradient the
+  engine reports as an upper bound over a smaller attained reading (`Derivation.attained_grad`: a copy-symmetric part
+  cancelled up to stated, contracting Sinkhorn marginal defects) is compared as the interval [attained, bound]
+  (`validate.Check.bound`), tolerance unchanged; derivation in findings 2026-10-31. A cancelled part is measured at its
+  float32 rounding floor (DeepSeek's MoE res rows), so the conformance call should run in float64
+  (`module_conformance(dtype=torch.float64)`).

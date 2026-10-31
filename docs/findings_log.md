@@ -3,6 +3,31 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-31 — mHC res path: radial mixing gradient, a second-order attained part, and a float32 floor
+
+Refines 2026-10-30's "mHC res path". On copied streams the mixing's gradient G_jk = <g_k, X_j> splits into a
+copy-constant part, a source-constant part <γ_k, mean X> (reaches the logits only through the Sinkhorn's column sums:
+ε C ρ^(K-1), S5b), a target-constant part <mean g, δ_j> (only through its row sums: C ρ^(K-1), ε-independent; at K = 20
+both are below 1e-16) and the doubly centered part <γ_k, δ_j>, second order. Executed (float64, `test_streammix.py`): the
+row and column parts contract per iteration, the doubly centered part does not.
+- **Radial mixing gradient (init reading).** A stream read only through scale-invariant readers has <G_l, X_l> = -Σ_(m>l)
+  <G_(m+1), write_m> (Euler + telescoping, Lean `radial_stream_gradient_identity_holds`; executed to 1e-12). The
+  engine reads the mixing's copy-constant part as that depth sum (independent at init: √L · L^-1), not as √count g X:
+  `B` (`sinkhorn*`) along depth L^-1/2 (was L^0; measured -0.48 small graph, -0.50 DeepSeek).
+- **Attained interval.** The raw Sinkhorn gradient is no longer kept: the logits' bound is the backward of the
+  source-centered part plus the column defect at eps + cotangent (SINKHORN_EXECUTED's fixed-size exponent, coefficient
+  C ρ^(K-1)). `Derivation.attained_grad` is the reading without the contracting marginal defects (`MixingBound.
+  contracting`) and without the final readers' gradient deviation, which the contracting mixing forgets over depth: the
+  doubly centered part, n^-3/2 L^-2 (small graph: width -1.46, depth -1.40 in [-2, -1]; DeepSeek attn rows -1.50 /
+  -1.62 to -1.67). `hc.fn` then follows its post path (L^-1). The bound stays the exponent the coefficients use.
+- **DeepSeek's MoE res rows are a float32 rounding floor.** d1.pkl (depth 2/4/8, 4 seeds), base_res: enc moe float32
+  -0.76 vs float64 -1.81 (float32/float64 = 1.0, 1.4, 4.3 at L = 2, 4, 8), dec moe -1.37 vs -1.57 (1.0, 1.0, 1.35); attn
+  rows agree in both precisions (-1.61/-1.72, -1.77/-1.89). Along width (128-512, 2 blocks per stack, 3 seeds): enc
+  moe float32 -0.99 vs float64 -1.63 (the gate's -1.01); the other rows agree (-1.45 to -1.66). The MoE sublayers'
+  second-order part is the smallest (~1e-7 at L = 8, against u |dB| ~ 5e-8), so float32 measures the residue of the
+  cancelled copy-constant cotangent, which scales like the mixing's gradient (L^-1/2). General fix: measure in float64
+  (`module_conformance(dtype=...)`).
+
 ## 2026-10-31 — A stack's first block: the gate now predicts the block average; DeepSeek's pre-gate residue is 2 blocks
 
 - **Onset already predicted DeepSeek's first-block pre-path zero** (#49's "RMSNorm's `SCALE` undeclared" was wrong):

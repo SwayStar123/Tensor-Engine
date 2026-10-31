@@ -7,7 +7,8 @@ from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION,
-                      HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
+                      HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION, RADIAL_STREAM_GRADIENT, WEIGHTED_SUM_COHERENT,
+                      WEIGHTED_SUM_ORTHOGONAL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
@@ -25,6 +26,14 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
     "over the streams) are read with the output gradient independent of the vectors it multiplies at init and fully "
     "aligned in training (claims.COEFFICIENT_GRADIENT, claims.WEIGHTED_SUM_*)")
 
+RADIAL_STREAM = Stated(
+    "radial stream gradient",
+    "on a stream read only through scale-invariant readers (`copies.radial_streams`) the gradient's part along the "
+    "stream is minus the later writes' terms (claims.RADIAL_STREAM_GRADIENT, exact for the sum over the streams); on "
+    "near-copies each stream's gradient against the copies' common vector, <g_k, mean X>, is read at that radial "
+    "scale (the per-stream parts are not bounded separately), its depth sum independent at init and aligned in "
+    "training; this replaces stream-gradient independence for the mixing's copy-constant part")
+
 
 class HyperResidual(Primitive):
     kind = "hyper_residual"
@@ -34,11 +43,11 @@ class HyperResidual(Primitive):
         "mixing and write matrices are activations computed by sinkhorn blocks: the independence the "
         "first-step rules read does not hold across the stream axis")
     stream_role = "update"
-    assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE)
+    assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE, RADIAL_STREAM)
 
     claims = ("FIXED_SUM_ANNIHILATION", "COLUMN_SUBSTOCHASTIC_TRANSPORT", "HYPER_STREAM_DEVIATION",
               "HYPER_DEPTH_BOUND", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_COHERENT",
-              "WEIGHTED_SUM_ORTHOGONAL")   # changes: `rules._product_delta`
+              "WEIGHTED_SUM_ORTHOGONAL", "RADIAL_STREAM_GRADIENT")   # changes: `rules._product_delta`
 
     builders = ("hyper_residual",)
 
@@ -90,7 +99,7 @@ class HyperResidual(Primitive):
                 "non-cancelling")
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, depth=depth, defect=bound.defect,
-                         mixing_bound=bound.stated)
+                         mixing_bound=bound.stated, contracting=bound.contracting)
 
     def stated(self, op, assumptions=None):
         return self.assumes + (op.attrs["mixing_bound"],)
@@ -185,11 +194,17 @@ class HyperResidual(Primitive):
                                                                                        mean=mean)]
         return [t + sources for t in on_deviation + on_mean]
 
+    def forgets_copy_deviations(self, op):
+        return op.attrs["contracting"]
+
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centered gradients along the stream axis: the stream's M g is the whole gradient (the executed mixing's rows
         are not normalised, so a copy-constant cotangent reaches the streams unequally); the mixing's source-centered
         part <g_k, X_j - mean X> is first order in the streams' deviation; the write's is the output's centered part
-        on the branch."""
+        on the branch. The attained reading (``sym.attained``) of a contracting mixing (`MixingBound.contracting`) leaves
+        out what acts only through the mixing's row sums: the stream gets M's transport of the centered part, the mixing
+        its doubly centered part <c_k, X_j - mean X>, second order. On a stream read only through scale-invariant
+        readers (``sym.radial``) the mixing's copy-constant part <g_k, mean X> is radial (`RADIAL_STREAM`)."""
         from .. import copies
         grads = rules.backward(op, xs, g, p, factor, a)
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
@@ -198,12 +213,22 @@ class HyperResidual(Primitive):
             return grads, cen
         c, dev = sym.centered[axis], sym.devs[0][axis]
         count = total_size(op.inputs[0].dims[1:])
-        common = -rules._effective_count(count, Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING
-                                         else Coherence.INDEPENDENT) / 2
-        cen[0][axis] = grads[0]
+        training = a.gradient_scale == GradientScale.TRAINING
+        common = -rules._effective_count(count, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
+        net = sym.attained and op.attrs["contracting"]
+        cen[0][axis] = (None if c is None else rules.backward(op, xs, c, p, factor, a)[0]) if net else grads[0]
         if axis in sym.axes[1]:
-            cen[1][axis] = None if dev is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=dev + common, noise=dev, factor=ONE))
+            def against(grad):
+                return None if grad is None or dev is None else mono_max(
+                    COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev, factor=ONE))
+            first = against(g)
+            cen[1][axis] = against(c) if net else first
+            if sym.radial:
+                # minus the later writes' terms sum_k c_k <g_k, s b> (claims.RADIAL_STREAM_GRADIENT) over the depth
+                how = Coherence.ALIGNED if training else Coherence.INDEPENDENT
+                terms = RADIAL_STREAM_GRADIENT.exponent(write=xs[2], write_grad=grads[2])
+                grads[1] = mono_max([t + gain for t in terms for gain in rules.sum_gains(op.attrs["depth"], how)]
+                                    + ([] if first is None else [first]))
         if axis in sym.axes[2]:
             cen[2][axis] = None if c is None else mono_max(
                 COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=xs[3] + common, noise=xs[3], factor=factor))
@@ -330,15 +355,13 @@ class HyperResidual(Primitive):
         read = "first order in copy deviation"
         eps_width = ("eps (1e-6) read width-constant: its O(eps) terms set the bound and are "
                      "pre-asymptotic at these widths")
-        mixing = ("second order in copy deviation, measured at near-unit Sinkhorn rows (1e-17 at these near-zero "
-                  "logits) and negligible eps; the bound keeps both: " + eps_width)
-        raw = "raw Sinkhorn-gradient upper bound"
         eps = "first-step copy deficit"
         expected = tuple(((q, name), read) for q in ("grad", "param")
                          for name in ("A", "W_pre", "S_pre", "W_head_pre", "S_head_pre"))
-        expected += tuple(((q, name), mixing) for q in ("grad", "param") for name in ("W_res", "S_res"))
         expected += tuple((("grad", name), eps_width) for name in ("xf", "head_pre"))
-        expected += ((("grad", "B"), raw),)
+        expected += ((("width", "param", "S_res"), "inside [attained n^-3/2, bound] up to seed noise: a bias summed over "
+                      "8 positions, -1.75 +- 0.17 at 3 seeds (at 32 positions and 4 seeds it conforms: "
+                      "tests/test_streammix.py, res path)"),)
         expected += tuple((("delta", name), eps) for name in ("B", "W_res", "S_res"))
         return ConformanceCase(graph=conformance_graph, axes=("width", "depth"), optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),

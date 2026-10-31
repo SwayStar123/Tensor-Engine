@@ -106,9 +106,16 @@ class Check:
     engine: float        # the engine's exponent along the axis
     measured: float      # fitted log-log slope
     se: float            # standard error of the slope from the seeds (`_slope_se`); NaN: one seed, not estimable
+    # the engine's upper-bound slope when ``engine`` is its attained reading below it (`Derivation.attained_grad`):
+    # anything in [engine, bound] conforms
+    bound: float | None = None
 
     @property
     def error(self) -> float:
+        if self.bound is not None and self.measured > self.bound:
+            return self.measured - self.bound
+        if self.bound is not None and self.engine <= self.measured:
+            return 0.0
         return self.measured - self.engine
 
     def exceeds(self, tol: float) -> bool:
@@ -117,8 +124,8 @@ class Check:
         return not abs(self.error) <= tol
 
     def __str__(self) -> str:
-        return (f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f}"
-                f" ± {self.se:.2f}")
+        engine = f"{self.engine:+.2f}" if self.bound is None else f"[{self.engine:+.2f}, {self.bound:+.2f}]"
+        return f"{self.quantity:7s} {self.name:16s} engine {engine} measured {self.measured:+.2f} ± {self.se:.2f}"
 
 
 @dataclass(frozen=True)
@@ -447,17 +454,24 @@ def _checks(graph, d, rules, axis, ratios, data, *, before: int, through: int, p
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
         count = blocks.get(("param" if quantity == "param" else "tensor", name))
-        if count is None:
-            reference = [m.value(_ratios(axis, r)) for r in ratios]
-        else:
-            if first is None:
-                first = _first_block(graph, d, grads, rules)
-            reference = _block_average(m, first(quantity, name), count, axis, ratios)
-        if not all(v > 0 for v in reference):
-            raise ValueError(f"{quantity} {name}: the engine predicts zero {reference} along {axis}, measured {ys}")
-        # the engine's slope over the same range (an envelope's slope can vary along the axis)
-        engine = float(np.polyfit(np.log(np.array(ratios, dtype=float)), np.log(reference), 1)[0])
-        checks.append(Check(quantity, name, engine, slope, _slope_se(key, [data[r][key] for r in ratios], x)))
+        if count is not None and first is None:
+            first = _first_block(graph, d, grads, rules)
+
+        def engine_slope(m, attained=False):
+            # the attained end reads the first block as a typical one unless the first block is predicted zero
+            first_block = None if count is None else first(quantity, name)
+            reference = ([m.value(_ratios(axis, r)) for r in ratios] if count is None else _block_average(
+                m, m if attained and first_block is not None else first_block, count, axis, ratios))
+            if not all(v > 0 for v in reference):
+                raise ValueError(f"{quantity} {name}: the engine predicts zero {reference} along {axis}, measured {ys}")
+            # the engine's slope over the same range (an envelope's slope can vary along the axis)
+            return float(np.polyfit(np.log(np.array(ratios, dtype=float)), np.log(reference), 1)[0])
+        engine, bound = engine_slope(m), None
+        if quantity in ("grad", "param") and (quantity, name) in grads.attained_grad:  # None: open below
+            attained = grads.attained_grad[quantity, name]
+            engine, bound = -math.inf if attained is None else engine_slope(
+                attained + (rules[name].multiplier if quantity == "param" else ONE), attained=True), engine
+        checks.append(Check(quantity, name, engine, slope, _slope_se(key, [data[r][key] for r in ratios], x), bound))
     return checks
 
 
@@ -634,7 +648,7 @@ def _recorded_values(recorder, name, position, role=None):
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, seeds: int, steps: int, device,
-                    stack_sizes: Mapping[str, int], init_law: InitLaw | str = InitLaw.GAUSSIAN):
+                    stack_sizes: Mapping[str, int], init_law: InitLaw | str = InitLaw.GAUSSIAN, dtype=None):
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``."""
     base = {name: traced.bases[name] for name in traced.build_axes}
     fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
@@ -668,14 +682,15 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                 # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
                     torch.manual_seed(seed)
-                    model = build_at(values).to(device)
+                    model = build_at(values).to(device=device, dtype=dtype)
                     scale = {**fixed_scale, **values}
                     marker_ratios = traced.ratios(scale)
                     set_multiplier_values({name: d.factors[name].value(marker_ratios)
                                            for name in traced.multiplier_names})
                     traced.init_(model, rules, scale, init_law=init_law)
                     traced.apply_multipliers(model, rules, scale, d.factors)
-                    inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
+                    inputs = tuple(x.to(device=device, dtype=dtype if x.is_floating_point() else None)
+                                   if isinstance(x, torch.Tensor) else x for x in example(model))
                     model.eval()
                     recorder = _ModuleRecorder(model, traced.stacks, reference_positions)
                     recorder.loss(recorder.run(*inputs)).backward()
@@ -729,7 +744,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        optimizer, ratios: Sequence[float] | Mapping[str, Sequence[float]] = DEFAULT_RATIOS, *,
                        base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, steps: int = 1, device="cpu",
                        allow_unobservable: bool = False,
-                       init_law: InitLaw | str = InitLaw.GAUSSIAN) -> ModuleConformance:
+                       init_law: InitLaw | str = InitLaw.GAUSSIAN, dtype=None) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
     ``ratios``: size ratios of every axis, or a mapping of the axes that differ (the rest use ``DEFAULT_RATIOS``);
@@ -746,7 +761,9 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     vector-Jacobian product). Quantities neither an FX node nor a reference observes (``Traced.unobservable``: SDPA
     with dropout, nn.MultiheadAttention's scores) fail
     explicitly, or with ``allow_unobservable`` are listed in the result's ``unobservable``; any other missing quantity
-    always fails. ``init_law``: how `Traced.init_` draws the random parameters.
+    always fails. ``init_law``: how `Traced.init_` draws the random parameters. ``dtype``: the precision the module
+    runs in (None: as built); a quantity cancelled in exact arithmetic (a copy-symmetric part) is measured at its
+    rounding floor in float32 (findings 2026-10-31).
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
@@ -783,7 +800,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         executed = tuple(size / base_size for size in executed_sizes[axis])
         data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
                                base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device,
-                               stack_sizes=stack_sizes, init_law=init_law)
+                               stack_sizes=stack_sizes, init_law=init_law, dtype=dtype)
         result[axis] = _checks(traced.graph, derivation, rules, axis, executed, data, before=0, through=steps,
                                positions=ONE, seq=16, blocks=_module_blocks(traced, axis, stack_sizes))
         got, expected = measured(result[axis]), expected_quantities(traced.graph)

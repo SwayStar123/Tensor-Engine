@@ -126,9 +126,13 @@ def passes(out: frozenset, kinds=()) -> frozenset:
 
 @dataclass(frozen=True)
 class MixingBound:
-    """An executed stream mixing's transport, column defect, and whether copy contraction is quantified."""
+    """An executed stream mixing's transport, column defect, and whether copy contraction is quantified.
+    ``contracting``: the matrix has an entry floor (it contracts copy deviations per block, claims.HYPER_STREAM_DEVIATION)
+    and its row and column sums are fixed up to defects contracting in its iteration count (stated in ``stated``), so
+    the attained reading of copy backprop (`copies.Symmetry.attained`) leaves those defects out."""
     stated: Stated
     defect: Mono | None
+    contracting: bool = False
 
 
 class Primitive:
@@ -438,6 +442,12 @@ class Primitive:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
         not a stream mixing."""
         return None
+
+    def forgets_copy_deviations(self, op: Op) -> bool:
+        """For a stream update: whether it contracts the copies' deviations geometrically per block, so a deviation
+        entering its stream away from a block (its final readers' gradient deviation) is forgotten at a typical block
+        (`copies.Symmetry.distant`)."""
+        return False
 
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale."""

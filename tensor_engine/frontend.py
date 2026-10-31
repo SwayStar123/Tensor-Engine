@@ -535,6 +535,22 @@ class Traced:
         set_multiplier_values({name: factors[name].value(ratios) for name in self.multiplier_names})
 
 
+TRACE_SEED = 0
+
+
+def _fixed_rng(function):
+    """Runs ``function`` on a fixed RNG state, restoring the caller's afterwards: the builds' random init (read as
+    `Traced.base_init`) and the example inputs then depend on neither the process's unseeded default seed nor the
+    caller's RNG, and the trace leaves the caller's RNG untouched."""
+    @functools.wraps(function)
+    def wrapper(*args, **kwargs):
+        with torch.random.fork_rng():
+            torch.manual_seed(TRACE_SEED)
+            return function(*args, **kwargs)
+    return wrapper
+
+
+@_fixed_rng
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
           layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
@@ -592,7 +608,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         prefixes = repeated_blocks(built[None], built[a])
         if prefixes:
             _validate_stack_connections(built[None], built[a], prefixes)
-        for prefix in prefixes:
+        for prefix in sorted(prefixes):
             if axes[a][0] != 1:
                 raise FrontendError(f"depth axis {a!r}: trace one block per stack (base value 1, not {axes[a][0]})")
             if found.setdefault(prefix, a) != a:
@@ -1627,7 +1643,7 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> set[str]:
                 break
         else:
             raise FrontendError(f"{name}: a deeper build's parameter that is not a copy of a base build's block")
-    for prefix in prefixes:
+    for prefix in sorted(prefixes):
         indices = {name[len(prefix) + 1:].split(".")[0] for name in old if name.startswith(prefix + ".")}
         if len(indices) != 1:
             raise FrontendError(f"stack {prefix!r}: trace one block per stack (the base build has {sorted(indices)})")

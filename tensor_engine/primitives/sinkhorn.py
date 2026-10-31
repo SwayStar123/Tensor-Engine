@@ -35,23 +35,34 @@ POSITIVE_EPS_TRANSFER = Stated(
     "retention exp(-Theta(eps L)) stays Theta(1); without a growing composed depth epsilon is width-constant")
 
 
+MARGINAL_CONTRACTION = Stated(
+    "Sinkhorn marginal contraction",
+    "under bounded logits and a fixed matrix size there are C and rho < 1, depending only on the size and H, such that "
+    "a logit change v moves every executed column sum by at most eps C rho^(K-1) v (proved: Lean "
+    "SinkhornColumnSum.sinkhorn_column_sum_sensitivity; C grows and rho -> 1 with the size, and the proved rho is close "
+    "to 1, so it gives no usable rate) and every row sum by at most C rho^(K-1) v (Sinkhorn's marginal convergence, "
+    "eps-independent; stated, not formalised). A cotangent constant along the sources (targets) reaches the logits "
+    "only through the column (row) sums, so copy backprop keeps those parts as upper-bound terms at the exponent of a "
+    "fixed K; leaving them out of the attained reading (`Derivation.attained_grad`) rests on the executed contraction "
+    "(rho ~ 0.06 at the replicas' logit scale, rho^(K-1) ~ 1e-17 at K = 20: findings 2026-10-23), not on the proved "
+    "rate")
+
+
 def _copy_defect(op, decay) -> Stated:
     """What the copy rule assumes about the executed column sums of identical input copies at ``op``."""
     iters, eps = op.attrs["iters"], op.attrs["eps"]
-    open_target = ("C and rho < 1 exist, depending only on the matrix size and the logit bound H (Lean "
-                   "SinkhornColumnSum.sinkhorn_column_sum_sensitivity, under BOUNDED_LOGITS), for a fixed matrix size: C grows "
-                   "and rho -> 1 with it, so a declared growth must absorb C rho^(K-1) when the size scales; the proved "
-                   "rho is close to 1 and gives no usable rate, so rho is not a computed constant")
     if decay.powers:
         return Stated("declared Sinkhorn iteration growth",
                       f"the iteration count grows with the scaling axes so that rho^(K-1) <= c prod N_axis^(-gamma_axis), "
                       f"gamma = {{{', '.join(f'{a}: {p}' for a, p in decay.powers)}}} (Assumptions.sinkhorn_defect_decay); "
                       f"the traced K={iters} is the model's count at the traced size and is not checked against it; on copied input streams the copy rule's "
-                      f"source-constant term takes the eps scale minus gamma; {open_target}")
+                      f"source-constant term takes the eps scale minus gamma (Sinkhorn marginal contraction)")
     return Stated("fixed Sinkhorn iteration count",
                   f"the column-sum defect eps C rho^(K-1) of identical input copies (K={iters}, eps={eps:g}) is fixed "
-                  f"along every scaling axis, so the copy rule bounds the source-constant term without the factor "
-                  f"rho^(K-1) (an upper bound: executed, it contracts like rho^(K-1)); {open_target}")
+                  f"along every scaling axis, so the copy rule's source-constant term has the exponent eps + cotangent "
+                  f"of claims.SINKHORN_EXECUTED's fixed-size bound, with coefficient C rho^(K-1) (Lean "
+                  f"SinkhornColumnSum.sinkhorn_column_sum_sensitivity, Sinkhorn marginal contraction): an upper "
+                  f"bound, not attained at the executed K")
 
 
 class Sinkhorn(Primitive):
@@ -98,9 +109,10 @@ class Sinkhorn(Primitive):
 
     def stated(self, op, assumptions=None):
         if op.attrs["eps"] == 0:
-            return self.assumes
+            return self.assumes + (MARGINAL_CONTRACTION,)
         decay = Mono() if assumptions is None else assumptions.sinkhorn_defect_decay
-        return self.assumes + (FIXED_SIZE_DEFECT_SENSITIVITY, POSITIVE_EPS_TRANSFER, _copy_defect(op, decay))
+        return self.assumes + (MARGINAL_CONTRACTION, FIXED_SIZE_DEFECT_SENSITIVITY, POSITIVE_EPS_TRANSFER,
+                               _copy_defect(op, decay))
 
     def numeric_scales(self, op, graph):
         if op.attrs["eps"] == 0:
@@ -173,28 +185,31 @@ class Sinkhorn(Primitive):
                 f"(iters={iters}, eps={eps:g}; {reading}; SINKHORN_EXECUTED)")
         if scale is None:
             return MixingBound(Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, so "
-                                      "a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"), None)
+                                      "a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),
+                               None, contracting=True)
         return MixingBound(Stated(
             "finite Sinkhorn mixing with eps",
             text + f"; the numeric eps has scale {scale}"),
-            mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE]))
+            mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE]),
+            contracting=True)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """Propagate source-centered cotangents. Exact column sums (eps = 0) annihilate the source-constant part; with
-        eps > 0 it is the copy defect eps C rho^(K-1) times the cotangent: bounded without contraction in K for a fixed
-        iteration count, contracted by the declared growth (`Assumptions.sinkhorn_defect_decay`) otherwise."""
+        """The logits' gradient on copied streams is the backward map of the output cotangent's centered part plus the
+        source-constant part, which reaches the logits only through the column sums: zero for exact column sums (eps =
+        0), else the copy defect eps C rho^(K-1) times the cotangent (`MARGINAL_CONTRACTION`): at a fixed iteration count
+        claims.SINKHORN_EXECUTED's fixed-size exponent eps + cotangent, contracted by a declared growth
+        (`Assumptions.sinkhorn_defect_decay`). The attained reading (``sym.attained``: a doubly centered part from the
+        mixing's reader) leaves the contracting defect out."""
         grads = rules.backward(op, xs, g, p, factor, a)
         axis = op.attrs["rows"].name
         scale = None if op.attrs["eps"] == 0 else numeric_scales.get((op.output.name, "eps"), ONE)
-        decay = a.sinkhorn_defect_decay
         centered = dict.fromkeys(sym.axes[0], grads[0])
         if axis in sym.out_axes:
             part = sym.centered[axis]
-            constant = [] if scale is None else self._source_constant(op, grads[0], g, scale, decay)
+            constant = [] if scale is None or sym.attained else self._source_constant(
+                op, grads[0], g, scale, a.sinkhorn_defect_decay)
             terms = ([] if part is None else rules.backward(op, xs, part, p, factor, a)) + constant
-            centered[axis] = mono_max(terms) if terms else None
-            if scale is None or decay.powers:
-                grads[0] = centered[axis]
+            centered[axis] = grads[0] = mono_max(terms) if terms else None
         return grads, [centered]
 
     @staticmethod
