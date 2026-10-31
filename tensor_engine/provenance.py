@@ -21,7 +21,7 @@ From that the module derives what the engine otherwise configures:
 * `correlated_operands`: the ops whose rules read two operands as independent that read one source entry at one
   coordinate (each tensor's `lineage`, tracked in the same sweep): their exponents rest on a stated non-cancellation
   (`solve.derive`), every constant read from their independence rejects (`Correlated.reject`), except the init moment
-  of a scalar function of one tensor, which is exact (`pointwise`).
+  of a scalar function of one tensor, computed under the activations' Gaussian law (`scalar_maps`).
 * `transpose_history`: for matrices with two growing sides, whether a product W x sees an input that
   passed through W^T (TP's Z-dot term): a coherent part of the init action. (Same order as the
   Gaussian part for a matrix whose sides grow alike, so no exponent changes.)
@@ -397,8 +397,9 @@ NONCANCELLING = Stated(
     "product's exponent is read as not cancelling at leading order (a sum's the larger, a product's the sum); an "
     "average keeps its exponent whatever the dependence over a fixed count or under random weights (a convex bound), "
     "and over a growing count at uniform weights the derivation refuses; every constant read from their independence "
-    "(init moments, unit-scaling and first-step constants) rejects, except the init moment of an output that is a scalar "
-    "function of one zero-mean tensor, computed exactly under the activations' Gaussian law (`pointwise`)")
+    "(init moments, unit-scaling and first-step constants) rejects, except for an output that is a scalar function of "
+    "one zero-mean tensor z: its init moment and the unit-scaling constants it feeds are computed under the Gaussian "
+    "law the activation rules assume for z (`scalar_maps`; so mul(z, z) reads E[z^4] = 3 r^4)")
 
 
 def noncancelling(found: list[Correlated]) -> Stated:

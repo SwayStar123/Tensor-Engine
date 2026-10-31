@@ -4,8 +4,9 @@ An op reading as independent two operands computed from one tensor z by scalar f
 (`Primitive.scalar_function`: x + gelu(x), relu(u) * relu(u), tanh(a / 2) * sigmoid(a)) outputs y = F(z) entrywise.
 Under the law the activation rules assume for z (zero-mean Gaussian of its predicted RMS and cross-position correlation;
 z must be odd under an exact sign flip of a random source, so its mean is zero), E[F(z)^2] and the correlation of F(z)
-across positions are Gaussian expectations: the quadrature of `act.predict` (`constants.pointwise_moments`), with F
-evaluated by the ops' own executors. Only init moments: first-step constants still reject (`step_constants`).
+across positions are Gaussian expectations: the quadrature of `act.predict` (`constants.scalar_moments`), with F
+evaluated by the ops' own executors. A kinked op's input must be affine in z (`Primitive.affine` ops only), so its kinks
+pull back to z exactly. Only init moments: first-step constants still reject (`step_constants`).
 """
 from __future__ import annotations
 
@@ -13,18 +14,15 @@ from dataclasses import dataclass
 
 import numpy as np
 import torch
-from scipy.optimize import brentq
 
-from .constants import TAIL, pointwise_moments
+from .constants import scalar_moments
 from .graph import Graph, Op, Tensor
 from .primitives import of
 from .provenance import OWN, InitProvenance, without_sources
 
-KINK_GRID = 4001            # points over [-TAIL r, TAIL r] on which an op's input is scanned for crossing its kinks
-
 
 @dataclass(frozen=True)
-class Pointwise:
+class ScalarMap:
     """``ops`` (graph order, the found op last) compute the found op's output from ``source`` alone, entrywise."""
     source: Tensor
     ops: tuple[Op, ...]
@@ -36,20 +34,15 @@ class Pointwise:
             values[op.output] = of(op).run(op, [values[t] for t in op.inputs], None, ctx) * op_scale(op)
         return values
 
-    def kinks(self, r: float, ctx, op_scale) -> tuple[float, ...]:
-        """The source values where an op's input crosses one of its kinks (`Primitive.kinks`): located on a grid over
-        the quadrature's range, then by root finding."""
-        x = np.linspace(-TAIL * r, TAIL * r, KINK_GRID)
-        values = self.values(x, ctx, op_scale)
+    def kinks(self, ctx, op_scale) -> tuple[float, ...]:
+        """The source values where F is not smooth: each op's kinks pulled back through its input, a x + b in the
+        source x (read off at x = 0 and 1); a constant input (a = 0) has none."""
+        values = self.values(np.array([0.0, 1.0]), ctx, op_scale)
         out = set()
         for op in self.ops:
-            for kink in of(op).kinks(op):
-                t = op.inputs[0]
-
-                def gap(s, t=t, kink=kink):
-                    return float(self.values(np.array([s]), ctx, op_scale)[t][0]) - kink
-                v = values[t].numpy() - kink
-                out.update(brentq(gap, x[i], x[i + 1]) for i in np.flatnonzero(np.sign(v[:-1]) != np.sign(v[1:])))
+            b, at_one = values[op.inputs[0]].tolist()
+            if at_one != b:
+                out.update((kink - b) / (at_one - b) for kink in of(op).scalar_function(op))
         return tuple(sorted(out))
 
     def moments(self, z: tuple[float, float], ctx, op_scale) -> tuple[float, float]:
@@ -58,14 +51,14 @@ class Pointwise:
 
         def f(x):
             return self.values(x, ctx, op_scale)[out].numpy()
-        return pointwise_moments(out.name, f, z[0], z[1], self.kinks(abs(z[0]), ctx, op_scale))
+        return scalar_moments(out.name, f, z[0], z[1], self.kinks(ctx, op_scale))
 
 
-def pointwise_of(graph: Graph, op: Op, prov: InitProvenance, stop) -> Pointwise | None:
-    """``op``'s output as a scalar function of one zero-mean tensor, through ops with a `scalar_function` whose tensors
-    all have its dims (``stop(t)``: a tensor the walk does not pass); None if there is no such tensor."""
+def scalar_map_of(graph: Graph, op: Op, prov: InitProvenance, stop) -> ScalarMap | None:
+    """``op``'s output as a scalar function of one zero-mean tensor through ops with a `scalar_function`, every kinked
+    op's input affine in it (``stop(t)``: a tensor the walk does not pass); None if there is no such tensor."""
     def passes(o):
-        return of(o).scalar_function(o) and all(t.dims == o.output.dims for t in o.inputs)
+        return of(o).scalar_function(o) is not None
     if not passes(op):
         return None
     found, leaves, todo = {op}, set(), [op]
@@ -82,4 +75,11 @@ def pointwise_of(graph: Graph, op: Op, prov: InitProvenance, stop) -> Pointwise 
     parity = without_sources(prov.parity[source.name], prov.pretrained)
     if not any(v == -1 for k, v in parity.items() if not k.endswith(OWN)):
         return None
-    return Pointwise(source, tuple(o for o in graph.ops if o in found))
+    ops = tuple(o for o in graph.ops if o in found)
+    affine = {source}
+    for o in ops:
+        if of(o).affine and all(t in affine for t in o.inputs):
+            affine.add(o.output)
+    if any(of(o).scalar_function(o) and o.inputs[0] not in affine for o in ops):
+        return None
+    return ScalarMap(source, ops)

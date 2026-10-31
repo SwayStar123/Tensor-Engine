@@ -395,14 +395,11 @@ class Primitive:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
         return None
 
-    def scalar_function(self, op: Op) -> bool:
-        """Whether the output is one fixed scalar function of the inputs' entries at the same place, the same at every
-        place (no parameter, table or randomness), which `run` evaluates on tensors of any shape (`pointwise`)."""
-        return False
-
-    def kinks(self, op: Op) -> tuple[float, ...]:
-        """For a `scalar_function` of one input: the input values where it is not smooth (quadrature panel edges)."""
-        return ()
+    def scalar_function(self, op: Op) -> tuple[float, ...] | None:
+        """If the output is one fixed scalar function of the inputs' entries at the same place, the same at every place
+        (no parameter, table or randomness), which `run` evaluates on tensors of any shape (`scalar_maps`): the values
+        of its one input where it is not smooth, else (); None otherwise."""
+        return None
 
     def variant(self, op: Op) -> str | None:
         """Which of the primitive's variants the op is, where its claims differ by variant (an activation's

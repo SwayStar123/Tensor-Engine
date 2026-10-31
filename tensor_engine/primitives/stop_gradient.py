@@ -78,7 +78,7 @@ class StopGradient(Primitive):
         return scaled(xs[0])                          # the identity forward
 
     def scalar_function(self, op):
-        return True
+        return ()
 
     def run(self, op, xs, w, ctx):
         return xs[0].detach()

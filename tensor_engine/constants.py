@@ -92,25 +92,13 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
     """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs
     (RMS input_rms) have correlation rho. Computed by feature-scale quadrature."""
-    if not -1.0 <= rho <= 1.0:
-        raise ValueError(f"act_corr rho must be in [-1, 1], got {rho}")
-    r = abs(input_rms)
-    f = ACTIVATIONS[fn]
-    if r == 0:
-        value = float(f(np.array(0.0)))
-        if value == 0:
-            raise ValueError(f"act_corr is undefined for {fn} at zero input RMS")
-        return 1.0
-    norm = act_rms(fn, r) ** 2
-    if norm == 0:
-        raise ValueError(f"act_corr is undefined for {fn}: activation second moment is zero")
-    return _act_corr_value(fn, f, r, rho, REGISTRY[fn].breakpoints, norm)
+    return scalar_moments(fn, ACTIVATIONS[fn], input_rms, rho, REGISTRY[fn].breakpoints, act_rms(fn, input_rms) ** 2)[1]
 
 
-def pointwise_moments(label: str, f, input_rms: float, rho: float, points: tuple[float, ...] = ()
-                      ) -> tuple[float, float]:
-    """`act_rms` and `act_corr` of any vectorised scalar function ``f`` (``label`` names it in errors), not smooth at the
-    inputs ``points``: by the same quadrature, with no closed form."""
+def scalar_moments(label: str, f, input_rms: float, rho: float, points: tuple[float, ...] = (),
+                   ms: float | None = None) -> tuple[float, float]:
+    """RMS and `act_corr` of a vectorised scalar function ``f`` (``label`` names it in errors) not smooth at the inputs
+    ``points``, by `act_rms`'s quadrature unless its mean square ``ms`` is given."""
     if not -1.0 <= rho <= 1.0:
         raise ValueError(f"{label}: rho must be in [-1, 1], got {rho}")
     r = abs(input_rms)
@@ -119,10 +107,11 @@ def pointwise_moments(label: str, f, input_rms: float, rho: float, points: tuple
         if value == 0:
             raise ValueError(f"{label}: the correlation is undefined at zero input RMS")
         return value, 1.0
-    norm = gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, breaks=tuple(x / r for x in points))
-    if norm == 0:
+    if ms is None:
+        ms = gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, breaks=tuple(x / r for x in points))
+    if ms == 0:
         raise ValueError(f"{label}: the correlation is undefined: second moment zero")
-    return math.sqrt(norm), _act_corr_value(label, f, r, rho, points, norm)
+    return math.sqrt(ms), _act_corr_value(label, f, r, rho, points, ms)
 
 
 def _act_corr_value(label: str, g, r: float, rho: float, points: tuple[float, ...], norm: float,

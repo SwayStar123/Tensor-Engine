@@ -34,9 +34,9 @@ from .parameterize import Rule
 from . import roles
 from . import torch_ops as ops
 from .primitives import of
-from .pointwise import Pointwise, pointwise_of
 from .primitives.base import Moments, weight_std
 from .provenance import correlated_operands, init_provenance
+from .scalar_maps import ScalarMap, scalar_map_of
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
 
@@ -224,15 +224,15 @@ class GraphModel(torch.nn.Module):
         return out
 
     @cached_property
-    def pointwise(self) -> dict[str, Pointwise]:
+    def scalar_maps(self) -> dict[str, ScalarMap]:
         """The ops of `correlated` whose output is a scalar function of one zero-mean tensor in their own block
-        (`pointwise_of`), by output name: their init moments are exact."""
+        (`scalar_map_of`), by output name: their init moments are computed under the activations' Gaussian law."""
         prov = init_provenance(self.graph, self.derivation_init)
         out = {}
         for name in self.correlated:
             op = self.graph.tensors[name].producer
-            found = pointwise_of(self.graph, op, prov,
-                                 lambda t: self.in_block.get(t.producer) not in (None, self.in_block.get(op)))
+            found = scalar_map_of(self.graph, op, prov,
+                                  lambda t: self.in_block.get(t.producer) not in (None, self.in_block.get(op)))
             if found is not None:
                 out[name] = found
         return out
@@ -245,11 +245,12 @@ class GraphModel(torch.nn.Module):
                       with_rho: bool = False, make_unit: bool = False, batch: int | None = None):
         """RMS of every tensor at init (block tensors per layer), from the rules and the constants of
         `constants.py`, under their stated assumptions (Gaussian pre-activations, independent product
-        inputs or a scalar function of one tensor (`pointwise`), i.i.d. scores). Each tensor also carries its cross-position correlation rho, which
-        attention and non-zero-mean nonlinearities create and later layers inherit. One-hot token
-        inputs select one embedding row, so an embedding's output RMS is its weight std;
+        inputs or a scalar function of one tensor (`scalar_maps`), i.i.d. scores). Each tensor also carries its
+        cross-position correlation rho, which attention and non-zero-mean nonlinearities create and later layers
+        inherit. One-hot token inputs select one embedding row, so an embedding's output RMS is its weight std;
         ``input_rho``: the chance two positions hold the same token (default 1/vocab, random tokens).
-        ``unit_inputs``: every op sees unit-RMS, uncorrelated inputs (unit scaling's op constants).
+        ``unit_inputs``: every op sees unit-RMS, uncorrelated inputs (unit scaling's op constants); an op that is a
+        scalar function of one tensor (`scalar_maps`) sees that tensor so.
         ``make_unit``: set the output scale (per layer) of each op with a unit-scaling constant so its
         predicted output is exactly unit (unit scaling's op constants). ``batch``: the sequences (needed by a
         reduction over the batch axis).
@@ -262,15 +263,15 @@ class GraphModel(torch.nn.Module):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
             dependent = [c for c in self.correlated.get(op.output.name, ())     # a sum needs only E[a b] = 0
                          if not (c.uncorrelated and of(op).dependence(op).sum)]
-            exact = self.pointwise.get(op.output.name) if dependent else None
-            if dependent and exact is None:
+            scalar = self.scalar_maps.get(op.output.name) if dependent else None
+            if dependent and scalar is None:
                 dependent[0].reject("init moment")
-            if exact is None:
+            if scalar is None:
                 y = of(op).predict(op, xs, ctx)
             else:
-                z = (1.0, 0.0) if unit_inputs else state[exact.source]
-                y = exact.moments(z, ctx, lambda o: 1.0 if o is op else
-                                  self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
+                z = (1.0, 0.0) if unit_inputs else state[scalar.source]
+                y = scalar.moments(z, ctx, lambda o: 1.0 if o is op else
+                                   self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
             if make_unit and of(op).unit_constant and y[0] > 0:
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             y = (y[0] * self.op_scale.get((op, layer), 1.0), y[1])

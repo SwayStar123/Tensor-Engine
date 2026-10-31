@@ -85,7 +85,7 @@ from .activations import (ACTIVATIONS, resolve, traced_formulas, traced_function
                           traced_shifted)
 from .assumptions import Stated
 from .exponents import ONE, Mono
-from .graph import Count, Dim, Graph, Op, Reduction, Tensor
+from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor
 from .init_law import InitLaw, matrices, orthogonal_
 from .norm_ball import NormBall
 from .parameterize import Rule
@@ -258,6 +258,8 @@ FIXED_INDEX_EMBEDDING = ("an embedding read at a fixed index table (e.g. relativ
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
 LAYOUT_ROLES = {"B": "batch", "F": "feat", "C": "feat", **dict.fromkeys("THWSD", "pos")}   # input layout letters
+_LAYOUT_LETTERS = ", ".join(f"{'/'.join(letter for letter, r in LAYOUT_ROLES.items() if r == role)} ({role})"
+                            for role in dict.fromkeys(LAYOUT_ROLES.values()))
 POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMaxPool2d)
 POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d)
 
@@ -347,7 +349,7 @@ class Traced:
     parameter_layouts: dict[str, str] = field(default_factory=dict)
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
     unused: tuple[str, ...] = ()                 # module parameters the traced forward never reads
-    stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> its shape in the base build
+    stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> base-build shape
 
     def engine_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
@@ -383,44 +385,49 @@ class Traced:
         return {axis for rule in rules.values() for attribute in attributes
                 if hasattr((value := getattr(rule, attribute)), "axes") for axis in value.axes}
 
-    def _numel(self, extents, ratios: Mapping[str, float], built: Mapping[str, int]) -> int:
-        """Entries of dims and fixed integer extents: a dim has the size the model was built with (``built``, from
-        `_built_sizes`) else ``base * ratio`` rounded."""
-        return math.prod(built.get(extent.name, round(self.base_sizes[extent.name] * extent.size.value(ratios)))
-                         if hasattr(extent, "name") else extent for extent in extents)
+    @staticmethod
+    def _numel(dims, sizes: Mapping[str, int]) -> int:
+        """Entries of ``dims``, each of the size the model was built with (`_built_sizes`)."""
+        return math.prod(sizes[dim.name] for dim in dims)
 
-    def _built_sizes(self, name: str, extents, ratios: Mapping[str, float], shape: tuple[int, ...]):
-        """The size of each dim of parameter ``name``, stored as ``shape`` where ``extents`` at ``ratios`` are expected;
-        None if ``shape`` is not that. A size is the exact ``base * ratio`` floored or ceiled (a builder may round either
-        way, e.g. ``int(8 * width / 3)``). Storage that keeps the base build's dims is compared dim by dim, in its
-        order (an orientation swap is a different model); storage that merges or splits dims (grouped convolutions)
-        in total entries, and then names no dim size ({})."""
-        options = []
-        for extent in extents:
-            exact = round(self.base_sizes[extent.name] * extent.size.value(ratios), 9) if hasattr(extent, "name") else extent
-            options.append({max(1, math.floor(exact)), max(1, math.ceil(exact))})
-        base = tuple(self.base_sizes[extent.name] if hasattr(extent, "name") else extent for extent in extents)
-        if len(shape) == len(options) and base == self.stored_shapes[name]:
-            sizes: dict[str, int] = {}
+    def _extent_size(self, extent, ratios: Mapping[str, float]) -> float:
+        """The exact ``base * ratio`` of a dim (clean of float noise), a fixed integer extent as is."""
+        if isinstance(extent, Dim):
+            return round(self.base_sizes[extent.name] * extent.size.value(ratios), 9)
+        return extent
+
+    def _built_sizes(self, param: Param, extents, ratios: Mapping[str, float], shape: tuple[int, ...]):
+        """Each dim's size in ``param`` stored as ``shape`` where ``extents`` at ``ratios`` are expected; None if
+        ``shape`` is not that. A builder may floor or ceil ``base * ratio`` (``int(8 * width / 3)``). Storage keeping
+        the base build's dims is compared dim by dim, in order; merged or split storage (grouped convolutions) in total
+        entries, and then every dim takes ``max(1, round(base * ratio))``."""
+        exact = [self._extent_size(extent, ratios) for extent in extents]
+        options = [{max(1, math.floor(size)), max(1, math.ceil(size))} for size in exact]
+        sizes = {dim.name: max(1, round(self._extent_size(dim, ratios)))
+                 for dim in (*param.shape, *(extent for extent in extents if isinstance(extent, Dim)))}
+        base = tuple(self.base_sizes[extent.name] if isinstance(extent, Dim) else extent for extent in extents)
+        if len(shape) == len(options) and base == self.stored_shapes[param.name]:
+            built: dict[str, int] = {}
             for extent, size, allowed in zip(extents, shape, options):
-                if size not in allowed or (hasattr(extent, "name") and sizes.setdefault(extent.name, size) != size):
+                if size not in allowed or (isinstance(extent, Dim) and built.setdefault(extent.name, size) != size):
                     return None
-            return sizes
+            return sizes | built
         totals = {1}
         for allowed in options:
             totals = {total * size for total in totals for size in allowed}
-        return {} if math.prod(shape) in totals else None
+        return sizes if math.prod(shape) in totals else None
 
-    def _check_built_at(self, model: nn.Module, scale: Mapping[str, float]) -> dict[str, dict[str, int]]:
-        """Raise unless ``model`` is the traced model built at ``scale``: each graph parameter present at its stored
-        size (a use's ``parameter_shape``, as `GraphModel` stores it), each stack one block per unit of its depth axis
-        (one block is traced), and every other parameter the frozen zero one the trace leaves out of the graph.
-        Returns each engine parameter's dim sizes as built (`_built_sizes`), for everything sized downstream."""
+    def _check_built_at(self, model: nn.Module, scale: Mapping[str, float],
+                        required: frozenset[str]) -> tuple[dict[str, dict[str, int]], dict[str, float]]:
+        """Raise unless ``model`` is the traced model built at ``scale`` (graph parameters at their stored sizes, one
+        block per stack unit, all else frozen zeros the graph omits). Returns each engine parameter's built dim sizes
+        and ``scale``'s ratios; ``required``: axes ``scale`` must name besides the model's."""
         storage = {op.param.name: op.attrs.get("parameter_shape", op.param.shape)
                    for op in reversed(self.graph.ops) if op.param is not None}
-        axes = {axis for shape in storage.values() for extent in shape if hasattr(extent, "name")
+        axes = {axis for param in self.graph.params.values()
+                for extent in (*param.shape, *storage[param.name]) if isinstance(extent, Dim)
                 for axis in extent.size.axes}
-        ratios = self.ratios(scale, axes | set(self.stacks.values()))
+        ratios = self.ratios(scale, axes | set(self.stacks.values()) | required)
         named = [(original_parameter_name(name), p) for name, p in model.named_parameters(remove_duplicate=False)]
         built = {}
         for name, p in named:
@@ -430,7 +437,7 @@ class Traced:
                     raise ValueError(f"{name}: the traced forward never reads it (and it is not a frozen zero), "
                                      "so the engine has no rule for it")
                 continue
-            sizes = self._built_sizes(param.name, storage[param.name], ratios, tuple(p.shape))
+            sizes = self._built_sizes(param, storage[param.name], ratios, tuple(p.shape))
             if sizes is None:
                 raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}")
             built[param.name] = sizes
@@ -441,7 +448,7 @@ class Traced:
             blocks = {name[len(prefix) + 1:].split(".")[0] for name, _ in named if name.startswith(prefix + ".")}
             if len(blocks) != ratios[axis]:
                 raise ValueError(f"stack {prefix!r} has {len(blocks)} blocks, not {axis} = {scale[axis]}")
-        return built
+        return built, ratios
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None,
@@ -451,16 +458,12 @@ class Traced:
         engine-scaled lr, betas, eps (``base_eps``, required where the rule scales it) and weight decay (0 unless
         ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also how it is updated, for
         `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at."""
-        built = self._check_built_at(model, scale)
-        required = self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"))
-        required.update(axis for dims in self.storage_member_dims.values() for dim in dims for axis in dim.size.axes)
-        ratios = self.ratios(scale, required)
-        member_shapes = {}
+        built, ratios = self._check_built_at(
+            model, scale, frozenset(self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1",
+                                                       "one_minus_beta2"))))
+        member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
+                         for name, dims in self.storage_member_dims.items()}
         params = dict(model.named_parameters())
-        for name, (members_dim, rows_dim) in self.storage_member_dims.items():
-            member_shapes[name] = tuple(
-                built[name].get(dim.name, round(self.base_sizes[dim.name] * dim.size.value(ratios)))
-                for dim in (members_dim, rows_dim))
         groups = param_groups(params, rules, ratios, base_lr, base_eps,
                               optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
                               transposed=self.transposed, base_weight_decay=base_weight_decay,
@@ -495,9 +498,7 @@ class Traced:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
         ones carry (std, members, rows) (`init_law.orthogonal_`). ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
-        built = self._check_built_at(model, scale)
-        ratios = self.ratios(scale, self._axes(rules, ("init_std",)) | {
-            axis for param in self.graph.params.values() for dim in param.shape for axis in dim.size.axes})
+        built, ratios = self._check_built_at(model, scale, frozenset(self._axes(rules, ("init_std",))))
 
         plan = []
         for stored_name, p in model.named_parameters():
@@ -506,8 +507,6 @@ class Traced:
             graph_param = self.graph.params.get(engine)
             if graph_param is not None and graph_param.pretrained:
                 continue
-            if engine not in self.base_init:
-                raise ValueError(f"{name}: the traced forward never reads it, so the engine has no init for it")
             kind, value = self.base_init[engine]
             if kind == "const" and value == 0:
                 plan.append((name, "zero", 0.0))
@@ -518,7 +517,7 @@ class Traced:
                 continue
             scaled = value * rule.init_std.value(ratios)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
-                numel = functools.partial(self._numel, ratios=ratios, built=built[engine])
+                numel = functools.partial(self._numel, sizes=built[engine])
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
             else:
                 plan.append((name, kind, scaled))
@@ -538,6 +537,21 @@ class Traced:
             raise ValueError(f"{name}: a parameter with a norm ball (max_norm) requires a unit multiplier, got "
                              f"{value}: torch would renormalise the scaled temporary, not the stored table")
 
+    def parameter_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
+                              ratios: Mapping[str, float]) -> dict[str, float]:
+        """Each parameter's non-unit multiplier at ``ratios``, by its original name (`check_multiplier`-checked)."""
+        multipliers = {}
+        for stored_name, _ in model.named_parameters(remove_duplicate=False):
+            name = original_parameter_name(stored_name)
+            engine_name = self.engine_name(name)
+            if engine_name not in self.graph.params:
+                continue                # the graph leaves it out (a frozen zero bias): nothing to multiply
+            value = rules[engine_name].multiplier.value(ratios)
+            if value != 1:
+                self.check_multiplier(name, value)
+                multipliers[name] = value
+        return multipliers
+
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                           scale: Mapping[str, float],
                           factors: Mapping[str, Mono] | None = None) -> list:
@@ -551,22 +565,13 @@ class Traced:
         checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
         module factors (parameterizations live with ``model``).
         """
-        self._check_built_at(model, scale)
         factors = dict(factors or {})
         required = self._axes(rules, ("multiplier",))
         required.update(axis for factor in factors.values() for axis in factor.axes)
-        ratios = self.ratios(scale, required)
+        _, ratios = self._check_built_at(model, scale, frozenset(required))
 
         registrations = []
-        for name, _ in list(model.named_parameters(remove_duplicate=False)):
-            original = original_parameter_name(name)
-            engine_name = self.engine_name(name)
-            if engine_name not in self.graph.params:
-                continue                # the graph leaves it out (a frozen zero bias): nothing to multiply
-            value = rules[engine_name].multiplier.value(ratios)
-            if value == 1:
-                continue
-            self.check_multiplier(original, value)
+        for original, value in self.parameter_multipliers(model, rules, ratios).items():
             path, attribute = original.rsplit(".", 1) if "." in original else ("", original)
             module = model.get_submodule(path) if path else model
             if parametrize.is_parametrized(module, attribute):
@@ -638,9 +643,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 
     ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
 
-    The trace runs under `_fixed_rng` (torch's RNGs only): `init_` scales each parameter's init std in the base build,
-    the only channel to the user's base constant (init is code in ``build``), read as the sample std of one seed-0 draw
-    (relative error about 1/sqrt(2 numel)), the same in every process.
+    The trace runs under `_fixed_rng`: each parameter's base init std (the user's base constant) is the sample std of
+    one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process.
 
     Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
     declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.
@@ -917,10 +921,12 @@ def _concrete_stack_members(traced: Traced, gm: fx.GraphModule) -> dict[str, tup
     return {prefix: tuple(members) for prefix, members in order.items()}
 
 
-def _raw_storage(engine, name: str) -> bool:
-    """Whether the engine stores parameter ``name`` in the module's own layout (a use reads it through a parameter map)."""
-    return any(op.param is not None and op.param.name == name and op.attrs.get("raw_parameter_view")
-               for op in engine.graph.ops)
+def _stored_reshaped(traced: Traced, engine, name: str) -> bool:
+    """Whether the engine stores parameter ``name`` reshaped from the module's (a conv or broadcast layout, not read
+    through a parameter map in the module's own layout)."""
+    return traced.parameter_layouts.get(name) in ("conv", "broadcast") and not any(
+        op.param is not None and op.param.name == name and op.attrs.get("raw_parameter_view")
+        for op in engine.graph.ops)
 
 
 def _load_check_parameters(traced: Traced, model: nn.Module, engine,
@@ -940,19 +946,12 @@ def _load_check_parameters(traced: Traced, model: nn.Module, engine,
             if any(value.shape != raw_values[0].shape or not torch.equal(value, raw_values[0])
                    for value in raw_values[1:]):
                 raise FrontendError(f"graph check: aliases for {key!r} do not hold equal values")
-            oriented = []
-            for name in candidates:
-                value = parameters[name]
-                layout = traced.parameter_layouts.get(engine_name)
-                if layout in ("conv", "broadcast") and not _raw_storage(engine, engine_name):
-                    value = value.reshape(target.shape)
-                oriented.append(value)
-            matching = [value for value in oriented if value.shape == target.shape]
-            if not matching:
-                shapes = sorted({tuple(value.shape) for value in oriented})
-                raise FrontendError(f"graph check: parameter {candidates[0]!r} has shapes {shapes}, "
+            value = parameters[candidates[0]]
+            if _stored_reshaped(traced, engine, engine_name):
+                value = value.reshape(target.shape)
+            if value.shape != target.shape:
+                raise FrontendError(f"graph check: parameter {candidates[0]!r} has shape {tuple(value.shape)}, "
                                     f"but the graph stores {tuple(target.shape)}")
-            value = matching[0]
             if target.dtype != value.dtype or target.device != value.device:
                 target.data = torch.empty_like(value)
             target.copy_(value)
@@ -1111,9 +1110,7 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
         module_gradient = gradients.get(id(parameter))
         if module_gradient is None and graph_gradient is None:
             continue
-        layout = traced.parameter_layouts.get(engine_name)
-        if (graph_gradient is not None and not _raw_storage(engine, engine_name)
-                and (layout == "conv" or layout == "broadcast" and parameter.numel() != 1)):
+        if graph_gradient is not None and _stored_reshaped(traced, engine, engine_name):
             graph_gradient = graph_gradient.reshape_as(parameter)
         if graph_gradient is not None and graph_gradient.shape != parameter.shape:
             raise FrontendError(f"graph check: parameter gradient {name!r} has shape {tuple(parameter.shape)}, "
@@ -1280,7 +1277,7 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
             return fx.GraphModule(m, tracer.trace(m))
         except (AssertionError, RuntimeError, TypeError, torch.fx.proxy.TraceError) as error:
             symbolic_error = error
-    torch._dynamo.allow_in_graph(multiplier)
+    torch._dynamo.allow_in_graph(multiplier)           # a no-op once registered
     try:
         exported = torch._dynamo.export(m, aten_graph=False)(*inputs)[0]
     except Exception as export_error:
@@ -1489,7 +1486,7 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
     RMS norm, to the identical ``F.rms_norm``; x may be read through identity casts. Returns whether it rewrote."""
     rewritten = False
     for node in list(gm.graph.nodes):
-        if node.kwargs:                                 # e.g. a division's rounding_mode
+        if node.kwargs:                                 # options (rounding_mode, out) change the computation
             continue
         if _op_key(node) == "mul" and len(node.args) == 2:
             pairs, root = (node.args, node.args[::-1]), "rsqrt"
@@ -2105,10 +2102,11 @@ class _Builder:
             raise FrontendError(f"no residual add found in stacks {sorted(missing)}")
 
     def start_stream(self, prefix: str, node) -> None:
-        """Start the stack's stream before its first node ``node``, so every op of the block, also one that does not
-        read the stream (e.g. an embedding of the ids), is in its repeated block (`roles.blocks`): a stream start op on
-        the stream input with the stack's depth axis, or the input itself when it already starts a stream nothing
-        updates yet (a traced stream-start function, e.g. a depth stack), which then takes the stack's depth."""
+        """Start the stack's stream before its first node, so every op of the block (also one not reading the stream)
+        is in its repeated block (`roles.blocks`): a start op on the stream input, or the input itself when it is
+        a stream start nothing updates yet, which then takes the stack's depth."""
+        if prefix in self.streams:
+            return
         source = self.stream_input[prefix]
         if source not in self.values:
             raise FrontendError(f"stack {prefix!r}: {node.name} runs before the stack's stream input {source}")
@@ -2199,7 +2197,7 @@ class _Builder:
             self.current_stack = self.stack_of(n1)
             self.groups[n1.name] = group
             first_op = len(self.g.ops)
-            if self.current_stack is not None and self.current_stack not in self.streams:
+            if self.current_stack is not None:
                 self.start_stream(self.current_stack, n1)
             value = self.visit(n1)
             self.values[n1.name] = value
@@ -2662,8 +2660,7 @@ class _Builder:
                                 f"{self.records[0][n.name].dim()}")
         unknown = sorted(set(layout) - set(LAYOUT_ROLES))
         if unknown:
-            raise FrontendError(f"input {n.name!r}: layout {layout!r} has letters {unknown}; use B (batch), F/C "
-                                "(feature) or T/H/W/S/D (position)")
+            raise FrontendError(f"input {n.name!r}: layout {layout!r} has letters {unknown}; use {_LAYOUT_LETTERS}")
         axes = []
         for k, letter in enumerate(layout):
             role = LAYOUT_ROLES[letter]
@@ -3348,6 +3345,7 @@ class _Builder:
             return self.group_norm(n1, args[0], self.literal(n1, 1, "num_groups"), weight, bias,
                                    self.literal(n1, 4, "eps", 1e-5))
         if t in (F.rms_norm, F.layer_norm):
+            is_layer_norm = t is F.layer_norm
             x = args[0]
             counts = [len(node.args[1] if len(node.args) > 1 else node.kwargs["normalized_shape"])
                       for node in self.groups[n1.name]]
@@ -3358,7 +3356,7 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: normalized trailing axes must all be feature axes")
             weight_node = n1.args[2] if len(n1.args) > 2 else n1.kwargs.get("weight")
             weight = self.val(weight_node) if isinstance(weight_node, fx.Node) else None
-            label = "layer_norm" if t is F.layer_norm else "rms_norm"
+            label = "layer_norm" if is_layer_norm else "rms_norm"
             if isinstance(weight, Value) and weight.kind not in ("param", "const"):
                 raise FrontendError(f"{n1.name}: a computed {label} gain (a {weight.kind} value, not a parameter or a "
                                     "fixed table) is not supported")
@@ -3366,7 +3364,7 @@ class _Builder:
             name = weight.param if gain else n1.name
             if gain:
                 self.record_param(name, self.params[0][name])
-            eps_index, eps_default = (4, 1e-5) if t is F.layer_norm else (3, None)     # torch's defaults
+            eps_index, eps_default = (4, 1e-5) if is_layer_norm else (3, None)     # torch's defaults
             eps_values = [node.kwargs.get("eps", node.args[eps_index] if len(node.args) > eps_index else eps_default)
                           for node in self.groups[n1.name]]
             if any(value != eps_values[0] for value in eps_values[1:]):
@@ -3387,13 +3385,13 @@ class _Builder:
             over = self.feat_dims(x.axes)[-count:]
             output = self.g.norm(x.tensor, name, gain=gain, over=over, gain_dims=over if gain else None, eps=eps,
                                  constant_gain=constant_gain, default_eps=default_eps,
-                                 kind="layer" if t is F.layer_norm else "rms")
+                                 kind="layer" if is_layer_norm else "rms")
             if gain:
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
                 output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
                                                  + self.parameter_uses(n1.name, feature_axis=feature_axes))
                 self.parameter_use(output, weight)
-            bias_node = n1.args[3] if t is F.layer_norm and len(n1.args) > 3 else n1.kwargs.get("bias")
+            bias_node = n1.args[3] if is_layer_norm and len(n1.args) > 3 else n1.kwargs.get("bias")
             bias = self.val(bias_node) if isinstance(bias_node, fx.Node) else None
             if bias is not None:
                 if bias.kind != "param":
