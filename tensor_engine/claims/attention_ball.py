@@ -21,6 +21,12 @@ _LAW = (
     "W_q, W_k assumed (`gradient_independence`)."
 )
 
+_GROUNDWORK = (
+    "Groundwork: no certificate reads it. The lower bound carries the deterministic softmax floor e^{-2B}, "
+    "B = |f| d |gq gk|, which is about 1e14 loose at d = 64. Reading it needs score-tail control (a softmax-mass "
+    "bound uniform in d and K) and an exp atom in the certificate language. "
+)
+
 ATTENTION_VALUE_BACKWARD_ENERGY = Claim(
     name="attention_value_backward_energy",
     used_by="P0.3 W_v initial Adam-step nondegeneracy; generic tested-use pairing consumes this row-energy bound",
@@ -464,8 +470,7 @@ ATTENTION_QUERY_BACKWARD_ENERGY = Claim(
         "Under the explicit product law q ~ N(0, vq I_d), k_j iid N(0, vk I_d), dP = sigma g: E|delta|^2 (a "
         "lintegral) >= gq^2 sigma^2 f^2 (exp(-2|f| d |gq| |gk|)/(K+1))^2 K (d-1) mk/(vq+eps_norm), mk = "
         "(1/d) sum_c E k_hat_c^2 (= gk^2 at eps_norm = 0). Positive for K >= 1, d >= 2 (K = 0, d = 1: the zero "
-        "witnesses). Weakness: the deterministic softmax floor decays like exp(-4 sqrt(d) gq gk) at f = 1/sqrt(d). "
-        + _LAW
+        "witnesses). The floor decays like exp(-4 sqrt(d) gq gk) at f = 1/sqrt(d). " + _GROUNDWORK + _LAW
     ),
     terms=(),
     lean_identity="""
@@ -493,7 +498,7 @@ ATTENTION_QUERY_BACKWARD_ABS = Claim(
     statement=(
         "Same chain and law as `attention_query_backward_energy`: E sum_c |delta_c| (a lintegral) >= (3/32) |gq| "
         "|sigma f| (exp(-2|f| d |gq| |gk|)/(K+1)) K (d-1) mk / (sqrt((K+1) d gk^2) sqrt(vq+eps_norm)). It bounds the "
-        "sum over the d coordinates, not a per-coordinate mean. Same weakness. " + _LAW
+        "sum over the d coordinates, not a per-coordinate mean. " + _GROUNDWORK + _LAW
     ),
     terms=(),
     lean_identity="""
@@ -522,7 +527,7 @@ ATTENTION_QUERY_BACKWARD_ENERGY_UPPER = Claim(
     statement=(
         "Same chain and law as `attention_query_backward_energy`, d >= 3: E|delta|^2 <= gq^2 sigma^2 f^2 "
         "(K+1) d gk^2 d/(vq (d-2)). d >= 3 is needed when eps_norm can be 0 (E[1/|q|^2] is infinite for d <= 2); the "
-        "(K+1) factor is loose. " + _LAW
+        "(K+1) factor is loose. Groundwork: no certificate reads it, and it carries no softmax floor. " + _LAW
     ),
     terms=(),
     lean_identity="""
