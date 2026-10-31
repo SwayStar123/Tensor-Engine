@@ -22,6 +22,7 @@ from tensor_engine.seeded import (EscapeScaling, blocks, coupling, escape_scalin
                                   pair_path, path_reductions, reduction_seed, reductions, reordered_sum_seed,
                                   stochastic_rounding_seed, symmetric_pairs)
 from tensor_engine.update_norms import UnitRMS
+from tools.desiderata_scan import MODEL_ZOO
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -488,6 +489,15 @@ def test_symmetric_pairs_need_copies_and_equal_right_slices():
     zero.loss(zero.linear(h, d_out, "W_2", zero_init=True))
     with pytest.raises(DegenerateInit):        # the exact deadlock, which no rounding seeds: no derivation to read
         derive_for(zero, SGD)
+
+
+@pytest.mark.parametrize("model", MODEL_ZOO)
+def test_no_zoo_model_has_a_symmetric_saddle_for_lint_to_report(model):
+    """`lint`'s seeded stage finds nothing in any zoo graph: a pair needs a computed copy axis indexing both factors,
+    the right one starting equal along it, and the IR expresses equal slices only through `expand` and zero init
+    (an init override marking slices equal is open in `todo.md`). The finding has no real-model trigger yet."""
+    d = derive_for(MODEL_ZOO[model](), SGD)
+    assert _seeded(d, SGD, parameterize(d, SGD)) == []
 
 
 def test_lint_reports_the_seeded_escape():
