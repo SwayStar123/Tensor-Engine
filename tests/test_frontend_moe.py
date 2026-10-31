@@ -187,6 +187,29 @@ def test_near_miss_dispatch_rejects(variant, dispatch, message):
     assert str(error.value) == message
 
 
+def sort(ids):
+    """The user's own function, named like torch's."""
+    return torch.sort(ids)
+
+
+torch.fx.wrap("sort")
+
+
+def test_a_wrapped_user_function_named_sort_is_not_read_as_torch_sort():
+    def dispatch(moe, x, members, weights):
+        k = members.shape[-1]
+        ids = members.reshape(-1)
+        order = sort(ids)[1]
+        tokens = order // k
+        y = moe.evaluate(ids[order], x[tokens]) * weights.reshape(-1)[order].unsqueeze(-1)
+        return torch.zeros_like(x).index_add_(0, tokens, y)
+
+    with pytest.raises(FrontendError) as error:
+        _trace(dispatch=dispatch)
+    assert str(error.value) == "sort: top-k dispatch from topk: tests.test_frontend_moe.sort of the member ids has " \
+                               "no known semantics in the index algebra"
+
+
 def test_graph_check_rejects_a_wrong_rewrite(monkeypatch):
     """A rewrite that drops the weights' normalisation builds a different function: the check executes it."""
     transfer = topk_dispatch._Region.weight_op

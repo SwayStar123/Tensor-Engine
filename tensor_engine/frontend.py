@@ -1499,10 +1499,17 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
 
 
 def _op_key(node) -> str | None:
-    """An op's name whatever its spelling (``torch.mul``, ``operator.mul``, ``Tensor.mul``)."""
-    if node.op not in ("call_function", "call_method"):
+    """An op's name whatever its spelling (``torch.mul``, ``operator.mul``, ``Tensor.mul``); a function of the user's
+    (a wrapped ``sort``) keeps its module, so it is never read as torch's."""
+    if node.op == "call_method":
+        return node.target
+    if node.op != "call_function":
         return None
-    return getattr(node.target, "__name__", node.target)
+    target = node.target
+    name, module = getattr(target, "__name__", str(target)), getattr(target, "__module__", None)
+    if module is None or module in ("builtins", "_operator", "operator", "math") or module.split(".")[0] == "torch":
+        return name
+    return f"{module}.{name}"
 
 
 def _apply(node, args, kwargs, modules=None):
