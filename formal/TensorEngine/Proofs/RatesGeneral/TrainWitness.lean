@@ -404,12 +404,12 @@ lemma chol_83 (G : Good y η u θ) (h : 8 ≤ u) :
     Programs.GenX.cholRec_first _ _ cls_first_three, gram_33 G (by omega), gram_83 G h]
   simp
 
-lemma chol_lt (G : Good y η u θ) (h : 8 ≤ u) {k t : ℕ} (hk : k < 12) (htk : t < k) :
+lemma chol_lt (G : Good y η u θ) (h : k = 8 → 8 ≤ u) {k t : ℕ} (hk : k < 12) (htk : t < k) :
     cholRec (cls Mt Tt) (gramG Mt Tt (fun _ => 1) (Ph y η) u θ) k t = if k = 8 ∧ t = 3 then 1 else 0 := by
   by_cases hc : t = 3 ∧ k = 8
   · obtain ⟨rfl, rfl⟩ := hc
     rw [if_pos ⟨rfl, rfl⟩]
-    exact chol_83 G h
+    exact chol_83 G (h rfl)
   · rw [if_neg (fun h' => hc ⟨h'.2, h'.1⟩), Programs.cholRec_lt_ne _ _ htk (fun h' => hc ((same_cls' htk hk).1 h'))]
 
 end Row
