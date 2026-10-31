@@ -38,13 +38,15 @@ lemma hasSubgaussianMGF_linear (hν : ∀ i, HasSubgaussianMGF id c (ν i)) (a :
     exact hν k
   have hsum := HasSubgaussianMGF.sum_of_iIndepFun
     (iIndepFun_pi (μ := ν) (X := fun k (x : ℝ) => a k * x) fun k => by fun_prop)
-    (s := Finset.univ) fun k _ => (hcoord k).const_mul (a k)
+    (c := fun k => (a k ^ 2).toNNReal * c) (s := Finset.univ) fun k _ =>
+      hasSubgaussianMGF_mono (le_of_eq (NNReal.eq (by simp [Real.coe_toNNReal _ (sq_nonneg _)]; rfl)))
+        ((hcoord k).const_mul (a k))
   refine hasSubgaussianMGF_mono ?_ hsum
-  rw [← NNReal.coe_le_coe, NNReal.coe_sum, NNReal.coe_mul]
-  calc ∑ j, (((⟨a j ^ 2, sq_nonneg _⟩ : NNReal) * c : NNReal) : ℝ) = (∑ j, a j ^ 2) * c := by
-        rw [Finset.sum_mul]
-        simp only [NNReal.coe_mul, NNReal.coe_mk]
-    _ ≤ s * c := by gcongr
+  rw [← NNReal.coe_le_coe]
+  push_cast
+  rw [← Finset.sum_mul]
+  refine mul_le_mul_of_nonneg_right (le_trans (le_of_eq ?_) hs) c.2
+  exact Finset.sum_congr rfl fun j _ => Real.coe_toNNReal _ (sq_nonneg _)
 
 end Sum
 
@@ -83,5 +85,51 @@ lemma integral_exp_abs_mul_le (hZ : HasSubgaussianMGF Z c P) (t : ℝ) :
   linarith
 
 end Exp
+
+section Vector
+
+variable {B : ℕ}
+
+lemma norm_pi_cases (Y : Fin B → ℝ) : ‖Y‖ = 0 ∨ ∃ b, ‖Y‖ = |Y b| := by
+  rcases isEmpty_or_nonempty (Fin B) with h | h
+  · left
+    exact norm_eq_zero.2 (Subsingleton.elim _ _)
+  · obtain ⟨b, -, hb⟩ := Finset.exists_max_image Finset.univ (fun b => ‖Y b‖) Finset.univ_nonempty
+    right
+    refine ⟨b, le_antisymm ((pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun b' => hb b' (Finset.mem_univ _)) ?_⟩
+    simpa using norm_le_pi_norm Y b
+
+lemma exp_norm_le (Y : Fin B → ℝ) {t : ℝ} (ht : 0 ≤ t) :
+    Real.exp (t * ‖Y‖) ≤ 1 + ∑ b, Real.exp |t * Y b| := by
+  rcases norm_pi_cases Y with h | ⟨b, h⟩
+  · rw [h]
+    simp only [mul_zero, Real.exp_zero, le_add_iff_nonneg_right]
+    exact Finset.sum_nonneg fun _ _ => (Real.exp_pos _).le
+  · rw [h, show t * |Y b| = |t * Y b| by rw [abs_mul, abs_of_nonneg ht]]
+    have := Finset.single_le_sum (f := fun b => Real.exp |t * Y b|) (fun _ _ => (Real.exp_pos _).le)
+      (Finset.mem_univ b)
+    linarith
+
+/-- Pointwise: (1 + ‖Y‖)^q ≤ v^q q! e (1 + Σ_b exp |Y_b / v|) for v ≥ 1. -/
+lemma one_add_norm_pow_le (Y : Fin B → ℝ) {v : ℝ} (hv : 1 ≤ v) (q : ℕ) :
+    (1 + ‖Y‖) ^ q ≤ v ^ q * (q.factorial * Real.exp 1 * (1 + ∑ b, Real.exp |(1 / v) * Y b|)) := by
+  have hv0 : 0 < v := by linarith
+  have hx : 0 ≤ (1 / v) * ‖Y‖ := by positivity
+  have h1 : 1 + ‖Y‖ ≤ v * (1 + (1 / v) * ‖Y‖) := by
+    rw [mul_add, ← mul_assoc, mul_one_div_cancel hv0.ne', one_mul, mul_one]
+    linarith
+  have h2 : (1 + (1 / v) * ‖Y‖) ^ q ≤ q.factorial * Real.exp (1 + (1 / v) * ‖Y‖) := by
+    have := Real.pow_div_factorial_le_exp (1 + (1 / v) * ‖Y‖) (by linarith) q
+    rw [div_le_iff₀ (by positivity)] at this
+    linarith
+  calc (1 + ‖Y‖) ^ q ≤ (v * (1 + (1 / v) * ‖Y‖)) ^ q := by gcongr
+    _ = v ^ q * (1 + (1 / v) * ‖Y‖) ^ q := mul_pow _ _ _
+    _ ≤ v ^ q * (q.factorial * Real.exp (1 + (1 / v) * ‖Y‖)) := by gcongr
+    _ = v ^ q * (q.factorial * Real.exp 1 * Real.exp ((1 / v) * ‖Y‖)) := by rw [Real.exp_add]; ring
+    _ ≤ v ^ q * (q.factorial * Real.exp 1 * (1 + ∑ b, Real.exp |(1 / v) * Y b|)) := by
+      gcongr
+      exact exp_norm_le Y (by positivity)
+
+end Vector
 
 end TensorEngine.Programs.Univ

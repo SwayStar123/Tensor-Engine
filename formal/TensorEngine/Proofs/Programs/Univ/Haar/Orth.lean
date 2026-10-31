@@ -4,6 +4,7 @@
 import TensorEngine.Proofs.Programs.Univ.Haar.Defs
 
 open MeasureTheory ProbabilityTheory InnerProductSpace WithLp
+open scoped Matrix
 
 noncomputable section
 
@@ -70,5 +71,47 @@ theorem gramSchmidt_ne_zero_ae (i : Fin n) :
     rw [← this, hmp.measure_preimage_equiv, Measure.prod_apply_symm hS]
     simp [slice]
   exact measure_eq_zero_iff_ae_notMem.1 hμ
+
+lemma measurableSet_orthogonalGroup :
+    MeasurableSet (Matrix.orthogonalGroup (Fin n) ℝ : Set (Matrix (Fin n) (Fin n) ℝ)) := by
+  have : (Matrix.orthogonalGroup (Fin n) ℝ : Set (Matrix (Fin n) (Fin n) ℝ)) = {A | Aᵀ * A = 1} := by
+    ext A
+    exact Matrix.mem_orthogonalGroup_iff' _ _
+  rw [this]
+  exact (isClosed_eq (continuous_id.matrix_transpose.matrix_mul continuous_id) continuous_const).measurableSet
+
+/-- Gram-Schmidt of columns with all residuals nonzero is orthogonal. -/
+lemma gsCols_mem_orthogonalGroup {G : Matrix (Fin n) (Fin n) ℝ}
+    (h : ∀ i, gramSchmidt ℝ (cols G) i ≠ 0) : gsCols G ∈ Matrix.orthogonalGroup (Fin n) ℝ := by
+  have hne (i : Fin n) : gramSchmidtNormed ℝ (cols G) i ≠ 0 := by
+    simpa [gramSchmidtNormed] using h i
+  have hon := (gramSchmidtNormed_orthonormal' (𝕜 := ℝ) (cols G)).comp (fun i => ⟨i, hne i⟩)
+    fun i j hij => congrArg Subtype.val hij
+  rw [Matrix.mem_orthogonalGroup_iff']
+  ext i j
+  have := orthonormal_iff_ite.1 hon i j
+  simpa [gsCols, ofCols, Matrix.mul_apply, PiLp.inner_apply, Matrix.one_apply, mul_comm] using this
+
+/-- The Gaussian matrix has all Gram-Schmidt residuals nonzero almost surely (columns independent). -/
+theorem gramSchmidt_cols_ne_zero_ae (n : ℕ) : ∀ᵐ G ∂gaussMat n, ∀ i, gramSchmidt ℝ (cols G) i ≠ 0 := by
+  rw [gaussMat_eq_cols]
+  refine (ae_map_iff measurable_ofCols.aemeasurable ?_).2 ?_
+  · simp_rw [Set.ofPred_forall]
+    refine MeasurableSet.iInter fun i => ?_
+    exact (measurable_gramSchmidt (f := cols (n := n)) (fun j => (measurable_pi_apply j).comp
+      measurable_cols) i) (measurableSet_singleton 0).compl
+  · filter_upwards [ae_all_iff.2 gramSchmidt_ne_zero_ae] with C hC i
+    exact hC i
+
+/-- `gsCols G` is almost surely orthogonal. -/
+theorem gsCols_mem_orthogonalGroup_ae (n : ℕ) :
+    ∀ᵐ G ∂gaussMat n, gsCols G ∈ Matrix.orthogonalGroup (Fin n) ℝ := by
+  filter_upwards [gramSchmidt_cols_ne_zero_ae n] with G hG using gsCols_mem_orthogonalGroup hG
+
+/-- The orthogonal init is orthogonal almost surely. -/
+theorem haarLaw_mem_orthogonalGroup_ae (n : ℕ) :
+    ∀ᵐ A ∂haarLaw n, A ∈ Matrix.orthogonalGroup (Fin n) ℝ :=
+  (ae_map_iff measurable_gsCols.aemeasurable measurableSet_orthogonalGroup).2
+    (gsCols_mem_orthogonalGroup_ae n)
 
 end TensorEngine.Programs.Univ.Haar
