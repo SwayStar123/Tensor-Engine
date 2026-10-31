@@ -337,7 +337,13 @@ def rowSel {M n : ℕ} (b : Fin M) (i : Fin n) : Finset (Idx M n) :=
 lemma mem_rowSel {M n : ℕ} {b : Fin M} {i : Fin n} {x : Idx M n} : x ∈ rowSel b i ↔ x.1 = b ∧ x.2.1 = i := by
   obtain ⟨x1, x2, x3⟩ := x
   simp only [rowSel, Finset.mem_map, Finset.mem_univ, true_and]
-  exact ⟨fun ⟨_, h⟩ => by cases h; exact ⟨rfl, rfl⟩, fun ⟨h1, h2⟩ => ⟨x3, by subst h1 h2; rfl⟩⟩
+  constructor
+  · rintro ⟨_, h⟩
+    cases h
+    exact ⟨rfl, rfl⟩
+  · rintro ⟨h1, h2⟩
+    subst h1 h2
+    exact ⟨x3, rfl⟩
 
 lemma card_rowSel {M n : ℕ} (b : Fin M) (i : Fin n) : (rowSel b i).card = n := by
   simp [rowSel]
@@ -352,8 +358,9 @@ lemma entSel_card_pos {n : ℕ} (hn : 0 < n) (k : Ent c n) : 0 < (entSel c T n k
   rcases k with ⟨i, a⟩ | ⟨m, i, j⟩ | ⟨o, i⟩ <;> simp [entSel, card_rowSel, hn]
 
 lemma entSel_disjoint {n : ℕ} (k k' : Ent c n) (hk : k ≠ k') : Disjoint (entSel c T n k) (entSel c T n k') := by
-  have hF : ∀ v v' : Vec c.L c.d c.O, (tfNet c).freshIdx T ((tfNet c).vslot v) = (tfNet c).freshIdx T ((tfNet c).vslot v') →
-      v = v' := fun v v' h => Net.freshIdx_vslot_inj T h
+  have hF : ∀ v v' : Vec c.L c.d c.O,
+      (tfNet c).freshIdx T ((tfNet c).vslot v) = (tfNet c).freshIdx T ((tfNet c).vslot v') → v = v' :=
+    fun v v' h => Net.freshIdx_vslot_inj T h
   rw [Finset.disjoint_left]
   rintro ⟨x1, x2, x3⟩ h h'
   rcases k with ⟨i, a⟩ | ⟨m, i, j⟩ | ⟨o, i⟩ <;> rcases k' with ⟨i', a'⟩ | ⟨m', i', j'⟩ | ⟨o', i'⟩ <;>
@@ -411,7 +418,8 @@ lemma readOff_back (n : ℕ) (θ : Ent c n → ℝ) : readOff c T n (back c T n 
   funext k
   have hpos := entSel_card_pos c T hn k
   have hb : ∀ a ∈ entSel c T n k, back c T n θ a = θ k / Real.sqrt (entSel c T n k).card := fun a ha => by
-    refine (Finset.sum_eq_single k (fun k' _ hk' => ?_) (fun h => absurd (Finset.mem_univ k) h)).trans (by simp only [ha, ↓reduceIte])
+    refine (Finset.sum_eq_single k (fun k' _ hk' => ?_) (fun h => absurd (Finset.mem_univ k) h)).trans
+      (by simp only [ha, ↓reduceIte])
     simp only [Finset.disjoint_left.1 (entSel_disjoint c T k k' hk'.symm) ha, ↓reduceIte]
   rw [readOff_eq, Finset.sum_congr rfl hb, Finset.sum_const, nsmul_eq_mul]
   have hs : Real.sqrt (entSel c T n k).card ≠ 0 := (Real.sqrt_pos.2 (Nat.cast_pos.2 hpos)).ne'

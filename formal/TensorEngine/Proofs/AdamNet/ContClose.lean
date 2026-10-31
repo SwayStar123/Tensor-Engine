@@ -467,7 +467,8 @@ theorem sgvars_close : ∀ b < net.K T, net.SC T η η₀ fun u _ => u b := by
     funext n Ws i
     exact congrArg eg (congrFun (gvarsT_Xseq Ws _) i)
   have h := rows_close (net.pMat T) net.pTr (fun k u z => (net.scaleLr (net.rdLr T Λ z)).phiR u z k)
-    (X' := (net.scaleLr η₀).idX T (net.Of0 T η₀)) (Z := net.seqZ T η) (Z' := net.frzZ T η₀)
+    (X := net.Xseq η) (X' := (net.scaleLr η₀).idX T (net.Of0 T η₀)) (K := net.K T) (Z := net.seqZ T η)
+    (Z' := net.frzZ T η₀)
     (fun {n} Ws {k} hk j => ?_) (fun {n} Ws {k} hk j => ?_) (fun k hk hcols => ?_)
   · rw [hA] at h
     exact h
