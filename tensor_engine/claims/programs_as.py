@@ -321,8 +321,8 @@ NETSOR_MLP_T_STEPS_EXECUTED_AS = Claim(
                "(1) For t <= T and ε > 0, the output after t steps is at distance >= ε from the limit moment f*_t "
                "with probability <= C/n² for n >= 1. (2) A.s. the outputs after every t <= T steps converge to f*_t "
                "simultaneously. Proof: U's second column is never read at x0 (`network_unused_input_column_run`), so "
-               "`netLawD 2` and the program's arrays (`tState`, the network read from blocks 0, 1, 2) give the same "
-               "bad-event probabilities (`matsLaw_map_blockNetworkD`, `tState_eq_sgdRun`); at every width the output "
+               "`netLawD 2` and the program's arrays (`tState`, the network read from blocks 0, 1, 2, U's unused "
+               "second column from block 3) give the same bad-event probabilities (`matsLaw_map_blockNetworkD`, `tState_eq_sgdRun`); at every width the output "
                "is the program moment f_t (`netsor_mlp_t_steps_executed` (1)), so the bad events are those of "
                "`netsor_mlp_t_steps_rate`. Not covered: the hypotheses of `netsor_mlp_t_steps_executed_free`."),
     terms=(),
