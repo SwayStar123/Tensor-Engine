@@ -157,7 +157,8 @@ class Primitive:
         return ()
 
     def issues(self, op: Op) -> tuple[str, ...]:
-        """Diagnostics of this op that depend on its graph alone, reported once per derivation (`solve`)."""
+        """Diagnostics of this op that depend on its graph alone, reported once per derivation (`solve`): a warning that
+        reads no scale, context or assumption (anything that does is a rule's, in its rule set)."""
         return ()
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:

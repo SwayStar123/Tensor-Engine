@@ -419,10 +419,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
-   from the engine's rule sets for 36 of the 40 kinds (P0.8.2); for the others it is a second implementation of
-   `rules.py`, tied to it by a differential test (~155k queries), not by construction.
-   Coverage is gated: every registered kind and activation is modelled or listed as not yet modelled (`feature_reduce`,
-   `unfold`, `zero`).
+   from the engine's rule sets for 36 of the 40 kinds (P0.8.2); mix is hand-written in both, tied by the differential
+   test; `feature_reduce`, `unfold` and `zero` are not modelled (listed by the coverage gate).
    1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled_or_listed`; every
       registered kind and activation is modelled or in an explicit not-yet-modelled list; attribute-value
       serialization (per-kind witnesses on collected queries and supplemental contexts) and executable
@@ -436,11 +434,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
-   2. **One source for the rules** (first fragment done 2026-10-23: 36 of 40 kinds; `done.md`). Open:
-      - port the other kinds: mix (its fixed-sum change reads the copies'
-        deviation of input 1: the protocol carries input 0's only) needs vocabulary or constructs first;
-      - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`); generic
-        attribute reads need `OpInfo` to carry an attribute map (a protocol change);
+   2. **One source for the rules** (36 of 40 kinds generated; `done.md`). Open:
+      - port mix: its `_seen` reads input 1's deviation along `over[0]`, not a recorded `copy_axis` (Lean's
+        `Deviation` models input 0 along `copy_axis` only), and its change gates on the producer's fixed-sums
+        predicate (`Primitive.fixed_sums`), which the vocabulary lacks;
+      - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`), with one Var
+        per attribute size (`block_size`, `kernel_size`, `rows_size`, `copy_axis_size`); generic attribute reads need
+        `OpInfo` to carry an attribute map (a protocol change);
+      - graph-only diagnostics (`Primitive.issues`, e.g. delta_rule's memory next to a decay gate) are outside the
+        rule language and Lean;
       - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
         evaluator itself remain two implementations (Python / Lean), tied by the differential test only;
       - the solver's symbolic (`Affine`) pass is not modelled in Lean: the symbolic affine
