@@ -77,7 +77,7 @@ class Add(Primitive):
         return pointwise(step, out), None
 
     def scalar_function(self, op):
-        return True
+        return ()
 
     def run(self, op, xs, w, ctx):
         return xs[0] + xs[1]

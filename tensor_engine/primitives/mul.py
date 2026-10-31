@@ -106,7 +106,7 @@ class Mul(Primitive):
         return pointwise(step, out, product=(0, 1)), None
 
     def scalar_function(self, op):
-        return True
+        return ()
 
     def run(self, op, xs, w, ctx):
         return xs[0] * xs[1]
