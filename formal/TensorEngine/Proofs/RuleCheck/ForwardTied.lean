@@ -12,6 +12,7 @@
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Delta4Rule
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Proofs.RuleCheck.Present
 import TensorEngine.Rules.Forward
 
@@ -25,20 +26,6 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- The requirements of the tied branch's loop: one per term of the depth sum. -/
-theorem requireFold_run (f : Exp → Exp) (gs : List Exp) (s : Effects) :
-    (List.foldlM (fun (_ : PUnit) (a : Exp) => requireLe (f a) one) PUnit.unit gs).run s
-      = .ok (PUnit.unit, { requires := s.requires ++ gs.map (fun a => (f a, one)), emits := s.emits }) := by
-  have hm : ∀ (t : Effects) (e b : Exp), StateT.run (requireLe e b) t
-      = Except.ok (PUnit.unit, { requires := t.requires ++ [(e, b)], emits := t.emits }) := fun _ _ _ => rfl
-  induction gs generalizing s with
-  | nil => cases s; simp [List.foldlM, StateT.run, pure, StateT.pure, Except.pure]
-  | cons g gs ih =>
-    simp only [List.foldlM, List.map_cons, StateT.run_bind, hm]
-    simp only [bind, Except.bind]
-    rw [ih]
-    simp [List.append_assoc]
-
 /-- `forward` of a tied residual: its terms and requirements, given the depth sum's terms. -/
 theorem forward_residual_tied_run (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false)
     (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
@@ -48,9 +35,10 @@ theorem forward_residual_tied_run (op : OpInfo) (hk : op.kind = "residual") (hn 
       = .ok ([one.add x], { requires := s.requires ++ gs.map (fun g => ((((k.add g).add y).sub x), one)),
                             emits := s.emits }) := by
   have hc : ctx.assumptions.depthTied.contains op.outputName = true := by simpa using ht
-  simp [forwardPrim, hk, hn, hf, hd, hc, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD, hgs, ht]
-  rw [requireFold_run (fun a => ((k.add a).add y).sub x) gs s]
-  rfl
+  simp [forwardPrim, hk, hn, hf, hd, hc, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD, hgs, ht,
+    ← List.map_eq_flatMap, List.map_map, Function.comp_def]
+  rw [requireAll_run]
+  simp [Function.comp_def]
 
 /-- **`forward` of a depth-tied residual** (`gs`: the terms of its aligned depth sum): with the requirements the rule
     records, E[out^2] <= K (x0^2 + L^2 k^2 s^2) has the stream's scale (`hid`: the coherent worst case, L = N^depth

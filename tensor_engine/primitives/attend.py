@@ -29,7 +29,7 @@ class Attend(Primitive):
     def multiplicative_inputs(self, op):
         return ((1, 0),)
 
-    def regime_reads(self, op):
+    def declared_regime_reads(self, op):
         # covers only scores that are a contraction behind a softmax; other score producers are not read
         softmax = op.inputs[0].producer
         if softmax is None or softmax.kind != "softmax":

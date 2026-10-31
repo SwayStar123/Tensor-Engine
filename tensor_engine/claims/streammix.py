@@ -417,6 +417,12 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
     **{("hyper_residual", "delta", "hyper_stream_deviation", 0, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
        for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
+    **{("hyper_residual", "delta", claim, 0, "emit prop_grown: " + role): "upper_only: " + _HYPER_DELTA[role] + _TIES
+       for claim in ("fixed_sum_annihilation", "hyper_stream_deviation")
+       for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
+    **{("hyper_residual", "delta", "equicorrelated_sum", term, "emit prop_grown: " + role):
+       (_DEPTH_COHERENT if term == 0 else _DEPTH_CLT)
+       for term in (0, 1) for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
     ("hyper_residual", "backward", "column_substochastic_transport", 0, "in0: g"):
         "upper_only: the transport does not expand the gradient (sum over streams); no lower order is proved",
     ("hyper_residual", "backward", "coefficient_gradient", 0, "in1: g+x0"):

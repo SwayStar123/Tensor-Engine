@@ -27460,16 +27460,16 @@ W_out  out x hidden     n^-1        1         -       -     -   -        -
 b_out  out              1           1         -       -     -   -        -
 === pretrained_deep / sgd / default
   param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=aligned
-  param ln_attn: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
-  param W_q: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
-  param W_k: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
-  param W_v: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
-  param q_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=aligned
-  param k_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=aligned
-  param W_o: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
-  param ln_mlp: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
-  param W_up: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
-  param W_down: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
+  param ln_attn: sigma=1 mu=None grad_out=L^-1 n^-1 act=1 struct=aligned
+  param W_q: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=aligned
+  param W_k: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=aligned
+  param W_v: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=aligned
+  param q_norm: sigma=1 mu=None grad_out=L^-1 act=1 struct=aligned
+  param k_norm: sigma=1 mu=None grad_out=L^-1 act=1 struct=aligned
+  param W_o: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=aligned
+  param ln_mlp: sigma=1 mu=None grad_out=L^-1 n^-1 act=1 struct=aligned
+  param W_up: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=aligned
+  param W_down: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=aligned
   param ln_f: sigma=1 mu=None grad_out=n^-1 act=1 struct=aligned
   param unembed: sigma=n^-1 mu=None grad_out=1 act=1 struct=aligned
   forward tokens: 1
@@ -27541,27 +27541,27 @@ b_out  out              1           1         -       -     -   -        -
   grad unembed: 1
   grad ln_f: n^-1
   grad res_mlp: n^-1
-  grad W_down: L^(-1/2) n^-1
-  grad act: L^(-1/2) n^-1
-  grad W_up: L^(-1/2) n^-1
-  grad ln_mlp: L^(-1/2) n^-1
+  grad W_down: L^-1 n^-1
+  grad act: L^-1 n^-1
+  grad W_up: L^-1 n^-1
+  grad ln_mlp: L^-1 n^-1
   grad res_attn: n^-1
-  grad W_o: L^(-1/2) n^-1
-  grad merge: L^(-1/2) n^-1
-  grad attn: L^(-1/2) n^-1
-  grad probs: L^(-1/2) n^-1
-  grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^(-1/2) n^-1
-  grad W_v: L^(-1/2) n^-1
-  grad W_k: L^(-1/2) n^-1
-  grad W_q: L^(-1/2) n^-1
-  grad ln_attn: L^(-1/2) n^-1
+  grad W_o: L^-1 n^-1
+  grad merge: L^-1 n^-1
+  grad attn: L^-1 n^-1
+  grad probs: L^-1 n^-1
+  grad scores: L^-1 n^-1
+  grad k_norm: L^-1 n^-1
+  grad q_norm: L^-1 n^-1
+  grad W_v: L^-1 n^-1
+  grad W_k: L^-1 n^-1
+  grad W_q: L^-1 n^-1
+  grad ln_attn: L^-1 n^-1
   grad stream: n^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
@@ -27694,16 +27694,16 @@ ln_f     d_model                     1           1         -         -    -     
 unembed  vocab x d_model             n^-1        1         -         -    -     -        -
 === pretrained_deep / adam / default
   param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
-  param ln_attn: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_k: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_v: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param q_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
-  param k_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
-  param W_o: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param ln_mlp: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_up: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_down: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param ln_attn: sigma=1 mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_k: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_v: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param q_norm: sigma=1 mu=None grad_out=L^-1 act=1 struct=sign
+  param k_norm: sigma=1 mu=None grad_out=L^-1 act=1 struct=sign
+  param W_o: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param ln_mlp: sigma=1 mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_up: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_down: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=sign
   param ln_f: sigma=1 mu=None grad_out=n^-1 act=1 struct=sign
   param unembed: sigma=n^-1 mu=None grad_out=1 act=1 struct=sign
   forward tokens: 1
@@ -27775,27 +27775,27 @@ unembed  vocab x d_model             n^-1        1         -         -    -     
   grad unembed: 1
   grad ln_f: n^-1
   grad res_mlp: n^-1
-  grad W_down: L^(-1/2) n^-1
-  grad act: L^(-1/2) n^-1
-  grad W_up: L^(-1/2) n^-1
-  grad ln_mlp: L^(-1/2) n^-1
+  grad W_down: L^-1 n^-1
+  grad act: L^-1 n^-1
+  grad W_up: L^-1 n^-1
+  grad ln_mlp: L^-1 n^-1
   grad res_attn: n^-1
-  grad W_o: L^(-1/2) n^-1
-  grad merge: L^(-1/2) n^-1
-  grad attn: L^(-1/2) n^-1
-  grad probs: L^(-1/2) n^-1
-  grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^(-1/2) n^-1
-  grad W_v: L^(-1/2) n^-1
-  grad W_k: L^(-1/2) n^-1
-  grad W_q: L^(-1/2) n^-1
-  grad ln_attn: L^(-1/2) n^-1
+  grad W_o: L^-1 n^-1
+  grad merge: L^-1 n^-1
+  grad attn: L^-1 n^-1
+  grad probs: L^-1 n^-1
+  grad scores: L^-1 n^-1
+  grad k_norm: L^-1 n^-1
+  grad q_norm: L^-1 n^-1
+  grad W_v: L^-1 n^-1
+  grad W_k: L^-1 n^-1
+  grad W_q: L^-1 n^-1
+  grad ln_attn: L^-1 n^-1
   grad stream: n^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
@@ -27928,16 +27928,16 @@ ln_f     d_model                     1           1         -       -     -   -  
 unembed  vocab x d_model             n^-1        1         -       -     -   -        -
 === pretrained_deep / muon / default
   param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=flat
-  param ln_attn: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param W_k: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param W_v: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param q_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
-  param k_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
-  param W_o: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param ln_mlp: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_up: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param W_down: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param ln_attn: sigma=1 mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=flat
+  param W_k: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=flat
+  param W_v: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=flat
+  param q_norm: sigma=1 mu=None grad_out=L^-1 act=1 struct=sign
+  param k_norm: sigma=1 mu=None grad_out=L^-1 act=1 struct=sign
+  param W_o: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=flat
+  param ln_mlp: sigma=1 mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_up: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=flat
+  param W_down: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=flat
   param ln_f: sigma=1 mu=None grad_out=n^-1 act=1 struct=sign
   param unembed: sigma=n^-1 mu=None grad_out=1 act=1 struct=flat
   forward tokens: 1
@@ -28009,27 +28009,27 @@ unembed  vocab x d_model             n^-1        1         -       -     -   -  
   grad unembed: 1
   grad ln_f: n^-1
   grad res_mlp: n^-1
-  grad W_down: L^(-1/2) n^-1
-  grad act: L^(-1/2) n^-1
-  grad W_up: L^(-1/2) n^-1
-  grad ln_mlp: L^(-1/2) n^-1
+  grad W_down: L^-1 n^-1
+  grad act: L^-1 n^-1
+  grad W_up: L^-1 n^-1
+  grad ln_mlp: L^-1 n^-1
   grad res_attn: n^-1
-  grad W_o: L^(-1/2) n^-1
-  grad merge: L^(-1/2) n^-1
-  grad attn: L^(-1/2) n^-1
-  grad probs: L^(-1/2) n^-1
-  grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^(-1/2) n^-1
-  grad W_v: L^(-1/2) n^-1
-  grad W_k: L^(-1/2) n^-1
-  grad W_q: L^(-1/2) n^-1
-  grad ln_attn: L^(-1/2) n^-1
+  grad W_o: L^-1 n^-1
+  grad merge: L^-1 n^-1
+  grad attn: L^-1 n^-1
+  grad probs: L^-1 n^-1
+  grad scores: L^-1 n^-1
+  grad k_norm: L^-1 n^-1
+  grad q_norm: L^-1 n^-1
+  grad W_v: L^-1 n^-1
+  grad W_k: L^-1 n^-1
+  grad W_q: L^-1 n^-1
+  grad ln_attn: L^-1 n^-1
   grad stream: n^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
@@ -28162,16 +28162,16 @@ ln_f     d_model                     1           1         -                    
 unembed  vocab x d_model             n^-1        1         -                                                                                                                                                             -                                                                                                                                                             -                                                                                                                                                             -        -
 === pretrained_deep / hyperp / default
   param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
-  param ln_attn: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param W_k: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param W_v: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param q_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
-  param k_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
-  param W_o: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param ln_mlp: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_up: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param W_down: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param ln_attn: sigma=1 mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=flat
+  param W_k: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=flat
+  param W_v: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=flat
+  param q_norm: sigma=1 mu=None grad_out=L^-1 act=1 struct=sign
+  param k_norm: sigma=1 mu=None grad_out=L^-1 act=1 struct=sign
+  param W_o: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=flat
+  param ln_mlp: sigma=1 mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_up: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=flat
+  param W_down: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=flat
   param ln_f: sigma=1 mu=None grad_out=n^-1 act=1 struct=sign
   param unembed: sigma=n^-1 mu=None grad_out=1 act=1 struct=sign
   forward tokens: 1
@@ -28243,27 +28243,27 @@ unembed  vocab x d_model             n^-1        1         -                    
   grad unembed: 1
   grad ln_f: n^-1
   grad res_mlp: n^-1
-  grad W_down: L^(-1/2) n^-1
-  grad act: L^(-1/2) n^-1
-  grad W_up: L^(-1/2) n^-1
-  grad ln_mlp: L^(-1/2) n^-1
+  grad W_down: L^-1 n^-1
+  grad act: L^-1 n^-1
+  grad W_up: L^-1 n^-1
+  grad ln_mlp: L^-1 n^-1
   grad res_attn: n^-1
-  grad W_o: L^(-1/2) n^-1
-  grad merge: L^(-1/2) n^-1
-  grad attn: L^(-1/2) n^-1
-  grad probs: L^(-1/2) n^-1
-  grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^(-1/2) n^-1
-  grad W_v: L^(-1/2) n^-1
-  grad W_k: L^(-1/2) n^-1
-  grad W_q: L^(-1/2) n^-1
-  grad ln_attn: L^(-1/2) n^-1
+  grad W_o: L^-1 n^-1
+  grad merge: L^-1 n^-1
+  grad attn: L^-1 n^-1
+  grad probs: L^-1 n^-1
+  grad scores: L^-1 n^-1
+  grad k_norm: L^-1 n^-1
+  grad q_norm: L^-1 n^-1
+  grad W_v: L^-1 n^-1
+  grad W_k: L^-1 n^-1
+  grad W_q: L^-1 n^-1
+  grad ln_attn: L^-1 n^-1
   grad stream: n^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
@@ -28396,16 +28396,16 @@ ln_f     d_model                     1           1         -       -     -   -  
 unembed  vocab x d_model             n^-1        1         -       -     -   -        -
 === pretrained_deep / ngpt / default
   param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
-  param ln_attn: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_k: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_v: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param q_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
-  param k_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
-  param W_o: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param ln_mlp: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_up: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param W_down: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param ln_attn: sigma=1 mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_k: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_v: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param q_norm: sigma=1 mu=None grad_out=L^-1 act=1 struct=sign
+  param k_norm: sigma=1 mu=None grad_out=L^-1 act=1 struct=sign
+  param W_o: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param ln_mlp: sigma=1 mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_up: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=sign
+  param W_down: sigma=n^(-1/2) mu=None grad_out=L^-1 n^-1 act=1 struct=sign
   param ln_f: sigma=1 mu=None grad_out=n^-1 act=1 struct=sign
   param unembed: sigma=n^-1 mu=None grad_out=1 act=1 struct=sign
   forward tokens: 1
@@ -28477,27 +28477,27 @@ unembed  vocab x d_model             n^-1        1         -       -     -   -  
   grad unembed: 1
   grad ln_f: n^-1
   grad res_mlp: n^-1
-  grad W_down: L^(-1/2) n^-1
-  grad act: L^(-1/2) n^-1
-  grad W_up: L^(-1/2) n^-1
-  grad ln_mlp: L^(-1/2) n^-1
+  grad W_down: L^-1 n^-1
+  grad act: L^-1 n^-1
+  grad W_up: L^-1 n^-1
+  grad ln_mlp: L^-1 n^-1
   grad res_attn: n^-1
-  grad W_o: L^(-1/2) n^-1
-  grad merge: L^(-1/2) n^-1
-  grad attn: L^(-1/2) n^-1
-  grad probs: L^(-1/2) n^-1
-  grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^(-1/2) n^-1
-  grad W_v: L^(-1/2) n^-1
-  grad W_k: L^(-1/2) n^-1
-  grad W_q: L^(-1/2) n^-1
-  grad ln_attn: L^(-1/2) n^-1
+  grad W_o: L^-1 n^-1
+  grad merge: L^-1 n^-1
+  grad attn: L^-1 n^-1
+  grad probs: L^-1 n^-1
+  grad scores: L^-1 n^-1
+  grad k_norm: L^-1 n^-1
+  grad q_norm: L^-1 n^-1
+  grad W_v: L^-1 n^-1
+  grad W_k: L^-1 n^-1
+  grad W_q: L^-1 n^-1
+  grad ln_attn: L^-1 n^-1
   grad stream: n^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None

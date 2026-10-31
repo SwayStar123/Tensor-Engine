@@ -204,18 +204,38 @@ def act(x: torch.Tensor, fn: str) -> torch.Tensor:
     return ACTIVATIONS[fn](x)
 
 
+def per_group(x: torch.Tensor, dims: tuple[int, ...], split: tuple[int, int] | None, reduce) -> torch.Tensor:
+    """``reduce(grouped, axes)`` with the ``split`` axis (axis, groups) of ``x`` unflattened into (groups, rest) and
+    ``dims`` shifted to match, the result flattened back (no split: ``reduce(x, dims)``)."""
+    if split is None:
+        return reduce(x, dims)
+    axis, groups = split[0] % x.dim(), split[1]
+    grouped = x.unflatten(axis, (groups, -1))
+    return reduce(grouped, tuple(d + (d >= axis) for d in (d % x.dim() for d in dims))).flatten(axis, axis + 1)
+
+
 def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = None, eps: float = 1e-12,
-         kind: str = "rms", clamp: bool = False, channel_axis: int | None = None) -> torch.Tensor:
+         kind: str = "rms", clamp: bool = False, channel_axis: int | None = None,
+         split: tuple[int, int] | None = None) -> torch.Tensor:
     """Normalise over ``dims``, optionally times a gain along the trailing dims: "rms" (RMSNorm, entries of size 1),
     "layer" (centred first) or "l2" (unit L2 norm, entries of size D^-1/2). ``clamp``: the l2 norm is clamped below at
-    ``eps`` (``F.normalize``) instead of ``eps`` added to its square. ``channel_axis``: BatchNorm, a layer norm over
-    every other axis with its gain along that one."""
+    ``eps`` (``F.normalize``) instead of ``eps`` added to its square. ``channel_axis``: the gain lies along that axis;
+    without ``split``, BatchNorm (a layer norm over every other axis). ``split``: (axis, groups), the entries of that
+    reduced axis in ``groups`` contiguous groups, one statistic each (GroupNorm)."""
     dims = tuple(sorted(axis % x.dim() for axis in dims))
-    if channel_axis is not None:            # BatchNorm: torch's own kernel
+    if channel_axis is not None and split is None:      # BatchNorm: torch's own kernel
         channel = channel_axis % x.dim()
         if kind != "layer" or dims != tuple(k for k in range(x.dim()) if k != channel):
             raise ValueError(f"a channel axis is a layer norm's over every other axis, not a {kind} norm over {dims}")
         return F.batch_norm(x.movedim(channel, 1), None, None, gain, None, True, 0.0, eps).movedim(1, channel)
+    if channel_axis is not None and gain is not None:
+        gain = gain.reshape([gain.numel() if k == channel_axis % x.dim() else 1 for k in range(x.dim())])
+    if split is not None:
+        axis, groups = split[0] % x.dim(), split[1]
+        if axis not in dims or x.shape[axis] % groups:
+            raise ValueError(f"{groups} groups of axis {axis} (size {x.shape[axis]}) of a norm over {dims}")
+        out = per_group(x, dims, split, lambda grouped, axes: norm(grouped, axes, eps=eps, kind=kind, clamp=clamp))
+        return out if gain is None else out * gain
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
     if kind == "l2":

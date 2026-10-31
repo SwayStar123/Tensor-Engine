@@ -259,3 +259,59 @@ def test_clamped_l2_has_a_finite_gradient_at_zero_like_f_normalize():
     (expected,) = torch.autograd.grad(F.normalize(x, dim=-1, eps=1e-3).sum(), x)
     assert torch.isfinite(actual).all()
     torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.parametrize("channels_first", [False, True])
+@pytest.mark.parametrize("gain", [False, True])
+def test_grouped_reduction_executes_group_norm(gain, channels_first):
+    """A `Reduction` over the channels and positions in 2 channel groups centres and normalises each group over its
+    positions (`F.group_norm`), on the trailing channels of the token layout or on a physical channel axis."""
+    graph = Graph()
+    channels = graph.dim("channels", width=1)
+    x = graph.input("x", channels, encoding="dense")
+    axes = (1, 2) if channels_first else (2, 1)         # the channels, then the positions
+    over = Reduction.of(graph, (channels, Count(graph.seq)), "norm", (axes, 3), groups=2)
+    y = graph.norm(x, "norm", gain=gain, kind="layer", eps=1e-5, over=over)
+    if channels_first:
+        y.producer.attrs["channel_axis"] = 1
+    roles = parameter_roles(graph)
+    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], plain_step=True)
+             for name in graph.params}
+    engine = GraphModel(graph, None, rules, Shape({"channels": 4}, {"width": 2}, {})).double()
+    weight = None
+    if gain:
+        weight = engine.params[engine.key("norm", 0)]
+        with torch.no_grad():
+            weight.copy_(torch.linspace(-1.5, 2.0, 8, dtype=torch.float64))
+    inputs = torch.linspace(-1.3, 2.1, 2 * 5 * 8, dtype=torch.float64).reshape(2, 5, 8).sin()
+    if channels_first:
+        inputs = inputs.movedim(-1, 1).contiguous()
+    inputs.requires_grad_()
+    _, values = engine(None, inputs={"x": inputs}, record=True, retain_grad=True)
+    expected = F.group_norm(inputs if channels_first else inputs.movedim(-1, 1), 2, weight, None, 1e-5)
+    actual = values[y.name][0]
+    torch.testing.assert_close(actual, expected if channels_first else expected.movedim(1, -1))
+    projection = torch.linspace(-0.7, 1.1, actual.numel(), dtype=torch.float64).reshape_as(actual)
+    (actual_grad,) = torch.autograd.grad((actual * projection).sum(), inputs, retain_graph=True)
+    (expected_grad,) = torch.autograd.grad(
+        (expected * (projection if channels_first else projection.movedim(-1, 1))).sum(), inputs)
+    torch.testing.assert_close(actual_grad, expected_grad)
+    assert str(over) == f"(channels,None~{graph.seq})@{axes[0]},{axes[1]}/2"
+    with pytest.raises(ValueError, match="2 groups split one reduced feature dim"):
+        Reduction.of(graph, (Count(graph.seq),), "norm", ((1,), 3), groups=2)
+    with pytest.raises(ValueError, match="a group count is a positive int"):
+        Reduction.of(graph, (channels,), "norm", groups=0)
+
+
+def test_grouped_rms_reduction_normalises_each_channel_group_over_its_positions():
+    graph = Graph()
+    channels = graph.dim("channels", width=1)
+    x = graph.input("x", channels, encoding="dense")
+    over = Reduction.of(graph, (channels, Count(graph.seq)), "norm", ((2, 1), 3), groups=2)
+    y = graph.norm(x, "norm", gain=False, kind="rms", eps=1e-5, over=over)
+    engine = GraphModel(graph, None, {}, Shape({"channels": 4}, {"width": 2}, {})).double()
+    inputs = torch.linspace(-1.3, 2.1, 2 * 5 * 8, dtype=torch.float64).reshape(2, 5, 8).sin()
+    _, values = engine(None, inputs={"x": inputs}, record=True)
+    grouped = inputs.reshape(2, 5, 2, 4)
+    expected = grouped / (grouped.pow(2).mean((1, 3), keepdim=True) + 1e-5).sqrt()
+    torch.testing.assert_close(values[y.name][0], expected.reshape(2, 5, 8))

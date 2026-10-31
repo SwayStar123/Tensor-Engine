@@ -26,6 +26,7 @@ from tensor_engine.primitives import of
 from tensor_engine.graph import Count
 from tensor_engine.torch_ops import Context
 from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.primitives.linear import read_fans
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -307,6 +308,19 @@ def test_runtime_id_comparison_is_rejected():
         trace(RuntimeMask, lambda _: (next(examples),), (8, 16), {"ids": "BT"})
 
 
+def test_normalised_integer_ids_are_rejected():
+    class NormalisedIds(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, ids):
+            return F.normalize(ids.float(), dim=-1)
+
+    with pytest.raises(FrontendError, match=r"normalize: integer ids have no tensor to lay out; they enter the "
+                                            r"network only through an embedding"):
+        trace(NormalisedIds, lambda _: (torch.zeros(2, 4, dtype=torch.long),), (8, 16), {"ids": "BT"})
+
+
 @pytest.mark.parametrize("operation", ["le", "eq"])
 @pytest.mark.parametrize("operand", ["positions", "buffer"])
 @pytest.mark.parametrize("all_keywords", [False, True])
@@ -323,7 +337,9 @@ def test_keyword_runtime_id_comparison_is_rejected(operation, operand, all_keywo
             mask = compare(input=positions, other=ids) if all_keywords else compare(positions, other=ids)
             return self.embed(ids) * mask.unsqueeze(-1)
 
-    with pytest.raises(FrontendError, match=rf"unsupported op.*{operation}"):
+    # against a buffer the comparison is a feature map of the ids (`frontend.FEATURE_MAP_USE`)
+    reason = rf"unsupported op.*{operation}" if operand == "positions" else "only through a linear map"
+    with pytest.raises(FrontendError, match=reason):
         trace(RuntimeMask, lambda _: (torch.zeros(2, 4, dtype=torch.long),), (8, 16), {"ids": "BT"})
 
 
@@ -335,7 +351,7 @@ def test_sym_size_on_physical_layout_is_metadata_only():
 
         def forward(self, x):
             height = torch.ops.aten.sym_size.int(x, 2)
-            return x * height
+            return x.reshape(x.shape[0], x.shape[1], height, -1)
 
     trace(SpatialSize, lambda _: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
 
@@ -2181,7 +2197,7 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     uses = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
     by_input_transpose = {op.inputs[0].dims[-1].size: op.attrs["transpose"] for op in uses}
     assert by_input_transpose == {Mono.of(a=1): view_first is False, Mono.of(b=1): view_first is True}
-    by_input_fan = {op.inputs[0].dims[-1].size: traced.graph.fans(op) for op in uses}
+    by_input_fan = {op.inputs[0].dims[-1].size: read_fans(op) for op in uses}
     assert by_input_fan == {
         Mono.of(a=1): (Mono.of(a=1), Mono.of(b=1)),
         Mono.of(b=1): (Mono.of(b=1), Mono.of(a=1)),
@@ -2237,7 +2253,7 @@ def test_rectangular_keyword_permutation_parameter_view_preserves_fans_and_execu
     traced = trace(Shared, example, None, {"x_a": "BF", "x_b": "BF"},
                    axes={"a": (4, 8), "b": (6, 18)})
     uses = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
-    by_input_fan = {op.inputs[0].dims[-1].size: traced.graph.fans(op) for op in uses}
+    by_input_fan = {op.inputs[0].dims[-1].size: read_fans(op) for op in uses}
     assert by_input_fan == {
         Mono.of(a=1): (Mono.of(a=1), Mono.of(b=1)),
         Mono.of(b=1): (Mono.of(b=1), Mono.of(a=1)),
@@ -2390,8 +2406,9 @@ def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
 
 
 @pytest.mark.parametrize("operation, dtype, reason", [
-    ("ones_like", torch.bfloat16, "not an elementwise map"),
-    ("ones_like", torch.float64, "not an elementwise map"),
+    # ones_like reads only the parameter's shape: a fixed table, growing with width
+    ("ones_like", torch.bfloat16, "table that grows with a scaling axis"),
+    ("ones_like", torch.float64, "table that grows with a scaling axis"),
     ("softmax_dtype", torch.bfloat16, "parameter view of 'weight'.*executable"),
         ("ones_buffer", torch.bfloat16, "requires a fixed O\\(1\\) initial constant"),
     ("to_int", torch.float32, "not an elementwise map"),
@@ -2452,7 +2469,7 @@ def test_cast_probing_preserves_buffers_and_recorded_values(dtype, monkeypatch):
     traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"},
                    check=False)  # GraphModel does not execute stateful buffer mutation.
     assert not traced.constant_parameter_maps
-    assert len(records) == 2
+    assert len(records) == 4          # two builds, each recorded at its dtype and in float64 (`_exact_record`)
     for model, before in models:
         assert torch.equal(model.buf, before)
     for values, snapshots in records:
@@ -2589,8 +2606,8 @@ def test_normalize_epsilon_is_the_executed_clamp():
 
 
 def test_normalize_rejects_what_it_cannot_state():
-    """An eps that differs between builds, a position axis whose count has no runtime lineage (ids from arange), and a
-    value whose torch axes the trace does not carry (the embedding of arange has implicit positions)."""
+    """An eps that differs between builds and a position axis whose count has no runtime lineage (ids from arange
+    expanded over the batch); unexpanded, the arange is a fixed index table, whose embedding rejects first."""
     class Eps(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -2615,7 +2632,7 @@ def test_normalize_rejects_what_it_cannot_state():
     with pytest.raises(FrontendError, match="normalize: F.normalize epsilon differs between builds"):
         trace(Eps, lambda m: (torch.randn(2, 3, m.width),), (8, 16), {"x": "BTF"})
     for expand, message in ((True, "normalize: a reduction over a position axis of unknown count"),
-                            (False, "normalize: F.normalize of a value with untraced")):
+                            (False, "embedding: an embedding read at a fixed index table")):
         with pytest.raises(FrontendError, match=message):
             trace(lambda position=4: Arange(position, expand), lambda m: (torch.randn(2, m.position, 3),), None,
                   {"x": "BTF"}, axes={"position": (4, 8)})
@@ -4752,7 +4769,8 @@ def test_non_token_layout_scalar_multiplication_executes_exactly():
 
 @pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("operation", ["add", "multiply"])
-def test_equal_shape_width_dependent_table_rejects(check, operation):
+def test_equal_shape_width_dependent_table_rejects_or_scales(check, operation):
+    """Added, a width-dependent table is no fixed offset; multiplied, a one-element table is a scalar constant."""
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -4763,8 +4781,12 @@ def test_equal_shape_width_dependent_table_rejects(check, operation):
             y = self.proj(x)
             return y + self.table if operation == "add" else y * self.table
 
-    with pytest.raises(FrontendError, match="fixed table values differ"):
-        trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+    if operation == "add":
+        with pytest.raises(FrontendError, match="fixed table values differ"):
+            trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+    else:
+        traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+        assert [op.attrs["factor"] for op in traced.graph.ops if op.kind == "scale"] == [n(1)]
 
 
 @pytest.mark.parametrize("check", [False, True])
@@ -5011,7 +5033,7 @@ def test_fixed_table_products_execute_or_reject_reciprocal(operation, check, val
         def __init__(self, width):
             super().__init__()
             self.proj = nn.Linear(3, width)
-            self.register_buffer("table", torch.tensor([value]))
+            self.register_buffer("table", torch.full((3, 1), value))      # one entry per position
 
         def forward(self, x):
             y = self.proj(x)
@@ -6252,7 +6274,7 @@ def test_broadcast_expansion_dimensions_fans_outputs_and_gradients(check, parame
     assert [traced.base_sizes[d.name] for d in expand.inputs[0].dims] == [1]
     assert [traced.base_sizes[d.name] for d in expand.output.dims] == [3]
     gain = next(op for op in traced.graph.ops if op.param is traced.graph.params["gain"])
-    assert traced.graph.fans(gain) == (Mono(), Mono())
+    assert read_fans(gain) == (Mono(), Mono())
     model = Model(4)
     inputs = (torch.randn(2, 1),)
     gm = _symbolic_trace(model, inputs)
@@ -6285,11 +6307,11 @@ def test_functional_linear_maps_only_last_feature_axis(check, bias):
     assert [traced.base_sizes[d.name] for d in p.in_dims] == [4]
     assert [traced.base_sizes[d.name] for d in p.out_dims] == [6]
     linear = next(op for op in traced.graph.ops if op.param is p)
-    assert traced.graph.fans(linear) == (Mono(), n(1))
+    assert read_fans(linear) == (Mono(), n(1))
     assert [traced.base_sizes[d.name] for d in linear.output.dims] == [2, 3, 6]
     assert linear.attrs["uses"] == Mono.of(head_a=1, head_b=1)
     downstream = next(op for op in traced.graph.ops if op.param is traced.graph.params["read"])
-    assert traced.graph.fans(downstream) == (n(1), Mono())
+    assert read_fans(downstream) == (n(1), Mono())
     assert [traced.base_sizes[d.name] for d in downstream.output.dims] == [2, 3, 2]
     model = Model(6, 2, 3)
     inputs = example(model)
@@ -6605,7 +6627,7 @@ def test_handlers_materialize_metadata_layout_or_reject(operation):
             return y.flatten(2).transpose(1, 2)
 
     inputs = (torch.randn(2, 4, 3),)
-    rejected = {"offset", "detach", "dropout", "repeat", "softmax", "softmax_position", "normalize",
+    rejected = {"offset", "detach", "repeat", "softmax", "softmax_position", "normalize",
                 "linear", "matmul", "slice", "feature_slice"}
     if operation == "repeat":
         native = Model(4)(*inputs)

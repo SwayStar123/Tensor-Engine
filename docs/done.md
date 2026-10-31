@@ -4,6 +4,26 @@
   own position extent, checked on the executed path (3 seed blocks, nulls); `require_square_first_step` is gone; joint
   masks, empty rows, appended keys, top-k, sinks, queries off the loss length and unequal-extent soft caps reject.
 
+- **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
+  routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
+  the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
+  `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`: its submodule shadowed the lazy export.
+- **P0.10.3 frontend reach for current community models (2026-10-25).** transformers 5 / diffusers / timm models trace
+  through Dynamo; the corpus traces and derives 11 of 16 models (was 1 of 5 at current versions) and rejects the rest
+  with exact reasons. General rules: functions of position indices and fixed tables (shape-built causal and window
+  masks, rotary angles) are fixed tables; hand-written RMS norms and registry activation formulas canonicalise to the
+  identical op; activation options select registry entries (`gelu_tanh`; unknown options reject instead of silently
+  tracing the default); empty concat operands drop (KV cache); copies among features (`repeat_kv`); batch x position
+  flattening for row-wise maps (GPT-2's Conv1D via addmm); Dynamo-inlined Conv2d refolds to its module; one-element
+  buffers are scalar constants; integer-input feature maps (timestep embeddings) enter as stated dense inputs;
+  GroupNorm is a norm over a grouped `Reduction` (each channel group and the positions). The check
+  computes through explicit float casts in float64. Fixed: Dynamo `sym_size` reads were untracked runtime extents,
+  Dynamo value names collided with renamed inputs, a class token's concat extent read the patch count, a feature concat
+  of conv-layout tensors joined along the wrong axis, and a reshape after a pending transpose read the untransposed
+  tensor.
+- **Paper references sourced (2026-10-25).** All 205 `PAPER_CLAIM_RECORDS` fields parse from literal TeX (prose
+  depth-coherence claims as checked quotes); `UNSOURCED_PAPER_CLAIMS` is gone. New records: spectral parametrization,
+  Moonlight's and Jordan's Muon, Modula, nGPT. New notes: Lion, Adafactor, Shampoo, Hyper-Connections, mHC.
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
   Norm rules read the `Reduction` record (BatchNorm couples slots), the new position reductions have liveness and
@@ -11,6 +31,13 @@
   `Stiefel` / `SpectralBall` compose with DUAL (tested). First-step signals keep their position variances through an
   activation's and a dropout's backward (both had reset them to 1), checked against executed signals behind a
   position selection.
+- **P0.7.4 propagation split, partial (2026-10-25).** Zero-init residual branches derive at alpha = 1/2;
+  parameter-on-change terms route by the acting map (init map: PROP, independent over depth; grown map: PROP_GROWN,
+  coherent), each reading with its own assumption; depth_read routes its output terms and checks every logit change,
+  including a random query's on a changed (unit) key.
+  A grown-map response through a stream requires per-block action at most L^-1 (`forced_response_near_identity`,
+  proved, under the stated near-identity premise). Lean keeps 3 channels (decision B): `prop` reads max(PROP,
+  PROP_GROWN) independently; the gap is recorded in `docs/formalization.md`. Evidence: findings 2026-10-15.
 
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
@@ -19,6 +46,18 @@
   (`Primitive.local_along`, per input; position-mixing ops densify), one reverse pass per group
   (`route.carried_selections`); a union of two routes' selections is rejected. Routed rules state the route's balance
   and spread and the coherence step. Measured on the executed route with router-dependent weights (3 seeds).
+
+- **P0.8.2 one source for the rules, first fragment (2026-10-23).** 22 of 40 kinds write their exponent rules once in a
+  rule language (`tensor_engine/rulelang`, `Primitive.rule_set`), evaluated in Python and generated into
+  `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`); their hand-written Python and Lean rules are deleted,
+  and spatial_pool / spatial_transform enter the Lean model. `Saturate` calls the context's saturate in
+  Python (the piecewise minimum, an Envelope for unordered monomials) and is the ordered choice in Lean: equal on
+  ordered inputs, an upper bound otherwise; the symbolic affine branch (`_LPContext.minimum`), including the LP rows and
+  disjunction, remains Python-only and outside `LangSound`. A negative `Scale` of a multi-term argument raises in
+  Python only.
+  Soundness once for the language (`LangSound.lean`, including a `minimum` case no derivation uses yet), with
+  `GenFwdHyp` for every activation and every identity rule.
+  Remaining: todo P0.8.2.
 
 - **Growing position sum/mean forward rules (2026-10-22).** Reductions without reachable trainable parameters use the
   stated CLT initialisation rule and analytic input-gradient factor. Graphs with reachable trainable parameters reject

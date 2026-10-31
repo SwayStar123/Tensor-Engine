@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rules
+from .. import provenance, rulelang
 from ..capture import shifted
-from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
-from ..exponents import ONE
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, no_rule
+from ..rulelang import DX, G, ONE_, X, claim, present
 from .base import Primitive
 from .dependence import pointwise
 
@@ -19,8 +18,6 @@ class Offset(Primitive):
     layout_preserving = True
     equivariant = True
     affine = True
-
-    claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD")
 
     builders = ("offset",)
 
@@ -38,14 +35,10 @@ class Offset(Primitive):
         return shifted(laws[0])
 
     # ----- theory: x + c, c a fixed O(1) constant ------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return ADD_FORWARD.exponent(a=xs[0], b=ONE)
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._present(ADD_BOUND, a=dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return ADD_BACKWARD.exponent(g=g)
+    rule_set = rulelang.RuleSet(
+        "offset", forward=claim("ADD_FORWARD", a=X, b=ONE_), delta=present("ADD_BOUND", a=DX),
+        backward=(claim("ADD_BACKWARD", g=G),))
+    claims = rule_set.claims()
 
     def equivariant_at(self, op):
         return "table" not in op.attrs      # a table may differ between slices

@@ -1,12 +1,12 @@
 """add: a + b of two activations with the same dims."""
 from __future__ import annotations
 
-from .. import provenance, rules
+from .. import provenance, rulelang
 from ..capture import join_scaled, leading_indices
-from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
+from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import SHIFTS, Primitive, mix, passes
 from .dependence import pointwise
 
@@ -18,8 +18,6 @@ class Add(Primitive):
     equivariant = True
     affine = True
     sums_operands = True
-
-    claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD")
 
     builders = ("add",)
 
@@ -35,14 +33,10 @@ class Add(Primitive):
         return leading_indices([scales[t.name] for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return ADD_FORWARD.exponent(a=xs[0], b=xs[1])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._present(ADD_BOUND, a=dxs[0], b=dxs[1])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [*ADD_BACKWARD.exponent(g=g), *ADD_BACKWARD.exponent(g=g)]
+    rule_set = rulelang.RuleSet(
+        "add", forward=claim("ADD_FORWARD", a=X, b=Input(1)), delta=present("ADD_BOUND", a=DX, b=Change(1)),
+        backward=(claim("ADD_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)))
+    claims = rule_set.claims()
 
     def carried(self, op):
         return op.inputs

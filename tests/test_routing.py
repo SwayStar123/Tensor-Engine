@@ -34,14 +34,21 @@ from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.linear import ROUTED_SIGN_COHERENCE, _positions
+from tensor_engine.primitives.linear import POSITIONS, ROUTED_SIGN_COHERENCE
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, MOE_BASE, SPREAD_ROUTING, moe_block, route
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
+from tensor_engine.primitives.linear import read_fans
+from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
 from tests import references as ref
 
 F_ = Fraction
+
+
+def _positions(op):
+    """P_eff the use's weight gradient sums over (`primitives.linear.POSITIONS`)."""
+    return semantics.quantity(POSITIONS, op)
 
 
 class RoutingModule(nn.Module):
@@ -61,11 +68,11 @@ class RoutingModule(nn.Module):
 def test_param_shape_and_fans_of_a_group():
     g = Graph()
     d, e, f = g.dim("d", width=1), g.dim("experts", experts=1), g.dim("f", width=1)
-    g.grouped(g.input("x", d), e, f, "W")
+    g.grouped(g.input("x", d, encoding="dense"), e, f, "W")
     p = g.params["W"]
     assert p.shape == (e, f, d) and p.group_dims == (e,) and p.group == e.size
     assert (p.fan_in, p.fan_out) == (d.size, f.size)        # a member's fans: the group is not a fan
-    assert Graph.fans(g.ops[0]) == (d.size, f.size)
+    assert read_fans(g.ops[0]) == (d.size, f.size)
 
 
 def test_batched_and_broadcast_dims():
@@ -1101,3 +1108,14 @@ def test_a_parameter_used_with_different_exposures_is_rejected():
                     exposure_constant=Fraction(1, 2))
     with pytest.raises(ValueError, match="W: parameter uses have different data exposures"):
         parameterize(derive_for(g, ADAM), ADAM)
+
+
+def test_a_routed_use_without_its_support_is_rejected():
+    # `Graph.route` sets the group and the support together; one without the other must not read as a dense use
+    g = Graph()
+    d, e, f = g.dim("d"), g.dim("experts", experts=1), g.dim("f")
+    op = g.linear(g.input("x", d), f, "W").producer
+    op.attrs["support_over"] = e
+    p = rules.ParamScales(Mono.of(width=F_(-1, 2)), Mono.of(width=-1))
+    with pytest.raises(KeyError, match="attrs\\[support\\]"):
+        rules.delta(op, [Mono()], [None], p, _Ctx())
