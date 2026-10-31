@@ -261,4 +261,16 @@ lemma measurable_upd (a c : Fin n → ℝ) (e : ℝ) : Measurable (upd a c e) :=
   unfold upd
   fun_prop
 
+lemma abs_upd_le (a c : Fin n → ℝ) {e : ℝ} (he : 0 < e) (x : Fin n → ℝ) :
+    |upd a c e x| ≤ (∑ k, |a k| * |x k|) / e := by
+  unfold upd
+  rw [abs_div, abs_of_pos (by positivity : 0 < Real.sqrt (∑ k, c k * x k ^ 2) + e)]
+  have hnum : |∑ k, a k * x k| ≤ ∑ k, |a k| * |x k| :=
+    (Finset.abs_sum_le_sum_abs _ _).trans_eq (by simp [abs_mul])
+  calc |∑ k, a k * x k| / (Real.sqrt (∑ k, c k * x k ^ 2) + e)
+      ≤ (∑ k, |a k| * |x k|) / (Real.sqrt (∑ k, c k * x k ^ 2) + e) :=
+        div_le_div_of_nonneg_right hnum (by positivity)
+    _ ≤ (∑ k, |a k| * |x k|) / e :=
+        div_le_div_of_nonneg_left (by positivity) he (by linarith [Real.sqrt_nonneg (∑ k, c k * x k ^ 2)])
+
 end TensorEngine.AdamSde

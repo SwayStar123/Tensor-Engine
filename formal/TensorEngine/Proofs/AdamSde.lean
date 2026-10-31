@@ -1,7 +1,10 @@
 /- Proofs for `tensor_engine/claims/adam_sde.py`: one coordinate of the Adam step under iid N(0, 1) gradient
-   innovations, for general weight rows (helpers in `AdamSde/Basic.lean` and `AdamSde/Bounds.lean`). -/
+   innovations, for general weight rows (helpers in `AdamSde/`), and its identification with the executed
+   `Ops.adamUpdate`. -/
 import TensorEngine.Generated.AdamSde
-import TensorEngine.Proofs.AdamSde.Bounds
+import TensorEngine.Proofs.AdamSde.Fourth
+import TensorEngine.Proofs.AdamSde.Shift
+import TensorEngine.Proofs.AdamSde.Tie
 
 open MeasureTheory ProbabilityTheory
 
@@ -23,18 +26,6 @@ theorem adam_sde_scale_invariance_identity_holds : adam_sde_scale_invariance_ide
     show s * Real.sqrt (∑ k, c k * (f / s + ξ k) ^ 2) + e * s
       = s * (Real.sqrt (∑ k, c k * (f / s + ξ k) ^ 2) + e) by ring,
     mul_div_mul_left _ _ hs.ne']
-
-private lemma abs_upd_le {n : ℕ} (a c : Fin n → ℝ) {e : ℝ} (he : 0 < e) (x : Fin n → ℝ) :
-    |upd a c e x| ≤ (∑ k, |a k| * |x k|) / e := by
-  unfold upd
-  rw [abs_div, abs_of_pos (by positivity : 0 < Real.sqrt (∑ k, c k * x k ^ 2) + e)]
-  have hnum : |∑ k, a k * x k| ≤ ∑ k, |a k| * |x k| :=
-    (Finset.abs_sum_le_sum_abs _ _).trans_eq (by simp [abs_mul])
-  calc |∑ k, a k * x k| / (Real.sqrt (∑ k, c k * x k ^ 2) + e)
-      ≤ (∑ k, |a k| * |x k|) / (Real.sqrt (∑ k, c k * x k ^ 2) + e) :=
-        div_le_div_of_nonneg_right hnum (by positivity)
-    _ ≤ (∑ k, |a k| * |x k|) / e :=
-        div_le_div_of_nonneg_left (by positivity) he (by linarith [Real.sqrt_nonneg (∑ k, c k * x k ^ 2)])
 
 private lemma integrable_upd_shift {n : ℕ} {μ : Measure ℝ} [IsProbabilityMeasure μ]
     (h1 : Integrable (fun y : ℝ => y) μ) (a c : Fin n → ℝ) {e : ℝ} (he : 0 < e) (r : ℝ) :
@@ -112,6 +103,33 @@ theorem adam_sde_cross_covariance_identity_holds : adam_sde_cross_covariance_ide
     have h2 : 0 ≤ ψ c₂ ω := by simp only [ψ]; positivity
     positivity
 
+theorem adam_sde_susceptibility_identity_holds : adam_sde_susceptibility_identity := by
+  intro Ω _ _ n ξ a c e hind hlaw he u
+  have hshift : ∀ r, Measurable fun (x : Fin n → ℝ) (k : Fin n) => x k + r := fun r => by fun_prop
+  have hR : (fun r => ∫ ω, u r ω) = fun r => ∫ x, upd a c e (fun k => x k + r) ∂γ n := funext fun r => by
+    rw [← integral_vec hind hlaw (F := fun x => upd a c e (fun k => x k + r))
+      ((measurable_upd a c e).comp (hshift r))]
+    congr 1
+    funext ω
+    simp only [u, upd, add_comm]
+  have hD : ∀ r, ∫ ω, u r ω * ∑ k, ξ k ω = ∫ x, upd a c e (fun k => x k + r) * ∑ k, x k ∂γ n := fun r => by
+    rw [← integral_vec hind hlaw (F := fun x => upd a c e (fun k => x k + r) * ∑ k, x k)
+      (((measurable_upd a c e).comp (hshift r)).mul (by fun_prop : Measurable fun x : Fin n → ℝ => ∑ k, x k))]
+    congr 1
+    funext ω
+    simp only [u, upd, add_comm]
+  refine ⟨fun r => ?_, ?_⟩
+  · rw [hR, hD]
+    exact hasDerivAt_R a c he r
+  · have h := hasDerivAt_R a c he (n := n) 0
+    simp only [add_zero] at h
+    rw [hR]
+    convert h using 1
+    rw [integral_upd_mul_sum a c he]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    congr 1
+    exact integral_vec hind hlaw (F := fun x => x k ^ 2 / (Real.sqrt (∑ l, c l * x l ^ 2) + e)) (by fun_prop)
+
 theorem adam_sde_susceptibility_bounds_identity_holds : adam_sde_susceptibility_bounds_identity := by
   intro Ω _ _ n ξ a c e hind hlaw he ha0 hc0 ha hc J
   set I : Fin n → ℝ := fun k => ∫ x, x k ^ 2 / (Real.sqrt (∑ l, c l * x l ^ 2) + e) ∂γ n
@@ -150,6 +168,78 @@ theorem adam_sde_denominator_second_moment_identity_holds : adam_sde_denominator
   rw [integral_div, h2, div_le_iff₀ (by positivity)]
   have hs : 0 ≤ ∑ k, c k ^ 2 := Finset.sum_nonneg fun k _ => sq_nonneg _
   nlinarith [mul_nonneg hs (pow_nonneg (sq_nonneg r) 2)]
+
+theorem adam_sde_denominator_fourth_moment_identity_holds : adam_sde_denominator_fourth_moment_identity := by
+  intro Ω _ _ n ξ c r hind hlaw hc V
+  have h4 : ∫ ω, (V ω - (1 + r ^ 2)) ^ 4 =
+      48 * (1 + 4 * r ^ 2) * ∑ k, c k ^ 4 + 12 * (1 + 2 * r ^ 2) ^ 2 * (∑ k, c k ^ 2) ^ 2 := by
+    rw [integral_vec hind hlaw (F := fun x => (∑ k, c k * (r + x k) ^ 2 - (1 + r ^ 2)) ^ 4) (by fun_prop),
+      integral_V_four c hc r]
+  refine ⟨h4, ?_⟩
+  have hr : 0 < 1 + r ^ 2 := by positivity
+  have hn : ∀ ω, (V ω / (1 + r ^ 2) - 1) ^ 4 = (V ω - (1 + r ^ 2)) ^ 4 / (1 + r ^ 2) ^ 4 := fun ω => by
+    field_simp
+  simp_rw [hn]
+  rw [integral_div, h4, div_le_iff₀ (by positivity)]
+  have h4s : 0 ≤ ∑ k, c k ^ 4 := Finset.sum_nonneg fun k _ => by positivity
+  have h2s : 0 ≤ (∑ k, c k ^ 2) ^ 2 := sq_nonneg _
+  have hr2 := sq_nonneg r
+  have a1 : 1 + 4 * r ^ 2 ≤ (1 + r ^ 2) ^ 4 := by nlinarith [pow_nonneg hr2 2, pow_nonneg hr2 3, pow_nonneg hr2 4]
+  have a2 : (1 + 2 * r ^ 2) ^ 2 ≤ (1 + r ^ 2) ^ 4 := by
+    nlinarith [pow_nonneg hr2 2, pow_nonneg hr2 3, pow_nonneg hr2 4]
+  nlinarith [mul_le_mul_of_nonneg_left a1 h4s, mul_le_mul_of_nonneg_left a2 h2s]
+
+theorem adam_sde_denominator_window_identity_holds : adam_sde_denominator_window_identity := by
+  intro Ω _ _ n K ξ c r lam hind hlaw hc hlam V
+  have hset : {ω | ∃ t, lam ≤ |V t ω / (1 + r ^ 2) - 1|} =
+      ⋃ t, {ω | lam ^ 4 ≤ (V t ω / (1 + r ^ 2) - 1) ^ 4} := by
+    ext ω
+    simp only [Set.mem_ofPred_eq, Set.mem_iUnion]
+    refine exists_congr fun t => ?_
+    rw [show (V t ω / (1 + r ^ 2) - 1) ^ 4 = |V t ω / (1 + r ^ 2) - 1| ^ 4 by
+      rw [show (4 : ℕ) = 2 * 2 from rfl, pow_mul, pow_mul, sq_abs]]
+    exact (pow_le_pow_iff_left₀ hlam.le (abs_nonneg _) (by norm_num)).symm
+  rw [hset]
+  refine (measureReal_iUnion_fintype_le _).trans (Finset.sum_le_sum fun t _ => ?_)
+  have hr : 0 < 1 + r ^ 2 := by positivity
+  have hint : Integrable (fun ω => (V t ω / (1 + r ^ 2) - 1) ^ 4) := by
+    have hV : ∀ x : Fin n → ℝ, ((∑ k, c t k * (r + x k) ^ 2) / (1 + r ^ 2) - 1) ^ 4 =
+        (∑ k, c t k * wfun r (x k)) ^ 4 / (1 + r ^ 2) ^ 4 := fun x => by
+      rw [← sum_c_wfun (c t) (hc t) r x]
+      field_simp
+    exact integrable_vec hind hlaw (F := fun x => ((∑ k, c t k * (r + x k) ^ 2) / (1 + r ^ 2) - 1) ^ 4)
+      (by simp_rw [hV]; exact (integrable_V_four (c t) r).div_const _)
+  have hm := mul_meas_ge_le_integral_of_nonneg (Filter.Eventually.of_forall fun ω => by
+    simp only [Pi.zero_apply]
+    rw [show (4 : ℕ) = 2 * 2 from rfl, pow_mul]
+    positivity) hint (lam ^ 4)
+  have hb := (adam_sde_denominator_fourth_moment_identity_holds n ξ (c t) r hind hlaw (hc t)).2
+  rw [le_div_iff₀ (by positivity), mul_comm]
+  exact hm.trans hb
+
+theorem adam_sde_executed_tie_identity_holds : adam_sde_executed_tie_identity := by
+  intro K b1 b2 f s e ξ hb10 hb11 hb20 hb21 hs a c
+  refine ⟨emaRow_nonneg hb10 hb11, sum_emaRow hb10 hb11, emaRow_nonneg hb20 hb21, sum_emaRow hb20 hb21,
+    fun t => ?_⟩
+  show _ = (∑ k, emaRow b1 t k * (f / s + ξ ((k : ℕ) + 1))) /
+    (Real.sqrt (∑ k, emaRow b2 t k * (f / s + ξ ((k : ℕ) + 1)) ^ 2) + e)
+  rw [Ops.adamUpdate_eq, sum_emaRow_mul b1 t (fun j => f / s + ξ j),
+    sum_emaRow_mul b2 t (fun j => (f / s + ξ j) ^ 2)]
+  exact adam_sde_scale_invariance_identity_holds _ _ _ _ f s e hs
+
+theorem adam_sde_ema_rho_identity_holds : adam_sde_ema_rho_identity := fun _ _ hb0 hb1 ht =>
+  sum_emaWeight_sq hb0 hb1 ht
+
+theorem adam_sde_var_m_lower_identity_holds : adam_sde_var_m_lower_identity := by
+  intro n K a ha
+  have hW : ∑ k, ∑ t, a t k = K := by
+    rw [Finset.sum_comm]
+    simp [ha]
+  refine ⟨hW, ?_⟩
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun _ : Fin n => (1 : ℝ)) (fun k => ∑ t, a t k)
+  simp only [one_mul, one_pow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one] at hcs
+  rw [hW] at hcs
+  exact hcs
 
 theorem adam_sde_integrated_covariance_identity_holds : adam_sde_integrated_covariance_identity := by
   intro Ω _ _ n K ξ a c e hind hlaw he ha hc0 hc ψ S M W

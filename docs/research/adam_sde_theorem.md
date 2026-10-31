@@ -353,9 +353,267 @@ fixes 1−β2 ∝ B/D, and the slow class's joint convergence); (H2) Gaussian in
 increment are controlled, at the Θ level, plus the hybrid/slow constants); (H4) the exact value of Var S_K(r)/K at r ≠ 0
 (only Θ for |r| ≤ r*); (H5) the β clocks are declared by the memory class.
 
-## Muon (executed polynomial)
+## Muon (executed polynomial): susceptibility under a spectral condition, and a counterexample
 
-Φ = `Ops.orthogonalise` (Frobenius normalisation + ε, five shipped quintic steps), Y = F + G, G a centred Gaussian
-matrix with covariance Σ, ε co-scaled. (M1) Φ is odd and scale covariant, so E Φ(G) = 0 for every Σ. (M2) the
-susceptibility operator J_Σ = D_F E Φ(F + G)|_{F=0}: positive definite under a spectral condition on Σ (to be
-found), or a degenerating-spectrum family with λ_min(J_Σ) ≤ 0 (counterexample).
+Validation numerics are evidence, not inputs; scripts were scratch (float64, the shipped `orthogonalise`).
+
+### Setting
+
+Φ_ε(G) = `orthogonalise(G, steps=5, eps=ε)` (`tensor_engine/newton_schulz.py`; Lean `Ops.orthogonalise`):
+N(G) = G / (‖G‖_F + ε), then five steps X ← aX + (b XXᵀ + c (XXᵀ)²) X with (a, b, c) = (3.4445, −4.7750, 2.0315),
+iterating on Xᵀ when m > n. Per singular value this is q = p∘p∘p∘p∘p, p(s) = as + bs³ + cs⁵, applied to the singular values
+x_i of X = N(G) (Lean: `nsIter_mul`, `phi_iterate_eq`): Φ(G) = U diag(q(x_i)) Vᵀ. q is odd, q(x) > 0 for x > 0
+(`stepFactor_pos`), 0 ≤ q ≤ 121/100 on [0, 1] (`nsPoly_iterate`), so ‖Φ(G)‖_F² ≤ (121/100)² min(m, n)
+(`RankCap.orthogonalise_frobenius_le`). Φ is a polynomial in N(G); N is real-analytic off G = 0 and globally Lipschitz
+when ε > 0 (‖DN(G)‖ ≤ 1/(‖G‖+ε)). Hence Φ_ε is Lipschitz (constant ≤ K_{m,n}/ε), C^∞ off 0, real-analytic off 0.
+
+Y = F + G, G ~ N(0, Σ) on R^{m×n}, Σ a PSD operator. J_Σ[M] = d/dτ E Φ(τM + G)|_{τ=0}. "Positive" below means the
+Frobenius quadratic form: λ_min(J) := min_{‖M‖=1} ⟨M, J M⟩ (the symmetric part; J itself is not symmetric in general, see
+§2). Where J has an invariant subspace on which it is scalar I also report that real eigenvalue.
+
+### 1. (M1) oddness, scale covariance, zero mean — verified, with one caveat
+
+**Exact arithmetic.** Φ_ε(−G) = −Φ_ε(G): ‖−G‖ = ‖G‖, N is odd, the step map is odd (XXᵀ is even). Φ_{cε}(cG) = Φ_ε(G) for
+c > 0: N_{cε}(cG) = N_ε(G). So with ε co-scaled with the noise scale (ε = ε₀ σ) the law of Φ(G) depends on Σ/σ² and ε₀ only.
+
+**Shipped code (IEEE).** Oddness is *bitwise exact*: torch.equal(orthogonalise(−g), −orthogonalise(g)) held in 11 360/11 360
+trials (float32 and float64; shapes 2×2 … 128×128 including the transposed branch 3×2, 5×3, 64×16; ε ∈ {0, 1e−7, 1e−3, 1};
+log-normal scales over e^{±9}). Reason: round-to-nearest is sign-symmetric, so every product, sum and the norm commute with
+negation exactly. Scale covariance is exact for powers of two and holds to ≤ 2.3e−15 (float64) otherwise.
+
+**Zero mean.** For *any* law of G symmetric under G ↦ −G (no Gaussianity, any Σ), Φ bounded ⇒ E Φ(G) = −E Φ(G) = 0. No
+spectral hypothesis is needed for M1.
+
+**Caveat (ε = 0).** `orthogonalise(0, eps=0)` returns NaN (0/0); with ε > 0 it returns 0. For ε = 0 the statements hold for
+Σ ≠ 0 (G = 0 has probability zero) but the executed map is not defined at 0. The engine's default ε > 0, so this only
+matters for a user passing eps = 0 with an exactly-zero filtered gradient.
+
+### 2. Representations of J_Σ
+
+(R1) **Pathwise.** For every Σ ≠ 0 and ε > 0: J_Σ = E DΦ(G). (Φ Lipschitz ⇒ difference quotients bounded by Lip·‖M‖,
+and DΦ exists at G a.s. since P(G = 0) = 0; dominated convergence.) For ε = 0 the same holds when rank Σ ≥ 2 (then
+E 1/‖G‖ < ∞).
+
+(R2) **Stein / density form.** For Σ ≻ 0, J_Σ[M] = E[Φ(G) ⟨Σ⁻¹M, G⟩], i.e. J_Σ = C Σ⁻¹ with C = E[Φ(G) ⊗ G]. Only
+boundedness of Φ is used (differentiate the Gaussian density under the integral).
+
+(R3) **Equivariance.** Φ(UGVᵀ) = UΦ(G)Vᵀ for orthogonal U, V. Hence J_{(U⊗V)Σ(U⊗V)ᵀ} = (U⊗V) J_Σ (U⊗V)ᵀ, and J commutes with
+every U⊗V that fixes Σ.
+
+J is not symmetric in general: DΦ = DP(X)·DN(G) is a product of two symmetric operators (DP is the Hessian of the spectral
+function Σ_i Q(x_i), Q' = q; DN = (I − ĝĝᵀ ‖G‖/(‖G‖+ε))/(‖G‖+ε)), and Φ is not a gradient field.
+
+Spectral Hessian (for reference; X = diag(x), distinct x_i > 0): DP(X) acts as q'(x_i) on E_ii, as the divided difference
+(q(x_i) − q(x_j))/(x_i − x_j) on (E_ij + E_ji)/√2, as (q(x_i) + q(x_j))/(x_i + x_j) on (E_ij − E_ji)/√2, and as q(x_i)/x_i on
+E_ij with j beyond the square block. Since q > 0 on (0, 1], only q' and the first divided difference can be negative, and q
+is far from monotone: q' < 0 on twelve intervals of [0, 1], including [0.6832, 0.7506] ∋ 1/√2 (q'(1/√2) = −1.8804) and
+[0.4315, 0.5545] ∋ 1/2 (q'(1/2) = −5.44); min q' ≈ −159.5 at x ≈ 0.0064. Even h(x²) := x q(x), whose divided differences
+are what a sign-symmetric off-diagonal entry sees, is decreasing on eleven intervals (min h' ≈ −7.75 at 0.867).
+
+### 3. Isotropic Σ = σ² I: positive, with an explicit constant (theorem)
+
+**Theorem I.** For Σ = σ² I on R^{m×n} and ε ≥ 0 (ε > 0, or mn ≥ 2): J = j I with
+
+  σ j = E⟨Φ(Z), Z⟩/(mn) ≥ (17/25) c_k² / (mn (c_k + ε₀)),  Z standard, k = mn, ε₀ = ε/σ, c_k = E‖Z‖_F = √2 Γ((k+1)/2)/Γ(k/2),
+
+and with ε₀ = 0 the bound is ≥ (17/25)/√(mn + 1).
+
+*Proof.* R^m ⊗ R^n is an absolutely irreducible O(m)×O(n) module, so by (R3) and Schur J = jI. Trace via (R2):
+mn·j = tr(C)/σ² = E⟨Φ(G), G⟩/σ². Descent (`Capture.orthogonalise_descent`): ⟨G, Φ(G)⟩ ≥ (17/25)‖G‖²/(‖G‖ + ε) pointwise;
+x ↦ x²/(x+ε) is convex, so Jensen gives E ≥ (17/25)(E‖G‖)²/(E‖G‖ + ε), and E‖G‖ = σ c_k with c_k ≥ k/√(k+1). ∎
+
+Numbers (σ = 1, pathwise MC, 40 000 samples): σj = 0.457 (2×2), 0.425 (2×3), 0.425 (3×3), 0.388 (4×4) at ε₀ = 1e−3,
+against the bounds 0.320, —, 0.220, 0.167. Off-diagonal entries of the MC mean are within its noise.
+
+### 4. Near-isotropic Σ: positive, explicit constant (theorem)
+
+**Theorem P.** Let Σ ≻ 0 with λ₋ = λ_min(Σ) = σ², Δ = Σ − σ²I, r = min(m, n), ε ≥ 0. Then for all A, M
+
+  |⟨A, (J_Σ − J_{σ²I}) M⟩| ≤ (√6/2) (121/100) √r ‖Δ‖_F σ⁻³ ‖A‖‖M‖,
+
+so λ_min(J_Σ) ≥ j(σ) − (√6/2)(121/100)√r ‖Δ‖_F/σ³, and every eigenvalue of J_Σ lies in the disc of that radius around
+j(σ). With ε₀ = 0 this is positive whenever
+
+  ‖Σ/λ_min(Σ) − I‖_F < (2·17/25) / (√6 · (121/100) · √r · √(mn+1)) =: τ_{m,n}
+
+(τ = 0.145 for 2×2, 0.056 for 4×4, ~0.46 n^{−3/2} for n×n), with c = (17/25)/(σ√(mn+1)) − (√6/2)(1.21)√r‖Δ‖_F/σ³.
+
+*Proof.* Σ_t = σ²I + tΔ. By (R2) ⟨A, J_t M⟩ = −∫ f_A ∂_M p_t with f_A = ⟨A, Φ⟩, p_t the N(0, Σ_t) density, and ∂_t p_t =
+½ Δ : ∇²p_t (heat equation). Thus d/dt⟨A, J_t M⟩ = ½ E_t[f_A(G) · H₃(G)[M, Δ]], where H₃ is the third Hermite tensor of
+N(0, Σ_t). Whitening (W = Σ_t^{−1/2}G), H₃[M, Δ] = He₃[m̃ ⊗ D̃](W) with m̃ = Σ_t^{−1/2}M, D̃ = Σ_t^{−1/2}ΔΣ_t^{−1/2}, and
+E He₃[T]² = 3!‖Sym T‖² ≤ 6‖m̃‖²‖D̃‖_F². Cauchy–Schwarz with ‖f_A‖_{L²} ≤ ‖A‖ sup‖Φ‖_F ≤ ‖A‖ (121/100)√r and λ_min(Σ_t) ≥ σ²,
+then integrate over t ∈ [0, 1]. ∎
+
+This is a perturbative region only; it shrinks with the shape, and §5 shows that no condition-number-free statement exists.
+
+### 5. Not positive in general: a degenerating-spectrum counterexample (certified)
+
+**Family.** 2×2, Σ₀ = ½ vec(I) vec(I)ᵀ (G = g I/√2, g ~ N(0, 1), so ‖G‖_F = |g|), Σ_δ = Σ₀ + δ I₄ (condition number
+(1+δ)/δ). ε = ε₀ (the noise has unit Frobenius rms at δ = 0).
+
+**Exact tangent response at δ = 0.** Σ₀ is invariant under G ↦ UGUᵀ (U ∈ O(2)), so J commutes with conjugation; on the
+traceless-symmetric plane (an absolutely irreducible 2-d block) J is a scalar λ_ts — a real eigenvalue of J, not only of
+its symmetric part. Along M = diag(1, −1)/√2 the perturbed matrix stays diagonal, its Frobenius norm is √(g² + τ²) (zero
+derivative at τ = 0), so by oddness of q
+
+  ⟨M, DΦ(gI/√2) M⟩ = q'(x(g)) / (|g| + ε₀),  x(g) = |g| / (√2 (|g| + ε₀)),
+
+and λ_ts(Σ₀) = L(ε₀) := E_g[q'(x(g))/(|g| + ε₀)]. Substituting u = |g| and integrating by parts (q(x(0)) = 0, W(∞) = 0):
+
+  L(ε₀) = −∫₀^∞ q(x(u)) dW(u),  W(u) = 2√2 φ(u)(u + ε₀)/ε₀,
+
+which needs only enclosures of q (exact ranges: p is monotone on [0, s₁], [s₁, s₂], [s₂, ∞) with s₁ = 0.5545, s₂ = 1.0502, so
+the range of p^k on an interval is computed exactly by iterating endpoint/critical-value ranges) and the explicit monotone
+pieces of W (W' ∝ φ(u)(1 − u² − ε₀u)).
+
+**Certificate** (`cert.py`: 2.2 × 10⁶ pieces, outward padding 1e−14 per p-step, 2e−15 on x, 1e−13 relative on W; tail
+u > 12 bounded by 1.21 W(12)):
+
+| ε₀ | L(ε₀) enclosure | adaptive quadrature (two substitutions) |
+|---|---|---|
+| 1e−3 | [0.80613, 0.80798] | 0.807056 |
+| 1e−4 | [−2.62227, −2.62030] | −2.621283 |
+| 1e−5 | [−6.07755, −6.06956] | −6.073548 |
+| 1e−7 | [−13.3126, −12.6553] | −12.982784 |
+
+Asymptotically L(ε₀) = 2φ(0) q'(1/√2) ln(1/ε₀) + O(1) → −∞ (slope per decade −3.455 = 0.798 × (−1.8804) × ln 10, matched
+by the quadrature), because with ε₀ → 0 the noise ray's normalised spectrum sits at x = 1/√2, inside a decreasing branch of
+q, and E 1/|g| diverges. The engine's default ε (1e−7 against filtered-gradient norms ≫ 1e−3) is deep in the negative
+regime. Pathwise Monte Carlo at δ = 0 is *not* reliable here (heavy tail from |g| ~ ε₀: it gave −16.3 ± 0.6 against the
+certified −13.0 at ε₀ = 1e−7); the certificate is the quadrature.
+
+**Nondegenerate members.** With ε > 0 fixed, ‖DΦ‖ ≤ K/ε, DΦ is continuous off 0, and Σ_δ^{1/2}Z → Σ₀^{1/2}Z, so by dominated
+convergence J_{Σ_δ} → J_{Σ₀}: for each ε₀ ≤ 1e−4 there is δ₀ > 0 with λ_ts(Σ_δ) < 0 for all δ < δ₀ (rigorous, δ₀ not
+explicit). Quantitatively (ε₀ ≤ 1e−5, conditional-reduction MC below):
+
+All entries use the conditional reduction (`kgrid.py`: G = tÎ + √δ W, Î = I/√2, t ~ N(0, 1+δ), W standard on the 3-d complement of I; by
+Φ_{cε}(cG) = Φ_ε(G) the integrand is K(s, W) = DΦ_{ε/√δ}(sÎ + W) at s = t/√δ, integrated over s by trapezoid on 400 nodes in [0, 3000]
+against the exact weight 2φ(s√δ')/√(1+δ), δ' = δ/(1+δ), with the tail s > 3000 closed by K = q'(1/√2)/s; K is the mean of the two
+diagonal entries ⟨M, DΦ M⟩ of the traceless-symmetric plane, both unbiased for the scalar λ_ts). The first column is the ε → 0 limit
+(`orthogonalise(·, eps=0)` exact, G = 0 has probability 0; 50 000 draws of W), the second is ε₀ = 10⁻⁵ (8 000 draws, ε/√δ per δ).
+SE is over draws of W.
+
+| δ | κ = (1+δ)/δ | λ_ts, ε₀ → 0 (N = 50 000) | λ_ts, ε₀ = 10⁻⁵ (N = 8 000) |
+|---|---|---|---|
+| 1e-1 | 11 | 0.5659 ± 0.0085 | 0.564 ± 0.022 |
+| 1e-2 | 101 | 0.9889 ± 0.0092 | — |
+| 3e-3 | 334 | 1.2128 ± 0.0094 | — |
+| 1e-3 | 1.0e3 | 1.1006 ± 0.0097 | 1.104 ± 0.025 |
+| 5e-4 | 2.0e3 | 0.8638 ± 0.0099 | — |
+| 3e-4 | 3.3e3 | 0.6245 ± 0.0101 | 0.632 ± 0.026 |
+| 2e-4 | 5.0e3 | 0.4044 ± 0.0102 | — |
+| 1.5e-4 | 6.7e3 | 0.2354 ± 0.0102 | 0.245 ± 0.026 |
+| 1e-4 | 1.0e4 | −0.0174 ± 0.0103 | −0.007 ± 0.027 |
+| 7e-5 | 1.4e4 | −0.2510 ± 0.0103 | −0.239 ± 0.027 |
+| 5e-5 | 2.0e4 | −0.4788 ± 0.0104 | — |
+| 3e-5 | 3.3e4 | −0.8351 ± 0.0104 | — |
+| 1e-5 | 1.0e5 | −1.6283 ± 0.0105 | −1.610 ± 0.027 |
+| 3e-6 | 3.3e5 | −2.5184 ± 0.0105 | — |
+| 1e-6 | 1.0e6 | −3.3382 ± 0.0105 | −3.301 ± 0.027 |
+
+Checks. (i) Quadrature: doubling the s-grid (800 nodes, 20 000 draws, same W) moves λ_ts by +0.003 at δ = 1.5e-4, 1e-4, 1e-6 (≤ 0.3 SE).
+(ii) Reduction: plain pathwise Monte Carlo of E DΦ at ε₀ = 10⁻⁵ (200 000 draws, no conditioning) gives 0.586 ± 0.029 at δ = 0.1 and
+0.987 ± 0.052 at δ = 0.01, against 0.566 ± 0.009 and 0.989 ± 0.009 above. (iii) ε₀ = 10⁻⁵ differs from the ε₀ → 0 column by at most
+0.04 (≤ 1.4 combined SE) for δ ≥ 10⁻⁶: no ε₀ dependence is resolved here (at δ → 0 with fixed ε₀ the limit is L(ε₀) of the table above).
+The SE of different rows share the draws of W, so adjacent rows are positively correlated.
+
+So in this family the sign change happens at condition number κ_c ≈ 9.7·10³ (≈ 10⁴): λ_ts is positive at κ = 6.7·10³ (+0.235 ± 0.010, 23 SE) and negative at κ = 1.4·10⁴ (−0.251 ± 0.010,
+24 SE), so the sign change is resolved to this bracket at > 20 SE on both sides; linear interpolation in ln δ puts the zero at
+δ_c ≈ 1.03·10⁻⁴ (statistical error ≈ 2% in κ_c, from SE/slope ≈ 0.010/0.64 per e-fold). At κ = 10⁴ itself λ_ts = −0.017 ± 0.010 is
+not resolved from zero (1.7 SE). For 2×2 Theorem P covers
+‖Σ/λ₋ − I‖_F < 0.145, i.e. κ − 1 ≲ 0.07: the true threshold is four orders of magnitude further out than the perturbative one,
+but it is finite.
+
+**Generalisation (same proof).** For any shape and a rank-one Σ = vec(A)vec(A)ᵀ, J on A^⊥ is
+E[DP(x(g)Â)|_{A^⊥}/(|g|‖A‖ + ε)], which as ε₀ → 0 behaves like 2φ(0) ln(1/ε₀) · DP(Â)|_{A^⊥}. Hence a negative eigenvalue
+appears for small ε₀ iff the spectral Hessian at the normalised spectrum â of A has a negative entry on A^⊥: some q'(â_i)
+< 0 on a diagonal direction orthogonal to A, or some (q(â_i) − q(â_j))/(â_i − â_j) < 0. Examples: A = I_2 (â = 1/√2), A = I_4
+(â = 1/2, q'(1/2) = −5.44). A rank-one *matrix* A = uvᵀ (â = (1, 0, …)) gives only q(1), q(1)/1 and q'(0) = a⁵ > 0: single
+outer-product noise is safe; it is noise concentrated near a *higher-rank* matrix ray whose normalised spectrum sits on a
+decreasing branch that breaks positivity.
+
+### 6. Independent-entry and Kronecker Σ (evidence: positive)
+
+For Σ diagonal in the E_ij basis (independent entries, variances V_ij; includes every Kronecker A⊗B after the (R3) rotation),
+sign-flip invariance makes J diagonal with j_ij = E ∂Φ_ij/∂G_ij = E[Φ_ij G_ij]/V_ij, so λ_min(J) = min_ij j_ij.
+
+Degenerate limit of the diagonal-only noise (2×2, V = [[1, δ], [δ, s²]], δ → 0, ε = 0), by quadrature:
+j₁₂ → E[(x₁q(x₁) − x₂q(x₂))/((x₁² − x₂²)‖g‖)] = 0.8413 (s = 1), 1.1445 (0.5), 1.5700 (0.2), 1.9137 (0.1), 2.5453 (0.03),
+3.1430 (0.01): positive. Random signs of g₁, g₂ average the two divided differences into the divided difference of
+d ↦ √d q(√d) over spread-out pairs, which is positive here.
+
+Independent-entry Σ, 2×2, 2×3, 3×3, 4×4 (`kron.py`, 200 000 pathwise draws per row, ε = 10⁻⁶ · rms; G = Σ^{1/2}z with rms = ‖Σ‖_tr^{1/2}
+the Frobenius rms of G; entries reported as rms·j_ij, dimensionless; "A⊗B" rows are the diagonal V_ij = a_i b_j that a Kronecker Σ
+rotates into). Row/column sign flips D₁GD₂ are (U, V) actions that preserve this law, so J is diagonal (a single-entry flip is not an
+equivariance of Φ; the row/column flips suffice), and the table checks it: the largest off-diagonal mean is in the last-but-one
+column. SE is that of the mean of the minimising entry; the minimiser is picked from the noisy estimates, so the reported minimum is
+biased low. The last column is the share of the sample variance carried by the single largest draw (Gaussian-like ≈ 10⁻⁴; the
+pathwise integrand has a heavy tail from q'(0) = a⁵ ≈ 482 on small singular values and from near-rank-one noise): where it is ≳ 0.2 the
+SE is optimistic.
+
+| shape | V (entry variances) | min_ij rms·j_ij ± SE | at | max_ij | max abs off-diagonal | top-sample variance share |
+|---|---|---|---|---|---|---|
+| 2x2 | (1,1)⊗(1,1) | 0.8350 ± 0.0397 | (0,0) | 0.994 | 0.056 | 0.06 |
+| 2x2 | (1,1)⊗(1,0.1) | 0.5808 ± 0.0272 | (1,0) | 1.993 | 0.029 | 0.03 |
+| 2x2 | (1,1)⊗(1,0.001) | 0.5941 ± 0.0148 | (1,0) | 16.692 | 0.144 | 0.44 |
+| 2x2 | (1,0.1)⊗(1,1) | 0.6224 ± 0.0316 | (0,1) | 1.956 | 0.056 | 0.07 |
+| 2x2 | (1,0.1)⊗(1,0.1) | 0.5109 ± 0.0248 | (0,0) | 4.931 | 0.017 | 0.13 |
+| 2x2 | (1,0.1)⊗(1,0.001) | 0.5538 ± 0.0092 | (0,0) | 45.214 | 0.140 | 0.21 |
+| 2x2 | (1,0.01)⊗(1,1) | 0.5734 ± 0.0246 | (0,0) | 5.567 | 0.074 | 0.24 |
+| 2x2 | (1,0.01)⊗(1,0.1) | 0.5287 ± 0.0174 | (0,0) | 14.353 | 0.050 | 0.12 |
+| 2x2 | (1,0.01)⊗(1,0.001) | 0.5550 ± 0.0075 | (0,0) | 144.543 | 0.185 | 0.04 |
+| 2x2 | (1,0.001)⊗(1,1) | 0.5926 ± 0.0177 | (0,1) | 16.463 | 0.079 | 0.30 |
+| 2x2 | (1,0.001)⊗(1,0.1) | 0.5337 ± 0.0095 | (0,0) | 44.551 | 0.255 | 0.10 |
+| 2x2 | (1,0.001)⊗(1,0.001) | 0.5419 ± 0.0088 | (0,0) | 345.558 | 0.156 | 0.04 |
+| 2x2 | diag 1, off-diag 0.1 | 0.8314 ± 0.0557 | (0,0) | 0.902 | 0.023 | 0.03 |
+| 2x2 | diag 1, off-diag 0.01 | 0.9249 ± 0.0812 | (0,0) | 1.153 | 0.038 | 0.02 |
+| 2x2 | diag 1, off-diag 0.0001 | 0.8418 ± 0.1100 | (1,1) | 1.217 | 0.019 | 0.06 |
+| 3x3 | diag 1, off-diag 0.01 | 1.2321 ± 0.0639 | (2,2) | 1.612 | 0.034 | 0.01 |
+| 3x3 | diag 1, off-diag 0.0001 | 1.1505 ± 0.0837 | (0,0) | 1.709 | 0.020 | 0.03 |
+| 3x3 | (1,1,0.01)⊗(1,1,1) | 1.0277 ± 0.0114 | (0,1) | 7.128 | 0.045 | 0.03 |
+| 3x3 | (1,1,0.0001)⊗(1,1,1) | 1.0252 ± 0.0074 | (0,1) | 62.626 | 0.310 | 0.07 |
+| 2x3 | (1,1)⊗(1,1,1) | 1.0235 ± 0.0073 | (1,0) | 1.044 | 0.005 | 0.09 |
+| 2x3 | (1,1)⊗(1,0.1,0.01) | 0.6641 ± 0.0072 | (1,0) | 3.311 | 0.015 | 0.07 |
+| 2x3 | (1,0.01)⊗(1,1,1) | 0.6454 ± 0.0039 | (0,0) | 6.622 | 0.036 | 0.20 |
+| 2x3 | (1,0.01)⊗(1,0.1,0.01) | 0.5387 ± 0.0048 | (0,0) | 27.023 | 0.047 | 0.34 |
+| 4x4 | all ones | 1.5110 ± 0.0191 | (0,0) | 1.577 | 0.021 | 0.01 |
+
+Every row has all entries positive; the smallest row minimum is 0.511 ± 0.025 ((1, 0.1)⊗(1, 0.1)) and the weakest significance is
+7.7 SE (2×2, diag 1 / off-diag 10⁻⁴). The rows with heavy-tailed draws (share ≳ 0.2: four 2×2 Kronecker rows with a spread of 10³ in one
+factor, two 2×3 rows) are positive by ≥ 23 reported SE with min j ≈ 0.54 to 0.65, so a heavy-tail SE error of a factor 2 to 3 would not
+change the sign, but the SE there is not certified. Not tested: Σ with correlated entries (not simultaneously diagonalisable by the
+(R3) rotation), where §5 shows negativity is possible.
+
+### 7. The integrated covariance kernel Γ_Σ under the shipped Nesterov filter (theorem: finite and positive for every Σ ≻ 0)
+
+Executed filter (`calculus.Orthogonal.execute`): m_t = μ m_{t−1} + g_t, Y_t = g_t + μ m_t = Σ_j w_j g_{t−j}, w₀ = 1 + μ,
+w_j = μ^{j+1} (j ≥ 1); DC gain Σ w_j = 1/(1 − μ) (= 20 at μ = 0.95). With g_t iid N(0, Σ) (F = 0), Cov(Y_0, Y_k) = R_k Σ,
+
+  R₀ = (1+μ)² + μ⁴/(1−μ²),  ρ_k = R_k/R₀ = c₁ μ^k (k ≥ 1),  c₁ = ((1+μ)μ + μ⁴/(1−μ²))/R₀;
+
+μ = 0.95: R₀ = 12.156, c₁ = 0.83959, Σ_{k≥1} ρ_k = 15.952, 1 + 2Σρ_k = 32.904. All ρ_k ∈ (0, 1).
+
+**Theorem Γ.** Γ_Σ := Σ_{k∈Z} Cov(Φ(Y_0), Φ(Y_k)) converges absolutely and, with f_A = ⟨A, Φ(Y_0)⟩,
+
+  Var(f_A) ≤ ⟨A, Γ_Σ A⟩ ≤ (1 + 2Σ_{k≥1} ρ_k) Var(f_A) ≤ 32.904 · (121/100)² min(m, n) ‖A‖²  (μ = 0.95).
+
+Γ_Σ ≻ 0 for every Σ ≻ 0 (no spectral condition). Its first-chaos part is R₀ J_Y Σ J_Yᵀ (J_Y the susceptibility at
+Cov Y = R₀Σ), so Var(f_A) ≥ R₀‖Σ^{1/2}J_YᵀA‖², and in the isotropic case Var(f_A) ≥ ((17/25)/√(mn+1))²‖A‖² (ε₀ = 0).
+
+*Proof.* Whitened, (U, V) = R₀^{−1/2}(Σ^{−1/2}Y_0, Σ^{−1/2}Y_k) are standard with E[UVᵀ] = ρ_k I; Mehler's formula gives
+Cov(f(U), f(V)) = Σ_{n≥1} ρ_k^n ‖π_n f‖² for f ∈ L² (π_n the n-th Wiener chaos). f_A is odd (M1), so only odd n appear, every
+term is ≥ 0 since ρ_k > 0, and ρ_k^n ≤ ρ_k. Sum over k. Positivity: f_A is real-analytic on R^{mn}∖{0} (connected for
+mn ≥ 2), f_A(tA) = Σ_i â_i q(…) > 0 for t > 0 (descent), so f_A ≢ 0 on any open set; with E f_A = 0 this gives Var f_A > 0.
+First chaos: E[f_A U] = R₀^{1/2} Σ^{1/2} J_Yᵀ A by (R2). ∎
+
+Γ is degree-zero in the noise scale (co-scaled ε), as the √(B/D) rule needs. For a degenerate Σ (e.g. Σ₀ in §5) Γ can be
+rank-deficient (there Φ(Y) ∈ span(I) a.s.).
+
+### 8. What this means for the √(B/D) rule
+
+The fixed-memory linear-response derivation needs E Φ(Y) = 0 at F = 0 (M1: always), a finite nondegenerate Γ (§7: always
+for Σ ≻ 0) and a nondegenerate susceptibility J (drift = J_Y F/(1 − μ)) with a positive quadratic form for descent. The
+last one is the only one that can fail, and it fails for strongly anisotropic noise concentrated near a matrix ray with a
+"bad" normalised spectrum (§5). Proven positive: isotropic (Theorem I), near-isotropic (Theorem P). Numerically positive:
+all independent-entry / Kronecker Σ tried (§6), including strongly degenerate ones.
+
