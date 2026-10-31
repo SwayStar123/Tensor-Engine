@@ -25,6 +25,14 @@ the corpus traces it), the selected weights carry e^{sigma E max_N} at logit RMS
 of the top-2 weights (-0.49), and the experts' gradients shift alike (W_down -0.97 for -1.5). Open items are in
 `docs/todo.md` (frontend reach).
 
+The conformance case's other deviations (`feature_softmax.SWITCHING` and neighbours; not derived): the router's logit
+gradient summed over positions measures 0.13 above its law; the routed change along experts -0.16 (Adam) and -0.28
+(Muon) for the engine's -1, the order-statistic factor (about +0.5, as on the routed output) and selection switching
+making up the rest, not separated; Muon's router change
+grows with N although the orthogonalised step's RMS is flat, the gradient's rank being N - 1 (+0.29 at 32 positions,
++0.26 at 256, so not the positions); the weights' change measures Adam -0.52 for -1, matching -1 + sigma / sqrt(2 ln
+N) = -0.51, Muon -0.16.
+
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
 All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence

@@ -13,26 +13,23 @@ cannot certify rejects, an op with no known semantics on slot rows (e.g. a libra
 """
 from __future__ import annotations
 
-import operator
 from dataclasses import dataclass, replace
 
 import torch
 import torch.fx as fx
 import torch.nn.functional as F
 
-from .frontend import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, IDENTITY_METHODS, FrontendError, _argument,
-                       _identity_root, _op_key, _size_read)
+from .frontend import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE,
+                       FrontendError, _argument, _identity_root, _op_key, _size_read)
 from .primitives.grouped import grouped_linear
 from .primitives.route import route
 
 SLOT, TOKEN, MEMBER = "slot index", "token", "member"
-NEW_TENSORS = {"empty", "empty_like", "new_empty", "zeros", "zeros_like", "new_zeros", "ones", "ones_like", "new_ones",
-             "full", "full_like", "new_full"}
+NEW_TENSORS = VALUE_FREE | {"empty", "empty_like", "new_empty", "zeros", "ones", "full"}
 ZEROS = {"zeros", "zeros_like", "new_zeros"}
 RESHAPES = {"reshape", "view", "flatten"}
 SHAPES = RESHAPES | {"unsqueeze"}
-ARITHMETIC = {"add", "iadd", "sub", "isub", "mul", "imul", "truediv", "itruediv", "div"}
-ROW_WISE = {operator.neg, torch.neg, "neg"}
+ROW_ARITHMETIC = ARITHMETIC | {"iadd", "sub", "isub", "imul", "itruediv"}
 
 
 @dataclass(frozen=True)
@@ -175,14 +172,17 @@ class _Region:
 
     # ----- transfer: each node reading a region value ----------------------------------------------------------------
     def transfer(self, node: fx.Node):
+        if node.op == "output":
+            raise self.reject(node, "the module returns a value of the dispatch itself")
         key = _op_key(node) or str(node.target)
         source = next(arg for arg in node.all_input_nodes if arg in self.values)
         first = self.values.get(node.args[0]) if node.args and isinstance(node.args[0], fx.Node) else None
-        if node.op == "output":
-            raise self.reject(node, "the module returns a value of the dispatch itself")
         if key in ("getitem", "getattr") and isinstance(first, Other):
             return self.item(node, first)
         if node.op == "call_method" and key in IDENTITY_METHODS:
+            if first is None:
+                raise self.reject(node, f"{key} reads a value of the dispatch only as its argument (its dtype or "
+                                        "device), which the rewrite does not track")
             if self.record[node.args[0].name].is_floating_point() and not self.record[node.name].is_floating_point():
                 raise self.reject(node, "a cast of floating slot values to integers")
             return first
@@ -384,6 +384,7 @@ class _Region:
                                     f"{self.token_shape} nor flat")
         self.sink(node, value)
         self.sinks.append((node, None, value.quantity, value.weight, value.tokens))
+        return None
 
     # ----- weights and rows ------------------------------------------------------------------------------------------
     def weight_op(self, node, key: str, source: fx.Node):
@@ -442,6 +443,10 @@ class _Region:
         value = self.values[source]
         if value.weight is not None:
             raise self.reject(node, f"{key} of weighted rows before their sum over each token's selected members")
+        if key == "unsqueeze" and self.applied_from_the_left(node):
+            raise self.reject(node, "gathered member matrices applied to the rows from the right (rows @ matrix): the "
+                                    "experts are stored (members, in, out) (transformers' is_transposed), which has "
+                                    "no grouped rule")
         operands = [arg for arg in node.all_input_nodes if arg in self.values]
         rank = len(self.shape(source)) - len(self.lead(value))          # the rows' feature axes
         if not self.certified_row_op(node, key, rank):
@@ -456,23 +461,31 @@ class _Region:
         if len({d.members for d in dense}) > 1:
             raise self.reject(node, f"{key} mixes member rows with token rows")
         outside = [arg for arg in node.all_input_nodes if arg not in self.values]
-        if key in ARITHMETIC and any(len(self.shape(arg)) > rank for arg in outside):
+        if key in ROW_ARITHMETIC and any(len(self.shape(arg)) > rank for arg in outside):
             raise self.reject(node, f"{key} broadcasts a tensor over the slot rows")
         result = Dense("op", node, tuple(zip(operands, dense)), dense[0].members)
         if key in ("chunk", "split", "unbind"):
             return Other("chunks", replace(value, quantity=result))
         return replace(value, quantity=result)
 
+    def applied_from_the_left(self, node) -> bool:
+        """Whether every use of ``node`` is a batched matmul with gathered member matrices as its right operand."""
+        def gathered(user) -> bool:
+            matrices = self.values.get(user.args[1])
+            return isinstance(matrices, Slots) and isinstance(matrices.quantity, tuple)
+        return bool(node.users) and all(
+            _op_key(user) in ("bmm", "matmul") and user.args[0] is node and gathered(user) for user in node.users)
+
     def certified_row_op(self, node, key: str, rank: int) -> bool:
         """Entrywise ops, arithmetic, row maps of the rows alone and norms over at most their ``rank`` feature axes,
         splits and slices of feature axes addressed from the end: each row alone, whatever the leading axes."""
-        if key in ARITHMETIC:
+        if key in ROW_ARITHMETIC:
             return True
         operands = []
         fx.map_arg((node.args, node.kwargs), operands.append)
         alone = [arg for arg in operands if arg in self.values] == [node.args[0]]
         if node.target in ACTIVATION_FUNCTIONS or node.op == "call_method" and key in ACTIVATION_METHODS \
-                or node.target is F.linear or key in ROW_WISE:
+                or node.target is F.linear or key == "neg":
             return alone
         if node.target in (F.rms_norm, F.layer_norm):
             return alone and len(self.number(node, 1, "normalized_shape")) <= rank

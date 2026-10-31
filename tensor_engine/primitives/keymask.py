@@ -238,7 +238,7 @@ class Keymask(Primitive):
         count = None if counts[0] is None else (int(counts[0]) if len(set(counts)) == 1 else builder.dim(*counts))
         blocks = builder.literal(node, 3, "block")
         block = None if blocks[0] is None else builder.dim(*(int(b) for b in blocks))
-        selector = _argument(builder, node, args, 4, "selector")
+        selector = builder.argument(node, "selector", 4)
         out = builder.g.keymask(scores.tensor, node.name, mode, selector=None if selector is None else selector.tensor,
                                 count=count, block=block)
         return Value(out, list(scores.axes))
@@ -268,14 +268,6 @@ def conformance_graph() -> Graph:
     values = g.concat([kv, kv_pooled], (heads, hd), "values", along="positions")
     g.loss(g.linear(g.attend(probs, values, "attended"), g.dim("classes"), "W_out"))
     return g
-
-
-def _argument(builder, node, args, index: int, key: str):
-    """A traced call's tensor argument, positional or keyword (None if absent)."""
-    if len(node.args) > index:
-        return args[index]
-    value = node.kwargs.get(key)
-    return builder.val(value) if value is not None else None
 
 
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------

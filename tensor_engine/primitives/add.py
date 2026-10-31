@@ -7,7 +7,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import MASKED, SHIFTS, ZERO, KeyRestriction, Primitive, mix, passes, visible_keys
+from .base import MASKED, SHIFTS, ZERO, Primitive, mix, passes, union_restrictions, visible_keys
 from .dependence import pointwise
 
 
@@ -46,9 +46,7 @@ class Add(Primitive):
         parts = [visible_keys(t) for t in op.inputs]
         if not all(r is not None and r.hidden == ZERO for r in parts):
             return super().visible_keys(op)
-        if any(r.keys is None for r in parts):
-            return next(r for r in parts if r.keys is None)
-        return KeyRestriction(mono_max([r.keys for r in parts]), ZERO)
+        return union_restrictions(parts, ZERO)
 
     def carried(self, op):
         return op.inputs

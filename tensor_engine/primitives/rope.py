@@ -11,7 +11,10 @@ from ..rulelang import DX, G, X, claim, present
 from .base import Primitive
 
 
-def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = 10000.0, frequencies=None):
+ROPE_BASE = 10000.0       # RoPE's conventional frequency base
+
+
+def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = ROPE_BASE, frequencies=None):
     """Torch-level RoPE marker used by models that trace through the engine; ``frequencies`` is a buffer of inverse
     frequencies replacing base^(-2i/d) (`torch_ops.rope`)."""
     from ..torch_ops import rope
@@ -31,7 +34,7 @@ class Rope(Primitive):
 
     @staticmethod
     def rope(graph: Graph, x: Tensor, name: str, over: Dim, inverse: bool = False,
-             position_scale: float = 1, base: float = 10000.0, buffer: str | None = None,
+             position_scale: float = 1, base: float = ROPE_BASE, buffer: str | None = None,
              frequencies: tuple[float, ...] | None = None) -> Tensor:
         """Rotary position embedding: rotate pairs of ``over`` (a suffix dim, e.g. head_dim) by
         position-dependent angles, at frequencies base^(-2i/d), fixed ``frequencies``, or those of the module's
@@ -49,7 +52,7 @@ class Rope(Primitive):
             attrs["inverse"] = True
         if position_scale != 1:
             attrs["position_scale"] = position_scale
-        if base != 10000.0:
+        if base != ROPE_BASE:
             attrs["base"] = base
         if buffer is not None:
             attrs["buffer"] = buffer
@@ -66,7 +69,7 @@ class Rope(Primitive):
             raise ValueError(f"rope {op.output.name!r}: rotary feature dimension must be even, got {size}")
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
+        from ..frontend import FrontendError, Value, _argument
         x = args[0]
         sizes = builder.sizes(node, -1)
         odd = next((size for size in sizes if size % 2), None)
@@ -76,30 +79,16 @@ class Rope(Primitive):
             raise FrontendError(f"rope {node.name}: rotary rotates (batch, position, ..., features), got roles "
                                 f"{[axis.role for axis in x.axes]}")
         options = {}
-        for index, key, default in ((1, "inverse", False), (2, "position_scale", 1), (3, "base", 10000.0)):
+        frequencies = _argument(node, "frequencies", 4)
+        keys = ((1, "inverse", False), (2, "position_scale", 1), (3, "base", ROPE_BASE))
+        for index, key, default in keys[:2] if frequencies is not None else keys:      # frequencies replace the base
             values = builder.literal(node, index, key, default)
             if len(set(values)) != 1:
                 raise FrontendError(f"rope {node.name}: {key} differs between builds")
             options[key] = values[0]
-        frequencies = node.args[4] if len(node.args) > 4 else node.kwargs.get("frequencies")
         if frequencies is not None:
-            options.update(Rope.frequency_options(builder, node, frequencies, sizes))
+            options.update(builder.frequency_options(node, frequencies, sizes))
         return Value(builder.g.rope(x.tensor, node.name, x.tensor.dims[-1], **options), list(x.axes))
-
-    @staticmethod
-    def frequency_options(builder, node, frequencies, sizes) -> dict:
-        """The rope options of a module buffer of frequencies read by ``node``: recorded when every build holds the
-        same values, else loaded from the module at each scale."""
-        import torch
-        from ..frontend import FrontendError, module_buffer
-        if not module_buffer(builder.models[0], frequencies):
-            raise FrontendError(f"rope {node.name}: frequencies must be a module buffer, loaded at each scale")
-        values = [record[frequencies.name] for record in builder.exact_records]
-        if any(tuple(value.shape) != (size // 2,) for value, size in zip(values, sizes)):
-            raise FrontendError(f"rope {node.name}: the frequency buffer does not hold one frequency per pair")
-        if all(torch.equal(value, values[0]) for value in values[1:]):
-            return {"frequencies": tuple(values[0].tolist())}
-        return {"buffer": frequencies.target}
 
     def capture_law(self, op, laws, scales):
         # a rotation that differs per position: a centred law stays centred, a shared mean does not stay shared
@@ -176,7 +165,7 @@ class Rope(Primitive):
         from .. import torch_ops
         position_axis = op.attrs.get("position_axis", 1)
         value = xs[0].movedim(position_axis, 1)
-        value = torch_ops.rope(value, value.dim() - 3, op.attrs.get("base", 10000.0), op.attrs.get("inverse", False),
+        value = torch_ops.rope(value, value.dim() - 3, op.attrs.get("base", ROPE_BASE), op.attrs.get("inverse", False),
                                op.attrs.get("position_scale", 1), _frequencies(op, ctx))
         return value.movedim(1, position_axis)
 
@@ -209,5 +198,5 @@ def _frequencies(op, ctx):
 def _angles(op, positions: int, width: int, ctx):
     """The op's (positions, width / 2) rotation angles (`torch_ops.rope_angles`)."""
     from ..torch_ops import rope_angles
-    return rope_angles(positions, width, op.attrs.get("base", 10000.0), op.attrs.get("position_scale", 1),
+    return rope_angles(positions, width, op.attrs.get("base", ROPE_BASE), op.attrs.get("position_scale", 1),
                        frequencies=_frequencies(op, ctx))

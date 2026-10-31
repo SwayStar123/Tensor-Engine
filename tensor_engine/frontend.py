@@ -14,7 +14,7 @@ Supported: nn.Linear, nn.Embedding, nn.Conv1d-3d, nn.LayerNorm / nn.RMSNorm / nn
 activation modules, functions and methods (`activations.ACTIVATIONS`; cos as a shifted sin), dropout,
 adds, scalar multiplies/divides (fused into a preceding matmul/linear, as kernels do), elementwise
 products, view/reshape/transpose/permute/flatten/unsqueeze/contiguous, split/chunk + indexing along
-features, softmax (unmasked), q @ k^T and probs @ v matmuls, F.scaled_dot_product_attention, mean over
+features, softmax, q @ k^T and probs @ v matmuls, F.scaled_dot_product_attention, mean over
 positions, pooling, tied weights (the same parameter used by two modules), buffers used as fixed tables
 (e.g. rotary cos/sin: multiplying by them keeps the entry scale), negation, feature slicing and
 concatenation over feature, batch, position or spatial axes, and repeat_interleave of heads (grouped-query attention);
@@ -24,8 +24,10 @@ position tables, or CLS tokens; offsets (``1 + x``, an eps, a fixed table); F.rm
 a fixed buffer (Fourier features); copies along a new feature axis (unsqueeze + expand / repeat /
 repeat_interleave: a stream copied into n streams, one key shared by every head); the plain functions primitives
 trace (`Primitive.traced`, e.g. mix, sinkhorn and hyper_residual for multi-stream residuals: inside a stack a
-traced stream update's first argument is the stream). Dynamo graphs (transformers 5, diffusers) are canonicalised first:
-hand-written RMS norms and registry activation formulas become the identical op, inlined ConvNd calls their module,
+traced stream update's first argument is the stream); top-k dispatch written with index ops (transformers'
+``batched_mm`` experts) as `route` over dense `grouped` members; softmax over a feature axis; a learned table read at a
+fixed (query, key) index and added to scores (`score_bias`); fixed tables selected by runtime position extents.
+Dynamo graphs (transformers 5, diffusers) are canonicalised first: hand-written RMS norms and registry activation formulas become the identical op, inlined ConvNd calls their module,
 addmm a linear map; masks and rotary angles built from position indices are fixed tables. RoPE written out with its
 tables (``x * cos + rotate_half(x) * sin`` along a position axis, cos / sin of positions times a frequency buffer or
 literal-base frequencies) is the rope primitive whatever the head size; an added buffer that grows along features is
@@ -96,6 +98,7 @@ from .norm_ball import NormBall
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
 from .primitives.offset import selected_table
+from .primitives.rope import ROPE_BASE
 from .primitives.stop_gradient import StopGradient
 from .sde import B
 from .torch_bridge import param_groups
@@ -281,6 +284,11 @@ SHAPE_ONLY = {"expand", "view", "reshape", "repeat", "zeros", "ones"}     # scal
 FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the given shape
 EXPORT_CONSTANT = "_tensor_engine_export_constant_"   # a Dynamo graph's tensor constant, as a module buffer
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
+ARITHMETIC = {"add", "mul", "truediv", "div"}
+# loaded buffers are each build's own draw: two builds cannot resolve an exponent finer than their sampling noise, so
+# only growth or decay like width^(+-1/2) or faster is refused
+LOADED_RMS_BOUND = 1 / 2
+INDEX_READS = {"getitem", "__getitem__", "index_select", "take", "gather"}      # ops reading their first argument at indices
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 # views and selections of a runtime-selected fixed table, replayed by its executor (`_Builder.select_table`)
 TABLE_VIEWS = {"getitem", "reshape", "view", "flatten", "unsqueeze", "expand"}
@@ -322,7 +330,7 @@ def _value_inputs(n) -> list:
     """The inputs whose values reach ``n`` (shape and metadata reads and value-free factories pass none, dtype casts
     and ``*_as`` methods only their first argument's)."""
     called = _op_key(n)
-    if called in SHAPE_READS or called in VALUE_FREE or (called == "getattr" and n.args[1] in METADATA_ATTRIBUTES):
+    if _size_read(n) or called in VALUE_FREE:
         return []
     if n.op == "call_method" and called in FIRST_ARGUMENT_VALUES:
         return [n.args[0]]
@@ -345,6 +353,16 @@ def _ancestors(nodes, through=lambda n: True, inputs=lambda n: n.all_input_nodes
             seen.add(n)
             stack.extend(inputs(n))
     return seen
+
+
+def _chain(node, accepts) -> tuple[Any, list]:
+    """``node`` read back along first arguments through the nodes ``accepts`` takes: the first node it does not, and
+    the nodes passed (outermost first)."""
+    links = []
+    while isinstance(node, fx.Node) and accepts(node):
+        links.append(node)
+        node = node.args[0]
+    return node, links
 
 
 def _runtime_sources(values, own: set) -> list[str]:
@@ -754,7 +772,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         records.append(record)
         exact_records.append(_exact_record(gm, inputs))
     builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, dict(stacks or {}),
-                       pretrained, _rotary_candidates(gms, models, exact_records))
+                       _rotary_candidates(gms, models, exact_records), pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
     if probe_loss is not None:
@@ -1350,6 +1368,7 @@ def _data_dependent_branch(error: Exception) -> str | None:
     last ops); None for any other error."""
     if getattr(error, "gb_type", None) != "Data-dependent branching":
         return None
+    # the report's wording is torch 2.14's ("computed as follows:", one "name = op(...)" line per op, "Hint:")
     report = str(error).split("computed as follows:", 1)[-1].split("Hint:", 1)[0]
     ops = re.findall(r"^\s+\w+ = (\w+)\(", report, re.MULTILINE)
     drawn = {getattr(op, "__name__", op) for op in RANDOM_OPS}.intersection(ops)
@@ -1488,10 +1507,26 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
 
 
 def _op_key(node) -> str | None:
-    """An op's name whatever its spelling (``torch.mul``, ``operator.mul``, ``Tensor.mul``)."""
-    if node.op not in ("call_function", "call_method"):
+    """An op's name whatever its spelling (``torch.mul``, ``operator.mul``, ``Tensor.mul``); a function of the user's
+    (a wrapped ``sort``) keeps its module, so it is never read as torch's."""
+    if node.op == "call_method":
+        return node.target
+    if node.op != "call_function":
         return None
-    return getattr(node.target, "__name__", node.target)
+    target = node.target
+    name, module = getattr(target, "__name__", str(target)), getattr(target, "__module__", None)
+    if module is None or module in ("builtins", "_operator", "operator", "math") or module.split(".")[0] == "torch":
+        return name
+    return f"{module}.{name}"
+
+
+def _apply(node, args, kwargs, modules=None):
+    """The call a function, method or module node makes, on evaluated arguments (``modules``: path to module)."""
+    if node.op == "call_function":
+        return node.target(*args, **kwargs)
+    if node.op == "call_method":
+        return getattr(args[0], node.target)(*args[1:], **kwargs)
+    return modules[node.target](*args, **kwargs)
 
 
 def _computes(template, node, binding: dict) -> bool:
@@ -1647,25 +1682,19 @@ ENTRY_MOVES = {"getitem", "neg", "mul", "cat", "chunk", "split", "narrow", "cont
 
 
 def _size_read(node) -> bool:
-    """Whether ``node`` reads only a tensor's shape."""
-    return _op_key(node) in SHAPE_READS or node.target is getattr and node.args[1:] == ("shape",)
+    """Whether ``node`` reads only a tensor's metadata (shape, dtype, device)."""
+    key = _op_key(node)
+    return key in SHAPE_READS or key == "getattr" and node.args[1] in METADATA_ATTRIBUTES
 
 
 def _fixed_table(gm: fx.GraphModule, node) -> bool:
     """Whether ``node`` reads no parameter and the module's inputs only through their sizes: a function of positions
     and buffers."""
     parameters = dict(gm.named_parameters())
-    pending, seen = [node], set()
-    while pending:
-        current = pending.pop()
-        if current in seen or _size_read(current):
-            continue
-        seen.add(current)
-        if current.op == "placeholder" or current.op == "get_attr" and current.target in parameters \
-                or current.op == "call_module" and any(True for _ in gm.get_submodule(current.target).parameters()):
-            return False
-        fx.map_arg((current.args, current.kwargs), pending.append)
-    return True
+    return not any(
+        current.op == "placeholder" or current.op == "get_attr" and current.target in parameters
+        or current.op == "call_module" and any(True for _ in gm.get_submodule(current.target).parameters())
+        for current in _ancestors([node], lambda current: not _size_read(current)))
 
 
 def _rotate_half_sign(node, source, shape) -> tuple[int, set] | None:
@@ -1685,8 +1714,7 @@ def _rotate_half_sign(node, source, shape) -> tuple[int, set] | None:
             tensors = sum(isinstance(arg, torch.Tensor) for arg in args)
             if _op_key(current) == "floordiv" and tensors or _op_key(current) == "mul" and tensors > 1:
                 raise LookupError           # a floor of entries or a product of two reads their values
-            values[current] = current.target(*args, **kwargs) if current.op == "call_function" else \
-                getattr(args[0], current.target)(*args[1:], **kwargs)
+            values[current] = _apply(current, args, kwargs)
         return values[current]
 
     try:
@@ -1704,17 +1732,21 @@ def _rotate_half_sign(node, source, shape) -> tuple[int, set] | None:
 VIEW_READS = {*IDENTITY_METHODS, "unsqueeze", "expand", "double", "transpose", "permute"}
 
 
+def _keeps_entries(node) -> bool:
+    """Whether ``node`` is a dtype cast or a view that keeps its first argument's entries (`VIEW_READS`, axes added by
+    indexing)."""
+    if _op_key(node) in VIEW_READS:
+        return True
+    if _op_key(node) != "getitem":
+        return False
+    keys = node.args[1] if isinstance(node.args[1], tuple) else (node.args[1],)
+    return all(k is None or k is Ellipsis or k == slice(None) for k in keys)
+
+
 def _view_source(node):
     """``node`` read back through dtype casts and views that keep its entries (unsqueeze, expand, transposes, axes added
     by indexing)."""
-    while isinstance(node, fx.Node):
-        key = node.args[1] if _op_key(node) == "getitem" else None
-        keys = key if isinstance(key, tuple) else (key,)
-        if _op_key(node) not in VIEW_READS and not (_op_key(node) == "getitem" and all(
-                k is None or k is Ellipsis or k == slice(None) for k in keys)):
-            return node
-        node = node.args[0]
-    return node
+    return _chain(node, _keeps_entries)[0]
 
 
 def _literal_product(node) -> tuple[Any, float]:
@@ -1821,8 +1853,9 @@ def _rope_tables(law: dict, positions: int, width: int, record) -> tuple | None:
     frequencies = law.get("frequencies")
     if frequencies is not None and tuple(record[frequencies.name].shape) != (width // 2,):
         return None
-    angles = ops.rope_angles(positions, width, law.get("base", 10000.0), law["position_scale"],
-                             frequencies=None if frequencies is None else record[frequencies.name]).repeat(1, 2)
+    source = {"base": law.get("base", ROPE_BASE)} if frequencies is None else \
+        {"frequencies": record[frequencies.name]}
+    angles = ops.rope_angles(positions, width, position_scale=law["position_scale"], **source).repeat(1, 2)
     factor = law["factor"]
     tolerance = 4 * torch.finfo(torch.float64).eps * (1 + float(angles.abs().max())) * max(1.0, abs(factor))
     return factor * angles.cos(), factor * angles.sin(), tolerance
@@ -2050,8 +2083,9 @@ def _parameter_map_signature(node, source_node, record, modules):
 def _apply_parameter_operation(node, record, source_node, modules, replacement, parameter,
                                *, preserve_dtypes=False):
     """Execute one retained elementwise parameter-map node on a new parameter value."""
-    target = node.target
-    target_name = getattr(target, "__name__", str(target))
+    target_name = getattr(node.target, "__name__", str(node.target))
+    if node.op not in ("call_function", "call_method", "call_module"):
+        raise FrontendError(f"{node.name}: unsupported parameter operation {node.op!r}")
 
     def resolve(arg):
         if arg.name == source_node.name:
@@ -2068,16 +2102,10 @@ def _apply_parameter_operation(node, record, source_node, modules, replacement, 
     dtype = contextlib.nullcontext() if preserve_dtypes else _FloatDtype(replacement.dtype)
     try:
         with torch.random.fork_rng(devices=devices), dtype:
-            if node.op == "call_method":
-                return getattr(args[0], target)(*args[1:], **kwargs)
-            if node.op == "call_function":
-                return target(*args, **kwargs)
-            if node.op == "call_module":
-                return modules[target](*args, **kwargs)
+            return _apply(node, args, kwargs, modules)
     except Exception as exc:
         raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} "
                             f"is not an elementwise map: {exc}") from exc
-    raise FrontendError(f"{node.name}: unsupported parameter operation {node.op!r}")
 
 
 def repeated_blocks(base: nn.Module, deeper: nn.Module) -> set[str]:
@@ -2216,7 +2244,7 @@ def _block_graph(module: nn.Module) -> tuple:
 
 
 def _permutation_order(node: fx.Node, rank: int) -> list[int]:
-    name = getattr(node.target, "__name__", str(node.target))
+    name = _op_key(node)
 
     def argument(index: int, key: str):
         if key in node.kwargs:
@@ -2274,10 +2302,10 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
 
 
 class _Builder:
-    def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, pretrained=None,
-                 rotary=None):
+    def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, rotary,
+                 pretrained=None):
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
-        self.rotary = rotary or {}                 # add -> its rope reading (`_rotary_candidates`)
+        self.rotary = rotary                 # add -> its rope reading (`_rotary_candidates`)
         # node -> the candidates reading it, for the nodes only candidates read (a rotation two of them share too)
         inner = _read_only_by(gms[0], {name for add, match in self.rotary.items() for name in match["read"] - {add}},
                               set(self.rotary))
@@ -2352,14 +2380,18 @@ class _Builder:
         except FrontendError:
             return sizes[0], None
 
+    def axes_of(self, node) -> list[Axis] | None:
+        """The axes of the traced value an FX node holds, if it holds one."""
+        shaped = self.values.get(node.name) if isinstance(node, fx.Node) else None
+        return list(shaped.axes) if isinstance(shaped, Value) else None
+
     def shape_axes(self, value) -> list[Axis] | None:
         """The axes a shape-valued FX expression lists (``x.shape``, ``x.size()``, a slice of one)."""
         if not isinstance(value, fx.Node):
             return None
         if (value.target is getattr and len(value.args) == 2 and value.args[1] == "shape"
                 or value.op == "call_method" and value.target == "size" and len(value.args) == 1):
-            shaped = self.values.get(value.args[0].name) if isinstance(value.args[0], fx.Node) else None
-            return list(shaped.axes) if isinstance(shaped, Value) else None
+            return self.axes_of(value.args[0])
         if value.target is operator.getitem and len(value.args) == 2 and isinstance(value.args[1], slice):
             axes = self.shape_axes(value.args[0])
             return None if axes is None else axes[value.args[1]]
@@ -2375,8 +2407,7 @@ class _Builder:
             axes, axis = self.shape_axes(value.args[0]), value.args[1]
         elif (value.op == "call_method" and value.target == "size"
               or value.target is torch.ops.aten.sym_size.int) and len(value.args) == 2:
-            shaped = self.values.get(value.args[0].name) if isinstance(value.args[0], fx.Node) else None
-            axes, axis = (list(shaped.axes) if isinstance(shaped, Value) else None), value.args[1]
+            axes, axis = self.axes_of(value.args[0]), value.args[1]
         if axes and isinstance(axis, int):
             return axes[axis % len(axes)]
         return None
@@ -2396,6 +2427,13 @@ class _Builder:
             elif not isinstance(value, numbers.Number):
                 return None
         return roles
+
+    def reads_batch_arange(self, nodes) -> bool:
+        """Whether an ``arange`` bounded by the batch extent reaches ``nodes`` (the index operands of a table read)."""
+        def bounded_by_batch(node) -> bool:
+            bounds = [*node.args, *(node.kwargs[key] for key in ("start", "end", "step") if key in node.kwargs)]
+            return any("batch" in (self.extent_roles(bound) or ()) for bound in bounds)
+        return any(_op_key(node) == "arange" and bounded_by_batch(node) for node in _ancestors(nodes))
 
     def runtime_extent(self, value):
         """The runtime position extent read by an FX scalar expression, if it directly reads one."""
@@ -2436,28 +2474,15 @@ class _Builder:
         def runtime(axis):
             return axis.runtime_position is not None or batch and axis.role == "batch"
 
-        if (axis := self.read_axis(value)) is not None and runtime(axis):
-            return True
+        if (axis := self.read_axis(value)) is not None:
+            return runtime(axis)
         dependencies = []
         if isinstance(value, fx.Node):
-            if value.target is operator.getitem and len(value.args) == 2:
-                source, axis = value.args
-                if (isinstance(source, fx.Node) and source.target is getattr
-                        and len(source.args) == 2 and source.args[1] == "shape"):
-                    shaped = self.values.get(source.args[0].name)
-                    if isinstance(shaped, Value) and isinstance(axis, (int, slice)):
-                        if isinstance(axis, int) and not -len(shaped.axes) <= axis < len(shaped.axes):
-                            return False
-                        selected = shaped.axes[axis] if isinstance(axis, slice) else [shaped.axes[axis]]
-                        return any(runtime(a) for a in selected)
-            if ((value.target is getattr and len(value.args) == 2 and value.args[1] == "shape")
-                    or (value.op == "call_method" and value.target == "size" and len(value.args) == 1)):
-                shaped = self.values.get(value.args[0].name)
-                return isinstance(shaped, Value) and any(runtime(a) for a in shaped.axes)
-            target = getattr(value.target, "__name__", value.target)
-            if value.op == "call_method" and target in {"numel", "nelement"} and value.args:
-                shaped = self.values.get(value.args[0].name)
-                return isinstance(shaped, Value) and any(runtime(a) for a in shaped.axes)
+            axes = self.shape_axes(value)
+            if axes is None and value.op == "call_method" and _op_key(value) in {"numel", "nelement"} and value.args:
+                axes = self.axes_of(value.args[0])
+            if axes is not None:
+                return any(runtime(a) for a in axes)
             if isinstance(self.records[0].get(value.name), torch.Tensor):
                 return False
             fx.map_arg((value.args, value.kwargs), dependencies.append)
@@ -2484,6 +2509,10 @@ class _Builder:
             self.reject_runtime_literal(arg, n.name)
             return record[arg.name] if isinstance(arg, fx.Node) else arg
         return tuple(one(node, record) for node, record in zip(self.groups[n.name], self.records))
+
+    def argument(self, node, key: str, index: int):
+        """A traced call's argument, by keyword or position, as `val` reads it (None if absent)."""
+        return self.val(_argument(node, key, index))
 
     def val(self, arg):
         if not isinstance(arg, fx.Node):
@@ -2719,15 +2748,27 @@ class _Builder:
         return isinstance(x, Value) and x.kind == "float" and x.axes[-1].role == "feat" \
             and [axis.role for axis in x.axes].count("pos") == 1 and x.axes[match["axis"]].role == "pos"
 
+    def frequency_options(self, node, frequencies, sizes) -> dict:
+        """The rope options of a module buffer of frequencies read by ``node``: recorded when every build holds the
+        same values, else loaded from the module at each scale."""
+        if not module_buffer(self.models[0], frequencies):
+            raise FrontendError(f"rope {node.name}: frequencies must be a module buffer, loaded at each scale")
+        values = [record[frequencies.name] for record in self.exact_records]
+        if any(tuple(value.shape) != (size // 2,) for value, size in zip(values, sizes)):
+            raise FrontendError(f"rope {node.name}: the frequency buffer does not hold one frequency per pair")
+        if all(torch.equal(value, values[0]) for value in values[1:]):
+            return {"frequencies": tuple(values[0].tolist())}
+        return {"buffer": frequencies.target}
+
     def rotary_rope(self, n) -> Value:
         """Rotary candidate ``n`` as the rope op over its x, times its tables' factor."""
-        from .primitives.rope import Rope
         match = self.rotary[n.name]
         law, x = match["law"], self.val(match["x"])
-        options = {"inverse": match["sign"] < 0, "position_scale": law["position_scale"],
-                   "base": law.get("base", 10000.0)}
-        if "frequencies" in law:
-            options.update(Rope.frequency_options(self, n, law["frequencies"], self.sizes(match["x"], -1)))
+        options = {"inverse": match["sign"] < 0, "position_scale": law["position_scale"]}
+        if "frequencies" not in law:
+            options["base"] = law.get("base", ROPE_BASE)
+        else:
+            options.update(self.frequency_options(n, law["frequencies"], self.sizes(match["x"], -1)))
         tensor = self.g.rope(x.tensor, n.name, x.tensor.dims[-1], **options)
         if law["factor"] != 1:
             tensor = self.g.scale(tensor, Mono(), name=n.name + "_factor")
@@ -2867,6 +2908,9 @@ class _Builder:
         # angles). Shifting or viewing position indices keeps them indices (`call_function`).
         if values and scalars and len(positions) + len(tables) == len(values) and (
                 tables or len(positions) > 1 or target not in POSITION_VIEWS):
+            if _op_key(n1) in INDEX_READS and self.reads_batch_arange(operand_nodes[1:]):
+                raise FrontendError(f"{n1.name}: a fixed table read at indices built from the batch extent would be "
+                                    "frozen at the traced batch size")
             return Value(None, [], "const")
         if not operand_nodes and isinstance(r1, torch.Tensor) and n1.target is not torch.arange \
                 and n1.target not in RANDOM_OPS:
@@ -3118,20 +3162,28 @@ class _Builder:
             "and fixed tables (e.g. a sinusoidal timestep embedding) is a dense input of O(1) entries")
         if assumption not in self.g.stated:
             self.g.stated.append(assumption)
-        # Θ(1) RMS in every build, compared on one draw of the data the map reads (the base build's): its exponent
-        # along each axis must be below 1/16 in size, the exponent resolution of `exponents` (a tolerance, not a claim)
+        # Θ(1) RMS in every build, compared on one draw of the data the map reads (the base build's)
         rms = [float(self.feature_map_on_base_data(node, k).double().square().mean().sqrt())
                for k in range(len(self.gms))]
         if not any(rms):
             raise FrontendError(f"{node.name}: the input feature map is zero on the traced draw of its inputs; its "
                                 "entries are stated Θ(1)")
-        for (axis, ratio), value in zip(zip(self.axes, self.axis_ratios), rms[1:]):
-            vanishing = rms[0] == 0 or value == 0
-            if vanishing or abs(math.log(value / rms[0]) / math.log(ratio)) >= 1 / 16:
-                raise FrontendError(f"{node.name}: the input feature map's RMS changes with {axis} {rms} on one draw "
-                                    "of its inputs; its entries are stated Θ(1)")
+        if (axis := self.rms_drift(rms)) is not None:
+            raise FrontendError(f"{node.name}: the input feature map's RMS changes with {axis} {rms} on one draw "
+                                "of its inputs; its entries are stated Θ(1)")
         features = self.dim(*self.sizes(node, 1))
         return Value(self.g.input(node.name, (features,), encoding="dense"), [Axis("batch"), Axis("feat", features)])
+
+    def rms_drift(self, rms: list[float], bound: float = 1 / 16) -> str | None:
+        """The first axis along which RMS values measured in each build (base first) vanish or have an exponent of
+        ``bound`` or more in size; None if all are zero or below it. The default is the exponent resolution of
+        `exponents` (a tolerance, not a claim), for values compared on the same data in every build."""
+        if not any(rms):
+            return None
+        for (axis, ratio), value in zip(zip(self.axes, self.axis_ratios), rms[1:]):
+            if rms[0] == 0 or value == 0 or abs(math.log(value / rms[0]) / math.log(ratio)) >= bound:
+                return axis
+        return None
 
     def feature_map_on_base_data(self, node, k: int) -> torch.Tensor:
         """Build ``k``'s feature map ``node`` evaluated (in float64, as `_exact_record`) on the base build's values of
@@ -3139,7 +3191,7 @@ class _Builder:
         tables are build ``k``'s. A data input whose shape differs between the builds (it scales with an axis, e.g.
         the batch) keeps build ``k``'s own draw: the comparison is like with like only along axes it does not scale
         with."""
-        gm, values = self.gms[k], {}
+        modules, values = dict(self.gms[k].named_modules(remove_duplicate=False)), {}
 
         def evaluate(current):
             if not isinstance(current, fx.Node):
@@ -3152,10 +3204,7 @@ class _Builder:
                     values[current.name] = base if data and base.shape == own.shape else own
                 else:
                     args, kwargs = fx.map_arg((current.args, current.kwargs), evaluate)
-                    function = current.target if current.op == "call_function" else \
-                        gm.get_submodule(current.target) if current.op == "call_module" else \
-                        getattr(args[0], current.target)
-                    values[current.name] = function(*(args if current.op != "call_method" else args[1:]), **kwargs)
+                    values[current.name] = _apply(current, args, kwargs, modules)
             return values[current.name]
 
         try:
@@ -3169,7 +3218,7 @@ class _Builder:
         """A view or selection of a fixed (input-free) table with runtime-extent arguments (the batch's reject), or of
         a runtime-selected one, extends its selection; a cast that keeps every entry of a runtime-selected table is
         skipped; a tensor plus or times one is handled by `add_table` / `multiply` (None); any other use rejects."""
-        target = getattr(n1.target, "__name__", str(n1.target))
+        target = _op_key(n1) or str(n1.target)
         table = self.values.get(n1.args[0].name) if n1.args and isinstance(n1.args[0], fx.Node) else None
         if n1.op == "call_method" and target in IDENTITY_METHODS and getattr(table, "selection", None) is not None:
             source = table.selection[0]
@@ -3192,7 +3241,7 @@ class _Builder:
         if not tables:
             return None
         others = [node for node in operands if node is not tables[0]]
-        if (target in {"add", "mul", "truediv", "div"} and len(n1.args) == 2 and len(others) == 1
+        if (target in ARITHMETIC and len(n1.args) == 2 and len(others) == 1
                 and getattr(self.values.get(others[0].name), "kind", None) == "float"):
             return None
         raise FrontendError(f"{n1.name}: {target} reads a fixed table selected by runtime extents; only its views and "
@@ -3223,12 +3272,8 @@ class _Builder:
     def buffer_views(self, node) -> list | None:
         """``[buffer, view, ...]`` when ``node`` is a module buffer read through views and selections (`TABLE_VIEWS`),
         else None."""
-        chain = []
-        while isinstance(node, fx.Node) and _op_key(node) in TABLE_VIEWS and node.op != "call_module" \
-                and not node.kwargs:
-            chain.append(node)
-            node = node.args[0]
-        return [node, *reversed(chain)] if module_buffer(self.models[0], node) else None
+        node, views = _chain(node, lambda view: _op_key(view) in TABLE_VIEWS and not view.kwargs)
+        return [node, *reversed(views)] if module_buffer(self.models[0], node) else None
 
     def selection_step(self, n, method: str):
         """The selection step node ``n`` (a view or selection, ``method``) takes in every build, as one step."""
@@ -3473,6 +3518,10 @@ class _Builder:
                 epses = [m[path].eps for m in self.modules]
                 if any(value != epses[0] for value in epses[1:]):
                     raise FrontendError(f"{path}: {type(mod).__name__} eps differs between builds")
+                rms = [float((m[path].running_var + epses[0]).rsqrt().square().mean().sqrt()) for m in self.modules]
+                if (axis := self.rms_drift(rms, LOADED_RMS_BOUND)) is not None:
+                    raise FrontendError(f"{path}: the running variance's inverse deviation has RMS {rms} that changes "
+                                        f"with {axis}; its entries are stated Θ(1) (`LOADED_TABLE_ENTRIES`)")
                 rank = len(x.physical_axes or x.storage_axes)
                 mean_name, variance_name = f"{path}.running_mean", f"{path}.running_var"
                 shifted = self.g.offset(x.tensor, n.name + "_running_mean", table=mean_name)
@@ -3650,14 +3699,10 @@ class _Builder:
         return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts)
 
     def reject_runtime_masks(self, nodes) -> None:
-        """Reject, before its construction is visited, an attention mask or score bias whose values depend on runtime
-        inputs: an attention op's mask argument, or an operand off the score path between a score contraction and its
-        softmax (`_score_path`). Values reaching it only through the scores, the attention's parameter-dependent
-        operands (e.g. the scores' row maximum) or a runtime input the attention multiplies as it is (a raw key, up to
-        maps of it alone) are not its own; whatever else is mixed into a multiplied operand is checked too.
-        Any softmax with a score contraction upstream counts as attention; in an exported graph (linear layers as
-        functions, not modules) the walk crosses earlier layers, so an activation-derived score term can name the raw
-        input those layers read."""
+        """Reject, before the construction is visited, an attention mask or score bias whose values depend on runtime
+        inputs: a mask argument, or an operand off the score path between a score contraction and its softmax
+        (`_score_path`; any softmax over a contraction counts as attention). Values reaching it only through the
+        scores, the attention's parameter-dependent operands or a raw runtime key it multiplies are not its own."""
         modules = self.modules[0]
         layers = {n for n in nodes if n.op == "call_module" and next(modules[n.target].parameters(), None) is not None}
         depends, runtime = {}, {}               # node -> whether a parameter's / runtime input's value reaches it
@@ -4015,14 +4060,14 @@ class _Builder:
                                    self.literal(n1, 4, "eps", 1e-5))
         if t in (F.rms_norm, F.layer_norm):
             x = args[0]
-            counts = [len(node.args[1] if len(node.args) > 1 else node.kwargs["normalized_shape"])
+            counts = [len(_argument(node, "normalized_shape", 1))
                       for node in self.groups[n1.name]]
             count = counts[0]
             if any(value != count for value in counts[1:]):
                 raise FrontendError(f"{n1.name}: normalized trailing axis count differs between builds")
             if count > len(x.axes) or any(axis.role != "feat" for axis in x.axes[-count:]):
                 raise FrontendError(f"{n1.name}: normalized trailing axes must all be feature axes")
-            weight_node = n1.args[2] if len(n1.args) > 2 else n1.kwargs.get("weight")
+            weight_node = _argument(n1, "weight", 2)
             weight = self.val(weight_node) if isinstance(weight_node, fx.Node) else None
             gain = isinstance(weight, Value) and weight.kind == "param"
             name = weight.param if gain else n1.name
@@ -4056,7 +4101,7 @@ class _Builder:
                 output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
                                                  + self.parameter_uses(n1.name, feature_axis=feature_axes))
                 self.parameter_use(output, weight)
-            bias_node = n1.args[3] if t is F.layer_norm and len(n1.args) > 3 else n1.kwargs.get("bias")
+            bias_node = _argument(n1, "bias", 3) if t is F.layer_norm else n1.kwargs.get("bias")
             bias = self.val(bias_node) if isinstance(bias_node, fx.Node) else None
             if bias is not None:
                 if bias.kind != "param":
@@ -4104,7 +4149,7 @@ class _Builder:
                                   feature_axes=tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat"),
                                   parameter_map=weight.parameter_map)
             self.parameter_use(y, weight)
-            bias_node = n1.args[2] if len(n1.args) > 2 else n1.kwargs.get("bias")
+            bias_node = _argument(n1, "bias", 2)
             bias = self.val(bias_node) if isinstance(bias_node, fx.Node) else None
             if bias is not None:
                 if bias.kind != "param":
@@ -4182,7 +4227,7 @@ class _Builder:
         if t is operator.getitem:
             return self.getitem(n1, args)
         if n1.op == "call_method" and t == "unsqueeze" or t is torch.unsqueeze:
-            dim = n1.args[1] if len(n1.args) > 1 else n1.kwargs["dim"]
+            dim = _argument(n1, "dim", 1)
             axes = list(args[0].axes)
             axes.insert(dim % (len(axes) + 1), Axis("pos"))       # a size-1 axis, as indexing with None
             x = args[0]
@@ -4639,15 +4684,7 @@ class _Builder:
 
     def input_free(self, node) -> bool:
         """Whether ``node`` reads no model input, so not its runtime extents either (buffers and literals only)."""
-        pending, seen = [node], set()
-        while pending:
-            current = pending.pop()
-            if current.op == "placeholder":
-                return False
-            if current not in seen:
-                seen.add(current)
-                fx.map_arg((current.args, current.kwargs), pending.append)
-        return True
+        return all(current.op != "placeholder" for current in _ancestors([node]))
 
     def table_source(self, table_node):
         """The node whose recorded table holds every entry ``table_node`` reads at any runtime extent: the fixed
@@ -4655,7 +4692,7 @@ class _Builder:
         selection = self.val(table_node).selection
         return table_node if selection is None else self.groups[selection[0]][0]
 
-    def executor_table(self, n, x: Value, table_node, table: torch.Tensor) -> dict:
+    def executor_table(self, n, x: Value, table_node, table: torch.Tensor | None) -> dict:
         """The executor attributes of fixed table ``table`` (``table_node``'s source) used with ``x``: the table in x's
         executed layout, or a runtime selection's source and the steps (`offset.selected_table`) that select it and
         lay it out."""
@@ -4737,7 +4774,7 @@ class _Builder:
 
     def count(self, n, x: Value, k: int) -> Count:
         """The count of batch or position axis ``k`` of ``x`` (the input of the reducing FX node ``n``)."""
-        source = n.args[0] if n.args else n.kwargs["input"]       # torch's first tensor, by position or keyword
+        source = _argument(n, "input", 0)
         axis, sizes = x.axes[k], self.sizes(source, k)
         if axis.role == "batch":
             return Count(B, "batch")        # the engine's batch axis (`sde.B`), whatever the traced batch sizes
@@ -4806,21 +4843,13 @@ class _Builder:
         output.producer.attrs["table_dtype"] = str(self.records[0][table_node.name].dtype).removeprefix("torch.")
         return replace(x, tensor=output)
 
-    @staticmethod
-    def chain(node, source) -> list:
-        """The nodes from ``node`` back to ``source`` along first arguments, ``source`` excluded."""
-        nodes = []
-        while node is not source:
-            nodes.append(node)
-            node = node.args[0]
-        return nodes
-
     def add_loaded_table(self, n, x: Value, x_node, table_node, source_shapes) -> Value:
         """x + T for a module buffer T (read through casts and leading broadcast axes) whose shape grows with a
         scaling axis along features: the graph loads the buffer at each scale instead of recording one
         (`LOADED_TABLE_ENTRIES`)."""
         selection = self.val(table_node).selection
-        buffer = self.groups[selection[0]][0] if selection is not None else _view_source(table_node)
+        buffer, views = (self.groups[selection[0]][0], []) if selection is not None else \
+            _chain(table_node, _keeps_entries)
         if not module_buffer(self.models[0], buffer):
             raise FrontendError(f"{n.name}: an added table that grows with a scaling axis {source_shapes} is not "
                                 "read from a module buffer, so the graph has no values for it at other scales (it is "
@@ -4828,7 +4857,7 @@ class _Builder:
                                 "view, which use_export=True keeps)")
         table_shapes = [tuple(record[table_node.name].shape) for record in self.records]
         if selection is None:
-            for view in self.chain(table_node, buffer):
+            for view in views:
                 if _op_key(view) in ("transpose", "permute"):
                     raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} is added through a "
                                         f"{_op_key(view)}, which reorders its axes; only casts, unsqueeze / "
@@ -4839,6 +4868,10 @@ class _Builder:
                 if shape[len(leading):] != own or set(leading) - {1}:
                     raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} is added through a view other "
                                         "than leading broadcast axes")
+        rms = [float(record[buffer.name].double().square().mean().sqrt()) for record in self.exact_records]
+        if (axis := self.rms_drift(rms, LOADED_RMS_BOUND)) is not None:
+            raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} has RMS {rms} that changes with "
+                                f"{axis}; its entries are stated Θ(1) (`LOADED_TABLE_ENTRIES`)")
         rank = len(x.axes)
         for j, sizes in enumerate(zip(*table_shapes)):
             k = rank - len(table_shapes[0]) + j
@@ -4864,6 +4897,7 @@ class _Builder:
         for x, c in ((a, b), (b, a)):
             if isinstance(x, Value) and x.kind == "float" and isinstance(c, Value) and c.kind == "const":
                 table_node = next(node for node in n.args if isinstance(node, fx.Node) and self.val(node) is c)
+                # a runtime-selected table: the zero and finiteness checks read its whole source, not the selection
                 tables = self.fixed_table_values(n, self.table_source(table_node))
                 if divide and c is a:
                     raise FrontendError(f"{n.name}: fixed-table division by a tensor is not supported")
@@ -5866,7 +5900,7 @@ class _Builder:
         if isinstance(container, tuple) and container and isinstance(container[0], str) \
                 and container[0] in {"split", "chunk", "tensor_split", "unbind"}:
             split_node = container[1]
-            source = split_node.args[0] if split_node.args else split_node.kwargs.get("input")
+            source = _argument(split_node, "input", 0)
             if source is None:
                 raise FrontendError(f"{split_node.name}: {container[0]} requires an input tensor")
             src = self.val(source)

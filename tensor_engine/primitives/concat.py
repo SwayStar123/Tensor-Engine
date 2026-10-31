@@ -12,7 +12,8 @@ from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
-from .base import MASKED, SHIFTS, KeyRestriction, Primitive, UnsupportedFirstStepError, passes, visible_keys
+from .base import (MASKED, SHIFTS, KeyRestriction, Primitive, UnsupportedFirstStepError, passes, union_restrictions,
+                   visible_keys)
 from .dependence import Gather
 
 
@@ -95,9 +96,7 @@ class Concat(Gather, Primitive):
                 return KeyRestriction(None, MASKED, f"concat {op.output.name} joins masked logits with other parts "
                                                     f"along {op.attrs.get('along')}")
             return None
-        if any(r.keys is None for r in parts):
-            return next(r for r in parts if r.keys is None)
-        return KeyRestriction(mono_max([r.keys for r in parts]), parts[0].hidden)
+        return union_restrictions(parts, parts[0].hidden)
 
     def carried(self, op):
         return op.inputs

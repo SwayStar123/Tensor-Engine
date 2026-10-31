@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as F
 
 from .activations import torch_functions
+from .primitives.rope import ROPE_BASE
 from .exponents import Mono
 from .graph import CountExpr, Dim, Op, count_value
 from .init_law import InitLaw
@@ -298,7 +299,7 @@ def dropout(x: torch.Tensor, p: float, per_example: bool = False) -> torch.Tenso
     return x * keep / (1 - p)
 
 
-def rope(x: torch.Tensor, lead: int, base: float = 10000.0, inverse: bool = False,
+def rope(x: torch.Tensor, lead: int, base: float = ROPE_BASE, inverse: bool = False,
          position_scale: float = 1, frequencies: torch.Tensor | None = None) -> torch.Tensor:
     """Rotate-half RoPE over the last dim of x (B, T, *heads, d); ``lead`` is the number of dims between
     T and the last and ``position_scale`` spaces positions uniformly. ``frequencies`` (d/2 of them, e.g. a module's
@@ -316,7 +317,7 @@ def rope(x: torch.Tensor, lead: int, base: float = 10000.0, inverse: bool = Fals
     return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
 
 
-def rope_angles(T: int, d: int, base: float = 10000.0, position_scale: float = 1, dtype=torch.float64,
+def rope_angles(T: int, d: int, base: float = ROPE_BASE, position_scale: float = 1, dtype=torch.float64,
                 device=None, frequencies: torch.Tensor | None = None) -> torch.Tensor:
     """The rotation angle of each position and feature pair (i, i + d/2), (T, d/2)."""
     inv = base ** (-torch.arange(0, d, 2, device=device, dtype=dtype) / d) if frequencies is None else \

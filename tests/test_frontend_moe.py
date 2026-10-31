@@ -209,7 +209,9 @@ def test_transformers_batched_mm_dispatch_traces(normalize, softmax):
 @pytest.mark.parametrize("flags, message", [
     ({"has_bias": True}, "getitem_6: top-k dispatch from topk: a tensor gathered by member is not a (members, out, "
                          "in) parameter (per-member biases and computed member tensors have no grouped rule)"),
-    ({"is_transposed": True}, "unsqueeze: top-k dispatch from topk: unsqueeze has no known per-row semantics on slot rows"),
+    ({"is_transposed": True}, "unsqueeze: top-k dispatch from topk: gathered member matrices applied to the rows from "
+                              "the right (rows @ matrix): the experts are stored (members, in, out) (transformers' "
+                              "is_transposed), which has no grouped rule"),
 ])
 def test_transformers_experts_layouts_without_a_grouped_rule_reject(flags, message):
     block = _transformers_block(**flags)
@@ -296,6 +298,41 @@ def test_shared_dense_expert_beside_the_routed_ones_traces():
     assert [op.kind for op in traced.graph.ops].count("route") == 1
     assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params) == \
         {"embed.weight", "router.weight", "up", "down", "shared.weight", "head.weight"}
+
+
+def test_a_cast_to_the_dtype_of_a_dispatch_value_rejects():
+    def dispatch(moe, x, members, weights):
+        k, d = members.shape[-1], x.shape[-1]
+        y = moe.evaluate(members.reshape(-1), x.repeat_interleave(k, dim=0)) * weights.reshape(-1).unsqueeze(-1)
+        return y.view(-1, k, d).sum(1).type_as(weights)
+
+    with pytest.raises(FrontendError) as error:
+        _trace(dispatch=dispatch)
+    assert str(error.value) == "type_as: top-k dispatch from topk: type_as reads a value of the dispatch only as its " \
+                               "argument (its dtype or device), which the rewrite does not track"
+
+
+def sort(ids):
+    """The user's own function, named like torch's."""
+    return torch.sort(ids)
+
+
+torch.fx.wrap("sort")
+
+
+def test_a_wrapped_user_function_named_sort_is_not_read_as_torch_sort():
+    def dispatch(moe, x, members, weights):
+        k = members.shape[-1]
+        ids = members.reshape(-1)
+        order = sort(ids)[1]
+        tokens = order // k
+        y = moe.evaluate(ids[order], x[tokens]) * weights.reshape(-1)[order].unsqueeze(-1)
+        return torch.zeros_like(x).index_add_(0, tokens, y)
+
+    with pytest.raises(FrontendError) as error:
+        _trace(dispatch=dispatch)
+    assert str(error.value) == "sort: top-k dispatch from topk: tests.test_frontend_moe.sort of the member ids has " \
+                               "no known semantics in the index algebra"
 
 
 def test_graph_check_rejects_a_wrong_rewrite(monkeypatch):

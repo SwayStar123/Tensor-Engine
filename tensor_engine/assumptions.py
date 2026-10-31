@@ -277,11 +277,10 @@ ALIGNED_HEAD_CHANGE = Stated(
 # stated by the offset and scale primitives
 LOADED_TABLE_ENTRIES = Stated(
     "loaded table entries",
-    "a fixed table read from the module's buffer at each scale (its shape may grow with a scaling axis) has entries "
-    "bounded by a constant that does not grow with the scale; added (a sin-cos position table, BatchNorm's running "
-    "mean), the offset's max(x, 1) is then exact when its RMS is Theta(1) and an upper bound when it is smaller (a "
-    "running mean is 0 at init); multiplied by (BatchNorm's inverse running deviation), it is also bounded away from "
-    "zero. Two builds do not determine these laws")
+    "a fixed table read from the module's buffer at each scale (its shape may grow with a scaling axis) has Theta(1) "
+    "entries (checked at the traced scales); the offset's max(x, 1) is then exact, an upper bound if the table is "
+    "smaller (a running mean is 0 at init), and a multiplied table (an inverse running deviation) is bounded away "
+    "from zero. Two builds do not determine these laws")
 
 
 # stated by the norm primitive and the normalised residual (which renormalises like a norm)
