@@ -1182,7 +1182,7 @@ Recorded in `docs/findings.md`; listed here so each is traceable to the claim th
 3. With `solve.MAX_STREAM_ITERATIONS` = 20, contrived slowly converging streams are misreported (graphs of one
    structure need 40 and 80 sweeps, `slowStream_sweeps_40_80`); the Lean cap is a parameter, raising solve's to 200 is
    planned.
-5. SOAP's spread: theory for paired / fresh bases and the flat-spectrum count r² (`rotated_rank_one`); the measured
+5\. SOAP's spread: theory for paired / fresh bases and the flat-spectrum count r² (`rotated_rank_one`); the measured
    (0.75, 0.2) stays a structural input.
 
 ## Engine findings (round 4)

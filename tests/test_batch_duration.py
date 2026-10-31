@@ -485,24 +485,13 @@ def test_parameterize_passes_transform_data():
     assert rule.one_minus_beta2 == Mono.of(batch=1, tokens=-1)
 
 
+@pytest.mark.parametrize("training", [ranged, TrainingScale.weak_force])
 @pytest.mark.parametrize("inner", [ADAM, LION, Chain(Elementwise(damped=False), "sign"), MUON])
-def test_parameterize_passes_normalised_sphere_rule_data(inner):
-    optimizer = Sphere(inner)
-    rule = parameterize(derive_for(mlp(biases=False), optimizer), optimizer,
-                        training=ranged())["W_h1"]
-    assert rule.memory_class == "fixed"
-    assert rule.one_minus_beta1 == Mono()
-    assert rule.one_minus_beta2 == Mono()
-    assert rule.response_source == "underived"
-
-
-@pytest.mark.parametrize("inner", [ADAM, LION, Chain(Elementwise(damped=False), "sign"), MUON])
-def test_normalised_sphere_rule_has_fixed_clocks_at_the_execution_scale(inner):
-    """The engine derives fixed memory for a normalised sphere step, so no beta clock moves under the execution
+def test_parameterize_passes_normalised_sphere_rule_data(inner, training):
+    """The engine derives fixed memory for a normalised sphere step: no beta clock moves, also under the execution
     convention (`TrainingScale.weak_force`)."""
     optimizer = Sphere(inner)
-    rule = parameterize(derive_for(mlp(biases=False), optimizer), optimizer,
-                        training=TrainingScale.weak_force())["W_h1"]
+    rule = parameterize(derive_for(mlp(biases=False), optimizer), optimizer, training=training())["W_h1"]
     assert rule.memory_class == "fixed"
     assert rule.one_minus_beta1 == Mono()
     assert rule.one_minus_beta2 == Mono()

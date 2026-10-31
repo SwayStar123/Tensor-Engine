@@ -378,13 +378,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Next cases: sequence length → ∞ (listed as uncovered), then groups, heads and experts.
    6. **First-step constants from the limit** (step 1 done 2026-10-04/05, T11, `docs/done.md`; the function-space step per class is
       predicted to 0.89-1.18 of measured for Adam at widths 64-512). Open:
-      2. Muon / HyperP hidden class 0.70-0.91 at d 64-256 (cross-parameter coherence with the population correlation, for
+      2\. Muon / HyperP hidden class 0.70-0.91 at d 64-256 (cross-parameter coherence with the population correlation, for
          spectral steps whose divergence weights are not positive); W_v1 / W_o1 over-predicted 1.3-1.7 (Adam), W_k under 0.7-0.85;
-      3. the population gradient's input-correlated part for every primitive (the derivative of its output energy; only lerp
+      3\. the population gradient's input-correlated part for every primitive (the derivative of its output energy; only lerp
          has it);
-      4. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
+      4\. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
          `SpectralProbe`; P2.12; probe-conditioned spectra are validation inputs only);
-      5. first-step rules: restricted visibility and sink attention need the joint per-key attention-mass moments
+      5\. first-step rules: restricted visibility and sink attention need the joint per-key attention-mass moments
          `E[(sum_q p_qk)(sum_q' p_q'l)]` for every shared-value and values-gradient term (top-k additionally needs its
          selector-covariance law; sink needs its parameter-gradient law). Feature concat needs size-weighted forward
          marginal statistics and sliced backward statistics; position concat needs a joint cross-part-use law and changed
@@ -399,7 +399,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          - **First-step coverage gate (parked 2026-10-12 after rounds 8-9).** Missing: a variant inventory derived from
            the builders and transforms, asserted equal to the registry, every case run through `first_step`, one exact
            exclusion set, and mutation tests (deleted case, unlisted variant, `None` return, conditional raise).
-      7. Lean: the proved quintic divided difference supplies the executed quintic's repeated-positive scalar formula.
+      7\. Lean: the proved quintic divided difference supplies the executed quintic's repeated-positive scalar formula.
          Open: derive the matrix Daleckii-Krein derivative, its partial trace and normalisation chain rule (including
          fivefold composition and zero singular values); Stein's identity for those weights; the population gradient;
          the invariance sweep (`Primitive.invariance`, `onset.invariant_params`).

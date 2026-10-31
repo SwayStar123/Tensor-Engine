@@ -4376,7 +4376,7 @@ validation).
 
 **Duration exponent gamma** (a since-removed script; width 128, cosine-to-0, peak lr tuned per T on a
 quarter-octave grid, quadratic peak fit on validation, T = 1000, 4000, 16000):
-- seed 0: gamma = 0.421; seed 1: gamma = 0.307 (mean 0.36, matching the earlier estimate; 2 seeds).
+- seed 0: gamma = 0.421; seed 1: gamma = 0.307 (mean 0.36; 2 seeds).
 - So the tuned peak lr decays slower than the engine's fixed-horizon T^-1/2. Open: whether this is the schedule
   endpoint, the Adam beta clocks or the spectrum (`docs/research/adam_clock_rule.md`); a rerun as a fixed-horizon
   sweep is todo P1.7.

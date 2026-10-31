@@ -110,7 +110,7 @@ transfer (consistent with Modula's "mass" argument).
    special-case readout layers (row independence) and biases (diagonal). Use it to
    (a) *verify* derived scaling rules: per-layer ‖Δ_ℓ f‖ at LR=1·rule should be width-invariant (and the
    depth-summed value depth-invariant); (b) *calibrate* empirical constants the analysis can't supply
-   (attention/gating fits, embedding LR exponent, τ); (c) *drive* an online controller (see 5).
+   (attention/gating fits, embedding LR exponent, τ).
 2. **Exact alternative**: Δ_ℓ f is a JVP; forward-mode AD gives it exactly (zero variance) at the cost of one
    JVP per tensor group (or batched), vs. the MC/KFAC reverse-mode estimator that gets all layers at once
    with bias/variance. The engine should choose per budget; exact JVPs are ideal for verification tests.

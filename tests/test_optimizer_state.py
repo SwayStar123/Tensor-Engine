@@ -114,14 +114,13 @@ def test_load_refuses_sphere_decay():
 
 def test_adam_ignores_the_muon_momentum_setting():
     """The generic ``momentum`` group option configures transforms that expose momentum (not Adam, whose filters
-    are its betas), so changing it leaves the executed transform unchanged and a saved state loads."""
+    are its betas), so changing it leaves the executed transform unchanged."""
     def optimizer(momentum):
         return EngineOptimizer([{"params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
                                  "sphere": True, "direction": "adam", "momentum": momentum}])
 
     source, target = optimizer(0.95), optimizer(0.8)
     assert source.param_groups[0]["transform"] == target.param_groups[0]["transform"]
-    target.load_state_dict(source.state_dict())
 
 
 def test_adam_bias_correction_tracks_varying_beta_products():

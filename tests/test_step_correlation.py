@@ -245,7 +245,7 @@ def test_sample_values_are_slice_independent(monkeypatch, shape):
     np.testing.assert_array_equal(reference.values, bounded.values)
 
 
-def test_cpu_normal_stream_is_identical_at_the_production_slice_boundary():
+def test_cpu_normal_stream_is_identical_at_the_slice_boundary():
     count = step_correlation.RANDN_SLICE + 32
     whole = torch.randn(count, generator=torch.Generator().manual_seed(123))
     generator = torch.Generator().manual_seed(123)

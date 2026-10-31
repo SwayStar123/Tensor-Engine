@@ -449,9 +449,9 @@ before they are relied on.
 - **LR transfer** (3 seeds):
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
-  - SP drifts as theory predicts;
-  - tuned HyperP beats tuned SP / μP AdamW by ~0.2-0.3 on ViT and ResNet (3 seeds); LoRA is the exception (tuned SP
-    1.498 vs HyperP 1.593 at width 256).
+  - SP drifts as theory predicts.
+- **Geometry** (3 seeds): tuned HyperP beats tuned SP / μP AdamW by ~0.2-0.3 on ViT and ResNet; LoRA is the exception
+  (tuned SP 1.498 vs HyperP 1.593 at width 256).
 - **Disagreements with papers.**
   - Complete(d)P's final-norm Adam ε should be ∝ 1/n.
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
