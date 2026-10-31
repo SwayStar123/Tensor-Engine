@@ -16,7 +16,7 @@ roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsRea
          "TensorEngine.Proofs.RuleCheck.ClassifierFixtures", "TensorEngine.Proofs.Sched3.LowerTail",
          "TensorEngine.Rules.Protocol", "TensorEngine.Soundness.Basic",
          "TensorEngine.Soundness.Rates", "TensorEngine.Soundness.RatesBasic",
-         "TensorEngine.Soundness.Vec", "TensorEngine.Soundness.Blocks", "TensorEngine.Soundness.Grad", "TensorEngine.Soundness.K1Init"]
+         "TensorEngine.Soundness.Vec", "TensorEngine.Soundness.Blocks", "TensorEngine.Soundness.Grad", "TensorEngine.Soundness.K1Init", "TensorEngine.Soundness.Stable"]
 
 # Float evaluation of the executable ops (TensorEngine/Ops.lean and TensorEngine/Ops/<Area>.lean import
 # only Lean core, so these link without Mathlib's object code); used by tests/test_lean_differential*.py.
