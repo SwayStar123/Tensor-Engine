@@ -213,11 +213,14 @@ def attend(p, v):
     return (p * v.unsqueeze(1)).sum(2)
 
 
+ATTEND_DEGREE = 2       # the most weights of one row the attend's moments read (E p_i p_j)
+
+
 def weight_moments(visible: np.ndarray, score_rms, sink: float | None = None,
                    constant: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     """(S_t, M_tu) under the row law (`softmax.row_law`) of each query row's ``visible`` keys (a sink slot of logit
     ``sink``, ``constant`` keys): M_tu = E[p_t . p_u] (independent rows for t != u), S_t = M_tt = E Sum_k p_tk^2."""
-    overlap = row_law(visible, score_rms, constant, sink).pairs("a", "a", [], "tu")
+    overlap = row_law(visible, score_rms, ATTEND_DEGREE, constant, sink).pairs("a", "a", [], "tu")
     return np.diag(overlap).copy(), overlap
 
 
@@ -229,7 +232,7 @@ def attend_moments(queries: int, keys: int, score_rms: float, mask) -> tuple[np.
 
 def attend_output_correlation(visible, score_rms, value_cov, constant=None):
     """(correlation, variance) over the queries of Sum_s p_ts v_s for values with position covariance ``value_cov``."""
-    cov = row_law(visible, score_rms, constant).pairs("a", "b", [(np.asarray(value_cov), "ab")], "tu")
+    cov = row_law(visible, score_rms, ATTEND_DEGREE, constant).pairs("a", "b", [(np.asarray(value_cov), "ab")], "tu")
     power = np.diag(cov)
     return cov / np.sqrt(np.outer(power, power)), power
 
@@ -237,12 +240,13 @@ def attend_output_correlation(visible, score_rms, value_cov, constant=None):
 def attend_value_covariance(visible, score_rms, query_corr, constant=None):
     """Covariance on the source keys of Sum_t p_ts g_t for query signals g with correlation ``query_corr``: independent rows'
     mean weights carry the cross-row terms, a row's own second moments its variance; a key no row sees has none."""
-    return row_law(visible, score_rms, constant).pairs("a", "b", [(np.asarray(query_corr), "tu")], "ab")
+    return row_law(visible, score_rms, ATTEND_DEGREE, constant).pairs("a", "b", [(np.asarray(query_corr), "tu")], "ab")
 
 
 def attend_between_sequence_covariance(visible, score_rms, query_corr, constant=None):
     """Covariance on source positions for two sequences, whose independently drawn weights have their row means."""
-    return row_law(visible, score_rms, constant).expect((("t", "a"), ("u", "b")), [(np.asarray(query_corr), "tu")], "ab")
+    law = row_law(visible, score_rms, ATTEND_DEGREE, constant)
+    return law.expect((("t", "a"), ("u", "b")), [(np.asarray(query_corr), "tu")], "ab")
 
 
 def _transport_uses(uses, visible, score_rms, scale, constant=None):
@@ -271,5 +275,6 @@ def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
 def attend_across(visible, score_rms, value_across, power, constant=None):
     """Mean correlation of the outputs of two sequences (independently drawn weights, at their row means) for values with
     between-sequence covariance ``value_across`` and outputs of variance ``power``."""
-    cov = row_law(visible, score_rms, constant).expect((("t", "a"), ("u", "b")), [(np.asarray(value_across), "ab")], "tu")
+    law = row_law(visible, score_rms, ATTEND_DEGREE, constant)
+    cov = law.expect((("t", "a"), ("u", "b")), [(np.asarray(value_across), "ab")], "tu")
     return float((cov / np.sqrt(np.outer(power, power))).mean())

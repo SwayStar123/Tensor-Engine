@@ -197,7 +197,7 @@ def softmax(scores, mask: str = "causal"):
 
 
 SAMPLES = 20000         # fixed-seed draws per row composition
-DEGREE = 4              # the highest weight moment the row law reads (E[A V A] is quartic in the weights)
+DEGREE = 4              # the highest weight moment `ScoreRows` reads (E[A V A] is quartic in the weights)
 
 
 def softmax_draws(gaussian: int, score_rms: float, constant: int = 0, sink: float | None = None,
@@ -238,18 +238,18 @@ def _mobius(groups) -> int:
 
 
 @lru_cache(maxsize=None)
-def row_moments(gaussian: int, constant: int, score_rms: float, sink: float | None = None,
+def row_moments(gaussian: int, constant: int, score_rms: float, degree: int, sink: float | None = None,
                 samples: int = SAMPLES) -> dict:
-    """E[q_1^l_1 ... q_s^l_s c^e] up to degree `DEGREE`, keyed (l descending, e): q the weights of distinct Gaussian keys,
+    """E[q_1^l_1 ... q_s^l_s c^e] up to ``degree``, keyed (l descending, e): q the weights of distinct Gaussian keys,
     c the constant keys' common weight (equal scores); 0 where a row has fewer than s Gaussian keys or no constant key.
     Symmetrised over the Gaussian keys through their power sums."""
     p = softmax_draws(gaussian, score_rms, constant, sink, samples)
     q, c = p[:, :gaussian], (p[:, gaussian] if constant else np.zeros(len(p)))
-    power = {k: (q ** k).sum(axis=1) for k in range(1, DEGREE + 1)}
+    power = {k: (q ** k).sum(axis=1) for k in range(1, degree + 1)}
     table = {}
-    for degree in range(DEGREE + 1):
-        for e in range(degree + 1):
-            for parts in _integer_partitions(degree - e):
+    for total in range(degree + 1):
+        for e in range(total + 1):
+            for parts in _integer_partitions(total - e):
                 if len(parts) > gaussian:
                     table[parts, e] = 0.0
                     continue
@@ -260,10 +260,10 @@ def row_moments(gaussian: int, constant: int, score_rms: float, sink: float | No
     return table
 
 
-def _pattern_coefficients(gaussian: int, constant: int, score_rms: float, sink: float | None) -> dict:
+def _pattern_coefficients(gaussian: int, constant: int, score_rms: float, degree: int, sink: float | None) -> dict:
     """kappa(sizes, e) = Sum_{pi <= sigma} mu(pi, sigma) m(pi, e) for sigma a partition of Gaussian positions into blocks of
     ``sizes``: the weight `RowLaw.expect` gives the sum with sigma's equalities and no distinctness."""
-    m = row_moments(gaussian, constant, score_rms, sink)
+    m = row_moments(gaussian, constant, score_rms, degree, sink)
     return {(sizes, e): sum(_mobius(split) * m[tuple(sorted((len(b) for r in split for b in r), reverse=True)), e]
                             for split in itertools.product(*(tuple(_set_partitions(tuple(range(s)))) for s in sizes)))
             for sizes, e in m}
@@ -277,7 +277,7 @@ def _mean_row_energy(gaussian: int, constant: int, score_rms: float, row_energy)
 
 def mean_sum_p2(keys: int, score_rms: float, samples: int = SAMPLES) -> float:
     """E Sum p^2 over a row of ``keys`` i.i.d. Gaussian scores."""
-    return keys * row_moments(keys, 0, score_rms, None, samples)[(2,), 0]
+    return keys * row_moments(keys, 0, score_rms, 2, None, samples)[(2,), 0]
 
 
 def _union(pairs):
@@ -301,6 +301,7 @@ class RowLaw:
     visible: np.ndarray             # (rows, keys) bool
     score_rms: tuple                # per row
     constant: np.ndarray            # (keys,) bool
+    degree: int                     # the most weights of one row an expectation reads
     sink: float | None = None
 
     @cached_property
@@ -317,7 +318,7 @@ class RowLaw:
 
     @cached_property
     def _coefficients(self) -> dict:
-        tables = {row: _pattern_coefficients(*row, self.sink) for row in set(self.compositions)}
+        tables = {row: _pattern_coefficients(*row, self.degree, self.sink) for row in set(self.compositions)}
         return {key: np.array([tables[row][key] for row in self.compositions]) for key in tables[self.compositions[0]]}
 
     def _patterns(self, row: str, keys: str):
@@ -335,6 +336,8 @@ class RowLaw:
     def expect(self, groups, operands, out: str) -> np.ndarray:
         """Sum over the letters not in ``out`` of prod ``operands`` (array, einsum letters) times E[prod p]: each group
         (row letter, key letters) is one row's weights at those keys, rows of different groups independent."""
+        if any(len(keys) > self.degree for _, keys in groups):
+            raise ValueError(f"expectation of {groups} reads more than {self.degree} weights of a row")
         total = 0.0
         for patterns in itertools.product(*(self._patterns(row, keys) for row, keys in groups)):
             find = _union([pair for _, merges in patterns for pair in merges])
@@ -365,9 +368,11 @@ class RowLaw:
         return self.across(left, right, operands, out) + self.within(left, right, operands, out)
 
 
-def row_law(visible: np.ndarray, score_rms, constant: np.ndarray | None = None, sink: float | None = None) -> RowLaw:
-    """The `RowLaw` of the (rows, keys) ``visible`` keys; ``score_rms`` a scalar or one per row, ``constant`` a bool per
-    key (True: score exactly 0) or None."""
+def row_law(visible: np.ndarray, score_rms, degree: int, constant: np.ndarray | None = None,
+            sink: float | None = None) -> RowLaw:
+    """The `RowLaw` of the (rows, keys) ``visible`` keys for expectations of up to ``degree`` weights of one row (the
+    moment tables are built to it); ``score_rms`` a scalar or one per row, ``constant`` a bool per key (True: score exactly
+    0) or None."""
     visible = np.asarray(visible, dtype=bool)
     if visible.ndim != 2:
         raise ValueError(f"visible keys must be (rows, keys), not {visible.shape}")
@@ -377,7 +382,7 @@ def row_law(visible: np.ndarray, score_rms, constant: np.ndarray | None = None, 
     constant = np.zeros(visible.shape[1], dtype=bool) if constant is None else np.asarray(constant, dtype=bool)
     if constant.shape != visible.shape[1:]:
         raise ValueError(f"constant keys {constant.shape} against {visible.shape[1]} keys")
-    return RowLaw(visible, tuple(round(float(s), 3) for s in rms), constant, sink)
+    return RowLaw(visible, tuple(round(float(s), 3) for s in rms), constant, degree, sink)
 
 
 # (A V A')_ij = Sum_ab A_ia V_ab A'_bj, A_ia = p_i delta_ia - p_i p_a: per term its sign, A's and A''s weights, V's letters
@@ -444,7 +449,7 @@ class ScoreRows:
 def build_score_rows(visible: np.ndarray, score_rms, row_energy, constant: np.ndarray | None = None) -> ScoreRows | None:
     """The `ScoreRows` of `row_law`'s rows (``row_energy``: the claim's row energy of fixed weights); None if no row has
     two visible keys."""
-    law = row_law(visible, score_rms, constant)
+    law = row_law(visible, score_rms, DEGREE, constant)
     if not (law.visible.sum(axis=1) > 1).any():
         return None
     return ScoreRows(law, float(np.mean([_mean_row_energy(*row, row_energy) for row in law.compositions])))
