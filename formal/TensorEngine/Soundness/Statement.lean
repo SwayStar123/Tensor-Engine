@@ -3,7 +3,6 @@
    O(1), and stable maximal points off the engine's point exist (e.g. σ_in < 0 under Adam). What holds is
    lexicographic: the engine's point is the lexicographic maximum, in its order, of the executed feasible set. -/
 import Mathlib.Analysis.Calculus.ContDiff.Defs
-import Mathlib.Algebra.Group.EvenFunction
 import TensorEngine.Soundness.Defs
 
 open MeasureTheory
@@ -35,14 +34,18 @@ def EndGoal {ι : Type*} (G : Problem ι) : Prop := G.maximal G.xstar ∧ LexMax
 def order (k : ℕ) : List (Coord k) := (List.finRange (k + 1)).flatMap fun l => [(l, .sigma), (l, .mu)]
 
 /-- The engine's point (`derive_for(mlp(k, act, biases=False), SGD or ADAM)`, the same for both): W_in (0, 0), the
-    hidden weights (-1/2, -1), W_out (-1, -1). -/
-def xstar (k : ℕ) : Coord k → ℝ
+    hidden weights (-1/2, -1), W_out (-1, -1). Over ℚ so that `tests/test_soundness_statement.py` can print it. -/
+def xstarQ (k : ℕ) : Coord k → ℚ
   | (l, .sigma) => if l = 0 then 0 else if l = Fin.last k then -1 else -1 / 2
   | (l, .mu) => if l = 0 then 0 else -1
 
+def xstar (k : ℕ) (c : Coord k) : ℝ := xstarQ k c
+
 /-- The engine's gradient entry exponent at x* (`ParamResult.grad`), which its lr (μ - grad for SGD, μ for Adam) and
     Adam ε (grad) read: -1, and 0 for W_out. -/
-def gradExp (k : ℕ) (l : Fin (k + 1)) : ℝ := if l = Fin.last k then 0 else -1
+def gradExpQ (k : ℕ) (l : Fin (k + 1)) : ℚ := if l = Fin.last k then 0 else -1
+
+def gradExp (k : ℕ) (l : Fin (k + 1)) : ℝ := gradExpQ k l
 
 /-- The MLP instance at one setup. -/
 def mlp {k d : ℕ} (S : Setup k d) : Problem (Coord k) := ⟨order k, S.SemS, S.Maximal, xstar k⟩
