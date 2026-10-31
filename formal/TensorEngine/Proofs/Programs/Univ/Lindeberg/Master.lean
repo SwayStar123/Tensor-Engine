@@ -114,42 +114,44 @@ lemma integral_testAvg_le {n : ℕ} {P : Measure (Idx M n → ℝ)} [IsProbabili
           rw [integral_add (integrable_const δ) ((hrow α).1.const_mul c), integral_const_mul]
           simp
       _ ≤ δ + c * B := by gcongr; exact (hrow α).2
-  refine ⟨(integrable_finset_sum _ fun α _ => hrowint α).div_const _, ?_⟩
+  refine ⟨(integrable_finsetSum _ fun α _ => hrowint α).div_const _, ?_⟩
   simp only [testAvg]
-  rw [integral_div, integral_finset_sum _ fun α _ => hrowint α]
+  rw [integral_div, integral_finsetSum _ fun α _ => hrowint α]
   rcases Nat.eq_zero_or_pos n with rfl | hn
   · simp only [Finset.univ_eq_empty, Finset.sum_empty, zero_div]
     positivity
   · rw [div_le_iff₀ (by exact_mod_cast hn)]
     calc ∑ α, ∫ W, f (gvarsT mat tr σ φ n K W α) ∂P ≤ ∑ _α : Fin n, (δ + c * B) :=
           Finset.sum_le_sum fun α _ => hrowle α
-      _ = (δ + c * B) * n := by simp [mul_comm]
+      _ = (δ + c * B) * n := by
+          simp
+          ring
 
 /-- Convergence in probability and a mean bound on a dominating variable bound the limit. -/
 theorem abs_le_of_inProb {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : ∀ n, Measure (Ω n)}
-    [∀ n, IsProbabilityMeasure (P n)] {Y X : ∀ n, Ω n → ℝ} {y b : ℝ} (hb : 0 ≤ b) (hX0 : ∀ n ω, 0 ≤ X n ω)
-    (hYX : ∀ n ω, |Y n ω| ≤ X n ω) (hX : ∀ n, Integrable (X n) (P n) ∧ ∫ ω, X n ω ∂P n ≤ b)
-    (hY : ∀ s > 0, Tendsto (fun n => P n {ω | s ≤ |Y n ω - y|}) atTop (𝓝 0)) : |y| ≤ b := by
+    [∀ n, IsProbabilityMeasure (P n)] {Y X : ∀ n, Ω n → ℝ} {y b : ℝ} (hb : 0 ≤ b) (hX0 : ∀ n w, 0 ≤ X n w)
+    (hYX : ∀ n w, |Y n w| ≤ X n w) (hX : ∀ n, Integrable (X n) (P n) ∧ ∫ w, X n w ∂P n ≤ b)
+    (hY : ∀ s > 0, Tendsto (fun n => P n {w | s ≤ |Y n w - y|}) atTop (𝓝 0)) : |y| ≤ b := by
   by_contra hlt
   push_neg at hlt
   set s := (|y| - b) / 4
   have hs : 0 < s := by simp only [s]; linarith
   have ht : 0 < b + s := by linarith
-  have h1 : ∀ n, 1 ≤ P n {ω | s ≤ |Y n ω - y|} + ENNReal.ofReal (b / (b + s)) := fun n => by
+  have h1 : ∀ n, 1 ≤ P n {w | s ≤ |Y n w - y|} + ENNReal.ofReal (b / (b + s)) := fun n => by
     calc (1 : ℝ≥0∞) = P n Set.univ := measure_univ.symm
-      _ ≤ P n {ω | s ≤ |Y n ω - y|} + P n {ω | s ≤ |Y n ω - y|}ᶜ := measure_univ_le_add_compl _
+      _ ≤ P n {w | s ≤ |Y n w - y|} + P n {w | s ≤ |Y n w - y|}ᶜ := measure_univ_le_add_compl _
       _ ≤ _ := by
         refine add_le_add_right ?_ _
-        calc P n {ω | s ≤ |Y n ω - y|}ᶜ ≤ P n {ω | b + s ≤ X n ω} := by
-              refine measure_mono fun ω hω => ?_
-              simp only [Set.mem_compl_iff, Set.mem_setOf_eq, not_le] at hω
-              have := hYX n ω
-              have := abs_sub_abs_le_abs_sub y (Y n ω)
+        calc P n {w | s ≤ |Y n w - y|}ᶜ ≤ P n {w | b + s ≤ X n w} := by
+              refine measure_mono fun w hw => ?_
+              simp only [Set.mem_compl_iff, Set.mem_setOf_eq, not_le] at hw
+              have := hYX n w
+              have := abs_sub_abs_le_abs_sub y (Y n w)
               rw [abs_sub_comm] at this
               simp only [Set.mem_setOf_eq]
-              simp only [s] at hω ⊢
-              linarith [abs_sub_comm (Y n ω) y]
-          _ ≤ ENNReal.ofReal ((∫ ω, X n ω ∂P n) / (b + s)) := meas_ge_le_ofReal_integral (hX n).1 (hX0 n) ht
+              simp only [s] at hw ⊢
+              linarith [abs_sub_comm (Y n w) y]
+          _ ≤ ENNReal.ofReal ((∫ w, X n w ∂P n) / (b + s)) := meas_ge_le_ofReal_integral (hX n).1 (hX0 n) ht
           _ ≤ _ := ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right (hX n).2 ht.le)
   have h2 : 1 ≤ ENNReal.ofReal (b / (b + s)) :=
     ge_of_tendsto' (by simpa using (hY s hs).add_const (ENNReal.ofReal (b / (b + s)))) h1
