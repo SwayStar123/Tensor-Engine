@@ -10,6 +10,11 @@ namespace TensorEngine
 def soundness_stage1_one_identity : Prop :=
   Soundness.Stage1One
 
+/-- Stage 1 at depth two, unconditionally: the statement of `soundness_stage1_one` for the MLP with two hidden layers (W_in, an n x n hidden matrix, the readout). The readout coherence and the output change at x* are bounded away from 0 (`coherence_two`, `outChange_two`): rank-two Gaussian conditioning of the hidden matrix (its forward use, its transposed use in backprop and its forward use on the moved input), laws of large numbers over two iid row families with random parameters and a random step function, and the sign of the limit by pairing arguments (odd strictly increasing phi).
+    Used by: verification of the engine's derivation for MLPs (`solve.derive`'s exponents, `solve._objective_order`): the point it returns is the executed network's maximal-update point; no engine rule computes from it. -/
+def soundness_stage1_two_identity : Prop :=
+  Soundness.Stage1At 2
+
 /-- The init-level facts about the executed depth-k MLP at x*, for every k and every `Hyp` setup: DeepInit (each hidden activation has RMS bounded below in probability and bounded normalised fourth moment), BackpropInit (n rms(df/dh_m) bounded below), BackpropDeloc (the backward signal's normalised fourth moment is tight, at any exponents agreeing with x*'s init up to layer m) and NonDeg (at every width n >= 1 and every exponent vector, a layer's gradient RMS and l'(f0) are nonzero with probability one). Proof: layer-by-layer Gaussian conditioning, rank-one conditioning for the transposed use, a law of large numbers with random parameters.
     Used by: verification of the engine's derivation for MLPs (`solve.derive`'s exponents, `solve._objective_order`): the point it returns is the executed network's maximal-update point; no engine rule computes from it. -/
 def soundness_init_facts_identity : Prop :=

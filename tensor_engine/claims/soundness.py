@@ -1,5 +1,5 @@
-"""Engine soundness: the engine's point for depth-k MLPs is executed-maximal and lexicographically maximal (k = 1;
-every k from two one-step limit facts and the readout coherence, whose k >= 2 cases are open).
+"""Engine soundness: the engine's point for depth-k MLPs is executed-maximal and lexicographically maximal (k = 1 and
+k = 2 proved; every k from the readout coherence, the output change and the middle layers' changes, open for k >= 3).
 
 Lean: statements generated into `formal/TensorEngine/Generated/Soundness.lean`; proofs in
 `formal/TensorEngine/Proofs/Soundness.lean` from `formal/TensorEngine/Soundness/` (statements `Basic`, `Statement`;
@@ -32,6 +32,19 @@ SOUNDNESS_STAGE1_ONE = Claim(
                "(unconditionally); the general-graph EndGoal is a schema."),
     terms=(),
     lean_identity="Soundness.Stage1One",
+)
+
+SOUNDNESS_STAGE1_TWO = Claim(
+    name="soundness_stage1_two",
+    used_by=_USED_BY,
+    statement=("Stage 1 at depth two, unconditionally: the statement of `soundness_stage1_one` for the MLP with two "
+               "hidden layers (W_in, an n x n hidden matrix, the readout). The readout coherence and the output "
+               "change at x* are bounded away from 0 (`coherence_two`, `outChange_two`): rank-two Gaussian "
+               "conditioning of the hidden matrix (its forward use, its transposed use in backprop and its forward "
+               "use on the moved input), laws of large numbers over two iid row families with random parameters and "
+               "a random step function, and the sign of the limit by pairing arguments (odd strictly increasing phi)."),
+    terms=(),
+    lean_identity="Soundness.Stage1At 2",
 )
 
 SOUNDNESS_INIT_FACTS = Claim(
@@ -83,7 +96,7 @@ SOUNDNESS_HYP_WITNESS = Claim(
                    "Soundness.Hyp (⟨x, Real.arctan, fun y => (y - 1) ^ 2 / 2, opt, c, ε₀⟩ : Soundness.Setup k d)"),
 )
 
-CLAIMS: tuple[Claim, ...] = (SOUNDNESS_STAGE1_ONE, SOUNDNESS_INIT_FACTS, SOUNDNESS_STAGE1_OF_STEP,
+CLAIMS: tuple[Claim, ...] = (SOUNDNESS_STAGE1_ONE, SOUNDNESS_STAGE1_TWO, SOUNDNESS_INIT_FACTS, SOUNDNESS_STAGE1_OF_STEP,
                              SOUNDNESS_HYP_WITNESS)
 
 __all__ = claim_exports(globals())
