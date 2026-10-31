@@ -57,19 +57,25 @@ section Avg
 
 variable {Ξ : Type*} [SeminormedAddCommGroup Ξ] {k : ℕ} {θ₀ : Ξ} {R : RC}
 
-lemma norm_init {θ : ∀ n, (Fin n → Fin k → ℝ) → Ξ}
-    (hθ : CvR (fun n => Limits.weightLaw n k) (fun n E => ‖θ n E - θ₀‖) 0 R) :
-    CvR (fun n => Limits.weightLaw n (k + 1)) (fun n E => ‖θ n (initCol E) - θ₀‖) 0 R :=
-  CvR.transport (f := fun _ => initCol) (fun n => measurable_initCol n k) (fun n => weightLaw_map_initCol n k) hθ
+/-- A statement about the first k columns of a (k + 1)-column array. -/
+lemma cvr_init {X : ∀ n, (Fin n → Fin k → ℝ) → ℝ} {c : ℝ}
+    (h : CvR (fun n => Limits.weightLaw n k) X c R) :
+    CvR (fun n => Limits.weightLaw n (k + 1)) (fun n E => X n (initCol E)) c R :=
+  CvR.transport (f := fun _ => initCol) (fun n => measurable_initCol n k) (fun n => weightLaw_map_initCol n k) h
 
-/-- A row average at stage k, over the first k columns of a (k + 1)-column array. -/
+/-- A row average at stage k, with the constants of its (k + 1)-column version (`rLLN` grows with the width). -/
+lemma avg_k {F : Ξ → (Fin k → ℝ) → ℝ} {c : QC} (hF : QPL F θ₀ c) {θ : ∀ n, (Fin n → Fin k → ℝ) → Ξ}
+    (hR : R.Nn) (hθ : CvR (fun n => Limits.weightLaw n k) (fun n E => ‖θ n E - θ₀‖) 0 R) :
+    CvR (fun n => Limits.weightLaw n k) (fun n E => (∑ i, F (θ n E) (E i)) / n)
+      (∫ ξ, F θ₀ ξ ∂(stdPi k)) (rLLN (k + 1) c R) :=
+  have h := rLLN_mono (Nat.le_succ k) hF.L_nonneg le_rfl le_rfl le_rfl hR.1 le_rfl le_rfl (R := R) (R' := R)
+  (lln_rate hF θ hR hθ).mono h.1 h.2
+
 lemma avg_init {F : Ξ → (Fin k → ℝ) → ℝ} {c : QC} (hF : QPL F θ₀ c) {θ : ∀ n, (Fin n → Fin k → ℝ) → Ξ}
     (hR : R.Nn) (hθ : CvR (fun n => Limits.weightLaw n k) (fun n E => ‖θ n E - θ₀‖) 0 R) :
     CvR (fun n => Limits.weightLaw n (k + 1)) (fun n E => (∑ i, F (θ n (initCol E)) (Fin.init (E i))) / n)
       (∫ ξ, F θ₀ ξ ∂(stdPi k)) (rLLN (k + 1) c R) :=
-  have h := rLLN_mono (Nat.le_succ k) hF.L_nonneg le_rfl le_rfl le_rfl hR.1 le_rfl le_rfl (R := R) (R' := R)
-  (CvR.transport (f := fun _ => initCol) (fun n => measurable_initCol n k) (fun n => weightLaw_map_initCol n k)
-    (lln_rate hF θ hR hθ)).mono h.1 h.2
+  cvr_init (avg_k hF hR hθ)
 
 end Avg
 
@@ -86,9 +92,12 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 /-- The stage-k empirical parameters of a driving array with k + 1 columns. -/
 abbrev thk {n : ℕ} (K k : ℕ) (E : Fin n → Fin (k + 1) → ℝ) : ParG k := thetaHatG mat tr σ φ ψ K k (initCol E)
 
-/-- The empirical Gram matrix of the inputs at those parameters. -/
-abbrev gamK {n : ℕ} (K k : ℕ) (E : Fin n → Fin (k + 1) → ℝ) : ℕ → ℕ → ℝ :=
-  empGramM σ φ (thk mat tr σ φ ψ K k E) (fun i => zG mat tr σ φ k (thk mat tr σ φ ψ K k E) (Fin.init (E i)))
+/-- The empirical Gram matrix of the inputs at the stage-k empirical parameters. -/
+abbrev gamN {n : ℕ} (K k : ℕ) (E : Fin n → Fin k → ℝ) : ℕ → ℕ → ℝ :=
+  empGramM σ φ (thetaHatG mat tr σ φ ψ K k E) (fun i => zG mat tr σ φ k (thetaHatG mat tr σ φ ψ K k E) (E i))
+
+/-- The same, from a driving array with k + 1 columns. -/
+abbrev gamK {n : ℕ} (K k : ℕ) (E : Fin n → Fin (k + 1) → ℝ) : ℕ → ℕ → ℝ := gamN mat tr σ φ ψ K k (initCol E)
 
 variable {mat tr σ φ ψ} {K : ℕ} {cφ cψ : ℕ → QC} {lam Θ : ℝ} {cm : ℕ}
   (hφ : PhiReg φ cφ Θ K) (hψ : PhiReg ψ cψ Θ K) (hlam : 0 < lam)
@@ -99,15 +108,15 @@ variable {mat tr σ φ ψ} {K : ℕ} {cφ cψ : ℕ → QC} {lam Θ : ℝ} {cm :
   (hcm : ∀ k < K, ((Finset.range K).filter fun u => cls mat tr u = cls mat tr k).card ≤ cm)
   (hrk : ∀ k < K, rk (cls mat tr) k + 1 ≤ cm) {k : ℕ} (hk : k < K)
   (ih : CvR (fun n => Limits.weightLaw n k)
-    (fun n E => ‖thetaHatG mat tr σ φ ψ K k E - thetaStarG mat tr σ φ ψ K k‖) 0 (rPar σ cφ cψ lam Θ cm k))
+    (fun _ E => ‖thetaHatG mat tr σ φ ψ K k E - thetaStarG mat tr σ φ ψ K k‖) 0 (rPar σ cφ cψ lam Θ cm k))
 
 include hφ hΘ0 hΘ hcm hk ih
 
 lemma gram_cvr (a b : ℕ) :
-    CvR (fun n => Limits.weightLaw n (k + 1)) (fun n E => gamK mat tr σ φ ψ K k E a b)
+    CvR (fun n => Limits.weightLaw n k) (fun _ E => gamN mat tr σ φ ψ K k E a b)
       (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) a b)
       (rLLN (k + 1) (qGram σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k)) :=
-  avg_init (F := fun θ e => inpM σ φ θ k a (zG mat tr σ φ k θ e) * inpM σ φ θ k b (zG mat tr σ φ k θ e))
+  avg_k (F := fun θ e => inpM σ φ θ k a (zG mat tr σ φ k θ e) * inpM σ φ θ k b (zG mat tr σ φ k θ e))
     (qpl_gram mat tr σ φ hΘ0 hφ hcm hk.le (star_abs_le mat tr σ φ ψ hΘ0 hΘ hk.le) a b)
     (rPar_nonneg σ cφ cψ lam Θ cm k) ih
 
@@ -115,12 +124,12 @@ lemma gram_cvr (a b : ℕ) :
 include hlam hpiv hcont hrk in
 /-- The off-diagonal entries of the Cholesky row k. -/
 lemma chol_lt {t : ℕ} (ht : t < k) :
-    CvR (fun n => Limits.weightLaw n (k + 1)) (fun n E => cholRec (cls mat tr) (gamK mat tr σ φ ψ K k E) k t)
+    CvR (fun n => Limits.weightLaw n k) (fun _ E => cholRec (cls mat tr) (gamN mat tr σ φ ψ K k E) k t)
       (cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k t)
       (rChol (rLLN (k + 1) (qGram σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k)) lam Θ (min (k + 1) cm)) := by
   have hg := rLLN_nonneg (k + 1) (qGram σ cφ Θ cm k) (rPar_nonneg σ cφ cψ lam Θ cm k)
-  have h := cholRec_cvr_rank_lt (cls mat tr) (μ := fun n => Limits.weightLaw n (k + 1))
-    (Γ := fun n E => gamK mat tr σ φ ψ K k E) hg (gram_cvr hφ hΘ0 hΘ hcm hk ih) k hlam
+  have h := cholRec_cvr_rank_lt (cls mat tr) (μ := fun n => Limits.weightLaw n k)
+    (Γ := fun n E => gamN mat tr σ φ ψ K k E) hg (gram_cvr hφ hΘ0 hΘ hcm hk ih) k hlam
     (pivot_ge hcont hpiv hk) (fun a ha b hb _ => chol_star_abs_le hΘ0 hΘ hcont hk a ha b hb) t ht
   have hle : rk (cls mat tr) k ≤ min (k + 1) cm :=
     le_min ((rk_le _ k).trans k.le_succ) (by have := hrk k hk; omega)
@@ -129,7 +138,7 @@ lemma chol_lt {t : ℕ} (ht : t < k) :
 include hlam hpiv hcont hrk in
 /-- The pivot of use k when its limit is at least lam. -/
 lemma chol_diag (h : lam ≤ cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k) :
-    CvR (fun n => Limits.weightLaw n (k + 1)) (fun n E => cholRec (cls mat tr) (gamK mat tr σ φ ψ K k E) k k)
+    CvR (fun n => Limits.weightLaw n k) (fun _ E => cholRec (cls mat tr) (gamN mat tr σ φ ψ K k E) k k)
       (cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k)
       (rChol (rLLN (k + 1) (qGram σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k)) lam Θ (min (k + 1) cm)) := by
   have hg := rLLN_nonneg (k + 1) (qGram σ cφ Θ cm k) (rPar_nonneg σ cφ cψ lam Θ cm k)
@@ -139,8 +148,8 @@ lemma chol_diag (h : lam ≤ cholRec (cls mat tr) (gramG mat tr σ φ k (thetaSt
     rcases hu.lt_or_eq with h' | rfl
     · exact pivot_ge hcont hpiv hk u h' hc
     · exact h
-  have h := cholRec_cvr_rank (cls mat tr) (μ := fun n => Limits.weightLaw n (k + 1))
-    (Γ := fun n E => gamK mat tr σ φ ψ K k E) hg (gram_cvr hφ hΘ0 hΘ hcm hk ih) k hlam hpv
+  have h := cholRec_cvr_rank (cls mat tr) (μ := fun n => Limits.weightLaw n k)
+    (Γ := fun n E => gamN mat tr σ φ ψ K k E) hg (gram_cvr hφ hΘ0 hΘ hcm hk ih) k hlam hpv
     (fun a ha b hb => chol_star_abs_le hΘ0 hΘ hcont hk a ha b hb) k
   have hle : rk (cls mat tr) k + 1 ≤ min (k + 1) cm :=
     le_min (Nat.succ_le_succ (rk_le _ k)) (hrk k hk)
@@ -159,7 +168,7 @@ lemma hs_cvr (hΘ0 : 0 ≤ Θ) (hΘ : ∀ s t q, |thetaStarG mat tr σ φ ψ K K
   have hcf : Continuous fun u => sg (stG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) u) 1 t :=
     (qpl_sg (qSt_L_nonneg σ cφ Θ cm k) (S := fun θ e => stG mat tr σ φ k θ e) hS 1 t).continuous
   have h := lln_rate (qpl_hs mat tr σ φ hφ hcm hk.le hb t) (fun n E => thk mat tr σ φ ψ K k E)
-    (rPar_nonneg σ cφ cψ lam Θ cm k) (norm_init ih)
+    (rPar_nonneg σ cφ cψ lam Θ cm k) (cvr_init ih)
   rwa [integral_init_mul_last hcf] at h
 
 include hlam hpiv hcont hrk in
@@ -193,7 +202,7 @@ lemma zd_cvr {t : ℕ} (ht : t ≤ k) :
   refine CvR.sum_ite (m' := min k cm) (fun u : Fin k => cls mat tr (u : ℕ) = cls mat tr k) (fun u _ => ?_)
     (rMul_nonneg _ _ hL hz) (card_le_min le_rfl _ (card_cls_le mat tr hcm hk.le _))
   have hqz := qpl_zd_sg mat tr σ φ hΘ0 hφ hcm hk.le hb ht u
-  refine CvR.mul (chol_lt hφ hlam hpiv hΘ0 hΘ hcont hcm hrk hk ih u.isLt) (avg_init hqz hR ih)
+  refine CvR.mul (cvr_init (chol_lt hφ hlam hpiv hΘ0 hΘ hcont hcm hrk hk ih u.isLt)) (avg_init hqz hR ih)
     (chol_star_abs_le hΘ0 hΘ hcont hk k le_rfl u u.isLt.le) hqz.abs_integral_le hL hz
 
 
@@ -201,10 +210,10 @@ include hlam hpiv hcont hrk in
 /-- The inverse pivot of a use whose limit pivot is at least lam. -/
 lemma inv_cvr (h : lam ≤ cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k) :
     CvR (fun n => Limits.weightLaw n (k + 1))
-      (fun n E => (cholRec (cls mat tr) (gamK mat tr σ φ ψ K k E) k k)⁻¹)
+      (fun _ E => (cholRec (cls mat tr) (gamK mat tr σ φ ψ K k E) k k)⁻¹)
       (cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k)⁻¹
       (rInv (rChol (rLLN (k + 1) (qGram σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k)) lam Θ (min (k + 1) cm)) lam) :=
-  CvR.inv (chol_diag hφ hlam hpiv hΘ0 hΘ hcont hcm hrk hk ih h) hlam (by rwa [abs_of_pos (hlam.trans_le h)])
+  CvR.inv (cvr_init (chol_diag hφ hlam hpiv hΘ0 hΘ hcont hcm hrk hk ih h)) hlam (by rwa [abs_of_pos (hlam.trans_le h)])
     (rChol_nonneg _ lam Θ _)
 
 include hψ in
@@ -223,18 +232,18 @@ lemma mom_cvr :
 
 include hψ hlam hpiv hcont hrk in
 /-- **One instruction of the parameter induction.** ‖θ̂_(k+1) − θ*_(k+1)‖ has tail constants `rPar (k + 1)` if
-    ‖θ̂_k − θ*_k‖ has `rPar k` and, when the limit pivot of use k is 0, its empirical pivot has the constants D of
-    `rDiag` (a hypothesis, `diag_cvr`). -/
+    ‖θ̂_k − θ*_k‖ has `rPar k` and the empirical pivot of use k (limit 0 or ≥ lam) has the constants D of `rDiag`
+    (a hypothesis, from `pivot_cvr_last`). -/
 theorem param_step
-    (hdiag : cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k = 0 →
-      CvR (fun n => Limits.weightLaw n (k + 1))
-        (fun n E => cholRec (cls mat tr) (gamK mat tr σ φ ψ K k E) k k) 0
+    (hdiag : CvR (fun n => Limits.weightLaw n (k + 1))
+        (fun _ E => cholRec (cls mat tr) (gamK mat tr σ φ ψ K k E) k k)
+        (cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k)
         (rDiag (k + 1) (qRes σ cφ Θ cm k (qSt σ cφ Θ cm k))
           (rUnion (rPar σ cφ cψ lam Θ cm k) (rScale (min k cm)
             (rChol (rLLN (k + 1) (qGram σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k)) lam Θ (min (k + 1) cm))))
           lam)) :
     CvR (fun n => Limits.weightLaw n (k + 1))
-      (fun n E => ‖thetaHatG mat tr σ φ ψ K (k + 1) E - thetaStarG mat tr σ φ ψ K (k + 1)‖) 0
+      (fun _ E => ‖thetaHatG mat tr σ φ ψ K (k + 1) E - thetaStarG mat tr σ φ ψ K (k + 1)‖) 0
       (rPar σ cφ cψ lam Θ cm (k + 1)) := by
   classical
   have hR := rPar_nonneg σ cφ cψ lam Θ cm k
@@ -276,13 +285,9 @@ theorem param_step
     intro q t hP
     rcases fin5_cases q with rfl | rfl | rfl | rfl | rfl
     · rcases lt_trichotomy (t : ℕ) k with ht | ht | ht
-      · exact (chol_lt hφ hlam hpiv hΘ0 hΘ hcont hcm hrk hk ih ht).mono (rMax_left _ _).1 (rMax_left _ _).2
+      · exact (cvr_init (chol_lt hφ hlam hpiv hΘ0 hΘ hcont hcm hrk hk ih ht)).mono (rMax_left _ _).1 (rMax_left _ _).2
       · obtain rfl : t = Fin.last k := Fin.ext ht
-        rcases (hpiv k hk).2 with h0 | hge
-        · show CvR _ _ (cholRec (cls mat tr) (gramG mat tr σ φ k θs) k k) _
-          rw [h0]
-          exact (hdiag h0).mono (rMax_right _ _).1 (rMax_right _ _).2
-        · exact (chol_diag hφ hlam hpiv hΘ0 hΘ hcont hcm hrk hk ih hge).mono (rMax_left _ _).1 (rMax_left _ _).2
+        exact hdiag.mono (rMax_right _ _).1 (rMax_right _ _).2
       · exact absurd t.isLt (by omega)
     · have hP' : cls mat tr t = oppClass mat tr k := hP
       refine CvR.congr (fun n E => ?_) (hs_cvr hφ hk ih hΘ0 hΘ hcm t)
@@ -329,7 +334,7 @@ theorem param_step
   have h := CvR.union_norm (μ := fun n => Limits.weightLaw n (k + 1))
     (θ := fun n E => thk mat tr σ φ ψ K k E) (θ₀ := θs)
     (r := fun n E => newRowHat mat tr σ φ ψ K k (thk mat tr σ φ ψ K k E) E) (r₀ := newRowStar mat tr σ φ ψ K k θs)
-    (x := x) (m := min (k + 1) cm) P hR hx (norm_init ih) hr hfix
+    (x := x) (m := min (k + 1) cm) P hR hx (cvr_init ih) hr hfix
     (hsub _ _ fun t ht => ht) (hsub _ _ fun t ht => ht) (hsub _ _ fun t ht => ht) (hone _ fun t ht => ht.1)
     (hone _ fun t ht => ht)
   exact h
