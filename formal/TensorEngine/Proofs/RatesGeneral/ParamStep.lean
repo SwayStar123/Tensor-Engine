@@ -15,6 +15,15 @@ open TensorEngine.Programs (cls oppClass sg eg usedLater cholRec cholRec_congr c
 
 /-! ### Constants -/
 
+lemma rDiag_nonneg (m : ℕ) (c : QC) {R0 : RC} (lam : ℝ) (h : R0.Nn) : (rDiag m c R0 lam).Nn := by
+  have := gm_nonneg m (2 * c.p)
+  have := gm_nonneg m (4 * c.g)
+  have := gm_nonneg m (4 * c.p)
+  have := h.1
+  have := h.2
+  unfold rDiag
+  constructor <;> positivity
+
 lemma rPar_nonneg (σ : ℕ → ℝ) (cφ cψ : ℕ → QC) (lam Θ : ℝ) (cm : ℕ) (k : ℕ) : (rPar σ cφ cψ lam Θ cm k).Nn := by
   induction k with
   | zero => simp [rPar, RC.Nn]
@@ -23,19 +32,9 @@ lemma rPar_nonneg (σ : ℕ → ℝ) (cφ cψ : ℕ → QC) (lam Θ : ℝ) (cm :
     have hg := rLLN_nonneg (k + 1) (qGram σ cφ Θ cm k) ih
     have hL : L.Nn := rChol_nonneg _ lam Θ _
     have hz := rLLN_nonneg (k + 1) (qZd σ cφ Θ cm k) ih
-    have hD : (rDiag (k + 1) (qRes σ cφ Θ cm k (qSt σ cφ Θ cm k))
-        (rUnion (rPar σ cφ cψ lam Θ cm k) (rScale (min k cm) L)) lam).Nn := by
-      have h1 := rScale_nonneg (min k cm) hL
-      have h2 := gm_nonneg (k + 1) (2 * (qRes σ cφ Θ cm k (qSt σ cφ Θ cm k)).p)
-      have h3 := gm_nonneg (k + 1) (4 * (qRes σ cφ Θ cm k (qSt σ cφ Θ cm k)).g)
-      have h4 := gm_nonneg (k + 1) (4 * (qRes σ cφ Θ cm k (qSt σ cφ Θ cm k)).p)
-      unfold rDiag rUnion
-      dsimp only
-      have := ih.1
-      have := ih.2
-      have := h1.1
-      have := h1.2
-      constructor <;> positivity
+    have hD := rDiag_nonneg (k + 1) (qRes σ cφ Θ cm k (qSt σ cφ Θ cm k)) lam
+      (⟨add_nonneg ih.1 (rScale_nonneg (min k cm) hL).1, add_nonneg ih.2 (rScale_nonneg (min k cm) hL).2⟩ :
+        (rUnion (rPar σ cφ cψ lam Θ cm k) (rScale (min k cm) L)).Nn)
     have hzs := rSum_nonneg (min k cm) (rMul_nonneg Θ (iBd k (qZd σ cφ Θ cm k)) hL hz)
     unfold rPar
     simp only
@@ -75,6 +74,9 @@ lemma avg_init {F : Ξ → (Fin k → ℝ) → ℝ} {c : QC} (hF : QPL F θ₀ c
 end Avg
 
 
+lemma fin5_cases (q : Fin 5) : q = 0 ∨ q = 1 ∨ q = 2 ∨ q = 3 ∨ q = 4 := by
+  fin_cases q <;> simp
+
 /-! ### The slots of row k -/
 
 section Slots
@@ -93,8 +95,7 @@ variable {mat tr σ φ ψ} {K : ℕ} {cφ cψ : ℕ → QC} {lam Θ : ℝ} {cm :
   (hpiv : ∀ u < K, PivotOK lam (cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) u u)
     (usedLater mat K u))
   (hΘ0 : 0 ≤ Θ) (hΘ : ∀ s t q, |thetaStarG mat tr σ φ ψ K K s t q| ≤ Θ)
-  (hcont : ∀ j < K, ∀ a ≤ j, Continuous fun η => inpM σ φ (thetaStarG mat tr σ φ ψ K j) j a
-    (zG mat tr σ φ j (thetaStarG mat tr σ φ ψ K j) η))
+  (hcont : GramCont mat tr σ φ ψ K K)
   (hcm : ∀ k < K, ((Finset.range K).filter fun u => cls mat tr u = cls mat tr k).card ≤ cm)
   (hrk : ∀ k < K, rk (cls mat tr) k + 1 ≤ cm) {k : ℕ} (hk : k < K)
   (ih : CvR (fun n => Limits.weightLaw n k)
@@ -218,6 +219,120 @@ lemma mom_cvr :
   avg_init (F := fun θ e => ψ k (fun b : Fin k => pg θ 4 b b) (zG mat tr σ φ k θ e))
     (qpl_mom mat tr σ φ hΘ0 hφ hcm hk.le (star_abs_le mat tr σ φ ψ hΘ0 hΘ hk.le) hψ)
     (rPar_nonneg σ cφ cψ lam Θ cm k) ih
+
+
+include hψ hlam hpiv hcont hrk in
+/-- **One instruction of the parameter induction.** ‖θ̂_(k+1) − θ*_(k+1)‖ has tail constants `rPar (k + 1)` if
+    ‖θ̂_k − θ*_k‖ has `rPar k` and, when the limit pivot of use k is 0, its empirical pivot has the constants D of
+    `rDiag` (a hypothesis, `diag_cvr`). -/
+theorem param_step
+    (hdiag : cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k = 0 →
+      CvR (fun n => Limits.weightLaw n (k + 1))
+        (fun n E => cholRec (cls mat tr) (gamK mat tr σ φ ψ K k E) k k) 0
+        (rDiag (k + 1) (qRes σ cφ Θ cm k (qSt σ cφ Θ cm k))
+          (rUnion (rPar σ cφ cψ lam Θ cm k) (rScale (min k cm)
+            (rChol (rLLN (k + 1) (qGram σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k)) lam Θ (min (k + 1) cm))))
+          lam)) :
+    CvR (fun n => Limits.weightLaw n (k + 1))
+      (fun n E => ‖thetaHatG mat tr σ φ ψ K (k + 1) E - thetaStarG mat tr σ φ ψ K (k + 1)‖) 0
+      (rPar σ cφ cψ lam Θ cm (k + 1)) := by
+  classical
+  have hR := rPar_nonneg σ cφ cψ lam Θ cm k
+  have hL := rChol_nonneg (rLLN (k + 1) (qGram σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k)) lam Θ (min (k + 1) cm)
+  have hD := rDiag_nonneg (k + 1) (qRes σ cφ Θ cm k (qSt σ cφ Θ cm k)) lam
+    (⟨add_nonneg hR.1 (rScale_nonneg (min k cm) hL).1, add_nonneg hR.2 (rScale_nonneg (min k cm) hL).2⟩ :
+      (rUnion (rPar σ cφ cψ lam Θ cm k) (rScale (min k cm)
+        (rChol (rLLN (k + 1) (qGram σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k)) lam Θ (min (k + 1) cm))
+        )).Nn)
+  have hz := rLLN_nonneg (k + 1) (qZd σ cφ Θ cm k) hR
+  have hzs := rAdd_nonneg hz (rSum_nonneg (min k cm) (rMul_nonneg Θ (iBd k (qZd σ cφ Θ cm k)) hL hz))
+  have hq := rLLN_nonneg (k + 1) (qHs σ cφ Θ cm k) hR
+  have hm := rLLN_nonneg (k + 1) (qMom σ cφ Θ cm cψ k) hR
+  let x : Fin 5 → RC := ![rMax (rChol (rLLN (k + 1) (qGram σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k)) lam Θ (min (k + 1) cm))
+      (rDiag (k + 1) (qRes σ cφ Θ cm k (qSt σ cφ Θ cm k))
+        (rUnion (rPar σ cφ cψ lam Θ cm k) (rScale (min k cm)
+          (rChol (rLLN (k + 1) (qGram σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k)) lam Θ (min (k + 1) cm)))) lam),
+    rLLN (k + 1) (qHs σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k),
+    rAdd (rLLN (k + 1) (qZd σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k))
+      (rSum (min k cm) (rMul (rChol (rLLN (k + 1) (qGram σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k)) lam Θ (min (k + 1) cm))
+        (rLLN (k + 1) (qZd σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k)) Θ (iBd k (qZd σ cφ Θ cm k)))),
+    rInv (rChol (rLLN (k + 1) (qGram σ cφ Θ cm k) (rPar σ cφ cψ lam Θ cm k)) lam Θ (min (k + 1) cm)) lam,
+    rLLN (k + 1) (qMom σ cφ Θ cm cψ k) (rPar σ cφ cψ lam Θ cm k)]
+  have hx : ∀ q, (x q).Nn := by
+    intro q
+    fin_cases q
+    · exact rMax_nonneg hL
+    · exact hq
+    · exact hzs
+    · exact rInv_nonneg lam hL
+    · exact hm
+  set θs := thetaStarG mat tr σ φ ψ K k with hθs
+  let P : Fin 5 → Fin (k + 1) → Prop := ![fun t => cls mat tr t = cls mat tr k,
+    fun t => cls mat tr t = oppClass mat tr k, fun t => cls mat tr t = oppClass mat tr k,
+    fun t => (t : ℕ) = k ∧ usedLater mat K k, fun t => (t : ℕ) = k]
+  have hr : ∀ q t, P q t → CvR (fun n => Limits.weightLaw n (k + 1))
+      (fun n E => newRowHat mat tr σ φ ψ K k (thk mat tr σ φ ψ K k E) E t q)
+      (newRowStar mat tr σ φ ψ K k θs t q) (x q) := by
+    intro q t hP
+    rcases fin5_cases q with rfl | rfl | rfl | rfl | rfl
+    · rcases lt_trichotomy (t : ℕ) k with ht | ht | ht
+      · exact (chol_lt hφ hlam hpiv hΘ0 hΘ hcont hcm hrk hk ih ht).mono (rMax_left _ _).1 (rMax_left _ _).2
+      · obtain rfl : t = Fin.last k := Fin.ext ht
+        rcases (hpiv k hk).2 with h0 | hge
+        · show CvR _ _ (cholRec (cls mat tr) (gramG mat tr σ φ k θs) k k) _
+          rw [h0]
+          exact (hdiag h0).mono (rMax_right _ _).1 (rMax_right _ _).2
+        · exact (chol_diag hφ hlam hpiv hΘ0 hΘ hcont hcm hrk hk ih hge).mono (rMax_left _ _).1 (rMax_left _ _).2
+      · exact absurd t.isLt (by omega)
+    · have hP' : cls mat tr t = oppClass mat tr k := hP
+      refine CvR.congr (fun n E => ?_) (hs_cvr hφ hk ih hΘ0 hΘ hcm t)
+      exact (if_pos hP').symm
+    · have hP' : cls mat tr t = oppClass mat tr k := hP
+      rw [show newRowStar mat tr σ φ ψ K k θs t 2 = _ from if_pos hP']
+      refine CvR.congr (fun n E => ?_) (zd_cvr hφ hlam hpiv hΘ0 hΘ hcont hcm hrk hk ih (t := (t : ℕ)) (by omega))
+      exact (if_pos hP').symm
+    · rw [show newRowStar mat tr σ φ ψ K k θs t 3 = _ from if_pos (show (t : ℕ) = k ∧ usedLater mat K k from hP)]
+      refine CvR.congr (fun n E => ?_) (inv_cvr hφ hlam hpiv hΘ0 hΘ hcont hcm hrk hk ih ((hpiv k hk).1 hP.2))
+      exact (if_pos (show (t : ℕ) = k ∧ usedLater mat K k from hP)).symm
+    · rw [show newRowStar mat tr σ φ ψ K k θs t 4 = _ from if_pos (show (t : ℕ) = k from hP)]
+      refine CvR.congr (fun n E => ?_) (mom_cvr hφ hψ hΘ0 hΘ hcm hk ih)
+      exact (if_pos (show (t : ℕ) = k from hP)).symm
+  have hfix : ∀ q t, ¬ P q t → ∀ n (E : Fin n → Fin (k + 1) → ℝ),
+      newRowHat mat tr σ φ ψ K k (thk mat tr σ φ ψ K k E) E t q = newRowStar mat tr σ φ ψ K k θs t q := by
+    intro q t hP n E
+    rcases fin5_cases q with rfl | rfl | rfl | rfl | rfl
+    · have ht : (t : ℕ) < k := lt_of_le_of_ne (Nat.lt_succ_iff.1 t.isLt) fun h => hP (by simp [P, h])
+      show cholRec (cls mat tr) (gamK mat tr σ φ ψ K k E) k t = cholRec (cls mat tr) (gramG mat tr σ φ k θs) k t
+      rw [cholRec_lt_ne _ _ ht (fun h => hP (by simpa [P] using h)),
+        cholRec_lt_ne _ _ ht (fun h => hP (by simpa [P] using h))]
+    · exact if_neg (show ¬ cls mat tr t = oppClass mat tr k from hP)
+    · have hP' : ¬ cls mat tr t = oppClass mat tr k := hP
+      rw [show newRowHat mat tr σ φ ψ K k (thk mat tr σ φ ψ K k E) E t 2 = 0 from if_neg hP',
+        show newRowStar mat tr σ φ ψ K k θs t 2 = 0 from if_neg hP']
+    · have hP' : ¬ ((t : ℕ) = k ∧ usedLater mat K k) := hP
+      rw [show newRowHat mat tr σ φ ψ K k (thk mat tr σ φ ψ K k E) E t 3 = 0 from if_neg hP',
+        show newRowStar mat tr σ φ ψ K k θs t 3 = 0 from if_neg hP']
+    · have hP' : ¬ ((t : ℕ) = k) := hP
+      rw [show newRowHat mat tr σ φ ψ K k (thk mat tr σ φ ψ K k E) E t 4 = 0 from if_neg hP',
+        show newRowStar mat tr σ φ ψ K k θs t 4 = 0 from if_neg hP']
+  have hcard : ∀ c : Fin (2 * M), (Finset.univ.filter fun t : Fin (k + 1) => cls mat tr (t : ℕ) = c).card
+      ≤ min (k + 1) cm := fun c => card_le_min le_rfl _ (card_cls_le mat tr hcm hk c)
+  have hsub : ∀ (Q : Fin (k + 1) → Prop) [DecidablePred Q] (c : Fin (2 * M)),
+      (∀ t, Q t → cls mat tr (t : ℕ) = c) → (Finset.univ.filter Q).card ≤ min (k + 1) cm :=
+    fun Q _ c hQ => (Finset.card_le_card fun t ht => by
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at ht ⊢
+      exact hQ t ht).trans (hcard c)
+  have hone : ∀ Q : Fin (k + 1) → Prop, (∀ t, Q t → (t : ℕ) = k) →
+      (Finset.univ.filter Q).card ≤ 1 := fun Q hQ =>
+    Finset.card_le_one.2 fun a ha b hb =>
+      Fin.ext (((hQ a (Finset.mem_filter.1 ha).2).trans (hQ b (Finset.mem_filter.1 hb).2).symm))
+  have h := CvR.union_norm (μ := fun n => Limits.weightLaw n (k + 1))
+    (θ := fun n E => thk mat tr σ φ ψ K k E) (θ₀ := θs)
+    (r := fun n E => newRowHat mat tr σ φ ψ K k (thk mat tr σ φ ψ K k E) E) (r₀ := newRowStar mat tr σ φ ψ K k θs)
+    (x := x) (m := min (k + 1) cm) P hR hx (norm_init ih) hr hfix
+    (hsub _ _ fun t ht => ht) (hsub _ _ fun t ht => ht) (hsub _ _ fun t ht => ht) (hone _ fun t ht => ht.1)
+    (hone _ fun t ht => ht)
+  exact h
 
 end Slots
 

@@ -93,6 +93,11 @@ lemma eq_zero_of_integral_sq {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : Conti
 
 /-! ### The pivot -/
 
+/-- A `QPL` function is pseudo-Lipschitz in the row at θ₀ itself. -/
+lemma QPL.pl_at {Θ' : Type*} [SeminormedAddCommGroup Θ'] {m : ℕ} {R : Θ' → (Fin m → ℝ) → ℝ} {θ₀ : Θ'} {c : QC}
+    (hR : QPL R θ₀ c) : Limits.PseudoLipschitz (R θ₀) c.L c.p := fun e e' => by
+  simpa using hR.2 θ₀ θ₀ e e' (by simp) (by simp)
+
 section Diag
 
 variable {m : ℕ} {Θ' : Type*} [SeminormedAddCommGroup Θ']
@@ -106,12 +111,10 @@ theorem diag_cvr {R : Θ' → (Fin m → ℝ) → ℝ} {θ₀ : Θ'} {c : QC} (h
     CvR (fun n => Limits.weightLaw n m) (fun n E => Real.sqrt ((∑ i, R (θ n E) (E i) ^ 2) / n)) Ls
       (rDiag m c R0 lam) := by
   intro n hn t ht
+  have hcont : Continuous (R θ₀) := hR.pl_at.continuous
   obtain ⟨hgr, hlip⟩ := hR
   have hL0c : 0 ≤ c.L := by simpa using (abs_nonneg _).trans (hgr θ₀ 0 (by simp))
   have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-  have hF0 : Limits.PseudoLipschitz (R θ₀) c.L c.p := fun e e' => by
-    simpa using hlip θ₀ θ₀ e e' (by simp) (by simp)
-  have hcont : Continuous (R θ₀) := hF0.continuous
   have hgr0 : ∀ e, |R θ₀ e| ≤ c.L * (1 + ‖e‖) ^ c.g := fun e => by simpa using hgr θ₀ e (by simp)
   -- the squared modulus (1 + 2 ‖e‖)^(2p) and its mean
   set B2 : (Fin m → ℝ) → ℝ := fun e => (1 + 2 * ‖e‖) ^ (2 * c.p) with hB2
