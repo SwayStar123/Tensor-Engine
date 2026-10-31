@@ -174,30 +174,32 @@ section Readout
 variable (S : Setup k d) {n : ℕ}
 
 /-- The entries read before the readout. -/
-private abbrev Rest (k d n : ℕ) := (Fin n × Fin d) ⊕ (Fin (k - 1) × Fin n × Fin n)
+abbrev Rest (k d n : ℕ) := (Fin n × Fin d) ⊕ (Fin (k - 1) × Fin n × Fin n)
 
 /-- A draw of the rest, with the readout set to 0. -/
 private def extend (x : Rest k d n → ℝ) : Par k d n → ℝ :=
   Sum.elim (fun a => x (.inl a)) (Sum.elim (fun b => x (.inr b)) fun _ => 0)
 
 /-- Splitting a draw into the rest and the readout. -/
-private def splitOut (k d n : ℕ) : (Par k d n → ℝ) ≃ᵐ (Rest k d n → ℝ) × (Fin n → ℝ) :=
+def splitOut (k d n : ℕ) : (Par k d n → ℝ) ≃ᵐ (Rest k d n → ℝ) × (Fin n → ℝ) :=
   (MeasurableEquiv.piCongrLeft (fun _ => ℝ) (Equiv.sumAssoc _ _ _)).symm.trans
     (MeasurableEquiv.sumPiEquivProdPi fun _ => ℝ)
 
-private lemma splitOut_apply (z : Par k d n → ℝ) :
+/-- `splitOut` reads the rest through `Equiv.sumAssoc` and the readout directly. -/
+lemma splitOut_apply (z : Par k d n → ℝ) :
     splitOut k d n z = (fun q => z (Equiv.sumAssoc _ _ _ (.inl q)), fun j => z (.inr (.inr j))) := by
   simp [splitOut, MeasurableEquiv.piCongrLeft, Equiv.piCongrLeft, Equiv.piCongrLeft']
   rfl
 
 /-- The rest and the readout are independent. -/
-private lemma mp_splitOut (n : ℕ) : MeasurePreserving (splitOut k d n) (law k d n)
+lemma mp_splitOut (n : ℕ) : MeasurePreserving (splitOut k d n) (law k d n)
     ((Measure.pi fun _ : Rest k d n => gaussianReal 0 1).prod (stdG (Fin n))) :=
   (measurePreserving_piCongrLeft (α := fun _ : Par k d n => ℝ) (fun _ => gaussianReal 0 1)
     (Equiv.sumAssoc _ _ _)).symm.trans
     (measurePreserving_sumPiEquivProdPi (X := fun _ => ℝ) fun _ => gaussianReal 0 1)
 
-private lemma measurable_pre (hφ : Continuous S.φ) (m : ℕ) (i : Fin n) :
+/-- The pre-activations are measurable in the weights. -/
+lemma measurable_pre (hφ : Continuous S.φ) (m : ℕ) (i : Fin n) :
     Measurable fun θ : Par k d n → ℝ => S.pre θ θ m i := by
   induction m generalizing i with
   | zero =>
@@ -210,16 +212,19 @@ private lemma measurable_pre (hφ : Continuous S.φ) (m : ℕ) (i : Fin n) :
       exact (measurable_pi_apply _).mul (hφ.measurable.comp (ih j))
     · simp [Setup.pre, h]
 
-private lemma pre_congr {θ θ' : Par k d n → ℝ} (h1 : ∀ a, θ (.inl a) = θ' (.inl a))
-    (h2 : ∀ b, θ (.inr (.inl b)) = θ' (.inr (.inl b))) (m : ℕ) : S.pre θ θ m = S.pre θ' θ' m := by
-  induction m with
+/-- The pre-activation h_j reads only W_in and the hidden weights below j. -/
+lemma pre_congr {θ θ' : Par k d n → ℝ} (h1 : ∀ a, θ (.inl a) = θ' (.inl a)) {j : ℕ}
+    (h2 : ∀ (m : Fin (k - 1)) i l, m.val < j → θ (.inr (.inl (m, i, l))) = θ' (.inr (.inl (m, i, l)))) :
+    S.pre θ θ j = S.pre θ' θ' j := by
+  induction j with
   | zero =>
     funext i
     simp only [Setup.pre, Ops.linear_apply, h1]
-  | succ m ih =>
+  | succ j ih =>
     funext i
-    by_cases h : m < k - 1
-    · simp only [Setup.pre, h, ↓reduceDIte, Ops.linear_apply, ih, h2]
+    by_cases h : j < k - 1
+    · have := ih fun m i l hm => h2 m i l (by omega)
+      simp only [Setup.pre, h, ↓reduceDIte, Ops.linear_apply, this, h2 ⟨j, h⟩ _ _ (Nat.lt_succ_self j)]
     · simp [Setup.pre, h]
 
 /-- The activation feeding the readout, as a function of the rest of the draw. -/
@@ -237,7 +242,7 @@ private lemma readIn_split (p : Coord k → ℝ) (z : Par k d n → ℝ) :
     S.φ ∘ S.hInit p z (k - 1) = readIn S p (splitOut k d n z).1 := by
   have : S.hInit p z (k - 1) = S.hInit p (extend (splitOut k d n z).1) (k - 1) :=
     pre_congr S (fun a => by simp [Setup.init, extend, splitOut_apply])
-      (fun b => by simp [Setup.init, extend, splitOut_apply]) _
+      (fun b i l _ => by simp [Setup.init, extend, splitOut_apply])
   rw [Function.comp_def, this]
   rfl
 

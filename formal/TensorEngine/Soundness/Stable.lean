@@ -2,8 +2,6 @@
    are O_P(1) (hidden weights have operator norm O(1) after the 1/√n scaling, normalised steps have O(1) Frobenius
    gain), the init output tends to 0, and every weight's local action is O_P(1). -/
 import TensorEngine.Soundness.Blocks
-import TensorEngine.Soundness.Rates
-import TensorEngine.Soundness.RatesBasic
 import TensorEngine.Soundness.StableBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology

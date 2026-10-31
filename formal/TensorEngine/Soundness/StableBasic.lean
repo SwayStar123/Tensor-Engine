@@ -1,9 +1,8 @@
 /- Deterministic bounds for the executed MLP at x*: RMS under sums and operator-norm / Frobenius products, the
    layers' init and step entries, and the one-layer recursions of the init, backprop and step-change vectors. -/
 import Mathlib.Analysis.InnerProductSpace.PiL2
-import TensorEngine.Soundness.Grad
-import TensorEngine.Soundness.Vec
 import TensorEngine.Proofs.Programs.Stability.Basic
+import TensorEngine.Soundness.Grad
 
 open Finset
 

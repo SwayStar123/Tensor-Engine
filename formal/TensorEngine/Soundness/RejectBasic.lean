@@ -1,8 +1,6 @@
 /- Raising one exponent past x* leaves the stable set: the generic growth and gain lemmas, and the rejections of
    σ_in, μ_in, the hidden σ and μ, and μ_out (a probe at least `c n^e X` with `X ≳ 1` is not O_P(1)). -/
 import TensorEngine.Soundness.Blocks
-import TensorEngine.Soundness.Grad
-import TensorEngine.Soundness.RatesBasic
 import TensorEngine.Soundness.StableBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology

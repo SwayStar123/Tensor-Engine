@@ -15,32 +15,31 @@ open Programs (Tight CvP stdPi stdG)
 open Programs.Training (lln_memLp)
 
 /-- Coordinatewise convergence in probability gives the sup norm: `‖θ − θs‖` is eventually small. -/
-private lemma tendsto_norm_of_cvP {r : ℕ} {q : ℕ} {θs : Fin r → ℝ}
-    {θ : ∀ n, (Fin n → Fin q → ℝ) → Fin r → ℝ}
-    (hθ : ∀ a, CvP (fun n => Limits.weightLaw n q) (fun n E => θ n E a) (θs a)) {δ : ℝ} (hδ : 0 < δ) :
-    Tendsto (fun n => Limits.weightLaw n q {E | δ ≤ ‖θ n E - θs‖}) atTop (𝓝 0) := by
-  have hsum : Tendsto (fun n => ∑ a, Limits.weightLaw n q {E | δ ≤ |θ n E a - θs a|}) atTop (𝓝 0) := by
+private lemma tendsto_norm_of_cvP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    {r : ℕ} {θs : Fin r → ℝ} {θ : ∀ n, Ω n → Fin r → ℝ}
+    (hθ : ∀ a, CvP μ (fun n ω => θ n ω a) (θs a)) {δ : ℝ} (hδ : 0 < δ) :
+    Tendsto (fun n => μ n {ω | δ ≤ ‖θ n ω - θs‖}) atTop (𝓝 0) := by
+  have hsum : Tendsto (fun n => ∑ a, μ n {ω | δ ≤ |θ n ω a - θs a|}) atTop (𝓝 0) := by
     simpa using tendsto_finsetSum Finset.univ fun a _ => hθ a δ hδ
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hsum
     (Eventually.of_forall fun n => zero_le) (Eventually.of_forall fun n => ?_)
-  refine le_trans (measure_mono fun E hE => ?_) (measure_iUnion_fintype_le _ _)
-  simp only [Set.mem_ofPred_eq] at hE
+  refine le_trans (measure_mono fun ω hω => ?_) (measure_iUnion_fintype_le _ _)
+  simp only [Set.mem_ofPred_eq] at hω
   simp only [Set.mem_iUnion, Set.mem_ofPred_eq]
   by_contra hc
   push Not at hc
-  exact absurd hE (not_le.2 ((pi_norm_lt_iff hδ).2 fun a => by simpa using hc a))
+  exact absurd hω (not_le.2 ((pi_norm_lt_iff hδ).2 fun a => by simpa using hc a))
 
-/-- `lln_param` with a vector of random parameters. -/
-theorem lln_paramN {q r : ℕ} (Ψ : (Fin r → ℝ) → (Fin q → ℝ) → ℝ) (θs : Fin r → ℝ) (K : (Fin q → ℝ) → ℝ)
-    (hΨ : MemLp (Ψ θs) 2 (stdPi q)) (hK : MemLp K 2 (stdPi q))
-    (hlip : ∀ θ x, ‖θ - θs‖ ≤ 1 → |Ψ θ x - Ψ θs x| ≤ ‖θ - θs‖ * K x)
-    {θ : ∀ n, (Fin n → Fin q → ℝ) → Fin r → ℝ}
-    (hθ : ∀ a, CvP (fun n => Limits.weightLaw n q) (fun n E => θ n E a) (θs a)) :
-    CvP (fun n => Limits.weightLaw n q) (fun n E => (∑ i, Ψ (θ n E) (E i)) / n) (∫ x, Ψ θs x ∂(stdPi q)) := by
-  have hA := lln_memLp hΨ
-  have hB := lln_memLp hK
-  set a := ∫ x, Ψ θs x ∂(stdPi q)
-  set b := ∫ x, K x ∂(stdPi q)
+/-- `lln_param` from its two sample averages: the averages of `Ψ θs` and of the Lipschitz constant `K` over any
+    samples `s` converge, and the random parameter `θ` (any dependence on the samples) converges coordinatewise. -/
+theorem lln_param_of_cvP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {X : Type*}
+    {r : ℕ} (Ψ : (Fin r → ℝ) → X → ℝ) (θs : Fin r → ℝ) (K : X → ℝ)
+    (hlip : ∀ θ x, ‖θ - θs‖ ≤ 1 → |Ψ θ x - Ψ θs x| ≤ ‖θ - θs‖ * K x) (s : ∀ n, Ω n → Fin n → X)
+    {θ : ∀ n, Ω n → Fin r → ℝ} {a b : ℝ}
+    (hA : CvP μ (fun n ω => (∑ i, Ψ θs (s n ω i)) / n) a)
+    (hB : CvP μ (fun n ω => (∑ i, K (s n ω i)) / n) b)
+    (hθ : ∀ c, CvP μ (fun n ω => θ n ω c) (θs c)) :
+    CvP μ (fun n ω => (∑ i, Ψ (θ n ω) (s n ω i)) / n) a := by
   intro ε hε
   set δ : ℝ := min 1 (ε / (2 * (|b| + 1))) with hδ
   have hδ0 : 0 < δ := lt_min one_pos (div_pos hε (by positivity))
@@ -49,27 +48,27 @@ theorem lln_paramN {q r : ℕ} (Ψ : (Fin r → ℝ) → (Fin q → ℝ) → ℝ
     have h1 : δ ≤ ε / (2 * (|b| + 1)) := min_le_right _ _
     calc δ * (|b| + 1) ≤ ε / (2 * (|b| + 1)) * (|b| + 1) := by gcongr
       _ = ε / 2 := by field_simp
-  have hsub : ∀ n, {E : Fin n → Fin q → ℝ | ε ≤ |(∑ i, Ψ (θ n E) (E i)) / n - a|}
-      ⊆ ({E | ε / 2 ≤ |(∑ i, Ψ θs (E i)) / n - a|} ∪ {E | δ ≤ ‖θ n E - θs‖})
-        ∪ {E | 1 ≤ |(∑ i, K (E i)) / n - b|} := by
-    intro n E hE
+  have hsub : ∀ n, {ω : Ω n | ε ≤ |(∑ i, Ψ (θ n ω) (s n ω i)) / n - a|}
+      ⊆ ({ω | ε / 2 ≤ |(∑ i, Ψ θs (s n ω i)) / n - a|} ∪ {ω | δ ≤ ‖θ n ω - θs‖})
+        ∪ {ω | 1 ≤ |(∑ i, K (s n ω i)) / n - b|} := by
+    intro n ω hω
     by_contra hc
-    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hc hE
+    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hc hω
     obtain ⟨⟨hA', hθ'⟩, hB'⟩ := hc
-    have hθ1 : ‖θ n E - θs‖ ≤ 1 := hθ'.le.trans hδ1
+    have hθ1 : ‖θ n ω - θs‖ ≤ 1 := hθ'.le.trans hδ1
     have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
-    have hBle : (∑ i, K (E i)) / n ≤ |b| + 1 := by
+    have hBle : (∑ i, K (s n ω i)) / n ≤ |b| + 1 := by
       have := (abs_lt.1 hB').2
       linarith [le_abs_self b]
-    have hdiff : |(∑ i, Ψ (θ n E) (E i)) / n - (∑ i, Ψ θs (E i)) / n|
-        ≤ ‖θ n E - θs‖ * ((∑ i, K (E i)) / n) := by
+    have hdiff : |(∑ i, Ψ (θ n ω) (s n ω i)) / n - (∑ i, Ψ θs (s n ω i)) / n|
+        ≤ ‖θ n ω - θs‖ * ((∑ i, K (s n ω i)) / n) := by
       rw [← sub_div, abs_div, abs_of_nonneg hn, ← Finset.sum_sub_distrib, mul_div_assoc', Finset.mul_sum]
       exact div_le_div_of_nonneg_right ((Finset.abs_sum_le_sum_abs _ _).trans
         (Finset.sum_le_sum fun i _ => hlip _ _ hθ1)) hn
-    have h1 : ‖θ n E - θs‖ * ((∑ i, K (E i)) / n) ≤ ‖θ n E - θs‖ * (|b| + 1) :=
+    have h1 : ‖θ n ω - θs‖ * ((∑ i, K (s n ω i)) / n) ≤ ‖θ n ω - θs‖ * (|b| + 1) :=
       mul_le_mul_of_nonneg_left hBle (norm_nonneg _)
-    have h2 : ‖θ n E - θs‖ * (|b| + 1) < δ * (|b| + 1) := mul_lt_mul_of_pos_right hθ' (by positivity)
-    have h3 := abs_sub_le ((∑ i, Ψ (θ n E) (E i)) / n) ((∑ i, Ψ θs (E i)) / n) a
+    have h2 : ‖θ n ω - θs‖ * (|b| + 1) < δ * (|b| + 1) := mul_lt_mul_of_pos_right hθ' (by positivity)
+    have h3 := abs_sub_le ((∑ i, Ψ (θ n ω) (s n ω i)) / n) ((∑ i, Ψ θs (s n ω i)) / n) a
     linarith
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
     (by simpa using ((hA (ε / 2) (by positivity)).add (tendsto_norm_of_cvP hθ hδ0)).add (hB 1 one_pos))
@@ -77,14 +76,26 @@ theorem lln_paramN {q r : ℕ} (Ψ : (Fin r → ℝ) → (Fin q → ℝ) → ℝ
     (Eventually.of_forall fun n => (measure_mono (hsub n)).trans
       ((measure_union_le _ _).trans (add_le_add_left (measure_union_le _ _) _)))
 
-private lemma memLp_sq_gauss : MemLp (fun x : ℝ => x ^ 2) 2 (gaussianReal 0 1) := by
+/-- `lln_param` with a vector of random parameters. -/
+theorem lln_paramN {q r : ℕ} (Ψ : (Fin r → ℝ) → (Fin q → ℝ) → ℝ) (θs : Fin r → ℝ) (K : (Fin q → ℝ) → ℝ)
+    (hΨ : MemLp (Ψ θs) 2 (stdPi q)) (hK : MemLp K 2 (stdPi q))
+    (hlip : ∀ θ x, ‖θ - θs‖ ≤ 1 → |Ψ θ x - Ψ θs x| ≤ ‖θ - θs‖ * K x)
+    {θ : ∀ n, (Fin n → Fin q → ℝ) → Fin r → ℝ}
+    (hθ : ∀ a, CvP (fun n => Limits.weightLaw n q) (fun n E => θ n E a) (θs a)) :
+    CvP (fun n => Limits.weightLaw n q) (fun n E => (∑ i, Ψ (θ n E) (E i)) / n) (∫ x, Ψ θs x ∂(stdPi q)) :=
+  lln_param_of_cvP (μ := fun n => Limits.weightLaw n q) Ψ θs K hlip (fun _ E i => E i)
+    (a := ∫ x, Ψ θs x ∂(stdPi q)) (b := ∫ x, K x ∂(stdPi q)) (lln_memLp hΨ) (lln_memLp hK) hθ
+
+/-- `Z²` is square integrable for `Z ~ N(0, 1)`. -/
+lemma memLp_sq_gauss : MemLp (fun x : ℝ => x ^ 2) 2 (gaussianReal 0 1) := by
   rw [memLp_two_iff_integrable_sq (by fun_prop)]
   have := (memLp_id_gaussianReal (μ := 0) (v := 1) 4).integrable_norm_pow (by norm_num)
   refine this.congr (Eventually.of_forall fun x => ?_)
   simp only [id, Real.norm_eq_abs]
   rw [← pow_mul, show 2 * 2 = 4 by norm_num, pow_abs, abs_of_nonneg (by positivity)]
 
-private lemma integral_sq_gauss : ∫ x, x ^ 2 ∂(gaussianReal 0 1) = 1 := by
+/-- `E Z² = 1` for `Z ~ N(0, 1)`. -/
+lemma integral_sq_gauss : ∫ x, x ^ 2 ∂(gaussianReal 0 1) = 1 := by
   have h := variance_eq_integral (μ := gaussianReal 0 1) (X := fun x : ℝ => x) measurable_id.aemeasurable
   rw [variance_fun_id_gaussianReal, integral_id_gaussianReal] at h
   simpa using h.symm
@@ -120,7 +131,7 @@ private lemma measurableSet_dot {Ω' : Type*} [MeasurableSpace Ω'] (a : Ω' →
   exact ⟨measurableSet_lt (by fun_prop) (by fun_prop), measurableSet_lt (by fun_prop) (by fun_prop)⟩
 
 /-- Fubini for a product with the Gaussian: a bound on every section is a bound on the product. -/
-private lemma prod_le {Ω' : Type*} [MeasurableSpace Ω'] (μ' : Measure Ω') [IsProbabilityMeasure μ']
+lemma prod_le {Ω' : Type*} [MeasurableSpace Ω'] (μ' : Measure Ω') [IsProbabilityMeasure μ']
     {S : Set (Ω' × (Fin n → ℝ))} (hS : MeasurableSet S) {β : ENNReal}
     (h : ∀ ω, stdG (Fin n) (Prod.mk ω ⁻¹' S) ≤ β) : (μ'.prod (stdG (Fin n))) S ≤ β := by
   rw [Measure.prod_apply hS]

@@ -3,10 +3,6 @@
    readout's Gaussian dot product given W_in (the init output has no atom on null sets). -/
 import TensorEngine.Soundness.Blocks
 import TensorEngine.Soundness.Grad
-import TensorEngine.Soundness.Rates
-import TensorEngine.Soundness.RatesBasic
-import TensorEngine.Soundness.Vec
-import TensorEngine.Proofs.Programs.Training.LocPoly
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -169,17 +165,18 @@ variable {d : ℕ} (S : Setup 1 d)
 private def hCoef : Fin (d + 1) → ℝ := Fin.snoc (α := fun _ => ℝ) (fun a => S.c (0, .sigma) * S.x a) 0
 
 /-- The first pre-activation of a row (u, v). -/
-private def hRow (r : Fin (d + 1) → ℝ) : ℝ := S.c (0, .sigma) * ∑ a, r a.castSucc * S.x a
+def hRow (r : Fin (d + 1) → ℝ) : ℝ := S.c (0, .sigma) * ∑ a, r a.castSucc * S.x a
 
 /-- The row's backprop entry up to the readout's scale: v φ'(h). -/
-private def bRow (r : Fin (d + 1) → ℝ) : ℝ := r (Fin.last d) * deriv S.φ (hRow S r)
+def bRow (r : Fin (d + 1) → ℝ) : ℝ := r (Fin.last d) * deriv S.φ (hRow S r)
 
 private lemma hRow_eq (r : Fin (d + 1) → ℝ) : hRow S r = ∑ b, r b * hCoef S b := by
   rw [Fin.sum_univ_castSucc]
   simp only [hRow, hCoef, Fin.snoc_castSucc, Fin.snoc_last, mul_zero, add_zero, Finset.mul_sum]
   exact Finset.sum_congr rfl fun a _ => by ring
 
-private lemma hRow_cont : Continuous (hRow S : (Fin (d + 1) → ℝ) → ℝ) := by
+/-- The first pre-activation of a row is continuous. -/
+lemma hRow_cont : Continuous (hRow S : (Fin (d + 1) → ℝ) → ℝ) := by
   unfold hRow
   fun_prop
 
@@ -190,16 +187,19 @@ private lemma hCoef_ne (hS : Hyp S) : hCoef S ≠ 0 := by
   simp [hCoef] at this
   exact ha (this.resolve_left (hS.consts _).ne')
 
-private lemma hRow_null (hS : Hyp S) {N : Set ℝ} (hN : volume N = 0) : stdPi (d + 1) {r | hRow S r ∈ N} = 0 := by
+/-- The first pre-activation of a row misses every null set almost surely. -/
+lemma hRow_null (hS : Hyp S) {N : Set ℝ} (hN : volume N = 0) : stdPi (d + 1) {r | hRow S r ∈ N} = 0 := by
   have := stdPi_lin_null (hCoef_ne S hS) hN
   simpa only [hRow_eq] using this
 
-private lemma vRow_null : stdPi (d + 1) {r | r (Fin.last d) = 0} = 0 := by
+/-- The readout entry of a row is nonzero almost surely. -/
+lemma vRow_null : stdPi (d + 1) {r | r (Fin.last d) = 0} = 0 := by
   have := stdPi_lin_null (c := Pi.single (Fin.last d) (1 : ℝ)) (N := {0})
     (fun h => by simpa using congrFun h (Fin.last d)) (by simp)
   simpa [Pi.single_apply] using this
 
-private lemma phi_bounds (hS : Hyp S) :
+/-- φ and φ' are Lipschitz and bounded by one constant. -/
+lemma phi_bounds (hS : Hyp S) :
     ∃ L : ℝ, 0 ≤ L ∧ (∀ t, |S.φ t| ≤ L * |t|) ∧ ∀ t, |deriv S.φ t| ≤ L := by
   obtain ⟨L, hL⟩ := hS.lip
   refine ⟨L, L.2, fun t => ?_, fun t => ?_⟩
@@ -207,7 +207,8 @@ private lemma phi_bounds (hS : Hyp S) :
     simpa [Real.dist_eq, hS.odd.map_zero] using this
   · simpa using norm_deriv_le_of_lipschitz (x₀ := t) hL
 
-private lemma abs_hRow_le (hS : Hyp S) (r : Fin (d + 1) → ℝ) :
+/-- The first pre-activation grows at most linearly in the row. -/
+lemma abs_hRow_le (hS : Hyp S) (r : Fin (d + 1) → ℝ) :
     |hRow S r| ≤ S.c (0, .sigma) * (∑ a, |S.x a|) * ‖r‖ := by
   have hc := (hS.consts (0, .sigma)).le
   have h : ∀ a : Fin d, |r a.castSucc * S.x a| ≤ ‖r‖ * |S.x a| := fun a => by
@@ -221,10 +222,12 @@ private lemma abs_hRow_le (hS : Hyp S) (r : Fin (d + 1) → ℝ) :
         rw [← Finset.mul_sum]
         ring
 
-private lemma bRow_cont (hS : Hyp S) : Continuous (bRow S : (Fin (d + 1) → ℝ) → ℝ) :=
+/-- The row backprop entry is continuous. -/
+lemma bRow_cont (hS : Hyp S) : Continuous (bRow S : (Fin (d + 1) → ℝ) → ℝ) :=
   (continuous_apply _).mul ((hS.smooth.continuous_deriv le_rfl).comp (hRow_cont S))
 
-private lemma memLp_phi (hS : Hyp S) (q : ℕ) : MemLp (fun r => S.φ (hRow S r) ^ q) 2 (stdPi (d + 1)) := by
+/-- Every power of φ(h) of a row is in L². -/
+lemma memLp_phi (hS : Hyp S) (q : ℕ) : MemLp (fun r => S.φ (hRow S r) ^ q) 2 (stdPi (d + 1)) := by
   obtain ⟨L, hL, hφ, -⟩ := phi_bounds S hS
   have hc := (hS.consts (0, .sigma)).le
   refine memLp_pow_row (hS.smooth.continuous.comp (hRow_cont S))
@@ -233,7 +236,8 @@ private lemma memLp_phi (hS : Hyp S) (q : ℕ) : MemLp (fun r => S.φ (hRow S r)
     _ ≤ L * (S.c (0, .sigma) * (∑ a, |S.x a|) * ‖r‖) := mul_le_mul_of_nonneg_left (abs_hRow_le S hS r) hL
     _ = _ := by ring
 
-private lemma memLp_b (hS : Hyp S) (q : ℕ) : MemLp (fun r => bRow S r ^ q) 2 (stdPi (d + 1)) := by
+/-- Every power of the row backprop entry is in L². -/
+lemma memLp_b (hS : Hyp S) (q : ℕ) : MemLp (fun r => bRow S r ^ q) 2 (stdPi (d + 1)) := by
   obtain ⟨L, hL, -, hφ'⟩ := phi_bounds S hS
   refine memLp_pow_row (bRow_cont S hS) hL (fun r => ?_) q
   rw [bRow, abs_mul]
@@ -241,20 +245,23 @@ private lemma memLp_b (hS : Hyp S) (q : ℕ) : MemLp (fun r => bRow S r ^ q) 2 (
         mul_le_mul (by simpa using norm_le_pi_norm r (Fin.last d)) (hφ' _) (abs_nonneg _) (norm_nonneg _)
     _ = _ := by ring
 
-private lemma phi_pos (hS : Hyp S) : 0 < ∫ r, S.φ (hRow S r) ^ 2 ∂(stdPi (d + 1)) := by
+/-- The second moment of φ(h) of a row is positive. -/
+lemma phi_pos (hS : Hyp S) : 0 < ∫ r, S.φ (hRow S r) ^ 2 ∂(stdPi (d + 1)) := by
   refine integral_sq_pos (memLp_phi S hS 2) (ae_iff.2 <| measure_mono_null (t := {r | hRow S r ∈ ({0} : Set ℝ)})
     (fun r hr => ?_) (hRow_null S hS (by simp)))
   have h : S.φ (hRow S r) = 0 := by simpa using hr
   exact hS.mono.injective (h.trans hS.odd.map_zero.symm)
 
-private lemma b_pos (hS : Hyp S) : 0 < ∫ r, bRow S r ^ 2 ∂(stdPi (d + 1)) := by
+/-- The second moment of the row backprop entry is positive. -/
+lemma b_pos (hS : Hyp S) : 0 < ∫ r, bRow S r ^ 2 ∂(stdPi (d + 1)) := by
   refine integral_sq_pos (memLp_b S hS 2) (ae_iff.2 <| measure_mono_null
     (t := {r | r (Fin.last d) = 0} ∪ {r | hRow S r ∈ {y | deriv S.φ y = 0}}) (fun r hr => ?_)
     (measure_union_null vRow_null (hRow_null S hS hS.derivNull)))
   have h : bRow S r = 0 := not_not.1 hr
   exact (mul_eq_zero.1 h).imp id id
 
-private lemma xstar_in_sigma : xstar 1 (0, .sigma) = 0 := by simp [xstar, xstarQ]
+/-- x*'s input init exponent. -/
+lemma xstar_in_sigma : xstar 1 (0, .sigma) = 0 := by simp [xstar, xstarQ]
 
 private lemma hInit_sum (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) {n : ℕ} (z : Par 1 d n → ℝ) (i : Fin n) :
     S.hInit p z 0 i = S.c (0, .sigma) * ∑ a, z (.inl (i, a)) * S.x a := by
@@ -275,12 +282,14 @@ lemma bp_one (p : Coord 1 → ℝ) {n : ℕ} (z : Par 1 d n → ℝ) (i : Fin n)
       S.c (Fin.last 1, .sigma) * (n : ℝ) ^ p (Fin.last 1, .sigma) * z (.inr (.inr i)) *
         deriv S.φ (S.hInit p z 0 i) := rfl
 
-private lemma hInit_row (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) {n : ℕ} (z : Par 1 d n → ℝ) (i : Fin n) :
+/-- The init first pre-activation is the row function `hRow` of the draw's row. -/
+lemma hInit_row (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) {n : ℕ} (z : Par 1 d n → ℝ) (i : Fin n) :
     S.hInit p z 0 i = hRow S (rowsOf z i) := by
   rw [hInit_sum S p hp, hRow]
   simp [rowsOf]
 
-private lemma bp_row (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) {n : ℕ} (z : Par 1 d n → ℝ) (i : Fin n) :
+/-- The init backprop entry is the readout's scale times the row function `bRow`. -/
+lemma bp_row (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) {n : ℕ} (z : Par 1 d n → ℝ) (i : Fin n) :
     S.bp (S.init p z) 0 i =
       S.c (Fin.last 1, .sigma) * (n : ℝ) ^ p (Fin.last 1, .sigma) * bRow S (rowsOf z i) := by
   rw [bp_one, hInit_row S p hp, bRow]
@@ -309,7 +318,8 @@ theorem deepInit_one : DeepInit 1 := by
   exact ⟨aboveP_of_cvP (Real.sqrt_pos.2 hp) (cvP_rms_row (w := fun r => S.φ (hRow S r)) h2),
     tight_of_cvP (cvP_kurt_row (w := fun r => S.φ (hRow S r)) h2 h4 hp)⟩
 
-private lemma xstar_out_sigma : xstar 1 (Fin.last 1, .sigma) = -1 := by simp [xstar, xstarQ]
+/-- x*'s readout init exponent. -/
+lemma xstar_out_sigma : xstar 1 (Fin.last 1, .sigma) = -1 := by simp [xstar, xstarQ]
 
 private lemma bp_scale_ne (hS : Hyp S) (p : Coord 1 → ℝ) {n : ℕ} (hn : 0 < n) :
     S.c (Fin.last 1, .sigma) * (n : ℝ) ^ p (Fin.last 1, .sigma) ≠ 0 :=
@@ -415,7 +425,8 @@ private lemma tendsto_f0_null (hS : Hyp S) (p : Coord 1 → ℝ) (hp : p (0, .si
         rw [h2]
         simp
 
-private lemma rms_ne_zero {w : ℕ} {v : Fin w → ℝ} (hv : v ≠ 0) : rms v ≠ 0 := by
+/-- A nonzero vector has nonzero RMS. -/
+lemma rms_ne_zero {w : ℕ} {v : Fin w → ℝ} (hv : v ≠ 0) : rms v ≠ 0 := by
   obtain ⟨i, hi⟩ : ∃ i, v i ≠ 0 := by simpa [funext_iff] using hv
   have hpos : 0 < ∑ i, v i ^ 2 :=
     lt_of_lt_of_le (by positivity)
@@ -444,7 +455,7 @@ private lemma tendsto_bp_zero (hS : Hyp S) (p : Coord 1 → ℝ) (hp : p (0, .si
   exact (mul_eq_zero.1 hz).resolve_left (abs_ne_zero.2 (bp_scale_ne S hS p hn))
 
 /-- The first activation is nonzero with probability → 1. -/
-private lemma tendsto_phi_zero (hS : Hyp S) (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) :
+lemma tendsto_phi_zero (hS : Hyp S) (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) :
     Tendsto (fun n => law 1 d n {z | rms (S.φ ∘ S.hInit p z 0) = 0}) atTop (𝓝 0) := by
   have h := tendsto_rms_row_zero (w := fun r => S.φ (hRow S r)) (memLp_phi S hS 2) (phi_pos S hS)
   have e : ∀ {n : ℕ} (z : Par 1 d n → ℝ), S.φ ∘ S.hInit p z 0 = fun i => S.φ (hRow S (rowsOf z i)) :=
