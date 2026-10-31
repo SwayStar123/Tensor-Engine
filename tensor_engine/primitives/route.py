@@ -63,11 +63,10 @@ UNCORRELATED_MEMBERS = Stated(
     "given what the members share (input, output gradient, router): an uncorrelated sum (sqrt(k)). On a shared input "
     "the fluctuations correlate through the positions the members share (~ k / N): aligned. The weights' change "
     "sum_e dw_e (v_e - u) at the init reading (Gaussian member-private values, <g, v_e - u> a CLT sum): its part "
-    "along g is Cov(v) g, D^-1/2 of a member's term (Gaussian integration by parts; the score change Lipschitz in "
-    "<g, v_e - u> at scale |ds| / |<g, v_e - u>|), the rest sqrt(k); in training, aligned. Coherent parts, inherited "
-    "changes and the second-order term are read aligned. The fluctuations' mean given what the members share is "
-    "the Stein term under claims.SIGN_UPDATE_COHERENCE's hypotheses (aligned); beyond them (a nonzero-mean input) it "
-    "is not counted, as for a dense use")
+    "along g is D^-1/2 of a member's term (findings 2026-10-31), the rest sqrt(k); in training, aligned. Coherent "
+    "parts, inherited changes and the second-order term are read aligned. The fluctuations' mean given what the "
+    "members share is the Stein term under claims.SIGN_UPDATE_COHERENCE's hypotheses; beyond them (a nonzero-mean "
+    "input) it is not counted, as for a dense use")
 
 FIXED_SELECTION = Stated(
     "selection fixed over a step",

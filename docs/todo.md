@@ -728,7 +728,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          coherent / fluctuation split (FLAT_UPDATE_ACTION is a row-space identity; heuristically term 0 fi - P_eff/2,
          term 1 fi/2 with P_eff the gradient's rank), so Muon's routed change stays aligned (scores frozen: -0.54 for
          0); inherited (prop) changes stay aligned at the route (their part built through a member's transpose needs a
-         prop split, a depth change; findings 2026-10-31);
+         prop split, a depth change); Muon's weights' change along width × granularity measures -0.0 / -0.12 for the
+         init reading's -1/2, with the router's own change 0.2-0.3 above the engine (findings 2026-10-31);
+       - `member_private` is conservative: a shared parameter or an input without the group (a bias, a gain) makes the
+         input shared; the fluctuations' mean beyond the Stein term on a nonzero-mean input (silu) is not counted, as
+         for a dense use;
+       - the joint (multi-axis) rules of `moe_block(normalize=False)` are sampled-on-budget: W_down's lr changed on
+         width × granularity rays (findings 2026-10-31) with no CPU-sized check of the joint rule (conformance measures
+         one named axis; a single-ray derivation holds its own inits and is a different problem);
        - provenance reads a contraction's propagated change W₀·Δx as built (n^0) where DeepSeek measures it CLT-size
          (Δx's share in W₀'s row space ≈ random): a bound reported as attained (not what fails those checks);
        - 3 seeds do not resolve scalar gates (`Check.se` reports it; ~24 seeds would: a protocol decision);

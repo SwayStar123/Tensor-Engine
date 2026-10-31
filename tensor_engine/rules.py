@@ -41,9 +41,11 @@ from .graph import Op
 
 
 class Channel(Choice):
-    """Where a change per step comes from, which sets how it adds up over residual blocks (see `delta`)."""
-    SHARED = "shared"   # set directly by a parameter update: blocks share its direction (a routed use: coherent parts)
-    LOCAL = "local"     # update-driven, then rotated by a random init matrix (a routed use: parts with mean zero)
+    """Where a change per step comes from, which sets how it adds up over residual blocks (see `delta`). A use carrying
+    a route's selection splits "shared" / "local" by coherence across the members instead
+    (`primitives.linear.SPLIT_DELTA`): only a route reads that split, depth reads both channels aligned."""
+    SHARED = "shared"   # set directly by a parameter update: blocks share its direction
+    LOCAL = "local"     # update-driven, then rotated by a random init matrix: read coherently (`depth_coherence`)
     PROP = "prop"       # inherited stream change acted on by an independent init map
     PROP_GROWN = "prop_grown"  # inherited stream change acted on by a grown map
     # Noise channels: not a change made by training but a random perturbation drawn fresh every step (a dropout

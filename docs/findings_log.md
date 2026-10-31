@@ -3,27 +3,44 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-31 — Routed members' own changes add as sqrt k; the routed change stays constant in k through the router's descent
+## 2026-10-31 — Routed members' own changes add as sqrt k on a member-private input; the weights' change is D^-1/2 coherent at init
 
-A matrix use whose output a route sums over its members (`support_over`) now splits its change by coherence: the
-coherent parts (an update's coherent action, SIGN_UPDATE_COHERENCE term 0; a part built through its init's transpose,
-PROPAGATION_SPLIT term 0; a grown map's coherent action) in "shared", the parts with mean zero given the inputs (its
-init's CLT action, a sign update's fluctuation) in "local". The route reads a member-private matrix use's local change
-as an uncorrelated sum (ROUTE_FORWARD's identity on the changes, √k), the rest aligned. Only a route reads the split
-(depth reads both channels aligned), so other uses keep their layout: splitting them would make the trained-network
-theorems (TrainedStack, ChannelGraph) decompose every real update into its Stein parts.
-Toy routed layer (D = P = 32, Adam step, member weights redrawn at fixed input / gradient / router: the coherent part is
-the exact conditional mean), k = 2 → 128 along granularity: the members' coherent and own parts both fall as k^-1/2
-(2.6e-3 → 3.2e-4, 5.7e-4 → 7.1e-5); E|Σ|² = |Σ E t|² + Σ Var t to 4 digits, Var(Σ)/Σ Var = 1.00. MoE block with the
-scores frozen (embed, ln, router): routed −0.48 ± 0.05, engine −1/2 (was 0); Muon −0.54 for the engine's 0 (a flat
-update has no coherent / fluctuation split: read aligned, open).
-The recorded design (2026-10-30) was half right: the weights' change Σ Δw_e v_e has a part coherent along the output
-gradient that does not shrink with k (the router's own descent: Δs_e correlates with ⟨g, v_e − u⟩, so
-(k/S) E[Δs_e (v_e − u)] ∝ g is Θ(1), with a constant ~ ρ D^-1/2), so the routed change stays k⁰ and the engine's 0 is
-right asymptotically. In the toy layer that part is flat from k = 2 to 128 (6.6e-6 → 8.5e-6; D = 8: 2.5e-5 → 2.4e-5)
-while its own part falls as k^-1/2; router-only local slopes in the MoE block flatten from −0.41 to about −0.25 by
-k = 64. The full block's −0.47 at k = 2-8 is pre-asymptotic (`route.MOE_EXPECTED`). Inherited (prop) changes stay
-aligned at the route: their part built through a member's transpose is not separated without a depth change.
+**Split.** A matrix use carrying a route's selection (`support_over`: values, gates, router) splits its change: coherent
+parts (SIGN_UPDATE_COHERENCE term 0, PROPAGATION_SPLIT term 0, a grown map's coherent action) in "shared", its init's CLT
+action in "local", and the update's / grown map's fluctuations (term 1) in "local" only on a member-private input
+(`route.member_private`: a member-private matrix use's output through parameter-free ops local along the group), else
+in "shared": on a shared input they correlate through the positions the members share (~ k/N, fixed along
+granularity). The route reads member-private values' local change as √k (ROUTE_FORWARD's identity; stated,
+UNCORRELATED_MEMBERS). Shared silu(W_u x) into grouped W_down, scores frozen, 256 positions, k = 8-32, 6 seeds: routed
+−0.10 ± 0.04 (engine 0; the unconditional √k gave −1/2); member-private input −0.50 ± 0.02 (engine −1/2). Toy layer
+(D = P = 32): members' coherent and own parts both fall as k^-1/2, Var(Σ)/Σ Var = 1.00. Muon: open (todo).
+Only a route reads the split: depth reads "shared" and "local" aligned (`depth_coherence`), and applying the split
+to every matrix use (fluctuations in "local") changes no line of the derivation golden outside its two MoE graphs.
+
+**Weights' change.** Σ_e Δw_e (v_e − u) = (1/S) Σ_e Δs_e d_e. With member-private Gaussian values, integration by parts
+gives E[Δs_e d_e] = σ² E[∇_{d_e} Δs_e]; Δs_e depends on d_e through ⟨g, d_e⟩, Lipschitz at |Δs|/|⟨g, d_e⟩| (sign and
+Muon updates are degree 0 in the gradient, SGD degree 1), so while ⟨g, d_e⟩ is a CLT sum over the D value coordinates
+(the init reading, as `Route.backward`) the part along g is D^-1/2 of a member's term and adds aligned; the rest adds as
+√k: max(whole + gain − D/2, whole + k/2). Training keeps the aligned reading. Toy (linear members, router-only Adam
+step, k = 4, N = 8, P = 64, conditional mean over 200 member redraws × 2): the part along g at D = 8, 16, …, 256 is
+2.5e-5, 1.4e-5, 8.7e-6, 5.8e-6, 3.9e-6, 2.7e-6, local slopes −0.85 → −0.55: D^-1/2 with a D^-1 correction (fit
+c₂/c₁ ≈ 3), which the earlier D = 8 vs 32 comparison (−0.9) read. Shipped path, only the router training, along
+width × granularity, init-reading derivation, 3 × 3 seeds: normalised −0.50, −0.58, −0.63 (± 0.07; engine −1/2, before
+0); unnormalised conforms at 0 (−0.01, −0.02, −0.07), where the aligned reading's coefficients measured −0.50 for its 0.
+Muon: −0.00 / −0.12 (32 / 512 positions) for −1/2, the router's own change +0.2-0.3 above the engine: open.
+Along granularity alone (D fixed) the engine stays 0: in the toy layer (D = 32) the weights' part along g (k^0) is
+8.5e-6 against the members' term 3.3e-4 at k = 128 (k^-1/2), so the full block's −0.47 at k = 2-8 is the members' term
+and 0 takes over near k ~ 2e5, not at "k ~ D/ρ²" as recorded before.
+
+**Coefficients.** `derive_for(moe_block)` (sigmoid / sqrt_softplus × normalised or not × Adam / Muon × training / init
+reading, multi-axis and width × granularity): no coefficient changes by the init-reading rule; the init-reading routed
+change (normalised Adam) 1 → max(min(1, g^-1/2 n^1/2), n^-1/4). Since the task's base (66ffb2f8), unnormalised Adam
+on joint width × granularity rays: W_down's lr min(g^-1/2 n^-1/2, n^-1) → min(g^-1/2 n^1/2, n^-1) (init reading:
+min(g^-1/2 n^-1/4, n^-1)) and the eps of W_router, W_gate, W_up, embed and ln, from the members' own parts no longer read
+aligned; each axis alone is unchanged, and the joint rule is sampled-on-budget (checked on its sampled rays only).
+Release DeepSeek (coord config), DeepSeek-V4.1 and Kimi K3 replicas (axes width / depth / experts, k fixed; 2-4 routes, all
+member-private values): every exponent module conformance compares and every rule are identical to 66ffb2f8 (0 of
+1705 / 1705 / 2000).
 
 ## 2026-10-30 — Release-model conformance: Llama conforms, DeepSeek's misses are the step-0 reading and open mHC items
 

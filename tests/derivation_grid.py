@@ -2,6 +2,7 @@
 from tensor_engine import Assumptions, Mono, Propagation
 from tensor_engine.calculus import ADAM, MUON, SGD, Sphere
 from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives.route import moe_block
 from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
 
 
@@ -30,6 +31,8 @@ GRAPHS = {
     "deep_normalized_alpha_half": lambda: M.deep_transformer(
         stream="normalized", branch_scale=Mono.of(depth="-1/2")
     ),
+    "moe": lambda: moe_block(),
+    "moe_unnormalized": lambda: moe_block("sqrt_softplus", shared_act="softplus", normalize=False),
 }
 
 OPTIMIZERS = {
@@ -46,4 +49,4 @@ ASSUMPTIONS = {
     "indep_act_beta_half": Assumptions(activation_alignment="independent", value_independence="1/2"),
 }
 
-FULL_ASSUMPTIONS = {"deep", "transformer", "attn_plain", "mlp2_relu"}
+FULL_ASSUMPTIONS = {"deep", "transformer", "attn_plain", "mlp2_relu", "moe"}
