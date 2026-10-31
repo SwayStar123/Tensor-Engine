@@ -2,9 +2,8 @@
    `tensor_engine/claims/no_rank.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/Programs/NoRank/`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NoRank
-import TensorEngine.Proofs.Programs.NoRank.Opp
-import TensorEngine.Proofs.Programs.NoRank.Stable
 import TensorEngine.Proofs.Programs.NoRank.MlpStep
+import TensorEngine.Proofs.Programs.NoRank.Stable
 
 open MeasureTheory ProbabilityTheory
 

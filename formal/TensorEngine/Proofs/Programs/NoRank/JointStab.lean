@@ -7,10 +7,9 @@
    is controlled by ‖m − m0‖ and the row distance (constant depending on R); on the other rows it is bounded by
    the tails of both arrays, whatever the row distance. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.NoRank.Defs
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.InProb.Vec
-import TensorEngine.Proofs.StableDegree.Transfer
+import TensorEngine.Proofs.StableDegree.Clip
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

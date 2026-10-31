@@ -4,8 +4,9 @@
    stability along arrays with tight tails (`msToZero_jointPL`): the frozen arrays have tight tails of every order
    because they obey the master theorem at every degree, the executed ones by bounded moments. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.NoRank.JointStab
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
+import TensorEngine.Proofs.Programs.NoRank.Defs
+import TensorEngine.Proofs.Programs.NoRank.JointStab
 import TensorEngine.Proofs.StableDegree.Upgrade
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset

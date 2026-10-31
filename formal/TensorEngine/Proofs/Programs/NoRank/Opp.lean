@@ -11,6 +11,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NoRank.Forward
 import TensorEngine.Proofs.Programs.NoRank.Master
+import TensorEngine.Proofs.Programs.NoRank.PLMoments
 import TensorEngine.Proofs.Programs.NoRank.Pivot
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset

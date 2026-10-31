@@ -10,7 +10,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NoRank.Close
 import TensorEngine.Proofs.Programs.NoRank.Forward
-import TensorEngine.Proofs.StableDegree.Stable
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

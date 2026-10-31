@@ -18,13 +18,8 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "NoRank"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Defs",
-                                 "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
-                                 "TensorEngine.Proofs.Programs.General.X.MMom",
-                                 "TensorEngine.Proofs.Programs.NoRank.Rewrite",
-                                 "TensorEngine.Proofs.Programs.NoRank.Witness",
-                                 "TensorEngine.Proofs.Programs.General.X.MlpDefs",
-                                 "TensorEngine.Proofs.Programs.Degenerate.Defs")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Rewrite",
+                                 "TensorEngine.Proofs.Programs.NoRank.Witness")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _PROGRAM = ("NETSOR⊤+ program (`Programs.GenX.gvarsT` with the input map `Programs.GenX.xM σ φ ψ`): M square n x n "

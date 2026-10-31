@@ -5,9 +5,8 @@
    needs beyond the frozen-moment program (`NoRank/Master.lean`). `RankStableOpp`: rank stability only at the uses whose
    Gram-Schmidt directions a later use of the opposite orientation reads (`NoRank/Opp.lean`). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.StableDegree.Defs
-import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Defs
+import TensorEngine.Proofs.Programs.Stability.Basic
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

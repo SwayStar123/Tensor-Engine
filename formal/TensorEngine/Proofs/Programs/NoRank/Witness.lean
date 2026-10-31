@@ -8,8 +8,6 @@
    followed by an opposite use and its limit pivot is 1, so `RankStableOpp` holds and `master_rankStableOpp` gives
    every degree and every moment. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.General.X.MlpStep
-import TensorEngine.Proofs.Programs.General.X.MlpNet
 import TensorEngine.Proofs.Programs.NoRank.Opp
 import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
 

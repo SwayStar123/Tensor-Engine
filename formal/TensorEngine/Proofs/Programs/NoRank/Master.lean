@@ -2,11 +2,7 @@
    program is close to its frozen program, `close_of_momBdd`, whose master theorem transfers) and its converse
    `master_iff_momBdd`. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Degenerate.Frozen
 import TensorEngine.Proofs.Programs.NoRank.Close
-import TensorEngine.Proofs.Programs.NoRank.Defs
-import TensorEngine.Proofs.Programs.Stability.Transfer
-import TensorEngine.Proofs.StableDegree.Upgrade
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

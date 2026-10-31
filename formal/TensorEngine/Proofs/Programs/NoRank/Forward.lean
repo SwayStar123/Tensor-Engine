@@ -5,8 +5,6 @@
    (`momBdd_oneOrientation`, any measurable input map). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NoRank.Defs
-import TensorEngine.Proofs.Programs.NoRank.PLMoments
-import TensorEngine.Proofs.Programs.General.X.MMom
 import TensorEngine.Proofs.Programs.Stability.Transfer
 import TensorEngine.Proofs.StableDegree.Moments.GVar
 

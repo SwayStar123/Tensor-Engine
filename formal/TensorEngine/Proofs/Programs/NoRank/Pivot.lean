@@ -7,7 +7,6 @@
    limit pivot as soon as every earlier pivot of its class is nonzero in the limit or zero with probability → 1
    (`empPivot_cvp`, `cholRec_cvp_deg`), and its inverse is bounded in probability (`bddInProb_inv_empPivot`). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.Programs.NoRank.Close
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
