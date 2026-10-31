@@ -16,12 +16,7 @@ from __future__ import annotations
 from .core import Claim, PROBABILITY, claim_exports
 
 AREA = "AdamSde"
-LEAN_IMPORTS: tuple[str, ...] = (
-    "Mathlib.Probability.Distributions.Gaussian.Real",
-    "Mathlib.Probability.HasLaw",
-    "Mathlib.Probability.Moments.Covariance",
-    "Mathlib.Probability.Moments.Variance",
-)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 IID_GAUSSIAN = """

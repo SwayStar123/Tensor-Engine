@@ -4,7 +4,6 @@ import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Basic.Real.Sign
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import TensorEngine.Ops.Updates
-import TensorEngine.OpsReal
 import TensorEngine.OpsReal.Gelu
 
 namespace TensorEngine

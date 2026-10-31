@@ -6,7 +6,7 @@ from .core import F, Claim, claim_exports
 AREA = "PostFilter"
 LEAN_IMPORTS = ("Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.Basic.Real.Sign",
                 "Mathlib.MeasureTheory.Integral.Bochner.Basic", "TensorEngine.Ops.Updates",
-                "TensorEngine.OpsReal", "TensorEngine.OpsReal.Gelu")
+                "TensorEngine.OpsReal.Gelu")
 
 FILTER_MOMENTS = Claim(
     name="post_filter_moments",
