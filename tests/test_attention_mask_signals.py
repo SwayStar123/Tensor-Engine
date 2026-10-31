@@ -3,7 +3,8 @@
 Rectangular causal (torch's top-left tril), unequal-length cross-attention, sliding windows, an appended zero key / value
 slot (add_zero_attn: a constant key of the score rows, `softmax.ScoreClasses`) and a longer sequence, on the
 square cases' scale and budgets (`step_constants_cases`: `SIGNAL_MODEL_ERROR` plus three jackknife standard errors on the
-covariances, `RMS_MODEL_ERROR` plus three standard errors on the per-entry mean square). Every comparison runs on three
+covariances, `RMS_MODEL_ERROR` plus three standard errors on the per-entry mean square; cells outside it pinned two-sided,
+`OPEN_RMS`). Every comparison runs on three
 disjoint blocks of `SIGNAL_SEEDS` seeds and each block passes on its own. The null of every mask case, on the first block,
 is the prediction of the same graph with the mask's structure ignored (and, for covariances, the identity): it fails every
 comparison except where it has no power (measured: `IDENTITY_IS_NOT_A_NULL`, `RMS_NULL_POWERLESS`,
@@ -41,9 +42,13 @@ LAW_IDS = ["uses-iid", "uses-skewed", "loss_kernel-skewed"]
 NAMES = ["W_q", "W_k", "W_v"]
 
 
-# Open at T = 16 (square causal; findings 2026-10-24, pinned below): W_q's and W_v's RMS deficit and W_v's between-sequence
-# kernel at the skewed law
-OPEN_T16_RMS = {"W_q": 0.764, "W_v": 0.777}
+# (case, target) -> the engine-over-executed per-entry mean square of a projection's (W_*) or a slot's ("k", "v") gradient
+# outside `RMS_MODEL_ERROR`, pooled over the three blocks and pinned on each (todo P0.10.3): W_q's deficit and T = 16's W_v
+# (findings 2026-10-24, 2026-10-29, 2026-10-31). Inside the budget at the edge: 4 x 6's key slot (0.802)
+OPEN_RMS = {("T16", "W_q"): 0.764, ("T16", "W_v"): 0.777, ("causal_4q_6k", "W_q"): 0.792, ("cross_4q_6k", "W_q"): 0.772,
+            ("window3_4q_6k", "W_q"): 0.788, ("zero_slot_T4", "W_q"): 0.785, ("zero_slot_cross_4q_6k", "W_q"): 0.775,
+            ("zero_slot_T4", "k"): 0.776}
+# Open at T = 16 (square causal, findings 2026-10-24): W_v's between-sequence kernel at the skewed law
 OPEN_T16_VALUE_ACROSS = 0.217       # relative Frobenius distance of W_v's between-sequence kernel (engine 1.22x in norm)
 
 
@@ -75,23 +80,29 @@ def test_signal_kernels_match_the_executed_backward_signals(case, name, field, d
                              _executed_signal_kernels(name, data, case=case, seeds=seeds), _parts(name, data, case))
 
 
+def _check_rms(case, target, seeds):
+    """The cell's check on one block: a pinned ratio (`OPEN_RMS`) within three standard errors both ways, else
+    `RMS_MODEL_ERROR` plus three standard errors around one."""
+    ratio, error = (_slot_rms_ratio if target in ("k", "v") else _rms_ratio)(case, target, seeds)
+    pin, budget = (OPEN_RMS[case, target], 0.0) if (case, target) in OPEN_RMS else (1.0, RMS_MODEL_ERROR)
+    assert abs(ratio - pin) <= budget + 3 * error, (ratio, error)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("seeds", BLOCKS, ids=BLOCK_IDS)
-@pytest.mark.parametrize("case,name", [(c, n) for c in CASES for n in NAMES if not (c == "T16" and n in OPEN_T16_RMS)])
+@pytest.mark.parametrize("case,name", [(c, n) for c in CASES for n in NAMES if (c, n) not in OPEN_RMS])
 def test_signal_rms_matches_the_executed_backward_signals(case, name, seeds):
     """The per-entry mean square of the gradient at each projection's output, within `RMS_MODEL_ERROR` plus three standard
     errors of the executed one."""
-    ratio, error = _rms_ratio(case, name, seeds)
-    assert abs(ratio - 1) <= RMS_MODEL_ERROR + 3 * error, (ratio, error)
+    _check_rms(case, name, seeds)
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("seeds", BLOCKS, ids=BLOCK_IDS)
-@pytest.mark.parametrize("name", OPEN_T16_RMS)
-def test_pins_the_open_t16_rms_deficit(name, seeds):
-    """Pins the open T = 16 RMS deficit (todo P0.10.3), both ways: a fix or a further degradation shows."""
-    ratio, error = _rms_ratio("T16", name, seeds)
-    assert abs(ratio - OPEN_T16_RMS[name]) <= 3 * error, (ratio, error)
+@pytest.mark.parametrize("case,target", OPEN_RMS)
+def test_pins_the_open_rms_deficits(case, target, seeds):
+    """Pins the open RMS deficits (todo P0.10.3), both ways: a fix or a further degradation shows."""
+    _check_rms(case, target, seeds)
 
 
 @pytest.mark.slow
@@ -143,14 +154,12 @@ def _slot_rms_ratio(case, label, seeds):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("seeds", BLOCKS, ids=BLOCK_IDS)
-@pytest.mark.parametrize("label", ["k", "v"])
-@pytest.mark.parametrize("case", SLOT_CASES)
+@pytest.mark.parametrize("case,label", [(c, x) for c in SLOT_CASES for x in "kv" if (c, x) not in OPEN_RMS])
 def test_the_slots_gradient_rms_matches_the_executed(case, label, seeds):
     """The gradient at the appended zero key (a constant key: its score gradient under the row law) and zero value (Sum_t
     p_t,slot g_t: the constant key's weight), which no parameter reads, within `RMS_MODEL_ERROR` plus three standard
     errors of the executed one."""
-    ratio, error = _slot_rms_ratio(case, label, seeds)
-    assert abs(ratio - 1) <= RMS_MODEL_ERROR + 3 * error, (ratio, error)
+    _check_rms(case, label, seeds)
 
 
 @pytest.mark.slow

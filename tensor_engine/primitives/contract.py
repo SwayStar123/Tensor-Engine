@@ -14,7 +14,7 @@ from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, least
 from .base import (KEYS, POSITION, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys,
                    passes)
-from .softmax import ScoreClasses, classes_note
+from .softmax import ScoreClasses
 
 
 INDEPENDENT_ROWS = Stated(
@@ -196,8 +196,6 @@ class Contract(Primitive):
         queries = sc.extent(a)
         keys = first_step_keys(op, sc, b)
         classes = _score_classes(op, _shares(sc.uses_of(a).within), _normalised(sc.uses_of(b).within))
-        if classes is not None:
-            sc.ctx.notes[classes_note(op.output)] = classes
         query_independent = Uses(equicorrelated(queries, 0.0), 0.0)
         key_independent = Uses(equicorrelated(keys, 0.0), 0.0)
 
@@ -228,8 +226,10 @@ class Contract(Primitive):
             if rows is None:            # no softmax row moments (linear attention, a soft-capped score, ...)
                 if classes is not None and not classes.one_law:
                     raise UnsupportedFirstStepError(
-                        op.kind, op, "independent score rows take each operand's positions at one law; these operands "
-                                     "have zero or unequal per-position variances")
+                        op.kind, op, "its score gradient carries no softmax row moments (no softmax, an elementwise map "
+                                     "of the scores, or several readers' gradients merged), and the independent rows "
+                                     "that replace them need its operands' positions at one law: these have zero or "
+                                     "unequal per-position variances")
                 if queries != keys:
                     raise UnsupportedFirstStepError(
                         op.kind, op, f"independent score rows with {queries} queries and {keys} keys: without "
@@ -246,12 +246,12 @@ class Contract(Primitive):
             if rows.classes is not classes:
                 raise UnsupportedFirstStepError(
                     op.kind, op, "its score rows were not built on its operands' zero or unequal per-position variances "
-                                 "(an op between it and the softmax does not pass `softmax.ScoreClasses` on)")
+                                 "(an op between it and the softmax is not position-wise: it drops `Stat.score_classes`)")
             sc.state(rows.stated)
             q = sc.uses_of(a).within
             return (through_rows(g, b, rows.query, sizes[0]),
                     through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))
-        return StepRule(backward, positions=queries)
+        return StepRule(backward, positions=queries, classes=classes)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs

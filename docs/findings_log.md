@@ -6,14 +6,18 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-10-31 — The score-row law is exact, key-centred, and covers zero positions
 
 `softmax.RowLaw` evaluates every softmax-row expectation exactly under the stated row law (Gaussian keys and constant keys
-of score 0, a score RMS per row) for any values' covariance V, replacing the beta Pi V Pi same-row term (Monte Carlo, one
+of score 0, a score RMS per row), given its fixed-seed 20000-draw moment tables, for any values' covariance V, replacing the beta Pi V Pi same-row term (Monte Carlo, one
 row at score RMS 3, skewed V, 5 keys: off-diagonal 0.7% off, the old form 28%). A part shared by every key position
 cancels in the softmax and in dS's zero row sums, so rows read at score RMS x sqrt(centred share), exact for equicorrelated
-keys (a random key bias). The query side centres the keys but not the values' shared part: centring both reads
+keys (a random key bias). Other key covariances read at their centred mean (independent review's Monte Carlo of
+Gaussian scores with covariance K against `classified` + `build_score_rows`; E Sum p^2 / D_tt): equicorrelated 0.5 / 0.8
+plus one constant key +0.6..+2.2% / 7-15% (reproduced: +0.0..+2.1% / 7-14% at 4 + 1 keys, score RMS 1-3), AR(0.7) +3% /
+12%, two blocks at 0.9 +29% / 44%; two_layer's actual K within 0.3% (energy 0.8%), the old uncentred reading 15-30% off.
+The query side centres the keys but not the values' shared part: centring both reads
 two_layer's W_q at 0.40 of the executed, 2.5x low (the realised-correlation gap of 2026-10-24). RMS ratios (W_q / W_k / W_v,
-1800 passes) after centring: two_layer 1.11 / 0.92 / 1.07 -> 0.75 / 1.15 / 1.00 (W_q passes through its 3 SE; the
-old over-estimated score scale had hidden the 0.75-0.85 W_q deficit of the other cases), lookup 1.09 / 1.03 -> 0.91 /
-1.16 (W_q / W_k), the random-key-bias case 0.80 / 0.95 / 0.95. Covariance distances, two_layer W_q / W_k / W_v: 0.19 /
+1800 passes) after centring: two_layer 1.11 / 0.92 / 1.07 -> 0.749 / 1.15 / 1.00 (the old over-estimated score scale
+had hidden the 0.75-0.85 W_q deficit of the other cases), lookup 1.09 / 1.03 -> 0.91 / 1.16 (W_q / W_k), the
+random-key-bias case 0.796 / 0.95 / 0.95; the two W_q values are outside the RMS budget and pinned. Covariance distances, two_layer W_q / W_k / W_v: 0.19 /
 0.13 / 0.18 -> 0.155 / 0.11 / 0.12. Positions' unequal powers from an upstream attention are read at their mean.
 
 Zero key / value / query positions (add_zero_attn, zero-initialised bias_k / bias_v, zero tokens) are constant keys and
@@ -21,10 +25,14 @@ zero rows (`softmax.ScoreClasses`): the first-step constants derive. Executed (`
 `zero_slot_cross_4q_6k` 4 x 6 + 1, three blocks of 1800 seeds, both target laws) every comparison passes at the shared
 budgets; first-block RMS ratios W_q / W_k / W_v 0.83 / 0.98 / 0.96 and 0.82 / 1.08 / 0.96. The null power is weak: the
 slot read as an ordinary Gaussian key fails the value slot's gradient (3.8x and 8.7x the executed, 5.8 and 8.6 budgets),
-the 4 x 6 key slot's (2.6x, 2.7 budgets) and, untested, W_q's RMS (0.69 in both, 1.2 budgets); it passes every kernel (at
-most 0.55 of the budget), every step coherence, W_k's and W_v's RMS and the T = 4 key slot (1.15x): one slot among 5 or 7
-keys barely moves them. Open: the key slot's gradient is 0.73-0.86 of the executed (value slot 0.85-0.99) and passes
-only through the 3-SE term.
+the 4 x 6 key slot's (2.6x, 2.7 budgets) and W_q's RMS (0.69 in both, 1.2 budgets); it passes every kernel (at most 0.55
+of the budget), every step coherence, W_k's and W_v's RMS and the T = 4 key slot (1.15x): one slot among 5 or 7 keys
+barely moves them. The null reads every key at the pair-averaged score RMS (sigma sqrt(4/5) at T = 4), so it combines
+the slot read as Gaussian with under-scaled real keys. Open, pinned two-sided on each block (pooled over the three
+blocks): T = 4's key slot gradient 0.776 of the executed, W_q 0.785 (T = 4) and 0.775 (4 x 6); inside the budget: 4 x 6's
+key slot 0.802, the value slots 0.986 / 0.863. The mask cases' W_q outside the budget is pinned the same way: 0.792 /
+0.772 / 0.788 for 4 x 6 causal, unmasked and windowed (6 x 4 causal 0.814 and the windows over 8 or 4 keys 0.83 / 0.82
+stay inside).
 
 A random bias's init energy now enters `Bias.predict` and its first-step uses (it was read as zero): a random bias on the
 keys is a shared key part (cancels, above), a random bias_k appended position still rejects at position concat (a

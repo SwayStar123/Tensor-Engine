@@ -400,8 +400,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          ("blocks"); top-k (its selector-covariance law); sinks (their rows are the constant-slot law; `sink_softmax`
          excludes first steps for the joint per-key attention-mass moments of every shared-value and values-gradient
          term and the sink logit's own gradient law); queries off the loss length (`Attend.predict` takes the query
-         count from it); soft-capped scores at unequal extents (no record of which queries see each key). Open inside
-         the law: the key slot's gradient is 0.73-0.86 of the executed (passes through the 3-SE term only); the values'
+         count from it); soft-capped scores at unequal extents (no record of which queries see each key). A score tensor
+         read by several softmaxes merges their gradients without row moments: dense operands take the stated
+         independent rows (not the sum of the readers' `ScoreRows`), zero / unequal positions reject. Open inside
+         the law: T = 4's key slot gradient is 0.776 of the executed (pinned); the values'
          shared part on the query side is not centred (centring both reads two_layer's W_q at 0.40: the realised
          position-correlation law, P0.10.3); unequal powers from an upstream attention are read at their mean; the plain
          forward `predict` still reads zero positions as Gaussian keys and does not centre the score RMS (it carries
@@ -760,13 +762,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        square attention law and its gaps (findings 2026-10-24, 2026-10-31): the query side on correlated operands needs the
        law of the realised position correlations the keys and the values' shared part have with the score gradient
        (E[R o (Pi R Pi)]; lookups and sharp attention repeat positions); W_q's between-sequence part at a skewed law is a
-       1/width term not modelled; W_v is 11-12% off on correlated operands (second layer, lookup) and 8% at T = 4
+       1/width term not modelled; W_v's covariance is 11-12% off (Frobenius distance) on correlated operands (second
+       layer, lookup) and 8% at T = 4
        (hypothesis, from an independent review, not re-measured here: ~1.5 points from the executed dO covariance through the
        transport, ~0.6 from score-scale mixing, executed score kurtosis 7.0 against the engine's Gaussian 3, which a
        fan-in-derived scale mixture would give but which also changes every forward attention moment; ~5 points unexplained);
        W_q's RMS is low (0.75-0.85 in the dense, second-layer, key-bias and slot cases; dense 0.85 / 0.80 / 0.764 at T = 4 /
        8 / 16, trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.777; the T = 8 values are pinned, as are T
-       = 16's, with W_v's between-sequence kernel there 22% off at a skewed law); `use_kernels.coherence`'s formula is
+       = 16's, with W_v's between-sequence kernel there 22% off at a skewed law; pinned outside the RMS budget too: W_q at
+       0.749 on a second layer, 0.796 under a random key bias, 0.785 / 0.775 in the slot cases, 0.79 / 0.77 / 0.79 for 4 x 6
+       causal, unmasked and windowed, T = 4's key slot 0.776); `use_kernels.coherence`'s formula is
        checked only on executed covariances, not against measured first-step gains of these projections; Muon's single-draw
        step constants are noise-dominated at small K (mlp, T = 3, skewed law: W_h1's gain 2.42 or 3.55 with another
        fixed-seed stream of `use_kernels.draw`), so they need several draws or a larger K;

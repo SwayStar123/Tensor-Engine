@@ -223,21 +223,18 @@ Direct operand reads are classified from attained forward and change alternative
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
 masks without a derivable visibility law reject. First-step constants read the visible-key matrix (queries x keys) of a
-single-part fixed mask (rectangular causal, unequal-length, windowed) and zero key / value / query positions
-(add_zero_attn, zero bias_k / bias_v) as constant keys and zero rows, on the stated score-row law: Gaussian keys and
-constant keys at a per-row score RMS, a part shared by every key cancelling (exact for equicorrelated keys, e.g. a
-random key bias), every row expectation exact under it for any values' covariance (findings 2026-10-29, 2026-10-31).
-Other masks reject (todo P0.7.6 item 5). Executed (width 8, Adam; square T = 4 and 8, masked, slot cases), the query and
-key gradients' position covariances are the rows' second moments, not the query-axis loss kernel. The slot nulls have
-little power: reading one slot among 5-7 keys as Gaussian moves no kernel, coherence or W_k / W_v RMS check, only the
-slots' own gradients (and W_q's RMS, by 1.2 budgets). Open: correlated operands (lookups, a second layer: the query side
-needs the realised position correlations, and the values' shared part there is not centred); W_q's RMS is low (0.75-0.85
-of the executed in the dense, second-layer, key-bias and slot cases, lookup 0.91; dense 0.85 / 0.80 / 0.764 at T = 4 / 8
-/ 16, two_layer 0.75), W_v's falls with T (0.90 / 0.85 / 0.777); T = 16 is pinned (W_q / W_v RMS 0.764 / 0.777; W_v's
-between-sequence kernel 22% off at a skewed law); W_q's between-sequence part at a skewed law, a 1/width term (0.10 at
-width 8); the key slot's gradient (0.73-0.86 of the executed); plain forward `predict` reads zero positions as Gaussian
-keys. Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default
-for source-axis offset, interpolation, normalization, or exact-zero paths.
+single-part fixed mask and zero key / value / query positions (add_zero_attn, zero bias_k / bias_v) as constant keys and
+zero rows, on the stated score-row law (`softmax.SCORE_ROWS`): row expectations are exact under it given its fixed-seed
+20000-draw moment tables; the key-centred reading is exact for equicorrelated keys only (findings 2026-10-29,
+2026-10-31). Other masks reject (todo P0.7.6 item 5). Executed, the query and key gradients' position covariances are the
+rows' second moments, not the query-axis loss kernel. The slot null (no score classes) fails only the value slots'
+gradients, 4 x 6's key slot and W_q's RMS (T = 4's key slot: no power); it reads every key at the pair-averaged score RMS
+(sigma sqrt(4/5) at T = 4), so it combines the slot read as Gaussian with under-scaled real keys. Open (todo P0.10.3; numbers and
+pins in the log): the query side on correlated operands (realised position correlations; the values' shared part is not
+centred); W_q's RMS is low and W_v's falls with T; W_q's between-sequence part at a skewed law (a 1/width term); the key
+slot's gradient; plain forward `predict` reads zero positions as Gaussian keys. Every auxiliary first-step statistic
+inherits its tensor's position extent; the loss/query length is not a default for source-axis offset, interpolation,
+normalization, or exact-zero paths.
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a

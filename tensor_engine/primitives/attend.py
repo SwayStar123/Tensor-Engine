@@ -143,7 +143,7 @@ class Attend(Primitive):
         return attend(*xs)
 
     def predict(self, op, xs, ctx):
-        score_rms, mask, _ = ctx.notes[op.inputs[0]]
+        score_rms, mask = ctx.notes[op.inputs[0]]
         return attend_out(ctx.seq_len, finite_keys(op, ctx), score_rms, xs[1][0], xs[1][1], mask)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -152,18 +152,22 @@ class Attend(Primitive):
 
         from ..step_constants import StepRule, mixed_gaussian
         from ..use_kernels import Uses
-        score_rms, mask, classes = sc.ctx.notes[op.inputs[0]]
+        score_rms, mask = sc.ctx.notes[op.inputs[0]]
         t = sc.extent(xs[0])                                            # the queries
         keys = first_step_keys(op, sc, xs[1])
         visible = first_step_visibility(op, mask, t, keys, sc.seq_len)
-        # the rows' classes the softmax read (`softmax.ScoreClasses`, in its note); the values' zero positions enter
-        # through their covariance; the output's rms and uses follow this key-centred law, `predict` the uncentred score RMS
-        score_rms, constant = classified(classes, score_rms, visible)
+        # the rows' classes the softmax read (`softmax.ScoreClasses`); the values' zero positions enter through their
+        # covariance; the output's rms and uses follow this key-centred law, `predict` the uncentred score RMS
+        score_rms, constant = classified(xs[0].score_classes, score_rms, visible)
         probs, v = op.inputs
         d = sc.ctx.numel(v.dims[len(probs.dims):])                   # the value dims dp sums over
         ms_v = xs[1].rms ** 2
         value_uses = sc.uses_of(xs[1])
         overlap = attend_overlap(visible, score_rms, constant)
+        dead = np.flatnonzero(~(visible & (np.diag(value_uses.within) > 0)).any(axis=1))
+        if dead.size:
+            raise UnsupportedFirstStepError(op.kind, op, f"query row {dead[0]} sees only zero-value positions: its output "
+                                                         "is exactly zero, so its correlations are undefined")
         # a correlation: the positions' unequal powers are dropped (`SCORE_ROWS` reads them at their mean)
         correlation, power = attend_output_correlation(visible, score_rms, value_uses.within, constant)
         out = Uses(correlation, attend_across(visible, score_rms, value_uses.across_matrix, power, constant))

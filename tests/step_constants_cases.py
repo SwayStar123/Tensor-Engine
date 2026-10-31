@@ -268,6 +268,24 @@ def test_a_query_row_without_a_visible_key_is_rejected():
         predict(g, ADAM, {**KEYMASK_BASE, "block": 2}, {"width": 1}, 2, 4)
 
 
+def test_a_query_row_seeing_only_zero_values_is_rejected():
+    """A supplied input whose first position is exactly zero: under the causal mask query row 0 sees only that position's
+    zero value, so its attention output is exactly zero and has no correlation (rejected, not a NaN)."""
+    import warnings
+
+    from tensor_engine.step_constants import Stat
+    from tensor_engine.use_kernels import Uses
+
+    g = _attention_graph()
+    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {}, {}))
+    zero_first = Stat(1.0, uses=Uses(np.diag([0.0, 4 / 3, 4 / 3, 4 / 3]), 0.0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(NotImplementedError, match=r"'attend'.*query row 0 sees only zero-value positions"):
+            step_constants(model, ADAM, batch=4, seq_len=4, input_stats={"x": zero_first})
+
+
 def test_scores_joined_along_keys_are_rejected():
     """Two windowed score parts concatenated along the keys (the second part's keys and values zero at init, so the concat
     itself passes): one softmax over parts of different score laws is not the score-row law."""
@@ -580,11 +598,13 @@ SIGNAL_CASES = {
     "zero_slot_cross_4q_6k": ({"mask": "none", "keys": 6, "zero_slot": True}, ATTENTION_BASE, 4),
     "key_bias": ({"mask": "none", "key_bias": True}, ATTENTION_BASE, 4),
 }
-# The approximation budget of the per-entry gradient mean square: an explicit budget, not derived, above the shipped T = 4
-# values that are furthest (two_layer's W_q 0.75, the appended key slot's gradient 0.73-0.86, W_q 0.85 dense), the last two
-# passing through the three-standard-error term only. Open: W_q is low (0.75-0.85 in most cases; dense 0.85 / 0.80 / 0.764 at
-# T = 4 / 8 / 16, trend not resolved at 3 SE), W_v falls with T (0.90 / 0.85 / 0.777); T = 8's W_q (0.799) is outside this
-# budget, so T = 8 is pinned instead.
+# The approximation budget of the per-entry gradient mean square: an explicit budget, not derived. Inside it (1800 seeds per
+# block): W_q 0.85 dense at T = 4, 0.91 lookup, 0.81-0.83 for causal 6 x 4 and the windows over 8 or 4 keys; W_k 0.95-1.16
+# and W_v 0.86-1.00 below T = 16; the value slots (0.99 / 0.86) and 4 x 6's key slot (0.80, at the edge). Shipped values
+# outside it are pinned two-sided instead of passing through the three-standard-error term: T = 8 (W_q 0.799), the second
+# layer's and the random key bias's W_q (`OPEN_RMS`), and in `test_attention_mask_signals` T = 16's W_q / W_v, W_q of the
+# 4 x 6 causal, unmasked and windowed cases and of the slot cases, and T = 4's key slot. Open: W_q is low (0.75-0.85; dense
+# 0.85 / 0.80 / 0.764 at T = 4 / 8 / 16, trend not resolved at 3 SE), W_v falls with T (0.90 / 0.85 / 0.777).
 RMS_MODEL_ERROR = 0.20
 
 
@@ -699,16 +719,34 @@ def test_the_query_gradients_between_sequence_part_is_an_open_finite_width_term(
     assert norms["T4"] > 3 * errors["T4"] and norms["T4_w32"] < norms["T4"] / 3, (norms, errors)
 
 
+# (case, name) -> the engine-over-executed per-entry mean square, outside `RMS_MODEL_ERROR` (open, todo P0.10.3; 1800 seeds)
+OPEN_RMS = {("two_layer", "W_q"): 0.749, ("key_bias", "W_q"): 0.796}
+
+
+def _check_rms(case, name):
+    """The cell's check: a pinned ratio (`OPEN_RMS`) within three standard errors both ways, else `RMS_MODEL_ERROR` plus
+    three standard errors around one."""
+    ratio, error = _rms_ratio(case, name)
+    target, budget = (OPEN_RMS[case, name], 0.0) if (case, name) in OPEN_RMS else (1.0, RMS_MODEL_ERROR)
+    assert abs(ratio - target) <= budget + 3 * error, (ratio, error)
+
+
 @pytest.mark.slow
-@pytest.mark.parametrize("case", ["T4", "lookup", "two_layer", "key_bias"])
-@pytest.mark.parametrize("name", ["W_q", "W_k", "W_v"])
+@pytest.mark.parametrize("case,name", [(c, n) for c in ("T4", "lookup", "two_layer", "key_bias")
+                                       for n in ("W_q", "W_k", "W_v") if (c, n) not in OPEN_RMS])
 def test_signal_rms_matches_the_executed_backward_signals(case, name):
     """The per-entry mean square of the gradient at each projection's output (optimizer-independent) against the executed
     one, within `RMS_MODEL_ERROR` plus three standard errors: independent operands, repeated tokens, a second attention
     layer's correlated operands, and keys sharing a random bias (equicorrelated: read through their centred part,
     `softmax.centred_share`)."""
-    ratio, error = _rms_ratio(case, name)
-    assert abs(ratio - 1) <= RMS_MODEL_ERROR + 3 * error, ratio
+    _check_rms(case, name)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("case,name", OPEN_RMS)
+def test_pins_the_open_rms_deficits(case, name):
+    """Pins W_q's open deficit on a second attention layer and under a random key bias (todo P0.10.3), both ways."""
+    _check_rms(case, name)
 
 
 def _rms_ratio(case, name, seeds=range(SIGNAL_SEEDS), keywords=None):
@@ -745,10 +783,11 @@ def _query_through_correlated_operands(rows, weights):
 ], ids=["query-through-correlated-operands", "key-without-value-covariance"])
 def test_signal_rms_mutants_fail_on_correlated_operands(monkeypatch, name, target, mutant):
     """The query side through the operands' mean correlations (3x low executed: the keys and the score gradient share each
-    position's input) and the key side without the values' covariance (1.6x high) fail the two-layer RMS comparison."""
+    position's input) and the key side without the values' covariance (1.6x high) fail the two-layer RMS check (W_q's
+    pin, W_k's budget)."""
     monkeypatch.setattr(ScoreRows, target, mutant)
     with pytest.raises(AssertionError):
-        test_signal_rms_matches_the_executed_backward_signals("two_layer", name)
+        _check_rms("two_layer", name)
 
 
 def _assert_shared_matches_executed(shared, name, data, iid_mixing, case="T4", seeds=range(SIGNAL_SEEDS)):
@@ -783,38 +822,86 @@ def test_square_attention_value_and_query_step_coherence_match_the_executed_sign
     _assert_shared_matches_executed(result.params[(name, 0)].law.coherence.shared, name, data, True)
 
 
-def test_an_op_copying_the_softmax_note_hands_the_attend_its_score_classes(monkeypatch):
-    """The score classes ride in the softmax's note (`Softmax.first_step`): an op between the softmax and the attend that
-    copies it (an eval-mode dropout, the identity) leaves every first-step statistic of a zero-slot graph unchanged, and
-    those differ from the graph's without classes (the zero slot read as a Gaussian key)."""
-    def graph(drop):
+def test_position_wise_ops_pass_the_score_classes_on(monkeypatch):
+    """The score classes ride on the forward `Stat` (`Stat.score_classes`): a unit scale between the contraction and the
+    softmax (a traced 1/sqrt(d) at d = 1) and an eval-mode dropout between the softmax and the attend leave every first-step
+    statistic of a zero-slot graph unchanged, and those differ from the graph's without classes (the zero slot read as a
+    Gaussian key)."""
+    def graph(scale, drop):
         g = Graph()
         width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
         x = g.input("x", width, encoding="dense")
         count = ("add", None, 1)
         k, v = (_with_zero_slot(g, g.linear(x, head, f"W_{label}"), label, "", count) for label in "kv")
         scores = g.contract(g.linear(x, head, "W_q"), k, over=head, name="scores", key_count=count)
+        if scale:
+            scores = g.scale(scores, Mono(), "scaled")
         probs = g.softmax(scores, "probs", mask="none", key_count=count)
         if drop:
             probs = g.dropout(probs, 0.1, name="dropped")
         g.loss(g.linear(g.attend(probs, v, "attended", key_count=count), classes, "W_out"))
         return g
 
-    def first_step(drop):
-        g = graph(drop)
+    def first_step(scale, drop):
+        g = graph(scale, drop)
         d = derive_for(g, ADAM, init_independent_of=("depth",))
         model = GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {}, {})).eval()
         return step_constants(model, ADAM, batch=4, seq_len=4)
 
-    plain, dropped = first_step(False), first_step(True)
-    assert plain.params.keys() == dropped.params.keys()
-    for key, step in plain.params.items():
-        assert dropped.params[key].law.delta.rms == pytest.approx(step.law.delta.rms, rel=1e-12), key
-        np.testing.assert_allclose(dropped.params[key].law.delta.uses.within, step.law.delta.uses.within, rtol=1e-12)
+    plain = first_step(False, False)
+    for scale, drop in ((True, False), (False, True), (True, True)):
+        passed = first_step(scale, drop)
+        assert passed.forward["probs"][0].score_classes is not None
+        assert plain.params.keys() == passed.params.keys()
+        for key, step in plain.params.items():
+            assert passed.params[key].law.delta.rms == pytest.approx(step.law.delta.rms, rel=1e-12), key
+            np.testing.assert_allclose(passed.params[key].law.delta.uses.within, step.law.delta.uses.within, rtol=1e-12)
     from tensor_engine.primitives import contract
     monkeypatch.setattr(contract, "_score_classes", lambda *args: None)
-    classless = first_step(True).params[("W_v", 0)].law.delta.rms
-    assert abs(classless / dropped.params[("W_v", 0)].law.delta.rms - 1) > 0.05
+    classless = first_step(True, True).params[("W_v", 0)].law.delta.rms
+    assert abs(classless / plain.params[("W_v", 0)].law.delta.rms - 1) > 0.05
+
+
+def test_each_depth_instance_carries_its_own_score_classes():
+    """An attention block repeated over two layers of a residual stream: each (op, layer) instance's scores carry the
+    classes of that layer's operands (layer 0: independent positions, none; layer 1: keys correlated through the first
+    attention's write) and its softmax weights the same object, so no layer reads another's."""
+    g = Graph()
+    width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+    x = g.stream(g.input("x", width, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
+    attended = g.attend(g.softmax(scores, "probs", mask="none"), g.linear(x, head, "W_v"), "attended")
+    g.loss(g.linear(g.residual(x, g.linear(attended, width, "W_o"), "write", scale=Mono()), classes, "W_out"))
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {"depth": 1}, {"stream": 2}))
+    result = step_constants(model, ADAM, batch=4, seq_len=4)
+    first, second = (stat.score_classes for stat in result.forward["scores"])
+    assert first is None and second is not None and not np.allclose(second.keys, np.diag(np.diag(second.keys)))
+    assert all(p.score_classes is s.score_classes for p, s in zip(result.forward["probs"], result.forward["scores"]))
+    assert {("W_q", 0), ("W_q", 1)} <= result.params.keys()
+
+
+def test_scores_read_by_two_softmaxes_merge_without_row_moments():
+    """Two softmaxes reading one score tensor: their merged gradient carries no row moments, so dense operands take the
+    stated independent rows and a zero slot's classes reject, naming the merge."""
+    from tensor_engine.primitives.contract import INDEPENDENT_ROWS
+
+    def graph(slot):
+        g = Graph()
+        width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+        x = g.input("x", width, encoding="dense")
+        count = ("add", None, 1) if slot else None
+        k, v = (g.linear(x, head, f"W_{label}") for label in "kv")
+        if slot:
+            k, v = (_with_zero_slot(g, t, label, "", count) for t, label in ((k, "k"), (v, "v")))
+        scores = g.contract(g.linear(x, head, "W_q"), k, over=head, name="scores", key_count=count)
+        read = [g.attend(g.softmax(scores, f"p{i}", mask="none", key_count=count), v, f"a{i}", key_count=count)
+                for i in range(2)]
+        g.loss(g.linear(g.add(*read, "summed"), classes, "W_out"))
+        return g
+    assert INDEPENDENT_ROWS in predict(graph(False), ADAM, ATTENTION_BASE, {}, 4, 4).stated
+    with pytest.raises(NotImplementedError, match=r"no softmax row moments \(.*several readers' gradients merged\)"):
+        predict(graph(True), ADAM, ATTENTION_BASE, {}, 4, 4)
 
 
 def test_attention_first_step_states_its_score_row_law():

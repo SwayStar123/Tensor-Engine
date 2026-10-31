@@ -24,22 +24,12 @@ VISIBLE = Need(Attr("keys"), "attrs[keys]")
 
 SCORE_ROWS = Stated(
     "independent score rows",
-    "first-step covariances of a softmax score gradient's operand gradients (`ScoreRows`): each row's scores Gaussian "
-    "over its visible keys, read through their key-centred part (a part shared by every visible key cancels in the "
-    "softmax and in dS's zero row sums): i.i.d. at the row's score RMS times sqrt(centred share) (`centred_share`; from "
-    "the operands' per-position variances and the keys' position covariance, `ScoreClasses`), exact for equicorrelated "
-    "keys, a non-equicorrelated covariance (or a correlated one with constant keys) read at its centred mean; constant "
-    "keys (a zero key: score exactly 0) (a single-part fixed mask; the nonzero keys of one variance); positions' unequal "
-    "powers from an upstream attention read at their mean; rows independent across queries and sequences (correlated "
-    "queries, e.g. sharing a random query bias, correlate the rows' weights: not read; their covariance weights the key "
-    "side only) (the self-attended score q_t . k_t is not exchangeable with the others); the output gradient dO "
-    "independent of the values and the weights (a random readout at the first step); the score gradient independent of "
-    "the queries and keys it multiplies; no between-sequence part. The key side reads the values' position covariance V "
-    "(exact for any V under this law); the query side takes keys and values independent across positions, the keys at "
-    "their centred share (exact for equicorrelated keys; a part shared by the values is not removed; correlated operands "
-    "need the law of their shared realised correlations). Executed per-entry RMS within 20% on a dense input and a "
-    "4-token lookup at width 8 and T = 4, W_q 0.80 with a random key bias and 0.75 on a second attention layer (inside "
-    "the budget's three standard errors); it degrades with T (W_q 0.76, W_v 0.78 at T = 16)")
+    "first-step covariances of a softmax score gradient's operand gradients (`ScoreRows`): per query row, i.i.d. Gaussian "
+    "scores over its visible nonzero keys at the row's score RMS, and score 0 at constant (zero) keys; rows independent "
+    "across queries and sequences; the output gradient independent of the values and the weights; the score gradient "
+    "independent of the queries and keys it multiplies; the keys read through their key-centred mean covariance "
+    "(`centred_share`: exact for equicorrelated keys, approximate otherwise); on the query side the values' shared part "
+    "not centred; unequal position powers from an upstream attention read at their mean")
 
 
 class Softmax(Primitive):
@@ -130,10 +120,10 @@ class Softmax(Primitive):
         return softmax(xs[0], _mask(op))
 
     def predict(self, op, xs, ctx):
-        # the score RMS, the visibility (the key restriction its input's producer noted, else its mask) and the rows'
-        # classes (`first_step` sets them), for the attend that reads these probabilities
+        # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
+        # that reads these probabilities
         restricted = ctx.notes.get(op.inputs[0])
-        ctx.notes[op.output] = (xs[0][0], restricted if isinstance(restricted, Visibility) else Visibility(_mask(op)), None)
+        ctx.notes[op.output] = (xs[0][0], restricted if isinstance(restricted, Visibility) else Visibility(_mask(op)))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -142,10 +132,9 @@ class Softmax(Primitive):
         from dataclasses import replace
 
         from ..step_constants import StepRule, mixed_gaussian
-        score_rms, mask, _ = sc.ctx.notes[op.output]
+        score_rms, mask = sc.ctx.notes[op.output]
         visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx), sc.seq_len)
-        classes = sc.ctx.notes.get(classes_note(op.inputs[0]))
-        sc.ctx.notes[op.output] = (score_rms, mask, classes)     # every op copying the note hands the attend these rows
+        classes = xs[0].score_classes
         row_rms, constant = classified(classes, score_rms, visible)
         rows = build_score_rows(visible, row_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, constant)
         rows = None if rows is None else replace(rows, classes=classes)
@@ -159,7 +148,7 @@ class Softmax(Primitive):
                 return (replace(mixed_gaussian(gp, 0.0), score_rows=None),)
             valued = replace(rows, values=gp.key_uses)
             return (replace(mixed_gaussian(gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
-        return StepRule(backward)
+        return StepRule(backward, classes=classes)          # the attend reads its weights at these classes
 
     limit_masked = True
 
@@ -465,9 +454,8 @@ def build_score_rows(visible: np.ndarray, score_rms, row_energy, constant: np.nd
 class ScoreClasses:
     """The score rows' classes from a contraction's operands' per-position variances and the keys' position covariance
     (`Contract.first_step`): each query row's Gaussian-key score RMS over the predicted one (0: a zero query), the constant
-    keys (a zero key: score exactly 0) and the keys' normalised position covariance K (`centred_share`). Noted on the scores
-    (`classes_note`; a keymask passes it on), read by the softmax first step, which notes it with its weights for the
-    attend."""
+    keys (a zero key: score exactly 0) and the keys' normalised position covariance K (`centred_share`). Carried on the
+    scores' and the softmax weights' `Stat.score_classes` for the softmax and the attend."""
     row_scale: np.ndarray           # (queries,)
     constant: np.ndarray            # (keys,) bool
     keys: np.ndarray                # (keys, keys)
@@ -478,15 +466,12 @@ class ScoreClasses:
         return not self.constant.any() and np.allclose(self.row_scale, 1.0, rtol=1e-9, atol=0.0)
 
 
-def classes_note(t: Tensor) -> tuple:
-    """The `Context.notes` key of the `ScoreClasses` of a pairwise tensor ``t``."""
-    return ("score classes", t)
-
-
 def centred_share(visible: np.ndarray, cov: np.ndarray) -> np.ndarray:
     """Per query row, tr(Pi K_A Pi) / ((n_A - 1) mean diag K_A) for K_A the position covariance ``cov`` over the row's
     visible positions A (Pi: their centring): the share of their energy that is not shared by all of them, 1 - rho for
-    equicorrelated K, 1 for a diagonal one; 1 where that is 0 / 0 (under two positions or no energy: not read)."""
+    equicorrelated K, 1 for a diagonal one; 1 where that is 0 / 0 (under two positions or no energy: not read). Reading
+    a non-equicorrelated covariance (or a correlated one with constant keys) at this share misses E Sum p^2 by up to 3% and
+    D_tt by 7-15% (equicorrelated plus a constant key, AR(0.7)), 30% / 45% for two blocks at 0.9 (findings 2026-10-31)."""
     v = visible.astype(float)
     n, trace = v.sum(axis=1), v @ np.diag(cov)
     denominator = (n - 1) * trace
