@@ -12,8 +12,9 @@ both are below 1e-16) and the doubly centered part <γ_k, δ_j>, second order. E
 row and column parts contract per iteration, the doubly centered part does not.
 - **Radial mixing gradient (init reading).** A stream read only through scale-invariant readers has <G_l, X_l> = -Σ_(m≥l)
   <G_(m+1), write_m>, and <G_(l+1), M^T X_l> the same (Euler + telescoping, Lean `radial_stream_gradient_identity_holds`;
-  executed to 1e-12; up to a norm's relative eps). A stream continuing into another (DeepSeek's encoder into its
-  decoder) sums the later stream's writes too. The engine reads the mixing's copy-constant part as that sum, the terms
+  executed to 1e-12; up to a norm's relative eps). A stream continuing into others from its final state (DeepSeek's
+  encoder into its decoder; forks; plain residual continuations) sums every later write, its other sublayers' and the
+  continuations' included; streams with a non-linear update (nGPT) or continued mid-stream get no radial reading. The engine reads the mixing's copy-constant part as that sum, the terms
   adding independently at init (stated, not proved: √L · L^-1), not as √count g X: `B` (`sinkhorn*`) along depth L^-1/2
   (was L^0; measured -0.48 small graph, -0.50 DeepSeek).
 - **Attained interval.** The raw Sinkhorn gradient is no longer kept: the logits' bound is the backward of the

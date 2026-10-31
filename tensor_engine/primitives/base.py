@@ -449,10 +449,17 @@ class Primitive:
         (`copies.Symmetry.distant`)."""
         return False
 
-    def radial_terms(self, op: Op, xs: list, grads: list, a) -> list:
-        """For a stream update: its write's radial term <G, write> summed over its stream's depth (terms whose max is the
-        exponent; claims.RADIAL_STREAM_GRADIENT), given the input scales and its backward ``grads``. Default none."""
-        return []
+    def radial_update(self, op: Op) -> bool:
+        """For a stream update: whether its output is a linear transport of its stream slot (input 0) plus a write, the
+        step of claims.RADIAL_STREAM_GRADIENT, with `radial_terms` its write's terms. A stream with an update that does
+        not declare it has no radial reading (`copies.radial_streams`)."""
+        return False
+
+    def radial_terms(self, op: Op, xs: list, g, grads: list, factor, a) -> list:
+        """For a `radial_update`: its write's term <G, write> summed over its stream's depth (terms whose max is the
+        exponent; claims.RADIAL_STREAM_GRADIENT), given the input scales, the output gradient and its backward
+        ``grads``."""
+        raise NotImplementedError(f"{self.kind} declares no radial write terms")
 
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale."""

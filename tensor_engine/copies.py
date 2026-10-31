@@ -216,12 +216,14 @@ class Symmetry:
 
 
 def radial_streams(graph: Graph, kinds: dict[str, frozenset]) -> dict[str, tuple[str, ...]]:
-    """The streams (start names) whose every reader other than their own updates' stream slot is scale-invariant for it
-    (`SCALE` among its operand's invariances, ``kinds``: `onset.invariances`) or starts another such stream, each with
-    the streams it continues into (a start op is a step of one chain: identity transport, no write). Scaling the chain
-    from a block on with every later write leaves the loss unchanged, so the gradient's radial part is minus all later
-    writes' terms, those of the continuing streams included (claims.RADIAL_STREAM_GRADIENT). Exact for exactly
-    scale-invariant readers; a norm with eps > 0 is so only up to its relative eps (eps / mean square)."""
+    """The streams (start names) whose every update is a linear transport plus a write (`Primitive.radial_update`) and
+    whose every reader other than their updates' stream slot is scale-invariant for it (`SCALE` among its operand's
+    invariances, ``kinds``: `onset.invariances`) or starts another such stream from its final state, each with every
+    stream it continues into (forks included, once each). A start op is a step of the chain (identity transport, no
+    write; a fork is the map x -> (x, x) onto the product state), so scaling the chain from a block on with every later
+    write leaves the loss unchanged, and the gradient's radial part is minus all later writes' terms
+    (claims.RADIAL_STREAM_GRADIENT). Exact for exactly scale-invariant readers; a norm with eps > 0 is so only up to its
+    relative eps (eps / mean square)."""
     from .primitives.base import ANY, SCALE
     updates = stream_updates(graph)
     readers: dict[str, list[tuple[Op, int]]] = {}
@@ -231,19 +233,22 @@ def radial_streams(graph: Graph, kinds: dict[str, frozenset]) -> dict[str, tuple
     radial: dict[str, tuple[str, ...]] = {}
     for start in reversed(list(updates)):
         own = {u.name for u in updates[start]}
-        ok, after = True, ()
+        final = updates[start][-1].name
+        ok = all(of(u.producer).radial_update(u.producer) for u in updates[start])
+        after: dict[str, None] = {}
         for tensor in [start, *own]:
             for op, i in readers.get(tensor, ()):
                 if op.output.name in own and i == 0:
                     continue
                 if of(op).stream_role == "start":
-                    ok = ok and op.output.name in radial
-                    after = (op.output.name, *radial[op.output.name]) if ok else after
+                    ok = ok and tensor == final and op.output.name in radial
+                    if ok:
+                        after.update(dict.fromkeys((op.output.name, *radial[op.output.name])))
                     continue
                 kinds_in = of(op).invariance(op, kinds[op.output.name], [frozenset()] * len(op.inputs))[i]
                 ok = ok and bool(kinds_in & {ANY, SCALE})
         if ok:
-            radial[start] = after
+            radial[start] = tuple(after)
     return radial
 
 

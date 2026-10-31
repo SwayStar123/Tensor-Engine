@@ -8,10 +8,11 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Stated
+from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Coherence, GradientScale, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
+from ..claims import COEFFICIENT_GRADIENT, RADIAL_STREAM_GRADIENT
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Graph, Op, Tensor
+from ..graph import Graph, Op, Tensor, total_size
 from ..lipschitz import OpBound, const, normaliser
 from ..rulelang import (COPIES, G, K, NOTHING, ONE_, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
@@ -74,9 +75,22 @@ class Residual(Primitive):
         # the learned step of a normalised residual
         param_activation=Sum(K, broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(STREAM, BRANCH)),
                                                    mean=ONE_, noise=ONE_))))
-    claims = rule_set.claims()
+    claims = rule_set.claims() + ("RADIAL_STREAM_GRADIENT", "COEFFICIENT_GRADIENT")  # radial_terms
 
     builders = ("residual",)
+
+    def radial_update(self, op):
+        return not _normalized(op)          # x + s b; nGPT renormalises the sum
+
+    def radial_terms(self, op, xs, g, grads, factor, a):
+        # <g, s b> (claims.RADIAL_STREAM_GRADIENT with a unit write coefficient; its gradient claims.COEFFICIENT_GRADIENT)
+        # summed over the depth (`hyper_residual.RADIAL_STREAM`, stated)
+        count = total_size(op.inputs[0].dims)
+        common = -rules._effective_count(count, Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING
+                                         else Coherence.INDEPENDENT) / 2
+        coefficient = mono_max(COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=xs[1] + common, noise=xs[1],
+                                                             factor=factor))
+        return rules.radial_depth_sum(op, RADIAL_STREAM_GRADIENT.exponent(write=ONE, write_grad=coefficient), a)
 
     def local_along(self, op, dim, index):
         return not _normalized(op)              # nGPT's normalisation mixes the features

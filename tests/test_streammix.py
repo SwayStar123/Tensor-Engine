@@ -30,6 +30,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
+from tensor_engine.torch_ops import norm as norm_op
 from tensor_engine.solve import _along_assumptions, _evaluate, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -421,6 +422,111 @@ def test_radial_stream_gradient_identity_holds_on_the_executed_updates():
         later = -sum((streams[m + 1].grad * writes[m]).sum() for m in range(first, blocks))
         assert abs(radial.item()) > 1e-3
         assert abs((radial - later).item()) < 1e-12 * abs(radial.item())
+
+
+def _radial_parts(blocks: int, continuations: int, seed: int) -> tuple[float, float, float]:
+    """An executed mHC stream of ``blocks`` blocks (1/L writes, `torch_ops.hyper_update`, Sinkhorn mixing, every read
+    through `torch_ops.norm`) whose final state continues into ``continuations`` plain residual streams of one block
+    each (a fork for two), all read through norms: (<G_1, A_0 x_0>, minus the stream's own writes' terms, minus the
+    continuations')."""
+    torch.manual_seed(seed)
+    n, d, dt = 4, 32, torch.float64
+
+    def norm(x):
+        return norm_op(x, tuple(range(x.dim())))
+    X = torch.randn(d, dtype=dt).expand(n, d).clone()
+    states, writes, moved = [], [], None
+    for _ in range(blocks):
+        w_res, w_post, w_down = (torch.randn(n * n, n * d, dtype=dt) / (n * d) ** .5,
+                                 torch.randn(n, n * d, dtype=dt) / (n * d) ** .5, torch.randn(d, d, dtype=dt) / d ** .5)
+        xh = norm(X.flatten())
+        mixing = sinkhorn((w_res @ xh).reshape(n, n), 20, 1e-6)
+        write, branch = 2 * torch.sigmoid(w_post @ xh), (w_down @ norm(X.mean(0))) / blocks
+        if moved is None:          # A_0 x_0 as its own leaf: the transported part the engine reads
+            moved = mix_streams(mixing, X).detach().requires_grad_()
+            X = moved + (hyper_update(X, mixing, write, branch) - mix_streams(mixing, X)).detach()
+        else:
+            X = hyper_update(X, mixing, write, branch)
+        writes.append(write[:, None] * branch)
+        X.retain_grad()
+        states.append(X)
+    ends, branch_writes = [], []
+    for _ in range(continuations):
+        w = torch.randn(n * d, n * d, dtype=dt) / (n * d) ** .5
+        branch_writes.append((w @ norm(X.flatten())).reshape(n, d))
+        ends.append(X + branch_writes[-1])
+        ends[-1].retain_grad()
+    loss = sum((torch.randn(n * d, dtype=dt) @ norm(Y.flatten())).pow(2) for Y in ends or [X])
+    loss.backward()
+    own = -sum((s.grad * w).sum() for s, w in zip(states, writes)).item()
+    later = -sum((Y.grad * w).sum() for Y, w in zip(ends, branch_writes)).item()
+    return (moved.grad * moved).sum().item(), own, later
+
+
+@pytest.mark.parametrize("continuations", [1, 2])
+def test_a_continued_streams_transported_gradient_keeps_the_continuations_writes(continuations):
+    """Executed float64 (claims.RADIAL_STREAM_GRADIENT on a chain and a fork): <G_1, A_0 x_0> is minus every later write,
+    the continuations' included, to roundoff. From L = 4 to 32 the stream's own writes' part shrinks like independent
+    blocks (L^-1/2: a ratio of 0.35; below 0.6 here) while a depth-constant continuation's does not (ratio within
+    [0.5, 2], seed noise of products of Gaussians), and at L = 32 it dominates: the continued stream's radial part is
+    L^0 at init (the engine's sum over the chain), not its own stream's L^-1/2."""
+    import numpy as np
+    seeds = range(24)
+    rms = {}
+    for blocks in (4, 32):
+        parts = np.array([_radial_parts(blocks, continuations, seed) for seed in seeds])
+        assert np.allclose(parts[:, 0], parts[:, 1] + parts[:, 2], rtol=1e-9, atol=0)
+        rms[blocks] = np.sqrt((parts ** 2).mean(0))
+    _, own, later = rms[32] / rms[4]
+    assert own < 0.6 and 0.5 < later < 2 and rms[32][2] > 1.5 * rms[32][1]
+
+
+def test_a_fork_reads_every_continuation_whatever_the_build_order():
+    """A stream forking into two streams (one depth-constant, one of depth L) sums both continuations' writes: its
+    mixing gradient is L^0 at init in either build order (before: the last-built continuation only, L^-1/2)."""
+    def fork(order):
+        g = Graph()
+        vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+        X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies"), "stream", depth=L)
+        X = _mhc_block(g, X, n, d)
+        outs = []
+        for name, depth in order:
+            Y = _mhc_block(g, g.stream(X, name, depth=depth), n, d, name)
+            y = g.mix(g.act(g.linear(g.norm(Y, "xf" + name, gain=False), (n,), "W_head" + name), "sigmoid",
+                            name="pre" + name), Y, n, "collapse" + name)
+            outs.append(g.linear(g.norm(y, "ln_f" + name), vocab, "head" + name))
+        g.loss(g.add(outs[0], outs[1], "sum"))
+        return g
+    for order in ((("sA", ONE), ("sB", L)), (("sA", L), ("sB", ONE))):
+        assert _init_reading(fork(order)).grad["B"].get("depth") == 0
+
+
+def test_streams_without_a_linear_update_or_continued_mid_stream_are_not_radial():
+    """Only updates declaring a linear transport plus a write (`Primitive.radial_update`) and continuations from the
+    stream's final state keep the radial reading: a continuation into an nGPT-normalised stream, or one started from
+    the stream's first state, leaves the stream out."""
+    from tensor_engine import copies
+    from tensor_engine.onset import invariances
+
+    def graph(kind):
+        g = Graph()
+        vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+        X0 = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies"), "stream", depth=L)
+        X = _mhc_block(g, X0, n, d)
+        Y = g.stream(X0 if kind == "first" else X, "s2", depth=ONE)
+        Y = g.residual(Y, g.linear(g.norm(Y, "pn", gain=False), (n, d), "W_plain"), "pres",
+                       normalized="alpha" if kind == "ngpt" else None)
+        ends = [Y] if kind != "first" else [Y, X]
+        g.loss(g.add(*[g.linear(g.norm(g.mix(g.act(g.linear(g.norm(E, f"xf{i}", gain=False), (n,), f"W_h{i}"),
+                                                         "sigmoid", name=f"p{i}"), E, n, f"c{i}"), f"lf{i}"),
+                                 vocab, f"head{i}") for i, E in enumerate(ends)], "sum") if len(ends) > 1 else
+               g.linear(g.norm(g.mix(g.act(g.linear(g.norm(Y, "xf", gain=False), (n,), "W_h"), "sigmoid", name="p"),
+                                     Y, n, "c"), "lf"), vocab, "head"))
+        return g
+    expected = {"plain": {"stream": ("s2",), "s2": ()}, "ngpt": {}, "first": {"s2": ()}}
+    for kind, radial in expected.items():
+        g = graph(kind)
+        assert copies.radial_streams(g, invariances(g)[0]) == radial
 
 
 def test_radial_streams_are_those_read_only_through_scale_invariant_readers():
