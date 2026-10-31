@@ -3,6 +3,7 @@
    step (`K1StepBasic`, `lln_paramN`), with limits of sign -s, s = sign ℓ'(f₀). -/
 import TensorEngine.Soundness.K1StepBasic
 import TensorEngine.Soundness.NonDegK
+import TensorEngine.Soundness.PairSign
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -13,16 +14,16 @@ namespace TensorEngine.Soundness
 open Programs (CvP stdPi)
 open Programs.Training (lln_memLp memLp_of_sq_bound)
 
-/-! ### Row functions of linear growth -/
+/-! ### Row functions of linear growth and pairing -/
 
 section Lin
 
-variable {d : ℕ}
+variable {m : ℕ}
 
-/-- A continuous row function growing at most linearly. -/
-def Lin (f : (Fin (d + 1) → ℝ) → ℝ) : Prop := Continuous f ∧ ∃ C : ℝ, 0 ≤ C ∧ ∀ r, |f r| ≤ C * ‖r‖
+/-- A continuous function growing at most linearly. -/
+def Lin (f : (Fin m → ℝ) → ℝ) : Prop := Continuous f ∧ ∃ C : ℝ, 0 ≤ C ∧ ∀ r, |f r| ≤ C * ‖r‖
 
-lemma Lin.comp {f : (Fin (d + 1) → ℝ) → ℝ} {g : ℝ → ℝ} (hg : Continuous g) {C : ℝ} (hC : 0 ≤ C)
+lemma Lin.comp {f : (Fin m → ℝ) → ℝ} {g : ℝ → ℝ} (hg : Continuous g) {C : ℝ} (hC : 0 ≤ C)
     (hgC : ∀ x, |g x| ≤ C * |x|) (hf : Lin f) : Lin fun r => g (f r) := by
   obtain ⟨hfc, D, hD, hfD⟩ := hf
   refine ⟨hg.comp hfc, C * D, mul_nonneg hC hD, fun r => ?_⟩
@@ -30,7 +31,7 @@ lemma Lin.comp {f : (Fin (d + 1) → ℝ) → ℝ} {g : ℝ → ℝ} (hg : Conti
     _ ≤ C * (D * ‖r‖) := mul_le_mul_of_nonneg_left (hfD r) hC
     _ = _ := by ring
 
-lemma Lin.sub {f g : (Fin (d + 1) → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) : Lin fun r => f r - g r := by
+lemma Lin.sub {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) : Lin fun r => f r - g r := by
   obtain ⟨hfc, C, hC, hfC⟩ := hf
   obtain ⟨hgc, D, hD, hgD⟩ := hg
   refine ⟨hfc.sub hgc, C + D, add_nonneg hC hD, fun r => ?_⟩
@@ -38,19 +39,41 @@ lemma Lin.sub {f g : (Fin (d + 1) → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) : 
     _ ≤ C * ‖r‖ + D * ‖r‖ := add_le_add (hfC r) (hgD r)
     _ = _ := by ring
 
-lemma Lin.const_mul {f : (Fin (d + 1) → ℝ) → ℝ} (c : ℝ) (hf : Lin f) : Lin fun r => c * f r := by
+lemma Lin.const_mul {f : (Fin m → ℝ) → ℝ} (c : ℝ) (hf : Lin f) : Lin fun r => c * f r := by
   obtain ⟨hfc, C, hC, hfC⟩ := hf
   refine ⟨continuous_const.mul hfc, |c| * C, mul_nonneg (abs_nonneg _) hC, fun r => ?_⟩
   rw [abs_mul, mul_assoc]
   exact mul_le_mul_of_nonneg_left (hfC r) (abs_nonneg _)
 
-lemma Lin.abs {f : (Fin (d + 1) → ℝ) → ℝ} (hf : Lin f) : Lin fun r => |f r| := by
+lemma Lin.coord (i : Fin m) : Lin fun r : Fin m → ℝ => r i :=
+  ⟨continuous_apply i, 1, zero_le_one, fun r => by simpa using norm_le_pi_norm r i⟩
+
+lemma Lin.add {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) : Lin fun r => f r + g r := by
+  obtain ⟨hfc, C, hC, hfC⟩ := hf
+  obtain ⟨hgc, D, hD, hgD⟩ := hg
+  refine ⟨hfc.add hgc, C + D, add_nonneg hC hD, fun r => ?_⟩
+  calc |f r + g r| ≤ |f r| + |g r| := abs_add_le _ _
+    _ ≤ C * ‖r‖ + D * ‖r‖ := add_le_add (hfC r) (hgD r)
+    _ = _ := by ring
+
+/-- A bounded continuous factor keeps linear growth. -/
+lemma Lin.mul_bdd {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Continuous g) {L : ℝ} (hL : 0 ≤ L)
+    (hgb : ∀ r, |g r| ≤ L) : Lin fun r => g r * f r := by
+  obtain ⟨hfc, C, hC, hfC⟩ := hf
+  refine ⟨hg.mul hfc, L * C, mul_nonneg hL hC, fun r => ?_⟩
+  rw [abs_mul, mul_assoc]
+  exact mul_le_mul (hgb r) (hfC r) (abs_nonneg _) hL
+
+lemma Lin.mul_const {f : (Fin m → ℝ) → ℝ} (hf : Lin f) (c : ℝ) : Lin fun r => f r * c := by
+  simpa [mul_comm] using hf.const_mul c
+
+lemma Lin.abs {f : (Fin m → ℝ) → ℝ} (hf : Lin f) : Lin fun r => |f r| := by
   obtain ⟨hfc, C, hC, hfC⟩ := hf
   exact ⟨hfc.abs, C, hC, fun r => by simpa using hfC r⟩
 
-/-- A product of two row functions of linear growth is in L². -/
-lemma Lin.memLp_mul {f g : (Fin (d + 1) → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) :
-    MemLp (fun r => f r * g r) 2 (stdPi (d + 1)) := by
+/-- A product of two functions of linear growth is in L². -/
+lemma Lin.memLp_mul {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) :
+    MemLp (fun r => f r * g r) 2 (stdPi m) := by
   obtain ⟨hfc, C, hC, hfC⟩ := hf
   obtain ⟨hgc, D, hD, hgD⟩ := hg
   refine memLp_of_sq_bound (hfc.mul hgc).aestronglyMeasurable (C * D) fun r => ?_
@@ -62,13 +85,67 @@ lemma Lin.memLp_mul {f g : (Fin (d + 1) → ℝ) → ℝ} (hf : Lin f) (hg : Lin
         gcongr
         linarith [norm_nonneg r]
 
-lemma lin_last : Lin fun r : Fin (d + 1) → ℝ => r (Fin.last d) :=
+lemma lin_last {d : ℕ} : Lin fun r : Fin (d + 1) → ℝ => r (Fin.last d) :=
   ⟨continuous_apply _, 1, zero_le_one, fun r => by simpa using norm_le_pi_norm r (Fin.last d)⟩
+
+/-- A Lipschitz function moves a pair of points by at most K times their distance. -/
+lemma lip_abs {f : ℝ → ℝ} {K : NNReal} (h : LipschitzWith K f) (x y : ℝ) : |f x - f y| ≤ K * |x - y| := by
+  simpa [Real.dist_eq] using h.dist_le_mul x y
 
 /-- A function with `g 0 = 0` that is Lipschitz is bounded by a multiple of `|x|`. -/
 lemma abs_le_of_lip {g : ℝ → ℝ} {K : NNReal} (hg : LipschitzWith K g) (h0 : g 0 = 0) (x : ℝ) :
     |g x| ≤ K * |x| := by
-  simpa [Real.dist_eq, h0] using hg.dist_le_mul x 0
+  simpa [h0] using lip_abs hg x 0
+
+/-- A Lipschitz function vanishing at 0 preserves linear growth. -/
+lemma Lin.lip {f : (Fin m → ℝ) → ℝ} {g : ℝ → ℝ} {K : NNReal} (hg : LipschitzWith K g) (h0 : g 0 = 0)
+    (hf : Lin f) : Lin fun r => g (f r) :=
+  hf.comp hg.continuous K.2 (abs_le_of_lip hg h0)
+
+lemma Lin.integrable_mul {f g : (Fin m → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) :
+    Integrable (fun r => f r * g r) (stdPi m) :=
+  (hf.memLp_mul hg).integrable one_le_two
+
+lemma Lin.integrable_sq {f : (Fin m → ℝ) → ℝ} (hf : Lin f) : Integrable (fun r => f r ^ 2) (stdPi m) := by
+  simpa [sq] using hf.integrable_mul hf
+
+/-- A nonnegative integrable function that is almost surely nonzero has a positive integral. -/
+lemma integral_pos_of_ae {f : (Fin m → ℝ) → ℝ} (hf : ∀ r, 0 ≤ f r) (hi : Integrable f (stdPi m))
+    (hne : ∀ᵐ r ∂(stdPi m), f r ≠ 0) : 0 < ∫ r, f r ∂(stdPi m) := by
+  rw [integral_pos_iff_support_of_nonneg hf hi, pos_iff_ne_zero]
+  intro h0
+  obtain ⟨r, h1, h3⟩ := (hne.and (measure_eq_zero_iff_ae_notMem.1 h0)).exists
+  exact h3 (by simpa using h1)
+
+lemma integral_comp_mp {T : (Fin m → ℝ) → Fin m → ℝ} (hT : MeasurePreserving T (stdPi m) (stdPi m))
+    {F : (Fin m → ℝ) → ℝ} (hF : AEStronglyMeasurable F (stdPi m)) :
+    ∫ r, F (T r) ∂(stdPi m) = ∫ r, F r ∂(stdPi m) := by
+  calc ∫ r, F (T r) ∂(stdPi m) = ∫ x, F x ∂((stdPi m).map T) :=
+        (integral_map hT.measurable.aemeasurable (by rwa [hT.map_eq])).symm
+    _ = _ := by rw [hT.map_eq]
+
+/-- Pairing r with T r: the integral is half the integral of the pair sum. -/
+lemma two_mul_integral_pair {T : (Fin m → ℝ) → Fin m → ℝ} (hT : MeasurePreserving T (stdPi m) (stdPi m))
+    {F : (Fin m → ℝ) → ℝ} (hF : Integrable F (stdPi m)) :
+    2 * ∫ r, F r ∂(stdPi m) = ∫ r, (F r + F (T r)) ∂(stdPi m) := by
+  have h := integral_add hF (hT.integrable_comp_of_integrable hF)
+  simp only [Function.comp_apply] at h
+  rw [h, integral_comp_mp hT hF.aestronglyMeasurable]
+  ring
+
+lemma integral_nonneg_of_pair {T : (Fin m → ℝ) → Fin m → ℝ} (hT : MeasurePreserving T (stdPi m) (stdPi m))
+    {F : (Fin m → ℝ) → ℝ} (hF : Integrable F (stdPi m)) (h : ∀ r, 0 ≤ F r + F (T r)) :
+    0 ≤ ∫ r, F r ∂(stdPi m) := by
+  have := two_mul_integral_pair hT hF
+  have : 0 ≤ ∫ r, (F r + F (T r)) ∂(stdPi m) := integral_nonneg h
+  linarith
+
+lemma integral_pos_of_pair {T : (Fin m → ℝ) → Fin m → ℝ} (hT : MeasurePreserving T (stdPi m) (stdPi m))
+    {F : (Fin m → ℝ) → ℝ} (hF : Integrable F (stdPi m)) (h : ∀ r, 0 ≤ F r + F (T r))
+    (hne : ∀ᵐ r ∂(stdPi m), F r + F (T r) ≠ 0) : 0 < ∫ r, F r ∂(stdPi m) := by
+  have := two_mul_integral_pair hT hF
+  have := integral_pos_of_ae h (hF.add (hT.integrable_comp_of_integrable hF)) hne
+  linarith
 
 end Lin
 
@@ -343,15 +420,6 @@ lemma sigma_psiC_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) {θ : Fi
 lemma parStar_pos (hS : Hyp S) : 0 < parStar S 0 ∧ 0 < parStar S 1 :=
   ⟨one_div_pos.2 (Real.sqrt_pos.2 (b_pos S hS)), one_div_pos.2 (Real.sqrt_pos.2 (phi_hRowK_pos S hS))⟩
 
-/-- An almost surely nonzero nonnegative integrable function has a positive integral. -/
-private lemma integral_pos_of_ae {f : (Fin (d + 1) → ℝ) → ℝ} (hf : ∀ r, 0 ≤ f r)
-    (hi : Integrable f (stdPi (d + 1))) (hne : ∀ᵐ r ∂(stdPi (d + 1)), f r ≠ 0) :
-    0 < ∫ r, f r ∂(stdPi (d + 1)) := by
-  rw [integral_pos_iff_support_of_nonneg hf hi, pos_iff_ne_zero]
-  intro h0
-  obtain ⟨r, h1, h3⟩ := (hne.and (measure_eq_zero_iff_ae_notMem.1 h0)).exists
-  exact h3 (by simpa using h1)
-
 /-- The coherence's limit has the sign -σ. -/
 lemma sigma_integral_psiC_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) :
     σ * ∫ r, psiC S σ (parStar S) r ∂(stdPi (d + 1)) < 0 := by
@@ -373,57 +441,27 @@ lemma bRow_flip (r : Fin (d + 1) → ℝ) : bRow S (flipLast r) = -bRow S r := b
   rw [hRowK_flip]
   simp [flipLast]
 
-/-- The oddness step: the readout's update direction against a symmetric pair of new activations. -/
+/-- The readout's update direction against a symmetric pair of new activations. -/
 lemma dn_mul_pair_nonneg (hS : Hyp S) {τ : ℝ} (hτ : 0 < τ) (h u : ℝ) :
-    0 ≤ S.dnK (τ * S.φ h) * (S.φ (h - u) + S.φ (h + u)) := by
-  have hdn0 : S.dnK 0 = 0 := (dnK_odd S).map_zero
-  have hφ0 : S.φ 0 = 0 := hS.odd.map_zero
-  rcases lt_trichotomy h 0 with hh | hh | hh
-  · have hφ : S.φ h < 0 := hφ0 ▸ hS.mono hh
-    have hd : S.dnK (τ * S.φ h) < 0 := hdn0 ▸ dnK_strictMono S hS (mul_neg_of_pos_of_neg hτ hφ)
-    have hp := odd_mono_pair_pos hS.mono hS.odd (neg_pos.2 hh) u
-    have e1 : S.φ (-h + u) = -S.φ (h - u) := by
-      rw [← hS.odd (h - u)]
-      ring_nf
-    have e2 : S.φ (-h - u) = -S.φ (h + u) := by
-      rw [← hS.odd (h + u)]
-      ring_nf
-    rw [e1, e2] at hp
-    exact mul_nonneg_of_nonpos_of_nonpos hd.le (by linarith)
-  · subst hh
-    simp [hφ0, hdn0]
-  · have hφ : 0 < S.φ h := hφ0 ▸ hS.mono hh
-    have hd : 0 < S.dnK (τ * S.φ h) := hdn0 ▸ dnK_strictMono S hS (mul_pos hτ hφ)
-    have hp := odd_mono_pair_pos hS.mono hS.odd hh u
-    exact (mul_pos hd (by linarith)).le
+    0 ≤ S.dnK (τ * S.φ h) * (S.φ (h - u) + S.φ (h + u)) :=
+  (mul_nonneg_iff_of_pos_left hτ).1 (by simpa [mul_assoc] using a_dn_pair S hS τ h u)
 
 /-- The readout update's limit is nonnegative: symmetrising the readout entry, `Δ` and `φ(h)` agree in sign. -/
 lemma integral_psiT_nonneg (hS : Hyp S) {σ : ℝ} (hθ : 0 < parStar S 1) :
     0 ≤ ∫ r, psiT S σ (parStar S) r ∂(stdPi (d + 1)) := by
   set F := psiT S σ (parStar S) with hF
   have hint : Integrable F (stdPi (d + 1)) := (memLp_psiT S hS σ _).integrable one_le_two
-  have hflip : Integrable (fun r => F (flipLast r)) (stdPi (d + 1)) :=
-    flipLast_mp.integrable_comp_of_integrable hint
-  have hsame : ∫ r, F (flipLast r) ∂(stdPi (d + 1)) = ∫ r, F r ∂(stdPi (d + 1)) := by
-    calc ∫ r, F (flipLast r) ∂(stdPi (d + 1)) = ∫ x, F x ∂((stdPi (d + 1)).map flipLast) :=
-          (integral_map flipLast_mp.measurable.aemeasurable (by
-            rw [flipLast_mp.map_eq]
-            exact hint.aestronglyMeasurable)).symm
-      _ = _ := by rw [flipLast_mp.map_eq]
-  have hnn : 0 ≤ ∫ r, (F r + F (flipLast r)) ∂(stdPi (d + 1)) := by
-    refine integral_nonneg fun r => ?_
-    have e : F r + F (flipLast r) = S.dnK (parStar S 1 * S.φ (hRowK S r)) *
-        (S.φ (hRowK S r - σ * S.lamK (parStar S 0 * bRow S r)) +
-          S.φ (hRowK S r + σ * S.lamK (parStar S 0 * bRow S r))) := by
-      have hl : S.lamK (parStar S 0 * -bRow S r) = -S.lamK (parStar S 0 * bRow S r) := by
-        rw [mul_neg]
-        exact lamK_odd S hS _
-      simp only [hF, psiT, hShift, hRowK_flip, bRow_flip, hl]
-      ring_nf
-    rw [e]
-    exact dn_mul_pair_nonneg S hS hθ _ _
-  rw [integral_add hint hflip, hsame] at hnn
-  linarith
+  refine integral_nonneg_of_pair flipLast_mp hint fun r => ?_
+  have e : F r + F (flipLast r) = S.dnK (parStar S 1 * S.φ (hRowK S r)) *
+      (S.φ (hRowK S r - σ * S.lamK (parStar S 0 * bRow S r)) +
+        S.φ (hRowK S r + σ * S.lamK (parStar S 0 * bRow S r))) := by
+    have hl : S.lamK (parStar S 0 * -bRow S r) = -S.lamK (parStar S 0 * bRow S r) := by
+      rw [mul_neg]
+      exact lamK_odd S hS _
+    simp only [hF, psiT, hShift, hRowK_flip, bRow_flip, hl]
+    ring_nf
+  rw [e]
+  exact dn_mul_pair_nonneg S hS hθ _ _
 
 end Sign
 

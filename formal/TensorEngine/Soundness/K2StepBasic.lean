@@ -1,8 +1,8 @@
 /- The executed step at k = 2 at x*, exactly off the NonDeg bad set: the input layer's step (`hStep_zero_k2`), the
    hidden layer's (`hStep_one_k2`), the readout coherence and the output change as functions of the tuple. -/
 import Mathlib.Basic.Real.Sign
+import TensorEngine.Soundness.K1StepBasic
 import TensorEngine.Soundness.K2Law
-import TensorEngine.Soundness.StableBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -15,17 +15,6 @@ open Programs (CvP Tight stdPi stdG)
 section Gen
 
 variable {k d : ℕ} (S : Setup k d)
-
-private lemma sign_mul_abs_eq {ℓ : ℝ} (h : ℓ ≠ 0) :
-    ℓ = Real.sign ℓ * |ℓ| ∧ (Real.sign ℓ = 1 ∨ Real.sign ℓ = -1) := by
-  rcases lt_or_gt_of_ne h with h | h
-  · simp [Real.sign_of_neg h, abs_of_neg h]
-  · simp [Real.sign_of_pos h, abs_of_pos h]
-
-/-- A positive gradient scale only rescales the entry. -/
-private lemma dir_div (o : Opt) {r : ℝ} (hr : 0 < r) (ε g : ℝ) : o.dir ε r g = o.dir ε 1 (g / r) := by
-  have := Opt.dir_smul o hr ε 1 (g / r)
-  rwa [mul_one, mul_div_cancel₀ _ hr.ne'] at this
 
 /-- The input layer's step at any depth: `h₀ - s Λ(bp₀ / rms bp₀)`. -/
 private lemma hStep_zero_gen (hS : Hyp S) {n : ℕ} (p : Coord k → ℝ) (hp : p (0, .mu) = 0) (z : Par k d n → ℝ)
@@ -208,7 +197,7 @@ private lemma step_hid_sum (hS : Hyp S) (hn : 0 < n) (r : HidRest 2 d n 0 → �
 
 end Tuple
 
-/-! ## T3a `K2StepBasic.lean`: the executed step at k = 2, exactly, off the NonDeg bad set -/
+/-! ## The executed step at k = 2, exactly, off the NonDeg bad set -/
 
 section Network
 
@@ -249,7 +238,9 @@ lemma hStep_one_k2 (hS : Hyp S) (hn : 0 < n) (z : Par 2 d n → ℝ) (hz : z ∉
       S.c (hidL 0, .sigma) * (n : ℝ) ^ xstar 2 (hidL 0, .sigma) *
         ∑ j, W (i, j) * S.φ (k2h0' S r (gW S r W) (xiW S r W) j) := by
     rw [Finset.mul_sum]
-    exact Finset.sum_congr rfl fun j _ => by rw [init_hid_eq]; ring
+    exact Finset.sum_congr rfl fun j _ => by
+      rw [init_hid_eq]
+      ring
   rw [e1]
   simp only [k2h1', k2F, k2U, Function.comp_apply]
   ring

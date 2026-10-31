@@ -1,10 +1,7 @@
-/- Coherence and the output change at depth two (`coherence_two`, `outChange_two`), hence Stage 1 at k = 2: the row model's
-   limits transfer to the draw through the tuple's law (`law_k2`), off the NonDeg bad set. -/
-import TensorEngine.Soundness.ChangeLast
-import TensorEngine.Soundness.K1Step
+/- Coherence and the output change at depth two (`coherence_two`, `outChange_two`), hence Stage 1 at k = 2: the row
+   model's limits transfer to the draw through the tuple's law (`law_k2`), off the NonDeg bad set. -/
 import TensorEngine.Soundness.K2LlnC
 import TensorEngine.Soundness.K2StepBasic
-import TensorEngine.Soundness.NonDegK
 import TensorEngine.Soundness.StageK
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -81,7 +78,7 @@ private lemma aboveP_rows (hS : Hyp S) {Φ : ∀ n, X2 d n → ℝ} {Y : ℝ →
     (hY (-1) (Or.inr rfl)) (hc 1 (Or.inl rfl)) (hc (-1) (Or.inr rfl)) ?_
   filter_upwards [eventually_gt_atTop 0] with n hn q hq
   rw [hΦ n hn q hq]
-  rcases k2sgn_of S hS q hq with h | h
+  rcases k2sgn_of S q hq with h | h
   · exact Or.inl (by rw [h])
   · exact Or.inr (by rw [h])
 

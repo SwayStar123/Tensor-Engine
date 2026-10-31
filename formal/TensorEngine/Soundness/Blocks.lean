@@ -45,7 +45,7 @@ private lemma rowsOf_eq {n : ℕ} (z : Par 1 d n → ℝ) :
   funext i a
   refine Fin.lastCases ?_ (fun a => ?_) a <;> simp [rowsOf, rowIndex]
 
-private lemma mp_curry (n m : ℕ) : MeasurePreserving (MeasurableEquiv.curry (Fin n) (Fin m) ℝ)
+lemma mp_curry (n m : ℕ) : MeasurePreserving (MeasurableEquiv.curry (Fin n) (Fin m) ℝ)
     (Measure.pi fun _ : Fin n × Fin m => gaussianReal 0 1)
     (Measure.pi fun _ : Fin n => Measure.pi fun _ : Fin m => gaussianReal 0 1) := by
   refine ⟨MeasurableEquiv.measurable _, ?_⟩

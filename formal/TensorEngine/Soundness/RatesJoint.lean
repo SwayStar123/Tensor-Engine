@@ -56,12 +56,6 @@ lemma LocPolyF.lip {r q : ℕ} {Ψ : (Fin r → ℝ) → (Fin q → ℝ) → ℝ
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
   {q r : ℕ}
 
-/-- The row average of an L² function converges (`lln_paramProdN_joint` without parameters). -/
-private lemma cvP_rowAvg {g : (Fin q → ℝ) → ℝ} (hg : MemLp g 2 (stdPi q)) :
-    CvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => (∑ i, g (p.2 i)) / n) (∫ x, g x ∂(stdPi q)) :=
-  lln_paramProdN_joint μ (r := 0) (fun _ x => g x) 0 (fun _ => 0) hg MemLp.zero' (fun _ x _ => by simp)
-    (θ := fun _ _ => 0) fun c => c.elim0
-
 /-- Rows second, parameters depending on both factors. -/
 theorem lln_locPolyF_snd {Ψ : (Fin r → ℝ) → (Fin q → ℝ) → ℝ} {θs : Fin r → ℝ} (hΨ : LocPolyF r Ψ θs)
     {θ : ∀ n, Ω n × (Fin n → Fin q → ℝ) → Fin r → ℝ}

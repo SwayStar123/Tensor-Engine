@@ -2,7 +2,7 @@
 - **Task 43: engine soundness, Stage 1 (2026-10-31; findings too).** The pointwise reading of "derive() returns the
   maximal-update parametrization" is false; stated lexicographically over the executed network (`Soundness/Statement`)
   and adversarially reviewed (three false drafts fixed: odd φ, `derivNull`, no raw-entry probes). Proved for depth-k
-  MLPs, one step of normalised SGD or Adam: k = 1 (`stage1One`); for every k, x* maximal, lexicographically maximal
+  MLPs, one step of normalised SGD or Adam: k = 1 (`stage1One`) and k = 2 (`stage1At_two`, unconditional); for every k, x* maximal, lexicographically maximal
   over the stable set, with the gradient rates, from `Coherence k` (`stage1Stable_of_coherence`), and `Stage1At k` from
   `Coherence k`, `OutChange k`, `ChangeLower k` (`stage1At_of_step`); the init-level facts for every k (`deepInit_all`,
   `backpropInit_all`, `backpropDeloc_all`, exact `nonDeg_all`); `Hyp` is satisfiable (`hyp_arctan`). x*, the order and

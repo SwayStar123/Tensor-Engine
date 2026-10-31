@@ -1,7 +1,6 @@
 /- The k = 2 tuple of the rows as i-row averages: the coherence and output change are averages of `psiC2`, `psiO2` at
    a random parameter `thI` and a random function `mF`, built from j-row averages (`thJ`), at the sign of ℓ'(f₀). -/
 import TensorEngine.Soundness.K2Law
-import TensorEngine.Soundness.Resp
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -298,9 +297,10 @@ private lemma unitDir_Y (hS : Hyp S) (hn : 0 < n) (q : JRows d n × IRows n) (h 
   have ha := (a2_pos S hS hn).ne'
   have hsn : Real.sqrt n ≠ 0 := (Real.sqrt_pos.2 (Nat.cast_pos.2 hn)).ne'
   have := h.y
-  rw [unitDir_eq (by rw [rms_k2Y S hS hn q h.su]; exact mul_ne_zero ha h.y), k2Y_restOf S hn q h.su,
-    rms_k2Y S hS hn q h.su]
-  field_simp
+  rw [unitDir_eq ?_, k2Y_restOf S hn q h.su, rms_k2Y S hS hn q h.su]
+  · field_simp
+  · rw [rms_k2Y S hS hn q h.su]
+    exact mul_ne_zero ha h.y
 
 private lemma sum_unitDir_Y_zeta (hS : Hyp S) (hn : 0 < n) (q : JRows d n × IRows n) (h : Reg S q) :
     ∑ l, unitDir (k2Y S (restOf q) (gR q)) l * zetaR q l = Real.sqrt n * mM S q := by
@@ -414,7 +414,7 @@ lemma k2out_of (hS : Hyp S) (hn : 0 < n) (q : JRows d n × IRows n) (hq : k2Of S
   exact congrArg (fun T : ℝ => S.c (Fin.last 2, .sigma) * mCoh S (sg S q) q -
     S.c (Fin.last 2, .mu) * sg S q * (T / n)) hs
 
-lemma k2sgn_of (hS : Hyp S) (q : JRows d n × IRows n) (hq : k2Of S q ∉ k2Bad S) :
+lemma k2sgn_of (q : JRows d n × IRows n) (hq : k2Of S q ∉ k2Bad S) :
     k2sgn S (k2Of S q).1.1.1 (k2Of S q).1.1.2 = 1 ∨ k2sgn S (k2Of S q).1.1.1 (k2Of S q).1.1.2 = -1 := by
   rw [k2Of_eq] at hq
   simp only [k2Bad, Set.mem_ofPred_eq, not_or] at hq

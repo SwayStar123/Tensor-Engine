@@ -10,7 +10,7 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 /-- A positive gradient scale only rescales the entry: `dir ε₀ r g = dir ε₀ 1 (g / r)`. -/
-private lemma dir_div (o : Opt) {r : ℝ} (hr : 0 < r) (ε g : ℝ) : o.dir ε r g = o.dir ε 1 (g / r) := by
+lemma dir_div (o : Opt) {r : ℝ} (hr : 0 < r) (ε g : ℝ) : o.dir ε r g = o.dir ε 1 (g / r) := by
   have := Opt.dir_smul o hr ε 1 (g / r)
   rwa [mul_one, mul_div_cancel₀ _ hr.ne'] at this
 
@@ -23,7 +23,7 @@ private lemma arg_eq {ℓ s m A ρ rx W X : ℝ} (hℓ : ℓ = s * m) (hm : m �
   subst hℓ
   field_simp
 
-private lemma sign_mul_abs_eq {ℓ : ℝ} (h : ℓ ≠ 0) :
+lemma sign_mul_abs_eq {ℓ : ℝ} (h : ℓ ≠ 0) :
     ℓ = Real.sign ℓ * |ℓ| ∧ (Real.sign ℓ = 1 ∨ Real.sign ℓ = -1) := by
   rcases lt_or_gt_of_ne h with h | h
   · simp [Real.sign_of_neg h, abs_of_neg h]

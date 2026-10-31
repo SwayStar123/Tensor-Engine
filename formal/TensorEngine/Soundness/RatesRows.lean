@@ -25,10 +25,10 @@ private lemma cvP_past {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) :
   h.transport (fun _ => measurable_fst) fun n => by
     rw [Measure.map_fst_prod, measure_univ, one_smul]
 
-private lemma cvP_rows {X : ∀ n, (Fin n → Fin q → ℝ) → ℝ} {c : ℝ}
-    (h : CvP (fun n => Limits.weightLaw n q) X c) :
-    CvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => X n p.2) c :=
-  h.transport (fun _ => measurable_snd) fun n => by
+/-- The row average of an L² function converges on the past times fresh rows. -/
+lemma cvP_rowAvg {g : (Fin q → ℝ) → ℝ} (hg : MemLp g 2 (stdPi q)) :
+    CvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => (∑ i, g (p.2 i)) / n) (∫ x, g x ∂(stdPi q)) :=
+  (lln_memLp hg).transport (fun _ => measurable_snd) fun n => by
     rw [Measure.map_snd_prod, measure_univ, one_smul]
 
 /-- `lln_paramN` on the past times fresh rows, the random parameters depending on both. -/
@@ -41,8 +41,8 @@ theorem lln_paramProdN_joint {r : ℕ} (Ψ : (Fin r → ℝ) → (Fin q → ℝ)
       (∫ x, Ψ θs x ∂(stdPi q)) :=
   lln_param_of_cvP (μ := fun n => (μ n).prod (Limits.weightLaw n q)) Ψ θs K hlip (fun _ p i => p.2 i)
     (a := ∫ x, Ψ θs x ∂(stdPi q)) (b := ∫ x, K x ∂(stdPi q))
-    (cvP_rows μ (X := fun n E => (∑ i, Ψ θs (E i)) / n) (lln_memLp hΨ))
-    (cvP_rows μ (X := fun n E => (∑ i, K (E i)) / n) (lln_memLp hK)) hθ
+    (cvP_rowAvg μ hΨ)
+    (cvP_rowAvg μ hK) hθ
 
 /-- `lln_paramProd` with q-dimensional iid Gaussian rows: parameters `θ n ω` of the past `ω ~ μ n`. -/
 theorem lln_paramProdN {r : ℕ} (Ψ : (Fin r → ℝ) → (Fin q → ℝ) → ℝ) (θs : Fin r → ℝ) (K : (Fin q → ℝ) → ℝ)
@@ -64,18 +64,6 @@ variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measu
 /-- `sup_t |F n t - Fl t| / (1 + |t|) → 0` in probability (as `ε (1 + |t|) < |F n t - Fl t|` for some `t`). -/
 def SupCvP (μ : ∀ n, Measure (Ω n)) (F : ∀ n, Ω n → ℝ → ℝ) (Fl : ℝ → ℝ) : Prop :=
   ∀ ε > 0, Tendsto (fun n => μ n {ω | ∃ t, ε * (1 + |t|) < |F n ω t - Fl t|}) atTop (𝓝 0)
-
-lemma SupCvP.cvP_iSup {F : ∀ n, Ω n → ℝ → ℝ} {Fl : ℝ → ℝ} (h : SupCvP μ F Fl) :
-    CvP μ (fun n ω => ⨆ t, |F n ω t - Fl t| / (1 + |t|)) 0 := by
-  intro ε hε
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (h (ε / 2) (half_pos hε))
-    (Eventually.of_forall fun n => zero_le) (Eventually.of_forall fun n => measure_mono fun ω hω => ?_)
-  have hω' : ε ≤ ⨆ t, |F n ω t - Fl t| / (1 + |t|) := by
-    have h : ε ≤ |(⨆ t, |F n ω t - Fl t| / (1 + |t|)) - 0| := hω
-    rwa [sub_zero, abs_of_nonneg (Real.iSup_nonneg fun t => by positivity)] at h
-  obtain ⟨t, ht⟩ := exists_lt_of_lt_ciSup (lt_of_lt_of_le (half_lt_self hε) hω')
-  refine ⟨t, ?_⟩
-  rwa [lt_div_iff₀ (by positivity)] at ht
 
 /-- Linear random functions `a n ω * t` (the SGD case) converge in the weighted sup norm with their slope. -/
 lemma supCvP_linear {a : ∀ n, Ω n → ℝ} {a₀ : ℝ} (h : CvP μ a a₀) :
@@ -191,7 +179,8 @@ theorem cvP_sup_randFun [∀ n, IsProbabilityMeasure (μ n)] {F : ∀ n, Ω n �
     obtain ⟨t, ht⟩ := hω
     by_cases htT : T ≤ |t|
     · have h1 : |F n ω t - Fl t| ≤ |D| + |Cf| :=
-        (abs_sub _ _).trans (add_le_add ((hbd n ω t).trans (hC'.trans (le_abs_self D))) ((hCf t).trans (le_abs_self Cf)))
+        (abs_sub _ _).trans (add_le_add ((hbd n ω t).trans (hC'.trans (le_abs_self D)))
+          ((hCf t).trans (le_abs_self Cf)))
       have h2 : |D| + |Cf| = ε * T := by
         rw [hT]
         field_simp
@@ -300,44 +289,5 @@ theorem lln_param_randFun {X : Type*} {r : ℕ} (Ψ : (Fin r → ℝ) → (ℝ �
   ring
 
 end RandFun
-
-/-! ### Random functions of the past inside a row average -/
-
-section ProdRandFun
-
-variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
-  {q : ℕ}
-
-omit [∀ n, IsProbabilityMeasure (μ n)] in
-private lemma supCvP_past {F : ∀ n, Ω n → ℝ → ℝ} {Fl : ℝ → ℝ} (h : SupCvP μ F Fl) :
-    SupCvP (fun n => (μ n).prod (Limits.weightLaw n q)) (fun n p => F n p.1) Fl := by
-  intro ε hε
-  refine (h ε hε).congr fun n => ?_
-  have : {p : Ω n × (Fin n → Fin q → ℝ) | ∃ t, ε * (1 + |t|) < |F n p.1 t - Fl t|}
-      = {ω | ∃ t, ε * (1 + |t|) < |F n ω t - Fl t|} ×ˢ Set.univ := by
-    ext p
-    simp
-  rw [this, Measure.prod_prod, measure_univ, mul_one]
-
-/-- `lln_paramProdN` with a random function `F n ω` of the past as well, replaced by its limit `Fl` (`SupCvP`). -/
-theorem lln_paramProdN_randFun {r : ℕ} (Ψ : (Fin r → ℝ) → (ℝ → ℝ) → (Fin q → ℝ) → ℝ) (θs : Fin r → ℝ)
-    (Fl : ℝ → ℝ) (K₁ K₂ : (Fin q → ℝ) → ℝ) (hΨ : MemLp (Ψ θs Fl) 2 (stdPi q)) (hK₁ : MemLp K₁ 2 (stdPi q))
-    (hK₂ : MemLp K₂ 2 (stdPi q))
-    (hlipθ : ∀ θ x, ‖θ - θs‖ ≤ 1 → |Ψ θ Fl x - Ψ θs Fl x| ≤ ‖θ - θs‖ * K₁ x)
-    (hlipF : ∀ θ f g x δ, ‖θ - θs‖ ≤ 1 → 0 ≤ δ → (∀ t, |f t - g t| ≤ δ * (1 + |t|)) →
-      |Ψ θ f x - Ψ θ g x| ≤ δ * K₂ x)
-    {θ : ∀ n, Ω n → Fin r → ℝ} {F : ∀ n, Ω n → ℝ → ℝ} (hθ : ∀ c, CvP μ (fun n ω => θ n ω c) (θs c))
-    (hF : SupCvP μ F Fl) :
-    CvP (fun n => (μ n).prod (Limits.weightLaw n q))
-      (fun n p => (∑ i, Ψ (θ n p.1) (F n p.1) (p.2 i)) / n) (∫ x, Ψ θs Fl x ∂(stdPi q)) :=
-  lln_param_randFun (μ := fun n => (μ n).prod (Limits.weightLaw n q)) Ψ θs Fl K₁ K₂ hlipθ hlipF
-    (fun _ p i => p.2 i) (θ := fun n p => θ n p.1) (F := fun n p => F n p.1)
-    (a := ∫ x, Ψ θs Fl x ∂(stdPi q)) (b₁ := ∫ x, K₁ x ∂(stdPi q)) (b₂ := ∫ x, K₂ x ∂(stdPi q))
-    (cvP_rows μ (X := fun n E => (∑ i, Ψ θs Fl (E i)) / n) (lln_memLp hΨ))
-    (cvP_rows μ (X := fun n E => (∑ i, K₁ (E i)) / n) (lln_memLp hK₁))
-    (cvP_rows μ (X := fun n E => (∑ i, K₂ (E i)) / n) (lln_memLp hK₂))
-    (fun c => cvP_past μ (hθ c)) (supCvP_past μ hF)
-
-end ProdRandFun
 
 end TensorEngine.Soundness

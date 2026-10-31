@@ -11,9 +11,9 @@ not odd), k = 2, one step of normalised SGD, K is affine in the hidden step cons
 (c(h,μ) ≈ 3.11 with c(in,σ) = 0.3, c(in,μ) = 5): W_h's own update, read on its moved input, has the sign of
 E[φ(h⁰)φ(h¹)] < 0 there and cancels the propagated term. At that constant σ_out = -1/2 is stable (Monte Carlo to
 n = 16384), so x* is not the lexicographic maximum of the executed feasible set. For odd strictly increasing φ,
-sign K = -sign ℓ'(0) at every constant, depth and for SGD and Adam is a conjecture, not a proved fact (open `Coherence
-k`, todo P0.4): the induction ρ_m = E[a_(m-1) a'_(m-1)]/E[a_(m-1)²] > 0 that would keep every term one-signed is its
-sketch, backed by ~650 numerical configurations without a counterexample. The k = 2 numerics converge (n = 8192, tanh:
+sign K = -sign ℓ'(0) at every constant and depth, for SGD and Adam, is proved at k = 2 (`stage1At_two`: the induction
+ρ_m = E[a_(m-1) a'_(m-1)]/E[a_(m-1)²] > 0 closes by pairing) and a conjecture for k ≥ 3 (open `Coherence k`, todo P0.4),
+backed by ~650 numerical configurations without a counterexample. The k = 2 numerics converge (n = 8192, tanh:
 SGD coh ≈ 0.43, Adam ≈ 0.34, sign -sign ℓ'(0)). The engine states no condition on it; the soundness statement
 (`Soundness/Statement.lean`, `Stage1`) assumes odd φ. Generic constants still give K ≠ 0.
 

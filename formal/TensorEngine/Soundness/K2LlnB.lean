@@ -1,12 +1,6 @@
 /- Convergence in probability of the k = 2 j-row parameters R, α, rv, β and of the random function F_n (in the weighted
    sup norm) under the row law. -/
-import TensorEngine.Soundness.RatesJoint
-import TensorEngine.Soundness.K2Signs
-import TensorEngine.Soundness.K2Model
-import TensorEngine.Soundness.K2Law
 import TensorEngine.Soundness.K2LlnA
-import TensorEngine.Soundness.RatesBasic
-import TensorEngine.Soundness.RatesRows
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -22,9 +16,6 @@ section Lln
 variable {d : ℕ} (S : Setup 2 d)
 
 /-! ### `LocPoly` pieces of a j-row -/
-
-private lemma lip_abs {f : ℝ → ℝ} {K : NNReal} (h : LipschitzWith K f) (x y : ℝ) : |f x - f y| ≤ K * |x - y| := by
-  simpa [Real.dist_eq] using h.dist_le_mul x y
 
 /-- A continuous function of the row of polynomial growth. -/
 private lemma locPoly_row {a : (Fin (d + 1) → ℝ) → ℝ} (ha : Continuous a) {C : ℝ} (hC : 0 ≤ C) (q : ℕ)
@@ -115,26 +106,26 @@ private lemma cvP_thJ1 (hS : Hyp S) : ∀ c, CvP (rowLaw d) (fun _ q => thJ1 S q
   · exact (CvP.const 1).div (cvP_mR S hS) (RS_pos S hS).ne'
   · exact CvP.const 0
 
-lemma cvP_mAlpha (hS : Hyp S) {σ : ℝ} (_ : σ = 1 ∨ σ = -1) : CvP (rowLaw d) (fun _ q => mAlpha S σ q) (alphaS S σ) :=
+lemma cvP_mAlpha (hS : Hyp S) {σ : ℝ} : CvP (rowLaw d) (fun _ q => mAlpha S σ q) (alphaS S σ) :=
   (lln_rowJ (Ψ := fun θ r => S.φ (hRowK S r) * jU' S σ θ r) (θs := thJS1 S)
     ((locPoly_h S hS _).mul (locPoly_jU' S hS σ _)) (cvP_thJ1 S hS)).div
     ((cvP_mSu S hS).comp (· ^ 2) (by fun_prop)) (pow_ne_zero 2 (suS_pos S hS).ne')
 
-lemma cvP_thJ (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) :
+lemma cvP_thJ (hS : Hyp S) {σ : ℝ} :
     ∀ c, CvP (rowLaw d) (fun _ q => thJ S σ q c) (thJS S σ c) := by
   intro c
   fin_cases c
   · exact cvP_invSu S hS
   · exact cvP_mKappa S hS
   · exact (CvP.const 1).div (cvP_mR S hS) (RS_pos S hS).ne'
-  · exact cvP_mAlpha S hS hσ
+  · exact cvP_mAlpha S hS
 
-lemma cvP_mRv (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) : CvP (rowLaw d) (fun _ q => mRv S σ q) (rvS S σ) :=
-  (lln_rowJ (locPoly_sq (locPoly_jV S hS σ _)) (cvP_thJ S hS hσ)).sqrt
+lemma cvP_mRv (hS : Hyp S) {σ : ℝ} : CvP (rowLaw d) (fun _ q => mRv S σ q) (rvS S σ) :=
+  (lln_rowJ (locPoly_sq (locPoly_jV S hS σ _)) (cvP_thJ S hS)).sqrt
 
-lemma cvP_mBeta (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) : CvP (rowLaw d) (fun _ q => mBeta S σ q) (betaS S σ) :=
+lemma cvP_mBeta (hS : Hyp S) {σ : ℝ} : CvP (rowLaw d) (fun _ q => mBeta S σ q) (betaS S σ) :=
   lln_rowJ (Ψ := fun θ r => r (Fin.last d) * jV S σ θ r) (θs := thJS S σ)
-    ((locPoly_eta _).mul (locPoly_jV S hS σ _)) (cvP_thJ S hS hσ)
+    ((locPoly_eta _).mul (locPoly_jV S hS σ _)) (cvP_thJ S hS)
 
 /-! ### The random function F_n -/
 
@@ -147,23 +138,23 @@ private lemma locPoly_dnF (hS : Hyp S) (σ t : ℝ) (θs : Fin 4 → ℝ) :
   exact (harg.comp (lip_abs hK)).mul (locPoly_jU' S hS σ θs)
 
 /-- The j-row average of `φ u'` at the random parameter `thJ`. -/
-private lemma cvP_avg_phiU (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) :
+private lemma cvP_avg_phiU (hS : Hyp S) {σ : ℝ} :
     CvP (rowLaw d) (fun n q => (∑ j, S.φ (hRowK S (q.1 j)) * jU' S σ (thJ S σ q) (q.1 j)) / n)
       (∫ r, S.φ (hRowK S r) * jU' S σ (thJS S σ) r ∂(stdPi (d + 1))) :=
   lln_rowJ (Ψ := fun θ r => S.φ (hRowK S r) * jU' S σ θ r) (θs := thJS S σ)
-    ((locPoly_h S hS _).mul (locPoly_jU' S hS σ _)) (cvP_thJ S hS hσ)
+    ((locPoly_h S hS _).mul (locPoly_jU' S hS σ _)) (cvP_thJ S hS)
 
-private lemma cvP_avg_abs_phiU (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) :
+private lemma cvP_avg_abs_phiU (hS : Hyp S) {σ : ℝ} :
     CvP (rowLaw d) (fun n q => (∑ j, |S.φ (hRowK S (q.1 j))| * |jU' S σ (thJ S σ q) (q.1 j)|) / n)
       (∫ r, |S.φ (hRowK S r)| * |jU' S σ (thJS S σ) r| ∂(stdPi (d + 1))) :=
   lln_rowJ (Ψ := fun θ r => |S.φ (hRowK S r)| * |jU' S σ θ r|) (θs := thJS S σ)
-    ((locPoly_abs (locPoly_h S hS _)).mul (locPoly_abs (locPoly_jU' S hS σ _))) (cvP_thJ S hS hσ)
+    ((locPoly_abs (locPoly_h S hS _)).mul (locPoly_abs (locPoly_jU' S hS σ _))) (cvP_thJ S hS)
 
-private lemma cvP_avg_abs_U (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) :
+private lemma cvP_avg_abs_U (hS : Hyp S) {σ : ℝ} :
     CvP (rowLaw d) (fun n q => (∑ j, |jU' S σ (thJ S σ q) (q.1 j)|) / n)
       (∫ r, |jU' S σ (thJS S σ) r| ∂(stdPi (d + 1))) :=
   lln_rowJ (Ψ := fun θ r => |jU' S σ θ r|) (θs := thJS S σ) (locPoly_abs (locPoly_jU' S hS σ _))
-    (cvP_thJ S hS hσ)
+    (cvP_thJ S hS)
 
 private lemma supCvP_congr {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
     {F F' : ∀ n, Ω n → ℝ → ℝ} {Fl Fl' : ℝ → ℝ} (hF : ∀ n ω t, F n ω t = F' n ω t) (hl : ∀ t, Fl t = Fl' t)
@@ -173,9 +164,9 @@ private lemma supCvP_congr {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] 
   rwa [← e1, ← e2]
 
 /-- Under SGD `F_n` is linear in `t`. -/
-private lemma supCvP_mF_sgd (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) (hopt : S.opt = .sgd) :
+private lemma supCvP_mF_sgd (hS : Hyp S) {σ : ℝ} (hopt : S.opt = .sgd) :
     SupCvP (rowLaw d) (fun _ q => mF S σ q) (FS S σ) := by
-  have ha := ((CvP.const σ).mul (cvP_invSu S hS)).mul (cvP_avg_phiU S hS hσ)
+  have ha := ((CvP.const σ).mul (cvP_invSu S hS)).mul (cvP_avg_phiU S hS (σ := σ))
   refine supCvP_congr (fun n q t => ?_) (fun t => (FS_sgd S hopt σ t).symm) (supCvP_linear ha)
   simp only [mF, dnK_sgd S hopt]
   have hsum : ∑ j, σ * t * (1 / mSu S q) * S.φ (hRowK S (q.1 j)) * jU' S σ (thJ S σ q) (q.1 j) =
@@ -233,20 +224,20 @@ private lemma supCvP_mF_adam (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) 
       ((∑ j, |S.φ (hRowK S (q.1 j))| * |jU' S σ (thJ S σ q) (q.1 j)|) / n)))
       (Ld * (|1 / suS S| * ∫ r, |S.φ (hRowK S r)| * |jU' S σ (thJS S σ) r| ∂(stdPi (d + 1)))) :=
     (CvP.const (Ld : ℝ)).mul (((cvP_invSu S hS).comp abs continuous_abs.continuousAt).mul
-      (cvP_avg_abs_phiU S hS hσ))
+      (cvP_avg_abs_phiU S hS))
   have hF : ∀ t, CvP (rowLaw d) (fun n q => mF S σ q t) (FS S σ t) := fun t => by
     have h := lln_rowJ (Ψ := fun θ r => S.dnK (σ * t * θ 0 * S.φ (hRowK S r)) * jU' S σ θ r) (θs := thJS S σ)
-      (locPoly_dnF S hS σ t _) (cvP_thJ S hS hσ)
+      (locPoly_dnF S hS σ t _) (cvP_thJ S hS)
     have e : thJS S σ 0 = 1 / suS S := rfl
     simp only [e] at h
     exact h
-  exact cvP_sup_randFun (F := fun _ q => mF S σ q) hF (tight_of_cvP hL) (tight_of_cvP (cvP_avg_abs_U S hS hσ))
+  exact cvP_sup_randFun (F := fun _ q => mF S σ q) hF (tight_of_cvP hL) (tight_of_cvP (cvP_avg_abs_U S hS))
     (fun n q s t => abs_mF_sub_le S hσ1 hLd q s t) (fun n q t => abs_mF_le S hS hopt q t)
 
 /-- F_n → F in the weighted sup norm (SGD: `supCvP_linear`; Adam: `cvP_sup_randFun`, |dn| ≤ 1). -/
 lemma supCvP_mF (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) : SupCvP (rowLaw d) (fun _ q => mF S σ q) (FS S σ) := by
   cases hopt : S.opt
-  · exact supCvP_mF_sgd S hS hσ hopt
+  · exact supCvP_mF_sgd S hS hopt
   · exact supCvP_mF_adam S hS hσ hopt
 
 end Lln

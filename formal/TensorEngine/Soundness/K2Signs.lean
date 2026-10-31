@@ -1,7 +1,7 @@
-/- The limit objects of the k = 2 step (scales, α, β, F, the coherence and output-update limits) and their signs S1-S4,
-   by pairing under sign flips of the Gaussian coordinates. -/
+/- The limit objects of the k = 2 step (scales, α, β, F, the coherence and output-update limits) and their signs, by
+   pairing under sign flips of the Gaussian coordinates. -/
+import TensorEngine.Soundness.K1Step
 import TensorEngine.Soundness.K2Model
-import TensorEngine.Soundness.Resp
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -10,215 +10,8 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (stdPi)
-open Programs.Training (memLp_of_sq_bound)
 
-/-! ## Pairing tools -/
-
-section Aux
-
-variable {m : ℕ}
-
-/-- A continuous function of at most linear growth. -/
-private def GLin (f : (Fin m → ℝ) → ℝ) : Prop := Continuous f ∧ ∃ C, 0 ≤ C ∧ ∀ r, |f r| ≤ C * ‖r‖
-
-private lemma GLin.coord (i : Fin m) : GLin fun r : Fin m → ℝ => r i :=
-  ⟨continuous_apply i, 1, zero_le_one, fun r => by simpa using norm_le_pi_norm r i⟩
-
-private lemma GLin.lip {f : (Fin m → ℝ) → ℝ} {g : ℝ → ℝ} {K : NNReal} (hg : LipschitzWith K g) (h0 : g 0 = 0)
-    (hf : GLin f) : GLin fun r => g (f r) := by
-  obtain ⟨hc, C, hC, hb⟩ := hf
-  refine ⟨hg.continuous.comp hc, K * C, by positivity, fun r => ?_⟩
-  have h : |g (f r)| ≤ K * |f r| := by simpa [Real.dist_eq, h0] using hg.dist_le_mul (f r) 0
-  calc |g (f r)| ≤ K * |f r| := h
-    _ ≤ K * (C * ‖r‖) := mul_le_mul_of_nonneg_left (hb r) K.2
-    _ = _ := by ring
-
-private lemma GLin.add {f g : (Fin m → ℝ) → ℝ} (hf : GLin f) (hg : GLin g) : GLin fun r => f r + g r := by
-  obtain ⟨hfc, C, hC, hfC⟩ := hf
-  obtain ⟨hgc, D, hD, hgD⟩ := hg
-  refine ⟨hfc.add hgc, C + D, add_nonneg hC hD, fun r => ?_⟩
-  calc |f r + g r| ≤ |f r| + |g r| := abs_add_le _ _
-    _ ≤ C * ‖r‖ + D * ‖r‖ := add_le_add (hfC r) (hgD r)
-    _ = _ := by ring
-
-private lemma GLin.sub {f g : (Fin m → ℝ) → ℝ} (hf : GLin f) (hg : GLin g) : GLin fun r => f r - g r := by
-  obtain ⟨hfc, C, hC, hfC⟩ := hf
-  obtain ⟨hgc, D, hD, hgD⟩ := hg
-  refine ⟨hfc.sub hgc, C + D, add_nonneg hC hD, fun r => ?_⟩
-  calc |f r - g r| ≤ |f r| + |g r| := abs_sub _ _
-    _ ≤ C * ‖r‖ + D * ‖r‖ := add_le_add (hfC r) (hgD r)
-    _ = _ := by ring
-
-private lemma GLin.const_mul {f : (Fin m → ℝ) → ℝ} (c : ℝ) (hf : GLin f) : GLin fun r => c * f r := by
-  obtain ⟨hfc, C, hC, hfC⟩ := hf
-  refine ⟨continuous_const.mul hfc, |c| * C, mul_nonneg (abs_nonneg _) hC, fun r => ?_⟩
-  rw [abs_mul, mul_assoc]
-  exact mul_le_mul_of_nonneg_left (hfC r) (abs_nonneg _)
-
-/-- A bounded continuous factor keeps linear growth. -/
-private lemma GLin.mul_bdd {f g : (Fin m → ℝ) → ℝ} (hf : GLin f) (hg : Continuous g) {L : ℝ} (hL : 0 ≤ L)
-    (hgb : ∀ r, |g r| ≤ L) : GLin fun r => g r * f r := by
-  obtain ⟨hfc, C, hC, hfC⟩ := hf
-  refine ⟨hg.mul hfc, L * C, mul_nonneg hL hC, fun r => ?_⟩
-  rw [abs_mul, mul_assoc]
-  exact mul_le_mul (hgb r) (hfC r) (abs_nonneg _) hL
-
-/-- A product of two functions of linear growth is in L². -/
-private lemma GLin.memLp_mul {f g : (Fin m → ℝ) → ℝ} (hf : GLin f) (hg : GLin g) :
-    MemLp (fun r => f r * g r) 2 (stdPi m) := by
-  obtain ⟨hfc, C, hC, hfC⟩ := hf
-  obtain ⟨hgc, D, hD, hgD⟩ := hg
-  refine memLp_of_sq_bound (hfc.mul hgc).aestronglyMeasurable (C * D) fun r => ?_
-  rw [abs_mul]
-  calc |f r| * |g r| ≤ (C * ‖r‖) * (D * ‖r‖) :=
-        mul_le_mul (hfC r) (hgD r) (abs_nonneg _) (mul_nonneg hC (norm_nonneg _))
-    _ = C * D * ‖r‖ ^ 2 := by ring
-    _ ≤ C * D * (1 + ‖r‖) ^ 2 := by
-        gcongr
-        linarith [norm_nonneg r]
-
-private lemma GLin.integrable_mul {f g : (Fin m → ℝ) → ℝ} (hf : GLin f) (hg : GLin g) :
-    Integrable (fun r => f r * g r) (stdPi m) :=
-  (hf.memLp_mul hg).integrable one_le_two
-
-private lemma GLin.integrable_sq {f : (Fin m → ℝ) → ℝ} (hf : GLin f) : Integrable (fun r => f r ^ 2) (stdPi m) := by
-  simpa [sq] using hf.integrable_mul hf
-
-/-- A nonnegative integrable function that is almost surely nonzero has a positive integral. -/
-private lemma integral_pos_of_ae {f : (Fin m → ℝ) → ℝ} (hf : ∀ r, 0 ≤ f r) (hi : Integrable f (stdPi m))
-    (hne : ∀ᵐ r ∂(stdPi m), f r ≠ 0) : 0 < ∫ r, f r ∂(stdPi m) := by
-  rw [integral_pos_iff_support_of_nonneg hf hi, pos_iff_ne_zero]
-  intro h0
-  obtain ⟨r, h1, h3⟩ := (hne.and (measure_eq_zero_iff_ae_notMem.1 h0)).exists
-  exact h3 (by simpa using h1)
-
-/-- A nonzero multiple of a coordinate misses every null set almost surely. -/
-private lemma null_coord (i : Fin m) {c : ℝ} (hc : c ≠ 0) {N : Set ℝ} (hN : volume N = 0) :
-    stdPi m {r | c * r i ∈ N} = 0 := by
-  have := stdG_lin_null (c := Pi.single i c) (N := N) (fun h => hc (by simpa using congrFun h i)) hN
-  rw [Programs.stdG_fin] at this
-  simpa [Pi.single_apply, mul_comm] using this
-
-private lemma integral_comp_mp {T : (Fin m → ℝ) → Fin m → ℝ} (hT : MeasurePreserving T (stdPi m) (stdPi m))
-    {F : (Fin m → ℝ) → ℝ} (hF : AEStronglyMeasurable F (stdPi m)) :
-    ∫ r, F (T r) ∂(stdPi m) = ∫ r, F r ∂(stdPi m) := by
-  calc ∫ r, F (T r) ∂(stdPi m) = ∫ x, F x ∂((stdPi m).map T) :=
-        (integral_map hT.measurable.aemeasurable (by rwa [hT.map_eq])).symm
-    _ = _ := by rw [hT.map_eq]
-
-/-- Pairing r with T r: the integral is half the integral of the pair sum. -/
-private lemma two_mul_integral_pair {T : (Fin m → ℝ) → Fin m → ℝ} (hT : MeasurePreserving T (stdPi m) (stdPi m))
-    {F : (Fin m → ℝ) → ℝ} (hF : Integrable F (stdPi m)) :
-    2 * ∫ r, F r ∂(stdPi m) = ∫ r, (F r + F (T r)) ∂(stdPi m) := by
-  have h := integral_add hF (hT.integrable_comp_of_integrable hF)
-  simp only [Function.comp_apply] at h
-  rw [h, integral_comp_mp hT hF.aestronglyMeasurable]
-  ring
-
-private lemma integral_nonneg_of_pair {T : (Fin m → ℝ) → Fin m → ℝ} (hT : MeasurePreserving T (stdPi m) (stdPi m))
-    {F : (Fin m → ℝ) → ℝ} (hF : Integrable F (stdPi m)) (h : ∀ r, 0 ≤ F r + F (T r)) :
-    0 ≤ ∫ r, F r ∂(stdPi m) := by
-  have := two_mul_integral_pair hT hF
-  have : 0 ≤ ∫ r, (F r + F (T r)) ∂(stdPi m) := integral_nonneg h
-  linarith
-
-private lemma integral_pos_of_pair {T : (Fin m → ℝ) → Fin m → ℝ} (hT : MeasurePreserving T (stdPi m) (stdPi m))
-    {F : (Fin m → ℝ) → ℝ} (hF : Integrable F (stdPi m)) (h : ∀ r, 0 ≤ F r + F (T r))
-    (hne : ∀ᵐ r ∂(stdPi m), F r + F (T r) ≠ 0) : 0 < ∫ r, F r ∂(stdPi m) := by
-  have := two_mul_integral_pair hT hF
-  have := integral_pos_of_ae h (hF.add (hT.integrable_comp_of_integrable hF)) hne
-  linarith
-
-end Aux
-
-section PairSign
-
-variable {k d : ℕ} (S : Setup k d)
-
-private lemma phi_nonneg_of (hS : Hyp S) {x : ℝ} (hx : 0 ≤ x) : 0 ≤ S.φ x := by
-  simpa [hS.odd.map_zero] using hS.mono.monotone hx
-
-private lemma phi_nonpos_of (hS : Hyp S) {x : ℝ} (hx : x ≤ 0) : S.φ x ≤ 0 := by
-  simpa [hS.odd.map_zero] using hS.mono.monotone hx
-
-private lemma dn_nonneg_of (hS : Hyp S) {x : ℝ} (hx : 0 ≤ x) : 0 ≤ S.dnK x := by
-  simpa [(dnK_odd S).map_zero] using (dnK_strictMono S hS).monotone hx
-
-private lemma dn_nonpos_of (hS : Hyp S) {x : ℝ} (hx : x ≤ 0) : S.dnK x ≤ 0 := by
-  simpa [(dnK_odd S).map_zero] using (dnK_strictMono S hS).monotone hx
-
-/-- φ(h + u) + φ(h - u) has the sign of h. -/
-private lemma pair_nonneg (hS : Hyp S) {h : ℝ} (hh : 0 ≤ h) (u : ℝ) : 0 ≤ S.φ (h + u) + S.φ (h - u) := by
-  have e : S.φ (h - u) = -S.φ (u - h) := by
-    rw [← hS.odd (u - h), neg_sub]
-  rw [e, ← sub_eq_add_neg, sub_nonneg]
-  exact hS.mono.monotone (by linarith)
-
-private lemma pair_nonpos (hS : Hyp S) {h : ℝ} (hh : h ≤ 0) (u : ℝ) : S.φ (h + u) + S.φ (h - u) ≤ 0 := by
-  have := pair_nonneg S hS (neg_nonneg.2 hh) u
-  have e1 : S.φ (-h + u) = -S.φ (h - u) := by
-    rw [← hS.odd (h - u)]
-    ring_nf
-  have e2 : S.φ (-h - u) = -S.φ (h + u) := by
-    rw [← hS.odd (h + u)]
-    ring_nf
-  rw [e1, e2] at this
-  linarith
-
-private lemma phi_mul_pair (hS : Hyp S) (h u : ℝ) : 0 ≤ S.φ h * (S.φ (h - u) + S.φ (h + u)) := by
-  rw [add_comm]
-  rcases le_total 0 h with hh | hh
-  · exact mul_nonneg (phi_nonneg_of S hS hh) (pair_nonneg S hS hh u)
-  · exact mul_nonneg_of_nonpos_of_nonpos (phi_nonpos_of S hS hh) (pair_nonpos S hS hh u)
-
-private lemma mul_dn_nonneg (hS : Hyp S) (a : ℝ) {p : ℝ} (hp : 0 ≤ p) : 0 ≤ a * S.dnK (a * p) := by
-  rcases lt_trichotomy a 0 with ha | ha | ha
-  · exact mul_nonneg_of_nonpos_of_nonpos ha.le (dn_nonpos_of S hS (by nlinarith))
-  · simp [ha]
-  · exact mul_nonneg ha.le (dn_nonneg_of S hS (mul_nonneg ha.le hp))
-
-private lemma mul_dn_nonpos (hS : Hyp S) (a : ℝ) {p : ℝ} (hp : p ≤ 0) : a * S.dnK (a * p) ≤ 0 := by
-  rcases lt_trichotomy a 0 with ha | ha | ha
-  · exact mul_nonpos_of_nonpos_of_nonneg ha.le (dn_nonneg_of S hS (by nlinarith))
-  · simp [ha]
-  · exact mul_nonpos_of_nonneg_of_nonpos ha.le (dn_nonpos_of S hS (by nlinarith))
-
-/-- The oddness step of S1: a t-weighted step direction against a symmetric pair of new activations. -/
-private lemma a_dn_pair (hS : Hyp S) (a h u : ℝ) : 0 ≤ a * S.dnK (a * S.φ h) * (S.φ (h - u) + S.φ (h + u)) := by
-  rw [add_comm]
-  rcases le_total 0 h with hh | hh
-  · exact mul_nonneg (mul_dn_nonneg S hS a (phi_nonneg_of S hS hh)) (pair_nonneg S hS hh u)
-  · exact mul_nonneg_of_nonpos_of_nonpos (mul_dn_nonpos S hS a (phi_nonpos_of S hS hh)) (pair_nonpos S hS hh u)
-
-/-- The oddness step of S4: the readout's update direction against a symmetric pair whose centre has the sign of g. -/
-private lemma dn_pair_alpha (hS : Hyp S) {α b : ℝ} (hα : 0 ≤ α) (hb : 0 < b) (g B : ℝ) :
-    0 ≤ S.dnK (S.φ g * b) * (S.φ (α * g + B) + S.φ (α * g - B)) := by
-  rcases le_total 0 g with hg | hg
-  · exact mul_nonneg (dn_nonneg_of S hS (mul_nonneg (phi_nonneg_of S hS hg) hb.le))
-      (pair_nonneg S hS (mul_nonneg hα hg) B)
-  · exact mul_nonneg_of_nonpos_of_nonpos
-      (dn_nonpos_of S hS (mul_nonpos_of_nonpos_of_nonneg (phi_nonpos_of S hS hg) hb.le))
-      (pair_nonpos S hS (mul_nonpos_of_nonneg_of_nonpos hα hg) B)
-
-/-- The strictness step of S2 and S3: σ z (φ(P + B) - φ(P - B)) < 0 when σ B z < 0. -/
-private lemma pair_final (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) {P B z : ℝ} (hz : z ≠ 0) (hB : σ * B * z < 0) :
-    σ * (z * (S.φ (P + B) - S.φ (P - B))) < 0 := by
-  have hpos : 0 < B → 0 < S.φ (P + B) - S.φ (P - B) := fun h => sub_pos.2 (hS.mono (by linarith))
-  have hneg : B < 0 → S.φ (P + B) - S.φ (P - B) < 0 := fun h => sub_neg.2 (hS.mono (by linarith))
-  have hB0 : B ≠ 0 := by
-    rintro rfl
-    simp at hB
-  rcases lt_or_gt_of_ne hB0 with hB' | hB'
-  · have hD := hneg hB'
-    rcases hσ with rfl | rfl <;> rcases lt_or_gt_of_ne hz with hz' | hz'
-    all_goals nlinarith
-  · have hD := hpos hB'
-    rcases hσ with rfl | rfl <;> rcases lt_or_gt_of_ne hz with hz' | hz'
-    all_goals nlinarith
-
-end PairSign
-
-/-! ## The limit objects and the signs S1-S4 -/
+/-! ## The limit objects and their signs -/
 
 section Signs
 
@@ -251,7 +44,7 @@ def cohS (σ : ℝ) : ℝ := ∫ w, psiC2 S (thIS S σ) (FS S σ) w ∂(stdPi 3)
 
 def outTS (σ : ℝ) : ℝ := ∫ w, psiO2 S (thIS S σ) (FS S σ) w ∂(stdPi 3)
 
-/-- Sign flips of the coordinates in A (the pairings of S1–S4 on i-rows). -/
+/-- Sign flips of the coordinates in A (the pairings on i-rows). -/
 def flipAt {q : ℕ} (A : Finset (Fin q)) (w : Fin q → ℝ) : Fin q → ℝ := fun i => if i ∈ A then -w i else w i
 
 lemma flipAt_mp {q : ℕ} (A : Finset (Fin q)) : MeasurePreserving (flipAt A) (stdPi q) (stdPi q) := by
@@ -268,33 +61,33 @@ lemma flipAt_mp {q : ℕ} (A : Finset (Fin q)) : MeasurePreserving (flipAt A) (s
 
 lemma suS_pos (hS : Hyp S) : 0 < suS S := Real.sqrt_pos.2 (phi_hRowK_pos S hS)
 
-private lemma gl_h (hS : Hyp S) : GLin (hRowK S) :=
+private lemma gl_h (hS : Hyp S) : Lin (hRowK S) :=
   ⟨hRowK_cont S, S.c (0, .sigma) * ∑ a, |S.x a|,
     mul_nonneg (hS.consts _).le (Finset.sum_nonneg fun _ _ => abs_nonneg _), abs_hRowK_le S hS⟩
 
-private lemma gl_phi (hS : Hyp S) : GLin fun r => S.φ (hRowK S r) := by
+private lemma gl_phi (hS : Hyp S) : Lin fun r => S.φ (hRowK S r) := by
   obtain ⟨K, hK⟩ := hS.lip
-  exact GLin.lip hK hS.odd.map_zero (gl_h S hS)
+  exact Lin.lip hK hS.odd.map_zero (gl_h S hS)
 
-private lemma gl_jB (hS : Hyp S) (θ : Fin 4 → ℝ) : GLin (jB S θ) := by
+private lemma gl_jB (hS : Hyp S) (θ : Fin 4 → ℝ) : Lin (jB S θ) := by
   obtain ⟨L, hL, -, hφ'⟩ := phi_bounds S hS
-  have hf : GLin fun r : Fin (d + 1) → ℝ => r (Fin.last d) + θ 1 * θ 0 * S.φ (hRowK S r) :=
-    (GLin.coord _).add ((gl_phi S hS).const_mul _)
+  have hf : Lin fun r : Fin (d + 1) → ℝ => r (Fin.last d) + θ 1 * θ 0 * S.φ (hRowK S r) :=
+    (Lin.coord _).add ((gl_phi S hS).const_mul _)
   exact hf.mul_bdd ((hS.smooth.continuous_deriv le_rfl).comp (hRowK_cont S)) hL fun r => hφ' _
 
-private lemma gl_jU' (hS : Hyp S) (σ : ℝ) (θ : Fin 4 → ℝ) : GLin (jU' S σ θ) := by
+private lemma gl_jU' (hS : Hyp S) (σ : ℝ) (θ : Fin 4 → ℝ) : Lin (jU' S σ θ) := by
   obtain ⟨K, hK⟩ := hS.lip
   obtain ⟨K', hK'⟩ := lamK_lip S hS
-  have h1 : GLin fun r => S.lamK (θ 2 * jB S θ r) :=
-    GLin.lip hK' (lamK_odd S hS).map_zero ((gl_jB S hS θ).const_mul _)
-  exact GLin.lip hK hS.odd.map_zero ((gl_h S hS).sub (h1.const_mul σ))
+  have h1 : Lin fun r => S.lamK (θ 2 * jB S θ r) :=
+    Lin.lip hK' (lamK_odd S hS).map_zero ((gl_jB S hS θ).const_mul _)
+  exact Lin.lip hK hS.odd.map_zero ((gl_h S hS).sub (h1.const_mul σ))
 
-private lemma gl_jV (hS : Hyp S) (σ : ℝ) (θ : Fin 4 → ℝ) : GLin (jV S σ θ) :=
+private lemma gl_jV (hS : Hyp S) (σ : ℝ) (θ : Fin 4 → ℝ) : Lin (jV S σ θ) :=
   (gl_jU' S hS σ θ).sub ((gl_phi S hS).const_mul _)
 
-private lemma gl_iH1 (a : ℝ) : GLin (iH1 S a) := by
+private lemma gl_iH1 (a : ℝ) : Lin (iH1 S a) := by
   unfold iH1
-  exact (GLin.coord (0 : Fin 3)).const_mul _
+  exact (Lin.coord (0 : Fin 3)).const_mul _
 
 /-- jB is φ'(h) η when κ = 0. -/
 private lemma jB_zero {θ : Fin 4 → ℝ} (h1 : θ 1 = 0) (r : Fin (d + 1) → ℝ) :
@@ -315,9 +108,9 @@ lemma RS_pos (hS : Hyp S) : 0 < RS S := by
 
 lemma ryS_pos (hS : Hyp S) : 0 < ryS S := by
   unfold ryS
-  have hg : GLin fun w : Fin 3 → ℝ => w 1 * deriv S.φ (iH1 S (suS S) w) := by
+  have hg : Lin fun w : Fin 3 → ℝ => w 1 * deriv S.φ (iH1 S (suS S) w) := by
     obtain ⟨L, hL, -, hφ'⟩ := phi_bounds S hS
-    have h := (GLin.coord (1 : Fin 3)).mul_bdd (g := fun w => deriv S.φ (iH1 S (suS S) w))
+    have h := (Lin.coord (1 : Fin 3)).mul_bdd (g := fun w => deriv S.φ (iH1 S (suS S) w))
       ((hS.smooth.continuous_deriv le_rfl).comp (gl_iH1 S _).1) hL fun r => hφ' _
     simpa [mul_comm] using h
   refine Real.sqrt_pos.2 (integral_pos_of_ae (fun r => sq_nonneg _) hg.integrable_sq ?_)
@@ -331,9 +124,9 @@ lemma ryS_pos (hS : Hyp S) : 0 < ryS S := by
 
 lemma r1S_pos (hS : Hyp S) : 0 < r1S S := by
   unfold r1S
-  have hg : GLin fun w : Fin 3 → ℝ => S.φ (iH1 S (suS S) w) := by
+  have hg : Lin fun w : Fin 3 → ℝ => S.φ (iH1 S (suS S) w) := by
     obtain ⟨K, hK⟩ := hS.lip
-    exact GLin.lip hK hS.odd.map_zero (gl_iH1 S _)
+    exact Lin.lip hK hS.odd.map_zero (gl_iH1 S _)
   refine Real.sqrt_pos.2 (integral_pos_of_ae (fun r => sq_nonneg _) hg.integrable_sq ?_)
   have hc : S.c (hidL 0, .sigma) * suS S ≠ 0 := (mul_pos (hS.consts _) (suS_pos S hS)).ne'
   refine ae_iff.2 <| measure_mono_null (t := {w : Fin 3 → ℝ | (S.c (hidL 0, .sigma) * suS S) * w 0 ∈ ({0} : Set ℝ)})
@@ -377,8 +170,8 @@ private lemma jV_pair (hS : Hyp S) {θ : Fin 4 → ℝ} (h1 : θ 1 = 0) (σ : �
   unfold jU'
   ring
 
-/-- S1 (part): E[φ(h₀) φ(h₀')] ≥ 0 (pair η ↔ -η). -/
-lemma alphaS_nonneg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) : 0 ≤ alphaS S σ := by
+/-- E[φ(h₀) φ(h₀')] ≥ 0 (pair η ↔ -η). -/
+lemma alphaS_nonneg (hS : Hyp S) {σ : ℝ} : 0 ≤ alphaS S σ := by
   refine div_nonneg ?_ (sq_nonneg _)
   refine integral_nonneg_of_pair flipLast_mp ((gl_phi S hS).integrable_mul (gl_jU' S hS σ _)) fun r => ?_
   have h1 : thJS1 S 1 = 0 := by simp [thJS1]
@@ -387,7 +180,7 @@ lemma alphaS_nonneg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) : 0 ≤ a
   unfold jU'
   linarith
 
-lemma FS_odd (hS : Hyp S) (σ : ℝ) : Function.Odd (FS S σ) := by
+lemma FS_odd (σ : ℝ) : Function.Odd (FS S σ) := by
   intro t
   unfold FS
   rw [← integral_neg]
@@ -398,7 +191,7 @@ lemma FS_odd (hS : Hyp S) (σ : ℝ) : Function.Odd (FS S σ) := by
 private lemma integrable_FS (hS : Hyp S) (σ a : ℝ) :
     Integrable (fun r => S.dnK (a * S.φ (hRowK S r)) * jU' S σ (thJS S σ) r) (stdPi (d + 1)) := by
   obtain ⟨K, hK⟩ := dnK_lip S hS
-  exact (GLin.lip hK (dnK_odd S).map_zero ((gl_phi S hS).const_mul a)).integrable_mul (gl_jU' S hS σ _)
+  exact (Lin.lip hK (dnK_odd S).map_zero ((gl_phi S hS).const_mul a)).integrable_mul (gl_jU' S hS σ _)
 
 lemma FS_lip (hS : Hyp S) (σ : ℝ) : ∃ L, LipschitzWith L (FS S σ) := by
   obtain ⟨K, hK⟩ := dnK_lip S hS
@@ -440,8 +233,8 @@ lemma FS_lip (hS : Hyp S) (σ : ℝ) : ∃ L, LipschitzWith L (FS S σ) := by
           rw [abs_mul]
           ring
 
-/-- S1: σ t F(t) ≥ 0 (pair η ↔ -η; `dn_mul_pair_nonneg`). -/
-lemma FS_sign (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) (t : ℝ) : 0 ≤ σ * t * FS S σ t := by
+/-- σ t F(t) ≥ 0 (pair η ↔ -η; `dn_mul_pair_nonneg`). -/
+lemma FS_sign (hS : Hyp S) {σ : ℝ} (t : ℝ) : 0 ≤ σ * t * FS S σ t := by
   have hsu := suS_pos S hS
   have h1 := thJS_one S σ
   have hst : σ * t = suS S * (σ * t * (1 / suS S)) := by
@@ -503,14 +296,14 @@ private lemma beta_pair_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) {
         simp
     rw [this, mul_zero]
 
-/-- S2: σ β < 0 (pair η ↔ -η; Λ odd strictly increasing, φ' ≠ 0 a.s.). -/
+/-- σ β < 0 (pair η ↔ -η; Λ odd strictly increasing, φ' ≠ 0 a.s.). -/
 lemma sigma_betaS_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) : σ * betaS S σ < 0 := by
   have h1 := thJS_one S σ
   have hR := thJS_two S hS σ
   unfold betaS
   rw [← neg_pos, ← integral_const_mul, ← integral_neg]
   refine integral_pos_of_pair flipLast_mp
-    (((GLin.coord _).integrable_mul (gl_jV S hS σ (thJS S σ))).const_mul σ).neg (fun r => ?_) ?_
+    (((Lin.coord _).integrable_mul (gl_jV S hS σ (thJS S σ))).const_mul σ).neg (fun r => ?_) ?_
   · have e := jV_pair S hS h1 σ r
     have := (beta_pair_neg S hS hσ h1 hR r).1
     rw [← neg_add, ← mul_add, e]
@@ -526,12 +319,9 @@ lemma sigma_betaS_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) : σ * 
     rw [← neg_add, ← mul_add, e]
     exact (neg_pos.2 this).ne'
 
-private lemma GLin.mul_const {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : GLin f) (c : ℝ) : GLin fun r => f r * c := by
-  simpa [mul_comm] using hf.const_mul c
-
-private lemma gl_iT (hS : Hyp S) (θ : Fin 6 → ℝ) : GLin (iT S θ) := by
+private lemma gl_iT (hS : Hyp S) (θ : Fin 6 → ℝ) : Lin (iT S θ) := by
   obtain ⟨L, hL, -, hφ'⟩ := phi_bounds S hS
-  have h := ((GLin.coord (1 : Fin 3)).mul_bdd (g := fun w => deriv S.φ (iH1 S (θ 0) w))
+  have h := ((Lin.coord (1 : Fin 3)).mul_bdd (g := fun w => deriv S.φ (iH1 S (θ 0) w))
     ((hS.smooth.continuous_deriv le_rfl).comp (gl_iH1 S _).1) hL fun w => hφ' _).const_mul (θ 4)
   have e : iT S θ = fun w => θ 4 * (deriv S.φ (iH1 S (θ 0) w) * w 1) := by
     funext w
@@ -541,32 +331,32 @@ private lemma gl_iT (hS : Hyp S) (θ : Fin 6 → ℝ) : GLin (iT S θ) := by
   exact h
 
 private lemma gl_iH1' (hS : Hyp S) (θ : Fin 6 → ℝ) {F : ℝ → ℝ} (hF : ∃ L, LipschitzWith L F) (hF0 : F 0 = 0) :
-    GLin (iH1' S θ F) := by
+    Lin (iH1' S θ F) := by
   obtain ⟨K, hK⟩ := hF
   have hT := gl_iT S hS θ
-  have h1 : GLin fun w : Fin 3 → ℝ => θ 1 * θ 0 * w 0 + θ 2 * iT S θ w + θ 3 * w 2 :=
-    (((GLin.coord (0 : Fin 3)).const_mul _).add (hT.const_mul _)).add ((GLin.coord (2 : Fin 3)).const_mul _)
-  exact (h1.const_mul _).sub ((GLin.lip hK hF0 hT).const_mul _)
+  have h1 : Lin fun w : Fin 3 → ℝ => θ 1 * θ 0 * w 0 + θ 2 * iT S θ w + θ 3 * w 2 :=
+    (((Lin.coord (0 : Fin 3)).const_mul _).add (hT.const_mul _)).add ((Lin.coord (2 : Fin 3)).const_mul _)
+  exact (h1.const_mul _).sub ((Lin.lip hK hF0 hT).const_mul _)
 
 private lemma integrable_psiC2 (hS : Hyp S) (θ : Fin 6 → ℝ) {F : ℝ → ℝ} (hF : ∃ L, LipschitzWith L F)
     (hF0 : F 0 = 0) : Integrable (psiC2 S θ F) (stdPi 3) := by
   obtain ⟨K, hK⟩ := hS.lip
-  exact (GLin.coord (1 : Fin 3)).integrable_mul ((GLin.lip hK hS.odd.map_zero (gl_iH1' S hS θ hF hF0)).sub
-    (GLin.lip hK hS.odd.map_zero (gl_iH1 S (θ 0))))
+  exact (Lin.coord (1 : Fin 3)).integrable_mul ((Lin.lip hK hS.odd.map_zero (gl_iH1' S hS θ hF hF0)).sub
+    (Lin.lip hK hS.odd.map_zero (gl_iH1 S (θ 0))))
 
 private lemma integrable_psiO2 (hS : Hyp S) (θ : Fin 6 → ℝ) {F : ℝ → ℝ} (hF : ∃ L, LipschitzWith L F)
     (hF0 : F 0 = 0) : Integrable (psiO2 S θ F) (stdPi 3) := by
   obtain ⟨K, hK⟩ := hS.lip
   obtain ⟨K', hK'⟩ := dnK_lip S hS
-  exact (GLin.lip hK' (dnK_odd S).map_zero
-    ((GLin.lip hK hS.odd.map_zero (gl_iH1 S (θ 0))).mul_const (θ 5))).integrable_mul
-    (GLin.lip hK hS.odd.map_zero (gl_iH1' S hS θ hF hF0))
+  exact (Lin.lip hK' (dnK_odd S).map_zero
+    ((Lin.lip hK hS.odd.map_zero (gl_iH1 S (θ 0))).mul_const (θ 5))).integrable_mul
+    (Lin.lip hK hS.odd.map_zero (gl_iH1' S hS θ hF hF0))
 
 private lemma null_iH1 (hS : Hyp S) {a : ℝ} (ha : 0 < a) {N : Set ℝ} (hN : volume N = 0) :
     stdPi 3 {w | iH1 S a w ∈ N} = 0 :=
   null_coord (0 : Fin 3) (mul_pos (hS.consts _) ha).ne' hN
 
-/-- The flips of S3 (Z ↔ -Z) and S4 ((Z, ζ) ↔ (-Z, -ζ)) fix G. -/
+/-- The flips Z ↔ -Z and (Z, ζ) ↔ (-Z, -ζ) fix G. -/
 private lemma iH1_flip {A : Finset (Fin 3)} (h0 : (0 : Fin 3) ∉ A) (a : ℝ) (w : Fin 3 → ℝ) :
     iH1 S a (flipAt A w) = iH1 S a w := by
   simp [iH1, flipAt, h0]
@@ -577,7 +367,7 @@ private lemma iT_flip {A : Finset (Fin 3)} (h0 : (0 : Fin 3) ∉ A) (h1 : (1 : F
   rw [iH1_flip S h0]
   simp [flipAt, h1]
 
-/-- S3's pair: Z (φ(P + B) - φ(P - B)), with B = c₁ β t - c₁μ F(t) odd in Z. -/
+/-- The pair Z (φ(P + B) - φ(P - B)), with B = c₁ β t - c₁μ F(t) odd in Z. -/
 private lemma psiC2_pair (θ : Fin 6 → ℝ) {F : ℝ → ℝ} (hF : ∀ t, F (-t) = -F t) (w : Fin 3 → ℝ) :
     psiC2 S θ F w + psiC2 S θ F (flipAt {1} w) =
       w 1 * (S.φ (S.c (hidL 0, .sigma) * (θ 1 * θ 0 * w 0 + θ 3 * w 2) +
@@ -601,7 +391,7 @@ private lemma psiC2_pair (θ : Fin 6 → ℝ) {F : ℝ → ℝ} (hF : ∀ t, F (
   simp [flipAt]
   ring
 
-/-- S4's pair: dn(φ(h₁)/r₁) (φ(α h₁ + B) + φ(α h₁ - B)), with B = c₁ (β t + rv ζ) - c₁μ F(t) odd under the flip. -/
+/-- The pair dn(φ(h₁)/r₁) (φ(α h₁ + B) + φ(α h₁ - B)), with B = c₁ (β t + rv ζ) - c₁μ F(t) odd under the flip. -/
 private lemma psiO2_pair (θ : Fin 6 → ℝ) {F : ℝ → ℝ} (hF : ∀ t, F (-t) = -F t) (w : Fin 3 → ℝ) :
     psiO2 S θ F w + psiO2 S θ F (flipAt {1, 2} w) =
       S.dnK (S.φ (iH1 S (θ 0) w) * θ 5) * (S.φ (θ 1 * iH1 S (θ 0) w +
@@ -631,7 +421,7 @@ private lemma integral_psiO2_nonneg (hS : Hyp S) {θ : Fin 6 → ℝ} {F : ℝ �
       rw [psiO2_pair S θ hFo w]
       exact dn_pair_alpha S hS hθ1 hθ5 _ _
 
-/-- The pair of S3 is nonpositive after the sign σ, strictly at almost every w. -/
+/-- The pair Z (φ(P + B) - φ(P - B)) is nonpositive after the sign σ, strictly at almost every w. -/
 private lemma psiC2_pair_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) {θ : Fin 6 → ℝ} {F : ℝ → ℝ}
     (hθ4 : 0 < θ 4) (hβ : σ * θ 2 < 0) (hFo : Function.Odd F) (hFs : ∀ t, 0 ≤ σ * t * F t) (w : Fin 3 → ℝ) :
     σ * (psiC2 S θ F w + psiC2 S θ F (flipAt {1} w)) ≤ 0 ∧
@@ -690,21 +480,21 @@ private lemma sigma_integral_psiC2_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨
     have := (psiC2_pair_neg S hS hσ hθ4 hβ hFo hFs w).2 hc.1 hc.2
     linarith
 
-/-- S3: σ coh* < 0 (pair Z ↔ -Z: c₁ β t - c₁μ F(t) is odd in Z with sign -σ sign Z). -/
+/-- σ coh* < 0 (pair Z ↔ -Z: c₁ β t - c₁μ F(t) is odd in Z with sign -σ sign Z). -/
 lemma sigma_cohS_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) : σ * cohS S σ < 0 :=
   sigma_integral_psiC2_neg S hS hσ (θ := thIS S σ) (F := FS S σ) (suS_pos S hS)
-    (one_div_pos.2 (ryS_pos S hS)) (sigma_betaS_neg S hS hσ) (FS_lip S hS σ) (FS_odd S hS σ)
-    (fun t => FS_sign S hS hσ t)
+    (one_div_pos.2 (ryS_pos S hS)) (sigma_betaS_neg S hS hσ) (FS_lip S hS σ) (FS_odd S σ)
+    (fun t => FS_sign S hS t)
 
-/-- S4: E[dn(φ(h₁)/r₁) φ(h₁')] ≥ 0 (pair (Z, ζ) ↔ (-Z, -ζ) given G; needs α ≥ 0). -/
-lemma outTS_nonneg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) : 0 ≤ outTS S σ :=
-  integral_psiO2_nonneg S hS (θ := thIS S σ) (F := FS S σ) (alphaS_nonneg S hS hσ)
-    (one_div_pos.2 (r1S_pos S hS)) (FS_lip S hS σ) (FS_odd S hS σ)
+/-- E[dn(φ(h₁)/r₁) φ(h₁')] ≥ 0 (pair (Z, ζ) ↔ (-Z, -ζ) given G; needs α ≥ 0). -/
+lemma outTS_nonneg (hS : Hyp S) {σ : ℝ} : 0 ≤ outTS S σ :=
+  integral_psiO2_nonneg S hS (θ := thIS S σ) (F := FS S σ) (alphaS_nonneg S hS)
+    (one_div_pos.2 (r1S_pos S hS)) (FS_lip S hS σ) (FS_odd S σ)
 
 lemma outS_ne (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) :
     S.c (Fin.last 2, .sigma) * cohS S σ - S.c (Fin.last 2, .mu) * σ * outTS S σ ≠ 0 := by
   have h1 := sigma_cohS_neg S hS hσ
-  have h2 := outTS_nonneg S hS hσ
+  have h2 := outTS_nonneg S hS (σ := σ)
   have hc1 := hS.consts (Fin.last 2, .sigma)
   have hc2 := hS.consts (Fin.last 2, .mu)
   intro h

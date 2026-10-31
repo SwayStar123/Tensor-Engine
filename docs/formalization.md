@@ -1280,7 +1280,10 @@ executed feasible set (every probe O_P(1) as n → ∞ under a product Gaussian 
   gradient rates (`stage1Stable_of_coherence`); `Stage1At k` from `Coherence k`, `OutChange k` and `ChangeLower k`
   (hidden layers 0 < m < k - 1; the last follows from `Coherence k`, `changeLast_of_coherence`; vacuous for k ≤ 2)
   (`stage1At_of_step`; claim `soundness_stage1_of_step`).
-- [ ] `Coherence k`, `OutChange k` for k ≥ 2, `ChangeLower k` for k ≥ 3 (todo P0.4).
+- [x] k = 2 (`stage1At_two`, claim `soundness_stage1_two`): rank-two Gaussian conditioning of the hidden matrix
+  (`GaussLayer2`), the draw as iid row families (`K2Law`), joint LLNs with random parameters and a random step function
+  (`RatesJoint`, `RatesRows`), the limit's signs by pairing (`K2Signs`).
+- [ ] `Coherence k`, `OutChange k`, `ChangeLower k` (middle layers) for k ≥ 3 (todo P0.4).
 - Statement review: three drafts were false and fixed before proving. (1) Non-odd monotone φ: the readout's coherent
   term vanishes at one constant (findings 2026-10-31). (2) A fat Cantor zero set of φ' lets a tiny hidden init kill
   every gradient below it (`derivNull`). (3) Probes on raw weight entries made rejections trivial (removed). Weak

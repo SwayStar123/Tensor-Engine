@@ -1,11 +1,6 @@
 /- Convergence in probability of the k = 2 i-row parameter `thI` and of the coherence and output averages under the
    row law. -/
-import TensorEngine.Soundness.K2LlnA
 import TensorEngine.Soundness.K2LlnB
-import TensorEngine.Soundness.K2Signs
-import TensorEngine.Soundness.K2Model
-import TensorEngine.Soundness.K2Law
-import TensorEngine.Soundness.RatesJoint
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -19,27 +14,25 @@ open Programs.Training (LocPoly memLp_of_pow_bound)
 section Lln
 
 variable {d : ℕ} (S : Setup 2 d)
-/-! ### T4c: i-row level -/
 
-lemma cvP_thI (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) :
+/-! ### The i-row level -/
+
+lemma cvP_thI (hS : Hyp S) {σ : ℝ} :
     ∀ c, CvP (rowLaw d) (fun _ q => thI S σ q c) (thIS S σ c) := by
   have hy := ryS_pos S hS
   have h1 := r1S_pos S hS
   intro c
   fin_cases c
   · exact cvP_mSu S hS
-  · exact cvP_mAlpha S hS hσ
-  · have h := (cvP_mBeta S hS hσ).sub ((cvP_mRv S hS hσ).mul (cvP_mM S hS))
+  · exact cvP_mAlpha S hS
+  · have h := (cvP_mBeta S hS (σ := σ)).sub ((cvP_mRv S hS (σ := σ)).mul (cvP_mM S hS))
     rw [mul_zero, sub_zero] at h
     exact h
-  · exact cvP_mRv S hS hσ
+  · exact cvP_mRv S hS
   · exact (CvP.const 1).div (cvP_mRy S hS) hy.ne'
   · exact (CvP.const 1).div (cvP_mR1 S hS) h1.ne'
 
 /-! ### `LocPoly` pieces of an i-row -/
-
-private lemma lip_abs {f : ℝ → ℝ} {K : NNReal} (h : LipschitzWith K f) (x y : ℝ) : |f x - f y| ≤ K * |x - y| := by
-  simpa [Real.dist_eq] using h.dist_le_mul x y
 
 private lemma abs_coord_le (w : Fin 3 → ℝ) (i : Fin 3) : |w i| ≤ ‖w‖ := by
   simpa using norm_le_pi_norm w i
@@ -206,7 +199,7 @@ private lemma cvP_avg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1)
     CvP (rowLaw d) (fun n q => (∑ i, Ψ (thI S σ q) (mF S σ q) (q.2 i)) / n)
       (∫ x, Ψ (thIS S σ) (FS S σ) x ∂(stdPi 3)) :=
   lln_randFun_snd (fun n => Limits.weightLaw n (d + 1)) hΨ hK₂ hlipF (θ := fun _ p => thI S σ p)
-    (F := fun _ p => mF S σ p) (cvP_thI S hS hσ) (supCvP_mF S hS hσ)
+    (F := fun _ p => mF S σ p) (cvP_thI S hS) (supCvP_mF S hS hσ)
 
 lemma cvP_mCoh (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) : CvP (rowLaw d) (fun _ q => mCoh S σ q) (cohS S σ) := by
   obtain ⟨K₂, hK₂, hlip⟩ := psiC2_lipF S hS (thIS S σ)

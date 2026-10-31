@@ -13,6 +13,13 @@ open Programs (stdPi stdG)
 
 /-! ### The network at k = 1 -/
 
+/-- A nonzero multiple of a coordinate misses every null set almost surely. -/
+lemma null_coord {m : ℕ} (i : Fin m) {c : ℝ} (hc : c ≠ 0) {N : Set ℝ} (hN : volume N = 0) :
+    stdPi m {r | c * r i ∈ N} = 0 := by
+  have := stdG_lin_null (c := Pi.single i c) (N := N) (fun h => hc (by simpa using congrFun h i)) hN
+  rw [Programs.stdG_fin] at this
+  simpa [Pi.single_apply, mul_comm] using this
+
 section Network
 
 variable {d : ℕ} (S : Setup 1 d)
@@ -22,10 +29,7 @@ def bRow (r : Fin (d + 1) → ℝ) : ℝ := r (Fin.last d) * deriv S.φ (hRowK S
 
 /-- The readout entry of a row is nonzero almost surely. -/
 lemma vRow_null : stdPi (d + 1) {r | r (Fin.last d) = 0} = 0 := by
-  have := stdG_lin_null (c := Pi.single (Fin.last d) (1 : ℝ)) (N := {0})
-    (fun h => by simpa using congrFun h (Fin.last d)) (by simp)
-  rw [Programs.stdG_fin] at this
-  simpa [Pi.single_apply] using this
+  simpa using null_coord (Fin.last d) one_ne_zero (N := {0}) (by simp)
 
 /-- The row backprop entry is continuous. -/
 lemma bRow_cont (hS : Hyp S) : Continuous (bRow S : (Fin (d + 1) → ℝ) → ℝ) :=

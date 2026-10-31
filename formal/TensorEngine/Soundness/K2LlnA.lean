@@ -1,7 +1,5 @@
 /- Convergence in probability of the k = 2 scales su, ρ_y, r₁ and of κ, m (to 0) under the row law. -/
 import TensorEngine.Soundness.K2Signs
-import TensorEngine.Soundness.K2Model
-import TensorEngine.Soundness.K2Law
 import TensorEngine.Soundness.RatesJoint
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -27,9 +25,6 @@ private lemma integral_eq_zero_of_flip {α : Type*} [MeasurableSpace α] {μ : M
   rw [hf.map_eq] at h
   simp only [hodd, integral_neg] at h
   linarith
-
-private lemma lip_abs {f : ℝ → ℝ} {K : NNReal} (h : LipschitzWith K f) (x y : ℝ) : |f x - f y| ≤ K * |x - y| := by
-  simpa [Real.dist_eq] using h.dist_le_mul x y
 
 private lemma abs_phi_hRowK_le (hS : Hyp S) : ∃ C, 0 ≤ C ∧ ∀ r, |S.φ (hRowK S r)| ≤ C * (1 + ‖r‖) := by
   obtain ⟨L, hL, hφ, -⟩ := phi_bounds S hS
@@ -63,7 +58,9 @@ private lemma integral_eta_phi (hS : Hyp S) :
     simp [flipLast]
 
 private lemma continuous_dphi_h1 (hS : Hyp S) (a : ℝ) : Continuous fun w : Fin 3 → ℝ => deriv S.φ (iH1 S a w) :=
-  (hS.smooth.continuous_deriv le_rfl).comp (by unfold iH1; fun_prop)
+  (hS.smooth.continuous_deriv le_rfl).comp (by
+    unfold iH1
+    fun_prop)
 
 private lemma integral_Gy (hS : Hyp S) :
     ∫ w : Fin 3 → ℝ, w 0 * (w 1 * deriv S.φ (iH1 S (suS S) w)) ∂(stdPi 3) = 0 :=

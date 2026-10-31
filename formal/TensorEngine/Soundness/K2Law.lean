@@ -1,9 +1,8 @@
 /- The k = 2 draw as a tuple `(r, G, ξ, w)` (the past, the three uses of the hidden weight) with its exact one-step
    quantities, and its law as a function of two iid row families (`law_k2`). -/
 import Mathlib.Basic.Real.Sign
-import TensorEngine.Soundness.Resp
 import TensorEngine.Soundness.GaussLayer2
-import TensorEngine.Soundness.BackpropStep
+import TensorEngine.Soundness.Resp
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -13,7 +12,7 @@ namespace TensorEngine.Soundness
 
 open Programs (CvP Tight stdPi stdG)
 
-/-! ## T2 / T3 definitions: the k = 2 draw as a tuple, and its exact one-step quantities -/
+/-! ## The k = 2 draw as a tuple, and its exact one-step quantities -/
 
 section Tuple
 
@@ -188,13 +187,6 @@ private lemma sumPi_fst {ι ι' : Type*} (f : ι ⊕ ι' → ℝ) (a : ι) :
 
 private lemma sumPi_snd {ι ι' : Type*} (f : ι ⊕ ι' → ℝ) (a : ι') :
     (MeasurableEquiv.sumPiEquivProdPi (fun _ : ι ⊕ ι' => ℝ) f).2 a = f (.inr a) := rfl
-
-private lemma mp_curry (n m : ℕ) : MeasurePreserving (MeasurableEquiv.curry (Fin n) (Fin m) ℝ)
-    (Measure.pi fun _ : Fin n × Fin m => gaussianReal 0 1)
-    (Measure.pi fun _ : Fin n => Measure.pi fun _ : Fin m => gaussianReal 0 1) := by
-  refine ⟨MeasurableEquiv.measurable _, ?_⟩
-  simp_rw [← Measure.infinitePi_eq_pi]
-  exact Measure.infinitePi_map_curry fun _ _ => gaussianReal 0 1
 
 private lemma mp_sum {ι ι' : Type*} [Fintype ι] [Fintype ι'] :
     MeasurePreserving (MeasurableEquiv.sumPiEquivProdPi (fun _ : ι ⊕ ι' => ℝ))

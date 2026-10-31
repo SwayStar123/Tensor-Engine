@@ -140,18 +140,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
-   - **Engine soundness (task 43, `Soundness/`; `docs/formalization.md`).** Proved: Stage 1 at k = 1; for every k,
-     x* maximal, lexicographically maximal over the stable set, with the gradient rates, from `Coherence k` alone
-     (`stage1Stable_of_coherence`); `Stage1At k` from `Coherence k`, `OutChange k` and `ChangeLower k` for the
-     middle hidden layers (`stage1At_of_step`; ChangeLower is vacuous for k ≤ 2). Missing, for k ≥ 2: (i) `Coherence
-     k`: sign(ℓ'(0))·K < 0 with `CvP (law k d) (S.coh (xstar k)) K` (a conjecture backed by ~650 numerical
-     configurations); (ii) `OutChange k`: (1/n) Σ_j G(φ(h_(k-1),j)/r) φ(h'_(k-1),j) → a positive limit for G = id and
-     G = Adam's direction; (iii) `ChangeLower k` for 0 < m < k - 1, k ≥ 3: rms Δφ_m → a positive limit. Route: a
-     depth-k one-step program (NETSOR⊤+ for normalised SGD, whose 1/rms factors are moments; outer events for Adam),
-     its executed identity against `Setup`, the limit structure h'*_m = A_m − s Λ_m(D_m), then the sign induction
-     (ρ_m > 0, findings 2026-10-31). Obstacles: the existing executed configs have one η (per-layer step constants
-     differ here) and a deterministic ε. Also open: the shipped deterministic lr / ε (needs Stage 1 uniformly over
-     compact sets of constants), T steps, residual depth α, other optimizers, other graph classes.
+   - **Engine soundness (task 43, `Soundness/`; `docs/formalization.md`).** Proved: Stage 1 at k = 1 and k = 2
+     (`stage1One`, `stage1At_two`); for every k, x* maximal, lexicographically maximal over the stable set, with the
+     gradient rates, from `Coherence k` alone (`stage1Stable_of_coherence`); `Stage1At k` from `Coherence k`,
+     `OutChange k` and `ChangeLower k` for the middle hidden layers (`stage1At_of_step`). Missing, for k ≥ 3: the
+     depth-k version of the k = 2 route (conditioning each hidden matrix on its three uses, joint row LLNs, the
+     ρ_m > 0 sign induction of findings 2026-10-31) giving (i) `Coherence k`: sign(ℓ'(0))·K < 0 with `CvP (law k d)
+     (S.coh (xstar k)) K`; (ii) `OutChange k`: (1/n) Σ_j G(φ(h_(k-1),j)/r) φ(h'_(k-1),j) → a positive limit for G = id
+     and G = Adam's direction; (iii) `ChangeLower k` for 0 < m < k - 1: rms Δφ_m → a positive limit. Also open: the
+     shipped deterministic lr / ε (needs Stage 1 uniformly over compact sets of constants), T steps, residual depth α,
+     other optimizers, other graph classes.
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,
      batch (any inputs, cancelling classes included), NormAdam (ε_norm > 0; ε_norm = 0 needs act bounded away from 0
      on a half-line, `norm_mlp_adam_eps0_limit`) and attention (every S, d, T, Lipschitz
