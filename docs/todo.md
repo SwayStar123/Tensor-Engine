@@ -966,8 +966,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - Capability loss: Adafactor's `first_step` / `action_ratio` raise for factored estimators on matrices with more
       than one use (master's entrywise reading gave Adam's).
     - The capture ledger is certified for Nesterov filters only; `sum_k k |h_k|` for general filters needs a Lean proof.
-    - Lean: no claims yet (the task's container had no toolchain). Candidates: the trust-ratio norm identity, the
-      rank-one exactness of the factored second moment, the AdEMAMix per-step bound, the MARS-approx kernel identity.
+    - Lean: no claims yet. Candidates: the trust-ratio norm identity, the rank-one exactness of the factored second
+      moment, the AdEMAMix per-step bound, the MARS-approx kernel identity.
+    - Capture certificates read `Transform.keeps_row_space`; a manifold's tangent projection (`Sphere(MUON)`, per
+      matrix) subtracts a multiple of W and probably leaves the Newton-Schulz row space, but manifolds are not
+      transforms, so it is still certified. NorMuon states attainment though its rows block may only need the share
+      part (a size / share split of `attained step magnitude` would discharge the size by its exact RMS).
 
 ## P1 — the lr-free recipe
 
