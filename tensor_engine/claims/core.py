@@ -46,6 +46,14 @@ def claim_terms_used():
         _TERMS_USED.reset(token)
 
 
+def log_claim_reads(used, terms) -> None:
+    """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used` and
+    `claim_terms_used` blocks."""
+    for log, reads in ((_USED.get(), used), (_TERMS_USED.get(), terms)):
+        if log is not None:
+            log.extend(reads)
+
+
 @dataclass(frozen=True)
 class Claim:
     """One exact finite-size identity the engine uses, with its exponent reading.
