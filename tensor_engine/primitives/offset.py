@@ -4,12 +4,11 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang
-from ..assumptions import LOADED_TABLE_ENTRIES
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
-from .base import MASKED, Primitive, every_entry
+from .base import MASKED, Primitive, every_entry, loaded_table_stated
 from .dependence import pointwise
 
 
@@ -41,8 +40,7 @@ class Offset(Primitive):
         backward=(claim("ADD_BACKWARD", g=G),))
     claims = rule_set.claims()
 
-    def stated(self, op, assumptions=None):
-        return (LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()
+    stated = loaded_table_stated
 
     def equivariant_at(self, op):
         return "table" not in op.attrs      # a table may differ between slices

@@ -65,7 +65,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..rulelang import semantics
-from ..assumptions import Stated
+from ..assumptions import LOADED_TABLE_ENTRIES, Stated
 from ..capture import Law
 from ..exponents import ONE, Mono, mono_max
 
@@ -663,6 +663,11 @@ def weight_std(op: Op, ctx) -> float:
 def every_entry(table, test) -> bool:
     """Whether ``test`` holds for every entry of a recorded constant (a number or a nested-list table)."""
     return all(every_entry(entry, test) for entry in table) if isinstance(table, list) else test(table)
+
+
+def loaded_table_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
+    """`Primitive.stated` of an op that may read a module buffer loaded at each scale."""
+    return (LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()
 
 
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
