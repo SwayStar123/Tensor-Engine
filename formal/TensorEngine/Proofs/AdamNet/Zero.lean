@@ -1,7 +1,7 @@
 /- At zero learning rates an AdamNet is static (η = 0).
 
-   Executed: no weight moves, so the pass, the rows and the vector parameters of step t are those of step 0 (`run_W_zero`,
-   `run_w_zero`, `pass_run_zero`, `reW_run_zero`).
+   Executed: no weight moves, so the pass, the rows and the vector parameters of step t are those of step 0
+   (`run_W_zero`, `run_w_zero`, `pass_run_zero`, `reW_run_zero`).
    Program rows (u, z) (`Static`: the output of every matrix use and every moment at step t ≤ T equal those of step 0):
    every row expression is the same at every step (`reR_static`), a gradient history is constant, so the accumulated
    Adam update of an entry is t times its first step `adS₁` (`kern_static`, Align's `adS_const_hist`).
@@ -143,8 +143,14 @@ def AvgLimit (net : Net Tag Mat Vec) (T : ℕ) (Of : net.OuterFns) : Prop :=
   ∀ {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ), (∀ d, (sel d).1.Reg net.Bdd ∧ (sel d).2 ≤ T) →
     ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, PseudoLipschitz f L 1 →
       InProb.ToConst (M := net.nMat T)
-        (fun n Ws => (∑ i, f fun d => net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n)
+        (fun n Ws =>
+          (∑ i, f fun d => net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n)
         (∫ ξ, f (fun d => net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) (sel d).2 (sel d).1) ∂(stdPi (net.K T)))
+
+lemma eq_zero_of_toConst {M : ℕ} {X : InProb.RV M} {c : ℝ} (hc : InProb.ToConst X c) (h : ∀ n Ws, X n Ws = 0) :
+    c = 0 :=
+  le_antisymm (InProb.le_of_toConst hc (InProb.toConst_const 0) fun n Ws => (h n Ws).le)
+    (InProb.le_of_toConst (InProb.toConst_const 0) hc fun n Ws => (h n Ws).ge)
 
 lemma pl_sq_sub : ∃ L, PseudoLipschitz (fun x : Fin 2 → ℝ => (x 0 - x 1) ^ 2) L 1 := by
   have h : PseudoLipschitz (fun x : Fin 2 → ℝ => x 0 - x 1) 2 0 := fun x y => by
@@ -169,15 +175,11 @@ theorem rows_static_ae (hreg : net.Reg) (hO : net.OuterPL Of) (hz : net.ZeroLr) 
     net.genPL_reR hreg s he _ _ _ (plx_uStar hreg T hO) (plx_zStar hreg T hO)
   obtain ⟨L, hL⟩ := pl_sq_sub
   have hc := hA (D := 2) ![(e, t), (e, 0)] (fun d => by fin_cases d <;> simp [he, ht]) hL
-  have hc0 : InProb.ToConst (M := net.nMat T) (fun _ _ => 0) _ := by
-    convert hc using 2
-    funext n Ws
-    refine (div_eq_zero_iff.2 (Or.inl (sum_eq_zero fun i _ => ?_))).symm
+  have h0 := eq_zero_of_toConst hc fun n Ws => by
+    refine div_eq_zero_iff.2 (Or.inl (sum_eq_zero fun i _ => ?_))
     have := reW_run_zero hz (net.W0 T Ws) (net.g0 T Ws) (Fin.pos i) t e
     simp only [Matrix.cons_val_zero, Matrix.cons_val_one, exRun, this, sub_self]
     norm_num
-  have h0 := le_antisymm (InProb.le_of_toConst hc0 (InProb.toConst_const 0) fun _ _ => le_rfl)
-    (InProb.le_of_toConst (InProb.toConst_const 0) hc0 fun _ _ => le_rfl)
   simp only [Matrix.cons_val_zero, Matrix.cons_val_one] at h0
   have hd : Plx fun ξ => net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) t e -
       net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) 0 e := (hP t).sub (hP 0)
@@ -322,7 +324,8 @@ theorem exists_ownVec_sq_pos {P : ℕ} {fl fr : Fin P → RE Tag Vec} (hfl : ∀
   have hL := l2Vec_rows hreg hO (T := T) (Of := Of) 0 hfl
   have hR := l2Vec_rows hreg hO (T := T) (Of := Of) 0 hfr
   have hsum := integral_ownVec_sq_pos hc hL hR hpos
-  have hint : ∀ p, Integrable (fun ξ => ownVec c (stdPi (net.K T)) (net.rowsAt T Of 0 fl) (net.rowsAt T Of 0 fr) ξ p ^ 2)
+  have hint : ∀ p, Integrable
+      (fun ξ => ownVec c (stdPi (net.K T)) (net.rowsAt T Of 0 fl) (net.rowsAt T Of 0 fr) ξ p ^ 2)
       (stdPi (net.K T)) := fun p =>
     Integrable.of_bound ((measurable_ownVec hc hL hR p).pow_const 2).aestronglyMeasurable
       ((∫ ξ', |net.rowsAt T Of 0 fr ξ' p| ∂(stdPi (net.K T))) ^ 2) (Filter.Eventually.of_forall fun ξ => by
