@@ -7,9 +7,9 @@
    * regularity constants `QC` (L, p, g) of a function F(θ, e) of a parameter θ (within distance 1 of θ₀) and a
      Gaussian row e (`QPL`): growth L (1 + ‖e‖)^g and Lipschitz modulus L (1 + ‖e‖ + ‖e'‖)^p in (θ, e).
    The row map (`GenX.stG`) gets `qSt`; the empirical parameters (`GenX.thetaHatG`) get `rPar`; the test averages
-   `rTest`; the limit parameters are bounded by `thBd`. Program data: σ, joint pseudo-Lipschitz constants and
-   degrees of the input and moment nonlinearities (`JointPLc`), a lower bound lam on every limit pivot, and a bound
-   Θ on the limit parameters. Every sum is bounded by the number of instructions, every class by the worst case. -/
+   `rTest`; the limit parameters are bounded by `thBd`. Program data: σ, the regularity constants of the input and
+   moment nonlinearities with the moments as parameter (`PhiReg`), a lower bound lam on every limit pivot, a bound
+   Θ on the limit parameters and the largest class size (`cMax`). The constants are uniform over instructions. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Limits.Defs
 
@@ -101,59 +101,84 @@ def upTo (f : ℕ → ℝ) : ℕ → ℝ
   | 0 => f 0
   | k + 1 => max (upTo f k) (f (k + 1))
 
-/-- Running maximum (natural numbers). -/
-def upToN (f : ℕ → ℕ) : ℕ → ℕ
-  | 0 => f 0
-  | k + 1 => max (upToN f k) (f (k + 1))
+/-- ψ(m, F) for ψ regular in the moments m (the parameter: a 1-Lipschitz image of θ) and in the row (`QPL` with
+    constants c, `PhiReg`), every row component F_j with constants x. -/
+def qCompQ (c x : QC) : QC := ⟨c.L * (1 + 2 * x.L) ^ max (c.p + 1) c.g, x.g * c.p + x.p, x.g * c.g⟩
 
-/-- f(m; u) (m, u ∈ ℝ^a) is pseudo-Lipschitz jointly in (m, u) with constant L a and degree p a, and |f(0; 0)| ≤ L a,
-    for every a ≤ K. -/
-def JointPLc (f : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (L : ℕ → ℝ) (p : ℕ → ℕ) (K : ℕ) : Prop :=
-  ∀ a ≤ K, Limits.PseudoLipschitz (fun v : Fin (a + a) → ℝ =>
-      f a (fun b => v (Fin.castAdd a b)) (fun c => v (Fin.natAdd a c))) (L a) (p a) ∧ |f a 0 0| ≤ L a
+/-- g ∘ F for g κ-Lipschitz and bounded by κ (growth degree 0). -/
+def qBdd (κ : ℝ) (x : QC) : QC := ⟨κ * (1 + x.L), x.p, 0⟩
 
-/-! ### The row map: constants of every state coordinate, stage by stage -/
+/-- Running maximum c 0 ⊔ ... ⊔ c k. -/
+def qUpTo (c : ℕ → QC) : ℕ → QC
+  | 0 => c 0
+  | k + 1 => qMax (qUpTo c k) (c (k + 1))
+
+/-- Union bound over two families of events. -/
+def rUnion (x y : RC) : RC := ⟨x.A + y.A, x.B + y.B⟩
+
+/-- A bound on |∫ F(θ*, ξ) dN(0, I_m)| for F with constants c (growth). -/
+def iBd (m : ℕ) (c : QC) : ℝ := c.L * gm m c.g
+
+/-- The largest number of uses of one class among the first K instructions (class map cl). -/
+def cMax {N : ℕ} (cl : ℕ → Fin N) (K : ℕ) : ℕ :=
+  (Finset.range K).sup fun k => ((Finset.range K).filter fun u => cl u = cl k).card
+
+/-- f_a(m; u) is regular (`QPL`) in the moments m ∈ ℝ^a, as the parameter, within distance 1 of every m₀ with
+    ‖m₀‖ ≤ Θ, and in the row u, with constants c a, for every a ≤ K. -/
+def PhiReg (f : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (c : ℕ → QC) (Θ : ℝ) (K : ℕ) : Prop :=
+  ∀ a ≤ K, ∀ m₀ : Fin a → ℝ, ‖m₀‖ ≤ Θ → QPL (fun m u => f a m u) m₀ (c a)
+
+/-- The width from which P(X ∉ [x*/F², F² x*]) ≤ δ follows from tail constants r (x* > 0, F > 1): the smaller
+    deviation x*(1 − F⁻²) has probability at most (r.A / (x*(1 − F⁻²))² + r.B) / n. -/
+def widthMin (r : RC) (xs F δ : ℝ) : ℝ := (r.A / (xs * (1 - 1 / F ^ 2)) ^ 2 + r.B) / δ
+
+/-! ### The row map: constants of every state coordinate, stage by stage
+
+  cm bounds the number of uses of a class (`cMax`): every sum of `GenX.aRow`, `gamRow`, `newG`, `newD` runs over the
+  earlier uses of one class, so it has at most min k cm nonzero terms. -/
 
 section Row
 
-variable (σ : ℕ → ℝ) (Lφ : ℕ → ℝ) (pφ : ℕ → ℕ) (Θ : ℝ)
+variable (σ : ℕ → ℝ) (cφ : ℕ → QC) (Θ : ℝ) (cm : ℕ)
 
 /-- The answer coordinate a_s (s ≤ k) from state constants x (`GenX.aRow`). -/
-def qRowA (k : ℕ) (x : QC) : QC := qAdd qCoord (qSum k (qMul (qPar Θ) x))
+def qRowA (k : ℕ) (x : QC) : QC := qAdd qCoord (qSum (min k cm) (qMul (qPar Θ) x))
 
 /-- The revealed column γ_s (`GenX.gamRow`). -/
 def qRowGam (k : ℕ) (x : QC) : QC :=
-  qMul (qPar Θ) (qAdd (qMul (qPar Θ) (qRowA Θ k x)) (qSum k (qMul (qPar Θ) x)))
+  qMul (qPar Θ) (qAdd (qMul (qPar Θ) (qRowA Θ cm k x)) (qSum (min k cm) (qMul (qPar Θ) x)))
 
 /-- The new G-var coordinate (`GenX.newG`). -/
 def qNewG (k : ℕ) (x : QC) : QC :=
-  qAdd (qAdd (qSum k (qMul (qPar Θ) (qRowGam Θ k x))) (qMul (qPar Θ) (qRowA Θ k x))) (qSum k (qMul (qPar Θ) x))
+  qAdd (qAdd (qSum (min k cm) (qMul (qPar Θ) (qRowGam Θ cm k x))) (qMul (qPar Θ) (qRowA Θ cm k x)))
+    (qSum (min k cm) (qMul (qPar Θ) x))
 
 /-- An input x̃^a (a ≤ k) read from the state, the moments from the parameters (`GenX.inpM`). -/
-def qInp (k : ℕ) (x : QC) : QC :=
-  qSmul (upTo (fun a => |σ a|) k) (qComp (upTo Lφ k) (upToN pφ k) (qMax (qPar Θ) x))
+def qInp (k : ℕ) (x : QC) : QC := qSmul (upTo (fun a => |σ a|) k) (qCompQ (qUpTo cφ k) x)
 
 /-- The new direction coordinate (`GenX.newD`). -/
-def qNewD (k : ℕ) (x : QC) : QC := qMul (qPar Θ) (qAdd (qInp σ Lφ pφ Θ k x) (qSum k (qMul (qPar Θ) x)))
+def qNewD (k : ℕ) (x : QC) : QC := qMul (qPar Θ) (qAdd (qInp σ cφ k x) (qSum (min k cm) (qMul (qPar Θ) x)))
 
 /-- Constants of every coordinate of the stage-k row map `GenX.stG k θ e`, for θ within 1 of θ*_k. -/
 def qSt : ℕ → QC
   | 0 => ⟨0, 0, 0⟩
-  | k + 1 => qMax (qSt k) (qMax (qNewG Θ k (qSt k)) (qNewD σ Lφ pφ Θ k (qSt k)))
+  | k + 1 => qMax (qSt k) (qMax (qNewG Θ cm k (qSt k)) (qNewD σ cφ Θ cm k (qSt k)))
 
-variable (Lψ : ℕ → ℝ) (pψ : ℕ → ℕ)
+/-- The stage-k Gram integrands x̃^a x̃^b (a, b ≤ k). -/
+def qGram (k : ℕ) : QC := qMul (qInp σ cφ k (qSt σ cφ Θ cm k)) (qInp σ cφ k (qSt σ cφ Θ cm k))
 
-/-- Constants of every row function averaged at stage k: the Gram integrands x̃^a x̃^b, the Ż integrands
-    a_t x̃^k and a_t dir_u, the h integrand dir_t e_k, the moment ψ_k. -/
-def qAvg (k : ℕ) : QC :=
-  qMax (qMul (qInp σ Lφ pφ Θ k (qSt σ Lφ pφ Θ k)) (qInp σ Lφ pφ Θ k (qSt σ Lφ pφ Θ k)))
-    (qMax (qMul (qRowA Θ k (qSt σ Lφ pφ Θ k)) (qInp σ Lφ pφ Θ k (qSt σ Lφ pφ Θ k)))
-      (qMax (qMul (qRowA Θ k (qSt σ Lφ pφ Θ k)) (qSt σ Lφ pφ Θ k))
-        (qMax (qMul (qSt σ Lφ pφ Θ k) qCoord)
-          (qComp (Lψ k) (pψ k) (qMax (qPar Θ) (qSt σ Lφ pφ Θ k))))))
+/-- The stage-k Ż integrands a_t x̃^k and a_t dir_u. -/
+def qZd (k : ℕ) : QC :=
+  qMax (qMul (qRowA Θ cm k (qSt σ cφ Θ cm k)) (qInp σ cφ k (qSt σ cφ Θ cm k)))
+    (qMul (qRowA Θ cm k (qSt σ cφ Θ cm k)) (qSt σ cφ Θ cm k))
 
-/-- A bound on |∫ F(θ*_k, ξ)| for the row functions of `qAvg`. -/
-def iBd (k : ℕ) : ℝ := (qAvg σ Lφ pφ Θ Lψ pψ k).L * gm k (qAvg σ Lφ pφ Θ Lψ pψ k).g
+/-- The stage-k h integrand dir_t e_k (rows of length k + 1). -/
+def qHs (k : ℕ) : QC := qMul (qSt σ cφ Θ cm k) qCoord
+
+variable (cψ : ℕ → QC)
+
+/-- The stage-k moment integrand ψ_k(m; z). -/
+def qMom (k : ℕ) : QC := qCompQ (cψ k) (qSt σ cφ Θ cm k)
 
 end Row
 
@@ -171,48 +196,55 @@ def rChol (g : RC) (lam Θ : ℝ) : ℕ → RC
 
 section Par
 
-variable (σ : ℕ → ℝ) (Lφ : ℕ → ℝ) (pφ : ℕ → ℕ) (Lψ : ℕ → ℝ) (pψ : ℕ → ℕ) (lam Θ : ℝ)
+variable (σ : ℕ → ℝ) (cφ cψ : ℕ → QC) (lam Θ : ℝ) (cm : ℕ)
 
-/-- Tail constants of a new parameter row's averages at stage k (Gram entries, h, the Ż averages, the moment). -/
-def rAvg (R : RC) (k : ℕ) : RC := rLLN (k + 1) (qAvg σ Lφ pφ Θ Lψ pψ k) R
-
-/-- Tail constants of ‖θ̂_k − θ*_k‖ (`GenX.thetaHatG` vs `GenX.thetaStarG`, sup norm over every entry). -/
+/-- Tail constants of ‖θ̂_k − θ*_k‖ (`GenX.thetaHatG` vs `GenX.thetaStarG`, sup norm): the old entries, plus a union
+    bound over the entries row k adds (at most min (k+1) cm Cholesky, h and Ż entries, one inverse pivot, one
+    moment). Cholesky entries of class rank < cm: `rChol` to depth min (k+1) cm. -/
 def rPar : ℕ → RC
   | 0 => ⟨0, 0⟩
-  | k + 1 => rScale ((k + 1) * (k + 1) * 5) (rMax (rPar k)
-      (rMax (rAvg σ Lφ pφ Lψ pψ Θ (rPar k) k)
-        (rMax (rChol (rAvg σ Lφ pφ Lψ pψ Θ (rPar k) k) lam Θ (k + 1))
-          (rMax (rAdd (rAvg σ Lφ pφ Lψ pψ Θ (rPar k) k)
-              (rSum k (rMul (rChol (rAvg σ Lφ pφ Lψ pψ Θ (rPar k) k) lam Θ (k + 1))
-                (rAvg σ Lφ pφ Lψ pψ Θ (rPar k) k) Θ (iBd σ Lφ pφ Θ Lψ pψ k))))
-            (rInv (rChol (rAvg σ Lφ pφ Lψ pψ Θ (rPar k) k) lam Θ (k + 1)) lam)))))
+  | k + 1 =>
+    let R := rPar k
+    let L := rChol (rLLN (k + 1) (qGram σ cφ Θ cm k) R) lam Θ (min (k + 1) cm)
+    let z := rLLN (k + 1) (qZd σ cφ Θ cm k) R
+    rUnion R (rUnion (rScale (min (k + 1) cm) (rUnion L (rUnion (rLLN (k + 1) (qHs σ cφ Θ cm k) R)
+        (rAdd z (rSum (min k cm) (rMul L z Θ (iBd k (qZd σ cφ Θ cm k))))))))
+      (rUnion (rInv L lam) (rLLN (k + 1) (qMom σ cφ Θ cm cψ k) R)))
 
 /-- Tail constants of a test average (1/n) Σ_i f(g^0_i, ..., g^(K-1)_i), f pseudo-Lipschitz (Lf, pf), |f 0| ≤ Lf. -/
-def rTest (K : ℕ) (Lf : ℝ) (pf : ℕ) : RC :=
-  rLLN K (qComp Lf pf (qSt σ Lφ pφ Θ K)) (rPar σ Lφ pφ Lψ pψ lam Θ K)
+def rTest (K : ℕ) (Lf : ℝ) (pf : ℕ) : RC := rLLN K (qComp Lf pf (qSt σ cφ Θ cm K)) (rPar σ cφ cψ lam Θ cm K)
 
 /-- Tail constants of the last moment m_K (a function of all K G-vars and the earlier moments). -/
-def rMomTop (K : ℕ) : RC :=
-  rLLN K (qComp (Lψ K) (pψ K) (qMax (qPar Θ) (qSt σ Lφ pφ Θ K))) (rPar σ Lφ pφ Lψ pψ lam Θ K)
-
-/-- A bound on every entry of the limit parameters θ*_k: |L*| ≤ √Γ*_kk ≤ 1 + I, |λ*| ≤ 1/lam,
-    |c*| ≤ I + k (1 + I) I, |m*| ≤ I, h* = 0 (I = `iBd` at the bound of the earlier stages). -/
-def thBd : ℕ → ℝ
-  | 0 => 0
-  | k + 1 => max (thBd k) (max lam⁻¹
-      ((1 + iBd σ Lφ pφ (thBd k) Lψ pψ k) * (1 + k * iBd σ Lφ pφ (thBd k) Lψ pψ k)))
+def rMomTop (K : ℕ) : RC := rLLN K (qMom σ cφ Θ cm cψ K) (rPar σ cφ cψ lam Θ cm K)
 
 end Par
 
-/-! ### The program of T μP SGD steps (`GenX.tPhi`, `GenX.tPsi`): joint pseudo-Lipschitz constants
+section Bound
 
-  κ bounds the Lipschitz constants of act, act' and ℓ' and their values at 0. Mirrors the recursions `GenX.h1F`,
-  `GenX.h2F`, `GenX.vF`, `GenX.d2F` (sums over at most T earlier steps). Products such as act'(h) g need no
-  boundedness of act'. -/
+variable (σ : ℕ → ℝ) (cφ cψ : ℝ → ℕ → QC) (lam : ℝ) (cm : ℕ)
+
+/-- A bound on every entry of the limit parameters θ*_k, the regularity constants cφ Θ, cψ Θ valid for moments
+    bounded by Θ: |L*| ≤ √Γ*_kk ≤ √I_gram, |λ*| ≤ 1/lam, |c*| ≤ I_Ż (1 + cm √I_gram), |m*| ≤ I_mom, h* = 0 (the I
+    from `iBd` at the bound of the earlier stages). -/
+def thBd : ℕ → ℝ
+  | 0 => 0
+  | k + 1 =>
+    let Θ := thBd k
+    let Ig := iBd k (qGram σ (cφ Θ) Θ cm k)
+    max Θ (max lam⁻¹ (max (Real.sqrt Ig) (max (iBd k (qZd σ (cφ Θ) Θ cm k) * (1 + cm * Real.sqrt Ig))
+      (iBd k (qMom σ (cφ Θ) Θ cm (cψ Θ) k)))))
+
+end Bound
+
+/-! ### The program of T μP SGD steps (`GenX.tPhi`, `GenX.tPsi`): regularity constants
+
+  κ bounds the Lipschitz constants of act, act' and ℓ', |act 0|, |ℓ' 0| and sup |act'| (act' bounded, as for tanh,
+  gelu, silu: with an unbounded act' the growth degree doubles at every step). The moments are the parameter,
+  bounded by Θ (`PhiReg`). Mirrors `GenX.h1F`, `GenX.h2F`, `GenX.vF`, `GenX.d2F` (sums over at most T steps). -/
 
 section Train
 
-variable (κ η : ℝ) (T : ℕ)
+variable (κ η Θ : ℝ) (T : ℕ)
 
 /-- g ∘ F for g κ-Lipschitz with |g 0| ≤ κ. -/
 def qLip (x : QC) : QC := qComp κ 0 x
@@ -221,27 +253,27 @@ def qLip (x : QC) : QC := qComp κ 0 x
 def tH1 : ℕ → QC
   | 0 => qCoord
   | t + 1 => qMax (tH1 t) (qAdd (tH1 t) (qMul (qSmul η (qAdd qCoord (qSmul η (qSum T
-      (qMul qCoord (qLip κ (tH1 t))))))) (qLip κ (tH1 t))))
+      (qMul (qPar Θ) (qLip κ (tH1 t))))))) (qBdd κ (tH1 t))))
 
 /-- v_t (`GenX.vF`) from the constants x of h2_s, s < t. -/
-def tV (x : QC) : QC := qAdd qCoord (qSmul η (qSum T (qMul (qLip κ qCoord) (qLip κ x))))
+def tV (x : QC) : QC := qAdd qCoord (qSmul η (qSum T (qMul (qLip κ (qPar Θ)) (qLip κ x))))
 
 /-- h2_t (`GenX.h2F`), cumulative over the steps. -/
 def tH2 : ℕ → QC
   | 0 => qCoord
-  | t + 1 => qMax (tH2 t) (qAdd qCoord (qSmul η (qSum T (qMul qCoord
-      (qMul (qMul (qLip κ qCoord) (tV κ η T (tH2 t))) (qLip κ (tH2 t)))))))
+  | t + 1 => qMax (tH2 t) (qAdd qCoord (qSmul η (qSum T (qMul (qPar Θ)
+      (qMul (qMul (qLip κ (qPar Θ)) (tV κ η Θ T (tH2 t))) (qBdd κ (tH2 t)))))))
 
 /-- δh2_t (`GenX.d2F`), t ≤ T. -/
-def tD2 : QC := qMul (qMul (qLip κ qCoord) (tV κ η T (tH2 κ η T T))) (qLip κ (tH2 κ η T T))
+def tD2 : QC := qMul (qMul (qLip κ (qPar Θ)) (tV κ η Θ T (tH2 κ η Θ T T))) (qBdd κ (tH2 κ η Θ T T))
 
-/-- Joint constants of every input `GenX.tPhi … a` (a ≤ `GenX.tK T`; a = tK T reads h1_(T+1)). -/
-def tPhiC : QC := qMax ⟨1, 0, 0⟩ (qMax (qLip κ (tH1 κ η T (T + 1))) (tD2 κ η T))
+/-- Constants of every input `GenX.tPhi … a` (a ≤ `GenX.tK T`; a = tK T reads h1_(T+1)). -/
+def tPhiC : QC := qMax ⟨1, 0, 0⟩ (qMax (qLip κ (tH1 κ η Θ T (T + 1))) (tD2 κ η Θ T))
 
-/-- Joint constants of every moment `GenX.tPsi … a` (a ≤ `GenX.tK T`; a = tK T reads h1_(T+1)). -/
+/-- Constants of every moment `GenX.tPsi … a` (a ≤ `GenX.tK T`; a = tK T reads h1_(T+1)). -/
 def tPsiC : QC :=
-  qMax (qMul (qLip κ (tH1 κ η T (T + 1))) (qLip κ (tH1 κ η T (T + 1))))
-    (qMax (qMul (tV κ η T (tH2 κ η T T)) (qLip κ (tH2 κ η T T))) (qMul (tD2 κ η T) (tD2 κ η T)))
+  qMax (qMul (qLip κ (tH1 κ η Θ T (T + 1))) (qLip κ (tH1 κ η Θ T (T + 1))))
+    (qMax (qMul (tV κ η Θ T (tH2 κ η Θ T T)) (qLip κ (tH2 κ η Θ T T))) (qMul (tD2 κ η Θ T) (tD2 κ η Θ T)))
 
 end Train
 
