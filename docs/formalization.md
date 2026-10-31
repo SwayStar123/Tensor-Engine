@@ -763,9 +763,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `netsor_moment_master_stable` drops the rank hypothesis: φ mean-square stable (`MsStab`:
   Lipschitz, sums, Lipschitz compositions, moment-continuous coefficients, products with a bounded stable factor), ψ
   with stable averages; conclusions for degree-1 test functions and every moment, via the frozen-moment program and
-  `program_stability`. Not covered: an input that is a product of two unbounded G-vars (g·g′), degree > 1 tests in the
-  stable theorem, and a zero limit pivot with a nonzero empirical one in the rank-stable theorem (the limit still holds
-  numerically). First-of-class pivots are nonzero iff the limit input is not a.e. 0 (`netsor_first_use_pivot`);
+  `program_stability`. Products of two unbounded G-vars, degree > 1 tests and rank-unstable uses: next bullet. First-of-class pivots are nonzero iff the limit input is not a.e. 0 (`netsor_first_use_pivot`);
   Stein form c*_tk = E[∂res_k/∂ξ_t] for any number of correlated uses (`netsor_moment_zdot_stein`; the rewriting into
   Yang's Σ_j x̃^j E[∂/∂Ẑ_j] is numeric only)
 - [x] One μP SGD step of an MLP with an n×n hidden matrix (forward, Wᵀ, forward again after the update): the program's
@@ -786,7 +784,17 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   restriction does not apply to it). Discharged in Lean for tanh (gelu / silu satisfy it, not formalized)
 - [x] Yang form of the Ż coefficients for any number of correlated uses: dual directions, back substitution,
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
-- [ ] Open: products of two unbounded G-vars in NETSOR⊤+ without rank stability; TailUI (parked; L4 — stability below)
+- [x] Task 40, NETSOR⊤+ without rank stability (`claims/no_rank.py`, `Proofs/Programs/NoRank/`): for jointly
+  pseudo-Lipschitz φ, ψ (products g·g′ included) every degree converges iff the executed G-vars have bounded moments
+  of every order (`MomBdd`), and then every moment converges (`netsor_moment_master_moments`; frozen comparison with
+  tails). `MomBdd` holds under `RankStableOpp`: rank stability only at uses that a later use of the opposite orientation
+  reads; so for every program without transposes and every rank-stable one (`netsor_moment_master_rank_opp`). Witness:
+  a forward-only program whose empirical pivot is nonzero a.s. while its limit pivot is 0 (`¬ RankStableG`,
+  `netsor_moment_rank_unstable_witness`). MsStab route at every degree under `MomBdd`, and without transposes
+  (`netsor_moment_stable_all_degrees`). A moment factor c(m)·ω of one input can be moved past its matrix use exactly
+  (`netsor_moment_factor_rewrite`)
+- [ ] Open: `MomBdd` for a zero-limit-pivot use with a nonzero empirical pivot that a later opposite use reads (todo
+  item 4); TailUI (parked; L4 — stability below)
   for degree ≥ 2 tests of Adam's h2_t without pivots (round 4, `stable_degree`); the initial-weight law in network form
   is done for every MLP program (`*_network_law`); B = 1 Muon transfers the output only (batch Muon trained
   averages: `muon_batch_trained_averages`); almost-sure convergence; non-Gaussian weights.
