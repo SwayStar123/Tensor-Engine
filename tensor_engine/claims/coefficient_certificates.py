@@ -324,10 +324,11 @@ def inv(a: Expr) -> Expr:
     return mul(("inv", a)) if a[0] in ("lit", "mul", "inv", "theta") or _is_root(a) or _positive(a) else ("inv", a)
 
 
-def _powers(e: Expr) -> dict:
+def _split(e: Expr) -> tuple[Fraction, dict]:
+    """e as a rational coefficient times the powers of its other factors."""
     coef, powers = [Fraction(1)], {}
     _factors(e, Fraction(1), coef, powers)
-    return powers
+    return coef[0], powers
 
 
 def add(a: Expr, b: Expr) -> Expr:
@@ -337,7 +338,7 @@ def add(a: Expr, b: Expr) -> Expr:
         return b
     if b == lit(0):
         return a
-    pa, pb = _powers(a), _powers(b)
+    (_, pa), (_, pb) = _split(a), _split(b)
     shared = [_power(f, min(pa[f], pb[f]) if pa[f] > 0 else max(pa[f], pb[f]))
               for f in sorted(pa.keys() & pb.keys(), key=repr) if pa[f] * pb[f] > 0 and _positive(f)]
     if not shared:
@@ -357,10 +358,9 @@ def sub(a: Expr, b: Expr) -> Expr:
 def sqrt(a: Expr) -> Expr:
     """sqrt(a), with sqrt(f^p) = f^(p/2) taken out for every positive factor f of a product (so they cancel against
     the other factors even where the rest of a, e.g. a factor holding a root, stays an opaque sqrt)."""
-    coef, powers = [Fraction(1)], {}
-    _factors(a, Fraction(1), coef, powers)
+    coef, powers = _split(a)
     out = [_power(f, q / 2) for f, q in powers.items() if q and (q / 2).denominator <= 2 and _positive(f)]
-    rest = mul(lit(coef[0]), *(_power(f, q) for f, q in powers.items()
+    rest = mul(lit(coef), *(_power(f, q) for f, q in powers.items()
                                if q and not ((q / 2).denominator <= 2 and _positive(f))))
     if rest == ONE_E:
         return mul(*out)

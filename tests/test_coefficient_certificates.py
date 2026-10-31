@@ -853,6 +853,51 @@ def test_add_pulls_a_shared_factor_out_of_a_difference():
     assert kept[0] == "add"
 
 
+def _random_positive_tree(rng, depth=4):
+    """A tree built from the rewriting constructors, positive on its default box (inverses and roots only of positive
+    trees; eps only inside a sum with a positive term)."""
+    if depth == 0 or rng.random() < 0.25:
+        leaf = rng.choice(["size[a]", "size[b]", "keys", "eta", "std[w]", "gain[g]", "classes[v]", None])
+        return cc.lit(Q(rng.randint(1, 9), rng.randint(1, 9))) if leaf is None else cc.theta(leaf)
+    a, b = _random_positive_tree(rng, depth - 1), _random_positive_tree(rng, depth - 1)
+    shape = rng.choice(["mul", "add", "inv", "sqrt", "eps_sum"])
+    if shape == "mul":
+        return cc.mul(a, b)
+    if shape == "add":
+        return cc.add(a, b)
+    if shape == "eps_sum":
+        return cc.add(a, cc.mul(cc.theta("eps"), b))
+    return cc.inv(a) if shape == "inv" else cc.sqrt(a)
+
+
+def _random_box_point(rng, names):
+    point = {}
+    for name in names:
+        lo, hi = map(float, cc.BOXES[cc.kind_of(name)])
+        point[name] = math.exp(rng.uniform(math.log(lo), math.log(hi))) if lo > 0 else rng.uniform(lo, hi)
+    return point
+
+
+def test_add_and_sqrt_rewrites_preserve_values_on_random_positive_trees():
+    """value(add(a, b)) = value(a) + value(b) and value(sqrt(a)) = sqrt(value(a)) at random points of the default box
+    (no exception is swallowed), on trees where the rewrites fire: shared factors pulled out of a sum, half powers out
+    of a root."""
+    rng = random.Random(20261031)
+    pulled = rooted = 0
+    for _ in range(2000):
+        a, b = _random_positive_tree(rng), _random_positive_tree(rng)
+        if not (cc._positive(a) and cc._positive(b)):
+            continue
+        point = _random_box_point(rng, cc.thetas(cc.add(a, b)))
+        total = cc.add(a, b)
+        assert cc.value(total, point) == pytest.approx(cc.value(a, point) + cc.value(b, point), rel=1e-9)
+        root = cc.sqrt(a)
+        assert cc.value(root, point) == pytest.approx(math.sqrt(cc.value(a, point)), rel=1e-9)
+        pulled += total != ("add", a, b) and total[0] == "mul"
+        rooted += root[0] == "mul"
+    assert pulled > 20 and rooted > 20      # the rewrites are exercised, not only the plain constructors
+
+
 def test_a_small_rational_depth_gap_has_an_exact_finite_threshold():
     """Exact threshold search must not overflow when a valid rational depth gap is very small."""
     from tensor_engine import Mono
