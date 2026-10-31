@@ -1,18 +1,17 @@
-"""Per-role lr multipliers on the engine arm: is the ViT width-512 gap a wrong width exponent of one parameter group,
-or an O(1) base constant that tuning at the target recovers and transfer does not?
+"""Per-role lr multipliers on the engine arm: is the ViT d512 gap a wrong width exponent or an O(1) base constant?
 
-    python -m experiments.hf_pergroup run --model vit --data <cifar-10-batches-py>
-    python -m experiments.hf_pergroup analyze
+    python -m experiments.hf_pergroup run --model vit --data <cifar-10-batches-py> --base results/hf_transfer_matched
+    python -m experiments.hf_pergroup analyze --base results/hf_transfer_matched
 
-Phase A is `experiments.hf_transfer`'s matched follow-up (`--base`): it gives the base lr (the engine's proxy optimum),
-tuned SP and the tuned engine. Phase B multiplies the lr of every group of one graph-derived role (never a name) by
-2^j at widths 128 and 512, then runs every role at its own optimum together. Everything the schedule decides is a pure
-function of the run files, so a run resumes and `analyze` recomputes every selection from validation loss alone.
+Pre-registered in hf_pergroup_preregistration.md. `--base` is phase A's results (`experiments.hf_transfer`'s matched
+follow-up), `--out` phase B's: each graph-derived role's lr x 2^j, then every role at its own optimum. Everything the
+schedule decides is a pure function of the run files, so a run resumes and `analyze` recomputes every selection.
 """
 from __future__ import annotations
 
 import argparse
 import dataclasses
+import functools
 import json
 import math
 from pathlib import Path
@@ -144,6 +143,13 @@ def base_index(base, model: str, p: h.Protocol) -> int:
     return k
 
 
+def check_same_data(base, model: str, provenance: dict) -> None:
+    """Refuse a phase B whose provenance (data, constants, library versions) differs from phase A's."""
+    saved = json.loads((Path(base) / "provenance.json").read_text())[model]
+    if saved != provenance:
+        raise ValueError(f"{base} and phase B ran on different {model} provenance: {saved} != {provenance}")
+
+
 def role_members(model: str, p: h.Protocol) -> dict[str, list[str]]:
     """Role -> engine parameter names, from the traced graph; only the roles the model has, in ROLES order."""
     traced, _, rules = h.engine(model, p)
@@ -162,8 +168,8 @@ def load_runs(out: Path, model: str, base_k: int) -> h.Runs:
     return runs
 
 
-def _execute(job) -> tuple:
-    p, model, source, out, base_k, point = job
+def _execute(base_k: int, job) -> tuple:
+    p, model, source, out, point = job
     base = h.Point("engine", point.width, point.depth, base_k, point.seed)
     role_lr = {role: 2.0 ** octave for role, octave in octaves(point).items()}
     record = {**h.train(p, model, base, source, role_lr), "name": point.arm, "j": point.k, "octaves": octaves(point)}
@@ -171,29 +177,29 @@ def _execute(job) -> tuple:
     return point, record
 
 
-def execute_pergroup(pool, p: h.Protocol, model: str, base_k: int, out, source=None) -> None:
-    """Run phase B on `pool`: each width's role schedules (proxy width first), then the combined points; run files
-    already in `out` are reused."""
+def execute_pergroup(pool, p: h.Protocol, model: str, base, out, source=None) -> None:
+    """Run phase B on `pool` at phase A's (`base`) proxy-optimal lr: each width's role schedules (proxy width first),
+    then the combined points; run files already in `out` are reused."""
     out = Path(out)
+    base_k = base_index(base, model, p)
+    check_same_data(base, model, h.provenance(model, source))
     h._check_out(out, p, model, source)
     h.write_engine_report(out, model, p)
     roles = list(role_members(model, p))
     runs = load_runs(out, model, base_k)
-    job = lambda point: (p, model, source, str(out), base_k, point)
+    job, execute = h._job(p, model, source, out), functools.partial(_execute, base_k)
     for cond in h.conditions(p, "W"):
-        h._drive(pool, runs, lambda cond=cond: role_points(runs, roles, cond, p), job, f"{model} d{cond[0]}", _execute)
+        h._drive(pool, runs, lambda cond=cond: role_points(runs, roles, cond, p), job, f"{model} d{cond[0]}", execute)
         for role in roles:
             if role_fit(runs, role, cond, p).best is None:
                 print(f"d{cond[0]} {role}: no finite val loss: the combined points put it at j 0", flush=True)
-    h._drive(pool, runs, lambda: combined_points(runs, roles, p), job, f"{model} combined", _execute)
+    h._drive(pool, runs, lambda: combined_points(runs, roles, p), job, f"{model} combined", execute)
 
 
 def run_pergroup(model: str, base, out, workers: int = 4, source=None) -> None:
     """Phase B on a spawn pool of single-threaded workers, at the matched follow-up's protocol."""
-    p = h.Protocol(**h.FOLLOWUP)
-    base_k = base_index(base, model, p)
     with h._spawn_pool(workers) as pool:
-        execute_pergroup(pool, p, model, base_k, out, source)
+        execute_pergroup(pool, h.Protocol(**h.FOLLOWUP), model, base, out, source)
 
 
 # ---------------------------------------------------------------- read-out (pure rules)
@@ -209,8 +215,7 @@ def role_verdict(near: h.Fit, far: h.Fit) -> tuple[str, bool]:
     if near.optimum is None or far.optimum is None:
         return UNDETERMINED, False
     shifts = h.seed_shifts([near, far])["values"]
-    if None in shifts:                         # a seed with no optimum: no per-seed rule can be checked
-        return INCONCLUSIVE, False
+    assert None not in shifts                  # a determined optimum needs three finite points in every seed
     seeds = [*near.seed_optima, *far.seed_optima]
     shift = far.optimum - near.optimum
     if abs(shift) >= THRESHOLD and same_sign(shifts):
@@ -234,7 +239,8 @@ def gain(val: dict, fit: h.Fit) -> dict | None:
     """g = V(0) - V(best) over the seeds' mean and per seed (may be negative); None with no finite best."""
     if fit.best is None:
         return None
-    at = lambda j: [val[(j, s)] for s in h.SEEDS]
+    def at(j):
+        return [val[(j, s)] for s in h.SEEDS]
     return {"mean": h.mean(at(0)) - h.mean(at(fit.best)), "per_seed": [a - b for a, b in zip(at(0), at(fit.best))]}
 
 
@@ -257,15 +263,19 @@ def direction(fit: h.Fit, val: dict) -> str | None:
 
 
 def closes(x: dict | None, sp: dict | None) -> bool | None:
-    """#53's claim rule, one-sided: the mean test loss is no more than the larger seed range above tuned SP's."""
-    if x is None or sp is None:
+    """#53's claim rule, one-sided: the mean test loss is no more than the larger seed range above tuned SP's. A mean
+    with a diverged seed (inf) never closes; None where tuned SP is missing or has no finite mean."""
+    if x is None or sp is None or not math.isfinite(sp["mean"]):
         return None
-    return x["mean"] - sp["mean"] <= max(x["range"], sp["range"])
+    return math.isfinite(x["mean"]) and x["mean"] - sp["mean"] <= max(x["range"], sp["range"])
 
 
 def fractions(e: dict | None, x: dict | None, sp: dict | None, present: bool | None) -> dict | None:
-    """(E - X) / (E - tuned SP): of the means only when the gap is present, per seed where the denominator is > 0."""
+    """(E - X) / (E - tuned SP): of the means only when the gap is present, per seed where the denominator is > 0;
+    None unless all three rows ran the same seeds with finite means (so every per-seed loss is finite)."""
     if None in (e, x, sp) or not e["seed_ids"] == x["seed_ids"] == sp["seed_ids"]:
+        return None
+    if not all(math.isfinite(row["mean"]) for row in (e, x, sp)):
         return None
     def fraction(a, b, c):
         return (a - b) / (a - c) if a > c else None
@@ -300,6 +310,14 @@ def role_summary(runs: h.Runs, role: str, conds: list[tuple], p: h.Protocol) -> 
             "gains": [gain(v, f) for v, f in zip(vals, fits)]}
 
 
+def agrees(row: dict | None, reference: tuple) -> bool | None:
+    """#53's agreement rule: the mean within the larger seed range of the reference mean; a mean with a diverged seed
+    never agrees; None for a row that has not run."""
+    if row is None:
+        return None
+    return math.isfinite(row["mean"]) and abs(row["mean"] - reference[0]) <= max(row["range"], reference[1])
+
+
 def phase_a_summary(runs_a: h.Runs, p: h.Protocol, base_k: int, model: str) -> dict:
     """Base lr and its residual, the engine's global shift, and the check against #53's numbers (ViT)."""
     conds, fits = h.conditions(p, "W"), h.sweep_fits(runs_a, p, "W")
@@ -311,8 +329,6 @@ def phase_a_summary(runs_a: h.Runs, p: h.Protocol, base_k: int, model: str) -> d
         ref = PR53[model]
         rows = {"engine_transfer": h._test_at(runs_a, "engine", conds[-1], base_k, h.SEEDS),
                 "tuned_sp": h._tuned_row(runs_a, "sp", conds[-1], fits["sp"][-1], h.SEEDS)}
-        def agrees(row, reference):
-            return row and abs(row["mean"] - reference[0]) <= max(row["range"], reference[1])
         out["reproduction"] = {name: {"mean": row and row["mean"], "range": row and row["range"], "ref": ref[name],
                                       "agrees": agrees(row, ref[name])} for name, row in rows.items()}
         out["reproduction"]["proxy_optimum"] = {"grid": lr, "ref": ref["proxy_log2_lr"],
@@ -354,12 +370,12 @@ def analyze_model(runs: h.Runs, runs_a: h.Runs, p: h.Protocol, members: dict[str
         return {"complete": False, "missing": len(missing)}
     roles = {role: role_summary(runs, role, conds, p) for role in members}
     fired = NULL_ROLE in roles and roles[NULL_ROLE]["rule"] in (WIDTH_OFF, BASE_OFF)
+    null_gains = roles[NULL_ROLE]["gains"] if NULL_ROLE in roles else [None] * len(conds)
     for role, r in roles.items():
         r["verdict"] = verdict_label(r["rule"], r["noisy"], fired)
-        null = [roles[NULL_ROLE]["gains"][i] if NULL_ROLE in roles and role != NULL_ROLE else None for i in range(2)]
-        for g, n in zip(r["gains"], null):
-            if g is not None:
-                g["above_null"] = above_null(g, n)
+        for g, null in zip(r["gains"], null_gains):
+            if g is not None:       # None: the null role itself, or a model without one
+                g["above_null"] = None if role == NULL_ROLE else above_null(g, null)
     return {"complete": True, "phase_a": phase_a_summary(runs_a, p, base_k, model),
             "widths": [c[0] for c in conds], "members": members, "roles": roles,
             "combined": {f"{name} d{cond[0]}": chosen
@@ -373,6 +389,7 @@ def analyze(out, base=BASE) -> dict:
     p = h.read_protocol(out)
     summary = {}
     for model in (m for m in h.MODELS if list((out / "runs").glob(f"{m}_*.json"))):
+        check_same_data(base, model, json.loads((out / "provenance.json").read_text())[model])
         base_k = base_index(base, model, p)
         summary[model] = analyze_model(load_runs(out, model, base_k), h.load_runs(base, model), p,
                                        role_members(model, p), base_k, model)
@@ -431,6 +448,9 @@ def _phase_a_lines(a: dict) -> list[str]:
     return lines
 
 
+PHASE_B_LR = {"E": "base", "C_T": "base × role optima", "C_P": "base × d128 role optima"}
+
+
 def _gap_lines(width: int, gap: dict, target: bool) -> list[str]:
     lines = [f"\nGap accounting at d{width} (test loss; E = all at 1, C_T = each role at its d{width} optimum"
              + (", C_P = each role at its d128 optimum):" if target else "):"), "",
@@ -438,7 +458,7 @@ def _gap_lines(width: int, gap: dict, target: bool) -> list[str]:
     for name, r in gap["rows"].items():
         cells = ["n/a"] * 4
         if r:
-            lr = h._fmt(r["log2_lr"], 1) + (f" ({r['why']})" if r.get("why") else "")
+            lr = PHASE_B_LR.get(name) or h._fmt(r["log2_lr"], 1) + (f" ({r['why']})" if r.get("why") else "")
             cells = [lr, str(r["seeds"]), h._fmt(r["mean"], 4), h._fmt(r["range"], 4)]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     lines.append("closes(X) (mean above tuned SP within the larger range): "
@@ -458,7 +478,7 @@ def format_analysis(summary: dict) -> str:
     lines = []
     for model, s in summary.items():
         if not s["complete"]:
-            lines.append(f"\n### {model}: not run ({s['missing']} phase B points missing); no verdicts")
+            lines.append(f"\n### {model}: not run (at least {s['missing']} phase B points missing); no verdicts")
             continue
         lines += [f"\n### {model}: per-role lr multiplier optimum (octaves)", "", *_phase_a_lines(s["phase_a"]), "",
                   *_role_lines(s), "", "Combined octaves: "

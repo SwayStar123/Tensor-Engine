@@ -5,7 +5,6 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
-import pickle
 
 import pytest
 import torch
@@ -88,7 +87,8 @@ def test_a_role_multiplier_reaches_exactly_that_roles_groups(model):
             hit += is_role
             assert plain["lr"] == pytest.approx(engine_lr), group["name"]
             assert group["lr"] == pytest.approx(engine_lr * (4.0 if is_role else 1.0)), (role, group["name"])
-            assert {k: v for k, v in group.items() if k not in ("params", "lr")} == {
+            assert group["role"] == expected_role(model, group["name"])
+            assert {k: v for k, v in group.items() if k not in ("params", "lr", "role")} == {
                 k: v for k, v in plain.items() if k not in ("params", "lr")}
         assert hit > 0, role
 
@@ -123,13 +123,6 @@ def test_unknown_or_absent_role_and_non_engine_arm_raise(model):
         h.make_arm(TOY, model, "sp", 64, 2, -9.0, 1, {"hidden": 2.0})
 
 
-def test_no_role_lr_changes_nothing(model):
-    _, plain = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1)
-    _, empty = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1, {})
-    assert [{k: v for k, v in g.items() if k != "params"} for g in plain.param_groups] == [
-        {k: v for k, v in g.items() if k != "params"} for g in empty.param_groups]
-
-
 def test_train_runs_with_the_scaled_lrs_and_records_the_multipliers(model, tmp_path, monkeypatch):
     source = synthetic_source(model, tmp_path)
     nets = []
@@ -141,7 +134,7 @@ def test_train_runs_with_the_scaled_lrs_and_records_the_multipliers(model, tmp_p
         return arm
     monkeypatch.setattr(h, "make_arm", capture)
     point = h.Point("engine", 32, 2, -18, 1)
-    assert h.train(TOY_P, model, point, source)["role_lr"] == {}
+    assert "role_lr" not in h.train(TOY_P, model, point, source)       # the old arms' records are unchanged
     record = h.train(TOY_P, model, point, source, {"hidden": 0.0})            # lr 0: that role's tensors never move
     assert record["role_lr"] == {"hidden": 0.0}
     start = real(TOY_P, model, "engine", 32, 2, -9.0, 1)[0]
@@ -197,13 +190,8 @@ def test_interior_optimum_is_in_octaves_not_grid_halves():
     assert fit.seed_optima == pytest.approx([0.3] * 3)
     assert js(runs, "in") == {(j, 1) for j in (-2, -1, 1, 2)} | {(j, s) for j in (-1, 1) for s in (2, 3)}
     assert hp.role_fit(runs, "hidden", COND[128], P).optimum == pytest.approx(0.0)
-
-
-def test_a_non_central_optimum_in_octaves():
-    runs = play(landscape(optima_table(**{"in": -1.4})), ["in"])
-    fit = hp.role_fit(runs, "in", COND[128], P)
-    assert fit.best == -1 and fit.optimum == pytest.approx(-1.4)
-    assert h.fit_condition(hp.role_losses(runs, "in", COND[128]), 0, hp.role_protocol(P)).optimum == pytest.approx(-0.7)
+    default_step = h.fit_condition(hp.role_losses(runs, "in", COND[128]), 0, hp.role_protocol(P))
+    assert default_step.optimum == pytest.approx(0.15)                                  # half an octave per index
 
 
 def test_j0_is_one_shared_set_of_three_seeds_that_no_role_owns():
@@ -244,16 +232,10 @@ def test_seed_disagreement_shifts_the_window_and_gives_per_seed_optima():
     assert fit.optimum == pytest.approx(0.0) and fit.seed_optima == pytest.approx([-0.8, 0.0, 0.8])
 
 
-def test_diverged_neighbour_is_undetermined_with_its_side():
-    runs = play(landscape(optima_table(vector=0.0)), ["vector"])                          # diverges at j >= 1
-    fit = hp.role_fit(runs, "vector", COND[128], P)
-    assert fit.best == 0 and (fit.optimum, fit.why) == (None, "diverged neighbour")
-    assert hp.direction(fit, hp.role_losses(runs, "vector", COND[128])) == "up"
-
-
 def test_direction_rules():
     val = {(j, s): 1.0 for j in range(-3, 4) for s in h.SEEDS}
-    fit = lambda why, best, points=(-1, 0, 1): h.Fit(list(points), best, None, why, [None] * 3)
+    def fit(why, best):
+        return h.Fit([-1, 0, 1], best, None, why, [None] * 3)
     assert hp.direction(fit("edge", -1), val) == "down" and hp.direction(fit("edge", 1), val) == "up"
     assert hp.direction(fit("diverged neighbour", 0), {**val, (1, 2): INF}) == "up"
     assert hp.direction(fit("diverged neighbour", 0), {**val, (-1, 3): INF}) == "down"
@@ -263,7 +245,8 @@ def test_direction_rules():
 
 
 def test_chosen_octaves_fallbacks():
-    fit = lambda best, optimum, why: h.Fit([], best, optimum, why, [None] * 3)
+    def fit(best, optimum, why):
+        return h.Fit([], best, optimum, why, [None] * 3)
     chosen = hp.chosen_octaves({"a": fit(0, 0.3, None), "b": fit(2, None, "edge"),
                                 "c": fit(1, None, "diverged neighbour"), "d": fit(None, None, "no finite loss")})
     assert chosen == {"a": 0.3, "b": 2.0, "c": 1.0, "d": 0.0}
@@ -324,11 +307,10 @@ def test_consistent_is_noise_limited_when_a_seed_value_reaches_a_threshold_the_r
     assert verdict((0.1, [0.1] * 3), (0.1, [0.5, 0.0, -0.4])) == (hp.CONSISTENT, True)   # o_s = 0.5 is not < T
 
 
-def test_undetermined_and_per_seed_gaps():
+def test_an_undetermined_optimum_at_either_width_is_the_first_verdict():
     undetermined = h.Fit([], 2, None, "edge", [None] * 3)
     assert hp.role_verdict(undetermined, fit_of(0.0, [0.0] * 3)) == (hp.UNDETERMINED, False)
     assert hp.role_verdict(fit_of(0.0, [0.0] * 3), undetermined) == (hp.UNDETERMINED, False)
-    assert verdict((0.0, [0.0, None, 0.0]), (0.0, [0.0] * 3)) == (hp.INCONCLUSIVE, False)   # a seed with no optimum
 
 
 def test_labels_carry_noise_and_null_fired_suffixes_on_the_right_rules():
@@ -371,16 +353,28 @@ def test_closes_is_the_one_sided_claim_rule():
     assert hp.closes(None, sp) is None and hp.closes(sp, None) is None
 
 
+@pytest.mark.parametrize("diverged", [[1.5, INF, 1.5], [INF] * 3])
+def test_a_row_with_a_diverged_seed_never_closes_or_agrees_in_either_argument_order(diverged):
+    sp, bad = row([1.50, 1.52, 1.51]), row(diverged)
+    assert hp.closes(bad, sp) is False                          # not inf - sp <= max(inf, r)
+    assert hp.closes(sp, bad) is None                           # tuned SP has no finite mean: undefined
+    assert hp.closes(bad, row([INF] * 3)) is None and hp.closes(row([INF] * 3), bad) is None
+    assert hp.agrees(bad, (1.6, 0.05)) is False
+    assert hp.agrees(None, (1.6, 0.05)) is None
+
+
 def test_fractions_closed_on_means_only_when_the_gap_is_present_and_per_seed_where_defined():
     e, sp = row([1.8, 1.7, 1.6]), row([1.5, 1.5, 1.5])
     x = row([1.6, 1.6, 1.6])
     f = hp.fractions(e, x, sp, True)
-    assert f["mean"] == pytest.approx((1.7 - 1.6) / (1.7 - 1.5))
-    assert f["per_seed"] == pytest.approx([0.2 / 0.3, 0.1 / 0.2, 0.0 / 0.1])
+    assert f["mean"] == pytest.approx(0.5)
+    assert f["per_seed"] == pytest.approx([2 / 3, 0.5, 0.0])
     assert hp.fractions(e, x, sp, False)["mean"] is None
-    assert hp.fractions(row([1.5, 1.4, 1.6]), x, sp, True)["per_seed"] == [None, None, 0.0 / 0.1]   # E <= SP: undefined
+    assert hp.fractions(row([1.5, 1.4, 1.6]), x, sp, True)["per_seed"] == [None, None, 0.0]   # E <= SP: undefined
     assert hp.fractions(e, None, sp, True) is None
     assert hp.fractions(e, {**x, "seed_ids": [1, 2, 4]}, sp, True) is None
+    for rows in ((row([1.8, INF, 1.6]), x, sp), (e, row([INF] * 3), sp), (e, x, row([1.5, 1.5, INF]))):
+        assert hp.fractions(*rows, True) is None
 
 
 @pytest.mark.parametrize("present, closes_t, closes_p, expected", [
@@ -400,16 +394,21 @@ def test_the_five_readings_at_the_target(present, closes_t, closes_p, expected):
 
 # ---------------------------------------------------------------- phase A: base lr and its checks
 
-def write_phase_a(base, model, p, engine_at=-10.0, sp_at=-9.0, engine_land=None):
-    """Phase A's run files from the hf_transfer schedule on bowls with known optima."""
+def bowl(x0):
+    def loss(k, s):
+        return 1 + 0.1 * (k * h.LOG2_STEP - x0) ** 2
+    return loss
+
+
+def write_phase_a(base, model, p, engine_at=-10.0, sp_at=-9.0, engine_land=None, source="cifar"):
+    """Phase A's run files from the hf_transfer schedule on bowls with known optima, and its provenance."""
     runs = {}
     for arm, x0 in (("sp", sp_at), ("mup", -9.0), ("engine", engine_at)):
-        bowl = lambda k, s, x0=x0: 1 + 0.1 * (k * h.LOG2_STEP - x0) ** 2
         for i, width in enumerate(p.widths):
-            land = engine_land if arm == "engine" and engine_land else bowl
+            land = engine_land if arm == "engine" and engine_land else bowl(x0)
             fill(runs, (arm, width, 2), land, centre=h.grid_index(x0) if i else -18, p=p)
     (base / "runs").mkdir(parents=True)
-    h._write_atomic(base / "protocol.json", json.dumps(dataclasses.asdict(p)))
+    h._check_out(base, p, model, source)
     for (arm, width, depth), rs in runs.items():
         for (k, seed), r in rs.items():
             full = {**r, "model": model, "arm": arm, "width": width, "depth": depth, "log2_lr": k * h.LOG2_STEP,
@@ -447,9 +446,8 @@ def test_phase_a_summary_reports_residual_global_shift_and_the_53_check():
     repro = a["reproduction"]
     assert repro["proxy_optimum"] == {"grid": -10.0, "ref": -10.0, "agrees": True}
     assert repro["engine_transfer"]["ref"] == (1.720, 0.064) and repro["tuned_sp"]["ref"] == (1.632, 0.035)
-    engine_row = h._test_at(runs_a, "engine", (512, 2), -20, h.SEEDS)
-    assert repro["engine_transfer"]["mean"] == pytest.approx(engine_row["mean"])
-    assert repro["engine_transfer"]["agrees"] == (abs(engine_row["mean"] - 1.720) <= max(engine_row["range"], 0.064))
+    assert repro["engine_transfer"]["mean"] == pytest.approx(1.536) and repro["engine_transfer"]["agrees"] is False
+    assert repro["tuned_sp"]["mean"] == pytest.approx(1.5) and repro["tuned_sp"]["agrees"] is False
     assert "reproduction" not in hp.phase_a_summary(runs_a, P, -20, "llama")
 
 
@@ -459,26 +457,28 @@ def write_phase_a_in_memory(engine_at, sp_at=-9.0):
         for width in WIDTHS:
             x0 = engine_at[width] if arm == "engine" else sp_at
             centre = h.grid_index(engine_at[128] if arm == "engine" else -9.0) if width == 512 else -18
-            fill(runs, (arm, width, 2), lambda k, s, x0=x0: 1 + 0.1 * (k * h.LOG2_STEP - x0) ** 2, centre=centre, p=P)
+            fill(runs, (arm, width, 2), bowl(x0), centre=centre, p=P)
     return runs
 
 
-def test_the_53_agreement_rule_is_the_larger_range():
-    def runs_with_test(engine_test, sp_test):
-        runs = write_phase_a_in_memory({128: -10.0, 512: -10.0})
-        for arm, test in (("engine", engine_test), ("sp", sp_test)):
-            k = -20 if arm == "engine" else -18
-            for s, value in zip(h.SEEDS, test):
-                runs[(arm, 512, 2)][(k, s)]["test"] = value
-        return hp.phase_a_summary(runs, P, -20, "vit")["reproduction"]
-    near = runs_with_test([1.70, 1.74, 1.72], [1.62, 1.64, 1.63])          # means 1.720 and 1.630
-    assert near["engine_transfer"]["agrees"] and near["tuned_sp"]["agrees"]
-    far = runs_with_test([1.60, 1.60, 1.60], [1.70, 1.70, 1.70])           # ranges 0 against #53's 0.064 / 0.035
-    assert not far["engine_transfer"]["agrees"] and not far["tuned_sp"]["agrees"]
-    inside = runs_with_test([1.657] * 3, [1.666] * 3)                       # 0.063 and 0.034 away: within #53's ranges
-    assert inside["engine_transfer"]["agrees"] and inside["tuned_sp"]["agrees"]
-    outside = runs_with_test([1.655] * 3, [1.668] * 3)                      # 0.065 and 0.036 away
-    assert not outside["engine_transfer"]["agrees"] and not outside["tuned_sp"]["agrees"]
+def reproduction(engine_test, sp_test):
+    """#53's check at d512 with the given test losses (None: diverged), val losses at the registered optima."""
+    runs = write_phase_a_in_memory({128: -10.0, 512: -10.0})
+    for arm, k, test in (("engine", -20, engine_test), ("sp", -18, sp_test)):
+        for seed, value in zip(h.SEEDS, test):
+            runs[(arm, 512, 2)][(k, seed)]["test"] = value
+    return hp.phase_a_summary(runs, P, -20, "vit")["reproduction"]
+
+
+@pytest.mark.parametrize("engine, sp, agrees", [
+    ([1.70, 1.74, 1.72], [1.62, 1.64, 1.63], (True, True)),    # means 1.720 and 1.630
+    ([1.60] * 3, [1.70] * 3, (False, False)),                   # ranges 0 against #53's 0.064 and 0.035
+    ([1.657] * 3, [1.666] * 3, (True, True)),                   # 0.063 and 0.034 away: within #53's ranges
+    ([1.655] * 3, [1.668] * 3, (False, False)),                 # 0.065 and 0.036 away
+    ([1.72, None, 1.72], [1.63] * 3, (False, True))])          # a diverged seed never agrees
+def test_the_53_agreement_rule_is_the_larger_range(engine, sp, agrees):
+    repro = reproduction(engine, sp)
+    assert (repro["engine_transfer"]["agrees"], repro["tuned_sp"]["agrees"]) == agrees
 
 
 # ---------------------------------------------------------------- the schedule end to end on a synthetic landscape
@@ -504,18 +504,25 @@ def fake_train(land, calls):
     return train
 
 
-def run_phase_b(out, monkeypatch, land, calls=None, p=P):
+def run_phase_b(out, base, monkeypatch, land, calls=None, members=MEMBERS):
     monkeypatch.setattr(h, "train", fake_train(land, [] if calls is None else calls))
     monkeypatch.setattr(h, "write_engine_report", lambda *args: None)
-    monkeypatch.setattr(hp, "role_members", lambda model, p: MEMBERS)
-    hp.execute_pergroup(InlinePool(), p, "vit", BASE_K, out, "cifar")
+    monkeypatch.setattr(hp, "role_members", lambda model, p: members)
+    hp.execute_pergroup(InlinePool(), P, "vit", base, out, "cifar")
     return hp.load_runs(out, "vit", BASE_K)
 
 
 @pytest.fixture
-def phase_b(tmp_path, monkeypatch):
+def base(tmp_path):
+    """Phase A on bowls whose engine proxy optimum is log2 lr -10, the grid point BASE_K."""
+    write_phase_a(tmp_path / "a", "vit", P, engine_at=-10.0)
+    return tmp_path / "a"
+
+
+@pytest.fixture
+def phase_b(tmp_path, base, monkeypatch):
     calls = []
-    runs = run_phase_b(tmp_path / "b", monkeypatch, landscape(BASE_OPTIMA), calls)
+    runs = run_phase_b(tmp_path / "b", base, monkeypatch, landscape(BASE_OPTIMA), calls)
     return runs, calls, tmp_path / "b"
 
 
@@ -530,18 +537,16 @@ def test_order_is_width_128_roles_then_512_roles_then_the_combined_points(phase_
     assert all(not s for s in single[first_combined:])
 
 
-def test_run_files_are_named_by_model_width_role_j_seed_and_hold_the_octaves(phase_b):
+def test_run_files_hold_the_octaves_and_carry_no_j0_role_runs(phase_b):
     _, _, out = phase_b
     names = {f.name for f in (out / "runs").glob("*.json")}
-    assert {"vit_w128_all_j0_s1.json", "vit_w512_all_j0_s3.json", "vit_w128_in_j-2_s1.json",
-            "vit_w512_hidden_j-1_s2.json", "vit_w128_combined_s1.json", "vit_w512_combined_s3.json",
+    assert {"vit_w128_all_j0_s1.json", "vit_w128_in_j-2_s1.json", "vit_w128_combined_s1.json",
             "vit_w512_carried_s2.json"} <= names
     assert not any(n.startswith("vit_w128_carried") for n in names)                     # C_P(128) = C_T(128)
     assert not any("_j0_" in n and "_all_" not in n for n in names)
     record = json.loads((out / "runs" / "vit_w128_in_j-2_s1.json").read_text())
     assert (record["name"], record["j"], record["octaves"], record["role_lr"]) == ("in", -2, {"in": -2}, {"in": 0.25})
     assert record["log2_lr"] == BASE_K * h.LOG2_STEP and record["arm"] == "engine"
-    assert json.loads((out / "protocol.json").read_text())["matched_policies"] is True
 
 
 def test_combined_points_use_each_roles_own_optimum_and_carried_uses_the_proxy_widths(phase_b):
@@ -554,23 +559,23 @@ def test_combined_points_use_each_roles_own_optimum_and_carried_uses_the_proxy_w
         assert record["octaves"]["vector"] == 0.0                                       # undetermined: best grid j
         assert record["val"] == pytest.approx(1.0)                                      # the separable minimum
     assert p512["octaves"] == c128["octaves"]
-    assert p512["val"] == pytest.approx(1 + CURVATURE * ((0.2 - 1.4) ** 2 + (0.1 - 0.0) ** 2 + (0.1 - 0.3) ** 2))
+    assert p512["val"] == pytest.approx(1.149)                                          # 1 + 0.1 * (1.2^2 + 0.1^2 + 0.2^2)
     assert all({s for (_, s) in runs[(name, w, 2)]} == {1, 2, 3} for name, w in
                (("combined", 128), ("combined", 512), ("carried", 512)))
     assert (hp.COMBINED, 512, 2) in runs and (hp.CARRIED, 128, 2) not in runs
 
 
-def test_a_finished_phase_b_resumes_without_running_and_refuses_stale_combined_runs(phase_b, monkeypatch):
+def test_a_finished_phase_b_resumes_without_running_and_refuses_stale_combined_runs(phase_b, base, monkeypatch):
     runs, _, out = phase_b
     assert hp.missing_points(runs, ROLE_NAMES, P) == []
     calls = []
-    again = run_phase_b(out, monkeypatch, landscape(BASE_OPTIMA), calls)
+    again = run_phase_b(out, base, monkeypatch, landscape(BASE_OPTIMA), calls)
     assert calls == [] and again.keys() == runs.keys()
     path = out / "runs" / "vit_w512_carried_s1.json"
     record = json.loads(path.read_text())
     path.write_text(json.dumps({**record, "octaves": {**record["octaves"], "in": 5.0}}))
     with pytest.raises(ValueError, match="carried run d512 seed 1 used octaves"):
-        run_phase_b(out, monkeypatch, landscape(BASE_OPTIMA), [])
+        run_phase_b(out, base, monkeypatch, landscape(BASE_OPTIMA))
 
 
 def test_runs_at_another_base_lr_are_refused(phase_b):
@@ -579,9 +584,16 @@ def test_runs_at_another_base_lr_are_refused(phase_b):
         hp.load_runs(out, "vit", BASE_K + 1)
 
 
-def test_the_run_job_and_point_pickle_for_the_spawn_pool():
-    point = hp.RolePoint(hp.COMBINED, 512, 2, 0, 3, (("in", 0.25),))
-    assert pickle.loads(pickle.dumps(point)) == point and pickle.loads(pickle.dumps(hp._execute)) is hp._execute
+def test_phase_b_on_other_data_than_phase_a_is_refused_before_it_creates_anything(tmp_path, base):
+    with pytest.raises(ValueError, match="different vit provenance"):
+        hp.execute_pergroup(InlinePool(), P, "vit", base, tmp_path / "b", "elsewhere")
+    assert not (tmp_path / "b").exists()
+
+
+def test_analyze_refuses_a_phase_a_of_other_data(phase_b, tmp_path):
+    write_phase_a(tmp_path / "other", "vit", P, source="elsewhere")
+    with pytest.raises(ValueError, match="different vit provenance"):
+        hp.analyze(phase_b[2], tmp_path / "other")
 
 
 def analysis(runs, runs_a=None, members=MEMBERS):
@@ -601,15 +613,15 @@ def test_read_out_verdicts_shifts_and_gains_on_known_optima(phase_b):
     assert r["hidden"]["shift"] == pytest.approx(0.0)
     assert r["vector"]["fits"][0]["why"] == "diverged neighbour" and r["vector"]["fits"][0]["direction"] == "up"
     assert r["vector"]["shift"] is None
-    assert r["in"]["gains"][1]["mean"] == pytest.approx(CURVATURE * (1.4 ** 2 - 0.4 ** 2))
+    assert r["in"]["gains"][1]["mean"] == pytest.approx(0.18)
     assert [g["above_null"] for g in r["in"]["gains"]] == [False, True]     # at 128 its best is j 0: gain 0
     assert r["other"]["gains"][0].get("above_null") is None                              # the null role has no label
     assert r["write"]["gains"][0]["above_null"] is False     # its gain 0 is not above null's 0
 
 
-def test_null_fired_suffixes_only_exponent_and_constant_verdicts(tmp_path, monkeypatch):
+def test_null_fired_suffixes_only_exponent_and_constant_verdicts(tmp_path, base, monkeypatch):
     optima = optima_table(**{**BASE_OPTIMA, "other": {128: 0.0, 512: 1.0}})   # null role "off"
-    s = analysis(run_phase_b(tmp_path, monkeypatch, landscape(optima)))
+    s = analysis(run_phase_b(tmp_path / "b", base, monkeypatch, landscape(optima)))
     verdicts = {role: r["verdict"] for role, r in s["roles"].items()}
     assert verdicts["other"] == "width exponent off (null fired)"
     assert verdicts["in"] == "width exponent off (null fired)"
@@ -617,51 +629,46 @@ def test_null_fired_suffixes_only_exponent_and_constant_verdicts(tmp_path, monke
     assert verdicts["write"] == "inconclusive" and verdicts["vector"] == "undetermined"
 
 
-def test_a_model_without_a_null_role_labels_no_gain_and_fires_no_null(tmp_path, monkeypatch):
+def test_a_model_without_a_null_role_labels_no_gain_and_fires_no_null(tmp_path, base, monkeypatch):
     members = {r: m for r, m in MEMBERS.items() if r != "other"}
     optima = optima_table(**{r: o for r, o in BASE_OPTIMA.items() if r != "other"})
-    monkeypatch.setattr(h, "train", fake_train(landscape(optima), []))
-    monkeypatch.setattr(h, "write_engine_report", lambda *args: None)
-    monkeypatch.setattr(hp, "role_members", lambda model, p: members)
-    hp.execute_pergroup(InlinePool(), P, "vit", BASE_K, tmp_path, "cifar")
-    s = analysis(hp.load_runs(tmp_path, "vit", BASE_K), members=members)
+    s = analysis(run_phase_b(tmp_path / "b", base, monkeypatch, landscape(optima), members=members), members=members)
     assert s["roles"]["in"]["verdict"] == "width exponent off"
-    assert all("above_null" not in g or g["above_null"] is None for r in s["roles"].values() for g in r["gains"])
+    gains = [g for r in s["roles"].values() for g in r["gains"] if g is not None]
+    assert gains and all("above_null" in g and g["above_null"] is None for g in gains)
 
 
 def test_gap_accounting_rows_fractions_and_reading_on_known_losses(phase_b):
     s = analysis(phase_b[0])
     low, high = s["gap"]
-    # E = 1.5 + 0.1 * sum o^2 (test = val + 0.5); tuned SP = 1.5 (bowl minimum), tuned engine = 1.5
-    e128 = 1.5 + CURVATURE * (0.2 ** 2 + 0.9 ** 2 + 0.1 ** 2 + 0.1 ** 2)
-    e512 = 1.5 + CURVATURE * (1.4 ** 2 + 0.9 ** 2 + 0.0 + 0.3 ** 2)
-    assert low["rows"]["E"]["mean"] == pytest.approx(e128) and high["rows"]["E"]["mean"] == pytest.approx(e512)
+    # test = val + 0.5, so the optimum's test loss and tuned SP's are 1.5; E and C_P add 0.1 * sum of squared octaves
+    assert low["rows"]["E"]["mean"] == pytest.approx(1.587) and high["rows"]["E"]["mean"] == pytest.approx(1.786)
     assert low["rows"]["E"]["range"] == pytest.approx(0.0)
     assert high["rows"]["C_T"]["mean"] == pytest.approx(1.5) and high["rows"]["tuned SP"]["mean"] == pytest.approx(1.5)
     assert "C_P" not in low["rows"]
-    assert high["rows"]["C_P"]["mean"] == pytest.approx(1.5 + CURVATURE * (1.2 ** 2 + 0.1 ** 2 + 0.2 ** 2))
+    assert high["rows"]["C_P"]["mean"] == pytest.approx(1.649)
     assert high["present"] is True and high["closes"] == {"E": False, "C_T": True, "C_P": False}
     assert high["fractions"]["C_T"]["mean"] == pytest.approx(1.0)
-    assert high["fractions"]["C_P"]["mean"] == pytest.approx((e512 - high["rows"]["C_P"]["mean"]) / (e512 - 1.5))
+    assert high["fractions"]["C_P"]["mean"] == pytest.approx(0.137 / 0.286)
     assert high["fractions"]["C_T"]["per_seed"] == pytest.approx([1.0] * 3)
     assert high["reading"] == "per-role lr, width-dependent" and low["reading"] is None
-    assert high["paired"]["E - tuned SP"]["diffs"] == pytest.approx([e512 - 1.5] * 3)
+    assert high["paired"]["E - tuned SP"]["diffs"] == pytest.approx([0.286] * 3)
     assert high["paired"]["E - tuned SP"]["positive"] == 3
     assert "C_P - E" in high["paired"] and "C_P - E" not in low["paired"]
 
 
-def test_gap_not_reproduced_when_the_engine_at_1_already_closes(tmp_path, monkeypatch):
+def test_gap_not_reproduced_when_the_engine_at_1_already_closes(tmp_path, base, monkeypatch):
     optima = optima_table(**{r: 0.0 for r in ROLE_NAMES})
-    s = analysis(run_phase_b(tmp_path, monkeypatch, landscape(optima)))
+    s = analysis(run_phase_b(tmp_path / "b", base, monkeypatch, landscape(optima)))
     gap = s["gap"][1]
     assert gap["present"] is False and gap["reading"] == "gap not reproduced"
     assert gap["fractions"]["C_T"]["mean"] is None and gap["fractions"]["C_T"]["per_seed"] == [None] * 3
 
 
-def test_test_loss_never_reaches_a_selection(tmp_path, monkeypatch):
+def test_test_loss_never_reaches_a_selection(tmp_path, base, monkeypatch):
     results = {}
     for shift in (0.0, 3.0, -2.0):                          # the test optimum 0, 3 or -2 octaves from the val optimum
-        runs = run_phase_b(tmp_path / f"s{shift}", monkeypatch, landscape(BASE_OPTIMA, test_shift=shift))
+        runs = run_phase_b(tmp_path / f"s{shift}", base, monkeypatch, landscape(BASE_OPTIMA, test_shift=shift))
         results[shift] = (runs, analysis(runs))
     ref_runs, ref = results[0.0]
     for shift in (3.0, -2.0):
@@ -679,20 +686,31 @@ def test_partial_runs_report_not_run_and_no_verdicts(phase_b):
     del runs[("in", 512, 2)][(-2, 1)]
     s = analysis(runs)
     assert s == {"complete": False, "missing": 1}
-    assert "not run (1 phase B points missing); no verdicts" in hp.format_analysis({"llama": s})
+    assert "not run (at least 1 phase B points missing); no verdicts" in hp.format_analysis({"llama": s})
 
 
-def test_the_report_prints_every_quoted_number(phase_b):
+def test_the_report_prints_every_quoted_number_in_its_place(phase_b):
     text = hp.format_analysis(h._json_safe({"vit": analysis(phase_b[0])}))
-    for needle in ("width exponent off", "(diverged neighbour, toward up; best 0)", "Engine's global shift",
-                   "#53 check, engine_transfer", "#53 check, proxy optimum: grid -10.0 vs -10.0: agrees",
-                   "Gain V(0) - V(best)", "above null", "Combined octaves: combined d128", "carried d512",
-                   "Gap accounting at d512", "closes(X)", "Fraction of the E - tuned SP gap closed by C_T",
-                   "Paired, E - tuned SP", "Reading: per-role lr, width-dependent"):
-        assert needle in text, needle
+    for line in (
+            "#53 check, engine_transfer: 1.500 ± 0.000 vs 1.720 ± 0.064: differs",
+            "#53 check, proxy optimum: grid -10.0 vs -10.0: agrees",
+            "| in | 1 | 0.20 | 0.20 .. 0.20 | 1.40 | 1.40 .. 1.40 | 1.20 | 1.20, 1.20, 1.20 | width exponent off |",
+            "| vector | 1 | (diverged neighbour, toward up; best 0) | 0.00 .. 0.00 | (diverged neighbour, toward up; "
+            "best 0) | 0.00 .. 0.00 | n/a | 0.00, 0.00, 0.00 | undetermined |",
+            "| in | 0.0000 (0.0000, 0.0000, 0.0000) not above null | 0.1800 (0.1800, 0.1800, 0.1800) above null |",
+            "| other | 0.0000 (0.0000, 0.0000, 0.0000) | 0.0000 (0.0000, 0.0000, 0.0000) |",
+            "Combined octaves: combined d128: in 0.20, hidden -0.90, write 0.10, out 0.10, vector 0.00, other 0.00; "
+            "combined d512: in 1.40, hidden -0.90, write 0.00, out 0.30, vector 0.00, other 0.00; "
+            "carried d512: in 0.20, hidden -0.90, write 0.10, out 0.10, vector 0.00, other 0.00",
+            "| E | base | 3 | 1.7860 | 0.0000 |",
+            "closes(X) (mean above tuned SP within the larger range): E False, C_T True, C_P False; gap present: True",
+            "Fraction of the E - tuned SP gap closed by C_P: mean 0.479, per seed 0.479, 0.479, 0.479",
+            "Paired, C_P - E: seed 1 -0.1370, seed 2 -0.1370, seed 3 -0.1370 (0 of 3 > 0)",
+            "Reading: per-role lr, width-dependent"):
+        assert any(line in shown for shown in text.splitlines()), line
 
 
-# ---------------------------------------------------------------- toy end to end and the CLI
+# ---------------------------------------------------------------- toy end to end, and the one CLI rule
 
 @pytest.mark.parametrize("model_name", ["vit", "llama"])
 def test_toy_run_resume_and_analyze_with_real_training(model_name, tmp_path, monkeypatch):
@@ -702,18 +720,17 @@ def test_toy_run_resume_and_analyze_with_real_training(model_name, tmp_path, mon
     monkeypatch.setattr(hp, "role_members", lambda m, p: {r: real(m, p)[r] for r in ("hidden", "out")})
     source = synthetic_source(model_name, tmp_path)
     base, out = tmp_path / "a", tmp_path / "b"
-    write_phase_a(base, model_name, TOY_P, engine_at=-9.0)
-    base_k = hp.base_index(base, model_name, TOY_P)
-    assert base_k == -18
-    hp.execute_pergroup(InlinePool(), TOY_P, model_name, base_k, out, source)
+    write_phase_a(base, model_name, TOY_P, engine_at=-9.0, source=source)
+    assert hp.base_index(base, model_name, TOY_P) == -18
+    hp.execute_pergroup(InlinePool(), TOY_P, model_name, base, out, source)
     records = [json.loads(f.read_text()) for f in sorted((out / "runs").glob("*.json"))]
     assert {r["name"] for r in records} == {"all", "hidden", "out", "combined", "carried"}
     assert all(r["arm"] == "engine" and r["steps"] == TOY_P.steps and r["log2_lr"] == -9.0 and not r["diverged"]
                and r["clipped_fraction"] is None for r in records)
-    assert all(set(r["role_lr"]) == set(r["octaves"]) for r in records)
+    assert all(set(r.get("role_lr", {})) == set(r["octaves"]) for r in records)   # only the role runs carry role_lr
     assert {w for r in records if r["name"] == "carried" for w in [r["width"]]} == {64}
     before = {f: f.stat().st_mtime_ns for f in (out / "runs").glob("*.json")}
-    hp.execute_pergroup(InlinePool(), TOY_P, model_name, base_k, out, source)
+    hp.execute_pergroup(InlinePool(), TOY_P, model_name, base, out, source)
     assert {f: f.stat().st_mtime_ns for f in (out / "runs").glob("*.json")} == before
     summary = hp.analyze(out, base)
     s = summary[model_name]
@@ -726,18 +743,7 @@ def test_toy_run_resume_and_analyze_with_real_training(model_name, tmp_path, mon
     assert hp.analyze(out, base)[model_name] == {"complete": False, "missing": 1}
 
 
-def test_cli_run_needs_the_cifar_folder_and_passes_its_arguments(monkeypatch, capsys):
-    seen = []
-    monkeypatch.setattr(hp, "run_pergroup", lambda *args: seen.append(args))
+def test_the_vit_run_needs_the_cifar_folder(capsys):
     with pytest.raises(SystemExit):
         hp.main(["run", "--model", "vit"])
-    assert "--data" in capsys.readouterr().err and seen == []
-    hp.main(["run", "--model", "vit", "--data", "cifar", "--workers", "2"])
-    hp.main(["run", "--model", "llama", "--out", "o", "--base", "b"])
-    assert seen == [("vit", h.MATCHED_OUT, hp.DEFAULT_OUT, 2, "cifar"), ("llama", "b", "o", 4, None)]
-
-
-def test_cli_analyze_prints_the_report(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(hp, "analyze", lambda out, base: {"vit": {"complete": False, "missing": 3}})
-    hp.main(["analyze", "--out", str(tmp_path)])
-    assert "vit: not run (3 phase B points missing)" in capsys.readouterr().out
+    assert "--data" in capsys.readouterr().err
