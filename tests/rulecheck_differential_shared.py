@@ -238,7 +238,8 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
     return g
 
 
-def route_graph(*, normalize: bool = True) -> Graph:
+def route_graph(*, normalize: bool = True, values_act: bool = False) -> Graph:
+    """``values_act``: the values an activation of the members' matrix use (not member-private values)."""
     g = Graph()
     members = g.dim("members", base_size=1, experts=1)
     top = Mono.of(experts=Fraction(1, 2))
@@ -246,6 +247,8 @@ def route_graph(*, normalize: bool = True) -> Graph:
     source = g.input("source", g.dim("in", width=1), encoding="dense")
     scores = g.linear(source, members, "W_scores")
     values = g.linear(source, (members, hidden), "W_values")
+    if values_act:
+        values = g.act(values, "silu", "values")
     routed = g.route(scores, values, members, top, "routed", normalize=normalize, top_base_size=1,
                      scale=Mono.of(experts=Fraction(-1, 3)))
     g.loss(g.linear(routed, g.dim("classes"), "W_out"))
@@ -310,6 +313,7 @@ GRAPHS = {
     "frontier_gated_broadcast": lambda: M.gated_residual(broadcast=True),
     "frontier_route": route_graph,
     "frontier_route_unnormalized": lambda: route_graph(normalize=False),
+    "frontier_route_act_values": lambda: route_graph(values_act=True),
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
     "frontier_hyper_residual": hyper_residual_graph,
@@ -377,7 +381,8 @@ FULL = {*FULL_ASSUMPTIONS, "structural", "dropout_mlp", "dropout_stack", "two_he
         "frontier_grouped", "frontier_grouped_routed", "frontier_grouped_routed_zero",
         "frontier_shortconv_growing", "frontier_shortconv_growing_zero", "frontier_sink_softmax_growing_random",
         "frontier_route", "frontier_route_unnormalized", "frontier_sinkhorn"}
-SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
+# only these optimizers (the hourglass alone takes ~3 s per derivation; the MoE blocks' attribute corpora outgrow 15 GB)
+SLOW = {"hdit": ("adam", "hyperp"), "moe": ("adam",), "moe_unnormalized": ("adam",)}
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
 
