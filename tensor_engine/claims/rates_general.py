@@ -9,7 +9,7 @@ regularity calculus `QC`/`QPL`) are in `formal/TensorEngine/Proofs/RatesGeneral/
 file import a missing module).
 
 The constants are exact recursions over program data, but astronomically loose (lam = Θ = 1: A ~ 1e14 for one
-instruction, ~1e113 for the 3-instruction witness, ~10^(2.9e7) for one SGD step of the MLP): the claims prove the
+instruction, ~1e115 for the 3-instruction witness, ~10^(2.9e7) for one SGD step of the MLP): the claims prove the
 n^-1/2 exponent with a computable constant, not a practical width. No rule computes from them.
 """
 from __future__ import annotations
@@ -113,7 +113,7 @@ NETSOR_LIMIT_PARAM_BOUND = Claim(
                "cψ Θ', every entry of the limit parameters θ*_K is bounded by `RatesGen.thBd` (stage by stage, at "
                "the bound Θ_k of the earlier stages: |L*_kt| <= √Γ*_kk <= √I_gram, |λ*_k| <= 1/lam, "
                "|c*_tk| <= I_Ż (1 + cm √I_gram), |m*_k| <= I_mom, h* = 0, the I the `iBd` bounds on the Gaussian "
-               "integrals of the stage-k integrands, cm = `cMax`). Much cruder than a computed θ* (1e198 for the "
+               "integrals of the stage-k integrands, cm = `cMax`). Much cruder than a computed θ* (1e205 for the "
                "3-instruction witness, whose θ* entries are 0 or 1)."),
     terms=(),
     lean_identity="""
@@ -181,10 +181,10 @@ NETSOR_MASTER_RATE_WITNESS = Claim(
     used_by="non-vacuity of `netsor_master_rate`: its hypotheses hold for a program with a transposed reuse",
     statement=("One matrix W used forward, transposed, then forward on the transposed output: g0 = W 1, "
                "g1 = Wᵀ 1, g2 = W g1 (σ ≡ 1, φ_2(m; u) = u_1, every other input 1, no moments). Every limit pivot "
-               "is >= 1, the nonlinearities satisfy `PhiReg` at every Θ (constants (1, 0, 1) for φ_2, (1, 0, 0) for "
-               "the constant inputs, 0 for ψ), and the limit is not the Gaussian-independence answer: E Z2 = 1 (the "
+               "is >= 1, the nonlinearities satisfy `PhiReg` at every Θ with the constants `qCoord` = (1, 0, 1), "
+               "and the limit is not the Gaussian-independence answer: E Z2 = 1 (the "
                "Ż term of W Wᵀ 1 / n), so `netsor_master_rate` applies with lam = 1 to a limit with a nonzero Ż "
-               "coefficient. The probability bound it gives is nontrivial only at astronomical width (A ~ 1e113 at "
+               "coefficient. The probability bound it gives is nontrivial only at astronomical width (A ~ 1e115 at "
                "Θ = 1)."),
     terms=(),
     lean_identity="""
@@ -195,8 +195,7 @@ let φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k _ u 
 let ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun _ _ _ => 0
 (∀ u < 3, 1 ≤ Programs.cholRec (Programs.cls mat tr)
     (Programs.GenX.gramG mat tr σ φ u (Programs.GenX.thetaStarG mat tr σ φ ψ 3 u)) u u) ∧
-  (∀ Θ, RatesGen.PhiReg φ (fun a => if a = 2 then RatesGen.qCoord else ⟨1, 0, 0⟩) Θ 3 ∧
-    RatesGen.PhiReg ψ (fun _ => ⟨0, 0, 0⟩) Θ 3) ∧
+  (∀ Θ, RatesGen.PhiReg φ (fun _ => RatesGen.qCoord) Θ 3 ∧ RatesGen.PhiReg ψ (fun _ => RatesGen.qCoord) Θ 3) ∧
   ∫ ξ, Programs.GenX.zG mat tr σ φ 3 (Programs.GenX.thetaStarG mat tr σ φ ψ 3 3) ξ 2 ∂(Programs.stdPi 3) = 1
 """,
 )
