@@ -398,16 +398,20 @@ def built_parts(d) -> list[BuiltPart]:
     W acts on coherently), and a use in the opposite orientation builds one by its forward pass
     (`_built_through_opposite_uses`). On its way to x the built part meets every other weight's init part as a change
     independent of that weight (`_built_reading`, `INDEPENDENT_WEIGHTS`): with the CLT gain, not the coherent gain of
-    that weight's own built share. One approximation, in the direction of the operator-norm reading: a built part that
-    passes a pooling, an inner product (an attention score, a norm's RMS) or another weight's init part keeps its size
-    here, though its dependence on W^T y through it vanishes in the Tensor Programs limit (Z-dot sums coordinatewise
-    functions; another weight's product is a leaf of that weight's Gaussian family)."""
+    that weight's own built share. A tensor with no growing (width) dim carries none of it (`fixed_size`: its entries
+    are sums over the growing dims, deterministic in the Tensor Programs limit, where Z-dot sums coordinatewise
+    functions of W^T y): its change, and the changes it causes downstream (a mixing of streams, a gate times a
+    vector), carry other vectors' coordinates. One approximation, in the direction of the operator-norm reading: a built
+    part that passes an inner product into a growing tensor or another weight's init part keeps its size here, though
+    its dependence on W^T y through it vanishes in that limit too (another weight's product is a leaf of that weight's
+    Gaussian family)."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
     uses = contractions(graph)
     if not uses:
         return []
+    fixed = d.fixed if isinstance(d, _Along) else fixed_size(graph)
     ctx, fwd, change, _ = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
@@ -436,16 +440,17 @@ def built_parts(d) -> list[BuiltPart]:
                              if o.param is graph.params[name] and through[o.output] is not None
                              and grad[o.output] is not None)
             scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
-        built_ctx, _, built_change, _ = solve._sweep(graph, scaled, _built_reading(graph, a, use), factors)
+        built_ctx, _, built_change, _ = solve._sweep(graph, scaled, _built_reading(graph, a, use), factors,
+                                                     cut=fixed)
         built = _size(built_change[x])
-        forward, forward_settled = _built_through_opposite_uses(d, use, ctx, fwd, change)
+        forward, forward_settled = _built_through_opposite_uses(d, use, ctx, fwd, change, fixed)
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
                                mono_max(v for v in (built, forward) if v is not None),
                                settled and ctx.settled and built_ctx.settled and forward_settled))
     return parts
 
 
-def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool]:
+def _built_through_opposite_uses(d, use, ctx, fwd, change, fixed) -> tuple[Mono | None, bool]:
     """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation, and
     whether that evaluation settled.
 
@@ -472,8 +477,13 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
     if not injected:
         return None, True
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
-    swept, _, via_forward, _ = solve._sweep(graph, off, _built_reading(graph, a, use), factors, injected)
+    swept, _, via_forward, _ = solve._sweep(graph, off, _built_reading(graph, a, use), factors, injected, cut=fixed)
     return _size(via_forward[use.inputs[0]]), swept.settled
+
+
+def fixed_size(graph: Graph) -> frozenset[str]:
+    """The computed tensors with no growing dim (`grows`), which carry no built part of a change (`built_parts`)."""
+    return frozenset(t.name for t in graph.tensors.values() if t.producer is not None and not grows(t.dims))
 
 
 def _built_reading(graph: Graph, a, use):
@@ -518,6 +528,7 @@ class _Along:
     assumptions: object
     scales: dict
     evaluated_factors: dict
+    fixed: frozenset          # the original graph's `fixed_size` tensors (along one axis, a width dim may not grow)
 
 
 def _along(d, axis: str) -> _Along:
@@ -528,7 +539,7 @@ def _along(d, axis: str) -> _Along:
     scales = {name: ParamScales(*(None if m is None else along_scale(m, rates) for m in (s.sigma, s.mu, s.grown)))
               for name, s in d.scales.items()}
     return _Along(graph, solve._along_assumptions(d.assumptions, rates, d.graph, graph), scales,
-                  {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()})
+                  {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()}, fixed_size(d.graph))
 
 
 def damp_propagation(old: Propagation, new: Propagation, weight) -> Propagation:

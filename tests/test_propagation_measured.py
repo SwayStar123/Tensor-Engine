@@ -69,6 +69,16 @@ def test_a_tied_head_is_met_coherently_like_an_untied_one(optimizer):
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
+def test_a_router_meets_a_change_built_through_other_weights_with_the_clt_gain(optimizer):
+    """`gated_router_stream` after one step: the router's gradient is a CLT sum at init, so an n^-1/2 share of its input
+    change is built through R^T and R0 meets the change with the CLT gain (b = -0.0007 / -0.0009 here, against the
+    untied head's 0.036); the old reading (the fixed-size K's renormalised change counted as built through R) said the
+    whole change, b > 0."""
+    _, b = _fit("gated_router", optimizer, 64, (1, 2, 4, 8), 2)
+    assert abs(b["R"]) < 0.003
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
 def test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight(optimizer):
     """W acts on a stop-gradient copy of W^T c: its gain on that change grows with the width when the transposed use is W's
     own (the forward pass through the opposite orientation builds the input), and does not when it is another weight (the

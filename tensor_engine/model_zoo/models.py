@@ -391,6 +391,22 @@ def tied_roundtrip(tied: bool = True) -> Graph:
     return g
 
 
+def gated_router_stream() -> Graph:
+    """A pre-norm stream whose block reads a fixed-size RMS-normed projection K (n -> f) and writes it back through O
+    (f -> n); after it a router R (n -> k) gates k copies of an expert's output (its gradient sums over the width: a
+    CLT sum at init), read out by W_out."""
+    g = Graph()
+    d_in, n, f, k = g.dim("in"), g.dim("hidden", width=1), g.dim("f"), g.dim("k")
+    s = g.stream(g.linear(g.input("x", d_in), n, "U"), "stream", depth=Mono.of(depth=1))
+    kv = g.norm(g.linear(g.norm(s, "z", gain=False), f, "K"), "kv", gain=False)
+    s = g.residual(s, g.linear(kv, n, "O"), "res")
+    zf = g.norm(s, "zf", gain=False)
+    w = g.act(g.linear(zf, k, "R"), "sigmoid", name="w")
+    e = g.expand(g.act(g.linear(zf, n, "E"), "tanh", name="e"), (k, n), "experts")
+    g.loss(g.linear(g.mix(w, e, k, "y"), k, "W_out"))
+    return g
+
+
 def prenorm_tanh_stack(alpha) -> Graph:
     """A pre-norm residual stack with a tanh MLP block: a dense-free input -> U -> stream -> [RMS norm (no gain) -> tanh ->
     W] added to the stream with the imposed multiplier L^-alpha over L = depth blocks -> v (fixed output)."""

@@ -2540,18 +2540,21 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-           injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None):
+           injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None,
+           cut: frozenset[str] = frozenset()):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
     tensors besides the parameters' updates (`provenance.built_parts`). ``forward``: init scales to read instead of
-    propagating them (`state`). Returns the evaluation context (with its issues and deviations), forward scales, changes
-    per channel and the streams' changes."""
+    propagating them (`state`). ``cut``: tensors whose change is dropped (`provenance.built_parts`: no built part).
+    Returns the evaluation context (with its issues and deviations), forward scales, changes per channel and the
+    streams' changes."""
     flows = copies.flows(graph)
     deviations = {(t, f.axis): ONE if t.producer is None else None
                   for f in flows for t in graph.tensors.values() if t.name in f.tensors}
     for _ in range(MAX_STREAM_ITERATIONS):
-        ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward)
+        ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward,
+                                                   cut)
         found = _trained_deviations(graph, flows, fwd, change, scales, ctx)
         if found == deviations:
             return ctx, fwd, change, streams
@@ -2563,7 +2566,8 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
 
 
 def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-                   injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None):
+                   injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None,
+                   cut: frozenset[str] = frozenset()):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their fixed point."""
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
@@ -2572,7 +2576,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         ctx = _EvalContext(graph, assumptions, factors)
         ctx.deviations = deviations
         ctx.weak_params = weak
-        fwd, change, updated = _propagate(graph, scales, ctx, streams, injected, forward)
+        fwd, change, updated = _propagate(graph, scales, ctx, streams, injected, forward, cut)
         if updated == streams:
             break
         interior = interior + 1 if _on_axes(updated) == _on_axes(streams) else 0
@@ -2874,10 +2878,11 @@ def _in_stream(op: Op) -> bool:
 
 
 def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, streams: dict[str, Mono],
-               injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None):
+               injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None,
+               cut: frozenset[str] = frozenset()):
     """One forward sweep. Returns scales per tensor and the updated stream changes. ``injected``: a change entering at a
     tensor (a random rotation of an upstream change: the "local" channel) besides the parameters' updates. ``forward``:
-    the init scales, by tensor name, read instead of propagated."""
+    the init scales, by tensor name, read instead of propagated. ``cut``: tensors whose change is dropped."""
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
     fwd: dict[Tensor, Mono] = {}
     change: dict[Tensor, dict] = {}
@@ -2919,6 +2924,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             selected = streams.get(stream, updated[stream])
             change[out] = {**NO_CHANGE, **selected}
             attained = change[out] if whole else NO_CHANGE
+        elif out.name in cut:
+            change[out] = attained = NO_CHANGE
         else:
             change[out] = {c: mono_max(terms[c]) for c in CHANNELS}
             attained = change[out]

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Mono, Propagation, derive_for, rules, solve
+from tensor_engine.assumptions import INDEPENDENT_WEIGHTS, GradientScale
 from tensor_engine.exponents import ONE
 from tensor_engine import provenance
 from tensor_engine.provenance import (built_parts, contractions, damp_propagation, derive_propagation,
@@ -22,6 +23,7 @@ from tests.propagation_cases import derived_from
 
 F = Fraction
 W = Mono.of(width=1)
+L = Mono.of(depth=1)
 
 
 def full_built() -> Assumptions:
@@ -127,6 +129,24 @@ def test_a_stop_gradient_input_has_nothing_built_through_the_weight():
     # the init the CLT reading allows: sigma + fi/2 <= 0 (n^-1/2) instead of the coherent sigma + fi <= 0 (n^-1)
     assert (r.sigma, r0.sigma) == (W * F(-1, 2), W * -1)
     assert d.issues == []
+
+
+def test_a_change_built_through_another_weight_is_not_built_through_this_one():
+    """`gated_router_stream`: the router R's gradient is a CLT sum over the width at init, so at the first step only an
+    n^-1/2 share of the stream's change is built through R^T (measured CLT: `test_propagation_measured.py`). The
+    fixed-size K's own update, renormalised, and the coherent gain of K's own share moved the stream by O(1) whatever
+    R built; read as built through R (the old reading: share 1) it made R's whole input change built. K's input change
+    is built through K^T by its block only (L^-1 of the stream's gradient), not by the readers after the stream."""
+    d = derive_for(M.gated_router_stream(), ADAM)
+    first = solve._derived_propagation(replace(d.assumptions, gradient_scale=GradientScale.INIT, propagation=None),
+                                       lambda a: solve._evaluate(d.graph, d.scales, a, d.evaluated_factors))
+    assert first.assumptions.propagation == Propagation((("K", L * -1), ("R", W * F(-1, 2))))
+    assert d.assumptions.propagation == Propagation((("K", L * -1),))
+    assert INDEPENDENT_WEIGHTS in d.stated and d.issues == []
+
+
+def test_a_fixed_size_tensor_carries_no_built_part():
+    assert provenance.fixed_size(M.gated_router_stream()) == {"K", "kv", "R", "w", "W_out"}
 
 
 def test_a_given_propagation_is_used_as_is():
