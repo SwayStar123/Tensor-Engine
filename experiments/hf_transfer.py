@@ -760,6 +760,12 @@ def _shift(fits: list[Fit]) -> float | None:
     return None if proxy is None or far is None else far - proxy
 
 
+def _tuned_row(runs: Runs, arm: str, cond: tuple, fit: Fit, seeds: tuple) -> dict | None:
+    """The arm's seed-averaged best grid point, with the fit's reason if that point is not a bracketed optimum."""
+    row = _test_at(runs, arm, cond, fit.best, seeds)
+    return row and {**row, "why": fit.why}
+
+
 def _claim(a: dict | None, b: dict | None) -> dict | None:
     return transfer_claim(a["test"], b["test"]) if a and b else None
 
@@ -775,7 +781,7 @@ def transfer_summary(runs: Runs, p: Protocol, sweep: str, fits: dict[str, list[F
     grid point), the optimum shifts and the claims between arms."""
     cond = target(p, sweep)
     transfer = {arm: _test_at(runs, arm, cond, k, transfer_seeds(p, arm)) for arm, k in transfer_indices(fits).items()}
-    tuned = {arm: _test_at(runs, arm, cond, f[-1].best, arm_seeds(p, arm)) for arm, f in fits.items()}
+    tuned = {arm: _tuned_row(runs, arm, cond, f[-1], arm_seeds(p, arm)) for arm, f in fits.items()}
     shift = {arm: _shift(f) for arm, f in fits.items()}
     if sweep == "L":                           # muP is width-only: on the depth sweep it is SP
         for table in (transfer, tuned, shift):
@@ -792,7 +798,8 @@ def analyze_model(runs: Runs, p: Protocol) -> dict:
         axis = [math.log2(c[AXIS[sweep]]) for c in conds]
         fits = sweep_fits(runs, p, sweep)
         arms = {arm: arm_stats(axis, f) for arm, f in fits.items()}
-        summary[sweep] = {"conditions": [list(c) for c in conds], "arms": arms, "gate": gate(sweep, arms),
+        summary[sweep] = {"conditions": [list(c) for c in conds], "arms": arms,
+                          "gate": gate(sweep, arms) if len(conds) >= MIN_SLOPE_POINTS else None,   # else no slope
                           "complete": all(f.why != "incomplete" for arm_fits in fits.values() for f in arm_fits),
                           **transfer_summary(runs, p, sweep, fits)}
         for stats in arms.values():
@@ -801,10 +808,12 @@ def analyze_model(runs: Runs, p: Protocol) -> dict:
 
 
 def width_verdict(summary: dict) -> bool | None:
-    """'Transfers along width': both models pass the W gate; None while a model or its W sweep is incomplete."""
-    if not all(m in summary and "W" in summary[m] and summary[m]["W"]["complete"] for m in MODELS):
+    """'Transfers along width': both models pass the W gate; None while a model or its W sweep is incomplete, or
+    when the protocol's W sweep is too short for a gate."""
+    sweeps = [summary[m].get("W") if m in summary else None for m in MODELS]
+    if not all(w and w["complete"] and w["gate"] is not None for w in sweeps):
         return None
-    return all(summary[m]["W"]["gate"]["pass"] for m in MODELS)
+    return all(w["gate"]["pass"] for w in sweeps)
 
 
 def _json_safe(x):
@@ -855,7 +864,8 @@ def _transfer_table(s: dict) -> list[str]:
     for name, r in rows.items():
         cells = ["n/a"] * 4
         if r:
-            cells = [_fmt(r["log2_lr"], 1), str(r["seeds"]), _fmt(r["mean"], 4), _fmt(r["range"], 4)]
+            lr = _fmt(r["log2_lr"], 1) + (f" ({r['why']})" if r.get("why") else "")
+            cells = [lr, str(r["seeds"]), _fmt(r["mean"], 4), _fmt(r["range"], 4)]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return lines
 
@@ -874,15 +884,19 @@ def format_summary(summary: dict) -> str:
         for sweep, s in summary[model].items():
             g = s["gate"]
             lines += [f"\n### {model} {sweep} sweep (optimum log2 lr per condition)", "", *_optimum_table(sweep, s)]
-            lines.append(f"\nGate {sweep}: **{g['verdict']}** {g['checks']}"
-                         + (f"; reading: {g['reading']}" if g.get("reading") else "")
-                         + ("" if s["complete"] else "; sweep incomplete"))
+            if g:
+                lines.append(f"\nGate {sweep}: **{g['verdict']}** {g['checks']}"
+                             + (f"; reading: {g['reading']}" if g.get("reading") else "")
+                             + ("" if s["complete"] else "; sweep incomplete"))
+            elif not s["complete"]:
+                lines.append("\nSweep incomplete")
             lines += ["", f"Transfer at target d{s['target'][0]} L{s['target'][1]} (test loss):", "",
                       *_transfer_table(s), ""]
             lines += [_claim_line(name, c) for name, c in s["claims"].items()]
             lines.append("Optimum shift, target - proxy (octaves): "
                          + ", ".join(f"{arm} {_fmt(x)}" for arm, x in s["shift"].items()))
-    lines.append(f"\nTransfers along width (both models): {summary['transfers_along_width']}")
+    if any(s.get("W", {}).get("gate") for m, s in summary.items() if m in MODELS):
+        lines.append(f"\nTransfers along width (both models): {summary['transfers_along_width']}")
     return "\n".join(lines)
 
 
@@ -979,6 +993,8 @@ def main(argv=None) -> None:
     args = ap.parse_args(argv)
     if args.command == "run" and args.model == "vit" and args.data is None:
         ap.error("--data (the CIFAR-10 python batches folder) is required for vit")
+    if args.command == "run" and args.followup and args.sweep not in FOLLOWUP["sweeps"]:
+        ap.error(f"--followup runs only the sweeps {FOLLOWUP['sweeps']}, not {args.sweep}")
     if args.command == "run":
         p = Protocol(steps=args.steps, **(FOLLOWUP if args.followup else {}))
         run_sweep(p, args.model, args.sweep, args.out, args.workers, args.data)

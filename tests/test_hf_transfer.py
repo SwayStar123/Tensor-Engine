@@ -219,6 +219,12 @@ def test_width_verdict_needs_both_models_complete():
     assert h.width_verdict({"llama": sweep(False), "vit": sweep(True, complete=False)}) is None
 
 
+def test_width_verdict_is_none_for_a_protocol_without_a_gate():
+    ungated = {"W": {"gate": None, "complete": True}}
+    assert h.width_verdict({"llama": ungated, "vit": ungated}) is None
+    assert h.width_verdict({"llama": ungated, "vit": {"W": {"gate": {"pass": True}, "complete": True}}}) is None
+
+
 def test_a_sweep_is_complete_only_when_every_arm_has_every_condition():
     runs = {(arm, w, 2): {} for arm in ("sp", "mup", "engine") for w in P.widths}
     for key in runs:
@@ -604,10 +610,7 @@ def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
         s = summary[model][sweep]
         assert set(s["arms"]) == arms and set(s["transfer"]) == set(s["tuned"]) == {"sp", "mup", "engine"}
         assert s["complete"] and set(s["claims"]) == set(h.CLAIMS)
-        gate = s["gate"]
-        assert gate["pass"] == all(gate["checks"].values())
-        noise = " (noise-limited)" if gate["noise_limited"] else ""
-        assert gate["verdict"] == ("pass" if gate["pass"] else "fail") + noise
+        assert s["gate"] is None                                          # two conditions per sweep: no slope
     assert summary["transfers_along_width"] is None                       # the other model has not run
     assert "Rules" in (out / f"engine_{model}.txt").read_text()
     assert all(path.stat().st_size > 0 for path in h.plot(out))
@@ -622,8 +625,8 @@ def test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm(model, toy_e
     summary = h.analyze(tmp_path)[model]
     assert list(summary) == ["W"] and summary["W"]["complete"]
     assert [r["seeds"] for r in summary["W"]["tuned"].values()] == [3, 3, 3]
-    assert all(r["seeds"] == 3 for r in summary["W"]["transfer"].values() if r)    # none if the proxy optimum is open
-    assert all(c["seeds"] == [3, 3] for c in summary["W"]["claims"].values() if c)
+    assert summary["W"]["claims"]["Tuned engine vs tuned muP"]["seeds"] == [3, 3]    # tuned rows always exist
+    assert summary["W"]["gate"] is None                                              # two widths: no slope, no gate
     assert all(path.stat().st_size > 0 for path in h.plot(tmp_path))
 
 
@@ -702,6 +705,13 @@ def test_cli_followup_builds_the_followup_protocol_and_keeps_steps(monkeypatch):
     assert seen == [h.Protocol(steps=5), dataclasses.replace(FOLLOWUP_P, steps=5)]
 
 
+def test_cli_followup_refuses_a_sweep_outside_the_protocol_before_any_pool_starts(monkeypatch, capsys):
+    monkeypatch.setattr(h, "run_sweep", lambda *args: pytest.fail("a pool was started"))
+    with pytest.raises(SystemExit):
+        h.main(["run", "--model", "llama", "--sweep", "L", "--followup"])
+    assert "--followup runs only the sweeps ('W',), not L" in capsys.readouterr().err
+
+
 def test_protocol_files_from_before_the_new_fields_still_read_as_the_default(tmp_path):
     saved = {k: v for k, v in dataclasses.asdict(P).items() if k not in ("matched_policies", "sweeps")}
     (tmp_path / "protocol.json").write_text(json.dumps(saved))
@@ -745,11 +755,27 @@ def test_followup_report_rows_claims_and_shifts_on_a_landscape_with_known_answer
     assert claims["Engine vs tuned SP"]["gap"] == pytest.approx(0.1)               # transfer 1.6 vs tuned SP 1.5
     assert claims["Engine vs muP transfer"]["gap"] == pytest.approx(0.099)
     assert claims["Tuned engine vs tuned muP"]["gap"] == pytest.approx(-0.001)
+    assert w["gate"] is None and h.analyze(tmp_path)["transfers_along_width"] is None
     text = h.format_summary(h.analyze(tmp_path))
+    assert "Gate" not in text and "Transfers along width" not in text
     assert "Engine vs tuned SP: does not match (gap +0.1000, tolerance 0.0000, seeds 3 vs 3)" in text
     assert "Tuned engine vs tuned muP: does not match (gap -0.0010, tolerance 0.0000, seeds 3 vs 3)" in text
     assert "Optimum shift, target - proxy (octaves): sp -1.00, mup 0.00, engine 1.00" in text
     assert "| engine tuned | -8.0 | 3 | 1.5000 | 0.0000 |" in text and "| mup tuned | -9.0 | 3 | 1.5010 |" in text
+
+
+def test_tuned_row_carries_the_reason_when_its_best_point_is_not_a_bracketed_optimum():
+    runs = {}
+    for arm in ("sp", "engine"):
+        for width in P.widths:
+            edge = arm == "sp" and width == P.widths[-1]
+            fill(runs, (arm, width, 2), (lambda k, s: -k * h.LOG2_STEP) if edge else bowl(-9.0))
+    out = h.transfer_summary(runs, P, "W", h.sweep_fits(runs, P, "W"))
+    assert out["tuned"]["sp"]["why"] == "edge" and out["tuned"]["engine"]["why"] is None
+    assert out["tuned"]["mup"] is None                                    # not run: no row, so no reason
+    table = h._transfer_table(out)
+    assert any(line.startswith("| sp tuned | ") and "(edge)" in line.split("|")[2] for line in table)
+    assert not any("engine tuned" in line and "(" in line for line in table)
 
 
 def selections(runs, p):
