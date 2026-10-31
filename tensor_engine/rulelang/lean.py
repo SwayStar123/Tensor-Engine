@@ -51,7 +51,8 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Var):
         return f"(.var .{camel(n.name)})"
     if isinstance(n, Item):
-        return f"(.item .{n.what})"
+        slot = "none" if n.slot is None else f"(some {_string(n.slot)})"
+        return f"(.item .{camel(n.what)} {slot})"
     if isinstance(n, Each):
         return f"(.each {n.first} {expr(n.body, names)})"
     if isinstance(n, Attr):
@@ -102,7 +103,9 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Deviation):
         return f"(.deviation {n.input} {_string(n.axis)})"
     if isinstance(n, Regime):
-        operand = "(.orElse (.var .sigma) (.var .grown))" if n.input_index is None else f"(.input {n.input_index})"
+        operand = ("(.orElse (.var .sigma) (.var .grown))" if n.input_index is None
+                   else expr(Item("input", n.input_index)) if isinstance(n.input_index, str)
+                   else f"(.input {n.input_index})")
         return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'})"
     if isinstance(n, Emit):
         return f"(.emit {_string(n.channel)} {expr(n.e, names)})"

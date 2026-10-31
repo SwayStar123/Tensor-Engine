@@ -25,16 +25,15 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from .. import provenance, rulelang
+from ..assumptions import Coherence, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import Law, averaged
-from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA_RULE_BACKWARD_KEY,
-                      DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE, DELTA_RULE_CONTRACTION,
-                      DELTA_RULE_READOUT_MOMENT, DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL)
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
-from .base import Primitive, RegimeRead
+from ..rulelang import (G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Flag, If, Item, Le, Let, Need, Not, Or,
+                        Ref, Regime, Require, Str, Sum, SumGains, Term, claim, present, present_, str_eq)
+from .base import Primitive
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -76,7 +75,86 @@ INTEGRABLE_READ = Stated(
     "test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient). A rule that is linear in the gradient "
     "(SGD) sized from the bulk then over-steps those heads")
 
-SLOTS = ("q", "k", "v", "beta", "decay")
+
+def _slot(name: str) -> Need:
+    return Need(Item("input", name), f"slot {name}")
+
+
+QUERY, KEY, VALUE = _slot("q"), _slot("k"), _slot("v")
+WRITE = Else(Item("input", "beta"), ONE_)           # beta, or 1 for an op without one
+KEY_SIZE, VALUE_SIZE = Item("feature_size", "q"), Item("feature_size", "v")
+MEMORY = Need(Attr("memory"), "attrs[memory]")
+# the memory's sum (claims.DELTA_RULE_READOUT_MOMENT at weight and value 1): its count aligned, its root independent
+MOMENT = claim("DELTA_RULE_READOUT_MOMENT", size=MEMORY, weight=ONE_, value=ONE_)
+
+
+def _gain(size, how) -> Term:
+    return Term(SumGains(size, how), 0, 1)
+
+
+def _memory_gain(how) -> If:
+    return If(str_eq(how, "aligned"), Term(MOMENT, 0, 2), Term(MOMENT, 1, 2))
+
+
+COHERENT = Or(Flag("same_inputs"), Flag("init_coherent"))      # q and k are one tensor, or coherent at init
+FORWARD = Do(
+    If(present_(Item("input", "decay")), Regime("decay", "decay"), NOTHING),
+    Do(If(Flag("erase"),
+          Require(claim("DELTA_RULE_CONTRACTION", beta=WRITE, k=KEY, size=KEY_SIZE),
+                  "{name}: beta ||k||^2 = O(1) keeps the delta rule's transition a contraction "
+                  "(claims.DELTA_RULE_CONTRACTION)"), NOTHING),
+       claim("DELTA_RULE_UNROLL", beta=WRITE, q=QUERY, k=KEY, v=VALUE,
+             key_sum=If(COHERENT, _gain(KEY_SIZE, "aligned"), _gain(KEY_SIZE, "independent")),
+             memory_sum=Term(MOMENT, 1, 2))))
+
+
+def _change(name: str) -> Slot:
+    return Item("change", name)
+
+
+def _unroll(**changed) -> Claim:
+    """The read's product with one input's change in place of its value (no such change: no term)."""
+    args = dict(beta=WRITE, q=QUERY, k=KEY, v=VALUE, key_sum=Ref("key"), memory_sum=Ref("memory"))
+    return present("DELTA_RULE_UNROLL", **{**args, **changed})
+
+
+# first order in the inputs' changes, learned ones aligned with what the sums read; the state's scale is memory x write
+STATE = Term(claim("DELTA_RULE_STATE_BOUND", memory=Ref("memory"), write=Sum(WRITE, KEY, VALUE)), 0, 1)
+DELTA = Let("key", _gain(KEY_SIZE, Str("activation_alignment")),
+            Let("memory", _memory_gain(Str("activation_alignment")),
+                Let("state", STATE, Cat(
+                    *(_unroll(**{name: _change(name)}) for name in ("q", "k", "v", "beta")),
+                    # a decay change rescales the state at each step, summed over the memory and read by q
+                    Sum(QUERY, Ref("key"), Ref("memory"), _change("decay"), Ref("state")),
+                    # the erasure beta k (k . S) changes with k (either factor) and with beta
+                    If(Flag("erase"), Cat(
+                        Sum(QUERY, Ref("key"), Ref("memory"), _change("k"), WRITE, KEY, Ref("key"), Ref("state")),
+                        Sum(QUERY, Ref("key"), Ref("memory"), _change("beta"), KEY, KEY, Ref("key"), Ref("state"))),
+                        NOTHING)))))
+
+
+def _paths(name: str, **args):
+    """A gradient's write path, and its erasure path when the op erases."""
+    return Let("paths", claim(name, **args),
+               Cat(Term(Ref("paths"), 0, 2), If(Flag("erase"), Term(Ref("paths"), 1, 2), NOTHING)))
+
+
+# the decay has no key channel (one per head): its size falls below the query's
+SCALAR_DECAY = Not(Le(Item("size", "q"), Item("size", "decay")))
+
+
+_GRADIENT = dict(beta=WRITE, q=QUERY, k=KEY, v=VALUE, g=G, key_sum=Ref("key"), value_sum=Ref("value"),
+                 memory_sum=Ref("memory"))
+GRADIENT = Let("key", _gain(KEY_SIZE, Str("gradient_coherence")),
+               Let("value", _gain(VALUE_SIZE, Str("gradient_coherence")),
+                   Let("memory", _memory_gain(Str("gradient_coherence")),
+                       Case(Str("slot"), (
+                           (("q",), claim("DELTA_RULE_BACKWARD_QUERY", **_GRADIENT)),
+                           (("k",), _paths("DELTA_RULE_BACKWARD_KEY", **_GRADIENT)),
+                           (("v",), claim("DELTA_RULE_BACKWARD_VALUE", **_GRADIENT)),
+                           (("beta",), _paths("DELTA_RULE_BACKWARD_BETA", **_GRADIENT)),
+                           (("decay",), _paths("DELTA_RULE_BACKWARD_DECAY", **_GRADIENT,
+                                               channel_sum=If(SCALAR_DECAY, Ref("key"), ONE_))))))))
 
 
 def _contraction_certificate(tensor: Tensor):
@@ -112,10 +190,6 @@ class DeltaRule(Primitive):
         "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "
         "second moments of the gradient")
     assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, GRADIENT_INDEPENDENCE, INTEGRABLE_READ)
-
-    claims = ("DELTA_RULE_UNROLL", "DELTA_RULE_CONTRACTION", "DELTA_RULE_STATE_BOUND", "DELTA_RULE_READOUT_MOMENT",
-              "DELTA_RULE_BACKWARD_QUERY", "DELTA_RULE_BACKWARD_VALUE", "DELTA_RULE_BACKWARD_KEY",
-              "DELTA_RULE_BACKWARD_BETA", "DELTA_RULE_BACKWARD_DECAY")
 
     builders = ("delta_rule",)
 
@@ -158,69 +232,20 @@ class DeltaRule(Primitive):
                          erase=bool(erase), slots=tuple(slots))
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def declared_regime_reads(self, op):
-        slots = op.attrs["slots"]
-        return (RegimeRead(slots.index("decay"), "decay"),) if "decay" in slots else ()
+    rule_set = rulelang.RuleSet("delta_rule", forward=FORWARD, delta=DELTA, backward=Each(GRADIENT))
+    claims = rule_set.claims()
 
-    def forward(self, op, xs, p, ctx):
-        x = _parts(op, xs)
-        key_size, _, memory = _sizes(op)
-        b = x.get("beta", ONE)
-        if "decay" in x:
-            if not memory.le(ONE):
-                gate = op.inputs[op.attrs["slots"].index("decay")]
-                certificate = _contraction_certificate(gate)
-                if certificate is not None and certificate.execution_dtype == "float32":
-                    ctx.issue(f"{op.output.name}: delta_rule declares growing memory {memory} next to a decay gate "
-                              f"whose primitive rule establishes the float32 contraction gap {certificate.gap:g}")
-                else:
-                    ctx.issue(f"{op.output.name}: delta_rule growing memory {memory} is unresolved: the decay gate's "
-                              "primitive rule does not establish a contraction gap")
-        if op.attrs["erase"]:
-            (stability,) = DELTA_RULE_CONTRACTION.exponent(beta=b, k=x["k"], size=key_size)
-            ctx.require_le(stability, ONE, f"{op.output.name}: beta ||k||^2 = O(1) keeps the delta rule's transition "
-                                           "a contraction (claims.DELTA_RULE_CONTRACTION)")
-        # q . Phi k_s over dk: a CLT sum at init, unless q and k are one tensor or coherent at init (shared sources)
-        coherent = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, ctx.assumptions)
-        key = rules.aligned_gain(key_size, Coherence.ALIGNED if coherent else Coherence.INDEPENDENT)
-        return DELTA_RULE_UNROLL.exponent(beta=b, q=x["q"], k=x["k"], v=x["v"], key_sum=key,
-                                          memory_sum=_memory_gain(memory, Coherence.INDEPENDENT))
-
-    def delta(self, op, xs, dxs, p, ctx):
-        x, d = _parts(op, xs), _parts(op, dxs)
-        key_size, _, memory = _sizes(op)
-        how = ctx.assumptions.activation_alignment         # learned changes align with what the sums read
-        key, mem = rules.aligned_gain(key_size, how), _memory_gain(memory, how)
-        b = x.get("beta", ONE)
-        base = dict(beta=b, q=x["q"], k=x["k"], v=x["v"], key_sum=key, memory_sum=mem)
-        terms = []
-        for slot in ("q", "k", "v", "beta"):               # one input's change in the read's product
-            if d.get(slot) is not None:
-                terms += DELTA_RULE_UNROLL.exponent(**{**base, slot: d[slot]})
-        (state,) = DELTA_RULE_STATE_BOUND.exponent(memory=mem, write=b + x["k"] + x["v"])
-        if d.get("decay") is not None:
-            # a decay change rescales the state at each step (dalpha S), summed over the memory and read by q
-            terms.append(x["q"] + key + mem + d["decay"] + state)
-        if op.attrs["erase"]:
-            # the erasure beta k (k . S) changes with k (either factor) and with beta, summed over the memory and read
-            for slot, change in (("k", d.get("k")), ("beta", d.get("beta"))):
-                if change is not None:
-                    other = b if slot == "k" else x["k"]
-                    terms.append(x["q"] + key + mem + change + other + x["k"] + key + state)
-        return terms
-
-    def backward(self, op, xs, g, p, factor, a):
-        x = _parts(op, xs)
-        key_size, value_size, memory = _sizes(op)
-        how = Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
-        key = rules.aligned_gain(key_size, how)
-        common = dict(beta=x.get("beta", ONE), q=x["q"], k=x["k"], v=x["v"], g=g, key_sum=key,
-                      value_sum=rules.aligned_gain(value_size, how), memory_sum=_memory_gain(memory, how),
-                      channel_sum=key if _scalar_decay(op) else ONE)
-        paths = 2 if op.attrs["erase"] else 1               # write path, and erasure path
-        claims = {"q": DELTA_RULE_BACKWARD_QUERY, "k": DELTA_RULE_BACKWARD_KEY, "v": DELTA_RULE_BACKWARD_VALUE,
-                  "beta": DELTA_RULE_BACKWARD_BETA, "decay": DELTA_RULE_BACKWARD_DECAY}
-        return [mono_max(claims[slot].exponent(**common)[:paths]) for slot in op.attrs["slots"]]
+    def issues(self, op):
+        memory = op.attrs["memory"]
+        if "decay" not in op.attrs["slots"] or memory.le(ONE):
+            return ()
+        gate = op.inputs[op.attrs["slots"].index("decay")]
+        certificate = _contraction_certificate(gate)
+        if certificate is not None and certificate.execution_dtype == "float32":
+            return (f"{op.output.name}: delta_rule declares growing memory {memory} next to a decay gate "
+                    f"whose primitive rule establishes the float32 contraction gap {certificate.gap:g}",)
+        return (f"{op.output.name}: delta_rule growing memory {memory} is unresolved: the decay gate's "
+                "primitive rule does not establish a contraction gap",)
 
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions
@@ -447,27 +472,6 @@ def conformance_graph() -> Graph:
     y = g.reshape(o, (hv,), "merge")
     g.loss(g.linear(y, out, "W_out"))
     return g
-
-
-def _parts(op, values) -> dict:
-    """The op's inputs (or their scales / changes) by slot: q, k, v, and beta / decay when present."""
-    return dict(zip(op.attrs["slots"], values))
-
-
-def _sizes(op) -> tuple[Mono, Mono, Mono]:
-    """(dk, dv, memory) as exponents."""
-    return op.inputs[0].dims[-1].size, op.inputs[2].dims[-1].size, op.attrs["memory"]
-
-
-def _scalar_decay(op) -> bool:
-    slots = op.attrs["slots"]
-    return "decay" in slots and op.inputs[slots.index("decay")].dims != op.inputs[0].dims
-
-
-def _memory_gain(memory: Mono, how) -> Mono:
-    """The gain of the sum over the memory's positions (claims.DELTA_RULE_READOUT_MOMENT): its count when aligned,
-    its square root for uncorrelated terms."""
-    return memory * DELTA_RULE_READOUT_MOMENT.coef(0 if how == Coherence.ALIGNED else 1, "size")
 
 
 # ----- the scan unrolled over source positions (`DeltaRule.limit`): arrays (B, S sources, *lead, dk), per-position

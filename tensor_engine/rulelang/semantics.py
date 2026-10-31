@@ -15,7 +15,7 @@ from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, 
                EffectiveCount, Else, Emit, Expr, Fail, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not, Or,
                PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Seen, Str, StrIn, Sub, Sum,
                SumGains, Term, Unit, UpdateGains, Var)
-from .vocabulary import FLAGS, ITEMS, STRS, VARS
+from .vocabulary import FLAGS, ITEMS, STRS, VARS, current_item, slot_index
 
 _recording: list[set] = []
 
@@ -165,7 +165,8 @@ def _eval_Var(node, env) -> list:
 
 
 def _eval_Item(node, env) -> list:
-    return _terms(ITEMS[node.what](env))
+    index = current_item(env) if node.slot is None else slot_index(env.op, node.slot)
+    return [] if index is None else _terms(ITEMS[node.what](env, index))
 
 
 def _items(first: int, env):
@@ -311,14 +312,25 @@ def _eval_Deviation(node, env) -> list:
     return _deviation(env, node) or []
 
 
+def _regime_input(node: Regime, op) -> int | None:
+    """The input a `Regime` reads (None: the parameter, or the op has no input of that name)."""
+    return slot_index(op, node.input_index) if isinstance(node.input_index, str) else node.input_index
+
+
 def _eval_Regime(node, env) -> list:
     gain = _one(evaluate(node.gain, env), "regime gain")
-    if node.input_index is None and env.p is None:
-        raise DerivationError(f"{env.op.kind} op {env.op.output.name!r} declares its parameter as a regime read, "
-                              "but has none")
-    operand = env.p.grown if node.input_index is None and env.p.sigma is None else (
-        env.p.sigma if node.input_index is None else env.xs[node.input_index])
-    rules._regime(env.ctx, env.op, operand, node.input_index, node.what, node.saturates, gain)
+    index = _regime_input(node, env.op)
+    if node.input_index is None:
+        if env.p is None:
+            raise DerivationError(f"{env.op.kind} op {env.op.output.name!r} declares its parameter as a regime read, "
+                                  "but has none")
+        operand = env.p.grown if env.p.sigma is None else env.p.sigma
+    elif index is None:
+        raise DerivationError(f"{env.op.kind} op {env.op.output.name!r} declares the regime read of its input "
+                              f"{node.input_index!r}, but has none")
+    else:
+        operand = env.xs[index]
+    rules._regime(env.ctx, env.op, operand, index, node.what, node.saturates, gain)
     return []
 
 
@@ -460,7 +472,7 @@ def regime_reads(rs: RuleSet, op) -> tuple:
                lambda: recorder.factor(op))
     for effect in effects:
         evaluate(effect, env)
-    divisors = {(n.input_index, n.what) for n in walk(rs.forward) if isinstance(n, Regime) and n.divisor}
+    divisors = {(_regime_input(n, op), n.what) for n in walk(rs.forward) if isinstance(n, Regime) and n.divisor}
     return tuple(RegimeRead(*read, divisor=read[:2] in divisors) for read in recorder.reads)
 
 

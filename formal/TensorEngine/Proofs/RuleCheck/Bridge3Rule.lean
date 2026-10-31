@@ -82,6 +82,7 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
   | attend {op : OpInfo} {a : Assumptions} {ps kx e1 e2 w v : Exp} {xr : List Exp} {p : Option ParamScales}
       {f : Option Exp} {qg qgp qgv qv qvm qw qgm D T : ℝ → ℝ} (hk : op.kind = "attend")
       (hps : op.inputSizes[0]? = some ps) (hkeys : op.keys = some kx)
+      -- the output has v's dims: out - p counts the value dims dp sums over
       (he1 : effectiveCount (op.outputSize.sub ps) (if a.gradientScale = "training" then "aligned" else "independent")
         = pure e1)
       (he2 : effectiveCount kx (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure e2)

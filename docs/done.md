@@ -1,12 +1,17 @@
 # Done
-- **P0.8.2 contract, attend, pool, sink_softmax, concat, depth_read, dropout, depth_stack, depth_push, sinkhorn, route,
-  shortconv and hyper_residual in the rule language (2026-10-30).** 35 of 40 kinds. `rulelang.Each` / `Item` read every input of a variable-arity op (also one
+- **P0.8.2 delta_rule and hyper_residual in the rule language (2026-10-31).** 36 of 40 kinds. `Item(what, slot)` reads an input by the
+  name the op gives it (`attrs["slots"]`; also `feature_size`, the last dim's size, Lean `OpInfo.inFeatures`);
+  `Str("slot")` names the input an `Each` is at, so the per-input backward `Case`s on it. The "growing memory next to a
+  decay gate" diagnostic is `Primitive.issues`, reported once per derivation by `solve`. hyper_residual: vocabulary
+  `defect` and `copy_axis_size` (the dim an op records as its `copy_axis`); `Deviation` / `Seen` / `DeviatingAlong` read
+  the context's copy deviation along that axis (Lean carries input 0 along `copy_axis` only and throws otherwise);
+  `Fail` formats named expressions; an `Acting` whose map is an input (the mixing) reads it as a fixed matrix.
+- **P0.8.2 contract, attend, pool, sink_softmax, concat, depth_read, dropout, depth_stack, depth_push, sinkhorn, route
+  and shortconv in the rule language (2026-10-30).** 34 of 40 kinds. `rulelang.Each` / `Item` read every input of a variable-arity op (also one
   gradient per input as a `backward`, Lean `Backward.each`), `EffectiveCount`, `Prune`, `Scale` by a claim input's
   coefficient and `UPDATE`; vocabulary gains `dominant_input_size`, `stack_depth` (Lean `OpInfo.stackDepth`, any op's
   stream or depth stack), `block_size`, `rows_size`, `per`, `activation_alignment`, `value_independence`, `owns_param`,
-  `same_inputs`, `kernel_size`, `top`, `normalize`, `defect`, `copy_axis_size` and the `factor_unknown` flag (an LP variable: never true in the Mono-only Lean model);
-  `Deviation` / `Seen` / `DeviatingAlong` read the context's copy deviation along an axis the op records (`copy_axis`; Lean
-  carries input 0 along it only and throws otherwise), `Fail` formats named expressions.
+  `same_inputs`, `kernel_size`, `top`, `normalize` and the `factor_unknown` flag (an LP variable: never true in the Mono-only Lean model).
 - **Four-channel Lean rule model (P0.8.4 (A), 2026-10-30).** `Lang.acting` / `actingClaim` route a map's init and
   grown parts as `rules.acting_routes` (one helper with the hand-written kinds), `require` carries its bound, and
   `deltaChannels` / the sweep carry prop and prop_grown separately (streams hold both); the generator emits Acting and

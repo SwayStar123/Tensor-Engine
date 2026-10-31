@@ -452,7 +452,8 @@ def _op_fields(op) -> dict:
          "inserts_constant": "1" if op.kind == "spatial_transform" and inserts_constant(at["transform"]) else "0",
          "normalize": "1" if at.get("normalize") else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
-         "insizes": _l([t.size for t in op.inputs]), "outsize": _m(op.output.size),
+         "insizes": _l([t.size for t in op.inputs]),
+         "infeat": _l([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": _m(op.output.size),
          "oname": _name(op.output.name), "per": at.get("per", "-"),
          # a matrix map of a one-hot graph input is a column lookup (claims.LINEAR_LOOKUP): read at fan-in 1
          "selects": "1" if op.kind in {"linear", "grouped"} and is_lookup_input(op.inputs[0]) else "0"}
@@ -471,12 +472,8 @@ def _op_fields(op) -> dict:
     f["support_over"] = "_" if over is None else _m(over.size)
     f["batched"] = "1" if at.get("batched") else "0"
     f["slots"] = "|".join(at["slots"]) if op.kind == "delta_rule" else "-"
-    f["key_size"] = _m(op.inputs[0].dims[-1].size) if op.kind == "delta_rule" else "_"
-    f["value_size"] = _m(op.inputs[2].dims[-1].size) if op.kind == "delta_rule" else "_"
     f["memory"] = _o(at.get("memory")) if op.kind == "delta_rule" else "_"
     f["erase"] = "1" if at.get("erase") else "0"
-    f["scalar_decay"] = "1" if op.kind == "delta_rule" and "decay" in at["slots"] and \
-        op.inputs[at["slots"].index("decay")].dims != op.inputs[0].dims else "0"
     f["defect"] = _o(at.get("defect"))
     f["copy_axis"] = at["copy_axis"].name if "copy_axis" in at else "-"
     f["copy_axis_size"] = _o(at["copy_axis"].size) if "copy_axis" in at else "_"
@@ -1188,7 +1185,7 @@ def test_every_branch_of_a_modelled_rule_is_exercised():
     # the universe did not collapse: the rules' dispatchers, the primitives' own rules and the grown-part branch are in
     assert taken[GROWN_PART] is True
     files = {arm.file.rsplit("/", 1)[-1] for arm, _ in arms}
-    assert {"rules.py", "attend.py", "mix.py"} <= files, files
+    assert {"rules.py", "mix.py", "hyper_residual.py"} <= files, files
     missing = {arm.key: arm for arm, was_taken in arms if not was_taken}
     unlisted = sorted(set(missing) - set(UNEXERCISED_BRANCHES))
     assert not unlisted, ("branches of the modelled rules no differential query reaches (add a graph or a query that "
@@ -1631,6 +1628,7 @@ def _frontier_variant_queries() -> dict:
     delta_cases = (
         (delta_rule_variant(decay="scalar"), Assumptions(gradient_scale="init")),
         (delta_rule_variant(decay="absent", erase=False), Assumptions()),
+        (delta_rule_variant(erase=False), Assumptions(activation_alignment="independent")),
         (delta_rule_variant(same_qk=True), Assumptions()),
         (delta_rule_variant(gap=True), Assumptions()),
         (delta_rule_variant(transform="identity"), Assumptions()),

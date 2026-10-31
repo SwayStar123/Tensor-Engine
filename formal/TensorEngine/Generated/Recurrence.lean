@@ -9,7 +9,7 @@ namespace TensorEngine
 
 /-- The gated delta-rule scan as executed (`torch_ops.delta_rule`): S_0 = 0, S_{t+1}[i, j] = alpha_t[i] S_t[i, j] - e beta_t k_t[i] sum_l k_t[l] alpha_t[l] S_t[l, j] + beta_t k_t[i] v_t[j], for any decay alpha, write strength beta, erasure switch e, keys k and values v. With the transition products Phi(t, s) (Phi(t, t) = id, Phi(t + 1, s) x = alpha_t (.) x - e beta_t k_t (k_t . (alpha_t (.) x)) for s <= t), exactly: S_t[i, j] = sum_{s < t} beta_s v_s[j] Phi(t, s + 1)(k_s)[i] (the state is the sum of the past rank-one writes, each carried by the later transitions), and the read of any query q is sum_i q_i S_t[i, j] = sum_{s < t} beta_s v_s[j] (q . Phi(t, s + 1) k_s): a score beta_s (q . Phi k_s), a contraction over the n key channels, times the value, summed over the positions. Deterministic, no approximation (the chunked kernels compute the same S_t). Exponent reading: with entry scales N^beta, N^q, N^k, N^v and the gains of the two sums (key_sum over the n channels: n/2 for a CLT sum, n aligned; memory_sum over the effective memory, `delta_rule_readout_moment`), the read's scale is beta + q + k + v + key_sum + memory_sum. Phi carries k_s at most at its own norm (`delta_rule_contraction`), so the reading is an upper bound in that factor, attained while the decay over the memory is Theta(1).
     Used by: the delta_rule primitive's forward (the read as a contraction over the key channels and a sum over the memory's positions) and delta (each input's change replaces it in that product).
-    Read by (generated): primitives.delta_rule.DeltaRule.forward, primitives.delta_rule.DeltaRule.delta. -/
+    Read by (generated): primitives.delta_rule.DeltaRule.rule_set.forward, primitives.delta_rule.DeltaRule.rule_set.delta. -/
 def delta_rule_unroll_identity : Prop :=
   ∀ (n m : ℕ) (e : ℝ) (α : ℕ → Fin n → ℝ) (β : ℕ → ℝ) (k : ℕ → Fin n → ℝ) (v : ℕ → Fin m → ℝ)
     (S : ℕ → Fin n → Fin m → ℝ) (Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ),
@@ -29,7 +29,7 @@ def delta_rule_unroll_scaling : Prop :=
 
 /-- The delta rule's transition on one state column, y -> y - e beta k (k . y) after the decay y = alpha (.) x, as executed: exactly ||y - e beta (k . y) k||^2 = ||y||^2 - e beta (2 - e beta ||k||^2) (k . y)^2 (its eigenvalues are 1 - e beta ||k||^2 along k and 1 across it); ||alpha (.) x||^2 <= amax^2 ||x||^2 for |alpha_i| <= amax; hence for 0 <= e beta and e beta ||k||^2 <= 2 the transition A x = alpha (.) x - e beta k (k . (alpha (.) x)) and its transpose A^T x = alpha (.) (x - e beta k (k . x)) (the backward pass's adjoint recurrence) satisfy ||A x||, ||A^T x|| <= amax ||x||. Deterministic. With an L2-normalised key and beta in [0, 1] (KDA, Gated DeltaNet) the condition holds by construction; with erasure and e beta ||k||^2 > 2 the factor along k exceeds 1 in magnitude and the state grows geometrically. Exponent reading: the scale of beta ||k||^2 with n = N^size key channels of entry scale N^k: beta + 2 k + size; the rule requires it <= 0 (O(1)) for an erasing delta rule.
     Used by: the delta_rule primitive's forward (with erasure: the requirement beta ||k||^2 = O(1) that keeps the transition a contraction; without it the state can grow exponentially along k).
-    Read by (generated): primitives.delta_rule.DeltaRule.forward. -/
+    Read by (generated): primitives.delta_rule.DeltaRule.rule_set.forward. -/
 def delta_rule_contraction_identity : Prop :=
   ∀ (n : ℕ) (e β amax : ℝ) (α k x : Fin n → ℝ),
     (∑ i, (α i * x i - e * β * k i * ∑ l, k l * (α l * x l)) ^ 2
@@ -47,7 +47,7 @@ def delta_rule_contraction_scaling : Prop :=
 
 /-- Any recurrence S_{t+1} = A_t(S_t) + w_t from S_0 = 0 in a normed space whose maps contract by a, ||A_t x|| <= a ||x|| (0 <= a), with writes ||w_t|| <= b: exactly ||S_t|| <= b sum_{i < t} a^i for every t, hence ||S_t|| <= b / (1 - a) for a < 1 (an effective memory of 1 / (1 - a) writes, uniformly in the sequence length) and ||S_t|| <= b t for a <= 1 (no decay: at most linear in the positions). The delta rule's state column is such a recurrence, with a = max alpha under `delta_rule_contraction`'s condition and w_t = beta_t v_t[j] k_t. Deterministic. Exponent reading (column RMS over the key channels): the state's scale is memory + write, with memory the sum's gain over the effective memory (its count when aligned, the bound here; its square root for uncorrelated writes, `delta_rule_readout_moment`) and write = beta + k + v.
     Used by: the delta_rule primitive's backward (the state's scale: memory x write, in the gradients that read the state: the query's, the erasure paths', the decay's).
-    Read by (generated): primitives.delta_rule.DeltaRule.delta. -/
+    Read by (generated): primitives.delta_rule.DeltaRule.rule_set.delta. -/
 def delta_rule_state_bound_identity : Prop :=
   ∀ {E : Type*} [SeminormedAddCommGroup E] (A : ℕ → E → E) (w S : ℕ → E) (a b : ℝ),
     0 ≤ a → (∀ t x, ‖A t x‖ ≤ a * ‖x‖) → (∀ t, ‖w t‖ ≤ b) →
@@ -63,7 +63,7 @@ def delta_rule_state_bound_scaling : Prop :=
 
 /-- A sum over T positions of weights times values, o = sum_s a_s v_s (the read of `delta_rule_unroll` with a_s = beta_s (q . Phi k_s), or the value gradient sum_t a_ts do_t). (1) Deterministic, any weights and values: o^2 <= T sum_s (a_s v_s)^2 (Cauchy-Schwarz): at most T times a term, attained when the terms align (training). (2) For random weights a_s in L^2 that are pairwise uncorrelated, E[a_s a_s'] = 0 for s != s' (mean-zero scores of random sign: at init q_t . Phi k_s is a sum of independent mean-zero products, and its correlation across s needs keys correlated across positions), and fixed values (the values conditioned on, e.g. independent of the weights): exactly E[o^2] = sum_s v_s^2 E[a_s^2]. The values' own correlation across positions does not enter: unlike softmax attention's positive weights (`attend_mean_plus_noise`), random-sign weights decorrelate a common part of the values. Exponent reading with T = N^size terms of scales N^weight, N^value: size + weight + value (aligned) or size/2 + weight + value (uncorrelated weights).
     Used by: the delta_rule primitive's sum over the memory's positions (forward at init: CLT; delta, and backward at the training scale: aligned).
-    Read by (generated): primitives.delta_rule._memory_gain. -/
+    Read by (generated): primitives.delta_rule.DeltaRule.rule_set.forward, primitives.delta_rule.DeltaRule.rule_set.delta, primitives.delta_rule.DeltaRule.rule_set.backward. -/
 def delta_rule_readout_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (a : Fin T → Ω → ℝ) (v : Fin T → ℝ),
@@ -80,7 +80,7 @@ def delta_rule_readout_moment_scaling : Prop :=
 
 /-- The read o = S^T q as executed has the query gradient dq = S do: the derivative at 0 of t -> sum_j do_j sum_i (q_i + t u_i) S_ij is sum_i (S do)_i u_i (any S, q, u, do); and with the unrolled state of `delta_rule_unroll`, S_ij = sum_{s < t} beta_s v_s[j] P_s[i] (P_s = Phi(t, s + 1) k_s), exactly (S do)_i = sum_{s < t} beta_s (v_s . do) P_s[i]: a contraction over the m value channels (v_s . do) summed over the memory's positions. Deterministic. Exponent reading: beta + k + v + g + value_sum + memory_sum (P_s at most k_s's scale, `delta_rule_contraction`).
     Used by: the delta_rule primitive's backward (the query's gradient).
-    Read by (generated): primitives.delta_rule.DeltaRule.backward. -/
+    Read by (generated): primitives.delta_rule.DeltaRule.rule_set.backward. -/
 def delta_rule_backward_query_identity : Prop :=
   (∀ (n m : ℕ) (S : Fin n → Fin m → ℝ) (q u : Fin n → ℝ) (dout : Fin m → ℝ),
     HasDerivAt (fun τ : ℝ => ∑ j, dout j * ∑ i, (q i + τ * u i) * S i j)
@@ -97,7 +97,7 @@ def delta_rule_backward_query_scaling : Prop :=
 
 /-- With the read unrolled (`delta_rule_unroll`), o_t[j] = sum_s c_ts v_s[j] with the scores c_ts = beta_s (q_t . Phi(t, s + 1) k_s) (zero for s >= t), the value gradient is dv_s[j] = sum_t c_ts do_t[j]: the derivative at 0 of t -> sum_{t', j} do_t'[j] sum_s c_t's (v_s[j] + t u_s[j]) is sum_{s, j} (sum_t' c_t's do_t'[j]) u_s[j] (any scores, values, directions and output gradients). Deterministic. It is a sum over the queries that read position s (the memory) of score times gradient, so with `delta_rule_readout_moment` (scores pairwise uncorrelated at init) the exponent reading is beta + q + k + g + key_sum + memory_sum.
     Used by: the delta_rule primitive's backward (the value's gradient).
-    Read by (generated): primitives.delta_rule.DeltaRule.backward. -/
+    Read by (generated): primitives.delta_rule.DeltaRule.rule_set.backward. -/
 def delta_rule_backward_value_identity : Prop :=
   ∀ (T m : ℕ) (c : Fin T → Fin T → ℝ) (v u dout : Fin T → Fin m → ℝ),
     HasDerivAt (fun τ : ℝ => ∑ t, ∑ j, dout t j * ∑ s, c t s * (v s j + τ * u s j))
@@ -111,7 +111,7 @@ def delta_rule_backward_value_scaling : Prop :=
 
 /-- One step of the scan as executed, F(k)[i, j] = alpha_i S_ij - e beta k_i sum_l k_l alpha_l S_lj + beta k_i v_j (S the previous state), paired with the state gradient G (the adjoint recurrence G_s = q_s do_s^T + A_{s+1}^T G_{s+1}, a sum over the memory's later reads, `delta_rule_contraction` for A^T), has the key gradient dk_i = beta sum_j G_ij v_j - e beta (sum_j G_ij (X^T k)_j + sum_j X_ij (G^T k)_j), X = alpha (.) S: the derivative at 0 of t -> sum_ij G_ij F(k + t u)_ij is sum_i dk_i u_i (F is quadratic in k). And dk_i^2 <= 2 (write_i^2 + erase_i^2) for the two paths (no cancellation is assumed, so the max of the two readings bounds the gradient up to a constant). Deterministic. Exponent reading, with G's scale q + g + memory_sum and the state's from `delta_rule_state_bound`: write beta + q + v + g + value_sum + memory_sum; erasure the write's times beta ||k||^2 (beta + 2 k + key_sum) times the memory's sum again: 2 beta + q + 2 k + v + g + value_sum + key_sum + 2 memory_sum (at most the write's while the memory is fixed, by `delta_rule_contraction`'s condition).
     Used by: the delta_rule primitive's backward (the key's gradient: write path, and erasure path when e = 1).
-    Read by (generated): primitives.delta_rule.DeltaRule.backward. -/
+    Read by (generated): primitives.delta_rule.DeltaRule.rule_set.backward. -/
 def delta_rule_backward_key_identity : Prop :=
   ∀ (n m : ℕ) (e β : ℝ) (α k u : Fin n → ℝ) (v : Fin m → ℝ) (S G : Fin n → Fin m → ℝ),
     HasDerivAt (fun τ : ℝ => ∑ i, ∑ j, G i j *
@@ -134,7 +134,7 @@ def delta_rule_backward_key_scaling : Prop :=
 
 /-- One step of the scan, F(beta) = alpha (.) S - e beta k (k^T (alpha (.) S)) + beta k v^T, is affine in beta: the derivative at 0 of t -> sum_ij G_ij F(beta + t)_ij is sum_ij G_ij (k_i v_j - e k_i sum_l k_l alpha_l S_lj) = (G^T k) . (v - e X^T k), the error of the value against the state's prediction at k (the delta rule as an inner gradient step). And its square is at most 2 ((G^T k . v)^2 + (e G^T k . X^T k)^2). Deterministic. Exponent reading (beta per head: the gradient sums over the n key and m value channels): write q + k + v + g + key_sum + value_sum + memory_sum; erasure the write's times beta + 2 k + key_sum + memory_sum.
     Used by: the delta_rule primitive's backward (the write strength's gradient: write path, and erasure path).
-    Read by (generated): primitives.delta_rule.DeltaRule.backward. -/
+    Read by (generated): primitives.delta_rule.DeltaRule.rule_set.backward. -/
 def delta_rule_backward_beta_identity : Prop :=
   ∀ (n m : ℕ) (e β : ℝ) (α k : Fin n → ℝ) (v : Fin m → ℝ) (S G : Fin n → Fin m → ℝ),
     HasDerivAt (fun τ : ℝ => ∑ i, ∑ j, G i j *
@@ -155,7 +155,7 @@ def delta_rule_backward_beta_scaling : Prop :=
 
 /-- One step of the scan is linear in the decay alpha: the derivative at 0 of t -> sum_ij G_ij F(alpha + t u)_ij is sum_i u_i sum_j S_ij (G_ij - e beta k_i sum_l k_l G_lj): the per-channel decay gradient pairs the previous state with the state gradient after the erasure, (I - e beta k k^T) G; a scalar gate (u = 1 on every channel of a head) sums it over the n channels. And each channel's square is at most 2 ((sum_j S_ij G_ij)^2 + (e beta k_i sum_j S_ij (G^T k)_j)^2). Deterministic. Exponent reading (G: q + g + memory_sum; S: beta + k + v + memory_sum, `delta_rule_state_bound`; channel_sum: the scalar gate's sum over channels, 0 per channel): write q + g + beta + k + v + value_sum + 2 memory_sum + channel_sum; erasure the write's times beta + 2 k + key_sum.
     Used by: the delta_rule primitive's backward (the decay's gradient: per channel, or summed for a scalar gate).
-    Read by (generated): primitives.delta_rule.DeltaRule.backward. -/
+    Read by (generated): primitives.delta_rule.DeltaRule.rule_set.backward. -/
 def delta_rule_backward_decay_identity : Prop :=
   ∀ (n m : ℕ) (e β : ℝ) (α k u : Fin n → ℝ) (v : Fin m → ℝ) (S G : Fin n → Fin m → ℝ),
     HasDerivAt (fun τ : ℝ => ∑ i, ∑ j, G i j *

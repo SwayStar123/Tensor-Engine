@@ -1,6 +1,4 @@
 /- The forward rule `rules.primitive.forward` (`forwardPrim`): each op's output scale. Lean core only. -/
-import TensorEngine.Rules.Claims.DeltaRuleContraction
-import TensorEngine.Rules.Claims.DeltaRuleUnroll
 import TensorEngine.Rules.Claims.WeightedSumCoherent
 import TensorEngine.Rules.Claims.WeightedSumOrthogonal
 import TensorEngine.Rules.Gen
@@ -20,21 +18,6 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let claim := if initCoherent op ctx.assumptions then WEIGHTED_SUM_COHERENT else WEIGHTED_SUM_ORTHOGONAL
     return ← claim.exponent [("size", ← need op.over "attrs[over]"), ("weight", x),
       ("x", ← nth xs 1 "xs[1]"), ("factor", ← ctxFactor ctx)]
-  if kind == "delta_rule" then
-    let q ← need (slot op xs "q") "q"
-    let k ← need (slot op xs "k") "k"
-    let v ← need (slot op xs "v") "v"
-    let beta := (slot op xs "beta").getD Exp.one
-    let keySize ← need op.keySize "attrs[key_size]"
-    let memory ← need op.memory "attrs[memory]"
-    if let some decay := slot op xs "decay" then bounded decay
-    if op.erase then
-      let stability ← nth (← DELTA_RULE_CONTRACTION.exponent
-        [("beta", beta), ("k", k), ("size", keySize)]) 0 "stability"
-      requireLe stability Exp.one
-    let how := if op.sameInputs || initCoherent op ctx.assumptions then "aligned" else "independent"
-    return ← DELTA_RULE_UNROLL.exponent [("beta", beta), ("q", q), ("k", k), ("v", v),
-      ("key_sum", ← alignedGain keySize how), ("memory_sum", memoryGain memory "independent")]
   throw s!"NotImplementedError {kind}"
 
 end TensorEngine.Rules

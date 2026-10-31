@@ -23,20 +23,21 @@ inductive Var
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
-  | positions | actionPositions | backwardActionPositions | depth | support | keys | size | top | defect
+  | positions | actionPositions | backwardActionPositions | depth | support | keys | size | top | memory | defect
 
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
-  | structure | depthHow | gradientScale | activationAlignment | valueIndependence | channel | fn | normKind | per
+  | structure | depthHow | gradientScale | gradientCoherence | activationAlignment | valueIndependence | channel | fn | normKind
+  | per | slot
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
-  | hasParam | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize | batched
+  | hasParam | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize | erase | batched
   | copyCommon | insertsConstant | ownsParam | sameInputs
 
-/-- `rulelang.ITEMS`: what an `each` reads of the input it is at. -/
+/-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
-  | input | change | size
+  | input | change | size | featureSize
 
 inductive Str
   | var (v : StrVar)
@@ -49,7 +50,7 @@ inductive Expr
   | input (i : Nat)
   | change (i : Nat)
   | var (v : Var)
-  | item (r : ItemRead)
+  | item (r : ItemRead) (slot : Option String)   -- of the input the op names `slot`, or the one an `each` is at
   | each (first : Nat) (body : Expr)     -- `body` at every input from `first` on, their terms concatenated
   | attr (a : Attr)
   | unit
@@ -194,11 +195,12 @@ def Env.deviatingAlong (env : Env) (axis : String) : RuleM Bool := do
 
 def Env.currentItem (env : Env) : RuleM Nat := need env.item "an item read outside an each"
 
-/-- `rulelang.ITEMS`. -/
-def Env.itemRead (env : Env) : ItemRead → RuleM (List Exp)
-  | .input => do return [← nth env.xs (← env.currentItem) "xs[i]"]
-  | .change => do return (← nth env.dxs (← env.currentItem) "dxs[i]").toList
-  | .size => do return [← nth env.op.inputSizes (← env.currentItem) "inputs[i].size"]
+/-- `rulelang.ITEMS`: what input `i` reads as. -/
+def Env.itemRead (env : Env) (i : Nat) : ItemRead → RuleM (List Exp)
+  | .input => do return [← nth env.xs i "xs[i]"]
+  | .change => do return (← nth env.dxs i "dxs[i]").toList
+  | .size => do return [← nth env.op.inputSizes i "inputs[i].size"]
+  | .featureSize => do return (← nth env.op.inFeatures i "inputs[i].dims[-1].size").toList
 
 def Env.attr (env : Env) : Attr → List Exp
   | .positions => env.op.positions.toList
@@ -209,6 +211,7 @@ def Env.attr (env : Env) : Attr → List Exp
   | .keys => env.op.keys.toList
   | .size => env.op.size.toList
   | .top => env.op.top.toList
+  | .memory => env.op.memory.toList
   | .defect => env.op.defect.toList
 
 def Env.str (env : Env) : Str → RuleM String
@@ -216,12 +219,14 @@ def Env.str (env : Env) : Str → RuleM String
   | .var .structure => structureOf env.op env.ctx.assumptions
   | .var .depthHow => pure (opDepthCoherencePolicy env.op env.ctx.assumptions env.ctx.channel)
   | .var .gradientScale => pure env.ctx.assumptions.gradientScale
+  | .var .gradientCoherence => pure (if env.ctx.assumptions.gradientScale == "training" then "aligned" else "independent")
   | .var .channel => pure env.ctx.channel
   | .var .fn => pure env.op.fn
   | .var .normKind => pure env.op.normKind
   | .var .activationAlignment => pure env.ctx.assumptions.activationAlignment
   | .var .valueIndependence => pure env.ctx.assumptions.valueIndependence
   | .var .per => pure env.op.per
+  | .var .slot => do need (env.op.slots[← env.currentItem]?) "slot"
 
 def Env.flag (env : Env) : Flag → Bool
   | .hasParam => env.p.isSome
@@ -232,6 +237,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .transpose => env.op.transpose
   | .normalized => env.op.normalized
   | .normalize => env.op.normalize
+  | .erase => env.op.erase
   | .batched => env.op.batched
   | .copyCommon => copyCommonAt env.ctx.assumptions env.op.outputName
   | .insertsConstant => env.op.insertsConstant
@@ -281,7 +287,10 @@ def eval (env : Env) : Expr → RuleM (List Exp)
   | .input i => do return [← nth env.xs i "xs[i]"]
   | .change i => do return (← nth env.dxs i "dxs[i]").toList
   | .var v => env.var v
-  | .item r => env.itemRead r
+  | .item r none => do env.itemRead (← env.currentItem) r
+  | .item r (some name) => match env.op.slots.findIdx? (· == name) with
+    | some i => env.itemRead i r
+    | none => pure []
   | .each first body => do
     let inputs := env.op.inputSizes.length
     (List.range' first (inputs - first)).foldlM (init := []) fun acc i => do

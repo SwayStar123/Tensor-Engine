@@ -68,16 +68,14 @@ structure OpInfo where
   normalize : Bool := false          -- route: normalise selected scores
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
+  inFeatures : List (Option Exp) := []   -- [t.dims[-1].size for t in op.inputs] (none: an input without dims)
   outputSize : Exp := Exp.one        -- op.output.size
   outputName : String := ""          -- op.output.name
   per : String := "coordinate"       -- attrs["per"] (dropout: "coordinate" or "example")
   selects : Bool := false            -- linear: op.inputs[0] is a one-hot graph input (a column lookup)
   slots : List String := []          -- delta_rule: input roles, in input order
-  keySize : Option Exp := none       -- delta_rule: key/query channel count
-  valueSize : Option Exp := none     -- delta_rule: value channel count
   memory : Option Exp := none        -- delta_rule: effective remembered positions
   erase : Bool := false              -- delta_rule: enable the rank-one erasure
-  scalarDecay : Bool := false        -- delta_rule: decay is per head, rather than per key channel
   copyAxis : String := ""            -- attrs["copy_axis"].name, the copy axis the op reads deviations along ("": none)
   copyAxisSize : Option Exp := none  -- attrs["copy_axis"].size
   defect : Option Exp := none        -- hyper_residual: scale of the mixing's column-sum shortfall (none: exact)

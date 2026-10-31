@@ -52,8 +52,9 @@ LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward"
 
 
 # the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
-_PORTED = {"act", "add", "attend", "bias", "concat", "contract", "depth_push", "depth_read", "depth_stack", "dropout",
-           "expand", "gain", "grouped", "hyper_residual", "keymask", "lerp", "linear", "mul", "norm", "offset", "pool",
+_PORTED = {"act", "add", "attend", "bias", "concat", "contract", "delta_rule", "depth_push", "depth_read", "depth_stack",
+           "dropout", "expand", "gain", "grouped", "hyper_residual", "keymask", "lerp", "linear", "mul", "norm", "offset",
+           "pool",
            "position_reduce", "reshape", "residual", "rope", "route", "scale", "shortconv", "sink_softmax", "sinkhorn",
            "softmax", "spatial_pool", "spatial_transform", "stop_gradient", "stream"}
 _PARAMS = {"bias", "depth_read", "gain", "grouped", "lerp", "linear", "norm", "pool", "residual", "shortconv",
@@ -173,13 +174,51 @@ def test_each_reads_every_input_from_first_on_in_order():
     assert run_forward(RuleSet("t", Each(Item("input"), first=3), NOTHING, ()), op, [W, L, W * 2], None, _Ctx()) == []
 
 
+def _named_op(slots, *sizes):
+    op = _op_with_inputs(*sizes)
+    op.attrs = {"slots": slots}
+    return op
+
+
+def test_an_item_by_slot_reads_the_input_the_op_names_so_and_is_absent_without_one():
+    op = _named_op(("a", "b"), W, L)
+    rs = RuleSet("t", Cat(Item("input", "b"), Item("size", "a"), Item("input", "c")), Item("change", "b"), ())
+    assert run_forward(rs, op, [W * 2, L * 2], None, _Ctx()) == [L * 2, W]
+    assert run_delta(rs, op, [W, L], [W, None], None, _Ctx()) == []
+    assert run_forward(rs, _op_with_inputs(W), [W], None, _Ctx()) == []         # an op without slots
+    assert expr(Item("change", "b")) == '(.item .change (some "b"))'
+    assert expr(Item("feature_size")) == "(.item .featureSize none)"
+
+
+def test_each_names_its_slot_and_a_backward_cases_on_it():
+    from tensor_engine.rulelang.semantics import backward as run_backward
+    op = _named_op(("a", "b"), W, L)
+    rs = RuleSet("t", NOTHING, NOTHING, Each(Case(Str("slot"), ((("a",), Input(1)), (("b",), Input(0))))))
+    assert run_backward(rs, op, [W, L], L, None, None, Assumptions()) == [L, W]
+    with pytest.raises(NotImplementedError, match="no rule for 'c'"):
+        run_backward(rs, _named_op(("c",), W), [W], L, None, None, Assumptions())
+
+
+def test_a_regime_reads_an_input_by_slot():
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.rulelang.semantics import regime_reads
+    rs = RuleSet("t", Do(Regime("b", "gate"), Fail("a value the declared reads do not compute")), NOTHING, ())
+    op, ctx = _named_op(("a", "b"), W, L), _Ctx()
+    with pytest.raises(ValueError, match="a value the declared"):
+        run_forward(rs, op, [W, L], None, ctx)
+    assert ctx.calls == [("regime", 1, "gate", True, ONE), ("require", L, "gate of test y must be O(1)")]
+    assert [(r.input_index, r.what) for r in regime_reads(rs, op)] == [(1, "gate")]
+    with pytest.raises(DerivationError, match="no"):
+        run_forward(rs, _named_op(("a",), W), [W], None, _Ctx())
+
+
 def test_each_as_a_backward_is_one_gradient_per_input_and_reads_nothing_outside_its_inputs():
     from tensor_engine.rulelang import G
     from tensor_engine.rulelang.semantics import backward as run_backward
     rs = RuleSet("t", NOTHING, NOTHING, Each(MaxOf(Cat(G, Sum(G, Item("input"))))))
     assert run_backward(rs, _op_with_inputs(W, L), [W, L * 2], L, None, None, Assumptions()) == [
         mono_max([L, L + W]), mono_max([L, L + L * 2])]
-    assert expr(Each(Item("size"), first=1)) == "(.each 1 (.item .size))"
+    assert expr(Each(Item("size"), first=1)) == "(.each 1 (.item .size none))"
     with pytest.raises(ValueError, match="not from 1"):
         RuleSet("t", NOTHING, NOTHING, Each(Item("input"), first=1))
     with pytest.raises(ValueError, match="outside an Each"):

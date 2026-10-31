@@ -56,7 +56,7 @@ theorem fwdHyp_contractInit_of_claim {op : OpInfo} (hk : op.kind = "contract") (
   rw [sizeRatio_mul (A := A) (r := r) d o hN]
   field_simp
 
-/-- `concat_total` returns one of the parts' sizes. -/
+/-- `dominantInputSize` returns one of the inputs' sizes. -/
 theorem dominantInputSize_mem {op : OpInfo} {tot : Exp} (h : dominantInputSize op = pure tot) : tot ∈ op.inputSizes := by
   have h1 := congrArg (fun m => m.run {}) h
   cases hm : Exp.maxList op.inputSizes with

@@ -171,18 +171,6 @@ def test_a_saturating_read_keeps_its_upper_bound():
     assert "violated: input of act act must be O(1) (scale n)" in d.issues
 
 
-def test_a_saturating_read_bounds_its_gain(monkeypatch):
-    from tensor_engine.primitives.act import Act
-    from tensor_engine.primitives.base import RegimeRead
-
-    def gained(self, op):
-        return (RegimeRead(0, "gained input", gain=N),)
-
-    monkeypatch.setattr(Act, "declared_regime_reads", gained)
-    d = evaluate(_act_on("gelu", ONE), {"W_in": ParamScales(ONE, ONE), "W_out": ParamScales(-N, -N)})
-    assert "violated: gained input of act act must be O(1) (scale n)" in d.issues
-
-
 def test_a_norm_over_a_vanishing_input_is_reported_not_enforced():
     """x / sqrt(ms(x) + eps) with ms(x) ~ width^-2: eps dominates, the norm is the linear map x / sqrt(eps). It is
     scale-free above its eps (no upper bound). Reported, not a desideratum (todo P0.10.1 nondegeneracy (a))."""
@@ -361,19 +349,6 @@ def test_a_rule_sets_parameter_read_without_a_parameter_is_an_error():
     probe = RuleSet("probe", Do(Regime(None, "parameter"), NOTHING), NOTHING, ())
     with pytest.raises(DerivationError, match="declares its parameter as a regime read, but has none"):
         forward(probe, op, [ONE], None, None)
-
-
-@pytest.mark.parametrize("index, message", [(1, "input 1, but the op has 1 inputs"),
-                                            (None, "input None, but the op has 1 inputs")])
-def test_a_declared_read_of_no_input_is_an_error(monkeypatch, index, message):
-    """A hand-written forward declares input reads; a parameter's is a `Regime` effect of a rule set."""
-    from tensor_engine.errors import DerivationError
-    from tensor_engine.primitives.act import Act
-    from tensor_engine.primitives.base import RegimeRead
-
-    monkeypatch.setattr(Act, "declared_regime_reads", lambda self, op: (RegimeRead(index, "input"),))
-    with pytest.raises(DerivationError, match=message):
-        derive_for(_act_on("gelu", ONE), ADAM)
 
 
 def test_identical_operand_scales_keep_the_declared_input():
@@ -561,15 +536,13 @@ def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
         assert abs(slope - expected) < 0.1, (tensor, slope, expected)
 
 
-def test_a_reads_declaration_is_never_applied_beside_a_rule_sets_regime():
-    """A primitive either declares the reads its hand-written forward applies or has `Regime` effects in its rule set, so
-    no read is applied twice; a rule set's primitive may declare only diagnostic reads (`ratio_of`), which no forward
-    applies."""
+def test_a_primitive_declares_only_diagnostic_reads():
+    """The reads a forward applies are `Regime` effects of its rule set; what a primitive declares by hand is a
+    diagnostic (`ratio_of`), which no forward applies."""
     graphs = {"attend": attention_graph(scale_heads=False)}      # a graph where the kind's diagnostic read exists
     for kind, primitive in PRIMITIVES.items():
-        overrides = type(primitive).declared_regime_reads is not Primitive.declared_regime_reads
-        if primitive.runs_rule_set("forward") and overrides:
-            assert kind in graphs, f"{kind}: a rule set's primitive declares reads; add a graph where they exist"
+        if type(primitive).declared_regime_reads is not Primitive.declared_regime_reads:
+            assert kind in graphs, f"{kind}: declares reads; add a graph where they exist"
             declared = [read for op in graphs[kind].ops if op.kind == kind
                         for read in primitive.declared_regime_reads(op)]
             assert declared and all(read.ratio_of is not None for read in declared), kind

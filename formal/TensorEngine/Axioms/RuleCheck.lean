@@ -73,6 +73,9 @@ namespace TensorEngine
 #print axioms Rules.concat_delta_absent
 #print axioms Rules.concat_backward_init_eq
 #print axioms Rules.concat_backward_training_eq
+#print axioms Rules.forwardPrim_concat_run
+#print axioms Rules.backward_concat
+#print axioms Rules.delta_concat_eval
 #print axioms Rules.forward_linear_init_of_claim
 #print axioms Rules.forward_linear_coherent_of_claim
 #print axioms Rules.delta_add_sound

@@ -152,14 +152,16 @@ class Primitive:
         return True if self.elementwise else None
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
-        """Operand reads of a hand-written forward, which `rules.forward` applies before it, and diagnostic reads
-        (`ratio_of`), which it does not. A rule set declares its operand reads as `Regime` effects instead (applied
-        when it is evaluated), never here as well."""
+        """Diagnostic reads (`ratio_of`) of this variant, reported and never applied. The operand reads a forward
+        applies are `Regime` effects of its rule set."""
+        return ()
+
+    def issues(self, op: Op) -> tuple[str, ...]:
+        """Diagnostics of this op that depend on its graph alone, reported once per derivation (`solve`)."""
         return ()
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
-        """Every operand read of this variant, declared or the rule set's (for introspection; `rules.forward` applies
-        only the declared ones)."""
+        """Every operand read of this variant, declared or the rule set's (for introspection)."""
         return self.declared_regime_reads(op) + (
             () if self.rule_set is None else semantics.regime_reads(self.rule_set, op))
 

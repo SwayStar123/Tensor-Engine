@@ -45,7 +45,7 @@
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
      transpose, positions, uses, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt), size (opt),
      depth (opt), stack_depth (opt: any op's `vocabulary._stack_depth`, `_` if input 0 is no stream), normalized, defect (opt), copy_axis (`-`: none) and copy_axis_size (opt),
-     block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
+     block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), infeat (optList: the last dim's size of each input, `_` if it has no dims), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
@@ -182,11 +182,10 @@ def opInfo (f : Fields) : Except String OpInfo := do
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
            normalized := bool f "normalized", normalize := bool f "normalize",
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
-           inputSizes := ← list f "insizes",
+           inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
-           keySize := ← opt f "key_size", valueSize := ← opt f "value_size", memory := ← opt f "memory",
-           erase := bool f "erase", scalarDecay := bool f "scalar_decay",
+           memory := ← opt f "memory", erase := bool f "erase",
            copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),
            copyAxisSize := ← opt f "copy_axis_size",
            defect := ← opt f "defect" }
