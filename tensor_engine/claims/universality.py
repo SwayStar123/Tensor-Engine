@@ -11,17 +11,9 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Universality"
-LEAN_IMPORTS: tuple[str, ...] = (
-    "TensorEngine.Proofs.Programs.Univ.General",
-    "TensorEngine.Proofs.Programs.Univ.GeneralWitness",
-    "TensorEngine.Proofs.Programs.Univ.Haar.Master",
-    "TensorEngine.Proofs.Programs.Univ.Haar.Witness",
-    "TensorEngine.Proofs.Programs.Univ.Layered.Master",
-    "TensorEngine.Proofs.Programs.Univ.LipschitzDeg",
-    "TensorEngine.Proofs.Programs.Univ.MlpT",
-    "TensorEngine.Proofs.NetLaw.Mix",
-    "TensorEngine.Proofs.Programs.Univ.OpNorm",
-    "TensorEngine.Proofs.Programs.Univ.Witnesses")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.NetLaw.Transport",
+                                 "TensorEngine.Proofs.Programs.Univ.GeneralWitness",
+                                 "TensorEngine.Proofs.Programs.Univ.Haar.Witness")
 LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

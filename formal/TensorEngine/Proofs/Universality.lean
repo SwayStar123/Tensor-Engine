@@ -2,6 +2,10 @@
    generated from `tensor_engine/claims/universality.py`). One `<claim>_identity_holds` per claim, each a wrapper of
    the theorem proved under `Proofs/Programs/Univ/`. -/
 import TensorEngine.Generated.Universality
+import TensorEngine.Proofs.NetLaw.Mix
+import TensorEngine.Proofs.Programs.Univ.Haar.Master
+import TensorEngine.Proofs.Programs.Univ.Layered.Master
+import TensorEngine.Proofs.Programs.Univ.LipschitzDeg
 
 namespace TensorEngine
 

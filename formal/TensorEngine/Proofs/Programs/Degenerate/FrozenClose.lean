@@ -24,6 +24,7 @@ import TensorEngine.Proofs.Programs.InProb.Scalar
 import TensorEngine.Proofs.Programs.NonSmooth.PB
 import TensorEngine.Proofs.Programs.NonSmooth.Tent
 import TensorEngine.Proofs.Programs.Outer.Basic
+import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory Finset
 
