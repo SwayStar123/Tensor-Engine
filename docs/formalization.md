@@ -424,7 +424,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`GROWN_RESPONSE`, its near-identity requirement) is generated and checked. The differential test compares every
   query exactly in all four channels. The trained stacks (`TrainedDeep`, `TrainedStack`) read the stream's whole
   change through the grown maps (none in prop), so the engine's depth^-1/2 prop value of the stream is met trivially
-  there; `prenorm_stream_init_part_one` bounds that init-map part at alpha = 1 under the blocks' sign symmetry.
+  there; `prenorm_stream_init_part_one` bounds that init-map part and the norms' change it causes at alpha = 1 (Adam,
+  Muon), only for histories that do not depend on the blocks' last init matrices (not gradient training).
 - [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
   the differential test compares every derivation's whole propagation (forward + four channels, final streams,
   convergence, sweep count) with solve, all equal. Proved: sweeps only grow the streams;
@@ -1070,7 +1071,7 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
     incoherence hypothesis INC_κ (α = 1 needs none, by Cauchy-Schwarz) and on a backward bound D (a hypothesis at α = 1 too); the constant
     exp(128 κ0 c0² A² 4γ²/ε) is numerically void at the default ε = 1e-12; ray corollary.
 - [x] Area `TrainedDeep`, 3 new claims (`Proofs/TrainedDeep/{Sym,ThmHalfSym,Witness6}.lean`):
-  - `prenorm_hdepth_from_symmetry`: HORTH (exact orthogonality `E_ms_Sw`) and an aggregate bound (`agg_bound_at`) under `BSym`, a measure-preserving
+  - `prenorm_hdepth_from_symmetry`: HORTH, exact orthogonality `E_ms_Sw` and `PNHalf` itself (HDEPTH, κ = 1, `pnHalf_of_sym`) under `BSym`, a measure-preserving
     flip that negates W0_B,l and fixes the event, the input and every step and grown part. HDEPTH / HORTH hold for weight-independent histories; every
     gradient-based history violates the symmetry at step 1, so for gradient-based training HDEPTH remains a hypothesis (measured κ ≈ 1.0-1.5);
   - `prenorm_adam_trained_alpha_half_sym`: the α = ½ trained theorem with HDEPTH / HORTH replaced by `PNMeas` and `BSym`;
