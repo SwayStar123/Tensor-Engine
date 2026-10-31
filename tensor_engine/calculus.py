@@ -38,8 +38,9 @@ from typing import TYPE_CHECKING, Callable
 
 from .assumptions import (ADAFACTOR_ENTRYWISE, ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
                           Stated, Structure)
-from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
-                     ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
+from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_EXECUTED_TIE,
+                     ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_SCALE_INVARIANCE,
+                     ADAM_SDE_SUSCEPTIBILITY, ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
                      SPECTRAL_ENTRY_SCALE, WEIGHT_DECAY_EQUILIBRIUM)
@@ -283,8 +284,9 @@ class Transform:
     damping_homogeneity = None
     # Declared gradient degree used by the stated centred fixed-memory response law; None means undeclared.
     stationary_response_degree = None
-    # Claims proving the executed step has zero mean under iid sign-symmetric gradient innovations, and its fixed-memory
-    # centred response under iid Gaussian ones with a frozen parameter (`sde.schedule`); empty: not proved.
+    # Claims proving the executed step has zero mean under iid sign-symmetric gradient innovations (centring), and the
+    # pieces of its fixed-memory response under iid Gaussian ones with a frozen parameter: derivative, remainder, covariance
+    # bounds and the tie to the executed op (`sde.schedule` says what they leave open); empty: not proved.
     centring_claims: tuple = ()
     response_claims: tuple = ()
 
@@ -527,8 +529,9 @@ class Elementwise(Transform):
     def response_claims(self):
         if not self.centring_claims:
             return ()
-        return (ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_CENTRING, ADAM_SDE_SUSCEPTIBILITY_BOUNDS,
-                ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_CROSS_COVARIANCE)
+        return (ADAM_SDE_EXECUTED_TIE, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_CENTRING, ADAM_SDE_SUSCEPTIBILITY,
+                ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_INTEGRATED_COVARIANCE,
+                ADAM_SDE_CROSS_COVARIANCE)
 
     @property
     def normalises_after_filter(self):

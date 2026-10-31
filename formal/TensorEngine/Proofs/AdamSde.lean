@@ -4,9 +4,9 @@
 import TensorEngine.Generated.AdamSde
 import TensorEngine.Proofs.AdamSde.Bounds
 import TensorEngine.Proofs.AdamSde.Fourth
+import TensorEngine.Proofs.AdamSde.Lambda
 import TensorEngine.Proofs.AdamSde.Response
 import TensorEngine.Proofs.AdamSde.Shift
-import TensorEngine.Proofs.AdamSde.Tie
 
 open MeasureTheory ProbabilityTheory
 
@@ -83,8 +83,10 @@ theorem adam_sde_cross_covariance_identity_holds : adam_sde_cross_covariance_ide
     funext x
     simp only [β]
     ring
-  refine ⟨fun φ i j hφ hij => ?_, hcov, fun hnn => ?_⟩
-  · exact (integral_vec hind hlaw (F := fun x => x i * x j * φ (sqv x))
+  refine ⟨fun φ B i j hφ hB hij => ?_, hcov, fun hnn => ?_⟩
+  · refine ⟨integrable_vec hind hlaw (F := fun x => x i * x j * φ (sqv x))
+      (integrable_coord_mul h2 (φ := fun x => φ (sqv x)) (hφ.comp measurable_sqv) (fun x => hB _) i j), ?_⟩
+    exact (integral_vec hind hlaw (F := fun x => x i * x j * φ (sqv x))
       (((measurable_pi_apply i).mul (measurable_pi_apply j)).mul (hφ.comp measurable_sqv))).trans
       (integral_cross hs φ hij)
   · rw [hcov]
@@ -142,7 +144,7 @@ theorem adam_sde_susceptibility_bounds_identity_holds : adam_sde_susceptibility_
   have hb := fun k => suscept_bounds c hc0 hc he k
   set C := Real.sqrt 6 * Real.sqrt (∑ k, c k ^ 2) / (e * (1 + e))
   rw [hJ]
-  refine ⟨Finset.sum_le_sum fun k _ => ?_, ?_, ?_⟩
+  refine ⟨Finset.sum_le_sum fun k _ => ?_, ?_, ?_, fun hac => ?_⟩
   · rw [div_eq_mul_one_div]
     exact mul_le_mul_of_nonneg_left (hb k).1 (ha0 k)
   · calc ∑ k, a k * I k ≤ ∑ k, a k * (1 / e) :=
@@ -157,6 +159,13 @@ theorem adam_sde_susceptibility_bounds_identity_holds : adam_sde_susceptibility_
           rw [abs_mul, abs_of_nonneg (ha0 k)]
           exact mul_le_mul_of_nonneg_left (hb k).2.2 (ha0 k)
       _ = C := by rw [← Finset.sum_mul, ha, one_mul]
+  · rw [Finset.mul_sum]
+    refine Finset.sum_le_sum fun k _ => ?_
+    by_cases hk : c k = 0
+    · simp [hac k hk, hk]
+    · calc a k * I k ≤ a k * (Real.sqrt (2 / Real.pi) / Real.sqrt (c k)) :=
+            mul_le_mul_of_nonneg_left (suscept_upper c hc0 he (lt_of_le_of_ne (hc0 k) (Ne.symm hk))) (ha0 k)
+        _ = Real.sqrt (2 / Real.pi) * (a k / Real.sqrt (c k)) := by ring
 
 theorem adam_sde_denominator_second_moment_identity_holds : adam_sde_denominator_second_moment_identity := by
   intro Ω _ _ n ξ c r hind hlaw hc V
@@ -223,7 +232,7 @@ theorem adam_sde_denominator_window_identity_holds : adam_sde_denominator_window
 theorem adam_sde_executed_tie_identity_holds : adam_sde_executed_tie_identity := by
   intro K b1 b2 f s e ξ hb10 hb11 hb20 hb21 hs a c
   refine ⟨emaRow_nonneg hb10 hb11, sum_emaRow hb10 hb11, emaRow_nonneg hb20 hb21, sum_emaRow hb20 hb21,
-    fun t => ?_⟩
+    fun hb2 t k h => emaRow_eq_zero hb2 hb21 t k h, fun t => ?_⟩
   show _ = (∑ k, emaRow b1 t k * (f / s + ξ ((k : ℕ) + 1))) /
     (Real.sqrt (∑ k, emaRow b2 t k * (f / s + ξ ((k : ℕ) + 1)) ^ 2) + e)
   rw [Ops.adamUpdate_eq, sum_emaRow_mul b1 t (fun j => f / s + ξ j),
@@ -232,6 +241,28 @@ theorem adam_sde_executed_tie_identity_holds : adam_sde_executed_tie_identity :=
 
 theorem adam_sde_ema_rho_identity_holds : adam_sde_ema_rho_identity := fun _ _ hb0 hb1 ht =>
   sum_emaWeight_sq hb0 hb1 ht
+
+theorem adam_sde_ema_lambda_identity_holds : adam_sde_ema_lambda_identity := by
+  intro K b1 b2 t hb10 hb11 hb20 hb21 a c
+  have hn : 1 ≤ (t : ℕ) + 1 := by omega
+  have h1 : ∑ k, a k ^ 2 / c k =
+      ∑ k ∈ Finset.Icc 1 ((t : ℕ) + 1), Ops.emaWeight b1 ((t : ℕ) + 1) k ^ 2 / Ops.emaWeight b2 ((t : ℕ) + 1) k := by
+    rw [← sum_window t fun k => Ops.emaWeight b1 ((t : ℕ) + 1) k ^ 2 / Ops.emaWeight b2 ((t : ℕ) + 1) k]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    simp only [a, c]
+    split_ifs <;> simp
+  have h2 : ∑ k, a k / Real.sqrt (c k) =
+      ∑ k ∈ Finset.Icc 1 ((t : ℕ) + 1),
+        Ops.emaWeight b1 ((t : ℕ) + 1) k / Real.sqrt (Ops.emaWeight b2 ((t : ℕ) + 1) k) := by
+    rw [← sum_window t fun k => Ops.emaWeight b1 ((t : ℕ) + 1) k / Real.sqrt (Ops.emaWeight b2 ((t : ℕ) + 1) k)]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    simp only [a, c]
+    split_ifs <;> simp
+  rw [h1, h2]
+  obtain ⟨l1, l2⟩ := ema_lambda_sq hb10 hb11 hb20 hb21 hn
+  obtain ⟨q1, q2⟩ := ema_lambda_sqrt hb10 hb11 hb20 hb21 hn
+  rw [Nat.cast_succ] at l2 q2
+  exact ⟨l1, l2, q1, q2⟩
 
 theorem adam_sde_var_m_lower_identity_holds : adam_sde_var_m_lower_identity := by
   intro n K a ha
@@ -287,7 +318,7 @@ theorem adam_sde_integrated_covariance_identity_holds : adam_sde_integrated_cova
     ring
   have hcb := fun k => coord_bounds ha hc0 hc he k
   have hW0 : ∀ k, 0 ≤ W k := fun k => colW_nonneg ha k
-  refine ⟨hVM, ?_, ?_, ?_, ?_⟩
+  refine ⟨hVM, ?_, ?_, ?_, ?_, fun hac => ?_⟩
   · rw [hVS]
     exact Finset.sum_le_sum fun k _ => (hcb k).1
   · rw [hVS, Finset.sum_div]
@@ -306,5 +337,7 @@ theorem adam_sde_integrated_covariance_identity_holds : adam_sde_integrated_cova
     refine Finset.sum_congr rfl fun k _ => ?_
     rw [show W k = colW a k from rfl, Finset.mul_sum, Finset.mul_sum, Finset.mul_sum]
     exact Finset.sum_congr rfl fun t _ => by ring
+  · rw [hVS]
+    exact Finset.sum_le_sum fun k _ => coord_upper ha hc0 he hac k
 
 end TensorEngine

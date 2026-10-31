@@ -1,7 +1,8 @@
 /- Moment bounds for the Adam step under iid N(0, 1) innovations (`claims/adam_sde.py`): the denominator's centred
    second moment E(Σ c (r + x)² − (1 + r²))² = (2 + 4r²) Σ c², the susceptibility bounds of one row
-   (tangent-line Jensen from below, 1/e from above, √6 ρ / (e (1 + e)) concentration by AM–GM), and the bounds on
-   E[x_k² B_k²] for the coefficient B_k = Σ_t a_tk ψ_t of x_k in a window sum Σ_t u_t. -/
+   (tangent-line Jensen from below, 1/e from above, √6 ρ / (e (1 + e)) concentration by AM–GM, and the e-free
+   √(2/π) / √c_k from |x_k| ψ ≤ 1 / √c_k), and the bounds on E[x_k² B_k²] for the coefficient B_k = Σ_t a_tk ψ_t of x_k
+   in a window sum Σ_t u_t (likewise e-free). -/
 import TensorEngine.Proofs.AdamSde.Basic
 
 open MeasureTheory ProbabilityTheory
@@ -272,6 +273,38 @@ lemma suscept_bounds (c : Fin n → ℝ) (hc0 : ∀ k, 0 ≤ c k) (hc : ∑ k, c
     rw [← hdiff, Real.norm_eq_abs, integral_div, hGi] at hb
     exact hb
 
+/-- |x_k| ψ(Σ c x²) ≤ 1 / √c_k when c_k > 0, for every e > 0: √c_k |x_k| ≤ √(Σ c x²). -/
+lemma abs_mul_psi_le (c : Fin n → ℝ) (hc0 : ∀ k, 0 ≤ c k) {e : ℝ} (he : 0 < e) {k : Fin n} (hk : 0 < c k)
+    (x : Fin n → ℝ) : |x k| * psi c e (sqv x) ≤ 1 / Real.sqrt (c k) := by
+  have hs : 0 < Real.sqrt (c k) := Real.sqrt_pos.mpr hk
+  have hle : Real.sqrt (c k) * |x k| ≤ Real.sqrt (∑ l, c l * sqv x l) := by
+    rw [← Real.sqrt_sq_eq_abs, ← Real.sqrt_mul hk.le]
+    refine Real.sqrt_le_sqrt ?_
+    exact Finset.single_le_sum (f := fun l => c l * sqv x l) (fun l _ => mul_nonneg (hc0 l) (sq_nonneg _))
+      (Finset.mem_univ k)
+  unfold psi
+  rw [mul_one_div, div_le_div_iff₀ (by positivity) hs]
+  nlinarith [Real.sqrt_nonneg (∑ l, c l * sqv x l)]
+
+/-- I_k = E[x_k² ψ(V)] ≤ √(2/π) / √c_k for c_k > 0, whatever e > 0: x_k² ψ ≤ |x_k| / √c_k and E|x_k| = √(2/π). -/
+lemma suscept_upper (c : Fin n → ℝ) (hc0 : ∀ k, 0 ≤ c k) {e : ℝ} (he : 0 < e) {k : Fin n} (hk : 0 < c k) :
+    ∫ x, x k ^ 2 / (Real.sqrt (∑ l, c l * x l ^ 2) + e) ∂γ n ≤ Real.sqrt (2 / Real.pi) / Real.sqrt (c k) := by
+  have hq : ∀ x : Fin n → ℝ, x k ^ 2 / (Real.sqrt (∑ l, c l * x l ^ 2) + e) = x k ^ 2 * psi c e (sqv x) :=
+    fun x => by
+    simp only [psi, sqv]
+    rw [mul_one_div]
+  simp_rw [hq]
+  have h1 : Integrable (fun y : ℝ => y) N1 := by simpa using integrable_pow_gauss 1
+  calc ∫ x, x k ^ 2 * psi c e (sqv x) ∂γ n ≤ ∫ x, |x k| / Real.sqrt (c k) ∂γ n :=
+        integral_mono (integrable_sq_mul_bdd k ((measurable_psi c e).comp measurable_sqv)
+          (fun x => abs_psi_le c he _)) ((integrable_coord_abs h1 k).div_const _) fun x => by
+          calc x k ^ 2 * psi c e (sqv x) = |x k| * (|x k| * psi c e (sqv x)) := by
+                rw [← mul_assoc, ← sq, sq_abs]
+            _ ≤ |x k| * (1 / Real.sqrt (c k)) :=
+                mul_le_mul_of_nonneg_left (abs_mul_psi_le c hc0 he hk x) (abs_nonneg _)
+            _ = |x k| / Real.sqrt (c k) := mul_one_div _ _
+    _ = Real.sqrt (2 / Real.pi) / Real.sqrt (c k) := by rw [integral_div, integral_abs_coord]
+
 /-! ### A window of rows -/
 
 section Rows
@@ -310,6 +343,37 @@ lemma measurable_coefB (k : Fin n) : Measurable (coefB a c e k) := by
   unfold coefB
   exact Finset.measurable_sum _ fun t _ => (measurable_psi _ _).const_mul _
 
+lemma integrable_coord_B (ha : ∀ t k, 0 ≤ a t k) (he : 0 < e) (k : Fin n) :
+    Integrable (fun x : Fin n → ℝ => x k ^ 2 * (coefB a c e k (sqv x) * coefB a c e k (sqv x))) (γ n) := by
+  have hBm : Measurable fun x : Fin n → ℝ => coefB a c e k (sqv x) := (measurable_coefB k).comp measurable_sqv
+  exact integrable_sq_mul_bdd k (hBm.mul hBm) (B := (∑ j, colW a j) / e * ((∑ j, colW a j) / e)) fun x => by
+    rw [abs_mul]
+    have h := abs_coefB_le (c := c) ha he k (sqv x)
+    exact mul_le_mul h h (abs_nonneg _) ((abs_nonneg _).trans h)
+
+/-- T_k = E[x_k² B_k²] ≤ (Σ_t a_tk / √c_tk)², whatever e > 0: |x_k| B_k ≤ Σ_t a_tk / √c_tk pathwise. -/
+lemma coord_upper (ha : ∀ t k, 0 ≤ a t k) (hc0 : ∀ t k, 0 ≤ c t k) (he : 0 < e)
+    (hac : ∀ t k, c t k = 0 → a t k = 0) (k : Fin n) :
+    ∫ x, x k ^ 2 * (coefB a c e k (sqv x) * coefB a c e k (sqv x)) ∂γ n ≤ (∑ t, a t k / Real.sqrt (c t k)) ^ 2 := by
+  set U := ∑ t, a t k / Real.sqrt (c t k)
+  have hpt : ∀ x : Fin n → ℝ, x k ^ 2 * (coefB a c e k (sqv x) * coefB a c e k (sqv x)) ≤ U ^ 2 := fun x => by
+    have hB : |x k| * coefB a c e k (sqv x) ≤ U := by
+      simp only [coefB, Finset.mul_sum, U]
+      refine Finset.sum_le_sum fun t _ => ?_
+      by_cases hct : c t k = 0
+      · simp [hac t k hct, hct]
+      · calc |x k| * (a t k * psi (c t) e (sqv x)) = a t k * (|x k| * psi (c t) e (sqv x)) := by ring
+          _ ≤ a t k * (1 / Real.sqrt (c t k)) :=
+              mul_le_mul_of_nonneg_left (abs_mul_psi_le (c t) (hc0 t) he
+                (lt_of_le_of_ne (hc0 t k) (Ne.symm hct)) x) (ha t k)
+          _ = a t k / Real.sqrt (c t k) := mul_one_div _ _
+    have h0 : 0 ≤ |x k| * coefB a c e k (sqv x) := mul_nonneg (abs_nonneg _) (coefB_nonneg ha he k _)
+    calc x k ^ 2 * (coefB a c e k (sqv x) * coefB a c e k (sqv x))
+        = (|x k| * coefB a c e k (sqv x)) ^ 2 := by rw [mul_pow, sq_abs]; ring
+      _ ≤ U ^ 2 := pow_le_pow_left₀ h0 hB 2
+  calc _ ≤ ∫ x, U ^ 2 ∂γ n := integral_mono (integrable_coord_B ha he k) (integrable_const _) hpt
+    _ = U ^ 2 := by simp
+
 /-- T_k = E[x_k² B_k²]: (E[x_k² B_k])² ≥ (Σ_t a_tk ψ(1 + 2 c_tk))² from below, W_k² / e² from above, and its
     distance to W_k² / (1 + e)². -/
 lemma coord_bounds (ha : ∀ t k, 0 ≤ a t k) (hc0 : ∀ t k, 0 ≤ c t k) (hc : ∀ t, ∑ k, c t k = 1)
@@ -328,8 +392,7 @@ lemma coord_bounds (ha : ∀ t k, 0 ≤ a t k) (hc0 : ∀ t k, 0 ≤ c t k) (hc 
   have hBB : ∀ x, |B x * B x| ≤ W / e * (W / e) := fun x => by
     rw [abs_of_nonneg (mul_nonneg (hB0 x) (hB0 x))]
     exact mul_le_mul (hBW x) (hBW x) (hB0 x) (by positivity)
-  have hiT : Integrable (fun x : Fin n → ℝ => x k ^ 2 * (B x * B x)) (γ n) :=
-    integrable_sq_mul_bdd k (hBm.mul hBm) hBB
+  have hiT : Integrable (fun x : Fin n → ℝ => x k ^ 2 * (B x * B x)) (γ n) := integrable_coord_B ha he k
   have hT : T = ∫ x, x k ^ 2 * (B x * B x) ∂γ n := rfl
   refine ⟨?_, ?_, ?_⟩
   · have hpsi : ∀ t, Integrable (fun x : Fin n → ℝ => x k ^ 2 * psi (c t) e (sqv x)) (γ n) := fun t =>

@@ -272,9 +272,9 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
     if scale.innovations is not None and data.centring_claims:
         law = scale.innovations.value.replace("_", "-")
         return (Stated(f"iid {law} innovations",
-                       f"The innovations of each gradient entry are iid with a {law} law, so the offset of the "
-                       f"fixed-memory step is exactly zero at every batch size, with no B versus sqrt(D) condition "
-                       f"({_claim_names(data.centring_claims)})."),
+                       f"The innovations of each gradient entry are iid with a {law} law and E|xi| < infinity, so "
+                       f"the offset of the fixed-memory step is exactly zero at every batch size, with no B versus "
+                       f"sqrt(D) condition ({_claim_names(data.centring_claims)})."),
                 CertificateStatus.PASSED)
     base = "Centred limit requires b_B=o(sqrt(h));"
     if not data.entrywise:
@@ -448,9 +448,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             if gaussian_response:
                 assumptions.append(Stated(
                     "Gaussian innovations, frozen parameter",
-                    f"The centred response with nonzero susceptibility and Theta(1) covariance is proved "
-                    f"({_claim_names(data.response_claims)}). Still assumed: the parameter is frozen over the "
-                    f"response window, and the SDE limit."))
+                    f"Proved in Lean for the executed step under iid Gaussian innovations and a frozen parameter "
+                    f"(constant f, s over the window): centring, R'(0) = J with two-sided bounds, the r^2 remainder, "
+                    f"and the integrated covariance at r = 0 within two-sided bounds "
+                    f"({_claim_names(data.response_claims)}). Paper proofs only "
+                    f"(docs/research/adam_sde_theorem.md): the covariance for r != 0 near 0, the O(K) bound for "
+                    f"EMA rows, Lemma N. Still assumed: the frozen parameter and the SDE limit itself."))
             else:
                 assumptions.extend((CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY))
             assumptions.append(offset_assumption)

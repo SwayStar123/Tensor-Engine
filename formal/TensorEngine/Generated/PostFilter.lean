@@ -58,13 +58,13 @@ def post_filter_sign_response_identity : Prop :=
     (∀ f : ℝ, |f| < s → (Real.sign (f + s) + Real.sign (f - s)) / 2 = 0) ∧
     HasDerivAt (fun f => (Real.sign (f + s) + Real.sign (f - s)) / 2) 0 0
 
-/-- The executed Newton-Schulz orthogonalisation (any step count and eps, any shape) is odd in the gradient: orthogonalise(-g) = -orthogonalise(g).
+/-- The executed Newton-Schulz orthogonalisation (any step count and eps, any shape) is odd in the gradient: orthogonalise(-g) = -orthogonalise(g). Over ℝ with Lean's x/0 = 0: at eps = 0 and g = 0 the Lean op returns 0 where torch returns NaN.
     Used by: not yet consumed by the engine; exact oddness of the executed Muon map `Ops.orthogonalise` over the reals. -/
 def post_filter_muon_odd_identity : Prop :=
   ∀ (m n steps : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ),
     Ops.orthogonalise steps eps (-g) = -Ops.orthogonalise steps eps g
 
-/-- For c > 0, scaling the gradient by c and eps by c leaves the executed Muon direction unchanged: orthogonalise(c g, c eps) = orthogonalise(g, eps).
+/-- For c > 0, scaling the gradient by c and eps by c leaves the executed Muon direction unchanged: orthogonalise(c g, c eps) = orthogonalise(g, eps). Over ℝ with Lean's x/0 = 0: at eps = 0 and g = 0 the Lean op returns 0 where torch returns NaN.
     Used by: not yet consumed by the engine; scale covariance of `Ops.orthogonalise` (eps co-scales with the input). -/
 def post_filter_muon_scale_identity : Prop :=
   ∀ (m n steps : ℕ) (c eps : ℝ) (g : Fin m → Fin n → ℝ), 0 < c →

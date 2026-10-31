@@ -18,6 +18,7 @@ namespace TensorEngine
 #print axioms adam_sde_integrated_covariance_identity_holds
 #print axioms adam_sde_executed_tie_identity_holds
 #print axioms adam_sde_ema_rho_identity_holds
+#print axioms adam_sde_ema_lambda_identity_holds
 #print axioms adam_sde_var_m_lower_identity_holds
 
 end TensorEngine

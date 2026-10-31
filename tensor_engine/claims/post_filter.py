@@ -87,7 +87,8 @@ MUON_ODD = Claim(
     name="post_filter_muon_odd",
     used_by="not yet consumed by the engine; exact oddness of the executed Muon map `Ops.orthogonalise` over the reals",
     statement=("The executed Newton-Schulz orthogonalisation (any step count and eps, any shape) is odd in the "
-               "gradient: orthogonalise(-g) = -orthogonalise(g)."),
+               "gradient: orthogonalise(-g) = -orthogonalise(g). Over ℝ with Lean's x/0 = 0: at eps = 0 and g = 0 the "
+               "Lean op returns 0 where torch returns NaN."),
     terms=(),
     lean_identity="""
 ∀ (m n steps : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ),
@@ -99,7 +100,8 @@ MUON_SCALE = Claim(
     name="post_filter_muon_scale",
     used_by="not yet consumed by the engine; scale covariance of `Ops.orthogonalise` (eps co-scales with the input)",
     statement=("For c > 0, scaling the gradient by c and eps by c leaves the executed Muon direction unchanged: "
-               "orthogonalise(c g, c eps) = orthogonalise(g, eps)."),
+               "orthogonalise(c g, c eps) = orthogonalise(g, eps). Over ℝ with Lean's x/0 = 0: at eps = 0 and g = 0 the "
+               "Lean op returns 0 where torch returns NaN."),
     terms=(),
     lean_identity="""
 ∀ (m n steps : ℕ) (c eps : ℝ) (g : Fin m → Fin n → ℝ), 0 < c →

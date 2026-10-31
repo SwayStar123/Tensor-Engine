@@ -1,6 +1,6 @@
 /- The shipped Adam step as an `AdamSde` step (`claims/adam_sde.py`): the bias-corrected EMA rows of
-   `Ops.adamUpdate` on a window of K steps are nonnegative with unit sums, and `ρ_t²` of such a row has a closed
-   form. -/
+   `Ops.adamUpdate` on a window of K steps are nonnegative with unit sums, a β2 row (β2 > 0) vanishes exactly off
+   the window, and `ρ_t²` of such a row has a closed form. -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.OpsReal.Updates
 
@@ -30,6 +30,11 @@ lemma emaWeight_nonneg {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) (t k : ℕ) (ht :
   have : b ^ t < 1 := pow_lt_one₀ hb0 hb1 (by omega)
   exact div_nonneg (mul_nonneg (by linarith) (pow_nonneg hb0 _)) (by linarith)
 
+lemma emaWeight_pos {b : ℝ} (hb0 : 0 < b) (hb1 : b < 1) (t k : ℕ) (ht : 1 ≤ t) : 0 < Ops.emaWeight b t k := by
+  unfold Ops.emaWeight
+  have : b ^ t < 1 := pow_lt_one₀ hb0.le hb1 (by omega)
+  exact div_pos (mul_pos (by linarith) (pow_pos hb0 _)) (by linarith)
+
 lemma emaRow_nonneg {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) {K : ℕ} (t k : Fin K) : 0 ≤ emaRow b t k := by
   unfold emaRow
   split_ifs
@@ -41,6 +46,14 @@ lemma sum_emaRow {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) {K : ℕ} (t : Fin K) :
   rw [sum_fin_window t (fun j => Ops.emaWeight b ((t : ℕ) + 1) (j + 1))]
   exact Ops.sum_emaWeights hb0 hb1 (by omega)
 
+/-- A β2 row with β2 > 0 vanishes only off the window, where every row vanishes. -/
+lemma emaRow_eq_zero {b1 b2 : ℝ} (hb2 : 0 < b2) (hb21 : b2 < 1) {K : ℕ} (t k : Fin K)
+    (h : emaRow b2 t k = 0) : emaRow b1 t k = 0 := by
+  unfold emaRow at h ⊢
+  split_ifs at h ⊢ with hk
+  · exact absurd h (emaWeight_pos hb2 hb21 _ _ (by omega)).ne'
+  · rfl
+
 /-- Row t of the window against a sequence G is the shipped weighted sum over the first t + 1 gradients. -/
 lemma sum_emaRow_mul (b : ℝ) {K : ℕ} (t : Fin K) (G : ℕ → ℝ) :
     ∑ k, emaRow b t k * G ((k : ℕ) + 1) =
@@ -51,24 +64,24 @@ lemma sum_emaRow_mul (b : ℝ) {K : ℕ} (t : Fin K) (G : ℕ → ℝ) :
   simp only [emaRow]
   split_ifs <;> simp
 
+/-- Σ_{k=1}^n ρ^(n-k) (1 - ρ) = 1 - ρ^n. -/
+lemma geom_Icc (ρ : ℝ) (n : ℕ) : ∑ k ∈ Icc 1 n, ρ ^ (n - k) * (1 - ρ) = 1 - ρ ^ n := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [sum_Icc_succ_top (by omega), Nat.sub_self, pow_zero, one_mul, pow_succ ρ n]
+    have : ∑ k ∈ Icc 1 n, ρ ^ (n + 1 - k) * (1 - ρ) = ρ * ∑ k ∈ Icc 1 n, ρ ^ (n - k) * (1 - ρ) := by
+      rw [mul_sum]
+      refine sum_congr rfl fun k hk => ?_
+      rw [show n + 1 - k = n - k + 1 by have := (mem_Icc.1 hk).2; omega, pow_succ]
+      ring
+    rw [this, ih]
+    ring
+
 /-- ρ_t² = Σ_k c_{t,k}² = ((1 − b)/(1 + b)) ((1 + b^t)/(1 − b^t)) for the bias-corrected EMA. -/
 lemma sum_emaWeight_sq {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) {t : ℕ} (ht : 1 ≤ t) :
     ∑ k ∈ Icc 1 t, Ops.emaWeight b t k ^ 2 = (1 - b) / (1 + b) * ((1 + b ^ t) / (1 - b ^ t)) := by
   have hbt : b ^ t < 1 := pow_lt_one₀ hb0 hb1 (by omega)
-  have geom : ∀ n : ℕ, ∑ k ∈ Icc 1 n, (b ^ 2) ^ (n - k) * (1 - b ^ 2) = 1 - (b ^ 2) ^ n := by
-    intro n
-    induction n with
-    | zero => simp
-    | succ n ih =>
-      rw [sum_Icc_succ_top (by omega), Nat.sub_self, pow_zero, one_mul, pow_succ (b ^ 2) n]
-      have : ∑ k ∈ Icc 1 n, (b ^ 2) ^ (n + 1 - k) * (1 - b ^ 2) =
-          b ^ 2 * ∑ k ∈ Icc 1 n, (b ^ 2) ^ (n - k) * (1 - b ^ 2) := by
-        rw [mul_sum]
-        refine sum_congr rfl fun k hk => ?_
-        rw [show n + 1 - k = n - k + 1 by have := (mem_Icc.1 hk).2; omega, pow_succ]
-        ring
-      rw [this, ih]
-      ring
   have hterm : ∀ k ∈ Icc 1 t, Ops.emaWeight b t k ^ 2 =
       (b ^ 2) ^ (t - k) * (1 - b ^ 2) * ((1 - b) ^ 2 / ((1 - b ^ 2) * (1 - b ^ t) ^ 2)) := fun k _ => by
     have h1 : (1 - b ^ 2) ≠ 0 := by nlinarith
@@ -76,7 +89,7 @@ lemma sum_emaWeight_sq {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) {t : ℕ} (ht : 1
     unfold Ops.emaWeight
     field_simp
     ring
-  rw [sum_congr rfl hterm, ← sum_mul, geom, ← pow_mul, mul_comm 2 t, pow_mul]
+  rw [sum_congr rfl hterm, ← sum_mul, geom_Icc, ← pow_mul, mul_comm 2 t, pow_mul]
   have h1 : (1 + b) ≠ 0 := by linarith
   have h2 : (1 - b ^ t) ≠ 0 := by linarith
   have h3 : (1 - b) ≠ 0 := by linarith

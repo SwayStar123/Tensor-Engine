@@ -488,10 +488,13 @@ def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale,
     gaussian = schedule(FIXED_ADAM, with_innovations(scale, Innovations.GAUSSIAN), exposure=exposure)
     assert gaussian.response_source == "derived"
     response = next(item for item in gaussian.assumes if item.name == "Gaussian innovations, frozen parameter")
-    assert "adam_sde_susceptibility_bounds" in response.statement
-    assert "frozen" in response.statement
+    for claim in FIXED_ADAM.response_claims:
+        assert claim.name in response.statement
+    assert "frozen parameter and the SDE limit itself" in response.statement
+    assert "Paper proofs only" in response.statement
     offset = next(item for item in gaussian.assumes if item.name == "iid gaussian innovations")
     assert "adam_sde_centring" in offset.statement
+    assert "E|xi| < infinity" in offset.statement
 
 
 def test_a_fixed_epsilon_keeps_the_stated_response_but_not_the_offset_condition():
@@ -511,7 +514,8 @@ def test_sign_symmetric_innovations_certify_the_offset_only(scale, exposure):
     assert symmetric.response_source == "transform_declared"
     assert CENTRED_RESPONSE_LAW in symmetric.assumes
     assert CENTRED_RESPONSE_SUSCEPTIBILITY in symmetric.assumes
-    assert any(item.name == "iid sign-symmetric innovations" for item in symmetric.assumes)
+    offset = next(item for item in symmetric.assumes if item.name == "iid sign-symmetric innovations")
+    assert "E|xi| < infinity" in offset.statement
 
 
 def test_a_user_stated_centred_response_stays_stated_under_gaussian_innovations():
@@ -524,7 +528,9 @@ def test_a_user_stated_centred_response_stays_stated_under_gaussian_innovations(
 
 def test_the_innovation_claims_are_transform_data_of_damped_power_one_elementwise_only():
     assert [claim.name for claim in FIXED_ADAM.centring_claims] == ["adam_sde_centring"]
-    assert "adam_sde_susceptibility_bounds" in [claim.name for claim in FIXED_ADAM.response_claims]
+    assert {"adam_sde_executed_tie", "adam_sde_susceptibility", "adam_sde_linear_response",
+            "adam_sde_susceptibility_bounds", "adam_sde_integrated_covariance", "adam_sde_cross_covariance",
+            "adam_sde_scale_invariance"} <= {claim.name for claim in FIXED_ADAM.response_claims}
     assert set(FIXED_ADAM.centring_claims) <= set(FIXED_ADAM.response_claims)
     for transform in (LION.transform, Elementwise(power=2), Elementwise(damped=False), Identity(), MUON.transform):
         assert (transform.centring_claims, transform.response_claims) == ((), ()), transform

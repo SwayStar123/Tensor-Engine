@@ -1,12 +1,13 @@
 /- Tools for the Adam step under iid innovations (`claims/adam_sde.py`): the canonical space μ^n and the transfer
    from an iid family on any probability space; for a sign-symmetric law μ, coordinate sign flips preserve μ^n, so
    odd terms vanish: E[x_k β(x²)] = 0 and E[(Σ_k x_k β_k(x²)) (Σ_l x_l β'_l(x²))] = Σ_k E[x_k² β_k β'_k];
-   for μ = N(0, 1) (γ n), the moments E y^p, p ≤ 4. -/
+   for μ = N(0, 1) (γ n), the moments E y^p, p ≤ 4 and E|y| = √(2/π). -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Probability.HasLaw
 import Mathlib.Probability.Independence.Integration
 import Mathlib.Probability.Moments.IntegrableExpMul
 import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.UpdatesBasic
 
 open MeasureTheory ProbabilityTheory
 
@@ -221,6 +222,10 @@ lemma integral_poly (A B C D E : ℝ) :
   simp only [integral_const_mul, hD, moment2, moment3, moment4, integral_const, probReal_univ]
   simp
   ring
+
+lemma integral_abs_coord (k : Fin n) : ∫ x, |x k| ∂γ n = Real.sqrt (2 / Real.pi) := by
+  rw [integral_coord k (by fun_prop : Measurable fun y : ℝ => |y|)]
+  simpa using Updates.integral_abs_gaussianReal (w := 1) one_ne_zero
 
 lemma integrable_coord_pow (k : Fin n) (p : ℕ) : Integrable (fun x : Fin n → ℝ => x k ^ p) (γ n) :=
   integrable_coord_comp k (integrable_pow_gauss p)

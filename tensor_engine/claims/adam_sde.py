@@ -3,12 +3,14 @@ cross-covariance claims, which need only a sign-symmetric law (task 47, parts A-
 `docs/research/adam_sde_theorem.md`).
 
 The step is u = (Σ_k a_k g_k) / (√(Σ_k c_k g_k²) + ε) with GENERAL weight rows a, c over the innovations of a
-window, so every statement covers the bias-corrected EMA rows of any β schedule at every step; with
+window, so the general-row claims cover the bias-corrected EMA rows of any β schedule at every step; with
 g_k = f + s ξ_k (ξ iid N(0, 1)) and ε = e s it reads, by scale invariance, u = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e),
 r = f / s. No exponent reading: these are the exact finite-size facts behind `sde.schedule`'s stated response
 laws for Adam. `sde.schedule` reads them through the transform data `Transform.centring_claims` /
 `response_claims` (`Innovations`); the denominator moments and window bound (hybrid and slow memory) are not yet
-read. `adam_sde_executed_tie` identifies the executed `Ops.adamUpdate` with this step, so every claim applies to it.
+read. `adam_sde_executed_tie` identifies the executed `Ops.adamUpdate` with this step for constant betas and a frozen
+parameter (gradients of constant mean and scale over the window), so every claim applies to it there; the shipped
+running-product bias correction for changing betas is not tied.
 
 Lean: statements generated into `formal/TensorEngine/Generated/AdamSde.lean`; proofs in
 `formal/TensorEngine/Proofs/AdamSde.lean` (helpers in `Proofs/AdamSde/`)."""
@@ -62,8 +64,9 @@ ADAM_SDE_CROSS_COVARIANCE = Claim(
     name="adam_sde_cross_covariance",
     used_by=("Elementwise.response_claims, read by sde.schedule; the covariance kernel of two steps sharing "
              "innovations, behind its integrated covariance for Adam"),
-    statement=("For iid innovations with a sign-symmetric law μ: E[ξ_i ξ_j φ(ξ²)] = 0 for i ≠ j and measurable φ; "
-               "hence, when E ξ² < ∞, at r = 0 two steps u_s, u_t over a common window (rows a₁, c₁ and a₂, c₂, "
+    statement=("For iid innovations with a sign-symmetric law μ and E ξ² < ∞: E[ξ_i ξ_j φ(ξ²)] = 0 for i ≠ j and "
+               "bounded measurable φ (the integrand is integrable, so the zero is not the Bochner convention for "
+               "non-integrable integrands); hence at r = 0 two steps u_s, u_t over a common window (rows a₁, c₁ and a₂, c₂, "
                "e > 0) have "
                "Cov(u_s, u_t) = Σ_k a₁_k a₂_k E[ξ_k² ψ₁ ψ₂] with ψ = 1 / (√(Σ c ξ²) + e), which is ≥ 0 when "
                "a₁_k a₂_k ≥ 0."),
@@ -73,8 +76,9 @@ ADAM_SDE_CROSS_COVARIANCE = Claim(
   Integrable (fun y => y ^ 2) μ →""" + IID_SYMMETRIC + """ 0 < e →
   let ψ : (Fin n → ℝ) → Ω → ℝ := fun c ω => 1 / (Real.sqrt (∑ k, c k * ξ k ω ^ 2) + e)
   let u : (Fin n → ℝ) → (Fin n → ℝ) → Ω → ℝ := fun a c ω => (∑ k, a k * ξ k ω) * ψ c ω
-  (∀ (φ : (Fin n → ℝ) → ℝ) (i j : Fin n), Measurable φ → i ≠ j →
-    ∫ ω, ξ i ω * ξ j ω * φ (fun k => ξ k ω ^ 2) = 0) ∧
+  (∀ (φ : (Fin n → ℝ) → ℝ) (B : ℝ) (i j : Fin n), Measurable φ → (∀ y, |φ y| ≤ B) → i ≠ j →
+    Integrable (fun ω => ξ i ω * ξ j ω * φ (fun k => ξ k ω ^ 2)) ∧
+      ∫ ω, ξ i ω * ξ j ω * φ (fun k => ξ k ω ^ 2) = 0) ∧
   covariance (u a₁ c₁) (u a₂ c₂) volume =
     ∑ k, a₁ k * a₂ k * ∫ ω, ξ k ω ^ 2 * ψ c₁ ω * ψ c₂ ω ∧
   ((∀ k, 0 ≤ a₁ k * a₂ k) → 0 ≤ covariance (u a₁ c₁) (u a₂ c₂) volume)
@@ -89,14 +93,17 @@ ADAM_SDE_SUSCEPTIBILITY_BOUNDS = Claim(
     statement=("For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums and e > 0, "
                "J = Σ_k a_k E[ξ_k² / (√(Σ c ξ²) + e)] satisfies Σ_k a_k / (√(1 + 2 c_k) + e) ≤ J ≤ 1 / e and "
                "|J − 1/(1 + e)| ≤ √6 ρ / (e (1 + e)), ρ = √(Σ c²) (Jensen under ξ_k² dP from below, "
-               "AM-GM with E ξ⁴ = 3 and E(V − 1)² = 2ρ² for the concentration)."),
+               "AM-GM with E ξ⁴ = 3 and E(V − 1)² = 2ρ² for the concentration). The 1/e bound is vacuous at the "
+               "shipped e = ε/s ≲ 1e-3; the e-free bound J ≤ √(2/π) Σ_k a_k / √c_k holds when c_k = 0 ⇒ a_k = 0 "
+               "(√V ≥ √c_k |ξ_k| and E|ξ| = √(2/π))."),
     terms=(),
     lean_identity=PROBABILITY + """
   (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),""" + IID_GAUSSIAN + """ 0 < e →
   (∀ k, 0 ≤ a k) → (∀ k, 0 ≤ c k) → ∑ k, a k = 1 → ∑ k, c k = 1 →
   let J := ∑ k, a k * ∫ ω, ξ k ω ^ 2 / (Real.sqrt (∑ l, c l * ξ l ω ^ 2) + e)
   ∑ k, a k / (Real.sqrt (1 + 2 * c k) + e) ≤ J ∧ J ≤ 1 / e ∧
-    |J - 1 / (1 + e)| ≤ Real.sqrt 6 * Real.sqrt (∑ k, c k ^ 2) / (e * (1 + e))
+    |J - 1 / (1 + e)| ≤ Real.sqrt 6 * Real.sqrt (∑ k, c k ^ 2) / (e * (1 + e)) ∧
+    ((∀ k, c k = 0 → a k = 0) → J ≤ Real.sqrt (2 / Real.pi) * ∑ k, a k / Real.sqrt (c k))
 """,
 )
 
@@ -140,7 +147,9 @@ ADAM_SDE_INTEGRATED_COVARIANCE = Claim(
     statement=("For iid N(0, 1) innovations, K rows a ≥ 0, c ≥ 0 with Σ_k c_tk = 1 over a common window and "
                "e > 0, S = Σ_t u_t and M = Σ_t Σ_k a_tk ξ_k (W_k = Σ_t a_tk) satisfy Var M = Σ W², "
                "Σ_k (Σ_t a_tk / (√(1 + 2c_tk) + e))² ≤ Var S, Σ W² / (√3 + e)² ≤ Var S ≤ Σ W² / e², and "
-               "|Var S − Σ W² / (1 + e)²| ≤ 2√6 / (e² (1 + e)) Σ_k W_k Σ_t a_tk ρ_t."),
+               "|Var S − Σ W² / (1 + e)²| ≤ 2√6 / (e² (1 + e)) Σ_k W_k Σ_t a_tk ρ_t. The 1/e² bound is vacuous at the "
+               "shipped e; the e-free bound Var S ≤ Σ_k (Σ_t a_tk / √c_tk)² holds when c_tk = 0 ⇒ a_tk = 0 "
+               "(|ξ_k| Σ_t a_tk ψ_t ≤ Σ_t a_tk / √c_tk pathwise)."),
     terms=(),
     lean_identity=PROBABILITY + """
   (n K : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin K → Fin n → ℝ) (e : ℝ),""" + IID_GAUSSIAN + """ 0 < e →
@@ -154,7 +163,8 @@ ADAM_SDE_INTEGRATED_COVARIANCE = Claim(
   (∑ k, W k ^ 2) / (Real.sqrt 3 + e) ^ 2 ≤ variance S volume ∧
   variance S volume ≤ (∑ k, W k ^ 2) / e ^ 2 ∧
   |variance S volume - (∑ k, W k ^ 2) / (1 + e) ^ 2|
-    ≤ 2 * Real.sqrt 6 / (e ^ 2 * (1 + e)) * ∑ k, W k * ∑ t, a t k * Real.sqrt (∑ l, c t l ^ 2)
+    ≤ 2 * Real.sqrt 6 / (e ^ 2 * (1 + e)) * ∑ k, W k * ∑ t, a t k * Real.sqrt (∑ l, c t l ^ 2) ∧
+  ((∀ t k, c t k = 0 → a t k = 0) → variance S volume ≤ ∑ k, (∑ t, a t k / Real.sqrt (c t k)) ^ 2)
 """,
 )
 
@@ -180,7 +190,8 @@ ADAM_SDE_DENOMINATOR_WINDOW = Claim(
     statement=("For iid N(0, 1) innovations, K rows c_t with Σ_k c_tk = 1 over a common window, any r and λ > 0: "
                "P(∃ t, |V_t/(1 + r²) − 1| ≥ λ) ≤ Σ_t (48 Σ c_t⁴ + 12 ρ_t⁴)/λ⁴ (Markov on the fourth power, "
                "union bound). Sufficient only: vanishes when Σ_t ρ_t⁴ → 0, stronger than the sharp "
-               "(1 − β2) log N → 0."),
+               "(1 − β2) log N → 0. A window containing step 1 has ρ_1 = 1, so the bound is at least 60/λ⁴, vacuous for "
+               "λ ≲ 2.8: it is meant for rows after a burn-in."),
     terms=(),
     lean_identity=PROBABILITY + """
   (n K : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin K → Fin n → ℝ) (r lam : ℝ),""" + IID_GAUSSIAN + """
@@ -194,17 +205,20 @@ ADAM_SDE_DENOMINATOR_WINDOW = Claim(
 ADAM_SDE_EXECUTED_TIE = Claim(
     name="adam_sde_executed_tie",
     used_by="not yet consumed by the engine; ties every AdamSde claim to the executed op Ops.adamUpdate",
-    statement=("At gradients g_j = f + s ξ_j and eps = e s (s > 0, β1, β2 ∈ [0, 1)), the executed "
-               "one-coordinate Adam update at every step t + 1 ≤ K equals Σ_k a_tk (f/s + ξ_{k+1}) / "
-               "(√(Σ_k c_tk (f/s + ξ_{k+1})²) + e), with a, c the shipped bias-corrected EMA rows on the "
-               "window Fin K (zero for k > t); these are nonnegative with unit sums, so every AdamSde claim "
-               "applies to the executed op at r = f/s."),
+    statement=("At gradients g_j = f + s ξ_j (constant mean f and scale s over the window: a frozen parameter) and "
+               "eps = e s (s > 0, constant β1, β2 ∈ [0, 1)), the executed one-coordinate Adam update at every step "
+               "t + 1 ≤ K equals Σ_k a_tk (f/s + ξ_{k+1}) / (√(Σ_k c_tk (f/s + ξ_{k+1})²) + e), with a, c the "
+               "shipped bias-corrected EMA rows on the window Fin K (zero for k > t); these are nonnegative with "
+               "unit sums, and for β2 > 0 c_tk = 0 ⇒ a_tk = 0, so every AdamSde claim applies to the executed op at "
+               "r = f/s. Constant betas only: the shipped running-product bias correction for changing betas is not "
+               "tied."),
     terms=(),
     lean_identity="""
 ∀ (K : ℕ) (b1 b2 f s e : ℝ) (ξ : ℕ → ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → 0 < s →
   let a : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   let c : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   (∀ t k, 0 ≤ a t k) ∧ (∀ t, ∑ k, a t k = 1) ∧ (∀ t k, 0 ≤ c t k) ∧ (∀ t, ∑ k, c t k = 1) ∧
+  (0 < b2 → ∀ t k, c t k = 0 → a t k = 0) ∧
   ∀ t : Fin K, Ops.adamUpdate b1 b2 (e * s) (fun j => f + s * ξ j) ((t : ℕ) + 1) =
     (∑ k, a t k * (f / s + ξ ((k : ℕ) + 1))) /
       (Real.sqrt (∑ k, c t k * (f / s + ξ ((k : ℕ) + 1)) ^ 2) + e)
@@ -219,6 +233,29 @@ ADAM_SDE_EMA_RHO = Claim(
     lean_identity="""
 ∀ (b : ℝ) (t : ℕ), 0 ≤ b → b < 1 → 1 ≤ t →
   ∑ k ∈ Finset.Icc 1 t, Ops.emaWeight b t k ^ 2 = (1 - b) / (1 + b) * ((1 + b ^ t) / (1 - b ^ t))
+""",
+)
+
+ADAM_SDE_EMA_LAMBDA = Claim(
+    name="adam_sde_ema_lambda",
+    used_by=("not yet consumed by the engine; the β-dependent constants of the shipped rows in linear_response "
+             "(Λ_t² = Σ a²/c) and susceptibility_bounds (Σ a/√c), uniform in t"),
+    statement=("For the shipped bias-corrected EMA rows a = emaWeight β1, c = emaWeight β2 at step t + 1 "
+               "(0 ≤ β1 < 1, 0 < β2 < 1): Σ_k a_k²/c_k = P Σ_j (β1²/β2)^j with P between (1 − β1)² and 1/(1 − β2), so "
+               "Λ_t² ≤ β2/((1 − β2)(β2 − β1²)) for every t when β1² < β2, and Λ_t² ≥ (1 − β1)² (t + 1) when "
+               "β2 ≤ β1²; likewise Σ_k a_k/√c_k = Q Σ_j (β1/√β2)^j with Q between 1 − β1 and 1/√(1 − β2), so it is "
+               "≤ √β2/(√(1 − β2)(√β2 − β1)) when β1 < √β2 and ≥ (1 − β1)(t + 1) when √β2 ≤ β1. Hence Λ_t is "
+               "bounded in t iff β1² < β2, and Σ_k a_k/√c_k iff β1 < √β2."),
+    terms=(),
+    lean_identity="""
+∀ (K : ℕ) (b1 b2 : ℝ) (t : Fin K), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 →
+  let a : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+  let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
+  (b1 ^ 2 < b2 → ∑ k, a k ^ 2 / c k ≤ b2 / ((1 - b2) * (b2 - b1 ^ 2))) ∧
+  (b2 ≤ b1 ^ 2 → (1 - b1) ^ 2 * ((t : ℕ) + 1) ≤ ∑ k, a k ^ 2 / c k) ∧
+  (b1 < Real.sqrt b2 →
+    ∑ k, a k / Real.sqrt (c k) ≤ Real.sqrt b2 / (Real.sqrt (1 - b2) * (Real.sqrt b2 - b1))) ∧
+  (Real.sqrt b2 ≤ b1 → (1 - b1) * ((t : ℕ) + 1) ≤ ∑ k, a k / Real.sqrt (c k))
 """,
 )
 
@@ -239,8 +276,8 @@ ADAM_SDE_LINEAR_RESPONSE = Claim(
     used_by="not yet consumed by the engine; the drift remainder E_1 of the response law",
     statement=("For iid N(0, 1) innovations, rows with Σ a = Σ c = 1, c ≥ 0 and c_k = 0 ⇒ a_k = 0, e > 0: "
                "|E u(r) − J r| ≤ (1 + 2Λ) r² / e² for every r, Λ = √(Σ a²/c) (pathwise |m| ≤ Λ √V and "
-               "|u''| ≤ (2 + 4Λ)/e²). For bias-corrected EMA rows Λ_t is bounded in t iff β1² < β2; the β-free "
-               "constant needs E V^{-1} < ∞ (Lemma N), not formalized."),
+               "|u''| ≤ (2 + 4Λ)/e²). Λ_t of the shipped EMA rows is bounded in t exactly when β1² < β2 "
+               "(`adam_sde_ema_lambda`); the β-free constant needs E V^{-1} < ∞ (Lemma N), not formalized."),
     terms=(),
     lean_identity=PROBABILITY + """
   (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),""" + IID_GAUSSIAN + """ 0 < e →
@@ -255,6 +292,6 @@ ADAM_SDE_LINEAR_RESPONSE = Claim(
 CLAIMS = (ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
           ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_DENOMINATOR_SECOND_MOMENT,
           ADAM_SDE_DENOMINATOR_FOURTH_MOMENT, ADAM_SDE_DENOMINATOR_WINDOW, ADAM_SDE_INTEGRATED_COVARIANCE,
-          ADAM_SDE_EXECUTED_TIE, ADAM_SDE_EMA_RHO, ADAM_SDE_VAR_M_LOWER)
+          ADAM_SDE_EXECUTED_TIE, ADAM_SDE_EMA_RHO, ADAM_SDE_EMA_LAMBDA, ADAM_SDE_VAR_M_LOWER)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())
