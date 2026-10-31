@@ -25,7 +25,6 @@ def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) :
 def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Exp := Exp.one) : RuleM Exp := do
   if let some rs := Gen.paramActivationRules op.kind then return ← rs.runParamActivation op xs a factor
   let _ ← need op.paramName "op.param"
-  if op.kind == "shortconv" then return ← nth xs 0 "xs[0]"
   throw s!"NotImplementedError {op.kind}"
 
 end TensorEngine.Rules

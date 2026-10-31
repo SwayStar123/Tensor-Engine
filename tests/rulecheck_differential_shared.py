@@ -1100,6 +1100,13 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
             dxs=[Mono.of(batch=Fraction(2, 9))],
             p=rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None),
             assumptions=Assumptions(propagation=Propagation(default=None))))
+        # a trained tap map (update and grown part) on a change of the window, the activations contracting independently
+        queries.update(_direct_query(
+            graph, "shortconv", "delta", [Mono.of(width=Fraction(-1, 5))],
+            dxs=[Mono.of(batch=Fraction(2, 9))],
+            p=rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), Mono.of(depth=Fraction(-1, 4)),
+                                Mono.of(width=Fraction(-1, 6))),
+            assumptions=Assumptions(activation_alignment="independent")))
     if graphs is None or {"frontier_delta_rule", "frontier_hyper_residual"} & set(graphs):
         queries.update(_frontier_variant_queries())
     if not builtin:
