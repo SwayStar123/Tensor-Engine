@@ -207,9 +207,15 @@ ADAM_EPS_ABOVE_NOISE = Stated(
 )
 
 # Exact arithmetic (`copies.exact_copies`, `solve.derive_for`). A zero that is a product with an exact zero (the zero-init
-# deadlock, claim `zero_gradient_fixed_point`) needs none: IEEE arithmetic keeps it under any rounding, summation order or
-# stochastic rounding while every value is finite (inf * 0 = NaN) and no eps vanishes in the state dtype (0/0 = NaN,
-# `compounding.vanishes`).
+# deadlock, claim `zero_gradient_fixed_point`) needs none of the kind below, only the finiteness condition stated here.
+ZERO_PRODUCTS = Stated(
+    "exact zero products",
+    "A gradient that is identically zero because a zero-initialised parameter multiplies it (`onset`: the exact "
+    "saddle `DegenerateInit`, and the steps before a zero-init's dependents first move) stays exactly 0 under any "
+    "rounding, summation order or stochastic rounding, but only while every value is finite (inf * 0 = NaN) and no "
+    "eps vanishes in the state dtype (0 / 0 = NaN, `compounding.vanishes`); otherwise the executed state is NaN, not "
+    "the saddle.")
+
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
     "A gradient the loss's invariance makes identically zero (`onset.cancelled`: a softmax's key shift, a normaliser's "

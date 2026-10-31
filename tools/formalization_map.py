@@ -120,6 +120,7 @@ ASSUMPTION_DISPOSITIONS = {
     "adafactor_entrywise": "modelling simplification — Adafactor's factored moment, relative step and clipping are not derived",
     "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
     "exact cancellation": "conditional numerical regime, not proved: the Lean statements are over ℝ; executed in floats a cancelled gradient is a rounding residue (tests/test_exact_arithmetic.py)",
+    "exact zero products": "conditional numerical regime, not proved: the Lean statements are over ℝ; an exact zero product stays 0 in floats only while values are finite and no eps vanishes in the state dtype (tests/test_exact_arithmetic.py)",
     "bitwise copies": "conditional numerical regime, not proved: the Lean statements are over ℝ; copies stay bitwise identical only under copy-alike arithmetic (tests/test_exact_arithmetic.py)",
     "uniform rounding position": "conditional numerical model, not proved: seed laws of `seeded` (reordered sums, stochastic rounding); checked against executed rounding in tests/test_seeded.py",
     "pair saddle": "conditional modelling assumption — the pair's structure is checked from the graph (`seeded.pair_path`); the mode Hessian's constants are task statistics",

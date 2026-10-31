@@ -16,10 +16,10 @@ from experiments.exact_arithmetic import (SIZES, U, derived, first_block_ratios,
                                           shuffled_matmul, stochastic_round)
 from tensor_engine import ADAM, LION, SGD, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
-from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES
+from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, ZERO_PRODUCTS
 from tensor_engine.calculus import ManifoldStep, Sphere
 from tensor_engine.model_zoo.models import gpt, mlp
-from tensor_engine.onset import cancelled, onset
+from tensor_engine.onset import DegenerateInit, cancelled, onset
 from tensor_engine.parameterize import parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -87,6 +87,30 @@ def test_a_vanishing_eps_turns_the_zero_init_deadlock_into_nan(kind):
                         eps=1e-8).step()
         assert torch.isnan(W).any().item() == (dtype == torch.float16 and kind in DIVIDES), (kind, dtype)
         assert dtype == torch.float16 and kind in DIVIDES or (W == 0).all()
+
+
+def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made():
+    """Parameters whose first gradient is an exact zero product (the steps before a zero-init's dependents move) state
+    `ZERO_PRODUCTS`, and the exact saddle's `DegenerateInit` carries the condition: no mlp, attention or live-readout
+    parameter does. The zero-init parameter itself moves at step 1 and claims nothing."""
+    readout = Graph()
+    hidden = readout.act(readout.linear(readout.input("x", readout.dim("in")), readout.dim("hidden", width=1), "first"),
+                         "relu")
+    readout.loss(readout.linear(hidden, readout.dim("out"), "last", zero_init=True))
+    assert onset(readout).update == {"first": 2, "last": 1}
+    d = derive_for(readout, ADAM)
+    assert ZERO_PRODUCTS in d.stated
+    assert ZERO_PRODUCTS in d.param_stated["first"] and ZERO_PRODUCTS not in d.param_stated["last"]
+    for graph in (mlp(), _attention(rotated=False), _attention(rotated=True)):
+        d = derive_for(graph, ADAM)
+        assert ZERO_PRODUCTS not in d.stated and not any(ZERO_PRODUCTS in s for s in d.param_stated.values())
+    saddle = Graph()
+    hidden = saddle.act(saddle.linear(saddle.input("x", saddle.dim("in")), saddle.dim("hidden", width=1), "W1",
+                                      zero_init=True), "relu")
+    saddle.loss(saddle.linear(hidden, saddle.dim("out"), "W2", zero_init=True))
+    with pytest.raises(DegenerateInit, match=r"only while values are finite and eps does not vanish in the state dtype "
+                                             r"\(exact zero products\)"):
+        derive_for(saddle, ADAM)
 
 
 # ----- (b) cancellations --------------------------------------------------------------------------------------------

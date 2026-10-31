@@ -26,7 +26,7 @@ from dataclasses import dataclass, field, replace
 import math
 from typing import Callable, Iterable
 
-from .assumptions import GradientScale, Propagation, Stated
+from .assumptions import ZERO_PRODUCTS, GradientScale, Propagation, Stated
 from .exponents import Mono, mono_max, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
@@ -251,7 +251,8 @@ class Onset:
         if self.never:
             raise DegenerateInit(
                 f"zero-initialised parameters {sorted(self.zero)} make the gradient of {self.never} identically "
-                "zero at every step (an exact saddle: e.g. two consecutive zero matrices with zero biases). "
+                "zero at every step (an exact saddle: e.g. two consecutive zero matrices with zero biases), exactly "
+                f"so only while values are finite and eps does not vanish in the state dtype ({ZERO_PRODUCTS.name}). "
                 "No rate is derived for them; change the init.")
         return self
 
