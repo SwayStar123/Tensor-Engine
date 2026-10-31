@@ -10,9 +10,9 @@ from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from ..rulelang import (DX, G, K, NOTHING, ONE_, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong, Deviation, Do,
-                        Fail, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains, Var,
-                        aligned_gain, claim, present, present_, str_eq, trained_common)
+from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
+                        Deviation, Do, Fail, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains, Var,
+                        aligned_gain, claim, common_part, present, present_, str_eq)
 from .base import ALL, Primitive, mix, passes
 
 FIXED_MIXING = Stated(
@@ -35,7 +35,6 @@ AXIS = "copy_axis"                                  # the attribute that records
 TRAINED = Cat(STREAM, DX)                           # the stream after the step
 # the stream's deviation from its copies after the step: that of `copies` for a stream on a copy flow, else the stream
 SEEN_DEVIATION = Deviation(0, AXIS, TRAINED)
-TRAINING = str_eq(Str("gradient_scale"), "training")
 # one block's write: the change of the product of the write vector and the branch (claims.MUL_DELTA)
 WRITE_CHANGE = present("MUL_DELTA", a=WRITE, da=Change(2), b=BRANCH, db=Change(3))
 # the mixing's change acting on the sources: sum_j dM_jk X_j = sum_j dM_jk (X_j - m) + (sum_j dM_jk) m, the sums' part
@@ -64,7 +63,7 @@ DEPTH_DELTA = Let("sources", SOURCES, Let("over_depth", SumGains(DEPTH, Str("dep
     Acting(Cat(THROUGH, Sum(Ref("over_depth"), mixed(SEEN_DEVIATION, TRAINED))),
            init=(0,), grown=(1,), decorrelates=False))))
 # the mixing's and write's gradients: sums over the stream's feature coordinates (claims.COEFFICIENT_GRADIENT)
-GRADIENT_MEAN = trained_common(FEATURES, "independent")
+GRADIENT_MEAN = common_part(FEATURES, Str("gradient_coherence"))
 
 
 def coefficient_gradient(operand, factor):

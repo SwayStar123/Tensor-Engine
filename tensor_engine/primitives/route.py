@@ -38,7 +38,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, no_rule
 from ..rulelang import (DX, G, K, X, Attr, Change, Flag, If, Input, Need, Str, Sub, Sum, SumGains, Term, Var, claim,
-                        present, str_eq)
+                        present)
 from ..sde import Exposure
 from .base import Primitive
 
@@ -83,8 +83,7 @@ DWEIGHT = If(NORMALIZE, present("ROUTE_WEIGHT_CHANGE", dscore=DX, normalizer=NOR
 # the k selected members are trained by the same output gradient: aligned
 GAIN = Term(SumGains(TOP, Str("activation_alignment")), 0, 1)
 # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
-SUMMED = If(str_eq(Str("gradient_scale"), "training"), SumGains(Var("output_size"), "aligned"),
-            SumGains(Var("output_size"), "independent"))
+SUMMED = SumGains(Var("output_size"), Str("gradient_coherence"))
 PER_MEMBER = Sum(K, G, VALUES, SUMMED)
 D_SCORES = claim("SPARSE_RMS", x=If(NORMALIZE, claim("ROUTE_WEIGHT_CHANGE", dscore=PER_MEMBER, normalizer=NORMALIZER),
                                     PER_MEMBER), active=TOP, total=MEMBERS)

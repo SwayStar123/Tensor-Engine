@@ -10,7 +10,7 @@ from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
-from ..rulelang import G, NOTHING, Absent, Cat, Each, If, Item, MaxOf, Str, Sub, Sum, Var, claim, present, str_eq
+from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from .base import SHIFTS, Primitive, UnsupportedFirstStepError, passes, visible_keys
 from .dependence import Gather
 
@@ -41,7 +41,7 @@ class Concat(Gather, Primitive):
     rule_set = rulelang.RuleSet(
         "concat", forward=FORWARD,
         delta=Each(If(Absent(Item("change")), NOTHING, _share("change"))),      # no change adds nothing, and must not read the total (it can raise)
-        backward=Each(If(str_eq(Str("gradient_scale"), "training"),
+        backward=Each(If(TRAINING,
                          MaxOf(Cat(SLICE, Sub(Sum(SLICE, Item("input")), MaxOf(FORWARD)))), SLICE)))
     claims = rule_set.claims()
 

@@ -11,8 +11,9 @@ from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
 from ..lipschitz import OpBound, feature_axes, no_rule, trailing
 from ..rulelang import semantics
-from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
-                        MaxOf, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, UpdateGains, Var, claim, present_, str_eq)
+from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag,
+                        If, Let, MaxOf, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, UpdateGains, Var, claim, present_,
+                        str_eq)
 from .base import POSITION, Primitive, base_std, passes, weight_std
 
 
@@ -35,7 +36,7 @@ POSITIONS = Else(Attr("action_positions"),
                     DENSE_POSITIONS))
 BACKWARD_POSITIONS = Else(Attr("backward_action_positions"), POSITIONS)     # declared P_eff of the transposed action
 GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK)
-GROWN_ACTS = And(present_(GROWN), Or(str_eq(Str("gradient_scale"), "training"), Absent(SIGMA)))
+GROWN_ACTS = And(present_(GROWN), Or(TRAINING, Absent(SIGMA)))
 
 
 def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) -> Expr:

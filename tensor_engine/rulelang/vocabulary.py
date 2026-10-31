@@ -154,8 +154,11 @@ STRS: dict[str, Callable] = {
     "slot": _slot,
 }
 FLAGS: dict[str, Callable] = {
+    # the call reads parameter scales (a call on the op's inputs alone has none)
     "has_param": lambda env: env.p is not None,
+    # the op declares a parameter, whatever the call reads
     "owns_param": lambda env: env.op.param is not None,
+    # inputs 0 and 1 are the same tensor (a self-contraction)
     "same_inputs": lambda env: len(env.op.inputs) >= 2 and env.op.inputs[0] is env.op.inputs[1],
     # true only while the solver builds its LP (the factor is a variable); never in the Mono-only Lean model
     "factor_unknown": lambda env: not isinstance(env.factor(), Mono),
@@ -163,9 +166,11 @@ FLAGS: dict[str, Callable] = {
     "depth_tied": lambda env: rules.stream_depth_tied(env.op, env.a),
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),
     "transpose": lambda env: bool(env.op.attrs.get("transpose")),
+    # residual: the stream is normalised (nGPT)
     "normalized": lambda env: bool(env.op.attrs.get("normalized")),
     "erase": lambda env: bool(env.op.attrs.get("erase")),
-    "normalize": lambda env: bool(env.op.attrs["normalize"]),
+    # route: the selected scores are renormalised over the selection
+    "normalize": lambda env: bool(env.op.attrs.get("normalize")),
     "batched": lambda env: bool(env.op.attrs.get("batched")),
     "copy_common": lambda env: rules.copy_common(env.op, env.a),
     "inserts_constant": _inserts_constant,

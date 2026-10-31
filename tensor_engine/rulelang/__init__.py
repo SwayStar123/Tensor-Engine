@@ -344,7 +344,15 @@ class Or(Cond):
     b: Cond
 
 
-UPDATE = If(Flag("has_param"), Var("mu"), NOTHING)      # the parameter's change per step (absent: none)
+TRAINING = str_eq(Str("gradient_scale"), "training")     # the gradients are read at their trained scale
+
+
+def param_part(name: str) -> Expr:
+    """A part of the parameter's scales (sigma, mu, grown), absent without a parameter (a call on the inputs alone)."""
+    return If(Flag("has_param"), Var(name), NOTHING)
+
+
+UPDATE = param_part("mu")      # the parameter's change per step (absent: none)
 
 
 def present_(e: Expr) -> Cond:
@@ -352,15 +360,14 @@ def present_(e: Expr) -> Cond:
 
 
 def pick(e: Expr, also: Cond | None = None) -> If:
-    """Of a sum's coherent (training) and independent (CLT) terms, the one the gradient scale picks (`rules._pick`);
-    ``also``: a further condition for the coherent one (a sum over copies: `copy_common`)."""
-    training = str_eq(Str("gradient_scale"), "training")
-    return If(training if also is None else And(also, training), Term(e, 0), Term(e, 1))
+    """Of a sum's coherent (training) and independent (CLT) terms, the one the gradient scale picks; ``also``: a
+    further condition for the coherent one (a sum over copies: `copy_common`)."""
+    return If(TRAINING if also is None else And(also, TRAINING), Term(e, 0), Term(e, 1))
 
 
 def broadcast_pick(e: Expr) -> If:
     """Of a broadcast sum's coherent and independent terms, the independent one when the use's mean vanishes (or is
-    not yet built, at init), else the larger of it and the coherent one shifted by that mean (`rules._pick`)."""
+    not yet built, at init), else the larger of it and the coherent one shifted by that mean."""
     mean = Var("broadcast_mean")
     return If(Absent(mean), Term(e, 1), MaxOf(Cat(Sum(Term(e, 0), mean), Term(e, 1))))
 
@@ -372,8 +379,9 @@ def common_part(size: Expr, how) -> Expr:
 
 
 def trained_common(size: Expr, init) -> Expr:
-    """`common_part` of a sum training has aligned, else read as ``init`` (the gradient scale picks, as `pick`)."""
-    return If(str_eq(Str("gradient_scale"), "training"), common_part(size, "aligned"), common_part(size, init))
+    """`common_part` of a sum training has aligned, else read as ``init`` (aligned in training and independent at init
+    is `common_part(size, Str("gradient_coherence"))`)."""
+    return If(TRAINING, common_part(size, "aligned"), common_part(size, init))
 
 
 def aligned_gain(size: Expr, how) -> Expr:

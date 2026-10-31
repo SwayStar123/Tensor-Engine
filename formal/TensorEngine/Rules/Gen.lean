@@ -246,7 +246,7 @@ def hyperResidualDepthDelta : Expr :=
 
 /-- `primitives.hyper_residual.GRADIENT_MEAN` -/
 def hyperResidualGradientMean : Expr :=
-  (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount hyperResidualFeatures (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount hyperResidualFeatures (.lit "independent"))))
+  (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount hyperResidualFeatures (.var .gradientCoherence)))
 
 /-- `primitives.lerp.TO_END` -/
 def lerpToEnd : Expr :=
@@ -334,7 +334,7 @@ def routeGain : Expr :=
 
 /-- `primitives.route.SUMMED` -/
 def routeSummed : Expr :=
-  (.ite (.strIn (.var .gradientScale) ["training"]) (.sumGains (.var .outputSize) (.lit "aligned")) (.sumGains (.var .outputSize) (.lit "independent")))
+  (.sumGains (.var .outputSize) (.var .gradientCoherence))
 
 /-- `primitives.route.PER_MEMBER` -/
 def routePerMember : Expr :=
@@ -390,7 +390,7 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def attend : RuleSet where
   forward := (.prune (.claim Claims.ATTEND_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "weight" (.input 0) (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.var .valueIndependence)))) .nil)))) false))
   delta := (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "da" (.change 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil)))) true) (.term (.sumGains softmaxVisible (.var .activationAlignment)) 0 (some 1)))
-  backward := .inputs [(.claim Claims.ATTEND_BACKWARD_PROBS (.cons "grad" (.var .grad) (.cons "count" attendSummed (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount attendSummed (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount attendSummed (.lit "independent"))))) .nil)))) false), (.claim Claims.ATTEND_BACKWARD_VALUES (.cons "weight" (.input 0) (.cons "count" softmaxVisible (.cons "noise" (.var .grad) (.cons "mean" (.sum (.var .grad) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.var .valueIndependence))))) .nil)))) false)]
+  backward := .inputs [(.claim Claims.ATTEND_BACKWARD_PROBS (.cons "grad" (.var .grad) (.cons "count" attendSummed (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount attendSummed (.var .gradientCoherence)))) .nil)))) false), (.claim Claims.ATTEND_BACKWARD_VALUES (.cons "weight" (.input 0) (.cons "count" softmaxVisible (.cons "noise" (.var .grad) (.cons "mean" (.sum (.var .grad) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.var .valueIndependence))))) .nil)))) false)]
   paramActivation := none
 
 /-- `bias` -/

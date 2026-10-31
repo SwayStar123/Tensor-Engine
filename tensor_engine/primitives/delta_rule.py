@@ -108,7 +108,7 @@ FORWARD = Do(
              memory_sum=Term(MOMENT, 1, 2))))
 
 
-def _change(name: str) -> Slot:
+def _change(name: str) -> Item:
     return Item("change", name)
 
 

@@ -87,7 +87,7 @@ class Attend(Primitive):
             # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
             # independent terms
             claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
-                  mean=Sum(Input(1), trained_common(SUMMED, "independent"))),
+                  mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))),
             # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
             # training, else a common part of relative size T^-beta/2 (value_independence)
             claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.VISIBLE, noise=G,

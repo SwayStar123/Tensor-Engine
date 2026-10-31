@@ -38,9 +38,9 @@ from ..capture import join_scaled, leading_indices
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, normaliser
-from ..rulelang import (DX, G, NOTHING, ONE_, X, Absent, Acting, Cat, Do, Each, Expr, Flag, If, Item, Let, MaxOf, Need,
-                        PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains, Var, broadcast_pick, claim,
-                        present, present_)
+from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If, Item, Let, MaxOf,
+                        Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains, Var, broadcast_pick,
+                        claim, param_part, present, present_)
 from . import linear
 from .base import Primitive
 from .depth_stack import DepthStack, _count_key, stack_start
@@ -80,12 +80,6 @@ FORWARD = If(
        Each(claim("DEPTHMIX_CONVEX_BOUND", x=Item("input")))))
 
 
-def _part(name: str) -> Expr:
-    """A part of the query (absent: zero init, frozen, no grown part), and absent without a parameter: a call on the op's
-    inputs alone reads the weights' change as none."""
-    return If(Flag("has_param"), Var(name), NOTHING)
-
-
 def logit_read(dls: Expr) -> Expr:
     """sum_s dalpha_s v_s for each logit change in ``dls`` (every one must be O(1)): dalpha ~ dl / n
     (claims.DEPTHMIX_SPREAD_WEIGHTS), summed over the sources with the activation alignment (as attention's learned
@@ -104,9 +98,9 @@ DELTA = Let(
         # sum_s alpha_s dv_s over the entries (the stack's uniform mixture's change) and the partial sum, then the
         # weights' change; the query's init and grown parts act on the sources' changes
         Cat(DX, Each(Sum(Item("change"), WEIGHT), first=1),
-            Acting(Cat(logit_read(Sum(_part("mu"), Ref("gains"))),
-                       logit_read(If(CHANGED, Sum(_part("sigma"), Ref("key_gain")), NOTHING)),
-                       logit_read(If(CHANGED, Sum(_part("grown"), Ref("gains")), NOTHING))),
+            Acting(Cat(logit_read(Sum(UPDATE, Ref("gains"))),
+                       logit_read(If(CHANGED, Sum(param_part("sigma"), Ref("key_gain")), NOTHING)),
+                       logit_read(If(CHANGED, Sum(param_part("grown"), Ref("gains")), NOTHING))),
                    init=(1,), grown=(2,), decorrelates=True))))
 
 
