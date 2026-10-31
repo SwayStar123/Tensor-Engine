@@ -12,6 +12,7 @@ from .config import RunConfig
 
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
+CONFORMANCE_SEEDS = 49    # PROTOCOL 1a.1 (2026-10-31): 273 param checks <= chi^2_1 per seed, no null miss w.p. 0.95
 
 
 def _config(args, arch, arm, width, seed, widths):
@@ -81,7 +82,7 @@ def conformance_failures(args, widths):
     cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
     try:
         checks = engine_conformance(
-            cfg, ratios={"depth": (2, 4, 8)}, seeds=args.seeds, steps=1, device=args.device
+            cfg, ratios={"depth": (2, 4, 8)}, seeds=CONFORMANCE_SEEDS, steps=1, device=args.device
         )
     except Exception as error:  # broad on purpose: any measurement error fails the gate with its cause
         return [f"{type(error).__name__}: {error}"]
