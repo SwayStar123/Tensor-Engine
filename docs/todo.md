@@ -861,7 +861,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       stream gradients' coherence across blocks; a per-layer fixed buffer counts as differing across blocks even where
       the loaded values coincide (the graph does not hold them), so such writes read as a CLT sum (unsafe);
     - the demo (`experiments/lint_demo.py`) on the MoE and SD3 models once task 27 lands (`starved` on a real model),
-      and on the frontier replicas; claims about real models only after checking the actual architecture;
+      and on the frontier replicas; claims about real models only after checking the actual architecture. Checked on
+      task 27's branch: its router lowering keeps the router routed for unnormalised top-k weights
+      (`norm_topk_prob=False`: softmax over all experts, a dense router gradient); an embedding's `padding_idx` row is
+      modelled unread (zero at init, no gradient), so lint reports it dead although a checkpoint's nonzero row is read;
     - **Index-level liveness** (the dead-parameter check, generalised). Each primitive states, per axis (position,
       feature, head, group, expert), which input indices each output index depends on: identity, all-to-all,
       mask-shaped, or a shifted / restricted range for concat, slice and reshape. A backward pass from the loss then

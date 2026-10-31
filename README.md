@@ -223,8 +223,7 @@ Most severe first: parameters, or slices of them along any dim (rows, heads, exp
 exactly zero gradient by structure (`tensor_engine.liveness`: a backward pass of per-primitive index-dependence rules,
 checked against autograd) or whose changes the loss is invariant to (the same pass carries, per tensor entry, the
 primitives' invariances: a key bias, or the key slice of a fused one), and a traced module's parameters its forward
-never reads; stated desiderata that stability
-makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
+never reads; stated desiderata that stability makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
 per stream update, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
 whose data exposure vanishes along a ray (routed experts as N grows with k fixed); gauge directions,
 rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
@@ -240,7 +239,8 @@ from per-primitive rescaling rules checked on the executed ops); undetermined co
   q_proj, post_attention_layernorm against gate_proj and up_proj, input_layernorm against q_proj (squared) and v_proj;
   and the embedding with every layer's stream writers (o_proj, down_proj). Each was checked on the unrolled model
   (`tests/test_lint_demo.py`): logits exactly unchanged at c = 2 (a power of two rescales exactly) and a negligible
-  RMSNorm eps, and broken when a stream-moving rescaling is applied to one layer only. Without weight decay on every parameter of a direction (or a manifold), nothing bounds it.
+  RMSNorm eps, and broken when a stream-moving rescaling is applied to one layer only. Without weight decay on every
+  parameter of a direction (or a manifold), nothing bounds it.
 - **HF ViT** (`ViTForImageClassification`): `k_proj.bias` is dead in every layer: softmax over keys is shift-invariant
   and q . b_k is a constant per query (separate `q_proj` / `k_proj` / `v_proj` linears, `qkv_bias=True` by default;
   perturbing it leaves the logits unchanged up to rounding). Plus gauges as for Llama, LayerNorm biases moving with
