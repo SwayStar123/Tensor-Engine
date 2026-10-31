@@ -144,7 +144,7 @@ def _coord_args(**changes):
 
 
 def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
-    checks = {"width": [Check("forward", "ok", 0.0, 0.1), Check("grad", "off", 0.0, 0.5)], "depth": []}
+    checks = {"width": [Check("forward", "ok", 0.0, 0.1, 0.05), Check("grad", "off", 0.0, 0.5, 0.05)], "depth": []}
     seen = {}
 
     def conformance(cfg, **options):
@@ -152,23 +152,21 @@ def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
         return checks
 
     monkeypatch.setattr(coord, "engine_conformance", conformance)
-    failures, unmeasurable = coord.conformance_failures(_coord_args(), [128, 256, 512])
+    failures = coord.conformance_failures(_coord_args(), [128, 256, 512])
     assert len(failures) == 1 and failures[0].startswith("width: ") and "off" in failures[0]
-    assert unmeasurable is None
     assert seen["arm"] == "engine"
 
 
-def test_coord_reports_unmeasurable_conformance_without_gating_it(tmp_path, monkeypatch):
-    def unmeasurable(cfg, **options):
+def test_coord_gates_a_conformance_measurement_error(tmp_path, monkeypatch):
+    def failing(cfg, **options):
         raise ValueError("delta keymask: non-finite or negative RMS")
 
-    monkeypatch.setattr(coord, "engine_conformance", unmeasurable)
+    monkeypatch.setattr(coord, "engine_conformance", failing)
     out = tmp_path / "coord.json"
     args = ["--arch", "llama", "--widths", "128,256,512", "--seeds", "1", "--steps", "1", "--out", str(out), "--device", "cpu"]
     monkeypatch.setattr("sys.argv", ["coord", *args])
     code = coord.main()
     result = json.loads(out.read_text())
-    assert result["conformance_failures"] == []
-    assert result["conformance_unmeasurable"] == "ValueError: delta keymask: non-finite or negative RMS"
-    assert result["passed"] is all(item["passed"] for item in result["criteria"])
-    assert code == int(not result["passed"])
+    assert result["conformance_failures"] == ["ValueError: delta keymask: non-finite or negative RMS"]
+    assert result["passed"] is False
+    assert code == 1

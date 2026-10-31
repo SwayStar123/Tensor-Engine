@@ -149,6 +149,9 @@ failures = [check for axis_checks in checks.values() for check in axis_checks if
 assert not failures, "\n".join(map(str, failures))
 ```
 
+A stack is measured from 2 blocks (`ratios={"depth": (2, 4, 8)}`; other axes then run at 2 blocks); fused SDPA
+internals are measured on a reference path checked equal to the op, and top-k selections are held over the step.
+
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded
 trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown
 axes raise. Pass non-architecture base values when tracing, for example `scale_bases={"batch": 8, "tokens": 1e9}`.

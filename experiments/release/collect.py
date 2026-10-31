@@ -475,12 +475,7 @@ def gate_rows(stage, root, runs, output):
         return [
             (
                 "1a.1 coordinates",
-                "all slopes satisfy arm criteria; unmeasurable conformance (reported): "
-                + "; ".join(
-                    f"{row['arch']}: {row['conformance_unmeasurable']}"
-                    for row in coords
-                    if row is not None and row.get("conformance_unmeasurable")
-                ),
+                "all slopes satisfy arm criteria; engine module_conformance within 0.4 on both models",
                 coord_status,
             ),
             (

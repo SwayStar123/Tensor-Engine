@@ -1,4 +1,10 @@
 # Done
+- **Task 34: module conformance on both release models (2026-10-30).** `module_conformance` measures every quantity
+  of the release Llama and DeepSeek (P0.10.2 below): fused-op internals on a checked reference path, every axis with its stacks at
+  ≥ 2 blocks, every top-k selection (keymask, route: `torch_ops.select`) held through the step in both executors,
+  `Check.se` per slope, and
+  `gradient_scale` reading the shipped scales (it re-solved a new parameterization, `Infeasible` on DeepSeek). Gate 1a.1
+  applies to both models again: Llama passes; DeepSeek's misses are attributed (findings 2026-10-30).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
@@ -990,11 +996,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P0.10.2:** module conformance checks width/depth coefficients and detects incorrect init and depth factors. Tests:
   `tests/test_module_conformance.py`.
+  Every `Check` reports the slope's standard error from the seeds (`Check.se`, delta method, relative variance pooled
+  over sizes; NaN with one seed); gating unchanged.
   Release-model features, tested on small modules (the DeepSeek / Llama replicas are only run by hand): masked `-inf`
   scores leave the measured delta, top-k selections are held fixed through the measured passes, `objective` outputs
   enter the loss, layout steps of fused attention are measured through their node only for the quantities they keep exactly
   (a reshape: all; an expand: value and change; an offset: change and gradient; a scale or slice: not aliased), gradients
   only where the node has one gradient-carrying consumer, and `allow_unobservable=True` lists the rest in `result.unobservable`.
+  Fused SDPA's scores / probs and the shared key / value copies (SDPA `enable_gqa`, broadcasting matmul) are recorded on
+  an explicit reference path (`fused_reference`, `Traced.internal_nodes`) that the measured passes execute, checked equal to
+  the fused op (value and one vector-Jacobian product, float64) at each pass.
+  `ratios` is per axis (a sequence, or a mapping overriding some axes); a stack is measured from 2 blocks
+  (`ratios={"depth": (2, 4, 8)}`), as a one-block stack has no in-stack update upstream of its first block.
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and
