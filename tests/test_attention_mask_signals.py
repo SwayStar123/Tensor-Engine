@@ -1,18 +1,20 @@
 """First-step attention statistics for single-part fixed masks, against the executed backward signals.
 
-Rectangular causal (torch's top-left tril), unequal-length cross-attention, sliding windows and a longer sequence, on the
+Rectangular causal (torch's top-left tril), unequal-length cross-attention, sliding windows, an appended zero key / value
+slot (add_zero_attn: a constant key of the score rows, `softmax.ScoreClasses`) and a longer sequence, on the
 square cases' scale and budgets (`step_constants_cases`: `SIGNAL_MODEL_ERROR` plus three jackknife standard errors on the
 covariances, `RMS_MODEL_ERROR` plus three standard errors on the per-entry mean square). Every comparison runs on three
 disjoint blocks of `SIGNAL_SEEDS` seeds and each block passes on its own. The null of every mask case, on the first block,
 is the prediction of the same graph with the mask's structure ignored (and, for covariances, the identity): it fails every
 comparison except where it has no power (measured: `IDENTITY_IS_NOT_A_NULL`, `RMS_NULL_POWERLESS`,
-`COHERENCE_NULL_POWERLESS`).
+`COHERENCE_NULL_POWERLESS`); a slot case's null reads the slot as an ordinary Gaussian key (no score classes).
 """
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from tensor_engine.primitives import contract
 from tests.step_constants_cases import (RMS_MODEL_ERROR, SIGNAL_SEEDS, SKEWED_TARGETS, _assert_matches_executed,
                                    _assert_shared_matches_executed, _executed_passes, _executed_signal_kernels,
                                    _predict_case, _query_parts, _rms_ratio)
@@ -29,7 +31,8 @@ MASK_CASES = {
     "window3_4q_6k": {"window": None},
     "window3_6q_4k": {"window": None},
 }
-CASES = [*MASK_CASES, "T16"]
+SLOT_CASES = ["zero_slot_T4", "zero_slot_cross_4q_6k"]      # one zero key and value appended (4 + 1, 6 + 1 keys)
+CASES = [*MASK_CASES, *SLOT_CASES, "T16"]
 LAWS = [("uses", None), ("uses", SKEWED_TARGETS), ("loss_kernel", SKEWED_TARGETS)]
 COHERENCE_LAWS = [("W_k", SKEWED_TARGETS), ("W_v", SKEWED_TARGETS), ("W_v", None), ("W_q", SKEWED_TARGETS), ("W_q", None)]
 LAW_IDS = ["uses-iid", "uses-skewed", "loss_kernel-skewed"]
@@ -128,6 +131,41 @@ def test_keys_no_query_sees_have_exactly_zero_signal(case, name, data):
         assert np.all(np.diag(kernel.within)[:4] > 0)       # the between-sequence part may vanish (W_k's, W_v's at i.i.d.)
 
 
+def _slot_rms_ratio(case, label, seeds):
+    """The engine's per-entry gradient mean square at the appended slot (``label`` "k" or "v") over the executed one (the
+    appended tensor's last position), and its standard error, as `_rms_ratio`."""
+    executed = (_executed_passes(None, case, seeds)[f"{label}_appended"][:, :, -1] ** 2).mean(axis=(1, 2))
+    ratio = _predict_case(case).backward[f"{label}_slot"][-1] / executed.mean()
+    return ratio, ratio * executed.std() / np.sqrt(len(executed)) / executed.mean()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("seeds", BLOCKS, ids=BLOCK_IDS)
+@pytest.mark.parametrize("label", ["k", "v"])
+@pytest.mark.parametrize("case", SLOT_CASES)
+def test_the_slots_gradient_rms_matches_the_executed(case, label, seeds):
+    """The gradient at the appended zero key (a constant key: its score gradient under the row law) and zero value (Sum_t
+    p_t,slot g_t: the constant key's weight), which no parameter reads, within `RMS_MODEL_ERROR` plus three standard
+    errors of the executed one."""
+    ratio, error = _slot_rms_ratio(case, label, seeds)
+    assert abs(ratio - 1) <= RMS_MODEL_ERROR + 3 * error, (ratio, error)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("case", SLOT_CASES)
+def test_the_projections_step_on_their_own_positions(case):
+    """W_k's and W_v's executed gradients are the appended tensors' on the projected positions, exactly, the slot's gradient
+    is not zero, and the engine's kernels are on the projected positions (the source extent, not the keys)."""
+    passes = _executed_passes(None, case, BLOCKS[0])
+    for name, label in (("W_k", "k"), ("W_v", "v")):
+        signals, appended = passes[name], passes[f"{label}_appended"]
+        n = signals.shape[2]
+        assert appended.shape[2] == n + 1 and np.array_equal(appended[:, :, :n], signals)
+        assert np.abs(appended[:, :, n]).sum() > 0
+        delta = _delta(case, None, name)
+        assert delta.positions == n and delta.uses.within.shape == delta.loss_kernel.within.shape == (n, n)
+
+
 def _identity(case, data, name, field):
     n = _executed_passes(data, case, BLOCKS[0])[name].shape[2]
     return SimpleNamespace(within=np.eye(n), across_matrix=np.zeros((n, n)))
@@ -137,14 +175,17 @@ def _mask_ignored(case, data, name, field):
     return getattr(_law(case, data, name, MASK_CASES[case]).delta, field)
 
 
-# The unmasked rectangle's W_q covariance at the i.i.d. law is the identity's within the budget (measured: 0.3 of it), so the
-# identity null has no power there; every other (case, law, name) has some (>= 1.2 of the budget, measured). Its loss-kernel
-# null would repeat its uses null: both compare against the same executed covariance
-IDENTITY_IS_NOT_A_NULL = {("cross_4q_6k", None, "W_q")}
+# The unmasked rectangles' W_q covariance at the i.i.d. law is the identity's within the budget (measured: 0.3 of it; the
+# zero-slot cases' 0.36 / 0.34), so the identity null has no power there; every other (case, law, name) has some (>= 1.2 of
+# the budget, measured). Its loss-kernel null would repeat its uses null: both compare against the same executed covariance.
+# The zero slot read as an ordinary Gaussian key passes every kernel comparison (measured: at most 0.55 of the budget) and
+# every step coherence (at most 0.08): those checks cannot tell a constant key at T = 4; the slot's own gradient can
+IDENTITY_IS_NOT_A_NULL = {("cross_4q_6k", None, "W_q"), ("zero_slot_T4", None, "W_q"), ("zero_slot_cross_4q_6k", None, "W_q")}
 NULLS = [(case, name, data, field, mutant)
-         for case in MASK_CASES for name in NAMES for field, data in LAWS
+         for case in [*MASK_CASES, *SLOT_CASES] for name in NAMES for field, data in LAWS
          for mutant in (_mask_ignored, _identity)
-         if not (mutant is _identity and ((case, data, name) in IDENTITY_IS_NOT_A_NULL or field == "loss_kernel"))]
+         if not (mutant is _identity and ((case, data, name) in IDENTITY_IS_NOT_A_NULL or field == "loss_kernel"))
+         and not (mutant is _mask_ignored and case in SLOT_CASES)]
 
 
 @pytest.mark.slow
@@ -167,6 +208,20 @@ RMS_NULL_POWERLESS = {("causal_6q_4k", "W_q"), ("window3_T8", "W_q")}
 @pytest.mark.parametrize("case,name", [(c, n) for c in MASK_CASES for n in NAMES if (c, n) not in RMS_NULL_POWERLESS])
 def test_an_rms_ignoring_the_masks_structure_fails_the_executed_comparison(case, name):
     ratio, error = _rms_ratio(case, name, BLOCKS[0], keywords=MASK_CASES[case])
+    assert abs(ratio - 1) > RMS_MODEL_ERROR + 3 * error, (ratio, error)
+
+
+# The slot read as a Gaussian key leaves the projections' RMS within the budget (measured on the first block, |ratio - 1|
+# over it: W_q / W_k / W_v 0.83 / 0.27 / 0.96 at T = 4, 0.95 / 0.01 / 0.88 for 4 x 6) and zero_slot_T4's key slot (0.39);
+# the value slot fails by 5.8 / 8.6 budgets, 4 x 6's key slot by 2.7
+SLOT_NULL_POWERLESS = {("zero_slot_T4", "k")}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("case,label", [(c, x) for c in SLOT_CASES for x in "kv" if (c, x) not in SLOT_NULL_POWERLESS])
+def test_a_slot_read_as_a_gaussian_key_fails_the_executed_slot_rms(case, label, monkeypatch):
+    monkeypatch.setattr(contract, "_score_classes", lambda *args: None)
+    ratio, error = _slot_rms_ratio(case, label, BLOCKS[0])
     assert abs(ratio - 1) > RMS_MODEL_ERROR + 3 * error, (ratio, error)
 
 

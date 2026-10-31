@@ -14,7 +14,7 @@ from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
 from .base import Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, visible_keys
-from .softmax import first_step_visibility, row_law
+from .softmax import classes_note, classified, first_step_visibility, row_law
 
 
 class Attend(Primitive):
@@ -156,15 +156,18 @@ class Attend(Primitive):
         t = sc.extent(xs[0])                                            # the queries
         keys = first_step_keys(op, sc, xs[1])
         visible = first_step_visibility(op, mask, t, keys, sc.seq_len)
-        value = xs[1].rho if xs[1].rho_across is None else xs[1].rho_across
-        across = attend_across(visible, score_rms, value)
+        # the rows' classes from the scores' operands (`softmax.ScoreClasses`); the values' zero positions enter through
+        # their covariance
+        score_rms, constant = classified(sc.ctx.notes.get(classes_note(op.inputs[0])), score_rms, visible)
         probs, v = op.inputs
         d = sc.ctx.numel(v.dims[len(probs.dims):])                   # the value dims dp sums over
         ms_v = xs[1].rms ** 2
-        overlap = attend_overlap(visible, score_rms)
-        out = Uses(attend_output_correlation(visible, score_rms, sc.uses_of(xs[1]).within), across)
-
         value_uses = sc.uses_of(xs[1])
+        overlap = attend_overlap(visible, score_rms, constant)
+        cov = attend_output_covariance(visible, score_rms, value_uses.within, constant)
+        power = np.diag(cov)
+        across = attend_across(visible, score_rms, value_uses.across_matrix, power, constant)
+        out = Uses(cov / np.sqrt(np.outer(power, power)), across)
         value_across = float(np.diag(value_uses.across_matrix).mean())
 
         def backward(g):
@@ -179,15 +182,15 @@ class Attend(Primitive):
             dprobs = replace(
                 mixed_gaussian(g, d * g.rms ** 2 * ms_v, keys * sc.ctx.numel(probs.dims)),
                 uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap, key_uses=value_uses.within)
-            raw = attend_value_covariance(visible, score_rms, gu.within)
+            raw = attend_value_covariance(visible, score_rms, gu.within, constant)
             scale = float(np.diag(raw).mean())
             if scale <= 0:
                 raise UnsupportedFirstStepError(op.kind, op, "a value gradient with no energy carries no covariance")
-            values = Uses(raw / scale, attend_between_sequence_covariance(visible, score_rms, gu.across_matrix) / scale)
+            values = Uses(raw / scale, attend_between_sequence_covariance(visible, score_rms, gu.across_matrix, constant) / scale)
             return (dprobs, replace(
                 mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
-                positions=keys, loss_kernel=_transport_uses(g.loss_kernel, visible, score_rms, scale)))
-        return StepRule(backward, rho_across=across, uses=out, positions=t)
+                positions=keys, loss_kernel=_transport_uses(g.loss_kernel, visible, score_rms, scale, constant)))
+        return StepRule(backward, rho_across=across, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()))
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
@@ -220,9 +223,14 @@ def attend_moments(queries: int, keys: int, score_rms: float, mask) -> tuple[np.
     return weight_moments(mask.mask(queries, keys), score_rms, mask.sink)
 
 
+def attend_output_covariance(visible, score_rms, value_cov, constant=None):
+    """Covariance over the queries of Sum_s p_ts v_s for values with position covariance ``value_cov``."""
+    return row_law(visible, score_rms, constant).pairs("a", "b", [(np.asarray(value_cov), "ab")], "tu")
+
+
 def attend_output_correlation(visible, score_rms, value_corr, constant=None):
-    """Correlation over the queries of Sum_s p_ts v_s for values with position covariance ``value_corr``."""
-    cov = row_law(visible, score_rms, constant).pairs("a", "b", [(np.asarray(value_corr), "ab")], "tu")
+    """`attend_output_covariance` normalised to a correlation."""
+    cov = attend_output_covariance(visible, score_rms, value_corr, constant)
     d = np.sqrt(np.diag(cov))
     return cov / d[:, None] / d[None, :]
 
@@ -261,7 +269,8 @@ def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
     return value_rms * math.sqrt(float(power.mean())), rho
 
 
-def attend_across(visible, score_rms, value_rho, constant=None):
-    energy, _ = weight_moments(visible, score_rms, constant=constant)
-    power = (1 - value_rho) * energy + value_rho
-    return float((value_rho / np.sqrt(power[:, None] * power[None, :])).mean())
+def attend_across(visible, score_rms, value_across, power, constant=None):
+    """Mean correlation of the outputs of two sequences (independently drawn weights, at their row means) for values with
+    between-sequence covariance ``value_across`` and outputs of variance ``power``."""
+    cov = row_law(visible, score_rms, constant).expect((("t", "a"), ("u", "b")), [(np.asarray(value_across), "ab")], "tu")
+    return float((cov / np.sqrt(np.outer(power, power))).mean())

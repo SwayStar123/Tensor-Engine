@@ -25,8 +25,9 @@ VISIBLE = Need(Attr("keys"), "attrs[keys]")
 SCORE_ROWS = Stated(
     "independent score rows",
     "first-step covariances of a softmax score gradient's operand gradients (`ScoreRows`): each row's scores i.i.d. "
-    "Gaussian at the row's predicted score RMS over its visible keys, except constant keys (a zero key: score exactly 0) "
-    "(a single-part fixed mask; queries and keys exchangeable across positions), rows independent across queries and "
+    "Gaussian over its visible keys at the row's score RMS (from the operands' per-position variances, `ScoreClasses`), "
+    "except constant keys (a zero key: score exactly 0) (a single-part fixed mask; the nonzero keys exchangeable across "
+    "positions), rows independent across queries and "
     "sequences (the self-attended score q_t . k_t is not exchangeable with the others); the output gradient dO independent "
     "of the values and the weights (a random readout at the first step); the score gradient independent of the queries and "
     "keys it multiplies; no between-sequence part. The key side reads the values' position covariance V (exact for any V "
@@ -137,7 +138,10 @@ class Softmax(Primitive):
         from ..step_constants import StepRule, mixed_gaussian
         score_rms, mask = sc.ctx.notes[op.output]
         visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx), sc.seq_len)
-        rows = build_score_rows(visible, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
+        classes = pass_score_classes(op, sc)
+        row_rms, constant = classified(classes, score_rms, visible)
+        rows = build_score_rows(visible, row_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, constant)
+        rows = None if rows is None else replace(rows, classes=classes)
 
         def backward(gp):
             # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim
@@ -392,6 +396,7 @@ class ScoreRows:
     law: RowLaw
     energy: float                       # E Sum_k dS_k^2 per unit dP variance at Lambda = V = I, averaged over the rows
     values: np.ndarray | None = None    # V (None: independent values, the identity)
+    classes: ScoreClasses | None = None     # the operands' classes the rows were built on (None: none noted)
 
     @property
     def visible(self) -> np.ndarray:
@@ -437,6 +442,40 @@ def build_score_rows(visible: np.ndarray, score_rms, row_energy, constant: np.nd
     if not (counts > 1).any():
         return None
     return ScoreRows(law, float(np.mean([_mean_row_energy(*row, row_energy) for row in law.compositions])))
+
+
+@dataclass(frozen=True, eq=False)
+class ScoreClasses:
+    """The score rows' classes from a contraction's operands' per-position variances (`Contract.first_step`): each query
+    row's Gaussian-key score RMS over the predicted one (0: a zero query) and the constant keys (a zero key: score exactly
+    0). Noted on the scores (`classes_note`), passed on by the ops that keep the score positions (`pass_score_classes`),
+    read by the softmax and attend first steps."""
+    row_scale: np.ndarray           # (queries,)
+    constant: np.ndarray            # (keys,) bool
+
+
+def classes_note(t: Tensor) -> tuple:
+    """The `Context.notes` key of the `ScoreClasses` of a pairwise tensor ``t``."""
+    return ("score classes", t)
+
+
+def pass_score_classes(op, sc) -> ScoreClasses | None:
+    """The classes noted on ``op``'s scores input, noted on its output too."""
+    classes = sc.ctx.notes.get(classes_note(op.inputs[0]))
+    if classes is not None:
+        sc.ctx.notes[classes_note(op.output)] = classes
+    return classes
+
+
+def classified(classes: ScoreClasses | None, score_rms: float, visible: np.ndarray) -> tuple:
+    """(each query row's score RMS, the constant keys) of rows with the predicted ``score_rms`` under ``classes`` (None:
+    every key Gaussian at ``score_rms``)."""
+    if classes is None:
+        return score_rms, None
+    if (len(classes.row_scale), len(classes.constant)) != visible.shape:
+        raise ValueError(f"score classes of {len(classes.row_scale)} rows and {len(classes.constant)} keys against "
+                         f"visible keys {visible.shape}")
+    return score_rms * classes.row_scale, classes.constant
 
 
 def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len: int) -> np.ndarray:

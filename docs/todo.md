@@ -392,12 +392,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          has it);
       4. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
          `SpectralProbe`; P2.12; probe-conditioned spectra are validation inputs only, never derived group constants);
-      5. first-step rules: single-part fixed masks read the visible-key matrix (top-left aligned; findings 2026-10-29).
-         Still rejecting, each needing its own law: joint masks and constant parts of an operand (appended keys: bias_k,
-         add_zero_attn; zero tokens: per-position score laws); rows with no visible key ("blocks"); top-k (its
+      5. first-step rules: single-part fixed masks read the visible-key matrix (top-left aligned), zero key / value / query
+         positions the exact two-class row law (`softmax.ScoreClasses`; findings 2026-10-29). Still rejecting, each needing
+         its own law: joint masks; nonzero constant tokens shared across sequences (a random bias_k: position concat);
+         unequal nonzero per-position key variances; a causal mask with an always-visible appended slot (torch pads the
+         mask with a visible column; not a `Visibility`, refused by the frontend); rows with no visible key ("blocks"); top-k (its
          selector-covariance law); sinks (the sink slot in the rows' moments, its parameter-gradient law); queries off
          the loss length (`Attend.predict` takes the query count from it); soft-capped scores at unequal extents (no
-         record of which queries see each key). Feature concat needs size-weighted forward
+         record of which queries see each key). The plain forward `predict` (outside first steps) still reads a zero
+         position as a Gaussian key at the all-position score RMS: predictions carry no per-position energies (position
+         concat weights its parts alike); the first-step pass's attention output RMS uses the row law. Feature concat needs size-weighted forward
          marginal statistics and sliced backward statistics; position concat needs a joint cross-part-use law and changed
          position count. Pool likewise still
          needs output position-count propagation (T -> T // ratio while `StepConstants.uses` remains batch * seq_len).

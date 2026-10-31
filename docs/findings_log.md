@@ -18,6 +18,14 @@ alignment the masked keys > queries cases are square plus never-visible keys; bo
 expressible. Square causal T = 16 degrades as recorded and is pinned: W_q / W_v RMS 0.764 / 0.777, W_v's skewed
 between-sequence kernel 22% off.
 
+Appended zero key / value positions (add_zero_attn, zero bias_k / bias_v) now derive: a zero key is a constant key of
+the exact two-class row law, a zero query a row of score RMS 0, and a row's Gaussian keys sit at the all-position score
+RMS times sqrt(query share x nonzero-key share) (`softmax.ScoreClasses`). Executed (square 4 + 1 keys, 4 x 6 + 1), every
+comparison passes at the same budgets; first-block RMS ratios W_q / W_k / W_v 0.83 / 0.98 / 0.96 and 0.82 / 1.08 / 0.96,
+the slot's own gradient 0.73-0.86 (key) and 0.85-0.99 (value) over the three blocks. Reading the slot as an ordinary
+Gaussian key passes every kernel and coherence check (they cannot tell at T = 4) but puts the value slot's gradient at
+3.8x / 8.7x and the 4 x 6 key slot's at 2.6x.
+
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
 All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence

@@ -1133,8 +1133,8 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
     softmax_op = next(op for op in attention_ops if op.kind == "softmax")
     contract_op = next(op for op in attention_ops if op.kind == "contract")
     attend_op = next(op for op in attention_ops if op.kind == "attend")
-    # the ops' source-axis handling, on operands of equal per-position variance; the full pipeline rejects appended keys
-    # (`test_multihead_attention_appended_keys_have_no_first_step`)
+    # the ops' source-axis handling, on operands of equal per-position variance (the full pipeline with appended zero keys:
+    # `test_multihead_attention_appended_zero_keys_have_first_step_constants`)
     sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3)
     queries, source = Stat(1.0, positions=3), Stat(1.0, positions=keys)
     rows = of(softmax_op).first_step(softmax_op, [queries], None, sc).backward(
@@ -7549,7 +7549,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     value_rms, value_rho = predicted["attn_v_append"][0]
     assert predicted["attn_attended"][0][0] == pytest.approx(
         attend_out(3, 6, predicted["attn_scores"][0][0], value_rms, value_rho, Visibility("none"))[0])
-    with _rejects_appended_keys(random_bias=True):
+    with _rejects_random_appended_keys():
         step_constants(model, ADAM, batch=2, seq_len=3)
     traced.graph.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
@@ -7560,19 +7560,19 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     assert step_constants(model, ADAM, batch=2, seq_len=3).params[("attn.k_proj_weight", 0)].law.delta.positions == 5
 
 
-def _rejects_appended_keys(random_bias: bool = False):
-    """The rejection of an appended key position (nn.MultiheadAttention's bias_k / add_zero_attn): its score is not
-    exchangeable with the projected keys', so the score rows' i.i.d. law does not hold. A random bias_k gives the
-    appended position energy, so the position concat already lacks the joint law of its two parts."""
-    if random_bias:
-        return pytest.raises(NotImplementedError, match=r"position axis needs the joint cross-part-use law")
-    return pytest.raises(NotImplementedError, match=r"score laws take each operand's positions at one law; the keys' "
-                                                    r"per-position variance differs across positions")
+def _rejects_random_appended_keys():
+    """A random bias_k gives the appended position energy and a part shared by every sequence: the position concat lacks
+    the joint law of its two parts."""
+    return pytest.raises(NotImplementedError, match=r"position axis needs the joint cross-part-use law")
 
 
 @pytest.mark.parametrize("zero_readout", [False, True], ids=["readout", "zero_readout"])    # zero: no backward signal
 @pytest.mark.parametrize("option", ["zero_attn", "bias_k", "zero_bias_k"])
-def test_multihead_attention_appended_keys_have_no_first_step(option, zero_readout):
+def test_multihead_attention_appended_zero_keys_have_first_step_constants(option, zero_readout):
+    """An appended zero key / value (add_zero_attn, zero-initialised bias_k / bias_v) is a constant key of the score rows
+    and a zero value (`softmax.ScoreClasses`): the projections step on the source extent (6, not the 7 keys), zero bias_k /
+    bias_v step on their one position, under the score-row law. A random bias_k still rejects."""
+    from tensor_engine.primitives.softmax import SCORE_ROWS
     from tensor_engine.step_constants import step_constants
     from tensor_engine.torch_model import GraphModel, Shape
 
@@ -7592,14 +7592,27 @@ def test_multihead_attention_appended_keys_have_no_first_step(option, zero_reado
             return self.head(self.attn(q, source, source, need_weights=False)[0])
 
     traced = trace(Attention, lambda model: (torch.randn(2, 4, model.head.in_features),
-                                             torch.randn(2, 4, 2 * model.head.in_features)),
+                                             torch.randn(2, 6, 2 * model.head.in_features)),
                    (8, 16), {"q": "BTF", "source": "BTF"})
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(base, traced.ratios({"width": 8}), {}))
-    with _rejects_appended_keys(random_bias=option == "bias_k"):
-        step_constants(model, ADAM, batch=2, seq_len=4)
+    if option == "bias_k":
+        with _rejects_random_appended_keys():
+            step_constants(model, ADAM, batch=2, seq_len=4)
+        return
+    result = step_constants(model, ADAM, batch=2, seq_len=4)
+    if zero_readout:            # nothing reaches the attention: only the readout steps
+        assert {name for name, _ in result.params} == {"head.weight", "head.bias"}
+        return
+    positions = {name: step.law.delta.positions for (name, _), step in result.params.items()}
+    assert {name: positions[name] for name in ("attn.q_proj_weight", "attn.k_proj_weight", "attn.v_proj_weight")} == {
+        "attn.q_proj_weight": 4, "attn.k_proj_weight": 6, "attn.v_proj_weight": 6}
+    biases = {"attn.bias_k", "attn.bias_v"}
+    assert biases <= positions.keys() if option == "zero_bias_k" else not biases & positions.keys()
+    assert all(positions[name] == 1 and result.params[(name, 0)].gain > 0 for name in biases & positions.keys())
+    assert SCORE_ROWS in result.stated
 
 
 def test_window_attention_scores_keep_the_stored_key_count():

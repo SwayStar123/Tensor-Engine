@@ -134,3 +134,22 @@ def test_a_sink_is_a_dropped_constant_slot():
     mean = p.mean(0).numpy()
     off = ~np.eye(4, dtype=bool)
     np.testing.assert_allclose(overlap[off], (mean @ mean.T)[off], rtol=0.01)
+
+
+def test_contract_classifies_operand_positions_by_their_variance():
+    """A zero key is a constant key, a zero query a row of score RMS 0; the predicted score RMS averages over every position
+    pair, so a row's Gaussian keys sit at sqrt(query share x the nonzero keys' share) of it (here sqrt(4/3 x 5/4), the zero
+    query's 0). Equal variances note nothing; unequal nonzero key variances reject."""
+    from tensor_engine.primitives.base import UnsupportedFirstStepError
+    from tensor_engine.primitives.contract import _score_classes
+    from tests.step_constants_cases import _attention_graph
+
+    op = next(op for op in _attention_graph(mask="none", zero_slot=True).ops if op.kind == "contract")
+    classes = _score_classes(op, np.array([0.0, 4 / 3, 4 / 3, 4 / 3]), np.array([1.25, 1.25, 1.25, 1.25, 0.0]))
+    np.testing.assert_allclose(classes.row_scale, [0.0, *[np.sqrt(4 / 3 * 1.25)] * 3], rtol=1e-12)
+    assert classes.constant.tolist() == [False] * 4 + [True]
+    assert _score_classes(op, np.ones(4), np.ones(5)) is None
+    with pytest.raises(UnsupportedFirstStepError, match=r"heterogeneous nonzero per-position variances of the keys "
+                                                        r"\(\[0\.5, 1\.5, 1\.25, 1\.25, 0\.5\] of their mean\): per-key "
+                                                        "score scales are not exchangeable"):
+        _score_classes(op, np.ones(4), np.array([0.5, 1.5, 1.25, 1.25, 0.5]))

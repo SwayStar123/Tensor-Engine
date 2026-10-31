@@ -223,7 +223,9 @@ Direct operand reads are classified from attained forward and change alternative
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
 masks without a derivable visibility law reject. First-step constants read the visible-key matrix (queries x keys) of a
 single-part fixed mask: rectangular causal, unequal-length and windowed attention match the executed signals as square
-attention does (findings 2026-10-29); other masks reject (todo, "O(1) constants from the limit" item 5). In square
+attention does (findings 2026-10-29), and so do appended zero keys / values (add_zero_attn, zero bias_k): a zero key is a
+constant key of the exact two-class row law, at the same budgets; other masks reject (todo, "O(1) constants from the
+limit" item 5). In square
 attention (checked executed at width 8, T = 4 and 8, causal and unmasked, Adam) the query and key gradients' position
 covariances are the softmax score rows' second moments (stated row law; exact under it for any values' covariance,
 with constant keys and per-row score RMS), not the query-axis loss kernel. Open:
