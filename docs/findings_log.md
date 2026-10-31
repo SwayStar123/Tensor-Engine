@@ -3,48 +3,56 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-30 — HF Llama and timm ViT on CPU: the lr optimum transfers; along width the engine trails tuned SP, as μP does
+## 2026-10-30 — HF Llama and timm ViT on CPU: the lr optimum transfers; with matched policies the engine matches tuned SP at width on Llama, not on ViT
 
-Pre-registered (`experiments/hf_transfer_preregistration.md`), public API only (`experiments/hf_transfer.py`):
-`transformers` `LlamaForCausalLM` on TinyStories bytes and `timm` `VisionTransformer` on CIFAR-10, from configs; arms
-SP, μP (TP5 Table 3, base-width form) and Engine (`trace` → `derive` → `parameterize` → `init_` / `apply_multipliers`
-/ `param_groups` → AdamW); half-octave grids, 400 steps, val selects, test reports; widths 64-512 at L 2, depths 2-8
-at d 128; proxy d 128 L 2. Engine and SP: 3 seeds at the best point ± 1; μP 1 seed (pre-registered budget drop).
+`experiments/hf_transfer.py`, pre-registered (`experiments/hf_transfer_preregistration.md`), public API only:
+`transformers` `LlamaForCausalLM` (TinyStories bytes) and `timm` `VisionTransformer` (CIFAR-10), from configs; arms SP,
+μP (TP5 Table 3, base-width form) and Engine (`trace` → `derive` → `parameterize` → `init_` / `apply_multipliers` /
+`param_groups` → AdamW); 400 steps, half-octave grids, val selects, test reports; widths 64-512 at L 2, depths 2-8 at
+d 128, proxy d 128 L 2. Far below TP5.tex:626's minimum scale; ViT sees a quarter epoch.
 
-| model, sweep | SP slope / range | μP slope / range | Engine slope / range (seed slopes) | gate |
+Pre-registered drift of the optimum lr (octaves per doubling / range in octaves; Engine and SP 3 seeds, μP 1):
+
+| | SP | μP | Engine (seed slopes) | gate |
 |---|---|---|---|---|
 | Llama W | -0.76 / 2.22 | +0.11 / 0.59 | -0.00 / 0.19 (-0.13..0.15) | pass |
-| Llama L | -0.08 / 0.57 | (= SP) | +0.21 / 0.57 (0.17..0.24) | pass (noise-limited) |
-| ViT W | -0.51 / 1.64 | +0.03 / 0.23 | +0.19 / 0.74 (0.07..0.23) | pass (noise-limited) |
-| ViT L | -0.50 / 0.99 | (= SP) | +0.08 / 0.24 (-0.10..0.33) | pass (noise-limited) |
+| Llama L | -0.08 / 0.57 | = SP | +0.21 / 0.57 (0.17..0.24) | pass, noise-limited |
+| ViT W | -0.51 / 1.64 | +0.03 / 0.23 | +0.19 / 0.74 (0.07..0.23) | pass, noise-limited |
+| ViT L | -0.50 / 0.99 | = SP | +0.08 / 0.24 (-0.10..0.33) | pass, noise-limited |
 
-Slopes in octaves of the optimum lr per doubling, ranges in octaves; "noise-limited": some seed's range or slope is
-on the other side of 0.75 / 0.25. Transfer at the targets (test loss, the proxy's lr; tuned SP at its own best;
-3-seed means ± range):
+Test loss at the targets, proxy lr transferred (3-seed mean ± range; † 1 seed):
 
-| target | Engine | tuned SP | SP-transfer (1 seed) | μP-transfer (1 seed) |
-|---|---|---|---|---|
-| Llama d 512 | 1.2331 ± 0.016 | 1.2073 ± 0.007 | 1.3753 | 1.2256 |
-| Llama L 8 | 1.2805 ± 0.010 | 1.3639 ± 0.041 | 1.3863 | (= SP) |
-| ViT d 512 | 1.7399 ± 0.045 | 1.6249 ± 0.043 | 1.6488 | 1.7404 |
-| ViT L 8 | 1.7521 ± 0.014 | 1.8241 ± 0.020 | 1.7972 | (= SP) |
+| | Engine | tuned SP | SP-transfer | μP-transfer | pre-registered claim |
+|---|---|---|---|---|---|
+| Llama d 512 | 1.233 ± 0.016 | 1.207 ± 0.007 | 1.375† | 1.226† | no match (+0.026) |
+| Llama L 8 | 1.281 ± 0.010 | 1.364 ± 0.041 | 1.386† | = SP | no match (-0.083) |
+| ViT d 512 | 1.740 ± 0.045 | 1.625 ± 0.043 | 1.649† | 1.740† | no match (+0.115) |
+| ViT L 8 | 1.752 ± 0.014 | 1.824 ± 0.020 | 1.797† | = SP | no match (-0.072) |
+
+These comparisons are confounded: SP and μP clip at norm 1 (binding on a median 48% / 72% of Llama SP / μP steps,
+98-100% on ViT) and the engine does not; the engine decays norm gains and biases (its rules) and SP / μP do not; μP
+has one seed. A follow-up registered before its runs removes all three at d 512 (no arm clips or decays 1-D
+parameters; 3 seeds everywhere; d 128 and d 512, L 2):
+
+| d 512, matched | Engine | μP-transfer | SP-transfer | tuned SP | tuned μP | tuned Engine |
+|---|---|---|---|---|---|---|
+| Llama | 1.230 ± 0.008 | 1.275 ± 0.061 | 1.347 ± 0.047 | 1.214 ± 0.022 | 1.269 ± 0.042 | = Engine |
+| ViT | 1.720 ± 0.064 | 1.751 ± 0.048 | 1.661 ± 0.008 | 1.632 ± 0.035 | 1.742 ± 0.090 | = Engine |
 
 - The optimum transfers along width and depth on both models; SP's drifts along width as TP5 predicts. The engine's
-  drift is positive in three cells and near the limit in two (+0.21, +0.19); on ViT W its range (0.74) and slope are
-  larger than μP's (0.23, +0.03; μP 1 seed). Llama's depth gate does not separate the arms: SP also passes it.
-- Along depth the transferred engine beats tuned SP at L 8 (by 0.083 and 0.072); clipping and weight decay differ by
-  arm, so this is not a pure depth-rule effect.
-- Along width it loses to tuned SP at d 512 (by 0.026 and 0.115), outside seed noise; on ViT even SP at the proxy lr
-  (1.6488, 1 seed) beats it. Single-seed μP loses by a similar amount (best val at d 512: Llama engine 1.246, μP
-  1.239, SP 1.219; ViT 1.751, 1.750, 1.642), so the gap belongs to the μP-family parametrization at this size and
-  duration (below TP5.tex:626's minimum; ViT sees a quarter epoch), not to an engine coefficient. Not tested: whether
-  it closes with training length or with per-group constants tuned on the proxy (left to the user).
-- Clipping at norm 1 binds on a median 48% (Llama SP), 72% (Llama μP) and 98-100% (ViT SP and μP) of steps; the
-  engine arm does not clip and decays norm gains and biases (its rules), so the arms also differ there.
-- Frontend: depth-axis discovery cannot trace a standalone HF decoder layer (`repeated_blocks` traces the block
-  without inputs), so HF models need `stacks=`; timm's stack is discovered.
-- `experiments/release/arms.py`'s μP keeps hidden init constant and divides output variance by ñ only; Table 3
-  against a constant-std SP needs ÷ ñ and ÷ ñ² (tp5.md:72, 83).
+  drift is positive in three cells, near the limit in two; Llama's depth gate does not separate the arms (SP passes).
+  Matched follow-up shifts d 128 → d 512: Engine +0.08 / +0.26, μP -0.14 / +0.45, SP -1.33 / -0.88 (Llama / ViT).
+- With matched policies the transferred engine matches tuned SP on Llama (+0.016 within 0.022; the engine's loss
+  barely moves, tuned SP's seed range widens unclipped) and loses on ViT (+0.089 beyond 0.064); it matches μP on both
+  (-0.045, -0.031, within noise). So on Llama the width gap is within seed noise once the policies match; on ViT it
+  belongs to the μP-family coefficient set against SP at this scale and duration, not to the engine's departure from
+  μP. Not tested: which coefficient, and whether the gap closes with training length.
+- Along depth the engine beats tuned SP at L 8, under the confounded policies only.
+- Frontend: depth-axis discovery cannot trace a standalone HF decoder layer, so HF models declare `stacks=` (user
+  input); timm's stack is discovered. `Traced.init_` takes each base std from the traced build's sample std, so two
+  traces differ by O(numel^-½).
+- `experiments/release/arms.py`'s μP init was not Table 3 against its constant-std SP; corrected (PROTOCOL.md change
+  log, 2026-10-31).
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 

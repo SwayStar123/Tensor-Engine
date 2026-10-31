@@ -204,18 +204,20 @@ coefficients transfer automatically. Batch and duration transfer are less strong
 should be checked for the target workload.
 
 Public evidence on CPU (`experiments/hf_transfer.py`, pre-registered in `experiments/hf_transfer_preregistration.md`):
-on `transformers`' `LlamaForCausalLM` and `timm`'s `VisionTransformer`, built from configs and driven only through this
-API, the engine's optimal base lr stays within 0.75 octaves from width 64 to 512 and from depth 2 to 8 (|drift| ≤ 0.21
-octaves per doubling; three of the four verdicts are noise-limited), while SP's falls by 0.5-0.8 octaves per width
-doubling. At these sizes (400 steps, below TP5's stated minimum) the transferred engine beats tuned SP at depth 8 but
-trails it at width 512 by 2-7% loss, as single-seed μP does (clipping and weight decay differ by arm) (`docs/findings_log.md`, 2026-10-30). Reproduce (about
-4.3 h on 4 CPU cores; the TinyStories V2 validation shard in the Hugging Face cache, CIFAR-10's python batches) and
-plot:
+on `transformers`' `LlamaForCausalLM` and `timm`'s `VisionTransformer`, driven only through this API, the engine's
+optimal base lr stays within 0.75 octaves from width 64 to 512 and depth 2 to 8 (three of four verdicts
+noise-limited), while SP's falls 0.5-0.8 octaves per width doubling. With identical clipping and decay policies, the
+transferred engine matches tuned SP at width 512 on Llama and trails it by 5% on ViT, as μP does. These runs are far
+below TP5's minimum scale (400 steps); details and confounds in `docs/findings_log.md` (2026-10-30). Reproduce (about
+4.3 h, plus 2.8 h for the matched follow-up, on 4 CPU cores; the TinyStories V2 validation shard in the Hugging Face
+cache, CIFAR-10's python batches):
 
 ```bash
 for s in W L; do python -m experiments.hf_transfer run --model llama --sweep $s --out results/hf_transfer; done
 for s in W L; do python -m experiments.hf_transfer run --model vit --sweep $s --out results/hf_transfer --data <cifar-10-batches-py>; done
-python -m experiments.hf_transfer analyze --out results/hf_transfer && python -m experiments.hf_transfer plot --out results/hf_transfer
+python -m experiments.hf_transfer run --model llama --sweep W --followup --out results/hf_transfer_matched
+python -m experiments.hf_transfer run --model vit --sweep W --followup --out results/hf_transfer_matched --data <cifar-10-batches-py>
+for out in results/hf_transfer results/hf_transfer_matched; do python -m experiments.hf_transfer analyze --out $out && python -m experiments.hf_transfer plot --out $out; done
 ```
 
 Transformers, ViTs, ResNets, U-Nets, and LoRA use this same interface when composed of supported primitives. Pass

@@ -461,8 +461,9 @@ before they are relied on.
     decay from a higher level (α ⅔-0.8, level 2-2.8) is paired-better than shipped at 2k-16k in 3 of 3 seeds (the best arms by ~0.009 at 8k, 0.006-0.009
     at 16k); its absolute gap to tuned cosine is within seed sd at 4k-8k (2026-10-06).
 - **LR transfer** (3 seeds):
-  - HF Llama and timm ViT on CPU, public API (2026-10-30; μP 1 seed): the optimum transfers along width and depth (all
-    four gates pass, three noise-limited); the engine beats tuned SP at depth 8 but trails it at width 512, as μP does.
+  - HF Llama and timm ViT on CPU, public API (2026-10-30): the optimum transfers along width and depth (four gates
+    pass, three noise-limited); with matched clipping / decay the engine matches tuned SP at width 512 on Llama and
+    trails it on ViT, as μP does.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
   - SP drifts as theory predicts.
@@ -584,7 +585,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
-- [HF Llama and timm ViT on CPU: the lr optimum transfers; along width the engine trails tuned SP, as μP does](findings_log.md#2026-10-30--hf-llama-and-timm-vit-on-cpu-the-lr-optimum-transfers-along-width-the-engine-trails-tuned-sp-as-μp-does)
+- [HF Llama and timm ViT on CPU: the lr optimum transfers; with matched policies the engine matches tuned SP at width on Llama, not on ViT](findings_log.md#2026-10-30--hf-llama-and-timm-vit-on-cpu-the-lr-optimum-transfers-with-matched-policies-the-engine-matches-tuned-sp-at-width-on-llama-not-on-vit)
 - [Correction: the LoRA law is only identified as a squared-norm pushforward](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)
 - [Fixed-rank LoRA's first fixed-gradient change has squared-norm form](findings_log.md#2026-10-22--fixed-rank-loras-first-fixed-gradient-change-has-squared-norm-form)
 - [Depthwise convolution is vector-like along channel width](findings_log.md#2026-10-07--depthwise-convolution-is-vector-like-along-channel-width)
