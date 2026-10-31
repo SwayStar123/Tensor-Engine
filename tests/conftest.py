@@ -14,9 +14,14 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
                                                              # fixtures are computed once per file, not per test
     python -m pytest                                         # everything, serial
     python -m pytest -m "not lean"                           # no Lean toolchain needed
+    python -m pytest --shard 2/3 ...                         # machine 2 of 3: whole files balanced by file_times.json
+    python -m pytest -n 4 --dist loadfile --write-file-times   # whole suite: rewrite tests/file_times.json
 Lean tests need `lake` on PATH, otherwise they skip.
 """
+import json
 import os
+import statistics
+from pathlib import Path
 
 # An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
 # torch and OpenBLAS read OMP_NUM_THREADS at import, so set it first; the user's own setting wins.
@@ -29,6 +34,9 @@ import torch
 
 from tests import cached
 from tests.lean_runner import LEAN_SKIP_REASON
+
+ROOT = Path(__file__).parent.parent
+FILE_TIMES = Path(__file__).with_name("file_times.json")
 
 # tests that take more than ~10 s, measured under `-n 4 --dist loadfile` on 4 cores in the full run and in the run
 # without them (a cached derivation is paid by whichever test asks first); the Lean tests are `lean`, not listed here.
@@ -174,6 +182,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_rules_data.py::test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count",
     "test_sampled_walk_square.py::test_sampled_walk_is_bitwise_stable_when_its_cache_grows_square",
     "test_sde_post_filter.py::test_fixed_beta_transfer_prediction_and_measurements",
+    "test_shard.py::test_shards_partition_the_collection_into_whole_files",
     "test_step_constants_1.py::test_gpt_matrix_gains_match_the_measured_first_step_for_adam",
     "test_step_constants_1.py::test_gpt_matrix_gains_match_the_measured_first_step_for_sgd",
     "test_step_constants_1.py::test_hyperp_head_and_embedding_gains_on_the_sphere",
@@ -210,18 +219,95 @@ SLOW = frozenset(f"tests/{name}" for name in (
 ))
 
 
+def pytest_addoption(parser):
+    parser.addoption("--shard", metavar="I/N", help="run the I-th of N file shards (1-based, by file_times.json)")
+    parser.addoption("--write-file-times", action="store_true",
+                     help="write tests/file_times.json from this run's durations (whole suite, not with --shard)")
+
+
+class FileTimes:
+    """Sums the durations of every test report per file and writes them at session end."""
+
+    def __init__(self):
+        self.seconds = {}
+
+    def pytest_runtest_logreport(self, report):
+        file = report.nodeid.split("::", 1)[0]
+        self.seconds[file] = self.seconds.get(file, 0.0) + report.duration
+
+    def pytest_sessionfinish(self):
+        table = {file: round(seconds, 1) for file, seconds in sorted(self.seconds.items())}
+        FILE_TIMES.write_text(json.dumps(table, indent=1) + "\n")
+
+
 def pytest_configure(config):
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
                  "reference: compares with a reference implementation that may not be installed"):
         config.addinivalue_line("markers", line)
+    shard = config.getoption("shard")
+    if shard is not None:
+        parse_shard(shard)
+    if config.getoption("write_file_times"):
+        if shard is not None:
+            raise pytest.UsageError("--write-file-times needs the whole suite, not --shard")
+        if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes
+            config.pluginmanager.register(FileTimes())
+
+
+def parse_shard(text):
+    """`I/N` as (I, N) with 1 <= I <= N."""
+    try:
+        index, count = map(int, text.split("/"))
+    except ValueError:
+        raise pytest.UsageError(f"--shard expects I/N with integers, got {text!r}") from None
+    if not 1 <= index <= count:
+        raise pytest.UsageError(f"--shard I/N needs 1 <= I <= N, got {text!r}")
+    return index, count
+
+
+def file_weights(times, files):
+    """Seconds per file; a file missing from the table weighs the median of the table's files (1.0 if none).
+    Table entries without a file are ignored."""
+    known = [times[file] for file in files if file in times]
+    default = statistics.median(known) if known else 1.0
+    return {file: times.get(file, default) for file in files}
+
+
+def assign_shards(weights, count):
+    """File -> 0-based shard by greedy longest-processing-time (ties: path, then lowest shard)."""
+    loads = [0.0] * count
+    shard_of = {}
+    for file in sorted(weights, key=lambda file: (-weights[file], file)):
+        shard = loads.index(min(loads))
+        shard_of[file] = shard
+        loads[shard] += weights[file]
+    return shard_of
+
+
+def select_shard(config, items):
+    """Keep the items of this shard's files. The assignment covers every test file on disk, never only the collected
+    ones, so the shards stay disjoint and complete whatever `-m`, `-k` or a collection difference selects."""
+    index, count = parse_shard(config.getoption("shard"))
+    files = [path.relative_to(ROOT).as_posix() for path in (ROOT / "tests").glob("test_*.py")]
+    shard_of = assign_shards(file_weights(json.loads(FILE_TIMES.read_text()), files), count)
+    kept, dropped = [], []
+    for item in items:
+        file = item.nodeid.split("::", 1)[0]
+        if file not in shard_of:
+            raise pytest.UsageError(f"--shard only splits tests/test_*.py files, got {file}")
+        (kept if shard_of[file] == index - 1 else dropped).append(item)
+    config.hook.pytest_deselected(items=dropped)
+    items[:] = kept
 
 
 def is_slow(nodeid):
     return nodeid in SLOW or nodeid.split("[", 1)[0] in SLOW
 
 
-def pytest_collection_modifyitems(items):
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("shard") is not None:
+        select_shard(config, items)
     for item in items:
         if any(m.kwargs.get("reason") == LEAN_SKIP_REASON for m in item.iter_markers("skipif")):
             item.add_marker(pytest.mark.lean)
