@@ -129,7 +129,7 @@ _HYP = ("Hypotheses (program data, every one explicit): (i) every input nonlinea
         "(`RatesGen.PhiReg`: for every moment vector m₀ with ‖m₀‖ <= Θ and every m within 1 of m₀, "
         "|f_a(m; u)| <= L (1 + ‖u‖)^g and |f_a(m; u) − f_a(m'; u')| <= L (1 + ‖u‖ + ‖u'‖)^p (‖m − m'‖ + ‖u − u'‖); "
         "products of G-vars, and of G-vars with derivatives such as act'(h) g, are allowed: the degrees grow); "
-        "(ii) QUANTITATIVE NONDEGENERACY: every use u < K whose matrix is used again before K has limit pivot "
+        "(ii) QUANTITATIVE NONDEGENERACY (`RatesGen.PivotOK`): every use u < K whose matrix is used again before K has limit pivot "
         "(`cholRec` u u of the stage-u limit Gram matrix within u's class) >= lam > 0, and every other use has limit "
         "pivot 0 or >= lam. (ii) implies `NonDegenerateG` (hence `RankStableG`) and adds the quantitative bound lam; "
         "zero pivots at last uses are allowed (the pivot is a row root-mean-square, so the ℓ² triangle inequality "
@@ -150,9 +150,8 @@ _FORM = ("Form of every bound: P(|X − x*| >= t) <= A/(n t²) + B/n for every n
          "the empirical parameters contain the inverse empirical pivots, which have no moment bound at finite n, so "
          "the parameter-perturbation step holds only on that event. ")
 
-_PIVOTS = """(∀ u < K, let p := Programs.cholRec (Programs.cls mat tr)
-      (Programs.GenX.gramG mat tr σ φ u (Programs.GenX.thetaStarG mat tr σ φ ψ K u)) u u;
-    (Programs.usedLater mat K u → lam ≤ p) ∧ (p = 0 ∨ lam ≤ p))"""
+_PIVOTS = """(∀ u < K, RatesGen.PivotOK lam (Programs.cholRec (Programs.cls mat tr)
+      (Programs.GenX.gramG mat tr σ φ u (Programs.GenX.thetaStarG mat tr σ φ ψ K u)) u u) (Programs.usedLater mat K u))"""
 
 NETSOR_MASTER_RATE = Claim(
     name="netsor_master_rate",
@@ -225,12 +224,13 @@ NETSOR_LIMIT_PARAM_BOUND = Claim(
 """,
 )
 
-_T_PIVOTS = """(∀ u < Programs.GenX.tK T, let p := Programs.cholRec (Programs.cls (Programs.GenX.tMat T) (Programs.GenX.tTr T))
+_T_PIVOTS = """(∀ u < Programs.GenX.tK T, RatesGen.PivotOK lam
+      (Programs.cholRec (Programs.cls (Programs.GenX.tMat T) (Programs.GenX.tTr T))
         (Programs.GenX.gramG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
           (Programs.GenX.tPhi act dact dl η T) u
           (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
-            (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) u)) u u;
-      (Programs.usedLater (Programs.GenX.tMat T) (Programs.GenX.tK T) u → lam ≤ p) ∧ (p = 0 ∨ lam ≤ p))"""
+            (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) u)) u u)
+      (Programs.usedLater (Programs.GenX.tMat T) (Programs.GenX.tK T) u))"""
 
 _T_LIMIT = """∫ ξ, Programs.GenX.tPsi act dact dl η T (Programs.GenX.outIdx T t)
             (fun c : Fin (Programs.GenX.outIdx T t) => Programs.GenX.pg (Programs.GenX.thetaStarG

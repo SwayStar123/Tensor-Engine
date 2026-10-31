@@ -136,6 +136,10 @@ def cMax {N : ℕ} (cl : ℕ → Fin N) (K : ℕ) : ℕ :=
 def PhiReg (f : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (c : ℕ → QC) (Θ : ℝ) (K : ℕ) : Prop :=
   ∀ a ≤ K, ∀ m₀ : Fin a → ℝ, ‖m₀‖ ≤ Θ → QPL (fun m u => f a m u) m₀ (c a)
 
+/-- The quantitative nondegeneracy of one use with limit pivot p: p ≥ lam if its matrix is used again (`reused`, its
+    inverse pivot enters the row map), else p = 0 or p ≥ lam. -/
+def PivotOK (lam p : ℝ) (reused : Prop) : Prop := (reused → lam ≤ p) ∧ (p = 0 ∨ lam ≤ p)
+
 /-- The width from which P(X ∉ [x*/F², F² x*]) ≤ δ follows from tail constants r (x* > 0, F > 1): the smaller
     deviation x*(1 − F⁻²) has probability at most (r.A / (x*(1 − F⁻²))² + r.B) / n. -/
 def widthMin (r : RC) (xs F δ : ℝ) : ℝ := (r.A / (xs * (1 - 1 / F ^ 2)) ^ 2 + r.B) / δ
