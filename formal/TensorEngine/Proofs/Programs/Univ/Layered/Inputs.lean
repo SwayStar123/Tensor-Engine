@@ -85,18 +85,16 @@ lemma gram_inpX (hB : IsBlock mat φ K0 B m) (n : ℕ) (Ws : Idx M n → ℝ) (a
   rw [← this]
   ring
 
-/-- Σ_j ‖X_j‖³ ≤ (B G)³ n^(-1/2) · avg (1 + ‖R_j‖)^(3q+1). -/
-lemma cube_le (hB : IsBlock mat φ K0 B m) {G : ℝ} {q : ℕ} (hG : 0 ≤ G)
-    (hGq : ∀ (b : Fin B) (r : Fin K0 → ℝ), |inpFn σ φ K0 b r| ≤ G * (1 + ‖r‖) ^ q) (n : ℕ)
+/-- Σ_j ‖X_j‖^e ≤ (B G)^e n^(-e/2) Σ_j (1 + ‖R_j‖)^(e q + 1). -/
+lemma pow_sum_le (hB : IsBlock mat φ K0 B m) {G : ℝ} {q : ℕ} (hG : 0 ≤ G)
+    (hGq : ∀ (b : Fin B) (r : Fin K0 → ℝ), |inpFn σ φ K0 b r| ≤ G * (1 + ‖r‖) ^ q) (e n : ℕ)
     (Ws : Idx M n → ℝ) :
-    ∑ j, ‖inpX mat σ φ K0 B n Ws j‖ ^ 3
-      ≤ (B * G) ^ 3 * ((Real.sqrt n)⁻¹ * ((∑ j, (1 + ‖gvarsR mat σ φ n K0 Ws j‖) ^ (3 * q + 1)) / n)) := by
+    ∑ j, ‖inpX mat σ φ K0 B n Ws j‖ ^ e
+      ≤ (B * G) ^ e * ((Real.sqrt n)⁻¹ ^ e * ∑ j, (1 + ‖gvarsR mat σ φ n K0 Ws j‖) ^ (e * q + 1)) := by
   set s := (Real.sqrt n)⁻¹ with hs
   have hs0 : 0 ≤ s := by positivity
-  have hs2 : s * s = (n : ℝ)⁻¹ := by
-    rw [hs, ← mul_inv, Real.mul_self_sqrt (Nat.cast_nonneg n)]
-  have hj : ∀ j, ‖inpX mat σ φ K0 B n Ws j‖ ^ 3
-      ≤ (s * (B * G)) ^ 3 * (1 + ‖gvarsR mat σ φ n K0 Ws j‖) ^ (3 * q + 1) := by
+  have hj : ∀ j, ‖inpX mat σ φ K0 B n Ws j‖ ^ e
+      ≤ (s * (B * G)) ^ e * (1 + ‖gvarsR mat σ φ n K0 Ws j‖) ^ (e * q + 1) := by
     intro j
     set R := gvarsR mat σ φ n K0 Ws j
     have h1 : ‖inpX mat σ φ K0 B n Ws j‖ ≤ s * (B * G) * (1 + ‖R‖) ^ q := by
@@ -106,20 +104,43 @@ lemma cube_le (hB : IsBlock mat φ K0 B m) {G : ℝ} {q : ℕ} (hG : 0 ≤ G)
               rw [inpX_eq_inpFn hB, abs_mul, abs_of_nonneg hs0]
               exact mul_le_mul_of_nonneg_left (hGq b R) hs0
         _ = s * (B * G) * (1 + ‖R‖) ^ q := by simp; ring
-    calc ‖inpX mat σ φ K0 B n Ws j‖ ^ 3 ≤ (s * (B * G) * (1 + ‖R‖) ^ q) ^ 3 :=
-          pow_le_pow_left₀ (norm_nonneg _) h1 3
-      _ = (s * (B * G)) ^ 3 * (1 + ‖R‖) ^ (3 * q) := by rw [mul_pow, ← pow_mul, mul_comm q 3]
-      _ ≤ (s * (B * G)) ^ 3 * (1 + ‖R‖) ^ (3 * q + 1) := by
+    calc ‖inpX mat σ φ K0 B n Ws j‖ ^ e ≤ (s * (B * G) * (1 + ‖R‖) ^ q) ^ e :=
+          pow_le_pow_left₀ (norm_nonneg _) h1 e
+      _ = (s * (B * G)) ^ e * (1 + ‖R‖) ^ (e * q) := by rw [mul_pow, ← pow_mul, mul_comm q e]
+      _ ≤ (s * (B * G)) ^ e * (1 + ‖R‖) ^ (e * q + 1) := by
           gcongr
           · linarith [norm_nonneg R]
           · omega
-  calc ∑ j, ‖inpX mat σ φ K0 B n Ws j‖ ^ 3
-      ≤ ∑ j, (s * (B * G)) ^ 3 * (1 + ‖gvarsR mat σ φ n K0 Ws j‖) ^ (3 * q + 1) := Finset.sum_le_sum fun j _ => hj j
-    _ = (B * G) ^ 3 * (s * (s * s)) * ∑ j, (1 + ‖gvarsR mat σ φ n K0 Ws j‖) ^ (3 * q + 1) := by
+  calc ∑ j, ‖inpX mat σ φ K0 B n Ws j‖ ^ e
+      ≤ ∑ j, (s * (B * G)) ^ e * (1 + ‖gvarsR mat σ φ n K0 Ws j‖) ^ (e * q + 1) :=
+        Finset.sum_le_sum fun j _ => hj j
+    _ = _ := by
         rw [← Finset.mul_sum]
         ring
-    _ = _ := by
-        rw [hs2, div_eq_inv_mul]
-        ring
+
+lemma inv_sqrt_sq (n : ℕ) : (Real.sqrt n)⁻¹ ^ 2 = (n : ℝ)⁻¹ := by
+  rw [inv_pow, Real.sq_sqrt (Nat.cast_nonneg n)]
+
+/-- Σ_j ‖X_j‖³ ≤ (B G)³ n^(-1/2) · avg (1 + ‖R_j‖)^(3q+1). -/
+lemma cube_le (hB : IsBlock mat φ K0 B m) {G : ℝ} {q : ℕ} (hG : 0 ≤ G)
+    (hGq : ∀ (b : Fin B) (r : Fin K0 → ℝ), |inpFn σ φ K0 b r| ≤ G * (1 + ‖r‖) ^ q) (n : ℕ)
+    (Ws : Idx M n → ℝ) :
+    ∑ j, ‖inpX mat σ φ K0 B n Ws j‖ ^ 3
+      ≤ (B * G) ^ 3 * ((Real.sqrt n)⁻¹ * ((∑ j, (1 + ‖gvarsR mat σ φ n K0 Ws j‖) ^ (3 * q + 1)) / n)) := by
+  refine (pow_sum_le hB hG hGq 3 n Ws).trans (le_of_eq ?_)
+  have h3 : (Real.sqrt n)⁻¹ ^ 3 = (Real.sqrt n)⁻¹ * (n : ℝ)⁻¹ := by
+    rw [pow_succ, inv_sqrt_sq]
+    ring
+  rw [h3, div_eq_inv_mul]
+  ring
+
+/-- Σ_j ‖X_j‖² ≤ (B G)² · avg (1 + ‖R_j‖)^(2q+1). -/
+lemma sq_le (hB : IsBlock mat φ K0 B m) {G : ℝ} {q : ℕ} (hG : 0 ≤ G)
+    (hGq : ∀ (b : Fin B) (r : Fin K0 → ℝ), |inpFn σ φ K0 b r| ≤ G * (1 + ‖r‖) ^ q) (n : ℕ)
+    (Ws : Idx M n → ℝ) :
+    ∑ j, ‖inpX mat σ φ K0 B n Ws j‖ ^ 2
+      ≤ (B * G) ^ 2 * ((∑ j, (1 + ‖gvarsR mat σ φ n K0 Ws j‖) ^ (2 * q + 1)) / n) := by
+  refine (pow_sum_le hB hG hGq 2 n Ws).trans (le_of_eq ?_)
+  rw [inv_sqrt_sq, div_eq_inv_mul]
 
 end TensorEngine.Programs.Univ

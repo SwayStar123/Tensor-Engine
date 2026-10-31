@@ -91,6 +91,23 @@ lemma cvp_full (hμ : Std μ) {obs : ∀ n, (Fin n → Fin n → ℝ) × (Rest M
     (fun n => (measurePreserving_split μ m).map_eq) h
 
 
+lemma measurable_join0 (n : ℕ) :
+    Measurable (join m (0 : Fin n → Fin n → ℝ) : (Rest M n m → ℝ) → Idx M n → ℝ) :=
+  measurable_pi_iff.2 fun e => by
+    unfold join
+    by_cases h : e.1 = m
+    · simp [h]
+    · simpa [h] using measurable_pi_apply (⟨e, h⟩ : Rest M n m)
+
+/-- The induction hypothesis on the rest space: prefix row averages of PL tests converge under the rest law. -/
+lemma restIH_of (hμ : Std μ) (hB : IsBlock mat φ K0 B m) (hIH : PrefixCvP mat σ φ μ K0)
+    {u : (Fin K0 → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hu : PseudoLipschitz u L p) :
+    CvP (fun n => restLaw μ M n m)
+      (fun n ω => (∑ i, u (gvarsR mat σ φ n K0 (join m 0 ω) i)) / n)
+      (∫ ξ, u (mv (limStage mat σ φ K0) ξ) ∂stdPi K0) :=
+  cvp_rest hμ (Y := fun n Ws => (∑ i, u (gvarsR mat σ φ n K0 Ws i)) / n)
+    (fun n Ws Ws' h => by simp only [prefix_eq hB h]) (hIH hu)
+
 /-- **Block step, smooth tests.** -/
 theorem step_smooth (hμ : Std μ) (hsub : SubG μ) (hB : IsBlock mat φ K0 B m)
     (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) (hIH : PrefixCvP mat σ φ μ K0)
@@ -105,12 +122,7 @@ theorem step_smooth (hμ : Std μ) (hsub : SubG μ) (hB : IsBlock mat φ K0 B m)
     fun n ω i => gvarsR mat σ φ n K0 (join m 0 ω) i with hpre
   set X : ∀ n, (Rest M n m → ℝ) → Fin n → Fin B → ℝ :=
     fun n ω => inpX mat σ φ K0 B n (join m 0 ω) with hX
-  have hjoin : ∀ n, Measurable (join m (0 : Fin n → Fin n → ℝ) : (Rest M n m → ℝ) → Idx M n → ℝ) := fun n =>
-    measurable_pi_iff.2 fun e => by
-      unfold join
-      by_cases h : e.1 = m
-      · simp [h]
-      · simpa [h] using measurable_pi_apply (⟨e, h⟩ : Rest M n m)
+  have hjoin := fun n => measurable_join0 (m := m) n
   have hpre_m : ∀ n i, Measurable fun ω => pre n ω i := fun n i =>
     (measurable_pi_apply i).comp ((measurable_gvarsR mat σ hφm K0).comp (hjoin n))
   have hX_m : ∀ n, Measurable (X n) := fun n => by
@@ -118,12 +130,9 @@ theorem step_smooth (hμ : Std μ) (hsub : SubG μ) (hB : IsBlock mat φ K0 B m)
     simp only [hX, inpX]
     exact measurable_const.mul ((hφm _).comp ((measurable_pi_apply j).comp
       ((measurable_gvarsR mat σ hφm (K0 + b)).comp (hjoin n))))
-  -- the induction hypothesis on the rest space
   have restIH : ∀ {u : (Fin K0 → ℝ) → ℝ} {L : ℝ} {p : ℕ}, PseudoLipschitz u L p →
       CvP (fun n => restLaw μ M n m) (fun n ω => (∑ i, u (pre n ω i)) / n)
-        (∫ ξ, u (mv (limStage mat σ φ K0) ξ) ∂stdPi K0) := fun {u L p} hu =>
-    cvp_rest hμ (Y := fun n Ws => (∑ i, u (gvarsR mat σ φ n K0 Ws i)) / n)
-      (fun n Ws Ws' h => by simp only [prefix_eq hB h]) (hIH hu)
+        (∫ ξ, u (mv (limStage mat σ φ K0) ξ) ∂stdPi K0) := fun hu => restIH_of hμ hB hIH hu
   have hgram : ∀ a d : Fin B, CvP (fun n => restLaw μ M n m) (fun n ω => gram (X n ω) a d) (gram Xs a d) := by
     intro a d
     obtain ⟨La, pa, ha⟩ := pl_inpFn (σ := σ) hφ K0 a
