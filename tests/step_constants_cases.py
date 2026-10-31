@@ -980,7 +980,7 @@ def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1, init_law=init_law)
     ms = measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=6, init_law=init_law)
     check(sc, ms, {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, tol)
-    assert ("orthogonal init maps" in {s.name for s in sc.stated}) == (init_law == "orthogonal")
+    assert ("orthogonal init law" in {s.name for s in sc.stated}) == (init_law == "orthogonal")
 
 
 def test_gains_are_positive_and_finite_at_two_widths():

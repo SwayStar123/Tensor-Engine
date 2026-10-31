@@ -1,20 +1,22 @@
 """Init laws: how a random parameter's entries are drawn at its rule's entry std.
 
 ``GAUSSIAN``: i.i.d. N(0, std^2), the law the engine's init claims are proved for.
+``UNIFORM``: i.i.d. U(-sqrt(3) std, sqrt(3) std), entry RMS std (PyTorch's default family).
 ``ORTHOGONAL`` (Modula's Linear / Conv init, `docs/papers/modular_norm.md` 4.6): each member matrix (rows x cols; a
 vector is one column) is a Haar semi-orthogonal Q times std sqrt(max(rows, cols)): entry RMS std, operator norm exactly
-std sqrt(max(rows, cols)). No derived exponent changes; why, and which constants do: findings 2026-10-23 "Orthogonal
-init changes constants, not exponents" (tested, not proved).
+std sqrt(max(rows, cols)). No derived exponent depends on the law; which constants do: findings 2026-10-23 "Orthogonal
+init changes constants, not exponents". ``stated`` says what each law's limits cover.
 """
 from __future__ import annotations
 
 from typing import Callable
 
-from .assumptions import Choice
+from .assumptions import Choice, Stated
 
 
 class InitLaw(Choice):
     GAUSSIAN = "gaussian"
+    UNIFORM = "uniform"
     ORTHOGONAL = "orthogonal"
 
 
@@ -41,3 +43,40 @@ def orthogonal_(p, std: float, members: int, rows: int):
             draw = torch.empty(member.shape, dtype=torch.promote_types(p.dtype, torch.float32), device=p.device)
             member.copy_(torch.nn.init.orthogonal_(draw, gain=std * max(member.shape) ** 0.5))
     return p
+
+
+def uniform_(p, std: float):
+    """Fill ``p`` in place, entries ``UNIFORM`` of RMS ``std``. `codegen._RUNTIME` repeats this bound."""
+    bound = 3 ** 0.5 * std
+    return p.uniform_(-bound, bound)
+
+
+def vector_like(graph) -> list[str]:
+    """The randomly initialised parameters with a fan that does not grow along any scaling axis (tables, readouts, input
+    maps, random biases): the limit depends on their entry law (not universal, Golikov-Yang Principle 2)."""
+    from .primitives import of
+
+    return sorted({op.param.name for op in graph.ops
+                   if op.param is not None and not of(op).constant_param and not op.param.zero_init
+                   and not op.param.pretrained and not (op.param.fan_in.axes and op.param.fan_out.axes)})
+
+
+def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
+    """What the infinite-width limits and the computed constants assume of ``law`` on ``graph`` (none for ``GAUSSIAN``,
+    the law they are derived for)."""
+    law = InitLaw(law)
+    if law == InitLaw.GAUSSIAN:
+        return ()
+    vectors = vector_like(graph)
+    if law == InitLaw.UNIFORM:
+        cover = ("hidden matrices (every fan grows) have the Gaussian init's limit for any iid law of mean 0, the "
+                 "rule's variance and sub-Gaussian tails (`netsor_general_master_univ`, layered forward pass "
+                 "`netsor_layered_univ`)")
+    else:
+        cover = ("the layered forward pass at init has the Gaussian init's limit (`netsor_layered_haar`); with "
+                 "transposed uses (training) the limit differs; outputs are read as Gaussian and the Jacobians' "
+                 "anisotropy follows `haar_inv_width` (Haar moments, tested, not proved)")
+    tail = (f"; vector-like parameters ({', '.join(vectors)}) keep their entry law in the limit, so quantities read "
+            "through them (first-step laws, unit-scaling quadratures, the limit calculator) are the Gaussian init's"
+            if vectors else "")
+    return (Stated(f"{law} init law", f"{cover}{tail}; no derived exponent depends on the law"),)

@@ -1,7 +1,7 @@
 /- From smooth to pseudo-Lipschitz test functions (task 41, G13). `exists_polySmooth_approx`: a pseudo-Lipschitz ψ is
    within δ + (polynomial)/R of a compactly supported C^∞ function. `master_of_polySmooth`: if the master conclusion holds
-   for every PolySmooth test function and every row moment (1 + ‖G^K_α‖)^q is bounded uniformly in n, α under the entry
-   law and under the Gaussian law, it holds for every pseudo-Lipschitz ψ of any degree. -/
+   for every PolySmooth test function and every row moment (1 + ‖G^K_α‖)^q is bounded uniformly in n, α under the law family P
+   and under the Gaussian law, it holds for every pseudo-Lipschitz ψ of any degree. -/
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Limit
 import TensorEngine.Proofs.Programs.Univ.Apriori.PolyOps
 
@@ -156,11 +156,11 @@ theorem abs_le_of_inProb {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P
   rw [ENNReal.one_le_ofReal, le_div_iff₀ ht] at h2
   linarith
 
-theorem master_of_polySmooth {μ : Measure ℝ} [IsProbabilityMeasure μ]
+theorem master_of_polySmooth {P : (n : ℕ) → Measure (Idx M n → ℝ)} [∀ n, IsProbabilityMeasure (P n)]
     (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p)
-    (hpoly : ∀ ψ' : (Fin K → ℝ) → ℝ, PolySmooth ψ' → MasterConcl (iidLaw μ M) mat tr σ φ K ψ')
-    (hμ : RowMom (iidLaw μ M) mat tr σ φ K) (hγ : RowMom (matsLaw M) mat tr σ φ K)
-    (hψ : PseudoLipschitz ψ L p) : MasterConcl (iidLaw μ M) mat tr σ φ K ψ := by
+    (hpoly : ∀ ψ' : (Fin K → ℝ) → ℝ, PolySmooth ψ' → MasterConcl P mat tr σ φ K ψ')
+    (hμ : RowMom P mat tr σ φ K) (hγ : RowMom (matsLaw M) mat tr σ φ K)
+    (hψ : PseudoLipschitz ψ L p) : MasterConcl P mat tr σ φ K ψ := by
   intro ε hε
   have hφm := measurable_nonlin hφ
   obtain ⟨Bμ, hBμ⟩ := hμ (p + 2)
@@ -190,8 +190,8 @@ theorem master_of_polySmooth {μ : Measure ℝ} [IsProbabilityMeasure μ]
   have hψ'c := (polySmooth_pseudoLipschitz hψ'p).elim fun L' h => h.elim fun p' h => pl_continuous h
   set X := fun n => testAvg mat tr σ φ K (fun u => |ψ u - ψ' u|) n
   have hXc : Continuous fun u => |ψ u - ψ' u| := (hψc.sub hψ'c).abs
-  have hXμ : ∀ n, Integrable (X n) (iidLaw μ M n) ∧ ∫ W, X n W ∂iidLaw μ M n ≤ β := fun n => by
-    have := integral_testAvg_le (P := iidLaw μ M n) hφm hXc (fun u => abs_nonneg _) (half_pos hβ).le
+  have hXμ : ∀ n, Integrable (X n) (P n) ∧ ∫ W, X n W ∂P n ≤ β := fun n => by
+    have := integral_testAvg_le (P := P n) hφm hXc (fun u => abs_nonneg _) (half_pos hβ).le
       (by positivity : 0 ≤ 2 * A / R) hB hbd fun α => ⟨(hBμ n α).1, (hBμ n α).2.trans (by simp only [B]; linarith [le_abs_self Bμ, abs_nonneg BG])⟩
     exact ⟨this.1, this.2.trans (by linarith)⟩
   have hXG : ∀ n, Integrable (X n) (matsLaw M n) ∧ ∫ W, X n W ∂matsLaw M n ≤ β := fun n => by
@@ -230,14 +230,14 @@ theorem master_of_polySmooth {μ : Measure ℝ} [IsProbabilityMeasure μ]
     have h5 : β ≤ ε / 4 := min_le_left _ _
     have hX' : X n W = testAvg mat tr σ φ K (fun u => |ψ u - ψ' u|) n W := rfl
     linarith [hnot.1, hnot.2, abs_sub_comm c₀' c₀, abs_sub_comm c₀ c₀']
-  have hmk : iidLaw μ M n {W | ε / 4 ≤ X n W} ≤ ENNReal.ofReal (r / 2) := by
+  have hmk : P n {W | ε / 4 ≤ X n W} ≤ ENNReal.ofReal (r / 2) := by
     refine (meas_ge_le_ofReal_integral (hXμ n).1 (fun W => div_nonneg (Finset.sum_nonneg fun _ _ => abs_nonneg _)
       (Nat.cast_nonneg _)) (by positivity)).trans (ENNReal.ofReal_le_ofReal ?_)
     rw [div_le_iff₀ (by positivity)]
     have : β ≤ r * ε / 8 := min_le_right _ _
     linarith [(hXμ n).2]
-  calc iidLaw μ M n {W | ε ≤ |testAvg mat tr σ φ K ψ n W - c₀|}
-      ≤ iidLaw μ M n ({W | ε / 4 ≤ X n W} ∪ {W | ε / 2 ≤ |testAvg mat tr σ φ K ψ' n W - c₀'|}) := measure_mono hsub
+  calc P n {W | ε ≤ |testAvg mat tr σ φ K ψ n W - c₀|}
+      ≤ P n ({W | ε / 4 ≤ X n W} ∪ {W | ε / 2 ≤ |testAvg mat tr σ φ K ψ' n W - c₀'|}) := measure_mono hsub
     _ ≤ ENNReal.ofReal (r / 2) + ENNReal.ofReal (r / 2) := (measure_union_le _ _).trans (add_le_add hmk hn)
     _ = ENNReal.ofReal r := by rw [← ENNReal.ofReal_add (by positivity) (by positivity)]; ring_nf
     _ ≤ η := hrη.le

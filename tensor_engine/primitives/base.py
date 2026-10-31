@@ -532,11 +532,13 @@ class Primitive:
         unit scaling, else the op's base gain) x scale, drawn from ``ctx.init_law`` (`init_law`; each group member's
         out x in matrix is one orthogonal draw)."""
         import torch
-        from ..init_law import InitLaw, matrices, orthogonal_
+        from ..init_law import InitLaw, matrices, orthogonal_, uniform_
+        std = base_std(op, ctx) * scale
         if ctx.init_law == InitLaw.ORTHOGONAL:
-            return orthogonal_(torch.empty(shape), base_std(op, ctx) * scale,
-                               *matrices(op.param, ctx.numel, _stored_transposed(op)))
-        return torch.randn(shape) * base_std(op, ctx) * scale
+            return orthogonal_(torch.empty(shape), std, *matrices(op.param, ctx.numel, _stored_transposed(op)))
+        if ctx.init_law == InitLaw.UNIFORM:
+            return uniform_(torch.empty(shape), std)
+        return torch.randn(shape) * std
 
     def base_gain(self, op: Op, ctx) -> float:
         """The base constant that makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base

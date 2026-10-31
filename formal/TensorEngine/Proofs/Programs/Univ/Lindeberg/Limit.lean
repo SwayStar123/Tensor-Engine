@@ -1,7 +1,7 @@
 /- Identifying the limit for smooth test functions (task 41, G12). `master_of_comparison`: if the expectation of every
-   C^∞ function h with bounded derivatives of order ≤ 3 at the test average c_n differs by o(1) between the entry law
-   μ and the Gaussian law (the Lindeberg comparison), then for PolySmooth ψ the test average converges in probability
-   under μ to the Gaussian limit. Proof: bump h = 1 - ρ around the limit, the Gaussian master theorem, Markov. -/
+   C^∞ function h with bounded derivatives of order ≤ 3 at the test average c_n differs by o(1) between the law family
+   P and the Gaussian law (the Lindeberg comparison), then for PolySmooth ψ the test average converges in probability
+   under P to the Gaussian limit. Proof: bump h = 1 - ρ around the limit, the Gaussian master theorem, Markov. -/
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
 import TensorEngine.Proofs.Programs.Univ.PolySmooth
@@ -78,12 +78,12 @@ lemma exists_bump_deriv_bound {c : ℝ} (ρ : ContDiffBump c) :
   exact (le_abs_self (C j)).trans
     (Finset.single_le_sum (f := fun j => |C j|) (fun _ _ => abs_nonneg _) (Finset.mem_range.2 (by omega)))
 
-theorem master_of_comparison {μ : Measure ℝ} [IsProbabilityMeasure μ]
+theorem master_of_comparison {P : (n : ℕ) → Measure (Idx M n → ℝ)} [∀ n, IsProbabilityMeasure (P n)]
     (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p) {ψ : (Fin K → ℝ) → ℝ} (hψ : PolySmooth ψ)
     (hcmp : ∀ h : ℝ → ℝ, ContDiff ℝ ∞ h → ∀ Ch : ℝ, (∀ j, j ≤ 3 → ∀ x, |iteratedDeriv j h x| ≤ Ch) →
-      Tendsto (fun n : ℕ => |∫ W, h (testAvg mat tr σ φ K ψ n W) ∂iidLaw μ M n
+      Tendsto (fun n : ℕ => |∫ W, h (testAvg mat tr σ φ K ψ n W) ∂P n
         - ∫ W, h (testAvg mat tr σ φ K ψ n W) ∂matsLaw M n|) atTop (𝓝 0)) :
-    MasterConcl (iidLaw μ M) mat tr σ φ K ψ := by
+    MasterConcl P mat tr σ φ K ψ := by
   intro ε hε
   obtain ⟨L, p, hPL⟩ := polySmooth_pseudoLipschitz hψ
   have hcm := measurable_testAvg (mat := mat) (tr := tr) (σ := σ) (measurable_nonlin hφ) hψ.1.continuous (K := K)
@@ -95,28 +95,28 @@ theorem master_of_comparison {μ : Measure ℝ} [IsProbabilityMeasure μ]
   have hG := netsorGen_master_free mat tr σ φ hφ K ψ L p hPL (ε / 2) (half_pos hε)
   have hbd : ∀ x, 0 ≤ 1 - ρ x ∧ 1 - ρ x ≤ 1 := fun x =>
     ⟨by linarith [ρ.le_one (x := x)], by linarith [ρ.nonneg' x]⟩
-  have hint : ∀ (n : ℕ) (P : Measure (Idx M n → ℝ)) [IsProbabilityMeasure P],
-      Integrable (fun W => 1 - ρ (testAvg mat tr σ φ K ψ n W)) P := fun n P _ =>
+  have hint : ∀ (n : ℕ) (Q : Measure (Idx M n → ℝ)) [IsProbabilityMeasure Q],
+      Integrable (fun W => 1 - ρ (testAvg mat tr σ φ K ψ n W)) Q := fun n Q _ =>
     Integrable.of_bound (hh.continuous.measurable.comp (hcm n)).aestronglyMeasurable 1
       (Eventually.of_forall fun W => by
         rw [Real.norm_eq_abs, abs_of_nonneg (hbd _).1]
         exact (hbd _).2)
-  have key : ∀ n, iidLaw μ M n {W | ε ≤ |testAvg mat tr σ φ K ψ n W - c₀|}
+  have key : ∀ n, P n {W | ε ≤ |testAvg mat tr σ φ K ψ n W - c₀|}
       ≤ matsLaw M n {W | ε / 2 ≤ |testAvg mat tr σ φ K ψ n W - c₀|}
-        + ENNReal.ofReal |∫ W, 1 - ρ (testAvg mat tr σ φ K ψ n W) ∂iidLaw μ M n
+        + ENNReal.ofReal |∫ W, 1 - ρ (testAvg mat tr σ φ K ψ n W) ∂P n
           - ∫ W, 1 - ρ (testAvg mat tr σ φ K ψ n W) ∂matsLaw M n| := by
     intro n
     have hS : MeasurableSet {W | ε / 2 ≤ |testAvg mat tr σ φ K ψ n W - c₀|} :=
       measurableSet_le measurable_const ((hcm n).sub_const c₀).abs
-    calc iidLaw μ M n {W | ε ≤ |testAvg mat tr σ φ K ψ n W - c₀|}
-        ≤ iidLaw μ M n {W | 1 ≤ 1 - ρ (testAvg mat tr σ φ K ψ n W)} := by
+    calc P n {W | ε ≤ |testAvg mat tr σ φ K ψ n W - c₀|}
+        ≤ P n {W | 1 ≤ 1 - ρ (testAvg mat tr σ φ K ψ n W)} := by
           refine measure_mono fun W hW => ?_
           have : ρ.rOut ≤ dist (testAvg mat tr σ φ K ψ n W) c₀ := by simpa [Real.dist_eq] using hW
           simp [ρ.zero_of_le_dist this]
-      _ ≤ ENNReal.ofReal ((∫ W, 1 - ρ (testAvg mat tr σ φ K ψ n W) ∂iidLaw μ M n) / 1) :=
+      _ ≤ ENNReal.ofReal ((∫ W, 1 - ρ (testAvg mat tr σ φ K ψ n W) ∂P n) / 1) :=
           meas_ge_le_ofReal_integral (hint n _) (fun x => (hbd _).1) one_pos
       _ ≤ ENNReal.ofReal ((matsLaw M n).real {W | ε / 2 ≤ |testAvg mat tr σ φ K ψ n W - c₀|}
-          + |∫ W, 1 - ρ (testAvg mat tr σ φ K ψ n W) ∂iidLaw μ M n
+          + |∫ W, 1 - ρ (testAvg mat tr σ φ K ψ n W) ∂P n
             - ∫ W, 1 - ρ (testAvg mat tr σ φ K ψ n W) ∂matsLaw M n|) := by
           refine ENNReal.ofReal_le_ofReal ?_
           rw [div_one]
@@ -130,7 +130,7 @@ theorem master_of_comparison {μ : Measure ℝ} [IsProbabilityMeasure μ]
             · have : ρ (testAvg mat tr σ φ K ψ n W) = 1 :=
                 ρ.one_of_mem_closedBall (by simpa [Real.dist_eq] using (not_le.1 hW).le)
               simp [this, hW]
-          linarith [le_abs_self (∫ W, 1 - ρ (testAvg mat tr σ φ K ψ n W) ∂iidLaw μ M n
+          linarith [le_abs_self (∫ W, 1 - ρ (testAvg mat tr σ φ K ψ n W) ∂P n
             - ∫ W, 1 - ρ (testAvg mat tr σ φ K ψ n W) ∂matsLaw M n)]
       _ ≤ _ := by
           refine ENNReal.ofReal_add_le.trans (le_of_eq ?_)

@@ -142,7 +142,6 @@ theorem tight_level (hμ : Std μ) (hsub : SubG μ) (hB : IsBlock mat φ K0 B m)
   have hQ : Tight (fun n => (blockLaw μ n).prod (P n)) (fun n qq =>
       (∑ i, (1 + ‖Fin.append (pre n qq.2 i) (rowS (X n qq.2) (qq.1 i))‖) ^ q) / n) := by
     refine Tight.mono (Eventually.of_forall fun n qq => ?_) ((hAQ.add hZ).const_mul (by positivity : (0 : ℝ) ≤ 2 ^ q))
-    beta_reduce
     rw [← add_div, ← Finset.sum_add_distrib, ← mul_div_assoc]
     refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg n)
     rw [Finset.mul_sum]
@@ -233,5 +232,15 @@ theorem netsor_layered_univ (hμ : Std μ) (hsub : SubG μ) {M : ℕ} (mat : ℕ
     Tendsto (fun n => iidLaw μ M n {Ws | ε ≤ |(∑ i, ψ (gvarsR mat σ φ n K Ws i)) / n
         - ∫ ξ, ψ (mv (limStage mat σ φ K) ξ) ∂(stdPi K)|}) atTop (𝓝 0) :=
   univ_prefix hμ hsub hφ K hL hmono hψ ε hε
+
+
+/-- The batch feed-forward programs of `Layered/Defs` list their instructions sorted by matrix. -/
+lemma blockMat_mono {L B : ℕ} [NeZero L] {K : ℕ} (hK : K ≤ L * B) :
+    ∀ s k, s ≤ k → k < K → blockMat L B s ≤ blockMat L B k := by
+  intro s k hsk hk
+  have h1 : s / B < L := Nat.div_lt_of_lt_mul (by rw [mul_comm]; omega)
+  have h2 : k / B < L := Nat.div_lt_of_lt_mul (by rw [mul_comm]; omega)
+  simp only [blockMat, Fin.le_def, Fin.val_ofNat, Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt h2]
+  exact Nat.div_le_div_right hsk
 
 end TensorEngine.Programs.Univ
