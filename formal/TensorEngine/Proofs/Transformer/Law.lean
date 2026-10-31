@@ -281,7 +281,7 @@ section Blocks
 
 variable [Fintype Mat] [Fintype Vec] (T : ℕ)
 
-lemma matIdx_inj {k k' : Mat} (h : net.matIdx T k = net.matIdx T k') : k = k' := by
+lemma matIdx_injective {k k' : Mat} (h : net.matIdx T k = net.matIdx T k') : k = k' := by
   have h2 := congrArg Fin.val h
   exact (Fintype.equivFin Mat).injective (Fin.ext h2)
 
@@ -369,7 +369,7 @@ lemma entSel_disjoint {n : ℕ} (k k' : Ent c n) (hk : k ≠ k') : Disjoint (ent
   · exact Net.matIdx_ne_freshIdx T m' _ (h'.1.symm.trans h.1)
   · exact absurd (hF _ _ (h.1.symm.trans h'.1)) (by simp)
   · exact Net.matIdx_ne_freshIdx T m _ (h.1.symm.trans h'.1)
-  · exact hk (by rw [← h.2.1, ← h.2.2, ← h'.2.1, ← h'.2.2, Net.matIdx_inj T (h.1.symm.trans h'.1)])
+  · exact hk (by rw [← h.2.1, ← h.2.2, ← h'.2.1, ← h'.2.2, Net.matIdx_injective T (h.1.symm.trans h'.1)])
   · exact Net.matIdx_ne_freshIdx T m _ (h.1.symm.trans h'.1)
   · exact absurd (hF _ _ (h.1.symm.trans h'.1)) (by simp)
   · exact Net.matIdx_ne_freshIdx T m' _ (h'.1.symm.trans h.1)
