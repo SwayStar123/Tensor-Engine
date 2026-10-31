@@ -270,6 +270,14 @@ def test_attention_output_correlation_is_a_correlation_in_floating_point(mask):
             assert correlation.max() <= 1.0 and correlation.min() >= -1.0, (rho, score_rms, correlation)
 
 
+def test_attention_output_correlation_of_a_non_correlation_raises():
+    """Only rounding is absorbed: a value "correlation" of 1.5 is not one, and is refused rather than clipped."""
+    from tensor_engine.primitives.attend import attend_output_correlation
+
+    with pytest.raises(ValueError, match="value_corr is not a correlation"):
+        attend_output_correlation(2, 0.0, np.array([[1.0, 1.5], [1.5, 1.0]]), "causal")
+
+
 def test_first_step_runs_through_attention_layer_norm_and_an_activation():
     """The (sequence 4) correlation attention hands to the next activation's quadrature rounded to 1 + 1 ulp."""
     graph = Graph()

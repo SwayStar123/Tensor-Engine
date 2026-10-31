@@ -491,9 +491,14 @@ def test_a_random_pooling_bias_widens_the_logits_of_the_prediction():
     assert rec["pooled"][0].pow(2).mean().sqrt().item() == pytest.approx(predicted, rel=0.03)
 
 
-def test_a_random_bias_on_overlapped_pooling_has_no_init_moment():
-    with pytest.raises(NotImplementedError, match="pooled: .* shares one entry between the two blocks' logits"):
-        _random_bias_pool(overlap=True).predicted_rms(16)
+def test_a_random_bias_on_overlapped_pooling_widens_its_2r_logits():
+    """With overlap an output pools 2r slots whose bias entries are distinct (the two blocks read its two channel halves):
+    i.i.d. logits again, so interior outputs match; the first output (no previous block) pools r and is left out."""
+    model = _random_bias_pool(overlap=True)
+    with torch.no_grad():
+        _, rec = model(None, record=True, inputs={"x": torch.randn(256, 32, 16), "y": torch.randn(256, 32, 16)})
+    predicted = model.predicted_rms(32)["pooled"][0]
+    assert rec["pooled"][0][:, 1:].pow(2).mean().sqrt().item() == pytest.approx(predicted, rel=0.03)
 
 
 # ----- the frontend: a DeepSeek-V4-style compressed-attention block ----------------------------------------------------

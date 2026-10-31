@@ -202,11 +202,8 @@ class Pool(Primitive):
         (x, rho), (z_rms, _) = xs
         n = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
         bias = 0.0 if op.param is None else weight_std(op, ctx)
-        if bias and op.attrs["overlap"]:
-            raise NotImplementedError(f"pool {op.output.name}: a random bias on overlapped blocks shares one entry between the "
-                                      "two blocks' logits; no init moment is derived for correlated logits")
-        # a random bias differs between a block's slots and is independent of the logits: i.i.d. logits of the summed power
-        # E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho); different blocks share no (position, channel) entry
+        # a random bias differs between the slots an output pools (with overlap the two blocks read its two channel halves)
+        # and is independent of the logits: i.i.d. logits of the summed power; E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho)
         share = (1 - rho) * mean_sum_p2(n, round(math.hypot(z_rms, bias), 3)) + rho
         return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
 

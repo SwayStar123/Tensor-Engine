@@ -9,6 +9,7 @@ from tests.step_constants_cases import (
     test_restricted_visibility_rejects_missing_joint_attention_mass_law,
     test_attention_transports_a_query_covariance_as_p_t_lambda_p,
     test_attention_output_correlation_is_a_correlation_in_floating_point,
+    test_attention_output_correlation_of_a_non_correlation_raises,
     test_first_step_runs_through_attention_layer_norm_and_an_activation,
     test_score_rows_are_the_centring_projectors_of_the_visible_keys,
     test_score_rows_match_the_softmax_backward_under_their_law,

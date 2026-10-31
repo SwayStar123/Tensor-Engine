@@ -245,7 +245,10 @@ def attend_output_correlation(seq_len, score_rms, value_corr, mask="causal"):
         c = value_corr[np.ix_(allowed[t] > 0, allowed[t] > 0)]
         cov[t, t] = e2[t] * np.trace(c) + e11[t] * (c.sum() - np.trace(c))
     d = np.sqrt(np.diag(cov))
-    return np.clip(cov / d[:, None] / d[None, :], -1.0, 1.0)      # a correlation (Cauchy-Schwarz): rounding may give 1 + 1 ulp
+    corr = cov / d[:, None] / d[None, :]
+    if np.abs(corr).max() > 1 + 1e-9:
+        raise ValueError(f"attend_output_correlation: value_corr is not a correlation (output correlation {np.abs(corr).max()})")
+    return np.clip(corr, -1.0, 1.0)      # a correlation (Cauchy-Schwarz): rounding may give 1 + 1 ulp
 
 
 def attend_value_covariance(seq_len, score_rms, query_corr, mask="causal"):
