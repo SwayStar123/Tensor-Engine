@@ -153,4 +153,40 @@ theorem PolySmooth.pdv {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : PolySmooth 
         rw [norm_iteratedFDeriv_fderiv]
         gcongr
 
+/-- `restr` as a continuous linear map; it does not increase the norm. -/
+private def restrL {k a : ℕ} (h : a ≤ k) : (Fin k → ℝ) →L[ℝ] (Fin a → ℝ) :=
+  ContinuousLinearMap.pi fun i => ContinuousLinearMap.proj (Fin.castLE h i)
+
+private theorem restrL_norm_apply {k a : ℕ} (h : a ≤ k) (u : Fin k → ℝ) : ‖restrL h u‖ ≤ ‖u‖ :=
+  (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun i => norm_le_pi_norm u (Fin.castLE h i)
+
+private theorem restrL_norm_le {k a : ℕ} (h : a ≤ k) : ‖restrL h‖ ≤ 1 :=
+  ContinuousLinearMap.opNorm_le_bound _ zero_le_one fun u => by simpa using restrL_norm_apply h u
+
+theorem PolySmooth.comp_restr {k a : ℕ} {f : (Fin a → ℝ) → ℝ} (hf : PolySmooth f) (h : a ≤ k) :
+    PolySmooth (fun u => f (restr h u)) := by
+  refine polySmooth_of_polyB (hf.1.comp (restrL h).contDiff) fun r => ?_
+  obtain ⟨C, p, hC, hb⟩ := hf.polyB r
+  refine ⟨C, p, hC, fun u => ?_⟩
+  have hcomp := (restrL h).iteratedFDeriv_comp_right hf.1 u (i := r) (by simp)
+  calc ‖iteratedFDeriv ℝ r (fun u => f (restr h u)) u‖
+      = ‖(iteratedFDeriv ℝ r f (restrL h u)).compContinuousLinearMap fun _ => restrL h‖ := hcomp ▸ rfl
+    _ ≤ ‖iteratedFDeriv ℝ r f (restrL h u)‖ * ∏ _ : Fin r, ‖restrL h‖ :=
+        ContinuousMultilinearMap.norm_compContinuousLinearMap_le _ _
+    _ ≤ ‖iteratedFDeriv ℝ r f (restrL h u)‖ * 1 := by
+        gcongr
+        exact Finset.prod_le_one (fun _ _ => norm_nonneg _) fun _ _ => restrL_norm_le h
+    _ ≤ C * (1 + ‖u‖) ^ p := by
+        rw [mul_one]
+        refine (hb _).trans ?_
+        gcongr
+        exact restrL_norm_apply h u
+
+theorem polySmooth_of_hasCompactSupport {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : ContDiff ℝ ∞ f)
+    (hc : HasCompactSupport f) : PolySmooth f := by
+  refine polySmooth_of_polyB hf fun r => ?_
+  obtain ⟨C, hC⟩ := (hf.continuous_iteratedFDeriv (m := r) (by simp)).norm.bounded_above_of_compact_support
+    (hc.iteratedFDeriv r).norm
+  exact ⟨max C 0, 0, le_max_right _ _, fun u => by simpa using (hC u).trans (le_max_left _ _)⟩
+
 end TensorEngine.Programs.Univ
