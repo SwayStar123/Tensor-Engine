@@ -47,7 +47,7 @@ def evIdeal (u m z : ℕ → ℝ) (j : ℕ) : ℝ :=
 
 /-- The ideal events of a row u with moments m (recursion on the slot). -/
 def idealZ (u m : ℕ → ℝ) (j : ℕ) : ℝ :=
-  net.evIdeal Of u m (fun e => if _h : e < j then net.idealZ Of u m e else 0) j
+  net.evIdeal Of u m (fun e => if _h : e < j then idealZ u m e else 0) j
 termination_by j
 decreasing_by exact _h
 
@@ -160,12 +160,12 @@ include hreg hO
 
 /-- **The ideal program's inputs are jointly pseudo-Lipschitz** in (moments, row). -/
 theorem jointPL_idealPhi : JointPL (net.idealPhi Of) := fun a =>
-  (net.genPL_phiR hreg a _ _ (fun b => plx_eg_right (a := a) b)
+  (net.genPL_phiR hreg a (a + a) _ _ (fun b => plx_eg_right (a := a) b)
     (plx_idealZ hreg hO (fun b => plx_eg_right (a := a) b) (fun b => plx_eg_left (a := a) b))).pl
 
 /-- **The ideal program's moments are jointly pseudo-Lipschitz** in (moments, row). -/
 theorem jointPL_idealPsi : JointPL (net.idealPsi Of) := fun a =>
-  (net.genPL_psiR hreg a _ _ (fun b => plx_eg_right (a := a) b)
+  (net.genPL_psiR hreg a (a + a) _ _ (fun b => plx_eg_right (a := a) b)
     (plx_idealZ hreg hO (fun b => plx_eg_right (a := a) b) (fun b => plx_eg_left (a := a) b))).pl
 
 end Net
