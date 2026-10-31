@@ -330,9 +330,11 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .emit channel e => by
     have := kr_eval env e
     simp only [eval]; kr_tac
-  | .deviation input axis => by
+  | .deviation input axis otherwise => by
+    have := kr_eval env otherwise
     simp only [eval]
-    exact kr_bind (kr_copyDeviation env input axis) fun _ => kr_pure _
+    refine kr_bind (kr_copyDeviation env input axis) fun d => ?_
+    cases d <;> simp only [] <;> first | exact kr_pure _ | assumption
   | .acting parts init grown d => by
     simp only [eval]
     exact kr_bind (kr_evalParts env 0 parts) fun _ => kr_actOn _ _ _ _ _
@@ -389,9 +391,6 @@ theorem kr_holds (env : Env) : ∀ c : Cond, KR (holds env c)
     have := kr_eval env e
     simp only [holds]; kr_tac
   | .flag f => by simp only [holds]; exact kr_pure _
-  | .seen input axis => by
-    simp only [holds]
-    exact kr_bind (kr_copyDeviation env input axis) fun _ => kr_pure _
   | .deviatingAlong axis => by
     simp only [holds]
     exact kr_deviatingAlong env axis

@@ -163,14 +163,15 @@ def Expr.emitFree : Expr → Bool
   | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .seq a b | .letE _ a b | .regime a b _ =>
     a.emitFree && b.emitFree
   | .require e bound => e.emitFree && bound.emitFree
-  | .scale _ _ _ e | .maxOf e | .prune e | .effectiveCount e _ | .each _ e | .term e _ _ | .need e _ | .sumGains e _ =>
+  | .scale _ _ _ e | .deviation _ _ e | .maxOf e | .prune e | .effectiveCount e _ | .each _ e | .term e _ _
+  | .need e _ | .sumGains e _ =>
     e.emitFree
   | .claim _ args _ => args.emitFree
   | .ite c a b => c.emitFree && a.emitFree && b.emitFree
   | .case _ cases => cases.emitFree
   | .updateGains fi fo _ positions rank => fi.emitFree && fo.emitFree && positions.emitFree && rank.emitFree
   | .propagationGain fi fo share => fi.emitFree && fo.emitFree && share.emitFree
-  | .input _ | .change _ | .var _ | .item _ _ | .deviation _ _ | .attr _ | .unit | .none | .ref _ | .fail _ => true
+  | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .ref _ | .fail _ => true
 
 def Args.emitFree : Args → Bool
   | .nil => true
@@ -185,7 +186,7 @@ def Cond.emitFree : Cond → Bool
   | .le a b => a.emitFree && b.emitFree
   | .not c => c.emitFree
   | .and a b | .or a b => a.emitFree && b.emitFree
-  | .flag _ | .strIn _ _ | .seen _ _ | .deviatingAlong _ => true
+  | .flag _ | .strIn _ _ | .deviatingAlong _ => true
 end
 
 theorem ke_envVar (env : Env) (v : Var) : KE (env.var v) := by
@@ -338,9 +339,12 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     have := ke_eval env gain h.2
     simp only [eval]; ke_tac
   | .emit channel e, h => by simp [Expr.emitFree] at h
-  | .deviation input axis, _ => by
+  | .deviation input axis otherwise, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_eval env otherwise h
     simp only [eval]
-    exact ke_bind (ke_copyDeviation env input axis) fun _ => ke_pure _
+    refine ke_bind (ke_copyDeviation env input axis) fun d => ?_
+    cases d <;> simp only [] <;> first | exact ke_pure _ | assumption
   | .acting _ _ _ _, h => by simp [Expr.emitFree] at h
   | .actingClaim _ _ _ _ _, h => by simp [Expr.emitFree] at h
   | .seq effect next, h => by
@@ -393,9 +397,6 @@ theorem ke_holds (env : Env) : ∀ c : Cond, c.emitFree = true → KE (holds env
     have := ke_eval env e h
     simp only [holds]; ke_tac
   | .flag f, _ => by simp only [holds]; exact ke_pure _
-  | .seen input axis, _ => by
-    simp only [holds]
-    exact ke_bind (ke_copyDeviation env input axis) fun _ => ke_pure _
   | .deviatingAlong axis, _ => by
     simp only [holds]
     exact ke_deviatingAlong env axis
