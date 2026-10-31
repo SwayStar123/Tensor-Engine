@@ -76,15 +76,19 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
                  "only, GELU / SiLU / sigmoid / softplus satisfy it on paper) and Lipschitz ones incl. relu if the "
                  "tails are sub-Gaussian (`netsor_general_master_univ_lip`); the forward pass at init for any "
                  "pseudo-Lipschitz nonlinearity if every moment is finite (`netsor_layered_univ`); the executed SGD "
-                 "MLP's output law, smooth activation (`netsor_mlp_t_steps_network_law_univ`; a nonzero limit after "
-                 "training is not proved); not covered: rectangular hidden matrices (d -> 4d), softmax / attention / "
-                 "norm ops, relu backward passes (relu' is not Lipschitz), Adam / Muon / norm training")
+                 "MLP's output law, smooth activation, input map and readout N(0, 1) (`uniform_` draws them uniform: "
+                 "not covered) (`netsor_mlp_t_steps_network_law_univ`; a nonzero limit after training is not "
+                 "proved); μ must not depend on the width (a low-precision copy of the draw is not covered); not "
+                 "covered: rectangular hidden matrices (d -> 4d), softmax / attention / norm ops, relu backward "
+                 "passes (relu' is not Lipschitz), Adam / Muon / norm training")
     else:
         cover = ("for square matrices, any pseudo-Lipschitz nonlinearity and tests of every degree the layered forward "
-                 "pass at init has the Gaussian init's limit (`netsor_layered_haar`); rectangular matrices are not "
-                 "covered; with transposed uses (training) the limit can differ (a witness); outputs are read as "
+                 "pass at init has the Gaussian init's limit (`netsor_layered_haar`; layered = an acyclic matrix "
+                 "read-graph); not covered: rectangular members (incl. stacked per-head d_head x d), softmax / "
+                 "attention / norm ops, a matrix reused along a path; with transposed uses (training) the limit can "
+                 "differ (a witness); outputs are read as "
                  "Gaussian and the Jacobians' anisotropy follows `haar_inv_width` (Haar moments, tested, not proved)")
     tail = (f"; vector-like parameters ({', '.join(vectors)}) are not universal: their limits depend on the entry "
-            "law, so quantities read through them (first-step laws, unit-scaling quadratures, the limit calculator) "
-            "hold for the Gaussian init only" if vectors else "")
+            "law, so every limit read through them, the whole forward pass when they are the input map, holds for "
+            "the Gaussian init only" if vectors else "")
     return (Stated(f"{law} init law", f"{cover}{tail}; no derived exponent depends on the law"),)
