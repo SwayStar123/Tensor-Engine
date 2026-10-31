@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-31 — The Master Theorem holds almost surely; in-probability rank stability is strictly weaker than Yang's
+
+Complete convergence (bad-event probabilities summable; for moment-free programs O(n⁻²), from a fourth-moment LLN)
+gives a.s. convergence under every coupling of the widths, and under Yang's product coupling it is equivalent to a.s.
+convergence (`as_coupling`). So `netsor_general_master_theorem` holds a.s. with no new hypothesis
+(`netsor_general_master_as`), and NETSOR⊤+ holds a.s. when the zero-pivot events are summable (`RankStableI
+SummableRate`, the zero-pivot part of Yang's a.s. rank stability; `netsor_moment_master_rate`). The in-probability
+`RankStableG` is strictly weaker: x_u = relu(relu(m0)² − |m1|)·𝟏 (m0, m1 averages of two iid N(0, 1) G-vars) has
+P(empirical pivot ≠ 0) ≈ 1/√(2πn), not summable, yet its use W x_u/√n → 0 a.s. (not formalized). Rank stability is a
+device of the resampling proof, not a property the a.s. limit needs. n⁻² is this proof's rate, not the sharp one.
+
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 
 At T = 1 and ε = 0 Adam's step is the sign update, and sign(δh2_i x1_j) = sign δh2_i · sign x1_j factorises the W

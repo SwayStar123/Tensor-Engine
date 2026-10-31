@@ -1,4 +1,8 @@
 # Done
+- **Task 39: Master Theorem almost surely (2026-10-31; findings too).** Complete convergence of the TP master theorems
+  (bad events in a rate ideal; O(n⁻²) by a fourth-moment LLN), hence a.s. under any coupling of the widths and
+  exactly Yang's a.s. under the product coupling: general NETSOR⊤ with no new hypothesis, NETSOR⊤+ under summable
+  zero-pivot events, MLP training and executed networks, block programs (`claims/programs_as.py`).
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:
