@@ -14,7 +14,7 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 
 1. ``rule``: a claim read by the engine's derivation code (`rules`, the primitives, the calculus transforms, `sde`,
    `solve`, `constants`, ...): claims -> rule, single-source.
-2. ``executor``: a claim read by the training code path (`torch_optim`, `walk`, ...).
+2. ``executor``: a claim read by the training code path (`torch_optim`, `step_correlation`, ...).
 3. ``rule model``: the Lean rule model, tied to `rules.py` by the differential test
    (`tests/test_rulecheck_differential_*.py`). A declaration counts for it when it is reachable from the model's
    module (`Rules.Protocol`) or from a theorem root whose *statement* uses a function defined in the model's modules
@@ -68,7 +68,7 @@ CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, test
 MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module; its import closure is the model
 MODEL_BRIDGE = "rule model"
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
-EXECUTOR_MODULES = ("torch_optim", "torch_precond", "torch_model", "torch_ops", "torch_bridge", "walk", "adam_noise",
+EXECUTOR_MODULES = ("torch_optim", "torch_precond", "torch_model", "torch_ops", "torch_bridge", "step_correlation",
                     "newton_schulz", "gradient_spectrum")
 VALIDATION_MODULES = ("tp", "validate")
 DIFFERENTIAL_MODULES = {          # module roots -> bridge (what the differential tests execute)
@@ -143,7 +143,6 @@ ASSUMPTION_DISPOSITIONS = {
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
     "grown-map near identity": "conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction",
     "grown-map attainment": "conditional modelling assumption — attainment of the coherent grown-map depth sum is not derived",
-    "independent confinement ratios": "conditional modelling assumption — the anytime detector's pure-noise null treats sphere matrices as independent; shared minibatches correlate them",
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
@@ -291,7 +290,7 @@ def claim_bridge(claim, area: str, readers: set[str], model_roots: set[str]) -> 
 
 def _cites_live_code(used_by: str) -> bool:
     """Whether ``used_by`` starts by naming an attribute of a tensor_engine module that exists (e.g. ``rules.backward``,
-    ``torch_optim.momentum_walk``)."""
+    ``step_correlation.decay_correlation_factor``)."""
     match = re.match(r"\s*([a-z_]+(?:\.[A-Za-z_][A-Za-z0-9_]*)+)", used_by)
     if not match:
         return False

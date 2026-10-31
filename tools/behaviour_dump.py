@@ -8,8 +8,8 @@ Two sections, each compared with its golden file by `tests/test_behaviour_dump.p
   calculus.py, solve.py): regenerate it after an intended change.
 * ``execution`` (tests/golden/execution.txt): what the torch side executes. Traced graphs (frontend)
   and their stream sides, param-group configs, fixed-seed optimizer steps (`EngineOptimizer`:
-  every direction x sphere x per / side x step combination, every kind's settings), lr-free
-  angles, derived and simulated noise walks, `GraphModel` forward and predicted RMS. It does not
+  every direction x sphere x per / side x step combination, every kind's settings), the transforms' momentum
+  filters and correlation maps, `GraphModel` forward and predicted RMS. It does not
   depend on the rules: models and groups are built from rule tables frozen in
   tests/golden/execution_rules.json (rewritten only by ``--freeze-rules``), so a rule change does not
   move it.
@@ -108,7 +108,6 @@ def derivation() -> str:
                                    mean_noise_ratio=1)
     for label, transform in transforms.items():
         buf.append(f"sde {label}: {sde.schedule(transform, schedule_scale)}")
-    buf.append(f"anytime: {sde.anytime(sde.schedule(Elementwise(), schedule_scale), 4e9, 1e9)}")
     n = Mono.of(width=1)
     P = Mono.of(positions=1)
     for how in ("aligned", "independent", "1/2", "1/3"):
@@ -504,51 +503,10 @@ def optimizer_section() -> list[str]:
 
     for dname, transform in directions.items():
         for sname, scfg in spheres.items():
-            # (the `sf=False` suffix of these labels, here and in the walk section, is from the days when
-            # schedule-free runs were dumped too; kept so the golden file's lines do not change)
-            run(f"engine {dname} {sname} sf=False", {"transform": transform, **scfg})
+            run(f"engine {dname} {sname}", {"transform": transform, **scfg})
     run("engine adam free betas/momentum/eps", {"transform": transforms["adam"], **spheres["free"]},
         betas=(0.8, 0.9), eps=1e-6)
     run("engine muon free momentum", {"transform": transforms["muon"], **spheres["free"]}, momentum=0.5)
-
-    # lr-free: DoG angles, anytime confinement
-    muon, adam, lion, soap = (transforms[k] for k in ("muon", "adam", "lion", "soap"))
-    for label, cfgs, kwargs in (
-            ("muon+adam", ({"transform": muon, **spheres["matrix_norm"]}, {"transform": adam, **spheres["row_out_norm"]}),
-             {}),
-            ("adam", ({"transform": adam, **spheres["matrix_norm"]},) * 2, {}),
-            ("lion+soap", ({"transform": lion, **spheres["matrix_norm"]}, {"transform": soap, **spheres["row_in_norm"]}),
-             {"measure_every": 2}),
-            ("anytime muon+adam", ({"transform": muon, **spheres["matrix_norm"]},
-                                   {"transform": adam, **spheres["matrix_norm"]}),
-             {"anytime": True, "window": 10, "check_every": 5, "average_power": (8.0, 2.0)}),
-    ):
-        torch.manual_seed(0)
-        w, w3, b = _params()
-        groups = [{"params": [w], "lr": 1.0, "eps": 1e-8, "out_ndim": 1, **cfgs[0]},
-                  {"params": [w3], "lr": 0.5, "eps": 1e-8, "out_ndim": 2, **cfgs[1]},
-                  {"params": [b], "lr": 2.0, "eps": 1e-8, "out_ndim": 1, "transform": adam, "sphere": False,
-                   "per": "matrix", "step": "raw"}]
-        try:
-            opt = EngineOptimizer(groups, lr_free=True, **kwargs)
-            line = [f"walk(1,10,100)={' '.join(_fl(opt.walk(t)) for t in (1, 10, 100))} window={opt.window} check_every={opt.check_every}",
-                    "windows=" + " ".join(_fl(x) for x in opt.walk_window)]
-            angles = []
-            for s in range(40 if opt.anytime else 12):
-                _grads((w, w3, b), s)
-                angles.append(opt.angle)
-                opt.step()
-            out.append(f"lrfree {label}: " + " ".join(line))
-            out.append("  angles " + " ".join(_fl(a) for a in angles))
-            out.append(f"  r_max={_fl(opt.r_max)} displacement={_fl(opt.displacement())}")
-            if opt.anytime:
-                out.append(f"  t0={opt.t0} eta0={opt.eta0!r}")
-                for r in opt.average_powers:
-                    with opt.use_average(r):
-                        out.append(f"  avg{r} {_vals(w)}")
-            out += [f"  p{k} {_vals(p)}" for k, p in enumerate((w, w3, b))]
-        except Exception as e:
-            out.append(f"lrfree {label}: ERROR {type(e).__name__}: {e}")
 
     # every kind with default and non-default transform settings on free groups (the matrices the transform, the
     # vector its vector rule). The numbers are those the removed ChainOptimizer produced for the same runs.
@@ -572,35 +530,23 @@ def optimizer_section() -> list[str]:
     return out
 
 
-# ----- noise walks -------------------------------------------------------------------------------------
+# ----- step correlation ------------------------------------------------------------------------------------
 
-def walk_section() -> list[str]:
+def correlation_section() -> list[str]:
     import numpy as np
 
-    from tensor_engine import newton_schulz, walk
-    from tensor_engine.torch_optim import momentum_walk
-    from tests.walk_simulation import noise_walk as simulate
+    from tensor_engine import newton_schulz
+    from tensor_engine.step_correlation import lag_correlation
     out = []
     rhos = np.array([-0.5, 0.0, 0.1, 0.5, 0.9, 0.99])
-    transforms = _transforms()
-    for direction, transform in transforms.items():
-        f = walk.momentum_filter(transform, (0.9, 0.99))
-        out.append(f"filter {direction} sf=False: {' '.join(_fl(x) for x in f)} "
-                   f"lag={' '.join(_fl(x) for x in walk.lag_correlation(*f))}")
+    for direction, transform in _transforms().items():
+        f = transform.momentum_filter((0.9, 0.99))
+        out.append(f"filter {direction}: {' '.join(_fl(x) for x in f)} "
+                   f"lag={' '.join(_fl(x) for x in lag_correlation(*f))}")
         for shape in ((16, 16), (8, 32)):
             out.append(f"map {direction} {shape}: {' '.join(_fl(x) for x in transform.correlation_map(*shape)(rhos))}")
-            for per, side in (("matrix", "in"), ("row", "in"), ("row", "out")):
-                group = {"transform": transform, "sphere": True, "per": per, "side": side, "step": "normalized"}
-                w = walk.noise_walk(*shape, group, (1, 2, 10, 100), betas=(0.9, 0.99))
-                out.append(f"walk {direction} {shape} {per}/{side} sf=False: "
-                           + " ".join(f"{k}:{_fl(v)}" for k, v in w.items()))
     for shape in ((16, 16), (8, 32), (64, 16)):
         out.append(f"linear fraction {shape}: {_fl(newton_schulz.orthogonal_linear_fraction(*shape))}")
-    out.append("momentum_walk " + " ".join(_fl(momentum_walk(t, b)) for t in (1, 3, 100) for b in (0.0, 0.9, 0.95)))
-    for direction in ("adam", "muon", "lion"):
-        group = {"transform": transforms[direction], "sphere": True, "per": "matrix", "step": "normalized"}
-        sim = simulate((8, 8), group, (1, 5, 10), steps=60)
-        out.append(f"simulated {direction} sf=False: " + " ".join(f"{k}:{_fl(v)}" for k, v in sim.items()))
     return out
 
 
@@ -614,7 +560,7 @@ def execution() -> str:
         lines += traced_section()
         lines += model_section(frozen)
         lines += optimizer_section()
-        lines += walk_section()
+        lines += correlation_section()
     finally:
         torch.set_num_threads(threads)
     return "\n".join(lines) + "\n"
