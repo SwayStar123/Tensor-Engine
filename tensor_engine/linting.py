@@ -56,7 +56,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     rules = parameterize(derivation, optimizer, training=training)
     found, whole = dead(model, sizes, seq)
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
-              *_lazy(graph, derivation), *_starved(graph, rules),
+              *_lazy(graph, derivation), *_starved(graph, rules, training),
               *_gauges(graph, optimizer, derivation, rules, whole), *_undetermined(rules)]
     # a parameter dead whole is reported as dead, and named by no other finding
     found = [f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)) for f in found]
@@ -244,9 +244,10 @@ def _gauge_fix(gauge, rules) -> str:
             "`Assignment`)" + (f"; the rules derive no weight decay for {', '.join(missing)}" if missing else ""))
 
 
-def _starved(graph, rules) -> list[Finding]:
-    """Trainable parameters whose data exposure (`Rule.exposure`) vanishes on some ray. A constant exposure below 1 is
-    silent: the rules carry it as an O(1) constant, so it does not starve with scale."""
+def _starved(graph, rules, training) -> list[Finding]:
+    """Trainable parameters whose data exposure (`Rule.exposure`) vanishes on some ray (the rules read it only with
+    ``training``). A constant exposure below 1 is silent: the rules carry it as an O(1) constant, so it does not starve
+    with scale."""
     from .primitives.route import support_stated
     by_exposure: dict = {}
     for name, rule in rules.items():
@@ -264,10 +265,10 @@ def _starved(graph, rules) -> list[Finding]:
             f"their gradients are supported on a fraction E = {exposure.constant} of the positions (per member of "
             "the group) at the base sizes" + (f"; this rests on the stated {', '.join(stated)}" if stated else ""),
             f"the data exposure E scales like {exposure.scale}, vanishing on the ray {ray_label(ray)}: the effective "
-            "batch and tokens are B*E and D*E as read by `sde.schedule` (only with `training=`), so their data per "
-            "step vanishes relative to the dense parameters",
+            "batch and tokens are B*E and D*E as read by `sde.schedule`" + ("" if training else " (only with "
+            "`training=`)") + ", so their data per step vanishes relative to the dense parameters",
             "keep the exposure fixed as the model scales (grow the number selected with the group), or grow batch and "
-            "tokens with it; pass `training=` so the rules include it"))
+            "tokens with it" + ("" if training else "; pass `training=` so the rules include it")))
     return found
 
 

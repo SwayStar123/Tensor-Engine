@@ -365,6 +365,17 @@ def test_experts_growing_with_fixed_topk_are_starved():
     assert dense.params == ("expert_down", "expert_up")
 
 
+def test_starved_with_training_drops_the_hint_to_pass_it():
+    """With ``training`` the rules already read the exposure: the finding no longer asks for it."""
+    (starved,) = [f for f in lint(routed_experts_graph(False), sizes=EXPERT_SIZES, training=TrainingScale())
+                  if f.kind == "starved"]
+    assert starved.scaling == ("the data exposure E scales like experts^-1, vanishing on the ray experts=1: the "
+                               "effective batch and tokens are B*E and D*E as read by `sde.schedule`, so their data "
+                               "per step vanishes relative to the dense parameters")
+    assert starved.fix == ("keep the exposure fixed as the model scales (grow the number selected with the group), or "
+                           "grow batch and tokens with it")
+
+
 def test_a_frozen_routed_parameter_is_not_starved():
     """A frozen member matrix is never updated, so its exposure is irrelevant: only the trainable ones are reported."""
     graph = routed_experts_graph(False)
