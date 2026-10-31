@@ -13,6 +13,7 @@ from tensor_engine.calculus import LION, MUON, SGD, Sphere
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import MultiplierFree, UnitInit
 from tensor_engine.codegen import generate
+from tensor_engine.init_law import stated
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
 
 from tensor_engine.model_zoo.torch_models import GPT, MLP
@@ -40,6 +41,7 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     code = generate(traced, model, rules, {"width": width, **depths}, base_lr, base_eps, factors=factors,
                     base_weight_decay=base_weight_decay,
                     numeric_scales=scales, init_law=init_law)
+    assert code.stated == stated(init_law, traced.graph)
     imports = [line for line in code.source().splitlines() if line.startswith(("import ", "from "))]
     assert imports == ["import torch"]
     generated = code.load()

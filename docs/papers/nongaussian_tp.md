@@ -3,12 +3,12 @@
 What each paper proves about replacing iid Gaussian weights, under which hypotheses, and by which technique. One note
 for several papers, an exception to "one file per paper" (`index.md`).
 
-Anchors are relative to `references/papers/<slug>/`. `[tex: F:N]` is line N of the arXiv TeX file F. Two sources
-have no TeX: `nongauss_tp` (NeurIPS 2022 only, not on arXiv) and `chatterjee_lindeberg` (no arXiv source obtained);
-their anchors `[pdf: F:N]` are lines of `pdftotext -layout` output: `nongauss_tp/paper.txt` from
-`Paper-Conference.pdf`, `nongauss_tp/appendix.txt` from `supp/neurips_supplementary/appendix.pdf` (inside
-`Supplemental-Conference.zip`); both from proceedings.neurips.cc, hash 8707924df5e207fa496f729f49069446.
-`chatterjee_lindeberg/paper.txt` is from `arxiv.org/pdf/math/0508519v3`.
+Anchors are relative to `references/papers/<slug>/`. `[tex: F:N]` is line N of the arXiv TeX file F. Two sources have
+no TeX: `nongauss_tp` (NeurIPS 2022 only, not on arXiv) and `chatterjee_lindeberg` (arXiv's e-print for math/0508519
+answers "Not public", retried 2026-10-31); their anchors `[pdf: F:N]` are lines of `pdftotext -layout` output:
+`nongauss_tp/paper.txt` from `Paper-Conference.pdf`, `nongauss_tp/appendix.txt` from
+`supp/neurips_supplementary/appendix.pdf` (inside `Supplemental-Conference.zip`); both from proceedings.neurips.cc,
+hash 8707924df5e207fa496f729f49069446. `chatterjee_lindeberg/paper.txt` is from `arxiv.org/pdf/math/0508519v3`.
 
 ## TP III (`tp3`, 2009.10685v3): universality is open there
 

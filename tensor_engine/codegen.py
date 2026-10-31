@@ -37,7 +37,8 @@ import torch.nn as nn
 
 from .exponents import Mono
 from .frontend import original_parameter_name
-from .init_law import InitLaw
+from .assumptions import Stated
+from .init_law import InitLaw, stated
 from .parameterize import Rule
 from .sde import Undetermined
 
@@ -145,7 +146,8 @@ class Generated:
     ``multipliers``: marker name -> value (`frontend.multiplier`). ``factors``: free module
     name -> its derived multiplier (`frontend.trace(free=...)`), applied to the module's output.
     ``parameter_multipliers`` maps each torch parameter use to its gauge multiplier. ``groups`` has one dict per
-    param group (its torch parameter ``name`` and scalar hyperparameters)."""
+    param group (its torch parameter ``name`` and scalar hyperparameters). ``stated``: what the init law's limits
+    assume (`Traced.init_`'s return; not part of the generated file)."""
     init: tuple[tuple[str, str, float | tuple[float, int, int]], ...]
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
@@ -153,6 +155,7 @@ class Generated:
     numeric_constants: dict[str, dict] = field(default_factory=dict)
     groups: tuple[dict, ...] = ()
     note: str = ""
+    stated: tuple[Stated, ...] = ()
 
     def source(self) -> str:
         """A standalone Python module (imports torch only) applying this setup."""
@@ -256,4 +259,4 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         }
     return Generated(init=tuple(init), multipliers=multipliers, factors=free,
                      parameter_multipliers=parameter_multipliers, numeric_constants=numeric_constants,
-                     groups=tuple(groups), note=note)
+                     groups=tuple(groups), note=note, stated=stated(init_law, traced.graph))

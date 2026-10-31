@@ -5,21 +5,23 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-31 — Hidden matrices are universal; vector-like parameters are not
 
-The exponents never depend on the init law. The limits do not either for hidden n×n matrices: any i.i.d. standardised
-sub-Gaussian entry law (PyTorch's uniform, truncated normal, Rademacher, low-precision grids) has the Gaussian init's
-limit for NETSOR⊤ programs with transposes and reuse (smooth φ and Lipschitz φ incl. relu, every test degree), for
-the init forward pass of any pseudo-Lipschitz φ, and for the executed output and network law of the SGD MLP
-(`claims/universality.py`, area Universality; matrix-by-matrix mixtures too). The constants of vector-like parameters
-(fan not growing: embeddings, first layer, readout, biases) depend on the entry law (Golikov–Yang Principle 2), so
-quantities read through them, first-step laws, unit-scaling quadratures, are the Gaussian init's: `init_law.stated`
-lists them (`vector_like`). Open: non-smooth pseudo-Lipschitz φ of degree > 0, relu SGD, Adam / Muon / norm / attention
-training under non-Gaussian init.
+The exponents never depend on the init law. The limits do not either for square hidden matrices (fan-in = fan-out, one
+width): any i.i.d. standardised sub-Gaussian entry law (PyTorch's uniform, truncated normal, Rademacher, low-precision
+grids) has the Gaussian init's limit for NETSOR⊤-form programs (linear maps and pointwise nonlinearities, with
+transposes and reuse): smooth φ (proved from `PolySmooth`, which Lean has for tanh; GELU / SiLU / sigmoid / softplus
+satisfy it on paper) and Lipschitz φ incl. relu, every test degree; the init forward pass of any pseudo-Lipschitz φ; the
+executed SGD MLP's output and network law (a limit after training that is nonzero is not proved; the t = 0 one is 0)
+(`claims/universality.py`, area Universality; matrix-by-matrix mixtures too). Rectangular hidden matrices (d → 4d) and
+softmax / attention / norm ops are not covered. The constants of vector-like parameters (fan not growing: embeddings,
+first layer, readout, biases) depend on the entry law (Golikov–Yang Principle 2), so quantities read through them,
+first-step laws, unit-scaling quadratures, are the Gaussian init's: `init_law.stated` lists them (`vector_like`). Open:
+non-smooth pseudo-Lipschitz φ of degree > 0, relu SGD, Adam / Muon / norm / attention training under non-Gaussian init.
 
-Refines "Orthogonal init changes constants, not exponents" (2026-10-23): the init forward pass under Haar-orthogonal
-square matrices is now proved to have the Gaussian limit for Lipschitz φ, degree-1 tests (`netsor_layered_haar`), and
-a witness proves the limit differs once a matrix is used transposed after a forward use (ms of Wᵀ W 1/n: 1 under Haar,
-2 under Gaussian; `haar_transposed_witness`). Orthogonal init therefore changes training-time (backward, update)
-limits, not init-time forward ones; the Jacobian anisotropy constants there remain tested, not proved.
+Refines "Orthogonal init changes constants, not exponents" (2026-10-23): for square Haar-orthogonal matrices, Lipschitz
+φ and degree-1 tests the forward pass with each matrix used once has the Gaussian limit (`netsor_layered_haar`); a
+witness shows the limit can differ once a matrix is used transposed after a forward use (ms of Wᵀ W 1/n: 1 under Haar,
+2 under Gaussian; `haar_transposed_witness`). Training-time (backward, update) limits under orthogonal init are not
+proved to equal the Gaussian ones; the Jacobian anisotropy constants there remain tested, not proved.
 
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 

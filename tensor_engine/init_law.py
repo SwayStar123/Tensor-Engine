@@ -69,16 +69,20 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
         return ()
     vectors = vector_like(graph)
     if law == InitLaw.UNIFORM:
-        cover = ("hidden matrices (every fan grows) have the Gaussian init's limit for any iid law of mean 0, the "
-                 "rule's variance and sub-Gaussian tails, in every program incl. transposed uses, at tests of every "
-                 "degree: smooth nonlinearities with polynomially bounded derivatives (`netsor_general_master_univ`) "
-                 "and Lipschitz ones incl. relu (`netsor_general_master_univ_lip`); executed SGD of an MLP with a "
-                 "smooth activation (`netsor_mlp_t_steps_network_law_univ`); not proved: relu backward passes "
-                 "(relu' is not Lipschitz), Adam / Muon / norm training")
+        cover = ("square hidden matrices (fan-in = fan-out, one width) have the Gaussian init's limit for any iid law "
+                 "of mean 0, the rule's variance and sub-Gaussian tails, in NETSOR⊤-form programs (linear maps, "
+                 "pointwise nonlinearities; transposed uses, tests of every degree): smooth nonlinearities with "
+                 "polynomially bounded derivatives (`netsor_general_master_univ`; Lean has them for tanh, GELU / SiLU "
+                 "/ sigmoid / softplus on paper) and Lipschitz ones incl. relu (`netsor_general_master_univ_lip`); "
+                 "the executed SGD MLP's output law, smooth activation (`netsor_mlp_t_steps_network_law_univ`; a "
+                 "nonzero limit after training is not proved); not covered: rectangular hidden matrices (d -> 4d), "
+                 "softmax / attention / norm ops, relu backward passes (relu' is not Lipschitz), Adam / Muon / norm "
+                 "training")
     else:
-        cover = ("the layered forward pass at init has the Gaussian init's limit (`netsor_layered_haar`); with "
-                 "transposed uses (training) the limit differs; outputs are read as Gaussian and the Jacobians' "
-                 "anisotropy follows `haar_inv_width` (Haar moments, tested, not proved)")
+        cover = ("for square matrices, Lipschitz nonlinearities and degree-1 tests the layered forward pass at init "
+                 "has the Gaussian init's limit (`netsor_layered_haar`); with transposed uses (training) the limit can "
+                 "differ (a witness); outputs are read as Gaussian and the Jacobians' anisotropy follows "
+                 "`haar_inv_width` (Haar moments, tested, not proved)")
     tail = (f"; vector-like parameters ({', '.join(vectors)}) are not universal: their limits depend on the entry "
             "law, so quantities read through them (first-step laws, unit-scaling quadratures, the limit calculator) "
             "hold for the Gaussian init only" if vectors else "")

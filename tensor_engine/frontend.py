@@ -431,7 +431,8 @@ class Traced:
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
                   init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
-        ones carry (std, members, rows) (`init_law.orthogonal_`), ``uniform`` ones the std (`init_law.uniform_`). ``scale`` must be the one the model is built at."""
+        ones carry (std, members, rows) (`init_law.orthogonal_`), ``uniform`` ones the std (`init_law.uniform_`).
+        ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
         ratios = self.ratios(scale, self._axes(rules, ("init_std",)) | {
             axis for param in self.graph.params.values() for dim in param.shape for axis in dim.size.axes})

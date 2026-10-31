@@ -1,6 +1,7 @@
-"""Init laws (`init_law`): the uniform and orthogonal draws on every stored layout, what each law states, and the library
-path. The exponents under every law: `tests/test_conformance.py`; the unit-scaling constants: `tests/test_constants.py`; the first-step constants:
-`tests/step_constants_cases.py`; the generated file: `tests/test_codegen.py`."""
+"""Init laws (`init_law`): the uniform and orthogonal draws on every stored layout, what each law states, and the
+library path. The exponents under every law: `tests/test_conformance.py`; the unit-scaling constants:
+`tests/test_constants.py`; the first-step constants: `tests/step_constants_cases.py`; the generated file:
+`tests/test_codegen.py`."""
 
 import pytest
 import torch
@@ -256,6 +257,15 @@ def test_traced_init_draws_uniform_on_every_random_parameter():
         assert p.abs().max().item() <= 3 ** 0.5 * std * (1 + 1e-6), name
         assert p.pow(2).mean().sqrt().item() == pytest.approx(std, rel=5 * (0.8 / p.numel()) ** 0.5 / 2), name
         assert (kind, std) == ("uniform", gaussian[name][1]), name
+
+
+@pytest.mark.parametrize("law", [law.value for law in InitLaw])
+def test_traced_init_returns_the_stated_assumptions(law):
+    traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
+    rules = parameterize(derive(traced.graph), ADAM)
+    got = traced.init_(Convolutions(32), rules, {"width": 32}, init_law=law)
+    assert got == stated(law, traced.graph)
+    assert (got != ()) == (law != "gaussian")
 
 
 def test_graph_model_draws_uniform_with_the_gaussian_draws_std():

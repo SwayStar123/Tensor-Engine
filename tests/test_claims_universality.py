@@ -4,9 +4,9 @@ No engine rule computes from these claims. The tests check what the proved state
 (`torch_ops.linear`, factor 1/sqrt(n), also transposed) with the engine's own draws (`init_law.uniform_`,
 `init_law.orthogonal_`), float64 on CPU:
   * `netsor_general_master_univ*`, `master_univ_mix`, `netsor_general_master_univ_lip`: the averages of a program with
-    transposed uses (tanh; relu at degree-1 tests) under uniform entries, and with only one of its two matrices uniform,
-    agree with the Gaussian init's. Null: the same statistic between two independent Gaussian runs; the z-score of a mean
-    gap is its gap over the null's spread, and the detector is shown to fire on a wrong variance;
+    transposed uses (tanh; relu at degree-1 tests) under uniform entries, and with only one of its two matrices
+    uniform, agree with the Gaussian init's. Null: the same statistic between two independent Gaussian runs; the
+    z-score of a mean gap is its gap over the null's spread, and the detector is shown to fire on a wrong variance;
   * `netsor_tanh_uniform`: ms(g^0) -> sigma_0^2 (nonzero limit);
   * `netsor_mlp_t_steps_network_law_univ` (t = 0 slice): the two-layer tanh network's output scaled by sqrt(n), with
     uniform hidden W and Gaussian U, v, has the Gaussian init's second moment (null: two independent Gaussian runs);

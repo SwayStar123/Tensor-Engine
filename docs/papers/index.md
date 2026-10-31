@@ -1,9 +1,9 @@
 # Paper references — source-anchored
 
-One file per paper (exception: the universality papers share `nongaussian_tp.md`): every formula, parameterization table, assumption, definition and theorem as the paper
-states it, transcribed from the arXiv TeX source, each item anchored to `file:line` in that source. The paper's
-own content (sections 1–8) and our notes on it (section 9) are kept separate, so the original stays intact even
-where it is wrong:
+One file per paper (exception: the universality papers share `nongaussian_tp.md`): every formula, parameterization
+table, assumption, definition and theorem as the paper states it, transcribed from the arXiv TeX source, each item
+anchored to `file:line` in that source. The paper's own content (sections 1–8) and our notes on it (section 9) are
+kept separate, so the original stays intact even where it is wrong:
 
 - **9a**: errors and inconsistencies in the paper, each tagged VERIFIED (counterexample or a line-cited
   contradiction inside the paper) or SUSPECTED (with reasoning).
