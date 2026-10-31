@@ -7,7 +7,9 @@ covariances, `RMS_MODEL_ERROR` plus three standard errors on the per-entry mean 
 disjoint blocks of `SIGNAL_SEEDS` seeds and each block passes on its own. The null of every mask case, on the first block,
 is the prediction of the same graph with the mask's structure ignored (and, for covariances, the identity): it fails every
 comparison except where it has no power (measured: `IDENTITY_IS_NOT_A_NULL`, `RMS_NULL_POWERLESS`,
-`COHERENCE_NULL_POWERLESS`); a slot case's null reads the slot as an ordinary Gaussian key (no score classes).
+`COHERENCE_NULL_POWERLESS`). A slot case's null reads the slot as an ordinary Gaussian key (no score classes) and runs only
+on the slot's own gradient: one slot among 5 or 7 keys leaves every kernel (at most 0.55 of the budget), every step coherence
+and W_k's and W_v's RMS within budget, and W_q's RMS barely outside it (untested), so those checks cannot tell it apart.
 """
 from types import SimpleNamespace
 
@@ -177,9 +179,7 @@ def _mask_ignored(case, data, name, field):
 
 # The unmasked rectangles' W_q covariance at the i.i.d. law is the identity's within the budget (measured: 0.3 of it; the
 # zero-slot cases' 0.36 / 0.34), so the identity null has no power there; every other (case, law, name) has some (>= 1.2 of
-# the budget, measured). Its loss-kernel null would repeat its uses null: both compare against the same executed covariance.
-# The zero slot read as an ordinary Gaussian key passes every kernel comparison (measured: at most 0.55 of the budget) and
-# every step coherence (at most 0.08): those checks cannot tell a constant key at T = 4; the slot's own gradient can
+# the budget, measured). Its loss-kernel null would repeat its uses null: both compare against the same executed covariance
 IDENTITY_IS_NOT_A_NULL = {("cross_4q_6k", None, "W_q"), ("zero_slot_T4", None, "W_q"),
                           ("zero_slot_cross_4q_6k", None, "W_q")}
 NULLS = [(case, name, data, field, mutant)
@@ -212,9 +212,10 @@ def test_an_rms_ignoring_the_masks_structure_fails_the_executed_comparison(case,
     assert abs(ratio - 1) > RMS_MODEL_ERROR + 3 * error, (ratio, error)
 
 
-# The slot read as a Gaussian key leaves the projections' RMS within the budget (measured on the first block, |ratio - 1|
-# over it: W_q / W_k / W_v 0.83 / 0.27 / 0.96 at T = 4, 0.95 / 0.01 / 0.88 for 4 x 6) and zero_slot_T4's key slot (0.39);
-# the value slot fails by 5.8 / 8.6 budgets, 4 x 6's key slot by 2.7
+# The slot read as a Gaussian key, engine over executed on the first block (|ratio - 1| over the budget in brackets):
+# the value slot 3.8x (5.8) at T = 4 and 8.7x (8.6) for 4 x 6, 4 x 6's key slot 2.6x (2.7); T = 4's key slot 1.15x (0.39)
+# has no power. Not tested: it moves W_q's RMS to 0.69 (1.2 and 1.25) and leaves W_k's / W_v's at 0.93 / 0.78 (0.27 /
+# 0.96) at T = 4 and 1.00 / 0.80 (0.01 / 0.88) for 4 x 6
 SLOT_NULL_POWERLESS = {("zero_slot_T4", "k")}
 
 

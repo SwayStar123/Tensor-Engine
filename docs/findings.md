@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [The score-row law is exact, key-centred, and covers zero positions](findings_log.md#2026-10-31--the-score-row-law-is-exact-key-centred-and-covers-zero-positions)
 - [Attention's first-step statistics hold for single-part fixed masks](findings_log.md#2026-10-29--attentions-first-step-statistics-hold-for-single-part-fixed-masks)
 - [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
@@ -222,19 +223,21 @@ Direct operand reads are classified from attained forward and change alternative
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
 masks without a derivable visibility law reject. First-step constants read the visible-key matrix (queries x keys) of a
-single-part fixed mask: rectangular causal, unequal-length and windowed attention match the executed signals as square
-attention does (findings 2026-10-29), and so do appended zero keys / values (add_zero_attn, zero bias_k): a zero key is a
-constant key of the exact two-class row law, at the same budgets; other masks reject (todo, "O(1) constants from the
-limit" item 5). In square
-attention (checked executed at width 8, T = 4 and 8, causal and unmasked, Adam) the query and key gradients' position
-covariances are the softmax score rows' second moments (stated row law; exact under it for any values' covariance,
-with constant keys and per-row score RMS), not the query-axis loss kernel. Open:
-correlated operands (lookups, a second layer: the query side and W_v); W_q's between-sequence part at a skewed law, a
-1/width term (0.10 at width 8); T = 16 degrades (pinned: W_q / W_v RMS 0.764 / 0.777; W_v's between-sequence kernel 22%
-off at a skewed law); W_q's RMS is low at every T (0.85 / 0.80 / 0.764 at T = 4 / 8 / 16, its trend not resolved at 3
-SE) and W_v's falls with T (0.90 / 0.85 / 0.777). Every auxiliary first-step statistic inherits its tensor's position
-extent; the loss/query length is not a default for source-axis offset, interpolation, normalization, or exact-zero
-paths.
+single-part fixed mask (rectangular causal, unequal-length, windowed) and zero key / value / query positions
+(add_zero_attn, zero bias_k / bias_v) as constant keys and zero rows, on the stated score-row law: Gaussian keys and
+constant keys at a per-row score RMS, a part shared by every key cancelling (exact for equicorrelated keys, e.g. a
+random key bias), every row expectation exact under it for any values' covariance (findings 2026-10-29, 2026-10-31).
+Other masks reject (todo P0.7.6 item 5). Executed (width 8, Adam; square T = 4 and 8, masked, slot cases), the query and
+key gradients' position covariances are the rows' second moments, not the query-axis loss kernel. The slot nulls have
+little power: reading one slot among 5-7 keys as Gaussian moves no kernel, coherence or W_k / W_v RMS check, only the
+slots' own gradients (and W_q's RMS, by 1.2 budgets). Open: correlated operands (lookups, a second layer: the query side
+needs the realised position correlations, and the values' shared part there is not centred); W_q's RMS is low (0.75-0.85
+of the executed in the dense, second-layer, key-bias and slot cases, lookup 0.91; dense 0.85 / 0.80 / 0.764 at T = 4 / 8
+/ 16, two_layer 0.75), W_v's falls with T (0.90 / 0.85 / 0.777); T = 16 is pinned (W_q / W_v RMS 0.764 / 0.777; W_v's
+between-sequence kernel 22% off at a skewed law); W_q's between-sequence part at a skewed law, a 1/width term (0.10 at
+width 8); the key slot's gradient (0.73-0.86 of the executed); plain forward `predict` reads zero positions as Gaussian
+keys. Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default
+for source-axis offset, interpolation, normalization, or exact-zero paths.
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a

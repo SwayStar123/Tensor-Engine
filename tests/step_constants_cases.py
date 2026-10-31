@@ -580,9 +580,11 @@ SIGNAL_CASES = {
     "zero_slot_cross_4q_6k": ({"mask": "none", "keys": 6, "zero_slot": True}, ATTENTION_BASE, 4),
     "key_bias": ({"mask": "none", "key_bias": True}, ATTENTION_BASE, 4),
 }
-# The approximation budget of the per-entry gradient mean square: an explicit budget above the shipped T = 4 values (W_q 0.85,
-# the furthest), not derived. Open: W_q is low at every T (0.85 / 0.80 / 0.764 at T = 4 / 8 / 16, trend not resolved at
-# 3 SE), W_v falls with T (0.90 / 0.85 / 0.777); T = 8's W_q (0.799) is outside this budget, so T = 8 is pinned instead.
+# The approximation budget of the per-entry gradient mean square: an explicit budget, not derived, above the shipped T = 4
+# values that are furthest (two_layer's W_q 0.75, the appended key slot's gradient 0.73-0.86, W_q 0.85 dense), the last two
+# passing through the three-standard-error term only. Open: W_q is low (0.75-0.85 in most cases; dense 0.85 / 0.80 / 0.764 at
+# T = 4 / 8 / 16, trend not resolved at 3 SE), W_v falls with T (0.90 / 0.85 / 0.777); T = 8's W_q (0.799) is outside this
+# budget, so T = 8 is pinned instead.
 RMS_MODEL_ERROR = 0.20
 
 

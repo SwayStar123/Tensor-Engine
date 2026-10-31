@@ -3,6 +3,36 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-31 — The score-row law is exact, key-centred, and covers zero positions
+
+`softmax.RowLaw` evaluates every softmax-row expectation exactly under the stated row law (Gaussian keys and constant keys
+of score 0, a score RMS per row) for any values' covariance V, replacing the beta Pi V Pi same-row term (Monte Carlo, one
+row at score RMS 3, skewed V, 5 keys: off-diagonal 0.7% off, the old form 28%). A part shared by every key position
+cancels in the softmax and in dS's zero row sums, so rows read at score RMS x sqrt(centred share), exact for equicorrelated
+keys (a random key bias). The query side centres the keys but not the values' shared part: centring both reads
+two_layer's W_q at 0.40 of the executed, 2.5x low (the realised-correlation gap of 2026-10-24). RMS ratios (W_q / W_k / W_v,
+1800 passes) after centring: two_layer 1.11 / 0.92 / 1.07 -> 0.75 / 1.15 / 1.00 (W_q passes through its 3 SE; the
+old over-estimated score scale had hidden the 0.75-0.85 W_q deficit of the other cases), lookup 1.09 / 1.03 -> 0.91 /
+1.16 (W_q / W_k), the random-key-bias case 0.80 / 0.95 / 0.95. Covariance distances, two_layer W_q / W_k / W_v: 0.19 /
+0.13 / 0.18 -> 0.155 / 0.11 / 0.12. Positions' unequal powers from an upstream attention are read at their mean.
+
+Zero key / value / query positions (add_zero_attn, zero-initialised bias_k / bias_v, zero tokens) are constant keys and
+zero rows (`softmax.ScoreClasses`): the first-step constants derive. Executed (`zero_slot_T4` 4 + 1 keys,
+`zero_slot_cross_4q_6k` 4 x 6 + 1, three blocks of 1800 seeds, both target laws) every comparison passes at the shared
+budgets; first-block RMS ratios W_q / W_k / W_v 0.83 / 0.98 / 0.96 and 0.82 / 1.08 / 0.96. The null power is weak: the
+slot read as an ordinary Gaussian key fails the value slot's gradient (3.8x and 8.7x the executed, 5.8 and 8.6 budgets),
+the 4 x 6 key slot's (2.6x, 2.7 budgets) and, untested, W_q's RMS (0.69 in both, 1.2 budgets); it passes every kernel (at
+most 0.55 of the budget), every step coherence, W_k's and W_v's RMS and the T = 4 key slot (1.15x): one slot among 5 or 7
+keys barely moves them. Open: the key slot's gradient is 0.73-0.86 of the executed (value slot 0.85-0.99) and passes
+only through the 3-SE term.
+
+A random bias's init energy now enters `Bias.predict` and its first-step uses (it was read as zero): a random bias on the
+keys is a shared key part (cancels, above), a random bias_k appended position still rejects at position concat (a
+nonzero constant token shared across sequences). Other primitives with the same gap: todo P0.7.6 item 9. Plain forward
+`predict` reads zero positions as Gaussian keys and does not centre the score RMS (stated). Still rejecting: todo
+P0.7.6 item 5, including sinks (their rows are the constant-slot law now; `sink_softmax` still excludes first steps for
+the joint per-key attention-mass moments and the sink logit's own gradient law).
+
 ## 2026-10-29 — Attention's first-step statistics hold for single-part fixed masks
 
 The score-row law (`softmax.ScoreRows`) and the value transport (`attend`) read each query row's visible keys (entry
@@ -17,14 +47,6 @@ cells) and coherence ones (11 of 30, all of window3_T8's): there those checks ca
 alignment the masked keys > queries cases are square plus never-visible keys; bottom-right alignment (KV cache) is not
 expressible. Square causal T = 16 degrades as recorded and is pinned: W_q / W_v RMS 0.764 / 0.777, W_v's skewed
 between-sequence kernel 22% off.
-
-Appended zero key / value positions (add_zero_attn, zero bias_k / bias_v) now derive: a zero key is a constant key of
-the exact two-class row law, a zero query a row of score RMS 0, and a row's Gaussian keys sit at the all-position score
-RMS times sqrt(query share x nonzero-key share) (`softmax.ScoreClasses`). Executed (square 4 + 1 keys, 4 x 6 + 1), every
-comparison passes at the same budgets; first-block RMS ratios W_q / W_k / W_v 0.83 / 0.98 / 0.96 and 0.82 / 1.08 / 0.96,
-the slot's own gradient 0.73-0.86 (key) and 0.85-0.99 (value) over the three blocks. Reading the slot as an ordinary
-Gaussian key passes every kernel and coherence check (they cannot tell at T = 4) but puts the value slot's gradient at
-3.8x / 8.7x and the 4 x 6 key slot's at 2.6x.
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
@@ -90,8 +112,8 @@ over executed, width 8, T = 4, 600 passes) contradicted the correlated-operand f
 correlated input (a second attention layer), the query side through their mean correlations, tr(Pi V Pi K), is 0.31 (3x
 low), and the key side without V 1.6x high. Mechanism: the key gradient Sum_t dS_ts q_t needs only E[dS dS^T], so V
 enters exactly as D = c Pi V Pi (exact at uniform weights or exchangeable V; at score RMS 3 and a non-exchangeable V the
-same-row term is 16% off in its off-diagonal part, a Monte Carlo); the query gradient Sum_s dS_ts k_s multiplies dS by
-keys that share each position's input with dS's values and scores, so it needs E[R o (Pi R Pi)] of the realised position
+same-row term is 16% off in its off-diagonal part, a Monte Carlo; superseded 2026-10-31); the query gradient
+Sum_s dS_ts k_s multiplies dS by keys that share each position's input with dS's values and scores, so it needs E[R o (Pi R Pi)] of the realised position
 correlations R (repeated positions, as lookups and sharp attention make, add coherently), which V and K do not fix.
 Shipped: V on the key side, independent keys and values on the query side (`SCORE_ROWS`). RMS now (W_q / W_k / W_v):
 dense 0.85 / 1.01 / 0.90, lookup 1.09 / 1.03 / 0.97, second layer 1.11 / 0.92 / 1.07 (1800 passes). Normalised
