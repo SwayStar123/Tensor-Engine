@@ -96,6 +96,7 @@ from .norm_ball import NormBall
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
 from .primitives.offset import selected_table
+from .primitives.rope import ROPE_BASE
 from .primitives.stop_gradient import StopGradient
 from .sde import B
 from .torch_bridge import param_groups
@@ -1837,8 +1838,9 @@ def _rope_tables(law: dict, positions: int, width: int, record) -> tuple | None:
     frequencies = law.get("frequencies")
     if frequencies is not None and tuple(record[frequencies.name].shape) != (width // 2,):
         return None
-    angles = ops.rope_angles(positions, width, law.get("base", 10000.0), law["position_scale"],
-                             frequencies=None if frequencies is None else record[frequencies.name]).repeat(1, 2)
+    source = {"base": law.get("base", ROPE_BASE)} if frequencies is None else \
+        {"frequencies": record[frequencies.name]}
+    angles = ops.rope_angles(positions, width, position_scale=law["position_scale"], **source).repeat(1, 2)
     factor = law["factor"]
     tolerance = 4 * torch.finfo(torch.float64).eps * (1 + float(angles.abs().max())) * max(1.0, abs(factor))
     return factor * angles.cos(), factor * angles.sin(), tolerance
@@ -2729,9 +2731,10 @@ class _Builder:
         from .primitives.rope import Rope
         match = self.rotary[n.name]
         law, x = match["law"], self.val(match["x"])
-        options = {"inverse": match["sign"] < 0, "position_scale": law["position_scale"],
-                   "base": law.get("base", 10000.0)}
-        if "frequencies" in law:
+        options = {"inverse": match["sign"] < 0, "position_scale": law["position_scale"]}
+        if "frequencies" not in law:
+            options["base"] = law.get("base", ROPE_BASE)
+        else:
             options.update(Rope.frequency_options(self, n, law["frequencies"], self.sizes(match["x"], -1)))
         tensor = self.g.rope(x.tensor, n.name, x.tensor.dims[-1], **options)
         if law["factor"] != 1:
