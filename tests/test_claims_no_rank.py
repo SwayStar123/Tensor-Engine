@@ -13,6 +13,8 @@ No engine rule computes from these claims (no exponent reading). Programs use th
     product of two G-vars; its degree-3 averages approach the limit row map's;
   * `netsor_moment_factor_rewrite` (1): the rewritten program P' reproduces the moments, every column s != u, and
     column u of P as c(m) times column u of P' (executed exactly, same matrices);
+  * the spike of `netsor_moment_master_rank_opp` ("not covered"): a normalised vanishing Gram-Schmidt residual whose
+    fourth moment grows like n^(1/2) while the G-vars' moments stay at their limits;
   * `netsor_mlp_sgd_step_all_degrees`: the SGD-step program of tests/test_claims_programs.py with l'(f*) = 0 (squared
     loss, target 0), where use 5 has a zero limit pivot and a nonzero empirical one: degree-3 averages still converge.
 """
@@ -22,15 +24,11 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine.claims import (NETSOR_MLP_SGD_STEP_ALL_DEGREES, NETSOR_MOMENT_FACTOR_REWRITE,
-                                  NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_RANK_OPP,
-                                  NETSOR_MOMENT_RANK_UNSTABLE_WITNESS, NETSOR_MOMENT_STABLE_ALL_DEGREES)
+from tensor_engine.claims.no_rank import CLAIMS
 
 from .test_claims_programs import ETA, RHO_M, _limit_deg, _prog_mlp, _run_m
 from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _moment
 
-CLAIMS = (NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_RANK_OPP, NETSOR_MOMENT_RANK_UNSTABLE_WITNESS,
-          NETSOR_MOMENT_STABLE_ALL_DEGREES, NETSOR_MOMENT_FACTOR_REWRITE, NETSOR_MLP_SGD_STEP_ALL_DEGREES)
 LIMIT_SAMPLES = 1_000_000
 
 
@@ -347,3 +345,71 @@ def test_mlp_sgd_step_degree_three_averages_with_zero_loss_derivative():
     assert abs(np.mean(scaled) - math.sqrt(2 * a * b / math.pi)) < 5 * sd, np.mean(scaled)
     assert mean_pivot[256] > mean_pivot[1024] > mean_pivot[1536]
     _assert_converges(stats, limit, limit_var=limit_var)
+
+
+# ----- a spiky Gram-Schmidt direction (the case `netsor_moment_master_rank_opp` does not cover) ----------------------
+
+PHI_K0 = math.exp(-0.3 ** 2 / 2) / math.sqrt(2 * math.pi)          # standard normal density at the tent centre K0 = 0.3
+
+
+def _tent_input(z, delta):
+    return z + np.maximum(delta - np.abs(z - 0.3), 0.0)
+
+
+def _tent_residual(z):
+    """Input y1 = z (iid N(0, 1)), y2 = z + tent(z - K0) with tent(t) = max(0, delta - |t|), delta = |ms(z) - 1| (a
+    moment m -> m* = 1): returns delta and the unit-ms Gram-Schmidt direction of y2 against y1, 0 when the pivot is 0
+    (0⁻¹ = 0; the tent hits no entry)."""
+    delta = abs(np.mean(z * z) - 1)
+    y2 = _tent_input(z, delta)
+    res = y2 - np.mean(z * y2) / np.mean(z * z) * z
+    pivot = math.sqrt(np.mean(res * res))
+    return delta, (res / pivot if pivot > 0 else np.zeros_like(res))
+
+
+def _tent_program(a, z, frozen):
+    """The G-vars h^1 = A^T y1, h^2 = A^T y2 (transposed uses), g^3 = A x^3 (forward use reading h^1, h^2 and the
+    amplified difference), h^4 = A^T (relu(g^3) h^2) (transposed use reading a nice vector); frozen: m = m*, tent 0."""
+    y2 = _tent_input(z, 0.0 if frozen else abs(np.mean(z * z) - 1))
+
+    def mul(mat, v):
+        return (mat @ v.astype(a.dtype)).astype(np.float64)
+    h1, h2 = mul(a.T, z), mul(a.T, y2)
+    g3 = mul(a, np.tanh(h1) * h1 + h2 + 20.0 * (h2 - h1))
+    return [h1, h2, g3, mul(a.T, np.maximum(g3, 0.0) * h2)]
+
+
+def test_spiky_gram_schmidt_direction_has_growing_fourth_moment_while_g_vars_stay_bounded():
+    """Gram-Schmidt of y2 against y1 gives the residual tent - (small projection), whose normalised direction q has
+    mean q^4 = n sum tent^4 / (sum tent^2)^2 = 9 / (10 phi(K0) delta) for the many (n delta phi) entries it hits
+    (integrate tent over the density phi(K0)); delta = |ms(z) - 1| with sqrt(n) delta ~ sqrt(2) |N(0, 1)| exactly,
+    so mean q^4 grows like n^(1/2): the median ratio between n = 8000 and 500 is 4 (the median of 1/delta; its relative
+    error over 400 draws, about 6%, is far below the margin to 3). The G-vars stay bounded: h^1, h^2 given the inputs
+    are iid N(0, ms), so (1/n) sum h^4 -> 3 with n Var = 96 (rows) + 72 (3 ms^2 fluctuates); g^3, h^4 have the law of
+    the frozen program (m = m*, no tent: the limit row map), compared by seed means with their sample standard errors."""
+    medians, ratios = {}, []
+    for n in (500, 8000):
+        rng = np.random.default_rng(n)
+        q4, pred = [], []
+        for _ in range(400):
+            delta, q = _tent_residual(rng.standard_normal(n))
+            q4.append(np.mean(q ** 4))
+            if np.any(q):
+                pred.append(np.mean(q ** 4) * 10 * PHI_K0 * delta / 9)
+        medians[n] = np.median(q4)
+        assert abs(np.mean(pred) - 1) < 5 * np.std(pred, ddof=1) / math.sqrt(len(pred)), (n, np.mean(pred))
+    assert medians[8000] > 3 * medians[500], medians
+    stats, frozen_stats = {}, {}
+    for n, seeds in ((500, 24), (2000, 12), (4000, 6)):
+        rows, frozen_rows = [], []
+        for seed in range(seeds):
+            rng = np.random.default_rng((n, seed))
+            a = rng.standard_normal((n, n), dtype=np.float32) / np.float32(math.sqrt(n))   # float32: n = 4000 in 64 MB
+            z = rng.standard_normal(n)
+            rows.append([np.mean(h ** 4) for h in _tent_program(a, z, frozen=False)])
+            frozen_rows.append([np.mean(h ** 4) for h in _tent_program(a, z, frozen=True)])
+        stats[n], frozen_stats[n] = np.array(rows), np.array(frozen_rows)
+        err = np.abs(stats[n][:, :2].mean(axis=0) - 3.0)
+        assert np.all(err <= 5 * math.sqrt(168 / (n * seeds))), (n, stats[n][:, :2].mean(axis=0))
+        se = np.sqrt((stats[n].var(axis=0, ddof=1) + frozen_stats[n].var(axis=0, ddof=1)) / seeds)
+        assert np.all(np.abs(stats[n].mean(axis=0) - frozen_stats[n].mean(axis=0)) <= 5 * se)
