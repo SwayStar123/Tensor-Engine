@@ -9,8 +9,8 @@ Markers only select tests; an unmarked run executes everything.
 
 Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale per-user temp directory):
 
-    python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier (~12 min)
-    python -m pytest -n 4 --dist loadfile --basetemp=<dir>   # everything (~75 min): one worker per file, so module
+    python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier
+    python -m pytest -n 4 --dist loadfile --basetemp=<dir>   # everything: one worker per file, so module
                                                              # fixtures are computed once per file, not per test
     python -m pytest                                         # everything, serial
     python -m pytest -m "not lean"                           # no Lean toolchain needed
