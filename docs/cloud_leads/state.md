@@ -26,7 +26,7 @@ For each, the execution golden was checked on the Windows reference machine (tra
 | #39 | 13 | Adam feature learning, gain lr (Lean) | train 4 |
 | #42 | 21 | open rule findings (P2.13–15) | train 4 |
 | #45 | 24 | more optimizers in the calculus | train 4 |
-| #37 | 14 | normalised-stream leftovers | task still running; train 5 |
+| #37 | 14 | normalised-stream leftovers | reviewed and fixed (head ea238b78); train 5 with the leftovers below |
 | #40 | 15 | Newton–Schulz linear branch, Muon spectrum | task still running; train 5 |
 | #41 | 16 | precision theory | task still running; train 5 |
 | #44 | 17 | pathwise precision effects | task still running; after #41 (its format module) |
@@ -38,10 +38,20 @@ Superseded and closed: #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (
 - **Running:** every task 1–25 has been launched; 12, 13, 19, 21 and 24 are complete. Task 18 (remove the lr-free
   research) is running; whichever of it and a train lands second merges master first.
 - **Task 26** (integration train 4: #42, #39, #45, #35): running.
+- **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
+  part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
+- **Critical path to the release:** 34 (gate 1a.1 measures both models), 23 (JUPITER submit-ready), then the user
+  submits Stage 1a; 35 is the public evidence until JUPITER results exist; release hygiene after 18.
 - **Queued, not yet written:**
-  - now that #43 is in: frontend reach 2 (top-k MoE dispatch, T5 relative bias, SD3 MMDiT position crop, Whisper Conv1d),
-    nondegeneracy beyond task 25, and the 4-channel Lean depth model (P0.8.4 A);
+  - nondegeneracy beyond task 25 (after 25 lands);
   - after 18: release hygiene (a README focused on transfer, a quickstart, API docs, packaging).
+
+## Train 5 leftovers for #37 (re-review, no must-fix)
+- `householder_block_nondegenerate` proves only c(w) ≠ c(0) pointwise; prove `lam < 1` (or positive variance of
+  c(w_0)) or reword "non-constant frame maps" in the doc comment and docs.
+- `tests/test_sequence.py:87`: drop the redundant `-0.2 <` lower bound (it would fail once the derived -1/4 holds;
+  `kept - null > 0.1` already excludes the CLT reading).
+- One Δattn/attn number everywhere (docstring -0.16, todo/PR -0.15); wrap `docs/formalization.md:707`.
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
