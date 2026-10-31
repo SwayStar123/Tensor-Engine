@@ -95,7 +95,7 @@ every long bf16 run reaches the freeze. Torch CPU facts: `add_` casts alpha to t
 (bf16(0.999) = 1). The task's "biased low,
 larger steps" premise holds only for those two narrow cases. `experiments/compounding_bias.py`.
 
-## 2026-10-29 — Rounding-seeded escape follows ln(c/s)/λ on the shipped path
+## 2026-10-29 — Rounding-seeded escape matches ln(c/s)/λ within about one step on the shipped path
 
 `GraphModel` + `EngineOptimizer` (SGD, heavy ball) from a symmetric rank-1 saddle whose copies `seeded.symmetric_pairs`
 finds (`experiments/seeded_escape_shipped.py`, n = 64-1024). Fixed-order fp32 and native CPU bf16 never escape (copies

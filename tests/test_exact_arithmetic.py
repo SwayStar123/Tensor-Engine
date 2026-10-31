@@ -143,11 +143,15 @@ def test_kernels_that_break_copies_differ_within_the_summation_bound():
     columns or neurons bitwise identical depends on its instruction set (MKL AVX512: only the weight gradient breaks, at
     tile remainders; AVX2 / SSE4_2: some forward products too), so no break is asserted. Wherever the probe's shapes
     do break on this platform, the copies differ by at most 2 (reduction length) u sum|terms|: each is within the
-    summation bound of the exact value."""
+    summation bound of the exact value; skipped where none does."""
+    broken = 0
     for mode in ("rows", "cols", "grad"):
         for m, k, n in SIZES:
             differs, rel, length = kernel_case(torch.float32, m, k, n, mode)
             assert not differs or 0 < rel <= 2 * length, (mode, m, k, n, rel)
+            broken += differs
+    if not broken:
+        pytest.skip("no probed kernel breaks the copies on this platform, so there is no spread to bound")
 
 
 @pytest.mark.parametrize("seed", SEEDS)

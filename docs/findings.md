@@ -10,7 +10,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [The release protocol's seed power: 3 seeds fail gate 2.1 by noise once r ≳ 0.75](findings_log.md#2026-10-29--the-release-protocols-seed-power-3-seeds-fail-gate-21-by-noise-once-r--075)
 - [Width tames bf16 rounding divergence at the seed-null scale; reordered fp32 escapes by rare events](findings_log.md#2026-10-29--width-tames-bf16-rounding-divergence-at-the-seed-null-scale-reordered-fp32-escapes-by-rare-events)
 - [Low-precision Adam v is biased high, not low, in bf16 minibatch training](findings_log.md#2026-10-29--low-precision-adam-v-is-biased-high-not-low-in-bf16-minibatch-training)
-- [Rounding-seeded escape follows ln(c/s)/λ on the shipped path](findings_log.md#2026-10-29--rounding-seeded-escape-follows-lncsλ-on-the-shipped-path)
+- [Rounding-seeded escape matches ln(c/s)/λ within about one step on the shipped path](findings_log.md#2026-10-29--rounding-seeded-escape-matches-lncsλ-within-about-one-step-on-the-shipped-path)
 - [Exact zeros survive floats; cancellation zeros and copies do not](findings_log.md#2026-10-29--exact-zeros-survive-floats-cancellation-zeros-and-copies-do-not)
 - [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)

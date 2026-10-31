@@ -2,7 +2,8 @@
 - **Pathwise precision effects (2026-10-30, cloud task 17).** Exact arithmetic is stated where results rest on it:
   `EXACT_CANCELLATION` (invariance zeros under updates not linear in the gradient) and `EXACT_COPIES` (computed copies);
   the zero-init deadlock is exact in floats unless eps vanishes. `seeded`: bilinear pairs read from the graph, escape
-  after ln(c/s)/λ with a scale-free coupling and path reduction seeds, a `lint` finding; validated on the shipped path.
+  after ln(c/s)/λ steps (measured within about one step) with a scale-free coupling and path reduction seeds, a `lint`
+  finding; validated on the shipped path.
   `compounding`: stored-add rounding (bit-exact against torch CPU kernels): Adam-v freeze / ratchet / flush, structured
   update bias, accumulation stall, per-group onsets. Preregistered width test with a saturation addendum; a derived
   seed-power analysis in `experiments/release/PROTOCOL.md`.

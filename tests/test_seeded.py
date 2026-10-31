@@ -519,8 +519,8 @@ def test_lint_reports_the_seeded_escape():
 
 def test_escape_scaling_steps_are_the_pair_crossing_at_its_scaled_coupling_and_seed():
     """Algebra only: `EscapeScaling.steps` at each width is the executed crossing of a two-factor pair given the
-    coupling and seed its exponents scale to (lr fed in as x0 n^c). Whether a network's escape follows the engine's
-    exponents is `test_shipped_escape_is_width_free_and_the_null_never_escapes`."""
+    coupling and seed its exponents scale to (lr fed in as x0 n^c). Whether a network's escape is within about one step of
+    the engine's exponents is `test_shipped_escape_is_width_free_and_the_null_never_escapes`."""
     x0, s0, cross = 0.3, 1e-6, -0.5
     for pair_coupling, seed in ((Mono(), Mono.of(width=Fraction(1, 2))), (Mono.of(width=-1), Mono())):
         scaling = EscapeScaling(pair_coupling, seed)
@@ -565,7 +565,8 @@ def test_shipped_escape_is_width_free_and_the_null_never_escapes():
     """`GraphModel` + `EngineOptimizer` (SGD, heavy ball) under the engine's rules, from the symmetric saddle of
     `shipped.bottleneck` (`symmetric_pairs` finds its pair): fixed-order fp32 and native bf16 keep the copies bitwise
     identical and never escape; stochastic rounding of the stored weights to bf16's grid seeds the escape, at the step
-    `shipped.predicted_steps` gives from x read off the shipped lrs (Theta(1) in width), the same at n = 64 and 1024."""
+    `shipped.predicted_steps` gives from x read off the shipped lrs (Theta(1) in width), within about one step (the
+    derived tolerance), the same at n = 64 and 1024."""
     assert symmetric_pairs(shipped.derived()[1]) == [("W_1", "W_2", "copies")]
     for width in (64, 1024):
         for dtype in (torch.float32, torch.bfloat16):
@@ -628,7 +629,8 @@ def test_curved_pair_escape_on_the_shipped_path_is_width_free_and_the_null_never
     """`curved.neuron("tanh")`: phi'' between the factors. From the shipped saddle at n = 64, 256, 1024, fixed-order
     fp32 keeps the copies identical (no escape); stochastic rounding to bf16's grid escapes at the step
     `curved.predicted_steps` gives from x = -lambda_min(M) read off the shipped Hessian, Theta(1) in width as the
-    engine's blocks say (cross and curvature both Theta(1))."""
+    engine's blocks say (cross and curvature both Theta(1)), within about one step: measured, the curved escapes run
+    systematically about one step late (findings 2026-10-29), inside the derived tolerance."""
     assert blocks(curved.derived("tanh")[1], SGD, "W_1", "W_2") == (Mono(), Mono())
     seeds, widths = range(10), (64, 256, 1024)
     for width in widths:
