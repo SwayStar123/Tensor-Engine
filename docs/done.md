@@ -1,7 +1,7 @@
 # Done
-- **Task 18: the lr-free research removed (2026-10-31).** The optimizer's lr-free / anytime modes, their claims, Lean
-  proofs, experiments and docs are gone; the engine keeps its fixed-horizon coefficients. What the weight-decay
-  equilibrium and the post-filter β-clock checks share with the old noise walk is `step_correlation`.
+- **Task 18 (2026-10-31).** Optimizer research outside fixed-horizon transfer removed (code, claims, Lean proofs,
+  experiments, docs). What the weight-decay equilibrium and the post-filter β-clock checks used of it is
+  `step_correlation`.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
