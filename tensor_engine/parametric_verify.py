@@ -6,7 +6,7 @@ from fractions import Fraction
 from dataclasses import replace
 from itertools import product
 
-from .exponents import Envelope, Mono
+from .exponents import Envelope, Mono, _normal
 from .lp import combination
 from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
                          DisjunctiveCertificate, FamilyCertificate, InfeasibleCertificate,
@@ -59,7 +59,8 @@ def atlas_envelope(family: ParametricFamily, atlas: ParametricAtlas, variable: i
                     tuple(a - term.get(name) for a, name in zip(chosen[1], family.parameters)),
             )) for term in group):
                 raise ValueError(f"{family.names[variable]} jumps across a regional hyperplane")
-    return envelope
+    # a region's group can be dominated by another region's on every ray: drop it (exact, `exponents._normal`)
+    return _normal(envelope.groups)
 
 
 def _certificate_stage_values(certificate: FamilyCertificate) -> tuple[Affine, ...] | None:
