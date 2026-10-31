@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (11399 of 169745 lines); **claim-count share: 21%** (144 of 695 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 20%** (34602 of 169745 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 27%; 27% including TP. Generated Lean is not counted in those hand-written shares: 31104 lines, of which 19653 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 7%** (11399 of 170432 lines); **claim-count share: 21%** (144 of 695 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 20%** (34602 of 170432 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 27%; 27% including TP. Generated Lean is not counted in those hand-written shares: 31107 lines, of which 19653 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -65,14 +65,14 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 11084 | 6.5% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 315 | 0.2% | claims -> executor (the training code reads the claim) |
-| rule model | 34602 | 20.4% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 34602 | 20.3% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 48 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
-| cited | 6028 | 3.6% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 46031 | 27.1% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 69849 | 41.1% | none (research) |
-| unreached | 1329 | 0.8% | none (no root uses it) |
+| cited | 6028 | 3.5% | cited in `used_by` only (no code reads it; at best a numeric test) |
+| extra | 46031 | 27.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 70528 | 41.4% | none (research) |
+| unreached | 1337 | 0.8% | none (no root uses it) |
 
 ### Per area
 
@@ -80,7 +80,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 
 | area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |
 |---|---:|---:|---|---:|---|---:|
-| Programs | 42099 | 0% | research | 0 / 35 | - | 766 (0) |
+| Programs | 42785 | 0% | research | 0 / 35 | - | 766 (0) |
 | RuleCheck | 14219 | 97% | rule model | 0 / 8 | - | 73 (0) |
 | Blocks | 14199 | 0% | extra | 0 / 40 | - | 506 (0) |
 | TrainedAttention | 5882 | 84% | rule model | 0 / 13 | - | 216 (0) |
@@ -160,7 +160,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Common | 69 | 100% | rule | - | - | 0 (0) |
 | - | 48 | 0% | unreached | - | - | 0 (0) |
 | AdamLimit | 47 | 0% | research | 0 / 11 | - | 216 (0) |
-| Universality | 35 | 0% | research | 0 / 16 | - | 177 (0) |
+| Universality | 36 | 0% | research | 0 / 16 | - | 180 (0) |
 | NonSmooth | 28 | 0% | research | 0 / 7 | - | 164 (0) |
 | MuonLimit | 23 | 0% | research | 0 / 9 | - | 134 (0) |
 | Stability | 15 | 0% | research | 0 / 4 | - | 69 (0) |
