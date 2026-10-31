@@ -17,18 +17,18 @@ open Programs.Training (lln_memLp memLp_of_pow_bound)
 
 section Gauss
 
-/-- A nonzero linear form of N(0, I_m) has a density, so it misses every null set almost surely. -/
-private lemma stdPi_lin_null {m : ℕ} {c : Fin m → ℝ} (hc : c ≠ 0) {N : Set ℝ} (hN : volume N = 0) :
-    stdPi m {r | ∑ b, r b * c b ∈ N} = 0 := by
+/-- A nonzero linear form of N(0, I) has a density, so it misses every null set almost surely. -/
+lemma stdG_lin_null {ι : Type*} [Fintype ι] {c : ι → ℝ} (hc : c ≠ 0) {N : Set ℝ} (hN : volume N = 0) :
+    stdG ι {r | ∑ b, r b * c b ∈ N} = 0 := by
   obtain ⟨N', hNN', hN'm, hN'0⟩ := exists_measurable_superset_of_null hN
   obtain ⟨b, hb⟩ : ∃ b, c b ≠ 0 := by simpa [funext_iff] using hc
   have hpos : 0 < ∑ b, c b ^ 2 :=
     lt_of_lt_of_le (by positivity)
       (Finset.single_le_sum (f := fun b => c b ^ 2) (fun b _ => sq_nonneg _) (Finset.mem_univ b))
   have hv : (∑ b, c b ^ 2).toNNReal ≠ 0 := by simpa using hpos
-  have hmeas : Measurable fun r : Fin m → ℝ => ∑ b, r b * c b := by fun_prop
-  have h : (stdPi m).map (fun r : Fin m → ℝ => ∑ b, r b * c b) N' = 0 := by
-    rw [show (stdPi m).map (fun r : Fin m → ℝ => ∑ b, r b * c b) =
+  have hmeas : Measurable fun r : ι → ℝ => ∑ b, r b * c b := by fun_prop
+  have h : (stdG ι).map (fun r : ι → ℝ => ∑ b, r b * c b) N' = 0 := by
+    rw [show (stdG ι).map (fun r : ι → ℝ => ∑ b, r b * c b) =
       gaussianReal 0 (∑ b, c b ^ 2).toNNReal from Programs.Stab.map_sum_gaussian c]
     exact gaussianReal_absolutelyContinuous 0 hv hN'0
   rw [Measure.map_apply hmeas hN'm] at h
@@ -36,25 +36,25 @@ private lemma stdPi_lin_null {m : ℕ} {c : Fin m → ℝ} (hc : c ≠ 0) {N : S
 
 /-- Given the coefficients, a dot product with an independent N(0, I) vector misses every null set unless the
     coefficients vanish. -/
-private lemma dot_null {Ω' : Type*} [MeasurableSpace Ω'] (μ' : Measure Ω') [IsProbabilityMeasure μ'] {n : ℕ}
-    (a : Ω' → Fin n → ℝ) (ha : Measurable a) {N : Set ℝ} (hN : volume N = 0) :
-    (μ'.prod (stdG (Fin n))) {w | ∑ j, a w.1 j * w.2 j ∈ N} ≤
-      (μ'.prod (stdG (Fin n))) {w | ∑ j, a w.1 j ^ 2 = 0} := by
+lemma dot_null {Ω' : Type*} [MeasurableSpace Ω'] (μ' : Measure Ω') [IsProbabilityMeasure μ'] {ι : Type*}
+    [Fintype ι] (a : Ω' → ι → ℝ) (ha : Measurable a) {N : Set ℝ} (hN : volume N = 0) :
+    (μ'.prod (stdG ι)) {w | ∑ j, a w.1 j * w.2 j ∈ N} ≤
+      (μ'.prod (stdG ι)) {w | ∑ j, a w.1 j ^ 2 = 0} := by
   obtain ⟨N', hNN', hN'm, hN'0⟩ := exists_measurable_superset_of_null hN
-  have hA : ∀ j, Measurable fun w : Ω' × (Fin n → ℝ) => a w.1 j := fun j =>
+  have hA : ∀ j, Measurable fun w : Ω' × (ι → ℝ) => a w.1 j := fun j =>
     (measurable_pi_apply j).comp (ha.comp measurable_fst)
-  have hZ : ∀ j, Measurable fun w : Ω' × (Fin n → ℝ) => w.2 j := fun j =>
+  have hZ : ∀ j, Measurable fun w : Ω' × (ι → ℝ) => w.2 j := fun j =>
     (measurable_pi_apply j).comp measurable_snd
-  have hdot : Measurable fun w : Ω' × (Fin n → ℝ) => ∑ j, a w.1 j * w.2 j :=
+  have hdot : Measurable fun w : Ω' × (ι → ℝ) => ∑ j, a w.1 j * w.2 j :=
     Finset.measurable_sum _ fun j _ => (hA j).mul (hZ j)
-  have hS' : MeasurableSet {w : Ω' × (Fin n → ℝ) | ∑ j, a w.1 j * w.2 j ∈ N'} := hdot hN'm
-  have hS0 : MeasurableSet {w : Ω' × (Fin n → ℝ) | ∑ j, a w.1 j ^ 2 = 0} :=
+  have hS' : MeasurableSet {w : Ω' × (ι → ℝ) | ∑ j, a w.1 j * w.2 j ∈ N'} := hdot hN'm
+  have hS0 : MeasurableSet {w : Ω' × (ι → ℝ) | ∑ j, a w.1 j ^ 2 = 0} :=
     measurableSet_eq_fun (Finset.measurable_sum _ fun j _ => (hA j).pow_const 2) measurable_const
-  refine (measure_mono (t := {w : Ω' × (Fin n → ℝ) | ∑ j, a w.1 j * w.2 j ∈ N'}) fun w hw => hNN' hw).trans ?_
+  refine (measure_mono (t := {w : Ω' × (ι → ℝ) | ∑ j, a w.1 j * w.2 j ∈ N'}) fun w hw => hNN' hw).trans ?_
   rw [Measure.prod_apply hS', Measure.prod_apply hS0]
   refine lintegral_mono fun u => ?_
   by_cases h : ∑ j, a u j ^ 2 = 0
-  · have : Prod.mk u ⁻¹' {w : Ω' × (Fin n → ℝ) | ∑ j, a w.1 j ^ 2 = 0} = Set.univ := by
+  · have : Prod.mk u ⁻¹' {w : Ω' × (ι → ℝ) | ∑ j, a w.1 j ^ 2 = 0} = Set.univ := by
       ext
       simp [h]
     rw [this, measure_univ]
@@ -62,10 +62,10 @@ private lemma dot_null {Ω' : Type*} [MeasurableSpace Ω'] (μ' : Measure Ω') [
   · have hv : (∑ j, a u j ^ 2).toNNReal ≠ 0 := by
       have : 0 < ∑ j, a u j ^ 2 := lt_of_le_of_ne (Finset.sum_nonneg fun j _ => sq_nonneg _) (Ne.symm h)
       simpa using this
-    have hmeas : Measurable fun y : Fin n → ℝ => ∑ j, y j * a u j := by fun_prop
-    have h0 : stdG (Fin n) (Prod.mk u ⁻¹' {w : Ω' × (Fin n → ℝ) | ∑ j, a w.1 j * w.2 j ∈ N'}) = 0 := by
-      have h1 : (stdG (Fin n)).map (fun y : Fin n → ℝ => ∑ j, y j * a u j) N' = 0 := by
-        rw [show (stdG (Fin n)).map (fun y : Fin n → ℝ => ∑ j, y j * a u j) =
+    have hmeas : Measurable fun y : ι → ℝ => ∑ j, y j * a u j := by fun_prop
+    have h0 : stdG ι (Prod.mk u ⁻¹' {w : Ω' × (ι → ℝ) | ∑ j, a w.1 j * w.2 j ∈ N'}) = 0 := by
+      have h1 : (stdG ι).map (fun y : ι → ℝ => ∑ j, y j * a u j) N' = 0 := by
+        rw [show (stdG ι).map (fun y : ι → ℝ => ∑ j, y j * a u j) =
           gaussianReal 0 (∑ j, a u j ^ 2).toNNReal from Programs.Stab.map_sum_gaussian (a u)]
         exact gaussianReal_absolutelyContinuous 0 hv hN'0
       rw [Measure.map_apply hmeas hN'm] at h1
@@ -189,13 +189,15 @@ private lemma hCoef_ne (hS : Hyp S) : hCoef S ≠ 0 := by
 
 /-- The first pre-activation of a row misses every null set almost surely. -/
 lemma hRow_null (hS : Hyp S) {N : Set ℝ} (hN : volume N = 0) : stdPi (d + 1) {r | hRow S r ∈ N} = 0 := by
-  have := stdPi_lin_null (hCoef_ne S hS) hN
+  have := stdG_lin_null (hCoef_ne S hS) hN
+  rw [Programs.stdG_fin] at this
   simpa only [hRow_eq] using this
 
 /-- The readout entry of a row is nonzero almost surely. -/
 lemma vRow_null : stdPi (d + 1) {r | r (Fin.last d) = 0} = 0 := by
-  have := stdPi_lin_null (c := Pi.single (Fin.last d) (1 : ℝ)) (N := {0})
+  have := stdG_lin_null (c := Pi.single (Fin.last d) (1 : ℝ)) (N := {0})
     (fun h => by simpa using congrFun h (Fin.last d)) (by simp)
+  rw [Programs.stdG_fin] at this
   simpa [Pi.single_apply] using this
 
 /-- φ and φ' are Lipschitz and bounded by one constant. -/
