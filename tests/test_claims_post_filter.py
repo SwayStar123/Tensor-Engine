@@ -10,7 +10,7 @@ from scipy.special import ndtr
 
 from tensor_engine import newton_schulz
 from tensor_engine.calculus import Orthogonal
-from tensor_engine.step_correlation import lag_correlation
+from tensor_engine.step_correlation import filter_gram, lag_correlation
 
 
 def _closed_moments(mu: float) -> tuple[float, float, float]:
@@ -63,7 +63,7 @@ def test_gaussian_sign_response_and_covariance_exponents():
 
 @pytest.mark.parametrize("mu", [0.0, 0.5, 0.9, 0.99, 0.999])
 def test_muon_nesterov_filter_power_sums_match_executed_filter(mu, monkeypatch):
-    """Closed moments and walk correlations use the transform's complete taps."""
+    """Closed moments and lag correlations use the transform's complete taps."""
     transform = Orthogonal(momentum=mu)
     a, c, r = transform.momentum_filter(None)
     captured = []
@@ -97,3 +97,9 @@ def test_muon_nesterov_filter_power_sums_match_executed_filter(mu, monkeypatch):
     for lag in (1, 2, 5):
         direct = math.fsum(taps[j] * taps[j + lag] for j in range(len(taps) - lag)) / brute[0]
         assert direct == pytest.approx(kappa * ratio**lag, rel=2e-11, abs=1e-15)
+
+    start, stop = 20_000, 20_006
+    indices = np.arange(stop - start)
+    distances = np.abs(np.subtract.outer(indices, indices))
+    stationary = np.where(distances == 0, 1.0, kappa * ratio**distances)
+    np.testing.assert_allclose(filter_gram((a, c, r), start, stop), stationary, rtol=2e-12, atol=1e-15)
