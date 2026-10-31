@@ -1,6 +1,6 @@
 # Adam's batch / duration rule from Gaussian innovations (task 47)
 
-Paper proofs, 2026-10-31; Lean status per part in `docs/formalization.md`. Numerics (float64, the shipped
+Paper proofs, 2026-10-31; Lean status per part below and in `docs/formalization.md` (AdamSde, PostFilter). Numerics (float64, the shipped
 `Elementwise().execute`, 2·10⁵ paths) agree with every exact formula within 2 SE; they validate, they are not inputs.
 
 ## Theorem (one coordinate of the shipped Adam step, frozen parameter)
@@ -11,24 +11,34 @@ schedule; bias-corrected EMA as shipped), g_k = f + sξ_k with ξ_k iid N(0,1) (
 
 - **A (exact).** The law of (u_t) depends only on (r, e, a, c); E u_t is odd in r, so the stationary offset is exactly
   0 at every batch size; at r = 0, Cov(u_s, u_t) = Σ_k a_{s,k}a_{t,k} E[ξ_k²ψ(V_s)ψ(V_t)] ≥ 0. (2) and (3) need only
-  iid sign-symmetric innovations.
+  iid sign-symmetric innovations. *Lean:* `adam_sde_scale_invariance`, `_centring`, `_cross_covariance`.
 - **B (susceptibility).** R_t(r) = E u_t is C^∞ with J_t = R_t'(0) = Σ_k a_{t,k}E[ξ_k²ψ(V_t)];
   Σ_k a_{t,k}ψ(1 + 2c_{t,k}) ≤ J_t ≤ 1/e (so J_t ≥ 1/(√3 + e)); |J_t − 1/(1+e)| ≤ √6ρ_t/(e(1+e)) (and e-free and
   O(ρ_t²) forms); |R_t(r) − J_t r| ≤ L r² with L uniform in t ≥ 3 for all β1, β2 ∈ (0,1) (β1² < β2 is not needed).
+  *Lean:* `adam_sde_susceptibility` (differentiable, R'(0) = J), `_susceptibility_bounds` (the Jensen lower bound, the
+  1/e upper bound, the e-dependent |J − φ1| bound, and the e-free upper bound √(2/π)Σ_k a_k/√c_k), `_linear_response`
+  (|R − Jr| ≤ (1 + 2Λ)r²/e², Λ = (Σa²/c)^{1/2}), `_ema_lambda` (Λ_t bounded in t iff β1² < β2).
+  *Paper-only:* C^∞, the e-free O(ρ) / O(ρ²) forms, and Lemma N with the β-free L_t.
 - **C (denominator concentration).** With Ṽ_t = v̂_t/(s²(1+r²)): E(Ṽ_t − 1)² = 2ρ_t²(1+2r²)/(1+r²)²,
   E(Ṽ_t − 1)⁴ ≤ 48Σc⁴ + 12ρ_t⁴ ≤ 60ρ_t⁴, sub-exponential tails, and for the EMA
   ρ_t² = ((1−β2)/(1+β2))((1+β2^t)/(1−β2^t)). **β regime (sharp up to constants):** concentration uniform on a window
   of N steps holds iff (1−β2)·log N → 0; on the response window N ≍ 1/(1−β1) that is (1−β2)·log(1/(1−β1)) → 0
   (fails e.g. at 1−β1 = exp(−1/(1−β2)²)); on a horizon it also needs a burn-in t ≥ t0 → ∞ (ρ_1 = 1). Hybrid and
   slow clocks satisfy it; a fixed β2 never concentrates, and the fixed class does not need it.
+  *Lean:* `adam_sde_denominator_second_moment`, `_fourth_moment`, `_window` (the union bound, sufficient only),
+  `_ema_rho`. *Paper-only:* sub-exponential tails, the sharp (1−β2)·log N regime and its converse.
 - **D (integrated covariance).** Var M_K/(√3+e)² ≤ Var S_K(0) ≤ Var M_K/e²;
   |Var S_K(0) − Var M_K/(1+e)²| ≤ (2√6/(e²(1+e)))Σ_k W_kΣ_t a_{t,k}ρ_t; K ≤ Var M_K ≤ (2.7822√K + 1.2826)² in every
   class (bias-corrected EMA: K + (π²/6 + o(1))/(1−β1) for fixed β1 → 1; v(κ)K, not the integrated-OU value, for
   1−β1 = κ/K); Var S_K(r) = Θ(K) for |r| ≤ r*, explicit r*.
+  *Lean:* `adam_sde_integrated_covariance` (the two-sided bounds, the e-dependent identification, the e-free upper
+  bound), `_var_m_lower` (Var M_K ≥ K). *Paper-only:* the Var M_K upper bound and asymptotics (D3), Var S_K(r) = Θ(K)
+  for r ≠ 0 (D4).
 - **E (scaling).** With s ∝ B^-½, f ∝ D^-½ (weak force), K = D/B: drift and diffusion of the frozen-parameter
   increment are both Θ(1) iff η ∝ √(B/D), in all three memory classes; ε ∝ B^-½ D^0 (the law depends strictly on e);
   decoupled per-step decay ∝ B/D, lr-coupled ∝ √(B/D). These are `sde.schedule`'s exponents for FIXED, HYBRID and SLOW
-  memory: no rule changes.
+  memory: no rule changes. *Paper-only* (rests on D3, D4); `adam_sde_executed_tie` ties the frozen-parameter model to
+  `Ops.adamUpdate`.
 
 **Stays stated.** (H1) frozen parameter (the moving second-moment target is what fixes 1−β2 ∝ B/D among all
 1−β2 → 0); (H2) Gaussian innovations for B's constants; (H3) the SDE limit itself (only the first two moments of the
@@ -326,7 +336,7 @@ Put s = σB^{−1/2}, f = φD^{−1/2}, K = D/B, h = B/D, so r = (φ/σ)h^{1/2} 
 | hybrid | B^−1 D | B^½ D^−½ | B^−½ | B^½ D^−½ | B D^−1 | 1 | B D^−1 | agree |
 | slow | B^−1 D | B^½ D^−½ | B^−½ | B^½ D^−½ | B D^−1 | B D^−1 | B D^−1 | agree |
 
-Every exponent agrees. (Identity, fixed: lr B D^−½, decay D^−½: the degree-1 law is exact for any centred noise,
+(Identity, fixed: lr B D^−½, decay D^−½: the degree-1 law is exact for any centred noise,
 E u_t = f, Var = s²Var M_K.)
 
 **Which stated assumptions are discharged under (G) + frozen parameter.** The fixed branch reads them when
@@ -356,6 +366,8 @@ increment are controlled, at the Θ level, plus the hybrid/slow constants); (H4)
 ## Muon (executed polynomial): susceptibility under a spectral condition, and a counterexample
 
 Validation numerics are evidence, not inputs; `experiments/muon_susceptibility.py` (float64, the shipped `orthogonalise` and quintic).
+*Lean:* M1 only (`post_filter_muon_odd`, `_scale`, `_zero_mean`). Theorems I, P and Γ are paper proofs; the
+counterexample (§5) is an interval certificate (`muon_susceptibility.py cert`), not Lean.
 
 ### Setting
 

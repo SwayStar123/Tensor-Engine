@@ -300,6 +300,32 @@ Statement review (what each says; what it does not):
     E g_a² (g_j² − 1)(g_l² − 1) = 2 δ_jl + 8 δ_aj δ_al);
   - not formalizable as exact statements: the deterministic equivalent (a limit in n, N → ∞ at fixed ratio) and the Gaussian assumption on gradients.
 
+## L2 — Adam's batch / duration rule from Gaussian innovations (`claims/adam_sde.py`, `claims/post_filter.py`; task 47)
+One coordinate of the shipped Adam step, frozen parameter, iid Gaussian innovations; the theorem and its paper proofs are in
+`docs/research/adam_sde_theorem.md`. `Elementwise.response_claims` names eight of the claims (rule bridge, read by
+`sde.schedule`); the denominator, EMA and Var M_K claims are research. No rule changes.
+- [x] AdamSde, 14 claims: scale invariance of the law in (f/s, ε/s) (`adam_sde_scale_invariance`); zero offset at every batch
+  size under any sign-symmetric law (`_centring`); the steps' cross covariance (`_cross_covariance`); R'(0) = J
+  (`_susceptibility`); |R(r) − Jr| ≤ (1 + 2Λ)r²/e² (`_linear_response`); J's Jensen / 1/e / concentration / e-free bounds
+  (`_susceptibility_bounds`); the denominator's exact second and fourth moments (`_denominator_second_moment`,
+  `_fourth_moment`) and the union bound over a window (`_denominator_window`, sufficient only); Var S_K two-sided bounds and
+  the e-dependent identification with Var M_K (`_integrated_covariance`); Var M_K ≥ K (`_var_m_lower`); ρ_t² of the EMA
+  rows (`_ema_rho`); Λ_t bounded iff β1² < β2 (`_ema_lambda`); the tie of the frozen-parameter model to `Ops.adamUpdate`
+  for constant betas (`_executed_tie`).
+- [x] PostFilter Muon, M1 on `Ops.orthogonalise` (`post_filter_muon_odd`, `_scale`, `_zero_mean`): oddness, scale
+  covariance with ε co-scaled, zero mean under a negation-invariant law.
+- Open (paper proofs only; the missing lemmas):
+  - Lemma N, E V^{-p} ≤ K for p = 1, 2, by the χ² Laplace transform (gives the β-free L_t, the e-free O(ρ) / O(ρ²) forms
+    and C^∞ of R);
+  - Bernstein tails for weighted χ² (sub-exponential tails, C5) and the block converse (C6), for the sharp
+    (1−β2)·log N regime;
+  - D3: Var M_K upper bound and asymptotics (K + (π²/6 + o(1))/(1−β1); v(κ) for the slow class);
+  - D4: Var S_K(r) = Θ(K), r ≠ 0; the upper bound needs the Gaussian Poincaré inequality, the lower bound multivariate Stein;
+  - E (scaling): rests on D3 and D4;
+  - Muon: Mehler / Hermite chaos for Γ (positive integrated covariance), Schur for O(m)×O(n) for the isotropic J = jI
+    (Theorem I), the Gaussian heat equation in Σ for near-isotropic J (Theorem P); the 2×2 counterexample stays an
+    interval certificate (`experiments/muon_susceptibility.py cert`).
+
 ## L2 — frontier primitives (2026-10-03, branch `frontier-arch`; areas Routing, StreamMix, Recurrence, Compression, DepthMix, UpdateNorms)
 
 Every claim the new primitives and transforms read is proved, with no sorry; the axioms are only the standard

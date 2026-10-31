@@ -1,4 +1,10 @@
 # Done
+- **Adam's batch / duration rule from Gaussian innovations (task 47, 2026-10-31).** Frozen parameter, iid Gaussian
+  innovations: Adam's exponents in the fixed, hybrid and slow classes equal `sde.schedule`'s (no rule change).
+  14 AdamSde claims proved in Lean (scale invariance, centring, susceptibility and covariance bounds, denominator
+  moments and window, executed tie, EMA rows); Muon's M1 in Lean; the Muon counterexample is a reproducible interval
+  certificate. Paper-only parts and their missing lemmas: `docs/formalization.md`; theorem
+  `docs/research/adam_sde_theorem.md`.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

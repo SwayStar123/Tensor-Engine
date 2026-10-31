@@ -3,6 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-31 — Adam's batch / duration exponents follow from Gaussian innovations; fixed-memory Muon's susceptibility changes sign
+
+Task 47; paper proofs in `docs/research/adam_sde_theorem.md`, Lean status in `docs/formalization.md`, numerics (shipped step,
+float64, 2·10⁵ paths) within 2 SE of every exact formula. Evidence, not inputs.
+- **Exponents.** Under iid Gaussian innovations and a frozen parameter, the shipped Adam step's batch / duration exponents
+  in all three memory classes (fixed, hybrid, slow) equal `sde.schedule`'s: lr and coupled decay √(B/D), decoupled decay
+  B/D, ε ∝ B^-½. No rule changes. The stationary offset is exactly zero under any sign-symmetric law (`adam_sde_centring`);
+  the engine's ρ3 = E|z|³ certificate is only sufficient and stays unchecked although the offset vanishes.
+- **β regime.** Denominator concentration uniformly on a window of N steps holds iff (1−β2)·log N → 0 (paper; Lean has the
+  sufficient fourth-moment union bound, `adam_sde_denominator_window`). β1² < β2 is not needed for the response (a
+  proof artefact of the pathwise bound |m| ≤ Λ√V); it is exactly what keeps Λ_t bounded (`adam_sde_ema_lambda`).
+- **Bias correction.** Var M_K = K + (π²/6 + o(1))/(1−β1) for the shipped step, not K − O(1/(1−β1)) (that is the uncorrected
+  filter). The slow class's diffusion constant is the bias-corrected v(κ) ≥ 1 (v(2) = 1.607), not the integrated-OU
+  value 0.381 at κ = 2. `adam_clock_rule.md`'s ninth follow-up note gives the latter for a stationary momentum; that is
+  not the shipped step (zero-initialised, bias-corrected), and the note now says so. Its exponents are unaffected.
+- **Muon.** The executed map's susceptibility is positive for isotropic and near-isotropic noise (paper proofs) and
+  numerically for independent-entry / Kronecker noise, but indefinite for noise concentrated near a matrix ray with a
+  bad normalised spectrum: in a 2x2 family the sign changes at condition number ≈ 1e4, and the certified enclosure is
+  negative for ε₀ ≤ 1e-4 (`experiments/muon_susceptibility.py cert`). Fixed-memory Muon's √(B/D) rule cannot be derived
+  without a spectral premise; the engine's refusal stands.
+
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
 All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence

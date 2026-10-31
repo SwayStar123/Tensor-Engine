@@ -799,9 +799,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     6. **Two-moment batch / duration rule (partial).** The general transform rule derives coefficients and assumptions
        from each group's moment scales, response law, gradient-coupled L2 and user-declared
        memory clocks (response/covariance laws for sub- or longer-than-horizon clocks are declared, not derived from
-       the clocks). Open: derive the response law from a clock, prove the centred fixed-filter response (P0.11), and
-       prospectively validate vector/matrix convergence with held-out null/power and a preregistered GPU run. See
-       `docs/research/adam_clock_rule.md` (external response laws remain unverified). Prove the ordinary-exposure
+       the clocks). Open: derive the response law from a clock (Adam's centred fixed-filter response under Gaussian
+       innovations and a frozen parameter is proved, P0.11), and prospectively validate vector/matrix convergence
+       with held-out null/power and a preregistered GPU run. See `docs/research/adam_clock_rule.md` (external response laws remain unverified). Prove the ordinary-exposure
        product limit under a vanishing-maximum hypothesis (the exact-log identity alone is trivial and not claimed).
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
@@ -835,9 +835,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        per-use capture is undetermined; (h) derive
        joint sign symmetry and the width-uniform lower sample-energy bound used to preserve diffuse capture through
        normalised-residual RMS rescaling from supported input and primitive laws.
-    9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: prove the
-       stated centred response law, or derive or
-       measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
+    9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`; Adam's centred
+       response is derived under Gaussian innovations (P0.11). Open: the same for non-Gaussian laws and for Muon, Lion
+       and sign; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
        signatures required by a true 0.36 batch exponent.
     10. **CompleteP α = ½ comparison (partial).** Checked concrete-shape traces compare the paper's α = ½ and α = 1
@@ -970,15 +970,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       exploratory, with no conclusion (findings 2026-10-22). Only a complete result can justify a model-scoped
       final-loss qualification; generic schedules report trajectory matching only. Then run GPU arm D and merge GPU arm N with the
       P2.16 wd-transfer sweep; both require a JUPITER Slurm bundle.
-    - **SDE limit for transforms that normalise after the momentum filter.** Gaussian scalar sign has the exact local
-      susceptibility and integrated-covariance scaling, yielding the weak-force response exponent only for
-      $0\leq\kappa<1$. Open first: for coordinatewise $m/\sqrt{v+\epsilon}$ under Gaussian innovations, prove a
-      denominator concentration bound uniform on the response/covariance time scale and state its required $\beta_2$
-      versus $\beta_1$ regime. Then derive its susceptibility and covariance-kernel limits; settle the executed Muon
-      polynomial under a spectral condition (or give a degenerating-spectrum counterexample); prove the diffusion for
-      $\kappa<1$, integrated-OU endpoint for $\kappa=1$, and homogenisation corrector; and consume validated response
-      declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
-      and Muon spectral-gap condition remain unproved.
+    - **SDE limit for transforms that normalise after the momentum filter.** Done (task 47, `docs/done.md`): Adam's
+      denominator concentration with its β regime, susceptibility and covariance-kernel bounds, the executed tie, and
+      Muon's M1 with the counterexample. Open: (a) the moving-parameter SDE limit (the proofs freeze the parameter): diffusion for
+      κ<1, integrated-OU endpoint at κ=1, homogenisation corrector;
+      (b) in Lean, D3 / D4, Lemma N and C5-C6 (`docs/formalization.md`); (c) fixed-memory Muon stays underived: its
+      susceptibility is positive only under a spectral condition (near-isotropic, paper-only) and fails at condition
+      number ≈ 1e4 in a 2x2 family; (d) the engine's innovations input (`TrainingScale.innovations`) is opt-in, and
+      validated response declarations are not yet consumed by the joint lr / beta rule with an executed-path
+      regression.
 
 12. **Test runtime follow-up.** Cut the uncached rulecheck corpus build further (no case, input, assertion or output
     change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a cloud pool task. Lean incremental

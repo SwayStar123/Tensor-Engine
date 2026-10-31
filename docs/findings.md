@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Adam's batch / duration exponents follow from Gaussian innovations; fixed-memory Muon's susceptibility changes sign](findings_log.md#2026-10-31--adams-batch--duration-exponents-follow-from-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)
 - [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open](findings_log.md#2026-10-24--the-score-rows-carry-the-values-position-covariance-the-query-sides-correlated-operands-are-open)
@@ -189,7 +190,13 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-22)
+## Current beliefs (summary; updated 2026-10-31)
+
+Adam's batch / duration exponents follow from iid Gaussian innovations and a frozen parameter in all three memory
+classes and equal `sde.schedule`'s; the offset is exactly zero for any sign-symmetric law. Denominator concentration
+needs (1−β2)·log N → 0 on a window of N steps; Var M_K = K + (π²/6 + o(1))/(1−β1) with bias correction. The executed
+Muon map's susceptibility is indefinite for noise near a bad-spectrum matrix ray (2x2 sign change at condition number
+≈ 1e4), so fixed-memory Muon's rule stays underived ([findings_log](findings_log.md#2026-10-31--adams-batch--duration-exponents-follow-from-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)).
 
 The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
 shared-minibatch gradients can make its reported aggregate spread too small.
