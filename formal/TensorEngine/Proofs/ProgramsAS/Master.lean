@@ -3,7 +3,6 @@
    replaced by `CvI I`. The exact law identities (`rowPivot_measure_init`, `resampleGen_law`, `rowInv_all`,
    `momF_resGenM`) give EQUAL probabilities at every width, so they rewrite the probability sequence inside I. -/
 import TensorEngine.Generated.ProgramsAS
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.ProgramsAS.Param
 

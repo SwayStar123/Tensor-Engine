@@ -2,9 +2,7 @@
    converging with rate I (`lln_param_I`, from Programs/Transpose/LocPL) and continuity of the Cholesky
    coefficients when zero pivots have nonzero empirical pivot only on events in I (`cholRec_cvI_deg`,
    `inv_pivot_cvI_deg`, from Programs/Degenerate/Chol). -/
-import TensorEngine.Proofs.Programs.Chol
 import TensorEngine.Proofs.Programs.Transpose.LocPL
-import TensorEngine.Proofs.ProgramsAS.CvI
 import TensorEngine.Proofs.ProgramsAS.Rows
 
 open MeasureTheory Filter Topology Finset

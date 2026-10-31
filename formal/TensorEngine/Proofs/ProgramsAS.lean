@@ -6,9 +6,7 @@
    `CvI` (convergence with bad events in a rate ideal), `Rows` / `Param` (LLNs over the rows, with a parameter;
    Cholesky continuity), `Rank` (rank stability in a rate ideal), `Master` (parameters, master theorem, moments),
    `Cor` / `Exec` (general NETSOR⊤, MLP training, executed networks), `Block` (block programs). -/
-import TensorEngine.Generated.ProgramsAS
 import TensorEngine.Proofs.ProgramsAS.Block
-import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.ProgramsAS.Exec
 
 namespace TensorEngine

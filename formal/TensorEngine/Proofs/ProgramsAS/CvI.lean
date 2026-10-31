@@ -1,7 +1,5 @@
 /- Convergence in probability with bad events in a rate ideal I (`CvI`): the calculus of `CvP` (Programs/Plumbing,
    Degenerate/Chol, General/X/MRowCvp) with `Tendsto … (𝓝 0)` replaced by membership in I. `CvI ProbRate` is `CvP`. -/
-import TensorEngine.Proofs.Programs.General.X.MDefs
-import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.ProgramsAS.Ideal
 
 open MeasureTheory Filter Topology
