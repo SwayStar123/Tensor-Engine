@@ -1,6 +1,9 @@
 """`rule_memo`: the memo of change-rule calls inside a derivation or evaluation changes no observable result, and an
 entry is replayed only where everything it read of the context is the same."""
+from dataclasses import replace
 from types import SimpleNamespace
+
+import pytest
 
 from tensor_engine import Graph, derive_for, rule_memo, solve
 from tensor_engine.calculus import ADAM
@@ -26,14 +29,41 @@ def memo_off(monkeypatch):
                         lambda compute, op, xs, change, live, frozen, ctx: compute(op, xs, change, live, frozen, ctx))
 
 
-def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeypatch):
-    """The graph's rules read the copy deviations and the free branch multiplier, and the wrong multipliers raise
-    issues (each rule's `require_le`)."""
+def free_multiplier_case():
+    """The graph's rules read the copy deviations and the free branch multiplier; the wrong multipliers raise issues
+    (each rule's `require_le`)."""
     graph = conformance_graph(scale=None)
     assert [op.output.name for op in graph.free_scales] == ["res"]
+    return graph, lambda derived: [lambda f=f: solve.evaluate(graph, derived.scales, derived.assumptions, {"res": f})
+                                   for f in (ONE, L, L * -1)]
+
+
+def tied_depth_stack_case():
+    """One weight at two sites (the embedding is also the readout) around a depth stack: the tied gradient and the
+    stack's reads; the evaluations shift one weight's init exponent."""
+    graph = Graph()
+    vocab, d = graph.dim("vocab"), graph.dim("d", width=1)
+    stack = graph.depth_stack(graph.linear(graph.input("tokens", vocab), d, "embed"), "stack", depth=L)
+    block = graph.linear(graph.act(graph.linear(graph.norm(graph.depth_read(stack, "read"), "ln"), d, "W_up"),
+                                   "gelu", name="act"), d, "W_down")
+    stack = graph.depth_push(stack, block, "push")
+    graph.loss(graph.linear(graph.norm(graph.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed", shared="embed",
+                            scale=None, free_axes=("width",)))
+
+    def evaluations(derived):
+        def shifted(name, shift):
+            scales = dict(derived.scales)
+            scales[name] = replace(scales[name], sigma=scales[name].sigma + shift)
+            return lambda: solve.evaluate(graph, scales, derived.assumptions, derived.factors)
+        return [shifted("W_down", L), shifted("embed", ONE), shifted("embed", L * -1)]
+    return graph, evaluations
+
+
+@pytest.mark.parametrize("case", [free_multiplier_case, tied_depth_stack_case])
+def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeypatch, case):
+    graph, evaluations_of = case()
     derived, derivation = observed(lambda: derive_for(graph, ADAM))
-    evaluations = [lambda f=f: solve.evaluate(graph, derived.scales, derived.assumptions, {"res": f})
-                   for f in (ONE, L, L * -1)]
+    evaluations = evaluations_of(derived)
     replays = []
     replay = rule_memo._Entry.replay
     monkeypatch.setattr(rule_memo._Entry, "replay", lambda entry, ctx: replays.append(1) or replay(entry, ctx))
