@@ -13,7 +13,8 @@
    Stability/Program.lean has `gvars_msClose'` (no OpNormBound hypothesis) and `gvars_msApprox64` (C² = 64)).
    LAW-PARAMETRIC: `OpNormBound`, `OpNormBoundC`, `MsApprox`, `MsToZero`, `BddInProb` take the law `P n` of the
    matrices as a last argument (default `matsLaw M n`) and every lemma holds for any family `P` of measures;
-   below, `P` is shown only where it matters. Only `bilinear_tail` and `opNormBoundC_eight` are Gaussian:
+   below, `P` is shown only where it matters. Gaussian: `bilinear_tail`, `opNormBoundC_eight` and its users in
+   Stability/Program.lean.
 
    * `OpNormBoundC M C P` : ∀ w : Fin M, P(¬ OpNormLe (blk Ws w / √n) C) → 0.
    * `MsApprox η V` : ∀ ε > 0, P(η + ε ≤ ms (V n Ws)) → 0   ("ms V ≤ η + o(1) in probability").
