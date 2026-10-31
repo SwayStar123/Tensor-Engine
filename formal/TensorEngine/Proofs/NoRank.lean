@@ -1,0 +1,40 @@
+/- Proofs of the generated claim statements of area NoRank (`TensorEngine/Generated/NoRank.lean`, generated from
+   `tensor_engine/claims/no_rank.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/Programs/NoRank/`. -/
+import Mathlib.Probability.Moments.Basic
+import TensorEngine.Generated.NoRank
+import TensorEngine.Proofs.Programs.NoRank.Opp
+import TensorEngine.Proofs.Programs.NoRank.Stable
+
+open MeasureTheory ProbabilityTheory
+
+namespace TensorEngine
+
+theorem netsor_moment_master_moments_identity_holds : netsor_moment_master_moments_identity :=
+  fun mat tr σ φ ψ K hφ hψ => ⟨Programs.NoRank.master_iff_momBdd mat tr σ φ ψ hφ hψ K,
+    fun hB => (Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB).2⟩
+
+theorem netsor_moment_master_rank_opp_identity_holds : netsor_moment_master_rank_opp_identity :=
+  fun mat tr σ φ ψ K => ⟨Programs.NoRank.rankStableOpp_of_rankStableG mat tr σ φ ψ,
+    Programs.NoRank.rankStableOpp_of_noTr mat tr σ φ ψ,
+    fun hφ hψ hRS => Programs.NoRank.momBdd_of_rankStableOpp mat tr σ φ ψ hφ hψ K hRS,
+    fun hφ hψ hRS => Programs.NoRank.master_rankStableOpp mat tr σ φ ψ hφ hψ K hRS⟩
+
+theorem netsor_moment_rank_unstable_witness_identity_holds : netsor_moment_rank_unstable_witness_identity :=
+  Programs.GenX.NoRankWitness.rank_unstable_witness
+
+theorem netsor_moment_stable_all_degrees_identity_holds : netsor_moment_stable_all_degrees_identity :=
+  ⟨fun mat tr X K hX htr hin => Programs.NoRank.momBdd_noTr mat tr X hX K htr hin,
+   fun mat tr σ φ ψ _K hφS hψS hB p => Programs.NoRank.stable_master_all_degrees mat tr σ φ ψ hφS hψS hB p,
+   fun mat tr σ φ ψ _K hφS hψS hX htr p => Programs.NoRank.stable_master_noTr mat tr σ φ ψ hφS hψS hX htr p⟩
+
+theorem netsor_moment_factor_rewrite_identity_holds : netsor_moment_factor_rewrite_identity :=
+  fun mat tr σ φ ψ ω u c hu =>
+    ⟨fun _n K Ws => Programs.NoRank.gvarsT_rewrite u c mat tr hu Ws K,
+     fun L p hc hφ hψ hω K hRS =>
+      have hφ' := Programs.NoRank.jointPL_rewritePhi hc hφ hω
+      have hψ' := Programs.NoRank.jointPL_rewritePsi hc hψ
+      Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K
+        (Programs.NoRank.momBdd_of_rewrite u c ω φ ψ mat tr hu hc hψ'
+          (Programs.NoRank.momBdd_of_rankStableOpp mat tr _ _ _ hφ' hψ' K hRS))⟩
+
+end TensorEngine

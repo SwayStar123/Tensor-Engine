@@ -178,7 +178,54 @@ NETSOR_MOMENT_STABLE_ALL_DEGREES = Claim(
 """,
 )
 
+NETSOR_MOMENT_FACTOR_REWRITE = Claim(
+    name="netsor_moment_factor_rewrite",
+    used_by=("programs outside `RankStableOpp` whose rank-unstable input is a moment coefficient times a jointly "
+             "pseudo-Lipschitz vector, e.g. a backward input ℓ'(f) v act'(h) through Wᵀ with ℓ'(f*) = 0 followed by "
+             "W forward again: factoring ℓ'(f) out gives the input v act'(h), whose limit pivot need not vanish"),
+    statement=(_PROGRAM + " Factor a moment coefficient out of one use u: if σ_u φ_u(m; v) = c(m_(<u)) ω_u(m; v) for "
+               "all m, v, let P' have σ'_u = 1, φ'_u = ω_u, and every later φ'_j, ψ'_b read the row with coordinate "
+               "u multiplied by c(m_(<u)) (`Programs.NoRank.rewritePhi`, `rewritePsi`, `scaleAt`). (1) Exact, every "
+               "n and every draw: the moments of P and P' agree, every G-var except column u agrees, and column u of "
+               "P is c(m_(<u)) times column u of P' (W(c ω) = c W ω for `Ops.linear` and `Ops.linearT`). (2) If φ, "
+               "ψ are jointly pseudo-Lipschitz, c is pseudo-Lipschitz and ω_u jointly pseudo-Lipschitz, and P' "
+               "satisfies `RankStableOpp` (at horizon K), then P converges at every degree and every moment converges "
+               "(P' is jointly pseudo-Lipschitz and has bounded moments by `netsor_moment_master_rank_opp`; MomBdd "
+               "passes from P' to P since |row of P| <= (1 + |c(m)|) |row of P'| with the moments bounded in "
+               "probability; then `netsor_moment_master_moments`). One factor per rewrite; a sum of several "
+               "moment-weighted terms (Taylor forms of several steps) is not covered."),
+    terms=(),
+    lean_identity="""
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ ω : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
+  (u : ℕ) (c : (Fin u → ℝ) → ℝ), (∀ m v, σ u * φ u m v = c m * ω u m v) →
+  (∀ (n K : ℕ) (Ws : Programs.Idx M n → ℝ),
+    (∀ b ≤ K, Programs.GenX.momF (Programs.NoRank.rewritePsi u c ψ)
+        (Programs.GenX.gvarsT mat tr (Programs.GenX.xM (Function.update σ u 1) (Programs.NoRank.rewritePhi u c ω φ)
+          (Programs.NoRank.rewritePsi u c ψ)) n K Ws) b
+      = Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b) ∧
+    (∀ (i : Fin n) (s : Fin K), (s : ℕ) ≠ u → Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i s
+      = Programs.GenX.gvarsT mat tr (Programs.GenX.xM (Function.update σ u 1) (Programs.NoRank.rewritePhi u c ω φ)
+          (Programs.NoRank.rewritePsi u c ψ)) n K Ws i s) ∧
+    ∀ (i : Fin n) (s : Fin K), (s : ℕ) = u → Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i s
+      = c (fun b : Fin u => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b) *
+        Programs.GenX.gvarsT mat tr (Programs.GenX.xM (Function.update σ u 1) (Programs.NoRank.rewritePhi u c ω φ)
+          (Programs.NoRank.rewritePsi u c ψ)) n K Ws i s) ∧
+  (∀ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz c L p → Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ →
+    (∃ (L' : ℝ) (p' : ℕ), Limits.PseudoLipschitz (fun v : Fin (u + u) → ℝ =>
+      ω u (fun b => v (Fin.castAdd u b)) (fun d => v (Fin.natAdd u d))) L' p') →
+    ∀ K : ℕ, Programs.NoRank.RankStableOpp mat tr (Function.update σ u 1) (Programs.NoRank.rewritePhi u c ω φ)
+      (Programs.NoRank.rewritePsi u c ψ) K →
+    (∀ q : ℕ, Programs.StableDeg.ConvDeg q
+      (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
+      (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K))) ∧
+    ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
+      (fun n Ws => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b)
+      (Programs.GenX.momStar mat tr σ φ ψ K b))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_RANK_OPP,
-                             NETSOR_MOMENT_RANK_UNSTABLE_WITNESS, NETSOR_MOMENT_STABLE_ALL_DEGREES)
+                             NETSOR_MOMENT_RANK_UNSTABLE_WITNESS, NETSOR_MOMENT_STABLE_ALL_DEGREES,
+                             NETSOR_MOMENT_FACTOR_REWRITE)
 
 __all__ = claim_exports(globals())
