@@ -40,6 +40,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from types import MappingProxyType
 
+from . import rule_memo
 from .assumptions import BroadcastMean, Propagation, Structure
 from .exponents import ONE, Mono, mono_max
 from .graph import Graph, Param, Tensor, along_scale
@@ -401,7 +402,7 @@ def built_parts(d) -> list[BuiltPart]:
     part that passes a pooling or an inner product (an attention score, a norm's RMS) keeps its size here (its dependence
     on W^T y through such a scalar vanishes in the Tensor Programs limit: Z-dot sums coordinatewise functions), and the
     built part of a change built through another weight's transpose is counted for this one too."""
-    from . import rule_memo, rules, solve
+    from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
     uses = contractions(graph)
@@ -441,7 +442,7 @@ def built_parts(d) -> list[BuiltPart]:
             swept[key][2].replay()
         else:
             (built_ctx, _, built_change, _), logs = rule_memo.recorded(
-                lambda: solve._sweep(graph, scaled, a, factors, numeric_records=ctx.numeric_records))
+                lambda: solve._sweep(graph, scaled, a, factors, like=ctx))
             swept[key] = built_ctx.settled, MappingProxyType(built_change), logs
         built_settled, built_change, _ = swept[key]
         built = _size(built_change[x])
@@ -461,7 +462,7 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
     change z was made. So the random part of v acting on the whole change of its input is a built source (injected at v's
     output, with every update off), and the size it reaches ``use``'s input with is the forward built part. (The
     backward pass through such a v applies W, the same family as ``use``'s: it is no built source.)"""
-    from . import rule_memo, solve
+    from . import solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
     injected = {}
@@ -471,7 +472,7 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
         if all(m is None for m in change[v.inputs[0]].values()):
             continue
         random = replace(scales[v.param.name], mu=None, grown=None)
-        local = solve._EvalContext(graph, a, factors, ctx.numeric_records)
+        local = solve._EvalContext(graph, a, factors, ctx)
         terms = rule_memo.delta_terms(solve._delta_terms, v, [fwd[t] for t in v.inputs], change, random, random, local)
         size = _size({c: m for c, ms in terms.items() for m in [mono_max(ms) if ms else None]})
         if size is not None:
@@ -479,7 +480,7 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
     if not injected:
         return None, True
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
-    swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, numeric_records=ctx.numeric_records)
+    swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, like=ctx)
     return _size(via_forward[use.inputs[0]]), swept.settled
 
 

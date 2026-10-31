@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine import Graph, derive_for, rule_memo, solve
+from tensor_engine import Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import ADAM
 from tensor_engine.claims.core import claim_terms_used, claims_used
 from tensor_engine.exponents import Envelope, Mono, ONE
@@ -72,6 +72,31 @@ def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeyp
     monkeypatch.undo()
     memo_off(monkeypatch)
     assert with_memo == [observed(lambda: derive_for(graph, ADAM))[1]] + [observed(run)[1] for run in evaluations]
+
+
+def built_parts_observed(monkeypatch, d, swept_memo: bool):
+    """`provenance.built_parts` of ``d`` with its sweep memo on or off (keys that never repeat), its parts with the
+    claim reads and rule branches it recorded, and the sweeps it ran."""
+    sweeps = []
+    real = solve._sweep
+    with monkeypatch.context() as patch:
+        patch.setattr(solve, "_sweep", lambda *args, **kwargs: sweeps.append(1) or real(*args, **kwargs))
+        if not swept_memo:
+            patch.setattr(provenance, "rule_memo", SimpleNamespace(
+                param_key=lambda p: object(), recorded=rule_memo.recorded, delta_terms=rule_memo.delta_terms))
+        with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
+            parts = provenance.built_parts(d)
+    return repr((parts, claims, terms, sorted(map(repr, branches)))), len(sweeps)
+
+
+def test_the_built_parts_sweep_memo_is_exercised_and_transparent(monkeypatch):
+    graph, _ = free_multiplier_case()
+    assert len(provenance.contractions(graph)) > 1
+    d = derive_for(graph, ADAM)
+    memoised, memoised_sweeps = built_parts_observed(monkeypatch, d, True)
+    plain, plain_sweeps = built_parts_observed(monkeypatch, d, False)
+    assert memoised_sweeps < plain_sweeps       # a repeated scaled parameterization was swept once
+    assert memoised == plain
 
 
 def fixture():

@@ -1,6 +1,6 @@
-"""A memo of the change rules an evaluation runs (`solve._delta_terms` on a `solve._EvalContext`): its sweeps call them
-again on the same inputs. Scoped to the outermost `solve._derived_propagation` (`scope`), inside which no op, claim or
-rule set changes. Its recording of a computation's logs (`recorded`) also serves `provenance.built_parts`."""
+"""A memo of the change rules a sweep runs (`solve._delta_terms` on a `solve._EvalContext`), scoped to the outermost
+`solve._derived_propagation` (`scope`: no op, claim or rule set changes inside). `recorded` also serves
+`provenance.built_parts`."""
 from __future__ import annotations
 
 import contextlib

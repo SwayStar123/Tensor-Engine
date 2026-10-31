@@ -102,9 +102,10 @@ class Claim:
             term_log.append((self.name, tuple(zip(indices, out))))
         return out
 
+    @lru_cache(maxsize=1 << 12)
     def restricted(self, indices: tuple[int, ...]) -> "Claim":
         """The claim with only the terms at ``indices`` (kept in ``term_indices``)."""
-        return _restricted(self, indices)
+        return replace(self, terms=tuple(self.terms[i] for i in indices), term_indices=indices)
 
     def coef(self, term: int, name: str) -> Fraction:
         term_log = _TERMS_USED.get()
@@ -166,11 +167,6 @@ def _evaluate(claim: Claim, inputs: Mapping[str, Mono]) -> list[Mono]:
 @lru_cache(maxsize=1 << 16)
 def _reading(claim: Claim, inputs: tuple[tuple[str, Mono], ...]) -> tuple[Mono, ...]:
     return tuple(_evaluate(claim, dict(inputs)))
-
-
-@lru_cache(maxsize=1 << 12)
-def _restricted(claim: Claim, indices: tuple[int, ...]) -> Claim:
-    return replace(claim, terms=tuple(claim.terms[i] for i in indices), term_indices=indices)
 
 
 def claim_exports(namespace: dict[str, object]) -> list[str]:

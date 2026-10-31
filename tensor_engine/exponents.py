@@ -551,8 +551,10 @@ def _combined(x: Affine, y: Affine, sign: int) -> Affine:
     keys_b = [_VAR_ORDER(v) for v, _ in b]
     const = x.const + y.const if sign > 0 else x.const - y.const
     if not (_ascending(keys_a) and _ascending(keys_b)):     # a hand-built `Affine` (repeats, disorder): `_make` sorts
+        # ``x - y`` is ``x + (-y)``, and `Affine.__neg__` keeps the last coefficient of a repeated variable
+        terms = b if sign > 0 else tuple({v: -c for v, c in b}.items())
         coeffs = dict(a)
-        for v, c in b if sign > 0 else {v: -c for v, c in b}.items():       # (a repeat in ``y`` of ``x - y``: the last)
+        for v, c in terms:
             coeffs[v] = coeffs.get(v, 0) + c
         return Affine._make(const, coeffs)
     out = []
