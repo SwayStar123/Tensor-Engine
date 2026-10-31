@@ -22,7 +22,7 @@ lemma integral_sum_sq (c : Fin n → ℝ) {f : ℝ → ℝ} (hf : Measurable f) 
     by_cases hkl : k = l
     · subst hkl
       simpa [sq] using integrable_coord_comp k hf2
-    · exact ((indep_coords.indepFun hkl).comp hf hf).integrable_mul (integrable_coord_comp k hf1)
+    · exact (((indep_coords (μ := N1)).indepFun hkl).comp hf hf).integrable_mul (integrable_coord_comp k hf1)
         (integrable_coord_comp l hf1)
   have hval : ∀ k l : Fin n, ∫ x, f (x k) * f (x l) ∂γ n = if k = l then ∫ y, f y ^ 2 ∂N1 else 0 :=
     fun k l => by
@@ -31,7 +31,7 @@ lemma integral_sum_sq (c : Fin n → ℝ) {f : ℝ → ℝ} (hf : Measurable f) 
       simp only [ite_true, ← sq]
       exact integral_coord k (hf.pow_const 2)
     · rw [ite_eq_right_iff.mpr (fun h => absurd h hkl)]
-      have hi := ((indep_coords.indepFun hkl).comp hf hf).integral_fun_mul_eq_mul_integral
+      have hi := (((indep_coords (μ := N1)).indepFun hkl).comp hf hf).integral_fun_mul_eq_mul_integral
         (hf.comp (measurable_pi_apply k)).aestronglyMeasurable (hf.comp (measurable_pi_apply l)).aestronglyMeasurable
       simp only [Function.comp_apply] at hi
       rw [hi, integral_coord k hf, h0, zero_mul]
@@ -114,7 +114,7 @@ lemma moment22 (k l : Fin n) : ∫ x, x k ^ 2 * x l ^ 2 ∂γ n = if k = l then 
     exact (integral_coord k (by fun_prop : Measurable fun y : ℝ => y ^ (2 + 2))).trans moment4
   · rw [ite_eq_right_iff.mpr (fun h => absurd h hkl)]
     have hm : Measurable fun y : ℝ => y ^ 2 := by fun_prop
-    have hi := ((indep_coords.indepFun hkl).comp hm hm).integral_fun_mul_eq_mul_integral
+    have hi := (((indep_coords (μ := N1)).indepFun hkl).comp hm hm).integral_fun_mul_eq_mul_integral
       (hm.comp (measurable_pi_apply k)).aestronglyMeasurable (hm.comp (measurable_pi_apply l)).aestronglyMeasurable
     simp only [Function.comp_apply] at hi
     rw [hi, integral_coord k hm, integral_coord l hm, moment2, one_mul]

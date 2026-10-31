@@ -1,0 +1,214 @@
+/- Proofs for `tensor_engine/claims/adam_sde.py`: one coordinate of the Adam step under iid N(0, 1) gradient
+   innovations, for general weight rows (helpers in `AdamSde/Basic.lean` and `AdamSde/Bounds.lean`). -/
+import TensorEngine.Generated.AdamSde
+import TensorEngine.Proofs.AdamSde.Bounds
+
+open MeasureTheory ProbabilityTheory
+
+namespace TensorEngine
+
+open AdamSde
+
+theorem adam_sde_scale_invariance_identity_holds : adam_sde_scale_invariance_identity := by
+  intro n a c ξ f s e hs
+  have hx : ∀ k, f + s * ξ k = s * (f / s + ξ k) := fun k => by field_simp
+  simp_rw [hx, mul_pow]
+  have h1 : ∑ k, a k * (s * (f / s + ξ k)) = s * ∑ k, a k * (f / s + ξ k) := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun k _ => by ring
+  have h2 : ∑ k, c k * (s ^ 2 * (f / s + ξ k) ^ 2) = s ^ 2 * ∑ k, c k * (f / s + ξ k) ^ 2 := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun k _ => by ring
+  rw [h1, h2, Real.sqrt_mul (sq_nonneg s), Real.sqrt_sq hs.le,
+    show s * Real.sqrt (∑ k, c k * (f / s + ξ k) ^ 2) + e * s
+      = s * (Real.sqrt (∑ k, c k * (f / s + ξ k) ^ 2) + e) by ring,
+    mul_div_mul_left _ _ hs.ne']
+
+private lemma abs_upd_le {n : ℕ} (a c : Fin n → ℝ) {e : ℝ} (he : 0 < e) (x : Fin n → ℝ) :
+    |upd a c e x| ≤ (∑ k, |a k| * |x k|) / e := by
+  unfold upd
+  rw [abs_div, abs_of_pos (by positivity : 0 < Real.sqrt (∑ k, c k * x k ^ 2) + e)]
+  have hnum : |∑ k, a k * x k| ≤ ∑ k, |a k| * |x k| :=
+    (Finset.abs_sum_le_sum_abs _ _).trans_eq (by simp [abs_mul])
+  calc |∑ k, a k * x k| / (Real.sqrt (∑ k, c k * x k ^ 2) + e)
+      ≤ (∑ k, |a k| * |x k|) / (Real.sqrt (∑ k, c k * x k ^ 2) + e) :=
+        div_le_div_of_nonneg_right hnum (by positivity)
+    _ ≤ (∑ k, |a k| * |x k|) / e :=
+        div_le_div_of_nonneg_left (by positivity) he (by linarith [Real.sqrt_nonneg (∑ k, c k * x k ^ 2)])
+
+private lemma integrable_upd_shift {n : ℕ} (a c : Fin n → ℝ) {e : ℝ} (he : 0 < e) (r : ℝ) :
+    Integrable (fun x : Fin n → ℝ => upd a c e (fun k => r + x k)) (γ n) := by
+  refine Integrable.mono' (g := fun x => (∑ k, |a k| * (|r| + |x k|)) / e) ?_
+    ((measurable_upd a c e).comp (by fun_prop)).aestronglyMeasurable ?_
+  · exact (integrable_finsetSum _ fun k _ =>
+      ((integrable_const |r|).add (integrable_coord_abs k)).const_mul _).div_const e
+  · refine Filter.Eventually.of_forall fun x => ?_
+    rw [Real.norm_eq_abs]
+    refine (abs_upd_le a c he _).trans (div_le_div_of_nonneg_right ?_ he.le)
+    exact Finset.sum_le_sum fun k _ => mul_le_mul_of_nonneg_left (abs_add_le _ _) (abs_nonneg _)
+
+theorem adam_sde_centring_identity_holds : adam_sde_centring_identity := by
+  intro Ω _ _ n ξ a c e hind hlaw he u
+  have hmeas : ∀ r, Measurable fun x : Fin n → ℝ => upd a c e (fun k => r + x k) := fun r =>
+    (measurable_upd a c e).comp (by fun_prop)
+  have hint : ∀ r, ∫ ω, u r ω = ∫ x, upd a c e (fun k => r + x k) ∂γ n := fun r =>
+    integral_vec hind hlaw (hmeas r)
+  have hodd : ∀ r, ∫ ω, u (-r) ω = -∫ ω, u r ω := fun r => by
+    rw [hint, hint, ← integral_flip (fun _ => True), ← integral_neg]
+    congr 1
+    funext x
+    simp only [upd, flip_apply, ite_true, ← neg_div]
+    congr 1
+    · rw [← Finset.sum_neg_distrib]
+      exact Finset.sum_congr rfl fun k _ => by ring
+    · congr 2
+      exact Finset.sum_congr rfl fun k _ => by ring
+  refine ⟨fun r => integrable_vec hind hlaw (integrable_upd_shift a c he r), hodd, ?_⟩
+  have h := hodd 0
+  rw [neg_zero] at h
+  linarith
+
+theorem adam_sde_cross_covariance_identity_holds : adam_sde_cross_covariance_identity := by
+  intro Ω _ _ n ξ a₁ c₁ a₂ c₂ e hind hlaw he ψ u
+  set β : (Fin n → ℝ) → (Fin n → ℝ) → Fin n → (Fin n → ℝ) → ℝ := fun a c k y => a k * psi c e y
+  have hβm : ∀ a c k, Measurable (β a c k) := fun a c k => (measurable_psi c e).const_mul _
+  have hβb : ∀ a c k y, |β a c k y| ≤ (∑ j, |a j|) * (1 / e) := fun a c k y => by
+    rw [abs_mul]
+    exact mul_le_mul (Finset.single_le_sum (fun j _ => abs_nonneg (a j)) (Finset.mem_univ k))
+      (abs_psi_le c he y) (abs_nonneg _) (Finset.sum_nonneg fun j _ => abs_nonneg _)
+  set G : (Fin n → ℝ) → (Fin n → ℝ) → (Fin n → ℝ) → ℝ := fun a c x => ∑ k, x k * β a c k (sqv x)
+  have hGm : ∀ a c, Measurable (G a c) := fun a c => Finset.measurable_sum _ fun k _ =>
+    (measurable_pi_apply k).mul ((hβm a c k).comp measurable_sqv)
+  have hu : ∀ a c, u a c = fun ω => G a c (fun k => ξ k ω) := fun a c => by
+    funext ω
+    simp only [u, ψ, G, β, psi, sqv, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun k _ => by ring
+  have hcov : covariance (u a₁ c₁) (u a₂ c₂) volume =
+      ∑ k, a₁ k * a₂ k * ∫ ω, ξ k ω ^ 2 * ψ c₁ ω * ψ c₂ ω := by
+    rw [hu, hu, (hasLaw_vec hind hlaw).covariance_fun_comp (hGm a₁ c₁).aemeasurable (hGm a₂ c₂).aemeasurable,
+      covariance, integral_odd_sum _ (hβm a₁ c₁) (hβb a₁ c₁), integral_odd_sum _ (hβm a₂ c₂) (hβb a₂ c₂)]
+    simp only [sub_zero]
+    rw [integral_odd_mul _ _ (hβm a₁ c₁) (hβm a₂ c₂) (hβb a₁ c₁) (hβb a₂ c₂)]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    have hv : ∫ ω, ξ k ω ^ 2 * ψ c₁ ω * ψ c₂ ω = ∫ x, x k ^ 2 * psi c₁ e (sqv x) * psi c₂ e (sqv x) ∂γ n :=
+      integral_vec hind hlaw (F := fun x => x k ^ 2 * psi c₁ e (sqv x) * psi c₂ e (sqv x))
+        ((((measurable_pi_apply k).pow_const 2).mul ((measurable_psi c₁ e).comp measurable_sqv)).mul
+          ((measurable_psi c₂ e).comp measurable_sqv))
+    rw [hv, ← integral_const_mul]
+    congr 1
+    funext x
+    simp only [β]
+    ring
+  refine ⟨fun φ i j hφ hij => ?_, hcov, fun hnn => ?_⟩
+  · exact (integral_vec hind hlaw (F := fun x => x i * x j * φ (sqv x))
+      (((measurable_pi_apply i).mul (measurable_pi_apply j)).mul (hφ.comp measurable_sqv))).trans
+      (integral_cross φ hij)
+  · rw [hcov]
+    refine Finset.sum_nonneg fun k _ => mul_nonneg (hnn k) (integral_nonneg fun ω => ?_)
+    have h1 : 0 ≤ ψ c₁ ω := by simp only [ψ]; positivity
+    have h2 : 0 ≤ ψ c₂ ω := by simp only [ψ]; positivity
+    positivity
+
+theorem adam_sde_susceptibility_bounds_identity_holds : adam_sde_susceptibility_bounds_identity := by
+  intro Ω _ _ n ξ a c e hind hlaw he ha0 hc0 ha hc J
+  set I : Fin n → ℝ := fun k => ∫ x, x k ^ 2 / (Real.sqrt (∑ l, c l * x l ^ 2) + e) ∂γ n
+  have hJ : J = ∑ k, a k * I k := Finset.sum_congr rfl fun k _ => by
+    congr 1
+    exact integral_vec hind hlaw (F := fun x => x k ^ 2 / (Real.sqrt (∑ l, c l * x l ^ 2) + e)) (by fun_prop)
+  have hb := fun k => suscept_bounds c hc0 hc he k
+  set C := Real.sqrt 6 * Real.sqrt (∑ k, c k ^ 2) / (e * (1 + e))
+  rw [hJ]
+  refine ⟨Finset.sum_le_sum fun k _ => ?_, ?_, ?_⟩
+  · rw [div_eq_mul_one_div]
+    exact mul_le_mul_of_nonneg_left (hb k).1 (ha0 k)
+  · calc ∑ k, a k * I k ≤ ∑ k, a k * (1 / e) :=
+          Finset.sum_le_sum fun k _ => mul_le_mul_of_nonneg_left (hb k).2.1 (ha0 k)
+      _ = 1 / e := by rw [← Finset.sum_mul, ha, one_mul]
+  · have hs : ∑ k, a k * I k - 1 / (1 + e) = ∑ k, a k * (I k - 1 / (1 + e)) := by
+      simp only [mul_sub, Finset.sum_sub_distrib, ← Finset.sum_mul, ha, one_mul]
+    rw [hs]
+    calc |∑ k, a k * (I k - 1 / (1 + e))| ≤ ∑ k, |a k * (I k - 1 / (1 + e))| :=
+          Finset.abs_sum_le_sum_abs _ _
+      _ ≤ ∑ k, a k * C := Finset.sum_le_sum fun k _ => by
+          rw [abs_mul, abs_of_nonneg (ha0 k)]
+          exact mul_le_mul_of_nonneg_left (hb k).2.2 (ha0 k)
+      _ = C := by rw [← Finset.sum_mul, ha, one_mul]
+
+theorem adam_sde_denominator_second_moment_identity_holds : adam_sde_denominator_second_moment_identity := by
+  intro Ω _ _ n ξ c r hind hlaw hc V
+  have h2 : ∫ ω, (V ω - (1 + r ^ 2)) ^ 2 = (2 + 4 * r ^ 2) * ∑ k, c k ^ 2 := by
+    rw [integral_vec hind hlaw (F := fun x => (∑ k, c k * (r + x k) ^ 2 - (1 + r ^ 2)) ^ 2) (by fun_prop),
+      integral_V_sq c hc r]
+  refine ⟨h2, ?_⟩
+  have hr : 0 < 1 + r ^ 2 := by positivity
+  have hn : ∀ ω, (V ω / (1 + r ^ 2) - 1) ^ 2 = (V ω - (1 + r ^ 2)) ^ 2 / (1 + r ^ 2) ^ 2 := fun ω => by
+    field_simp
+  simp_rw [hn]
+  rw [integral_div, h2, div_le_iff₀ (by positivity)]
+  have hs : 0 ≤ ∑ k, c k ^ 2 := Finset.sum_nonneg fun k _ => sq_nonneg _
+  nlinarith [mul_nonneg hs (pow_nonneg (sq_nonneg r) 2)]
+
+theorem adam_sde_integrated_covariance_identity_holds : adam_sde_integrated_covariance_identity := by
+  intro Ω _ _ n K ξ a c e hind hlaw he ha hc0 hc ψ S M W
+  have hX := hasLaw_vec hind hlaw
+  -- Var of a centred form Σ_k ξ_k β_k(ξ²) is Σ_k E[x_k² β_k²]
+  have hvar : ∀ (β : Fin n → (Fin n → ℝ) → ℝ), (∀ k, Measurable (β k)) → ∀ Mb : ℝ, (∀ k y, |β k y| ≤ Mb) →
+      variance (fun ω => ∑ k, ξ k ω * β k (sqv fun j => ξ j ω)) volume =
+        ∑ k, ∫ x, x k ^ 2 * (β k (sqv x) * β k (sqv x)) ∂γ n := by
+    intro β hβ Mb hMb
+    have hF : Measurable fun x : Fin n → ℝ => ∑ k, x k * β k (sqv x) :=
+      Finset.measurable_sum _ fun k _ => (measurable_pi_apply k).mul ((hβ k).comp measurable_sqv)
+    have h0 : ∫ ω, ∑ k, ξ k ω * β k (sqv fun j => ξ j ω) = 0 := by
+      rw [integral_vec hind hlaw hF]
+      exact integral_odd_sum β hβ hMb
+    rw [variance_of_integral_eq_zero (X := fun ω => ∑ k, ξ k ω * β k (sqv fun j => ξ j ω))
+      (hF.comp_aemeasurable hX.aemeasurable) h0,
+      integral_vec hind hlaw (F := fun x => (∑ k, x k * β k (sqv x)) ^ 2) (hF.pow_const 2)]
+    simp_rw [sq (∑ k, _ * _)]
+    exact integral_odd_mul β β hβ hβ hMb hMb
+  have hS : S = fun ω => ∑ k, ξ k ω * coefB a c e k (sqv fun j => ξ j ω) := by
+    funext ω
+    simp only [S, ψ, coefB, psi, sqv, Finset.mul_sum, Finset.sum_mul]
+    rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun t _ => by ring
+  have hM : M = fun ω => ∑ k, ξ k ω * (fun _ : Fin n → ℝ => colW a k) (sqv fun j => ξ j ω) := by
+    funext ω
+    simp only [M, colW, Finset.mul_sum]
+    rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun t _ => by ring
+  have hbW : ∀ k (y : Fin n → ℝ), |(fun _ : Fin n → ℝ => colW a k) y| ≤ ∑ j, colW a j := fun k y => by
+    rw [abs_of_nonneg (colW_nonneg ha k)]
+    exact Finset.single_le_sum (fun j _ => colW_nonneg ha j) (Finset.mem_univ k)
+  have hVS : variance S volume =
+      ∑ k, ∫ x, x k ^ 2 * (coefB a c e k (sqv x) * coefB a c e k (sqv x)) ∂γ n := by
+    rw [hS]
+    exact hvar _ (fun k => measurable_coefB k) _ (fun k y => abs_coefB_le ha he k y)
+  have hVM : variance M volume = ∑ k, W k ^ 2 := by
+    rw [hM, hvar (fun k _ => colW a k) (fun k => measurable_const) _ hbW]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    rw [integral_mul_const, integral_coord_sq]
+    simp only [W, colW]
+    ring
+  have hcb := fun k => coord_bounds ha hc0 hc he k
+  have hW0 : ∀ k, 0 ≤ W k := fun k => colW_nonneg ha k
+  refine ⟨hVM, ?_, ?_, ?_, ?_⟩
+  · rw [hVS]
+    exact Finset.sum_le_sum fun k _ => (hcb k).1
+  · rw [hVS, Finset.sum_div]
+    refine Finset.sum_le_sum fun k _ => le_trans ?_ (hcb k).1
+    rw [← div_pow]
+    refine pow_le_pow_left₀ (div_nonneg (hW0 k) (by positivity)) ?_ 2
+    simp only [W, Finset.sum_div]
+    refine Finset.sum_le_sum fun t _ => div_le_div_of_nonneg_left (ha t k) (by positivity) ?_
+    have hle : c t k ≤ 1 := (hc t) ▸ Finset.single_le_sum (fun l _ => hc0 t l) (Finset.mem_univ k)
+    linarith [Real.sqrt_le_sqrt (show 1 + 2 * c t k ≤ 3 by linarith)]
+  · rw [hVS, Finset.sum_div]
+    exact Finset.sum_le_sum fun k _ => (hcb k).2.1
+  · rw [hVS, Finset.sum_div, ← Finset.sum_sub_distrib]
+    refine (Finset.abs_sum_le_sum_abs _ _).trans ((Finset.sum_le_sum fun k _ => (hcb k).2.2).trans_eq ?_)
+    rw [Finset.mul_sum]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    rw [show W k = colW a k from rfl, Finset.mul_sum, Finset.mul_sum, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun t _ => by ring
+
+end TensorEngine

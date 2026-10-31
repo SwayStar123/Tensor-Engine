@@ -1,7 +1,7 @@
-/- Gaussian tools for the Adam step under iid N(0, 1) innovations (`claims/adam_sde.py`): the canonical space
-   γ n = N(0, 1)^n, the transfer from an iid family on any probability space, sign flips of coordinates (measure
-   preserving), the moments E y^p (p ≤ 4), and the vanishing of odd terms: E[x_k β(x²)] = 0 and
-   E[(Σ_k x_k β_k(x²)) (Σ_l x_l β'_l(x²))] = Σ_k E[x_k² β_k β'_k]. -/
+/- Tools for the Adam step under iid innovations (`claims/adam_sde.py`): the canonical space μ^n and the transfer
+   from an iid family on any probability space; for a sign-symmetric law μ, coordinate sign flips preserve μ^n, so
+   odd terms vanish: E[x_k β(x²)] = 0 and E[(Σ_k x_k β_k(x²)) (Σ_l x_l β'_l(x²))] = Σ_k E[x_k² β_k β'_k];
+   for μ = N(0, 1) (γ n), the moments E y^p, p ≤ 4. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Probability.HasLaw
 import Mathlib.Probability.Independence.Integration
@@ -20,27 +20,71 @@ abbrev N1 : Measure ℝ := gaussianReal 0 1
 /-- iid N(0, 1) on Fin n. -/
 abbrev γ (n : ℕ) : Measure (Fin n → ℝ) := Measure.pi fun _ => gaussianReal 0 1
 
-variable {n : ℕ}
+variable {n : ℕ} {μ : Measure ℝ} [IsProbabilityMeasure μ]
 
 /-! ### Transfer from an iid family -/
 
+omit [IsProbabilityMeasure μ] in
 lemma hasLaw_vec {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    {ξ : Fin n → Ω → ℝ} (hind : iIndepFun ξ) (hlaw : ∀ k, HasLaw (ξ k) (gaussianReal 0 1)) :
-    HasLaw (fun ω k => ξ k ω) (γ n) := hind.hasLaw_pi hlaw
+    {ξ : Fin n → Ω → ℝ} (hind : iIndepFun ξ) (hlaw : ∀ k, HasLaw (ξ k) μ) :
+    HasLaw (fun ω k => ξ k ω) (Measure.pi fun _ : Fin n => μ) := hind.hasLaw_pi hlaw
 
+omit [IsProbabilityMeasure μ] in
 lemma integral_vec {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    {ξ : Fin n → Ω → ℝ} (hind : iIndepFun ξ) (hlaw : ∀ k, HasLaw (ξ k) (gaussianReal 0 1))
+    {ξ : Fin n → Ω → ℝ} (hind : iIndepFun ξ) (hlaw : ∀ k, HasLaw (ξ k) μ)
     {F : (Fin n → ℝ) → ℝ} (hF : Measurable F) :
-    ∫ ω, F (fun k => ξ k ω) = ∫ x, F x ∂γ n :=
+    ∫ ω, F (fun k => ξ k ω) = ∫ x, F x ∂Measure.pi fun _ : Fin n => μ :=
   (hasLaw_vec hind hlaw).integral_comp hF.aestronglyMeasurable
 
+omit [IsProbabilityMeasure μ] in
 lemma integrable_vec {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    {ξ : Fin n → Ω → ℝ} (hind : iIndepFun ξ) (hlaw : ∀ k, HasLaw (ξ k) (gaussianReal 0 1))
-    {F : (Fin n → ℝ) → ℝ} (hF : Integrable F (γ n)) :
+    {ξ : Fin n → Ω → ℝ} (hind : iIndepFun ξ) (hlaw : ∀ k, HasLaw (ξ k) μ)
+    {F : (Fin n → ℝ) → ℝ} (hF : Integrable F (Measure.pi fun _ : Fin n => μ)) :
     Integrable (fun ω => F (fun k => ξ k ω)) :=
   (hasLaw_vec hind hlaw).integrable_comp hF
 
-/-! ### Sign flips -/
+/-! ### Coordinates of μ^n -/
+
+lemma indep_coords : iIndepFun (fun k (x : Fin n → ℝ) => x k) (Measure.pi fun _ : Fin n => μ) :=
+  iIndepFun_pi (X := fun _ (y : ℝ) => y) (fun _ => aemeasurable_id)
+
+lemma integral_coord (k : Fin n) {f : ℝ → ℝ} (hf : Measurable f) :
+    ∫ x, f (x k) ∂(Measure.pi fun _ : Fin n => μ) = ∫ y, f y ∂μ := by
+  have hm := (measurePreserving_eval (fun _ : Fin n => μ) k).map_eq
+  have h := integral_map (μ := Measure.pi fun _ : Fin n => μ) (φ := fun x : Fin n → ℝ => x k) (f := f)
+    (measurable_pi_apply k).aemeasurable (by rw [hm]; exact hf.aestronglyMeasurable)
+  rw [hm] at h
+  exact h.symm
+
+lemma integrable_coord_comp (k : Fin n) {f : ℝ → ℝ} (hf : Integrable f μ) :
+    Integrable (fun x : Fin n → ℝ => f (x k)) (Measure.pi fun _ : Fin n => μ) :=
+  (measurePreserving_eval (fun _ : Fin n => μ) k).integrable_comp_of_integrable hf
+
+lemma integrable_coord_abs (h1 : Integrable (fun y : ℝ => y) μ) (k : Fin n) :
+    Integrable (fun x : Fin n → ℝ => |x k|) (Measure.pi fun _ : Fin n => μ) :=
+  (integrable_coord_comp k h1).abs
+
+lemma integrable_id_of_sq (h2 : Integrable (fun y : ℝ => y ^ 2) μ) : Integrable (fun y : ℝ => y) μ := by
+  refine Integrable.mono' (h2.add (integrable_const 1)) (by fun_prop) (Filter.Eventually.of_forall fun y => ?_)
+  rw [Real.norm_eq_abs, Pi.add_apply]
+  nlinarith [sq_abs y, abs_nonneg y, sq_nonneg (|y| - 1)]
+
+/-- x_k x_l φ(x) is integrable for a bounded measurable φ when E y² < ∞. -/
+lemma integrable_coord_mul (h2 : Integrable (fun y : ℝ => y ^ 2) μ) {φ : (Fin n → ℝ) → ℝ} (hφ : Measurable φ)
+    {B : ℝ} (hB : ∀ x, |φ x| ≤ B) (k l : Fin n) :
+    Integrable (fun x => x k * x l * φ x) (Measure.pi fun _ : Fin n => μ) := by
+  refine Integrable.mono' (g := fun x => B * (x k ^ 2 + x l ^ 2)) ?_ (by fun_prop) ?_
+  · exact ((integrable_coord_comp k h2).add (integrable_coord_comp l h2)).const_mul B
+  · refine Filter.Eventually.of_forall fun x => ?_
+    rw [Real.norm_eq_abs, abs_mul, abs_mul]
+    have h1 : |x k| * |x l| ≤ x k ^ 2 + x l ^ 2 := by
+      nlinarith [sq_nonneg (|x k| - |x l|), sq_abs (x k), sq_abs (x l), abs_nonneg (x k), abs_nonneg (x l)]
+    have hB0 : 0 ≤ B := (abs_nonneg _).trans (hB x)
+    calc |x k| * |x l| * |φ x| ≤ (x k ^ 2 + x l ^ 2) * B :=
+          mul_le_mul h1 (hB x) (abs_nonneg _) (by positivity)
+      _ = B * (x k ^ 2 + x l ^ 2) := by ring
+
+/-! ### Sign flips of a symmetric law -/
 
 /-- Negate the coordinates in `p`. -/
 def flip (p : Fin n → Prop) [DecidablePred p] : (Fin n → ℝ) ≃ᵐ (Fin n → ℝ) :=
@@ -51,23 +95,90 @@ lemma flip_apply (p : Fin n → Prop) [DecidablePred p] (x : Fin n → ℝ) (j :
   unfold flip
   by_cases h : p j <;> simp [MeasurableEquiv.piCongrRight, h]
 
-lemma mp_neg : MeasurePreserving (fun x : ℝ => -x) N1 N1 :=
-  ⟨measurable_neg, by simpa using gaussianReal_map_neg (μ := 0) (v := 1)⟩
-
-lemma mp_flip (p : Fin n → Prop) [DecidablePred p] : MeasurePreserving (flip p) (γ n) (γ n) := by
-  have h := measurePreserving_pi (fun _ : Fin n => gaussianReal 0 1) (fun _ : Fin n => gaussianReal 0 1)
+lemma integral_flip (hs : μ.map (fun y => -y) = μ) (p : Fin n → Prop) [DecidablePred p]
+    (F : (Fin n → ℝ) → ℝ) : ∫ x, F (flip p x) ∂(Measure.pi fun _ : Fin n => μ) = ∫ x, F x ∂(Measure.pi fun _ => μ) := by
+  have h := measurePreserving_pi (fun _ : Fin n => μ) (fun _ : Fin n => μ)
     (f := fun j => if p j then fun x : ℝ => -x else id)
-    (fun j => by by_cases hj : p j <;> simp [hj, mp_neg, MeasurePreserving.id])
-  convert h using 1
-  funext x j
-  rw [flip_apply]
-  by_cases hj : p j <;> simp [hj]
+    (fun j => by by_cases hj : p j <;> simp [hj, MeasurePreserving.id, show MeasurePreserving (fun x : ℝ => -x) μ μ
+      from ⟨measurable_neg, hs⟩])
+  have hmp : MeasurePreserving (flip p) (Measure.pi fun _ : Fin n => μ) (Measure.pi fun _ => μ) := by
+    convert h using 1
+    funext x j
+    rw [flip_apply]
+    by_cases hj : p j <;> simp [hj]
+  exact hmp.integral_comp' F
 
-lemma integral_flip (p : Fin n → Prop) [DecidablePred p] (F : (Fin n → ℝ) → ℝ) :
-    ∫ x, F (flip p x) ∂γ n = ∫ x, F x ∂γ n :=
-  (mp_flip p).integral_comp' F
+/-- Coordinatewise squares. -/
+def sqv (x : Fin n → ℝ) : Fin n → ℝ := fun k => x k ^ 2
 
-/-! ### Moments -/
+lemma measurable_sqv : Measurable (sqv (n := n)) := by
+  unfold sqv
+  fun_prop
+
+lemma sqv_flip (p : Fin n → Prop) [DecidablePred p] (x : Fin n → ℝ) : sqv (flip p x) = sqv x := by
+  funext j
+  simp only [sqv, flip_apply]
+  split_ifs <;> ring
+
+/-- E[x_k β(x²)] = 0. -/
+lemma integral_odd (hs : μ.map (fun y => -y) = μ) (β : (Fin n → ℝ) → ℝ) (k : Fin n) :
+    ∫ x, x k * β (sqv x) ∂(Measure.pi fun _ : Fin n => μ) = 0 := by
+  have h := integral_flip hs (fun j => j = k) (fun x => x k * β (sqv x))
+  simp only [sqv_flip, flip_apply, ite_true, neg_mul, integral_neg] at h
+  linarith
+
+/-- E[x_i x_j φ(x²)] = 0 for i ≠ j. -/
+lemma integral_cross (hs : μ.map (fun y => -y) = μ) (φ : (Fin n → ℝ) → ℝ) {i j : Fin n} (hij : i ≠ j) :
+    ∫ x, x i * x j * φ (sqv x) ∂(Measure.pi fun _ : Fin n => μ) = 0 := by
+  have h := integral_flip hs (fun k => k = i) (fun x => x i * x j * φ (sqv x))
+  simp only [sqv_flip, flip_apply, ite_true, hij.symm, ite_false, neg_mul, integral_neg] at h
+  linarith
+
+lemma integrable_odd (h1 : Integrable (fun y : ℝ => y) μ) (β : (Fin n → ℝ) → ℝ) (hβ : Measurable β) {M : ℝ}
+    (hM : ∀ y, |β y| ≤ M) (k : Fin n) : Integrable (fun x => x k * β (sqv x)) (Measure.pi fun _ : Fin n => μ) := by
+  refine Integrable.mono' ((integrable_coord_abs h1 k).mul_const M)
+    ((measurable_pi_apply k).mul (hβ.comp measurable_sqv)).aestronglyMeasurable ?_
+  exact Filter.Eventually.of_forall fun x => by
+    rw [Real.norm_eq_abs, abs_mul]
+    exact mul_le_mul_of_nonneg_left (hM _) (abs_nonneg _)
+
+/-- E[Σ_k x_k β_k(x²)] = 0. -/
+lemma integral_odd_sum (hs : μ.map (fun y => -y) = μ) (h1 : Integrable (fun y : ℝ => y) μ)
+    (β : Fin n → (Fin n → ℝ) → ℝ) (hβ : ∀ k, Measurable (β k)) {M : ℝ} (hM : ∀ k y, |β k y| ≤ M) :
+    ∫ x, ∑ k, x k * β k (sqv x) ∂(Measure.pi fun _ : Fin n => μ) = 0 := by
+  rw [integral_finsetSum _ fun k _ => integrable_odd h1 _ (hβ k) (hM k) k]
+  exact Finset.sum_eq_zero fun k _ => integral_odd hs _ k
+
+/-- E[(Σ_k x_k β_k(x²)) (Σ_l x_l β'_l(x²))] = Σ_k E[x_k² β_k β'_k]: the cross terms vanish. -/
+lemma integral_odd_mul (hs : μ.map (fun y => -y) = μ) (h2 : Integrable (fun y : ℝ => y ^ 2) μ)
+    (β β' : Fin n → (Fin n → ℝ) → ℝ) (hβ : ∀ k, Measurable (β k))
+    (hβ' : ∀ k, Measurable (β' k)) {M M' : ℝ} (hM : ∀ k y, |β k y| ≤ M) (hM' : ∀ k y, |β' k y| ≤ M') :
+    ∫ x, (∑ k, x k * β k (sqv x)) * (∑ l, x l * β' l (sqv x)) ∂(Measure.pi fun _ : Fin n => μ) =
+      ∑ k, ∫ x, x k ^ 2 * (β k (sqv x) * β' k (sqv x)) ∂(Measure.pi fun _ : Fin n => μ) := by
+  have hm : ∀ k l, Measurable fun x : Fin n → ℝ => β k (sqv x) * β' l (sqv x) := fun k l =>
+    ((hβ k).comp measurable_sqv).mul ((hβ' l).comp measurable_sqv)
+  have hb : ∀ k l (x : Fin n → ℝ), |β k (sqv x) * β' l (sqv x)| ≤ M * M' := fun k l x => by
+    rw [abs_mul]
+    exact mul_le_mul (hM k _) (hM' l _) (abs_nonneg _) ((abs_nonneg _).trans (hM k (sqv x)))
+  have hexp : ∀ x : Fin n → ℝ, (∑ k, x k * β k (sqv x)) * (∑ l, x l * β' l (sqv x)) =
+      ∑ k, ∑ l, x k * x l * (β k (sqv x) * β' l (sqv x)) := fun x => by
+    rw [Finset.sum_mul_sum]
+    exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun l _ => by ring
+  simp_rw [hexp]
+  rw [integral_finsetSum _ fun k _ => integrable_finsetSum _ fun l _ =>
+    integrable_coord_mul h2 (hm k l) (hb k l) k l]
+  refine Finset.sum_congr rfl fun k _ => ?_
+  rw [integral_finsetSum _ fun l _ => integrable_coord_mul h2 (hm k l) (hb k l) k l,
+    Finset.sum_eq_single k (fun l _ hlk => integral_cross hs (fun y => β k y * β' l y) (Ne.symm hlk))
+      (by simp)]
+  congr 1
+  funext x
+  ring
+
+/-! ### N(0, 1) -/
+
+lemma gauss_symm : N1.map (fun y => -y) = N1 := by
+  simpa using gaussianReal_map_neg (μ := 0) (v := 1)
 
 lemma integrable_pow_gauss (p : ℕ) : Integrable (fun y : ℝ => y ^ p) N1 :=
   integrable_pow_of_mem_interior_integrableExpSet (by simp [integrableExpSet_fun_id_gaussianReal]) p
@@ -111,107 +222,15 @@ lemma integral_poly (A B C D E : ℝ) :
   simp
   ring
 
-/-! ### Coordinates of γ n -/
-
-lemma indep_coords : iIndepFun (fun k (x : Fin n → ℝ) => x k) (γ n) :=
-  iIndepFun_pi (X := fun _ (y : ℝ) => y) (fun _ => aemeasurable_id)
-
-lemma integral_coord (k : Fin n) {f : ℝ → ℝ} (hf : Measurable f) : ∫ x, f (x k) ∂γ n = ∫ y, f y ∂N1 := by
-  have hm := (measurePreserving_eval (fun _ : Fin n => gaussianReal 0 1) k).map_eq
-  have h := integral_map (μ := γ n) (φ := fun x : Fin n → ℝ => x k) (f := f)
-    (measurable_pi_apply k).aemeasurable (by rw [hm]; exact hf.aestronglyMeasurable)
-  rw [hm] at h
-  exact h.symm
-
-lemma integrable_coord_comp (k : Fin n) {f : ℝ → ℝ} (hf : Integrable f N1) :
-    Integrable (fun x : Fin n → ℝ => f (x k)) (γ n) :=
-  (measurePreserving_eval (fun _ : Fin n => gaussianReal 0 1) k).integrable_comp_of_integrable hf
-
 lemma integrable_coord_pow (k : Fin n) (p : ℕ) : Integrable (fun x : Fin n → ℝ => x k ^ p) (γ n) :=
   integrable_coord_comp k (integrable_pow_gauss p)
-
-lemma integrable_coord_abs (k : Fin n) : Integrable (fun x : Fin n → ℝ => |x k|) (γ n) := by
-  simpa using (integrable_coord_pow k 1).abs
 
 lemma integral_coord_sq (k : Fin n) : ∫ x, x k ^ 2 ∂γ n = 1 :=
   (integral_coord k (by fun_prop : Measurable fun y : ℝ => y ^ 2)).trans moment2
 
-/-- x_k x_l φ(x) is integrable for a bounded measurable φ. -/
-lemma integrable_coord_mul {φ : (Fin n → ℝ) → ℝ} (hφ : Measurable φ) {B : ℝ} (hB : ∀ x, |φ x| ≤ B)
-    (k l : Fin n) : Integrable (fun x => x k * x l * φ x) (γ n) := by
-  refine Integrable.mono' (g := fun x => B * (x k ^ 2 + x l ^ 2)) ?_ (by fun_prop) ?_
-  · exact ((integrable_coord_pow k 2).add (integrable_coord_pow l 2)).const_mul B
-  · refine Filter.Eventually.of_forall fun x => ?_
-    rw [Real.norm_eq_abs, abs_mul, abs_mul]
-    have h1 : |x k| * |x l| ≤ x k ^ 2 + x l ^ 2 := by
-      nlinarith [sq_nonneg (|x k| - |x l|), sq_abs (x k), sq_abs (x l), abs_nonneg (x k), abs_nonneg (x l)]
-    have hB0 : 0 ≤ B := (abs_nonneg _).trans (hB x)
-    calc |x k| * |x l| * |φ x| ≤ (x k ^ 2 + x l ^ 2) * B :=
-          mul_le_mul h1 (hB x) (abs_nonneg _) (by positivity)
-      _ = B * (x k ^ 2 + x l ^ 2) := by ring
-
 lemma integrable_sq_mul_bdd (k : Fin n) {φ : (Fin n → ℝ) → ℝ} (hφ : Measurable φ) {B : ℝ}
     (hB : ∀ x, |φ x| ≤ B) : Integrable (fun x => x k ^ 2 * φ x) (γ n) := by
-  simpa [sq] using integrable_coord_mul hφ hB k k
-
-/-! ### Odd terms vanish -/
-
-/-- Coordinatewise squares. -/
-def sqv (x : Fin n → ℝ) : Fin n → ℝ := fun k => x k ^ 2
-
-lemma measurable_sqv : Measurable (sqv (n := n)) := by
-  unfold sqv
-  fun_prop
-
-lemma sqv_flip (p : Fin n → Prop) [DecidablePred p] (x : Fin n → ℝ) : sqv (flip p x) = sqv x := by
-  funext j
-  simp only [sqv, flip_apply]
-  split_ifs <;> ring
-
-/-- E[x_k β(x²)] = 0. -/
-lemma integral_odd (β : (Fin n → ℝ) → ℝ) (k : Fin n) : ∫ x, x k * β (sqv x) ∂γ n = 0 := by
-  have h := integral_flip (fun j => j = k) (fun x => x k * β (sqv x))
-  simp only [sqv_flip, flip_apply, ite_true, neg_mul, integral_neg] at h
-  linarith
-
-/-- E[x_i x_j φ(x²)] = 0 for i ≠ j. -/
-lemma integral_cross (φ : (Fin n → ℝ) → ℝ) {i j : Fin n} (hij : i ≠ j) :
-    ∫ x, x i * x j * φ (sqv x) ∂γ n = 0 := by
-  have h := integral_flip (fun k => k = i) (fun x => x i * x j * φ (sqv x))
-  simp only [sqv_flip, flip_apply, ite_true, hij.symm, ite_false, neg_mul, integral_neg] at h
-  linarith
-
-lemma integrable_odd (β : (Fin n → ℝ) → ℝ) (hβ : Measurable β) {M : ℝ} (hM : ∀ y, |β y| ≤ M) (k : Fin n) :
-    Integrable (fun x => x k * β (sqv x)) (γ n) := by
-  refine Integrable.mono' ((integrable_coord_abs k).mul_const M)
-    ((measurable_pi_apply k).mul (hβ.comp measurable_sqv)).aestronglyMeasurable ?_
-  exact Filter.Eventually.of_forall fun x => by
-    rw [Real.norm_eq_abs, abs_mul]
-    exact mul_le_mul_of_nonneg_left (hM _) (abs_nonneg _)
-
-/-- E[(Σ_k x_k β_k(x²)) (Σ_l x_l β'_l(x²))] = Σ_k E[x_k² β_k β'_k]: the cross terms vanish. -/
-lemma integral_odd_mul (β β' : Fin n → (Fin n → ℝ) → ℝ) (hβ : ∀ k, Measurable (β k))
-    (hβ' : ∀ k, Measurable (β' k)) {M M' : ℝ} (hM : ∀ k y, |β k y| ≤ M) (hM' : ∀ k y, |β' k y| ≤ M') :
-    ∫ x, (∑ k, x k * β k (sqv x)) * (∑ l, x l * β' l (sqv x)) ∂γ n =
-      ∑ k, ∫ x, x k ^ 2 * (β k (sqv x) * β' k (sqv x)) ∂γ n := by
-  have hm : ∀ k l, Measurable fun x : Fin n → ℝ => β k (sqv x) * β' l (sqv x) := fun k l =>
-    ((hβ k).comp measurable_sqv).mul ((hβ' l).comp measurable_sqv)
-  have hb : ∀ k l (x : Fin n → ℝ), |β k (sqv x) * β' l (sqv x)| ≤ M * M' := fun k l x => by
-    rw [abs_mul]
-    exact mul_le_mul (hM k _) (hM' l _) (abs_nonneg _) ((abs_nonneg _).trans (hM k (sqv x)))
-  have hexp : ∀ x : Fin n → ℝ, (∑ k, x k * β k (sqv x)) * (∑ l, x l * β' l (sqv x)) =
-      ∑ k, ∑ l, x k * x l * (β k (sqv x) * β' l (sqv x)) := fun x => by
-    rw [Finset.sum_mul_sum]
-    exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun l _ => by ring
-  simp_rw [hexp]
-  rw [integral_finsetSum _ fun k _ => integrable_finsetSum _ fun l _ =>
-    integrable_coord_mul (hm k l) (hb k l) k l]
-  refine Finset.sum_congr rfl fun k _ => ?_
-  rw [integral_finsetSum _ fun l _ => integrable_coord_mul (hm k l) (hb k l) k l,
-    Finset.sum_eq_single k (fun l _ hlk => integral_cross (fun y => β k y * β' l y) (Ne.symm hlk)) (by simp)]
-  congr 1
-  funext x
-  ring
+  simpa [sq] using integrable_coord_mul (integrable_pow_gauss 2) hφ hB k k
 
 /-! ### The update closed form -/
 
