@@ -9,7 +9,6 @@ import math
 import pickle
 import re
 import statistics
-import subprocess
 import types
 from pathlib import Path
 
@@ -22,15 +21,15 @@ import experiments.hdit_diffusion as hd
 import experiments.hdit_transfer as ht
 import tensor_engine
 from experiments import hf_transfer as hf
-from tensor_engine import Undetermined
+from tensor_engine import Mono, Undetermined
 from tests.test_hf_transfer import InlinePool, bowl
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 P = ht.Protocol()
 PROXY = P.proxy
-TOY = ht.Protocol(steps=2, batch=2, val_images=10, test_images=10, radius=1, max_extensions=0, max_shifts=0,
-                  engine_axes=("width_outer", "width_mid"))
+TOY = ht.Protocol(steps=2, batch=2, val_images=10, test_images=10, radius=1, max_extensions=0, max_shifts=0)
+TOY_AXES = ("width_outer", "width_mid")           # the toy engine traces the two width axes only (faster to derive)
 INF = math.inf
 ARMS3, ARMS2 = ("sp", "mup", "engine"), ("sp", "engine")
 
@@ -393,10 +392,23 @@ def test_sp_init_refuses_a_nonzero_matrix_that_is_not_an_nn_linear():
 
 # ---------------------------------------------------------------- the engine arm (toy derivation: two width axes)
 
+def toy_bases(p):
+    return {axis: v for axis, v in zip(ht.AXES, p.proxy) if axis in TOY_AXES}
+
+
+@pytest.fixture(autouse=True)
+def toy_engine(request, monkeypatch):
+    """Every test but the slow ones (which use the registered four axes) traces the two width axes."""
+    if request.node.get_closest_marker("slow") is None:
+        monkeypatch.setattr(ht, "engine_bases", toy_bases)
+
+
 @pytest.fixture(scope="module")
 def toy():
     """A real derivation of HDiT's two width axes (about 15 s; the four-axis one, about 90 s, is slow-marked)."""
-    return ht.derive_engine(TOY)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ht, "engine_bases", toy_bases)
+        return ht.derive_engine(TOY)
 
 
 def toy_setup(derived):
@@ -404,10 +416,14 @@ def toy_setup(derived):
 
 
 def test_the_report_pins_what_the_engine_rests_on(toy):
-    for heading in ("Traced axes (base values)", "Stated assumptions", "Coupled entries", "Rules"):
+    for heading in ("Traced axes (base values)", "Base init", "Stated assumptions", "Coupled entries",
+                    "Joint optimality unchecked", "Derived free factors", "Rules"):
         assert heading in toy.report
     assert "width_outer 32, width_mid 64" in toy.report and "merge.proj.weight" in toy.report
     assert toy.report.startswith("Traced axes") and toy.report.endswith("\n")
+    traced = ht.trace_engine(TOY)
+    for name, (kind, value) in traced.base_init.items():
+        assert f"- {name}: {kind} {value!r}\n" in toy.report                       # every init std, at full precision
 
 
 def test_a_worker_retraces_the_same_engine_init_as_the_driver(toy):
@@ -509,25 +525,50 @@ def synthetic_cifar(root):
     return str(folder)
 
 
-def test_no_arm_clips_and_every_arm_sees_the_same_training_batches_for_a_seed(toy, monkeypatch, tmp_path):
+def test_every_arm_steps_on_the_raw_gradient_and_sees_the_same_training_batches_for_a_seed(toy, monkeypatch, tmp_path):
     root = synthetic_cifar(tmp_path)
-    calls, seen, running = [], {}, []
-    monkeypatch.setattr(torch.nn.utils, "clip_grad_norm_", lambda *args: calls.append(1))
-    real = ht.step_batch
+    nets, raw, steps, seen, running = [], {}, [], {}, []
+    real_make, real_loss, real_batch, real_step = ht.make_arm, ht.loss_fn, ht.step_batch, torch.optim.AdamW.step
 
-    def spy(images, seed, step, n):
-        batch = real(images, seed, step, n)
-        seen.setdefault((running[0], seed), []).append((step, batch))
-        return batch
+    def make(*args):
+        net, optimizer = real_make(*args)
+        nets.append(net)
+        return net, optimizer
 
-    monkeypatch.setattr(ht, "step_batch", spy)
+    def loss(output, eps):
+        value = real_loss(output, eps)
+        if value.requires_grad:                              # the raw gradient of this step, before any backward
+            params = list(nets[-1].parameters())
+            raw.update(zip(map(id, params), torch.autograd.grad(value, params, retain_graph=True)))
+        return value
+
+    def step(self, *args, **kwargs):                         # the gradient the optimizer is handed
+        steps.append([torch.equal(p.grad, raw[id(p)]) for g in self.param_groups for p in g["params"]])
+        return real_step(self, *args, **kwargs)
+
+    def batch(images, seed, step_index, n):
+        out = real_batch(images, seed, step_index, n)
+        seen.setdefault((running[0], seed), []).append((step_index, out))
+        return out
+
+    def halve(parameters, *args, **kwargs):                  # any clipping reached through torch would change grads
+        for p in parameters:
+            p.grad.mul_(0.5)
+        return torch.tensor(2.0)
+
+    monkeypatch.setattr(ht, "make_arm", make)
+    monkeypatch.setattr(ht, "loss_fn", loss)
+    monkeypatch.setattr(ht, "step_batch", batch)
+    monkeypatch.setattr(torch.optim.AdamW, "step", step)
+    monkeypatch.setattr(torch.nn.utils, "clip_grad_norm_", halve)
+    monkeypatch.setattr(torch.nn.utils, "clip_grad_value_", halve)
     cond = (64, 128, 1, 1)
     for arm in ARMS3:
         running[:] = [arm]
         for seed in (1, 2):
             record = ht.train(TOY, ht.Point(arm, cond, -18, seed), root, toy.rules, toy.factors)
             assert not record["diverged"] and 0 < record["val"] < 10 and 0 < record["test"] < 10
-    assert not calls
+    assert len(steps) == len(ARMS3) * 2 * TOY.steps and all(ok and all(ok) for ok in steps)
     for seed in (1, 2):
         reference = seen["sp", seed]
         assert [step for step, _ in reference] == [0, 1]
@@ -551,12 +592,18 @@ def test_a_batch_is_a_function_of_seed_and_step_only_not_of_the_init_rng(tmp_pat
     assert not torch.equal(first[1], hd.step_batch(images, 4, 5, 4)[1])
 
 
-def test_validation_and_test_batches_are_fixed_and_cover_every_image(tmp_path):
+def test_validation_and_test_batches_are_fixed_and_cover_every_image_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(ht, "EVAL_CHUNK", 3)
     data = ht.load_data(synthetic_cifar(tmp_path), 10, 10)
     again = ht.eval_chunks(data.images, "val", hf.VAL_SEED)
-    assert len(data.val) == len(data.test) == 1 and sum(len(e) for _, e in data.val) == 10
-    assert torch.equal(data.val[0][1], again[0][1]) and torch.equal(data.val[0][0][0], again[0][0][0])
+    assert len(data.val) == len(data.test) == 4 and sum(len(e) for _, e in data.val) == 10
+    assert all(torch.equal(a[1], b[1]) and torch.equal(a[0][0], b[0][0]) for a, b in zip(data.val, again))
     assert not torch.equal(data.val[0][1], data.test[0][1])
+    monkeypatch.setattr(hd, "diffusion_batch", lambda x0, generator: ((x0, x0[:, :1, 0, 0]), x0))   # eps = the image
+    for split in ("val", "test"):
+        got = [tuple(image.flatten().tolist()) for _, eps in ht.eval_chunks(data.images, split, 0) for image in eps]
+        want = [tuple(hd.pixels(image).flatten().tolist()) for image in getattr(data.images, split)]
+        assert sorted(got) == sorted(want) and len(set(want)) == 10                     # every index, exactly once
 
 
 # ---------------------------------------------------------------- refusals
@@ -564,7 +611,8 @@ def test_validation_and_test_batches_are_fixed_and_cover_every_image(tmp_path):
 @pytest.fixture
 def real_derivation(toy, monkeypatch):
     """`hdit_engine` with its derivation replaced by an issue-free stand-in (tests pass the rules to use)."""
-    derivation = types.SimpleNamespace(issues=[], factors=toy.factors, stated=["s"], coupled={})
+    derivation = types.SimpleNamespace(issues=[], factors=toy.factors, stated=["s"], coupled={},
+                                       joint_optimality_unchecked=[])
     monkeypatch.setattr(hd, "derive", lambda graph: derivation)
     return derivation
 
@@ -607,6 +655,31 @@ def test_engine_accepts_a_frozen_parameter_that_has_no_step(toy, real_derivation
     assert ht.derive_engine(TOY).rules[name] is frozen
 
 
+def test_the_report_pins_the_init_draw_the_factors_and_the_unchecked_notes(toy, real_derivation, monkeypatch, tmp_path):
+    patched(monkeypatch, toy.rules)
+    pinned = ht.derive_engine(TOY)
+    runs = []
+    monkeypatch.setattr(ht, "train", landscape_train())
+    ht.execute(InlinePool(), TOY, tmp_path, "unused", pinned)
+    variants = {}
+    monkeypatch.setattr(hd, "TRACE_SEED", 1)                                       # another draw of the init stds
+    variants["draw"] = ht.derive_engine(TOY)
+    monkeypatch.setattr(hd, "TRACE_SEED", 0)
+    for name, change in (("factors", {"factors": {"mid.0.scale": Mono.of(depth_mid=-1)}}),
+                         ("unchecked", {"joint_optimality_unchecked": ["synthetic note"]}),
+                         ("coupled", {"coupled": {"mu[x]": "synthetic"}})):
+        monkeypatch.setattr(hd, "derive", lambda graph, change=change: types.SimpleNamespace(
+            **{**vars(real_derivation), **change}))
+        variants[name] = ht.derive_engine(TOY)
+    assert "mid.0.scale: depth_mid" in variants["factors"].report and "synthetic note" in variants["unchecked"].report
+    assert "mu[x]: synthetic" in variants["coupled"].report
+    for name, derived in variants.items():
+        assert derived.report != pinned.report, name
+        with pytest.raises(ValueError, match="engine.txt differs"):
+            ht.execute(InlinePool(), TOY, tmp_path, "unused", derived)
+    ht.execute(InlinePool(), TOY, tmp_path, "unused", pinned)                       # the pinned one resumes
+
+
 def test_the_results_directory_refuses_a_different_protocol_budget_or_engine_report(tmp_path, monkeypatch):
     run_synthetic(tmp_path, monkeypatch, landscape_train())
     monkeypatch.setattr(ht, "train", landscape_train())
@@ -639,50 +712,61 @@ def test_runs_of_different_engine_trees_are_refused_by_the_run_and_the_analysis(
         stale["code"]["tree"] = "f" * 40
         path.write_text(json.dumps(stale))
     ht.analyze(tmp_path)
+    assert [path.name for path in ht.plot(tmp_path)] == ["hdit_loss.png", "hdit_optimum.png"]   # one, if not current
     with pytest.raises(ValueError, match="different tensor_engine trees"):
         ht.execute(InlinePool(), P, tmp_path, "unused", SYNTHETIC)
 
 
-def git(repo, *args):
-    config = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
-    done = subprocess.run(["git", "-C", str(repo), *config, *args], check=True, capture_output=True, text=True)
-    return done.stdout.strip()
+def test_the_plot_refuses_runs_of_different_engine_trees(tmp_path, monkeypatch):
+    run_synthetic(tmp_path, monkeypatch, landscape_train(), dataclasses.replace(P, sweeps=("lm",)))
+    victim = next((tmp_path / "runs").glob("*_engine_*.json"))
+    record = json.loads(victim.read_text())
+    record["code"]["tree"] = "f" * 64
+    victim.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match="different tensor_engine trees"):
+        ht.plot(tmp_path)
 
 
-def test_tree_hash_names_tensor_engine_and_a_dirty_engine_is_detected(tmp_path):
-    (tmp_path / "tensor_engine").mkdir()
-    (tmp_path / "experiments").mkdir()
-    (tmp_path / "tensor_engine" / "a.py").write_text("1")
-    (tmp_path / "experiments" / "b.py").write_text("1")
-    git(tmp_path, "init")
-    git(tmp_path, "add", ".")
-    git(tmp_path, "commit", "-m", "init")
-    experiments = tmp_path / "experiments"
-    tree = git(tmp_path, "rev-parse", "HEAD:tensor_engine")
-    assert ht.tree_hash.__wrapped__(experiments) == tree and not ht.engine_dirty(experiments)
-    (experiments / "b.py").write_text("2")                                              # elsewhere: the engine is clean
-    assert not ht.engine_dirty(experiments) and ht.tree_hash.__wrapped__(experiments) == tree
-    (tmp_path / "tensor_engine" / "a.py").write_text("2")
-    assert ht.engine_dirty(experiments)
-    git(tmp_path, "commit", "-am", "change")
-    assert ht.tree_hash.__wrapped__(experiments) != tree and not ht.engine_dirty(experiments)
+def test_a_muP_run_file_at_the_proxy_is_refused_since_the_proxy_is_sps(tmp_path, monkeypatch):
+    runs = run_synthetic(tmp_path, monkeypatch, landscape_train(), dataclasses.replace(P, sweeps=("lm",)))
+    sp = ht.Point("sp", PROXY, -18, 1)
+    stray = {**json.loads(ht.run_path(tmp_path, sp).read_text()), "arm": "mup"}
+    ht.run_path(tmp_path, ht.Point("mup", PROXY, -18, 1)).write_text(json.dumps(stray))
+    for call in (lambda: ht.load_runs(tmp_path, P), lambda: ht.analyze(tmp_path)):
+        with pytest.raises(ValueError, match="muP runs at the proxy"):
+            call()
+    assert runs[("mup", *PROXY)] is runs[("sp", *PROXY)]
 
 
-def test_the_cli_refuses_to_run_with_a_dirty_engine_before_deriving(monkeypatch, capsys):
-    monkeypatch.setattr(ht, "engine_dirty", lambda: True)
+def test_a_mup_with_dropped_seeds_reads_only_seed_1_of_sps_proxy_runs(tmp_path, monkeypatch):
+    runs = run_synthetic(tmp_path, monkeypatch, landscape_train(seconds=60.0, seed_shift={"sp": 0.5}),
+                         dataclasses.replace(P, sweeps=("wo",)))
+    budget = ht.read_budget(tmp_path)
+    assert budget.mup_seeds == (1,)
+    fits = ht.sweep_fits(runs, P, budget, "wo")
+    assert fits["sp"][0].optimum == pytest.approx(-9.0) and len(fits["sp"][0].seed_optima) == 3
+    assert fits["mup"][0].optimum == pytest.approx(-9.5) and fits["mup"][0].seed_optima == pytest.approx([-9.5])
+    assert {s for _, s in runs[("mup", *PROXY)]} == {1, 2, 3}                    # SP's seeds 2 and 3 are there, unread
+    spread = ht.proxy_spread(runs, dataclasses.replace(P, sweeps=("wo",)), budget)
+    assert spread["sd"]["mup"] is None and spread["sd"]["sp"] == pytest.approx(0.5)
+
+
+def test_the_cli_refuses_a_data_folder_without_the_cifar_batches_before_deriving(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(ht, "run", lambda *args: pytest.fail("a derivation was started"))
+    (tmp_path / "data_batch_1").write_bytes(b"")
     with pytest.raises(SystemExit):
-        ht.main(["run"])
-    assert "uncommitted changes" in capsys.readouterr().err
+        ht.main(["run", "--data", str(tmp_path)])
+    err = capsys.readouterr().err
+    assert "lacks" in err and "data_batch_2" in err and "data_batch_1" not in err
 
 
-def test_the_cli_builds_the_registered_protocol(monkeypatch):
+def test_the_cli_builds_the_registered_protocol(tmp_path, monkeypatch):
     seen = []
-    monkeypatch.setattr(ht, "engine_dirty", lambda: False)
     monkeypatch.setattr(ht, "run", lambda *args: seen.append(args))
-    ht.main(["run", "--data", "cifar", "--out", "o", "--workers", "2"])
-    ht.main(["run", "--steps", "5", "--sweeps", "wo", "lm"])
-    assert seen[0] == (P, "o", "cifar", 2) and P.steps == 300 and P.batch == 32
+    root = synthetic_cifar(tmp_path)
+    ht.main(["run", "--data", root, "--out", "o", "--workers", "2"])
+    ht.main(["run", "--data", root, "--steps", "5", "--sweeps", "wo", "lm"])
+    assert seen[0] == (P, "o", root, 2) and P.steps == 300 and P.batch == 32
     assert seen[1][0] == dataclasses.replace(P, steps=5, sweeps=("wo", "lm")) and seen[1][3] == 4
 
 
@@ -764,6 +848,14 @@ def test_a_noisy_proxy_is_labelled_without_changing_a_verdict(tmp_path, monkeypa
     assert "[noisy proxy]" in text and "Noisy proxy: yes" in text and "SD 0.50" in text
 
 
+def test_a_proxy_whose_engine_has_no_seed_spread_is_undetermined_not_quiet(tmp_path, monkeypatch):
+    summary = analyze_landscape(tmp_path, monkeypatch, diverge=("engine",))
+    assert summary["proxy"]["sd"]["engine"] is None and summary["proxy"]["noisy_proxy"] is None
+    assert all(s["noisy_proxy"] is None for s in summary["sweeps"].values())
+    text = ht.format_summary(summary)
+    assert "Noisy proxy: undetermined" in text and "[noisy proxy]" not in text
+
+
 def test_seeds_that_straddle_a_threshold_make_the_engine_verdict_noise_limited_and_not_a_pass(tmp_path, monkeypatch):
     summary = analyze_landscape(tmp_path, monkeypatch, engine_seed_width=(0.0, 0.0, 0.6))
     wo = summary["sweeps"]["wo"]
@@ -781,6 +873,8 @@ def test_overall_needs_all_nine_sweeps_to_pass_and_lists_uninformative_passes():
     nine = {name: sweep("pass") for name in ht.SWEEPS}
     assert ht.overall(nine)["transfers_along_every_axis_and_pair"] is True
     assert ht.overall({**nine, "lo": sweep("pass", informative=False)})["uninformative_passes"] == ["lo"]
+    noisy = ht.overall({**nine, "lo": sweep("pass (noise-limited)", informative=False)})
+    assert noisy["uninformative_passes"] == [] and "lo" in noisy["failing"]       # a noise-limited pass is no pass
     assert ht.overall({**nine, "lo": sweep("fail")}) == {
         "transfers_along_every_axis_and_pair": False, "failing": ["lo"], "uninformative_passes": [], "incomplete": []}
     assert ht.overall({**nine, "lo": sweep("pass (noise-limited)")})["transfers_along_every_axis_and_pair"] is False
@@ -856,7 +950,7 @@ def test_a_real_run_record_has_the_registered_fields(toy, tmp_path):
     record = ht.train(TOY, point, synthetic_cifar(tmp_path), toy.rules, toy.factors)
     assert set(record) == {"arm", "condition", "log2_lr", "seed", "steps", "val", "test", "diverged", "seconds", "code"}
     assert record["steps"] == TOY.steps and re.fullmatch("[0-9a-f]{40}", record["code"]["commit"])
-    assert re.fullmatch("[0-9a-f]{40}", record["code"]["tree"]) and isinstance(record["code"]["dirty"], bool)
+    assert record["code"]["tree"] == hf.tree_hash() and isinstance(record["code"]["dirty"], bool)
 
 
 def test_a_diverging_run_records_no_losses_and_flags_divergence(toy, tmp_path):
@@ -926,10 +1020,24 @@ def test_the_spawn_pool_path_runs_a_single_point(toy, tmp_path):
     root = synthetic_cifar(tmp_path)
     out = tmp_path / "out"
     with hf.spawn_pool(1) as pool:
-        job = (TOY, root, toy.rules, toy.factors, str(out), ht.Point("engine", PROXY, -18, 1))
+        job = (TOY, root, toy.rules, toy.factors, str(out), ht.Point("sp", PROXY, -18, 1), hf.tree_hash())
         (out / "runs").mkdir(parents=True)
         point, record = pool.submit(ht._execute, job).result()
-    assert point == job[-1] and ht.run_path(out, point).exists() and not record["diverged"]
+        assert point == job[-2] and ht.run_path(out, point).exists() and not record["diverged"]
+        assert record["code"]["tree"] == hf.tree_hash()                     # the worker's hash is the driver's
+        with pytest.raises(RuntimeError, match="is not the driver's"):
+            pool.submit(ht._execute, (*job[:-1], "0" * 64)).result()
+
+
+def test_every_job_carries_the_launch_tree_hash_and_a_worker_on_another_tree_refuses(tmp_path, monkeypatch):
+    jobs = []
+    worker = ht._execute
+    monkeypatch.setattr(ht, "_execute", lambda job: jobs.append(job) or worker(job))
+    run_synthetic(tmp_path, monkeypatch, landscape_train(), dataclasses.replace(P, sweeps=("lm",)))
+    assert len(jobs) > 20 and {job[-1] for job in jobs} == {hf.tree_hash()}
+    monkeypatch.setattr(ht, "train", lambda *args: pytest.fail("a run started on the wrong tree"))
+    with pytest.raises(RuntimeError, match="is not the driver's"):
+        worker((*jobs[0][:-1], "0" * 64))
 
 
 # ---------------------------------------------------------------- the real four-axis derivation

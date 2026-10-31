@@ -222,3 +222,29 @@ proxy's 53 s.
 - Before any run: amended after independent review (items 1–9 and nits): engine pin and coupled entries; engine-only
   verdicts plus an informative flag; `wm_lm` added; budget drops never touch a gated sweep; (seed, step)-keyed data;
   Gaussian SP / μP init; engine-vs-μP differences; proxy-noise and below-proxy reporting; wording.
+- 2026-11-01, before any run, implementation decision where the spec was open: the budget's load factor f is the median
+  over the pooled SP and Engine proxy seed-1 grids (extensions included), not per arm.
+- 2026-11-01, before any run, implementation decision where the spec was open: the noisy-proxy SD is the sample SD
+  (ddof = 1) of the engine's per-seed proxy optima; with fewer than two it is undetermined, reported as such, and no
+  sweep is labelled. `uninformative_passes` lists plain passes only (a noise-limited pass is no pass).
+- 2026-11-01, before any run, implementation decision where the spec was open: `trace_hdit` is seeded (TRACE_SEED = 0),
+  so every worker re-traces to the same engine init stds. All seeds therefore share one init-std realization (the
+  engine's `init_` draws at that trace's sample std; the seed sets only the weights' draw), and the "up to 3.2%" figure
+  above is re-stated from `engine.txt` at pin time. `engine.txt` also pins the base init stds, the derived free
+  factors, `joint_optimality_unchecked` and the coupled entries, so a changed draw or factor is refused.
+- 2026-11-01, before any run, implementation decision where the spec was open: `trace_hdit` resets the global torch RNG
+  (`torch.manual_seed`), so every caller's RNG state changes, including `coord_check_axes`'s.
+- 2026-11-01, before any run, implementation decision where the spec was open: "Engine vs SP transfer" is reported only;
+  no gate, verdict or the overall line reads it (labelled so in `CLAIMS`).
+- 2026-11-01, before any run, implementation decision where the spec was open: the tree hash is one definition shared
+  with `coord_check_axes`, `hf_transfer.tree_hash` (SHA-256 of the imported `tensor_engine/` files as on disk, so it
+  names the code that ran, committed or not; the dirty flag is still recorded). The driver reads it once at launch,
+  every job carries it and a worker refuses to run on another; the git-tree hash and the dirty-engine refusal are gone.
+- 2026-11-01, before any run, implementation decision where the spec was open: with muP seeds dropped to seed 1, muP's
+  proxy fit and SD read only seed 1 of SP's shared proxy runs (SP's seeds 2 and 3 stay SP's); a muP run file at the
+  proxy is refused.
+- 2026-11-01, before any run, implementation decision where the spec was open (behaviour-neutral): `hf_transfer`'s
+  helpers are public beyond `write_atomic` / `json_safe` / `drive` (`grid_centres`, `loss_row`, `tuned_row`, `claim`,
+  `optimum_shift`, `finite`, `fmt`, `span`, `check_adamw_executable`, `width_role`, `tree_hash`, ...), `gate` is split
+  into `_verdict` / `_engine_noise` / `engine_verdict`, and the images are held as uint8 and converted per batch
+  (identical values, a quarter of the memory per worker).

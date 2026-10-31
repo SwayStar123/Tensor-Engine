@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import importlib.metadata
 import json
 import math
@@ -36,6 +37,7 @@ from torch import nn
 
 from experiments.tinystories import path as default_shard
 from experiments.tinystories import splits, windows
+import tensor_engine
 from tensor_engine import ADAM, Undetermined, derive, format_table, parameterize, trace
 
 MODELS = ("llama", "vit")
@@ -185,7 +187,8 @@ def seed1_optimum(val, lo: int, hi: int) -> float | None:
 def grid_centres(conds: list, distance: Callable, p, val_of: Callable) -> tuple[dict[tuple, int | None], set[tuple]]:
     """Grid centre (index) of each condition (outward from the proxy `p.proxy`), None while the nearest earlier
     condition's seed-1 grid is unfinished, and the conditions that never get one: that grid has no finite seed-1 loss
-    (or itself has no centre). `distance(a, b)` is the octave distance between conditions, `val_of(c)` the val losses."""
+    (or itself has no centre). `distance(a, b)` is the octave distance between conditions, `val_of(c)` the val
+    losses."""
     out: dict[tuple, int | None] = {}
     dead: set[tuple] = set()
     for i, cond in enumerate(conds):
@@ -519,6 +522,14 @@ def derived_rules(derivation, optimizer) -> dict:
     return rules
 
 
+def check_adamw_executable(rules: dict) -> None:
+    """Refuse a rule that has a step torch AdamW cannot execute (frozen parameters, `lr` None, are exempt)."""
+    unsupported = [name for name, rule in rules.items()
+                   if rule.lr is not None and not (rule.plain_step and not rule.gradient_coupled_l2)]
+    if unsupported:
+        raise RuntimeError(f"engine rules torch AdamW cannot execute (plain_step / gradient_coupled_l2): {unsupported}")
+
+
 @cache
 def engine(model: str, p: Protocol):
     """Traced model, derivation and rules at the proxy width; refuses issues, undetermined rules and steps AdamW
@@ -532,11 +543,19 @@ def engine(model: str, p: Protocol):
                        None, {"image": "BCHW"}, axes={"width": widths, "depth": (1, 2)})
     derivation = derive(traced.graph)
     rules = derived_rules(derivation, ADAM)
-    unsupported = [name for name, rule in rules.items()
-                   if rule.lr is not None and not (rule.plain_step and not rule.gradient_coupled_l2)]
-    if unsupported:
-        raise RuntimeError(f"engine rules torch AdamW cannot execute (plain_step / gradient_coupled_l2): {unsupported}")
+    check_adamw_executable(rules)
     return traced, derivation, rules
+
+
+def width_role(name: str, shape: tuple, wide_shape: tuple) -> str:
+    """Role of a tensor from its (fan_out, fan_in) ratios under width doubling, never from its name: (2, 2) hidden,
+    (1, 2) output, any other doubling input; 1-D tensors are vectors."""
+    ratios = [b / a for a, b in zip(shape[:2], wide_shape[:2])]
+    if any(r not in (1, 2) for r in ratios):
+        raise ValueError(f"{name}: unsupported width shape ratios {ratios}")
+    if len(shape) < 2:
+        return "vector"
+    return "hidden" if ratios == [2, 2] else "output" if ratios == [1, 2] else "input"
 
 
 @cache
@@ -551,18 +570,8 @@ def width_roles(model: str, depth: int, p: Protocol):
     wide = dict(twice.named_parameters())
     roles = {}
     for name, parameter in base.named_parameters():
-        ratios = [b / a for a, b in zip(parameter.shape[:2], wide[name].shape[:2])]
-        if any(r not in (1, 2) for r in ratios):
-            raise ValueError(f"{name}: unsupported width shape ratios {ratios}")
-        if parameter.ndim < 2:
-            role = "vector"
-        elif ratios == [2, 2]:
-            role = "hidden"
-        elif ratios == [1, 2] and name not in tables:
-            role = "output"
-        else:
-            role = "input"
-        roles[name] = (role, tuple(parameter.shape))
+        role = width_role(name, tuple(parameter.shape), tuple(wide[name].shape))
+        roles[name] = ("input" if role == "output" and name in tables else role, tuple(parameter.shape))
     return roles
 
 
@@ -644,6 +653,17 @@ def code_version(repo: Path = Path(__file__).parent) -> dict:
         done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True)
         return done.stdout.strip()
     return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain", "--untracked-files=no"))}
+
+
+@cache
+def tree_hash() -> str:
+    """SHA-256 of the files of the imported `tensor_engine/` tree as they are on disk, read once per process: the code
+    a run executes, committed or not."""
+    root = Path(tensor_engine.__file__).parent
+    digest = hashlib.sha256()
+    for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
 
 
 def finite(x: float) -> float | None:
@@ -840,8 +860,13 @@ def loss_row(runs: Runs, arm: str, cond: tuple, k: int | None, seeds: tuple) -> 
     test = losses(runs, arm, cond, "test")
     values = [test[(k, s)] for s in seeds]
     return {"log2_lr": k * LOG2_STEP, "test": values, "seed_ids": list(seeds), "seeds": len(values),
-            "mean": mean(values), "range": max(values) - min(values) if len(values) > 1 else None,
-            "clipped": [r.get("clipped_fraction") for r in rs]}
+            "mean": mean(values), "range": max(values) - min(values) if len(values) > 1 else None}
+
+
+def clipped_row(runs: Runs, arm: str, cond: tuple, k: int | None, seeds: tuple) -> dict | None:
+    """`loss_row` with each seed's clipped fraction (hf's runs record one)."""
+    row = loss_row(runs, arm, cond, k, seeds)
+    return row and {**row, "clipped": [runs[(arm, *cond)][(k, s)]["clipped_fraction"] for s in seeds]}
 
 
 def optimum_shift(fits: list[Fit]) -> float | None:
@@ -857,9 +882,10 @@ def seed_shifts(fits: list[Fit]) -> dict:
     return {"values": values, "min": min(found, default=None), "max": max(found, default=None)}
 
 
-def tuned_row(runs: Runs, arm: str, cond: tuple, fit: Fit, seeds: tuple) -> dict | None:
-    """The arm's seed-averaged best grid point, with the fit's reason if that point is not a bracketed optimum."""
-    row = loss_row(runs, arm, cond, fit.best, seeds)
+def tuned_row(runs: Runs, arm: str, cond: tuple, fit: Fit, seeds: tuple, row_of: Callable = loss_row) -> dict | None:
+    """The arm's seed-averaged best grid point (`row_of` builds the row), with the fit's reason if that point is not a
+    bracketed optimum."""
+    row = row_of(runs, arm, cond, fit.best, seeds)
     return row and {**row, "why": fit.why}
 
 
@@ -896,8 +922,9 @@ def transfer_summary(runs: Runs, p: Protocol, sweep: str, fits: dict[str, list[F
     """Test loss at the target per arm: transferred (proxy-optimal grid point) and tuned (own seed-averaged best
     grid point), the optimum shifts and the claims between arms."""
     cond = target(p, sweep)
-    transfer = {arm: loss_row(runs, arm, cond, k, transfer_seeds(p, arm)) for arm, k in transfer_indices(fits).items()}
-    tuned = {arm: tuned_row(runs, arm, cond, f[-1], arm_seeds(p, arm)) for arm, f in fits.items()}
+    transfer = {arm: clipped_row(runs, arm, cond, k, transfer_seeds(p, arm))
+                for arm, k in transfer_indices(fits).items()}
+    tuned = {arm: tuned_row(runs, arm, cond, f[-1], arm_seeds(p, arm), clipped_row) for arm, f in fits.items()}
     shift = {arm: optimum_shift(f) for arm, f in fits.items()}
     seed_shift = {arm: seed_shifts(f) for arm, f in fits.items()}
     if sweep == "L":                           # muP is width-only: on the depth sweep it is SP
@@ -977,7 +1004,7 @@ def analyze_diagnostic(out, compare) -> dict:
     if base["target"] != list(DIAGNOSTIC_COND) or (engine_row and engine_row["log2_lr"] != DIAGNOSTIC_K * LOG2_STEP):
         raise ValueError(f"{compare} is not the follow-up the diagnostic registered: target {base['target']}, "
                          f"engine proxy lr {engine_row and engine_row['log2_lr']}")
-    diag = loss_row(load_runs(out, DIAGNOSTIC_MODEL), DIAGNOSTIC, DIAGNOSTIC_COND, DIAGNOSTIC_K, SEEDS)
+    diag = clipped_row(load_runs(out, DIAGNOSTIC_MODEL), DIAGNOSTIC, DIAGNOSTIC_COND, DIAGNOSTIC_K, SEEDS)
     claims = {"Diagnostic vs engine transfer": claim(diag, engine_row), "Diagnostic vs tuned SP": claim(diag, sp_row)}
     summary = {"target": base["target"], "transfer": {DIAGNOSTIC: diag, "engine": engine_row}, "tuned": {"sp": sp_row},
                "claims": claims, "reading": None if None in claims.values() else diagnostic_reading(*claims.values())}

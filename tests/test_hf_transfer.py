@@ -16,6 +16,7 @@ import pytest
 import torch
 
 import experiments.hf_transfer as h
+import tensor_engine
 from tensor_engine import Undetermined
 
 P = h.Protocol()
@@ -1012,6 +1013,57 @@ def test_code_version_records_head_and_whether_tracked_files_are_dirty(tmp_path)
     assert h.code_version.__wrapped__(tmp_path)["dirty"] is False
     (tmp_path / "a.txt").write_text("2")
     assert h.code_version.__wrapped__(tmp_path) == {"commit": head, "dirty": True}
+
+
+def test_tree_hash_follows_the_files_of_the_imported_tree_not_caches(tmp_path, monkeypatch):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "__init__.py").write_text("a = 1\n")
+    (tmp_path / "sub" / "rule.py").write_text("b = 2\n")
+    monkeypatch.setattr(tensor_engine, "__file__", str(tmp_path / "__init__.py"))
+    first = h.tree_hash.__wrapped__()
+    assert re.fullmatch("[0-9a-f]{64}", first) and first == h.tree_hash.__wrapped__()
+    (tmp_path / "__pycache__").mkdir()
+    (tmp_path / "__pycache__" / "x.pyc").write_bytes(b"cache")
+    assert h.tree_hash.__wrapped__() == first
+    (tmp_path / "sub" / "rule.py").write_text("b = 3\n")
+    changed = h.tree_hash.__wrapped__()
+    assert changed != first
+    (tmp_path / "sub" / "rule.py").rename(tmp_path / "sub" / "moved.py")                # a path counts, not only bytes
+    assert h.tree_hash.__wrapped__() not in (first, changed)
+
+
+def test_adamw_executability_check_names_every_unexecutable_rule_and_exempts_frozen_parameters():
+    def rule(lr=1.0, plain_step=True, gradient_coupled_l2=False):
+        return types.SimpleNamespace(lr=lr, plain_step=plain_step, gradient_coupled_l2=gradient_coupled_l2)
+    h.check_adamw_executable({"a": rule(), "frozen": rule(lr=None, plain_step=False, gradient_coupled_l2=True)})
+    rules = {"a": rule(), "b": rule(plain_step=False), "c": rule(gradient_coupled_l2=True)}
+    with pytest.raises(RuntimeError, match="cannot execute.*'b', 'c'"):
+        h.check_adamw_executable(rules)
+
+
+@pytest.mark.parametrize("shape, wide, role", [((8, 8), (16, 16), "hidden"), ((4, 8), (4, 16), "output"),
+                                               ((8, 4), (16, 4), "input"), ((8, 4), (8, 4), "input"),
+                                               ((8,), (16,), "vector")])
+def test_width_role_is_read_from_the_shape_ratios_under_doubling(shape, wide, role):
+    assert h.width_role("w", shape, wide) == role
+
+
+def test_width_role_refuses_a_ratio_other_than_one_or_two():
+    with pytest.raises(ValueError, match="w: unsupported width shape ratios \\[1.0, 3.0\\]"):
+        h.width_role("w", (4, 8), (4, 24))
+
+
+def test_loss_row_needs_no_clipped_field_and_carries_none_but_the_hf_row_does():
+    bare = {"val": 1.0, "test": 1.5}
+    runs = {("sp", 128, 2): {(0, s): dict(bare) for s in h.SEEDS}}
+    row = h.loss_row(runs, "sp", (128, 2), 0, h.SEEDS)
+    assert row["test"] == [1.5] * 3 and "clipped" not in row
+    with pytest.raises(KeyError, match="clipped_fraction"):
+        h.clipped_row(runs, "sp", (128, 2), 0, h.SEEDS)
+    runs = {("sp", 128, 2): {(0, s): {**bare, "clipped_fraction": 0.1 * s} for s in h.SEEDS}}
+    assert h.clipped_row(runs, "sp", (128, 2), 0, h.SEEDS)["clipped"] == pytest.approx([0.1, 0.2, 0.3])
+    assert h.tuned_row(runs, "sp", (128, 2), h.Fit([], 0, None, "x", []), h.SEEDS, h.clipped_row)["clipped"]
+    assert h.clipped_row(runs, "sp", (128, 2), None, h.SEEDS) is None
 
 
 def test_runs_recorded_before_the_code_field_still_load(tmp_path):

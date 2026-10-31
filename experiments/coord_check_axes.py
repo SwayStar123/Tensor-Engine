@@ -31,9 +31,9 @@ verdict stays reproducible from the git history (commit e1ccd29e7). `conformance
 predictions along each single axis at ratios (1, 2, 4).
 
 Records carry the settings and the code version they were run with (commit, whether tracked files differed from it, and
-a hash of the ``tensor_engine/`` tree). A sweep refuses an existing record of other settings or another tree, and
-``analyze`` refuses records of mixed settings or trees, or of a tree other than the current one (it reads the current
-engine's predictions).
+`hf_transfer.tree_hash`, a hash of the imported ``tensor_engine/`` files). A sweep refuses an existing record of other
+settings or another tree, and ``analyze`` refuses records of mixed settings or trees, or of a tree other than the
+current one (it reads the current engine's predictions).
 
     python -m experiments.coord_check_axes run --data /workspace/data/cifar-10-batches-py --out results/coord_check_axes
     python -m experiments.coord_check_axes analyze --out results/coord_check_axes
@@ -42,7 +42,6 @@ engine's predictions).
 from __future__ import annotations
 
 import argparse
-import hashlib
 import itertools
 import json
 import math
@@ -51,18 +50,16 @@ import re
 import time
 from dataclasses import dataclass
 from fractions import Fraction
-from functools import cache
 from pathlib import Path
 
 import numpy as np
 import torch
 from torch.nn.utils import parametrize
 
-import tensor_engine
 from tensor_engine import ADAM, validate
 from experiments.hdit_diffusion import (BASES, DEFAULT_ROOT, TRACE_CHECK, build_hdit, eval_batch, example, hdit_engine,
                                         load_cifar, loss_fn, train_batch)
-from experiments.hf_transfer import code_version
+from experiments.hf_transfer import code_version, tree_hash
 
 EXPONENT_TOLERANCE = 0.2
 CONFORMANCE_TOLERANCE = 0.4
@@ -96,16 +93,6 @@ def settings_of(steps=STEPS, lr=LR, batch=BATCH, probe_batch=PROBE_BATCH) -> dic
     """The constants a run depends on (JSON-normalised, so a loaded record compares equal)."""
     return json.loads(json.dumps({"steps": steps, "lr": lr, "batch": batch, "betas": BETAS, "eps": EPS,
                                   "probe_batch": probe_batch, "probe_seed": PROBE_SEED, "bases": BASES}))
-
-
-@cache
-def tree_hash() -> str:
-    """SHA-256 of the files of the ``tensor_engine/`` tree as they are on disk (the code the run executes)."""
-    root = Path(tensor_engine.__file__).parent
-    digest = hashlib.sha256()
-    for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
-        digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
-    return digest.hexdigest()
 
 
 def code_state() -> dict:
