@@ -119,11 +119,11 @@ lemma mu_piv_stage (hφ : JointPL (muPhi C μ ks nz act dact dl η lam)) {s u : 
       = cholRec (cls C.lay.tMat C.lay.tTr) (gramG C.lay.tMat C.lay.tTr (fun _ => 1)
         (muPhi C μ ks nz act dact dl η lam) s (muTh C μ ks nz act dact dl η lam s)) s s :=
   cholRec_congr (cls C.lay.tMat C.lay.tTr) s
-    (fun c d hc hd => gramGM_stage C.lay.tMat C.lay.tTr (fun _ => 1) hφ hsu.le hc hd) s
+    (fun c d hc hd => gramGM_stage C.lay.tMat C.lay.tTr (fun _ => 1) (GramCont.of_jointPL hφ) hsu.le hc hd) s
 
 lemma mu_slope_ne (hφ : JointPL (muPhi C μ ks nz act dact dl η lam)) {j u : ℕ} (hju : j < u)
     (hp : muPiv C μ ks nz act dact dl η lam j) : pg (muTh C μ ks nz act dact dl η lam u) 0 j j ≠ 0 := by
-  rw [pg_star_chol C.lay.tMat C.lay.tTr (fun _ => 1) (muPsi C μ ks nz act dact dl η lam) hφ hju le_rfl,
+  rw [pg_star_chol C.lay.tMat C.lay.tTr (fun _ => 1) (muPsi C μ ks nz act dact dl η lam) (GramCont.of_jointPL hφ) hju le_rfl,
     mu_piv_stage hφ hju]
   exact hp
 

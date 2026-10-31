@@ -66,7 +66,7 @@ lemma rowPivot_measure (hφ : JointPL φ) (hψ : JointPL ψ) {K k u n : ℕ} (hk
     Limits.weightLaw n k {E | cholRec (cls mat tr) (empGramM σ φ (thetaHatG mat tr σ φ ψ K k E)
         (fun i => zG mat tr σ φ k (thetaHatG mat tr σ φ ψ K k E) (E i))) u u ≠ 0}
       = matsLaw M n {Ws | empPivot mat tr σ φ ψ n u Ws ≠ 0} := by
-  have hX := meas_xM σ hφ hψ
+  have hX := meas_xM σ (measurable_of_jointPL hφ) (measurable_of_jointPL hψ)
   set S : Set (Fin n → Fin k → ℝ) := {G | cholRec (cls mat tr) (empGram (xM σ φ ψ) G) u u ≠ 0} with hS
   have hSm : MeasurableSet S := by
     refine (measurableSet_singleton (0 : ℝ)).compl.preimage ?_
@@ -96,7 +96,7 @@ lemma rowPivot_measure_init (hφ : JointPL φ) (hψ : JointPL ψ) {K k u n : ℕ
     Limits.weightLaw n (k + 1) {E | cholRec (cls mat tr) (empGramM σ φ (thetaHatG mat tr σ φ ψ K k (initCol E))
         (fun i => zG mat tr σ φ k (thetaHatG mat tr σ φ ψ K k (initCol E)) (Fin.init (E i)))) u u ≠ 0}
       = matsLaw M n {Ws | empPivot mat tr σ φ ψ n u Ws ≠ 0} := by
-  have hX := meas_xM σ hφ hψ
+  have hX := meas_xM σ (measurable_of_jointPL hφ) (measurable_of_jointPL hψ)
   set S : Set (Fin n → Fin k → ℝ) := {G | cholRec (cls mat tr) (empGram (xM σ φ ψ) G) u u ≠ 0} with hS
   have hset : {E : Fin n → Fin (k + 1) → ℝ | cholRec (cls mat tr) (empGramM σ φ
       (thetaHatG mat tr σ φ ψ K k (initCol E))
@@ -193,7 +193,7 @@ theorem thetaHatGM_cvp_deg {K k0 : ℕ} (hk0 : k0 ≤ K) (hOK : PivotsOK mat tr 
               (fun i => zG mat tr σ φ k (thetaHatG mat tr σ φ ψ K k (initCol E)) (Fin.init (E i)))) u u ≠ 0})
             atTop (𝓝 0) := by
         intro u hu ⟨j, huj, hjK, hm⟩
-        rw [cholRec_congr (cls mat tr) u (fun c d hc hd => gramGM_stage mat tr σ hφ hu hc hd) u]
+        rw [cholRec_congr (cls mat tr) u (fun c d hc hd => gramGM_stage mat tr σ (GramCont.of_jointPL hφ) hu hc hd) u]
         rcases hOK u j huj hjK (lt_of_le_of_lt hu hkk0) hm with h | h
         · exact Or.inl h
         · refine Or.inr ?_
@@ -307,7 +307,7 @@ theorem netsorGenM_master_deg {K k0 : ℕ} (hk0 : k0 ≤ K) (hOK : PivotsOK mat 
       Tendsto (fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n k0 Ws i)) / n
           - ∫ ξ, f (zG mat tr σ φ k0 (thetaStarG mat tr σ φ ψ K k0) ξ) ∂(stdPi k0)|}) atTop (𝓝 0) := by
   intro f L p hf ε hε
-  have hX := meas_xM σ hφ hψ
+  have hX := meas_xM σ (measurable_of_jointPL hφ) (measurable_of_jointPL hψ)
   have hθ := thetaHatGM_cvp_deg mat tr σ hφ hψ hk0 hOK k0 le_rfl
   have hnorm := cvp_norm_parGM hθ
   have hlln := lln_param (locPL_comp_zGM mat tr σ φ hφ (thetaStarG mat tr σ φ ψ K k0) hf)
@@ -329,7 +329,7 @@ theorem netsorGenM_moments_lt_deg (K : ℕ) (hOK : PivotsOK mat tr σ φ ψ K K)
     ∀ ε > 0, Tendsto (fun n => matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b
         - pg (thetaStarG mat tr σ φ ψ K K) 4 b b|}) atTop (𝓝 0) := by
   intro ε hε
-  have hX := meas_xM σ hφ hψ
+  have hX := meas_xM σ (measurable_of_jointPL hφ) (measurable_of_jointPL hψ)
   have hθ := thetaHatGM_cvp_deg mat tr σ hφ hψ le_rfl hOK K le_rfl ⟨b, hb⟩ ⟨b, hb⟩ 4 ε hε
   have hpg : ∀ θ : ParG K, pg θ 4 b b = θ ⟨b, hb⟩ ⟨b, hb⟩ 4 := fun θ => by
     unfold pg
@@ -337,7 +337,7 @@ theorem netsorGenM_moments_lt_deg (K : ℕ) (hOK : PivotsOK mat tr σ φ ψ K K)
   refine hθ.congr' (Eventually.of_forall fun n => ?_)
   set c := pg (thetaStarG mat tr σ φ ψ K K) 4 b b with hc
   have hS : MeasurableSet {G : Fin n → Fin K → ℝ | ε ≤ |momF ψ G b - c|} :=
-    measurableSet_le measurable_const (((measurable_momF hψ b).sub_const _).abs)
+    measurableSet_le measurable_const (((measurable_momF (measurable_of_jointPL hψ) b).sub_const _).abs)
   have h1 : matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n K) {G | ε ≤ |momF ψ G b - c|} :=
     (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm
@@ -352,7 +352,7 @@ theorem netsorGenM_moment_top_deg (K : ℕ) (hOK : PivotsOK mat tr σ φ ψ K K)
         - ∫ ξ, ψ K (fun c : Fin K => pg (thetaStarG mat tr σ φ ψ K K) 4 c c)
             (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)|}) atTop (𝓝 0) := by
   intro ε hε
-  have hX := meas_xM σ hφ hψ
+  have hX := meas_xM σ (measurable_of_jointPL hφ) (measurable_of_jointPL hψ)
   have hθ := thetaHatGM_cvp_deg mat tr σ hφ hψ le_rfl hOK K le_rfl
   have hnorm := cvp_norm_parGM hθ
   have hlln := lln_param (locPL_mom_zGM mat tr σ φ hφ hψ (thetaStarG mat tr σ φ ψ K K))
@@ -361,7 +361,7 @@ theorem netsorGenM_moment_top_deg (K : ℕ) (hOK : PivotsOK mat tr σ φ ψ K K)
   set c := ∫ ξ, ψ K (fun c : Fin K => pg (thetaStarG mat tr σ φ ψ K K) 4 c c)
     (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K) with hc
   have hS : MeasurableSet {G : Fin n → Fin K → ℝ | ε ≤ |momF ψ G K - c|} :=
-    measurableSet_le measurable_const (((measurable_momF hψ K).sub_const _).abs)
+    measurableSet_le measurable_const (((measurable_momF (measurable_of_jointPL hψ) K).sub_const _).abs)
   have h1 : matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) K - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n K) {G | ε ≤ |momF ψ G K - c|} :=
     (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm

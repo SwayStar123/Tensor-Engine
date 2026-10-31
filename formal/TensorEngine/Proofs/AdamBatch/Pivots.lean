@@ -127,11 +127,11 @@ lemma piv_stage (hφ : JointPL (idealPhi c Fs Gs)) {s u : ℕ} (hsu : s < u) :
       = cholRec (cls (aMat c.B d T) (aTr d)) (GenX.gramG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) s
         (pTh c T Fs Gs s)) s s :=
   cholRec_congr (cls (aMat c.B d T) (aTr d)) s
-    (fun _ _ hc hd => gramGM_stage (aMat c.B d T) (aTr d) (fun _ => 1) hφ hsu.le hc hd) s
+    (fun _ _ hc hd => gramGM_stage (aMat c.B d T) (aTr d) (fun _ => 1) (GramCont.of_jointPL hφ) hsu.le hc hd) s
 
 lemma piv_slope_ne (hφ : JointPL (idealPhi c Fs Gs)) {j u : ℕ} (hju : j < u) (hp : pPiv c T Fs Gs j) :
     GenX.pg (pTh c T Fs Gs u) 0 j j ≠ 0 := by
-  rw [pg_star_chol (aMat c.B d T) (aTr d) (fun _ => 1) (idealPsi c Fs Gs) hφ hju le_rfl, piv_stage hφ hju]
+  rw [pg_star_chol (aMat c.B d T) (aTr d) (fun _ => 1) (idealPsi c Fs Gs) (GramCont.of_jointPL hφ) hju le_rfl, piv_stage hφ hju]
   exact hp
 
 lemma piv_row_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :

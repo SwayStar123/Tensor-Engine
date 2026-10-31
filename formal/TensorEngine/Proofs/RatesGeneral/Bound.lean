@@ -59,88 +59,6 @@ lemma thBd_nonneg (σ : ℕ → ℝ) (cφ cψ : ℝ → ℕ → QC) (lam : ℝ) 
   | zero => simp [thBd]
   | succ k ih => exact ih.trans (le_max_left _ _)
 
-/-! ### Stage invariance of the limit Gram matrix and of the earlier parameters
-
-  `MRowCvp.gramGM_stage`, `MPivot.pg_star_chol`, `MPivot.pg_star_inv` under continuity of the stage Gram integrands
-  (a consequence of `QPL`) instead of `JointPL`. -/
-
-section Stage
-
-variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
-  (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ)
-
-/-- The Gram integrands of the stages j < k are continuous (at the limit parameters of stage j). -/
-def GramCont (k : ℕ) : Prop := ∀ j < k, ∀ a b : ℕ,
-  Continuous fun η : Fin j → ℝ =>
-    inpM σ φ (thetaStarG mat tr σ φ ψ K j) j a (zG mat tr σ φ j (thetaStarG mat tr σ φ ψ K j) η)
-      * inpM σ φ (thetaStarG mat tr σ φ ψ K j) j b (zG mat tr σ φ j (thetaStarG mat tr σ φ ψ K j) η)
-
-variable {mat tr σ φ ψ K}
-
-lemma gram_succ_of_cont {k a b : ℕ} (ha : a ≤ k) (hb : b ≤ k)
-    (hc : Continuous fun η : Fin k → ℝ =>
-      inpM σ φ (thetaStarG mat tr σ φ ψ K k) k a (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η)
-        * inpM σ φ (thetaStarG mat tr σ φ ψ K k) k b (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η)) :
-    gramG mat tr σ φ (k + 1) (thetaStarG mat tr σ φ ψ K (k + 1)) a b
-      = gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) a b := by
-  unfold gramG
-  have hrest : restP (thetaStarG mat tr σ φ ψ K (k + 1)) = thetaStarG mat tr σ φ ψ K k := restP_growP _ _
-  have hθ : ∀ a' ≤ k, ∀ c < a',
-      pg (thetaStarG mat tr σ φ ψ K (k + 1)) 4 c c = pg (thetaStarG mat tr σ φ ψ K k) 4 c c :=
-    fun a' ha' c hc => pg_growP_old _ _ 4 (lt_of_lt_of_le hc ha') (lt_of_lt_of_le hc ha')
-  have hfun : ∀ ξ : Fin (k + 1) → ℝ,
-      inpM σ φ (thetaStarG mat tr σ φ ψ K (k + 1)) (k + 1) a
-        (zG mat tr σ φ (k + 1) (thetaStarG mat tr σ φ ψ K (k + 1)) ξ)
-      * inpM σ φ (thetaStarG mat tr σ φ ψ K (k + 1)) (k + 1) b
-          (zG mat tr σ φ (k + 1) (thetaStarG mat tr σ φ ψ K (k + 1)) ξ)
-      = (fun η => inpM σ φ (thetaStarG mat tr σ φ ψ K k) k a (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η)
-          * inpM σ φ (thetaStarG mat tr σ φ ψ K k) k b (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η))
-          (Fin.init ξ) := by
-    intro ξ
-    simp only [inpM_init σ φ _ _ (hθ a ha) ha, inpM_init σ φ _ _ (hθ b hb) hb, init_zGM, hrest]
-  simp_rw [hfun]
-  rw [← integral_map (Programs.measurable_init k).aemeasurable hc.aestronglyMeasurable, Programs.stdPi_map_init]
-
-lemma gram_stage_of_cont {j : ℕ} {a b : ℕ} (ha : a ≤ j) (hb : b ≤ j) :
-    ∀ k, j ≤ k → GramCont mat tr σ φ ψ K k →
-      gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) a b
-        = gramG mat tr σ φ j (thetaStarG mat tr σ φ ψ K j) a b := by
-  intro k hjk
-  induction k, hjk using Nat.le_induction with
-  | base => exact fun _ => rfl
-  | succ k hjk ih =>
-    intro hc
-    rw [gram_succ_of_cont (ha.trans hjk) (hb.trans hjk) (hc k (Nat.lt_succ_self k) a b),
-      ih fun j hj => hc j (hj.trans (Nat.lt_succ_self k))]
-
-variable {u : ℕ} (hGC : GramCont mat tr σ φ ψ K u)
-include hGC
-
-lemma pg_star_chol' {s t : ℕ} (hs : s < u) (ht : t ≤ s) :
-    pg (thetaStarG mat tr σ φ ψ K u) 0 s t
-      = cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s t := by
-  rw [pg_thetaStarGM_stage mat tr σ φ ψ (Nat.succ_le_of_lt hs) 0 (Nat.lt_succ_self s) (Nat.lt_succ_of_le ht)]
-  show pg (growP (thetaStarG mat tr σ φ ψ K s) _) 0 s t = _
-  rw [pg_growP_new _ _ 0 (Nat.lt_succ_of_le ht)]
-  show cholRec (cls mat tr) (gramG mat tr σ φ s (thetaStarG mat tr σ φ ψ K s)) s t = _
-  exact cholRec_congr (cls mat tr) s
-    (fun c d hc hd => (gram_stage_of_cont hc hd u hs.le hGC).symm) t
-
-lemma pg_star_inv' {s : ℕ} (hs : s < u) (hu : u < K) (hm : mat u = mat s) :
-    pg (thetaStarG mat tr σ φ ψ K u) 3 s s
-      = (cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s s)⁻¹ := by
-  rw [pg_thetaStarGM_stage mat tr σ φ ψ (Nat.succ_le_of_lt hs) 3 (Nat.lt_succ_self s) (Nat.lt_succ_self s)]
-  show pg (growP (thetaStarG mat tr σ φ ψ K s) _) 3 s s = _
-  rw [pg_growP_new _ _ 3 (Nat.lt_succ_self s)]
-  show (if s = s ∧ Programs.usedLater mat K s then
-    (cholRec (cls mat tr) (gramG mat tr σ φ s (thetaStarG mat tr σ φ ψ K s)) s s)⁻¹ else 0) = _
-  have hU : s = s ∧ Programs.usedLater mat K s := ⟨rfl, ⟨u, Finset.mem_Ioo.2 ⟨hs, hu⟩, hm⟩⟩
-  rw [ite_eq_left hU]
-  congr 1
-  exact cholRec_congr (cls mat tr) s (fun c d hc hd => (gram_stage_of_cont hc hd u hs.le hGC).symm) s
-
-end Stage
-
 /-! ### Bessel for the Gram-Schmidt residual -/
 
 section Row
@@ -178,12 +96,12 @@ lemma chol_sq_sum_le :
       funext ξ
       simp only [X, D, Submodule.coe_smul, Submodule.coe_sub, Submodule.coe_sum, Pi.smul_apply, Pi.sub_apply,
         Finset.sum_apply, smul_eq_mul]
-      rw [sg_dir_rec mat tr σ φ hs θ ξ, pg_star_inv' hGC hs hk ((cls_eq_iff mat tr).1 hc).1.symm]
+      rw [sg_dir_rec mat tr σ φ hs θ ξ, pg_star_inv mat tr σ ψ hGC hs hk ((cls_eq_iff mat tr).1 hc).1.symm]
       congr 2
       refine Finset.sum_congr rfl fun t _ => ?_
       rw [hc]
       split_ifs with htc
-      · rw [pg_star_chol' hGC hs t.isLt.le]
+      · rw [pg_star_chol mat tr σ ψ hGC hs t.isLt.le]
         simp [hθ]
       · simp)
   have h4 := hgs.2.2.2 k le_rfl rfl

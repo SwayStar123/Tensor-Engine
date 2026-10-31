@@ -25,9 +25,6 @@ def blockZ (K : ℕ) (ξ : Fin (K * (D * D)) → ℝ) : Fin K → Fin D → ℝ 
 def blockLimit (K : ℕ) (f : (Fin K → Fin D → ℝ) → ℝ) : ℝ :=
   ∫ ξ, f (blockZ S K ξ) ∂(stdPi (K * (D * D)))
 
-lemma jointMeas_of_jointPL {f : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (h : JointPL f) : JointMeas f :=
-  fun a => measurable_of_jointPL h a
-
 /-- **Exact resampling for block programs, every width m.** Only measurability of the block nonlinearities. -/
 theorem block_resample_law (h : BlockMeas S) (m K : ℕ) :
     (denseLaw S m).map (fun Wd => bvars S m Wd K)
@@ -134,7 +131,7 @@ theorem block_moments (hPL : BlockPL S) (K : ℕ)
     simp only [Function.comp]
     rw [hmom, restrictW_extW]
   rw [e]
-  exact (measurable_momF' (jointMeas_of_jointPL hψ) (b * (D * D))).comp
+  exact (measurable_momF (measurable_of_jointPL hψ) (b * (D * D))).comp
     ((measurable_gvarsTM (eMat S) (eTr S) (eσ S) hX (n := m) (K * (D * D))).comp (measurable_extW S))
 
 /-- The block program does not read the moments in its inputs (the moments may still be computed). -/

@@ -68,7 +68,7 @@ lemma measurableSet_bad {n : ℕ} (hψ : ∀ a, Measurable fun p : (Fin a → �
     simp only [Bad, Set.mem_ofPred_eq, Set.mem_iUnion]
     exact ⟨fun ⟨b, hb, h⟩ => ⟨⟨b, hb⟩, h⟩, fun ⟨b, h⟩ => ⟨b, b.isLt, h⟩⟩
   rw [this]
-  exact MeasurableSet.iUnion fun b => measurableSet_lt measurable_const (measurable_momF_of hψ (b : ℕ)).abs
+  exact MeasurableSet.iUnion fun b => measurableSet_lt measurable_const (measurable_momF hψ (b : ℕ)).abs
 
 /-- **Law transfer.** For a program with measurable φ, ψ: the executed statistic Texec agrees with the statistic T
     of the program on the event that no earlier moment leaves the ball of radius Θ + 1, so its tail is at most the
@@ -80,7 +80,7 @@ theorem exec_le {n : ℕ} (hφ : ∀ a, Measurable fun p : (Fin a → ℝ) × (F
     Programs.matsLaw M n {Ws | t ≤ |Texec Ws - c|}
       ≤ Limits.weightLaw n K {E | t ≤ |T (resGen mat tr (xM σ φ ψ) K E) - c|
           ∨ Bad Θ K ψ (resGen mat tr (xM σ φ ψ) K E)} := by
-  have hX := meas_xM_of σ hφ hψ
+  have hX := meas_xM σ hφ hψ
   have hS : MeasurableSet {G : Fin n → Fin K → ℝ | t ≤ |T G - c| ∨ Bad Θ K ψ G} :=
     (measurableSet_le measurable_const ((hT.sub_const _).abs)).union (measurableSet_bad hψ)
   calc Programs.matsLaw M n {Ws | t ≤ |Texec Ws - c|}
@@ -184,7 +184,7 @@ theorem master_mom_top {n : ℕ} (hn : 1 ≤ n) {x : ℝ} (hx : 0 < x) :
   have hmφ := fun a => (continuous_clampF hφ hΘ0 a).measurable
   have hmψ := fun a => (continuous_clampF hψ hΘ0 a).measurable
   have h1 := exec_le mat tr σ hmφ hmψ (K := K) (Θ := Θ) (n := n)
-    (T := fun G => momF (clampF Θ K ψ) G K) (measurable_momF_of hmψ K)
+    (T := fun G => momF (clampF Θ K ψ) G K) (measurable_momF hmψ K)
     (Texec := fun Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) K)
     (∫ ξ, ψ K (fun c : Fin K => pg (thetaStarG mat tr σ φ ψ K K) 4 c c)
       (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)) x
@@ -227,7 +227,7 @@ theorem master_mom_lt {b : ℕ} (hb : b < K) {n : ℕ} (hn : 1 ≤ n) {x : ℝ} 
   have hmφ := fun a => (continuous_clampF hφ hΘ0 a).measurable
   have hmψ := fun a => (continuous_clampF hψ hΘ0 a).measurable
   have h1 := exec_le mat tr σ hmφ hmψ (K := K) (Θ := Θ) (n := n)
-    (T := fun G => momF (clampF Θ K ψ) G b) (measurable_momF_of hmψ b)
+    (T := fun G => momF (clampF Θ K ψ) G b) (measurable_momF hmψ b)
     (Texec := fun Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b)
     (pg (thetaStarG mat tr σ φ ψ K K) 4 b b) x
     (fun Ws hbad => (exec_agree mat tr σ hΘ0 Ws hbad).2 b hb.le)

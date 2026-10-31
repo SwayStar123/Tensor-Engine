@@ -46,12 +46,12 @@ theorem limit_span_of_pivot_zero (hφ : JointPL φ) {K u : ℕ} (hu : u < K)
     funext ξ
     simp only [X, D, Submodule.coe_smul, Submodule.coe_sub, Submodule.coe_sum, Pi.smul_apply, Pi.sub_apply,
       Finset.sum_apply, smul_eq_mul]
-    rw [sg_dir_rec mat tr σ φ hs θ ξ, pg_star_inv mat tr σ ψ hφ hs hu ((cls_eq_iff mat tr).1 hc).1.symm]
+    rw [sg_dir_rec mat tr σ φ hs θ ξ, pg_star_inv mat tr σ ψ (GramCont.of_jointPL hφ) hs hu ((cls_eq_iff mat tr).1 hc).1.symm]
     congr 2
     refine Finset.sum_congr rfl fun t _ => ?_
     rw [hc]
     split_ifs with htc
-    · rw [pg_star_chol mat tr σ ψ hφ hs t.isLt.le]
+    · rw [pg_star_chol mat tr σ ψ (GramCont.of_jointPL hφ) hs t.isLt.le]
       simp [hθ]
     · simp
   have hsymm : ∀ f g, l2Form u f g = l2Form u g f := fun f g => by
@@ -171,8 +171,8 @@ theorem exact_of_momentFree (hφ : JointPL φ) (hψ : JointPL ψ) {K : ℕ} (hMF
   have hpg : ∀ k < u, pg θ 0 k k
       = cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k := by
     intro k hk
-    rw [hθ, pg_star_chol mat tr σ ψ hφ hk le_rfl]
-    exact cholRec_congr (cls mat tr) k (fun c d hc hd => gramGM_stage mat tr σ hφ hk.le hc hd) k
+    rw [hθ, pg_star_chol mat tr σ ψ (GramCont.of_jointPL hφ) hk le_rfl]
+    exact cholRec_congr (cls mat tr) k (fun c d hc hd => gramGM_stage mat tr σ (GramCont.of_jointPL hφ) hk.le hc hd) k
   -- 2. an exact earlier use: the same linear relation for the executed G-vars and for the limit row map
   have hβ : ∀ k < u, pg θ 0 k k = 0 → ∃ β : ℕ → ℝ,
       (∀ ξ, eg (zG mat tr σ φ u θ ξ) k

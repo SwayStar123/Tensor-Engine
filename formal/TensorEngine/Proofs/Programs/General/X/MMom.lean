@@ -113,7 +113,7 @@ lemma measurable_of_jointPL {f : (k : ℕ) → (Fin k → ℝ) → (Fin k → �
 
 variable {ψ}
 
-lemma measurable_momF (hψ : JointPL ψ) {a : ℕ} : ∀ b, Measurable fun G : Fin n → Fin a → ℝ => momF ψ G b := by
+lemma measurable_momF (hψ : ∀ a, Measurable fun p : (Fin a → ℝ) × (Fin a → ℝ) => ψ a p.1 p.2) {a : ℕ} : ∀ b, Measurable fun G : Fin n → Fin a → ℝ => momF ψ G b := by
   intro b
   induction b using Nat.strong_induction_on with
   | _ b ih =>
@@ -129,18 +129,19 @@ lemma measurable_momF (hψ : JointPL ψ) {a : ℕ} : ∀ b, Measurable fun G : F
       measurable_pi_iff.2 fun c => ih c c.isLt
     have hr : Measurable fun G : Fin n → Fin a → ℝ => (fun c : Fin b => G i (Fin.castLE h c)) :=
       measurable_pi_iff.2 fun c => (measurable_pi_apply _).comp (measurable_pi_apply i)
-    exact (measurable_of_jointPL hψ b).comp (hm.prodMk hr)
+    exact (hψ b).comp (hm.prodMk hr)
   · simp only [dif_neg h]
     exact measurable_const
 
 variable {φ}
 
-lemma meas_xM (hφ : JointPL φ) (hψ : JointPL ψ) : Meas (xM σ φ ψ) := by
+lemma meas_xM (hφ : ∀ a, Measurable fun p : (Fin a → ℝ) × (Fin a → ℝ) => φ a p.1 p.2)
+    (hψ : ∀ a, Measurable fun p : (Fin a → ℝ) × (Fin a → ℝ) => ψ a p.1 p.2) : Meas (xM σ φ ψ) := by
   intro n a
   rw [measurable_pi_iff]
   intro j
   have hm : Measurable fun G : Fin n → Fin a → ℝ => (fun b : Fin a => momF ψ G b) :=
     measurable_pi_iff.2 fun b => measurable_momF hψ b
-  exact measurable_const.mul ((measurable_of_jointPL hφ a).comp (hm.prodMk (measurable_pi_apply j)))
+  exact measurable_const.mul ((hφ a).comp (hm.prodMk (measurable_pi_apply j)))
 
 end TensorEngine.Programs.GenX

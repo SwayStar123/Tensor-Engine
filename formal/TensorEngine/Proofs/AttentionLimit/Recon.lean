@@ -69,7 +69,7 @@ theorem gs_horizon {u : ℕ} (hu : u < nIns N) :
       = GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) θ := rfl
   have hlam : ∀ s < nIns N, usedLater (pMat N sp) (nIns N) s →
       GenX.pg θ 3 s s = (LI N sp s s)⁻¹ := fun s hs hU => by
-    rw [GenX.pg_star_lam _ _ _ _ _ hφ hs, if_pos hU, GenX.pg_star_chol _ _ _ _ hφ hs le_rfl]
+    rw [GenX.pg_star_lam _ _ _ _ _ hφ hs, if_pos hU, GenX.pg_star_chol _ _ _ _ (GenX.GramCont.of_jointPL hφ) hs le_rfl]
   have hdir : ∀ s < nIns N, usedLater (pMat N sp) (nIns N) s → ∀ ζ, DI N sp s ζ = (LI N sp s s)⁻¹ *
       (XI N sp s ζ - ∑ t : Fin s, if cls (pMat N sp) (pTr N sp) t = cls (pMat N sp) (pTr N sp) s then
         LI N sp s t * DI N sp t ζ else 0) := fun s hs hU ζ => by
@@ -78,7 +78,7 @@ theorem gs_horizon {u : ℕ} (hu : u < nIns N) :
     congr 2
     refine Finset.sum_congr rfl fun t _ => ?_
     split_ifs
-    · rw [GenX.pg_star_chol _ _ _ _ hφ hs t.isLt.le]
+    · rw [GenX.pg_star_chol _ _ _ _ (GenX.GramCont.of_jointPL hφ) hs t.isLt.le]
     · rfl
   have hD : ∀ s < u, cls (pMat N sp) (pTr N sp) s = cls (pMat N sp) (pTr N sp) u →
       D s = (cholRec (cls (pMat N sp) (pTr N sp)) (gramB (GenX.l2Form (nIns N)) X) s s)⁻¹ •

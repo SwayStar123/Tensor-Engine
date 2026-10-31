@@ -93,16 +93,22 @@ lemma momStar_eq {K k b : ℕ} (hb : b < k) :
 
 end Struct
 
-section Lim
+/-- The stage-j Gram integrands (j < k), at the limit parameters of stage j, are continuous. -/
+def GramCont {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+    (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
+    (K k : ℕ) : Prop :=
+  ∀ j < k, ∀ a b : ℕ, Continuous fun η : Fin j → ℝ =>
+    inpM σ φ (thetaStarG mat tr σ φ ψ K j) j a (zG mat tr σ φ j (thetaStarG mat tr σ φ ψ K j) η)
+      * inpM σ φ (thetaStarG mat tr σ φ ψ K j) j b (zG mat tr σ φ j (thetaStarG mat tr σ φ ψ K j) η)
+
+section Stage
 
 variable {φ} {ψ}
-variable (hφ : JointPL φ) (hψ : JointPL ψ)
-include hφ
 
-lemma continuous_zGM {k : ℕ} (θ₀ : ParG k) : Continuous (zG mat tr σ φ k θ₀) :=
-  continuous_pi fun j => (locPL_stGM mat tr σ φ hφ k θ₀ j 0).continuous_at₀
-
-lemma gramGM_succ {K k a b : ℕ} (ha : a ≤ k) (hb : b ≤ k) :
+lemma gramGM_succ {K k a b : ℕ} (ha : a ≤ k) (hb : b ≤ k)
+    (hc : Continuous fun η : Fin k → ℝ =>
+      inpM σ φ (thetaStarG mat tr σ φ ψ K k) k a (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η)
+        * inpM σ φ (thetaStarG mat tr σ φ ψ K k) k b (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η)) :
     gramG mat tr σ φ (k + 1) (thetaStarG mat tr σ φ ψ K (k + 1)) a b
       = gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) a b := by
   unfold gramG
@@ -119,18 +125,39 @@ lemma gramGM_succ {K k a b : ℕ} (ha : a ≤ k) (hb : b ≤ k) :
     intro ξ
     simp only [inpM_init σ φ _ _ (hθ a ha) ha, inpM_init σ φ _ _ (hθ b hb) hb, init_zGM, hrest]
   simp_rw [hfun]
-  have hc : Continuous fun η => inpM σ φ (thetaStarG mat tr σ φ ψ K k) k a
-        (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η)
-      * inpM σ φ (thetaStarG mat tr σ φ ψ K k) k b (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η) :=
-    (locPL_inp_zGM mat tr σ φ hφ _ a).continuous_at₀.mul (locPL_inp_zGM mat tr σ φ hφ _ b).continuous_at₀
   rw [← integral_map (measurable_init k).aemeasurable hc.aestronglyMeasurable, stdPi_map_init]
 
-lemma gramGM_stage {K j k : ℕ} (hjk : j ≤ k) {a b : ℕ} (ha : a ≤ j) (hb : b ≤ j) :
+lemma gramGM_stage {K j k : ℕ} (hGC : GramCont mat tr σ φ ψ K k) (hjk : j ≤ k) {a b : ℕ} (ha : a ≤ j)
+    (hb : b ≤ j) :
     gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) a b
       = gramG mat tr σ φ j (thetaStarG mat tr σ φ ψ K j) a b := by
   induction k, hjk using Nat.le_induction with
   | base => rfl
-  | succ k hjk ih => rw [gramGM_succ mat tr σ hφ (ha.trans hjk) (hb.trans hjk), ih]
+  | succ k hjk ih =>
+      rw [gramGM_succ mat tr σ (ha.trans hjk) (hb.trans hjk) (hGC k (Nat.lt_succ_self k) a b),
+        ih fun j hj => hGC j (hj.trans (Nat.lt_succ_self k))]
+
+end Stage
+
+section OfJointPL
+
+variable {mat tr σ} {φ} {ψ} (hφ : JointPL φ)
+include hφ
+
+/-- Under `JointPL φ` every stage Gram integrand is continuous. -/
+lemma GramCont.of_jointPL {K k : ℕ} : GramCont mat tr σ φ ψ K k := fun j _ a b =>
+  (locPL_inp_zGM mat tr σ φ hφ _ a).continuous_at₀.mul (locPL_inp_zGM mat tr σ φ hφ _ b).continuous_at₀
+
+end OfJointPL
+
+section Lim
+
+variable {φ} {ψ}
+variable (hφ : JointPL φ) (hψ : JointPL ψ)
+include hφ
+
+lemma continuous_zGM {k : ℕ} (θ₀ : ParG k) : Continuous (zG mat tr σ φ k θ₀) :=
+  continuous_pi fun j => (locPL_stGM mat tr σ φ hφ k θ₀ j 0).continuous_at₀
 
 include hψ
 
@@ -177,7 +204,7 @@ theorem thetaHatGM_cvp {K : ℕ} (hND : NonDegenerateG mat tr σ φ ψ K) :
       have hpiv : ∀ u < k, cls mat tr u = cls mat tr k → cholRec (cls mat tr) (gramG mat tr σ φ k θs) u u ≠ 0 := by
         intro u hu hc
         have hnd := hND u k hu hkK ((cls_eq_iff mat tr).1 hc).1
-        rw [cholRec_congr (cls mat tr) u (fun c d hc hd => gramGM_stage mat tr σ hφ hu.le hc hd) u]
+        rw [cholRec_congr (cls mat tr) u (fun c d hc hd => gramGM_stage mat tr σ (GramCont.of_jointPL hφ) hu.le hc hd) u]
         exact hnd
       have hL : ∀ t, CvP (fun n => Limits.weightLaw n (k + 1))
           (fun n E => cholRec (cls mat tr) (empGramM σ φ (thetaHatG mat tr σ φ ψ K k (initCol E))
@@ -291,7 +318,7 @@ theorem netsorGenM_master (K : ℕ) (hND : NonDegenerateG mat tr σ φ ψ K) :
       Tendsto (fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n K Ws i)) / n
           - ∫ ξ, f (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)|}) atTop (𝓝 0) := by
   intro f L p hf ε hε
-  have hX := meas_xM σ hφ hψ
+  have hX := meas_xM σ (measurable_of_jointPL hφ) (measurable_of_jointPL hψ)
   have hθ := thetaHatGM_cvp mat tr σ hφ hψ hND K le_rfl
   have hnorm := cvp_norm_parGM hθ
   have hlln := lln_param (locPL_comp_zGM mat tr σ φ hφ (thetaStarG mat tr σ φ ψ K K) hf)
@@ -313,7 +340,7 @@ theorem netsorGenM_moments_lt (K : ℕ) (hND : NonDegenerateG mat tr σ φ ψ K)
     ∀ ε > 0, Tendsto (fun n => matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b
         - pg (thetaStarG mat tr σ φ ψ K K) 4 b b|}) atTop (𝓝 0) := by
   intro ε hε
-  have hX := meas_xM σ hφ hψ
+  have hX := meas_xM σ (measurable_of_jointPL hφ) (measurable_of_jointPL hψ)
   have hθ := thetaHatGM_cvp mat tr σ hφ hψ hND K le_rfl ⟨b, hb⟩ ⟨b, hb⟩ 4 ε hε
   have hpg : ∀ θ : ParG K, pg θ 4 b b = θ ⟨b, hb⟩ ⟨b, hb⟩ 4 := fun θ => by
     unfold pg
@@ -321,7 +348,7 @@ theorem netsorGenM_moments_lt (K : ℕ) (hND : NonDegenerateG mat tr σ φ ψ K)
   refine hθ.congr' (Eventually.of_forall fun n => ?_)
   set c := pg (thetaStarG mat tr σ φ ψ K K) 4 b b with hc
   have hS : MeasurableSet {G : Fin n → Fin K → ℝ | ε ≤ |momF ψ G b - c|} :=
-    measurableSet_le measurable_const (((measurable_momF hψ b).sub_const _).abs)
+    measurableSet_le measurable_const (((measurable_momF (measurable_of_jointPL hψ) b).sub_const _).abs)
   have h1 : matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n K) {G | ε ≤ |momF ψ G b - c|} :=
     (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm
@@ -337,7 +364,7 @@ theorem netsorGenM_moment_top (K : ℕ) (hND : NonDegenerateG mat tr σ φ ψ K)
         - ∫ ξ, ψ K (fun c : Fin K => pg (thetaStarG mat tr σ φ ψ K K) 4 c c)
             (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)|}) atTop (𝓝 0) := by
   intro ε hε
-  have hX := meas_xM σ hφ hψ
+  have hX := meas_xM σ (measurable_of_jointPL hφ) (measurable_of_jointPL hψ)
   have hθ := thetaHatGM_cvp mat tr σ hφ hψ hND K le_rfl
   have hnorm := cvp_norm_parGM hθ
   have hlln := lln_param (locPL_mom_zGM mat tr σ φ hφ hψ (thetaStarG mat tr σ φ ψ K K))
@@ -346,7 +373,7 @@ theorem netsorGenM_moment_top (K : ℕ) (hND : NonDegenerateG mat tr σ φ ψ K)
   set c := ∫ ξ, ψ K (fun c : Fin K => pg (thetaStarG mat tr σ φ ψ K K) 4 c c)
     (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K) with hc
   have hS : MeasurableSet {G : Fin n → Fin K → ℝ | ε ≤ |momF ψ G K - c|} :=
-    measurableSet_le measurable_const (((measurable_momF hψ K).sub_const _).abs)
+    measurableSet_le measurable_const (((measurable_momF (measurable_of_jointPL hψ) K).sub_const _).abs)
   have h1 : matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) K - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n K) {G | ε ≤ |momF ψ G K - c|} :=
     (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm

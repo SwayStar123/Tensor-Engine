@@ -145,7 +145,7 @@ lemma mom_q_gram {a b c : ℕ} (hab : a ≤ b) (hbc : b ≤ c) (hc : c < C.lay.S
   set q := C.lay.qIdx a b with hq
   set j := C.lay.bIdx b with hj
   have hqj : q ≤ j := by rw [hq, hj]; unfold Lay.qIdx Lay.bIdx; omega
-  rw [gramGM_stage C.lay.tMat C.lay.tTr (fun _ => 1) hφ (C.lay.bIdx_le_bIdx hbc) le_rfl (C.lay.bIdx_le_bIdx hab)]
+  rw [gramGM_stage C.lay.tMat C.lay.tTr (fun _ => 1) (GramCont.of_jointPL hφ) (C.lay.bIdx_le_bIdx hbc) le_rfl (C.lay.bIdx_le_bIdx hab)]
   set F : (Fin q → ℝ) → ℝ := fun v => d2B C μ ks nz act dact dl η lam (eg v) (eg fun b : Fin q => MN b) b
     * d2B C μ ks nz act dact dl η lam (eg v) (eg fun b : Fin q => MN b) a with hF
   have hFc : Continuous F := (continuous_d2B_row ha hd hl hnz b).mul (continuous_d2B_row ha hd hl hnz a)
@@ -214,7 +214,7 @@ lemma mom_p_gram {a b c : ℕ} (hab : a ≤ b) (hbc : b ≤ c) (hc : c < C.lay.n
   set j := C.lay.fIdx b with hj
   have hqj : q ≤ j := by rw [hq, hj]; unfold Lay.pIdx Lay.fIdx; omega
   have hbq : C.lay.bS b ≤ q := by rw [hq]; unfold Lay.bS Lay.pIdx; omega
-  rw [gramGM_stage C.lay.tMat C.lay.tTr (fun _ => 1) hφ (C.lay.fIdx_le_fIdx hbc) le_rfl (C.lay.fIdx_le_fIdx hab)]
+  rw [gramGM_stage C.lay.tMat C.lay.tTr (fun _ => 1) (GramCont.of_jointPL hφ) (C.lay.fIdx_le_fIdx hbc) le_rfl (C.lay.fIdx_le_fIdx hab)]
   set F : (Fin q → ℝ) → ℝ := fun v =>
     act (h1B C μ ks nz act dact η lam (eg v) (eg fun b : Fin q => MN b) b)
       * act (h1B C μ ks nz act dact η lam (eg v) (eg fun b : Fin q => MN b) a) with hF

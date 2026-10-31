@@ -143,7 +143,7 @@ theorem zG_eq_phiT {K : ℕ} (hFB : FwdThenBwd mat tr K) :
         -- the direction of s0
         have hdir : sg S 1 s0 = a0⁻¹ * inp σ φ k s0 (phiT mat σ φ k (thetaStar mat tr σ φ k) (Fin.init ξ)) := by
           rw [hS, GenX.sg_dir_rec mat tr σ (phiMF φ) hs0 θk (Fin.init ξ),
-            GenX.pg_star_inv mat tr σ psi0 hφ' hs0 hkK hm.symm, hpiv0,
+            GenX.pg_star_inv mat tr σ psi0 (GenX.GramCont.of_jointPL hφ') hs0 hkK hm.symm, hpiv0,
             Finset.sum_eq_zero fun (t : Fin s0) _ => if_neg (hfresh0c t t.isLt), sub_zero]
           congr 1
           rw [← inp_eq_inpM σ φ θk]

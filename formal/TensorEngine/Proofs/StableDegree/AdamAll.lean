@@ -59,7 +59,7 @@ lemma gramG_ideal_eq (hc : Reg c) {Fs Gs : OuterFns} (hF : OuterPL Fs) (hG : Out
     GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) k (pTh c T Fs Gs k) a b
       = ∫ ξ, phiRow c a (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ)
           * phiRow c b (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) ∂(stdPi (K T)) := by
-  rw [← GenX.gramGM_stage (aMat T) aTr (fun _ => 1) (jointPL_idealPhi hc hF hG) hk ha hb]
+  rw [← GenX.gramGM_stage (aMat T) aTr (fun _ => 1) (GenX.GramCont.of_jointPL (jointPL_idealPhi hc hF hG)) hk ha hb]
   unfold GenX.gramG
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
   beta_reduce
@@ -193,7 +193,7 @@ lemma pivot_stage (hc : Reg c) {r : ℕ} (hr : r < T) :
       = cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (bI r)
         (pTh c T (Fstar c T) (Gstar c T) (bI r))) (bI r) (bI r) :=
   cholRec_congr (cls (aMat T) aTr) (bI r) (fun _ _ ha hb =>
-    GenX.gramGM_stage (aMat T) aTr (fun _ => 1) (jointPL_idealPhi hc (hc.pwHyp (T := T)).hF (hc.pwHyp (T := T)).hG)
+    GenX.gramGM_stage (aMat T) aTr (fun _ => 1) (GenX.GramCont.of_jointPL (jointPL_idealPhi hc (hc.pwHyp (T := T)).hF (hc.pwHyp (T := T)).hG))
       (bI_lt_K hr).le ha hb) (bI r)
 
 /-- **The executed pivot of the transposed use bI s has a bounded inverse**, when the limit pivots of the transposed

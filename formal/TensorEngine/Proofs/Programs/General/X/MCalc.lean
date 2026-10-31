@@ -189,7 +189,7 @@ include hφ
 lemma pg_star_lam {K u s : ℕ} (hs : s < u) :
     pg (thetaStarG mat tr σ φ ψ K u) 3 s s
       = if usedLater mat K s then (pg (thetaStarG mat tr σ φ ψ K u) 0 s s)⁻¹ else 0 := by
-  rw [pg_star_chol mat tr σ ψ hφ hs le_rfl,
+  rw [pg_star_chol mat tr σ ψ (GramCont.of_jointPL hφ) hs le_rfl,
     pg_thetaStarGM_stage mat tr σ φ ψ (Nat.succ_le_of_lt hs) 3 (Nat.lt_succ_self s) (Nat.lt_succ_self s)]
   show pg (growP (thetaStarG mat tr σ φ ψ K s) _) 3 s s = _
   rw [pg_growP_new _ _ 3 (Nat.lt_succ_self s)]
@@ -198,14 +198,14 @@ lemma pg_star_lam {K u s : ℕ} (hs : s < u) :
   by_cases hl : usedLater mat K s
   · rw [if_pos ⟨rfl, hl⟩, if_pos hl]
     congr 1
-    exact cholRec_congr (cls mat tr) s (fun c d hc hd => (gramGM_stage mat tr σ hφ hs.le hc hd).symm) s
+    exact cholRec_congr (cls mat tr) s (fun c d hc hd => (gramGM_stage mat tr σ (GramCont.of_jointPL hφ) hs.le hc hd).symm) s
   · rw [if_neg (fun h => hl h.2), if_neg hl]
 
 /-- A zero pivot kills the column below it. -/
 lemma pg_star_zero_below {K u k s : ℕ} (hk : k < u) (hsk : s < k) (hc : cls mat tr s = cls mat tr k)
     (h0 : pg (thetaStarG mat tr σ φ ψ K u) 0 s s = 0) : pg (thetaStarG mat tr σ φ ψ K u) 0 k s = 0 := by
-  rw [pg_star_chol mat tr σ ψ hφ hk hsk.le]
-  rw [pg_star_chol mat tr σ ψ hφ (hsk.trans hk) le_rfl] at h0
+  rw [pg_star_chol mat tr σ ψ (GramCont.of_jointPL hφ) hk hsk.le]
+  rw [pg_star_chol mat tr σ ψ (GramCont.of_jointPL hφ) (hsk.trans hk) le_rfl] at h0
   have hmk : cls mat tr s = cls mat tr k := hc
   rw [cholRec_lt_same (cls mat tr) _ hsk hmk, h0, div_zero]
 
@@ -278,13 +278,13 @@ lemma resU_eq_resStar {K u s : ℕ} (hs : s < u) (ζ : Fin u → ℝ) :
   rw [inpM_stage mat tr σ φ ψ hs.le ζ]
   congr 1
   refine Finset.sum_congr rfl fun v _ => ?_
-  rw [pg_star_chol mat tr σ ψ hφ hs v.isLt.le]
+  rw [pg_star_chol mat tr σ ψ (GramCont.of_jointPL hφ) hs v.isLt.le]
   have h1 : sg (stG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ζ) 1 v
       = sg (stG mat tr σ φ s (thetaStarG mat tr σ φ ψ K s) (restrRow hs.le ζ)) 1 v := by
     rw [sg, sg, dif_pos (v.isLt.trans hs), dif_pos v.isLt]
     exact stG_stage mat tr σ φ ψ hs.le ζ v 1
   rw [h1]
-  rw [cholRec_congr (cls mat tr) s (fun c d hc hd => gramGM_stage mat tr σ hφ hs.le hc hd) v]
+  rw [cholRec_congr (cls mat tr) s (fun c d hc hd => gramGM_stage mat tr σ (GramCont.of_jointPL hφ) hs.le hc hd) v]
 
 /-- **The Ż coefficient is a covariance at any later stage**: c_st = E[ξ_t res_s]. -/
 lemma pg_star_two_eq_cov {K u s t : ℕ} (hs : s < u) (hts : t < s) (hc : cls mat tr t = oppClass mat tr s) :

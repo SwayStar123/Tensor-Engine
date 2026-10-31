@@ -140,7 +140,7 @@ theorem xin_eq_sum_dir (hpiv : OppPivots mat tr σ φ ψ K k) {j : ℕ} (hj : j 
           cholK mat tr σ φ ψ K k j s * sg (stG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) ξ) 1 s else 0 := by
   have hm : mat k = mat j := (((cls_eq_opp_iff mat tr).1 hjc).1).symm
   have hd := sg_dir_rec mat tr σ φ hj (thetaStarG mat tr σ φ ψ K k) ξ
-  rw [pg_star_inv mat tr σ ψ hφ hj hK hm] at hd
+  rw [pg_star_inv mat tr σ ψ (GramCont.of_jointPL hφ) hj hK hm] at hd
   have hL := hpiv j hj hjc
   have hsum : (∑ t : Fin j, if cls mat tr t = cls mat tr j then
         pg (thetaStarG mat tr σ φ ψ K k) 0 j t * sg (stG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) ξ) 1 t else 0)
@@ -149,7 +149,7 @@ theorem xin_eq_sum_dir (hpiv : OppPivots mat tr σ φ ψ K k) {j : ℕ} (hj : j 
     refine Finset.sum_congr rfl fun t _ => ?_
     rw [hjc]
     split_ifs
-    · rw [pg_star_chol mat tr σ ψ hφ hj t.isLt.le]
+    · rw [pg_star_chol mat tr σ ψ (GramCont.of_jointPL hφ) hj t.isLt.le]
       rfl
     · rfl
   rw [hsum] at hd

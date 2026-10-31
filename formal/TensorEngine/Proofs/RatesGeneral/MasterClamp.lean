@@ -120,45 +120,6 @@ lemma phiReg_clampF {f : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → �
   (hf a ha m₀ hm₀).congr_ball fun m hm u =>
     (clampF_eq f ha ((norm_le_norm_add_norm_sub' m m₀).trans (by linarith)) u).symm
 
-/-! ### Measurability of the clamped program -/
-
-section Meas
-
-variable {n : ℕ} {ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
-
-lemma measurable_momF_of (hψ : ∀ a, Measurable fun p : (Fin a → ℝ) × (Fin a → ℝ) => ψ a p.1 p.2) {a : ℕ} :
-    ∀ b, Measurable fun G : Fin n → Fin a → ℝ => momF ψ G b := by
-  intro b
-  induction b using Nat.strong_induction_on with
-  | _ b ih =>
-  have e : (fun G : Fin n → Fin a → ℝ => momF ψ G b) = fun G => if h : b ≤ a then
-      (∑ i, ψ b (fun c : Fin b => momF ψ G c) (fun c => G i (Fin.castLE h c))) / n else 0 := by
-    funext G
-    rw [momF_eq]
-  rw [e]
-  by_cases h : b ≤ a
-  · simp only [h, ↓reduceDIte]
-    refine (Finset.measurable_sum _ fun i _ => ?_).div_const _
-    have hm : Measurable fun G : Fin n → Fin a → ℝ => (fun c : Fin b => momF ψ G c) :=
-      measurable_pi_iff.2 fun c => ih c c.isLt
-    have hr : Measurable fun G : Fin n → Fin a → ℝ => (fun c : Fin b => G i (Fin.castLE h c)) :=
-      measurable_pi_iff.2 fun c => (measurable_pi_apply _).comp (measurable_pi_apply i)
-    exact (hψ b).comp (hm.prodMk hr)
-  · simp only [h, ↓reduceDIte]
-    exact measurable_const
-
-lemma meas_xM_of {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (σ : ℕ → ℝ)
-    (hφ : ∀ a, Measurable fun p : (Fin a → ℝ) × (Fin a → ℝ) => φ a p.1 p.2)
-    (hψ : ∀ a, Measurable fun p : (Fin a → ℝ) × (Fin a → ℝ) => ψ a p.1 p.2) : Meas (xM σ φ ψ) := by
-  intro n a
-  rw [measurable_pi_iff]
-  intro j
-  have hm : Measurable fun G : Fin n → Fin a → ℝ => (fun b : Fin a => momF ψ G b) :=
-    measurable_pi_iff.2 fun b => measurable_momF_of hψ b
-  exact measurable_const.mul ((hφ a).comp (hm.prodMk (measurable_pi_apply j)))
-
-end Meas
-
 /-! ### The clamped program has the same limit and the same executed program on the good event -/
 
 section Agree

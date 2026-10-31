@@ -66,7 +66,7 @@ lemma chol_star_abs_le (hΘ0 : 0 ≤ Θ) (hΘ : ∀ s t q, |thetaStarG mat tr σ
     ∀ a ≤ k, ∀ b ≤ a, |cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) a b| ≤ Θ := by
   intro a ha b hb
   rcases ha.lt_or_eq with hak | rfl
-  · rw [← pg_star_chol' (fun j hj => hcont j (hj.trans_le hk.le)) hak hb]
+  · rw [← pg_star_chol mat tr σ ψ (fun j hj => hcont j (hj.trans_le hk.le)) hak hb]
     exact pg_abs_le hΘ0 (star_abs_le mat tr σ φ ψ hΘ0 hΘ hk.le) 0 a b
   · have h := pg_growP_new (thetaStarG mat tr σ φ ψ K a) (newRowStar mat tr σ φ ψ K a (thetaStarG mat tr σ φ ψ K a))
       0 (Nat.lt_succ_of_le hb)
@@ -83,8 +83,8 @@ lemma pivot_ge (hcont : GramCont mat tr σ φ ψ K K) {lam : ℝ}
       lam ≤ cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) u u := by
   intro u hu hc
   have h := (hpiv u (hu.trans hk)).1 ⟨k, Finset.mem_Ioo.2 ⟨hu, hk⟩, ((cls_eq_iff mat tr).1 hc).1.symm⟩
-  rwa [← cholRec_congr (cls mat tr) u (fun c d hc hd => gram_stage_of_cont hc hd k hu.le
-    (fun j hj => hcont j (hj.trans_le hk.le))) u] at h
+  rwa [← cholRec_congr (cls mat tr) u (fun c d hc hd => gramGM_stage mat tr σ
+    (fun j hj => hcont j (hj.trans_le hk.le)) hu.le hc hd) u] at h
 
 end Limit
 
