@@ -396,7 +396,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   change channels with requirements and emits, backward, param_activation and their helpers, 37 of the 40 kinds
   (`feature_reduce`, `unfold`, `zero` are not yet modelled); claims' coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
   by the `rulecheck` exe
-- [x] One source for 33 of 40 kinds in the Lean model (P0.8.2; `unfold` reuses reshape's rule set in Python): their rules are rule-language data (`tensor_engine/rulelang`,
+- [x] One source for 35 of 40 kinds in the Lean model (P0.8.2; `unfold` reuses reshape's rule set in Python): their rules are rule-language data (`tensor_engine/rulelang`,
   `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`) and run by
   `Rules/Lang.lean`'s `eval`; `Proofs/RuleCheck/GenRules.lean` evaluates their named parts for the per-op proofs.
   The evaluator, vocabulary and shared gains remain two implementations (Python / Lean), tied by the differential test.
@@ -408,8 +408,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   multi-term argument raises in Python only.
 - [x] Differential test (`tests/test_rulecheck_differential_*.py`): the model equals rules.py exactly on every rule call of
   the behaviour-dump derivations plus randomly shifted copies; it catches both historical
-  bugs (attention backward's sum over keys, sigmoid) and a swapped contract backward when re-introduced (45,517 queries
-  after the init-coherence / rank-cap change, incl. a rank-capped Muon and `solve._delta_terms`). rules.py and the model must change together
+  bugs (attention backward's sum over keys, sigmoid) and a swapped contract backward when re-introduced (incl. a
+  rank-capped Muon and `solve._delta_terms`). rules.py and the model must change together
 - [x] Soundness (upper bounds along rays; 124 theorems): generic `exponent_sound`, `_present`, `_prune`, `sum_gains`,
   `update_gains` per structure; per-op theorems about the model for every forward kind, delta in all channels and
   structures (incl. normalized residual, softmax), backward (incl. linear at init / non-aligned, normalized residual,
@@ -417,7 +417,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   relu, gain, add, mul, residual stack. Graph theorems fed by the per-op theorems: forward
   (`rule_model_forward_graph_from_claims`, via an inductive of per-op hypotheses), backward (reverse order, ops reading a
   tensor in several slots), change channels (`change_graph_sound`; linear's emitted local term). The model's
-  `deltaChannels` equals `solve._delta_terms` (differential test, 45,517 queries)
+  `deltaChannels` equals `solve._delta_terms` (differential test)
 - [x] **Four change channels (P0.7.4 depth coherence, P0.8.4 (A)).** The Lean model has the engine's PROP and
   PROP_GROWN as separate channels: `acting` / `actingClaim` route a map's init and grown parts (`actingRoutes`, shared
   with the hand-written kinds' `parameterDxTerms`), `require` carries its bound, `deltaChannels` runs the four channels
@@ -425,10 +425,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`GROWN_RESPONSE`, its near-identity requirement) is generated and checked. The differential test compares every
   query exactly in all four channels. The trained stacks (`TrainedDeep`, `TrainedStack`) read the stream's whole
   change through the grown maps (none in prop), so the engine's depth^-1/2 prop value of the stream is met trivially
-  there, not exercised.
+  there; `prenorm_stream_init_part_one` bounds that init-map part and the norms' change it causes at alpha = 1 (Adam,
+  Muon), only for histories that do not depend on the blocks' last init matrices (not gradient training).
 - [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
   the differential test compares every derivation's whole propagation (forward + four channels, final streams,
-  convergence, sweep count) with solve: 131 sweeps, 45,649 queries, all equal. Proved: sweeps only grow the streams;
+  convergence, sweep count) with solve, all equal. Proved: sweeps only grow the streams;
   a converged loop is a fixed point; with the streams computed (not assumed) every value bounds the real quantities
   given per-op hypotheses (`rule_model_evaluate_sound`); per-channel delta bridges for every op except norm;
   the rms-norm delta bridge via lower-bound propagation (per-op attainment for linear init, zero-init bias, relu, rms
@@ -1071,7 +1072,7 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
     incoherence hypothesis INC_κ (α = 1 needs none, by Cauchy-Schwarz) and on a backward bound D (a hypothesis at α = 1 too); the constant
     exp(128 κ0 c0² A² 4γ²/ε) is numerically void at the default ε = 1e-12; ray corollary.
 - [x] Area `TrainedDeep`, 3 new claims (`Proofs/TrainedDeep/{Sym,ThmHalfSym,Witness6}.lean`):
-  - `prenorm_hdepth_from_symmetry`: HORTH (exact orthogonality `E_ms_Sw`) and an aggregate bound (`agg_bound_at`) under `BSym`, a measure-preserving
+  - `prenorm_hdepth_from_symmetry`: HORTH, exact orthogonality `E_ms_Sw` and `PNHalf` itself (HDEPTH, κ = 1, `pnHalf_of_sym`) under `BSym`, a measure-preserving
     flip that negates W0_B,l and fixes the event, the input and every step and grown part. HDEPTH / HORTH hold for weight-independent histories; every
     gradient-based history violates the symmetry at step 1, so for gradient-based training HDEPTH remains a hypothesis (measured κ ≈ 1.0-1.5);
   - `prenorm_adam_trained_alpha_half_sym`: the α = ½ trained theorem with HDEPTH / HORTH replaced by `PNMeas` and `BSym`;

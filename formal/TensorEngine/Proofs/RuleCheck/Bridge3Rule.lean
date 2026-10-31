@@ -79,14 +79,15 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
       (hida : ∀ N : ℝ, 1 ≤ N → qga N ≤ K * (kk N * n N ^ 2 * qg N * qmb N + kk N * n N * qg N * qy N))
       (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * n N ^ 2 * qg N * qma N + kk N * n N * qg N * qx N)) :
       BwdHyp A r op (x :: y :: xr) p (some k) a qg [qga, qgb]
-  | attend {op : OpInfo} {a : Assumptions} {ps vs kx e1 e2 w v : Exp} {xr : List Exp} {p : Option ParamScales}
+  | attend {op : OpInfo} {a : Assumptions} {ps kx e1 e2 w v : Exp} {xr : List Exp} {p : Option ParamScales}
       {f : Option Exp} {qg qgp qgv qv qvm qw qgm D T : ℝ → ℝ} (hk : op.kind = "attend")
-      (hsz : op.inputSizes = [ps, vs]) (hkeys : op.keys = some kx)
-      (he1 : effectiveCount (vs.sub ps) (if a.gradientScale = "training" then "aligned" else "independent") = pure e1)
+      (hps : op.inputSizes[0]? = some ps) (hkeys : op.keys = some kx)
+      (he1 : effectiveCount (op.outputSize.sub ps) (if a.gradientScale = "training" then "aligned" else "independent")
+        = pure e1)
       (he2 : effectiveCount kx (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure e2)
       (hv : Upper A r qv v) (hvm : Upper A r qvm (v.add ((e1.neg).smul (1 / 2)))) (hw : Upper A r qw w)
       (Kg : ℝ) (hgm : ∀ N : ℝ, 1 ≤ N → qgm N * N ^ val A r e2 ≤ Kg * qg N)
-      (hD : ∀ N : ℝ, 1 ≤ N → D N = N ^ val A r (vs.sub ps)) (hT : ∀ N : ℝ, 1 ≤ N → T N = N ^ val A r kx)
+      (hD : ∀ N : ℝ, 1 ≤ N → D N = N ^ val A r (op.outputSize.sub ps)) (hT : ∀ N : ℝ, 1 ≤ N → T N = N ^ val A r kx)
       (h0 : Nonneg qg ∧ Nonneg qv ∧ Nonneg qvm ∧ Nonneg qw ∧ Nonneg qgm) (K : ℝ)
       (hidp : ∀ N : ℝ, 1 ≤ N → qgp N ≤ K * (D N ^ 2 * qg N * qvm N + D N * qg N * qv N))
       (hidv : ∀ N : ℝ, 1 ≤ N → qgv N ≤ K * (T N ^ 2 * qw N * qgm N + T N * qw N * qg N)) :

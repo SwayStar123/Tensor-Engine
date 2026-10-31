@@ -139,7 +139,7 @@ theorem fwdHyp_attend_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff :
     from claims.CONCAT_FORWARD: (m + n) ms(cat) = m ms a + n ms b, and N^total is at most a constant times m + n
     (the total is a part's size). -/
 theorem fwdHyp_concat_of_claim {op : OpInfo} (hk : op.kind = "concat") {p : Option ParamScales} {ctx : Ctx}
-    {sa sb tot : Exp} (hsz : op.inputSizes = [sa, sb]) (htot : concatTotal op = pure tot) (m n : ℝ → ℕ)
+    {sa sb tot : Exp} (hsz : op.inputSizes = [sa, sb]) (htot : dominantInputSize op = pure tot) (m n : ℝ → ℕ)
     (hm : SizeTheta A r m sa) (hn : SizeTheta A r n sb)
     (X : ∀ N, Ω N → Fin (m N) → ℝ) (Y : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω m X) (hY : MsInt Ω n Y) :
     FwdHypPrim A r op p ctx [EQ Ω m X, EQ Ω n Y]
@@ -153,7 +153,7 @@ theorem fwdHyp_concat_of_claim {op : OpInfo} (hk : op.kind = "concat") {p : Opti
   refine FwdHypPrim.concat hk htot [fun N => N ^ val A r sa, fun N => N ^ val A r sb] hns
     (by simp only [List.mem_cons, List.mem_nil_iff, or_false]; rintro q (rfl | rfl) <;> exact EQ_nonneg _ _)
     (max a2 b2 / min a1 b1) (fun N hN => ?_)
-  have hmem := concatTotal_mem htot
+  have hmem := dominantInputSize_mem htot
   rw [hsz] at hmem
   have hN0 : (0 : ℝ) < N := by linarith
   have hPa : 0 < N ^ val A r sa := Real.rpow_pos_of_pos hN0 _

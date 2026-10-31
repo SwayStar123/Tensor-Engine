@@ -138,34 +138,16 @@ theorem grownDelta_residual_normalized {op : OpInfo} {σ g : Exp} {ctx : Ctx} (h
         (fun _ => 0) (fun _ => 0) qx qy qmu kk qa D (fun _ _ => rfl) (fun _ _ => rfl) hx hy hmu hkk hqa hD
         ⟨fun _ _ => le_rfl, fun _ _ => le_rfl, nx, ny, nmu, nkk, nqa, nD⟩ K (fun N hN => by simpa using hid N hN)
 
-theorem filterMap_zip_map_none {α β : Type} (xs : List α) (ys : List β) :
-    List.filterMap (fun x : Option Exp × β => x.1.map fun _ => (x.2 : β))
-      ((xs.map fun _ => (none : Option Exp)).zip ys) = ([] : List β) := by
-  induction xs generalizing ys with
-  | nil => rfl
-  | cons _ xs ih =>
-    cases ys with
-    | nil => rfl
-    | cons _ ys =>
-      simp only [List.map_cons, List.zip_cons_cons, List.filterMap_cons]
-      exact ih ys
-
 /-- Concat ignores parameters; absent input changes give a zero grown contribution. -/
 theorem grownDelta_concat {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "concat") (q : ℝ → ℝ)
     (qIn : List (ℝ → ℝ)) : GrownDelta A r op σ g ctx (q :: qIn) (fun _ => 0) := by
   intro es hes s ts s' h
   cases hes with
   | @cons _ x _ xr _ _ =>
-    rw [map_none_cons, delta_concat_run op hk] at h
-    have hc : concat op (none :: xr.map fun _ => none) = pure [] := by
-      unfold concat
-      rw [show List.filterMap (fun x : Option Exp × Exp => x.1.map fun a => (a, x.2))
-        ((none :: xr.map fun _ => none).zip op.inputSizes) = [] by
-          cases op.inputSizes with
-          | nil => rfl
-          | cons _ sizes => simpa using filterMap_zip_map_none xr sizes]
-      rfl
-    rw [hc] at h
+    rw [delta_concat_eval op hk, concat_delta_absent _ (by simp)] at h
+    split at h
+    swap
+    · cases h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     exact upperSum_nil fun _ _ => by norm_num
 

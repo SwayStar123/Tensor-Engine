@@ -126,6 +126,7 @@ VARS: dict[str, Callable] = {
     "over_size": lambda env: total_size(as_dims(env.op.attrs["over"])),
     "rows_size": lambda env: env.op.attrs["rows"].size,
     "block_size": lambda env: env.op.attrs["block"].size,
+    "kernel_size": lambda env: env.op.attrs["kernel"].size,
     "routed_output": _routed_output,
     "support_over_size": _support_over_size,
     "group": lambda env: env.op.param.group,
@@ -134,7 +135,8 @@ VARS: dict[str, Callable] = {
     "share": lambda env: rules.built_share(env.a, env.op),
     "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
 }
-ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "size", "defect")
+ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "size", "top",
+         "defect")
 STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),
     "depth_how": lambda env: rules.depth_coherence(env.ctx.channel, rules.stream_depth_tied(env.op, env.a)),
@@ -159,6 +161,7 @@ FLAGS: dict[str, Callable] = {
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),
     "transpose": lambda env: bool(env.op.attrs.get("transpose")),
     "normalized": lambda env: bool(env.op.attrs.get("normalized")),
+    "normalize": lambda env: bool(env.op.attrs["normalize"]),
     "batched": lambda env: bool(env.op.attrs.get("batched")),
     "copy_common": lambda env: rules.copy_common(env.op, env.a),
     "inserts_constant": _inserts_constant,

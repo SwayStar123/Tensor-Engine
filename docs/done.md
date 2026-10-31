@@ -1,16 +1,18 @@
 # Done
-- **P0.8.2 contract, attend, pool, sink_softmax, concat, depth_read, dropout, depth_stack, depth_push and sinkhorn in the
-  rule language (2026-10-30).** 33 of 40 kinds. `rulelang.Each` / `Item` read every input of a variable-arity op (also one
+- **P0.8.2 contract, attend, pool, sink_softmax, concat, depth_read, dropout, depth_stack, depth_push, sinkhorn, route,
+  shortconv and hyper_residual in the rule language (2026-10-30).** 35 of 40 kinds. `rulelang.Each` / `Item` read every input of a variable-arity op (also one
   gradient per input as a `backward`, Lean `Backward.each`), `EffectiveCount`, `Prune`, `Scale` by a claim input's
   coefficient and `UPDATE`; vocabulary gains `dominant_input_size`, `stack_depth` (Lean `OpInfo.stackDepth`, any op's
   stream or depth stack), `block_size`, `rows_size`, `per`, `activation_alignment`, `value_independence`, `owns_param`,
-  `same_inputs` and the `factor_unknown` flag (an LP variable: never true in the Mono-only Lean model).
+  `same_inputs`, `kernel_size`, `top`, `normalize` and the `factor_unknown` flag (an LP variable: never true in the Mono-only Lean model).
 - **Four-channel Lean rule model (P0.8.4 (A), 2026-10-30).** `Lang.acting` / `actingClaim` route a map's init and
   grown parts as `rules.acting_routes` (one helper with the hand-written kinds), `require` carries its bound, and
   `deltaChannels` / the sweep carry prop and prop_grown separately (streams hold both); the generator emits Acting and
   Require(bound) as they are (decision B's view removed) and the differential test compares every query exactly in
-  all four channels. Proofs, concrete networks and real-op links follow; the trained stacks read the stream's change
-  through the grown maps.
+  all four channels. The soundness proofs, concrete networks and real-op links are ported to four channels and
+  build; the trained stacks read the stream's change through the grown maps, and the stream's init-map part at
+  alpha = 1 is bounded, with the norms' change it causes, for Adam and Muon (`prenorm_stream_init_part_one`), only
+  for histories that do not depend on the blocks' last init matrices: not a theorem about gradient training.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
@@ -54,7 +56,7 @@
   (`route.carried_selections`); a union of two routes' selections is rejected. Routed rules state the route's balance
   and spread and the coherence step. Measured on the executed route with router-dependent weights (3 seeds).
 
-- **P0.8.2 one source for the rules, first fragment (2026-10-23).** 22 of 40 kinds write their exponent rules once in a
+- **P0.8.2 one source for the rules, first fragment (2026-10-23).** 24 of 40 kinds write their exponent rules once in a
   rule language (`tensor_engine/rulelang`, `Primitive.rule_set`), evaluated in Python and generated into
   `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`); their hand-written Python and Lean rules are deleted,
   and spatial_pool / spatial_transform enter the Lean model. `Saturate` calls the context's saturate in

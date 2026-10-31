@@ -368,8 +368,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates,
           horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit
           dimension factors; then compose with the block bound and give a nonzero growing-depth witness;
+        - stream's init-map part (prop) at alpha = 1: `prenorm_stream_init_part_one` bounds it by depth^-1/2 under
+          the blocks' sign symmetry only (Adam, Muon; not the gain stacks). Open: a nondegenerate witness that the residual's depth^-1/2 is attained
+          (independent last matrices), and a certificate for gradient histories;
         - engine (P0.7.4 partial; init-map / grown-map routing done). Open: derive the near-identity premise
-          (`grown-map near identity`) from the residual transform; check it in hyper_residual and depth_push, which
+          (`grown-map near identity`) from the residual transform; derive `ngpt_sphere_bounds_blocks`' `hcheck_c` from
+          the strict run's `GROWN_RESPONSE` require (it is re-decided there); check it in hyper_residual and depth_push, which
           sum grown-map changes coherently without it; the propagated-channel policy for gradient histories beyond
           one step; attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. The
           residual's near-identity row bounds the action by the incoming stream change, which the LP holds only as an
@@ -415,7 +419,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
-   from the engine's rule sets for 33 of the 40 kinds (P0.8.2); for the others it is a second implementation of
+   from the engine's rule sets for 35 of the 40 kinds (P0.8.2); for the others it is a second implementation of
    `rules.py`, tied to it by a differential test (~155k queries), not by construction.
    Coverage is gated: every registered kind and activation is modelled or listed as not yet modelled (`feature_reduce`,
    `unfold`, `zero`).
@@ -432,9 +436,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
-   2. **One source for the rules** (first fragment done 2026-10-23: 33 of 40 kinds; `done.md`). Open:
-      - port the other kinds: delta_rule (slots), route, mix (its fixed-sum change reads the copies'
-        deviation: protocol fields) and shortconv (slot inputs) need vocabulary or constructs first;
+   2. **One source for the rules** (first fragment done 2026-10-23: 35 of 40 kinds; `done.md`). Open:
+      - port the other kinds: delta_rule (slots) and mix (its fixed-sum change reads the copies'
+        deviation: protocol fields) need vocabulary or constructs first;
       - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`); generic
         attribute reads need `OpInfo` to carry an attribute map (a protocol change);
       - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the

@@ -85,7 +85,7 @@ theorem prenorm_stream_uniform_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m
     have := UB.mul (ub_size H.hL) s1 (fun N _ => Nat.cast_nonneg _) (fun N _ => by
       obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity)
     exact this.mono (by rw [hvd]; linarith)
-  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H G huS0 Hh hk hLU
+  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H.toCore G huS0 Hh hk hLU
   exact uniform_of_ctrl hS hX hSc hXc
 
 /-- The residual stream alone, alpha = 1, Gaussian init: the stream's forward scale and accumulated change are O(1)

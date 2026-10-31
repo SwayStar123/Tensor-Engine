@@ -72,8 +72,10 @@ set_option maxHeartbeats 8000000 in
     changes, summed over depth with the channel's coherence (`sum_gains`, `hsg`; `hD`: the depth sum has the scale of
     its terms, e.g. from `sumGains_sound`): ms ≤ K (qs + kk D qb). In the grown-map channel with both changes present
     the rule reads the response through the near-identity grown maps (`Gen.residualGrownResponse`: the incoming
-    change, its forced response at depth exponent zero (claims.FORCED_RESPONSE_NEAR_IDENTITY) and the coherent sum of
-    the per-block actions), whose terms have the same scales. -/
+    change, its forced response at depth exponent zero and the coherent sum of the per-block actions), whose terms
+    have the same scales. This theorem bounds by those terms' scales; it takes the forced response's depth exponent
+    from the claim's stated term and does not verify that bound (claims.FORCED_RESPONSE_NEAR_IDENTITY,
+    `forced_response_near_identity`). -/
 theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false) (ctx : Ctx)
     (k d ds : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
     (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel)

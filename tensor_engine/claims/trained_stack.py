@@ -5,17 +5,19 @@ Lean proofs are under `formal/TensorEngine/Proofs/TrainedStack/`; exclusions are
 from __future__ import annotations
 
 from .core import Claim, claim_exports  # noqa: F401
-from .trained_deep import _GAUSS, _MEAS_HYPS, _ONE_CONCL, _HALF_CONCL, _SCOPE, _SEMANTICS, _binders
+from .trained_deep import (_GAUSS, _MEAS_HYPS, _ONE_CONCL, _HALF_CONCL, _SCOPE, _SCOPE_GAIN, _SEMANTICS, _SYM_MEAS,
+                           _UNION, _W, _binders)
 
 AREA = "TrainedStack"
 LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedStack.SubWitness",
-                                 "TensorEngine.Proofs.TrainedStack.HalfSym", "TensorEngine.Proofs.TrainedStack.HalfWitness")
+                                 "TensorEngine.Proofs.TrainedStack.HalfSym", "TensorEngine.Proofs.TrainedStack.HalfWitness",
+                                 "TensorEngine.Proofs.TrainedStack.StreamProp")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.muonStep_opBound", "Rules.TrainedDeep.ms_linear_le_of_actOpBound", "Rules.TrainedDeep.gains_of_opb",
     "Rules.TrainedDeep.gs_of_muon", "Rules.TrainedDeep.core_bounds_c", "Rules.TrainedDeep.stream_one_c",
-    "Rules.TrainedDeep.stream_half_sym_c", "Rules.TrainedDeep.prenorm_trained_one_muon",
+    "Rules.TrainedDeep.prenorm_trained_one_muon",
     "Rules.TrainedDeep.prenorm_trained_half_muon_sym", "Rules.TrainedDeep.prenorm_trained_one_muon_natural",
     "Rules.TrainedDeep.prenorm_trained_half_muon_sym_natural", "Rules.TrainedDeep.Witness.muon_zero",
     "Rules.TrainedDeep.Witness.witness_one_muon", "Rules.TrainedDeep.Witness.witness_half_muon",
@@ -66,6 +68,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.tf_trained_half_prefix", "Rules.TrainedDeep.tf_trained_half_cross",
     "Rules.TrainedDeep.TfWitness.netHalf_adam",
     "Rules.TrainedDeep.TfWitness.tf_half_conditional_bound",
+    "Rules.TrainedDeep.stream_init_of_gs", "Rules.TrainedDeep.prenorm_stream_init_part_one_natural",
+    "Rules.TrainedDeep.prenorm_stream_init_part_one_muon_natural", "Rules.TrainedDeep.Witness.witness_stream_init_hist",
 )
 
 _MUON = (
@@ -238,7 +242,7 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE = Claim(
                "scales (as `prenorm_adam_trained_alpha_one`) and ANY gain histories in Adam's step form with the gains' "
                "learning-rate scales, every tensor's and channel change's truncated expected mean square of the absorbed "
                "network is at most a constant times N^(2 e) for the exponent e of `PreNorm.vals`, and E fails with "
-               "probability at most the union bound. No orthogonality hypothesis. " + _GAIN_REL + _SCOPE + _GAIN_NOTCOV),
+               "probability at most the union bound. No orthogonality hypothesis. " + _GAIN_REL + _SCOPE_GAIN + _GAIN_NOTCOV),
     terms=(),
     lean_identity=_binders(_GBIND.format(us="0"), "(Rules.PreNorm.depth (-1))", "(Rules.PreNorm.width (-1))") + _ONE_ABS,
 )
@@ -256,7 +260,7 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM = Claim(
                "(`GainFix`; measurability `PNMeas`, `GainMeas`): HORTH and HDEPTH follow, and every bound holds with the "
                "exponents of `PreNorm.valsHalf`. The symmetry holds for histories independent of the blocks' second init "
                "matrices (deterministic histories), NOT for gradient-based training whose gradients depend on them; as "
-               "for the matrices it is a sufficient condition for HDEPTH, not a theorem about real training. " + _GAIN_REL + _SCOPE +
+               "for the matrices it is a sufficient condition for HDEPTH, not a theorem about real training. " + _GAIN_REL + _SCOPE_GAIN +
                _GAIN_NOTCOV),
     terms=(),
     lean_identity=_binders(_GBIND.format(us="(2 * Rules.Exp.val A r (Rules.PreNorm.depth (-1/2)))") + _MEAS_HYPS + _GSYM,
@@ -295,7 +299,7 @@ PRENORM_GAIN_MUON_TRAINED = Claim(
                "`PreNorm.vals`, no further hypothesis. (2) alpha = 1/2: with `PNCore0` at the alpha = 1/2 scales, the "
                "squared-gain exponents 2 val depth^(-1/2), and the sign symmetry of every block's second init matrix "
                "(invariance of every step, grown part and gain vector; `PNMeas`, `GainMeas`), the same for `PreNorm.valsHalf`. "
-               "In both E fails with probability at most the union bound. " + _GAIN_REL + _SCOPE + _GAIN_NOTCOV +
+               "In both E fails with probability at most the union bound. " + _GAIN_REL + _SCOPE_GAIN + _GAIN_NOTCOV +
                "Muon on a vector parameter (a gain) is not defined; the gains are an Adam group, the engine's "
                "`Optimizer.structure_for` assignment."),
     terms=(),
@@ -358,11 +362,14 @@ PRENORM_GAIN_TRAINED_NONVACUOUS = Claim(
 # ---------------------------------------------------------------------------------------------------------------------
 
 _SUB = (
-    "SUBLAYER STACK on T tokens of width n (`Sub`, `substate`): a sublayer maps the stream x and the stream's change s (carried in "
-    "the prop channel) to its output b(x) and the three channels of its change db(x, s) (shared, local, prop); the stream obeys "
-    "x_(l+1) = x_l + k b_l(x_l), s_(l+1) = s_l + k (db_l,S + db_l,L + db_l,P)(x_l, s_l), as in `PNNet.state`. The norm `mxs` is the "
-    "largest token mean square (the prefix maximum at the last position). The FOUR POINTWISE BOUNDS of sublayer l along the "
-    "realised trajectory (`SubOK`): mxs b <= F, mxs db_S <= U0, mxs db_L <= U1 and the prop channel's LIPSCHITZ bound "
+    "SUBLAYER STACK on T tokens of width n (`Sub`, `substate`): a sublayer maps the stream x and the stream's change s "
+    "(carried in the prop channel) to its output b(x) and the three channels of its change db(x, s) (shared, local, "
+    "prop); this family keeps THREE channels: its prop channel is the exact change f(x + s; θ') - f(x; θ') through the "
+    "trained point, the engine's prop and prop_grown merged, so its bounds hold for their sum, not for the two channels "
+    "the engine reads separately; the stream obeys x_(l+1) = x_l + k b_l(x_l), s_(l+1) = s_l + k (db_l,S + db_l,L + "
+    "db_l,P)(x_l, s_l), as in `PNNet.state`. The norm `mxs` is the largest token mean square (the prefix maximum at the "
+    "last position). The FOUR POINTWISE BOUNDS of sublayer l along the realised trajectory (`SubOK`): mxs b <= F, mxs "
+    "db_S <= U0, mxs db_L <= U1 and the prop channel's LIPSCHITZ bound "
     "mxs db_P <= Λ mxs s. ")
 
 SUBSTACK_STREAM_BOUND = Claim(
@@ -451,14 +458,16 @@ ATTENTION_SUBLAYER_BOUNDS = Claim(
              "sequence length and depth, and of width when ν = |κ| n stays bounded (the engine's score multiplier n^-1 at a "
              "fixed head count; not 1/sqrt(D))"),
     statement=("Deterministic, global in the stream and its change (no ball), fixed head count. " + _ATTN + "Statement, for every "
-               "stream x, change s and position i: the three channels sum EXACTLY to f(x + s; θ') - f(x; θ) (telescope); "
-               "ms f_i <= F; ms db_S,i <= U0; ms db_L,i <= U1; and in the PREFIX norm, if ms s_j <= D for every j <= i then "
-               "ms db_P,i <= Λ D (a bound in s_i alone is false: earlier keys and values move output i). Proof: RMSNorm and "
-               "softmax global Lipschitz (`attention_ops_global`), the value route (a causal row combines vectors without growth) "
-               "and the probability route (a row change of l1 size Δ combines them into at most Δ times their size), the score "
-               "change by Cauchy-Schwarz per head through the feature maps' constants. The value routes cost a factor H (each "
-               "head attends to its own positions): a growing head count at fixed head size is NOT covered "
-               "(`deep_transformer`'s default scale_heads=True), and with the 1/sqrt(D) score scale ν = H sqrt(D) grows with "
+               "stream x, change s and position i: the three channels (prop merging the engine's prop and prop_grown) "
+               "sum EXACTLY to f(x + s; θ') - f(x; θ) (telescope); ms f_i <= F; ms db_S,i <= U0; ms db_L,i <= U1; and "
+               "in the PREFIX norm, if ms s_j <= D for every j <= i then ms db_P,i <= Λ D (a bound in s_i alone is "
+               "false: earlier keys and values move output i). Proof: RMSNorm and softmax global Lipschitz "
+               "(`attention_ops_global`), the value route (a causal row combines vectors without growth) and the "
+               "probability route (a row change of l1 size Δ combines them into at most Δ times their size), the score "
+               "change by Cauchy-Schwarz per head through the feature maps' constants. The value routes cost a factor H "
+               "(each head attends to its own positions): a growing head count at fixed head size is NOT covered "
+               "(`deep_transformer`'s default scale_heads=True), and with the 1/sqrt(D) score scale ν = H sqrt(D) grows "
+               "with "
                "width. The envelopes are discharged for trained networks in `prenorm_transformer_trained_alpha_one`."),
     terms=(),
     lean_identity="""∀ (T n H D : ℕ) (c : Rules.TrainedDeep.AttnCfg) (e : Fin n ≃ Fin H × Fin D) (θ θ' : Rules.TrainedDeep.AttnPar n)
@@ -480,11 +489,12 @@ MLP_SUBLAYER_BOUNDS = Claim(
              "not the engine's channel model"),
     statement=("Deterministic, global, per token. The MLP SUBLAYER (`mlpSub`: f(x; θ) = linear(kb, W_down) φ(linear(ka, W_up) "
                "rmsnormGain(eps, g, x)) on every token, θ = (g, W_up, W_down)) from θ to θ', with its whole own change "
-               "f(x; θ') - f(x; θ) in the shared channel, local channel 0, prop channel f(x + s; θ') - f(x; θ'): the channels sum "
-               "EXACTLY to f(x + s; θ') - f(x; θ). ACTIVATIONS (`ActOK φ Lφ`): |φ a| <= |a| and Lφ-Lipschitz; the executed relu "
-               "(Lφ = 1) and gelu (exact erf form, Lφ = 5/4) qualify. ENVELOPES (`MlpEnv`): eps > 0, gains at most G, gain step at "
-               "most δg, W_up and W_down of θ and θ' with squared gains aA², aB², their steps δA², δB². Statement: for every "
-               "stream and change, mxs f <= F = aB² aA² G², mxs db_S <= U0 = 2 G² δB² aA² + 2 aB² Lφ² (2 G² δA² + 2 aA² δg²), "
+               "f(x; θ') - f(x; θ) in the shared channel, local channel 0, prop channel f(x + s; θ') - f(x; θ') (the "
+               "engine's prop and prop_grown merged): the channels sum EXACTLY to f(x + s; θ') - f(x; θ). ACTIVATIONS "
+               "(`ActOK φ Lφ`): |φ a| <= |a| and Lφ-Lipschitz; the executed relu (Lφ = 1) and gelu (exact erf form, Lφ "
+               "= 5/4) qualify. ENVELOPES (`MlpEnv`): eps > 0, gains at most G, gain step at most δg, W_up and W_down "
+               "of θ and θ' with squared gains aA², aB², their steps δA², δB². Statement: for every stream and change, "
+               "mxs f <= F = aB² aA² G², mxs db_S <= U0 = 2 G² δB² aA² + 2 aB² Lφ² (2 G² δA² + 2 aA² δg²), "
                "db_L = 0, mxs db_P <= Λ mxs s with Λ = aB² Lφ² aA² G²/eps (`SubBound`)."),
     terms=(),
     lean_identity="""(Rules.TrainedDeep.ActOK (Ops.relu : ℝ → ℝ) 1 ∧ Rules.TrainedDeep.ActOK (Ops.gelu : ℝ → ℝ) (5 / 4)) ∧
@@ -736,10 +746,56 @@ PRENORM_TRANSFORMER_ALPHA_HALF_CONDITIONAL_BOUND = Claim(
         "Rules.TrainedDeep.Witness.Lb N"),
 )
 
+_SP_CONCL = """
+  (∃ B : ℝ → ℝ, Rules.Upper A r B (Rules.PreNorm.depth (-1/2)) ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
+    Rules.TrainedDeep.EQT (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) (fun N ω => M.ssP N ω j) N ≤ B N ∧
+      Rules.TrainedDeep.EQT (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) (fun N ω => M.nsP N ω j) N ≤ B N) ∧
+  """ + _UNION
+
+PRENORM_STREAM_INIT_PART_ONE = Claim(
+    name="prenorm_stream_init_part_one",
+    used_by=("solve.evaluate on the derived pre-norm residual stack with Adam or Muon at alpha = 1 (`PreNorm.vals`): the "
+             "prop exponent depth^-1/2 of the stream and of the norms reading it, the blocks' init-map changes summed "
+             "independently over depth (`rules.depth_coherence`), which the trained theorems' decomposition leaves at "
+             "zero"),
+    statement=("alpha = 1, TRAINED by Adam or Muon, Gaussian init, sign-symmetric history. " + _SEMANTICS + _GAUSS +
+               "The stream's change through the blocks' INIT maps before block j is s^P_j = k sum_{l<j} db_l,P "
+               "(`PNNet.ssP`; db_l,P = k_B W0_B,l (dh_l,P + dh_l,PG), block l's prop change, `PNNet.db_two`; the "
+               "embedding's change has no such part), and the change it causes in the RMS norm reading the stream is "
+               "rmsnorm(x_j + s^P_j) - rmsnorm(x_j) (`PNNet.nsP`: the blocks' norms for j < L, the final norm at j = L). "
+               "Statement, for (1) Adam (`PNBase0` with the engine's alpha = 1 scales, as "
+               "`prenorm_adam_trained_alpha_one`) and (2) Muon (`PNCore0` and `PNMuon` at alpha = 1, as "
+               "`prenorm_muon_trained_alpha_one`), with Gaussian init, measurable matrices (`PNMeas`) and the sign "
+               "symmetry of every block's second init matrix (`BSym`, see `prenorm_hdepth_from_symmetry`): there is B "
+               "with B(N) <= C N^(2 val depth^-1/2) and E[1_E ms s^P_j] <= B(N), E[1_E ms(norm change)] <= B(N) for "
+               "every j <= L and N >= 1 (the engine's prop exponent of the stream and its norms), and E fails with "
+               "probability at most the union bound (`measure_pnEvent_compl`). Proof (`stream_init_of_gs`, for any "
+               "optimizer supplying the layers' gains `Gs`): the symmetry makes the blocks' parts orthogonal "
+               "(`E_ms_Sw`), each is at most gB Gc times the stream change it reads (`dbW_le`), whose truncated "
+               "expectation the stream control of `stream_one_c` bounds, so E[1_E ms s^P_j] <= k^2 L gB Gc S with "
+               "k^2 L = depth^-1; the norm is 4/eps-Lipschitz in mean square. (3) Nonvacuous: the frozen-gradient "
+               "Adam witness at alpha = 1 (`Witness.histNet`, nonzero history: `prenorm_trained_nonvacuous_history`) "
+               "satisfies the hypotheses (`wnet_bsym`), so the bound holds for it (`witness_stream_init_hist`). "
+               "THIS IS NOT A THEOREM ABOUT REAL TRAINING: the symmetry holds only for histories that do not depend on "
+               "the blocks' last init matrices, not for gradient-based ones, whose blocks' parts may add coherently "
+               "(k^2 L^2 = O(1)); there the depth^-1/2 reading is the engine's stated independence assumption "
+               "(`DEPTH_COHERENCE`), not a theorem. Not covered: learned norm gains, alpha = 1/2. " + _SCOPE),
+    terms=(),
+    lean_identity=("(" + _binders(_SYM_MEAS, "(Rules.PreNorm.depth (-1))", "(Rules.PreNorm.width (-1))") + _SP_CONCL
+                   + ") ∧\n(" + _BINDERS.format(kexp="(Rules.PreNorm.depth (-1))", us="0", extra=_SYM_EXTRA)
+                   + _SP_CONCL + f""") ∧
+(∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
+  ∃ B : ℝ → ℝ, Rules.Upper {_W}.A {_W}.r B (Rules.PreNorm.depth (-1/2)) ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ {_W}.Lb N,
+    Rules.TrainedDeep.EQT (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo)
+        (fun N ω => ({_W}.histNet b1 b2 ε t c).ssP N ω j) N ≤ B N ∧
+      Rules.TrainedDeep.EQT (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo)
+        (fun N ω => ({_W}.histNet b1 b2 ε t c).nsP N ω j) N ≤ B N)"""),
+)
+
 CLAIMS: tuple[Claim, ...] = (MUON_STEP_OPBOUND, PRENORM_MUON_TRAINED_ALPHA_ONE, PRENORM_MUON_TRAINED_ALPHA_HALF_SYM,
                              PRENORM_MUON_TRAINED_NONVACUOUS, PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE,
                              PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM, PRENORM_GAIN_MUON_TRAINED,
-                             PRENORM_GAIN_TRAINED_NONVACUOUS,
+                             PRENORM_GAIN_TRAINED_NONVACUOUS, PRENORM_STREAM_INIT_PART_ONE,
                              SUBSTACK_STREAM_BOUND, ATTENTION_OPS_GLOBAL, ATTENTION_SCORE_FEATURES,
                              ATTENTION_SUBLAYER_BOUNDS, MLP_SUBLAYER_BOUNDS, PRENORM_TRANSFORMER_TRAINED_ALPHA_ONE,
                              PRENORM_TRANSFORMER_HYPOTHESES_SATISFIABLE, SUBSTACK_NONVACUOUS,

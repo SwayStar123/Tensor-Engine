@@ -31,7 +31,7 @@ def ConcatPairClaims (A : Finset String) (r : String → ℝ) (qa qb qz : Change
     ∀ c (N : ℝ), 1 ≤ N → chq qz c N * N ^ val A r tot ≤ K * (na N * chq qa c N + nb N * chq qb c N)
 
 theorem nodeHyp_concatPair {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ctx} {sa sb tot : Exp}
-    {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "concat") (htot : concatTotal op = pure tot)
+    {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "concat") (htot : dominantInputSize op = pure tot)
     (hsz : op.inputSizes = [sa, sb]) (hc : ConcatPairClaims A r (q i) (q j) qz sa sb tot) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i, j], p, ctx, none⟩ [q i, q j] qz := by
   obtain ⟨na, nb, Kf, -, K, hna, hnb, ⟨n1, n2, nch⟩, ⟨nzS, nzL, nzP⟩, hF, -, hD⟩ := hc
@@ -102,7 +102,7 @@ theorem cat_norm_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       obtain ⟨na, nb, Kf, c, K, hna, hnb, -, -, -, ⟨hc, hlow⟩, -⟩ := hcat
       refine ⟨LowHypC.concat (op := (CatNorm.ops[2]'(by decide)).op) (ctx := (CatNorm.ops[2]'(by decide)).ctx)
         (p := none) (qIn := [(q 1).1, (q 2).1]) (tot := Ex.width 1) (size := Ex.width 1) 0 rfl
-        (eq_pure_of_run (by unfold concatTotal maxOf; pl_tac) (by decide +kernel)) rfl rfl hna c hc hlow,
+        (eq_pure_of_run (by unfold dominantInputSize maxOf; pl_tac) (by decide +kernel)) rfl rfl hna c hc hlow,
         fun i hi => by
           rw [show (CatNorm.ops[2]'(by decide)).inputs = [1, 2] from rfl] at hi; cases hi; rfl⟩
     | 1, _ => simp [CatNorm.lowerSet] at hP
@@ -143,7 +143,7 @@ theorem cat_norm_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_2
     | 2, _ =>
       exact nodeHyp_concatPair (op := (CatNorm.ops[2]'(by decide)).op) (ctx := (CatNorm.ops[2]'(by decide)).ctx)
-        (p := none) rfl (eq_pure_of_run (by unfold concatTotal maxOf; pl_tac) (by decide +kernel)) rfl hcat
+        (p := none) rfl (eq_pure_of_run (by unfold dominantInputSize maxOf; pl_tac) (by decide +kernel)) rfl hcat
     | 3, _ =>
       exact nodeHyp_normNoGain (op := (CatNorm.ops[3]'(by decide)).op) (ctx := (CatNorm.ops[3]'(by decide)).ctx)
         rfl (by decide) (eq_pure_of_run (pureLike_normOutput _ _) (by decide +kernel)) rfl (hL 3 (by decide) rfl) hln

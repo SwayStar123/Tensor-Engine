@@ -22,6 +22,12 @@ def mean_square(x):
 ALPHAS = {"1": (None, ()), "1/2": (Mono.of(depth="-1/2"), ("depth",))}
 
 
+def lin_chg(W, S, Gr, x, dx):
+    """`linChg`: shared, local, prop (through W0) and prop_grown (through G) of a linear layer's change."""
+    p = dx[2] + dx[3]
+    return [S @ x + S @ dx[0] + Gr @ dx[0], W @ dx[1] + Gr @ dx[1] + W @ dx[0], W @ p, Gr @ p]
+
+
 def derive_adam(alpha: str):
     scale, iio = ALPHAS[alpha]
     d = derive_for(prenorm_mlp_stack(scale), ADAM, Assumptions(), init_independent_of=iio)
@@ -87,19 +93,18 @@ class PrenormStack:
         dW = {k: snaps[T][k] - snaps[T - 1][k] for k in W0}
         G = {k: snaps[T - 1][k] - snaps[0][k] for k in W0}
 
-        def chg(name, x, dx):          # linChg: shared, local, prop
-            W, S, Gr = W0[name], dW[name], G[name]
-            return [S @ x + S @ dx[0] + Gr @ dx[0], W @ dx[1] + Gr @ dx[1] + W @ dx[0], W @ dx[2] + Gr @ dx[2]]
+        def chg(name, x, dx):
+            return lin_chg(W0[name], dW[name], G[name], x, dx)
 
         zero = torch.zeros(self.n, dtype=D)
         e = W0["W_e"] @ self.x
-        de = chg("W_e", self.x, [torch.zeros_like(self.x)] * 3)
-        x, s = e, de[0] + de[1] + de[2]
+        de = chg("W_e", self.x, [torch.zeros_like(self.x)] * 4)
+        x, s = e, sum(de)
         out = {"s": [], "db": [], "x": []}
         for l in range(self.L):
             j = self.blk(l)
             u = self.norm(x)
-            du = [zero, zero, self.norm(x + s) - u]
+            du = [zero, zero, zero, self.norm(x + s) - u]
             a = W0[f"W_a{j}"] @ u
             da = chg(f"W_a{j}", u, du)
             h = torch.relu(a)
@@ -109,7 +114,7 @@ class PrenormStack:
             out["s"].append(s)
             out["x"].append(x)
             out["db"].append(db)
-            x, s = x + self.k * b, s + self.k * (db[0] + db[1] + db[2])
+            x, s = x + self.k * b, s + self.k * sum(db)
         out["xL"], out["sL"] = x, s
         return out
 

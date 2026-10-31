@@ -1,6 +1,7 @@
 /- Soundness of the model's delta rules, continued: gain, lerp, contract, attend, the shape ops. All through
    `present_sound_opt` (absent changes are zero quantities). -/
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
+import TensorEngine.Proofs.RuleCheck.ConcreteRule
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
@@ -239,14 +240,22 @@ theorem delta_contract_sound (op : OpInfo) (hk : op.kind = "contract") (o ag k :
     (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qda ∧ Nonneg qdb ∧ Nonneg G ∧ Nonneg kk) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * ((G N * kk N) * (qda N * qb N + qa N * qdb N + qda N * qdb N))) :
     UpperSum A r qz ts := by
+  have hsg := sumGains_of_alignedGain hag
   have heq : (delta op (a :: b :: xr) (da :: db :: dr) p ctx).run s
-      = (productDelta (some a) da (some b) db (ag.add k)).run s := by
-    simp [delta, hk, ho, hf, hag, nth, need, ctxFactor]
+      = ((fun ts => ts.map (·.add k)) <$> productDelta (some a) da (some b) db ag).run s := by
+    rw [productDelta_eq]
+    cases da <;> cases db <;>
+      simp [delta, hk, ho, hf, hsg, nth, need, Claim.present, flatMap_singleton_map, List.map_map, Function.comp_def]
   rw [heq] at h
-  have hGk : Upper A r (fun N => G N * kk N) (ag.add k) :=
-    upper_of_le_mul hG hkk h0.2.2.2.2.1 h0.2.2.2.2.2 1 (fun N hN => by simp)
-  exact productDelta_sound a b da db _ s ts s' h qz qa qb qda qdb _ ha hb hda hdb hGk
-    ⟨h0.1, h0.2.1, h0.2.2.1, h0.2.2.2.1, fun N hN => mul_nonneg (h0.2.2.2.2.1 N hN) (h0.2.2.2.2.2 N hN)⟩ K hid
+  obtain ⟨ts0, h0', rfl⟩ := run_map_ok _ _ _ _ _ h
+  have hinner := productDelta_sound a b da db ag s ts0 s' h0' (fun N => G N * (qda N * qb N + qa N * qdb N
+    + qda N * qdb N)) qa qb qda qdb G ha hb hda hdb hG ⟨h0.1, h0.2.1, h0.2.2.1, h0.2.2.2.1, h0.2.2.2.2.1⟩ 1
+    (fun N hN => by simp)
+  have hn0 : Nonneg (fun N => G N * (qda N * qb N + qa N * qdb N + qda N * qdb N)) := fun N hN => by
+    have := h0.1 N hN; have := h0.2.1 N hN; have := h0.2.2.1 N hN; have := h0.2.2.2.1 N hN
+    have := h0.2.2.2.2.1 N hN
+    positivity
+  exact upperSum_map_add hinner hkk hn0 h0.2.2.2.2.2 K fun N hN => (hid N hN).trans_eq (by ring)
 
 /-- `delta` of the attention average: the bilinear change (weights × values) summed over the keys with the sum's
     gain (`aligned_gain` over the keys, `hag`): ms ≤ K G (…). -/
@@ -259,9 +268,12 @@ theorem delta_attend_sound (op : OpInfo) (hk : op.kind = "attend") (kx ag : Exp)
     (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qda ∧ Nonneg qdb ∧ Nonneg G) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (G N * (qda N * qb N + qa N * qdb N + qda N * qdb N))) :
     UpperSum A r qz ts := by
+  have hsg := sumGains_of_alignedGain hag
   have heq : (delta op (a :: b :: xr) (da :: db :: dr) p ctx).run s
       = (productDelta (some a) da (some b) db ag).run s := by
-    simp [delta, hk, hkeys, hag, nth, need]
+    rw [productDelta_eq]
+    cases da <;> cases db <;>
+      simp [delta, hk, hkeys, hsg, nth, need, Claim.present, Gen.softmaxVisible, flatMap_singleton_map]
   rw [heq] at h
   exact productDelta_sound a b da db ag s ts s' h qz qa qb qda qdb G ha hb hda hdb hG h0 K hid
 
