@@ -227,7 +227,14 @@ class _Chain:
             return MinWidth(self.tensor, self.dim, 0.0, factor, delta, 1,
                             f"{MLP_INIT_RATE.name} (q = 0: the output is 0)", ())
         q_low = sum(w * k[-1][0] for w, k in self.kernels)
-        reach = Fraction(delta) * (q_low * (1 - Fraction(factor) ** -2)) ** 2
+        q_high = sum(w * k[-1][1] for w, k in self.kernels)
+        # The window is [q / F^2, F^2 q] for the prediction q, the limit lies anywhere in [q_low, q_high]: |X - limit| <= t
+        # keeps X above q_high / F^2 and below F^2 q_low whenever t <= q_low - q_high / F^2 (F^2 times that, the upper
+        # side's room, is larger).
+        t = q_low - q_high / Fraction(factor) ** 2
+        if t <= 0:
+            return Undetermined(f"factor {factor} leaves no room around the prediction once its margin is allowed")
+        reach = Fraction(delta) * t ** 2
         width = _least(lambda n: self.bound(n) <= reach * n)
         if width is None:
             return Undetermined(f"no width below 2^{LIMIT.bit_length() - 1} satisfies the bound")

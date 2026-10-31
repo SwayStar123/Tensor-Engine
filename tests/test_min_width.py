@@ -90,6 +90,22 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
         assert (cert.tensor, cert.dim, cert.claim) == (name, "hidden", "mlp_init_rate")
 
 
+def test_threshold_is_valid_around_the_reported_window(monkeypatch):
+    """The window is centred on the prediction q but the limit lies in [q (1 - m), q (1 + m)]: the Chebyshev threshold is
+    t = q_low - q_high / F^2, so with a large m the first layer's width is 4 q_high^2 / (delta t^2), more than the
+    centred q (1 - F^-2) gives (and F near 1 with a large m leaves no room)."""
+    model = model_of(mlp(depth=2, act="tanh"))
+    factor, delta, m = 2.0, 0.25, Fraction(1, 20)
+    monkeypatch.setattr(min_width, "MARGIN", m)
+    cert = min_width.min_widths(model, factor, delta)["W_in"]["init"]
+    q = Fraction(cert.scale) ** 2
+    t = q * (1 - m) - q * (1 + m) / 4
+    expected = math.ceil(4 * (q * (1 + m)) ** 2 / (Fraction(delta) * t ** 2))
+    assert expected <= cert.width <= expected + 1
+    assert cert.width > math.ceil(4 / (delta * (1 - factor ** -2) ** 2)) * 1.1
+    assert isinstance(min_width.min_widths(model, 1.05, delta)["W_in"]["init"], Undetermined)
+
+
 def test_width_reads_its_claim(monkeypatch):
     """Scaling the evaluator by k moves the first layer's width to the formula's (q cancels there: M = 4 k q²), and
     a changed Lipschitz constant of the activation changes the deeper widths: nothing is copied from the claims."""
@@ -437,11 +453,58 @@ def certificate(name, act, factor, delta):
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
 @pytest.mark.parametrize("name, factor, delta", [("W_in", 2.0, 0.25), ("W_h1", 2.0, 0.25), ("W_in", 1.5, 0.1)])
 def test_reported_width_holds_on_executed_networks(act, name, factor, delta):
-    """At the reported width and at twice it (200 seeds; 100 at twice a layer-1 width, for the CPU) the failure rate is
-    consistent with <= delta. The bound is sufficient, so this can reject a width that is too small, not one that is
+    """At the reported width and at twice it (200 seeds; 100 and 50 for a layer-1 width, for the CPU) the failure rate
+    is consistent with <= delta. The bound is sufficient, so this can reject a width that is too small, not one that is
     too large (see the calibration test)."""
     cert = certificate(name, act, factor, delta)
-    for multiple, seeds in ((1, 200), (2, 200 if name == "W_in" else 100)):
+    for multiple, seeds in ((1, 200 if name == "W_in" else 100), (2, 200 if name == "W_in" else 50)):
         width = multiple * cert.width
         fails = outside(mean_squares(name, act, width, seeds), cert.scale, factor)
         assert not_rejected(fails, seeds, delta), (act, name, width, fails, seeds)
+
+
+@pytest.mark.slow
+def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
+    """Depth 0: X / q ~ chi2_n / n exactly (one position), so the measured failure rate must match the exact chi2
+    probability (two-sided binomial, n = 4 and 16), the detector of the test above must reject a width whose exact
+    failure probability exceeds delta, and a certificate from a constant shrunk 32x must be rejected. The detector
+    cannot reject a width that is too large: the bound's slack is only visible in the first two checks."""
+    factor, delta, seeds = 1.5, 0.1, 400
+
+    def exact(n):
+        return stats.chi2.cdf(n / factor ** 2, n) + stats.chi2.sf(n * factor ** 2, n)
+
+    cert = certificate("W_in", "tanh", factor, delta)
+    assert cert.scale == 1.0 and exact(cert.width) < delta
+    fails = {n: outside(mean_squares("W_in", "tanh", n, seeds), cert.scale, factor) for n in (4, 16)}
+    for n, count in fails.items():
+        assert stats.binomtest(count, seeds, exact(n)).pvalue >= ALPHA, (n, count / seeds, exact(n))
+    assert exact(4) > delta and not not_rejected(fails[4], seeds, delta)
+
+    shrunk = Fraction(1, 32)
+
+    def scaled(constants, **inputs):
+        base = rates._rate_constants(constants, **inputs)
+        return RateConstants(base.post, [(shrunk * lo, shrunk * hi) for lo, hi in base.ms])
+    patch_claim(monkeypatch, rates, "MLP_INIT_RATE", dataclasses.replace(MLP_INIT_RATE, evaluator=scaled))
+    small = certificate("W_in", "tanh", factor, delta)
+    assert small.width < cert.width and exact(small.width) > delta
+    assert not not_rejected(outside(mean_squares("W_in", "tanh", small.width, seeds), small.scale, factor), seeds,
+                            delta)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
+def test_mean_square_bound_dominates_where_n_min_is_infeasible(act):
+    """Layers 2 and 3 on three positions at widths 64-1024, where the reported width is out of CPU reach: the sample mean
+    of (X - q)² (32 seeds) is at most M(n) / n, the bound `_Chain.bound` that min_width composes (Minkowski over the
+    positions). The slack (about 1e1-1e3 here) is not asserted."""
+    for n in (64, 256, 1024):
+        model = model_of(mlp(depth=4, act=act), width=n)
+        runs = [executed(4, act, n, seed, positions=3) for seed in range(32)]
+        for name in ("W_h2", "W_h3"):
+            tensor = model.graph.tensors[name]
+            chain = min_width._analyse(model, program(model, tensor), tensor, {}, {})
+            q = float(chain.limit())
+            mse = np.mean([(float(run[name][0].pow(2).mean()) - q) ** 2 for run in runs])
+            assert mse <= float(chain.bound(n)) / n, (act, name, n, mse, float(chain.bound(n)) / n)

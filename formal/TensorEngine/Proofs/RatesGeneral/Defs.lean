@@ -96,6 +96,14 @@ def rLLN (m : ℕ) (c : QC) (R : RC) : RC :=
   ⟨4 * c.L ^ 2 * (2 ^ c.p * gm m c.p + 1) ^ 2 * R.A + 4 * c.L ^ 2 * gm m (2 * c.g),
    R.A + 2 * R.B + 4 ^ c.p * gm m (2 * c.p)⟩
 
+/-- Tail constants of a Gram-Schmidt pivot √((1/n) Σ_i R(θ̂, e_i)²) around √(E R(θ*, ξ)²) = L* (rows iid N(0, I_m)),
+    for R with constants c around θ*, ‖θ̂ − θ*‖ with tail constants R0, and L* = 0 or L* ≥ lam: the triangle
+    inequality in ℓ²(rows) (perturbation term; ‖(1 + 2‖e‖)^p‖² averaged on a Chebyshev event) plus, when L* ≥ lam,
+    |avg R*² − E R*²| / lam (exact iid variance ≤ E R*⁴). At L* = 0, R(θ*, ·) ≡ 0, so the second term vanishes. -/
+def rDiag (m : ℕ) (c : QC) (R0 : RC) (lam : ℝ) : RC :=
+  ⟨4 * c.L ^ 2 * (4 ^ c.p * gm m (2 * c.p) + 1) * R0.A + 4 * c.L ^ 4 * gm m (4 * c.g) / lam ^ 2,
+   R0.A + 2 * R0.B + 16 ^ c.p * gm m (4 * c.p)⟩
+
 /-- Running maximum f 0 ⊔ ... ⊔ f k. -/
 def upTo (f : ℕ → ℝ) : ℕ → ℝ
   | 0 => f 0
@@ -156,6 +164,9 @@ def qNewG (k : ℕ) (x : QC) : QC :=
 /-- An input x̃^a (a ≤ k) read from the state, the moments from the parameters (`GenX.inpM`). -/
 def qInp (k : ℕ) (x : QC) : QC := qSmul (upTo (fun a => |σ a|) k) (qCompQ (qUpTo cφ k) x)
 
+/-- The Gram-Schmidt residual x̃^k − Σ_(u<k, same class) L_ku dir_u (`GenX.newD` without the factor λ_k). -/
+def qRes (k : ℕ) (x : QC) : QC := qAdd (qInp σ cφ k x) (qSum (min k cm) (qMul (qPar Θ) x))
+
 /-- The new direction coordinate (`GenX.newD`). -/
 def qNewD (k : ℕ) (x : QC) : QC := qMul (qPar Θ) (qAdd (qInp σ cφ k x) (qSum (min k cm) (qMul (qPar Θ) x)))
 
@@ -200,14 +211,16 @@ variable (σ : ℕ → ℝ) (cφ cψ : ℕ → QC) (lam Θ : ℝ) (cm : ℕ)
 
 /-- Tail constants of ‖θ̂_k − θ*_k‖ (`GenX.thetaHatG` vs `GenX.thetaStarG`, sup norm): the old entries, plus a union
     bound over the entries row k adds (at most min (k+1) cm Cholesky, h and Ż entries, one inverse pivot, one
-    moment). Cholesky entries of class rank < cm: `rChol` to depth min (k+1) cm. -/
+    moment). Off-diagonal Cholesky entries and pivots ≥ lam: `rChol` to the class rank (depth min (k+1) cm); a
+    last-use pivot (0 or ≥ lam): `rDiag` of the residual, its parameters the old ones and the off-diagonal row. -/
 def rPar : ℕ → RC
   | 0 => ⟨0, 0⟩
   | k + 1 =>
     let R := rPar k
     let L := rChol (rLLN (k + 1) (qGram σ cφ Θ cm k) R) lam Θ (min (k + 1) cm)
+    let D := rDiag (k + 1) (qRes σ cφ Θ cm k (qSt σ cφ Θ cm k)) (rUnion R (rScale (min k cm) L)) lam
     let z := rLLN (k + 1) (qZd σ cφ Θ cm k) R
-    rUnion R (rUnion (rScale (min (k + 1) cm) (rUnion L (rUnion (rLLN (k + 1) (qHs σ cφ Θ cm k) R)
+    rUnion R (rUnion (rScale (min (k + 1) cm) (rUnion (rMax L D) (rUnion (rLLN (k + 1) (qHs σ cφ Θ cm k) R)
         (rAdd z (rSum (min k cm) (rMul L z Θ (iBd k (qZd σ cφ Θ cm k))))))))
       (rUnion (rInv L lam) (rLLN (k + 1) (qMom σ cφ Θ cm cψ k) R)))
 
@@ -216,6 +229,9 @@ def rTest (K : ℕ) (Lf : ℝ) (pf : ℕ) : RC := rLLN K (qComp Lf pf (qSt σ c�
 
 /-- Tail constants of the last moment m_K (a function of all K G-vars and the earlier moments). -/
 def rMomTop (K : ℕ) : RC := rLLN K (qMom σ cφ Θ cm cψ K) (rPar σ cφ cψ lam Θ cm K)
+
+/-- Tail constants of every moment m_b, b ≤ K. -/
+def rMom (K : ℕ) : RC := rMax (rPar σ cφ cψ lam Θ cm K) (rMomTop σ cφ cψ lam Θ cm K)
 
 end Par
 
