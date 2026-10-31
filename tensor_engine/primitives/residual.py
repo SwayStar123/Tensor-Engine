@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from .. import provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Coherence, Stated
+from ..claims import RESIDUAL_FORWARD
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
@@ -122,9 +123,9 @@ class Residual(Primitive):
                          normalized=normalized is not None)
 
     def depth_share(self, op, derivation):
-        """The L branches summed as the rules sum them: at init a CLT sum, which assumes independent mean-zero writes
-        (claims.RESIDUAL_FORWARD; coherent if depth-tied), per step coherently, an upper bound on every channel
-        (claims.RESIDUAL_DEPTH_SUMS (2))."""
+        """The L branches summed as the rules sum them: at init the branches' term of claims.RESIDUAL_FORWARD (a CLT
+        sum of independent mean-zero writes; coherent if depth-tied, as the forward rule's bound), per step coherently,
+        a bound given the per-block changes (claims.RESIDUAL_DEPTH_SUMS (2))."""
         if _normalized(op):
             return ("a normalised residual renormalises the stream after every block; its rule derives no depth sum of "
                     "the blocks' writes (claims.NORMALIZED_RESIDUAL_FORWARD)")
@@ -132,13 +133,15 @@ class Residual(Primitive):
         factor = op.factor if op.factor is not None else derivation.factors[op.output.name]
         depth, change = op.attrs["depth"], derivation.delta[branch.name]
         tied = rules.stream_depth_tied(op, derivation.assumptions)
-        init = factor + derivation.forward[branch.name] + rules.aligned_gain(
-            depth, Coherence.ALIGNED if tied else Coherence.INDEPENDENT)
+        written = derivation.forward[branch.name]
+        init = (factor + rules.aligned_gain(depth, Coherence.ALIGNED) + written if tied else
+                RESIDUAL_FORWARD.exponent(stream=derivation.forward[stream.name], factor=factor, depth=depth,
+                                          branch=written)[1])
         return DepthShare(stream, branch, factor, init,
                           None if change is None else factor + change + rules.aligned_gain(depth, Coherence.ALIGNED),
                           "coherent: depth-tied blocks" if tied else
                           "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD",
-                          "an upper bound: coherent, claims.RESIDUAL_DEPTH_SUMS (2)")
+                          "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)")
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         return (NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ()

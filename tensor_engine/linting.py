@@ -3,16 +3,17 @@
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
 stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
-degenerate reads and the diagnostic ones, e.g. head collapse), residual blocks that together vanish from the trained
-stream (`_fading`), tensors that do not learn (`Derivation.lazy`), parameters whose data exposure vanishes with
-scale (`starved`: routed experts), and coefficients the theory leaves undetermined (`parameterize`).
+degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks whose summed writes vanish
+from the trained stream (`Primitive.depth_share`), tensors that do not learn (`Derivation.lazy`), parameters whose
+data exposure vanishes with scale (`starved`: routed experts), and coefficients the theory leaves undetermined
+(`parameterize`).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
 
-from .assumptions import Assumptions
 from . import solve
+from .assumptions import Assumptions
 from .calculus import ADAM
 from .exponents import ONE, mono_max, ray_label, witness
 from .primitives import of
@@ -118,7 +119,7 @@ def _vanishing(graph, derivation) -> list[Finding]:
     for read, ray in derivation.regimes().items():
         if ray in (None, "unknown"):
             continue
-        params = (read.tensor,) if read.parameter else _upstream_params(graph, read.tensor)
+        params = (read.tensor,) if read.parameter else _nearest_params(graph, read.tensor)
         if read.ratio:      # a diagnostic: the tensor's init part against its trained part (e.g. head collapse)
             reason = f"{read.kind} {read.op!r} reads its {read.what} {read.tensor!r} below its trained scale"
             fix = (f"a diagnostic, not a failure: training dominates the init part of {read.tensor!r}; grow the axes "
@@ -133,11 +134,10 @@ def _vanishing(graph, derivation) -> list[Finding]:
 
 
 def _fading(graph, derivation) -> list[Finding]:
-    """Stream updates whose L blocks' writes vanish from the trained stream, on any ray: the larger of the writes summed
-    at init and per step (`Primitive.depth_share`), relative to the stream's trained scale. The findings are relative
-    to the engine's per-block exponents; only the trained share counts (at the derived alpha = 1 the init sum
-    vanishes by design while the updates make up the stream). An update whose sum is not derived is reported as
-    unchecked."""
+    """Stream updates whose L blocks' writes, the larger of their sums at init and per step (`Primitive.depth_share`),
+    vanish against the stream's trained scale on some ray, relative to the engine's per-block exponents. The trained
+    share is the one that counts: at the derived alpha = 1 the init sum vanishes by design. An update without a
+    derived sum is reported unchecked."""
     found, block = [], blocks(graph)
     for op in graph.ops:
         if of(op).stream_role != "update":
@@ -162,7 +162,7 @@ def _fading(graph, derivation) -> list[Finding]:
             step = str(share.factor + delta[write] - delta[out])
             step_sum = f"{share.change - delta[out]} per step ({share.change_reading})"
         within = {id(o) for o in block[name].ops}
-        params = solve._upstream_params([share.write], within) - solve._upstream_params([share.stream], within)
+        params = solve.upstream_params([share.write], within) - solve.upstream_params([share.stream], within)
         found.append(Finding(
             "fading", tuple(sorted(params)),
             f"the {depth} blocks of {op.kind} {out!r} (writing {write!r}) vanish from the trained stream {name!r}",
@@ -170,7 +170,9 @@ def _fading(graph, derivation) -> list[Finding]:
             f"summed over the {depth} blocks {share.init - forward[out]} at init ({share.init_reading}) and "
             f"{step_sum}: {summed} of the trained stream, vanishing on the ray {ray_label(ray)}",
             f"let the engine derive the factor of {out!r} (scale=None), or fix one at which each block's change is "
-            f"Theta(1/{depth}) of the stream's (the depth budget)"))
+            f"Theta(1/{depth}) of the stream's (the depth budget)" if op.factor is not None else
+            f"the factor of {out!r} is free: use the value derive gives it; at that value the fading is structural "
+            "(something else sets the stream's trained scale)"))
     return found
 
 
@@ -178,7 +180,7 @@ def _lazy(graph, derivation) -> list[Finding]:
     by_change: dict[str, list[str]] = {}
     for tensor, change in derivation.lazy().items():
         by_change.setdefault(str(change), []).append(tensor)
-    return [Finding("lazy", tuple(sorted(set().union(*(_upstream_params(graph, t) for t in tensors)))),
+    return [Finding("lazy", tuple(sorted(set().union(*(_nearest_params(graph, t) for t in tensors)))),
                     f"{', '.join(sorted(tensors))} do not learn: their per-step change is below their scale "
                     "(init, at most 1)",
                     f"changes like {change} per step",
@@ -226,7 +228,7 @@ def _undetermined(rules) -> list[Finding]:
             for (coefficient, reason), names in by_reason.items()]
 
 
-def _upstream_params(graph, tensor: str) -> tuple[str, ...]:
+def _nearest_params(graph, tensor: str) -> tuple[str, ...]:
     """The parameters of the nearest parameterised ops upstream of ``tensor`` (its own producer's, if it has one)."""
     found, stack, seen = set(), [graph.tensors[tensor]], set()
     while stack:

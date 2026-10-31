@@ -1020,8 +1020,8 @@ def _deferred_params(graph: Graph) -> dict[int, list[str]]:
             continue
         from .roles import blocks                       # (roles imports the primitives, as this module does)
         block = {id(o) for b in blocks(graph).values() for o in b.ops}
-        keep = _upstream_params([t for i, t in enumerate(op.inputs) if i not in inputs])
-        late = _upstream_params([op.inputs[i] for i in inputs], within=block) - keep
+        keep = upstream_params([t for i, t in enumerate(op.inputs) if i not in inputs])
+        late = upstream_params([op.inputs[i] for i in inputs], within=block) - keep
         names: list[str] = []
         for o in graph.ops:
             if o.param is not None and o.param.name in late and o.param.name not in names:
@@ -1030,7 +1030,7 @@ def _deferred_params(graph: Graph) -> dict[int, list[str]]:
     return out
 
 
-def _upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> set[str]:
+def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> set[str]:
     """The parameters of the ops the tensors are computed from (only ops in ``within``, by id, if given)."""
     names, seen, todo = set(), set(), list(tensors)
     while todo:

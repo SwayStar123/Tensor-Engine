@@ -10,9 +10,15 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, trace
+from tensor_engine.assumptions import Coherence
+from tensor_engine.claims import RESIDUAL_DEPTH_BOUND
 from tensor_engine.linting import KINDS
-from tensor_engine.primitives import of
 from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp, prenorm_mlp_stack
+from tensor_engine.primitives import of
+from tensor_engine.primitives.depth_read import attnres_graph
+from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.rules import aligned_gain
+from tensor_engine.solve import evaluate
 from tests.test_liveness import window_blocks_graph
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -43,16 +49,14 @@ def _fading(graph, **kwargs):
 
 L32 = Mono.of(depth=Fraction(-3, 2))
 CLT = "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD"
-BOUND = "an upper bound: coherent, claims.RESIDUAL_DEPTH_SUMS (2)"
+BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
 
 
 def test_blocks_fading_with_depth():
-    """A fixed residual factor L^-3/2: each branch stays O(1) (activations are capped), so a block writes L^-3/2 of the
-    stream, the L blocks L^-1 at init (a CLT sum) and at most L^-1/2 per step (coherent): they vanish from the trained
-    stream, and nothing else fires. One finding per residual, naming its branch's own parameters (the stream's other
-    writers excluded). Depth-tied blocks add coherently at init too (L^-1/2). Not fitted: the check reads only each
-    stream update's derived scales and the depth sums of its primitive, no name or axis; the same code reports the
-    width ray in `test_blocks_fading_with_width` and a second architecture in `test_blocks_fading_in_completep`."""
+    """A fixed residual factor L^-3/2 with O(1) branches: the L blocks are L^-1 of the stream at init (CLT) and at most
+    L^-1/2 per step (coherent), so they vanish from the trained stream; nothing else fires. One finding per residual,
+    naming its branch's own parameters. Depth-tied blocks add coherently at init too (L^-1/2). Not fitted: the check
+    reads only each stream update's derived scales and its primitive's depth sums, no name or axis."""
     found = lint(deep_transformer(branch_scale=L32), sizes={"d_model": 16})
     assert [f.kind for f in found] == ["fading", "fading"]
     assert [f.params for f in found] == [("W_down", "W_up", "ln_mlp"),
@@ -74,8 +78,8 @@ def test_blocks_fading_with_depth():
 
 
 def test_blocks_fading_with_width():
-    """A residual MLP stack with the fixed factor n^-1 L^-1: the depth sums are those of the derived alpha = 1, but each
-    block's write is n^-1 smaller, so the blocks are n^-1 of the trained stream: reported on the width ray."""
+    """A residual MLP stack at the fixed factor n^-1 L^-1: each write is n^-1 below the derived alpha = 1, so the blocks
+    are n^-1 of the trained stream, on the width ray."""
     (found,) = _fading(prenorm_mlp_stack(branch_scale=Mono.of(width=-1, depth=-1)))
     assert found.params == ("W_a", "W_b")
     assert found.reason == "the L blocks of residual 'res' (writing 'W_b') vanish from the trained stream 'stream'"
@@ -85,17 +89,17 @@ def test_blocks_fading_with_width():
 
 
 def test_blocks_fading_in_completep():
-    """CompleteP's transformer (LayerNorm with biases, biased linears, squared ReLU) with L^-3/2 imposed: each write is
-    the branch's last bias, and every parameter of the block feeding it is named."""
+    """CompleteP's transformer (biased LayerNorm and linears, squared ReLU) at L^-3/2: each branch's parameters."""
     found = _fading(completep_transformer(branch_scale=L32))
-    assert [f.params for f in found] == [("W_down", "W_up", "b_down", "b_ln_mlp", "b_up", "ln_mlp"),
-                                         ("W_k", "W_o", "W_q", "W_v", "b_k", "b_ln_attn", "b_o", "b_q", "b_v", "ln_attn")]
+    assert [f.params for f in found] == [
+        ("W_down", "W_up", "b_down", "b_ln_mlp", "b_up", "ln_mlp"),
+        ("W_k", "W_o", "W_q", "W_v", "b_k", "b_ln_attn", "b_o", "b_q", "b_v", "ln_attn")]
     assert all(f.scaling.endswith("L^(-1/2) of the trained stream, vanishing on the ray depth=1") for f in found)
 
 
 def test_frozen_writes_fade_without_a_change():
-    """A frozen per-block projection of a conditioning input written at the fixed factor L^-1: the writes are
-    independent random matrices (the CLT reading holds) that never change, so the blocks are L^-1/2 of the stream."""
+    """A frozen per-block projection of an input at the fixed factor L^-1: independent random writes (the CLT reading
+    holds) that never change, L^-1/2 of the stream."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
@@ -111,15 +115,13 @@ def test_frozen_writes_fade_without_a_change():
 
 @pytest.mark.parametrize("branch_scale", [None, Mono(), Mono.of(depth=Fraction(-1, 2))])
 def test_blocks_kept_in_the_trained_stream(branch_scale):
-    """Silent where the blocks make up a Theta(1) part of the trained stream: the derived factor L^-1 (its init share
-    L^-1/2 vanishes by design, the updates sum to Theta(1)), a fixed factor 1 (the engine shrinks each branch to L^-1)
-    and alpha = 1/2 imposed (the init sum alone is Theta(1))."""
+    """Silent where the blocks are a Theta(1) part of the trained stream: the derived L^-1 (the updates sum to
+    Theta(1)), a fixed 1 (each branch shrinks to L^-1) and alpha = 1/2 (the init sum is Theta(1))."""
     assert _fading(deep_transformer(branch_scale=branch_scale), sizes={"d_model": 16}) == []
 
 
 def test_normalized_residuals_are_unchecked():
-    """nGPT's residual renormalises the stream after every block and its rule derives no depth sum of the writes: the
-    blocks' share is reported as not checked, once per residual, not skipped."""
+    """nGPT's residual derives no depth sum of its writes: reported unchecked, once per residual."""
     found = [f for f in lint(deep_transformer(stream="normalized", branch_scale=L32), sizes={"d_model": 16})
              if f.scaling == "blocks' share of the stream not checked"]
     assert [(f.kind, f.reason) for f in found] == [
@@ -128,15 +130,48 @@ def test_normalized_residuals_are_unchecked():
                       "(claims.NORMALIZED_RESIDUAL_FORWARD)") for name in ("res_attn", "res_mlp")]
 
 
-@pytest.mark.parametrize("graph", [deep_transformer(), deep_transformer(tied_depth=True), prenorm_mlp_stack(),
-                                   completep_transformer()], ids=["prenorm", "tied", "mlp_stack", "completep"])
-def test_depth_share_init_sum_within_the_stream(graph):
-    """The init sum of a residual's writes is the engine's RESIDUAL_DEPTH_BOUND reading: within the stream's derived
-    init scale on every ray."""
+@pytest.mark.parametrize("tied", [False, True])
+def test_residual_depth_share_is_the_rules_depth_sums(tied):
+    """At L^-3/2 imposed, where the init sum sits strictly below the stream: an untied residual's init sum is the gap of
+    claims.RESIDUAL_DEPTH_BOUND (L^-1 below the stream), a depth-tied one's the forward rule's coherent sum, and the
+    change sum the coherent depth sum of the branch's change."""
+    graph = deep_transformer(branch_scale=L32, tied_depth=tied)
     derivation = derive_for(graph, ADAM)
-    updates = [op for op in graph.ops if of(op).stream_role == "update"]
-    assert updates and all(of(op).depth_share(op, derivation).init.le(derivation.forward[op.output.name])
-                           for op in updates)
+    forward, delta, depth = derivation.forward, derivation.delta, Mono.of(depth=1)
+    for name in ("res_attn", "res_mlp"):
+        op = graph.tensors[name].producer
+        share = of(op).depth_share(op, derivation)
+        stream, branch = forward[share.stream.name], forward[share.write.name]
+        if tied:
+            assert share.init == L32 + branch + depth
+        else:
+            (gap,) = RESIDUAL_DEPTH_BOUND.exponent(factor=L32, depth=depth, branch=branch, stream=stream)
+            assert share.init - stream == gap == Mono.of(depth=-1)
+        assert share.change == L32 + delta[share.write.name] + aligned_gain(depth, Coherence.ALIGNED)
+
+
+@pytest.mark.parametrize("graph, update", [(attnres_graph(), "depth_push"), (conformance_graph(), "hyper_residual")],
+                         ids=["depth_push", "hyper_residual"])
+def test_updates_without_a_depth_sum_are_unchecked(graph, update):
+    """A stream update with no depth-sum rule (`Primitive.depth_share`'s default) is reported unchecked."""
+    op = next(op for op in graph.ops if op.kind == update)
+    stream = graph.stream_of(op.output).name
+    (found,) = [f for f in lint(graph) if f.scaling == "blocks' share of the stream not checked"]
+    assert (found.kind, found.params) == ("unchecked", ())
+    assert found.reason == (f"the blocks' share of stream {stream!r} at {op.output.name!r}: no rule of {update} sums "
+                            "its blocks' writes over depth")
+    assert found.fix == f"none in the model; the engine needs a depth sum for {update} (`Primitive.depth_share`)"
+
+
+def test_fading_at_an_evaluated_free_factor():
+    """A free factor evaluated at L^-3/2 (an audited parameterization, `evaluate`): the fix points to derive's value."""
+    graph = prenorm_mlp_stack()
+    derived = derive_for(graph, ADAM)
+    audited = evaluate(graph, derived.scales, derived.assumptions, factors={"res": L32})
+    (found,) = [f for f in lint(graph, derivation=audited) if f.kind == "fading"]
+    assert found.scaling.endswith("L^(-1/2) of the trained stream, vanishing on the ray depth=1")
+    assert found.fix == ("the factor of 'res' is free: use the value derive gives it; at that value the fading is "
+                         "structural (something else sets the stream's trained scale)")
 
 
 def test_dead_slices_are_reported_per_dim():
