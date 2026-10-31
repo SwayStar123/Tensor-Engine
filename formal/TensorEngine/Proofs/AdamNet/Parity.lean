@@ -208,4 +208,262 @@ end Rows
 
 end Net
 
+/-! ### The flip of the program arrays -/
+
+/-- The sign of a flip flag. -/
+def flipSign (b : Bool) : SignType := if b then -1 else 1
+
+lemma PRel.flipSign (b : Bool) (x : ℝ) : PRel (AdamNet.flipSign b) x (AdamNet.flipSign b * x) :=
+  ⟨rfl, fun h => absurd h (by cases b <;> decide)⟩
+
+section Flip
+
+variable {M n : ℕ} (F : Fin M → Bool)
+
+/-- The arrays with the blocks w where F w negated. -/
+def flipArr (Ws : Idx M n → ℝ) : Idx M n → ℝ := fun c => if F c.1 then -Ws c else Ws c
+
+lemma flipArr_flipArr (Ws : Idx M n → ℝ) : flipArr F (flipArr F Ws) = Ws := by
+  funext c
+  unfold flipArr
+  split_ifs <;> simp
+
+lemma measurable_flipArr : Measurable (flipArr (n := n) F) := by
+  refine measurable_pi_iff.2 fun c => ?_
+  unfold flipArr
+  split_ifs
+  · exact (measurable_pi_apply c).neg
+  · exact measurable_pi_apply c
+
+/-- The flip as a measurable equivalence. -/
+def flipArrE (M n : ℕ) (F : Fin M → Bool) : (Idx M n → ℝ) ≃ᵐ (Idx M n → ℝ) where
+  toFun := flipArr F
+  invFun := flipArr F
+  left_inv := flipArr_flipArr F
+  right_inv := flipArr_flipArr F
+  measurable_toFun := measurable_flipArr F
+  measurable_invFun := measurable_flipArr F
+
+/-- The iid Gaussian law of the arrays is invariant under the flip. -/
+lemma flipArrE_mp : MeasurePreserving (flipArrE M n F) (matsLaw M n) (matsLaw M n) := by
+  have hneg : MeasurePreserving (fun x : ℝ => -x) (ProbabilityTheory.gaussianReal 0 1)
+      (ProbabilityTheory.gaussianReal 0 1) := by
+    refine ⟨measurable_neg, ?_⟩
+    rw [ProbabilityTheory.gaussianReal_map_neg]
+    simp
+  have h := measurePreserving_pi (fun _ : Idx M n => ProbabilityTheory.gaussianReal 0 1)
+    (fun _ : Idx M n => ProbabilityTheory.gaussianReal 0 1) (f := fun c (x : ℝ) => if F c.1 then -x else x)
+    fun c => by
+      by_cases hc : F c.1
+      · simpa [hc] using hneg
+      · simpa [hc] using MeasurePreserving.id (ProbabilityTheory.gaussianReal 0 1)
+  exact h
+
+lemma blk_flipArr (Ws : Idx M n → ℝ) (w : Fin M) (i j : Fin n) :
+    blk (flipArr F Ws) w i j = flipSign (F w) * blk Ws w i j := by
+  unfold blk flipArr flipSign
+  cases F w <;> simp
+
+/-- A limit in probability of variables that are odd under the flip is 0. -/
+lemma toConst_odd {X : RV M} {c : ℝ} (hX : ToConst X c) (hodd : ∀ n Ws, X n (flipArr F Ws) = -X n Ws) : c = 0 :=
+  AttnNet.cvp_zero_of_odd (μ := fun n => matsLaw M n) (fun ε hε => hX ε hε) (fun n => flipArrE M n F)
+    (fun n => flipArrE_mp F) hodd
+
+variable {F} {q : SignType} {Ws : Idx M n → ℝ} {x x' : Fin n → ℝ}
+
+/-- A matrix use of a flipped block on an input of class q has class flipSign · q. -/
+lemma PRel.linear (w : Fin M) (hx : ∀ j, PRel q (x j) (x' j)) (k : ℝ) (i : Fin n) :
+    PRel (flipSign (F w) * q) (Ops.linear k (blk Ws w) x i) (Ops.linear k (blk (flipArr F Ws) w) x' i) := by
+  simp only [Ops.linear_apply, blk_flipArr]
+  refine (PRel.sum _ fun j => (PRel.flipSign (F w) (blk Ws w i j)).mul (hx j)).const_mul k |>.mono (Or.inr rfl)
+    |> fun h => ?_
+  simpa only [mul_comm _ k] using h
+
+lemma PRel.linearT (w : Fin M) (hx : ∀ j, PRel q (x j) (x' j)) (k : ℝ) (i : Fin n) :
+    PRel (flipSign (F w) * q) (Ops.linearT k (blk Ws w) x i) (Ops.linearT k (blk (flipArr F Ws) w) x' i) := by
+  simp only [Ops.linearT_apply, blk_flipArr]
+  have h := (PRel.sum Finset.univ fun j => (PRel.flipSign (F w) (blk Ws w j i)).mul (hx j)).const_mul k
+  simpa only [mul_comm _ k, mul_comm (x' _), mul_comm (x _)] using h
+
+end Flip
+
+variable [Fintype Vec] [Fintype Mat]
+
+namespace Net
+
+/-! ### The flipped blocks of a network's arrays -/
+
+section Blocks
+
+variable (net) (T : ℕ) (fm : Mat → Bool) (fv : Vec → Bool)
+
+/-- The flipped blocks: the initial matrices k with fm k and the free inits of the vector parameters v with fv v. -/
+def flipBlk (w : Fin (net.nMat T)) : Bool :=
+  decide (∃ k, net.matIdx T k = w ∧ fm k = true) || decide (∃ v, net.freshIdx T (net.vslot v) = w ∧ fv v = true)
+
+/-- The flipped arrays. -/
+abbrev flipWs {n : ℕ} (Ws : Idx (net.nMat T) n → ℝ) : Idx (net.nMat T) n → ℝ := flipArr (net.flipBlk T fm fv) Ws
+
+variable {net T fm fv}
+
+lemma matIdx_inj {k k' : Mat} (h : net.matIdx T k = net.matIdx T k') : k = k' :=
+  (Fintype.equivFin Mat).injective (Fin.ext (congrArg Fin.val h))
+
+lemma freshIdx_vslot {v : Vec} : (net.freshIdx T (net.vslot v) : ℕ) = Fintype.card Mat + net.vslot v := by
+  simp only [freshIdx, min_eq_left (vslot_lt_K (net := net) T v).le]
+
+lemma freshIdx_inj {v v' : Vec} (h : net.freshIdx T (net.vslot v) = net.freshIdx T (net.vslot v')) : v = v' := by
+  have h1 := congrArg Fin.val h
+  rw [freshIdx_vslot, freshIdx_vslot] at h1
+  exact (Fintype.equivFin Vec).injective (Fin.ext (by unfold vslot at h1; omega))
+
+lemma matIdx_ne_fresh (k : Mat) (v : Vec) : net.matIdx T k ≠ net.freshIdx T (net.vslot v) := by
+  intro h
+  have h1 := congrArg Fin.val h
+  have := (Fintype.equivFin Mat k).isLt
+  rw [freshIdx_vslot] at h1
+  simp only [matIdx] at h1
+  omega
+
+lemma flipBlk_mat (k : Mat) : net.flipBlk T fm fv (net.matIdx T k) = fm k := by
+  unfold flipBlk
+  cases hk : fm k
+  · simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not, not_exists, not_and]
+    exact ⟨fun k' h => by rw [matIdx_inj h, hk]; simp, fun v h => absurd h.symm (matIdx_ne_fresh k v)⟩
+  · simp only [Bool.or_eq_true, decide_eq_true_eq]
+    exact Or.inl ⟨k, rfl, hk⟩
+
+lemma flipBlk_vec (v : Vec) : net.flipBlk T fm fv (net.freshIdx T (net.vslot v)) = fv v := by
+  unfold flipBlk
+  cases hv : fv v
+  · simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not, not_exists, not_and]
+    exact ⟨fun k h => absurd h (matIdx_ne_fresh k v), fun v' h => by rw [freshIdx_inj h, hv]; simp⟩
+  · simp only [Bool.or_eq_true, decide_eq_true_eq]
+    exact Or.inr ⟨v, rfl, hv⟩
+
+end Blocks
+
+/-! ### The frozen ideal program at a slot -/
+
+section Ideal
+
+variable {T : ℕ} {Of : net.OuterFns} {n : ℕ} (Ws : Idx (net.nMat T) n → ℝ)
+
+/-- G-var k of the frozen ideal program: the op of its matrix on its input. -/
+lemma idA_col (hwf : net.WF) {k : ℕ} (hk : k < net.K T) (i : Fin n) :
+    net.idA T Of Ws i k = (if net.pTr k then
+        Ops.linearT (1 / Real.sqrt n) (blk Ws (net.pMat T k)) (fun j => net.phiR (net.idA T Of Ws j) (net.idZ T Of Ws j) k)
+      else Ops.linear (1 / Real.sqrt n) (blk Ws (net.pMat T k)) (fun j => net.phiR (net.idA T Of Ws j) (net.idZ T Of Ws j) k))
+      i := by
+  show eg (net.idG T Of Ws i) k = _
+  simp only [eg, hk, ↓reduceDIte]
+  rw [GenX.gvarsT_col (net.pMat T) net.pTr (net.idX T Of) Ws hk i, funext (xin_ideal Ws hwf hk)]
+
+omit [Fintype Mat] in
+/-- The ideal event of a use: the outer function of its own factors. -/
+lemma idZ_use {a : Tag} {k : Mat} {e : RE Tag Vec} {tr : Bool}
+    (h : net.ins a = .fwd k e ∧ tr = false ∨ net.ins a = .bwd k e ∧ tr = true) (t : ℕ) (u m : ℕ → ℝ) :
+    net.idealZ Of u m (net.slot a t) = Of a k t (net.ownRow k tr e t u (net.idealZ Of u m)) := by
+  rw [idealZ_eq]
+  unfold evIdeal
+  rcases h with ⟨hi, rfl⟩ | ⟨hi, rfl⟩ <;> simp only [lab_slot, hi]
+
+omit [Fintype Mat] in
+/-- The ideal moments are the stored limit moments. -/
+lemma momR_idealZ (u m : ℕ → ℝ) (t : ℕ) : net.momR (net.idealZ Of u m) t = net.momR m t := by
+  funext b
+  unfold momR
+  split
+  · next e e' h => exact idealZ_mom h t u m
+  · rfl
+
+omit [Fintype Mat] in
+/-- An own factor of a use: factor p of matrix k at step r < t (left for forward, right for transposed uses). -/
+lemma ownRow_apply (k : Mat) (tr : Bool) (e : RE Tag Vec) (t : ℕ) (u z : ℕ → ℝ) (c : Fin (t * net.oP k)) :
+    net.ownRow k tr e t u z c = net.reR u z (finProdFinEquiv.symm c).1
+      (if tr then (net.mgrad k).r (finProdFinEquiv.symm c).2 else (net.mgrad k).l (finProdFinEquiv.symm c).2) := by
+  simp only [ownRow, oRow, Fin.append_left]
+  cases tr <;> rfl
+
+/-- Adam maps a zero gradient history to 0: the limit outer function of a use vanishes at zero own factors. -/
+lemma Ostar_zero (hwf : net.WF) {a : Tag} {k : Mat} {e : RE Tag Vec} {tr : Bool}
+    (h : net.ins a = .fwd k e ∧ tr = false ∨ net.ins a = .bwd k e ∧ tr = true) (t : ℕ) :
+    net.Ostar T a k t 0 = 0 := by
+  rw [consistent_star T hwf a k e tr h t 0, Form, Outer.outerLim]
+  have h0 : ∀ y, net.oQ k t (pad (0 : Fin (t * net.oP k) → ℝ)) y = 0 := fun y => by
+    simp [oQ, pad, accUpd, AdamMlp.adS_zero_hist]
+  simp only [h0, integral_zero]
+
+end Ideal
+
+lemma step_le {T t : ℕ} {a : Tag} (h : net.slot a t < net.K T) : t ≤ T := by
+  have h2 : t * Fintype.card Tag < (T + 1) * Fintype.card Tag := by
+    unfold slot K at h
+    omega
+  exact Nat.lt_succ_iff.1 (lt_of_mul_lt_mul_right h2)
+
+/-! ### Sign classes of the instruction table -/
+
+section Table
+
+variable (net) (T : ℕ) (fm : Mat → Bool) (fv : Vec → Bool) (ρ : ℕ → Tag → SignType) (ρv : ℕ → Vec → SignType)
+
+/-- The own factors of matrix k's uses (left for forward, right for transposed) have class s at every step r < t. -/
+def OwnPar (k : Mat) (tr : Bool) (t : ℕ) (s : SignType) : Prop :=
+  ∀ r < t, ∀ p, (if tr then (net.mgrad k).r p else (net.mgrad k).l p).HasPar (ρ r) (ρv r) s
+
+/-- A use of matrix k on e at step t has class s: its input has a class q with flipSign(fm k) q refining to s, and its
+    event is zero (zero own factors) or even (even own factors, s = 1). -/
+def UsePar (k : Mat) (tr : Bool) (e : RE Tag Vec) (t : ℕ) (s : SignType) : Prop :=
+  ∃ q, e.HasPar (ρ t) (ρv t) q ∧ Refines (flipSign (fm k) * q) s ∧
+    (net.OwnPar ρ ρv k tr t 0 ∨ net.OwnPar ρ ρv k tr t 1 ∧ s = 1)
+
+/-- Instruction a at step t has class ρ t a: a row by its expression, a moment by its factors (or it is a moment
+    of class 0 with limit 0, a known fact). -/
+def InsPar (t : ℕ) (a : Tag) : Prop :=
+  match net.ins a with
+  | .fwd k e => net.UsePar fm ρ ρv k false e t (ρ t a)
+  | .bwd k e => net.UsePar fm ρ ρv k true e t (ρ t a)
+  | .row e => e.HasPar (ρ t) (ρv t) (ρ t a)
+  | .mom e e' => (∃ q q', e.HasPar (ρ t) (ρv t) q ∧ e'.HasPar (ρ t) (ρv t) q' ∧ Refines (q * q') (ρ t a)) ∨
+      ρ t a = 0 ∧ net.mStar T (net.Ostar T) (net.slot a t) = 0
+
+/-- The class of a vector parameter's init: its flip sign (free init), even or zero (constant init). -/
+def initSign (v : Vec) : SignType :=
+  match net.vinit v with
+  | none => flipSign (fv v)
+  | some c => if c = 0 then 0 else 1
+
+/-- Vector parameter v at step t has class ρv t v: its init and every gradient term of the earlier steps do. -/
+def VecPar (t : ℕ) (v : Vec) : Prop :=
+  Refines (net.initSign fv v) (ρv t v) ∧ ∀ r < t, ∀ p, ∃ q q', ((net.vgrad v).l p).HasPar (ρ r) (ρv r) q ∧
+    ((net.vgrad v).r p).HasPar (ρ r) (ρv r) q' ∧ Refines (q * q') (ρv t v)
+
+/-- **A sign-flip symmetry of the frozen program below slot J**: the flags fm (matrices), fv (free vector inits) and
+    the classes ρ (instructions), ρv (vector parameters) by step, respected by every instruction below J. -/
+structure Parity (J : ℕ) : Prop where
+  le_K : J ≤ net.K T
+  ins : ∀ a t, net.slot a t < J → net.InsPar T fm ρ ρv t a
+  vec : ∀ a t v, net.slot a t < J → net.VecPar fv ρ ρv t v
+
+/-- The claim at instruction b and step t: its use output on the frozen rows has class ρ t b under the flip, and if
+    ρ t b ≠ 1 its limit moment is 0. -/
+def Claim (t : ℕ) (b : Tag) : Prop :=
+  (∀ n (Ws : Idx (net.nMat T) n → ℝ) i, PRel (ρ t b)
+    (net.fbR (net.idA T (net.Ostar T) Ws i) (net.idZ T (net.Ostar T) Ws i) t b)
+    (net.fbR (net.idA T (net.Ostar T) (net.flipWs T fm fv Ws) i) (net.idZ T (net.Ostar T) (net.flipWs T fm fv Ws) i)
+      t b)) ∧
+  (ρ t b ≠ 1 → net.momR (net.mStar T (net.Ostar T)) t b = 0)
+
+/-- The claim at vector parameter v and step t: it has class ρv t v on the frozen rows. -/
+def VClaim (t : ℕ) (v : Vec) : Prop :=
+  ∀ n (Ws : Idx (net.nMat T) n → ℝ) i, PRel (ρv t v)
+    (net.vparR (net.idA T (net.Ostar T) Ws i) (net.idZ T (net.Ostar T) Ws i) v t)
+    (net.vparR (net.idA T (net.Ostar T) (net.flipWs T fm fv Ws) i) (net.idZ T (net.Ostar T) (net.flipWs T fm fv Ws) i)
+      v t)
+
+end Table
+
+end Net
+
 end TensorEngine.Programs.AdamNet

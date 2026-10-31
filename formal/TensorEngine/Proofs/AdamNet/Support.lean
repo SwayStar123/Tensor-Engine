@@ -292,6 +292,75 @@ lemma cls_use_below {b : Tag} {k : Mat} {e : RE Tag Vec} {tb : Bool}
     simp only [freshIdx] at this
     omega
 
+/-! ### Independence of the step-0 limit rows from a free vector init -/
+
+variable {Of : net.OuterFns}
+
+/-- An ideal event at a step-0 moment slot is the stored moment. -/
+lemma idealZ_mom0 {b : Tag} {e e' : RE Tag Vec} (h : net.ins b = .mom e e') (u m : ℕ → ℝ) :
+    net.idealZ Of u m (net.slot b 0) = m (net.slot b 0) := by
+  rw [idealZ_eq]
+  simp only [evIdeal, lab_slot, h]
+
+/-- The input of a placeholder slot is 1. -/
+lemma phiR_not_use {j : ℕ} (h : ¬ net.useAt j) (u z : ℕ → ℝ) : net.phiR u z j = 1 := by
+  unfold phiR
+  rcases hl : net.lab j with _ | ⟨a, t⟩
+  · rfl
+  · simp only
+    rcases hi : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
+    · exact absurd ⟨a, t, k, e, hl, Or.inl hi⟩ h
+    · exact absurd ⟨a, t, k, e, hl, Or.inr hi⟩ h
+    · rfl
+    · rfl
+
+/-- **The step-0 limit rows of a row-closed set P that reads no v do not move with v's free init ξ_v** (zero lr).
+    Dt is a set of uses whose inputs are rows of P, closed under the earlier step-0 uses of the same matrix and
+    orientation; every earlier step-0 use of the opposite orientation of a use in P is in Dt. -/
+theorem reR0_indep (hz : net.ZeroLr) (v : Vec) {P Dt : Tag → Prop} (hP : net.RowClosed P (· ≠ v))
+    (hDt : ∀ b k e, Dt b → (net.ins b = .fwd k e ∨ net.ins b = .bwd k e) → P b ∧ e.Reads P ∧ e.ReadsV (· ≠ v))
+    (hDc : ∀ b b' k e e', Dt b → (net.ins b = .fwd k e ∧ net.ins b' = .fwd k e' ∨
+      net.ins b = .bwd k e ∧ net.ins b' = .bwd k e') → net.N.idx b' < net.N.idx b → Dt b')
+    (hZo : ∀ b b' k e e', P b → (net.ins b = .fwd k e ∧ net.ins b' = .bwd k e' ∨
+      net.ins b = .bwd k e ∧ net.ins b' = .fwd k e') → net.N.idx b' < net.N.idx b → Dt b')
+    {e : RE Tag Vec} (he : e.Reads P) (heV : e.ReadsV (· ≠ v)) {ξ ξ' : Fin (net.K T) → ℝ}
+    (hξ : ∀ j : Fin (net.K T), (j : ℕ) ≠ net.vslot v → ξ j = ξ' j) :
+    net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) 0 e = net.reR (net.uStar T Of ξ') (net.zStar T Of ξ') 0 e := by
+  set Zi : ℕ → Prop := fun j => (¬ net.useAt j ∧ j ≠ net.vslot v) ∨ ∃ b, P b ∧ j = net.slot b 0
+  set Di : ℕ → Prop := fun j => ¬ net.useAt j ∨ ∃ b, Dt b ∧ j = net.slot b 0
+  have hvK := vslot_lt_K (net := net) T v
+  have hZv : ∀ w, w ≠ v → Zi (net.vslot w) := fun w hw =>
+    Or.inl ⟨not_useAt_vslot w, fun h => hw ((Fintype.equivFin Vec).injective (Fin.ext h))⟩
+  have hZb : ∀ b, P b → Zi (net.slot b 0) := fun b hb => Or.inr ⟨b, hb, rfl⟩
+  -- the program's classes: a use slot below a step-0 use of k is a step-0 use of k
+  have huse : ∀ {j}, net.useAt j → ∃ b k e tb, j = net.slot b 0 ∨ (∀ b', j ≠ net.slot b' 0) →
+      True := fun _ => ⟨Classical.arbitrary _, Classical.arbitrary _, .cst 0, false, fun _ => trivial⟩
+  clear huse
+  have hsupp := zG_support (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.thStar T Of) (net.vslot v)
+    (Zi := Zi) (Di := Di) (fun k hk hZk => ⟨fun s hs hc hsv => ?_, fun t ht hc => ?_⟩)
+    (fun k hk hDk => ⟨fun s hs hc => ?_, fun z z' hzz => ?_⟩) hξ
+  · -- no class member of a Zi slot is v's placeholder
+    subst hsv
+    have hk' := eq_of_pMat_not_use hk hvK (not_useAt_vslot v) ((cls_eq_iff _ _).1 hc).1.symm
+    subst hk'
+    rcases hZk with ⟨-, hne⟩ | ⟨b, -, hb⟩
+    · exact hne rfl
+    · exact absurd hb (vslot_lt_slot v b 0).ne
+  · -- the opposite-class slots below a Zi slot are in Di
+    obtain ⟨hm, htr⟩ := (cls_eq_opp_iff _ _).1 hc
+    by_cases hu : net.useAt k
+    · obtain ⟨b, -, kk, e₀, hbk, hk, hb⟩ := pMat_use (T := T) hu
+      have hb0 : net.slot b 0 = k := by
+        rcases hZk with ⟨hnu, -⟩ | ⟨b', -, rfl⟩
+        · exact absurd hu hnu
+        · have := (lab_slot (net := net) b' 0)
+          sorry
+      sorry
+    · exact absurd (eq_of_pMat_not_use hk (ht.trans hk) hu hm) ht.ne
+  · sorry
+  · sorry
+  sorry
+
 end Net
 
 end TensorEngine.Programs.AdamNet
