@@ -170,15 +170,17 @@ HAAR_ORTHOGONAL_INIT = Claim(
                "n x n matrix with i.i.d. N(0, 1) entries, torch's QR with the diag(R) > 0 sign fix) satisfies: "
                "(1) it is supported on the orthogonal group, almost surely; (2) it is right-invariant, "
                "`haarLaw.map (· * V) = haarLaw` for every orthogonal V; (3) under `haarMats` (entries √n O) every "
-               "matrix used with 1/√n has operator norm ≤ 1 almost surely, i.e. `Programs.Stab.OpNormBoundC M 1`: "
-               "the stability constant is 1 instead of 8√c. Square matrices only. No statement about left "
+               "matrix used with 1/√n has operator norm ≤ 1 almost surely at every width n (probability of the "
+               "complement exactly 0, `Programs.Stab.OpNormLe`): the stability constant is 1 instead of 8√c. "
+               "Square matrices only. No statement about left "
                "invariance or about entry moments beyond what (1)-(3) imply."),
     terms=(),
     lean_identity="""
 (∀ n : ℕ, ∀ᵐ A ∂Programs.Univ.Haar.haarLaw n, A ∈ Matrix.orthogonalGroup (Fin n) ℝ) ∧
   (∀ {n : ℕ} {V : Matrix (Fin n) (Fin n) ℝ}, V ∈ Matrix.orthogonalGroup (Fin n) ℝ →
     (Programs.Univ.Haar.haarLaw n).map (· * V) = Programs.Univ.Haar.haarLaw n) ∧
-  (∀ M : ℕ, Programs.Stab.OpNormBoundC M 1 fun n => Programs.Univ.Haar.haarMats M n)
+  (∀ (M n : ℕ) (w : Fin M), Programs.Univ.Haar.haarMats M n
+    {Ws | ¬ Programs.Stab.OpNormLe (fun i j => Programs.blk Ws w i j / Real.sqrt n) 1} = 0)
 """,
 )
 

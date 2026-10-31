@@ -124,6 +124,7 @@ def test_the_limit_is_not_the_trivial_one():
 
 def test_the_engine_draws_have_the_declared_moments():
     n = 1024
+    torch.manual_seed(0)
     for std in (1.0, 0.37):
         w = init_law.uniform_(torch.empty(n, n), std)
         assert float(w.abs().max()) <= math.sqrt(3) * std
@@ -168,7 +169,6 @@ def test_operator_norm_of_subgaussian_matrices(law):
         assert 1.8 < op < 2.2 and op < 8, (law, n, op)
     rad = (torch.randint(0, 2, (512, 512), generator=torch.Generator().manual_seed(3)).to(torch.float64) * 2 - 1)
     assert 1.8 < float(torch.linalg.matrix_norm(rad / math.sqrt(512), ord=2)) < 2.2
-    assert 81 * math.exp(-8) < 1
 
 
 def test_engine_orthogonal_draws_are_orthogonal_and_an_isometry():
@@ -227,10 +227,11 @@ def test_the_transposed_witness_separates_haar_from_gaussian(n):
     assert gauss.mean() - haar.mean() > 0.9
 
 
-@pytest.mark.parametrize("law", ("orthogonal", "gaussian"))
+@pytest.mark.parametrize("law", ("orthogonal", "uniform", "gaussian"))
 def test_layered_relu_forward_pass_has_the_gaussian_limit(law):
     """netsor_layered_haar (and netsor_layered_univ for uniform): three matrices each used once, forward, relu: the
-    mean squares are 1, 1/2, 1/4 under every law; under Haar the first two are exact (isometry, sign symmetry)."""
+    mean squares are 1, 1/2, 1/4 under every law; under Haar each matrix is an exact isometry (ms(g_k+1) = ms(relu g_k))
+    and ms(g0) = 1, while ms(relu g) = 1/2 ms(g) holds only in the limit."""
     n = 512
     rows = []
     for s in range(SEEDS):

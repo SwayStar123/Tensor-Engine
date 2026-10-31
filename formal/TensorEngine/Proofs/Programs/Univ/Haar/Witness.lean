@@ -1,5 +1,5 @@
 /- Haar-orthogonal matrices beyond `netsor_layered_haar` (task 41).
-   * `opNormLe_scaled` / `opNormBoundC_haarMats`: √n·O used with 1/√n is an isometry, so the operator-norm bound of the
+   * `opNormLe_scaled` / `haarMats_opNorm_null`: √n·O used with 1/√n is an isometry, so the operator-norm bound of the
      stability layer holds with C = 1 under `haarMats` (with probability 1 at every width).
    * The transposed witness (one matrix, σ = 1): g⁰ = W 1/√n, g¹ = Wᵀ g⁰/√n. Under Haar, g¹ = OᵀO 1 = 1 exactly, so
      ms(g¹) = 1 at every width (`ms_witness_scaled`, `ms_witness_haar`); under Gaussian weights ms(g¹) → 2 in
@@ -41,14 +41,12 @@ lemma isClosed_opNormLe {M : ℕ} (w : Fin M) (C : ℝ) :
   simp only [OpNormLe, Set.ofPred_forall, blk]
   exact isClosed_iInter fun v => isClosed_le (by fun_prop) continuous_const
 
-/-- Under `haarMats` every matrix has operator norm ≤ 1 almost surely: `OpNormBoundC M 1`. -/
-theorem opNormBoundC_haarMats (M : ℕ) : Stab.OpNormBoundC M 1 fun n => haarMats M n := by
-  intro w
-  refine tendsto_const_nhds.congr fun n => ?_
-  beta_reduce
+/-- Under `haarMats` every matrix has operator norm ≤ 1 almost surely, at every width and with no limit. -/
+theorem haarMats_opNorm_null (M n : ℕ) (w : Fin M) :
+    haarMats M n {Ws | ¬ OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) 1} = 0 := by
   have hS : MeasurableSet {Ws : Idx M n → ℝ | ¬ OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) 1} :=
     (isClosed_opNormLe w 1).measurableSet.compl
-  rw [haarMats_eq, Measure.map_apply measurable_scaled hS, eq_comm]
+  rw [haarMats_eq, Measure.map_apply measurable_scaled hS]
   refine measure_mono_null (t := Function.eval w ⁻¹'
     (Matrix.orthogonalGroup (Fin n) ℝ : Set (Matrix (Fin n) (Fin n) ℝ))ᶜ) (fun Os hOs hw => hOs (opNormLe_scaled hw)) ?_
   rw [(measurePreserving_eval (fun _ : Fin M => haarLaw n) w).measure_preimage

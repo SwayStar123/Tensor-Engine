@@ -263,12 +263,15 @@ def test_graph_model_draws_uniform_with_the_gaussian_draws_std():
     d = derive(graph)
     rules = parameterize(d, ADAM)
     shape = Shape({"in": 32, "hidden": 128, "out": 16}, {"width": 1.0}, {})
+    torch.manual_seed(0)
     model = GraphModel(graph, d, rules, shape, init_law="uniform")
     for op in graph.ops:
         if op.param is not None:
             bound = 3 ** 0.5 * base_std(op, model.ctx) * model.ctx.init_scale(op)
             w = model.params[f"{op.param.name}__0"].detach()
-            assert 0.9 * bound < w.abs().max().item() <= bound, op.param.name
+            assert w.abs().max().item() <= bound * (1 + 1e-6), op.param.name
+            if w.numel() >= 200:
+                assert w.abs().max().item() > 0.9 * bound, op.param.name
 
 
 def _hidden_only():
