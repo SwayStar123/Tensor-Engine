@@ -476,7 +476,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      soft-label and growing-class CE (log growth), and pooling attainment classes.
 
 - **Frozen / pretrained parameters: open** (done parts in `docs/done.md`, including T5's 2026-10-03 results: LoRA's A
-  init n^-1 is the maximal one in the limit and does not explain the gap, free multipliers pinned, a pretrained weight's
+  init n^-1 is the maximal one in the limit, free multipliers pinned, a pretrained weight's
   grown part in `rules.forward`, and fixed-dimension CLT outputs in the TP limit):
   - The last block's c_out adapter (A and B) changes ~n^-1 slower than predicted in every LoRA arm, including the
     fully trained muP null (coordinate checks, findings 2026-10-02): unexplained, narrowed by T5. It does not appear in
