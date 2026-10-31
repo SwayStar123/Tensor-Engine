@@ -2,8 +2,6 @@
    without transposes. `limit_two`: the Gaussian limit of the second mean square, ms(g¹) → σ₁² E f(σ₀ ξ)² (`limStage`
    of the reuse theorem at K = 2, transported to `zG` / `thetaStarG` by `zG_false_free`). -/
 import TensorEngine.Proofs.Programs.Degenerate.Special
-import TensorEngine.Proofs.Programs.Kernel
-import TensorEngine.Proofs.Programs.Univ.Defs
 
 open MeasureTheory ProbabilityTheory
 

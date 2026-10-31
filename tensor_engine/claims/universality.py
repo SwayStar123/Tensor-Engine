@@ -11,9 +11,9 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Universality"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.NetLaw.Transport",
-                                 "TensorEngine.Proofs.Programs.Univ.GeneralWitness",
-                                 "TensorEngine.Proofs.Programs.Univ.Haar.Witness")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Univ.GeneralWitness",
+                                 "TensorEngine.Proofs.Programs.Univ.Haar.Witness",
+                                 "TensorEngine.Proofs.Programs.Univ.ReluWitness")
 LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -255,7 +255,8 @@ NETSOR_TANH_UNIFORM = Claim(
                "pattern, any σ) on matrices with i.i.d. uniform entries on [-√3, √3] (`Programs.Univ.uniformLaw`, "
                "variance 1): (1) every degree-p pseudo-Lipschitz test function has the Gaussian limit "
                "(`netsor_general_master_univ_subg` instantiated); (2) the first G-var is non-degenerate, "
-               "(1/n) Σ_i (g⁰_i)² → σ_0² ≠ 0 in probability, so the limit is not the trivial one."),
+               "(1/n) Σ_i (g⁰_i)² → σ_0² in probability, which is ≠ 0 for σ_0 ≠ 0, so the limit is not the trivial "
+               "one. A nonzero limit with two matrices is `netsor_tanh_two_matrix_witness`."),
     terms=(),
     lean_identity="""
 (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ),
@@ -266,6 +267,61 @@ NETSOR_TANH_UNIFORM = Claim(
     Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw (Programs.Univ.uniformLaw (Real.sqrt 3)) M n
       {Ws | ε ≤ |(∑ i, Programs.gvarsT mat tr σ Programs.Univ.tanhNl n 1 Ws i 0 ^ 2) / n - σ 0 ^ 2|})
       Filter.atTop (nhds 0))
+""",
+)
+
+NETSOR_TANH_TWO_MATRIX_WITNESS = Claim(
+    name="netsor_tanh_two_matrix_witness",
+    used_by=("non-vacuity of `netsor_tanh_uniform` at a limit that depends on the nonlinearity: a program whose "
+             "second G-var has a nonzero, non-trivial limit"),
+    statement=("The two-instruction tanh program on two DISTINCT matrices (`Programs.Univ.twoMat`: instruction 0 uses "
+               "W_0, instruction 1 uses W_1; no transposes; `Programs.Univ.tanhNl`: φ_0 = 1, φ_1 = tanh(g⁰); any σ): "
+               "(1) the Gaussian limit of g¹ (`zG` at `thetaStarG`, K = 2) has E (Z¹)² = σ_1² E tanh(σ_0 ξ)², "
+               "ξ ~ N(0, 1) (a computation of the limit row map, `limStage` at K = 2, no estimate); (2) that value "
+               "is > 0 whenever σ_0 σ_1 ≠ 0; (3) under i.i.d. uniform entries on [-√3, √3] ms(g¹) = (1/n) Σ_i (g¹_i)² "
+               "converges in probability to it. One program and one test function (u₁²): non-vacuity, not a "
+               "classification."),
+    terms=(),
+    lean_identity="""
+∀ σ : ℕ → ℝ,
+  (∫ ξ, Programs.zG Programs.Univ.twoMat (fun _ => false) σ Programs.Univ.tanhNl 2
+      (Programs.thetaStarG Programs.Univ.twoMat (fun _ => false) σ Programs.Univ.tanhNl 2 2) ξ 1 ^ 2
+        ∂(Programs.stdPi 2)
+    = σ 1 ^ 2 * ∫ x, Real.tanh (σ 0 * x) ^ 2 ∂(ProbabilityTheory.gaussianReal 0 1)) ∧
+  (σ 0 ≠ 0 → σ 1 ≠ 0 → 0 < σ 1 ^ 2 * ∫ x, Real.tanh (σ 0 * x) ^ 2 ∂(ProbabilityTheory.gaussianReal 0 1)) ∧
+  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw (Programs.Univ.uniformLaw (Real.sqrt 3)) 2 n
+      {Ws | ε ≤ |(∑ i, Programs.gvarsT Programs.Univ.twoMat (fun _ => false) σ Programs.Univ.tanhNl n 2 Ws i 1 ^ 2) / n
+        - σ 1 ^ 2 * ∫ x, Real.tanh (σ 0 * x) ^ 2 ∂(ProbabilityTheory.gaussianReal 0 1)|})
+      Filter.atTop (nhds 0))
+""",
+)
+
+NETSOR_RELU_TWO_MATRIX_WITNESS = Claim(
+    name="netsor_relu_two_matrix_witness",
+    used_by=("non-vacuity of `netsor_general_master_univ_lip` and `netsor_layered_univ`, whose nonlinearities include "
+             "relu (not PolySmooth): a relu program with a nonzero limit"),
+    statement=("The two-instruction relu program on two distinct matrices (`Programs.Univ.twoMat`, no transposes; "
+               "`Programs.Univ.reluNl`: φ_0 = 1, φ_1 = max(g⁰, 0); any σ): (1) the Gaussian limit of g¹ has "
+               "E (Z¹)² = σ_1² σ_0² / 2 (E relu(ξ)² = 1/2 by the symmetry of N(0, 1)); (2) it is > 0 whenever "
+               "σ_0 σ_1 ≠ 0; (3) under i.i.d. uniform entries on [-√3, √3], ms(g¹) converges in probability to it, "
+               "both as an instance of the Lipschitz theorem (`netsor_general_master_univ_lip`, `Programs.gvarsT` "
+               "with tr ≡ false) and of the layered theorem (`netsor_layered_univ`, `Programs.gvarsR`: the program is "
+               "layered and its instructions are sorted by matrix). One program and one test function (u₁², degree "
+               "1)."),
+    terms=(),
+    lean_identity="""
+∀ σ : ℕ → ℝ,
+  (∫ ξ, Programs.zG Programs.Univ.twoMat (fun _ => false) σ Programs.Univ.reluNl 2
+      (Programs.thetaStarG Programs.Univ.twoMat (fun _ => false) σ Programs.Univ.reluNl 2 2) ξ 1 ^ 2
+        ∂(Programs.stdPi 2)
+    = σ 1 ^ 2 * σ 0 ^ 2 / 2) ∧
+  (σ 0 ≠ 0 → σ 1 ≠ 0 → 0 < σ 1 ^ 2 * σ 0 ^ 2 / 2) ∧
+  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw (Programs.Univ.uniformLaw (Real.sqrt 3)) 2 n
+      {Ws | ε ≤ |(∑ i, Programs.gvarsT Programs.Univ.twoMat (fun _ => false) σ Programs.Univ.reluNl n 2 Ws i 1 ^ 2) / n
+        - σ 1 ^ 2 * σ 0 ^ 2 / 2|}) Filter.atTop (nhds 0)) ∧
+  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw (Programs.Univ.uniformLaw (Real.sqrt 3)) 2 n
+      {Ws | ε ≤ |(∑ i, Programs.gvarsR Programs.Univ.twoMat σ Programs.Univ.reluNl n 2 Ws i 1 ^ 2) / n
+        - σ 1 ^ 2 * σ 0 ^ 2 / 2|}) Filter.atTop (nhds 0))
 """,
 )
 
@@ -367,7 +423,8 @@ NETSOR_MLP_TANH_LOGISTIC_UNIV = Claim(
 CLAIMS: tuple[Claim, ...] = (
     NETSOR_GENERAL_MASTER_UNIV, NETSOR_GENERAL_MASTER_UNIV_SUBG, MASTER_UNIV_MIX, NETSOR_GENERAL_MASTER_UNIV_LIP,
     NETSOR_LAYERED_UNIV, NETSOR_LAYERED_HAAR, HAAR_ORTHOGONAL_INIT, HAAR_TRANSPOSED_WITNESS,
-    OPERATOR_NORM_SUBGAUSSIAN, ENTRY_LAWS_STANDARDISED, NETSOR_TANH_UNIFORM, NETSOR_MLP_T_STEPS_EXECUTED_UNIV,
+    OPERATOR_NORM_SUBGAUSSIAN, ENTRY_LAWS_STANDARDISED, NETSOR_TANH_UNIFORM, NETSOR_TANH_TWO_MATRIX_WITNESS,
+    NETSOR_RELU_TWO_MATRIX_WITNESS, NETSOR_MLP_T_STEPS_EXECUTED_UNIV,
     NETSOR_MLP_T_STEPS_NETWORK_LAW_UNIV, NETSOR_MLP_TANH_LOGISTIC_UNIV)
 
 __all__ = claim_exports(globals())

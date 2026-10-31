@@ -27,7 +27,7 @@ lemma lipschitz_reluNl (k : ℕ) : ∀ u v : Fin k → ℝ, |reluNl k u - reluNl
   by_cases hk : k = 0
   · simp [reluNl, hk]
   · have h : k - 1 < k := by omega
-    simp only [reluNl, rd, hk, h, if_false, dite_true, one_mul]
+    simp only [reluNl, rd, hk, h, ite_false, dite_true, one_mul]
     exact (abs_max_sub_max_le_abs _ _ _).trans (by simpa using norm_le_pi_norm (u - v) ⟨k - 1, h⟩)
 
 lemma pseudoLipschitz_reluNl (k : ℕ) : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (reluNl k) L p :=
@@ -67,8 +67,61 @@ lemma integral_relu_sq : ∫ x, max x 0 ^ 2 ∂gaussianReal 0 1 = 1 / 2 := by
   have h2 := hint (-1) (Or.inr rfl)
   simp only [one_mul, neg_one_mul] at h1 h2
   have := integral_add h1 h2
-  simp_rw [hsum, neg_one_mul] at this
+  simp_rw [hsum] at this
   rw [integral_gaussian_sq, hneg] at this
-  sorry
+  linarith
+
+lemma integral_relu_scaled_sq (c : ℝ) :
+    ∫ x, max (|c| * x) 0 ^ 2 ∂gaussianReal 0 1 = c ^ 2 / 2 := by
+  have : ∀ x : ℝ, max (|c| * x) 0 ^ 2 = c ^ 2 * max x 0 ^ 2 := fun x => by
+    rw [← mul_zero |c|, ← mul_max_of_nonneg _ _ (abs_nonneg c), mul_zero, mul_pow, sq_abs]
+  simp_rw [this]
+  rw [integral_const_mul, integral_relu_sq]
+  ring
+
+/-- The relu program on `twoMat`, no transposes: the limit of ms(g¹) is σ₁² σ₀² / 2. -/
+theorem limit_relu_two (σ : ℕ → ℝ) :
+    ∫ ξ, zG twoMat (fun _ => false) σ reluNl 2 (thetaStarG twoMat (fun _ => false) σ reluNl 2 2) ξ 1 ^ 2 ∂stdPi 2
+      = σ 1 ^ 2 * σ 0 ^ 2 / 2 := by
+  rw [limit_two (f := fun x => max x 0) (continuous_id.max continuous_const) pseudoLipschitz_reluNl twoMat_ne
+    reluNl_zero reluNl_one, integral_relu_scaled_sq]
+  ring
+
+theorem limit_relu_two_pos {σ : ℕ → ℝ} (h0 : σ 0 ≠ 0) (h1 : σ 1 ≠ 0) : 0 < σ 1 ^ 2 * σ 0 ^ 2 / 2 := by
+  positivity
+
+/-- **Lipschitz witness.** Under iid uniform entries ms(g¹) → σ₁² σ₀² / 2 (`netsor_general_master_univ_lip_deg`). -/
+theorem ms_relu_two_uniform_lip (σ : ℕ → ℝ) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun n => iidLaw (uniformLaw (√3)) 2 n
+      {Ws | ε ≤ |(∑ i, gvarsT twoMat (fun _ => false) σ reluNl n 2 Ws i 1 ^ 2) / n - σ 1 ^ 2 * σ 0 ^ 2 / 2|})
+      atTop (𝓝 0) := by
+  obtain ⟨L, hL⟩ : ∃ L : ℝ, PseudoLipschitz (fun u : Fin 2 → ℝ => u 1 ^ 2) L 1 :=
+    ⟨_, (pseudoLipschitz_coord (1 : Fin 2)).sq⟩
+  have h := netsor_general_master_univ_lip_deg std_subG_uniform.1 std_subG_uniform.2 twoMat (fun _ => false) σ
+    reluNl (fun k => ⟨1, lipschitz_reluNl k⟩) 2 (fun u => u 1 ^ 2) L 1 hL ε hε
+  rw [limit_relu_two] at h
+  exact h
+
+lemma layered_reluNl : Layered twoMat reluNl 2 := fun k hk u u' hu => by
+  interval_cases k
+  · simp [reluNl_zero]
+  · have := hu ⟨0, one_pos⟩ (by simp [twoMat])
+    rw [reluNl_one, reluNl_one]
+    exact congrArg (max · 0) this
+
+lemma twoMat_mono : ∀ s k, s ≤ k → k < 2 → twoMat s ≤ twoMat k := fun s k hsk hk => by
+  interval_cases k <;> interval_cases s <;> simp [twoMat]
+
+/-- **Layered witness.** The same limit by `netsor_layered_univ`, whose limit is `mv (limStage ..)`. -/
+theorem ms_relu_two_uniform_layered (σ : ℕ → ℝ) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun n => iidLaw (uniformLaw (√3)) 2 n
+      {Ws | ε ≤ |(∑ i, gvarsR twoMat σ reluNl n 2 Ws i 1 ^ 2) / n - σ 1 ^ 2 * σ 0 ^ 2 / 2|}) atTop (𝓝 0) := by
+  obtain ⟨L, hL⟩ : ∃ L : ℝ, PseudoLipschitz (fun u : Fin 2 → ℝ => u 1 ^ 2) L 1 :=
+    ⟨_, (pseudoLipschitz_coord (1 : Fin 2)).sq⟩
+  have h := netsor_layered_univ std_subG_uniform.1 std_subG_uniform.2 twoMat σ reluNl 2 layered_reluNl twoMat_mono
+    pseudoLipschitz_reluNl (fun u => u 1 ^ 2) L 1 hL ε hε
+  rw [integral_sq_limStage_two (f := fun x => max x 0) (continuous_id.max continuous_const) twoMat_ne reluNl_zero
+    reluNl_one, integral_relu_scaled_sq, ← mul_div_assoc] at h
+  exact h
 
 end TensorEngine.Programs.Univ

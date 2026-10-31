@@ -4,8 +4,6 @@
 import TensorEngine.Generated.Universality
 import TensorEngine.Proofs.NetLaw.Mix
 import TensorEngine.Proofs.Programs.Univ.Haar.Master
-import TensorEngine.Proofs.Programs.Univ.Layered.Master
-import TensorEngine.Proofs.Programs.Univ.LipschitzDeg
 
 namespace TensorEngine
 
@@ -44,6 +42,13 @@ theorem entry_laws_standardised_identity_holds : entry_laws_standardised_identit
 
 theorem netsor_tanh_uniform_identity_holds : netsor_tanh_uniform_identity :=
   ⟨netsor_tanh_uniform, ms_tanh_uniform⟩
+
+theorem netsor_tanh_two_matrix_witness_identity_holds : netsor_tanh_two_matrix_witness_identity :=
+  fun σ => ⟨limit_tanh_two σ, fun h0 h1 => limit_tanh_two_pos h0 h1, ms_tanh_two_uniform σ⟩
+
+theorem netsor_relu_two_matrix_witness_identity_holds : netsor_relu_two_matrix_witness_identity :=
+  fun σ => ⟨limit_relu_two σ, fun h0 h1 => limit_relu_two_pos h0 h1, ms_relu_two_uniform_lip σ,
+    ms_relu_two_uniform_layered σ⟩
 
 theorem netsor_mlp_t_steps_executed_univ_identity_holds : netsor_mlp_t_steps_executed_univ_identity :=
   fun hμ hs ha hd hB hl haP hdP S => tExec_out_limit_univ hμ hs ha hd hB hl haP hdP S
