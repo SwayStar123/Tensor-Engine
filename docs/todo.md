@@ -973,6 +973,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - A drawn first step is refused above `DRAWN_ENTRIES` (2^24 entries), so those steps on a realistic vocab x d
       embedding or head (50k x 1k) have no first-step prediction until a closed form or a draw that does not
       materialise the matrix replaces them.
+    - The capture ledger constant is read at the fixed `walk.BETAS` (0.9, 0.99): exact for Muon / MARS-Muon (own
+      momentum), not for a filter built from the group's beta1 (beta / (1 - beta) ranges 9 to 99); the group's betas
+      would need to reach capture.
     - Lean: no claims yet. Candidates: the trust-ratio norm identity, the rank-one exactness of the factored second
       moment, the AdEMAMix per-step bound, the MARS-approx kernel identity.
     - Capture on a manifold is uncertified (`Manifold.keeps_row_space`): the retraction's radial term

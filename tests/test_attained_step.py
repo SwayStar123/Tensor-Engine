@@ -501,7 +501,8 @@ def test_a_manifolds_retraction_leaves_the_row_space(group, size):
     outside part K W_perp, so its share of T is at least sigma_min(W_perp) / sigma_max(W - U), derived for any K and
     checked on the instance; a right map's term has no such bound. At both sizes the clip binds and T is material: above
     1e-2 (measured minimum 0.019, the raw per-matrix sphere, whose term is second order in ||U|| / ||W|| ~ 0.2 and
-    moved by <W, U>), and so is the change's share outside S (measured minimum 0.016). With no manifold it stays in S."""
+    moved by <W, U>), and so is the change's share outside S (measured minimum 0.016); the seed (3) and the sizes change
+    those margins, so a new seed or size needs its floors re-measured. With no manifold it stays in S."""
     after, start, projector, ratio = _executed_change(group, size)
     free = _executed_change(group, size, retract=False)[0]
     term, change = after - free, after - start
