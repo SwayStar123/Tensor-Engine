@@ -166,4 +166,150 @@ lemma rLLN_mono {m m' : ℕ} {c c' : QC} {R R' : RC} (hm : m ≤ m') (hL0 : 0 �
   · have := mul_le_mul h4p hg2p n3 (by positivity)
     linarith
 
+/-! ### The rate LLN -/
+
+section Rate
+
+variable {m : ℕ}
+
+private lemma integrable_of_bound {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} {g : ℕ}
+    (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ g) : Integrable f (stdPi m) :=
+  Integrable.mono' ((integrable_one_add_norm_pow m g).const_mul C) hf.aestronglyMeasurable
+    (Filter.Eventually.of_forall fun e => by rw [Real.norm_eq_abs]; exact h e)
+
+private lemma integral_le_of_bound {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} (hC : 0 ≤ C) {g : ℕ}
+    (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ g) : ∫ e, f e ∂(stdPi m) ≤ C * gm m g :=
+  calc ∫ e, f e ∂(stdPi m) ≤ ∫ e, C * (1 + ‖e‖) ^ g ∂(stdPi m) :=
+        integral_mono (integrable_of_bound hf h) ((integrable_one_add_norm_pow m g).const_mul C)
+          fun e => (le_abs_self _).trans (h e)
+    _ = C * ∫ e, (1 + ‖e‖) ^ g ∂(stdPi m) := integral_const_mul _ _
+    _ ≤ C * gm m g := mul_le_mul_of_nonneg_left (integral_one_add_norm_pow_le m g) hC
+
+/-- Chebyshev for the row average of a polynomially bounded continuous f. -/
+private lemma cheb_tail {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} {g : ℕ}
+    (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ g) {n : ℕ} (hn : 0 < n) {ε : ℝ} (hε : 0 < ε) :
+    Limits.weightLaw n m {E | ε ≤ |(∑ i, f (E i)) / n - ∫ e, f e ∂(stdPi m)|}
+      ≤ ENNReal.ofReal (C ^ 2 * gm m (2 * g) / (n * ε ^ 2)) := by
+  have hsq : ∀ e, |f e ^ 2| ≤ C ^ 2 * (1 + ‖e‖) ^ (2 * g) := fun e => by
+    rw [abs_pow, mul_comm 2 g, pow_mul, ← mul_pow]
+    exact pow_le_pow_left₀ (abs_nonneg _) (h e) 2
+  have hmem : MemLp f 2 (stdPi m) :=
+    (memLp_two_iff_integrable_sq hf.aestronglyMeasurable).2 (integrable_of_bound (hf.pow 2) hsq)
+  refine (Programs.lln_pi_gen (stdPi m) hmem hn hε).trans (ENNReal.ofReal_le_ofReal ?_)
+  gcongr
+  exact (variance_le_expectation_sq hf.aestronglyMeasurable).trans
+    (integral_le_of_bound (hf.pow 2) (sq_nonneg C) hsq)
+
+variable {Θ' : Type*} [SeminormedAddCommGroup Θ']
+
+/-- **Rate LLN with a random parameter.** (1/n) Σ_i F(θ̂, e_i) → E F(θ₀, ξ) with tail constants `rLLN`, when F is
+    `QPL` at θ₀, ‖θ̂ − θ₀‖ → 0 with tail constants R and the rows e_i are iid N(0, I_m). -/
+theorem lln_rate {F : Θ' → (Fin m → ℝ) → ℝ} {θ₀ : Θ'} {c : QC} (hF : QPL F θ₀ c)
+    (θ : ∀ n, (Fin n → Fin m → ℝ) → Θ') {R : RC} (hR : 0 ≤ R.A ∧ 0 ≤ R.B)
+    (hθ : CvR (fun n => Limits.weightLaw n m) (fun n E => ‖θ n E - θ₀‖) 0 R) :
+    CvR (fun n => Limits.weightLaw n m) (fun n E => (∑ i, F (θ n E) (E i)) / n)
+      (∫ ξ, F θ₀ ξ ∂(stdPi m)) (rLLN m c R) := by
+  intro n hn t ht
+  obtain ⟨hgr, hlip⟩ := hF
+  have hL0 : 0 ≤ c.L := by simpa using (abs_nonneg _).trans (hgr θ₀ 0 (by simp))
+  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+  have hF0 : Limits.PseudoLipschitz (F θ₀) c.L c.p := fun e e' => by
+    simpa using hlip θ₀ θ₀ e e' (by simp) (by simp)
+  have hcont : Continuous (F θ₀) := hF0.continuous
+  -- the modulus (1 + 2 ‖e‖)^p and its mean
+  set Bf : (Fin m → ℝ) → ℝ := fun e => (1 + 2 * ‖e‖) ^ c.p with hBf
+  have hBc : Continuous Bf := by fun_prop
+  have hBb : ∀ e, |Bf e| ≤ 2 ^ c.p * (1 + ‖e‖) ^ c.p := fun e => by
+    rw [abs_of_nonneg (by positivity), ← mul_pow]
+    show (1 + 2 * ‖e‖) ^ c.p ≤ _
+    gcongr
+    linarith [norm_nonneg e]
+  have hmB := integral_le_of_bound hBc (by positivity) hBb
+  have hgp := gm_nonneg m c.p
+  have hg2g := gm_nonneg m (2 * c.g)
+  have hg2p := gm_nonneg m (2 * c.p)
+  obtain ⟨hRA, hRB⟩ := hR
+  set M : ℝ := 2 ^ c.p * gm m c.p + 1 with hM
+  have hM0 : 0 ≤ M := by positivity
+  set κ : ℝ := c.L * M with hκ
+  have hκ0 : 0 ≤ κ := by positivity
+  set mB := ∫ e, Bf e ∂(stdPi m)
+  set cc := ∫ ξ, F θ₀ ξ ∂(stdPi m)
+  set μ := Limits.weightLaw n m
+  -- the four bad events
+  set S1 : Set (Fin n → Fin m → ℝ) := {E | 1 ≤ ‖θ n E - θ₀‖} with hS1
+  set S2 : Set (Fin n → Fin m → ℝ) := {E | 1 ≤ |(∑ i, Bf (E i)) / n - mB|} with hS2
+  set S3 : Set (Fin n → Fin m → ℝ) := {E | t / 2 ≤ |(∑ i, F θ₀ (E i)) / n - cc|} with hS3
+  set S4 : Set (Fin n → Fin m → ℝ) := {E | t / 2 ≤ κ * ‖θ n E - θ₀‖} with hS4
+  have h1 : μ S1 ≤ ENNReal.ofReal (R.A / (n * 1 ^ 2) + R.B / n) := by
+    refine le_trans (measure_mono fun E hE => ?_) (hθ n hn 1 one_pos)
+    have hE' : 1 ≤ ‖θ n E - θ₀‖ := hE
+    show 1 ≤ |‖θ n E - θ₀‖ - 0|
+    simpa using hE'
+  have h2 : μ S2 ≤ ENNReal.ofReal ((2 ^ c.p) ^ 2 * gm m (2 * c.p) / (n * 1 ^ 2)) :=
+    cheb_tail hBc hBb hn one_pos
+  have h3 : μ S3 ≤ ENNReal.ofReal (c.L ^ 2 * gm m (2 * c.g) / (n * (t / 2) ^ 2)) :=
+    cheb_tail hcont (fun e => by simpa using hgr θ₀ e (by simp)) hn (half_pos ht)
+  have h4 : μ S4 ≤ ENNReal.ofReal (4 * κ ^ 2 * R.A / (n * t ^ 2) + R.B / n) := by
+    rcases hκ0.eq_or_lt with hz | hpos
+    · have : S4 = ∅ := by
+        ext E
+        simp only [hS4, Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, not_le, ← hz, zero_mul]
+        linarith
+      rw [this, measure_empty]
+      exact bot_le
+    · have hs : 0 < t / (2 * κ) := by positivity
+      refine le_trans (le_trans (measure_mono fun E hE => ?_) (hθ n hn _ hs))
+        (ENNReal.ofReal_le_ofReal (le_of_eq ?_))
+      · have hE' : t / 2 ≤ κ * ‖θ n E - θ₀‖ := hE
+        show t / (2 * κ) ≤ |‖θ n E - θ₀‖ - 0|
+        rw [sub_zero, abs_norm, div_le_iff₀ (by positivity)]
+        linarith
+      · field_simp
+        ring
+  -- the bad events cover the tail
+  have hsub : {E : Fin n → Fin m → ℝ | t ≤ |(∑ i, F (θ n E) (E i)) / n - cc|} ⊆ S1 ∪ S2 ∪ S3 ∪ S4 := by
+    intro E hE
+    by_contra hcon
+    simp only [Set.mem_union, not_or, hS1, hS2, hS3, hS4, Set.mem_ofPred_eq, not_le] at hcon hE
+    obtain ⟨⟨⟨hd1, hd2⟩, hd3⟩, hd4⟩ := hcon
+    have hBavg : (∑ i, Bf (E i)) / n ≤ M := by
+      linarith [(abs_lt.1 hd2).2]
+    have hpt : ∀ e, |F (θ n E) e - F θ₀ e| ≤ c.L * ‖θ n E - θ₀‖ * Bf e := fun e => by
+      have := hlip (θ n E) θ₀ e e hd1.le (by simp)
+      simp only [sub_self, norm_zero, add_zero] at this
+      refine this.trans (le_of_eq ?_)
+      simp only [hBf]
+      ring
+    have hdiff : |(∑ i, F (θ n E) (E i)) / n - (∑ i, F θ₀ (E i)) / n|
+        ≤ c.L * ‖θ n E - θ₀‖ * ((∑ i, Bf (E i)) / n) := by
+      rw [← sub_div, abs_div, abs_of_pos hn', ← sum_sub_distrib, mul_div_assoc', mul_sum]
+      exact div_le_div_of_nonneg_right ((abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i _ => hpt (E i))) hn'.le
+    have hfin : c.L * ‖θ n E - θ₀‖ * ((∑ i, Bf (E i)) / n) ≤ κ * ‖θ n E - θ₀‖ := by
+      calc _ ≤ c.L * ‖θ n E - θ₀‖ * M := mul_le_mul_of_nonneg_left hBavg (by positivity)
+        _ = κ * ‖θ n E - θ₀‖ := by rw [hκ]; ring
+    have := abs_sub_le ((∑ i, F (θ n E) (E i)) / n) ((∑ i, F θ₀ (E i)) / n) cc
+    linarith
+  have hu : μ (S1 ∪ S2 ∪ S3 ∪ S4) ≤ μ S1 + μ S2 + μ S3 + μ S4 := by
+    refine (measure_union_le _ _).trans ?_
+    gcongr
+    refine (measure_union_le _ _).trans ?_
+    gcongr
+    exact measure_union_le _ _
+  have hn1 : (0 : ℝ) ≤ n := hn'.le
+  have e4 : ((2 : ℝ) ^ c.p) ^ 2 = 4 ^ c.p := by
+    rw [← pow_mul, mul_comm, pow_mul]
+    norm_num
+  rw [e4] at h2
+  refine (measure_mono hsub).trans (hu.trans ?_)
+  refine (add_le_add (add_le_add (add_le_add h1 h2) h3) h4).trans ?_
+  rw [← ENNReal.ofReal_add (by positivity) (by positivity), ← ENNReal.ofReal_add (by positivity) (by positivity),
+    ← ENNReal.ofReal_add (by positivity) (by positivity)]
+  refine ENNReal.ofReal_le_ofReal (le_of_eq ?_)
+  simp only [rLLN, hκ, hM]
+  field_simp
+  ring
+
+end Rate
+
 end TensorEngine.RatesGen
