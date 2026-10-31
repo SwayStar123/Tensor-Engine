@@ -2381,14 +2381,16 @@ def _envelope(found: set, samples: dict) -> tuple[str, set] | None:
 # ----- exact evaluation of a solved (or hand-specified) parameterization ----------------------
 
 class _EvalContext(_Channels):
-    def __init__(self, graph: Graph, assumptions: Assumptions, factors: dict[str, Mono]):
+    def __init__(self, graph: Graph, assumptions: Assumptions, factors: dict[str, Mono], numeric_records=None):
+        """``numeric_records``: the graph's (`Primitive.numeric_scales`, by (output, attribute)), when an evaluation of
+        the same graph already computed them (None: computed here)."""
         self.graph = graph
         self.assumptions = assumptions
         self.deviations = {}
         self.factors = factors
-        self.numeric_records = {(op.output.name, attribute): value
-                                for op in graph.ops
-                                for attribute, value in primitives.of(op).numeric_scales(op, graph).items()}
+        self.numeric_records = numeric_records if numeric_records is not None else {
+            (op.output.name, attribute): value
+            for op in graph.ops for attribute, value in primitives.of(op).numeric_scales(op, graph).items()}
         self.numeric_scales = {key: value[0] for key, value in self.numeric_records.items()}
         self.issues: list[str] = []
         self.settled = True     # every residual stream's fixed point (changes, noise, gradients) was reached
@@ -2540,18 +2542,20 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-           injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None):
+           injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, records=None):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
     tensors besides the parameters' updates (`provenance.built_parts`). ``forward``: init scales to read instead of
-    propagating them (`state`). Returns the evaluation context (with its issues and deviations), forward scales, changes
+    propagating them (`state`). ``records``: the graph's numeric records (`_EvalContext`), if computed. Returns the evaluation context (with its issues and deviations), forward scales, changes
     per channel and the streams' changes."""
     flows = copies.flows(graph)
     deviations = {(t, f.axis): ONE if t.producer is None else None
                   for f in flows for t in graph.tensors.values() if t.name in f.tensors}
     for _ in range(MAX_STREAM_ITERATIONS):
-        ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward)
+        ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward,
+                                                   records)
+        records = ctx.numeric_records
         found = _trained_deviations(graph, flows, fwd, change, scales, ctx)
         if found == deviations:
             return ctx, fwd, change, streams
@@ -2563,13 +2567,15 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
 
 
 def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-                   injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None):
+                   injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None,
+                   records=None):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their fixed point."""
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
     weak = _unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
     for _ in range(MAX_STREAM_ITERATIONS):
-        ctx = _EvalContext(graph, assumptions, factors)
+        ctx = _EvalContext(graph, assumptions, factors, records)
+        records = ctx.numeric_records
         ctx.deviations = deviations
         ctx.weak_params = weak
         fwd, change, updated = _propagate(graph, scales, ctx, streams, injected, forward)
@@ -2911,7 +2917,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                 attained = NO_CHANGE
                 if claims_ok:
                     inputs = {t: NO_CHANGE if t in partial else change[t] for t in op.inputs}
-                    scratch = _EvalContext(graph, ctx.assumptions, ctx.factors)
+                    scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, ctx.numeric_records)
                     scratch.deviations = ctx.deviations
                     again = _delta_terms(op, xs, inputs, scales.get(name) if update_ok else frozen.get(name),
                                          frozen.get(name), scratch)
