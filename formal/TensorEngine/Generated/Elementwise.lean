@@ -92,7 +92,7 @@ def act_gaussian_moments_identity : Prop :=
     ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ 1
 
 /-- The activations as executed (`Ops.relu`, `Ops.tanhAct`, `Ops.sigmoid`, `Ops.silu`, `Ops.gelu`) are Lipschitz: |act(a) - act(b)| <= c |a - b| with c = 1, 1, 1/4, 3/2, 5/4 (the claim's constants, one per activation; the same as the derivative bounds of `act_backward`; the true Lipschitz constants of silu and gelu are about 1.1 and 1.13). Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries (for sigmoid the constant 1/4 is the maximum of act', at x = 0).
-    Used by: rules.delta (act: the change of the output is bounded by the change of the input); min_width (the Lipschitz constant L of mlp_init_rate).
+    Used by: rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the Lipschitz constant L that min_width gives mlp_init_rate).
     Read by (generated): primitives.act.Act.rule_set.delta. -/
 def act_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (x d : Fin n → ℝ),

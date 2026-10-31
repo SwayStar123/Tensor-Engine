@@ -230,8 +230,8 @@ ACT_GAUSSIAN_MOMENTS = Claim(
 
 ACT_LIPSCHITZ = Claim(
     name="act_lipschitz",
-    used_by=("rules.delta (act: the change of the output is bounded by the change of the input); min_width (the "
-             "Lipschitz constant L of mlp_init_rate)"),
+    used_by=("rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the "
+             "Lipschitz constant L that min_width gives mlp_init_rate)"),
     statement=("The activations as executed (`Ops.relu`, `Ops.tanhAct`, `Ops.sigmoid`, `Ops.silu`, `Ops.gelu`) are "
                "Lipschitz: |act(a) - act(b)| <= c |a - b| with c = 1, 1, 1/4, 3/2, 5/4 (the claim's constants, one per "
                "activation; the same as the derivative bounds of `act_backward`; the true Lipschitz constants of "

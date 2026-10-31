@@ -284,6 +284,16 @@ op without a finite bound (top-k routing) is reported unbounded with its reason.
 1/sqrt(eps); stating a floor on its input RMS (`lipschitz.measured_floors` reads one off a batch) replaces it. Under
 the derived rules with `Stiefel` weights an MLP's certified constants do not grow with width.
 
+### Minimum width
+
+`min_width.min_widths(model, factor, delta, inputs=None)` (or `min_widths_module(traced, scale, factor, delta, rules)`)
+returns, per parameter and coefficient, the width from which the predicted init RMS of the parameter's op output holds
+within `factor` with probability at least `1 - delta`, or `Undetermined` with the reason. The constant is the proved
+finite-width rate `mlp_init_rate` (Gaussian-init chains of matrices and one Lipschitz nonlinearity, read off the graph by
+each primitive's `netsor`); the steps not yet formalized are listed in `MinWidth.approximations`. The widths are loose
+(Chebyshev, the claim's per-layer slack) and grow geometrically with depth. Training coefficients are `Undetermined`:
+no rate theorem covers them.
+
 ## What it covers
 
 | | |

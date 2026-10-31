@@ -157,16 +157,15 @@ def _chain(model, steps: list[Step], factor, delta, stated, predictions) -> MinW
     problem = _grows(model, mats, is_lookup_input(mats[0][0].op.inputs[0]), dims)
     if problem is not None:
         return Undetermined(problem)
-    classes = _classes(model, x, stated, predictions)
-    if isinstance(classes, Undetermined):
-        return classes
+    lipschitz, phi0 = (float(acts[0][1].lipschitz), acts[0][1].phi0) if acts else (0.0, 0.0)
+    kernels = _kernels(model, [step.op.output.name for step, _ in mats], x, phi0, stated, predictions)
+    if isinstance(kernels, Undetermined):
+        return kernels
     target = mats[-1][0].op.output.name
-    kernels = [(w, [rms[mat.op.output.name][0] ** 2 for mat, _ in mats]) for w, rms in classes]
     q = sum(w * k[-1] for w, k in kernels)
     n_dim = _names(dims)
     if q == 0:
         return MinWidth(target, n_dim, 0.0, factor, delta, 1, f"{MLP_INIT_RATE.name} (q = 0: the output is 0)", ())
-    lipschitz, phi0 = (float(acts[0][1].lipschitz), acts[0][1].phi0) if acts else (0.0, 0.0)
 
     def bound(n: int) -> float:
         """M(n): E(X - q)² <= M(n) / n, composing the positions by Minkowski."""
@@ -191,7 +190,7 @@ def _least(ok) -> int:
 
 
 def _grows(model, mats, selects: bool, dims) -> str | None:
-    """Why the first layer's output scale or a later layer's sigma grows with a width axis (the claim fixes them)."""
+    """Why the first layer's output scale or a later layer's sigma scales with a width axis (the claim fixes them)."""
     for axis in sorted({a for d in dims for a in d.size.axes}):
         for k, (step, m) in enumerate(mats):
             rule = model.rules.get(m.matrix)
@@ -200,12 +199,14 @@ def _grows(model, mats, selects: bool, dims) -> str | None:
             e = init.get(axis) + mult.get(axis) + step.op.factor.get(axis) + (0 if k == 0 and selects else fan / 2)
             if e != 0:
                 what = "output scale" if k == 0 else "sigma"
-                return f"{m.matrix!r}: its {what} grows like {axis}^{e}, but the claim holds it fixed as n grows"
+                return f"{m.matrix!r}: its {what} scales like {axis}^{e}, but the claim holds it fixed as n grows"
     return None
 
 
-def _classes(model, x, stated, predictions):
-    """(weight, predicted RMS of every tensor) per distinct stated mean square of the input; one-hot inputs: one."""
+def _kernels(model, names, x, phi0, stated, predictions):
+    """(weight, [q_l of each matrix's output]) per distinct stated mean square of the input (one-hot: one class), q_l
+    the squared `predicted_rms`. An input of mean square 0 through phi(0) = 0 gives 0 throughout (the claim's
+    degenerate case), where the prediction's correlation map is undefined."""
     if is_lookup_input(x):
         values = [None]
     elif x.encoding != "dense":
@@ -216,9 +217,12 @@ def _classes(model, x, stated, predictions):
         values = list(stated[x.name])
     out = []
     for v in sorted(set(values)):
+        if v == 0 and phi0 == 0:
+            out.append((values.count(v) / len(values), [0.0] * len(names)))
+            continue
         if (x.name, v) not in predictions:
             predictions[x.name, v] = model.predicted_rms(1, inputs=None if v is None else {x.name: v})
-        out.append((values.count(v) / len(values), predictions[x.name, v]))
+        out.append((values.count(v) / len(values), [predictions[x.name, v][name][0] ** 2 for name in names]))
     return out
 
 

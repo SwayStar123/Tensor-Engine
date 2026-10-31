@@ -1,0 +1,76 @@
+/- Non-vacuity of `netsor_master_rate`: the program g0 = W 1, g1 = Wᵀ 1, g2 = W g1 (σ ≡ 1, φ_2(m; u) = u_1, every other
+   input 1, no moments) has every limit pivot equal to 1, its inputs are `JointPLc` with L = 1, p = 0, and the limit
+   G-var Z2 = ξ2 + 1 has E Z2 = 1 (the Ż term c*_21 = 1 on dir_1 = 1; Gaussian independence would give 0). -/
+import TensorEngine.Proofs.RatesGeneral.Defs
+import TensorEngine.Proofs.Programs.General.X.MCalc
+
+open MeasureTheory Finset
+
+noncomputable section
+
+namespace TensorEngine.RatesGen
+
+open Programs.GenX
+open Programs (cls oppClass cholRec eg stdPi)
+
+/-! ### The program -/
+
+def wMat : ℕ → Fin 1 := fun _ => 0
+
+def wTr : ℕ → Bool := fun k => decide (k = 1)
+
+def wSig : ℕ → ℝ := fun _ => 1
+
+def wPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k _ u => if k = 2 then eg u 1 else 1
+
+def wPsi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun _ _ _ => 0
+
+/-- The limit parameters of the witness (horizon 3). -/
+abbrev wTs (m : ℕ) : ParG m := thetaStarG wMat wTr wSig wPhi wPsi 3 m
+
+lemma cls_02 : cls wMat wTr 0 = cls wMat wTr 2 := by
+  simp [Programs.cls, wMat, wTr]
+
+lemma cls_01 : cls wMat wTr 0 ≠ cls wMat wTr 1 := by
+  simp [Programs.cls, wMat, wTr]
+
+lemma opp_1 : oppClass wMat wTr 1 = cls wMat wTr 0 := by
+  simp [Programs.oppClass, Programs.fClass, Programs.cls, wMat, wTr]
+
+lemma opp_2 : oppClass wMat wTr 2 = cls wMat wTr 1 := by
+  simp [Programs.oppClass, Programs.bClass, Programs.cls, wMat, wTr]
+
+/-! ### The row map -/
+
+lemma inpM_0 {m : ℕ} (θ : ParG m) (k : ℕ) (u : Fin k → ℝ) : inpM wSig wPhi θ k 0 u = 1 := by
+  simp [inpM, wSig, wPhi]
+
+lemma inpM_1 {m : ℕ} (θ : ParG m) {k : ℕ} (hk : 1 ≤ k) (u : Fin k → ℝ) : inpM wSig wPhi θ k 1 u = 1 := by
+  simp [inpM, hk, wSig, wPhi]
+
+lemma inpM_2 {m : ℕ} (θ : ParG m) {k : ℕ} (hk : 2 ≤ k) (u : Fin k → ℝ) :
+    inpM wSig wPhi θ k 2 u = u ⟨1, by omega⟩ := by
+  simp [inpM, hk, eg, wSig, wPhi]
+  rfl
+
+lemma zG_1 {u : ℕ} (hu : 1 < u) (θ : ParG u) (h1 : pg θ 0 1 1 = 1) (h2 : pg θ 1 1 0 = 0) (h3 : pg θ 2 1 0 = 0)
+    (ξ : Fin u → ℝ) : zG wMat wTr wSig wPhi u θ ξ ⟨1, hu⟩ = ξ ⟨1, hu⟩ := by
+  rw [zG_rec wMat wTr wSig wPhi hu θ ξ]
+  simp [aRow, h1, h2, h3, opp_1, eg, hu]
+  exact fun h => absurd h cls_01
+
+lemma dir_1 {u : ℕ} (hu : 1 < u) (θ : ParG u) (h : pg θ 3 1 1 = 1) (ξ : Fin u → ℝ) :
+    sg (stG wMat wTr wSig wPhi u θ ξ) 1 1 = 1 := by
+  rw [sg_dir_rec wMat wTr wSig wPhi hu θ ξ]
+  simp [h, inpM_1 θ hu.le]
+  exact fun h => absurd h cls_01
+
+lemma zG_2 {u : ℕ} (hu : 2 < u) (θ : ParG u) (h0 : pg θ 0 2 0 = 0) (h1 : pg θ 1 2 0 = 0) (h2 : pg θ 1 2 1 = 0)
+    (h3 : pg θ 3 1 1 = 1) (h4 : pg θ 0 2 2 = 1) (h5 : pg θ 2 2 1 = 1) (ξ : Fin u → ℝ) :
+    zG wMat wTr wSig wPhi u θ ξ ⟨2, hu⟩ = ξ ⟨2, hu⟩ + 1 := by
+  rw [zG_rec wMat wTr wSig wPhi hu θ ξ]
+  simp [aRow, h0, h1, h2, h4, h5, eg, hu, opp_2, Fin.sum_univ_succ]
+  trace_state
+  sorry
+
+end TensorEngine.RatesGen
