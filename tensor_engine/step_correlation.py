@@ -68,10 +68,10 @@ def decay_correlation_factor(transform, betas, a: float, rows: int, cols: int) -
     """
     if abs(a) >= 1:
         raise ValueError("decay contraction must satisfy |a| < 1")
-    kappa, r = lag_correlation(*transform.momentum_filter(betas))
-    correlation = shape_map(transform, rows, cols)
     if a == 0:
         return 1.0
+    kappa, r = lag_correlation(*transform.momentum_filter(betas))
+    correlation = shape_map(transform, rows, cols)
     n = math.ceil(math.log(np.finfo(float).eps) / math.log(abs(a)))
     d = np.arange(1, n + 1)
     total = np.sum(a ** d * correlation(kappa * r ** d))

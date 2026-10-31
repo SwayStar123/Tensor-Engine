@@ -9,7 +9,7 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
 from tensor_engine.calculus import (Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal,
-                                    TransformRuleData, transform_rule_data)
+                                    TransformRuleData)
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
@@ -496,13 +496,14 @@ def test_parameterize_passes_normalised_sphere_rule_data(inner):
     assert rule.response_source == "underived"
 
 
-@pytest.mark.parametrize("transform", [ADAM.transform, LION.transform,
-                                        Elementwise(damped=False), MUON.transform])
-def test_normalised_sphere_rule_data_has_fixed_clocks_at_the_execution_scale(transform):
-    """A normalised sphere step has fixed memory (`transform_rule_data(..., normalised_after_filter=True)`): no beta
-    clock moves under the execution convention (`TrainingScale.weak_force`)."""
-    data = transform_rule_data(transform, memory_class=MemoryClass.FIXED, normalised_after_filter=True)
-    rule = schedule(data, TrainingScale.weak_force(), betas=(0.9, 0.99))
+@pytest.mark.parametrize("inner", [ADAM, LION, Chain(Elementwise(damped=False), "sign"), MUON])
+def test_normalised_sphere_rule_has_fixed_clocks_at_the_execution_scale(inner):
+    """The engine derives fixed memory for a normalised sphere step, so no beta clock moves under the execution
+    convention (`TrainingScale.weak_force`)."""
+    optimizer = Sphere(inner)
+    rule = parameterize(derive_for(mlp(biases=False), optimizer), optimizer,
+                        training=TrainingScale.weak_force())["W_h1"]
+    assert rule.memory_class == "fixed"
     assert rule.one_minus_beta1 == Mono()
     assert rule.one_minus_beta2 == Mono()
     assert rule.response_source == "underived"
