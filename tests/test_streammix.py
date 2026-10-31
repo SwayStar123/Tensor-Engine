@@ -368,16 +368,25 @@ def _init_reading(graph):
     return _evaluate(graph, d.scales, dc_replace(d.assumptions, gradient_scale=GradientScale.INIT), d.evaluated_factors)
 
 
-def _norm_read_stream(final_norm: bool) -> Graph:
-    """One mHC sublayer per block; the stream is read through norms, and at its end through a norm or (not) directly."""
+def _mhc_block(g, X, n, d, tag=""):
+    """One mHC sublayer on the stream ``X``: read gate, write gate and Sinkhorn mixing from its norm."""
+    xh = g.norm(X, "xh" + tag, gain=False)
+    A = g.act(g.linear(xh, (n,), "W_pre" + tag), "sigmoid", name="A" + tag)
+    C = g.act(g.linear(xh, (n,), "W_post" + tag), "sigmoid", name="C" + tag)
+    B = g.sinkhorn(g.linear(xh, (n, n), "W_res" + tag), n, n, "B" + tag, eps=1e-6)
+    branch = g.linear(g.norm(g.mix(A, X, n, "read" + tag), "ln" + tag), d, "W_down" + tag)
+    return g.hyper_residual(X, B, C, branch, "res" + tag)
+
+
+def _norm_read_stream(final_norm: bool, chained: bool = False) -> Graph:
+    """One mHC sublayer per block; the stream is read through norms, and at its end through a norm or (not) directly;
+    ``chained``: it continues into a second stream of one block (depth-constant)."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies"), "stream", depth=L)
-    xh = g.norm(X, "xh", gain=False)
-    A = g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A")
-    C = g.act(g.linear(xh, (n,), "W_post"), "sigmoid", name="C")
-    B = g.sinkhorn(g.linear(xh, (n, n), "W_res"), n, n, "B", eps=1e-6)
-    X = g.hyper_residual(X, B, C, g.linear(g.norm(g.mix(A, X, n, "read"), "ln"), d, "W_down"), "res")
+    X = _mhc_block(g, X, n, d)
+    if chained:
+        X = _mhc_block(g, g.stream(X, "stream2", depth=ONE), n, d, "2")
     pre = g.act(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "sigmoid", name="head_pre")
     y = g.mix(pre, X, n, "collapse")
     g.loss(g.linear(g.norm(y, "ln_f") if final_norm else y, vocab, "head"))
@@ -417,9 +426,20 @@ def test_radial_stream_gradient_identity_holds_on_the_executed_updates():
 def test_radial_streams_are_those_read_only_through_scale_invariant_readers():
     from tensor_engine import copies
     from tensor_engine.onset import invariances
-    for final_norm, expected in ((True, {"stream"}), (False, set())):
-        g = _norm_read_stream(final_norm)
+    for final_norm, chained, expected in ((True, False, {"stream": ()}), (False, False, {}),
+                                          (True, True, {"stream": ("stream2",), "stream2": ()}), (False, True, {})):
+        g = _norm_read_stream(final_norm, chained)
         assert copies.radial_streams(g, invariances(g)[0]) == expected
+
+
+def test_a_stream_continuing_into_another_reads_the_later_streams_writes_too():
+    """The stream's radial part sums every later write of the chain: through a degree-one start op the first stream's
+    last state is not scale-invariant, its gradient's radial part is minus the second stream's writes. With a second
+    stream of one depth-constant block that write term is L^0, so the first stream's mixing gradient is L^0 at init
+    (its own depth sum alone would read L^-1/2)."""
+    d = _init_reading(_norm_read_stream(True, chained=True))
+    assert d.grad["B"].get("depth") == 0 and d.grad["B2"].get("depth") == 0
+    assert _init_reading(_norm_read_stream(True)).grad["B"].get("depth") == Fraction(-1, 2)
 
 
 @pytest.mark.parametrize("eps", [0.0, 1e-6])

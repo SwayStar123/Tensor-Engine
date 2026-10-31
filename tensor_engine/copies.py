@@ -1,7 +1,7 @@
 """Propagate deviations from copy symmetry and their centered gradients."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import rules
 from .assumptions import Stated
@@ -182,7 +182,8 @@ class OpSymmetry:
     param_relative: dict
     invariance: frozenset
     attained: bool = False          # `Symmetry.attained`
-    radial: bool = False            # a stream update whose stream is in `Symmetry.radial`
+    # an update of a `Symmetry.radial` stream: the later streams' write terms its radial sum adds (None: not radial)
+    radial: tuple[Mono, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -191,57 +192,59 @@ class Symmetry:
     backprop keeps only as stated upper bounds (a mixing's marginal defects, contracting in its iteration count:
     `MixingBound.contracting`) and the centered contributions of the ``distant`` edges ((consumer output, input index):
     readers of a stream outside its block, whose gradient deviation the stream's updates forget geometrically,
-    `Primitive.forgets_copy_deviations`). ``radial``: the streams read only through scale-invariant readers
-    (`radial_streams`)."""
+    `Primitive.forgets_copy_deviations`). ``radial``: the streams read only through scale-invariant readers,
+    each with the streams it continues into (`radial_streams`)."""
     flows: tuple[Flow, ...]
     deviations: dict
     relative: dict
     invariance: dict[str, frozenset]
-    radial: frozenset[str] = frozenset()
+    radial: dict[str, tuple[str, ...]] = field(default_factory=dict)
     distant: frozenset[tuple[str, int]] = frozenset()
     attained: bool = False
 
     def axes(self, t: Tensor) -> frozenset[str]:
         return frozenset(f.axis for f in self.flows if t.name in f.tensors)
 
-    def at(self, op: Op, out_scale: Mono, centered_part: dict) -> OpSymmetry:
+    def at(self, op: Op, out_scale: Mono, centered_part: dict, radial: tuple[Mono, ...] | None = None) -> OpSymmetry:
         def devs(t):
             return {a: self.deviations[(t, a)] for a in self.axes(t)}
         name = op.param.name if op.param else None
-        radial = of(op).stream_role == "update" and Graph.stream_of(op.output).name in self.radial
         return OpSymmetry(tuple(self.axes(t) for t in op.inputs), tuple(devs(t) for t in op.inputs),
                           self.axes(op.output), devs(op.output), out_scale, centered_part,
                           {a: r for (p, a), r in self.relative.items() if p == name},
                           self.invariance.get(op.output.name, frozenset()), self.attained, radial)
 
 
-def radial_streams(graph: Graph, kinds: dict[str, frozenset]) -> frozenset[str]:
-    """The streams (start names) whose every reader other than their own updates is scale-invariant for it (`SCALE`
-    among its operand's invariances, ``kinds``: `onset.invariances`) or starts another such stream: scaling the stream
-    with every later write leaves the loss unchanged, so the gradient's radial part is minus the later writes' terms
-    (claims.RADIAL_STREAM_GRADIENT)."""
+def radial_streams(graph: Graph, kinds: dict[str, frozenset]) -> dict[str, tuple[str, ...]]:
+    """The streams (start names) whose every reader other than their own updates' stream slot is scale-invariant for it
+    (`SCALE` among its operand's invariances, ``kinds``: `onset.invariances`) or starts another such stream, each with
+    the streams it continues into (a start op is a step of one chain: identity transport, no write). Scaling the chain
+    from a block on with every later write leaves the loss unchanged, so the gradient's radial part is minus all later
+    writes' terms, those of the continuing streams included (claims.RADIAL_STREAM_GRADIENT). Exact for exactly
+    scale-invariant readers; a norm with eps > 0 is so only up to its relative eps (eps / mean square)."""
     from .primitives.base import ANY, SCALE
     updates = stream_updates(graph)
     readers: dict[str, list[tuple[Op, int]]] = {}
     for op in graph.ops:
         for i, t in enumerate(op.inputs):
             readers.setdefault(t.name, []).append((op, i))
-    radial: set[str] = set()
+    radial: dict[str, tuple[str, ...]] = {}
     for start in reversed(list(updates)):
         own = {u.name for u in updates[start]}
-        ok = True
+        ok, after = True, ()
         for tensor in [start, *own]:
             for op, i in readers.get(tensor, ()):
-                if op.output.name in own:
+                if op.output.name in own and i == 0:
                     continue
                 if of(op).stream_role == "start":
                     ok = ok and op.output.name in radial
+                    after = (op.output.name, *radial[op.output.name]) if ok else after
                     continue
                 kinds_in = of(op).invariance(op, kinds[op.output.name], [frozenset()] * len(op.inputs))[i]
                 ok = ok and bool(kinds_in & {ANY, SCALE})
         if ok:
-            radial.add(start)
-    return frozenset(radial)
+            radial[start] = after
+    return radial
 
 
 def distant_reads(graph: Graph) -> frozenset[tuple[str, int]]:

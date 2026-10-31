@@ -449,6 +449,11 @@ class Primitive:
         (`copies.Symmetry.distant`)."""
         return False
 
+    def radial_terms(self, op: Op, xs: list, grads: list, a) -> list:
+        """For a stream update: its write's radial term <G, write> summed over its stream's depth (terms whose max is the
+        exponent; claims.RADIAL_STREAM_GRADIENT), given the input scales and its backward ``grads``. Default none."""
+        return []
+
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale."""
         return False
