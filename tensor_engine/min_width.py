@@ -5,7 +5,10 @@
 cannot (`sde.Undetermined`). The constant is `claims.MLP_INIT_RATE` (E(X - q)² <= M(n) / n for X the mean square of
 the layer's output), read through its evaluator, so the number is what the generated Lean statement states. The
 claim's hypotheses are the class matcher `_analyse`: Gaussian-init matrices with one nonlinearity of a proved Lipschitz
-constant in between, read off the graph by each primitive's `netsor`. Training coefficients have no rate theorem.
+constant in between, read off the graph by each primitive's `netsor`. `claims.MSE_WINDOW` turns M(n) into the window
+probability (Chebyshev) and combines the batch positions (Minkowski, weights >= 0); its AEMeasurable hypothesis holds
+because the executed mean square is a continuous function of the Gaussian weights. Training coefficients have no rate
+theorem.
 
 The constants are loose (Chebyshev, plus the claim's per-layer slack), so a width is sufficient, not tight, and it grows
 about 5-6x per layer. The bound and the comparison are exact rational arithmetic (a width beyond float range is
@@ -19,7 +22,7 @@ from fractions import Fraction
 from typing import Mapping, Sequence
 
 from .activations import ACTIVATIONS
-from .claims import MLP_INIT_RATE
+from .claims import MLP_INIT_RATE, MSE_WINDOW
 from .claims.coefficient_certificates import upper_sqrt
 from .exponents import ONE
 from .netsor import Identity, MatMul, Nonlin, Outside, Step, instructions, program
@@ -32,10 +35,6 @@ LR_REASON = ("lr: its effect is the change of the op output over the steps of tr
              "training-rate certificate is tied to this program (mlp_training_step_rate is stated for one muP SGD step "
              "of a one-hidden-layer network with a scalar loss)")
 STATE_REASON = "{field}: acts through the optimizer's state over many steps; no finite-width rate theorem covers it"
-CHEBYSHEV = ("Chebyshev's inequality with the factor arithmetic (|X - q| <= q (1 - F^-2) puts X in [q / F^2, F^2 q]): "
-             "elementary, not formalized")
-MINKOWSKI = ("Minkowski's inequality over the positions' mean squares (each is covered by the claim for one input; "
-             "M does not depend on their number): not formalized")
 MARGIN = Fraction(1, 10 ** 9)            # relative widening of sigma and of every q_l before the exact evaluation
 MIN_KERNEL = 1e-100                      # a smaller non-zero q_l may be float underflow, not a value
 LIMIT = 2 ** 1024                        # no width search beyond this
@@ -216,7 +215,7 @@ class _Chain:
         return sum(w * (k[-1][0] + k[-1][1]) / 2 for w, k in self.kernels)
 
     def bound(self, n: int) -> Fraction:
-        """An upper bound of M(n): E(X - q)² <= M(n) / n, composing the positions by Minkowski."""
+        """An upper bound of M(n): E(X - q)² <= M(n) / n, composing the positions by `mse_window`'s Minkowski part."""
         total = sum(w * upper_sqrt(MLP_INIT_RATE.evaluate(sigma=self.sigma, lipschitz=self.lipschitz, phi0=self.phi0,
                                                           kernel=k, width=n).ms[-1][1]) for w, k in self.kernels)
         return total ** 2
@@ -228,18 +227,19 @@ class _Chain:
                             f"{MLP_INIT_RATE.name} (q = 0: the output is 0)", ())
         q_low = sum(w * k[-1][0] for w, k in self.kernels)
         q_high = sum(w * k[-1][1] for w, k in self.kernels)
-        # The window is [q / F^2, F^2 q] for the prediction q, the limit lies anywhere in [q_low, q_high]: |X - limit| <= t
-        # keeps X above q_high / F^2 and below F^2 q_low whenever t <= q_low - q_high / F^2 (F^2 times that, the upper
-        # side's room, is larger).
-        t = q_low - q_high / Fraction(factor) ** 2
+        # The window is [q / F^2, F^2 q] for the prediction q, the limit xs lies anywhere in [q_low, q_high]. `mse_window`
+        # at xs with F'^2 = F^2 min(q_low / q, q / q_high) has its window [xs / F'^2, F'^2 xs] inside it for every such
+        # xs, so the failure probability is <= M / (n (xs (1 - F'^-2))^2), largest at xs = q_low.
+        window = Fraction(factor) ** 2 * min(q_low / q, q / q_high)
+        t = q_low * (1 - 1 / window) if window > 1 else Fraction(0)
         if t <= 0:
             return Undetermined(f"factor {factor} leaves no room around the prediction once its margin is allowed")
         reach = Fraction(delta) * t ** 2
         width = _least(lambda n: self.bound(n) <= reach * n)
         if width is None:
             return Undetermined(f"no width below 2^{LIMIT.bit_length() - 1} satisfies the bound")
-        return MinWidth(self.tensor, self.dim, math.sqrt(float(q)), factor, delta, width, MLP_INIT_RATE.name,
-                        self.approximations)
+        return MinWidth(self.tensor, self.dim, math.sqrt(float(q)), factor, delta, width,
+                        f"{MLP_INIT_RATE.name} + {MSE_WINDOW.name}", self.approximations)
 
 
 def _least(ok) -> int | None:
@@ -308,7 +308,7 @@ def _kernels(model, names, silent, x, phi0, stated, predictions):
 
 
 def _approximations(acts, x, stated) -> tuple[str, ...]:
-    out = [CHEBYSHEV, MINKOWSKI]
+    out = []
     if acts and ACTIVATIONS[acts[0][1].fn].second_moment_claim is None:
         out.append(f"q_l: E phi(sqrt(q) Z)^2 of {acts[0][1].fn} by composite Gauss-Legendre quadrature "
                    "(constants.act_rms), not a closed form")

@@ -87,23 +87,24 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
         assert all(reachable(bound, level, m, factor, delta) for m in (n + 1, 2 * n, 10 * n)), (name, n)
         if n > 1:                                               # least, up to the margin on q (1e-9 relative)
             assert not reachable(bound, level, max(1, n - 1 - math.ceil(n * 1e-6)), factor, delta), (name, n)
-        assert (cert.tensor, cert.dim, cert.claim) == (name, "hidden", "mlp_init_rate")
+        assert (cert.tensor, cert.dim, cert.claim) == (name, "hidden", "mlp_init_rate + mse_window")
 
 
 def test_threshold_is_valid_around_the_reported_window(monkeypatch):
-    """The window is centred on the prediction q but the limit lies in [q (1 - m), q (1 + m)]: the Chebyshev threshold is
-    t = q_low - q_high / F^2, so with a large m the first layer's width is 4 q_high^2 / (delta t^2), more than the
-    centred q (1 - F^-2) gives (and F near 1 with a large m leaves no room)."""
+    """The window is centred on the prediction q but the limit lies in [q (1 - m), q (1 + m)]: `mse_window` is applied at
+    F'^2 = F^2 q_low / q (its window then lies inside the reported one for every limit in the interval), so the first
+    layer's width is 4 q_high^2 / (delta t^2) with t = q_low (1 - F'^-2) = q_low - q / F^2, more than the centred
+    q (1 - F^-2) gives (and F near 1 with a large m leaves no room)."""
     model = model_of(mlp(depth=2, act="tanh"))
     factor, delta, m = 2.0, 0.25, Fraction(1, 20)
     monkeypatch.setattr(min_width, "MARGIN", m)
     cert = min_width.min_widths(model, factor, delta)["W_in"]["init"]
     q = Fraction(cert.scale) ** 2
-    t = q * (1 - m) - q * (1 + m) / 4
+    t = q * (1 - m) - q / 4
     expected = math.ceil(4 * (q * (1 + m)) ** 2 / (Fraction(delta) * t ** 2))
     assert expected <= cert.width <= expected + 1
     assert cert.width > math.ceil(4 / (delta * (1 - factor ** -2) ** 2)) * 1.1
-    assert isinstance(min_width.min_widths(model, 1.05, delta)["W_in"]["init"], Undetermined)
+    assert isinstance(min_width.min_widths(model, 1.02, delta)["W_in"]["init"], Undetermined)
 
 
 def test_width_reads_its_claim(monkeypatch):
@@ -128,6 +129,18 @@ def test_width_reads_its_claim(monkeypatch):
     steeper = min_width.min_widths(model, factor, delta)
     assert steeper["W_h1"]["init"].width > before["W_h1"]["init"].width
     assert steeper["W_in"]["init"].width == before["W_in"]["init"].width
+
+
+def test_window_reads_its_claim(monkeypatch):
+    """The window step is the registered reader of `mse_window`, and the claim's name is read, not copied."""
+    from tensor_engine import claims
+    from tensor_engine.claim_readers import readers
+    assert "min_width._Chain.width" in readers()[claims.MSE_WINDOW.name]
+    model = model_of(mlp(depth=2, act="tanh"))
+    renamed = dataclasses.replace(claims.MSE_WINDOW, name="renamed_window")
+    patch_claim(monkeypatch, claims, "MSE_WINDOW", renamed)
+    cert = min_width.min_widths(model, 2.0, 0.25)["W_in"]["init"]
+    assert cert.claim == "mlp_init_rate + renamed_window"
 
 
 def kernel(sigma, act, q0, depth):
@@ -359,12 +372,11 @@ def test_module_constant_init_is_outside():
     assert "constant 0.5" in result["fc2.weight"]["init"].reason
 
 
-def test_approximations_name_the_unformalized_steps():
-    """Chebyshev and Minkowski are always named; quadrature for q only where phi has no closed form; stated inputs."""
+def test_approximations_name_the_numerical_steps():
+    """Quadrature for q only where phi has no closed form; stated inputs; the margin always."""
     relu = min_width.min_widths(model_of(mlp(depth=2, act="relu")), 2.0, 0.25)["W_h1"]["init"]
-    assert relu.approximations[:2] == (min_width.CHEBYSHEV, min_width.MINKOWSKI)
     assert not any("Gauss-Legendre" in a or "stated" in a for a in relu.approximations)
-    assert "widened by the relative margin 1e-09" in relu.approximations[-1]
+    assert len(relu.approximations) == 1 and "widened by the relative margin 1e-09" in relu.approximations[0]
     tanh = min_width.min_widths(model_of(dense_mlp(2, "tanh")), 2.0, 0.25, {"x": [1.0]})["W1"]["init"]
     assert any("Gauss-Legendre" in a and "tanh" in a for a in tanh.approximations)
     assert any("stated" in a and "'x'" in a for a in tanh.approximations)
