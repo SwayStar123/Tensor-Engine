@@ -12,6 +12,9 @@ whose k-th and (k+1)-th scores cross jump by w (v_e' - v_e), a fraction proporti
 so their share of the change's RMS scales like sqrt(lr) against the smooth part's lr (derived; lr not varied here):
 `route.FIXED_SELECTION` fails as the step or the logit scale shrinks rather than holding better. This refines the
 route's theory and also concerns the sigmoid router (`route.MOE_EXPECTED`, delta routed).
+The same softmax router: its parameter gradient measures 0.13 above its Gaussian-law slope (the logit gradient conforms;
+the position sum adds it), Muon's change of its logits along experts about +0.27 for 0 (`feature_softmax.MUON_RANK`),
+its weights' change along experts Muon -0.16; none is derived.
 
 ## 2026-10-30 — A raw top-k of softmax router weights carries an order-statistic factor
 
