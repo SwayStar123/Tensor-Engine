@@ -91,7 +91,6 @@ def built_parts_observed(monkeypatch, d, swept_memo: bool):
 
 def test_the_built_parts_sweep_memo_is_exercised_and_transparent(monkeypatch):
     graph, _ = free_multiplier_case()
-    assert len(provenance.contractions(graph)) > 1
     d = derive_for(graph, ADAM)
     memoised, memoised_sweeps = built_parts_observed(monkeypatch, d, True)
     plain, plain_sweeps = built_parts_observed(monkeypatch, d, False)

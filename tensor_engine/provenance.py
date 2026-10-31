@@ -38,7 +38,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from types import MappingProxyType
 
 from . import rule_memo
 from .assumptions import BroadcastMean, Propagation, Structure
@@ -443,7 +442,7 @@ def built_parts(d) -> list[BuiltPart]:
         else:
             (built_ctx, _, built_change, _), logs = rule_memo.recorded(
                 lambda: solve._sweep(graph, scaled, a, factors, like=ctx))
-            swept[key] = built_ctx.settled, MappingProxyType(built_change), logs
+            swept[key] = built_ctx.settled, built_change, logs
         built_settled, built_change, _ = swept[key]
         built = _size(built_change[x])
         forward, forward_settled = _built_through_opposite_uses(d, use, ctx, fwd, change)
@@ -472,7 +471,7 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
         if all(m is None for m in change[v.inputs[0]].values()):
             continue
         random = replace(scales[v.param.name], mu=None, grown=None)
-        local = solve._EvalContext(graph, a, factors, ctx)
+        local = solve._EvalContext(graph, a, factors, like=ctx)
         terms = rule_memo.delta_terms(solve._delta_terms, v, [fwd[t] for t in v.inputs], change, random, random, local)
         size = _size({c: m for c, ms in terms.items() for m in [mono_max(ms) if ms else None]})
         if size is not None:

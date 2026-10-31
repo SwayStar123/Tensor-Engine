@@ -515,7 +515,7 @@ def _bound(v: Var) -> bool:
     raise ValueError(f"unknown LP variable kind {v.kind!r}")
 
 
-def _bounded(terms, const: Scale) -> bool:
+def _upper_bounded(terms, const: Scale) -> bool:
     """The test of `_nonpositive` on ``terms`` and ``const``: positive coefficients of upper-bound variables (each <= 1)
     and a constant <= 1."""
     return all(c > 0 and _bound(v) for v, c in terms) and const.le(ONE)
@@ -524,7 +524,7 @@ def _bounded(terms, const: Scale) -> bool:
 def _nonpositive(expr: Affine) -> bool:
     """Whether ``expr`` <= 0 at every point of the rows on every ray: a nonnegative sum of upper-bound variables plus a
     constant."""
-    return _bounded(expr.coeffs, expr.const)
+    return _upper_bounded(expr.coeffs, expr.const)
 
 
 def _implies(a: Affine, b: Affine) -> bool:
@@ -537,7 +537,7 @@ def _implies(a: Affine, b: Affine) -> bool:
         if left < c:
             return False
         gap[v] = left - c
-    return _bounded(((v, c) for v, c in gap.items() if c), const)
+    return _upper_bounded(((v, c) for v, c in gap.items() if c), const)
 
 
 def _pruned(desiderata: list[Desideratum]) -> Pruning:
@@ -2960,7 +2960,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                 attained = NO_CHANGE
                 if claims_ok:
                     inputs = {t: NO_CHANGE if t in partial else change[t] for t in op.inputs}
-                    scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, ctx)
+                    scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
                     scratch.deviations = ctx.deviations
                     again = rule_memo.delta_terms(_delta_terms, op, xs, inputs,
                                                   scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
