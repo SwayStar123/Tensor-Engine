@@ -26,7 +26,7 @@ and `plot` are its commands): nothing is reimplemented. This file states only wh
 | precision | fp32 | fp32 parameters, optimizer states and loss; matmuls in TF32 (`torch.set_float32_matmul_precision("high")`, `Protocol.matmul`); no autocast, no `torch.compile` | the claim is about lr transfer, so no bf16 rounding of updates enters it; these models are too small for bf16 to change the budget by much |
 | device | CPU | `Protocol.device = "cuda"`, one GPU per run | init is drawn on the CPU and moved, so a seed gives the same init as on the CPU path; each (seed, step) batch is drawn on the host and moved, so batches equal the CPU's |
 | budget rule | load-factor drops of muP / baseline seeds | none: `budget.json` is the no-drop budget (`budget_for(1.0)`), every arm runs seeds 1-3 | the drops are a wall-time allowance on a shared box; here the cost is the table below |
-| engine depth bases | 1 (= the proxy) | 1; the proxy is at depth 4 | the frontend traces one block per stack; the engine's coefficients are functions of the ratio to the trace base, so at the proxy they carry depth ratio 4 and are **not** the base values (the CPU text "engine = base values at the proxy" holds only for depth 1). Base lr is the engine's constant at the trace base; the proxy grid tunes it with the proxy's depth factors applied; SP and muP are unaffected |
+| engine depth bases | 1 (= the proxy) | 1; the proxy is at depth 4 | the frontend traces one block per stack; see "The engine at this proxy" |
 | execution | one pool of workers | Slurm array of nodes, 4 slots (one GPU each) per node, each slot runs its runs one after the other | no internet and no shared memory between nodes |
 
 ## Stages
@@ -47,12 +47,24 @@ and `plot` are its commands): nothing is reimplemented. This file states only wh
 
 ## Engine commit
 
-`stage.sh --init` derives the engine once on the login node, writes `engine.txt` (rule table, stated assumptions,
-coupled entries) and `pin.json` (HEAD commit and the `tensor_engine/` tree hash). Every run refuses a different or dirty
-`tensor_engine/` tree, re-derives and refuses an `engine.txt` that differs, and the analysis refuses mixed trees. The
-sweep runs on the commit the CPU sweep ran on (task 48 items 1-3), unless the CPU result changes a rule, in which case
-the new commit is used and the change log says so. Before the first round the change log records that commit, the
-tree hash and the sha256 of `engine.txt`, and the engine-vs-muP differences are rechecked against that table.
+`stage.sh --init` derives the engine once on the login node, writes `engine.txt` (as the CPU's: rule table, stated
+assumptions, coupled entries, base init stds, derived factors, unchecked joint optimality) and `pin.json` (HEAD commit and
+the hash of the `tensor_engine/` files on disk, committed or not: `hf_transfer.tree_hash`). Every job carries the pinned
+hash and `_execute` refuses a worker whose hash differs, as the CPU pool's does; each slot also re-derives and refuses
+an `engine.txt` that differs; the analysis refuses mixed trees. The sweep runs on the commit the CPU sweep ran on (task 48
+items 1-3), unless the CPU result changes a rule, in which case the new commit is used and the change log says so. Before
+the first round the change log records that commit, the tree hash and the sha256 of `engine.txt`, and the engine-vs-muP
+differences are rechecked against that table.
+
+## The engine at this proxy
+
+The CPU text "every engine group's lr factor, eps, decay and beta equal the base values at the proxy" holds there because
+its proxy depths are 1, the depth bases. Here the proxy is at depth 4 and the engine's depth bases stay 1 (one block
+per stack is traced), so at the proxy each depth ratio is 4: the depth-dependent groups' lr, eps and decay are the rules'
+values at that ratio, not the base values (checked: the real derivation's proxy lr factors differ from the base, and
+equal it at depth 1). The registered reading: the engine's base lr is the constant at the trace base (depth 1), the proxy
+grid tunes it with the proxy's depth factors applied, and every other condition applies the same rules at its own ratios.
+SP and muP have no depth rules, so the proxy is their base point.
 
 ## Budget
 

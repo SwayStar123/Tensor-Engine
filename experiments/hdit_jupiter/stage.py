@@ -36,11 +36,9 @@ def stage_dir(out) -> Path:
 
 def prepare(p: ht.Protocol, out, derived: ht.Derived) -> None:
     """Write (or check against) protocol.json, pin.json, budget.json and engine.txt. The pin is the checkout's HEAD and
-    `tensor_engine/` tree; every run refuses another tree. The CPU budget rule (wall time on a shared box) does not
+    the on-disk hash of `tensor_engine/` (`ht.tree_hash`); every run refuses another tree. The CPU budget rule (wall time on a shared box) does not
     apply: budget.json is the no-drop budget."""
     out = Path(out)
-    if ht.engine_dirty():
-        raise RuntimeError("tensor_engine/ has uncommitted changes: commit them, so the pin names the code")
     (out / "runs").mkdir(parents=True, exist_ok=True)
     done = subprocess.run(["git", "-C", str(Path(__file__).parent), "rev-parse", "HEAD"], capture_output=True,
                           text=True, check=True)
@@ -130,10 +128,12 @@ def submit_round(p: ht.Protocol, out, data, points: list[ht.Point], phase: str, 
     return plan
 
 
-def check_pin(out) -> None:
+def check_pin(out) -> str:
+    """The pinned `tensor_engine/` tree hash, if this checkout's files hash to it."""
     pin = json.loads((Path(out) / "pin.json").read_text())
-    if ht.engine_dirty() or ht.tree_hash() != pin["tree"]:
-        raise RuntimeError(f"this checkout's tensor_engine/ is not the pinned tree {pin['tree']} (or is dirty)")
+    if ht.tree_hash() != pin["tree"]:
+        raise RuntimeError(f"this checkout's tensor_engine/ is not the pinned tree {pin['tree']}")
+    return pin["tree"]
 
 
 def next_round(out, data, python: str, max_nodes: int, dry_run: bool = False) -> dict:

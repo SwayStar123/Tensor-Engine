@@ -14,7 +14,6 @@ import argparse
 import json
 import math
 import statistics
-import subprocess
 import time
 from dataclasses import asdict, dataclass
 from functools import cache
@@ -25,14 +24,15 @@ import numpy as np
 import torch
 from torch import nn
 
-from experiments import hf_transfer as hf
-from experiments.hdit_diffusion import (BASES, DEFAULT_ROOT, Images, build_hdit, eval_batch, hdit_engine, load_cifar,
-                                        loss_fn, step_batch, trace_hdit)
-from experiments.hf_transfer import (BETAS, EPS, LOG2_STEP, SEEDS, WEIGHT_DECAY, Fit, arm_stats, claim, claim_line,
-                                     code_version, engine_verdict, fit_condition, fmt, gate, grid_centres,
-                                     grid_index, json_safe, losses, loss_row, lr_factor, mean, optimum_shift,
-                                     ordinary_groups, paired_line, plan, seed1_grid, seed_shift_line, seed_shifts,
-                                     span, transfer_indices, transfer_table, tuned_row, write_atomic)
+from experiments.hdit_diffusion import (BASES, CIFAR_FILES, DEFAULT_ROOT, Images, build_hdit, eval_batch, hdit_engine,
+                                        load_cifar, loss_fn, step_batch, trace_hdit)
+from experiments.hf_transfer import (BETAS, COLORS, EPS, LOG2_STEP, MARKERS, RANGE_MAX, SEEDS, TEST_SEED, VAL_SEED,
+                                     WEIGHT_DECAY, Fit, arm_stats, check_adamw_executable, claim, claim_line,
+                                     code_version, drive, engine_verdict, finite, fit_condition, fmt, gate,
+                                     grid_centres, grid_index, json_safe, losses, loss_row, lr_factor, mean,
+                                     optimum_shift, ordinary_groups, paired_line, plan, read_protocol, seed1_grid,
+                                     seed_shift_line, seed_shifts, span, spawn_pool, transfer_indices, transfer_table,
+                                     tree_hash, tuned_row, width_role, write_atomic)
 from tensor_engine import format_table
 
 AXES = tuple(BASES)                         # a condition is the tuple of these four values, in this order
@@ -42,7 +42,7 @@ NOISY_PROXY_SD = 0.3                        # octaves: the engine's per-seed opt
 REFERENCE_SECONDS = 53.0                    # the budget's proxy run (idle box, 300 steps, 5000 eval images)
 MUP_DROP, TRANSFER_DROP = 1.10, 1.18        # load factors past which muP / baseline transfer points run seed 1 only
 DEFAULT_OUT = "results/hdit_transfer"
-RUN_FIELDS_GLOB = "o*_m*_do*_dm*_*.json"
+RUN_GLOB = "o*_m*_do*_dm*_*.json"
 
 
 class Sweep(NamedTuple):
@@ -69,7 +69,7 @@ SWEEPS = {
 }
 # claim name -> its two points, each (table, arm)
 CLAIMS = {"Engine vs tuned SP": (("transfer", "engine"), ("tuned", "sp")),
-          "Engine vs SP transfer": (("transfer", "engine"), ("transfer", "sp")),
+          "Engine vs SP transfer": (("transfer", "engine"), ("transfer", "sp")),   # reported only: no verdict reads it
           "Engine vs muP transfer": (("transfer", "engine"), ("transfer", "mup")),
           "Tuned engine vs tuned muP": (("tuned", "engine"), ("tuned", "mup"))}
 
@@ -87,7 +87,6 @@ class Protocol:
     max_extensions: int = 4
     max_shifts: int = 2
     sweeps: tuple = tuple(SWEEPS)
-    engine_axes: tuple = AXES               # axes the engine traces (a subset only derives faster, for tests)
     device: str = "cpu"                     # data, model and optimizer state live here (batches are drawn on the CPU)
     matmul: str = "highest"                 # torch.set_float32_matmul_precision for the run ("high" = TF32 on GPU)
 
@@ -222,8 +221,7 @@ class Setup(NamedTuple):
 
 def engine_bases(p: Protocol) -> dict[str, int]:
     """Width axes trace at the proxy's widths, depth axes at 1 (the frontend traces one block per stack)."""
-    return {axis: v if i in WIDTH_AXES else 1 for i, (axis, v) in enumerate(zip(AXES, p.proxy))
-            if axis in p.engine_axes}
+    return {axis: v if i in WIDTH_AXES else 1 for i, (axis, v) in enumerate(zip(AXES, p.proxy))}
 
 
 @cache
@@ -239,14 +237,16 @@ def trace_engine(p: Protocol):
 def derive_engine(p: Protocol) -> Derived:
     """Derive once (about 90 s for four axes); refuses issues, undetermined rules and rules AdamW cannot execute."""
     traced, derivation, rules = hdit_engine(engine_bases(p))
-    unsupported = [name for name, rule in rules.items()
-                   if rule.lr is not None and not (rule.plain_step and not rule.gradient_coupled_l2)]
-    if unsupported:
-        raise RuntimeError(f"engine rules torch AdamW cannot execute (plain_step / gradient_coupled_l2): {unsupported}")
+    check_adamw_executable(rules)
     stated = "\n".join(f"- {item}" for item in derivation.stated)
     coupled = "\n".join(f"- {name}: {how}" for name, how in derivation.coupled.items()) or "-"
+    unchecked = "\n".join(f"- {note}" for note in derivation.joint_optimality_unchecked) or "-"
+    factors = "\n".join(f"- {name}: {factor}" for name, factor in derivation.factors.items()) or "-"
+    init = "\n".join(f"- {name}: {kind} {value!r}" for name, (kind, value) in traced.base_init.items())
     axes = ", ".join(f"{axis} {value}" for axis, value in traced.bases.items())
-    report = (f"Traced axes (base values)\n{axes}\n\nStated assumptions\n{stated}\n\nCoupled entries\n{coupled}\n\n"
+    report = (f"Traced axes (base values)\n{axes}\n\nBase init (the seeded trace's init std)\n{init}\n\n"
+              f"Stated assumptions\n{stated}\n\nCoupled entries\n{coupled}\n\n"
+              f"Joint optimality unchecked\n{unchecked}\n\nDerived free factors\n{factors}\n\n"
               f"Rules\n{format_table(rules)}\n")
     return Derived(rules, derivation.factors, report)
 
@@ -286,26 +286,13 @@ def sp_init_(net: nn.Module) -> None:
 @cache
 def width_roles(proxy: tuple, grown: tuple, depths: tuple) -> dict[str, tuple]:
     """Parameter name -> (role, base shape) from the (fan_out, fan_in) ratios between the proxy-width build and the
-    build with the `grown` width axes doubled, at `depths` (never names): (2, 2) hidden, (1, 2) output, else input
-    (a tensor with no grown dim is held at SP); 1-D tensors are vectors."""
+    build with the `grown` width axes doubled, at `depths` (never names), as `width_role` reads them (a tensor with no
+    grown dim is input, held at SP)."""
     base = (*proxy[:2], *depths)
     wide = tuple(2 * v if i in grown else v for i, v in enumerate(base))
     wide_params = dict(build_hdit(*wide).named_parameters())
-    roles = {}
-    for name, tensor in build_hdit(*base).named_parameters():
-        ratios = [b / a for a, b in zip(tensor.shape[:2], wide_params[name].shape[:2])]
-        if any(r not in (1, 2) for r in ratios):
-            raise ValueError(f"{name}: unsupported width shape ratios {ratios}")
-        if tensor.ndim < 2:
-            role = "vector"
-        elif ratios == [2, 2]:
-            role = "hidden"
-        elif ratios == [1, 2]:
-            role = "output"
-        else:
-            role = "input"
-        roles[name] = (role, tuple(tensor.shape))
-    return roles
+    return {name: (width_role(name, tuple(tensor.shape), tuple(wide_params[name].shape)), tuple(tensor.shape))
+            for name, tensor in build_hdit(*base).named_parameters()}
 
 
 def mup_groups(net: nn.Module, roles: dict, lr: float) -> list[dict]:
@@ -360,28 +347,12 @@ def eval_chunks(images: Images, split: str, seed: int, device: str) -> list:
 @cache
 def load_data(root: str, val_images: int, test_images: int, device: str) -> Data:
     images = load_cifar(root, val_images, test_images)
-    return Data(images, eval_chunks(images, "val", hf.VAL_SEED, device),
-                eval_chunks(images, "test", hf.TEST_SEED, device))
+    return Data(images, eval_chunks(images, "val", VAL_SEED, device), eval_chunks(images, "test", TEST_SEED, device))
 
 
 @torch.no_grad()
 def evaluate(net: nn.Module, chunks: list) -> float:
     return sum(float(loss_fn(net(*inputs), eps)) * len(eps) for inputs, eps in chunks) / sum(len(e) for _, e in chunks)
-
-
-@cache
-def tree_hash(repo: Path = Path(__file__).parent) -> str:
-    """The git tree hash of `tensor_engine/` at HEAD, read once per process."""
-    done = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD:tensor_engine"], capture_output=True, text=True,
-                          check=True)
-    return done.stdout.strip()
-
-
-def engine_dirty(repo: Path = Path(__file__).parent) -> bool:
-    """Whether tracked files under `tensor_engine/` differ from HEAD (then `tree_hash` does not name the code)."""
-    done = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=no", "--",
-                           ":(top)tensor_engine"], capture_output=True, text=True, check=True)
-    return bool(done.stdout.strip())
 
 
 def train(p: Protocol, point: Point, root: str, rules: dict, factors: dict) -> dict:
@@ -408,7 +379,7 @@ def train(p: Protocol, point: Point, root: str, rules: dict, factors: dict) -> d
         loss.backward()
         optimizer.step()
     if not blew_up:
-        val, test = hf.finite(evaluate(net, data.val)), hf.finite(evaluate(net, data.test))
+        val, test = finite(evaluate(net, data.val)), finite(evaluate(net, data.test))
     return {"arm": point.arm, "condition": list(point.cond), "log2_lr": point.k * LOG2_STEP, "seed": point.seed,
             "steps": p.steps, "val": val, "test": test, "diverged": blew_up or val is None,
             "seconds": time.time() - start, "code": {**code_version(), "tree": tree_hash()}}
@@ -426,18 +397,24 @@ def run_key(point: Point) -> tuple:
 
 
 def _execute(job) -> tuple:
-    p, root, rules, factors, out, point = job
+    """One job on a worker; refuses to run if the worker's `tensor_engine` files are not the driver's (`tree`)."""
+    p, root, rules, factors, out, point, tree = job
+    if tree_hash() != tree:
+        raise RuntimeError(f"worker's tensor_engine tree {tree_hash()} is not the driver's {tree}")
     record = train(p, point, root, rules, factors)
     write_atomic(run_path(Path(out), point), json.dumps(record))
     return point, record
 
 
 def load_runs(out: Path, p: Protocol) -> Runs:
-    """Every run file; muP's proxy entry is SP's (the same dict, so a point SP runs there is muP's too)."""
+    """Every run file; muP's proxy entry is SP's (the same dict, so a point SP runs there is muP's too, and a muP
+    with dropped seeds reads only its own seeds of it). A muP run file at the proxy is refused."""
     runs: Runs = {}
-    for path in sorted((out / "runs").glob(RUN_FIELDS_GLOB)):
+    for path in sorted((out / "runs").glob(RUN_GLOB)):
         r = json.loads(path.read_text())
         runs.setdefault((r["arm"], *r["condition"]), {})[(grid_index(r["log2_lr"]), r["seed"])] = r
+    if ("mup", *p.proxy) in runs:
+        raise ValueError(f"{out} holds muP runs at the proxy {p.proxy}, which are SP's")
     runs[("mup", *p.proxy)] = runs.setdefault(("sp", *p.proxy), {})
     return runs
 
@@ -479,15 +456,16 @@ def execute(pool, p: Protocol, out, root, derived: Derived) -> None:
     write_once(out / "protocol.json", json.dumps(asdict(p), indent=1))
     write_once(out / "engine.txt", derived.report)
     runs = load_runs(out, p)
-    check_trees(runs, tree_hash())
-    job = lambda point: (p, str(root), derived.rules, derived.factors, str(out), point)  # noqa: E731
-    hf.drive(pool, runs, lambda: proxy_points(runs, p), _execute, job, "proxy grid", run_key)
+    tree = tree_hash()
+    check_trees(runs, tree)
+    job = lambda point: (p, str(root), derived.rules, derived.factors, str(out), point, tree)  # noqa: E731
+    drive(pool, runs, lambda: proxy_points(runs, p), _execute, job, "proxy grid", run_key)
     budget = write_budget(out, runs, p)
 
     def scheduled():
         return list(dict.fromkeys(point for sweep in p.sweeps for point in sweep_points(runs, p, budget, sweep)))
 
-    hf.drive(pool, runs, scheduled, _execute, job, "sweeps", run_key)
+    drive(pool, runs, scheduled, _execute, job, "sweeps", run_key)
     for sweep in p.sweeps:
         for arm in SWEEPS[sweep].arms:
             if dead := sorted(centres(runs, p, sweep, arm)[1]):
@@ -495,16 +473,18 @@ def execute(pool, p: Protocol, out, root, derived: Derived) -> None:
         skipped = [arm for arm, k in transfer_indices(sweep_fits(runs, p, budget, sweep)).items() if k is None]
         if skipped:
             print(f"{sweep}: proxy optimum undetermined for {skipped}: no transfer runs for them", flush=True)
-    hf.drive(pool, runs, lambda: list(dict.fromkeys(pt for sweep in p.sweeps
-                                                    for pt in transfer_points(runs, p, budget, sweep))),
-             _execute, job, "transfer", run_key)
+
+    def transfers():
+        return list(dict.fromkeys(pt for sweep in p.sweeps for pt in transfer_points(runs, p, budget, sweep)))
+
+    drive(pool, runs, transfers, _execute, job, "transfer", run_key)
 
 
 def run(p: Protocol, out, root, workers: int = 4) -> None:
-    """Derive the engine once, then `execute` on a spawn pool of single-threaded workers."""
+    """Hash the engine files, derive the engine once, then `execute` on a spawn pool of single-threaded workers."""
+    print(f"tensor_engine tree {tree_hash()}", flush=True)      # read once, before the derivation: the launch's hash
     derived = derive_engine(p)
-    print(f"tensor_engine tree {tree_hash()}", flush=True)
-    with hf.spawn_pool(workers) as pool:
+    with spawn_pool(workers) as pool:
         execute(pool, p, out, root, derived)
 
 
@@ -527,15 +507,16 @@ def transfer_summary(runs: Runs, p: Protocol, b: Budget, sweep: str, fits: dict[
 
 def proxy_spread(runs: Runs, p: Protocol, b: Budget) -> dict:
     """Per-arm optimum of each seed at the proxy and their sample SD (octaves); the proxy is noisy if the engine's
-    SD exceeds NOISY_PROXY_SD."""
+    SD exceeds NOISY_PROXY_SD, undetermined (None) if the engine has fewer than two seed optima."""
     arms = {arm: fit_condition(losses(runs, arm, p.proxy), grid_index(p.centre), p, arm_seeds(b, arm)).seed_optima
             for arm in dict.fromkeys(a for sweep in p.sweeps for a in SWEEPS[sweep].arms)}
     sd = {arm: float(np.std(found, ddof=1)) if len(found := [o for o in optima if o is not None]) > 1 else None
           for arm, optima in arms.items()}
-    return {"seed_optima": arms, "sd": sd, "noisy_proxy": sd["engine"] is not None and sd["engine"] > NOISY_PROXY_SD}
+    noisy = None if sd["engine"] is None else sd["engine"] > NOISY_PROXY_SD
+    return {"seed_optima": arms, "sd": sd, "noisy_proxy": noisy}
 
 
-def analyze_sweep(runs: Runs, p: Protocol, b: Budget, sweep: str, noisy_proxy: bool) -> dict:
+def analyze_sweep(runs: Runs, p: Protocol, b: Budget, sweep: str, noisy_proxy: bool | None) -> dict:
     xs = coordinates(p, sweep)
     axis = list(xs.values())
     fits = sweep_fits(runs, p, b, sweep)
@@ -547,9 +528,9 @@ def analyze_sweep(runs: Runs, p: Protocol, b: Budget, sweep: str, noisy_proxy: b
             partial = arm_stats([axis[i] for i in above], [fits[arm][i] for i in above])
             stats["above_proxy"] = {"slope": partial["slope"], "seed_slopes": partial["seed_slopes"]}
     sp = arms["sp"]
-    informative = sp["slope"] is not None and sp["slope"] < 0 and sp["range"] is not None and sp["range"] > hf.RANGE_MAX
+    informative = sp["slope"] is not None and sp["slope"] < 0 and sp["range"] is not None and sp["range"] > RANGE_MAX
     engine = engine_verdict(arms["engine"])
-    label = engine["verdict"] + (", uninformative" if engine["pass"] and not informative else "")
+    label = engine["verdict"] + (", uninformative" if engine["verdict"] == "pass" and not informative else "")
     out = {"conditions": [list(c) for c in xs], "x": axis, "arms": arms, "engine": engine, "informative": informative,
            "label": label, "noisy_proxy": noisy_proxy, "gate_2_1": gate("W", arms) if s.width else None,
            "complete": all(f.why != "incomplete" for arm_fits in fits.values() for f in arm_fits),
@@ -566,14 +547,15 @@ def overall(sweeps: dict) -> dict:
     failing = [name for name, s in complete.items() if s["engine"]["verdict"] != "pass"]
     transfers = False if failing else (True if len(complete) == len(SWEEPS) else None)
     return {"transfers_along_every_axis_and_pair": transfers, "failing": failing,
-            "uninformative_passes": [n for n, s in complete.items() if s["engine"]["pass"] and not s["informative"]],
+            "uninformative_passes": [n for n, s in complete.items()
+                                     if s["engine"]["verdict"] == "pass" and not s["informative"]],
             "incomplete": [name for name in SWEEPS if name not in complete]}
 
 
 def analyze(out) -> dict:
     """Write summary.json from the run files in `out` and return it; refuses runs of different engine trees."""
     out = Path(out)
-    p = hf.read_protocol(out, Protocol)
+    p = read_protocol(out, Protocol)
     b = read_budget(out)
     runs = load_runs(out, p)
     check_trees(runs)
@@ -616,8 +598,9 @@ def format_summary(summary: dict) -> str:
              "Per-seed optimum at the proxy (log2 lr), sample SD in octaves:"]
     lines += [f"{arm}: " + ", ".join(fmt(o) for o in optima) + f" (SD {fmt(spread['sd'][arm])})"
               for arm, optima in spread["seed_optima"].items()]
-    lines.append("Noisy proxy: " + ("yes (engine SD > %.1f octaves), every sweep is labelled" % NOISY_PROXY_SD
-                                    if spread["noisy_proxy"] else "no"))
+    noisy = {None: "undetermined (the engine has fewer than two seed optima), no sweep is labelled",
+             True: "yes (engine SD > %.1f octaves), every sweep is labelled" % NOISY_PROXY_SD, False: "no"}
+    lines.append(f"Noisy proxy: {noisy[spread['noisy_proxy']]}")
     for sweep, s in summary["sweeps"].items():
         g, e = s["gate_2_1"], s["engine"]
         lines += [f"\n### {sweep} sweep (optimum log2 lr per condition)", "", *optimum_table(sweep, s), ""]
@@ -650,7 +633,7 @@ def plot_sweep(p: Protocol, b: Budget, runs: Runs, sweep: str, loss_axes, opt_ax
     grown = SWEEPS[sweep].axes
     fits = sweep_fits(runs, p, b, sweep)
     for arm in SWEEPS[sweep].arms:
-        style = {"color": hf.COLORS[arm], "marker": hf.MARKERS[arm]}
+        style = {"color": COLORS[arm], "marker": MARKERS[arm]}
         seeds = arm_seeds(b, arm)
         for col, cond in enumerate(ordered):
             val = losses(runs, arm, cond)
@@ -675,7 +658,7 @@ def plot_sweep(p: Protocol, b: Budget, runs: Runs, sweep: str, loss_axes, opt_ax
         for i in range(len(found[0].seed_optima)):
             opt_ax.scatter([xs[c] for c in ordered],
                            [np.nan if f.seed_optima[i] is None else f.seed_optima[i] for f in found], s=8,
-                           color=hf.COLORS[arm], alpha=0.35)
+                           color=COLORS[arm], alpha=0.35)
     opt_ax.set_xticks(list(xs.values()))
     opt_ax.set_xlabel(f"doublings of {'+'.join(grown)}")
     opt_ax.set_ylabel("optimum log2 lr")
@@ -691,9 +674,10 @@ def plot(out) -> list[Path]:
     import matplotlib.pyplot as plt
 
     out = Path(out)
-    p = hf.read_protocol(out, Protocol)
+    p = read_protocol(out, Protocol)
     b = read_budget(out)
     runs = load_runs(out, p)
+    check_trees(runs)
     columns = max(len(conditions(p, sweep)) for sweep in p.sweeps)
     loss_fig, loss_axes = plt.subplots(len(p.sweeps), columns, figsize=(3.4 * columns, 3.0 * len(p.sweeps)),
                                        squeeze=False, constrained_layout=True)
@@ -730,8 +714,8 @@ def main(argv=None) -> None:
     run_args.add_argument("--sweeps", nargs="+", choices=list(SWEEPS), default=list(SWEEPS))
     args = ap.parse_args(argv)
     if args.command == "run":
-        if engine_dirty():
-            ap.error("tensor_engine/ has uncommitted changes: commit them, so the run's tree hash names the code")
+        if missing := [name for name in CIFAR_FILES if not (Path(args.data) / name).is_file()]:
+            ap.error(f"--data {args.data} lacks {missing}")
         run(Protocol(steps=args.steps, sweeps=tuple(args.sweeps)), args.out, args.data, args.workers)
     elif args.command == "analyze":
         print(format_summary(analyze(args.out)))

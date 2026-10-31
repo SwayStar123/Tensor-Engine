@@ -19,7 +19,7 @@ import experiments.hdit_transfer as ht
 from experiments import hf_transfer as hf
 from experiments.hdit_jupiter import budget, data, run, stage
 from experiments.hdit_jupiter.config import JUPITER, RunConfig
-from tests.test_hdit_transfer import SYNTHETIC, TOY, landscape_train, synthetic_cifar
+from tests.test_hdit_transfer import SYNTHETIC, TOY, landscape_train, synthetic_cifar, toy_bases
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -65,11 +65,10 @@ def test_a_config_round_trips_and_is_strict(tmp_path):
 def test_the_engine_traces_widths_at_the_proxy_and_depths_at_one():
     assert ht.engine_bases(JUPITER) == {"width_outer": 256, "width_mid": 512, "depth_outer": 1, "depth_mid": 1}
     assert ht.engine_bases(CPU) == dict(zip(ht.AXES, CPU.proxy))
-    assert ht.engine_bases(TOY) == {"width_outer": 32, "width_mid": 64}
 
 
 @pytest.mark.parametrize("arm", ["sp", "mup", "engine"])
-def test_make_arm_builds_the_groups_from_the_parameters_on_the_device(arm, toy):
+def test_make_arm_builds_the_groups_from_the_parameters_on_the_device(arm, toy, toy_engine):
     p = dataclasses.replace(TOY, device="meta")
     setup = ht.Setup(ht.trace_engine(TOY), toy.factors, toy.rules)
     net, optimizer = ht.make_arm(p, arm, (64, 128, 1, 1), -18.0, 1, setup if arm == "engine" else None)
@@ -104,13 +103,21 @@ def test_the_real_jupiter_protocol_derives_and_its_engine_proxy_carries_the_dept
 
 # ---------------------------------------------------------------- the single-run entry point
 
+@pytest.fixture
+def toy_engine(monkeypatch):
+    """The engine traces the two width axes only (as test_hdit_transfer's toy: faster to derive)."""
+    monkeypatch.setattr(ht, "engine_bases", toy_bases)
+
+
 @pytest.fixture(scope="module")
 def toy():
-    return ht.derive_engine(TOY)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ht, "engine_bases", toy_bases)
+        return ht.derive_engine(TOY)
 
 
 @pytest.fixture
-def prepared(tmp_path, toy, monkeypatch):
+def prepared(tmp_path, toy, toy_engine, monkeypatch):
     """A results directory prepared for TOY, a synthetic CIFAR folder, and a `derive_engine` that returns `toy`."""
     derivations = []
     monkeypatch.setattr(ht, "derive_engine", lambda p: derivations.append(p) or toy)
@@ -143,7 +150,7 @@ def test_a_stopped_slot_requeues_and_the_rerun_skips_finished_runs(prepared, mon
     configs = [config_of(out, root, "sp", seed=s) for s in (1, 2, 3)]
     finished = []
     real = ht._execute
-    monkeypatch.setattr(ht, "_execute", lambda job: finished.append(job[-1]) or real(job))
+    monkeypatch.setattr(ht, "_execute", lambda job: finished.append(job[-2]) or real(job))
     assert run.execute(configs, stopped=lambda: len(finished) >= 1) == run.REQUEUE == 3
     assert [ht.run_path(out, c.point).exists() for c in configs] == [True, False, False]
     first = ht.run_path(out, configs[0].point).stat().st_mtime_ns
@@ -151,6 +158,17 @@ def test_a_stopped_slot_requeues_and_the_rerun_skips_finished_runs(prepared, mon
     assert all(ht.run_path(out, c.point).exists() for c in configs) and finished == [c.point for c in configs]
     assert ht.run_path(out, configs[0].point).stat().st_mtime_ns == first
     assert run.execute(configs, stopped=lambda: True) == 0                  # nothing left: a stop does not requeue
+
+
+def test_every_job_carries_the_pinned_tree_and_the_workers_check_refuses_another(prepared, monkeypatch):
+    out, root, _ = prepared
+    jobs = []
+    real = ht._execute
+    monkeypatch.setattr(ht, "_execute", lambda job: jobs.append(job) or real(job))
+    run.execute([config_of(out, root, "sp")])
+    assert [job[-1] for job in jobs] == [json.loads((out / "pin.json").read_text())["tree"]] == [ht.tree_hash()]
+    with pytest.raises(RuntimeError, match="is not the driver's"):
+        real((*jobs[0][:-1], "0" * 64))
 
 
 def test_a_run_refuses_another_engine_tree_other_protocols_and_a_changed_protocol_file(prepared):

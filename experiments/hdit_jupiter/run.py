@@ -39,7 +39,7 @@ def execute(configs: list[RunConfig], stopped=lambda: False) -> int:
     out, p = Path(first.out), first.run_protocol
     if any((c.out, c.protocol, c.data) != (first.out, first.protocol, first.data) for c in configs):
         raise ValueError("the configs of one slot must share their results directory, protocol and data")
-    check_pin(out)
+    tree = check_pin(out)
     check_file(out / "protocol.json", json.dumps(first.protocol, indent=1))
     derived = ht.derive_engine(p) if any(c.arm == "engine" for c in configs) else ht.Derived({}, {}, "")
     if derived.report:
@@ -51,7 +51,7 @@ def execute(configs: list[RunConfig], stopped=lambda: False) -> int:
             return REQUEUE
         if p.device.startswith("cuda"):
             torch.cuda.reset_peak_memory_stats()
-        _, record = ht._execute((p, config.data, derived.rules, derived.factors, str(out), config.point))
+        _, record = ht._execute((p, config.data, derived.rules, derived.factors, str(out), config.point, tree))
         peak = f", peak {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GiB" if p.device.startswith("cuda") else ""
         print(f"{config.name}: val={record['val']} test={record['test']} ({record['seconds']:.0f} s{peak})", flush=True)
     return 0

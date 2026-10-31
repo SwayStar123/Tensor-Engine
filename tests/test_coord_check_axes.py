@@ -242,20 +242,6 @@ def test_settings_are_json_normalised_and_cover_every_constant_of_a_run():
     assert c.settings_of(probe_batch=2)["probe_batch"] == 2 and c.settings_of(lr=1.0)["lr"] == 1.0
 
 
-def test_tree_hash_follows_the_files_of_the_tree_not_caches(tmp_path, monkeypatch):
-    (tmp_path / "sub").mkdir()
-    (tmp_path / "__init__.py").write_text("a = 1\n")
-    (tmp_path / "sub" / "rule.py").write_text("b = 2\n")
-    monkeypatch.setattr(tensor_engine, "__file__", str(tmp_path / "__init__.py"))
-    first = c.tree_hash.__wrapped__()
-    assert first == c.tree_hash.__wrapped__()
-    (tmp_path / "__pycache__").mkdir()
-    (tmp_path / "__pycache__" / "x.pyc").write_bytes(b"cache")
-    assert c.tree_hash.__wrapped__() == first
-    (tmp_path / "sub" / "rule.py").write_text("b = 3\n")
-    assert c.tree_hash.__wrapped__() != first
-
-
 def test_code_state_records_commit_dirty_flag_and_the_tree():
     state = c.code_state()
     assert set(state) == {"commit", "dirty", "tree"} and len(state["commit"]) == 40
@@ -328,8 +314,8 @@ def unique_images(n):
 
 
 def ids(x):
-    """The image index encoded by `unique_images`, from float images in [-1, 1]."""
-    raw = ((x[:, 0, 0, :2] + 1) * 127.5).round().long()
+    """The image index encoded by `unique_images`, from uint8 images."""
+    raw = x[:, 0, 0, :2].long()
     return (raw[:, 0] + 256 * raw[:, 1]).tolist()
 
 
@@ -339,7 +325,8 @@ def test_splits_are_disjoint_seeded_and_in_range():
     train, val = set(ids(images.train)), set(ids(images.val))
     assert not train & val and len(train | val) == 300
     assert len(set(ids(images.test))) == 20 and set(ids(images.test)) <= set(range(40))
-    assert images.train.min() >= -1 and images.train.max() <= 1
+    assert images.train.dtype == torch.uint8
+    assert hd.pixels(images.train).min() >= -1 and hd.pixels(images.train).max() <= 1
     again = hd.split_images(unique_images(300), unique_images(40), val_images=25, test_images=20)
     assert ids(again.val) == ids(images.val) and ids(again.test) == ids(images.test)
     with pytest.raises(ValueError, match="leaves no training images"):
