@@ -36,8 +36,8 @@ from typing import Mapping
 import torch.nn as nn
 
 from .exponents import Mono
-from .frontend import original_parameter_name
 from .assumptions import Stated
+from .frontend import original_parameter_name
 from .init_law import InitLaw, stated
 from .parameterize import Rule
 from .sde import Undetermined

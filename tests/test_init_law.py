@@ -275,6 +275,7 @@ def test_graph_model_draws_uniform_with_the_gaussian_draws_std():
     shape = Shape({"in": 32, "hidden": 128, "out": 16}, {"width": 1.0}, {})
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, shape, init_law="uniform")
+    assert any(p.numel() >= 200 for p in model.params.values())
     for op in graph.ops:
         if op.param is not None:
             bound = 3 ** 0.5 * base_std(op, model.ctx) * model.ctx.init_scale(op)
@@ -307,6 +308,10 @@ def test_stated_names_what_each_law_covers_and_the_vector_like_set():
     (uniform,) = stated("uniform", graph)
     (orthogonal,) = stated(InitLaw.ORTHOGONAL, graph)
     assert "netsor_general_master_univ" in uniform.statement and "netsor_layered_haar" in orthogonal.statement
+    for claim in ("square hidden matrices", "not covered: rectangular", "formalised for tanh only"):
+        assert claim in uniform.statement
+    for claim in ("square matrices, Lipschitz nonlinearities and degree-1 tests", "can differ"):
+        assert claim in orthogonal.statement
     for statement in (uniform.statement, orthogonal.statement):
         assert "vector-like parameters (W_in, W_out, b_h1, b_in, b_out)" in statement
         assert "W_h1" not in statement

@@ -810,7 +810,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 Entries i.i.d. from a standardised law μ (mean 0, variance 1; the init rule fixes the variance); only the n×n hidden
 matrices are drawn from μ, input maps, readouts and biases keep the Gaussian law. Limit = the Gaussian init's, in
 probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
-- [x] General NETSOR⊤ (any transposes and reuse) for PolySmooth φ (tanh, GELU, SiLU, polynomials; not relu), entries with
+- [x] General NETSOR⊤ (any transposes and reuse) for PolySmooth φ (Lean: tanh; GELU, SiLU on paper; not relu), entries with
   every moment (`netsor_general_master_univ`) or sub-Gaussian (`_subg`; bounded laws: uniform, Rademacher): every
   pseudo-Lipschitz test function of every degree. Route: Golikov–Yang J.3 moment bounds + entry Lindeberg swap, the
   Gaussian theorem as a black box for the limit, then mollification
@@ -826,18 +826,19 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   (`netsor_layered_univ`). Route: conditional rows + Lindeberg. Says nothing once a transpose appears
 - [x] Haar-orthogonal layered programs (`netsor_layered_haar`): square matrices √n·O, Lipschitz φ, degree-1 tests; the
   Gaussian init's limit. Route: Gram–Schmidt coupling of Gaussian and Haar, matrix by matrix. The law's facts
-  (orthogonal, right-invariant, operator norm ≤ 1): `haar_orthogonal_init`; rectangular not covered
+  (orthogonal, right-invariant, operator norm ≤ 1 at every n): `haar_orthogonal_init`; rectangular not covered
 - [x] Transposed Haar witness (`haar_transposed_witness`): g⁰ = W1/√n, g¹ = Wᵀg⁰/√n has ms(g¹) = 1 exactly under Haar,
   → 2 under Gaussian; one program, one test, not a classification of which programs differ
 - [x] Entry-law witnesses (`entry_laws_standardised`): the uniform law on [−√3, √3], Rademacher and truncated Gaussians
   are standardised and sub-Gaussian (any bounded mean-0 law after scaling); `netsor_tanh_uniform`: a tanh program with
-  transposes under uniform entries has the limit, non-trivial
+  transposes under uniform entries has the limit; two-matrix tanh and relu programs have positive limits
+  σ₁² E tanh(σ₀ξ)², σ₁²σ₀²/2 (`netsor_tanh_two_matrix_witness`, `netsor_relu_two_matrix_witness`)
 - [x] Training: T μP SGD steps of the MLP, executed output, hidden matrices in S i.i.d. sub-Gaussian
   (`netsor_mlp_t_steps_executed_univ`; act, act', ℓ' Lipschitz, act' bounded, act and act' PolySmooth, so not relu), in
   the network's own law (`netsor_mlp_t_steps_network_law_univ`, `netLawMu`), tanh with the logistic loss under uniform
   init (`netsor_mlp_tanh_logistic_univ`). Route: the frozen layer and `Stab` are law-parametric; the network law by
   splitting off the hidden block (`NetLaw/Mix.lean`, `tendsto_of_map_eq` with a source law). Embedding and readout stay
-  Gaussian
+  Gaussian. At t = 0 the limit is 0; a nonzero limit after training is not proved
 - [ ] Open: pseudo-Lipschitz non-smooth φ of degree > 0 (relu²) under non-Gaussian entries
 - [ ] Open: relu SGD / backprop (relu' is not Lipschitz; the training theorem needs act' Lipschitz)
 - [ ] Open: Adam, Muon, norm and attention training under non-Gaussian init: each family needs its law-parametric frozen

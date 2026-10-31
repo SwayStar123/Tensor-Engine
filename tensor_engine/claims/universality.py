@@ -346,7 +346,8 @@ NETSOR_RELU_TWO_MATRIX_WITNESS = Claim(
 """,
 )
 
-_ZERO_LIMIT = "The limit at t = 0 is 0; a nonzero limit after training (t ≥ 1) is not proved here."
+_ZERO_LIMIT = ("At t = 0 the limit is 0 (v is independent and mean zero; not part of this identity); a nonzero "
+               "limit after training (t ≥ 1) is not proved here.")
 
 _THETA = ("(Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) "
           "(Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) "
@@ -354,8 +355,7 @@ _THETA = ("(Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T
 
 NETSOR_MLP_T_STEPS_EXECUTED_UNIV = Claim(
     name="netsor_mlp_t_steps_executed_univ",
-    used_by=("`init_law.stated` for `InitLaw.UNIFORM`: the executed network trained by T μP SGD steps has the "
-             "Gaussian init's limit when its hidden matrices are drawn i.i.d. from a standardised law"),
+    used_by=("the program form behind `netsor_mlp_t_steps_network_law_univ`, which `init_law.stated` cites"),
     statement=("The executed network of `netsor_mlp_t_steps_executed_free` (x ↦ ⟨v, act(W act(U x)/√n)⟩_n, "
                "T μP SGD steps on x0 = (1, 0), `Programs.GenX.tState`) when the matrices in a set S (indices of "
                "the program's matrices, `Programs.Univ.mixLaw`) are i.i.d. μ and the others Gaussian. "
