@@ -29,8 +29,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
   is filed under: the statement, not the area's name, says what a theorem is about.
 - **Credit via use:** a claim whose own category (who reads it, or its statement) is worse takes a better engine
   bridge when its proof lies inside that bridge's roots' proofs: each of its theorems is used by such a root (other
-  than itself), or decomposes, through the theorems of its own area it applies (at any depth), into theorems that are.
-  Marked *(via use)* in the claim list.
+  than itself), or decomposes, through the theorems of its own area it applies (at any depth, seeing through the
+  area's definitions to the theorems their values apply), into theorems that are. Marked *(via use)* in the claim list.
 - **Attribution:** a declaration's lines count once, for the best bridge among the roots that use it. A lemma shared
   by an engine-read claim and a research claim counts as engine.
 - **Volume:** the hand-written declaration lines. Not counted:
