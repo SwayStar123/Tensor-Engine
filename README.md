@@ -223,10 +223,32 @@ Most severe first: parameters, or slices of them along any dim (rows, heads, exp
 exactly zero gradient by structure (`tensor_engine.liveness`: a backward pass of per-primitive index-dependence rules,
 checked against autograd), and a traced module's parameters its forward never reads; stated desiderata that stability
 makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
-per residual, blocks whose summed writes vanish from the trained stream; tensors that do not learn; gauge directions,
+per residual, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
+whose data exposure vanishes along a ray (routed experts as N grows with k fixed); gauge directions,
 rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
 stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,
 from per-primitive rescaling rules checked on the executed ops); undetermined coefficients.
+
+**Demo** (`python -m experiments.lint_demo`; small CPU traces of the real models at the versions of
+`tests/requirements-corpus.txt`, asserted by `tests/test_lint_demo.py`):
+
+- **HF Llama** (depth stack declared): no dead, fading, lazy or conflicting parameters under the derived rules. Two
+  gauge components: the final RMSNorm gain against `lm_head`, and six rescalings of each block with the embedding
+  (o_proj against v_proj, k_proj against q_proj, down_proj against up_proj, and the RMSNorm gains against the maps
+  they feed, each within one layer; the embedding with every layer's stream writers). Each was checked on the
+  unrolled model: logits unchanged to float32 rounding (HF's RMSNorm computes in float32), and broken when a
+  stream-moving rescaling is applied to one layer only. Without weight decay on every parameter of a direction (or a
+  manifold), nothing bounds it.
+- **HF ViT** (`ViTForImageClassification`): `k_proj.bias` is dead in every layer. Softmax over keys ignores
+  q . b_k, a constant per query (separate `q_proj` / `k_proj` / `v_proj` linears, `qkv_bias=True` by default;
+  perturbing it leaves the logits exactly unchanged). Plus gauges as for Llama, LayerNorm biases moving with their
+  gains.
+- **timm ViT**: gauges only. Its fused `qkv.bias` has the same dead key third (perturbing it leaves the output
+  exactly unchanged), which lint misses: invariance is judged per whole parameter (open, `docs/todo.md`).
+- **MoE** (HF Mixtral, Qwen3-MoE, OLMoE, DeepSeek-V3, GLM-4-MoE) and **SD3 MMDiT**: rejected by the frontend on
+  master, each with its exact reason (router softmax over experts; MLA's rotary key copy; a `type` op; SD3's
+  runtime-cropped or width-dependent position table). Task 27 (frontend reach 2) targets torch MoE dispatch and
+  width-dependent tables; rerun the demo once it lands. Until then `starved` is exercised on engine graphs only.
 
 ### Geometry and lr-free training
 
