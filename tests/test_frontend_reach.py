@@ -1122,6 +1122,37 @@ def test_eval_batch_norm_whose_running_variance_grows_with_the_width_rejects():
         traced(lambda width: float(width))
 
 
+class _IndexedTable(nn.Module):
+    """A fixed (8, 4) buffer read at ``arange`` of an extent of the input, added to (``multiply``: multiplying) a
+    projection of it."""
+
+    def __init__(self, width, extent, multiply=False):
+        super().__init__()
+        self.extent, self.multiply = extent, multiply
+        self.proj, self.out = nn.Linear(width, 4, bias=False), nn.Linear(4, 3, bias=False)
+        self.register_buffer("table", torch.arange(32.0).view(8, 4) / 32)
+
+    def forward(self, x):
+        rows = self.table[torch.arange(x.shape[self.extent])]
+        rows = rows[:, None] if self.extent == 0 else rows           # broadcast over the other extent
+        y = self.proj(x)
+        return self.out(y * rows if self.multiply else y + rows)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("multiply", [False, True])
+def test_fixed_table_read_at_indices_built_from_the_batch_extent_rejects(multiply, use_export):
+    """Its rows are chosen by the traced batch size, which a graph valid at every batch size cannot freeze; the same
+    table read at position ids (the length extent) traces."""
+    example = lambda m: (torch.randn(4, 5, m.proj.in_features),)  # noqa: E731
+    with pytest.raises(FrontendError, match="a fixed table read at indices built from the batch extent would be "
+                                            "frozen at the traced batch size"):
+        trace(lambda width: _IndexedTable(width, 0, multiply), example, (8, 16), {"x": "BTF"}, use_export=use_export)
+    traced = trace(lambda width: _IndexedTable(width, 1, multiply), example, (8, 16), {"x": "BTF"},
+                   use_export=use_export)
+    assert "scale" in _kinds(traced) if multiply else "offset" in _kinds(traced)
+
+
 class _Grid(nn.Module):
     """A square buffer over the width added to a (width, width) view of the features, through ``view(buffer)``."""
 

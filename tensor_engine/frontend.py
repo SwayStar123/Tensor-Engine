@@ -14,7 +14,7 @@ Supported: nn.Linear, nn.Embedding, nn.Conv1d-3d, nn.LayerNorm / nn.RMSNorm / nn
 activation modules, functions and methods (`activations.ACTIVATIONS`; cos as a shifted sin), dropout,
 adds, scalar multiplies/divides (fused into a preceding matmul/linear, as kernels do), elementwise
 products, view/reshape/transpose/permute/flatten/unsqueeze/contiguous, split/chunk + indexing along
-features, softmax (unmasked), q @ k^T and probs @ v matmuls, F.scaled_dot_product_attention, mean over
+features, softmax, q @ k^T and probs @ v matmuls, F.scaled_dot_product_attention, mean over
 positions, pooling, tied weights (the same parameter used by two modules), buffers used as fixed tables
 (e.g. rotary cos/sin: multiplying by them keeps the entry scale), negation, feature slicing and
 concatenation over feature, batch, position or spatial axes, and repeat_interleave of heads (grouped-query attention);
@@ -24,8 +24,10 @@ position tables, or CLS tokens; offsets (``1 + x``, an eps, a fixed table); F.rm
 a fixed buffer (Fourier features); copies along a new feature axis (unsqueeze + expand / repeat /
 repeat_interleave: a stream copied into n streams, one key shared by every head); the plain functions primitives
 trace (`Primitive.traced`, e.g. mix, sinkhorn and hyper_residual for multi-stream residuals: inside a stack a
-traced stream update's first argument is the stream). Dynamo graphs (transformers 5, diffusers) are canonicalised first:
-hand-written RMS norms and registry activation formulas become the identical op, inlined ConvNd calls their module,
+traced stream update's first argument is the stream); top-k dispatch written with index ops (transformers'
+``batched_mm`` experts) as `route` over dense `grouped` members; softmax over a feature axis; a learned table read at a
+fixed (query, key) index and added to scores (`score_bias`); fixed tables selected by runtime position extents.
+Dynamo graphs (transformers 5, diffusers) are canonicalised first: hand-written RMS norms and registry activation formulas become the identical op, inlined ConvNd calls their module,
 addmm a linear map; masks and rotary angles built from position indices are fixed tables. RoPE written out with its
 tables (``x * cos + rotate_half(x) * sin`` along a position axis, cos / sin of positions times a frequency buffer or
 literal-base frequencies) is the rope primitive whatever the head size; an added buffer that grows along features is
@@ -2895,6 +2897,9 @@ class _Builder:
         # angles). Shifting or viewing position indices keeps them indices (`call_function`).
         if values and scalars and len(positions) + len(tables) == len(values) and (
                 tables or len(positions) > 1 or target not in POSITION_VIEWS):
+            if tables and any(axis.role == "batch" for v in positions for axis in v.axes):
+                raise FrontendError(f"{n1.name}: a fixed table read at indices built from the batch extent would be "
+                                    "frozen at the traced batch size")
             return Value(None, [], "const")
         if not operand_nodes and isinstance(r1, torch.Tensor) and n1.target is not torch.arange \
                 and n1.target not in RANDOM_OPS:
@@ -4274,7 +4279,9 @@ class _Builder:
                                         f"{reason}, not a batch or position axis")
             return replace(args[0], axes=axes)
         if t is torch.arange:
-            return Value(None, [Axis("pos")], "ids", encoding="position_index")
+            bounds = [*n1.args, *(n1.kwargs[key] for key in ("start", "end", "step") if key in n1.kwargs)]
+            batch = any("batch" in (self.extent_roles(bound) or ()) for bound in bounds)
+            return Value(None, [Axis("batch" if batch else "pos")], "ids", encoding="position_index")
         if t in RANDOM_OPS:
             raise FrontendError(f"unsupported op {t!r} at {n1.name}: a hand-written random mask. Dropout traces as "
                                 "nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / "
@@ -4881,6 +4888,7 @@ class _Builder:
         for x, c in ((a, b), (b, a)):
             if isinstance(x, Value) and x.kind == "float" and isinstance(c, Value) and c.kind == "const":
                 table_node = next(node for node in n.args if isinstance(node, fx.Node) and self.val(node) is c)
+                # a runtime-selected table: the zero and finiteness checks read its whole source, not the selection
                 tables = self.fixed_table_values(n, self.table_source(table_node))
                 if divide and c is a:
                     raise FrontendError(f"{n.name}: fixed-table division by a tensor is not supported")
