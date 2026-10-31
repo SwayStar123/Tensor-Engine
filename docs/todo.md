@@ -210,6 +210,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      `PairHyp`, `pw_idealZ`, `KinksBelow`, `kinkFree_step_iff` / `NullTop`, `genPW_rowF/G`, `piv_all` ×3, the rowF / rowG
      by-cases) and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu
      work added `RowPW` / `IdealPW` / `Exist` to each;
+   - Finite-width rates (task 46, `netsor_master_rate`; formalization.md "L4 — rates"). Open: a rate at a zero limit
+     pivot of a REUSED use (λ = 1/L enters; missing lemma: a moment bound on 1/L̂ at a zero limit pivot, or an
+     argument that the Ż term vanishes there); constants usable as widths (missing: per-coordinate dependency data in
+     the row-map constant and a concentration bound beyond Chebyshev; uniform constants compound ~1e5+ per
+     instruction); Adam / Muon training rates (moment-reading inputs, ε); a training-coefficient minimum width in
+     `min_width` (missing: exact limit moments of the engine's executed training program; `tp/` is Monte Carlo);
+     `Bound.lean`'s `gram_stage_of_cont`, `pg_star_chol'`, `pg_star_inv'` restate `MRowCvp` / `MPivot` lemmas with
+     continuity in place of `JointPL`: generalise the originals and delete the copies;
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

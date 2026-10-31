@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-31 — Proved finite-width rates certify the n^-1/2 exponent, not a usable width beyond the first layers
+
+The Tensor Programs limit holds at rate n^-1/2 with constants computable from the program (`netsor_master_rate`, task
+46): reused-use pivots bounded below, last uses may be exactly degenerate (the n^-1/4 of a √ of the Schur complement
+is an artefact of working through Gram entries; the residual-norm route avoids it). The proved constants are ~1e14 for
+one instruction, ~1e115 for a 3-instruction program and 10^(6.4e7) for one SGD step of a 2-hidden-layer MLP:
+Lipschitz chaining with uniform constants plus Chebyshev compounds at least ~1e5 per instruction, so no proved width is
+informative beyond toy programs. The init-chain bound (`mlp_init_rate`) is usable: n_min ≈ 30 (layer 1) to ~3e4
+(layer 4) at F = 2, δ = 0.25, about 5–6× per layer, and the executed failure rate at the reported width is below δ
+(`tests/test_min_width.py`). The engine reports widths only for init scales; training coefficients stay undetermined.
+
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 
 At T = 1 and ε = 0 Adam's step is the sign update, and sign(δh2_i x1_j) = sign δh2_i · sign x1_j factorises the W

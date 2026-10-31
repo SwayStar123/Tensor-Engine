@@ -1,4 +1,10 @@
 # Done
+- **Task 46: finite-width rates and the minimum width (2026-10-31; findings too).** Non-asymptotic NETSOR⊤+ master
+  theorem with explicit constants (`netsor_master_rate`; zero last-use pivots allowed), the limit-parameter bound, the
+  executed T-step SGD MLP rate with a T = 1 witness, window lemmas (`rate_to_width`, `mse_window`). Engine:
+  `min_width.min_widths` reports per parameter × coefficient a proved width (init scales via `mlp_init_rate` +
+  `mse_window`) or `Undetermined` with its reason; per-primitive `netsor` hook (`netsor.py`); executed and
+  calibrated tests.
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:
