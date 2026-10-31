@@ -868,9 +868,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         running the op on integer labels (exact for a copy and checked by a permuted relabelling, but not a declared
         rule; a declared map would duplicate each op's executor); deadness is checked at one executed size; a
         hand-built graph needs `sizes=` consistent with its reshapes (the graph holds growth, not base sizes);
-        cancellations beyond `onset.invariant_params` and identical operands are not seen (e.g. a doubly stochastic
-        mixing of identical streams); the frontend refuses runtime position extents (`x[:, t.shape[1]:]`) and
-        constant-zero padding (`torch.zeros`, `F.pad` on features).
+        cancellations beyond the primitives' invariance kinds (`Primitive.invariance`, carried per entry) and
+        identical operands are not seen (e.g. a doubly stochastic mixing of identical streams); the frontend refuses
+        runtime position extents (`x[:, t.shape[1]:]`) and constant-zero padding (`torch.zeros`, `F.pad` on features).
     - **Gauge directions** (`rescaling.gauges`, kind "gauge"). Open: shift gauges (the feature-mean part of a bias
       before a LayerNorm, a softmax logit bias); delta_rule (float32 scan, its erase tie), the depth stack ops,
       keymask, sink_softmax, offset and route's scores stay pinned; the rules' conformance test does not execute norm

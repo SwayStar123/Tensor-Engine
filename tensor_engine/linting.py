@@ -66,12 +66,17 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
 
 
 FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
-    "blocks": "let {op} pass a gradient, or give what feeds it an objective of its own (or remove it)",
+    "blocks": "let {op} pass a gradient, or give what feeds it an objective of its own",
     "drops": "make {op} read the entries it drops, or remove the part that only feeds them",
     "unread": "read {op}'s output, or remove what only it feeds",
     "detached": "remove the detach at {op}, or freeze the parameter",
     "parameter": "remove what {op} never reads of it (where it reads none: the parameter at that use)",
-    "invariant": "remove it: the loss is invariant to it whatever its value"}
+    "invariant": "remove it (a slice of a fused parameter: unfuse it and drop that slice): the loss is invariant to its "
+                 "changes"}
+# how a `liveness.Cut.kind` leaves the gradient zero; a blocked or detached value still reaches the loss
+EFFECTS = {"drops": "never reaches the loss", "unread": "never reaches the loss", "parameter": "never reaches the loss",
+           "blocks": "gets no gradient from the loss", "detached": "gets no gradient from the loss",
+           "invariant": "cancels in the loss"}
 
 
 def _unused(model) -> list[Finding]:
@@ -112,11 +117,18 @@ def dead(model, sizes=None, seq: int | None = None) -> tuple[list[Finding], set[
                  ", ".join(f"layer {layer}: {what}" for layer, what in sorted(per_layer.items())))
         cuts = sorted(reasons[name], key=str)
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in cuts))
-        cancelled = any(cut.kind == "invariant" for cut in cuts)
-        found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(map(str, cuts))}",
-                             "a zero gradient at the executed sizes, a cancellation where the loss is invariant (exact "
-                             "up to rounding)" if cancelled else "an exact zero gradient by structure at the executed "
-                             "sizes", fix))
+        effects = [e for e in dict.fromkeys(EFFECTS.values()) if e in {EFFECTS[cut.kind] for cut in cuts}]
+        cancelled = [cut.kind == "invariant" for cut in cuts]
+        if not any(cancelled):
+            scaling = "an exact zero gradient by structure at the executed sizes"
+        elif all(cancelled):
+            scaling = ("a zero gradient up to rounding at the executed sizes (a cancellation: the loss is invariant to "
+                       "its changes)")
+        else:
+            scaling = ("a zero gradient at the executed sizes by structure, or up to rounding where the loss is "
+                       "invariant to its changes")
+        found.append(Finding("dead", (name,), f"{' or '.join(effects)} ({where}): {'; '.join(map(str, cuts))}",
+                             scaling, fix))
     return found, {name for name, live_entry in alive.items() if not live_entry}
 
 

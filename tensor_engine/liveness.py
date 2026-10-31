@@ -11,14 +11,9 @@ a constants rule is taken to vary everywhere: conservative, it can only call liv
 makes dead. Granularity:
 every executed axis (batch, positions, keys, entries, features, heads, groups, experts) and every parameter entry.
 
-A parameter entry is also dead when the loss is invariant to its changes (a cancellation rather than an index
-structure): the same backward pass carries, per invariance kind K (`Primitive.invariance`), each tensor's entries a
-K-change must leave unchanged for the loss not to see it (ANY's: the demanded ones). A K-change of an operand that
-leaves unchanged the entries its op's output entries of some covering kind K_out read (the op's invariance rule at that
-single output kind, `_covers`) changes the output by a K_out-change only where those do not read it: unseen too. Every
-step is the rules' whole-tensor argument applied to a change zero on a set, so no layout of positions or keys is
-needed; a parameter entry is dead where its changes stay unseen through every use. Not exact: the residue of a
-cancellation is rounding."""
+A parameter entry is also dead (up to rounding) when the loss is invariant to its changes: the same pass carries, per
+invariance kind, the entries a change of that kind must leave unchanged, mapped through each op's demand at the output
+kinds its invariance rule turns that change into (`_covers`; the contract in `Primitive.invariance`)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -97,7 +92,7 @@ def _name(op, layer: int) -> str:
     return f"{op.kind} {op.output.name!r}@{layer}"
 
 
-KINDS = tuple(sorted(ALL - {ANY}))      # the invariance kinds a tensor's change can have; ANY: liveness's demand
+CHANGES = tuple(sorted(ALL - {ANY}))    # the invariance kinds a tensor's change can have; ANY: liveness's demand
 
 
 def _covers(op) -> list[dict[str, frozenset | None]]:
@@ -107,7 +102,7 @@ def _covers(op) -> list[dict[str, frozenset | None]]:
     blank = [frozenset()] * len(op.inputs)
     unchanged = of(op).invariance(op, frozenset(), blank)
     single = {kind: of(op).invariance(op, frozenset({kind}), blank) for kind in ALL}
-    slots = [KINDS] * len(op.inputs) + [(ANY,)] * (op.param is not None)
+    slots = [CHANGES] * len(op.inputs) + [(ANY,)] * (op.param is not None)
     return [{k: None if k in unchanged[slot] else frozenset({ANY} | {o for o in ALL if k in single[o][slot]})
              for k in kinds} for slot, kinds in enumerate(slots)]
 
@@ -164,13 +159,13 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         constants.append(varying(out.shape) if known is None else known)
     demand = [torch.zeros(step.out_shape, dtype=torch.bool) for step in steps]
     # per tape entry and invariance kind K: the entries a K-change must leave unchanged for the loss to stay the same
-    fixed = [{kind: torch.zeros(step.out_shape, dtype=torch.bool) for kind in KINDS} for step in steps]
+    fixed = [{kind: torch.zeros(step.out_shape, dtype=torch.bool) for kind in CHANGES} for step in steps]
     if roots is None:
         roots = {t.name: True for t in (*graph.loss_inputs, *graph.return_inputs) if t.producer is not None}
     for name, mask in roots.items():
         for i in (i for i, step in enumerate(tape) if step[0].output.name == name):
             demand[i] |= torch.as_tensor(mask, dtype=torch.bool).expand_as(demand[i])
-            for kind in KINDS:
+            for kind in CHANGES:
                 fixed[i][kind] |= demand[i]
     params: dict[str, torch.Tensor] = {}                # parameter copy -> its demanded entries
     visible: dict[str, torch.Tensor] = {}               # parameter copy -> the entries whose changes the loss sees
@@ -184,16 +179,17 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         if op.param is not None and (w is None or tuple(w.shape) != steps[i].w_shape):
             raise ValueError(f"liveness: {_name(op, layer)} returned no parameter demand of {steps[i].w_shape}")
         # per output kind: the operands' entries that the output entries a change of that kind must leave unchanged read
-        read = {ANY: (ins, w), **{kind: (ins, w) if torch.equal(fixed[i][kind], demand[i])
-                                  else of(op).demand(op, steps[i], fixed[i][kind]) for kind in KINDS}}
         covers = _covers(op)
+        needed = set().union(*(outs for slot in covers for outs in slot.values() if outs is not None)) - {ANY}
+        read = {ANY: (ins, w), **{kind: (ins, w) if torch.equal(fixed[i][kind], demand[i])
+                                  else of(op).demand(op, steps[i], fixed[i][kind]) for kind in needed}}
         for slot, src in enumerate(sources[i]):
             if src is None:
                 continue
             demand[src] |= ins[slot]
             for kind, outs in covers[slot].items():
-                # one covering kind must hold for the whole change (a K-change does not split by entries): any of
-                # them, so their reads are united (ANY's contains the others', as fixed is within the demand)
+                # any one covering kind suffices; uniting their reads is sound (a change zero on the union meets each),
+                # and ANY's read, which holds the others' (fixed lies within the demand), is needed only alone
                 if outs is not None:
                     fixed[src][kind] |= torch.stack([read[o][0][slot] for o in outs - {ANY} or {ANY}]).any(0)
         if op.param is not None:

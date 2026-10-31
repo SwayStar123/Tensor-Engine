@@ -13,6 +13,7 @@ from tensor_engine import ADAM, lint, linting
 from tensor_engine.frontend import FrontendError
 from tensor_engine.rescaling import STREAM, gauges
 from tests.test_community_model_corpus import require_pinned
+from tests.test_lint import rounding_bounds
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -85,8 +86,8 @@ def test_timm_fused_bias_dead_slice_is_its_key_third(name):
     `test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding` perturbs on the real model."""
     require_pinned("timm")
     (dead,) = [f for f in lint(traced(name)) if f.kind == "dead"]
-    assert dead.reason == ("never reaches the loss (layer 0: n24 [8-15], layer 1: n24 [8-15]): the loss is invariant "
-                           "to its changes")
+    assert dead.reason == ("cancels in the loss (layer 0: n24 [8-15], layer 1: n24 [8-15]): the loss is invariant to "
+                           "its changes")
 
 
 @pytest.mark.slow
@@ -154,17 +155,13 @@ def biases(name: str, parameter) -> tuple:
 def test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding(name):
     """A random perturbation of every layer's key bias moves the logits by rounding only: softmax over keys is
     shift-invariant, but the shift q . b_k is added inside each score's dot product, so it cancels only up to that
-    sum's rounding. Rounding errors scale with the unit roundoff u (first-order error analysis), so float64's rounding
-    scale is (u64/u32) E32, E32 the float32 forward error of the same logits (against float64): the float64 change
-    must be within 2^10 of that scale, while the query bias (the control) moves them 2^10 above float32's own."""
+    sum's rounding (`rounding_bounds`); the query bias (the control) moves them far above it."""
     require_pinned(PACKAGES[name.split("_")[0]])
     torch.manual_seed(0)
-    models = {dtype: CASES[name].build(WIDTHS[-1], 2).to(dtype).eval() for dtype in (torch.float64, torch.float32)}
-    models[torch.float32].load_state_dict(models[torch.float64].state_dict())
+    model = CASES[name].build(WIDTHS[-1], 2).double().eval()
     image = torch.randn(3, 3, 8, 8, dtype=torch.float64)
 
     def change(slot: int) -> float:
-        model = models[torch.float64]
         state = {k: v.clone() for k, v in model.state_dict().items()}
         with torch.no_grad():
             before = model(image)
@@ -176,9 +173,6 @@ def test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding(name):
         model.load_state_dict(state)
         return ((after - before).abs().max() / before.abs().max()).item()
 
-    with torch.no_grad():
-        exact = models[torch.float64](image)
-        rounding = ((models[torch.float32](image.float()).double() - exact).abs().max() / exact.abs().max()).item()
-    scale = torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps * rounding
-    assert change(0) < 2 ** 10 * scale
-    assert change(1) > 2 ** 10 * rounding
+    dead, live = rounding_bounds(model, (image,))
+    assert change(0) < dead
+    assert change(1) > live

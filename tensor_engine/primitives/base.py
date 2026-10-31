@@ -531,7 +531,9 @@ class Primitive:
         of the output (``out``, a set of `ANY`, `SCALE`, `POSITION`, `KEYS`) and the dims along which each input's slices
         are identical (``copies``): an operand whose every change is one of the output's invariances (or none at all, for
         the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored output's operands are
-        ignored (`passes`), nothing else."""
+        ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an operand at out={o}
+        means every change of that kind to it changes the output by an o-change (at out=∅: not at all), and the rule at
+        ``out`` is the union of the rules at each single kind of it."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:
