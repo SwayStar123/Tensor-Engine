@@ -33,7 +33,6 @@ class Dual(Transform):
     rank: str | Mono = "full"
     momentum: float = 0.95
     memory_class = MemoryClass.FIXED
-    null_from_start = True      # stateless given the momentum filter
     normalises_after_filter = True
     output_homogeneity = (0, 0)
 
@@ -161,12 +160,12 @@ class Dual(Transform):
             return Elementwise(damped=False).correlation_map(rows, cols)      # the sign's arcsine law, exact
         if self.kind == "spectral":
             return self._orthogonal.correlation_map(rows, cols)
-        # normalised Gaussian vectors keep their correlation up to O(1 / length): the sampler measures the rest
+        # normalised Gaussian vectors keep their correlation up to O(1 / length): `stateless_step` measures the rest
         return _linear_map(rows, cols)
 
-    def null_map_sampler(self):
-        """The step's stateless form, measured per shape by the confinement null where the map above is approximate
-        (its default eps negligible against pure-noise vector norms, as for Muon's)."""
+    def stateless_step(self):
+        """The step's stateless form, measured per shape where the map above is approximate (its default eps
+        negligible against Gaussian vector norms, as for Muon's)."""
         return None if self.kind == "sign" else self.direction
 
 

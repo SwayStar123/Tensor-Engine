@@ -27,7 +27,7 @@ primitive (`primitives.of(op)`), never the op's kind:
   carries an init fluctuation (`limit_fluctuation`).
 
 Methods without a default must be defined by every primitive (the theory methods by a method or the rule set); the
-defaults are the ones that hold for any op (e.g. a parameter-free op has no parameter gradient). Rule methods must
+defaults are the ones that hold for any op (e.g. an op without parameters has no parameter gradient). Rule methods must
 read claims and the shared helpers through module globals (``from ..claims import X``; ``rules.helper(...)``), rule
 sets name claims and read them from the claims package at call time, so tests can patch them in every module.
 """

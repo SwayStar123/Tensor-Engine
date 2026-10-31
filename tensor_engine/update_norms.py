@@ -164,11 +164,11 @@ class UnitRMS(Transform):
         return self.inner.momentum_filter(betas)
 
     def correlation_map(self, rows, cols):
-        # the walk takes unit steps (`walk.py`), invisible to a positive rescaling of each step: exact for both modes
+        # a correlation of unit steps, invisible to a positive rescaling of each step: exact for both modes
         return self.inner.correlation_map(rows, cols)
 
-    def null_map_sampler(self):
-        return self.inner.null_map_sampler()
+    def stateless_step(self):
+        return self.inner.stateless_step()
 
 
 @dataclass(frozen=True)
@@ -191,8 +191,8 @@ class Balanced(Transform):
     aligned): on an input it acts with gain fan_in - min(R, fan_in, fan_out)/2, so the rank dilutes it only down
     to the smaller fan, and not at all on a matrix with a fixed fan (embedding, head), unlike Adam's entrywise sign.
     Vectors run Adam (as published). Its correlation map is the linear one, an approximation (on Gaussian noise the
-    balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); the confinement null measures the executed
-    map at each shape (`null_map_sampler`)."""
+    balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); the executed map is measured at each shape
+    (`stateless_step`)."""
     rank: str | Mono = USES_RANK
     momentum: float = 0.95
     tau: float = 1e-3
@@ -290,7 +290,7 @@ class Balanced(Transform):
     def correlation_map(self, rows, cols):
         return _linear_map(rows, cols)
 
-    def null_map_sampler(self):
+    def stateless_step(self):
         import functools
 
         return functools.partial(self.balance, tau=self.tau, iterations=self.iterations, side=self.side)

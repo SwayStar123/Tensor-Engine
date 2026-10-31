@@ -61,9 +61,9 @@ def test_spectral_counterfactual_rescales_only_normalized_sphere_groups():
     direction = spectral._direction(group, {"t": 1, "radius": radius}, gradient)
     assert torch.linalg.matrix_norm(direction, ord=2).item() == pytest.approx(6 / 3**0.5)
 
-    free_parameter = nn.Parameter(torch.randn(4, 3))
-    counterfactual = _optimizer(S.SpectralSphereOptimizer, free_parameter, False)
-    shipped = _optimizer(EngineOptimizer, nn.Parameter(free_parameter.detach().clone()), False)
+    unconstrained = nn.Parameter(torch.randn(4, 3))
+    counterfactual = _optimizer(S.SpectralSphereOptimizer, unconstrained, False)
+    shipped = _optimizer(EngineOptimizer, nn.Parameter(unconstrained.detach().clone()), False)
     state_a = {"t": 1}
     state_b = {"t": 1}
     actual = counterfactual._direction(counterfactual.param_groups[0], state_a, gradient)

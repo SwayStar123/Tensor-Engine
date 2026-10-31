@@ -18,7 +18,6 @@ from tensor_engine.claims.capture import LINEAR_MEAN_DECOMPOSITION
 from tensor_engine.exponents import Mono
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.primitives.route import route
-from tensor_engine.walk import momentum_filter
 
 A = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
 
@@ -85,7 +84,7 @@ def test_momentum_ledger():
     """The executed momentum filter satisfies its frame-leakage ledger."""
     from tensor_engine.claims.capture import LEDGER_BOUND, ledger
     transform = Orthogonal()
-    mu = momentum_filter(transform)[2]
+    mu = transform.momentum_filter(None)[2]
     assert ledger(mu) == pytest.approx(18.05) and "μ ^ 2 / (1 - μ)" in LEDGER_BOUND.lean_identity
     rng = np.random.default_rng(1)
     worst = 0.0

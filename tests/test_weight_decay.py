@@ -20,7 +20,7 @@ from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_
 from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.walk import decay_correlation_factor, lag_correlation
+from tensor_engine.step_correlation import decay_correlation_factor, lag_correlation
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.patching import patch_claim
 

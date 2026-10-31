@@ -210,7 +210,7 @@ class Keymask(Primitive):
         from ..validate import ConformanceCase
         base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
         first_step = ("the indexer's query / key are readout-like projections (width -> a fixed size, init n^-1, so "
-                      "n^-1/2 at init) followed by a parameter-free norm: the engine reads the normalised change at "
+                      "n^-1/2 at init) followed by a parameterless norm: the engine reads the normalised change at "
                       "the trained (grown, O(1)) input scale, O(1); at the first step the input is still at its init "
                       "scale, so the relative change is min(1, n^1/2 lr), growing with width until it saturates "
                       "(the selector passes the index scores' change exactly)")
