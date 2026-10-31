@@ -77,3 +77,6 @@ fan_rotinv_amp 2008.11892v5
 orth_ntk 2004.05867v4
 dls_semirandom 2204.04281v2
 gjkp_universality 2604.11729v1
+giovagnini_universality 2605.02771v1
+celli_wide 2601.21539v1
+agazzi_quant_tp 2607.06290v1

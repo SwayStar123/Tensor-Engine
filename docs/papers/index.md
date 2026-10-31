@@ -1,6 +1,6 @@
 # Paper references — source-anchored
 
-One file per paper: every formula, parameterization table, assumption, definition and theorem as the paper
+One file per paper (exception: the universality papers share `nongaussian_tp.md`): every formula, parameterization table, assumption, definition and theorem as the paper
 states it, transcribed from the arXiv TeX source, each item anchored to `file:line` in that source. The paper's
 own content (sections 1–8) and our notes on it (section 9) are kept separate, so the original stays intact even
 where it is wrong:
@@ -58,8 +58,9 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 
 ## Universality: non-Gaussian and Haar-orthogonal initialization
 
-All in one note, `nongaussian_tp.md` (not yet reviewer-checked). `nongauss_tp` and `chatterjee_lindeberg` have no
-arXiv TeX, so they are not in `sources.txt`; the note says where their PDFs come from.
+All in one note, `nongaussian_tp.md`. `nongauss_tp` and `chatterjee_lindeberg` have no arXiv TeX, so they are not
+in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-Conference.pdf`,
+`nongauss_tp/Supplemental-Conference.zip`, `chatterjee_lindeberg/paper.pdf`).
 
 | slug | arXiv | paper |
 |---|---|---|
@@ -69,6 +70,9 @@ arXiv TeX, so they are not in `sources.txt`; the note says where their PDFs come
 | wzf_amp | 2206.13037v5 | Universality of Approximate Message Passing algorithms and tensor networks |
 | blm_amp | 1207.7321v2 | Universality in polytope phase transitions and message passing algorithms |
 | hanin_gp | 2107.01562v1 | Random Neural Networks in the Infinite Width Limit as Gaussian Processes |
+| giovagnini_universality | 2605.02771v1 | Universality in Deep Neural Networks: An approach via the Lindeberg exchange principle |
+| celli_wide | 2601.21539v1 | Wide neural networks with general weights: convergence rate and explicit dependence on the hyper-parameters |
+| agazzi_quant_tp | 2607.06290v1 | Quantitative Gaussian-Process limits of Tensor Programs |
 | chatterjee_lindeberg | math/0508519v3 (PDF) | A generalization of the Lindeberg principle |
 | fan_rotinv_amp | 2008.11892v5 | Approximate Message Passing algorithms for rotationally invariant matrices |
 | orth_ntk | 2004.05867v4 | On the Neural Tangent Kernel of Deep Networks with Orthogonal Initialization |
