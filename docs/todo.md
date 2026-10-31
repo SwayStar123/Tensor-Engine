@@ -603,6 +603,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - copy onset: the onset analysis (`copies.onset`, `Transform.copy_power`) was removed until a derived result
         consumes it; optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the
         init-scale closure); unify `onset._copies` with `copies.flows`;
+      - `copies.flows` raises a bare `KeyError` on the per-copy weight (`W_down`) of a branch applied per stream on
+        an expanded residual stream (task 36's hand-built graphs; same on master): report it or derive it;
       - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
         row sums and a small eps: execute an iteration schedule growing logarithmically in the axes, state or derive its
         `C rho^K` contraction law, and retain both constants before using the residual scale in copy backpropagation;
