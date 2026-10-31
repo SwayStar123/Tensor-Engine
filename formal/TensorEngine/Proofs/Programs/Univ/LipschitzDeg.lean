@@ -16,10 +16,10 @@ namespace TensorEngine.Programs.Univ
 open Limits (PseudoLipschitz)
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {L : ℕ → ℝ}
-  {μ : Measure ℝ} [IsProbabilityMeasure μ] {c : NNReal}
+  {μ : Measure ℝ} {c : NNReal}
 
 /-- Every empirical row moment of the program is bounded in probability (Markov from the coordinate moments). -/
-theorem bddInProb_rowMoment (hc : HasSubgaussianMGF id c μ) (hφ : ∀ k, Measurable (φ k))
+theorem bddInProb_rowMoment [IsProbabilityMeasure μ] (hc : HasSubgaussianMGF id c μ) (hφ : ∀ k, Measurable (φ k))
     (hL : ∀ k u v, |φ k u - φ k v| ≤ L k * ‖u - v‖) (K : ℕ) {m : ℕ} (hm : m ≠ 0) :
     Stab.BddInProb (fun n (W : Idx M n → ℝ) => (∑ i, ‖gvarsT mat tr σ φ n K W i‖ ^ m) / n) (iidLaw μ M) := by
   obtain ⟨B, hB⟩ := moment_gvarsT (mat := mat) (tr := tr) (σ := σ) hc hφ hL K m
@@ -77,6 +77,7 @@ theorem netsor_general_master_univ_lip_deg (hμ : Std μ) (hs : SubG μ)
     (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
     (hφ : ∀ k, ∃ L : ℝ, ∀ u v, |φ k u - φ k v| ≤ L * ‖u - v‖) (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ)
     (hψ : PseudoLipschitz ψ L p) : MasterConcl (iidLaw μ M) mat tr σ φ K ψ := by
+  have := hμ.prob
   obtain ⟨c, hc⟩ := hs
   choose Lφ hLφ using hφ
   have hPL : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p := fun k =>
