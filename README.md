@@ -242,7 +242,7 @@ from per-primitive rescaling rules checked on the executed ops); undetermined co
 - **HF ViT** (`ViTForImageClassification`): `k_proj.bias` is dead in every layer: softmax over keys is shift-invariant
   and q . b_k is a constant per query (separate `q_proj` / `k_proj` / `v_proj` linears, `qkv_bias=True` by default;
   perturbing it leaves the logits unchanged up to rounding). Plus gauges as for Llama, LayerNorm biases moving with
-  their gains.
+  their gains; at a fixed head count, also the head-collapse diagnostic on `q_proj` / `k_proj`.
 - **timm ViT**: gauges only. Its fused `qkv.bias` has the same dead key third (perturbing it leaves the output
   unchanged up to rounding), which lint misses: invariance is judged per whole parameter (open, `docs/todo.md`).
 - **MoE** (HF Mixtral, Qwen3-MoE, OLMoE, DeepSeek-V3, GLM-4-MoE) and **SD3 MMDiT**: rejected by the frontend on

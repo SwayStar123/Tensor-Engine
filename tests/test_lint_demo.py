@@ -46,8 +46,8 @@ TIMM_GAUGES = [
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_vit": [("dead", (K_BIAS,)), *VIT_GAUGES],
-    "hf_vit_fixed_heads": [("dead", (K_BIAS,)), ("vanishing", (K_BIAS, "model.vit.layers.0.attention.q_proj.bias")),
-                           *VIT_GAUGES],
+    "hf_vit_fixed_heads": [("dead", (K_BIAS,)),
+                           ("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")), *VIT_GAUGES],
     "timm_vit": TIMM_GAUGES,
     "timm_vit_fixed_heads": TIMM_GAUGES,
     "hf_mixtral": ROUTER,
@@ -85,7 +85,7 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
     alone, or any one parameter of a direction alone, does not."""
     require_pinned("transformers")
     model = traced("hf_llama")
-    _, whole = linting._dead(model.graph, dict(model.base_sizes), None)
+    _, whole = linting.dead(model)
     directions = [(vector, scope) for g in gauges(model.graph, ADAM, ignored=whole)
                   for vector, scope in zip(g.basis, g.scopes)]
     assert len(directions) == 7 and {scope for _, scope in directions} == {None, "layer", STREAM}

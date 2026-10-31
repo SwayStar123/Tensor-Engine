@@ -144,6 +144,12 @@ class Rescaling:
         c f(...) for every c > 0."""
         return tuple(s for s, a in self.degrees.items() if a == 1 and not any(t.get(s) for t in self.ties))
 
+    @property
+    def param_summand(self) -> bool:
+        """Whether the parameter is tied to an input, rescaled only along with it (b in x + b): it enters additively
+        and scales nothing on its own."""
+        return any(t.get(PARAM) and any(s != PARAM and x for s, x in t.items()) for t in self.ties)
+
 
 def slots(op: Op) -> tuple:
     """The op's `Rescaling` slots: its input indices, then `PARAM` if it has a parameter."""

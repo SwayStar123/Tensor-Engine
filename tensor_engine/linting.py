@@ -10,7 +10,7 @@ nothing restores (`rescaling.gauges`), and coefficients the theory leaves undete
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
 from . import solve
 from .assumptions import Assumptions
@@ -49,16 +49,17 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     from .parameterize import parameterize
     from .solve import derive_for
     graph = getattr(model, "graph", model)
-    sizes = {**getattr(model, "base_sizes", {}), **(sizes or {})}
     if derivation is None:
         derivation = derive_for(graph, optimizer, assumptions)
     elif derivation.graph is not graph:
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
-    dead, whole = _dead(graph, sizes, seq)
-    found = [*_unused(model), *dead, *_conflicts(derivation), *_vanishing(graph, derivation),
-             *_fading(graph, derivation), *_lazy(graph, derivation), *_starved(graph, rules),
-             *_gauges(graph, optimizer, derivation, rules, whole), *_undetermined(rules)]
+    found, whole = dead(model, sizes, seq)
+    found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
+              *_lazy(graph, derivation), *_starved(graph, rules),
+              *_gauges(graph, optimizer, derivation, rules, whole), *_undetermined(rules)]
+    # a parameter dead whole is reported as dead, and named by no other finding
+    found = [f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)) for f in found]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 
@@ -76,16 +77,19 @@ def _unused(model) -> list[Finding]:
                     "remove it, or use it in forward") for name in getattr(model, "unused", ())]
 
 
-def _dead(graph, sizes, seq: int | None) -> tuple[list[Finding], set[str]]:
-    """The dead findings, and the parameters dead whole in every layer."""
+def dead(model, sizes=None, seq: int | None = None) -> tuple[list[Finding], set[str]]:
+    """`lint`'s dead findings for ``model`` (``sizes``, ``seq``: as for `lint`), and the parameters dead whole in every
+    layer, which `lint` projects out of the gauge directions (`rescaling.gauges`, ``ignored``)."""
     from .liveness import Unexecuted, executed, liveness, ranges
-    model, inputs = executed(graph, sizes, seq=seq)
+    graph = getattr(model, "graph", model)
+    executable, inputs = executed(graph, {**getattr(model, "base_sizes", {}), **(sizes or {})}, seq=seq)
+    unused = _unused(model)
     try:
-        live = liveness(model, inputs=inputs)
+        live = liveness(executable, inputs=inputs)
     except Unexecuted as error:
-        return [Finding("unchecked", (), f"liveness: {error}", "dead parameters not checked",
-                        "pass sizes= consistent with its reshapes (a trace records them); else the op that follows "
-                        "fails to execute")], set()
+        return [*unused, Finding("unchecked", (), f"liveness: {error}", "dead parameters not checked",
+                                 "pass sizes= consistent with its reshapes (a trace records them); else the op that "
+                                 "follows fails to execute")], set()
     layers: dict[str, dict[int, str]] = {}          # parameter -> layer -> what of its copy is dead
     reasons: dict[str, set] = {}
     copies: dict[str, int] = {}
@@ -100,10 +104,10 @@ def _dead(graph, sizes, seq: int | None) -> tuple[list[Finding], set[str]]:
         layers.setdefault(name, {})[int(layer)] = ("all of it" if not mask.any() else
                                                    slices or f"{int((~mask).sum())} of {mask.numel()} entries")
         reasons.setdefault(name, set()).update(live.reasons[key])
-    found = []
-    for name, dead in layers.items():
-        where = (next(iter(dead.values())) if copies[name] == 1 else
-                 ", ".join(f"layer {layer}: {what}" for layer, what in sorted(dead.items())))
+    found = unused
+    for name, per_layer in layers.items():
+        where = (next(iter(per_layer.values())) if copies[name] == 1 else
+                 ", ".join(f"layer {layer}: {what}" for layer, what in sorted(per_layer.items())))
         cuts = sorted(reasons[name], key=str)
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in cuts))
         found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(map(str, cuts))}",
@@ -280,15 +284,17 @@ def _undetermined(rules) -> list[Finding]:
 
 
 def _nearest_params(graph, tensor: str) -> tuple[str, ...]:
-    """The parameters of the nearest parameterised ops upstream of ``tensor`` (its own producer's, if it has one)."""
+    """The parameters of the nearest ops upstream of ``tensor`` (its own producer's, if it has one) whose parameter
+    scales their output: the walk passes ops whose parameter enters additively (`Rescaling.param_summand`)."""
     found, stack, seen = set(), [graph.tensors[tensor]], set()
     while stack:
         t = stack.pop()
         if t.producer is None or t.name in seen:
             continue
         seen.add(t.name)
-        if t.producer.param is not None:
-            found.add(t.producer.param.name)
+        op = t.producer
+        if op.param is not None and not of(op).rescaling(op).param_summand:
+            found.add(op.param.name)
         else:
-            stack.extend(t.producer.inputs)
+            stack.extend(op.inputs)
     return tuple(sorted(found))

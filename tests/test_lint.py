@@ -291,6 +291,37 @@ def test_head_collapse_is_a_diagnostic_vanishing_read():
     assert collapse.fix.startswith("a diagnostic, not a failure")
 
 
+def biased_attention(detached_query: bool):
+    """A pre-norm attention layer at a fixed head count with biases on the queries and the keys; ``detached_query``:
+    W_q is used detached."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln")
+    q, k = (g.bias(g.linear(a, (heads, head_dim), f"W_{x}"), f"b_{x}") for x in "qk")
+    q.producer.inputs[0].producer.attrs["parameter_detached"] = detached_query
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.attend(g.softmax(scores, "probs"), g.linear(a, (heads, head_dim), "W_v"), "attn")
+    h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+@pytest.mark.parametrize("detached_query, dead, collapse", [
+    (False, [("b_k",)], ("W_k", "W_q")),
+    (True, [("W_q",), ("b_k",)], ("W_k",)),
+])
+def test_findings_name_the_live_maps_that_scale_a_read(detached_query, dead, collapse):
+    """The head-collapse read of q . k names the maps that scale the scores, walking past the biases added after them
+    (`Rescaling.param_summand`), and no parameter dead whole: not the key bias (softmax over keys ignores q . b_k), nor
+    a detached W_q."""
+    found = lint(biased_attention(detached_query), sizes={"vocab": 4, "d_model": 4, "heads": 2, "head_dim": 2})
+    assert [f.params for f in found if f.kind == "dead"] == dead
+    (read,) = [f for f in found if f.kind == "vanishing"]
+    assert "head-specific score part 'scores'" in read.reason and read.params == collapse
+
+
 EXPERT_SIZES = {"experts": 8, "top": 3}         # the base sizes liveness executes
 
 
