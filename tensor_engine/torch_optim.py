@@ -4,10 +4,11 @@ Every param group carries, besides ``lr`` (and ``eps``), how its parameter is up
 ``transform`` (the `calculus.Transform` it runs, which executes itself; a group may instead name it by
 ``direction``, its `Transform.name`, with ``transform_args``: `calculus.group_transform`), ``sphere``
 (kept at its init radius), ``per`` ("matrix" or "row") and ``step`` ("normalized", the default as in
-`calculus.Manifold`: the step is rescaled to lr * radius; "raw": the transform's own step; "tangent":
-`tangent.steepest` to ``tangent_gap`` (1e-3) within ``tangent_iterations`` (5000), else it raises after the momentum
-update; its state holds the gap, iterations, ``tangent_share``, ``tangent_rounding`` and the warm start ``tangent_u``),
-and ``out_ndim``: how many leading dims are output dims (the rest are the fan-in), so a (heads, head_dim, d_model)
+`calculus.Manifold`: the step is rescaled to lr * radius, which on a tied matrix discards `Dual.direction`'s in-ball
+guarantee; "raw": the transform's own step; "tangent": `tangent.steepest` to ``tangent_gap`` within
+``tangent_iterations`` (defaults `TANGENT_DEFAULTS`), else it raises after the momentum update, so a retried step()
+counts that gradient twice; its state holds the gap, iterations, ``tangent_share``, ``tangent_rounding`` and the warm
+start ``tangent_u``), and ``out_ndim``: how many leading dims are output dims (the rest are the fan-in), so a (heads, head_dim, d_model)
 weight is treated as a (heads * head_dim, d_model) matrix; ``side``: for per="row", which vectors are unit: "in"
 (fan-in vectors, rows) or "out" (fan-out vectors, columns). nGPT normalises the vectors along the model (residual
 stream) dimension, which is the fan-in of W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.

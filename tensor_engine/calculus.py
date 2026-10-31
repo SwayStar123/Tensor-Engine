@@ -1444,11 +1444,12 @@ class ManifoldStep(StrEnum):
 TANGENT_STEP = Stated(
     "tangent step: undamped, unit norm, the transform's step size",
     "The tangent step (`tangent`) is undamped by choice (eps None, noise powers (0, None)), so the gradient's tangent "
-    "part is assumed to stay above two floors: the projection's modelled rounding (`tangent.Normal.rounding`; below "
-    "it the step is zero) and the gradient's own dtype rounding (not covered: below it the step is a unit step in its "
-    "rounding's direction). It is a unit step to the relative gap `tangent_gap` (in a max of uses' norms the governing "
-    "use's, within max(1, C) / (1 - gap), `max_norm.within_uses`). The rules read its entry scale and per-use output "
-    "change as the transform's LMO step's: the normal space removes a bounded fraction of its directions.")
+    "part is assumed to stay above two floors: the projection's rounding (`tangent.Normal.rounding`, modelled, not "
+    "derived; below it the step is zero) and the gradient's own dtype rounding (not covered: below it the step is a "
+    "unit step in its rounding's direction). It has unit norm and is optimal to the relative gap `tangent_gap` (in a "
+    "max of uses' norms the governing use's, within max(1, C) / (1 - gap), `max_norm.within_uses`). The rules read its "
+    "entry scale and per-use output change as the transform's LMO step's: the normal space removes a bounded fraction "
+    "of its directions.")
 
 
 def no_unit_ball(transform: Transform) -> str:

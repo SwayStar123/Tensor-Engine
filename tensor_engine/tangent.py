@@ -35,7 +35,8 @@ def normal(w, constraint: str | None, per: str, side: str) -> Normal:
     solve conjunct); it raises if W^T W's conditioning leaves no tangent part determined (`Normal.rounding` >= 1,
     including rank deficiency). A per-vector sphere: each row's multiple <w_i, a_i> / |w_i|^2 of w_i; per-column and
     per-matrix cases are this for the transpose or the flattened matrix (one row). ``rounding`` models the executed
-    error: (m + k) eps cond(W^T W) on Stiefel, (2n + 3) eps on a sphere (two dot products and a division)."""
+    error (modelled, not derived): (m + k) eps cond(W^T W) on Stiefel, modelling eigh's backward error (unproven);
+    (2n + 3) eps on a sphere (two dot products and a division, a worst case)."""
     import torch
 
     eps = torch.finfo(w.dtype).eps
