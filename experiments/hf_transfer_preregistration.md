@@ -149,3 +149,9 @@ gates and does not replace the results above.
   separate branch meanwhile were merged after the last run: provenance records (so these runs have none), refusal of
   non-executable rules, separate val / test divergence, undetermined centring when no seed-1 loss is finite, the
   aggregate in the noise-limited check, reporting. None alters a record (no run diverged) or a verdict.
+- Follow-up: designed after the d 512 results above were seen (post hoc against them), registered before its own
+  runs. It matches clipping and 1-D decay only; ≥2-D decay remains each arm's coefficient (the engine's rules keep
+  lr·wd fixed in width, μP's falls as 1/ñ). Its runs (02:21-05:09 UTC, 2026-10-31) were interrupted by a container
+  restart at 03:28 and resumed from the saved runs; `experiments/hf_transfer.py` is identical across the restart
+  (4668d1d, 834fecb). Afterwards, 1055bfa changed reporting only (no gate for two-condition sweeps; tuned rows carry
+  the fit's reason); no record or verdict changes.

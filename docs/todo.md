@@ -803,7 +803,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        prospectively validate vector/matrix convergence with held-out null/power and a preregistered GPU run. See
        `docs/research/adam_clock_rule.md` (external response laws remain unverified). Prove the ordinary-exposure
        product limit under a vanishing-maximum hypothesis (the exact-log identity alone is trivial and not claimed).
-    7. **Public transfer evidence.** CPU evidence on HF Llama and timm ViT is in (findings 2026-10-30). Open: one GPT
+    7. **Public transfer evidence.** CPU evidence on HF Llama and timm ViT is in (findings 2026-10-31). Open: one GPT
        run at ≥ 2k width transferred from a small proxy, base constants tuned on the proxy; on ViT, which coefficient
        makes the μP family trail tuned SP at width 512 under matched policies, and whether that closes with training
        length; μP across the full sweeps has one seed (pre-registered budget drop; 3 seeds only at the width target).

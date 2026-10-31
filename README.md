@@ -206,9 +206,10 @@ should be checked for the target workload.
 Public evidence on CPU (`experiments/hf_transfer.py`, pre-registered in `experiments/hf_transfer_preregistration.md`):
 on `transformers`' `LlamaForCausalLM` and `timm`'s `VisionTransformer`, driven only through this API, the engine's
 optimal base lr stays within 0.75 octaves from width 64 to 512 and depth 2 to 8 (three of four verdicts
-noise-limited), while SP's falls 0.5-0.8 octaves per width doubling. With identical clipping and decay policies, the
-transferred engine matches tuned SP at width 512 on Llama and trails it by 5% on ViT, as μP does. These runs are far
-below TP5's minimum scale (400 steps); details and confounds in `docs/findings_log.md` (2026-10-30). Reproduce (about
+noise-limited), while SP's falls 0.5-0.8 octaves per width doubling. With no clipping and no 1-D decay in any arm,
+the transferred engine is within the registered tolerance of tuned SP at width 512 on Llama (though worse in all three
+paired seeds) and trails it by 5% on ViT, as μP does. These runs are far below TP5's minimum scale (400 steps); details
+and confounds in `docs/findings_log.md` (2026-10-31). Reproduce (about
 4.3 h, plus 2.8 h for the matched follow-up, on 4 CPU cores; the TinyStories V2 validation shard in the Hugging Face
 cache, CIFAR-10's python batches):
 

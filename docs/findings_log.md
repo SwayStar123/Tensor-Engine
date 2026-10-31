@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-30 — HF Llama and timm ViT on CPU: the lr optimum transfers; with matched policies the engine matches tuned SP at width on Llama, not on ViT
+## 2026-10-31 — HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies
 
 `experiments/hf_transfer.py`, pre-registered (`experiments/hf_transfer_preregistration.md`), public API only:
 `transformers` `LlamaForCausalLM` (TinyStories bytes) and `timm` `VisionTransformer` (CIFAR-10), from configs; arms SP,
@@ -39,20 +39,23 @@ parameters; 3 seeds everywhere; d 128 and d 512, L 2):
 | Llama | 1.230 ± 0.008 | 1.275 ± 0.061 | 1.347 ± 0.047 | 1.214 ± 0.022 | 1.269 ± 0.042 | = Engine |
 | ViT | 1.720 ± 0.064 | 1.751 ± 0.048 | 1.661 ± 0.008 | 1.632 ± 0.035 | 1.742 ± 0.090 | = Engine |
 
-- The optimum transfers along width and depth on both models; SP's drifts along width as TP5 predicts. The engine's
-  drift is positive in three cells, near the limit in two; Llama's depth gate does not separate the arms (SP passes).
-  Matched follow-up shifts d 128 → d 512: Engine +0.08 / +0.26, μP -0.14 / +0.45, SP -1.33 / -0.88 (Llama / ViT).
-- With matched policies the transferred engine matches tuned SP on Llama (+0.016 within 0.022; the engine's loss
-  barely moves, tuned SP's seed range widens unclipped) and loses on ViT (+0.089 beyond 0.064); it matches μP on both
-  (-0.045, -0.031, within noise). So on Llama the width gap is within seed noise once the policies match; on ViT it
-  belongs to the μP-family coefficient set against SP at this scale and duration, not to the engine's departure from
-  μP. Not tested: which coefficient, and whether the gap closes with training length.
+- The optimum transfers along width and depth on both models, at CPU scale only, and close to the limits (ViT W range
+  0.74 of 0.75; slopes +0.19 and +0.21 of 0.25); SP's drifts along width as TP5 predicts. The depth gates have 3
+  points; Llama's does not separate the arms (SP passes). Matched shifts d 128 → d 512 (per-seed spans): Engine +0.08
+  (0.09-0.24) / +0.26 (0.07-1.00), μP -0.14 (0.09-0.30) / +0.45 (0.28-0.67), SP -1.33 / -0.88 (Llama / ViT).
+- Matched, the transferred engine is within the registered tolerance of tuned SP on Llama (+0.016 < 0.022), but worse
+  in 3 of 3 paired seeds (+0.002 to +0.023); without clipping tuned SP's range widened (0.007 → 0.022) and its best lr
+  moved (2^-11 → 2^-10.5). On ViT it trails tuned SP (+0.089 > 0.064; 3 of 3 seeds). Against μP-transfer it is within
+  tolerance on both models yet better in 3 of 3 paired seeds (by 0.001-0.078); tuned engine vs tuned μP: -0.039 vs
+  0.042 and -0.022 vs 0.090. Both μP-family arms trail tuned SP on ViT; which coefficient causes it, and whether it
+  closes with training length, is not tested (engine and μP also differ in ε and ≥2-D decay: the engine keeps lr·wd
+  fixed in width).
+- Clipping medians above are pooled over every run; at the d 512 comparison points it binds on 84-92% (Llama) and
+  100% (ViT) of steps. The follow-up was designed after seeing the d 512 results, so it is post hoc against them,
+  though registered before its own runs.
 - Along depth the engine beats tuned SP at L 8, under the confounded policies only.
-- Frontend: depth-axis discovery cannot trace a standalone HF decoder layer, so HF models declare `stacks=` (user
-  input); timm's stack is discovered. `Traced.init_` takes each base std from the traced build's sample std, so two
-  traces differ by O(numel^-½).
-- `experiments/release/arms.py`'s μP init was not Table 3 against its constant-std SP; corrected (PROTOCOL.md change
-  log, 2026-10-31).
+- Frontend items (HF depth stacks need `stacks=`; `init_` scales a sampled base std): todo 10.7. The release μP arm's
+  init was corrected to Table 3 (PROTOCOL.md change log, 2026-10-31).
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
