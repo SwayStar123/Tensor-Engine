@@ -278,6 +278,7 @@ class Transform:
     executable = False      # whether `execute` runs this instance on torch tensors
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
+    uses = ()               # (ParamNorm, ...): the uses' norms a step in their max is taken in (`dual.Dual`)
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
     entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
     normalises_after_filter = False  # the direction is normalised after its momentum filter

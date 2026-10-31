@@ -3,6 +3,7 @@
   in the max of their norms (`max_norm`): the governing use's own step rescaled into every ball; for an exact own
   step (not Newton-Schulz's) within the norms' ratio C of steepest descent and steepest when C <= 1 (claim
   `max_norm_step`). `exact=True` adds a certified ADMM solve.
+  `derive_for` reports a use the step moves by more than Θ(1) (lr + its multiplier + norm ratio > 0, `overdrive`).
   Tied embeddings and packed MHA biases derive and execute.
 - **Lipschitz certificates' growth (Modula superset, task 30 goal 3, 2026-10-30).** Size factors are `Bound` constants
   carrying their monomial (`extent`, `factor`); `lipschitz_growth.exponents` derives each constant's upper exponent

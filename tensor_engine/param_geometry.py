@@ -118,7 +118,6 @@ def _max_norm(param: Param, norms: tuple[ParamNorm, ...], names: list[str]) -> P
     """The max of several uses' norms, carried by the use whose norm it is along the scaling axes: on each group of
     overlapping parts the first use whose norm bounds every other one's up to a Θ(1) factor (`max_norm.governing`),
     the same rule on every group."""
-    from .max_norm import atom, governing
     unlaid = [norm.reason for norm in norms if norm.kind is None]
     if unlaid:
         return ParamNorm(None, unlaid[0])
@@ -130,9 +129,7 @@ def _max_norm(param: Param, norms: tuple[ParamNorm, ...], names: list[str]) -> P
         return ParamNorm(None, "its uses split its stored axes into rows and columns differently "
                                f"({'; '.join(norm.reason for norm in norms)}): no common view")
     rows = splits.pop() if splits else 0
-    view = (total_size(dims[:rows]), total_size(dims[rows:]))      # a slice's sizes: the axis's, up to a constant
-    parts = [norm.slice or (Fraction(0), Fraction(1)) for norm in norms]
-    plan = governing([atom(norm, *view) for norm in norms], [view] * len(norms), parts, lambda x: x.le(ONE))
+    plan = _uses_plan(param, norms, rows)[2]
     found = "; ".join(norm.reason for norm in norms)
     if any(k is None for _, k in plan):
         return ParamNorm(None, f"the max of its uses' norms ({found}): no use's norm bounds the others' along the "
@@ -147,6 +144,29 @@ def _max_norm(param: Param, norms: tuple[ParamNorm, ...], names: list[str]) -> P
     leads = {k for _, k in plan}
     norms = tuple(dataclasses.replace(norm, governs=i in leads) for i, norm in enumerate(norms))
     return ParamNorm(lead.kind, reason, lead.fan_in, lead.fan_out, rows, lead.flipped, uses=norms)
+
+
+def _uses_plan(param: Param, norms: tuple[ParamNorm, ...], rows: int):
+    """(atoms, view, `max_norm.governing`) of ``norms`` on the common view of ``rows`` leading stored axes, in
+    exponents: what the governing use is chosen on."""
+    from .max_norm import atom, governing
+    dims = param.shape[len(param.group_dims):]
+    view = (total_size(dims[:rows]), total_size(dims[rows:]))      # a slice's sizes: the axis's, up to a constant
+    parts = [norm.slice or (Fraction(0), Fraction(1)) for norm in norms]
+    atoms = [atom(norm, *view) for norm in norms]
+    return atoms, view, governing(atoms, [view] * len(norms), parts, lambda x: x.le(ONE))
+
+
+def use_ratios(param: Param, uses: tuple[ParamNorm, ...], rows: int) -> list[tuple[int, Mono]]:
+    """Per use of a resolved max of norms (`ParamNorm.uses`, ``rows``): its group's governing use and the exponent of
+    `max_norm.bound` on its norm against that use's (0 for the governing use itself), on the view it was chosen on."""
+    from .max_norm import bound
+    atoms, view, plan = _uses_plan(param, uses, rows)
+    ratios = [None] * len(uses)
+    for group, lead in plan:
+        for j in group:
+            ratios[j] = (lead, bound(atoms[j], atoms[lead], *view))
+    return ratios
 
 
 def use_norm(op) -> ParamNorm:
