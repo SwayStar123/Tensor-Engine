@@ -117,9 +117,6 @@ class Act(Primitive):
         return op.attrs["fn"]
 
     def scalar_function(self, op):
-        return True
-
-    def kinks(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints
 
     def contraction_certificate(self, op):

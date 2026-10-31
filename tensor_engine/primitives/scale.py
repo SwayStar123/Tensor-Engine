@@ -98,7 +98,7 @@ class Scale(Primitive):
         return pointwise(step, out & (_multiplier(self, op, step) != 0)), None
 
     def scalar_function(self, op):
-        return "buffer" not in op.attrs and "table_value" not in op.attrs
+        return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
 
     def run(self, op, xs, w, ctx):
         if "buffer" in op.attrs or "table_value" in op.attrs:

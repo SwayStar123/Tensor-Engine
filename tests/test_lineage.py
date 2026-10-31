@@ -1,7 +1,8 @@
 """Source lineage (`tensor_engine.lineage`, tracked by `provenance.init_provenance`): an op whose rules read two
 operands as independent while they read one source entry at the same coordinates (`Primitive.dependence`) is
 found on any graph; its exponents derive under a stated non-cancellation and every constant read from its independence
-rejects, but the init moment of a scalar function of one tensor (exact, `pointwise`). A contraction over operands that read one source only at distinct coordinates is a CLT sum."""
+rejects, but the init moment of a scalar function of one zero-mean tensor (`scalar_maps`). A contraction over operands
+that read one source only at distinct coordinates is a CLT sum."""
 import math
 
 import pytest
@@ -242,6 +243,24 @@ def _gaussian(f, r: float, kinks=(0.0,)) -> float:
                 points=[k / r for k in kinks], epsabs=1e-13, epsrel=1e-12, limit=400)[0]
 
 
+def _gaussian_pair(f, r: float, rho: float, kinks) -> float:
+    """E[f(x) f(y)] / E[f(x)^2] for x, y ~ N(0, r^2) of correlation rho, by nested adaptive quadrature split at f's
+    ``kinks`` in both variables (independent of the engine's 2-D panel rule)."""
+    from scipy.integrate import quad
+    c = math.sqrt(1 - rho * rho)
+
+    def density(z):
+        return math.exp(-z * z / 2) / math.sqrt(2 * math.pi)
+
+    def outer(z):
+        points = [q for k in kinks for q in [(k / r - rho * z) / c] if -12 < q < 12]
+        inner = quad(lambda q: f(r * (rho * z + c * q)) * density(q), -12, 12, points=points or None,
+                     epsabs=1e-12, epsrel=1e-12, limit=400)[0]
+        return f(r * z) * inner * density(z)
+    cross = quad(outer, -12, 12, points=[k / r for k in kinks], epsabs=1e-12, epsrel=1e-12, limit=400)[0]
+    return cross / _gaussian(lambda z: f(z) ** 2, r, kinks)
+
+
 def _measured_rms(model, batch: int = 512, positions: int = 8) -> dict[str, list[float]]:
     """The executed module's RMS of every tensor at init (per layer), over a random batch."""
     from tensor_engine.validate import _draw_inputs
@@ -266,27 +285,33 @@ def _sigmoid(x: float) -> float:
 
 
 @pytest.mark.parametrize("body, op, f, kinks", [
-    (lambda m, x: x + F.gelu(x), "add", lambda z: z + _gelu(z), (0.0,)),
-    (lambda m, x: torch.tanh(x / 2) * torch.sigmoid(x), "mul", lambda z: math.tanh(z / 2) * _sigmoid(z), (0.0,)),
+    (lambda m, x: x + F.gelu(x), "add", lambda z: z + _gelu(z), ()),
+    (lambda m, x: torch.tanh(x / 2) * torch.sigmoid(x), "mul", lambda z: math.tanh(z / 2) * _sigmoid(z), ()),
     (lambda m, x: F.relu(x) * F.relu(x), "mul", lambda z: max(z, 0.0) ** 2, (0.0,)),
     (lambda m, x: x * F.relu6(x * 2.5), "mul_1", lambda z: z * min(max(2.5 * z, 0.0), 6.0), (0.0, 2.4)),
 ], ids=["residual_branch", "two_activations", "relu_squared", "kink_off_the_panel_grid"])
-def test_a_scalar_function_of_one_tensor_has_an_exact_init_moment(body, op, f, kinks):
-    """x + gelu(x), tanh(a / 2) * sigmoid(a), relu(a) * relu(a), a * relu6(2.5 a) (relu6's kink at 6 is a = 2.4, found
-    through the scale): y = F(z) at each coordinate for one zero-mean Gaussian z (`pointwise`), so its init moment is
-    E[F(z)^2], exact (against independent quadrature and the executed module), where it rejected; its first-step
-    constants still reject."""
+def test_a_scalar_function_of_one_tensor_has_its_gaussian_init_moment(body, op, f, kinks):
+    """x + gelu(x), tanh(a / 2) * sigmoid(a), relu(a) * relu(a), a * relu6(2.5 a) (relu6's kink at 6 pulled back
+    through the scale to a = 2.4): y = F(z) at each coordinate for one zero-mean z read as Gaussian (`scalar_maps`), so
+    its init moment and cross-position correlation are E[F(z)^2] and E[F(x) F(y)] (against independent quadrature, also
+    at a correlated z, and the executed module), where it rejected; its first-step constants still reject."""
     traced = _trace(body)
     derivation = derive_for(traced.graph, ADAM)
     torch.manual_seed(0)
     model = _model(traced, derivation).double()
     (found,) = correlated_operands(traced.graph)[0]
-    assert model.pointwise[op].source.name == "inp.weight"
+    scalar = model.scalar_maps[op]
+    assert scalar.source.name == "inp.weight"
+    assert scalar.kinks(model.ctx, lambda o: 1.0) == pytest.approx(kinks, rel=1e-15, abs=0)
     predicted = model.predicted_rms(8, with_rho=True)
     (r, rho_z), ((rms, rho),) = predicted["inp.weight"][0], predicted[op]
     assert rho_z == 0.0
-    assert rms == pytest.approx(math.sqrt(_gaussian(lambda z: f(z) ** 2, r, kinks)), rel=1e-12)
-    assert rho == pytest.approx(_gaussian(f, r, kinks) ** 2 / rms ** 2, rel=1e-10)  # independent positions: (E F)^2
+    assert rms == pytest.approx(math.sqrt(_gaussian(lambda z: f(z) ** 2, r, kinks + (0.0,))), rel=1e-12)
+    assert rho == pytest.approx(_gaussian(f, r, kinks + (0.0,)) ** 2 / rms ** 2, rel=1e-10)    # (E F)^2 / E F^2
+    # a correlated z: the 2-D panel rule, whose error for a kink is that of act_corr (up to 3e-6 for relu at r ~ 1)
+    rms_c, rho_c = scalar.moments((1.3, 0.4), model.ctx, lambda o: 1.0)
+    assert rms_c == pytest.approx(math.sqrt(_gaussian(lambda z: f(z) ** 2, 1.3, kinks + (0.0,))), rel=1e-12)
+    assert rho_c == pytest.approx(_gaussian_pair(f, 1.3, 0.4, kinks + (0.0,)), rel=1e-5)
     measured = _measured_rms(model)[op][0]
     assert abs(measured / rms - 1) < 0.1, (measured, rms)
     with pytest.raises(NotImplementedError) as error:
@@ -342,7 +367,7 @@ def test_relu_squared_as_a_product_has_the_exact_init_moment():
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
                        Shape({"vocab": 64, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256},
                              {"width": 1.0, "depth": 1.0}, {"stream": 2})).double()
-    assert model.pointwise["act_squared"].source.name == "W_up"
+    assert model.scalar_maps["act_squared"].source.name == "W_up"
     predicted = model.predicted_rms(8)
     measured = _measured_rms(model)
     for layer, (z, rms) in enumerate(zip(predicted["W_up"], predicted["act_squared"])):
@@ -357,14 +382,30 @@ def test_relu_squared_as_a_product_has_the_exact_init_moment():
 ], ids=["tied_matrix", "permuted_coordinates", "graph_input"])
 def test_operands_sharing_a_source_not_as_a_scalar_function_of_a_zero_mean_tensor_still_reject(build):
     """W x * W x (two uses of a tied matrix: no single tensor both are functions of), x + swap_quarters(x) (a function
-    of other coordinates), a graph input plus its gelu (no Gaussian law is assumed for data): the init moment rejects."""
+    of other coordinates), a graph input plus its gelu (no Gaussian law is assumed for data): the init moment
+    rejects."""
     traced = build()
     (found,) = correlated_operands(traced.graph)[0]
     model = _model(traced, derive_for(traced.graph, ADAM))
-    assert model.pointwise == {}
+    assert model.scalar_maps == {}
     with pytest.raises(NotImplementedError) as error:
         model.predicted_rms(4)
     assert str(error.value) == str(found) + ": its init moment has no rule for correlated operands"
+
+
+def test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects():
+    """z + relu(1 - K (z - A)^2), K = 1e6: relu's kinks sit 1e-3 apart around A, where its input is a product of z (no
+    affine pull-back): it rejects; the kink-free (z - A) * (z - A) before it is read under z's Gaussian law
+    (E[(z - A)^4], 3 r^4 + 6 r^2 A^2 + A^4)."""
+    traced = _trace(lambda m, x: x + F.relu((x + -0.3025) * (x + -0.3025) * -1e6 + 1))
+    found = {c.op: c for c in correlated_operands(traced.graph)[0]}
+    model = _model(traced, derive_for(traced.graph, ADAM))
+    assert set(found) == {"mul", "add_3"} and set(model.scalar_maps) == {"mul"}
+    rms, _ = model.scalar_maps["mul"].moments((1.0, 0.0), model.ctx, lambda o: 1.0)
+    assert rms == pytest.approx(math.sqrt(3 + 6 * 0.3025 ** 2 + 0.3025 ** 4), rel=1e-12)
+    with pytest.raises(NotImplementedError) as error:
+        model.predicted_rms(4)
+    assert str(error.value) == str(found["add_3"]) + ": its init moment has no rule for correlated operands"
 
 
 def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its_first_step():
@@ -869,10 +910,10 @@ def test_an_average_of_correlated_operands_over_a_growing_count_is_refused():
     assert noncancelling(found) in derive_for(traced((1, 1)).graph, ADAM).stated
 
 
-def test_completep_s_squared_relu_derives_exponents_and_has_an_exact_init_moment():
+def test_completep_s_squared_relu_derives_exponents_and_reads_its_init_moment_as_relu_z_squared():
     """The zoo's ReLU^2 is mul(u, u), which claims.MUL_FORWARD does not cover (E[u^4] is not E[u^2]^2): its exponents
-    derive under the stated non-cancellation, its init moment is relu(z)^2's for its pre-activation z (`pointwise`; the
-    walk stops earlier, at the ALiBi table, which is not executed; the moment is checked on the graph without it)."""
+    derive under the stated non-cancellation, its init moment is relu(z)^2's for its pre-activation z, sqrt(3/2) r^2
+    (`scalar_maps`; the walk stops earlier, at the ALiBi table, which is not executed)."""
     from tensor_engine.model_zoo.models import completep_transformer
     graph = completep_transformer()
     found, stated = correlated_operands(graph)
@@ -885,8 +926,10 @@ def test_completep_s_squared_relu_derives_exponents_and_has_an_exact_init_moment
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
                        Shape(base, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
     assert model.correlated == {"act_squared": [found[0]]}
-    assert model.pointwise["act_squared"].source.name == "b_up"
-    assert [op.output.name for op in model.pointwise["act_squared"].ops] == ["act", "act_squared"]
+    scalar = model.scalar_maps["act_squared"]
+    assert scalar.source.name == "b_up" and [op.output.name for op in scalar.ops] == ["act", "act_squared"]
+    rms, rho = scalar.moments((0.8, 0.0), model.ctx, lambda o: 1.0)
+    assert rms == pytest.approx(math.sqrt(1.5) * 0.8 ** 2, rel=1e-12) and rho == pytest.approx(1 / 6, rel=1e-12)
 
 
 def test_a_packed_projection_s_query_and_key_rows_contract_as_a_clt_sum():
