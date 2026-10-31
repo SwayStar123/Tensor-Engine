@@ -269,6 +269,11 @@ class Balanced(Transform):
         return (cls(),)
 
     @property
+    def one_use_direction(self):
+        # tau > 0 zeroes the rows of G' under tau x the mean row norm, which a rank-one G can have: not a multiple of Sign(G)
+        return OneUseDirection.SIGN if self.tau == 0 else None
+
+    @property
     def assumes(self):
         return () if self.rank == "one" else (BALANCED_FLAT_SPECTRUM,)
 
@@ -589,17 +594,18 @@ class PostSecondMoment(Wrapper):
         rank_one = law.matrix and law.uses == 1 and not (law.mean or law.mean_sd)
         if rank_one and direction is not None:
             l1, nonzero, k = law.grad_l1(), law.nonzero(), abs(law.multiplier)
-            x2 = sum(c.count * c.energy for c in law.columns)        # E ||x||^2
-            x1 = x2 if law.x is None else sum(c.count * c.root for c in law.columns)    # E ||x||_1 (one-hot: x^2 = |x|)
             along = direction is OneUseDirection.GRADIENT
             if self.block is SecondMoment.ENTRY:
                 gain, size = l1, nonzero
             elif self.block is SecondMoment.ROWS:
                 size = law.rows * law.cols
+                x2 = sum(c.count * c.energy for c in law.columns)        # E ||x||^2
                 gain = (k * law.rows * law.delta.abs * math.sqrt(law.cols * x2) if along
                         else l1 * math.sqrt(law.cols / law.active_cols()))
             else:
                 size = nonzero
+                # E ||x||_1 (one-hot: x^2 = |x|)
+                x1 = sum(c.count * (c.energy if law.x is None else c.root) for c in law.columns)
                 gain = k * law.rows * law.delta.rms * x1 if along else l1
             return StepResponse(scale * gain, scale * math.sqrt(size))
         if self.block is not SecondMoment.ENTRY:

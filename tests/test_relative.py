@@ -283,10 +283,19 @@ def test_only_a_gradient_sized_step_states_the_peak_convention():
     assert SGD_PEAK not in derive_for(mlp(), SHAMPOO2).stated
 
 
-def _falling_peak(degree: int, power: int, k: float) -> float:
-    """`FALLING_STEP`'s cap: max over x of x (x^p + eps)^((d - 1) / p) over its value at x = 1, eps = k."""
-    d, p = degree, power
-    return (k / -d) ** (1 / p) * ((1 + k) * -d / ((1 - d) * k)) ** ((1 - d) / p)
+@pytest.mark.parametrize("degree, power", [(-1, 1), (-1, 2), (-2, 2), (-1, 3), (-3, 2)])
+def test_the_falling_step_cap_is_the_peak_of_a_damped_step_below_the_training_scale(degree, power):
+    """`falling_step_cap` against a numerical maximum of x (x^p + k)^((d - 1) / p) over x <= 1 at powers other than the
+    executed Shampoo's p = 2, below, at and above k = -d (where the peak sits at the training scale or above it: 1)."""
+    from scipy.optimize import minimize_scalar
+
+    from tensor_engine.calculus import falling_step_cap
+    for k in (0.01, 0.2, -degree / 2, -degree, 3 * -degree):
+        step = lambda t: (10.0 ** t) * ((10.0 ** t) ** power + k) ** ((degree - 1) / power)
+        peak = -minimize_scalar(lambda t: -step(t), bounds=(-4.0, 0.0), method="bounded", options={"xatol": 1e-10}).fun
+        assert peak / step(0.0) == pytest.approx(falling_step_cap(degree, power, k), rel=1e-6), (k, degree, power)
+    with pytest.raises(ValueError, match="falling step cap"):
+        falling_step_cap(0, power, 0.1)
 
 
 @pytest.mark.parametrize("e_left, e_right, rank", [(0.5, 0.5, 1), (0.5, 0.5, 4), (0.5, 0.5, 16), (1.0, 0.5, 1),
@@ -298,7 +307,7 @@ def test_a_step_falling_with_the_gradient_states_its_damping_cap(monkeypatch, e_
     (2 sqrt(c r)) at degree -1); an undamped negative degree is refused."""
     from scipy.optimize import minimize_scalar
 
-    from tensor_engine.calculus import FALLING_STEP, SGD, Kronecker
+    from tensor_engine.calculus import FALLING_STEP, SGD, Kronecker, falling_step_cap
     graph = mlp()
     optimizer = Chain(Kronecker(e_left, e_right))
     degree, power = optimizer.noise_powers(graph.params["W_h1"], param_geometry(graph)["W_h1"])
@@ -313,7 +322,7 @@ def test_a_step_falling_with_the_gradient_states_its_damping_cap(monkeypatch, e_
     size = lambda x: float(optimizer.transform.execute(x * g, {}, 1, BETAS, c).norm())
     peak = -minimize_scalar(lambda t: -size(10.0 ** t), bounds=(-3.0, 1.0), method="bounded",
                             options={"xatol": 1e-8}).fun
-    assert peak / size(1.0) == pytest.approx(_falling_peak(degree, power, c * rank), rel=1e-6)
+    assert peak / size(1.0) == pytest.approx(falling_step_cap(degree, power, c * rank), rel=1e-6)
     monkeypatch.setattr(Kronecker, "eps", lambda self, g, fi, fo: None)
     with pytest.raises(DerivationError, match="without bound"):
         optimizer.assumptions_for(graph.params["W_h1"], param_geometry(graph)["W_h1"], None)

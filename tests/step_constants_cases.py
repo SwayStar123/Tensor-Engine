@@ -1043,18 +1043,24 @@ def test_post_second_moment_first_step_is_each_block_at_unit_rms(block):
 
 
 def _one_use_cases():
-    """Every executed variant, and the compositions a post-step moment wraps or is."""
+    """Every executed variant, and the compositions a post-step moment wraps or is. Balanced's default tau zeroes no row
+    of this draw, so the tau it declares nothing at is taken large enough to zero some, next to tau = 0."""
     from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, executed_transforms
-    from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
+    from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
     sign = SignOrthogonal(rank="one", momentum=0.0)
     grafts = (Grafted(Identity(memory_class="fixed"), Orthogonal()), Grafted(Orthogonal(), Elementwise(damped=False)))
-    return (*executed_transforms(), sign, Kronecker(0.5, 0.5), *grafts,
+    return (*(t for t in executed_transforms() if not isinstance(t, Balanced)), Balanced(tau=0.0), Balanced(tau=0.9),
+            sign, Kronecker(0.5, 0.5), *grafts,
             *(PostSecondMoment(inner, block) for inner in (Orthogonal(), sign) for block in ("entry", "rows", "columns")))
 
 
-# undeclared although their executed one-use step is a positive multiple of G or Sign(G) here (each with its reason)
-ONE_USE_CONSERVATIVE = {"balanced": "rows under tau x the mean row norm are zeroed: a sign step only where none is, "
-                                    "which no declaration can read off the transform"}
+def _unexecuted_cases():
+    """Variants no torch execution exists for (`Transform.executable`: one-sided or blocked SOAP and Shampoo, Adam-mini's
+    block before it resolves to rows or columns): their declaration cannot be checked against a step, so it is None."""
+    from tensor_engine.calculus import Elementwise, Kronecker, Rotated
+    block = (Mono.of(width=1), Mono.of(width=1))
+    return (Rotated(True, False), Rotated(False, True), Rotated(block=block), Kronecker(0.5, 0.5, block=block),
+            Elementwise(moment="block"))
 
 
 def _one_use_direction(transform):
@@ -1076,30 +1082,40 @@ def _one_use_direction(transform):
 
 def _check_one_use_directions():
     for transform in _one_use_cases():
-        executed = _one_use_direction(transform)
-        if transform.name in ONE_USE_CONSERVATIVE:
-            assert transform.one_use_direction is None and executed is not None, transform.name
-        else:
-            assert transform.one_use_direction == executed, transform.name
+        assert transform.one_use_direction == _one_use_direction(transform), transform
+    for transform in _unexecuted_cases():
+        assert not transform.executable and transform.one_use_direction is None, transform
 
 
 def test_one_use_direction_is_what_the_executed_step_does():
     """`Transform.one_use_direction` declares the executed first step on a rank-one G: SGD, Newton-Schulz, Shampoo and
-    two-sided SOAP step along G, the sign step, Lion, Adafactor, Newton-Schulz of Sign(G) and an entry post-moment along
-    Sign(G), row and column blocks along neither; scalar wrappers, AdEMAMix and grafts carry theirs over."""
+    two-sided SOAP step along G, the sign step, Lion, Adafactor, Sinkhorn at tau = 0, Newton-Schulz of Sign(G) and an
+    entry post-moment along Sign(G), row and column blocks and Sinkhorn at a tau that zeroes rows along neither; scalar
+    wrappers, AdEMAMix and grafts carry theirs over; what has no execution declares none."""
     _check_one_use_directions()
     assert {t.one_use_direction for t in _one_use_cases()} == {"gradient", "sign", None}
 
 
-@pytest.mark.parametrize("cls, value", [("Orthogonal", "sign"), ("SignOrthogonal", "gradient"), ("Elementwise", None),
-                                        ("PostSecondMoment", "sign")])
-def test_one_use_mis_declarations_fail_the_check(monkeypatch, cls, value):
-    """Each declaration mutated alone makes the execution check fail."""
-    import tensor_engine.calculus as calculus
-    import tensor_engine.update_norms as update_norms
-    from tensor_engine.calculus import OneUseDirection
-    owner = getattr(calculus, cls, None) or getattr(update_norms, cls)
-    monkeypatch.setattr(owner, "one_use_direction", None if value is None else OneUseDirection(value))
+def _one_use_mutations():
+    """Every class declaring `one_use_direction`, each with a mutation that changes some case's declaration."""
+    from tensor_engine.calculus import (Elementwise, Grafted, Identity, Kronecker, OneUseDirection, Orthogonal, Rotated,
+                                        Wrapper)
+    from tensor_engine.filter_transforms import AdEMAMix
+    from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
+    gradient, sign = OneUseDirection.GRADIENT, OneUseDirection.SIGN
+    mutations = [(Identity, sign), (Identity, None), (Elementwise, None), (Elementwise, gradient),
+                 (Orthogonal, sign), (Orthogonal, None), (SignOrthogonal, gradient), (SignOrthogonal, None),
+                 (Kronecker, None), (Kronecker, sign), (Kronecker, gradient), (Rotated, None), (Rotated, sign),
+                 (Rotated, gradient), (PostSecondMoment, None), (PostSecondMoment, sign), (PostSecondMoment, gradient),
+                 (Grafted, None), (Grafted, sign), (Wrapper, None), (Wrapper, gradient), (AdEMAMix, None),
+                 (AdEMAMix, gradient), (Balanced, None), (Balanced, sign)]
+    return [pytest.param(owner, value, id=f"{owner.__name__}-{value}") for owner, value in mutations]
+
+
+@pytest.mark.parametrize("owner, value", _one_use_mutations())
+def test_one_use_mis_declarations_fail_the_check(monkeypatch, owner, value):
+    """Each declaration mutated alone (to None, or to a direction it does not make everywhere) makes the check fail."""
+    monkeypatch.setattr(owner, "one_use_direction", value)
     with pytest.raises(AssertionError):
         _check_one_use_directions()
 

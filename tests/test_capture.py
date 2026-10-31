@@ -496,13 +496,18 @@ def test_persistence_and_depth_obligations():
 
 def test_persistence_spans_only_under_a_strict_order():
     """No old momentum leaves the frame when the update's own inputs span the input space, literally R >= fan_in: "full"
-    by definition, a rank cap only where fan_in grows strictly slower than it. Equal exponents (the MLP's fixed fan_in
-    against rank one) do not decide it: W_in falls to its input law's rule; a batch-growing rank spans it."""
+    by definition, a rank cap only where fan_in grows strictly slower than it. Equal exponents (rank one against a fixed
+    fan_in) do not decide it, and an unordered rank leaves the obligation undetermined: W_h1's outcome is the ledger's
+    conditional, undetermined, derived by rank one, a batch-growing rank and "full". W_in is derived on both sides of the
+    line (the input's own frame, or spanning), so only its reason says which rule applied."""
     from tensor_engine.model_zoo.models import mlp
-    spans = "its own inputs span the input space"
-    for rank, expected in (("one", False), (Mono.of(batch=1), True), ("full", True)):
-        persistence = derive_for(mlp(), Chain(Orthogonal(rank=rank), "muon")).capture["W_in"].persistence
-        assert (spans in persistence.reason) == expected, rank
+    outcomes = {"one": Outcome.CONDITIONAL, Mono.of(batch=1): Outcome.UNDETERMINED, "full": Outcome.DERIVED}
+    for rank, expected in outcomes.items():
+        capture = derive_for(mlp(), Chain(Orthogonal(rank=rank), "muon")).capture
+        assert capture["W_h1"].persistence.outcome is expected, rank
+        assert (capture["W_h1"].persistence.stated == (MOMENTUM_LEDGER,)) == (expected is Outcome.CONDITIONAL), rank
+        spans = "its own inputs span the input space" in capture["W_in"].persistence.reason
+        assert spans == (rank != "one"), rank
 
 
 def test_executed_shared_update_counterexample():

@@ -308,7 +308,9 @@ class Transform:
     # the executed update's rows stay in the row space of its filtered gradient (`capture.py`'s rules A and B need it)
     keeps_row_space = False
     step_form: StepForm | None = None    # its step's closed form, if it is one of `StepForm`'s
-    # its first step on a rank-one gradient, if a positive multiple of G or Sign(G) (None: neither is declared)
+    # its first step on a rank-one gradient, if a positive multiple of G or Sign(G) (None: neither is declared). Declared,
+    # not read off an execution at run time: `tests/step_constants_cases.py` checks each declaration against the executed
+    # step, whereas detection selected closed forms by the proportionality of one draw
     one_use_direction: OneUseDirection | None = None
 
     def __init_subclass__(cls, **kwargs):
@@ -557,15 +559,25 @@ SGD_PEAK = Stated(
     "has not grown to its trained scale yet (its gradient is larger at init): the lr is then smaller than the training-scale "
     "gradient would give, and once the activation has grown the update is below its maximal size by the ratio (the "
     "stable step and the maximal one cannot both be met with one lr)")
+def falling_step_cap(degree: int, power: int, k: float) -> float:
+    """The largest x (x^p + eps)^((d - 1) / p) over gradients x at or below the training scale, over its value at x = 1
+    (eps = k): the peak sits at x^p = k / -d, so the cap is 1 where k >= -d and
+    (k / -d)^(1/p) ((1 + k) (-d) / ((1 - d) k))^((1 - d) / p) below it ((1 + k) / (2 sqrt k) at d = -1, p = 2)."""
+    if degree >= 0 or k <= 0:
+        raise ValueError(f"falling step cap: degree {degree} < 0 and k {k} > 0 expected")
+    if k >= -degree:
+        return 1.0
+    return (k / -degree) ** (1 / power) * ((1 + k) * -degree / ((1 - degree) * k)) ** ((1 - degree) / power)
+
+
 FALLING_STEP = Stated(
     "step falling with the gradient",
     "an update of gradient degree d < 0 is sized by the training-scale gradient, but is largest at a smaller one. Its "
     "damping, which tracks the training-scale damped quantity (degree p), caps it where that quantity meets eps: the "
-    "exponents hold, and the largest step over the training-scale one is a constant. For a step damped like Shampoo's, "
-    "x (x^p + eps)^((d - 1) / p) per direction x (a singular value: s (s^2 + eps)^-(e_left + e_right)), it is "
-    "(k / -d)^(1/p) ((1 + k) (-d) / ((1 - d) k))^((1 - d) / p), k = eps over the damped quantity per direction at the "
-    "training scale: (1 + k) / (2 sqrt k) at d = -1, p = 2. A flat rank-r gradient with eps = c ||G||_F^2 has k = c r, "
-    "so the cap is large where c r is small (eps a guard); another damping shape is capped without this number")
+    "exponents hold, and the largest step over the training-scale one is the constant `falling_step_cap(d, p, k)` for a "
+    "step damped like Shampoo's (x (x^p + eps)^((d - 1) / p) per direction x), k = eps over the damped quantity per "
+    "direction at the training scale (c r for eps = c ||G||_F^2 on a flat rank-r gradient: large where c r is small); "
+    "another damping shape is capped without this number")
 
 
 @dataclass(frozen=True)
