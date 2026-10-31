@@ -33,7 +33,7 @@ theorem master_of_momBdd (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : �
         (GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ ψ K K))) ∧
     ∀ b ≤ K, CvP (fun n => matsLaw M n)
       (fun n Ws => GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) b) (GenX.momStar mat tr σ φ ψ K b) := by
-  obtain ⟨hcl, hm⟩ := close_of_momBdd mat tr σ φ ψ hφ hψ K hB
+  obtain ⟨hcl, hm⟩ := close_of_momBdd mat tr σ φ ψ hφ hψ le_rfl hB
   have hG := GenX.good_frozen_of_jointPL mat tr σ hψ (GenX.jointPL_phiFrozen_of mat tr σ hφ) (le_refl K)
   refine ⟨fun p => StableDeg.convDeg_of_weakTailUI hG.1 (fun f L hf ε hε => ?_) p (weakTailUI_of_momBdd hB p), hm⟩
   exact Stab.avg_limit_transfer _ _ hcl _ (hG.2 (fun u => ‖u‖ ^ 2) 1 1 Stab.pseudoLipschitz_normSq) hf _

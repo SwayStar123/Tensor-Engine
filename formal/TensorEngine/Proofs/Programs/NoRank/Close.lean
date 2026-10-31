@@ -1,7 +1,8 @@
 /- NETSOR⊤+ without rank stability: the executed program stays close to its frozen program.
 
    `close_of_momBdd`: for jointly pseudo-Lipschitz φ, ψ and executed G-vars with bounded moments, every G-var column
-   is within o(1) of the frozen program's in mean square, and every moment converges to its limit. The induction
+   (up to any stage k0 ≤ K, bounded moments needed only up to k0) is within o(1) of the frozen program's in mean
+   square, and every moment converges to its limit. The induction
    over instructions is that of `GenX.frozen_close`, with the stability of `MsStab` / `AvgStab` replaced by joint
    stability along arrays with tight tails (`msToZero_jointPL`): the frozen arrays have tight tails of every order
    because they obey the master theorem at every degree, the executed ones by bounded moments. -/
@@ -41,24 +42,24 @@ lemma momBdd_restrict {k c : ℕ} (h : c ≤ k) {G : (n : ℕ) → (Idx M n → 
 
 /-- **The executed program stays close to its frozen program** when its moments are bounded: every G-var column is
     close in mean square, and every moment converges to its limit. -/
-theorem close_of_momBdd (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
-    (hB : MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws)) :
-    (∀ c : Fin K, Stab.MsToZero (fun n Ws i =>
-      GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n K Ws i c
-        - GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws i c)) ∧
-    ∀ b ≤ K, CvP (fun n => matsLaw M n) (fun n Ws => GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) b)
+theorem close_of_momBdd (hφ : JointPL φ) (hψ : JointPL ψ) {K k0 : ℕ} (hk0 : k0 ≤ K)
+    (hB : MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k0 Ws)) :
+    (∀ c : Fin k0, Stab.MsToZero (fun n Ws i =>
+      GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k0 Ws i c
+        - GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k0 Ws i c)) ∧
+    ∀ b ≤ k0, CvP (fun n => matsLaw M n) (fun n Ws => GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k0 Ws) b)
       (GenX.momStar mat tr σ φ ψ K b) := by
   have hφF : JointPL (GenX.phiFrozen mat tr σ φ ψ K) := GenX.jointPL_phiFrozen_of mat tr σ hφ
   have hGood : ∀ k ≤ K, Good (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws)
       (GenX.zG mat tr σ φ k (GenX.thetaStarG mat tr σ φ ψ K k)) := fun k hk =>
     GenX.good_frozen_of_jointPL mat tr σ hψ hφF hk
-  have hBk : ∀ k ≤ K, MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) := fun k hk => by
-    have e : (fun n (Ws : Idx M n → ℝ) i (b : Fin k) => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws i (Fin.castLE hk b))
+  have hBk : ∀ k ≤ k0, MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) := fun k hk => by
+    have e : (fun n (Ws : Idx M n → ℝ) i (b : Fin k) => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k0 Ws i (Fin.castLE hk b))
         = fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws :=
       funext fun n => funext fun Ws => GenX.gvarsT_restrictD mat tr (GenX.xM σ φ ψ) hk Ws
     exact e ▸ momBdd_restrict hk hB
   -- the moments of the executed program converge when its G-vars stay close to the frozen ones
-  have hmom : ∀ k ≤ K, (∀ c : Fin k, Stab.MsToZero (fun n Ws i =>
+  have hmom : ∀ k ≤ k0, (∀ c : Fin k, Stab.MsToZero (fun n Ws i =>
         GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws i c
           - GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws i c)) →
       ∀ b ≤ k, CvP (fun n => matsLaw M n) (fun n Ws => GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) b)
@@ -92,22 +93,22 @@ theorem close_of_momBdd (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
     obtain ⟨L, p, hpl⟩ := hψ b
     have hA := cvp_avg_jointPL hpl (m := fun n Ws (c : Fin b) => GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) c)
       (m0 := fun c : Fin b => GenX.momStar mat tr σ φ ψ K c) colsb hm
-      (weakTailUI_of_good (hGood b (hb.trans hk)) (2 * p + 1)) (weakTailUI_of_momBdd (hBk b (hb.trans hk)) (2 * p + 1))
+      (weakTailUI_of_good (hGood b ((hb.trans hk).trans hk0)) (2 * p + 1)) (weakTailUI_of_momBdd (hBk b (hb.trans hk)) (2 * p + 1))
     refine CvP.congr_lim (zero_add _) (CvP.congr (fun n Ws => ?_) (hA.add (GenX.frozen_mom_lln mat tr σ
-      (hGood b (hb.trans hk)) (LocPL.of_pl (hψ.pl_moments b _).choose_spec.choose_spec))))
+      (hGood b ((hb.trans hk).trans hk0)) (LocPL.of_pl (hψ.pl_moments b _).choose_spec.choose_spec))))
     rw [sub_add_cancel, GenX.momF_eq, dif_pos hb]
     congr 1
     refine sum_congr rfl fun i _ => ?_
     rw [← congrFun (hrP n Ws) i]
   -- stability: every G-var of the executed program stays close to the frozen one
-  have hcl := Stab.gvars_msClose' mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) (GenX.xM σ φ ψ) K
+  have hcl := Stab.gvars_msClose' mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) (GenX.xM σ φ ψ) k0
     (fun k hk hs => by
       have cols := Stab.cols_restrict mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) (GenX.xM σ φ ψ) hk.le hs
       have hm := hmom k hk.le cols
       obtain ⟨L, p, hpl⟩ := hφ k
       have h := msToZero_jointPL hpl (m := fun n Ws (c : Fin k) => GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) c)
         (m0 := fun c : Fin k => GenX.momStar mat tr σ φ ψ K c) cols (fun c => hm c c.isLt.le)
-        (weakTailUI_of_good (hGood k hk.le) (2 * p + 1)) (weakTailUI_of_momBdd (hBk k hk.le) (2 * p + 1))
+        (weakTailUI_of_good (hGood k (hk.le.trans hk0)) (2 * p + 1)) (weakTailUI_of_momBdd (hBk k hk.le) (2 * p + 1))
       refine Stab.msToZero_of_le (c := σ k ^ 2) (fun n Ws => le_of_eq ?_) h
       unfold Stab.ms
       rw [mul_div_assoc', mul_sum]
@@ -118,7 +119,7 @@ theorem close_of_momBdd (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
           = σ k * φ k (fun c : Fin k => GenX.momStar mat tr σ φ ψ K c)
             (GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws j) := by
         rw [GenX.xin_xM σ _ ψ _ le_rfl j]
-        simp only [GenX.phiFrozen, if_pos hk]
+        simp only [GenX.phiFrozen, if_pos (hk.trans_le hk0)]
         rfl
       have e2 : GenX.xin (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) k j
           = σ k * φ k (fun c : Fin k => GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) c)
@@ -130,6 +131,6 @@ theorem close_of_momBdd (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
           - GenX.xin (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) k) j ^ 2 = _
       rw [Pi.sub_apply, e1, e2]
       ring)
-  exact ⟨hcl, fun b hb => hmom K le_rfl hcl b hb⟩
+  exact ⟨hcl, fun b hb => hmom k0 le_rfl hcl b hb⟩
 
 end TensorEngine.Programs.NoRank

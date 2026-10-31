@@ -42,22 +42,34 @@ lemma avg_norm_pow_le {n K : ℕ} (G : Fin n → Fin K → ℝ) (q : ℕ) :
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool)
 
+/-- Bounded moments of every order of the first columns of the stage-K array give bounded moments of the stage-J
+    array, J ≤ K, every order. -/
+lemma momBdd_of_cols {K J : ℕ} (hJ : J ≤ K) (X : GenX.InMap)
+    (h : ∀ c : Fin K, (c : ℕ) < J → ∀ r, Stab.BddInProb fun n Ws =>
+      StableDeg.mom (2 * r) fun i => GenX.gvarsT mat tr X n K Ws i c) :
+    MomBdd (fun n Ws => GenX.gvarsT mat tr X n J Ws) := by
+  intro q
+  have hcol : ∀ k : Fin J, Stab.BddInProb fun n Ws =>
+      StableDeg.mom (2 * (q + 1)) fun i => GenX.gvarsT mat tr X n J Ws i k := by
+    intro k
+    refine (h (Fin.castLE hJ k) k.isLt (q + 1)).mono (Eventually.of_forall fun n Ws => le_of_eq ?_)
+    congr 1
+    funext i
+    exact (congrFun (congrFun (GenX.gvarsT_restrictD mat tr X hJ Ws) i) k).symm
+  exact ((tight_const (1 : ℝ)).add (Tight.sum _ fun k _ => hcol k)).mono
+    (Eventually.of_forall fun n Ws => avg_norm_pow_le (GenX.gvarsT mat tr X n J Ws) q)
+
 /-- **No transposes: bounded input mean squares give bounded moments of every order**, for any measurable input map
     (moments, outer events, anything), with no pivot or rank hypothesis. -/
 theorem momBdd_noTr (X : GenX.InMap) (hX : GenX.Meas X) (K : ℕ) (htr : ∀ k < K, tr k = false)
     (hin : ∀ k < K, Stab.BddInProb (fun n Ws => Stab.ms (GenX.xin X (GenX.gvarsT mat tr X n k Ws) k))) :
     MomBdd (fun n Ws => GenX.gvarsT mat tr X n K Ws) := by
-  intro q
-  have hcol : ∀ k : Fin K, Stab.BddInProb fun n Ws =>
-      StableDeg.mom (2 * (q + 1)) fun i => GenX.gvarsT mat tr X n K Ws i k := by
-    intro k
-    refine StableDeg.gvar_mom_bdd mat tr hX k.isLt (q + 1) ?_ fun t ht hc => ?_
-    · refine Tight.mono (Eventually.of_forall fun n Ws => le_of_eq ?_) (hin k k.isLt)
-      rw [GenX.xin_gvarsT_stage mat tr X le_rfl k.isLt.le Ws]
-      simp [ip, Stab.ms, sq]
-    · exact absurd ((GenX.cls_eq_opp_iff mat tr).1 hc).2 (by simp [htr t (ht.trans k.isLt), htr k k.isLt])
-  exact ((tight_const (1 : ℝ)).add (Tight.sum _ fun k _ => hcol k)).mono
-    (Eventually.of_forall fun n Ws => avg_norm_pow_le (GenX.gvarsT mat tr X n K Ws) q)
+  refine momBdd_of_cols mat tr le_rfl X fun k _ r => ?_
+  refine StableDeg.gvar_mom_bdd mat tr hX k.isLt r ?_ fun t ht hc => ?_
+  · refine Tight.mono (Eventually.of_forall fun n Ws => le_of_eq ?_) (hin k k.isLt)
+    rw [GenX.xin_gvarsT_stage mat tr X le_rfl k.isLt.le Ws]
+    simp [ip, Stab.ms, sq]
+  · exact absurd ((GenX.cls_eq_opp_iff mat tr).1 hc).2 (by simp [htr t (ht.trans k.isLt), htr k k.isLt])
 
 variable (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
 

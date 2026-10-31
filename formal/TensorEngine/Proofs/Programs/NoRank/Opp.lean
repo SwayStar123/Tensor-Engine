@@ -9,7 +9,9 @@
    instability is allowed at every use that no later opposite use reads; programs without transposes and rank-stable
    programs are special cases. -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Programs.NoRank.Forward
 import TensorEngine.Proofs.Programs.NoRank.Master
+import TensorEngine.Proofs.Programs.NoRank.Pivot
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
@@ -35,7 +37,46 @@ lemma rankStableOpp_of_noTr {K : ℕ} (htr : ∀ k < K, tr k = false) : RankStab
 /-- **Bounded moments under `RankStableOpp`.** -/
 theorem momBdd_of_rankStableOpp (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : ℕ)
     (hRS : RankStableOpp mat tr σ φ ψ K) : MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) := by
-  sorry
+  have hX := GenX.meas_xM σ hφ hψ
+  refine momBdd_of_cols mat tr le_rfl _ fun c hcK r => ?_
+  -- strong induction over the column c: the moments of the earlier columns are bounded
+  obtain ⟨c, hc⟩ := c
+  clear hcK
+  induction c using Nat.strong_induction_on generalizing r with
+  | _ c ih =>
+  have hB : ∀ J ≤ c, MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n J Ws) := fun J hJ =>
+    momBdd_of_cols mat tr (hJ.trans hc.le) _ fun k hk r => ih k (hk.trans_le hJ) r k.isLt
+  -- every earlier pivot of the opposite class of c is nonzero in the limit or has a zero empirical pivot w.h.p.
+  have hOpp : ∀ v < c, cls mat tr v = oppClass mat tr c →
+      cholRec (cls mat tr) (GenX.gramG mat tr σ φ v (GenX.thetaStarG mat tr σ φ ψ K v)) v v ≠ 0 ∨
+        Tendsto (fun n => matsLaw M n {Ws | GenX.empPivot mat tr σ φ ψ n v Ws ≠ 0}) atTop (𝓝 0) := by
+    intro v hv hcv
+    obtain ⟨hm, htr⟩ := (GenX.cls_eq_opp_iff mat tr).1 hcv
+    by_cases h0 : cholRec (cls mat tr) (GenX.gramG mat tr σ φ v (GenX.thetaStarG mat tr σ φ ψ K v)) v v = 0
+    · exact Or.inr (hRS v c hv hc hm htr h0)
+    · exact Or.inl h0
+  refine StableDeg.gvar_mom_bdd mat tr hX hc r ?_ fun t ht hct => ?_
+  · refine Tight.mono (Eventually.of_forall fun n Ws => le_of_eq ?_) (tight_ms_xin (σ := σ) hφ hψ (hB c le_rfl))
+    rw [GenX.xin_gvarsT_stage mat tr _ le_rfl hc.le Ws]
+    simp [ip, Stab.ms, sq]
+  · refine StableDeg.gsDir_mom_bdd (x := fun n Ws => GenX.xin (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws))
+      (cls mat tr) t r (fun u hu hcu => ?_) fun u hu hcu => ?_
+    · have huc : u ≤ c := (hu.trans ht.le)
+      have hx : ∀ n (Ws : Idx M n → ℝ), GenX.xin (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) u
+          = GenX.xin (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n u Ws) u := fun n Ws =>
+        GenX.xin_gvarsT_stage mat tr _ le_rfl (huc.trans hc.le) Ws
+      refine ⟨Tight.mono (Eventually.of_forall fun n Ws => le_of_eq (by rw [hx])) (tight_mom_xin (σ := σ) hφ hψ (hB u huc) (2 * r)),
+        Tight.mono (Eventually.of_forall fun n Ws => le_of_eq ?_) (tight_ms_xin (σ := σ) hφ hψ (hB u huc))⟩
+      rw [hx]
+      simp [ip, Stab.ms, sq]
+    · have huc : u < c := lt_of_le_of_lt hu ht
+      have hnrm : ∀ n (Ws : Idx M n → ℝ), gsNrm (cls mat tr) (GenX.xin (GenX.xM σ φ ψ)
+          (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws)) u = GenX.empPivot mat tr σ φ ψ n u Ws := fun n Ws => by
+        rw [GenX.nrm_eq_chol mat tr σ φ ψ, GenX.empPivot_stage mat tr σ φ ψ (huc.le.trans hc.le) Ws]
+      have hcu' : cls mat tr u = oppClass mat tr c := hcu.trans hct
+      refine Tight.mono (Eventually.of_forall fun n Ws => le_of_eq (by rw [hnrm])) ?_
+      exact bddInProb_inv_empPivot mat tr σ hφ hψ (huc.le.trans hc.le) (hB u huc.le)
+        (fun v hv hcv => hOpp v (hv.trans huc) (hcv.trans hcu')) (hOpp u huc hcu')
 
 /-- **NETSOR⊤+ master theorem at every degree and every moment, rank stability only where an opposite use reads the
     directions.** -/

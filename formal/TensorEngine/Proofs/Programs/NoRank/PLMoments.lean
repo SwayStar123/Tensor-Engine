@@ -5,6 +5,7 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NoRank.Defs
 import TensorEngine.Proofs.Programs.General.X.MMom
 import TensorEngine.Proofs.Programs.Stability.Transfer
+import TensorEngine.Proofs.StableDegree.Moments.Alg
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
@@ -110,13 +111,19 @@ lemma tight_momF (hψ : GenX.JointPL ψ) {K : ℕ} {G : (n : ℕ) → (Idx M n �
   gcongr
   simpa using abs_sum_le_sum_abs _ _
 
+/-- Every empirical moment of the stage-K input x̃^K of a bounded-moment stage-K array is bounded in probability. -/
+lemma tight_mom_xin (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) {K : ℕ}
+    {G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin K → ℝ} (hG : MomBdd G) (q : ℕ) :
+    Stab.BddInProb fun n Ws => StableDeg.mom q (GenX.xin (GenX.xM σ φ ψ) (G n Ws) K) := by
+  have h := (tight_avg_pl le_rfl (hφ K) hG (m := fun n Ws c => GenX.momF ψ (G n Ws) c)
+    (fun c => tight_momF hψ hG c c.isLt.le) q).const_mul (a := |σ K| ^ q) (by positivity)
+  refine h.mono (Eventually.of_forall fun n Ws => le_of_eq ?_)
+  simp only [StableDeg.mom, GenX.xin_xM σ φ ψ (G n Ws) le_rfl, abs_mul, mul_pow, ← mul_sum, mul_div_assoc]
+
 /-- The mean square of the stage-K input x̃^K of a bounded-moment stage-K array is bounded in probability. -/
 lemma tight_ms_xin (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) {K : ℕ}
     {G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin K → ℝ} (hG : MomBdd G) :
-    Stab.BddInProb fun n Ws => Stab.ms (GenX.xin (GenX.xM σ φ ψ) (G n Ws) K) := by
-  have h := (tight_avg_pl le_rfl (hφ K) hG (m := fun n Ws c => GenX.momF ψ (G n Ws) c)
-    (fun c => tight_momF hψ hG c c.isLt.le) 2).const_mul (a := σ K ^ 2) (sq_nonneg _)
-  refine h.mono (Eventually.of_forall fun n Ws => le_of_eq ?_)
-  simp only [Stab.ms, GenX.xin_xM σ φ ψ (G n Ws) le_rfl, mul_pow, sq_abs, ← mul_sum, mul_div_assoc]
+    Stab.BddInProb fun n Ws => Stab.ms (GenX.xin (GenX.xM σ φ ψ) (G n Ws) K) :=
+  (tight_mom_xin (σ := σ) hφ hψ hG 2).mono (Eventually.of_forall fun n Ws => by simp [Stab.ms, StableDeg.mom])
 
 end TensorEngine.Programs.NoRank
