@@ -1,4 +1,7 @@
 # Done
+- **Lint: depth-vanishing blocks (2026-10-31).** `fading`: per stream update, the L blocks' writes summed at init and
+  per step by its primitive (`Primitive.depth_share`; residual: CLT at init, coherent bound per step), reported where
+  the larger vanishes from the trained stream on some ray; updates without a derived sum are reported unchecked.
 - **Lint: starved parameters (2026-10-31).** `lint` reports each group of trainable parameters whose data exposure (`Rule.exposure`, e.g. routed experts' k/N) vanishes on a ray, with the stated assumptions it rests on; a constant exposure below 1 is silent (an O(1) constant in the rules).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);

@@ -3,20 +3,23 @@
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
 stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
-degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`),
-parameters whose data exposure vanishes with scale (`starved`: routed experts), and coefficients the theory leaves
-undetermined (`parameterize`).
+degenerate reads and the diagnostic ones, e.g. head collapse), residual blocks that together vanish from the trained
+stream (`_fading`), tensors that do not learn (`Derivation.lazy`), parameters whose data exposure vanishes with
+scale (`starved`: routed experts), and coefficients the theory leaves undetermined (`parameterize`).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
 
 from .assumptions import Assumptions
+from . import solve
 from .calculus import ADAM
-from .exponents import ONE, ray_label, witness
+from .exponents import ONE, mono_max, ray_label, witness
+from .primitives import of
+from .roles import blocks
 from .sde import Undetermined
 
-KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "starved", "undetermined")      # by severity
+KINDS = ("unchecked", "dead", "conflict", "vanishing", "fading", "lazy", "starved", "undetermined")      # by severity
 
 
 @dataclass(frozen=True)
@@ -50,7 +53,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
     found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
-             *_lazy(graph, derivation), *_starved(graph, rules), *_undetermined(rules)]
+             *_fading(graph, derivation), *_lazy(graph, derivation), *_starved(graph, rules), *_undetermined(rules)]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 
@@ -126,6 +129,48 @@ def _vanishing(graph, derivation) -> list[Finding]:
                    "(graph.scale) in front of it")
         found.append(Finding("vanishing", params, reason,
                              f"the read is {read.scale(derivation)}, vanishing on the ray {ray_label(ray)}", fix))
+    return found
+
+
+def _fading(graph, derivation) -> list[Finding]:
+    """Stream updates whose L blocks' writes vanish from the trained stream, on any ray: the larger of the writes summed
+    at init and per step (`Primitive.depth_share`), relative to the stream's trained scale. The findings are relative
+    to the engine's per-block exponents; only the trained share counts (at the derived alpha = 1 the init sum
+    vanishes by design while the updates make up the stream). An update whose sum is not derived is reported as
+    unchecked."""
+    found, block = [], blocks(graph)
+    for op in graph.ops:
+        if of(op).stream_role != "update":
+            continue
+        start = graph.stream_of(op.output).producer
+        out, name = op.output.name, start.output.name
+        share = of(op).depth_share(op, derivation)
+        if isinstance(share, str):
+            found.append(Finding("unchecked", (), f"the blocks' share of stream {name!r} at {out!r}: {share}",
+                                 "blocks' share of the stream not checked",
+                                 f"none in the model; the engine needs a depth sum for {op.kind} "
+                                 "(`Primitive.depth_share`)"))
+            continue
+        summed = mono_max([s for s in (share.init, share.change) if s is not None]) - derivation.trained(out)
+        ray = witness(ONE, summed)
+        if ray is None:
+            continue
+        write, depth = share.write.name, of(start).stream_depth(start)
+        forward, delta = derivation.forward, derivation.delta
+        step, step_sum = "no change", "no change per step"
+        if share.change is not None:
+            step = str(share.factor + delta[write] - delta[out])
+            step_sum = f"{share.change - delta[out]} per step ({share.change_reading})"
+        within = {id(o) for o in block[name].ops}
+        params = solve._upstream_params([share.write], within) - solve._upstream_params([share.stream], within)
+        found.append(Finding(
+            "fading", tuple(sorted(params)),
+            f"the {depth} blocks of {op.kind} {out!r} (writing {write!r}) vanish from the trained stream {name!r}",
+            f"per block {share.factor + forward[write] - forward[out]} of the stream at init and {step} per step; "
+            f"summed over the {depth} blocks {share.init - forward[out]} at init ({share.init_reading}) and "
+            f"{step_sum}: {summed} of the trained stream, vanishing on the ray {ray_label(ray)}",
+            f"let the engine derive the factor of {out!r} (scale=None), or fix one at which each block's change is "
+            f"Theta(1/{depth}) of the stream's (the depth budget)"))
     return found
 
 
