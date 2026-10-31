@@ -15,9 +15,11 @@ variable {M n : ℕ}
 /-- The entries outside block m. -/
 abbrev Rest (M n : ℕ) (m : Fin M) : Type := {e : Idx M n // ¬e.1 = m}
 
+/-- One row of n iid μ entries. -/
+def rowLaw (μ : Measure ℝ) (n : ℕ) : Measure (Fin n → ℝ) := Measure.pi fun _ => μ
+
 /-- An n × n array with iid μ entries, as n iid rows. -/
-def blockLaw (μ : Measure ℝ) (n : ℕ) : Measure (Fin n → Fin n → ℝ) :=
-  Measure.pi fun _ => Measure.pi fun _ => μ
+def blockLaw (μ : Measure ℝ) (n : ℕ) : Measure (Fin n → Fin n → ℝ) := Measure.pi fun _ => rowLaw μ n
 
 /-- The entries outside block m, iid μ. -/
 def restLaw (μ : Measure ℝ) (M n : ℕ) (m : Fin M) : Measure (Rest M n m → ℝ) :=
@@ -64,6 +66,10 @@ section Law
 
 variable (μ : Measure ℝ) [IsProbabilityMeasure μ]
 
+instance : IsProbabilityMeasure (rowLaw μ n) := by
+  unfold rowLaw
+  infer_instance
+
 instance : IsProbabilityMeasure (blockLaw μ n) := by
   unfold blockLaw
   infer_instance
@@ -76,7 +82,7 @@ lemma measurePreserving_curry :
     MeasurePreserving (MeasurableEquiv.curry (Fin n) (Fin n) ℝ) (Measure.pi fun _ => μ) (blockLaw μ n) where
   measurable := (MeasurableEquiv.curry (Fin n) (Fin n) ℝ).measurable
   map_eq := by
-    rw [← Measure.infinitePi_eq_pi, blockLaw]
+    rw [← Measure.infinitePi_eq_pi, blockLaw, rowLaw]
     simpa only [Measure.infinitePi_eq_pi] using Measure.infinitePi_map_curry (fun (_ : Fin n) (_ : Fin n) => μ)
 
 /-- `iidLaw` is the product of the law of block m and the law of the other entries. -/

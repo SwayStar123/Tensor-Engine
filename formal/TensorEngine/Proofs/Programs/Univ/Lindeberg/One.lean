@@ -33,13 +33,24 @@ lemma integrable_remainder (hf : ContDiff ℝ 3 f) (hM : ∀ t, |iteratedDeriv 3
     exact (hf.continuous.sub (by fun_prop)).aestronglyMeasurable
   · simpa only [Real.norm_eq_abs] using abs_remainder_le hf hM x
 
+lemma abs_integral_remainder_le (hf : ContDiff ℝ 3 f) (hM : ∀ t, |iteratedDeriv 3 f t| ≤ M * (1 + |t|) ^ p)
+    (h3 : Integrable (tailWeight p) μ) : |∫ x, (f x - taylor2 f x) ∂μ| ≤ M / 6 * ∫ x, tailWeight p x ∂μ := by
+  rw [← integral_const_mul]
+  refine (abs_integral_le_integral_abs).trans (integral_mono (integrable_remainder hf hM h3).abs
+    (h3.const_mul _) fun x => abs_remainder_le hf hM x)
+
 variable [IsProbabilityMeasure μ]
 
 lemma integral_taylor2 (h1 : Integrable (fun x : ℝ => x) μ) (h2 : Integrable (fun x : ℝ => x ^ 2) μ) :
     ∫ x, taylor2 f x ∂μ = f 0 + iteratedDeriv 1 f 0 * ∫ x, x ∂μ + iteratedDeriv 2 f 0 / 2 * ∫ x, x ^ 2 ∂μ := by
-  unfold taylor2
-  rw [integral_add ((integrable_const _).add (h1.const_mul _)) (h2.const_mul _),
-    integral_add (integrable_const _) (h1.const_mul _), integral_const_mul, integral_const_mul]
+  have hc : Integrable (fun _ : ℝ => f 0) μ := integrable_const _
+  have h1' := h1.const_mul (iteratedDeriv 1 f 0)
+  have h2' := h2.const_mul (iteratedDeriv 2 f 0 / 2)
+  have h := integral_add (hc.add h1') h2'
+  have h' := integral_add hc h1'
+  simp only [Pi.add_apply] at h h'
+  simp only [taylor2]
+  rw [h, h', integral_const_mul, integral_const_mul]
   simp
 
 lemma integral_split (hf : ContDiff ℝ 3 f) (hM : ∀ t, |iteratedDeriv 3 f t| ≤ M * (1 + |t|) ^ p)
@@ -52,12 +63,6 @@ lemma integral_split (hf : ContDiff ℝ 3 f) (hM : ∀ t, |iteratedDeriv 3 f t| 
     exact ((integrable_const _).add (h1.const_mul _)).add (h2.const_mul _)
   rw [← integral_taylor2 h1 h2, ← integral_add hP (integrable_remainder hf hM h3)]
   simp
-
-lemma abs_integral_remainder_le (hf : ContDiff ℝ 3 f) (hM : ∀ t, |iteratedDeriv 3 f t| ≤ M * (1 + |t|) ^ p)
-    (h3 : Integrable (tailWeight p) μ) : |∫ x, (f x - taylor2 f x) ∂μ| ≤ M / 6 * ∫ x, tailWeight p x ∂μ := by
-  rw [← integral_const_mul]
-  refine (abs_integral_le_integral_abs).trans (integral_mono (integrable_remainder hf hM h3).abs
-    (h3.const_mul _) fun x => abs_remainder_le hf hM x)
 
 end
 

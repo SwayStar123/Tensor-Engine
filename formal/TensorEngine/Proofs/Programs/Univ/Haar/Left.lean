@@ -19,9 +19,10 @@ theorem gaussMat_map_mul (hU : U ∈ Matrix.orthogonalGroup (Fin n) ℝ) :
   have : ((U * ·) ∘ ofCols) = ofCols ∘ fun (C : Fin n → E n) j => R (C j) := by
     funext C
     exact mul_ofCols hU C
-  rw [this, ← Measure.map_map measurable_ofCols (measurable_pi_iff.2 fun j =>
-    R.continuous.measurable.comp (measurable_pi_apply j)), Measure.pi_map_pi fun _ =>
-    R.continuous.measurable.aemeasurable]
+  have hmeas : Measurable fun (C : Fin n → E n) j => R (C j) :=
+    measurable_pi_iff.2 fun j => R.continuous.measurable.comp (measurable_pi_apply j)
+  rw [this, ← Measure.map_map measurable_ofCols hmeas,
+    Measure.pi_map_pi (f := fun _ => R) fun _ => R.continuous.measurable.aemeasurable]
   simp [hR]
 
 /-- Left invariance of the law of the orthogonal init. -/
