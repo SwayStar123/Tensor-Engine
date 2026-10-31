@@ -95,38 +95,43 @@ variable {μ : Measure α} {μ' : Measure β} [IsProbabilityMeasure μ] [IsProba
 lemma L2Vec.integrable (hL : L2Vec μ L) (p : Fin P) : Integrable (fun ξ => L ξ p) μ :=
   (hL.memLp p).integrable one_le_two
 
+omit [IsProbabilityMeasure μ] in
 lemma L2Vec.integrable_mul (hL : L2Vec μ L) (p q : Fin P) : Integrable (fun ξ => L ξ p * L ξ q) μ :=
   (hL.memLp p).integrable_mul (hL.memLp q)
 
+omit [IsProbabilityMeasure μ] in
 lemma L2Vec.measurable_coord (hL : L2Vec μ L) (p : Fin P) : Measurable fun ξ => L ξ p :=
   (measurable_pi_apply p).comp hL.meas
 
+omit [IsProbabilityMeasure μ] [IsProbabilityMeasure μ'] in
 lemma measurable_pairing (hL : L2Vec μ L) (hR : L2Vec μ' R) : Measurable (pairing L R) :=
   Finset.measurable_sum _ fun p _ =>
     ((hL.measurable_coord p).comp measurable_fst).mul ((hR.measurable_coord p).comp measurable_snd)
 
 lemma integrable_pairing (hL : L2Vec μ L) (hR : L2Vec μ' R) : Integrable (pairing L R) (μ.prod μ') :=
-  integrable_finset_sum _ fun p _ => (hL.integrable p).mul_prod (hR.integrable p)
+  integrable_finsetSum _ fun p _ => (hL.integrable p).mul_prod (hR.integrable p)
 
+omit [MeasurableSpace α] [MeasurableSpace β] in
 lemma pairing_sq (z : α × β) :
     pairing L R z ^ 2 = ∑ p, ∑ q, (L z.1 p * L z.1 q) * (R z.2 p * R z.2 q) := by
   rw [sq, pairing, Finset.sum_mul_sum]
   refine Finset.sum_congr rfl fun p _ => Finset.sum_congr rfl fun q _ => by ring
 
+omit [IsProbabilityMeasure μ] in
 lemma integrable_pairing_sq (hL : L2Vec μ L) (hR : L2Vec μ' R) :
     Integrable (fun z => pairing L R z ^ 2) (μ.prod μ') := by
   simp_rw [pairing_sq]
-  exact integrable_finset_sum _ fun p _ => integrable_finset_sum _ fun q _ =>
+  exact integrable_finsetSum _ fun p _ => integrable_finsetSum _ fun q _ =>
     (hL.integrable_mul p q).mul_prod (hR.integrable_mul p q)
 
 /-- **E[G²] = Σ_pq E[L_p L_q] E[R_p R_q]** (Fubini on the product of the two laws). -/
 lemma integral_pairing_sq (hL : L2Vec μ L) (hR : L2Vec μ' R) :
     ∫ z, pairing L R z ^ 2 ∂μ.prod μ' = ∑ p, ∑ q, (∫ ξ, L ξ p * L ξ q ∂μ) * ∫ ξ', R ξ' p * R ξ' q ∂μ' := by
   simp_rw [pairing_sq]
-  rw [integral_finset_sum _ fun p _ => integrable_finset_sum _ fun q _ =>
+  rw [integral_finsetSum _ fun p _ => integrable_finsetSum _ fun q _ =>
     (hL.integrable_mul p q).mul_prod (hR.integrable_mul p q)]
   refine Finset.sum_congr rfl fun p _ => ?_
-  rw [integral_finset_sum _ fun q _ => (hL.integrable_mul p q).mul_prod (hR.integrable_mul p q)]
+  rw [integral_finsetSum _ fun q _ => (hL.integrable_mul p q).mul_prod (hR.integrable_mul p q)]
   exact Finset.sum_congr rfl fun q _ => integral_prod_mul (fun ξ => L ξ p * L ξ q) fun ξ' => R ξ' p * R ξ' q
 
 variable {c : AdamMlp.Cfg}
@@ -134,15 +139,15 @@ variable {c : AdamMlp.Cfg}
 lemma integrable_adS₁_mul (h : StepReg c) {γ : Type*} [MeasurableSpace γ] {ν : Measure γ} {G f : γ → ℝ}
     (hG : Measurable G) (hf : Integrable f ν) : Integrable (fun x => adS₁ c (G x) * f x) ν :=
   hf.bdd_mul ((continuous_adS₁ c h).measurable.comp hG).aestronglyMeasurable
-    ⟨1, fun x => by simpa using abs_adS₁_le c h (G x)⟩
+    (Filter.Eventually.of_forall fun x => by simpa using abs_adS₁_le c h (G x))
 
 /-- **E[adS₁(G) G] > 0 ↔ E[G²] > 0**: both say that G is not a.e. zero. -/
 theorem integral_adS₁_mul_pairing_pos_iff (h : StepReg c) (hL : L2Vec μ L) (hR : L2Vec μ' R) :
     0 < ∫ z, adS₁ c (pairing L R z) * pairing L R z ∂μ.prod μ' ↔ 0 < ∫ z, pairing L R z ^ 2 ∂μ.prod μ' := by
   have hG := measurable_pairing hL hR
   have hsq : 0 ≤ fun z : α × β => pairing L R z ^ 2 := fun z => sq_nonneg _
-  have hge : 0 ≤ fun z : α × β => adS₁ c (pairing L R z) * pairing L R z := fun z => by
-    simpa only [mul_comm] using mul_adS₁_nonneg c h (pairing L R z)
+  have hge : 0 ≤ fun z : α × β => adS₁ c (pairing L R z) * pairing L R z := fun z =>
+    (mul_comm (pairing L R z) _ ▸ mul_adS₁_nonneg c h (pairing L R z) :)
   rw [integral_pos_iff_support_of_nonneg hge (integrable_adS₁_mul h hG (integrable_pairing hL hR)),
     integral_pos_iff_support_of_nonneg hsq (integrable_pairing_sq hL hR)]
   have e : Function.support (fun z : α × β => adS₁ c (pairing L R z) * pairing L R z)
@@ -160,6 +165,7 @@ theorem integral_adS₁_mul_pairing_pos_iff_gram (h : StepReg c) (hL : L2Vec μ 
 
 /-! ### The own-update vector -/
 
+omit [IsProbabilityMeasure μ] in
 lemma integrable_ownVec_integrand (h : StepReg c) (hL : L2Vec μ L) (hR : L2Vec μ' R) (ξ : α) (p : Fin P) :
     Integrable (fun ξ' => adS₁ c (pairing L R (ξ, ξ')) * R ξ' p) μ' :=
   integrable_adS₁_mul h (G := fun ξ' => pairing L R (ξ, ξ'))
@@ -172,11 +178,12 @@ theorem integral_dot_ownVec (h : StepReg c) (hL : L2Vec μ L) (hR : L2Vec μ' R)
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
   simp only [ownVec]
   simp_rw [← integral_const_mul]
-  rw [← integral_finset_sum _ fun p _ => (integrable_ownVec_integrand h hL hR ξ p).const_mul _]
+  rw [← integral_finsetSum _ fun p _ => (integrable_ownVec_integrand h hL hR ξ p).const_mul _]
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ' => ?_)
   simp only [pairing, Finset.mul_sum]
   exact Finset.sum_congr rfl fun p _ => by ring
 
+omit [IsProbabilityMeasure μ] in
 lemma measurable_ownVec (h : StepReg c) (hL : L2Vec μ L) (hR : L2Vec μ' R) (p : Fin P) :
     Measurable fun ξ => ownVec c μ' L R ξ p := by
   have hf : Measurable fun z : α × β => adS₁ c (pairing L R z) * R z.2 p :=
@@ -184,10 +191,12 @@ lemma measurable_ownVec (h : StepReg c) (hL : L2Vec μ L) (hR : L2Vec μ' R) (p 
       ((hR.measurable_coord p).comp measurable_snd)
   exact (hf.stronglyMeasurable.integral_prod_right' (ν := μ')).measurable
 
+omit [MeasurableSpace α] in
 lemma abs_ownVec_le (h : StepReg c) (hR : L2Vec μ' R) (ξ : α) (p : Fin P) :
     |ownVec c μ' L R ξ p| ≤ ∫ ξ', |R ξ' p| ∂μ' := by
   refine (abs_integral_le_integral_abs).trans (integral_mono_of_nonneg (Filter.Eventually.of_forall fun _ => abs_nonneg _)
     (hR.integrable p).abs (Filter.Eventually.of_forall fun ξ' => ?_))
+  change |adS₁ c (pairing L R (ξ, ξ')) * R ξ' p| ≤ |R ξ' p|
   rw [abs_mul]
   exact mul_le_of_le_one_left (abs_nonneg _) (abs_adS₁_le c h _)
 
@@ -207,7 +216,7 @@ theorem integral_ownVec_sq_pos (h : StepReg c) (hL : L2Vec μ L) (hR : L2Vec μ'
     (hpos : 0 < ∑ p, ∑ q, (∫ ξ, L ξ p * L ξ q ∂μ) * ∫ ξ', R ξ' p * R ξ' q ∂μ') :
     0 < ∫ ξ, ∑ p, ownVec c μ' L R ξ p ^ 2 ∂μ := by
   have hint : Integrable (fun ξ => ∑ p, ownVec c μ' L R ξ p ^ 2) μ := by
-    refine integrable_finset_sum _ fun p _ => ?_
+    refine integrable_finsetSum _ fun p _ => ?_
     refine Integrable.of_bound ((measurable_ownVec h hL hR p).pow_const 2).aestronglyMeasurable
       ((∫ ξ', |R ξ' p| ∂μ') ^ 2) (Filter.Eventually.of_forall fun ξ => ?_)
     rw [Real.norm_eq_abs, abs_pow]
