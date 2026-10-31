@@ -18,6 +18,9 @@ instance : LE QC := ⟨fun x y => x.L ≤ y.L ∧ x.p ≤ y.p ∧ x.g ≤ y.g⟩
 
 lemma QC.le_def {x y : QC} : x ≤ y ↔ x.L ≤ y.L ∧ x.p ≤ y.p ∧ x.g ≤ y.g := Iff.rfl
 
+lemma QC.le_trans {x y z : QC} (h1 : x ≤ y) (h2 : y ≤ z) : x ≤ z :=
+  ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.trans h2.2.2⟩
+
 lemma le_qMax_left (x y : QC) : x ≤ qMax x y := ⟨le_max_left _ _, le_max_left _ _, le_max_left _ _⟩
 
 lemma le_qMax_right (x y : QC) : y ≤ qMax x y := ⟨le_max_right _ _, le_max_right _ _, le_max_right _ _⟩

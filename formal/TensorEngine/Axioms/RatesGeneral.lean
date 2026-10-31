@@ -14,7 +14,6 @@ namespace TensorEngine
 #print axioms rate_to_width_identity_holds
 #print axioms mse_window_identity_holds
 #print axioms RatesGen.lln_rate
-#print axioms RatesGen.cholRec_cvr
 #print axioms RatesGen.cholRec_cvr_rank
 #print axioms RatesGen.pivot_cvr_last
 #print axioms RatesGen.diag_cvr

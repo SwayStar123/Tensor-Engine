@@ -43,42 +43,6 @@ lemma abs_sqrt_avg_sq_sub_le {n : ℕ} (hn : 0 < n) (a b : Fin n → ℝ) :
   rw [e] at h2
   exact abs_sub_le_iff.2 ⟨by linarith [key a b], by linarith⟩
 
-/-! ### Chebyshev for row averages (as in `Gauss.lean`, where these helpers are private) -/
-
-section Cheb
-
-variable {m : ℕ}
-
-private lemma integrable_of_bound' {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} {g : ℕ}
-    (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ g) : Integrable f (stdPi m) :=
-  Integrable.mono' ((integrable_one_add_norm_pow m g).const_mul C) hf.aestronglyMeasurable
-    (Filter.Eventually.of_forall fun e => by rw [Real.norm_eq_abs]; exact h e)
-
-private lemma integral_le_of_bound' {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} (hC : 0 ≤ C) {g : ℕ}
-    (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ g) : ∫ e, f e ∂(stdPi m) ≤ C * gm m g :=
-  calc ∫ e, f e ∂(stdPi m) ≤ ∫ e, C * (1 + ‖e‖) ^ g ∂(stdPi m) :=
-        integral_mono (integrable_of_bound' hf h) ((integrable_one_add_norm_pow m g).const_mul C)
-          fun e => (le_abs_self _).trans (h e)
-    _ = C * ∫ e, (1 + ‖e‖) ^ g ∂(stdPi m) := integral_const_mul _ _
-    _ ≤ C * gm m g := mul_le_mul_of_nonneg_left (integral_one_add_norm_pow_le m g) hC
-
-/-- Chebyshev for the row average of a polynomially bounded continuous f. -/
-private lemma cheb_tail' {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} {g : ℕ}
-    (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ g) {n : ℕ} (hn : 0 < n) {ε : ℝ} (hε : 0 < ε) :
-    Limits.weightLaw n m {E | ε ≤ |(∑ i, f (E i)) / n - ∫ e, f e ∂(stdPi m)|}
-      ≤ ENNReal.ofReal (C ^ 2 * gm m (2 * g) / (n * ε ^ 2)) := by
-  have hsq : ∀ e, |f e ^ 2| ≤ C ^ 2 * (1 + ‖e‖) ^ (2 * g) := fun e => by
-    rw [abs_pow, mul_comm 2 g, pow_mul, ← mul_pow]
-    exact pow_le_pow_left₀ (abs_nonneg _) (h e) 2
-  have hmem : MemLp f 2 (stdPi m) :=
-    (memLp_two_iff_integrable_sq hf.aestronglyMeasurable).2 (integrable_of_bound' (hf.pow 2) hsq)
-  refine (Programs.lln_pi_gen (stdPi m) hmem hn hε).trans (ENNReal.ofReal_le_ofReal ?_)
-  gcongr
-  exact (variance_le_expectation_sq hf.aestronglyMeasurable).trans
-    (integral_le_of_bound' (hf.pow 2) (sq_nonneg C) hsq)
-
-end Cheb
-
 /-- A continuous f with E f² = 0 under the standard Gaussian vanishes identically (the Gaussian charges open sets). -/
 lemma eq_zero_of_integral_sq {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} {g : ℕ}
     (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ g) (h0 : ∫ ξ, f ξ ^ 2 ∂(stdPi m) = 0) : ∀ e, f e = 0 := by
@@ -87,7 +51,7 @@ lemma eq_zero_of_integral_sq {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : Conti
     exact pow_le_pow_left₀ (abs_nonneg _) (h e) 2
   have := Programs.GenX.isOpenPosMeasure_stdPi m
   have hae : (fun ξ => f ξ ^ 2) =ᵐ[stdPi m] 0 :=
-    (integral_eq_zero_iff_of_nonneg (fun ξ => sq_nonneg _) (integrable_of_bound' (hf.pow 2) hsq)).1 h0
+    (integral_eq_zero_iff_of_nonneg (fun ξ => sq_nonneg _) (integrable_of_bound (hf.pow 2) hsq)).1 h0
   have hz : f ^ 2 = 0 := (Continuous.ae_eq_iff_eq (stdPi m) (hf.pow 2) continuous_zero).1 hae
   exact fun e => pow_eq_zero_iff two_ne_zero |>.1 (congrFun hz e)
 
@@ -125,7 +89,7 @@ theorem diag_cvr {R : Θ' → (Fin m → ℝ) → ℝ} {θ₀ : Θ'} {c : QC} (h
     show (1 + 2 * ‖e‖) ^ (2 * c.p) ≤ _
     gcongr
     linarith [norm_nonneg e]
-  have hmB := integral_le_of_bound' hB2c (by positivity) hB2b
+  have hmB := integral_le_of_bound hB2c (by positivity) hB2b
   have hgp := gm_nonneg m (2 * c.p)
   have hg4 := gm_nonneg m (4 * c.g)
   have hg4p := gm_nonneg m (4 * c.p)
@@ -150,7 +114,7 @@ theorem diag_cvr {R : Θ' → (Fin m → ℝ) → ℝ} {θ₀ : Θ'} {c : QC} (h
     show 1 ≤ |‖θ n E - θ₀‖ - 0|
     simpa using hE'
   have h2 : μ S2 ≤ ENNReal.ofReal ((4 ^ c.p) ^ 2 * gm m (2 * (2 * c.p)) / (n * 1 ^ 2)) :=
-    cheb_tail' hB2c hB2b hn one_pos
+    cheb_tail hB2c hB2b hn one_pos
   have h3 : μ S3 ≤ ENNReal.ofReal (4 * c.L ^ 4 * gm m (4 * c.g) / lam ^ 2 / (n * t ^ 2)) := by
     rcases hpiv0 with h0 | hlm
     · have hz : ∀ e, R θ₀ e = 0 := eq_zero_of_integral_sq hcont hgr0 (by rw [hL, h0]; ring)
@@ -168,7 +132,7 @@ theorem diag_cvr {R : Θ' → (Fin m → ℝ) → ℝ} {θ₀ : Θ'} {c : QC} (h
         have : t / 2 * Ls ≤ |Q0 E - Ls| * Ls := mul_le_mul_of_nonneg_right hE hL0
         have h' : t / 2 * Ls ≤ |(∑ i, R θ₀ (E i) ^ 2) / n - ∫ e, R θ₀ e ^ 2 ∂(stdPi m)| := this.trans h
         nlinarith
-      have hb := cheb_tail' (f := fun e => R θ₀ e ^ 2) (hcont.pow 2) (C := c.L ^ 2) (g := 2 * c.g)
+      have hb := cheb_tail (f := fun e => R θ₀ e ^ 2) (hcont.pow 2) (C := c.L ^ 2) (g := 2 * c.g)
         (fun e => by
           rw [abs_pow, mul_comm 2 c.g, pow_mul, ← mul_pow]
           exact pow_le_pow_left₀ (abs_nonneg _) (hgr0 e) 2) hn (by positivity : 0 < t * lam / 2)

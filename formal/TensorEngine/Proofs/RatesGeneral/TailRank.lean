@@ -231,7 +231,7 @@ private lemma cvr_gram_sum_rank {a b j : ℕ} (hj : (Finset.univ.filter fun t : 
       (rChol_nonneg g lam Θ j) (rChol_nonneg g lam Θ j))
     (rMul_nonneg Θ Θ (rChol_nonneg g lam Θ j) (rChol_nonneg g lam Θ j)) hj
 
-/-- `chol_diag_cvr` with the j = rank b earlier entries of the row. -/
+/-- The diagonal entry L̂_bb = √(Γ̂_bb − Σ_{t<b} L̂_bt²) from the j ≥ rank b earlier entries of its row. -/
 lemma chol_diag_cvr_rank (hg : g.Nn) (hlam : 0 < lam) {b j : ℕ} (hj : rk cl b ≤ j)
     (hΓ : CvR μ (fun n ω => Γ n ω b b) (Γs b b) g)
     (hrow : ∀ t < b, cl t = cl b → CvR μ (fun n ω => cholRec cl (Γ n ω) b t) (cholRec cl Γs b t)
@@ -250,7 +250,7 @@ lemma chol_diag_cvr_rank (hg : g.Nn) (hlam : 0 < lam) {b j : ℕ} (hj : rk cl b 
       simpa only [← sq] using this) hn (by rw [card_filter_fin (fun t => cl t = cl b)]; exact hj)
   exact hs
 
-/-- `chol_off_cvr` with the j = rank b earlier entries of the rows. -/
+/-- An off-diagonal entry L̂_ab = (Γ̂_ab − Σ_{t<b} L̂_bt L̂_at) / L̂_bb, b < a in one class, with j ≥ rank b. -/
 lemma chol_off_cvr_rank (hg : g.Nn) (hlam : 0 < lam) {a b j : ℕ} (hab : b < a) (hm : cl b = cl a)
     (hj : rk cl b ≤ j) (hΓ : CvR μ (fun n ω => Γ n ω a b) (Γs a b) g)
     (hrowa : ∀ t < b, cl t = cl a → CvR μ (fun n ω => cholRec cl (Γ n ω) a t) (cholRec cl Γs a t)
@@ -334,8 +334,9 @@ theorem cholRec_cvr_rank_lt (hg : g.Nn) (hΓ : ∀ a b, CvR μ (fun n ω => Γ n
     rw [cholRec_lt_ne cl Γs htk hc]
     exact (CvR.const 0).mono (hnn _).1 (hnn _).2
 
-/-- Row k of the Cholesky coefficients: `cholRec_cvr` with `rChol` to depth rank k + 1 (entry (a, b) needs only
-    depth rank b + 1). -/
+/-- Row k of the Cholesky coefficients of a Gram matrix with entry tails g, every pivot of k's class at most k at least
+    lam > 0 and every entry at most k bounded by Θ: `rChol` to depth rank k + 1 (entry (a, b) needs only depth
+    rank b + 1). -/
 theorem cholRec_cvr_rank (hg : g.Nn) (hΓ : ∀ a b, CvR μ (fun n ω => Γ n ω a b) (Γs a b) g) (k : ℕ)
     (hlam : 0 < lam) (hpiv : ∀ u ≤ k, cl u = cl k → lam ≤ cholRec cl Γs u u)
     (hbd : ∀ a ≤ k, ∀ b ≤ a, |cholRec cl Γs a b| ≤ Θ) :

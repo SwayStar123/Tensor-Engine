@@ -16,9 +16,6 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 
 /-! ### Running maxima and class counts -/
 
-lemma QC.le_trans {x y z : QC} (h1 : x ≤ y) (h2 : y ≤ z) : x ≤ z :=
-  ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.trans h2.2.2⟩
-
 lemma le_upTo (f : ℕ → ℝ) {a k : ℕ} (h : a ≤ k) : f a ≤ upTo f k := by
   induction k with
   | zero => simp [Nat.le_zero.1 h, upTo]

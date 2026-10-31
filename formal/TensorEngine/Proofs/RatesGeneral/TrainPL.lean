@@ -11,9 +11,6 @@ namespace TensorEngine.RatesGen
 open Programs (eg)
 open Programs.GenX
 
-lemma qle_trans {x y z : QC} (h₁ : x ≤ y) (h₂ : y ≤ z) : x ≤ z :=
-  ⟨h₁.1.trans h₂.1, h₁.2.1.trans h₂.2.1, h₁.2.2.trans h₂.2.2⟩
-
 lemma qSum_le_qSum {m m' : ℕ} {x : QC} (hm : m ≤ m') (hx : 0 ≤ x.L) : qSum m x ≤ qSum m' x :=
   ⟨mul_le_mul_of_nonneg_right (Nat.cast_le.2 hm) hx, le_rfl, le_rfl⟩
 
@@ -171,13 +168,13 @@ theorem phiReg_tPhi (Θ : ℝ) : PhiReg (tPhi act dact dl η T) (fun _ => tPhiC 
   by_cases h1 : 2 ≤ a ∧ posOf T a = T
   · simp only [h1, and_self, ↓reduceIte]
     exact (((qpl_h1F ha ha0 hd hdb hm (T + 1) le_rfl _ (stepOf_le_succ haK)).comp_lip1 ha ha0)).mono
-      (qle_trans (le_qMax_left _ _) (le_qMax_right _ _))
+      (QC.le_trans (le_qMax_left _ _) (le_qMax_right _ _))
   · by_cases h2 : 2 ≤ a ∧ posOf T a = 2 * T + 2 ∧ stepOf T a < T
     · simp only [h1, ↓reduceIte]
       simp only [h2, and_self, ↓reduceIte]
       exact (qpl_d2F ha ha0 hd hdb hm hl hl0 ((qpl_h2F ha ha0 hd hdb hm hl hl0 T le_rfl T le_rfl).L_nonneg)
         (show stepOf T a ≤ T by omega) fun s hs => qpl_h2F ha ha0 hd hdb hm hl hl0 T le_rfl s (by omega)).mono
-        (qle_trans (le_qMax_right _ _) (le_qMax_right _ _))
+        (QC.le_trans (le_qMax_right _ _) (le_qMax_right _ _))
     · simp only [h1, h2, ↓reduceIte]
       exact (QPL.const (L := 1) (x := 1) (by simp) 0 0).mono (le_qMax_left _ _)
 
@@ -207,12 +204,12 @@ theorem phiReg_tPsi (Θ : ℝ) : PhiReg (tPsi act dact dl η T) (fun _ => tPsiC 
     · simp only [h1, ↓reduceIte]
       simp only [h2, and_self, ↓reduceIte]
       have hs := stepOf_le_of_posOf_pos haK (by omega)
-      exact ((hV _ hs).mul (hB _ hs)).mono (qle_trans (le_qMax_left _ _) (le_qMax_right _ _))
+      exact ((hV _ hs).mul (hB _ hs)).mono (QC.le_trans (le_qMax_left _ _) (le_qMax_right _ _))
     · by_cases h3 : 2 ≤ a ∧ T + 2 ≤ posOf T a ∧ posOf T a < 2 * T + 2 ∧ posOf T a - (T + 2) < stepOf T a
       · simp only [h1, h2, ↓reduceIte]
         simp only [h3, and_self, ↓reduceIte]
         have hs := stepOf_le_of_posOf_pos haK (by omega)
-        exact ((hD _ (by omega)).mul (hD _ hs)).mono (qle_trans (le_qMax_right _ _) (le_qMax_right _ _))
+        exact ((hD _ (by omega)).mul (hD _ hs)).mono (QC.le_trans (le_qMax_right _ _) (le_qMax_right _ _))
       · simp only [h1, h2, h3, ↓reduceIte]
         exact QPL.const (L := (tPsiC κ η Θ T).L) (x := 0) (by rw [abs_zero]; exact hL) _ _
 

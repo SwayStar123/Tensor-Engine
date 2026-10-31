@@ -173,12 +173,12 @@ section Rate
 
 variable {m : ℕ}
 
-private lemma integrable_of_bound {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} {g : ℕ}
+lemma integrable_of_bound {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} {g : ℕ}
     (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ g) : Integrable f (stdPi m) :=
   Integrable.mono' ((integrable_one_add_norm_pow m g).const_mul C) hf.aestronglyMeasurable
     (Filter.Eventually.of_forall fun e => by rw [Real.norm_eq_abs]; exact h e)
 
-private lemma integral_le_of_bound {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} (hC : 0 ≤ C) {g : ℕ}
+lemma integral_le_of_bound {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} (hC : 0 ≤ C) {g : ℕ}
     (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ g) : ∫ e, f e ∂(stdPi m) ≤ C * gm m g :=
   calc ∫ e, f e ∂(stdPi m) ≤ ∫ e, C * (1 + ‖e‖) ^ g ∂(stdPi m) :=
         integral_mono (integrable_of_bound hf h) ((integrable_one_add_norm_pow m g).const_mul C)
@@ -187,7 +187,7 @@ private lemma integral_le_of_bound {f : (Fin m → ℝ) → ℝ} (hf : Continuou
     _ ≤ C * gm m g := mul_le_mul_of_nonneg_left (integral_one_add_norm_pow_le m g) hC
 
 /-- Chebyshev for the row average of a polynomially bounded continuous f. -/
-private lemma cheb_tail {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} {g : ℕ}
+lemma cheb_tail {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} {g : ℕ}
     (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ g) {n : ℕ} (hn : 0 < n) {ε : ℝ} (hε : 0 < ε) :
     Limits.weightLaw n m {E | ε ≤ |(∑ i, f (E i)) / n - ∫ e, f e ∂(stdPi m)|}
       ≤ ENNReal.ofReal (C ^ 2 * gm m (2 * g) / (n * ε ^ 2)) := by

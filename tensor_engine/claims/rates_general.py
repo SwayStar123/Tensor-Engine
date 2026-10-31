@@ -390,7 +390,7 @@ CLAIMS: tuple[Claim, ...] = (NETSOR_MASTER_RATE, NETSOR_LIMIT_PARAM_BOUND, NETSO
 # the main lemmas under the claims: the empirical-parameter rate (about the resampled program's θ̂), the tail calculus
 # (rate LLN, Cholesky and pivot tails), the law transfer and the regularity of the training program
 EXTRA_THEOREMS: tuple[str, ...] = (
-    "RatesGen.lln_rate", "RatesGen.cholRec_cvr", "RatesGen.cholRec_cvr_rank", "RatesGen.pivot_cvr_last",
+    "RatesGen.lln_rate", "RatesGen.cholRec_cvr_rank", "RatesGen.pivot_cvr_last",
     "RatesGen.diag_cvr", "RatesGen.param_step", "RatesGen.thetaHat_cvr", "RatesGen.exec_agree",
     "RatesGen.master_test", "RatesGen.master_mom_lt", "RatesGen.master_mom_top", "RatesGen.thetaStar_le_thBd",
     "RatesGen.phiReg_tPhi", "RatesGen.phiReg_tPsi", "RatesGen.netsor_mlp_t_steps_rate_witness_pivotOK")
