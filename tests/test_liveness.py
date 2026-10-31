@@ -10,6 +10,8 @@ import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
+from fractions import Fraction
+
 import pytest
 import torch
 
@@ -105,17 +107,16 @@ def check(graph, seed: int = 0, exact: bool = True, points: int = 96, **kwargs):
     roots = random_roots(model, inputs, seed)
     live = liveness(model, inputs=inputs, roots=roots)
     support, grads = autograd_support(model, inputs, roots, seed)
-    top = max(g.abs().max() for g in grads.values())
-    nonzero = {k: g != 0 for k, g in grads.items()}
-    for key, grad in grads.items():
-        if key in live.invariant:
-            assert grad.abs().max() <= CANCELLED * top, (key, grad.abs().max(), top)
-            nonzero[key] = torch.zeros_like(nonzero[key])
-    for other in range(1, 1 if exact else points):
-        more, grads = autograd_support(model, at_point(model, init, template, seed + 100 * other), roots,
-                                       seed + 100 * other)
-        support = {k: m | more[k] for k, m in support.items()}
-        nonzero = {k: m if k in live.invariant else m | (grads[k] != 0) for k, m in nonzero.items()}
+    nonzero = {k: torch.zeros_like(g, dtype=torch.bool) for k, g in grads.items()}
+    for other in range(1 if exact else points):
+        if other:
+            more, grads = autograd_support(model, at_point(model, init, template, seed + 100 * other), roots,
+                                           seed + 100 * other)
+            support = {k: m | more[k] for k, m in support.items()}
+        top = max(g.abs().max() for g in grads.values())
+        for key, cancelled in live.invariant.items():
+            assert grads[key][cancelled].abs().max() <= CANCELLED * top, (key, grads[key][cancelled], top)
+        nonzero = {k: m | ((grads[k] != 0) & ~live.invariant.get(k, torch.zeros_like(m))) for k, m in nonzero.items()}
     for key, grad in support.items():
         predicted = live.tensors[key]
         assert torch.equal(predicted, grad), (key, (predicted & ~grad).sum(), (grad & ~predicted).sum())
@@ -327,6 +328,26 @@ def unrouted_graph():
     return g
 
 
+def fused_attention_graph(bias: bool = True, key_readout: bool = False):
+    """Attention whose queries, keys and values are the thirds of one fused map (``bias``: with a bias); with
+    ``key_readout`` the loss also reads the keys."""
+    g = Graph()
+    h, d = dense(g)
+    heads, head_dim, out = g.dim("heads", width=1), g.dim("head_dim"), g.dim("out")
+    fused = g.linear(h, g.dim("fused", width=1), "W_qkv")
+    fused = g.bias(fused, "b_qkv") if bias else fused
+    flat = [g.slice(fused, (d,), f"{x}_flat", select={0: (Fraction(i, 3), Fraction(i + 1, 3))})
+            for i, x in enumerate("qkv")]
+    q, k, v = (g.reshape(t, (heads, head_dim), x) for t, x in zip(flat, "qkv"))
+    attended = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores"), "probs"), v, "attended")
+    y = g.linear(g.reshape(attended, (d,), "merge"), out, "W_out")
+    g.loss(g.add(y, g.linear(flat[1], out, "W_read"), "both") if key_readout else y)
+    return g
+
+
+FUSED = {"fused": 12, "heads": 2, "head_dim": 2}
+
+
 def case(kind):
     built = conformance_cases()[kind]
     options = dict(built.kwargs)
@@ -362,6 +383,9 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "same_operands": (same_operands_graph, {}),
     "block_loss": (block_loss_graph, {}),
     "unrouted": (unrouted_graph, {"sizes": {"live": 3, "one": 1, "experts": 4, "top": 2}}),
+    "fused_attention": (fused_attention_graph, {"sizes": FUSED}),
+    "fused_attention_no_bias": (lambda: fused_attention_graph(bias=False), {"sizes": FUSED}),
+    "fused_attention_key_read": (lambda: fused_attention_graph(key_readout=True), {"sizes": FUSED}),
 }
 
 
@@ -387,6 +411,21 @@ def test_loss_reads_masked_scores():
     blocks = (torch.arange(SEQ // 2)[None] < q // 2).expand(BATCH, SEQ, SEQ // 2)
     for name, expected in (("scores", window), ("far_scores", blocks)):
         assert torch.equal(live.tensors[(name, 0)], expected), name
+
+
+@pytest.mark.parametrize("bias, key_readout, invariant", [
+    (True, False, {"b_qkv__0": [False] * 4 + [True] * 4 + [False] * 4}),
+    (False, False, {}),
+    (True, True, {}),
+])
+def test_fused_key_bias_slice_is_invariant(bias, key_readout, invariant):
+    """One bias on a fused query / key / value map: its key third shifts every score of a query by one constant, which
+    the softmax over keys ignores, so only that slice is dead (entry-level invariance through the slices' index maps);
+    silent without the bias, or when the loss also reads the keys. Autograd agrees (`test_demand_matches_autograd`)."""
+    model, inputs = generic_model(fused_attention_graph(bias, key_readout), 0, sizes=FUSED)
+    live = liveness(model, inputs=inputs)
+    assert {key: mask.tolist() for key, mask in live.invariant.items()} == invariant
+    assert all(live.dead_slices(key) == {"fused": [4, 5, 6, 7]} for key in invariant) and not live.dead
 
 
 def test_unrouted_expert_dead():

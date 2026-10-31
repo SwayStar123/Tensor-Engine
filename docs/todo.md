@@ -852,9 +852,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       CLT sum; they add coherently (depth-tied detection sees shared parameters only);
     - the demo (`experiments/lint_demo.py`) on the MoE and SD3 models once task 27 lands (`starved` on a real model),
       and on the frontier replicas; claims about real models only after checking the actual architecture;
-    - invariance is judged per whole parameter, so a dead slice of a fused parameter is missed (timm's fused
-      `qkv.bias`: its key third is dead, perturbing it leaves the output unchanged up to rounding; HF ViT's separate
-      `k_proj.bias` is caught).
     - **Index-level liveness** (the dead-parameter check, generalised). Each primitive states, per axis (position,
       feature, head, group, expert), which input indices each output index depends on: identity, all-to-all,
       mask-shaped, or a shifted / restricted range for concat, slice and reshape. A backward pass from the loss then

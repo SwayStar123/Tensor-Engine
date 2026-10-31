@@ -221,7 +221,9 @@ for finding in lint(traced, ADAM):
 
 Most severe first: parameters, or slices of them along any dim (rows, heads, experts), whose every entry has an
 exactly zero gradient by structure (`tensor_engine.liveness`: a backward pass of per-primitive index-dependence rules,
-checked against autograd), and a traced module's parameters its forward never reads; stated desiderata that stability
+checked against autograd) or whose changes the loss is invariant to (the same pass carries, per tensor entry, the
+primitives' invariances: a key bias, or the key slice of a fused one), and a traced module's parameters its forward
+never reads; stated desiderata that stability
 makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
 per residual, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
 whose data exposure vanishes along a ray (routed experts as N grows with k fixed); gauge directions,
@@ -243,8 +245,8 @@ from per-primitive rescaling rules checked on the executed ops); undetermined co
   and q . b_k is a constant per query (separate `q_proj` / `k_proj` / `v_proj` linears, `qkv_bias=True` by default;
   perturbing it leaves the logits unchanged up to rounding). Plus gauges as for Llama, LayerNorm biases moving with
   their gains; at a fixed head count, also the head-collapse diagnostic on `q_proj` / `k_proj`.
-- **timm ViT**: gauges only. Its fused `qkv.bias` has the same dead key third (perturbing it leaves the output
-  unchanged up to rounding), which lint misses: invariance is judged per whole parameter (open, `docs/todo.md`).
+- **timm ViT**: the key third of the fused `qkv.bias` is dead in every layer (`n24 [8-15]`, the same invariance;
+  perturbing it leaves the logits unchanged up to rounding), plus gauges.
 - **MoE** (HF Mixtral, Qwen3-MoE, OLMoE, DeepSeek-V3, GLM-4-MoE) and **SD3 MMDiT**: rejected by the frontend on
   master, each with its exact reason (router softmax over experts; MLA's rotary key copy; a `type` op; SD3's
   runtime-cropped or width-dependent position table). Task 27 (frontend reach 2) targets torch MoE dispatch and

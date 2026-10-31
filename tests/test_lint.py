@@ -237,6 +237,64 @@ def test_detached_parameter_is_dead():
     assert dead.fix == "remove the detach at linear 'b.weight'@0, or freeze the parameter"
 
 
+INVARIANT_SLICE = ("never reaches the loss ({}): the loss is invariant to its changes",
+                   "a zero gradient at the executed sizes, a cancellation where the loss is invariant (exact up to "
+                   "rounding)", "remove it: the loss is invariant to it whatever its value")
+
+
+@pytest.mark.parametrize("bias, key_readout", [(True, False), (False, False), (True, True)])
+def test_fused_key_bias_slice_is_dead(bias, key_readout):
+    """The key third of a fused query / key / value bias is dead (a shift along the keys of the scores), reported with
+    its slice; silent without the bias or when the loss also reads the keys (`test_liveness`: autograd agrees)."""
+    from tests.test_liveness import FUSED, fused_attention_graph
+    dead = [(f.params, f.reason, f.scaling, f.fix) for f in lint(fused_attention_graph(bias, key_readout), sizes=FUSED)
+            if f.kind == "dead"]
+    reason, *rest = INVARIANT_SLICE
+    assert dead == ([(("b_qkv",), reason.format("fused [4-7]"), *rest)] if bias and not key_readout else [])
+
+
+class FusedAttention(nn.Module):
+    """timm's attention layout: one fused linear for queries, keys and values, unbound per head (two heads)."""
+
+    def __init__(self, width, bias=True):
+        super().__init__()
+        self.embed = nn.Linear(8, width, bias=False)
+        self.qkv = nn.Linear(width, 3 * width, bias=bias)
+        self.head = nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        h = self.embed(x)
+        b, t, w = h.shape
+        q, k, v = self.qkv(h).reshape(b, t, 3, 2, w // 2).permute(2, 0, 3, 1, 4).unbind(0)
+        o = nn.functional.scaled_dot_product_attention(q, k, v)
+        return self.head(o.transpose(1, 2).reshape(b, t, w))
+
+
+@pytest.mark.parametrize("bias", [True, False])
+def test_traced_fused_key_bias_slice_is_dead(bias):
+    """The traced fused attention: lint reports the key third of ``qkv.bias`` dead at the base width 4 (none without
+    the bias); on the module itself in float64, perturbing that third leaves the output unchanged up to rounding, and
+    perturbing the query or the value third does not."""
+    traced = trace(lambda width: FusedAttention(width, bias), lambda model: (torch.randn(2, 5, 8),), widths=(4, 8),
+                   layouts={"x": "BTF"})
+    dead = [(f.params, f.reason, f.scaling, f.fix) for f in lint(traced) if f.kind == "dead"]
+    reason, *rest = INVARIANT_SLICE
+    assert dead == ([(("qkv.bias",), reason.format("n12 [4-7]"), *rest)] if bias else [])
+    if not bias:
+        return
+    torch.manual_seed(0)
+    model, x = FusedAttention(4).double(), torch.randn(2, 5, 8, dtype=torch.float64)
+    original = model.qkv.bias.detach().clone()
+    changes = []
+    with torch.no_grad():
+        reference = model(x)
+        for third in range(3):
+            model.qkv.bias[4 * third:4 * (third + 1)] += torch.randn(4, dtype=torch.float64)
+            changes.append(((model(x) - reference).abs().max() / reference.abs().max()).item())
+            model.qkv.bias.copy_(original)
+    assert changes[1] < 1e-14 and min(changes[0], changes[2]) > 1e-3, changes
+
+
 def test_parameters_the_forward_never_reads():
     """A submodule the forward never calls: its parameters are outside the traced graph, reported from the trace."""
     class Unused(nn.Module):

@@ -17,6 +17,7 @@ from tests.test_community_model_corpus import require_pinned
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 K_BIAS = "model.vit.layers.0.attention.k_proj.bias"
+QKV_BIAS = "model.blocks.0.attn.qkv.bias"
 ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over experts) is not supported; top-k routing "
           "traces through the route primitive")
 
@@ -48,8 +49,8 @@ EXPECTED = {
     "hf_vit": [("dead", (K_BIAS,)), *VIT_GAUGES],
     "hf_vit_fixed_heads": [("dead", (K_BIAS,)),
                            ("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")), *VIT_GAUGES],
-    "timm_vit": TIMM_GAUGES,
-    "timm_vit_fixed_heads": TIMM_GAUGES,
+    "timm_vit": [("dead", (QKV_BIAS,)), *TIMM_GAUGES],
+    "timm_vit_fixed_heads": [("dead", (QKV_BIAS,)), *TIMM_GAUGES],
     "hf_mixtral": ROUTER,
     "hf_qwen3_moe": ROUTER,
     "hf_olmoe": ROUTER,
@@ -75,6 +76,17 @@ def test_lint_demo(name):
         assert str(error.value) == expected
         return
     assert [(f.kind, f.params) for f in lint(traced(name))] == expected
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["timm_vit", "timm_vit_fixed_heads"])
+def test_timm_fused_bias_dead_slice_is_its_key_third(name):
+    """timm's fused ``qkv.bias`` is dead in its key third only (n24: queries, keys, values of width 8), the part
+    `test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding` perturbs on the real model."""
+    require_pinned("timm")
+    (dead,) = [f for f in lint(traced(name)) if f.kind == "dead"]
+    assert dead.reason == ("never reaches the loss (layer 0: n24 [8-15], layer 1: n24 [8-15]): the loss is invariant "
+                           "to its changes")
 
 
 @pytest.mark.slow

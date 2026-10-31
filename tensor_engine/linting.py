@@ -112,8 +112,11 @@ def dead(model, sizes=None, seq: int | None = None) -> tuple[list[Finding], set[
                  ", ".join(f"layer {layer}: {what}" for layer, what in sorted(per_layer.items())))
         cuts = sorted(reasons[name], key=str)
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in cuts))
+        cancelled = any(cut.kind == "invariant" for cut in cuts)
         found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(map(str, cuts))}",
-                             "an exact zero gradient by structure at the executed sizes", fix))
+                             "a zero gradient at the executed sizes, a cancellation where the loss is invariant (exact "
+                             "up to rounding)" if cancelled else "an exact zero gradient by structure at the executed "
+                             "sizes", fix))
     return found, {name for name, live_entry in alive.items() if not live_entry}
 
 

@@ -119,7 +119,12 @@ class Reshape(Gather, Primitive):
         return Law.UNKNOWN if "position_index" in op.attrs else laws[0]
 
     def invariance(self, op, out, copies):
-        return [passes(out, () if op.attrs.get("slice") else {POSITION})]     # a slice may fold positions into features
+        # a shift the same at every position stays one under a selection of features alone: an unbound feature axis
+        # (`physical_index`), or `select` ranges regrouped into as many feature axes (the executor's batch and position
+        # axes kept); another slice may fold positions into features
+        features_only = "physical_index" in op.attrs or (
+            "select" in op.attrs and "position_index" not in op.attrs and len(op.output.dims) == len(op.inputs[0].dims))
+        return [passes(out, {POSITION} if features_only or not op.attrs.get("slice") else ())]
 
     def forward_zero(self, op, z, pz):
         return z[0]

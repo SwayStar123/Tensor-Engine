@@ -1,4 +1,8 @@
 # Done
+- **Lint: dead slices by invariance (2026-10-31).** `liveness` carries, per tensor entry and invariance kind, the
+  entries a change of that kind must leave unchanged (the primitives' `invariance` at each single output kind, through
+  the ops' demand maps), so a parameter slice the loss is invariant to is dead with its slice: timm's fused `qkv.bias`
+  key third. Identity activations pass every change; feature-only slices pass position shifts.
 - **Lint: depth-vanishing blocks (2026-10-31).** `fading`: per stream update, the L blocks' writes summed at init and
   per step by its primitive (`Primitive.depth_share`; residual: CLT at init, coherent bound per step), reported where
   the larger vanishes from the trained stream on some ray; updates without a derived sum are reported unchecked.
