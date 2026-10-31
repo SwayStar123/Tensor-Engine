@@ -8,6 +8,8 @@ No engine rule computes from these claims. The tests check what the proved state
     agree with the Gaussian init's. Null: the same statistic between two independent Gaussian runs; the z-score of a mean
     gap is its gap over the null's spread, and the detector is shown to fire on a wrong variance;
   * `netsor_tanh_uniform`: ms(g^0) -> sigma_0^2 (nonzero limit);
+  * `netsor_mlp_t_steps_network_law_univ` (t = 0 slice): the two-layer tanh network's output scaled by sqrt(n), with
+    uniform hidden W and Gaussian U, v, has the Gaussian init's second moment (null: two independent Gaussian runs);
   * `entry_laws_standardised`: the engine's uniform draw, Rademacher, standardised truncated Gaussian and a standardised
     bounded asymmetric law have mean 0 and variance 1; the sub-Gaussian mgf bound of the uniform law;
   * `operator_norm_subgaussian`: ||W/sqrt(n)|| is about 2 (below 8 sqrt(c)) for uniform and Rademacher entries;
@@ -248,3 +250,30 @@ def test_layered_relu_forward_pass_has_the_gaussian_limit(law):
     limits = torch.tensor([1.0, 0.5, 0.25])[-stats.shape[1]:]
     z = (stats.mean(dim=0) - limits) / (stats.std(dim=0) / math.sqrt(SEEDS))
     assert z.abs().max() < Z_MAX, (law, z)
+
+
+def _network_second_moment(law: str, n: int, offset: int) -> torch.Tensor:
+    """E_v n f(x)^2 = (1/n) sum_i tanh(h2_i)^2 for f = (1/n) sum_i v_i tanh(h2_i), h2 = W tanh(h1) / sqrt(n), h1 = U x,
+    x = (1, 0), v ~ N(0, I) integrated out; U Gaussian (vector-like parameters keep their law), W drawn from `law`."""
+    out = []
+    for s in range(offset, offset + SEEDS):
+        with torch.random.fork_rng():
+            torch.manual_seed(s)
+            h1 = torch.randn(n)
+        h2 = _lin(torch.tanh(h1), _draw(law, n, 10_000 + s), n)
+        out.append(_ms(torch.tanh(h2)))
+    return torch.tensor(out)
+
+
+def _network_z(law: str, n: int) -> float:
+    gap = _network_second_moment(law, n, 0) - _network_second_moment("gaussian", n, 1000)
+    null = _network_second_moment("gaussian", n, 2000) - _network_second_moment("gaussian", n, 3000)
+    return float(gap.mean() / (null.std() / math.sqrt(SEEDS)))
+
+
+def test_network_law_with_uniform_hidden_matrix_at_initialisation():
+    """netsor_mlp_t_steps_network_law_univ at t = 0: the output's second moment is the same under uniform and
+    Gaussian W (null: two independent Gaussian runs), and a variance change of W is detected."""
+    assert abs(_network_z("uniform", 1024)) < Z_MAX
+    assert abs(_network_z("gaussian", 1024)) < Z_MAX
+    assert abs(_network_z("wide_uniform", 1024)) > 2 * Z_MAX

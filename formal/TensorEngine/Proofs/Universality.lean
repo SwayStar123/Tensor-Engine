@@ -44,4 +44,10 @@ theorem netsor_tanh_uniform_identity_holds : netsor_tanh_uniform_identity :=
 theorem netsor_mlp_t_steps_executed_univ_identity_holds : netsor_mlp_t_steps_executed_univ_identity :=
   fun hμ hs ha hd hB hl haP hdP S => tExec_out_limit_univ hμ hs ha hd hB hl haP hdP S
 
+theorem netsor_mlp_t_steps_network_law_univ_identity_holds : netsor_mlp_t_steps_network_law_univ_identity :=
+  mlpT_network_law_univ
+
+theorem netsor_mlp_tanh_logistic_univ_identity_holds : netsor_mlp_tanh_logistic_univ_identity :=
+  mlpT_tanh_logistic_univ
+
 end TensorEngine

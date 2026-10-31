@@ -19,6 +19,7 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.Programs.Univ.Layered.Master",
     "TensorEngine.Proofs.Programs.Univ.Lipschitz",
     "TensorEngine.Proofs.Programs.Univ.MlpT",
+    "TensorEngine.Proofs.NetLaw.Mix",
     "TensorEngine.Proofs.Programs.Univ.OpNorm",
     "TensorEngine.Proofs.Programs.Univ.Witnesses")
 LEAN_OPENS = ("MeasureTheory",)
@@ -307,9 +308,71 @@ NETSOR_MLP_T_STEPS_EXECUTED_UNIV = Claim(
 """,
 )
 
+_VECTOR_LIKE = ("The vector-like parameters U (embedding) and v (readout), whose fans do not grow, keep the Gaussian "
+                "law N(0, 1): their entry law changes the limit (Golikov-Yang Principle 2), so the theorem says "
+                "nothing when they are drawn from another law.")
+
+
+def _network_limit(loss_args: str, act: str, dact: str, loss: str) -> str:
+    """The executed-output event of `netsor_mlp_t_steps_executed_free` under `Programs.GenX.netLawMu μ 2 n`."""
+    theta = (f"(Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) "
+             f"(Programs.GenX.tPhi {loss_args}) (Programs.GenX.tPsi {loss_args}) (Programs.GenX.tK T) "
+             f"(Programs.GenX.outIdx T t))")
+    run = f"(Programs.GenX.sgdRun {act} {dact} {loss} η θ t)"
+    return f"""Filter.Tendsto (fun n => Programs.GenX.netLawMu μ 2 n {{θ | ε ≤ |Programs.GenX.netOut {act}
+        {run}.2.1 {run}.1 {run}.2.2 ![1, 0]
+      - ∫ ξ, Programs.GenX.tPsi {loss_args} (Programs.GenX.outIdx T t)
+          (fun c : Fin (Programs.GenX.outIdx T t) => Programs.GenX.pg {theta} 4 c c)
+          (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
+            (Programs.GenX.tPhi {loss_args}) (Programs.GenX.outIdx T t) {theta} ξ)
+        ∂(Programs.stdPi (Programs.GenX.outIdx T t))|}}) Filter.atTop (nhds 0)"""
+
+
+_TANH = "Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η T"
+
+NETSOR_MLP_T_STEPS_NETWORK_LAW_UNIV = Claim(
+    name="netsor_mlp_t_steps_network_law_univ",
+    used_by=("`init_law.stated` for `InitLaw.UNIFORM`: the user's two-layer network (hidden matrix W i.i.d. μ, "
+             "other parameters Gaussian) trained by T muP SGD steps, in the network's own parameter law"),
+    statement=("The network law `netsor_mlp_t_steps_network_law` with the hidden matrix W (n x n) i.i.d. μ "
+               "(`Programs.GenX.netLawMu μ 2 n`: U n x 2 and v i.i.d. N(0, 1), W independent), μ standardised and "
+               "sub-Gaussian. Hypotheses: act and act' PolySmooth as functions of one variable (tanh, GELU, SiLU; "
+               "NOT relu), act, act', ℓ' Lipschitz, act' bounded. Then for every t ≤ T the executed output after t "
+               "SGD steps converges in probability to the Gaussian init's limit "
+               "(`netsor_mlp_t_steps_executed_univ` transported to the network law). " + _VECTOR_LIKE +
+               " Proof: with the program's other blocks Gaussian, the read-off network has law netLawMu "
+               "(split off the hidden block)."),
+    terms=(),
+    lean_identity="""
+∀ (μ : Measure ℝ), Programs.Univ.Std μ → Programs.Univ.SubG μ → ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ),
+  Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => act (u 0)) →
+  Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => dact (u 0)) →
+  Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) →
+  ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε → """ + _network_limit("act dact dl η T", "act", "dact", "dl") + "\n",
+)
+
+NETSOR_MLP_TANH_LOGISTIC_UNIV = Claim(
+    name="netsor_mlp_tanh_logistic_univ",
+    used_by=("non-vacuity of `netsor_mlp_t_steps_network_law_univ` at `InitLaw.UNIFORM`: tanh with the logistic "
+             "loss, PyTorch's default uniform hidden matrix"),
+    statement=("(1) tanh and 1 - tanh² are PolySmooth. (2) The uniform law on [-√3, √3] is standardised and "
+               "sub-Gaussian. (3) For tanh with the logistic loss (`Programs.GenX.dlogistic`) every hypothesis of "
+               "`netsor_mlp_t_steps_network_law_univ` holds, so for every standardised sub-Gaussian μ (in particular "
+               "the uniform law), every η, T and t ≤ T the executed network's output converges in probability "
+               "to the Gaussian init's limit. " + _VECTOR_LIKE),
+    terms=(),
+    lean_identity="""
+(Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => Real.tanh (u 0)) ∧
+    Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => 1 - Real.tanh (u 0) ^ 2)) ∧
+  (Programs.Univ.Std (Programs.Univ.uniformLaw (Real.sqrt 3)) ∧ Programs.Univ.SubG (Programs.Univ.uniformLaw (Real.sqrt 3))) ∧
+  ∀ μ : Measure ℝ, Programs.Univ.Std μ → Programs.Univ.SubG μ → ∀ (η : ℝ) (T t : ℕ), t ≤ T → ∀ ε : ℝ, 0 < ε →
+    """ + _network_limit(_TANH, "Real.tanh", "(fun y => 1 - Real.tanh y ^ 2)", "Programs.GenX.dlogistic") + "\n",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NETSOR_GENERAL_MASTER_UNIV, NETSOR_GENERAL_MASTER_UNIV_SUBG, MASTER_UNIV_MIX, NETSOR_GENERAL_MASTER_UNIV_LIP,
     NETSOR_LAYERED_UNIV, NETSOR_LAYERED_HAAR, HAAR_ORTHOGONAL_INIT, HAAR_TRANSPOSED_WITNESS,
-    OPERATOR_NORM_SUBGAUSSIAN, ENTRY_LAWS_STANDARDISED, NETSOR_TANH_UNIFORM, NETSOR_MLP_T_STEPS_EXECUTED_UNIV)
+    OPERATOR_NORM_SUBGAUSSIAN, ENTRY_LAWS_STANDARDISED, NETSOR_TANH_UNIFORM, NETSOR_MLP_T_STEPS_EXECUTED_UNIV,
+    NETSOR_MLP_T_STEPS_NETWORK_LAW_UNIV, NETSOR_MLP_TANH_LOGISTIC_UNIV)
 
 __all__ = claim_exports(globals())

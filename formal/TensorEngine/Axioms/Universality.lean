@@ -18,5 +18,7 @@ namespace TensorEngine
 #print axioms entry_laws_standardised_identity_holds
 #print axioms netsor_tanh_uniform_identity_holds
 #print axioms netsor_mlp_t_steps_executed_univ_identity_holds
+#print axioms netsor_mlp_t_steps_network_law_univ_identity_holds
+#print axioms netsor_mlp_tanh_logistic_univ_identity_holds
 
 end TensorEngine

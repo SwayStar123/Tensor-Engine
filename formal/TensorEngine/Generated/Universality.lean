@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Programs.Univ.Haar.Witness
 import TensorEngine.Proofs.Programs.Univ.Layered.Master
 import TensorEngine.Proofs.Programs.Univ.Lipschitz
 import TensorEngine.Proofs.Programs.Univ.MlpT
+import TensorEngine.Proofs.NetLaw.Mix
 import TensorEngine.Proofs.Programs.Univ.OpNorm
 import TensorEngine.Proofs.Programs.Univ.Witnesses
 open MeasureTheory
@@ -133,6 +134,36 @@ def netsor_mlp_t_steps_executed_univ_identity : Prop :=
             (fun c : Fin (Programs.GenX.outIdx T t) => Programs.GenX.pg (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) 4 c c)
             (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
               (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.outIdx T t) (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) ξ)
+          ∂(Programs.stdPi (Programs.GenX.outIdx T t))|}) Filter.atTop (nhds 0)
+
+/-- The network law `netsor_mlp_t_steps_network_law` with the hidden matrix W (n x n) i.i.d. μ (`Programs.GenX.netLawMu μ 2 n`: U n x 2 and v i.i.d. N(0, 1), W independent), μ standardised and sub-Gaussian. Hypotheses: act and act' PolySmooth as functions of one variable (tanh, GELU, SiLU; NOT relu), act, act', ℓ' Lipschitz, act' bounded. Then for every t ≤ T the executed output after t SGD steps converges in probability to the Gaussian init's limit (`netsor_mlp_t_steps_executed_univ` transported to the network law). The vector-like parameters U (embedding) and v (readout), whose fans do not grow, keep the Gaussian law N(0, 1): their entry law changes the limit (Golikov-Yang Principle 2), so the theorem says nothing when they are drawn from another law. Proof: with the program's other blocks Gaussian, the read-off network has law netLawMu (split off the hidden block).
+    Used by: `init_law.stated` for `InitLaw.UNIFORM`: the user's two-layer network (hidden matrix W i.i.d. μ, other parameters Gaussian) trained by T muP SGD steps, in the network's own parameter law. -/
+def netsor_mlp_t_steps_network_law_univ_identity : Prop :=
+  ∀ (μ : Measure ℝ), Programs.Univ.Std μ → Programs.Univ.SubG μ → ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ),
+    Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => act (u 0)) →
+    Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => dact (u 0)) →
+    Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) →
+    ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawMu μ 2 n {θ | ε ≤ |Programs.GenX.netOut act
+          (Programs.GenX.sgdRun act dact dl η θ t).2.1 (Programs.GenX.sgdRun act dact dl η θ t).1 (Programs.GenX.sgdRun act dact dl η θ t).2.2 ![1, 0]
+        - ∫ ξ, Programs.GenX.tPsi act dact dl η T (Programs.GenX.outIdx T t)
+            (fun c : Fin (Programs.GenX.outIdx T t) => Programs.GenX.pg (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) 4 c c)
+            (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
+              (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.outIdx T t) (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) ξ)
+          ∂(Programs.stdPi (Programs.GenX.outIdx T t))|}) Filter.atTop (nhds 0)
+
+/-- (1) tanh and 1 - tanh² are PolySmooth. (2) The uniform law on [-√3, √3] is standardised and sub-Gaussian. (3) For tanh with the logistic loss (`Programs.GenX.dlogistic`) every hypothesis of `netsor_mlp_t_steps_network_law_univ` holds, so for every standardised sub-Gaussian μ (in particular the uniform law), every η, T and t ≤ T the executed network's output converges in probability to the Gaussian init's limit. The vector-like parameters U (embedding) and v (readout), whose fans do not grow, keep the Gaussian law N(0, 1): their entry law changes the limit (Golikov-Yang Principle 2), so the theorem says nothing when they are drawn from another law.
+    Used by: non-vacuity of `netsor_mlp_t_steps_network_law_univ` at `InitLaw.UNIFORM`: tanh with the logistic loss, PyTorch's default uniform hidden matrix. -/
+def netsor_mlp_tanh_logistic_univ_identity : Prop :=
+  (Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => Real.tanh (u 0)) ∧
+      Programs.Univ.PolySmooth (fun u : Fin 1 → ℝ => 1 - Real.tanh (u 0) ^ 2)) ∧
+    (Programs.Univ.Std (Programs.Univ.uniformLaw (Real.sqrt 3)) ∧ Programs.Univ.SubG (Programs.Univ.uniformLaw (Real.sqrt 3))) ∧
+    ∀ μ : Measure ℝ, Programs.Univ.Std μ → Programs.Univ.SubG μ → ∀ (η : ℝ) (T t : ℕ), t ≤ T → ∀ ε : ℝ, 0 < ε →
+      Filter.Tendsto (fun n => Programs.GenX.netLawMu μ 2 n {θ | ε ≤ |Programs.GenX.netOut Real.tanh
+          (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η θ t).2.1 (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η θ t).1 (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η θ t).2.2 ![1, 0]
+        - ∫ ξ, Programs.GenX.tPsi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η T (Programs.GenX.outIdx T t)
+            (fun c : Fin (Programs.GenX.outIdx T t) => Programs.GenX.pg (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η T) (Programs.GenX.tPsi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) 4 c c)
+            (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
+              (Programs.GenX.tPhi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η T) (Programs.GenX.outIdx T t) (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η T) (Programs.GenX.tPsi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) ξ)
           ∂(Programs.stdPi (Programs.GenX.outIdx T t))|}) Filter.atTop (nhds 0)
 
 end TensorEngine
