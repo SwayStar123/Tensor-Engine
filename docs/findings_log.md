@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-31 — Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps
+
+A step of negative gradient degree (Shampoo2: -1) is sized at the training scale but largest at a smaller gradient: it
+states `step falling with the gradient`, whose damping caps the peak at (1 + k) / (2 sqrt k) at degree -1, k = c r for
+eps = c ||G||_F^2 on a flat rank-r gradient (5.05, 2.60, 1.45 at r = 1, 4, 16, c = 0.01, executed), a closed form in
+degree and damping power otherwise; an undamped one is refused. Unit rows (`unit_row_moment`) and capture's spanning
+persistence are read only under a strict exponent order, so NorMuon rests on attainment again. A post-step moment's
+one-use first step is a closed form in the law where its inner declares its one-use direction
+(`Transform.one_use_direction`, checked against execution); AdaMuon's entry moment reads the law's E ||G||_1, so a
+heavy-tailed signal reaches it. Drawn first steps are refused above 2^24 entries. The momentum ledger bounds every
+taps-plus-tails filter, MARS's uncorrected first-step term included.
+
 ## 2026-10-31 — Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified
 
 Refines 2026-10-30. A flat full-rank update with fan_in <= fan_out spans the input space, so Muon's flat saturated
@@ -13,7 +25,8 @@ adds a term along W of unbounded share, so a parameter on a sphere, Stiefel or a
 rests on attainment. A rows moment over Newton-Schulz of full row rank is deterministic (unit rows up to the saturated
 band), so its eps is a guard (`unit_row_moment`). Full row rank is literal (rank >= fan_out): exponents decide it only
 where fan_out grows strictly slower than fan_in and R. NorMuon's classifier head (fan_out and R = uses both fixed) is
-undecided: at rank 1 of 10 outputs the executed row norms^2 spread 0.0034-0.19, at R >= fan_out they stay in the band.
+undecided: at rank 1 of 12 outputs (12 x 96) the executed row norms^2 spread 0.0013-0.18, at rank >= 12 they stay in
+the band (`tests/test_attained_step.py::test_newton_schulz_rows_are_unit_exactly_at_full_row_rank`).
 
 ## 2026-10-30 — Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified
 

@@ -283,22 +283,37 @@ def test_only_a_gradient_sized_step_states_the_peak_convention():
     assert SGD_PEAK not in derive_for(mlp(), SHAMPOO2).stated
 
 
-def test_a_step_falling_with_the_gradient_states_its_damping_cap(monkeypatch):
-    """Shampoo2's matrices (degree -1) state `step falling with the gradient`, its vectors (Adam, degree 0) and SGD
-    (degree 1) do not; the executed step's peak over its training-scale size is the stated (1 + c) / (2 sqrt c) for
-    eps = c ||G||_F^2 on a rank-one gradient; an undamped negative degree is refused."""
-    from tensor_engine.calculus import FALLING_STEP, SGD, SHAMPOO2, Kronecker
+def _falling_peak(degree: int, power: int, k: float) -> float:
+    """`FALLING_STEP`'s cap: max over x of x (x^p + eps)^((d - 1) / p) over its value at x = 1, eps = k."""
+    d, p = degree, power
+    return (k / -d) ** (1 / p) * ((1 + k) * -d / ((1 - d) * k)) ** ((1 - d) / p)
+
+
+@pytest.mark.parametrize("e_left, e_right, rank", [(0.5, 0.5, 1), (0.5, 0.5, 4), (0.5, 0.5, 16), (1.0, 0.5, 1),
+                                                   (1.0, 0.5, 4)])
+def test_a_step_falling_with_the_gradient_states_its_damping_cap(monkeypatch, e_left, e_right, rank):
+    """Shampoo2's matrices (degree -1) and Kronecker(1, 0.5)'s (degree -2) state `step falling with the gradient`, their
+    vectors (Adam, degree 0) and SGD (degree 1) do not. On a flat rank-r gradient with eps = c ||G||_F^2 the executed
+    first step's peak over the gradient's scale, over its training-scale size, is the stated cap at k = c r ((1 + c r) /
+    (2 sqrt(c r)) at degree -1); an undamped negative degree is refused."""
+    from scipy.optimize import minimize_scalar
+
+    from tensor_engine.calculus import FALLING_STEP, SGD, Kronecker
     graph = mlp()
-    stated = derive_for(graph, SHAMPOO2).param_stated
+    optimizer = Chain(Kronecker(e_left, e_right))
+    degree, power = optimizer.noise_powers(graph.params["W_h1"], param_geometry(graph)["W_h1"])
+    assert (degree, power) == (round(1 - 2 * (e_left + e_right)), 2)
+    stated = derive_for(graph, optimizer).param_stated
     matrices = {name for name, p in graph.params.items() if p.is_matrix}
     assert {name for name, s in stated.items() if FALLING_STEP in s} == matrices
     assert FALLING_STEP not in derive_for(graph, SGD).stated
     gen = torch.Generator().manual_seed(0)
-    g = torch.outer(torch.randn(8, generator=gen, dtype=torch.float64), torch.randn(6, generator=gen, dtype=torch.float64))
-    g, c = g / g.norm(), 0.01
-    step = SHAMPOO2.transform.execute
-    peak = max(float(step(x * g, {}, 1, BETAS, c).norm()) for x in np.logspace(-3, 1, 801))    # the grid holds sqrt(c)
-    assert peak / float(step(g, {}, 1, BETAS, c).norm()) == pytest.approx((1 + c) / (2 * c ** 0.5), rel=1e-4)
+    left, right = (torch.linalg.qr(torch.randn(n, rank, generator=gen, dtype=torch.float64))[0] for n in (24, 20))
+    g, c = left @ right.T / rank ** 0.5, 0.01                                   # ||G||_F = 1, eps = c
+    size = lambda x: float(optimizer.transform.execute(x * g, {}, 1, BETAS, c).norm())
+    peak = -minimize_scalar(lambda t: -size(10.0 ** t), bounds=(-3.0, 1.0), method="bounded",
+                            options={"xatol": 1e-8}).fun
+    assert peak / size(1.0) == pytest.approx(_falling_peak(degree, power, c * rank), rel=1e-6)
     monkeypatch.setattr(Kronecker, "eps", lambda self, g, fi, fo: None)
     with pytest.raises(DerivationError, match="without bound"):
-        SHAMPOO2.assumptions_for(graph.params["W_h1"], param_geometry(graph)["W_h1"], None)
+        optimizer.assumptions_for(graph.params["W_h1"], param_geometry(graph)["W_h1"], None)

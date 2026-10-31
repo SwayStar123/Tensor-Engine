@@ -970,6 +970,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       Newton-Schulz, Sinkhorn) draws Gaussian entries, blind to heavy-tailed signals (post-step moments on one use
       are closed forms in the law, an entry moment reads its E ||G||_1); a Gamma-matched draw of the signals' tails
       would remove that bias. Relative's first step on a vector needs the law to carry the stored init RMS.
+    - A drawn first step is refused above `DRAWN_ENTRIES` (2^24 entries), so those steps on a realistic vocab x d
+      embedding or head (50k x 1k) have no first-step prediction until a closed form or a draw that does not
+      materialise the matrix replaces them.
     - Lean: no claims yet. Candidates: the trust-ratio norm identity, the rank-one exactness of the factored second
       moment, the AdEMAMix per-step bound, the MARS-approx kernel identity.
     - Capture on a manifold is uncertified (`Manifold.keeps_row_space`): the retraction's radial term

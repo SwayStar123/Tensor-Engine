@@ -267,25 +267,70 @@ UNIT_ROW_CASES = [(WIDTH, ONE, ONE, "auto"), (WIDTH, ONE, BATCH, "auto"), (WIDTH
                   (WIDTH, WIDTH, ONE, "full")]
 
 
-def _check_unit_rows():
-    """Each geometry `Orthogonal.unit_rows` declares has unit rows executed at the worst sizes its exponents allow:
-    fan_out's base 12, every other size's 3 (fan_in, the uses), each growing axis at 32; "full": R above both fans."""
+def _worst_sizes(fan_in, fan_out, uses, rank) -> tuple[int, int, int]:
+    """(fan_out, fan_in, gradient rank) at the worst sizes a unit-row case's exponents allow: fan_out's base 12, every
+    other size's 3 (fan_in, the uses), each growing axis at 32; "full": R above both fans."""
     def size(mono, base):
         return round(base * mono.value({"width": 32, "batch": 32}))
 
+    fo, fi = size(fan_out, 12), size(fan_in, 3)
+    return fo, fi, size(uses, 3) if rank == "auto" else fo + fi
+
+
+def _check_unit_rows():
+    """Each geometry `Orthogonal.unit_rows` declares has unit rows executed at the worst sizes its exponents allow."""
     declared = [case for case in UNIT_ROW_CASES
                 if Orthogonal(rank=case[3]).unit_rows(ParamGeometry(case[0], case[1], uses=case[2]))]
     assert declared
-    for fan_in, fan_out, uses, rank in declared:
-        fo, fi = size(fan_out, 12), size(fan_in, 3)
-        rows, saturated = _newton_schulz_rows(fo, fi, size(uses, 3) if rank == "auto" else fo + fi)
-        assert saturated and _in_band(rows), (fan_in, fan_out, uses, rank)
+    for case in declared:
+        rows, saturated = _newton_schulz_rows(*_worst_sizes(*case))
+        assert saturated and _in_band(rows), case
 
 
 def test_unit_rows_is_what_the_executed_step_does():
     """Declared only where fan_out grows strictly slower than fan_in and R: a mis-declared rule fails
     (`test_the_checks_catch_mis_declarations`)."""
     _check_unit_rows()
+
+
+def _forwarding(inner):
+    """Steps that forward an inner Newton-Schulz step's unit rows: the scalar wrappers (`Wrapper.scalar_multiple`) and
+    grafts onto it, by a norm with fixed rows or by SGD's (whose norm moves with the gradient: not declared)."""
+    return (UnitRMS(inner), UnitRMS(inner, by="actual"), Clipped(inner), Relative(inner), Corrected(inner),
+            Grafted(inner, inner), Grafted(Identity(memory_class="fixed"), inner))
+
+
+def _check_forwarded_unit_rows():
+    """Where a forwarding step declares unit rows, its executed rows' squared norms stay within the band's ratio (hi /
+    lo)^2 of each other over two steps and gradient scales 2^-10 .. 2^10 (fixed: neither the step nor the gradient's
+    scale moves them), at `_worst_sizes`."""
+    low, high = POLAR_BAND
+    declared = 0
+    for case in UNIT_ROW_CASES:
+        fo, fi, rank = _worst_sizes(*case)
+        geometry = ParamGeometry(case[0], case[1], uses=case[2])
+        for step in _forwarding(Orthogonal(rank=case[3])):
+            if not step.unit_rows(geometry):
+                continue
+            declared += 1
+            gen = torch.Generator().manual_seed(0)
+            weight = torch.randn(fo, fi, generator=gen, dtype=torch.float64)
+            grads = [torch.randn(fo, rank, generator=gen, dtype=torch.float64)
+                     @ torch.randn(rank, fi, generator=gen, dtype=torch.float64) for _ in range(2)]
+            rows = []
+            for scale in (2.0 ** -10, 1.0, 2.0 ** 10):
+                state = {}
+                rows += [step.execute(scale * g, state, t, BETAS, 1e-8, weight=weight).square().sum(1)
+                         for t, g in enumerate(grads, 1)]
+            rows = torch.cat(rows)
+            assert rows.max() / rows.min() <= (high / low) ** 2, (step.name, case)
+    assert declared
+
+
+def test_forwarded_unit_rows_are_what_the_executed_step_does():
+    """A mis-declared forwarding (a graft keeping its direction's unit rows whatever its norm) fails
+    (`test_the_checks_catch_mis_declarations`)."""
+    _check_forwarded_unit_rows()
 
 
 # ----- the row space ---------------------------------------------------------------------------------------------------
@@ -307,19 +352,21 @@ STEPS = 11      # Kronecker's and SOAP's statistics refresh at steps 1 and 11 (`
 
 
 def _outside_row_space(transform) -> float:
-    """The executed step's share outside the row space of its filtered gradient M = sum_k h_k g_(t-k) (h: the
-    executed `momentum_filter`), for full-rank (8, 12) gradients after a zero first one (so a first step that is not
-    the stationary filter's, MARS's c_1 = g_1, agrees with it). A bias correction weighting a filter's parts
-    differently (AdEMAMix's fast part) moves M off it; AdEMAMix divides per entry, leaving any row space."""
+    """The executed step's share outside the row space of its executed filtered gradient M = sum_k h_k g_(t-k) - e_T g_1
+    (h: the executed `momentum_filter`, e its first-step term, `zero_state_term`: MARS's c_1 = g_1), for full-rank
+    (8, 12) gradients (a bias correction rescales M, leaving its row space). A bias correction weighting a filter's
+    parts differently (AdEMAMix's fast part) moves M off it; AdEMAMix divides per entry, leaving any row space."""
     gen = torch.Generator().manual_seed(1)
-    gradients = [torch.zeros(8, 12, dtype=torch.float64)] + [torch.randn(8, 12, generator=gen, dtype=torch.float64)
-                                                             for _ in range(STEPS - 1)]
+    gradients = [torch.randn(8, 12, generator=gen, dtype=torch.float64) for _ in range(STEPS)]
     weight = torch.randn(8, 12, generator=gen, dtype=torch.float64)
     state = {}
     for t, g in enumerate(gradients, 1):
         u = transform.execute(g, state, t, BETAS, 1e-8, weight=weight)
     taps = transform.momentum_filter(BETAS)(np.arange(STEPS))
+    start = transform.zero_state_term(BETAS)
     m = sum(float(h) * g for h, g in zip(taps, reversed(gradients)))
+    if start is not None:
+        m = m - float(start(np.arange(STEPS))[-1]) * gradients[0]
     basis = torch.linalg.svd(m, full_matrices=False)[2]      # rank 8 of fan-in 12
     return float((u - u @ basis.T @ basis).norm() / u.norm())
 
@@ -417,14 +464,15 @@ MANIFOLD_GROUPS = [{"sphere": True, "per": "matrix", "step": "normalized"},
                    {"sphere": False, "step": "raw", "constraint": "spectral_ball"}]
 
 
-def _executed_change(group, retract=True):
-    """One Muon step (lr 1) of a random (8, 12) matrix, put on its manifold first, whose gradient's rows lie in a
-    3-dimensional subspace S: (the matrix after the step, before it, S's projector, the spectral norm's ratio after to
-    before). Without ``retract`` the retraction after the step is skipped."""
+def _executed_change(group, size, retract=True):
+    """One Muon step (lr 1) of a random (rows, cols) matrix, put on its manifold first, whose gradient's rows lie in a
+    ``k``-dimensional subspace S, ``size`` = (rows, cols, k): (the matrix after the step, before it, S's projector, the
+    spectral norm's ratio after to before). Without ``retract`` the retraction after the step is skipped."""
+    rows, cols, k = size
     gen = torch.Generator().manual_seed(3)
-    basis = torch.linalg.qr(torch.randn(12, 3, generator=gen, dtype=torch.float64))[0]
-    p = torch.nn.Parameter(torch.randn(8, 12, generator=gen, dtype=torch.float64))
-    p.grad = torch.randn(8, 3, generator=gen, dtype=torch.float64) @ basis.T
+    basis = torch.linalg.qr(torch.randn(cols, k, generator=gen, dtype=torch.float64))[0]
+    p = torch.nn.Parameter(torch.randn(rows, cols, generator=gen, dtype=torch.float64))
+    p.grad = torch.randn(rows, k, generator=gen, dtype=torch.float64) @ basis.T
     optimizer = EngineOptimizer([{"params": [p], "lr": 1.0, "transform": Orthogonal(), **group}])
     start = p.detach().clone()
     if not retract:
@@ -438,20 +486,37 @@ def _outside(change, projector) -> float:
     return float((change - change @ projector).norm() / change.norm())
 
 
+def _left_map(group) -> bool:
+    """Whether the retraction multiplies the stepped matrix A on the left: a sphere's scalar, a per-row sphere's row norms
+    (in side), Stiefel's (A A^T)^-1/2 A, the ball's clip U min(S, r) S^-1 U^T A; a per-row sphere's out side rescales
+    the columns (A D), a right map."""
+    return group.get("per") != "row" or group["side"] == "in"
+
+
+@pytest.mark.parametrize("size", [(8, 12, 3), (12, 18, 4)], ids=str)
 @pytest.mark.parametrize("group", MANIFOLD_GROUPS, ids=lambda g: "-".join(str(v) for v in g.values()))
-def test_a_manifolds_retraction_leaves_the_row_space(group):
-    """The retraction adds a term T (the sphere's rescaling, Stiefel's polar factor, the ball's clip, binding here) to
-    the step's W - lr U, U in S but for a per-column normalisation. T is built from W - lr U, and a Gaussian W's rows
-    have a share sqrt(1 - 3/12) = 0.87 outside S (at most halved by the lr U it carries, ||lr U|| <= ||W|| here): the
-    change's share outside S is at least half ||T|| / ||change||, whatever the size. With no manifold it stays in S."""
-    after, start, projector, ratio = _executed_change(group)
-    free = _executed_change(group, retract=False)[0]
-    radial = float((after - free).norm() / (after - start).norm())
-    assert radial > 1e-8                # far above float64 roundoff: the retraction acts
-    assert _outside(after - start, projector) >= radial / 2
+def test_a_manifolds_retraction_leaves_the_row_space(group, size):
+    """The executed change is the free step's -U plus the retraction's term T. U lies in S but for a per-row sphere's
+    normalised out side (U D, column norms), whose step leaves S itself. A left map T = K (W - U) with U in S has
+    outside part K W_perp, so its share of T is at least sigma_min(W_perp) / sigma_max(W - U), derived for any K and
+    checked on the instance; a right map's term has no such bound. At both sizes the clip binds and T is material: above
+    1e-2 (measured minimum 0.019, the raw per-matrix sphere, whose term is second order in ||U|| / ||W|| ~ 0.2 and
+    moved by <W, U>), and so is the change's share outside S (measured minimum 0.016). With no manifold it stays in S."""
+    after, start, projector, ratio = _executed_change(group, size)
+    free = _executed_change(group, size, retract=False)[0]
+    term, change = after - free, after - start
+    assert float(term.norm() / change.norm()) > 1e-2
+    assert _outside(change, projector) > 1e-2
+    normalised_out = group.get("per") == "row" and group["side"] == "out" and group["step"] == "normalized"
+    assert (_outside(free - start, projector) > 1e-2) == normalised_out
+    if _left_map(group):
+        perp = start - start @ projector
+        bound = torch.linalg.svdvals(perp)[-1] / torch.linalg.svdvals(free)[0]
+        assert float((term - term @ projector).norm()) == pytest.approx(float((change - change @ projector).norm()))
+        assert float((term - term @ projector).norm() / term.norm()) >= float(bound) > 0
     if group.get("constraint") == "spectral_ball":
         assert ratio == pytest.approx(1.0)          # the clip binds
-    after, start, projector, _ = _executed_change({"sphere": False, "step": "raw"})
+    after, start, projector, _ = _executed_change({"sphere": False, "step": "raw"}, size)
     assert _outside(after - start, projector) < 1e-10
 
 
@@ -481,6 +546,8 @@ MUTATIONS = [
      lambda: _check_attainment(mlp(), NORMUON)),
     (Orthogonal, "unit_rows", lambda self, geometry: geometry.fan_out.le(geometry.read_fan_in) and (
         self.resolved(geometry).cap is None or geometry.fan_out.le(self.resolved(geometry).cap)), _check_unit_rows),
+    (Grafted, "unit_rows", lambda self, geometry: self.direction.unit_rows(geometry), _check_forwarded_unit_rows),
+    (Corrected, "zero_state_term", lambda self, betas: None, lambda: _check_row_space(Corrected(Orthogonal()))),
 ]
 
 

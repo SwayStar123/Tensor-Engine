@@ -98,8 +98,8 @@ def test_momentum_ledger(transform, filtered):
     betas = (0.9, 0.99)
     filt, start = transform.momentum_filter(betas), transform.zero_state_term(betas)
     gain = filt.dc_gain
-    constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / gain), start=start and start.scaled(1 / gain))
-    e = start or Filter((0.0,))
+    e = Filter((0.0,)) if start is None else start
+    constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / gain), start=None if start is None else e.scaled(1 / gain))
     rng = np.random.default_rng(1)
     worst = 0.0
     for _ in range(20):
@@ -492,6 +492,17 @@ def test_persistence_and_depth_obligations():
     assert all("depth-varying values or Jacobian transport" in tied.capture[name].depth.reason for name in shared)
     assert all(untied.capture[name].depth.outcome is Outcome.CONDITIONAL for name in shared)
     assert all(untied.capture[name].depth.stated == (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY, NORMALISATION_FLOOR) for name in shared)
+
+
+def test_persistence_spans_only_under_a_strict_order():
+    """No old momentum leaves the frame when the update's own inputs span the input space, literally R >= fan_in: "full"
+    by definition, a rank cap only where fan_in grows strictly slower than it. Equal exponents (the MLP's fixed fan_in
+    against rank one) do not decide it: W_in falls to its input law's rule; a batch-growing rank spans it."""
+    from tensor_engine.model_zoo.models import mlp
+    spans = "its own inputs span the input space"
+    for rank, expected in (("one", False), (Mono.of(batch=1), True), ("full", True)):
+        persistence = derive_for(mlp(), Chain(Orthogonal(rank=rank), "muon")).capture["W_in"].persistence
+        assert (spans in persistence.reason) == expected, rank
 
 
 def test_executed_shared_update_counterexample():

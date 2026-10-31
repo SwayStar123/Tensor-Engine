@@ -36,7 +36,7 @@ from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, USES_RANK, Stated, Structure
 from .calculus import (ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Chain, Elementwise, MemoryClass, Momentum,
-                       Orthogonal, SecondMoment, Transform, Wrapper, _entails_attainment, _linear_map)
+                       OneUseDirection, Orthogonal, SecondMoment, Transform, Wrapper, _entails_attainment, _linear_map)
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
@@ -365,6 +365,7 @@ class SignOrthogonal(Orthogonal):
     damping_homogeneity = (0, 0)
     keeps_row_space = False         # Newton-Schulz's input is Sign(M)
     step_form = None
+    one_use_direction = OneUseDirection.SIGN      # Sign(G) of a rank-one G is the sign outer product
 
     def __post_init__(self):
         super().__post_init__()
@@ -522,6 +523,14 @@ class PostSecondMoment(Wrapper):
         return self.inner.keeps_row_space and self.block is SecondMoment.ROWS    # D Q: a left diagonal map
 
     @property
+    def one_use_direction(self):
+        # per entry sign(Q) / sqrt(1 - beta): Sign(G) whenever Q is a multiple of G or Sign(G); a row or column block
+        # rescales a multiple of Sign(G) evenly (each row or column holds as many unit entries), not one of G
+        inner = self.inner.one_use_direction
+        sign = inner is OneUseDirection.SIGN or (self.block is SecondMoment.ENTRY and inner is not None)
+        return OneUseDirection.SIGN if sign else None
+
+    @property
     def damping_homogeneity(self):
         return self.inner.output_homogeneity        # sqrt(V) scales like the inner's output
 
@@ -563,31 +572,35 @@ class PostSecondMoment(Wrapper):
         """V_1 = (1 - beta) mean_block(Q^2) (zero-initialised, uncorrected), so the step is Q / sqrt(V_1) at eps = 0:
         each block of the inner's first step Q at unit RMS, over sqrt(1 - beta).
 
-        One use (G = k delta x^T): Q is a positive multiple of G or of Sign(G) (`one_use_shape`), and each block's step
-        is a closed form in the law. Per entry it is Sign(G), the sign step. Per row it is sign(delta_i) b sqrt(n) /
-        ||b||, b = x or Sign(x): gain |k| ||delta||_1 ||x|| sqrt(n), or the sign step's gain times sqrt(n / active
-        columns). Per column, symmetrically: |k| ||x||_1 ||delta|| sqrt(m), or the sign step's. ||x|| and ||delta||
-        are read as root mean squares (Jensen upper bounds, exact as the coordinates' squares concentrate).
+        One use without a population part (G = k delta x^T): where the inner declares Q a positive multiple of G or of
+        Sign(G) (`Transform.one_use_direction`), each block's step is a closed form in the law. Per entry it is Sign(G),
+        the sign step. Per row it is sign(delta_i) b sqrt(n) / ||b||, b = x or Sign(x): gain |k| ||delta||_1 ||x||
+        sqrt(n), or the sign step's gain times sqrt(n / active columns). Per column, symmetrically: |k| ||x||_1 ||delta||
+        sqrt(m), or the sign step's. ||x|| and ||delta|| are read as root mean squares (Jensen upper bounds, exact as the
+        coordinates' squares concentrate).
 
-        Several uses: per entry the step is sign(Q): the gain is a E ||G||_1, a = <G, sign Q> / ||G||_1 the signs'
-        agreement on the gradient's draw (`drawn_signs`) and E ||G||_1 the law's, which carries its signals' tails;
-        row and column blocks are read on the draw (`drawn_step`)."""
-        from .step_constants import StepResponse, drawn_signs, drawn_step, one_use_shape
+        Otherwise (several uses, a population mean, an inner declaring no one-use direction): per entry the step is
+        sign(Q): the gain is a E ||G||_1, a = <G, sign Q> / ||G||_1 the signs' agreement on the gradient's draw
+        (`drawn_signs`) and E ||G||_1 the law's, which carries its signals' tails; row and column blocks are read on the
+        draw (`drawn_step`)."""
+        from .step_constants import StepResponse, drawn_signs, drawn_step
         scale = 1 / math.sqrt(1 - self._beta(betas))
-        shape = one_use_shape(law, self.inner, betas)
-        if shape is not None:
+        direction = self.inner.one_use_direction
+        rank_one = law.matrix and law.uses == 1 and not (law.mean or law.mean_sd)
+        if rank_one and direction is not None:
             l1, nonzero, k = law.grad_l1(), law.nonzero(), abs(law.multiplier)
             x2 = sum(c.count * c.energy for c in law.columns)        # E ||x||^2
             x1 = x2 if law.x is None else sum(c.count * c.root for c in law.columns)    # E ||x||_1 (one-hot: x^2 = |x|)
+            along = direction is OneUseDirection.GRADIENT
             if self.block is SecondMoment.ENTRY:
                 gain, size = l1, nonzero
             elif self.block is SecondMoment.ROWS:
                 size = law.rows * law.cols
-                gain = (k * law.rows * law.delta.abs * math.sqrt(law.cols * x2) if shape == "gradient"
+                gain = (k * law.rows * law.delta.abs * math.sqrt(law.cols * x2) if along
                         else l1 * math.sqrt(law.cols / law.active_cols()))
             else:
                 size = nonzero
-                gain = k * law.rows * law.delta.rms * x1 if shape == "gradient" else l1
+                gain = k * law.rows * law.delta.rms * x1 if along else l1
             return StepResponse(scale * gain, scale * math.sqrt(size))
         if self.block is not SecondMoment.ENTRY:
             return drawn_step(law, self, betas)

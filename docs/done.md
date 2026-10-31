@@ -1,14 +1,9 @@
 # Done
-- **General momentum ledger (2026-10-31).** `momentum_ledger` bounds the frame leak of any taps-plus-tails filter from
-  a zero state by a closed form (= sum_k k |h_k| when the tails share a sign past the taps, an upper bound otherwise),
-  plus a first-step term's (MARS's uncorrected first step, `Transform.zero_state_term`); capture's persistence
-  obligation is CONDITIONAL on MOMENTUM_LEDGER for every executed filter at unit DC gain (EMA: beta/(1-beta));
-  zero-DC-gain filters stay undetermined.
-- **Integration train 4 (2026-10-31).** #42, #39, #45 and #35 in one branch. `attained step magnitude` follows each
-  transform's own damping through #45's wrappers; Muon's capture certificates use rules A and B only where the executed
-  rows keep the filtered gradient's row space (`Transform.keeps_row_space`); a graft's norm part and a manifold
-  state `UNCERTIFIED_INPUT_CAPTURE`.
-  Adafactor's entrywise reading removed (now executed factored, clipped, relative).
+- **Integration train 4 (2026-10-31).** #42, #39, #45, #35. Attainment follows each transform's own damping; rules A, B
+  only where rows keep the row space (manifolds, graft norms: uncertified); unit rows and spanning persistence under a
+  strict exponent order; falling steps state their damping cap; the momentum ledger bounds every taps-plus-tails filter
+  (MARS's first-step term too); one-use post-moment first steps from declared directions, AdaMuon's from the law's
+  E ||G||_1; drawn first steps capped at 2^24 entries; Adafactor executed factored, clipped, relative.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
   `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`.

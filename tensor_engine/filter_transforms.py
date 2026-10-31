@@ -92,6 +92,10 @@ class AdEMAMix(Wrapper):
     def early_steps(self, betas):
         return None
 
+    @property
+    def one_use_direction(self):
+        return self.inner.one_use_direction      # its first step is the inner's times 1 + alpha_1 (1 - beta3_1)
+
     def first_step(self, law, betas):
         """The bias-corrected fast numerator is g at t = 1 and the uncorrected slow one (1 - beta3_1) g: the inner's
         first step times 1 + alpha_1 (1 - beta3_1)."""
@@ -117,7 +121,7 @@ class Corrected(Wrapper):
     gain: float = 0.475
     own_assumptions = (MARS_APPROXIMATE,)
     null_from_start = False     # the uncorrected first step is not the stationary prefilter truncated at step 1
-    scalar_multiple = True      # the inner's step itself, on the corrected gradient
+    scalar_multiple = True      # the inner's map on its own input, the corrected gradient c_t
 
     @property
     def name(self):

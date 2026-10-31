@@ -183,6 +183,13 @@ class StepForm(Choice):
     MUON = "muon"       # Newton-Schulz of the filtered gradient
 
 
+class OneUseDirection(Choice):
+    """What a transform's first step is a positive multiple of on a rank-one gradient G = k delta x^T (one use, no
+    population part), in the eps -> 0 limit (`Transform.one_use_direction`)."""
+    GRADIENT = "gradient"   # G itself (SGD, Newton-Schulz, any U f(S) V^T with f > 0)
+    SIGN = "sign"           # Sign(G) (the sign step, Newton-Schulz of Sign(G))
+
+
 class MemoryClass(Choice):
     """How a transform's momentum memories scale with the training horizon."""
     SLOW = "slow"
@@ -301,6 +308,8 @@ class Transform:
     # the executed update's rows stay in the row space of its filtered gradient (`capture.py`'s rules A and B need it)
     keeps_row_space = False
     step_form: StepForm | None = None    # its step's closed form, if it is one of `StepForm`'s
+    # its first step on a rank-one gradient, if a positive multiple of G or Sign(G) (None: neither is declared)
+    one_use_direction: OneUseDirection | None = None
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -462,8 +471,11 @@ class Wrapper(Transform):
     inner: Transform
     own_assumptions = ()
     imposed_memory = ()     # memory classes its own EMA state imposes on the inner's (`relative.Relative`)
-    # its executed step is a positive scalar multiple of the inner's executed step: the inner's row space and unit rows
-    # carry over (`keeps_row_space`, `unit_rows`)
+    # its executed step is the inner's map on the inner's own input (the gradient, or Corrected's linear filter of it)
+    # times a positive scalar that is fixed wherever the inner's rows are (a shape constant, the inner step's own RMS,
+    # RMS(W) under `RELATIVE_WEIGHT_SCALE`): the inner's rows in the row space of that input, which is this step's
+    # filtered gradient, its unit rows and its one-use direction carry over (`keeps_row_space`, `unit_rows`,
+    # `one_use_direction`)
     scalar_multiple = False
 
     executable = _inner("executable")
@@ -509,6 +521,10 @@ class Wrapper(Transform):
     def unit_rows(self, geometry):
         return self.scalar_multiple and self.inner.unit_rows(geometry)
 
+    @property
+    def one_use_direction(self):
+        return self.inner.one_use_direction if self.scalar_multiple else None
+
     def needs_attained_step(self, capture_kept=True):
         """The inner's need, discharged only by its own assumptions (an inner's entailing assumption is about the
         inner's step: a graft part's covers that part only)."""
@@ -543,10 +559,13 @@ SGD_PEAK = Stated(
     "stable step and the maximal one cannot both be met with one lr)")
 FALLING_STEP = Stated(
     "step falling with the gradient",
-    "an update falling with the gradient (degree < 0) is sized by the training-scale gradient, but is largest at a "
-    "smaller one. Its damping, which tracks the training-scale damped quantity, caps it where that quantity meets eps: "
-    "the exponents hold, and the largest step over the training-scale one is a constant set by eps's base constant c "
-    "(G / (||G||_F^2 + eps), eps = c ||G_train||_F^2: (1 + c) / (2 sqrt c)), large where c is small (eps a guard)")
+    "an update of gradient degree d < 0 is sized by the training-scale gradient, but is largest at a smaller one. Its "
+    "damping, which tracks the training-scale damped quantity (degree p), caps it where that quantity meets eps: the "
+    "exponents hold, and the largest step over the training-scale one is a constant. For a step damped like Shampoo's, "
+    "x (x^p + eps)^((d - 1) / p) per direction x (a singular value: s (s^2 + eps)^-(e_left + e_right)), it is "
+    "(k / -d)^(1/p) ((1 + k) (-d) / ((1 - d) k))^((1 - d) / p), k = eps over the damped quantity per direction at the "
+    "training scale: (1 + k) / (2 sqrt k) at d = -1, p = 2. A flat rank-r gradient with eps = c ||G||_F^2 has k = c r, "
+    "so the cap is large where c r is small (eps a guard); another damping shape is capped without this number")
 
 
 @dataclass(frozen=True)
@@ -558,6 +577,7 @@ class Identity(Transform):
     plain_step = True
     step_form = StepForm.SGD
     keeps_row_space = True      # U = M
+    one_use_direction = OneUseDirection.GRADIENT
     memory_class: MemoryClass = MemoryClass.SLOW
     stationary_response_degree = 1
 
@@ -822,6 +842,11 @@ class Elementwise(Transform):
     def step_form(self):
         return StepForm.ADAM if self.damped and self.plain_step else None
 
+    @property
+    def one_use_direction(self):
+        # per entry or factored (V = G o G exactly for a rank-one G), and Lion: Sign(G); a row or column block: neither
+        return OneUseDirection.SIGN if self.moment in (SecondMoment.ENTRY, SecondMoment.FACTORED) else None
+
     @classmethod
     def variants(cls):
         # Adafactor's estimator unclipped (`update_norms.ADAFACTOR` adds the clip)
@@ -1062,6 +1087,7 @@ class Orthogonal(Transform):
     output_homogeneity = (0, 0)
     damping_homogeneity = (1, 0)
     keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
+    one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     step_form = StepForm.MUON
 
     def __post_init__(self):
@@ -1169,7 +1195,7 @@ class Orthogonal(Transform):
         slower than fan_in and than R ("full": R >= every fan by definition); equal exponents (fixed sizes, d_ff against
         d) leave it to sizes the engine does not read: False."""
         cap, fo = self.resolved(geometry).cap, geometry.fan_out
-        return _strictly_below(fo, geometry.read_fan_in) and (cap is None or _strictly_below(fo, cap))
+        return fo.strictly_below(geometry.read_fan_in) and (cap is None or fo.strictly_below(cap))
 
     def full_rank(self):
         return dataclasses.replace(self, rank="full")
@@ -1179,13 +1205,6 @@ class Orthogonal(Transform):
         # sqrt(r / (rows cols)) = 1 / sqrt(max(rows, cols))
         per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))
         return math.sqrt(per_rank * min(rows, cols) / (rows * cols))
-
-
-def _strictly_below(a: Mono, b: Mono) -> bool:
-    """``a`` grows strictly slower than ``b`` along every axis either grows on (and one does): the literal a < b holds
-    once those sizes have grown past the constants."""
-    axes = a.axes | b.axes
-    return bool(axes) and all(a.get(axis) < b.get(axis) for axis in axes)
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:
@@ -1260,6 +1279,11 @@ class Kronecker(Transform):
     @property
     def executable(self):
         return self.block is None
+
+    @property
+    def one_use_direction(self):
+        # (lambda + eps)^-(e_left + e_right) G; a block's own lambda scales each block differently
+        return OneUseDirection.GRADIENT if self.block is None else None
 
     @classmethod
     def variants(cls):
@@ -1412,6 +1436,12 @@ class Rotated(Transform):
     def executable(self):
         return self.left and self.right and self.block is None
 
+    @property
+    def one_use_direction(self):
+        # two-sided: one rotated coordinate, made +-1 and rotated back, G / ||G||_F (`DAMPING_ABOVE_ROUNDOFF`); one side
+        # or blocks: neither
+        return OneUseDirection.GRADIENT if self.executable else None
+
     @classmethod
     def variants(cls):
         return (cls(),)
@@ -1557,6 +1587,14 @@ class Grafted(Transform):
     @property
     def keeps_row_space(self):
         return self.direction.keeps_row_space       # the step is a positive multiple of the direction's
+
+    @property
+    def one_use_direction(self):
+        return self.direction.one_use_direction
+
+    def unit_rows(self, geometry):
+        """The direction's rows times ||Q1||_F / ||Q2||_F: fixed where both parts' rows are (Q1's norm is then fixed)."""
+        return self.direction.unit_rows(geometry) and self.norm.unit_rows(geometry)
 
     def needs_attained_step(self, capture_kept=True):
         """Either part's: the norm sizes the step (its own shape is not executed: its capture is uncertified), the

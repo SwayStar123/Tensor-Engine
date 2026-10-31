@@ -1042,51 +1042,123 @@ def test_post_second_moment_first_step_is_each_block_at_unit_rms(block):
         assert 0 < step.gain < step.fro * math.sqrt(law.grad_f2())
 
 
-def test_one_use_shape_is_read_off_the_executed_step():
-    """On one use G is rank one: Newton-Schulz and SGD step along G, the sign step and Newton-Schulz of Sign(G) along
-    Sign(G); a row normalisation is neither, and several uses have no such shape."""
-    from tensor_engine.calculus import Elementwise, Identity, Orthogonal
-    from tensor_engine.step_constants import one_use_shape
-    from tensor_engine.update_norms import SignOrthogonal
-    one = _law(1, rows=16, cols=24)
-    shapes = {t.name: one_use_shape(one, t, BETAS) for t in (Orthogonal(), Identity(), Elementwise(),
-                                                              SignOrthogonal(rank="one", momentum=0.0),
-                                                              Elementwise(moment="rows"))}
-    assert shapes == {"muon": "gradient", "sgd": "gradient", "adam": "sign", "sign_muon": "sign",
-                      "adam_mini_rows": None}
-    assert one_use_shape(_law(8, rows=16, cols=24), Orthogonal(), BETAS) is None
+def _one_use_cases():
+    """Every executed variant, and the compositions a post-step moment wraps or is."""
+    from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, executed_transforms
+    from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
+    sign = SignOrthogonal(rank="one", momentum=0.0)
+    grafts = (Grafted(Identity(memory_class="fixed"), Orthogonal()), Grafted(Orthogonal(), Elementwise(damped=False)))
+    return (*executed_transforms(), sign, Kronecker(0.5, 0.5), *grafts,
+            *(PostSecondMoment(inner, block) for inner in (Orthogonal(), sign) for block in ("entry", "rows", "columns")))
+
+
+# undeclared although their executed one-use step is a positive multiple of G or Sign(G) here (each with its reason)
+ONE_USE_CONSERVATIVE = {"balanced": "rows under tau x the mean row norm are zeroed: a sign step only where none is, "
+                                    "which no declaration can read off the transform"}
+
+
+def _one_use_direction(transform):
+    """What the executed first step on a rank-one G is a positive multiple of, or None. G's entries are bounded away from
+    zero (|G_ij| >= 1/400, ||G||_F ~ 0.15), so a damping of 1e-10, far below every damped quantity (G_ij^2 too, where
+    eps is added to g^2) and far above the roundoff SOAP's rotated zeros and Shampoo's null directions amplify
+    (`DAMPING_ABOVE_ROUNDOFF`), reads the eps -> 0 limit to 1e-4."""
+    from tensor_engine.calculus import OneUseDirection
+    rng = np.random.default_rng(7)
+    delta, x = (rng.choice((-0.1, 0.1), n) * rng.uniform(0.5, 1.5, n) for n in (12, 20))
+    g = torch.from_numpy(np.outer(delta, x))
+    q = transform.execute(g, {}, 1, BETAS, 1e-10, weight=torch.from_numpy(rng.standard_normal((12, 20))))
+    for direction, target in ((OneUseDirection.GRADIENT, g), (OneUseDirection.SIGN, g.sign())):
+        scale = float((q * target).sum() / (target * target).sum())
+        if scale > 0 and torch.allclose(q, scale * target, rtol=0.0, atol=1e-4 * float(q.abs().max())):
+            return direction
+    return None
+
+
+def _check_one_use_directions():
+    for transform in _one_use_cases():
+        executed = _one_use_direction(transform)
+        if transform.name in ONE_USE_CONSERVATIVE:
+            assert transform.one_use_direction is None and executed is not None, transform.name
+        else:
+            assert transform.one_use_direction == executed, transform.name
+
+
+def test_one_use_direction_is_what_the_executed_step_does():
+    """`Transform.one_use_direction` declares the executed first step on a rank-one G: SGD, Newton-Schulz, Shampoo and
+    two-sided SOAP step along G, the sign step, Lion, Adafactor, Newton-Schulz of Sign(G) and an entry post-moment along
+    Sign(G), row and column blocks along neither; scalar wrappers, AdEMAMix and grafts carry theirs over."""
+    _check_one_use_directions()
+    assert {t.one_use_direction for t in _one_use_cases()} == {"gradient", "sign", None}
+
+
+@pytest.mark.parametrize("cls, value", [("Orthogonal", "sign"), ("SignOrthogonal", "gradient"), ("Elementwise", None),
+                                        ("PostSecondMoment", "sign")])
+def test_one_use_mis_declarations_fail_the_check(monkeypatch, cls, value):
+    """Each declaration mutated alone makes the execution check fail."""
+    import tensor_engine.calculus as calculus
+    import tensor_engine.update_norms as update_norms
+    from tensor_engine.calculus import OneUseDirection
+    owner = getattr(calculus, cls, None) or getattr(update_norms, cls)
+    monkeypatch.setattr(owner, "one_use_direction", None if value is None else OneUseDirection(value))
+    with pytest.raises(AssertionError):
+        _check_one_use_directions()
+
+
+def _mixture(rng, n, p=0.2, wide=0.2071, narrow=0.04224):
+    """Draws of a heavy-tailed signal: N(0, wide^2) with probability p, else N(0, narrow^2) (RMS 0.1, E|.| 0.06)."""
+    return rng.standard_normal(n) * np.where(rng.random(n) < p, wide, narrow)
 
 
 @pytest.mark.parametrize("block", ["entry", "rows", "columns"])
 def test_a_post_moment_first_step_on_one_use_is_its_closed_form(block):
-    """On one use the executed step of each block, on a rank-one G = delta x^T, is the closed form's realisation (rows:
-    sign(delta_i) b sqrt(n) / ||b||, columns symmetrically, b = x for Newton-Schulz of G, Sign(x) for Newton-Schulz of
-    Sign(G)), and `first_step` is its expectation over the law, with E |delta| from the law (a heavy-tailed one here)."""
+    """On one use `first_step` is the mean of the executed step's gain over draws of the law (G = delta x^T, delta
+    heavy-tailed): within 3 standard errors where exact (per entry; Sign(x) and Sign(delta) blocks), and where a norm is
+    read as its root mean square (||x|| per row, ||delta|| per column over Newton-Schulz of G) an upper bound at most
+    sqrt(1 + (kurt - 1) / n) above (Hoelder: E||v|| >= sqrt(E||v||^2) / sqrt(E||v||^4 / (E||v||^2)^2))."""
     from tensor_engine.calculus import Orthogonal
     from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
     from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
-    gen = torch.Generator().manual_seed(6)
-    delta, x = (torch.randn(n, generator=gen, dtype=torch.float64) for n in (12, 20))
-    g = torch.outer(delta, x)
-    l1 = float(g.abs().sum())
-    realised = {
-        ("gradient", "entry"): l1, ("sign", "entry"): l1,
-        ("gradient", "rows"): float(delta.abs().sum() * x.norm()) * math.sqrt(20),
-        ("sign", "rows"): l1, ("gradient", "columns"): float(x.abs().sum() * delta.norm()) * math.sqrt(12),
-        ("sign", "columns"): l1}
-    xs, heavy = Stat(1.0), Stat(0.1, abs_mean=0.06, kurt=8.0)
+    p, wide, narrow = 0.2, 0.2071, 0.04224
+    ms = p * wide ** 2 + (1 - p) * narrow ** 2
+    kurt = 3 * (p * wide ** 4 + (1 - p) * narrow ** 4) / ms ** 2
+    abs_mean = math.sqrt(2 / math.pi) * (p * wide + (1 - p) * narrow)
+    xs, heavy = Stat(1.0), Stat(math.sqrt(ms), abs_mean=abs_mean, kurt=kurt)
     law = GradientLaw(16, dense_columns(24, 1, xs), 1.0, heavy, 1.0, True, xs)
-    expected = {"entry": law.grad_l1(), "columns": 16 * 0.1 * 24 * xs.abs}
+    rng = np.random.default_rng(6)
+    draws = [(_mixture(rng, 16), rng.standard_normal(24)) for _ in range(400)]
+    jensen = {("gradient", "rows"): math.sqrt(1 + 2 / 24), ("gradient", "columns"): math.sqrt(1 + (kurt - 1) / 16)}
     for shape, inner in (("gradient", Orthogonal()), ("sign", SignOrthogonal(rank="one", momentum=0.0))):
         moment = PostSecondMoment(inner, block, beta=0.95)
-        u = moment.execute(g, {}, 1, BETAS, 0.0)
-        assert float((g * u).sum()) == pytest.approx(realised[shape, block] / math.sqrt(0.05), rel=1e-9)
+        gains = []
+        for delta, x in draws:
+            g = torch.from_numpy(np.outer(delta, x))
+            u = moment.execute(g, {}, 1, BETAS, 0.0)
+            assert float(u.norm()) == pytest.approx(math.sqrt(16 * 24 / 0.05), rel=1e-9)
+            gains.append(float((g * u).sum()))
+        mean, se = float(np.mean(gains)), float(np.std(gains)) / math.sqrt(len(gains))
         step = moment.first_step(law, BETAS)
-        rows = {"gradient": 16 * 0.06 * math.sqrt(24 * 24), "sign": law.grad_l1()}[shape]
-        mean = {"entry": law.grad_l1(), "rows": rows, "columns": expected["columns"] if shape == "gradient"
-                else law.grad_l1()}[block]
-        assert step.gain == pytest.approx(mean / math.sqrt(0.05), rel=1e-12)
         assert step.fro == pytest.approx(math.sqrt(16 * 24 / 0.05), rel=1e-12)
+        assert mean - 3 * se <= step.gain <= (mean + 3 * se) * jensen.get((shape, block), 1.0), (shape, block)
+
+
+@pytest.mark.parametrize("block", ["entry", "rows", "columns"])
+def test_a_population_mean_reads_the_draw(block):
+    """A population mean makes the one-use gradient G = k delta x^T + mean part of rank above one, so no one-use closed
+    form applies: the first step is read on the draw, as on several uses."""
+    from tensor_engine.calculus import Orthogonal
+    from tensor_engine.step_constants import drawn_signs, drawn_step, gradient_matrix
+    from tensor_engine.update_norms import PostSecondMoment
+    law = dataclasses.replace(_law(1, rows=16, cols=24), mean=0.05, mean_sd=0.02)
+    assert np.linalg.svd(gradient_matrix(law)[0], compute_uv=False)[1] > 1e-3
+    moment = PostSecondMoment(Orthogonal(), block, beta=0.95)
+    step = moment.first_step(law, BETAS)
+    if block == "entry":
+        agreement, nonzero = drawn_signs(law, moment.inner, BETAS)
+        assert (step.gain, step.fro) == (pytest.approx(agreement * law.grad_l1() / math.sqrt(0.05), rel=1e-12),
+                                         pytest.approx(math.sqrt(nonzero / 0.05), rel=1e-12))
+    else:
+        assert step == drawn_step(law, moment, BETAS)
+    assert step != moment.first_step(dataclasses.replace(law, mean=0.0, mean_sd=0.0), BETAS)
 
 
 def test_drawn_steps_refuse_what_they_cannot_read():

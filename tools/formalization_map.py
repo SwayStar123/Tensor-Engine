@@ -203,7 +203,7 @@ ASSUMPTION_DISPOSITIONS = {
     "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",
-    "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at a constant set by eps's base constant (closed form for degree -1, not proved); an undamped one is refused",
+    "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at a constant: for Shampoo-like damping the closed form in degree, damping power and k = eps over the damped quantity per direction (c r on a flat rank-r gradient), checked on the executed step at degrees -1 and -2, not proved; another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
     "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",

@@ -804,7 +804,9 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     return StepResponse(gain, math.sqrt(float(np.sum(s ** (2 * power)))), shared, *template)
 
 
-DRAWN_ENTRIES = 1 << 24     # the largest dense (rows, cols) float64 draw a drawn step materialises (128 MiB)
+# the largest (rows, cols) a drawn step materialises: the draw, its noise, the executed step and the transform's
+# temporaries are each an array of this many float64 entries
+DRAWN_ENTRIES = 1 << 24
 
 
 def gradient_matrix(law: GradientLaw) -> tuple[np.ndarray, np.ndarray | None]:
@@ -860,21 +862,6 @@ def drawn_signs(law: GradientLaw, transform, betas) -> tuple[float, int]:
     q = _executed_first(transform, g, betas)
     l1 = float(np.sum(np.abs(g)))
     return (float(np.sum(g * np.sign(q))) / l1 if l1 > 0 else 0.0), int(np.count_nonzero(q))
-
-
-def one_use_shape(law: GradientLaw, transform, betas) -> str | None:
-    """On one use without a population part, G = k delta x^T is rank one: whether the transform's first step there is a
-    positive multiple of G ("gradient": Newton-Schulz, any U f(S) V^T with f > 0) or of Sign(G) ("sign": Newton-Schulz
-    of Sign(G)), read off its executed step on the draw (exact proportionality); None otherwise or off one use."""
-    if not law.matrix or law.uses != 1 or law.mean or law.mean_sd:
-        return None
-    g, _ = gradient_matrix(law)
-    q = _executed_first(transform, g, betas)
-    for shape, target in (("gradient", g), ("sign", np.sign(g))):
-        scale = float(np.sum(q * target)) / float(np.sum(target * target)) if np.any(target) else 0.0
-        if scale > 0 and np.allclose(q, scale * target, rtol=0.0, atol=1e-9 * float(np.abs(q).max())):
-            return shape
-    return None
 
 
 def drawn_action(law: GradientLaw, transform, betas) -> float:

@@ -157,7 +157,8 @@ MOMENTUM_LEDGER = Stated(
     "C max q max d / F <= l < 1. C is claim `momentum_ledger`'s closed form for the step's filter (`momentum_filter`; "
     "EMA: beta / (1 - beta)) plus that of its first-step term (`Transform.zero_state_term`: MARS's uncorrected first "
     "step subtracts g f_T G_0, g the correction coefficient gamma beta1 / (1 - beta1), f the inner filter, also "
-    "scaled by 1 / DC gain).")
+    "scaled by 1 / DC gain). C is read at the fixed `walk.BETAS`, not the group's betas: exact for a filter with its "
+    "own momentum (Muon's, MARS's over it), not for one built from the group's beta1 (an Adam-family EMA).")
 DEPTH_RESIDUAL_SHARE = Stated(
     "depth residual-support share",
     "The residual direction has a depth-uniform positive share rho* in every block gradient.")
@@ -306,7 +307,8 @@ def _persistence(law: Law, drift: str, spans: bool, filt, start) -> Obligation:
     if abs(gain) <= 64 * sys.float_info.epsilon * filt.power_sum(1):
         return Obligation(Outcome.UNDETERMINED, f"momentum ledger: {filt} has zero DC gain, so its output has no "
                                                 "unit-gain normalisation to bound the leak against")
-    constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / gain), start=start and start.scaled(1 / gain))
+    start = None if start is None else start.scaled(1 / gain)
+    constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / gain), start=start)
     if drift == "vanishing":
         return Obligation(Outcome.CONDITIONAL, f"the ledger {constant:.4g} q d / F -> 0 under vanishing relative input "
                                                "drift per step if q / F stays bounded", (MOMENTUM_LEDGER,))
@@ -377,7 +379,9 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
             single_plain_linear_use = _uses_executed_linear(uses)
             own = _capture(frame, r, law, null, flat, kept, OWN_FRAME_GAP, single_plain_linear_use)
             population = _capture(g.read_fan_in, r, law, null, flat, kept, DICTIONARY_GAP, single_plain_linear_use)
-            persistence = _persistence(law, drift, g.read_fan_in.le(frame), transform.momentum_filter(BETAS),
+            # the own inputs span literally only at R >= fan_in: "full" by definition, else a strict exponent order
+            spans = transform.cap is None or g.read_fan_in.strictly_below(transform.cap)
+            persistence = _persistence(law, drift, spans, transform.momentum_filter(BETAS),
                                        transform.zero_state_term(BETAS))
         if name not in depth:
             depth_obligation = None
