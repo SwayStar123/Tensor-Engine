@@ -352,6 +352,66 @@ lemma z_val (hy : y ≠ 0) (G : Good y η u θ) {k : ℕ} (hk : k < u) (hk12 : k
     simp [Zv]
   · exact eg_zlow G hk hk12 h8 ξ
 
+/-! ### The Gram matrix and the pivots -/
+
+lemma gram_val (G : Good y η u θ) {a b : ℕ} (ha : a ≤ u) (hb : b ≤ u) (ha12 : a < 12) (hb12 : b < 12) :
+    gramG Mt Tt (fun _ => 1) (Ph y η) u θ a b
+      = ∫ ξ : Fin u → ℝ, Xv y η a (eg ξ) * Xv y η b (eg ξ) ∂(stdPi u) := by
+  unfold gramG
+  simp only [inp_val G ha ha12, inp_val G hb hb12]
+
+lemma gram_one (G : Good y η u θ) {a : ℕ} (ha : a ≤ u) (ha12 : a < 12) (h3 : a ≠ 3) (h6 : a ≠ 6)
+    (h8 : a ≠ 8) : gramG Mt Tt (fun _ => 1) (Ph y η) u θ a a = 1 := by
+  rw [gram_val G ha ha ha12 ha12]
+  simp [Xv, h3, h6, h8]
+
+lemma gram_33 (G : Good y η u θ) (h : 3 ≤ u) : gramG Mt Tt (fun _ => 1) (Ph y η) u θ 3 3 = 1 := by
+  rw [gram_val G h h (by norm_num) (by norm_num)]
+  simp only [Xv, if_true]
+  rw [integral_eg_mul (by omega) (by omega)]
+  simp
+
+lemma gram_66 (G : Good y η u θ) (h : 6 ≤ u) : gramG Mt Tt (fun _ => 1) (Ph y η) u θ 6 6 = y ^ 2 := by
+  rw [gram_val G h h (by norm_num) (by norm_num),
+    int_lin3 (-y) 0 0 (-y) 0 0 (i := 1) (j := 0) (l := 0) (p := 1) (q := 0) (r := 0) (by omega) (by omega)
+      (by omega) (by omega) (by omega) (by omega) _ _ (fun ξ => by simp [Xv]) (fun ξ => by simp [Xv])]
+  simp
+  ring
+
+lemma gram_88 (G : Good y η u θ) (h : 8 ≤ u) :
+    gramG Mt Tt (fun _ => 1) (Ph y η) u θ 8 8 = 1 + η ^ 2 * y ^ 2 := by
+  rw [gram_val G h h (by norm_num) (by norm_num),
+    int_lin3 1 (-(η * |y|)) 0 1 (-(η * |y|)) 0 (i := 0) (j := 6) (l := 0) (p := 0) (q := 6) (r := 0)
+      (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) _ _
+      (fun ξ => by simp [Xv]; ring) (fun ξ => by simp [Xv]; ring)]
+  simp
+  linear_combination η ^ 2 * sq_abs y
+
+lemma gram_83 (G : Good y η u θ) (h : 8 ≤ u) : gramG Mt Tt (fun _ => 1) (Ph y η) u θ 8 3 = 1 := by
+  rw [gram_val G h (by omega) (by norm_num) (by norm_num),
+    int_lin3 1 (-(η * |y|)) 0 1 0 0 (i := 0) (j := 6) (l := 0) (p := 0) (q := 0) (r := 0)
+      (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) _ _
+      (fun ξ => by simp [Xv]; ring) (fun ξ => by simp [Xv])]
+  simp
+
+lemma cls_first_three : ∀ t < 3, cls Mt Tt t ≠ cls Mt Tt 3 := fun t ht h =>
+  absurd ((same_cls' ht (by norm_num)).1 h).2 (by norm_num)
+
+lemma chol_83 (G : Good y η u θ) (h : 8 ≤ u) :
+    cholRec (cls Mt Tt) (gramG Mt Tt (fun _ => 1) (Ph y η) u θ) 8 3 = 1 := by
+  rw [Programs.cholRec_lt_same _ _ (by norm_num : 3 < 8) ((same_cls' (by norm_num) (by norm_num)).2 ⟨rfl, rfl⟩),
+    sum_none (k := 3) _ (fun t h => by have := ((same_cls' (by omega) (by norm_num)).1 h).1; omega),
+    Programs.GenX.cholRec_first _ _ cls_first_three, gram_33 G (by omega), gram_83 G h]
+  simp
+
+lemma chol_lt (G : Good y η u θ) (h : 8 ≤ u) {k t : ℕ} (hk : k < 12) (htk : t < k) :
+    cholRec (cls Mt Tt) (gramG Mt Tt (fun _ => 1) (Ph y η) u θ) k t = if k = 8 ∧ t = 3 then 1 else 0 := by
+  by_cases hc : t = 3 ∧ k = 8
+  · obtain ⟨rfl, rfl⟩ := hc
+    rw [if_pos ⟨rfl, rfl⟩]
+    exact chol_83 G h
+  · rw [if_neg (fun h' => hc ⟨h'.2, h'.1⟩), Programs.cholRec_lt_ne _ _ htk (fun h' => hc ((same_cls' htk hk).1 h'))]
+
 end Row
 
 end TensorEngine.RatesGen
