@@ -11,21 +11,21 @@ noncomputable section
 namespace TensorEngine.Programs.Univ
 
 /-- Entries i < j drawn from μ, the others from N(0, 1). -/
-def hybrid (μ : Measure ℝ) {n : ℕ} (j : ℕ) : Fin n → Measure ℝ :=
+def sumHybrid (μ : Measure ℝ) {n : ℕ} (j : ℕ) : Fin n → Measure ℝ :=
   fun i => if i.val < j then μ else gaussianReal 0 1
 
 instance (μ : Measure ℝ) [IsProbabilityMeasure μ] {n : ℕ} (j : ℕ) (i : Fin n) :
-    IsProbabilityMeasure (hybrid μ j i) := by
-  unfold hybrid
+    IsProbabilityMeasure (sumHybrid μ j i) := by
+  unfold sumHybrid
   split_ifs <;> infer_instance
 
-lemma hybrid_zero (μ : Measure ℝ) (n : ℕ) : hybrid μ 0 = fun _ : Fin n => gaussianReal 0 1 := by
+lemma sumHybrid_zero (μ : Measure ℝ) (n : ℕ) : sumHybrid μ 0 = fun _ : Fin n => gaussianReal 0 1 := by
   funext i
-  simp [hybrid]
+  simp [sumHybrid]
 
-lemma hybrid_self (μ : Measure ℝ) (n : ℕ) : hybrid μ n = fun _ : Fin n => μ := by
+lemma sumHybrid_self (μ : Measure ℝ) (n : ℕ) : sumHybrid μ n = fun _ : Fin n => μ := by
   funext i
-  simp [hybrid, i.2]
+  simp [sumHybrid, i.2]
 
 /-- **Lindeberg replacement for weighted sums of iid vectors.** The exponent of (1 + Σ_j ‖X_j‖²) is p. -/
 theorem lindeberg_sum (B p : ℕ) {μ : Measure ℝ} (hstd : Std μ) (hsub : SubG μ) :
@@ -40,8 +40,8 @@ theorem lindeberg_sum (B p : ℕ) {μ : Measure ℝ} (hstd : Std μ) (hsub : Sub
   set c : NNReal := cμ + cγ with hc
   have hμc : HasSubgaussianMGF id c μ := hasSubgaussianMGF_mono le_self_add hcμ
   have hγc : HasSubgaussianMGF id c (gaussianReal 0 1) := hasSubgaussianMGF_mono le_add_self hcγ
-  have hhyb : ∀ {n : ℕ} (j : ℕ) (i : Fin n), HasSubgaussianMGF id c (hybrid μ j i) := fun j i => by
-    unfold hybrid
+  have hhyb : ∀ {n : ℕ} (j : ℕ) (i : Fin n), HasSubgaussianMGF id c (sumHybrid μ j i) := fun j i => by
+    unfold sumHybrid
     split_ifs
     exacts [hμc, hγc]
   set Tμ := ∫ x, tailWeight p x ∂μ
@@ -51,29 +51,29 @@ theorem lindeberg_sum (B p : ℕ) {μ : Measure ℝ} (hstd : Std μ) (hsub : Sub
   have hKc : 0 ≤ momentConst B p c := momentConst_nonneg _ _ _
   refine ⟨(Tμ + Tγ) / 6 * (2 ^ p * (momentConst B p c + 1)), by positivity, fun {ψ C} hψ hC n X => ?_⟩
   have hC0 := nonneg_of_deriv_bound hC
-  set F : ℕ → ℝ := fun j => ∫ w, ψ (wsum X w) ∂Measure.pi (hybrid μ j) with hF
+  set F : ℕ → ℝ := fun j => ∫ w, ψ (wsum X w) ∂Measure.pi (sumHybrid μ j) with hF
   have hFn : F n = ∫ w, ψ (wsum X w) ∂Measure.pi (fun _ : Fin n => μ) := by
-    simp only [hF, hybrid_self]
+    simp only [hF, sumHybrid_self]
   have hF0 : F 0 = ∫ w, ψ (wsum X w) ∂Measure.pi (fun _ : Fin n => gaussianReal 0 1) := by
-    simp only [hF, hybrid_zero]
+    simp only [hF, sumHybrid_zero]
   have hstep : ∀ j ∈ Finset.range n, |F (j + 1) - F j| ≤
       (Tμ + Tγ) / 6 * (2 ^ p * (momentConst B p c + 1)) * C * (1 + ∑ i, ‖X i‖ ^ 2) ^ p *
         (if h : j < n then ‖X ⟨j, h⟩‖ ^ 3 else 0) := by
     intro j hj
     have hjn := Finset.mem_range.1 hj
     simp only [hjn, ↓reduceDIte]
-    have := swap_coord hψ hC (ν₁ := hybrid μ (j + 1)) (ν₂ := hybrid μ j) (hhyb (j + 1)) (hhyb j) ⟨j, hjn⟩
+    have := swap_coord hψ hC (ν₁ := sumHybrid μ (j + 1)) (ν₂ := sumHybrid μ j) (hhyb (j + 1)) (hhyb j) ⟨j, hjn⟩
       (fun i hi => by
         have : i.val ≠ j := fun h => hi (Fin.ext h)
-        unfold hybrid
+        unfold sumHybrid
         have : (i.val < j + 1) ↔ (i.val < j) := by omega
         simp only [this])
-      (by simp [hybrid, hstd.mean, integral_id_gaussianReal]) (by
-        simp [hybrid]
+      (by simp [sumHybrid, hstd.mean, integral_id_gaussianReal]) (by
+        simp [sumHybrid]
         rw [hstd.var]
         exact std_gaussian.var.symm) X
-    have e1 : hybrid μ (j + 1) ⟨j, hjn⟩ = μ := by simp [hybrid]
-    have e2 : hybrid μ j ⟨j, hjn⟩ = gaussianReal 0 1 := by simp [hybrid]
+    have e1 : sumHybrid μ (j + 1) ⟨j, hjn⟩ = μ := by simp [sumHybrid]
+    have e2 : sumHybrid μ j ⟨j, hjn⟩ = gaussianReal 0 1 := by simp [sumHybrid]
     rw [e1, e2] at this
     exact this.trans_eq (by ring)
   have htel : F n - F 0 = ∑ j ∈ Finset.range n, (F (j + 1) - F j) := (Finset.sum_range_sub F n).symm

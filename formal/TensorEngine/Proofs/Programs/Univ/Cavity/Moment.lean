@@ -19,13 +19,14 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} 
 lemma measurable_gv (hφ : ∀ k, Measurable (φ k)) {n : ℕ} (s : ℕ) (α : Fin n) :
     Measurable fun W : Idx M n → ℝ => gv mat tr σ φ s W α := by
   unfold gv
-  exact (Finset.measurable_sum _ fun β _ => ((measurable_pi_apply _).comp measurable_id).mul
-    (measurable_xv hφ s β)).const_mul _
+  refine (Finset.measurable_sum (f := fun β (W : Idx M n → ℝ) => W (entryT mat tr s α β) * xv mat tr σ φ s W β)
+    _ fun β _ => ?_).const_mul _
+  exact (measurable_pi_apply _).mul (measurable_xv hφ s β)
 
 /-- **The k-th G-var of every row has uniformly bounded moments.** -/
 theorem momBdd_gv (hc : HasSubgaussianMGF id c μ) (hφ : ∀ k, Measurable (φ k))
     (hL : ∀ k u v, |φ k u - φ k v| ≤ L k * ‖u - v‖) {C₀ : ℝ} (h1 : 1 ≤ C₀) (h8 : 8 * Real.sqrt c ≤ C₀) (k : ℕ) :
-    MomBdd μ (fun n W γ => gv mat tr σ φ k W γ) := by
+    MomBdd μ (fun _ W γ => gv mat tr σ φ k W γ) := by
   induction k using Nat.strong_induction_on with
   | _ k ih =>
     obtain ⟨C, hC0, hC⟩ := abs_gv_sub_cavA_le (mat := mat) (tr := tr) (σ := σ) (φ := φ) hL k
