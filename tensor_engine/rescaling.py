@@ -47,7 +47,7 @@ def gauges(graph: Graph, optimizer, ignored: Iterable[str] = ()) -> list[Gauge]:
     from .onset import invariant_params
     from .param_geometry import param_geometry
     from .roles import blocks
-    names = sorted(graph.params)
+    names = list(dict.fromkeys(op.param.name for op in graph.ops if op.param is not None))    # by first use
     geometry = param_geometry(graph)
     manifolds = {p: optimizer.manifold_for(prm, geometry[p]) for p, prm in graph.params.items()}
     constraints: list[Form] = [{p: Fraction(1)} for p, prm in graph.params.items()
@@ -77,13 +77,18 @@ def gauges(graph: Graph, optimizer, ignored: Iterable[str] = ()) -> list[Gauge]:
     ignored = set(ignored) | invariant_params(graph)        # any value of theirs will do: projected out, not pinned
     reduced, pivots = rref([[0 if p in ignored else x for p, x in zip(names, v)] for v in basis], len(names))
     found = []
+    stream_forms = [forms[b.stream.name] for b in streams]
+
+    def moves(row: list[Fraction]) -> bool:
+        return any(_dot(form, dict(zip(names, row))) for form in stream_forms)
+
     for rows in _components(reduced[:len(pivots)]):
-        vectors = [dict(zip(names, row)) for row in _elementary(rows)]
-        support = [p for p in names if any(v[p] for v in vectors)]
+        vectors = [dict(zip(names, row)) for row in _elementary(rows, moves)]
+        support = sorted(p for p in names if any(v[p] for v in vectors))
         if len(support) == 1 and not graph.params[support[0]].shape:
             continue        # a scalar s alone: s dL/ds = 0 makes its gradient zero, so nothing drifts
         stated = {s: None for statements, form in assumed if any(_dot(form, v) for v in vectors) for s in statements}
-        scopes = tuple(STREAM if any(_dot(forms[b.stream.name], v) for b in streams) else
+        scopes = tuple(STREAM if any(_dot(form, v) for form in stream_forms) else
                        LAYER if streams and all(p in in_block for p, x in v.items() if x) else None for v in vectors)
         found.append(Gauge(tuple(support), tuple(_integral(v) for v in vectors), scopes, tuple(stated)))
     return sorted(found, key=lambda g: g.params)
@@ -115,9 +120,11 @@ def _components(reduced: list[list[Fraction]]) -> list[list[list[Fraction]]]:
     return [rows for _, rows in groups]
 
 
-def _elementary(rows: list[list[Fraction]]) -> list[list[Fraction]]:
-    """A basis of the rows' span made of elementary vectors (minimal supports), shortest first: the reduced rows under
-    every rotation of the support's column order (each one elementary), kept greedily while independent."""
+def _elementary(rows: list[list[Fraction]], moves) -> list[list[Fraction]]:
+    """A basis of the rows' span made of elementary vectors (minimal supports): the reduced rows under every rotation
+    of the support's column order (each one elementary), kept greedily while independent, shortest first, then those
+    that move no stream (``moves``), then smallest exponents, then by the columns' order (the parameters' first use),
+    so names never break a tie."""
     n = len(rows[0])
     support = [j for j in range(n) if any(row[j] for row in rows)]
     candidates = {}
@@ -131,7 +138,7 @@ def _elementary(rows: list[list[Fraction]]) -> list[list[Fraction]]:
             scale = next(x for x in vector if x)
             candidates[tuple(x / scale for x in vector)] = None
     kept: list[list[Fraction]] = []
-    for vector in sorted(candidates, key=lambda v: (sum(1 for x in v if x), sum(map(abs, v)), v)):
+    for vector in sorted(candidates, key=lambda v: (sum(1 for x in v if x), moves(v), sum(map(abs, v)), v)):
         if len(rref(kept + [list(vector)], n)[1]) > len(kept):
             kept.append(list(vector))
         if len(kept) == len(rows):
@@ -159,9 +166,9 @@ def _dot(form: Form, vector: Mapping[str, Fraction]) -> Fraction:
 
 
 def _integral(vector: Mapping[str, Fraction]) -> dict[str, int]:
-    """The direction as coprime integers, its first nonzero entry positive."""
+    """The direction as coprime integers, its first nonzero entry (in ``vector``'s order) positive, by name."""
     entries = {p: x for p, x in vector.items() if x}
     scale = lcm(*(x.denominator for x in entries.values()))
     ints = {p: int(x * scale) for p, x in entries.items()}
     common = gcd(*ints.values()) * (1 if next(iter(ints.values())) > 0 else -1)
-    return {p: x // common for p, x in ints.items()}
+    return {p: ints[p] // common for p in sorted(ints)}

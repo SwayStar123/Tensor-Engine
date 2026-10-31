@@ -57,15 +57,19 @@ def attention(query: str = "identity", bias: str | None = None):
     return g
 
 
-def prenorm(read: str = "norm", normalized: bool = False, act: str = "gelu"):
+PRENORM = ("W_emb", "W_up", "W_down", "W_head")
+
+
+def prenorm(read: str = "norm", normalized: bool = False, act: str = "gelu", names: tuple = PRENORM):
     """A pre-norm residual stack (an MLP block with ``act``); ``read``: how the head reads the stream (a norm or an
-    activation); ``normalized``: an nGPT residual."""
+    activation); ``normalized``: an nGPT residual; ``names``: the parameters', in `PRENORM`'s order."""
+    emb, up, down, head = names
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
-    s = g.stream(g.linear(g.input("tokens", vocab), d, "W_emb"), "stream", Mono.of(depth=1))
-    branch = g.linear(g.act(g.linear(g.norm(s, "ln", gain=False), g.dim("ff", width=1), "W_up"), act), d, "W_down")
+    s = g.stream(g.linear(g.input("tokens", vocab), d, emb), "stream", Mono.of(depth=1))
+    branch = g.linear(g.act(g.linear(g.norm(s, "ln", gain=False), g.dim("ff", width=1), up), act), d, down)
     s = g.residual(s, branch, "res", normalized="step" if normalized else None)
-    g.loss(g.linear(g.norm(s, "ln_f", gain=False) if read == "norm" else g.act(s, read), vocab, "W_head"))
+    g.loss(g.linear(g.norm(s, "ln_f", gain=False) if read == "norm" else g.act(s, read), vocab, head))
     return g
 
 
@@ -90,8 +94,8 @@ def test_bilinear_score_and_value_output_gauges():
     Adam: n^-1 / n^-1/2)."""
     qk, vo = gauges(attention())
     assert (qk.params, vo.params) == (("W_k", "W_q"), ("W_out", "W_v"))
-    assert qk.reason == "the loss is invariant to rescaling W_k by c, W_q by c^-1"
-    assert vo.reason == "the loss is invariant to rescaling W_out by c, W_v by c^-1"
+    assert qk.reason == "the loss is invariant to rescaling W_k by c^-1, W_q by c"
+    assert vo.reason == "the loss is invariant to rescaling W_out by c^-1, W_v by c"
     assert qk.scaling == ("sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is conserved by gradient flow, restored by "
                           "nothing: it drifts with the steps, each moving it by O(n^(-1/2)) relative to the init scale")
     assert vo.scaling.endswith("; W_out starts at zero: no init scale to measure it against")
@@ -123,11 +127,21 @@ def test_stream_gauge_needs_every_read_scale_free():
 
 
 def test_directions_are_elementary_and_scoped():
-    """A relu MLP block: one direction rescales the stream, one holds inside each block (W_up against W_down); each is
-    an elementary direction (two parameters), listed one per entry."""
+    """A relu MLP block: one direction holds inside each block (W_up against W_down), one rescales the stream (its
+    writers); each is an elementary direction (two parameters), listed one per entry, those moving no stream first."""
     (gauge,) = gauges(prenorm(act="relu"))
-    assert gauge.reason == ("the loss is invariant to 2 independent rescalings: (1) W_emb by c, W_up by c [moves the "
-                            "stream]; (2) W_down by c, W_up by c^-1 [in each layer] (resting on: norm eps dominance)")
+    assert gauge.reason == ("the loss is invariant to 2 independent rescalings: (1) W_down by c^-1, W_up by c [in each "
+                            "layer]; (2) W_down by c, W_emb by c [moves the stream] (resting on: norm eps dominance)")
+
+
+def test_names_do_not_break_ties():
+    """Renamed so that W_up sorts first, the relu block's parameters get the same basis: (W_emb, W_up) also moves the
+    stream at the same size and exponents, and the tie is broken by first use, not by name."""
+    renamed = dict(zip(PRENORM, ("b_emb", "a_up", "c_down", "d_head")))
+    (gauge,) = directions(prenorm(act="relu"), ADAM)
+    (twin,) = directions(prenorm(act="relu", names=tuple(renamed.values())), ADAM)
+    assert [{renamed[p]: k for p, k in v.items()} for v in gauge.basis] == list(twin.basis)
+    assert gauge.scopes == twin.scopes
 
 
 def test_a_gradient_step_moves_it_at_second_order():
@@ -250,7 +264,7 @@ def test_an_ignored_parameter_is_projected_out():
     is not listed, and q . k keeps its gauge; a query bias is read, and joins it."""
     assert [f.params for f in gauges(attention(bias="k"))] == [("W_k", "W_q"), ("W_out", "W_v")]
     (qk, _) = gauges(attention(bias="q"))
-    assert qk.reason == "the loss is invariant to rescaling W_k by c, W_q by c^-1, b_q by c^-1"
+    assert qk.reason == "the loss is invariant to rescaling W_k by c^-1, W_q by c, b_q by c"
 
 
 def test_a_dead_parameter_is_projected_out():
