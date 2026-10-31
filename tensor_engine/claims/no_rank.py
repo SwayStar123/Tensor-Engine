@@ -114,13 +114,16 @@ NETSOR_MOMENT_MASTER_RANK_OPP = Claim(
 NETSOR_MOMENT_RANK_UNSTABLE_WITNESS = Claim(
     name="netsor_moment_rank_unstable_witness",
     used_by=("showing that `netsor_moment_master_rank_opp` reaches programs `netsor_moment_master_theorem` excludes"),
-    statement=("A rank-unstable program (`Programs.GenX.NoRankWitness`): one matrix (M = 1), four forward uses, σ ≡ 1; "
-               "inputs x̃^0 = x̃^1 = x̃^3 = 1 and x̃^2 = 1 + m_1 g^0 with the moment m_1 = (1/n) Σ_i g^0_i. (1) φ, ψ are "
-               "jointly pseudo-Lipschitz. (2) The limit pivot of use 2 is zero (m*_1 = E Z^0 = 0, so every limit input "
-               "is 1), while its empirical pivot (the empirical standard deviation of m_1 g^0) is nonzero with "
-               "probability 1 at every n >= 2 (it vanishes only on the null sets Σ_ij W_ij = 0 and g^0_0 = g^0_1 of the "
-               "Gaussian law); so `RankStableG … 4` FAILS and `netsor_moment_master_theorem` does not apply. (3) "
-               "Every degree and every moment converge (`netsor_moment_master_rank_opp`, no transposes)."),
+    statement=("A rank-unstable program with a transpose (`Programs.GenX.NoRankWitness`): one matrix (M = 1), σ ≡ 1, "
+               "K = 4; use 0 is TRANSPOSED with input 1 (g^0 = Wᵀ 1/√n), uses 1, 2, 3 are forward with inputs g^0, "
+               "g^0 + m_1 (g^0)² and g^0, with the moment m_1 = (1/n) Σ_i g^0_i (so the limit of g^1 carries a nonzero "
+               "Ż term, and the input of use 2 is a moment times a product of two unbounded G-vars). (1) φ, ψ are "
+               "jointly pseudo-Lipschitz. (2) The limit pivot of use 2 is zero (m*_1 = E Z^0 = 0, so the limit inputs of "
+               "uses 1 and 2 coincide), while its empirical pivot is nonzero with probability 1 at every n >= 2 (it "
+               "vanishes only on the null sets Σ_ij W_ij = 0, g^0_0 = 0, g^0_1 = 0, g^0_0 = g^0_1 of the Gaussian "
+               "law); so `RankStableG … 4` FAILS and `netsor_moment_master_theorem` does not apply. (3) "
+               "`RankStableOpp … 4` holds (only use 0 is followed by an opposite use; its limit pivot is 1), so every "
+               "degree and every moment converge (`netsor_moment_master_rank_opp`)."),
     terms=(),
     lean_identity="""
 Programs.GenX.JointPL Programs.GenX.NoRankWitness.wPhi ∧ Programs.GenX.JointPL Programs.GenX.NoRankWitness.wPsi ∧
