@@ -1,8 +1,7 @@
 """Tensor Programs master theorem with almost-sure convergence (Yang's mode), via complete convergence.
 
 Lean: statements generated into `formal/TensorEngine/Generated/ProgramsAS.lean`; proofs in
-`formal/TensorEngine/Proofs/ProgramsAS.lean` (lemmas under `formal/TensorEngine/Proofs/ProgramsAS/`; definitions:
-`ProgramsAS/Defs.lean`: `RateIdeal`, `ProbRate`, `SummableRate`, `InvSqRate`, `RankStableI`).
+`formal/TensorEngine/Proofs/ProgramsAS.lean` (lemmas under `formal/TensorEngine/Proofs/ProgramsAS/`).
 
 Every limit of area Programs is in probability; Yang states the master theorem almost surely over the product of the
 per-width probability spaces (docs/papers/tp2.md §2.15 [N:373-384]). These claims strengthen the in-probability
@@ -21,8 +20,7 @@ from .core import Claim, claim_exports
 
 AREA = "ProgramsAS"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEngine.Proofs.Blocks.Block",
-                                 "TensorEngine.Proofs.Programs.General.X.MlpTDefs",
-                                 "TensorEngine.Proofs.ProgramsAS.Defs")
+                                 "TensorEngine.Proofs.NetLaw.Transport", "TensorEngine.Proofs.ProgramsAS.Defs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -61,9 +59,13 @@ def _in_ideal(M: str, event: str) -> str:
     return f"I (fun n => Programs.matsLaw {M} n {{Ws | {event}}})"
 
 
-def _inv_sq(M: str, event: str) -> str:
-    return (f"∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →\n      Programs.matsLaw {M} n {{Ws | {event}}}"
+def _inv_sq_of(law: str, var: str, event: str) -> str:
+    return (f"∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →\n      {law} {{{var} | {event}}}"
             f" ≤ C / (n : ENNReal) ^ 2")
+
+
+def _inv_sq(M: str, event: str) -> str:
+    return _inv_sq_of(f"Programs.matsLaw {M} n", "Ws", event)
 
 
 def _rate_concl(p: dict, M: str, K: str, bound=_in_ideal) -> str:
@@ -90,11 +92,11 @@ def _coupling(M: str) -> str:
             f"    (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw {M} n) →")
 
 
-def _net_coupling(M: str, init: str) -> str:
-    """A coupling of the executed network's initial weights (U, W, v), with the law of the program's arrays."""
+def _net_coupling() -> str:
+    """A coupling of iid N(0, 1) networks (U n x 2, W n x n, v n)."""
     return ("∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)\n"
             "      (Θ : ∀ n, Ω → (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)),\n"
-            f"    (∀ n, Measurable (Θ n)) → (∀ n, P.map (Θ n) = (Programs.matsLaw {M} n).map\n      {init}) →")
+            "    (∀ n, Measurable (Θ n)) → (∀ n, P.map (Θ n) = Programs.GenX.netLawD 2 n) →")
 
 
 _GEN = _prog("mat", "tr", "σ", "φ", "ψ", "K")
@@ -107,33 +109,22 @@ _HEAD = ("∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → 
          "  Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),")
 
 
-def _t_out(ws: str) -> str:
-    st = f"(Programs.GenX.tState act dact dl η T {ws} t)"
-    return f"Programs.GenX.netOut act {st}.2.1 {st}.1\n        {st}.2.2 ![1, 0]"
+def _run_out(act: str, run: str, x: str) -> str:
+    """The output on x of the network after an executed SGD run."""
+    return f"Programs.GenX.netOut {act} {run}.2.1 {run}.1 {run}.2.2 {x}"
 
 
-# one executed μP SGD step of the network on x0 = (1, 0), as a map of the weights (U, W, v) (the step of `tState`)
-_T_STEP = ("(fun st : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>\n"
-           "          (Programs.GenX.netStepU act dact dl η st.2.1 st.1 st.2.2 ![1, 0],\n"
-           "            Programs.GenX.netStepW act dact dl η st.2.1 st.1 st.2.2 ![1, 0],\n"
-           "            Programs.GenX.netStepV act dl η st.2.1 st.1 st.2.2 ![1, 0]))")
 _TANH_ACT = "Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic"
 
 
-def _tanh_out(ws: str) -> str:
-    g = f"Programs.GenX.mlpG {_TANH_ACT} ρ s η {ws}"
-    args = f"(Programs.blk {ws} 3) (Programs.GenX.mlpNetU ({g}))\n          (Programs.GenX.mlpNetV ({g})) ![1, 0]"
-    return (f"Programs.GenX.netOut Real.tanh\n        (Programs.GenX.netStepW {_TANH_ACT} η {args})"
-            f"\n        (Programs.GenX.netStepU {_TANH_ACT} η {args})"
-            f"\n        (Programs.GenX.netStepV Real.tanh Programs.GenX.dlogistic η {args}) ![ρ, s]")
+def _t_out(th: str, t: str) -> str:
+    return _run_out("act", f"(Programs.GenX.sgdRun act dact dl η {th} {t})", "![1, 0]")
 
 
-_TANH_INIT = (f"(fun Ws => (Programs.GenX.mlpNetU (Programs.GenX.mlpG {_TANH_ACT} ρ s η Ws), Programs.blk Ws 3,\n"
-              f"        Programs.GenX.mlpNetV (Programs.GenX.mlpG {_TANH_ACT} ρ s η Ws)))")
-_TANH_NET_OUT = ("Programs.GenX.netOut Real.tanh\n"
-                 f"          (Programs.GenX.netStepW {_TANH_ACT} η S.2.1 S.1 S.2.2 ![1, 0])\n"
-                 f"          (Programs.GenX.netStepU {_TANH_ACT} η S.2.1 S.1 S.2.2 ![1, 0])\n"
-                 "          (Programs.GenX.netStepV Real.tanh Programs.GenX.dlogistic η S.2.1 S.1 S.2.2 ![1, 0]) ![ρ, s]")
+def _tanh_out(th: str) -> str:
+    return _run_out("Real.tanh", f"(Programs.GenX.sgdRun {_TANH_ACT} η {th} 1)", "![ρ, s]")
+
+
 _TANH_LIM = _prog("Programs.GenX.mlpMat", "Programs.GenX.mlpTr", "(fun _ => 1)",
                   f"(Programs.GenX.mlpPhi {_TANH_ACT} ρ s η)", f"(Programs.GenX.mlpPsi {_TANH_ACT} ρ s η)",
                   "7")["mlim"]("7")
@@ -141,9 +132,9 @@ _T_LIM = _TS["mlim"]("(Programs.GenX.outIdx T t)")
 _T_HYPS = ("Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → η ≠ 0 → "
            "Function.Injective act →\n  (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) → "
            "(∃ B, ∀ x, |act x| ≤ B) →")
-_INIT_LAW = ("The a.s. part ranges over couplings of the NETWORK's initial weights Θ_n = (U, W, v) whose law is that "
-             "of the program's initial arrays (the pushforward of `matsLaw`; that this law is iid N(0, 1) is not "
-             "formalized, as in the parent claim). ")
+_NET_LAW = ("The networks start from iid N(0, 1) weights (`Programs.GenX.netLawD 2 n`: U n x 2, W n x n, v n, all "
+            "entries independent), the law of the claims of area NetLaw; part (2) is a.s. over ANY coupling of the "
+            "widths (measurable Θ_n of that law). ")
 
 AS_RATE_IDEALS = Claim(
     name="as_rate_ideals",
@@ -233,10 +224,9 @@ NETSOR_MOMENT_MASTER_RATE = Claim(
                "`DegMomentFree` (`netsor_rank_stability_rate`). Under the product coupling, `RankStableI "
                "SummableRate` is the zero-pivot part of Yang's a.s. rank stability (`assm:asRankStab`, "
                "docs/papers/tp2.md [F:390-394]; equivalent by `as_coupling`), so (2) covers Yang's hypothesis "
-               "class. It is strictly stronger than `RankStableG` (witness, not formalized: g0, g1 with iid N(0, 1) "
-               "coordinates, moments m0 = avg g0, m1 = avg g1, a first use of W on x_u = Φ(m) 𝟏 with "
-               "Φ(m) = relu(relu(m0)² − |m1|) (jointly pseudo-Lipschitz), W used again on 𝟏: the limit pivot of u "
-               "is 0 and P(empirical pivot ≠ 0) ≈ 1/√(2πn) → 0, not summable; yet W x_u/√n = Φ(m) W𝟏/√n → 0 a.s.). "
+               "class. It is strictly stronger than `RankStableG` (findings 2026-10-31, witness not formalized: "
+               "there summability of the zero-pivot events is not needed for the a.s. limit, but some rank condition "
+               "is needed in general, TP2 [F:395-402]). "
                "A.s. under `RankStableG` alone is open; the missing lemma is a rated form of "
                "`netsor_moment_master_stable` (MsStab / AvgStab with bad events in I). " + _RATE_PROOF),
     terms=(),
@@ -323,30 +313,26 @@ NETSOR_MLP_T_STEPS_RATE = Claim(
 
 NETSOR_MLP_T_STEPS_EXECUTED_AS = Claim(
     name="netsor_mlp_t_steps_executed_as",
-    used_by=("the EXECUTED network's outputs along T μP SGD steps (the engine's SGD μP exponents) converge a.s. and "
-             "with O(n⁻²) bad events: strengthens `netsor_mlp_t_steps_executed` (2)"),
+    used_by=("the EXECUTED network's outputs from iid N(0, 1) initial weights along T μP SGD steps (the engine's SGD μP "
+             "exponents) converge a.s. and with O(n⁻²) bad events: strengthens `netsor_mlp_t_steps_executed` (2) and "
+             "`netsor_mlp_t_steps_network_law`"),
     statement=("The executed network of `netsor_mlp_t_steps_executed` (x ↦ ⟨v, act(W act(U x)/√n)⟩_n trained for T "
-               "μP SGD steps on x0 = (1, 0), `Programs.GenX.netStepU`/`netStepW`/`netStepV`), hypotheses of "
-               "`netsor_mlp_t_steps`. (1) For t <= T and ε > 0, started from the program's arrays "
-               "(`Programs.GenX.tState`), the output after t steps is at distance >= ε from the limit moment f*_t "
-               "with probability <= C/n² for n >= 1. (2) For every coupling Θ_n of the initial weights with the "
-               "law of `tState … 0` (U = [g0, 0], W = W_0, v = g1; U's second column is never read at x0), a.s. "
-               "the outputs after every t <= T steps, the step map iterated t times from Θ_n, converge to f*_t "
-               "simultaneously. " + _INIT_LAW + "Proof: `tState` is the step map iterated from `tState … 0`; the "
-               "output is the program moment f_t at every width (`netsor_mlp_t_steps_executed` (1)), so the bad "
-               "events are those of `netsor_mlp_t_steps_rate`, closed sets of the initial weights (the step map is "
-               "continuous). Not covered: the hypotheses of `netsor_mlp_t_steps_executed_free`."),
+               "μP SGD steps on x0 = (1, 0), `Programs.GenX.sgdRun`), hypotheses of `netsor_mlp_t_steps`. " + _NET_LAW +
+               "(1) For t <= T and ε > 0, the output after t steps is at distance >= ε from the limit moment f*_t "
+               "with probability <= C/n² for n >= 1. (2) A.s. the outputs after every t <= T steps converge to f*_t "
+               "simultaneously. Proof: U's second column is never read at x0 (`network_unused_input_column_run`), so "
+               "`netLawD 2` and the program's arrays (`tState`, the network read from blocks 0, 1, 2) give the same "
+               "bad-event probabilities (`matsLaw_map_blockNetworkD`, `tState_eq_sgdRun`); at every width the output "
+               "is the program moment f_t (`netsor_mlp_t_steps_executed` (1)), so the bad events are those of "
+               "`netsor_mlp_t_steps_rate`. Not covered: the hypotheses of `netsor_mlp_t_steps_executed_free`."),
     terms=(),
     lean_identity=f"""
 ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ),
   {_T_HYPS}
   (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
-    {_inv_sq("(Programs.GenX.tK T + 1)", f"ε ≤ |{_t_out('Ws')}{chr(10)}      - {_T_LIM}|")}) ∧
-  ({_net_coupling("(Programs.GenX.tK T + 1)", "(fun Ws => Programs.GenX.tState act dact dl η T Ws 0)")}
-    ∀ᵐ ω ∂P, ∀ t ≤ T, Filter.Tendsto
-      (fun n =>
-        let S := {_T_STEP}^[t] (Θ n ω)
-        Programs.GenX.netOut act S.2.1 S.1 S.2.2 ![1, 0]) Filter.atTop
+    {_inv_sq_of("Programs.GenX.netLawD 2 n", "θ", f"ε ≤ |{_t_out('θ', 't')}{chr(10)}      - {_T_LIM}|")}) ∧
+  ({_net_coupling()}
+    ∀ᵐ ω ∂P, ∀ t ≤ T, Filter.Tendsto (fun n => {_t_out('(Θ n ω)', 't')}) Filter.atTop
       (nhds ({_T_LIM})))
 """,
 )
@@ -354,27 +340,23 @@ NETSOR_MLP_T_STEPS_EXECUTED_AS = Claim(
 NETSOR_MLP_TANH_LOGISTIC_AS = Claim(
     name="netsor_mlp_tanh_logistic_as",
     used_by=("a concrete executed network (tanh, logistic loss) whose output after one μP SGD step (the engine's SGD "
-             "μP exponents) converges a.s. and with O(n⁻²) bad events: strengthens the limit part of "
-             "`netsor_mlp_tanh_logistic`"),
-    statement=("act = tanh, the logistic loss; the executed output after one μP SGD step on x0 = (1, 0), evaluated "
-               "on x̄ = (ρ, s). (1) Started from the program's arrays (U = [g0, g1], W, v = g2 as in "
-               "`netsor_mlp_sgd_step_executed`), it is at distance >= ε from the limit m*_7 with probability "
-               "<= C/n² for n >= 1. (2) For every coupling Θ_n of the initial weights (U, W, v) with the law of "
-               "those arrays, a.s. the output after one step from Θ_n converges to m*_7. " + _INIT_LAW + "No "
+             "μP exponents) from iid N(0, 1) weights converges a.s. and with O(n⁻²) bad events: strengthens the limit "
+             "part of `netsor_mlp_tanh_logistic`"),
+    statement=("act = tanh, the logistic loss; the executed output after one μP SGD step on x0 = (1, 0) "
+               "(`Programs.GenX.sgdRun`), evaluated on x̄ = (ρ, s). " + _NET_LAW + "(1) The output is at distance >= ε "
+               "from the limit m*_7 with probability <= C/n² for n >= 1. (2) A.s. it converges to m*_7. No "
                "hypothesis is left: tanh and the logistic loss satisfy those of `netsor_mlp_sgd_step_rate` "
-               "(`netsor_mlp_tanh_logistic`), and the output is the moment m_7 at every width "
-               "(`netsor_mlp_sgd_step_executed`); the bad events are closed sets of the initial weights."),
+               "(`netsor_mlp_tanh_logistic`). Proof: the program's first three G-vars are the Gaussian columns of "
+               "blocks 0, 1, 2 and W is block 3, so the network read as U = [g0, g1], W, v = g2 has exactly the law "
+               "`netLawD 2` (`matsLaw_map_blockNetworkD`); the output is the moment m_7 at every width "
+               "(`netsor_mlp_sgd_step_executed`), so the bad events are those of `netsor_mlp_sgd_step_rate`."),
     terms=(),
     lean_identity=f"""
 ∀ (ρ s η : ℝ),
   (∀ (ε : ℝ), 0 < ε →
-    {_inv_sq("5", f"ε ≤ |{_tanh_out('Ws')}{chr(10)}      - {_TANH_LIM}|")}) ∧
-  ({_net_coupling("5", _TANH_INIT)}
-    ∀ᵐ ω ∂P, Filter.Tendsto
-      (fun n =>
-        let S := Θ n ω
-        {_TANH_NET_OUT}) Filter.atTop
-      (nhds ({_TANH_LIM})))
+    {_inv_sq_of("Programs.GenX.netLawD 2 n", "θ", f"ε ≤ |{_tanh_out('θ')}{chr(10)}      - {_TANH_LIM}|")}) ∧
+  ({_net_coupling()}
+    ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_tanh_out('(Θ n ω)')}) Filter.atTop (nhds ({_TANH_LIM})))
 """,
 )
 
