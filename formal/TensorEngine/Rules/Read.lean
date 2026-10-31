@@ -1,8 +1,6 @@
 /- The rule model's readers of an op and its context (structure, positions, rank, concatenation, multipliers) and
    the stated depth-coherence policy. Lean core only. -/
-import TensorEngine.Rules.Claims.ConcatForward
 import TensorEngine.Rules.Claims.MulDelta
-import TensorEngine.Rules.Claims.RouteNormalizer
 import TensorEngine.Rules.Gains
 import TensorEngine.Rules.Op
 
@@ -127,13 +125,6 @@ def copyCommonAt (a : Assumptions) (name : String) : Bool :=
 def productDelta (a da b db : Option Exp) (gain : Exp) : RuleM (List Exp) := do
   let ts ← MUL_DELTA.present [("a", a), ("da", da), ("b", b), ("db", db)]
   return ts.map (·.add gain)
-
-/-- `Route.weights`: a selected score itself, or its scale after division by the selected-score sum. -/
-def routeWeights (op : OpInfo) (score : Exp) : RuleM (Exp × Option Exp) := do
-  if !op.normalize then return (score, none)
-  let terms ← ROUTE_NORMALIZER.exponent [("top", ← need op.top "attrs[top]"), ("score", score)]
-  let normalizer ← need terms[0]? "normalizer"
-  return (score.sub normalizer, some normalizer)
 
 def nth (xs : List α) (i : Nat) (what : String) : RuleM α := need xs[i]? what
 

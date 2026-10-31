@@ -1,11 +1,7 @@
 /- The change rule `rules.delta` and its per-channel use (`deltaChannels`). Lean core only. -/
-import TensorEngine.Rules.Claims.DepthmixSpreadWeights
-import TensorEngine.Rules.Claims.DepthmixUniformWeights
 import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.FixedSumAnnihilation
 import TensorEngine.Rules.Claims.HyperStreamDeviation
-import TensorEngine.Rules.Claims.RouteWeightChange
-import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Rules
@@ -37,39 +33,6 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "mix" then
     let gain := (← alignedGain (← need op.over "attrs[over]") a.activationAlignment).add (← ctxFactor ctx)
     return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
-  if kind == "shortconv" then
-    let p ← need p "op.param"
-    let taps ← need op.kernel "attrs[kernel].size"
-    let aligned := if a.activationAlignment == "aligned" then 0 else 1
-    let mut init := []
-    if let some d := dx then
-      if let some sigma := p.sigma then
-        init := init ++ [← nth (← SHORTCONV_WINDOW.exponent
-          [("sigma", sigma), ("taps", taps), ("x", d)]) 1 "random taps"]
-        if let some share := shareOf op a then
-          init := init ++ [← nth (← SHORTCONV_WINDOW.exponent
-            [("sigma", sigma), ("taps", taps), ("x", d.add share)]) 0 "built change"]
-    let mut update := []
-    if let some m := p.mu then
-      update := update ++ [← nth (← SHORTCONV_WINDOW.exponent
-        [("sigma", m), ("taps", taps), ("x", x)]) aligned "tap update"]
-    let mut grown := []
-    if let some d := dx then
-      if let some g := p.grown then
-        grown := grown ++ [← nth (← SHORTCONV_WINDOW.exponent
-          [("sigma", g), ("taps", taps), ("x", d)]) aligned "grown taps"]
-    return update ++ (← parameterDxTerms ctx.channel init grown true)
-  if kind == "route" then
-    let (weight, normalizer) ← routeWeights op x
-    let dscore := dx
-    let dvalue ← nth dxs 1 "dxs[1]"
-    let dweight ← match dscore, normalizer with
-      | some d, some n => some <$> nth (← ROUTE_WEIGHT_CHANGE.exponent [("dscore", d), ("normalizer", n)]) 0 "dweight"
-      | d, _ => pure d
-    let gain ← alignedGain (← need op.top "attrs[top]") a.activationAlignment
-    let value ← nth xs 1 "xs[1]"
-    let scale ← ctxFactor ctx
-    return (← productDelta (some weight) dweight (some value) dvalue gain).map (·.add scale)
   if kind == "hyper_residual" then
     let stream ← nth xs 0 "stream"
     let write ← nth xs 2 "write"

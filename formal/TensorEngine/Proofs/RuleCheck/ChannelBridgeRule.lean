@@ -151,7 +151,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       DeltaHyp A r op (some ⟨some σ, mu, gr⟩) ctx (q1 :: rest) qz
 
   | concat {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ}
-      {tot : Exp} (hk : op.kind = "concat") (htot : concatTotal op = pure tot) (ns : List (ℝ → ℝ))
+      {tot : Exp} (hk : op.kind = "concat") (htot : dominantInputSize op = pure tot) (ns : List (ℝ → ℝ))
       (hns : List.Forall₂ (fun n sz => ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r sz) ns op.inputSizes)
       (hn : ∀ q ∈ q1 :: rest, ∀ c, Nonneg (chq q c)) (K : ℝ)
       (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N * N ^ val A r tot ≤

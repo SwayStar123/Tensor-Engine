@@ -17,13 +17,13 @@ namespace TensorEngine.Rules
 
 /-- `rulelang.VARS`: monomial quantities of the op, its parameter, context and assumptions (absent: no terms). -/
 inductive Var
-  | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize
+  | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize | kernelSize
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
   | stackDepth | blockSize | rowsSize
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
-  | positions | actionPositions | backwardActionPositions | depth | support | keys | size | memory
+  | positions | actionPositions | backwardActionPositions | depth | support | keys | size | top | memory
 
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
@@ -32,9 +32,8 @@ inductive StrVar
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
-  | hasParam | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | erase | batched | copyCommon
-  | insertsConstant
-  | ownsParam | sameInputs
+  | hasParam | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize | erase | batched
+  | copyCommon | insertsConstant | ownsParam | sameInputs
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
@@ -158,6 +157,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .inputSize => do return [← nth env.op.inputSizes 0 "inputs[0]"]
   | .overSize => do return [← need env.op.over "attrs[over]"]
   | .blockSize => do return [← need env.op.block "attrs[block].size"]
+  | .kernelSize => do return [← need env.op.kernel "attrs[kernel]"]
   | .routedOutput => pure env.op.routedOutput.toList
   | .supportOverSize => pure env.op.supportOver.toList
   | .group => pure env.op.group.toList
@@ -189,6 +189,7 @@ def Env.attr (env : Env) : Attr → List Exp
   | .support => env.op.support.toList
   | .keys => env.op.keys.toList
   | .size => env.op.size.toList
+  | .top => env.op.top.toList
   | .memory => env.op.memory.toList
 
 def Env.str (env : Env) : Str → RuleM String
@@ -213,6 +214,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .selects => env.op.selects
   | .transpose => env.op.transpose
   | .normalized => env.op.normalized
+  | .normalize => env.op.normalize
   | .erase => env.op.erase
   | .batched => env.op.batched
   | .copyCommon => copyCommonAt env.ctx.assumptions env.op.outputName

@@ -129,14 +129,9 @@ theorem ke_normOutput (op : OpInfo) (p : Option ParamScales) : KE (normOutput op
   have := ke_l2Shift op
   ke_tac
 
-theorem ke_concatTotal (op : OpInfo) : KE (concatTotal op) := by
-  unfold concatTotal
+theorem ke_dominantInputSize (op : OpInfo) : KE (dominantInputSize op) := by
+  unfold dominantInputSize
   have := ke_maxOf op.inputSizes
-  ke_tac
-
-theorem ke_concat (op : OpInfo) (parts : List (Option Exp)) : KE (concat op parts) := by
-  unfold concat
-  have := ke_concatTotal op
   ke_tac
 
 theorem ke_productDelta (a da b db : Option Exp) (g : Exp) : KE (productDelta a da b db g) := by
@@ -158,15 +153,6 @@ theorem ke_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Op
 theorem ke_propagationGain (fi fo : Exp) (s : Option Exp) : KE (propagationGain fi fo s) := by
   unfold propagationGain; ke_tac
 
-theorem ke_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
-    KE (depthReadLogitChanges op ds p a) := by
-  unfold depthReadLogitChanges
-  have := ke_structureOf
-  have := ke_rankOf
-  have := ke_updateGains
-  have := ke_propagationGain op.outputSize Exp.one (shareOf op a)
-  ke_tac
-
 theorem ke_residualFactor (op : OpInfo) (p : Option ParamScales) (k : Exp) : KE (residualFactor op p k) := by
   unfold residualFactor; ke_tac
 
@@ -177,13 +163,14 @@ def Expr.emitFree : Expr → Bool
   | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .seq a b | .letE _ a b | .regime a b _ =>
     a.emitFree && b.emitFree
   | .require e bound => e.emitFree && bound.emitFree
-  | .scale _ _ e | .maxOf e | .term e _ _ | .need e _ | .sumGains e _ => e.emitFree
+  | .scale _ _ _ e | .maxOf e | .prune e | .effectiveCount e _ | .each _ e | .term e _ _ | .need e _ | .sumGains e _ =>
+    e.emitFree
   | .claim _ args _ => args.emitFree
   | .ite c a b => c.emitFree && a.emitFree && b.emitFree
   | .case _ cases => cases.emitFree
   | .updateGains fi fo _ positions rank => fi.emitFree && fo.emitFree && positions.emitFree && rank.emitFree
   | .propagationGain fi fo share => fi.emitFree && fo.emitFree && share.emitFree
-  | .input _ | .change _ | .var _ | .attr _ | .unit | .none | .ref _ | .fail _ => true
+  | .input _ | .change _ | .var _ | .item _ | .attr _ | .unit | .none | .ref _ | .fail _ => true
 
 def Args.emitFree : Args → Bool
   | .nil => true
@@ -204,7 +191,10 @@ end
 theorem ke_envVar (env : Env) (v : Var) : KE (env.var v) := by
   have := ke_rankOf
   cases v <;> simp only [Env.var] <;> ke_tac
-  all_goals exact ke_broadcastMeanOf _ _
+  all_goals first | exact ke_broadcastMeanOf _ _ | exact ke_dominantInputSize _
+
+theorem ke_itemRead (env : Env) (r : ItemRead) : KE (env.itemRead r) := by
+  cases r <;> simp only [Env.itemRead, Env.currentItem] <;> ke_tac
 
 theorem ke_envStr (env : Env) (s : Str) : KE (env.str s) := by
   cases s with
@@ -234,6 +224,11 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
   | .input i, _ => by simp only [eval]; ke_tac
   | .change i, _ => by simp only [eval]; ke_tac
   | .var v, _ => by simp only [eval]; exact ke_envVar env v
+  | .item r, _ => by simp only [eval]; exact ke_itemRead env r
+  | .each first body, h => by
+    simp only [Expr.emitFree] at h
+    simp only [eval]
+    exact ke_foldlM _ (fun _ i => ke_bind (ke_eval { env with item := some i } body h) fun _ => ke_pure _) _ _
   | .attr a, _ => by simp only [eval]; exact ke_pure _
   | .unit, _ => by simp only [eval]; exact ke_pure _
   | .none, _ => by simp only [eval]; exact ke_pure _
@@ -247,7 +242,7 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     have := ke_eval env a h.1
     have := ke_eval env b h.2
     simp only [eval]; ke_tac
-  | .scale c name e, h => by
+  | .scale c name term e, h => by
     simp only [Expr.emitFree] at h
     have := ke_eval env e h
     have := ke_claimValue c name
@@ -260,6 +255,16 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
   | .maxOf e, h => by
     simp only [Expr.emitFree] at h
     have := ke_eval env e h
+    simp only [eval]; ke_tac
+  | .prune e, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_eval env e h
+    simp only [eval]; ke_tac
+  | .effectiveCount size how, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_eval env size h
+    have := ke_envStr env how
+    have := ke_effectiveCount
     simp only [eval]; ke_tac
   | .saturate a b, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h
@@ -416,16 +421,14 @@ theorem ke_hyperMixed (op : OpInfo) (dMixing : Option Exp) (deviations means : L
 theorem ke_delta (op : OpInfo) (hk : op.kind ∉ emittingKinds) (xs : List Exp) (ds : List (Option Exp))
     (p : Option ParamScales) (ctx : Ctx) : KE (delta op xs ds p ctx) := by
   have hsc : (op.kind == "shortconv") = false := by simp only [emittingKinds] at hk; simpa using fun h => hk (by simp [h])
-  have hdr : (op.kind == "depth_read") = false := by simp only [emittingKinds] at hk; simpa using fun h => hk (by simp [h])
   have hhr : (op.kind == "hyper_residual") = false := by
     simp only [emittingKinds] at hk; simpa using fun h => hk (by simp [h])
   unfold delta
-  simp only [hsc, hdr, hhr, Bool.false_eq_true, ite_false, if_false]
+  simp only [hsc, hhr, Bool.false_eq_true, ite_false, if_false]
   have h1 := ke_effectiveCount
   have h2 := ke_sumGains
   have h3 := ke_alignedGain
   have h4 := ke_normOutput
-  have h5 := ke_concat
   have h6 := ke_productDelta
   have h7 := ke_residualFactor
   have h8 := ke_nth (α := Exp)
@@ -436,7 +439,7 @@ theorem ke_delta (op : OpInfo) (hk : op.kind ∉ emittingKinds) (xs : List Exp) 
   have h14 := ke_propagationGain
   ke_tac
   all_goals first
-    | exact h1 _ _ _ | exact h2 _ _ _ | exact h3 _ _ | exact h4 _ _ | exact h5 _ _ | exact h6 _ _ _ _ _
+    | exact h1 _ _ _ | exact h2 _ _ _ | exact h3 _ _ | exact h4 _ _ | exact h6 _ _ _ _ _
     | exact h7 _ _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h10 _ | exact h11 _
     | exact h13 _ _ _ _ _ | exact h14 _ _ _
     | exact ke_runDelta op hk _ ‹_› _ _ _ _

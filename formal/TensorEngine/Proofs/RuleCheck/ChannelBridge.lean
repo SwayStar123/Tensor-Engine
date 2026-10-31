@@ -231,10 +231,17 @@ theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx
       tP tG de h _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hx hdS hdL hdP hdG hmu hG hs2 hkk hP hGq
       ⟨n1, nc 0, nc 1, nc 2, nc 3, nmu, nG, ns2, nkk, nGq, nPP⟩ K hidS hidL hidP hidG
 
-theorem delta_concat_run (op : OpInfo) (hk : op.kind = "concat") (x : Exp) (xr : List Exp) (d : Option Exp)
-    (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) :
-    (delta op (x :: xr) (d :: dr) p ctx).run s = (concat op (d :: dr)).run s := by
-  simp [delta, hk, nth, need]
+theorem delta_concat_eval (op : OpInfo) (hk : op.kind = "concat") (xs : List Exp) (dxs : List (Option Exp))
+    (p : Option ParamScales) (ctx : Ctx) : delta op xs dxs p ctx = eval { op, xs, dxs, p, ctx } Gen.concat.delta := by
+  simp [delta, hk]
+
+/-- `delta` of `concat` is `concat` of the input changes, given the dominant size (`concat_delta_eq`); it fails if a
+    change is missing. -/
+theorem delta_concat_run (op : OpInfo) (hk : op.kind = "concat") (tot : Exp) (htot : dominantInputSize op = pure tot)
+    (xs : List Exp) (dxs : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
+    delta op xs dxs p ctx = if op.inputSizes.length ≤ dxs.length then concat op dxs else throw s!"missing {"dxs[i]"}" := by
+  rw [delta_concat_eval op hk]
+  exact concat_delta_eq { op, xs, dxs, p, ctx } tot htot
 
 /-- `delta` of a norm whose input has no change in this channel: only the gain's step. -/
 theorem delta_norm_none_terms (op : OpInfo) (hk : op.kind = "norm") (x : Exp) (xr : List Exp)
@@ -411,7 +418,10 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     have hvs' := hvs
     cases hvs with | @cons _ v1 _ vs' h1 _ =>
     simp only [List.map_cons] at h
-    rw [delta_concat_run op hk] at h
+    rw [delta_concat_run op hk _ htot] at h
+    split at h
+    swap
+    · cases h
     have hparts := forall₂_zip_concat_ch c hvs' hns (fun q hq => hn q hq c)
     simp only [List.map_cons] at hparts
     exact concat_sound hr op _ _ htot s ts s' h _ _ hparts K (by simpa using hid c)

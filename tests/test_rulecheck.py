@@ -201,6 +201,8 @@ _LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exp
        "differential test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
 _BAD_DECLARATION = ("a primitive declaring a regime input its op lacks is a programming error, raised before any rule runs "
                     "(tests/test_regimes.py); no query is built from one")
+_HAND_DECLARED = ("no shipped primitive declares a plain regime read by hand any more (the rule sets' reads are `Regime` "
+                  "effects; attend's is a ratio diagnostic): only a patched primitive does (tests/test_regimes.py)")
 _UNRESOLVED = ("an error path (the rule raises: the assumptions were not resolved, so the use has no broadcast mean); every "
                "query evaluates resolved assumptions and failing calls are not recorded (tests/test_provenance.py)")
 _MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change path (weights from an "
@@ -224,7 +226,10 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "true"):
         _MIX_FIXED_SUM,
     ("tensor_engine/rules.py", "forward", "if", "read.input_index is None or not 0 <= read.input_index < len(xs)",
+     "false"): _HAND_DECLARED,
+    ("tensor_engine/rules.py", "forward", "if", "read.input_index is None or not 0 <= read.input_index < len(xs)",
      "true"): _BAD_DECLARATION,
+    ("tensor_engine/rules.py", "forward", "if", "read.ratio_of is not None", "false"): _HAND_DECLARED,
     ("tensor_engine/rules.py", "broadcast_mean", "if", "op.output.name not in means", "true"): _UNRESOLVED,
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,

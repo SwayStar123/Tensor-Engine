@@ -41,7 +41,6 @@
      requirement (sound where no violation is upstream; not in general downstream). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.RuleCheck
-import TensorEngine.Proofs.RuleCheck.Backward3Model
 import TensorEngine.Proofs.RuleCheck.Bridge3
 import TensorEngine.Proofs.RuleCheck.ConcreteCatNorm
 import TensorEngine.Proofs.RuleCheck.ConcreteMuon

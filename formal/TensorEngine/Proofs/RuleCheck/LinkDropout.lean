@@ -68,7 +68,7 @@ theorem backward_dropout_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op
     noise y_i - x_i = (m_i / q - 1) x_i of coordinate i (masks pairwise independent, mean q(N), the vector of masks
     independent of the input vector) has second moment r² E[x_i²], of the scale the model computes. -/
 theorem delta_dropout_noise_of_claim (op : OpInfo) (hk : op.kind = "dropout") (ρ : Exp) (ctx : Ctx)
-    (hf : ctx.factor = some ρ) (hown : ctx.channel = dropoutNoiseChannel op) (x : Exp) (xr : List Exp)
+    (hf : ctx.factor = some ρ) (hown : dropoutNoiseChannel op = some ctx.channel) (x : Exp) (xr : List Exp)
     (dr : List (Option Exp)) (p : Option ParamScales) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: xr) (none :: dr) p ctx).run s = .ok (ts, s'))
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]

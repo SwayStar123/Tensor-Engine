@@ -1,11 +1,7 @@
 /- The backward rule `rules.backward`: each input's gradient scale. Lean core only. -/
 import TensorEngine.Rules.Claims.CoefficientGradient
-import TensorEngine.Rules.Claims.DepthmixUniformWeights
 import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
-import TensorEngine.Rules.Claims.RouteBackwardValues
-import TensorEngine.Rules.Claims.RouteWeightChange
-import TensorEngine.Rules.Claims.ShortconvWindow
-import TensorEngine.Rules.Claims.SparseRms
+import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.WeightedSumCoherent
 import TensorEngine.Rules.Claims.WeightedSumOrthogonal
 import TensorEngine.Rules.Claims.WeightedSumVjp
@@ -33,33 +29,6 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let dValues ← WEIGHTED_SUM_VJP.exponent [("grad", g), ("weight", ← nth xs 0 "xs[0]"),
       ("factor", ← need factor "factor")]
     return [Exp.maxList dWeights, Exp.maxList (dValues.map (·.add targets))]
-  if kind == "shortconv" then
-    let p ← need p "op.param"
-    let taps ← need op.kernel "attrs[kernel].size"
-    let mut terms := []
-    if let some sigma := p.sigma then
-      terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
-        [("sigma", sigma), ("taps", taps), ("x", g)]) 1 "random taps"]
-    if let some grown := p.grown then
-      if training || p.sigma.isNone then
-        terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
-          [("sigma", grown), ("taps", taps), ("x", g)]) 0 "grown taps"]
-    return [Exp.maxList terms]
-  if kind == "route" then
-    let top ← need op.top "attrs[top]"
-    let over ← nth op.inputSizes 0 "inputs[0].size"
-    let (weight, normalizer) ← routeWeights op (← nth xs 0 "xs[0]")
-    let dValues ← ROUTE_BACKWARD_VALUES.exponent
-      [("scale", ← need factor "factor"), ("weight", weight), ("g", g), ("top", top), ("over", over)]
-    let gains ← sumGains op.outputSize (if training then "aligned" else "independent")
-    let scale ← need factor "factor"
-    let value ← nth xs 1 "xs[1]"
-    let mut perMember := gains.map fun gain => ((scale.add g).add value).add gain
-    if let some n := normalizer then
-      let changed ← perMember.mapM fun m => ROUTE_WEIGHT_CHANGE.exponent [("dscore", m), ("normalizer", n)]
-      perMember := changed.flatten
-    let sparse ← perMember.mapM fun m => SPARSE_RMS.exponent [("x", m), ("active", top), ("total", over)]
-    return [Exp.maxList sparse.flatten, Exp.maxList dValues]
   if kind == "hyper_residual" then
     let stream ← nth xs 0 "stream"
     let write ← nth xs 2 "write"
