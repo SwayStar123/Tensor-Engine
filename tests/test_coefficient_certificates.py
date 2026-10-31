@@ -479,7 +479,7 @@ def test_value_projection_update_reads_the_attended_input():
     _, _, muon_targets, _ = certify(CertificateDerivation(
         "DeepTransformerMuon", "muon", lambda: derive_for(deep_transformer(), muon, init_independent_of=("depth",)),
         muon, MultiplierFree()))
-    assert "rank up to the heads" in next(t for t in muon_targets if t.target == "mu[W_v]").reason
+    assert "per row of the probabilities (rank up to the rows)" in next(t for t in muon_targets if t.target == "mu[W_v]").reason
 
 
 def test_report_lists_every_target():

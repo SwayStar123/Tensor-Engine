@@ -1540,7 +1540,8 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
             assumptions += (averaging.law,)
     elif kind == "muon" and op.kind == "linear" and averaging is not None and averaging.rows:
         t.reason = (f"{p}: Muon on the gradient of the averaged input of {averaging.producer}: a sum of one rank-one "
-                    "term per {averaging.weights} row (rank up to the rows), not the rank-one gradient of the Newton-Schulz reading")
+                    f"term per row of the {averaging.weights} (rank up to the rows), not the rank-one gradient of the "
+                    "Newton-Schulz reading")
         return
     elif kind == "muon" and op.kind == "linear":
         s = Q(theta("ns_gain"))
