@@ -1,4 +1,8 @@
 # Done
+- **Integration train 4 (2026-10-31).** #42, #39, #45 and #35 in one branch. `attained step magnitude` follows each
+  transform's own damping through #45's wrappers (`Wrapper.own_damping`); Muon's capture certificates hold only where the
+  executed step keeps the Newton-Schulz row space (`Transform.keeps_row_space`, else `UNCERTIFIED_INPUT_CAPTURE`).
+  Adafactor's entrywise reading removed (now executed factored, clipped, relative).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
   `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`.
