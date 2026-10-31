@@ -23,7 +23,7 @@ theorem netsor_general_master_univ_lip_identity_holds : netsor_general_master_un
 
 theorem netsor_layered_univ_identity_holds : netsor_layered_univ_identity :=
   ⟨fun hμ hmom => netsor_layered_univ hμ hmom,
-   fun act x0 => ⟨⟨layered_mlp act x0, blockMat_mono le_rfl⟩, layered_res act x0⟩⟩
+   fun act x0 => ⟨layered_mlp act x0, layered_res act x0⟩⟩
 
 theorem netsor_layered_haar_identity_holds : netsor_layered_haar_identity :=
   Haar.netsor_layered_haar

@@ -5,7 +5,6 @@
    E (1 + ‖Σ_j w_j X_j‖)^q ≤ `momentConst B q m` (1 + Σ_j ‖X_j‖²)^q. -/
 import TensorEngine.Proofs.Programs.Univ.Apriori.Count
 import TensorEngine.Proofs.Programs.Univ.Defs
-import TensorEngine.Proofs.Programs.Univ.Lindeberg.Count
 
 open MeasureTheory ProbabilityTheory
 
@@ -224,7 +223,7 @@ lemma one_add_pow_le {y : ℝ} (hy : 0 ≤ y) (q : ℕ) : (1 + y) ^ q ≤ 2 ^ q 
         linarith
 
 /-- Pointwise: (1 + ‖Y‖)^q ≤ 2^q (1 + Σ_b Y_b^(2q)). -/
-lemma one_add_norm_pow_le (Y : Fin B → ℝ) (q : ℕ) : (1 + ‖Y‖) ^ q ≤ 2 ^ q * (1 + ∑ b, Y b ^ (2 * q)) := by
+lemma one_add_norm_pow_le_sum (Y : Fin B → ℝ) (q : ℕ) : (1 + ‖Y‖) ^ q ≤ 2 ^ q * (1 + ∑ b, Y b ^ (2 * q)) := by
   rcases Nat.eq_zero_or_pos q with rfl | hq
   · simp
   refine (one_add_pow_le (norm_nonneg Y) q).trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
@@ -267,8 +266,8 @@ theorem moment_wsum (hν : ∀ i, InClass m (ν i)) (q : ℕ) (X : Fin n → Fin
     refine hdom.mono' ((continuous_const.add (continuous_norm.comp (continuous_wsum X))).pow q).aestronglyMeasurable
       (ae_of_all _ fun w => ?_)
     rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
-    exact one_add_norm_pow_le _ q
-  refine ⟨hint, (integral_mono hint hdom fun w => one_add_norm_pow_le _ q).trans ?_⟩
+    exact one_add_norm_pow_le_sum _ q
+  refine ⟨hint, (integral_mono hint hdom fun w => one_add_norm_pow_le_sum _ q).trans ?_⟩
   rw [integral_const_mul, integral_add (integrable_const _) (integrable_finsetSum _ fun b _ => (hcoord b).1),
     integral_finsetSum _ fun b _ => (hcoord b).1, integral_const]
   simp only [probReal_univ, one_smul]

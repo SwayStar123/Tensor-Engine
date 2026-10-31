@@ -1,4 +1,5 @@
-/- SMC counting (task 41, Golikov-Yang I.4): `Σ_{f : Fin q → Fin n} n^{-|range f|} ≤ q!`, the resulting moment bound
+/- SMC counting (task 41, Golikov-Yang I.4): the weighted bound `Σ_{f : Fin t → Fin n} Π_{β ∈ range f} p_β ≤ t!` for
+   weights p ≥ 0 of total mass ≤ 1, its case `Σ_f n^{-|range f|} ≤ q!`, the resulting moment bound
    `E(Σ_β x_β)^q ≤ C q!` from the product-moment bound `C n^{-|range f|}`, and `2|range f| ≤ q + #{β : |f⁻¹ β| = 1}`. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 
@@ -8,74 +9,65 @@ noncomputable section
 
 namespace TensorEngine.Programs.Univ
 
-/-- Inductive step of `sum_inv_pow_card_image_le`: prepending a value costs at most a factor `q + 1`. -/
-private theorem sum_cons_inv_pow_le {n : ℕ} (hn : 1 ≤ n) (q : ℕ) (g : Fin q → Fin n) :
-    ∑ v : Fin n, ((n : ℝ)⁻¹) ^ (Finset.univ.image (Fin.cons v g : Fin (q + 1) → Fin n)).card
-      ≤ (q + 1) * ((n : ℝ)⁻¹) ^ (Finset.univ.image g).card := by
+section Weighted
+
+variable {n : ℕ} {p : Fin n → ℝ}
+
+/-- Prepending a value to a tuple whose range is S costs at most a factor |S| + 1 ≤ t + 1. -/
+private lemma sum_cons_prod_image_le (hp : ∀ β, 0 ≤ p β) (hs : ∑ β, p β ≤ 1) (t : ℕ) (g : Fin t → Fin n) :
+    ∑ v : Fin n, ∏ β ∈ Finset.univ.image (Fin.cons v g : Fin (t + 1) → Fin n), p β
+      ≤ (t + 1) * ∏ β ∈ Finset.univ.image g, p β := by
+  classical
   set S := Finset.univ.image g with hS
-  have hnpos : (0 : ℝ) < n := by exact_mod_cast hn
-  have himg : ∀ v : Fin n, Finset.univ.image (Fin.cons v g : Fin (q + 1) → Fin n) = insert v S := by
-    intro v
+  have himg : ∀ v : Fin n, Finset.univ.image (Fin.cons v g : Fin (t + 1) → Fin n) = insert v S := fun v => by
     ext b
     simp only [hS, Finset.mem_image, Finset.mem_univ, true_and, Finset.mem_insert, Fin.exists_fin_succ,
       Fin.cons_zero, Fin.cons_succ]
     exact or_congr_left eq_comm
-  have hcard : S.card ≤ q := Finset.card_image_le.trans (by simp)
-  have hterm : ∀ v : Fin n,
-      ((n : ℝ)⁻¹) ^ (Finset.univ.image (Fin.cons v g : Fin (q + 1) → Fin n)).card
-        = if v ∈ S then ((n : ℝ)⁻¹) ^ S.card else ((n : ℝ)⁻¹) ^ S.card * (n : ℝ)⁻¹ := by
-    intro v
+  have hcard : (S.card : ℝ) ≤ t := by exact_mod_cast Finset.card_image_le.trans (by simp)
+  have hS0 : 0 ≤ ∏ β ∈ S, p β := Finset.prod_nonneg fun β _ => hp β
+  have hterm : ∀ v : Fin n, ∏ β ∈ Finset.univ.image (Fin.cons v g : Fin (t + 1) → Fin n), p β
+      ≤ ((if v ∈ S then 1 else 0) + p v) * ∏ β ∈ S, p β := fun v => by
     rw [himg]
-    split_ifs with h
-    · rw [Finset.insert_eq_of_mem h]
-    · rw [Finset.card_insert_of_notMem h, pow_succ]
-  simp_rw [hterm]
-  rw [Finset.sum_ite, Finset.sum_const, Finset.sum_const, nsmul_eq_mul, nsmul_eq_mul]
-  have hfilt : (Finset.univ.filter fun v : Fin n => v ∈ S) = S := by
-    ext; simp
-  have hfilt' : (Finset.univ.filter fun v : Fin n => v ∉ S).card = n - S.card := by
-    rw [Finset.filter_not, Finset.card_sdiff_of_subset (Finset.subset_univ _), hfilt]
-    simp [Finset.card_univ]
-  rw [hfilt, hfilt']
-  have hSn : S.card ≤ n := (Finset.card_le_univ S).trans (by simp)
-  have hsub : ((n - S.card : ℕ) : ℝ) = n - S.card := Nat.cast_sub hSn
-  rw [hsub]
-  have hpos : (0 : ℝ) < ((n : ℝ)⁻¹) ^ S.card := pow_pos (inv_pos.mpr hnpos) _
-  have hq : (S.card : ℝ) ≤ q := by exact_mod_cast hcard
-  have hrest : (n - (S.card : ℝ)) * (n : ℝ)⁻¹ ≤ 1 := by
-    rw [← div_eq_mul_inv, div_le_one hnpos]
-    linarith [(Nat.cast_nonneg S.card : (0 : ℝ) ≤ S.card)]
-  have hrest0 : 0 ≤ (n - (S.card : ℝ)) * (n : ℝ)⁻¹ := by
-    refine mul_nonneg ?_ (inv_pos.mpr hnpos).le
-    have : (S.card : ℝ) ≤ n := by exact_mod_cast hSn
-    linarith
-  calc (S.card : ℝ) * ((n : ℝ)⁻¹) ^ S.card + (n - (S.card : ℝ)) * (((n : ℝ)⁻¹) ^ S.card * (n : ℝ)⁻¹)
-      = ((S.card : ℝ) + (n - (S.card : ℝ)) * (n : ℝ)⁻¹) * ((n : ℝ)⁻¹) ^ S.card := by ring
-    _ ≤ ((q : ℝ) + 1) * ((n : ℝ)⁻¹) ^ S.card := by
-      apply mul_le_mul_of_nonneg_right _ hpos.le
-      linarith
+    have h : ∏ β ∈ insert v S, p β = (if v ∈ S then 1 else p v) * ∏ β ∈ S, p β := by
+      by_cases h : v ∈ S
+      · simp [Finset.insert_eq_of_mem h, h]
+      · simp [Finset.prod_insert h, h]
+    rw [h]
+    refine mul_le_mul_of_nonneg_right ?_ hS0
+    split_ifs <;> linarith [hp v]
+  calc _ ≤ ∑ v : Fin n, ((if v ∈ S then 1 else 0) + p v) * ∏ β ∈ S, p β := Finset.sum_le_sum fun v _ => hterm v
+    _ = (S.card + ∑ v, p v) * ∏ β ∈ S, p β := by
+      rw [← Finset.sum_mul, Finset.sum_add_distrib, Finset.sum_boole]
+      simp
+    _ ≤ (t + 1) * ∏ β ∈ S, p β := mul_le_mul_of_nonneg_right (by linarith) hS0
 
-/-- The SMC counting bound: `Σ_f n^{-|range f|} ≤ q!`. -/
-theorem sum_inv_pow_card_image_le {n : ℕ} (hn : 1 ≤ n) (q : ℕ) :
-    ∑ f : Fin q → Fin n, ((n : ℝ)⁻¹) ^ (Finset.univ.image f).card ≤ q.factorial := by
-  induction q with
+/-- **Weighted counting bound.** -/
+theorem sum_prod_image_le (hp : ∀ β, 0 ≤ p β) (hs : ∑ β, p β ≤ 1) (t : ℕ) :
+    ∑ f : Fin t → Fin n, ∏ β ∈ Finset.univ.image f, p β ≤ t.factorial := by
+  induction t with
   | zero => simp
-  | succ q ih =>
-    have hequiv : ∑ f : Fin (q + 1) → Fin n, ((n : ℝ)⁻¹) ^ (Finset.univ.image f).card
-        = ∑ g : Fin q → Fin n, ∑ v : Fin n,
-            ((n : ℝ)⁻¹) ^ (Finset.univ.image (Fin.cons v g : Fin (q + 1) → Fin n)).card := by
-      rw [← (Fin.consEquiv fun _ : Fin (q + 1) => Fin n).sum_comp, Fintype.sum_prod_type, Finset.sum_comm]
+  | succ t ih =>
+    have hequiv : ∑ f : Fin (t + 1) → Fin n, ∏ β ∈ Finset.univ.image f, p β
+        = ∑ g : Fin t → Fin n, ∑ v : Fin n, ∏ β ∈ Finset.univ.image (Fin.cons v g : Fin (t + 1) → Fin n), p β := by
+      rw [← (Fin.consEquiv fun _ : Fin (t + 1) => Fin n).sum_comp, Fintype.sum_prod_type, Finset.sum_comm]
       rfl
     rw [hequiv, Nat.factorial_succ, Nat.cast_mul]
-    calc ∑ g : Fin q → Fin n, ∑ v : Fin n,
-            ((n : ℝ)⁻¹) ^ (Finset.univ.image (Fin.cons v g : Fin (q + 1) → Fin n)).card
-        ≤ ∑ g : Fin q → Fin n, ((q : ℝ) + 1) * ((n : ℝ)⁻¹) ^ (Finset.univ.image g).card :=
-          Finset.sum_le_sum fun g _ => sum_cons_inv_pow_le hn q g
-      _ = ((q : ℝ) + 1) * ∑ g : Fin q → Fin n, ((n : ℝ)⁻¹) ^ (Finset.univ.image g).card := by
-          rw [Finset.mul_sum]
-      _ ≤ ((q + 1 : ℕ) : ℝ) * (q.factorial : ℝ) := by
+    calc _ ≤ ∑ g : Fin t → Fin n, ((t : ℝ) + 1) * ∏ β ∈ Finset.univ.image g, p β :=
+          Finset.sum_le_sum fun g _ => sum_cons_prod_image_le hp hs t g
+      _ = ((t : ℝ) + 1) * ∑ g : Fin t → Fin n, ∏ β ∈ Finset.univ.image g, p β := by rw [Finset.mul_sum]
+      _ ≤ ((t + 1 : ℕ) : ℝ) * (t.factorial : ℝ) := by
           push_cast
           exact mul_le_mul_of_nonneg_left ih (by positivity)
+
+end Weighted
+
+/-- The SMC counting bound: `Σ_f n^{-|range f|} ≤ q!` (the weights `p β = 1/n`). -/
+theorem sum_inv_pow_card_image_le {n : ℕ} (hn : 1 ≤ n) (q : ℕ) :
+    ∑ f : Fin q → Fin n, ((n : ℝ)⁻¹) ^ (Finset.univ.image f).card ≤ q.factorial := by
+  have hn0 : (0 : ℝ) < n := by exact_mod_cast hn
+  simpa using sum_prod_image_le (p := fun _ : Fin n => (n : ℝ)⁻¹) (fun _ => inv_nonneg.2 hn0.le)
+    (by simp [hn0.ne']) q
 
 /-- The power of a sum as the sum over all index tuples of the products. -/
 theorem sum_pow_eq_sum_prod {n : ℕ} {R : Type*} [CommSemiring R] (x : Fin n → R) (q : ℕ) :

@@ -1,8 +1,9 @@
 /- Layered programs can be sorted by matrix (task 41): the stable sort of the instructions of a layered program by their
-   matrix is a layered program sorted by matrix (the hypothesis `hmono` of `netsor_layered_univ`) whose G-vars are those
+   matrix is a layered program sorted by matrix (the hypothesis `hmono` of `univ_prefix`) whose G-vars are those
    of the original program, permuted (`gvarsR_sort`). Under Gaussian entries the master theorem then gives the same limit
    up to the permutation (`integral_sort`), without Cholesky bookkeeping: the two test averages are equal at every width.
    `univConclusion_of_sorted` transfers any conclusion about sorted programs, under any entry law, to all layered programs. -/
+import TensorEngine.Proofs.Blocks.PL
 import TensorEngine.Proofs.NetLaw.Sym
 import TensorEngine.Proofs.Programs.Degenerate.Special
 import TensorEngine.Proofs.Programs.Univ.Layered.Defs
@@ -23,17 +24,6 @@ section PL
 
 variable {K : ℕ}
 
-/-- Composing with a map that contracts the sup norm and fixes 0 keeps pseudo-Lipschitz (with constant |L|). -/
-lemma pseudoLipschitz_comp_contract {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {L : ℝ} {p : ℕ} {T : (Fin a → ℝ) → Fin b → ℝ}
-    (hT : ∀ u u', ‖T u - T u'‖ ≤ ‖u - u'‖) (hT0 : T 0 = 0) (hf : PseudoLipschitz f L p) :
-    PseudoLipschitz (fun u => f (T u)) |L| p := fun u u' => by
-  have h1 : ∀ v, ‖T v‖ ≤ ‖v‖ := fun v => by simpa [hT0] using hT v 0
-  refine (hf.abs_const (T u) (T u')).trans ?_
-  gcongr
-  · exact h1 u
-  · exact h1 u'
-  · exact hT u u'
-
 /-- Precomposition with a permutation of the coordinates contracts the sup norm. -/
 lemma norm_comp_perm_sub_le (e : Equiv.Perm (Fin K)) (u u' : Fin K → ℝ) :
     ‖(fun s => u (e s)) - fun s => u' (e s)‖ ≤ ‖u - u'‖ :=
@@ -41,8 +31,8 @@ lemma norm_comp_perm_sub_le (e : Equiv.Perm (Fin K)) (u u' : Fin K → ℝ) :
 
 /-- A test function composed with a coordinate permutation is pseudo-Lipschitz. -/
 lemma pseudoLipschitz_comp_perm {ψ : (Fin K → ℝ) → ℝ} {L : ℝ} {p : ℕ} (e : Equiv.Perm (Fin K))
-    (hψ : PseudoLipschitz ψ L p) : PseudoLipschitz (fun u => ψ fun s => u (e s)) |L| p :=
-  pseudoLipschitz_comp_contract (T := fun u s => u (e s)) (norm_comp_perm_sub_le e) rfl hψ
+    (hψ : PseudoLipschitz ψ L p) : PseudoLipschitz (fun u => ψ fun s => u (e s)) |L| p := by
+  simpa using Blocks.pl_comp_lin hψ (fun u s => u (e s)) 1 le_rfl rfl (by simpa using norm_comp_perm_sub_le e)
 
 end PL
 
@@ -159,8 +149,9 @@ theorem pseudoLipschitz_sortφ (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLips
   by_cases hj : j < K
   · obtain ⟨L, p, h⟩ := hφ (sortPerm mat K ⟨j, hj⟩)
     refine ⟨|L|, p, ?_⟩
-    have := pseudoLipschitz_comp_contract (T := pullRow mat K j (sortPerm mat K ⟨j, hj⟩))
-      (norm_pullRow_sub_le j _) (funext fun s => by simp [pullRow]) h
+    have := Blocks.pl_comp_lin h (pullRow mat K j (sortPerm mat K ⟨j, hj⟩)) 1 le_rfl
+      (funext fun s => by simp [pullRow]) (by simpa using norm_pullRow_sub_le j _)
+    simp only [one_pow, mul_one] at this
     convert this using 1
     exact funext fun u => sortφ_of_lt hj u
   · obtain ⟨L, p, h⟩ := hφ j

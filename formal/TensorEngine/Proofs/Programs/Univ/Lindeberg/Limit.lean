@@ -4,6 +4,7 @@
    under P to the Gaussian limit. Proof: bump h = 1 - ρ around the limit, the Gaussian master theorem, Markov. -/
 import Mathlib.Analysis.Calculus.BumpFunction.FiniteDimension
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
+import TensorEngine.Proofs.Programs.Univ.Markov
 import TensorEngine.Proofs.Programs.Univ.PolySmooth
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -30,15 +31,6 @@ lemma measurable_testAvg (hφ : ∀ k, Measurable (φ k)) {ψ : (Fin K → ℝ) 
     Measurable (testAvg mat tr σ φ K ψ n) :=
   (Finset.measurable_sum _ fun i _ =>
     hψ.measurable.comp ((measurable_pi_apply i).comp (measurable_gvarsT hφ K))).div_const _
-
-/-- Markov's inequality in `ℝ≥0∞`. -/
-theorem meas_ge_le_ofReal_integral {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsFiniteMeasure P]
-    {f : Ω → ℝ} (hf : Integrable f P) (h0 : ∀ x, 0 ≤ f x) {t : ℝ} (ht : 0 < t) :
-    P {x | t ≤ f x} ≤ ENNReal.ofReal ((∫ x, f x ∂P) / t) := by
-  rw [← ofReal_measureReal]
-  refine ENNReal.ofReal_le_ofReal ?_
-  rw [le_div_iff₀ ht, mul_comm]
-  exact mul_meas_ge_le_integral_of_nonneg (Eventually.of_forall h0) hf t
 
 /-- A bound `C/√n` gives convergence to 0. -/
 theorem tendsto_zero_of_le_div_sqrt {a : ℕ → ℝ} {C : ℝ} (h : ∀ n, 1 ≤ n → |a n| ≤ C / Real.sqrt n) :

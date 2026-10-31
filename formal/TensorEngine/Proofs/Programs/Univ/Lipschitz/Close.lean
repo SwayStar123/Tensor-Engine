@@ -6,6 +6,7 @@
    whenever the mean squared norm is bounded; `msNorm_le`: the mean squared norm moves by at most twice the
    mean-square difference. -/
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
+import TensorEngine.Proofs.Programs.InProb.Vec
 import TensorEngine.Proofs.Programs.Stability.Inputs
 
 open MeasureTheory Filter Topology Finset
@@ -62,35 +63,20 @@ lemma cols_restrict_approx (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : Gen
 
 /-! ### The input of one instruction -/
 
-lemma ms_smul {n : ℕ} (σ : ℝ) (v : Fin n → ℝ) : Stab.ms (σ • v) = σ ^ 2 * Stab.ms v := by
-  simp only [Stab.ms, Pi.smul_apply, smul_eq_mul, mul_pow, ← mul_sum, mul_div_assoc]
-
-lemma ms_le_of_abs_le {n : ℕ} {w : Fin n → ℝ} {δ : ℝ} (h : ∀ i, |w i| ≤ δ) : Stab.ms w ≤ δ ^ 2 := by
-  rcases Nat.eq_zero_or_pos n with hn | hn
-  · subst hn
-    simp [Stab.ms, sq_nonneg]
-  have hN : (0 : ℝ) < n := Nat.cast_pos.2 hn
-  unfold Stab.ms
-  rw [div_le_iff₀ hN]
-  calc ∑ i, w i ^ 2 ≤ ∑ _i : Fin n, δ ^ 2 := sum_le_sum fun i _ => by
-        rw [← sq_abs (w i)]
-        exact pow_le_pow_left₀ (abs_nonneg _) (h i) 2
-    _ = δ ^ 2 * n := by simp [mul_comm]
-
 /-- The input difference σ φ(G_i) − σ φ'(G'_i) of one instruction, for φ Lipschitz and φ' within δ of φ. -/
 lemma ms_input_le {n k : ℕ} (σ : ℝ) {φ φ' : (Fin k → ℝ) → ℝ} {L δ : ℝ} (hL : ∀ u v, |φ u - φ v| ≤ L * ‖u - v‖)
     (hδ : ∀ u, |φ u - φ' u| ≤ δ) (G G' : Fin n → Fin k → ℝ) :
     Stab.ms (fun i => σ * φ (G i) - σ * φ' (G' i))
       ≤ 2 * σ ^ 2 * L ^ 2 * ∑ c, Stab.ms (fun i => G i c - G' i c) + 2 * σ ^ 2 * δ ^ 2 := by
   have he : (fun i => σ * φ (G i) - σ * φ' (G' i))
-      = σ • ((fun i => φ (G i) - φ (G' i)) + fun i => φ (G' i) - φ' (G' i)) := by
+      = fun i => σ * ((fun i => φ (G i) - φ (G' i)) + fun i => φ (G' i) - φ' (G' i)) i := by
     funext i
-    simp only [Pi.smul_apply, Pi.add_apply, smul_eq_mul]
+    simp only [Pi.add_apply]
     ring
-  rw [he, ms_smul]
+  rw [he, InProb.ms_const_mul]
   have h1 := Stab.ms_add_le (fun i => φ (G i) - φ (G' i)) fun i => φ (G' i) - φ' (G' i)
   have h2 := Stab.ms_rowwise_le φ hL G G'
-  have h3 : Stab.ms (fun i => φ (G' i) - φ' (G' i)) ≤ δ ^ 2 := ms_le_of_abs_le fun i => hδ _
+  have h3 : Stab.ms (fun i => φ (G' i) - φ' (G' i)) ≤ δ ^ 2 := InProb.ms_le_sq_of_abs_le fun i => hδ _
   have hσ := sq_nonneg σ
   calc σ ^ 2 * Stab.ms _ ≤ σ ^ 2 * (2 * (L ^ 2 * ∑ c, Stab.ms (fun i => G i c - G' i c)) + 2 * δ ^ 2) :=
         mul_le_mul_of_nonneg_left (by linarith) hσ

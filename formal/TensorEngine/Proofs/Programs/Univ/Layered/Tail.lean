@@ -4,6 +4,7 @@
    `moment_wsum`). -/
 import TensorEngine.Proofs.Programs.Tight
 import TensorEngine.Proofs.Programs.Univ.Layered.Block
+import TensorEngine.Proofs.Programs.Univ.Markov
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -40,7 +41,7 @@ lemma blockLaw_tail_le (hμ : Std μ) {m : ℕ → ℝ} (hc : InClass m μ) {n :
     fun i => (integrable_row μ i hg).2 hi
   set Z : (Fin n → Fin n → ℝ) → ℝ := fun a => (∑ i, (1 + ‖rowS X (a i)‖) ^ r) / n with hZ
   have hZint : Integrable Z (blockLaw μ n) := (integrable_finsetSum _ fun i _ => hint i).div_const _
-  have hZ0 : 0 ≤ᵐ[blockLaw μ n] Z := ae_of_all _ fun a => by positivity
+  have hZ0 : ∀ a, 0 ≤ Z a := fun a => by positivity
   have hEZ : ∫ a, Z a ∂blockLaw μ n ≤ momentConst B r m * (1 + ∑ j, ‖X j‖ ^ 2) ^ r := by
     have hMn : 0 ≤ momentConst B r m * (1 + ∑ j, ‖X j‖ ^ 2) ^ r := by
       have := momentConst_nonneg B r m
@@ -53,14 +54,10 @@ lemma blockLaw_tail_le (hμ : Std μ) {m : ℕ → ℝ} (hc : InClass m μ) {n :
     rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, div_le_iff₀ (Nat.cast_pos.2 hn)]
     have hm' : ∫ w, (1 + ‖rowS X w‖) ^ r ∂rowLaw μ n ≤ momentConst B r m * (1 + ∑ j, ‖X j‖ ^ 2) ^ r := hm
     nlinarith [mul_le_mul_of_nonneg_left hm' (Nat.cast_nonneg (α := ℝ) n)]
-  have hmark := mul_meas_ge_le_integral_of_nonneg hZ0 hZint T
-  have hreal : (blockLaw μ n).real {a | T ≤ Z a} ≤ momentConst B r m * (1 + ∑ j, ‖X j‖ ^ 2) ^ r / T := by
-    rw [le_div_iff₀ hT, mul_comm]
-    exact hmark.trans hEZ
   calc blockLaw μ n {a | T < Z a} ≤ blockLaw μ n {a | T ≤ Z a} :=
-        measure_mono fun a (ha : T < Z a) => (le_of_lt ha : T ≤ Z a)
-    _ = ENNReal.ofReal ((blockLaw μ n).real {a | T ≤ Z a}) := (ENNReal.ofReal_toReal (measure_ne_top _ _)).symm
-    _ ≤ _ := ENNReal.ofReal_le_ofReal hreal
+        measure_mono fun a (ha : T < Z a) => (ha.le : T ≤ Z a)
+    _ ≤ ENNReal.ofReal ((∫ a, Z a ∂blockLaw μ n) / T) := meas_ge_le_ofReal_integral hZint hZ0 hT
+    _ ≤ _ := ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right hEZ hT.le)
 
 /-- **Tight rows.** If Σ_j ‖X_j‖² is bounded in probability, so is the row average of (1 + ‖S_i‖)^r. -/
 theorem tight_rows (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) {X : ∀ n, Ω n → Fin n → Fin B → ℝ}

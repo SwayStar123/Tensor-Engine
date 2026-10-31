@@ -5,6 +5,7 @@
 import TensorEngine.Proofs.Programs.Univ.Apriori.PolyOps
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Approx
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Limit
+import TensorEngine.Proofs.Programs.Univ.Markov
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ContDiff ENNReal
@@ -191,18 +192,15 @@ theorem master_of_polySmooth {P : (n : ℕ) → Measure (Idx M n → ℝ)} [∀ 
   have hψ'c := (polySmooth_pseudoLipschitz hψ'p).elim fun L' h => h.elim fun p' h => h.continuous
   set X := fun n => testAvg mat tr σ φ K (fun u => |ψ u - ψ' u|) n
   have hXc : Continuous fun u => |ψ u - ψ' u| := (hψc.sub hψ'c).abs
-  have hXμ : ∀ n, Integrable (X n) (P n) ∧ ∫ W, X n W ∂P n ≤ β := fun n => by
-    have := integral_testAvg_le (P := P n) hφm hXc (fun u => abs_nonneg _) (half_pos hβ).le
-      (by positivity : 0 ≤ 2 * A / R) hB hbd fun α => ⟨(hBμ n α).1, (hBμ n α).2.trans (by
-        simp only [B]
-        linarith [le_abs_self Bμ, abs_nonneg BG])⟩
+  have hXlaw : ∀ (Q : (n : ℕ) → Measure (Idx M n → ℝ)) [∀ n, IsProbabilityMeasure (Q n)] (b : ℝ), b ≤ B →
+      (∀ (n : ℕ) (α : Fin n), Integrable (fun W => (1 + ‖gvarsT mat tr σ φ n K W α‖) ^ (p + 2)) (Q n)
+        ∧ ∫ W, (1 + ‖gvarsT mat tr σ φ n K W α‖) ^ (p + 2) ∂Q n ≤ b) →
+      ∀ n, Integrable (X n) (Q n) ∧ ∫ W, X n W ∂Q n ≤ β := fun Q _ b hb hrow n => by
+    have := integral_testAvg_le (P := Q n) hφm hXc (fun u => abs_nonneg _) (half_pos hβ).le
+      (by positivity : 0 ≤ 2 * A / R) hB hbd fun α => ⟨(hrow n α).1, (hrow n α).2.trans hb⟩
     exact ⟨this.1, this.2.trans (by linarith)⟩
-  have hXG : ∀ n, Integrable (X n) (matsLaw M n) ∧ ∫ W, X n W ∂matsLaw M n ≤ β := fun n => by
-    have := integral_testAvg_le (P := matsLaw M n) hφm hXc (fun u => abs_nonneg _) (half_pos hβ).le
-      (by positivity : 0 ≤ 2 * A / R) hB hbd fun α => ⟨(hBG n α).1, (hBG n α).2.trans (by
-        simp only [B]
-        linarith [le_abs_self BG, abs_nonneg Bμ])⟩
-    exact ⟨this.1, this.2.trans (by linarith)⟩
+  have hXμ := hXlaw P Bμ (by linarith [le_abs_self Bμ, abs_nonneg BG]) hBμ
+  have hXG := hXlaw (matsLaw M) BG (by linarith [le_abs_self BG, abs_nonneg Bμ]) hBG
   obtain ⟨L', p', hψ'L⟩ := polySmooth_pseudoLipschitz hψ'p
   set c₀ := ∫ ξ, ψ (zG mat tr σ φ K (thetaStarG mat tr σ φ K K) ξ) ∂(stdPi K)
   set c₀' := ∫ ξ, ψ' (zG mat tr σ φ K (thetaStarG mat tr σ φ K K) ξ) ∂(stdPi K)

@@ -38,6 +38,17 @@ lemma cvp_of_approx {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : �
     _ ≤ δ / 2 + δ / 2 := (measure_union_le _ _).trans (add_le_add h1 h2.le)
     _ = δ := ENNReal.add_halves δ
 
+/-- The constants of `cvp_pl_of_smooth`: `t a W ≤ ε / 4` once `t ≤ ε / (4 (a + 1) W)`. -/
+private lemma mul_mul_le_quarter {t a W ε : ℝ} (ha : 0 ≤ a) (hW : 0 < W) (hε : 0 < ε)
+    (ht : t ≤ ε / (4 * (a + 1) * W)) : t * a * W ≤ ε / 4 := by
+  calc t * a * W ≤ ε / (4 * (a + 1) * W) * a * W := by gcongr
+    _ = ε / 4 * (a / (a + 1)) := by field_simp
+    _ ≤ ε / 4 * 1 := by
+        gcongr
+        rw [div_le_one (by positivity)]
+        linarith
+    _ = ε / 4 := mul_one _
+
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : ∀ n, Measure (Ω n)} {k : ℕ}
 
 /-- **Smooth to pseudo-Lipschitz.** -/
@@ -68,22 +79,13 @@ theorem cvp_pl_of_smooth {E : Type*} [MeasurableSpace E] {ρ : Measure E} [IsPro
   set R := 4 * (a₂ + 1) * W2 / ε with hR
   have hδ'0 : 0 < δ' := lt_min one_pos (by positivity)
   have hR0 : 0 < R := by positivity
-  have hδa : δ' * a₁ * W1 ≤ ε / 4 := by
-    calc δ' * a₁ * W1 ≤ ε / (4 * (a₁ + 1) * W1) * a₁ * W1 := by gcongr; exact min_le_right _ _
-      _ = ε / 4 * (a₁ / (a₁ + 1)) := by field_simp
-      _ ≤ ε / 4 * 1 := by
-          gcongr
-          rw [div_le_one (by positivity)]
-          linarith
-      _ = ε / 4 := mul_one _
+  have hδa : δ' * a₁ * W1 ≤ ε / 4 := mul_mul_le_quarter ha₁0 hW1' hε (min_le_right _ _)
   have hRa : a₂ / R * W2 ≤ ε / 4 := by
-    rw [hR]
-    calc a₂ / (4 * (a₂ + 1) * W2 / ε) * W2 = ε / 4 * (a₂ / (a₂ + 1)) := by field_simp
-      _ ≤ ε / 4 * 1 := by
-          gcongr
-          rw [div_le_one (by positivity)]
-          linarith
-      _ = ε / 4 := mul_one _
+    have : a₂ / R = ε / (4 * (a₂ + 1) * W2) * a₂ := by
+      rw [hR]
+      field_simp
+    rw [this]
+    exact mul_mul_le_quarter ha₂0 hW2' hε le_rfl
   obtain ⟨g, hg3, hgs, hbd⟩ := exists_smooth_cutoff hψ hδ'0 (min_le_left _ _) hR0
   refine ⟨fun n ω => (∑ i, g (row n ω i)) / n, ∫ e, g (Zlim e) ∂ρ, hsmooth g hg3 hgs, ?_, ?_⟩
   · -- the limit gap

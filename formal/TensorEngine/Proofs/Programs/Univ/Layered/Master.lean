@@ -6,11 +6,13 @@
    (`exists_block`, `Decomp`): given the statement for the K0 earlier instructions, `step_smooth` (conditional LLN over
    the rows, Lindeberg replacement by Gaussian weights, Gaussian interpolation of the covariance, see `Block`) gives the
    limit for C³ compactly supported tests; the same step run under Gaussian entries (where the master theorem holds)
-   identifies the limit; row moments are tight (`Tail`); and `cvp_pl_of_smooth` extends to pseudo-Lipschitz tests. -/
+   identifies the limit; row moments are tight (`Tail`); and `cvp_pl_of_smooth` extends to pseudo-Lipschitz tests.
+   The induction needs the instructions sorted by matrix; `Reorder` removes that. -/
 import TensorEngine.Proofs.NetLaw.Sym
 import TensorEngine.Proofs.Programs.Degenerate.Special
 import TensorEngine.Proofs.Programs.Univ.Layered.Extend
 import TensorEngine.Proofs.Programs.Univ.Layered.Ref
+import TensorEngine.Proofs.Programs.Univ.Layered.Reorder
 import TensorEngine.Proofs.Programs.Univ.Layered.Tail
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -52,14 +54,8 @@ theorem smooth_level (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x
     (step_smooth hμ hmom hB hφ hIH Xs hXs hψ hsupp)
 
 
-lemma pow_add_le {x y : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) (q : ℕ) : (x + y) ^ q ≤ 2 ^ q * (x ^ q + y ^ q) := by
-  rcases le_total x y with h | h
-  · calc (x + y) ^ q ≤ (2 * y) ^ q := pow_le_pow_left₀ (by positivity) (by linarith) q
-      _ = 2 ^ q * y ^ q := mul_pow _ _ _
-      _ ≤ _ := by gcongr; exact le_add_of_nonneg_left (by positivity)
-  · calc (x + y) ^ q ≤ (2 * x) ^ q := pow_le_pow_left₀ (by positivity) (by linarith) q
-      _ = 2 ^ q * x ^ q := mul_pow _ _ _
-      _ ≤ _ := by gcongr; exact le_add_of_nonneg_right (by positivity)
+lemma pow_add_le {x y : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) (q : ℕ) : (x + y) ^ q ≤ 2 ^ q * (x ^ q + y ^ q) :=
+  (add_pow_le hx hy q).trans (mul_le_mul_of_nonneg_right (pow_le_pow_right₀ (by norm_num) (Nat.sub_le q 1)) (by positivity))
 
 lemma pow_one_add_norm_append_le {K0 B : ℕ} (r : Fin K0 → ℝ) (s : Fin B → ℝ) (q : ℕ) :
     (1 + ‖Fin.append r s‖) ^ q ≤ 2 ^ q * ((1 + ‖r‖) ^ q + (1 + ‖s‖) ^ q) := by
@@ -207,23 +203,15 @@ theorem univ_prefix (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x|
       (fun q => tight_level hμ hmom hblk hφ hIH q)
       (fun g hg3 hgs => smooth_level hμ hmom hblk hφ hIH hg3 hgs) hψ
 
-/-- **Universality of the master theorem for layered programs.** -/
+/-- **Universality of the master theorem for layered programs.** The induction `univ_prefix` covers programs sorted
+    by matrix; `univConclusion_of_sorted` removes the sorting. -/
 theorem netsor_layered_univ (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ)
     (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ) (hL : Layered mat φ K)
-    (hmono : ∀ s k, s ≤ k → k < K → mat s ≤ mat k) (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p)
+    (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p)
     (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ) (hψ : PseudoLipschitz ψ L p) (ε : ℝ) (hε : 0 < ε) :
     Tendsto (fun n => iidLaw μ M n {Ws | ε ≤ |(∑ i, ψ (gvarsR mat σ φ n K Ws i)) / n
         - ∫ ξ, ψ (mv (limStage mat σ φ K) ξ) ∂(stdPi K)|}) atTop (𝓝 0) :=
-  univ_prefix hμ hmom hφ K hL hmono hψ ε hε
-
-
-/-- The batch feed-forward programs of `Layered/Defs` list their instructions sorted by matrix. -/
-lemma blockMat_mono {L B : ℕ} [NeZero L] {K : ℕ} (hK : K ≤ L * B) :
-    ∀ s k, s ≤ k → k < K → blockMat L B s ≤ blockMat L B k := by
-  intro s k hsk hk
-  have h1 : s / B < L := Nat.div_lt_of_lt_mul (by rw [mul_comm]; omega)
-  have h2 : k / B < L := Nat.div_lt_of_lt_mul (by rw [mul_comm]; omega)
-  simp only [blockMat, Fin.le_def, Fin.val_ofNat, Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt h2]
-  exact Nat.div_le_div_right hsk
+  univConclusion_of_sorted (P := iidLaw μ M)
+    (fun _ _ _ hL hmono hφ _ _ _ hψ ε hε => univ_prefix hμ hmom hφ K hL hmono hψ ε hε) mat σ φ hL hφ ψ L p hψ ε hε
 
 end TensorEngine.Programs.Univ

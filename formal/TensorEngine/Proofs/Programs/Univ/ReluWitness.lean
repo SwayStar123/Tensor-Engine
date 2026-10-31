@@ -2,7 +2,7 @@
    include relu (not PolySmooth): g⁰ = σ₀ W₀ 1/√n, g¹ = σ₁ W₁ relu(g⁰)/√n on two distinct matrices. The limit of ms(g¹)
    is σ₁² σ₀² / 2 (`limit_relu_two`), positive for σ₀σ₁ ≠ 0, and ms(g¹) converges to it under iid uniform entries both by
    `netsor_general_master_univ_lip_deg` (`ms_relu_two_uniform_lip`) and by `netsor_layered_univ`
-   (`ms_relu_two_uniform_layered`; the program is layered and sorted by matrix). -/
+   (`ms_relu_two_uniform_layered`; the program is layered). -/
 import TensorEngine.Proofs.Programs.Univ.Layered.Master
 import TensorEngine.Proofs.Programs.Univ.LipschitzDeg
 import TensorEngine.Proofs.Programs.Univ.TwoMatrix
@@ -109,9 +109,6 @@ lemma layered_reluNl : Layered twoMat reluNl 2 := fun k hk u u' hu => by
     rw [reluNl_one, reluNl_one]
     exact congrArg (max · 0) this
 
-lemma twoMat_mono : ∀ s k, s ≤ k → k < 2 → twoMat s ≤ twoMat k := fun s k hsk hk => by
-  interval_cases k <;> interval_cases s <;> simp [twoMat]
-
 /-- **Layered witness.** The same limit by `netsor_layered_univ`, whose limit is `mv (limStage ..)`. -/
 theorem ms_relu_two_uniform_layered (σ : ℕ → ℝ) (ε : ℝ) (hε : 0 < ε) :
     Tendsto (fun n => iidLaw (uniformLaw (√3)) 2 n
@@ -120,8 +117,7 @@ theorem ms_relu_two_uniform_layered (σ : ℕ → ℝ) (ε : ℝ) (hε : 0 < ε)
     ⟨_, (pseudoLipschitz_coord (1 : Fin 2)).sq⟩
   have := std_subG_uniform.1.prob
   have h := netsor_layered_univ std_subG_uniform.1 std_subG_uniform.2.integrable_abs_pow twoMat σ reluNl 2
-    layered_reluNl twoMat_mono
-    pseudoLipschitz_reluNl (fun u => u 1 ^ 2) L 1 hL ε hε
+    layered_reluNl pseudoLipschitz_reluNl (fun u => u 1 ^ 2) L 1 hL ε hε
   rw [integral_sq_limStage_two (f := fun x => max x 0) (continuous_id.max continuous_const) twoMat_ne reluNl_zero
     reluNl_one, integral_relu_scaled_sq, ← mul_div_assoc] at h
   exact h

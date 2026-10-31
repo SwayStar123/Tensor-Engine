@@ -4,6 +4,7 @@
    composition with `PolySmooth` functions; each closure peels one derivative (`TameUpTo.succ_of`) and applies the
    product / chain rule of `Deriv.lean`. -/
 import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.Limits.Netsor
 import TensorEngine.Proofs.Programs.Univ.Apriori.Deriv
 
 open MeasureTheory
@@ -112,13 +113,6 @@ end Moments
 
 section Comp
 
-/-- `(1 + ‖y‖)^N` against `1 + ‖y‖^N`. -/
-private theorem one_add_norm_pow_le {j : ℕ} (y : Fin j → ℝ) (N : ℕ) :
-    (1 + ‖y‖) ^ N ≤ 2 ^ N * (1 + ‖y‖ ^ N) := by
-  have := add_pow_le zero_le_one (norm_nonneg y) N
-  rw [one_pow] at this
-  exact this.trans (mul_le_mul_of_nonneg_right (pow_le_pow_right₀ (by norm_num) (Nat.sub_le N 1)) (by positivity))
-
 /-- The sup norm against the sum of the coordinate powers. -/
 private theorem norm_pow_le {j : ℕ} (y : Fin j → ℝ) (N : ℕ) :
     ‖y‖ ^ N ≤ ((j : ℝ) + 1) ^ N * (1 + ∑ a, |y a| ^ N) := by
@@ -149,7 +143,8 @@ theorem PolySmooth.momLe_comp {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hf : Poly
   · set y : Fin j → ℝ := fun a => u a W
     have h1 : |f y| ^ q ≤ (|C| * (1 + ‖y‖) ^ p) ^ q :=
       pow_le_pow_left₀ (abs_nonneg _) ((hC y).trans (mul_le_mul_of_nonneg_right (le_abs_self C) (by positivity))) q
-    have h2 := one_add_norm_pow_le y (p * q)
+    have h2 : (1 + ‖y‖) ^ (p * q) ≤ 2 ^ (p * q) * (1 + ‖y‖ ^ (p * q)) := by
+      simpa using Limits.one_add_pow_le ‖y‖ (norm_nonneg y) (p * q)
     have h3 := norm_pow_le y (p * q)
     have hC0 : 0 ≤ |C| ^ q := by positivity
     calc |f y| ^ q ≤ |C| ^ q * (1 + ‖y‖) ^ (p * q) := by

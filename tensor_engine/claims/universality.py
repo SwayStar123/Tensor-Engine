@@ -127,7 +127,7 @@ NETSOR_LAYERED_UNIV = Claim(
     statement=("A LAYERED program without transposes (`Programs.gvarsR`: g^k = `Ops.linear (σ_k/√n) W_(mat k) "
                "φ_k(g^0..g^(k-1))`; `Programs.Univ.Layered`: φ_k reads only G-vars of matrices with smaller index, "
                "so a matrix never multiplies a vector computed from itself, the init forward pass of a feed-forward "
-               "net; instructions sorted by matrix index) on matrices with i.i.d. standardised entries of "
+               "net) on matrices with i.i.d. standardised entries of "
                "finite moments of every order (`Integrable |x|^k` for all k); every φ_k pseudo-Lipschitz of any "
                "degree (relu included); ψ pseudo-Lipschitz of ANY degree. "
                "Then for every ε > 0, P(|(1/n) Σ_i ψ(g_i) - E ψ(Z)| ≥ ε) → 0, Z = `Programs.mv (Programs.limStage "
@@ -136,20 +136,17 @@ NETSOR_LAYERED_UNIV = Claim(
                "nothing; vector-like parameters keep the Gaussian law. The hypotheses are satisfiable by real networks: "
                "for any L, B, act, x0, the depth-L MLP on a batch of B inputs (`Programs.Univ.mlpPhi`: use (l, b) = "
                "instruction lB + b of matrix l, fed `act` of use (l - 1, b); `blockMat L B` assigns matrices) is "
-               "`Layered` with instructions sorted by matrix (`blockMat` is monotone below L B), and so is the residual net "
-               "`Programs.Univ.resPhi` (skip over one layer; same `blockMat`)."),
+               "`Layered`, and so is the residual net `Programs.Univ.resPhi` (skip over one layer; same `blockMat`)."),
     terms=(),
     lean_identity="""
 (∀ {μ : Measure ℝ}, Programs.Univ.Std μ → (∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) →
   ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ),
-    Programs.Univ.Layered mat φ K → (∀ s k, s ≤ k → k < K → mat s ≤ mat k) →
-    (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
+    Programs.Univ.Layered mat φ K → (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
     ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n : ℕ => Programs.Univ.iidLaw μ M n {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsR mat σ φ n K Ws i)) / n
           - ∫ ξ, ψ (Programs.mv (Programs.limStage mat σ φ K) ξ) ∂(Programs.stdPi K)|}) Filter.atTop (nhds 0)) ∧
   (∀ {L B : ℕ} [NeZero L] (act : ℝ → ℝ) (x0 : ℕ → ℝ),
-    (Programs.Univ.Layered (Programs.Univ.blockMat L B) (Programs.Univ.mlpPhi B act x0) (L * B) ∧
-      ∀ s k, s ≤ k → k < L * B → Programs.Univ.blockMat L B s ≤ Programs.Univ.blockMat L B k) ∧
+    Programs.Univ.Layered (Programs.Univ.blockMat L B) (Programs.Univ.mlpPhi B act x0) (L * B) ∧
     Programs.Univ.Layered (Programs.Univ.blockMat L B) (Programs.Univ.resPhi B act x0) (L * B))
 """,
 )
@@ -329,7 +326,7 @@ NETSOR_RELU_TWO_MATRIX_WITNESS = Claim(
                "σ_0 σ_1 ≠ 0; (3) under i.i.d. uniform entries on [-√3, √3], ms(g¹) converges in probability to it, "
                "both as an instance of the Lipschitz theorem (`netsor_general_master_univ_lip`, `Programs.gvarsT` "
                "with tr ≡ false) and of the layered theorem (`netsor_layered_univ`, `Programs.gvarsR`: the program is "
-               "layered and its instructions are sorted by matrix). One program and one test function (u₁², degree "
+               "layered). One program and one test function (u₁², degree "
                "1)."),
     terms=(),
     lean_identity="""

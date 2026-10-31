@@ -1,6 +1,7 @@
 /- The inputs of the last block as functions of the prefix row (task 41): X_j b = (√n)⁻¹ · `inpFn b (R_j)` with
    `inpFn b r = σ_(K0+b) φ_(K0+b) (r padded)` pseudo-Lipschitz in r (layeredness). Gives the Gram matrix of X as a row
    average of PL test functions, and the bound Σ_j ‖X_j‖³ ≤ C n^(-1/2) · avg (1 + ‖R_j‖)^e. -/
+import TensorEngine.Proofs.Blocks.PL
 import TensorEngine.Proofs.Programs.Univ.Layered.Decomp
 import TensorEngine.Proofs.Programs.Univ.Layered.Interp
 
@@ -26,17 +27,6 @@ lemma norm_ext_le (K0 k : ℕ) (r : Fin K0 → ℝ) : ‖ext K0 k r‖ ≤ ‖r�
   · exact norm_le_pi_norm r _
   · simp
 
-lemma pl_ext {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p) (K0 : ℕ) :
-    PseudoLipschitz (fun r : Fin K0 → ℝ => f (ext K0 k r)) |L| p := by
-  intro r r'
-  have h := hf.abs_const (ext K0 k r) (ext K0 k r')
-  rw [← ext_sub] at h
-  refine h.trans ?_
-  have h1 := norm_ext_le K0 k r
-  have h2 := norm_ext_le K0 k r'
-  have h3 := norm_ext_le K0 k (r - r')
-  gcongr
-
 lemma pl_const_mul {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (c : ℝ) (hf : PseudoLipschitz f L p) :
     PseudoLipschitz (fun u => c * f u) (|c| * |L|) p := by
   intro u u'
@@ -52,7 +42,10 @@ def inpFn (K0 b : ℕ) (r : Fin K0 → ℝ) : ℝ := σ (K0 + b) * φ (K0 + b) (
 lemma pl_inpFn (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) (K0 b : ℕ) :
     ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (inpFn σ φ K0 b) L p := by
   obtain ⟨L, p, h⟩ := hφ (K0 + b)
-  exact ⟨_, p, pl_const_mul (σ (K0 + b)) (pl_ext h K0)⟩
+  have := Blocks.pl_comp_lin h (ext K0 (K0 + b)) 1 le_rfl (funext fun s => by simp [ext]) fun r r' => by
+    rw [← ext_sub, one_mul]
+    exact norm_ext_le K0 _ _
+  exact ⟨_, p, pl_const_mul (σ (K0 + b)) this⟩
 
 lemma exists_inpFn_growth (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) (K0 B : ℕ) :
     ∃ (G : ℝ) (q : ℕ), 0 ≤ G ∧ ∀ (b : Fin B) (r : Fin K0 → ℝ), |inpFn σ φ K0 b r| ≤ G * (1 + ‖r‖) ^ q := by

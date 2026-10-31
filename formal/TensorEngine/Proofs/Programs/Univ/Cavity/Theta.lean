@@ -216,6 +216,35 @@ lemma le_half_add_inv {y t : ℝ} (ht : 0 < t) : y ≤ (t * y ^ 2 + t⁻¹) / 2 
     ring
   nlinarith [mul_nonneg (inv_nonneg.2 ht.le) (sq_nonneg (t * y - 1))]
 
+/-- AM–GM on a bad event G: `∫_G Ysum^(N+1) ≤ (t ∫ Ysum^(2N+2) + t⁻¹ P(G)) / 2` for every t > 0. -/
+lemma integral_indicator_Ysum_le {μ : Measure ℝ} [IsProbabilityMeasure μ] {G : Set (Idx M n → ℝ)}
+    (hGm : MeasurableSet G) (N : ℕ) {t : ℝ} (ht0 : 0 < t)
+    (hYI : Integrable (fun W : Idx M n → ℝ => Ysum W ^ (N + 1)) (iidLaw μ M n))
+    (hY2I : Integrable (fun W : Idx M n → ℝ => Ysum W ^ (2 * N + 1 + 1)) (iidLaw μ M n)) :
+    ∫ W, G.indicator (fun W => Ysum W ^ (N + 1)) W ∂iidLaw μ M n
+      ≤ (t * ∫ W, Ysum W ^ (2 * N + 1 + 1) ∂iidLaw μ M n + t⁻¹ * (iidLaw μ M n G).toReal) / 2 := by
+  have hpt : ∀ W : Idx M n → ℝ, G.indicator (fun W => Ysum W ^ (N + 1)) W
+      ≤ (t * Ysum W ^ (2 * N + 1 + 1) + t⁻¹ * G.indicator (fun _ => (1 : ℝ)) W) / 2 := by
+    intro W
+    by_cases hW : W ∈ G
+    · simp only [Set.indicator_of_mem hW, mul_one]
+      have := le_half_add_inv (y := Ysum W ^ (N + 1)) ht0
+      rw [← pow_mul] at this
+      convert this using 3
+      ring_nf
+    · simp only [Set.indicator_of_notMem hW, mul_zero, add_zero]
+      have := one_le_Ysum W
+      positivity
+  have hG1 : Integrable (fun W : Idx M n → ℝ => t⁻¹ * G.indicator (fun _ => (1 : ℝ)) W) (iidLaw μ M n) :=
+    ((integrable_const (1 : ℝ)).indicator hGm).const_mul _
+  have hint : Integrable (fun W : Idx M n → ℝ =>
+      (t * Ysum W ^ (2 * N + 1 + 1) + t⁻¹ * G.indicator (fun _ => (1 : ℝ)) W) / 2) (iidLaw μ M n) :=
+    ((hY2I.const_mul t).add hG1).div_const _
+  refine (integral_mono (hYI.indicator hGm) hint hpt).trans (le_of_eq ?_)
+  rw [integral_div, integral_add (hY2I.const_mul t) hG1, integral_const_mul, integral_const_mul,
+    integral_indicator_const (1 : ℝ) hGm]
+  simp [Measure.real]
+
 /-- **Every moment of the operator-norm bound is bounded uniformly in n.** -/
 theorem integral_theta_pow_le (hs : SubG μ) {c : NNReal} (hc : HasSubgaussianMGF id c μ) {C₀ : ℝ} (h1 : 1 ≤ C₀)
     (h8 : 8 * Real.sqrt c ≤ C₀) (N : ℕ) :
@@ -273,25 +302,7 @@ theorem integral_theta_pow_le (hs : SubG μ) {c : NNReal} (hc : HasSubgaussianMG
   have hY2I : Integrable (fun W : Idx M n → ℝ => Ysum W ^ (2 * N + 1 + 1)) (iidLaw μ M n) := (hA n).1
   have hbad : ∫ W, G.indicator (fun W => Ysum W ^ (N + 1)) W ∂iidLaw μ M n
       ≤ (t * (|A| * ((n : ℝ) + 1) ^ (4 * (N + 1))) + M * t) / 2 := by
-    have hpt2 : ∀ W : Idx M n → ℝ, G.indicator (fun W => Ysum W ^ (N + 1)) W
-        ≤ (t * Ysum W ^ (2 * N + 1 + 1) + t⁻¹ * G.indicator (fun _ => (1 : ℝ)) W) / 2 := by
-      intro W
-      by_cases hW : W ∈ G
-      · simp only [Set.indicator_of_mem hW, mul_one]
-        have := le_half_add_inv (y := Ysum W ^ (N + 1)) ht0
-        rw [← pow_mul] at this
-        convert this using 3
-        ring_nf
-      · simp only [Set.indicator_of_notMem hW, mul_zero, add_zero]
-        have := one_le_Ysum W
-        positivity
-    have hint2 : Integrable (fun W : Idx M n → ℝ => (t * Ysum W ^ (2 * N + 1 + 1)
-        + t⁻¹ * G.indicator (fun _ => (1 : ℝ)) W) / 2) (iidLaw μ M n) :=
-      ((hY2I.const_mul t).add (((integrable_const (1 : ℝ)).indicator hGm).const_mul _)).div_const _
-    refine (integral_mono hind hint2 hpt2).trans ?_
-    rw [integral_div, integral_add (hY2I.const_mul t) (((integrable_const (1 : ℝ)).indicator hGm).const_mul _),
-      integral_const_mul, integral_const_mul, integral_indicator_const (1 : ℝ) hGm]
-    simp only [Measure.real, smul_eq_mul, mul_one]
+    refine (integral_indicator_Ysum_le (μ := μ) hGm N ht0 hYI hY2I).trans ?_
     refine div_le_div_of_nonneg_right (add_le_add ?_ ?_) (by norm_num)
     · calc t * ∫ W, Ysum W ^ (2 * N + 1 + 1) ∂iidLaw μ M n ≤ t * (A * ((n : ℝ) + 1) ^ (2 * (2 * N + 1 + 1))) :=
             mul_le_mul_of_nonneg_left hY2 ht0.le

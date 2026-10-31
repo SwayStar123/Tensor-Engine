@@ -113,6 +113,35 @@ theorem update_two_counts {c : Idx M n → ℕ} {γ : Idx M n} (hγ : c γ = 1) 
     simp only [Function.update_self] at h1
     omega
 
+/-- Peeling the singleton at γ (fundamental theorem of calculus in the entry γ). -/
+theorem prod_mul_eq_add {n : ℕ} (hn : 1 ≤ n) {Z : (Idx M n → ℝ) → ℝ} (hZ : ContDiff ℝ ∞ Z) {c : Idx M n → ℕ}
+    {γ : Idx M n} (hγ : c γ = 1) (W : Idx M n → ℝ) :
+    (∏ e, W e ^ c e) * Z W = (∏ e, W e ^ c e) * Z (scaleAt γ 0 W)
+      + (Real.sqrt n)⁻¹ * ∫ θ in Set.Ioc (0 : ℝ) 1,
+          (∏ e, W e ^ Function.update c γ 2 e) * dir γ Z (scaleAt γ θ W) := by
+  have h0 : scaleAt γ 0 W = Function.update W γ 0 := by simp [scaleAt]
+  have hftc := sub_update_zero_eq hn hZ γ W
+  simp_rw [prod_update_two hγ, ← h0] at hftc ⊢
+  rw [intervalIntegral.integral_const_mul] at hftc
+  rw [integral_const_mul, ← intervalIntegral.integral_of_le zero_le_one]
+  have h2 : Z W = Z (scaleAt γ 0 W) + W γ / Real.sqrt n * ∫ θ in (0 : ℝ)..1, dir γ Z (scaleAt γ θ W) := by
+    linarith
+  rw [h2]
+  ring
+
+/-- Fubini on a decomposition `F = F₀ + a ∫₀¹ f θ dθ` of an integrand whose first term has mean zero. -/
+theorem integral_eq_of_decomp {μ : Measure (Idx M n → ℝ)} [IsProbabilityMeasure μ]
+    {F F₀ : (Idx M n → ℝ) → ℝ} {f : ℝ → (Idx M n → ℝ) → ℝ} {a : ℝ} (hF : Integrable F μ) (hF₀ : Integrable F₀ μ)
+    (h₀ : ∫ W, F₀ W ∂μ = 0)
+    (hfub : Integrable (Function.uncurry f) ((volume.restrict (Set.Ioc (0 : ℝ) 1)).prod μ))
+    (hdec : ∀ W, F W = F₀ W + a * ∫ θ in Set.Ioc (0 : ℝ) 1, f θ W) :
+    ∫ W, F W ∂μ = a * ∫ θ in (0 : ℝ)..1, ∫ W, f θ W ∂μ := by
+  rw [intervalIntegral.integral_of_le zero_le_one, integral_integral_swap hfub, ← integral_const_mul]
+  have := integral_sub hF hF₀
+  rw [h₀, sub_zero] at this
+  rw [← this]
+  exact integral_congr_ae (ae_of_all _ fun W => by linarith [hdec W])
+
 /-- **Cancellation.** A monomial with k singletons against an L² function with k tame scaled derivatives. -/
 theorem cancel_bound {m : ℕ → ℝ} {n : ℕ} (hn : 1 ≤ n) (D : ℕ) (B : ℝ) (k : ℕ) :
     ∀ (Z : (Idx M n → ℝ) → ℝ) (c : Idx M n → ℕ), ContDiff ℝ ∞ Z →
@@ -159,19 +188,7 @@ theorem cancel_bound {m : ℕ → ℝ} {n : ℕ} (hn : 1 ≤ n) (D : ℕ) (B : �
       exact integral_coord_mul_eq_zero (Y := fun W => (∏ e ∈ Finset.univ.erase γ, W e ^ c e)
         * Z (scaleAt γ 0 W)) (hν γ).mean hY hT1
     -- (4) the pointwise FTC decomposition
-    have hdec : ∀ W : Idx M n → ℝ, (∏ e, W e ^ c e) * Z W = (∏ e, W e ^ c e) * Z (scaleAt γ 0 W)
-        + (Real.sqrt n)⁻¹ * ∫ θ in Set.Ioc (0 : ℝ) 1, (∏ e, W e ^ Function.update c γ 2 e) * Zt θ W := fun W => by
-      have h0 : scaleAt γ 0 W = Function.update W γ 0 := by simp [scaleAt]
-      have hftc := sub_update_zero_eq hn hZ γ W
-      simp_rw [prod_update_two hγ, ← h0] at hftc ⊢
-      rw [intervalIntegral.integral_const_mul] at hftc
-      rw [integral_const_mul, ← intervalIntegral.integral_of_le zero_le_one]
-      have : (∫ θ in (0 : ℝ)..1, Zt θ W) = ∫ θ in (0 : ℝ)..1, dir γ Z (scaleAt γ θ W) := rfl
-      rw [this]
-      have h2 : Z W = Z (scaleAt γ 0 W) + W γ / Real.sqrt n * ∫ θ in (0 : ℝ)..1, dir γ Z (scaleAt γ θ W) := by
-        linarith
-      rw [h2]
-      ring
+    have hdec := prod_mul_eq_add hn hZ hγ
     -- (6) Fubini
     have hjoint : Continuous (Function.uncurry fun θ W => (∏ e, W e ^ Function.update c γ 2 e) * Zt θ W) := by
       have hs : Continuous fun p : ℝ × (Idx M n → ℝ) => scaleAt γ p.1 p.2 :=
@@ -186,13 +203,8 @@ theorem cancel_bound {m : ℕ → ℝ} {n : ℕ} (hn : 1 ≤ n) (D : ℕ) (B : �
     have hih := fun θ (hθ : θ ∈ Set.Icc (0 : ℝ) 1) =>
       ih (Zt θ) (Function.update c γ 2) (hZtd θ) (by omega) (by omega) (hZtH θ hθ) ν hν
     -- (9) integrate the bound over θ
-    have hexp : ∫ W, (∏ e, W e ^ c e) * Z W ∂prodLaw ν
-        = (Real.sqrt n)⁻¹ * ∫ θ in (0 : ℝ)..1, ∫ W, (∏ e, W e ^ Function.update c γ 2 e) * Zt θ W ∂prodLaw ν := by
-      rw [intervalIntegral.integral_of_le zero_le_one, integral_integral_swap hfub, ← integral_const_mul]
-      have := integral_sub hint hT1
-      rw [hzero, sub_zero] at this
-      rw [← this]
-      exact integral_congr_ae (ae_of_all _ fun W => by linarith [hdec W])
+    have hexp := integral_eq_of_decomp (f := fun θ W => (∏ e, W e ^ Function.update c γ 2 e) * Zt θ W)
+      hint hT1 hzero hfub hdec
     rw [hexp, abs_mul, abs_of_nonneg (inv_nonneg.2 (Real.sqrt_nonneg _)), pow_succ]
     have hle := intervalIntegral.norm_integral_le_of_norm_le_const (a := 0) (b := 1)
       (f := fun θ => ∫ W, (∏ e, W e ^ Function.update c γ 2 e) * Zt θ W ∂prodLaw ν)
