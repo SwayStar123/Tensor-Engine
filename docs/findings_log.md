@@ -5,20 +5,21 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-31 — The score-row law is exact, key-centred, and covers zero positions
 
-`softmax.RowLaw` evaluates every softmax-row expectation exactly under the stated row law (Gaussian keys and constant keys
-of score 0, a score RMS per row), given its fixed-seed 20000-draw moment tables, for any values' covariance V, replacing the beta Pi V Pi same-row term (Monte Carlo, one
-row at score RMS 3, skewed V, 5 keys: off-diagonal 0.7% off, the old form 28%). A part shared by every key position
-cancels in the softmax and in dS's zero row sums, so rows read at score RMS x sqrt(centred share), exact for equicorrelated
-keys (a random key bias). Other key covariances read at their centred mean (independent review's Monte Carlo of
-Gaussian scores with covariance K against `classified` + `build_score_rows`; E Sum p^2 / D_tt): equicorrelated 0.5 / 0.8
-plus one constant key +0.6..+2.2% / 7-15% (reproduced: +0.0..+2.1% / 7-14% at 4 + 1 keys, score RMS 1-3), AR(0.7) +3% /
-12%, two blocks at 0.9 +29% / 44%; two_layer's actual K within 0.3% (energy 0.8%), the old uncentred reading 15-30% off.
-The query side centres the keys but not the values' shared part: centring both reads
-two_layer's W_q at 0.40 of the executed, 2.5x low (the realised-correlation gap of 2026-10-24). RMS ratios (W_q / W_k / W_v,
-1800 passes) after centring: two_layer 1.11 / 0.92 / 1.07 -> 0.749 / 1.15 / 1.00 (the old over-estimated score scale
-had hidden the 0.75-0.85 W_q deficit of the other cases), lookup 1.09 / 1.03 -> 0.91 / 1.16 (W_q / W_k), the
-random-key-bias case 0.796 / 0.95 / 0.95; the two W_q values are outside the RMS budget and pinned. Covariance distances, two_layer W_q / W_k / W_v: 0.19 /
-0.13 / 0.18 -> 0.155 / 0.11 / 0.12. Positions' unequal powers from an upstream attention are read at their mean.
+`softmax.RowLaw` evaluates every softmax-row expectation exactly under the stated row law (Gaussian keys and constant
+keys of score 0, a score RMS per row), given its fixed-seed 20000-draw moment tables, for any values' covariance V,
+replacing the beta Pi V Pi same-row term (Monte Carlo, one row at score RMS 3, skewed V, 5 keys: off-diagonal 0.7% off,
+the old form 28%). A part shared by every key position cancels in the softmax and in dS's zero row sums, so rows read at
+score RMS x sqrt(centred share), exact for equicorrelated keys (a random key bias). Other key covariances read at their
+centred mean (independent review's Monte Carlo of Gaussian scores with covariance K against `classified` +
+`build_score_rows`; E Sum p^2 / D_tt): equicorrelated 0.5 / 0.8 plus one constant key +0.6..+2.2% / 7-15% (reproduced:
++0.0..+2.1% / 7-14% at 4 + 1 keys, score RMS 1-3), AR(0.7) +3% / 12%, two blocks at 0.9 +29% / 44%; two_layer's actual K
+within 0.3% (energy 0.8%), the old uncentred reading 15-30% off. The query side centres the keys but not the values'
+shared part: centring both reads two_layer's W_q at 0.40 of the executed, 2.5x low (the realised-correlation gap of
+2026-10-24). RMS ratios (W_q / W_k / W_v, 1800 passes) after centring: two_layer 1.11 / 0.92 / 1.07 -> 0.749 / 1.15 /
+1.00 (the old over-estimated score scale had hidden the 0.75-0.85 W_q deficit of the other cases), lookup 1.09 / 1.03 ->
+0.91 / 1.16 (W_q / W_k), the random-key-bias case 0.796 / 0.95 / 0.95; the two W_q values are outside the RMS budget and
+pinned. Covariance distances, two_layer W_q / W_k / W_v: 0.19 / 0.13 / 0.18 -> 0.155 / 0.11 / 0.12. Positions' unequal
+powers from an upstream attention are read at their mean.
 
 Zero key / value / query positions (add_zero_attn, zero-initialised bias_k / bias_v, zero tokens) are constant keys and
 zero rows (`softmax.ScoreClasses`): the first-step constants derive. Executed (`zero_slot_T4` 4 + 1 keys,
@@ -120,22 +121,22 @@ over executed, width 8, T = 4, 600 passes) contradicted the correlated-operand f
 correlated input (a second attention layer), the query side through their mean correlations, tr(Pi V Pi K), is 0.31 (3x
 low), and the key side without V 1.6x high. Mechanism: the key gradient Sum_t dS_ts q_t needs only E[dS dS^T], so V
 enters exactly as D = c Pi V Pi (exact at uniform weights or exchangeable V; at score RMS 3 and a non-exchangeable V the
-same-row term is 16% off in its off-diagonal part, a Monte Carlo; superseded 2026-10-31); the query gradient
-Sum_s dS_ts k_s multiplies dS by keys that share each position's input with dS's values and scores, so it needs E[R o (Pi R Pi)] of the realised position
-correlations R (repeated positions, as lookups and sharp attention make, add coherently), which V and K do not fix.
-Shipped: V on the key side, independent keys and values on the query side (`SCORE_ROWS`). RMS now (W_q / W_k / W_v):
-dense 0.85 / 1.01 / 0.90, lookup 1.09 / 1.03 / 0.97, second layer 1.11 / 0.92 / 1.07 (1800 passes). Normalised
-covariances at 1800 passes (relative Frobenius error of the within-sequence matrix, W_q / W_k / W_v): T = 4 i.i.d. 4.6 /
-2.4 / 7.9%, skewed 4.8 / 4.3 / 6.1%; T = 8 i.i.d. 7.6 / 3.1 / 8.1%, skewed 10.6 / 3.6 / 7.1% (29% with gamma = 0);
-unmasked 6.5 / 3.7 / 4.0%; head 32 5.4 / 4.0 / 5.5%; lookup 7.4 / 8.0 / 11.4%; second layer 19 / 16 / 18%. Open: W_q's
-between-sequence part at the skewed law (0.10 at width 8, 0.024 at 32, 0.003 at 128: the keys and values share each
-position's input, so for fixed weights dq has a mean along the shared loss gradient); W_v on correlated operands (lookup
-between-sequence 0.23, second layer 18%); W_q's RMS is low at every T (0.85 / 0.80 / 0.77 at T = 4 / 8 / 16, unmasked T
-= 8 0.76; the trend is not resolved at 3 SE: T = 4 against 8 is 1.5 SE, against 16 2.6 SE), W_v's falls with T (0.90 /
-0.85 / 0.79, about 7 SE), W_k's is near 1 (1.01 / 0.98 / 0.96). T = 8's W_q (0.799) is already outside the 20% RMS
-budget, so the T = 8 values are pinned. The query side's cross-row term gamma is resolved executed (paired, T = 8
-skewed: 0.29 without against 0.11 with it; T = 16: 0.40 against 0.20); at T = 16 the skewed law degrades (W_q within
-20%, W_v within 14%, W_v between 1.36 against a 1.06 budget).
+same-row term is 16% off in its off-diagonal part, a Monte Carlo; superseded 2026-10-31); the query gradient Sum_s dS_ts
+k_s multiplies dS by keys that share each position's input with dS's values and scores, so it needs E[R o (Pi R Pi)] of
+the realised position correlations R (repeated positions, as lookups and sharp attention make, add coherently), which V
+and K do not fix. Shipped: V on the key side, independent keys and values on the query side (`SCORE_ROWS`). RMS now (W_q
+/ W_k / W_v): dense 0.85 / 1.01 / 0.90, lookup 1.09 / 1.03 / 0.97, second layer 1.11 / 0.92 / 1.07 (1800 passes).
+Normalised covariances at 1800 passes (relative Frobenius error of the within-sequence matrix, W_q / W_k / W_v): T = 4
+i.i.d. 4.6 / 2.4 / 7.9%, skewed 4.8 / 4.3 / 6.1%; T = 8 i.i.d. 7.6 / 3.1 / 8.1%, skewed 10.6 / 3.6 / 7.1% (29% with
+gamma = 0); unmasked 6.5 / 3.7 / 4.0%; head 32 5.4 / 4.0 / 5.5%; lookup 7.4 / 8.0 / 11.4%; second layer 19 / 16 / 18%.
+Open: W_q's between-sequence part at the skewed law (0.10 at width 8, 0.024 at 32, 0.003 at 128: the keys and values
+share each position's input, so for fixed weights dq has a mean along the shared loss gradient); W_v on correlated
+operands (lookup between-sequence 0.23, second layer 18%); W_q's RMS is low at every T (0.85 / 0.80 / 0.77 at T = 4 / 8
+/ 16, unmasked T = 8 0.76; the trend is not resolved at 3 SE: T = 4 against 8 is 1.5 SE, against 16 2.6 SE), W_v's falls
+with T (0.90 / 0.85 / 0.79, about 7 SE), W_k's is near 1 (1.01 / 0.98 / 0.96). T = 8's W_q (0.799) is already outside
+the 20% RMS budget, so the T = 8 values are pinned. The query side's cross-row term gamma is resolved executed (paired,
+T = 8 skewed: 0.29 without against 0.11 with it; T = 16: 0.40 against 0.20); at T = 16 the skewed law degrades (W_q
+within 20%, W_v within 14%, W_v between 1.36 against a 1.06 budget).
 
 ## 2026-10-23 — Steepest descent in the derived norm leaves no width or depth in the lr
 
