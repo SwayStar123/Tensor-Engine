@@ -816,17 +816,19 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   Gaussian theorem as a black box for the limit, then mollification
 - [x] Mixed laws: only the matrices in a set S are μ, the rest Gaussian (`master_univ_mix`); same exclusions
 - [x] Lipschitz φ incl. relu, leaky relu, hard tanh, sub-Gaussian entries, tests of every degree
-  (`netsor_general_master_univ_lip`; Lean `_lip_deg`). Route: mollification to a PolySmooth anchor with law-parametric
-  stability (degree 1, operator norm), then a cavity coordinate-moment bound (`moment_gvarsT`) + WeakTailUI for the
-  degree upgrade. Not covered: non-smooth pseudo-Lipschitz φ of degree > 0
+  (`netsor_general_master_univ_lip`; Lean `netsor_general_master_univ_lip_deg`). Route: mollification to a PolySmooth
+  anchor with law-parametric stability (degree 1, operator norm), then a cavity coordinate-moment bound
+  (`moment_gvarsT`) + WeakTailUI for the degree upgrade
 - [x] Operator norm of sub-Gaussian matrices: ‖W/√n‖ ≤ 8√c except with probability ≤ (81e^−8)^n, independent entries, any
   laws (`operator_norm_subgaussian`); the constant is the 1/4-net's, not sharp
-- [x] Layered programs (init forward pass: no transposes, φ_k reads only G-vars of earlier matrices, instructions sorted
-  by matrix) for any pseudo-Lipschitz φ (relu included), tests of every degree, sub-Gaussian entries
-  (`netsor_layered_univ`). Route: conditional rows + Lindeberg. Says nothing once a transpose appears
-- [x] Haar-orthogonal layered programs (`netsor_layered_haar`): square matrices √n·O, Lipschitz φ, degree-1 tests; the
-  Gaussian init's limit. Route: Gram–Schmidt coupling of Gaussian and Haar, matrix by matrix. The law's facts
-  (orthogonal, right-invariant, operator norm ≤ 1 at every n): `haar_orthogonal_init`; rectangular not covered
+- [x] Layered programs (init forward pass: no transposes, φ_k reads only G-vars of earlier matrices) for any
+  pseudo-Lipschitz φ (relu, relu² included), tests of every degree, entries with every moment finite, no sub-Gaussian
+  tail (`netsor_layered_univ`). Route: conditional rows + Lindeberg; instructions are reordered by matrix
+  (`Layered/Reorder.lean`). Says nothing once a transpose appears
+- [x] Haar-orthogonal layered programs (`netsor_layered_haar`): square matrices √n·O, any pseudo-Lipschitz φ (relu²
+  included), tests of every degree; the Gaussian init's limit. Route: Gram–Schmidt coupling of Gaussian and Haar,
+  matrix by matrix. The law's facts (orthogonal, left and right invariant, operator norm ≤ 1 at every n):
+  `haar_orthogonal_init`
 - [x] Transposed Haar witness (`haar_transposed_witness`): g⁰ = W1/√n, g¹ = Wᵀg⁰/√n has ms(g¹) = 1 exactly under Haar,
   → 2 under Gaussian; one program, one test, not a classification of which programs differ
 - [x] Entry-law witnesses (`entry_laws_standardised`): the uniform law on [−√3, √3], Rademacher and truncated Gaussians
@@ -839,11 +841,20 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   init (`netsor_mlp_tanh_logistic_univ`). Route: the frozen layer and `Stab` are law-parametric; the network law by
   splitting off the hidden block (`NetLaw/Mix.lean`, `tendsto_of_map_eq` with a source law). Embedding and readout stay
   Gaussian. At t = 0 the limit is 0; a nonzero limit after training is not proved
-- [ ] Open: pseudo-Lipschitz non-smooth φ of degree > 0 (relu²) under non-Gaussian entries
-- [ ] Open: relu SGD / backprop (relu' is not Lipschitz; the training theorem needs act' Lipschitz)
-- [ ] Open: Adam, Muon, norm and attention training under non-Gaussian init: each family needs its law-parametric frozen
-  route
-- [ ] Open: Haar with transposes (a different limit; free probability), rectangular Haar, Haar degree > 1
+- [ ] Open: pseudo-Lipschitz non-smooth φ of degree > 0 (relu²) outside layered programs (with transposes or
+  non-layered reuse); first missing lemma: uniform single-coordinate moments of such programs under non-Gaussian
+  entries (the cavity bound `moment_gvarsT` for degree > 0: ‖φ(a) − φ(b)‖₂ then needs ‖a‖∞ = O(1), which the
+  cavity induction does not give); with it, mollification + `Haar.msToZero_rowwise_pl` would close the degree-1 step
+- [ ] Open: rectangular hidden matrices (iid and Haar); first missing lemma: the Gaussian master theorem for variable
+  dimensions n_k = ρ_k n (TP3's NETSOR⊤ VarDim), not in the repo
+- [ ] Open: Lipschitz φ under finite moments instead of sub-Gaussian; first missing lemma: ‖W/√n‖ = O(1) in probability
+  under finite fourth moments (Bai–Yin / Latała; not in Mathlib)
+- [ ] Open: relu SGD / backprop; first missing lemma: the rowwise closeness for relu' (a step function), a no-atom
+  (kink) argument under non-Gaussian entries, as `KinksOK` in the Gaussian piecewise theorem
+- [ ] Open: Adam, Muon, norm and attention training under non-Gaussian init: each family's frozen route needs its
+  law-parametric pass (the layer is ready)
+- [ ] Open: a nonzero trained-output limit (open for the Gaussian theorems too)
+- [ ] Open: Haar with transposes (a different limit; free probability)
 - [ ] Not universal: vector-like parameters (fan not growing: embeddings, first layer, readout, biases); their entry law
   changes the limit (Golikov–Yang Principle 2; `init_law.vector_like`, `stated`)
 

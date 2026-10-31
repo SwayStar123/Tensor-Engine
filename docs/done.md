@@ -1,10 +1,12 @@
 # Done
 - **Task 41: universality beyond Gaussian init (2026-10-31; findings too).** Hidden n×n matrices i.i.d. from a
-  standardised sub-Gaussian law (PyTorch's uniform, Rademacher, truncated normal) have the Gaussian init's limit: general
-  NETSOR⊤ with transposes for smooth φ (Lean: tanh) and Lipschitz φ incl. relu at every test degree, mixed laws, layered init
-  forward passes for any pseudo-Lipschitz φ, the SGD MLP executed output and network law (tanh + logistic under uniform
-  init), the sub-Gaussian operator norm (`claims/universality.py`, 16 claims). Haar-orthogonal layered forward pass
-  has the Gaussian limit, a witness shows the transposed one does not (`netsor_layered_haar`, `haar_transposed_witness`).
+  standardised law (PyTorch's uniform, Rademacher, truncated normal) have the Gaussian init's limit: general NETSOR⊤
+  with transposes for smooth φ (Lean: tanh; every moment finite) and Lipschitz φ incl. relu (sub-Gaussian), at every test
+  degree; mixed laws; layered init forward passes for any pseudo-Lipschitz φ (relu² too) with every moment finite and no
+  sorting hypothesis; the SGD MLP executed output and network law (tanh + logistic under uniform init); the
+  sub-Gaussian operator norm (`claims/universality.py`, 16 claims). Haar-orthogonal square layered forward passes,
+  any pseudo-Lipschitz φ and test degree, have the Gaussian limit; a witness shows the transposed one does not
+  (`netsor_layered_haar`, `haar_transposed_witness`).
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:
@@ -30,7 +32,7 @@
   averages (`batch_relu_mlp_t_steps`, `batch_relu_trained_averages`, and under the network law); witness of a zero
   pivot that only `KinksOK` rank stability covers (`rankStableG_pw_ae`). The five Adam closeness inductions (MLP,
   batch, NormAdam, attention, ReLU) are instances of one generic theorem (`GenX.rows_close`,
-  `Degenerate/FrozenClose.lean`). iid network laws for every MLP program on one transport (`netLawD_tendsto`); Monte
+  `Degenerate/FrozenClose.lean`). iid network laws for every MLP program on one transport (`tendsto_of_map_eq`, `netLawD_tendsto_std`); Monte
   Carlo checks of the NormAdam and the one- and two-position (step-1) attention-Adam limits.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
