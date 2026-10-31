@@ -1,0 +1,111 @@
+# JUPITER transfer on HDiT along four independent axes: pre-registration
+
+Written before any stage ran and never edited after its first stage runs; later changes go in the change log at the
+end, each with its reason, and no criterion is edited after a run. The code is `experiments/hdit_jupiter/` on top of
+`experiments/hdit_transfer.py`; nothing here has run on a GPU yet.
+
+## Question and method
+
+The CPU pre-registration (`experiments/hdit_transfer_preregistration.md`) applies **verbatim**: the question, the model
+and task (HDiT on CIFAR-10 epsilon-prediction, its splits, batches keyed by (seed, step)), the three arms and their
+matched policies, the nine sweeps with their axes, arms and coordinates, lr grids and seeds (half-octave grids of 7,
+extensions and shifts, seeds 2 and 3 at the best point and its neighbours), the optimum / drift-slope / range fits,
+the transfer comparison and claim rule, the engine verdict (range <= 0.75 octaves, |slope| <= 0.25 per doubling,
+noise-limited rule), the informative flag, gate 2.1, the overall rule (all nine engine verdicts "pass"), "a failure is
+a finding", and the known limits. Schedule and analysis are the CPU code (`stage.py` calls its pure schedule; `analyze`
+and `plot` are its commands): nothing is reimplemented. This file states only what differs.
+
+## What differs
+
+| | CPU | here | why |
+|---|---|---|---|
+| proxy (wo, wm, lo, lm) | 32, 64, 1, 1 | 256, 512, 4, 4 | TP5's minimum scale for transfer (`docs/papers/tp5.md`:62, TP5.tex:626: width 256, depth 4, batch 32, sequence 128, 5000 steps) is met on every axis at the proxy, except the middle level's 64 tokens (< 128; the outer level has 256) |
+| conditions | wo 16-128, wm 32-256, depths 1-4 | wo 128-1024, wm 256-2048, depth 4-16 per stack; same coordinates x, so same table shape | targets are 2 doublings above the proxy, 3 doublings of span with the below-proxy condition, as the CPU gate 2.1; a third doubling needs an estimated 79 GiB (wo 2048) and 108 GiB (w) at batch 128, over the 80 GiB the smoke gate allows |
+| steps, batch | 300, 32 | 5000, 128 | steps: TP5's minimum; batch 128 = 640k samples, 13.5 epochs of the 47500 training images (fresh noise each step), against 0.2 epoch on the CPU; warmup is 2% = 100 steps |
+| lr grid centre | log2 lr = -9 | -10 | a centre only; SP's optimum falls with width and a longer run favours a smaller lr; extensions (capped as on the CPU) cover a miss and are in the worst-case budget |
+| precision | fp32 | fp32 parameters, optimizer states and loss; matmuls in TF32 (`torch.set_float32_matmul_precision("high")`, `Protocol.matmul`); no autocast, no `torch.compile` | the claim is about lr transfer, so no bf16 rounding of updates enters it; these models are too small for bf16 to change the budget by much |
+| device | CPU | `Protocol.device = "cuda"`, one GPU per run | init is drawn on the CPU and moved, so a seed gives the same init as on the CPU path; each (seed, step) batch is drawn on the host and moved, so batches equal the CPU's |
+| budget rule | load-factor drops of muP / baseline seeds | none: `budget.json` is the no-drop budget (`budget_for(1.0)`), every arm runs seeds 1-3 | the drops are a wall-time allowance on a shared box; here the cost is the table below |
+| engine depth bases | 1 (= the proxy) | 1; the proxy is at depth 4 | the frontend traces one block per stack; the engine's coefficients are functions of the ratio to the trace base, so at the proxy they carry depth ratio 4 and are **not** the base values (the CPU text "engine = base values at the proxy" holds only for depth 1). Base lr is the engine's constant at the trace base; the proxy grid tunes it with the proxy's depth factors applied; SP and muP are unaffected |
+| execution | one pool of workers | Slurm array of nodes, 4 slots (one GPU each) per node, each slot runs its runs one after the other | no internet and no shared memory between nodes |
+
+## Stages
+
+- **S, smoke** (`smoke.sh`, before `--init`): 30-step Engine runs at the proxy and at each sweep's target (10 runs, one
+  node). Gate: every run finishes with finite loss and peak memory <= 80 GiB. If a peak exceeds it, the batch is
+  halved to 64 for the whole plan (before `--init`, change log). The measured s/run and GiB are reported next to the
+  table; they feed nothing.
+- **P / sweeps / T:** the CPU order: proxy seed-1 grids, then every sweep's schedule, then the transfer points, each phase
+  complete before the next. A round is every point the schedule currently asks for; its runs are spread over at most
+  8 nodes, longest-estimated first, about 3 h of estimated work per slot. Expect 8-15 rounds (proxy grid, one per
+  outward condition and seed stage, extensions, transfer).
+- **A, analysis:** `analyze.sh` writes `summary.md` and the plots from the run files. A sweep with missing runs is
+  listed as incomplete.
+- **Failures:** a run that diverges is loss = infinity, as on the CPU. A run that crashes or is killed by the time limit
+  leaves no file and is scheduled again next round; a point scheduled 3 times without a file stops the driver
+  (`stage/STOPPED`).
+
+## Engine commit
+
+`stage.sh --init` derives the engine once on the login node, writes `engine.txt` (rule table, stated assumptions,
+coupled entries) and `pin.json` (HEAD commit and the `tensor_engine/` tree hash). Every run refuses a different or dirty
+`tensor_engine/` tree, re-derives and refuses an `engine.txt` that differs, and the analysis refuses mixed trees. The
+sweep runs on the commit the CPU sweep ran on (task 48 items 1-3), unless the CPU result changes a rule, in which case
+the new commit is used and the change log says so. Before the first round the change log records that commit, the
+tree hash and the sha256 of `engine.txt`, and the engine-vs-muP differences are rechecked against that table.
+
+## Budget
+
+Per run: seconds = steps x step + 20, step = 3 B F / (494e12 x 0.15) + 0.002 x (2 lo + lm); F = 2 lo L(wo, 256) +
+lm L(wm, 64) + 4 x 256 x 12 wo + 4 x 64 x 4 wo wm (forward FLOPs per image); L(d, t) = 26 t d^2 + 4 t^2 d (qkv, out,
+up, down matmuls and attention; norms and elementwise ops are left to the MFU). 494 TF is the GH200's TF32 dense peak, 15%
+an assumed MFU (head dim 16 attention and unfused elementwise ops), 2 ms an assumed eager launch time per layer. Memory
+is 4 x 35 x B x tokens x width x layers bytes of activations plus 16 bytes per parameter (assumed 35 saved floats per
+token, layer and unit of width). Runs per (arm, condition) other than the proxy: 14 typical (8 seed-1 + 6 seeds 2-3),
+27 worst (15 + 2 + 10, every extension and shift cap hit); 2 / 3 transfer runs per arm at the target. The proxy runs once
+for SP and Engine (muP reuses SP's). Contingency is the worst-case column.
+
+| stage | target (wo, wm, lo, lm) | s/run at target | est. GiB | typical GPU-h | worst GPU-h |
+|---|---|---|---|---|---|
+| proxy | 256, 512, 4, 4 | 294 | 11 | 2.3 | 4.4 |
+| wo | 1024, 512, 4, 4 | 1703 | 39 | 32.0 | 60.6 |
+| wm | 256, 2048, 4, 4 | 985 | 21 | 21.2 | 40.2 |
+| lo | 256, 512, 16, 4 | 847 | 38 | 11.2 | 21.3 |
+| lm | 256, 512, 4, 16 | 552 | 18 | 7.9 | 14.9 |
+| w | 1024, 2048, 4, 4 | 2425 | 49 | 42.9 | 81.1 |
+| l | 256, 512, 16, 16 | 1105 | 45 | 14.2 | 26.9 |
+| wo_lm | 1024, 512, 4, 16 | 1961 | 46 | 22.6 | 42.7 |
+| wm_lo | 256, 2048, 16, 4 | 1538 | 47 | 18.5 | 34.9 |
+| wm_lm | 256, 2048, 4, 16 | 3286 | 57 | 34.3 | 64.6 |
+| **total** | | | | **207.2** | **391.6** |
+
+`python -m experiments.hdit_jupiter.budget` prints the table; a test checks it against this file. Wall time is set by the
+queue; the longest single run is 55 min (wm_lm target).
+
+## Known limits, stated now
+
+The CPU limits stand (head dim 16 everywhere, global attention, `check=False` trace, 1-D decay removed, the outer
+width x depth product verified only along each factor). Also: two levels of 16 x 16 and 8 x 8 tokens at 32 x 32 (no
+higher resolution); targets 4x the proxy, not further; TF32 and GPU nondeterminism make a re-run of a lost run differ
+slightly from the original; the budget's MFU, launch and memory constants are assumptions that the smoke stage checks
+but does not change; eager AdamW with one group per tensor (96-180 groups) adds launch time that deep conditions feel.
+
+## Running (JUPITER login node, repository root)
+
+```
+export ACCOUNT=... RELEASE_ROOT=... RELEASE_VENV=$SCRATCH/...
+bash experiments/release/slurm/setup_env.sh              # wheels, from the login node
+bash experiments/hdit_jupiter/slurm/stage_data.sh        # CIFAR-10, checksummed, under $RELEASE_ROOT/hdit_jupiter/data
+bash experiments/hdit_jupiter/slurm/smoke.sh             # stage S; read $RELEASE_ROOT/logs/hdit-smoke-01/*.log
+bash experiments/hdit_jupiter/slurm/stage.sh --init --dry-run    # derive, pin, show round 1; record the pin below, commit
+bash experiments/hdit_jupiter/slurm/stage.sh             # submits round 1 and chains the rest
+bash experiments/hdit_jupiter/slurm/analyze.sh           # when stage.sh reports done
+```
+
+`stage.sh` is idempotent: re-run it after a stop. After a driver stop (`stage/STOPPED`) and a fix, delete `stage/STOPPED` and
+`stage/rounds.jsonl` first. It submits `experiments/release/slurm/pack.sbatch` (4 GPUs, requeue,
+SIGUSR1 ten minutes before the limit: no new run starts, the element requeues and skips finished runs).
+
+## Change log
+
+- Before any stage ran: written.
