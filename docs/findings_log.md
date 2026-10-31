@@ -10,8 +10,8 @@ The Tensor Programs limit holds at rate n^-1/2 with constants computable from th
 is an artefact of working through Gram entries; the residual-norm route avoids it). The proved constants are ~1e14 for
 one instruction, ~1e115 for a 3-instruction program and 10^(6.4e7) for one SGD step of a 2-hidden-layer MLP:
 Lipschitz chaining with uniform constants plus Chebyshev compounds at least ~1e5 per instruction, so no proved width is
-informative beyond toy programs. The init-chain bound (`mlp_init_rate`) is usable: n_min ≈ 30 (layer 1) to ~3e4
-(layer 4) at F = 2, δ = 0.25, about 5–6× per layer, and the executed failure rate at the reported width is below δ
+informative beyond toy programs. The init-chain bound (`mlp_init_rate`) is usable: n_min ≈ 30 at the first matrix's output to ~3e4
+at the fourth (relu), F = 2, δ = 0.25, about 5–6× per layer, and the executed failure rate at the reported width is below δ
 (`tests/test_min_width.py`). The engine reports widths only for init scales; training coefficients stay undetermined.
 
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
