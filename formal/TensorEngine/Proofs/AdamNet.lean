@@ -1,5 +1,6 @@
 /- Proofs of the generated AdamNet claim statements. -/
 import TensorEngine.Generated.AdamNet
+import TensorEngine.Proofs.AdamNet.VecPos
 
 namespace TensorEngine
 
@@ -41,5 +42,26 @@ theorem adam_net_parity_identity_holds : adam_net_parity_identity := by
   intro Tag Mat Vec _ net _ _ T fm fv ρ ρv J hreg hwf hP
   exact ⟨fun ha hρ => Programs.AdamNet.Net.mStar_odd hreg hwf hP ha hρ,
     fun ha hi hown => Programs.AdamNet.Net.own_ms_zero hreg hwf hP ha hi hown⟩
+
+theorem adam_net_lr_continuity_identity_holds : adam_net_lr_continuity_identity := by
+  intro Tag Mat Vec _ _ _ net T hreg hwf t
+  refine ⟨fun ht a η₀ => Programs.AdamNet.Net.momStar_cont hreg hwf ht a η₀, ?_⟩
+  intro ht a k e ha
+  exact ⟨fun η₀ => Programs.AdamNet.Net.ownDir_cont hreg hwf ht ha η₀,
+    Programs.AdamNet.Net.ownStar_div_tendsto hreg hwf ht ha⟩
+
+theorem adam_net_small_lr_positivity_identity_holds : adam_net_small_lr_positivity_identity := by
+  intro Tag Mat Vec _ _ _ net T hreg hwf t ht
+  refine ⟨?_, ?_⟩
+  · intro a k e ha hk hdir
+    exact Programs.AdamNet.Net.exists_ownStar_pos_of_dir hreg hwf ht ha hk hdir
+  · intro D vs rs hrs
+    exact ⟨fun hpos => Programs.AdamNet.Net.exists_vownStar_pos hreg hwf ht vs hrs hpos,
+      fun hne => Programs.AdamNet.Net.eventually_vownMean_ne hreg hwf ht vs hrs hne⟩
+
+theorem adam_net_step0_independence_identity_holds : adam_net_step0_independence_identity := by
+  intro Tag Mat Vec _ net _ _ T Of hz v P Dt hP hDt hDc hZo e he heV
+  exact ⟨fun hξ => Programs.AdamNet.Net.reR0_indep hz v hP hDt hDc hZo he heV hξ,
+    fun hreg hO heR => Programs.AdamNet.Net.integral_vslot_mul_reR0 hreg hO hz v hP hDt hDc hZo he heV heR⟩
 
 end TensorEngine

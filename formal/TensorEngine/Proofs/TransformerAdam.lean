@@ -1,5 +1,7 @@
 /- Proofs of the generated TransformerAdam claim statements. -/
 import TensorEngine.Generated.TransformerAdam
+import TensorEngine.Proofs.Transformer.FeatureLearning
+import TensorEngine.Proofs.Transformer.QKLaw
 
 namespace TensorEngine
 
@@ -31,5 +33,19 @@ theorem transformer_adam_qk_step1_identity_holds : transformer_adam_qk_step1_ide
 theorem transformer_adam_witness_reg_identity_holds : transformer_adam_witness_reg_identity := by
   intro c hw
   exact Programs.Transformer.Witness.reg hw
+
+theorem transformer_adam_scale_lr_identity_holds : transformer_adam_scale_lr_identity := by
+  intro c η
+  exact Programs.Transformer.tfNet_scaleLr c η
+
+theorem transformer_adam_witness_gram_pos_identity_holds : transformer_adam_witness_gram_pos_identity := by
+  intro c hw T
+  exact Programs.Transformer.witness_gramPos hw T
+
+theorem transformer_adam_feature_learning_identity_holds : transformer_adam_feature_learning_identity :=
+  Programs.Transformer.transformer_adam_feature_learning
+
+theorem transformer_adam_qk_step1_law_identity_holds : transformer_adam_qk_step1_law_identity :=
+  Programs.Transformer.transformer_adam_qk_step1_law
 
 end TensorEngine

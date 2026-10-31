@@ -1,7 +1,8 @@
 """The generic Adam network IR (`Programs.AdamNet`): a network as data (instructions over a finite tag type: matrix uses,
 named rows, moments; gradients as sums of outer or entrywise products; per-group Adam rates), trained by the shipped
 Adam, and what is proved for every such network: the executed run is a Tensor Programs program, its width limit, the
-own-update limits, Adam's step-1 alignment, the zero-lr statics and the sign-flip parity principle.
+own-update limits, Adam's step-1 alignment, the zero-lr statics, the sign-flip parity principle, the continuity of the
+limits in the lr scale (positivity of the own update at small lr) and the step-0 independence of limit rows.
 
 Lean: statements generated into `formal/TensorEngine/Generated/AdamNet.lean`; proofs in
 `formal/TensorEngine/Proofs/AdamNet.lean` (lemmas under `formal/TensorEngine/Proofs/AdamNet/`). The transformer
@@ -12,12 +13,9 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "AdamNet"
-LEAN_IMPORTS = ("TensorEngine.Proofs.AdamNet.ExecEq",
-                "TensorEngine.Proofs.AdamNet.Limit",
-                "TensorEngine.Proofs.AdamNet.Own",
-                "TensorEngine.Proofs.AdamNet.Align",
-                "TensorEngine.Proofs.AdamNet.Zero",
-                "TensorEngine.Proofs.AdamNet.Parity")
+LEAN_IMPORTS = ("TensorEngine.Proofs.AdamNet.Parity",
+                "TensorEngine.Proofs.AdamNet.Cont",
+                "TensorEngine.Proofs.AdamNet.Support")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 N = "Programs.AdamNet"
@@ -238,6 +236,99 @@ ADAM_NET_PARITY = Claim(
 """,
 )
 
+_SCALE = "(net.scaleLr η)"
+_SCALE0 = "(net.scaleLr 0)"
+
+ADAM_NET_LR_CONTINUITY = Claim(
+    name="adam_net_lr_continuity",
+    used_by=("the engine's maximal-update desideratum (recipe step 3): the lower bound is proved at small lr by "
+             "continuity of the limit in the lr scale η (`Net.scaleLr`: every lr times η) from the static net at "
+             "η = 0 (`adam_net_zero_lr_static`); `adam_net_small_lr_positivity` is its use"),
+    statement=("Probabilistic limits, continuity. For a well-formed net under " + _REG + ": the limit moment "
+               "`momR (mStar T (Ostar T)) t a` of the net with every lr scaled by η is continuous in η (t ≤ T); "
+               "for a forward use of matrix k on e (instruction a, t + 1 ≤ T) the limit own-update direction "
+               "`ownDir` is continuous in η and the limit own update `ownStar` of the scaled net divided by η² tends "
+               "to `ownDir` at η = 0 as η → 0, η ≠ 0. By the closeness induction of `adam_net_mom_limit` along "
+               "sequences η_n → η₀ and a diagonal argument. Says nothing about the size of the limit."),
+    terms=(),
+    lean_identity=f"""
+{_NET},
+  net.Reg → net.WF → ∀ {{t : ℕ}},
+    (t ≤ T → ∀ (a : Tag) (η₀ : ℝ),
+      ContinuousAt (fun η : ℝ => net.momR ({_SCALE}.mStar T ({_SCALE}.Ostar T)) t a) η₀) ∧
+    (t + 1 ≤ T → ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}}, net.ins a = {N}.Ins.fwd k e →
+      (∀ η₀ : ℝ, ContinuousAt (net.ownDir T k e t) η₀) ∧
+      Filter.Tendsto (fun η : ℝ => {_SCALE}.ownStar T k e t / η ^ 2) (nhdsWithin 0 {{0}}ᶜ)
+        (nhds (net.ownDir T k e t 0)))
+""",
+)
+
+ADAM_NET_SMALL_LR_POSITIVITY = Claim(
+    name="adam_net_small_lr_positivity",
+    used_by=("the engine's maximal-update desideratum (recipe step 3), lower side: a nonzero step-1 direction of the "
+             "static net gives a positive own update at every small lr scale; instance `transformer_adam_feature_"
+             "learning`"),
+    statement=("Probabilistic limits, positivity below a threshold η₁ that depends on T and the whole net. For a "
+               "well-formed net under " + _REG + " and t + 1 ≤ T: (matrix) for a forward use of matrix k with lr_k ≠ 0 "
+               "on e whose step-1 direction `Net.dir` at η = 0 has positive second moment, the limit own update "
+               "`ownStar` of the scaled net is positive for every η ∈ (0, η₁); (vector) for vector parameters v_d "
+               "and regular rows r_d with `vownDir` > 0 at η = 0, `vownStar` is positive for every η ∈ (0, η₁); "
+               "(mean) with `vownDirMean` ≠ 0 at η = 0, `vownMean` is nonzero for all small η > 0. By "
+               "`adam_net_lr_continuity`. The hypotheses at η = 0 are not checked here (a Gram sum, "
+               "`adam_net_step_alignment`); not covered: η ≥ η₁, where positivity can fail at isolated η."),
+    terms=(),
+    lean_identity=f"""
+{_NET},
+  net.Reg → net.WF → ∀ {{t : ℕ}}, t + 1 ≤ T →
+    (∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}}, net.ins a = {N}.Ins.fwd k e → net.mlr k ≠ 0 →
+      0 < ∫ ξ : Fin ({_SCALE0}.K T) → ℝ,
+        {N}.Net.dir T ({_SCALE0}.Ostar T) k false e ξ ^ 2
+          ∂Programs.stdPi ({_SCALE0}.K T) →
+      ∃ η₁ > 0, ∀ η ∈ Set.Ioo 0 η₁, 0 < {_SCALE}.ownStar T k e t) ∧
+    (∀ {{D : ℕ}} (vs : Fin D → Vec) {{rs : Fin D → {N}.RE Tag Vec}}, (∀ d : Fin D, {N}.RE.Reg net.Bdd (rs d)) →
+      (0 < net.vownDir T vs rs t 0 → ∃ η₁ > 0, ∀ η ∈ Set.Ioo 0 η₁, 0 < {_SCALE}.vownStar T vs rs t) ∧
+      (net.vownDirMean T vs rs t 0 ≠ 0 →
+        ∀ᶠ η : ℝ in nhdsWithin 0 (Set.Ioi 0), {_SCALE}.vownMean T vs rs t ≠ 0))
+""",
+)
+
+_IDX = "net.N.idx"
+_P_DT = f"""(net.RowClosed P fun x => x ≠ v) →
+    (∀ (b : Tag) (k : Mat) (e : {N}.RE Tag Vec), Dt b → (net.ins b = {N}.Ins.fwd k e ∨ net.ins b = {N}.Ins.bwd k e) →
+      P b ∧ {N}.RE.Reads P e ∧ {N}.RE.ReadsV (fun x => x ≠ v) e) →
+    (∀ (b b' : Tag) (k : Mat) (e e' : {N}.RE Tag Vec), Dt b →
+      (net.ins b = {N}.Ins.fwd k e ∧ net.ins b' = {N}.Ins.fwd k e' ∨
+        net.ins b = {N}.Ins.bwd k e ∧ net.ins b' = {N}.Ins.bwd k e') → {_IDX} b' < {_IDX} b → Dt b') →
+    (∀ (b b' : Tag) (k : Mat) (e e' : {N}.RE Tag Vec), P b →
+      (net.ins b = {N}.Ins.fwd k e ∧ net.ins b' = {N}.Ins.bwd k e' ∨
+        net.ins b = {N}.Ins.bwd k e ∧ net.ins b' = {N}.Ins.fwd k e') → {_IDX} b' < {_IDX} b → Dt b') →"""
+
+ADAM_NET_STEP0_INDEPENDENCE = Claim(
+    name="adam_net_step0_independence",
+    used_by=("the init-structure argument of the maximal-update lower bound (`transformer_adam_witness_gram_pos`): "
+             "a step-0 row does not move with a readout init, so the step-0 gradient factors correlate with it only "
+             "through the structure the instance names"),
+    statement=("Exact identity of the limit rows, and a vanishing mean. Every group lr 0 (`ZeroLr`), a vector "
+               "parameter v with a free init, and tag sets P (row-closed, reading no v) and Dt (uses whose inputs are "
+               "rows of P, closed under the earlier same-matrix uses of the same orientation; every earlier use of "
+               "the opposite orientation of a use in P is in Dt: bookkeeping of the induction, a proof device). For a "
+               "row expression e reading P and no v: the step-0 limit row of e is the same at two Gaussian rows that "
+               "differ only in v's coordinate; and if the outer functions Of are Lipschitz and e is regular, "
+               "E[ξ_v · row_0(e)] = 0."),
+    terms=(),
+    lean_identity=f"""
+{_NET_TAG} {{T : ℕ}} {{Of : net.OuterFns}},
+  net.ZeroLr → ∀ (v : Vec) {{P Dt : Tag → Prop}},
+    {_P_DT}
+    ∀ {{e : {N}.RE Tag Vec}}, {N}.RE.Reads P e → {N}.RE.ReadsV (fun x => x ≠ v) e →
+      (∀ {{ξ ξ' : Fin (net.K T) → ℝ}}, (∀ j : Fin (net.K T), (j : ℕ) ≠ net.vslot v → ξ j = ξ' j) →
+        net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) 0 e = net.reR (net.uStar T Of ξ') (net.zStar T Of ξ') 0 e) ∧
+      (net.Reg → net.OuterPL Of → {N}.RE.Reg net.Bdd e →
+        ∫ ξ : Fin (net.K T) → ℝ, ξ ⟨net.vslot v, {N}.Net.vslot_lt_K (net := net) T v⟩ *
+          net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) 0 e ∂Programs.stdPi (net.K T) = 0)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     ADAM_NET_EXEC_EQ,
     ADAM_NET_MOM_LIMIT,
@@ -248,6 +339,9 @@ CLAIMS: tuple[Claim, ...] = (
     ADAM_NET_CONST_HISTORY,
     ADAM_NET_ZERO_LR_STATIC,
     ADAM_NET_PARITY,
+    ADAM_NET_LR_CONTINUITY,
+    ADAM_NET_SMALL_LR_POSITIVITY,
+    ADAM_NET_STEP0_INDEPENDENCE,
 )
 
 __all__ = claim_exports(globals())

@@ -13,5 +13,9 @@ namespace TensorEngine
 #print axioms transformer_adam_limit_identity_holds
 #print axioms transformer_adam_qk_step1_identity_holds
 #print axioms transformer_adam_witness_reg_identity_holds
+#print axioms transformer_adam_scale_lr_identity_holds
+#print axioms transformer_adam_witness_gram_pos_identity_holds
+#print axioms transformer_adam_feature_learning_identity_holds
+#print axioms transformer_adam_qk_step1_law_identity_holds
 
 end TensorEngine

@@ -13,11 +13,10 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "TransformerAdam"
-LEAN_IMPORTS = ("TensorEngine.Proofs.Transformer.ExecEq",
-                "TensorEngine.Proofs.Transformer.Spec",
+LEAN_IMPORTS = ("TensorEngine.Proofs.AdamNet.ContRows",
                 "TensorEngine.Proofs.Transformer.Limit",
                 "TensorEngine.Proofs.Transformer.QK",
-                "TensorEngine.Proofs.Transformer.Statement")
+                "TensorEngine.Proofs.Transformer.InitPos")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 X = "Programs.Transformer"
@@ -208,9 +207,9 @@ TRANSFORMER_ADAM_QK_STEP1 = Claim(
                "the step-1 attention weights → the causal-uniform 1/(p + 1) on keys q ≤ p. Mechanism: under "
                "R → −R the step-0 forward rows are even and every backward row odd, so ⟨∂L/∂A, V⟩ → 0 and the "
                "softmax backward vanishes; Adam with ε > 0 maps the zero gradient history to a zero update; then "
-               "under W_Q^{lh} → −W_Q^{lh} the step-1 query is odd and the key even (`adam_net_parity`). Not covered: "
-               "step ≥ 2 (open) and the network's own iid initialization (this is stated for the program's "
-               "arrays)."),
+               "under W_Q^{lh} → −W_Q^{lh} the step-1 query is odd and the key even (`adam_net_parity`). Stated for "
+               "the program's arrays; the network's own iid initialization is `transformer_adam_qk_step1_law`. Not "
+               "covered: step ≥ 2 (open)."),
     terms=(),
     lean_identity=f"""
 ∀ {{c : {X}.Cfg}}, {X}.Reg c → ∀ {{T : ℕ}}, 1 ≤ T → ∀ (l : Fin c.L) (h : Fin c.H),
@@ -237,6 +236,84 @@ TRANSFORMER_ADAM_WITNESS_REG = Claim(
     lean_identity=f"∀ {{c : {X}.Cfg}}, {X}.Witness c → {X}.Reg c",
 )
 
+_C0 = "(c.scaleLr 0)"
+_NET0 = f"({X}.tfNet {_C0})"
+
+
+def _gram(group: str) -> str:
+    return f"{X}.GramPos T ({_NET0}.{group}).l ({_NET0}.{group}).r"
+
+
+TRANSFORMER_ADAM_SCALE_LR = Claim(
+    name="transformer_adam_scale_lr",
+    used_by=(_ENGINE + ": the base lr η of the per-group lr rules; the small-η expansion of the maximal-update lower "
+             "bound (`adam_net_lr_continuity`) is taken in it"),
+    statement=("Exact. The IR of the configuration with every group's base lr multiplied by η (`Cfg.scaleLr`) is the "
+               "IR of the configuration with every lr multiplied by η (`Net.scaleLr`): only the lrs change, the "
+               "gauge rates and the epsilons do not."),
+    terms=(),
+    lean_identity=f"∀ (c : {X}.Cfg) (η : ℝ), {X}.tfNet (c.scaleLr η) = ({X}.tfNet c).scaleLr η",
+)
+
+TRANSFORMER_ADAM_WITNESS_GRAM_POS = Claim(
+    name="transformer_adam_witness_gram_pos",
+    used_by=(_ENGINE + ": init positivity for the maximal-update lower bound `transformer_adam_feature_learning` "
+             "(a nonzero step-1 own update, recipe step 3)"),
+    statement=("Exact positivity, at the witness (`Witness`), zero lr and any T. In the frozen limit of the zero-lr "
+               "network, the step-0 gradient Gram Σ_pq E[L_p L_q] E[R_p R_q] (`GramPos`; L, R the left and right "
+               "gradient factors' step-0 limit rows) is positive for W_O and W_down in every layer and head, for "
+               "some embedding column, for the final gain and for some readout row: the criterion of "
+               "`adam_net_step_alignment`. Route: the left factors correlate with a readout row's init "
+               "(`adam_net_step0_independence`), and the right factors move with the coordinate of their last use "
+               "(causal softmax with a positive diagonal, nonzero W_V / W_up pivots, orthonormal tokens, act "
+               "nonconstant). Says nothing at η > 0."),
+    terms=(),
+    lean_identity=f"""
+∀ {{c : {X}.Cfg}}, {X}.Witness c → ∀ (T : ℕ),
+  (∀ (l : Fin {_C0}.L) (h : Fin {_C0}.H), {_gram(f"mgrad ({X}.Mat.o l h)")}) ∧
+  (∀ l : Fin {_C0}.L, {_gram(f"mgrad ({X}.Mat.down l)")}) ∧
+  (∃ a : Fin {_C0}.d, {_gram(f"vgrad ({X}.Vec.emb a)")}) ∧
+  {_gram(f"vgrad {X}.Vec.gF")} ∧
+  ∃ o : Fin {_C0}.O, {_gram(f"vgrad ({X}.Vec.rd o)")}
+""",
+)
+
+TRANSFORMER_ADAM_FEATURE_LEARNING = Claim(
+    name="transformer_adam_feature_learning",
+    used_by=("the engine's maximal-update desideratum (recipe step 3: each update moves its layer's output by Θ(1)) at "
+             "its derived exponents for `deep_transformer(qk_norm=False, scale_heads=False)` under ADAM: the lower "
+             "side of Θ(1) (the lr exponents not too small, the eps exponents not too large), only below a base lr "
+             "η₀ that depends on T and the whole config, for the groups W_O, W_down, E, γ_F and R; not W_V, W_up or "
+             "the block gains, not W_Q / W_K (`transformer_adam_qk_step1_law`), not the depth exponents"),
+    statement=("Probabilistic (`FeatureLearningStatement`, G2). At the witness (`Witness`: orthonormal inputs, act "
+               "gelu or tanh, a squared or logistic loss with a nonzero label, c₀ ≠ 0, ε_norm > 0, 0 ≤ β₁ < 1, "
+               "0 < β₂ < 1, every epsilon and base lr positive; L, H arbitrary), for every T there is η₀ > 0 such "
+               "that for every base lr scale η ∈ (0, η₀) (`Cfg.scaleLr`), step t < T, layer and head: Σ_p ms of the "
+               "own update at step t + 1 of W_O, W_down, the embedding, the final gain and the readout converges in "
+               "probability (n → ∞, the network's own iid initialization) to a positive constant. These are own "
+               "updates, not stream movement (the trained embedding alone moves the stream by Θ(1)). Route: "
+               "`transformer_adam_witness_gram_pos`, Adam's first step and `adam_net_small_lr_positivity`. Upper "
+               "side of the exponents: `transformer_adam_limit`. Not covered: η ≥ η₀ (positivity can fail at "
+               "isolated η), W_V, W_up and the block gains, W_Q / W_K, the 1/L size per block (L is fixed)."),
+    terms=(),
+    lean_identity=f"{X}.FeatureLearningStatement",
+)
+
+TRANSFORMER_ADAM_QK_STEP1_LAW = Claim(
+    name="transformer_adam_qk_step1_law",
+    used_by=("refutes `Assumptions.activation_alignment` = ALIGNED (dq · k adds coherently, so W_q / W_k get a Θ(1) "
+             "update) for W_q, W_k at step 1 of `deep_transformer(qk_norm=False, scale_heads=False)` under ADAM: the "
+             "engine states the aligned update, the aggregate gradient is 0 (a finding, docs/findings_log.md "
+             "2026-10-31)"),
+    statement=("Probabilistic (`QKStep1Statement`, G3). `transformer_adam_qk_step1` for the network's own iid "
+               "initialization (embedding, matrices and readout iid N(0, 1), gains 1, zero Adam moments): under "
+               + _REG + ", every L, H, S, d, O, inputs and loss, every lr, layer l and head h, Σ_p ms of the step-1 "
+               "own updates of W_Q^{lh} and W_K^{lh} → 0, the step-1 scores → 0 and the step-1 attention weights → "
+               "the causal-uniform 1/(p + 1) on keys q ≤ p, in probability (n → ∞). Not covered: step ≥ 2 (open)."),
+    terms=(),
+    lean_identity=f"{X}.QKStep1Statement",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     TRANSFORMER_ADAM_EXECUTED,
     TRANSFORMER_OWN_EXECUTED,
@@ -245,6 +322,10 @@ CLAIMS: tuple[Claim, ...] = (
     TRANSFORMER_ADAM_LIMIT,
     TRANSFORMER_ADAM_QK_STEP1,
     TRANSFORMER_ADAM_WITNESS_REG,
+    TRANSFORMER_ADAM_SCALE_LR,
+    TRANSFORMER_ADAM_WITNESS_GRAM_POS,
+    TRANSFORMER_ADAM_FEATURE_LEARNING,
+    TRANSFORMER_ADAM_QK_STEP1_LAW,
 )
 
 __all__ = claim_exports(globals())

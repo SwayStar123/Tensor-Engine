@@ -41,10 +41,13 @@ FACTORS = {"res_attn": (0, -1), "res_mlp": (0, -1), "scores": (-1, 0)}
 
 ADAM_NET_CLAIMS = {"adam_net_exec_eq", "adam_net_mom_limit", "adam_net_avg_limit", "adam_net_own_limit",
                    "adam_net_vown_limit", "adam_net_step_alignment", "adam_net_const_history",
-                   "adam_net_zero_lr_static", "adam_net_parity"}
+                   "adam_net_zero_lr_static", "adam_net_parity", "adam_net_lr_continuity",
+                   "adam_net_small_lr_positivity", "adam_net_step0_independence"}
 TRANSFORMER_CLAIMS = {"transformer_adam_executed", "transformer_own_executed", "transformer_adam_spec",
                       "transformer_adam_limit_program", "transformer_adam_limit", "transformer_adam_qk_step1",
-                      "transformer_adam_witness_reg"}
+                      "transformer_adam_witness_reg", "transformer_adam_scale_lr",
+                      "transformer_adam_witness_gram_pos", "transformer_adam_feature_learning",
+                      "transformer_adam_qk_step1_law"}
 FIXED_DEPTH_CLAIMS = {"transformer_adam_limit_program", "transformer_adam_limit"}
 
 
