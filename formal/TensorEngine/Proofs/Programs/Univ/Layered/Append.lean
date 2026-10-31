@@ -81,8 +81,11 @@ lemma norm_iteratedFDeriv_comp_append_le {N : ℕ} {ψ : (Fin (K0 + B) → ℝ) 
       ≤ ‖iteratedFDeriv ℝ i ψ (Fin.append r s)‖ := by
   rw [comp_append_eq]
   have hg : ContDiff ℝ N fun y => ψ (Fin.append r (0 : Fin B → ℝ) + y) := hψ.comp (contDiff_const.add contDiff_id)
-  refine ((embR K0 B).norm_iteratedFDeriv_comp_right hg s (by exact_mod_cast hi)).trans ?_
-  have h1 : ‖embR K0 B‖ ^ i ≤ 1 := pow_le_one₀ (norm_nonneg _) norm_embR_le
+  rw [(embR K0 B).iteratedFDeriv_comp_right hg s (by exact_mod_cast hi)]
+  refine (ContinuousMultilinearMap.norm_compContinuousLinearMap_le _ _).trans ?_
+  have h1 : ∏ _j : Fin i, ‖embR K0 B‖ ≤ 1 := by
+    rw [Finset.prod_const, Finset.card_univ, Fintype.card_fin]
+    exact pow_le_one₀ (norm_nonneg _) norm_embR_le
   have h2 : iteratedFDeriv ℝ i (fun y => ψ (Fin.append r (0 : Fin B → ℝ) + y)) (embR K0 B s)
       = iteratedFDeriv ℝ i ψ (Fin.append r s) := by
     rw [iteratedFDeriv_comp_add_left, append_eq_add r s]
@@ -92,14 +95,16 @@ lemma norm_iteratedFDeriv_comp_append_le {N : ℕ} {ψ : (Fin (K0 + B) → ℝ) 
 lemma norm_fderiv_comp_append_le {ψ : (Fin (K0 + B) → ℝ) → ℝ} (hψ : ContDiff ℝ 1 ψ) (r : Fin K0 → ℝ)
     (s : Fin B → ℝ) :
     ‖fderiv ℝ (fun s : Fin B → ℝ => ψ (Fin.append r s)) s‖ ≤ ‖fderiv ℝ ψ (Fin.append r s)‖ := by
-  have hd : DifferentiableAt ℝ ψ (Fin.append r s) := hψ.differentiable le_rfl _
+  have hd : DifferentiableAt ℝ ψ (Fin.append r s) := hψ.differentiable (by norm_num) _
   have hemb : HasFDerivAt (fun s : Fin B → ℝ => Fin.append r s) (embR K0 B) s := by
     have : (fun s : Fin B → ℝ => Fin.append r s) = fun s => Fin.append r (0 : Fin B → ℝ) + embR K0 B s := by
       funext s
       exact append_eq_add r s
     rw [this]
     exact (embR K0 B).hasFDerivAt.const_add _
-  rw [(hd.hasFDerivAt.comp s hemb).fderiv]
+  have hc := hd.hasFDerivAt.comp s hemb
+  have hc' : HasFDerivAt (fun s : Fin B → ℝ => ψ (Fin.append r s)) _ s := hc
+  rw [hc'.fderiv]
   refine (ContinuousLinearMap.opNorm_comp_le _ _).trans ?_
   exact mul_le_of_le_one_right (norm_nonneg _) norm_embR_le
 

@@ -52,6 +52,40 @@ lemma CvP.prod_snd {Ω₁ Ω₂ : ℕ → Type*} [∀ n, MeasurableSpace (Ω₁ 
     (fun n => ?_) h
   exact (measurePreserving_snd (μ := μ₁ n) (ν := μ₂ n)).map_eq
 
+/-- The converse: an observable of the second factor converging under the product law converges under that factor. -/
+lemma CvP.of_prod_snd {Ω₁ Ω₂ : ℕ → Type*} [∀ n, MeasurableSpace (Ω₁ n)] [∀ n, MeasurableSpace (Ω₂ n)]
+    {μ₁ : ∀ n, Measure (Ω₁ n)} [∀ n, IsProbabilityMeasure (μ₁ n)] {μ₂ : ∀ n, Measure (Ω₂ n)}
+    [∀ n, SFinite (μ₂ n)] {Y : ∀ n, Ω₂ n → ℝ} {c : ℝ}
+    (h : CvP (fun n => (μ₁ n).prod (μ₂ n)) (fun n q => Y n q.2) c) : CvP μ₂ Y c := by
+  intro ε hε
+  refine (h ε hε).congr fun n => ?_
+  have : {q : Ω₁ n × Ω₂ n | ε ≤ |Y n q.2 - c|} = Set.univ ×ˢ {ω | ε ≤ |Y n ω - c|} := by
+    ext q
+    simp
+  rw [this, Measure.prod_prod, measure_univ, one_mul]
+
+/-- A nonnegative sequence converging in probability, damped by n^(-1/2), tends to 0 in probability. -/
+lemma cvp_zero_of_sqrt {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : ∀ n, Measure (Ω n)}
+    {Y : ∀ n, Ω n → ℝ} {τ : ℝ} (hY : CvP P Y τ) (h0 : ∀ n ω, 0 ≤ Y n ω) :
+    CvP P (fun n ω => (Real.sqrt n)⁻¹ * Y n ω) 0 := by
+  intro ε hε
+  have hlim : Tendsto (fun n : ℕ => (Real.sqrt n)⁻¹ * (|τ| + 1)) atTop (𝓝 0) := by
+    have : Tendsto (fun n : ℕ => (Real.sqrt n)⁻¹) atTop (𝓝 0) :=
+      tendsto_inv_atTop_zero.comp (Real.tendsto_sqrt_atTop.comp tendsto_natCast_atTop_atTop)
+    simpa using this.mul_const (|τ| + 1)
+  have hev := hlim.eventually (gt_mem_nhds hε)
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (hY 1 one_pos)
+    (Eventually.of_forall fun n => zero_le) (hev.mono fun n hn => measure_mono fun ω hω => ?_)
+  simp only [Set.mem_ofPred_eq, sub_zero] at hω ⊢
+  by_contra hc
+  push Not at hc
+  have hY1 : Y n ω < |τ| + 1 := by
+    have := (abs_lt.1 hc).2
+    linarith [le_abs_self τ]
+  have hs : 0 ≤ (Real.sqrt n)⁻¹ := by positivity
+  rw [abs_of_nonneg (mul_nonneg hs (h0 n ω))] at hω
+  nlinarith [mul_le_mul_of_nonneg_left hY1.le hs]
+
 /-- The average of the nonnegative-error terms: |Σ d_i / n| ≤ b when every |d_i| ≤ b. -/
 lemma abs_avg_le {n : ℕ} {d : Fin n → ℝ} {b : ℝ} (hb : 0 ≤ b) (h : ∀ i, |d i| ≤ b) : |(∑ i, d i) / n| ≤ b := by
   rcases Nat.eq_zero_or_pos n with rfl | hn
