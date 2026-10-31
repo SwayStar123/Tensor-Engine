@@ -804,13 +804,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `docs/research/adam_clock_rule.md` (external response laws remain unverified). Prove the ordinary-exposure
        product limit under a vanishing-maximum hypothesis (the exact-log identity alone is trivial and not claimed).
     7. **Public transfer evidence.** CPU evidence on HF Llama and timm ViT is in (findings 2026-10-31). Open: one GPT
-       run at ≥ 2k width transferred from a small proxy, base constants tuned on the proxy; whether ViT's per-role
-       constants (out ~2^4, write near frozen; task 42, findings 2026-10-31) hold with training length, and write's at
-       zero init; a check of the head's lr n^-1 (out's d 128 → 512 shift +0.71, seeds 0.67 / 0.68 / 0.19, null-fired:
-       re-derive its step and the ALIGNED reading behind it, then a coordinate check of the head's per-step logit change
-       before calling it a bug; hidden / vector / other's flagged shifts sit on flat curves); μP across the full sweeps has one seed (pre-registered budget drop; 3 seeds only at the width target).
+       run at ≥ 2k width transferred from a small proxy, base constants tuned on the proxy; μP across the full sweeps
+       has one seed (pre-registered budget drop; 3 seeds only at the width target). From task 42 (per-role lr,
+       findings 2026-10-31):
+       - ViT's exponent verdicts, as its pre-registration requires, all uncalibrated (the null role fired): re-derive
+         the step of out (`head.weight`: lr n^-1, wd n; shift +0.71, seeds 0.67 / 0.68 / 0.19, the one curved,
+         high-gain shift; Llama's head, same rule, +0.12), hidden (`qkv`, `fc1`: lr n^-1, wd n; flat at d 128),
+         vector (norm gains and biases, `qkv` / `fc1` biases: lr 1; `proj` / `fc2` biases: lr L^-1; flat, same-sign
+         seeds by construction) and other (`head.bias`: lr 1), then a coordinate check, before calling any a bug.
+       - Llama's norm-gain lr (lr 1) is undetermined at d 512 (falling to the +7 cap, gain 0.050; d 128 never ran
+         above +2): run d 128 at +3..+7, and both widths with out at its optimum, before reading width dependence.
+       - ViT's d 128 constants transfer incompletely (C_T − C_P -0.04 to -0.09, post hoc; source unmeasured); whether
+         the constants hold with training length; write at zero init.
        Batch and duration transfer are the weakest axes (P1.7's γ ≈ 0.36 vs ½), so state them as such in the docs
-       until validated. Frontend items from that run:
+       until validated. Frontend items from the CPU run:
        - depth-axis discovery on HF blocks: `repeated_blocks` traces a standalone decoder layer without inputs (FX and
          export both reject it), so HF models need `stacks=`; capture each block's call inputs instead;
        - `Traced.init_` scales each base tensor's sample std (`frontend.py`, `base_init`), so two traces of one model
@@ -1218,7 +1225,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 18. **O(1) constants.** Per-group constants matter (~0.05 nats; pre-fix). T11 (2026-10-05): no step-1 criterion explains
     the sweep's constants; the horizon compresses the embedding's to ~3 octaves (sweep 2.4) and not the vector class's.
     Need a theory that includes the long horizon (P0.7.6.1), or online estimation of a few per-group scalars.
-    ViT at 400 steps (task 42): out ~2^4 and write near frozen at widths 128 and 512 are worth 0.10-0.15 nats.
+    Task 42 (400 steps, d 128 / 512): one lr for all roles leaves 0.05-0.15 nats on ViT and Llama (paired C_T − E);
+    out's constant is ~2^4 on both, in's and write's differ. Test out's at a longer horizon and at L 8 before
+    positing a structural readout factor (T11's readout constant moved with the horizon).
 20. Envelopes for init scales (sigma is still pinned to per-axis values).
 21. SOAP's spread: derived from the gradient covariance's spectral decay (2026-10-03, T7: `Rotated(decay=...)`,
     `gradient_spectrum`; spread = clip(2 (1 − a), 0, 1), asymptotic: over a 4x range of widths the apparent spread is a
