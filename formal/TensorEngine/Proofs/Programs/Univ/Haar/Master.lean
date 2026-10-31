@@ -1,16 +1,16 @@
 /- The NETSOR master theorem for layered programs under Haar-orthogonal matrices (task 41), with the SAME (Gaussian)
-   limit, for test functions of every degree: `netsor_layered_haar`. On the Gaussian space, G-var k of the program on
-   the coupled family √n·O (`Haar/Layered.lean`) is σ O x^H, that of the Gaussian program σ W x^G/√n, so their
-   difference is σ O (x^H − x^G) (O a contraction, x Lipschitz in the earlier G-vars) plus σ (O x^G − W x^G/√n), of
-   mean square ≤ σ² D ms(x^G): the defect D → 0 in probability (`defect_tendsto`) and ms(x^G) is bounded in
-   probability (the Gaussian theorem), `msToZero_of_le_mul`. By induction every G-var difference → 0 in mean square
-   (`msToZero_coupled`), and degree-1 averages transfer (`avg_limit_transfer`, `convDeg_coupled`). Degree p: x^H reads
-   only the blocks < mat k while O is Haar given them, so mom_{2r}(O x^H) ≤ B (ms x^H)^r outside probability ε
-   (`haar_mom_le`); the row moments are bounded in probability (`bddInProb_mom_coupled`) and `convDeg_of_weakTailUI`
-   lifts degree 1 to degree p. -/
+   limit, for pseudo-Lipschitz nonlinearities and test functions of every degree: `netsor_layered_haar`. On the
+   Gaussian space, G-var k of the program on the coupled family √n·O (`Haar/Layered.lean`) is σ O x^H, that of the
+   Gaussian program σ W x^G/√n, so their difference is σ O (x^H − x^G) (O a contraction, x pseudo-Lipschitz in the
+   earlier G-vars: `msToZero_rowwise_pl`, under the tails of both programs) plus σ (O x^G − W x^G/√n), of mean square
+   ≤ σ² D ms(x^G): the defect D → 0 in probability (`defect_tendsto`) and ms(x^G) is bounded in probability (the
+   Gaussian theorem), `msToZero_of_le_mul`. By induction every G-var difference → 0 in mean square
+   (`msToZero_coupled`), and degree-1 averages transfer (`avg_limit_transfer`, `convDeg_coupled`). The row moments
+   of the coupled program are bounded in probability (`bddInProb_mom_coupled`, `Haar/CoupledMoment.lean`) and
+   `convDeg_of_weakTailUI` lifts degree 1 to degree p. -/
 import TensorEngine.Proofs.Programs.Degenerate.Special
-import TensorEngine.Proofs.Programs.Stability.Inputs
-import TensorEngine.Proofs.Programs.Univ.Haar.Moment
+import TensorEngine.Proofs.Programs.Univ.Haar.CoupledMoment
+import TensorEngine.Proofs.Programs.Univ.Haar.Rowwise
 import TensorEngine.Proofs.StableDegree.Upgrade
 
 open MeasureTheory ProbabilityTheory InnerProductSpace WithLp Filter Topology Finset
@@ -70,27 +70,12 @@ lemma msToZero_swap {P : (n : ℕ) → Measure (Idx M n → ℝ)} {a b : (n : �
 
 variable (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) {K : ℕ}
 
-/-- The input of instruction k as a vector of ℝⁿ. -/
-abbrev xin (n k : ℕ) (Ws : Idx M n → ℝ) : E n := toLp 2 fun j => φ k (gvarsR mat σ φ n k Ws j)
-
 lemma gvarsR_eq_lin {n k : ℕ} (hk : k < K) (Ws : Idx M n → ℝ) (i : Fin n) :
     gvarsR mat σ φ n K Ws i ⟨k, hk⟩
       = σ k * ((Real.sqrt n)⁻¹ • Matrix.toEuclideanLin (Matrix.of (blk Ws (mat k))) (xin mat σ φ n k Ws)) i := by
   rw [gvarsR_apply]
   simp only [Ops.linear_apply, PiLp.smul_apply, smul_eq_mul, toEuclideanLin_apply]
   ring
-
-lemma gvarsR_scaled {n k : ℕ} (hk : k < K) (Os : Fin M → Matrix (Fin n) (Fin n) ℝ) (i : Fin n) :
-    gvarsR mat σ φ n K (scaled n Os) i ⟨k, hk⟩
-      = σ k * Matrix.toEuclideanLin (Os (mat k)) (xin mat σ φ n k (scaled n Os)) i := by
-  have hn : Real.sqrt n ≠ 0 := Real.sqrt_ne_zero'.2 (Nat.cast_pos.2 (Fin.pos i))
-  rw [gvarsR_apply]
-  simp only [Ops.linear_apply, Matrix.toLpLin_apply, Matrix.mulVec, dotProduct, blk, scaled]
-  rw [show ∑ j, Real.sqrt n * Os (mat k) i j * φ k (gvarsR mat σ φ n k (scaled n Os) j)
-      = Real.sqrt n * ∑ j, Os (mat k) i j * φ k (gvarsR mat σ φ n k (scaled n Os) j) by
-    rw [mul_sum]
-    exact sum_congr rfl fun j _ => by ring]
-  field_simp
 
 /-! ### Closeness of the Gaussian and the coupled programs -/
 
@@ -127,24 +112,41 @@ lemma defect_tendsto (hL : Layered mat φ K) (hφm : ∀ k, Measurable (φ k)) (
     (Eventually.of_forall fun n => zero_le) ?_
   filter_upwards [eventually_gt_atTop 0] with n hn using hbound n hn
 
-section Lipschitz
+/-! ### Tails -/
 
-variable (hφ : ∀ k, ∃ L, ∀ u v, |φ k u - φ k v| ≤ L * ‖u - v‖)
+/-- Row-norm powers of the first k columns are bounded in probability when the column moments are. -/
+lemma bddInProb_rowNorm_of_mom {P : (n : ℕ) → Measure (Idx M n → ℝ)} {k m : ℕ} (hm : m ≠ 0)
+    {G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ}
+    (h : ∀ s : Fin k, BddInProb (fun n W => mom m fun i => G n W i s) P) :
+    BddInProb (fun n W => (∑ i, ‖G n W i‖ ^ m) / n) P := by
+  refine Tight.mono (Eventually.of_forall fun n W => ?_) (Tight.sum univ fun s _ => h s)
+  simp only [StableDeg.mom, ← sum_div]
+  rw [sum_comm]
+  exact div_le_div_of_nonneg_right (sum_le_sum fun i _ => Stab.norm_pow_le_sum _ hm) (Nat.cast_nonneg n)
+
+variable (hL : Layered mat φ K) (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p)
 include hφ
 
-/-- Lipschitz nonlinearities are pseudo-Lipschitz (of degree 0). -/
-lemma pseudoLipschitz_of_lipschitz (k : ℕ) : ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p :=
-  let ⟨L, h⟩ := hφ k
-  ⟨L, 0, fun u v => by simpa using h u v⟩
+/-- Row-norm powers of the Gaussian program are weakly empirically uniformly integrable (from its master theorem). -/
+lemma weakTailUI_gauss (k : ℕ) {q : ℕ} (hq : q ≠ 0) :
+    StableDeg.WeakTailUI q fun n W i => gvarsR mat σ φ n k W i := by
+  obtain ⟨j, hj⟩ := Nat.exists_eq_succ_of_ne_zero (mul_ne_zero two_ne_zero hq)
+  refine StableDeg.weakTailUI_of_bdd_moment ?_
+  rw [hj]
+  exact Stab.bddInProb_of_tendsto (∫ ξ, ‖mv (limStage mat σ φ k) ξ‖ ^ (j + 1) ∂stdPi k) fun ε hε =>
+    netsor_master_reuse_free mat σ φ hφ k _ _ _ (StableDeg.pseudoLipschitz_normPow j) ε hε
 
-lemma measurable_of_lipschitz (k : ℕ) : Measurable (φ k) :=
-  let ⟨_, _, h⟩ := pseudoLipschitz_of_lipschitz hφ k
-  h.continuous.measurable
+include hL
 
-end Lipschitz
-
-variable (hL : Layered mat φ K) (hφ : ∀ k, ∃ L, ∀ u v, |φ k u - φ k v| ≤ L * ‖u - v‖)
-include hL hφ
+/-- Row-norm powers of the first k G-vars of the coupled program are weakly empirically uniformly integrable. -/
+lemma weakTailUI_coupled {k : ℕ} (hk : k ≤ K) {q : ℕ} (hq : q ≠ 0) :
+    StableDeg.WeakTailUI q fun n W i => gvarsR mat σ φ n k (scaled n (coupled mat σ φ K W)) i := by
+  refine StableDeg.weakTailUI_of_bdd_moment (bddInProb_rowNorm_of_mom (mul_ne_zero two_ne_zero hq) fun s => ?_)
+  have e : ∀ n (W : Idx M n → ℝ), (mom (2 * q) fun i => gvarsR mat σ φ n k (scaled n (coupled mat σ φ K W)) i s)
+      = mom (2 * q) fun i => gvarsR mat σ φ n K (scaled n (coupled mat σ φ K W)) i (Fin.castLE hk s) :=
+    fun n W => by simp only [gvarsR_castLE mat σ φ n hk]
+  simp only [e]
+  exact bddInProb_mom_coupled σ hL hφ hq _
 
 /-- One instruction: if the earlier G-vars of the two programs are close in mean square, so is G-var k. -/
 lemma msToZero_step {k : ℕ} (hk : k < K)
@@ -152,21 +154,20 @@ lemma msToZero_step {k : ℕ} (hk : k < K)
       gvarsR mat σ φ n K W i s - gvarsR mat σ φ n K (scaled n (coupled mat σ φ K W)) i s) :
     MsToZero fun n W i =>
       gvarsR mat σ φ n K W i ⟨k, hk⟩ - gvarsR mat σ φ n K (scaled n (coupled mat σ φ K W)) i ⟨k, hk⟩ := by
-  obtain ⟨Lk, hLk⟩ := hφ k
-  have hPL := pseudoLipschitz_of_lipschitz hφ
+  obtain ⟨Lk, dk, hLk⟩ := hφ k
   set T : (n : ℕ) → (Idx M n → ℝ) → Idx M n → ℝ := fun n W => scaled n (coupled mat σ φ K W)
   set xG := fun n (W : Idx M n → ℝ) => xin mat σ φ n k W
   set xH := fun n (W : Idx M n → ℝ) => xin mat σ φ n k (T n W)
   -- the inputs are close
   have hx : MsToZero fun n W i => xH n W i - xG n W i := by
-    refine Stab.msToZero_comm.1 (Stab.msToZero_rowwise (φ k) hLk (fun n W => gvarsR mat σ φ n k W)
-      (fun n W => gvarsR mat σ φ n k (T n W)) fun s => ?_)
+    refine Stab.msToZero_comm.1 (msToZero_rowwise_pl hLk (fun n W => gvarsR mat σ φ n k W)
+      (fun n W => gvarsR mat σ φ n k (T n W)) (fun s => ?_) (weakTailUI_gauss σ hφ k (by omega))
+      (weakTailUI_coupled σ hL hφ hk.le (by omega)))
     simpa only [gvarsR_castLE] using ih (Fin.castLE hk.le s) s.isLt
   -- the Gaussian inputs are bounded
   have hY : BddInProb fun n W => σ k ^ 2 * ms (fun i => xG n W i) := by
-    obtain ⟨L, p, hpl⟩ := hPL k
     exact Programs.Tight.const_mul (Stab.bddInProb_of_tendsto (∫ ξ, φ k (mv (limStage mat σ φ k) ξ) ^ 2 ∂stdPi k)
-      fun ε hε => netsor_master_reuse_free mat σ φ hPL k _ _ _ hpl.sq ε hε) (sq_nonneg _)
+      fun ε hε => netsor_master_reuse_free mat σ φ hφ k _ _ _ hLk.sq ε hε) (sq_nonneg _)
   -- the decomposition H − G = σ O (x^H − x^G) + σ (O x^G − W x^G/√n)
   set A1 := fun n (W : Idx M n → ℝ) (i : Fin n) =>
     σ k * Matrix.toEuclideanLin (coupled mat σ φ K W (mat k)) (xH n W - xG n W) i
@@ -191,7 +192,7 @@ lemma msToZero_step {k : ℕ} (hk : k < K)
   have h2 : MsToZero A2 := by
     refine msToZero_of_le_mul (D := fun n W => gsDefect (Real.sqrt n)⁻¹ (Matrix.of (blk W (mat k)))
       (inputs mat σ φ K W (mat k))) (fun n W => ?_) (fun n W => mul_nonneg (sq_nonneg _) (Stab.ms_nonneg _))
-      (fun δ hδ => defect_tendsto σ hL (measurable_of_lipschitz hφ) (mat k) hδ) hY
+      (fun δ hδ => defect_tendsto σ hL (measurable_of_pl hφ) (mat k) hδ) hY
     have hb := norm_couple_sub_sq_le (Matrix.of (blk W (mat k))) (inputs mat σ φ K W (mat k)) (Real.sqrt n)⁻¹
       ⟨k, hk⟩
     rw [hxk] at hb
@@ -226,110 +227,28 @@ theorem msToZero_coupled : ∀ s : Fin K, MsToZero fun n W i =>
 theorem convDeg_coupled :
     ConvDeg 1 (fun n W => gvarsR mat σ φ n K (scaled n (coupled mat σ φ K W))) (mv (limStage mat σ φ K)) :=
   fun ψ L hψ ε hε => by
-    have hmaster := netsor_master_reuse_free mat σ φ (pseudoLipschitz_of_lipschitz hφ) K
+    have hmaster := netsor_master_reuse_free mat σ φ hφ K
     exact Stab.avg_limit_transfer _ _ (msToZero_coupled σ hL hφ) _
       (fun ε hε => hmaster _ _ _ Stab.pseudoLipschitz_normSq ε hε) hψ _ (fun ε hε => hmaster ψ L 1 hψ ε hε) ε hε
-
-/-! ### Moments of the coupled program -/
-
-omit hφ in
-/-- The input of instruction k of the coupled program reads only the Gaussian blocks < mat k. -/
-lemma xin_coupled_congr {n k : ℕ} (hk : k < K) {W W' : Idx M n → ℝ}
-    (h : ∀ w < mat k, ∀ i j, W (w, i, j) = W' (w, i, j)) :
-    xin mat σ φ n k (scaled n (coupled mat σ φ K W)) = xin mat σ φ n k (scaled n (coupled mat σ φ K W')) := by
-  have e : ∀ W : Idx M n → ℝ, xin mat σ φ n k (scaled n (coupled mat σ φ K W))
-      = inputs mat σ φ K (scaled n (coupled mat σ φ K W)) (mat k) ⟨k, hk⟩ := fun W => by
-    simp [inputs, xin]
-  rw [e, e, inputs_congr σ hL fun w hw i j => ?_]
-  simp only [scaled]
-  rw [coupled_congr σ hL fun v hv => h v (hv.trans_lt hw)]
-
-/-- The mean square of the input of instruction k of the coupled program is bounded in probability. -/
-lemma bddInProb_ms_xin {k : ℕ} (hk : k < K) :
-    BddInProb fun n W => ‖xin mat σ φ n k (scaled n (coupled mat σ φ K W))‖ ^ 2 / n := by
-  obtain ⟨Lk, hLk⟩ := hφ k
-  set f : (Fin K → ℝ) → ℝ := fun u => φ k (fun t => u (Fin.castLE hk.le t))
-  have hres : ∀ u u' : Fin K → ℝ, ‖(fun t : Fin k => u (Fin.castLE hk.le t)) - fun t => u' (Fin.castLE hk.le t)‖
-      ≤ ‖u - u'‖ := fun u u' =>
-    (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun t => norm_le_pi_norm (u - u') _
-  have hfL : Limits.PseudoLipschitz f |Lk| 0 := fun u u' => by
-    simp only [pow_zero, mul_one]
-    exact (hLk _ _).trans (mul_le_mul (le_abs_self Lk) (hres u u') (norm_nonneg _) (abs_nonneg Lk))
-  have hsum : ∀ n (W : Idx M n → ℝ), ‖xin mat σ φ n k (scaled n (coupled mat σ φ K W))‖ ^ 2
-      = ∑ i, f (gvarsR mat σ φ n K (scaled n (coupled mat σ φ K W)) i) ^ 2 := fun n W => by
-    simp only [f, EuclideanSpace.norm_sq_eq, Real.norm_eq_abs, sq_abs]
-    refine sum_congr rfl fun i _ => ?_
-    congr 2
-    funext t
-    exact (gvarsR_castLE mat σ φ n hk.le _ i t).symm
-  refine Stab.bddInProb_of_tendsto (∫ ξ, f (mv (limStage mat σ φ K) ξ) ^ 2 ∂stdPi K) fun ε hε => ?_
-  simp only [hsum]
-  exact convDeg_coupled σ hL hφ _ _ hfL.sq ε hε
-
-/-- The empirical 2r-th moments of the G-vars of the coupled program are bounded in probability. -/
-theorem bddInProb_mom_coupled {r : ℕ} (hr : r ≠ 0) (s : Fin K) :
-    BddInProb fun n W => mom (2 * r) fun i => gvarsR mat σ φ n K (scaled n (coupled mat σ φ K W)) i s := by
-  obtain ⟨k, hk⟩ := s
-  have hφm := measurable_of_lipschitz hφ
-  set m := mat k
-  set x := fun n (W : Idx M n → ℝ) => xin mat σ φ n k (scaled n (coupled mat σ φ K W))
-  have hG : ∀ n (W : Idx M n → ℝ),
-      (mom (2 * r) fun i => gvarsR mat σ φ n K (scaled n (coupled mat σ φ K W)) i ⟨k, hk⟩)
-        = |σ k| ^ (2 * r) * mom (2 * r) fun i => Matrix.toEuclideanLin (coupled mat σ φ K W m) (x n W) i := by
-    intro n W
-    rw [← StableDeg.mom_smul]
-    congr 1
-    funext i
-    rw [gvarsR_scaled]
-    rfl
-  simp_rw [hG]
-  refine Tight.const_mul (tight_of_bad (bddInProb_ms_xin σ hL hφ hk) (fun n W => by positivity) r
-    fun ε hε => ?_) (by positivity)
-  obtain ⟨B, hB0, hB⟩ := haar_mom_le hr hε
-  refine ⟨B, hB0, hB.mono fun n hn => ?_⟩
-  have hx : Measurable (x n) := measurable_of_coord fun j => (hφm k).comp ((measurable_pi_apply j).comp
-    ((measurable_gvarsR mat σ hφm k).comp (measurable_scaled.comp (measurable_coupled σ hφm))))
-  have hS : MeasurableSet {W : Idx M n → ℝ | B * (‖x n W‖ ^ 2 / n) ^ r
-      < mom (2 * r) fun i => Matrix.toEuclideanLin (coupled mat σ φ K W m) (x n W) i} :=
-    measurableSet_lt (measurable_const.mul (((hx.norm.pow_const 2).div_const _).pow_const r))
-      (measurable_mom_mulVec ((measurable_pi_apply m).comp (measurable_coupled σ hφm)) hx _)
-  rw [matsLaw_eq_iidLaw, measure_split (μ := γ) m hS]
-  refine (lintegral_mono fun b => ?_).trans (by rw [lintegral_const, measure_univ, mul_one])
-  have hset : {a | join m a b ∈ {W : Idx M n → ℝ | B * (‖x n W‖ ^ 2 / n) ^ r
-      < mom (2 * r) fun i => Matrix.toEuclideanLin (coupled mat σ φ K W m) (x n W) i}}
-      = {a | couple (Matrix.of a) (inputs mat σ φ K (join m 0 b) m) ∈ {O | B * (‖x n (join m 0 b)‖ ^ 2 / n) ^ r
-          < mom (2 * r) fun i => Matrix.toEuclideanLin O (x n (join m 0 b)) i}} := by
-    ext a
-    have hxa : x n (join m a b) = x n (join m 0 b) :=
-      xin_coupled_congr σ hL hk fun w hw i j => join_eq_of_ne (ne_of_lt hw) a 0 b i j
-    rw [Set.mem_ofPred_eq, Set.mem_ofPred_eq, hxa, coupled, blk_join_self,
-      inputs_congr σ hL fun w hw i j => join_eq_of_ne (ne_of_lt hw) a 0 b i j]
-    exact Iff.rfl
-  rw [hset, blockLaw_couple_mem _ (measurableSet_lt_mom _ _ _)]
-  exact hn _
 
 omit hL hφ
 
 /-! ### The master theorem -/
 
 /-- **NETSOR master theorem for layered programs under Haar-orthogonal matrices** (entries √n·O, the engine's
-    `init_law="orthogonal"` at entry RMS 1), with the Gaussian limit: Lipschitz nonlinearities, pseudo-Lipschitz test
-    functions of every degree. -/
+    `init_law="orthogonal"` at entry RMS 1), with the Gaussian limit: pseudo-Lipschitz nonlinearities and test functions,
+    each of any degree. -/
 theorem netsor_layered_haar {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ)
-    (hL : Layered mat φ K) (hφ : ∀ k, ∃ L, ∀ u v, |φ k u - φ k v| ≤ L * ‖u - v‖)
+    (hL : Layered mat φ K) (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p)
     (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ) (hψ : Limits.PseudoLipschitz ψ L p) (ε : ℝ) (hε : 0 < ε) :
     Tendsto (fun n => haarMats M n {Ws | ε ≤ |(∑ i, ψ (gvarsR mat σ φ n K Ws i)) / n
         - ∫ ξ, ψ (mv (limStage mat σ φ K) ξ) ∂(stdPi K)|}) atTop (𝓝 0) := by
-  have hφm := measurable_of_lipschitz hφ
+  have hφm := measurable_of_pl hφ
   set G := fun n (W : Idx M n → ℝ) => gvarsR mat σ φ n K (scaled n (coupled mat σ φ K W))
   have hZ : ∀ c, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (fun ξ => mv (limStage mat σ φ K) ξ c) L p :=
     fun c => ⟨_, 0, Programs.PseudoLipschitz.comp_mv (pseudoLipschitz_coord c) _⟩
-  have hmom : BddInProb fun n W => (∑ i, ‖G n W i‖ ^ (2 * (p + 1))) / n := by
-    refine Tight.mono (Eventually.of_forall fun n W => ?_)
-      (Tight.sum univ fun s _ => bddInProb_mom_coupled σ hL hφ (Nat.succ_ne_zero p) s)
-    simp only [StableDeg.mom, ← sum_div]
-    rw [sum_comm]
-    exact div_le_div_of_nonneg_right (sum_le_sum fun i _ => Stab.norm_pow_le_sum _ (by omega)) (Nat.cast_nonneg n)
+  have hmom : BddInProb fun n W => (∑ i, ‖G n W i‖ ^ (2 * (p + 1))) / n :=
+    bddInProb_rowNorm_of_mom (by omega) fun s => bddInProb_mom_coupled σ hL hφ (Nat.succ_ne_zero p) s
   have h := StableDeg.convDeg_of_weakTailUI hZ (convDeg_coupled σ hL hφ) p
     (StableDeg.weakTailUI_of_bdd_moment hmom) ψ L hψ ε hε
   refine h.congr' (Eventually.of_forall fun n => ?_)
