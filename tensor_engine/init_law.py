@@ -70,8 +70,10 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
     vectors = vector_like(graph)
     if law == InitLaw.UNIFORM:
         cover = ("hidden matrices (every fan grows) have the Gaussian init's limit for any iid law of mean 0, the "
-                 "rule's variance and sub-Gaussian tails (`netsor_general_master_univ`, layered forward pass "
-                 "`netsor_layered_univ`)")
+                 "rule's variance and sub-Gaussian tails: for every program incl. transposes, smooth nonlinearities "
+                 "with polynomially bounded derivatives, not relu (`netsor_general_master_univ`); Lipschitz ones incl. "
+                 "relu at degree-1 tests (`netsor_general_master_univ_lip`, in progress); the forward pass at init for "
+                 "pseudo-Lipschitz ones incl. relu (`netsor_layered_univ`, in progress)")
     else:
         cover = ("the layered forward pass at init has the Gaussian init's limit (`netsor_layered_haar`); with "
                  "transposed uses (training) the limit differs; outputs are read as Gaussian and the Jacobians' "
