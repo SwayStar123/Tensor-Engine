@@ -2363,8 +2363,9 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
                 else:
                     pair = values.get(attr, (Mono(), Mono.of(width=1)))
-                if attr in {"over", "targets"}:
-                    pair = tuple(Reduction((value,)) if owner.kind == "norm" else (value,) for value in pair)
+                if attr in {"over", "targets"}:          # mutated in the representation the op stores (a dim, or dims)
+                    pair = tuple(Reduction((value,)) if owner.kind == "norm" else
+                                 (value,) if isinstance(saved.get(attr), tuple) else value for value in pair)
                 calls = []
                 try:
                     for value in pair:
