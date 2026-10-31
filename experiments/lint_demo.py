@@ -20,9 +20,15 @@ from tensor_engine import lint, trace
 from tensor_engine.frontend import FrontendError
 
 WIDTHS = (8, 16)
-GROWING = lambda width: width // 4      # heads of width 4 (a fixed head dim)  # noqa: E731
-FIXED = lambda width: 2                 # 2 heads of width / 2  # noqa: E731
 DEPTH = {"widths": None, "axes": {"width": WIDTHS, "depth": (1, 2)}}   # a depth axis found by building
+
+
+def growing(width: int) -> int:
+    return width // 4       # heads of width 4 (a fixed head dim)
+
+
+def fixed(width: int) -> int:
+    return 2                # 2 heads of width / 2
 
 
 class Logits(nn.Module):
@@ -36,6 +42,7 @@ class Logits(nn.Module):
         return self.model(tokens, return_dict=False)[0]
 
 
+# one per input kind: `trace` keys the input layouts by forward's argument names
 class Classes(Logits):
     def forward(self, image):
         return self.model(image, return_dict=False)[0]
@@ -102,38 +109,49 @@ def sd3_mmdit(pos_embed_max_size: int | None) -> Callable[..., nn.Module]:
     return build
 
 
-TOKENS = lambda _model: (torch.randint(0, 32, (2, 8)),)  # noqa: E731
-IMAGE = lambda _model: (torch.randn(2, 3, 8, 8),)  # noqa: E731
-LATENT = lambda _model: (torch.randn(2, 4, 8, 8), torch.randn(2, 3, 8), torch.randn(2, 8),  # noqa: E731
-                         torch.tensor([1.0, 2.0]))
+def token_batch(_model) -> tuple:
+    return (torch.randint(0, 32, (2, 8)),)
+
+
+def image_batch(_model) -> tuple:
+    return (torch.randn(2, 3, 8, 8),)
+
+
+def latent_batch(_model) -> tuple:
+    return torch.randn(2, 4, 8, 8), torch.randn(2, 3, 8), torch.randn(2, 8), torch.tensor([1.0, 2.0])
+
+
+def stack(path: str) -> dict:
+    return {"widths": WIDTHS, "stacks": {path: "depth"}}     # one block per build
+
+
 LM, PIXELS = {"tokens": "BT"}, {"image": "BCHW"}
 MMDIT = {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"}
-STACK = lambda path: {"widths": WIDTHS, "stacks": {path: "depth"}}   # one block per build  # noqa: E731
-DECODER, ENCODER = STACK("model.model.layers"), STACK("model.vit.layers")
+DECODER, ENCODER = stack("model.model.layers"), stack("model.vit.layers")
 BATCHED = {"experts_implementation": "batched_mm"}                     # experts without a data-dependent loop
 
 CASES = {
-    "hf_llama": Case(causal_lm("LlamaConfig"), TOKENS, LM, DECODER),
+    "hf_llama": Case(causal_lm("LlamaConfig"), token_batch, LM, DECODER),
     "hf_mixtral": Case(causal_lm("MixtralConfig", num_local_experts=4, num_experts_per_tok=2, router_jitter_noise=0.0),
-                       TOKENS, LM, DECODER),
+                       token_batch, LM, DECODER),
     "hf_qwen3_moe": Case(causal_lm("Qwen3MoeConfig", num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8),
-                         TOKENS, LM, DECODER),
-    "hf_olmoe": Case(causal_lm("OlmoeConfig", num_experts=4, num_experts_per_tok=2), TOKENS, LM, DECODER),
+                         token_batch, LM, DECODER),
+    "hf_olmoe": Case(causal_lm("OlmoeConfig", num_experts=4, num_experts_per_tok=2), token_batch, LM, DECODER),
     "hf_deepseek_v3": Case(causal_lm("DeepseekV3Config", BATCHED, kv_groups=1, n_routed_experts=4,
                                      num_experts_per_tok=2, n_group=1, topk_group=1, moe_intermediate_size=8,
                                      first_k_dense_replace=0, n_shared_experts=1, kv_lora_rank=8, q_lora_rank=None,
                                      qk_rope_head_dim=4, qk_nope_head_dim=4, v_head_dim=4, rope_interleave=False),
-                           TOKENS, LM, DECODER),
+                           token_batch, LM, DECODER),
     "hf_glm4_moe": Case(causal_lm("Glm4MoeConfig", BATCHED, n_routed_experts=4, num_experts_per_tok=2, n_group=1,
                                   topk_group=1, moe_intermediate_size=8, first_k_dense_replace=0, n_shared_experts=1,
                                   partial_rotary_factor=0.5),
-                        TOKENS, LM, DECODER),
-    "hf_vit": Case(hf_vit(GROWING), IMAGE, PIXELS, ENCODER),
-    "hf_vit_fixed_heads": Case(hf_vit(FIXED), IMAGE, PIXELS, ENCODER),
-    "timm_vit": Case(timm_vit(GROWING), IMAGE, PIXELS, DEPTH),
-    "timm_vit_fixed_heads": Case(timm_vit(FIXED), IMAGE, PIXELS, DEPTH),
-    "sd3_cropped_table": Case(sd3_mmdit(8), LATENT, MMDIT, {"widths": WIDTHS}),
-    "sd3_sincos_table": Case(sd3_mmdit(None), LATENT, MMDIT, {"widths": WIDTHS}),
+                        token_batch, LM, DECODER),
+    "hf_vit": Case(hf_vit(growing), image_batch, PIXELS, ENCODER),
+    "hf_vit_fixed_heads": Case(hf_vit(fixed), image_batch, PIXELS, ENCODER),
+    "timm_vit": Case(timm_vit(growing), image_batch, PIXELS, DEPTH),
+    "timm_vit_fixed_heads": Case(timm_vit(fixed), image_batch, PIXELS, DEPTH),
+    "sd3_cropped_table": Case(sd3_mmdit(8), latent_batch, MMDIT, {"widths": WIDTHS}),
+    "sd3_sincos_table": Case(sd3_mmdit(None), latent_batch, MMDIT, {"widths": WIDTHS}),
 }
 
 
