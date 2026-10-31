@@ -234,4 +234,21 @@ def hyper_depth_bound_scaling : Prop :=
     N ^ D * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2)) / (N ^ ς) ^ 2
       = (N ^ ((1 : ℝ) * φ + ((1 : ℝ) / 2) * D + (1 : ℝ) * ω + (1 : ℝ) * β + (-1 : ℝ) * ς)) ^ 2
 
+/-- Euler: a differentiable f with f(t x) = f(x) for every t > 0 has f'(x) x = 0. Telescoping: a stream x_(m+1) = A_m x_m + w_m (A_m linear: the mixing's transport; w_m the write) whose gradient is G_m = A_m^T G_(m+1) + R_m, every reader's part R_m orthogonal to x_m (scale-invariant readers, by Euler) and the last stream's gradient orthogonal to it, has <G_l, x_l> = -sum_(l <= m < L) <G_(m+1), w_m> exactly (real arithmetic). Exponent reading of one write's term sum_k c_k <g_k, s b> over the n streams (a fixed count): write + write_grad; the depth sum's gain is `sum_gains`' (the depth-coherence policy: independent blocks at init, aligned in training).
+    Used by: the multi-stream residual's mixing gradient on a stream read only through scale-invariant readers (`copies.radial_streams`): its copy-constant part <g_k, mean X> is the radial part of the stream's gradient, minus the later writes' terms summed over depth.
+    Read by (generated): primitives.hyper_residual.HyperResidual.copy_backward. -/
+def radial_stream_gradient_identity : Prop :=
+  (∀ (d : ℕ) (f : (Fin d → ℝ) → ℝ) (x : Fin d → ℝ) (f' : (Fin d → ℝ) →L[ℝ] ℝ),
+      (∀ t : ℝ, 0 < t → f (t • x) = f x) → HasFDerivAt f f' x → f' x = 0) ∧
+    ∀ (d L : ℕ) (x G R w : ℕ → Fin d → ℝ) (A : ℕ → Fin d → Fin d → ℝ),
+      (∀ m i, x (m + 1) i = ∑ j, A m i j * x m j + w m i) →
+      (∀ m j, G m j = ∑ i, A m i j * G (m + 1) i + R m j) →
+      (∀ m, ∑ j, R m j * x m j = 0) → ∑ i, G L i * x L i = 0 →
+      ∀ l, l ≤ L → ∑ i, G l i * x l i = -∑ m ∈ Finset.Ico l L, ∑ i, G (m + 1) i * w m i
+
+/-- Exponent reading of `radial_stream_gradient_identity` (coefficients generated from the engine). -/
+def radial_stream_gradient_scaling : Prop :=
+  ∀ (N ω γ : ℝ), 0 < N →
+    (N ^ ω * N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * ω + (1 : ℝ) * γ)) ^ 2
+
 end TensorEngine

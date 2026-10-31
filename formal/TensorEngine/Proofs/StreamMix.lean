@@ -1766,6 +1766,55 @@ theorem hyper_depth_bound_scaling_holds : hyper_depth_bound_scaling := by
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
   congr 1; ring
 
+/-! ### radial_stream_gradient -/
+
+/-- One block of the telescoping: <G_m, x_m> = <G_(m+1), x_(m+1)> - <G_(m+1), w_m>. -/
+lemma radial_step {d : ℕ} (x G R w : ℕ → Fin d → ℝ) (A : ℕ → Fin d → Fin d → ℝ)
+    (hx : ∀ m i, x (m + 1) i = ∑ j, A m i j * x m j + w m i)
+    (hG : ∀ m j, G m j = ∑ i, A m i j * G (m + 1) i + R m j) (hR : ∀ m, ∑ j, R m j * x m j = 0) (m : ℕ) :
+    ∑ i, G m i * x m i = ∑ i, G (m + 1) i * x (m + 1) i - ∑ i, G (m + 1) i * w m i := by
+  have h1 : ∑ j, G m j * x m j = ∑ j, (∑ i, A m i j * G (m + 1) i) * x m j + ∑ j, R m j * x m j := by
+    rw [← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun j _ => by rw [hG m j]; ring
+  rw [h1, hR m, add_zero, ← Finset.sum_sub_distrib]
+  calc ∑ j, (∑ i, A m i j * G (m + 1) i) * x m j
+      = ∑ i, G (m + 1) i * ∑ j, A m i j * x m j := by
+        simp_rw [Finset.sum_mul, Finset.mul_sum]
+        rw [Finset.sum_comm]
+        exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
+    _ = ∑ i, (G (m + 1) i * x (m + 1) i - G (m + 1) i * w m i) :=
+        Finset.sum_congr rfl fun i _ => by rw [hx m i]; ring
+
+theorem radial_stream_gradient_identity_holds : radial_stream_gradient_identity := by
+  refine ⟨fun d f x f' hinv hf => ?_, fun d L x G R w A hx hG hR hL l hl => ?_⟩
+  · have hγ : HasDerivAt (fun t : ℝ => t • x) ((1 : ℝ) • x) 1 := (hasDerivAt_id (1 : ℝ)).smul_const x
+    have hf1 : HasFDerivAt f f' ((fun t : ℝ => t • x) 1) := by simpa using hf
+    have hcomp := hf1.comp_hasDerivAt (1 : ℝ) hγ
+    have hconst : HasDerivAt (f ∘ fun t : ℝ => t • x) 0 1 := by
+      refine (hasDerivAt_const (1 : ℝ) (f x)).congr_of_eventuallyEq ?_
+      filter_upwards [lt_mem_nhds (show (0 : ℝ) < 1 by norm_num)] with t ht
+      exact hinv t ht
+    simpa using hcomp.unique hconst
+  · have tele : ∀ k l, ∑ i, G l i * x l i
+        = ∑ i, G (l + k) i * x (l + k) i - ∑ m ∈ Finset.Ico l (l + k), ∑ i, G (m + 1) i * w m i := by
+      intro k
+      induction k with
+      | zero => intro l; simp
+      | succ k ih =>
+        intro l
+        have e : l + 1 + k = l + (k + 1) := by omega
+        rw [radial_step x G R w A hx hG hR l, ih (l + 1), e,
+          Finset.sum_eq_sum_Ico_succ_bot (show l < l + (k + 1) by omega)]
+        ring
+    obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le hl
+    rw [tele k l, hL]
+    ring
+
+theorem radial_stream_gradient_scaling_holds : radial_stream_gradient_scaling := by
+  intro N ω γ hN
+  rw [← Real.rpow_add hN]
+  ring_nf
+
 end TensorEngine
 
 #print axioms TensorEngine.sinkhorn_one_uniform

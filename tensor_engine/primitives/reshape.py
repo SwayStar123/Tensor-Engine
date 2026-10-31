@@ -12,7 +12,7 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import OpBound, const, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import POSITION, Primitive, UnsupportedFirstStepError, passes
+from .base import POSITION, SCALE, Primitive, UnsupportedFirstStepError, passes
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -119,7 +119,7 @@ class Reshape(Gather, Primitive):
         return Law.UNKNOWN if "position_index" in op.attrs else laws[0]
 
     def invariance(self, op, out, copies):
-        return [passes(out, () if op.attrs.get("slice") else {POSITION})]     # a slice may fold positions into features
+        return [passes(out, () if op.attrs.get("slice") else {POSITION, SCALE})]  # a slice may fold positions into features
 
     def forward_zero(self, op, z, pz):
         return z[0]

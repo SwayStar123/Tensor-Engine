@@ -122,7 +122,8 @@ class Mix(Primitive):
         weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) the output does not depend on them."""
         identical = {d.name for d in op.attrs["over"]} <= set(copies[1])
         null = identical and (_fixed_sums(op) or (SCALE in out and not op.attrs.get("targets")))
-        return [ALL if null else passes(out), passes(out)]
+        # linear in the values: a rescaling of them per position is one of the output, unless keys mix positions
+        return [ALL if null else passes(out), passes(out, () if op.attrs.get("keys") is not None else (SCALE,))]
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

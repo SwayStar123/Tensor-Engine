@@ -319,3 +319,9 @@ array element when any trainer exits with the checkpoint code.
   measurement error fails. Each check reports its slope's standard error: 3 seeds do not resolve DeepSeek's scalar mHC
   gates. CPU result of `coord.py`'s conformance call: Llama passes; DeepSeek fails (findings 2026-10-30,
   "Release-model conformance").
+- 2026-10-31, before any stage ran (proposed by task 38's mHC item; the lead decides when it applies): a gradient the
+  engine reports as an upper bound over a smaller attained reading (`Derivation.attained_grad`: a copy-symmetric part
+  cancelled up to stated, contracting Sinkhorn marginal defects) is compared as the interval [attained, bound]
+  (`validate.Check.bound`), tolerance unchanged; derivation in findings 2026-10-31. A cancelled part is measured at its
+  float32 rounding floor (DeepSeek's MoE res rows), so the conformance call should run in float64
+  (`module_conformance(dtype=torch.float64)`).

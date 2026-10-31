@@ -144,13 +144,11 @@ row softmax does not annihilate and ε > 0 has no column gauge for (S1). Zero co
 first-block logits (α_res · random per-copy linear `fn` + base_res) are not symmetric at init anyway
 (`tests/test_frontier_replicas.py`).
 
-**Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule states the formula ε C ρ^(K−1) (C, ρ unproved) and keeps
-
-**Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule states the formula ε C ρ^(K−1)
-(C, ρ unproved; S5b is an outline, not a bound on the engine formula) and keeps
-the gradient scale as the upper bound for a fixed K; under the declared iteration growth
-`Assumptions.sinkhorn_defect_decay` it takes the ε scale minus γ (γ only matters as a boolean on the reachable fixed-size
-path, where the centered part dominates).
+**Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule bounds the source-constant part at
+SINKHORN_EXECUTED's fixed-size exponent ε + cotangent with the stated coefficient C ρ^(K−1) (`sinkhorn.MARGINAL_CONTRACTION`,
+which also states the ε-independent row-sum analogue; under `Assumptions.sinkhorn_defect_decay` the ε scale minus γ).
+Both marginal defects are upper-bound terms only: `Derivation.attained_grad` leaves them out (findings 2026-10-31).
+When the target below is proved, only the column half of the stated assumption becomes a claim.
 
 **Lean target** (statement only; open, finite-difference form like `sinkhorn_column_defect_sensitivity`):
 ```

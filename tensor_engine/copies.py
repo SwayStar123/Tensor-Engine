@@ -181,15 +181,25 @@ class OpSymmetry:
     centered: dict
     param_relative: dict
     invariance: frozenset
+    attained: bool = False          # `Symmetry.attained`
+    radial: bool = False            # a stream update whose stream is in `Symmetry.radial`
 
 
 @dataclass(frozen=True)
 class Symmetry:
-    """Copy-axis state read by a backward pass."""
+    """Copy-axis state read by a backward pass. ``attained``: the attained reading, which leaves out the terms copy
+    backprop keeps only as stated upper bounds (a mixing's marginal defects, contracting in its iteration count:
+    `MixingBound.contracting`) and the centered contributions of the ``distant`` edges ((consumer output, input index):
+    readers of a stream outside its block, whose gradient deviation the stream's updates forget geometrically,
+    `Primitive.forgets_copy_deviations`). ``radial``: the streams read only through scale-invariant readers
+    (`radial_streams`)."""
     flows: tuple[Flow, ...]
     deviations: dict
     relative: dict
     invariance: dict[str, frozenset]
+    radial: frozenset[str] = frozenset()
+    distant: frozenset[tuple[str, int]] = frozenset()
+    attained: bool = False
 
     def axes(self, t: Tensor) -> frozenset[str]:
         return frozenset(f.axis for f in self.flows if t.name in f.tensors)
@@ -198,10 +208,57 @@ class Symmetry:
         def devs(t):
             return {a: self.deviations[(t, a)] for a in self.axes(t)}
         name = op.param.name if op.param else None
+        radial = of(op).stream_role == "update" and Graph.stream_of(op.output).name in self.radial
         return OpSymmetry(tuple(self.axes(t) for t in op.inputs), tuple(devs(t) for t in op.inputs),
                           self.axes(op.output), devs(op.output), out_scale, centered_part,
                           {a: r for (p, a), r in self.relative.items() if p == name},
-                          self.invariance.get(op.output.name, frozenset()))
+                          self.invariance.get(op.output.name, frozenset()), self.attained, radial)
+
+
+def radial_streams(graph: Graph, kinds: dict[str, frozenset]) -> frozenset[str]:
+    """The streams (start names) whose every reader other than their own updates is scale-invariant for it (`SCALE`
+    among its operand's invariances, ``kinds``: `onset.invariances`) or starts another such stream: scaling the stream
+    with every later write leaves the loss unchanged, so the gradient's radial part is minus the later writes' terms
+    (claims.RADIAL_STREAM_GRADIENT)."""
+    from .primitives.base import ANY, SCALE
+    updates = stream_updates(graph)
+    readers: dict[str, list[tuple[Op, int]]] = {}
+    for op in graph.ops:
+        for i, t in enumerate(op.inputs):
+            readers.setdefault(t.name, []).append((op, i))
+    radial: set[str] = set()
+    for start in reversed(list(updates)):
+        own = {u.name for u in updates[start]}
+        ok = True
+        for tensor in [start, *own]:
+            for op, i in readers.get(tensor, ()):
+                if op.output.name in own:
+                    continue
+                if of(op).stream_role == "start":
+                    ok = ok and op.output.name in radial
+                    continue
+                kinds_in = of(op).invariance(op, kinds[op.output.name], [frozenset()] * len(op.inputs))[i]
+                ok = ok and bool(kinds_in & {ANY, SCALE})
+        if ok:
+            radial.add(start)
+    return frozenset(radial)
+
+
+def distant_reads(graph: Graph) -> frozenset[tuple[str, int]]:
+    """The (consumer output, input index) edges reading a stream tensor outside the stream's block, for streams whose
+    every update forgets copy deviations (`Primitive.forgets_copy_deviations`)."""
+    from .roles import blocks
+    out = set()
+    updates = stream_updates(graph)
+    for block in blocks(graph).values():
+        own = updates.get(block.stream.name, [])
+        if not own or not all(of(u.producer).forgets_copy_deviations(u.producer) for u in own):
+            continue
+        tensors = {block.stream.name} | {u.name for u in own}
+        inside = {op.output.name for op in block.ops}
+        out |= {(op.output.name, i) for op in graph.ops if op.output.name not in inside
+                for i, t in enumerate(op.inputs) if t.name in tensors}
+    return frozenset(out)
 
 
 def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry) -> list[dict]:

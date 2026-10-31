@@ -720,10 +720,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        internals stay unobservable. Gate 1a.1 fails on DeepSeek (findings 2026-10-30). Open:
        - the gate compares step-0 gradients with the training reading (153 misses pass under the init reading):
          whether 1a.1 should check gradients at the init reading is the user's decision;
-       - mHC: copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0 while the measured one is second order
-         in the copy deviations (≈ L^-2, n^-1.5); the init reading's stream-gradient independence fails for a stream read
-         only through norms (its radial gradient is a depth sum of later write terms); declare RMSNorm's `SCALE`
-         invariance so onset predicts the first block's zeros;
+       - mHC: the res logits' gradient is an interval [attained, bound] (`Derivation.attained_grad`, findings
+         2026-10-31); the gate must read it (`validate.Check.bound`) and measure in float64 (`module_conformance(dtype)`)
+         or DeepSeek's MoE res rows sit at the float32 floor; declare RMSNorm's `SCALE` invariance so onset predicts the
+         first block's zeros;
        - `Route.delta` sums the k members' changes aligned (`_ROUTE_ALIGNED`); along granularity they add as √k
          (`test_granularity_conformance` pins -0.47). Fix: aligned gain only for the members' shared (coherent) part,
          √k for the rest, `max(w + coherent + k, w + whole + k/2)`; needs the SIGN / FLAT fluctuation terms routed to the
