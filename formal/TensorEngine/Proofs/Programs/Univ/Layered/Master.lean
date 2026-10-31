@@ -1,5 +1,5 @@
 /- Universality of the master theorem for layered programs (task 41): `netsor_layered_univ`. For iid standardised
-   sub-Gaussian entries, every layered NETSOR program (matrix reuse, any batch) with pseudo-Lipschitz nonlinearities has
+   entries with every absolute moment finite, every layered NETSOR program (matrix reuse, any batch) with pseudo-Lipschitz nonlinearities has
    the same limit as under Gaussian entries, for pseudo-Lipschitz test functions of every degree.
 
    Strong induction on the number of instructions K. The last block (the uses of the last matrix m) is split off
@@ -34,7 +34,7 @@ lemma pl_of_smooth {k : ℕ} {ψ : (Fin k → ℝ) → ℝ} (hψ : ContDiff ℝ 
   simpa [Real.norm_eq_abs, mul_comm] using this
 
 /-- **Smooth tests at the last block.** The step limit is identified with the limit under Gaussian entries. -/
-theorem smooth_level (hμ : Std μ) (hsub : SubG μ) (hB : IsBlock mat φ K0 B m)
+theorem smooth_level (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) (hB : IsBlock mat φ K0 B m)
     (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) (hIH : PrefixCvP mat σ φ μ K0)
     {ψ : (Fin (K0 + B) → ℝ) → ℝ} (hψ : ContDiff ℝ 3 ψ) (hsupp : HasCompactSupport ψ) :
     CvP (iidLaw μ M) (fun n Ws => (∑ i, ψ (gvarsR mat σ φ n (K0 + B) Ws i)) / n)
@@ -42,14 +42,14 @@ theorem smooth_level (hμ : Std μ) (hsub : SubG μ) (hB : IsBlock mat φ K0 B m
   have hG : PrefixCvP mat σ φ (gaussianReal 0 1) K0 := fun {ψ0 L p} hu ε hε =>
     netsor_master_reuse_free mat σ φ hφ K0 ψ0 L p hu ε hε
   obtain ⟨n', Xs, hXs⟩ := exists_ref (mat := mat) (σ := σ) (K0 := K0) (B := B) hφ
-  have h1 := step_smooth std_gaussian subG_gaussian hB hφ hG Xs hXs hψ hsupp (M := M)
+  have h1 := step_smooth std_gaussian subG_gaussian.integrable_abs_pow hB hφ hG Xs hXs hψ hsupp (M := M)
   obtain ⟨L, hL⟩ := pl_of_smooth hψ hsupp
   have h2 : CvP (iidLaw (gaussianReal 0 1) M) (fun n Ws => (∑ i, ψ (gvarsR mat σ φ n (K0 + B) Ws i)) / n)
       (∫ ξ, ψ (mv (limStage mat σ φ (K0 + B)) ξ) ∂stdPi (K0 + B)) := fun ε hε =>
     netsor_master_reuse_free mat σ φ hφ (K0 + B) ψ L 0 hL ε hε
   have := std_gaussian.prob
   exact CvP.congr_lim (CvP.unique h1 h2)
-    (step_smooth hμ hsub hB hφ hIH Xs hXs hψ hsupp)
+    (step_smooth hμ hmom hB hφ hIH Xs hXs hψ hsupp)
 
 
 lemma pow_add_le {x y : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) (q : ℕ) : (x + y) ^ q ≤ 2 ^ q * (x ^ q + y ^ q) := by
@@ -92,7 +92,7 @@ lemma tight_split {μ : Measure ℝ} [IsProbabilityMeasure μ] {Y : ∀ n, (Fin 
 
 
 /-- **Tight row moments at the last block.** -/
-theorem tight_level (hμ : Std μ) (hsub : SubG μ) (hB : IsBlock mat φ K0 B m)
+theorem tight_level (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) (hB : IsBlock mat φ K0 B m)
     (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) (hIH : PrefixCvP mat σ φ μ K0) (q : ℕ) :
     Tight (iidLaw μ M) (fun n Ws => (∑ i, (1 + ‖gvarsR mat σ φ n (K0 + B) Ws i‖) ^ q) / n) := by
   have hμp := hμ.prob
@@ -120,7 +120,7 @@ theorem tight_level (hμ : Std μ) (hsub : SubG μ) (hB : IsBlock mat φ K0 B m)
     have := (cvp_tight (restIH_of hμ hB hIH
       (Limits.pseudoLipschitz_one_add_norm_pow (k := K0) (2 * qg)))).const_mul (sq_nonneg ((B : ℝ) * G))
     exact Tight.mono (Eventually.of_forall fun n ω => sq_le hB hG hGq n (join m 0 ω)) this
-  have hZ := tight_rows hμ hsub hX_m hV q
+  have hZ := tight_rows hμ hmom hX_m hV q
   have hAQ := tight_prod_snd (μ₁ := fun n => blockLaw μ n) hA
   have hQ : Tight (fun n => (blockLaw μ n).prod (P n)) (fun n qq =>
       (∑ i, (1 + ‖Fin.append (pre n qq.2 i) (rowS (X n qq.2) (qq.1 i))‖) ^ q) / n) := by
@@ -160,7 +160,7 @@ lemma exists_block {K : ℕ} (hK : 0 < K) (hL : Layered mat φ K)
   · exact lt_of_le_of_ne (hmono s (K - 1) (by omega) (by omega)) (Nat.find_min hex hs)
 
 /-- **The induction.** -/
-theorem univ_prefix (hμ : Std μ) (hsub : SubG μ) (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) :
+theorem univ_prefix (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) :
     ∀ K, Layered mat φ K → (∀ s k, s ≤ k → k < K → mat s ≤ mat k) → PrefixCvP mat σ φ μ K := by
   intro K
   induction K using Nat.strong_induction_on with
@@ -204,17 +204,17 @@ theorem univ_prefix (hμ : Std μ) (hsub : SubG μ) (hφ : ∀ k, ∃ L p, Pseud
       have h2 := le_max_right 1 A
       nlinarith [norm_nonneg ξ, norm_nonneg (mv (limStage mat σ φ (K0 + B)) ξ)]
     exact cvp_pl_of_smooth (P := iidLaw μ M) hZ hρ (fun n Ws i => gvarsR mat σ φ n (K0 + B) Ws i)
-      (fun q => tight_level hμ hsub hblk hφ hIH q)
-      (fun g hg3 hgs => smooth_level hμ hsub hblk hφ hIH hg3 hgs) hψ
+      (fun q => tight_level hμ hmom hblk hφ hIH q)
+      (fun g hg3 hgs => smooth_level hμ hmom hblk hφ hIH hg3 hgs) hψ
 
 /-- **Universality of the master theorem for layered programs.** -/
-theorem netsor_layered_univ (hμ : Std μ) (hsub : SubG μ) {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ)
+theorem netsor_layered_univ (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ)
     (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ) (hL : Layered mat φ K)
     (hmono : ∀ s k, s ≤ k → k < K → mat s ≤ mat k) (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p)
     (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ) (hψ : PseudoLipschitz ψ L p) (ε : ℝ) (hε : 0 < ε) :
     Tendsto (fun n => iidLaw μ M n {Ws | ε ≤ |(∑ i, ψ (gvarsR mat σ φ n K Ws i)) / n
         - ∫ ξ, ψ (mv (limStage mat σ φ K) ξ) ∂(stdPi K)|}) atTop (𝓝 0) :=
-  univ_prefix hμ hsub hφ K hL hmono hψ ε hε
+  univ_prefix hμ hmom hφ K hL hmono hψ ε hε
 
 
 /-- The batch feed-forward programs of `Layered/Defs` list their instructions sorted by matrix. -/

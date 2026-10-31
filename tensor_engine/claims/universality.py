@@ -127,8 +127,9 @@ NETSOR_LAYERED_UNIV = Claim(
     statement=("A LAYERED program without transposes (`Programs.gvarsR`: g^k = `Ops.linear (σ_k/√n) W_(mat k) "
                "φ_k(g^0..g^(k-1))`; `Programs.Univ.Layered`: φ_k reads only G-vars of matrices with smaller index, "
                "so a matrix never multiplies a vector computed from itself, the init forward pass of a feed-forward "
-               "net; instructions sorted by matrix index) on matrices with i.i.d. standardised sub-Gaussian "
-               "entries; every φ_k pseudo-Lipschitz of any degree (relu included); ψ pseudo-Lipschitz of ANY degree. "
+               "net; instructions sorted by matrix index) on matrices with i.i.d. standardised entries of "
+               "finite moments of every order (`Integrable |x|^k` for all k); every φ_k pseudo-Lipschitz of any "
+               "degree (relu included); ψ pseudo-Lipschitz of ANY degree. "
                "Then for every ε > 0, P(|(1/n) Σ_i ψ(g_i) - E ψ(Z)| ≥ ε) → 0, Z = `Programs.mv (Programs.limStage "
                "mat σ φ K)` of a standard Gaussian vector (the limit of the Gaussian init). Init only: with "
                "transposed uses (the backward pass, training) the layered hypothesis fails and this theorem says "
@@ -139,7 +140,7 @@ NETSOR_LAYERED_UNIV = Claim(
                "`Programs.Univ.resPhi` (skip over one layer; same `blockMat`)."),
     terms=(),
     lean_identity="""
-(∀ {μ : Measure ℝ}, Programs.Univ.Std μ → Programs.Univ.SubG μ →
+(∀ {μ : Measure ℝ}, Programs.Univ.Std μ → (∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) →
   ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ),
     Programs.Univ.Layered mat φ K → (∀ s k, s ≤ k → k < K → mat s ≤ mat k) →
     (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
@@ -162,17 +163,18 @@ NETSOR_LAYERED_HAAR = Claim(
                "scaled by √n (`Programs.Univ.Haar.haarMats`: entries √n O, entry RMS 1, used with the factor "
                "1/√n; `init_law.orthogonal_` at std 1 for a square matrix, torch.nn.init.orthogonal_ up to the "
                "sign convention, Gram-Schmidt of a Gaussian matrix with diag(R) > 0). For ψ pseudo-Lipschitz of "
-               "degree 1 ONLY and every ε > 0, P(|(1/n) Σ_i ψ(g_i) - E ψ(Z)| ≥ ε) → 0, Z the Gaussian init's "
+               "any degree p and every ε > 0, P(|(1/n) Σ_i ψ(g_i) - E ψ(Z)| ≥ ε) → 0, Z the Gaussian init's "
                "limit (`Programs.mv (Programs.limStage ..)`). Square matrices only (a rectangular Q is not "
                "covered); with transposed uses the limit differs (`haar_transposed_witness`); vector-like "
                "parameters keep the Gaussian law. Proof: a Gaussian-to-Haar coupling matrix by matrix, the Haar "
                "program being exactly the program on Gaussian matrices with each matrix replaced by the "
-               "orthogonal factor of its inputs, mean-square close to the Gaussian one."),
+               "orthogonal factor of its inputs, mean-square close to the Gaussian one; degree p from bounded "
+               "empirical row moments (O x for x independent of O is ‖x‖ times a normalised Gaussian vector)."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ),
   Programs.Univ.Layered mat φ K → (∀ k, ∃ L : ℝ, ∀ u v, |φ k u - φ k v| ≤ L * ‖u - v‖) →
-  ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz ψ L 1 → ∀ ε : ℝ, 0 < ε →
+  ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n : ℕ => Programs.Univ.Haar.haarMats M n {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsR mat σ φ n K Ws i)) / n
         - ∫ ξ, ψ (Programs.mv (Programs.limStage mat σ φ K) ξ) ∂(Programs.stdPi K)|}) Filter.atTop (nhds 0)
 """,

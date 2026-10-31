@@ -108,7 +108,7 @@ lemma restIH_of (hμ : Std μ) (hB : IsBlock mat φ K0 B m) (hIH : PrefixCvP mat
     (fun n Ws Ws' h => by simp only [prefix_eq hB h]) (hIH hu)
 
 /-- **Block step, smooth tests.** -/
-theorem step_smooth (hμ : Std μ) (hsub : SubG μ) (hB : IsBlock mat φ K0 B m)
+theorem step_smooth (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) (hB : IsBlock mat φ K0 B m)
     (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) (hIH : PrefixCvP mat σ φ μ K0)
     {n' : ℕ} (Xs : Fin n' → Fin B → ℝ) (hXs : ∀ a d, gram Xs a d = gramLim mat σ φ K0 B a d)
     {ψ : (Fin (K0 + B) → ℝ) → ℝ} (hψ : ContDiff ℝ 3 ψ) (hsupp : HasCompactSupport ψ) :
@@ -155,7 +155,7 @@ theorem step_smooth (hμ : Std μ) (hsub : SubG μ) (hB : IsBlock mat φ K0 B m)
       (fun n ω => (∑ i, ∫ g, ψ (Fin.append (pre n ω i) (rowS Xs g)) ∂stdPi n') / n) (stepLim mat σ φ K0 Xs ψ) :=
     restIH (u := fun r : Fin K0 → ℝ => ∫ g, ψ (Fin.append r (rowS Xs g)) ∂stdPi n')
       (pl_gaussAvg (hψ.of_le (by norm_num)) h0 h1 Xs)
-  have hblock := block_step (P := fun n => restLaw μ M n m) hμ hsub hX_m
+  have hblock := block_step (P := fun n => restLaw μ M n m) hμ hmom hX_m
     (f := fun n ω i s => ψ (Fin.append (pre n ω i) s)) hfm (C0 := C0) (C1 := C1) (C2 := C2) (C3 := C3)
     (fun n ω i => contDiff_comp_append hψ (pre n ω i)) (fun n ω i s => h0 _)
     (fun n ω i s => (norm_fderiv_comp_append_le (hψ.of_le (by norm_num)) _ s).trans (h1 _))

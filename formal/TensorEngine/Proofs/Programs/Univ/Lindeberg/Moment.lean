@@ -193,4 +193,108 @@ theorem integral_wsum_pow_le (hν : ∀ i, InClass m (ν i)) (q : ℕ) (a : Fin 
 
 end Tuple
 
+/-! ### The ℝ^B-valued weighted sum -/
+
+section Vector
+
+variable {n B : ℕ} {ν : Fin n → Measure ℝ} {m : ℕ → ℝ}
+
+lemma continuous_wsum (X : Fin n → Fin B → ℝ) : Continuous (wsum X) :=
+  continuous_pi fun _ => continuous_finsetSum _ fun j _ => (continuous_apply j).mul continuous_const
+
+lemma norm_pi_cases (Y : Fin B → ℝ) : ‖Y‖ = 0 ∨ ∃ b, ‖Y‖ = |Y b| := by
+  rcases isEmpty_or_nonempty (Fin B) with h | h
+  · left
+    exact norm_eq_zero.2 (Subsingleton.elim _ _)
+  · obtain ⟨b, -, hb⟩ := Finset.exists_max_image Finset.univ (fun b => ‖Y b‖) Finset.univ_nonempty
+    right
+    refine ⟨b, le_antisymm ((pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun b' => hb b' (Finset.mem_univ _)) ?_⟩
+    simpa using norm_le_pi_norm Y b
+
+lemma one_add_pow_le {y : ℝ} (hy : 0 ≤ y) (q : ℕ) : (1 + y) ^ q ≤ 2 ^ q * (1 + y ^ (2 * q)) := by
+  have h2 : 0 ≤ y ^ (2 * q) := by positivity
+  rcases le_total y 1 with h | h
+  · calc (1 + y) ^ q ≤ 2 ^ q := pow_le_pow_left₀ (by linarith) (by linarith) q
+      _ ≤ 2 ^ q * (1 + y ^ (2 * q)) := le_mul_of_one_le_right (by positivity) (by linarith)
+  · calc (1 + y) ^ q ≤ (2 * y) ^ q := pow_le_pow_left₀ (by linarith) (by linarith) q
+      _ = 2 ^ q * y ^ q := mul_pow _ _ _
+      _ ≤ 2 ^ q * (1 + y ^ (2 * q)) := by
+        refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+        have := pow_le_pow_right₀ h (show q ≤ 2 * q by omega)
+        linarith
+
+/-- Pointwise: (1 + ‖Y‖)^q ≤ 2^q (1 + Σ_b Y_b^(2q)). -/
+lemma one_add_norm_pow_le (Y : Fin B → ℝ) (q : ℕ) : (1 + ‖Y‖) ^ q ≤ 2 ^ q * (1 + ∑ b, Y b ^ (2 * q)) := by
+  rcases Nat.eq_zero_or_pos q with rfl | hq
+  · simp
+  refine (one_add_pow_le (norm_nonneg Y) q).trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
+  have hev : ∀ b, 0 ≤ Y b ^ (2 * q) := fun b => (even_two_mul q).pow_nonneg _
+  rcases norm_pi_cases Y with h | ⟨b, h⟩
+  · rw [h, zero_pow (by omega)]
+    linarith [Finset.sum_nonneg fun b (_ : b ∈ Finset.univ) => hev b]
+  · rw [h, pow_mul, sq_abs, ← pow_mul]
+    linarith [Finset.single_le_sum (f := fun b => Y b ^ (2 * q)) (fun b _ => hev b) (Finset.mem_univ b)]
+
+/-- Coordinate b of the weighted sum, as a scalar weighted sum with weights X_j b. -/
+lemma wsum_apply_eq (X : Fin n → Fin B → ℝ) (b : Fin B) (w : Fin n → ℝ) :
+    wsum X w b = ∑ j, X j b * w j :=
+  Finset.sum_congr rfl fun _ _ => mul_comm _ _
+
+/-- **Moments of the weighted sum.** -/
+theorem moment_wsum (hν : ∀ i, InClass m (ν i)) (q : ℕ) (X : Fin n → Fin B → ℝ) :
+    Integrable (fun w => (1 + ‖wsum X w‖) ^ q) (Measure.pi ν) ∧
+      ∫ w, (1 + ‖wsum X w‖) ^ q ∂Measure.pi ν ≤ momentConst B q m * (1 + ∑ j, ‖X j‖ ^ 2) ^ q := by
+  have := fun i => (hν i).prob
+  set S := ∑ j, ‖X j‖ ^ 2 with hSdef
+  have hS : 0 ≤ S := Finset.sum_nonneg fun _ _ => sq_nonneg _
+  have hcoord : ∀ b, Integrable (fun w => wsum X w b ^ (2 * q)) (Measure.pi ν) ∧
+      ∫ w, wsum X w b ^ (2 * q) ∂Measure.pi ν
+        ≤ (2 * q).factorial * momBound m (2 * q) ^ (2 * q) * (1 + S) ^ q := fun b => by
+    have h := integral_wsum_pow_le hν q (fun j => X j b)
+    simp_rw [wsum_apply_eq X b]
+    refine ⟨h.1, h.2.trans ?_⟩
+    have hsum : ∑ j, X j b ^ 2 ≤ 1 + S := by
+      have : ∑ j, X j b ^ 2 ≤ S := Finset.sum_le_sum fun j _ => by
+        have := norm_le_pi_norm (X j) b
+        rw [Real.norm_eq_abs] at this
+        simpa using sq_le_sq' (by linarith [abs_nonneg (X j b), neg_abs_le (X j b)]) (by linarith [le_abs_self (X j b)])
+      linarith
+    have := one_le_momBound m (2 * q)
+    gcongr
+  have hdom : Integrable (fun w => 2 ^ q * (1 + ∑ b, wsum X w b ^ (2 * q))) (Measure.pi ν) :=
+    ((integrable_const 1).add (integrable_finsetSum _ fun b _ => (hcoord b).1)).const_mul _
+  have hint : Integrable (fun w => (1 + ‖wsum X w‖) ^ q) (Measure.pi ν) := by
+    refine hdom.mono' ((continuous_const.add (continuous_norm.comp (continuous_wsum X))).pow q).aestronglyMeasurable
+      (ae_of_all _ fun w => ?_)
+    rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+    exact one_add_norm_pow_le _ q
+  refine ⟨hint, (integral_mono hint hdom fun w => one_add_norm_pow_le _ q).trans ?_⟩
+  rw [integral_const_mul, integral_add (integrable_const _) (integrable_finsetSum _ fun b _ => (hcoord b).1),
+    integral_finsetSum _ fun b _ => (hcoord b).1, integral_const]
+  simp only [probReal_univ, one_smul]
+  have hsum : ∑ b, ∫ w, wsum X w b ^ (2 * q) ∂Measure.pi ν
+      ≤ B * ((2 * q).factorial * momBound m (2 * q) ^ (2 * q) * (1 + S) ^ q) := by
+    refine (Finset.sum_le_sum fun b _ => (hcoord b).2).trans ?_
+    simp
+  have hK : 0 ≤ (2 * q).factorial * momBound m (2 * q) ^ (2 * q) := by
+    have := one_le_momBound m (2 * q)
+    positivity
+  have h1 : (1 : ℝ) ≤ (1 + S) ^ q := one_le_pow₀ (by linarith)
+  unfold momentConst
+  set K := (2 * q).factorial * momBound m (2 * q) ^ (2 * q) with hKdef
+  have hBK : 0 ≤ B * K := by positivity
+  calc 2 ^ q * (1 + ∑ b, ∫ w, wsum X w b ^ (2 * q) ∂Measure.pi ν)
+      ≤ 2 ^ q * (1 + B * K * (1 + S) ^ q) := by
+        rw [← mul_assoc]
+        gcongr
+        linarith
+    _ ≤ 2 ^ q * ((1 + B * K) * (1 + S) ^ q) := by
+        gcongr
+        nlinarith
+    _ = _ := by
+        rw [hKdef]
+        ring
+
+end Vector
+
 end TensorEngine.Programs.Univ

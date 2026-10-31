@@ -160,7 +160,7 @@ lemma block_lln (hμ : Std μ) {X : ∀ n, Ω n → Fin n → Fin B → ℝ} (hX
           _ = C0 ^ 2 * (ε ^ 2 * n ^ 2) := by ring
 
 /-- **One block step.** See the module header. -/
-theorem block_step (hμ : Std μ) (hsub : SubG μ) {X : ∀ n, Ω n → Fin n → Fin B → ℝ} (hX : ∀ n, Measurable (X n))
+theorem block_step (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) {X : ∀ n, Ω n → Fin n → Fin B → ℝ} (hX : ∀ n, Measurable (X n))
     {f : ∀ n, Ω n → Fin n → (Fin B → ℝ) → ℝ}
     (hfm : ∀ n i, Measurable fun q : Ω n × (Fin B → ℝ) => f n q.1 i q.2) {C0 C1 C2 C3 : ℝ}
     (hfd : ∀ n ω i, ContDiff ℝ 3 (f n ω i)) (h0 : ∀ n ω i s, |f n ω i s| ≤ C0)
@@ -172,7 +172,7 @@ theorem block_step (hμ : Std μ) (hsub : SubG μ) {X : ∀ n, Ω n → Fin n �
     CvP (fun n => (blockLaw μ n).prod (P n))
       (fun n q => (∑ i, f n q.2 i (rowS (X n q.2) (q.1 i))) / n) c := by
   have := hμ.prob
-  obtain ⟨K0, hK0, hLind⟩ := lindeberg_sum B 0 hμ hsub
+  obtain ⟨K0, hK0, hLind⟩ := lindeberg_sum B 0 hμ hmom
   have : Nonempty (Ω 1) := nonempty_of_isProbabilityMeasure (P 1)
   obtain ⟨ω₀⟩ := this
   have hC3 : 0 ≤ C3 := (norm_nonneg _).trans (h3 1 ω₀ 0 0)
