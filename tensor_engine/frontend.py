@@ -599,6 +599,15 @@ class Traced:
         set_multiplier_values({name: factors[name].value(ratios) for name in self.multiplier_names})
 
 
+@contextlib.contextmanager
+def _fixed_rng():
+    """Torch's RNGs seeded with 0 inside, the caller's state restored after."""
+    with torch.random.fork_rng():
+        torch.manual_seed(0)
+        yield
+
+
+@_fixed_rng()
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
           layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
@@ -628,6 +637,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     must hold exactly one block under each ``stacks`` prefix.
 
     ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
+
+    The trace runs under `_fixed_rng`: the base build's init std is the user's base constant (`init_` scales it), so it
+    is read from the same draw in every process.
 
     Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
     declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.

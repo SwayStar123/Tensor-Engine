@@ -13,6 +13,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, parameterize
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
+from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph,
                                     _is_interpolate_target, _is_pad_target, _parameter_operation, _symbolic_trace,
@@ -3391,6 +3392,28 @@ def test_param_groups_and_init_apply_to_a_real_model():
     assert groups["wte.weight"]["lr"] == 1e-2
     base_std = t.base_init["h.0.c_fc.weight"][1]
     assert abs(model.h[0].c_fc.weight.std().item() - base_std / 2) < 0.1 * base_std
+
+
+def test_init_is_reproducible_across_independent_traces():
+    """Two traces from different caller RNG states (as in two processes) give bit-identical inits and rendered init
+    values, and leave the caller's RNG where it was."""
+    inits, plans, rng_kept = [], [], []
+    for state in (1, 2):
+        torch.manual_seed(state)
+        t = trace(MLP, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+        rng_kept.append(torch.equal(torch.rand(8), torch.rand(8, generator=torch.Generator().manual_seed(state))))
+        d = derive(t.graph)
+        r = parameterize(d, ADAM)
+        model = MLP(256)
+        torch.manual_seed(0)
+        t.init_(model, r, {"width": 256})
+        inits.append(model.state_dict())
+        plans.append(generate(t, model, r, {"width": 256}, 1e-3, 1e-8, numeric_scales=d.numeric_scales).init)
+    assert inits[0].keys() == inits[1].keys()
+    for name in inits[0]:
+        assert torch.equal(inits[0][name], inits[1][name]), name
+    assert plans[0] == plans[1]
+    assert rng_kept == [True, True]
 
 
 LLAMA_TOKENS = lambda m: (torch.randint(0, 64, (2, 32)),)  # noqa: E731
