@@ -21,6 +21,7 @@ import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
 import TensorEngine.Rules.Claims.BlockSoftmaxWeights
 import TensorEngine.Rules.Claims.BoundedDecayForward
 import TensorEngine.Rules.Claims.BroadcastBackwardSum
+import TensorEngine.Rules.Claims.ConcatForward
 import TensorEngine.Rules.Claims.ContractBackwardKeys
 import TensorEngine.Rules.Claims.ContractBackwardQueries
 import TensorEngine.Rules.Claims.ContractInitForward

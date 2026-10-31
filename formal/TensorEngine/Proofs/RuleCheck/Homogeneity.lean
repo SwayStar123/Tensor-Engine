@@ -1,6 +1,5 @@
 /- Homogeneity of the identity-shaped primitive rules.  These statements use `forwardPrim` itself,
    rather than a second description of the rules. -/
-import TensorEngine.Rules.Claims.ConcatForward
 import TensorEngine.Rules.Forward
 
 namespace TensorEngine.Rules
