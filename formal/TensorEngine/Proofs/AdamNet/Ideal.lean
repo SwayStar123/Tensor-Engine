@@ -83,11 +83,10 @@ lemma evIdeal_congr (j : ℕ) (hu : ∀ i < j, u i = u' i) (hm : m j = m' j) (hz
   · obtain rfl := slot_of_lab hl
     simp only
     rcases hi : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
-    · simp only [hi, ownRow_congr k false e hu hz]
-    · simp only [hi, ownRow_congr k true e hu hz]
-    · simp only [hi]
-    · simp only [hi]
-      exact hm
+    · simp only [ownRow_congr k false e hu hz]
+    · simp only [ownRow_congr k true e hu hz]
+    · rfl
+    · exact hm
 
 lemma idealZ_unfold (u m : ℕ → ℝ) (j : ℕ) :
     net.idealZ Of u m j = net.evIdeal Of u m (fun e => if e < j then net.idealZ Of u m e else 0) j := by
@@ -148,10 +147,8 @@ lemma plx_idealZ : ∀ j, Plx fun v => net.idealZ Of (U v) (M v) j := by
       simp only [hi]
       obtain ⟨L, hL⟩ := hO a k t
       exact AdamMlp.Plx.comp_vec hL fun c => net.genPL_oRow hreg k true he t _ m U _ hU hz
-    · simp only [hi]
-      exact plx_const 0
-    · simp only [hi]
-      exact hM j
+    · exact plx_const 0
+    · exact hM j
 
 end Plx
 
