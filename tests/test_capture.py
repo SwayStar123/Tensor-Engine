@@ -648,8 +648,7 @@ def test_concat_passes_position_shifts():
 
 
 def test_undetermined_paths():
-    """Unsupported use, rank ordering, and filter paths remain undetermined."""
-    from tensor_engine.calculus import Elementwise, Grafted
+    """Unsupported use and rank ordering remain undetermined."""
     from tensor_engine.model_zoo.models import lookup_mlp
     tied = derive_for(lookup_mlp(tied=True), RANK_ONE)
     assert any(c.own.outcome is Outcome.UNDETERMINED and "transposed" in c.own.reason for c in tied.capture.values())
@@ -658,8 +657,6 @@ def test_undetermined_paths():
     g.loss(g.linear(g.act(g.linear(g.input("x", d, encoding="dense"), e, "W_r"), "relu"), g.dim("out"), "W_o"))
     unordered = derive_for(g, Chain(Orthogonal(), "muon"))
     assert unordered.capture["W_r"].population.outcome is Outcome.UNDETERMINED
-    grafted = derive_for(_block("gelu", False, rope=False), Chain(Grafted(Elementwise(), Orthogonal())))
-    assert all(c.persistence.outcome is Outcome.UNDETERMINED for c in grafted.capture.values())
 
 
 def test_a_small_mean_does_not_make_a_diffuse_sum_a_mean():
@@ -1007,16 +1004,16 @@ def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
         assert round_tripped.population.stated == (DICTIONARY_GAP, NORMALISATION_FLOOR)
 
 
-def test_a_wrapper_over_an_unexecuted_inner_has_no_filter_to_bound():
-    """A Wrapper forwards the inner's filter declaration, so an unexecuted inner (a graft) leaves persistence
-    undetermined; over Muon it is derived. A graft onto Adam's direction leaves Muon's row space: no certificate."""
+def test_a_grafts_persistence_is_its_directions():
+    """A graft's executed rows are its direction's (a positive multiple each step), so its persistence obligation is
+    the direction's filter's, through a wrapper too. A graft onto Adam's direction has no certified capture (the norm's
+    shape is not executed): no certificate."""
     from tensor_engine.update_norms import UnitRMS
     graph = _block("gelu", False, rope=False)
-    for opt in (Chain(UnitRMS(Grafted(Elementwise(), Orthogonal())), "graft_rms"),
-                Chain(Grafted(Elementwise(), Orthogonal()), "graft")):
-        capture = derive_for(graph, opt).capture.values()
-        assert {c.persistence.outcome for c in capture} == {Outcome.UNDETERMINED}
-        assert all("not executed" in c.persistence.reason for c in capture)
+    muon = {name: c.persistence for name, c in derive_for(graph, Chain(Orthogonal(), "muon")).capture.items()}
+    for opt in (Chain(UnitRMS(Grafted(Elementwise(memory_class="fixed"), Orthogonal())), "graft_rms"),
+                Chain(Grafted(Elementwise(memory_class="fixed"), Orthogonal()), "graft")):
+        assert {name: c.persistence for name, c in derive_for(graph, opt).capture.items()} == muon, opt.name
     assert derive_for(graph, Chain(Grafted(Orthogonal(), Elementwise()), "adam_direction")).capture == {}
     executed = derive_for(graph, Chain(UnitRMS(Orthogonal()), "muon_rms")).capture
     assert {c.persistence.outcome for c in executed.values()} == {Outcome.DERIVED}

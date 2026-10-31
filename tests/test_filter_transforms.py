@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, derive_for, parameterize, walk
+from tensor_engine import ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, derive_for, parameterize, walk
 from tensor_engine.calculus import Chain, Elementwise, Identity
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.linear_filter import Filter

@@ -1363,20 +1363,14 @@ def _op_of(graph: Graph, param: str) -> Op:
 
 def _transform(optimizer, op: Op, graph: Graph) -> str | Unavailable:
     """The first-step coefficient family of the transform the parameter's updates run (the optimizer's own
-    `transform_for`, so e.g. Muon's vectors run its vector rule, Adam): SGD (Identity), Adam (damped Elementwise,
-    power 1, per entry) or Muon (Orthogonal). Other transforms and constrained (manifold) parameters have none."""
-    from ..calculus import Elementwise, Identity, Orthogonal     # lazy: the calculus imports the claims
-    from ..param_geometry import param_geometry
+    `transform_for`, so e.g. Muon's vectors run its vector rule, Adam): its declared `calculus.StepForm`. Other
+    transforms and constrained (manifold) parameters have none."""
+    from ..param_geometry import param_geometry     # lazy: the calculus imports the claims
     param = op.param
     geometry = param_geometry(graph)[param.name]
     transform = optimizer.transform_for(param, geometry)
-    if optimizer.manifold_for(param, geometry) is None:
-        if isinstance(transform, Identity):
-            return "sgd"
-        if isinstance(transform, Elementwise) and transform.damped and transform.plain_step:
-            return "adam"
-        if isinstance(transform, Orthogonal):
-            return "muon"
+    if optimizer.manifold_for(param, geometry) is None and transform.step_form is not None:
+        return transform.step_form
     return Unavailable(f"no first-step coefficient for transform {transform!r} of parameter {param.name}")
 
 

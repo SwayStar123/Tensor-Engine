@@ -245,17 +245,25 @@ def _uses_executed_linear(uses) -> bool:
     return len(uses) == 1 and executes_plain_linear(uses[0])
 
 
-def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_stated: Stated,
+_ROWS_LEAVE = Obligation(Outcome.UNDETERMINED, "the executed rows leave the Newton-Schulz output's row space, which "
+                                                "rules A and B need (`Transform.keeps_row_space`)")
+
+
+def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, kept: bool, frame_stated: Stated,
              single_plain_linear_use: bool) -> Obligation:
     if frame.le(r):
         if flat:
             return Obligation(Outcome.CONDITIONAL, "a flat saturated update spans a fixed share of the frame's "
                                                    "directions (all of them when fan-out >= fan-in)",
                               (ROW_SPACE_SHARE, NORMALISATION_FLOOR))
+        if not kept:
+            return _ROWS_LEAVE
         lower, upper = CAPTURE_FRAME.value("lower"), CAPTURE_FRAME.value("upper")
         return Obligation(Outcome.CONDITIONAL, f"the update's rows lie in the frame (rule A: kappa_in >= {lower ** 2} "
                                                f"c v0^2 / r, <= {upper ** 2})", (frame_stated, NORMALISATION_FLOOR))
     correction = (frame - r) / 2
+    if law in (Law.FRAME, Law.MEAN) and not kept:
+        return _ROWS_LEAVE
     if law is Law.FRAME:
         return Obligation(Outcome.CONDITIONAL, "a fixed dictionary frame (rule A)", (DICTIONARY_GAP, NORMALISATION_FLOOR))
     if law is Law.DIFFUSE:
@@ -292,8 +300,6 @@ def _nesterov_momentum(filt) -> float | None:
 
 
 def _persistence(law: Law, drift: str, spans: bool, filt) -> Obligation:
-    if filt is None:
-        return Obligation(Outcome.UNDETERMINED, "the transform is not executed: it has no momentum filter to bound")
     if not filt.tails and len(filt.taps) == 1:
         return Obligation(Outcome.DERIVED, "no momentum: every update is a first update")
     if spans:
@@ -331,7 +337,7 @@ def _depth_axes(graph: Graph) -> dict[str, Mono]:
 
 
 def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None]) -> dict[str, Capture]:
-    from .calculus import FLAT_SPECTRUM
+    from .assumptions import Structure
     from .onset import invariances
     from .param_geometry import param_geometry
     from .primitives import of
@@ -350,8 +356,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
         if not (p.trainable and p.is_matrix and updates.get(name) is not None):
             continue
         transform = optimizer.transform_for(p, geometry[name])
-        stated = transform.assumptions_for(updates[name])
-        if contract not in stated:
+        if contract not in optimizer.assumptions_for(p, geometry[name], updates[name]):
             continue
         uses = [op for op in graph.ops if op.param is p]
         leading = _leading([(laws[op.inputs[0].name], law_stated[op.inputs[0].name]) for op in uses],
@@ -372,14 +377,17 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
                                       "graph onto one (Graph.along)")
         else:
             r, frame = ranks
-            flat = FLAT_SPECTRUM in stated
+            flat, kept = transform.structure == Structure.FLAT, transform.keeps_row_space
             single_plain_linear_use = _uses_executed_linear(uses)
-            own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP, single_plain_linear_use)
-            population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP, single_plain_linear_use)
-            filt = momentum_filter(transform) if transform.has_momentum_filter else None
-            persistence = _persistence(law, drift, g.read_fan_in.le(frame), filt)
+            own = _capture(frame, r, law, null, flat, kept, OWN_FRAME_GAP, single_plain_linear_use)
+            population = _capture(g.read_fan_in, r, law, null, flat, kept, DICTIONARY_GAP, single_plain_linear_use)
+            persistence = _persistence(law, drift, g.read_fan_in.le(frame), momentum_filter(transform))
         if name not in depth:
             depth_obligation = None
+        elif not transform.keeps_row_space:
+            depth_obligation = Obligation(
+                Outcome.UNDETERMINED, f"depth {depth[name]}: the first update is not the Newton-Schulz output up to a "
+                                      f"left map, whose descent {CAPTURE_DESCENT.name} bounds")
         elif name in graph.depth_tied:
             depth_obligation = Obligation(
                 Outcome.UNDETERMINED,

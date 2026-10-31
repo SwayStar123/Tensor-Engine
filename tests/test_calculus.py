@@ -386,8 +386,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
     from tensor_engine.calculus import (FACTORED_SECOND_MOMENT, FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE,
-                                        ORTHOGONAL_SATURATED_BRANCH, POST_FILTER_NORMALISATION_MEMORY, Elementwise,
-                                        Grafted, Kronecker)
+                                        ORTHOGONAL_SATURATED_BRANCH, POST_FILTER_NORMALISATION_MEMORY,
+                                        UNCERTIFIED_INPUT_CAPTURE, Elementwise, Grafted, Kronecker)
     orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
@@ -407,8 +407,10 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
 
     assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
                                 ATTAINED_STEP_MAGNITUDE)
+    # on the sphere the retraction leaves Muon's row space: its capture is the uncertified one
     assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
-                                                   POST_FILTER_NORMALISATION_MEMORY, *orthogonal)
+                                                   POST_FILTER_NORMALISATION_MEMORY, FLAT_SPECTRUM,
+                                                   ORTHOGONAL_SATURATED_BRANCH, UNCERTIFIED_INPUT_CAPTURE)
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_MEMORY)
     assert transforms(Chain(Kronecker())) == (ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
@@ -598,16 +600,16 @@ def test_momentum_forms_declare_their_executed_filter(form):
     assert Identity().momentum_filter((mu, 0.99)) == Momentum.HEAVY_BALL.filter(mu)
 
 
-def test_every_executed_variant_declares_whether_it_has_a_filter():
-    """`has_momentum_filter` is declared: a declaring transform returns its filter, any other refuses (a graft)."""
+def test_every_executed_variant_states_its_filter_and_a_grafts_is_its_directions():
+    """Every executed variant states its momentum filter; a graft's executed rows are its direction's (a positive
+    multiple each step), so its filter is the direction's."""
     from tensor_engine.calculus import Elementwise, Grafted, Orthogonal, executed_transforms
     from tensor_engine.linear_filter import Filter
     from tensor_engine.update_norms import UnitRMS
-    for transform in (*executed_transforms(), Grafted(Identity(), Orthogonal()),
-                      UnitRMS(Grafted(Elementwise(), Orthogonal()), by="actual")):
-        if transform.has_momentum_filter:
-            assert isinstance(transform.momentum_filter((0.9, 0.99)), Filter), transform.name
-        else:
-            with pytest.raises(NotImplementedError):
-                transform.momentum_filter((0.9, 0.99))
-    assert not Grafted(Identity(), Orthogonal()).has_momentum_filter and Orthogonal().has_momentum_filter
+    betas = (0.9, 0.99)
+    for transform in executed_transforms():
+        assert isinstance(transform.momentum_filter(betas), Filter), transform.name
+    muon = Orthogonal().momentum_filter(betas)
+    assert muon != Identity().momentum_filter(betas)
+    assert Grafted(Identity(memory_class="fixed"), Orthogonal()).momentum_filter(betas) == muon
+    assert UnitRMS(Grafted(Elementwise(memory_class="fixed"), Orthogonal()), by="actual").momentum_filter(betas) == muon

@@ -15,7 +15,7 @@ from typing import Mapping, Sequence
 import torch
 from torch import Tensor, nn
 
-from .calculus import Elementwise, Identity, Transform, group_transform
+from .calculus import StepForm, Transform, group_transform
 
 
 Gradient = Mapping[nn.Parameter, Tensor]
@@ -88,9 +88,9 @@ def _metric_diagonal(parameter: nn.Parameter, group: dict, optimizer) -> Tensor 
         raise ValueError(f"unknown metric {metric!r}")
     if "transform" in group or "direction" in group:
         transform = group_transform(group)
-        if isinstance(transform, Identity):
+        if transform.step_form is StepForm.SGD:
             return None
-        if isinstance(transform, Elementwise) and transform.damped and transform.plain_step:
+        if transform.step_form is StepForm.ADAM:
             return _adam_metric(parameter, group, optimizer)
         raise ValueError(f"the {transform.name} update is not a fixed diagonal quadratic metric, so B_noise is "
                          "undefined for it; pass metric=<a parameter-to-diagonal mapping> to choose one")

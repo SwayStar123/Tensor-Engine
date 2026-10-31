@@ -84,7 +84,10 @@ def test_unit_rms_settings_and_registry():
     assert transform_named("muon_rms") == UnitRMS() and "balanced" in [t.name for t in executed_transforms()]
     assert transform_named("muon_rms", gamma=0.18, momentum=0.9) == UnitRMS(Orthogonal(momentum=0.9), 0.18)
     assert UnitRMS().vectors() == Elementwise(memory_class="fixed") and UnitRMS().transposed() == UnitRMS()
-    assert not UnitRMS(Elementwise()).executable and UnitRMS(Elementwise(), by="actual").executable
+    assert not UnitRMS(Elementwise()).executable
+    assert UnitRMS(Elementwise(memory_class="fixed"), by="actual").executable
+    with pytest.raises(ValueError, match="incompatible memory classes slow, fixed"):
+        UnitRMS(Elementwise(), by="actual")     # the measured RMS normalises after the filter: fixed memory
     with pytest.raises(ValueError, match="by="):
         UnitRMS(by="frobenius")
 
@@ -487,7 +490,8 @@ def test_post_moment_rules_and_settings():
         PostSecondMoment(block="row")
     with pytest.raises(ValueError, match="one of"):
         PostSecondMoment(block="factored")
-    assert PostSecondMoment(block="rows").transposed() == PostSecondMoment(block="columns")
+    # stored transposed: the logical block, executed on the stored columns (tests/test_attained_step.py)
+    assert PostSecondMoment(block="rows").transposed() == PostSecondMoment(block="rows", flipped=True)
     assert PostSecondMoment().memory_class == "fixed" and PostSecondMoment().vectors() == Elementwise(memory_class="fixed")
     with pytest.raises(ValueError, match="incompatible memory"):
         PostSecondMoment(Elementwise())

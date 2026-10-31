@@ -19,7 +19,7 @@
   times sqrt(row length) (unit row RMS). A diagonal rescaling of its input (rank preserved), unit-RMS rows,
   degree-0 homogeneous; a sign outer product on a rank-one gradient (`claims.BALANCED_*`).
 * `PostSecondMoment(inner, block, beta)`: the inner transform's output divided by the root of a running second moment
-  of that output, averaged over a block of entries (`calculus.Blocks`: each entry, or each row, NorMuon's
+  of that output, averaged over a block of entries (`calculus.SecondMoment`'s entry, rows or columns: NorMuon's
   neuron): degree-0 homogeneous, O(1) entries whatever the inner's scale. Its eps tracks the inner's entries.
   NorMuon and AdaMuon are compositions (`NORMUON`, `ADAMUON`): Muon (AdaMuon: `SignOrthogonal`, of Sign(M)), this
   normaliser, then ``UnitRMS(by="actual")`` (their 0.2 sqrt(mn) / ||O||_F).
@@ -34,9 +34,9 @@ import dataclasses
 import math
 from dataclasses import dataclass
 
-from .assumptions import USES_RANK, Stated, Structure
-from .calculus import (ORTHOGONAL_SATURATED_BRANCH, UNCERTIFIED_INPUT_CAPTURE, Blocks, Chain, Elementwise, MemoryClass,
-                       Momentum, Orthogonal, Transform, Wrapper, _linear_map)
+from .assumptions import ATTAINED_STEP_MAGNITUDE, USES_RANK, Stated, Structure
+from .calculus import (ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Chain, Elementwise, MemoryClass, Momentum,
+                       Orthogonal, SecondMoment, Transform, Wrapper, _entails_attainment, _inner, _linear_map)
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
@@ -66,10 +66,12 @@ class UnitRMS(Wrapper):
     inner: Transform = Orthogonal()
     gamma: float = 0.2
     by: str = "shape"
+    keeps_row_space = _inner("keeps_row_space")     # a positive scalar multiple of the inner's step
 
     def __post_init__(self):
         if self.by not in ("shape", "actual"):
             raise ValueError(f"UnitRMS by={self.by!r}: 'shape' or 'actual'")
+        super().__post_init__()
 
     @property
     def name(self):
@@ -171,8 +173,10 @@ class Clipped(Wrapper):
     d: float = 1.0
     entrywise = False
     own_assumptions = (UPDATE_CLIPPING,)
+    keeps_row_space = _inner("keeps_row_space")     # a positive scalar multiple of the inner's step
 
     def __post_init__(self):
+        super().__post_init__()
         if self.d <= 0:
             raise ValueError(f"Clipped d={self.d}: a positive threshold")
         if self.inner.weight_relative:      # an absolute threshold on a step sized by the weight: clip, then rescale
@@ -238,7 +242,6 @@ class Balanced(Transform):
     iterations: int = 11
     memory_class = MemoryClass.FIXED
     side: str = "in"
-    has_momentum_filter = True
     executable = True
     normalises_after_filter = True
     output_homogeneity = (0, 0)
@@ -332,11 +335,9 @@ class Balanced(Transform):
 SIGN_FULL_RANK = Stated(
     "sign_full_rank",
     "Newton-Schulz of Sign(M) is flat over min(fan_in, fan_out) directions once M holds two or more rank-one terms "
-    "(uses, or momentum history), whose mixed modes it lifts (participation 0.4 n to 0.55 n for two terms, n = 64, "
-    "256) while they stay above its crossover s* = 1.5e-3 (p(s*) = 0.68). Two terms make Sign(M) a square wave in the "
-    "angle, k-th mode 2 / (pi k) (odd k, twice) at any width: 424 = 2 / (pi s*) modes lift, so flatness ends near n = "
-    "10^3 (fraction 0.10 at n = 4096; four terms: 0.71; tests/test_update_norms.py). Beyond, the flat rule (emitted "
-    "at every width) is open.")
+    "(uses, or momentum history), whose mixed modes it lifts while they stay above its crossover: measured flat below "
+    "n ~ 10^3 (findings_log 2026-10-30, tests/test_update_norms.py). Beyond, the flat rule (emitted at every width) is "
+    "open.")
 SIGN_RANK_ONE_STEP = Stated(
     "sign_rank_one_step",
     "For M exactly rank one (one use, no momentum) Newton-Schulz of Sign(M) is the sign outer product, aligned on its "
@@ -358,11 +359,12 @@ class SignOrthogonal(Orthogonal):
     damped quantity ||Sign(M)||_F = sqrt(fan_in fan_out) does not depend on the gradient (degree 0, never damped by
     it). Rank: Sign(M) of a rank-one M is the sign outer product (`SIGN_RANK_ONE_STEP`); of two or more terms it is
     spread (`SIGN_FULL_RANK`), so "auto" resolves to "full" unless there is one use and no momentum; a growing rank
-    cap R is refused (Sign does not keep it). Its rows leave M's row space, so its input capture is stated, not
-    certified (`UNCERTIFIED_INPUT_CAPTURE`). Not a variant on its own (`ADAMUON`)."""
+    cap R is refused (Sign does not keep it). Its rows leave M's row space: its capture certificate has only the flat
+    saturated branch (`capture.py`). Not a variant on its own (`ADAMUON`)."""
     spectral = False                # Sign(M) mixes M's singular directions
     damping_homogeneity = (0, 0)
     keeps_row_space = False         # Newton-Schulz's input is Sign(M)
+    step_form = None
 
     def __post_init__(self):
         super().__post_init__()
@@ -380,7 +382,7 @@ class SignOrthogonal(Orthogonal):
     @property
     def assumes(self):
         regime = () if self.rank == "one" else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
-        return SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, ORTHOGONAL_SATURATED_BRANCH, UNCERTIFIED_INPUT_CAPTURE
+        return SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE
 
     def resolved(self, geometry):
         if self.rank != "auto":
@@ -433,6 +435,12 @@ ENTRY_MOMENTS_SPREAD = Stated(
     "entry_moments_spread",
     "Q / sqrt(V) per entry of a flat Q is sign-like: O(1) entries over min(fan_in, fan_out) directions, its part "
     "linear in Q flat and the rest full rank (`SIGN_FULL_RANK`).")
+UNIT_ROW_MOMENT = Stated(
+    "unit_row_moment",
+    "Newton-Schulz output of full row rank (counted rank = fan_out) has rows of norm fixed by its saturated branch's "
+    "band, so a rows block's V is (1 - beta^t) / fan_in up to a band constant: the post-moment's eps is a guard set by "
+    "its base constant and the step attains its magnitude.",
+    entails=(ATTAINED_STEP_MAGNITUDE,))
 ENTRY_REWEIGHT_ALIGNED = Stated(
     "entry_reweight_aligned",
     "Q / sqrt(V) per entry of an aligned Q is rank one only if Q's entries share one magnitude (Newton-Schulz of a "
@@ -443,39 +451,38 @@ ENTRY_REWEIGHT_ALIGNED = Stated(
 @dataclass(frozen=True)
 class PostSecondMoment(Wrapper):
     """Q'(G) = Q(G) / (sqrt(V) + eps), V <- beta V + (1 - beta) mean_block(Q(G)^2), zero-initialised and uncorrected as
-    NorMuon and AdaMuon publish it. ``block`` (`Blocks`): "entry" (AdaMuon), "rows" (NorMuon's neuron: an output
+    NorMuon and AdaMuon publish it. ``block`` (`SecondMoment`): "entry" (AdaMuon), "rows" (NorMuon's neuron: an output
     coordinate's fan-in vector) or "columns". ``beta``: its own (NorMuon's 0.95; fixed memory, composed with the
     inner's) or None, the inner filter's one geometric ratio (AdaMuon; several tails refused).
 
-    Entries are O(1), degree 0: |Q| <= sqrt(V / (1 - beta)), so |u| <= (1 - beta)^-1/2 per entry (per row RMS for row
-    blocks). Eps tracks sqrt(V) (the inner's entry scale) or, where smaller, the inner's damped quantity (one group
-    eps, `POST_MOMENT_SHARED_DAMPING`). A row or column block is a diagonal rescaling D Q or Q D (rank and cap kept;
-    flat under `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a
-    full-rank flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused; only D Q keeps the certified
-    capture (`keeps_row_space`). Its eps is a damping of its own
-    (``own_damping``): no inner assumption covers it, so the step rests on `attained step magnitude` whatever the
-    inner. Vectors run the inner's vector rule; the walk is the inner's, V read as slowly varying and even over
-    blocks (Adam's approximation)."""
+    Entries are O(1), degree 0 (|u| <= (1 - beta)^-1/2 per entry, per row RMS for rows). Eps tracks sqrt(V) or, where
+    smaller, the inner's damped quantity (`POST_MOMENT_SHARED_DAMPING`). A row or column block is D Q or Q D (rank and
+    cap kept, `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a full-rank
+    flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused. Its eps is a damping of its own, resting on
+    `attained step magnitude` unless V is deterministic (``unit_rows``, `UNIT_ROW_MOMENT`). Vectors run the inner's
+    vector rule; the walk is the inner's, V read as slowly varying and even over blocks (Adam's approximation)."""
     inner: Transform = Orthogonal()
-    block: Blocks = Blocks.ENTRY
+    block: SecondMoment = SecondMoment.ENTRY
     beta: float | None = 0.95
+    flipped: bool = False           # stored (in, out) (`transposed`): it executes the transposed block
+    unit_rows: bool = False         # set by `resolved`: the inner's rows have fixed norms (`Transform.unit_rows`)
     normalises_after_filter = True
     second_moment_normalised = True
-    own_damping = True
     output_homogeneity = (0, 0)
     stationary_response_degree = None
     weight_relative = False         # the division removes a weight-relative inner's scale
     null_from_start = False         # V's first steps (zero-initialised, uncorrected) are not modelled
-    early_steps_model = False
     spectral = False                # D Q is not U f(S) V^T
 
     def __post_init__(self):
-        try:
-            object.__setattr__(self, "block", Blocks(self.block))
-        except ValueError:
-            raise ValueError(f"PostSecondMoment block {self.block!r}: one of {[b.value for b in Blocks]}") from None
-        self._check_memory_class()
-        if self.block is Blocks.ENTRY and self.inner.structure == Structure.FLAT and self.inner.cap is not None:
+        blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)
+        object.__setattr__(self, "block", SecondMoment(self.block) if self.block in blocks else self.block)
+        if self.block not in blocks:
+            raise ValueError(f"PostSecondMoment block {self.block!r}: one of {[b.value for b in blocks]}")
+        super().__post_init__()
+        if self.unit_rows and self.block is not SecondMoment.ROWS:
+            raise ValueError(f"transform {self.name}: unit_rows makes a rows block's V deterministic, not this block's")
+        if self.block is SecondMoment.ENTRY and self.inner.structure == Structure.FLAT and self.inner.cap is not None:
             raise ValueError(f"PostSecondMoment of {self.inner.name} with rank cap {self.inner.cap}: an entrywise "
                              "division of a rank-capped flat update is not derived")
 
@@ -489,24 +496,32 @@ class PostSecondMoment(Wrapper):
 
     @property
     def entrywise(self):
-        return self.block is Blocks.ENTRY and self.inner.entrywise
+        return self.block is SecondMoment.ENTRY and self.inner.entrywise
 
     @property
     def keeps_row_space(self):
-        # one statistic per row of the (fan_out, fan_in) view the rules read (`transposed`, for execution, swaps it)
-        return self.inner.keeps_row_space and self.block is Blocks.ROWS
+        return self.inner.keeps_row_space and self.block is SecondMoment.ROWS    # D Q: a left diagonal map
 
     @property
     def damping_homogeneity(self):
         return self.inner.output_homogeneity        # sqrt(V) scales like the inner's output
 
+    def needs_attained_step(self, capture_kept=True):
+        return not _entails_attainment(self.own_assumptions)    # its own eps damps the step whatever the inner
+
+    def resolved(self, geometry):
+        inner = self.inner.resolved(geometry)
+        unit_rows = self.block is SecondMoment.ROWS and inner.unit_rows(geometry)
+        return dataclasses.replace(self, inner=inner, unit_rows=unit_rows)
+
     @property
     def own_assumptions(self):
         if self.inner.structure == Structure.FLAT:
-            shape = ENTRY_MOMENTS_SPREAD if self.block is Blocks.ENTRY else BLOCK_MOMENTS_COMPARABLE
+            shape = ENTRY_MOMENTS_SPREAD if self.block is SecondMoment.ENTRY else BLOCK_MOMENTS_COMPARABLE
         else:
-            shape = ENTRY_REWEIGHT_ALIGNED if self.block is Blocks.ENTRY else None
-        return (POST_MOMENT_SHARED_DAMPING,) + (() if shape is None else (shape,))
+            shape = ENTRY_REWEIGHT_ALIGNED if self.block is SecondMoment.ENTRY else None
+        unit = (UNIT_ROW_MOMENT,) if self.unit_rows else ()
+        return (POST_MOMENT_SHARED_DAMPING,) + (() if shape is None else (shape,)) + unit
 
     def entry(self, g, fi, fo):
         return ONE      # |Q| <= sqrt(V / (1 - beta)), so |u| <= (1 - beta)^-1/2 per entry (row RMS for rows): O(1), degree 0
@@ -532,7 +547,7 @@ class PostSecondMoment(Wrapper):
         return self.inner.vectors()
 
     def transposed(self):
-        return dataclasses.replace(self, inner=self.inner.transposed(), block=self.block.transposed())
+        return dataclasses.replace(self, inner=self.inner.transposed(), flipped=not self.flipped)
 
     def early_steps(self, betas):
         return None
@@ -555,7 +570,7 @@ class PostSecondMoment(Wrapper):
 
         u = self._inner_step(g, state, t, betas, eps, weight)
         beta = self._beta(betas)
-        square = self.block.mean(u.square())
+        square = (self.block.transposed() if self.flipped else self.block).mean(u.square())
         if "v" not in state:
             state["v"] = torch.zeros_like(square)
         state["v"].mul_(beta).add_(square, alpha=1 - beta)
@@ -566,9 +581,9 @@ class PostSecondMoment(Wrapper):
 # sqrt(mn) / ||O||_F. AdaMuon (adamuon sec/1.intro.tex:26-44): heavy-ball momentum, NS(Sign(M)), entrywise second
 # moment with Muon's beta, the same alignment. The rank is derived ("auto"); the executed composites share the group's
 # one eps between Newton-Schulz and the normaliser.
-NORMUON_STEP = UnitRMS(PostSecondMoment(Orthogonal(rank="auto", form=Momentum.EMA), Blocks.ROWS), 0.2,
+NORMUON_STEP = UnitRMS(PostSecondMoment(Orthogonal(rank="auto", form=Momentum.EMA), SecondMoment.ROWS), 0.2,
                        by="actual")
-ADAMUON_STEP = UnitRMS(PostSecondMoment(SignOrthogonal(rank="auto", form=Momentum.HEAVY_BALL), Blocks.ENTRY,
+ADAMUON_STEP = UnitRMS(PostSecondMoment(SignOrthogonal(rank="auto", form=Momentum.HEAVY_BALL), SecondMoment.ENTRY,
                                         beta=None), 0.2, by="actual")
 NORMUON = Chain(NORMUON_STEP, "normuon")
 ADAMUON = Chain(ADAMUON_STEP, "adamuon")

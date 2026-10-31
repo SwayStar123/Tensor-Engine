@@ -972,10 +972,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - The capture ledger is certified for Nesterov filters only; `sum_k k |h_k|` for general filters needs a Lean proof.
     - Lean: no claims yet. Candidates: the trust-ratio norm identity, the rank-one exactness of the factored second
       moment, the AdEMAMix per-step bound, the MARS-approx kernel identity.
-    - Capture certificates read `Transform.keeps_row_space`; a manifold's tangent projection (`Sphere(MUON)`, per
-      matrix) subtracts a multiple of W and probably leaves the Newton-Schulz row space, but manifolds are not
-      transforms, so it is still certified. NorMuon states attainment though its rows block may only need the share
-      part (a size / share split of `attained step magnitude` would discharge the size by its exact RMS).
+    - Capture on a manifold is uncertified (`Manifold.keeps_row_space`): the retraction's radial term
+      -(<W, U>/r^2) W (Stiefel's -W sym(W^T U)/s^2, a binding ball clip) leaves U's row space, and no bound on its
+      share of the executed change exists. With one, a per-row sphere's normalised step on its out side (U D, column
+      norms) still leaves it: the stream side (`roles.stream_sides`) would then have to reach the derivation.
+    - NorMuon's rows moment is a deterministic guard only at full row rank (`UNIT_ROW_MOMENT`: fan_out <= fan_in and
+      rank cap >= fan_out); elsewhere it rests on attainment for want of a bound on the spread of Q's row leverages.
 
 ## P1 — the lr-free recipe
 
