@@ -165,10 +165,6 @@ theorem kr_dominantInputSize (op : OpInfo) : KR (dominantInputSize op) := by
 theorem kr_productDelta (a da b db : Option Exp) (g : Exp) : KR (productDelta a da b db g) := by
   unfold productDelta; kr_tac
 
-theorem kr_hyperMixed (op : OpInfo) (d : Option Exp) (devs means : List Exp) (g : Exp) :
-    KR (hyperMixed op d devs means g) := by
-  unfold hyperMixed; kr_tac
-
 theorem kr_residualFactor (op : OpInfo) (p : Option ParamScales) (k : Exp) : KR (residualFactor op p k) := by
   unfold residualFactor; kr_tac
 
@@ -212,6 +208,14 @@ theorem kr_claimValue (c : Claim) (name : String) : KR (c.value name) := by
 theorem kr_optTerm (ts : List Exp) : KR (optTerm ts) := by
   unfold optTerm
   split <;> first | exact kr_pure _ | exact kr_map _ (kr_oneTerm _)
+
+theorem kr_copyDeviation (env : Env) (input : Nat) (axis : String) : KR (env.copyDeviation input axis) := by
+  unfold Env.copyDeviation
+  kr_tac
+
+theorem kr_deviatingAlong (env : Env) (axis : String) : KR (env.deviatingAlong axis) := by
+  unfold Env.deviatingAlong
+  kr_tac
 
 theorem kr_claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
     KR (claimTerms c args present) := by
@@ -326,6 +330,9 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .emit channel e => by
     have := kr_eval env e
     simp only [eval]; kr_tac
+  | .deviation input axis => by
+    simp only [eval]
+    exact kr_bind (kr_copyDeviation env input axis) fun _ => kr_pure _
   | .acting parts init grown d => by
     simp only [eval]
     exact kr_bind (kr_evalParts env 0 parts) fun _ => kr_actOn _ _ _ _ _
@@ -382,6 +389,12 @@ theorem kr_holds (env : Env) : ∀ c : Cond, KR (holds env c)
     have := kr_eval env e
     simp only [holds]; kr_tac
   | .flag f => by simp only [holds]; exact kr_pure _
+  | .seen input axis => by
+    simp only [holds]
+    exact kr_bind (kr_copyDeviation env input axis) fun _ => kr_pure _
+  | .deviatingAlong axis => by
+    simp only [holds]
+    exact kr_deviatingAlong env axis
   | .strIn s values => by
     have := kr_envStr env s
     simp only [holds]; kr_tac
@@ -424,10 +437,9 @@ theorem kr_delta (op : OpInfo) (xs : List Exp) (ds : List (Option Exp)) (p : Opt
   have h13 := kr_rankOf
   have h14 := kr_updateGains
   have h15 := kr_propagationGain
-  have h17 := kr_hyperMixed
   kr_tac
   all_goals first
-    | exact h4 _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h15 _ _ _ | exact h17 _ _ _ _ _
+    | exact h4 _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h15 _ _ _
     | exact kr_runDelta op _ _ _ _ _
 
 /-- Every term at most `t` on every axis: so is their max. -/

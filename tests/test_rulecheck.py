@@ -60,7 +60,6 @@ NOT_YET_MODELLED_ACTIVATIONS = set()
 
 # (rule kind, upstream owner kind, attribute): outside the exponent protocol, explicitly tracked as a gap.
 NOT_MODELLED_UPSTREAM_ATTRIBUTES = {
-    ("delta_rule", "act", "fn"): "the upstream activation's contraction-gap diagnostic is not encoded",
     ("attend", "contract", "over"): "the upstream contracted-axis regime diagnostic does not change exponents",
 }
 

@@ -1,5 +1,4 @@
 /- The backward rule `rules.backward`: each input's gradient scale. Lean core only. -/
-import TensorEngine.Rules.Claims.CoefficientGradient
 import TensorEngine.Rules.Claims.WeightedSumVjp
 import TensorEngine.Rules.Gen
 
