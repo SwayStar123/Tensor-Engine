@@ -466,7 +466,6 @@ class PostSecondMoment(Wrapper):
     stationary_response_degree = None
     weight_relative = False         # the division removes a weight-relative inner's scale
     null_from_start = False         # V's first steps (zero-initialised, uncorrected) are not modelled
-    early_steps_model = False
     spectral = False                # D Q is not U f(S) V^T
 
     def __post_init__(self):

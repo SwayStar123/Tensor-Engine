@@ -49,7 +49,6 @@ class AdEMAMix(Wrapper):
     warmup: int = 0
     own_assumptions = (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND)
     null_from_start = False     # the slow EMA's first steps are not in Adam's early-step model
-    early_steps_model = False
 
     def __post_init__(self):
         if not (isinstance(self.inner, Elementwise) and self.inner.damped):
@@ -113,7 +112,6 @@ class Corrected(Wrapper):
     gain: float = 0.475
     own_assumptions = (MARS_APPROXIMATE,)
     null_from_start = False     # the uncorrected first step is not the stationary prefilter truncated at step 1
-    early_steps_model = False
 
     @property
     def name(self):

@@ -262,7 +262,6 @@ class Transform:
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
-    early_steps_model = False  # ``null_from_start`` rests on `early_steps`' model of its first steps on white gradients
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
     # a stock torch optimizer given the param group's lr, eps, betas and weight decay reproduces the step (SGD, Adam,
     # Lion: `Rule.plain_step`, codegen); not one with settings or state of its own (AdEMAMix, MARS, Muon, ...)
@@ -442,7 +441,6 @@ class Wrapper(Transform):
     executable = _inner("executable")
     entrywise = _inner("entrywise")
     null_from_start = _inner("null_from_start")
-    early_steps_model = _inner("early_steps_model")
     normalises_after_filter = _inner("normalises_after_filter")
     weight_relative = _inner("weight_relative")
     second_moment_normalised = _inner("second_moment_normalised")
@@ -760,10 +758,6 @@ class Elementwise(Transform):
         return self.moment.entrywise
 
     @property
-    def early_steps_model(self):
-        return self.damped and self.moment.entrywise
-
-    @property
     def output_homogeneity(self):
         return (1, -1) if self.damped else (0, 0)
 
@@ -943,7 +937,7 @@ class Elementwise(Transform):
         from the executed bias-corrected EMAs, exactly for the first steps (`adam_noise`). Lion has no second
         moment: its stationary map is exact from step 0. The factored and block estimators' early steps are not
         modelled (`null_from_start` is False)."""
-        if not self.early_steps_model:
+        if not (self.damped and self.moment.entrywise):
             return None
         from . import adam_noise
         betas = (float(betas[0]), float(betas[1]))
