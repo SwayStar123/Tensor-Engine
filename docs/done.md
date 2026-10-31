@@ -1,11 +1,12 @@
 # Done
-- **Task 44: a pre-norm transformer trained under Adam, every layer (2026-10-31; findings too).** A generic IR for
+- **Task 44: a pre-norm transformer trained under Adam: W_O and W_down learn in every layer (2026-10-31; findings too).** A generic IR for
   Adam-trained networks (`Proofs/AdamNet/`): executed run = compiled GenX program (`Net.exec_eq`), limits of moments,
   degree-1 row averages and own updates with no pivot or rank hypothesis (`Net.mom_limit`, `avg_limit`, `own_limit`),
   continuity of the limit in the lr scale (`Net.ownDir_cont`), a table-checked sign-parity principle (`mStar_odd`). The
   L-layer, H-head pre-norm transformer (causal softmax, MLP, RMS gains, trained embedding and readout, the engine's Adam
-  exponents) is one instance (`Transformer/`): its executed run equals the IR's (`transformer_adam_executed`); it
-  converges to its TP limit for every L, H, T (`transformer_adam_limit`); below an η₀ every layer's W_O and W_down, the
+  exponents) is one instance (`Transformer/`): its executed run equals the IR's (`transformer_adam_executed`); its
+  limit exists for every L, H, T (`transformer_adam_limit`) and is the frozen-ideal TP limit
+  (`transformer_adam_limit_program`); below an η₀ every layer's W_O and W_down, the
   embedding, final gain and readout move by Θ(1) at every step 1..T at the witness (`transformer_adam_feature_learning`);
   W_Q / W_K get no step-1 update (`transformer_adam_qk_step1_law`). Fixed L: no depth exponent is verified.
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
