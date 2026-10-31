@@ -247,6 +247,25 @@ def test_pins(build, free, pinned):
     assert [g.params for g in directions(build(True), ADAM)] == pinned
 
 
+def single_entry(sized: bool):
+    """A one-entry gain s between W_in and a norm: of shape () or, ``sized``, (1,)."""
+    g = Graph()
+    d, one = g.dim("d", width=1), g.dim("one", base_size=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (d, one) if sized else d, "W_in")
+    h = g.gain(h, "s", (one,) if sized else ())
+    g.loss(g.linear(g.norm(h, "n", gain=False, over=h.dims), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("sized", [False, True])
+def test_a_lone_single_entry_parameter_is_no_gauge(sized):
+    """s alone is a rescaling the loss ignores, but s dL/ds = 0 makes its gradient zero: nothing drifts, whatever its
+    shape; W_in's scale is reported."""
+    graph = single_entry(sized)
+    assert graph.params["s"].shape == ((graph.dims["one"],) if sized else ())
+    assert [f.params for f in gauges(graph, sizes={"one": 1})] == [("W_in",)]
+
+
 def sliced(back_only):
     """Two maps of one input concatenated, read through a norm; ``back_only``: only the second's half is read."""
     g = Graph()

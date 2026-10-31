@@ -85,8 +85,8 @@ def gauges(graph: Graph, optimizer, ignored: Iterable[str] = ()) -> list[Gauge]:
     for rows in _components(reduced[:len(pivots)]):
         vectors = [dict(zip(names, row)) for row in _elementary(rows, moves)]
         support = sorted(p for p in names if any(v[p] for v in vectors))
-        if len(support) == 1 and not graph.params[support[0]].shape:
-            continue        # a scalar s alone: s dL/ds = 0 makes its gradient zero, so nothing drifts
+        if len(support) == 1 and all(d.extent == 1 for d in graph.params[support[0]].shape):
+            continue        # one entry s alone: s dL/ds = 0 makes its gradient zero, so nothing drifts
         stated = {s: None for statements, form in assumed if any(_dot(form, v) for v in vectors) for s in statements}
         scopes = tuple(STREAM if any(_dot(form, v) for form in stream_forms) else
                        LAYER if streams and all(p in in_block for p, x in v.items() if x) else None for v in vectors)
