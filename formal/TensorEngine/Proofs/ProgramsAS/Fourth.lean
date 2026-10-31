@@ -1,7 +1,9 @@
 /- Fourth-moment law of large numbers with the explicit m⁻² rate, for iid samples in any measurable space:
    E (Σ_{i<k} X_i)⁴ = k m₄ + 3 k (k-1) m₂² for independent centred X_i in L⁴, then Markov on the fourth power.
    The rate is summable in m, which is what Borel–Cantelli needs. -/
-import Mathlib
+import Mathlib.Analysis.PSeries
+import Mathlib.Probability.Independence.Integration
+import Mathlib.Probability.Moments.Variance
 
 open MeasureTheory ProbabilityTheory
 

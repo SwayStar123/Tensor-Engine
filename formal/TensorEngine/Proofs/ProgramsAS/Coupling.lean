@@ -1,4 +1,6 @@
-import Mathlib
+import Mathlib.MeasureTheory.Order.Group.Lattice
+import Mathlib.Probability.BorelCantelli
+import Mathlib.Probability.ProductMeasure
 
 /-!
 # Complete convergence versus almost-sure convergence under a coupling
