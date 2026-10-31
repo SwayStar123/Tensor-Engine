@@ -66,9 +66,11 @@ abbrev rPivot (u : ℕ) : ℝ :=
 
 variable {act dact dl ρ s η}
 
+/-- Scaling use 5 by 1 leaves σ ≡ 1. -/
 lemma update_one : Function.update (fun _ : ℕ => (1 : ℝ)) 5 1 = fun _ => 1 := by
   simp
 
+/-- Below the rewritten use, P′ and P have the same inputs. -/
 lemma rPhi_lt {k : ℕ} (hk : k < 5) (m v : Fin k → ℝ) :
     rPhi act dact dl ρ s η k m v = mlpPhi act dact dl ρ s η k m v := by
   simp [NoRank.rewritePhi, NoRank.rewritePsi, hk.ne, NoRank.scaleAt_of_le 5 _ hk.le]
@@ -90,6 +92,7 @@ lemma rPhi_five (m v : Fin 5 → ℝ) : rPhi act dact dl ρ s η 5 m v = eg v 2 
 
 /-! ### Limit pivots of P′ -/
 
+/-- In P′ the G-vars of uses 0 and 2 (unit input) are their own Gaussian coordinates. -/
 lemma zG_rewritten_first {K u : ℕ} (hu : u = 0 ∨ u = 2) {m : ℕ} (hm : u + 1 ≤ m) (ξ : Fin m → ℝ) :
     zG mlpMat mlpTr (fun _ => 1) (rPhi act dact dl ρ s η) m (rTheta act dact dl ρ s η K m) ξ ⟨u, hm⟩ = ξ ⟨u, hm⟩ :=
   zG_first_unit mlpMat mlpTr (fun _ => 1) _ (rPsi act dact dl ρ s η) (mlp_first_use hu)
@@ -134,8 +137,8 @@ lemma act_zero_of_pivot3 (hφ : JointPL (rPhi act dact dl ρ s η))
 /-- The limit G-var coefficient L*_33 of use 3 read at stage 5 is its pivot. -/
 lemma pg_three_eq_pivot :
     pg (rTheta act dact dl ρ s η 7 5) 0 3 3 = rPivot act dact dl ρ s η 3 := by
-  rw [pivotStar_first _ _ _ _ _ (show 3 < 5 by decide) (mlp_first_cls (by simp)),
-    cholRec_first _ _ (mlp_first_cls (by simp))]
+  rw [pivotStar_first _ _ _ _ _ (show 3 < 5 by decide) (mlp_first_cls (by simp))]
+  exact (cholRec_first _ _ (mlp_first_cls (by simp))).symm
 
 /-! ### Empirical pivots of P′ -/
 
@@ -150,13 +153,13 @@ abbrev rG (act dact dl : ℝ → ℝ) (ρ s η : ℝ) (k : ℕ) : Fin n → Fin 
 /-- The empirical pivot of a first use is the root of the mean square of its input. -/
 lemma empPivot_first {u : ℕ} (hu : u = 3 ∨ u = 5) :
     empPivot mlpMat mlpTr (fun _ => 1) (rPhi act dact dl ρ s η) (rPsi act dact dl ρ s η) n u Ws
-      = Real.sqrt (ip (xin (rX act dact dl ρ s η)
-          (rG Ws act dact dl ρ s η u) u) (xin (xM (fun _ => 1) (rPhi act dact dl ρ s η)
-          (rPsi act dact dl ρ s η)) (rG Ws act dact dl ρ s η u) u)) := by
+      = Real.sqrt (ip (xin (rX act dact dl ρ s η) (rG Ws act dact dl ρ s η u) u)
+          (xin (rX act dact dl ρ s η) (rG Ws act dact dl ρ s η u) u)) := by
   unfold empPivot
   rw [cholRec_first _ _ (mlp_first_cls (by tauto))]
   rfl
 
+/-- A first use with a zero executed input has a zero empirical pivot. -/
 lemma empPivot_eq_zero {u : ℕ} (hu : u = 3 ∨ u = 5)
     (h : xin (rX act dact dl ρ s η) (rG Ws act dact dl ρ s η u) u = 0) :
     empPivot mlpMat mlpTr (fun _ => 1) (rPhi act dact dl ρ s η) (rPsi act dact dl ρ s η) n u Ws = 0 := by
