@@ -408,28 +408,63 @@ def test_a_weight_shared_with_an_op_outside_the_block_is_one_source_across_layer
     assert [str(c) for c in correlated_operands(g)[0]] == [_correlated("res", "residual", "stream", "branch", "W_s")]
 
 
-def _rolled_stream():
-    """A block rolling the stream's features by 1/16: its writes reach every coordinate after 16 layers."""
+def _rolled_stream(width: int = 16, halves: bool = False):
+    """A block rolling the stream's features by one: its writes reach every coordinate after ``width`` layers.
+    ``halves``: the final norm's halves also contract (a CLT sum `apart` decides)."""
     from fractions import Fraction
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
     g = Graph()
-    vocab, d = g.dim("vocab"), g.dim("d", width=1, base_size=16)
-    head, tail = g.dim("head", width=1, base_size=1), g.dim("tail", width=1, base_size=15)
+    vocab, d = g.dim("vocab"), g.dim("d", width=1, base_size=width)
+    head, tail = g.dim("head", width=1, base_size=1), g.dim("tail", width=1, base_size=width - 1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "W_e"), "stream", depth=Mono.of(depth=1))
     hn = g.norm(h, "ln", gain=False)
-    rolled = g.concat([g.slice(hn, (tail,), "rest", select={0: (Fraction(1, 16), Fraction(1))}),
-                       g.slice(hn, (head,), "first", select={0: (Fraction(0), Fraction(1, 16))})], (d,), "rolled")
+    one = Fraction(1, width)
+    rolled = g.concat([g.slice(hn, (tail,), "rest", select={0: (one, Fraction(1))}),
+                       g.slice(hn, (head,), "first", select={0: (Fraction(0), one)})], (d,), "rolled")
     h = g.residual(h, g.mul(g.act(rolled, "tanh", name="t"), g.linear(hn, d, "W_g"), "branch"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head_out"))
+    hf = g.norm(h, "ln_f", gain=False)
+    g.loss(g.linear(hf, vocab, "head_out"))
+    if halves:
+        half = g.dim("half", width=1, base_size=width // 2)
+        x1 = g.slice(hf, (half,), "x1", select={0: (Fraction(0), Fraction(1, 2))})
+        x2 = g.slice(hf, (half,), "x2", select={0: (Fraction(1, 2), Fraction(1))})
+        g.loss(g.softmax(g.contract(x1, x2, (half,), "scores", scale=None), "probs"))
     return g
 
 
-def test_a_rolled_stream_reaches_its_exact_fixed_point():
-    """The roll's writes reach every coordinate after 16 layers: the sweep follows them to the exact fixed point."""
+def test_a_rolled_stream_s_branch_reads_the_stream():
+    """The roll's writes reach every coordinate: the branch and the stream read W_e at one coordinate."""
     found, stated = correlated_operands(_rolled_stream())
     assert [str(c) for c in found] == [_correlated("res", "residual", "stream", "branch", "W_e")]
     assert stated == (noncancelling(found),)
+
+
+def test_a_stream_still_changing_at_the_sweep_budget_only_refuses(monkeypatch):
+    """At width 64 the roll would need 127 sweeps: after SWEEP_BUDGET its still-changing source is undetermined, read
+    as meeting every entry (constants reject); a CLT sum `apart` would decide from it refuses."""
+    from tensor_engine.errors import DerivationError
+    sweeps = []
+    original = provenance._sweep
+
+    def counted(*args):
+        sweeps.append(1)
+        return original(*args)
+    monkeypatch.setattr(provenance, "_sweep", counted)
+    graph = _rolled_stream(64)
+    found, _ = correlated_operands(graph)
+    assert len(sweeps) == provenance.SWEEP_BUDGET + 1
+    assert provenance.init_provenance(graph).unsettled == {"stream": ["W_e"]}
+    (record,) = found
+    assert str(record) == _correlated("res", "residual", "stream", "branch", "W_e") and not record.uncorrelated
+    derivation = derive_for(graph, ADAM)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
+                       Shape({"vocab": 16, "d": 64, "head": 1, "tail": 63}, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
+    with pytest.raises(NotImplementedError, match=r"^res: residual .* init moment has no rule"):
+        model.predicted_rms(2)
+    with pytest.raises(DerivationError, match=r"^lineage of stream stream does not settle within 16 sweeps: sources "
+                                              r"W_e undetermined, which scores's coherence reads$"):
+        provenance.init_provenance(_rolled_stream(64, halves=True))
 
 
 def test_halves_a_block_never_mixes_contract_as_a_clt_sum():
@@ -513,7 +548,7 @@ def test_a_pretrained_sign_flip_does_not_make_a_contraction_a_clt_sum():
         (contraction,) = [c for c in provenance.init_coherence(graph) if c.kind == "contract"]
         return contraction.coherent, contraction.reason
     assert not scores()[0]
-    assert scores(pretrained=True) == (True, "pretrained a.weight, b.weight (no sign symmetry)")
+    assert scores(pretrained=True) == (True, "operands read pretrained a.weight, pretrained b.weight")
 
 
 def test_a_uniform_read_of_a_stack_every_layer_writes_through_tied_weights_is_refused():
@@ -624,7 +659,7 @@ def test_a_packed_projection_s_query_and_key_rows_contract_as_a_clt_sum():
     assert not packed.coherent and "other entries of packed.weight" in packed.reason
     assert contraction(lambda m, x: (m.a(x), m.a(x))).coherent
     frozen_packed = contraction(lambda m, x: m.packed(x).chunk(2, -1), _frozen_packed, pretrained=True)
-    assert frozen_packed.coherent and frozen_packed.reason == "operands share inp.weight, packed.weight (pretrained)"
+    assert frozen_packed.coherent and frozen_packed.reason == "operands share inp.weight, pretrained packed.weight"
 
 
 def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
@@ -672,3 +707,24 @@ def test_a_pretrained_zero_initialised_matrix_is_a_random_source():
         return "a.weight" in parity, SIMPLE_GIA_CHECK in of(op).stated(op)
     assert reading(_frozen_zero, pretrained=True) == (True, True)
     assert reading(_zero) == (False, False)
+
+
+@pytest.mark.parametrize("kind", ["delta_rule", "mix"])
+def test_a_sum_over_pretrained_operands_is_coherent_naming_them(kind):
+    """The delta rule's q . k and mix's weights . values over a growing dim, from pretrained projections: no sign
+    symmetry makes them odd, so they are coherent, and the reason names the pretrained sources."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    a, b = g.linear(x, d, "A"), g.linear(x, d, "B")
+    if kind == "delta_rule":
+        g.loss(g.delta_rule(a, b, g.linear(x, d, "V"), None, None, "scan"))
+        subject = "q and k"
+    else:
+        g.loss(g.mix(a, b, d, "sum"))
+        subject = "weights and values"
+    g.freeze("A", "B", pretrained=True)
+    (contraction,) = [c for c in provenance.init_coherence(g) if c.kind == kind]
+    assert contraction.coherent
+    assert contraction.reason == f"{subject} share embed; {subject} read pretrained A, pretrained B"

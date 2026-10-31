@@ -268,7 +268,7 @@ class DeltaRule(Primitive):
                                                              q is k))
         return provenance.par_mul(s["v"], gates)           # the scores' LLN limit is deterministic
 
-    def change_coherence(self, op, trained, assumptions):
+    def change_coherence(self, op, trained, assumptions, zero):
         q, k = op.inputs[0], op.inputs[1]
         if not provenance.grows(q.dims[-1:]):
             return None

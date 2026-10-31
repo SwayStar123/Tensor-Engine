@@ -1469,9 +1469,8 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
     from .onset import onset
-    zero = {name for name, p in graph.params.items()
-            if (p.zero_init or (init or {}).get(name) == "zero") and not p.pretrained}
-    updates = onset(graph, zero).update
+    from .provenance import zero_params     # cycle: provenance imports solve
+    updates = onset(graph, zero_params(graph, init or {})).update
     by_param = {name: optimizer.assumptions_for(p, geometry[name], updates[name])
                 for name, p in graph.params.items() if p.trainable}
     for name, assumptions in _primitive_param_stated(graph).items():
@@ -1678,11 +1677,13 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     unknown = set(init) - set(graph.params)
     if unknown:
         raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
+    # the solver's zero init scales (a pretrained one's grown part is its init: `_build`)
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     _check_frozen(graph, zero)
     _check_averages(graph)
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
-    onset(graph, {z for z in zero if not graph.params[z].pretrained})   # raises DegenerateInit, a DerivationError
+    from .provenance import zero_params
+    onset(graph, zero_params(graph, init))    # raises DegenerateInit, a DerivationError
     if not pretrained:
         pretrained["factors"], pretrained["trained_with"] = {}, {}
         pretrained["pretraining"] = _pretraining(graph, given, init_independent_of, init, pretrained["factors"],
