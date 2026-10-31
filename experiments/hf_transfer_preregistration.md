@@ -168,3 +168,5 @@ engine coefficients (part of the treatment, not confounds); this asks whether th
   restart at 03:28 and resumed from the saved runs; `experiments/hf_transfer.py` is identical across the restart
   (4668d1d, 834fecb). Afterwards, 1055bfa changed reporting only (no gate for two-condition sweeps; tuned rows carry
   the fit's reason); no record or verdict changes.
+- Diagnostic: run 2026-10-31 at commit 129bb81 (clean; it differs from the code commit 21e5c4b only in
+  `docs/findings_log.md`), recorded in each run's `code` field.

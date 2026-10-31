@@ -49,10 +49,13 @@ parameters; 3 seeds everywhere; d 128 and d 512, L 2):
   in 3 of 3 paired seeds (+0.002 to +0.023); without clipping tuned SP's range widened (0.007 → 0.022) and its best lr
   moved (2^-11 → 2^-10.5). On ViT it trails tuned SP (+0.089 > 0.064; 3 of 3 seeds). Against μP-transfer it is within
   tolerance on both models yet better in 3 of 3 paired seeds (by 0.001-0.078); tuned engine vs tuned μP: -0.039 vs
-  0.042 and -0.022 vs 0.090. Both μP-family arms trail tuned SP on ViT; which coefficient causes it, and whether it
-  closes with training length, is not tested (engine and μP also differ in ε and ≥2-D decay: the engine keeps lr·wd
-  fixed in width).
-- Clipping medians above are pooled over every run; at the d 512 tuned-SP and μP points it binds on 84-92% (Llama)
+  0.042 and -0.022 vs 0.090. Both μP-family arms trail tuned SP on ViT.
+- Diagnostic (registered before its runs): the engine at ViT d 512 with SP's ε and SP's ≥2-D decay, all else the
+  engine's, 3 seeds: 1.722 ± 0.072, matching the engine (+0.002) and trailing tuned SP (+0.091; 3 of 3 seeds). ε and
+  matrix decay do not account for the ViT gap; the engine's init and per-group lr remain. Not tested: which of those,
+  and whether the gap closes with training length.
+- Every number here is printed by `python -m experiments.hf_transfer analyze` (with `--diagnostic` for the
+  diagnostic) from the run JSONs. Clipping medians above are pooled over every run; at the d 512 tuned-SP and μP points it binds on 84-92% (Llama)
   and 100% (ViT) of steps (Llama SP-transfer: 12%). The follow-up was designed after seeing the d 512 results, so it is post hoc against them,
   though registered before its own runs.
 - Along depth the engine beats tuned SP at L 8, under the confounded policies only.

@@ -209,7 +209,8 @@ optimal base lr stays within 0.75 octaves from width 64 to 512 (Llama 0.19; ViT 
 0.5-0.8 octaves per width doubling. Along depth (2 to 8) the engine stays within the thresholds, noise-limited on
 both; on Llama SP does too, and on ViT SP drifts 0.5 octaves per doubling, so depth separates the arms only on ViT and
 weakly. With no clipping and no 1-D decay in any arm, the transferred engine is within the registered tolerance of
-tuned SP at width 512 on Llama (though worse in all three paired seeds) and trails it by 5% on ViT, as μP does. These
+tuned SP at width 512 on Llama (though worse in all three paired seeds) and trails it by 5% on ViT, as μP does; on ViT
+the engine with SP's ε and matrix decay trails by the same amount. These
 runs are far below TP5's minimum scale (400 steps); details and confounds in `docs/findings_log.md` (2026-10-31).
 Reproduce (about 4.3 h, plus 2.8 h for the matched follow-up, on 4 CPU cores; the TinyStories V2 validation shard in
 the Hugging Face cache, CIFAR-10's python batches):
@@ -219,6 +220,8 @@ for s in W L; do python -m experiments.hf_transfer run --model llama --sweep $s 
 for s in W L; do python -m experiments.hf_transfer run --model vit --sweep $s --out results/hf_transfer --data <cifar-10-batches-py>; done
 python -m experiments.hf_transfer run --model llama --sweep W --followup --out results/hf_transfer_matched
 python -m experiments.hf_transfer run --model vit --sweep W --followup --out results/hf_transfer_matched --data <cifar-10-batches-py>
+python -m experiments.hf_transfer run --model vit --diagnostic --out results/hf_transfer_diag --data <cifar-10-batches-py>
+python -m experiments.hf_transfer analyze --diagnostic --out results/hf_transfer_diag --compare results/hf_transfer_matched
 for out in results/hf_transfer results/hf_transfer_matched; do python -m experiments.hf_transfer analyze --out $out && python -m experiments.hf_transfer plot --out $out; done
 ```
 
