@@ -8,8 +8,9 @@ from numpy.polynomial.legendre import leggauss
 from scipy.integrate import quad
 from scipy.special import ndtr
 
-from tensor_engine import newton_schulz, walk
+from tensor_engine import newton_schulz
 from tensor_engine.calculus import Orthogonal
+from tensor_engine.step_correlation import lag_correlation
 
 
 def _closed_moments(mu: float) -> tuple[float, float, float]:
@@ -64,8 +65,7 @@ def test_gaussian_sign_response_and_covariance_exponents():
 def test_muon_nesterov_filter_power_sums_match_executed_filter(mu, monkeypatch):
     """Closed moments and walk correlations use the transform's complete taps."""
     transform = Orthogonal(momentum=mu)
-    filt = walk.momentum_filter(transform, None)
-    a, c, r = filt
+    a, c, r = transform.momentum_filter(None)
     captured = []
 
     def capture(value, *, eps):
@@ -93,13 +93,7 @@ def test_muon_nesterov_filter_power_sums_match_executed_filter(mu, monkeypatch):
     assert tau == pytest.approx(math.fsum(w**3 for w in taps) / math.fsum(w**2 for w in taps) ** 1.5)
     assert n_cov_per_batch == pytest.approx(math.fsum(w**2 for w in taps) ** 2 / math.fsum(w**4 for w in taps))
 
-    kappa, ratio = walk.lag_correlation(*filt)
+    kappa, ratio = lag_correlation(a, c, r)
     for lag in (1, 2, 5):
         direct = math.fsum(taps[j] * taps[j + lag] for j in range(len(taps) - lag)) / brute[0]
         assert direct == pytest.approx(kappa * ratio**lag, rel=2e-11, abs=1e-15)
-
-    start, stop = 20_000, 20_006
-    indices = np.arange(stop - start)
-    distances = np.abs(np.subtract.outer(indices, indices))
-    stationary = np.where(distances == 0, 1.0, kappa * ratio**distances)
-    np.testing.assert_allclose(walk.filter_gram(filt, start, stop), stationary, rtol=2e-12, atol=1e-15)

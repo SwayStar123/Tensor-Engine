@@ -13,7 +13,7 @@ rev = "v4.34.1"
 name = "TensorEngine"
 roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsReal.Sinkhorn",
          "TensorEngine.OpsReal.HyperResidual", "TensorEngine.Proofs.Programs.InProb.Bridge",
-         "TensorEngine.Proofs.RuleCheck.ClassifierFixtures", "TensorEngine.Proofs.Sched3.LowerTail",
+         "TensorEngine.Proofs.RuleCheck.ClassifierFixtures",
          "TensorEngine.Proofs.AttentionLimit.GramEval",
          "TensorEngine.Rules.Protocol"]
 

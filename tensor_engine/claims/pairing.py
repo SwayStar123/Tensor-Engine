@@ -116,7 +116,7 @@ ADAM_FIRST_STEP_PAIRING = Claim(
                "eps) entrywise (exact), so <G_0, U_1>_F = sum G^2 / (|G| + eps) >= 0, > 0 whenever G_0 != 0, at least "
                "||G_0||_1 - nnz(G_0) eps (G^2/(|G|+eps) >= |G| - eps on nonzero entries, zero entries contribute 0; "
                "the weaker ||G_0||_1 - m n eps is kept as a corollary), and every nonzero entry with eps <= |G_ij| has |U_ij| >= 1/2 "
-               "and G_ij U_ij >= |G_ij| / 2. Without momentum (b1 = 0, as the schedule-free z step runs it) EVERY "
+               "and G_ij U_ij >= |G_ij| / 2. Without momentum (b1 = 0) EVERY "
                "step pairs entrywise: G_t U_{t+1} >= 0, > 0 where G_t != 0 (the denominator sqrt(V) + eps >= 0 whatever "
                "the past gradients); no lower bound relative to |G_t| holds then (a large past V shrinks the step). "
                "With b1 > 0, steps t >= 2 need not pair (`momentum_late_step_no_pairing`). In Lean 0/0 = 0; the "
