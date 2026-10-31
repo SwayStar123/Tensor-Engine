@@ -132,4 +132,74 @@ lemma one_add_norm_pow_le (Y : Fin B → ℝ) {v : ℝ} (hv : 1 ≤ v) (q : ℕ)
 
 end Vector
 
+section Moment
+
+variable {n B : ℕ} {ν : Fin n → Measure ℝ} [∀ i, IsProbabilityMeasure (ν i)] {c : NNReal}
+
+lemma continuous_wsum (X : Fin n → Fin B → ℝ) : Continuous (wsum X) :=
+  continuous_pi fun _ => continuous_finsetSum _ fun j _ => (continuous_apply j).mul continuous_const
+
+/-- Coordinate b of the weighted sum is sub-Gaussian with proxy (Σ_j ‖X_j‖²) c. -/
+lemma hasSubgaussianMGF_wsum (hν : ∀ i, HasSubgaussianMGF id c (ν i)) (X : Fin n → Fin B → ℝ) (b : Fin B) :
+    HasSubgaussianMGF (fun w => wsum X w b) ((∑ j, ‖X j‖ ^ 2).toNNReal * c) (Measure.pi ν) := by
+  have hS : 0 ≤ ∑ j, ‖X j‖ ^ 2 := Finset.sum_nonneg fun _ _ => sq_nonneg _
+  have := hasSubgaussianMGF_linear hν (fun j => X j b) (s := (∑ j, ‖X j‖ ^ 2).toNNReal) (by
+    rw [Real.coe_toNNReal _ hS]
+    refine Finset.sum_le_sum fun j _ => ?_
+    have := norm_le_pi_norm (X j) b
+    rw [Real.norm_eq_abs] at this
+    exact sq_le_sq' (by linarith [abs_nonneg (X j b), le_abs_self (X j b), neg_abs_le (X j b)]) (by
+      linarith [le_abs_self (X j b)]))
+  simpa [wsum, mul_comm] using this
+
+/-- **Moments of the weighted sum.** -/
+theorem moment_wsum (hν : ∀ i, HasSubgaussianMGF id c (ν i)) (q : ℕ) (X : Fin n → Fin B → ℝ) :
+    Integrable (fun w => (1 + ‖wsum X w‖) ^ q) (Measure.pi ν) ∧
+      ∫ w, (1 + ‖wsum X w‖) ^ q ∂Measure.pi ν ≤ momentConst B q c * (1 + ∑ j, ‖X j‖ ^ 2) ^ q := by
+  set S := ∑ j, ‖X j‖ ^ 2 with hSdef
+  have hS : 0 ≤ S := Finset.sum_nonneg fun _ _ => sq_nonneg _
+  set v := 1 + S with hv
+  have hv1 : 1 ≤ v := by linarith
+  have hexp : ∀ b, Integrable (fun w => Real.exp |(1 / v) * wsum X w b|) (Measure.pi ν) := fun b =>
+    integrable_exp_abs_mul (hasSubgaussianMGF_wsum hν X b) _
+  have hbound : ∀ b, ∫ w, Real.exp |(1 / v) * wsum X w b| ∂Measure.pi ν ≤ 2 * Real.exp (c / 2) := by
+    intro b
+    refine (integral_exp_abs_mul_le (hasSubgaussianMGF_wsum hν X b) _).trans ?_
+    gcongr
+    rw [NNReal.coe_mul, Real.coe_toNNReal _ hS]
+    have hv0 : 0 < v := by linarith
+    have : S * (1 / v) ^ 2 ≤ 1 := by
+      rw [one_div, inv_pow, ← div_eq_mul_inv, div_le_one (by positivity)]
+      nlinarith
+    calc S * (c : ℝ) * (1 / v) ^ 2 = (S * (1 / v) ^ 2) * c := by ring
+      _ ≤ 1 * (c : ℝ) := by gcongr
+      _ = c := one_mul _
+  have hpt : ∀ w, (1 + ‖wsum X w‖) ^ q ≤
+      v ^ q * (q.factorial * Real.exp 1 * (1 + ∑ b, Real.exp |(1 / v) * wsum X w b|)) :=
+    fun w => one_add_norm_pow_le (wsum X w) hv1 q
+  have hsumint : Integrable (fun w => 1 + ∑ b, Real.exp |(1 / v) * wsum X w b|) (Measure.pi ν) :=
+    (integrable_const 1).add (integrable_finsetSum _ fun b _ => hexp b)
+  have hRint : Integrable (fun w => v ^ q * (q.factorial * Real.exp 1 *
+      (1 + ∑ b, Real.exp |(1 / v) * wsum X w b|))) (Measure.pi ν) :=
+    (hsumint.const_mul _).const_mul _
+  have hLint : Integrable (fun w => (1 + ‖wsum X w‖) ^ q) (Measure.pi ν) := by
+    refine hRint.mono' ?_ (ae_of_all _ fun w => ?_)
+    · exact ((continuous_const.add (continuous_norm.comp (continuous_wsum X))).pow q).aestronglyMeasurable
+    · rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+      exact hpt w
+  refine ⟨hLint, (integral_mono hLint hRint hpt).trans ?_⟩
+  rw [integral_const_mul, integral_const_mul, integral_add (integrable_const _)
+    (integrable_finsetSum _ fun b _ => hexp b), integral_finsetSum _ fun b _ => hexp b, integral_const]
+  simp only [probReal_univ, one_smul]
+  have hsum : ∑ b, ∫ w, Real.exp |(1 / v) * wsum X w b| ∂Measure.pi ν ≤ B * (2 * Real.exp (c / 2)) := by
+    refine (Finset.sum_le_sum fun b _ => hbound b).trans ?_
+    simp
+  unfold momentConst
+  rw [mul_comm]
+  gcongr
+  have := Real.exp_pos 1
+  nlinarith [mul_le_mul_of_nonneg_left hsum (mul_nonneg (Nat.cast_nonneg q.factorial) this.le)]
+
+end Moment
+
 end TensorEngine.Programs.Univ

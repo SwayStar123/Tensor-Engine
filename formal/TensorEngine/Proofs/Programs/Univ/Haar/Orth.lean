@@ -72,13 +72,17 @@ theorem gramSchmidt_ne_zero_ae (i : Fin n) :
     simp [slice]
   exact measure_eq_zero_iff_ae_notMem.1 hμ
 
-lemma measurableSet_orthogonalGroup :
-    MeasurableSet (Matrix.orthogonalGroup (Fin n) ℝ : Set (Matrix (Fin n) (Fin n) ℝ)) := by
+lemma isClosed_orthogonalGroup :
+    IsClosed (Matrix.orthogonalGroup (Fin n) ℝ : Set (Matrix (Fin n) (Fin n) ℝ)) := by
   have : (Matrix.orthogonalGroup (Fin n) ℝ : Set (Matrix (Fin n) (Fin n) ℝ)) = {A | Aᵀ * A = 1} := by
     ext A
     exact Matrix.mem_orthogonalGroup_iff' _ _
   rw [this]
-  exact (isClosed_eq (continuous_id.matrix_transpose.matrix_mul continuous_id) continuous_const).measurableSet
+  exact isClosed_eq (continuous_id.matrix_transpose.matrix_mul continuous_id) continuous_const
+
+lemma measurableSet_orthogonalGroup :
+    MeasurableSet (Matrix.orthogonalGroup (Fin n) ℝ : Set (Matrix (Fin n) (Fin n) ℝ)) :=
+  isClosed_orthogonalGroup.measurableSet
 
 /-- Gram-Schmidt of columns with all residuals nonzero is orthogonal. -/
 lemma gsCols_mem_orthogonalGroup {G : Matrix (Fin n) (Fin n) ℝ}

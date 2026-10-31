@@ -156,4 +156,12 @@ theorem gaussMat_eq_cols (n : ℕ) :
   rw [gaussMat, ← key, Measure.map_map (by fun_prop) hΨ]
   rfl
 
+instance (n : ℕ) : IsProbabilityMeasure (gaussMat n) := by
+  rw [gaussMat_eq_cols]
+  infer_instance
+
+instance (n : ℕ) : IsProbabilityMeasure (haarLaw n) := by
+  rw [haarLaw]
+  infer_instance
+
 end TensorEngine.Programs.Univ.Haar
