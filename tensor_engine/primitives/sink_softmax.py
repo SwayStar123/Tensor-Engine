@@ -192,11 +192,10 @@ class SinkSoftmax(Primitive):
 
     def trace(self, builder, node, args):
         from ..frontend import FrontendError, Value
-        from .keymask import _argument
         scores = args[0]
         if [a.role for a in scores.axes[-2:]] != ["pos", "pos"]:
             raise FrontendError(f"{node.name}: sink_softmax needs (..., queries, keys) position axes last")
-        sink = _argument(builder, node, args, 1, "sink")
+        sink = builder.argument(node, "sink", 1)
         if sink is None or sink.kind != "param":
             raise FrontendError(f"{node.name}: the sink must be a parameter used directly")
         weight = builder.params[0][sink.param]

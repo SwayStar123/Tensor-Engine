@@ -2476,6 +2476,10 @@ class _Builder:
             return record[arg.name] if isinstance(arg, fx.Node) else arg
         return tuple(one(node, record) for node, record in zip(self.groups[n.name], self.records))
 
+    def argument(self, node, key: str, index: int):
+        """A traced call's argument, by keyword or position, as `val` reads it (None if absent)."""
+        return self.val(_argument(node, key, index))
+
     def val(self, arg):
         if not isinstance(arg, fx.Node):
             return arg
@@ -4006,14 +4010,14 @@ class _Builder:
                                    self.literal(n1, 4, "eps", 1e-5))
         if t in (F.rms_norm, F.layer_norm):
             x = args[0]
-            counts = [len(node.args[1] if len(node.args) > 1 else node.kwargs["normalized_shape"])
+            counts = [len(_argument(node, "normalized_shape", 1))
                       for node in self.groups[n1.name]]
             count = counts[0]
             if any(value != count for value in counts[1:]):
                 raise FrontendError(f"{n1.name}: normalized trailing axis count differs between builds")
             if count > len(x.axes) or any(axis.role != "feat" for axis in x.axes[-count:]):
                 raise FrontendError(f"{n1.name}: normalized trailing axes must all be feature axes")
-            weight_node = n1.args[2] if len(n1.args) > 2 else n1.kwargs.get("weight")
+            weight_node = _argument(n1, "weight", 2)
             weight = self.val(weight_node) if isinstance(weight_node, fx.Node) else None
             gain = isinstance(weight, Value) and weight.kind == "param"
             name = weight.param if gain else n1.name
@@ -4047,7 +4051,7 @@ class _Builder:
                 output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
                                                  + self.parameter_uses(n1.name, feature_axis=feature_axes))
                 self.parameter_use(output, weight)
-            bias_node = n1.args[3] if t is F.layer_norm and len(n1.args) > 3 else n1.kwargs.get("bias")
+            bias_node = _argument(n1, "bias", 3) if t is F.layer_norm else n1.kwargs.get("bias")
             bias = self.val(bias_node) if isinstance(bias_node, fx.Node) else None
             if bias is not None:
                 if bias.kind != "param":
@@ -4095,7 +4099,7 @@ class _Builder:
                                   feature_axes=tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat"),
                                   parameter_map=weight.parameter_map)
             self.parameter_use(y, weight)
-            bias_node = n1.args[2] if len(n1.args) > 2 else n1.kwargs.get("bias")
+            bias_node = _argument(n1, "bias", 2)
             bias = self.val(bias_node) if isinstance(bias_node, fx.Node) else None
             if bias is not None:
                 if bias.kind != "param":
@@ -4173,7 +4177,7 @@ class _Builder:
         if t is operator.getitem:
             return self.getitem(n1, args)
         if n1.op == "call_method" and t == "unsqueeze" or t is torch.unsqueeze:
-            dim = n1.args[1] if len(n1.args) > 1 else n1.kwargs["dim"]
+            dim = _argument(n1, "dim", 1)
             axes = list(args[0].axes)
             axes.insert(dim % (len(axes) + 1), Axis("pos"))       # a size-1 axis, as indexing with None
             x = args[0]
@@ -4728,7 +4732,7 @@ class _Builder:
 
     def count(self, n, x: Value, k: int) -> Count:
         """The count of batch or position axis ``k`` of ``x`` (the input of the reducing FX node ``n``)."""
-        source = n.args[0] if n.args else n.kwargs["input"]       # torch's first tensor, by position or keyword
+        source = _argument(n, "input", 0)
         axis, sizes = x.axes[k], self.sizes(source, k)
         if axis.role == "batch":
             return Count(B, "batch")        # the engine's batch axis (`sde.B`), whatever the traced batch sizes
@@ -5857,7 +5861,7 @@ class _Builder:
         if isinstance(container, tuple) and container and isinstance(container[0], str) \
                 and container[0] in {"split", "chunk", "tensor_split", "unbind"}:
             split_node = container[1]
-            source = split_node.args[0] if split_node.args else split_node.kwargs.get("input")
+            source = _argument(split_node, "input", 0)
             if source is None:
                 raise FrontendError(f"{split_node.name}: {container[0]} requires an input tensor")
             src = self.val(source)

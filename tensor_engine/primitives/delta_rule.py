@@ -392,13 +392,7 @@ class DeltaRule(Primitive):
     def trace(self, builder, node, args):
         from ..frontend import FrontendError, Value
         q, k, v = args[:3]
-
-        def arg(index, key):
-            if key in node.kwargs:
-                return builder.val(node.kwargs[key])
-            return args[index] if len(args) > index else None
-
-        decay, beta = arg(3, "decay"), arg(4, "beta")
+        decay, beta = builder.argument(node, "decay", 3), builder.argument(node, "beta", 4)
         (erase,) = set(builder.literal(node, 5, "erase", True))
         for value in (q, k, v, decay, beta):
             if value is not None and (not isinstance(value, Value) or value.tensor is None
