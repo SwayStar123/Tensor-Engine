@@ -21,13 +21,6 @@ namespace TensorEngine.Programs.NoRank
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
 
-/-- Rank stability at the uses followed (before K) by a use of the opposite orientation of their matrix: such a use
-    with a zero limit pivot has a zero empirical pivot with probability → 1. -/
-def RankStableOpp (K : ℕ) : Prop :=
-  ∀ u j, u < j → j < K → mat u = mat j → tr u ≠ tr j →
-    cholRec (cls mat tr) (GenX.gramG mat tr σ φ u (GenX.thetaStarG mat tr σ φ ψ K u)) u u = 0 →
-    Tendsto (fun n => matsLaw M n {Ws | GenX.empPivot mat tr σ φ ψ n u Ws ≠ 0}) atTop (𝓝 0)
-
 lemma rankStableOpp_of_rankStableG {K : ℕ} (h : GenX.RankStableG mat tr σ φ ψ K) : RankStableOpp mat tr σ φ ψ K :=
   fun u j huj hjK hm _ h0 => h u j huj hjK hm h0
 
