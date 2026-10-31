@@ -87,23 +87,8 @@ class Rope(Primitive):
                 raise FrontendError(f"rope {node.name}: {key} differs between builds")
             options[key] = values[0]
         if frequencies is not None:
-            options.update(Rope.frequency_options(builder, node, frequencies, sizes))
+            options.update(builder.frequency_options(node, frequencies, sizes))
         return Value(builder.g.rope(x.tensor, node.name, x.tensor.dims[-1], **options), list(x.axes))
-
-    @staticmethod
-    def frequency_options(builder, node, frequencies, sizes) -> dict:
-        """The rope options of a module buffer of frequencies read by ``node``: recorded when every build holds the
-        same values, else loaded from the module at each scale."""
-        import torch
-        from ..frontend import FrontendError, module_buffer
-        if not module_buffer(builder.models[0], frequencies):
-            raise FrontendError(f"rope {node.name}: frequencies must be a module buffer, loaded at each scale")
-        values = [record[frequencies.name] for record in builder.exact_records]
-        if any(tuple(value.shape) != (size // 2,) for value, size in zip(values, sizes)):
-            raise FrontendError(f"rope {node.name}: the frequency buffer does not hold one frequency per pair")
-        if all(torch.equal(value, values[0]) for value in values[1:]):
-            return {"frequencies": tuple(values[0].tolist())}
-        return {"buffer": frequencies.target}
 
     def capture_law(self, op, laws, scales):
         # a rotation that differs per position: a centred law stays centred, a shared mean does not stay shared

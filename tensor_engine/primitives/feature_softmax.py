@@ -142,25 +142,12 @@ class FeatureSoftmax(Primitive):
             + tuple((("experts", *key), SELECTED_WEIGHTS) for key in predicted))
 
 
-# measured deviations of the case (logit RMS 1.0, the route reading the selected weights raw)
-SELECTED_WEIGHTS = (
-    "`SPREAD_MEMBERS`: at O(1) logits the k selected weights carry e^{sigma sqrt(2 ln N)}; each quantity's slope over "
-    "N is predicted from the Gaussian logit law and checked (tests/test_feature_softmax.py, order-statistic tests)")
-ROUTER_SUM = (
-    "the logit gradient's law summed over positions (tested against the measured logit gradient); measured 0.13 above "
-    "the law, not derived")
-SWITCHING = (
-    "measured -0.16 (Adam) and -0.28 (Muon) for -1: `SPREAD_MEMBERS`' order-statistic factor (about +0.5, as "
-    "measured on the routed output) and `route.FIXED_SELECTION`'s switching (positions whose k-th and (k+1)-th scores "
-    "cross jump by w (v_e' - v_e)) the remainder, not measured separately (findings 2026-10-30 'Selection switching "
-    "dominates the routed change at small logit scale')")
-MUON_RANK = (
-    "Muon: the logit change dW x grows with N while the orthogonalised step's RMS is flat in N; the gradient's rank is "
-    "N - 1 (softmax rows sum to zero), below the positions (+0.29 at 32, +0.26 at 256, so not the positions); not "
-    "derived")
-WEIGHTS_CHANGE = (
-    "the weights' change: Adam -0.52 for -1, matches -1 + sigma / sqrt(2 ln N) = -0.51; not derived. Muon -0.16, no "
-    "law for its orthogonalised step's logit change over the members")
+# deviations of the case from the rules (measured in docs/findings_log.md, "A raw top-k of softmax router weights")
+SELECTED_WEIGHTS = "`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor of the Gaussian logit law"
+ROUTER_SUM = "the logit gradient's law summed over positions; above the law, not derived"
+SWITCHING = "`SPREAD_MEMBERS`' order-statistic factor and `route.FIXED_SELECTION`'s switching, not separated"
+MUON_RANK = "Muon: the logit gradient's rank is N - 1, below the positions; not derived"
+WEIGHTS_CHANGE = "the weights' change: Adam matches -1 + sigma / sqrt(2 ln N); Muon has no law; not derived"
 
 
 def joint_growth(x: Tensor, over: Dim) -> tuple[str, Dim] | None:

@@ -169,19 +169,18 @@ def _constant(op, like=None, ctx=None, whole=False):
             raise ValueError(f"offset {op.output.name}: a runtime-selected table needs the runtime extents")
         return selected_table(table, op.attrs["table_selection"], _extent(ctx))
     if "buffer" in op.attrs and like is not None and ctx is not None and ctx.buffer is not None:
-        value = ctx.buffer(op.attrs["buffer"])
+        value = ctx.buffer(op.attrs["buffer"]).to(dtype=like.dtype, device=like.device)
         if whole:
-            return value.to(dtype=like.dtype, device=like.device)
+            return value
         if "table_selection" in op.attrs:   # selected at the runtime extents and the current feature sizes
-            return selected_table(value, op.attrs["table_selection"], _extent(ctx)).to(dtype=like.dtype,
-                                                                                       device=like.device)
+            return selected_table(value, op.attrs["table_selection"], _extent(ctx))
         if "buffer_order" in op.attrs:      # a table broadcast from the trailing axes, in executor order
             value = value.reshape((1,) * (op.attrs["physical_rank"] - value.ndim) + tuple(value.shape))
-            value = value.permute(op.attrs["buffer_order"]).to(dtype=like.dtype, device=like.device)
+            value = value.permute(op.attrs["buffer_order"])
         else:                               # a vector along one axis
             shape = [1] * op.attrs["physical_rank"]
             shape[op.attrs["buffer_axis"]] = value.numel()
-            value = value.reshape(shape).to(dtype=like.dtype, device=like.device)
+            value = value.reshape(shape)
         return -value if op.attrs.get("buffer_negate") else value
     raise NotImplementedError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
 

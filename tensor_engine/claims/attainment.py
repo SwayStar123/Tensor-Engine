@@ -94,14 +94,9 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
                        records: list[tuple[str, tuple]], table: dict) -> bool:
     """Whether a forward term is classified only as an upper bound by the positivity table.
 
-    A term is cited to the claim outputs it equals that the table classifies for this op (an output equal to it only
-    by coincidence of scale, like a lookup's unit term against `propagation_split`'s, is not a citation). One that
-    equals none (a pretrained weight's grown part acting as an update, whose gain a claim returns alone) is
-    classified by the table entries of the claims the rule read whose role it has (the role identifies the claim
-    term, so a claim that did not output the term can be credited; entries that disagree on attainment raise); with
-    no such entry it is the table's "passthrough" (no claim outputs it). Unlike `nondegeneracy._pseudo_source` the
-    fallback needs no single-input guard: the row must still match a passthrough entry by role, and an unlisted role
-    raises."""
+    A term is cited to the claim outputs it equals that the table classifies for this op; one that equals none (a
+    pretrained weight's grown part acting as an update) takes the table entries, by role, of the claims the rule read
+    (entries that disagree raise), else the table's "passthrough"."""
     term = term if isinstance(term, Affine) else Affine(term)
     refs = []
     for claim, outputs in records:

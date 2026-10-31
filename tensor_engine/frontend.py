@@ -282,6 +282,7 @@ SHAPE_ONLY = {"expand", "view", "reshape", "repeat", "zeros", "ones"}     # scal
 FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the given shape
 EXPORT_CONSTANT = "_tensor_engine_export_constant_"   # a Dynamo graph's tensor constant, as a module buffer
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
+ARITHMETIC = {"add", "mul", "truediv", "div"}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 # views and selections of a runtime-selected fixed table, replayed by its executor (`_Builder.select_table`)
 TABLE_VIEWS = {"getitem", "reshape", "view", "flatten", "unsqueeze", "expand"}
@@ -765,7 +766,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         records.append(record)
         exact_records.append(_exact_record(gm, inputs))
     builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, dict(stacks or {}),
-                       pretrained, _rotary_candidates(gms, models, exact_records))
+                       _rotary_candidates(gms, models, exact_records), pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
     if probe_loss is not None:
@@ -1361,6 +1362,7 @@ def _data_dependent_branch(error: Exception) -> str | None:
     last ops); None for any other error."""
     if getattr(error, "gb_type", None) != "Data-dependent branching":
         return None
+    # the report's wording is torch 2.14's ("computed as follows:", one "name = op(...)" line per op, "Hint:")
     report = str(error).split("computed as follows:", 1)[-1].split("Hint:", 1)[0]
     ops = re.findall(r"^\s+\w+ = (\w+)\(", report, re.MULTILINE)
     drawn = {getattr(op, "__name__", op) for op in RANDOM_OPS}.intersection(ops)
@@ -2236,7 +2238,7 @@ def _block_graph(module: nn.Module) -> tuple:
 
 
 def _permutation_order(node: fx.Node, rank: int) -> list[int]:
-    name = getattr(node.target, "__name__", str(node.target))
+    name = _op_key(node)
 
     def argument(index: int, key: str):
         if key in node.kwargs:
@@ -2294,10 +2296,10 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
 
 
 class _Builder:
-    def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, pretrained=None,
-                 rotary=None):
+    def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, rotary,
+                 pretrained=None):
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
-        self.rotary = rotary or {}                 # add -> its rope reading (`_rotary_candidates`)
+        self.rotary = rotary                 # add -> its rope reading (`_rotary_candidates`)
         # node -> the candidates reading it, for the nodes only candidates read (a rotation two of them share too)
         inner = _read_only_by(gms[0], {name for add, match in self.rotary.items() for name in match["read"] - {add}},
                               set(self.rotary))
@@ -2733,16 +2735,27 @@ class _Builder:
         return isinstance(x, Value) and x.kind == "float" and x.axes[-1].role == "feat" \
             and [axis.role for axis in x.axes].count("pos") == 1 and x.axes[match["axis"]].role == "pos"
 
+    def frequency_options(self, node, frequencies, sizes) -> dict:
+        """The rope options of a module buffer of frequencies read by ``node``: recorded when every build holds the
+        same values, else loaded from the module at each scale."""
+        if not module_buffer(self.models[0], frequencies):
+            raise FrontendError(f"rope {node.name}: frequencies must be a module buffer, loaded at each scale")
+        values = [record[frequencies.name] for record in self.exact_records]
+        if any(tuple(value.shape) != (size // 2,) for value, size in zip(values, sizes)):
+            raise FrontendError(f"rope {node.name}: the frequency buffer does not hold one frequency per pair")
+        if all(torch.equal(value, values[0]) for value in values[1:]):
+            return {"frequencies": tuple(values[0].tolist())}
+        return {"buffer": frequencies.target}
+
     def rotary_rope(self, n) -> Value:
         """Rotary candidate ``n`` as the rope op over its x, times its tables' factor."""
-        from .primitives.rope import Rope
         match = self.rotary[n.name]
         law, x = match["law"], self.val(match["x"])
         options = {"inverse": match["sign"] < 0, "position_scale": law["position_scale"]}
         if "frequencies" not in law:
             options["base"] = law.get("base", ROPE_BASE)
         else:
-            options.update(Rope.frequency_options(self, n, law["frequencies"], self.sizes(match["x"], -1)))
+            options.update(self.frequency_options(n, law["frequencies"], self.sizes(match["x"], -1)))
         tensor = self.g.rope(x.tensor, n.name, x.tensor.dims[-1], **options)
         if law["factor"] != 1:
             tensor = self.g.scale(tensor, Mono(), name=n.name + "_factor")
@@ -3181,7 +3194,7 @@ class _Builder:
         """A view or selection of a fixed (input-free) table with runtime-extent arguments (the batch's reject), or of
         a runtime-selected one, extends its selection; a cast that keeps every entry of a runtime-selected table is
         skipped; a tensor plus or times one is handled by `add_table` / `multiply` (None); any other use rejects."""
-        target = getattr(n1.target, "__name__", str(n1.target))
+        target = _op_key(n1) or str(n1.target)
         table = self.values.get(n1.args[0].name) if n1.args and isinstance(n1.args[0], fx.Node) else None
         if n1.op == "call_method" and target in IDENTITY_METHODS and getattr(table, "selection", None) is not None:
             source = table.selection[0]
@@ -3204,7 +3217,7 @@ class _Builder:
         if not tables:
             return None
         others = [node for node in operands if node is not tables[0]]
-        if (target in {"add", "mul", "truediv", "div"} and len(n1.args) == 2 and len(others) == 1
+        if (target in ARITHMETIC and len(n1.args) == 2 and len(others) == 1
                 and getattr(self.values.get(others[0].name), "kind", None) == "float"):
             return None
         raise FrontendError(f"{n1.name}: {target} reads a fixed table selected by runtime extents; only its views and "
@@ -3658,14 +3671,10 @@ class _Builder:
         return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts)
 
     def reject_runtime_masks(self, nodes) -> None:
-        """Reject, before its construction is visited, an attention mask or score bias whose values depend on runtime
-        inputs: an attention op's mask argument, or an operand off the score path between a score contraction and its
-        softmax (`_score_path`). Values reaching it only through the scores, the attention's parameter-dependent
-        operands (e.g. the scores' row maximum) or a runtime input the attention multiplies as it is (a raw key, up to
-        maps of it alone) are not its own; whatever else is mixed into a multiplied operand is checked too.
-        Any softmax with a score contraction upstream counts as attention; in an exported graph (linear layers as
-        functions, not modules) the walk crosses earlier layers, so an activation-derived score term can name the raw
-        input those layers read."""
+        """Reject, before the construction is visited, an attention mask or score bias whose values depend on runtime
+        inputs: a mask argument, or an operand off the score path between a score contraction and its softmax
+        (`_score_path`; any softmax over a contraction counts as attention). Values reaching it only through the
+        scores, the attention's parameter-dependent operands or a raw runtime key it multiplies are not its own."""
         modules = self.modules[0]
         layers = {n for n in nodes if n.op == "call_module" and next(modules[n.target].parameters(), None) is not None}
         depends, runtime = {}, {}               # node -> whether a parameter's / runtime input's value reaches it
@@ -4655,7 +4664,7 @@ class _Builder:
         selection = self.val(table_node).selection
         return table_node if selection is None else self.groups[selection[0]][0]
 
-    def executor_table(self, n, x: Value, table_node, table: torch.Tensor) -> dict:
+    def executor_table(self, n, x: Value, table_node, table: torch.Tensor | None) -> dict:
         """The executor attributes of fixed table ``table`` (``table_node``'s source) used with ``x``: the table in x's
         executed layout, or a runtime selection's source and the steps (`offset.selected_table`) that select it and
         lay it out."""
