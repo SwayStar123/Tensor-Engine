@@ -218,10 +218,17 @@ def test_a_gradient_linear_update_does_not_state_the_cancellation():
         assert all((EXACT_CANCELLATION in d.param_stated[p]) == stated for p in ("W_pre", "W_res"))
 
 
-@pytest.mark.parametrize("optimizer, stated", [(ADAM, True), (SGD, False)])
-def test_lint_reports_a_cancelled_parameter_as_zero_in_exact_arithmetic_only(optimizer, stated):
-    """The residue's consequence is worded from the derivation's stated set: a full step only where
-    `EXACT_CANCELLATION` is stated for the parameter, else ~u lr."""
+def _dead_scaling(optimizer):
     (dead,) = [f for f in lint(_attention(rotated=False), optimizer, sizes={"d_model": 16}) if f.kind == "dead"]
     assert dead.params == ("b_k",) and dead.scaling.startswith("zero in exact arithmetic only (a cancellation)")
-    assert ("full-size step" in dead.scaling) == stated and ("~u lr" in dead.scaling) == (not stated)
+    return dead.scaling
+
+
+def test_lint_states_the_residues_step_by_the_update_it_goes_through():
+    """Gradient-linear: ~u lr. Undamped scale-invariant (Lion): a full-size step. Adam, whose eps tracks the gradient:
+    ~lr residue / eps, full-size only where eps is below the residue (~u times the terms), so not claimed outright."""
+    assert "~u lr" in _dead_scaling(SGD) and "full-size" not in _dead_scaling(SGD)
+    assert "a full-size step (`exact cancellation`" in _dead_scaling(LION)
+    adam = _dead_scaling(ADAM)
+    assert "~lr residue / eps" in adam and "a full-size one only where eps is below the residue (~u times the terms)" in adam
+    assert "a full-size step" not in adam and "~u lr" not in adam

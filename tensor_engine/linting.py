@@ -49,7 +49,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     elif derivation.graph is not graph:
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
-    found = [*_unused(model), *_dead(graph, sizes, seq, derivation), *_conflicts(derivation),
+    found = [*_unused(model), *_dead(graph, sizes, seq, derivation, rules), *_conflicts(derivation),
              *_vanishing(graph, derivation), *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules),
              *_undetermined(rules)]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
@@ -69,7 +69,7 @@ def _unused(model) -> list[Finding]:
                     "remove it, or use it in forward") for name in getattr(model, "unused", ())]
 
 
-def _dead(graph, sizes, seq: int | None, derivation) -> list[Finding]:
+def _dead(graph, sizes, seq: int | None, derivation, rules) -> list[Finding]:
     from .liveness import Unexecuted, executed, liveness, ranges
     model, inputs = executed(graph, sizes, seq=seq)
     try:
@@ -96,9 +96,11 @@ def _dead(graph, sizes, seq: int | None, derivation) -> list[Finding]:
                  ", ".join(f"layer {layer}: {what}" for layer, what in sorted(dead.items())))
         cuts = sorted(reasons[name], key=str)
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in cuts))
-        residue = ("a full-size step (`exact cancellation`, stated here: the update is not linear in the gradient)"
-                   if EXACT_CANCELLATION in derivation.param_stated.get(name, ()) else
-                   "a ~u lr step under this optimizer")
+        residue = ("a ~u lr step under this optimizer" if EXACT_CANCELLATION not in derivation.param_stated.get(name, ())
+                   else "a full-size step (`exact cancellation`, stated here: the update is not linear in the gradient)"
+                   if rules[name].eps is None else
+                   "a step ~lr residue / eps (`exact cancellation`, stated here: the update is not linear in the "
+                   "gradient), a full-size one only where eps is below the residue (~u times the terms)")
         scaling = "; ".join(dict.fromkeys(
             f"zero in exact arithmetic only (a cancellation): executed, a rounding residue ~u times its terms, "
             f"which the update turns into {residue}" if cut.cancels else
