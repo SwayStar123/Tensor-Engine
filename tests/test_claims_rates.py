@@ -15,8 +15,10 @@ The constants are the claim's evaluator (the expressions its generated Lean stat
 (the kernel recursion of `Limits.kernel`).
 """
 import math
+from fractions import Fraction
 
 import numpy as np
+import pytest
 import torch
 
 from tensor_engine import torch_ops
@@ -45,7 +47,8 @@ def _constants(sigma, act, lip, q, n):
     """Rates.postConst / msConst at width n: the claim's evaluator (the expressions its Lean states) at the layers of
     q; testConst (Rates/Defs.lean) from them."""
     a = abs(float(_NUMPY_ACT[act](np.array(0.0))))
-    post, ms = MLP_INIT_RATE.evaluate(sigma=sigma, lipschitz=lip, phi0=a, kernel=q, width=n)
+    rate = MLP_INIT_RATE.evaluate(sigma=sigma, lipschitz=lip, phi0=a, kernel=q, width=n)
+    post, ms = [float(hi) for _, hi in rate.post], [float(hi) for _, hi in rate.ms]
 
     def test(lpsi):
         return [lpsi ** 2 * (3 * ql / 2 + _div((1 / (2 * n) + 1) * sigma ** 4 * c, ql)) for ql, c in zip(q, post)]
@@ -74,9 +77,24 @@ def test_claim_has_no_exponent_reading_and_names_the_constants():
 def test_evaluator_hand_values():
     """The evaluator on arithmetic done by hand from the generated statement, incl. 2 a L / sqrt(0) = 0 at q_1 = 0."""
     one = MLP_INIT_RATE.evaluate(sigma=1.0, lipschitz=1.0, phi0=0.0, kernel=[1.0, 1.0], width=1)
-    assert one.post == [0.0, 48.0] and one.ms == [4.0, 4 + 5 * 48.0]
+    assert one.post == [(0, 0), (48, 48)] and one.ms == [(4, 4), (4 + 5 * 48, 4 + 5 * 48)]
     zero = MLP_INIT_RATE.evaluate(sigma=1.0, lipschitz=1.0, phi0=0.5, kernel=[1.0, 0.0, 0.0], width=2)
-    assert zero.post == [0.0, 48.5, 0.5 + 25 * 48.5] and zero.ms == [4.0, 3 * 48.5, 3 * (0.5 + 25 * 48.5)]
+    c = Fraction(97, 2)
+    assert zero.post == [(0, 0), (c, c), (Fraction(1, 2) + 25 * c,) * 2]
+    assert zero.ms == [(4, 4), (3 * c, 3 * c), (3 * (Fraction(1, 2) + 25 * c),) * 2]
+
+
+def test_evaluator_is_exact_beyond_float_range():
+    """The constants overflow float64 (1e400) and are enclosed exactly, widths and all; a kernel interval is a rigorous
+    range (the bound at its ends brackets the value inside), and 2 a L / sqrt(0) = 0 only at the point 0."""
+    big = MLP_INIT_RATE.evaluate(sigma=1e100, lipschitz=1, phi0=0, kernel=[1e150] * 3, width=1)
+    assert big.ms[-1][1] > 10 ** 400 and big.ms[-1][0] > 10 ** 400
+    inner = MLP_INIT_RATE.evaluate(sigma=1.0, lipschitz=1, phi0=0.5, kernel=[1.0, 2.0, 3.0], width=7).ms[-1]
+    outer = MLP_INIT_RATE.evaluate(sigma=1.0, lipschitz=1, phi0=0.5, kernel=[(0.9, 1.1), (1.9, 2.1), (2.9, 3.1)],
+                                   width=7).ms[-1]
+    assert outer[0] < inner[0] <= inner[1] < outer[1]
+    with pytest.raises(ValueError, match="contains 0"):
+        MLP_INIT_RATE.evaluate(sigma=1.0, lipschitz=1, phi0=0.5, kernel=[1.0, (0, 1.0), 1.0], width=7)
 
 
 def test_mean_square_rate_numeric():

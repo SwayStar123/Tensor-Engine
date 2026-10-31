@@ -7,7 +7,9 @@ the layer's output), read through its evaluator, so the number is what the gener
 claim's hypotheses are the class matcher `_chain`: Gaussian-init matrices with one nonlinearity of a proved Lipschitz
 constant in between, read off the graph by each primitive's `netsor`. Training coefficients have no rate theorem.
 
-The constants are loose (Chebyshev, plus the claim's per-layer slack), so a width is sufficient, not tight.
+The constants are loose (Chebyshev, plus the claim's per-layer slack), so a width is sufficient, not tight, and it grows
+about 5-6x per layer. The bound and the comparison are exact rational arithmetic (a width beyond float range is
+returned as the integer it is); the float inputs (sigma, q_l) are widened by a stated relative margin first.
 """
 from __future__ import annotations
 
@@ -18,21 +20,25 @@ from typing import Mapping, Sequence
 
 from .activations import ACTIVATIONS
 from .claims import MLP_INIT_RATE
+from .claims.coefficient_certificates import upper_sqrt
 from .exponents import ONE
-from .netsor import Identity, MatMul, Nonlin, Outside, Step, program
+from .netsor import Identity, MatMul, Nonlin, Outside, Step, instructions, program
 from .param_geometry import is_lookup_input
 from .primitives import of
 from .sde import Undetermined
 
 OPTIMIZER_FIELDS = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")   # `Rule`'s, besides init
-LR_REASON = ("lr: its effect is the change of the op output over the steps of training; the only rate theorem for "
-             "training (mlp_training_step_rate) is one muP SGD step of a one-hidden-layer network with a scalar loss, "
-             "and the executed loss is softmax cross-entropy over a class dim")
+LR_REASON = ("lr: its effect is the change of the op output over the steps of training; no proved finite-width "
+             "training-rate certificate is tied to this program (mlp_training_step_rate is stated for one muP SGD step "
+             "of a one-hidden-layer network with a scalar loss)")
 STATE_REASON = "{field}: acts through the optimizer's state over many steps; no finite-width rate theorem covers it"
 CHEBYSHEV = ("Chebyshev's inequality with the factor arithmetic (|X - q| <= q (1 - F^-2) puts X in [q / F^2, F^2 q]): "
              "elementary, not formalized")
 MINKOWSKI = ("Minkowski's inequality over the positions' mean squares (each is covered by the claim for one input; "
              "M does not depend on their number): not formalized")
+MARGIN = Fraction(1, 10 ** 9)            # relative widening of sigma and of every q_l before the exact evaluation
+MIN_KERNEL = 1e-100                      # a smaller non-zero q_l may be float underflow, not a value
+LIMIT = 2 ** 1024                        # no width search beyond this
 
 
 @dataclass(frozen=True)
@@ -49,25 +55,29 @@ class MinWidth:
     approximations: tuple[str, ...]     # the steps the certificate rests on that are not proved or are numerical
 
 
-def min_widths(model, factor: float, delta: float, inputs: Mapping[str, Sequence[float]] | None = None
-               ) -> dict[str, dict[str, MinWidth | Undetermined]]:
+def min_widths(model, factor: float, delta: float, inputs: Mapping[str, Sequence[float]] | None = None, *,
+               fixed_init: Mapping[str, str] | None = None) -> dict[str, dict[str, MinWidth | Undetermined]]:
     """Per parameter and coefficient (``"init"``: init_std and multiplier together, then each of `Rule`'s optimizer
     fields it has), the `MinWidth` of its prediction or `Undetermined` with the reason.
 
     ``factor`` > 1 is the accepted ratio on the RMS, ``delta`` in (0, 1) the failure probability. ``inputs``: for a
-    dense graph input the mean square of its fixed vector at each position (a one-hot input needs none). The
-    certificate covers the init forward of Gaussian-init chains (`_chain`), for any optimizer.
+    dense graph input, its mean square at every position of the batch the certificate is about, one entry per position
+    (equal weights, so only the proportions of the values matter; a one-hot input needs none). The certified statistic is
+    the RMS over all those positions and the width dims. ``fixed_init``: parameter name -> reason its init is not the
+    engine's draw (its ops are outside). The certificate covers the init forward of Gaussian-init chains (`_chain`),
+    for any optimizer.
     """
     if not factor > 1:
         raise ValueError(f"factor must exceed 1, got {factor}")
     if not 0 < delta < 1:
         raise ValueError(f"delta must be in (0, 1), got {delta}")
     stated = _stated(model, inputs)
+    table = instructions(model, fixed_init)
     predictions = {}
     out = {}
-    for name, param in model.graph.params.items():
+    for name in model.graph.params:
         uses = [op for op in model.graph.ops if op.param is not None and op.param.name == name]
-        out[name] = {"init": _init(model, uses, factor, delta, stated, predictions)}
+        out[name] = {"init": _init(model, table, uses, factor, delta, stated, predictions)}
         rule = model.rules.get(name)
         for field in OPTIMIZER_FIELDS:
             if rule is not None and getattr(rule, field) is not None:
@@ -78,14 +88,18 @@ def min_widths(model, factor: float, delta: float, inputs: Mapping[str, Sequence
 def min_widths_module(traced, scale: Mapping[str, float], factor: float, delta: float, rules, derivation=None,
                       inputs: Mapping[str, Sequence[float]] | None = None):
     """`min_widths` for a traced module (`frontend.trace`) at ``scale``: on the engine-init `GraphModel` of its graph
-    with ``rules`` (and ``derivation``, for derived factors) and the base init std the trace recorded."""
+    with ``rules`` (and ``derivation``, for derived factors) and the base init std the trace recorded. A parameter the
+    module initialises to a non-zero constant (zero constants are the graph's `zero_init`) is not a Gaussian draw: its
+    ops are outside."""
     from . import roles
     from .torch_model import GraphModel, Shape
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-    blocks = {stream: 1 for stream in roles.blocks(traced.graph)}
+    blocks = {stream: 1 for stream in roles.blocks(traced.graph)}           # block ops are outside: one copy suffices
     base_std = {name: value for name, (kind, value) in traced.base_init.items() if kind == "normal"}
+    constants = {name: f"initialised to the constant {value} by the module"
+                 for name, (kind, value) in traced.base_init.items() if kind == "const" and value != 0}
     model = GraphModel(traced.graph, derivation, rules, Shape(base, traced.ratios(scale), blocks), base_std).double()
-    return min_widths(model, factor, delta, inputs)
+    return min_widths(model, factor, delta, inputs, fixed_init=constants)
 
 
 def _stated(model, inputs) -> dict[str, tuple[float, ...]]:
@@ -100,29 +114,38 @@ def _stated(model, inputs) -> dict[str, tuple[float, ...]]:
     return stated
 
 
-def _init(model, uses, factor, delta, stated, predictions) -> MinWidth | Undetermined:
-    if len(uses) != 1:
-        return Undetermined("no op uses the parameter" if not uses else
-                            f"{uses[0].param.name!r} is used by {len(uses)} ops: the later uses read the same matrix, "
+def _init(model, table, uses, factor, delta, stated, predictions) -> MinWidth | Undetermined:
+    if len(uses) > 1:
+        return Undetermined(f"{uses[0].param.name!r} is used by {len(uses)} ops: the later uses read the same matrix, "
                             "not a fresh draw")
     (op,) = uses
-    here = of(op).netsor(op, model.ctx)
-    if isinstance(here, Identity) or (isinstance(here, MatMul) and here.std == 0):
-        dims = op.param.out_dims
-        return MinWidth(op.output.name, _names(dims), 0.0, factor, delta, 1, "exact: zero init", ())
-    steps = program(model, op.output)
+    here = table[op]
+    if isinstance(here, MatMul) and here.std == 0:
+        return MinWidth(op.output.name, _names(op.param.out_dims), 0.0, factor, delta, 1, "exact: zero init", ())
+    steps = program(model, op.output, table)                  # a zero-init bias passes its input through (Identity)
     if isinstance(steps, Outside):
         return Undetermined(steps.reason)
-    return _chain(model, steps, factor, delta, stated, predictions)
+    return _chain(model, steps, op.output, factor, delta, stated, predictions)
 
 
 def _names(dims) -> str:
     return " x ".join(d.name for d in dims)
 
 
-def _chain(model, steps: list[Step], factor, delta, stated, predictions) -> MinWidth | Undetermined:
+def _spread(x: float) -> tuple[Fraction, Fraction]:
+    """The float x as an interval of relative width `MARGIN` (floats are exact rationals; the margin covers the
+    rounding and quadrature error of the prediction)."""
+    q = Fraction(x)
+    return q * (1 - MARGIN), q * (1 + MARGIN)
+
+
+def _chain(model, steps: list[Step], tensor, factor, delta, stated, predictions) -> MinWidth | Undetermined:
     """The hypotheses of `MLP_INIT_RATE` as code: input -> W -> (phi -> W)*, zero-init biases between, one phi, the
-    same width n on every layer, one sigma on layers >= 2, none of them growing with n."""
+    same width n on every layer, one sigma on layers >= 2, none of them growing with n, ending at ``tensor``.
+
+    A unit-scaling constant (`GraphModel.op_scale`) is only set on activations: 1 / (the activation's RMS at its
+    pre-activation RMS sqrt(q_l)), a function of q_l alone, so it is width-free exactly when the exponents checked in
+    `_grows` make q_l so. A matrix carrying one has no derived width law."""
     mats, acts = [], []
     for step in steps:
         match step.instruction:
@@ -130,6 +153,9 @@ def _chain(model, steps: list[Step], factor, delta, stated, predictions) -> MinW
                 continue
             case Identity():
                 return Undetermined(f"{step.op.output.name!r}: a bias output scaled by {step.scale}")
+            case MatMul() if step.scale != 1:
+                return Undetermined(f"{step.op.output.name!r}: a matrix scaled by {step.scale}, a unit-scaling constant "
+                                    "with no derived width law")
             case MatMul() as m if len(mats) == len(acts):
                 mats.append((step, m))
             case MatMul():
@@ -138,6 +164,8 @@ def _chain(model, steps: list[Step], factor, delta, stated, predictions) -> MinW
                 acts.append((step, a))
             case Nonlin():
                 return Undetermined(f"{step.op.output.name!r}: a nonlinearity not applied to a matrix's output")
+    if not mats:
+        return Undetermined(f"{tensor.name!r}: no random matrix upstream, the output is a fixed function of the inputs")
     x = steps[0].op.inputs[0]                                  # the graph input the chain starts at
     fns = {a.fn for _, a in acts}
     if len(fns) > 1:
@@ -151,7 +179,7 @@ def _chain(model, steps: list[Step], factor, delta, stated, predictions) -> MinW
     for step, m in mats[1:]:
         if m.out_dims != dims or m.fan_in_dims != dims:
             return Undetermined(f"{step.op.output.name!r}: not a square matrix on the width dims {_names(dims)}")
-    scales = [mats[0][0].scale] + [mats[k][0].scale * acts[k - 1][0].scale for k in range(1, len(mats))]
+    scales = [1.0] + [acts[k - 1][0].scale for k in range(1, len(mats))]
     sigmas = [m.std * s * math.sqrt(m.fan_in) for (_, m), s in zip(mats, scales)]
     if any(not math.isclose(s, sigmas[1], rel_tol=1e-12) for s in sigmas[2:]):
         return Undetermined(f"the matrices after the first have different sigma {sigmas[1:]}: the claim has one "
@@ -159,32 +187,42 @@ def _chain(model, steps: list[Step], factor, delta, stated, predictions) -> MinW
     problem = _grows(model, mats, is_lookup_input(mats[0][0].op.inputs[0]), dims)
     if problem is not None:
         return Undetermined(problem)
-    lipschitz, phi0 = (float(acts[0][1].lipschitz), acts[0][1].phi0) if acts else (0.0, 0.0)
-    kernels = _kernels(model, [step.op.output.name for step, _ in mats], x, phi0, stated, predictions)
+    lipschitz, phi0 = (acts[0][1].lipschitz, acts[0][1].phi0) if acts else (Fraction(0), 0.0)
+    silent = [m.std == 0 for _, m in mats]
+    kernels = _kernels(model, [step.op.output.name for step, _ in mats], silent, x, phi0, stated, predictions)
     if isinstance(kernels, Undetermined):
         return kernels
-    target = mats[-1][0].op.output.name
-    q = sum(w * k[-1] for w, k in kernels)
+    sigma = sigmas[-1]
+    if not (math.isfinite(sigma) and (sigma > MIN_KERNEL or silent[-1])):
+        return Undetermined(f"sigma = {sigma} of the last matrix is not a representable positive float")
+    q = sum(w * (k[-1][0] + k[-1][1]) / 2 for w, k in kernels)         # the prediction, the middle of its interval
     n_dim = _names(dims)
     if q == 0:
-        return MinWidth(target, n_dim, 0.0, factor, delta, 1, f"{MLP_INIT_RATE.name} (q = 0: the output is 0)", ())
+        return MinWidth(tensor.name, n_dim, 0.0, factor, delta, 1, f"{MLP_INIT_RATE.name} (q = 0: the output is 0)", ())
+    q_low = sum(w * k[-1][0] for w, k in kernels)
+    reach = Fraction(delta) * (q_low * (1 - Fraction(factor) ** -2)) ** 2
+    sigma_iv = _spread(sigma) if sigma else (Fraction(0), Fraction(0))
 
-    def bound(n: int) -> float:
-        """M(n): E(X - q)² <= M(n) / n, composing the positions by Minkowski."""
-        return sum(w * math.sqrt(MLP_INIT_RATE.evaluate(sigma=sigmas[-1], lipschitz=lipschitz, phi0=phi0, kernel=k,
-                                                        width=n).ms[-1]) for w, k in kernels) ** 2
-    reach = delta * (q * (1 - factor ** -2)) ** 2
+    def bound(n: int) -> Fraction:
+        """An upper bound of M(n): E(X - q)² <= M(n) / n, composing the positions by Minkowski."""
+        total = sum(w * upper_sqrt(MLP_INIT_RATE.evaluate(sigma=sigma_iv, lipschitz=lipschitz, phi0=phi0, kernel=k,
+                                                          width=n).ms[-1][1]) for w, k in kernels)
+        return total ** 2
     width = _least(lambda n: bound(n) <= reach * n)
-    return MinWidth(target, n_dim, math.sqrt(q), factor, delta, width, MLP_INIT_RATE.name,
+    if width is None:
+        return Undetermined(f"no width below 2^{LIMIT.bit_length() - 1} satisfies the bound")
+    return MinWidth(tensor.name, n_dim, math.sqrt(float(q)), factor, delta, width, MLP_INIT_RATE.name,
                     _approximations(acts, x, stated))
 
 
-def _least(ok) -> int:
-    """The least n >= 1 with ok(n), for an ok that holds from some n on (doubling, then bisection)."""
-    hi = 1
+def _least(ok) -> int | None:
+    """The least n >= 1 with ok(n), for an ok that holds from some n on (squaring up, then bisection); None beyond
+    LIMIT."""
+    lo, hi = 0, 1
     while not ok(hi):
-        hi *= 2
-    lo = hi // 2                                               # not ok(lo), unless hi = 1
+        lo, hi = hi, (hi * hi if hi > 1 else 2)
+        if hi > LIMIT:
+            return None
     while hi - lo > 1:
         mid = (lo + hi) // 2
         lo, hi = (lo, mid) if ok(mid) else (mid, hi)
@@ -206,10 +244,11 @@ def _grows(model, mats, selects: bool, dims) -> str | None:
     return None
 
 
-def _kernels(model, names, x, phi0, stated, predictions):
-    """(weight, [q_l of each matrix's output]) per distinct stated mean square of the input (one-hot: one class), q_l
-    the squared `predicted_rms`. An input of mean square 0 through phi(0) = 0 gives 0 throughout (the claim's
-    degenerate case), where the prediction's correlation map is undefined."""
+def _kernels(model, names, silent, x, phi0, stated, predictions):
+    """(weight, [(lo, hi) of q_l of each matrix's output]) per distinct stated mean square of the input (one-hot: one
+    class), q_l the squared `predicted_rms` widened by `MARGIN`. A layer is exactly 0 when its matrix has std 0, or
+    its input is 0 and phi(0) = 0 (the claim's degenerate case, where the prediction's correlation map is undefined);
+    any other q_l that is not a finite float of at least `MIN_KERNEL` is no value to certify."""
     if is_lookup_input(x):
         values = [None]
     elif x.encoding != "dense":
@@ -219,13 +258,25 @@ def _kernels(model, names, x, phi0, stated, predictions):
     else:
         values = list(stated[x.name])
     out = []
-    for v in sorted(set(values)):
-        if v == 0 and phi0 == 0:
-            out.append((values.count(v) / len(values), [0.0] * len(names)))
-            continue
-        if (x.name, v) not in predictions:
-            predictions[x.name, v] = model.predicted_rms(1, inputs=None if v is None else {x.name: v})
-        out.append((values.count(v) / len(values), [predictions[x.name, v][name][0] ** 2 for name in names]))
+    for v in sorted(set(values), key=lambda v: -1 if v is None else v):
+        dead = []
+        for k, off in enumerate(silent):
+            dead.append(off or ((v == 0) if k == 0 else (dead[-1] and phi0 == 0)))
+        if all(dead):
+            k = [(Fraction(0), Fraction(0))] * len(names)
+        else:
+            if (x.name, v) not in predictions:
+                try:
+                    predictions[x.name, v] = model.predicted_rms(1, inputs=None if v is None else {x.name: v})
+                except (ValueError, OverflowError, FloatingPointError, MemoryError) as error:
+                    return Undetermined(f"the engine's prediction cannot be evaluated at this scale: {error}")
+            qs = [predictions[x.name, v][name][0] ** 2 for name in names]
+            for name, q, zero in zip(names, qs, dead):
+                if not zero and not (math.isfinite(q) and q >= MIN_KERNEL):
+                    return Undetermined(f"the predicted limit mean square {q} of {name!r} is not a representable "
+                                        "positive float (underflow or overflow)")
+            k = [(Fraction(0), Fraction(0)) if zero else _spread(q) for q, zero in zip(qs, dead)]
+        out.append((Fraction(values.count(v), len(values)), k))
     return out
 
 
@@ -236,5 +287,7 @@ def _approximations(acts, x, stated) -> tuple[str, ...]:
                    "(constants.act_rms), not a closed form")
     if x.name in stated:
         out.append(f"the mean squares of input {x.name!r} are stated (inputs=), not derived")
-    out.append("msConst and the width search evaluated in float64")
+    out.append(f"sigma and every q_l (floats; quadrature error measured <= 1e-15) widened by the relative margin "
+               f"{float(MARGIN):g} in the unfavourable direction; msConst, the bound and the comparison are then "
+               "exact rational arithmetic with outward rounding to 15 digits")
     return tuple(out)

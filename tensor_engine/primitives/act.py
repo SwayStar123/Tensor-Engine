@@ -166,7 +166,7 @@ class Act(Primitive):
         lipschitz = dict(claim.constants).get(fn)
         if lipschitz is None:
             return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")
-        return Nonlin(fn, lipschitz, claim.name, abs(float(ACTIVATIONS[fn].numpy(0.0))))
+        return Nonlin(fn, lipschitz, abs(float(ACTIVATIONS[fn].numpy(0.0))))
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):

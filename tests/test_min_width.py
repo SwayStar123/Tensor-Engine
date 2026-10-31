@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, SGD, derive_for, min_width, parameterize
+from tensor_engine.constants import act_rms
 from tensor_engine.claims import elementwise, rates
 from tensor_engine.claims.elementwise import ACT_LIPSCHITZ
 from tensor_engine.claims.rates import MLP_INIT_RATE, RateConstants
@@ -44,30 +45,31 @@ def dense_mlp(depth, act="tanh"):
     return g
 
 
-def lean_constants(model, name, act, q, ms_x=None):
-    """The claim's M(n) at the layer ending in parameter `name`, from the model's weights and the claim's constants."""
+def lean_constants(model, name, act, q):
+    """The claim's M(n) (upper end) at the layer ending in parameter `name`, from the model's weights and the claim's
+    constants, with no margin on q."""
     chain = [op for op in model.graph.ops if op.param is not None and op.kind == "linear"]
     last = chain.index(next(op for op in chain if op.param.name == name))
     sigma = [model.weight_std(op) * model.ctx.factor(op) * math.sqrt(model.ctx.numel(op.param.in_dims))
              for op in chain]
-    lipschitz = float(ACT_LIPSCHITZ.value(act))
+    lipschitz = ACT_LIPSCHITZ.value(act)
     phi0 = abs(float(_NUMPY[act](np.array(0.0))))
 
     def bound(n):
         return MLP_INIT_RATE.evaluate(sigma=sigma[min(last, 1)], lipschitz=lipschitz, phi0=phi0,
-                                      kernel=q[:last + 1], width=n).ms[last]
+                                      kernel=q[:last + 1], width=n).ms[last][1]
     return bound
 
 
 def reachable(bound, q, n, factor, delta):
-    return bound(n) <= delta * n * (q * (1 - factor ** -2)) ** 2
+    return bound(n) <= Fraction(delta) * n * (Fraction(q) * (1 - Fraction(factor) ** -2)) ** 2
 
 
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
 @pytest.mark.parametrize("factor, delta", SETTINGS)
 def test_width_is_the_least_the_claim_certifies(act, factor, delta):
-    """Depth 3 (sigmoid has phi(0) != 0): the width satisfies the claim's inequality, every larger width does too, and
-    the width below does not (the search is exact on a decreasing bound)."""
+    """Depth 3 (sigmoid has phi(0) != 0): the width satisfies the claim's inequality (at the exact q, so the margin on q
+    is safe), every larger width does too, and a width a hair below does not (the margin moves n by ~1e-8 of itself)."""
     model = model_of(mlp(depth=3, act=act))
     rms = model.predicted_rms(1)
     result = min_width.min_widths(model, factor, delta)
@@ -79,8 +81,8 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
         n = cert.width
         assert reachable(bound, level, n, factor, delta), (name, n)
         assert all(reachable(bound, level, m, factor, delta) for m in (n + 1, 2 * n, 10 * n)), (name, n)
-        if n > 1:
-            assert not reachable(bound, level, n - 1, factor, delta), (name, n)
+        if n > 1:                                               # least, up to the margin on q (1e-9 relative)
+            assert not reachable(bound, level, max(1, n - 1 - math.ceil(n * 1e-6)), factor, delta), (name, n)
         assert (cert.tensor, cert.dim, cert.claim) == (name, "hidden", "mlp_init_rate")
 
 
@@ -88,16 +90,16 @@ def test_width_reads_its_claim(monkeypatch):
     """Scaling the evaluator by k moves the first layer's width to the formula's (q cancels there: M = 4 k q²), and
     a changed Lipschitz constant of the activation changes the deeper widths: nothing is copied from the claims."""
     model = model_of(mlp(depth=2, act="tanh"))
-    factor, delta, k = 2.0, 0.25, 100.0
+    factor, delta, k = 2.0, 0.25, Fraction(100)
     before = min_width.min_widths(model, factor, delta)
     assert before["W_in"]["init"].width == math.ceil(4 / (delta * (1 - factor ** -2) ** 2))
 
     def scaled(constants, **inputs):
         base = rates._rate_constants(constants, **inputs)
-        return RateConstants(base.post, [k * m for m in base.ms])
+        return RateConstants(base.post, [(k * lo, k * hi) for lo, hi in base.ms])
     patch_claim(monkeypatch, rates, "MLP_INIT_RATE", dataclasses.replace(MLP_INIT_RATE, evaluator=scaled))
     after = min_width.min_widths(model, factor, delta)
-    assert after["W_in"]["init"].width == math.ceil(4 * k / (delta * (1 - factor ** -2) ** 2))
+    assert after["W_in"]["init"].width == math.ceil(float(4 * k) / (delta * (1 - factor ** -2) ** 2))
     assert after["W_h1"]["init"].width > before["W_h1"]["init"].width
     monkeypatch.undo()
 
@@ -219,13 +221,23 @@ def test_hidden_scale_growing_with_width_is_undetermined():
     assert "sigma scales like width^" in min_width.min_widths(model, 2.0, 0.25)["W_h1"]["init"].reason
 
 
-def test_zero_and_degenerate_are_exact():
-    """A zero-init bias or matrix and a vanishing limit scale are exact at width 1; phi(0) != 0 revives later layers."""
+def test_zero_bias_passes_its_input_through():
+    """A zero-init bias is the Identity: its output is its input, so its certificate is the upstream chain's, reported on
+    the bias's output (not a spurious exact zero); one with no randomness upstream, or on a fixed-dim output, says so."""
     result = min_width.min_widths(model_of(mlp(depth=2)), 2.0, 0.25)
-    for name in ("b_in", "b_h1", "b_out"):
-        cert = result[name]["init"]
-        assert (cert.width, cert.scale, cert.claim) == (1, 0.0, "exact: zero init")
+    for bias, matrix in (("b_in", "W_in"), ("b_h1", "W_h1")):
+        cert, upstream = result[bias]["init"], result[matrix]["init"]
+        assert cert.tensor == bias and cert.scale > 0
+        assert dataclasses.replace(cert, tensor=matrix) == upstream
+    assert "no dim growing with width" in result["b_out"]["init"].reason
+    g = Graph()
+    d = g.dim("d", width=1)
+    g.loss(g.linear(g.bias(g.input("x", d, encoding="dense"), "b", zero_init=True), d, "W"))
+    assert "no random matrix upstream" in min_width.min_widths(model_of(g, d=8), 2.0, 0.25)["b"]["init"].reason
 
+
+def test_zero_and_degenerate_are_exact():
+    """A zero-init matrix and a vanishing limit scale are exact at width 1; phi(0) != 0 revives later layers."""
     g2 = Graph()
     d_in, n, d_out = g2.dim("in"), g2.dim("hidden", width=1), g2.dim("out")
     g2.loss(g2.linear(g2.act(g2.linear(g2.input("x", d_in), n, "W_in"), "relu", name="h"), d_out, "W_out",
@@ -241,11 +253,98 @@ def test_zero_and_degenerate_are_exact():
     assert zero["W0"]["init"].width == 1 and zero["W1"]["init"].width > 1 and zero["W1"]["init"].scale > 0
 
 
+def unit_scaled(graph):
+    d = derive_for(graph, SGD)
+    shape = Shape({"in": 8, "hidden": 64, "out": 4}, {"width": 1.0}, {})
+    return GraphModel(graph, d, parameterize(d, SGD), shape, unit=True, seq_len=1).double()
+
+
+def test_unit_scaling_constants_are_width_free_or_undetermined():
+    """An activation's unit-scaling constant is 1 / act_rms at its pre-activation RMS, a function of q_l alone, so the
+    unit-scaled chain is certified (its scale folded into the next sigma); a constant on a matrix has no derived law."""
+    graph = mlp(depth=3, act="tanh", biases=False)
+    model = unit_scaled(graph)
+    h0 = next(op for op in graph.ops if op.output.name == "h0")
+    assert model.op_scale[(h0, 0)] == pytest.approx(1 / act_rms("tanh", model.predicted_rms(1)["W_in"][0]))
+    result = min_width.min_widths(model, 2.0, 0.25)
+    plain = min_width.min_widths(model_of(graph), 2.0, 0.25)
+    assert result["W_h2"]["init"].scale == pytest.approx(model.predicted_rms(1)["W_h2"][0])
+    assert result["W_h2"]["init"].width > result["W_h1"]["init"].width > 1
+    assert result["W_h2"]["init"].width != plain["W_h2"]["init"].width
+    w1 = next(op for op in graph.ops if op.output.name == "W_h1")
+    model.op_scale[(w1, 0)] = 3.0
+    assert "a unit-scaling constant with no derived width law" in min_width.min_widths(model, 2.0, 0.25)["W_h1"][
+        "init"].reason
+
+
+def test_inputs_are_a_distribution_over_positions():
+    """`inputs[name]` lists the mean square at each position: equal weights, so [a, a, b] weighs a twice, the order is
+    irrelevant, and the certified scale is the RMS over all of them."""
+    model = model_of(dense_mlp(2, "relu"))
+    sig = model.weight_std(next(op for op in model.graph.ops if op.param.name == "W0")) * math.sqrt(8)
+    scales = {}
+    for stated in ([0.5, 0.5, 2.0], [2.0, 0.5, 0.5], [0.5, 2.0], [0.5]):
+        scales[tuple(stated)] = min_width.min_widths(model, 2.0, 0.25, {"x": stated})["W0"]["init"].scale
+        assert math.isclose(scales[tuple(stated)] ** 2, sig ** 2 * sum(stated) / len(stated), rel_tol=1e-12)
+    assert scales[(0.5, 0.5, 2.0)] == scales[(2.0, 0.5, 0.5)] != scales[(0.5, 2.0)]
+
+
+def test_widths_beyond_float_range_are_exact_integers():
+    """A bound whose constants overflow float64 or whose width exceeds int64 is evaluated exactly: the width is an int
+    the exact claim satisfies, and an input too small for a float or a scale the engine cannot predict is Undetermined."""
+    depth = 4
+    model = model_of(mlp(depth=depth, act="tanh"), base_std={f"W_h{i}": 1e4 for i in range(1, depth)})
+    cert = min_width.min_widths(model, 2.0, 0.25)["W_h3"]["init"]
+    assert isinstance(cert.width, int) and cert.width > 2 ** 64
+    rms = model.predicted_rms(1)
+    q = [rms[p][0] ** 2 for p in ("W_in", "W_h1", "W_h2", "W_h3")]
+    bound = lean_constants(model, "W_h3", "tanh", q)
+    assert reachable(bound, q[-1], cert.width, 2.0, 0.25)
+    assert not reachable(bound, q[-1], cert.width - 1 - cert.width // 10 ** 6, 2.0, 0.25)
+    assert bound(1) > 10 ** 40
+
+    assert min_width._least(lambda n: n >= 3 ** 500) == 3 ** 500
+    assert min_width._least(lambda n: n >= 3 ** 700) is None
+    assert min_width._least(lambda n: True) == 1
+
+    huge = min_width.min_widths(model_of(mlp(depth=3, act="tanh"), base_std={"W_h1": 1e12, "W_h2": 1e12}), 2.0, 0.25)
+    assert "cannot be evaluated at this scale" in huge["W_h1"]["init"].reason
+    dense = model_of(dense_mlp(2, "tanh"))
+    for stated in (1e-300, 1e300):
+        reason = min_width.min_widths(dense, 2.0, 0.25, {"x": [stated]})["W1"]["init"].reason
+        assert "not a representable" in reason or "cannot be evaluated" in reason, stated
+
+
+def test_module_constant_init_is_outside():
+    """A parameter the traced module initialises to a non-zero constant is not a Gaussian draw: its op is outside, and so
+    is everything downstream of it."""
+    import torch
+    from torch import nn
+
+    from tensor_engine import trace
+
+    class Net(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc1, self.fc2 = nn.Linear(8, width, bias=False), nn.Linear(width, width, bias=False)
+            nn.init.constant_(self.fc1.weight, 0.5)
+
+        def forward(self, x):
+            return self.fc2(torch.tanh(self.fc1(x)))
+
+    traced = trace(Net, lambda m: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    d = derive_for(traced.graph, SGD)
+    result = min_width.min_widths_module(traced, {"width": 16}, 2.0, 0.25, parameterize(d, SGD), d, {"x": [1.0]})
+    assert "constant 0.5" in result["fc1.weight"]["init"].reason
+    assert "constant 0.5" in result["fc2.weight"]["init"].reason
+
+
 def test_approximations_name_the_unformalized_steps():
     """Chebyshev and Minkowski are always named; quadrature for q only where phi has no closed form; stated inputs."""
     relu = min_width.min_widths(model_of(mlp(depth=2, act="relu")), 2.0, 0.25)["W_h1"]["init"]
     assert relu.approximations[:2] == (min_width.CHEBYSHEV, min_width.MINKOWSKI)
-    assert not any("quadrature" in a or "stated" in a for a in relu.approximations)
+    assert not any("Gauss-Legendre" in a or "stated" in a for a in relu.approximations)
+    assert "widened by the relative margin 1e-09" in relu.approximations[-1]
     tanh = min_width.min_widths(model_of(dense_mlp(2, "tanh")), 2.0, 0.25, {"x": [1.0]})["W1"]["init"]
     assert any("Gauss-Legendre" in a and "tanh" in a for a in tanh.approximations)
     assert any("stated" in a and "'x'" in a for a in tanh.approximations)

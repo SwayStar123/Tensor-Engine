@@ -19,14 +19,15 @@ The claims quantify `mlp_gaussian_process_limit` (tensor_engine/claims/limits.py
 activations' Gram data is width-independent up to an O(n^-1/2) fluctuation with an explicit constant. No rule
 computes from them; they validate reading a hidden layer's scale as a deterministic constant at finite width.
 `mlp_init_rate`'s constants are single-sourced: the Lean statement renders the expressions `POST_STEP` / `MS_CONST`,
-which the claim's evaluator computes (`min_width` reads it).
+which the claim's evaluator encloses in exact arithmetic (`min_width` reads it).
 """
 from __future__ import annotations
 
+from fractions import Fraction
 from functools import reduce
 from typing import NamedTuple, Sequence
 
-from .coefficient_certificates import Expr, lit, render_lean, theta, value
+from .coefficient_certificates import Expr, claim_enclosure, lit, render_lean, theta
 from .core import Claim, claim_exports
 
 AREA = "Rates"
@@ -67,21 +68,30 @@ _LEAN = {"sigma": "σ", "phi0": "|φ 0|", "lipschitz": "L", "kernel": "Limits.ke
          "post": "Rates.postConst σ φ L q0 n l"}
 
 
+Interval = tuple[Fraction, Fraction]
+
+
 class RateConstants(NamedTuple):
-    post: list[float]       # Rates.postConst at each layer
-    ms: list[float]         # Rates.msConst at each layer
+    post: list[Interval]    # enclosures of Rates.postConst at each layer
+    ms: list[Interval]      # enclosures of Rates.msConst at each layer
 
 
-def _rate_constants(constants, *, sigma: float, lipschitz: float, phi0: float, kernel: Sequence[float],
-                    width: float) -> RateConstants:
-    """The constants at layers 0..len(kernel)-1 (``kernel``: q_l, ``phi0``: |φ 0|), evaluating the expressions the
-    generated Lean states."""
-    post, ms, c = [], [], 0.0
+def _interval(x) -> Interval:
+    lo, hi = x if isinstance(x, tuple) else (x, x)
+    return Fraction(lo), Fraction(hi)
+
+
+def _rate_constants(_constants, *, sigma, lipschitz, phi0, kernel: Sequence, width) -> RateConstants:
+    """Rigorous enclosures of the constants at layers 0..len(kernel)-1, evaluating the expressions the generated Lean
+    states exactly (rational interval arithmetic, no float overflow). ``sigma``, ``lipschitz``, ``phi0`` (|φ 0|), the
+    entries of ``kernel`` (q_l) and ``width`` are numbers or (lo, hi) pairs; the claim has no named constants."""
+    post, ms, c = [], [], (Fraction(0), Fraction(0))
     for q in kernel:
-        point = {"sigma": sigma, "phi0": phi0, "lipschitz": lipschitz, "width": width, "kernel": q, "post": c}
+        point = {"sigma": _interval(sigma), "phi0": _interval(phi0), "lipschitz": _interval(lipschitz),
+                 "width": _interval(width), "kernel": _interval(q), "post": c}
         post.append(c)
-        ms.append(value(MS_CONST, point))
-        c = value(POST_STEP, point)
+        ms.append(claim_enclosure(MS_CONST, point))
+        c = claim_enclosure(POST_STEP, point)
     return RateConstants(post, ms)
 
 

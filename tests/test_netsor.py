@@ -68,7 +68,7 @@ def test_act_is_phi_with_the_claims_constant_or_outside():
     graph = mlp(depth=1, act="silu")
     model = model_of(graph)
     op = op_of(graph, "h0")
-    assert of(op).netsor(op, model.ctx) == Nonlin("silu", Fraction(3, 2), "act_lipschitz", 0.0)
+    assert of(op).netsor(op, model.ctx) == Nonlin("silu", Fraction(3, 2), 0.0)
     sigmoid = mlp(depth=1, act="sigmoid")
     assert of(op_of(sigmoid, "h0")).netsor(op_of(sigmoid, "h0"), model.ctx).phi0 == 0.5
     for fn in ("sin", "softplus"):
