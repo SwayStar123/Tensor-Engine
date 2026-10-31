@@ -1,54 +1,356 @@
-# Adam's batch / duration rule from Gaussian innovations (task 47; end-goal statement)
+# Adam's batch / duration rule from Gaussian innovations (task 47)
 
-Status: statement (2026-10-31). Each part says what is proved where; until then it is a target, not a result.
+Paper proofs, 2026-10-31; Lean status per part in `docs/formalization.md`. Numerics (float64, the shipped
+`Elementwise().execute`, 2·10⁵ paths) agree with every exact formula within 2 SE; they validate, they are not inputs.
 
-## Setting
+## Theorem (one coordinate of the shipped Adam step, frozen parameter)
 
-One coordinate of the executed Adam step (`Elementwise.execute`, damped, power 1) at steps t = 1..K:
+Setting and notation in §1: steps t = 1..K, u_t = m̂_t/(√v̂_t + ε), weights a, c ≥ 0 with unit row sums (any β
+schedule; bias-corrected EMA as shipped), g_k = f + sξ_k with ξ_k iid N(0,1) (G), r = f/s, ε = es (e > 0),
+ρ_t² = Σ_k c_{t,k}², W_k = Σ_t a_{t,k}, M_K = Σ_k W_kξ_k, S_K = Σ_t u_t.
 
-  m̂_t = Σ_{k≤t} a_{t,k} g_k,  v̂_t = Σ_{k≤t} c_{t,k} g_k²,  u_t = m̂_t ψ_ε(v̂_t),  ψ_ε(x) = 1/(√x + ε),
+- **A (exact).** The law of (u_t) depends only on (r, e, a, c); E u_t is odd in r, so the stationary offset is exactly
+  0 at every batch size; at r = 0, Cov(u_s, u_t) = Σ_k a_{s,k}a_{t,k} E[ξ_k²ψ(V_s)ψ(V_t)] ≥ 0. (2) and (3) need only
+  iid sign-symmetric innovations.
+- **B (susceptibility).** R_t(r) = E u_t is C^∞ with J_t = R_t'(0) = Σ_k a_{t,k}E[ξ_k²ψ(V_t)];
+  Σ_k a_{t,k}ψ(1 + 2c_{t,k}) ≤ J_t ≤ 1/e (so J_t ≥ 1/(√3 + e)); |J_t − 1/(1+e)| ≤ √6ρ_t/(e(1+e)) (and e-free and
+  O(ρ_t²) forms); |R_t(r) − J_t r| ≤ L r² with L uniform in t ≥ 3 for all β1, β2 ∈ (0,1) (β1² < β2 is not needed).
+- **C (denominator concentration).** With Ṽ_t = v̂_t/(s²(1+r²)): E(Ṽ_t − 1)² = 2ρ_t²(1+2r²)/(1+r²)²,
+  E(Ṽ_t − 1)⁴ ≤ 48Σc⁴ + 12ρ_t⁴ ≤ 60ρ_t⁴, sub-exponential tails, and for the EMA
+  ρ_t² = ((1−β2)/(1+β2))((1+β2^t)/(1−β2^t)). **β regime (sharp up to constants):** concentration uniform on a window
+  of N steps holds iff (1−β2)·log N → 0; on the response window N ≍ 1/(1−β1) that is (1−β2)·log(1/(1−β1)) → 0
+  (fails e.g. at 1−β1 = exp(−1/(1−β2)²)); on a horizon it also needs a burn-in t ≥ t0 → ∞ (ρ_1 = 1). Hybrid and
+  slow clocks satisfy it; a fixed β2 never concentrates, and the fixed class does not need it.
+- **D (integrated covariance).** Var M_K/(√3+e)² ≤ Var S_K(0) ≤ Var M_K/e²;
+  |Var S_K(0) − Var M_K/(1+e)²| ≤ (2√6/(e²(1+e)))Σ_k W_kΣ_t a_{t,k}ρ_t; K ≤ Var M_K ≤ (2.7822√K + 1.2826)² in every
+  class (bias-corrected EMA: K + (π²/6 + o(1))/(1−β1) for fixed β1 → 1; v(κ)K, not the integrated-OU value, for
+  1−β1 = κ/K); Var S_K(r) = Θ(K) for |r| ≤ r*, explicit r*.
+- **E (scaling).** With s ∝ B^-½, f ∝ D^-½ (weak force), K = D/B: drift and diffusion of the frozen-parameter
+  increment are both Θ(1) iff η ∝ √(B/D), in all three memory classes; ε ∝ B^-½ D^0 (the law depends strictly on e);
+  decoupled per-step decay ∝ B/D, lr-coupled ∝ √(B/D). These are `sde.schedule`'s exponents for FIXED, HYBRID and SLOW
+  memory: no rule changes.
 
-with a_{t,k} = (1−β1)β1^{t−k}/(1−β1^t), c_{t,k} likewise with β2 (bias-corrected EMA weights; each row is
-nonnegative with unit sum). Parts A–D hold for every nonnegative unit-sum weight array, so for any β schedule.
+**Stays stated.** (H1) frozen parameter (the moving second-moment target is what fixes 1−β2 ∝ B/D among all
+1−β2 → 0); (H2) Gaussian innovations for B's constants; (H3) the SDE limit itself (only the first two moments of the
+increment are controlled); (H4) the exact Var S_K(r)/K at r ≠ 0; (H5) the β clocks come from the memory class.
 
-- **(G) Gaussian innovations, frozen parameter:** g_k = f + s ξ_k, ξ_k iid N(0, 1), s > 0, f fixed; r = f/s.
-- **Co-scaled damping:** ε = e s with e > 0 (the engine's ε ∝ b = B^-1/2).
-- ρ_t² = Σ_k c_{t,k}² (the denominator's effective-sample reciprocal; ≈ (1−β2)/2 after burn-in, ≈ 1/t before).
-- M_K = Σ_{t≤K} m̂_t / s, S_K = Σ_{t≤K} u_t, W_k = Σ_t a_{t,k}, so Var M_K = Σ_k W_k² exactly.
+## 1. Setting, notation, standard facts
 
-## Theorem
+One coordinate, steps t = 1..K. g_k = f + s ξ_k with ξ_k iid N(0,1), s > 0, r = f/s, ε = e s (e > 0).
+Weights: a_{t,k}, c_{t,k} ≥ 0 for k ≤ t, Σ_k a_{t,k} = Σ_k c_{t,k} = 1 (zero for k > t). Bias-corrected EMA:
+a_{t,k} = (1−β1)β1^{t−k}/(1−β1^t), and c likewise with β2. Write x_k = r + ξ_k,
 
-**A (exact, every t, K).** (1) The law of (u_1..u_K) depends only on (r, e, a, c) (scale invariance). (2) Centring:
-E u_t(−r) = −E u_t(r), so the stationary offset is exactly 0 at every batch size (no B ≫ √D condition, unlike
-skewed token laws). (3) At r = 0: Cov(u_s, u_t) = Σ_k a_{s,k} a_{t,k} E[ξ_k² ψ_e(V_s) ψ_e(V_t)] ≥ 0, where
-V_t = Σ_k c_{t,k} ξ_k² (cross terms vanish by per-coordinate sign symmetry).
+  m_t = Σ_k a_{t,k} x_k,   V_t = Σ_k c_{t,k} x_k²,   C_t = Σ_k c_{t,k} x_k,   ψ(x) = ψ_e(x) = 1/(√x + e),
+  u_t = m_t ψ(V_t),   ρ_t² = Σ_k c_{t,k}²,   φ1 = ψ(1) = 1/(1+e),   W_k = Σ_t a_{t,k},   W^c_k = Σ_t c_{t,k},
+  M_K = Σ_k W_k ξ_k = Σ_t (m_t − r),   S_K = Σ_t u_t,   c_max,t = max_k c_{t,k}.
 
-**B (susceptibility).** R_t(r) = E u_t is differentiable at 0 with
-J_t = R_t'(0) = Σ_k a_{t,k} E[ξ_k² ψ_e(V_t)], and
-- bounds: ψ_e(1 + 2 max_k c_{t,k}) ≤ J_t ≤ 1/e (Jensen under the tilted law ξ_k² dP; ψ_e convex, decreasing);
-- denominator concentration: |J_t − 1/(1+e)| ≤ C_B ρ_t / e;
-- linear response: |R_t(r) − J_t r| ≤ L_t r², L_t finite and bounded uniformly in t (explicit).
+V_t, m_t, C_t depend on r; when r is not shown it is the current r. "General" below means: for every nonnegative
+unit-row-sum weight array. "EMA" means the bias-corrected EMA weights.
 
-**C (denominator concentration, uniform in time).** With Ṽ_t = v̂_t / (s²(1 + r²)):
-E(Ṽ_t − 1)² ≤ 2ρ_t², E(Ṽ_t − 1)⁴ ≤ C_4 ρ_t⁴, hence P(max_{t∈W} |Ṽ_t − 1| ≥ λ) ≤ C_4 Σ_{t∈W} ρ_t⁴ / λ⁴.
-After burn-in ρ_t² ≤ (1−β2): concentration holds uniformly on a window of N steps when N(1−β2)² → 0.
-**β regime:** on the response / covariance window N ≍ 1/(1−β1) this is (1−β2)² = o(1−β1); on the horizon K = D/B it
-is K(1−β2)² → 0. Both hold for hybrid (β1 fixed, 1−β2 ∝ B/D) and slow (1−β1, 1−β2 ∝ B/D) memory; fixed β2 never
-concentrates (and the fixed-memory rule does not need it: parts A, B bounds and D's two-sided bound suffice).
+**Gaussian moments used (named).** For ξ ~ N(0,1): E ξ² = 1, E ξ⁴ = 3, E ξ⁶ = 15, E ξ⁸ = 105, odd moments 0,
+E|ξ| = √(2/π). With ζ = ξ² − 1: E ζ = 0, E ζ² = 2, E ζ⁴ = 60 (= 105 − 4·15 + 6·3 − 4 + 1), E[ξ² ζ] = 2,
+E[ξ² ζ²] = 10 (= 15 − 6 + 1), E[ξ⁴ ζ²] = 78 (= 105 − 30 + 3). For w = (r + ξ)² − (1 + r²) = ζ + 2rξ (the centred
+noncentral χ²₁, noncentrality r²): E w² = κ2 = 2(1 + 2r²), E w⁴ = 60 + 240r² + 48r⁴, κ4 = E w⁴ − 3κ2² = 48(1 + 4r²)
+(expand: E ζ⁴ = 60, E ζ²(2rξ)² = 4r²·10, E (2rξ)⁴ = 48r⁴, odd terms vanish; agrees with κ_n = 2^{n−1}(n−1)!(1 + n r²)).
+χ² Laplace transform: E e^{−λ c ξ²} = (1 + 2λc)^{−1/2}, E[ξ² e^{−λ c ξ²}] = (1 + 2λc)^{−3/2} (λ c > −1/2).
 
-**D (integrated covariance at r = 0).** Two-sided: Var M_K / (√6 + e)² ≤ Var S_K ≤ Var M_K / e², and with
-concentration |Var S_K − Var M_K / (1+e)²| ≤ C_D (Σ_k W_k Σ_t a_{t,k} ρ_t) / e (≤ C_D (max_t ρ_t) Var M_K / e).
-Var M_K = K − O(1/(1−β1)) for fixed β1; the integrated-OU value for 1−β1 ∝ 1/K.
+**Standard tools (named).**
+- (Stein) E[ξ_k G(ξ)] = E[∂_k G(ξ)] for G absolutely continuous in ξ_k on almost every line, with E|∂_k G| < ∞.
+- (Sign flip) The law of ξ is invariant under ξ_k ↦ −ξ_k for any single k, and under ξ ↦ −ξ.
+- (Anderson, 1-D) P(|τ + ξ| ≤ a) ≤ P(|ξ| ≤ a) for all τ, a; so (τ + ξ)² ≥_st ξ², and since V is an
+  increasing function of the independent squares, V(τ) ≥_st V(0): E h(V(τ)) ≤ E h(V(0)) for nonincreasing h ≥ 0.
+- (Gaussian Poincaré) Var G(ξ) ≤ Σ_k E (∂_k G)² for locally Lipschitz G with square-integrable gradient.
+- (Jensen, tilted) dQ_k = ξ_k² dP is a probability measure; for convex h, E[ξ_k² h(X)] ≥ h(E[ξ_k² X]).
 
-**E (scaling; identification with `sde.schedule`).** Put s = σ B^-1/2, f = φ D^-1/2 (weak force), K = D/B steps,
-increment Δ = −η S_K. By B, E Δ = −η K J̄ r + O(η K r²) with J̄ = Θ(1); by D, Var Δ = Θ(η² K). Both are Θ(1) iff
-η ∝ √(B/D), in each memory class (fixed: β fixed; hybrid: β1 fixed, 1−β2 → 0; slow: (1−β1)K = Θ(1)). With ε = e s:
-ε ∝ B^-1/2, D^0. Decay: decoupled per-step η λ ∝ B/D (retention over K steps), lr-coupled λ ∝ √(B/D). These are
-`sde.schedule(Elementwise(memory_class=...), TrainingScale.weak_force())`'s exponents for all three classes.
+**Properties of ψ (P1–P5).** With y = √x:
+- (P1) 0 < ψ ≤ 1/e; ψ is decreasing; ψ'(x) = −1/(2y(y+e)²); ψ''(x) = (3y + e)/(4y³(y+e)³) > 0, so ψ is convex
+  (equivalently: t ↦ 1/(t+e) is convex and decreasing, and √ is concave). ψ'' is decreasing in x
+  (d log ψ''/dy = 3/(3y+e) − 3/y − 3/(y+e) < 0).
+- (P2) ψ(x) − φ1 = (1 − x)/((√x+e)(1+√x)(1+e)), hence |ψ(x) − φ1| ≤ |x−1|/(e(1+e)) and ≤ |x−1|/((1+e)√x).
+- (P3) |ψ(x) − ψ(x')| ≤ |√x − √x'|/e² ≤ √|x − x'|/e².
+- (P4) g(x) := ψ(x) − φ1 − ψ'(1)(x−1) satisfies 0 ≤ g(x) ≤ K2(e)(x−1)² with
+  K2(e) = max{(3/2 + e)/(1/2 + e)³, (16/9)(1/(e(1+e)) − 1/(2(1+e)²))}.
+  Proof: g ≥ 0 by convexity. For x ≥ 1/4, Taylor with integral remainder and P1 (ψ'' decreasing) give
+  g(x) ≤ ½ψ''(1/4)(x−1)² = (3/2+e)/(1/2+e)³·(x−1)². For x < 1/4, g' = ψ'(x) − ψ'(1) ≤ 0 on [0,1], so
+  g(x) ≤ g(0) = 1/(e(1+e)) − 1/(2(1+e)²) and (x−1)² ≥ 9/16. (Numerically, sup g(x)/(x−1)² is g(0).)
+- (P5) |C_t| ≤ √V_t (Cauchy–Schwarz with Σc = 1), so |C ψ'(V)| ≤ 1/(2(√V+e)²) ≤ 1/(2e²).
 
-**Not covered (stays stated):** a moving parameter (state-dependent f, s; the second moment's moving target, which
-is what fixes 1−β2 ∝ B/D rather than any 1−β2 → 0), the SDE limit itself (tightness, well-posedness), non-Gaussian
-innovations (skew: the offset condition), the r-dependence of Var S_K beyond r = 0 (fixed-β continuity).
+## 2. Part A (exact)
+
+**A(1).** u_t = Σ a(f + sξ)/(√(Σ c (f+sξ)²) + es) = Σ a(r + ξ)/(√(Σ c(r+ξ)²) + e) pointwise (divide numerator and
+denominator by s > 0). So (u_1..u_K) is a fixed function of (ξ_1..ξ_K) and (r, e, a, c). □
+Numerics: the shipped step at s = 1 and s = 3.7 on the same ξ differs by ≤ 8.3·10⁻¹⁶ (all configurations).
+
+**A(2).** u_t(−r; −ξ) = −u_t(r; ξ) pointwise (m flips sign, V is unchanged), and −ξ =d ξ, so
+(u_1..u_K)(−r) =d −(u_1..u_K)(r). With |u_t| ≤ |m_t|/e integrable, E u_t(−r) = −E u_t(r) and E u_t(0) = 0 for every
+t, at every batch size. Only the symmetry ξ =d −ξ and independence across k are used (not Gaussianity). □
+Numerics: max |u(r, ξ) + u(−r, −ξ)| = 0 exactly in float64 on the shipped path; E u_t(0) = 0 within 2 SE everywhere.
+
+**A(3).** At r = 0, Cov(u_s,u_t) = E[u_s u_t] = Σ_{k,l} a_{s,k} a_{t,l} E[ξ_k ξ_l ψ(V_s)ψ(V_t)] (finite: |·| ≤ |ξ_kξ_l|/e²).
+For k ≠ l flip ξ_k alone: V_s, V_t are unchanged and ξ_kξ_l changes sign, so the term is 0. Hence
+Cov(u_s,u_t) = Σ_k a_{s,k}a_{t,k} E[ξ_k² ψ(V_s)ψ(V_t)] ≥ 0. Again only per-coordinate sign symmetry is used. □
+Numerics: empirical covariances match the formula within 2 SE at 30 (s,t) pairs (table in §7).
+
+## 3. Part B (susceptibility)
+
+### B1. Smoothness and the formula
+Let F(y) = (Σ_k a_k y_k) ψ(Σ_k c_k y_k²) on ℝ^t (row t). |F(y)| ≤ ‖y‖₁/e. R_t(r) = ∫ F(y) γ_t(y − r𝟙) dy (γ_t the
+standard density). For |r| ≤ r0, |∂_r γ_t(y − r𝟙)| = |Σ_l(y_l − r)| γ_t(y − r𝟙) ≤ (‖y‖₁ + t r0)(2π)^{−t/2}
+exp(−‖y‖²/2 + r0‖y‖₁), and ‖y‖₁(‖y‖₁ + t r0)·that is integrable. By dominated differentiation (repeatedly), R_t ∈ C^∞(ℝ)
+and R_t'(r) = E[F(ξ + r𝟙) Σ_l ξ_l]. At r = 0, sign flips kill k ≠ l:
+
+  J_t = R_t'(0) = Σ_k a_{t,k} E[ξ_k² ψ(V_t)]  (V_t at r = 0).   □
+
+No differentiability of √ at 0 is needed (the derivative falls on the Gaussian density). At t = 1:
+R_1(r) = E[(r+ξ)/(|r+ξ| + e)], J_1 = E[ξ²/(|ξ| + e)]. By A(2) R_t is odd, so R_t''(0) = 0.
+
+*Integrand-derivative form (consistency).* For a.e. ξ, V(r) > 0 for all r (V(r) = 0 forces ξ_1 = … = ξ_t = −r,
+a null event for t ≥ 2; for t = 1, u = x/(|x|+e) is C¹ with u' = e/(|x|+e)²). Then
+u' = ψ(V) + 2mCψ'(V), |u'| ≤ 1/(√V+e) + |m|/(√V+e)² ≤ 1/e + |m|/e² (P5), an integrable bound locally uniform in r,
+so R'(r) = E u'(r). Stein on G = ξ_k ψ(V) (|∂_kG| ≤ 1/e + |ξ_k|/(2√c_k e²) when c_k > 0) gives
+E[ξ_k²ψ(V)] = Eψ(V) + 2c_k E[ξ_k²ψ'(V)], and Σ_k a_k of this is E u'(0) (sign flips again). Both forms agree.
+
+### B2. Two-sided bounds
+Under Q_k (dQ_k = ξ_k² dP), E_{Q_k} V_t = Σ_{l≠k} c_l E[ξ_k²]E[ξ_l²] + c_k E ξ⁴ = 1 + 2c_{t,k}. Jensen (P1):
+
+  Σ_k a_{t,k} ψ(1 + 2c_{t,k}) ≤ J_t ≤ 1/e,   so J_t ≥ ψ(1 + 2 c_max,t) ≥ ψ(3) = 1/(√3 + e).
+
+e-free upper bound (t ≥ 3, EMA): J_t ≤ Σ_k a_k E[ξ_k² V^{−1/2}] ≤ √3 √(E V^{−1}) ≤ √(3K_V) (Lemma N). □
+
+### B3. Denominator concentration
+(i) e-dependent, general weights. By P2 and Cauchy–Schwarz with E ξ⁴ = 3 and C1 (E(V−1)² = 2ρ² at r = 0):
+
+  |J_t − φ1| ≤ Σ_k a_k E[ξ_k²|V−1|]/(e(1+e)) ≤ √6 ρ_t/(e(1+e)),   C_B = √6/(1+e).
+
+(ii) e-free, EMA, t ≥ 3. By P2, |ψ(x) − φ1| ≤ |x−1|/((1+e)√x), and
+E[ξ_k⁴(V−1)²] = Σ_{l≠k}c_l²·3·2 + c_k²·78 = 6ρ² + 72c_k² (cross terms vanish: a lone centred ζ_l). Hence
+
+  |J_t − φ1| ≤ (√K_V/(1+e)) Σ_k a_k √(6ρ_t² + 72c_{t,k}²) ≤ √K_V ρ_t √(6 + 288ρ_t²)/(1+e)
+
+(c_max ≤ 2ρ², C4). This is the useful form when e ≪ 1 (shipped ε = 1e-8 makes e tiny).
+
+(iii) The true order is ρ_t² (general weights). E[ξ_k²(V−1)] = 2c_k and E[ξ_k²(V−1)²] = 2ρ² + 8c_k²
+(cross terms vanish; E ξ²ζ² = 10). Writing ψ(V) = φ1 + ψ'(1)(V−1) + g(V) with P4:
+
+  −Σ_k a_k c_k/(1+e)² ≤ J_t − φ1 ≤ −Σ_k a_k c_k/(1+e)² + K2(e)(2ρ_t² + 8Σ_k a_k c_k²).
+
+For EMA (Σ a c ≤ c_max ≤ 2ρ²): |J_t − φ1| ≤ ρ_t² [2/(1+e)² + K2(e)(2 + 32ρ_t²)]. □
+
+### B4. Linear response, L_t uniform in t
+For |τ| ≤ 1 and a.e. ξ, u is C^∞ in τ (B1); with C' = 1, m' = 1, V' = 2C:
+u'' = 4Cψ'(V) + 2mψ'(V) + 4mC²ψ''(V). By P1, P5 (C² ≤ V, 3y + e ≤ 3(y+e)):
+
+  |u''| ≤ 2/(√V+e)² + 4|m|/(√V(√V+e)²) ≤ (2 + 4|m|/√V)/e².
+
+Since R is C^∞ and R'(τ) − R'(0) = ∫_0^τ E u''(σ)dσ (Fubini, with the integrable bound below),
+|R_t(r) − J_t r| ≤ (r²/2) sup_{|τ|≤|r|} E|u''(τ)|. Bounds on E|m|/√V:
+- t = 1: direct, u'' = −2e·sgn(x)/(|x|+e)³, |u''| ≤ 2/e²: L_1 = 1/e².
+- t = 2: pointwise Cauchy–Schwarz |m| ≤ Λ_2 √V with Λ_2² = Σ_k a_{2,k}²/c_{2,k} = (1+β2)(β2+β1²)/(β2(1+β1)²):
+  L_2 = (1 + 2Λ_2)/e².
+- t ≥ 3: E|m|/√V ≤ ‖m‖₂ ‖V(τ)^{−1/2}‖₂ ≤ √(τ² + Σa²)·√(E V(0)^{−1}) ≤ √2 √K_V (Anderson, Lemma N):
+  **L_t = (1 + 2√(2K_V))/e²**, K_V = 1.4427 + 3.0025 β2^{−3}.
+- |r| > 1: |R_t(r) − J_t r| ≤ E|m|/e + |r|/e ≤ (2|r| + 1)/e ≤ 3r²/e.
+So |R_t(r) − J_t r| ≤ L r² for all r with L = max(L_t, 3/e), uniform in t ≥ 3 and in β1 ∈ (0,1), with β2 entering only
+through β2^{−3} (bounded as β2 → 1; it blows up as β2 → 0, where the t ≤ 2 constants do too). □
+
+**Where β1² < β2 comes from (a proof artefact).** The pointwise route bounds |m_t|/√V_t ≤ Λ_t = (Σ_k a²/c)^{1/2};
+for EMA weights Σ_j (β1²/β2)^j makes Λ_t bounded in t iff β1² < β2 (the classical bounded-Adam-step condition). It
+bounds the update pathwise; the expectation needs only E V^{−1} < ∞ (Lemma N), which holds for t ≥ 3 at every β.
+
+**Lemma N (negative moments; general weights, sorted c_(1) ≥ c_(2) ≥ …).**
+E V^{−1} ≤ 1/ln2 + 3.0025 (c_(1)/c_(3))^{3/2} and E V^{−2} ≤ 1/(ln2)² + 12.748 (c_(1)/c_(5))^{5/2} at r = 0, and the
+same bounds for V(τ), any τ (Anderson). For EMA weights at t ≥ 3 (resp. t ≥ 5): K_V = 1.4427 + 3.0025β2^{−3},
+K_{V,2} = 2.0814 + 12.748β2^{−10}.
+*Proof.* E V^{−p} = Γ(p)^{−1}∫_0^∞ λ^{p−1} Π_k(1+2λc_k)^{−1/2} dλ (Tonelli, χ² Laplace transform). Let
+Λ = 1/(2c_(1)). On λ ≤ Λ every 2λc_k ≤ 1 and log(1+x) ≥ x ln2 on [0,1], so the product is ≤ 2^{−λ}, contributing at
+most ∫_0^∞ λ^{p−1}2^{−λ}dλ = Γ(p)/(ln2)^p. On λ > Λ, let S be the indices of the 2p+1 largest weights: the factors
+off S are decreasing in λ, so ≤ 2^{−Λ(1−Σ_S c)} ≤ 2^{−Λ+(2p+1)/2}; the factors on S are ≤ (2λc_(2p+1))^{−(2p+1)/2}.
+For p = 1: ∫_Λ^∞ (2λc_(3))^{−3/2}dλ = (c_(1)/c_(3))^{3/2}·2Λ, so the tail is ≤ 2^{3/2}(c_(1)/c_(3))^{3/2}·2Λ2^{−Λ}
+≤ 2^{3/2}·(2/(e_E ln2))·(c_(1)/c_(3))^{3/2} (max of 2Λ2^{−Λ} at Λ = 1/ln2; e_E Euler's number). For p = 2 the same
+steps give 2^{7/2}Λ²2^{−Λ}(c_(1)/c_(5))^{5/2} ≤ 2^{7/2}(2/(e_E ln2))²(c_(1)/c_(5))^{5/2}. EMA: c_(j)/c_(1) = β2^{j−1}. □
+Numerics (quadrature of the Laplace integral, exact): E V_t^{−1} = 3.000, 1.667, 1.020, 1.001 at t = 3, 5, 100, 3000
+(β2 = 0.999, K_V = 4.454); 4.22 / 2.95 at t = 3 / ∞ for β2 = 0.3 (K_V = 112.6); E V^{−2} = 8.33, 1.06 at t = 5, 100
+(β2 = 0.999, K_{V,2} = 14.96). (A Monte Carlo of E[1/V_3] is unreliable: 1/V_3 has infinite variance.)
+
+## 4. Part C (denominator concentration)
+
+Ṽ_t = v̂_t/(s²(1+r²)) = Σ_k c_k w̃_k + 1 with w̃_k = w_k/(1+r²) (w as in §1), iid centred.
+
+**C1 (exact second moment, every r).** E(Ṽ_t − 1)² = ρ_t² κ2/(1+r²)² = 2ρ_t²(1 + 2r²)/(1+r²)² ≤ 2ρ_t²
+(since 1 + 2r² ≤ (1+r²)²). □
+
+**C2 (exact fourth moment, every r).** Induction on S_n = S_{n−1} + c_n w̃_n with S_{n−1} ⟂ w̃_n, E w̃ = 0:
+E S_n⁴ = E S_{n−1}⁴ + 6c_n² E S_{n−1}² E w̃² + c_n⁴ E w̃⁴ (the terms with one factor of w̃_n or of E S_{n−1} vanish).
+Summing: E(Ṽ−1)⁴ = [κ4 Σc⁴ + 3κ2² ρ⁴]/(1+r²)⁴ = [48(1+4r²)Σ_k c_k⁴ + 12(1+2r²)²ρ⁴]/(1+r²)⁴
+≤ 48Σ_k c_k⁴ + 12ρ_t⁴ ≤ 60ρ_t⁴ (1+4r² ≤ (1+r²)⁴, (1+2r²)² ≤ (1+r²)⁴, Σc⁴ ≤ ρ⁴). C_4 = 60 is attained (t = 1, r = 0);
+for EMA after burn-in Σc⁴ ≈ (1−β2)³/4 ≪ ρ⁴ ≈ (1−β2)²/4, so the effective constant is 12. □
+
+**C3 (union bound).** Markov on the fourth power and a union bound: P(max_{t∈W}|Ṽ_t−1| ≥ λ) ≤ Σ_{t∈W}(48Σc⁴ + 12ρ_t⁴)/λ⁴
+≤ 60 Σ_{t∈W} ρ_t⁴/λ⁴. □
+
+**C4 (EMA closed forms).** Σ_k c_{t,k}² = (1−β2)²(1−β2^{2t})/((1−β2²)(1−β2^t)²), i.e.
+
+  ρ_t² = [(1−β2)/(1+β2)]·[(1+β2^t)/(1−β2^t)],   Σ_k c_{t,k}⁴ = (1−β2)⁴(1−β2^{4t})/((1−β2⁴)(1−β2^t)⁴),
+
+ρ_1 = 1, ρ_t² ↓ (1−β2)/(1+β2), ρ_t² ≥ 1/t. Burn-in: ρ_t² ≤ 1−β2 ⟺ β2^{t−1}(2+β2) ≤ 1, i.e.
+t ≥ 1 + ln(2+β2)/ln(1/β2) (≈ 1.1/(1−β2)). Uniformly: since 1 − β^t ≥ tδ/(1+tδ) (δ = 1−β),
+ρ_t² ≤ 2(1/t + 1−β2)/(1+β2). Also c_max,t = (1−β2)/(1−β2^t) ≤ (1+β2)ρ_t²/(1+β2^t) ≤ 2ρ_t². □
+
+**C5 (sub-exponential tails).** X = Σc_k(ξ_k²−1). For 0 ≤ θ < 1/(2c_max): log E e^{θX} = Σ[−½log(1−2θc_k) − θc_k]
+≤ Σθ²c_k²/(1−2θc_k) (series: (2y)^n/(2n) ≤ y²(2y)^{n−2} for n ≥ 2) ≤ θ²ρ²/(1−2θc_max); θ = λ/(2(ρ² + c_maxλ)) gives
+P(X ≥ λ) ≤ exp(−λ²/(4(ρ² + c_maxλ))). For θ ≥ 0, −½log(1+2y) + y ≤ y² gives P(X ≤ −λ) ≤ exp(−λ²/(4ρ²)).
+For r ≠ 0, Ṽ − 1 = (X + 2rG)/(1+r²) with G = Σc_kξ_k ~ N(0, ρ²) and (1+r²)²/r² ≥ 4, so
+
+  P(|Ṽ_t − 1| ≥ λ) ≤ 2exp(−λ²/(16ρ_t² + 8c_max λ)) + 2exp(−λ²/(8ρ_t²)) ≤ 4exp(−λ²/(16ρ_t²(1+λ)))  (EMA). □
+
+**C6 (the β regime, sharp).** Let δ = 1 − β2.
+- Sufficient (window W of N steps after burn-in, ρ_t² ≤ δ): P(max_W|Ṽ−1| ≥ λ) ≤ 4N exp(−λ²/(16δ(1+λ))) → 0
+  whenever δ log N → 0 (more precisely, limsup δ log N < λ²/(16(1+λ))).
+- Converse (r = 0, δ ≤ ½, any window of N steps, no burn-in needed): let L = ⌈1/δ⌉ and split W into ⌊N/L⌋
+  disjoint blocks; for a block ending at t_j, F_j = Σ_{i<L} c_{t_j,t_j−i} ξ²_{t_j−i} ≤ V_{t_j} (nonnegative terms),
+  F_j independent across blocks, c_{t,t−i} ≥ δβ2^{L−1} ≥ δ e_E^{−2} (β2^{1/δ} ≥ e_E^{−1/(1−δ)}). On
+  {ξ² ≥ e_E²(1+λ) on the whole block}, F_j ≥ δe_E^{−2}·L·e_E²(1+λ) ≥ 1+λ. With q(λ) = P(ξ² ≥ e_E²(1+λ)):
+  P(max_W Ṽ_t < 1+λ) ≤ (1 − q^L)^{⌊N/L⌋} ≤ exp(−(Nδ/2 − 1) q^{1+1/δ}), which → 0 as soon as
+  liminf (δ log N − log(1/q(λ))) > 0. (For r ≠ 0 use q(λ, r) = P(ξ² ≥ e_E²(1+λ)(1+r²)), by Anderson.)
+- So uniform concentration on a window of N steps holds iff δ·log N → 0, up to the constants
+  λ²/(16(1+λ)) ≤ threshold ≤ log(1/q(λ)). **On the response window N ≍ 1/(1−β1) the condition is
+  (1−β2)·log(1/(1−β1)) → 0.** The fourth-moment condition (1−β2)² = o(1−β1) implies it (it gives δ log(1/(1−β1)) ≤ 2δ log(1/δ) + o(1))
+  but is not necessary: 1−β1 = (1−β2)³ satisfies δ log → 0 while N(1−β2)² → ∞ (the fourth-moment union bound fails there,
+  the Bernstein one does not). **Counterexample regime:** 1−β1 ≤ exp(−C/(1−β2)) with C > log(1/q(λ)), e.g.
+  1−β1 = exp(−1/(1−β2)²): uniform concentration at level λ fails with probability → 1.
+- On the horizon: uniform concentration on [t0, K] holds if t0 → ∞ and δ log K → 0 (split t with 1/t ≥ δ, where
+  ρ_t² ≤ 4/t and the terms 4exp(−λ²t/(64(1+λ))) sum to o(1) from t0, from t with 1/t < δ, at most K terms each
+  ≤ 4exp(−λ²/(64δ(1+λ)))). It never holds on [1, K] (ρ_1 = 1): a burn-in t0 → ∞ is needed.
+- Classes: hybrid (β1 fixed, δ = κ2 B/D = κ2/K) and slow (both clocks ∝ 1/K): δ log K = κ2 log K/K → 0 ✓.
+  Fixed β2: ρ_t² → (1−β2)/(1+β2) > 0 and the converse shows the max deviation does not vanish ✓.
+Numerics (shipped step, λ = 0.5, 2000 paths): P(max_W Ṽ ≥ 1.5) = 0.82 / 1.00 at δ = 0.1, N = 10² / 10³ (δ ln N = 0.46 /
+0.69); 0.09 / 0.60 / 1.00 at δ = 0.03, N = 10² / 10³ / 10⁴; 0.000 / 0.002 / 0.018 / 0.052 at δ = 0.01,
+N = 10² … 3·10⁴: the transition sits at δ ln N ≈ 0.1–0.3, between the two constants (0.0104 and 7.04).
+
+## 5. Part D (integrated covariance)
+
+**D1 (two-sided, r = 0, general weights).** By A(3), Var S_K = Σ_k E[ξ_k² Y_k²] with Y_k = Σ_t a_{t,k}ψ(V_t) ∈ [0, W_k/e].
+Upper: ≤ Σ_k W_k²/e² = Var M_K/e². Lower: Jensen under Q_k (E_Q Y² ≥ (E_Q Y)²) and B2 for each t:
+
+  Var M_K/(√3+e)² ≤ Σ_k (Σ_t a_{t,k}ψ(1 + 2c_{t,k}))² ≤ Var S_K ≤ Var M_K/e².   □
+
+
+**D2 (identification with concentration).** Y_k² − (W_kφ1)² = (Y_k − W_kφ1)(Y_k + W_kφ1), |Y_k + W_kφ1| ≤ 2W_k/e,
+|Y_k − W_kφ1| ≤ Σ_t a_{t,k}|V_t−1|/(e(1+e)) (P2), and E[ξ_k²|V_t−1|] ≤ √6ρ_t:
+
+  |Var S_K − Var M_K/(1+e)²| ≤ (2√6/(e²(1+e))) Σ_k W_k Σ_t a_{t,k} ρ_t,  C_D = 2√6/(1+e).
+
+The power of e is 2 (for e ≥ 1 the true scale is
+1/e³, for e → 0 the e-free form below is the meaningful one).
+*e-free form (EMA).* ψ_sψ_t − φ1² = (ψ_s − φ1)ψ_t + φ1(ψ_t − φ1); for s, t ≥ 5, by P2, Hölder (2,4,4) and
+E[ξ_k⁴(V_s−1)²] = 6ρ_s² + 72c_{s,k}²:
+|E ξ_k²(ψ_s−φ1)ψ_t| ≤ √(6ρ_s² + 72c_{s,k}²)·√K_{V,2}/(1+e), |φ1 E ξ_k²(ψ_t−φ1)| ≤ √(6ρ_t² + 72c_{t,k}²)√K_V/(1+e)².
+So the pairs with s, t ≥ 5 contribute at most ((√K_{V,2} + √K_V)/(1+e)) Σ_k W_k Σ_t a_{t,k}ρ_t√(6 + 288ρ_t²); the
+pairs with min(s,t) ≤ 4 contribute at most 2·4·max_k W_k·(max(4/β2³, √(3K_{V,2})) + φ1²)
+(E[ξ_k²ψ_s²] ≤ E[ξ_k²/V_s] ≤ 1/c_{s,k} ≤ s/β2³ for s ≤ 4, Cauchy–Schwarz for the product), an O(1) term.
+*Size.* Σ_kW_kΣ_ta_{t,k}ρ_t ≤ max_kW_k·Σ_tρ_t ≤ (2 + 1/e_E + min(ln K, ln(1 + 1/(1−β1))))·√2(2√K + K√(1−β2))
+(D3, C4), against Var M_K ≥ K: the relative error is O(log·(K^{−1/2} + (1−β2)^{1/2})) → 0 iff β2 → 1, i.e. in the
+hybrid and slow classes; for fixed β2 only D1 holds (numerics: 9% off at β2 = 0.6, 0.8% at β2 = 0.999). □
+
+**D3 (Var M_K for bias-corrected EMA).**
+- Exact: expanding 1/(1−β^t) = Σ_{i≥0}β^{it}, W_k = (1−β1)Σ_{i≥0} β1^{ik}(1 − β1^{(i+1)(K−k+1)})/(1−β1^{i+1})
+  (the i = 0 term is the uncorrected 1 − β1^{K−k+1}); Var M_K = Σ_k W_k² (each Σ_k is then geometric).
+- Lower, general weights: Σ_k W_k = Σ_tΣ_k a_{t,k} = K, so by Cauchy–Schwarz **Var M_K ≥ K**, for every β schedule.
+- Upper, EMA, every β1: a_{t,k} ≤ β1^{t−k}(1/t + 1−β1) gives
+  W_k ≤ 1 + 1/k + min(ln(K/k), 1/e_E + ln(1 + 1/(k(1−β1)))), and Minkowski with Σ1/k² = π²/6,
+  Σ_{k≤K}ln²(K/k) ≤ 2K, Σ_k ln²(1+1/(kδ)) ≤ ∫_0^∞ ln²(1+1/(xδ))dx = π²/(3δ) yields
+  √Var M_K ≤ 1.3679√K + 1.2826 + min(√(2K), 1.8138/√(1−β1)), in particular Var M_K ≤ (2.7822√K + 1.2826)².
+  So K ≤ Var M_K ≤ 7.75K + O(√K) in every memory class (same bounds for Σ_k(W^c_k)² with β2).
+- Fixed β1: Var M_K − K → C(β1) = −2β/(1−β) + β²/(1−β²) + 2(1−β)Σ_{i≥1}β^i/((1−β^i)(1−β^{i+1}))
+  + (1−β)²Σ_{i,j≥1}β^{i+j}/((1−β^{i+j})(1−β^{i+1})(1−β^{j+1})) (β = β1), C(β1) ≥ 0, and
+  **C(β1)(1−β1) → π²/6** as β1 → 1: Riemann sums give ∫_0^∞(W(x)² − 1)dx − ∫_0^∞(1 − (1−e^{−y})²)dy with the
+  bias-corrected head W(x) = −e^x ln(1−e^{−x}); the second integral is 3/2, and with y = e^{−x},
+  ln²(1−y) = Σ_{n≥2}(2H_{n−1}/n)y^n, the first is Σ_{n≥3}2H_{n−1}/(n(n−2)) = H_2 + H_3/2 + Σ_{j≥3}(1/j² + 1/(j(j+1)))
+  = π²/6 + 3/2. (Numerics: C(0.5) = 0.7582, C(0.9) = 12.2516, C(0.99) = 157.989, exact sums vs the series agree to
+  10⁻⁹; (1−β1)C = 1.636 at β1 = 0.999.) K − O(1/(1−β1)) holds only without bias correction; the shipped step
+  gets K **+** (π²/6 + o(1))/(1−β1).
+- Slow (1−β1 = κ/K): Var M_K/K → v(κ) = κ^{−1}∫_0^κ e^{2x} ln²((1−e^{−κ})/(1−e^{−x})) dx (Riemann sum of the
+  bias-corrected weights W(x) = e^x ln((1−e^{−κ})/(1−e^{−x}))), v ∈ [1, 7.75], v(κ) → 2 as κ → 0 and
+  v(κ) = 1 + π²/(6κ) + o(1/κ) as κ → ∞. v(0.5, 2, 8) = 1.882, 1.607, 1.205 (exact sums at K = 3·10⁴: 1.8816, 1.6066,
+  1.2049). The plain integrated-OU value 1 − 2(1−e^{−κ})/κ + (1−e^{−2κ})/(2κ) (0.381 at κ = 2) is not the shipped
+  step's.
+
+**D4 (new: Var S_K(r) = Θ(K) for small r, EMA).** Let ψ3 = ψ(3), ω² = Σ_k(W^c_k)²/Var M_K (≤ 7.75 + O(K^{−1/2}), D3).
+*Lower.* M = Σ_kW_kξ_k; Var S ≥ Cov(S,M)²/Var M. Cov(S(r),M) = Σ_kW_k G_k(r), G_k(r) = E[ξ_k S(r)]. At r = 0,
+G_k(0) = Σ_t a_{t,k}E[ξ_k²ψ(V_t)] ≥ ψ3 W_k (B2). G_k'(τ) = E[ξ_k S'(τ)] (dominated: |ξ_kS'| ≤ |ξ_k|Σ_t(1/e + |m_t|/e²))
+= E[∂_k S'(τ)] (Stein on a.e. line: S' is smooth off the point x = 0). With ∂_k u' = 2c_kx_kψ' + 2a_kCψ' + 2mc_kψ' +
+4mCc_kx_kψ'' and P1, P5:
+
+  E|∂_k u_t'(τ)| ≤ (1/e²)[a_{t,k} + c_{t,k}Θ_t],  Θ_t = sup_{|τ|≤1,k} E[|x_k|/√V_t + |m_t|/√V_t + 3|m_t||x_k|/V_t].
+
+For t ≥ 5, |τ| ≤ 1: E m² ≤ 2, E m⁴ ≤ 10 (m = τ + n, Var n ≤ 1), same for x_k, so Θ_t ≤ 2√(2K_V) + 3√(10K_{V,2}) =: Θ.
+For t ≤ 4 the pointwise bounds |x_k|/√V ≤ c_{t,k}^{−1/2}, |m|/√V ≤ Λ_t give c_{t,k}·(…) ≤ √c_{t,k}(1+3Λ_t) + c_{t,k}Λ_t,
+a finite early term E_k (k ≤ 4 only). Hence for |r| ≤ 1,
+Cov(S(r),M) ≥ Var M_K[ψ3 − (|r|/e²)(1 + Θω + Σ_{k≤4}W_kE_k/K)], and for
+
+  |r| ≤ r* := ψ3 e²/(2(1 + Θω + Σ_{k≤4}W_kE_k/K)):   Var S_K(r) ≥ ψ3² Var M_K/4 ≥ K/(4(√3+e)²).
+
+*Upper (Gaussian Poincaré).* ∂_kS = Σ_t[a_{t,k}ψ(V_t) + 2c_{t,k}m_tx_kψ'(V_t)], |2ψ'(V)| ≤ 1/(√V e²);
+‖m_tx_k/√V_t‖₂ ≤ (E m⁸E x⁸)^{1/8}K_{V,2}^{1/4} ≤ 764^{1/4}K_{V,2}^{1/4} =: μ3 for t ≥ 5 (E(τ+n)⁸ ≤ 764 for |τ| ≤ 1,
+Var n ≤ 1), while for t ≤ 4, c_{t,k}|m||x_k|/√V ≤ √c_{t,k}|m| has L² norm ≤ √(2c_{t,k}). Poincaré and Minkowski:
+√Var S_K(r) ≤ √Var M_K/e + μ3√(Σ_k(W^c_k)²)/e² + O(1). So Var S_K(r) = Θ(K) for |r| ≤ r*, all three classes. □
+Numerics: Var S_K(0.5)/Var S_K(0) = 0.62–0.77 across configurations (Θ(1), as claimed; r = 0.5 is outside r*, which
+is conservative).
+
+## 6. Part E (scaling; identification with `sde.schedule`)
+
+Put s = σB^{−1/2}, f = φD^{−1/2}, K = D/B, h = B/D, so r = (φ/σ)h^{1/2} → 0, and Δ = −η S_K (frozen parameter).
+- Drift: E Δ = −η Σ_t R_t(r) = −ηKJ̄_K r + E_1, J̄_K = K^{−1}Σ_tJ_t ∈ [ψ(3), 1/e] (B2), |E_1| ≤ ηK L r² (B4).
+  With η = c h^γ: ηKr = c(φ/σ)h^{γ−1/2} is Θ(1) iff γ = 1/2, and then |E_1| ≤ cL(φ/σ)²h^{1/2} → 0.
+- Diffusion: Var Δ = η² Var S_K(r) ∈ [η²K/(4(√3+e)²), η²·O(K)] for r ≤ r* (D4; at r = 0 D1), i.e. Θ(η²K) = Θ(h^{2γ−1}):
+  Θ(1) iff γ = 1/2. Drift and diffusion are both Θ(1) only at **η ∝ (B/D)^{1/2}**, in every memory class (D3 makes
+  Var M_K = Θ(K) whatever β1 does; B2 makes J̄ = Θ(1) whatever β2 does).
+- ε: by A(1) the per-step law is invariant iff (r, e, a, c) are; the law depends on e strictly (E u_t² at r = 0 is
+  strictly decreasing in e), so matching laws across B forces e fixed: **ε ∝ s ∝ B^{−1/2}D^0**.
+- Decay (frozen gradient, AdamW decoupled): θ_K = (1−ηλ)^Kθ_0 − ηΣ_t(1−ηλ)^{K−t}u_t. Fixed retention (1−ηλ)^K → e^{−ℓ}
+  needs the per-step **ηλ ∝ 1/K = B/D**, i.e. the lr-coupled **λ ∝ h/η = (B/D)^{1/2}**. The weights (1−ηλ)^{K−t} ∈
+  [e^{−ℓ}, 1] leave B2 and D1/D4 intact (A(3) holds for any nonnegative weights, with W_k replaced by
+  Σ_t w_ta_{t,k} ∈ [e^{−ℓ}W_k, W_k]).
+- β clocks are inputs (memory class), not outputs, of the frozen model: it is consistent with all three.
+- Hybrid / slow constants: J̄_K → 1/(1+e) (B3(i): K^{−1}Σ_t|J_t − φ1| ≤ (√6/(e(1+e)))√2(2K^{−1/2} + (1−β2)^{1/2}))
+  and Var S_K(0)/Var M_K → 1/(1+e)² (D2), with Var M_K/K → 1 (hybrid) or v(κ1) (slow, D3).
+- Fixed class, stationary limits (FIXED_MEMORY_RESPONSE): for constant β, the weight rows converge in ℓ² to the
+  stationary EMA rows; u_t → u_t^∞ in L² (|u − u^∞| ≤ |m − m^∞|/e + |m^∞|√|V − V^∞|/e², P3), so J_t → J_∞ and, by
+  the domination |Cov(u_s,u_t)| ≤ e^{−2}Σ_ka_{s,k}a_{t,k} ≤ C β1^{|s−t|} and Cesàro, Var S_K(0)/K → Γ_∞ ∈ [ψ(3)², 1/e²].
+
+**Engine comparison** (`sde.schedule(Elementwise(memory_class=…), TrainingScale.weak_force())`, run 2026-10-31):
+
+| class | steps | lr | eps | weight_decay | weight_decay_decoupled | 1−β1 | 1−β2 | theory |
+|---|---|---|---|---|---|---|---|---|
+| fixed | B^−1 D | B^½ D^−½ | B^−½ | B^½ D^−½ | B D^−1 | 1 | 1 | agree |
+| hybrid | B^−1 D | B^½ D^−½ | B^−½ | B^½ D^−½ | B D^−1 | 1 | B D^−1 | agree |
+| slow | B^−1 D | B^½ D^−½ | B^−½ | B^½ D^−½ | B D^−1 | B D^−1 | B D^−1 | agree |
+
+Every exponent agrees. (Identity, fixed: lr B D^−½, decay D^−½: the degree-1 law is exact for any centred noise,
+E u_t = f, Var = s²Var M_K.)
+
+**Which stated assumptions are discharged under (G) + frozen parameter.** The fixed branch reads them when
+`memory_class` is FIXED and `stationary_response_degree` is not None (transform data; the fixed branch of `sde.schedule`): damped
+`Elementwise` (degree 0; also Adafactor, not executed) and `Identity` (degree 1); `Assignment` clears the degree when a
+manifold normalises after the filter.
+- CENTRED_RESPONSE_LAW (m = A + (q−1)b, Γ = 2qb, 2m − Γ = h): degree 0 with damping (0,1) co-scaled: m = A − b from B
+  (E u ∝ r = f/s), Γ = 0 from D1/D4, 2(A − b) = h ✓. Degree 1: exact algebra. **Proved** for both executed triggers.
+- CENTRED_RESPONSE_SUSCEPTIBILITY: J ∈ [ψ(3), 1/e] and the covariance bounds D1/D4. **Proved.**
+- FIXED_MEMORY_RESPONSE: existence of J_∞, Γ_∞ (above). **Proved** at r = 0 (Γ) and for R_∞(r).
+- Fixed-memory offset condition (b_B = o(√h)): the offset is **exactly 0** at every B (A(2)) for any iid
+  sign-symmetric law. The engine's certificate is a distribution-free sufficient condition on ρ3 = E|z|³ (Gaussian:
+  2√(2/π)) and stays UNCHECKED/FAILED even though the offset vanishes. Recommendation (data, not names): a stated
+  "sign-symmetric innovations" input plus a transform datum "step odd in the gradient" (true for damped `Elementwise`,
+  Lion, `Identity`) that discharges the offset assumption for entrywise transforms.
+- The proofs use only: entrywise; output homogeneity (1,−1); a convex, nonincreasing, bounded, scale-covariant ψ
+  (damping (0,p) co-scaled; p = 2 gives ψ = (x+e)^{−1/2}, with |ψ'| ≤ e^{−3/2}/2 replacing P2/P3's constants); E u odd.
+  So a rule keyed on that transform data, not on "adam", is justified.
+
+**Remaining hypotheses (stay stated).** (H1) frozen parameter: f, s constant over the horizon (the moving target that
+fixes 1−β2 ∝ B/D, and the slow class's joint convergence); (H2) Gaussian innovations for B's formula and constants
+(A(2), A(3) need only sign symmetry); (H3) the SDE / weak limit itself (only the first two moments of the horizon
+increment are controlled, at the Θ level, plus the hybrid/slow constants); (H4) the exact value of Var S_K(r)/K at r ≠ 0
+(only Θ for |r| ≤ r*); (H5) the β clocks are declared by the memory class.
 
 ## Muon (executed polynomial)
 
