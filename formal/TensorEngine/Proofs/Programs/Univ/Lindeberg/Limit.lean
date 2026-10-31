@@ -23,6 +23,11 @@ abbrev testAvg {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ →
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {K : ℕ}
 
+instance isProbabilityMeasure_iidLaw (μ : Measure ℝ) [IsProbabilityMeasure μ] (M n : ℕ) :
+    IsProbabilityMeasure (iidLaw μ M n) := by
+  unfold iidLaw
+  infer_instance
+
 lemma measurable_nonlin (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p) (k : ℕ) : Measurable (φ k) := by
   obtain ⟨L, p, h⟩ := hφ k
   exact (pl_continuous h).measurable
@@ -101,7 +106,6 @@ theorem master_of_comparison {μ : Measure ℝ} [IsProbabilityMeasure μ]
         + ENNReal.ofReal |∫ W, 1 - ρ (testAvg mat tr σ φ K ψ n W) ∂iidLaw μ M n
           - ∫ W, 1 - ρ (testAvg mat tr σ φ K ψ n W) ∂matsLaw M n| := by
     intro n
-    have : IsProbabilityMeasure (iidLaw μ M n) := by unfold iidLaw; infer_instance
     have hS : MeasurableSet {W | ε / 2 ≤ |testAvg mat tr σ φ K ψ n W - c₀|} :=
       measurableSet_le measurable_const ((hcm n).sub_const c₀).abs
     calc iidLaw μ M n {W | ε ≤ |testAvg mat tr σ φ K ψ n W - c₀|}

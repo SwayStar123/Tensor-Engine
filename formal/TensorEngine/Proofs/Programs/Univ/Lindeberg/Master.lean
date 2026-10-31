@@ -123,9 +123,7 @@ lemma integral_testAvg_le {n : ℕ} {P : Measure (Idx M n → ℝ)} [IsProbabili
   · rw [div_le_iff₀ (by exact_mod_cast hn)]
     calc ∑ α, ∫ W, f (gvarsT mat tr σ φ n K W α) ∂P ≤ ∑ _α : Fin n, (δ + c * B) :=
           Finset.sum_le_sum fun α _ => hrowle α
-      _ = (δ + c * B) * n := by
-          simp
-          ring
+      _ = (δ + c * B) * n := by rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_comm]
 
 /-- Convergence in probability and a mean bound on a dominating variable bound the limit. -/
 theorem abs_le_of_inProb {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : ∀ n, Measure (Ω n)}
@@ -133,7 +131,7 @@ theorem abs_le_of_inProb {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P
     (hYX : ∀ n w, |Y n w| ≤ X n w) (hX : ∀ n, Integrable (X n) (P n) ∧ ∫ w, X n w ∂P n ≤ b)
     (hY : ∀ s > 0, Tendsto (fun n => P n {w | s ≤ |Y n w - y|}) atTop (𝓝 0)) : |y| ≤ b := by
   by_contra hlt
-  push_neg at hlt
+  rw [not_le] at hlt
   set s := (|y| - b) / 4
   have hs : 0 < s := by simp only [s]; linarith
   have ht : 0 < b + s := by linarith
@@ -144,18 +142,104 @@ theorem abs_le_of_inProb {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P
         refine add_le_add_right ?_ _
         calc P n {w | s ≤ |Y n w - y|}ᶜ ≤ P n {w | b + s ≤ X n w} := by
               refine measure_mono fun w hw => ?_
-              simp only [Set.mem_compl_iff, Set.mem_setOf_eq, not_le] at hw
-              have := hYX n w
-              have := abs_sub_abs_le_abs_sub y (Y n w)
-              rw [abs_sub_comm] at this
-              simp only [Set.mem_setOf_eq]
-              simp only [s] at hw ⊢
-              linarith [abs_sub_comm (Y n w) y]
+              have hw' : |Y n w - y| < s := not_le.1 hw
+              have h1 := hYX n w
+              have h2 := abs_sub_abs_le_abs_sub y (Y n w)
+              rw [abs_sub_comm] at h2
+              show b + s ≤ X n w
+              simp only [s] at hw' ⊢
+              linarith
           _ ≤ ENNReal.ofReal ((∫ w, X n w ∂P n) / (b + s)) := meas_ge_le_ofReal_integral (hX n).1 (hX0 n) ht
           _ ≤ _ := ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right (hX n).2 ht.le)
   have h2 : 1 ≤ ENNReal.ofReal (b / (b + s)) :=
     ge_of_tendsto' (by simpa using (hY s hs).add_const (ENNReal.ofReal (b / (b + s)))) h1
   rw [ENNReal.one_le_ofReal, le_div_iff₀ ht] at h2
   linarith
+
+theorem master_of_polySmooth {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p)
+    (hpoly : ∀ ψ' : (Fin K → ℝ) → ℝ, PolySmooth ψ' → MasterConcl (iidLaw μ M) mat tr σ φ K ψ')
+    (hμ : RowMom (iidLaw μ M) mat tr σ φ K) (hγ : RowMom (matsLaw M) mat tr σ φ K)
+    (hψ : PseudoLipschitz ψ L p) : MasterConcl (iidLaw μ M) mat tr σ φ K ψ := by
+  intro ε hε
+  have hφm := measurable_nonlin hφ
+  obtain ⟨Bμ, hBμ⟩ := hμ (p + 2)
+  obtain ⟨BG, hBG⟩ := hγ (p + 2)
+  set B := |Bμ| + |BG|
+  have hB : 0 ≤ B := by positivity
+  set A := |ψ 0| + |L|
+  have hA : 0 ≤ A := by positivity
+  rw [ENNReal.tendsto_nhds_zero]
+  intro η hη
+  obtain ⟨r, -, hr, hrη⟩ := ENNReal.lt_iff_exists_real_btwn.1 hη
+  have hr0 : 0 < r := ENNReal.ofReal_pos.1 hr
+  set β := min (ε / 4) (r * ε / 8) with hβdef
+  have hβ : 0 < β := lt_min (by positivity) (by positivity)
+  set R := max 1 (4 * A * B / β)
+  have hR : 0 < R := lt_of_lt_of_le one_pos (le_max_left _ _)
+  obtain ⟨ψ', hψ'p, hψ'⟩ := exists_polySmooth_approx hψ (half_pos hβ) (le_max_left 1 (4 * A * B / β))
+  have hbd : ∀ u, |ψ u - ψ' u| ≤ β / 2 + 2 * A / R * (1 + ‖u‖) ^ (p + 2) := fun u => by
+    refine (hψ' u).trans (le_of_eq ?_)
+    ring
+  have hcB : 2 * A / R * B ≤ β / 2 := by
+    rw [div_mul_eq_mul_div, div_le_iff₀ hR]
+    have : 4 * A * B / β ≤ R := le_max_right _ _
+    rw [div_le_iff₀ hβ] at this
+    nlinarith
+  have hψc := pl_continuous hψ
+  have hψ'c := (polySmooth_pseudoLipschitz hψ'p).elim fun L' h => h.elim fun p' h => pl_continuous h
+  set X := fun n => testAvg mat tr σ φ K (fun u => |ψ u - ψ' u|) n
+  have hXc : Continuous fun u => |ψ u - ψ' u| := (hψc.sub hψ'c).abs
+  have hXμ : ∀ n, Integrable (X n) (iidLaw μ M n) ∧ ∫ W, X n W ∂iidLaw μ M n ≤ β := fun n => by
+    have := integral_testAvg_le (P := iidLaw μ M n) hφm hXc (fun u => abs_nonneg _) (half_pos hβ).le
+      (by positivity : 0 ≤ 2 * A / R) hB hbd fun α => ⟨(hBμ n α).1, (hBμ n α).2.trans (by simp only [B]; linarith [le_abs_self Bμ, abs_nonneg BG])⟩
+    exact ⟨this.1, this.2.trans (by linarith)⟩
+  have hXG : ∀ n, Integrable (X n) (matsLaw M n) ∧ ∫ W, X n W ∂matsLaw M n ≤ β := fun n => by
+    have := integral_testAvg_le (P := matsLaw M n) hφm hXc (fun u => abs_nonneg _) (half_pos hβ).le
+      (by positivity : 0 ≤ 2 * A / R) hB hbd fun α => ⟨(hBG n α).1, (hBG n α).2.trans (by simp only [B]; linarith [le_abs_self BG, abs_nonneg Bμ])⟩
+    exact ⟨this.1, this.2.trans (by linarith)⟩
+  obtain ⟨L', p', hψ'L⟩ := polySmooth_pseudoLipschitz hψ'p
+  set c₀ := ∫ ξ, ψ (zG mat tr σ φ K (thetaStarG mat tr σ φ K K) ξ) ∂(stdPi K)
+  set c₀' := ∫ ξ, ψ' (zG mat tr σ φ K (thetaStarG mat tr σ φ K K) ξ) ∂(stdPi K)
+  have hlim : |c₀ - c₀'| ≤ β := by
+    refine abs_le_of_inProb (P := matsLaw M) (Y := fun n W => testAvg mat tr σ φ K ψ n W - testAvg mat tr σ φ K ψ' n W)
+      (X := X) hβ.le (fun n W => div_nonneg (Finset.sum_nonneg fun _ _ => abs_nonneg _) (Nat.cast_nonneg _))
+      (fun n W => abs_testAvg_sub_le n W) hXG fun s hs => ?_
+    have h1 := netsorGen_master_free mat tr σ φ hφ K ψ L p hψ (s / 2) (half_pos hs)
+    have h2 := netsorGen_master_free mat tr σ φ hφ K ψ' L' p' hψ'L (s / 2) (half_pos hs)
+    refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (by simpa using h1.add h2)
+      (fun _ => zero_le) fun n => (measure_mono fun W hW => ?_).trans (measure_union_le _ _)
+    by_contra hnot
+    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hnot
+    have : s ≤ |testAvg mat tr σ φ K ψ n W - testAvg mat tr σ φ K ψ' n W - (c₀ - c₀')| := hW
+    have := abs_sub (testAvg mat tr σ φ K ψ n W - c₀) (testAvg mat tr σ φ K ψ' n W - c₀')
+    have e : testAvg mat tr σ φ K ψ n W - c₀ - (testAvg mat tr σ φ K ψ' n W - c₀')
+        = testAvg mat tr σ φ K ψ n W - testAvg mat tr σ φ K ψ' n W - (c₀ - c₀') := by ring
+    rw [e] at this
+    linarith [hnot.1, hnot.2]
+  have hev := ENNReal.tendsto_nhds_zero.1 (hpoly ψ' hψ'p (ε / 2) (half_pos hε)) (ENNReal.ofReal (r / 2))
+    (ENNReal.ofReal_pos.2 (half_pos hr0))
+  filter_upwards [hev] with n hn
+  have hsub : {W | ε ≤ |testAvg mat tr σ φ K ψ n W - c₀|} ⊆ {W | ε / 4 ≤ X n W}
+      ∪ {W | ε / 2 ≤ |testAvg mat tr σ φ K ψ' n W - c₀'|} := fun W hW => by
+    by_contra hnot
+    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hnot hW
+    have h1 := abs_testAvg_sub_le (ψ := ψ) (ψ' := ψ') (mat := mat) (tr := tr) (σ := σ) (φ := φ) n W
+    have h2 := abs_sub_le (testAvg mat tr σ φ K ψ n W) (testAvg mat tr σ φ K ψ' n W) c₀
+    have h3 := abs_sub_le (testAvg mat tr σ φ K ψ' n W) c₀' c₀
+    have h5 : β ≤ ε / 4 := min_le_left _ _
+    have hX' : X n W = testAvg mat tr σ φ K (fun u => |ψ u - ψ' u|) n W := rfl
+    linarith [hnot.1, hnot.2, abs_sub_comm c₀' c₀, abs_sub_comm c₀ c₀']
+  have hmk : iidLaw μ M n {W | ε / 4 ≤ X n W} ≤ ENNReal.ofReal (r / 2) := by
+    refine (meas_ge_le_ofReal_integral (hXμ n).1 (fun W => div_nonneg (Finset.sum_nonneg fun _ _ => abs_nonneg _)
+      (Nat.cast_nonneg _)) (by positivity)).trans (ENNReal.ofReal_le_ofReal ?_)
+    rw [div_le_iff₀ (by positivity)]
+    have : β ≤ r * ε / 8 := min_le_right _ _
+    linarith [(hXμ n).2]
+  calc iidLaw μ M n {W | ε ≤ |testAvg mat tr σ φ K ψ n W - c₀|}
+      ≤ iidLaw μ M n ({W | ε / 4 ≤ X n W} ∪ {W | ε / 2 ≤ |testAvg mat tr σ φ K ψ' n W - c₀'|}) := measure_mono hsub
+    _ ≤ ENNReal.ofReal (r / 2) + ENNReal.ofReal (r / 2) := (measure_union_le _ _).trans (add_le_add hmk hn)
+    _ = ENNReal.ofReal r := by rw [← ENNReal.ofReal_add (by positivity) (by positivity)]; ring_nf
+    _ ≤ η := hrη.le
 
 end TensorEngine.Programs.Univ

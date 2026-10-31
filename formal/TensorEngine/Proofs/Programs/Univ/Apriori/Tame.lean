@@ -22,7 +22,8 @@ def MomLe {n : ℕ} (P : Measure (Idx M n → ℝ)) (F : (Idx M n → ℝ) → �
 
 /-- Moments of every order of all scaled partials of order ≤ R are bounded uniformly in `n`, the index and the
     entry laws of the class. -/
-def TameUpTo (m : ℕ → ℝ) (R : ℕ) {ι : ℕ → Type} (F : (n : ℕ) → ι n → (Idx M n → ℝ) → ℝ) : Prop :=
+def TameUpTo (m : ℕ → ℝ) (R : ℕ) {ι : ℕ → Type}
+    (F : (n : ℕ) → ι n → (Idx M n → ℝ) → ℝ) : Prop :=
   ∀ q : ℕ, ∃ B : ℝ, ∀ (n : ℕ) (ν : Idx M n → Measure ℝ), (∀ e, InClass m (ν e)) →
     ∀ (i : ι n) (es : List (Idx M n)), es.length ≤ R → MomLe (prodLaw ν) (spd es (F n i)) q B
 
@@ -60,7 +61,9 @@ theorem MomLe.of_le (hH : Continuous H) (hg : Integrable g P) (hle : ∀ W, |H W
   have hm : AEStronglyMeasurable (fun W => |H W| ^ q) P :=
     ((continuous_abs.comp hH).pow q).aestronglyMeasurable
   have hi : Integrable (fun W => |H W| ^ q) P :=
-    hg.mono' hm (ae_of_all _ fun W => by rw [Real.norm_of_nonneg (by positivity)]; exact hle W)
+    hg.mono' hm (ae_of_all _ fun W => by
+      rw [Real.norm_of_nonneg (by positivity)]
+      exact hle W)
   exact ⟨hi, (integral_mono hi hg hle).trans hB⟩
 
 theorem MomLe.const_mul {c C : ℝ} (hc : |c| ≤ C) (hF : Continuous F) (h : MomLe P F q B) :
@@ -82,7 +85,8 @@ theorem MomLe.mul (hF : Continuous F) (hG : Continuous G) (h₁ : MomLe P F (2 *
   · rw [integral_div, integral_add h₁.1 h₂.1]
     linarith [h₁.2, h₂.2]
 
-theorem MomLe.sum [IsProbabilityMeasure P] {κ : Type} [Fintype κ] {F : κ → (Idx M n → ℝ) → ℝ} {B : κ → ℝ}
+theorem MomLe.sum [IsProbabilityMeasure P] {κ : Type} [Fintype κ] {F : κ → (Idx M n → ℝ) → ℝ}
+    {B : κ → ℝ}
     (hF : ∀ l, Continuous (F l)) (h : ∀ l, MomLe P (F l) q (B l)) :
     MomLe P (fun W => ∑ l, F l W) q (((Fintype.card κ : ℝ) + 1) ^ q * (1 + ∑ l, B l)) := by
   have hsum : Integrable (fun W => ∑ l, |F l W| ^ q) P := integrable_finsetSum _ fun l _ => (h l).1
@@ -118,10 +122,11 @@ private theorem norm_pow_le {j : ℕ} (y : Fin j → ℝ) (N : ℕ) :
     _ = (abs (∑ a, |y a|)) ^ N := by rw [abs_of_nonneg hS]
     _ ≤ _ := by simpa using abs_sum_pow_le Finset.univ (fun a => |y a|) N
 
-/-- A polynomially bounded `f` turns bounded `N`-th moments of the coordinates `u a` into a bounded `q`-th moment. -/
+/-- Polynomial growth turns bounded `N`-th moments of the `u a` into a bounded `q`-th moment of `f ∘ u`. -/
 theorem PolySmooth.momLe_comp {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hf : PolySmooth f) (q : ℕ) :
     ∃ (N : ℕ) (K₁ K₂ : ℝ), 0 ≤ K₂ ∧ ∀ {n : ℕ} (P : Measure (Idx M n → ℝ)) [IsProbabilityMeasure P]
-      (u : Fin j → (Idx M n → ℝ) → ℝ), (∀ a, Continuous (u a)) → ∀ B : ℝ, (∀ a, MomLe P (u a) N B) →
+      (u : Fin j → (Idx M n → ℝ) → ℝ), (∀ a, Continuous (u a)) → ∀ B : ℝ,
+      (∀ a, MomLe P (u a) N B) →
       MomLe P (fun W => f fun a => u a W) q (K₁ + K₂ * B) := by
   obtain ⟨C, p, hC⟩ := hf.growth
   refine ⟨p * q, |C| ^ q * 2 ^ (p * q) * (1 + ((j : ℝ) + 1) ^ (p * q)),
@@ -136,7 +141,7 @@ theorem PolySmooth.momLe_comp {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hf : Poly
     (fun W => ?_) ?_
   · set y : Fin j → ℝ := fun a => u a W
     have h1 : |f y| ^ q ≤ (|C| * (1 + ‖y‖) ^ p) ^ q :=
-      pow_le_pow_left₀ (abs_nonneg _) ((hC y).trans (by gcongr; exact le_abs_self C)) q
+      pow_le_pow_left₀ (abs_nonneg _) ((hC y).trans (mul_le_mul_of_nonneg_right (le_abs_self C) (by positivity))) q
     have h2 := one_add_norm_pow_le y (p * q)
     have h3 := norm_pow_le y (p * q)
     have hC0 : 0 ≤ |C| ^ q := by positivity
@@ -251,7 +256,8 @@ private theorem TameUpTo.mul_zero (hF : ∀ n i, ContDiff ℝ ∞ (F n i)) (hG :
   exact MomLe.mul (hF n i).continuous (hG n i).continuous (hB₁ n ν hν i [] hes) (hB₂ n ν hν i [] hes)
 
 theorem TameUpTo.mul : ∀ (R : ℕ) {ι : ℕ → Type} {F G : (n : ℕ) → ι n → (Idx M n → ℝ) → ℝ},
-    (∀ n i, ContDiff ℝ ∞ (F n i)) → (∀ n i, ContDiff ℝ ∞ (G n i)) → TameUpTo m R F → TameUpTo m R G →
+    (∀ n i, ContDiff ℝ ∞ (F n i)) → (∀ n i, ContDiff ℝ ∞ (G n i)) → TameUpTo m R F →
+      TameUpTo m R G →
       TameUpTo m R (fun n i W => F n i W * G n i W) := by
   intro R
   induction R with
@@ -267,9 +273,9 @@ theorem TameUpTo.mul : ∀ (R : ℕ) {ι : ℕ → Type} {F G : (n : ℕ) → ι
     exact TameUpTo.add (fun n p => ((hF n p.1).dir p.2).mul (hG n p.1))
       (fun n p => (hF n p.1).mul ((hG n p.1).dir p.2))
       (ih (ι := fun n => ι n × Idx M n) (fun n p => (hF n p.1).dir p.2) (fun n p => hG n p.1) h₁.dirs
-        ((h₂.mono R.le_succ).reindex fun n p => p.1))
-      (ih (ι := fun n => ι n × Idx M n) (fun n p => hF n p.1) (fun n p => (hG n p.1).dir p.2) ((h₁.mono R.le_succ).reindex fun n p => p.1)
-        h₂.dirs)
+        ((h₂.mono R.le_succ).reindex fun n (p : ι n × Idx M n) => p.1))
+      (ih (ι := fun n => ι n × Idx M n) (fun n p => hF n p.1) (fun n p => (hG n p.1).dir p.2)
+        ((h₁.mono R.le_succ).reindex fun n (p : ι n × Idx M n) => p.1) h₂.dirs)
 
 /-! ### Composition with `PolySmooth` functions -/
 
@@ -309,7 +315,8 @@ theorem TameUpTo.comp (hu : Tame m (fun n (p : ι n × Fin j) => u n p.1 p.2)) :
       (F := fun a n (p : ι n × Idx M n) W => pdv f a (fun b => u n p.1 b W) * dir p.2 (u n p.1 a) W)
       (fun a n p => (hpd a n p).mul ((hs n p.1 a).dir p.2)) fun a => ?_
     exact TameUpTo.mul (ι := fun n => ι n × Idx M n) R (hpd a) (fun n p => (hs n p.1 a).dir p.2)
-      ((ih (hf.pdv a)).reindex fun n p => p.1) ((hu.2 (R + 1)).dirs.reindex fun n p => ((p.1, a), p.2))
+      ((ih (hf.pdv a)).reindex fun n (p : ι n × Idx M n) => p.1)
+      ((hu.2 (R + 1)).dirs.reindex fun n (p : ι n × Idx M n) => ((p.1, a), p.2))
 
 end Compose
 
@@ -318,13 +325,16 @@ end Compose
 theorem Tame.reindex (g : ∀ n, ι' n → ι n) (h : Tame m F) : Tame m (fun n i => F n (g n i)) :=
   ⟨fun n i => h.1 n (g n i), fun R => (h.2 R).reindex g⟩
 
-theorem Tame.union_fin (L : ℕ) {F : Fin L → (n : ℕ) → ι n → (Idx M n → ℝ) → ℝ} (h : ∀ l, Tame m (F l)) :
+theorem Tame.union_fin (L : ℕ) {F : Fin L → (n : ℕ) → ι n → (Idx M n → ℝ) → ℝ}
+    (h : ∀ l, Tame m (F l)) :
     Tame m (fun n (p : ι n × Fin L) => F p.2 n p.1) :=
   ⟨fun n p => (h p.2).1 n p.1, fun R => TameUpTo.union_fin fun l => (h l).2 R⟩
 
 theorem Tame.sum_elim {G : (n : ℕ) → ι' n → (Idx M n → ℝ) → ℝ} (hF : Tame m F) (hG : Tame m G) :
     Tame m (fun n (i : ι n ⊕ ι' n) => Sum.elim (F n) (G n) i) :=
-  ⟨fun n i => by rcases i with i | i; exacts [hF.1 n i, hG.1 n i], fun R => (hF.2 R).sum_elim (hG.2 R)⟩
+  ⟨fun n i => by
+    rcases i with i | i
+    exacts [hF.1 n i, hG.1 n i], fun R => (hF.2 R).sum_elim (hG.2 R)⟩
 
 private theorem dir_const (c : ℝ) (κ : Idx M n) : dir κ (fun _ => c) = fun _ => 0 := by
   funext W
@@ -359,9 +369,10 @@ theorem Tame.add (hF : Tame m F) (hG : Tame m G) : Tame m (fun n i W => F n i W 
 
 theorem Tame.sum_fin (L : ℕ) (hF : Tame m F) :
     Tame m (fun n (g : Fin L → ι n) W => ∑ l, F n (g l) W) :=
-  ⟨fun n g => ContDiff.sum fun l _ => hF.1 n (g l),
-    fun R => TameUpTo.sum_univ (ι := fun n => Fin L → ι n) (F := fun (l : Fin L) n (g : Fin L → ι n) => F n (g l))
-      (fun l n g => hF.1 n (g l)) fun l => (hF.2 R).reindex fun n g => g l⟩
+  ⟨fun n g => ContDiff.sum fun l _ => hF.1 n (g l), fun R => by
+    let G : Fin L → (n : ℕ) → (Fin L → ι n) → (Idx M n → ℝ) → ℝ := fun l n g => F n (g l)
+    exact TameUpTo.sum_univ (F := G) (fun l n g => hF.1 n (g l))
+      fun l => (hF.2 R).reindex fun n (g : Fin L → ι n) => g l⟩
 
 theorem Tame.mul (hF : Tame m F) (hG : Tame m G) : Tame m (fun n i W => F n i W * G n i W) :=
   ⟨fun n i => (hF.1 n i).mul (hG.1 n i), fun R => TameUpTo.mul R hF.1 hG.1 (hF.2 R) (hG.2 R)⟩
@@ -381,7 +392,8 @@ theorem Tame.prod_fin (L : ℕ) (hF : Tame m F) :
       funext n g W
       exact Fin.prod_univ_succ _
     rw [e]
-    exact (hF.reindex fun n g => g 0).mul (ih.reindex fun n g => g ∘ Fin.succ)
+    exact (hF.reindex fun n (g : Fin (L + 1) → ι n) => g 0).mul
+      (ih.reindex fun n (g : Fin (L + 1) → ι n) => g ∘ Fin.succ)
 
 theorem Tame.shift (r : ℕ) (hF : Tame m F) :
     Tame m (fun n (p : ι n × {es : List (Idx M n) // es.length ≤ r}) => spd p.2.1 (F n p.1)) := by

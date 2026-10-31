@@ -144,4 +144,91 @@ theorem abs_sub_integral_le (hn : 1 ≤ n) (hF : ContDiff ℝ ∞ F) {B : ℝ} (
 
 end Swap
 
+section Step
+
+variable {C : ℝ} {ν : Idx M n → Measure ℝ}
+  (hcubic : ∀ ν : Idx M n → Measure ℝ, (∀ e, InClass m (ν e)) → ∀ κ : Idx M n,
+    Integrable (fun W => |spd [κ, κ, κ] F W| ^ 2) (prodLaw ν) ∧
+      ∫ W, |spd [κ, κ, κ] F W| ^ 2 ∂prodLaw ν ≤ C / n ^ 2)
+include hcubic
+
+theorem nonneg_of_cubic (hn : 1 ≤ n) (hν : ∀ e, InClass m (ν e)) (κ : Idx M n) : 0 ≤ C := by
+  by_contra h
+  have h0 : 0 ≤ ∫ W, |spd [κ, κ, κ] F W| ^ 2 ∂prodLaw ν := integral_nonneg fun _ => by positivity
+  have := div_neg_of_neg_of_pos (not_le.1 h) (pow_pos (Nat.cast_pos.2 hn) 2)
+  linarith [(hcubic ν hν κ).2]
+
+/-- The cubic weight at a fixed θ has L¹ norm O(1/n): AM-GM against `W κ ^ 6` and the L² bound on `∂³_κ F`. -/
+theorem lintegral_cubic_le (hn : 1 ≤ n) (hF : ContDiff ℝ ∞ F) (hν : ∀ e, InClass m (ν e)) {ρ : Measure ℝ}
+    (hρ : InClass m ρ) (κ : Idx M n) {θ : ℝ} (hθ : θ ∈ Set.Icc (0 : ℝ) 1) :
+    ∫⁻ W, ENNReal.ofReal (cubic κ (spd [κ, κ, κ] F) θ W) ∂prodLaw (Function.update ν κ ρ)
+      ≤ ENNReal.ofReal ((m 6 + C) / (2 * n)) := by
+  have hn0 : (0 : ℝ) < n := Nat.cast_pos.2 hn
+  have hC0 := nonneg_of_cubic hcubic hn hν κ
+  have hν' : ∀ e, InClass m (Function.update ν κ ρ e) := fun e => by
+    by_cases h : e = κ
+    · subst h
+      simpa using hρ
+    · simpa [h] using hν e
+  have := fun e => (hν e).prob
+  have := hρ.prob
+  have := fun e => (hν' e).prob
+  have hSc : Continuous (spd [κ, κ, κ] F) := (hF.spd _).continuous
+  have hpt : ∀ W : Idx M n → ℝ, ENNReal.ofReal (cubic κ (spd [κ, κ, κ] F) θ W)
+      ≤ ENNReal.ofReal (|W κ| ^ 6 / (2 * n))
+        + ENNReal.ofReal (n / 2 * spd [κ, κ, κ] F (scaleAt κ θ W) ^ 2) := fun W => by
+    rw [← ENNReal.ofReal_add (by positivity) (by positivity)]
+    refine ENNReal.ofReal_le_ofReal ?_
+    set a := |W κ|
+    set b := |spd [κ, κ, κ] F (scaleAt κ θ W)|
+    have hb : spd [κ, κ, κ] F (scaleAt κ θ W) ^ 2 = b ^ 2 := (sq_abs _).symm
+    rw [cubic, hb, ← sub_nonneg]
+    have : a ^ 6 / (2 * n) + n / 2 * b ^ 2 - a ^ 3 * b = (a ^ 3 - n * b) ^ 2 / (2 * n) := by
+      field_simp
+      ring
+    rw [this]
+    positivity
+  have hU : Measurable fun W : Idx M n → ℝ => ENNReal.ofReal (|W κ| ^ 6 / (2 * n)) :=
+    ENNReal.measurable_ofReal.comp (Continuous.measurable (by fun_prop))
+  have hUb : ∫⁻ W, ENNReal.ofReal (|W κ| ^ 6 / (2 * n)) ∂prodLaw (Function.update ν κ ρ)
+      ≤ ENNReal.ofReal (m 6 / (2 * n)) := by
+    rw [lintegral_update hU]
+    simp only [Function.update_self, lintegral_const, measure_univ, mul_one]
+    have hint : Integrable (fun x : ℝ => |x| ^ 6 / (2 * n)) ρ := ((hρ.mom 6).1).div_const _
+    rw [← ofReal_integral_eq_lintegral_ofReal hint (Filter.Eventually.of_forall fun x => by positivity),
+      integral_div]
+    exact ENNReal.ofReal_le_ofReal (by gcongr; exact (hρ.mom 6).2)
+  have hVb : ∫⁻ W, ENNReal.ofReal (n / 2 * spd [κ, κ, κ] F (scaleAt κ θ W) ^ 2)
+      ∂prodLaw (Function.update ν κ ρ) ≤ ENNReal.ofReal (C / (2 * n)) := by
+    have hmap := map_scaleAt (ν := Function.update ν κ ρ) κ θ
+    have hν'' := inClass_update_map (γ := κ) hν' hθ
+    set νs := Function.update (Function.update ν κ ρ) κ ((Function.update ν κ ρ κ).map (θ * ·)) with hνs
+    have := fun e => (hν'' e).prob
+    have hmeas : Measurable fun w : Idx M n → ℝ => ENNReal.ofReal (n / 2 * spd [κ, κ, κ] F w ^ 2) :=
+      ENNReal.measurable_ofReal.comp (Continuous.measurable (by have := hSc; fun_prop))
+    have hsc : Measurable (scaleAt κ θ : (Idx M n → ℝ) → _) := (contDiff_scaleAt κ θ).continuous.measurable
+    calc _ = ∫⁻ w, ENNReal.ofReal (n / 2 * spd [κ, κ, κ] F w ^ 2) ∂(prodLaw (Function.update ν κ ρ)).map (scaleAt κ θ) :=
+          (lintegral_map hmeas hsc).symm
+      _ = ∫⁻ w, ENNReal.ofReal (n / 2 * spd [κ, κ, κ] F w ^ 2) ∂prodLaw νs := by rw [← hmap]; rfl
+      _ ≤ ENNReal.ofReal (C / (2 * n)) := by
+        obtain ⟨hI, hle⟩ := hcubic _ hν'' κ
+        have hI' : Integrable (fun w => n / 2 * spd [κ, κ, κ] F w ^ 2) (prodLaw νs) := by
+          simpa [sq_abs] using hI.const_mul ((n : ℝ) / 2)
+        rw [← ofReal_integral_eq_lintegral_ofReal hI' (Filter.Eventually.of_forall fun w => by positivity)]
+        refine ENNReal.ofReal_le_ofReal ?_
+        rw [integral_const_mul]
+        have := mul_le_mul_of_nonneg_left (by simpa [sq_abs] using hle) (by positivity : (0 : ℝ) ≤ n / 2)
+        refine this.trans_eq ?_
+        field_simp
+  calc _ ≤ ∫⁻ W, (ENNReal.ofReal (|W κ| ^ 6 / (2 * n))
+        + ENNReal.ofReal (n / 2 * spd [κ, κ, κ] F (scaleAt κ θ W) ^ 2)) ∂prodLaw (Function.update ν κ ρ) :=
+        lintegral_mono hpt
+    _ = _ := lintegral_add_left hU _
+    _ ≤ ENNReal.ofReal (m 6 / (2 * n)) + ENNReal.ofReal (C / (2 * n)) := add_le_add hUb hVb
+    _ = _ := by
+      rw [← ENNReal.ofReal_add ?_ (by positivity), add_div]
+      exact div_nonneg (le_trans (integral_nonneg fun x => by positivity) (hρ.mom 6).2) (by positivity)
+
+end Step
+
 end TensorEngine.Programs.Univ
