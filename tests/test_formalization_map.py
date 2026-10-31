@@ -222,72 +222,61 @@ def test_every_symbol_a_disposition_names_exists():
     assert named and [s for s in named if not fm.resolves(s)] == []
 
 
-@pytest.mark.lean
-def test_lean_dump_classifies_statements_and_credits_theorems_from_their_users(tmp_path):
-    import os
-    import subprocess
-
-    about_model = {"backward_linear_sound", "classifier_effectiveCount_via_predicate",
-                   "classifier_pure_model_function"}
-    not_about_model = {"classifier_ruleM_data_only", "classifier_claim_data_only", "classifier_claim_constant_only",
-                       "run_bind_ok'", "classifier_exponent_literal_only", "classifier_exponent_algebra_only",
-                       "classifier_value_type_only", "classifier_literal_table"}
-    name = "TensorEngine.Rules.{}".format
-    used, user, reader = (name(n) for n in ("classifier_literal_table", "classifier_applies_literal_table",
+_NAME = "TensorEngine.Rules.{}".format
+_FIXTURES = "TensorEngine.Proofs.RuleCheck.ClassifierFixtures"
+_ABOUT_MODEL = {"backward_linear_sound", "classifier_effectiveCount_via_predicate", "classifier_pure_model_function"}
+_NOT_ABOUT_MODEL = {"classifier_ruleM_data_only", "classifier_claim_data_only", "classifier_claim_constant_only",
+                    "run_bind_ok'", "classifier_exponent_literal_only", "classifier_exponent_algebra_only",
+                    "classifier_value_type_only", "classifier_literal_table"}
+_USED, _USER, _READER = (_NAME(n) for n in ("classifier_literal_table", "classifier_applies_literal_table",
                                             "classifier_reads_bundle"))
-    probes = {name(n) for n in about_model | not_about_model}
-    roots = tmp_path / "roots.txt"
-    areas = tmp_path / "areas.txt"
-    dump = tmp_path / "deps.txt"
-    roots.write_text("".join(f"probe {n} {'Fixtures' if n == used else '-'}\n" for n in sorted(probes))
-                     + f"user {user} Fixtures\nuser {reader} Fixtures\n", encoding="utf-8")
-    areas.write_text("TensorEngine.Proofs.RuleCheck.ClassifierFixtures Fixtures\n", encoding="utf-8")
-    env = os.environ | {
-        "TE_ROOTS": str(roots),
-        "TE_OUT": str(dump),
-        "TE_AREAS": str(areas),
-        "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR),
-        "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
-        "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"),
-    }
-    build = lake("build", "TensorEngine")
-    assert build.returncode == 0, failure(build)
-    subprocess.run(["lake", "env", "lean", str(fm.ROOT / "tools/lean_decl_deps.lean")],
-                   cwd=fm.FORMAL, env=env, check=True, capture_output=True, text=True)
-    assert fm.read_requested_roots(dump) == probes | {user, reader}
-    assert fm.read_model_roots(dump) == {name(n) for n in about_model}
-    uses = fm.read_uses(dump, {})
-    # a root counts for the groups of the roots that use it, not its own
-    assert uses.theorems[used][2] == ["user"] and uses.theorems[user][2] == []
-    assert uses.applies[user] == {used}
-    assert reader in uses.theorems and reader not in uses.applies       # reading a hypothesis field applies nothing
+_CREDIT_ROOTS = (("research", "classifier_holds_used"), ("research", "classifier_holds_unused"),
+                 ("rule_model", "classifier_uses_step"), ("rule_model", "classifier_uses_lemma"))
 
 
-@pytest.mark.lean
-def test_lean_dump_credits_a_claim_only_when_the_lemmas_its_definitions_apply_are_used(tmp_path):
+@pytest.fixture(scope="module")
+def fixture_dump(tmp_path_factory):
+    """One `lean_decl_deps.lean` run over the classifier fixtures (loading the environment dominates its cost)."""
     import os
     import subprocess
-    from types import SimpleNamespace
-
-    name = "TensorEngine.Rules.{}".format
-    module = "TensorEngine.Proofs.RuleCheck.ClassifierFixtures"
-    roots = tmp_path / "roots.txt"
-    areas = tmp_path / "areas.txt"
-    dump = tmp_path / "deps.txt"
-    roots.write_text("".join(f"{group} {name(n)} Fixtures\n" for group, n in (
-        ("research", "classifier_holds_used"), ("research", "classifier_holds_unused"),
-        ("rule_model", "classifier_uses_step"), ("rule_model", "classifier_uses_lemma"))), encoding="utf-8")
-    areas.write_text(f"{module} Fixtures\n", encoding="utf-8")
+    tmp = tmp_path_factory.mktemp("fixture_dump")
+    roots, areas, dump = tmp / "roots.txt", tmp / "areas.txt", tmp / "deps.txt"
+    probes = {_NAME(n) for n in _ABOUT_MODEL | _NOT_ABOUT_MODEL}
+    roots.write_text("".join(f"probe {n} {'Fixtures' if n == _USED else '-'}\n" for n in sorted(probes))
+                     + f"user {_USER} Fixtures\nuser {_READER} Fixtures\n"
+                     + "".join(f"{group} {_NAME(n)} Fixtures\n" for group, n in _CREDIT_ROOTS), encoding="utf-8")
+    areas.write_text(f"{_FIXTURES} Fixtures\n", encoding="utf-8")
     build = lake("build", "TensorEngine")
     assert build.returncode == 0, failure(build)
     subprocess.run(["lake", "env", "lean", str(fm.ROOT / "tools/lean_decl_deps.lean")], cwd=fm.FORMAL, check=True,
-                   env=os.environ | {"TE_ROOTS": str(roots), "TE_OUT": str(dump), "TE_AREAS": str(areas)},
-                   capture_output=True, text=True)
-    uses = fm.read_uses(dump, {module: "Fixtures"})
+                   capture_output=True, text=True, env=os.environ | {
+                       "TE_ROOTS": str(roots), "TE_OUT": str(dump), "TE_AREAS": str(areas),
+                       "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR), "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
+                       "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_")})
+    return dump, probes
+
+
+@pytest.mark.lean
+def test_lean_dump_classifies_statements_and_credits_theorems_from_their_users(fixture_dump):
+    dump, probes = fixture_dump
+    assert fm.read_requested_roots(dump) == probes | {_USER, _READER} | {_NAME(n) for _, n in _CREDIT_ROOTS}
+    assert fm.read_model_roots(dump) == {_NAME(n) for n in _ABOUT_MODEL}
+    uses = fm.read_uses(dump, {})
+    # a root counts for the groups of the roots that use it, not its own
+    assert uses.theorems[_USED][2] == ["user"] and uses.theorems[_USER][2] == []
+    assert uses.applies[_USER] == {_USED}
+    assert _READER in uses.theorems and _READER not in uses.applies     # reading a hypothesis field applies nothing
+
+
+@pytest.mark.lean
+def test_lean_dump_credits_a_claim_only_when_the_lemmas_its_definitions_apply_are_used(fixture_dump):
+    from types import SimpleNamespace
+    uses = fm.read_uses(fixture_dump[0], {_FIXTURES: "Fixtures"})
     # the walk sees through the area's definitions to the theorems their values apply
-    assert uses.applies[name("classifier_holds_unused")] == {name("classifier_lemma_unused"), name("classifier_step")}
-    assert uses.applies[name("classifier_uses_lemma")] == {name("classifier_lemma_used")}
-    assert name("classifier_build_unused") not in uses.theorems
+    unused = {_NAME("classifier_lemma_unused"), _NAME("classifier_step")}
+    assert uses.applies[_NAME("classifier_holds_unused")] == unused
+    assert uses.applies[_NAME("classifier_uses_lemma")] == {_NAME("classifier_lemma_used")}
+    assert _NAME("classifier_build_unused") not in uses.theorems
 
     def bridge(holds):
         claim = SimpleNamespace(used_by="nothing", theorems=lambda: [f"Rules.{holds}"])
