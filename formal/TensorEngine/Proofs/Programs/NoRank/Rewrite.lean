@@ -16,7 +16,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.NoRank
 
-open GenX (momF xM gvarsT JointPL)
+open GenX (momF xM JointPL)
 open Limits (PseudoLipschitz)
 
 variable {M : ℕ} {n : ℕ} (u : ℕ) (c : (Fin u → ℝ) → ℝ)
@@ -87,28 +87,28 @@ lemma use_smul {m : ℕ} (b : Bool) (f : ℝ) (w : Fin m → Fin m → ℝ) (a :
       rw [mul_sum]; exact sum_congr rfl fun j _ => by ring]
     ring
 
-variable (mat : ℕ → Fin M) (tr : ℕ → Bool) {σ}
+variable (mat : ℕ → Fin M) (tr : ℕ → Bool) {σ : ℕ → ℝ}
 
 /-- The executed G-vars of P are those of P′ with column u multiplied by c of the moments below u. -/
 lemma gvarsT_scaled (hu : ∀ m v, σ u * φ u m v = c m * ω u m v) (Ws : Idx M n → ℝ) (K : ℕ) (i : Fin n) :
-    gvarsT mat tr (xM σ φ ψ) n K Ws i = scaleAt u c (fun b : Fin K => momF (rewritePsi u c ψ)
-      (gvarsT mat tr (xM (Function.update σ u 1) (rewritePhi u c ω φ) (rewritePsi u c ψ)) n K Ws) b)
-      (gvarsT mat tr (xM (Function.update σ u 1) (rewritePhi u c ω φ) (rewritePsi u c ψ)) n K Ws i) := by
+    GenX.gvarsT mat tr (xM σ φ ψ) n K Ws i = scaleAt u c (fun b : Fin K => momF (rewritePsi u c ψ)
+      (GenX.gvarsT mat tr (xM (Function.update σ u 1) (rewritePhi u c ω φ) (rewritePsi u c ψ)) n K Ws) b)
+      (GenX.gvarsT mat tr (xM (Function.update σ u 1) (rewritePhi u c ω φ) (rewritePsi u c ψ)) n K Ws i) := by
   induction K generalizing i with
   | zero => funext j; exact j.elim0
   | succ K ih =>
     set X' : GenX.InMap := xM (Function.update σ u 1) (rewritePhi u c ω φ) (rewritePsi u c ψ)
-    set G := gvarsT mat tr (xM σ φ ψ) n K Ws with hG
-    set G' := gvarsT mat tr X' n K Ws with hG'
+    set G := GenX.gvarsT mat tr (xM σ φ ψ) n K Ws with hG
+    set G' := GenX.gvarsT mat tr X' n K Ws with hG'
     have hM := momF_rewrite u c G G' ih
     set Y : (Fin n → ℝ) → Fin n → ℝ := fun x => if tr K then
       Ops.linearT (1 / Real.sqrt n) (blk Ws (mat K)) x else Ops.linear (1 / Real.sqrt n) (blk Ws (mat K)) x
       with hY
-    have e1 : gvarsT mat tr (xM σ φ ψ) n (K + 1) Ws i
+    have e1 : GenX.gvarsT mat tr (xM σ φ ψ) n (K + 1) Ws i
         = Fin.snoc (α := fun _ => ℝ) (G i) (Y (GenX.xin (xM σ φ ψ) G K) i) := rfl
-    have e2 : gvarsT mat tr X' n (K + 1) Ws i
+    have e2 : GenX.gvarsT mat tr X' n (K + 1) Ws i
         = Fin.snoc (α := fun _ => ℝ) (G' i) (Y (GenX.xin X' G' K) i) := rfl
-    have hmom : ∀ b ≤ K, momF (rewritePsi u c ψ) (gvarsT mat tr X' n (K + 1) Ws) b
+    have hmom : ∀ b ≤ K, momF (rewritePsi u c ψ) (GenX.gvarsT mat tr X' n (K + 1) Ws) b
         = momF (rewritePsi u c ψ) G' b := fun b hb =>
       GenX.momF_snoc (rewritePsi u c ψ) G' (fun i => Y (GenX.xin X' G' K) i) b hb
     rw [e1, e2]
@@ -117,11 +117,35 @@ lemma gvarsT_scaled (hu : ∀ m v, σ u * φ u m v = c m * ω u m v) (Ws : Idx M
     · simp only [Fin.snoc_last, scaleAt, Fin.val_last]
       by_cases hK : K = u
       · subst hK
-        have hv : ∀ j : Fin K, G i j = G' i j := fun j => by
-          simpa only [scaleAt_of_le K c le_rfl] using congrFun (ih i) j
-        sorry
+        have hv : ∀ r (d : Fin K), G r d = G' r d := fun r d => by
+          simpa only [scaleAt_of_le K c le_rfl] using congrFun (ih r) d
+        have hm : (fun b : Fin K => momF (rewritePsi K c ψ) G' b) = fun b : Fin K => momF ψ G b :=
+          funext fun b => hM b b.isLt.le
+        have hx : GenX.xin (xM σ φ ψ) G K = fun j => c (fun b : Fin K => momF ψ G b)
+            * GenX.xin X' G' K j := by
+          funext j
+          rw [GenX.xin_xM σ φ ψ G le_rfl j, GenX.xin_xM _ _ _ G' le_rfl j, hu]
+          rw [Function.update_self, one_mul]
+          simp only [rewritePhi, ↓reduceIte, hm]
+          congr 2
+          funext d
+          exact hv j d
+        have hc : (fun b : Fin K => momF (rewritePsi K c ψ) (GenX.gvarsT mat tr X' n (K + 1) Ws) b)
+            = fun b : Fin K => momF ψ G b := funext fun b => (hmom b b.isLt.le).trans (hM b b.isLt.le)
+        rw [hx, hc]
+        simp only [hY, use_smul, ↓reduceDIte]
       · simp only [hK, ↓reduceDIte]
-        sorry
+        have hm : (fun b : Fin K => momF (rewritePsi u c ψ) G' b) = fun b : Fin K => momF ψ G b :=
+          funext fun b => hM b b.isLt.le
+        have hx : GenX.xin (xM σ φ ψ) G K = GenX.xin X' G' K := by
+          funext j
+          rw [GenX.xin_xM σ φ ψ G le_rfl j, GenX.xin_xM _ _ _ G' le_rfl j]
+          simp only [Function.update_of_ne hK, rewritePhi, hK, ↓reduceIte, rewritePsi]
+          have hv : (fun d : Fin K => G j (Fin.castLE le_rfl d))
+              = scaleAt u c (fun b : Fin K => momF (rewritePsi u c ψ) G' b)
+                (fun d => G' j (Fin.castLE le_rfl d)) := ih j
+          rw [hv, hm]
+        rw [hx]
     · have h1 := congrFun (ih i) j
       simp only [Fin.snoc_castSucc, scaleAt, Fin.val_castSucc] at h1 ⊢
       by_cases h : (j : ℕ) = u
@@ -131,6 +155,28 @@ lemma gvarsT_scaled (hu : ∀ m v, σ u * φ u m v = c m * ω u m v) (Ws : Idx M
         funext b
         exact (hmom b (by have := b.isLt; have := j.isLt; omega)).symm
       · simpa only [h, ↓reduceDIte] using h1
+
+/-- **Factoring out the coefficient (R1).** Moments of P and P′ agree, the executed G-vars agree off column u, and
+    column u of P is c(m_(<u)) times that of P′, for every width and every weights. -/
+theorem gvarsT_rewrite (hu : ∀ m v, σ u * φ u m v = c m * ω u m v) (Ws : Idx M n → ℝ) (K : ℕ) :
+    (∀ b ≤ K, momF (rewritePsi u c ψ)
+      (GenX.gvarsT mat tr (xM (Function.update σ u 1) (rewritePhi u c ω φ) (rewritePsi u c ψ)) n K Ws) b
+        = momF ψ (GenX.gvarsT mat tr (xM σ φ ψ) n K Ws) b) ∧
+    (∀ (i : Fin n) (s : Fin K), (s : ℕ) ≠ u → GenX.gvarsT mat tr (xM σ φ ψ) n K Ws i s
+      = GenX.gvarsT mat tr (xM (Function.update σ u 1) (rewritePhi u c ω φ) (rewritePsi u c ψ)) n K Ws i s) ∧
+    ∀ (i : Fin n) (s : Fin K), (s : ℕ) = u → GenX.gvarsT mat tr (xM σ φ ψ) n K Ws i s
+      = c (fun b : Fin u => momF ψ (GenX.gvarsT mat tr (xM σ φ ψ) n K Ws) b) *
+        GenX.gvarsT mat tr (xM (Function.update σ u 1) (rewritePhi u c ω φ) (rewritePsi u c ψ)) n K Ws i s := by
+  have hA := gvarsT_scaled u c mat tr hu Ws K
+  have hM := momF_rewrite u c _ _ hA
+  refine ⟨hM, fun i s hs => ?_, fun i s hs => ?_⟩
+  · rw [hA i]
+    simp [scaleAt, hs]
+  · rw [hA i]
+    simp only [scaleAt, hs, ↓reduceDIte]
+    congr 2
+    funext b
+    exact hM b (by have := b.isLt; have := s.isLt; omega)
 
 end R1
 
