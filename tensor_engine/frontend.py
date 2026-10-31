@@ -322,7 +322,7 @@ def _value_inputs(n) -> list:
     """The inputs whose values reach ``n`` (shape and metadata reads and value-free factories pass none, dtype casts
     and ``*_as`` methods only their first argument's)."""
     called = _op_key(n)
-    if called in SHAPE_READS or called in VALUE_FREE or (called == "getattr" and n.args[1] in METADATA_ATTRIBUTES):
+    if _size_read(n) or called in VALUE_FREE:
         return []
     if n.op == "call_method" and called in FIRST_ARGUMENT_VALUES:
         return [n.args[0]]
@@ -1647,8 +1647,9 @@ ENTRY_MOVES = {"getitem", "neg", "mul", "cat", "chunk", "split", "narrow", "cont
 
 
 def _size_read(node) -> bool:
-    """Whether ``node`` reads only a tensor's shape."""
-    return _op_key(node) in SHAPE_READS or node.target is getattr and node.args[1:] == ("shape",)
+    """Whether ``node`` reads only a tensor's metadata (shape, dtype, device)."""
+    key = _op_key(node)
+    return key in SHAPE_READS or key == "getattr" and node.args[1] in METADATA_ATTRIBUTES
 
 
 def _fixed_table(gm: fx.GraphModule, node) -> bool:
@@ -2352,14 +2353,18 @@ class _Builder:
         except FrontendError:
             return sizes[0], None
 
+    def axes_of(self, node) -> list[Axis] | None:
+        """The axes of the traced value an FX node holds, if it holds one."""
+        shaped = self.values.get(node.name) if isinstance(node, fx.Node) else None
+        return list(shaped.axes) if isinstance(shaped, Value) else None
+
     def shape_axes(self, value) -> list[Axis] | None:
         """The axes a shape-valued FX expression lists (``x.shape``, ``x.size()``, a slice of one)."""
         if not isinstance(value, fx.Node):
             return None
         if (value.target is getattr and len(value.args) == 2 and value.args[1] == "shape"
                 or value.op == "call_method" and value.target == "size" and len(value.args) == 1):
-            shaped = self.values.get(value.args[0].name) if isinstance(value.args[0], fx.Node) else None
-            return list(shaped.axes) if isinstance(shaped, Value) else None
+            return self.axes_of(value.args[0])
         if value.target is operator.getitem and len(value.args) == 2 and isinstance(value.args[1], slice):
             axes = self.shape_axes(value.args[0])
             return None if axes is None else axes[value.args[1]]
@@ -2375,8 +2380,7 @@ class _Builder:
             axes, axis = self.shape_axes(value.args[0]), value.args[1]
         elif (value.op == "call_method" and value.target == "size"
               or value.target is torch.ops.aten.sym_size.int) and len(value.args) == 2:
-            shaped = self.values.get(value.args[0].name) if isinstance(value.args[0], fx.Node) else None
-            axes, axis = (list(shaped.axes) if isinstance(shaped, Value) else None), value.args[1]
+            axes, axis = self.axes_of(value.args[0]), value.args[1]
         if axes and isinstance(axis, int):
             return axes[axis % len(axes)]
         return None
@@ -2436,28 +2440,15 @@ class _Builder:
         def runtime(axis):
             return axis.runtime_position is not None or batch and axis.role == "batch"
 
-        if (axis := self.read_axis(value)) is not None and runtime(axis):
-            return True
+        if (axis := self.read_axis(value)) is not None:
+            return runtime(axis)
         dependencies = []
         if isinstance(value, fx.Node):
-            if value.target is operator.getitem and len(value.args) == 2:
-                source, axis = value.args
-                if (isinstance(source, fx.Node) and source.target is getattr
-                        and len(source.args) == 2 and source.args[1] == "shape"):
-                    shaped = self.values.get(source.args[0].name)
-                    if isinstance(shaped, Value) and isinstance(axis, (int, slice)):
-                        if isinstance(axis, int) and not -len(shaped.axes) <= axis < len(shaped.axes):
-                            return False
-                        selected = shaped.axes[axis] if isinstance(axis, slice) else [shaped.axes[axis]]
-                        return any(runtime(a) for a in selected)
-            if ((value.target is getattr and len(value.args) == 2 and value.args[1] == "shape")
-                    or (value.op == "call_method" and value.target == "size" and len(value.args) == 1)):
-                shaped = self.values.get(value.args[0].name)
-                return isinstance(shaped, Value) and any(runtime(a) for a in shaped.axes)
-            target = getattr(value.target, "__name__", value.target)
-            if value.op == "call_method" and target in {"numel", "nelement"} and value.args:
-                shaped = self.values.get(value.args[0].name)
-                return isinstance(shaped, Value) and any(runtime(a) for a in shaped.axes)
+            axes = self.shape_axes(value)
+            if axes is None and value.op == "call_method" and _op_key(value) in {"numel", "nelement"} and value.args:
+                axes = self.axes_of(value.args[0])
+            if axes is not None:
+                return any(runtime(a) for a in axes)
             if isinstance(self.records[0].get(value.name), torch.Tensor):
                 return False
             fx.map_arg((value.args, value.kwargs), dependencies.append)
