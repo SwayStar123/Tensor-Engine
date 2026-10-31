@@ -43,4 +43,32 @@ theorem stream_min_ms_identity_holds : stream_min_ms_identity :=
     fun _ _ hn _ _ _ _ _ _ _ hε ht hA h0 hlip hm hα hL u => DepthRay.netX_min_ms_ray hn hε ht hA h0 hlip hm hα hL u,
     fun _ _ hn _ _ _ hε ht u => DepthRay.two_matrix_min_ms hn hε ht u⟩
 
+theorem init_backward_alpha_half_identity_holds : init_backward_alpha_half_identity := by
+  intro act dact dl A Bd Bl ε γ n L u v hε hb hdm hn hL c0 ρ s hc0 hρ hs
+  exact DepthRay.netDk_init_bound u v hε hb hdm hn hL hc0 hρ hs
+
+theorem init_stream_ms_joint_ray_identity_holds : init_stream_ms_joint_ray_identity := by
+  intro n L hn hL ε c₀ m δ hε hm hδ u hδu q hq0 hq hLδ
+  exact DepthRay.two_matrix_joint_ray hn hL hε hm hδ u hδu hq0 hq hLδ
+
+theorem prenorm_mlp_trained_alpha_one_identity_holds : prenorm_mlp_trained_alpha_one_identity :=
+  ⟨Rules.TrainedDeep.mlp_rule_scales,
+    fun _ _ hr _ _ _ _ _ _ _ _ _ _ Hs _ hg hz Cx => Rules.TrainedDeep.mlp_trained_one_natural hr Hs hg hz Cx⟩
+
+theorem ngpt_mlp_transport_identity_holds : ngpt_mlp_transport_identity := by
+  intro n m L ka kb eps epsB factor A S β lam d0 aA aB dA dB step step' x0 Wa Wa' Wb Wb' hstep hstep' hdstep haA haB hdA
+    hdB hA hA' hB' hdA' hdB' heps heps' hepsB hA0 hL hd0 hd0' hx0 hS hβ hlam hbf0 hsmall
+  exact DepthRay.ngpt_mlp_transport hstep hstep' hdstep haA haB hdA hdB hA hA' hB' hdA' hdB' heps heps' hepsB hA0 hL
+    hd0 hd0' hx0 hS hβ hlam hbf0 hsmall
+
+theorem ngpt_mlp_transport_init_identity_holds : ngpt_mlp_transport_init_identity :=
+  ⟨fun _ _ _ _ _ _ _ _ _ _ _ hn heps heps' hepsB hA hL hd0 hd0' hx0 hS hlam hstep =>
+      DepthRay.ngpt_mlp_transport_init hn heps heps' hepsB hA hL hd0 hd0' hx0 hS hlam hstep,
+    fun _ _ _ _ _ _ _ _ _ _ hn hm heps heps' hepsB hA hL hd0 hd0' hx0 hstep =>
+      DepthRay.init_mlp_branch_lower hn hm heps heps' hepsB hA hL hd0 hd0' hx0 hstep⟩
+
+theorem init_stream_limit_alpha_one_identity_holds : init_stream_limit_alpha_one_identity :=
+  ⟨fun _ _ hn _ _ _ _ _ _ hε ht hA h0 hlip hm hL u => DepthRay.netX_init_limit_ray hn hε ht hA h0 hlip hm hL u,
+    fun act dact dl ε γ c L ηu ηW ηv ω _ hn u v l => DepthRay.zero_branch_one_step act dact dl ε γ c L ηu ηW ηv ω hn u v l⟩
+
 end TensorEngine

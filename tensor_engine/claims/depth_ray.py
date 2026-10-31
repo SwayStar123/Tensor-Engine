@@ -1,5 +1,6 @@
 """Joint width-depth limit along the depth ray (task 45): the engine's depth exponents, the alpha = 1 SGD stability and
-lower bounds on the executed single-matrix pre-norm stack, the depth-coherence predicate, and the init stream's scale.
+lower bounds on the executed single-matrix pre-norm stack, the depth-coherence predicate, the init stream's scale and its
+joint limit, the init backward signal, the trained two-matrix MLP stack under AdamW and the normalised (nGPT) stream.
 
 Lean: statements generated into `formal/TensorEngine/Generated/DepthRay.lean`; proofs in `Proofs/DepthRay.lean` (one
 `<claim>_identity_holds` per claim, each applying a module theorem of `Proofs/DepthRay/`)."""
@@ -11,8 +12,8 @@ from .core import Claim, claim_exports
 
 AREA = "DepthRay"
 LEAN_IMPORTS: tuple[str, ...] = (
-    "Mathlib.Analysis.SpecialFunctions.Pow.Real", "TensorEngine.Proofs.DepthRay.Lower", "TensorEngine.Proofs.DepthRay.Prefix",
-    "TensorEngine.Proofs.DepthRay.StreamScale", "TensorEngine.Proofs.DepthRay.TStep")
+    "Mathlib.Analysis.SpecialFunctions.Pow.Real", "TensorEngine.Proofs.DepthRay.AdamMlp", "TensorEngine.Proofs.DepthRay.Limit",
+    "TensorEngine.Proofs.DepthRay.Lower", "TensorEngine.Proofs.DepthRay.Prefix", "TensorEngine.Proofs.DepthRay.SphereInit")
 LEAN_OPENS = ("MeasureTheory",)
 
 DEPTH_RAY_SGD_EXPONENTS = Claim(
@@ -288,13 +289,228 @@ STREAM_MIN_MS = Claim(
         + L * ENNReal.ofReal ((81 * Real.exp (-8)) ^ n))""",
 )
 
+# ---------------------------------------------------------------------------------------------------------------------
+# the executed backward signal at init, alpha = 1/2
+# ---------------------------------------------------------------------------------------------------------------------
+
+INIT_BACKWARD_ALPHA_HALF = Claim(
+    name="init_backward_alpha_half",
+    used_by=("`rules.depth_coherence` at alpha = 1/2 (the init-weight prop channel read independently) and the BACK hypothesis "
+             "of `oneStep_incoherent` (`Proofs/PreNormLimit/StepIncoherent.lean`): the executed backward signal of the "
+             "single-matrix pre-norm stack at init"),
+    statement=("For the single-matrix pre-norm network at c = c0/√L with Gaussian blocks, every executed backward signal "
+               "δ_(L-k) (`PreNorm.netDk`) has root mean square at most 2 exp(c0² q² + s/2) B_ℓ ‖v‖, q = B_d |γ|/ρ, for all k at "
+               "once, except on the event that some stream has r(x_l) < ρ and with probability (L+1)² 5^n "
+               "exp(-n min(s²/16, L s/8)/(c0² q²)): O(1) uniformly in depth, and small whenever log L = O(n) (the "
+               "(L+1)² 5^n factor). Init only: the backward signal at trained points is not covered."),
+    terms=(),
+    lean_identity="""∀ (act dact dl : ℝ → ℝ) (A Bd Bl ε γ : ℝ) (n L : ℕ) (u v : Fin n → ℝ), 0 ≤ ε →
+  Programs.ResNet.Bounds act dact dl A Bd Bl → Measurable dact → 0 < n → 0 < L →
+  ∀ (c0 ρ s : ℝ), 0 < c0 → 0 < ρ → 0 ≤ s →
+    Programs.matsLaw L n {Ws | ∃ k ≤ L,
+        2 * Real.exp (c0 ^ 2 * (Bd * (|γ| / ρ)) ^ 2 + s / 2) * Bl * Programs.ResNet.nrm v
+          < Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ (c0 / Real.sqrt L) L (DepthRay.wOf Ws) u v k)}
+      ≤ ENNReal.ofReal ((L + 1) ^ 2 * 5 ^ n * Real.exp (-(n * min (s ^ 2 / 16) (L * s / 8))
+            / (c0 ^ 2 * (Bd * (|γ| / ρ)) ^ 2)))
+        + Programs.matsLaw L n {Ws | ∃ l < L,
+            Programs.PreNorm.rr ε (Programs.PreNorm.netX act ε γ (c0 / Real.sqrt L) (DepthRay.wOf Ws) u l) < ρ}""",
+)
+
+# ---------------------------------------------------------------------------------------------------------------------
+# the stream's mean square at init as a joint width-depth limit, alpha = 1/2
+# ---------------------------------------------------------------------------------------------------------------------
+
+_MSX = "Programs.Stab.ms"
+
+INIT_STREAM_MS_JOINT_RAY = Claim(
+    name="init_stream_ms_joint_ray",
+    used_by=("the forward alpha = 1/2 exponents of `Rules.PreNorm.valsHalf` (the residual stream is Theta(1) at every depth): "
+             "a joint width-depth limit at init for the engine's two-matrix relu block relu ∘ W_a ∘ rmsnorm_ε"),
+    statement=("With c = c0/√L, the stream's mean square ms(x_l) follows q(l/L) for all l <= L, q' = c0² F(q), "
+               "F(M) = M/(2(M + ε)) (q(0) = ms u; the solution q is a hypothesis), up to δ with probability at least "
+               "1 - 4 exp(2 c0²/(8m)) (4 c0² (ms u + c0²) + 4 c0⁴)/(n δ²) for L >= L0(δ, c0, m): the bound does not depend on L, so n "
+               "and L may go to infinity in any order (the order-independent form that Hayou-Yang and Hayou prove for the plain "
+               "relu ResNet, `docs/papers/width_depth_commute.md`, `docs/papers/commutative_width_depth.md`, here for the "
+               "normalised two-matrix block). Init only; nothing about training, and L small against 1/δ is excluded."),
+    terms=(),
+    lean_identity="""∀ (n L : ℕ), 2 ≤ n → 0 < L → ∀ (ε c₀ m δ : ℝ), 0 ≤ ε → 0 < m → 0 < δ → ∀ (u : Fin n → ℝ),
+  δ < MSX u - m → ∀ (q : ℝ → ℝ), q 0 = MSX u →
+  (∀ s ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt q (c₀ ^ 2 * DepthRay.reluF ε (q s)) (Set.Icc 0 1) s) →
+  2 * (c₀ ^ 4 * (1 / (8 * m)) * (1 / 2) * Real.exp (c₀ ^ 2 * (1 / (8 * m)))) ≤ δ * L →
+    Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L,
+        δ < |MSX (DepthRay.gstream (c₀ / Real.sqrt L) u (DepthRay.yRaw ε) Ws l) - q (l / L)|}
+      ≤ ENNReal.ofReal (4 * Real.exp (2 * (c₀ ^ 2 * (1 / (8 * m)))) *
+          (4 * c₀ ^ 2 * (MSX u + c₀ ^ 2) + 4 * c₀ ^ 4) / (n * δ ^ 2))""".replace("MSX", _MSX),
+)
+
+# ---------------------------------------------------------------------------------------------------------------------
+# the trained MLP stack at alpha = 1 under AdamW
+# ---------------------------------------------------------------------------------------------------------------------
+
+_OPS_ROW = "(Rules.PreNorm.ops.map fun g => g.p.map fun p => (p.sigma, p.mu))"
+
+PRENORM_MLP_TRAINED_ALPHA_ONE = Claim(
+    name="prenorm_mlp_trained_alpha_one",
+    used_by=("solve.evaluate on `prenorm_mlp_stack` at alpha = 1 under AdamW (the scales of `Rules.PreNorm.ops`: W_e init and "
+             "step 1, W_a and W_b init width^-1/2 and step width^-1, branch factor depth^-1): the executed stream stays within "
+             "O(1) of its init stream, each block's own update is O(1/L) and the depth sum of the own updates is O(1)"),
+    statement=("The conjunction of the rule table's scales (`mlp_rule_scales`, read from `Rules.PreNorm.ops`) and the trained "
+               "network: `PNTf` with its attention fields unused, `PMStack` (those scales, AdamW's executed steps, positive "
+               "norm epsilon, an `ActOK` activation), Gaussian init on `PMEvent`. After any AdamW history the stream's "
+               "displacement and the init stream are bounded, every block's own update and its total movement of the "
+               "displacement are at most B/L² in mean square, and the own updates sum to at most B, uniformly in width, depth, "
+               "sequence length and bounded inputs; the stated tail bounds the event's complement. Upper bounds only (no "
+               "lower bound on any change); the constants are not numerically useful; other optimizers and alpha are not covered."),
+    terms=(),
+    lean_identity=("(" + _OPS_ROW + """[0]? = some (some (some Rules.Exp.one, some Rules.Exp.one)) ∧
+    """ + _OPS_ROW + """[3]?
+      = some (some (some (Rules.PreNorm.width (-1/2)), some (Rules.PreNorm.width (-1)))) ∧
+    """ + _OPS_ROW + """[5]?
+      = some (some (some (Rules.PreNorm.width (-1/2)), some (Rules.PreNorm.width (-1)))) ∧
+    (Rules.PreNorm.ops.map fun g => g.ctx.factor)[6]? = some (some (Rules.PreNorm.depth (-1)))) ∧
+  ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (Lb : ℝ → ℕ),
+  Rules.TrainedDeep.PMStack Mt Lb A r (Rules.PreNorm.width (-1)) (Rules.PreNorm.depth (-1)) 0 →
+  ∀ (Z : Rules.TrainedDeep.PMZ Ω d0 n m), Rules.TrainedDeep.PMIsGauss Mt Lb Z → Rules.TrainedDeep.PMLaw Lb Z → ∀ Cx : ℝ,
+  (∃ S Xs B : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Rules.TrainedDeep.PMEvent Lb Z N, ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ),
+    (∀ i, Rules.TrainedDeep.ms (d0 N) (X i) ≤ Cx) →
+    (∀ j ≤ Lb N, Rules.TrainedDeep.mxs T (n N) (Mt.mdisp N ω X j) ≤ S ∧
+        Rules.TrainedDeep.mxs T (n N) (Mt.mfwd false N ω X j) ≤ Xs) ∧
+    (∀ l < Lb N, Rules.TrainedDeep.mxs T (n N) (Mt.mown N ω X l) ≤ B / (Lb N : ℝ) ^ 2 ∧
+        Rules.TrainedDeep.mxs T (n N) (Mt.minc N ω X l) ≤ B / (Lb N : ℝ) ^ 2) ∧
+    ∀ j ≤ Lb N, Rules.TrainedDeep.mxs T (n N) (fun i a => ∑ l ∈ Finset.range j, Mt.mown N ω X l i a) ≤ B) ∧
+  ∀ N : ℝ, volume (Rules.TrainedDeep.PMEvent Lb Z N)ᶜ ≤ Rules.TrainedDeep.gtail (d0 N) (n N)
+    + (Lb N : ENNReal) * (2 * Rules.TrainedDeep.gtail (n N) (m N))"""),
+)
+
+# ---------------------------------------------------------------------------------------------------------------------
+# the normalised stream (nGPT) at alpha = 1
+# ---------------------------------------------------------------------------------------------------------------------
+
+_NG = "DepthRay.ngptStream eps epsB factor"
+_NGM = "DepthRay.ngptMlp"
+
+NGPT_MLP_TRANSPORT = Claim(
+    name="ngpt_mlp_transport",
+    used_by=("the engine's alpha = 1 normalised-stream (nGPT) rows on `prenorm_mlp_stack(stream=\"normalized\")`: step init L^-1, "
+             "step lr L^-1, block matrices as in the pre-norm table (init width^-1/2, per-unit movement O(λ))"),
+    statement=("For the executed normalised stream (`Ops.normResidual` with the branch normalised by rmsnorm, branch W_b relu(W_a x)) "
+               "with steps |factor·step_l| <= A/L moving by at most λS/L, operator envelopes aA, aB and per-unit block "
+               "movements λ dA, λ dB, if the init branch RMS is at least 2β at the init states (BF0, a hypothesis here) and "
+               "the small-lr condition λ(Δ + K·2(2S + AΔ/β)e^C) <= β holds (K = aB aA, Δ = dB aA + aB dA), the trained final "
+               "stream is within λ·2(2S + AΔ/β) e^C of the init one in RMS and each block's own update moves its output by at most "
+               "λ·2(2S + AΔ/β)/L, with C independent of n, m and L (L >= 32A). The envelopes and the movements are "
+               "hypotheses of the trained history; BF0 at a Gaussian init is `ngpt_mlp_transport_init`. Upper bounds only, "
+               "and no lower bound on any change."),
+    terms=(),
+    lean_identity="""∀ (n m L : ℕ) (ka kb eps epsB factor A S β lam d0 aA aB dA dB : ℝ) (step step' : ℕ → Fin n → ℝ) (x0 : Fin n → ℝ)
+    (Wa Wa' : ℕ → Fin m → Fin n → ℝ) (Wb Wb' : ℕ → Fin n → Fin m → ℝ),
+  (∀ l < L, ∀ i, |factor * step l i| ≤ A / L) → (∀ l < L, ∀ i, |factor * step' l i| ≤ A / L) →
+  (∀ l < L, ∀ i, |factor * step' l i - factor * step l i| ≤ lam * S / L) →
+  0 ≤ aA → 0 ≤ aB → 0 ≤ dA → 0 ≤ dB →
+  (∀ l < L, Rules.TrainedDeep.OpG ka (Wa l) aA) → (∀ l < L, Rules.TrainedDeep.OpG ka (Wa' l) aA) →
+  (∀ l < L, Rules.TrainedDeep.OpG kb (Wb' l) aB) →
+  (∀ l < L, Rules.TrainedDeep.OpG ka (fun r a => Wa' l r a - Wa l r a) (lam * dA)) →
+  (∀ l < L, Rules.TrainedDeep.OpG kb (fun a r => Wb' l a r - Wb l a r) (lam * dB)) →
+  0 ≤ eps → eps ≤ 1 / 4 → 0 ≤ epsB → 0 ≤ A → 32 * A ≤ L → 0 ≤ d0 → d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 →
+  0 ≤ S → 0 < β → 0 ≤ lam →
+  (∀ l < L, 2 * β ≤ Programs.ResNet.nrm (NGM ka kb (Wa l) (Wb l)
+    (NG step (fun l => NGM ka kb (Wa l) (Wb l)) x0 l))) →
+  lam * ((dB * aA + aB * dA) + aB * aA * ((2 * (2 * S + A * (dB * aA + aB * dA) / β))
+    * Real.exp (4 * d0 + (18 + 2 * (aB * aA) / β) * A))) ≤ β →
+    Programs.ResNet.nrm (fun i => NG step' (fun l => NGM ka kb (Wa' l) (Wb' l)) x0 L i
+        - NG step (fun l => NGM ka kb (Wa l) (Wb l)) x0 L i)
+        ≤ lam * (2 * (2 * S + A * (dB * aA + aB * dA) / β)) * Real.exp (4 * d0 + (18 + 2 * (aB * aA) / β) * A) ∧
+      ∀ l < L, Programs.ResNet.nrm (fun i => DepthRay.ngptBlock eps epsB factor (step' l) (NGM ka kb (Wa' l) (Wb' l))
+            (NG step (fun l => NGM ka kb (Wa l) (Wb l)) x0 l) i
+          - DepthRay.ngptBlock eps epsB factor (step l) (NGM ka kb (Wa l) (Wb l))
+            (NG step (fun l => NGM ka kb (Wa l) (Wb l)) x0 l) i)
+        ≤ lam * (2 * (2 * S + A * (dB * aA + aB * dA) / β)) / L""".replace("NGM", _NGM).replace("NG ", _NG + " "),
+)
+
+NGPT_MLP_TRANSPORT_INIT = Claim(
+    name="ngpt_mlp_transport_init",
+    used_by=("the same alpha = 1 normalised-stream rows as `ngpt_mlp_transport` at a Gaussian init (iid N(0,1) blocks, the "
+             "engine's 1/√n and 1/√m factors): its BF0 branch lower bound and W_a envelope hold with high probability"),
+    statement=("On an init event of probability at least 1 - L(2 e^(-n/8) + (81 e^-8)^n) (square blocks m = n), the W_a envelope "
+               "8 and BF0 with β = 1/64 hold, so `ngpt_mlp_transport`'s bounds hold for every trained history meeting its "
+               "remaining deterministic hypotheses; the failure probability tends to 0 when log L = o(n). For general m, n "
+               "the branch RMS at every init state is below 1/32 with probability at most 2L e^(-min(n, m)/8). Init only; the "
+               "operator-norm event is proved for square blocks only."),
+    terms=(),
+    lean_identity="""(∀ (n L : ℕ) (A d0 eps epsB factor S lam : ℝ) (step : ℕ → Fin n → ℝ) (x0 : Fin n → ℝ), 0 < n → 0 ≤ eps → eps ≤ 1 / 4 →
+    0 ≤ epsB → 0 ≤ A → 32 * A ≤ L → 0 ≤ d0 → d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 → 0 ≤ S → 0 ≤ lam →
+    (∀ l < L, ∀ i, |factor * step l i| ≤ A / L) →
+    ∃ G : Set (Fin L → DepthRay.MBlk n n),
+      (Measure.pi fun _ : Fin L => DepthRay.blkLaw n n) Gᶜ
+          ≤ ENNReal.ofReal (L * (2 * Real.exp (-(n : ℝ) / 8) + (81 * Real.exp (-8)) ^ n)) ∧
+      ∀ ω ∈ G, ∀ (step' : ℕ → Fin n → ℝ) (Wa' Wb' : ℕ → Fin n → Fin n → ℝ) (aB dA dB : ℝ),
+        (∀ l < L, ∀ i, |factor * step' l i| ≤ A / L) →
+        (∀ l < L, ∀ i, |factor * step' l i - factor * step l i| ≤ lam * S / L) →
+        0 ≤ aB → 0 ≤ dA → 0 ≤ dB →
+        (∀ l < L, Rules.TrainedDeep.OpG (1 / Real.sqrt n) (Wa' l) 8) →
+        (∀ l < L, Rules.TrainedDeep.OpG (1 / Real.sqrt n) (Wb' l) aB) →
+        (∀ l < L, Rules.TrainedDeep.OpG (1 / Real.sqrt n) (fun r a => Wa' l r a - DepthRay.wa ω l r a) (lam * dA)) →
+        (∀ l < L, Rules.TrainedDeep.OpG (1 / Real.sqrt n) (fun a r => Wb' l a r - DepthRay.wb ω l a r) (lam * dB)) →
+        lam * ((dB * 8 + aB * dA) + aB * 8 * ((2 * (2 * S + A * (dB * 8 + aB * dA) / (1 / 64)))
+          * Real.exp (4 * d0 + (18 + 2 * (aB * 8) / (1 / 64)) * A))) ≤ 1 / 64 →
+        Programs.ResNet.nrm (fun i => DepthRay.ngptStream eps epsB factor step'
+              (fun l => DepthRay.ngptMlp (1 / Real.sqrt n) (1 / Real.sqrt n) (Wa' l) (Wb' l)) x0 L i
+            - DepthRay.initStream eps epsB factor (1 / Real.sqrt n) (1 / Real.sqrt n) step x0 ω L i)
+            ≤ lam * (2 * (2 * S + A * (dB * 8 + aB * dA) / (1 / 64)))
+              * Real.exp (4 * d0 + (18 + 2 * (aB * 8) / (1 / 64)) * A) ∧
+          ∀ l < L, Programs.ResNet.nrm (fun i => DepthRay.ngptBlock eps epsB factor (step' l)
+                (DepthRay.ngptMlp (1 / Real.sqrt n) (1 / Real.sqrt n) (Wa' l) (Wb' l))
+                (DepthRay.initStream eps epsB factor (1 / Real.sqrt n) (1 / Real.sqrt n) step x0 ω l) i
+              - DepthRay.ngptBlock eps epsB factor (step l)
+                (DepthRay.ngptMlp (1 / Real.sqrt n) (1 / Real.sqrt n) (DepthRay.wa ω l) (DepthRay.wb ω l))
+                (DepthRay.initStream eps epsB factor (1 / Real.sqrt n) (1 / Real.sqrt n) step x0 ω l) i)
+            ≤ lam * (2 * (2 * S + A * (dB * 8 + aB * dA) / (1 / 64))) / L) ∧
+  (∀ (n m L : ℕ) (A d0 eps epsB factor : ℝ) (step : ℕ → Fin n → ℝ) (x0 : Fin n → ℝ), 0 < n → 0 < m → 0 ≤ eps → eps ≤ 1 / 4 →
+    0 ≤ epsB → 0 ≤ A → 32 * A ≤ L → 0 ≤ d0 → d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 →
+    (∀ l < L, ∀ i, |factor * step l i| ≤ A / L) →
+    (Measure.pi fun _ : Fin L => DepthRay.blkLaw m n)
+        {ω | ∃ l < L, Programs.ResNet.nrm (DepthRay.ngptMlp (1 / Real.sqrt n) (1 / Real.sqrt m) (DepthRay.wa ω l) (DepthRay.wb ω l)
+          (DepthRay.initStream eps epsB factor (1 / Real.sqrt n) (1 / Real.sqrt m) step x0 ω l)) < 2 * (1 / 64)}
+      ≤ ENNReal.ofReal (L * (2 * Real.exp (-(min n m : ℕ) / 8))))""",
+)
+
+# ---------------------------------------------------------------------------------------------------------------------
+# alpha = 1 at init: the init-weight channel vanishes; the first step's zero-branch Euler scheme
+# ---------------------------------------------------------------------------------------------------------------------
+
+INIT_STREAM_LIMIT_ALPHA_ONE = Claim(
+    name="init_stream_limit_alpha_one",
+    used_by=("the engine's alpha = 1 `prop` entry L^-1/2 (`rules.depth_coherence`) at trajectory level at init, and the "
+             "first step of the alpha = 1 limit: with the init branches removed, one SGD step is a zero-branch Euler scheme"),
+    statement=("(1) At c = c0/L on the single-matrix pre-norm network, P(∃ l <= L, ms(x_l - u) >= t) <= c0² A² γ²/(L t) for every "
+               "n: the init-weight channel vanishes as L -> infinity, uniformly in n and l. (2) With every W_l = 0, one SGD "
+               "step with decay ω gives the stream (1 - ω) u + β_l v exactly, β_l the Euler recursion `zbeta` (step "
+               "c0² η0 ℓ'(f)/L at c = c0/L, η_W = η0 L). The trained limit is NOT covered: it needs the backward leave-one-out "
+               "bound E ms(δ_k(W) - δ_k(W without block m)) <= (C/L)², uniformly in n (`netDk_loo_L2`), which is open."),
+    terms=(),
+    lean_identity="""(∀ (n L : ℕ), 0 < n → ∀ (act : ℝ → ℝ) (A ε γ c₀ t : ℝ), 0 ≤ ε → 0 < t → 0 ≤ A → act 0 = 0 →
+    (∀ x y, |act x - act y| ≤ A * |x - y|) → Measurable act → 0 < L → ∀ (u : Fin n → ℝ),
+    Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L, t ≤ Programs.Stab.ms
+        (fun i => Programs.PreNorm.netX act ε γ (c₀ / L) (DepthRay.wOf Ws) u l i - u i)}
+      ≤ ENNReal.ofReal (c₀ ^ 2 * (A ^ 2 * γ ^ 2) / (L * t))) ∧
+  (∀ (act dact dl : ℝ → ℝ) (ε γ c : ℝ) (L : ℕ) (ηu ηW ηv ω : ℝ) (n : ℕ), 0 < n → ∀ (u v : Fin n → ℝ) (l : ℕ),
+    DepthRay.xRun act dact dl ε γ c L ηu ηW ηv ω (u, fun _ _ _ => 0, v) 1 l
+      = fun i => (1 - ω) * u i + DepthRay.zbeta act dl ε γ c ηu ηW ω u v l * v i)""",
+)
+
 CLAIMS = (DEPTH_RAY_SGD_EXPONENTS, AVG_OPNORM_EVENT, PRENORM_SGD_T_STEPS_ALPHA_ONE, PRENORM_SGD_T_STEPS_ALPHA_ONE_RHO,
           PRENORM_ONE_STEP_LOWER_ALPHA_ONE, PRENORM_ONE_STEP_LOWER_ALPHA_ONE_SMALL, DEPTH_COHERENCE_SLACK, PREFIX_L2,
-          PREFIX_MAX_SLACK, STREAM_MIN_MS)
+          PREFIX_MAX_SLACK, STREAM_MIN_MS, INIT_BACKWARD_ALPHA_HALF, INIT_STREAM_MS_JOINT_RAY, PRENORM_MLP_TRAINED_ALPHA_ONE,
+          NGPT_MLP_TRANSPORT, NGPT_MLP_TRANSPORT_INIT, INIT_STREAM_LIMIT_ALPHA_ONE)
 EXTRA_THEOREMS: tuple[str, ...] = (
     "DepthRay.sgd_core", "DepthRay.inv_run", "DepthRay.rr_run", "DepthRay.nrm_netX_le_avg", "DepthRay.nrm_netDk_le_avg",
     "DepthRay.align_of_small", "DepthRay.nrm_vjp_le_sharp", "Rules.TrainedDeep.prefix_slack_le",
-    "DepthRay.kolmogorov_orth", "DepthRay.netX_min_ms",
+    "DepthRay.kolmogorov_orth", "DepthRay.kolmogorov_orth_vec", "DepthRay.netX_min_ms", "DepthRay.init_suffix_bound",
+    "DepthRay.stream_ms_init_limit_gap", "DepthRay.qseq_euler", "DepthRay.two_matrix_init_limit", "DepthRay.ngpt_transport",
+    "DepthRay.ngpt_transport_init_bf", "DepthRay.ngpt_transport_expanding", "DepthRay.stream_init_limit",
+    "DepthRay.flip_sum_ms", "DepthRay.hadamard_transpose",
 )
 
 __all__ = claim_exports(globals())

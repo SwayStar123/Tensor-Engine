@@ -16,6 +16,12 @@ namespace TensorEngine
 #print axioms prefix_l2_identity_holds
 #print axioms prefix_max_slack_identity_holds
 #print axioms stream_min_ms_identity_holds
+#print axioms init_backward_alpha_half_identity_holds
+#print axioms init_stream_ms_joint_ray_identity_holds
+#print axioms prenorm_mlp_trained_alpha_one_identity_holds
+#print axioms ngpt_mlp_transport_identity_holds
+#print axioms ngpt_mlp_transport_init_identity_holds
+#print axioms init_stream_limit_alpha_one_identity_holds
 #print axioms DepthRay.sgd_core
 #print axioms DepthRay.inv_run
 #print axioms DepthRay.rr_run
@@ -25,6 +31,17 @@ namespace TensorEngine
 #print axioms DepthRay.nrm_vjp_le_sharp
 #print axioms Rules.TrainedDeep.prefix_slack_le
 #print axioms DepthRay.kolmogorov_orth
+#print axioms DepthRay.kolmogorov_orth_vec
 #print axioms DepthRay.netX_min_ms
+#print axioms DepthRay.init_suffix_bound
+#print axioms DepthRay.stream_ms_init_limit_gap
+#print axioms DepthRay.qseq_euler
+#print axioms DepthRay.two_matrix_init_limit
+#print axioms DepthRay.ngpt_transport
+#print axioms DepthRay.ngpt_transport_init_bf
+#print axioms DepthRay.ngpt_transport_expanding
+#print axioms DepthRay.stream_init_limit
+#print axioms DepthRay.flip_sum_ms
+#print axioms DepthRay.hadamard_transpose
 
 end TensorEngine

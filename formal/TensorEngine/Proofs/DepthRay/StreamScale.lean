@@ -169,12 +169,98 @@ end Block
 
 section Kolmogorov
 
-variable (S : ℕ → Set I) (N : ℕ → (I → ℝ) → ℝ)
+variable {J : Type*} [Fintype J] (S : ℕ → Set I)
 
-/-- Kolmogorov's inequality by first passage for increments orthogonal to the past: if
-    E[(N_L − N_l) G] = 0 for every L²-function G of the coordinates in S_l, then
-    P(∃ l ≤ L, |N_l| ≥ t) ≤ E N_L² / t². -/
-theorem kolmogorov_orth (L : ℕ) (hmono : ∀ j l, j ≤ l → l ≤ L → S j ⊆ S l)
+/-- Kolmogorov's inequality for a vector process (coordinates j ∈ J) whose increments are orthogonal to the past:
+    P(∃ l ≤ L, Σ_j N_l,j² ≥ t) ≤ E Σ_j N_L,j² / t. -/
+theorem kolmogorov_orth_vec (N : ℕ → J → (I → ℝ) → ℝ) (L : ℕ) (hmono : ∀ j l, j ≤ l → l ≤ L → S j ⊆ S l)
+    (hNm : ∀ l ≤ L, ∀ a, Measurable (N l a)) (hNd : ∀ l ≤ L, ∀ a, Det (S l) (N l a))
+    (hN2 : ∀ l ≤ L, ∀ a, MemLp (N l a) 2 (Programs.stdG I))
+    (horth : ∀ l ≤ L, ∀ a G, Det (S l) G → Measurable G → MemLp G 2 (Programs.stdG I) →
+      ∫ w, (N L a w - N l a w) * G w ∂Programs.stdG I = 0)
+    {t : ℝ} (ht : 0 < t) :
+    Programs.stdG I {w | ∃ l ≤ L, t ≤ ∑ a, N l a w ^ 2}
+      ≤ ENNReal.ofReal ((∫ w, ∑ a, N L a w ^ 2 ∂Programs.stdG I) / t) := by
+  classical
+  set μ := Programs.stdG I
+  set Q : ℕ → (I → ℝ) → ℝ := fun l w => ∑ a, N l a w ^ 2 with hQ
+  have hQm : ∀ l ≤ L, Measurable (Q l) := fun l hl =>
+    Finset.measurable_sum _ fun a _ => (hNm l hl a).pow_const 2
+  have hQi : ∀ l ≤ L, Integrable (Q l) μ := fun l hl =>
+    integrable_finsetSum _ fun a _ => (hN2 l hl a).integrable_sq
+  set A : ℕ → Set (I → ℝ) := fun l => {w | t ≤ Q l w ∧ ∀ j < l, Q j w < t} with hA
+  have hAm : ∀ l ≤ L, MeasurableSet (A l) := fun l hl => by
+    have : A l = {w | t ≤ Q l w} ∩ ⋂ j ∈ Finset.range l, {w | Q j w < t} := by
+      ext w
+      simp [hA]
+    rw [this]
+    refine (measurableSet_le measurable_const (hQm l hl)).inter
+      (Finset.measurableSet_biInter _ fun j hj => measurableSet_lt (hQm j ?_) measurable_const)
+    exact (Finset.mem_range.1 hj).le.trans hl
+  have hAd : ∀ l ≤ L, ∀ w w', (∀ p ∈ S l, w p = w' p) → (w ∈ A l ↔ w' ∈ A l) := fun l hl w w' hw => by
+    have hj : ∀ j ≤ l, Q j w = Q j w' := fun j hj => by
+      simp only [hQ]
+      exact Finset.sum_congr rfl fun a _ => by
+        rw [hNd j (hj.trans hl) a w w' fun p hp => hw p (hmono j l hj hl hp)]
+    simp only [hA, Set.mem_ofPred_eq, hj l le_rfl]
+    exact and_congr_right fun _ => forall_congr' fun j => forall_congr' fun hjl => by rw [hj j hjl.le]
+  have hdisj : ∀ l l', l < l' → Disjoint (A l) (A l') := fun l l' hll' =>
+    Set.disjoint_left.2 fun w hw hw' => absurd (hw'.2 l hll') (not_lt.2 hw.1)
+  -- first passage at l: the cross term ⟨N_l, N_L − N_l⟩ on A l integrates to 0
+  have key : ∀ l ≤ L, t * μ.real (A l) ≤ ∫ w in A l, Q L w ∂μ := fun l hl => by
+    have hI3 : ∀ a, Integrable (fun w => N l a w * (N L a w - N l a w)) μ := fun a =>
+      (hN2 l hl a).integrable_mul ((hN2 L le_rfl a).sub (hN2 l hl a))
+    have hG0 : ∀ a, ∫ w in A l, N l a w * (N L a w - N l a w) ∂μ = 0 := fun a => by
+      have hGd : Det (S l) ((A l).indicator (N l a)) := fun w w' hw => by
+        by_cases h : w ∈ A l
+        · rw [Set.indicator_of_mem h, Set.indicator_of_mem ((hAd l hl w w' hw).1 h), hNd l hl a w w' hw]
+        · rw [Set.indicator_of_notMem h, Set.indicator_of_notMem (fun h' => h ((hAd l hl w w' hw).2 h'))]
+      have := horth l hl a _ hGd ((hNm l hl a).indicator (hAm l hl)) ((hN2 l hl a).indicator (hAm l hl))
+      rw [← integral_indicator (hAm l hl), ← this]
+      refine integral_congr_ae (Filter.Eventually.of_forall fun w => ?_)
+      by_cases h : w ∈ A l <;> simp [h, mul_comm]
+    have hsplit : ∫ w in A l, (Q l w + 2 * ∑ a, N l a w * (N L a w - N l a w)) ∂μ = ∫ w in A l, Q l w ∂μ := by
+      rw [integral_add (hQi l hl).integrableOn
+        ((integrable_finsetSum _ fun a _ => hI3 a).integrableOn.const_mul 2), integral_const_mul,
+        integral_finsetSum _ fun a _ => (hI3 a).integrableOn]
+      simp [hG0]
+    calc t * μ.real (A l) = ∫ w in A l, t ∂μ := by rw [setIntegral_const, smul_eq_mul, mul_comm]
+      _ ≤ ∫ w in A l, Q l w ∂μ :=
+          setIntegral_mono_on (integrableOn_const (by simp [μ])) (hQi l hl).integrableOn (hAm l hl)
+            fun w hw => hw.1
+      _ = ∫ w in A l, (Q l w + 2 * ∑ a, N l a w * (N L a w - N l a w)) ∂μ := hsplit.symm
+      _ ≤ ∫ w in A l, Q L w ∂μ := by
+          refine setIntegral_mono_on ((hQi l hl).integrableOn.add
+            ((integrable_finsetSum _ fun a _ => hI3 a).integrableOn.const_mul 2)) (hQi L le_rfl).integrableOn
+            (hAm l hl) fun w _ => ?_
+          simp only [hQ, Finset.mul_sum, ← Finset.sum_add_distrib]
+          exact Finset.sum_le_sum fun a _ => by nlinarith [sq_nonneg (N L a w - N l a w)]
+  have hcover : {w | ∃ l ≤ L, t ≤ Q l w} ⊆ ⋃ l ∈ Finset.range (L + 1), A l := fun w ⟨l, hl, hw⟩ => by
+    have hex : ∃ m, t ≤ Q m w := ⟨l, hw⟩
+    have hm := Nat.find_spec hex
+    refine Set.mem_biUnion (x := Nat.find hex) (Finset.mem_range.2 ?_) ⟨hm, fun j hj => ?_⟩
+    · exact Nat.lt_succ_of_le ((Nat.find_min' hex hw).trans hl)
+    · exact not_le.1 (Nat.find_min hex hj)
+  have hpd : (↑(Finset.range (L + 1)) : Set ℕ).PairwiseDisjoint A := fun l _ l' _ hll' => by
+    rcases lt_or_gt_of_ne hll' with h | h
+    · exact hdisj l l' h
+    · exact (hdisj l' l h).symm
+  have hAm' : ∀ l ∈ Finset.range (L + 1), MeasurableSet (A l) := fun l hl =>
+    hAm l (Nat.lt_succ_iff.1 (Finset.mem_range.1 hl))
+  have hQ0 : ∀ w, 0 ≤ Q L w := fun w => Finset.sum_nonneg fun a _ => sq_nonneg _
+  have hsum : ∑ l ∈ Finset.range (L + 1), (∫ w in A l, Q L w ∂μ) ≤ ∫ w, Q L w ∂μ := by
+    rw [← integral_biUnion_finset (Finset.range (L + 1)) hAm' hpd fun l _ => (hQi L le_rfl).integrableOn]
+    exact setIntegral_le_integral (hQi L le_rfl) (Filter.Eventually.of_forall hQ0)
+  have hreal : t * μ.real (⋃ l ∈ Finset.range (L + 1), A l) ≤ ∫ w, Q L w ∂μ := by
+    rw [measureReal_biUnion_finset hpd hAm', Finset.mul_sum]
+    exact (Finset.sum_le_sum fun l hl => key l (Nat.lt_succ_iff.1 (Finset.mem_range.1 hl))).trans hsum
+  calc μ {w | ∃ l ≤ L, t ≤ Q l w} ≤ μ (⋃ l ∈ Finset.range (L + 1), A l) := measure_mono hcover
+    _ = ENNReal.ofReal (μ.real (⋃ l ∈ Finset.range (L + 1), A l)) := (ofReal_measureReal (measure_ne_top _ _)).symm
+    _ ≤ _ := ENNReal.ofReal_le_ofReal (by rw [le_div_iff₀ ht]; linarith)
+
+/-- Kolmogorov's inequality for increments orthogonal to the past (the one-coordinate case of
+    `kolmogorov_orth_vec`): P(∃ l ≤ L, |N_l| ≥ t) ≤ E N_L² / t². -/
+theorem kolmogorov_orth (N : ℕ → (I → ℝ) → ℝ) (L : ℕ) (hmono : ∀ j l, j ≤ l → l ≤ L → S j ⊆ S l)
     (hNm : ∀ l ≤ L, Measurable (N l)) (hNd : ∀ l ≤ L, Det (S l) (N l))
     (hN2 : ∀ l ≤ L, MemLp (N l) 2 (Programs.stdG I))
     (horth : ∀ l ≤ L, ∀ G, Det (S l) G → Measurable G → MemLp G 2 (Programs.stdG I) →
@@ -182,79 +268,13 @@ theorem kolmogorov_orth (L : ℕ) (hmono : ∀ j l, j ≤ l → l ≤ L → S j 
     {t : ℝ} (ht : 0 < t) :
     Programs.stdG I {w | ∃ l ≤ L, t ≤ |N l w|}
       ≤ ENNReal.ofReal ((∫ w, N L w ^ 2 ∂Programs.stdG I) / t ^ 2) := by
-  classical
-  set μ := Programs.stdG I
-  set A : ℕ → Set (I → ℝ) := fun l => {w | t ≤ |N l w| ∧ ∀ j < l, |N j w| < t} with hA
-  have hAm : ∀ l ≤ L, MeasurableSet (A l) := fun l hl => by
-    have : A l = {w | t ≤ |N l w|} ∩ ⋂ j ∈ Finset.range l, {w | |N j w| < t} := by
-      ext w
-      simp [hA]
-    rw [this]
-    refine (measurableSet_le measurable_const (continuous_abs.measurable.comp (hNm l hl))).inter
-      (Finset.measurableSet_biInter _ fun j hj => measurableSet_lt (continuous_abs.measurable.comp (hNm j ?_)) measurable_const)
-    exact (Finset.mem_range.1 hj).le.trans hl
-  have hAd : ∀ l ≤ L, ∀ w w', (∀ p ∈ S l, w p = w' p) → (w ∈ A l ↔ w' ∈ A l) := fun l hl w w' hw => by
-    have hj : ∀ j ≤ l, N j w = N j w' := fun j hj =>
-      hNd j (hj.trans hl) w w' fun p hp => hw p (hmono j l hj hl hp)
-    simp only [hA, Set.mem_ofPred_eq, hj l le_rfl]
-    exact and_congr_right fun _ => forall_congr' fun j => forall_congr' fun hjl => by rw [hj j hjl.le]
-  have hdisj : ∀ l l', l < l' → Disjoint (A l) (A l') := fun l l' hll' =>
-    Set.disjoint_left.2 fun w hw hw' => absurd (hw'.2 l hll') (not_lt.2 hw.1)
-  -- first passage at l
-  have key : ∀ l ≤ L, t ^ 2 * μ.real (A l) ≤ ∫ w in A l, N L w ^ 2 ∂μ := fun l hl => by
-    have hLl : l ≤ L := hl
-    have hI1 : Integrable (fun w => N L w ^ 2) μ := (hN2 L le_rfl).integrable_sq
-    have hI2 : Integrable (fun w => N l w ^ 2) μ := (hN2 l hl).integrable_sq
-    have hI3 : Integrable (fun w => N l w * (N L w - N l w)) μ :=
-      (hN2 l hl).integrable_mul ((hN2 L le_rfl).sub (hN2 l hl))
-    have hG0 : ∫ w in A l, N l w * (N L w - N l w) ∂μ = 0 := by
-      have hGd : Det (S l) ((A l).indicator (N l)) := fun w w' hw => by
-        by_cases h : w ∈ A l
-        · rw [Set.indicator_of_mem h, Set.indicator_of_mem ((hAd l hl w w' hw).1 h),
-            hNd l hl w w' hw]
-        · rw [Set.indicator_of_notMem h, Set.indicator_of_notMem (fun h' => h ((hAd l hl w w' hw).2 h'))]
-      have := horth l hl _ hGd ((hNm l hl).indicator (hAm l hl)) ((hN2 l hl).indicator (hAm l hl))
-      rw [← integral_indicator (hAm l hl)]
-      rw [← this]
-      refine integral_congr_ae (Filter.Eventually.of_forall fun w => ?_)
-      by_cases h : w ∈ A l <;> simp [h, mul_comm]
-    calc t ^ 2 * μ.real (A l) = ∫ w in A l, t ^ 2 ∂μ := by rw [setIntegral_const, smul_eq_mul, mul_comm]
-      _ ≤ ∫ w in A l, N l w ^ 2 ∂μ := by
-          refine setIntegral_mono_on (integrableOn_const (by simp [μ])) hI2.integrableOn (hAm l hl) ?_
-          intro w hw
-          have := hw.1
-          calc t ^ 2 ≤ |N l w| ^ 2 := by gcongr
-            _ = N l w ^ 2 := sq_abs _
-      _ = (∫ w in A l, N l w ^ 2 ∂μ) + 2 * ∫ w in A l, N l w * (N L w - N l w) ∂μ := by rw [hG0]; ring
-      _ = ∫ w in A l, (N l w ^ 2 + 2 * (N l w * (N L w - N l w))) ∂μ := by
-          rw [integral_add hI2.integrableOn (hI3.integrableOn.const_mul 2), integral_const_mul]
-      _ ≤ ∫ w in A l, N L w ^ 2 ∂μ := by
-          refine setIntegral_mono_on (hI2.integrableOn.add (hI3.integrableOn.const_mul 2)) hI1.integrableOn
-            (hAm l hl) fun w _ => ?_
-          nlinarith [sq_nonneg (N L w - N l w)]
-  have hcover : {w | ∃ l ≤ L, t ≤ |N l w|} ⊆ ⋃ l ∈ Finset.range (L + 1), A l := fun w ⟨l, hl, hw⟩ => by
-    have hex : ∃ m, t ≤ |N m w| := ⟨l, hw⟩
-    have hm := Nat.find_spec hex
-    refine Set.mem_biUnion (x := Nat.find hex) (Finset.mem_range.2 ?_) ⟨hm, fun j hj => ?_⟩
-    · exact Nat.lt_succ_of_le ((Nat.find_min' hex hw).trans hl)
-    · exact not_le.1 (Nat.find_min hex hj)
-  have hsum : ∑ l ∈ Finset.range (L + 1), (∫ w in A l, N L w ^ 2 ∂μ) ≤ ∫ w, N L w ^ 2 ∂μ := by
-    rw [← integral_biUnion_finset (Finset.range (L + 1)) (fun l hl => hAm l (Nat.lt_succ_iff.1 (Finset.mem_range.1 hl)))
-      (fun l _ l' _ hll' => ?_) fun l _ => (hN2 L le_rfl).integrable_sq.integrableOn]
-    · exact setIntegral_le_integral (hN2 L le_rfl).integrable_sq (Filter.Eventually.of_forall fun w => sq_nonneg _)
-    · rcases lt_or_gt_of_ne hll' with h | h
-      · exact hdisj l l' h
-      · exact (hdisj l' l h).symm
-  have hreal : t ^ 2 * μ.real (⋃ l ∈ Finset.range (L + 1), A l) ≤ ∫ w, N L w ^ 2 ∂μ := by
-    rw [measureReal_biUnion_finset (fun l _ l' _ hll' => ?_)
-      (fun l hl => hAm l (Nat.lt_succ_iff.1 (Finset.mem_range.1 hl))), Finset.mul_sum]
-    · exact (Finset.sum_le_sum fun l hl => key l (Nat.lt_succ_iff.1 (Finset.mem_range.1 hl))).trans hsum
-    · rcases lt_or_gt_of_ne hll' with h | h
-      · exact hdisj l l' h
-      · exact (hdisj l' l h).symm
-  calc μ {w | ∃ l ≤ L, t ≤ |N l w|} ≤ μ (⋃ l ∈ Finset.range (L + 1), A l) := measure_mono hcover
-    _ = ENNReal.ofReal (μ.real (⋃ l ∈ Finset.range (L + 1), A l)) := (ofReal_measureReal (measure_ne_top _ _)).symm
-    _ ≤ _ := ENNReal.ofReal_le_ofReal (by rw [le_div_iff₀ (by positivity)]; linarith)
+  have hK := kolmogorov_orth_vec (J := Unit) S (fun l _ => N l) L hmono (fun l hl _ => hNm l hl)
+    (fun l hl _ => hNd l hl) (fun l hl _ => hN2 l hl) (fun l hl _ G hGd hGm hG => horth l hl G hGd hGm hG)
+    (pow_pos ht 2)
+  simp only [Finset.univ_unique, Finset.sum_singleton] at hK
+  refine (measure_mono fun w (hw : ∃ l ≤ L, t ≤ |N l w|) => ?_).trans hK
+  obtain ⟨l, hl, hw⟩ := hw
+  exact ⟨l, hl, (pow_le_pow_left₀ ht.le hw 2).trans_eq (sq_abs _)⟩
 
 end Kolmogorov
 

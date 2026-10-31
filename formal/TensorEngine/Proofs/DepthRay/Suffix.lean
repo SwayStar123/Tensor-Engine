@@ -3,13 +3,9 @@ import Mathlib.Probability.Independence.Integration
 import Mathlib.Probability.Independence.InfinitePi
 import Mathlib.Analysis.CStarAlgebra.Matrix
 import Mathlib.MeasureTheory.Constructions.BorelSpace.ContinuousLinearMap
-import TensorEngine.Proofs.Programs.Defs
-import TensorEngine.Proofs.Programs.Stability.Tail
-import TensorEngine.Proofs.Programs.Stability.Net
-import TensorEngine.Proofs.HDepth.ForcedResponse
-import TensorEngine.Proofs.PreNormLimit.OneStepScaled
 import TensorEngine.Proofs.DepthRay.OpBounds
 import TensorEngine.Proofs.DepthRay.StreamScale
+import TensorEngine.Proofs.HDepth.ForcedResponse
 
 /-! Init suffix operator-norm bound (joint width-depth limit, blocker (a)) and its tie to the executed network.
 

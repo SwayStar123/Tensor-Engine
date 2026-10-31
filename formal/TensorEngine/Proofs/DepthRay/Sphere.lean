@@ -19,9 +19,8 @@
    bootstrap: the trained branches keep RMS ≥ β through the transport bound itself); it holds outright for branches
    bounded below, e.g. orthogonal linear blocks moved by less than 1 in operator norm (`ngpt_transport_expanding`).
    `ngpt_mlp_transport` instantiates the executed ReLU MLP branch W_b relu(W_a x) with operator-norm envelopes. For a
-   Gaussian init the block-l weights are independent of x_l, so its (BF0) is a per-block lower tail of a fresh
-   Gaussian chi-square (union over L): stated, not proved here. -/
-import TensorEngine.Ops.Elementwise
+   Gaussian init (BF0) is `SphereInit.lean`. -/
+import TensorEngine.Proofs.DepthRay.InitLimit
 import TensorEngine.Proofs.DepthRay.OpBounds
 import TensorEngine.Proofs.TrainedStack.MlpSub
 
@@ -38,14 +37,6 @@ open Ops
 variable {n : ℕ}
 
 /-! ### RMS normalisation -/
-
-lemma ms_rmsnorm {eps : ℝ} (heps : 0 ≤ eps) (x : Fin n → ℝ) :
-    Stab.ms (rmsnorm eps x) = Stab.ms x / (Stab.ms x + eps) := by
-  have hq : 0 ≤ Stab.ms x + eps := add_nonneg (ms_nonneg' x) heps
-  have e : meanSquare n x = Stab.ms x := meanSquare_eq n x
-  unfold Stab.ms at *
-  simp only [rmsnorm_apply, e, div_pow, Real.sq_sqrt hq]
-  rw [← Finset.sum_div, div_div, div_div, mul_comm]
 
 lemma nrm_le_of_ms_le {n' : ℕ} {v : Fin n → ℝ} {w : Fin n' → ℝ} {c : ℝ} (hc : 0 ≤ c)
     (h : Stab.ms v ≤ c ^ 2 * Stab.ms w) :
