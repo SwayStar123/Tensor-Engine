@@ -5,7 +5,7 @@
    (zeroing a row and column is a compression), row / column norms of a bounded matrix, and the two Lipschitz
    estimates for the inputs of an instruction. -/
 import TensorEngine.Proofs.Programs.Univ.OpNorm
-import TensorEngine.Proofs.Programs.Univ.Backprop.Adjoint
+import TensorEngine.Proofs.Programs.Univ.Apriori.Program
 import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open Finset

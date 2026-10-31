@@ -198,12 +198,6 @@ section Newcoord
 
 variable {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
 
-theorem isProbabilityMeasure_prodLaw {ν : Idx M n → Measure ℝ} (hν : ∀ e, InClass m (ν e)) :
-    IsProbabilityMeasure (prodLaw ν) := by
-  have : ∀ e, IsProbabilityMeasure (ν e) := fun e => (hν e).prob
-  unfold prodLaw
-  infer_instance
-
 theorem injective_entryT (k : ℕ) (α : Fin n) : Function.Injective fun β : Fin n => entryT mat tr k α β := by
   intro a b h
   unfold entryT at h

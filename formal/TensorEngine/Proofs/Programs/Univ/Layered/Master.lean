@@ -7,6 +7,7 @@
    the rows, Lindeberg replacement by Gaussian weights, Gaussian interpolation of the covariance, see `Block`) gives the
    limit for C³ compactly supported tests; the same step run under Gaussian entries (where the master theorem holds)
    identifies the limit; row moments are tight (`Tail`); and `cvp_pl_of_smooth` extends to pseudo-Lipschitz tests. -/
+import TensorEngine.Proofs.NetLaw.Sym
 import TensorEngine.Proofs.Programs.Degenerate.Special
 import TensorEngine.Proofs.Programs.Univ.Laws
 import TensorEngine.Proofs.Programs.Univ.Layered.Step
@@ -25,11 +26,6 @@ open Limits (PseudoLipschitz)
 variable {M : ℕ} {mat : ℕ → Fin M} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {μ : Measure ℝ} {K0 B : ℕ}
   {m : Fin M}
 
-instance iidLaw_isProbabilityMeasure (μ : Measure ℝ) [IsProbabilityMeasure μ] (M n : ℕ) :
-    IsProbabilityMeasure (iidLaw μ M n) := by
-  unfold iidLaw
-  infer_instance
-
 /-- A C³ function with compact support is pseudo-Lipschitz of degree 0. -/
 lemma pl_of_smooth {k : ℕ} {ψ : (Fin k → ℝ) → ℝ} (hψ : ContDiff ℝ 3 ψ) (hsupp : HasCompactSupport ψ) :
     ∃ L : ℝ, PseudoLipschitz ψ L 0 := by
@@ -38,17 +34,6 @@ lemma pl_of_smooth {k : ℕ} {ψ : (Fin k → ℝ) → ℝ} (hψ : ContDiff ℝ 
   have := convex_univ.norm_image_sub_le_of_norm_fderiv_le (f := ψ) (fun x _ => hψ.differentiable (by norm_num) x)
     (fun x _ => h1 x) (Set.mem_univ u') (Set.mem_univ u)
   simpa [Real.norm_eq_abs, mul_comm] using this
-
-/-- Limits in probability are unique. -/
-lemma cvp_unique_lim {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : ∀ n, Measure (Ω n)}
-    [∀ n, IsProbabilityMeasure (P n)] {X : ∀ n, Ω n → ℝ} {c d : ℝ} (hc : CvP P X c) (hd : CvP P X d) : c = d := by
-  by_contra hne
-  have hε : 0 < |c - d| / 2 := half_pos (abs_pos.2 (sub_ne_zero.2 hne))
-  refine CvP.false_of_cover (hc _ hε) (hd _ hε) fun n ω => ?_
-  by_contra hω
-  simp only [Set.mem_ofPred_eq, not_or, not_le] at hω
-  have := abs_sub_le c (X n ω) d
-  linarith [abs_lt.1 hω.1, abs_lt.1 hω.2, abs_sub_comm c (X n ω)]
 
 /-- **Smooth tests at the last block.** The step limit is identified with the limit under Gaussian entries. -/
 theorem smooth_level (hμ : Std μ) (hsub : SubG μ) (hB : IsBlock mat φ K0 B m)
@@ -65,7 +50,7 @@ theorem smooth_level (hμ : Std μ) (hsub : SubG μ) (hB : IsBlock mat φ K0 B m
       (∫ ξ, ψ (mv (limStage mat σ φ (K0 + B)) ξ) ∂stdPi (K0 + B)) := fun ε hε =>
     netsor_master_reuse_free mat σ φ hφ (K0 + B) ψ L 0 hL ε hε
   have := std_gaussian.prob
-  exact CvP.congr_lim (cvp_unique_lim (P := iidLaw (gaussianReal 0 1) M) h1 h2)
+  exact CvP.congr_lim (CvP.unique h1 h2)
     (step_smooth hμ hsub hB hφ hIH Xs hXs hψ hsupp)
 
 

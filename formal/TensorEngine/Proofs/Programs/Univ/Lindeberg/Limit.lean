@@ -23,11 +23,6 @@ abbrev testAvg {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ →
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {K : ℕ}
 
-instance isProbabilityMeasure_iidLaw (μ : Measure ℝ) [IsProbabilityMeasure μ] (M n : ℕ) :
-    IsProbabilityMeasure (iidLaw μ M n) := by
-  unfold iidLaw
-  infer_instance
-
 lemma measurable_nonlin (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p) (k : ℕ) : Measurable (φ k) := by
   obtain ⟨L, p, h⟩ := hφ k
   exact (pl_continuous h).measurable

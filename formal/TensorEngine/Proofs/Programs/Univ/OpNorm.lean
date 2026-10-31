@@ -15,10 +15,6 @@ namespace TensorEngine.Programs.Univ
 
 variable {M n : ℕ} {c : NNReal}
 
-instance {ν : Idx M n → Measure ℝ} [∀ e, IsProbabilityMeasure (ν e)] : IsProbabilityMeasure (prodLaw ν) := by
-  unfold prodLaw
-  infer_instance
-
 lemma subG_mono {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {X : Ω → ℝ} {c' : NNReal}
     (h : c' ≤ c) (hX : HasSubgaussianMGF X c' μ) : HasSubgaussianMGF X c μ := by
   refine ⟨hX.integrable_exp_mul, fun t => (hX.mgf_le t).trans (Real.exp_le_exp.2 ?_)⟩

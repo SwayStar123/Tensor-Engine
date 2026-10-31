@@ -166,11 +166,6 @@ end Comp
 
 variable {m : ℕ → ℝ} {R : ℕ} {ι ι' : ℕ → Type} {F G : (n : ℕ) → ι n → (Idx M n → ℝ) → ℝ}
 
-private theorem prob_prodLaw {n : ℕ} {ν : Idx M n → Measure ℝ} (hν : ∀ e, InClass m (ν e)) :
-    IsProbabilityMeasure (prodLaw ν) := by
-  have : ∀ e, IsProbabilityMeasure (ν e) := fun e => (hν e).prob
-  infer_instance
-
 theorem TameUpTo.mono (h : TameUpTo m R F) {R' : ℕ} (hR : R' ≤ R) : TameUpTo m R' F := fun q =>
   let ⟨B, hB⟩ := h q
   ⟨B, fun n ν hν i es hes => hB n ν hν i es (hes.trans hR)⟩
@@ -231,7 +226,7 @@ theorem TameUpTo.sum_univ {κ : Type} [Fintype κ] {F : κ → (n : ℕ) → ι 
   intro q
   choose B hB using fun l => h l q
   refine ⟨((Fintype.card κ : ℝ) + 1) ^ q * (1 + ∑ l, B l), fun n ν hν i es hes => ?_⟩
-  have := prob_prodLaw hν
+  have := isProbabilityMeasure_prodLaw hν
   have e : spd es (fun W => ∑ l, F l n i W) = fun W => ∑ l, spd es (F l n i) W :=
     spd_sum Finset.univ (fun l _ => hs l n i) es
   beta_reduce
@@ -291,7 +286,7 @@ private theorem TameUpTo.comp_zero (hu : ∀ n i a, ContDiff ℝ ∞ (u n i a))
   obtain ⟨B, hB⟩ := h N
   refine ⟨K₁ + K₂ * B, fun n ν hν i es hes => ?_⟩
   obtain rfl : es = [] := List.length_eq_zero_iff.1 (Nat.le_zero.1 hes)
-  have := prob_prodLaw hν
+  have := isProbabilityMeasure_prodLaw hν
   exact hmom (prodLaw ν) (fun a => u n i a) (fun a => (hu n i a).continuous) B
     fun a => hB n ν hν (i, a) [] hes
 
@@ -351,7 +346,7 @@ private theorem spd_const_cons (c : ℝ) (κ : Idx M n) (es : List (Idx M n)) :
 
 theorem Tame.const (c : ℝ) : Tame m (fun (n : ℕ) (_ : ι n) (_ : Idx M n → ℝ) => c) := by
   refine ⟨fun n i => contDiff_const, fun R q => ⟨|c| ^ q, fun n ν hν i es _ => ?_⟩⟩
-  have := prob_prodLaw hν
+  have := isProbabilityMeasure_prodLaw hν
   refine MomLe.of_le (((contDiff_const : ContDiff ℝ ∞ fun _ : Idx M n → ℝ => c).spd es).continuous)
     (integrable_const (|c| ^ q)) (fun W => ?_) (by simp)
   cases es with

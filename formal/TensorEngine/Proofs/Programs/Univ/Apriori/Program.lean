@@ -1,5 +1,5 @@
 /- Basic facts about the executed program `gvarsT` used by the a-priori moment bounds: the entry read by row α of
-   instruction k, the last coordinate as an explicit sum, prefix stability, dependence only on the first k
+   instruction k, the last coordinate and every coordinate as an explicit sum, prefix stability, dependence only on the first k
    instructions, and smoothness in the matrix entries. -/
 import TensorEngine.Proofs.Programs.Univ.Defs
 
@@ -39,6 +39,13 @@ theorem gvarsT_castLE {k k' : ℕ} (h : k ≤ k') (W : Idx M n → ℝ) (α : Fi
   | base => rfl
   | succ k' h ih =>
     rw [show Fin.castLE (h.trans k'.le_succ) s = (Fin.castLE h s).castSucc from rfl, gvarsT_castSucc, ih]
+
+theorem gvarsT_coord {K : ℕ} (s : Fin K) (W : Idx M n → ℝ) (i : Fin n) :
+    gvarsT mat tr σ φ n K W i s
+      = σ s / Real.sqrt n * ∑ j, W (entryT mat tr s i j) * φ s (gvarsT mat tr σ φ n s W j) := by
+  have h := gvarsT_castLE (mat := mat) (tr := tr) (σ := σ) (φ := φ) (Nat.succ_le_of_lt s.2) W i (Fin.last s)
+  rw [gvarsT_last] at h
+  exact (congrArg _ (Fin.ext rfl : s = Fin.castLE (Nat.succ_le_of_lt s.2) (Fin.last s))).trans h
 
 theorem gvarsT_congr {mat' : ℕ → Fin M} {tr' : ℕ → Bool} {σ' : ℕ → ℝ} {φ' : (k : ℕ) → (Fin k → ℝ) → ℝ} {k : ℕ}
     (h : ∀ s < k, mat' s = mat s ∧ tr' s = tr s ∧ σ' s = σ s ∧ φ' s = φ s) :

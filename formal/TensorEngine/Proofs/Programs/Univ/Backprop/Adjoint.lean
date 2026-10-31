@@ -49,13 +49,6 @@ theorem adjoint_algebra {ι : Type*} [Fintype ι] {K : ℕ} (u D b v q : Fin K �
 variable {M K n : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
   {ψ : (Fin K → ℝ) → ℝ}
 
-theorem gvarsT_coord (s : Fin K) (W : Idx M n → ℝ) (i : Fin n) :
-    gvarsT mat tr σ φ n K W i s
-      = σ s / Real.sqrt n * ∑ j, W (entryT mat tr s i j) * φ s (gvarsT mat tr σ φ n s W j) := by
-  have h := gvarsT_castLE (mat := mat) (tr := tr) (σ := σ) (φ := φ) (Nat.succ_le_of_lt s.2) W i (Fin.last s)
-  rw [gvarsT_last] at h
-  exact (congrArg _ (Fin.ext rfl : s = Fin.castLE (Nat.succ_le_of_lt s.2) (Fin.last s))).trans h
-
 /-- F3: the tangent recursion of the program. -/
 theorem dir_gvars (hφ : ∀ k, ContDiff ℝ ∞ (φ k)) (κ : Idx M n) (s : Fin K) (i : Fin n) :
     dir κ (fun W => gvarsT mat tr σ φ n K W i s) = fun W =>

@@ -2,6 +2,7 @@
    law (`measurePreserving_update`, `integral_update`, `lintegral_update`), the vanishing of `W κ * Y` when `Y` does
    not see entry κ, the push-forward of a product law under shrinking one entry, and the oblivious bound `momC` on
    the squared monomials `∏ W e ^ c e`. -/
+import TensorEngine.Proofs.Programs.Univ.Apriori.Deriv
 import TensorEngine.Proofs.Programs.Univ.Laws
 
 open MeasureTheory
@@ -18,10 +19,6 @@ instance [∀ e, IsProbabilityMeasure (ν e)] [IsProbabilityMeasure ρ] (e : Idx
   · subst h
     simpa using ‹IsProbabilityMeasure ρ›
   · simpa [h] using (inferInstance : IsProbabilityMeasure (ν e))
-
-instance [∀ e, IsProbabilityMeasure (ν e)] : IsProbabilityMeasure (prodLaw ν) := by
-  unfold prodLaw
-  infer_instance
 
 /-- Redrawing entry κ from ρ, independently of the other entries, is the product law with ν κ replaced by ρ. -/
 theorem measurePreserving_update [∀ e, IsProbabilityMeasure (ν e)] [IsProbabilityMeasure ρ] :
@@ -95,12 +92,11 @@ theorem integral_coord_mul_eq_zero [∀ e, IsProbabilityMeasure (ν e)] (hmean :
 
 /-- Shrinking entry γ by θ just shrinks its law. -/
 theorem map_scaleAt [∀ e, IsProbabilityMeasure (ν e)] (γ : Idx M n) (θ : ℝ) :
-    (prodLaw ν).map (fun W : Idx M n → ℝ => Function.update W γ (θ * W γ)) =
-      prodLaw (Function.update ν γ ((ν γ).map (θ * ·))) := by
+    (prodLaw ν).map (scaleAt γ θ) = prodLaw (Function.update ν γ ((ν γ).map (θ * ·))) := by
   classical
-  have hf : (fun W : Idx M n → ℝ => Function.update W γ (θ * W γ)) =
-      fun W e => (if e = γ then (θ * ·) else id) (W e) := by
+  have hf : (scaleAt γ θ : (Idx M n → ℝ) → _) = fun W e => (if e = γ then (θ * ·) else id) (W e) := by
     funext W e
+    unfold scaleAt
     by_cases h : e = γ
     · subst h
       simp

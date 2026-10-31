@@ -1,5 +1,4 @@
-/- Universality of the Tensor Programs master theorem beyond Gaussian initialization (task 41): definitions and the
-   end-goal statement. Literature: `docs/papers/nongaussian_tp.md`.
+/- Universality of the Tensor Programs master theorem beyond Gaussian initialization (task 41): definitions. Literature: `docs/papers/nongaussian_tp.md`.
 
    Width n, M square n × n matrices whose entries are drawn from a law on ℝ (mean 0, variance 1), used with the
    factor 1/√n exactly as in the Gaussian theorems (`gvarsT`, `gvarsR`). The Gaussian law is `iidLaw (gaussianReal 0
@@ -15,8 +14,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.Univ
 
-open Limits (PseudoLipschitz)
-
 variable {M : ℕ}
 
 /-- Independent entries, entry e ~ ν e (the hybrid laws of a Lindeberg swap). -/
@@ -24,6 +21,14 @@ def prodLaw {n : ℕ} (ν : Idx M n → Measure ℝ) : Measure (Idx M n → ℝ)
 
 /-- M independent n × n matrices with iid entries ~ μ. -/
 def iidLaw (μ : Measure ℝ) (M n : ℕ) : Measure (Idx M n → ℝ) := Measure.pi fun _ => μ
+
+instance {n : ℕ} {ν : Idx M n → Measure ℝ} [∀ e, IsProbabilityMeasure (ν e)] : IsProbabilityMeasure (prodLaw ν) := by
+  unfold prodLaw
+  infer_instance
+
+instance (μ : Measure ℝ) [IsProbabilityMeasure μ] (M n : ℕ) : IsProbabilityMeasure (iidLaw μ M n) := by
+  unfold iidLaw
+  infer_instance
 
 /-- A standardised entry law: probability, mean 0, variance 1 (the Gaussian's first two moments). -/
 structure Std (μ : Measure ℝ) : Prop where
@@ -43,6 +48,11 @@ structure InClass (m : ℕ → ℝ) (ν : Measure ℝ) : Prop where
   var_le : ∫ x, x ^ 2 ∂ν ≤ 1
   mom : ∀ k : ℕ, Integrable (fun x => |x| ^ k) ν ∧ ∫ x, |x| ^ k ∂ν ≤ m k
 
+theorem isProbabilityMeasure_prodLaw {n : ℕ} {m : ℕ → ℝ} {ν : Idx M n → Measure ℝ} (hν : ∀ e, InClass m (ν e)) :
+    IsProbabilityMeasure (prodLaw ν) :=
+  have : ∀ e, IsProbabilityMeasure (ν e) := fun e => (hν e).prob
+  inferInstance
+
 /-- C^∞ with every iterated derivative polynomially bounded (Golikov–Yang Def. 3.5): tanh, sigmoid, GELU, SiLU,
     softplus, polynomials. -/
 def PolySmooth {k : ℕ} (f : (Fin k → ℝ) → ℝ) : Prop :=
@@ -54,13 +64,5 @@ def MasterConcl (P : (n : ℕ) → Measure (Idx M n → ℝ)) (mat : ℕ → Fin
     (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) : Prop :=
   ∀ ε : ℝ, 0 < ε → Tendsto (fun n => P n {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n
       - ∫ ξ, ψ (zG mat tr σ φ K (thetaStarG mat tr σ φ K K) ξ) ∂(stdPi K)|}) atTop (𝓝 0)
-
-/-- **The end goal (stated, not yet proved).** Every general NETSOR⊤ program (transposes, reuse, any order) with
-    pseudo-Lipschitz nonlinearities has the same limit under iid sub-Gaussian standardised entries as under Gaussian
-    ones, for test functions of every degree. -/
-def NetsorUnivGoal : Prop :=
-  ∀ μ : Measure ℝ, Std μ → SubG μ → ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
-    (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p) →
-    ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz ψ L p → MasterConcl (iidLaw μ M) mat tr σ φ K ψ
 
 end TensorEngine.Programs.Univ
