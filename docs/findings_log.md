@@ -9,12 +9,12 @@ Task 45 (`docs/formalization.md` "task 45"). At α = 1 the exponents need no coh
 relation: T SGD steps (decay included, single-matrix stack) and AdamW (two-matrix stack) keep the stream displacement,
 each block's own update × L and the depth sum bounded uniformly in n and L, and the init stream tends to the embedding
 as L → ∞ for every n. These certify exponents only: the constants and the SGD lr threshold are not numerically useful.
-At α = ½ the init stream has a joint limit (any order of n, L) and an O(1) backward signal when log L = O(n), but the
+At α = ½ the init stream's mean square has a joint limit (any order of n, L; two-matrix relu block) and an O(1) backward signal when log L = O(n), but the
 policy `DEPTH_COHERENCE` (the Lean predicate `PrefixSlack`) stays unproved for gradient histories.
 
 Measured on the shipped path (`experiments.prop_prefix`; α = ½, SGD and Adam with ε = 1e-4, P ∈ {1, 4}, T ≤ 8,
-rays n = L (L ≤ 256), n = 4L and n = 512 (L ≤ 128), n = 32 (L ≤ 512), ≥ 3 seeds): κ ≤ 1.6 and the prefix constant
-≤ 1.2 everywhere. κ is not flat: on n = L it rises from 0.56–0.66 at L = 8 toward 1 (all-L slopes up to
+rays n = L (L ≤ 256), n = 4L and n = 512 (L ≤ 128), n = 32 (L ≤ 512), n = 256 (L = 32–512, frozen embedding),
+≥ 3 seeds): seed means κ ≤ 1.6 and prefix constant ≤ 1.2 everywhere (single seeds reach 1.9). κ is not flat: on n = L with P = 1 it rises from 0.56–0.66 at L = 8 toward 1 (all-L slopes up to
 +0.18 ± 0.07, L ≥ 16 slopes ≤ +0.09 ± 0.06), and with a frozen embedding it rises to 1.48–1.56 at L = 128 (all-L
 slopes +0.08 to +0.12 ± 0.03) and then flattens (n = 256, L = 32–512: 1.46 → 1.53, +0.02 ± 0.02). Positive control:
 κ ≈ 0.22 L. The coupling that could break the policy is the backward-probe part of the Gaussian conditioning of B_l⁰
