@@ -26,6 +26,15 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
     "aligned in training (claims.COEFFICIENT_GRADIENT, claims.WEIGHTED_SUM_*)")
 
 
+def _tied_depth_bound(op) -> Stated:
+    """The depth bound of writes read as one vector, stated: it is not derived (never silently)."""
+    return Stated("depth bound of one-vector writes",
+                  f"{op.output.name}: the writes' depth bound (claims.HYPER_DEPTH_BOUND) reads them orthogonal across "
+                  "blocks although they are read as one vector in every block (`Assumptions.depth_tied`), which sum "
+                  "coherently, L not sqrt L: the stream's stability over depth is not derived (docs/todo.md, "
+                  "\"Architecture lint\")")
+
+
 class HyperResidual(Primitive):
     kind = "hyper_residual"
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
@@ -93,7 +102,8 @@ class HyperResidual(Primitive):
                          mixing_bound=bound.stated)
 
     def stated(self, op, assumptions=None):
-        return self.assumes + (op.attrs["mixing_bound"],)
+        tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
+        return self.assumes + (op.attrs["mixing_bound"],) + ((_tied_depth_bound(op),) if tied else ())
 
     def copy_flow(self, op, copies):
         """Identical streams stay identical when the mixing's columns sum to one and keep that if the

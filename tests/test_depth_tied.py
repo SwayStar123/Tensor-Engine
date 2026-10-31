@@ -173,6 +173,38 @@ def test_per_block_writes_of_the_same_input_stay_a_clt_sum(write):
     assert derive_for(_added_every_block(write, HALF), ADAM).issues == []
 
 
+def test_a_pretrained_per_block_gain_differs_across_blocks():
+    """The norm's gain pretrained per block (frozen, `pretrained=True`): no longer its ones in every block, so the writes
+    differ and stay a CLT sum."""
+    g = _added_every_block("gain", Mono.of(depth=-1))
+    g.freeze("c_norm", pretrained=True)
+    assert roles.identical_writes(g) == []
+    d = derive_for(g, ADAM)
+    op = g.tensors["res_c"].producer
+    share = of(op).depth_share(op, d)
+    assert (d.assumptions.depth_tied, share.init - d.forward["stream"], share.init_reading) == (
+        (), HALF, "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+
+
+@pytest.mark.parametrize("source", ["table", "buffer", "noise"])
+def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
+    """The parameter-free write shifted by a fixed table (one vector in every block) or by a per-layer fixed buffer (as
+    the frontend records BatchNorm's running mean, `GraphModel.fixed_buffer`), or masked by a fresh dropout draw per
+    block: the latter two are not one vector."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    w = g.norm(g.input("c", d, encoding="dense"), "c_norm", gain=False)
+    if source == "noise":
+        w = g.dropout(w, name="c_drop")
+    else:
+        w = g.offset(w, "c_shift", table="shift")
+        if source == "buffer":
+            w.producer.attrs.update(buffer="shift", buffer_axis=-1)
+    g.residual(h, w, "res_c", scale=Mono.of(depth=-1))
+    assert roles.identical_writes(g) == (["res_c"] if source == "table" else [])
+
+
 def test_an_explicit_depth_tied_assumption_overrides_the_derived_one():
     g = M.deep_transformer(tied_depth=True)
     d = derive_for(g, ADAM, Assumptions(depth_tied=("res_mlp",)), init_independent_of=("depth",))

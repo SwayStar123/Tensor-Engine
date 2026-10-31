@@ -225,7 +225,7 @@ checked against autograd) or whose changes the loss is invariant to (the same pa
 primitives' invariances: a key bias, or the key slice of a fused one), and a traced module's parameters its forward
 never reads; stated desiderata that stability
 makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
-per residual, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
+per stream update, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
 whose data exposure vanishes along a ray (routed experts as N grows with k fixed); gauge directions,
 rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
 stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,

@@ -858,7 +858,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - identical writes (`roles.identical_writes`) make a tied weight's gradient sum coherent only when every update of
       its block is depth-tied (`solve._tied_gradient_gains`): a depth-tied projection in a block with untied updates
       sums as sqrt L although its input is the same; extending it per parameter needs a stated assumption about the
-      stream gradients' coherence across blocks;
+      stream gradients' coherence across blocks; a per-layer fixed buffer counts as differing across blocks even where
+      the loaded values coincide (the graph does not hold them), so such writes read as a CLT sum (unsafe);
     - the demo (`experiments/lint_demo.py`) on the MoE and SD3 models once task 27 lands (`starved` on a real model),
       and on the frontier replicas; claims about real models only after checking the actual architecture;
     - **Index-level liveness** (the dead-parameter check, generalised). Each primitive states, per axis (position,
