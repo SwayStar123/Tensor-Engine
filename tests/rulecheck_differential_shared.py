@@ -62,7 +62,7 @@ from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import Reduction, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
-from tests.cached import cache
+from tests.cached import cache, copied
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
@@ -2309,7 +2309,7 @@ def test_attribute_corpus_preserves_mutated_query_owners():
     assert {False, True} in states.values()
 
 
-@cache
+@copied
 def _attribute_supplemental_calls():
     impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
@@ -2461,11 +2461,6 @@ def _isolated_attribute_corpus():
     return queries, list(failed), arms, isolated_calls, rule_arms
 
 
-def _isolated_attribute_supplemental_calls():
-    candidates, calls = _attribute_supplemental_calls()
-    return list(candidates), tuple(calls)
-
-
 def test_slots_attribute_witness_encoding(monkeypatch):
     module = importlib.import_module(__name__)
     graph = delta_rule_variant()
@@ -2538,7 +2533,7 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
 def isolated_attribute_corpora(monkeypatch):
     module = importlib.import_module(__name__)
     for name, corpus in (("_attribute_corpus", _isolated_attribute_corpus()),
-                         ("_attribute_supplemental_calls", _isolated_attribute_supplemental_calls())):
+                         ("_attribute_supplemental_calls", _attribute_supplemental_calls())):
         monkeypatch.setattr(module, name, functools.cache(lambda corpus=corpus: corpus))
 
 
@@ -2659,8 +2654,10 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
 
 
 @pytest.mark.slow
-def test_attribute_witness_search_restores_owner_attributes():
-    candidates, _ = _attribute_supplemental_calls()
+def test_attribute_witness_search_restores_owner_attributes(monkeypatch):
+    supplemental = _attribute_supplemental_calls()                  # a copy per call: pin the one the search uses
+    monkeypatch.setattr(importlib.import_module(__name__), "_attribute_supplemental_calls", lambda: supplemental)
+    candidates, _ = supplemental
     owners = {op: op.attrs.copy() for _, op in candidates}
     _build_attribute_encoding_witnesses(trust_recorded_reads=True)
     for owner, attrs in owners.items():

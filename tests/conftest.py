@@ -9,8 +9,8 @@ Markers only select tests; an unmarked run executes everything.
 
 Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale per-user temp directory):
 
-    python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier (~12 min)
-    python -m pytest -n 4 --dist loadfile --basetemp=<dir>   # everything (~75 min): one worker per file, so module
+    python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier
+    python -m pytest -n 4 --dist loadfile --basetemp=<dir>   # everything: one worker per file, so module
                                                              # fixtures are computed once per file, not per test
     python -m pytest                                         # everything, serial
     python -m pytest -m "not lean"                           # no Lean toolchain needed
@@ -26,7 +26,8 @@ from pathlib import Path
 # An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
 # torch and OpenBLAS read OMP_NUM_THREADS at import, so set it first; the user's own setting wins.
 if "PYTEST_XDIST_WORKER" in os.environ:
-    share = max(1, (os.cpu_count() or 1) // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    share = max(1, cores // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
     os.environ.setdefault("OMP_NUM_THREADS", str(share))
 
 import pytest

@@ -1,11 +1,17 @@
-"""Every `SLOW` entry of `tests/conftest.py` names a test that exists (and, with parameters, a collected case), so a
-rename cannot silently unmark it."""
+"""Every `SLOW` entry of `tests/conftest.py` names a test (a `test_*` callable or a `Test*` class; with parameters, a
+collected case), so a rename cannot silently unmark it."""
 import importlib
+import inspect
 from pathlib import Path
 
 import pytest
 
 from tests.conftest import SLOW
+
+
+def names_a_test(module, name):
+    obj = getattr(module, name, None)
+    return (inspect.isclass(obj) and name.startswith("Test")) or (callable(obj) and name.startswith("test_"))
 
 
 class Collector:
@@ -28,6 +34,6 @@ def test_every_slow_entry_names_an_existing_test(monkeypatch):
     for entry in sorted(SLOW):
         path, name = entry.split("::")
         module = importlib.import_module("tests." + path.removeprefix("tests/").removesuffix(".py"))
-        if not hasattr(module, name.split("[")[0]) or ("[" in name and entry not in collector.nodeids):
+        if not names_a_test(module, name.split("[")[0]) or ("[" in name and entry not in collector.nodeids):
             missing.append(entry)
     assert missing == []

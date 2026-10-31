@@ -10,6 +10,9 @@ def cache(fn):
     """`functools.cache` keyed on the bound arguments with defaults applied, so default and explicit arguments (and
     positional and keyword ones) share an entry."""
     signature = inspect.signature(fn)
+    variadic = [p.name for p in signature.parameters.values() if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
+    if variadic:
+        raise TypeError(f"{fn.__qualname__} takes {variadic}: a cached function needs named parameters to key on")
     by_key = functools.cache(lambda key: fn(**dict(key)))
     _caches.append(by_key)
 
