@@ -132,6 +132,19 @@ gates and does not replace the results above.
   vs tuned SP, engine-transfer vs μP-transfer, and tuned engine vs tuned μP. Each arm's optimum shift from d 128 to
   d 512 is reported.
 
+## Diagnostic: the engine's ε and matrix decay at ViT d 512 (registered 2026-10-31, before any of its runs)
+
+Post hoc, after the matched follow-up showed the engine trailing tuned SP at ViT d 512. ε and ≥2-D weight decay are
+engine coefficients (part of the treatment, not confounds); this asks whether they account for the gap.
+
+- One arm: the engine at ViT d 512, L 2, under the follow-up's matched policies, with every group's ε set to SP's
+  (1e-8) and every ≥2-D group's weight decay set to SP's (0.1); init, lr and all else the engine's. Base lr: the
+  follow-up's engine proxy optimum (log₂ lr = -10.0). Seeds 1-3; its own results directory.
+- Reported: test loss, 3-seed mean and range, beside the follow-up's engine-transfer and tuned SP; the claim rule
+  (gap within the larger 3-seed range) for diagnostic vs engine-transfer and diagnostic vs tuned SP. If the
+  diagnostic matches tuned SP and differs from the engine, ε / matrix decay account for the gap; if it matches the
+  engine and not tuned SP, they do not; anything else is reported as inconclusive.
+
 ## Change log
 
 - Before any sweep run: one 20-step d128 run per arm and width-512 timing runs (no lr grid; nothing selected) put
