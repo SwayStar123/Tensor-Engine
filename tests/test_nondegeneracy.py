@@ -202,7 +202,7 @@ def test_mup_readout_witnesses(results):
     # split's coherent term: a readout's input change is all built through its own transpose)
     local = [r for r in sigma if r.cls == "local"]
     assert [r.why for r in local] == ["term of Dlocal[W_out]"]
-    assert [(c.claim, c.term) for c in local[0].cited] == [("propagation_split", 0)]
+    assert [(c.claim, c.term) for c in local[0].cited] == [("propagation_zdot", 0)]
 
 
 @pytest.mark.parametrize("name, claim", [("MlpSgd", "aligned_update_action"), ("MlpMuon", "flat_update_action")])

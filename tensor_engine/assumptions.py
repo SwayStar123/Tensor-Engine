@@ -50,7 +50,7 @@ class Propagation:
     A change dx decomposes into a part built through W^T (by backpropagation: the gradient of an upstream update passed
     through this use's own transpose, so it depends on W) and an independent rest. W acts on the rest with the CLT gain
     and on the built part with the coherent gain: the exponent of W dx is max(CLT gain + |dx|, coherent gain + |built|)
-    (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). ``shares`` maps a use (its output tensor's name) to the built
+    (`rules.propagation_gain`, claims.PROPAGATION_ZDOT). ``shares`` maps a use (its output tensor's name) to the built
     part's exponent relative to |dx|: 0 (the whole change is built: the operator-norm bound), a negative exponent (a
     vanishing share, e.g. a use that is one of many consumers of the gradient), or None (nothing is built: the change is
     independent of W, as a dropout mask's noise is). ``default`` is read for the uses not listed (0: fully built, the

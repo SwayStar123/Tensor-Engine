@@ -5,7 +5,7 @@
     correlation that breaks independence after one step (`sgd_step_correlation`), the sign of a rank-one gradient
     (`sign_rank_one_action`);
 (b) the claims' exponent readings equal what the current rules compute (`rules.propagation_gain`, `update_gains`);
-(c) changing a claim's coefficient changes the rule (rules.propagation_gain reads ``rules.PROPAGATION_SPLIT``
+(c) changing a claim's coefficient changes the rule (rules.propagation_gain reads ``rules.PROPAGATION_ZDOT``
     and ``rules.LINEAR_INIT_FORWARD``);
 (d) round 3: which input changes attain the spectral gain (`transpose_reuse_mixed`: backprop part + independent part,
     exact moments) and the gain bound for an input change with any dependence on W (`transpose_reuse_upper`).
@@ -274,10 +274,9 @@ def test_deterministic_claims_have_no_reading():
 def test_propagation_gain_uses_its_claim(monkeypatch):
     n, m = Mono.of(width=2), Mono.of(width=1)
     assert rules.propagation_gain(n, m, ONE) == n - m / 2
-    changed = _with_terms(PROPAGATION_SPLIT, (
-        (("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 4)), ("dx", F(1)), ("factor", F(1)), ("share", F(1))),
-        (("sigma", F(1)), ("fan_in", F(1, 2)), ("dx", F(1)), ("factor", F(1)))))
-    patch_claim(monkeypatch, rules, "PROPAGATION_SPLIT", changed)
+    changed = _with_terms(PROPAGATION_ZDOT, (
+        (("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 4)), ("dx", F(1)), ("factor", F(1)), ("share", F(1))),))
+    patch_claim(monkeypatch, rules, "PROPAGATION_ZDOT", changed)
     assert rules.propagation_gain(n, m, ONE) == n - m / 4
     assert rules.propagation_gain(n, m, Mono.of(width="-1/2")) == n - m / 4 - Mono.of(width="1/2")
 

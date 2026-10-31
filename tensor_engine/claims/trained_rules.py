@@ -125,7 +125,7 @@ _RECT_HEAD = "∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.Lab
 
 PROPAGATION_ZDOT = Claim(
     name="propagation_zdot",
-    used_by=("`rules.propagation_gain` (the coherent term, through `propagation_split`: the gain of W on the built part of its "
+    used_by=("`rules.propagation_gain` (the coherent term: the gain of W on the built part of its "
              "input's innovation at every fixed aspect ratio); `provenance.built_parts` (the structure it assumes: built part = projection; "
              "size <= the input's; zero when independent)"),
     statement=("Class-level Ż of a rectangular use k of the dense matrix w ((m dO) x (m dI), factor κ = 1/√(m dI)) in any "
