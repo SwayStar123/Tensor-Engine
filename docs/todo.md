@@ -1,7 +1,7 @@
 # Todo
 
 Prioritised; open work only (completed items are in `docs/done.md`; item numbers are kept stable because
-other docs cite them; number 8 occurs in both P0 and P1, so cite items as P0.8, P1.8). Each item lands as its own commit with tests and, where it changes what the engine
+other docs cite them; numbers 7 and 8 occur in both P0 and P1, so cite items as P0.7, P1.7, ...). Each item lands as its own commit with tests and, where it changes what the engine
 predicts, a `findings.md` entry. Items should *replace* special cases, not add to them.
 
 **Generality rule (non-negotiable):**
@@ -378,13 +378,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Next cases: sequence length → ∞ (listed as uncovered), then groups, heads and experts.
    6. **First-step constants from the limit** (step 1 done 2026-10-04/05, T11, `docs/done.md`; the function-space step per class is
       predicted to 0.89-1.18 of measured for Adam at widths 64-512). Open:
-      1. Muon / HyperP hidden class 0.70-0.91 at d 64-256 (cross-parameter coherence with the population correlation, for
+      2. Muon / HyperP hidden class 0.70-0.91 at d 64-256 (cross-parameter coherence with the population correlation, for
          spectral steps whose divergence weights are not positive); W_v1 / W_o1 over-predicted 1.3-1.7 (Adam), W_k under 0.7-0.85;
-      2. the population gradient's input-correlated part for every primitive (the derivative of its output energy; only lerp
+      3. the population gradient's input-correlated part for every primitive (the derivative of its output energy; only lerp
          has it);
-      3. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
+      4. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
          `SpectralProbe`; P2.12; probe-conditioned spectra are validation inputs only);
-      4. first-step rules: restricted visibility and sink attention need the joint per-key attention-mass moments
+      5. first-step rules: restricted visibility and sink attention need the joint per-key attention-mass moments
          `E[(sum_q p_qk)(sum_q' p_q'l)]` for every shared-value and values-gradient term (top-k additionally needs its
          selector-covariance law; sink needs its parameter-gradient law). Feature concat needs size-weighted forward
          marginal statistics and sliced backward statistics; position concat needs a joint cross-part-use law and changed
@@ -399,7 +399,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          - **First-step coverage gate (parked 2026-10-12 after rounds 8-9).** Missing: a variant inventory derived from
            the builders and transforms, asserted equal to the registry, every case run through `first_step`, one exact
            exclusion set, and mutation tests (deleted case, unlisted variant, `None` return, conditional raise).
-      5. Lean: the proved quintic divided difference supplies the executed quintic's repeated-positive scalar formula.
+      7. Lean: the proved quintic divided difference supplies the executed quintic's repeated-positive scalar formula.
          Open: derive the matrix Daleckii-Krein derivative, its partial trace and normalisation chain rule (including
          fivefold composition and zero singular values); Stein's identity for those weights; the population gradient;
          the invariance sweep (`Primitive.invariance`, `onset.invariant_params`).
@@ -794,7 +794,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `docs/research/adam_clock_rule.md` (external response laws remain unverified). Prove the ordinary-exposure
        product limit under a vanishing-maximum hypothesis (the exact-log identity alone is trivial and not claimed).
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
-       coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes, so state them as such in the docs until validated.
+       coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
+       γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
     8. **Muon width rule under a fixed-depth quintic (partial).** The fixed-K per-direction criterion and joint
        evaluated-input capture are stated; MP and weighted-covariance behavior is tested around the bulk crossover.
        `Derivation.capture` (`capture.py`, exported in `Rule.capture`) derives or states own-input, population,
@@ -974,6 +975,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P1 — reruns
 
+7. **Duration exponent gamma** (finding 2026-10-02). The tuned cosine-to-0 peak lr per horizon falls as T^-γ with
+   γ ≈ 0.36 (width 128, T = 1k-16k, 2 seeds; measured with a since-removed script) against the engine's fixed-horizon
+   ½. Open: rerun as a fixed-horizon sweep with more seeds and widths, and explain the gap:
+   - candidate explanations (external, unverified, `docs/research/adam_clock_rule.md`): the residual-weighted spectrum
+     exponent q with the schedule endpoint (cosine: γ = (3q − 2)/(3q + 1), 0.36 at q ≈ 1.23), a decaying
+     signal-to-noise profile, or a horizon-long β2 with a fast β1 (γ = 1 − ν/2); measure q and check whether β was
+     held fixed in the tuned runs; test the schedule endpoint and the per-beta clocks;
+   - decide whether `sde` reports the duration exponent as undetermined / a measured structural input (also in the
+     fixed-horizon rule lr ~ sqrt(B) D^-gamma).
 8. **Rerun key pre-fix results with 3 seeds** (everything before commit dc7c72e had embeddings at
    1/sqrt(V)): geometry presets, calculus-derived transfer (incl. SOAP's measured spread), depth coherence. Rerun `calculus_transfer` SOAP at base eps >= 1e-5: it ran at 1e-8
    (eps / ||G||_F ~ 4e-9, below float32 resolution), so the measured spread (0.75, 0.2) and drift may be affected.
@@ -994,6 +1004,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       26 / 52 / 74 and 4.7 / 6.1 / 6.3 from the measured spectra (GPU task);
     - Muon's effective rank, set by the decay of the gradient's singular spectrum (`Orthogonal` assumes a
       flat spectrum over min(R, fans), `calculus.FLAT_SPECTRUM`; findings 2026-10-02), like SOAP's spread;
+    - gamma (P1.7);
     - attention's effective number of keys K_eff = 1 / sum_k p_k^2: the softmax / attend rules assume spread
       attention (K_eff ~ keys, `assumptions.SPREAD_ATTENTION`); sharp heads and attention sinks at long
       context have K_eff ~ O(1), where the rules under-estimate (findings 2026-10-02, spread attention).

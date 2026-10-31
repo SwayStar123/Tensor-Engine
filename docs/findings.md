@@ -30,7 +30,6 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 - [Repeated singular values require the continuous divergence weight](findings_log.md#2026-10-22--repeated-singular-values-require-the-continuous-divergence-weight)
 
-
 - [Broadcast parameter sums use per-use stated means](findings_log.md#2026-10-22--broadcast-parameter-sums-use-per-use-stated-means)
 
 - [Step-4 trained-logit slope depends on the base learning rate](findings_log.md#2026-10-22--step-4-trained-logit-slope-depends-on-the-base-learning-rate)
@@ -203,10 +202,10 @@ products preserve a capture law only under the explicit joint-independence premi
 For executed SiLU and exact GELU, the reflected Gaussian derivative bracket theorem is at least 1/16 for every real
 shift coefficient. The shipped SiLU/SGD certificate covers eta in [1e-4, 10]; it does not certify every base learning
 rate. The exact-GELU Adam certificate remains conditional on eta at most 1/4.
-Base constants transfer across architectures only
-when each transferred value minimises the role-matched group's risk functional, one global scalar repairs them only
-under a common rescale of every role's functional, the gauge cannot change them on the entrywise degree-0 path, and an
-extra group on a role's output mode or an expert's exposure k/N shifts that role's optimum by a predicted amount
+Base constants transfer across architectures only when each transferred value minimises the role-matched group's risk
+functional, one global scalar repairs them only under a common rescale of every role's functional, the gauge cannot
+change them on the entrywise degree-0 path, and an extra group on a role's output mode or an expert's exposure k/N
+shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
@@ -450,7 +449,9 @@ before they are relied on.
 - **LR transfer** (3 seeds):
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
-  - SP drifts as theory predicts.
+  - SP drifts as theory predicts;
+  - tuned HyperP beats tuned SP / μP AdamW by ~0.2-0.3 on ViT and ResNet (3 seeds); LoRA is the exception (tuned SP
+    1.498 vs HyperP 1.593 at width 256).
 - **Disagreements with papers.**
   - Complete(d)P's final-norm Adam ε should be ∝ 1/n.
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
@@ -540,6 +541,9 @@ before they are relied on.
   certificates (T13, T14).
 - **The LoRA radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups** (todo P2.17a-b).
 - **Parameter gradients summing over positions** (unmodelled; overlaps the batch ε rule).
+- **Duration exponent:** the tuned cosine-to-0 peak lr falls as T^-0.36 (width 128, T 1k-16k, 2 seeds; measured with a
+  since-removed script) where the engine's fixed-horizon rule has T^-1/2; open (todo P1.7,
+  `docs/research/adam_clock_rule.md`).
 - **Rerun the key pre-fix results** with 3 seeds.
 - **Paper conflicts (moved from CLAUDE.md, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
@@ -598,7 +602,7 @@ before they are relied on.
 - [Pretrained frozen parameters; upstream-first order inside a representative block](findings_log.md#2026-10-02--pretrained-frozen-parameters-upstream-first-order-inside-a-representative-block)
 - [Frozen parameters](findings_log.md#2026-10-02--frozen-parameters)
 - [Two unstated assumptions found by formalization: spread attention and a flat update spectrum](findings_log.md#2026-10-02--two-unstated-assumptions-found-by-formalization-spread-attention-and-a-flat-update-spectrum)
-- [Cross-architecture validation (first results): lr transfer along width](findings_log.md#2026-10-02--cross-architecture-validation-first-results-lr-transfer-along-width)
+- [Cross-architecture validation (first results): tuned arms, lr transfer along width, and the measured duration exponent gamma](findings_log.md#2026-10-02--cross-architecture-validation-first-results-tuned-arms-lr-transfer-along-width-and-the-measured-duration-exponent-gamma)
 
 **2026-10-01**
 

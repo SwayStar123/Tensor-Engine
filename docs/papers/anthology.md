@@ -1,7 +1,7 @@
 # Old Optimizer, New Norm: An Anthology
-arXiv 2409.20325v2 · Jeremy Bernstein, Laker Newhouse · source: references/papers/anthology/main.tex. This is the only `\documentclass` file (`style/opt2024`); it `\input`s `packages`, `macros`, `format`, `section/00-abstract`, `01-intro`, `02-adam`, `03-shampoo`, `figure/geometries` (the summary table), `section/09-discussion`, and in the appendix `section/98-computational` and `section/99-proofs`. `figure/contours.tex` is `\input` from `01-intro`; `figure/norms.pdf` is its image.
+arXiv 2409.20325v2 · Jeremy Bernstein, Laker Newhouse · source: references/papers/anthology/main.tex. This is the only `\documentclass` file (`style/opt2024`); it `\input`s `packages`, `macros`, `format`, `section/00-abstract`, `01-intro`, `02-adam`, `03-shampoo`, `figure/geometries` (the summary table), `section/09-discussion`, and in the appendix `section/98-computational` and `section/99-proofs`; one further section is not summarised. `figure/contours.tex` is `\input` from `01-intro`; `figure/norms.pdf` is its image.
 
-Anchor convention: `[S:N]` = `[tex: section/S.tex:N]` with `S` the file stem (`00-abstract`, `01-intro`, `02-adam`, `03-shampoo`, `09-discussion`, `98-computational`, `99-proofs`); `[geometries:N]` = `figure/geometries.tex`; `[contours:N]` = `figure/contours.tex`. Labels given as `label`. Proposition numbers are auto-generated, so statements are identified by labels. Lines starting with `%` are not part of the paper.
+Anchor convention: `[S:N]` = `[tex: section/S.tex:N]` with `S` the file stem of a summarised section (`00-abstract`, `01-intro`, `02-adam`, `03-shampoo`, `09-discussion`, `98-computational`, `99-proofs`); `[geometries:N]` = `figure/geometries.tex`; `[contours:N]` = `figure/contours.tex`. Labels given as `label`. Proposition numbers are auto-generated, so statements are identified by labels. Lines starting with `%` are not part of the paper.
 
 ## 1. Scope and setting
 

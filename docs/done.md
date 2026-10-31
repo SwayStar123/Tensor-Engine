@@ -758,8 +758,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   are not a plain step. Validation: exhaustive, NaN-safe conformance; norm ε-dominance stated. Findings 2026-10-05.
 - **Optimizer executor fixes (2026-10-05, review).** Group `weight_decay` is executed on free groups (theta <- theta (1 - lr wd),
   AdamW's convention, `param_groups(base_weight_decay=)` renders the rules) and refused on spheres; SOAP's second-moment
-  convention at a basis refresh is documented as a stated approximation and pinned by a test. Loading validates
-  transforms, shapes, group geometry and numerical settings, and refuses sphere decay.
+  convention at a basis refresh is documented as a stated approximation and pinned by a test. `load_state_dict`
+  refuses saved groups that put weight decay on a sphere.
 - **P0.9 Maintenance pass (2026-10-04).** Faster, leaner, no dead code, losing nothing: the behaviour dump stays
   byte-identical except for the removed features (their golden blocks are the only diff), no test assertion or Lean
   theorem is lost. Totals against master 966e6f8 (same machine, back to back):
@@ -795,7 +795,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     `git show <hash>^:<path>`):
     - U3 (3171719): `ChainOptimizer` and the `kind` group key (the transfer experiments run `EngineOptimizer` on free
       groups, step for step identical, verified before the deletion);
-    - U5 (c860a3f, 87ea5b7): `sphere_groups.py` / `sphere_relative.py` run the shipped `EngineOptimizer`;
+    - U5 (c860a3f, 87ea5b7): `sphere_groups.py` / `sphere_relative.py` ran the shipped `EngineOptimizer` (both since removed);
       `coord_check_mlp.py` and `torch_bridge.init_` / `multipliers` removed;
     - U6 (f7e4a9c): `experiments/depth_dilution.py`.
   - **Dead code and sharing:** D1 (5bf866f, 8936166, 66d6554), D2 (69a8a6f, ba6c268, 9e84ee0), D3 (4678c24), D4 (9379b34),
@@ -1085,6 +1085,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   - 3 seeds, held-out selection.
 
   Findings 2026-10-02 and 2026-10-03. Open items moved to todo.
+- **P1.7 γ measured** (2026-10-02): the tuned cosine-to-0 peak lr per horizon falls as T^-γ with γ ≈ 0.36 (2 seeds,
+  a since-removed script) against the engine's fixed-horizon ½; open in todo P1.7.
 - **One param-group builder.**
 - **Optimizer calculus**, and batch rules from the calculus.
 - **Hardening:** conformance tests, the attention backward fix, the embedding-constant fix.
