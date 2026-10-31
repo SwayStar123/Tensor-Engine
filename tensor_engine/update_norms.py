@@ -558,16 +558,37 @@ class PostSecondMoment(Wrapper):
 
     def first_step(self, law, betas):
         """V_1 = (1 - beta) mean_block(Q^2) (zero-initialised, uncorrected), so the step is Q / sqrt(V_1) at eps = 0:
-        each block of the inner's first step Q at unit RMS, over sqrt(1 - beta). Per entry that is sign(Q) / sqrt(1 -
-        beta): the gain is a E ||G||_1 / sqrt(1 - beta), a = <G, sign Q> / ||G||_1 the signs' agreement with G read on
-        the gradient's draw (`drawn_signs`; 1 on one use, where a Newton-Schulz inner keeps the rank-one G's signs, so
-        exact there) and E ||G||_1 the law's, which carries its signals' tails; size sqrt(nonzero(Q) / (1 - beta)).
-        Row and column blocks are read on the draw (`drawn_step`)."""
-        from .step_constants import StepResponse, drawn_signs, drawn_step
+        each block of the inner's first step Q at unit RMS, over sqrt(1 - beta).
+
+        One use (G = k delta x^T): Q is a positive multiple of G or of Sign(G) (`one_use_shape`), and each block's step
+        is a closed form in the law. Per entry it is Sign(G), the sign step. Per row it is sign(delta_i) b sqrt(n) /
+        ||b||, b = x or Sign(x): gain |k| ||delta||_1 ||x|| sqrt(n), or the sign step's gain times sqrt(n / active
+        columns). Per column, symmetrically: |k| ||x||_1 ||delta|| sqrt(m), or the sign step's. ||x|| and ||delta||
+        are read as root mean squares (Jensen upper bounds, exact as the coordinates' squares concentrate).
+
+        Several uses: per entry the step is sign(Q): the gain is a E ||G||_1, a = <G, sign Q> / ||G||_1 the signs'
+        agreement on the gradient's draw (`drawn_signs`) and E ||G||_1 the law's, which carries its signals' tails;
+        row and column blocks are read on the draw (`drawn_step`)."""
+        from .step_constants import StepResponse, drawn_signs, drawn_step, one_use_shape
+        scale = 1 / math.sqrt(1 - self._beta(betas))
+        shape = one_use_shape(law, self.inner, betas)
+        if shape is not None:
+            l1, nonzero, k = law.grad_l1(), law.nonzero(), abs(law.multiplier)
+            x2 = sum(c.count * c.energy for c in law.columns)        # E ||x||^2
+            x1 = x2 if law.x is None else sum(c.count * c.root for c in law.columns)    # E ||x||_1 (one-hot: x^2 = |x|)
+            if self.block is SecondMoment.ENTRY:
+                gain, size = l1, nonzero
+            elif self.block is SecondMoment.ROWS:
+                size = law.rows * law.cols
+                gain = (k * law.rows * law.delta.abs * math.sqrt(law.cols * x2) if shape == "gradient"
+                        else l1 * math.sqrt(law.cols / law.active_cols()))
+            else:
+                size = nonzero
+                gain = k * law.rows * law.delta.rms * x1 if shape == "gradient" else l1
+            return StepResponse(scale * gain, scale * math.sqrt(size))
         if self.block is not SecondMoment.ENTRY:
             return drawn_step(law, self, betas)
         agreement, nonzero = drawn_signs(law, self.inner, betas)
-        scale = 1 / math.sqrt(1 - self._beta(betas))
         return StepResponse(scale * agreement * law.grad_l1(), scale * math.sqrt(nonzero))
 
     def action_ratio(self, law, betas):

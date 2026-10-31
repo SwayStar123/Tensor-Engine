@@ -804,12 +804,20 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     return StepResponse(gain, math.sqrt(float(np.sum(s ** (2 * power)))), shared, *template)
 
 
+DRAWN_ENTRIES = 1 << 24     # the largest dense (rows, cols) float64 draw a drawn step materialises (128 MiB)
+
+
 def gradient_matrix(law: GradientLaw) -> tuple[np.ndarray, np.ndarray | None]:
     """One fixed-seed draw of the summed gradient as its (rows, cols) matrix: the noise of `gradient_spectrum`'s draw
     rescaled to E ||noise||_F^2, zero columns for a lookup's inactive ones, plus the population mean and its spread
-    (`GradientLaw.mean`); and the uses' inputs (cols x K) where the draw has them (None: a lookup, or many i.i.d. uses)."""
+    (`GradientLaw.mean`); and the uses' inputs (cols x K) where the draw has them (None: a lookup, or many i.i.d. uses).
+    Refused above `DRAWN_ENTRIES` entries."""
+    cols = int(round(law.cols))
+    if law.rows * cols > DRAWN_ENTRIES:
+        raise NotImplementedError(f"a drawn first step of a {law.rows} x {cols} gradient: {law.rows * cols} entries "
+                                  f"exceed the draw's cap of {DRAWN_ENTRIES}")
     a, b = _gradient_draw(law, np.random.default_rng(0))
-    g = np.zeros((law.rows, int(round(law.cols))))
+    g = np.zeros((law.rows, cols))
     if a is not None:
         noise = a if b is None else a @ b.T
         norm = float(np.linalg.norm(noise))
@@ -821,11 +829,16 @@ def gradient_matrix(law: GradientLaw) -> tuple[np.ndarray, np.ndarray | None]:
 
 def _executed_first(transform, g: np.ndarray, betas) -> np.ndarray:
     """``transform``'s executed step at t = 1 on the (rows, cols) gradient g at eps = 0 (`Transform.execute`). An entry
-    in an identically zero row or column is 0 / 0 there; it is 0 for every eps > 0, so its limit is taken."""
+    in an identically zero row or column of g may be 0 / 0 there; it is 0 for every eps > 0, so its limit is taken. Any
+    other non-finite entry is an error."""
     import torch
 
-    u = transform.execute(torch.from_numpy(g), {}, 1, betas, 0.0)
-    return torch.nan_to_num(u, nan=0.0).numpy()
+    u = transform.execute(torch.from_numpy(g), {}, 1, betas, 0.0).numpy()
+    bad = ~np.isfinite(u)
+    dead = ~(g.any(axis=1)[:, None] & g.any(axis=0)[None, :])
+    if np.any(bad & ~dead):
+        raise ValueError(f"{transform.name}: a non-finite first-step entry off the gradient's zero rows and columns")
+    return np.where(bad, 0.0, u)
 
 
 def drawn_step(law: GradientLaw, transform, betas) -> StepResponse:
@@ -841,23 +854,42 @@ def drawn_step(law: GradientLaw, transform, betas) -> StepResponse:
 
 def drawn_signs(law: GradientLaw, transform, betas) -> tuple[float, int]:
     """The signs of a transform's first step Q on the gradient's draw (`drawn_step`): their agreement with G, <G, sign Q>
-    / ||G||_1 (scale-free, so free of the draw's Gaussian magnitudes), and Q's nonzero count."""
+    / ||G||_1 (scale-free, so free of the draw's Gaussian magnitudes; 0 for a zero gradient, whose gain is 0), and Q's
+    nonzero count."""
     g, _ = gradient_matrix(law)
     q = _executed_first(transform, g, betas)
     l1 = float(np.sum(np.abs(g)))
     return (float(np.sum(g * np.sign(q))) / l1 if l1 > 0 else 0.0), int(np.count_nonzero(q))
 
 
+def one_use_shape(law: GradientLaw, transform, betas) -> str | None:
+    """On one use without a population part, G = k delta x^T is rank one: whether the transform's first step there is a
+    positive multiple of G ("gradient": Newton-Schulz, any U f(S) V^T with f > 0) or of Sign(G) ("sign": Newton-Schulz
+    of Sign(G)), read off its executed step on the draw (exact proportionality); None otherwise or off one use."""
+    if not law.matrix or law.uses != 1 or law.mean or law.mean_sd:
+        return None
+    g, _ = gradient_matrix(law)
+    q = _executed_first(transform, g, betas)
+    for shape, target in (("gradient", g), ("sign", np.sign(g))):
+        scale = float(np.sum(q * target)) / float(np.sum(target * target)) if np.any(target) else 0.0
+        if scale > 0 and np.allclose(q, scale * target, rtol=0.0, atol=1e-9 * float(np.abs(q).max())):
+            return shape
+    return None
+
+
 def drawn_action(law: GradientLaw, transform, betas) -> float:
     """`Transform.action_ratio` of a drawn step (`drawn_step`): E_u ||U x_u||^2 / (||U||_F^2 E x^2) on the draw's own
-    inputs x_u, which carry the uses' correlations. A draw of many i.i.d. uses keeps no inputs: refused."""
+    inputs x_u, which carry the uses' correlations. A draw of many i.i.d. uses keeps no inputs, and a zero step weighs
+    no input: both refused."""
     g, x = gradient_matrix(law)
     if x is None:
         raise NotImplementedError(f"action ratio of {transform.name}: the gradient's draw keeps no per-use inputs "
                                   "(an i.i.d. draw of many uses)")
     u = _executed_first(transform, g, betas)
     total = float(np.sum(u ** 2)) * float(np.mean(x ** 2))
-    return float(np.mean(np.sum((u @ x) ** 2, axis=0))) / total if total > 0 else 1.0     # a zero step weighs nothing
+    if total <= 0:
+        raise ValueError(f"action ratio of {transform.name}: a zero first step (or zero inputs) has none")
+    return float(np.mean(np.sum((u @ x) ** 2, axis=0))) / total
 
 
 # ----- the composition -------------------------------------------------------------------------------------------------
