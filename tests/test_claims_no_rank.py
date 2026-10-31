@@ -3,29 +3,34 @@
 No engine rule computes from these claims (no exponent reading). Programs use the format of tests/tp_helpers.py
 (mat, tr, sig, inputs, moments) and run in float64 numpy on iid N(0, 1) matrices with g^k = W x^k / sqrt(n)
 (`Ops.linear` / `Ops.linearT`, factor 1/sqrt(n)); `_limit_m` is the Monte Carlo of the limit row map.
-  * `netsor_moment_rank_unstable_witness`: the witness program (one matrix, x^0 = x^1 = x^3 = 1,
-    x^2 = 1 + m_1 g^0, m_1 = mean g^0). The empirical pivot of use 2 is the exact Gram-Schmidt residual
-    |m_1| std(g^0) > 0 (so `RankStableG` fails at every n) and vanishes like n^-1/2 (n m_1^2 ~ chi^2_1), the limit
-    pivot is 0; the fourth-moment averages approach the limit (every limit row is one standard Gaussian xi);
+  * `netsor_moment_rank_unstable_witness`: the witness program (one matrix, use 0 transposed with input 1, uses 1, 2, 3
+    forward with inputs g^0, g^0 + m_1 (g^0)^2, g^0, m_1 = mean g^0). The empirical pivot of use 2 is the exact
+    Gram-Schmidt residual |m_1| sqrt(mean g^4 - (mean g^3)^2 / mean g^2) > 0 (so `RankStableG` fails at every n) and
+    shrinks like n^-1/2, the limit pivot is 0; the limit rows are Z^0 = xi_0, Z^1 = Z^2 = Z^3 = xi_1 + 1 (the Zdot
+    term) and the degree-3 averages approach them;
   * `netsor_moment_master_rank_opp` / `netsor_moment_master_moments`: a program with transposes in `RankStableOpp`
     but not `RankStableG` (a rank-unstable forward use never followed by a transposed use), whose last input is a
     product of two G-vars; its degree-3 averages approach the limit row map's;
   * `netsor_moment_factor_rewrite` (1): the rewritten program P' reproduces the moments, every column s != u, and
-    column u of P as c(m) times column u of P' (executed exactly, same matrices).
+    column u of P as c(m) times column u of P' (executed exactly, same matrices);
+  * `netsor_mlp_sgd_step_all_degrees`: the SGD-step program of tests/test_claims_programs.py with l'(f*) = 0 (squared
+    loss, target 0), where use 5 has a zero limit pivot and a nonzero empirical one: degree-3 averages still converge.
 """
 import math
 
 import numpy as np
 import pytest
+import torch
 
-from tensor_engine.claims import (NETSOR_MOMENT_FACTOR_REWRITE, NETSOR_MOMENT_MASTER_MOMENTS,
-                                  NETSOR_MOMENT_MASTER_RANK_OPP, NETSOR_MOMENT_RANK_UNSTABLE_WITNESS,
-                                  NETSOR_MOMENT_STABLE_ALL_DEGREES)
+from tensor_engine.claims import (NETSOR_MLP_SGD_STEP_ALL_DEGREES, NETSOR_MOMENT_FACTOR_REWRITE,
+                                  NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_RANK_OPP,
+                                  NETSOR_MOMENT_RANK_UNSTABLE_WITNESS, NETSOR_MOMENT_STABLE_ALL_DEGREES)
 
+from .test_claims_programs import ETA, RHO_M, _limit_deg, _prog_mlp, _run_m
 from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _moment
 
 CLAIMS = (NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_RANK_OPP, NETSOR_MOMENT_RANK_UNSTABLE_WITNESS,
-          NETSOR_MOMENT_STABLE_ALL_DEGREES, NETSOR_MOMENT_FACTOR_REWRITE)
+          NETSOR_MOMENT_STABLE_ALL_DEGREES, NETSOR_MOMENT_FACTOR_REWRITE, NETSOR_MLP_SGD_STEP_ALL_DEGREES)
 LIMIT_SAMPLES = 1_000_000
 
 
@@ -61,54 +66,65 @@ def _pivots(prog, xs):
     return [_chol_rec_c(gram, cl, k, k, memo) for k in range(len(mat))]
 
 
-def _assert_converges(stats, limit, var):
-    """stats: {n: (seeds, q) array of averages}. Each width's seed mean is within 5 CLT standard deviations
-    sqrt(var / (n seeds)) of the limit (var: the variance of one row's test value, an O(1/n) bias is far below it),
-    and the mean squared error is smaller at the widest width than at the narrowest."""
+def _assert_converges(stats, limit, var=None, limit_var=0.0):
+    """stats: {n: (seeds, q) array of averages}. Each width's seed mean is within 5 standard errors of the limit, and
+    the mean squared error is smaller at the widest width than at the narrowest. The CLT standard error of an average
+    is sqrt(var / (n seeds)) with var = n Var(average) (an O(1/n) bias is far below it); var=None estimates it by the
+    seeds' sample variance; limit_var adds the Monte Carlo variance of the limit itself."""
     widths = sorted(stats)
     for n in widths:
         seeds = len(stats[n])
+        se2 = stats[n].var(axis=0, ddof=1) / seeds if var is None else var / (n * seeds)
         err = np.abs(stats[n].mean(axis=0) - limit)
-        assert np.all(err <= 5 * np.sqrt(var / (n * seeds))), (n, stats[n].mean(axis=0), limit)
+        assert np.all(err <= 5 * np.sqrt(se2 + limit_var)), (n, stats[n].mean(axis=0), limit)
     mse = {n: ((stats[n] - limit) ** 2).mean(axis=0) for n in widths}
     assert np.all(mse[widths[-1]] < mse[widths[0]]), mse
 
 
-# ----- the witness: a rank-unstable program without transposes ---------------------------------------------------
+# ----- the witness: a rank-unstable program with a transpose and a nonzero Zdot term -------------------------------
 
-WITNESS = ((0,) * 4, (False,) * 4, (1.0,) * 4,
-           lambda g, m, k, n, lib: 1 + m[1] * g[0] if k == 2 else lib.ones(n),
+WITNESS = ((0,) * 4, (True, False, False, False), (1.0,) * 4,
+           lambda g, m, k, n, lib: lib.ones(n) if k == 0 else (g[0] + m[1] * g[0] ** 2 if k == 2 else g[0]),
            lambda g, m, b, lib: g[0] if b == 1 else None)
 
 
-def test_witness_limit_row_map_is_one_gaussian_and_the_limit_pivot_is_zero():
-    """m*_1 = E Z^0 = 0, so every limit input is 1: Z^0 = Z^1 = Z^2 = Z^3 = xi_0 and the pivot of use 2 is 0."""
-    _, L, z, m = _limit_m(WITNESS, samples=LIMIT_SAMPLES, seed=0)
-    resolution = 5 / math.sqrt(LIMIT_SAMPLES)                # m*_1 and E xi_0 are Monte Carlo means of N(0, 1)
-    assert abs(m[1]) < resolution and L[2, 2] < resolution and L[1, 1] == 0.0
-    for k in (1, 2, 3):
-        assert np.mean((z[k] - z[0]) ** 2) < 2 * resolution ** 2
-    var_fourth = 105 - 9                                    # Var(xi^4) = E xi^8 - (E xi^4)^2
-    for a, b in ((0, 0), (0, 2), (2, 2), (3, 0)):
-        assert abs(np.mean((z[a] * z[b]) ** 2) - 3) < 5 * math.sqrt(var_fourth / LIMIT_SAMPLES)
-    assert abs(np.mean(z[2] ** 4) - 3) < 5 * math.sqrt(var_fourth / LIMIT_SAMPLES)
+def test_witness_limit_row_map_is_xi0_then_xi1_plus_one():
+    """m*_1 = E Z^0 = 0 and Z^0 = xi_0, so the limit inputs of uses 1, 2, 3 coincide (pivot of use 2 is 0) and
+    Z^1 = Z^2 = Z^3 = xi_1 + c dir_0 with c = E xi_0 Z^0 = 1 and dir_0 = 1 (the Zdot term of W W^T 1 / n ~ 1): the
+    Monte Carlo of the limit row map on the same xi. Plug-in coefficients (c, L_11 = sqrt c, both the mean of xi_0^2,
+    variance 2/N) give ms(Z^1 - xi_1 - 1) = 1.25 (c - 1)^2; L_22 sqrt(3) |m_1| and ms(Z^2 - Z^1) ~ 3 m_1^2 (the
+    residual of Z^0^2 against Z^0 has norm sqrt 3), m_1 = mean xi_0 with variance 1/N."""
+    n_mc = LIMIT_SAMPLES
+    c, L, z, m = _limit_m(WITNESS, samples=n_mc, seed=0)
+    xi = np.random.default_rng(0).standard_normal((4, n_mc))
+    assert abs(m[1]) < 5 / math.sqrt(n_mc) and L[0, 0] == 1.0 and abs(L[1, 1] - 1) < 5 * math.sqrt(2 / n_mc)
+    assert L[2, 2] < 5 * math.sqrt(3 / n_mc) and L[3, 3] < 1e-6
+    assert np.mean((z[0] - xi[0]) ** 2) < 1e-20
+    assert np.mean((z[1] - xi[1] - 1) ** 2) < 1.25 * 25 * 2 / n_mc
+    for k in (2, 3):
+        assert np.mean((z[k] - z[1]) ** 2) < 4 * 25 / n_mc
 
 
 def test_witness_columns_are_exact_at_every_width():
-    """x^0 = x^1 = x^3 = 1 on one matrix: g^0 = g^1 = g^3 exactly; g^2 = g^0 + m_1 W g^0 / sqrt(n)."""
+    """g^0 = W^T 1 / sqrt n, g^1 = W g^0 / sqrt n, g^3 = g^1 (same input), g^2 = g^1 + m_1 W (g^0)^2 / sqrt n with
+    m_1 = mean g^0; mean g^1 = ms(g^0) (= chi^2_n / n, variance 2/n) exactly."""
     for n in (30, 200):
         (w,) = _matrices(1, n, 1, n)
         g, m, _ = _execute(WITNESS, [w], n)
-        assert np.array_equal(g[0], g[1]) and np.array_equal(g[0], g[3])
+        np.testing.assert_allclose(g[0], w.T @ np.ones(n) / math.sqrt(n), rtol=1e-12)
+        np.testing.assert_allclose(g[1], w @ g[0] / math.sqrt(n), rtol=1e-10, atol=1e-12)
+        assert np.array_equal(g[1], g[3])
         assert m[1] == pytest.approx(np.mean(g[0]), rel=1e-12)
-        np.testing.assert_allclose(g[2], g[0] + m[1] * (w @ g[0]) / math.sqrt(n), rtol=1e-10, atol=1e-12)
+        np.testing.assert_allclose(g[2], g[1] + m[1] * (w @ g[0] ** 2) / math.sqrt(n), rtol=1e-10, atol=1e-12)
+        assert np.mean(g[1]) == pytest.approx(np.mean(g[0] ** 2), rel=1e-10)
 
 
 def test_witness_empirical_pivot_is_positive_and_vanishes_like_n_to_minus_half():
-    """The pivot of use 2 is the Gram-Schmidt residual of x^2 against x^0 = x^1 = 1, |m_1| std(g^0) > 0 for every
-    draw (`RankStableG` fails), while the limit pivot is 0. n m_1^2 ~ chi^2_1 exactly (m_1 = sum_ij W_ij / n^(3/2)),
-    so sqrt(n) |m_1| ~ |N(0, 1)|: its mean sqrt(2/pi) and standard deviation sqrt(1 - 2/pi) fix the band of the mean."""
-    widths, seeds = (100, 400, 1600), 40
+    """The pivot of use 2 is the Gram-Schmidt residual of x^2 = g^0 + m_1 (g^0)^2 against x^1 = g^0 (use 0 is the other
+    class): |m_1| sqrt(M_4 - M_3^2 / M_2) with M_k = mean (g^0)^k, > 0 for every draw (`RankStableG` fails) while the limit
+    pivot is 0. g^0 is exactly iid N(0, 1), so M_4 -> 3, M_3 -> 0, M_2 -> 1 and sqrt(n) m_1 ~ N(0, 1) exactly
+    (m_1 = sum_ij W_ij / n^(3/2)): sqrt(n) pivot -> sqrt(3) |N(0, 1)|, mean sqrt(6 / pi), sd sqrt(3 (1 - 2 / pi))."""
+    widths, seeds = (200, 800, 1600), 40
     mean_pivot, scaled = {}, []
     for n in widths:
         pivots = []
@@ -116,29 +132,34 @@ def test_witness_empirical_pivot_is_positive_and_vanishes_like_n_to_minus_half()
             (w,) = _matrices(1, n, 2, n, s)
             g, m, xs = _execute(WITNESS, [w], n)
             pivot = _pivots(WITNESS, xs)
-            assert pivot[0] == 1.0 and pivot[1] == 0.0 and pivot[2] > 0.0 and pivot[3] == 0.0
-            assert pivot[2] == pytest.approx(abs(m[1]) * np.std(g[0]), rel=1e-6)
+            assert pivot[0] == 1.0 and pivot[1] > 0.5 and pivot[2] > 0.0 and pivot[3] < 1e-6
+            moments = [np.mean(g[0] ** k) for k in (2, 3, 4)]
+            exact = abs(m[1]) * math.sqrt(moments[2] - moments[1] ** 2 / moments[0])
+            assert pivot[2] == pytest.approx(exact, rel=1e-6)
             pivots.append(pivot[2])
         mean_pivot[n] = np.mean(pivots)
         scaled.append(mean_pivot[n] * math.sqrt(n))
-    sd = math.sqrt(1 - 2 / math.pi) / math.sqrt(seeds * len(widths))
-    assert abs(np.mean(scaled) - math.sqrt(2 / math.pi)) < 5 * sd, scaled
-    assert mean_pivot[100] > mean_pivot[400] > mean_pivot[1600]
+    sd = math.sqrt(3 * (1 - 2 / math.pi)) / math.sqrt(seeds * len(widths))
+    assert abs(np.mean(scaled) - math.sqrt(6 / math.pi)) < 5 * sd, scaled
+    assert mean_pivot[200] > mean_pivot[800] > mean_pivot[1600]
 
 
 def test_witness_fourth_moments_approach_the_limit():
-    """Degree-3 averages (1/n) sum g^2_i^4 and (1/n) sum (g^0_i g^2_i)^2, and (1/n) sum g^0_i^4, converge to
-    E xi^4 = 3, the value under the limit row map Z^0 = Z^2 = xi. One row's test value has variance
-    Var(xi^4) = 105 - 9 = 96 (rows g^0_i, g^2_i are independent across i up to O(n^-1/2) couplings)."""
+    """Degree-1 and degree-3 averages mean g^1, ms(g^1), (1/n) sum g^1_i^4, (1/n) sum g^2_i^4 converge to E Z^1,
+    E Z1^2, E Z1^4, E Z2^4 = 1, 2, 10, 10 (Z^2 = Z^1 = xi + 1). Given g^0, g^1 = r^2 1 + r (xi - mean xi) exactly with
+    r^2 = ms(g^0) and xi iid N(0, 1) independent of g^0 (W = 1 g^0^T / n + P W'), so the rows are not independent and
+    n Var = 2, 20, 1976 is the delta method over r^2 (n Var(r^2) = 2) and the Hermite expansion of the centred moments
+    (n Var = 3^2 2 + 2 for ms; 28^2 2 + 12^2 2! + 4^2 3! + 4! for the fourth moment). g^2 - g^1 = O(m_1) with
+    zero-mean entries, so its average effect on the fourth moment is O(1/n) and n Var(g^2 fourth moment) is the same."""
     stats = {}
-    for n, seeds in ((250, 16), (1000, 8), (4000, 4)):
+    for n, seeds in ((250, 32), (1000, 12), (4000, 5)):
         rows = []
         for s in range(seeds):
             (w,) = _matrices(1, n, 3, n, s)
             g, _, _ = _execute(WITNESS, [w], n)
-            rows.append([np.mean(g[2] ** 4), np.mean((g[0] * g[2]) ** 2), np.mean(g[0] ** 4)])
+            rows.append([np.mean(g[1]), np.mean(g[1] ** 2), np.mean(g[1] ** 4), np.mean(g[2] ** 4)])
         stats[n] = np.array(rows)
-    _assert_converges(stats, 3.0, 96.0)
+    _assert_converges(stats, np.array([1.0, 2.0, 10.0, 10.0]), var=np.array([2.0, 20.0, 1976.0, 1976.0]))
 
 
 # ----- transposes: RankStableOpp but not RankStableG, inputs reading products of G-vars ---------------------------
@@ -278,3 +299,51 @@ def test_factor_rewrite_is_exact(n):
             else:
                 assert _rel(g[s], g2[s]) < 1e-10
         assert _rel(g[4], g3[4]) > 0.1 and _rel(g[5], g3[5]) > 1e-3
+
+
+# ----- one SGD step with l'(f*) = 0 ---------------------------------------------------------------------------------
+
+def _zero_derivative_stats(g, m):
+    """(1/n) sum g^6^4, (g^6 g^3)^2 (degree 3), the normalised residual (g^5 / m_4)^4 (l'(m_4) = m_4 factored out of use
+    5) and the fourth moment of the first-layer feature change eta rho g^5 act'(g^0)."""
+    g = [x.numpy() for x in g]
+    dh1 = ETA * RHO_M * g[5] * (1 - np.tanh(g[0]) ** 2)
+    return [np.mean(g[6] ** 4), np.mean((g[6] * g[3]) ** 2), np.mean((g[5] / m[4]) ** 4), np.mean(dh1 ** 4)]
+
+
+def test_mlp_sgd_step_degree_three_averages_with_zero_loss_derivative():
+    """`netsor_mlp_sgd_step_all_degrees` where it is new: squared loss, target 0, so l'(f) = f and l'(m*_4) = 0 (m_4 =
+    <v, tanh h2>_n ~ N(0, ms(tanh h2) / n) given h2). Use 5, x^5 = l'(m_4) v act'(h2), then has limit pivot 0 (Z^5 = 0)
+    and empirical pivot ||x^5||_n = |m_4| ||v act'(h2)||_n > 0 with sqrt(n) times it -> |N(0, 1)| sqrt(a b),
+    a = E tanh(Z^3)^2, b = E (Z^2 act'(Z^3))^2: the rank instability. Factoring l'(m_4) out (the program with l' = 1)
+    gives g^5 = m_4 g^5' exactly, with nonzero limit pivot; the degree-3 averages of g^6, g^6 g^3, of g^5 / m_4 (limit
+    from the program with l' = 1) and of the feature change (limit 0, since Z^5 = 0) approach the limit row map's."""
+    prog, prog_c = _prog_mlp(dl_override=lambda f: f), _prog_mlp(dl_override=lambda f: 1.0)
+    samples = 400_000
+    L, z, _ = _limit_deg(prog, exact_m={4: 0.0}, samples=samples, with_m=True)
+    Lc, zc = _limit_deg(prog_c, samples=samples)
+    assert L[3, 3] > 0.3 and L[5, 5] == 0.0 and np.all(z[5] == 0.0)           # zero limit pivot, Z^5 = 0
+    assert Lc[5, 5] > 0.3                                                      # the factored input has a nonzero pivot
+    gen, gen_c = torch.Generator().manual_seed(5), torch.Generator().manual_seed(5)
+    g, m = _run_m(prog, 256, gen)
+    g_c, _ = _run_m(prog_c, 256, gen_c)
+    assert torch.allclose(g[5], m[4] * g_c[5], rtol=1e-10, atol=1e-14) and torch.equal(g[0], g_c[0])
+    rows = [z[6] ** 4, (z[6] * z[3]) ** 2, zc[5] ** 4]
+    limit = np.array([row.mean() for row in rows] + [0.0])
+    limit_var = np.array([row.var() / samples for row in rows] + [0.0])
+    a, b = np.mean(np.tanh(z[3]) ** 2), np.mean((z[2] * (1 - np.tanh(z[3]) ** 2)) ** 2)
+    stats, scaled, mean_pivot = {}, [], {}
+    for n, seeds in ((256, 24), (1024, 12), (1536, 6)):
+        gen = torch.Generator().manual_seed(700 + n)
+        rows, pivots = [], []
+        for _ in range(seeds):
+            g, m = _run_m(prog, n, gen)
+            rows.append(_zero_derivative_stats(g, m))
+            pivots.append(math.sqrt(m[5]))                                    # ||x^5||_n: the empirical pivot of use 5
+        assert min(pivots) > 0.0
+        stats[n], mean_pivot[n] = np.array(rows), np.mean(pivots)
+        scaled += [p * math.sqrt(n) for p in pivots]
+    sd = math.sqrt(a * b * (1 - 2 / math.pi)) / math.sqrt(len(scaled))
+    assert abs(np.mean(scaled) - math.sqrt(2 * a * b / math.pi)) < 5 * sd, np.mean(scaled)
+    assert mean_pivot[256] > mean_pivot[1024] > mean_pivot[1536]
+    _assert_converges(stats, limit, limit_var=limit_var)
