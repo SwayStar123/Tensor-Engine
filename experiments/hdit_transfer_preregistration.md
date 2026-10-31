@@ -1,14 +1,14 @@
 # CPU transfer on HDiT along four independent axes: pre-registration
 
-Written and committed before any run of `experiments/hdit_transfer.py`. Changes before the first sweep run go in the
-change log at the end, each with its reason; the criteria are never edited after a run. Results are reported as
-measured. The method is task 35's (`experiments/hf_transfer_preregistration.md`), verbatim where it applies.
+Written and committed before any run of `experiments/hdit_transfer.py`. Changes after the first run go in the change
+log at the end, each with its reason; the criteria are never edited after a run. Results are reported as measured.
+The method is task 35's (`experiments/hf_transfer_preregistration.md`), with the additions listed under each heading.
 
 ## Question
 
 Through the public API only: with the base lr tuned on a small HDiT, does the engine's Adam lr optimum stay fixed when
 `width_outer`, `width_mid`, `depth_outer` or `depth_mid` grows alone, and when two grow together, while SP's optimum
-drifts along width? μP (TP5 Table 3) is the width baseline.
+drifts? μP (TP5 Table 3) is the width baseline.
 
 ## Model, task, data
 
@@ -19,47 +19,56 @@ drifts along width? μP (TP5 Table 3) is the width baseline.
   c_noise = log σ / 4, MSE on ε. Task 35's splits (the last 2500 of a fixed permutation of the training images are
   val, the other 47500 train; a fixed 2500 test images are test); pixels in [−1, 1]; no augmentation. Val and test
   images and their σ, ε are fixed. Val selects every constant; test is only reported.
+- Training images, σ and ε come from a generator keyed by (seed, step) only, separate from the init RNG, so every
+  arm and condition sees identical batches for a given seed.
 
 ## Engine version
 
-The sweep runs on `cl-hdit` at the commit after task 48 item 1 (the merge / split derivation) lands, whatever it
-changes. Each run records its commit, a dirty flag and the git tree hash of `tensor_engine/`; the analysis refuses runs
-whose trees differ. No rule changes during the sweep.
+The sweep runs on `cl-hdit` at the commit after task 48 item 1 (the merge / split derivation) lands. Before the first
+sweep run, the change log records that commit, its `tensor_engine/` tree hash and `engine.txt` (rule table, stated
+assumptions, coupled entries); the 5cce0bd description below is then replaced by that table and the conditions and
+the engine-vs-μP differences are rechecked against it. The sweep starts after task 48 item 2's coordinate check has
+run on that commit; its result is reported whatever it is and does not gate the sweep. Each run records its commit, a
+dirty flag and the tree hash; the analysis refuses runs whose trees differ. No rule changes during the sweep.
+
+`trace_hdit` traces with `check=False` (HDiT's sliced-feature reshape has no executable rule), so the frontend's
+graph-equals-model check does not run and a mistraced graph is not excluded.
 
 ## Arms
 
 All arms: AdamW β (0.9, 0.95); 300 steps, batch 32, linear warmup over 2% of the steps, then cosine to 10% of peak;
-fp32, CPU, one thread per run. **Matched policies from the start:** no arm clips; no arm decays a 1-D tensor; every
-arm decays ≥2-D tensors (SP and μP at 0.1, the engine at its rule × 0.1). Task 35's first comparison was confounded by
-exactly these two differences and its follow-up removed them; here the arms differ only in init, lr, ε and the ≥2-D
-decay coefficient. (HDiT's 1-D tensors include the per-head attention temperature, init 10.)
+fp32, CPU, one thread per run. **Matched policies:** no arm clips; no arm decays a 1-D tensor; every arm decays ≥2-D
+tensors (SP and μP at 0.1, the engine at its rule × 0.1). Task 35's first comparison was confounded by exactly these
+two differences and its follow-up removed them; here the arms differ only in init, lr, ε and the ≥2-D decay
+coefficient. SP and μP decay is lr-coupled (torch AdamW), as TP5 prescribes (`docs/papers/tp5.md`:131, 137).
 
 | arm | init | optimizer groups |
 |---|---|---|
-| **SP** | the model's own: PyTorch default (uniform, variance 1/(3 fan_in)) and HDiT's zero inits | one lr; ε 1e-8 |
+| **SP** | Gaussian at the module default's per-tensor std (`nn.Linear`: variance 1/(3 fan_in)); zero inits stay zero; constants kept (norm gains 1, attention temperature 10, lerp factor 0.5) | one lr; ε 1e-8 |
 | **μP** | SP's, except nonzero output tensors: std × ñ^(−½) | as SP; hidden and output lr ÷ ñ |
 | **Engine** | `trace_hdit` → `derive` → `parameterize(…, ADAM)` (default gauge); `scale` = the condition; `Traced.init_`, `Traced.apply_multipliers(…, factors=derivation.factors)` | `Traced.param_groups(…, base_eps=1e-8, base_weight_decay=0.1, base_betas=(0.9, 0.95))` into `torch.optim.AdamW`; 1-D groups' decay set to 0, nothing else changed |
 
-- **Engine.** Traced with `check=False` (HDiT's sliced-feature reshape has no executable rule), width axes at
-  (proxy, 2 × proxy) and depth axes at (1, 2): the frontend traces one block per stack, so depth bases must be 1,
-  as the proxy's are. Rules are ratios to the trace base, so the base lr is the engine's lr at the proxy, where it
-  differs from SP only in its init law (Gaussian at the base build's std). A run refuses to start on
-  `derivation.issues`, on any `Undetermined` lr / ε / weight-decay / β rule it uses, or on a rule AdamW cannot
-  execute (task 35). Stated assumptions, coupled rules and the rule table go in the results. At 5cce0bd (derived for
-  this design, nothing trained): no issues, nothing undetermined, one coupled rule: the middle stack's zero-init
-  output projections get lr = min(depth_mid⁻¹ width_mid⁻¹, depth_mid^(−½) width_mid⁻¹ width_outer^(−½)) (ratios);
-  growing `width_outer` alone binds the second piece, `depth_mid` alone the first, and `wo_lm` grows along
-  their crossing.
-- **μP** (TP5 Table 3, base-width form, `docs/papers/tp5.md` §4). SP's init already has Table 3's hidden and input
-  variance ∝ 1/fan_in (TP5's SP, TP5.tex:398-399), so only output tensors change: variance 1/fan_in² is
-  1/(fan_in·ñ) in base-width form (`eqn:MUPMLP_basewidth`), so std × ñ^(−½). (Task 35's hidden × ñ^(−½), output
-  × ñ^(−1) were relative to a constant-std SP.) Zero inits stay zero (TP5.tex:1108-1110). Adam lr ÷ ñ for hidden and
-  output, ñ = the tensor's fan_in at the condition over its fan_in at the proxy (fan_in replaces n under varying width
-  ratios, TP5.tex:2527-2534). SP's uniform law is kept, though Table 3 assumes Gaussian (TP5.tex:1361-1364).
-- **μP roles** from shapes, never names (task 35, the `mup` package's method): build at the proxy widths and with the
-  condition's grown width axes doubled, at the condition's depths; (fan_out, fan_in) ratios (2, 2) = hidden,
-  (1, 2) = output, otherwise input; 1-D = vector. An ungrown dim is finite: a tensor with none grown is scalar-like
-  and held at SP (TP5.tex:1091-1102), as Table 3's input column already is for Adam. For HDiT:
+- **Engine.** Width axes are traced at (proxy, 2 × proxy), depth axes at (1, 2) (the frontend traces one block per
+  stack, so depth bases are 1, as the proxy's are). A run refuses to start on `derivation.issues`, on any
+  `Undetermined` lr / ε / weight-decay / β rule it uses, or on a rule AdamW cannot execute (task 35).
+- **At the proxy** (checked at 5cce0bd, nothing trained): every engine group's lr factor, ε, decay and β equal the base
+  values, but `init_` draws Gaussian at the trace's base build's *sample* std, which differs from SP's 1/√(3 fan_in)
+  by up to 3.2% per tensor. So the engine is not exactly SP there and runs its own proxy grid. μP is exactly SP at
+  the proxy (every ñ = 1) and uses SP's proxy runs.
+- **Coupled entries at 5cce0bd.** `derive` lists `mu[mid.0.attn.out_proj.weight]` and `mu[mid.0.ff.down_proj.weight]`:
+  lr = min(depth_mid⁻¹ width_mid⁻¹, depth_mid^(−½) width_mid⁻¹ width_outer^(−½)) (ratios). The ε of every other
+  middle-stack parameter is the same envelope, and those two projections' decay is its reciprocal max(…) (lr·wd
+  fixed).
+- **μP** (TP5 Table 3, base-width form, `docs/papers/tp5.md` §4). Table 3 gives SP Adam lr 1 on every tensor, μP
+  1/fan_in on hidden and output (TP5.tex:427-458; argument in App. J, TP5.tex:2295ff). SP's init variance is already
+  ∝ 1/fan_in (TP5's SP, TP5.tex:398-399), so only output tensors change: 1/fan_in² is 1/(fan_in·ñ) in base-width form
+  (`eqn:MUPMLP_basewidth`), std × ñ^(−½). (Task 35's multipliers were relative to a constant-std SP.) Zero inits stay
+  zero (TP5.tex:1108-1110). ñ = the tensor's fan_in at the condition over its fan_in at the proxy: fan_in replaces n
+  for hidden and output tensors under varying width ratios, fan-out for input tensors, which is moot for Adam (input
+  lr is 1) (TP5.tex:2527-2534). Roles come from shapes, never names (task 35): (fan_out, fan_in) ratios between
+  builds at the proxy widths and with the condition's grown width axes doubled, at the condition's depths: (2, 2)
+  hidden, (1, 2) output, otherwise input (a tensor with no grown dim is scalar-like, held at SP, TP5.tex:1091-1102);
+  1-D vector. Head dim is fixed and heads grow, so attention is unchanged (TP5.tex:2521-2525).
 
 | tensor (fan_out × fan_in) | `wo` | `wm` | `w` |
 |---|---|---|---|
@@ -72,36 +81,45 @@ decay coefficient. (HDiT's 1-D tensors include the per-head attention temperatur
 | `patch_out` (12 × wo, zero init) | output | – | output |
 | 1-D (norm gains, attention temperatures, `split.fac`) | vector | vector | vector |
 
-  "–": no grown dim (SP). Attention is unchanged: head dim is fixed and heads grow (TP5.tex:2521-2525), and HDiT
-  normalises q and k. At the proxy every ñ is 1, so μP *is* SP there and uses SP's proxy runs and fit.
-- μP is width-only: on depth sweeps it equals SP and is not run. Nor on the cross pairs: there it differs from SP
-  along one width axis only, which that axis's own sweep measures, and the budget has no room.
+("–": no grown dim, SP.) μP is width-only: it is not run on sweeps with a depth axis (on depth sweeps it equals SP;
+on the cross pairs it differs from SP along one width axis only, which that axis's own sweep measures).
+
+- **Engine vs μP at 5cce0bd** (rules evaluated tensor by tensor, nothing trained), so a failure can be attributed.
+  Init and lr match μP on every tensor except:
+  - `wo`: the middle stack's `attn.out_proj` and `ff.down_proj` lr ∝ width_outer^(−½) for width_outer ≥ 32 (μP:
+    SP's, constant);
+  - `w`: `merge` and `split` init std ∝ n⁻¹ (μP, hidden: n^(−½)); the same two middle projections' lr ∝ n^(−3/2)
+    above the proxy (μP: n⁻¹);
+  - `wm`: none.
+  In every sweep the engine's ε scales with width (μP: 1e-8) and its ≥2-D decay keeps lr·wd fixed (μP's lr·wd falls
+  as 1/ñ).
 
 ## Conditions
 
 Proxy: width_outer 32, width_mid 64 (HDiT's default 1:2; 2 and 4 heads), depth_outer 1, depth_mid 1. A condition's
 coordinate x is the number of doublings of its grown axes from the proxy (equal for both axes of a pair).
 
-| sweep | grows | conditions (proxy in bold) | arms | gate |
+| sweep | grows | conditions (proxy in bold) | arms | target s/run |
 |---|---|---|---|---|
-| `wo` | width_outer | 16, **32**, 64, 128 | SP, μP, Engine | W |
-| `wm` | width_mid | 32, **64**, 128, 256 | SP, μP, Engine | W |
-| `lo` | depth_outer | **1**, 2, 4 | SP, Engine | L |
-| `lm` | depth_mid | **1**, 2, 4 | SP, Engine | L |
-| `w` | width_outer, width_mid | (16, 32), **(32, 64)**, (64, 128), (128, 256) | SP, μP, Engine | W |
-| `l` | depth_outer, depth_mid | **(1, 1)**, (2, 2), (4, 4) | SP, Engine | L |
-| `wo_lm` | width_outer, depth_mid | **(32, 1)**, (64, 2), (128, 4) | SP, Engine | L |
-| `wm_lo` | width_mid, depth_outer | **(64, 1)**, (128, 2), (256, 4) | SP, Engine | L |
+| `wo` | width_outer | 16, **32**, 64, 128 | SP, μP, Engine | 259 |
+| `wm` | width_mid | 32, **64**, 128, 256 | SP, μP, Engine | 102 |
+| `lo` | depth_outer | **1**, 2, 4 | SP, Engine | 170 |
+| `lm` | depth_mid | **1**, 2, 4 | SP, Engine | 82 |
+| `w` | width_outer, width_mid | (16, 32), **(32, 64)**, (64, 128), (128, 256) | SP, μP, Engine | 325 |
+| `l` | depth_outer, depth_mid | **(1, 1)**, (2, 2), (4, 4) | SP, Engine | 197 |
+| `wo_lm` | width_outer, depth_mid | **(32, 1)**, (64, 2), (128, 4) | SP, Engine | 276 |
+| `wm_lo` | width_mid, depth_outer | **(64, 1)**, (128, 2), (256, 4) | SP, Engine | 205 |
+| `wm_lm` | width_mid, depth_mid | **(64, 1)**, (128, 2), (256, 4) | SP, Engine | 290 |
 
 - The proxy is shared by every sweep; a sweep's **target** is its farthest condition. Width sweeps span 3 doublings
   (gate 2.1); depth cannot go below 1, so sweeps with a depth axis span 2.
-- **Pairs.** `w` and `l` are ordinary width and depth. The cross-level pairs grow one level's width with the other
-  level's depth: `wo_lm` the outer level's readouts (merge, the conditioning) into a deeper middle stack, plus the
-  coupled rule; `wm_lo` the middle level's readout (split) into deeper outer stacks. The same-level pairs
-  (`wo`+`lo`, `wm`+`lm`) are not run: they are the ordinary joint width-depth question inside one level, with no
-  merge / split path between the grown axes, and `wo`+`lo`'s target is the costliest condition of the six pairs.
+- **Pairs.** `w` and `l` are ordinary width and depth. `wo_lm` grows the outer level's readouts (merge, the
+  conditioning) into a deeper middle stack, along the coupled entries' crossing; `wm_lo` grows the middle level's
+  readout (split) into deeper outer stacks; `wm_lm` is the same-stack width × depth product in the middle level
+  (a quarter of the tokens, so affordable). The outer same-stack pair `wo`+`lo` is not run: its target costs 904 s
+  per run (2.5 s/step), three times the costliest registered target.
 
-## Grids and seeds (task 35, verbatim)
+## Grids and seeds (task 35's, with these additions)
 
 - lr grids are half-octave (×√2) in log₂ lr. The proxy's grid for every arm is the 7 points centred on log₂ lr = −9
   (the 2026-09-30 HDiT sweeps found optima near 2^−9; a centre only). Every other condition's grid is the 7 points
@@ -111,15 +129,16 @@ coordinate x is the number of doublings of its grown axes from the proxy (equal 
   without an interior minimum has an undetermined optimum.
 - Seed 1 runs the grid. Seeds 2 and 3 run seed 1's best point and its two neighbours. If the seed-averaged minimum of
   those three is at an end, seeds 2 and 3 run the next point outward (and seed 1 too if missing), at most twice.
-- A seed controls the init (including HDiT's random Fourier-feature buffer), the training images and their noise,
-  and nothing else. Every arm runs seeds 1–3 (but see the budget rule). A diverged run (non-finite training or val
-  loss) has loss = ∞.
+- A diverged run (non-finite training or val loss) has loss = ∞.
+- *Additions:* a seed sets the init RNG (including HDiT's Fourier-feature buffer) and the data generator's key; the
+  proxy runs are shared by all sweeps; μP uses SP's proxy runs; every arm runs seeds 1–3 unless the budget rule
+  drops μP seeds.
 
-## Analysis (task 35, verbatim, with x for log₂ width)
+## Analysis (task 35's, with x for log₂ width, and these additions)
 
 - **Optimum** per (arm, condition): the vertex of the parabola in log₂ lr through the seed-averaged val losses at the
   seed-averaged best point and its two neighbours; undetermined if the best is at an end of the 3-seed points, any of
-  the three is ∞, or the parabola is not convex.
+  the three is ∞ (reported as "at the stability edge"), or the parabola is not convex.
 - **Drift slope** per (arm, sweep): least-squares slope of the optimum vs x, octaves per doubling (needs 3 determined
   optima). **Range:** max − min of the optima.
 - **Seed ranges:** per seed, the vertex through that seed's losses at the final three points if convex with an
@@ -130,17 +149,23 @@ coordinate x is the number of doublings of its grown axes from the proxy (equal 
   the gap between the 3-seed means is within the larger 3-seed range; otherwise the gap's sign and size are reported.
   Where μP runs: Engine-transfer vs μP-transfer and tuned Engine vs tuned μP by the same rule. SP-transfer is
   reported beside them, with per-seed paired differences and per-seed optimum shifts (target − proxy). Transfer
-  points not run in the sweep are run with 3 seeds after it and feed no optimum.
+  points not run in the sweep are run after it and feed no optimum. An arm whose proxy optimum is undetermined has
+  no transfer point; this is reported.
+- *Additions:* each arm's per-seed optimum SD at the proxy is reported; if the engine's exceeds 0.3 octaves, every
+  sweep is labelled "noisy proxy" (verdicts unchanged). Every width-axis slope (`wo`, `wm`, `w`) is reported with and
+  without the below-proxy condition; the verdict uses all conditions.
 
-## Gates (one verdict per sweep)
+## Verdicts (one per sweep)
 
-- **W** (`wo`, `wm`, `w`; gate 2.1's thresholds): Engine's optimum determined at every condition, range ≤ 0.75
-  octaves, |slope| ≤ 0.25 octaves per doubling; **and** SP's slope < 0 (TP5 Table 3: SP Adam needs hidden lr ∝
-  1/fan_in). If Engine fails and μP has range > 0.75 or |slope| > 0.25, the failure is read as finite-size first; if
-  μP passes and Engine fails, it is an engine finding. μP is reported, not gated.
-- **L** (`lo`, `lm`, `l`, `wo_lm`, `wm_lo`): Engine's optimum determined at every condition, range ≤ 0.75 octaves,
-  |slope| ≤ 0.25 octaves per doubling (of both axes for a pair). No SP criterion, no μP reading.
-- "Transfers along every axis and pair" iff all eight pass; otherwise each sweep's verdict and checks are reported.
+- **Engine verdict** (every sweep): Engine's optimum determined at every condition, range ≤ 0.75 octaves, |slope| ≤
+  0.25 octaves per doubling (of both axes for a pair), with the noise-limited rule above.
+- **Informative** flag (every sweep): SP's slope < 0 and SP's range > 0.75 octaves. An engine pass with the flag false
+  is "pass, uninformative".
+- **Gate 2.1** (`wo`, `wm`, `w`, as the protocol writes it): engine verdict pass and SP's slope < 0. If the engine
+  fails and μP has range > 0.75 or |slope| > 0.25, the failure is read as finite-size first; if μP passes and the
+  engine fails, it is an engine finding. μP is reported, not gated.
+- **Overall:** "transfers along every axis and pair" iff all nine registered sweeps' engine verdicts are "pass"; a
+  "pass (noise-limited)" never counts as a pass. Uninformative passes are listed. No sweep is ever dropped.
 
 **A failure** is an engine finding to diagnose, never a reason to re-tune: the coordinate check along the failing
 sweep's axes (`experiments/coord_check_axes.py`) and `validate.module_conformance` at the failing condition, recorded
@@ -148,66 +173,52 @@ in `docs/findings_log.md`. A rule changes only after a derivation, and is then v
 
 ## Budget
 
-Timing script (idle box, one thread, batch 32, random tensors, forward + backward + AdamW; no lr grid, no losses
-compared, nothing selected): seconds per step, and per 250 eval images, at (wo, wm, lo, lm):
+Timing script (idle box, one thread, batch 32, random tensors, forward + backward + AdamW with one parameter group,
+so the per-tensor groups' optimizer overhead is not included; no lr grid, no losses compared, nothing selected):
+proxy 0.150 s/step and 0.42 s per 250 eval images (0.145–0.18 s/step over four repeats; two concurrent runs were
+0–15% slower each); the targets' per-run seconds (300 steps + 5000 eval images) are in the conditions table, the
+proxy's 53 s.
 
-- proxy 0.150, 0.42 (0.145–0.18 s/step over four repeats; two concurrent runs were 0–15% slower each);
-- `wo`: 16 → 0.064, 0.24; 64 → 0.293, 0.96; 128 → 0.680, 2.75. `wm`: 32 → 0.121, 0.41; 128 → 0.153, 0.46;
-  256 → 0.283, 0.87;
-- `lo`: 2 → 0.253, 0.60; 4 → 0.491, 1.15. `lm`: 2 → 0.160, 0.42; 4 → 0.239, 0.53;
-- `w`: (16, 32) → 0.079, 0.20; (64, 128) → 0.302, 1.15; (128, 256) → 0.795, 4.34. `l`: (2, 2) → 0.263, 0.85;
-  (4, 4) → 0.564, 1.40;
-- `wo_lm`: (64, 2) → 0.328, 1.00; (128, 4) → 0.721, 3.00. `wm_lo`: (128, 2) → 0.269, 0.70; (256, 4) → 0.595, 1.34.
-
-A run (300 steps + 5000 eval images) takes 53 s at the proxy and 325 s at the `w` target. With 8 seed-1 runs per arm
-and condition (7 + extensions), 6 for seeds 2–3 and 2 transfer runs per arm at each target, the plan is 25.7
-core-hours idle: 6.4 h wall at 4 runs; 7.7 h if the box's load makes runs 1.2× slower (load factor f).
-
-- **Budget rule (time only, fixed now):** after the proxy's seed-1 grids, f = median seconds of their non-diverged
-  runs / 53 is written to the results once. If f > 1.24 (25.7 f / 4 > 8 h), `wm_lo` is dropped (23.2 core-hours); if
-  also f > 1.38, μP runs seed 1 only (21.4 core-hours), task 35's budget drop. No non-proxy run exists at that point.
-  Nothing else is ever dropped; the plan then runs to completion.
-- 300 steps, not task 35's 400: at 400 the plan is 32.7 core-hours (9.8 h at f = 1.2), and still 8.1 h without
-  `wm_lo` and with μP at one seed. All four pairs and three seeds per arm were judged worth more than a third more
-  steps at an already early stage.
+- **Typical plan:** per arm and condition 8 seed-1 runs (7 + extensions) and 6 for seeds 2–3, plus 2 transfer runs
+  per arm at each target: 29.0 core-hours idle, 7.2 h wall at 4 runs.
+- **Worst case** (every grid extended 4 times and shifted twice, 3 transfer seeds per arm everywhere): 54.8
+  core-hours, 13.7 h; the extension and shift caps bound it.
+- **Budget rule (time only, fixed now).** 8 h of wall time at 4 runs (the lead's allowance on this shared box) is
+  32 core-hours at load factor f = the median seconds of the non-diverged runs of the proxy's seed-1 grids (including
+  their extensions) / 53, written to the results once, before any non-proxy run. Drops follow gating status, never
+  a gated sweep: if f > 1.10, μP runs seed 1 only (27.2 core-hours); if f > 1.18, SP- and μP-transfer points also
+  run seed 1 only (26.5 core-hours). Past f = 1.21 the plan exceeds 8 h; it runs to completion all the same, as does
+  any plan the extensions make longer than projected.
+- 300 steps, not task 35's 400: at 400 the typical plan is 36.8 core-hours (9.2 h at f = 1).
 
 ## Known limits, stated now
 
 - Below TP5's minimum scale for transfer (width 256, depth 4, batch 32, sequence 128, 5000 steps; TP5.tex:626):
-  300 steps (a fifth of an epoch), width_outer from 16 (one head), depths 1–4. Optima reflect early training.
+  300 steps (a fifth of an epoch), depths 1–4. Optima reflect early training.
+- Head dim 16 everywhere, below the d_k = 32 TP5 recommends (small heads give noisy HP landscapes; tp5.md:197);
+  `wo` 16 has one head, which is why slopes are also reported without the below-proxy condition.
 - Few sizes: with 4 conditions the slope's standard error is about 0.45× one optimum's, with 3 about 0.7×. The proxy
   is at the bottom of every depth axis; depth 1 is a one-block stack.
+- The outer level's width × depth product rule is verified only along each factor (`wo`, `lo`), not jointly.
+- The engine's 1-D decay is removed (matched policy), so its norm-gain and bias decay rules are not tested.
 - Warmup is 6 steps, shorter than β₂ = 0.95's ~20-step memory (the protocol fixes 2%).
-- `check=False`: the frontend's graph-equals-model check does not run on HDiT (todo P0.10.1).
-- Global attention, not the reference HDiT's neighbourhood attention at high resolution.
-- SP may not drift along `wm` (the middle level is a small part of the network); the gate reports each check, so
-  that failure reads as a sweep without power, not an engine failure.
-- Init laws differ: SP and μP uniform, the engine Gaussian at the same base std.
+- `check=False` (above); global attention, not the reference HDiT's neighbourhood attention at high resolution.
 
-## Implementation (`experiments/hdit_transfer.py`, written against this document)
+## Implementation (`experiments/hdit_transfer.py`)
 
-- CLI: `run --data <cifar folder> --out results/hdit_transfer [--sweeps wo,wm,...] [--workers 4]`, `analyze --out`,
-  `plot --out`. One scheduler over the requested sweeps on a spawn pool of single-threaded workers. Resumable: one
-  JSON per run (`runs/o{wo}_m{wm}_do{lo}_dm{lm}_{arm}_k{k}_s{seed}.json`: condition, arm, log₂ lr, seed, steps,
-  val, test, diverged, seconds, commit, dirty flag, `tensor_engine/` tree hash); the schedule is a pure function of
-  the run files; `protocol.json` written once and refused if it differs.
-- Import from `experiments/hf_transfer.py`, never copy: `LOG2_STEP`, `grid_index`, `vertex`, `seed_optimum`, `mean`,
-  `seed1_grid`, `seed1_optimum`, `plan`, `Fit`, `fit_condition`, `ls_slope`, `arm_stats`, `gate` (kind "W" / "L"),
-  `transfer_claim`, `paired_differences`, `seed_shifts`, `lr_factor`, `code_version`, `_write_atomic`, `_json_safe`;
-  generalise its `_drive` to take the execute function (updating its callers). The `Protocol` here carries the
-  fields those read (`radius`, `extend_by`, `max_extensions`, `max_shifts`). From `experiments/hdit_diffusion.py`:
-  the data and `trace_hdit`.
-- New: `Protocol`, the sweeps table, conditions (wo, wm, lo, lm) ordered outward by |x|, centring / points / fits /
-  transfer points per sweep (the proxy shared; μP's proxy = SP's runs), μP roles and groups, the three arms, the
-  training loop and eval, the budget rule (`budget.json`), `engine.txt` (stated assumptions, coupled rules, rule
-  table; written once, refused if a later process derives another), `summary.json` and a printed report (per sweep:
-  optimum table, gate checks, transfer table, claims, paired differences, seed shifts; overall verdict), plots (val
-  loss vs log₂ lr per condition; optimum vs x per sweep).
-- `tests/test_hdit_transfer.py` (fast tier): conditions and coordinates; the schedule on a synthetic landscape with
-  the shared proxy and μP's aliasing; the role table above, tensor by tensor; μP init and lr equal to Table 3's at a
-  non-proxy condition and to SP's at the proxy; matched policies in every arm; the engine's refusals; the budget
-  thresholds; refusal of mixed engine trees; a toy run / resume / analyze / plot on synthetic data.
+- Import from `experiments/hf_transfer.py`, never copy: the grid, schedule, fit, slope, gate and claim helpers (`grid_index`, `vertex`, `seed_optimum`, `seed1_grid`, `seed1_optimum`, `plan`, `Fit`, `fit_condition`,
+  `ls_slope`, `arm_stats`, `gate`, `transfer_claim`, `paired_differences`, `seed_shifts`, `lr_factor`,
+  `code_version`). Rename `_write_atomic` / `_json_safe` there to `write_atomic` / `json_safe` and generalise `_drive`
+  to take the execute function, updating its callers (no output change). The `Protocol` here carries the fields
+  those read (`radius`, `extend_by`, `max_extensions`, `max_shifts`).
+- One JSON per run, `runs/o{wo}_m{wm}_do{lo}_dm{lm}_{arm}_k{k}_s{seed}.json`: condition, arm, log₂ lr, seed, steps,
+  val, test, diverged, seconds, commit, dirty flag, `tensor_engine/` tree hash. The schedule is a pure function of
+  the run files (resumable).
+- Refusals: a `protocol.json`, `budget.json` or `engine.txt` that differs from the one in the results directory;
+  runs with different engine trees; the engine refusals above.
 
 ## Change log
 
-(none)
+- Before any run: amended after independent review (items 1–9 and nits): engine pin and coupled entries; engine-only
+  verdicts plus an informative flag; `wm_lm` added; budget drops never touch a gated sweep; (seed, step)-keyed data;
+  Gaussian SP / μP init; engine-vs-μP differences; proxy-noise and below-proxy reporting; wording.
