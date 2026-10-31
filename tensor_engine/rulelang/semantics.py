@@ -13,7 +13,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not, Or,
-               PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Seen, Str, StrIn, Sub, Sum,
+               PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum,
                SumGains, Term, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, ITEMS, STRS, VARS, current_item, slot_index
 
@@ -120,15 +120,7 @@ def _axis(env, attr: str) -> str:
     return env.op.attrs[attr].name
 
 
-def _deviation(env, node) -> list | None:
-    """``ctx.deviation`` of the input and axis a `Deviation` or `Seen` names: None absent, [] exact copies."""
-    axis = _axis(env, node.axis)
-    return env.ctx.deviation(env.op.inputs[node.input], axis)
-
-
 def holds(cond: Cond, env) -> bool:
-    if isinstance(cond, Seen):
-        return _deviation(env, cond) is not None
     if isinstance(cond, DeviatingAlong):
         return env.ctx.deviation_axis == _axis(env, cond.axis)
     if isinstance(cond, Absent):
@@ -318,7 +310,9 @@ def _eval_Fail(node, env) -> list:
 
 
 def _eval_Deviation(node, env) -> list:
-    return _deviation(env, node) or []
+    axis = _axis(env, node.axis)
+    seen = env.ctx.deviation(env.op.inputs[node.input], axis)       # None: absent, []: exact copies
+    return evaluate(node.otherwise, env) if seen is None else seen
 
 
 def _regime_input(node: Regime, op) -> int | None:

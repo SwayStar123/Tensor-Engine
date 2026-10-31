@@ -216,9 +216,13 @@ def groupedBroadcastBackward : Expr :=
 def hyperResidualFeatures : Expr :=
   (.sub (.var .inputSize) (.var .copyAxisSize))
 
+/-- `primitives.hyper_residual.TRAINED` -/
+def hyperResidualTrained : Expr :=
+  (.cat (.input 0) (.change 0))
+
 /-- `primitives.hyper_residual.SEEN_DEVIATION` -/
 def hyperResidualSeenDeviation : Expr :=
-  (.ite (.seen 0 "copy_axis") (.deviation 0 "copy_axis") (.ref "trained"))
+  (.deviation 0 "copy_axis" hyperResidualTrained)
 
 /-- `primitives.hyper_residual.WRITE_CHANGE` -/
 def hyperResidualWriteChange : Expr :=
@@ -238,7 +242,7 @@ def hyperResidualDeviationDelta : Expr :=
 
 /-- `primitives.hyper_residual.DEPTH_DELTA` -/
 def hyperResidualDepthDelta : Expr :=
-  (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.letE "trained" (.cat (.input 0) (.change 0)) (.cat (.sum (.sum (.ref "over_depth") (.var .factor)) hyperResidualWriteChange) (.acting (.cons hyperResidualThrough (.cons (.sum (.ref "over_depth") (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" hyperResidualSeenDeviation .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" (.ref "trained") .nil))) true)) hyperResidualSources))) .nil)) [0] [1] false))))
+  (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.cat (.sum (.sum (.ref "over_depth") (.var .factor)) hyperResidualWriteChange) (.acting (.cons hyperResidualThrough (.cons (.sum (.ref "over_depth") (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" hyperResidualSeenDeviation .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" hyperResidualTrained .nil))) true)) hyperResidualSources))) .nil)) [0] [1] false)))
 
 /-- `primitives.hyper_residual.GRADIENT_MEAN` -/
 def hyperResidualGradientMean : Expr :=

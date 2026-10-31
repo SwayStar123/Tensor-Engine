@@ -44,12 +44,12 @@
                                                   (`PreNorm.opsHalf`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
      transpose, positions, uses, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt), size (opt),
-     depth (opt), stack_depth (opt: any op's `vocabulary._stack_depth`, `_` if input 0 is no stream), normalized, defect (opt), copy_axis (`-`: none) and copy_axis_size (opt),
+     depth (opt), stack_depth (opt: any op's `vocabulary._stack_depth`, `_` if input 0 is no stream), normalized, defect (opt: attrs["defect"], the scale of the mixing's column-sum shortfall, `_` exact), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt: its size),
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), infeat (optList: the last dim's size of each input, `_` if it has no dims), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
-     `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])), deviation_axis and deviation (input 0's deviation along the op's `copy_axis`, read by `Env.copyDeviation`: `_` absent, `exact` exact copies, or a mono).
+     `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])), deviation_axis (`ctx.deviation_axis`, the axis a `deviation`-channel call propagates along, `-` none: read only by `DeviatingAlong`) and deviation (`ctx.deviation(inputs[0], attrs["copy_axis"])` in any channel: `_` absent, `exact` exact copies, or a mono: read by `Deviation`).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),

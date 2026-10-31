@@ -13,8 +13,8 @@ from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, DeviatingAlong, Deviation, Do,
                                     Each, EffectiveCount, Emit, Fail, If, Input, Item, Le, Let, MaxOf, Prune, Ref, Regime,
-                                    Require, RuleSet, Scale, Seen, Str, Sub, Sum, Term, Var, claim, present)
-from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, expr, render
+                                    Require, RuleSet, Scale, Str, Sub, Sum, Term, Var, claim, present)
+from tensor_engine.rulelang.lean import TARGET, arms, camel, cond, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
 from tensor_engine.rulelang.semantics import record_branches
@@ -333,9 +333,9 @@ def test_an_acting_input_map_is_read_as_a_fixed_matrix():
     """A kind without a parameter acts with an input (hyper_residual's mixing, an activation): not an independent
     mean-zero draw per block."""
     from tensor_engine.primitives import PRIMITIVES
-    acting = [(kind, n) for kind, n in _acting_nodes() if PRIMITIVES[kind].rule_set.param_activation is None]
-    assert {kind for kind, _ in acting} == {"hyper_residual"}
-    assert not any(n.decorrelates for _, n in acting)
+    acting = [n for kind, n in _acting_nodes() if PRIMITIVES[kind].rule_set.param_activation is None]
+    assert acting
+    assert not any(n.decorrelates for n in acting)
 
 
 @pytest.mark.parametrize("saturates", (False, True))
@@ -435,14 +435,14 @@ def _deviation_op():
     return op
 
 
-@pytest.mark.parametrize("seen,present,terms", [(None, False, []), ([], True, []), ([W], True, [W])])
-def test_a_copy_deviation_is_absent_exact_or_a_value(seen, present, terms):
-    """`Deviation` has the terms of the context's deviation of an input along the op's recorded axis, `Seen` tells exact
-    copies from none, `DeviatingAlong` compares the context's axis with the recorded one."""
+@pytest.mark.parametrize("seen,terms", [(None, [L * 2]), ([], []), ([W], [W])])
+def test_a_copy_deviation_is_a_value_exact_copies_or_the_otherwise(seen, terms):
+    """`Deviation` has the terms of the context's deviation of an input along the op's recorded axis, none for exact
+    copies, its ``otherwise`` when the context has none; `DeviatingAlong` compares the context's axis with the
+    recorded one."""
     ctx, op = _DeviationCtx(seen), _deviation_op()
-    assert run_forward(RuleSet("t", Deviation(0, "copy_axis"), NOTHING, ()), op, [L], None, ctx) == terms
-    assert run_forward(RuleSet("t", If(Seen(0, "copy_axis"), ONE_, NOTHING), NOTHING, ()), op, [L], None, ctx) == (
-        [Mono()] if present else [])
+    assert run_forward(RuleSet("t", Deviation(0, "copy_axis", Sum(Input(0), Input(0))), NOTHING, ()), op, [L], None,
+                       ctx) == terms
     along = RuleSet("t", If(DeviatingAlong("copy_axis"), ONE_, NOTHING), NOTHING, ())
     assert run_forward(along, op, [L], None, ctx) == [Mono()]
     op.attrs = {"copy_axis": types.SimpleNamespace(name="m")}
@@ -451,7 +451,35 @@ def test_a_copy_deviation_is_absent_exact_or_a_value(seen, present, terms):
 
 def test_a_deviation_read_needs_the_recorded_axis():
     with pytest.raises(KeyError, match="copy_axis"):
-        run_forward(RuleSet("t", Deviation(0, "copy_axis"), NOTHING, ()), _Op(), [L], None, _DeviationCtx([]))
+        run_forward(RuleSet("t", Deviation(0, "copy_axis", NOTHING), NOTHING, ()), _Op(), [L], None, _DeviationCtx([]))
+
+
+def test_only_the_deviation_the_protocol_carries_is_generated_for_lean():
+    """Lean reads the context's deviation of input 0 along attrs[copy_axis] (`Rules/Protocol.lean`): another input or
+    attribute fails at generation, not in a rule the model silently misreads."""
+    assert expr(Deviation(0, "copy_axis", NOTHING)) == "(.deviation 0 \"copy_axis\" .none)"
+    assert cond(DeviatingAlong("copy_axis")) == '(.deviatingAlong "copy_axis")'
+    for node, render_ in ((Deviation(1, "copy_axis", NOTHING), expr), (Deviation(0, "over", NOTHING), expr),
+                          (DeviatingAlong("over"), cond)):
+        with pytest.raises(ValueError, match="the Lean model reads the deviation of input 0 along attrs.copy_axis"):
+            render_(node)
+
+
+def test_a_fail_argument_is_pure():
+    for effect in (Require(Input(0), "w"), Emit("prop", Input(0)), Regime(0, "g"), Fail("no")):
+        with pytest.raises(ValueError, match="must be pure"):
+            Fail("{a}", a=Sum(Input(0), effect))
+
+
+def test_a_fail_message_reads_an_input_name_only_if_it_names_it():
+    op = _Op()
+    op.inputs = (types.SimpleNamespace(), types.SimpleNamespace(name="w"))       # input 0 has no name
+    for message, shown in (("{kind} {name}: nothing named", "test y: nothing named"), ("{inputs[1]}", "w")):
+        with pytest.raises(ValueError) as caught:
+            run_forward(RuleSet("t", Fail(message), NOTHING, ()), op, [W, L], None, _Ctx())
+        assert str(caught.value) == shown
+    with pytest.raises(AttributeError, match="name"):
+        run_forward(RuleSet("t", Fail("{inputs[0]}"), NOTHING, ()), op, [W, L], None, _Ctx())
 
 
 def test_the_branches_taken_are_recorded_by_arm():

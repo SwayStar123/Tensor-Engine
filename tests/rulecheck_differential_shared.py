@@ -538,7 +538,7 @@ class _Context:
         return self._factor
 
     def deviation(self, tensor, axis):
-        return self._deviation if axis == self.deviation_axis else None
+        return self._deviation       # solve's context answers for any (tensor, axis) in every channel
 
 
 def _expected(terms, requires=(), emits=()):
@@ -847,9 +847,8 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
                   "exact": _o(fwd[op.inputs[0]]) if op.inputs else "_",
                   "in": ".".join(str(index[t]) for t in op.inputs) or "-",
                   "stream": _name(graph.stream_of(op.output).name) if op.kind in solve.STREAM_OPS else "_"}
-        if "copy_axis" in op.attrs:     # solve's copy deviations of input 0 along it, read by a rule (`Deviation`)
-            axis = op.attrs["copy_axis"].name
-            fields.update(deviation_axis=axis, deviation=_dev(ctx.deviation(op.inputs[0], axis)))
+        if "copy_axis" in op.attrs:     # solve's copy deviation of input 0 along it, read by a rule (`Deviation`)
+            fields.update(deviation=_dev(ctx.deviation(op.inputs[0], op.attrs["copy_axis"].name)))
         encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
     query = _query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),
                              "ops": ",".join(encoded) or "-"})
@@ -933,10 +932,19 @@ def test_sweep_carries_the_copy_deviations():
     assert all("%20deviation%3D" in q for q in queries)
     assert all(e[1].split()[2] == "conv=1" for e in queries.values())
     assert not _mismatches(queries)
-    dropped = {re.sub(r"%20deviation_axis%3D\w+%20deviation%3D(?:(?!%20|,).)*", "", q): e
+    dropped = {re.sub(r"%20deviation%3D(?:(?!%20|,).)*", "", q): e
                for q, e in queries.items()}
     assert all("deviation" not in q for q in dropped)
     assert _mismatches(dropped)
+
+
+def test_copy_axis_name_is_encoded():
+    """The attribute witnesses cover `copy_axis` through its size; its name reaches the protocol as `copy_axis`, which
+    is what `DeviatingAlong` compares the context's deviation axis with."""
+    op = next(op for op in hyper_residual_graph().ops if op.kind == "hyper_residual")
+    other = next(op for op in GRAPHS["mlp2_relu"]().ops if op.kind == "linear")
+    assert _op_fields(op)["copy_axis"] == op.attrs["copy_axis"].name != "-"
+    assert _op_fields(other)["copy_axis"] == "-"
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
@@ -1671,11 +1679,16 @@ def _hyper_residual_queries() -> dict:
         for changes in (dxs, [dxs[0], None, None, None], [None, dxs[1], None, None]):
             for channel in ("shared", "deviation"):
                 queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes, channel=channel,
-                                             deviation_axis=axis, deviation=[Mono.of(depth=Fraction(-3, 8))]))
+                                             deviation_axis=axis if channel == "deviation" else "",
+                                             deviation=[Mono.of(depth=Fraction(-3, 8))]))
             queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes))
             # exact copies: the mixing change annihilates them
-            queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes, deviation_axis=axis,
-                                         deviation=[]))
+            queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes, deviation=[]))
+            # the context in another flow's deviation channel still answers for the copy axis (as solve's does): the
+            # depth-summed path reads the copy deviation (a value, exact copies, none)
+            for deviation in ([Mono.of(depth=Fraction(-3, 8))], [], None):
+                queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes, channel="deviation",
+                                             deviation_axis="d", deviation=deviation))
         # a write change and a mixing change in each propagated channel
         for changes in ([None, None, Mono.of(batch=Fraction(-1, 4)), None], [None, dxs[1], None, None]):
             for channel in ("prop", "prop_grown"):
@@ -1683,9 +1696,6 @@ def _hyper_residual_queries() -> dict:
         for scale in ("init", "training"):
             queries.update(_direct_query(graph, "hyper_residual", "backward", xs,
                                          assumptions=Assumptions(gradient_scale=scale)))
-        # a deviation along another copy axis takes the depth-summed path
-        queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, channel="deviation",
-                                     deviation_axis="d", deviation=[Mono.of(depth=Fraction(-3, 8))]))
     queries.update(_hyper_residual_defect_queries(xs))
     return queries
 
@@ -2187,6 +2197,8 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
         "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
     }
+    # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
+    # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
     fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant",
               "copy_axis": "copy_axis_size"}
     witnesses = {}

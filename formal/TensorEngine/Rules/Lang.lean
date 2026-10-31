@@ -76,7 +76,7 @@ inductive Expr
   | fail (what : String)
   | regime (operand gain : Expr) (saturates : Bool)
   | emit (channel : String) (e : Expr)
-  | deviation (input : Nat) (axis : String)       -- the context's copy deviation (`Env.copyDeviation`)
+  | deviation (input : Nat) (axis : String) (otherwise : Expr)   -- the context's copy deviation, else `otherwise`
   -- `rulelang.Acting` over a `Cat`'s parts or a present claim's terms: the components listed in `init` / `grown` are
   -- a parameter map's init / grown parts acting on an input change, routed by `actingRoutes`
   | acting (parts : Parts) (init grown : List Nat) (decorrelates : Bool)
@@ -105,7 +105,6 @@ inductive Cond
   | absent (e : Expr)
   | flag (f : Flag)
   | strIn (s : Str) (values : List String)
-  | seen (input : Nat) (axis : String)             -- the context has a copy deviation (`Env.copyDeviation`)
   | deviatingAlong (axis : String)                 -- the context's deviation axis is the recorded one
   | le (a b : Expr)
   | not (c : Cond)
@@ -176,18 +175,17 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .rowsSize => do return [← need env.op.rows "attrs[rows].size"]
   | .copyAxisSize => do return [← need env.op.copyAxisSize "attrs[copy_axis].size"]
 
-/-- `Context.deviation(inputs[input], attrs[axis])` as the protocol carries it: the context's deviation of input 0 along
-    the op's recorded copy axis (`OpInfo.copyAxis`, the `copy_axis` attribute); `none` absent, `some []` exact copies.
-    The protocol's `deviation_axis` is the context's deviation axis in `Channel.DEVIATION` and, in the other channels,
-    the axis the read was recorded along (Python's context answers for any axis); a deviation of any other input or
-    attribute is not carried, and an op without a copy axis has none, both errors. -/
+/-- `Context.deviation(inputs[input], attrs[axis])` as the protocol carries it (`Rules/Protocol.lean`): the context's
+    copy deviation of input 0 along the op's recorded `copy_axis` (`OpInfo.copyAxis`) in every channel; `none` absent,
+    `some []` exact copies. Any other input or attribute is not carried, and an op without a copy axis has none: errors. -/
 def Env.copyDeviation (env : Env) (input : Nat) (axis : String) : RuleM (Option (List Exp)) := do
   if input != 0 || axis != "copy_axis" then
     throw s!"deviation of input {input} along attrs[{axis}]: the protocol carries input 0 along attrs[copy_axis] only"
   if env.op.copyAxis.isEmpty then throw "attrs[copy_axis]"
-  return if env.ctx.deviationAxis == env.op.copyAxis then env.ctx.deviation.map Option.toList else Option.none
+  return env.ctx.deviation.map Option.toList
 
-/-- `DeviatingAlong`: the context's deviation axis is the op's recorded copy axis (`attrs[axis]`, as `copyDeviation`). -/
+/-- `DeviatingAlong`: the context's deviation axis (`Ctx.deviationAxis`, the channel `deviation`'s) is the op's recorded
+    `copy_axis` (`attrs[axis]`, as `copyDeviation`). -/
 def Env.deviatingAlong (env : Env) (axis : String) : RuleM Bool := do
   if axis != "copy_axis" then throw s!"attrs[{axis}] is not carried by the protocol (only attrs[copy_axis])"
   if env.op.copyAxis.isEmpty then throw "attrs[copy_axis]"
@@ -354,7 +352,10 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     if saturates then requireLe (x.add g) Exp.one
     return []
   | .emit channel e => do emitAll channel (← eval env e); return []
-  | .deviation input axis => do return (← env.copyDeviation input axis).getD []
+  | .deviation input axis otherwise => do
+    match ← env.copyDeviation input axis with
+    | some seen => return seen
+    | Option.none => eval env otherwise
   | .acting parts init grown decorrelates => do actOn env.ctx.channel init grown decorrelates (← evalParts env 0 parts)
   | .actingClaim c args init grown decorrelates => do
     actOn env.ctx.channel init grown decorrelates (← claimComponents c (← evalArgs env args))
@@ -397,7 +398,6 @@ def holds (env : Env) : Cond → RuleM Bool
   | .absent e => do return (← eval env e).isEmpty
   | .flag f => pure (env.flag f)
   | .strIn s values => do return values.contains (← env.str s)
-  | .seen input axis => do return (← env.copyDeviation input axis).isSome
   | .deviatingAlong axis => env.deviatingAlong axis
   | .le a b => do
     let x ← oneTerm (← eval env a)

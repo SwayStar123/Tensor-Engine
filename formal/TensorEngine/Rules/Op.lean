@@ -76,7 +76,7 @@ structure OpInfo where
   slots : List String := []          -- delta_rule: input roles, in input order
   memory : Option Exp := none        -- delta_rule: effective remembered positions
   erase : Bool := false              -- delta_rule: enable the rank-one erasure
-  copyAxis : String := ""            -- attrs["copy_axis"].name, the copy axis the op reads deviations along ("": none)
+  copyAxis : String := ""            -- attrs["copy_axis"].name: the dim an op records as its copy axis ("": none)
   copyAxisSize : Option Exp := none  -- attrs["copy_axis"].size
   defect : Option Exp := none        -- hyper_residual: scale of the mixing's column-sum shortfall (none: exact)
   insertsConstant : Bool := false    -- spatial_transform: padding inserts a nonzero constant
@@ -89,8 +89,10 @@ structure Ctx where
   channel : String := "shared"
   factor : Option Exp := none
   exact : Option Exp := none
+  /-- `ctx.deviation_axis`: the copy axis a `Channel.DEVIATION` call propagates along ("": none), read by `DeviatingAlong`. -/
   deviationAxis : String := ""
-  /-- `ctx.deviation(stream, deviationAxis)`: `none` absent, `some none` exact copies, `some (some e)` deviation `e`. -/
+  /-- `ctx.deviation(inputs[0], attrs["copy_axis"])`: `none` absent, `some none` exact copies, `some (some e)` deviation
+      `e`; read by `Deviation` whatever `deviationAxis` is. -/
   deviation : Option (Option Exp) := none
 
 end TensorEngine.Rules

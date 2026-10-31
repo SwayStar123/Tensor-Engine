@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not, Or,
-               PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Seen, Str, StrIn, Sub, Sum,
+               PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum,
                SumGains, Term, Unit, UpdateGains, Var, walk)
 
 LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
@@ -22,6 +22,14 @@ def camel(name: str) -> str:
 
 def _string(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _modelled_axis(input: int, axis: str) -> None:
+    """The protocol carries the context's deviation of input 0 along the op's `copy_axis` (`Rules/Protocol.lean`): no
+    other read can be run by the Lean model."""
+    if (input, axis) != (0, "copy_axis"):
+        raise ValueError(f"the Lean model reads the deviation of input 0 along attrs[copy_axis], not of input {input} "
+                         f"along attrs[{axis}]")
 
 
 def str_(s) -> str:
@@ -101,7 +109,8 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Fail):
         return f"(.fail {_string(n.what)})"
     if isinstance(n, Deviation):
-        return f"(.deviation {n.input} {_string(n.axis)})"
+        _modelled_axis(n.input, n.axis)
+        return f"(.deviation {n.input} {_string(n.axis)} {expr(n.otherwise, names)})"
     if isinstance(n, Regime):
         operand = ("(.orElse (.var .sigma) (.var .grown))" if n.input_index is None
                    else expr(Item("input", n.input_index)) if isinstance(n.input_index, str)
@@ -145,9 +154,8 @@ def cond(c, names: dict | None = None) -> str:
         return f"(.absent {expr(c.e, names)})"
     if isinstance(c, Flag):
         return f"(.flag .{camel(c.name)})"
-    if isinstance(c, Seen):
-        return f"(.seen {c.input} {_string(c.axis)})"
     if isinstance(c, DeviatingAlong):
+        _modelled_axis(0, c.axis)
         return f"(.deviatingAlong {_string(c.axis)})"
     if isinstance(c, StrIn):
         return f"(.strIn {str_(c.s)} [{', '.join(map(_string, c.values))}])"

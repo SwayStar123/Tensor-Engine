@@ -1,4 +1,5 @@
 from tests.rulecheck_differential_shared import (
+    test_copy_axis_name_is_encoded,
     test_each_propagated_channel_is_its_own_query,
     test_comparison_sees_the_grown_map_channel,
     test_sweep_compares_both_stream_values,

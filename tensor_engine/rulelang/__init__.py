@@ -181,17 +181,21 @@ class Fail(Expr):
     args: tuple[tuple[str, Expr], ...]
 
     def __init__(self, what: str, **args: Expr):
+        for name, e in args.items():
+            effects = {type(n).__name__ for n in walk(e) if isinstance(n, (Acting, Emit, Fail, Regime, Require))}
+            if effects:
+                raise ValueError(f"Fail argument {name} must be pure, not {sorted(effects)}")
         object.__setattr__(self, "what", what)
         object.__setattr__(self, "args", tuple(args.items()))
 
 
 @dataclass(frozen=True, eq=False)
 class Deviation(Expr):
-    """The terms of the context's deviation of input ``input`` from its copies along the axis the op records as the dim
-    in its attribute ``axis`` (`Context.deviation`): none for exact copies and when the context has none (`Seen` tells
-    them apart)."""
+    """The terms of the context's deviation of input ``input`` from its copies along the axis the op records as the dim in
+    its attribute ``axis`` (`Context.deviation`): none for exact copies; ``otherwise`` when the context has no deviation."""
     input: int
     axis: str
+    otherwise: Expr
 
 
 @dataclass(frozen=True, eq=False)
@@ -309,14 +313,6 @@ class StrIn(Cond):
 
 def str_eq(s, value: str) -> StrIn:
     return StrIn(s, (value,))
-
-
-@dataclass(frozen=True, eq=False)
-class Seen(Cond):
-    """The context has a deviation of input ``input`` along the axis recorded in attribute ``axis`` (`Deviation`), of
-    exact copies or a value."""
-    input: int
-    axis: str
 
 
 @dataclass(frozen=True, eq=False)

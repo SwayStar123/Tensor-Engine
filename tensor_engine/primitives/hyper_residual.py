@@ -11,7 +11,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong, Deviation, Do,
-                        Fail, If, Input, Le, Let, MaxOf, Not, Ref, Require, Seen, Str, Sub, Sum, SumGains, Var,
+                        Fail, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains, Var,
                         aligned_gain, claim, present, present_, str_eq, trained_common)
 from .base import ALL, Primitive, mix, passes
 
@@ -32,8 +32,9 @@ STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
 DEPTH, DEFECT, STREAMS = Attr("depth"), Attr("defect"), Var("copy_axis_size")
 FEATURES = Sub(Var("input_size"), STREAMS)         # the stream's coordinates per copy
 AXIS = "copy_axis"                                  # the attribute that records the stream axis
-# the stream's deviation from its copies in the context: that of `copies` for a stream on a copy flow, else the stream
-SEEN_DEVIATION = If(Seen(0, AXIS), Deviation(0, AXIS), Ref("trained"))
+TRAINED = Cat(STREAM, DX)                           # the stream after the step
+# the stream's deviation from its copies after the step: that of `copies` for a stream on a copy flow, else the stream
+SEEN_DEVIATION = Deviation(0, AXIS, TRAINED)
 TRAINING = str_eq(Str("gradient_scale"), "training")
 # one block's write: the change of the product of the write vector and the branch (claims.MUL_DELTA)
 WRITE_CHANGE = present("MUL_DELTA", a=WRITE, da=Change(2), b=BRANCH, db=Change(3))
@@ -58,10 +59,10 @@ DEVIATION_DELTA = Cat(THROUGH, Sum(K, WRITE_CHANGE), mixed(DX, STREAM))
 # for a stream on a copy flow, else the stream) and on its mean through the column sums; the transport is by the
 # mixing's init part, a fixed matrix rather than an independent mean-zero draw, so it keeps the incoming channel
 # (the mixing's own change is the grown map)
-DEPTH_DELTA = Let("over_depth", SumGains(DEPTH, Str("depth_how")), Let("trained", Cat(STREAM, DX), Cat(
+DEPTH_DELTA = Let("over_depth", SumGains(DEPTH, Str("depth_how")), Cat(
     Sum(Ref("over_depth"), K, WRITE_CHANGE),
-    Acting(Cat(THROUGH, Sum(Ref("over_depth"), mixed(SEEN_DEVIATION, Ref("trained")))),
-           init=(0,), grown=(1,), decorrelates=False))))
+    Acting(Cat(THROUGH, Sum(Ref("over_depth"), mixed(SEEN_DEVIATION, TRAINED))),
+           init=(0,), grown=(1,), decorrelates=False)))
 # the mixing's and write's gradients: sums over the stream's feature coordinates (claims.COEFFICIENT_GRADIENT)
 GRADIENT_MEAN = trained_common(FEATURES, "independent")
 

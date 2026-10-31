@@ -348,10 +348,11 @@ def test_hyper_residual_drives_rule(monkeypatch):
 def test_rules_read_these_claims():
     from tensor_engine.primitives import PRIMITIVES
     used = set(PRIMITIVES["mix"].claims) | set(PRIMITIVES["sinkhorn"].claims) | set(PRIMITIVES["hyper_residual"].claims)
-    from tensor_engine.claims import CLAIMS as ALL
     area = {c.name.upper() for c in CLAIMS}
-    # the rule sets also read other areas' claims (the product change, the sum gains)
-    assert used & area == area and used <= {name.upper() for name in ALL}
+    # what they read outside the area: the product change (Elementwise) and the sum gains (Sums), through shared helpers
+    outside = used - area
+    assert outside == {"MUL_DELTA", "EQUICORRELATED_SUM"}
+    assert used - outside == area
 
 
 def test_attains_entries_name_known_claims():
