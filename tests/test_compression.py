@@ -17,7 +17,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import MASKED
+from tensor_engine.primitives.base import MASKED, ZERO
 from tensor_engine.primitives.keymask import SELECTION_FIXED, Visibility, keymask, objective, visible
 from tensor_engine.primitives.pool import SPREAD_POOLING, pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
@@ -389,6 +389,28 @@ def test_only_a_positive_recorded_scaling_keeps_a_restriction():
     del scale.attrs["table_value"]
     scale.attrs["buffer"] = "factors"                       # a buffer's entries (and signs) are not recorded
     assert not keeps()
+
+
+def test_a_finite_recorded_scaling_keeps_zero_weights():
+    g, masked, _, _, _ = _window_graph()
+    scale = g.scale(g.softmax(masked, "window", mask="none"), Mono(), "scaled").producer
+    keeps = lambda: of(scale).keeps_hidden(scale, ZERO)      # noqa: E731
+    scale.attrs["base_factor"] = -1.0                       # 0 times a finite factor of either sign stays 0
+    assert keeps()
+    scale.attrs["table_value"] = [[0.5, 0.0]]
+    assert keeps()
+    scale.attrs["base_factor"] = float("inf")               # 0 inf is NaN
+    assert not keeps()
+    scale.attrs["base_factor"] = 1.0
+    scale.attrs["table_value"] = [[0.5, float("nan")]]
+    assert not keeps()
+
+
+def test_a_score_bias_refuses_scores_in_a_physical_layout():
+    g, masked, _, _, heads = _window_graph(Mono())
+    masked.layout = ("batch", Mono(), heads)                 # a recorded executor order other than the pairwise one
+    with pytest.raises(ValueError, match="scores in the physical layout"):
+        g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[0, 1], [1, 0]], (heads,))
 
 
 @pytest.mark.parametrize("rows,index,message", [

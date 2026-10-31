@@ -412,7 +412,8 @@ class Primitive:
 
     def keeps_hidden(self, op: Op, hidden: str) -> bool:
         """Whether a restricted input's entries held at ``hidden`` stay so held and the others stay off it, so its
-        `KeyRestriction` passes through; the rules assume finite activations and parameters."""
+        `KeyRestriction` passes through (a multiplier of exactly 0 also zeroes visible weights: the count is then an
+        upper bound); the rules assume finite activations and parameters."""
         return False
 
     def visible_keys(self, op: Op) -> KeyRestriction | None:
