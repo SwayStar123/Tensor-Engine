@@ -80,6 +80,11 @@ class Filter:
         return Filter(tuple(taps), tuple(tails))
 
     @property
+    def dc_gain(self) -> float:
+        """sum_k h_k = sum(taps) + sum_i c_i r_i / (1 - r_i): the response to a constant input."""
+        return sum(self.taps) + sum(c * r / (1 - r) for c, r in self.tails)
+
+    @property
     def slowest(self) -> float:
         """The largest tail ratio |r| (0: a finite filter): the filter's memory is ~1 / (1 - slowest) steps."""
         return max((abs(r) for _, r in self.tails), default=0.0)

@@ -56,22 +56,33 @@ LINEAR_MEAN_DECOMPOSITION = Claim(
 """,
 )
 
+def _ledger(constants, *, filt) -> float:
+    """The constant for ``filt`` (`linear_filter.Filter`, L = len(taps), rho_i = |r_i|): sum_{k < L} k |h_k| +
+    sum_i |c_i| rho_i^L (L (1 - rho_i) + rho_i) / (1 - rho_i)^2, equal to sum_k k |h_k| when the tails' terms past
+    the taps share a sign (one tail, or same-sign c_i with positive r_i), an upper bound otherwise."""
+    L = len(filt.taps)
+    head = sum(k * abs(filt(k)) for k in range(L))
+    return head + sum(abs(c) * abs(r) ** L * (L * (1 - abs(r)) + abs(r)) / (1 - abs(r)) ** 2 for c, r in filt.tails)
+
+
 LEDGER_BOUND = Claim(
     name="momentum_ledger",
-    used_by="capture.certificates (the persistence obligation's constant mu^2 / (1 - mu), `ledger`)",
-    statement="Nesterov momentum leakage outside the current input frame satisfies the stated ledger bound.",
+    used_by="capture._persistence (the persistence obligation's constant for the executed filter normalised to unit "
+            "DC gain)",
+    statement=("Momentum leakage outside the current input frame: for any filter of leading taps plus geometric tails, "
+               "a projection of the filtered gradient sequence whose old gradients leak by their accumulated input "
+               "drift is bounded by the filter's weighted sum sum_k k |h_k| (bounded in closed form) times max q max d."),
     terms=(),
+    evaluator=_ledger,
     lean_identity="""
-∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (μ qmax dmax : ℝ) (T : ℕ) (G : ℕ → E) (P : E →ₗ[ℝ] E)
-    (q d : ℕ → ℝ), 0 ≤ μ → μ < 1 →
-  (1 - μ) • (G T + μ • ∑ s ∈ Finset.range (T + 1), μ ^ (T - s) • G s)
-      = (1 - μ) • G T + μ • ∑ s ∈ Finset.range (T + 1), ((1 - μ) * μ ^ (T - s)) • G s ∧
-  (P (G T) = 0 → (∀ s ∈ Finset.range (T + 1), ‖P (G s)‖ ≤ q s * ∑ k ∈ Finset.Ioc s T, d k) →
-    ‖P ((1 - μ) • G T + μ • ∑ s ∈ Finset.range (T + 1), ((1 - μ) * μ ^ (T - s)) • G s)‖
-      ≤ μ * ∑ s ∈ Finset.range (T + 1), (1 - μ) * μ ^ (T - s) * (q s * ∑ k ∈ Finset.Ioc s T, d k)) ∧
-  ((∀ s, 0 ≤ q s ∧ q s ≤ qmax) → (∀ k, 0 ≤ d k ∧ d k ≤ dmax) →
-    μ * ∑ s ∈ Finset.range (T + 1), (1 - μ) * μ ^ (T - s) * (q s * ∑ k ∈ Finset.Ioc s T, d k)
-      ≤ μ ^ 2 / (1 - μ) * qmax * dmax)
+∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (L n T : ℕ) (f : ℕ → ℝ) (c r : Fin n → ℝ) (qmax dmax : ℝ)
+    (G : ℕ → E) (P : E →ₗ[ℝ] E) (q d : ℕ → ℝ),
+  let h : ℕ → ℝ := fun k => f k + if 1 ≤ k then ∑ i, c i * r i ^ k else 0
+  (∀ s ∈ Finset.range (T + 1), ‖P (G s)‖ ≤ q s * ∑ k ∈ Finset.Ioc s T, d k) →
+  (∀ k, L ≤ k → f k = 0) → (∀ i, |r i| < 1) → (∀ s, 0 ≤ q s ∧ q s ≤ qmax) → (∀ k, 0 ≤ d k ∧ d k ≤ dmax) →
+  ‖P (∑ s ∈ Finset.range (T + 1), h (T - s) • G s)‖
+    ≤ (∑ k ∈ Finset.range L, (k : ℝ) * |h k| +
+        ∑ i, |c i| * |r i| ^ L * (L * (1 - |r i|) + |r i|) / (1 - |r i|) ^ 2) * qmax * dmax
 """,
 )
 
@@ -118,11 +129,6 @@ TIED_COHERENCE = Claim(
   0 < ∑ i, ∑ j, (2 * G i j) * u i j
 """,
 )
-
-
-def ledger(mu: float) -> float:
-    """`LEDGER_BOUND` (3)'s constant mu^2 / (1 - mu): old momentum's leak per unit q d / F."""
-    return mu ** 2 / (1 - mu)
 
 
 CLAIMS: tuple[Claim, ...] = (

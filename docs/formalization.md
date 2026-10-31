@@ -246,8 +246,10 @@ Statement review (what each says; what it does not):
 - [x] Momentum ledger (`momentum_ledger`) and weighted Kantorovich (`depth_cone`)
 - Statement review (what each says; what it does not): `capture_frame` and `capture_descent` are about the executed op.
   The key null's parts (2)-(3) take the textbook VJP as given (it is not derived from the executed op's derivative).
-  `momentum_ledger` is about an abstract normed space and projection; its part (1) is an algebraic identity, and with
-  eps > 0 the two normalisations differ. `depth_cone` is a pure inequality; connecting the executed update to the
+  `momentum_ledger` is about an abstract normed space and projection, for any taps-plus-geometric-tails filter from a
+  zero state (its closed-form constant is sum_k k |h_k| when the tails share a sign past the taps, an upper bound
+  otherwise); the unit-DC-gain normalisation and F are the engine's stated premise, and with eps > 0 the executed and
+  stated normalisations differ. `depth_cone` is a pure inequality; connecting the executed update to the
   residual tangent, its sign and support, and its PSD-kernel conditioning remain stated. Rule B's centred-gradient
   identity and bound are also stated, not derived. The engine prints the frame and descent constants in its
   certificates; no coefficient depends on them. Open: these witnesses and a population frame gap from the graph.

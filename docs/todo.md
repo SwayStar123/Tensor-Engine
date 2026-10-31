@@ -965,7 +965,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       beta3_1)), which `first_step` is not given.
     - Capability loss: Adafactor's `first_step` / `action_ratio` raise for factored estimators on matrices with more
       than one use (master's entrywise reading gave Adam's).
-    - The capture ledger is certified for Nesterov filters only; `sum_k k |h_k|` for general filters needs a Lean proof.
+    - The capture ledger bounds each filter from a zero state; MARS's uncorrected first step adds `-gain f_T G_0`, a
+      decaying term the ledger states but does not bound.
     - Lean: no claims yet. Candidates: the trust-ratio norm identity, the rank-one exactness of the factored second
       moment, the AdEMAMix per-step bound, the MARS-approx kernel identity.
     - Capture certificates read `Transform.keeps_row_space`; a manifold's tangent projection (`Sphere(MUON)`, per
