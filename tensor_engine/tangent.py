@@ -137,7 +137,8 @@ def normal(w, constraint: str | None, per: str, side: str) -> Normal:
         if rounding >= 1:
             raise ValueError(f"a tangent step on a Stiefel manifold needs W^T W well conditioned (eigenvalues "
                              f"{d.min().item():.3g} .. {d.max().item():.3g}, rank deficient or the projection's "
-                             f"rounding bound (m + k) eps cond = {rounding:.3g} >= 1: no tangent part is determined)")
+                             f"rounding bound (m + k) eps cond = {rounding:.3g} >= 1 in {w.dtype}: no tangent part is "
+                             "determined)")
         scale = d[:, None] + d[None, :]
         return Normal(lambda a: w @ (v @ ((v.T @ (w.T @ a + a.T @ w) @ v) / scale) @ v.T), rounding)
     if per == "matrix":

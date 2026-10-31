@@ -14,8 +14,8 @@ at most that is undetermined and takes a zero step; the gradient's own dtype rou
 the normal space takes a unit step along its eps32 tangent part) and ``tangent_u``, ADMM's multiplier for the next
 step's warm start (one more matrix per parameter). In a max of uses' norms the gap is the governing use's ball's and
 the step is then rescaled into every use's ball, `tangent.UnitBall.within_uses`), and ``out_ndim``: how many leading
-dims are output dims (the rest are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model)
-matrix; ``side``: for per="row", which vectors are unit: "in" (fan-in vectors, rows) or "out" (fan-out
+dims are output dims (the rest are the fan-in), so a (heads, head_dim, d_model) weight is treated as a
+(heads * head_dim, d_model) matrix; ``side``: for per="row", which vectors are unit: "in" (fan-in vectors, rows) or "out" (fan-out
 vectors, columns). nGPT normalises the vectors along the model (residual stream) dimension, which is
 the fan-in of W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.
 ``constraint`` (default None): "stiefel" (a per-matrix sphere whose matrix keeps all singular values equal, retracted by

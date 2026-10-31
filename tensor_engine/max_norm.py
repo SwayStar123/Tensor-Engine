@@ -169,17 +169,16 @@ def _unit_frobenius(g):
 
 
 def operator_norm(x):
-    """The top singular value of the matrix ``x``, in float64: x scaled by its largest entry (no overflow or underflow
-    of the squares), the root of its Gram matrix's top eigenvalue on the smaller side (exact to rounding, relative to
-    itself), scaled back. Cheaper than an SVD, most for wide blocks: 1.2-1.35x on square or moderate shapes, 4-9x at
-    128 x 32000 (single thread)."""
+    """The top singular value of the matrix ``x``, in float64: the root of its Gram matrix's top eigenvalue on the
+    smaller side (exact to rounding, relative to itself), x first scaled by its largest entry where that lies outside
+    [1e-100, 1e100] (the squares would leave float64's range). No host sync: it runs under vmap."""
     import torch
     x = x.double()
-    peak = x.abs().max()
-    scale = torch.where(peak > 0, peak, torch.ones_like(peak))
+    peak = torch.maximum(x.max(), -x.min())
+    scale = torch.where((peak >= 1e-100) & (peak <= 1e100) | (peak == 0), torch.ones_like(peak), peak)
     x = x / scale
     gram = x @ x.T if x.shape[0] <= x.shape[1] else x.T @ x
-    return torch.linalg.eigvalsh(gram)[-1].clamp_min(0).sqrt() * peak
+    return torch.linalg.eigvalsh(gram)[-1].clamp_min(0).sqrt() * scale
 
 
 def _value(a: Atom, x):

@@ -283,6 +283,16 @@ def test_a_stiefel_point_whose_rounding_bound_reaches_one_raises_not_steps_zero(
     assert state["tangent_share"] > state["tangent_rounding"] and BALLS[3].norm(step) == pytest.approx(1, abs=1e-12)
 
 
+def test_a_float32_point_raises_at_its_work_dtype_s_rounding_bound():
+    """A float32 parameter's ADMM iterates run on a float32 projection, whose bound (m + k) eps32 cond reaches 1 at
+    cond 1e6 where float64's is 4e-9: the raise names the work dtype."""
+    w = _conditioned(1e6)
+    g = torch.randn(8, 8, generator=torch.Generator().manual_seed(1), **DOUBLE)
+    assert normal(w, "stiefel", "matrix", "in").rounding < 1e-8
+    with pytest.raises(ValueError, match=r">= 1 in torch\.float32"):
+        steepest(g.float(), w.float(), BALLS[0], "stiefel", "matrix", "in", 1e-3, 10, {})
+
+
 # ----- execution in EngineOptimizer ----------------------------------------------------------------------------
 
 def _group(p, direction, constraint, per="matrix", side="in", lr=0.05, **extra):
