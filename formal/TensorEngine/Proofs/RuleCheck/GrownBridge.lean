@@ -144,10 +144,7 @@ theorem grownDelta_concat {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
   intro es hes s ts s' h
   cases hes with
   | @cons _ x _ xr _ _ =>
-    rw [show delta op (x :: xr) ((x :: xr).map fun _ => none) (some ⟨some σ, some g, none⟩)
-        { ctx with channel := "shared" } = eval { op, xs := x :: xr, dxs := (x :: xr).map fun _ => none,
-          p := some ⟨some σ, some g, none⟩, ctx := { ctx with channel := "shared" } } Gen.concat.delta by
-        simp [delta, hk], concat_delta_absent _ (by simp)] at h
+    rw [delta_concat_eval op hk, concat_delta_absent _ (by simp)] at h
     split at h
     swap
     · cases h
