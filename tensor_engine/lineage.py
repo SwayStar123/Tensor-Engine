@@ -58,11 +58,6 @@ def spread(lineage: dict, dims) -> dict:
             for name, pieces in lineage.items()}
 
 
-def widened(pieces: frozenset, dims) -> frozenset:
-    """One piece by which every entry of a tensor of ``dims`` reads every entry of the source (it meets any piece)."""
-    return frozenset({Piece(Frame(()), whole(dims), (), False, None, any(p.coupled for p in pieces))})
-
-
 def coupled(lineage: dict) -> dict:
     """Every entry having passed a statistic over a fixed-size group of entries."""
     return {name: frozenset(replace(p, coupled=True) for p in pieces) for name, pieces in lineage.items()}

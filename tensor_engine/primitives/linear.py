@@ -133,7 +133,7 @@ class Linear(Primitive):
         update = ()
         if assumptions is not None and rules.param_structure(op, assumptions) == Structure.SIGN:
             update = (TESTED_USE_NONCANCELLATION,) + ((ROUTED_SIGN_COHERENCE,) if "support_over" in op.attrs else ())
-        if op.param.zero_init:
+        if provenance.zero_at_init(op.param):
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
         forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
@@ -276,7 +276,8 @@ class Linear(Primitive):
         return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
 
     def change_coherence(self, op, trained, assumptions):
-        if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.zero_init:
+        zero = provenance.zero_at_init(op.param)
+        if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or zero:
             return None
         x = op.inputs[0].name
         derived = "built" if trained[x] else "independent"

@@ -1450,6 +1450,13 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         Besides ``assumptions``, the result records assumptions declared by each
         transform selected from parameter geometry; no role or name selects a rule.
     """
+    from .provenance import memoized     # cycle: provenance imports solve
+    with memoized(dict(init or {})):     # the parameters' stated conditions read the derivation's zero set
+        return _derive_for(graph, optimizer, assumptions, init_independent_of, init)
+
+
+def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+                init: dict[str, Mono | str] | None) -> Derivation:
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))

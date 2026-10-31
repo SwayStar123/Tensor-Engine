@@ -261,8 +261,7 @@ class DeltaRule(Primitive):
         if q is k:
             reason = "an operand with itself"
         elif coherent:
-            shared = [key for key in provenance.shared_sources(pq, pk) if not key.endswith(provenance.OWN)]
-            reason = "q and k share " + (", ".join(shared) if shared else "no random source (deterministic)")
+            reason = provenance.coherent_reason("q and k", s["q"], s["k"], sweep.out.pretrained)
         else:
             reason = "odd under " + ", ".join(provenance.odd_sources(pq, pk))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason,
