@@ -368,8 +368,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates,
           horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit
           dimension factors; then compose with the block bound and give a nonzero growing-depth witness;
+        - stream's init-map part (prop) at alpha = 1: `prenorm_stream_init_part_one` bounds it by depth^-1/2 under
+          the blocks' sign symmetry only (Adam, Muon; not the gain stacks). Open: a nondegenerate witness that the residual's depth^-1/2 is attained
+          (independent last matrices), and a certificate for gradient histories;
         - engine (P0.7.4 partial; init-map / grown-map routing done). Open: derive the near-identity premise
-          (`grown-map near identity`) from the residual transform; check it in hyper_residual and depth_push, which
+          (`grown-map near identity`) from the residual transform; derive `ngpt_sphere_bounds_blocks`' `hcheck_c` from
+          the strict run's `GROWN_RESPONSE` require (it is re-decided there); check it in hyper_residual and depth_push, which
           sum grown-map changes coherently without it; the propagated-channel policy for gradient histories beyond
           one step; attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. The
           residual's near-identity row bounds the action by the incoming stream change, which the LP holds only as an

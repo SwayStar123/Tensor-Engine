@@ -13,11 +13,11 @@
      hypotheses (d = depth, ce = be = depth^-1: the learned step's scale, the normalised branch's relative gain Θ(1),
      eb = 1).
 
-   What the model does not certify: the condition Σ c_l = O(1) (d + ce ≤ 0) is not one of the engine's checks. The
-   model's residual depth bound is about the forward scales at init, and its prop channel sums the blocks'
-   propagated changes through the init maps incoherently (depth^1/2); the coherent sum the induction needs is checked here separately (for
-   nGPT: depth · depth^-1 = 1). The lower bound on the embedding path's change (`hhead_low`) is a nondegeneracy claim
-   the rule-level propagation does not provide either. -/
+   The near-identity condition Σ c_l = O(1) (d + ce ≤ 0) is the engine's own check: the residual's grown-map rule
+   (`primitives.residual.GROWN_RESPONSE`) requires each block's grown-map action at most L^-1 relative to its incoming
+   stream change, and the strict run fails otherwise. This file does not derive `hcheck_c` from that run's require:
+   it decides the same inequality again on nGPT's exponents (depth · depth^-1 = 1). The lower bound on the embedding
+   path's change (`hhead_low`) is a nondegeneracy claim the rule-level propagation does not provide. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.ConcreteNgpt
 
@@ -68,7 +68,12 @@ theorem rpow_le_of_le_check (hr : ∀ a, 0 ≤ r a) {e g : Exp} (h : e.le g = tr
     a stream merges into prop_grown), and the head output's real change, read in prop_grown (none in prop), is the
     stream's change at some block. Given the depth-sum checks d + ce ≤ 0 and d + be ≤ eb (decided by computation) and
     the head's input change bounded below at eb, the head satisfies `StreamClaims`, with the stream's change bounded
-    by a constant times the input's. -/
+    by a constant times the input's.
+    The head's prop entry is ASSUMED zero (`hzero`), not derived: the one amplitude a_l does not separate the change
+    through the blocks' init maps from the change through their grown maps, so it cannot show the former absent or
+    bound it in prop; that needs a two-amplitude recurrence (one per channel, the init maps' part feeding the grown
+    maps' part). For the same reason the theorem does not apply when the head's input carries a prop change: `ha0`
+    and `hhead_low` read only its other channels. -/
 theorem streamClaims_of_blocks (hr : ∀ a, 0 ≤ r a) {qx qy : ChangeQ} {d ce be eb : Exp}
     (hcheck_c : (d.add ce).le one = true) (hcheck_b : (d.add be).le eb = true)
     (Lb : ℝ → ℕ) (a c b : ℝ → ℕ → ℝ) (KL Kc Kb K0 : ℝ) (hKL : 0 ≤ KL) (hKc : 0 ≤ Kc) (hKb : 0 ≤ Kb)
