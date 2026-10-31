@@ -685,14 +685,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`Primitive.dependence`) but that share a source entry are found on every graph (`provenance.correlated_operands`,
        one parity / lineage sweep); their exponents rest on the stated non-cancellation, every constant read from their
        independence (init moments, unit scaling, first step) rejects, and an average of dependent entries over a growing
-       count is refused. Open: covariance rules for correlated operands (ReLU² as `u * u`, `h * sigmoid(h)` GLUs, K = V
-       attention, coherent contractions), the update part's lineage (first-step operands built from updates), exact
-       cancellation (`proj(h) - proj(h)` makes the non-cancellation assumption false, undetected), random-query tied depth
-       reads (still stated UNCORRELATED and averaged as independent by `param_activation`: `Primitive.stated` cannot see the
-       derivation's correlated records), and unit scaling of
-       tied embeddings (refused: the head's own-row term adds d/V to its mean square, about 25% at d = 8192, V = 32k;
-       needs an own-component constant rule). Exact treatment needs stochastic source correlations, position-dependent
-       variance and nonmatching coordinate maps.
+       count is refused. A correlated op that is a scalar function of one zero-mean tensor (every kinked activation's input
+       affine in it: ReLU² as `u * u`, `x + gelu(x)`) gets its init moment under the activations' Gaussian law
+       (`scalar_maps`). Open: correlated operands through a non-elementwise op (`x * rms_norm(x)`, K = V attention,
+       coherent contractions), a kink after a non-affine map, first-step constants of correlated ops, the update part's
+       lineage (first-step operands built from updates), exact cancellation (`proj(h) - proj(h)` makes the
+       non-cancellation assumption false, undetected), random-query tied depth reads (still stated UNCORRELATED:
+       `Primitive.stated` cannot see the found records), and unit scaling of tied embeddings (refused: the head's own-row
+       term adds d/V to its mean square, about 25% at d = 8192, V = 32k). Exact treatment needs stochastic source
+       correlations, position-dependent variance and nonmatching coordinate maps.
        Remove opt-outs after exact execution is supported.
        Open rejections of norms over executed axes: their TP limit (physical-axis l2, BatchNorm), the init prediction
        and first-step coefficients of BatchNorm (rms / layer over executed axes), the TP limit of a clamped l2 whose
