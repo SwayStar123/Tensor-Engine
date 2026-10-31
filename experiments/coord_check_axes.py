@@ -281,8 +281,10 @@ def condition_lines(arm, condition, records, flags):
                          f"{sum(failing[n].noise_limited for n in failing)} noise-limited); "
                          f"without depth-scaled: {len(failing) - len(flagged)}")
             if arm == "engine":
+                others = [describe(n, f, flags) for n, f in failing.items() if n not in flags and f.status == "fit"]
+                lines.append("    failing, not depth-scaled: " + ("; ".join(others) or "none"))
                 lines.append("    criterion: " + ("PASS" if not failing else "FAIL")
-                             + ("; PASS without depth-scaled" if len(failing) == len(flagged) else ""))
+                             + ("; PASS without depth-scaled" if failing and len(failing) == len(flagged) else ""))
             lines.append("    focus: " + "; ".join(describe(n, fits[n], flags) for n in FOCUS if n in fits))
             unfit = [describe(n, f, flags) for n, f in failing.items() if f.status != "fit"]
             if unfit:
@@ -294,7 +296,8 @@ def analysis_text(records, engine):
     traced, _, rules = engine
     lines = [f"exponent tolerance {EXPONENT_TOLERANCE}; slopes are exponents of change ~ ratio^p over ratios {RATIOS}"]
     for (arm, condition), rs in sorted(group(records).items(), key=lambda kv: (ARMS.index(kv[0][0]), CONDITIONS.index(kv[0][1]))):
-        lines += condition_lines(arm, condition, rs, depth_scaled(traced, rules, condition))
+        flags = depth_scaled(traced, rules, condition) if arm == "engine" else {}
+        lines += condition_lines(arm, condition, rs, flags)
     return "\n".join(lines)
 
 
@@ -305,10 +308,12 @@ def conformance_text():
     result = validate.module_conformance(build_hdit, example, traced, derivation, rules, ADAM, ratios=(1, 2, 4),
                                          seeds=3, allow_unobservable=True, device="cpu")
     lines = []
+    roots = {name.split(".")[0] for name in FOCUS}
     for axis, checks in result.items():
         failures = [c for c in checks if c.exceeds(CONFORMANCE_TOLERANCE)]
         lines.append(f"{axis}: {len(checks)} checks, {len(failures)} exceed {CONFORMANCE_TOLERANCE}")
         lines += [f"  {c} error {c.error:+.2f}" for c in failures]
+        lines += [f"  focus {c} error {c.error:+.2f}" for c in checks if c.name.split(".")[0] in roots]
     lines.append(f"unobservable: {len(result.unobservable)}")
     return "\n".join(lines)
 

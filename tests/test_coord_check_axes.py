@@ -88,11 +88,12 @@ def test_report_judges_the_engine_arm_and_lists_depth_scaled_failures():
     lines = c.condition_lines("engine", ("depth_mid",), records_of("engine", ("depth_mid",), delta), {})
     text = "\n".join(lines)
     assert "3 modules, 1 structurally zero, 2 fitted, 1 fail" in text and "criterion: FAIL" in text
-    assert "bad -1.00" in text and "dead" not in text.split("worst:")[1].split("\n")[0]
+    assert "failing, not depth-scaled: bad -1.00" in text and "dead" not in text.split("worst:")[1].split("\n")[0]
     flagged = "\n".join(c.condition_lines("engine", ("depth_mid",), records_of("engine", ("depth_mid",), delta),
                                           {"bad": "-1"}))
     assert "failing: 1 (1 depth-scaled, 0 noise-limited); without depth-scaled: 0" in flagged
     assert "criterion: FAIL; PASS without depth-scaled" in flagged and "bad -1.00" in flagged
+    assert "failing, not depth-scaled: none" in flagged
     passing = "\n".join(c.condition_lines("engine", ("depth_mid",), records_of("engine", ("depth_mid",), {"good": delta["good"]}), {}))
     assert "criterion: PASS" in passing
     standard = "\n".join(c.condition_lines("standard", ("depth_mid",), records_of("standard", ("depth_mid",), delta), {}))
