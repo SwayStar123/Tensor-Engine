@@ -420,11 +420,10 @@ theorem ke_hyperMixed (op : OpInfo) (dMixing : Option Exp) (deviations means : L
 /-- The delta rule of every op kind outside `emittingKinds` emits nothing. -/
 theorem ke_delta (op : OpInfo) (hk : op.kind ∉ emittingKinds) (xs : List Exp) (ds : List (Option Exp))
     (p : Option ParamScales) (ctx : Ctx) : KE (delta op xs ds p ctx) := by
-  have hsc : (op.kind == "shortconv") = false := by simp only [emittingKinds] at hk; simpa using fun h => hk (by simp [h])
   have hhr : (op.kind == "hyper_residual") = false := by
     simp only [emittingKinds] at hk; simpa using fun h => hk (by simp [h])
   unfold delta
-  simp only [hsc, hhr, Bool.false_eq_true, ite_false, if_false]
+  simp only [hhr, Bool.false_eq_true, ite_false, if_false]
   have h1 := ke_effectiveCount
   have h2 := ke_sumGains
   have h3 := ke_alignedGain
