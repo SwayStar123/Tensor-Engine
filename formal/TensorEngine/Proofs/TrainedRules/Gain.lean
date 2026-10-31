@@ -13,16 +13,23 @@ namespace TensorEngine.Rules.Trained
 
 open Exp Claims TensorEngine.Rules
 
-/-- The exponent reading of claims.PROPAGATION_SPLIT at the arguments `propagationGain` passes. -/
-theorem transpose_exponent_eq (fi fo t : Exp) :
-    PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
+/-- The exponent reading of claims.PROPAGATION_ZDOT at the arguments `propagationGain` passes. -/
+theorem zdot_exponent_eq (fi fo t : Exp) :
+    PROPAGATION_ZDOT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
       ("factor", Exp.one), ("share", t)]
-      = StateT.lift (Except.ok [(((((Exp.one.add Exp.one).add fi).add (fo.smul (-1 / 2))).add Exp.one).add Exp.one).add t,
-        (((Exp.one.add Exp.one).add (fi.smul (1 / 2))).add Exp.one).add Exp.one]) := by
+      = StateT.lift (Except.ok [(((((Exp.one.add Exp.one).add fi).add (fo.smul (-1 / 2))).add Exp.one).add Exp.one).add t]) := by
   have e : (if (-1 / 2 : Rat) = 1 then fo else smul (-1 / 2) fo) = smul (-1 / 2) fo := by
     rw [if_neg (by norm_num)]
-  simp only [PROPAGATION_SPLIT, Claim.exponent, List.mapM_cons, List.mapM_nil]
+  simp only [PROPAGATION_ZDOT, Claim.exponent, List.mapM_cons, List.mapM_nil]
   simp [Claim.termValue, List.foldlM, e]
+  rfl
+
+/-- The exponent reading of claims.LINEAR_INIT_FORWARD at the arguments `propagationGain` passes. -/
+theorem clt_exponent_eq (fi : Exp) :
+    LINEAR_INIT_FORWARD.exponent [("sigma", Exp.one), ("fan_in", fi), ("x", Exp.one), ("factor", Exp.one)]
+      = StateT.lift (Except.ok [(((Exp.one.add Exp.one).add (fi.smul (1 / 2))).add Exp.one).add Exp.one]) := by
+  simp only [LINEAR_INIT_FORWARD, Claim.exponent, List.mapM_cons, List.mapM_nil]
+  simp [Claim.termValue, List.foldlM]
   rfl
 
 /-- The model's propagation gain pg is at least fi/2 on every axis (the CLT term of the part independent of W), at least
@@ -44,10 +51,10 @@ theorem propagationGain_ge {fi fo pg : Exp} {s : Option Exp} (h : propagationGai
   | some t0 =>
     unfold propagationGain at h
     simp only [] at h
-    rw [transpose_exponent_eq] at h
+    rw [zdot_exponent_eq, clt_exponent_eq] at h
     have hl : ∀ L : List Exp, (StateT.lift (Except.ok L) : RuleM (List Exp)) = pure L := fun L => rfl
-    rw [hl] at h
-    simp only [pure_bind, maxOf, need, maxList, List.foldl] at h
+    simp only [hl] at h
+    simp only [pure_bind, maxOf, need, maxList, List.cons_append, List.nil_append, List.foldl] at h
     have h' := congrFun h {}
     simp only [pure, StateT.pure, Except.pure, Except.ok.injEq, Prod.mk.injEq, and_true] at h'
     subst h'
