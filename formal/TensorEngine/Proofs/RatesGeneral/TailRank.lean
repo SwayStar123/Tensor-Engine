@@ -285,14 +285,15 @@ lemma chol_off_cvr_rank (hg : g.Nn) (hlam : 0 < lam) {a b j : ℕ} (hab : b < a)
     (rSum_nonneg j (rMul_nonneg Θ Θ (rChol_nonneg g lam Θ j) (rChol_nonneg g lam Θ j))))
     (CvR.inv hdiag hlam (by rwa [abs_of_pos hpos]) hsq) hnum hinv hresn (rInv_nonneg lam hsq)
 
-/-- Row k of the Cholesky coefficients: `cholRec_cvr` with `rChol` to depth rank k + 1 (entry (a, b) needs only
-    depth rank b + 1). -/
-theorem cholRec_cvr_rank (hg : g.Nn) (hΓ : ∀ a b, CvR μ (fun n ω => Γ n ω a b) (Γs a b) g) (k : ℕ)
-    (hlam : 0 < lam) (hpiv : ∀ u ≤ k, cl u = cl k → lam ≤ cholRec cl Γs u u)
-    (hbd : ∀ a ≤ k, ∀ b ≤ a, |cholRec cl Γs a b| ≤ Θ) :
-    ∀ t, CvR μ (fun n ω => cholRec cl (Γ n ω) k t) (cholRec cl Γs k t) (rChol g lam Θ (rk cl k + 1)) := by
+/-- The off-diagonal part of row k of the Cholesky coefficients (columns t < k): `rChol` to depth rank k, with only
+    the pivots of the earlier uses u < k of k's class bounded below by lam (the diagonal entry k may have a zero
+    limit pivot). -/
+theorem cholRec_cvr_rank_lt (hg : g.Nn) (hΓ : ∀ a b, CvR μ (fun n ω => Γ n ω a b) (Γs a b) g) (k : ℕ)
+    (hlam : 0 < lam) (hpiv : ∀ u < k, cl u = cl k → lam ≤ cholRec cl Γs u u)
+    (hbd : ∀ a ≤ k, ∀ b ≤ a, b < k → |cholRec cl Γs a b| ≤ Θ) :
+    ∀ t < k, CvR μ (fun n ω => cholRec cl (Γ n ω) k t) (cholRec cl Γs k t) (rChol g lam Θ (rk cl k)) := by
   have hnn := rChol_nonneg g lam Θ
-  have key : ∀ a, a ≤ k → cl a = cl k → ∀ b ≤ a,
+  have key : ∀ a, a ≤ k → cl a = cl k → ∀ b ≤ a, b < k →
       CvR μ (fun n ω => cholRec cl (Γ n ω) a b) (cholRec cl Γs a b) (rChol g lam Θ (rk cl b + 1)) := by
     intro a
     induction a using Nat.strong_induction_on with
@@ -300,46 +301,56 @@ theorem cholRec_cvr_rank (hg : g.Nn) (hΓ : ∀ a b, CvR μ (fun n ω => Γ n ω
     intro hak hma b
     induction b using Nat.strong_induction_on with
     | _ b ihb =>
-    intro hba
+    intro hba hbk
     have hrowa : ∀ t < b, cl t = cl b → CvR μ (fun n ω => cholRec cl (Γ n ω) a t) (cholRec cl Γs a t)
         (rChol g lam Θ (rk cl b)) := fun t ht htb =>
-      (ihb t ht (by omega)).mono (rChol_mono_j g lam Θ (rk_succ_le cl ht htb)).1
+      (ihb t ht (by omega) (by omega)).mono (rChol_mono_j g lam Θ (rk_succ_le cl ht htb)).1
         (rChol_mono_j g lam Θ (rk_succ_le cl ht htb)).2
     rcases lt_or_eq_of_le hba with hlt | rfl
     · by_cases hm : cl b = cl a
-      · have hbk : b ≤ k := by omega
-        have hmk : cl b = cl k := hm.trans hma
+      · have hmk : cl b = cl k := hm.trans hma
         have hrowb : ∀ t < b, cl t = cl b → CvR μ (fun n ω => cholRec cl (Γ n ω) b t) (cholRec cl Γs b t)
             (rChol g lam Θ (rk cl b)) := fun t ht htb =>
-          (iha b hlt hbk hmk t ht.le).mono (rChol_mono_j g lam Θ (rk_succ_le cl ht htb)).1
+          (iha b hlt (by omega) hmk t ht.le (by omega)).mono (rChol_mono_j g lam Θ (rk_succ_le cl ht htb)).1
             (rChol_mono_j g lam Θ (rk_succ_le cl ht htb)).2
-        have hbdb : ∀ t < b, |cholRec cl Γs b t| ≤ Θ := fun t ht => hbd b hbk t ht.le
+        have hbdb : ∀ t < b, |cholRec cl Γs b t| ≤ Θ := fun t ht => hbd b (by omega) t ht.le (by omega)
         have hdiag := chol_diag_cvr_rank cl hg hlam le_rfl (hΓ b b) hrowb hbdb (hpiv b hbk hmk)
         have hoff := chol_off_cvr_rank cl hg hlam hlt hm le_rfl (hΓ a b)
           (fun t ht h => hrowa t ht (h.trans hm.symm)) (fun t ht h => hrowb t ht (h.trans hm.symm)) hdiag
-          (fun t ht => hbd a hak t (by omega)) hbdb (hbd a hak b hba) (hbd b hbk b le_rfl) (hpiv b hbk hmk)
+          (fun t ht => hbd a hak t (by omega) (by omega)) hbdb (hbd a hak b hba hbk)
+          (hbd b (by omega) b le_rfl hbk) (hpiv b hbk hmk)
         exact hoff.mono (rOff_le_rChol g lam Θ _).1 (rOff_le_rChol g lam Θ _).2
       · refine CvR.congr (fun n ω => (cholRec_lt_ne cl (Γ n ω) hlt hm).symm) ?_
         rw [cholRec_lt_ne cl Γs hlt hm]
         exact (CvR.const 0).mono (hnn _).1 (hnn _).2
     · have hdiag := chol_diag_cvr_rank cl hg hlam le_rfl (hΓ b b) (fun t ht htb => hrowa t ht htb)
-        (fun t ht => hbd b hak t ht.le) (hpiv b hak hma)
+        (fun t ht => hbd b hak t ht.le (by omega)) (hpiv b hbk hma)
       exact hdiag.mono (rSqrt_le_rChol g lam Θ _).1 (rSqrt_le_rChol g lam Θ _).2
+  intro t htk
+  by_cases hc : cl t = cl k
+  · have h := rk_succ_le cl htk hc
+    exact (key k le_rfl rfl t htk.le htk).mono (rChol_mono_j g lam Θ h).1 (rChol_mono_j g lam Θ h).2
+  · refine CvR.congr (fun n ω => (cholRec_lt_ne cl (Γ n ω) htk hc).symm) ?_
+    rw [cholRec_lt_ne cl Γs htk hc]
+    exact (CvR.const 0).mono (hnn _).1 (hnn _).2
+
+/-- Row k of the Cholesky coefficients: `cholRec_cvr` with `rChol` to depth rank k + 1 (entry (a, b) needs only
+    depth rank b + 1). -/
+theorem cholRec_cvr_rank (hg : g.Nn) (hΓ : ∀ a b, CvR μ (fun n ω => Γ n ω a b) (Γs a b) g) (k : ℕ)
+    (hlam : 0 < lam) (hpiv : ∀ u ≤ k, cl u = cl k → lam ≤ cholRec cl Γs u u)
+    (hbd : ∀ a ≤ k, ∀ b ≤ a, |cholRec cl Γs a b| ≤ Θ) :
+    ∀ t, CvR μ (fun n ω => cholRec cl (Γ n ω) k t) (cholRec cl Γs k t) (rChol g lam Θ (rk cl k + 1)) := by
+  have hnn := rChol_nonneg g lam Θ
+  have hlt := cholRec_cvr_rank_lt cl hg hΓ k hlam (fun u hu => hpiv u hu.le)
+    (fun a ha b hb _ => hbd a ha b hb)
   intro t
-  by_cases ht : t ≤ k
-  · by_cases hc : cl t = cl k
-    · rcases lt_or_eq_of_le ht with htk | rfl
-      · have h := rk_succ_le cl htk hc
-        exact (key k le_rfl rfl t ht).mono (rChol_mono_j g lam Θ (by omega)).1
-          (rChol_mono_j g lam Θ (by omega)).2
-      · exact key t le_rfl rfl t le_rfl
-    · by_cases hlt : t < k
-      · refine CvR.congr (fun n ω => (cholRec_lt_ne cl (Γ n ω) hlt hc).symm) ?_
-        rw [cholRec_lt_ne cl Γs hlt hc]
-        exact (CvR.const 0).mono (hnn _).1 (hnn _).2
-      · exact absurd (by rw [show t = k by omega]) hc
-  · refine CvR.congr (fun n ω => (cholRec_gt cl (Γ n ω) (by omega : k < t)).symm) ?_
-    rw [cholRec_gt cl Γs (by omega : k < t)]
+  rcases lt_trichotomy t k with htk | rfl | htk
+  · exact (hlt t htk).mono (rChol_mono_j g lam Θ (Nat.le_succ _)).1 (rChol_mono_j g lam Θ (Nat.le_succ _)).2
+  · exact (chol_diag_cvr_rank cl hg hlam le_rfl (hΓ t t) (fun u hu _ => hlt u hu)
+      (fun u hu => hbd t le_rfl u hu.le) (hpiv t le_rfl rfl)).mono (rSqrt_le_rChol g lam Θ _).1
+      (rSqrt_le_rChol g lam Θ _).2
+  · refine CvR.congr (fun n ω => (cholRec_gt cl (Γ n ω) htk).symm) ?_
+    rw [cholRec_gt cl Γs htk]
     exact (CvR.const 0).mono (hnn _).1 (hnn _).2
 
 end Entries
