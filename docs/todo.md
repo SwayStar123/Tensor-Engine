@@ -194,7 +194,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      moments) for jointly PL programs; proved under `RankStableOpp` (no rank condition on uses that no later opposite use
      reads: all programs without transposes). Open: `MomBdd` when a zero-limit-pivot use with a nonzero empirical pivot
      is read by a later opposite use (relu(h + χu) or a tent of width |m − m*| feeding Wᵀ, then W again; a single moment
-     factor is removed by `netsor_moment_factor_rewrite`, a sum of moment-weighted terms is not). Term-wise bounds fail
+     factor is moved past its matrix use by `netsor_moment_factor_rewrite`, which helps when the rewritten program
+     satisfies `RankStableOpp`; a sum of moment-weighted terms is not covered). Term-wise bounds fail
      there (normalised vanishing residuals can be spiky; numerics: `MomBdd` holds). Missing, both proposed: (M1)
      |⟨a_t, x̃^k⟩_n| ≤ B_n (π_t + n^(−1/2)) with B_n tight (a_t the answer column of the degenerate use t, π_t its
      empirical pivot), and (M2) bounded moments of the unnormalised residual π_t q_t; together they bound the Ż term
