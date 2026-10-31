@@ -28,11 +28,11 @@ theorem tn_vanish (N : ℝ) (ω : Om N) : Mlp2Vanish Tn N ω := by
   · funext i j; simp [Tn, mlp2Trunc, trLayer, net, lay2]
   · funext i; simp [Tn, mlp2Trunc, net]
 
-theorem tn_zero (N : ℝ) (ω : Om N) (c : Fin 3) :
+theorem tn_zero (N : ℝ) (ω : Om N) (c : Fin 4) :
     Tn.dy1 c N ω = 0 ∧ Tn.dz1 c N ω = 0 ∧ Tn.dh1 c N ω = 0 ∧ Tn.dy2 c N ω = 0 ∧ Tn.dz2 c N ω = 0 ∧
       Tn.dh2 c N ω = 0 ∧ Tn.dy3 c N ω = 0 ∧ Tn.dz3 c N ω = 0 := by
   obtain ⟨hG1, hW1, hB1, hG2, hW2, hB2⟩ := tn_vanish N ω
-  have hnc : ∀ c : Fin 3, (noChange : Fin 3 → ∀ N, Om N → Fin (d0 N) → ℝ) c N ω = 0 := fun _ => rfl
+  have hnc : ∀ c : Fin 4, (noChange : Fin 4 → ∀ N, Om N → Fin (d0 N) → ℝ) c N ω = 0 := fun _ => rfl
   have a1 : ∀ c, Tn.dy1 c N ω = 0 := fun c => linear_chg_zero Tn.L1 Tn.X0 noChange N ω hG1 hW1 hnc c
   have a2 : ∀ c, Tn.dz1 c N ω = 0 := fun c => bias_chg_zero Tn.y1 Tn.B1 Tn.ΔB1 Tn.dy1 N ω hB1 a1 c
   have a3 : ∀ c, Tn.dh1 c N ω = 0 := fun c => relu_chg_zero Tn.z1 Tn.dz1 N ω a2 c

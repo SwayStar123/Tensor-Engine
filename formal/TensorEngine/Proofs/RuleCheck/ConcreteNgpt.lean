@@ -37,8 +37,8 @@ theorem pureLike_normOutput (op : OpInfo) (p : Option ParamScales) : PureLike (n
     unit RMS); its change per channel at most the input's relative change (`qrel c`: the claim's two readings,
     relative `hrel1` and saturated `hrel2`). -/
 def NormNoGainClaims (qx qy : ChangeQ) : Prop :=
-  ∃ (qrel : Fin 3 → ℝ → ℝ) (K K1 K2 : ℝ), (∀ c, Nonneg (qrel c) ∧ Nonneg (chq qx c)) ∧
-    (Nonneg qy.2.1 ∧ Nonneg qy.2.2.1 ∧ Nonneg qy.2.2.2) ∧
+  ∃ (qrel : Fin 4 → ℝ → ℝ) (K K1 K2 : ℝ), (∀ c, Nonneg (qrel c) ∧ Nonneg (chq qx c)) ∧
+    (Nonneg qy.2.1 ∧ Nonneg qy.2.2.1 ∧ Nonneg qy.2.2.2.1 ∧ Nonneg qy.2.2.2.2) ∧
     (∀ N : ℝ, 1 ≤ N → qy.1 N ≤ K) ∧
     (∀ c (N : ℝ), 1 ≤ N → qrel c N * qx.1 N ≤ K1 * chq qx c N) ∧
     (∀ c (N : ℝ), 1 ≤ N → qrel c N ≤ K2) ∧
@@ -48,27 +48,30 @@ def NormNoGainClaims (qx qy : ChangeQ) : Prop :=
     multiplier k: forward at unit RMS (claims.NORMALIZED_RESIDUAL_FORWARD); the op's own change per channel (`qv`)
     the stream's change, the L blocks' branch changes through the step and the steps' own changes, summed with the
     channel's depth coherence (`D c`, the scale of the depth sums `ods c`, claims.EQUICORRELATED_SUM); and the
-    stream's real change in the prop channel, at most a constant times the sum of those channels. -/
+    stream's real change in the propagated channels (as `StreamClaims`). -/
 def ResidualNormalizedClaims (A : Finset String) (r : String → ℝ) (qx qb qz : ChangeQ) (k σs μ : Exp)
-    (ods : Fin 3 → List Exp) : Prop :=
-  ∃ (qv : ChangeQ) (kk qa qmu : ℝ → ℝ) (D : Fin 3 → ℝ → ℝ) (Kf Kv K : ℝ), Upper A r kk k ∧ Upper A r qa σs ∧
+    (ods : Fin 4 → List Exp) : Prop :=
+  ∃ (qv : ChangeQ) (kk qa qmu : ℝ → ℝ) (D : Fin 4 → ℝ → ℝ) (Kf Kv K : ℝ), Upper A r kk k ∧ Upper A r qa σs ∧
     Upper A r qmu μ ∧ (∀ c, UpperSum A r (D c) (ods c)) ∧
     (Nonneg kk ∧ Nonneg qa ∧ Nonneg qmu ∧ Nonneg qx.1 ∧ Nonneg qb.1 ∧
       ∀ c, Nonneg (D c) ∧ Nonneg (chq qx c) ∧ Nonneg (chq qb c)) ∧
     (∀ N : ℝ, 1 ≤ N → qz.1 N ≤ Kf) ∧
     (∀ c (N : ℝ), 1 ≤ N → chq qv c N ≤ Kv * (chq qx c N + kk N * qa N * D c N * chq qb c N +
       kk N * muQ qmu c N * D c N * (qx.1 N + qb.1 N))) ∧
-    (Nonneg qv.2.1 ∧ Nonneg qv.2.2.1 ∧ Nonneg qv.2.2.2 ∧ Nonneg qz.2.2.2) ∧
+    ((∀ c, Nonneg (chq qv c)) ∧ Nonneg qz.2.2.2.1 ∧ Nonneg qz.2.2.2.2) ∧
     (∀ N : ℝ, 1 ≤ N → qz.2.1 N = 0 ∧ qz.2.2.1 N = 0) ∧
-    ∀ N : ℝ, 1 ≤ N → qz.2.2.2 N ≤ K * (qv.2.1 N + qv.2.2.1 N + qv.2.2.2 N)
+    (∀ N : ℝ, 1 ≤ N → qz.2.2.2.1 N ≤ K * qv.2.2.2.1 N) ∧
+    ∀ N : ℝ, 1 ≤ N → qz.2.2.2.2 N ≤ K * (qv.2.2.2.2 N + qv.2.1 N + qv.2.2.1 N)
 
-/-- A learned gain w (scale σ, step μ, grown part gr): claims.GAIN_FORWARD and claims.GAIN_DELTA. -/
+/-- A learned gain w (scale σ, step μ, grown part gr): claims.GAIN_FORWARD and claims.GAIN_DELTA, the init and grown
+    parts' actions routed as `actingRoutes` (`actedQ`). -/
 def GainClaims (A : Finset String) (r : String → ℝ) (qx qy : ChangeQ) (σ μ gr : Exp) : Prop :=
   ∃ (qw qmu qG : ℝ → ℝ) (K : ℝ), Upper A r qw σ ∧ Upper A r qmu μ ∧ Upper A r qG gr ∧
     (Nonneg qw ∧ Nonneg qmu ∧ Nonneg qG ∧ Nonneg qx.1 ∧ ∀ c, Nonneg (chq qx c)) ∧
-    (Nonneg qy.2.1 ∧ Nonneg qy.2.2.1 ∧ Nonneg qy.2.2.2) ∧
+    (Nonneg qy.2.1 ∧ Nonneg qy.2.2.1 ∧ Nonneg qy.2.2.2.1 ∧ Nonneg qy.2.2.2.2) ∧
     (∀ N : ℝ, 1 ≤ N → qy.1 N ≤ K * (qw N * qx.1 N)) ∧
-    ∀ c (N : ℝ), 1 ≤ N → chq qy c N ≤ K * (qw N * chq qx c N + muQ qmu c N * qx.1 N + qG N * chq qx c N)
+    ∀ c (N : ℝ), 1 ≤ N → chq qy c N ≤ K * (qw N * actedQ qx false true c N + muQ qmu c N * qx.1 N +
+      qG N * actedQ qx false false c N)
 
 /-- A Lipschitz activation (tanh, SiLU, GELU): the same shape as `ReluClaims` (claims.ACT_BOUNDED_FORWARD for the
     second moment, claims.ACT_LIPSCHITZ for the change); a separate name for the GELU here. -/
@@ -87,60 +90,66 @@ theorem lower_of_linearInitLower {qx qy : ChangeQ} {σ k fi x e : Exp} (h : Line
 
 /-! ### node hypotheses -/
 
-theorem muQ_zero (c : Fin 3) (N : ℝ) : muQ (fun _ => (0 : ℝ)) c N = 0 := by
+theorem muQ_zero (c : Fin 4) (N : ℝ) : muQ (fun _ => (0 : ℝ)) c N = 0 := by
   match c with
   | 0 => rfl
   | 1 => rfl
   | 2 => rfl
+  | 3 => rfl
 
 theorem nodeHyp_normNoGain {op : OpInfo} {i : Nat} {ctx : Ctx} {xe : Exp} {q : Nat → ChangeQ} {qy : ChangeQ}
     (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hno : normOutput op none = pure one)
     (hxe : ctx.exact = some xe) (hx : Lower A r (q i).1 xe) (hc : NormNoGainClaims (q i) qy) :
     NodeHyp A r ⟨op, [i], none, ctx, none⟩ [q i] qy := by
-  obtain ⟨qrel, K, K1, K2, h0, ⟨nyS, nyL, nyP⟩, hF, hrel1, hrel2, hid⟩ := hc
-  refine ⟨FwdHyp.prim (FwdHypPrim.normRmsNoGain hk hl K hF) rfl, ?_, nyS, nyL, nyP⟩
+  obtain ⟨qrel, K, K1, K2, h0, ⟨nyS, nyL, nyP, nyG⟩, hF, hrel1, hrel2, hid⟩ := hc
+  refine ⟨FwdHyp.prim (FwdHypPrim.normRmsNoGain hk hl K hF) rfl, ?_, nyS, nyL, nyP, nyG⟩
   refine DeltaHyp.norm (qg := fun _ => 1) (qmu := fun _ => 0) hk hno hxe hx (upper_one 1)
     (fun N _ => rfl) ⟨fun N _ => zero_le_one, fun N _ => le_refl 0, h0⟩ K1 K2
     (fun c N hN => by simpa using hrel1 c N hN) (fun c N hN => by simpa using hrel2 c N hN)
     (fun c N hN => by rw [muQ_zero, add_zero]; exact hid c N hN)
 
 theorem nodeHyp_residualNormalized {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d σs μ gr : Exp}
-    {ods : Fin 3 → List Exp} {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "residual")
+    {ods : Fin 4 → List Exp} {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "residual")
     (hn : op.normalized = true) (hf : ctx.factor = some k) (hd : op.depth = some d)
     (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) one = pure (ods c))
     (hc : ResidualNormalizedClaims A r (q i) (q j) qz k σs μ ods) :
     NodeHyp A r ⟨op, [i, j], some ⟨some σs, some μ, some gr⟩, ctx, some s⟩ [q i, q j] qz := by
-  obtain ⟨qv, kk, qa, qmu, D, Kf, Kv, K, hkk, hqa, hmu, hD, h0, hF, hv, ⟨nS, nL, nP, nzP⟩, hzero, hprop⟩ := hc
+  obtain ⟨qv, kk, qa, qmu, D, Kf, Kv, K, hkk, hqa, hmu, hD, h0, hF, hv, ⟨nv, nzP, nzG⟩, hzero, hP, hG⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.residualNormalized hk hn Kf hF) rfl, qv, K,
-    DeltaHyp.residualNormalized hk hn hf hd hsg hmu hkk hqa hD h0 Kv hv, nS, nL, nP, nzP, hzero, hprop⟩
+    DeltaHyp.residualNormalized hk hn hf hd hsg hmu hkk hqa hD h0 Kv hv, nv 0, nv 1, nv 2, nv 3, nzP, nzG, hzero, hP,
+    hG⟩
 
 theorem nodeHyp_gain {op : OpInfo} {i : Nat} {ctx : Ctx} {σ μ gr : Exp} {q : Nat → ChangeQ} {qy : ChangeQ}
     (hk : op.kind = "gain") (hc : GainClaims A r (q i) qy σ μ gr) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
-  obtain ⟨qw, qmu, qG, K, hw, hmu, hG, ⟨nw, nmu, nG, nx, nch⟩, ⟨nyS, nyL, nyP⟩, hF, hid⟩ := hc
-  exact ⟨FwdHyp.prim (FwdHypPrim.gain hk hw ⟨nx, nw⟩ K hF) rfl, DeltaHyp.gain hk hw hmu hG ⟨nw, nmu, nG, nx, nch⟩ K hid, nyS, nyL, nyP⟩
+  obtain ⟨qw, qmu, qG, K, hw, hmu, hG, ⟨nw, nmu, nG, nx, nch⟩, ⟨nyS, nyL, nyP, nyG⟩, hF, hid⟩ := hc
+  exact ⟨FwdHyp.prim (FwdHypPrim.gain hk hw ⟨nx, nw⟩ K hF) rfl, DeltaHyp.gain hk hw hmu hG ⟨nw, nmu, nG, nx, nch⟩ K hid, nyS, nyL, nyP, nyG⟩
 
 /-! ### the network -/
 
 /-- What the evaluator computes for `Ngpt.ops` (tensors tokens, embed, embed_norm, stream, W_q, W_k, W_v, q_norm,
     k_norm, scores, probs, attn, merge, W_o, res_attn_norm, res_attn, W_up, act, W_down, res_mlp_norm, res_mlp, unembed,
-    logit_scale): every activation Θ(1) with Θ(1) changes, the stream's accumulated change Θ(1), the logits
+    logit_scale): every activation Θ(1) with Θ(1) changes, the stream's accumulated change Θ(1) through the
+    grown maps and depth^-1/2 through the init maps, the logits
     width^-1/2 at init. -/
 def Ngpt.vals : List ChangeVal :=
-  [(one, none, none, none), (one, some one, none, none), (one, some one, none, none),
-   (one, none, none, some one), (one, some one, none, some one), (one, some one, none, some one),
-   (one, some one, none, some one), (one, some one, none, some one), (one, some one, none, some one),
-   (one, some one, none, some one), (one, some one, none, some one), (one, some one, none, some one),
-   (one, some one, none, some one), (one, some one, some one, some one), (one, some one, some one, some one),
-   (one, none, none, some one), (one, some one, none, some one), (one, some one, none, some one),
-   (one, some one, some one, some one), (one, some one, some one, some one), (one, none, none, some one),
-   (Ex.width (-1/2), some one, none, some one), (Ex.width (-1/2), some one, none, some one)]
+  [(one, none, none, none, none), (one, some one, none, none, none), (one, some one, none, none, none),
+   (one, none, none, some (Ex.depth (-1/2)), some one), (one, some one, none, some one, some one),
+   (one, some one, none, some one, some one), (one, some one, none, some one, some one),
+   (one, some one, none, some one, some one), (one, some one, none, some one, some one),
+   (one, some one, none, some one, some one), (one, some one, none, some one, some one),
+   (one, some one, none, some one, some one), (one, some one, none, some one, some one),
+   (one, some one, some one, some one, some one), (one, some one, some one, some one, some one),
+   (one, none, none, some (Ex.depth (-1/2)), some one), (one, some one, none, some one, some one),
+   (one, some one, none, some one, some one), (one, some one, some one, some one, some one),
+   (one, some one, some one, some one, some one), (one, none, none, some (Ex.depth (-1/2)), some one),
+   (Ex.width (-1/2), some one, none, some one, some one), (Ex.width (-1/2), some one, none, some one, some one)]
 
 /-- The evaluator's run, computed by the kernel: the stream's change found in the first sweep and confirmed in the
     second (the fixed point). -/
 theorem Ngpt.evaluate_eq :
     evaluateStreams true Ngpt.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0
-      = some (Ngpt.vals, [("stream", some one)], true, 2) := by
+      = some (Ngpt.vals, [("stream", (some (Ex.depth (-1/2)), some one))], true, 2) := by
   decide +kernel
 
 /-- The norms' inputs whose lower bounds the forward pass gives (embed 1, W_q 4, W_k 5), closed under first inputs
@@ -154,6 +163,7 @@ theorem Ngpt.hsg14 : ∀ c, sumGains (Ex.depth 1) (chHow (Ngpt.ops[14]'(by decid
   | 0 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
   | 1 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
   | 2 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
+  | 3 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
 
 theorem Ngpt.hsg19 : ∀ c, sumGains (Ex.depth 1) (chHow (Ngpt.ops[19]'(by decide)).op (Ngpt.ops[19]'(by decide)).ctx.assumptions c)
     one = pure (Deep.ods c) := by
@@ -162,6 +172,7 @@ theorem Ngpt.hsg19 : ∀ c, sumGains (Ex.depth 1) (chHow (Ngpt.ops[19]'(by decid
   | 0 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
   | 1 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
   | 2 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
+  | 3 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
 
 theorem Ngpt.kinds : ∀ k (hk : k < Ngpt.ops.length),
     ((Ngpt.ops[k]).op.kind == "add") = false ∧ ((Ngpt.ops[k]).op.kind == "bias") = false ∧
@@ -172,16 +183,16 @@ theorem Ngpt.kinds : ∀ k (hk : k < Ngpt.ops.length),
     `Rules/ExamplesMore.lean`, solve's network by the differential test): at every tensor, the second moment at init and
     the mean-square change per step in each channel are at most a constant times N^(2 e) along any ray of (width,
     depth) for the exponents e the engine derives (`Ngpt.vals`: everything Θ(1), the logits width^-1/2 at init; the
-    stream's accumulated change over the L blocks Θ(1) at the fixed point). Given only the claims on the real
+    stream's accumulated change over the L blocks Θ(1) at the fixed point, depth^-1/2 in prop). Given only the claims on the real
     quantities at each op (the normalised residuals' learned steps with init and step depth^-1 and their depth sums,
-    the stream's change carried in its prop channel; the unit-RMS norms without a gain), the input's scale, the lower
+    the stream's change carried in its propagated channels; the unit-RMS norms without a gain), the input's scale, the lower
     claims along the q/k norms' and the embedding norm's inputs (the embedding's and the q/k projections' init
     identity, the embedding norm's output), and, for the two branch norms, the output projections' init identity from
     below (`hW_o_low`, `hW_down_low`) with their inputs' second moments bounded below by a constant (`hmerge_low`:
     the merged attention output, `hact_low`: the GELU output; stated, not derived, because the lower propagation does
     not cover attention, softmax or GELU). The stream's change at the head is assumed (see the module docstring). -/
 theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none)) (hxl : Lower A r (q 0).1 one)
+    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hembed_low : LinearInitLower A r (q 0) (q 1) one one one)
     (hembed_norm : NormNoGainClaims (q 1) (q 2)) (hembed_norm_low : NormLower A r (q 2) one)
@@ -218,7 +229,8 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     (hlogit : GainClaims A r (q 21) (q 22) one one one) :
     ∀ i (hi : i < Ngpt.vals.length), ChangeR A r (q i) Ngpt.vals[i] := by
   have hlen : Ngpt.ops.length = 22 := rfl
-  refine (evaluate_sound_lower hr Ngpt.lowerSet q Ngpt.ops 1 Ngpt.vals [("stream", some one)] 2 Ngpt.evaluate_eq
+  refine (evaluate_sound_lower hr Ngpt.lowerSet q Ngpt.ops 1 Ngpt.vals [("stream", (some (Ex.depth (-1/2)), some one))] 2
+    Ngpt.evaluate_eq
     (fun i hi => by
       have hi0 : i = 0 := by omega
       subst hi0

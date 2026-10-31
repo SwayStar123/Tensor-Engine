@@ -106,9 +106,9 @@ structure HistLayer (L : LinLayer Ω m nn) (E : ∀ N, Set (Ω N)) : Prop where
     changes with L² entries that vanish off E, every entry of every channel of `L.chg X DX` is in L² (bounded step
     and grown part times L² entries; the init matrix, bounded on E, times a change that vanishes off E). -/
 theorem memLp_chg {E : ∀ N, Set (Ω N)} {L : LinLayer Ω m nn} (hL : HistLayer L E)
-    (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ)
+    (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
     (hX : ∀ N j, MemLp (fun ω => X N ω j) 2) (hD : ∀ c N j, MemLp (fun ω => DX c N ω j) 2)
-    (hDz : ∀ c N ω, ω ∉ E N → DX c N ω = 0) (c : Fin 3) (N : ℝ) (i : Fin (m N)) :
+    (hDz : ∀ c N ω, ω ∉ E N → DX c N ω = 0) (c : Fin 4) (N : ℝ) (i : Fin (m N)) :
     MemLp (fun ω => L.chg X DX c N ω i) 2 := by
   obtain ⟨BG, hBG⟩ := hL.Gb N
   obtain ⟨BΔ, hBΔ⟩ := hL.Δb N
@@ -128,12 +128,13 @@ theorem memLp_chg {E : ∀ N, Set (Ω N)} {L : LinLayer Ω m nn} (hL : HistLayer
   match c with
   | 0 => exact ((tΔ X (hX N)).add (tΔ (DX 0) (hD 0 N))).add (tG (DX 0) (hD 0 N))
   | 1 => exact ((tW 1).add (tG (DX 1) (hD 1 N))).add (tW 0)
-  | 2 => exact ((tW 2).add (tG (DX 2) (hD 2 N))).add MemLp.zero
+  | 2 => exact ((tW 2).add (tW 3)).add MemLp.zero
+  | 3 => exact ((tG (DX 2) (hD 2 N)).add (tG (DX 3) (hD 3 N))).add MemLp.zero
 
 /-- A bias's change keeps L² entries when the step has L² entries. -/
 theorem memLp_biasChg {n : ℝ → ℕ} (X B ΔB : ∀ N, Ω N → Fin (n N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) (hD : ∀ c N i, MemLp (fun ω => DX c N ω i) 2)
-    (hΔ : ∀ N i, MemLp (fun ω => ΔB N ω i) 2) (c : Fin 3) (N : ℝ) (i : Fin (n N)) :
+    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hD : ∀ c N i, MemLp (fun ω => DX c N ω i) 2)
+    (hΔ : ∀ N i, MemLp (fun ω => ΔB N ω i) 2) (c : Fin 4) (N : ℝ) (i : Fin (n N)) :
     MemLp (fun ω => Mlp2Net.biasChg X B ΔB DX c N ω i) 2 := by
   have e : ∀ ω, Mlp2Net.biasChg X B ΔB DX c N ω i = DX c N ω i + stepIn ΔB c N ω i := fun ω => by
     simp only [Mlp2Net.biasChg, Ops.biasAdd]; ring
@@ -142,13 +143,14 @@ theorem memLp_biasChg {n : ℝ → ℕ} (X B ΔB : ∀ N, Ω N → Fin (n N) →
     | 0 => exact hΔ N i
     | 1 => exact MemLp.zero
     | 2 => exact MemLp.zero
+    | 3 => exact MemLp.zero
   simp_rw [e]
   exact (hD c N i).add this
 
 /-- A ReLU's change keeps L² entries (1-Lipschitz). -/
-theorem memLp_reluChg {n : ℝ → ℕ} (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ)
+theorem memLp_reluChg {n : ℝ → ℕ} (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ)
     (hx : ∀ N i, AEStronglyMeasurable (fun ω => X N ω i) volume) (hD : ∀ c N i, MemLp (fun ω => DX c N ω i) 2)
-    (c : Fin 3) (N : ℝ) (i : Fin (n N)) : MemLp (fun ω => Mlp2Net.reluChg X DX c N ω i) 2 := by
+    (c : Fin 4) (N : ℝ) (i : Fin (n N)) : MemLp (fun ω => Mlp2Net.reluChg X DX c N ω i) 2 := by
   have := memLp_relu_change (hx N i) (hD c N i)
   convert this using 1
   funext ω

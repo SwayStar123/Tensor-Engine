@@ -28,14 +28,14 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rules
+from .. import provenance, rulelang
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import Law, averaged
-from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEAN_PLUS_NOISE
-from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, const, least
-from .base import Primitive, RegimeRead
+from ..rulelang import (DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime, Require, Str, Sum,
+                        Term, Var, aligned_gain, claim, common_part, present)
+from .base import Primitive
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -45,6 +45,15 @@ SPREAD_POOLING = Stated(
     "block size makes this an exponent; at a fixed r it is a constant")
 
 
+SIZE = Var("block_size")        # how the entries pooled per output grow (2r with overlap: the same exponent)
+WEIGHT = Term(claim("BLOCK_SOFTMAX_WEIGHTS", size=SIZE), 0, 1)
+
+
+def _moved(change: Expr) -> Expr:
+    """The weights' change from a change of the logits (or of the bias)."""
+    return present("BLOCK_SOFTMAX_DERIVATIVE", v=change, size=SIZE)
+
+
 class Pool(Primitive):
     kind = "pool"
     first_step_excluded = (
@@ -52,7 +61,6 @@ class Pool(Primitive):
         "and centered-value second moments depend on the logits and positional bias laws; "
         "overlap also gives the boundary block a different number of finite entries")
 
-    claims = ("BLOCK_SOFTMAX_WEIGHTS", "BLOCK_SOFTMAX_DERIVATIVE", "CONVEX_MEAN_PLUS_NOISE")
     assumes = (SPREAD_POOLING,)
 
     builders = ("pool",)
@@ -93,45 +101,26 @@ class Pool(Primitive):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     # ----- theory ----------------------------------------------------------------------------------------------------
-    def declared_regime_reads(self, op):
-        return (RegimeRead(1, "logits"), *((RegimeRead(None, "positional bias"),) if op.param else ()))
-
-    def forward(self, op, xs, p, ctx):
-        x, z = xs
-        size = _size(op)
-        # a convex combination of the block's values: their common part (relative size n^-beta/2,
-        # value_independence) is kept, the rest averages down by n^-1/2 (claims.CONVEX_MEAN_PLUS_NOISE)
-        common = -rules._effective_count(size, ctx.assumptions.value_independence) / 2
-        return rules._prune(CONVEX_MEAN_PLUS_NOISE.exponent(size=size, mean=x + common, noise=x))
-
-    def delta(self, op, xs, dxs, p, ctx):
-        x, z = xs
-        dx, dz = dxs
-        db = p.mu if p is not None else None
-        for change, what in ((dz, "logits' change"), (db, "positional bias's change")):
-            if change is not None:
-                rules._bounded(ctx, op, change, what)
-        size = _size(op)
-        (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
+    rule_set = rulelang.RuleSet(
+        "pool",
+        # a convex combination of the block's values: their common part (relative size n^-beta/2, value_independence)
+        # is kept, the rest averages down by n^-1/2 (claims.CONVEX_MEAN_PLUS_NOISE)
+        forward=Do(Regime(1, "logits"), Do(If(Flag("owns_param"), Regime(None, "positional bias"), NOTHING), Prune(
+            claim("CONVEX_MEAN_PLUS_NOISE", size=SIZE, noise=X,
+                  mean=Sum(X, common_part(SIZE, Str("value_independence"))))))),
         # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); the
         # weights' change and the values' change act over the block like attention's, coherently once aligned
-        gain = rules.aligned_gain(size, ctx.assumptions.activation_alignment)
-        moved = [t for change in (dz, db) if change is not None
-                 for t in BLOCK_SOFTMAX_DERIVATIVE.exponent(v=change, size=size)]
-        return [t for dw in (moved or [None]) for t in rules._product_delta(weight, dw, x, dx, gain)]
-
-    def backward(self, op, xs, g, p, factor, a):
-        size = _size(op)
+        delta=Do(Require(Change(1), "logits' change of {kind} {name} must be O(1)"),
+                 Do(Require(UPDATE, "positional bias's change of {kind} {name} must be O(1)"),
+                    Sum(present("MUL_DELTA", a=WEIGHT, b=X, db=DX,
+                                da=Cat(_moved(Change(1)), _moved(UPDATE))),
+                        aligned_gain(SIZE, Str("activation_alignment"))))),
         # dv_j = p_j g (each value entry feeds one output entry); dz_j = p_j (v_j - out) g, the softmax derivative of
-        # the values times g (claims.BLOCK_SOFTMAX_DERIVATIVE)
-        (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
-        (d_logits,) = BLOCK_SOFTMAX_DERIVATIVE.exponent(v=g + xs[0], size=size)
-        return [g + weight, d_logits]
-
-    def param_activation(self, op, xs, a, factor=ONE):
+        # the values times g
+        backward=(Sum(G, WEIGHT), Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=Sum(G, X), size=SIZE), 0, 1)),
         # the bias's gradient (per position) is the logits': p_j (v_j - out) times the output gradient
-        (d_bias,) = BLOCK_SOFTMAX_DERIVATIVE.exponent(v=xs[0], size=_size(op))
-        return d_bias
+        param_activation=Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=X, size=SIZE), 0, 1))
+    claims = rule_set.claims()
 
     def param_roles(self, op):
         return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
@@ -288,11 +277,6 @@ def _slots(op, step):
     (_, logit_index), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[1], step.shapes)
     finite = gather_constants([logit_index], inserted, step.constants[1:]) != float("-inf")
     return value_index, values, logit_index, finite
-
-
-def _size(op) -> Mono:
-    """How the number of entries pooled per output grows: the block size (2r with overlap: the same exponent)."""
-    return op.attrs["block"].size
 
 
 def pool(values, logits, ratio: int, bias=None, overlap: bool = False):

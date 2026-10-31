@@ -19,19 +19,21 @@ variable {A : Finset String} {r : String → ℝ} {p : Par} {V H D T : ℝ → �
 /-- Nonnegativity of a quantity's four components (for N ≥ 1). -/
 def NonnegQ (q : ChangeQ) : Prop := Nonneg q.1 ∧ ∀ c, Nonneg (chq q c)
 
-theorem NonnegQ.ch {q : ChangeQ} (h : NonnegQ q) : Nonneg q.2.1 ∧ Nonneg q.2.2.1 ∧ Nonneg q.2.2.2 :=
-  ⟨h.2 0, h.2 1, h.2 2⟩
+theorem NonnegQ.ch {q : ChangeQ} (h : NonnegQ q) :
+    Nonneg q.2.1 ∧ Nonneg q.2.2.1 ∧ Nonneg q.2.2.2.1 ∧ Nonneg q.2.2.2.2 :=
+  ⟨h.2 0, h.2 1, h.2 2, h.2 3⟩
 
 theorem linQ_nonnegQ (k s a g : ℝ → ℝ) (nn : ℝ → ℕ) (ρ P Nfi : ℝ → ℝ) (qin : ChangeQ)
     (hρ : Nonneg ρ) (hP : Nonneg P) (hNf : Nonneg Nfi) (hin : NonnegQ qin) :
     NonnegQ (linQ k s a g nn ρ P Nfi qin) := by
   have h := fun N (hN : 1 ≤ N) => linQ_nonneg k s a g nn ρ P Nfi qin N (hρ N hN) (hP N hN) (hNf N hN)
-    (hin.1 N hN) (hin.2 0 N hN) (hin.2 1 N hN) (hin.2 2 N hN)
+    (hin.1 N hN) (hin.2 0 N hN) (hin.2 1 N hN) (hin.2 2 N hN) (hin.2 3 N hN)
   refine ⟨fun N hN => (h N hN).1, fun c => ?_⟩
   fin_cases c
   · exact fun N hN => (h N hN).2.1
   · exact fun N hN => (h N hN).2.2.1
-  · exact fun N hN => (h N hN).2.2.2
+  · exact fun N hN => (h N hN).2.2.2.1
+  · exact fun N hN => (h N hN).2.2.2.2
 
 theorem prefix_nonneg (S : Scales A r p V H D T ed hk) :
     NonnegQ (q3 A r p V H D) ∧ NonnegQ (q4 A r p V H D) ∧ NonnegQ (q5 A r p V H D) := by
@@ -40,7 +42,8 @@ theorem prefix_nonneg (S : Scales A r p V H D T ed hk) :
     fin_cases c
     · exact n2.2.1
     · exact n2.2.2.1
-    · exact n2.2.2.2⟩
+    · exact n2.2.2.2.1
+    · exact n2.2.2.2.2⟩
   have hρ : Nonneg (rho (PS H D) (NW A r)) := fun N _ => le_trans zero_le_one (one_le_rho _ _ _)
   have hW : Nonneg (NW A r) := fun N hN => (NW_pos N hN).le
   exact ⟨linQ_nonnegQ _ _ _ _ _ _ _ _ _ hρ PS_nonneg hW h2, linQ_nonnegQ _ _ _ _ _ _ _ _ _ hρ PS_nonneg hW h2,
@@ -55,7 +58,7 @@ theorem contract_claims (S : Scales A r p V H D T ed hk) (β KS : ℝ) (hβ : 0 
   have hpow : ∀ N : ℝ, 1 ≤ N → 0 < N ^ val A r ed := fun N hN => Real.rpow_pos_of_pos (by linarith) _
   refine ⟨fun N => KS * p.κ N ^ 2 * D N / N ^ val A r ed, fun N => N ^ val A r ed,
     fun N => D N * N ^ val A r ed / KS, 3 * β, ?_, fun N _ => rfl, ?_, ⟨fun N hN => ?_, fun N hN => ?_,
-      hq.1, hk'.1, fun c => ⟨hq.2 c, hk'.2 c⟩⟩, ⟨fun N hN => ?_, fun N hN => ?_, fun N hN => ?_⟩,
+      hq.1, hk'.1, fun c => ⟨hq.2 c, hk'.2 c⟩⟩, ⟨fun N hN => ?_, fun N hN => ?_, fun N hN => ?_, fun N hN => ?_⟩,
     fun N hN => ?_, fun c N hN => ?_⟩
   · refine ⟨KS * Cκ * cD, fun N hN => ?_⟩
     have h1 := hCκ N hN
@@ -83,6 +86,8 @@ theorem contract_claims (S : Scales A r p V H D T ed hk) (β KS : ℝ) (hβ : 0 
     show 0 ≤ 3 * β * (p.κ N ^ 2 * (D N : ℝ) ^ 2) * _; positivity
   · have := hq.2 2 N hN; have := hk'.2 2 N hN; have := hq.1 N hN; have := hk'.1 N hN
     show 0 ≤ 3 * β * (p.κ N ^ 2 * (D N : ℝ) ^ 2) * _; positivity
+  · have := hq.2 3 N hN; have := hk'.2 3 N hN; have := hq.1 N hN; have := hk'.1 N hN
+    show 0 ≤ 3 * β * (p.κ N ^ 2 * (D N : ℝ) ^ 2) * _; positivity
   · have hp := (hpow N hN).ne'
     show KS * p.κ N ^ 2 * D N * (qq.1 N * qk.1 N) = KS * p.κ N ^ 2 * D N / N ^ val A r ed * N ^ val A r ed * qq.1 N * qk.1 N
     field_simp
@@ -99,7 +104,8 @@ theorem q6_nonnegQ (β KS : ℝ) (hβ : 0 ≤ β) (hKS : 0 < KS) (qq qk : Change
     show 0 ≤ KS * p.κ N ^ 2 * D N * (qq.1 N * qk.1 N); positivity
   · fin_cases c <;> intro N hN <;> simp only [chq, q6] <;>
       (have := hq.2 0 N hN; have := hk'.2 0 N hN; have := hq.2 1 N hN; have := hk'.2 1 N hN;
-       have := hq.2 2 N hN; have := hk'.2 2 N hN; have := hq.1 N hN; have := hk'.1 N hN;
+       have := hq.2 2 N hN; have := hk'.2 2 N hN; have := hq.2 3 N hN; have := hk'.2 3 N hN;
+       have := hq.1 N hN; have := hk'.1 N hN;
        simp only [chq] at *; positivity)
 
 /-- **The softmax row's claims** over T = Θ(N^seq) keys. -/
@@ -113,13 +119,15 @@ theorem softmax_claims (S : Scales A r p V H D T ed hk) (M0 M1 : ℝ) (qs : Chan
     rw [div_le_div_iff₀ (by positivity) (by positivity)]
     nlinarith [pow_le_pow_left₀ (mul_pos hc1 hp).le h1 2]
   refine ⟨fun N => N ^ val A r (Attn.seq 1), Real.exp (2 * M0) / c1 ^ 2 + 4 * Real.exp (4 * M1) *
-    Real.exp (4 * M0) / c1 ^ 2, fun N _ => rfl, hs.2, ⟨fun N hN => ?_, fun N hN => ?_, fun N hN => ?_⟩,
+    Real.exp (4 * M0) / c1 ^ 2, fun N _ => rfl, hs.2, ⟨fun N hN => ?_, fun N hN => ?_, fun N hN => ?_, fun N hN => ?_⟩,
     fun N hN => ?_, fun c N hN => ?_⟩
   · have := hs.2 0 N hN; show 0 ≤ 4 * Real.exp (4 * M1) * Real.exp (4 * M0) / (T N : ℝ) ^ 2 * qs.2.1 N
     simp only [chq] at this; positivity
   · have := hs.2 1 N hN; show 0 ≤ 4 * Real.exp (4 * M1) * Real.exp (4 * M0) / (T N : ℝ) ^ 2 * qs.2.2.1 N
     simp only [chq] at this; positivity
-  · have := hs.2 2 N hN; show 0 ≤ 4 * Real.exp (4 * M1) * Real.exp (4 * M0) / (T N : ℝ) ^ 2 * qs.2.2.2 N
+  · have := hs.2 2 N hN; show 0 ≤ 4 * Real.exp (4 * M1) * Real.exp (4 * M0) / (T N : ℝ) ^ 2 * qs.2.2.2.1 N
+    simp only [chq] at this; positivity
+  · have := hs.2 3 N hN; show 0 ≤ 4 * Real.exp (4 * M1) * Real.exp (4 * M0) / (T N : ℝ) ^ 2 * qs.2.2.2.2 N
     simp only [chq] at this; positivity
   · show Real.exp (2 * M0) / (T N : ℝ) ^ 2 * (N ^ val A r (Attn.seq 1)) ^ 2 ≤ _
     have h := hT2 N hN
@@ -147,7 +155,8 @@ theorem softmax_claims (S : Scales A r p V H D T ed hk) (M0 M1 : ℝ) (qs : Chan
 theorem q7_nonnegQ (M0 M1 : ℝ) (qs : ChangeQ) (hs : NonnegQ qs) : NonnegQ (q7 M0 M1 T qs) := by
   refine ⟨fun N _ => by show 0 ≤ Real.exp (2 * M0) / (T N : ℝ) ^ 2; positivity, fun c => ?_⟩
   fin_cases c <;> intro N hN <;> simp only [chq, q7] <;>
-    (have := hs.2 0 N hN; have := hs.2 1 N hN; have := hs.2 2 N hN; simp only [chq] at *; positivity)
+    (have := hs.2 0 N hN; have := hs.2 1 N hN; have := hs.2 2 N hN; have := hs.2 3 N hN; simp only [chq] at *;
+     positivity)
 
 /-- **The attention output's claims** (T = Θ(N^seq) keys, aligned gain T²), with the base point's value-independence
     claim E[1_E ms(attn)] ≤ K_Z q_v / T for its forward quantity zf. -/
@@ -167,13 +176,15 @@ theorem attend_claims (S : Scales A r p V H D T ed hk) (β KZ M0 : ℝ) (hβ : 0
     linarith
   refine ⟨fun N => N ^ val A r (Attn.seq 1), fun _ => 0, fun N => (T N : ℝ) ^ 2, 0, K, fun N _ => rfl,
     upper_size_sq S.sT, ⟨h7.1, fun N _ => le_rfl, hv.1, fun N _ => sq_nonneg _, fun c => ⟨h7.2 c, hv.2 c⟩⟩,
-    ⟨fun N hN => ?_, fun N hN => ?_, fun N hN => ?_⟩, fun N hN => by simp [hv.1 N hN], fun N hN => ?_,
+    ⟨fun N hN => ?_, fun N hN => ?_, fun N hN => ?_, fun N hN => ?_⟩, fun N hN => by simp [hv.1 N hN], fun N hN => ?_,
     fun c N hN => ?_⟩
   · have := h7.2 0 N hN; have := hv.2 0 N hN; have := hv.1 N hN; have := h7.1 N hN
     show 0 ≤ 3 * max β 1 * (T N : ℝ) ^ 2 * _; simp only [chq] at *; positivity
   · have := h7.2 1 N hN; have := hv.2 1 N hN; have := hv.1 N hN; have := h7.1 N hN
     show 0 ≤ 3 * max β 1 * (T N : ℝ) ^ 2 * _; simp only [chq] at *; positivity
   · have := h7.2 2 N hN; have := hv.2 2 N hN; have := hv.1 N hN; have := h7.1 N hN
+    show 0 ≤ 3 * max β 1 * (T N : ℝ) ^ 2 * _; simp only [chq] at *; positivity
+  · have := h7.2 3 N hN; have := hv.2 3 N hN; have := hv.1 N hN; have := h7.1 N hN
     show 0 ≤ 3 * max β 1 * (T N : ℝ) ^ 2 * _; simp only [chq] at *; positivity
   · -- forward: value independence
     show zf N ≤ K * ((N ^ val A r (Attn.seq 1)) ^ 2 * (Real.exp (2 * M0) / (T N : ℝ) ^ 2) * 0
@@ -217,10 +228,11 @@ theorem q8_nonnegQ (β : ℝ) (hβ : 0 ≤ β) (qv qp : ChangeQ) (hv : NonnegQ q
     (hz : Nonneg zf) : NonnegQ (q8 β T qv qp zf) := by
   refine ⟨hz, fun c => ?_⟩
   fin_cases c <;> intro N hN <;> simp only [chq, q8] <;>
-    (have := hv.2 0 N hN; have := hv.2 1 N hN; have := hv.2 2 N hN; have := hp.2 0 N hN; have := hp.2 1 N hN;
-     have := hp.2 2 N hN; have := hv.1 N hN; have := hp.1 N hN; simp only [chq] at *; positivity)
+    (have := hv.2 0 N hN; have := hv.2 1 N hN; have := hv.2 2 N hN; have := hv.2 3 N hN; have := hp.2 0 N hN;
+     have := hp.2 1 N hN; have := hp.2 2 N hN; have := hp.2 3 N hN; have := hv.1 N hN; have := hp.1 N hN;
+     simp only [chq] at *; positivity)
 
 theorem reshape_claims (q : ChangeQ) (hq : NonnegQ q) : ReshapeClaims A r q q :=
-  ⟨1, hq.1, hq.2, ⟨hq.2 0, hq.2 1, hq.2 2⟩, fun N _ => by simp, fun c N _ => by simp⟩
+  ⟨1, hq.1, hq.2, ⟨hq.2 0, hq.2 1, hq.2 2, hq.2 3⟩, fun N _ => by simp, fun c N _ => by simp⟩
 
 end TensorEngine.Rules.TrainedAttn

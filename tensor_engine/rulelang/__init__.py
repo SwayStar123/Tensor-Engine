@@ -32,13 +32,9 @@ class Var(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Item(Expr):
-    what: str                   # a read of the input an `Each` is at: its scale, change or size (`ITEMS`)
-
-
-@dataclass(frozen=True, eq=False)
-class Slot(Expr):
-    name: str                   # the input the op names so (`attrs["slots"]`; absent if it has none)
-    what: str = "input"         # read as `Item` reads the input it is at (`ITEMS`)
+    what: str                   # a read of an input: its scale, change, size or feature size (`ITEMS`)
+    slot: str | None = None     # the input the op names so (`attrs["slots"]`; absent if it has none); None: the one an
+                                # `Each` is at
 
 
 @dataclass(frozen=True, eq=False)
@@ -67,9 +63,10 @@ class Sub(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Scale(Expr):
-    claim: str                  # e's terms times a claim's named constant (`Claim.value`)
-    constant: str
-    e: Expr                     # one term when the coefficient is negative
+    claim: str                  # e's terms times a claim's named constant (`Claim.value`), or, if ``term`` is set, the
+    name: str                   # coefficient of the input ``name`` in that term (`Claim.coef`)
+    e: Expr                     # one term when the factor is negative
+    term: int | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -92,6 +89,17 @@ class Each(Expr):
 @dataclass(frozen=True, eq=False)
 class MaxOf(Expr):
     e: Expr                     # the componentwise max of the terms, one term (none if there are none)
+
+
+@dataclass(frozen=True, eq=False)
+class Prune(Expr):
+    e: Expr                     # e's terms without those another term dominates (`rules._prune`)
+
+
+@dataclass(frozen=True, eq=False)
+class EffectiveCount(Expr):
+    size: Expr                  # one term: the number of terms of a sum, whose effective independent count it is
+    how: Any                    # a `Str` or a literal coherence (`rules._effective_count`)
 
 
 @dataclass(frozen=True, eq=False)
@@ -173,9 +181,8 @@ class Fail(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Require(Expr):
-    """``ctx.require_le(term, bound, why)`` for every term of e (no terms of its own); ``why`` may name {kind}, {name}.
-    Lean, which reads exact exponents, requires each term of e - bound to be O(1) (no rule it reads has a bound yet:
-    residual's grown-map row is on a channel it does not have)."""
+    """``ctx.require_le(term, bound, why)`` for every term of e (no terms of its own; the bound is read only if e has
+    terms); ``why`` may name {kind}, {name}."""
     e: Expr
     why: str
     bound: Expr = Unit()        # one term
@@ -188,7 +195,7 @@ BOUNDED_CHANGE = "input change of {kind} {name} must be O(1)"      # a `Require`
 class Regime(Expr):
     """Declare an operand read against an O(1) reference and, when saturating, require its scaled value bounded.
     Which reads are declared depends on the op alone (`semantics.regime_reads` raises otherwise)."""
-    input_index: int | str | None       # an input, or the one the op names so (`Slot`); None: the parameter
+    input_index: int | str | None       # an input, or the one the op names so; None: the parameter
     what: str
     saturates: bool = True
     gain: Expr = Unit()
@@ -204,9 +211,8 @@ class Emit(Expr):
 @dataclass(frozen=True, eq=False)
 class Acting(Expr):
     """``e`` (a `Cat`, or a present `Claim`) whose components ``init`` and ``grown`` (part or claim-term indices) are a
-    parameter map's init and grown parts acting on an input change, the others its own terms. Python sends the two
-    parts to their channels (`rules.acting_routes`); Lean reads ``e``: its one propagated channel takes them together
-    (decision B, docs/formalization.md "Depth coherence gap")."""
+    parameter map's init and grown parts acting on an input change, the others its own terms: the two parts are sent
+    to their channels (`rules.acting_routes`)."""
     e: Expr
     init: tuple[int, ...]
     grown: tuple[int, ...]
@@ -312,6 +318,9 @@ class Or(Cond):
     b: Cond
 
 
+UPDATE = If(Flag("has_param"), Var("mu"), NOTHING)      # the parameter's change per step (absent: none)
+
+
 def present_(e: Expr) -> Cond:
     return Not(Absent(e))
 
@@ -328,6 +337,22 @@ def broadcast_pick(e: Expr) -> If:
     not yet built, at init), else the larger of it and the coherent one shifted by that mean (`rules._pick`)."""
     mean = Var("broadcast_mean")
     return If(Absent(mean), Term(e, 1), MaxOf(Cat(Sum(Term(e, 0), mean), Term(e, 1))))
+
+
+def common_part(size: Expr, how) -> Expr:
+    """The exponent of the common direction of a sum of ``size`` terms read with coherence ``how``: relative size
+    K_eff^-1/2 (the `effective` coefficient of claims.EQUICORRELATED_SUM's first term)."""
+    return Scale("EQUICORRELATED_SUM", "effective", EffectiveCount(size, how), 0)
+
+
+def trained_common(size: Expr, init) -> Expr:
+    """`common_part` of a sum training has aligned, else read as ``init`` (the gradient scale picks, as `pick`)."""
+    return If(str_eq(Str("gradient_scale"), "training"), common_part(size, "aligned"), common_part(size, init))
+
+
+def aligned_gain(size: Expr, how) -> Expr:
+    """The one term of the gain of a sum of ``size`` terms read with coherence ``how`` (`rules.aligned_gain`)."""
+    return Term(SumGains(size, how), 0, 1)
 
 
 # ----- rule sets ---------------------------------------------------------------------------------------------------
@@ -356,9 +381,9 @@ class RuleSet:
         return [("forward", (self.forward,)), ("delta", (self.delta,)), ("backward", backward),
                 ("param_activation", () if self.param_activation is None else (self.param_activation,))]
 
-    def claims(self, direction: str | None = None, view=lambda n: n) -> tuple[str, ...]:
-        """The names of the claims its rules (or the one rule ``direction``) read (through ``view``, `walk`)."""
-        nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r, view)]
+    def claims(self, direction: str | None = None) -> tuple[str, ...]:
+        """The names of the claims its rules (or the one rule ``direction``) read."""
+        nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r)]
         return tuple(sorted({n.name for n in nodes if isinstance(n, Claim)}
                             | {n.claim for n in nodes if isinstance(n, Scale)}))
 
@@ -368,14 +393,12 @@ def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:
     return RuleSet(name, forward=X, delta=DX, backward=(G,), forward_homogeneity=forward_homogeneity)
 
 
-def walk(node, view=lambda n: n):
-    """The node and everything under it (expressions, conditions, strings), in pre-order; ``view``: the node read in
-    place of each node."""
-    node = view(node)
+def walk(node):
+    """The node and everything under it (expressions, conditions, strings), in pre-order."""
     yield node
     for value in vars(node).values():
         for child in (value if isinstance(value, tuple) else (value,)):
             if isinstance(child, tuple):        # a claim's (name, argument) or a case's (values, expression)
                 child = child[1]
             if isinstance(child, (Expr, Cond, Str)):
-                yield from walk(child, view)
+                yield from walk(child)

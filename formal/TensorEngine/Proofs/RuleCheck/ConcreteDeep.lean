@@ -4,7 +4,8 @@
    MLP, the two residual adds with the derived branch multiplier depth^-1, the final norm and the unembedding. The
    evaluator's output, including the stream's accumulated change at its fixed point (two sweeps), is computed by the
    kernel and every model side condition by computation; the stream ops are covered by `StreamHyp` (the stream's
-   real change carried in the prop channel, at most the sum of its own channels), the norms' deltas by the lower
+   real change carried in the propagated channels: through the init maps at most its own prop channel, through the
+   grown maps at most the sum of the others), the norms' deltas by the lower
    bounds of their inputs, propagated from the embedding through the stream and the residual sums. -/
 import TensorEngine.Proofs.RuleCheck.ConcreteAttn
 import TensorEngine.Proofs.RuleCheck.ConcreteDeepRule
@@ -24,35 +25,27 @@ variable {A : Finset String} {r : String → ℝ}
 theorem nodeHyp_stream {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {s : String}
     {q : Nat → ChangeQ} {qy : ChangeQ} (hk : op.kind = "stream") (hc : StreamClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i], p, ctx, some s⟩ [q i] qy := by
-  obtain ⟨qv, K, hF, hv, ⟨nS, nL, nP, nyP⟩, hzero, hprop⟩ := hc
-  exact ⟨FwdHyp.prim (FwdHypPrim.stream hk hF) hng, qv, K, DeltaHyp.stream hk hv, nS, nL, nP, nyP, hzero, hprop⟩
+  obtain ⟨qv, K, hF, hv, ⟨nv, nyP, nyG⟩, hzero, hP, hG⟩ := hc
+  exact ⟨FwdHyp.prim (FwdHypPrim.stream hk hF) hng, qv, K, DeltaHyp.stream hk hv, nv 0, nv 1, nv 2, nv 3, nyP, nyG,
+    hzero, hP, hG⟩
 
-theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d : Exp} {ods : Fin 3 → List Exp}
+theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d : Exp} {ods : Fin 4 → List Exp}
     {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "residual") (hn : op.normalized = false)
     (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
     (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) one = pure (ods c))
     (hc : ResidualClaims A r (q i) (q j) qz k d ods) :
     NodeHyp A r ⟨op, [i, j], none, ctx, some s⟩ [q i, q j] qz := by
-  obtain ⟨qv, kk, L, D, Kv, K, hkk, hL, hD, ⟨nkk, nx, nb, nch⟩, hF, hv, ⟨nS, nL, nP, nzP⟩, hzero, hprop⟩ := hc
+  obtain ⟨qv, kk, L, D, Kv, K, hkk, hL, hD, ⟨nkk, nx, nb, nch⟩, hF, hv, ⟨nv, nzP, nzG⟩, hzero, hP, hG⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.residual hk hn hu hf hd hkk hL ⟨nx, nb, nkk⟩ hF) rfl, qv, K,
-    DeltaHyp.residual hk hn hf hd hsg hkk hD ⟨nkk, nch⟩ Kv hv, nS, nL, nP, nzP, hzero, hprop⟩
+    DeltaHyp.residual hk hn hf hd hsg hkk hD ⟨nkk, nch⟩ Kv hv, nv 0, nv 1, nv 2, nv 3, nzP, nzG, hzero, hP, hG⟩
 
 /-- A bounded activation (tanh, SiLU, GELU): claims.ACT_BOUNDED_FORWARD and claims.ACT_LIPSCHITZ, in the shape of
     `ReluClaims`. -/
 theorem nodeHyp_actBounded {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "act") (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu")
     (hc : ReluClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) : NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
-  obtain ⟨K, ⟨nx, nxS, nxL, nxP⟩, ⟨nyS, nyL, nyP⟩, hF, hS, hL, hP⟩ := hc
-  refine ⟨FwdHyp.prim (FwdHypPrim.actBounded hk hf nx K hF) hng, ?_, nyS, nyL, nyP⟩
-  refine DeltaHyp.act hk (fun c => ?_) K (fun c N hN => ?_)
-  · match c with
-    | 0 => exact nxS
-    | 1 => exact nxL
-    | 2 => exact nxP
-  · match c with
-    | 0 => exact hS N hN
-    | 1 => exact hL N hN
-    | 2 => exact hP N hN
+  obtain ⟨K, ⟨nx, nxc⟩, nyc, hF, hc⟩ := hc
+  exact ⟨FwdHyp.prim (FwdHypPrim.actBounded hk hf nx K hF) hng, DeltaHyp.act hk nxc K hc, nyc 0, nyc 1, nyc 2, nyc 3⟩
 
 /-! ### the deep transformer -/
 
@@ -60,20 +53,20 @@ theorem nodeHyp_actBounded {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx
     second (the fixed point). -/
 theorem Deep.evaluate_eq :
     evaluateStreams true Deep.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0
-      = some (Deep.vals, [("stream", some one)], true, 2) := by
+      = some (Deep.vals, [("stream", (some (Deep.depth (-1/2)), some one))], true, 2) := by
   decide +kernel
 
 /-- **The engine's derived scales are upper bounds for the derived deep pre-norm transformer** (Adam,
     `Rules/Examples.lean`, solve's network by the differential test), residual stream included: at every tensor, the
     second moment at init and the mean-square change per step in each channel are at most a constant times N^(2 e)
     along any ray of (width, depth) for the exponents e the engine derives (`Deep.vals`: everything Θ(1), the logits
-    width^-1/2 at init; the stream's accumulated change over the L blocks Θ(1) at the fixed point). Given only the
-    claims on the real quantities at each op (the residuals' branch multiplier depth^-1 and their depth sums, the
-    stream's change carried in its prop channel), the input's scale, and the lower claims along the norms' inputs
+    width^-1/2 at init; the stream's accumulated change over the L blocks Θ(1) at the fixed point, depth^-1/2 in
+    prop). Given only the claims on the real quantities at each op (the residuals' branch multiplier depth^-1 and
+    their depth sums, the stream's change carried in its propagated channels), the input's scale, and the lower claims along the norms' inputs
     (the embedding's and the q/k projections' init identity, the attention norm's output, and the stream and the
     residual sums, whose lower bounds follow from their forward identities). -/
 theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none)) (hxl : Lower A r (q 0).1 one)
+    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hembed_low : LinearInitLower A r (q 0) (q 1) one one one)
     (hstream : StreamClaims A r (q 1) (q 2))
@@ -107,14 +100,15 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     ∀ i (hi : i < Deep.vals.length), ChangeR A r (q i) Deep.vals[i] := by
   have hlen : Deep.ops.length = 21 := rfl
   -- the residuals' forward identities give their lower bounds (the stream part survives)
-  have resLow : ∀ {qx qb qz : ChangeQ} {k d : Exp} {ods : Fin 3 → List Exp}, ResidualClaims A r qx qb qz k d ods →
+  have resLow : ∀ {qx qb qz : ChangeQ} {k d : Exp} {ods : Fin 4 → List Exp}, ResidualClaims A r qx qb qz k d ods →
       ∀ N : ℝ, 1 ≤ N → 1 * qx.1 N ≤ qz.1 N := by
     intro qx qb qz k d ods hc N hN
     obtain ⟨qv, kk, L, D, Kv, K, hkk, hL, hD, ⟨nkk, nx, nb, nch⟩, hF, -⟩ := hc
     rw [hF N hN, one_mul, hL N hN]
     have := mul_nonneg (mul_nonneg (Real.rpow_nonneg (by linarith : (0 : ℝ) ≤ N) (val A r d)) (nkk N hN)) (nb N hN)
     linarith
-  refine (evaluate_sound_lower hr Deep.lowerSet q Deep.ops 1 Deep.vals [("stream", some one)] 2 Deep.evaluate_eq
+  refine (evaluate_sound_lower hr Deep.lowerSet q Deep.ops 1 Deep.vals [("stream", (some (Deep.depth (-1/2)), some one))] 2
+    Deep.evaluate_eq
     (fun i hi => by
       have hi0 : i = 0 := by omega
       subst hi0

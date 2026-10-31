@@ -10,9 +10,11 @@ namespace TensorEngine.Rules
 
 open Claims
 
-/-- Executable stated coherence policy. Graph structure supplies only the tied/untied selector. -/
+/-- `rules.depth_coherence`: the executable stated coherence policy. Graph structure supplies only the tied/untied
+    selector. -/
 def depthCoherencePolicy (channel : String) (tied : Bool) : String :=
-  if channel == "shared" || channel == "local" || channel == "deviation" || (tied && channel == "prop") then "aligned"
+  if channel == "shared" || channel == "local" || channel == "prop_grown" || channel == "deviation" ||
+      (tied && channel == "prop") then "aligned"
   else "independent"
 
 def opDepthCoherencePolicy (op : OpInfo) (a : Assumptions) (channel : String) : String :=
@@ -20,6 +22,38 @@ def opDepthCoherencePolicy (op : OpInfo) (a : Assumptions) (channel : String) : 
 
 theorem untiedPropPolicyEvaluatesIndependent : depthCoherencePolicy "prop" false = "independent" := by decide
 theorem tiedPropPolicyEvaluatesAligned : depthCoherencePolicy "prop" true = "aligned" := by decide
+theorem propGrownPolicyEvaluatesAligned (tied : Bool) : depthCoherencePolicy "prop_grown" tied = "aligned" := by
+  cases tied <;> decide
+
+/-- `rules.acting_routes`: where a parameter map acting on an input change sends its init and grown parts (`none`:
+    kept in `channel`). The grown part goes to `prop_grown`; an init map drawn independently per block with mean zero
+    (`decorrelates`) to `prop`; a constant init map keeps the incoming channel. -/
+def actingRoutes (channel : String) (decorrelates : Bool) : Option String × Option String :=
+  if channel == "prop" then (none, some "prop_grown")
+  else if channel == "prop_grown" && decorrelates then (some "prop", none)
+  else (none, none)
+
+def emitAll (channel : String) : List Exp → RuleM Unit
+  | [] => pure ()
+  | t :: ts => do emit channel t; emitAll channel ts
+
+/-- `rules.route`: `terms` kept (`to = none`), else emitted to `to` (none kept). -/
+def route (to : Option String) (terms : List Exp) : RuleM (List Exp) :=
+  match to with
+  | none => pure terms
+  | some c => do emitAll c terms; return []
+
+/-- `semantics._eval_Acting`: the components (index, terms) of a parameter map acting on an input change, in order;
+    those listed in `init` / `grown` are its init / grown parts, routed by `actingRoutes`, the others kept. -/
+def actOn (channel : String) (init grown : List Nat) (decorrelates : Bool) (components : List (Nat × List Exp)) :
+    RuleM (List Exp) := do
+  let (toInit, toGrown) := actingRoutes channel decorrelates
+  components.foldlM (init := []) fun out (i, ts) => do
+    return out ++ (← route (if init.contains i then toInit else if grown.contains i then toGrown else none) ts)
+
+/-- `rules.parameter_dx_terms`: a hand-written rule's init and grown parts, acted as the two components of `actOn`. -/
+def parameterDxTerms (channel : String) (init grown : List Exp) (decorrelates : Bool) : RuleM (List Exp) :=
+  actOn channel [0] [1] decorrelates [(0, init), (1, grown)]
 
 /-- `rules._structure`: the parameter's update structure (`dict(structures)`: the last entry of a name wins). -/
 def structureOf (op : OpInfo) (a : Assumptions) : RuleM String := do
@@ -106,15 +140,6 @@ def nth (xs : List α) (i : Nat) (what : String) : RuleM α := need xs[i]? what
 def ctxFactor (ctx : Ctx) : RuleM Exp := need ctx.factor "attrs[factor]"
 
 def bounded (x : Exp) : RuleM Unit := requireLe x Exp.one
-
-/-- `rules.NOISE_CHANNELS`: the channels of a fresh-per-step perturbation (a dropout mask), as strings
-    (`Channel.NOISE`, `Channel.EXAMPLE_NOISE`). -/
-def noiseChannels : List String := ["noise", "example_noise"]
-
-/-- `Dropout.noise_channel`: the noise channel the op injects into (per coordinate: `noise`, per example:
-    `example_noise`). -/
-def dropoutNoiseChannel (op : OpInfo) : String :=
-  if op.per == "coordinate" then "noise" else "example_noise"
 
 /-- A pretrained frozen weight (`Param.pretrained`) with a random part: `ParamScales(sigma, None, grown)`, a random part,
     a grown part and no update. -/

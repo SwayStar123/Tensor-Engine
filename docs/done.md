@@ -1,10 +1,21 @@
 # Done
-- **P0.8.2 delta_rule in the rule language (2026-10-30).** 25 of 40 kinds. `rulelang.Slot` / `Str("slot")` read an
-  input by the name the op gives it (`attrs["slots"]`; per-input backward `Case`s on it); the forward's issue
-  diagnostic is `Primitive.forward_issues`, outside the rule.
-- **P0.8.2 concat and depth_read in the rule language (2026-10-30).** 24 of 40 kinds. `rulelang.Each` / `Item` read every
-  input of a variable-arity op (also one gradient per input as a `backward`), with `dominant_input_size`, `stack_depth`
-  and `activation_alignment` in the vocabulary; Lean `OpInfo.stackDepth` carries the stream depth of any op.
+- **P0.8.2 delta_rule in the rule language (2026-10-31).** 33 of 40 kinds. `Item(what, slot)` reads an input by the
+  name the op gives it (`attrs["slots"]`; also `feature_size`, the last dim's size, Lean `OpInfo.inFeatures`);
+  `Str("slot")` names the input an `Each` is at, so the per-input backward `Case`s on it. The "growing memory next to a
+  decay gate" diagnostic is `Primitive.issues`, reported once per derivation by `solve`.
+- **P0.8.2 contract, attend, pool, sink_softmax, concat, depth_read, dropout, depth_stack, depth_push and sinkhorn in the
+  rule language (2026-10-30).** 32 of 40 kinds. `rulelang.Each` / `Item` read every input of a variable-arity op (also one
+  gradient per input as a `backward`, Lean `Backward.each`), `EffectiveCount`, `Prune`, `Scale` by a claim input's
+  coefficient and `UPDATE`; vocabulary gains `dominant_input_size`, `stack_depth` (Lean `OpInfo.stackDepth`, any op's
+  stream or depth stack), `block_size`, `rows_size`, `per`, `activation_alignment`, `value_independence`, `owns_param`,
+  `same_inputs` and the `factor_unknown` flag (an LP variable: never true in the Mono-only Lean model).
+- **Four-channel Lean rule model (P0.8.4 (A), 2026-10-30).** `Lang.acting` / `actingClaim` route a map's init and
+  grown parts as `rules.acting_routes` (one helper with the hand-written kinds), `require` carries its bound, and
+  `deltaChannels` / the sweep carry prop and prop_grown separately (streams hold both); the generator emits Acting and
+  Require(bound) as they are (decision B's view removed) and the differential test compares every query exactly in
+  all four channels. The soundness proofs, concrete networks and real-op links are ported to four channels and
+  build; the trained stacks read the stream's change through the grown maps, and the stream's init-map part at
+  alpha = 1 is bounded under the sign symmetry (`prenorm_stream_init_part_one`).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

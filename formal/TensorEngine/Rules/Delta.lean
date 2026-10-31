@@ -1,17 +1,11 @@
 /- The change rule `rules.delta` and its per-channel use (`deltaChannels`). Lean core only. -/
-import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
-import TensorEngine.Rules.Claims.BlockSoftmaxWeights
 import TensorEngine.Rules.Claims.DepthmixSpreadWeights
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
 import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
-import TensorEngine.Rules.Claims.DropoutForward
-import TensorEngine.Rules.Claims.DropoutNoise
 import TensorEngine.Rules.Claims.FixedSumAnnihilation
 import TensorEngine.Rules.Claims.HyperStreamDeviation
 import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.ShortconvWindow
-import TensorEngine.Rules.Claims.SinkSoftmaxNormalisation
-import TensorEngine.Rules.Claims.SinkhornStepDerivative
 import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Rules
@@ -39,53 +33,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   let a := ctx.assumptions
   let x ← nth xs 0 "xs[0]"
   let dx ← nth dxs 0 "dxs[0]"
-  let mu := p.bind (·.mu)
   let kind := op.kind
-  if kind == "contract" then
-    let gain := (← alignedGain (← need op.over "attrs[over]") a.activationAlignment).add (← ctxFactor ctx)
-    return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
-  if kind == "attend" then
-    let gain ← alignedGain (← need op.keys "attrs[keys]") a.activationAlignment
-    return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
-  if kind == "dropout" then
-    let r ← ctxFactor ctx
-    if noiseChannels.contains ctx.channel then
-      -- input noise is masked as the input is (claims.DROPOUT_FORWARD on its change), and the op's own channel gets
-      -- the fresh noise of the input at its trained scale (claims.DROPOUT_NOISE)
-      let passed ← match dx with
-        | none => pure []
-        | some d => DROPOUT_FORWARD.exponent [("x", d), ("ratio", r)]
-      let own ← if ctx.channel == dropoutNoiseChannel op then DROPOUT_NOISE.exponent [("x", x), ("ratio", r)]
-        else pure []
-      return passed ++ own
-    -- a change: its mean passes with factor exactly 1 (a fresh mask has mean 1); the masked part is noise
-    return keep [dx]
-  if kind == "depth_stack" then
-    let weight ← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", ← need op.depth "attrs[depth]")]
-    let w ← nth weight 0 "weight"
-    return keep [dx.map fun d => d.add w]
-  if kind == "pool" then
-    let dz ← nth dxs 1 "dxs[1]"
-    let db := p.bind (·.mu)
-    for change in [dz, db] do
-      if let some d := change then bounded d
-    let size ← need op.block "attrs[block].size"
-    let weight ← nth (← BLOCK_SOFTMAX_WEIGHTS.exponent [("size", size)]) 0 "weight"
-    let gain ← alignedGain size ctx.assumptions.activationAlignment
-    let mut moved := []
-    for change in [dz, db] do
-      if let some d := change then moved := moved ++ (← BLOCK_SOFTMAX_DERIVATIVE.exponent [("v", d), ("size", size)])
-    let movedOpts : List (Option Exp) := if moved.isEmpty then [none] else moved.map some
-    let mut out := []
-    for dw in movedOpts do out := out ++ (← productDelta (some weight) dw (some x) dx gain)
-    return out
-  if kind == "depth_push" then
-    let depth ← need op.depth "the depth stack's sources"
-    let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", depth)]) 0 "weight"
-    let how := opDepthCoherencePolicy op a ctx.channel
-    let gains ← sumGains depth how Exp.one
-    let entry ← nth dxs 1 "dxs[1]"
-    return keep ([dx] ++ gains.map fun gain => sumOpt [entry, some gain, some weight])
   if kind == "mix" then
     let gain := (← alignedGain (← need op.over "attrs[over]") a.activationAlignment).add (← ctxFactor ctx)
     return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
@@ -110,18 +58,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
       if let some g := p.grown then
         grown := grown ++ [← nth (← SHORTCONV_WINDOW.exponent
           [("sigma", g), ("taps", taps), ("x", d)]) aligned "grown taps"]
-    return update ++ init ++ grown
-  if kind == "sink_softmax" then
-    let keys ← need op.keys "attrs[keys]"
-    let mut terms := []
-    if let some d := dx then
-      bounded d
-      terms := terms ++ (← BLOCK_SOFTMAX_DERIVATIVE.exponent [("v", d), ("size", keys)])
-    if let some db := mu then
-      bounded db
-      let weight ← nth (← SINK_SOFTMAX_NORMALISATION.exponent [("keys", keys)]) 0 "weight"
-      terms := terms ++ [(db.add weight).add weight]
-    return terms
+    return update ++ (← parameterDxTerms ctx.channel init grown true)
   if kind == "route" then
     let (weight, normalizer) ← routeWeights op x
     let dscore := dx
@@ -133,12 +70,6 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let value ← nth xs 1 "xs[1]"
     let scale ← ctxFactor ctx
     return (← productDelta (some weight) dweight (some value) dvalue gain).map (·.add scale)
-  if kind == "sinkhorn" then
-    match dx with
-    | none => return []
-    | some d =>
-      bounded d
-      return ← SINKHORN_STEP_DERIVATIVE.exponent [("v", d), ("size", ← need op.rows "attrs[rows].size")]
   if kind == "hyper_residual" then
     let stream ← nth xs 0 "stream"
     let write ← nth xs 2 "write"
@@ -172,22 +103,24 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let mut grown := []
     for gain in overDepth do
       grown := grown ++ mixed.map (·.add gain)
-    return writes ++ through ++ grown
+    -- the transport is by the mixing's init part, a fixed matrix: it keeps the incoming channel
+    return writes ++ (← parameterDxTerms ctx.channel through grown false)
   throw s!"NotImplementedError {kind}"
 
-/-- `solve._delta_terms`: the delta terms of op's output in every channel, in the order solve runs them (shared,
-    local, prop); the parameter is live only in "shared" (`frozen`: no step), and each channel's own terms are
-    followed by the terms the other channels' calls emitted to it (a random W rotates a shared change into a local
-    one). -/
-def deltaChannels (op : OpInfo) (xs : List Exp) (dS dL dP : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
-    RuleM (List Exp × List Exp × List Exp) := do
+/-- `solve._delta_terms`: the delta terms of op's output in every change channel, in the order solve runs them
+    (shared, local, prop, prop_grown); the parameter is live only in "shared" (`frozen`: no step), and each channel's
+    own terms are followed by the terms the other channels' calls emitted to it (a random W rotates a shared change
+    into a local one; a map acting on a propagated change routes its init and grown parts, `actingRoutes`). -/
+def deltaChannels (op : OpInfo) (xs : List Exp) (dS dL dP dG : List (Option Exp)) (p : Option ParamScales)
+    (ctx : Ctx) : RuleM (List Exp × List Exp × List Exp × List Exp) := do
   let before := (← get).emits.length
   let frozen := p.map fun q => ({ q with mu := none } : ParamScales)
   let tS ← delta op xs dS p { ctx with channel := "shared" }
   let tL ← delta op xs dL frozen { ctx with channel := "local" }
   let tP ← delta op xs dP frozen { ctx with channel := "prop" }
+  let tG ← delta op xs dG frozen { ctx with channel := "prop_grown" }
   let emitted := (← get).emits.drop before
   let into (c : String) : List Exp := (emitted.filter (·.1 == c)).map (·.2)
-  return (tS ++ into "shared", tL ++ into "local", tP ++ into "prop")
+  return (tS ++ into "shared", tL ++ into "local", tP ++ into "prop", tG ++ into "prop_grown")
 
 end TensorEngine.Rules

@@ -52,7 +52,7 @@ structure OpInfo where
   size : Option Exp := none          -- attrs["size"]: the positions a reduction sums
   top : Option Exp := none           -- route: selected members
   rows : Option Exp := none          -- sinkhorn: matrix side
-  depth : Option Exp := none         -- attrs["depth"] (depth_stack; depth_push, hand-written, reads the stack's)
+  depth : Option Exp := none         -- attrs["depth"] (depth_stack)
   stackDepth : Option Exp := none    -- vocabulary._stack_depth: the depth of the stream or depth stack input 0 is a view of
   block : Option Exp := none         -- attrs["block"].size (pool)
   summed : Option Exp := none        -- mix: values' remaining coordinates, including broadcast keys
@@ -68,16 +68,14 @@ structure OpInfo where
   normalize : Bool := false          -- route: normalise selected scores
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
+  inFeatures : List (Option Exp) := []   -- [t.dims[-1].size for t in op.inputs] (none: an input without dims)
   outputSize : Exp := Exp.one        -- op.output.size
   outputName : String := ""          -- op.output.name
   per : String := "coordinate"       -- attrs["per"] (dropout: "coordinate" or "example")
   selects : Bool := false            -- linear: op.inputs[0] is a one-hot graph input (a column lookup)
   slots : List String := []          -- delta_rule: input roles, in input order
-  keySize : Option Exp := none       -- delta_rule: key/query channel count
-  valueSize : Option Exp := none     -- delta_rule: value channel count
   memory : Option Exp := none        -- delta_rule: effective remembered positions
   erase : Bool := false              -- delta_rule: enable the rank-one erasure
-  scalarDecay : Bool := false        -- delta_rule: decay is per head, rather than per key channel
   streamSize : Option Exp := none    -- hyper_residual: number of streams
   streamAxis : String := ""         -- hyper_residual: the stream axis's name
   featureSize : Option Exp := none   -- hyper_residual: coordinates per stream

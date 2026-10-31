@@ -29,7 +29,7 @@ variable {m nn : ℝ → ℕ}
     shared change, the grown part on each channel's change, each at most Ka times its model value): the interface
     to the lemma deriving them from the optimizers' claims. -/
 def ActionsHyp (L : LinLayer Ω m nn) (A : Finset String) (r : String → ℝ) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) (μ gr : Exp) (gs : List Exp) : Prop :=
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) (μ gr : Exp) (gs : List Exp) : Prop :=
   ∃ (qmu qG Gq : ℝ → ℝ) (Ka : ℝ), Upper A r qmu μ ∧ Upper A r qG gr ∧ UpperSum A r Gq gs ∧ 1 ≤ Ka ∧
     (Nonneg qmu ∧ Nonneg qG ∧ Nonneg Gq) ∧
     MsInt Ω m (linRV m nn L.kf L.ΔW X) ∧ MsInt Ω m (linRV m nn L.kf L.ΔW (DX 0)) ∧
@@ -50,7 +50,7 @@ def ActionsHyp (L : LinLayer Ω m nn) (A : Finset String) (r : String → ℝ) (
       (trained by backpropagation through W0 included); that they vanish off E is an argument of the node lemma;
     * the sizes n = cn N^fi, m = cm N^fo, the scales, the actions. -/
 structure TClaims (L : LinLayer Ω m nn) (A : Finset String) (r : String → ℝ) (E : ∀ N, Set (Ω N))
-    (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) (σ μ gr k fi fo : Exp)
+    (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) (σ μ gr k fi fo : Exp)
     (gs : List Exp) : Prop where
   hm : ∀ N, 0 < m N
   hnn : ∀ N, 0 < nn N

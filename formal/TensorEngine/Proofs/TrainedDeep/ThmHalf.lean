@@ -1,11 +1,12 @@
 /- alpha = 1/2: the engine's exponents bound the trained pre-norm stack under ONE extra hypothesis on the trained network,
-   the depth sums of the blocks' PROPAGATED changes (their prop-channel changes db_l,P) are at most κ times the sum of
-   their mean squares (aggregate cross terms ≤ (κ - 1) × diagonal; κ = 1: orthogonal; κ = 1 + ρL for
-   equicorrelation ρ = O(1/L)), plus the base point's forward orthogonality of each block's branch to the stream it is
-   added to (true at initialisation: the sign symmetry of the block's last init matrix). The expected change recursion
-   a_j ≤ A0 + 4 k² κ G Σ_{l<j} a_l closes with k² = O(1/L). Without the depth-sum hypothesis only the coherent bound
-   holds, whose Gronwall factor exp(4 k² L² G) = exp(O(L)) is not uniform in depth (`prenorm_prop_alpha`: the engine's
-   coherent prop reading has no stable alpha = 1/2 parameterization). -/
+   the depth sums of the blocks' changes through their INIT maps (channel prop, which the engine reads independently
+   over depth) are at most κ times the sum of their mean squares (aggregate cross terms ≤ (κ - 1) × diagonal; κ = 1:
+   orthogonal; κ = 1 + ρL for equicorrelation ρ = O(1/L)), plus the base point's forward orthogonality of each block's
+   branch to the stream it is added to (true at initialisation: the sign symmetry of the block's last init matrix). The
+   changes through the GROWN maps (channel prop_grown, read coherently) are summed coherently. The expected change
+   recursion a_j ≤ A0 + 8 k² (κ G_P + L G_G) Σ_{l<j} a_l closes with k² = O(1/L) and L G_G = O(1). Without the depth-sum
+   hypothesis only the coherent bound holds, whose Gronwall factor exp(O(k² L² G_P)) = exp(O(L)) is not uniform in
+   depth (`prenorm_prop_alpha`: the engine's coherent prop reading has no stable alpha = 1/2 parameterization). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
@@ -65,8 +66,8 @@ structure PNHalf0 (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (�
   meas : PNMeas M
   /-- Base point (initialisation): each block's branch is orthogonal on E to the stream it is added to. -/
   horth : ∀ N, ∀ l < Lb N, ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0
-  /-- Trained network: the depth sums of the blocks' propagated changes, with aggregate cross terms at most
-      (κ - 1) times the diagonal. -/
+  /-- Trained network: the depth sums of the blocks' changes through their init maps (the prop channel, which the
+      engine reads independently over depth), with aggregate cross terms at most (κ - 1) times the diagonal. -/
   hdepth : ∃ κ : ℝ, 0 ≤ κ ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
     ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω
       ≤ κ * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.db N ω l 2)) ω
@@ -92,19 +93,29 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
   set U0 := fun N => blkU0 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
   set U1 := fun N => blkU1 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
   set GG := fun N => blkG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
+  set GP := fun N => blkGP M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
+  set GR := fun N => blkGG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
   have nU0 : ∀ N, 0 ≤ U0 N := fun N => by
     simp only [U0]; unfold blkU0; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
   have nU1 : ∀ N, 0 ≤ U1 N := fun N => by
     simp only [U1]; unfold blkU1; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
   have nG : ∀ N, 0 ≤ GG N := fun N => by
     simp only [GG]; unfold blkG; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
+  have nGP : ∀ N, 0 ≤ GP N := fun N => by
+    simp only [GP]; unfold blkGP; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
+  have nGR : ∀ N, 0 ≤ GR N := fun N => by
+    simp only [GR]; unfold blkGG; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity
   set kk := fun N => M.kres N ^ 2
   have nkk : ∀ N, 0 ≤ kk N := fun N => sq_nonneg _
   set A0 := fun N => 4 * (9 * (sE N * Cx)) + 4 * (kk N * ((Lb N : ℝ) ^ 2 * (U0 N + U1 N)))
   have nA0 : ∀ N, 0 ≤ A0 N := fun N =>
     add_nonneg (mul_nonneg (by norm_num) (mul_nonneg (by norm_num) (mul_nonneg (G.nE N).2.1 hCxn)))
       (mul_nonneg (by norm_num) (mul_nonneg (nkk N) (mul_nonneg (by positivity) (add_nonneg (nU0 N) (nU1 N)))))
-  set S := fun N => A0 N * Real.exp (4 * (kk N * (Lb N : ℝ) * κ * GG N))
+  -- the recursion's rate: the init maps' parts read with HDEPTH, the grown parts coherently
+  set cR := fun N => 8 * kk N * (κ * GP N + (Lb N : ℝ) * GR N)
+  have ncR : ∀ N, 0 ≤ cR N := fun N => by
+    have := nkk N; have := nGP N; have := nGR N; have : (0 : ℝ) ≤ Lb N := Nat.cast_nonneg _; simp only [cR]; positivity
+  set S := fun N => A0 N * Real.exp ((Lb N : ℝ) * cR N)
   -- the expected change recursion at one width
   have key : ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N, Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω j)) ∧
       ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω ≤ S N := by
@@ -112,6 +123,10 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
     have hLpos : (0 : ℝ) < Lb N := by exact_mod_cast (H.pos N).2.2.2.2
     set L := Lb N
     have hg := fun ω (hω : ω ∈ E N) l (hl : l < L) => G.gb N ω hω l hl
+    have hdb : ∀ ω ∈ E N, ∀ l < L, ms (n N) (M.db N ω l 2) ≤ GP N * ms (n N) (M.ss N ω l) ∧
+        ms (n N) (M.db N ω l 3) ≤ GR N * ms (n N) (M.ss N ω l) := fun ω hω l hl => by
+      obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h2, h3⟩ := M.blk_at heps (hg ω hω l hl)
+      exact ⟨h2, h3⟩
     -- pointwise bounds on E
     set Bpt := A0 N * (1 + 4 * M.kres N ^ 2 * (L : ℝ) * GG N) ^ L
     have nBpt : 0 ≤ Bpt := mul_nonneg (nA0 N) (pow_nonneg (by have := nG N; positivity) _)
@@ -129,51 +144,66 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
       calc _ ≤ _ := h
         _ ≤ A0 N * (1 + 4 * M.kres N ^ 2 * (L : ℝ) * GG N) ^ L :=
             mul_le_mul hA hpow (pow_nonneg (by linarith) _) (nA0 N)
-    have p2 : ∀ ω ∈ E N, ∀ j ≤ L, ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i) ≤ L * (L * (GG N * Bpt)) := by
+    -- the depth sum of a channel's block changes, coherently: ms Σ_(l<j) y_l ≤ L Σ_(l<j) ms y_l
+    have coh : ∀ (y : ℕ → Fin (n N) → ℝ) (j : ℕ), j ≤ L →
+        ms (n N) (fun i => ∑ l ∈ range j, y l i) ≤ L * ∑ l ∈ range j, ms (n N) (y l) := fun y j hj => by
+      have h1 := ms_sum_range_le (n N) j y
+      have h0 : 0 ≤ ∑ l ∈ range j, ms (n N) (y l) := Finset.sum_nonneg fun _ _ => ms_nonneg _ _
+      exact h1.trans (mul_le_mul_of_nonneg_right (by exact_mod_cast hj) h0)
+    have p2 : ∀ ω ∈ E N, ∀ j ≤ L, ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i) ≤ L * (L * (GP N * Bpt)) := by
       intro ω hω j hj
-      have h1 := ms_sum_range_le (n N) j (fun l => M.db N ω l 2)
-      have h2 : ∑ l ∈ range j, ms (n N) (M.db N ω l 2) ≤ L * (GG N * Bpt) := by
-        calc _ ≤ ∑ _l ∈ range j, GG N * Bpt := Finset.sum_le_sum fun l hl => by
-              have hl' : l < L := by have := Finset.mem_range.1 hl; omega
-              exact (M.db_bounds heps (hg ω hω l hl')).2.2.trans
-                (mul_le_mul_of_nonneg_left (p1 ω hω l hl'.le) (nG N))
-          _ = j * (GG N * Bpt) := by simp
-          _ ≤ L * (GG N * Bpt) := mul_le_mul_of_nonneg_right (by exact_mod_cast hj) (mul_nonneg (nG N) nBpt)
-      have hj' : (j : ℝ) ≤ L := by exact_mod_cast hj
-      have h20 : 0 ≤ ∑ l ∈ range j, ms (n N) (M.db N ω l 2) := Finset.sum_nonneg fun _ _ => ms_nonneg _ _
-      calc _ ≤ (j : ℝ) * ∑ l ∈ range j, ms (n N) (M.db N ω l 2) := h1
-        _ ≤ (L : ℝ) * ∑ l ∈ range j, ms (n N) (M.db N ω l 2) := mul_le_mul_of_nonneg_right hj' h20
-        _ ≤ _ := mul_le_mul_of_nonneg_left h2 hLpos.le
+      refine (coh (fun l => M.db N ω l 2) j hj).trans (mul_le_mul_of_nonneg_left ?_ hLpos.le)
+      calc _ ≤ ∑ _l ∈ range j, GP N * Bpt := Finset.sum_le_sum fun l hl => by
+            have hl' : l < L := by have := Finset.mem_range.1 hl; omega
+            exact (hdb ω hω l hl').1.trans (mul_le_mul_of_nonneg_left (p1 ω hω l hl'.le) (nGP N))
+        _ = j * (GP N * Bpt) := by simp
+        _ ≤ L * (GP N * Bpt) := mul_le_mul_of_nonneg_right (by exact_mod_cast hj) (mul_nonneg (nGP N) nBpt)
     have p3 : ∀ ω ∈ E N, ∀ j ≤ L, ms (n N) (M.ss N ω j)
-        ≤ A0 N + 4 * kk N * ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i) := by
+        ≤ A0 N + 8 * kk N * ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)
+          + 8 * kk N * (L * GR N) * ∑ l ∈ range j, ms (n N) (M.ss N ω l) := by
       intro ω hω j hj
       have hjL : (j : ℝ) ≤ L := by exact_mod_cast hj
       have hj0 : (0 : ℝ) ≤ j := Nat.cast_nonneg _
-      have hjj : (j : ℝ) * j ≤ (L : ℝ) ^ 2 := by nlinarith
       have hb : ∀ l ∈ range j, l < L := fun l hl => by have := Finset.mem_range.1 hl; omega
       have hS : ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 0 i) ≤ (L : ℝ) ^ 2 * U0 N := by
-        have h1 := ms_sum_range_le (n N) j (fun l => M.db N ω l 0)
         have h2 : ∑ l ∈ range j, ms (n N) (M.db N ω l 0) ≤ j * U0 N := by
           calc _ ≤ ∑ _l ∈ range j, U0 N :=
                 Finset.sum_le_sum fun l hl => (M.db_bounds heps (hg ω hω l (hb l hl))).1
             _ = _ := by simp
         have := nU0 N
-        calc _ ≤ (j : ℝ) * (j * U0 N) := h1.trans (mul_le_mul_of_nonneg_left h2 hj0)
-          _ ≤ (L : ℝ) ^ 2 * U0 N := by nlinarith
+        calc _ ≤ (L : ℝ) * (j * U0 N) := (coh _ j hj).trans (mul_le_mul_of_nonneg_left h2 hLpos.le)
+          _ ≤ (L : ℝ) * (L * U0 N) := mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hjL (nU0 N)) hLpos.le
+          _ = (L : ℝ) ^ 2 * U0 N := by ring
       have hLc : ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 1 i) ≤ (L : ℝ) ^ 2 * U1 N := by
-        have h1 := ms_sum_range_le (n N) j (fun l => M.db N ω l 1)
         have h2 : ∑ l ∈ range j, ms (n N) (M.db N ω l 1) ≤ j * U1 N := by
           calc _ ≤ ∑ _l ∈ range j, U1 N :=
                 Finset.sum_le_sum fun l hl => (M.db_bounds heps (hg ω hω l (hb l hl))).2.1
             _ = _ := by simp
         have := nU1 N
-        calc _ ≤ (j : ℝ) * (j * U1 N) := h1.trans (mul_le_mul_of_nonneg_left h2 hj0)
-          _ ≤ (L : ℝ) ^ 2 * U1 N := by nlinarith
+        calc _ ≤ (L : ℝ) * (j * U1 N) := (coh _ j hj).trans (mul_le_mul_of_nonneg_left h2 hLpos.le)
+          _ ≤ (L : ℝ) * (L * U1 N) := mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hjL (nU1 N)) hLpos.le
+          _ = (L : ℝ) ^ 2 * U1 N := by ring
+      -- the propagated sum splits into the init maps' and the grown parts' sums
+      have hP : ms (n N) (fun i => ∑ l ∈ range j, propSum (M.db N ω l) i)
+          ≤ 2 * ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)
+            + 2 * (L * (GR N * ∑ l ∈ range j, ms (n N) (M.ss N ω l))) := by
+        have e : (fun i => ∑ l ∈ range j, propSum (M.db N ω l) i)
+            = fun i => (∑ l ∈ range j, M.db N ω l 2 i) + ∑ l ∈ range j, M.db N ω l 3 i := by
+          funext i; simp only [propSum, Finset.sum_add_distrib]
+        rw [e]
+        have h3 : ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 3 i)
+            ≤ L * (GR N * ∑ l ∈ range j, ms (n N) (M.ss N ω l)) := by
+          refine (coh (fun l => M.db N ω l 3) j hj).trans (mul_le_mul_of_nonneg_left ?_ hLpos.le)
+          rw [Finset.mul_sum]
+          exact Finset.sum_le_sum fun l hl => (hdb ω hω l (hb l hl)).2
+        have := ms_add2 (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i) (fun i => ∑ l ∈ range j, M.db N ω l 3 i)
+        linarith
       have hsplit := M.ss_split N ω j
       have h0 := M.ss0_bound (G.ge N ω hω) (hCx N ω)
       have hk := nkk N
       have e1 := mul_le_mul_of_nonneg_left hS hk
       have e2 := mul_le_mul_of_nonneg_left hLc hk
+      have e3 := mul_le_mul_of_nonneg_left hP hk
       simp only [A0, kk] at *
       nlinarith
     -- integrability
@@ -184,30 +214,44 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
       fun j hj => by
         have hm : AEStronglyMeasurable (fun ω => fun i => ∑ l ∈ range j, M.db N ω l 2 i) volume := by
           have := Finset.aestronglyMeasurable_sum (range j) (f := fun l ω => M.db N ω l 2)
-            (fun l _ => (continuous_apply (2 : Fin 3)).comp_aestronglyMeasurable (M.aesm_db Hh.meas heps N l))
+            (fun l _ => (continuous_apply (2 : Fin 4)).comp_aestronglyMeasurable (M.aesm_db Hh.meas heps N l))
           refine this.congr (ae_of_all _ fun ω => ?_)
           funext i; simp [Finset.sum_apply]
-        exact integrable_ind (Hh.hEm N) (aesm_ms hm) ((L : ℝ) * (L * (GG N * Bpt)))
-          (mul_nonneg hLpos.le (mul_nonneg hLpos.le (mul_nonneg (nG N) nBpt))) fun ω hω => by
+        exact integrable_ind (Hh.hEm N) (aesm_ms hm) ((L : ℝ) * (L * (GP N * Bpt)))
+          (mul_nonneg hLpos.le (mul_nonneg hLpos.le (mul_nonneg (nGP N) nBpt))) fun ω hω => by
           rw [abs_of_nonneg (ms_nonneg _ _)]; exact p2 ω hω j hj
     -- the recursion
     have hrec : ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω
-        ≤ A0 N + 4 * kk N * κ * GG N * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω := by
+        ≤ A0 N + cR N * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω := by
       intro j hj
+      have isS : Integrable (fun ω => ∑ l ∈ range j, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω) :=
+        integrable_finset_sum _ fun l hl => iss l (by have := Finset.mem_range.1 hl; omega)
       have step1 : ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω
-          ≤ ∫ ω, (A0 N + 4 * kk N * (E N).indicator
-              (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω) := by
+          ≤ ∫ ω, (A0 N + 8 * kk N * (E N).indicator
+              (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω
+            + 8 * kk N * (L * GR N) * ∑ l ∈ range j, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω) := by
         refine integral_mono_of_nonneg (ae_of_all _ fun ω => Set.indicator_nonneg (fun _ _ => ms_nonneg _ _) ω)
-          ((integrable_const _).add ((isum j hj).const_mul _)) (ae_of_all _ fun ω => ?_)
+          (((integrable_const _).add ((isum j hj).const_mul _)).add (isS.const_mul _)) (ae_of_all _ fun ω => ?_)
         by_cases hω : ω ∈ E N
         · simp only [Set.indicator_of_mem hω]; exact p3 ω hω j hj
         · simp only [Set.indicator_of_notMem hω]
-          have := nA0 N; have := nkk N; nlinarith
-      rw [integral_add (integrable_const _) ((isum j hj).const_mul _), integral_const_mul, integral_const,
-        probReal_univ, one_smul] at step1
+          have := nA0 N; have := nkk N; have := nGR N
+          have : 0 ≤ ∑ l ∈ range j, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω :=
+            Finset.sum_nonneg fun l _ => Set.indicator_nonneg (fun _ _ => ms_nonneg _ _) ω
+          have : (0 : ℝ) ≤ L := hLpos.le
+          positivity
+      have i1 : Integrable (fun ω => A0 N + 8 * kk N * (E N).indicator
+          (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω) :=
+        (integrable_const _).add ((isum j hj).const_mul _)
+      have i2 : Integrable (fun ω => 8 * kk N * (L * GR N) *
+          ∑ l ∈ range j, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω) := isS.const_mul _
+      rw [integral_add i1 i2,
+        integral_add (integrable_const _) ((isum j hj).const_mul _), integral_const_mul, integral_const_mul,
+        integral_const, probReal_univ, one_smul,
+        integral_finset_sum _ fun l hl => iss l (by have := Finset.mem_range.1 hl; omega)] at step1
       have step2 := hdep N hN j hj
       have step3 : ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.db N ω l 2)) ω
-          ≤ GG N * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω := by
+          ≤ GP N * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω := by
         rw [Finset.mul_sum]
         refine Finset.sum_le_sum fun l hl => ?_
         have hl' : l < L := by have := Finset.mem_range.1 hl; omega
@@ -215,26 +259,25 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
         refine integral_mono_of_nonneg (ae_of_all _ fun ω => Set.indicator_nonneg (fun _ _ => ms_nonneg _ _) ω)
           ((iss l hl'.le).const_mul _) (ae_of_all _ fun ω => ?_)
         by_cases hω : ω ∈ E N
-        · simp only [Set.indicator_of_mem hω]; exact (M.db_bounds heps (hg ω hω l hl')).2.2
+        · simp only [Set.indicator_of_mem hω]; exact (hdb ω hω l hl').1
         · simp only [Set.indicator_of_notMem hω, mul_zero]; exact le_rfl
-      have hk4 : 0 ≤ 4 * kk N := by have := nkk N; positivity
-      calc _ ≤ A0 N + 4 * kk N * ∫ ω, (E N).indicator
-              (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω := step1
-        _ ≤ A0 N + 4 * kk N * (κ * (GG N * ∑ l ∈ range j,
-              ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω)) := by
-            have := mul_le_mul_of_nonneg_left step3 hκ
-            nlinarith [mul_le_mul_of_nonneg_left (step2.trans this) hk4]
-        _ = _ := by ring
+      have hk8 : 0 ≤ 8 * kk N := by have := nkk N; positivity
+      have hdb2 := (step2.trans (mul_le_mul_of_nonneg_left step3 hκ))
+      calc _ ≤ _ := step1
+        _ ≤ A0 N + 8 * kk N * (κ * (GP N * ∑ l ∈ range j,
+              ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω))
+            + 8 * kk N * (L * GR N) * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω := by
+            nlinarith [mul_le_mul_of_nonneg_left hdb2 hk8]
+        _ = _ := by simp only [cR]; ring
     have gw := gronwall_sum (a := fun j => ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω)
-      (by have := nkk N; have := nG N; positivity) L hrec
+      (ncR N) L hrec
     intro j hj
     refine ⟨iss j hj, ?_⟩
-    calc _ ≤ A0 N * (1 + 4 * kk N * κ * GG N) ^ j := gw j hj
-      _ ≤ A0 N * Real.exp (4 * (kk N * (L : ℝ) * κ * GG N)) := by
+    calc _ ≤ A0 N * (1 + cR N) ^ j := gw j hj
+      _ ≤ A0 N * Real.exp ((L : ℝ) * cR N) := by
           refine mul_le_mul_of_nonneg_left ?_ (nA0 N)
-          have e : 4 * kk N * κ * GG N = 4 * (kk N * (L : ℝ) * κ * GG N) / L := by field_simp
-          rw [e]
-          exact one_add_pow_le_exp (by have := nkk N; have := nG N; positivity) hLpos (by exact_mod_cast hj)
+          have h := one_add_pow_le_exp (mul_nonneg hLpos.le (ncR N)) hLpos (j := j) (by exact_mod_cast hj)
+          rwa [mul_div_cancel_left₀ _ hLpos.ne'] at h
   set Xs := fun N => gE N * Cx + kk N * ((Lb N : ℝ) * (gB N * gA N))
   refine ⟨S, Xs, ?_, ?_, ?_, ?_⟩
   · -- S is O(1): k² L = O(1), L (U0 + U1) = O(1), G = O(1)
@@ -260,13 +303,22 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
           ≤ (Lb N : ℝ) * ((3 * gA N + 9 * (sB N + tB N) + 9 * gB N) * (sA N + tA N + sB N + tB N)) :=
             mul_le_mul_of_nonneg_left this hL0
         _ = _ := by ring
-    have hGG : UB GG 0 := by
-      have a := ub_prod (w := 0) (UB.add G.uB.1 (G.uB.2.2.mono huS0)) (UB.add G.uA.1 (G.uA.2.2.mono huS0))
-        (fun N => add_nonneg (G.nB N).1 (G.nB N).2.2) (fun N _ => add_nonneg (G.nA N).1 (G.nA N).2.2)
-        (by norm_num)
-      have c0 : (0 : ℝ) ≤ 3 * 3 * (4 / M.eps) := by positivity
+    have hAt : UB (fun N => gA N + tA N) 0 := UB.add G.uA.1 (G.uA.2.2.mono huS0)
+    have nAt : ∀ N : ℝ, 1 ≤ N → 0 ≤ gA N + tA N := fun N _ => add_nonneg (G.nA N).1 (G.nA N).2.2
+    have c0 : (0 : ℝ) ≤ 3 * 3 * (4 / M.eps) := by positivity
+    have hGP : UB GP 0 := by
+      have a := ub_prod (w := 0) G.uB.1 hAt (fun N => (G.nB N).1) nAt (by norm_num)
       refine (UB.const_mul (3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
-      simp only [GG]; unfold blkG; exact le_of_eq (by ring)
+      simp only [GP]; unfold blkGP; exact le_of_eq (by ring)
+    have hLtB : UB (fun N => (Lb N : ℝ) * tB N) 0 := hLU.of_le fun N _ => by
+      obtain ⟨a1, a2, a3⟩ := G.nA N
+      obtain ⟨b1, b2, b3⟩ := G.nB N
+      have h0 : (0 : ℝ) ≤ Lb N := Nat.cast_nonneg _
+      nlinarith [mul_nonneg h0 a2, mul_nonneg h0 a3, mul_nonneg h0 b2]
+    have hLGR : UB (fun N => (Lb N : ℝ) * GR N) 0 := by
+      have a := ub_prod (w := 0) hLtB hAt (fun N => mul_nonneg (Nat.cast_nonneg _) (G.nB N).2.2) nAt (by norm_num)
+      refine (UB.const_mul (3 * 3 * (4 / M.eps)) c0 a).of_le fun N _ => ?_
+      simp only [GR]; unfold blkGG; exact le_of_eq (by ring)
     have hA0 : UB A0 0 := by
       refine UB.add (UB.const_mul 4 (by norm_num) (UB.const_mul 9 (by norm_num)
         (ub_prod (w := 0) G.uE.2.1 (UB.const Cx le_rfl) (fun N => (G.nE N).2.1) (fun _ _ => hCxn) (by norm_num))))
@@ -274,10 +326,11 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
       refine (ub_prod (w := 0) hk hLU' (fun N => by positivity)
         (fun N _ => mul_nonneg (Nat.cast_nonneg _) (add_nonneg (nU0 N) (nU1 N))) (by norm_num)).of_le fun N _ => ?_
       simp only [kk]; exact le_of_eq (by ring)
-    have hex : UB (fun N => Real.exp (4 * (kk N * (Lb N : ℝ) * κ * GG N))) 0 := by
-      refine UB.exp_of ((UB.const_mul (4 * κ) (by positivity) (ub_prod (w := 0) hk hGG (fun N => by positivity)
-        (fun N _ => nG N) (by norm_num))).of_le fun N _ => ?_)
-      simp only [kk]; exact le_of_eq (by ring)
+    have hex : UB (fun N => Real.exp ((Lb N : ℝ) * cR N)) 0 := by
+      have a := ub_prod (w := 0) hk (UB.add (UB.const_mul κ hκ hGP) hLGR) (fun N => by positivity)
+        (fun N _ => add_nonneg (mul_nonneg hκ (nGP N)) (mul_nonneg (Nat.cast_nonneg _) (nGR N))) (by norm_num)
+      refine UB.exp_of ((UB.const_mul 8 (by norm_num) a).of_le fun N _ => ?_)
+      simp only [cR, kk]; exact le_of_eq (by ring)
     exact ub_prod (w := 0) hA0 hex nA0 (fun N _ => (Real.exp_pos _).le) (by norm_num)
   · exact UB.add (ub_prod (w := 0) G.uE.1 (UB.const Cx le_rfl) (fun N => (G.nE N).1) (fun _ _ => hCxn) (by norm_num))
       ((ub_prod (w := 0) hk (ub_prod (w := 0) G.uB.1 G.uA.1 (fun N => (G.nB N).1) (fun N _ => (G.nA N).1)
@@ -407,6 +460,6 @@ theorem prenorm_trained_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {L
     exact this.mono (by rw [hvd]; linarith)
   obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H G huS0 Hh hk hLU
   rw [valsHalf_eq]
-  exact core_bounds hr H G rfl huS0 hS hX hSc hXc
+  exact core_bounds hr H G rfl huS0 hS hX hSc hXc _
 
 end TensorEngine.Rules.TrainedDeep

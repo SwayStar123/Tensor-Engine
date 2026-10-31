@@ -5,11 +5,12 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Do, Each, Else, Emit, Expr, Fail, Flag, If,
-               Input, Item, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale,
-               Slot, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
+from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Do, Each, EffectiveCount, Else,
+               Emit, Expr, Fail, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref,
+               Regime, Require, RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var,
+               walk)
 
-LEAVES = (Input, Change, Var, Item, Slot, Attr, Unit)       # not worth a name of their own
+LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
 
 
@@ -38,46 +39,9 @@ def _fold(op: str, parts: tuple, names: dict, empty: str | None = None) -> str:
     return out
 
 
-# the change channels the Lean model has (`Rules/Delta.lean`, `Rules/Sweep.lean`): one propagated channel, decision B
-# (docs/formalization.md "Depth coherence gap"); a condition is read on these only
-LEAN_CHANNELS = ("shared", "local", "prop", "noise", "example_noise", "deviation")
-
-
-def lean_holds(c) -> bool | None:
-    """Whether ``c`` holds on every channel of the Lean model (True), on none (False), or depends (None)."""
-    if isinstance(c, StrIn) and isinstance(c.s, Str) and c.s.name == "channel":
-        modelled = set(c.values) & set(LEAN_CHANNELS)
-        return False if not modelled else True if modelled == set(LEAN_CHANNELS) else None
-    if isinstance(c, Not):
-        inner = lean_holds(c.c)
-        return None if inner is None else not inner
-    if isinstance(c, (And, Or)):
-        a, b = lean_holds(c.a), lean_holds(c.b)
-        absorbing = isinstance(c, Or)          # True absorbs an Or, False an And
-        if absorbing in (a, b):
-            return absorbing
-        return None if None in (a, b) else not absorbing
-    return None
-
-
-def lean_view(node):
-    """What the Lean model reads at ``node`` (`expr`, `cond`, `walk`): an `If` whose condition is decided on its
-    channels is the arm taken, an `And` / `Or` with a side neutral there is its other side."""
-    while True:
-        if isinstance(node, If) and (holds := lean_holds(node.cond)) is not None:
-            node = node.then if holds else node.orelse
-        elif isinstance(node, (And, Or)) and lean_holds(node.a) is isinstance(node, And):
-            node = node.b
-        elif isinstance(node, (And, Or)) and lean_holds(node.b) is isinstance(node, And):
-            node = node.a
-        else:
-            return node
-
-
 def expr(n, names: dict | None = None) -> str:
     """The Lean `Expr` of a rule expression; ``names``: id of a node -> the Lean definition that stands for it."""
     names = names or {}
-    n = lean_view(n)
     if id(n) in names:
         return names[id(n)]
     if isinstance(n, Input):
@@ -87,9 +51,8 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Var):
         return f"(.var .{camel(n.name)})"
     if isinstance(n, Item):
-        return f"(.item .{n.what})"
-    if isinstance(n, Slot):
-        return f"(.slot {_string(n.name)} .{n.what})"
+        slot = "none" if n.slot is None else f"(some {_string(n.slot)})"
+        return f"(.item .{camel(n.what)} {slot})"
     if isinstance(n, Each):
         return f"(.each {n.first} {expr(n.body, names)})"
     if isinstance(n, Attr):
@@ -103,18 +66,20 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Sub):
         return f"(.sub {expr(n.a, names)} {expr(n.b, names)})"
     if isinstance(n, Scale):
-        return f"(.scale Claims.{n.claim} {_string(n.constant)} {expr(n.e, names)})"
+        term = "Option.none" if n.term is None else f"(some {n.term})"
+        return f"(.scale Claims.{n.claim} {_string(n.name)} {term} {expr(n.e, names)})"
     if isinstance(n, MaxOf):
         return f"(.maxOf {expr(n.e, names)})"
+    if isinstance(n, Prune):
+        return f"(.prune {expr(n.e, names)})"
+    if isinstance(n, EffectiveCount):
+        return f"(.effectiveCount {expr(n.size, names)} {str_(n.how)})"
     if isinstance(n, Saturate):
         return f"(.saturate {expr(n.a, names)} {expr(n.b, names)})"
     if isinstance(n, Else):
         return f"(.orElse {expr(n.a, names)} {expr(n.b, names)})"
     if isinstance(n, Claim):
-        args = ".nil"
-        for name, e in reversed(n.args):
-            args = f"(.cons {_string(name)} {expr(e, names)} {args})"
-        return f"(.claim Claims.{n.name} {args} {'true' if n.present else 'false'})"
+        return f"(.claim Claims.{n.name} {_args(n, names)} {'true' if n.present else 'false'})"
     if isinstance(n, Term):
         count = "none" if n.count is None else f"(some {n.count})"
         return f"(.term {expr(n.e, names)} {n.index} {count})"
@@ -132,17 +97,24 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Ref):
         return f"(.ref {_string(n.name)})"
     if isinstance(n, Require):
-        return f"(.require {expr(n.e if isinstance(n.bound, Unit) else Sub(n.e, n.bound), names)})"
+        return f"(.require {expr(n.e, names)} {expr(n.bound, names)})"
     if isinstance(n, Fail):
         return f"(.fail {_string(n.what)})"
     if isinstance(n, Regime):
-        operand = ("(.var .sigma)" if n.input_index is None else expr(Slot(n.input_index)) if isinstance(n.input_index, str)
+        operand = ("(.orElse (.var .sigma) (.var .grown))" if n.input_index is None
+                   else expr(Item("input", n.input_index)) if isinstance(n.input_index, str)
                    else f"(.input {n.input_index})")
         return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'})"
     if isinstance(n, Emit):
         return f"(.emit {_string(n.channel)} {expr(n.e, names)})"
-    if isinstance(n, Acting):        # decision B: Lean's one propagated channel reads both parts
-        return expr(n.e, names)
+    if isinstance(n, Acting):
+        routed = f"{_nats(n.init)} {_nats(n.grown)} {'true' if n.decorrelates else 'false'}"
+        if isinstance(n.e, Cat):
+            parts = ".nil"
+            for part in reversed(n.e.parts):
+                parts = f"(.cons {expr(part, names)} {parts})"
+            return f"(.acting {parts} {routed})"
+        return f"(.actingClaim Claims.{n.e.name} {_args(n.e, names)} {routed})"
     if isinstance(n, Do):
         return f"(.seq {expr(n.effect, names)} {expr(n.then, names)})"
     if isinstance(n, UpdateGains):
@@ -155,15 +127,24 @@ def expr(n, names: dict | None = None) -> str:
     raise TypeError(n)
 
 
+def _args(n: Claim, names: dict) -> str:
+    args = ".nil"
+    for name, e in reversed(n.args):
+        args = f"(.cons {_string(name)} {expr(e, names)} {args})"
+    return args
+
+
+def _nats(indices: tuple[int, ...]) -> str:
+    return f"[{', '.join(map(str, indices))}]"
+
+
 def cond(c, names: dict | None = None) -> str:
-    c = lean_view(c)
     if isinstance(c, Absent):
         return f"(.absent {expr(c.e, names)})"
     if isinstance(c, Flag):
         return f"(.flag .{camel(c.name)})"
-    if isinstance(c, StrIn):          # a channel read on the model's channels only
-        values = [v for v in c.values if not (isinstance(c.s, Str) and c.s.name == "channel") or v in LEAN_CHANNELS]
-        return f"(.strIn {str_(c.s)} [{', '.join(map(_string, values))}])"
+    if isinstance(c, StrIn):
+        return f"(.strIn {str_(c.s)} [{', '.join(map(_string, c.values))}])"
     if isinstance(c, Le):
         return f"(.le {expr(c.a, names)} {expr(c.b, names)})"
     if isinstance(c, Not):
@@ -191,15 +172,15 @@ def rule_sets() -> list[RuleSet]:
     return sets
 
 
-def arms(rs: RuleSet, view=lean_view) -> dict[tuple, tuple]:
-    """Every branch arm of ``rs`` the Lean model reads (through ``view``), per direction: (rule set, direction, id of
-    the `If` or `Case`, arm) as `semantics.record_branches` records it -> (rule set, direction, label, arm), the label
-    being the Lean text of the condition (numbered when it repeats within the direction)."""
+def arms(rs: RuleSet) -> dict[tuple, tuple]:
+    """Every branch arm of ``rs``, per direction: (rule set, direction, id of the `If` or `Case`, arm) as
+    `semantics.record_branches` records it -> (rule set, direction, label, arm), the label being the Lean text of the
+    condition (numbered when it repeats within the direction)."""
     out = {}
     for direction, roots in rs.roots():
         seen: dict = {}
         for root in roots:
-            for node in walk(root, view):
+            for node in walk(root):
                 if isinstance(node, (If, Case)) and (rs.name, direction, id(node)) not in seen:
                     text = cond(node.cond) if isinstance(node, If) else f"case {str_(node.s)}"
                     count = sum(t == text for t in seen.values()) + 1
@@ -216,10 +197,10 @@ def named_parts(rs: RuleSet) -> list[tuple[str, str, Expr]]:
     from ..primitives import PRIMITIVES
     module = next(sys.modules[type(p).__module__] for p in PRIMITIVES.values()
                   if p.rule_set is rs and "rule_set" in vars(type(p)))       # the primitive defining it
-    used = {id(n) for _, roots in rs.roots() for r in roots for n in walk(r, lean_view)}
+    used = {id(n) for _, roots in rs.roots() for r in roots for n in walk(r)}
     language = {id(v) for v in vars(sys.modules[__package__]).values()}       # e.g. NOTHING: the language's own
     label = module.__name__.removeprefix("tensor_engine.")
-    return [(rs.name + "".join(w.capitalize() for w in name.strip("_").lower().split("_")), f"{label}.{name}", v)
+    return [(camel(rs.name) + "".join(w.capitalize() for w in name.strip("_").lower().split("_")), f"{label}.{name}", v)
             for name, v in vars(module).items()
             if isinstance(v, Expr) and not isinstance(v, LEAVES) and id(v) in used and id(v) not in language]
 
@@ -236,7 +217,7 @@ def parts() -> list[tuple[str, str, Expr]]:
 
     def visit(key):
         if key not in ordered:
-            for node in list(walk(found[key][2], lean_view))[1:]:
+            for node in list(walk(found[key][2]))[1:]:
                 if id(node) in found:
                     visit(id(node))
             ordered[key] = found[key]
@@ -259,7 +240,7 @@ def _imported(module: str, seen: set | None = None) -> set[str]:
 def imports() -> list[str]:
     """`Rules/Lang.lean` and the coefficient modules (`Rules/Claims/`) of the claims the rule sets read that it does
     not already import."""
-    names = {name for rs in rule_sets() for name in rs.claims(view=lean_view)}
+    names = {name for rs in rule_sets() for name in rs.claims()}
     claims = {"TensorEngine.Rules.Claims." + "".join(w.capitalize() for w in name.split("_")) for name in names}
     return ["TensorEngine.Rules.Lang", *sorted(claims - _imported("TensorEngine.Rules.Lang"))]
 

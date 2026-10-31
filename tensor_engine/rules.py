@@ -288,16 +288,6 @@ def _regime(ctx: Context, op: Op, x, input_index: int | None, what: str, saturat
         _bounded(ctx, op, x + gain, what)
 
 
-def _sum(*parts):
-    """Sum of exponents, or None if any part is absent (a change that does not occur)."""
-    if any(x is None for x in parts):
-        return None
-    total = parts[0]
-    for x in parts[1:]:
-        total = total + x
-    return total
-
-
 def _keep(*terms) -> list:
     return [t for t in terms if t is not None]
 
@@ -403,19 +393,10 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     for read in primitive.declared_regime_reads(op):
         if read.ratio_of is not None:
             continue
-        if read.input_index is None:
-            if p is None:
-                raise DerivationError(f"{op.kind} op {op.output.name!r} declares its parameter as a regime read, "
-                                      "but has none")
-            operand = p.grown if p.sigma is None else p.sigma
-        elif not 0 <= read.input_index < len(xs):
-            raise DerivationError(f"{op.kind} op {op.output.name!r} declares regime input {read.input_index}, "
-                                  f"but the op has {len(xs)} inputs")
-        else:
-            operand = xs[read.input_index]
-        _regime(ctx, op, operand, read.input_index, read.what, read.saturates, read.gain)
-    for issue in primitive.forward_issues(op):
-        ctx.issue(issue)
+        if read.input_index is None or not 0 <= read.input_index < len(xs):
+            raise DerivationError(f"{op.kind} op {op.output.name!r} declares regime input {read.input_index}, but the op "
+                                  f"has {len(xs)} inputs (a declared read is an input's: a parameter's is a `Regime` effect)")
+        _regime(ctx, op, xs[read.input_index], read.input_index, read.what, read.saturates, read.gain)
     forward_ctx = _PureForwardContext(op, theorem) if theorem is not None else ctx
     terms = primitive.forward(op, xs, p, forward_ctx)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:

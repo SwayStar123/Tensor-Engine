@@ -184,7 +184,8 @@ SIMPLE_GIA_CHECK = Stated(
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Growing untied init-map propagation (PROP) is read independently over depth; this assumes a depth-uniform "
-    "init-map prefix bound.",
+    "init-map prefix bound, and init maps drawn independently per block with mean zero (`rules.acting_routes`' "
+    "`decorrelates`: linear, depth_read, and lerp, whose interpolation weight is taken as a mean-zero random init).",
 )
 
 GROWN_MAP_ATTAINMENT = Stated(

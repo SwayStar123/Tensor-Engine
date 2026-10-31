@@ -31,8 +31,8 @@ from ..capture import Law, averaged
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
-from ..rulelang import (G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Flag, If, Let, Need, Or, Ref, Regime,
-                        Require, Slot, Str, Sum, SumGains, Term, Var, claim, present, present_, str_eq)
+from ..rulelang import (G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Flag, If, Item, Le, Let, Need, Not, Or,
+                        Ref, Regime, Require, Str, Sum, SumGains, Term, claim, present, present_, str_eq)
 from .base import Primitive
 
 UNCORRELATED_SCORES = Stated(
@@ -75,16 +75,15 @@ INTEGRABLE_READ = Stated(
     "test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient). A rule that is linear in the gradient "
     "(SGD) sized from the bulk then over-steps those heads")
 
-SLOTS = ("q", "k", "v", "beta", "decay")
-
 
 def _slot(name: str) -> Need:
-    return Need(Slot(name), f"slot {name}")
+    return Need(Item("input", name), f"slot {name}")
 
 
 QUERY, KEY, VALUE = _slot("q"), _slot("k"), _slot("v")
-WRITE = Else(Slot("beta"), ONE_)                    # beta, or 1 for an op without one
-KEY_SIZE, MEMORY = Var("key_size"), Need(Attr("memory"), "attrs[memory]")
+WRITE = Else(Item("input", "beta"), ONE_)           # beta, or 1 for an op without one
+KEY_SIZE, VALUE_SIZE = Item("feature_size", "q"), Item("feature_size", "v")
+MEMORY = Need(Attr("memory"), "attrs[memory]")
 # the memory's sum (claims.DELTA_RULE_READOUT_MOMENT at weight and value 1): its count aligned, its root independent
 MOMENT = claim("DELTA_RULE_READOUT_MOMENT", size=MEMORY, weight=ONE_, value=ONE_)
 
@@ -99,7 +98,7 @@ def _memory_gain(how) -> If:
 
 COHERENT = Or(Flag("same_inputs"), Flag("init_coherent"))      # q and k are one tensor, or coherent at init
 FORWARD = Do(
-    If(present_(Slot("decay")), Regime("decay", "decay"), NOTHING),
+    If(present_(Item("input", "decay")), Regime("decay", "decay"), NOTHING),
     Do(If(Flag("erase"),
           Require(claim("DELTA_RULE_CONTRACTION", beta=WRITE, k=KEY, size=KEY_SIZE),
                   "{name}: beta ||k||^2 = O(1) keeps the delta rule's transition a contraction "
@@ -110,7 +109,7 @@ FORWARD = Do(
 
 
 def _change(name: str) -> Slot:
-    return Slot(name, "change")
+    return Item("change", name)
 
 
 def _unroll(**changed) -> Claim:
@@ -136,13 +135,18 @@ DELTA = Let("key", _gain(KEY_SIZE, Str("activation_alignment")),
 
 def _paths(name: str, **args):
     """A gradient's write path, and its erasure path when the op erases."""
-    return Let("paths", claim(name, **args), If(Flag("erase"), Ref("paths"), Term(Ref("paths"), 0)))
+    return Let("paths", claim(name, **args),
+               Cat(Term(Ref("paths"), 0, 2), If(Flag("erase"), Term(Ref("paths"), 1, 2), NOTHING)))
+
+
+# the decay has no key channel (one per head): its size falls below the query's
+SCALAR_DECAY = Not(Le(Item("size", "q"), Item("size", "decay")))
 
 
 _GRADIENT = dict(beta=WRITE, q=QUERY, k=KEY, v=VALUE, g=G, key_sum=Ref("key"), value_sum=Ref("value"),
                  memory_sum=Ref("memory"))
 GRADIENT = Let("key", _gain(KEY_SIZE, Str("gradient_coherence")),
-               Let("value", _gain(Var("value_size"), Str("gradient_coherence")),
+               Let("value", _gain(VALUE_SIZE, Str("gradient_coherence")),
                    Let("memory", _memory_gain(Str("gradient_coherence")),
                        Case(Str("slot"), (
                            (("q",), claim("DELTA_RULE_BACKWARD_QUERY", **_GRADIENT)),
@@ -150,7 +154,7 @@ GRADIENT = Let("key", _gain(KEY_SIZE, Str("gradient_coherence")),
                            (("v",), claim("DELTA_RULE_BACKWARD_VALUE", **_GRADIENT)),
                            (("beta",), _paths("DELTA_RULE_BACKWARD_BETA", **_GRADIENT)),
                            (("decay",), _paths("DELTA_RULE_BACKWARD_DECAY", **_GRADIENT,
-                                               channel_sum=If(Flag("scalar_decay"), Ref("key"), ONE_))))))))
+                                               channel_sum=If(SCALAR_DECAY, Ref("key"), ONE_))))))))
 
 
 def _contraction_certificate(tensor: Tensor):
@@ -231,7 +235,7 @@ class DeltaRule(Primitive):
     rule_set = rulelang.RuleSet("delta_rule", forward=FORWARD, delta=DELTA, backward=Each(GRADIENT))
     claims = rule_set.claims()
 
-    def forward_issues(self, op):
+    def issues(self, op):
         memory = op.attrs["memory"]
         if "decay" not in op.attrs["slots"] or memory.le(ONE):
             return ()

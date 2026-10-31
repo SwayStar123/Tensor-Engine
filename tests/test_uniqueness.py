@@ -224,7 +224,6 @@ def test_certified_forward_rule_mutation_fails_shape_check(monkeypatch, kind, th
     def changed(op, xs, p, ctx):
         return [Mono()]
 
-    changed.forward_homogeneity_theorem = theorem
     monkeypatch.setattr(primitive, "forward", changed)
     with pytest.raises(
             RuntimeError,
@@ -242,7 +241,6 @@ def test_certified_forward_rule_mutation_fails_effect_check(monkeypatch):
         ctx.effects.append(xs[0].get("width"))
         return [xs[0]]
 
-    changed.forward_homogeneity_theorem = "forwardPrim_stream_homogeneous"
     monkeypatch.setattr(primitive, "forward", changed)
     ctx = uq.solve._EvalContext(graph, Assumptions(), {})
     ctx.effects = []

@@ -91,7 +91,7 @@ theorem kr_foldlM {α β : Type} (f : β → α → RuleM β) (hf : ∀ b a, KR 
   | nil => intro b; exact kr_pure _
   | cons a l ih => intro b; rw [List.foldlM_cons]; exact kr_bind (hf b a) ih
 
-theorem kr_requireAll : ∀ ts, KR (requireAll ts) := by
+theorem kr_requireAll (b : Exp) : ∀ ts, KR (requireAll b ts) := by
   intro ts
   induction ts with
   | nil => exact kr_pure _
@@ -107,11 +107,26 @@ theorem kr_oneTerm (ts : List Exp) : KR (oneTerm ts) := by
   unfold oneTerm
   split <;> first | exact kr_pure _ | exact kr_throw _
 
+theorem kr_route (dest : Option String) (ts : List Exp) : KR (route dest ts) := by
+  cases dest with
+  | none => exact kr_pure _
+  | some c => exact kr_bind (kr_emitAll c ts) fun _ => kr_pure _
+
+theorem kr_actOn (channel : String) (init grown : List Nat) (d : Bool) (cs : List (Nat × List Exp)) :
+    KR (actOn channel init grown d cs) := by
+  unfold actOn
+  generalize actingRoutes channel d = rt
+  obtain ⟨a, b⟩ := rt
+  exact kr_foldlM _ (fun _ x => kr_bind (kr_route _ _) fun _ => kr_pure _) _ _
+
+theorem kr_parameterDxTerms (channel : String) (init grown : List Exp) (d : Bool) :
+    KR (parameterDxTerms channel init grown d) := kr_actOn _ _ _ _ _
+
 /-- Discharge a `KR` goal by structure. -/
 macro "kr_tac" : tactic => `(tactic| repeat' (first
   | exact kr_pure _ | exact kr_throw _ | exact kr_need _ _ | exact kr_requireLe _ _ | exact kr_present _ _
-  | exact kr_exponent _ _ | exact kr_lift _ | exact kr_emit _ _ | exact kr_requireAll _ | exact kr_emitAll _ _
-  | exact kr_oneTerm _
+  | exact kr_exponent _ _ | exact kr_lift _ | exact kr_emit _ _ | exact kr_requireAll _ _ | exact kr_emitAll _ _
+  | exact kr_oneTerm _ | exact kr_parameterDxTerms _ _ _ _
   | refine kr_bind ?_ (fun _ => ?_) | refine kr_ite _ ?_ ?_ | refine kr_map _ ?_ | refine kr_mapM _ (fun _ => ?_) _
   | refine kr_forIn _ _ _ (fun _ _ => ?_) | refine kr_foldlM _ (fun _ _ => ?_) _ _ | split
   | assumption | dsimp only))
@@ -213,6 +228,15 @@ theorem kr_claimTerms (c : Claim) (args : List (String × List Exp)) (present : 
   have := kr_present c
   kr_tac
 
+theorem kr_presentEach (c : Claim) (inputs : List (String × Option Exp)) :
+    ∀ (i : Nat) (ts : List (List (String × Rat))), KR (presentEach c inputs i ts)
+  | _, [] => kr_pure _
+  | i, t :: ts => kr_bind (kr_present _ _) fun _ => kr_bind (kr_presentEach c inputs (i + 1) ts) fun _ => kr_pure _
+
+theorem kr_claimComponents (c : Claim) (args : List (String × List Exp)) : KR (claimComponents c args) := by
+  unfold claimComponents
+  exact kr_foldlM _ (fun _ _ => kr_bind (kr_presentEach _ _ _ _) fun _ => kr_pure _) _ _
+
 set_option maxHeartbeats 1000000 in
 mutual
 /-- Evaluating a rule expression only appends `require_le` checks. -/
@@ -278,8 +302,9 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
     simp only [eval]; kr_tac
     exact kr_eval _ body
   | .ref name => by simp only [eval]; exact kr_need _ _
-  | .require e => by
+  | .require e bound => by
     have := kr_eval env e
+    have := kr_eval env bound
     simp only [eval]; kr_tac
   | .fail what => by simp only [eval]; kr_tac
   | .regime operand gain saturates => by
@@ -289,6 +314,12 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .emit channel e => by
     have := kr_eval env e
     simp only [eval]; kr_tac
+  | .acting parts init grown d => by
+    simp only [eval]
+    exact kr_bind (kr_evalParts env 0 parts) fun _ => kr_actOn _ _ _ _ _
+  | .actingClaim c args init grown d => by
+    simp only [eval]
+    exact kr_bind (kr_evalArgs env args) fun _ => kr_bind (kr_claimComponents c _) fun _ => kr_actOn _ _ _ _ _
   | .seq effect next => by
     have := kr_eval env effect
     have := kr_eval env next
@@ -319,6 +350,13 @@ theorem kr_evalArgs (env : Env) : ∀ a : Args, KR (evalArgs env a)
     have := kr_eval env e
     have := kr_evalArgs env rest
     simp only [evalArgs]; kr_tac
+
+theorem kr_evalParts (env : Env) (i : Nat) : ∀ ps : Parts, KR (evalParts env i ps)
+  | .nil => by simp only [evalParts]; exact kr_pure _
+  | .cons e rest => by
+    have := kr_eval env e
+    have := kr_evalParts env (i + 1) rest
+    simp only [evalParts]; kr_tac
 
 theorem kr_evalCase (env : Env) (v : String) : ∀ cs : Cases, KR (evalCase env v cs)
   | .nil => by simp only [evalCase]; exact kr_throw _

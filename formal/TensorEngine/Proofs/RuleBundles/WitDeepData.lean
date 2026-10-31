@@ -131,7 +131,7 @@ noncomputable def dnR1 : ResData dnΩ dnn dnL where
   DB := fun _ _ _ _ _ => 0
   kf := fun N => N ^ (-1 : ℝ)
 
-theorem dnR1_chg_zero (c : Fin 3) (N : ℝ) (ω : dnΩ N) (i : Fin (dnn N)) : dnR1.chg c N ω i = 0 := by
+theorem dnR1_chg_zero (c : Fin 4) (N : ℝ) (ω : dnΩ N) (i : Fin (dnn N)) : dnR1.chg c N ω i = 0 := by
   rw [ResData.chg_eq]; simp [dnR1]
 
 noncomputable def dnR2 : ResData dnΩ dnn dnL where
@@ -141,11 +141,12 @@ noncomputable def dnR2 : ResData dnΩ dnn dnL where
   DB := fun _ _ _ _ _ => 0
   kf := fun N => N ^ (-1 : ℝ)
 
-theorem dnR2_DX_zero (c : Fin 3) (N : ℝ) (ω : dnΩ N) (i : Fin (dnn N)) : dnR2.DX c N ω i = 0 := by
+theorem dnR2_DX_zero (c : Fin 4) (N : ℝ) (ω : dnΩ N) (i : Fin (dnn N)) : dnR2.DX c N ω i = 0 := by
   match c with
   | 0 => rfl
   | 1 => rfl
   | 2 => simp [dnR2, streamChg, dnR1_chg_zero]
+  | 3 => simp [dnR2, streamChg, dnR1_chg_zero]
 
 theorem ms_const_vec (m : ℕ) (hm : m ≠ 0) (c : ℝ) : Ops.meanSquare m (fun _ : Fin m => c) = c ^ 2 := by
   have : (m : ℝ) ≠ 0 := by exact_mod_cast hm

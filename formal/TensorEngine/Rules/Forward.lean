@@ -1,16 +1,9 @@
 /- The forward rule `rules.primitive.forward` (`forwardPrim`): each op's output scale. Lean core only. -/
-import TensorEngine.Rules.Claims.AttendMeanPlusNoise
-import TensorEngine.Rules.Claims.ContractInitForward
-import TensorEngine.Rules.Claims.ContractSelfDiagonal
-import TensorEngine.Rules.Claims.ConvexMeanPlusNoise
 import TensorEngine.Rules.Claims.DepthmixConvexBound
 import TensorEngine.Rules.Claims.DepthmixMean
-import TensorEngine.Rules.Claims.DropoutForward
 import TensorEngine.Rules.Claims.HyperDepthBound
 import TensorEngine.Rules.Claims.RouteForward
 import TensorEngine.Rules.Claims.ShortconvWindow
-import TensorEngine.Rules.Claims.SinkSoftmaxNormalisation
-import TensorEngine.Rules.Claims.SinkhornExecuted
 import TensorEngine.Rules.Claims.WeightedSumCoherent
 import TensorEngine.Rules.Claims.WeightedSumOrthogonal
 import TensorEngine.Rules.Gen
@@ -26,34 +19,6 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
   if let some rs := Gen.forwardRules op.kind then return ← rs.runForward op xs p ctx
   let x ← nth xs 0 "xs[0]"
   let kind := op.kind
-  if kind == "contract" then
-    let claim := if op.sameInputs || initCoherent op ctx.assumptions then CONTRACT_SELF_DIAGONAL
-      else CONTRACT_INIT_FORWARD
-    return ← claim.exponent [("a", x), ("b", ← nth xs 1 "xs[1]"), ("size", ← need op.over "attrs[over]"),
-                              ("factor", ← ctxFactor ctx)]
-  if kind == "attend" then
-    let keys ← need op.keys "attrs[keys]"
-    let common := (← effectiveCount keys ctx.assumptions.valueIndependence).neg.smul (1 / 2)
-    let v ← nth xs 1 "xs[1]"
-    return prune (← ATTEND_MEAN_PLUS_NOISE.exponent [("size", keys), ("weight", x), ("mean", v.add common),
-                                                     ("noise", v)])
-  if kind == "dropout" then    -- the mask's mean is the input (claims.DROPOUT_FORWARD), the noise ratio r the factor
-    return ← DROPOUT_FORWARD.exponent [("x", x), ("ratio", ← ctxFactor ctx)]
-  if kind == "depth_stack" then return [x]
-  if kind == "pool" then
-    let z ← nth xs 1 "xs[1]"
-    bounded z
-    if let some p := p then
-      let bias ← match p.sigma with
-        | some s => pure s
-        | none => need p.grown "the pool bias's grown scale"
-      bounded bias
-    let size ← need op.block "attrs[block].size"
-    let common := (← effectiveCount size ctx.assumptions.valueIndependence).neg.smul (1 / 2)
-    return prune (← CONVEX_MEAN_PLUS_NOISE.exponent [("size", size), ("mean", x.add common), ("noise", x)])
-  if kind == "depth_push" then
-    requireLe ((← nth xs 1 "xs[1]").sub x) Exp.one
-    return [x]
   if kind == "mix" then
     let claim := if initCoherent op ctx.assumptions then WEIGHTED_SUM_COHERENT else WEIGHTED_SUM_ORTHOGONAL
     return ← claim.exponent [("size", ← need op.over "attrs[over]"), ("weight", x),
@@ -66,18 +31,10 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
         [("sigma", ← need p.grown "grown"), ("taps", taps), ("x", x)]).take 1
     | some sigma => return (← SHORTCONV_WINDOW.exponent
         [("sigma", sigma), ("taps", taps), ("x", x)]).drop 1
-  if kind == "sink_softmax" then
-    bounded x
-    let p ← need p "op.param"
-    bounded (← match p.sigma with | none => need p.grown "grown" | some s => pure s)
-    return ← SINK_SOFTMAX_NORMALISATION.exponent [("keys", ← need op.keys "attrs[keys]")]
   if kind == "route" then
     let (weight, _) ← routeWeights op x
     return ← ROUTE_FORWARD.exponent [("scale", ← ctxFactor ctx), ("weight", weight),
       ("top", ← need op.top "attrs[top]"), ("value", ← nth xs 1 "xs[1]")]
-  if kind == "sinkhorn" then
-    bounded x
-    return ← SINKHORN_EXECUTED.present [("size", some (← need op.rows "attrs[rows].size"))]
   if kind == "hyper_residual" then
     let stream ← nth xs 0 "stream"
     let write ← nth xs 2 "write"

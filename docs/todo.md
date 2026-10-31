@@ -368,8 +368,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates,
           horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit
           dimension factors; then compose with the block bound and give a nonzero growing-depth witness;
+        - stream's init-map part (prop) at alpha = 1: `prenorm_stream_init_part_one` bounds it by depth^-1/2 under
+          the blocks' sign symmetry only. Open: a nondegenerate witness that the residual's depth^-1/2 is attained
+          (independent last matrices), and a certificate for gradient histories;
         - engine (P0.7.4 partial; init-map / grown-map routing done). Open: derive the near-identity premise
-          (`grown-map near identity`) from the residual transform; check it in hyper_residual and depth_push, which
+          (`grown-map near identity`) from the residual transform; derive `ngpt_sphere_bounds_blocks`' `hcheck_c` from
+          the strict run's `GROWN_RESPONSE` require (it is re-decided there); check it in hyper_residual and depth_push, which
           sum grown-map changes coherently without it; the propagated-channel policy for gradient histories beyond
           one step; attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. The
           residual's near-identity row bounds the action by the incoming stream change, which the LP holds only as an
@@ -415,7 +419,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
-   from the engine's rule sets for 25 of the 40 kinds (P0.8.2); for the others it is a second implementation of
+   from the engine's rule sets for 33 of the 40 kinds (P0.8.2); for the others it is a second implementation of
    `rules.py`, tied to it by a differential test (~155k queries), not by construction.
    Coverage is gated: every registered kind and activation is modelled or listed as not yet modelled (`feature_reduce`,
    `unfold`, `zero`).
@@ -432,20 +436,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
-   2. **One source for the rules** (first fragment done 2026-10-23: 22 of 40 kinds, now 24; `done.md`). Open:
-      - port the other kinds: dropout (noise channels), the depth stack / push
-        (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
-        shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
-      - the init-map / grown-map routing (`rulelang.Acting`, P0.7.4) is Python semantics only: the generated Lean
-        reads both parts in its one propagated channel and takes the alternative of a branch on the grown-map channel
-        (decision B, `rulelang.lean.LEAN_CHANNELS`; closing it is P0.8.4 (A));
+   2. **One source for the rules** (first fragment done 2026-10-23: 33 of 40 kinds; `done.md`). Open:
+      - port the other kinds: route, hyper_residual, mix (its fixed-sum change reads the copies'
+        deviation: protocol fields) and shortconv (slot inputs) need vocabulary or constructs first;
       - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`); generic
         attribute reads need `OpInfo` to carry an attribute map (a protocol change);
       - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
         evaluator itself remain two implementations (Python / Lean), tied by the differential test only;
       - the solver's symbolic (`Affine`) pass is not modelled in Lean: the symbolic affine
-        branch of `Saturate` (`_LPContext.minimum`), its auxiliary variable, LP rows and disjunction are Python-only,
-        tested there, and outside `LangSound`;
+        branch of `Saturate` (`_LPContext.minimum`), its auxiliary variable, LP rows and disjunction, and
+        `Flag("factor_unknown")` (dropout's derived-ratio requirement, never true in Lean) are Python-only, tested
+        there, and outside `LangSound`;
       - soundness (`LangSound.lean`): executable `Saturate` is covered; `reads_sound` is instantiated for every
         activation, identity rules and the linear op at init; the other ported forward rules, and every ported delta /
         backward rule, are covered by their per-op theorems (which run the generated rules), not by `Reads`
@@ -462,8 +463,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       Open, from the map:
       - **(b)** route the cited trained-network theorems (3.4% cited only) through the rules they justify, or
         through the rule model;
-      - **(A)** a 4-channel Lean rule model (PROP, PROP_GROWN separate), closing the depth coherence gap in
-        `docs/formalization.md`.
    5. **P0.8.5 completed; see `done.md`.**
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.

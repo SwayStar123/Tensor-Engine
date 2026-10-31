@@ -34,13 +34,6 @@ sets name claims and read them from the claims package at call time, so tests ca
 from __future__ import annotations
 
 
-def forward_homogeneous(theorem: str):
-    def decorate(rule):
-        rule.forward_homogeneity_theorem = theorem
-        return rule
-    return decorate
-
-
 def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
     """A retained parameter map's value and derivative at the effective engine initialization."""
     import torch
@@ -75,10 +68,11 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 
 @dataclass(frozen=True)
 class RegimeRead:
-    """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None) the op's own
-    parameter, read at its init scale (its grown size if zero-init). With ``ratio_of`` set, the read is that tensor's
-    init scale relative to its trained scale, reported apart from derivation failures if ``diagnostic``. ``divisor``
-    marks a reciprocal read even when that rule's change term is inactive on the current graph."""
+    """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None; a rule set's
+    `Regime` only, a hand-written forward declares input reads) the op's own parameter, read at its init scale (its
+    grown size if zero-init). With ``ratio_of`` set, the read is that tensor's init scale relative to its trained
+    scale, reported apart from derivation failures if ``diagnostic``. ``divisor`` marks a reciprocal read even when
+    that rule's change term is inactive on the current graph."""
     input_index: int | None
     what: str
     saturates: bool = True
@@ -158,12 +152,13 @@ class Primitive:
         return True if self.elementwise else None
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
-        """Operand reads of a hand-written forward, which `rules.forward` applies before it. A rule set declares
-        its reads as `Regime` effects instead (applied when it is evaluated), never here as well."""
+        """Operand reads of a hand-written forward, which `rules.forward` applies before it, and diagnostic reads
+        (`ratio_of`), which it does not. A rule set declares its operand reads as `Regime` effects instead (applied
+        when it is evaluated), never here as well."""
         return ()
 
-    def forward_issues(self, op) -> tuple[str, ...]:
-        """Diagnostics of this op's forward rule that depend on the op alone, which `rules.forward` reports."""
+    def issues(self, op: Op) -> tuple[str, ...]:
+        """Diagnostics of this op that depend on its graph alone, reported once per derivation (`solve`)."""
         return ()
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:

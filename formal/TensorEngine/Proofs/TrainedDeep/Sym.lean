@@ -1,16 +1,17 @@
 /- alpha = 1/2: the depth-sum hypothesis HDEPTH and the base point's forward orthogonality HORTH of
    `prenorm_adam_trained_alpha_half`, DERIVED from the sign symmetry of the blocks' second init matrices.
 
-   Block l's propagated change splits as db_l,P = k_B W0_B,l dh_l + k_B G_B,l dh_l (`db_two`): the init matrix's part
-   (`dbW`) and the grown part's (`dbG`), dh_l the relu's propagated change. The sign symmetry of block l (`BSym`): a
+   Block l's propagated change (prop plus prop_grown) splits as db_l,P + db_l,PG = k_B W0_B,l dh_l + k_B G_B,l dh_l
+   (`db_prop`): the init matrix's part (`dbW`) and the grown part's (`dbG`), dh_l the relu's propagated change (prop plus
+   prop_grown). The sign symmetry of block l (`BSym`): a
    measure-preserving map tau_l of the draws that fixes the operator-norm event, the input, every layer's step and grown
    part and every init matrix except W0_B,l, which it negates. Under it the stream x_l, its change s_l and
    every earlier block are fixed (they read only the blocks before l, `BSymAt.state`), so dbW_l and b_l are ODD and all
    earlier dbW_j are EVEN: E[1_E <Sum_(j<l) dbW_j, dbW_l>] = 0 and E[1_E <x_l, b_l>] = 0 (`integral_ind_odd`). Hence
        E[1_E ms(Sum_(l<j) dbW_l)] = Sum_(l<j) E[1_E ms(dbW_l)]       (exact orthogonality, no kappa),
    while the grown parts (bounded entries, gain tB = O(1/L) at alpha = 1/2) are bounded by the coherent Cauchy-Schwarz
-   bound j Sum ms(dbG_l), which costs only L tB = O(1). So E[1_E ms(Sum_(l<j) db_l,P)] <= GP Sum_(l<j) E[1_E ms s_l] with
-   GP = 2 (gB + L tB) 3 (gA + tA) (4/eps) of order 1 (`agg_bound`): the depth sum closes the Gronwall recursion with
+   bound j Sum ms(dbG_l), which costs only L tB = O(1). So E[1_E ms(Sum_(l<j) (db_l,P + db_l,PG))] <= GP Sum_(l<j)
+   E[1_E ms s_l] with GP = 2 (gB + L tB) 2 3 (gA + tA) (4/eps) of order 1 (`agg_bound`): the depth sum closes the Gronwall recursion with
    k^2 L = O(1), and the alpha = 1/2 exponents hold with NO assumption on the training history beyond the symmetry.
 
    The symmetry holds for every history that is invariant under the sign flip of each block's last init matrix, in
@@ -45,22 +46,24 @@ variable (M : PNNet Ω d0 n m d3)
 
 /-- The part of block l's propagated change through the INIT matrix of its second layer. -/
 noncomputable def dbW (N : ℝ) (ω : Ω N) (l : ℕ) : Fin (n N) → ℝ :=
-  Ops.linear ((M.Wb l).kf N) ((M.Wb l).W0' N ω) (M.dh N ω l 2)
+  Ops.linear ((M.Wb l).kf N) ((M.Wb l).W0' N ω) (propSum (M.dh N ω l))
 
 /-- The part of block l's propagated change through the grown part of its second layer. -/
 noncomputable def dbG (N : ℝ) (ω : Ω N) (l : ℕ) : Fin (n N) → ℝ :=
-  Ops.linear ((M.Wb l).kf N) ((M.Wb l).G N ω) (M.dh N ω l 2)
+  Ops.linear ((M.Wb l).kf N) ((M.Wb l).G N ω) (propSum (M.dh N ω l))
 
-theorem db_two (N : ℝ) (ω : Ω N) (l : ℕ) : M.db N ω l 2 = fun i => M.dbW N ω l i + M.dbG N ω l i := by
+theorem db_prop (N : ℝ) (ω : Ω N) (l : ℕ) : propSum (M.db N ω l) = fun i => M.dbW N ω l i + M.dbG N ω l i := by
   funext i
-  simp only [PNNet.db, PNNet.bdb, PNNet.chgAt, linChg, PNNet.dbW, PNNet.dbG, PNNet.dh, add_zero]
+  simp only [propSum, PNNet.db, PNNet.bdb, PNNet.chgAt, linChg, PNNet.dbW, PNNet.dbG, PNNet.dh, add_zero,
+    Ops.linear_apply, mul_add, Finset.sum_add_distrib, add_mul]
 
 end PNNet
 
-/-- The propagated (prop-channel) relu change of a block, as a function of its matrices, the stream and its change. -/
+/-- The propagated (prop plus prop_grown) relu change of a block, as a function of its matrices, the stream and its
+    change. -/
 noncomputable def blkDhP {n m : ℕ} (kA eps : ℝ) (p : BMats n m × (Fin n → ℝ) × (Fin n → ℝ)) : Fin m → ℝ :=
-  reluChg (Ops.linear kA p.1.1.1 (Ops.rmsnorm eps p.2.1))
-    (linChg kA p.1.1.1 p.1.1.2.1 p.1.1.2.2 (Ops.rmsnorm eps p.2.1) (normChg eps p.2.1 (inProp p.2.2))) 2
+  propSum (reluChg (Ops.linear kA p.1.1.1 (Ops.rmsnorm eps p.2.1))
+    (linChg kA p.1.1.1 p.1.1.2.1 p.1.1.2.2 (Ops.rmsnorm eps p.2.1) (normChg eps p.2.1 (inGrown p.2.2))))
 
 noncomputable def blkPW {n m : ℕ} (kA kB eps : ℝ) (p : BMats n m × (Fin n → ℝ) × (Fin n → ℝ)) : Fin n → ℝ :=
   Ops.linear kB p.1.2.1 (blkDhP kA eps p)
@@ -75,10 +78,10 @@ theorem cont_blkDhP {n m : ℕ} (kA : ℝ) {eps : ℝ} (heps : 0 < eps) : Contin
   have hA0 : Continuous fun p : BMats n m × (Fin n → ℝ) × (Fin n → ℝ) => p.1.1.1 :=
     continuous_fst.comp (continuous_fst.comp continuous_fst)
   have ha := cont_linear kA hA0 hu
-  exact (continuous_apply 2).comp (cont_reluChg ha (cont_linChg kA hA0
+  exact cont_propSum.comp (cont_reluChg ha (cont_linChg kA hA0
     (continuous_fst.comp (continuous_snd.comp (continuous_fst.comp continuous_fst)))
     (continuous_snd.comp (continuous_snd.comp (continuous_fst.comp continuous_fst))) hu
-    (cont_normChg heps (continuous_fst.comp continuous_snd) (cont_inProp (continuous_snd.comp continuous_snd)))))
+    (cont_normChg heps (continuous_fst.comp continuous_snd) (cont_inGrown (continuous_snd.comp continuous_snd)))))
 
 theorem cont_blkPW {n m : ℕ} (kA kB : ℝ) {eps : ℝ} (heps : 0 < eps) : Continuous (blkPW (n := n) (m := m) kA kB eps) := by
   unfold blkPW
@@ -325,30 +328,33 @@ theorem E_ms_Sw (H : PNMeas M) (hEm : ∀ N, MeasurableSet (E N)) (heps : 0 < M.
       ring
 
 /-- **HDEPTH derived** (at one width): under the sign symmetries of the blocks, the depth sum of the propagated changes is
-    at most GP = 2 (gB + L tB) 3 (gA + tA) (4/eps) times the sum of the stream-change mean squares it reads. -/
+    at most GP = 2 (gB + L tB) 2 3 (gA + tA) (4/eps) times the sum of the stream-change mean squares it reads. -/
 theorem agg_bound_at (H : PNMeas M) (hEm : ∀ N, MeasurableSet (E N)) (heps : 0 < M.eps) (N : ℝ) {L : ℕ}
     (hsym : ∀ l < L, BSym M E N l) {gA sA tA gB sB tB Bs : ℝ}
     (hg : ∀ ω ∈ E N, ∀ l < L, M.BlockGains N ω l gA sA tA gB sB tB)
     (hgA : 0 ≤ gA) (htA : 0 ≤ tA) (hgB : 0 ≤ gB) (htB : 0 ≤ tB) (hBs0 : 0 ≤ Bs)
     (hBs : ∀ ω ∈ E N, ∀ l ≤ L, ms (n N) (M.ss N ω l) ≤ Bs)
     (iss : ∀ l ≤ L, Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω l))) :
-    ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω
-      ≤ 2 * (gB + L * tB) * (3 * (gA + tA) * (4 / M.eps)) *
+    ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, propSum (M.db N ω l) i)) ω
+      ≤ 2 * (gB + L * tB) * (2 * (3 * (gA + tA) * (4 / M.eps))) *
         ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω := by
   intro j hj
-  set Gc : ℝ := 3 * (gA + tA) * (4 / M.eps) with hGc
+  set Gc : ℝ := 2 * (3 * (gA + tA) * (4 / M.eps)) with hGc
   have hGc0 : 0 ≤ Gc := by rw [hGc]; positivity
   have hL0 : (0 : ℝ) ≤ L := Nat.cast_nonneg _
   have hjL : (j : ℝ) ≤ L := by exact_mod_cast hj
   have hj0 : (0 : ℝ) ≤ j := Nat.cast_nonneg _
   -- per block, pointwise on E
-  have hdh : ∀ ω ∈ E N, ∀ l < L, ms (m N) (M.dh N ω l 2) ≤ Gc * ms (n N) (M.ss N ω l) := fun ω hω l hl => by
-    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, h, -, -, -⟩ := M.blk_at heps (hg ω hω l hl)
-    exact h
+  have hdh : ∀ ω ∈ E N, ∀ l < L, ms (m N) (propSum (M.dh N ω l)) ≤ Gc * ms (n N) (M.ss N ω l) := fun ω hω l hl => by
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, ⟨h2, h3⟩, -⟩ := M.blk_at heps (hg ω hω l hl)
+    have h := ms_add2 (m N) (M.dh N ω l 2) (M.dh N ω l 3)
+    show ms (m N) (fun i => M.dh N ω l 2 i + M.dh N ω l 3 i) ≤ _
+    rw [hGc]
+    linarith
   have hW : ∀ ω ∈ E N, ∀ l < L, ms (n N) (M.dbW N ω l) ≤ gB * (Gc * ms (n N) (M.ss N ω l)) := fun ω hω l hl =>
-    ((hg ω hω l hl).2.g0 (M.dh N ω l 2)).trans (mul_le_mul_of_nonneg_left (hdh ω hω l hl) hgB)
+    ((hg ω hω l hl).2.g0 (propSum (M.dh N ω l))).trans (mul_le_mul_of_nonneg_left (hdh ω hω l hl) hgB)
   have hG : ∀ ω ∈ E N, ∀ l < L, ms (n N) (M.dbG N ω l) ≤ tB * (Gc * ms (n N) (M.ss N ω l)) := fun ω hω l hl =>
-    ((hg ω hω l hl).2.gt (M.dh N ω l 2)).trans (mul_le_mul_of_nonneg_left (hdh ω hω l hl) htB)
+    ((hg ω hω l hl).2.gt (propSum (M.dh N ω l))).trans (mul_le_mul_of_nonneg_left (hdh ω hω l hl) htB)
   have hbw : ∀ ω ∈ E N, ∀ l < L, ms (n N) (M.dbW N ω l) ≤ gB * (Gc * Bs) := fun ω hω l hl =>
     (hW ω hω l hl).trans (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left (hBs ω hω l hl.le) hGc0) hgB)
   obtain ⟨iSw, hSw⟩ := E_ms_Sw H hEm heps N hsym (Bw := gB * (Gc * Bs)) (by positivity) hbw j hj
@@ -374,16 +380,16 @@ theorem agg_bound_at (H : PNMeas M) (hEm : ∀ N, MeasurableSet (E N)) (heps : 0
     have := integrable_finset_sum (range j) fun l hl =>
       iss l (by have := Finset.mem_range.1 hl; omega)
     exact this.const_mul _
-  have hpt : ∀ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω ≤ Fup ω := by
+  have hpt : ∀ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, propSum (M.db N ω l) i)) ω ≤ Fup ω := by
     intro ω
     by_cases hω : ω ∈ E N
     · simp only [Set.indicator_of_mem hω, hFup]
-      have e : (fun i => ∑ l ∈ range j, M.db N ω l 2 i)
+      have e : (fun i => ∑ l ∈ range j, propSum (M.db N ω l) i)
           = fun i => (∑ l ∈ range j, M.dbW N ω l i) + ∑ l ∈ range j, M.dbG N ω l i := by
         funext i
         rw [← Finset.sum_add_distrib]
         refine Finset.sum_congr rfl fun l _ => ?_
-        exact congrFun (M.db_two N ω l) i
+        exact congrFun (M.db_prop N ω l) i
       rw [e]
       have h1 := ms_add2 (n N) (fun i => ∑ l ∈ range j, M.dbW N ω l i) (fun i => ∑ l ∈ range j, M.dbG N ω l i)
       have h2 := hSg ω hω

@@ -77,7 +77,7 @@ end Consts
 
 /-! ### the layers -/
 
-theorem meas_dh (N : ℝ) (c : Fin 3) (s : Fin (T N)) (i) : Measurable (fun ω : Om N => (net N ω).dh c s i) := by
+theorem meas_dh (N : ℝ) (c : Fin 4) (s : Fin (T N)) (i) : Measurable (fun ω : Om N => (net N ω).dh c s i) := by
   fin_cases c <;> simp [Inst.dh, lchg, x_net, noIn] <;> fun_prop
 attribute [fun_prop] meas_dh
 
@@ -86,7 +86,7 @@ theorem meas_xh (N : ℝ) (s : Fin (T N)) (i) : Measurable (fun ω : Om N => (ne
   fun_prop
 attribute [fun_prop] meas_xh
 
-theorem meas_dxh (N : ℝ) (c : Fin 3) (s : Fin (T N)) (i) : Measurable (fun ω : Om N => (net N ω).dxh c s i) := by
+theorem meas_dxh (N : ℝ) (c : Fin 4) (s : Fin (T N)) (i) : Measurable (fun ω : Om N => (net N ω).dxh c s i) := by
   fin_cases c <;> simp [Inst.dxh, nchg, rmsnormGain_apply, meanSquare_eq] <;> fun_prop
 attribute [fun_prop] meas_dxh
 
@@ -105,15 +105,15 @@ theorem meas_v (N : ℝ) (s : Fin (T N)) (i) : Measurable (fun ω : Om N => (net
   fun_prop
 attribute [fun_prop] meas_v
 
-theorem meas_dq (N : ℝ) (c : Fin 3) (i) : Measurable (fun ω : Om N => (net N ω).dq c i) := by
+theorem meas_dq (N : ℝ) (c : Fin 4) (i) : Measurable (fun ω : Om N => (net N ω).dq c i) := by
   fin_cases c <;> simp [Inst.dq, lchg, net_Wq, net_kq, net_qr] <;> fun_prop
 attribute [fun_prop] meas_dq
 
-theorem meas_dk (N : ℝ) (c : Fin 3) (s : Fin (T N)) (i) : Measurable (fun ω : Om N => (net N ω).dk c s i) := by
+theorem meas_dk (N : ℝ) (c : Fin 4) (s : Fin (T N)) (i) : Measurable (fun ω : Om N => (net N ω).dk c s i) := by
   fin_cases c <;> simp [Inst.dk, lchg, net_Wk, net_kk] <;> fun_prop
 attribute [fun_prop] meas_dk
 
-theorem meas_dv (N : ℝ) (c : Fin 3) (s : Fin (T N)) (i) : Measurable (fun ω : Om N => (net N ω).dv c s i) := by
+theorem meas_dv (N : ℝ) (c : Fin 4) (s : Fin (T N)) (i) : Measurable (fun ω : Om N => (net N ω).dv c s i) := by
   fin_cases c <;> simp [Inst.dv, lchg, net_Wv, net_kv] <;> fun_prop
 attribute [fun_prop] meas_dv
 
@@ -122,7 +122,7 @@ theorem meas_S (N : ℝ) (hd : Fin (H N)) (s : Fin (T N)) : Measurable (fun ω :
   fun_prop
 attribute [fun_prop] meas_S
 
-theorem meas_dS (N : ℝ) (c : Fin 3) (hd : Fin (H N)) (s : Fin (T N)) :
+theorem meas_dS (N : ℝ) (c : Fin 4) (hd : Fin (H N)) (s : Fin (T N)) :
     Measurable (fun ω : Om N => (net N ω).dS c hd s) := by
   simp only [Inst.dS, headDot, net_κ]
   fun_prop
@@ -144,7 +144,7 @@ theorem meas_P (N : ℝ) (hd : Fin (H N)) (s : Fin (T N)) : Measurable (fun ω :
   meas_softmax _ _ (fun j => meas_S N hd j) s
 attribute [fun_prop] meas_P
 
-theorem meas_dP (N : ℝ) (c : Fin 3) (hd : Fin (H N)) (s : Fin (T N)) :
+theorem meas_dP (N : ℝ) (c : Fin 4) (hd : Fin (H N)) (s : Fin (T N)) :
     Measurable (fun ω : Om N => (net N ω).dP c hd s) := by
   simp only [Inst.dP]
   exact (meas_softmax _ (fun j ω => (net N ω).S hd j + (net N ω).dS c hd j)
@@ -156,7 +156,7 @@ theorem meas_Z (N : ℝ) (i) : Measurable (fun ω : Om N => (net N ω).Z i) := b
   fun_prop
 attribute [fun_prop] meas_Z
 
-theorem meas_dZ (N : ℝ) (c : Fin 3) (i) : Measurable (fun ω : Om N => (net N ω).dZ c i) := by
+theorem meas_dZ (N : ℝ) (c : Fin 4) (i) : Measurable (fun ω : Om N => (net N ω).dZ c i) := by
   simp only [Inst.dZ]
   fun_prop
 attribute [fun_prop] meas_dZ
@@ -166,7 +166,7 @@ theorem meas_o (N : ℝ) (i) : Measurable (fun ω : Om N => (net N ω).o i) := b
   fun_prop
 attribute [fun_prop] meas_o
 
-theorem meas_dO (N : ℝ) (c : Fin 3) (i) : Measurable (fun ω : Om N => (net N ω).dO c i) := by
+theorem meas_dO (N : ℝ) (c : Fin 4) (i) : Measurable (fun ω : Om N => (net N ω).dO c i) := by
   fin_cases c <;> simp [Inst.dO, lchg, net_Wo, net_ko] <;> fun_prop
 attribute [fun_prop] meas_dO
 
@@ -175,7 +175,7 @@ theorem meas_res (N : ℝ) (i) : Measurable (fun ω : Om N => (net N ω).res i) 
   fun_prop
 attribute [fun_prop] meas_res
 
-theorem meas_dres (N : ℝ) (c : Fin 3) (i) : Measurable (fun ω : Om N => (net N ω).dres c i) := by
+theorem meas_dres (N : ℝ) (c : Fin 4) (i) : Measurable (fun ω : Om N => (net N ω).dres c i) := by
   simp only [Inst.dres, net_qr]
   fun_prop
 attribute [fun_prop] meas_dres
@@ -185,7 +185,7 @@ theorem meas_y (N : ℝ) (i) : Measurable (fun ω : Om N => (net N ω).y i) := b
   fun_prop
 attribute [fun_prop] meas_y
 
-theorem meas_dy (N : ℝ) (c : Fin 3) (i) : Measurable (fun ω : Om N => (net N ω).dy c i) := by
+theorem meas_dy (N : ℝ) (c : Fin 4) (i) : Measurable (fun ω : Om N => (net N ω).dy c i) := by
   fin_cases c <;> simp [Inst.dy, nchg, rmsnormGain_apply, meanSquare_eq] <;> fun_prop
 attribute [fun_prop] meas_dy
 

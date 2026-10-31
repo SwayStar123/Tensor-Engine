@@ -1,18 +1,10 @@
 /- The backward rule `rules.backward`: each input's gradient scale. Lean core only. -/
-import TensorEngine.Rules.Claims.AttendBackwardProbs
-import TensorEngine.Rules.Claims.AttendBackwardValues
-import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
-import TensorEngine.Rules.Claims.BlockSoftmaxWeights
 import TensorEngine.Rules.Claims.CoefficientGradient
-import TensorEngine.Rules.Claims.ContractBackwardKeys
-import TensorEngine.Rules.Claims.ContractBackwardQueries
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
 import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
-import TensorEngine.Rules.Claims.DropoutForward
 import TensorEngine.Rules.Claims.RouteBackwardValues
 import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.ShortconvWindow
-import TensorEngine.Rules.Claims.SinkhornStepDerivative
 import TensorEngine.Rules.Claims.SparseRms
 import TensorEngine.Rules.Claims.WeightedSumCoherent
 import TensorEngine.Rules.Claims.WeightedSumOrthogonal
@@ -30,37 +22,6 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
   let kind := op.kind
   let training := a.gradientScale == "training"
   if let some rs := Gen.backwardRules kind then return ← rs.runBackward op xs g p factor a
-  let somes (ts : List Exp) : List (Option Exp) := ts.map some
-  if kind == "contract" then
-    let keys := op.keys.getD Exp.one
-    let common := (← effectiveCount keys (if training then "aligned" else a.valueIndependence)).neg.smul (1 / 2)
-    let k ← need factor "factor"
-    let mut out := []
-    for (claim, other) in [(CONTRACT_BACKWARD_KEYS, ← nth xs 1 "xs[1]"), (CONTRACT_BACKWARD_QUERIES, ← nth xs 0 "xs[0]")] do
-      out := out ++ [some (← maxOf (← claim.exponent [("grad", g), ("factor", k), ("count", keys),
-                                                      ("mean", other.add common), ("noise", other)]))]
-    return out
-  if kind == "attend" then
-    let summed := (← nth op.inputSizes 1 "inputs[1]").sub (← nth op.inputSizes 0 "inputs[0]")
-    let vCommon := (← effectiveCount summed (if training then "aligned" else "independent")).neg.smul (1 / 2)
-    let v ← nth xs 1 "xs[1]"
-    let dProbs ← ATTEND_BACKWARD_PROBS.exponent [("grad", g), ("count", summed), ("mean", v.add vCommon),
-                                                  ("noise", v)]
-    let keys ← need op.keys "attrs[keys]"
-    let gCommon := (← effectiveCount keys (if training then "aligned" else a.valueIndependence)).neg.smul (1 / 2)
-    let dValues ← ATTEND_BACKWARD_VALUES.exponent [("weight", ← nth xs 0 "xs[0]"), ("count", keys),
-                                                    ("mean", g.add gCommon), ("noise", g)]
-    return [some (← maxOf dProbs), some (← maxOf dValues)]
-  if kind == "dropout" then    -- m g / q: the same identity as the forward
-    return [some (← maxOf (← DROPOUT_FORWARD.exponent [("x", g), ("ratio", ← need factor "factor")]))]
-  if kind == "depth_stack" then return [some g]
-  if kind == "pool" then
-    let size ← need op.block "attrs[block].size"
-    let weight ← nth (← BLOCK_SOFTMAX_WEIGHTS.exponent [("size", size)]) 0 "weight"
-    let dLogits ← nth (← BLOCK_SOFTMAX_DERIVATIVE.exponent
-      [("v", g.add (← nth xs 0 "xs[0]")), ("size", size)]) 0 "d_logits"
-    return [some (g.add weight), some dLogits]
-  if kind == "depth_push" then return [some g, some g]
   if kind == "mix" then
     let count ← need op.summed "the mix gradient's summed coordinates"
     let common := (← effectiveCount count (if training then "aligned" else "independent")).neg.smul (1 / 2)
@@ -84,9 +45,6 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
         terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
           [("sigma", grown), ("taps", taps), ("x", g)]) 0 "grown taps"]
     return [Exp.maxList terms]
-  if kind == "sink_softmax" then
-    return [Exp.maxList (← BLOCK_SOFTMAX_DERIVATIVE.exponent
-      [("v", g), ("size", ← need op.keys "attrs[keys]")])]
   if kind == "route" then
     let top ← need op.top "attrs[top]"
     let over ← nth op.inputSizes 0 "inputs[0].size"
@@ -102,9 +60,6 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
       perMember := changed.flatten
     let sparse ← perMember.mapM fun m => SPARSE_RMS.exponent [("x", m), ("active", top), ("total", over)]
     return [Exp.maxList sparse.flatten, Exp.maxList dValues]
-  if kind == "sinkhorn" then
-    return somes (← SINKHORN_STEP_DERIVATIVE.exponent
-      [("v", g), ("size", ← need op.rows "attrs[rows].size")])
   if kind == "hyper_residual" then
     let stream ← nth xs 0 "stream"
     let write ← nth xs 2 "write"

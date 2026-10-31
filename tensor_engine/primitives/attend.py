@@ -6,24 +6,27 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import provenance, rules
-from ..assumptions import ALIGNED_HEAD_CHANGE, SPREAD_ATTENTION, Coherence, GradientScale
+from .. import provenance, rulelang
+from ..assumptions import ALIGNED_HEAD_CHANGE, SPREAD_ATTENTION
 from ..capture import averaged
-from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
-from ..exponents import Mono, mono_max
+from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
+from ..rulelang import (DX, G, X, Change, Input, Prune, Str, Sub, Sum, Var, aligned_gain, claim, common_part, present,
+                        trained_common)
+from . import softmax
 from .base import (Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
                    require_square_first_step, visible_keys)
 from .softmax import visibility
+
+
+SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
 
 
 class Attend(Primitive):
     kind = "attend"
     assumes = (SPREAD_ATTENTION,)           # the average over keys at init
     unit_constant = True
-
-    claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES")   # change: claims.MUL_DELTA
 
     builders = ("attend",)
 
@@ -69,35 +72,27 @@ class Attend(Primitive):
         return (1,)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
+    rule_set = rulelang.RuleSet(
+        "attend",
         # At init the weights (scale xs[0]) are spread over the T keys; how much the average shrinks
         # depends on how independent the values (scale xs[1]) are: T^beta effectively independent ones,
         # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE).
-        keys = op.attrs["keys"]
-        common = -rules._effective_count(keys, ctx.assumptions.value_independence) / 2
-        return rules._prune(ATTEND_MEAN_PLUS_NOISE.exponent(size=keys, weight=xs[0], mean=xs[1] + common,
-                                                            noise=xs[1]))
-
-    def delta(self, op, xs, dxs, p, ctx):
+        forward=Prune(claim("ATTEND_MEAN_PLUS_NOISE", size=softmax.VISIBLE, weight=X, noise=Input(1),
+                            mean=Sum(Input(1), common_part(softmax.VISIBLE, Str("value_independence"))))),
         # Learned changes of the weights (or of the values) are aligned with what is attended to, so they add
         # coherently over keys.
-        gain = rules.aligned_gain(op.attrs["keys"], ctx.assumptions.activation_alignment)
-        return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
-
-    def backward(self, op, xs, g, p, factor, a):
-        probs, v = op.inputs
-        training = a.gradient_scale == GradientScale.TRAINING
-        # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
-        # independent terms
-        summed = v.size - probs.size
-        v_common = -rules._effective_count(summed, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
-        d_probs = ATTEND_BACKWARD_PROBS.exponent(grad=g, count=summed, mean=xs[1] + v_common, noise=xs[1])
-        # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
-        # training, else a common part of relative size T^-beta/2 (value_independence)
-        keys = op.attrs["keys"]
-        g_common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
-        d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
-        return [mono_max(d_probs), mono_max(d_values)]
+        delta=Sum(present("MUL_DELTA", a=X, da=DX, b=Input(1), db=Change(1)),
+                  aligned_gain(softmax.VISIBLE, Str("activation_alignment"))),
+        backward=(
+            # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
+            # independent terms
+            claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
+                  mean=Sum(Input(1), trained_common(SUMMED, "independent"))),
+            # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
+            # training, else a common part of relative size T^-beta/2 (value_independence)
+            claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.VISIBLE, noise=G,
+                  mean=Sum(G, trained_common(softmax.VISIBLE, Str("value_independence"))))))
+    claims = rule_set.claims()
 
     def homogeneous(self, op):
         return (1,)  # sum_k p_k v_k: linear in the values

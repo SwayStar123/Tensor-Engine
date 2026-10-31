@@ -25,16 +25,7 @@ def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) :
 def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Exp := Exp.one) : RuleM Exp := do
   if let some rs := Gen.paramActivationRules op.kind then return ← rs.runParamActivation op xs a factor
   let _ ← need op.paramName "op.param"
-  if op.kind == "pool" then
-    return ← nth (← BLOCK_SOFTMAX_DERIVATIVE.exponent
-      [("v", ← nth xs 0 "xs[0]"), ("size", ← need op.block "attrs[block].size")]) 0 "d_bias"
   if op.kind == "shortconv" then return ← nth xs 0 "xs[0]"
-  if op.kind == "sink_softmax" then
-    let keys ← need op.keys "attrs[keys]"
-    let weight ← nth (← SINK_SOFTMAX_NORMALISATION.exponent [("keys", keys)]) 0 "weight"
-    let common := (← effectiveCount keys (if a.gradientScale == "training" then "aligned" else "independent")).neg.smul (1 / 2)
-    return weight.add (← pick (← CONVEX_MEAN_PLUS_NOISE.exponent
-      [("size", keys), ("mean", Exp.one.add common), ("noise", Exp.one)]) a)
   throw s!"NotImplementedError {op.kind}"
 
 end TensorEngine.Rules

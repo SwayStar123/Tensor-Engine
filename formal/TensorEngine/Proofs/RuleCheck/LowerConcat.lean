@@ -155,7 +155,7 @@ theorem fold_lowerC (hr : ∀ a, 0 ≤ r a) (P : Nat → Bool) (slot : Nat → N
     | some st =>
       obtain ⟨env', U'⟩ := st
       simp only [hst, Option.bind_eq_bind, Option.bind_some] at h
-      obtain ⟨vs, f, tS, tL, tP, hm, hn, hcase⟩ := sweepOp_ok hst
+      obtain ⟨vs, f, tS, tL, tP, tG, hm, hn, hcase⟩ := sweepOp_ok hst
       have hpre : ∃ v : ChangeVal, env' = env ++ [v] ∧ v.1 = f := by
         cases hs : o.stream with
         | none => rw [hs] at hcase; dsimp only at hcase; exact ⟨_, (Prod.mk.inj hcase).1, rfl⟩
@@ -217,7 +217,7 @@ theorem fold_lowerC (hr : ∀ a, 0 ≤ r a) (P : Nat → Bool) (slot : Nat → N
 theorem evaluate_sound_lowerC (hr : ∀ a, 0 ≤ r a) (P : Nat → Bool) (slot : Nat → Nat) (q : Nat → ChangeQ)
     (ops : List GOp) (nIn : Nat) (vals : List ChangeVal) (S : Streams) (k : Nat)
     (h : evaluateStreams true ops (inputVals nIn) MAX_STREAM_ITERATIONS [] 0 = some (vals, S, true, k))
-    (hin : ∀ i, i < nIn → ChangeR A r (q i) (Exp.one, none, none, none) ∧ (P i = true → Lower A r (q i).1 Exp.one))
+    (hin : ∀ i, i < nIn → ChangeR A r (q i) (Exp.one, none, none, none, none) ∧ (P i = true → Lower A r (q i).1 Exp.one))
     (hlow : ∀ j (hj : j < ops.length), P (nIn + j) = true →
       LowHypC A r ops[j].op ops[j].p ops[j].ctx (ops[j].inputs.map fun i => (q i).1) (q (nIn + j)).1
         (slot (nIn + j)) ∧

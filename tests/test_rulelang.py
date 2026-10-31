@@ -3,14 +3,16 @@ vocabulary, the ported kinds have no hand-written rule left on either side, and 
 rules relied on (tropical sums, absent quantities, effects in order). That the Lean semantics computes what the Python
 evaluator computes is the differential test's job (`tests/test_rulecheck_differential_*.py`)."""
 import re
+from fractions import Fraction
 
 import pytest
 
 from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
-from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Do, Each, Emit, Fail, If, Input, Item,
-                                    Le, Let, MaxOf, Ref, Regime, Require, RuleSet, Slot, Str, Sub, Sum, Term, Var, claim, present)
+from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Do, Each, EffectiveCount, Emit,
+                                    Fail, If, Input, Item, Le, Let, MaxOf, Prune, Ref, Regime, Require, RuleSet, Scale,
+                                    Str, Sub, Sum, Term, Var, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -49,10 +51,11 @@ LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward"
 
 
 # the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
-_PORTED = {"act", "add", "bias", "concat", "delta_rule", "depth_read", "expand", "gain", "grouped", "keymask", "lerp",
-           "linear", "mul", "norm", "offset", "position_reduce", "reshape", "residual", "rope", "scale", "softmax",
-           "spatial_pool", "spatial_transform", "stop_gradient", "stream"}
-_PARAMS = {"bias", "depth_read", "gain", "grouped", "lerp", "linear", "norm", "residual"}
+_PORTED = {"act", "add", "attend", "bias", "concat", "contract", "delta_rule", "depth_push", "depth_read", "depth_stack",
+           "dropout", "expand", "gain", "grouped", "keymask", "lerp", "linear", "mul", "norm", "offset", "pool", "position_reduce",
+           "reshape", "residual", "rope", "scale", "sink_softmax", "sinkhorn", "softmax", "spatial_pool",
+           "spatial_transform", "stop_gradient", "stream"}
+_PARAMS = {"bias", "depth_read", "gain", "grouped", "lerp", "linear", "norm", "pool", "residual", "sink_softmax"}
 PORTED = {d: _PARAMS if d == "param_activation" else _PORTED for d in LEAN_RULES}
 
 
@@ -116,7 +119,7 @@ def test_sum_adds_every_combination_first_operand_outermost():
 
 
 def test_an_absent_quantity_is_the_empty_list():
-    """`rules._sum` / `_keep`: a sum with an absent part is absent, a concatenation drops it."""
+    """A sum with an absent part is absent, a concatenation drops it (`rules._keep`)."""
     def delta(e, dxs):
         return run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], dxs, None, _Ctx())
     assert delta(Cat(Sum(Change(0), Input(0)), Input(0)), [None]) == [W]
@@ -128,6 +131,16 @@ def test_spatial_transform_forward_includes_an_inserted_constant():
     op = _Op()
     op.attrs = {"transform": ("pad", (0, 1), 0.25)}
     assert run_forward(SpatialTransform.rule_set, op, [W], None, _Ctx()) == [W, Mono()]
+
+
+def test_effective_count_coef_and_prune_are_the_rules_helpers():
+    assert _forward(EffectiveCount(Input(0), "independent"), [W]) == [rules._effective_count(W, "independent")]
+    assert _forward(EffectiveCount(Input(0), "1/2"), [W]) == [rules._effective_count(W, "1/2")] == [W / 2]
+    assert _forward(Scale("EQUICORRELATED_SUM", "effective", Input(0), 0), [W]) == [W * Fraction(-1, 2)]
+    with pytest.raises(ValueError, match="negative scale"):
+        _forward(Scale("EQUICORRELATED_SUM", "effective", Cat(Input(0), Input(1)), 0), [W, L])
+    assert _forward(Prune(Cat(Input(0), ONE_, Input(1))), [W, L]) == [W, L]
+    assert _forward(Prune(Cat(Input(0), Input(0))), [W]) == [W]
 
 
 def test_present_drops_the_terms_reading_an_absent_argument_and_claim_does_not():
@@ -164,13 +177,14 @@ def _named_op(slots, *sizes):
     return op
 
 
-def test_a_slot_reads_the_input_the_op_names_so_and_is_absent_without_one():
+def test_an_item_by_slot_reads_the_input_the_op_names_so_and_is_absent_without_one():
     op = _named_op(("a", "b"), W, L)
-    rs = RuleSet("t", Cat(Slot("b"), Slot("a", "size"), Slot("c")), Slot("b", "change"), ())
+    rs = RuleSet("t", Cat(Item("input", "b"), Item("size", "a"), Item("input", "c")), Item("change", "b"), ())
     assert run_forward(rs, op, [W * 2, L * 2], None, _Ctx()) == [L * 2, W]
     assert run_delta(rs, op, [W, L], [W, None], None, _Ctx()) == []
     assert run_forward(rs, _op_with_inputs(W), [W], None, _Ctx()) == []         # an op without slots
-    assert expr(Slot("b", "change")) == '(.slot "b" .change)'
+    assert expr(Item("change", "b")) == '(.item .change (some "b"))'
+    assert expr(Item("feature_size")) == "(.item .featureSize none)"
 
 
 def test_each_names_its_slot_and_a_backward_cases_on_it():
@@ -182,8 +196,8 @@ def test_each_names_its_slot_and_a_backward_cases_on_it():
         run_backward(rs, _named_op(("c",), W), [W], L, None, None, Assumptions())
 
 
-def test_a_regime_reads_an_input_by_slot_and_the_declared_reads_skip_what_follows_them():
-    from tensor_engine.rulelang import Fail
+def test_a_regime_reads_an_input_by_slot():
+    from tensor_engine.errors import DerivationError
     from tensor_engine.rulelang.semantics import regime_reads
     rs = RuleSet("t", Do(Regime("b", "gate"), Fail("a value the declared reads do not compute")), NOTHING, ())
     op, ctx = _named_op(("a", "b"), W, L), _Ctx()
@@ -191,7 +205,7 @@ def test_a_regime_reads_an_input_by_slot_and_the_declared_reads_skip_what_follow
         run_forward(rs, op, [W, L], None, ctx)
     assert ctx.calls == [("regime", 1, "gate", True, ONE), ("require", L, "gate of test y must be O(1)")]
     assert [(r.input_index, r.what) for r in regime_reads(rs, op)] == [(1, "gate")]
-    with pytest.raises(KeyError, match="no input named b"):
+    with pytest.raises(DerivationError, match="no"):
         run_forward(rs, _named_op(("a",), W), [W], None, _Ctx())
 
 
@@ -201,7 +215,7 @@ def test_each_as_a_backward_is_one_gradient_per_input_and_reads_nothing_outside_
     rs = RuleSet("t", NOTHING, NOTHING, Each(MaxOf(Cat(G, Sum(G, Item("input"))))))
     assert run_backward(rs, _op_with_inputs(W, L), [W, L * 2], L, None, None, Assumptions()) == [
         mono_max([L, L + W]), mono_max([L, L + L * 2])]
-    assert expr(Each(Item("size"), first=1)) == "(.each 1 (.item .size))"
+    assert expr(Each(Item("size"), first=1)) == "(.each 1 (.item .size none))"
     with pytest.raises(ValueError, match="not from 1"):
         RuleSet("t", NOTHING, NOTHING, Each(Item("input"), first=1))
     with pytest.raises(ValueError, match="outside an Each"):
@@ -226,48 +240,29 @@ def test_a_requirement_without_terms_reads_no_bound():
     assert _forward(Require(NOTHING, "w", bound=NOTHING)) == []
 
 
-def test_a_requirement_compares_with_its_bound_and_lean_reads_the_difference():
+def test_a_requirement_compares_with_its_bound_in_python_and_lean():
     ctx = _Ctx()
     ctx.require_le = lambda expr, bound, why: ctx.calls.append(("require", expr, bound, why))
     assert _forward(Require(Input(0), "{name}", bound=Input(1)), [W, L], ctx) == []
     assert ctx.calls == [("require", W, L, "y")]
-    assert expr(Require(Input(0), "w", bound=Input(1))) == "(.require (.sub (.input 0) (.input 1)))"
-    assert expr(Require(Input(0), "w")) == "(.require (.input 0))"
+    assert expr(Require(Input(0), "w", bound=Input(1))) == "(.require (.input 0) (.input 1))"
+    assert expr(Require(Input(0), "w")) == "(.require (.input 0) .unit)"
 
 
-def test_lean_reads_a_condition_on_the_channel_over_its_own_channels():
-    from tensor_engine.rulelang import And, Not, Or, Str, str_eq
-    from tensor_engine.rulelang.lean import LEAN_CHANNELS
-    grown, prop = str_eq(Str("channel"), "prop_grown"), str_eq(Str("channel"), "prop")
-    assert set(LEAN_CHANNELS) == {c.value for c in rules.Channel} - {"prop_grown"}
-    for decided, arm in ((grown, "(.input 1)"), (And(grown, Absent(Change(0))), "(.input 1)"),
-                         (Not(grown), "(.input 0)"), (Or(grown, Not(grown)), "(.input 0)")):
-        assert expr(If(decided, Input(0), Input(1))) == arm
-    assert expr(If(Or(grown, prop), Input(0), Input(1))) == expr(If(prop, Input(0), Input(1))) == \
-        '(.ite (.strIn (.var .channel) ["prop"]) (.input 0) (.input 1))'
-    assert "prop_grown" not in TARGET.read_text(encoding="utf-8")
-
-
-def test_the_lean_channels_are_the_ones_the_lean_model_names():
-    from tensor_engine.rulelang.lean import LEAN_CHANNELS
+def test_the_lean_channels_are_the_ones_the_protocol_documents():
+    """Every change channel (`rules.Channel`) is documented in the protocol, and the hand-written model names no other."""
+    protocol = TARGET.with_name("Protocol.lean").read_text(encoding="utf-8")
+    documented = set(re.findall(r"`([a-z_]+)`", re.search(r"Context keys: channel \(([^)]*)\)", protocol).group(1)))
+    assert documented == {c.value for c in rules.Channel}
     sources = "".join(p.read_text(encoding="utf-8") for p in TARGET.parent.glob("*.lean") if p != TARGET)
-    named = set(re.findall(r'channel\s*(?::=|==)\s*"([a-z_]+)"', sources))
-    noise = re.search(r"def noiseChannels : List String := \[([^]]*)\]", sources).group(1)
-    assert named | set(re.findall(r'"([a-z_]+)"', noise)) == set(LEAN_CHANNELS)
+    assert set(re.findall(r'channel\s*(?::=|==)\s*"([a-z_]+)"', sources)) <= documented
 
 
-def test_the_lean_walk_reads_what_the_generated_rule_reads():
-    from tensor_engine.rulelang import And, Flag, Or, Str, Unit, str_eq
-    from tensor_engine.rulelang.lean import lean_view, rule_sets
-    grown, prop = str_eq(Str("channel"), "prop_grown"), str_eq(Str("channel"), "prop")
-    c = Or(And(grown, Le(If(Flag("normalized"), claim("GAIN_DELTA"), Input(1)), Unit())), prop)
-    rs = RuleSet("t", If(c, Input(0), Input(1)), NOTHING, ())
-    assert expr(rs.forward) == '(.ite (.strIn (.var .channel) ["prop"]) (.input 0) (.input 1))'
-    assert [text for (_, _, text, _) in arms(rs).values()] == ['(.strIn (.var .channel) ["prop"])'] * 2
-    assert rs.claims(view=lean_view) == ()
-    for rs in rule_sets():          # the claims the Lean walk reads are the claims the generated rule names
+def test_the_claims_a_rule_set_reads_are_the_ones_its_generated_rule_names():
+    from tensor_engine.rulelang.lean import rule_sets
+    for rs in rule_sets():
         text = " ".join(expr(e) for _, roots in rs.roots() for e in roots)
-        assert set(rs.claims(view=lean_view)) == set(re.findall(r"Claims\.(\w+)", text)), rs.name
+        assert set(rs.claims()) == set(re.findall(r"Claims\.(\w+)", text)), rs.name
 
 
 ACTED = Cat(Input(0), Change(0), Change(1))         # own, init and grown parts
@@ -285,7 +280,8 @@ def test_acting_routes_a_maps_init_and_grown_parts_and_keeps_the_rest_in_order(c
     e = Acting(ACTED, init=(1,), grown=(2,), decorrelates=decorrelates)
     assert run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], [L, W * 2], None, ctx) == kept
     assert ctx.calls == [("emit", c, t) for c, t in emitted]
-    assert expr(e) == expr(ACTED)          # Lean reads both parts in its one propagated channel (decision B)
+    assert expr(e) == ("(.acting (.cons (.input 0) (.cons (.change 0) (.cons (.change 1) .nil))) [1] [2] "
+                       f"{str(decorrelates).lower()})")
 
 
 def test_acting_on_a_present_claim_routes_claim_terms_in_claim_order():
@@ -296,6 +292,7 @@ def test_acting_on_a_present_claim_routes_claim_terms_in_claim_order():
     xs = [W, L, W * 3, L * 2]
     assert run_delta(RuleSet("t", NOTHING, e, ()), _Op(), xs, [W * 5], None, ctx) == [L + W * 5, W * 4]
     assert ctx.calls == [("emit", rules.Channel.PROP_GROWN, L * 2 + W * 5)]
+    assert expr(e) == expr(gain).replace("(.claim ", "(.actingClaim ").replace(" true)", " [0] [2] false)")
     with pytest.raises(ValueError, match="components of claim GAIN_DELTA, which has 3"):
         Acting(gain, (0,), (3,), False)
 
@@ -333,6 +330,29 @@ def test_regime_records_its_gain_and_only_a_saturating_read_requires_the_gained_
     if saturates:
         expected.append(("require", W + gain, "scaled input of test y must be O(1)"))
     assert ctx.calls == expected
+
+
+def test_a_do_reads_the_same_in_the_recorder_and_in_a_run():
+    """The reads a rule set declares are its effects' (`regime_reads` does not evaluate the value, which may read the
+    assumptions); `Do` itself is evaluated the same everywhere."""
+    from tensor_engine.rulelang import str_eq
+    from tensor_engine.rulelang.semantics import regime_reads
+    rs = RuleSet("t", Do(Regime(0, "input"), If(str_eq(Str("gradient_scale"), "training"), Input(0), ONE_)), NOTHING, ())
+    op = _Op()
+    op.inputs = (object(),)
+    assert [(r.input_index, r.what) for r in regime_reads(rs, op)] == [(0, "input")]
+    ctx = _Ctx()
+    ctx.assumptions = Assumptions()
+    assert run_forward(rs, op, [W], None, ctx) in ([W], [Mono()])
+    assert [c[:3] for c in ctx.calls if c[0] == "regime"] == [("regime", 0, "input")]
+
+
+def test_a_regime_outside_the_effect_chain_is_rejected():
+    from tensor_engine.rulelang.semantics import regime_reads
+    op = _Op()
+    op.inputs = (object(),)
+    with pytest.raises(ValueError, match="a Regime outside the effects"):
+        regime_reads(RuleSet("t", Cat(Regime(0, "input"), Input(0)), NOTHING, ()), op)
 
 
 def test_regime_rejects_an_absent_gain():

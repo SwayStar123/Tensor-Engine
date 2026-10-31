@@ -7,7 +7,8 @@ from typing import Callable
 
 from .. import rules
 from ..assumptions import Coherence, GradientScale
-from ..exponents import mono_max
+from ..exponents import Mono, mono_max
+from ..graph import as_dims, total_size
 from ..param_geometry import is_lookup_input
 
 
@@ -99,10 +100,10 @@ def _gradient_coherence(env):
     return Coherence.ALIGNED if env.a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
 
 
-def _scalar_decay(env) -> bool:
-    """Whether the decay input is one per head, not per key channel (fewer dims than the query)."""
-    decay = slot_index(env.op, "decay")
-    return decay is not None and env.op.inputs[decay].dims != env.op.inputs[0].dims
+def _feature_size(env, index):
+    """The size of input ``index``'s last dim (absent for an input without dims)."""
+    dims = env.op.inputs[index].dims
+    return dims[-1].size if dims else None
 
 
 # name -> resolver(env, index) giving the monomial or None (absent) of input ``index``
@@ -110,6 +111,7 @@ ITEMS: dict[str, Callable] = {
     "input": lambda env, index: env.xs[index],
     "change": lambda env, index: env.dxs[index],
     "size": lambda env, index: env.op.inputs[index].size,
+    "feature_size": _feature_size,
 }
 
 # name -> resolver(env) giving a monomial or None (absent)
@@ -123,9 +125,9 @@ VARS: dict[str, Callable] = {
     "input_size": lambda env: env.op.inputs[0].size,
     "dominant_input_size": _dominant_input_size,
     "stack_depth": _stack_depth,
-    "key_size": lambda env: env.op.inputs[0].dims[-1].size,
-    "value_size": lambda env: env.op.inputs[2].dims[-1].size,
-    "over_size": lambda env: env.op.attrs["over"].size,
+    "over_size": lambda env: total_size(as_dims(env.op.attrs["over"])),
+    "rows_size": lambda env: env.op.attrs["rows"].size,
+    "block_size": lambda env: env.op.attrs["block"].size,
     "routed_output": _routed_output,
     "support_over_size": _support_over_size,
     "group": lambda env: env.op.param.group,
@@ -141,21 +143,25 @@ STRS: dict[str, Callable] = {
     "gradient_scale": lambda env: env.a.gradient_scale,
     "gradient_coherence": _gradient_coherence,
     "activation_alignment": lambda env: env.a.activation_alignment,
+    "value_independence": lambda env: env.a.value_independence,
     "channel": lambda env: env.ctx.channel,
     "fn": lambda env: env.op.attrs["fn"],
     "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
+    "per": lambda env: env.op.attrs["per"],
     "slot": _slot,
 }
 FLAGS: dict[str, Callable] = {
     "has_param": lambda env: env.p is not None,
-    "same_inputs": lambda env: env.op.inputs[0] is env.op.inputs[1],
+    "owns_param": lambda env: env.op.param is not None,
+    "same_inputs": lambda env: len(env.op.inputs) >= 2 and env.op.inputs[0] is env.op.inputs[1],
+    # true only while the solver builds its LP (the factor is a variable); never in the Mono-only Lean model
+    "factor_unknown": lambda env: not isinstance(env.factor(), Mono),
     "init_coherent": lambda env: rules.init_coherent(env.op, env.a),
     "depth_tied": lambda env: rules.stream_depth_tied(env.op, env.a),
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),
     "transpose": lambda env: bool(env.op.attrs.get("transpose")),
     "normalized": lambda env: bool(env.op.attrs.get("normalized")),
-    "erase": lambda env: bool(env.op.attrs["erase"]),
-    "scalar_decay": _scalar_decay,
+    "erase": lambda env: bool(env.op.attrs.get("erase")),
     "batched": lambda env: bool(env.op.attrs.get("batched")),
     "copy_common": lambda env: rules.copy_common(env.op, env.a),
     "inserts_constant": _inserts_constant,

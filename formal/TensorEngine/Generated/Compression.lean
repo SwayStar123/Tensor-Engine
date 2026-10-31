@@ -9,7 +9,7 @@ namespace TensorEngine
 
 /-- A softmax over n slots p_k = exp(z_k) / sum_j exp(z_j): every weight is in (0, 1]; for n >= 1 they sum to 1; at constant logits each is exactly 1/n; and logits whose range is at most 2M (z_j - z_k <= 2M for all j, k) give every weight in [e^{-2M}/n, e^{2M}/n]. Exponent reading with n = N^size: each weight is N^-size, two-sided with constants e^{+-2M} when M is bounded independently of the scaling axes (spread weights, the rules' assumption; a sharp softmax concentrates on O(1) slots).
     Used by: the pool primitive (its per-channel weights over a block of r, or 2r with overlap, entries) and the sink_softmax primitive (a softmax over the keys plus one sink slot): each weight is ~ 1/size.
-    Read by (generated): primitives.pool.Pool.delta, primitives.pool.Pool.backward. -/
+    Read by (generated): primitives.pool.Pool.rule_set.delta, primitives.pool.Pool.rule_set.backward. -/
 def block_softmax_weights_identity : Prop :=
   (∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n), 0 < Real.exp (z k) / (∑ i, Real.exp (z i)) ∧ Real.exp (z k) / (∑ i, Real.exp (z i)) ≤ 1) ∧
     (∀ (n : ℕ) (z : Fin n → ℝ), 0 < n → ∑ k, Real.exp (z k) / (∑ i, Real.exp (z i)) = 1) ∧
@@ -24,7 +24,7 @@ def block_softmax_weights_scaling : Prop :=
 
 /-- For the softmax weights p over n slots and any values v, the weighted sum f(z) = sum_j p_j(z) v_j has derivative p_k (v_k - sum_j p_j v_j) in z_k (a softmax-weighted sum's logit gradient; with v = e_m this is the weights' Jacobian p_k (delta_km - p_m), so the same map sends a logit change to the weights' change) and derivative p_k in v_k (the values' gradient is the weight times the output gradient). The logit gradient sums to 0 over k; at constant logits it is (v_k - mean v)/n; and if every weight is at most pmax, sum_k (p_k (v_k - sum_j p_j v_j))^2 <= pmax^2 sum_k v_k^2 (weighted variance <= weighted second moment). Exponent reading with n = N^size slots, v = N^v and spread weights (pmax = e^{2M}/n, `block_softmax_weights`): v - size (an upper bound; attained at constant logits for v not concentrated on its mean).
     Used by: the pool primitive (the logits' gradient dz_k = p_k (v_k - out) g, the weights' change from a logit or positional-bias change) and the sink_softmax primitive (the scores' gradient and the weights' change from a score change: the same map over the keys and the sink slot).
-    Read by (generated): primitives.pool.Pool.delta, primitives.pool.Pool.backward, primitives.pool.Pool.param_activation, primitives.sink_softmax.SinkSoftmax.delta, primitives.sink_softmax.SinkSoftmax.backward. -/
+    Read by (generated): primitives.pool.Pool.rule_set.delta, primitives.pool.Pool.rule_set.backward, primitives.pool.Pool.rule_set.param_activation, primitives.sink_softmax.SinkSoftmax.rule_set.delta, primitives.sink_softmax.SinkSoftmax.rule_set.backward. -/
 def block_softmax_derivative_identity : Prop :=
   (∀ (n : ℕ) (z v : Fin n → ℝ) (k : Fin n),
       HasDerivAt (fun t => ∑ j, Real.exp (z j + if j = k then t else 0)
@@ -47,7 +47,7 @@ def block_softmax_derivative_scaling : Prop :=
 
 /-- Weights w over n slots applied to values m + xi_j (xi_j pairwise uncorrelated, mean zero, second moment s^2, in L^2): exactly E[(sum_j w_j (m + xi_j))^2] = (sum_j w_j)^2 m^2 + (sum_j w_j^2) s^2. For a convex combination (w >= 0, sum w = 1) the common part m is kept exactly, the output lies between the smallest and the largest value (no growth), and 1/n <= sum w^2 <= 1 (uniform weights give exactly 1/n). Exponent reading with n = N^size, m = N^mean, s = N^noise and spread weights (sum w^2 ~ 1/n): max(mean, noise - size/2): independent values average down by n^-1/2, a common part does not; sharp weights (sum w^2 ~ 1) would keep the noise (an assumption of the rule).
     Used by: the pool primitive's forward (a softmax pooling is a convex combination of the block's values, per channel) and the sink_softmax primitive's parameter gradient (the sink logit's gradient is -p_sink times the weighted mean of the weights' gradient over the keys).
-    Read by (generated): primitives.pool.Pool.forward, primitives.sink_softmax.SinkSoftmax.param_activation. -/
+    Read by (generated): primitives.pool.Pool.rule_set.forward, primitives.sink_softmax.SinkSoftmax.rule_set.param_activation. -/
 def convex_mean_plus_noise_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (w : Fin n → ℝ) (m s : ℝ) (ξ : Fin n → Ω → ℝ),
@@ -70,7 +70,7 @@ def convex_mean_plus_noise_scaling : Prop :=
 
 /-- A softmax over n keys with a learned sink logit b in the denominator, p_k = exp(s_k) / (sum_j exp(s_j) + exp(b)), p_sink = exp(b) / (sum_j exp(s_j) + exp(b)): the key weights sum to 1 - p_sink with p_sink in (0, 1] (so an attention output sum_k p_k v_k is at most (1 - p_sink) max |v_k|: it can shrink to 0); the derivative of p_k in b is -p_k p_sink; the derivative in the scores is p_k (v_k - sum_j p_j v_j) for the weighted sum of any v (the block softmax derivative over the n keys and the sink slot, whose weight is discarded); at constant scores and b equal to them every weight is 1/(n + 1); scores and sink within a range 2M of each other give every key weight in [e^{-2M}/(n+1), e^{2M}/(n+1)]. Exponent reading with n = N^keys and a bounded sink logit: each weight (and p_sink) is N^-keys (spread attention; a dominant sink, p_sink -> 1, is the regime the rule does not cover).
     Used by: the sink_softmax primitive: forward (each key weight ~ 1/keys), the weights' change from the sink logit (-p_k p_sink db) and the sink's parameter gradient (-p_sink times a weighted mean).
-    Read by (generated): primitives.sink_softmax.SinkSoftmax.forward, primitives.sink_softmax.SinkSoftmax.delta, primitives.sink_softmax.SinkSoftmax.param_activation. -/
+    Read by (generated): primitives.sink_softmax.SinkSoftmax.rule_set.forward, primitives.sink_softmax.SinkSoftmax.rule_set.delta, primitives.sink_softmax.SinkSoftmax.rule_set.param_activation. -/
 def sink_softmax_normalisation_identity : Prop :=
   (∀ (n : ℕ) (s : Fin n → ℝ) (b : ℝ), ∑ k, Real.exp (s k) / (∑ j, Real.exp (s j) + Real.exp b) = 1 - Real.exp b / (∑ j, Real.exp (s j) + Real.exp b)) ∧
     (∀ (n : ℕ) (s : Fin n → ℝ) (b : ℝ), 0 < Real.exp b / (∑ j, Real.exp (s j) + Real.exp b) ∧ Real.exp b / (∑ j, Real.exp (s j) + Real.exp b) ≤ 1) ∧

@@ -498,11 +498,13 @@ def test_engine_depth_readings_match_lean_ods():
     assert independent == [Mono.of(depth=Fraction(1, 2))]            # second moment L: `upperSum_orth`
     lean = (ROOT / "formal/TensorEngine/Proofs/RuleCheck/ConcreteDeepBasic.lean").read_text(encoding="utf8")
     block = re.search(r"def Deep\.ods.*?\n\n", lean, re.S).group(0)
-    assert block.count("Deep.depth 1]") == 2 and "Deep.depth (1/2)]" in block
+    readings = dict(re.findall(r"\| (\d) => \[Deep\.depth (1|\(1/2\))\]", block))
+    assert readings == {"0": "1", "1": "1", "2": "(1/2)", "3": "1"}    # shared, local, prop, prop_grown
     # stated depth-coherence policy: own updates aligned, propagated changes independent; the graph-derived tied/untied
     # selector changes tied propagation to aligned, while per-block noise remains independent
     C = rules.Channel
-    assert [rules.depth_coherence(c) for c in (C.SHARED, C.LOCAL, C.DEVIATION, C.PROP, C.NOISE)] == [
-        Coherence.ALIGNED, Coherence.ALIGNED, Coherence.ALIGNED, Coherence.INDEPENDENT, Coherence.INDEPENDENT]
+    assert [rules.depth_coherence(c) for c in (C.SHARED, C.LOCAL, C.DEVIATION, C.PROP, C.PROP_GROWN, C.NOISE)] == [
+        Coherence.ALIGNED, Coherence.ALIGNED, Coherence.ALIGNED, Coherence.INDEPENDENT, Coherence.ALIGNED,
+        Coherence.INDEPENDENT]
     assert rules.depth_coherence(C.PROP, tied=True) == Coherence.ALIGNED
     assert rules.depth_coherence(C.EXAMPLE_NOISE, tied=True) == Coherence.INDEPENDENT

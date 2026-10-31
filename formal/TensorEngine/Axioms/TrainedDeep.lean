@@ -15,6 +15,7 @@ namespace TensorEngine
 #print axioms prenorm_trained_nonvacuous_history_identity_holds
 #print axioms prenorm_hdepth_from_symmetry_identity_holds
 #print axioms prenorm_adam_trained_alpha_half_sym_identity_holds
+#print axioms prenorm_stream_init_part_one_identity_holds
 #print axioms prenorm_trained_nonvacuous_history_half_identity_holds
 #print axioms Rules.PreNorm.evaluate_half_ne
 #print axioms Rules.TrainedDeep.prenorm_trained_one
@@ -56,10 +57,11 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.stream_half_sym
 #print axioms Rules.TrainedDeep.prenorm_trained_half_sym
 #print axioms Rules.TrainedDeep.prenorm_trained_half_sym_natural
-#print axioms Rules.TrainedDeep.PNNet.db_two
+#print axioms Rules.TrainedDeep.PNNet.db_prop
 #print axioms Rules.TrainedDeep.Witness.wnet_bsym
 #print axioms Rules.TrainedDeep.Witness.hist_adamHalf
 #print axioms Rules.TrainedDeep.Witness.histHalf_nonzero
 #print axioms Rules.TrainedDeep.Witness.witness_half_hist
+#print axioms Rules.TrainedDeep.PNNet.db_two
 
 end TensorEngine

@@ -21,14 +21,19 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from .. import provenance, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION
-from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from .base import Primitive, RegimeRead, finite_keys
+from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
+                        present)
+from . import softmax
+from .base import Primitive, finite_keys
 from .softmax import MASKS, readable, softmax_keys
+
+
+WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 
 
 class SinkSoftmax(Primitive):
@@ -38,7 +43,6 @@ class SinkSoftmax(Primitive):
         "sink attention needs the joint per-key attention-mass moments E[(sum_q p_qk)(sum_q' p_q'l)] in "
         "every shared-value and values-gradient term, and the sink logit's own gradient law is not derived")
 
-    claims = ("SINK_SOFTMAX_NORMALISATION", "BLOCK_SOFTMAX_DERIVATIVE", "CONVEX_MEAN_PLUS_NOISE")
     assumes = (SPREAD_ATTENTION,)
 
     builders = ("sink_softmax",)
@@ -61,28 +65,22 @@ class SinkSoftmax(Primitive):
     def local_along(self, op, dim, index):
         return True       # normalises a query's scores over its keys: the query position is kept
 
-    def declared_regime_reads(self, op):
-        return (RegimeRead(0, "input"), RegimeRead(None, "sink logit"))
-
-    def forward(self, op, xs, p, ctx):
-        return SINK_SOFTMAX_NORMALISATION.exponent(keys=op.attrs["keys"])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        keys = op.attrs["keys"]
-        dx, db = dxs[0], (p.mu if p is not None else None)
-        terms = []
-        if dx is not None:          # the softmax derivative over the keys and the sink slot
-            rules._bounded(ctx, op, dx, "input change")
-            terms += BLOCK_SOFTMAX_DERIVATIVE.exponent(v=dx, size=keys)
-        if db is not None:          # d p_k = -p_k p_sink db (claims.SINK_SOFTMAX_NORMALISATION)
-            rules._bounded(ctx, op, db, "sink logit's change")
-            (weight,) = SINK_SOFTMAX_NORMALISATION.exponent(keys=keys)
-            terms.append(db + weight + weight)
-        return terms
-
-    def backward(self, op, xs, g, p, factor, a):
+    rule_set = rulelang.RuleSet(
+        "sink_softmax",
+        forward=Do(Regime(0, "input"),
+                   Do(Regime(None, "sink logit"), claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE))),
+        # the softmax derivative over the keys and the sink slot (input change), and the sink change: d p_k = -p_k
+        # p_sink db (claims.SINK_SOFTMAX_NORMALISATION)
+        delta=Cat(Do(Require(DX, BOUNDED_CHANGE), present("BLOCK_SOFTMAX_DERIVATIVE", v=DX, size=softmax.VISIBLE)),
+                  Do(Require(UPDATE, "sink logit's change of {kind} {name} must be O(1)"),
+                     Sum(UPDATE, WEIGHT, WEIGHT))),
         # ds_k = p_k (g_k - sum_j p_j g_j): the softmax derivative (the sink slot's weight gradient is 0)
-        return [mono_max(BLOCK_SOFTMAX_DERIVATIVE.exponent(v=g, size=op.attrs["keys"]))]
+        backward=(claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=softmax.VISIBLE),),
+        # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys,
+        # whose common part is all of it once training aligns the terms, else of relative size keys^-1/2
+        param_activation=Sum(WEIGHT, broadcast_pick(
+            claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_))))
+    claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """First-order centering of the smooth block-softmax Jacobian applied to the cotangent."""
@@ -99,13 +97,6 @@ class SinkSoftmax(Primitive):
                 terms.append(grads[0] + relative)
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
-
-    def param_activation(self, op, xs, a, factor=ONE):
-        # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys,
-        # whose common part is all of it once training aligns the terms, else of relative size keys^-1/2
-        keys = op.attrs["keys"]
-        (weight,) = SINK_SOFTMAX_NORMALISATION.exponent(keys=keys)
-        return weight + rules._pick(CONVEX_MEAN_PLUS_NOISE.exponent(size=keys, mean=ONE, noise=ONE), a, op)
 
     def visible_keys(self, op):
         return op.attrs["keys"]

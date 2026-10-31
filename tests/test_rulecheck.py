@@ -166,13 +166,9 @@ def test_unitrms_transform_gate_rejects_zero_symbolic_entries(monkeypatch):
 def _modelled_claims() -> set[str]:
     """The claims the modelled kinds' rules and the shared helpers read."""
     from tensor_engine import activations, primitives, rules
-    from tensor_engine.rulelang.lean import lean_view
     used = set(rules.HELPER_CLAIMS)
     for kind in MODELLED_KINDS:
-        p = primitives.PRIMITIVES[kind]
-        # a rule set's claims on branches the model's channels never take are Python's only (`lean_view`)
-        python_only = set() if p.rule_set is None else set(p.rule_set.claims()) - set(p.rule_set.claims(view=lean_view))
-        used |= set(p.claims) - python_only
+        used |= set(primitives.PRIMITIVES[kind].claims)
     # act reads its activations' claims by name: leave out those only the activations the model does not cover read
     new_activations = NOT_YET_MODELLED_ACTIVATIONS
 
@@ -207,9 +203,6 @@ _BAD_DECLARATION = ("a primitive declaring a regime input its op lacks is a prog
                     "(tests/test_regimes.py); no query is built from one")
 _UNRESOLVED = ("an error path (the rule raises: the assumptions were not resolved, so the use has no broadcast mean); every "
                "query evaluates resolved assumptions and failing calls are not recorded (tests/test_provenance.py)")
-_MALFORMED_CALL = ("an op that owns a parameter its rule reads as a regime read, called without that parameter's scales, "
-                   "is malformed: it raises (tests/test_regimes.py) and the harness builds no such query")
-
 _MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change path (weights from an "
                   "exact-column-sum producer acting on copies), so a query there could not be compared")
 
@@ -230,18 +223,18 @@ UNEXERCISED_BRANCHES = {
         _MIX_FIXED_SUM,
     ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "true"):
         _MIX_FIXED_SUM,
-    ("tensor_engine/rules.py", "forward", "if", "not 0 <= read.input_index < len(xs)", "true"): _BAD_DECLARATION,
-    ("tensor_engine/rules.py", "forward", "if", "p is None", "true"): _MALFORMED_CALL,
+    ("tensor_engine/rules.py", "forward", "if", "read.input_index is None or not 0 <= read.input_index < len(xs)",
+     "true"): _BAD_DECLARATION,
     ("tensor_engine/rules.py", "broadcast_mean", "if", "op.output.name not in means", "true"): _UNRESOLVED,
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
-    ("tensor_engine/primitives/dropout.py", "Dropout.forward", "if", "not isinstance(r, Mono)", "true"): _LP,
 }
 
 # The rule sets' branches (`rulelang`) no differential query reaches, each for a reviewed reason; the gate
 # (`test_every_rule_set_branch_is_exercised`) fails on an unlisted one and on a stale entry.
 UNEXERCISED_RULE_ARMS: dict = {
+    ("dropout", "forward", "(.flag .factorUnknown)", "true"): _LP,
     ("reshape", "backward", "(.le (.var .outputSize) (.var .inputSize))", "false"):
         "an error path (the rule fails: the output outgrows its input); failing calls are not recorded as queries, and "
         "the model's `fail` throws the same way",
