@@ -169,7 +169,7 @@ variable {act dact dl : ℝ → ℝ} {A Bd Bl ε γ c ρ : ℝ} {n L : ℕ} {W :
 
 /-- One backward step: nrm (δ_(L−k−1) − δ_(L−k)) ≤ |c| B_d (|γ|/ρ) R_(L−k−1) nrm δ_(L−k), with the norm's gain read at
     the base stream's scale ρ ≤ r(x_(L−k−1)) and the block's own operator-norm bound. -/
-lemma nrm_netDk_step_le (hε : 0 ≤ ε) (hb : Bounds act dact dl A Bd Bl) (hρ : 0 < ρ) {k : ℕ}
+lemma nrm_netDk_inc_le (hε : 0 ≤ ε) (hb : Bounds act dact dl A Bd Bl) (hρ : 0 < ρ) {k : ℕ}
     (hR : 0 ≤ R (L - (k + 1)))
     (hW : Stab.OpNormLe (fun i j => W (L - (k + 1)) i j / Real.sqrt n) (R (L - (k + 1))))
     (hrr : ρ ≤ rr ε (netX act ε γ c W u (L - (k + 1)))) :
@@ -182,23 +182,8 @@ lemma nrm_netDk_step_le (hε : 0 ≤ ε) (hb : Bounds act dact dl A Bd Bl) (hρ 
     funext fun i => by
       show (δ i + Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c (W (L - (k + 1))) x δ) x i) - δ i = _
       ring
-  have h3 : nrm (branchGrad dact ε γ c (W (L - (k + 1))) x δ)
-      ≤ |c| * Bd * nrm (Ops.linearT (1 / Real.sqrt n) (W (L - (k + 1))) δ) := by
-    refine nrm_le_mul (mul_nonneg (abs_nonneg c) hb.hBd) _ _ fun i => ?_
-    unfold branchGrad
-    rw [abs_mul, abs_mul]
-    have := hb.bdd (nz ε γ x i)
-    gcongr
-  have h4 := nrm_linearT_le_R hW δ
-  rw [abs_of_nonneg hR] at h4
-  have h5 := nrm_vjp_le_sharp hε hρ γ (branchGrad dact ε γ c (W (L - (k + 1))) x δ) x hrr
-  have hK : 0 ≤ |γ| / ρ := by positivity
-  have hBd := hb.hBd
   rw [e]
-  calc _ ≤ |γ| / ρ * (|c| * Bd * (R (L - (k + 1)) * nrm δ)) :=
-        h5.trans (mul_le_mul_of_nonneg_left (h3.trans
-          (mul_le_mul_of_nonneg_left h4 (mul_nonneg (abs_nonneg c) hBd))) hK)
-    _ = _ := by ring
+  exact nrm_branchVjp_le (by positivity) hR hb hW x δ (fun g => nrm_vjp_le_sharp hε hρ γ g x hrr)
 
 /-- The backward signals telescope against δ_L: nrm (δ_(L−k) − δ_L) ≤ (exp(|c| B_d K Σ_{j<k} R_(L−1−j)) − 1) nrm δ_L,
     K = |γ|/ρ. -/
@@ -222,7 +207,7 @@ lemma nrm_netDk_sub_le (hε : 0 ≤ ε) (hb : Bounds act dact dl A Bd Bl) (hρ :
       intro hk
       have hlt : L - (k + 1) < L := by omega
       have h1 := ih (Nat.le_of_succ_le hk)
-      have hstep := nrm_netDk_step_le (u := u) (v := v) R hε hb hρ (hR _) (hW _ hlt)
+      have hstep := nrm_netDk_inc_le (u := u) (v := v) R hε hb hρ (hR _) (hW _ hlt)
         (hrr _ hlt)
       set δ := netDk act dact dl ε γ c L W u v k
       set b := |c| * Bd * (|γ| / ρ) * R (L - (k + 1)) with hb'

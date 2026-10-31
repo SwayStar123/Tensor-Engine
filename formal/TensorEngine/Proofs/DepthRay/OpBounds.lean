@@ -200,6 +200,49 @@ theorem nrm_netX_le_R (hε : 0 ≤ ε) (hb : Bounds act dact dl A Bd Bl) (hR : �
             exact h3.trans (by gcongr)
         _ = nrm u + |c| * A * |γ| * (∑ k ∈ range l, R k + R l) := by ring
 
+/-- The increment of one backward step: the K-bounded norm backward at x of the branch gradient of a block with
+    ‖W/√n‖ ≤ R has size at most |c| B_d K R nrm δ. -/
+lemma nrm_branchVjp_le {K R : ℝ} (hK : 0 ≤ K) (hR : 0 ≤ R) (hb : Bounds act dact dl A Bd Bl)
+    {W : Fin n → Fin n → ℝ} (hW : Stab.OpNormLe (fun i j => W i j / Real.sqrt n) R) (x δ : Fin n → ℝ)
+    (hg : ∀ g : Fin n → ℝ, nrm (Ops.rmsnormGainVjp ε (fun _ => γ) g x) ≤ K * nrm g) :
+    nrm (Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x)
+      ≤ |c| * Bd * K * R * nrm δ := by
+  have h3 : nrm (branchGrad dact ε γ c W x δ) ≤ |c| * Bd * nrm (Ops.linearT (1 / Real.sqrt n) W δ) := by
+    refine nrm_le_mul (mul_nonneg (abs_nonneg c) hb.hBd) _ _ fun i => ?_
+    unfold branchGrad
+    rw [abs_mul, abs_mul]
+    have := hb.bdd (nz ε γ x i)
+    gcongr
+  have h4 := nrm_linearT_le_R hW δ
+  rw [abs_of_nonneg hR] at h4
+  calc _ ≤ K * (|c| * Bd * (R * nrm δ)) :=
+        (hg _).trans (mul_le_mul_of_nonneg_left (h3.trans
+          (mul_le_mul_of_nonneg_left h4 (mul_nonneg (abs_nonneg c) hb.hBd))) hK)
+    _ = _ := by ring
+
+/-- One backward step: the executed norm backward at x, K-bounded, applied to the branch gradient of a block with
+    ‖W/√n‖ ≤ R, grows the signal by at most the factor 1 + |c| B_d K R. -/
+lemma nrm_netDk_step_le {K R : ℝ} (hK : 0 ≤ K) (hR : 0 ≤ R) (hb : Bounds act dact dl A Bd Bl)
+    {W : Fin n → Fin n → ℝ} (hW : Stab.OpNormLe (fun i j => W i j / Real.sqrt n) R) (x δ : Fin n → ℝ)
+    (hg : ∀ g : Fin n → ℝ, nrm (Ops.rmsnormGainVjp ε (fun _ => γ) g x) ≤ K * nrm g) :
+    nrm (fun i => δ i + Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x i)
+      ≤ (1 + |c| * Bd * K * R) * nrm δ := by
+  have h2 := nrm_add_le δ (Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x)
+  have h3 : nrm (branchGrad dact ε γ c W x δ) ≤ |c| * Bd * nrm (Ops.linearT (1 / Real.sqrt n) W δ) := by
+    refine nrm_le_mul (mul_nonneg (abs_nonneg c) hb.hBd) _ _ fun i => ?_
+    unfold branchGrad
+    rw [abs_mul, abs_mul]
+    have := hb.bdd (nz ε γ x i)
+    gcongr
+  have h4 := nrm_linearT_le_R hW δ
+  rw [abs_of_nonneg hR] at h4
+  have h6 : nrm (Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x)
+      ≤ K * (|c| * Bd * (R * nrm δ)) :=
+    (hg _).trans (mul_le_mul_of_nonneg_left (h3.trans
+      (mul_le_mul_of_nonneg_left h4 (mul_nonneg (abs_nonneg c) hb.hBd))) hK)
+  calc _ ≤ nrm δ + K * (|c| * Bd * (R * nrm δ)) := h2.trans (add_le_add le_rfl h6)
+    _ = (1 + |c| * Bd * K * R) * nrm δ := by ring
+
 /-- Backward: nrm δ_(L-k) ≤ exp(|c| B_d K Σ_{j<k} R_(L-1-j)) B_ℓ nrm v when the norm backward is K-bounded at the stream. -/
 theorem nrm_netDk_le_R {K : ℝ} (hK : 0 ≤ K) (hg : BaseGain act ε γ c K L W u) (hb : Bounds act dact dl A Bd Bl)
     (hR : ∀ l, 0 ≤ R l) (hW : ∀ l < L, Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) :
@@ -216,35 +259,20 @@ theorem nrm_netDk_le_R {K : ℝ} (hK : 0 ≤ K) (hg : BaseGain act ε γ c K L W
       intro hk
       have h1 := ih (Nat.le_of_succ_le hk)
       have hlt : L - (k + 1) < L := by omega
-      set x := netX act ε γ c W u (L - (k + 1)) with hx
-      set δ := netDk act dact dl ε γ c L W u v k with hδ
-      have e : netDk act dact dl ε γ c L W u v (k + 1) = fun i => δ i
-          + Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c (W (L - (k + 1))) x δ) x i := rfl
-      have h2 := nrm_add_le δ (Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c (W (L - (k + 1))) x δ) x)
-      have h3 : nrm (branchGrad dact ε γ c (W (L - (k + 1))) x δ)
-          ≤ |c| * Bd * nrm (Ops.linearT (1 / Real.sqrt n) (W (L - (k + 1))) δ) := by
-        refine nrm_le_mul (mul_nonneg (abs_nonneg c) hb.hBd) _ _ fun i => ?_
-        unfold branchGrad
-        rw [abs_mul, abs_mul]
-        have := hb.bdd (nz ε γ x i)
-        gcongr
-      have h4 := nrm_linearT_le_R (hW _ hlt) δ
-      rw [abs_of_nonneg (hR _)] at h4
-      have h5 := (hg (L - (k + 1)) hlt).2 (branchGrad dact ε γ c (W (L - (k + 1))) x δ)
-      have h6 : nrm (Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c (W (L - (k + 1))) x δ) x)
-          ≤ K * (|c| * Bd * (R (L - (k + 1)) * nrm δ)) :=
-        h5.trans (mul_le_mul_of_nonneg_left (h3.trans
-          (mul_le_mul_of_nonneg_left h4 (mul_nonneg (abs_nonneg c) hb.hBd))) hK)
+      have e : netDk act dact dl ε γ c L W u v (k + 1) = fun i => netDk act dact dl ε γ c L W u v k i
+          + Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c (W (L - (k + 1)))
+            (netX act ε γ c W u (L - (k + 1))) (netDk act dact dl ε γ c L W u v k))
+            (netX act ε γ c W u (L - (k + 1))) i := rfl
+      have h2 := nrm_netDk_step_le (c := c) (γ := γ) hK (hR (L - (k + 1))) hb (hW _ hlt)
+        (netX act ε γ c W u (L - (k + 1))) (netDk act dact dl ε γ c L W u v k) (hg (L - (k + 1)) hlt).2
       have hBd := hb.hBd
       have hBl := hb.hBl
       have hRk := hR (L - (k + 1))
       have hv := nrm_nonneg v
-      have hδ0 := nrm_nonneg δ
+      have hδ0 := nrm_nonneg (netDk act dact dl ε γ c L W u v k)
       rw [e, sum_range_succ, mul_add, Real.exp_add]
-      calc _ ≤ nrm δ + K * (|c| * Bd * (R (L - (k + 1)) * nrm δ)) :=
-            h2.trans (add_le_add le_rfl h6)
-        _ = (1 + |c| * Bd * K * R (L - (k + 1))) * nrm δ := by ring
-        _ ≤ Real.exp (|c| * Bd * K * R (L - (k + 1))) * nrm δ := by
+      calc _ ≤ (1 + |c| * Bd * K * R (L - (k + 1))) * nrm (netDk act dact dl ε γ c L W u v k) := h2
+        _ ≤ Real.exp (|c| * Bd * K * R (L - (k + 1))) * nrm (netDk act dact dl ε γ c L W u v k) := by
             gcongr
             linarith [Real.add_one_le_exp (|c| * Bd * K * R (L - (k + 1)))]
         _ ≤ Real.exp (|c| * Bd * K * R (L - (k + 1)))
