@@ -248,7 +248,7 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
         changes = kinds & {"Dshared", "Dlocal", "Dprop", "Dprop_grown", "S"}
         if channel == "F":
             return ("grown" if "mu" in kinds else "init"), channel, owner, None
-        if channel == "Dshared":
+        if channel == "Dshared" or (channel == "Dlocal" and "mu" in kinds):   # Dlocal: a routed update's fluctuation
             return ("grown" if "mu" in kinds and changes else "update"), channel, owner, None
         if channel.startswith("N"):                  # a fresh-per-step noise channel (`rules.NOISE_CHANNELS`)
             return "noise", channel, owner, None
@@ -328,9 +328,11 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
 
 
 def _emitted(channel: str | None, term: Affine | None) -> bool:
-    """Whether a change row's term reads the other update-driven channel's change: the other call emitted it."""
+    """Whether the other update-driven channel's call emitted a change row's term: it reads that channel's change, or
+    it is in "local" and reads an update (live only in the "shared" call)."""
     other = {"Dlocal": "Dshared", "Dshared": "Dlocal"}.get(channel)
-    return other is not None and term is not None and any(v.kind == other for v in _vars(term))
+    kinds = {v.kind for v in _vars(term)} if term is not None else set()
+    return other is not None and (other in kinds or (channel == "Dlocal" and "mu" in kinds))
 
 
 def _pseudo_source(term: Affine) -> tuple[ClaimRef, ...]:
