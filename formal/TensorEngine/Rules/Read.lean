@@ -1,6 +1,5 @@
 /- The rule model's readers of an op and its context (structure, positions, rank, concatenation, multipliers) and
    the stated depth-coherence policy. Lean core only. -/
-import TensorEngine.Rules.Claims.ConcatForward
 import TensorEngine.Rules.Claims.MulDelta
 import TensorEngine.Rules.Claims.RouteNormalizer
 import TensorEngine.Rules.Gains

@@ -1,8 +1,6 @@
 /- The forward rule `rules.primitive.forward` (`forwardPrim`): each op's output scale. Lean core only. -/
 import TensorEngine.Rules.Claims.DeltaRuleContraction
 import TensorEngine.Rules.Claims.DeltaRuleUnroll
-import TensorEngine.Rules.Claims.DepthmixConvexBound
-import TensorEngine.Rules.Claims.DepthmixMean
 import TensorEngine.Rules.Claims.HyperDepthBound
 import TensorEngine.Rules.Claims.RouteForward
 import TensorEngine.Rules.Claims.ShortconvWindow
