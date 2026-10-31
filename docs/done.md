@@ -8,7 +8,8 @@
   one block, nested stacks); a block's uses of raw inputs are per layer; the `multiplier` marker needs no `fx.wrap`.
   Setup refuses a model not built at its scale (per dim, floor or ceil), `param_groups` requires `base_eps` where a rule
   scales eps and states `weight_decay` 0 when none is given, `export_rules` carries the diagnostics (schema 13). The
-  `F.linear(x, W.t())` and multi-block transposed-load entries were not bugs (pinned by tests).
+  `F.linear(x, W.t())` and multi-block transposed-load entries were not bugs (pinned by tests). `trace` reads the base
+  build's init std (the user's base constant) under a fixed RNG state, so `init_` is bit-identical across processes.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
