@@ -13,7 +13,7 @@ from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
                          ParameterRegion, ParametricAtlas, ParametricFamily,
                          RegionalCertificate, UnboundedCertificate)
 from ._parametric_affine import (_affine_add, _affine_scale, _affine_zero, _has_symbolic_bounds,
-                                _linear_cell, _parameter_point, _region_failures,
+                                _linear_cell, _memoised_feasibility, _parameter_point, _region_failures,
                                 _region_inequalities, _strict_feasible)
 
 def region_implies_nonnegative(region: ParameterRegion, form: Affine) -> bool:
@@ -397,6 +397,7 @@ def verify_region(family: ParametricFamily, certificate: RegionalCertificate) ->
     return problems
 
 
+@_memoised_feasibility()
 def verify_atlas(family: ParametricFamily,
                  atlas: ParametricAtlas | Sequence[RegionalCertificate]) -> list[str]:
     """Verify regional identities and exact coverage of the nonnegative orthant."""

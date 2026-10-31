@@ -81,7 +81,7 @@ from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .param_geometry import ParamGeometry, param_geometry
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
-from ._parametric_affine import WorkBudgetExceeded
+from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import explore
 from .parametric_verify import atlas_envelope, verify_atlas
 from .rules import Assumptions, Channel, ParamScales
@@ -521,14 +521,22 @@ def _nonpositive(expr: Affine) -> bool:
     return all(c > 0 and _bound(v) for v, c in expr.coeffs) and expr.const.le(ONE)
 
 
+def _implies(a: Affine, b: Affine) -> bool:
+    """``_nonpositive(b - a)`` (``a <= 0`` gives ``b <= 0``), rejecting on the coefficients before the constants."""
+    gap = dict(b.coeffs)
+    for v, c in a.coeffs:
+        left = gap.get(v, 0)
+        if left < c:                # (a negative coefficient of b - a)
+            return False
+        gap[v] = left - c
+    return all(c > 0 and _bound(v) for v, c in gap.items() if c) and (b.const + -a.const).le(ONE)
+
+
 def _pruned(desiderata: list[Desideratum]) -> Pruning:
     """The desiderata without what changes no feasible point (so neither the union of polyhedra nor its lexicographic
     maximum): an alternative another alternative of the same desideratum implies (b <= a everywhere, so a <= 0 gives
     b <= 0: a adds no point), a desideratum one of whose alternatives every point satisfies, and a desideratum another
     one implies (each of the other's alternatives implies one of its own)."""
-    def implies(a: Affine, b: Affine) -> bool:
-        return _nonpositive(b - a)
-
     current = list(desiderata)
     steps = []
     position = 0
@@ -549,7 +557,7 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
                 seen.append(alternative)
                 index += 1
         for a in list(alternatives):
-            target = next((b for b in alternatives if b != a and implies(a, b)), None)
+            target = next((b for b in alternatives if b != a and _implies(a, b)), None)
             if target is not None:
                 replacement = replace(d, alternatives=tuple(x for x in alternatives if x != a))
                 steps.append(PruningStep("alternative", position, d, replacement, ((a, target),)))
@@ -566,9 +574,9 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
     while position < len(current):
         d = current[position]
         witness = next((e for e in current if e is not d and
-                        all(any(implies(x, y) for y in d.alternatives) for x in e.alternatives)), None)
+                        all(any(_implies(x, y) for y in d.alternatives) for x in e.alternatives)), None)
         if witness is not None:
-            pairs = tuple((x, next(y for y in d.alternatives if implies(x, y))) for x in witness.alternatives)
+            pairs = tuple((x, next(y for y in d.alternatives if _implies(x, y))) for x in witness.alternatives)
             steps.append(PruningStep("desideratum", position, d, witness, pairs))
             del current[position]
         else:
@@ -922,6 +930,20 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning)
 
 
+def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
+           with_desiderata: bool = False) -> Build:
+    """`_build`, made once per `derive` call for equal inputs (`_solve_memo`: its `derive` repeats solves at the same
+    scales). The key is every input `_build` reads, the graph by identity (it outlives the call); nothing mutates a
+    `Build`."""
+    memo = _solve_memo.get()
+    if memo is None:
+        return _build(graph, a, known, zero, grown, with_desiderata)
+    key = ("build", id(graph), a, tuple(known.items()), frozenset(zero), tuple(grown.items()), with_desiderata)
+    if key not in memo:
+        memo[key] = _build(graph, a, known, zero, grown, with_desiderata)
+    return memo[key]
+
+
 def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):
     """The LP's bound on op's output's trained deviation along the flow's axis (`copies`): None for exact copies, the
     trained scale for a fully deviating tensor, else a variable above its deviation terms (a stream's one variable above
@@ -1045,7 +1067,7 @@ def _upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> s
     return names
 
 
-_solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)
+_solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)     # `_solve_axis` solutions, `_built`
 _solve_certificates: ContextVar[list[SolveCertificate] | None] = ContextVar("_solve_certificates", default=None)
 _branch_requests: ContextVar[list | None] = ContextVar("_branch_requests", default=None)
 _gradient_evaluators: ContextVar[dict[int, object] | None] = ContextVar("_gradient_evaluators", default=None)
@@ -1918,7 +1940,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
-    built = _build(graph, assumptions, known, zero, grown)
+    built = _built(graph, assumptions, known, zero, grown)
     rows, stability = built.rows, built.stability
     reads, exempt, divided, imposed = built.reads, built.exempt, built.divided, built.imposed
     forward_attainment = built.forward_attainment
@@ -1989,7 +2011,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
     def desiderata() -> tuple[Desideratum, ...]:
         if not wanted:
-            built = _build(graph, assumptions, known, zero, grown, True)
+            built = _built(graph, assumptions, known, zero, grown, True)
             wanted.append(built.desiderata)
             pruning.append(built.pruning)
         return wanted[0]
@@ -2055,10 +2077,10 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
+    if not couplings:       # a derivation its caller only reads the scales of: no pruning trace to keep
+        return derivation
     desiderata()
     derivation.pruning = pruning[0]
-    if not couplings:
-        return derivation
     evaluators = _gradient_evaluators.get()
     for certificate in _solve_certificates.get() or ():
         if id(certificate) in evaluators or not certificate.point:
@@ -2239,7 +2261,8 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             if problems:
                 raise CertificateValidationError("parametric atlas: " + "; ".join(problems))
             try:
-                rendered_maps = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
+                with _memoised_feasibility():       # the variables' envelopes ask the same region questions
+                    rendered_maps = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
             except ValueError as error:
                 fallback_reason = f"sampled after unrepresentable regional map: {error}"
             else:
