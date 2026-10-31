@@ -9,11 +9,11 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 2, 3, 4, 5, 7, 9 | done (train 2, #33) |
 | 6, 10, 11 | done (train 3, #43) |
 | 19 | done (#43) |
-| 8 | start now (`lint()` is on master) |
+| 8 | in progress (launched 2026-10-31) |
 | 12, 13 | done; landing in 26 |
 | 14 | done (#37); landing in train 5 |
 | 15–17 | in progress |
-| 18 | in progress (remove the lr-free research) |
+| 18 | in progress (remove the lr-free research; launched 2026-10-31) |
 | 20 | test suite speed and memory; start now |
 | 21 | done; landing in 26 |
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
@@ -30,6 +30,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 33 | the rectangular-class Z-dot theorem behind the fan_in / fan_out decomposition; start now |
 | 34 | module conformance on both release models (unblocks gate 1a.1); start now |
 | 35 | CPU transfer evidence on real HF models through the public API; start now |
+| 36 | faster derivations and a sharded suite, no behaviour change; start now, lands after #46 and #54 |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -101,8 +102,10 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - run `python tools/lean_imports.py --write` after moving declarations.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
-- **Full Python suite** (`python -m pytest -n auto --dist loadfile`) before opening the PR. Paste the real summary
-  line(s) into the PR.
+- **Full Python suite** (`python -m pytest -n auto --dist loadfile`) once, at the final head, before opening the PR.
+  Paste the real summary line(s) into the PR. While iterating (and in subagents), run the fast tier
+  (`-m "not slow and not lean"`) and the touched test files instead. Rerun the full suite only if code changed after
+  that run.
 - **Git.**
   - Work on a branch `cl-<short-name>` from origin/master, or on the branch the task names.
   - Commit in small pieces and push often.
