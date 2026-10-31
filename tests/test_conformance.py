@@ -145,7 +145,7 @@ ORTHOGONAL_SLOW = ["gaussian", pytest.param("orthogonal", marks=pytest.mark.slow
 @pytest.mark.parametrize("opt", [ADAM, MUON, DUAL], ids=lambda o: o.name)
 def test_transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init", init_law=init_law)
+                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, init_law=init_law)
     # the head's per-step change approaches its width-independent limit only from below at these
     # small widths (as the MLP's W_out does, flat by width ~1000)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
@@ -254,15 +254,19 @@ def test_attention_sequence_gradients():
     keys' terms independent: CLT) and its training-scale value (coherent): at init dS correlates with k
     only through the shared input (relative size n^-1/2), so at d_model 64 the two parts cross near
     T ~ 64 and the slope sits in between."""
-    kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=3, positions=Mono.of(seq=1),
+    ratios = (1, 4, 16)
+    kwargs = dict(ratios=ratios, seq=16, batch=2, seeds=3, positions=Mono.of(seq=1),
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
-    training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
-    init = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
-    assert set(training) == set(init) == expected_quantities(attention_block())
+    init = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
+    assert set(init) == expected_quantities(attention_block())
+    training = derive_for(attention_block(), ADAM)
+    assert training.assumptions.gradient_scale == GradientScale.TRAINING
     for name in ("W_q", "W_k", "W_v"):
-        lo, hi, got = init[("grad", name)].engine, training[("grad", name)].engine, training[("grad", name)].measured
-        assert lo - 0.1 <= got <= hi + 0.1, (name, lo, got, hi)
-    assert abs(training[("forward", "scores")].error) < 0.2 and abs(training[("forward", "probs")].error) < 0.2
+        hi = float(np.polyfit(np.log(ratios), [math.log(training.grad[name].value(validate._ratios("seq", r)))
+                                               for r in ratios], 1)[0])
+        lo, got = init[("grad", name)].engine, init[("grad", name)].measured
+        assert lo < hi and lo - 0.1 <= got <= hi + 0.1, (name, lo, got, hi)
+    assert abs(init[("forward", "scores")].error) < 0.2 and abs(init[("forward", "probs")].error) < 0.2
 
 
 def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_solve():
@@ -277,7 +281,7 @@ def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_so
     assert reading.params["W_q"].grad != derive_for(graph, ADAM, init).params["W_q"].grad
     ratios = (1, 2, 4)
     checks = conformance(graph, ADAM, "width", ratios=ratios, base={"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8},
-                         batch=1, seq=4, seeds=1, derivation=shipped, gradient_scale="init")
+                         batch=1, seq=4, seeds=1, derivation=shipped)
 
     def slope(m):
         return float(np.polyfit(np.log(ratios), [math.log(m.value(validate._ratios("width", r))) for r in ratios], 1)[0])
@@ -285,6 +289,29 @@ def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_so
     for name, p in reading.params.items():
         assert got["grad", name] == pytest.approx(slope(reading.grad[name]))
         assert got["param", name] == pytest.approx(slope(parameterize(shipped, ADAM)[name].multiplier + p.grad))
+
+
+@pytest.mark.parametrize("step", [1, 2])
+def test_gradients_are_read_at_the_step_they_are_measured_at(monkeypatch, step):
+    """The gradients taken for step 1 are the init reading's (independent terms), from step 2 on the training
+    reading's. The mix weights' gradient sums the mixed values' terms: n^-1/2 at init, 1 in training."""
+    from tensor_engine.primitives.mix import _conformance_graph
+    graph, ratios = _conformance_graph(), (1, 2, 4)
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    data = {r: {("grad", "weights"): [1.0], ("param", "W_w"): [1.0]} for r in ratios}
+    monkeypatch.setattr(validate, "measure_seeds", lambda *args, **kwargs: (derivation, rules, data))
+    got = {c.quantity: c.engine for c in conformance(graph, ADAM, "width", ratios=ratios, step=step)}
+
+    def slope(m):
+        return np.polyfit(np.log(ratios), [math.log(m.value(validate._ratios("width", r))) for r in ratios], 1)[0]
+    readings = {scale: _evaluate(graph, derivation.scales, replace(derivation.assumptions, gradient_scale=scale),
+                                 derivation.evaluated_factors) for scale in GradientScale}
+    slopes = {scale: {"grad": slope(r.grad["weights"]), "param": slope(rules["W_w"].multiplier + r.params["W_w"].grad)}
+              for scale, r in readings.items()}
+    assert slopes[GradientScale.INIT] == pytest.approx({"grad": -0.5, "param": -0.5})
+    assert slopes[GradientScale.TRAINING] == pytest.approx({"grad": 0, "param": 0})
+    assert got == pytest.approx(slopes[GradientScale.INIT if step == 1 else GradientScale.TRAINING])
 
 
 # ----- the measurement must not drop or hide a quantity ---------------------------------------------------------------
@@ -420,6 +447,114 @@ def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_n
         assert (after[0] == before[0]).all()
         moved |= bool((after[1] != before[0]).any())
     assert moved, "no selection moved: the test would not tell holding from redrawing"
+
+
+def _block_reference(graph, d, axis, ratios, keys, base, base_depth):
+    """The engine slopes `_checks` compares ``keys`` with, from stand-in measurements."""
+    data = {r: {key: [float(r)] for key in keys} for r in ratios}
+    checks = validate._checks(graph, d, parameterize(d, ADAM), axis, ratios, data, before=1, through=2,  # training
+                              positions=Mono(), seq=4, blocks=validate._graph_blocks(graph, axis, base, base_depth))
+    return {(c.quantity, c.name): c.engine for c in checks}
+
+
+def _rms_slope(ratios, values):
+    return float(np.polyfit(np.log(ratios), np.log(values), 1)[0])
+
+
+def test_the_reference_of_a_gradient_zero_in_the_first_block_is_the_rms_over_the_recorded_blocks():
+    """mHC's first block reads identical copies, so its read gate's gradients are zero there (`onset.first_block_null`):
+    the RMS over L blocks is sqrt((L - 1) / L) of the typical block's, which the engine's reference includes; the write
+    gate's is typical in every block."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    graph = conformance_graph()
+    d = derive_for(graph, ADAM, init_independent_of=())
+    ratios = (1, 2, 4)
+    blocks = np.array([2 * r for r in ratios], dtype=float)                 # base depth 2
+    engine = _block_reference(graph, d, "depth", ratios, [("grad", "A"), ("param", "W_pre"), ("param", "W_post")],
+                              {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}, {"stream": 2})
+    rms = np.sqrt((blocks - 1) / blocks)
+    assert d.grad["A"] == Mono.of(depth=-2) and engine["grad", "A"] == pytest.approx(_rms_slope(ratios, rms / blocks ** 2))
+    assert engine["param", "W_pre"] == pytest.approx(_rms_slope(ratios, rms / blocks ** 2))
+    assert engine["param", "W_post"] == pytest.approx(-1.0)
+
+
+@pytest.mark.slow
+def test_the_mhc_read_gate_gradient_is_pre_asymptotic_at_two_blocks_only():
+    """The depth residue of mHC's read-gate gradient (findings 2026-10-31): over the live blocks (float64, 16 seeds) its
+    RMS falls as the engine's L^-2 from 4 to 8 blocks but much slower from 2 to 4, with the copy deviation and the
+    read's norm-output gradient (each L^-1) also short at 2 blocks: a finite-depth correction at L = 2, not a block
+    position effect (the live blocks' values are alike)."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.torch_model import GraphModel, Shape
+    graph = conformance_graph()
+    d = derive_for(graph, ADAM, init_independent_of=())
+    rules = parameterize(d, ADAM)
+    rms = {}
+    for blocks in (2, 4, 8):
+        shape = Shape({"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, {"width": 1.0, "depth": blocks / 2}, {"stream": 2})
+        sums = {"A": np.zeros(blocks), "dev": np.zeros(blocks), "ln": np.zeros(blocks)}
+        for seed in range(16):
+            torch.manual_seed(seed)
+            model = GraphModel(graph, d, rules, shape).double()
+            inputs = {k: v.double() for k, v in validate._inputs(graph, shape, 2, 4).items()}
+            logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
+            torch.nn.functional.cross_entropy(logits[0].flatten(0, 1), torch.randint(0, 64, (8,))).backward()
+            streams = [rec["stream"][0]] + rec["res"][:-1]            # each block's input
+            for layer in range(blocks):
+                sums["A"][layer] += rec["A"][layer].grad.pow(2).mean().item()
+                sums["ln"][layer] += rec["ln"][layer].grad.pow(2).mean().item()
+                sums["dev"][layer] += (streams[layer] - streams[layer].mean(-2, keepdim=True)).pow(2).mean().item()
+        rms[blocks] = {key: np.sqrt(v[1:].mean() / 16) for key, v in sums.items()}
+        assert sums["A"][0] <= 1e-20 * sums["A"][1:].min()                  # the first block's zero
+        assert sums["A"][1:].max() < 3 * sums["A"][1:].min()
+
+    def local(key, a, b):
+        return math.log(rms[b][key] / rms[a][key]) / math.log(b / a)
+    assert local("A", 2, 4) > -1.5 and local("A", 4, 8) < -1.75
+    assert local("dev", 2, 4) > local("dev", 4, 8) and local("ln", 2, 4) > local("ln", 4, 8)
+
+
+def _frozen_input_stack():
+    from tensor_engine.model_zoo.models import prenorm_mlp_stack
+    graph = prenorm_mlp_stack()
+    graph.freeze("W_e")
+    return graph
+
+
+def test_a_block_reading_a_frozen_stream_input_is_unchanged_in_the_first_block_only():
+    """The first block of a stream has no earlier block's write upstream: with the stack's input frozen, its stream input
+    does not move over a step (`solve.first_block_change`: no change), the later blocks' does (typical)."""
+    from tensor_engine.solve import first_block_change
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.torch_optim import EngineOptimizer
+    from tensor_engine.torch_model import param_groups
+    graph = _frozen_input_stack()
+    d = derive_for(graph, ADAM)
+    assert first_block_change(d)["ln"] is None and d.delta["ln"] is not None
+    torch.manual_seed(0)
+    shape = Shape({"in": 8, "d_model": 16, "d_ff": 32, "out": 4}, {"width": 1.0, "depth": 1.0}, {"stream": 3})
+    model = GraphModel(graph, d, parameterize(d, ADAM), shape).double()
+    inputs = {"x": torch.randn(2, 4, 8, dtype=torch.float64)}
+    _, before = model(None, record=True, inputs=inputs)
+    opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM))
+    model(None, inputs=inputs)[0][0].pow(2).mean().backward()
+    opt.step()
+    _, after = model(None, record=True, inputs=inputs)
+    moved = [(a - b).abs().max().item() for a, b in zip(after["ln"], before["ln"])]
+    assert moved[0] == 0 and min(moved[1:]) > 0
+
+
+def test_the_reference_of_a_change_absent_in_the_first_block_is_the_rms_over_the_recorded_blocks():
+    graph = _frozen_input_stack()
+    d = derive_for(graph, ADAM)
+    ratios = (1, 2, 4)
+    blocks = np.array([2 * r for r in ratios], dtype=float)
+    engine = _block_reference(graph, d, "depth", ratios, [("delta", "ln"), ("delta", "act")],
+                              {"in": 8, "d_model": 16, "d_ff": 32, "out": 4}, {"stream": 2})
+    typical = np.array([d.delta["ln"].value(validate._ratios("depth", r)) for r in ratios])
+    assert engine["delta", "ln"] == pytest.approx(_rms_slope(ratios, np.sqrt((blocks - 1) / blocks) * typical))
+    assert engine["delta", "act"] == pytest.approx(_rms_slope(ratios, [d.delta["act"].value(validate._ratios("depth", r))
+                                                                        for r in ratios]))
 
 
 # Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and input-backward

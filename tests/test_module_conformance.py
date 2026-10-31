@@ -1,9 +1,10 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
 import math
 from dataclasses import replace
-from functools import partial
+from functools import cache, partial
 from types import MethodType, SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -15,9 +16,13 @@ from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, P
                                            matmul, sdpa, usable_roles)
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.onset import first_block_null, first_block_null_tensors
+from tensor_engine.primitives.mix import mix
+from tensor_engine.torch_ops import hyper_residual
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _aggregate,
-                                    _change, _ModuleRecorder, _module_measure, _node_positions, _rms,
-                                    expected_quantities, measured, module_conformance)
+                                    _change, _checks, _ModuleRecorder, _module_blocks, _module_measure, _node_positions,
+                                    _ratios, _reading, _rms, expected_quantities, measured, module_conformance)
+from experiments.models.deepseek import STREAMS, Collapse, HyperConnection
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -142,6 +147,10 @@ def _visible(queries, keys):            # every row sees a key
     return (torch.arange(queries)[:, None] - torch.arange(keys)[None, :]) % 3 != 1
 
 
+def _with_hidden_row(visible):          # row 1 sees no key
+    return visible & (torch.arange(visible.size(0)) != 1)[:, None]
+
+
 def _additive(visible):
     return torch.zeros(visible.shape).masked_fill(~visible, -torch.inf)
 
@@ -159,8 +168,11 @@ def _additive(visible):
     ({"attn_mask": _visible(3, 5)}, (4, 4), (3, 5)),
     ({"attn_mask": _additive(_visible(5, 3))}, (4, 4), (5, 3)),
     ({"attn_mask": _visible(3, 5), "enable_gqa": True}, (4, 2), (3, 5)),
+    ({"attn_mask": _with_hidden_row(_visible(5, 5))}, (4, 4), (5, 5)),
+    ({"attn_mask": _additive(_with_hidden_row(_visible(5, 5))), "enable_gqa": True}, (4, 2), (5, 5)),
 ], ids=["causal", "no mask", "custom scale", "boolean mask", "float mask", "gqa", "mqa with mask and scale",
-        "causal L<S", "causal L>S", "boolean mask L<S", "float mask L>S", "gqa mask L<S"])
+        "causal L<S", "causal L>S", "boolean mask L<S", "float mask L>S", "gqa mask L<S", "boolean mask, hidden row",
+        "float mask, hidden row, gqa"])
 def test_the_sdpa_reference_equals_the_fused_op(kwargs, heads, lengths):
     q, k, v = _sdpa_inputs(*heads, *lengths)
     out, roles = sdpa(q, k, v, **kwargs)
@@ -173,6 +185,25 @@ def test_the_sdpa_reference_equals_the_fused_op(kwargs, heads, lengths):
         assert torch.equal(roles[PROBS] == 0, torch.isneginf(roles[MASKED]))
     assert roles[SCORES].shape == roles[PROBS].shape == (2, 4, *lengths)
     assert not torch.isneginf(roles[SCORES]).any()
+
+
+@pytest.mark.parametrize("additive", [False, True], ids=["boolean mask", "float mask"])
+def test_the_sdpa_reference_of_a_fully_masked_row_equals_the_fused_op_in_value_and_vjp(additive):
+    """Torch's fused op returns 0 (and no NaN gradient) for a row that sees no key; softmax over all -inf is NaN."""
+    mask = _with_hidden_row(_visible(5, 5))
+    leaves = [x.double().requires_grad_() for x in _sdpa_inputs()]
+    kwargs = {"attn_mask": _additive(mask) if additive else mask}
+    out, roles = sdpa(*leaves, **kwargs)
+    fused = F.scaled_dot_product_attention(*leaves, **kwargs)
+    assert torch.equal(fused[:, :, 1], torch.zeros_like(fused[:, :, 1]))        # the contract being matched
+    assert torch.equal(roles[PROBS][:, :, 1], torch.zeros_like(roles[PROBS][:, :, 1]))
+    torch.testing.assert_close(out, fused)
+    cotangent = torch.randn(fused.shape, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
+    got = torch.autograd.grad(out, leaves, cotangent)
+    want = torch.autograd.grad(fused, leaves, cotangent)
+    assert not any(torch.isnan(g).any() for g in got)
+    for g, w in zip(got, want):
+        torch.testing.assert_close(g, w)
 
 
 def test_the_reference_registry_declares_when_a_reference_cannot_reproduce_its_op():
@@ -219,6 +250,32 @@ def test_the_internals_of_a_fused_gqa_attention_are_measured_by_a_reference_path
     for name in ("key", "value"):
         for step in ("singletons", "canonical"):
             assert {(q, f"{SDPA}{name}_{step}") for q in ("forward", "grad", "delta")} <= checks
+
+
+def test_gradients_measured_before_the_first_step_are_compared_with_the_init_reading():
+    """The shared K / V head's gradient sums its width / 8 query heads' terms. Measured at init, they are independent
+    (width^1/2, the init reading), not coherent (width, the training reading)."""
+    traced, result = _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=3)
+    derivation = derive(traced.graph)
+    init, training = _reading(traced.graph, derivation, 1), _reading(traced.graph, derivation, 2)
+    ratios = (1, 2, 4)
+
+    def slope(m):
+        return float(np.polyfit(np.log(ratios), [math.log(m.value(_ratios("width", r))) for r in ratios], 1)[0])
+
+    rules = parameterize(derivation, ADAM)
+    readings = []           # (check, its init reading's slope, its training reading's)
+    for check in result["width"]:
+        if check.quantity == "grad":
+            readings.append((check, slope(init.grad[check.name]), slope(training.grad[check.name])))
+        elif check.quantity == "param":
+            multiplier = rules[check.name].multiplier
+            readings.append((check, *(slope(multiplier + r.params[check.name].grad) for r in (init, training))))
+    assert all(check.engine == pytest.approx(at_init) for check, at_init, _ in readings)
+    differing = [(check, at_training) for check, at_init, at_training in readings if at_init != at_training]
+    assert {(c.quantity, c.name) for c, _ in differing} >= {("param", "k.weight"), ("param", "v.weight")}
+    assert not [str(check) for check, _ in differing if check.exceeds(0.4)]
+    assert any(abs(check.measured - at_training) > 0.4 for check, at_training in differing)
 
 
 class SharedHeadsMatmulAttention(SharedHeadsAttention):
@@ -1003,4 +1060,79 @@ def test_module_conformance_measures_the_change_of_window_and_top_k_masked_score
     assert len(masked) == 2
     deltas = [check for check in checks["width"] if check.quantity == "delta" and check.name in masked]
     assert len(deltas) == 2
-    assert all(math.isfinite(check.measured) for check in deltas)
+    # the slope of the RMS change over the visible entries is the engine's exponent (0), within the gate's tolerance;
+    # a change that is zero (or NaN) has no finite slope
+    assert all(math.isfinite(check.measured) and not check.exceeds(0.4) for check in deltas), [str(c) for c in deltas]
+
+
+class MHCBlock(nn.Module):
+    """One mHC sublayer with the release DeepSeek replica's hyper-connection around a ReLU MLP."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.hc, self.norm = HyperConnection(STREAMS, width), nn.RMSNorm(width)
+        self.up, self.down = nn.Linear(width, 2 * width, bias=False), nn.Linear(2 * width, width, bias=False)
+
+    def forward(self, X):
+        pre, post, mixing = self.hc(X)
+        return hyper_residual(X, mixing, post, self.down(torch.relu(self.up(self.norm(mix(pre, X))))))
+
+
+class MHCStack(nn.Module):
+    def __init__(self, width, depth):
+        super().__init__()
+        self.embed = nn.Embedding(32, width)
+        self.blocks = nn.ModuleList(MHCBlock(width) for _ in range(depth))
+        self.collapse, self.norm, self.head = Collapse(width), nn.RMSNorm(width), nn.Linear(width, 32, bias=False)
+
+    def forward(self, idx):
+        X = self.embed(idx).unsqueeze(2).expand(-1, -1, STREAMS, -1)
+        for block in self.blocks:
+            X = block(X)
+        return self.head(self.norm(self.collapse(X)))
+
+
+MHC_EXAMPLE = lambda model: (torch.randint(0, 32, (2, 8)),)  # noqa: E731
+
+
+@cache
+def _mhc_case():
+    traced = trace(MHCStack, MHC_EXAMPLE, None, {"idx": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
+    derivation = derive(traced.graph)
+    return traced, derivation, parameterize(derivation, ADAM)
+
+
+def test_the_first_mhc_blocks_read_gate_gradients_are_the_executed_zeros_onset_predicts():
+    """The first mHC block reads identical copies of the embedding and its read only through RMSNorm, so its read gate's
+    gradients are zero up to the norm's eps (float64: below 1e-9 of the second block's), as `onset` predicts from the
+    norm's `SCALE` invariance and the mix of identical copies; the second block's and the write gate's are not."""
+    traced = _mhc_case()[0]
+    assert first_block_null(traced.graph) == {"blocks.0.hc.alpha_pre", "blocks.0.hc.base_pre"}
+    assert {"getitem_2", "mul", "blocks.0.hc.base_pre", "sigmoid", "add_1"} == first_block_null_tensors(traced.graph)
+    torch.manual_seed(0)
+    model = MHCStack(16, 2).double()
+    F.cross_entropy(model(*MHC_EXAMPLE(model)).flatten(0, 1), torch.randint(0, 32, (16,))).backward()
+    for name in ("alpha_pre", "base_pre", "alpha_post", "base_post"):
+        first, second = (getattr(block.hc, name).grad.abs().max().item() for block in model.blocks)
+        assert (first <= 1e-9 * second) is name.endswith("pre") and second > 0
+
+
+def test_the_module_reference_of_a_first_block_zero_is_the_rms_over_the_stacks_blocks():
+    """The engine's reference for a stack quantity is its RMS over the measured blocks (`validate._block_average`): a
+    gradient zero in the first block gives sqrt((L - 1) / L) of the typical block's."""
+    traced, derivation, rules = _mhc_case()
+    ratios = (2.0, 4.0, 8.0)
+    blocks = _module_blocks(traced, "depth", {"depth": 2})
+    keys = [("param", "blocks.0.hc.alpha_pre"), ("grad", "sigmoid"), ("param", "blocks.0.hc.alpha_post")]
+    data = {r: {key: [r] for key in keys} for r in ratios}
+    engine = {(c.quantity, c.name): c.engine for c in _checks(traced.graph, derivation, rules, "depth", ratios, data,
+                                                               before=1, through=2,  # the training reading
+                                                               positions=Mono(), seq=16, blocks=blocks)}
+    L = np.array(ratios)
+    zero_first = float(np.polyfit(np.log(L), np.log(np.sqrt((L - 1) / L) / L ** 2), 1)[0])
+    assert derivation.grad["sigmoid"] == Mono.of(depth=-2)
+    assert engine["param", "blocks.0.hc.alpha_pre"] == pytest.approx(zero_first)
+    assert engine["grad", "sigmoid"] == pytest.approx(zero_first)
+    assert engine["param", "blocks.0.hc.alpha_post"] == pytest.approx(-1.0)
+    assert [blocks["param", "blocks.0.hc.alpha_pre"](r) for r in ratios] == [2, 4, 8]
+    assert ("tensor", "blocks.stream") not in blocks

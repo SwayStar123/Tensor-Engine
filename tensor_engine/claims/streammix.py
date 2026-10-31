@@ -390,8 +390,10 @@ CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, 
           FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, COLUMN_SUBSTOCHASTIC_TRANSPORT, HYPER_DEPTH_BOUND,
           RADIAL_STREAM_GRADIENT)
 
-# further Lean theorems whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ()
+# further Lean theorems whose axioms the tests check: S5b, the copy rule's eps C rho^(K-1) column-sum defect
+# sensitivity (`primitives.sinkhorn._copy_defect`; C, rho < 1 exist, depending only on n and H)
+EXTRA_THEOREMS: tuple[str, ...] = ("SinkhornColumnSum.sinkhorn_column_sum_sensitivity",)
+AXIOM_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.SinkhornColumnSum",)
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----
 _TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "

@@ -1063,7 +1063,7 @@ def test_granularity_conformance():
     g^-1/2 (`provenance.derive_propagation`), and the glu's change measures +0.02 against the engine's 0."""
     from tensor_engine.validate import conformance, expected_quantities, measured
     checks = conformance(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, "granularity", ratios=(1, 2, 4),
-                         base=MOE_BASE, batch=2, seq=16, seeds=3, gradient_scale="init")
+                         base=MOE_BASE, batch=2, seq=16, seeds=3)
     # the router's scores: measured 0.3 above the engine (0.23 before the share was derived), as in the route case
     # (`route.MOE_EXPECTED`)
     # ("delta", "routed"): pinned below
@@ -1072,8 +1072,7 @@ def test_granularity_conformance():
     assert measured(checks) == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
     assert off == []
     assert sum(c.quantity == "delta" for c in checks) > 10
-    # a known engine over-estimate, pinned until `Route.delta` is fixed (findings 2026-10-30, todo P0.10 item 2): the k
-    # members' changes add as sqrt(k), not aligned, so the routed change is g^-1/2 where the engine reads g^0
+    # a known engine over-estimate (g^-1/2 measured, g^0 engine), pinned until `Route.delta` is fixed (todo P0.10 item 2)
     (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
     assert routed.engine == 0 and -0.6 < routed.measured < -0.35, routed
 
@@ -1086,8 +1085,7 @@ def test_granularity_conformance_muon():
     deviation along granularity, not covered by the theory; routed also carries the Adam test's over-estimate."""
     from tensor_engine.validate import conformance, expected_quantities, measured
     graph = moe_block("sqrt_softplus", shared_act="softplus")
-    checks = conformance(graph, MUON, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=3,
-                         gradient_scale="init")
+    checks = conformance(graph, MUON, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=3)
     known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores"),
              ("delta", "gate"), ("delta", "glu"), ("delta", "W_down"), ("delta", "routed"), ("delta", "moe"),
              ("delta", "res")}

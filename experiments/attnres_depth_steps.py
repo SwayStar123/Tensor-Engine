@@ -11,8 +11,7 @@ from tensor_engine.validate import conformance
 def _errors(graph, optimizer, step, seed):
     checks = conformance(
         graph, optimizer, "depth", ratios=(1, 2, 4), base=dict(ATTNRES_BASE),
-        base_depth={"stack": 2}, batch=4, seq=16, seeds=1, seed_offset=seed,
-        gradient_scale="init", step=step,
+        base_depth={"stack": 2}, batch=4, seq=16, seeds=1, seed_offset=seed, step=step,
     )
     selected = {key[2] for key, _ in _expected() if len(key) == 3 and key[:2] == ("depth", "delta")}
     return {check.name: check.error for check in checks

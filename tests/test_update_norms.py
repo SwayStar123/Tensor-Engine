@@ -650,6 +650,6 @@ def test_deepseek_v41_assignment_conforms_on_the_transformer():
     from tensor_engine.validate import conformance, expected_quantities, measured
     base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
     checks = conformance(deep_transformer(modern=True), DEEPSEEK_V41, "width", ratios=(1, 2, 4, 8), base=base,
-                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")
+                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
     assert [str(c) for c in checks if c.exceeds(0.3)] == []

@@ -3,6 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.StreamMix
+import TensorEngine.Proofs.SinkhornColumnSum
 
 namespace TensorEngine
 
@@ -28,5 +29,6 @@ namespace TensorEngine
 #print axioms hyper_depth_bound_scaling_holds
 #print axioms radial_stream_gradient_identity_holds
 #print axioms radial_stream_gradient_scaling_holds
+#print axioms SinkhornColumnSum.sinkhorn_column_sum_sensitivity
 
 end TensorEngine

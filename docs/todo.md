@@ -595,8 +595,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         ε), the ε = 0 sup bound is iteration-uniform by a Dobrushin recursion conditional on kernel floors (F) for the
         row-normalised states, the weighted-L2 bound needs the marginal-oscillation summability (H_osc); Lean targets
         listed there, ε > 0 sup bound conjectured;
-      - S5b (copied-stream column sums, ε > 0; distinct from the S3 sup-bound above): conjectured, with a proof outline
-        in `spectral_view.md` §1.5 (steps 1 and 6 written, 2-4 stated, 5 and 7 sketched); no Lean;
+      - S5b (copied-stream column sums, ε > 0) is proved in Lean (`sinkhorn_column_sum_sensitivity`, `spectral_view.md`
+        §1.5) with an existential ρ < 1 astronomically close to 1 and a C carrying a proof artefact exp(2H·κ) (splitting on
+        κv ≤ 1 would make C polynomial in 1/(1−λ)); an informative rate (measured 0.03–0.3) stays open;
       - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
         `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
       - centered backward remains conservative for input-dependent or random Jacobians (`dropout`, `delta_rule`,
@@ -722,12 +723,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          whether 1a.1 should check gradients at the init reading is the user's decision;
        - mHC: the res logits' gradient is an interval [attained, bound] (`Derivation.attained_grad`, findings
          2026-10-31); the gate must read it (`validate.Check.bound`) and measure in float64 (`module_conformance(dtype)`)
-         or DeepSeek's MoE res rows sit at the float32 floor; declare RMSNorm's `SCALE` invariance so onset predicts the
-         first block's zeros;
+         or DeepSeek's MoE res rows sit at the float32 floor; the row-sum half of `MARGINAL_CONTRACTION` is not
+         formalised; the read gates' finite-depth residue at 2 blocks (local slope ≈ -1.5 from 2 to 4 blocks, -2 after;
+         findings 2026-10-31) stays in the depth fit;
        - `Route.delta` sums the k members' changes aligned (`_ROUTE_ALIGNED`); along granularity they add as √k
-         (`test_granularity_conformance` pins -0.47). Fix: aligned gain only for the members' shared (coherent) part,
-         √k for the rest, `max(w + coherent + k, w + whole + k/2)`; needs the SIGN / FLAT fluctuation terms routed to the
-         LOCAL channel and a built-part read of the route's values (check every LOCAL reader);
+         (`test_granularity_conformance` pins -0.47). Fix (task 37, `docs/cloud_leads/37.md`): aligned gain only for the
+         members' shared (coherent) part, √k for the rest, `max(w + coherent + k, w + whole + k/2)`; needs the SIGN /
+         FLAT fluctuation terms routed to the LOCAL channel and a built-part read of the route's values (check every
+         LOCAL reader);
        - provenance reads a contraction's propagated change W₀·Δx as built (n^0) where DeepSeek measures it CLT-size
          (Δx's share in W₀'s row space ≈ random): a bound reported as attained (not what fails those checks);
        - 3 seeds do not resolve scalar gates (`Check.se` reports it; ~24 seeds would: a protocol decision);

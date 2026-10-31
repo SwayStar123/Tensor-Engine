@@ -358,7 +358,7 @@ class Mix(Primitive):
         from ..validate import ConformanceCase
         return ConformanceCase(graph=_conformance_graph, axes=("width",), optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "m": 32}), ("ratios", (1, 2, 4, 8)),
-                                       ("batch", 2), ("seq", 4), ("seeds", 3), ("gradient_scale", "init")))
+                                       ("batch", 2), ("seq", 4), ("seeds", 3)))
 
 
 def _seen(op, dxs: list, ctx) -> list | None:

@@ -415,7 +415,7 @@ class DeltaRule(Primitive):
         return ConformanceCase(
             conformance_graph, axes=("width",), optimizers=("adam",), tol=0.25,
             kwargs=(("base", {"in": 16, "d": 64, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16}),
-                    ("ratios", (1, 4, 16)), ("seq", 16), ("batch", 1), ("seeds", 3), ("gradient_scale", "init")),
+                    ("ratios", (1, 4, 16)), ("seq", 16), ("batch", 1), ("seeds", 3)),
             expected=((("delta", "W_out"),
                        "the readout's change after one step is ~ n^-1/2 (measured -0.6 to -0.7), not the engine's "
                        "Theta(1) from spectral propagation (W_out acting on the read's Theta(1) change, attained by "

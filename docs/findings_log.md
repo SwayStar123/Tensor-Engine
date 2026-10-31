@@ -28,39 +28,55 @@ row and column parts contract per iteration, the doubly centered part does not.
   cancelled copy-constant cotangent, which scales like the mixing's gradient (L^-1/2). General fix: measure in float64
   (`module_conformance(dtype=...)`).
 
+## 2026-10-31 — A stack's first block: the gate now predicts the block average; DeepSeek's pre-gate residue is 2 blocks
+
+- **Onset already predicted DeepSeek's first-block pre-path zero** (#49's "RMSNorm's `SCALE` undeclared" was wrong):
+  on the gate's own trace `first_block_null` is {`enc.0.attn.hc.alpha_pre`, `base_pre`} (since 06c3ddbb). The chain is
+  declared: `norm` gives its input `SCALE`, `mix` of identical copies under `SCALE` nulls its weights, and `ALL` passes
+  up through the slice, scale, bias, sigmoid and +1e-6. Executed in float64 the block-0 gradient is ~1e-25 of block 1's
+  (mean square; eps level). `module_conformance` never read it. `onset.first_block_null_tensors` adds the tensors (an
+  exact-fixed-sum output excluded: its gradient keeps the part the sums annihilate); it equals the executed float64
+  first-layer zeros of the mHC conformance graph.
+- **Reference, not measurement:** a stack quantity is measured as the RMS over its blocks, so the check now compares it
+  with the engine's RMS over the same blocks, (f² + (L − 1) t²) / L: f the first block's prediction (one sweep with no
+  earlier block's write upstream, `solve.first_block_change`; zero for an onset copy null), t the typical block's,
+  constants equal. A first-block zero gives √((L − 1) / L) t (+0.20 over L = 2 / 4 / 8): DeepSeek's first pre gates and
+  their pre-path gradients now read -1.80. Equivalent to dropping the block for an exact zero, but it also covers a
+  first block with no in-stack upstream (a frozen stack input: the first block's input does not move, measured exactly).
+  In the repo's graphs and both release models only the mHC copy nulls change a reference; stream tensors stay typical
+  (the executors record them differently; AttnRes's history stack is not what either records).
+- **The ≈ 0.2 residue is finite depth at L = 2, in every pre gate**, not the first block, nor block position: float64,
+  8 seeds, blocks ≥ 1, L = 2 / 4 / 8: parameter slopes -1.77 / -1.78 (enc attn alpha / base), -1.78 / -1.87 (enc moe),
+  -1.82 / -1.81 (dec attn), -1.84 / -1.72 (dec moe); local slopes ≈ -1.5 (2 → 4) and ≈ -2.0 (4 → 8); per-block profiles
+  flat. Not the norm-output gradient (L^-1 at both) and only 3-9 % in the copy deviation (L·dev 1.50 → 1.55 enc, 1.36 →
+  1.50 dec): the rest is the read gradient's alignment with the copy deviation. On the mHC conformance graph (16 seeds, to
+  L = 16) the 2 → 4 deficit (-1.26 against -2) splits into the gradient entering the block (-0.32), the copy deviation
+  (-0.12), the norm's radial projection (-0.17) and their alignment; from 4 blocks on it is -1.86, -1.97. Scalar gates
+  add seed noise on top (per-seed slope sd 0.2-0.8). On #49's gate data the enc.0.attn pre gates are then 0.26 / 0.57
+  off (se 0.25); their pre-path tensor gradients 0.09.
+
 ## 2026-10-30 — Release-model conformance: Llama conforms, DeepSeek's misses are the step-0 reading and open mHC items
 
-Gate 1a.1's `module_conformance` (tolerance 0.4; widths 128-512, depth 2-8 blocks, experts 4-16, every other stack at
-2 blocks; 3 seeds, one step; coord.py's call, CPU). **Llama: 0 of 204 checks miss** under either gradient reading.
-**DeepSeek V4.1: 270 of 2,703 miss** under the gate's training reading, 117 under the init reading of the same data
-(an identical run: 268 / 116; scalar gates move between runs).
-Every miss is attributed; none needs a new rule fix beyond the open bounds below:
-- **Step-0 reading (153, pass under init):** gradients measured at init sum independent terms (a shared K = V head's
-  over query heads ∝ width, mHC gates' over near-identical stream copies, the decoder's reads of the reused global KV
-  over L); the training reading (`GradientScale.TRAINING`) adds them coherently. A step-0 measurement cannot test it.
-  (`gradient_scale` changes only gradient readings; deltas are compared with `d.delta` either way.)
-- **mHC res path (69; todo "Open, mHC"):** copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0; measured,
-  the res-logit gradient is second order in the copy deviations (≈ L^-2, n^-1.5), and `hc.fn` follows its post path
-  (L^-1). Along depth, `sinkhorn`'s output gradient is L^-1/2: with only scale-invariant readers its radial part is
-  exactly minus the sum of the later writes' gradient·write terms (checked to 1e-15), uncorrelated at init, so the init
-  reading's stream-gradient independence fails there.
-- **Pre gates along depth (2):** the first block's pre path is zero up to the norm's eps (its 4 streams are copies;
-  RMSNorm's `SCALE` invariance is undeclared), worth +0.20 in the block average over L = 2-8; a further ~0.2 is
-  unverified (finite depth: local slopes -1.6 at L 2→4, -2.0 at 4→8).
-- **Scalar gates (11):** one degree of freedom per block, so 3 seeds give slope sd 0.3-0.9 (P(|null| > 0.4) =
-  0.3-0.5); with 12 seeds they land on the engine except `dec.0.moe.hc.alpha_pre` (0.40 off).
-- **Width deltas (35):** the gate-row gradients sit far below ε (which tracks the training reading), so Adam's first
-  step is g/ε there (step-0 reading); for the routers, `wkv` and `fn` outputs the own term ΔW·x is the SIGN rule's
-  √(1 + n/P_eff) crossover (P_eff ≈ 180 at 256 positions), n^0 only for n ≫ P_eff (≈ 4000 here), while W₀·Δx stays
-  CLT-size, which provenance reads as built (n^0): a bound reported as attained, not what fails these checks.
-A second over-estimate, in the MoE primitive case (held selections exposed it): `Route.delta` reads the k selected members' changes aligned
-(`_ROUTE_ALIGNED`), but along granularity each member's change is mostly its own (init W_down on its hidden change, its
-update's sign fluctuation) and they add as √k, so the routed change is g^-1/2 (measured -0.47 to -0.55; the shared
-expert hides it in `moe`). The case's experts-axis `delta routed` (+0.28) is pre-asymptotic in P k / N.
-Measurement fixes on the way: a one-block depth base (Llama's attention-norm delta +1.54) and the other axes measured
-on one block; `gradient_scale="init"` re-solving instead of reading the shipped scales; top-k selections (keymask,
-route) now held through the measured step in both executors, as `route.FIXED_SELECTION` / `keymask.SELECTION_FIXED`
-assume (unheld, DeepSeek's stream deltas were -0.5), so the gate does not test selection flips.
+Gate 1a.1's `module_conformance` (tolerance 0.4; widths 128-512, depth 2-8, experts 4-16, other stacks at 2 blocks;
+3 seeds, one step; coord.py's call, CPU). **Llama: 0 of 204 checks miss.** **DeepSeek V4.1: 270 of 2,703 miss** under the
+gate's training reading, 117 under the init reading (an identical run: 268 / 116). Every miss is attributed:
+- **Step-0 reading (153, pass under init):** gradients at init sum independent terms (shared K = V head, mHC gates, the
+  decoder's reads of the reused KV); the training reading adds them coherently, so a step-0 measurement cannot test it.
+- **mHC res path (69; todo "Open, mHC"):** copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0;
+  measured, it is second order in the copy deviations (≈ L^-2, n^-1.5), and along depth its radial part is a sum of
+  later write terms, so the init reading's stream-gradient independence fails.
+- **Pre gates along depth (2):** the first block's pre path is zero up to the norm's eps (+0.20 in the block average;
+  onset predicts it, the check did not read it), and a further ~0.2 is finite depth at L = 2 (both 2026-10-31).
+- **Scalar gates (11):** one degree of freedom per block, so 3 seeds give slope sd 0.3-0.9; at 12 seeds all but
+  `dec.0.moe.hc.alpha_pre` (0.40 off) land on the engine.
+- **Width deltas (35):** gate-row gradients sit far below ε, so Adam's first step is g/ε (step-0 reading); the own term
+  is the SIGN rule's √(1 + n/P_eff) crossover, while provenance reads W₀·Δx as built (n^0): a bound reported as attained.
+
+MoE primitive case: `Route.delta` reads the k members' changes aligned but along granularity they add as √k (routed
+change g^-1/2 measured, g^0 engine); fix design in todo P0.10 item 2 (task 37).
+Measurement fixes on the way: a one-block depth base (Llama's attention-norm delta +1.54), `gradient_scale="init"`
+reading the shipped scales instead of re-solving, and top-k selections (keymask, route) held through the measured step
+(unheld, DeepSeek's stream deltas were -0.5), so the gate does not test selection flips.
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 

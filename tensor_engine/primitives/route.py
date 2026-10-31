@@ -306,8 +306,7 @@ class Route(Primitive):
         return ConformanceCase(
             graph=lambda: moe_block("sqrt_softplus", shared_act="softplus"), axes=("width", "experts"),
             optimizers=("adam", "muon"), tol=0.25,
-            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 3),
-                    ("gradient_scale", "init")),
+            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 3)),
             expected=MOE_EXPECTED)
 
 
@@ -437,7 +436,7 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
 MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shared_ff": 32}
 # measured deviations (findings): conformance of the MoE block, Adam and Muon, along width and experts, at batch 2 x
 # seq 16. The granularity axis is measured by tests/test_routing.py, with its own open deviations (Muon: the experts'
-# changes; both: the routed change, `Route.delta`'s aligned member sum, findings 2026-10-30).
+# changes; both: the routed change, `Route.delta`'s aligned member sum, todo P0.10 item 2).
 MOE_EXPECTED: tuple = (
     (("experts", "delta", "routed"),
      "pre-asymptotic in P k / N, the positions routed to a member per step, whose sign-update dilution the engine's "

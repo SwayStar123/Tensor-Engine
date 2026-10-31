@@ -37,14 +37,15 @@ POSITIVE_EPS_TRANSFER = Stated(
 
 MARGINAL_CONTRACTION = Stated(
     "Sinkhorn marginal contraction",
-    "under bounded logits there are C and rho < 1 (rho from the entry floor of claims.SINKHORN_EXECUTED) such that a "
-    "logit change v moves every executed column sum by at most eps C rho^(K-1) v (S5b, docs/research/spectral_view.md "
-    "1.5; open Lean target sinkhorn_column_sum_sensitivity: when it is proved, this column half becomes a claim) and "
-    "every row sum by at most C rho^(K-1) v (Sinkhorn's marginal convergence, eps-independent; not formalised). A "
-    "cotangent constant along the sources (targets) reaches the logits only through the column (row) sums, so copy "
-    "backprop keeps those parts as upper-bound terms with coefficient C rho^(K-1) (times eps for the columns), at the "
-    "exponent of a fixed K; they are not attained at the executed K (rho^(K-1) ~ 1e-17 at the replicas' K = 20), so "
-    "the attained reading (`Derivation.attained_grad`) leaves them out")
+    "under bounded logits and a fixed matrix size there are C and rho < 1, depending only on the size and H, such that "
+    "a logit change v moves every executed column sum by at most eps C rho^(K-1) v (proved: Lean "
+    "SinkhornColumnSum.sinkhorn_column_sum_sensitivity; C grows and rho -> 1 with the size, and the proved rho is close "
+    "to 1, so it gives no usable rate) and every row sum by at most C rho^(K-1) v (Sinkhorn's marginal convergence, "
+    "eps-independent; stated, not formalised). A cotangent constant along the sources (targets) reaches the logits "
+    "only through the column (row) sums, so copy backprop keeps those parts as upper-bound terms at the exponent of a "
+    "fixed K; leaving them out of the attained reading (`Derivation.attained_grad`) rests on the executed contraction "
+    "(rho ~ 0.06 at the replicas' logit scale, rho^(K-1) ~ 1e-17 at K = 20: findings 2026-10-23), not on the proved "
+    "rate")
 
 
 def _copy_defect(op, decay) -> Stated:
@@ -59,8 +60,9 @@ def _copy_defect(op, decay) -> Stated:
     return Stated("fixed Sinkhorn iteration count",
                   f"the column-sum defect eps C rho^(K-1) of identical input copies (K={iters}, eps={eps:g}) is fixed "
                   f"along every scaling axis, so the copy rule's source-constant term has the exponent eps + cotangent "
-                  f"of claims.SINKHORN_EXECUTED's fixed-size bound, with coefficient C rho^(K-1) (Sinkhorn marginal "
-                  f"contraction): an upper bound, not attained at the executed K")
+                  f"of claims.SINKHORN_EXECUTED's fixed-size bound, with coefficient C rho^(K-1) (Lean "
+                  f"SinkhornColumnSum.sinkhorn_column_sum_sensitivity, Sinkhorn marginal contraction): an upper "
+                  f"bound, not attained at the executed K")
 
 
 class Sinkhorn(Primitive):
@@ -282,7 +284,7 @@ class Sinkhorn(Primitive):
         from ..validate import ConformanceCase
         return ConformanceCase(graph=_conformance_graph, axes=("width",), optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "m": 32}), ("ratios", (1, 2, 4, 8)),
-                                       ("batch", 2), ("seq", 4), ("seeds", 3), ("gradient_scale", "init")))
+                                       ("batch", 2), ("seq", 4), ("seeds", 3)))
 
 
 def _conformance_graph() -> Graph:

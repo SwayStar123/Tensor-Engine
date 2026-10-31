@@ -175,8 +175,7 @@ class Grouped(Linear):
         from ..validate import ConformanceCase
         return ConformanceCase(
             graph=grouped_block, axes=("width", "groups"), optimizers=("adam", "muon", "hyperp"), tol=0.25,
-            kwargs=(("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 3),
-                    ("gradient_scale", "init")),
+            kwargs=(("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 3)),
             expected=GROUPED_EXPECTED)
 
 

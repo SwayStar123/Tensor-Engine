@@ -1,6 +1,7 @@
 """`damping`: the per-step damped regime from the derivation's gradient series (retained init-scale term, built term)."""
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 
@@ -212,3 +213,33 @@ def test_undamped_steps_reproduce_the_derivation():
     r = damping(d, ADAM, 2)
     assert r.damped == {}
     assert {t: None if v is None else v.value for t, v in r.change[1].items()} == {t: v for t, v in d.delta.items()}
+
+
+def test_the_first_gate_step_follows_the_damped_reading_only_while_its_gradient_sits_below_eps():
+    """mHC's res-logit weights read near-identical stream copies, so their step-0 gradient is init-scale (n^-1/2 below
+    the training scale eps tracks): `damping` reads their first update, and the logits' and the Sinkhorn mixing's
+    change, at n^-1/2. Measured at ``BASE_EPS`` the step is g / eps there and the changes follow it; at a negligible
+    eps the same step is sign-like and they follow the undamped reading (n^0). W_pre's larger gradient stays above eps
+    at both. So the regime of a first change, and with it the reference of a step-1 delta check, is set by the
+    gradient's base constant against eps's, which the exponents do not carry."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.validate import BASE_EPS, _ratios, measure
+    graph, ratios = conformance_graph(), (1, 2, 4, 8)
+    d = derive_for(graph, ADAM, init_independent_of=())
+    first = damping(d, ADAM, 1).change[0]
+    x = np.log(ratios)
+
+    def engine(m):
+        return np.polyfit(x, [np.log(m.value(_ratios("width", r))) for r in ratios], 1)[0]
+
+    measured = {}
+    for eps in (BASE_EPS, 1e-12):
+        data = measure(graph, ADAM, "width", ratios, {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, {"stream": 2},
+                       batch=2, seq=4, seeds=3, derivation=d, base_eps=eps)[2]
+        measured[eps] = {t: np.polyfit(x, np.log([data[r]["delta", t] for r in ratios]), 1)[0]
+                         for t in ("W_res", "B", "W_pre")}
+    for t in ("W_res", "B", "W_pre"):
+        assert engine(first[t].value) == pytest.approx(-0.5) and engine(d.delta[t]) == pytest.approx(0)
+    for t in ("W_res", "B"):
+        assert abs(measured[BASE_EPS][t] + 0.5) < 0.15 and abs(measured[1e-12][t]) < 0.2, (t, measured)
+    assert abs(measured[BASE_EPS]["W_pre"]) < 0.25 and abs(measured[1e-12]["W_pre"]) < 0.25, measured

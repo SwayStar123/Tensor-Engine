@@ -1,6 +1,6 @@
 # The spectral view against the engine's open theory items
 
-Internal (2026-10-22, S5 2026-10-23). Scope: the finite executed Sinkhorn response (S1–S5) and normalised-stream transport (N1), the
+Internal (2026-10-22, S5 2026-10-23, S5b proved 2026-10-31). Scope: the finite executed Sinkhorn response (S1–S5) and normalised-stream transport (N1), the
 two open items where the spectral lineage's norm arguments (`docs/papers/spectral.md`, `modular_norm.md`) apply; the
 other open items stay in `docs/todo.md` (P0.1, P0.3, P0.4, P0.5, P0.7.4). Labels: **proved** (complete here),
 **conditional** (complete given the named hypothesis), **conjectured**, **checked** (`experiments/spectral_view.py`,
@@ -108,35 +108,37 @@ column sums, with cotangent G_jk = h_k (column-constant; h_k := ⟨u_k, x⟩ fro
 **S5a (proved; ε = 0, every K, Z).** The last step is a column normalisation, so c ≡ 1 and ∇_Z L = 0 identically (the
 engine: `Sinkhorn.fixed_sums`, `FIXED_SUM_ANNIHILATION`, `onset.first_block_null`; no symmetry used).
 
-**S5b (conjectured; ε > 0).** c_k = s_k/(s_k + ε) at the last step and the earlier steps contract the dependence on Z:
-‖∇_Z c‖ ≤ ε C ρ^(K−1), ρ < 1 from the entry floor of `sinkhorn_executed`. Checked (`tests/test_streammix.py`, K = 1..5):
-nonzero and falling by more than 10× per iteration at uniform logits (×ε) and at diagonal logits. ρ depends on the logit
-scale: ≈ 0.06 at scale 0.1 (the replicas' init), ≈ 0.3 at scale 1, → 1 as the range grows. At the executed K = 20 the
-replica's defect is below fp64 resolution (the gradient floors at round-off, ~1e-22, from K ≈ 5).
+**S5b (proved, Lean; ε > 0).** `SinkhornColumnSum.sinkhorn_column_sum_sensitivity`: for n ≥ 1 and H there are C ≥ 0 and
+0 ≤ ρ < 1, depending only on n and H, such that for every 0 < ε with 4e^{8H}ε ≤ 1, every K, logits |Z|, |Z′| ≤ H with
+|Z′ − Z| ≤ v entrywise and every column k, |Σ_i Ops.sinkhorn (K+1) ε Z′ i k − Σ_i Ops.sinkhorn (K+1) ε Z i k| ≤ ε C ρ^K v.
+For a fixed size this is the engine's ε C ρ^(K−1) with K the executed iteration count. The proved ρ = (1 + λ)/2,
+λ = 1 − ηγe^{−R} (u = 8e^{16H} + (n+1)² + 1, θ = log u, γ = e^{−2θ}/(4e^{8H}n u), η = e^{−2θ}/2, R = 4θ + 8H), is
+astronomically close to 1 (1 − λ ≈ 3e-19 at n = 4, H = 0.1) and C is worse (it carries exp(2H(8/(1−λ) + 4)), log₁₀ C ≈
+2.5e18 there; that factor is the proof's, e^{κv} − 1 bounded through v ≤ 2H), so it gives no usable rate. For a fixed K
+`sinkhorn_column_defect_sensitivity` already gives ε C(K) v with a 4^K-type constant; what S5b adds is ρ < 1 uniformly in
+K at a fixed matrix size n (C(n) grows and ρ(n) → 1 with n). Checked
+(`tests/test_streammix.py`, K = 1..5): nonzero and falling by more than 10× per iteration at uniform logits (×ε) and at
+diagonal logits. The measured ρ depends on the logit scale: ≈ 0.06 at scale 0.1 (the replicas' init), ≈ 0.3 at scale 1,
+→ 1 as the range grows. At the executed K = 20 the replica's defect is below fp64 resolution (the gradient floors at
+round-off, ~1e-22, from K ≈ 5).
 
-
-
-*Proof outline* (finite differences, |Z′ − Z| ≤ v; no step found false, but steps 5 and 7 are not written out, so this
-stays conjectured). Notation: X_t post-column states, Y_t = rows(X_t), m = 1/(4e^{8H}), ω_s = 1/(8e^{16H}n); the proved
-floors give r_t, s_t ≥ m ≥ ε and X_ij/r_i ≥ ω_s; θ(u) = log(max u/min u) over all comps.
-1. *Exact pair recursion.* With X_t = x_t A y_t, N_t = (x_t/x′_t ; y′_t/y_t) obeys N_{t+1} = F_t(N_t), each new comp a
-   mediant of the old comp (weight at most w̄ = e^Θ/(e^{−2v} + e^Θ) < 1, the ε leak) and a kernel average; F_t is monotone, 1-homogeneous. The
-   increments are φ_i = log((r′_i+ε)/(r_i+ε)), ψ_j = log((s′_j+ε)/(s_j+ε)), and c′ − c = (ε/σ)(1 − e^{−ψ}), σ ≥ m.
-2. *Lemma J.* If θ(N_b) ≤ Θ: θ(F N_a/F N_b) ≤ θ₀ − log(1 + γ(1 − e^{−θ₀})), θ₀ = θ(N_a/N_b), γ = (1−w̄)(1−w̄′)ω₀ with
-   w̄ = e^Θ/(e^{−2v}+e^Θ), w̄′ = 1/(e^{−Θ−4v}+1), ω₀ = e^{−4v−Θ}ω_s (top/bottom shrink of the ratio hull; Doeblin in step 1).
-3. *Single trajectory.* The pair (X_t, X_{t+1}) has α = 1 and fixed point 1 of every F_t, so its defects decay
-   geometrically; the total-mass identity plus a sign argument gives |log(r_t+ε)|, |log(s_t+ε)| ≤ θ.
-4. *A priori:* θ(N_t, 1) ≤ 9v/g₁ for v ≤ v₀ (J with reference 1).  5. *Increments:* ϑ_t = θ(N_{t+1}/N_t) obeys
-   ϑ_{t+1} ≤ ϑ_t − g(ϑ_t) + ζ_t, ζ_t ≲ (e^{2θ^s_t} − 1)(e^{4v+Θ_v} − 1): the ε leak cancels exactly in the kernel change,
-   leaving the factor v. Written out for the P block only; the R block and the constant 8 are not derived.
-6. *Level lemma.* Σ_j σ_j(e^{ψ_j} − 1) = ε Σ_i ς_i^{−1}(1 − e^{−φ_i}) (total mass of Y) forces |ψ_j| ≤ ϑ_t by signs.
-7. *Rate.* ϑ_t ≤ C₁ v (t+1) max(1−g₁, μ)^t, so any ρ > max(1−g₁, μ); larger v by subdividing the segment. The explicit v₀
-   and "all ϑ_t ≤ 1" are not derived.
-The proved ρ ≈ 1 − g₁ (g₁ ≈ 1e-5 at n = 2, H = 0.2) is uninformative at K = 20; the measured ρ is 0.03–0.1.
-`experiments/spectral_view.py::column_sum_checks` (pinned in `tests/test_spectral_view.py`): the unrolled iteration equals
-`torch_ops.sinkhorn`, the recursion of step 1 and the level lemma hold to 1e-14, and |Δc|/(ε v), computed from the
-defects, is the same at ε = m/2, 1e-3, 1e-6 and falls by more than 5× per iteration. Lemma J and the constant 8 of
-step 5 were probed on random states only (not pinned).
+*Proof* (`Proofs/SinkhornColumnSum.lean`, abstract lemmas in `Proofs/SinkhornMeans.lean`). With X_t the post-column
+iterates, x_t = log(r_t + ε) (row sums r_t of X_t) and y_t = −log(s_t + ε) (column sums s_t of the matrix X_t normalises):
+1. *Means.* y_{t+1} is the harmonic-type mean −log Σ w e^{−a} of (x_t, y_{t,j}) with weights (X_t's column j, ε e^{y_{t,j}}),
+   x_{t+1} the arithmetic-type mean log Σ w e^{a} of (y_{t+1}, x_{t,i}) with weights (rows(X_t)'s row i, ε e^{−x_{t,i}});
+   column sums of X_t are 1 − ε e^{y_t}.
+2. *Contraction.* A weight ≥ γ on one common coordinate (the entry floors of `sinkhorn_executed`) squeezes every new
+   coordinate toward it, so the joint spread contracts: o ↦ log(γ + (1 − γ)e^o) ≤ (1 − γe^{−R})o for o ≤ R.
+3. *Pinning.* Total mass gives Σ_i (e^{x_i} − 1) + ε Σ_j (e^{y_j} − 1) = 0, so (x_t, y_t) takes both signs and
+   |x_t|, |y_t| ≤ spread ≤ 2θλ^t.
+4. *Potentials.* X′_t = X_t e^{lg + β_t − α_t} (lg the softmax log-ratio, |lg| ≤ 2v); (α, β) follow the same round with
+   forcing 2v, so their spread stays ≤ 8v/(1 − λ) uniformly in t.
+5. *Changes.* D_t = (x′_t − x_t, y′_t − y_t) follows the tilted round of D_{t−1} plus a weight change (total variation
+   O(v) by 4) acting on increments of size O(λ^t) (by 3); pinning holds for D too, so |D_t| ≤ M v ρ^t, ρ = (1 + λ)/2.
+6. The column sums differ by ε |e^{y′_K} − e^{y_K}| ≤ ε e^{3θ} |D_K|.
+`experiments/spectral_view.py::column_sum_checks` (pinned in `tests/test_spectral_view.py`): the unrolled iteration
+equals `torch_ops.sinkhorn`, the pair recursion and the level lemma hold to 1e-14, and |Δc|/(ε v), computed from the
+defects, is the same at ε = m/2, 1e-3, 1e-6 and falls by more than 5× per iteration.
 
 **Permutation symmetry does not give exact zero for ε > 0.** The loss is symmetric under row permutations only (identical
 sources; the h_k differ per output), so at symmetric Z the gradient is only constrained to be column-constant, which the
@@ -145,29 +147,11 @@ first-block logits (α_res · random per-copy linear `fn` + base_res) are not sy
 (`tests/test_frontier_replicas.py`).
 
 **Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule bounds the source-constant part at
-SINKHORN_EXECUTED's fixed-size exponent ε + cotangent with the stated coefficient C ρ^(K−1) (`sinkhorn.MARGINAL_CONTRACTION`,
-which also states the ε-independent row-sum analogue; under `Assumptions.sinkhorn_defect_decay` the ε scale minus γ).
-Both marginal defects are upper-bound terms only: `Derivation.attained_grad` leaves them out (findings 2026-10-31).
-When the target below is proved, only the column half of the stated assumption becomes a claim.
-
-**Lean target** (statement only; open, finite-difference form like `sinkhorn_column_defect_sensitivity`):
-```
-theorem sinkhorn_column_sum_sensitivity {n : ℕ} (hn : 1 ≤ n) (H ε : ℝ) (hε : 0 < ε) (hεH : 4 * Real.exp (8 * H) * ε ≤ 1) :
-  ∃ C ρ : ℝ, 0 ≤ C ∧ ρ < 1 ∧ ∀ (K : ℕ) (Z Z' : Fin n → Fin n → ℝ), (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) →
-    ∀ k, |∑ i, Ops.sinkhorn (K + 1) ε Z' i k - ∑ i, Ops.sinkhorn (K + 1) ε Z i k|
-          ≤ ε * C * ρ ^ K * ⨆ i, ⨆ j, |Z' i j - Z i j|
-```
-(ρ, C independent of K, Z, Z'; n may enter C.)
-
-**Lean target** (statement only; open, finite-difference form like `sinkhorn_column_defect_sensitivity`; C, ρ before ε):
-```
-theorem sinkhorn_column_sum_sensitivity {n : ℕ} (hn : 1 ≤ n) (H : ℝ) :
-  ∃ C ρ : ℝ, 0 ≤ C ∧ 0 ≤ ρ ∧ ρ < 1 ∧ ∀ ε : ℝ, 0 < ε → 4 * Real.exp (8 * H) * ε ≤ 1 → ∀ (K : ℕ) (Z Z' : Fin n → Fin n → ℝ),
-    (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) → ∀ v, 0 ≤ v → (∀ i j, |Z' i j - Z i j| ≤ v) → ∀ k,
-      |∑ i, Ops.sinkhorn (K + 1) ε Z' i k - ∑ i, Ops.sinkhorn (K + 1) ε Z i k| ≤ ε * C * ρ ^ K * v
-```
-(`v` replaces the supremum of the sup-norm distance, equivalent for n ≥ 1. Reductions that would feed it: the ε/m²
-Lipschitz bound of s ↦ s/(s + ε), K = 0 from `ratio_softmax`, subdivision of the segment.)
+SINKHORN_EXECUTED's fixed-size exponent ε + cotangent with coefficient C ρ^(K−1) (S5b, proved below;
+`sinkhorn.MARGINAL_CONTRACTION` also states the ε-independent row-sum analogue, not formalised; under
+`Assumptions.sinkhorn_defect_decay` the ε scale minus γ). Both marginal defects are upper-bound terms only:
+`Derivation.attained_grad` leaves them out, on the executed contraction rather than the proved rate (findings
+2026-10-31, "mHC res path").
 
 ## 2. Normalised stream: a pathwise operator-norm reduction of the transport hypothesis
 

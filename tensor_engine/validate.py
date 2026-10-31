@@ -26,12 +26,14 @@ import torch
 import torch.nn.functional as F
 
 from .assumptions import GradientScale
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, mono_max
 from .init_law import InitLaw
-from .onset import forward_sweep, onset
+from .onset import first_block_null, first_block_null_tensors, forward_sweep, onset
 from .primitives import of
 from .primitives.keymask import objective
-from .solve import Derivation, _evaluate, derive_for
+from .roles import blocks as stream_blocks
+# _evaluate: the shipped scales under another gradient scale
+from .solve import Derivation, _evaluate, derive_for, first_block_change
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import EngineOptimizer
@@ -132,7 +134,7 @@ class ConformanceCase:
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
     holds no torch objects), with a tolerance on |measured - engine| and the known, explained deviations
     (``expected``: {(quantity, tensor or parameter name): reason}, or {(axis, quantity, name): reason} for a deviation
-    along one axis only). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
+    along one axis only). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds, step, ...)."""
     graph: object                                   # () -> Graph
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
@@ -345,8 +347,7 @@ def measure_seeds(graph, optimizer, axis: str, ratios, base: dict, base_depth: d
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
-                base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
-                **kwargs) -> list[Check]:
+                base_depth: dict | None = None, **kwargs) -> list[Check]:
     """Compare engine exponents with measured GraphModel slopes along one axis.
 
     Args:
@@ -356,44 +357,73 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
         ratios: At least three scale ratios used for slope fitting.
         base: Base sizes for width-like dimensions.
         base_depth: Base sizes for depth axes.
-        gradient_scale: Init-independent or training-correlated gradient assumption.
         **kwargs: CPU measurement options accepted by :func:`measure`.
 
     Returns:
         A check for every measured tensor and parameter quantity.
 
     Assumptions:
-        Measurements execute :class:`torch_model.GraphModel`; comparison uses the
-        graph's primitive rules and the explicitly selected gradient-scale assumption.
+        Measurements execute :class:`torch_model.GraphModel`; comparison uses the graph's primitive rules, each
+        quantity read at the step it is measured at (`_reading`).
 
-    Gradients are measured at init. ``gradient_scale="init"`` compares them with the engine's init-scale
-    gradients (sums over independent terms, CLT), read off the shipped scales; the default "training" scale assumes
-    training has correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded
-    literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
-    can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
+    Stream starts are recorded literally, whereas onset models a typical layer including earlier residual updates:
+    freezing the stream input can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data = measure_seeds(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
-    return _checks(graph, d, rules, axis, ratios, data, gradient_scale,
-                   positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", 16))
+    step = kwargs.get("step", 1)
+    return _checks(graph, d, rules, axis, ratios, data, before=step - 1, through=step,
+                   positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", 16),
+                   blocks=_graph_blocks(graph, axis, base, base_depth or {}))
 
 
-def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, seq) -> list[Check]:
+def _graph_blocks(graph, axis: str, base: dict, base_depth: dict) -> dict:
+    """`_checks`' ``blocks`` of a `GraphModel` measurement: a block's quantities are recorded in each of its layers."""
+    tensors, params = _block_members(graph)
+
+    def count(stream):
+        return lambda ratio: Shape(base, _ratios(axis, ratio), base_depth).blocks(graph, stream)
+    return {**{("tensor", t): count(s) for t, s in tensors.items()},
+            **{("param", p): count(s) for p, s in params.items()}}
+
+
+def _reading(graph, d: Derivation, step: int) -> Derivation:
+    """The engine's reading of optimizer step ``step``: its gradients (taken at theta_{step-1}) and the change it makes.
+    Before any update a gradient's sums over independent terms add like independent ones (`GradientScale.INIT`, CLT);
+    that training correlates them (`GradientScale.TRAINING`) needs an update to have happened, so it is read from step
+    2 on. The update's size is each rule's mu in either reading: the step is sign-like, as at ``BASE_EPS``. Where the
+    init-scale gradient sits below eps, Adam's first step is eps-damped instead (`damping`); whether it does at a
+    measured size is set by the gradient's constant against eps's, which the exponents do not carry. The derivation's
+    `assumptions.propagation` fixed point is kept (as solve.py, damping.py)."""
+    scale = GradientScale.INIT if step == 1 else GradientScale.TRAINING
+    if scale == d.assumptions.gradient_scale:
+        return d
+    return _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=scale), d.evaluated_factors)
+
+
+def _checks(graph, d, rules, axis, ratios, data, *, before: int, through: int, positions, seq,
+            blocks) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: [value per seed]}}) and compare them with a derivation (shared by
-    both torch executors)."""
+    both torch executors). Forward, grad and param are measured at theta_``before`` and read at step ``before`` + 1;
+    delta is the change made by steps ``before`` + 1 .. ``through``, the largest of their readings' (`_reading`).
+    ``blocks``: ("tensor" | "param", name) -> its number of blocks at a ratio, for the quantities of a stream's
+    repeated block, measured as an RMS over its blocks and compared with the engine's RMS over them
+    (`_block_average`): the first block has no earlier block's write upstream and may read identical copies, the
+    others are typical. The stream tensor itself is compared with the typical prediction: the executors record it
+    differently (`GraphModel` once at the first block's input, a module at each block's end) and a history stack's
+    tensor is not what either records."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
-    grads = d
-    # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, damping.py)
-    if gradient_scale != d.assumptions.gradient_scale:
-        grads = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
-                          d.evaluated_factors)
+    grads = _reading(graph, d, before + 1)
+    # the steps' readings: step 1's, and the training one if a later step is among them
+    changes = [_reading(graph, d, step) for step in {before + 1, max(before + 1, min(through, 2))}]
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
                             dtype=float)) / float(positions.get(axis))
     structural_zero = _structural_zeros(graph)
+    first = None
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -417,23 +447,75 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, s
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":
-            m = d.delta.get(name)
+            m = mono_max(v for c in changes if (v := c.delta.get(name)) is not None)
         else:
             r = grads.params.get(name)
             m = None if r is None else rules[name].multiplier + r.grad
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
+        count = blocks.get(("param" if quantity == "param" else "tensor", name))
+        if count is not None and first is None:
+            first = _first_block(graph, d, grads, rules)
 
-        def local(m):       # the engine's slope over the same range (an envelope's slope can vary along the axis)
-            return float(np.polyfit(np.log(np.array(ratios, dtype=float)),
-                                    [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
-        engine, bound = local(m), None
-        if (quantity, name) in grads.attained_grad:      # None: no attained part, the interval is open below
+        def engine_slope(m, attained=False):
+            # the attained end reads the first block as a typical one unless the first block is predicted zero
+            first_block = None if count is None else first(quantity, name)
+            reference = ([m.value(_ratios(axis, r)) for r in ratios] if count is None else _block_average(
+                m, m if attained and first_block is not None else first_block, count, axis, ratios))
+            if not all(v > 0 for v in reference):
+                raise ValueError(f"{quantity} {name}: the engine predicts zero {reference} along {axis}, measured {ys}")
+            # the engine's slope over the same range (an envelope's slope can vary along the axis)
+            return float(np.polyfit(np.log(np.array(ratios, dtype=float)), np.log(reference), 1)[0])
+        engine, bound = engine_slope(m), None
+        if quantity in ("grad", "param") and (quantity, name) in grads.attained_grad:  # None: open below
             attained = grads.attained_grad[quantity, name]
-            engine, bound = -math.inf if attained is None else local(
-                attained + (rules[name].multiplier if quantity == "param" else ONE)), engine
+            engine, bound = -math.inf if attained is None else engine_slope(
+                attained + (rules[name].multiplier if quantity == "param" else ONE), attained=True), engine
         checks.append(Check(quantity, name, engine, slope, _slope_se(key, [data[r][key] for r in ratios], x), bound))
     return checks
+
+
+def _block_members(graph) -> tuple[dict[str, str], dict[str, str]]:
+    """The stream whose repeated block each block tensor (an op of the block) and each per-layer parameter (every use in
+    one block, not depth-tied) belongs to, by name."""
+    tensors = {op.output.name: stream for stream, block in stream_blocks(graph).items() for op in block.ops}
+    uses: dict[str, set] = {}
+    for op in graph.ops:
+        if op.param is not None:
+            uses.setdefault(op.param.name, set()).add(tensors.get(op.output.name))
+    params = {p: next(iter(streams)) for p, streams in uses.items()
+              if len(streams) == 1 and None not in streams and p not in graph.depth_tied}
+    return tensors, params
+
+
+def _first_block(graph, d: Derivation, grads: Derivation, rules) -> Callable:
+    """(quantity, name) -> the engine's exponent of that quantity in its stream's first block (None: zero): its change
+    with no earlier block's write upstream (`solve.first_block_change`); its gradients flow back from every later block
+    as a typical block's do, except those onset predicts zero there by copy symmetry (`onset.first_block_null`)."""
+    change = first_block_change(d)
+    null_tensors, null_params = first_block_null_tensors(graph), first_block_null(graph)
+
+    def exponent(quantity, name):
+        if quantity == "forward":
+            return d.forward.get(name)          # init scales do not read the stream's accumulated change
+        if quantity == "delta":
+            return change.get(name)
+        if quantity == "grad":
+            return None if name in null_tensors else grads.grad.get(name)
+        return None if name in null_params else rules[name].multiplier + grads.params[name].grad
+    return exponent
+
+
+def _block_average(typical: Mono, first: Mono | None, count: Callable[[float], int], axis: str, ratios) -> list[float]:
+    """The engine's RMS over the recorded blocks at each ratio: the first block's prediction and the typical one for the
+    others (``count(ratio)`` blocks in all), their O(1) constants taken equal (a first-block zero is exact)."""
+    out = []
+    for r in ratios:
+        at = _ratios(axis, r)
+        blocks, t = count(r), typical.value(at)
+        f = 0.0 if first is None else first.value(at)
+        out.append(math.sqrt((f * f + (blocks - 1) * t * t) / blocks))
+    return out
 
 
 class _ModuleRecorder(torch.fx.Interpreter):
@@ -657,20 +739,23 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios: Sequence[float] | Mapping[str, Sequence[float]] = DEFAULT_RATIOS, *,
                        base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, steps: int = 1, device="cpu",
-                       gradient_scale: GradientScale | str = GradientScale.TRAINING,
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN, dtype=None) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
     ``ratios``: size ratios of every axis, or a mapping of the axes that differ (the rest use ``DEFAULT_RATIOS``);
     a stack needs at least 2 blocks, e.g. ``{"depth": (2, 4, 8)}``, and sits at its smallest size while another axis is
-    measured.
-    Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
-    comparison uses a one-step prediction. Top-k selections (keys, routes) are held fixed through the measured passes
-    (`HeldSelection`). A fused op's internals (SDPA scores, a broadcast matmul operand) are measured on its
-    reference path (`fused_reference`): the measured passes execute it, forward and backward, checked equal to the fused
-    op in float64 at each pass (value and one random-cotangent vector-Jacobian product). Quantities neither an FX node
-    nor a reference observes (``Traced.unobservable``: SDPA with dropout, nn.MultiheadAttention's scores) fail
+    measured. The first block of any stack has no in-stack update upstream: an O(1/L) share of the layer average
+    (L = 2, 4, 8), up to about half of the 0.4 tolerance, which the engine's block-averaged reference includes.
+    Probes run in eval mode; steps run in training mode. Forward, gradients and parameter gradients are measured
+    before the first step and delta after all ``steps`` (cumulative), each compared with the engine's reading of the
+    steps it spans (`_checks`). Top-k selections (keys, routes) are held fixed through the measured passes
+    (`HeldSelection`). A stack's quantities are averaged over its blocks and compared with the engine's average over
+    them, whose first block has no earlier block's write upstream. A fused op's internals (SDPA scores, a
+    broadcast matmul operand) are measured on its reference path (`fused_reference`): the measured passes execute
+    it, forward and backward, checked equal to the fused op in float64 at each pass (value and one random-cotangent
+    vector-Jacobian product). Quantities neither an FX node nor a reference observes (``Traced.unobservable``: SDPA
+    with dropout, nn.MultiheadAttention's scores) fail
     explicitly, or with ``allow_unobservable`` are listed in the result's ``unobservable``; any other missing quantity
     always fails. ``init_law``: how `Traced.init_` draws the random parameters. ``dtype``: the precision the module
     runs in (None: as built); a quantity cancelled in exact arithmetic (a copy-symmetric part) is measured at its
@@ -712,8 +797,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
                                base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device,
                                stack_sizes=stack_sizes, init_law=init_law, dtype=dtype)
-        result[axis] = _checks(traced.graph, derivation, rules, axis, executed, data, gradient_scale,
-                               positions=ONE, seq=16)
+        result[axis] = _checks(traced.graph, derivation, rules, axis, executed, data, before=0, through=steps,
+                               positions=ONE, seq=16, blocks=_module_blocks(traced, axis, stack_sizes))
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)
@@ -726,6 +811,19 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         if not result[axis]:
             raise ValueError(f"{axis}: module conformance produced no checks")
     return result
+
+
+def _module_blocks(traced, axis: str, stack_sizes: Mapping[str, int]) -> dict:
+    """`_checks`' ``blocks`` of a module measurement: a stack's quantities are recorded in each of its blocks; the stack
+    along ``axis`` has ``base * ratio`` blocks, the others their ``stack_sizes``."""
+    tensors, params = _block_members(traced.graph)
+    prefix = {f"{p}.stream": p for p in traced.stacks}
+
+    def count(stream):
+        stack_axis = traced.stacks[prefix[stream]]
+        return lambda ratio: round(traced.bases[axis] * ratio) if stack_axis == axis else stack_sizes[stack_axis]
+    return {**{("tensor", t): count(s) for t, s in tensors.items()},
+            **{("param", p): count(s) for p, s in params.items()}}
 
 
 def expected_quantities(graph) -> set[tuple[str, str]]:

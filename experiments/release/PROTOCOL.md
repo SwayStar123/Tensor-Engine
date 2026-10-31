@@ -226,7 +226,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference | on failure |
 |---|---|---|---|
-| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models. Engine and μP: the per-width-doubling log₂ slope of the RMS of every block output, the final residual and the logits lies within ±0.15. SP after 10 steps: the logits' slope is ≥ +0.3. The engine arm also passes `validate.module_conformance` at tolerance 0.4 on both models (widths 128 / 256 / 512, depth 2 / 4 / 8 blocks, experts 4 / 8 / 16, every other stack at 2 blocks; a measurement error fails; change log 2026-10-30). | width-independent RMS (Engine, μP); TP5's prediction that SP Adam updates grow with width (SP) | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
+| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models. Engine and μP: the per-width-doubling log₂ slope of the RMS of every block output, the final residual and the logits lies within ±0.15. SP after 10 steps: the logits' slope is ≥ +0.3. The engine arm also passes `validate.module_conformance` at tolerance 0.4 on both models (widths 128 / 256 / 512, depth 2 / 4 / 8 blocks, experts 4 / 8 / 16, every other stack at 2 blocks; a measurement error fails; the first block has no in-stack update upstream, an O(1/L) bias of up to ~0.2 at L = 2-8; change log 2026-10-30). | width-independent RMS (Engine, μP); TP5's prediction that SP Adam updates grow with width (SP) | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
 | 1a.2 tiny landscape | both models, widths 128 / 256 / 512, depth 2 (Llama 4), 7 lrs, all arms, 2000 steps × B 64 on FineWeb-Edu; `analyze.py` produces every plot and gate table | — (a dry run of the analysis; the numbers are not a claim) | fix the pipeline |
 | 1a.3 GPU resume | on one GPU, deterministic mode: STOP after step 30 and resume gives bit-identical records to the uninterrupted 60-step run (both models); in non-deterministic bf16 mode, the per-step losses agree within 1e-3 relative | the uninterrupted run | fix checkpoint / RNG / data position |
 
@@ -319,6 +319,13 @@ array element when any trainer exits with the checkpoint code.
   measurement error fails. Each check reports its slope's standard error: 3 seeds do not resolve DeepSeek's scalar mHC
   gates. CPU result of `coord.py`'s conformance call: Llama passes; DeepSeek fails (findings 2026-10-30,
   "Release-model conformance").
+- 2026-10-31, before any stage ran: gate 1a.1's `module_conformance` compares a stack quantity, measured as the RMS
+  over the stack's blocks, with the engine's RMS over the same blocks instead of its typical block. Derivation: the
+  measured mean square over L blocks is (f² + (L − 1) t²) / L, with f the first block's prediction (no earlier block's
+  write upstream, `solve.first_block_change`; zero for a gradient onset nulls there by copy symmetry,
+  `onset.first_block_null`) and t the typical block's, their O(1) constants taken equal. A first-block zero gives
+  √((L − 1) / L) t: +0.20 in slope over 2 / 4 / 8 blocks (DeepSeek's first read gate). Tolerance and pass rule unchanged
+  (findings 2026-10-31).
 - 2026-10-31, before any stage ran (proposed by task 38's mHC item; the lead decides when it applies): a gradient the
   engine reports as an upper bound over a smaller attained reading (`Derivation.attained_grad`: a copy-symmetric part
   cancelled up to stated, contracting Sinkhorn marginal defects) is compared as the interval [attained, bound]

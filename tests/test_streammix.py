@@ -303,7 +303,8 @@ def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration():
     fixed = names(regularised)
     assert "declared Sinkhorn iteration growth" not in fixed
     assert "K=7" in fixed["fixed Sinkhorn iteration count"]
-    assert "open Lean target" in fixed["Sinkhorn marginal contraction"]       # the column half's status lives there
+    assert "sinkhorn_column_sum_sensitivity" in fixed["fixed Sinkhorn iteration count"]
+    assert "row sum" in fixed["Sinkhorn marginal contraction"] and "not formalised" in fixed["Sinkhorn marginal contraction"]
     declared = names(regularised, Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2")))
     assert "fixed Sinkhorn iteration count" not in declared
     assert "width: 1/2" in declared["declared Sinkhorn iteration growth"]
@@ -444,7 +445,7 @@ def test_mhc_res_path_conforms_to_the_attained_interval(axis):
     from tensor_engine.validate import conformance
     checks = conformance(conformance_graph(eps=1e-6), ADAM, axis, ratios=(1, 2, 4, 8),
                          base={"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, base_depth={"stream": 2}, batch=4, seq=8,
-                         seeds=4, gradient_scale="init", init_independent_of=())
+                         seeds=4, init_independent_of=())
     res = {(c.quantity, c.name): c for c in checks if c.name in ("W_res", "S_res", "B", "xh")
            and c.quantity in ("grad", "param")}
     assert len(res) == 6

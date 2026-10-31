@@ -43,7 +43,7 @@ def measured(case: P.Case, optimizer_name: str) -> list:
     for op in contractions(case.build()):
         names |= {op.inputs[0].name, op.output.name, op.param.name}
     checks = conformance(case.build(), P.OPTIMIZERS[optimizer_name], "width", ratios=(1, 2, 4, 8), base=base,
-                         base_depth=depth, batch=batch, seq=seq, seeds=3, gradient_scale="init")
+                         base_depth=depth, batch=batch, seq=seq, seeds=3)
     return [[c.quantity, c.name, round(c.measured, 3), round(c.engine, 3)] for c in checks if c.name in names]
 
 

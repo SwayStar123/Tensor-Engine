@@ -5,6 +5,7 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [mHC res path: radial mixing gradient, a second-order attained part, and a float32 floor](findings_log.md#2026-10-31--mhc-res-path-radial-mixing-gradient-a-second-order-attained-part-and-a-float32-floor)
+- [A stack's first block: the gate now predicts the block average; DeepSeek's pre-gate residue is 2 blocks](findings_log.md#2026-10-31--a-stacks-first-block-the-gate-now-predicts-the-block-average-deepseeks-pre-gate-residue-is-2-blocks)
 - [Release-model conformance: Llama conforms, DeepSeek's misses are the step-0 reading and open mHC items](findings_log.md#2026-10-30--release-model-conformance-llama-conforms-deepseeks-misses-are-the-step-0-reading-and-open-mhc-items)
 - [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
