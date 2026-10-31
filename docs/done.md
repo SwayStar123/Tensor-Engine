@@ -2,7 +2,8 @@
 - **No silent failures on the library path (task 28, 2026-10-30).** Correlated operands: each primitive declares what
   its init rules read as independent (`Primitive.dependence`); `provenance.correlated_operands` finds the pairs that share
   a source entry (graph inputs and random-matrix uses, per coordinate, across depth-tied layers and Wᵀ terms); constants
-  on them reject, exponents rest on a stated non-cancellation, growing averages of dependent entries are refused.
+  on them reject (a scalar function of one tensor, e.g. ReLU², gets its Gaussian init moment), exponents rest on a
+  stated non-cancellation, growing averages of dependent entries are refused. Random biases enter init predictions.
   Frontend: refuses op options it cannot represent (div `rounding_mode`, computed norm gains, tensor repeats, a fixed
   projection of a learned value, non-float casts, parametrized modules, unknown layout letters, stacks with other than
   one block, nested stacks); a block's uses of raw inputs are per layer; the `multiplier` marker needs no `fx.wrap`.
