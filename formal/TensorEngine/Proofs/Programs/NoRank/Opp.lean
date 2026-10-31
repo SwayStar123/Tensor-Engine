@@ -24,8 +24,10 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 lemma rankStableOpp_of_rankStableG {K : ℕ} (h : GenX.RankStableG mat tr σ φ ψ K) : RankStableOpp mat tr σ φ ψ K :=
   fun u j huj hjK hm _ h0 => h u j huj hjK hm h0
 
-lemma rankStableOpp_of_noTr {K : ℕ} (htr : ∀ k < K, tr k = false) : RankStableOpp mat tr σ φ ψ K :=
-  fun u j huj hjK _ hne _ => absurd ((htr u (huj.trans hjK)).trans (htr j hjK).symm) hne
+/-- Every matrix used in one orientation only before K (e.g. no transposes): `RankStableOpp` is vacuous. -/
+lemma rankStableOpp_of_oneOrientation {K : ℕ} (h : ∀ u j, u < j → j < K → mat u = mat j → tr u = tr j) :
+    RankStableOpp mat tr σ φ ψ K :=
+  fun u j huj hjK hm hne _ => absurd (h u j huj hjK hm) hne
 
 /-- **Bounded moments under `RankStableOpp`.** -/
 theorem momBdd_of_rankStableOpp (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : ℕ)

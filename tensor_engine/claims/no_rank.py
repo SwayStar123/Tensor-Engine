@@ -21,7 +21,9 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Defs",
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
                                  "TensorEngine.Proofs.Programs.General.X.MMom",
                                  "TensorEngine.Proofs.Programs.NoRank.Rewrite",
-                                 "TensorEngine.Proofs.Programs.NoRank.Witness")
+                                 "TensorEngine.Proofs.Programs.NoRank.Witness",
+                                 "TensorEngine.Proofs.Programs.General.X.MlpDefs",
+                                 "TensorEngine.Proofs.Programs.Degenerate.Defs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _PROGRAM = ("NETSOR⊤+ program (`Programs.GenX.gvarsT` with the input map `Programs.GenX.xM σ φ ψ`): M square n x n "
@@ -79,7 +81,8 @@ NETSOR_MOMENT_MASTER_RANK_OPP = Claim(
                "empirical pivot with probability -> 1. Uses that no later opposite use reads are unconstrained: their "
                "empirical pivots may stay nonzero while the limit pivot is zero (rank instability), e.g. x̃^u = x̃^s + "
                "m v with m -> 0 a moment. (1) `RankStableG` (the hypothesis of `netsor_moment_master_theorem`) implies "
-               "it. (2) Programs without transposes before K satisfy it vacuously. (3) With φ, ψ jointly "
+               "it. (2) Programs in which every matrix is used in one orientation only before K (no transposes, or a "
+               "matrix only ever transposed) satisfy it vacuously. (3) With φ, ψ jointly "
                "pseudo-Lipschitz it implies MomBdd. (4) Hence every degree and every moment converge "
                "(`netsor_moment_master_moments`). Proof of (3), strong induction over the columns: the 2r-th moment of "
                "g^k is bounded by ⟨x̃^k, x̃^k⟩_n and the moments of the opposite-class Gram-Schmidt directions "
@@ -98,7 +101,7 @@ NETSOR_MOMENT_MASTER_RANK_OPP = Claim(
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
   (Programs.GenX.RankStableG mat tr σ φ ψ K → Programs.NoRank.RankStableOpp mat tr σ φ ψ K) ∧
-  ((∀ k < K, tr k = false) → Programs.NoRank.RankStableOpp mat tr σ φ ψ K) ∧
+  ((∀ u j, u < j → j < K → mat u = mat j → tr u = tr j) → Programs.NoRank.RankStableOpp mat tr σ φ ψ K) ∧
   (Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → Programs.NoRank.RankStableOpp mat tr σ φ ψ K →
     Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)) ∧
   (Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → Programs.NoRank.RankStableOpp mat tr σ φ ψ K →
@@ -229,8 +232,43 @@ NETSOR_MOMENT_FACTOR_REWRITE = Claim(
 """,
 )
 
+NETSOR_MLP_SGD_STEP_ALL_DEGREES = Claim(
+    name="netsor_mlp_sgd_step_all_degrees",
+    used_by=("one μP SGD step of an MLP with an n x n hidden matrix at every test degree, with no pivot hypothesis; "
+             "upgrades `netsor_mlp_sgd_step_limit_free` (degree 1, act' bounded)"),
+    statement=("The program of `netsor_mlp_sgd_step_limit` (one μP SGD step of x ↦ ⟨v, act(W act(U x)/√n)⟩_n, "
+               "`Programs.GenX.mlpMat`, `mlpTr`, `mlpPhi`, `mlpPsi`, σ ≡ 1, K = 7: W forward (use 3), Wᵀ on δh2 = "
+               "ℓ'(f) v act'(h2) (use 5), W forward again (use 6)). Hypotheses: act, act' (`dact`) and ℓ' (`dl`) "
+               "Lipschitz. NOT assumed: act' bounded, act ≢ 0, act' ≢ 0, ℓ'(0) ≠ 0 (so ℓ'(f*) = 0 is included: then use "
+               "5 has a zero limit pivot and a nonzero empirical one, read by use 6, outside `RankStableOpp`). Then "
+               "every pseudo-Lipschitz average of every degree of the seven G-vars and every moment (the output after "
+               "the step f' = m7) converge in probability to the limit row map values. Proof: factor ℓ'(m4) out of use "
+               "5 (`netsor_moment_factor_rewrite`); in the rewritten program only uses 3 and 5 precede an opposite use, "
+               "and a zero limit pivot there forces act ≡ 0 (use 3) or act'(L*_33 t) = 0 for all t (use 5; act "
+               "continuous, Gaussian of full support), which makes the executed input exactly 0 at every width; so "
+               "`RankStableOpp` holds and `netsor_moment_master_rank_opp` applies. One step: later steps add sums of "
+               "moment-weighted terms, which the single-factor rewrite does not cover."),
+    terms=(),
+    lean_identity="""
+∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl →
+  (∀ p : ℕ, Programs.StableDeg.ConvDeg p (fun n Ws => Programs.GenX.gvarsT Programs.GenX.mlpMat Programs.GenX.mlpTr
+      (Programs.GenX.xM (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η))
+      n 7 Ws)
+    (Programs.GenX.zG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) 7
+      (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1)
+        (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 7))) ∧
+  ∀ b ≤ 7, Programs.CvP (fun n => Programs.matsLaw 5 n)
+    (fun n Ws => Programs.GenX.momF (Programs.GenX.mlpPsi act dact dl ρ s η)
+      (Programs.GenX.gvarsT Programs.GenX.mlpMat Programs.GenX.mlpTr
+        (Programs.GenX.xM (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η))
+        n 7 Ws) b)
+    (Programs.GenX.momStar Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1)
+      (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 b)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_RANK_OPP,
                              NETSOR_MOMENT_RANK_UNSTABLE_WITNESS, NETSOR_MOMENT_STABLE_ALL_DEGREES,
-                             NETSOR_MOMENT_FACTOR_REWRITE)
+                             NETSOR_MOMENT_FACTOR_REWRITE, NETSOR_MLP_SGD_STEP_ALL_DEGREES)
 
 __all__ = claim_exports(globals())

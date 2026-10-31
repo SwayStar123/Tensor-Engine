@@ -4,6 +4,7 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NoRank
 import TensorEngine.Proofs.Programs.NoRank.Opp
 import TensorEngine.Proofs.Programs.NoRank.Stable
+import TensorEngine.Proofs.Programs.NoRank.MlpStep
 
 open MeasureTheory ProbabilityTheory
 
@@ -15,7 +16,7 @@ theorem netsor_moment_master_moments_identity_holds : netsor_moment_master_momen
 
 theorem netsor_moment_master_rank_opp_identity_holds : netsor_moment_master_rank_opp_identity :=
   fun mat tr σ φ ψ K => ⟨Programs.NoRank.rankStableOpp_of_rankStableG mat tr σ φ ψ,
-    Programs.NoRank.rankStableOpp_of_noTr mat tr σ φ ψ,
+    Programs.NoRank.rankStableOpp_of_oneOrientation mat tr σ φ ψ,
     fun hφ hψ hRS => Programs.NoRank.momBdd_of_rankStableOpp mat tr σ φ ψ hφ hψ K hRS,
     fun hφ hψ hRS => Programs.NoRank.master_rankStableOpp mat tr σ φ ψ hφ hψ K hRS⟩
 
@@ -36,5 +37,8 @@ theorem netsor_moment_factor_rewrite_identity_holds : netsor_moment_factor_rewri
       Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K
         (Programs.NoRank.momBdd_of_rewrite u c ω φ ψ mat tr hu hc hψ'
           (Programs.NoRank.momBdd_of_rankStableOpp mat tr _ _ _ hφ' hψ' K hRS))⟩
+
+theorem netsor_mlp_sgd_step_all_degrees_identity_holds : netsor_mlp_sgd_step_all_degrees_identity :=
+  fun act dact dl ρ s η ha hd hl => Programs.GenX.NoRankMlp.mlp_step_all_degrees act dact dl ρ s η ha hd hl
 
 end TensorEngine

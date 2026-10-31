@@ -11,5 +11,6 @@ namespace TensorEngine
 #print axioms netsor_moment_rank_unstable_witness_identity_holds
 #print axioms netsor_moment_stable_all_degrees_identity_holds
 #print axioms netsor_moment_factor_rewrite_identity_holds
+#print axioms netsor_mlp_sgd_step_all_degrees_identity_holds
 
 end TensorEngine
