@@ -466,6 +466,36 @@ def test_predicted_rms_runs_through_the_new_primitives():
     assert abs(rms["kv_pooled"][0] / measured - 1) < 0.15
 
 
+def _random_bias_pool(overlap: bool):
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph()
+    d, d2, block = g.dim("d", width=1), g.dim("d2", width=1), g.dim("block")
+    values = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d2 if overlap else d, "W")
+    pooled = g.pool(values, g.linear(g.input("y", g.dim("feats2"), encoding="dense"), values.dims, "W_z", zero_init=True),
+                    block, "pooled", overlap=overlap, out=(d,) if overlap else None, zero_init=False)
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    derivation = derive_for(g, ADAM)
+    torch.manual_seed(0)
+    base = {"feats": 16, "feats2": 16, "d": 256, "d2": 512, "block": 4, "classes": 8}
+    return GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, {"width": 1.0}, {}))
+
+
+def test_a_random_pooling_bias_widens_the_logits_of_the_prediction():
+    """The bias differs between a block's slots and is independent of the zero-init logits: i.i.d. logits of its std, so the
+    weights spread and the pooled power rises above the uniform average's (x^2 / n)."""
+    model = _random_bias_pool(overlap=False)
+    with torch.no_grad():
+        _, rec = model(None, record=True, inputs={"x": torch.randn(256, 16, 16), "y": torch.randn(256, 16, 16)})
+    predicted = model.predicted_rms(16)["pooled"][0]
+    assert predicted > 0.5 * 1.01
+    assert rec["pooled"][0].pow(2).mean().sqrt().item() == pytest.approx(predicted, rel=0.03)
+
+
+def test_a_random_bias_on_overlapped_pooling_has_no_init_moment():
+    with pytest.raises(NotImplementedError, match="pooled: .* shares one entry between the two blocks' logits"):
+        _random_bias_pool(overlap=True).predicted_rms(16)
+
+
 # ----- the frontend: a DeepSeek-V4-style compressed-attention block ----------------------------------------------------
 
 class CompressedAttention(nn.Module):

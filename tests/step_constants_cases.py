@@ -258,6 +258,40 @@ def test_attention_transports_a_query_covariance_as_p_t_lambda_p(mask):
     np.testing.assert_allclose(kernel.across_matrix, p.T @ across @ p / scale, rtol=0.0, atol=1e-12)
 
 
+@pytest.mark.parametrize("mask", ["causal", "none"])
+def test_attention_output_correlation_is_a_correlation_in_floating_point(mask):
+    """A ratio bounded by Cauchy-Schwarz stays in [-1, 1] after rounding (act's Mehler map rejects 1 + 1 ulp)."""
+    from tensor_engine.primitives.attend import attend_output_correlation
+
+    for rho in (0.0, 0.18518131602307322, 0.5, 0.9):
+        value = np.full((2, 2), rho) + (1.0 - rho) * np.eye(2)
+        for score_rms in (0.0, 0.5, 1.0):
+            correlation = attend_output_correlation(2, score_rms, value, mask)
+            assert correlation.max() <= 1.0 and correlation.min() >= -1.0, (rho, score_rms, correlation)
+
+
+def test_first_step_runs_through_attention_layer_norm_and_an_activation():
+    """The (sequence 4) correlation attention hands to the next activation's quadrature rounded to 1 + 1 ulp."""
+    graph = Graph()
+    vocab, d = graph.dim("vocab"), graph.dim("d_model", width=1)
+    heads, head_dim, d_ff = graph.dim("heads", width=1), graph.dim("head_dim"), graph.dim("d_ff", width=1)
+    h = graph.stream(graph.linear(graph.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    a = graph.norm(h, "ln_attn", kind="layer")
+    q, k, v = (graph.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    scores = graph.contract(q, k, over=head_dim, name="scores", scale=Mono.of(width=-1))
+    o = graph.attend(graph.softmax(scores, "probs"), v, "attn")
+    h = graph.residual(h, graph.linear(graph.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
+    u = graph.act(graph.linear(graph.norm(h, "ln_mlp", kind="layer"), d_ff, "W_up"), "relu", name="act")
+    h = graph.residual(h, graph.linear(u, d, "W_down"), "res_mlp")
+    graph.loss(graph.linear(graph.norm(h, "ln_f", kind="layer"), vocab, "unembed"))
+    base = {"vocab": 64, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
+    derivation = derive_for(graph, ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM), Shape(base, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
+    constants = step_constants(model, ADAM, batch=2, seq_len=4)
+    assert all(math.isfinite(p.gain) and p.gain > 0 for p in constants.params.values())
+
+
 def _centring(visible):
     """The centring projector Pi_t on each row's visible keys: (rows, keys, keys)."""
     m = visible.astype(float)
@@ -983,6 +1017,26 @@ def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law
     ms = measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=6, init_law=init_law)
     check(sc, ms, {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, tol)
     assert ("orthogonal init maps" in {s.name for s in sc.stated}) == (init_law == "orthogonal")
+
+
+def test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics():
+    """y = relu(h) + b, b an independent Gaussian vector shared by every position: E y^4 adds E b^4 and 6 E x^2 E b^2, and the
+    uses of y share b, so its correlation across positions is the stat's."""
+    graph = Graph()
+    feats, d, out = graph.dim("feats"), graph.dim("d", width=1), graph.dim("out")
+    h = graph.act(graph.linear(graph.input("f", feats, encoding="dense"), d, "W"), "relu", name="a")
+    graph.loss(graph.linear(graph.bias(h, "b", zero_init=False), out, "head"))
+    d_ = derive_for(graph, ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(graph, d_, parameterize(d_, ADAM), Shape({"feats": 64, "d": 4096, "out": 8}, {"width": 1.0}, {}))
+    stat = step_constants(model, ADAM, batch=64, seq_len=4).forward["b"][0]
+    with torch.no_grad():
+        _, rec = model(torch.zeros(64, 4, dtype=torch.long), record=True, inputs={"f": torch.randn(64, 4, 64)})
+    y = rec["b"][0]
+    assert stat.kurt == pytest.approx(y.pow(4).mean().item() / y.pow(2).mean().item() ** 2, rel=0.05)
+    assert stat.kurt == pytest.approx(7.5 / 2.25)
+    offdiagonal = ~np.eye(4, dtype=bool)
+    assert stat.uses.within[offdiagonal] == pytest.approx(stat.rho)
 
 
 def test_gains_are_positive_and_finite_at_two_widths():
