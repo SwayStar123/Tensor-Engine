@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Chain, Elementwise, Momentum, Orthogonal, Transform, Wrapper
+from .calculus import Chain, Elementwise, Momentum, Orthogonal, Transform, Wrapper, _inner
 from .linear_filter import Filter
 
 ADEMAMIX_CLOCK = Stated(
@@ -55,6 +55,7 @@ class AdEMAMix(Wrapper):
             raise ValueError(f"AdEMAMix over {self.inner.name}: the slow EMA is added to an Adam-family numerator")
         if self.memory < 1 or self.warmup < 0:
             raise ValueError(f"AdEMAMix memory {self.memory} (>= 1: the slow EMA) and warmup {self.warmup} (>= 0)")
+        super().__post_init__()
 
     @property
     def name(self):
@@ -112,6 +113,7 @@ class Corrected(Wrapper):
     gain: float = 0.475
     own_assumptions = (MARS_APPROXIMATE,)
     null_from_start = False     # the uncorrected first step is not the stationary prefilter truncated at step 1
+    keeps_row_space = _inner("keeps_row_space")     # the inner's, of the gradient filtered through the correction
 
     @property
     def name(self):

@@ -16,7 +16,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper
+from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _inner
 from .exponents import ONE
 
 RELATIVE_WEIGHT_SCALE = Stated(
@@ -42,9 +42,10 @@ class Relative(Wrapper):
     weight_relative = True
     entrywise = False           # RMS(W) and the normalisation couple the entries
     own_assumptions = (RELATIVE_WEIGHT_SCALE,)
+    keeps_row_space = _inner("keeps_row_space")     # a positive scalar multiple of the inner's step
 
     def __post_init__(self):
-        self._check_memory_class()
+        super().__post_init__()
         if not (0 <= self.floor <= self.ceiling and self.ceiling > 0):
             raise ValueError(f"transform {self.name}: clamp [{self.floor}, {self.ceiling}] is not 0 <= floor <= "
                              "ceiling, ceiling > 0")
