@@ -17,6 +17,7 @@ from tests.step_constants_cases import (
     test_block_and_factored_first_steps_are_their_maps_on_the_draw,
     test_sign_orthogonal_takes_the_sign_outer_product_on_one_use,
     test_post_second_moment_first_step_is_each_block_at_unit_rms,
+    test_an_entry_moment_first_step_is_the_sign_step_with_the_inners_agreement,
     test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms,
     test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps,
     test_shipped_optimizers_take_a_first_step_on_a_multi_position_model,

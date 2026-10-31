@@ -839,6 +839,15 @@ def drawn_step(law: GradientLaw, transform, betas) -> StepResponse:
     return StepResponse(float(np.sum(g * u)), float(np.linalg.norm(u)))
 
 
+def drawn_signs(law: GradientLaw, transform, betas) -> tuple[float, int]:
+    """The signs of a transform's first step Q on the gradient's draw (`drawn_step`): their agreement with G, <G, sign Q>
+    / ||G||_1 (scale-free, so free of the draw's Gaussian magnitudes), and Q's nonzero count."""
+    g, _ = gradient_matrix(law)
+    q = _executed_first(transform, g, betas)
+    l1 = float(np.sum(np.abs(g)))
+    return (float(np.sum(g * np.sign(q))) / l1 if l1 > 0 else 0.0), int(np.count_nonzero(q))
+
+
 def drawn_action(law: GradientLaw, transform, betas) -> float:
     """`Transform.action_ratio` of a drawn step (`drawn_step`): E_u ||U x_u||^2 / (||U||_F^2 E x^2) on the draw's own
     inputs x_u, which carry the uses' correlations. A draw of many i.i.d. uses keeps no inputs: refused."""

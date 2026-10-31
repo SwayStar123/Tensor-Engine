@@ -558,10 +558,17 @@ class PostSecondMoment(Wrapper):
 
     def first_step(self, law, betas):
         """V_1 = (1 - beta) mean_block(Q^2) (zero-initialised, uncorrected), so the step is Q / sqrt(V_1) at eps = 0:
-        each block of the inner's first step Q at unit RMS, over sqrt(1 - beta). Read on the gradient's draw
-        (`drawn_step`)."""
-        from .step_constants import drawn_step
-        return drawn_step(law, self, betas)
+        each block of the inner's first step Q at unit RMS, over sqrt(1 - beta). Per entry that is sign(Q) / sqrt(1 -
+        beta): the gain is a E ||G||_1 / sqrt(1 - beta), a = <G, sign Q> / ||G||_1 the signs' agreement with G read on
+        the gradient's draw (`drawn_signs`; 1 on one use, where a Newton-Schulz inner keeps the rank-one G's signs, so
+        exact there) and E ||G||_1 the law's, which carries its signals' tails; size sqrt(nonzero(Q) / (1 - beta)).
+        Row and column blocks are read on the draw (`drawn_step`)."""
+        from .step_constants import StepResponse, drawn_signs, drawn_step
+        if self.block is not SecondMoment.ENTRY:
+            return drawn_step(law, self, betas)
+        agreement, nonzero = drawn_signs(law, self.inner, betas)
+        scale = 1 / math.sqrt(1 - self._beta(betas))
+        return StepResponse(scale * agreement * law.grad_l1(), scale * math.sqrt(nonzero))
 
     def action_ratio(self, law, betas):
         """Read on the gradient's draw (`drawn_action`): a block rescaling is not the inner's action; a lookup's is 1."""

@@ -1033,7 +1033,7 @@ def test_sign_orthogonal_takes_the_sign_outer_product_on_one_use():
 def test_post_second_moment_first_step_is_each_block_at_unit_rms(block):
     """V_1 = (1 - beta) mean_block(Q^2), uncorrected: the step is each block of Muon's first step Q at unit RMS over
     sqrt(1 - beta), so its size is sqrt(numel / (1 - beta)) whatever the gradient; on one use Q is a positive multiple of
-    G, so the step is G's blocks at unit RMS (on the gradient's draw)."""
+    G, so the row and column steps are G's blocks at unit RMS on the gradient's draw."""
     from tensor_engine.calculus import Orthogonal, SecondMoment
     from tensor_engine.step_constants import gradient_matrix
     from tensor_engine.update_norms import PostSecondMoment
@@ -1042,10 +1042,37 @@ def test_post_second_moment_first_step_is_each_block_at_unit_rms(block):
         step = PostSecondMoment(Orthogonal(), block, beta=0.95).first_step(law, BETAS)
         assert step.fro == pytest.approx(math.sqrt(law.numel / 0.05), rel=1e-9)
         assert 0 < step.gain < step.fro * math.sqrt(law.grad_f2())
-        if uses == 1:
+        if uses == 1 and block != "entry":
             g, _ = gradient_matrix(law)
             u = g / np.sqrt(0.05 * SecondMoment(block).mean(torch.from_numpy(g * g)).numpy())
             assert step.gain == pytest.approx(float(np.sum(g * u)), rel=1e-9)
+
+
+def test_an_entry_moment_first_step_is_the_sign_step_with_the_inners_agreement():
+    """Per entry the step is sign(Q) / sqrt(1 - beta): on one use a Newton-Schulz inner (of G or of Sign(G)) keeps G's
+    signs, so the first step is exactly the sign step's expectation over sqrt(1 - beta), which reads the signals' tails
+    (a heavy-tailed law: kurtosis 8); on several uses the gain is the law's E ||G||_1 times the signs' agreement on the
+    draw, checked against the executed step's signs."""
+    from tensor_engine.calculus import Elementwise, Orthogonal, SecondMoment
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_signs, gradient_matrix
+    from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
+    x, heavy = Stat(1.0), Stat(0.1, abs_mean=0.06, kurt=8.0)
+    one = GradientLaw(16, dense_columns(24, 1, x), 1.0, heavy, 1.0, True, x)
+    sign = Elementwise().first_step(one, BETAS)
+    for inner in (Orthogonal(), SignOrthogonal(rank="one", momentum=0.0)):
+        step = PostSecondMoment(inner, "entry", beta=0.95).first_step(one, BETAS)
+        assert (step.gain, step.fro) == (pytest.approx(sign.gain / math.sqrt(0.05), rel=1e-12),
+                                         pytest.approx(sign.fro / math.sqrt(0.05), rel=1e-12))
+    assert sign.gain == pytest.approx(16 * 0.06 * 24 * Stat(1.0).abs, rel=1e-12)       # E|delta| E|x| per entry
+    law = _law(8, rows=16, cols=24)
+    inner = SignOrthogonal(momentum=0.0)
+    agreement, nonzero = drawn_signs(law, inner, BETAS)
+    g, _ = gradient_matrix(law)
+    q = inner.execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
+    assert 0 < agreement < 1 and agreement == pytest.approx(float(np.sum(g * np.sign(q)) / np.abs(g).sum()))
+    step = PostSecondMoment(inner, SecondMoment.ENTRY, beta=0.95).first_step(law, BETAS)
+    assert step.gain == pytest.approx(agreement * law.grad_l1() / math.sqrt(0.05), rel=1e-12)
+    assert step.fro == pytest.approx(math.sqrt(nonzero / 0.05), rel=1e-12)
 
 
 def test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms():
@@ -1084,19 +1111,18 @@ def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law
     assert ("orthogonal init maps" in {s.name for s in sc.stated}) == (init_law == "orthogonal")
 
 
-@pytest.mark.parametrize("optimizer,tol", [(ADAFACTOR, 0.15), (ADAM_MINI, 0.15), (started_matrices(LAMB), 0.15),
-                                           (started_matrices(LARS), 0.15), (NORMUON, 0.15), (ADAMUON, 0.30),
-                                           (ADEMAMIX, 0.15), (MARS, 0.15)], ids=lambda o: getattr(o, "name", o))
+@pytest.mark.parametrize("optimizer", [ADAFACTOR, ADAM_MINI, started_matrices(LAMB), started_matrices(LARS), NORMUON,
+                                       ADAMUON, ADEMAMIX, MARS], ids=lambda o: o.name)
 @pytest.mark.parametrize("batch", [1, 8])
-def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(optimizer, tol, batch):
-    """The first steps read on the gradient's draw (Adam-mini's blocks, Adafactor on several uses, NorMuon's and
-    AdaMuon's post-step moments) and the closed forms (LAMB, LARS, AdEMAMix, MARS) against the executed step. The draw's
-    entries are Gaussian; AdaMuon's Sign(G) reads their signs and is within 30%."""
+def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(optimizer, batch):
+    """The first steps read on the gradient's draw (Adam-mini's blocks, Adafactor on several uses, NorMuon's rows
+    moment), AdaMuon's entry moment (the law's E ||G||_1 times the draw's sign agreement) and the closed forms (LAMB,
+    LARS, AdEMAMix, MARS) against the executed step, in one band."""
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1)
     check(sc, measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=6),
-          {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, tol)
+          {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, 0.15)
 
 
 def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():

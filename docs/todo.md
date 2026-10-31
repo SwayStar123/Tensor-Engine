@@ -966,10 +966,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       (`SIGN_SHARED_INPUT`; relu MLPs deviate at step 4).
     - AdEMAMix's mixed memory (fixed fast EMA, slow EMA on the horizon) is not a memory class; MARS's exact form and
       global clip are not per-tensor steps.
-    - `drawn_step` (Adam-mini's blocks, Adafactor on several uses, post-step moments, Sign Newton-Schulz, Sinkhorn)
-      draws Gaussian entries: one-use closed forms reading the law's E|delta| and E||x|| would remove its bias on
-      non-Gaussian signals (AdaMuon's readout +38% at one use). Relative's first step on a vector needs the law to
-      carry the stored init RMS (gain / norm laws carry none).
+    - `drawn_step` (Adam-mini's blocks, Adafactor on several uses, row / column post-step moments, Sign Newton-Schulz,
+      Sinkhorn) draws Gaussian entries, blind to heavy-tailed signals (an entry moment reads the law's E ||G||_1
+      instead); one-use closed forms reading the law's E|delta| and E||x|| would remove that bias. Relative's first
+      step on a vector needs the law to carry the stored init RMS (gain / norm laws carry none).
     - The capture ledger bounds each filter from a zero state; MARS's uncorrected first step adds `-gain f_T G_0`, a
       decaying term the ledger states but does not bound.
     - Lean: no claims yet. Candidates: the trust-ratio norm identity, the rank-one exactness of the factored second
