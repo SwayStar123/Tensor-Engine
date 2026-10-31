@@ -434,7 +434,7 @@ def built_parts(d) -> list[BuiltPart]:
                              if o.param is graph.params[name] and through[o.output] is not None
                              and grad[o.output] is not None)
             scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
-        built_ctx, _, built_change, _ = solve._sweep(graph, scaled, a, factors, records=ctx.numeric_records)
+        built_ctx, _, built_change, _ = solve._sweep(graph, scaled, a, factors, numeric_records=ctx.numeric_records)
         built = _size(built_change[x])
         forward, forward_settled = _built_through_opposite_uses(d, use, ctx, fwd, change)
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
@@ -470,7 +470,7 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
     if not injected:
         return None, True
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
-    swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, records=ctx.numeric_records)
+    swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, numeric_records=ctx.numeric_records)
     return _size(via_forward[use.inputs[0]]), swept.settled
 
 

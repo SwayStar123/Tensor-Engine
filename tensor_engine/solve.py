@@ -72,7 +72,7 @@ from .assumptions import (DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_
                           STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
                           attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
-from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray_label
+from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -523,13 +523,14 @@ def _nonpositive(expr: Affine) -> bool:
 
 def _implies(a: Affine, b: Affine) -> bool:
     """``_nonpositive(b - a)`` (``a <= 0`` gives ``b <= 0``), rejecting on the coefficients before the constants."""
+    const = b.const + -a.const      # (the only part that can raise `ScaleTooComplex`)
     gap = dict(b.coeffs)
     for v, c in a.coeffs:
         left = gap.get(v, 0)
         if left < c:                # (a negative coefficient of b - a)
             return False
         gap[v] = left - c
-    return all(c > 0 and _bound(v) for v, c in gap.items() if c) and (b.const + -a.const).le(ONE)
+    return all(c > 0 and _bound(v) for v, c in gap.items() if c) and const.le(ONE)
 
 
 def _pruned(desiderata: list[Desideratum]) -> Pruning:
@@ -933,12 +934,14 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
 def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
            with_desiderata: bool = False) -> Build:
     """`_build`, made once per `derive` call for equal inputs (`_solve_memo`: its `derive` repeats solves at the same
-    scales). The key is every input `_build` reads, the graph by identity (it outlives the call); nothing mutates a
-    `Build`."""
+    scales). The key is every input `_build` reads; nothing mutates a `Build`."""
     memo = _solve_memo.get()
     if memo is None:
         return _build(graph, a, known, zero, grown, with_desiderata)
-    key = ("build", id(graph), a, tuple(known.items()), frozenset(zero), tuple(grown.items()), with_desiderata)
+    # the graph hashes by identity (the key keeps it alive); scales by representation (`Envelope` equality is semantic);
+    # ``a`` holds only `Mono`s (exact equality), strings and enums
+    key = ("build", graph, a, tuple((n, exact_key(v)) for n, v in known.items()), frozenset(zero),
+           tuple((n, exact_key(v)) for n, v in grown.items()), with_desiderata)
     if key not in memo:
         memo[key] = _build(graph, a, known, zero, grown, with_desiderata)
     return memo[key]
@@ -2079,10 +2082,10 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
-    if not couplings:       # a derivation its caller only reads the scales of: no pruning trace to keep
-        return derivation
     desiderata()
     derivation.pruning = pruning[0]
+    if not couplings:
+        return derivation
     evaluators = _gradient_evaluators.get()
     for certificate in _solve_certificates.get() or ():
         if id(certificate) in evaluators or not certificate.point:
@@ -2571,20 +2574,22 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-           injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, records=None):
+           injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None,
+           numeric_records=None):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
     tensors besides the parameters' updates (`provenance.built_parts`). ``forward``: init scales to read instead of
-    propagating them (`state`). ``records``: the graph's numeric records (`_EvalContext`), if computed. Returns the evaluation context (with its issues and deviations), forward scales, changes
-    per channel and the streams' changes."""
+    propagating them (`state`). ``numeric_records``: the graph's numeric records (`_EvalContext`), if computed. Returns
+    the evaluation context (with its issues and deviations), forward scales, changes per channel and the streams'
+    changes."""
     flows = copies.flows(graph)
     deviations = {(t, f.axis): ONE if t.producer is None else None
                   for f in flows for t in graph.tensors.values() if t.name in f.tensors}
     for _ in range(MAX_STREAM_ITERATIONS):
         ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward,
-                                                   records)
-        records = ctx.numeric_records
+                                                   numeric_records)
+        numeric_records = ctx.numeric_records
         found = _trained_deviations(graph, flows, fwd, change, scales, ctx)
         if found == deviations:
             return ctx, fwd, change, streams
@@ -2597,14 +2602,14 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
 
 def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
                    injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None,
-                   records=None):
+                   numeric_records=None):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their fixed point."""
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
     weak = _unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
     for _ in range(MAX_STREAM_ITERATIONS):
-        ctx = _EvalContext(graph, assumptions, factors, records)
-        records = ctx.numeric_records
+        ctx = _EvalContext(graph, assumptions, factors, numeric_records)
+        numeric_records = ctx.numeric_records
         ctx.deviations = deviations
         ctx.weak_params = weak
         fwd, change, updated = _propagate(graph, scales, ctx, streams, injected, forward)

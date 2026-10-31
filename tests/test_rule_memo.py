@@ -1,0 +1,90 @@
+"""`rule_memo`: the memo of change-rule calls inside a derivation or evaluation changes no observable result, and an
+entry is replayed only where everything it read of the context is the same."""
+from types import SimpleNamespace
+
+from tensor_engine import Graph, derive_for, rule_memo, solve
+from tensor_engine.calculus import ADAM
+from tensor_engine.claims.core import claim_terms_used, claims_used
+from tensor_engine.exponents import Envelope, Mono, ONE
+from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.rulelang import semantics
+from tensor_engine.rules import CHANGE_CHANNELS, Assumptions
+
+L = Mono.of(depth=1)
+
+
+def observed(run):
+    """The derivation or evaluation ``run()`` makes, and every observable of it by representation (so order and printing
+    count), with the claim reads and rule branches it recorded."""
+    with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
+        d = run()
+    return d, repr((d.issues, d.forward, d.delta, d.grad, d.stated, claims, terms, sorted(map(repr, branches))))
+
+
+def memo_off(monkeypatch):
+    monkeypatch.setattr(rule_memo, "delta_terms",
+                        lambda compute, op, xs, change, live, frozen, ctx: compute(op, xs, change, live, frozen, ctx))
+
+
+def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeypatch):
+    """The graph's rules read the copy deviations and the free branch multiplier, and the wrong multipliers raise
+    issues (each rule's `require_le`)."""
+    graph = conformance_graph(scale=None)
+    assert [op.output.name for op in graph.free_scales] == ["res"]
+    derived, derivation = observed(lambda: derive_for(graph, ADAM))
+    evaluations = [lambda f=f: solve.evaluate(graph, derived.scales, derived.assumptions, {"res": f})
+                   for f in (ONE, L, L * -1)]
+    with_memo = [derivation] + [observed(run)[1] for run in evaluations]
+    assert "violated" in with_memo[1]
+    memo_off(monkeypatch)
+    assert with_memo == [observed(lambda: derive_for(graph, ADAM))[1]] + [observed(run)[1] for run in evaluations]
+
+
+def fixture():
+    """A free multiplier op, and a rule call that reads it and a copy deviation, raises an issue and counts its runs."""
+    graph = Graph()
+    x = graph.input("x", graph.dim("d", width=1))
+    op = graph.scale(x, None, "s").producer
+    calls = []
+
+    def compute(op, xs, change, live, frozen, ctx):
+        calls.append(1)
+        ctx.emitted = {c: [] for c in CHANGE_CHANNELS}
+        ctx.channel = CHANGE_CHANNELS[0]
+        factor, deviation = ctx.factor(op), ctx.deviation(op.inputs[0], "n")
+        ctx.issue(f"read {factor} and {deviation}")
+        return {c: [factor] for c in CHANGE_CHANNELS}
+
+    def call(factor, deviation):
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None, issues=[],
+                              factor=lambda op: factor, deviation=lambda t, axis: deviation,
+                              issue=lambda message: ctx.issues.append(message))
+        change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
+        terms = rule_memo.delta_terms(compute, op, [ONE], change, None, None, ctx)
+        return terms, ctx.issues
+
+    return calls, call
+
+
+ASSUMPTIONS = Assumptions()
+MONO = Mono.of(width=-1)
+EQUAL_ENVELOPES = (Envelope(((MONO,),)), Envelope(((MONO,), (MONO,))))
+
+
+def test_an_entry_is_replayed_only_where_every_recorded_read_is_the_same():
+    calls, call = fixture()
+    with rule_memo.scope():
+        first = call(L, MONO)
+        assert call(L, MONO) == first and len(calls) == 1               # the same reads: replayed, with its issue
+        assert call(L * -1, MONO)[1] == [f"read {L * -1} and {MONO}"]     # a different multiplier: run again
+        assert call(L, None)[1] == [f"read {L} and None"]                # a different deviation: run again
+        assert len(calls) == 3
+
+
+def test_an_entry_is_not_replayed_for_an_equal_envelope_printed_differently():
+    assert EQUAL_ENVELOPES[0] == EQUAL_ENVELOPES[1] and str(EQUAL_ENVELOPES[0]) != str(EQUAL_ENVELOPES[1])
+    calls, call = fixture()
+    with rule_memo.scope():
+        call(L, EQUAL_ENVELOPES[0])
+        call(L, EQUAL_ENVELOPES[1])
+        assert len(calls) == 2

@@ -1,10 +1,6 @@
-"""A memo of the change rules an evaluation runs (`solve._delta_terms` on a `solve._EvalContext`): its sweeps (every
-stream and copy-deviation round, every built-part re-sweep of `provenance`) call them again on the same inputs.
-
-Scoped to the outermost `solve._derived_propagation` (`scope`), inside which no op, claim or rule set changes. A call is
-replayed only when its key (op, assumptions, copy axis, inputs' scales and changes, parameter scales) and everything else
-it read of the context (multipliers, copy deviations) are the same: an entry keeps its op and assumptions alive, so
-their ids key it."""
+"""A memo of the change rules an evaluation runs (`solve._delta_terms` on a `solve._EvalContext`): its sweeps call them
+again on the same inputs. Scoped to the outermost `solve._derived_propagation` (`scope`), inside which no op, claim or
+rule set changes."""
 from __future__ import annotations
 
 import contextlib
@@ -12,7 +8,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from .claims.core import claim_terms_used, claims_used, log_claim_reads
-from .exponents import Envelope
+from .exponents import exact_key
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS
 
@@ -32,19 +28,12 @@ def scope():
         _MEMO.reset(token)
 
 
-def _exact(v):
-    """``v`` as a key of its representation (`Envelope` equality is semantic: equal envelopes can print differently)."""
-    if isinstance(v, list):
-        return tuple(map(_exact, v))
-    return (Envelope, v.groups) if isinstance(v, Envelope) else v
-
-
 def _frozen(terms: dict) -> tuple:
     return tuple((c, tuple(v)) for c, v in terms.items())
 
 
 def _param(p):
-    return None if p is None else (_exact(p.sigma), _exact(p.mu), _exact(p.grown))
+    return None if p is None else (exact_key(p.sigma), exact_key(p.mu), exact_key(p.grown))
 
 
 class _View:
@@ -64,12 +53,12 @@ class _View:
 
     def factor(self, op):
         value = self.ctx.factor(op)
-        self.reads.append(("factor", (op,), _exact(value)))
+        self.reads.append(("factor", (op,), exact_key(value)))
         return value
 
     def deviation(self, t, axis):
         value = self.ctx.deviation(t, axis)
-        self.reads.append(("deviation", (t, axis), _exact(value)))
+        self.reads.append(("deviation", (t, axis), exact_key(value)))
         return value
 
     def require_le(self, expr, bound, why: str) -> None:
@@ -100,8 +89,7 @@ class _View:
 
 @dataclass(frozen=True)
 class _Entry:
-    op: object                  # kept alive with the assumptions: their ids are in the key
-    assumptions: object
+    assumptions: object         # kept alive: its id is in the key
     reads: tuple
     effects: tuple
     claims: tuple
@@ -114,7 +102,7 @@ class _Entry:
     def holds(self, ctx) -> bool:
         """Whether ``ctx`` gives every read the recorded value."""
         try:
-            return all(_exact(getattr(ctx, name)(*args)) == value for name, args, value in self.reads)
+            return all(exact_key(getattr(ctx, name)(*args)) == value for name, args, value in self.reads)
         except KeyError:        # a multiplier ``ctx`` does not have (`factor`)
             return False
 
@@ -135,8 +123,8 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     if memo is None:
         return compute(op, xs, change, live, frozen, ctx)
     # the rule's arguments; what else it reads of ``ctx`` is checked per entry (`_Entry.holds`)
-    key = (id(op), id(ctx.assumptions), ctx.deviation_axis, _exact(xs),
-           tuple(_exact(change[t][c]) for t in op.inputs for c in CHANGE_CHANNELS), _param(live), _param(frozen))
+    key = (op, id(ctx.assumptions), ctx.deviation_axis, exact_key(xs),
+           tuple(exact_key(change[t][c]) for t in op.inputs for c in CHANGE_CHANNELS), _param(live), _param(frozen))
     entries = memo.setdefault(key, [])
     for entry in entries:
         if entry.holds(ctx):
@@ -151,7 +139,7 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
         ctx.channel = view.channel
         ctx.emitted = view.emitted
     if view.complete:
-        entries.append(_Entry(op, ctx.assumptions, tuple(view.reads), tuple(view.effects), tuple(claims),
+        entries.append(_Entry(ctx.assumptions, tuple(view.reads), tuple(view.effects), tuple(claims),
                               tuple(claim_terms), frozenset(branches), view.channel,
                               _frozen(view.emitted), _frozen(terms)))
     return terms

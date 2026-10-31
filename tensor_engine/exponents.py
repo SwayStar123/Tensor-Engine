@@ -257,6 +257,14 @@ class Envelope:
 Scale = Union[Mono, Envelope]
 
 
+def exact_key(v):
+    """``v`` (a `Scale`, or a list of them) as a key of its representation: `Envelope` equality is semantic, so equal
+    envelopes can print differently."""
+    if isinstance(v, list):
+        return tuple(map(exact_key, v))
+    return (Envelope, v.groups) if isinstance(v, Envelope) else v
+
+
 def mono_max(items: Iterable[Scale]) -> Scale | None:
     """The max of scales on every ray (None for no scales)."""
     groups = [g for x in items for g in _groups(x)]
@@ -532,17 +540,20 @@ class Affine:
     __repr__ = __str__
 
 
+def _ascending(keys: list) -> bool:
+    return all(k < l for k, l in zip(keys, keys[1:]))
+
+
 def _combined(x: Affine, y: Affine, sign: int) -> Affine:
     """``x + sign * y``: a merge of the coefficient lists (`Affine._make` keeps them sorted by variable)."""
     a, b = x.coeffs, y.coeffs
     keys_a = [_VAR_ORDER(v) for v, _ in a]
     keys_b = [_VAR_ORDER(v) for v, _ in b]
     const = x.const + y.const if sign > 0 else x.const - y.const
-    if keys_a != sorted(keys_a) or keys_b != sorted(keys_b):        # a hand-built `Affine`: let `_make` sort
+    if not (_ascending(keys_a) and _ascending(keys_b)):     # a hand-built `Affine` (repeats, disorder): `_make` sorts
         coeffs = dict(a)
-        for v, c in b:
-            c = c if sign > 0 else -c
-            coeffs[v] = coeffs[v] + c if v in coeffs else c
+        for v, c in b if sign > 0 else {v: -c for v, c in b}.items():       # (a repeat in ``y`` of ``x - y``: the last)
+            coeffs[v] = coeffs.get(v, 0) + c
         return Affine._make(const, coeffs)
     out = []
     i = j = 0

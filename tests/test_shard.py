@@ -3,7 +3,7 @@ from itertools import chain
 
 import pytest
 
-from tests.conftest import assign_shards, file_weights
+from tests.conftest import assign_shards, file_weights, merged_times
 
 
 class Collector:
@@ -30,8 +30,7 @@ def files_of(nodeids):
     return {nodeid.split("::", 1)[0] for nodeid in nodeids}
 
 
-@pytest.mark.parametrize("count", [1, 3])
-@pytest.mark.parametrize("selection", [[], ["-m", "not slow"]])
+@pytest.mark.parametrize("count, selection", [(1, []), (3, []), (3, ["-m", "not slow"]), (3, ["-k", "limit"])])
 def test_shards_partition_the_collection_into_whole_files(collect, count, selection):
     full = collect(*selection)
     shards = [collect(*selection, "--shard", f"{index}/{count}") for index in range(1, count + 1)]
@@ -50,3 +49,17 @@ def test_balancing_is_longest_processing_time_with_path_tie_break():
 def test_a_missing_file_weighs_the_median_and_a_stale_entry_is_ignored():
     assert file_weights({"a": 10, "b": 2, "gone": 1000}, ["a", "b", "c"]) == {"a": 10, "b": 2, "c": 6}
     assert file_weights({}, ["a", "b"]) == {"a": 1.0, "b": 1.0}
+
+
+def test_a_file_missing_from_the_table_is_still_assigned_a_shard_at_the_median_weight():
+    weights = file_weights({"a": 10, "b": 2}, ["a", "b", "c"])
+    assert weights["c"] == 6
+    assert assign_shards(weights, 2) == {"a": 0, "c": 1, "b": 1}
+
+
+def test_the_file_times_table_keeps_the_files_that_did_not_run():
+    table = {"tests/test_a.py": 10.0, "tests/test_b.py": 2.0}
+    assert merged_times(table, {"tests/test_c.py": 3.04, "tests/test_a.py": 1.26}) == {
+        "tests/test_a.py": 1.3, "tests/test_b.py": 2.0, "tests/test_c.py": 3.0}
+    assert list(merged_times(table, {"tests/test_0.py": 1.0})) == [
+        "tests/test_0.py", "tests/test_a.py", "tests/test_b.py"]

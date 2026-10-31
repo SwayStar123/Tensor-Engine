@@ -15,7 +15,7 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest                                         # everything, serial
     python -m pytest -m "not lean"                           # no Lean toolchain needed
     python -m pytest --shard 2/3 ...                         # machine 2 of 3: whole files balanced by file_times.json
-    python -m pytest -n 4 --dist loadfile --write-file-times   # whole suite: rewrite tests/file_times.json
+    python -m pytest -n 4 --dist loadfile --write-file-times   # complete run: update tests/file_times.json
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import json
@@ -223,11 +223,16 @@ SLOW = frozenset(f"tests/{name}" for name in (
 def pytest_addoption(parser):
     parser.addoption("--shard", metavar="I/N", help="run the I-th of N file shards (1-based, by file_times.json)")
     parser.addoption("--write-file-times", action="store_true",
-                     help="write tests/file_times.json from this run's durations (whole suite, not with --shard)")
+                     help="merge this run's durations per file into tests/file_times.json (a complete run)")
+
+
+# (flag, option destination) of what makes a run partial; the cache options exist only with the cacheprovider plugin
+PARTIAL_RUN_OPTIONS = (("--shard", "shard"), ("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "maxfail"),
+                       ("--lf", "lf"), ("--ff", "failedfirst"), ("--nf", "newfirst"), ("--sw", "stepwise"))
 
 
 class FileTimes:
-    """Sums the durations of every test report per file and writes them at session end."""
+    """Sums the durations of every test report per file and merges them into the table at session end."""
 
     def __init__(self):
         self.seconds = {}
@@ -236,9 +241,18 @@ class FileTimes:
         file = report.nodeid.split("::", 1)[0]
         self.seconds[file] = self.seconds.get(file, 0.0) + report.duration
 
-    def pytest_sessionfinish(self):
-        table = {file: round(seconds, 1) for file, seconds in sorted(self.seconds.items())}
-        FILE_TIMES.write_text(json.dumps(table, indent=1) + "\n")
+    def pytest_sessionfinish(self, session, exitstatus):
+        if exitstatus in (pytest.ExitCode.INTERRUPTED, pytest.ExitCode.USAGE_ERROR, pytest.ExitCode.INTERNAL_ERROR):
+            session.config.get_terminal_writer().line(
+                f"--write-file-times: {exitstatus.name}, tests/file_times.json not written", yellow=True)
+            return
+        FILE_TIMES.write_text(json.dumps(merged_times(json.loads(FILE_TIMES.read_text()), self.seconds),
+                                         indent=1) + "\n")
+
+
+def merged_times(table, seconds):
+    """``table`` with the entries of the files that ran (``seconds``) replaced, in path order."""
+    return dict(sorted({**table, **{file: round(value, 1) for file, value in seconds.items()}}.items()))
 
 
 def pytest_configure(config):
@@ -250,8 +264,9 @@ def pytest_configure(config):
     if shard is not None:
         parse_shard(shard)
     if config.getoption("write_file_times"):
-        if shard is not None:
-            raise pytest.UsageError("--write-file-times needs the whole suite, not --shard")
+        partial = [flag for flag, dest in PARTIAL_RUN_OPTIONS if getattr(config.option, dest, None)]
+        if partial:
+            raise pytest.UsageError(f"--write-file-times needs a complete run, not {', '.join(partial)}")
         if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes
             config.pluginmanager.register(FileTimes())
 
