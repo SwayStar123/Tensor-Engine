@@ -151,9 +151,21 @@ WEIGHTS_CHANGE = "the weights' change: Adam matches -1 + sigma / sqrt(2 ln N); M
 
 
 def joint_growth(x: Tensor, over: Dim) -> tuple[str, Dim] | None:
-    """(an axis, a dim) along which ``over`` grows together with a dim the logits ``x`` are computed from (its other
-    dims, its producer's inputs'): N growing with the width it is read from (validated: N growing alone)."""
-    sources = [d for d in x.dims[:-1]] + ([d for t in x.producer.inputs for d in t.dims] if x.producer else [])
+    """(an axis, a dim) along which ``over`` grows together with a dim the logits ``x`` are computed from: their other
+    dims and the dims of the inputs of the op that computes them, looking through ops that keep the dims (a bias, a
+    softcap, a norm). N growing with the width it is read from is not validated, N growing alone is."""
+    from . import of
+    sources, pending, seen = list(x.dims[:-1]), [x], set()
+    while pending:
+        tensor = pending.pop()
+        if tensor.producer is None or id(tensor) in seen:
+            continue
+        seen.add(id(tensor))
+        keeps_dims = of(tensor.producer).elementwise or of(tensor.producer).layout_preserving
+        if keeps_dims:
+            pending.extend(tensor.producer.inputs)
+        else:
+            sources.extend(d for source in tensor.producer.inputs for d in source.dims)
     for axis, power in over.size.powers:
         for d in sources:
             if power > 0 and d.size.get(axis) > 0:

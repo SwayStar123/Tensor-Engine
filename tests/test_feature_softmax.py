@@ -200,6 +200,34 @@ def test_a_softmax_over_a_dim_growing_with_the_width_is_refused_by_the_frontend(
     assert str(error.value) == "softmax (over axis 2): feature_softmax softmax: " + JOINT.format("n16", "width", "n16")
 
 
+class _Router(nn.Module):
+    """A biased router whose logits go through an optional softcap before the softmax."""
+
+    def __init__(self, width, experts, softcap=False):
+        super().__init__()
+        self.router, self.out, self.softcap = nn.Linear(width, experts, bias=True), nn.Linear(experts, 3), softcap
+
+    def forward(self, x):
+        logits = self.router(x)
+        return self.out((30 * torch.tanh(logits / 30) if self.softcap else logits).softmax(-1))
+
+
+@pytest.mark.parametrize("softcap", [False, True])
+def test_a_biased_or_softcapped_router_traces_along_the_experts(softcap):
+    """The logits' source dims are those of the contraction, looking through the bias and the cap: `over` is not one."""
+    traced = trace(lambda width, experts: _Router(width, experts, softcap),
+                   lambda m: (torch.randn(2, 3, m.router.in_features),), None, {"x": "BTF"},
+                   axes={"width": (8, 16), "experts": (4, 8)})
+    assert [op.kind for op in traced.graph.ops].count("feature_softmax") == 1
+
+
+def test_a_biased_softmax_over_a_dim_growing_with_the_width_is_still_refused():
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: _Router(width, width), lambda m: (torch.randn(2, 3, m.router.in_features),), (16, 32),
+              {"x": "BTF"})
+    assert str(error.value) == "softmax (over axis 2): feature_softmax softmax: " + JOINT.format("n16", "width", "n16")
+
+
 class _Logits(nn.Module):
     def __init__(self, width, table=False, dim=-1):
         super().__init__()
