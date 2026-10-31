@@ -24,7 +24,7 @@ For each, the execution golden was checked on the Windows reference machine (tra
 |---|---|---|---|
 | #54 | 26 | Integration train 4: #42, #39, #45, #35 | lead self-check, then verify + Windows golden + merge |
 | #37 | 14 | normalised-stream leftovers | reviewed and fixed; train 5 with the leftovers below |
-| #44 | 17 | pathwise precision effects (no longer needs #41) | independent review; train 5 |
+| #44 | 17 | pathwise precision effects (no longer needs #41) | reviewed, fixed, re-reviewed (head 8ad855f); train 5 |
 | #46 | 20 | test suite speed and memory | independent review; train 5 (first) |
 | #48 | 25 | open coefficient certificates (105/121) | independent review; train 5 |
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
@@ -33,12 +33,13 @@ For each, the execution golden was checked on the Windows reference machine (tra
 | #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | lead self-check; train 5; DUAL tied-lr decision |
 | #53 | 35 | CPU transfer evidence (HF Llama, ViT) | lead self-check (de-confounded follow-up, release μP arm fix); train 5 |
 | #40, #41 | 15, 16 | Newton–Schulz linear branch; precision theory | tasks still running |
+| #56 | 22 | attention first-step statistics under masks | original lead crashed; finishing lead running |
 
 Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
 ## Not yet landed
-- **Running:** every task 1–25 has been launched; 12, 13, 19, 21 and 24 are complete. Task 18 (remove the lr-free
-  research) is running; whichever of it and a train lands second merges master first.
+- **Running:** tasks 8 (lint part 2), 18 (remove the lr-free research) and the finish of 22 (#56) were launched
+  2026-10-31 by the orchestrator (8 and 18 had never started); 15, 16 and 23 (#40, #41, #47) are the user's, still running.
 - **Task 26** (integration train 4: #42, #39, #45, #35): running.
 - **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
   part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
@@ -54,6 +55,13 @@ Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in
 - `tests/test_sequence.py:87`: drop the redundant `-0.2 <` lower bound (it would fail once the derived -1/4 holds;
   `kept - null > 0.1` already excludes the CLT reading).
 - One Δattn/attn number everywhere (docstring -0.16, todo/PR -0.15); wrap `docs/formalization.md:707`.
+
+## Train 5 leftovers for #44 (re-review nits)
+- `assumptions.py:~209`: the comment above `ZERO_PRODUCTS` says "none of the kind below"; say zero products need no
+  exact-cancellation or exact-copies assumption, only the finiteness and eps condition.
+- `tests/test_exact_arithmetic.py:~92-112`: make the "not stated elsewhere" check zoo-wide (no `ZERO_PRODUCTS` in any
+  `param_stated` without a delayed first update).
+- The fixer hand-inserted one `docs/formalization_map.md` line; the train's map regeneration must confirm it.
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
