@@ -3058,6 +3058,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             parts.setdefault((t, a), []).extend(values)
     grad: dict[Tensor, Mono | None] = {}
     centered: dict[tuple, Mono | None] = {}
+    radial: dict[str, list[Mono]] = {}           # radial stream -> its updates' write terms (`Primitive.radial_terms`)
     for op in reversed(graph.ops):
         typical = streams.get(stream_of[op]) if op in stream_of else None
         g = mono_max(contributions[op.output] + ([typical] if typical is not None else []))
@@ -3075,8 +3076,14 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             gxs, cxs = rules.backward(op, xs, g, p, factor, ctx.assumptions), [{} for _ in op.inputs]
         else:
             out = {a: centered[(op.output, a)] for a in axes(op.output)}
+            stream = graph.stream_of(op.output).name if primitives.of(op).stream_role == "update" else None
+            # the later streams' terms: those ops come later in the graph, so this sweep has already read them
+            later = None if stream not in symmetry.radial else tuple(
+                t for s in symmetry.radial[stream] for t in radial.get(s, ()))
             gxs, cxs = rules.copy_backward(op, xs, g, p, factor, ctx.assumptions, ctx.numeric_scales,
-                                           symmetry.at(op, fwd[op.output], out))
+                                           symmetry.at(op, fwd[op.output], out, later))
+            if later is not None:
+                radial.setdefault(stream, []).extend(primitives.of(op).radial_terms(op, xs, gxs, ctx.assumptions))
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
             if gx is None:                       # no gradient reaches this input (e.g. a stopped one)
                 continue

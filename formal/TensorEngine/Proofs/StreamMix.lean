@@ -1768,47 +1768,68 @@ theorem hyper_depth_bound_scaling_holds : hyper_depth_bound_scaling := by
 
 /-! ### radial_stream_gradient -/
 
-/-- One block of the telescoping: <G_m, x_m> = <G_(m+1), x_(m+1)> - <G_(m+1), w_m>. -/
-lemma radial_step {d : ℕ} (x G R w : ℕ → Fin d → ℝ) (A : ℕ → Fin d → Fin d → ℝ)
-    (hx : ∀ m i, x (m + 1) i = ∑ j, A m i j * x m j + w m i)
-    (hG : ∀ m j, G m j = ∑ i, A m i j * G (m + 1) i + R m j) (hR : ∀ m, ∑ j, R m j * x m j = 0) (m : ℕ) :
-    ∑ i, G m i * x m i = ∑ i, G (m + 1) i * x (m + 1) i - ∑ i, G (m + 1) i * w m i := by
+/-- Euler's identity for a scale-invariant function: f(t x) = f(x) for t > 0 gives f'(x) x = 0. -/
+lemma euler_scale_invariant {d : ℕ} (f : (Fin d → ℝ) → ℝ) (x : Fin d → ℝ) (f' : (Fin d → ℝ) →L[ℝ] ℝ)
+    (hinv : ∀ t : ℝ, 0 < t → f (t • x) = f x) (hf : HasFDerivAt f f' x) : f' x = 0 := by
+  have hγ : HasDerivAt (fun t : ℝ => t • x) ((1 : ℝ) • x) 1 := (hasDerivAt_id (1 : ℝ)).smul_const x
+  have hf1 : HasFDerivAt f f' ((fun t : ℝ => t • x) 1) := by simpa using hf
+  have hcomp := hf1.comp_hasDerivAt (1 : ℝ) hγ
+  have hconst : HasDerivAt (f ∘ fun t : ℝ => t • x) 0 1 := by
+    refine (hasDerivAt_const (1 : ℝ) (f x)).congr_of_eventuallyEq ?_
+    filter_upwards [lt_mem_nhds (show (0 : ℝ) < 1 by norm_num)] with t ht
+    exact hinv t ht
+  simpa using hcomp.unique hconst
+
+/-- The transported part of one block: <G_(m+1), A_m x_m> = <G_(m+1), x_(m+1)> - <G_(m+1), w_m>. -/
+lemma radial_transport {d : ℕ} (x G w : ℕ → Fin d → ℝ) (A : ℕ → Fin d → Fin d → ℝ) (m : ℕ)
+    (hx : ∀ i, x (m + 1) i = ∑ j, A m i j * x m j + w m i) :
+    ∑ i, G (m + 1) i * ∑ j, A m i j * x m j = ∑ i, G (m + 1) i * x (m + 1) i - ∑ i, G (m + 1) i * w m i := by
+  rw [← Finset.sum_sub_distrib]
+  exact Finset.sum_congr rfl fun i _ => by rw [hx i]; ring
+
+/-- A block whose readers' part is orthogonal to its state: <G_m, x_m> = <G_(m+1), A_m x_m>. -/
+lemma radial_step {d : ℕ} (x G R : ℕ → Fin d → ℝ) (A : ℕ → Fin d → Fin d → ℝ) (m : ℕ)
+    (hG : ∀ j, G m j = ∑ i, A m i j * G (m + 1) i + R m j) (hR : ∑ j, R m j * x m j = 0) :
+    ∑ i, G m i * x m i = ∑ i, G (m + 1) i * ∑ j, A m i j * x m j := by
   have h1 : ∑ j, G m j * x m j = ∑ j, (∑ i, A m i j * G (m + 1) i) * x m j + ∑ j, R m j * x m j := by
     rw [← Finset.sum_add_distrib]
-    exact Finset.sum_congr rfl fun j _ => by rw [hG m j]; ring
-  rw [h1, hR m, add_zero, ← Finset.sum_sub_distrib]
-  calc ∑ j, (∑ i, A m i j * G (m + 1) i) * x m j
-      = ∑ i, G (m + 1) i * ∑ j, A m i j * x m j := by
-        simp_rw [Finset.sum_mul, Finset.mul_sum]
-        rw [Finset.sum_comm]
-        exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
-    _ = ∑ i, (G (m + 1) i * x (m + 1) i - G (m + 1) i * w m i) :=
-        Finset.sum_congr rfl fun i _ => by rw [hx m i]; ring
+    exact Finset.sum_congr rfl fun j _ => by rw [hG j]; ring
+  rw [h1, hR, add_zero]
+  simp_rw [Finset.sum_mul, Finset.mul_sum]
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
 
 theorem radial_stream_gradient_identity_holds : radial_stream_gradient_identity := by
-  refine ⟨fun d f x f' hinv hf => ?_, fun d L x G R w A hx hG hR hL l hl => ?_⟩
-  · have hγ : HasDerivAt (fun t : ℝ => t • x) ((1 : ℝ) • x) 1 := (hasDerivAt_id (1 : ℝ)).smul_const x
-    have hf1 : HasFDerivAt f f' ((fun t : ℝ => t • x) 1) := by simpa using hf
-    have hcomp := hf1.comp_hasDerivAt (1 : ℝ) hγ
-    have hconst : HasDerivAt (f ∘ fun t : ℝ => t • x) 0 1 := by
-      refine (hasDerivAt_const (1 : ℝ) (f x)).congr_of_eventuallyEq ?_
-      filter_upwards [lt_mem_nhds (show (0 : ℝ) < 1 by norm_num)] with t ht
-      exact hinv t ht
-    simpa using hcomp.unique hconst
-  · have tele : ∀ k l, ∑ i, G l i * x l i
-        = ∑ i, G (l + k) i * x (l + k) i - ∑ m ∈ Finset.Ico l (l + k), ∑ i, G (m + 1) i * w m i := by
-      intro k
-      induction k with
-      | zero => intro l; simp
-      | succ k ih =>
-        intro l
-        have e : l + 1 + k = l + (k + 1) := by omega
-        rw [radial_step x G R w A hx hG hR l, ih (l + 1), e,
-          Finset.sum_eq_sum_Ico_succ_bot (show l < l + (k + 1) by omega)]
-        ring
-    obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le hl
-    rw [tele k l, hL]
+  refine ⟨fun d f x f' hinv hf => euler_scale_invariant f x f' hinv hf,
+    fun d L x G R w A f f' hx hG hinv hf hR hL l hl => ?_⟩
+  have hRx : ∀ m, m < L → ∑ j, R m j * x m j = 0 := fun m hm => by
+    rw [← hR m hm (x m)]
+    exact euler_scale_invariant (f m) (x m) (f' m) (hinv m hm.le) (hf m hm.le)
+  have hLx : ∑ i, G L i * x L i = 0 := by
+    rw [← hL (x L)]
+    exact euler_scale_invariant (f L) (x L) (f' L) (hinv L le_rfl) (hf L le_rfl)
+  have block : ∀ m, m < L → ∑ i, G m i * x m i
+      = ∑ i, G (m + 1) i * x (m + 1) i - ∑ i, G (m + 1) i * w m i := fun m hm => by
+    rw [radial_step x G R A m (hG m hm) (hRx m hm), radial_transport x G w A m (hx m hm)]
+  have tele : ∀ k l, l + k ≤ L → ∑ i, G l i * x l i
+      = ∑ i, G (l + k) i * x (l + k) i - ∑ m ∈ Finset.Ico l (l + k), ∑ i, G (m + 1) i * w m i := by
+    intro k
+    induction k with
+    | zero => intro l _; simp
+    | succ k ih =>
+      intro l hk
+      have e : l + 1 + k = l + (k + 1) := by omega
+      rw [block l (by omega), ih (l + 1) (by omega), e,
+        Finset.sum_eq_sum_Ico_succ_bot (show l < l + (k + 1) by omega)]
+      ring
+  have whole : ∀ l, l ≤ L → ∑ i, G l i * x l i = -∑ m ∈ Finset.Ico l L, ∑ i, G (m + 1) i * w m i := by
+    intro l hl
+    obtain ⟨k, hk⟩ := Nat.exists_eq_add_of_le hl
+    rw [tele k l (by omega), ← hk, hLx]
     ring
+  refine ⟨whole l hl, fun hlt => ?_⟩
+  rw [radial_transport x G w A l (hx l hlt), whole (l + 1) hlt, Finset.sum_eq_sum_Ico_succ_bot hlt]
+  ring
 
 theorem radial_stream_gradient_scaling_holds : radial_stream_gradient_scaling := by
   intro N ω γ hN

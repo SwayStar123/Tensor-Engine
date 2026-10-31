@@ -10,10 +10,12 @@ copy-constant part, a source-constant part <γ_k, mean X> (reaches the logits on
 ε C ρ^(K-1), S5b), a target-constant part <mean g, δ_j> (only through its row sums: C ρ^(K-1), ε-independent; at K = 20
 both are below 1e-16) and the doubly centered part <γ_k, δ_j>, second order. Executed (float64, `test_streammix.py`): the
 row and column parts contract per iteration, the doubly centered part does not.
-- **Radial mixing gradient (init reading).** A stream read only through scale-invariant readers has <G_l, X_l> = -Σ_(m>l)
-  <G_(m+1), write_m> (Euler + telescoping, Lean `radial_stream_gradient_identity_holds`; executed to 1e-12). The
-  engine reads the mixing's copy-constant part as that depth sum (independent at init: √L · L^-1), not as √count g X:
-  `B` (`sinkhorn*`) along depth L^-1/2 (was L^0; measured -0.48 small graph, -0.50 DeepSeek).
+- **Radial mixing gradient (init reading).** A stream read only through scale-invariant readers has <G_l, X_l> = -Σ_(m≥l)
+  <G_(m+1), write_m>, and <G_(l+1), M^T X_l> the same (Euler + telescoping, Lean `radial_stream_gradient_identity_holds`;
+  executed to 1e-12; up to a norm's relative eps). A stream continuing into another (DeepSeek's encoder into its
+  decoder) sums the later stream's writes too. The engine reads the mixing's copy-constant part as that sum, the terms
+  adding independently at init (stated, not proved: √L · L^-1), not as √count g X: `B` (`sinkhorn*`) along depth L^-1/2
+  (was L^0; measured -0.48 small graph, -0.50 DeepSeek).
 - **Attained interval.** The raw Sinkhorn gradient is no longer kept: the logits' bound is the backward of the
   source-centered part plus the column defect at eps + cotangent (SINKHORN_EXECUTED's fixed-size exponent, coefficient
   C ρ^(K-1)). `Derivation.attained_grad` is the reading without the contracting marginal defects (`MixingBound.
