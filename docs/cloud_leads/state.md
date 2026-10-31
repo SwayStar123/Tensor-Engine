@@ -26,9 +26,9 @@ For each, the execution golden was checked on the Windows reference machine (tra
 | #37 | 14 | normalised-stream leftovers | reviewed and fixed; train 5 with the leftovers below |
 | #44 | 17 | pathwise precision effects (no longer needs #41) | reviewed, fixed, re-reviewed (head 8ad855f); train 5 |
 | #46 | 20 | test suite speed and memory | independent review; train 5 (first) |
-| #48 | 25 | open coefficient certificates (105/121) | independent review; train 5 |
+| #48 | 25 | open coefficient certificates (105/121) | reviewed, two fix rounds (head 5c99976); train 5 |
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
-| #50 | 31 | cited trained-network theorems tied to rules | lead self-check; train 5 |
+| #50 | 31 | cited trained-network theorems tied to rules | self-check done (head 152600c5); train 5 |
 | #51 | 32 | TP Master Theorem part 2 (stacked on #35) | lead self-check; train 5 after #54 |
 | #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | lead self-check; train 5; DUAL tied-lr decision |
 | #53 | 35 | CPU transfer evidence (HF Llama, ViT) | lead self-check (de-confounded follow-up, release μP arm fix); train 5 |
