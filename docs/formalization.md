@@ -419,8 +419,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   tensor in several slots), change channels (`change_graph_sound`; linear's emitted local term). The model's
   `deltaChannels` equals `solve._delta_terms` (differential test)
 - [x] **Four change channels (P0.7.4 depth coherence, P0.8.4 (A)).** The Lean model has the engine's PROP and
-  PROP_GROWN as separate channels: `acting` / `actingClaim` route a map's init and grown parts (`actingRoutes`, shared
-  with the hand-written kinds' `parameterDxTerms`), `require` carries its bound, `deltaChannels` runs the four channels
+  PROP_GROWN as separate channels: `acting` / `actingClaim` route a map's init and grown parts (`actingRoutes`),
+  `require` carries its bound, `deltaChannels` runs the four channels
   and `Sweep.lean` carries both stream values; prop_grown is read aligned over depth, so residual's grown-map response
   (`GROWN_RESPONSE`, its near-identity requirement) is generated and checked. The differential test compares every
   query exactly in all four channels. The trained stacks (`TrainedDeep`, `TrainedStack`) read the stream's whole

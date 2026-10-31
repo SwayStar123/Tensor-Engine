@@ -119,14 +119,11 @@ theorem kr_actOn (channel : String) (init grown : List Nat) (d : Bool) (cs : Lis
   obtain ⟨a, b⟩ := rt
   exact kr_foldlM _ (fun _ x => kr_bind (kr_route _ _) fun _ => kr_pure _) _ _
 
-theorem kr_parameterDxTerms (channel : String) (init grown : List Exp) (d : Bool) :
-    KR (parameterDxTerms channel init grown d) := kr_actOn _ _ _ _ _
-
 /-- Discharge a `KR` goal by structure. -/
 macro "kr_tac" : tactic => `(tactic| repeat' (first
   | exact kr_pure _ | exact kr_throw _ | exact kr_need _ _ | exact kr_requireLe _ _ | exact kr_present _ _
   | exact kr_exponent _ _ | exact kr_lift _ | exact kr_emit _ _ | exact kr_requireAll _ _ | exact kr_emitAll _ _
-  | exact kr_oneTerm _ | exact kr_parameterDxTerms _ _ _ _
+  | exact kr_oneTerm _
   | refine kr_bind ?_ (fun _ => ?_) | refine kr_ite _ ?_ ?_ | refine kr_map _ ?_ | refine kr_mapM _ (fun _ => ?_) _
   | refine kr_forIn _ _ _ (fun _ _ => ?_) | refine kr_foldlM _ (fun _ _ => ?_) _ _ | split
   | assumption | dsimp only))

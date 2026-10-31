@@ -49,10 +49,6 @@ def actOn (channel : String) (init grown : List Nat) (decorrelates : Bool) (comp
   components.foldlM (init := []) fun out (i, ts) => do
     return out ++ (← route (if init.contains i then toInit else if grown.contains i then toGrown else none) ts)
 
-/-- `rules.parameter_dx_terms`: a hand-written rule's init and grown parts, acted as the two components of `actOn`. -/
-def parameterDxTerms (channel : String) (init grown : List Exp) (decorrelates : Bool) : RuleM (List Exp) :=
-  actOn channel [0] [1] decorrelates [(0, init), (1, grown)]
-
 /-- `rules._structure`: the parameter's update structure (`dict(structures)`: the last entry of a name wins). -/
 def structureOf (op : OpInfo) (a : Assumptions) : RuleM String := do
   let name ← need op.paramName "op.param"
@@ -110,10 +106,6 @@ def sumOpt (parts : List (Option Exp)) : Option Exp :=
 
 /-- `rules._keep`. -/
 def keep (terms : List (Option Exp)) : List Exp := terms.filterMap id
-
-/-- `rules._pick`: the coherent (training) term or the independent (CLT) one. -/
-def pick (terms : List Exp) (a : Assumptions) : RuleM Exp :=
-  need (if a.gradientScale == "training" then terms[0]? else terms[1]?) "a picked term"
 
 /-- Whether the sum over copies named `name` has a common part (`Assumptions.copy_common`; underived: every sum does). -/
 def copyCommonAt (a : Assumptions) (name : String) : Bool :=

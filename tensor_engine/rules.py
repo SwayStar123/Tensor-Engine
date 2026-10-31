@@ -314,13 +314,6 @@ def route(ctx: Context, terms: list, to: Channel | None) -> list:
     return []
 
 
-def parameter_dx_terms(ctx: Context, init: list, grown: list, decorrelates: bool) -> list:
-    """The init and grown terms of a parameter map acting on an input change kept in ``ctx.channel``; the others are
-    emitted to their channels (`acting_routes`)."""
-    to_init, to_grown = acting_routes(ctx.channel, decorrelates)
-    return route(ctx, init, to_init) + route(ctx, grown, to_grown)
-
-
 def _present(claim, **inputs) -> list:
     """The claim's exponent terms whose inputs are all present (None: no change in this channel)."""
     return _present_terms(claim, range(len(claim.terms)), **inputs)
@@ -345,12 +338,6 @@ def broadcast_mean(a: "Assumptions", op: Op):
     if mean.exponent is None or (mean.training_only and a.gradient_scale == GradientScale.INIT):
         return None
     return mean.exponent
-
-
-def _pick(terms: list, a: "Assumptions", op: Op):
-    """Read a broadcast parameter sum from its graph-derived per-use mean."""
-    mean = broadcast_mean(a, op)
-    return terms[1] if mean is None else (terms[0] + mean).max(terms[1])
 
 
 def _product_delta(a, da, b, db, gain: Mono) -> list:

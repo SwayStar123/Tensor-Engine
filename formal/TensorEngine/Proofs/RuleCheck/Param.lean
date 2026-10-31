@@ -38,7 +38,7 @@ theorem param_activation_shortconv_sound (op : OpInfo) (hk : op.kind = "shortcon
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact upper_of_val_eq (upper_of_single (upper_mul hg hx h0.1 h0.2) K hid (nonneg_mul h0.1 h0.2)) (by simp)
 
-/-- The broadcast sum's pick (`rules._pick`): the independent term when the use's mean vanishes, else the larger of
+/-- The broadcast sum's pick (`rulelang.broadcast_pick`): the independent term when the use's mean vanishes, else the larger of
     it and the coherent term shifted by the mean. -/
 theorem upper_pick (hr : ∀ a, 0 ≤ r a) {u0 u1 qm : ℝ → ℝ} {t0 t1 : Exp} {mean : Option Exp}
     (h0 : Upper A r u0 t0) (h1 : Upper A r u1 t1) (hm : OptScale A r qm mean) (n0 : Nonneg u0) (nm : Nonneg qm)
