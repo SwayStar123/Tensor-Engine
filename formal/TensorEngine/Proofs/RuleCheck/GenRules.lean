@@ -42,9 +42,9 @@ def residualFactor (op : OpInfo) (p : Option ParamScales) (factor : Exp) : RuleM
     return factor.add (← need p.sigma "the step's sigma")
   return factor
 
-/-- `primitives.concat.FORWARD` on parts each present or absent (its change rule reads the changes): each present
-    part contributes claims.CONCAT_FORWARD's term at the dominant input size, which is computed only if a part is
-    present (`concat_forward_eq`, `concat_delta_eq` in `Concat.lean`). -/
+/-- A proof-side restatement of the generated rule `primitives.concat.FORWARD` on parts each present or absent (its
+    change rule reads the changes): each present part contributes claims.CONCAT_FORWARD's term at the dominant input
+    size, which is computed only if a part is present (`concat_forward_eq`, `concat_delta_eq` in `Concat.lean`). -/
 def concat (op : OpInfo) (parts : List (Option Exp)) : RuleM (List Exp) := do
   let present := (parts.zip op.inputSizes).filterMap fun (part, size) => part.map fun x => (x, size)
   if present.isEmpty then return []

@@ -170,7 +170,7 @@ def Expr.emitFree : Expr → Bool
   | .case _ cases => cases.emitFree
   | .updateGains fi fo _ positions rank => fi.emitFree && fo.emitFree && positions.emitFree && rank.emitFree
   | .propagationGain fi fo share => fi.emitFree && fo.emitFree && share.emitFree
-  | .input _ | .change _ | .var _ | .item _ | .attr _ | .unit | .none | .ref _ | .fail _ => true
+  | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .ref _ | .fail _ => true
 
 def Args.emitFree : Args → Bool
   | .nil => true
@@ -193,13 +193,17 @@ theorem ke_envVar (env : Env) (v : Var) : KE (env.var v) := by
   cases v <;> simp only [Env.var] <;> ke_tac
   all_goals first | exact ke_broadcastMeanOf _ _ | exact ke_dominantInputSize _
 
-theorem ke_itemRead (env : Env) (r : ItemRead) : KE (env.itemRead r) := by
-  cases r <;> simp only [Env.itemRead, Env.currentItem] <;> ke_tac
+theorem ke_itemRead (env : Env) (i : Nat) (r : ItemRead) : KE (env.itemRead i r) := by
+  cases r <;> simp only [Env.itemRead] <;> ke_tac
 
 theorem ke_envStr (env : Env) (s : Str) : KE (env.str s) := by
   cases s with
   | lit s => exact ke_pure _
-  | var v => cases v <;> first | exact ke_structureOf _ _ | exact ke_pure _
+  | var v =>
+    cases v <;> first
+      | exact ke_structureOf _ _
+      | exact ke_pure _
+      | exact ke_bind (ke_need _ _) fun _ => ke_need _ _
 
 theorem ke_claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
     KE (claimTerms c args present) := by
@@ -224,7 +228,14 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
   | .input i, _ => by simp only [eval]; ke_tac
   | .change i, _ => by simp only [eval]; ke_tac
   | .var v, _ => by simp only [eval]; exact ke_envVar env v
-  | .item r, _ => by simp only [eval]; exact ke_itemRead env r
+  | .item r none, _ => by
+    simp only [eval]
+    exact ke_bind (ke_need _ _) fun i => ke_itemRead env i r
+  | .item r (some name), _ => by
+    simp only [eval]
+    split
+    · exact ke_itemRead env _ r
+    · exact ke_pure _
   | .each first body, h => by
     simp only [Expr.emitFree] at h
     simp only [eval]

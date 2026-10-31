@@ -463,7 +463,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forward_contract_init_sound",
     "forward_contract_self_sound", "forward_softmax_sound", "forward_attend_sound", "forward_lerp_sound",
     "concat_run", "concat_sound", "concat_forward_eq", "concat_delta_eq", "concat_delta_absent",
-    "concat_backward_init_eq", "concat_backward_training_eq",
+    "concat_backward_init_eq", "concat_backward_training_eq", "forwardPrim_concat_run", "backward_concat",
+    "delta_concat_eval",
     # forward, from the proven claim identities themselves
     "forward_linear_init_of_claim", "forward_linear_coherent_of_claim",
     # delta, per op

@@ -191,15 +191,19 @@ theorem kr_envStr (env : Env) (s : Str) : KR (env.str s) := by
   have := kr_structureOf
   cases s with
   | lit s => exact kr_pure _
-  | var v => cases v <;> first | exact kr_structureOf _ _ | exact kr_pure _
+  | var v =>
+    cases v <;> first
+      | exact kr_structureOf _ _
+      | exact kr_pure _
+      | exact kr_bind (kr_need _ _) fun _ => kr_need _ _
 
 theorem kr_envVar (env : Env) (v : Var) : KR (env.var v) := by
   have := kr_rankOf
   cases v <;> simp only [Env.var] <;> kr_tac
   all_goals first | exact kr_broadcastMeanOf _ _ | exact kr_dominantInputSize _
 
-theorem kr_itemRead (env : Env) (r : ItemRead) : KR (env.itemRead r) := by
-  cases r <;> simp only [Env.itemRead, Env.currentItem] <;> kr_tac
+theorem kr_itemRead (env : Env) (i : Nat) (r : ItemRead) : KR (env.itemRead i r) := by
+  cases r <;> simp only [Env.itemRead] <;> kr_tac
 
 theorem kr_claimValue (c : Claim) (name : String) : KR (c.value name) := by
   unfold Claim.value
@@ -233,7 +237,14 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .input i => by simp only [eval]; kr_tac
   | .change i => by simp only [eval]; kr_tac
   | .var v => by simp only [eval]; exact kr_envVar env v
-  | .item r => by simp only [eval]; exact kr_itemRead env r
+  | .item r none => by
+    simp only [eval]
+    exact kr_bind (kr_need _ _) fun i => kr_itemRead env i r
+  | .item r (some name) => by
+    simp only [eval]
+    split
+    · exact kr_itemRead env _ r
+    · exact kr_pure _
   | .each first body => by
     simp only [eval]
     exact kr_foldlM _ (fun _ i => kr_bind (kr_eval { env with item := some i } body) fun _ => kr_pure _) _ _

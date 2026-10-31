@@ -66,9 +66,10 @@ theorem backward_contract_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
       nlinarith [le_max_left K 0, le_max_right K 0]
 
 /-- `backward` of the attention average: claims.ATTEND_BACKWARD_PROBS to the weights (dp_qk = Σ_c g_qc v_kc over
-    the D = N^(out - p) coordinates the output has and the weights lack: K (D² qg qvm + D qg qv)) and claims.ATTEND_BACKWARD_VALUES to the values
-    (dv_kc = Σ_q g_qc p_qk over the T = N^keys queries: K (T² qw qgm + T qw qg)), each common part of the model's
-    scale (`hvm`, `hgm`: the coherence assumptions). -/
+    the D = N^(out - p) value dims: the output has v's dims, so its size over the weights' is the count of value
+    dims dp sums over: K (D² qg qvm + D qg qv)) and claims.ATTEND_BACKWARD_VALUES to the values (dv_kc = Σ_q g_qc p_qk
+    over the T = N^keys queries: K (T² qw qgm + T qw qg)), each common part of the model's scale (`hvm`, `hgm`: the
+    coherence assumptions). -/
 theorem backward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "attend") (a : Assumptions)
     (ps kx e1 e2 g w v : Exp) (hps : op.inputSizes[0]? = some ps) (hkeys : op.keys = some kx)
     (he1 : effectiveCount (op.outputSize.sub ps) (if a.gradientScale = "training" then "aligned" else "independent")

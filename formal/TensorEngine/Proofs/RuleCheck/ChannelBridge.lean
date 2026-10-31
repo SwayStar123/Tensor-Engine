@@ -239,7 +239,7 @@ theorem delta_concat_eval (op : OpInfo) (hk : op.kind = "concat") (xs : List Exp
     change is missing. -/
 theorem delta_concat_run (op : OpInfo) (hk : op.kind = "concat") (tot : Exp) (htot : dominantInputSize op = pure tot)
     (xs : List Exp) (dxs : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
-    delta op xs dxs p ctx = if op.inputSizes.length ≤ dxs.length then concat op dxs else throw s!"missing {"dxs[i]"}" := by
+    delta op xs dxs p ctx = if op.inputSizes.length ≤ dxs.length then concat op dxs else throw "missing dxs[i]" := by
   rw [delta_concat_eval op hk]
   exact concat_delta_eq { op, xs, dxs, p, ctx } tot htot
 

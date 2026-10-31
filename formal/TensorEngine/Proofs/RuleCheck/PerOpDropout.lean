@@ -28,7 +28,8 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- The noise channels (`rules.NOISE_CHANNELS`) the generated dropout change rule (`Gen.dropout`) masks a change in. -/
+/-- The noise channels the generated dropout change rule (`Gen.dropout`) masks a change in: the literals of its
+    channel test. -/
 def noiseChannels : List String := ["noise", "example_noise"]
 
 /-- The noise channel the generated dropout change rule injects the op's own noise into: per coordinate `noise`, per
