@@ -35,9 +35,10 @@ theorem delta_linear_shared_aligned_sound (op : OpInfo) (hk : op.kind = "linear"
     (h0 : Nonneg qx ∧ Nonneg qdx ∧ Nonneg qmu ∧ Nonneg qG ∧ Nonneg s2 ∧ Nonneg kk ∧ Nonneg P) (K1 K2 : ℝ)
     (hsh : ∀ N : ℝ, 1 ≤ N → qsh N ≤ K1 * (kk N * qmu N * n N ^ 2 * qx N + kk N * qG N * n N ^ 2 * qdx N))
     (hloc : ∀ N : ℝ, 1 ≤ N → qloc N ≤ K2 * (kk N * s2 N * P N * qdx N))
-    (hplain : op.supportOver = none := by first | rfl | assumption) :
+    (hplain : Plain op) :
     UpperSum A r qsh ts ∧ ∃ e, s'.emits = s.emits ++ [("local", e)] ∧ Upper A r qloc e := by
-  simp [delta, hk, hst, hrank, hch, hf, hpg, hplain, nth, need, ctxFactor, updateGains, ALIGNED_UPDATE_ACTION, Claim.coef, sumOpt,
+  have hp : op.supportOver = none := hplain
+  simp [delta, hk, hst, hrank, hch, hf, hpg, hp, nth, need, ctxFactor, updateGains, ALIGNED_UPDATE_ACTION, Claim.coef, sumOpt,
     keep, emit] at h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
   obtain ⟨nx, ndx, nmu, nG, ns2, nkk, nP⟩ := h0

@@ -18,6 +18,10 @@ def fans (op : OpInfo) : Exp × Exp :=
   let (fi, fo) := if op.transpose then (op.paramFanOut, op.paramFanIn) else (op.paramFanIn, op.paramFanOut)
   if op.selects then (fi.smul lookupFanIn, fo) else (fi, fo)
 
+/-- A matrix use not under a route (`support_over` absent). A routed use's change splits by coherence into the shared
+    and local channels (`primitives.linear.SPLIT_DELTA`); its per-channel soundness is open. -/
+def Plain (op : OpInfo) : Prop := op.supportOver = none
+
 /-- `primitives.norm.L2_SHIFT`: a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1). -/
 def l2Shift (op : OpInfo) : RuleM Exp := do
   if op.normKind == "l2" then
@@ -130,6 +134,48 @@ private theorem neg_one_ne_one : ¬ ((-1 : Rat) = 1) := by decide
 @[simp] theorem propagationGainPart_whole (fi fo : Exp) (s : Option Exp) :
     propagationGainPart fi fo s "whole" = (do return [← propagationGain fi fo s]) := by
   simp [propagationGainPart]
+
+/-- A sign update's coherent and own gains are the terms `t0` and `t1` of its whole gains `prune [t0, t1]`; any other
+    structure's whole gains are its coherent part, with no own part. -/
+theorem updateGainsPart_split {fi fo : Exp} {how : String} {positions : Exp} {rank : Option Exp} {gs : List Exp}
+    (h : updateGains fi fo how positions rank = pure gs) :
+    ∃ cgs ogs, updateGainsPart fi fo how positions rank "coherent" = pure cgs ∧
+      updateGainsPart fi fo how positions rank "own" = pure ogs ∧
+      ((cgs = gs ∧ ogs = []) ∨ ∃ t0 t1, cgs = [t0] ∧ ogs = [t1] ∧ gs = prune [t0, t1]) := by
+  by_cases hs : how = "sign"
+  · subst hs
+    obtain ⟨t0, t1, hE⟩ : ∃ t0 t1, SIGN_UPDATE_COHERENCE.exponent [("fan_in", fi), ("positions", positions)] =
+        pure [t0, t1] := ⟨_, _, by simp [Claim.exponent, SIGN_UPDATE_COHERENCE, Claim.termValue]; rfl⟩
+    simp [updateGains, hE] at h
+    refine ⟨[t0], [t1], ?_, ?_, Or.inr ⟨t0, t1, rfl, rfl, ?_⟩⟩
+    · simp [updateGainsPart, hE]
+    · simp [updateGainsPart, hE]
+    · exact (Prod.mk.inj (Except.ok.inj (congrFun h {}))).1.symm
+  · refine ⟨gs, [], ?_, ?_, Or.inl ⟨rfl, rfl⟩⟩
+    · simp [updateGainsPart, hs, h]
+    · simp [updateGainsPart, hs]
+
+/-- Whenever a propagation gain is defined (`hpg`), its CLT part, and its built part for a present share, are. -/
+theorem propagationGainPart_ok {fi fo : Exp} {share : Option Exp} {pg : Exp}
+    (h : propagationGain fi fo share = pure pg) {part : String}
+    (hp : part = "clt" ∨ (part = "built" ∧ share ≠ none)) : ∃ ts, propagationGainPart fi fo share part = pure ts := by
+  cases share with
+  | none =>
+    rcases hp with rfl | ⟨-, hn⟩
+    · exact ⟨_, by simp [propagationGainPart]; rfl⟩
+    · exact absurd rfl hn
+  | some t =>
+    unfold propagationGain at h
+    simp only [Claim.exponent] at h
+    cases hE : PROPAGATION_SPLIT.terms.mapM (PROPAGATION_SPLIT.termValue
+        [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one), ("factor", Exp.one), ("share", t)]) with
+    | error e =>
+      rw [hE] at h
+      have := congrFun h {}
+      simp [StateT.lift, bind, StateT.bind, pure, StateT.pure, Except.bind, Except.pure] at this
+    | ok terms =>
+      rcases hp with rfl | ⟨rfl, -⟩ <;>
+        exact ⟨_, by simp [propagationGainPart, Claim.exponent, hE]; rfl⟩
 
 @[simp] theorem eval_linearGains (env : Env) :
     eval env Gen.linearGains = (do
