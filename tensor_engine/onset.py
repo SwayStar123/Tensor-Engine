@@ -186,6 +186,19 @@ def first_block_null(graph: Graph) -> frozenset[str]:
     return invariant_params(graph, _copies(graph)) - invariant_params(graph)
 
 
+def first_block_null_tensors(graph: Graph) -> frozenset[str]:
+    """Tensors whose loss gradient is identically zero in the first block of their stream (and not in every block), by
+    the copy symmetry of `first_block_null`. An exact-fixed-sum output (`Primitive.fixed_sums`) is left out: the loss
+    ignores each change its producer can make, but its gradient keeps a part constant along the summed axis."""
+    first, _, _ = invariances(graph, _copies(graph))
+    every, _, _ = invariances(graph)
+
+    def fixed_sum(name):
+        producer = graph.tensors[name].producer
+        return producer is not None and bool(of(producer).fixed_sums(producer))
+    return frozenset(t for t, kinds in first.items() if ANY in kinds and ANY not in every[t] and not fixed_sum(t))
+
+
 def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
                     null: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
     """Parameters whose loss gradient is not identically zero (a shared parameter: any use; not a ``null`` one, whose
