@@ -30,10 +30,12 @@ For each, the execution golden was checked on the Windows reference machine (tra
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
 | #50 | 31 | cited trained-network theorems tied to rules | self-check done (head 152600c5); train 5 |
 | #51 | 32 | TP Master Theorem part 2 (stacked on #35) | lead self-check; train 5 after #54 |
-| #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | lead self-check; train 5; DUAL tied-lr decision |
-| #53 | 35 | CPU transfer evidence (HF Llama, ViT) | lead self-check (de-confounded follow-up, release μP arm fix); train 5 |
+| #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | reviewed, fix round done (head 5ec70f85); tied lr ∝ n accepted; train 5 |
+| #53 | 35 | CPU transfer evidence (HF Llama, ViT) | reviewed, fixed (head f2f302c); train 5 |
 | #40, #41 | 15, 16 | Newton–Schulz linear branch; precision theory | tasks still running |
-| #56 | 22 | attention first-step statistics under masks | original lead crashed; finishing lead running |
+| #55 | 33 | rectangular-class Z-dot, read by `rules.propagation_gain` (touches one `Rules/` arm: reconcile with task 29) | self-check done (head d0a4ce1); train 5 |
+| #56 | 22 | attention first-step statistics under masks | finished, self-check done (head a70ed24d); train 5 (execution dump: 78 last-digit summation-order changes) |
+| #57 | 27 | frontend reach 2 (torch top-k MoE, tables, T5 bias, Conv1d) | self-check done (head 9f3254af); 4 tradeoffs accepted as recommended; train 5 |
 
 Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
@@ -43,6 +45,8 @@ Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in
 - **Task 26** (integration train 4: #42, #39, #45, #35): running.
 - **Tasks 27–35** (frontend reach 2, library silent failures, rule language 2, Modula superset, cited theorems, TP
   part 2, rectangular Z-dot, release-model conformance, CPU transfer evidence): running.
+- **DeepSeek in the release (user, 2026-10-31):** gate 1a.1 must pass on its merits, no loosened gate: task 37 (route √k)
+  and task 38 (every #49 miss fixed at its root) before DeepSeek's Stage 1a.
 - **Critical path to the release:** 34 (gate 1a.1 measures both models), 23 (JUPITER submit-ready), then the user
   submits Stage 1a; 35 is the public evidence until JUPITER results exist; release hygiene after 18.
 - **Queued, not yet written:**
