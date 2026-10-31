@@ -285,7 +285,7 @@ FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the giv
 EXPORT_CONSTANT = "_tensor_engine_export_constant_"   # a Dynamo graph's tensor constant, as a module buffer
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
 ARITHMETIC = {"add", "mul", "truediv", "div"}
-INDEX_READS = {"getitem", "__getitem__", "index_select", "take", "gather", "embedding"}      # a table read at indices
+INDEX_READS = {"getitem", "__getitem__", "index_select", "take", "gather"}      # ops reading their first argument at indices
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 # views and selections of a runtime-selected fixed table, replayed by its executor (`_Builder.select_table`)
 TABLE_VIEWS = {"getitem", "reshape", "view", "flatten", "unsqueeze", "expand"}
@@ -2425,6 +2425,13 @@ class _Builder:
                 return None
         return roles
 
+    def reads_batch_arange(self, nodes) -> bool:
+        """Whether an ``arange`` bounded by the batch extent reaches ``nodes`` (the index operands of a table read)."""
+        def bounded_by_batch(node) -> bool:
+            bounds = [*node.args, *(node.kwargs[key] for key in ("start", "end", "step") if key in node.kwargs)]
+            return any("batch" in (self.extent_roles(bound) or ()) for bound in bounds)
+        return any(_op_key(node) == "arange" and bounded_by_batch(node) for node in _ancestors(nodes))
+
     def runtime_extent(self, value):
         """The runtime position extent read by an FX scalar expression, if it directly reads one."""
         axis = self.read_axis(value)
@@ -2898,7 +2905,7 @@ class _Builder:
         # angles). Shifting or viewing position indices keeps them indices (`call_function`).
         if values and scalars and len(positions) + len(tables) == len(values) and (
                 tables or len(positions) > 1 or target not in POSITION_VIEWS):
-            if _op_key(n1) in INDEX_READS and any(axis.role == "batch" for v in positions for axis in v.axes):
+            if _op_key(n1) in INDEX_READS and self.reads_batch_arange(operand_nodes[1:]):
                 raise FrontendError(f"{n1.name}: a fixed table read at indices built from the batch extent would be "
                                     "frozen at the traced batch size")
             return Value(None, [], "const")
@@ -4280,9 +4287,7 @@ class _Builder:
                                         f"{reason}, not a batch or position axis")
             return replace(args[0], axes=axes)
         if t is torch.arange:
-            bounds = [*n1.args, *(n1.kwargs[key] for key in ("start", "end", "step") if key in n1.kwargs)]
-            batch = any("batch" in (self.extent_roles(bound) or ()) for bound in bounds)
-            return Value(None, [Axis("batch" if batch else "pos")], "ids", encoding="position_index")
+            return Value(None, [Axis("pos")], "ids", encoding="position_index")
         if t in RANDOM_OPS:
             raise FrontendError(f"unsupported op {t!r} at {n1.name}: a hand-written random mask. Dropout traces as "
                                 "nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / "
