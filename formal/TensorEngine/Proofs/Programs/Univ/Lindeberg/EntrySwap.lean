@@ -304,6 +304,7 @@ theorem swap_step (hn : 1 ≤ n) (hF : ContDiff ℝ ∞ F) {B : ℝ} (hB : ∀ W
       congr 1
       field_simp
       rw [Real.sq_sqrt hn0.le]
+      ring
 
 end Step
 
