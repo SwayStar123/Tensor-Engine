@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from tensor_engine import LAMB, LARS, MultiplierFree, UnitInit, Undetermined, derive_for, parameterize
-from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrapper, weight_scale
+from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrapper, _weight_scale
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import param_geometry
@@ -111,7 +111,7 @@ def test_a_zero_init_or_a_weight_outgrowing_its_init_is_undetermined(optimizer):
     with pytest.raises(ValueError, match="b_in: lr is undetermined"):
         param_groups(params, rules, {"width": 1.0}, 1e-2)
     r = d.params["W_h1"]
-    assert isinstance(weight_scale(dataclasses.replace(r, mu=r.sigma + Mono.of(width=Fraction(1, 4))), Mono()),
+    assert isinstance(_weight_scale(dataclasses.replace(r, mu=r.sigma + Mono.of(width=Fraction(1, 4))), Mono()),
                       Undetermined)
 
 

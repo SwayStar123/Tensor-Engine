@@ -1672,7 +1672,7 @@ def group_transform(group: dict) -> Transform:
 
 # ----- descriptors -----------------------------------------------------------------------------------------
 
-def weight_scale(r, alpha):
+def _weight_scale(r, alpha):
     """The stored weight's trained scale a weight-relative step (`Transform.weight_relative`) is a multiple of: its
     init's (``r.sigma - alpha``), or `Undetermined` where it has none the step can start from."""
     from .sde import Undetermined
@@ -1755,14 +1755,14 @@ class Chain(Optimizer):
         """lr = stored update - entry(gradient). A transform whose step grows with the gradient (``noise_powers`` degree
         above 0, SGD) is sized by the largest gradient of the run (`ParamResult.grad_peak`), so that no step is larger than
         the update the rules ask for; a normalised step does not depend on it. A weight-relative step's entry is per
-        unit of the stored weight's scale, which is subtracted too (`weight_scale`; undetermined without one)."""
+        unit of the stored weight's scale, which is subtracted too (`_weight_scale`; undetermined without one)."""
         transform = self._for(r.param, r.geometry)
         degree = self.noise_powers(r.param, r.geometry)[0]
         lr = (r.mu - alpha) - transform.entry(*self._stored(r, alpha, r.grad_peak if degree > 0 else None))
         if not transform.weight_relative:
             return lr
         from .sde import Undetermined
-        scale = weight_scale(r, alpha)
+        scale = _weight_scale(r, alpha)
         return scale if isinstance(scale, Undetermined) else lr - scale
 
     def eps(self, r, alpha):
@@ -1773,8 +1773,8 @@ class Chain(Optimizer):
         init reading, whose lr wd = lr^2 matches decay to the step's own growth of ||W||^2, whatever ``radius`` asks.
         Not an error: the radius is one setting for every group (an assignment mixes relative and absolute steps), and
         the override is a stated assumption of the derivation (`relative.RELATIVE_WEIGHT_SCALE`)."""
-        relative = self._for(r.param, r.geometry).weight_relative
-        return super().weight_decay(r, lr, DecayRadius.INIT.value if relative else radius)
+        weight_relative = self._for(r.param, r.geometry).weight_relative
+        return super().weight_decay(r, lr, DecayRadius.INIT.value if weight_relative else radius)
 
 
 SGD = Chain(Identity(), "sgd")

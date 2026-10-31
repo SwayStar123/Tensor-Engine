@@ -4,7 +4,7 @@
 Adam, LARS over heavy-ball SGD as 1904.00962 Alg. 1 restates it; 1708.03888 Alg. 1's ratio of the raw gradient is not
 covered), or s Q(G) (Adafactor's relative step size, 1804.04235 Alg. 4); s = RMS(W) clamped to [floor, ceiling] x
 RMS(W_1), W_1 the weight at its first step. A trust-ratio step has RMS lr RMS(W) whatever the gradient (degree 0):
-lr = stored update - stored weight scale (`calculus.weight_scale`), ``entry`` per unit of s, so a multiplier (scaling
+lr = stored update - stored weight scale (`calculus._weight_scale`), ``entry`` per unit of s, so a multiplier (scaling
 both) leaves it. `started_matrices(chain)` takes the step only where it can start (matrices with a nonzero init).
 
 The clamp is executed in units of RMS(W_1) to track RMS(W); an absolute bound (LAMB's gamma_l / gamma_u on ||W||_F,
