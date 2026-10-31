@@ -101,6 +101,14 @@ def test_weight_decay_on_a_sphere_is_refused():
     EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "adam", "sphere": True, "weight_decay": 0.0}])
 
 
+@pytest.mark.parametrize("key", ["memory_class", "memory_clocks"])
+def test_a_group_memory_setting_is_refused(key):
+    """The optimizer reads only the group's betas: a memory class or clocks on a group is an error, not ignored."""
+    w = torch.nn.Parameter(torch.randn(4, 3))
+    with pytest.raises(ValueError, match=f"'{key}'.*rendered into the group's 'betas'"):
+        EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "adam", key: "fixed"}])
+
+
 def test_load_refuses_sphere_decay():
     opt = EngineOptimizer([{"params": [torch.nn.Parameter(torch.randn(8, 6))], "lr": 1.0, "direction": "adam",
                             "sphere": True},

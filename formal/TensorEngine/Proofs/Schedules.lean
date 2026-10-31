@@ -7,8 +7,6 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Algebra.Order.Chebyshev
-import Mathlib.Probability.Independence.Integration
 import TensorEngine.Proofs.SchedulesNoise
 import TensorEngine.Proofs.SchedulesWd
 

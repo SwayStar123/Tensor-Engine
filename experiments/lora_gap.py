@@ -324,11 +324,10 @@ def report(path, width, depth, steps) -> str:
         test = [r["test_loss"] for r in rs]
         rows.append((float(np.mean(test)), name, rs))
     rows.sort(key=lambda x: x[0])
-    tuned = [(float(np.mean([r["val_loss"] for r in rs])), name, m)
-             for m, name, rs in rows if rs[0]["method"] in xc.TUNED]
-    _, best_name, best = min(tuned) if tuned else (float("nan"), "", float("nan"))
+    by_val = [(float(np.mean([r["val_loss"] for r in rs])), name, m) for m, name, rs in rows]
+    _, best_name, best = min(by_val) if by_val else (float("nan"), "", float("nan"))
     lines = [f"LoRA gap, width {width} depth {depth} steps {steps}: {len(records)} runs, {len(by)} variants",
-             f"best tuned variant on validation: {best_name}; its test mean {best:.4f}; gap = test mean - that",
+             f"best variant on validation: {best_name}; its test mean {best:.4f}; gap = test mean - that",
              f"{'variant':<44}{'seeds':>6}  {'test':<17}{'val mean':>9}{'gap':>9}  diagnostics"]
     for m, name, rs in rows:
         val = [r["val_loss"] for r in rs]
