@@ -65,12 +65,11 @@ def test_a_certified_name_without_a_declared_test_is_reported(monkeypatch):
 
 def test_claims_read_by_rules_are_rule_bridged():
     readers = fm.claim_readers()
-    from tensor_engine.claims import GRADIENT_NOISE_SCALE, LINEAR_INIT_FORWARD, MOMENTUM_WALK_VARIANCE
+    from tensor_engine.claims import GRADIENT_NOISE_SCALE, LINEAR_INIT_FORWARD, SDE_GRADIENT_NOISE
     assert fm.claim_category(LINEAR_INIT_FORWARD, "Linear", readers[LINEAR_INIT_FORWARD.name]) == "rule"
     assert fm.claim_category(GRADIENT_NOISE_SCALE, "Schedules", readers[GRADIENT_NOISE_SCALE.name]) == "research"
-    # torch_optim computes this closed form itself: the claim only cites it
-    assert fm.claim_category(MOMENTUM_WALK_VARIANCE, "Schedules", readers.get(MOMENTUM_WALK_VARIANCE.name, set())) \
-        == "cited"
+    # sde.schedule computes this exponent itself: the claim only cites it
+    assert fm.claim_category(SDE_GRADIENT_NOISE, "Schedules", readers.get(SDE_GRADIENT_NOISE.name, set())) == "cited"
 
 
 def test_only_generated_modules_take_the_certificate_category():
@@ -106,8 +105,8 @@ def test_every_claim_appears_in_generated_claim_list():
 
 
 def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_bridged():
-    from tensor_engine.claims import MOMENTUM_WALK_VARIANCE
-    claim = MOMENTUM_WALK_VARIANCE
+    from tensor_engine.claims import SDE_GRADIENT_NOISE
+    claim = SDE_GRADIENT_NOISE
     assert fm.claim_bridge(claim, "Schedules", set(), set()) == "cited"
     about_model = {f"TensorEngine.{t}" for t in claim.theorems()[:1]}
     assert fm.claim_bridge(claim, "Schedules", set(), about_model) == "rule model"

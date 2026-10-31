@@ -4,8 +4,6 @@ Markers only select tests; an unmarked run executes everything.
   * ``lean``: the test runs Lean (`lake`). Derived from `tests.lean_runner.requires_lean`, which every Lean test
     carries, so `-m "not lean"` drops them all.
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
-  * ``reference``: the test compares against a reference implementation (the `prodigyopt` package or a clone under
-    `references/`); `-m "not reference"` drops them where none is installed.
 
 Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale per-user temp directory):
 
@@ -37,7 +35,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_programs.py::test_transpose_master_theorem_and_gia_numeric",
     "test_claims_programs.py::test_two_input_mlp_kernel_numeric",
     "test_coherence.py::test_gradient_rules_follow_the_envelopes_jointly",
-    "test_confinement_null.py::test_shipped_detector_is_calibrated_on_pure_noise",
     "test_frontier_replicas.py::test_muon_gradients_do_not_grow_with_the_experts",
     "test_frontier_replicas.py::test_replica_derives_without_issues",
     "test_formalization_map.py::test_declared_certificate_bridges_exist_and_cover_every_certified_name",
@@ -45,18 +42,13 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_hdit.py::test_hdit_depth_from_code_gives_each_stack_its_own_axis",
     "test_hdit.py::test_hdit_stacks_found_by_building_two_depths",
     "test_hdit.py::test_shared_conditioning_couples_stack_depths",
-    "test_lr_free.py::test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half",
-    "test_lr_free.py::test_anytime_fires_at_different_steps_across_conditions",
-    "test_lr_free.py::test_anytime_first_check_is_after_one_memory_and_calibrated_on_noise",
-    "test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement",
     "test_rulecheck_differential_model.py::test_lean_rule_model_equals_rules_py",
 ))
 
 
 def pytest_configure(config):
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
-                 "slow: takes more than ~10 s; deselect with -m 'not slow'",
-                 "reference: compares with a reference implementation that may not be installed"):
+                 "slow: takes more than ~10 s; deselect with -m 'not slow'"):
         config.addinivalue_line("markers", line)
 
 

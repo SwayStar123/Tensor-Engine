@@ -251,7 +251,7 @@ def test_balanced_settings_validation_and_sides():
             Balanced(**bad)
 
 
-# ----- Balanced: execution and its walk pieces -------------------------------------------------------------------------
+# ----- Balanced: execution and its step correlation -------------------------------------------------------------------------
 
 def test_executed_balanced_momentum_is_its_stated_filter():
     """The executed Nesterov EMA is the filter h_0 = 1 - b^2, h_k = b (1 - b) b^k (`Balanced.momentum_filter`): fed an
@@ -266,12 +266,11 @@ def test_executed_balanced_momentum_is_its_stated_filter():
     assert out[0] == pytest.approx(a) and all(out[k] == pytest.approx(c * r ** k) for k in range(1, 6))
 
 
-def test_balanced_correlation_map_is_nearly_linear_and_measured_exactly_by_the_null():
+def test_balanced_correlation_map_is_nearly_linear():
     """On Gaussian noise the balancing is a near-scalar normalisation: the stated (linear) map is within ~1e-2 of the
-    executed one, and the confinement null measures the executed map itself (`null_map_sampler`)."""
-    from tensor_engine.sampled_map import SampledMap
-    t = Balanced()
-    f = SampledMap(t.null_map_sampler(), 32, 48, t.correlation_map(32, 48)).refine(3e-3)
+    executed one, measured from its stateless step (`step_correlation.measured_map`)."""
+    from tensor_engine.step_correlation import measured_map
+    f = measured_map(Balanced(), 32, 48).refine(3e-3)
     for rho in (0.3, 0.6, 0.9):
         assert abs(f(rho) - rho) < 0.02
 

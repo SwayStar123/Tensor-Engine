@@ -9,7 +9,7 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
 from tensor_engine.calculus import (Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal,
-                                    TransformRuleData)
+                                    TransformRuleData, transform_rule_data)
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
@@ -335,32 +335,20 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
     assert groups[0]["gradient_coupled_l2"] is True
 
 
-def test_declared_clocks_reach_anytime_beta_updates():
+def test_declared_clocks_reach_the_rendered_betas():
+    """Declared memory clocks are the rule's beta clocks, and `param_groups` renders them: 4x the tokens at a fixed
+    batch (h = 1/4) gives 1 - beta1 = 0.2 h^(1/2) and 1 - beta2 = 0.4 h^2."""
     h = Mono.of(batch=1, tokens=-1)
     clocks = MemoryClocks(h * Fraction(1, 2), h * 2)
     optimizer = Chain(Elementwise(), memory_clocks=clocks)
     graph = mlp(biases=False)
     training = ranged(Mono.of(tokens=-1), stationary_mean_response=Mono(), integrated_covariance=-h)
-    rules = parameterize(derive_for(graph, optimizer), optimizer, training=training)
-    parameter = torch.nn.Parameter(torch.ones(2, 2))
-    groups = param_groups({"W_h1": parameter}, {"W_h1": rules["W_h1"]},
-                          {"width": 1, "batch": 1, "tokens": 1}, 1.0,
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=training)["W_h1"]
+    assert (rule.one_minus_beta1, rule.one_minus_beta2) == (clocks.first, clocks.second)
+    groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
+                          {"width": 1, "batch": 1, "tokens": 4}, 1.0,
                           optimizer=optimizer, graph=graph, base_betas=(0.8, 0.6), base_weight_decay=0.0)
-    anchor = torch.nn.Parameter(torch.eye(2))
-    groups.append({"params": [anchor], "lr": 1.0, "transform": Elementwise(),
-                   "sphere": True, "step": "normalized", "betas": (0.8, 0.6)})
-    engine = EngineOptimizer(groups, lr_free=True, anytime=True,
-                             window=2, check_every=1)
-
-    assert (engine.beta_duration_rules[0].one_minus_beta1,
-            engine.beta_duration_rules[0].one_minus_beta2) == (clocks.first, clocks.second)
-    engine.t0 = 1
-    engine.t = 3
-    engine.eta0 = 0.01
-    parameter.grad = torch.ones_like(parameter)
-    anchor.grad = torch.ones_like(anchor)
-    engine.step()
-    assert engine.param_groups[0]["betas"] == pytest.approx((0.9, 0.975))
+    assert groups[0]["betas"] == pytest.approx((0.9, 0.975))
 
 
 def test_gradient_coupled_l2_one_step_is_gauge_invariant():
@@ -510,38 +498,21 @@ def test_parameterize_passes_normalised_sphere_rule_data(inner):
 
 @pytest.mark.parametrize("transform", [ADAM.transform, LION.transform,
                                         Elementwise(damped=False), MUON.transform])
-def test_engine_optimizer_schedules_normalised_sphere_rule_data(transform):
-    parameter = torch.nn.Parameter(torch.ones(4, 4))
-    optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.1, "transform": transform,
-                                  "sphere": True, "step": "normalized"}])
-    rule = optimizer.beta_duration_rules[0]
-    assert optimizer.param_groups[0]["memory_class"] == "fixed"
+def test_normalised_sphere_rule_data_has_fixed_clocks_at_the_execution_scale(transform):
+    """A normalised sphere step has fixed memory (`transform_rule_data(..., normalised_after_filter=True)`): no beta
+    clock moves under the execution convention (`TrainingScale.weak_force`)."""
+    data = transform_rule_data(transform, memory_class=MemoryClass.FIXED, normalised_after_filter=True)
+    rule = schedule(data, TrainingScale.weak_force(), betas=(0.9, 0.99))
     assert rule.one_minus_beta1 == Mono()
     assert rule.one_minus_beta2 == Mono()
     assert rule.response_source == "underived"
 
 
-def test_engine_optimizer_anytime_uses_explicit_weak_force_scale():
-    parameter = torch.nn.Parameter(torch.ones(4, 4))
-    optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.1, "transform": Elementwise(),
-                                  "sphere": True, "step": "normalized"}],
-                                lr_free=True, anytime=True, window=10, check_every=5)
-    assert optimizer.duration_rules.lr == Mono.of(batch="1/2", tokens="-1/2")
-    optimizer.t0 = 1000
-    optimizer.t = 3999
-    optimizer.eta0 = 0.3
-    assert optimizer.angle / optimizer.eta0 == pytest.approx(0.5)
-
-
-def test_engine_optimizer_beta_duration_rules_cover_memory_classes():
-    parameters = [torch.nn.Parameter(torch.ones(2, 2)) for _ in range(3)]
-    optimizer = EngineOptimizer([
-        {"params": [parameters[0]], "lr": 0.1, "transform": Elementwise()},
-        {"params": [parameters[1]], "lr": 0.1, "transform": Elementwise(memory_class="hybrid")},
-        {"params": [parameters[2]], "lr": 0.1, "transform": Elementwise(memory_class="fixed")},
-    ])
+def test_memory_classes_set_the_beta_clocks_at_the_execution_scale():
     h = Mono.of(batch=1, tokens=-1)
-    clocks = [(rule.one_minus_beta1, rule.one_minus_beta2) for rule in optimizer.beta_duration_rules]
+    clocks = [(rule.one_minus_beta1, rule.one_minus_beta2)
+              for rule in (schedule(Elementwise(memory_class=memory), TrainingScale.weak_force(), betas=(0.9, 0.99))
+                           for memory in ("slow", "hybrid", "fixed"))]
     assert clocks == [(h, h), (Mono(), h), (Mono(), Mono())]
 
 
