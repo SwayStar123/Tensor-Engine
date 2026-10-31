@@ -141,8 +141,8 @@ def step(uses, u, own, eps: float, exact: bool, gap: float):
 
 
 def rescaled(local, d):
-    """d / max(1, max_j n_j(d)): in every use's ball exactly (to rounding; norms in at least float32, which half
-    precisions' SVDs need); d itself if it already is. Claim `max_norm_step` (g) for ``d`` the governing use's step."""
+    """d / max(1, max_j n_j(d)): in every use's ball exactly (to rounding; operator norms in float64, the others in
+    at least float32); d itself if it already is. Claim `max_norm_step` (g) for ``d`` the governing use's step."""
     import torch
     if not local:
         raise ValueError(f"{MAX_NORM_STEP.name} (g): a rescaling needs the governing use's ball")
@@ -169,12 +169,17 @@ def _unit_frobenius(g):
 
 
 def operator_norm(x):
-    """The top singular value of the matrix ``x``, in float64: the root of the largest eigenvalue of the Gram matrix on
-    its smaller side, exact to rounding (relative to itself) and several times cheaper than an SVD."""
+    """The top singular value of the matrix ``x``, in float64: x scaled by its largest entry (no overflow or underflow
+    of the squares), the root of its Gram matrix's top eigenvalue on the smaller side (exact to rounding, relative to
+    itself), scaled back. Cheaper than an SVD, most for wide blocks: 1.2-1.35x on square or moderate shapes, 4-9x at
+    128 x 32000 (single thread)."""
     import torch
     x = x.double()
+    peak = x.abs().max()
+    scale = torch.where(peak > 0, peak, torch.ones_like(peak))
+    x = x / scale
     gram = x @ x.T if x.shape[0] <= x.shape[1] else x.T @ x
-    return torch.linalg.eigvalsh(gram)[-1].clamp_min(0).sqrt()
+    return torch.linalg.eigvalsh(gram)[-1].clamp_min(0).sqrt() * peak
 
 
 def _value(a: Atom, x):

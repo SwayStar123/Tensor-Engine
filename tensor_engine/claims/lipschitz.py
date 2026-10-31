@@ -6,17 +6,17 @@ parameters): ||u_i(z) - u_i(z')|| <= sum_s K_is ||z_s - z'_s||. Then the op's ou
 ||z_s - z'_s||: sequential composition multiplies, parallel branches add. The certificate applies this once per op, in
 graph order, over the unrolled network.
 
-How the certified constants grow (`lipschitz_growth.exponents`): along one scaling axis n, f has upper exponent a when
-f(n) <= n^(a + eps) eventually for every eps > 0; products, sums, minima and maxima of such functions have upper
-exponents a + b, max, min, max (`GROWTH_ALGEBRA`). That form is monotone (a smaller function inherits it), so it holds
-for the certificate's bounds evaluated at upper bounds of the weight norms. With exact exponents (limits of
-log f / log n) the same algebra is exact, and carries "faster than every power" (ratio to +inf), which a sum or max
-takes from one term whatever the others are and a product from one term when the others have lower exponents. A stream's
-L blocks multiply their constants by factors 1 + c_l: between 1 + sum c and exp(sum c), and at least
-exp(sum min(c, 1) / 2) (`RESIDUAL_PRODUCT`); with the blocks' exponents read as exact and uniform over blocks, the product
-is bounded when the total exponent (block count + per-block) is below 0 (at 0 only if sum c is bounded, assumed) and
-faster than every power when it is positive. The magnitude and constants after the blocks solve x_(l+1) = a_l x_l + b_l
-(`STACK_RECURRENCE`).
+How the certified constants grow (`lipschitz_growth.exponents`): along one scaling axis or ray, a function of one n, f
+has upper exponent a when f(n) <= n^(a + eps) eventually for every eps > 0; products, sums, minima and maxima of such
+functions have upper exponents a + b, max, min, max (`GROWTH_ALGEBRA`). That form is monotone (a smaller function
+inherits it), so it holds for the certificate's bounds evaluated at upper bounds of the weight norms. With exact
+exponents (limits of log f / log n) the same algebra is exact, and carries "faster than every power" (ratio to +inf),
+which a sum or max takes from one term whatever the others are and a product from one term when the others have lower
+exponents. A stream's L blocks multiply their constants by factors 1 + c_l: between 1 + sum c and exp(sum c), and at
+least exp(sum min(c, 1) / 2) (`RESIDUAL_PRODUCT`); with the blocks' exponents read as exact and uniform over blocks,
+the product is bounded when the total exponent (block count + per-block) is below 0 (at 0 only if sum c is bounded,
+assumed) and faster than every power when it is positive. The magnitude and constants after the blocks solve x_(l+1) =
+a_l x_l + b_l (`STACK_RECURRENCE`).
 
 Lean: statement generated into `formal/TensorEngine/Generated/Lipschitz.lean`; proof in
 `formal/TensorEngine/Proofs/Lipschitz.lean`."""

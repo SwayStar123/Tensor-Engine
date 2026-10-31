@@ -164,7 +164,7 @@ def _blocks(norm: ParamNorm, members: int, w):
 
 
 def slice_bounds(part: tuple[Fraction, Fraction] | None, size: int, owner: str = "") -> tuple[int, int]:
-    """(lo, hi) of a use's slice ``part`` of a stored axis of ``size`` (None: all of it); ``owner`` prefixes an error."""
+    """(lo, hi) of a use's slice ``part`` of a stored axis of ``size`` (None: all of it); ``owner`` prefixes errors."""
     if part is None:
         return 0, size
     lo, hi = (size * end for end in part)

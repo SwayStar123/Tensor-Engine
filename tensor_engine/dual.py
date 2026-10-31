@@ -1,8 +1,9 @@
 """Steepest descent in each parameter's derived norm (`param_geometry.ParamNorm`), read off the graph: the
-steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`). Each kind's unit-norm step is its block's scaled polar factor (claim `dual_step`): sqrt(fan_out / fan_in) U V^T
-("spectral", Muon's Newton-Schulz scaled), unit-RMS columns ("columns"), rows of norm 1 / sqrt(length) ("rows"), the
-sign ("sign"). The step moves its block's output by O(1) per unit lr, so the lr keeps only the engine's derived
-coefficients (depth, batch, duration), in place of Modula's masses and sensitivities. Registered with `calculus`.
+steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`). Each kind's unit-norm step is
+its block's scaled polar factor (claim `dual_step`): sqrt(fan_out / fan_in) U V^T ("spectral", Muon's Newton-Schulz
+scaled), unit-RMS columns ("columns"), rows of norm 1 / sqrt(length) ("rows"), the sign ("sign"). The step moves its
+block's output by O(1) per unit lr, so the lr keeps only the engine's derived coefficients (depth, batch, duration), in
+place of Modula's masses and sensitivities. Registered with `calculus`.
 
 A parameter whose uses read it differently or in slices (a tied lookup and head, a packed bias) steps in the max of
 its uses' norms (`max_norm`), with the rules of the use whose norm bounds the others' up to Θ(1) along the scaling axes

@@ -125,18 +125,18 @@ def test_bound_is_the_attained_sup_of_the_ratio(j, k):
 
 
 @pytest.mark.parametrize("shape", [(3, 40), (40, 3), (5, 5), (1, 7)])
-@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-def test_the_operator_norm_is_the_top_singular_value_to_rounding(shape, dtype):
-    """`operator_norm` (the Gram matrix's top eigenvalue's root, in float64) equals numpy's float64 SVD norm of the
-    same values to 1e-14 relative, for wide, tall, square and one-row matrices, a rank-one and a zero matrix, and a
-    badly scaled one (singular values 1 and 1e-9)."""
+@pytest.mark.parametrize("dtype, magnitude", [(torch.float32, 1.0), (torch.float64, 1.0), (torch.float64, 1e160),
+                                              (torch.float64, 1e-160)])
+def test_the_operator_norm_is_the_top_singular_value_to_rounding(shape, dtype, magnitude):
+    """`operator_norm` equals numpy's float64 SVD norm of the same values to 1e-14 relative, for wide, tall, square and
+    one-row matrices, a rank-one and a zero matrix, and a badly scaled one (singular values 1 and 1e-9), at magnitudes
+    1 and 1e+-160 (float64: the Gram matrix's entries would overflow or underflow unscaled)."""
     torch.manual_seed(11)
     cases = [torch.randn(*shape), torch.randn(shape[0], 1) @ torch.randn(1, shape[1]), torch.zeros(*shape)]
     cases.append(torch.randn(*shape) * torch.logspace(0, -9, shape[1])[None])
     for x in cases:
-        x = x.to(dtype)
-        expected = np.linalg.norm(x.double().numpy(), 2)
-        assert operator_norm(x).item() == pytest.approx(expected, rel=1e-14, abs=0)
+        x = x.to(dtype) * magnitude
+        assert operator_norm(x).item() == pytest.approx(np.linalg.norm(x.double().numpy(), 2), rel=1e-14, abs=0)
 
 
 def test_a_rescaling_without_a_governing_use_raises():
@@ -376,10 +376,10 @@ def _stacked_tied() -> Graph:
 
 
 def test_a_stacked_tied_parameter_steps_each_member_in_the_max_of_its_uses_norms():
-    """`grouped` builds a stack of members (`Param.group_dims`) and `linear(shared=)` can read it transposed, so a stacked
-    tied parameter is expressible: its norm is the max of the lookup's and the head's (the head governs, as for the
-    unstacked tied matrix), and the optimizer steps every member (own state) as the unstacked step does, each rescaled by
-    its own s = max(1, uses' norms of its own step), not one s for the stack."""
+    """`grouped` builds a stack of members (`Param.group_dims`) and `linear(shared=)` can read it transposed, so a
+    stacked tied parameter is expressible: its norm is the max of the lookup's and the head's (the head governs, as for
+    the unstacked tied matrix), and the optimizer steps every member (own state) as the unstacked step does, each
+    rescaled by its own s = max(1, uses' norms of its own step), not one s for the stack."""
     graph = _stacked_tied()
     norm = param_geometry(graph)["E"].norm
     assert graph.params["E"].group_dims and (norm.kind, norm.flipped) == ("spectral", True)
