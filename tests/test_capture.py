@@ -18,9 +18,9 @@ from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEP
 from tensor_engine.claims.capture import LINEAR_MEAN_DECOMPOSITION
 from tensor_engine.exponents import Mono
 from tensor_engine.filter_transforms import Corrected
+from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.primitives.route import route
-from tensor_engine.walk import momentum_filter
 
 A = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
 
@@ -89,14 +89,17 @@ def test_rule_a_frame_capture():
     (Corrected(Orthogonal(form=Momentum.EMA)), lambda state, g: state["inner"]["m"]),  # MARS-Shampoo
 ], ids=("nesterov", "ema", "mars"))
 def test_momentum_ledger(transform, filtered):
-    """The step's filter from a zero state, Y_T = sum_s h_{T-s} G_s, is the executed filtered gradient (MARS: up to its
-    uncorrected first step's - gain f_T G_0, `MOMENTUM_LEDGER`), and its leak outside the current input frame obeys
-    `LEDGER_BOUND`: ||Y P|| <= sum_s |h_{T-s}| q_s sum_{(s, T]} d_k <= C max q max d |gain|, C the evaluated
-    constant at unit DC gain."""
+    """The executed filtered gradient from a zero state is Y_T - e_T G_0, Y_T = sum_s h_{T-s} G_s the step's filter and
+    e its first-step term (`Transform.zero_state_term`; MARS: the correction coefficient times the inner filter, else
+    none), and its leak outside the current input frame obeys `LEDGER_BOUND`: ||Y^exec P|| <= sum_s |h_{T-s}| q_s
+    sum_{(s, T]} d_k + |e_T| q_0 sum_{(0, T]} d_k <= C max q max d |DC gain|, C the evaluated constant of both at unit
+    DC gain."""
     from tensor_engine.claims.capture import LEDGER_BOUND
-    filt = momentum_filter(transform)
+    betas = (0.9, 0.99)
+    filt, start = transform.momentum_filter(betas), transform.zero_state_term(betas)
     gain = filt.dc_gain
-    constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / gain))
+    constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / gain), start=start and start.scaled(1 / gain))
+    e = start or Filter((0.0,))
     rng = np.random.default_rng(1)
     worst = 0.0
     for _ in range(20):
@@ -106,19 +109,19 @@ def test_momentum_ledger(transform, filtered):
             x = x + rng.uniform(0, 0.3) * rng.standard_normal((n, N))
             D = rng.standard_normal((m, N))
             G = D @ x.T / N
-            transform.execute(torch.tensor(G), state, T + 1, (0.9, 0.99), 1e-12)
+            transform.execute(torch.tensor(G), state, T + 1, betas, 1e-12)
             xs.append(x)
             ds.append(D)
             gs.append(G)
             h = filt(np.arange(T + 1))
-            Y = sum(h[T - s] * gs[s] for s in range(T + 1))
-            first = transform.gain * transform.inner.momentum_filter(None)(T) * gs[0] \
-                if isinstance(transform, Corrected) else 0.0
-            assert np.allclose(filtered(state, torch.tensor(G)).numpy(), Y - first, rtol=1e-10, atol=1e-12)
+            executed = filtered(state, torch.tensor(G)).numpy()
+            assert np.allclose(executed, sum(h[T - s] * gs[s] for s in range(T + 1)) - e(T) * gs[0],
+                               rtol=1e-10, atol=1e-12)
             q = [np.linalg.norm(d) / math.sqrt(N) for d in ds]
             drift = [0.0] + [np.linalg.norm(xs[k] - xs[k - 1]) / math.sqrt(N) for k in range(1, T + 1)]
-            ledger = sum(abs(h[T - s]) * q[s] * sum(drift[s + 1:]) for s in range(T + 1))
-            leak = np.linalg.norm(Y @ (np.eye(n) - x @ np.linalg.pinv(x)))
+            ledger = sum(abs(h[T - s]) * q[s] * sum(drift[s + 1:]) for s in range(T + 1)) \
+                + abs(e(T)) * q[0] * sum(drift[1:])
+            leak = np.linalg.norm(executed @ (np.eye(n) - x @ np.linalg.pinv(x)))
             assert leak <= ledger * (1 + 1e-9) + 1e-12
             assert ledger <= constant * max(q) * max(drift) * abs(gain) * (1 + 1e-9)
             worst = max(worst, leak / ledger if ledger else 0.0)

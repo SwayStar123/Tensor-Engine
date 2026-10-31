@@ -38,7 +38,10 @@ from .calculus import group_transform
 from .linear_filter import Filter
 
 
-def momentum_filter(transform, betas=(0.9, 0.99)) -> Filter:
+BETAS = (0.9, 0.99)     # the group betas a filter is read at when none are given
+
+
+def momentum_filter(transform, betas=BETAS) -> Filter:
     """The step's momentum filter on the gradient sequence as `torch_optim.EngineOptimizer` executes ``transform``."""
     return transform.momentum_filter(betas)
 
@@ -95,7 +98,7 @@ def _per_shape_map(transform, rows: int, cols: int) -> Callable[[np.ndarray], np
     return f.refine(WALK_MAP_ERROR) if hasattr(f, "refine") else f
 
 
-def noise_walk(rows: int, cols: int, group: dict, windows, betas=(0.9, 0.99)) -> dict[int, float]:
+def noise_walk(rows: int, cols: int, group: dict, windows, betas=BETAS) -> dict[int, float]:
     """Derived angle moved over each window of steps, in units of the step angle, by a sphere matrix
     updated like ``group`` (its transform, per, side; normalised steps) on pure-noise gradients. Same
     meaning as the simulator `tests/walk_simulation.noise_walk`."""

@@ -316,7 +316,15 @@ theorem capture_descent_identity_holds : capture_descent_identity := by
   intro m n k eps g heps
   simpa using Capture.orthogonalise_descent k eps heps g
 
-theorem momentum_ledger_identity_holds : momentum_ledger_identity := by
+/-- The ledger: a taps-plus-tails filter from a zero state leaks at most its closed form times max q max d. -/
+private theorem momentum_ledger_bound : ∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (L n T : ℕ)
+    (f : ℕ → ℝ) (c r : Fin n → ℝ) (qmax dmax : ℝ) (G : ℕ → E) (P : E →ₗ[ℝ] E) (q d : ℕ → ℝ),
+    let h : ℕ → ℝ := fun k => f k + if 1 ≤ k then ∑ i, c i * r i ^ k else 0
+    (∀ s ∈ Finset.range (T + 1), ‖P (G s)‖ ≤ q s * ∑ k ∈ Finset.Ioc s T, d k) →
+    (∀ k, L ≤ k → f k = 0) → (∀ i, |r i| < 1) → (∀ s, 0 ≤ q s ∧ q s ≤ qmax) → (∀ k, 0 ≤ d k ∧ d k ≤ dmax) →
+    ‖P (∑ s ∈ Finset.range (T + 1), h (T - s) • G s)‖
+      ≤ (∑ k ∈ Finset.range L, (k : ℝ) * |h k| +
+          ∑ i, |c i| * |r i| ^ L * (L * (1 - |r i|) + |r i|) / (1 - |r i|) ^ 2) * qmax * dmax := by
   intro E _ _ L n T f c r qmax dmax G P q d h hs hf hr hq hd
   have hqmax : 0 ≤ qmax := le_trans (hq 0).1 (hq 0).2
   have hdmax : 0 ≤ dmax := le_trans (hd 0).1 (hd 0).2
@@ -377,6 +385,35 @@ theorem momentum_ledger_identity_holds : momentum_ledger_identity := by
           ∑ i, |c i| * |r i| ^ L * (L * (1 - |r i|) + |r i|) / (1 - |r i|) ^ 2) :=
         mul_le_mul_of_nonneg_left hweights (mul_nonneg hqmax hdmax)
     _ = _ := by ring
+
+/-- The first-step term e_T G_0 is the ledger of the one-shot sequence [s = 0] G_0 through e. -/
+theorem momentum_ledger_identity_holds : momentum_ledger_identity := by
+  intro E _ _ L n L' n' T f f' c r c' r' qmax dmax G P q d h e hs hf hr hf' hr' hq hd
+  set G' : ℕ → E := fun s => if s = 0 then G 0 else 0 with hG'
+  have hs' : ∀ s ∈ Finset.range (T + 1), ‖P (G' s)‖ ≤ q s * ∑ k ∈ Finset.Ioc s T, d k := by
+    intro s hsT
+    rcases Nat.eq_zero_or_pos s with rfl | hs0
+    · simpa [hG'] using hs 0 hsT
+    · simp only [hG', hs0.ne', ↓reduceIte, map_zero, norm_zero]
+      exact mul_nonneg (hq s).1 (Finset.sum_nonneg fun k _ => (hd k).1)
+  have hone : ∑ s ∈ Finset.range (T + 1), e (T - s) • G' s = e T • G 0 := by
+    rw [Finset.sum_eq_single 0 (fun s _ hs0 => by simp [hG', hs0]) (fun h0 => absurd (Finset.mem_range.2
+      (Nat.succ_pos T)) h0)]
+    simp [hG']
+  have hmain : ‖P (∑ s ∈ Finset.range (T + 1), h (T - s) • G s)‖
+      ≤ (∑ k ∈ Finset.range L, (k : ℝ) * |h k| +
+          ∑ i, |c i| * |r i| ^ L * (L * (1 - |r i|) + |r i|) / (1 - |r i|) ^ 2) * qmax * dmax :=
+    momentum_ledger_bound L n T f c r qmax dmax G P q d hs hf hr hq hd
+  have hstart : ‖P (e T • G 0)‖
+      ≤ (∑ k ∈ Finset.range L', (k : ℝ) * |e k| +
+          ∑ i, |c' i| * |r' i| ^ L' * (L' * (1 - |r' i|) + |r' i|) / (1 - |r' i|) ^ 2) * qmax * dmax := by
+    rw [← hone]
+    exact momentum_ledger_bound L' n' T f' c' r' qmax dmax G' P q d hs' hf' hr' hq hd
+  calc ‖P (∑ s ∈ Finset.range (T + 1), h (T - s) • G s - e T • G 0)‖
+      ≤ ‖P (∑ s ∈ Finset.range (T + 1), h (T - s) • G s)‖ + ‖P (e T • G 0)‖ := by
+        rw [map_sub]
+        exact norm_sub_le _ _
+    _ ≤ _ := (add_le_add hmain hstart).trans_eq (by ring)
 
 theorem key_position_null_identity_holds : key_position_null_identity := by
   refine ⟨fun T s c => ?_, fun T dk n p g q x v c hp hx => ?_⟩

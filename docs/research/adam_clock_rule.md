@@ -240,9 +240,11 @@ lower bound on ‖Y‖F / (‖Y‖F + ε_NS), X the layer's input matrix (one co
   d_ℓ = K_ℓ ρ with K_ℓ ⪰ 0 (ρ the logit residual); if ‖P_ℓ ρ‖ ≥ ρ* ‖ρ‖ (P_ℓ the projection onto K_ℓ's range) and
   K_ℓ's largest / smallest positive eigenvalue is ≤ Q*, then cos(ρ, d_ℓ) ≥ ρ* 2√Q*/(1+Q*), so coherence is Θ(L) when
   the ‖d_ℓ‖ are comparable; a designed CE example with same-sign updates has coherence L/(L+1).
-- **Momentum persistence:** with q_t the backward RMS, d_t the paired input drift per step and F_t = ‖Y_t‖F, two scalar
-  recurrences bound the momentum outside the current frame; at β = 0.95 capture stays ≥ 4 c v0²(1 − ℓ²)/(9r) at every
-  step if 18.05 · max_t q_t · max_t d_t / min_t F_t ≤ ℓ < 1. Input drift alone cannot suffice (a constant-input example
+- **Momentum persistence:** with q_s the backward RMS and d_k the paired input drift per step, an old gradient leaves
+  the current frame by at most q_s Σ_{s<k≤T} d_k, so by the triangle inequality the filtered gradient's leak is at most
+  C · max q · max d, C the filter's closed form at unit DC gain (claim `momentum_ledger`, any taps-plus-tails
+  filter; Σ_k k |h_k| for one-signed tails; Nesterov at β = 0.95: 18.05). Capture stays ≥ 4 c v0²(1 − ℓ²)/(9r) at
+  every step if C max q max d / min_t ‖Y_t‖F ≤ ℓ < 1. Input drift alone cannot suffice (a constant-input example
   zeroes the Nesterov input).
 
 - **Proved here** (Lean, `Proofs/Capture.lean`): for `Ops.orthogonalise` at every step count, rule A with lower =

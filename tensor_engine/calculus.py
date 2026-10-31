@@ -380,6 +380,11 @@ class Transform:
         """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`, `walk.py`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
+    def zero_state_term(self, betas) -> Filter | None:
+        """e: run from a zero state, the executed filtered gradient is the stationary filter's output minus e_T G_0
+        (`capture.MOMENTUM_LEDGER`). None: the two agree."""
+        return None
+
     def correlation_map(self, rows: int, cols: int) -> Callable:
         """f: the executed direction's correlation as a function of its input's (`walk.py`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
@@ -472,6 +477,7 @@ class Wrapper(Transform):
     stored_rows = _inner_hook("stored_rows")
     action_ratio = _inner_hook("action_ratio")
     momentum_filter = _inner_hook("momentum_filter")
+    zero_state_term = _inner_hook("zero_state_term")
     correlation_map = _inner_hook("correlation_map")
     early_steps = _inner_hook("early_steps")
     null_map_sampler = _inner_hook("null_map_sampler")
@@ -1606,6 +1612,9 @@ class Grafted(Transform):
 
     def momentum_filter(self, betas):
         return self.direction.momentum_filter(betas)     # each step a positive multiple of the direction's
+
+    def zero_state_term(self, betas):
+        return self.direction.zero_state_term(betas)
 
     def first_step(self, law, betas):
         """The direction of Q2 with the Frobenius norm of Q1: T(G) = ||Q1(G)||_F Q2(G) / ||Q2(G)||_F, so the step's size is

@@ -366,32 +366,42 @@ def test_ledger_constant_is_the_brute_force_weighted_sum(name):
         assert constant == pytest.approx(brute, rel=1e-9)
 
 
-def test_momentum_ledger_certifies_every_executed_filter():
-    """The persistence ledger is sum_k k |h_k| / |sum_k h_k| for each executed filter (brute force over a long
-    truncation): Nesterov's mu^2 / (1 - mu) unchanged (Muon, the balanced update), an EMA's beta / (1 - beta)
-    (NorMuon), MARS-corrected Muon and Lion; a zero-DC-gain filter has no unit-gain output and stays undetermined."""
+def test_momentum_ledger_conditions_every_executed_filter():
+    """The persistence ledger conditions on sum_k k |h_k| / |sum_k h_k| for each executed filter (brute force over a
+    long truncation): Nesterov's mu^2 / (1 - mu) unchanged (Muon, the balanced update), an EMA's beta / (1 - beta)
+    (NorMuon), MARS-corrected Muon and Lion plus their first-step term's sum_k k |e_k| / |sum_k h_k|, e the correction
+    coefficient times the inner filter; vanishing drift is conditional too; a zero-DC-gain filter has no unit-gain
+    output and stays undetermined."""
     from tensor_engine.calculus import Momentum, Orthogonal
-    from tensor_engine.capture import Law, Outcome, _persistence
+    from tensor_engine.capture import MOMENTUM_LEDGER, Law, Outcome, _persistence
     from tensor_engine.update_norms import NORMUON_STEP, Balanced
 
-    def brute(filt):
-        k = np.arange(400_000)
-        h = filt(k)
-        return float(np.sum(k * np.abs(h)) / abs(np.sum(h)))
+    k = np.arange(400_000)
+
+    def weighted(filt):
+        return float(np.sum(k * np.abs(filt(k))))
     closed = {Orthogonal(): 0.95 ** 2 / 0.05, Balanced(): 0.95 ** 2 / 0.05, NORMUON_STEP: 0.95 / 0.05,
               Corrected(Orthogonal(form=Momentum.EMA)): None, Corrected(Orthogonal()): None,
               Corrected(Elementwise(damped=False)): None}
+    betas = (0.9, 0.99)
     for transform, value in closed.items():
-        filt = transform.momentum_filter((0.9, 0.99))
-        obligation = _persistence(Law.MEAN, "order-one", False, filt)
-        assert obligation.outcome is Outcome.CONDITIONAL, transform
-        assert f"momentum ledger {brute(filt):.4g} q d / F" in obligation.reason
-        if value is not None:
-            assert brute(filt) == pytest.approx(value, rel=1e-9)
+        filt, start = transform.momentum_filter(betas), transform.zero_state_term(betas)
+        gain = abs(float(np.sum(filt(k))))
+        if isinstance(transform, Corrected):
+            assert np.allclose(start(k[:50]), transform.gain * transform.inner.momentum_filter(betas)(k[:50]),
+                               rtol=1e-12, atol=0)
+            expected = (weighted(filt) + weighted(start)) / gain
+        else:
+            assert start is None and value == pytest.approx(weighted(filt) / gain, rel=1e-9)
+            expected = value
+        for drift in ("order-one", "vanishing"):
+            obligation = _persistence(Law.MEAN, drift, False, filt, start)
+            assert obligation.outcome is Outcome.CONDITIONAL and obligation.stated == (MOMENTUM_LEDGER,), transform
+            assert f"ledger {expected:.4g} q d / F" in obligation.reason
     for filt in (Filter((1.0, -1.0)), Filter.ema(0.9).convolved((1.0, -1.0))):
-        obligation = _persistence(Law.MEAN, "order-one", False, filt)
+        obligation = _persistence(Law.MEAN, "order-one", False, filt, None)
         assert obligation.outcome is Outcome.UNDETERMINED and "zero DC gain" in obligation.reason
-    assert _persistence(Law.MEAN, "order-one", False, Orthogonal(momentum=0.0).momentum_filter(None)).outcome \
+    assert _persistence(Law.MEAN, "order-one", False, Orthogonal(momentum=0.0).momentum_filter(None), None).outcome \
         is Outcome.DERIVED
 
 

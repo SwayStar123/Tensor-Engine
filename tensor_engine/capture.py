@@ -151,10 +151,13 @@ ROW_SPACE_SHARE = Stated(
     "The update row space contains a width-uniform positive share of the input energy.")
 MOMENTUM_LEDGER = Stated(
     "momentum frame ledger",
-    "With backward RMS q, paired input drift d, Y_T = sum_s h_{T-s} G_s the step's filter (`momentum_filter`) from a "
-    "zero state at unit DC gain, F = ||Y||_F and C its ledger constant (Nesterov: mu^2 / (1 - mu)), "
-    "C max q max d / min F <= l < 1. A step whose first steps are not its stationary filter (MARS's uncorrected "
-    "c_1: Y_T - gain f_T G_0, f the inner filter) adds a term outside the bound that decays with the filter's memory.")
+    "With P_T the projection off step T's input frame, q_s the backward RMS and d_k the per-position input drift "
+    "between steps k-1 and k of the same positions (paired; resampled batches are not paired), ||P_T G_s||_F <= q_s "
+    "sum_{s<k<=T} d_k (so P_T G_T = 0); Y_T the executed filtered gradient at unit DC gain; F = min_T ||Y_T||_F; "
+    "C max q max d / F <= l < 1. C is claim `momentum_ledger`'s closed form for the step's filter (`momentum_filter`; "
+    "EMA: beta / (1 - beta)) plus that of its first-step term (`Transform.zero_state_term`: MARS's uncorrected first "
+    "step subtracts g f_T G_0, g the correction coefficient gamma beta1 / (1 - beta1), f the inner filter, also "
+    "scaled by 1 / DC gain).")
 DEPTH_RESIDUAL_SHARE = Stated(
     "depth residual-support share",
     "The residual direction has a depth-uniform positive share rho* in every block gradient.")
@@ -292,8 +295,8 @@ def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, kept: bool,
                                             "if diffuse)", (), correction)
 
 
-def _persistence(law: Law, drift: str, spans: bool, filt) -> Obligation:
-    if not filt.tails and len(filt.taps) == 1:
+def _persistence(law: Law, drift: str, spans: bool, filt, start) -> Obligation:
+    if not filt.tails and len(filt.taps) == 1 and start is None:
         return Obligation(Outcome.DERIVED, "no momentum: every update is a first update")
     if spans:
         return Obligation(Outcome.DERIVED, "its own inputs span the input space: no old momentum leaves the frame")
@@ -303,10 +306,10 @@ def _persistence(law: Law, drift: str, spans: bool, filt) -> Obligation:
     if abs(gain) <= 64 * sys.float_info.epsilon * filt.power_sum(1):
         return Obligation(Outcome.UNDETERMINED, f"momentum ledger: {filt} has zero DC gain, so its output has no "
                                                 "unit-gain normalisation to bound the leak against")
-    constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / gain))
+    constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / gain), start=start and start.scaled(1 / gain))
     if drift == "vanishing":
-        return Obligation(Outcome.DERIVED, f"the input's relative drift per step vanishes: the ledger "
-                                           f"{constant:.4g} q d / F -> 0")
+        return Obligation(Outcome.CONDITIONAL, f"the ledger {constant:.4g} q d / F -> 0 under vanishing relative input "
+                                               "drift per step if q / F stays bounded", (MOMENTUM_LEDGER,))
     return Obligation(Outcome.CONDITIONAL, f"momentum ledger {constant:.4g} q d / F < 1 ({drift} relative input "
                                            "drift per step)", (MOMENTUM_LEDGER,))
 
@@ -335,7 +338,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
     from .param_geometry import param_geometry
     from .primitives import of
     from .primitives.base import ANY, POSITION
-    from .walk import momentum_filter
+    from .walk import BETAS
     graph = d.graph
     geometry = param_geometry(graph)
     trained = {t: d.trained(t) for t in graph.tensors}
@@ -374,7 +377,8 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
             single_plain_linear_use = _uses_executed_linear(uses)
             own = _capture(frame, r, law, null, flat, kept, OWN_FRAME_GAP, single_plain_linear_use)
             population = _capture(g.read_fan_in, r, law, null, flat, kept, DICTIONARY_GAP, single_plain_linear_use)
-            persistence = _persistence(law, drift, g.read_fan_in.le(frame), momentum_filter(transform))
+            persistence = _persistence(law, drift, g.read_fan_in.le(frame), transform.momentum_filter(BETAS),
+                                       transform.zero_state_term(BETAS))
         if name not in depth:
             depth_obligation = None
         elif not transform.keeps_row_space:

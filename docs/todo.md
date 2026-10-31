@@ -970,8 +970,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       draws Gaussian entries: one-use closed forms reading the law's E|delta| and E||x|| would remove its bias on
       non-Gaussian signals (AdaMuon's readout +38% at one use). Relative's first step on a vector needs the law to
       carry the stored init RMS (gain / norm laws carry none).
-    - The capture ledger bounds each filter from a zero state; MARS's uncorrected first step adds `-gain f_T G_0`, a
-      decaying term the ledger states but does not bound.
     - Lean: no claims yet. Candidates: the trust-ratio norm identity, the rank-one exactness of the factored second
       moment, the AdEMAMix per-step bound, the MARS-approx kernel identity.
     - Capture on a manifold is uncertified (`Manifold.keeps_row_space`): the retraction's radial term

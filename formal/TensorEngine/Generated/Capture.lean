@@ -36,18 +36,22 @@ def linear_mean_decomposition_identity : Prop :=
       (N : ℝ) * k * ((N : ℝ)⁻¹ * ∑ j, y j i) * ((N : ℝ)⁻¹ * ∑ j, x j l) +
         k * ∑ j, y j i * (x j l - (N : ℝ)⁻¹ * ∑ j', x j' l)
 
-/-- Momentum leakage outside the current input frame: for any filter of leading taps plus geometric tails, a projection of the filtered gradient sequence whose old gradients leak by their accumulated input drift is bounded by the filter's weighted sum sum_k k |h_k| (bounded in closed form) times max q max d.
-    Used by: capture._persistence (the persistence obligation's constant for the executed filter normalised to unit DC gain).
+/-- Momentum leakage outside the current input frame: for any filter of leading taps plus geometric tails run from a zero state, if each old gradient's projection is at most q_s times the input drift accumulated since step s, the projected filtered gradient is at most max q · max d times a closed form that equals sum_k k |h_k| when the tails' terms past the taps share a sign and bounds it otherwise. Subtracting a first-step term e_T G_0, e another such filter, adds e's closed form (e = 0: the bound alone).
+    Used by: capture._persistence (the persistence obligation's constant for the executed filter normalised to unit DC gain, with its first-step term `Transform.zero_state_term`).
     Read by (generated): capture._persistence. -/
 def momentum_ledger_identity : Prop :=
-  ∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (L n T : ℕ) (f : ℕ → ℝ) (c r : Fin n → ℝ) (qmax dmax : ℝ)
-      (G : ℕ → E) (P : E →ₗ[ℝ] E) (q d : ℕ → ℝ),
+  ∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (L n L' n' T : ℕ) (f f' : ℕ → ℝ) (c r : Fin n → ℝ)
+      (c' r' : Fin n' → ℝ) (qmax dmax : ℝ) (G : ℕ → E) (P : E →ₗ[ℝ] E) (q d : ℕ → ℝ),
     let h : ℕ → ℝ := fun k => f k + if 1 ≤ k then ∑ i, c i * r i ^ k else 0
+    let e : ℕ → ℝ := fun k => f' k + if 1 ≤ k then ∑ i, c' i * r' i ^ k else 0
     (∀ s ∈ Finset.range (T + 1), ‖P (G s)‖ ≤ q s * ∑ k ∈ Finset.Ioc s T, d k) →
-    (∀ k, L ≤ k → f k = 0) → (∀ i, |r i| < 1) → (∀ s, 0 ≤ q s ∧ q s ≤ qmax) → (∀ k, 0 ≤ d k ∧ d k ≤ dmax) →
-    ‖P (∑ s ∈ Finset.range (T + 1), h (T - s) • G s)‖
+    (∀ k, L ≤ k → f k = 0) → (∀ i, |r i| < 1) → (∀ k, L' ≤ k → f' k = 0) → (∀ i, |r' i| < 1) →
+    (∀ s, 0 ≤ q s ∧ q s ≤ qmax) → (∀ k, 0 ≤ d k ∧ d k ≤ dmax) →
+    ‖P (∑ s ∈ Finset.range (T + 1), h (T - s) • G s - e T • G 0)‖
       ≤ (∑ k ∈ Finset.range L, (k : ℝ) * |h k| +
-          ∑ i, |c i| * |r i| ^ L * (L * (1 - |r i|) + |r i|) / (1 - |r i|) ^ 2) * qmax * dmax
+          ∑ i, |c i| * |r i| ^ L * (L * (1 - |r i|) + |r i|) / (1 - |r i|) ^ 2 +
+          (∑ k ∈ Finset.range L', (k : ℝ) * |e k| +
+            ∑ i, |c' i| * |r' i| ^ L' * (L' * (1 - |r' i|) + |r' i|) / (1 - |r' i|) ^ 2)) * qmax * dmax
 
 /-- Causal softmax is shift-invariant and its key-projection gradient annihilates position-constant input directions.
     Used by: primitives.softmax.Softmax.invariance (KEYS) and primitives.contract.Contract.invariance (POSITION on the keys' operand), which `onset.invariances` composes into capture's ``position_null``. -/

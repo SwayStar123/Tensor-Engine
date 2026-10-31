@@ -142,6 +142,12 @@ class Corrected(Wrapper):
     def momentum_filter(self, betas):
         return self.inner.momentum_filter(betas).convolved((1 + self.gain, -self.gain))
 
+    def zero_state_term(self, betas):
+        """c_1 = g_1 is the stationary c_1 minus gain g_1: gain times the inner's filter, plus the inner's own term."""
+        term = self.inner.momentum_filter(betas).scaled(self.gain)
+        inner = self.inner.zero_state_term(betas)
+        return term if inner is None else term + inner
+
 
 ADEMAMIX = Chain(AdEMAMix(), "ademamix")
 MARS = Chain(Corrected(), "mars")                                         # MARS-AdamW (main.tex:455-473)
