@@ -258,4 +258,31 @@ theorem msToZero_jointPL {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : 
       (add_le_add h1 h2)) h3)) h4).trans ?_
     rw [add_assoc, add_assoc, ← add_assoc (δ / 2 / 2), ENNReal.add_halves, ENNReal.add_halves]
 
+lemma avg_sq_le_ms {n : ℕ} (D : Fin n → ℝ) : ((∑ i, D i) / n) ^ 2 ≤ Stab.ms D := by
+  have h := Stab.avg_mul_sq_le D (fun _ => 1)
+  have h1 : Stab.ms (fun _ : Fin n => (1 : ℝ)) ≤ 1 := by
+    simp only [Stab.ms, one_pow, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
+    exact div_self_le_one _
+  simp only [mul_one] at h
+  exact h.trans (mul_le_of_le_one_right (Stab.ms_nonneg D) h1)
+
+/-- The averages of the jointly pseudo-Lipschitz difference vanish in probability too. -/
+theorem cvp_avg_jointPL {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hh : PseudoLipschitz (stacked h) L p)
+    {m : (n : ℕ) → (Idx M n → ℝ) → Fin a → ℝ} {m0 : Fin a → ℝ}
+    (hd : ∀ s, Stab.MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s))
+    (hm : ∀ b, CvP (fun n => matsLaw M n) (fun n Ws => m n Ws b) (m0 b))
+    (hG : StableDeg.WeakTailUI (2 * p + 2) G) (hG' : StableDeg.WeakTailUI (2 * p + 2) G') :
+    CvP (fun n => matsLaw M n)
+      (fun n Ws => (∑ i, h (m n Ws) (G' n Ws i)) / n - (∑ i, h m0 (G n Ws i)) / n) 0 := by
+  intro ε hε
+  refine Stab.tendsto_measure_zero_of_subset'
+    (A := fun n => {Ws | ε ^ 2 ≤ Stab.ms (fun i => h (m n Ws) (G' n Ws i) - h m0 (G n Ws i))})
+    (fun n Ws hw => ?_) (msToZero_jointPL hh hd hm hG hG' (ε ^ 2) (by positivity))
+  have hw' : ε ≤ |(∑ i, h (m n Ws) (G' n Ws i)) / n - (∑ i, h m0 (G n Ws i)) / n - 0| := hw
+  show ε ^ 2 ≤ _
+  rw [sub_zero, ← sub_div, ← sum_sub_distrib] at hw'
+  calc ε ^ 2 ≤ |(∑ i, (h (m n Ws) (G' n Ws i) - h m0 (G n Ws i))) / n| ^ 2 := pow_le_pow_left₀ hε.le hw' 2
+    _ = ((∑ i, (h (m n Ws) (G' n Ws i) - h m0 (G n Ws i))) / n) ^ 2 := sq_abs _
+    _ ≤ _ := avg_sq_le_ms _
+
 end TensorEngine.Programs.NoRank
