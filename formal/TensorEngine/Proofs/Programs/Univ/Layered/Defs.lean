@@ -126,8 +126,4 @@ theorem layered_res {L B : ℕ} [NeZero L] (act : ℝ → ℝ) (x0 : ℕ → ℝ
     rw [h ⟨k - B, by omega⟩ h1]
   · rfl
 
-/-- One matrix used on a batch of B constant inputs (a single layer) is layered. -/
-theorem layered_const {B : ℕ} (x0 : ℕ → ℝ) :
-    Layered (fun _ => (0 : Fin 1)) (fun k _ => x0 k) B := fun _ _ _ _ _ => rfl
-
 end TensorEngine.Programs.Univ

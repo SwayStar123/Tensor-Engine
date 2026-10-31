@@ -59,13 +59,6 @@ lemma phi_eq_ext (hB : IsBlock mat φ K0 B m) (b : Fin B) (Ws : Idx M n → ℝ)
   rw [← h1]
   rfl
 
-lemma inpX_eq (hB : IsBlock mat φ K0 B m) {Ws Ws' : Idx M n → ℝ} (h : AgreeOff m Ws Ws') (j : Fin n) :
-    inpX mat σ φ K0 B n Ws j = inpX mat σ φ K0 B n Ws' j := by
-  funext b
-  simp only [inpX]
-  rw [phi_eq_ext hB b, phi_eq_ext hB b Ws', prefix_eq hB h j]
-
-
 /-- The row i of the program on `join m a ω`: the prefix row of ω, then `rowS X (a i)`. -/
 theorem gvarsR_block (hB : IsBlock mat φ K0 B m) (a : Fin n → Fin n → ℝ) (ω : Rest M n m → ℝ) (i : Fin n) :
     gvarsR mat σ φ n (K0 + B) (join m a ω) i = Fin.append (gvarsR mat σ φ n K0 (join m 0 ω) i)
