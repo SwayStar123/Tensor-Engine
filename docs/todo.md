@@ -718,7 +718,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
     2. **Conformance on the user's module.** Done parts in `docs/done.md`; SDPA dropout's and `nn.MultiheadAttention`'s
        internals stay unobservable. Gate 1a.1 fails on DeepSeek (findings 2026-10-30). Open:
-       - the gate compares step-0 gradients with the training reading (152 misses pass under the init reading):
+       - the gate compares step-0 gradients with the training reading (153 misses pass under the init reading):
          whether 1a.1 should check gradients at the init reading is the user's decision;
        - mHC: copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0 while the measured one is second order
          in the copy deviations (≈ L^-2, n^-1.5); the init reading's stream-gradient independence fails for a stream read

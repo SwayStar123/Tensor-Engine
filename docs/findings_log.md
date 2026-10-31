@@ -7,13 +7,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Gate 1a.1's `module_conformance` (tolerance 0.4; widths 128-512, depth 2-8 blocks, experts 4-16, every other stack at
 2 blocks; 3 seeds, one step; coord.py's call, CPU). **Llama: 0 of 204 checks miss** under either gradient reading.
-**DeepSeek V4.1: 268 of 2,703 miss** under the gate's training reading, 116 under the init reading of the same data.
-No rule was shown wrong for these checks; every miss is attributed:
-- **Step-0 reading (152, pass under init):** gradients measured at init sum independent terms (a shared K = V head's
+**DeepSeek V4.1: 270 of 2,703 miss** under the gate's training reading, 117 under the init reading of the same data
+(an identical run: 268 / 116; scalar gates move between runs).
+Every miss is attributed; none needs a new rule fix beyond the open bounds below:
+- **Step-0 reading (153, pass under init):** gradients measured at init sum independent terms (a shared K = V head's
   over query heads ∝ width, mHC gates' over near-identical stream copies, the decoder's reads of the reused global KV
   over L); the training reading (`GradientScale.TRAINING`) adds them coherently. A step-0 measurement cannot test it.
   (`gradient_scale` changes only gradient readings; deltas are compared with `d.delta` either way.)
-- **mHC res path (67; todo "Open, mHC"):** copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0; measured,
+- **mHC res path (69; todo "Open, mHC"):** copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0; measured,
   the res-logit gradient is second order in the copy deviations (≈ L^-2, n^-1.5), and `hc.fn` follows its post path
   (L^-1). Along depth, `sinkhorn`'s output gradient is L^-1/2: with only scale-invariant readers its radial part is
   exactly minus the sum of the later writes' gradient·write terms (checked to 1e-15), uncorrelated at init, so the init
@@ -21,7 +22,7 @@ No rule was shown wrong for these checks; every miss is attributed:
 - **Pre gates along depth (2):** the first block's pre path is zero up to the norm's eps (its 4 streams are copies;
   RMSNorm's `SCALE` invariance is undeclared), worth +0.20 in the block average over L = 2-8; a further ~0.2 is
   unverified (finite depth: local slopes -1.6 at L 2→4, -2.0 at 4→8).
-- **Scalar gates (12):** one degree of freedom per block, so 3 seeds give slope sd 0.3-0.9 (P(|null| > 0.4) =
+- **Scalar gates (11):** one degree of freedom per block, so 3 seeds give slope sd 0.3-0.9 (P(|null| > 0.4) =
   0.3-0.5); with 12 seeds they land on the engine except `dec.0.moe.hc.alpha_pre` (0.40 off).
 - **Width deltas (35):** the gate-row gradients sit far below ε (which tracks the training reading), so Adam's first
   step is g/ε there (step-0 reading); for the routers, `wkv` and `fn` outputs the own term ΔW·x is the SIGN rule's
