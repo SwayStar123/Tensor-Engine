@@ -1,0 +1,404 @@
+/- Per-block operator-norm bounds for the executed single-matrix pre-norm network (`Programs.PreNorm.netX`, `netDk`).
+
+   `PreNormLimit/OneStep.lean` bounds the stream and the backward signals on the event ‖W_l/√n‖ ≤ 8 for every block. Here
+   block l has its own bound R_l (`Stab.OpNormLe (W_l/√n) (R l)`), and only the depth sum enters (Σ R ≤ R̄ L): with
+   c = c0/L the products Π(1 + |c| K R_l) ≤ exp(c0 K R̄) are bounded in L. K bounds the norm's gain at the stream
+   (`BaseGain`: K = 2|γ|/√ε for ε > 0, K = 2|γ|/ρ when r(x_l) ≥ ρ). Also the comparison of two
+   streams (different weights and embedding): the init-weight secant plus the weight difference, and a Gronwall lemma
+   with per-step coefficients. -/
+import Mathlib.Analysis.Real.Sqrt
+import TensorEngine.Proofs.PreNormLimit.OneStepScaled
+
+open Finset
+
+noncomputable section
+
+namespace TensorEngine.DepthRay
+
+open TensorEngine.Programs TensorEngine.Programs.PreNorm
+open TensorEngine.Programs.ResNet (nrm nrm_nonneg nrm_sq nrm_smul abs_avg_le nrm_add_le nrm_le_mul nrm_sub_le
+  Bounds nrm_act_le nrm_act_sub_le ms_nonneg')
+
+/-! ### Operator norms of matrices -/
+
+section Mat
+
+variable {n : ℕ}
+
+lemma sum_sq_eq (hn : 0 < n) (y : Fin n → ℝ) : ∑ i, y i ^ 2 = n * Stab.ms y := by
+  have : (n : ℝ) ≠ 0 := by positivity
+  unfold Stab.ms
+  field_simp
+
+/-- ‖A y‖ ≤ |C| ‖y‖ in the root mean square, from `OpNormLe A C`. -/
+lemma nrm_mv_le {A : Fin n → Fin n → ℝ} {C : ℝ} (h : Stab.OpNormLe A C) (y : Fin n → ℝ) :
+    nrm (mv A y) ≤ |C| * nrm y := by
+  have h1 : Stab.ms (mv A y) ≤ (|C| * nrm y) ^ 2 := by
+    rw [mul_pow, nrm_sq, sq_abs]
+    unfold Stab.ms
+    rw [mul_div_assoc']
+    exact div_le_div_of_nonneg_right (h y) (Nat.cast_nonneg n)
+  unfold nrm
+  calc Real.sqrt (Stab.ms (mv A y)) ≤ Real.sqrt ((|C| * nrm y) ^ 2) := Real.sqrt_le_sqrt h1
+    _ = |C| * nrm y := Real.sqrt_sq (by have := nrm_nonneg y; positivity)
+
+/-- The converse: a bound in the root mean square is `OpNormLe`. -/
+lemma opNormLe_of_nrm (hn : 0 < n) {A : Fin n → Fin n → ℝ} {C : ℝ}
+    (h : ∀ y, nrm (mv A y) ≤ C * nrm y) : Stab.OpNormLe A C := by
+  intro y
+  have h1 : Stab.ms (mv A y) ≤ (C * nrm y) ^ 2 := by
+    have := pow_le_pow_left₀ (nrm_nonneg _) (h y) 2
+    rwa [nrm_sq] at this
+  have e : ∑ i, (∑ j, A i j * y j) ^ 2 = n * Stab.ms (mv A y) := sum_sq_eq hn (mv A y)
+  rw [e, mul_pow, nrm_sq] at *
+  rw [sum_sq_eq hn y]
+  nlinarith [h1]
+
+lemma opNormLe_mono {A : Fin n → Fin n → ℝ} {a b : ℝ} (h : Stab.OpNormLe A a) (ha : 0 ≤ a) (hab : a ≤ b) :
+    Stab.OpNormLe A b := fun y =>
+  (h y).trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ ha hab 2) (sum_nonneg fun _ _ => sq_nonneg _))
+
+lemma opNormLe_zero : Stab.OpNormLe (fun _ _ : Fin n => (0 : ℝ)) 0 := fun y => by simp
+
+lemma opNormLe_add (hn : 0 < n) {A B : Fin n → Fin n → ℝ} {a b : ℝ} (hA : Stab.OpNormLe A a)
+    (hB : Stab.OpNormLe B b) (ha : 0 ≤ a) (hb : 0 ≤ b) : Stab.OpNormLe (fun i j => A i j + B i j) (a + b) := by
+  refine opNormLe_of_nrm hn fun y => ?_
+  have e : mv (fun i j => A i j + B i j) y = fun i => mv A y i + mv B y i :=
+    funext fun i => by simp [mv, add_mul, Finset.sum_add_distrib]
+  rw [e]
+  have h1 := nrm_mv_le hA y
+  have h2 := nrm_mv_le hB y
+  rw [abs_of_nonneg ha] at h1
+  rw [abs_of_nonneg hb] at h2
+  linarith [nrm_add_le (mv A y) (mv B y)]
+
+lemma opNormLe_smul (hn : 0 < n) (s : ℝ) {A : Fin n → Fin n → ℝ} {a : ℝ} (hA : Stab.OpNormLe A a) (ha : 0 ≤ a) :
+    Stab.OpNormLe (fun i j => s * A i j) (|s| * a) := by
+  refine opNormLe_of_nrm hn fun y => ?_
+  have e : mv (fun i j => s * A i j) y = fun i => s * mv A y i :=
+    funext fun i => by simp [mv, mul_assoc, Finset.mul_sum]
+  rw [e, nrm_smul]
+  have := nrm_mv_le hA y
+  rw [abs_of_nonneg ha] at this
+  calc |s| * nrm (mv A y) ≤ |s| * (a * nrm y) := by gcongr
+    _ = |s| * a * nrm y := by ring
+
+lemma opNormLe_sub (hn : 0 < n) {A B : Fin n → Fin n → ℝ} {a b : ℝ} (hA : Stab.OpNormLe A a)
+    (hB : Stab.OpNormLe B b) (ha : 0 ≤ a) (hb : 0 ≤ b) : Stab.OpNormLe (fun i j => A i j - B i j) (a + b) := by
+  have h := opNormLe_add hn hA (opNormLe_smul hn (-1) hB hb) ha (mul_nonneg (abs_nonneg _) hb)
+  simpa [sub_eq_add_neg] using h
+
+/-- The rank-one matrix a bᵀ/n has operator norm at most ‖a‖ ‖b‖ (root mean squares). -/
+lemma opNormLe_rankOne (hn : 0 < n) (a b : Fin n → ℝ) :
+    Stab.OpNormLe (fun i j => a i * b j / n) (nrm a * nrm b) := by
+  refine opNormLe_of_nrm hn fun y => ?_
+  set s := (∑ j, b j * y j) / n with hs
+  have e : mv (fun i j => a i * b j / n) y = fun i => s * a i := by
+    funext i
+    simp only [mv, hs, Finset.sum_div, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  rw [e, nrm_smul]
+  have h1 : |s| ≤ nrm b * nrm y := abs_avg_le b y
+  have := nrm_nonneg a
+  calc |s| * nrm a ≤ (nrm b * nrm y) * nrm a := by gcongr
+    _ = nrm a * nrm b * nrm y := by ring
+
+lemma linear_eq_mv (W : Fin n → Fin n → ℝ) (y : Fin n → ℝ) :
+    Ops.linear (1 / Real.sqrt n) W y = mv (fun i j => W i j / Real.sqrt n) y :=
+  funext fun i => by
+    simp only [Ops.linear_apply, mv, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun j _ => by ring
+
+lemma linearT_eq_mv (W : Fin n → Fin n → ℝ) (y : Fin n → ℝ) :
+    Ops.linearT (1 / Real.sqrt n) W y = mv (fun j i => W i j / Real.sqrt n) y :=
+  funext fun j => by
+    simp only [Ops.linearT_apply, mv, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun i _ => by ring
+
+/-- `nrm_linear_le` with the bound R of this block in place of 8. -/
+lemma nrm_linear_le_R {W : Fin n → Fin n → ℝ} {R : ℝ} (hW : Stab.OpNormLe (fun i j => W i j / Real.sqrt n) R)
+    (y : Fin n → ℝ) : nrm (Ops.linear (1 / Real.sqrt n) W y) ≤ |R| * nrm y := by
+  rw [linear_eq_mv]
+  exact nrm_mv_le hW y
+
+/-- `nrm_linearT_le` with the bound R of this block in place of 8. -/
+lemma nrm_linearT_le_R {W : Fin n → Fin n → ℝ} {R : ℝ} (hW : Stab.OpNormLe (fun i j => W i j / Real.sqrt n) R)
+    (y : Fin n → ℝ) : nrm (Ops.linearT (1 / Real.sqrt n) W y) ≤ |R| * nrm y := by
+  rw [linearT_eq_mv]
+  exact nrm_mv_le (Stab.opNormLe_transpose hW) y
+
+lemma nrm_sum_le (m : ℕ) (f : ℕ → Fin n → ℝ) :
+    nrm (fun i => ∑ l ∈ range m, f l i) ≤ ∑ l ∈ range m, nrm (f l) := by
+  induction m with
+  | zero => simp [nrm, Stab.ms]
+  | succ m ih =>
+      have e : (fun i => ∑ l ∈ range (m + 1), f l i) = fun i => (∑ l ∈ range m, f l i) + f m i :=
+        funext fun i => sum_range_succ _ _
+      rw [e, sum_range_succ]
+      exact (nrm_add_le _ _).trans (add_le_add ih le_rfl)
+
+end Mat
+
+/-! ### Gronwall with per-step coefficients -/
+
+lemma gronwall_var {a r κ : ℕ → ℝ} (ha : ∀ k, 0 ≤ a k) (hr : ∀ k, 0 ≤ r k) (hκ : ∀ k, 0 ≤ κ k) (N : ℕ)
+    (h : ∀ k < N, a (k + 1) ≤ (1 + r k) * a k + κ k) :
+    a N ≤ Real.exp (∑ k ∈ range N, r k) * (a 0 + ∑ k ∈ range N, κ k) := by
+  induction N with
+  | zero => simp
+  | succ N ih =>
+      have h1 := ih fun k hk => h k (Nat.lt_succ_of_lt hk)
+      have h2 := h N (Nat.lt_succ_self N)
+      have hP : 1 ≤ Real.exp (∑ k ∈ range N, r k) := Real.one_le_exp (sum_nonneg fun k _ => hr k)
+      have he : 1 + r N ≤ Real.exp (r N) := by linarith [Real.add_one_le_exp (r N)]
+      have hQ : 1 ≤ Real.exp (r N) := Real.one_le_exp (hr N)
+      have hK : 0 ≤ ∑ k ∈ range N, κ k := sum_nonneg fun k _ => hκ k
+      rw [sum_range_succ, sum_range_succ, Real.exp_add]
+      set P := Real.exp (∑ k ∈ range N, r k)
+      set Q := Real.exp (r N)
+      set K := ∑ k ∈ range N, κ k
+      have hk := hκ N
+      have h3 : κ N ≤ P * Q * κ N := by nlinarith [mul_le_mul hP hQ zero_le_one (by linarith)]
+      calc a (N + 1) ≤ (1 + r N) * a N + κ N := h2
+        _ ≤ Q * a N + κ N := by gcongr; exact ha N
+        _ ≤ Q * (P * (a 0 + K)) + κ N := by gcongr
+        _ ≤ P * Q * (a 0 + (K + κ N)) := by nlinarith [ha 0]
+
+/-! ### The network with per-block bounds -/
+
+section Network
+
+variable {act dact dl : ℝ → ℝ} {ε γ c : ℝ} {L n : ℕ} {A Bd Bl : ℝ}
+variable (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ) (R : ℕ → ℝ)
+
+/-- Forward: nrm x_l ≤ nrm u + |c| A |γ| Σ_{k<l} R_k. -/
+theorem nrm_netX_le_R (hε : 0 ≤ ε) (hb : Bounds act dact dl A Bd Bl) (hR : ∀ l, 0 ≤ R l)
+    (hW : ∀ l < L, Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) :
+    ∀ l, l ≤ L → nrm (netX act ε γ c W u l) ≤ nrm u + |c| * A * |γ| * ∑ k ∈ range l, R k := by
+  intro l
+  induction l with
+  | zero => intro _; simp [netX]
+  | succ l ih =>
+      intro hl
+      have h1 := ih (Nat.le_of_succ_le hl)
+      have e : netX act ε γ c W u (l + 1) = fun i => netX act ε γ c W u l i
+          + c * Ops.linear (1 / Real.sqrt n) (W l) (fun j => act (nz ε γ (netX act ε γ c W u l) j)) i :=
+        funext fun i => netX_succ_apply act ε γ c W u l i
+      have h2 := nrm_add_le (netX act ε γ c W u l) (fun i => c * Ops.linear (1 / Real.sqrt n) (W l)
+        (fun j => act (nz ε γ (netX act ε γ c W u l) j)) i)
+      rw [nrm_smul] at h2
+      have h3 := nrm_linear_le_R (hW l (Nat.lt_of_succ_le hl))
+        (fun j => act (nz ε γ (netX act ε γ c W u l) j))
+      rw [abs_of_nonneg (hR l)] at h3
+      have h4 := nrm_branch_le0 (γ := γ) hε hb (netX act ε γ c W u l)
+      have hRl := hR l
+      rw [e, sum_range_succ]
+      calc _ ≤ nrm (netX act ε γ c W u l) + |c| * nrm (Ops.linear (1 / Real.sqrt n) (W l)
+              (fun j => act (nz ε γ (netX act ε γ c W u l) j))) := h2
+        _ ≤ (nrm u + |c| * A * |γ| * ∑ k ∈ range l, R k) + |c| * (R l * (A * |γ|)) := by
+            gcongr
+            exact h3.trans (by gcongr)
+        _ = nrm u + |c| * A * |γ| * (∑ k ∈ range l, R k + R l) := by ring
+
+/-- Backward: nrm δ_(L-k) ≤ exp(|c| B_d K Σ_{j<k} R_(L-1-j)) B_ℓ nrm v when the norm backward is K-bounded at the stream. -/
+theorem nrm_netDk_le_R {K : ℝ} (hK : 0 ≤ K) (hg : BaseGain act ε γ c K L W u) (hb : Bounds act dact dl A Bd Bl)
+    (hR : ∀ l, 0 ≤ R l) (hW : ∀ l < L, Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) :
+    ∀ k, k ≤ L → nrm (netDk act dact dl ε γ c L W u v k)
+      ≤ Real.exp (|c| * Bd * K * ∑ j ∈ range k, R (L - (j + 1))) * (Bl * nrm v) := by
+  intro k
+  induction k with
+  | zero =>
+      intro _
+      have : netDk act dact dl ε γ c L W u v 0 = fun i => dl (netOut act ε γ c L W u v) * v i := rfl
+      rw [this, nrm_smul]
+      simpa using mul_le_mul_of_nonneg_right (hb.bddl _) (nrm_nonneg v)
+  | succ k ih =>
+      intro hk
+      have h1 := ih (Nat.le_of_succ_le hk)
+      have hlt : L - (k + 1) < L := by omega
+      set x := netX act ε γ c W u (L - (k + 1)) with hx
+      set δ := netDk act dact dl ε γ c L W u v k with hδ
+      have e : netDk act dact dl ε γ c L W u v (k + 1) = fun i => δ i
+          + Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c (W (L - (k + 1))) x δ) x i := rfl
+      have h2 := nrm_add_le δ (Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c (W (L - (k + 1))) x δ) x)
+      have h3 : nrm (branchGrad dact ε γ c (W (L - (k + 1))) x δ)
+          ≤ |c| * Bd * nrm (Ops.linearT (1 / Real.sqrt n) (W (L - (k + 1))) δ) := by
+        refine nrm_le_mul (mul_nonneg (abs_nonneg c) hb.hBd) _ _ fun i => ?_
+        unfold branchGrad
+        rw [abs_mul, abs_mul]
+        have := hb.bdd (nz ε γ x i)
+        gcongr
+      have h4 := nrm_linearT_le_R (hW _ hlt) δ
+      rw [abs_of_nonneg (hR _)] at h4
+      have h5 := (hg (L - (k + 1)) hlt).2 (branchGrad dact ε γ c (W (L - (k + 1))) x δ)
+      have h6 : nrm (Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c (W (L - (k + 1))) x δ) x)
+          ≤ K * (|c| * Bd * (R (L - (k + 1)) * nrm δ)) :=
+        h5.trans (mul_le_mul_of_nonneg_left (h3.trans
+          (mul_le_mul_of_nonneg_left h4 (mul_nonneg (abs_nonneg c) hb.hBd))) hK)
+      have hBd := hb.hBd
+      have hBl := hb.hBl
+      have hRk := hR (L - (k + 1))
+      have hv := nrm_nonneg v
+      have hδ0 := nrm_nonneg δ
+      rw [e, sum_range_succ, mul_add, Real.exp_add]
+      calc _ ≤ nrm δ + K * (|c| * Bd * (R (L - (k + 1)) * nrm δ)) :=
+            h2.trans (add_le_add le_rfl h6)
+        _ = (1 + |c| * Bd * K * R (L - (k + 1))) * nrm δ := by ring
+        _ ≤ Real.exp (|c| * Bd * K * R (L - (k + 1))) * nrm δ := by
+            gcongr
+            linarith [Real.add_one_le_exp (|c| * Bd * K * R (L - (k + 1)))]
+        _ ≤ Real.exp (|c| * Bd * K * R (L - (k + 1)))
+              * (Real.exp (|c| * Bd * K * ∑ j ∈ range k, R (L - (j + 1))) * (Bl * nrm v)) := by
+            gcongr
+        _ = _ := by ring
+
+lemma sum_range_le_sum {m L : ℕ} (hR : ∀ l, 0 ≤ R l) (h : m ≤ L) : ∑ k ∈ range m, R k ≤ ∑ k ∈ range L, R k :=
+  sum_le_sum_of_subset_of_nonneg (range_mono h) fun i _ _ => hR i
+
+lemma sum_reflect_le {k L : ℕ} (hR : ∀ l, 0 ≤ R l) (h : k ≤ L) :
+    ∑ j ∈ range k, R (L - (j + 1)) ≤ ∑ l ∈ range L, R l := by
+  calc ∑ j ∈ range k, R (L - (j + 1)) ≤ ∑ j ∈ range L, R (L - (j + 1)) :=
+        sum_le_sum_of_subset_of_nonneg (range_mono h) fun i _ _ => hR _
+    _ = ∑ j ∈ range L, R (L - 1 - j) := sum_congr rfl fun j _ => by congr 1; omega
+    _ = ∑ l ∈ range L, R l := sum_range_reflect R L
+
+/-- The depth average: |c| L ≤ c0 and Σ_{l<L} R_l ≤ R̄ L give |c| Σ_{k<m} R_k ≤ c0 R̄. -/
+lemma abs_mul_sum_le {c c0 Rbar : ℝ} {m L : ℕ} (hR : ∀ l, 0 ≤ R l) (hm : m ≤ L) (hRbar : 0 ≤ Rbar)
+    (hcL : |c| * L ≤ c0) (hS : ∑ l ∈ range L, R l ≤ Rbar * L) : |c| * ∑ k ∈ range m, R k ≤ c0 * Rbar := by
+  calc |c| * ∑ k ∈ range m, R k ≤ |c| * (Rbar * L) :=
+        mul_le_mul_of_nonneg_left ((sum_range_le_sum R hR hm).trans hS) (abs_nonneg c)
+    _ = Rbar * (|c| * L) := by ring
+    _ ≤ Rbar * c0 := by gcongr
+    _ = c0 * Rbar := by ring
+
+/-- Forward on the depth average (Σ R ≤ R̄ L, c = c0/L): nrm x_l ≤ nrm u + c0 A |γ| R̄ for every l ≤ L. -/
+theorem nrm_netX_le_avg (hε : 0 ≤ ε) (hb : Bounds act dact dl A Bd Bl) (hR : ∀ l, 0 ≤ R l)
+    (hW : ∀ l < L, Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) {c0 Rbar : ℝ} (hRbar : 0 ≤ Rbar)
+    (hcL : |c| * L ≤ c0) (hS : ∑ l ∈ range L, R l ≤ Rbar * L) :
+    ∀ l, l ≤ L → nrm (netX act ε γ c W u l) ≤ nrm u + c0 * A * |γ| * Rbar := by
+  intro l hl
+  have h := nrm_netX_le_R (c := c) (γ := γ) W u R hε hb hR hW l hl
+  have h1 := abs_mul_sum_le R hR hl hRbar hcL hS
+  have hA := hb.hA
+  calc nrm (netX act ε γ c W u l) ≤ nrm u + |c| * A * |γ| * ∑ k ∈ range l, R k := h
+    _ = nrm u + A * |γ| * (|c| * ∑ k ∈ range l, R k) := by ring
+    _ ≤ nrm u + A * |γ| * (c0 * Rbar) := by gcongr
+    _ = nrm u + c0 * A * |γ| * Rbar := by ring
+
+/-- Backward on the depth average: nrm δ_(L-k) ≤ exp(c0 B_d K R̄) B_ℓ nrm v for every k ≤ L. -/
+theorem nrm_netDk_le_avg {K : ℝ} (hK : 0 ≤ K) (hg : BaseGain act ε γ c K L W u) (hb : Bounds act dact dl A Bd Bl)
+    (hR : ∀ l, 0 ≤ R l)
+    (hW : ∀ l < L, Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) {c0 Rbar : ℝ} (hRbar : 0 ≤ Rbar)
+    (hcL : |c| * L ≤ c0) (hS : ∑ l ∈ range L, R l ≤ Rbar * L) :
+    ∀ k, k ≤ L → nrm (netDk act dact dl ε γ c L W u v k)
+      ≤ Real.exp (c0 * Bd * K * Rbar) * (Bl * nrm v) := by
+  intro k hk
+  have h := nrm_netDk_le_R W u v R hK hg hb hR hW k hk
+  have h1 := abs_mul_sum_le R hR (Nat.le_refl L) hRbar hcL hS
+  have h2 := sum_reflect_le R hR hk
+  have hBd := hb.hBd
+  have hBl := hb.hBl
+  refine h.trans (mul_le_mul_of_nonneg_right (Real.exp_le_exp.2 ?_) (mul_nonneg hBl (nrm_nonneg v)))
+  calc |c| * Bd * K * ∑ j ∈ range k, R (L - (j + 1))
+      ≤ |c| * Bd * K * ∑ l ∈ range L, R l := by gcongr
+    _ = Bd * K * (|c| * ∑ l ∈ range L, R l) := by ring
+    _ ≤ Bd * K * (c0 * Rbar) := by gcongr
+    _ = c0 * Bd * K * Rbar := by ring
+
+/-- ε > 0: the norm is 2|γ|/√ε-Lipschitz and its backward 2|γ|/√ε-bounded at every stream point. -/
+lemma baseGain_of_eps (hε : 0 < ε) : BaseGain act ε γ c (2 * |γ| / Real.sqrt ε) L W u :=
+  fun _ _ => ⟨fun y => nrm_nz_sub_le hε γ y _, fun g => nrm_vjp_le hε γ g _⟩
+
+/-- ε ≥ 0 (ε = 0 allowed): r(x_l) ≥ ρ > 0 on the blocks gives K = 2|γ|/ρ. -/
+lemma baseGain_of_rho (hε : 0 ≤ ε) {ρ : ℝ} (hρ : 0 < ρ) (h : ∀ l < L, ρ ≤ rr ε (netX act ε γ c W u l)) :
+    BaseGain act ε γ c (2 * |γ| / ρ) L W u :=
+  fun l hl => ⟨fun y => nrm_nz_sub_le_rho hε hρ γ _ y (h l hl), fun g => nrm_vjp_le_rho hε hρ γ g _ (h l hl)⟩
+
+/-! ### Two streams -/
+
+variable (W' : ℕ → Fin n → Fin n → ℝ) (u' : Fin n → ℝ)
+
+/-- Exact: x'_(l+1) − x_(l+1) = (x'_l − x_l) + c W_l (z'_l − z_l)/√n + c (W'_l − W_l) z'_l/√n. -/
+lemma netX_diff_succ (l : ℕ) (i : Fin n) :
+    netX act ε γ c W' u' (l + 1) i - netX act ε γ c W u (l + 1) i
+      = (netX act ε γ c W' u' l i - netX act ε γ c W u l i)
+        + c * Ops.linear (1 / Real.sqrt n) (W l) (fun j => act (nz ε γ (netX act ε γ c W' u' l) j)
+            - act (nz ε γ (netX act ε γ c W u l) j)) i
+        + c * Ops.linear (1 / Real.sqrt n) (fun a b => W' l a b - W l a b)
+            (fun j => act (nz ε γ (netX act ε γ c W' u' l) j)) i := by
+  rw [netX_succ_apply, netX_succ_apply]
+  simp only [Ops.linear_apply, mul_sub, sub_mul, Finset.sum_sub_distrib]
+  ring
+
+/-- One block of the comparison of two streams: the secant of the weights W and the difference W' − W. -/
+theorem nrm_netX_diff_step {K : ℝ} (hε : 0 ≤ ε) (hb : Bounds act dact dl A Bd Bl) (l : ℕ) {r E : ℝ}
+    (hg : ∀ y : Fin n → ℝ, nrm (fun i => nz ε γ y i - nz ε γ (netX act ε γ c W u l) i)
+      ≤ K * nrm (fun i => y i - netX act ε γ c W u l i))
+    (hr : 0 ≤ r) (hE : 0 ≤ E)
+    (hW : Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) r)
+    (hD : Stab.OpNormLe (fun i j => (W' l i j - W l i j) / Real.sqrt n) E) :
+    nrm (fun i => netX act ε γ c W' u' (l + 1) i - netX act ε γ c W u (l + 1) i)
+      ≤ (1 + |c| * r * A * K) * nrm (fun i => netX act ε γ c W' u' l i - netX act ε γ c W u l i)
+        + |c| * E * (A * |γ|) := by
+  set x := netX act ε γ c W u l
+  set x' := netX act ε γ c W' u' l
+  set Δ : Fin n → ℝ := fun i => x' i - x i with hΔ
+  have e : (fun i => netX act ε γ c W' u' (l + 1) i - netX act ε γ c W u (l + 1) i)
+      = fun i => (Δ i + c * Ops.linear (1 / Real.sqrt n) (W l)
+          (fun j => act (nz ε γ x' j) - act (nz ε γ x j)) i)
+        + c * Ops.linear (1 / Real.sqrt n) (fun a b => W' l a b - W l a b) (fun j => act (nz ε γ x' j)) i :=
+    funext fun i => netX_diff_succ W u W' u' l i
+  have h1 := nrm_add_le (fun i => Δ i + c * Ops.linear (1 / Real.sqrt n) (W l)
+    (fun j => act (nz ε γ x' j) - act (nz ε γ x j)) i)
+    (fun i => c * Ops.linear (1 / Real.sqrt n) (fun a b => W' l a b - W l a b) (fun j => act (nz ε γ x' j)) i)
+  have h2 := nrm_add_le Δ (fun i => c * Ops.linear (1 / Real.sqrt n) (W l)
+    (fun j => act (nz ε γ x' j) - act (nz ε γ x j)) i)
+  rw [nrm_smul] at h1 h2
+  have h3 := nrm_linear_le_R hW (fun j => act (nz ε γ x' j) - act (nz ε γ x j))
+  have h4 := nrm_linear_le_R hD (fun j => act (nz ε γ x' j))
+  rw [abs_of_nonneg hr] at h3
+  rw [abs_of_nonneg hE] at h4
+  have h5 := nrm_act_sub_le hb (nz ε γ x') (nz ε γ x)
+  have h6 : nrm (fun i => nz ε γ x' i - nz ε γ x i) ≤ K * nrm Δ := hg x'
+  have h7 := nrm_branch_le0 (γ := γ) hε hb x'
+  have hA := hb.hA
+  have hc := abs_nonneg c
+  rw [e]
+  calc _ ≤ nrm (fun i => Δ i + c * Ops.linear (1 / Real.sqrt n) (W l)
+            (fun j => act (nz ε γ x' j) - act (nz ε γ x j)) i)
+          + |c| * nrm (Ops.linear (1 / Real.sqrt n) (fun a b => W' l a b - W l a b) (fun j => act (nz ε γ x' j))) := h1
+    _ ≤ (nrm Δ + |c| * nrm (Ops.linear (1 / Real.sqrt n) (W l)
+            (fun j => act (nz ε γ x' j) - act (nz ε γ x j))))
+          + |c| * nrm (Ops.linear (1 / Real.sqrt n) (fun a b => W' l a b - W l a b) (fun j => act (nz ε γ x' j))) := by
+        gcongr
+    _ ≤ (nrm Δ + |c| * (r * (A * (K * nrm Δ)))) + |c| * (E * (A * |γ|)) := by
+        gcongr
+        · exact h3.trans (mul_le_mul_of_nonneg_left (h5.trans (mul_le_mul_of_nonneg_left h6 hA)) hr)
+        · exact h4.trans (mul_le_mul_of_nonneg_left h7 hE)
+    _ = _ := by ring
+
+/-- The comparison of two streams: for every l ≤ L,
+    nrm (x'_l − x_l) ≤ exp(|c| Σ_{k<l} r_k A K) (nrm (u' − u) + |c| Σ_{k<l} E_k A |γ|), where r_k bounds ‖W_k/√n‖
+    and E_k bounds ‖(W'_k − W_k)/√n‖. -/
+theorem nrm_netX_diff_le {K : ℝ} (hε : 0 ≤ ε) (hK : 0 ≤ K) (hg : BaseGain act ε γ c K L W u)
+    (hb : Bounds act dact dl A Bd Bl) (r E : ℕ → ℝ) (hr : ∀ l, 0 ≤ r l)
+    (hE : ∀ l, 0 ≤ E l)
+    (hW : ∀ l < L, Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (r l))
+    (hD : ∀ l < L, Stab.OpNormLe (fun i j => (W' l i j - W l i j) / Real.sqrt n) (E l)) :
+    ∀ l, l ≤ L → nrm (fun i => netX act ε γ c W' u' l i - netX act ε γ c W u l i)
+      ≤ Real.exp (|c| * (∑ k ∈ range l, r k) * A * K)
+        * (nrm (fun i => u' i - u i) + |c| * (∑ k ∈ range l, E k) * (A * |γ|)) := by
+  intro l hl
+  have hA := hb.hA
+  have hc := abs_nonneg c
+  have h := gronwall_var (a := fun k => nrm (fun i => netX act ε γ c W' u' k i - netX act ε γ c W u k i))
+    (r := fun k => |c| * r k * A * K) (κ := fun k => |c| * E k * (A * |γ|))
+    (fun k => nrm_nonneg _) (fun k => by have := hr k; positivity) (fun k => by have := hE k; positivity) l
+    (fun k hk => nrm_netX_diff_step W u W' u' hε hb k (hg k (by omega)).1 (hr k) (hE k) (hW k (by omega)) (hD k (by omega)))
+  refine h.trans (le_of_eq ?_)
+  simp only [← Finset.mul_sum, ← Finset.sum_mul]
+  rfl
+
+end Network
+
+end TensorEngine.DepthRay
