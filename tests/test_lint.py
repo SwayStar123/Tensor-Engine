@@ -11,13 +11,14 @@ from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, trace
 from tensor_engine.assumptions import Coherence
-from tensor_engine.claims import RESIDUAL_DEPTH_BOUND
+from tensor_engine.claims import HYPER_DEPTH_BOUND, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE
 from tensor_engine.linting import KINDS
 from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp, prenorm_mlp_stack
 from tensor_engine.primitives import of
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.roles import blocks
 from tensor_engine.rules import aligned_gain
 from tensor_engine.solve import evaluate
 from tests.test_liveness import window_blocks_graph
@@ -74,8 +75,8 @@ def test_blocks_fading_with_depth():
     assert [f.params for f in tied] == [f.params for f in found]
     assert [f.scaling for f in tied] == [
         "per block L^(-3/2) of the stream at init and L^(-3/2) per step; summed over the L blocks L^(-1/2) at init "
-        f"(coherent: depth-tied blocks) and L^(-1/2) per step ({BOUND}): L^(-1/2) of the trained stream, vanishing on "
-        "the ray depth=1"] * 2
+        f"(coherent: the same write in every block) and L^(-1/2) per step ({BOUND}): L^(-1/2) of the trained stream, "
+        "vanishing on the ray depth=1"] * 2
 
 
 def test_blocks_fading_with_width():
@@ -121,14 +122,42 @@ def test_blocks_kept_in_the_trained_stream(branch_scale):
     assert _fading(deep_transformer(branch_scale=branch_scale), sizes={"d_model": 16}) == []
 
 
-def test_normalized_residuals_are_unchecked():
-    """nGPT's residual derives no depth sum of its writes: reported unchecked, once per residual."""
-    found = [f for f in lint(deep_transformer(stream="normalized", branch_scale=L32), sizes={"d_model": 16})
-             if f.scaling == "blocks' share of the stream not checked"]
-    assert [(f.kind, f.reason) for f in found] == [
-        ("unchecked", f"the blocks' share of stream 'stream' at '{name}': a normalised residual renormalises the "
-                      "stream after every block; its rule derives no depth sum of the blocks' writes "
-                      "(claims.NORMALIZED_RESIDUAL_FORWARD)") for name in ("res_attn", "res_mlp")]
+NGPT_INIT = ("not derived: claims.NORMALIZED_RESIDUAL_FORWARD gives the renormalised stream's unit RMS, not the part "
+             "of it the blocks' writes hold (each block's renormalisation rescales the earlier writes by a factor no "
+             "rule bounds)")
+
+
+@pytest.mark.parametrize("branch_scale", [None, L32])
+def test_normalized_residuals_kept_by_their_change(branch_scale):
+    """nGPT's residual: its delta rule sums the blocks' per-step writes (the step's derived scale sigma compensates a
+    fixed factor: K + sigma = L^-1 either way), Theta(1) of the unit stream, so the blocks cannot fade whatever the
+    underived init sum is: silent."""
+    graph = deep_transformer(stream="normalized", branch_scale=branch_scale)
+    derivation = derive_for(graph, ADAM)
+    for name in ("res_attn", "res_mlp"):
+        op = graph.tensors[name].producer
+        share = of(op).depth_share(op, derivation)
+        sigma = derivation.params[op.param.name].sigma
+        assert (share.init, share.init_reading) == (None, NGPT_INIT)
+        assert op.factor + sigma == Mono.of(depth=-1)
+        assert share.change == op.factor + sigma + derivation.delta[share.writes[0].name] + Mono.of(depth=1) == ONE
+    assert [f for f in lint(graph, derivation=derivation, sizes={"d_model": 16})
+            if f.kind in ("fading", "unchecked") and "liveness" not in f.reason] == []
+
+
+def test_normalized_residuals_with_a_vanishing_change_are_unchecked():
+    """nGPT's steps frozen at L^-2: the change sum is L^-1 of the unit stream, and without an init sum the engine cannot
+    tell whether the blocks fade: reported unchecked, once per residual, naming what is missing."""
+    graph = deep_transformer(stream="normalized")
+    graph.freeze("step_attn", "step_mlp")
+    derivation = derive_for(graph, ADAM, init={"step_attn": Mono.of(depth=-2), "step_mlp": Mono.of(depth=-2)})
+    found = [f for f in lint(graph, derivation=derivation, sizes={"d_model": 16}) if f.kind == "unchecked"]
+    assert [(f.reason, f.scaling, f.fix) for f in found] == [
+        (f"the blocks' share of stream 'stream' at '{name}': the init sum is {NGPT_INIT}",
+         f"blocks' share of the stream not checked: summed over the blocks L^-1 per step ({BOUND}): L^-1 of the "
+         "trained stream, vanishing on the ray depth=1",
+         "none in the model; the engine needs an init depth sum for residual (`Primitive.depth_share`)")
+        for name in ("res_attn", "res_mlp")]
 
 
 @pytest.mark.parametrize("tied", [False, True])
@@ -142,26 +171,93 @@ def test_residual_depth_share_is_the_rules_depth_sums(tied):
     for name in ("res_attn", "res_mlp"):
         op = graph.tensors[name].producer
         share = of(op).depth_share(op, derivation)
-        stream, branch = forward[share.stream.name], forward[share.write.name]
+        (write,) = share.writes
+        stream, branch = forward[share.stream.name], forward[write.name]
         if tied:
             assert share.init == L32 + branch + depth
         else:
             (gap,) = RESIDUAL_DEPTH_BOUND.exponent(factor=L32, depth=depth, branch=branch, stream=stream)
             assert share.init - stream == gap == Mono.of(depth=-1)
-        assert share.change == L32 + delta[share.write.name] + aligned_gain(depth, Coherence.ALIGNED)
+        assert share.change == L32 + delta[write.name] + aligned_gain(depth, Coherence.ALIGNED)
 
 
-@pytest.mark.parametrize("graph, update", [(attnres_graph(), "depth_push"), (conformance_graph(), "hyper_residual")],
-                         ids=["depth_push", "hyper_residual"])
-def test_updates_without_a_depth_sum_are_unchecked(graph, update):
-    """A stream update with no depth-sum rule (`Primitive.depth_share`'s default) is reported unchecked."""
-    op = next(op for op in graph.ops if op.kind == update)
-    stream = graph.stream_of(op.output).name
-    (found,) = [f for f in lint(graph) if f.scaling == "blocks' share of the stream not checked"]
-    assert (found.kind, found.params) == ("unchecked", ())
-    assert found.reason == (f"the blocks' share of stream {stream!r} at {op.output.name!r}: no rule of {update} sums "
-                            "its blocks' writes over depth")
-    assert found.fix == f"none in the model; the engine needs a depth sum for {update} (`Primitive.depth_share`)"
+def _hyper_tied(scale=None):
+    graph = conformance_graph(scale=scale)
+    graph.tie_depth(*{op.param.name for op in blocks(graph)["stream"].ops if op.param is not None})
+    return graph
+
+
+def test_hyper_residual_blocks_fading_with_depth():
+    """The multi-stream residual at the fixed factor L^-3/2: its writes c b summed over depth as its forward rule bounds
+    them (claims.HYPER_DEPTH_BOUND, orthogonal across blocks: L^-1 of the stream) and per step coherently (L^-1/2):
+    they fade, naming the write gate's and the branch's parameters (not the mixing's: it writes nothing)."""
+    graph = conformance_graph(scale=L32)
+    derivation = derive_for(graph, ADAM)
+    op = graph.tensors["res"].producer
+    share = of(op).depth_share(op, derivation)
+    stream, write, branch = (derivation.forward[t.name] for t in (op.inputs[0], *share.writes))
+    (gap,) = HYPER_DEPTH_BOUND.exponent(factor=L32, depth=Mono.of(depth=1), write=write, branch=branch, stream=stream)
+    assert share.init == gap + stream
+    (found,) = [f for f in lint(graph, derivation=derivation) if f.kind == "fading"]
+    assert found.params == ("S_post", "S_pre", "W_down", "W_post", "W_pre", "W_up", "ln")
+    assert found.reason == ("the L blocks of hyper_residual 'res' (writing 'C', 'W_down') vanish from the trained "
+                            "stream 'stream'")
+    assert found.scaling == ("per block L^(-3/2) of the stream at init and L^(-3/2) per step; summed over the L blocks "
+                             "L^-1 at init (a CLT sum: writes orthogonal across blocks, claims.HYPER_DEPTH_BOUND) and "
+                             f"L^(-1/2) per step ({BOUND}): L^(-1/2) of the trained stream, vanishing on the ray depth=1")
+
+
+@pytest.mark.parametrize("graph", [conformance_graph(), _hyper_tied()], ids=["untied", "tied"])
+def test_hyper_residual_blocks_kept_at_the_derived_factor(graph):
+    """At the derived factor L^-1 the writes' change sums to Theta(1) of the stream: silent, tied or not."""
+    assert [f for f in lint(graph) if f.kind in ("fading", "unchecked") and "liveness" not in f.reason] == []
+
+
+def test_tied_hyper_residual_with_a_vanishing_change_is_unchecked():
+    """Depth-tied blocks at L^-3/2: the forward rule reads the writes orthogonal across blocks, which identical writes
+    are not, so no init sum is derived; the change sum alone vanishes: unchecked, naming what is missing."""
+    (found,) = [f for f in lint(_hyper_tied(L32)) if f.kind == "unchecked" and "liveness" not in f.reason]
+    assert found.reason == ("the blocks' share of stream 'stream' at 'res': the init sum is not derived: "
+                            "claims.HYPER_DEPTH_BOUND reads the writes orthogonal across blocks, which the same write "
+                            "in every block is not, and no rule sums them coherently")
+    assert found.scaling == (f"blocks' share of the stream not checked: summed over the blocks L^(-1/2) per step "
+                             f"({BOUND}): L^(-1/2) of the trained stream, vanishing on the ray depth=1")
+
+
+PUSH_INIT = "no sum: each entry its own slot of the stack, the forward rule"
+
+
+@pytest.mark.parametrize("branch_scale", [ONE, None, Mono.of(depth=-1)])
+def test_depth_push_share_is_one_entrys_at_every_depth(branch_scale):
+    """A push writes its block's sum into its own slot of the stack: at init no sum, per step the uniform mixture's
+    change with each entry 1/n, summed coherently over the n blocks, so one entry's change. Its depth exponents
+    cancel: a push cannot fade with depth by structure, only when its entry is below the stack's scale."""
+    graph = attnres_graph(branch_scale=branch_scale)
+    derivation = derive_for(graph, ADAM)
+    op = graph.tensors["push"].producer
+    share = of(op).depth_share(op, derivation)
+    assert (share.init, share.init_reading) == (share.each, PUSH_INIT)
+    assert share.each == derivation.forward["sum_mlp1"] and share.change == share.each_change == derivation.delta["sum_mlp1"]
+
+
+@pytest.mark.parametrize("branch_scale", [ONE, None])
+def test_depth_push_blocks_kept_in_the_stack(branch_scale):
+    """AttnRes as Kimi K3 (no multiplier) and with derived sublayer multipliers: the entries are Theta(1) of the
+    stack: silent."""
+    assert _fading(attnres_graph(branch_scale=branch_scale)) == []
+
+
+def test_depth_push_blocks_fading_below_the_stack():
+    """Every sublayer at a fixed L^-1 (as if the stack summed its entries): each pushed entry is L^-1 of the stack's
+    scale, the embedding's, at init and per step: the blocks fade, with the push's own fix (it has no factor)."""
+    (found,) = _fading(attnres_graph(branch_scale=Mono.of(depth=-1)))
+    assert found.reason == "the L blocks of depth_push 'push' (writing 'sum_mlp1') vanish from the trained stream 'stack'"
+    assert found.scaling == (f"per block L^-1 of the stream at init and 1 per step; summed over the L blocks L^-1 at "
+                             f"init ({PUSH_INIT}) and 1 per step (the uniform mixture's change, each entry 1/n summed "
+                             "coherently, claims.DEPTHMIX_UNIFORM_WEIGHTS and claims.RESIDUAL_DEPTH_SUMS (2)): L^-1 "
+                             "of the trained stream, vanishing on the ray depth=1")
+    assert found.fix == ("nothing in depth_push 'push' scales its writes: keep what it writes at the stream's scale "
+                         "(let the engine derive the multipliers upstream of it, scale=None)")
 
 
 def test_fading_at_an_evaluated_free_factor():

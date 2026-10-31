@@ -847,9 +847,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
     **Architecture lint (release item, 2026-10-23; what is done: `docs/done.md`).** Open:
     - a precision-range check;
-    - depth sums (`Primitive.depth_share`) for nGPT residuals, `hyper_residual`, `depth_push` (reported unchecked);
-    - the residual's init rule reads identical parameter-free writes in every block (one input added per block) as a
-      CLT sum; they add coherently (depth-tied detection sees shared parameters only);
+    - init depth sums the rules do not derive (lint: unchecked where the change sum alone vanishes): nGPT's residual
+      (claims.NORMALIZED_RESIDUAL_FORWARD gives only the unit RMS), and depth-tied `hyper_residual`, whose forward
+      bound (claims.HYPER_DEPTH_BOUND) reads the writes orthogonal across blocks even when they are the same;
     - the demo (`experiments/lint_demo.py`) on the MoE and SD3 models once task 27 lands (`starved` on a real model),
       and on the frontier replicas; claims about real models only after checking the actual architecture;
     - invariance is judged per whole parameter, so a dead slice of a fused parameter is missed (timm's fused
