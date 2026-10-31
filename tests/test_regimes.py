@@ -351,6 +351,17 @@ def test_a_rule_sets_parameter_read_without_a_parameter_is_an_error():
         forward(probe, op, [ONE], None, None)
 
 
+def test_a_rule_sets_out_of_range_input_read_is_an_error():
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.rulelang import NOTHING, Do, Regime, RuleSet
+    from tensor_engine.rulelang.semantics import forward
+
+    (op,) = [o for o in _act_on("gelu", ONE).ops if o.kind == "act"]
+    probe = RuleSet("probe", Do(Regime(1, "input"), NOTHING), NOTHING, ())
+    with pytest.raises(DerivationError, match="act op .* declares the regime read of its input 1, but has none"):
+        forward(probe, op, [ONE], None, None)
+
+
 def test_identical_operand_scales_keep_the_declared_input():
     from tensor_engine import rules
     from tensor_engine.assumptions import Assumptions
