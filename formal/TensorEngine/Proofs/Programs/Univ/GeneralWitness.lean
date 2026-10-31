@@ -52,7 +52,9 @@ theorem limit_tanh_one (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → �
     simp [hgram, Real.sqrt_sq_eq_abs]
   have hg : ∀ ξ : Fin 1 → ℝ, zG mat tr σ tanhNl 1 (thetaStarG mat tr σ tanhNl 1 1) ξ 0 = |σ 0| * ξ 0 := by
     intro ξ
-    simp [zG, stG, thetaStarG, newG, aRow, pg, growP, eg, hrow]
+    have hθ : pg (thetaStarG mat tr σ tanhNl 1 1) 0 0 0 = |σ 0| := by
+      simpa [pg, thetaStarG, growP, Fin.snoc] using hrow
+    simp [zG, stG, newG, aRow, eg, Fin.snoc, hθ]
   sorry
 
 end TensorEngine.Programs.Univ
