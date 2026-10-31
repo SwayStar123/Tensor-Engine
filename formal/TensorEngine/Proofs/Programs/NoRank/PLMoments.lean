@@ -2,6 +2,8 @@
    array, the empirical moments m_b and the input mean squares ms(x̃^K) are bounded in probability (the polynomial
    growth of a pseudo-Lipschitz function against the moments of the rows). -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Programs.Master
 import TensorEngine.Proofs.Programs.NoRank.JointStab
 import TensorEngine.Proofs.Programs.General.X.MMom
 import TensorEngine.Proofs.Programs.Stability.Transfer

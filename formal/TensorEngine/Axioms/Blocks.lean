@@ -225,7 +225,7 @@ namespace TensorEngine
 #print axioms Blocks.normGate_hasDerivAt
 #print axioms Blocks.adjointM
 #print axioms Blocks.mxStep_grad
-#print axioms Blocks.pi_null_of_sections
+#print axioms Programs.GenX.NonSmooth.pi_null_of_sections
 #print axioms Blocks.mt_tie_null
 #print axioms Blocks.mt_preact_null
 #print axioms Blocks.moe_step_grad_ae

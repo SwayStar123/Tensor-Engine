@@ -24,9 +24,10 @@ theorem netsor_moment_rank_unstable_witness_identity_holds : netsor_moment_rank_
   Programs.GenX.NoRankWitness.rank_unstable_witness
 
 theorem netsor_moment_stable_all_degrees_identity_holds : netsor_moment_stable_all_degrees_identity :=
-  ⟨fun mat tr X K hX htr hin => Programs.NoRank.momBdd_noTr mat tr X hX K htr hin,
+  ⟨fun mat tr X K hX hone hin => Programs.NoRank.momBdd_oneOrientation mat tr X hX K hone hin,
    fun mat tr σ φ ψ _K hφS hψS hB p => Programs.NoRank.stable_master_all_degrees mat tr σ φ ψ hφS hψS hB p,
-   fun mat tr σ φ ψ _K hφS hψS hX htr p => Programs.NoRank.stable_master_noTr mat tr σ φ ψ hφS hψS hX htr p⟩
+   fun mat tr σ φ ψ _K hφS hψS hX hone p =>
+     Programs.NoRank.stable_master_oneOrientation mat tr σ φ ψ hφS hψS hX hone p⟩
 
 theorem netsor_moment_factor_rewrite_identity_holds : netsor_moment_factor_rewrite_identity :=
   fun mat tr σ φ ψ ω u c hu =>

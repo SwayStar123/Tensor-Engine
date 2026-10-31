@@ -5,11 +5,13 @@
    off column u, while column u of P is c(m_(<u)) times that of P′, at every width (`gvarsT_rewrite`). The
    nonlinearities of P′ are jointly pseudo-Lipschitz when those of P are (`jointPL_rewritePsi`,
    `jointPL_rewritePhi`), and bounded moments of P′ give those of P (`momBdd_of_rewrite`): a use whose pivot is
-   zero only through the factor c is a use whose factored input has a positive pivot. -/
+   zero only through the factor c can have a factored input with a positive pivot. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.OpsReal
+import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.NoRank.Defs
 import TensorEngine.Proofs.Programs.NoRank.PLMoments
+import TensorEngine.Proofs.Programs.Transpose.LocPL
 
 open MeasureTheory ProbabilityTheory Filter Finset
 
@@ -17,7 +19,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.NoRank
 
-open GenX (momF xM JointPL)
+open GenX (momF xM JointPL Plx plx_coord)
 open Limits (PseudoLipschitz)
 
 variable {M : ℕ} {n : ℕ} (u : ℕ) (c : (Fin u → ℝ) → ℝ)
@@ -181,125 +183,7 @@ theorem gvarsT_rewrite (hu : ∀ m v, σ u * φ u m v = c m * ω u m v) (Ws : Id
 
 end R1
 
-section R3
-
-lemma norm_scaleAt_le {k : ℕ} (f : ℕ → ℝ) (v : Fin k → ℝ) :
-    ‖scaleAt u c (fun b : Fin k => f b) v‖ ≤ (1 + |c (fun b : Fin u => f b)|) * ‖v‖ := by
-  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun j => ?_
-  have hj : ‖v j‖ ≤ ‖v‖ := norm_le_pi_norm v j
-  simp only [scaleAt]
-  split_ifs
-  · change ‖c (fun b : Fin u => f b) * v j‖ ≤ _
-    rw [norm_mul, Real.norm_eq_abs]
-    nlinarith [abs_nonneg (c (fun b : Fin u => f b)), norm_nonneg (v j)]
-  · nlinarith [mul_nonneg (abs_nonneg (c (fun b : Fin u => f b))) (norm_nonneg v)]
-
-end R3
-
 section R2
-
-/-- A pseudo-Lipschitz function composed with a map of polynomially bounded size and polynomial Lipschitz
-    constant is pseudo-Lipschitz. -/
-lemma pseudoLipschitz_comp {N : ℕ} {F : (Fin N → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hF : PseudoLipschitz F L p)
-    (S : (Fin N → ℝ) → Fin N → ℝ) {A B : ℝ} {s t : ℕ} (hA : 0 ≤ A)
-    (h1 : ∀ v, ‖S v‖ ≤ A * (1 + ‖v‖) ^ s)
-    (h2 : ∀ v v', ‖S v - S v'‖ ≤ B * (1 + ‖v‖ + ‖v'‖) ^ t * ‖v - v'‖) :
-    PseudoLipschitz (fun v => F (S v)) (|L| * (1 + 2 * A) ^ p * B) (s * p + t) := by
-  intro v v'
-  have hX : 1 ≤ 1 + ‖v‖ + ‖v'‖ := by linarith [norm_nonneg v, norm_nonneg v']
-  set X := 1 + ‖v‖ + ‖v'‖ with hXd
-  have hXs : 1 ≤ X ^ s := one_le_pow₀ hX
-  have e1 : 1 + ‖S v‖ + ‖S v'‖ ≤ (1 + 2 * A) * X ^ s := by
-    have a1 : ‖S v‖ ≤ A * X ^ s := (h1 v).trans
-      (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith [norm_nonneg v']) s) hA)
-    have a2 : ‖S v'‖ ≤ A * X ^ s := (h1 v').trans
-      (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith [norm_nonneg v]) s) hA)
-    nlinarith
-  calc |F (S v) - F (S v')| ≤ L * (1 + ‖S v‖ + ‖S v'‖) ^ p * ‖S v - S v'‖ := hF _ _
-    _ ≤ |L| * ((1 + 2 * A) * X ^ s) ^ p * (B * X ^ t * ‖v - v'‖) := by
-        gcongr
-        · exact le_abs_self L
-        · exact h2 v v'
-    _ = |L| * (1 + 2 * A) ^ p * B * X ^ (s * p + t) * ‖v - v'‖ := by
-        rw [mul_pow, ← pow_mul, pow_add]
-        ring
-
-/-- Reindexing the coordinates keeps pseudo-Lipschitz. -/
-lemma pseudoLipschitz_reindex {u N : ℕ} (f : Fin u → Fin N) {g : (Fin u → ℝ) → ℝ} {L : ℝ} {p : ℕ}
-    (hg : PseudoLipschitz g L p) : PseudoLipschitz (fun w : Fin N → ℝ => g fun b => w (f b)) |L| p := by
-  have hn : ∀ w : Fin N → ℝ, ‖fun b => w (f b)‖ ≤ ‖w‖ := fun w =>
-    (pi_norm_le_iff_of_nonneg (norm_nonneg w)).2 fun b => norm_le_pi_norm w (f b)
-  intro w w'
-  calc |g (fun b => w (f b)) - g (fun b => w' (f b))|
-      ≤ L * (1 + ‖fun b => w (f b)‖ + ‖fun b => w' (f b)‖) ^ p * ‖(fun b => w (f b)) - fun b => w' (f b)‖ :=
-        hg _ _
-    _ ≤ |L| * (1 + ‖w‖ + ‖w'‖) ^ p * ‖w - w'‖ := by
-        have := hn (w - w')
-        gcongr
-        · exact le_abs_self L
-        · exact hn w
-        · exact hn w'
-        · exact this
-
-/-- Multiplying one coordinate by a pseudo-Lipschitz function of the row keeps pseudo-Lipschitz. -/
-lemma pseudoLipschitz_update {N : ℕ} (j0 : Fin N) {c' F : (Fin N → ℝ) → ℝ} {L2 L : ℝ} {p2 p : ℕ}
-    (hc : PseudoLipschitz c' L2 p2) (hF : PseudoLipschitz F L p) :
-    ∃ L' p', PseudoLipschitz (fun v => F (Function.update v j0 (c' v * v j0))) L' p' := by
-  set C2 := |c' 0| + |L2| with hC2
-  have hC2n : 0 ≤ C2 := by positivity
-  refine ⟨_, _, pseudoLipschitz_comp hF (fun v => Function.update v j0 (c' v * v j0))
-    (A := 1 + C2) (B := 1 + |L2| + C2) (s := p2 + 2) (t := p2 + 1) (by positivity) ?_ ?_⟩
-  · intro v
-    have hY : 1 ≤ 1 + ‖v‖ := by linarith [norm_nonneg v]
-    have hg := hc.growth v
-    have hp : (1 + ‖v‖) ^ (p2 + 1) * (1 + ‖v‖) = (1 + ‖v‖) ^ (p2 + 2) := by ring
-    have hp1 : 1 + ‖v‖ ≤ (1 + ‖v‖) ^ (p2 + 2) := by
-      simpa using pow_le_pow_right₀ hY (show 1 ≤ p2 + 2 by omega)
-    refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun j => ?_
-    simp only [Function.update_apply]
-    split_ifs
-    · rw [Real.norm_eq_abs, abs_mul]
-      calc |c' v| * |v j0| ≤ (C2 * (1 + ‖v‖) ^ (p2 + 1)) * (1 + ‖v‖) :=
-            mul_le_mul hg (by simpa using (norm_le_pi_norm v j0).trans (by linarith)) (abs_nonneg _)
-              (by positivity)
-        _ ≤ (1 + C2) * (1 + ‖v‖) ^ (p2 + 2) := by
-            rw [mul_assoc, hp]
-            nlinarith [pow_nonneg (by linarith : (0 : ℝ) ≤ 1 + ‖v‖) (p2 + 2)]
-    · calc ‖v j‖ ≤ ‖v‖ := norm_le_pi_norm v j
-        _ ≤ (1 + C2) * (1 + ‖v‖) ^ (p2 + 2) := by
-            nlinarith [pow_nonneg (by linarith : (0 : ℝ) ≤ 1 + ‖v‖) (p2 + 2)]
-  · intro v v'
-    have hX : 1 ≤ 1 + ‖v‖ + ‖v'‖ := by linarith [norm_nonneg v, norm_nonneg v']
-    have hcd := hc.abs_const v v'
-    have hg' := hc.growth v'
-    have hD0 := norm_nonneg (v - v')
-    have hvd : ∀ j, |v j - v' j| ≤ ‖v - v'‖ := fun j => by simpa using norm_le_pi_norm (v - v') j
-    have hv0 : |v j0| ≤ 1 + ‖v‖ + ‖v'‖ := by
-      simpa using (norm_le_pi_norm v j0).trans (by linarith [norm_nonneg v'] : ‖v‖ ≤ 1 + ‖v‖ + ‖v'‖)
-    set X := 1 + ‖v‖ + ‖v'‖ with hXd
-    set D := ‖v - v'‖ with hD
-    have hXp : 1 ≤ X ^ (p2 + 1) := one_le_pow₀ hX
-    have hg'' : |c' v'| ≤ C2 * X ^ (p2 + 1) := hg'.trans (mul_le_mul_of_nonneg_left
-      (pow_le_pow_left₀ (by positivity) (by linarith [norm_nonneg v]) _) hC2n)
-    have h0 : 0 ≤ X ^ p2 * X * D := by positivity
-    refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun j => ?_
-    simp only [Pi.sub_apply, Function.update_apply]
-    split_ifs
-    · rw [Real.norm_eq_abs]
-      calc |c' v * v j0 - c' v' * v' j0| = |(c' v - c' v') * v j0 + c' v' * (v j0 - v' j0)| := by ring_nf
-        _ ≤ |c' v - c' v'| * |v j0| + |c' v'| * |v j0 - v' j0| :=
-            (abs_add_le _ _).trans (by rw [abs_mul, abs_mul])
-        _ ≤ (|L2| * X ^ p2 * D) * X + (C2 * X ^ (p2 + 1)) * D :=
-            add_le_add (mul_le_mul hcd hv0 (abs_nonneg _) (by positivity))
-              (mul_le_mul hg'' (hvd j0) (abs_nonneg _) (by positivity))
-        _ ≤ (1 + |L2| + C2) * X ^ (p2 + 1) * D := by
-            rw [pow_succ]
-            nlinarith [h0]
-    · calc ‖v j - v' j‖ ≤ D := by simpa using hvd j
-        _ ≤ (1 + |L2| + C2) * X ^ (p2 + 1) * D := by
-            nlinarith [mul_le_mul_of_nonneg_right hXp hD0, abs_nonneg L2, mul_nonneg (abs_nonneg L2) hD0,
-              mul_nonneg hC2n hD0, mul_nonneg (mul_nonneg (abs_nonneg L2) (pow_nonneg (by linarith : 0 ≤ X) (p2 + 1))) hD0,
-              mul_nonneg (mul_nonneg hC2n (pow_nonneg (by linarith : 0 ≤ X) (p2 + 1))) hD0]
 
 variable {u c ω φ ψ}
 
@@ -310,28 +194,24 @@ theorem jointPL_rewritePsi {L : ℝ} {p : ℕ} (hc : PseudoLipschitz c L p) (hψ
   obtain ⟨L1, p1, hF⟩ := hψ a
   by_cases h : a ≤ u
   · exact ⟨L1, p1, by simpa only [rewritePsi, scaleAt_of_le u c h] using hF⟩
-  have hu : u < a := not_le.1 h
   have hb : ∀ b : Fin u, (b : ℕ) < a := fun b => by omega
-  obtain ⟨L', p', h'⟩ := pseudoLipschitz_update (Fin.natAdd a ⟨u, hu⟩)
-    (pseudoLipschitz_reindex (fun b : Fin u => Fin.castAdd a ⟨b, hb b⟩) hc) hF
-  refine ⟨L', p', ?_⟩
-  convert h' using 2 with v
-  unfold rewritePsi
-  refine congrArg₂ _ ?_ ?_
-  · funext b
-    rw [Function.update_of_ne]
-    intro hne
-    have := congrArg Fin.val hne
-    simp at this
-    have := b.isLt
-    omega
-  · funext d
-    by_cases hd : (d : ℕ) = u
-    · obtain rfl : d = ⟨u, hu⟩ := Fin.ext hd
-      simp [scaleAt]
-    · have hne : Fin.natAdd a d ≠ Fin.natAdd a ⟨u, hu⟩ := fun h => hd (by simpa using congrArg Fin.val h)
-      rw [Function.update_of_ne hne]
-      simp only [scaleAt, hd, ↓reduceDIte]
+  have hcw : Plx fun w : Fin (a + a) → ℝ => c fun b : Fin u => w (Fin.castAdd a ⟨b, hb b⟩) :=
+    LocPL.comp_pl hc (F := fun b _ w => w (Fin.castAdd a ⟨b, hb b⟩)) fun b => plx_coord _
+  have hS : ∀ j : Fin (a + a), LocPL (Θ := ℝ) (fun _ (w : Fin (a + a) → ℝ) =>
+      (Fin.append (fun b : Fin a => w (Fin.castAdd a b))
+        (scaleAt u c (fun b : Fin a => w (Fin.castAdd a b)) (fun d : Fin a => w (Fin.natAdd a d)))
+        : Fin (a + a) → ℝ) j) 0 := fun j => by
+    refine Fin.addCases (fun b => ?_) (fun d => ?_) j
+    · simp only [Fin.append_left]
+      exact plx_coord _
+    · simp only [Fin.append_right, scaleAt]
+      by_cases hd : (d : ℕ) = u
+      · simp only [hd, ↓reduceDIte]
+        exact hcw.mul (plx_coord _)
+      · simp only [hd, ↓reduceDIte]
+        exact plx_coord _
+  obtain ⟨L', p', h'⟩ := (LocPL.comp_pl hF (θ₀ := 0) hS).pl_at
+  exact ⟨L', p', by simpa only [rewritePsi, Fin.append_left, Fin.append_right] using h'⟩
 
 /-- **Pseudo-Lipschitz regularity survives the rewrite (R2), for φ.** ω is read only at index u. -/
 theorem jointPL_rewritePhi {L : ℝ} {p : ℕ} (hc : PseudoLipschitz c L p) (hφ : JointPL φ)
@@ -345,6 +225,17 @@ theorem jointPL_rewritePhi {L : ℝ} {p : ℕ} (hc : PseudoLipschitz c L p) (hφ
   · simpa only [rewritePhi, ha, ↓reduceIte] using jointPL_rewritePsi hc hφ a
 
 end R2
+
+lemma norm_scaleAt_le {k : ℕ} (f : ℕ → ℝ) (v : Fin k → ℝ) :
+    ‖scaleAt u c (fun b : Fin k => f b) v‖ ≤ (1 + |c (fun b : Fin u => f b)|) * ‖v‖ := by
+  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun j => ?_
+  have hj : ‖v j‖ ≤ ‖v‖ := norm_le_pi_norm v j
+  simp only [scaleAt]
+  split_ifs
+  · change ‖c (fun b : Fin u => f b) * v j‖ ≤ _
+    rw [norm_mul, Real.norm_eq_abs]
+    nlinarith [abs_nonneg (c (fun b : Fin u => f b)), norm_nonneg (v j)]
+  · nlinarith [mul_nonneg (abs_nonneg (c (fun b : Fin u => f b))) (norm_nonneg v)]
 
 /-- **Bounded moments transfer from P′ to P (R3).** Row norms of P are at most (1 + |c(m_(<u))|) times those of
     P′, and c of the (tight) moments is polynomially bounded. -/

@@ -1466,7 +1466,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.mt_exec_r1", "Blocks.mt_exec_u1", "Blocks.mt_exec_a1", "Blocks.mt_exec_f1", "Blocks.moe_train_exec_f1",
     "Blocks.moe_train_exec_sel", "Blocks.mx_r1", "Blocks.mx_u1", "Blocks.mx_a1", "Blocks.mx_f",
     "Blocks.topSet_eventually", "Blocks.normGate_hasDerivAt", "Blocks.adjointM", "Blocks.mxStep_grad",
-    "Blocks.pi_null_of_sections", "Blocks.mt_tie_null", "Blocks.mt_preact_null", "Blocks.moe_step_grad_ae",
+    "Programs.GenX.NonSmooth.pi_null_of_sections", "Blocks.mt_tie_null", "Blocks.mt_preact_null", "Blocks.moe_step_grad_ae",
 )
 
 # the claims, exported by name from `tensor_engine.claims`

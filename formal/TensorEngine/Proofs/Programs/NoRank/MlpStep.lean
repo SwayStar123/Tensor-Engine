@@ -20,18 +20,6 @@ namespace TensorEngine.Programs.GenX.NoRankMlp
 
 open Limits (PseudoLipschitz)
 
-/-! ### The first use of a class with a unit input -/
-
-/-- The G-var of a first use u whose input is the constant 1 is its own Gaussian coordinate in the limit row map. -/
-lemma zG_first_unit {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
-    (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {K u : ℕ} (hmat : ∀ s < u, mat s ≠ mat u)
-    (hcls : ∀ t < u, cls mat tr t ≠ cls mat tr u) (hin : ∀ m v, σ u * φ u m v = 1) {m : ℕ} (hm : u + 1 ≤ m)
-    (ξ : Fin m → ℝ) : zG mat tr σ φ m (thetaStarG mat tr σ φ ψ K m) ξ ⟨u, hm⟩ = ξ ⟨u, hm⟩ := by
-  have hg : gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) u u = 1 := by
-    unfold gramG inpM
-    simp [hin]
-  rw [zG_first_use mat tr σ φ hmat m hm, pivotStar_first mat tr σ φ ψ hm hcls, hg, Real.sqrt_one, one_mul]
-
 /-! ### The rewritten program P′ -/
 
 section Rewritten

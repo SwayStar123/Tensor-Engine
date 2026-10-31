@@ -1,9 +1,8 @@
-/- Programs without transposes (NETSOR⊤+ with matrix reuse, forward uses only): bounded moments with no rank
-   hypothesis.
+/- Programs that use each matrix in one orientation (e.g. no transposes): bounded moments with no rank hypothesis.
 
-   With no transposed use the opposite class is empty, so `StableDeg.gvar_mom_bdd` (exact resampling) bounds every
-   moment of the G-var g^k by the input mean square ms(x̃^k) alone: bounded input mean squares give bounded
-   moments of every order (`momBdd_noTr`, any measurable input map). -/
+   The opposite class is empty, so `StableDeg.gvar_mom_bdd` (exact resampling) bounds every moment of the G-var g^k
+   by the input mean square ms(x̃^k) alone: bounded input mean squares give bounded moments of every order
+   (`momBdd_oneOrientation`, any measurable input map). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NoRank.Defs
 import TensorEngine.Proofs.Programs.NoRank.PLMoments
@@ -58,9 +57,10 @@ lemma momBdd_of_cols {K J : ℕ} (hJ : J ≤ K) (X : GenX.InMap)
   exact ((tight_const (1 : ℝ)).add (Tight.sum _ fun k _ => hcol k)).mono
     (Eventually.of_forall fun n Ws => avg_norm_pow_le (GenX.gvarsT mat tr X n J Ws) q)
 
-/-- **No transposes: bounded input mean squares give bounded moments of every order**, for any measurable input map
-    (moments, outer events, anything), with no pivot or rank hypothesis. -/
-theorem momBdd_noTr (X : GenX.InMap) (hX : GenX.Meas X) (K : ℕ) (htr : ∀ k < K, tr k = false)
+/-- **One orientation per matrix: bounded input mean squares give bounded moments of every order**, for any
+    measurable input map (moments, outer events, anything), with no pivot or rank hypothesis. -/
+theorem momBdd_oneOrientation (X : GenX.InMap) (hX : GenX.Meas X) (K : ℕ)
+    (hone : ∀ u j, u < j → j < K → mat u = mat j → tr u = tr j)
     (hin : ∀ k < K, Stab.BddInProb (fun n Ws => Stab.ms (GenX.xin X (GenX.gvarsT mat tr X n k Ws) k))) :
     MomBdd (fun n Ws => GenX.gvarsT mat tr X n K Ws) := by
   refine momBdd_of_cols mat tr le_rfl X fun k _ r => ?_
@@ -68,6 +68,7 @@ theorem momBdd_noTr (X : GenX.InMap) (hX : GenX.Meas X) (K : ℕ) (htr : ∀ k <
   · refine Tight.mono (Eventually.of_forall fun n Ws => le_of_eq ?_) (hin k k.isLt)
     rw [GenX.xin_gvarsT_stage mat tr X le_rfl k.isLt.le Ws]
     simp [ip, Stab.ms, sq]
-  · exact absurd ((GenX.cls_eq_opp_iff mat tr).1 hc).2 (by simp [htr t (ht.trans k.isLt), htr k k.isLt])
+  · obtain ⟨hm, hne⟩ := (GenX.cls_eq_opp_iff mat tr).1 hc
+    exact absurd (hone t k ht k.isLt hm) hne
 
 end TensorEngine.Programs.NoRank

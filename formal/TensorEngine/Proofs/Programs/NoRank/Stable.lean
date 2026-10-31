@@ -3,9 +3,10 @@
    `StableDeg.stable_master_degree` makes degree p equivalent to empirical uniform integrability of the (p+1)-th powers
    of the executed rows. Bounded empirical moments of every order imply the (weak) tail condition at every degree
    (`weakTailUI_of_momBdd`), so `stable_master_all_degrees`: stable programs with bounded moments obey the master
-   theorem at every degree. Without transposes the moments are bounded automatically (`momBdd_noTr`), once the executed
-   inputs have bounded mean squares; under the stable hypotheses these are close in mean square to the frozen program's
-   inputs, whose mean squares converge (`bddInProb_ms_xin_stable`): `stable_master_noTr`. -/
+   theorem at every degree. With one orientation per matrix the moments are bounded automatically
+   (`momBdd_oneOrientation`), once the executed inputs have bounded mean squares; under the stable hypotheses these
+   are close in mean square to the frozen program's inputs, whose mean squares converge
+   (`bddInProb_ms_xin_stable`): `stable_master_oneOrientation`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NoRank.Close
 import TensorEngine.Proofs.Programs.NoRank.Forward
@@ -59,7 +60,7 @@ lemma bddInProb_ms_xin_stable {K : ℕ}
   have hFb : Stab.BddInProb fun n Ws => Stab.ms (GenX.xin (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ)
       (GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k) :=
     Stab.bddInProb_of_tendsto _ fun ε hε => by
-      simpa [Stab.ms, GenX.xin_frozen mat tr σ φ ψ hk] using hF ε hε
+      simpa [Stab.ms, GenX.xin_frozen mat tr σ hk] using hF ε hε
   have hdb : Stab.BddInProb fun n Ws => Stab.ms (GenX.xin (GenX.xM σ φ ψ)
       (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) k - GenX.xin (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ)
         (GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k) :=
@@ -74,16 +75,16 @@ lemma bddInProb_ms_xin_stable {K : ℕ}
         (GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k)
   rwa [add_sub_cancel] at this
 
-/-- **The stable master theorem at every degree for programs without transposes**, with no rank and no moment
-    hypothesis; the input map is assumed measurable (not implied by stability at one moment vector, which has no
-    regularity in the moments). -/
-theorem stable_master_noTr {K : ℕ}
+/-- **The stable master theorem at every degree for programs using each matrix in one orientation**, with no rank
+    and no moment hypothesis; the input map is assumed measurable (not implied by stability at one moment vector,
+    which has no regularity in the moments). -/
+theorem stable_master_oneOrientation {K : ℕ}
     (hφS : ∀ k < K, GenX.MsStab (φ k) (fun c : Fin k => GenX.momStar mat tr σ φ ψ K c))
     (hψS : ∀ b ≤ K, GenX.AvgStab (ψ b) (fun c : Fin b => GenX.momStar mat tr σ φ ψ K c))
-    (hX : GenX.Meas (GenX.xM σ φ ψ)) (htr : ∀ k < K, tr k = false) (p : ℕ) :
+    (hX : GenX.Meas (GenX.xM σ φ ψ)) (hone : ∀ u j, u < j → j < K → mat u = mat j → tr u = tr j) (p : ℕ) :
     StableDeg.ConvDeg p (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws)
       (GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ ψ K K)) :=
   stable_master_all_degrees mat tr σ φ ψ hφS hψS
-    (momBdd_noTr mat tr _ hX K htr fun _ hk => bddInProb_ms_xin_stable mat tr σ φ ψ hφS hψS hk) p
+    (momBdd_oneOrientation mat tr _ hX K hone fun _ hk => bddInProb_ms_xin_stable mat tr σ φ ψ hφS hψS hk) p
 
 end TensorEngine.Programs.NoRank

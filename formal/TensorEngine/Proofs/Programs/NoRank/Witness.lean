@@ -126,46 +126,16 @@ lemma limit_pivot_zero :
 
 /-! ### Null sets of the Gaussian product law -/
 
-/-- Updating one entry inside an injectively indexed linear form. -/
-lemma sum_update_inj {ι κ : Type*} [Fintype κ] [DecidableEq ι] (g : κ → ι) (hg : Function.Injective g)
-    (ξ : ι → ℝ) (k0 : κ) (v : ℝ) (c : κ → ℝ) :
-    ∑ k, Function.update ξ (g k0) v (g k) * c k = ∑ k, ξ (g k) * c k + (v - ξ (g k0)) * c k0 := by
-  classical
-  have e : ∀ k, Function.update ξ (g k0) v (g k) * c k
-      = ξ (g k) * c k + if k = k0 then (v - ξ (g k0)) * c k0 else 0 := by
-    intro k
-    by_cases hk : k = k0
-    · subst hk
-      simp only [Function.update_self, ite_true]
-      ring
-    · simp [Function.update_of_ne (fun h => hk (hg h)), hk]
-  simp only [e, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
-
 /-- **A nontrivial linear form of a product Gaussian vanishes with probability 0.** -/
 lemma pi_null_of_lin {ι κ : Type*} [Fintype ι] [DecidableEq ι] [Fintype κ] (g : κ → ι) (hg : Function.Injective g)
     (c : κ → ℝ) (k0 : κ) (hk0 : c k0 ≠ 0) :
-    Measure.pi (fun _ : ι => gaussianReal 0 1) {ξ | ∑ k, ξ (g k) * c k = 0} = 0 := by
-  set e := Fintype.equivFin ι
-  have hmp := measurePreserving_piCongrLeft (fun _ : ι => gaussianReal 0 1) e.symm
-  have hS : MeasurableSet {ξ : ι → ℝ | ∑ k, ξ (g k) * c k = 0} :=
-    measurableSet_eq_fun (Finset.measurable_sum _ fun k _ => (measurable_pi_apply _).mul_const _) measurable_const
-  rw [← hmp.measure_preimage hS.nullMeasurableSet]
-  have hΦ : ∀ ξ : Fin (Fintype.card ι) → ℝ, MeasurableEquiv.piCongrLeft (fun _ : ι => ℝ) e.symm ξ = fun i => ξ (e i) := by
-    intro ξ
-    funext i
-    rw [MeasurableEquiv.coe_piCongrLeft]
-    simp [Equiv.piCongrLeft_apply_eq_cast]
-  have hset : MeasurableEquiv.piCongrLeft (fun _ : ι => ℝ) e.symm ⁻¹' {ξ : ι → ℝ | ∑ k, ξ (g k) * c k = 0}
-      = {ξ | ∑ k, ξ (e (g k)) * c k = 0} := by
-    ext ξ
-    simp [hΦ]
-  rw [hset]
-  refine NonSmooth.stdPi_zero_null_of_affine (e (g k0)) (κ := fun ξ => ∑ k, ξ (e (g k)) * c k)
-    (Finset.measurable_sum _ fun k _ => (measurable_pi_apply _).mul_const _) fun ξ =>
-    ⟨c k0, ∑ k, ξ (e (g k)) * c k - ξ (e (g k0)) * c k0, hk0, fun x => ?_⟩
-  have h := sum_update_inj (fun k => e (g k)) (e.injective.comp hg) ξ k0 x c
-  rw [h]
-  ring
+    Measure.pi (fun _ : ι => gaussianReal 0 1) {ξ | ∑ k, ξ (g k) * c k = 0} = 0 :=
+  NonSmooth.pi_null_of_affine (g k0)
+    (measurableSet_eq_fun (Finset.measurable_sum _ fun k _ => (measurable_pi_apply _).mul_const _) measurable_const)
+    fun ξ => ⟨c k0, ∑ k, ξ (g k) * c k - ξ (g k0) * c k0, hk0, fun x hx => by
+      have hx' : ∑ k, Function.update ξ (g k0) x (g k) * c k = 0 := hx
+      rw [NonSmooth.sum_update_inj g hg ξ k0 x c] at hx'
+      linarith⟩
 
 /-- The column sum Σ_i W_ij vanishes with probability 0. -/
 lemma colSum_null {n : ℕ} (j : Fin n) :

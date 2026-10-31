@@ -66,7 +66,7 @@ def netsor_moment_rank_unstable_witness_identity : Prop :=
     Used by: the mean-square stable (frozen-moment) route of `netsor_moment_master_stable` at every degree, for nonlinearities that are not jointly pseudo-Lipschitz (moment-continuous coefficients). -/
 def netsor_moment_stable_all_degrees_identity : Prop :=
   (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap) (K : ℕ), Programs.GenX.Meas X →
-    (∀ k < K, tr k = false) →
+    (∀ u j, u < j → j < K → mat u = mat j → tr u = tr j) →
     (∀ k < K, Programs.Stab.BddInProb (fun n Ws =>
       Programs.Stab.ms (Programs.GenX.xin X (Programs.GenX.gvarsT mat tr X n k Ws) k))) →
     Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT mat tr X n K Ws)) ∧
@@ -79,7 +79,8 @@ def netsor_moment_stable_all_degrees_identity : Prop :=
   (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
     (∀ k < K, Programs.GenX.MsStab (φ k) (fun c : Fin k => Programs.GenX.momStar mat tr σ φ ψ K c)) →
     (∀ b ≤ K, Programs.GenX.AvgStab (ψ b) (fun c : Fin b => Programs.GenX.momStar mat tr σ φ ψ K c)) →
-    Programs.GenX.Meas (Programs.GenX.xM σ φ ψ) → (∀ k < K, tr k = false) →
+    Programs.GenX.Meas (Programs.GenX.xM σ φ ψ) →
+    (∀ u j, u < j → j < K → mat u = mat j → tr u = tr j) →
     ∀ p : ℕ, Programs.StableDeg.ConvDeg p (fun n Ws => Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws)
       (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K)))
 
