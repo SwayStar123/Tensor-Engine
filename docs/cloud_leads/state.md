@@ -24,7 +24,7 @@ For each, the execution golden was checked on the Windows reference machine (tra
 |---|---|---|---|
 | #54 | 26 | Integration train 4: #42, #39, #45, #35 | lead self-check, then verify + Windows golden + merge |
 | #37 | 14 | normalised-stream leftovers | reviewed and fixed; train 5 with the leftovers below |
-| #44 | 17 | pathwise precision effects (no longer needs #41) | independent review; train 5 |
+| #44 | 17 | pathwise precision effects (no longer needs #41) | reviewed, fixed, re-reviewed (head 8ad855f); train 5 |
 | #46 | 20 | test suite speed and memory | independent review; train 5 (first) |
 | #48 | 25 | open coefficient certificates (105/121) | independent review; train 5 |
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
@@ -55,6 +55,13 @@ Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in
 - `tests/test_sequence.py:87`: drop the redundant `-0.2 <` lower bound (it would fail once the derived -1/4 holds;
   `kept - null > 0.1` already excludes the CLT reading).
 - One Δattn/attn number everywhere (docstring -0.16, todo/PR -0.15); wrap `docs/formalization.md:707`.
+
+## Train 5 leftovers for #44 (re-review nits)
+- `assumptions.py:~209`: the comment above `ZERO_PRODUCTS` says "none of the kind below"; say zero products need no
+  exact-cancellation or exact-copies assumption, only the finiteness and eps condition.
+- `tests/test_exact_arithmetic.py:~92-112`: make the "not stated elsewhere" check zoo-wide (no `ZERO_PRODUCTS` in any
+  `param_stated` without a delayed first update).
+- The fixer hand-inserted one `docs/formalization_map.md` line; the train's map regeneration must confirm it.
 
 ## Pending user decisions (don't act on them)
 - **License,** before any PyPI release or public push.
