@@ -1,6 +1,6 @@
 """A memo of the change rules an evaluation runs (`solve._delta_terms` on a `solve._EvalContext`): its sweeps call them
 again on the same inputs. Scoped to the outermost `solve._derived_propagation` (`scope`), inside which no op, claim or
-rule set changes."""
+rule set changes. Its recording of a computation's logs (`recorded`) also serves `provenance.built_parts`."""
 from __future__ import annotations
 
 import contextlib
@@ -32,7 +32,7 @@ def _frozen(terms: dict) -> tuple:
     return tuple((c, tuple(v)) for c, v in terms.items())
 
 
-def _param(p):
+def param_key(p):
     return None if p is None else (exact_key(p.sigma), exact_key(p.mu), exact_key(p.grown))
 
 
@@ -88,13 +88,35 @@ class _View:
 
 
 @dataclass(frozen=True)
+class Logs:
+    """The claim reads and rule branches a computation logged (`recorded`), replayed where it is skipped."""
+    claims: tuple
+    claim_terms: tuple
+    branches: frozenset
+
+    def replay(self) -> None:
+        log_claim_reads(self.claims, self.claim_terms)
+        semantics.record_taken(self.branches)
+
+
+def recorded(compute):
+    """``compute()`` and its `Logs`; its claim reads also reach the enclosing logs (its branches reach every
+    recording)."""
+    claims, claim_terms = [], []
+    try:
+        with claims_used() as claims, claim_terms_used() as claim_terms, semantics.record_branches() as branches:
+            result = compute()
+    finally:
+        log_claim_reads(claims, claim_terms)
+    return result, Logs(tuple(claims), tuple(claim_terms), frozenset(branches))
+
+
+@dataclass(frozen=True)
 class _Entry:
     assumptions: object         # kept alive: its id is in the key
     reads: tuple
     effects: tuple
-    claims: tuple
-    claim_terms: tuple
-    branches: frozenset
+    logs: Logs
     channel: object
     emitted: tuple              # (channel, terms) pairs
     terms: tuple
@@ -109,8 +131,7 @@ class _Entry:
     def replay(self, ctx) -> dict:
         for name, args in self.effects:
             getattr(ctx, name)(*args)
-        log_claim_reads(self.claims, self.claim_terms)
-        semantics.record_taken(self.branches)
+        self.logs.replay()
         ctx.channel = self.channel
         ctx.emitted = {c: list(terms) for c, terms in self.emitted}
         return {c: list(terms) for c, terms in self.terms}
@@ -124,22 +145,19 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
         return compute(op, xs, change, live, frozen, ctx)
     # the rule's arguments; what else it reads of ``ctx`` is checked per entry (`_Entry.holds`)
     key = (op, id(ctx.assumptions), ctx.deviation_axis, exact_key(xs),
-           tuple(exact_key(change[t][c]) for t in op.inputs for c in CHANGE_CHANNELS), _param(live), _param(frozen))
+           tuple(exact_key(change[t][c]) for t in op.inputs for c in CHANGE_CHANNELS),
+           param_key(live), param_key(frozen))
     entries = memo.setdefault(key, [])
     for entry in entries:
         if entry.holds(ctx):
             return entry.replay(ctx)
     view = _View(ctx)
-    claims, claim_terms = [], []
     try:
-        with claims_used() as claims, claim_terms_used() as claim_terms, semantics.record_branches() as branches:
-            terms = compute(op, xs, change, live, frozen, view)
+        terms, logs = recorded(lambda: compute(op, xs, change, live, frozen, view))
     finally:
-        log_claim_reads(claims, claim_terms)        # the enclosing logs' (the branches reach every recording)
         ctx.channel = view.channel
         ctx.emitted = view.emitted
     if view.complete:
-        entries.append(_Entry(ctx.assumptions, tuple(view.reads), tuple(view.effects), tuple(claims),
-                              tuple(claim_terms), frozenset(branches), view.channel,
+        entries.append(_Entry(ctx.assumptions, tuple(view.reads), tuple(view.effects), logs, view.channel,
                               _frozen(view.emitted), _frozen(terms)))
     return terms
