@@ -9,11 +9,11 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 2, 3, 4, 5, 7, 9 | done (train 2, #33) |
 | 6, 10, 11 | done (train 3, #43) |
 | 19 | done (#43) |
-| 8 | start now (`lint()` is on master) |
+| 8 | in progress (launched 2026-10-31) |
 | 12, 13 | done; landing in 26 |
 | 14 | done (#37); landing in train 5 |
 | 15–17 | in progress |
-| 18 | in progress (remove the lr-free research) |
+| 18 | in progress (remove the lr-free research; launched 2026-10-31) |
 | 20 | test suite speed and memory; start now |
 | 21 | done; landing in 26 |
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
