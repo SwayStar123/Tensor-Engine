@@ -808,12 +808,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        has one seed (pre-registered budget drop; 3 seeds only at the width target). From task 42 (per-role lr,
        findings 2026-10-31):
        - ViT's exponent verdicts, as its pre-registration requires, all uncalibrated (the null role fired): re-derive
-         the step of out (`head.weight`: lr n^-1, wd n; shift +0.71, seeds 0.67 / 0.68 / 0.19, the one curved,
-         high-gain shift; Llama's head, same rule, +0.12), hidden (`qkv`, `fc1`: lr n^-1, wd n; flat at d 128),
-         vector (norm gains and biases, `qkv` / `fc1` biases: lr 1; `proj` / `fc2` biases: lr L^-1; flat, same-sign
-         seeds by construction) and other (`head.bias`: lr 1), then a coordinate check, before calling any a bug.
-       - Llama's norm-gain lr (lr 1) is undetermined at d 512 (falling to the +7 cap, gain 0.050; d 128 never ran
-         above +2): run d 128 at +3..+7, and both widths with out at its optimum, before reading width dependence.
+         the step of out (`head.weight`: lr n^-1, wd n; shift +0.71, seeds 0.67 / 0.68 / 0.19, the one curved, high-gain
+         shift; Llama's head, same rule, +0.12), hidden (`qkv`, `fc1`: lr n^-1, wd n; shift +0.93, one seed 0.33, gain ≤
+         0.0023), vector (norm gains and biases, `qkv` / `fc1` biases: lr 1; `proj` / `fc2` biases: lr L^-1; flat at d
+         512, same-sign seeds by construction) and other (`head.bias`: lr 1), then a coordinate check, before calling
+         any a bug.
+       - Llama's norm-gain lr (lr 1) is undetermined at d 512 (still falling at the 2-shift limit, +7; gain 0.050; d 128
+         never ran above +2): run d 128 at +3..+7, and both widths with out at its optimum, before reading width
+         dependence.
        - ViT's d 128 constants transfer incompletely (C_T − C_P -0.04 to -0.09, post hoc; source unmeasured); whether
          the constants hold with training length; write at zero init.
        Batch and duration transfer are the weakest axes (P1.7's γ ≈ 0.36 vs ½), so state them as such in the docs
