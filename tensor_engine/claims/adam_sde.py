@@ -6,7 +6,8 @@ The step is u = (Σ_k a_k g_k) / (√(Σ_k c_k g_k²) + ε) with GENERAL weight 
 window, so every statement covers the bias-corrected EMA rows of any β schedule at every step; with
 g_k = f + s ξ_k (ξ iid N(0, 1)) and ε = e s it reads, by scale invariance, u = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e),
 r = f / s. No exponent reading: these are the exact finite-size facts behind `sde.schedule`'s stated response
-laws for Adam, not yet read by a rule.
+laws for Adam. `sde.schedule` reads them through the transform data `Transform.centring_claims` /
+`response_claims` (`Innovations`); the denominator second moment (hybrid and slow memory) is not yet read.
 
 Lean: statements generated into `formal/TensorEngine/Generated/AdamSde.lean`; proofs in
 `formal/TensorEngine/Proofs/AdamSde.lean` (helpers in `Proofs/AdamSde/`)."""
@@ -28,9 +29,9 @@ IID_GAUSSIAN = """
 IID_SYMMETRIC = """
   μ.map (fun y => -y) = μ → iIndepFun ξ → (∀ k, HasLaw (ξ k) μ) →"""
 
-SCALE_INVARIANCE = Claim(
+ADAM_SDE_SCALE_INVARIANCE = Claim(
     name="adam_sde_scale_invariance",
-    used_by=("not yet consumed by the engine; the change of variables behind sde.schedule's co-scaled eps "
+    used_by=("Elementwise.response_claims, read by sde.schedule; the change of variables behind its co-scaled eps "
              "(EpsilonResponse.CO_SCALED): the step at gradients f + s ξ and ε = e s is the step at f / s + ξ and e"),
     statement=("For any weight rows a, c, innovations ξ, f, e and s > 0: "
                "Σ a (f + s ξ) / (√(Σ c (f + s ξ)²) + e s) = Σ a (f/s + ξ) / (√(Σ c (f/s + ξ)²) + e). So the law of "
@@ -43,11 +44,11 @@ SCALE_INVARIANCE = Claim(
 """,
 )
 
-CENTRING = Claim(
+ADAM_SDE_CENTRING = Claim(
     name="adam_sde_centring",
-    used_by=("not yet consumed by the engine; for sign-symmetric innovations (Gaussian among them), the centred "
-             "stationary response sde.schedule states (StationaryResponse.CENTRED) at every batch size, with no "
-             "B vs √D condition"),
+    used_by=("Elementwise.centring_claims and response_claims, read by sde.schedule; for stated sign-symmetric "
+             "innovations (Gaussian among them), the zero offset of the fixed-memory step at every batch size, with "
+             "no B vs √D condition, and the centring of the Gaussian response"),
     statement=("For iid innovations ξ with a sign-symmetric integrable law μ (μ∘neg = μ, E|ξ| < ∞), any weight rows "
                "a, c and e > 0, the step u(r) = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e) is integrable, odd in mean, "
                "E u(−r) = −E u(r), and E u(0) = 0."),
@@ -61,10 +62,10 @@ CENTRING = Claim(
 """,
 )
 
-CROSS_COVARIANCE = Claim(
+ADAM_SDE_CROSS_COVARIANCE = Claim(
     name="adam_sde_cross_covariance",
-    used_by=("not yet consumed by the engine; the covariance kernel of two steps sharing innovations, behind "
-             "sde.schedule's integrated covariance for Adam"),
+    used_by=("Elementwise.response_claims, read by sde.schedule; the covariance kernel of two steps sharing "
+             "innovations, behind its integrated covariance for Adam"),
     statement=("For iid innovations with a sign-symmetric law μ: E[ξ_i ξ_j φ(ξ²)] = 0 for i ≠ j and measurable φ; "
                "hence, when E ξ² < ∞, at r = 0 two steps u_s, u_t over a common window (rows a₁, c₁ and a₂, c₂, "
                "e > 0) have "
@@ -84,10 +85,11 @@ CROSS_COVARIANCE = Claim(
 """,
 )
 
-SUSCEPTIBILITY_BOUNDS = Claim(
+ADAM_SDE_SUSCEPTIBILITY_BOUNDS = Claim(
     name="adam_sde_susceptibility_bounds",
-    used_by=("not yet consumed by the engine; the finite, nonzero susceptibility sde.schedule states for Adam "
-             "(CENTRED_RESPONSE_SUSCEPTIBILITY). Bounds on J only: J = dE u/dr at 0 is not yet proved"),
+    used_by=("Elementwise.response_claims, read by sde.schedule; the finite, nonzero susceptibility of Adam's "
+             "response under Gaussian innovations (what CENTRED_RESPONSE_SUSCEPTIBILITY states otherwise). Bounds "
+             "on J only: J = dE u/dr at 0 is not yet proved"),
     statement=("For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums and e > 0, "
                "J = Σ_k a_k E[ξ_k² / (√(Σ c ξ²) + e)] satisfies Σ_k a_k / (√(1 + 2 c_k) + e) ≤ J ≤ 1 / e and "
                "|J − 1/(1 + e)| ≤ √6 ρ / (e (1 + e)), ρ = √(Σ c²) (Jensen under ξ_k² dP from below, "
@@ -102,7 +104,7 @@ SUSCEPTIBILITY_BOUNDS = Claim(
 """,
 )
 
-DENOMINATOR_SECOND_MOMENT = Claim(
+ADAM_SDE_DENOMINATOR_SECOND_MOMENT = Claim(
     name="adam_sde_denominator_second_moment",
     used_by=("not yet consumed by the engine; the second-moment concentration that the hybrid and slow memory "
              "classes (1 − β2 → 0) rely on"),
@@ -117,10 +119,10 @@ DENOMINATOR_SECOND_MOMENT = Claim(
 """,
 )
 
-INTEGRATED_COVARIANCE = Claim(
+ADAM_SDE_INTEGRATED_COVARIANCE = Claim(
     name="adam_sde_integrated_covariance",
-    used_by=("not yet consumed by the engine; at r = 0, Adam's integrated covariance (sde.schedule's Gamma = 2qb "
-             "with q = 0) is within e-dependent factors of Var M_K at every batch size"),
+    used_by=("Elementwise.response_claims, read by sde.schedule; at r = 0, Adam's integrated covariance "
+             "(Gamma = 2qb with q = 0) is within e-dependent factors of Var M_K at every batch size"),
     statement=("For iid N(0, 1) innovations, K rows a ≥ 0, c ≥ 0 with Σ_k c_tk = 1 over a common window and "
                "e > 0, S = Σ_t u_t and M = Σ_t Σ_k a_tk ξ_k (W_k = Σ_t a_tk) satisfy Var M = Σ W², "
                "Σ_k (Σ_t a_tk / (√(1 + 2c_tk) + e))² ≤ Var S, Σ W² / (√3 + e)² ≤ Var S ≤ Σ W² / e², and "
@@ -142,7 +144,7 @@ INTEGRATED_COVARIANCE = Claim(
 """,
 )
 
-CLAIMS = (SCALE_INVARIANCE, CENTRING, CROSS_COVARIANCE, SUSCEPTIBILITY_BOUNDS, DENOMINATOR_SECOND_MOMENT,
-          INTEGRATED_COVARIANCE)
+CLAIMS = (ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_SUSCEPTIBILITY_BOUNDS,
+          ADAM_SDE_DENOMINATOR_SECOND_MOMENT, ADAM_SDE_INTEGRATED_COVARIANCE)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

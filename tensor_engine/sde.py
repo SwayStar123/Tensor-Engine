@@ -106,6 +106,12 @@ class StationaryResponse(Choice):
     UNDETERMINED = "undetermined"
 
 
+class Innovations(Choice):
+    """The law of the iid gradient innovations of a fixed-memory step: sign-symmetric, or Gaussian (a special case)."""
+    GAUSSIAN = "gaussian"
+    SIGN_SYMMETRIC = "sign_symmetric"
+
+
 class SkewBatchRegime(Choice):
     ABOVE = "above_sqrt_duration"
     CRITICAL = "sqrt_duration"
@@ -146,6 +152,7 @@ class TrainingScale:
     eps_bias: float | None = None
     rho3: float | None = None
     mean_noise_ratio: float | None = None
+    innovations: Innovations | None = None
 
     @classmethod
     def weak_force(cls, *axes: str) -> "TrainingScale":
@@ -159,7 +166,8 @@ class TrainingScale:
         for name, choice in (("stationary_response", StationaryResponse),
                              ("skew_batch_regime", SkewBatchRegime),
                              ("epsilon_response", EpsilonResponse),
-                             ("corrector_status", CorrectorStatus)):
+                             ("corrector_status", CorrectorStatus),
+                             ("innovations", Innovations)):
             value = getattr(self, name)
             if value is not None:
                 try:
@@ -177,6 +185,10 @@ class TrainingScale:
             raise ValueError("rho3 must be nonnegative")
         if self.eps_bias is not None and self.eps_bias < 0:
             raise ValueError("eps_bias must be nonnegative")
+        if self.innovations is not None and (self.rho3 is not None or self.eps_bias is not None
+                                             or self.stationary_response is StationaryResponse.SKEWED):
+            raise ValueError("innovations are a symmetric law; rho3, eps_bias and a skewed stationary response "
+                             "describe a skewed one")
 
     def _dominant(self, label: str, noise: Mono) -> tuple[Mono | None, str | None]:
         if self.mean_gradient == noise:
@@ -251,8 +263,19 @@ def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> floa
     return s3 / s2 ** 1.5
 
 
+def _claim_names(claims) -> str:
+    return ", ".join(claim.name for claim in claims)
+
+
 def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, betas,
                              exposure: Exposure) -> tuple[Stated, CertificateStatus]:
+    if scale.innovations is not None and data.centring_claims:
+        law = scale.innovations.value.replace("_", "-")
+        return (Stated(f"iid {law} innovations",
+                       f"The innovations of each gradient entry are iid with a {law} law, so the offset of the "
+                       f"fixed-memory step is exactly zero at every batch size, with no B versus sqrt(D) condition "
+                       f"({_claim_names(data.centring_claims)})."),
+                CertificateStatus.PASSED)
     base = "Centred limit requires b_B=o(sqrt(h));"
     if not data.entrywise:
         return (Stated("fixed-memory offset condition", base + " control of joint third cumulants is required."),
@@ -401,6 +424,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             if m is None or gamma is None:
                 moment_error = "fixed-memory stationary response and integrated covariance are underived"
         elif degree is not None or scale.stationary_response is StationaryResponse.CENTRED:
+            gaussian_response = (scale.innovations is Innovations.GAUSSIAN and bool(data.response_claims)
+                                 and scale.stationary_response is not StationaryResponse.CENTRED
+                                 and eps_response is EpsilonResponse.CO_SCALED)
             if degree is None:
                 degree = sum(output)
                 assumptions.append(Stated(
@@ -414,13 +440,20 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                     "The user states that the fixed-memory stationary response is centred.",
                 ))
             else:
-                response_source = "transform_declared"
+                response_source = "derived" if gaussian_response else "transform_declared"
             m = SDE_FIXED_MEAN_RESPONSE.exponent(
                 mean_gradient=scale.mean_gradient, response_adjustment=(degree - 1) * b)[0]
             gamma = SDE_FIXED_INTEGRATED_COVARIANCE.exponent(degree_root=degree * b)[0]
-            assumptions.append(CENTRED_RESPONSE_LAW)
             offset_assumption, offset_certificate_status = _fixed_offset_assumption(data, scale, betas, exposure)
-            assumptions.extend((CENTRED_RESPONSE_SUSCEPTIBILITY, offset_assumption))
+            if gaussian_response:
+                assumptions.append(Stated(
+                    "Gaussian innovations, frozen parameter",
+                    f"The centred response with nonzero susceptibility and Theta(1) covariance is proved "
+                    f"({_claim_names(data.response_claims)}). Still assumed: the parameter is frozen over the "
+                    f"response window, and the SDE limit."))
+            else:
+                assumptions.extend((CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY))
+            assumptions.append(offset_assumption)
         else:
             m = gamma = None
             response_source = "underived"

@@ -65,7 +65,7 @@ theorem adamEma_eq_sum (b : ℝ) (inc : ℕ → ℝ) (t : ℕ) :
   induction t with
   | zero => simp [adamEma]
   | succ t ih =>
-    rw [adamEma, ih, sum_Icc_succ_top (by omega), Nat.sub_self, pow_zero, one_mul, mul_sum, add_comm]
+    rw [adamEma, ih, sum_Icc_succ_top (by omega), Nat.sub_self, pow_zero, one_mul, mul_sum]
     congr 1
     refine sum_congr rfl fun k hk => ?_
     rw [← mul_assoc, ← pow_succ', show t + 1 - k = t - k + 1 by have := (mem_Icc.1 hk).2; omega]
@@ -97,9 +97,10 @@ theorem sum_emaWeight {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) {t : ℕ} (ht : 1 
     `emaWeights b t k = (1 - b) b^(t-1-k) / (1 - b^t)`, the `a` / `c` of `AdamSde.upd`. -/
 noncomputable def emaWeights (b : ℝ) (t : ℕ) (k : Fin t) : ℝ := emaWeight b t (k + 1)
 
-theorem sum_emaWeights {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) {t : ℕ} (ht : 1 ≤ t) : ∑ k, emaWeights b t k = 1 := by
-  rw [← sum_emaWeight hb0 hb1 ht, ← Nat.Ico_succ_right_eq_Icc, Finset.sum_Ico_eq_sum_range, Nat.succ_sub_one,
-    Fin.sum_univ_eq_sum_range (fun k => emaWeight b t (1 + k)) t]
+theorem sum_emaWeights {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) {t : ℕ} (ht : 1 ≤ t) :
+    ∑ k, emaWeights b t k = 1 := by
+  rw [← sum_emaWeight hb0 hb1 ht, ← Ico_add_one_right_eq_Icc, Finset.sum_Ico_eq_sum_range, Nat.add_sub_cancel,
+    ← Fin.sum_univ_eq_sum_range (fun k => emaWeight b t (1 + k)) t]
   simp only [emaWeights, add_comm 1]
 
 /-- Adam's update over ℝ: the t-th update is (Σ_k a_k g_{k+1}) / (sqrt(Σ_k c_k g_{k+1}²) + eps) over k < t
@@ -112,10 +113,11 @@ theorem adamUpdate_eq (b1 b2 eps : ℝ) (g : ℕ → ℝ) (t : ℕ) :
   have wsum : ∀ b : ℝ, ∀ x : ℕ → ℝ,
       adamEma b (fun k => (1 - b) * x k) t / biasCorrection b t = ∑ k : Fin t, emaWeights b t k * x (k + 1) := by
     intro b x
-    rw [adamEma_eq_sum, biasCorrection_eq, sum_div, ← Nat.Ico_succ_right_eq_Icc, Finset.sum_Ico_eq_sum_range,
-      Nat.succ_sub_one, Fin.sum_univ_eq_sum_range (fun k => emaWeight b t (k + 1) * x (k + 1)) t]
+    rw [adamEma_eq_sum, biasCorrection_eq, sum_div, ← Ico_add_one_right_eq_Icc, Finset.sum_Ico_eq_sum_range,
+      Nat.add_sub_cancel,
+      ← Fin.sum_univ_eq_sum_range (fun k => b ^ (t - (1 + k)) * ((1 - b) * x (1 + k)) / (1 - b ^ t)) t]
     refine sum_congr rfl fun k _ => ?_
-    simp only [emaWeight, add_comm 1]
+    simp only [emaWeights, emaWeight, add_comm 1]
     ring
   rw [adamUpdate, wsum b1 g]
   congr 3

@@ -38,7 +38,8 @@ from typing import TYPE_CHECKING, Callable
 
 from .assumptions import (ADAFACTOR_ENTRYWISE, ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
                           Stated, Structure)
-from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
+from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
+                     ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
                      SPECTRAL_ENTRY_SCALE, WEIGHT_DECAY_EQUILIBRIUM)
@@ -234,6 +235,8 @@ class TransformRuleData:
     stationary_response_degree: int | None
     entrywise: bool
     memory_clocks: MemoryClocks | None = None
+    centring_claims: tuple = ()
+    response_claims: tuple = ()
 
     def momentum_filter(self, betas):
         return self.transform.momentum_filter(betas)
@@ -258,6 +261,8 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output_hom
         stationary_response_degree=(None if normalised_after_filter else transform.stationary_response_degree),
         entrywise=transform.entrywise and not normalised_after_filter,
         memory_clocks=memory_clocks,
+        centring_claims=() if normalised_after_filter else transform.centring_claims,
+        response_claims=() if normalised_after_filter else transform.response_claims,
     )
 
 
@@ -278,6 +283,10 @@ class Transform:
     damping_homogeneity = None
     # Declared gradient degree used by the stated centred fixed-memory response law; None means undeclared.
     stationary_response_degree = None
+    # Claims proving the executed step has zero mean under iid sign-symmetric gradient innovations, and its fixed-memory
+    # centred response under iid Gaussian ones with a frozen parameter (`sde.schedule`); empty: not proved.
+    centring_claims: tuple = ()
+    response_claims: tuple = ()
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -509,6 +518,17 @@ class Elementwise(Transform):
     @property
     def damping_homogeneity(self):
         return (0, self.power) if self.damped else None
+
+    @property
+    def centring_claims(self):      # about the executed Adam step: damping sqrt(v) + eps, co-scaled
+        return (ADAM_SDE_CENTRING,) if self.damped and self.power == 1 else ()
+
+    @property
+    def response_claims(self):
+        if not self.centring_claims:
+            return ()
+        return (ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_CENTRING, ADAM_SDE_SUSCEPTIBILITY_BOUNDS,
+                ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_CROSS_COVARIANCE)
 
     @property
     def normalises_after_filter(self):

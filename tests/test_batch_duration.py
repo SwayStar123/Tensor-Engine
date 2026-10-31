@@ -1,5 +1,6 @@
 """Two-moment batch/duration rule."""
 
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -9,11 +10,11 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
 from tensor_engine.calculus import (Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal,
-                                    TransformRuleData)
+                                    TransformRuleData, transform_rule_data)
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
-                               momentum_filter_tau, schedule)
+from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FORGETTING_CONDITION,
+                               HYBRID_LIMIT, ISO_HORIZON, Innovations, Undetermined, momentum_filter_tau, schedule)
 from tensor_engine.torch_bridge import param_groups
 from tests import references as ref
 
@@ -449,6 +450,110 @@ def test_fixed_offset_certificate_is_checked_only_for_centred_entrywise_response
     assert joint_text.endswith("control of joint third cumulants is required.")
 
 
+EXPONENTS = ("steps", "lr", "eps", "weight_decay", "weight_decay_decoupled", "weight_decay_gradient_coupled",
+             "one_minus_beta1", "one_minus_beta2")
+FIXED_ADAM = Elementwise(memory_class="fixed")
+EXPERT_EXPOSURE = Exposure(Mono.of(experts=-1), Fraction(1, 4))
+DETERMINED_SCALES = [  # (scale, exposure) with a determined fixed-memory schedule
+    (TrainingScale.weak_force(), Exposure()), (ranged(Mono.of(tokens="-1/2")), Exposure()),
+    (TrainingScale(Mono.of(tokens="-1/2", experts="1/2"), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1),
+                                                                         ("experts", 1, 1)),
+                   mean_noise_ratio=0.5), EXPERT_EXPOSURE)]
+
+
+def with_innovations(scale, innovations):
+    return replace(scale, innovations=innovations)
+
+
+def exponents(result):
+    return tuple(getattr(result, name) for name in EXPONENTS)
+
+
+@pytest.mark.parametrize("scale,exposure", DETERMINED_SCALES)
+def test_gaussian_innovations_derive_the_fixed_adam_response_without_moving_an_exponent(scale, exposure):
+    stated = schedule(FIXED_ADAM, scale, exposure=exposure)
+    gaussian = schedule(FIXED_ADAM, with_innovations(scale, Innovations.GAUSSIAN), exposure=exposure)
+    assert not any(isinstance(value, Undetermined) for value in exponents(stated)[1:5])
+    assert exponents(gaussian) == exponents(stated)
+    assert gaussian.offset_certificate_status.value == "passed"
+    assert stated.offset_certificate_status.value == "unchecked"
+    assert CENTRED_RESPONSE_LAW in stated.assumes
+    assert CENTRED_RESPONSE_SUSCEPTIBILITY in stated.assumes
+    assert not {CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY} & set(gaussian.assumes)
+    assert not any(item.name == "fixed-memory offset condition" for item in gaussian.assumes)
+
+
+@pytest.mark.parametrize("scale,exposure", DETERMINED_SCALES)
+def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale, exposure):
+    gaussian = schedule(FIXED_ADAM, with_innovations(scale, Innovations.GAUSSIAN), exposure=exposure)
+    assert gaussian.response_source == "derived"
+    response = next(item for item in gaussian.assumes if item.name == "Gaussian innovations, frozen parameter")
+    assert "adam_sde_susceptibility_bounds" in response.statement
+    assert "frozen" in response.statement
+    offset = next(item for item in gaussian.assumes if item.name == "iid gaussian innovations")
+    assert "adam_sde_centring" in offset.statement
+
+
+def test_fixed_dominant_epsilon_keeps_the_stated_response_but_not_the_offset_condition():
+    scale = ranged(Mono.of(tokens=-1), epsilon_response="fixed_dominant", innovations="gaussian")
+    result = schedule(FIXED_ADAM, scale)
+    assert result.response_source == "transform_declared"
+    assert CENTRED_RESPONSE_LAW in result.assumes
+    assert result.offset_certificate_status.value == "passed"
+
+
+@pytest.mark.parametrize("scale,exposure", DETERMINED_SCALES)
+def test_sign_symmetric_innovations_certify_the_offset_only(scale, exposure):
+    stated = schedule(FIXED_ADAM, scale, exposure=exposure)
+    symmetric = schedule(FIXED_ADAM, with_innovations(scale, Innovations.SIGN_SYMMETRIC), exposure=exposure)
+    assert exponents(symmetric) == exponents(stated)
+    assert symmetric.offset_certificate_status.value == "passed"
+    assert symmetric.response_source == "transform_declared"
+    assert CENTRED_RESPONSE_LAW in symmetric.assumes
+    assert CENTRED_RESPONSE_SUSCEPTIBILITY in symmetric.assumes
+    assert any(item.name == "iid sign-symmetric innovations" for item in symmetric.assumes)
+
+
+def test_a_user_stated_centred_response_stays_stated_under_gaussian_innovations():
+    scale = ranged(Mono.of(tokens="-1/2"), stationary_response="centred", innovations="gaussian")
+    result = schedule(FIXED_ADAM, scale)
+    assert result.response_source == "stated"
+    assert CENTRED_RESPONSE_LAW in result.assumes
+    assert result.offset_certificate_status.value == "passed"
+
+
+def test_the_innovation_claims_are_transform_data_of_damped_power_one_elementwise_only():
+    assert [claim.name for claim in FIXED_ADAM.centring_claims] == ["adam_sde_centring"]
+    assert "adam_sde_susceptibility_bounds" in [claim.name for claim in FIXED_ADAM.response_claims]
+    assert set(FIXED_ADAM.centring_claims) <= set(FIXED_ADAM.response_claims)
+    for transform in (LION.transform, Elementwise(power=2), Elementwise(damped=False), Identity(), MUON.transform):
+        assert (transform.centring_claims, transform.response_claims) == ((), ()), transform
+    assert transform_rule_data(FIXED_ADAM).centring_claims == FIXED_ADAM.centring_claims
+    sphere = transform_rule_data(FIXED_ADAM, normalised_after_filter=True)
+    assert (sphere.centring_claims, sphere.response_claims) == ((), ())
+
+
+@pytest.mark.parametrize("transform", [LION.transform, MUON.transform, Orthogonal(), Identity(memory_class="fixed"),
+                                        Elementwise(power=2, memory_class="fixed"),
+                                        transform_rule_data(FIXED_ADAM, normalised_after_filter=True)])
+@pytest.mark.parametrize("innovations", list(Innovations))
+def test_innovations_leave_transforms_without_claims_unchanged(transform, innovations):
+    scale = ranged(Mono.of(tokens="-1/2"), stationary_response="centred")
+    before = schedule(transform, scale, betas=(0.9, 0.99))
+    assert schedule(transform, with_innovations(scale, innovations), betas=(0.9, 0.99)) == before
+    assert before.offset_certificate_status.value != "passed"
+
+
+@pytest.mark.parametrize("field", ["rho3", "eps_bias"])
+def test_innovations_exclude_the_skewed_law_inputs(field):
+    with pytest.raises(ValueError, match="symmetric law.*skewed"):
+        TrainingScale(innovations="gaussian", **{field: 0.1})
+    with pytest.raises(ValueError, match="symmetric law.*skewed"):
+        TrainingScale(innovations="sign_symmetric", stationary_response="skewed", skew_batch_regime="sqrt_duration")
+    with pytest.raises(ValueError, match="unknown innovations"):
+        TrainingScale(innovations="heavy_tailed")
+
+
 def test_epsilon_constant_offset_is_derived():
     result = schedule(Elementwise(), ranged(Mono.of(tokens=-1), epsilon_response="fixed_dominant"))
     assert result.eps == Mono()
@@ -506,6 +611,16 @@ def test_parameterize_passes_normalised_sphere_rule_data(inner):
     assert rule.one_minus_beta1 == Mono()
     assert rule.one_minus_beta2 == Mono()
     assert rule.response_source == "underived"
+
+
+def test_innovations_do_not_reach_a_sphere_normalised_step():
+    optimizer = Sphere(ADAM)
+    derivation = derive_for(mlp(biases=False), optimizer)
+    rules = [parameterize(derivation, optimizer, training=ranged(stationary_response="centred", innovations=law))["W_h1"]
+             for law in (None, "gaussian")]
+    assert rules[0].offset_certificate_status.value == rules[1].offset_certificate_status.value == "unchecked"
+    assert rules[0].assumes == rules[1].assumes
+    assert rules[0].response_source == rules[1].response_source == "stated"
 
 
 @pytest.mark.parametrize("transform", [ADAM.transform, LION.transform,
