@@ -36,6 +36,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 39 | Master Theorem with almost-sure convergence (Lean); from #51's head |
 | 40 | NETSOR⊤+ moments without rank stability (Lean); from #51's head |
 | 41 | Master Theorem beyond Gaussian init: universality, then Haar-orthogonal (Lean); from #51's head |
+| 42 | which ViT parameter group's coefficient is off (per-group lr diagnostic); from #53's head |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
