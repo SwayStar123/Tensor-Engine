@@ -10,8 +10,16 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, trace
+from tensor_engine.assumptions import Coherence
+from tensor_engine.claims import RESIDUAL_DEPTH_BOUND
+from tensor_engine.exponents import ONE
 from tensor_engine.linting import KINDS
-from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp
+from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp, prenorm_mlp_stack
+from tensor_engine.primitives import of
+from tensor_engine.primitives.depth_read import attnres_graph
+from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.rules import aligned_gain
+from tensor_engine.solve import evaluate
 from tests.test_liveness import window_blocks_graph
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -34,6 +42,137 @@ def test_imposed_depth_scaling_conflicts_and_is_lazy():
     assert vanishing.scaling == "the read is L^(-1/2), vanishing on the ray depth=1"
     (lazy,) = [f for f in found if f.kind == "lazy"]
     assert lazy.scaling == "changes like L^(-1/2) per step" and {"W_up", "W_down", "W_v"} <= set(lazy.params)
+
+
+def _fading(graph, **kwargs):
+    return [f for f in lint(graph, **kwargs) if f.kind == "fading"]
+
+
+L32 = Mono.of(depth=Fraction(-3, 2))
+CLT = "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD"
+BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
+
+
+def test_blocks_fading_with_depth():
+    """A fixed residual factor L^-3/2 with O(1) branches: the L blocks are L^-1 of the stream at init (CLT) and at most
+    L^-1/2 per step (coherent), so they vanish from the trained stream; nothing else fires. One finding per residual,
+    naming its branch's own parameters. Depth-tied blocks add coherently at init too (L^-1/2). Not fitted: the check
+    reads only each stream update's derived scales and its primitive's depth sums, no name or axis."""
+    found = lint(deep_transformer(branch_scale=L32), sizes={"d_model": 16})
+    assert [f.kind for f in found] == ["fading", "fading"]
+    assert [f.params for f in found] == [("W_down", "W_up", "ln_mlp"),
+                                         ("W_k", "W_o", "W_q", "W_v", "k_norm", "ln_attn", "q_norm")]
+    attn = found[1]
+    assert attn.reason == ("the L blocks of residual 'res_attn' (writing 'W_o') vanish from the trained stream "
+                           "'stream'")
+    assert attn.scaling == (f"per block L^(-3/2) of the stream at init and L^(-3/2) per step; summed over the L blocks "
+                            f"L^-1 at init ({CLT}) and L^(-1/2) per step ({BOUND}): L^(-1/2) of the trained stream, "
+                            "vanishing on the ray depth=1")
+    assert attn.fix == ("let the engine derive the factor of 'res_attn' (scale=None), or fix one at which each block's "
+                        "change is Theta(1/L) of the stream's (the depth budget)")
+    tied = _fading(deep_transformer(branch_scale=L32, tied_depth=True), sizes={"d_model": 16})
+    assert [f.params for f in tied] == [f.params for f in found]
+    assert [f.scaling for f in tied] == [
+        "per block L^(-3/2) of the stream at init and L^(-3/2) per step; summed over the L blocks L^(-1/2) at init "
+        f"(coherent: depth-tied blocks) and L^(-1/2) per step ({BOUND}): L^(-1/2) of the trained stream, vanishing on "
+        "the ray depth=1"] * 2
+
+
+def test_blocks_fading_with_width():
+    """A residual MLP stack at the fixed factor n^-1 L^-1: each write is n^-1 below the derived alpha = 1, so the blocks
+    are n^-1 of the trained stream, on the width ray."""
+    (found,) = _fading(prenorm_mlp_stack(branch_scale=Mono.of(width=-1, depth=-1)))
+    assert found.params == ("W_a", "W_b")
+    assert found.reason == "the L blocks of residual 'res' (writing 'W_b') vanish from the trained stream 'stream'"
+    assert found.scaling == (f"per block L^-1 n^-1 of the stream at init and L^-1 n^-1 per step; summed over the L "
+                             f"blocks L^(-1/2) n^-1 at init ({CLT}) and n^-1 per step ({BOUND}): n^-1 of the trained "
+                             "stream, vanishing on the ray width=1")
+
+
+def test_blocks_fading_in_completep():
+    """CompleteP's transformer (biased LayerNorm and linears, squared ReLU) at L^-3/2: each branch's parameters."""
+    found = _fading(completep_transformer(branch_scale=L32))
+    assert [f.params for f in found] == [
+        ("W_down", "W_up", "b_down", "b_ln_mlp", "b_up", "ln_mlp"),
+        ("W_k", "W_o", "W_q", "W_v", "b_k", "b_ln_attn", "b_o", "b_q", "b_v", "ln_attn")]
+    assert all(f.scaling.endswith("L^(-1/2) of the trained stream, vanishing on the ray depth=1") for f in found)
+
+
+def test_frozen_writes_fade_without_a_change():
+    """A frozen per-block projection of an input at the fixed factor L^-1: independent random writes (the CLT reading
+    holds) that never change, L^-1/2 of the stream."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.input("c", g.dim("cond"), encoding="dense"), d, "W_c"), "res", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    g.freeze("W_c")
+    (found,) = _fading(g)
+    assert found.params == ("W_c",)
+    assert found.scaling == (f"per block L^-1 of the stream at init and no change per step; summed over the L blocks "
+                             f"L^(-1/2) at init ({CLT}) and no change per step: L^(-1/2) of the trained stream, "
+                             "vanishing on the ray depth=1")
+
+
+@pytest.mark.parametrize("branch_scale", [None, Mono(), Mono.of(depth=Fraction(-1, 2))])
+def test_blocks_kept_in_the_trained_stream(branch_scale):
+    """Silent where the blocks are a Theta(1) part of the trained stream: the derived L^-1 (the updates sum to
+    Theta(1)), a fixed 1 (each branch shrinks to L^-1) and alpha = 1/2 (the init sum is Theta(1))."""
+    assert _fading(deep_transformer(branch_scale=branch_scale), sizes={"d_model": 16}) == []
+
+
+def test_normalized_residuals_are_unchecked():
+    """nGPT's residual derives no depth sum of its writes: reported unchecked, once per residual."""
+    found = [f for f in lint(deep_transformer(stream="normalized", branch_scale=L32), sizes={"d_model": 16})
+             if f.scaling == "blocks' share of the stream not checked"]
+    assert [(f.kind, f.reason) for f in found] == [
+        ("unchecked", f"the blocks' share of stream 'stream' at '{name}': a normalised residual renormalises the "
+                      "stream after every block; its rule derives no depth sum of the blocks' writes "
+                      "(claims.NORMALIZED_RESIDUAL_FORWARD)") for name in ("res_attn", "res_mlp")]
+
+
+@pytest.mark.parametrize("tied", [False, True])
+def test_residual_depth_share_is_the_rules_depth_sums(tied):
+    """At L^-3/2 imposed, where the init sum sits strictly below the stream: an untied residual's init sum is the gap of
+    claims.RESIDUAL_DEPTH_BOUND (L^-1 below the stream), a depth-tied one's the forward rule's coherent sum, and the
+    change sum the coherent depth sum of the branch's change."""
+    graph = deep_transformer(branch_scale=L32, tied_depth=tied)
+    derivation = derive_for(graph, ADAM)
+    forward, delta, depth = derivation.forward, derivation.delta, Mono.of(depth=1)
+    for name in ("res_attn", "res_mlp"):
+        op = graph.tensors[name].producer
+        share = of(op).depth_share(op, derivation)
+        stream, branch = forward[share.stream.name], forward[share.write.name]
+        if tied:
+            assert share.init == L32 + branch + depth
+        else:
+            (gap,) = RESIDUAL_DEPTH_BOUND.exponent(factor=L32, depth=depth, branch=branch, stream=stream)
+            assert share.init - stream == gap == Mono.of(depth=-1)
+        assert share.change == L32 + delta[share.write.name] + aligned_gain(depth, Coherence.ALIGNED)
+
+
+@pytest.mark.parametrize("graph, update", [(attnres_graph(), "depth_push"), (conformance_graph(), "hyper_residual")],
+                         ids=["depth_push", "hyper_residual"])
+def test_updates_without_a_depth_sum_are_unchecked(graph, update):
+    """A stream update with no depth-sum rule (`Primitive.depth_share`'s default) is reported unchecked."""
+    op = next(op for op in graph.ops if op.kind == update)
+    stream = graph.stream_of(op.output).name
+    (found,) = [f for f in lint(graph) if f.scaling == "blocks' share of the stream not checked"]
+    assert (found.kind, found.params) == ("unchecked", ())
+    assert found.reason == (f"the blocks' share of stream {stream!r} at {op.output.name!r}: no rule of {update} sums "
+                            "its blocks' writes over depth")
+    assert found.fix == f"none in the model; the engine needs a depth sum for {update} (`Primitive.depth_share`)"
+
+
+def test_fading_at_an_evaluated_free_factor():
+    """A free factor evaluated at L^-3/2 (an audited parameterization, `evaluate`): the fix points to derive's value."""
+    graph = prenorm_mlp_stack()
+    derived = derive_for(graph, ADAM)
+    audited = evaluate(graph, derived.scales, derived.assumptions, factors={"res": L32})
+    (found,) = [f for f in lint(graph, derivation=audited) if f.kind == "fading"]
+    assert found.scaling.endswith("L^(-1/2) of the trained stream, vanishing on the ray depth=1")
+    assert found.fix == ("the factor of 'res' is free: use the value derive gives it; at that value the fading is "
+                         "structural (something else sets the stream's trained scale)")
 
 
 def test_dead_slices_are_reported_per_dim():
@@ -150,3 +289,101 @@ def test_head_collapse_is_a_diagnostic_vanishing_read():
     assert collapse.reason == "attend 'attn' reads its head-specific score part 'scores' below its trained scale"
     assert collapse.scaling == "the read is n^(-1/2), vanishing on the ray width=1"
     assert collapse.fix.startswith("a diagnostic, not a failure")
+
+
+EXPERT_SIZES = {"experts": 8, "top": 3}         # the base sizes liveness executes
+
+
+def routed_experts_graph(growing_topk: bool, dense_scores: bool = False):
+    """3 of 8 experts and a shared expert; N grows along ``experts``, k fixed or growing with it (k/N fixed);
+    ``dense_scores``: the router's scores are also read by a dense readout."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts = g.dim("experts", base_size=8, experts=1)
+    top = g.dim("top", base_size=3, **({"experts": 1} if growing_topk else {}))
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
+    shared = g.linear(g.act(g.linear(x, ff, "shared_up"), "relu", "shared_h"), d, "shared_down")
+    routed = g.add(g.route(scores, values, experts, top, "routed"), shared, "moe")
+    if dense_scores:
+        routed = g.add(routed, g.linear(scores, d, "score_readout"), "moe_scores")
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "head"))
+    return g
+
+
+def test_experts_growing_with_fixed_topk_are_starved():
+    """The exposure E = 3/8 vanishes like experts^-1 when N grows with k fixed: one finding for the parameters whose
+    gradient a route selects (`route.refresh_routed_support`): the members' matrices and the router, whose only reader
+    is the route (`carried_selections` gives its scores the selection). Not the shared expert, embedding or head, nor
+    the router once a dense readout reads its scores too. It reads only `Rule.exposure`, which the route primitive
+    derives from the dims, so nothing is fitted to this graph."""
+    (starved,) = [f for f in lint(routed_experts_graph(False), sizes=EXPERT_SIZES) if f.kind == "starved"]
+    assert starved.params == ("expert_down", "expert_up", "router")
+    assert starved.reason == ("their gradients are supported on a fraction E = 3/8 of the positions (per member of "
+                              "the group) at the base sizes; this rests on the stated balanced exposure, spread "
+                              "routing weights")
+    assert starved.scaling == ("the data exposure E scales like experts^-1, vanishing on the ray experts=1: the "
+                               "effective batch and tokens are B*E and D*E as read by `sde.schedule` (only with "
+                               "`training=`), so their data per step vanishes relative to the dense parameters")
+    assert starved.fix == ("keep the exposure fixed as the model scales (grow the number selected with the group), or "
+                           "grow batch and tokens with it; pass `training=` so the rules include it")
+    (dense,) = [f for f in lint(routed_experts_graph(False, dense_scores=True), sizes=EXPERT_SIZES)
+                if f.kind == "starved"]
+    assert dense.params == ("expert_down", "expert_up")
+
+
+def test_a_frozen_routed_parameter_is_not_starved():
+    """A frozen member matrix is never updated, so its exposure is irrelevant: only the trainable ones are reported."""
+    graph = routed_experts_graph(False)
+    graph.freeze("expert_up")
+    (starved,) = [f for f in lint(graph, sizes=EXPERT_SIZES) if f.kind == "starved"]
+    assert starved.params == ("expert_down", "router")
+
+
+def test_a_parameter_with_two_exposures_raises():
+    """A router tied to a dense use: its uses see different data (`parameter_exposures`), which lint does not swallow."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts = g.dim("experts", base_size=8, experts=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
+    tied = g.linear(x, experts, "router_dense", shared="router")
+    g.loss(g.add(g.route(scores, values, experts, g.dim("top", base_size=3), "routed"), g.linear(tied, d, "readout"),
+                 "out"))
+    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+        lint(g, sizes=EXPERT_SIZES)
+
+
+@pytest.mark.parametrize("graph", [routed_experts_graph(True), deep_transformer()], ids=["k/N fixed", "dense"])
+def test_constant_or_dense_exposure_is_not_starved(graph):
+    """k growing with N keeps the exposure a constant 3/8 (an O(1) factor the rules carry, not a starvation), and a
+    dense graph has full exposure."""
+    assert [f for f in lint(graph, sizes={"d_model": 16, **EXPERT_SIZES}) if f.kind == "starved"] == []
+
+
+def test_fixed_position_table_runs_at_its_traced_length():
+    """A CLS token and a learned table of 4 positions (CLS + 3 patches), read out at the CLS only: the trace records
+    the position counts of the table's ids, so liveness executes at 4 (not an invented length that breaks the add) and
+    finds the patch projection dead (the loss reads position 0 alone) and everything else live."""
+    class Table(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.cls = nn.Parameter(torch.randn(1, 1, width))
+            self.patch = nn.Linear(8, width, bias=False)
+            self.pos = nn.Parameter(torch.randn(1, 4, width))
+            self.head = nn.Linear(width, 2, bias=False)
+
+        def forward(self, x):
+            h = torch.cat([self.cls.expand(x.shape[0], -1, -1), self.patch(x)], 1) + self.pos
+            return self.head(h[:, 0])
+
+    traced = trace(Table, lambda model: (torch.randn(2, 3, 8),), widths=(4, 8), layouts={"x": "BTF"})
+    assert traced.graph.position_extents == {("x", 1): (3, ONE), ("cat_cls_ids", 1): (1, ONE),
+                                             ("add_pos_ids", 1): (4, ONE)}
+    (dead,) = lint(traced)
+    assert dead.kind == "dead" and dead.params == ("patch.weight",)
+    assert dead.reason == ("never reaches the loss (all of it): reshape 'getitem_1'@0 reads only axis 1 [0] of 4 of "
+                           "input 0")
