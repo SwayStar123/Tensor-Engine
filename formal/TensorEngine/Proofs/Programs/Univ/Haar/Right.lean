@@ -1,7 +1,8 @@
 /- Right invariance of the orthogonal init (task 41): `(haarLaw n).map (· * V) = haarLaw n` for every orthogonal V.
    `haarLaw n` lives on the compact group `O n` of orthogonal matrices (`haarOn`), is left invariant
    (`haarLaw_map_mul`), hence is a Haar probability measure; right translation of it is again one, and two Haar
-   probability measures coincide (`isHaarMeasure_eq_of_isProbabilityMeasure`). -/
+   probability measures coincide (`isHaarMeasure_eq_of_isProbabilityMeasure`). The same argument characterises the
+   law: any almost surely orthogonal, left-invariant probability law on matrices is `haarLaw n` (`eq_haarLaw`). -/
 import TensorEngine.Proofs.Programs.Univ.Haar.Left
 import TensorEngine.Proofs.Programs.Univ.Haar.Orth
 import Mathlib.MeasureTheory.Measure.Haar.Unique
@@ -42,27 +43,46 @@ def haarOn (n : ℕ) : Measure (O n) := (haarLaw n).comap Subtype.val
 lemma measurableEmbedding_val : MeasurableEmbedding (Subtype.val : O n → Matrix (Fin n) (Fin n) ℝ) :=
   MeasurableEmbedding.subtype_coe measurableSet_orthogonalGroup
 
-lemma map_val_haarOn (n : ℕ) : (haarOn n).map Subtype.val = haarLaw n := by
-  rw [haarOn, measurableEmbedding_val.map_comap, Subtype.range_coe]
-  exact Measure.restrict_eq_self_of_ae_mem (haarLaw_mem_orthogonalGroup_ae n)
-
 lemma eq_of_map_val_eq {μ ν : Measure (O n)} (h : μ.map Subtype.val = ν.map Subtype.val) : μ = ν := by
   rw [← measurableEmbedding_val.comap_map μ, ← measurableEmbedding_val.comap_map ν, h]
 
-instance : IsProbabilityMeasure (haarOn n) := by
-  have : IsProbabilityMeasure ((haarOn n).map Subtype.val) := by
-    rw [map_val_haarOn]
+section Restrict
+
+variable {ν : Measure (Matrix (Fin n) (Fin n) ℝ)} (hν : ∀ᵐ A ∂ν, A ∈ Matrix.orthogonalGroup (Fin n) ℝ)
+include hν
+
+/-- A measure concentrated on the orthogonal group is the image of its restriction to it. -/
+lemma map_val_comap : (ν.comap Subtype.val : Measure (O n)).map Subtype.val = ν := by
+  rw [measurableEmbedding_val.map_comap, Subtype.range_coe]
+  exact Measure.restrict_eq_self_of_ae_mem hν
+
+lemma isProbabilityMeasure_comap [IsProbabilityMeasure ν] :
+    IsProbabilityMeasure (ν.comap Subtype.val : Measure (O n)) := by
+  have : IsProbabilityMeasure ((ν.comap Subtype.val : Measure (O n)).map Subtype.val) := by
+    rw [map_val_comap hν]
     infer_instance
   exact Measure.isProbabilityMeasure_of_map measurableEmbedding_val.measurable.aemeasurable
 
-/-- The orthogonal init is left invariant on the orthogonal group. -/
-instance : (haarOn n).IsMulLeftInvariant := by
+/-- Left invariance under orthogonal matrices passes to the restriction to the orthogonal group. -/
+lemma isMulLeftInvariant_comap (hinv : ∀ U ∈ Matrix.orthogonalGroup (Fin n) ℝ, ν.map (U * ·) = ν) :
+    (ν.comap Subtype.val : Measure (O n)).IsMulLeftInvariant := by
   refine ⟨fun g => eq_of_map_val_eq ?_⟩
   have hg : Measurable fun x : O n => g * x := by fun_prop
   rw [Measure.map_map measurableEmbedding_val.measurable hg,
     show (Subtype.val ∘ (g * ·) : O n → _) = ((g : Matrix (Fin n) (Fin n) ℝ) * ·) ∘ Subtype.val from rfl,
-    ← Measure.map_map (measurable_const_mul _) measurableEmbedding_val.measurable, map_val_haarOn,
-    haarLaw_map_mul g.2]
+    ← Measure.map_map (measurable_const_mul _) measurableEmbedding_val.measurable, map_val_comap hν,
+    hinv g g.2]
+
+end Restrict
+
+lemma map_val_haarOn (n : ℕ) : (haarOn n).map Subtype.val = haarLaw n :=
+  map_val_comap (haarLaw_mem_orthogonalGroup_ae n)
+
+instance : IsProbabilityMeasure (haarOn n) := isProbabilityMeasure_comap (haarLaw_mem_orthogonalGroup_ae n)
+
+/-- The orthogonal init is left invariant on the orthogonal group. -/
+instance : (haarOn n).IsMulLeftInvariant :=
+  isMulLeftInvariant_comap (haarLaw_mem_orthogonalGroup_ae n) fun _ hU => haarLaw_map_mul hU
 
 /-- A left-invariant probability measure on the compact group `O n` is a Haar measure. -/
 lemma isHaarMeasure_of_prob (μ : Measure (O n)) [IsProbabilityMeasure μ] [μ.IsMulLeftInvariant] :
@@ -95,5 +115,17 @@ theorem haarLaw_map_mul_right {V : Matrix (Fin n) (Fin n) ℝ} (hV : V ∈ Matri
           Measure.map_map measurableEmbedding_val.measurable hr]
         rfl
     _ = haarLaw n := by rw [haarOn_map_mul_right, map_val_haarOn]
+
+/-- **Uniqueness.** A probability law on matrices that is almost surely orthogonal and left invariant under orthogonal
+    matrices is the law of the orthogonal init. -/
+theorem eq_haarLaw {ν : Measure (Matrix (Fin n) (Fin n) ℝ)} [IsProbabilityMeasure ν]
+    (hν : ∀ᵐ A ∂ν, A ∈ Matrix.orthogonalGroup (Fin n) ℝ)
+    (hinv : ∀ U ∈ Matrix.orthogonalGroup (Fin n) ℝ, ν.map (U * ·) = ν) : ν = haarLaw n := by
+  have := isProbabilityMeasure_comap hν
+  have := isMulLeftInvariant_comap hν hinv
+  have := isHaarMeasure_of_prob (ν.comap Subtype.val : Measure (O n))
+  have := isHaarMeasure_of_prob (haarOn n)
+  rw [← map_val_comap hν, Measure.isHaarMeasure_eq_of_isProbabilityMeasure (ν.comap Subtype.val) (haarOn n),
+    map_val_haarOn]
 
 end TensorEngine.Programs.Univ.Haar

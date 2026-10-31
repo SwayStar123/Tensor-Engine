@@ -34,7 +34,8 @@ lemma stdGaussian_subspace_null {W : Submodule ℝ (E n)} (hW : W ≠ ⊤) : std
   exact Submodule.inner_left_of_mem_orthogonal hx hw
 
 /-- A vanishing Gram-Schmidt residual puts the vector in the span of the earlier ones. -/
-lemma mem_span_of_gramSchmidt_eq_zero {f : Fin n → E n} {i : Fin n} (h : gramSchmidt ℝ f i = 0) :
+lemma mem_span_of_gramSchmidt_eq_zero {ι : Type*} [LinearOrder ι] [LocallyFiniteOrderBot ι] [WellFoundedLT ι]
+    {f : ι → E n} {i : ι} (h : gramSchmidt ℝ f i = 0) :
     f i ∈ Submodule.span ℝ (f '' Set.Iio i) := by
   rw [← span_gramSchmidt_Iio, gramSchmidt_def'' ℝ f i, h, zero_add]
   exact Submodule.sum_mem _ fun j hj =>
