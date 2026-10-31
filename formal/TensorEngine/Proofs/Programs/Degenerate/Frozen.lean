@@ -260,22 +260,64 @@ theorem good_frozen {K : ℕ} (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k =>
 
 /-! ### Closeness to the frozen program -/
 
-/-- **The program stays close to its frozen program** when, along the frozen program's arrays, the inputs are stable
-    and the moments have stable averages, and the frozen moment averages converge to the limit moments: every G-var
-    column is close in mean square, and every moment converges. -/
-theorem frozen_close {K : ℕ}
-    (hψL : ∀ b ≤ K, CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
+/-- The frozen input at a stage k < K reads the limit moments. -/
+lemma xin_frozen {K k : ℕ} (hk : k < K) (n : ℕ) (Ws : Idx M n → ℝ) (j : Fin n) :
+    xin (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k j
+      = σ k * φ k (fun c : Fin k => momStar mat tr σ φ ψ K c)
+        (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws j) := by
+  rw [xin_xM σ _ ψ _ le_rfl j]
+  simp only [phiFrozen, if_pos hk]
+  rfl
+
+/-- The executed input at a stage k reads the empirical moments. -/
+lemma xin_exec {k : ℕ} (n : ℕ) (Ws : Idx M n → ℝ) (j : Fin n) :
+    xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n k Ws) k j
+      = σ k * φ k (fun c : Fin k => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) (gvarsT mat tr (xM σ φ ψ) n k Ws j) := by
+  rw [xin_xM σ φ ψ _ le_rfl j]
+  rfl
+
+/-- The inputs at stage k < K are close in mean square when φ_k at the empirical moments on the executed rows is
+    close to φ_k at the limit moments on the frozen rows. -/
+lemma msToZero_xin_close {K k : ℕ} (hk : k < K)
+    (h : Stab.MsToZero fun n Ws i => φ k (fun c : Fin k => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c)
+      (gvarsT mat tr (xM σ φ ψ) n k Ws i) - φ k (fun c : Fin k => momStar mat tr σ φ ψ K c)
+        (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws i)) :
+    Stab.MsToZero fun n Ws => xin (xM σ (phiFrozen mat tr σ φ ψ K) ψ)
+      (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k
+      - xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n k Ws) k := by
+  refine Stab.msToZero_of_le (c := σ k ^ 2) (fun n Ws => le_of_eq ?_) h
+  unfold Stab.ms
+  rw [mul_div_assoc', mul_sum]
+  congr 1
+  refine sum_congr rfl fun j _ => ?_
+  rw [Pi.sub_apply, xin_frozen mat tr σ hk, xin_exec mat tr σ]
+  ring
+
+/-- **The program stays close to its frozen program up to a stage k0 ≤ K**, with stability required only along the
+    executed arrays: every G-var column below k0 is close in mean square and every moment below k0 converges. -/
+theorem frozen_close_upto {K k0 : ℕ} (hk0 : k0 ≤ K)
+    (hψL : ∀ b ≤ k0, CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
       (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws i)) / n) (momStar mat tr σ φ ψ K b))
-    (hφS : ∀ k < K, StabAlong (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws) (φ k)
-      (fun c : Fin k => momStar mat tr σ φ ψ K c))
-    (hψS : ∀ b ≤ K, AvgStabAlong (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws) (ψ b)
-      (fun c : Fin b => momStar mat tr σ φ ψ K c)) :
-    (∀ c : Fin K, Stab.MsToZero (fun n Ws i =>
-      gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i c - gvarsT mat tr (xM σ φ ψ) n K Ws i c)) ∧
-    ∀ b ≤ K, CvP (fun n => matsLaw M n) (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b)
+    (hφS : ∀ k < k0, ∀ m : (n : ℕ) → (Idx M n → ℝ) → Fin k → ℝ,
+      (∀ s : Fin k, Stab.MsToZero fun n Ws i => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws i s
+        - gvarsT mat tr (xM σ φ ψ) n k Ws i s) →
+      (∀ b, CvP (fun n => matsLaw M n) (fun n Ws => m n Ws b) (momStar mat tr σ φ ψ K b)) →
+      Stab.MsToZero fun n Ws i => φ k (m n Ws) (gvarsT mat tr (xM σ φ ψ) n k Ws i)
+        - φ k (fun c : Fin k => momStar mat tr σ φ ψ K c)
+          (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws i))
+    (hψS : ∀ b ≤ k0, ∀ m : (n : ℕ) → (Idx M n → ℝ) → Fin b → ℝ,
+      (∀ s : Fin b, Stab.MsToZero fun n Ws i => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws i s
+        - gvarsT mat tr (xM σ φ ψ) n b Ws i s) →
+      (∀ c, CvP (fun n => matsLaw M n) (fun n Ws => m n Ws c) (momStar mat tr σ φ ψ K c)) →
+      CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, ψ b (m n Ws) (gvarsT mat tr (xM σ φ ψ) n b Ws i)) / n
+        - (∑ i, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
+          (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws i)) / n) 0) :
+    (∀ c : Fin k0, Stab.MsToZero (fun n Ws i =>
+      gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k0 Ws i c - gvarsT mat tr (xM σ φ ψ) n k0 Ws i c)) ∧
+    ∀ b ≤ k0, CvP (fun n => matsLaw M n) (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n k0 Ws) b)
       (momStar mat tr σ φ ψ K b) := by
   -- the moments of P converge when its G-vars stay close to F's
-  have hmom : ∀ k ≤ K, (∀ c : Fin k, Stab.MsToZero (fun n Ws i =>
+  have hmom : ∀ k ≤ k0, (∀ c : Fin k, Stab.MsToZero (fun n Ws i =>
         gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws i c - gvarsT mat tr (xM σ φ ψ) n k Ws i c)) →
       ∀ b ≤ k, CvP (fun n => matsLaw M n) (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) b)
         (momStar mat tr σ φ ψ K b) := by
@@ -298,37 +340,36 @@ theorem frozen_close {K : ℕ}
       exact hcols _
     have hm : ∀ c : Fin b, CvP (fun n => matsLaw M n) (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c)
         (momStar mat tr σ φ ψ K c) := fun c => ih c c.isLt (c.isLt.le.trans hb)
-    have hA := hψS b (hb.trans hk) (fun n Ws => gvarsT mat tr (xM σ φ ψ) n b Ws)
-      (fun n Ws (c : Fin b) => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) colsb hm
+    have hA := hψS b (hb.trans hk) (fun n Ws (c : Fin b) => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) colsb hm
     refine CvP.congr_lim (zero_add _) (CvP.congr (fun n Ws => ?_) (hA.add (hψL b (hb.trans hk))))
     rw [sub_add_cancel, momF_eq, dif_pos hb]
     congr 1
     refine sum_congr rfl fun i _ => ?_
     rw [← congrFun (hrP n Ws) i]
-  -- stability: every G-var of P stays close to F's
-  have hcl := Stab.gvars_msClose' mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (xM σ φ ψ) K (fun k hk hs => by
+  -- stability: every G-var of P below k0 stays close to F's
+  have hcl := Stab.gvars_msClose' mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (xM σ φ ψ) k0 (fun k hk hs => by
     have cols := Stab.cols_restrict mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (xM σ φ ψ) hk.le hs
     have hm := hmom k hk.le cols
-    have h := hφS k hk (fun n Ws => gvarsT mat tr (xM σ φ ψ) n k Ws)
-      (fun n Ws (c : Fin k) => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) cols (fun c => hm c c.isLt.le)
-    refine Stab.msToZero_of_le (c := σ k ^ 2) (fun n Ws => le_of_eq ?_) h
-    unfold Stab.ms
-    rw [mul_div_assoc', mul_sum]
-    congr 1
-    refine sum_congr rfl fun j _ => ?_
-    have e1 : GenX.xin (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k j
-        = σ k * φ k (fun c : Fin k => momStar mat tr σ φ ψ K c) (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws j) := by
-      rw [xin_xM σ _ ψ _ le_rfl j]
-      simp only [phiFrozen, if_pos hk]
-      rfl
-    have e2 : GenX.xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n k Ws) k j
-        = σ k * φ k (fun c : Fin k => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) (gvarsT mat tr (xM σ φ ψ) n k Ws j) := by
-      rw [xin_xM σ φ ψ _ le_rfl j]
-      rfl
-    show (GenX.xin (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k - GenX.xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n k Ws) k) j ^ 2 = _
-    rw [Pi.sub_apply, e1, e2]
-    ring)
-  exact ⟨hcl, fun b hb => hmom K le_rfl hcl b hb⟩
+    exact msToZero_xin_close mat tr σ (hk.trans_le hk0)
+      (hφS k hk _ cols fun c => hm c c.isLt.le))
+  exact ⟨hcl, fun b hb => hmom k0 le_rfl hcl b hb⟩
+
+/-- **The program stays close to its frozen program** when, along the frozen program's arrays, the inputs are stable
+    and the moments have stable averages, and the frozen moment averages converge to the limit moments: every G-var
+    column is close in mean square, and every moment converges. -/
+theorem frozen_close {K : ℕ}
+    (hψL : ∀ b ≤ K, CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
+      (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws i)) / n) (momStar mat tr σ φ ψ K b))
+    (hφS : ∀ k < K, StabAlong (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws) (φ k)
+      (fun c : Fin k => momStar mat tr σ φ ψ K c))
+    (hψS : ∀ b ≤ K, AvgStabAlong (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws) (ψ b)
+      (fun c : Fin b => momStar mat tr σ φ ψ K c)) :
+    (∀ c : Fin K, Stab.MsToZero (fun n Ws i =>
+      gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i c - gvarsT mat tr (xM σ φ ψ) n K Ws i c)) ∧
+    ∀ b ≤ K, CvP (fun n => matsLaw M n) (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b)
+      (momStar mat tr σ φ ψ K b) :=
+  frozen_close_upto mat tr σ le_rfl hψL (fun k hk m cols hm => hφS k hk _ m cols hm)
+    fun b hb m cols hm => hψS b hb _ m cols hm
 
 /-- The frozen moment averages converge to the limit moments when the frozen arrays are good and the moment
     integrands are pseudo-Lipschitz at the limit moments. -/

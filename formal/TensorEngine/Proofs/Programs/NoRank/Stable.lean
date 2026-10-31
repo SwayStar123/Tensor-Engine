@@ -51,38 +51,15 @@ lemma bddInProb_ms_xin_stable {K : ℕ}
   have h := (hφS k hk).2 _ _ hGk (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws)
     (fun n Ws (c : Fin k) => GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) c) cols
     fun c => hmk c c.isLt.le
-  have e1 : ∀ (n : ℕ) (Ws : Idx M n → ℝ) (j : Fin n),
-      GenX.xin (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ)
-        (GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k j
-      = σ k * φ k (fun c : Fin k => GenX.momStar mat tr σ φ ψ K c)
-        (GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws j) := fun n Ws j => by
-    rw [GenX.xin_xM σ _ ψ _ le_rfl j]
-    simp only [GenX.phiFrozen, hk, ↓reduceIte]
-    rfl
-  have e2 : ∀ (n : ℕ) (Ws : Idx M n → ℝ) (j : Fin n),
-      GenX.xin (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) k j
-      = σ k * φ k (fun c : Fin k => GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) c)
-        (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws j) := fun n Ws j => by
-    rw [GenX.xin_xM σ φ ψ _ le_rfl j]
-    rfl
   -- the executed input is close to the frozen input in mean square
-  have hd : Stab.MsToZero (fun n Ws => GenX.xin (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) k
-      - GenX.xin (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ)
-        (GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k) := by
-    refine Stab.msToZero_of_le (c := σ k ^ 2) (fun n Ws => le_of_eq ?_) h
-    unfold Stab.ms
-    rw [mul_div_assoc', mul_sum]
-    congr 1
-    refine sum_congr rfl fun j _ => ?_
-    rw [Pi.sub_apply, e1, e2]
-    ring
+  have hd := Stab.msToZero_comm.1 (GenX.msToZero_xin_close mat tr σ hk h)
   -- the frozen input has a convergent mean square
   have hF := hGk.cvp (F := fun u => (σ k * φ k (fun c : Fin k => GenX.momStar mat tr σ φ ψ K c) u) ^ 2)
     (GenX.plx_sq ((GenX.plx_const (σ k)).mul (hφS k hk).plx))
   have hFb : Stab.BddInProb fun n Ws => Stab.ms (GenX.xin (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ)
       (GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k) :=
     Stab.bddInProb_of_tendsto _ fun ε hε => by
-      simpa [Stab.ms, e1] using hF ε hε
+      simpa [Stab.ms, GenX.xin_frozen mat tr σ φ ψ hk] using hF ε hε
   have hdb : Stab.BddInProb fun n Ws => Stab.ms (GenX.xin (GenX.xM σ φ ψ)
       (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) k - GenX.xin (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ)
         (GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k) :=

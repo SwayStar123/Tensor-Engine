@@ -15,18 +15,6 @@ namespace TensorEngine.Programs.NoRank
 
 open Limits (PseudoLipschitz)
 
-lemma norm_castLE_le {a c : ℕ} (h : a ≤ c) (v : Fin c → ℝ) : ‖fun d : Fin a => v (Fin.castLE h d)‖ ≤ ‖v‖ :=
-  (pi_norm_le_iff_of_nonneg (norm_nonneg v)).2 fun _ => norm_le_pi_norm v _
-
-lemma one_add_pow_le {y : ℝ} (hy : 0 ≤ y) (N : ℕ) : (1 + y) ^ N ≤ 2 ^ N * (1 + y ^ N) := by
-  by_cases h : y ≤ 1
-  · exact (pow_le_pow_left₀ (by linarith) (by linarith) N).trans
-      (le_mul_of_one_le_right (by positivity) (by linarith [pow_nonneg hy N]))
-  · push Not at h
-    calc (1 + y) ^ N ≤ (2 * y) ^ N := pow_le_pow_left₀ (by linarith) (by linarith) N
-      _ = 2 ^ N * y ^ N := mul_pow _ _ _
-      _ ≤ 2 ^ N * (1 + y ^ N) := mul_le_mul_of_nonneg_left (by linarith) (by positivity)
-
 variable {M : ℕ}
 
 /-- An r-th power average of a jointly pseudo-Lipschitz function of (moments, row prefix) is bounded in probability
@@ -50,7 +38,7 @@ lemma tight_avg_pl {a c : ℕ} (hac : a ≤ c) {f : (Fin a → ℝ) → (Fin a �
     have e : F (Fin.append mm u) = f mm u := by simp only [hF, Fin.append_left, Fin.append_right]
     rw [e] at h1
     have hnorm : 1 + ‖(Fin.append mm u : Fin (a + a) → ℝ)‖ ≤ (1 + ‖mm‖) * (1 + ‖v‖) := by
-      nlinarith [norm_append_le mm u, norm_castLE_le hac v, norm_nonneg mm, norm_nonneg v]
+      nlinarith [norm_append_le mm u, norm_comp_castLE_le hac v, norm_nonneg mm, norm_nonneg v]
     calc |f mm u| ^ r ≤ (C * (1 + ‖(Fin.append mm u : Fin (a + a) → ℝ)‖) ^ (p + 1)) ^ r :=
           pow_le_pow_left₀ (abs_nonneg _) h1 r
       _ = C ^ r * (1 + ‖(Fin.append mm u : Fin (a + a) → ℝ)‖) ^ N := by
@@ -59,7 +47,7 @@ lemma tight_avg_pl {a c : ℕ} (hac : a ≤ c) {f : (Fin a → ℝ) → (Fin a �
           mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hnorm N) (by positivity)
       _ = C ^ r * ((1 + ‖mm‖) ^ N * (1 + ‖v‖) ^ N) := by rw [mul_pow]
       _ ≤ C ^ r * ((1 + ‖mm‖) ^ N * (2 ^ N * (1 + ‖v‖ ^ N))) :=
-          mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left (one_add_pow_le (norm_nonneg v) N)
+          mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left (by simpa only [abs_norm] using Limits.one_add_pow_le ‖v‖ (norm_nonneg v) N)
             (by positivity)) (by positivity)
       _ = C ^ r * 2 ^ N * ((1 + ‖mm‖) ^ N * (1 + ‖v‖ ^ N)) := by ring
   have hmT : Stab.BddInProb fun n Ws => (1 + ‖m n Ws‖) ^ N := by
