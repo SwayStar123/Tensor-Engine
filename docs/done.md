@@ -1,4 +1,10 @@
 # Done
+- **Task 41: universality beyond Gaussian init (2026-10-31; findings too).** Hidden n×n matrices i.i.d. from a
+  standardised sub-Gaussian law (PyTorch's uniform, Rademacher, truncated normal) have the Gaussian init's limit: general
+  NETSOR⊤ with transposes for smooth φ and Lipschitz φ incl. relu at every test degree, mixed laws, layered init
+  forward passes for any pseudo-Lipschitz φ, the SGD MLP executed output and network law (tanh + logistic under uniform
+  init), the sub-Gaussian operator norm (`claims/universality.py`, 14 claims). Haar-orthogonal layered forward pass
+  has the Gaussian limit, a witness shows the transposed one does not (`netsor_layered_haar`, `haar_transposed_witness`).
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:

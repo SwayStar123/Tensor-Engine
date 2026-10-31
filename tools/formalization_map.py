@@ -231,6 +231,7 @@ RESEARCH_AREA_REASONS = {
     "TrainedStack": "trained-stack theory, not a shipped rule",
     "AdamPositions": "effective-position research, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
+    "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
 }
 
