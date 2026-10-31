@@ -1,0 +1,80 @@
+/- The engine's soundness statement, as propositions (no proofs here). The pointwise reading ("derive returns exactly
+   the exponents under which every tensor is Θ(1) and every update moves its output Θ(1)") is false: stability is
+   O(1), and stable maximal points off the engine's point exist (e.g. σ_in < 0 under Adam). What holds is
+   lexicographic: the engine's point is the lexicographic maximum, in its order, of the executed feasible set. -/
+import Mathlib.Analysis.Calculus.ContDiff.Defs
+import TensorEngine.Soundness.Defs
+
+open MeasureTheory
+
+noncomputable section
+
+namespace TensorEngine.Soundness
+
+/-- One graph class at fixed shape, with its executed semantics and the engine's certified point. Abstract: an executed
+    semantics for every graph the engine accepts is not defined here; `mlp` is one instance. -/
+structure Problem (ι : Type*) where
+  /-- The engine's maximisation order (`solve._objective_order`). -/
+  order : List ι
+  /-- The executed feasible set: stability and the stated desiderata, on the executed network. -/
+  sem : Set (ι → ℝ)
+  maximal : (ι → ℝ) → Prop
+  /-- The engine's point (certified the lexicographic maximum of its own LP: `Solver.Uniqueness.Sound`). -/
+  xstar : ι → ℝ
+
+/-- The end goal: x* is executed-maximal and the lexicographic maximum of the executed feasible set in the engine's
+    order (so it is feasible, and every feasible point raising the first coordinate where it differs is rejected). No
+    order-independence is claimed: the order is part of the statement (the gauge-orbit clauses of
+    `Solver.Uniqueness.Sound` have no executed counterpart here). -/
+def EndGoal {ι : Type*} (G : Problem ι) : Prop := G.maximal G.xstar ∧ LexMax G.sem G.order G.xstar
+
+/-! ### Stage 1: the depth-k MLP, one step -/
+
+/-- The engine's order on `model_zoo.models.mlp(k, act, biases=False)`: per weight in graph order, σ then μ. -/
+def order (k : ℕ) : List (Coord k) := (List.finRange (k + 1)).flatMap fun l => [(l, .sigma), (l, .mu)]
+
+/-- The engine's point (`derive_for(mlp(k, act, biases=False), SGD or ADAM)`, the same for both): W_in (0, 0), the
+    hidden weights (-1/2, -1), W_out (-1, -1). -/
+def xstar (k : ℕ) : Coord k → ℝ
+  | (l, .sigma) => if l = 0 then 0 else if l = Fin.last k then -1 else -1 / 2
+  | (l, .mu) => if l = 0 then 0 else -1
+
+/-- The engine's gradient entry exponent at x* (`ParamResult.grad`), which its lr (μ - grad for SGD, μ for Adam) and
+    Adam ε (grad) read: -1, and 0 for W_out. -/
+def gradExp (k : ℕ) (l : Fin (k + 1)) : ℝ := if l = Fin.last k then 0 else -1
+
+/-- The MLP instance at one setup. -/
+def mlp {k d : ℕ} (S : Setup k d) : Problem (Coord k) := ⟨order k, S.SemS, S.Maximal, xstar k⟩
+
+/-- Hypotheses of Stage 1. Non-vacuous: φ = tanh, arctan or id (gelu / silu are not monotone), ℓ = squared loss with
+    a target ≠ 0 or logistic loss, any input ≠ 0, any positive constants. -/
+structure Hyp {k d : ℕ} (S : Setup k d) : Prop where
+  depth : 1 ≤ k
+  input : S.x ≠ 0
+  /-- Every update moves the readout's input coherently with the readout (what pins σ_out = -1) at every constant. -/
+  mono : StrictMono S.φ
+  smooth : ContDiff ℝ 1 S.φ
+  lip : ∃ L, LipschitzWith L S.φ
+  lipDeriv : ∃ L, LipschitzWith L (deriv S.φ)
+  loss : ContDiff ℝ 1 S.ℓ
+  /-- The output is O(n^-1/2) at x*: its loss derivative is Θ(1). -/
+  loss0 : deriv S.ℓ 0 ≠ 0
+  /-- The output has a density at every p: the step is nonzero almost surely. -/
+  lossNull : volume {y | deriv S.ℓ y = 0} = 0
+  consts : ∀ i, 0 < S.c i
+  eps : 0 < S.ε₀
+
+/-- Stage 1: for every depth k ≥ 1, input, activation, loss, optimizer (SGD, Adam's first step) and constants meeting
+    `Hyp`: the end goal; x* is already the lexicographic maximum of the stability set alone (the desiderata are not
+    active in this class); and the gradient's RMS at x* is Θ_P(n^gradExp), so the shipped deterministic lr and ε give
+    x*'s step up to a Θ_P(1) factor. -/
+def Stage1 : Prop :=
+  ∀ (k d : ℕ) (S : Setup k d), Hyp S →
+    EndGoal (mlp S) ∧ LexMax {p | S.Stable p} (order k) (xstar k) ∧
+      ∀ l, ThetaP (law k d) (S.gradRms (xstar k) l) (gradExp k l)
+
+-- Stage 2 (T steps, T fixed): probes at every step t ≤ T, Adam's moments with fixed β's; the same x*.
+-- Stage 3 (residual depth α): a second ray L → ∞ (joint in n, L), residual branches scaled L^-α; x* gains the
+-- engine's L-exponents (block multipliers, lr, ε) and the order puts the stream's change before each block.
+
+end TensorEngine.Soundness
