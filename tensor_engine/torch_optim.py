@@ -77,6 +77,10 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if "kind" in group:
             raise ValueError(f"param group {group.get('name', '')!r} has a 'kind' (the removed ChainOptimizer's key); "
                              "groups carry a 'transform' (or name it by 'direction')")
+        clocks = sorted({"memory_class", "memory_clocks"} & group.keys())
+        if clocks:
+            raise ValueError(f"param group {group.get('name', '')!r} has {clocks}: the beta clocks are declared on the "
+                             "engine descriptor and rendered into the group's 'betas' (`torch_bridge.param_groups`)")
         group = dict(group)
         if "per" in group:
             group["per"] = ManifoldPer(group["per"]).value
