@@ -302,10 +302,19 @@ def _eval_Require(node, env) -> list:
     return []
 
 
+class _InputNames:
+    """``{inputs[i]}`` of a `Fail` message: the name of input i, read only if the message names it."""
+
+    def __init__(self, op):
+        self.op = op
+
+    def __getitem__(self, index: int) -> str:
+        return self.op.inputs[index].name
+
+
 def _eval_Fail(node, env) -> list:
     named = {name: _one(evaluate(e, env), f"fail argument {name}") for name, e in node.args}
-    raise ValueError(node.what.format(kind=env.op.kind, name=env.op.output.name,
-                                      inputs=[t.name for t in env.op.inputs], **named))
+    raise ValueError(node.what.format(kind=env.op.kind, name=env.op.output.name, inputs=_InputNames(env.op), **named))
 
 
 def _eval_Deviation(node, env) -> list:
