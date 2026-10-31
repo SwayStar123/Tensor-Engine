@@ -65,6 +65,7 @@ structure OpInfo where
   routedOutput : Option Exp := none  -- grouped routing over a contracted output dimension
   normalized : Bool := false         -- attrs.get("normalized")
   normalize : Bool := false          -- route: normalise selected scores
+  memberValues : Bool := false       -- route: values are a member-private matrix use (`route.member_values`)
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
   outputSize : Exp := Exp.one        -- op.output.size

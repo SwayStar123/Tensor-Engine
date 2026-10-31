@@ -35,7 +35,7 @@ from tensor_engine.graph import Count, Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import POSITIONS, ROUTED_SIGN_COHERENCE
-from tensor_engine.primitives.route import BALANCED_EXPOSURE, MOE_BASE, SPREAD_ROUTING, moe_block, route
+from tensor_engine.primitives.route import BALANCED_EXPOSURE, MOE_BASE, MOE_EXPECTED, SPREAD_ROUTING, moe_block, route
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
 from tensor_engine.primitives.linear import read_fans
@@ -1055,8 +1055,9 @@ def test_module_conformance_holds_each_route_selection_fixed_through_the_measure
 
 def test_granularity_conformance():
     """Fine-grained experts (N and k grow, each expert's hidden width shrinks): forward scales, gradients, parameter
-    gradients and the changes conform with Adam, except the routed output's change (a known engine over-estimate, pinned
-    below). Under the whole-change-built reading the changes did not: it started the
+    gradients and the changes conform with Adam, except the routed output's change (pre-asymptotic,
+    `route.MOE_EXPECTED`).
+    Under the whole-change-built reading the changes did not: it started the
     experts' hidden activations at granularity^(-1/2) (the spectral init of a narrowing matrix), so the second-order term
     d(gate) d(up) bounded the glu's change, which a first step at a small lr does not reach (glu engine 0, measured -0.64;
     W_down -0.76). The derived reading gives the narrow experts the CLT init, their built share of the stream's change being
@@ -1066,16 +1067,30 @@ def test_granularity_conformance():
                          base=MOE_BASE, batch=2, seq=16, seeds=3, gradient_scale="init")
     # the router's scores: measured 0.3 above the engine (0.23 before the share was derived), as in the route case
     # (`route.MOE_EXPECTED`)
-    # ("delta", "routed"): pinned below
-    known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores"), ("delta", "routed")}
+    along = {key[1:] for key, _ in MOE_EXPECTED if key[0] == "granularity"}
+    known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores")} | along
     off = [str(c) for c in checks if c.exceeds(0.25) and (c.quantity, c.name) not in known]
     assert measured(checks) == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
     assert off == []
     assert sum(c.quantity == "delta" for c in checks) > 10
-    # a known engine over-estimate, pinned until `Route.delta` is fixed (findings 2026-10-30, todo P0.10 item 2): the k
-    # members' changes add as sqrt(k), not aligned, so the routed change is g^-1/2 where the engine reads g^0
+    # the weights' change keeps a part coherent along the output gradient that does not shrink with k: the engine's 0
     (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
-    assert routed.engine == 0 and -0.6 < routed.measured < -0.35, routed
+    assert ("delta", "routed") in along and routed.engine == 0, routed
+
+
+def test_granularity_conformance_scores_frozen():
+    """With the scores fixed (embedding, norm and router frozen) the routed change is the members' term alone: their
+    coherent parts shrink as k^-1/2 (a narrowing expert's update and built parts) and their own parts (the local
+    channel: CLT actions and sign fluctuations) add as an uncorrelated sum (`Route.delta`), so it is g^-1/2; the aligned
+    reading's 0 is excluded."""
+    from tensor_engine.validate import conformance
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    graph.freeze("embed", "ln", "W_router")
+    checks = conformance(graph, ADAM, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=3,
+                         gradient_scale="init")
+    (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
+    assert routed.engine == pytest.approx(-0.5) and not routed.exceeds(0.25) and routed.measured < -0.25, routed
+    assert [str(c) for c in checks if c.quantity == "delta" and c.exceeds(0.25)] == []
 
 
 def test_granularity_conformance_muon():
@@ -1083,7 +1098,9 @@ def test_granularity_conformance_muon():
     The router entries are the pre-asymptotic score normaliser of `route.MOE_EXPECTED`. The experts' changes
     (gate, glu, W_down) and everything downstream of them (routed, moe, res) measure 0.3-1.0 below the engine's
     exponent 0, identically on master and at 8x the positions per step (so not the rank regime): an open Muon
-    deviation along granularity, not covered by the theory; routed also carries the Adam test's over-estimate."""
+    deviation along granularity, not covered by the theory; routed also carries the members' term read aligned under
+    Muon (no coherent / fluctuation split of a flat update: with the scores frozen it measures -0.54 for the engine's 0,
+    findings 2026-10-31) and the Adam test's pre-asymptotic weights' term."""
     from tensor_engine.validate import conformance, expected_quantities, measured
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     checks = conformance(graph, MUON, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=3,

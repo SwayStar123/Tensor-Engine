@@ -1,15 +1,16 @@
 /- The change rule `rules.delta` and its per-channel use (`deltaChannels`). Lean core only. -/
 import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
 import TensorEngine.Rules.Claims.BlockSoftmaxWeights
+import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.DeltaRuleStateBound
 import TensorEngine.Rules.Claims.DeltaRuleUnroll
 import TensorEngine.Rules.Claims.DepthmixSpreadWeights
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
-import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.DropoutForward
 import TensorEngine.Rules.Claims.DropoutNoise
 import TensorEngine.Rules.Claims.FixedSumAnnihilation
 import TensorEngine.Rules.Claims.HyperStreamDeviation
+import TensorEngine.Rules.Claims.RouteForward
 import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.SinkSoftmaxNormalisation
@@ -143,10 +144,23 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let dweight ← match dscore, normalizer with
       | some d, some n => some <$> nth (← ROUTE_WEIGHT_CHANGE.exponent [("dscore", d), ("normalizer", n)]) 0 "dweight"
       | d, _ => pure d
-    let gain ← alignedGain (← need op.top "attrs[top]") a.activationAlignment
+    let top ← need op.top "attrs[top]"
+    let gain ← alignedGain top a.activationAlignment
     let value ← nth xs 1 "xs[1]"
     let scale ← ctxFactor ctx
-    return (← productDelta (some weight) dweight (some value) dvalue gain).map (·.add scale)
+    -- MUL_DELTA's terms by index: da b, a db, da db
+    let term (i : Nat) : RuleM (List Exp) :=
+      ({ MUL_DELTA with terms := (MUL_DELTA.terms.drop i).take 1 } : Claim).present
+        [("a", some weight), ("da", dweight), ("b", some value), ("db", dvalue)]
+    let aligned (ts : List Exp) : List Exp := ts.map (·.add gain)
+    -- the members' own changes (local channel of a member-private matrix use): ROUTE_FORWARD's uncorrelated sum
+    let members ← match dvalue with
+      | some dv =>
+        if ctx.channel == "local" && op.memberValues then
+          ROUTE_FORWARD.exponent [("scale", Exp.one), ("weight", weight), ("top", top), ("value", dv)]
+        else aligned <$> term 1
+      | none => pure []
+    return (aligned (← term 0) ++ members ++ aligned (← term 2)).map (·.add scale)
   if kind == "sinkhorn" then
     match dx with
     | none => return []
