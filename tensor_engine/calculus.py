@@ -242,19 +242,17 @@ class TransformRuleData:
 
 def transform_rule_data(transform: "Transform", *, memory_class=None, output_homogeneity=None,
                         damping_homogeneity=..., second_moment_normalised=None,
-                        normalised_after_filter: bool = False,
                         memory_clocks: MemoryClocks | None = None) -> TransformRuleData:
     """Resolve the duration-rule declaration for an executed transform."""
     return TransformRuleData(
         transform=transform,
         memory_class=MemoryClass(memory_class or transform.memory_class),
-        output_homogeneity=((0, 0) if normalised_after_filter else
-                            transform.output_homogeneity if output_homogeneity is None else output_homogeneity),
+        output_homogeneity=transform.output_homogeneity if output_homogeneity is None else output_homogeneity,
         damping_homogeneity=(transform.damping_homogeneity if damping_homogeneity is ... else damping_homogeneity),
         second_moment_normalised=(transform.second_moment_normalised if second_moment_normalised is None else
-                                  second_moment_normalised) and not normalised_after_filter,
-        stationary_response_degree=(None if normalised_after_filter else transform.stationary_response_degree),
-        entrywise=transform.entrywise and not normalised_after_filter,
+                                  second_moment_normalised),
+        stationary_response_degree=transform.stationary_response_degree,
+        entrywise=transform.entrywise,
         memory_clocks=memory_clocks,
     )
 
