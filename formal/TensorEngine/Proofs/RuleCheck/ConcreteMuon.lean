@@ -108,7 +108,7 @@ theorem mlpMuon_net_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (rk : O
     exact nodeHyp_linearInit (op := ((MlpMuon.net rk muH)[0]'(by rw [MlpMuon.len]; omega)).op)
       (ctx := ((MlpMuon.net rk muH)[0]'(by rw [MlpMuon.len]; omega)).ctx) rfl rfl rfl rfl
       (MlpMuon.rankOf_net rk "W_in" (Or.inl rfl) _ rfl) (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hg0) hp0
-      (linearInitClaims_of_flat hr hg0 hW_in)
+      (linearInitClaims_of_flat hr hg0 hW_in) rfl
   | 1, _ =>
     exact nodeHyp_biasZero (op := ((MlpMuon.net rk muH)[1]'(by rw [MlpMuon.len]; omega)).op)
       (ctx := ((MlpMuon.net rk muH)[1]'(by rw [MlpMuon.len]; omega)).ctx) rfl hb_in
@@ -119,7 +119,7 @@ theorem mlpMuon_net_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (rk : O
     exact nodeHyp_linearInit (op := ((MlpMuon.net rk muH)[3]'(by rw [MlpMuon.len]; omega)).op)
       (ctx := ((MlpMuon.net rk muH)[3]'(by rw [MlpMuon.len]; omega)).ctx) rfl rfl rfl rfl
       (MlpMuon.rankOf_net rk "W_h1" (Or.inr (Or.inl rfl)) _ rfl)
-      (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hgH) hpH (linearInitClaims_of_flat hr hgH hW_h1)
+      (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hgH) hpH (linearInitClaims_of_flat hr hgH hW_h1) rfl
   | 4, _ =>
     exact nodeHyp_biasZero (op := ((MlpMuon.net rk muH)[4]'(by rw [MlpMuon.len]; omega)).op)
       (ctx := ((MlpMuon.net rk muH)[4]'(by rw [MlpMuon.len]; omega)).ctx) rfl hb_h1
@@ -130,7 +130,7 @@ theorem mlpMuon_net_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (rk : O
     exact nodeHyp_linearInit (op := ((MlpMuon.net rk muH)[6]'(by rw [MlpMuon.len]; omega)).op)
       (ctx := ((MlpMuon.net rk muH)[6]'(by rw [MlpMuon.len]; omega)).ctx) rfl rfl rfl rfl
       (MlpMuon.rankOf_net rk "W_out" (Or.inr (Or.inr rfl)) _ rfl)
-      (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hg6) hp6 (linearInitClaims_of_flat hr hg6 hW_out)
+      (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hg6) hp6 (linearInitClaims_of_flat hr hg6 hW_out) rfl
   | 7, _ =>
     exact nodeHyp_biasZero (op := ((MlpMuon.net rk muH)[7]'(by rw [MlpMuon.len]; omega)).op)
       (ctx := ((MlpMuon.net rk muH)[7]'(by rw [MlpMuon.len]; omega)).ctx) rfl hb_out

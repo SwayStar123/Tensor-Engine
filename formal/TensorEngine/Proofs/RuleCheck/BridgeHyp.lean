@@ -18,7 +18,8 @@ variable {A : Finset String} {r : String → ℝ}
     channel) bounds the
     quantity `qg` of the grown part's action on the input (E ms(G x) for a linear op). It is the delta per-op theorems'
     claim (`DeltaHyp`) for the shared channel at zero input change, stated for the single call with the terms it emits
-    (`withEmits`, as `forward` reads it); `GrownBridge.lean` derives it from `DeltaHyp`. -/
+    (`withEmits`, as `forward` reads it); `GrownBridge.lean` derives it from `DeltaHyp`. Grouped ops have no grown
+    theorem: `withEmits_delta_ke` needs a kind that is not "grouped". -/
 def GrownDelta (A : Finset String) (r : String → ℝ) (op : OpInfo) (σ g : Exp) (ctx : Ctx) (qIn : List (ℝ → ℝ))
     (qg : ℝ → ℝ) : Prop :=
   ∀ es : List Exp, List.Forall₂ (fun q e => Upper A r q e) qIn es → ∀ (s : Effects) (ts : List Exp) (s' : Effects),

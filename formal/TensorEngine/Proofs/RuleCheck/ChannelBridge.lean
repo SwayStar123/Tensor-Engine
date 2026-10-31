@@ -83,13 +83,13 @@ theorem deltaChannels_linear_sound_none (op : OpInfo) (hk : op.kind = "linear") 
     (hidS : ∀ N : ℝ, 1 ≤ N → qS N ≤ K * (Gq N * (kk N * qmu N * qx N)))
     (hidL : ∀ N : ℝ, 1 ≤ N → qL N ≤ K * (kk N * s2 N * P N * qdL N + Gq N * (kk N * qG N * qdL N)))
     (hidP : ∀ N : ℝ, 1 ≤ N → qP N ≤ K * (kk N * s2 N * P N * qdP N + Gq N * (kk N * qG N * qdP N)))
-    (hplain : op.supportOver = none := by first | rfl | assumption) :
+    (hplain : Plain op) :
     UpperSum A r qS tS ∧ UpperSum A r qL tL ∧ UpperSum A r qP tP := by
   obtain ⟨nx, ndL, ndP, nmu, nG, ns2, nkk, nGq, nP⟩ := h0
   have e1 := delta_linear_eq op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x σ mu gr none xr
-    dr1
-  have e2 := delta_linear_eq op hk { ctx with channel := "local" } st hst rk hrank gs hug pg k hf hpg x σ none gr dL xr dr2
-  have e3 := delta_linear_eq op hk { ctx with channel := "prop" } st hst rk hrank gs hug pg k hf hpg x σ none gr dP xr dr3
+    dr1 hplain
+  have e2 := delta_linear_eq op hk { ctx with channel := "local" } st hst rk hrank gs hug pg k hf hpg x σ none gr dL xr dr2 hplain
+  have e3 := delta_linear_eq op hk { ctx with channel := "prop" } st hst rk hrank gs hug pg k hf hpg x σ none gr dP xr dr3 hplain
   simp [deltaChannels, e1, e2, e3, sumOpt_none3] at h
   obtain ⟨hts, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
   simp only [Prod.mk.injEq] at hts
@@ -154,7 +154,7 @@ theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx
     (hidL : ∀ N : ℝ, 1 ≤ N → chq qz 1 N ≤ K * (kk N * s2 N * P N * chq q1 1 N + Gq N * (kk N * qG N * chq q1 1 N)
       + kk N * s2 N * P N * chq q1 0 N))
     (hidP : ∀ N : ℝ, 1 ≤ N → chq qz 2 N ≤ K * (kk N * s2 N * P N * chq q1 2 N + Gq N * (kk N * qG N * chq q1 2 N)))
-    (hplain : op.supportOver = none := by first | rfl | assumption) :
+    (hplain : Plain op) :
     DeltaChannelsSound A r op (some ⟨some σ, mu, gr⟩) ctx (q1 :: rest) qz := by
   intro vs hvs tS tL tP de h
   cases hvs with
@@ -167,13 +167,13 @@ theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx
     | some d =>
       exact deltaChannels_linear_sound op hk ctx _ hst _ hrank _ hug _ _ hf hpg x σ d mu gr dL dP _ _ _ _ {} tS tL tP
         de h _ _ _ _ _ _ _ _ _ _ _ _ _ hx hdS hdL hdP hmu hG hs2 hkk hP hGq
-        ⟨n1, nS, nL, nP, nmu, nG, ns2, nkk, nGq, nPP⟩ K hidS hidL hidP
+        ⟨n1, nS, nL, nP, nmu, nG, ns2, nkk, nGq, nPP⟩ K hidS hidL hidP hplain
     | none =>
       have z : ∀ N : ℝ, 1 ≤ N → chq q1 0 N = 0 := hdS
       exact deltaChannels_linear_sound_none op hk ctx _ hst _ hrank _ hug _ _ hf hpg x σ mu gr dL dP _ _ _ _ {} tS tL
         tP de h _ _ _ _ _ _ _ _ _ _ _ _ hx hdL hdP hmu hG hs2 hkk hP hGq ⟨n1, nL, nP, nmu, nG, ns2, nkk, nGq, nPP⟩ K
         (fun N hN => by have := hidS N hN; rw [z N hN] at this; simpa [chq] using this)
-        (fun N hN => by have := hidL N hN; rw [z N hN] at this; simpa [chq] using this) hidP
+        (fun N hN => by have := hidL N hN; rw [z N hN] at this; simpa [chq] using this) hidP hplain
 
 theorem delta_concat_run (op : OpInfo) (hk : op.kind = "concat") (x : Exp) (xr : List Exp) (d : Option Exp)
     (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) :

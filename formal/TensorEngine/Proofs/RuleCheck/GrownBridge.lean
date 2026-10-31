@@ -31,10 +31,52 @@ theorem withEmits_delta_ke {op : OpInfo} (hl : op.kind ≠ "linear") (hg : op.ki
   have he := ke_delta op hl hg xs ds p ctx s ts0 s' h0
   exact ⟨s', by simpa [he] using h0⟩
 
-/-- **The grown part of a linear op** (any update structure: the update gains `gs` of `update_gains`): the delta rule for
-    a live update of the grown size `g` with the input unchanged has the terms g + gain + factor + x, one per gain.
-    `qg` is the quantity of the grown part's action on the input, at most `K Gq kk qmu qx` (`hid`: n entries of size
-    `qmu` summed with the update structure's action `Gq`, as for a live step). -/
+theorem filterMap_sublist_map {α β : Type} (l : List α) (f : α → Option β) (h : α → β)
+    (hf : ∀ a b, f a = some b → b = h a) : (l.filterMap f).Sublist (l.map h) := by
+  induction l with
+  | nil => exact .slnil
+  | cons a l ih =>
+    simp only [List.filterMap_cons, List.map_cons]
+    cases hfa : f a with
+    | none => exact ih.cons _
+    | some b => rw [hf a b hfa]; exact ih.cons_cons _
+
+theorem prune_sublist (ts : List Exp) : (prune ts).Sublist ts := by
+  unfold prune
+  have := filterMap_sublist_map ((List.range ts.length).zip ts) (fun (it : Nat × Exp) =>
+    if ((List.range ts.length).zip ts).any (fun (ju : Nat × Exp) => ju.1 != it.1 && Exp.one.le (ju.2.sub it.2) &&
+      (decide (ju.1 < it.1) || !Exp.one.le (it.2.sub ju.2))) then none else some it.2) Prod.snd (by
+      intro a b hab
+      split_ifs at hab
+      exact (Option.some.inj hab).symm)
+  have hm : List.map Prod.snd ((List.range ts.length).zip ts) = ts := List.map_snd_zip (by simp)
+  rw [hm] at this
+  exact this
+
+/-- The terms `_prune` drops only add dominated scale: a bound by the pruned terms is a bound by all of them. -/
+theorem upperSum_of_prune {q : ℝ → ℝ} {ts : List Exp} (h : UpperSum A r q (prune ts)) : UpperSum A r q ts := by
+  obtain ⟨C, hC⟩ := h
+  have hnn : ∀ (N : ℝ), 1 ≤ N → ∀ (l : List Exp), 0 ≤ (l.map fun t => N ^ (2 * val A r t)).sum := fun N hN l =>
+    List.sum_nonneg fun a ha => by
+      obtain ⟨t, -, rfl⟩ := List.mem_map.mp ha
+      exact Real.rpow_nonneg (by linarith) _
+  refine ⟨max C 0, fun N hN => ?_⟩
+  calc q N ≤ C * ((prune ts).map fun t => N ^ (2 * val A r t)).sum := hC N hN
+    _ ≤ max C 0 * ((prune ts).map fun t => N ^ (2 * val A r t)).sum :=
+      mul_le_mul_of_nonneg_right (le_max_left _ _) (hnn N hN _)
+    _ ≤ max C 0 * (ts.map fun t => N ^ (2 * val A r t)).sum :=
+      mul_le_mul_of_nonneg_left (((prune_sublist ts).map fun t => N ^ (2 * val A r t)).sum_le_sum
+        (fun a ha => by
+          obtain ⟨t, -, rfl⟩ := List.mem_map.mp ha
+          exact Real.rpow_nonneg (by linarith) _)) (le_max_right _ _)
+
+/-- **The grown part of a linear op** (any update structure: the update gains `gs` of `update_gains`), a use not under a
+    route or a routed one (whose step action splits into coherent terms, kept in the shared channel, and own terms,
+    emitted to the local one; `forward` reads both, `withEmits`): the delta rule for a live update of the grown size
+    `g` with the input unchanged has the terms g + gain + factor + x, one per gain (a sign update's coherent and own
+    gains `t0`, `t1` are its whole gains `prune [t0, t1]` unpruned, `updateGainsPart_split`). `qg` is the quantity of
+    the grown part's action on the input, at most `K Gq kk qmu qx` (`hid`: n entries of size `qmu` summed with the
+    update structure's action `Gq`, as for a live step). -/
 theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "linear") {st : String}
     {rk : Option Exp} {gs : List Exp} {pg k : Exp} (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
@@ -42,8 +84,7 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
     (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
     {qmu kk Gq qg : ℝ → ℝ} (hmu : Upper A r qmu g) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
     (h0 : Nonneg qx ∧ Nonneg qmu ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (Gq N * (kk N * qmu N * qx N)))
-    (hplain : op.supportOver = none := by first | rfl | assumption) :
+    (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (Gq N * (kk N * qmu N * qx N))) :
     GrownDelta A r op σ g ctx (qx :: rest) qg := by
   intro es hes s ts s'' h
   obtain ⟨ts0, s', hd, rfl, -⟩ := withEmits_run h
@@ -52,19 +93,36 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
   | @cons _ x _ xr hx _ =>
     obtain ⟨nx, nmu, nkk, nGq⟩ := h0
     rw [map_none_cons] at hd
-    rw [delta_linear_run op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x σ (some g) none none
-      xr _ s] at hd
-    simp [sumOpt_none3] at hd
-    obtain ⟨rfl, rfl⟩ := hd
-    simp only [List.drop_length, List.map_nil, List.append_nil]
     have nGk : Nonneg (fun N => Gq N * (kk N * qmu N * qx N)) := fun N hN =>
       mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (nx N hN))
-    have uA := upperSum_keep_map gs k (some g) (some x) Gq kk qmu qx hGq hkk hmu hx nGq nkk nmu nx
-    have hzero : OptScale A r (fun _ => (0 : ℝ)) (none : Option Exp) := fun _ _ => rfl
-    have uC := upperSum_keep_map gs k none none Gq kk (fun _ => 0) (fun _ => 0) hGq hkk hzero hzero nGq nkk
-      (fun _ _ => le_refl 0) (fun _ _ => le_refl 0)
-    rw [keep_append, keep_cons_none]
-    exact upperSum_of_le (upperSum_append uA uC (fun N _ => by simp)) K hid nGk
+    cases hso : op.supportOver with
+    | none =>
+      rw [delta_linear_run op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x σ (some g) none
+        none xr _ s hso] at hd
+      simp [sumOpt_none3] at hd
+      obtain ⟨rfl, rfl⟩ := hd
+      simp only [List.drop_length, List.map_nil, List.append_nil]
+      have uA := upperSum_keep_map gs k (some g) (some x) Gq kk qmu qx hGq hkk hmu hx nGq nkk nmu nx
+      have hzero : OptScale A r (fun _ => (0 : ℝ)) (none : Option Exp) := fun _ _ => rfl
+      have uC := upperSum_keep_map gs k none none Gq kk (fun _ => 0) (fun _ => 0) hGq hkk hzero hzero nGq nkk
+        (fun _ _ => le_refl 0) (fun _ _ => le_refl 0)
+      rw [keep_append, keep_cons_none]
+      exact upperSum_of_le (upperSum_append uA uC (fun N _ => by simp)) K hid nGk
+    | some e =>
+      obtain ⟨cgs, ogs, hcg, hog, hsplit⟩ := updateGainsPart_split hug
+      rw [delta_linear_split_shared_run op hk e hso { ctx with channel := "shared" } rfl st hst rk hrank cgs ogs hcg hog
+        pg hpg k hf x σ g xr _ s] at hd
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj hd)
+      simp only [List.drop_left', List.map_map, Function.comp_def, List.map_id']
+      have hGq' : UpperSum A r Gq (cgs ++ ogs) := by
+        rcases hsplit with ⟨rfl, rfl⟩ | ⟨t0, t1, rfl, rfl, rfl⟩
+        · simpa using hGq
+        · simpa using upperSum_of_prune hGq
+      have uA := upperSum_keep_map (cgs ++ ogs) k (some g) (some x) Gq kk qmu qx hGq' hkk hmu hx nGq nkk nmu nx
+      rw [keep_map_some3] at uA
+      refine upperSum_of_le (upperSum_congr uA ?_) K hid nGk
+      simp only [List.map_append, List.map_map, Function.comp_def, val_add]
+      congr 1 <;> exact List.map_congr_left fun _ _ => by ring
 
 /-- **The grown part of a bias** (a bias with a random part and a grown part): the delta rule's term is the grown size,
     `qg ≤ K qmu`. -/

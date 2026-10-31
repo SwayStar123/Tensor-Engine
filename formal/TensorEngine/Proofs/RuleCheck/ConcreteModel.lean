@@ -22,13 +22,13 @@ theorem nodeHyp_linearInit {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : 
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs)
     (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (hc : LinearInitClaims A r (q i) qy σ μ gr k (fans op).1 pg gs)
-    (hplain : op.supportOver = none := by first | rfl | assumption) :
+    (hplain : Plain op) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
   obtain ⟨s2, kk, n, qmu, qG, P, Gq, K, hs2, hkk, hn, hmu, hG, hP, hGq, ⟨ns2, nkk, nmu, nG, nP, nGq⟩,
     ⟨nx, nxS, nxL, nxP⟩, ⟨nyS, nyL, nyP⟩, hF, hS, hL, hPr⟩ := hc
   refine ⟨FwdHyp.prim (FwdHypPrim.linearInit hk hf hcoh hs2 hkk hn ⟨ns2, nx, nkk⟩ hF) rfl, ?_, nyS, nyL, nyP⟩
   exact DeltaHyp.linear hk hst hrank hug hf hpg hmu hG hs2 hkk hP hGq
-    ⟨nx, nxS, nxL, nxP, nmu, nG, ns2, nkk, nGq, nP⟩ K hS hL hPr
+    ⟨nx, nxS, nxL, nxP, nmu, nG, ns2, nkk, nGq, nP⟩ K hS hL hPr hplain
 
 theorem nodeHyp_biasZero {op : OpInfo} {i : Nat} {μ gr : Exp} {ctx : Ctx} {q : Nat → ChangeQ} {qy : ChangeQ}
     (hk : op.kind = "bias") (hc : BiasZeroClaims A r (q i) qy μ gr) :
@@ -94,19 +94,19 @@ theorem mlp2_relu_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
   | 0, _ =>
     exact nodeHyp_linearInit (op := (Mlp2.ops[0]'(by decide)).op) (ctx := (Mlp2.ops[0]'(by decide)).ctx) rfl rfl rfl rfl rfl
       (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-      (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_in
+      (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_in rfl
   | 1, _ => exact nodeHyp_biasZero (op := (Mlp2.ops[1]'(by decide)).op) (ctx := (Mlp2.ops[1]'(by decide)).ctx) rfl hb_in
   | 2, _ => exact nodeHyp_relu (op := (Mlp2.ops[2]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[2]'(by decide)).ctx) rfl rfl hh0
   | 3, _ =>
     exact nodeHyp_linearInit (op := (Mlp2.ops[3]'(by decide)).op) (ctx := (Mlp2.ops[3]'(by decide)).ctx) rfl rfl rfl rfl rfl
       (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-      (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_h1
+      (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_h1 rfl
   | 4, _ => exact nodeHyp_biasZero (op := (Mlp2.ops[4]'(by decide)).op) (ctx := (Mlp2.ops[4]'(by decide)).ctx) rfl hb_h1
   | 5, _ => exact nodeHyp_relu (op := (Mlp2.ops[5]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[5]'(by decide)).ctx) rfl rfl hh1
   | 6, _ =>
     exact nodeHyp_linearInit (op := (Mlp2.ops[6]'(by decide)).op) (ctx := (Mlp2.ops[6]'(by decide)).ctx) rfl rfl rfl rfl rfl
       (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-      (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_out
+      (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_out rfl
   | 7, _ => exact nodeHyp_biasZero (op := (Mlp2.ops[7]'(by decide)).op) (ctx := (Mlp2.ops[7]'(by decide)).ctx) rfl hb_out
   | n + 8, h => exact absurd h (by omega)
 

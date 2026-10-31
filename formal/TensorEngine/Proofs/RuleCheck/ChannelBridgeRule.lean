@@ -144,7 +144,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       (hidL : ∀ N : ℝ, 1 ≤ N → chq qz 1 N ≤ K * (kk N * s2 N * P N * chq q1 1 N + Gq N * (kk N * qG N * chq q1 1 N)
         + kk N * s2 N * P N * chq q1 0 N))
       (hidP : ∀ N : ℝ, 1 ≤ N → chq qz 2 N ≤ K * (kk N * s2 N * P N * chq q1 2 N + Gq N * (kk N * qG N * chq q1 2 N)))
-      (hplain : op.supportOver = none := by first | rfl | assumption) :
+      (hplain : Plain op) :
       DeltaHyp A r op (some ⟨some σ, mu, gr⟩) ctx (q1 :: rest) qz
 
   | concat {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ}
