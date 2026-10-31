@@ -849,6 +849,9 @@ def test_rotary_tables_over_a_growing_head_dim_are_rope(use_export, rotate):
     assert not any("table_value" in op.attrs for op in traced.graph.ops)
     leaf = trace(lambda width: _Rotary(width, rotate=rotate, leaf=True), TOKENS, (8, 16), {"x": "BTF"})
     assert _coefficients(traced) == _coefficients(leaf)
+    for width in (24, 32):          # the buffer is loaded at widths between and beyond the two traced
+        model = _Rotary(width, rotate=rotate)
+        _check_at(model, TOKENS(model), traced, traced.ratios({"width": width}))
 
 
 def test_rotary_frequencies_of_a_fixed_head_dim_are_recorded():
@@ -1063,6 +1066,9 @@ def test_added_sin_cos_buffer_over_the_width_is_loaded_at_each_scale(use_export,
     offset = next(op for op in traced.graph.ops if op.kind == "offset")
     assert offset.attrs["buffer"] == "table" and "table_value" not in offset.attrs
     assert LOADED_TABLE_ENTRIES in derive(traced.graph).stated
+    for width in (24, 32):
+        model = _Positioned(width, view)
+        _check_at(model, TOKENS(model), traced, traced.ratios({"width": width}))
 
 
 @pytest.mark.parametrize("use_export", [False, True])
