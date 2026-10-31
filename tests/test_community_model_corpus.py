@@ -270,16 +270,21 @@ def _pinned(package: str) -> str:
         return dict(line.strip().split("==") for line in pins if "==" in line)[package]
 
 
+def require_pinned(package: str) -> None:
+    """Skip when ``package`` is missing; fail unless it and torch are at the versions the outcomes were recorded at."""
+    pytest.importorskip(package, reason=f"community corpus requires {package}")
+    for name in (package, "torch"):
+        installed = importlib.metadata.version(name).split("+")[0]
+        assert installed == _pinned(name), \
+            f"outcomes are recorded at {name}=={_pinned(name)}, installed {installed}: install " \
+            "tests/requirements-corpus.txt"
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
 def test_community_model_corpus(case, record_property):
     """Each model traces and derives Adam coefficients for every parameter, or rejects with its exact reason."""
-    pytest.importorskip(case.package, reason=f"community corpus requires {case.package}")
-    for package in (case.package, "torch"):
-        installed = importlib.metadata.version(package).split("+")[0]
-        assert installed == _pinned(package), \
-            f"outcomes are recorded at {package}=={_pinned(package)}, installed {installed}: install " \
-            "tests/requirements-corpus.txt"
+    require_pinned(case.package)
     try:
         traced = trace(case.build, case.example, (8, 16), case.layouts)
     except FrontendError as error:

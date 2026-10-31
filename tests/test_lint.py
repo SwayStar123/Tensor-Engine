@@ -12,6 +12,7 @@ from torch import nn
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, trace
 from tensor_engine.assumptions import Coherence
 from tensor_engine.claims import RESIDUAL_DEPTH_BOUND
+from tensor_engine.exponents import ONE
 from tensor_engine.linting import KINDS
 from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp, prenorm_mlp_stack
 from tensor_engine.primitives import of
@@ -361,3 +362,28 @@ def test_constant_or_dense_exposure_is_not_starved(graph):
     """k growing with N keeps the exposure a constant 3/8 (an O(1) factor the rules carry, not a starvation), and a
     dense graph has full exposure."""
     assert [f for f in lint(graph, sizes={"d_model": 16, **EXPERT_SIZES}) if f.kind == "starved"] == []
+
+
+def test_fixed_position_table_runs_at_its_traced_length():
+    """A CLS token and a learned table of 4 positions (CLS + 3 patches), read out at the CLS only: the trace records
+    the position counts of the table's ids, so liveness executes at 4 (not an invented length that breaks the add) and
+    finds the patch projection dead (the loss reads position 0 alone) and everything else live."""
+    class Table(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.cls = nn.Parameter(torch.randn(1, 1, width))
+            self.patch = nn.Linear(8, width, bias=False)
+            self.pos = nn.Parameter(torch.randn(1, 4, width))
+            self.head = nn.Linear(width, 2, bias=False)
+
+        def forward(self, x):
+            h = torch.cat([self.cls.expand(x.shape[0], -1, -1), self.patch(x)], 1) + self.pos
+            return self.head(h[:, 0])
+
+    traced = trace(Table, lambda model: (torch.randn(2, 3, 8),), widths=(4, 8), layouts={"x": "BTF"})
+    assert traced.graph.position_extents == {("x", 1): (3, ONE), ("cat_cls_ids", 1): (1, ONE),
+                                             ("add_pos_ids", 1): (4, ONE)}
+    (dead,) = lint(traced)
+    assert dead.kind == "dead" and dead.params == ("patch.weight",)
+    assert dead.reason == ("never reaches the loss (all of it): reshape 'getitem_1'@0 reads only axis 1 [0] of 4 of "
+                           "input 0")

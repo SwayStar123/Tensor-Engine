@@ -1863,9 +1863,9 @@ class _Builder:
     def sizes(self, node, k: int) -> tuple[int, ...]:
         return tuple(s[k] for s in self.shapes(node))
 
-    def extent(self, node, k: int) -> tuple[int, Mono | None]:
-        """Axis ``k``'s base size and its scale (None: its sizes are not a power law of the scaling axes)."""
-        sizes = self.sizes(node, k)
+    def extent(self, sizes: tuple[int, ...]) -> tuple[int, Mono | None]:
+        """A position count's base size (``sizes``: its size in each build) and scale (None: not a power law of the
+        scaling axes)."""
         try:
             return sizes[0], self.factor(*sizes)
         except FrontendError:
@@ -1900,7 +1900,7 @@ class _Builder:
                         for k, axis in enumerate(axes) if axis.runtime_position is not None}
         for k, axis in enumerate(axes):
             if axis.runtime_position is not None:
-                self.g.position_extents[(graph_input.name, k)] = self.extent(source, k)
+                self.g.position_extents[(graph_input.name, k)] = self.extent(self.sizes(source, k))
 
         def rewrite(value):
             if value in replacements:
@@ -2567,7 +2567,7 @@ class _Builder:
             role = {"B": "batch", "F": "feat", "C": "feat"}.get(letter, "pos")
             dynamic = ("input", n.name, k) if role == "pos" else None
             if dynamic is not None:
-                self.g.position_extents[(n.name, k)] = self.extent(n, k)
+                self.g.position_extents[(n.name, k)] = self.extent(self.sizes(n, k))
             axes.append(Axis(role, self.dim(*self.sizes(n, k)) if role == "feat" else None,
                              runtime_position=dynamic,
                              source_extent=("input", n.name, k) if role != "feat" else None))
@@ -3610,6 +3610,9 @@ class _Builder:
             source = p_node
         dimensions = tuple(k for k, axis in enumerate(like.axes) if axis.role in ("batch", "pos"))
         self.traced.generated_inputs[ids.name] = (source.name, dimensions)
+        # the table's position count, as every other input records its own (a hand-built graph's default is a guess)
+        self.g.position_extents[(ids.name, 1)] = self.extent(tuple(
+            math.prod(s[k] for k in dimensions if like.axes[k].role == "pos") for s in self.shapes(source)))
         feats = self.feat_dims(like.axes)
         feature_axes = tuple(i for i, axis in enumerate(like.axes) if axis.role == "feat")
         uses = self.parameter_uses(n.name, feature_axis=feature_axes)

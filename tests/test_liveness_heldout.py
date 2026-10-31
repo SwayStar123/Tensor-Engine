@@ -175,10 +175,9 @@ def test_vit_cls_readout_demands_only_the_cls_position_after_attention(seed):
     """The final block's attention keys and values are read at every position, everything after it (and the final
     queries) only at the CLS position; the CLS token and every weight are live."""
     live, confirm = analyse(ViT, vit_example, {"x": "BTF"}, seed)
-    total = 2 * SEQ         # the traced CLS ids input also executes with 5 positions
     assert live.dead == []
     for name in ("blocks.1.k.weight", "blocks.1.v.weight", "blocks.0.q.weight", "blocks.0.f2.weight"):
-        assert every(live, name, total), name
+        assert every(live, name, SEQ + 1), name
     for name in ("blocks.1.q.weight", "blocks.1.f1.weight", "gelu_1", "blocks.1.f2.weight", "add_2", "add_3"):
         assert positions(live, name) == [0], name
     confirm()
@@ -189,7 +188,7 @@ def test_vit_mean_pool_readout_demands_every_position(seed):
     live, confirm = analyse(lambda w: ViT(w, "mean"), vit_example, {"x": "BTF"}, seed)
     assert live.dead == []
     for name in ("blocks.1.q.weight", "blocks.1.k.weight", "blocks.1.f1.weight", "add_3"):
-        assert every(live, name, 2 * SEQ), name
+        assert every(live, name, SEQ + 1), name
     confirm()
 
 
@@ -249,7 +248,7 @@ def test_registers_are_read_as_keys_but_not_read_out(seed):
     live, confirm = analyse(RegisterViT, lambda m: (torch.randn(2, SEQ, m.registers.shape[-1]),), {"x": "BTF"}, seed)
     assert live.dead == [] and live.params["registers__0"].all()
     for name in ("blocks.1.k.weight", "blocks.1.v.weight", "blocks.0.f2.weight", "blocks.0.q.weight"):
-        assert every(live, name, 2 * SEQ), name
+        assert every(live, name, SEQ + 4), name
     for name in ("blocks.1.q.weight", "blocks.1.f1.weight", "gelu_1", "blocks.1.f2.weight", "add_2", "add_3"):
         assert positions(live, name) == list(range(SEQ)), name
     confirm()
