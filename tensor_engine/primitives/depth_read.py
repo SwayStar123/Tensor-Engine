@@ -385,8 +385,7 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
     from ..validate import ConformanceCase
     return ConformanceCase(
         graph=attnres_graph, axes=axes, optimizers=optimizers, tol=0.3,
-        kwargs=(("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16), ("seeds", 4),
-                ("gradient_scale", "init")),
+        kwargs=(("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16), ("seeds", 4)),
         expected=_expected())
 
 

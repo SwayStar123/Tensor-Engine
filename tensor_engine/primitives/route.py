@@ -306,8 +306,7 @@ class Route(Primitive):
         return ConformanceCase(
             graph=lambda: moe_block("sqrt_softplus", shared_act="softplus"), axes=("width", "experts"),
             optimizers=("adam", "muon"), tol=0.25,
-            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 3),
-                    ("gradient_scale", "init")),
+            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 3)),
             expected=MOE_EXPECTED)
 
 

@@ -4,6 +4,7 @@ from dataclasses import replace
 from functools import partial
 from types import MethodType, SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -16,7 +17,7 @@ from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, P
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _aggregate,
-                                    _change, _ModuleRecorder, _module_measure, _node_positions, _rms,
+                                    _change, _ModuleRecorder, _module_measure, _node_positions, _ratios, _reading, _rms,
                                     expected_quantities, measured, module_conformance)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
@@ -219,6 +220,32 @@ def test_the_internals_of_a_fused_gqa_attention_are_measured_by_a_reference_path
     for name in ("key", "value"):
         for step in ("singletons", "canonical"):
             assert {(q, f"{SDPA}{name}_{step}") for q in ("forward", "grad", "delta")} <= checks
+
+
+def test_gradients_measured_before_the_first_step_are_compared_with_the_init_reading():
+    """The shared K / V head's gradient sums its width / 8 query heads' terms. Measured at init, they are independent
+    (width^1/2, the init reading), not coherent (width, the training reading)."""
+    traced, result = _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=3)
+    derivation = derive(traced.graph)
+    init, training = _reading(traced.graph, derivation, 1), _reading(traced.graph, derivation, 2)
+    ratios = (1, 2, 4)
+
+    def slope(m):
+        return float(np.polyfit(np.log(ratios), [math.log(m.value(_ratios("width", r))) for r in ratios], 1)[0])
+
+    rules = parameterize(derivation, ADAM)
+    readings = []           # (check, its init reading's slope, its training reading's)
+    for check in result["width"]:
+        if check.quantity == "grad":
+            readings.append((check, slope(init.grad[check.name]), slope(training.grad[check.name])))
+        elif check.quantity == "param":
+            multiplier = rules[check.name].multiplier
+            readings.append((check, *(slope(multiplier + r.params[check.name].grad) for r in (init, training))))
+    assert all(check.engine == pytest.approx(at_init) for check, at_init, _ in readings)
+    differing = [(check, at_training) for check, at_init, at_training in readings if at_init != at_training]
+    assert {(c.quantity, c.name) for c, _ in differing} >= {("param", "k.weight"), ("param", "v.weight")}
+    assert not [str(check) for check, _ in differing if check.exceeds(0.4)]
+    assert any(abs(check.measured - at_training) > 0.4 for check, at_training in differing)
 
 
 class SharedHeadsMatmulAttention(SharedHeadsAttention):

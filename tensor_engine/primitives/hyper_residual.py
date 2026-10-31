@@ -343,7 +343,7 @@ class HyperResidual(Primitive):
         return ConformanceCase(graph=conformance_graph, axes=("width", "depth"), optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),
                                        ("base_depth", {"stream": 2}), ("batch", 2), ("seq", 4), ("seeds", 3),
-                                       ("gradient_scale", "init"), ("init_independent_of", ())),
+                                       ("init_independent_of", ())),
                                expected=expected)
 
 
