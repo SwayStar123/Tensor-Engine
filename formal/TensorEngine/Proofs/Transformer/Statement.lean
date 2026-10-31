@@ -34,7 +34,7 @@ def ownMs (g : Group c.L c.H) (t : ℕ) (n : ℕ) (θ : Ent c n → ℝ) : ℝ :
 /-- (G1) The width limit exists: under `Reg` only, at every step the outputs, scores, attention weights, ms of the
     stream and of every group's own update, and every degree-1 pseudo-Lipschitz field average converge in probability.
     Verifies that the engine's init, lr, residual and score factors are not too large (fixed L); ε > 0 at its exponent
-    is a hypothesis (`Reg`). Θ(1) holds only for the G2 groups, together with G2. -/
+    is a hypothesis (`Reg`). With G2 this gives Θ(1) for the G2 groups only. -/
 def LimitStatement : Prop :=
   ∀ c : Cfg, Reg c →
     (∀ t : ℕ,

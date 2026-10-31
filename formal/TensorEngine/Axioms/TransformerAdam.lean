@@ -16,5 +16,6 @@ namespace TensorEngine
 #print axioms transformer_adam_witness_gram_pos_identity_holds
 #print axioms transformer_adam_feature_learning_identity_holds
 #print axioms transformer_adam_qk_step1_law_identity_holds
+#print axioms Programs.Transformer.witnessCfg_witness
 
 end TensorEngine

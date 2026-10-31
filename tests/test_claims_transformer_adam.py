@@ -39,9 +39,10 @@ GROUPS = {
 FACTORS = {"res_attn": (0, -1), "res_mlp": (0, -1), "scores": (-1, 0)}
 
 
-# the headline claims that must stay registered (other claims may be added)
 ADAM_NET_CLAIMS = {"adam_net_exec_eq", "adam_net_mom_limit", "adam_net_avg_limit", "adam_net_own_limit",
-                   "adam_net_vown_limit"}
+                   "adam_net_vown_limit", "adam_net_step_alignment", "adam_net_const_history",
+                   "adam_net_zero_lr_static", "adam_net_parity", "adam_net_lr_continuity",
+                   "adam_net_small_lr_positivity"}
 TRANSFORMER_CLAIMS = {"transformer_adam_executed", "transformer_own_executed", "transformer_adam_spec",
                       "transformer_adam_limit_program", "transformer_adam_limit", "transformer_adam_qk_step1",
                       "transformer_adam_witness_reg", "transformer_adam_witness_gram_pos",
@@ -52,9 +53,9 @@ FIXED_DEPTH_CLAIMS = {"transformer_adam_limit_program", "transformer_adam_limit"
 def test_claims_are_registered_and_tied_to_the_engine():
     """The generic IR claims and the transformer instance are registered under their areas; each transformer claim names
     the engine derivation this file pins, and the fixed-depth claims say that they do not verify depth exponents."""
-    assert ADAM_NET_CLAIMS <= {c.name for c in AREAS["AdamNet"].CLAIMS}
+    assert ADAM_NET_CLAIMS == {c.name for c in AREAS["AdamNet"].CLAIMS}
     claims = {c.name: c for c in AREAS["TransformerAdam"].CLAIMS}
-    assert TRANSFORMER_CLAIMS <= set(claims)
+    assert TRANSFORMER_CLAIMS == set(claims)
     for name, claim in claims.items():
         assert "deep_transformer(qk_norm=False, scale_heads=False)" in claim.used_by, name
         if name in FIXED_DEPTH_CLAIMS:

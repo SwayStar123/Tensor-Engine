@@ -1,4 +1,4 @@
-/- (G2) `FeatureLearningStatement`: the maximal update is attained below a base lr η₀ for W_O, W_down, the embedding,
+/- (G2) `FeatureLearningStatement`: own updates have positive limits below a base lr η₀ for W_O, W_down, the embedding,
    the final gain and the readout.
 
    For each group, step t < T and small η > 0 the summed limit own-update constant Σ_p `ownLim` of the scaled config is
@@ -62,7 +62,7 @@ lemma eventually_down_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) (l : F
   refine lt_of_lt_of_eq hp (integral_congr_ae (Eventually.of_forall fun ξ => ?_))
   exact congrArg (· ^ 2) (Net.dir_fwd_eq_ownVec (net := tfNet (c.scaleLr 0)) (.down l) p ξ).symm
 
-/-- **(G2) The maximal update is attained below a base lr η₀** (`FeatureLearningStatement`): at the witness, for every
+/-- **(G2) Positive own-update limits below a base lr η₀** (`FeatureLearningStatement`): at the witness, for every
     T there is η₀ > 0 such that for every base lr η ∈ (0, η₀), step t < T, layer and head, Σ_p ms of the own update of
     W_O, W_down, the embedding, the final gain and the readout converges in probability, under the network's own iid
     init, to a positive constant. Proof: at η = 0 the step-0 gradient Grams are positive (`witness_gramPos`, with the

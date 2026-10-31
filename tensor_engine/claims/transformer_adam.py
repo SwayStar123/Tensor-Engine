@@ -16,7 +16,7 @@ AREA = "TransformerAdam"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Transformer.Limit",
                 "TensorEngine.Proofs.Transformer.QK",
                 "TensorEngine.Proofs.Transformer.InitPos")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = ("Programs.Transformer.witnessCfg_witness",)
 
 X = "Programs.Transformer"
 _NET = f"({X}.tfNet c)"
@@ -24,7 +24,8 @@ _RE = "Programs.AdamNet.RE"
 _ARRAYS = f"Programs.Idx ({_NET}.nMat T) n → ℝ"
 _ENGINE = ("`derive_for` + `parameterize` on `deep_transformer(qk_norm=False, scale_heads=False)` under ADAM (per-group "
            "init / lr / eps width and depth exponents, residual L^-1 and scores n^-1 factors), which "
-           "tests/test_claims_transformer_adam.py pins and differential-tests against the shipped `EngineOptimizer`")
+           "tests/test_claims_transformer_adam.py pins; the Lean gauge is tied to the shipped `EngineOptimizer` through a Python "
+           "transcription of the Lean run (the differential test), not by executing the Lean")
 _NETWORK = ("The network (`Transformer/Net.lean`): the executed `Ops` transformer with embedding E x_p, L pre-norm "
             "layers (RMS norms with gains, H heads of causal softmax attention with scores ⟨Q, K⟩_n/n, residual factor "
             "c₀/L, a d_ff = n MLP with activation act), the final norm and the untied readout R with multiplier 1/n, "
