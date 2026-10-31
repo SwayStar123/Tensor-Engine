@@ -1,20 +1,12 @@
-"""Steepest descent on a constraint's tangent space (`calculus.ManifoldStep.TANGENT`): the step maximises <G, A> over
-tangent A at W with ||A|| <= 1 in the transform's norm (`calculus.Transform.unit_ball`), from first principles.
+"""Steepest descent on a constraint's tangent space (`calculus.ManifoldStep.TANGENT`): argmax <G, A> over tangent A
+at W with ||A|| <= 1 in the transform's norm (`calculus.Transform.unit_ball`).
 
-Weak duality (claim `tangent_duality`): the normal space N at W (Stiefel: {W S, S symmetric}; a sphere: multiples of
-each unit vector) is orthogonal to every tangent A, so <G, A> <= <X, lmo(X)> = ||X||_* for X in G + N. ADMM on A = Z,
-A tangent, Z in the ball (dual descent stalls where the optimum is no extreme point) gives the primal and, from its
-multiplier U, X = P_T G + P_N(rho U). It iterates in float32 (float64 for a float64 parameter) from the previous U;
-the primal, projection and certificate are float64. The step is tangent to float64 rounding (amplified by cond(W^T W)
-on Stiefel), of unit norm and within the relative gap ``gap`` of optimal, else it raises.
-
-Rounding floor (modelled, conservative, not derived): P_N g is taken to be off by at most `Normal.rounding` ||g||. A
-tangent share at or below it takes a zero step (ADMM would chase noise). The gradient's own dtype rounding is not
-covered: a float32 g in the normal space takes a unit step along its eps32 tangent part.
-
-In a max of uses' norms (`max_norm`) the step is the governing use's divided by max(1, max_j n_j) of it
-(`max_norm.within_uses`; claim `max_norm_step` (g), times (1 - ``gap``)). Cost, machine-dependent: about 15x a raw
-Newton-Schulz step square, 10^2x rectangular, 10^5x a sign step for the l-inf ball (sublinear).
+ADMM (on A = Z, A tangent, Z in the ball) gives a float64-tangent unit step and, by weak duality (claim
+`tangent_duality`: the normal space N is orthogonal to every tangent A), the bound <G, A> <= ||X||_* for X in G + N:
+it stops at the relative gap ``gap``, else raises. A tangent share at or below the projection's modelled rounding
+floor (`Normal.rounding`) takes a zero step. In a max of uses' norms the governing use's step is rescaled into every
+ball (`max_norm.within_uses`). Cost, machine-dependent: about 15x a raw Newton-Schulz step square, 10^2x rectangular,
+10^5x a sign step (the l-inf ball converges sublinearly).
 """
 from __future__ import annotations
 

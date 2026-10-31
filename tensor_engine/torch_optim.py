@@ -4,17 +4,13 @@ Every param group carries, besides ``lr`` (and ``eps``), how its parameter is up
 ``transform`` (the `calculus.Transform` it runs, which executes itself; a group may instead name it by
 ``direction``, its `Transform.name`, with ``transform_args``: `calculus.group_transform`), ``sphere``
 (kept at its init radius), ``per`` ("matrix" or "row") and ``step`` ("normalized", the default as in
-`calculus.Manifold`: the step is rescaled to lr * radius, which on a tied matrix discards `Dual.direction`'s in-ball
-guarantee; "raw": the transform's own step; "tangent": steepest descent on the tangent space in the transform's norm,
-`tangent.steepest`, to the relative gap ``tangent_gap`` (default 1e-3) within ``tangent_iterations`` (default 5000),
-else it raises. It runs after the momentum update, so a retried step() counts that gradient twice. The state holds the
-gap and iterations reached, ``tangent_share`` and ``tangent_rounding`` (the modelled floor a share must exceed to
-take a step) and ``tangent_u``, the multiplier warm-starting the next step (one more matrix per parameter). In a max of
-uses' norms the step is then rescaled into every use's ball, `max_norm.within_uses`), and ``out_ndim``: how many
-leading dims are output dims (the rest are the fan-in), so a (heads, head_dim, d_model) weight is treated as a
-(heads * head_dim, d_model) matrix; ``side``: for per="row", which vectors are unit: "in" (fan-in vectors, rows) or "out" (fan-out
-vectors, columns). nGPT normalises the vectors along the model (residual stream) dimension, which is
-the fan-in of W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.
+`calculus.Manifold`: the step is rescaled to lr * radius; "raw": the transform's own step; "tangent":
+`tangent.steepest` to ``tangent_gap`` (1e-3) within ``tangent_iterations`` (5000), else it raises after the momentum
+update; its state holds the gap, iterations, ``tangent_share``, ``tangent_rounding`` and the warm start ``tangent_u``),
+and ``out_ndim``: how many leading dims are output dims (the rest are the fan-in), so a (heads, head_dim, d_model)
+weight is treated as a (heads * head_dim, d_model) matrix; ``side``: for per="row", which vectors are unit: "in"
+(fan-in vectors, rows) or "out" (fan-out vectors, columns). nGPT normalises the vectors along the model (residual
+stream) dimension, which is the fan-in of W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.
 ``constraint`` (default None): "stiefel" (a per-matrix sphere whose matrix keeps all singular values equal, retracted by
 the polar factor; the group's parameters are projected onto it when the group is added, so the model starts on it) or
 "spectral_ball" (raw steps, singular values clipped at the init's spectral norm; weight decay allowed).

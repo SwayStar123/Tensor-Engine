@@ -1,13 +1,10 @@
 """DUAL's step in the max of a parameter's use norms (`param_geometry.ParamNorm.uses`: a tied lookup and head, a packed
-bias's slices), each a `UnitBall` on the use's part of the (rows, cols) view.
+bias's slices), each a `UnitBall` on its use's part of the (rows, cols) view.
 
-On each group of uses with overlapping parts, the use that governs it along the scaling axes (`ParamNorm.governs`) has
-C = max_j sup_D n_j(D) / n_k(D) (`bound`) at the executed sizes. The step is its own step rescaled into every ball
-(`rescaled`): for an exact own step within max(1, C) of steepest descent, and steepest when C <= 1 (claim
-`max_norm_step` (g)). The executed own step is damped and, for an operator norm, Newton-Schulz's, so the guarantee is
-for that idealisation (tested only at a 2 x 5 tied view, against Newton-Schulz's band). The exact norms cost an
-eigendecomposition of the Gram matrix per operator use. ``solve`` (`Dual.solve`): where C > 1, an ADMM solve stopped at
-a certified gap (`certified`); where C <= 1, the own step.
+The use governing a group of overlapping uses along the scaling axes (`ParamNorm.governs`) has its own step rescaled
+into every ball (`rescaled`): for an exact own step within max(1, C) of steepest descent, steepest when C <= 1, with
+C = max_j sup n_j / n_k (`bound`; claim `max_norm_step` (g)). The executed own step is damped and Newton-Schulz's.
+``solve``: where C > 1, an ADMM solve to a certified gap (`certified`).
 """
 from __future__ import annotations
 
