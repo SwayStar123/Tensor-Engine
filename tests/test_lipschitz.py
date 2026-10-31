@@ -993,6 +993,9 @@ def test_a_normaliser_without_eps_is_bounded_only_under_its_premise():
 
 # ----- growth along the scaling axes ------------------------------------------------------------------------------
 
+WIDTH, DEPTH = {"width": 1}, {"depth": 1}
+
+
 def test_growth_composes_by_the_exponent_algebra():
     """A size factor carries its monomial and a symbol its stated growth: products add exponents, sums and maxima take
     the largest, minima the smallest; a zero bound is zero, a min drops an unstated (infinite) premise, a factor of
@@ -1003,7 +1006,7 @@ def test_growth_composes_by_the_exponent_algebra():
     w, fast, premise = (L.symbol(name) for name in leaves)
 
     def g(bound):
-        return G.growth(bound, "width", leaves.__getitem__)
+        return G.growth(bound, WIDTH, leaves.__getitem__)
     assert g(n ** 0.5 * w) == G.power(0) and g(n ** -1 * w) == G.power(Fraction(-3, 2))
     assert g(n + w) == G.power(1) and g(L.largest(w, n ** -1)) == G.power(Fraction(-1, 2))
     assert g(L.least(n, w)) == G.power(Fraction(-1, 2)) and g(L.least(n, premise)) == G.power(1)
@@ -1012,7 +1015,7 @@ def test_growth_composes_by_the_exponent_algebra():
     assert g(n * premise).kind == "infinite" and g(L.ZERO * fast).kind == "zero"
     assert (n * 3 + n).kind == "const" and (n * 3 + n).value == 32 and g(n * 3 + n) == G.power(1)   # one scale folds
     assert (n + 1).kind == "sum" and g(n + 1) == G.power(1)                                 # two scales stay apart
-    assert G.growth(n, "depth", leaves.__getitem__) == G.power(0)
+    assert G.growth(n, DEPTH, leaves.__getitem__) == G.power(0)
 
 
 def test_growth_reads_the_claims(monkeypatch):
@@ -1033,7 +1036,7 @@ def test_growth_reads_the_claims(monkeypatch):
     patch_claim(monkeypatch, lipschitz_claims, "GROWTH_ALGEBRA",
                 algebra.__class__(**{**algebra.__dict__, "formula": lambda kind, es: 2 * algebra.formula(kind, es)}))
     n = L.const(8.0, Mono.of(width=1))
-    assert G.growth(n * L.symbol("w"), "width", {"w": G.power(1)}.__getitem__) == G.power(4)
+    assert G.growth(n * L.symbol("w"), WIDTH, {"w": G.power(1)}.__getitem__) == G.power(4)
 
 
 @pytest.mark.parametrize("name, graph, base", [("prenorm_stack", models.prenorm_mlp_stack, None),
@@ -1138,7 +1141,7 @@ def test_a_block_factor_zero_at_the_stated_leaves_forgets_the_stream():
     exit = L.Measured("rms", L.symbol("w") * stream + L.const(0.5, Mono.of(depth=-1)), numel,
                       sources={L.LAYER: L.symbol("w"), "input:x": L.const(0.5)})
     stack = L.Stack("s", Mono.of(depth=1), 4, entry, exit, frozenset(), {"size": "size", "input:x": "x"})
-    grown = G._stack_growths(stack, "depth", {"w": G.Growth("zero")}.__getitem__)
+    grown = G._stack_growths(stack, DEPTH, {"w": G.Growth("zero")}.__getitem__)
     assert grown == {"size": G.power(-1), "x": G.power(0)}
 
 
@@ -1167,8 +1170,8 @@ def test_the_blocks_product_by_its_constant_part():
     leaf = {"w": G.power(0), "v": G.power(1)}.__getitem__
     per_block = L.const(0.3, Mono.of(depth=-1))
 
-    def product(factor, axis="depth"):
-        return G.blocks_product(factor, stack, axis, leaf)
+    def product(factor, ray=DEPTH):
+        return G.blocks_product(factor, stack, ray, leaf)
     assert product(1 + per_block) == G.power(0)
     assert product(1 + L.const(0.3, Mono.of(depth=Fraction(-1, 2)))).kind == "faster"
     assert product(2 + per_block).kind == "faster"
@@ -1178,7 +1181,7 @@ def test_the_blocks_product_by_its_constant_part():
     # their growth in width) sums to 1 under fsum
     assert product(49.0 * L.least(1 / 49, L.const(5.0, Mono.of(width=1))) + per_block) == G.power(0)
     assert product(0.1 + L.const(0.2, Mono.of(width=1)) + L.const(0.7, Mono.of(width=2)) + per_block) == G.power(0)
-    assert product(1 + L.symbol("v"), "width") == G.power(4)
+    assert product(1 + L.symbol("v"), WIDTH) == G.power(4)
 
 
 def test_a_regroup_counts_its_touched_slots_with_their_growth():
@@ -1197,46 +1200,120 @@ def test_a_regroup_counts_its_touched_slots_with_their_growth():
     assert isinstance(_touched(y.producer, L.const(4, n), L.const(8, k)).scale, str)
 
 
-def _grown(graph, base, axis: str, ratios, typical: bool):
-    """The derived growth along ``axis`` of each output constant (`lipschitz_growth.exponents` under `weight_scales` at
-    init) and the constants at each ratio (a block parameter's: its first layer's), at the init's measured weight norms
-    with the floors (and with ``typical`` the spreads) and dense inputs at 1."""
+def _grown(graph, base, ray, ratios, typical: bool, exact: bool = False):
+    """The derived growth along the ``ray`` (the axes grow as ratio^rate) of each output constant
+    (`lipschitz_growth.exponents` under `weight_scales` at init) and the constants at each ratio (a block parameter's:
+    its first layer's), at the init's measured weight norms (``exact``: at ratio^(the derived exponent), free of the
+    draw's O(1) noise) with the floors (and with ``typical`` the spreads) and dense inputs at 1."""
     d = derive(graph)
     measured = []
     for ratio in ratios:
-        model = build(graph, base, derivation=d, ratios={axis: float(ratio)})
+        model = build(graph, base, derivation=d, ratios={a: float(ratio) ** r for a, r in ray.items()})
         certificate = L.certify(model, SEQ)
         ((_, out),) = certificate.outputs.items()
-        values = L.weight_norms(certificate, model) | {s: 1.0 for s in certificate.premises
-                                                       if typical or s.startswith(L.FLOOR)}
+        norms = {s: float(ratio) ** float(scale.at(ray))
+                 for s, scale in G.weight_scales(certificate, d, steps=False).items()} if exact else \
+            L.weight_norms(certificate, model)
+        values = norms | {s: 1.0 for s in certificate.premises if typical or s.startswith(L.FLOOR)}
         values |= {s: 1.0 for b in (out.size, *out.sources.values()) for s in b.symbols() if s.startswith("|")}
         constants = {"size": out.size.evaluate(values)}
         for key, bound in out.sources.items():
             if key not in certificate.weights or certificate.weights[key][2] == 0:
                 constants[certificate.label(key)] = bound.evaluate(values)
         measured.append(constants)
-    ((_, derived),) = G.exponents(certificate, G.weight_scales(certificate, d, steps=False), typical).outputs.items()
-    return {label: per[axis] for label, per in derived.items()}, measured
+    result = G.exponents(certificate, G.weight_scales(certificate, d, steps=False), typical, {"ray": ray})
+    ((_, derived),) = result.outputs.items()
+    return {label: per["ray"] for label, per in derived.items()}, measured
+
+
+def _stack_ray(rays, branch_scale=None):
+    """The prenorm stack's certificate (2 base blocks), its weight growths and the derived growth of each constant along
+    each of ``rays`` (by label and ray name)."""
+    graph = models.prenorm_mlp_stack(branch_scale=branch_scale)
+    d = derive(graph)
+    certificate = L.certify(build(graph, blocks=2, derivation=d), SEQ)
+    scales = G.weight_scales(certificate, d, steps=False)
+    ((_, rows),) = G.exponents(certificate, scales, rays=rays).outputs.items()
+    return certificate, scales, rows
+
+
+def test_growth_along_a_joint_ray_sums_the_block_exponents():
+    """Pre-norm stack, width and depth growing together (rates r_w, r_d, n the ray's parameter). Derivation by hand: the
+    derived residual multiplier L^-1 (L = n^r_d blocks) scales each block's branch, every weight norm and normaliser
+    floor is Theta(1) in width, so a block's factor is 1 + c with c = Theta(1) n^-r_d (no width dependence, exponent
+    e = -r_d), and the block count n^r_d has d = r_d: d + e = 0, so the product of the L blocks' factors is bounded
+    (`claims.RESIDUAL_PRODUCT`). The stream's magnitude and the input's and embedding's constants stay Theta(1), the
+    head's too; a block parameter's constant is one block's n^-r_d times that bounded product, exponent -r_d: -1 on
+    (1, 1), -2 on (1, 2), whatever the width rate. The per-block factor is the stack's Lipschitz constant, checked on
+    it."""
+    rays = {"both": {"width": 1, "depth": 1}, "slow width": {"width": 1, "depth": 2}}
+    certificate, scales, rows = _stack_ray(rays)
+    for name, r_d in (("both", 1), ("slow width", 2)):
+        assert {label: per[name] for label, per in rows.items()} == {
+            "size": G.power(0), "input:x": G.power(0), "W_e|W_e": G.power(0), "W_out|W_out": G.power(0),
+            "W_a|W_a": G.power(-r_d), "W_b|W_b": G.power(-r_d)}
+        ray = {a: Fraction(r) for a, r in rays[name].items()}
+        (stack,) = certificate.stacks.values()
+        factor = stack.exit.sources[L.LAYER]
+        leaf = G._leaves(certificate, ray, scales, False, True)
+        part, rest = G._part(factor, ray, leaf)
+        assert part == 1 and rest == G.power(-r_d) and stack.depth.at(ray) == r_d
+        assert G.blocks_product(factor, stack, ray, leaf) == G.power(0)
+
+
+def test_the_joint_ray_is_not_the_max_of_its_axes():
+    """The blocks' factor 1 + 0.3 / width with a block count growing with depth: along depth alone its constant part is
+    1.3 > 1, so the product is faster than every power; along width alone (count fixed) it is Theta(1). On the ray
+    (width 1, depth 1) the factor is 1 + n^-1 and the count n (d + e = 0): bounded, not the max of the two. On
+    (1, 2) d + e = 1 > 0: faster; on (2, 1) d + e = -1: bounded. End to end, a prenorm stack whose branch is imposed
+    to scale like width^-1 depth^-1 has block parameters' constants at exponent -1 on each axis alone and
+    -r_w - r_d = -3 on (1, 2): the rate-weighted sum of its monomial, neither the axes' max (-1) nor their sum (-2)."""
+    stack = L.Stack("s", Mono.of(depth=1), 4, None, None, frozenset(), {})
+    factor = 1 + L.const(0.3, Mono.of(width=-1))
+    product = {name: G.blocks_product(factor, stack, ray, {}.__getitem__)
+               for name, ray in (("width", WIDTH), ("depth", DEPTH), ("(1, 1)", {"width": 1, "depth": 1}),
+                                 ("(1, 2)", {"width": 1, "depth": 2}), ("(2, 1)", {"width": 2, "depth": 1}))}
+    assert [product[k].kind for k in product] == ["power", "faster", "power", "faster", "power"]
+    assert [product[k] for k in ("width", "(1, 1)", "(2, 1)")] == [G.power(0)] * 3
+    _, _, rows = _stack_ray({"width": WIDTH, "depth": DEPTH, "(1, 2)": {"width": 1, "depth": 2}},
+                            Mono.of(depth=-1, width=-1))
+    assert rows["W_a|W_a"] == {"width": G.power(-1), "depth": G.power(-1), "(1, 2)": G.power(-3)}
+
+
+def test_rays_that_are_not_growth_rates_or_move_the_positions_are_refused_or_open():
+    """A ray with a negative or all-zero rate or an axis the certificate lacks raises; one that moves an axis fixed by
+    the certificate's seq_len is open (with the reason), while the axes that do not stay derived."""
+    graph = models.attention_block()
+    d = derive(graph)
+    certificate = L.certify(build(graph, HEADS, derivation=d), SEQ)
+    scales = G.weight_scales(certificate, d)
+    for ray in ({"width": -1}, {"width": 0}, {"height": 1}):
+        with pytest.raises(ValueError, match="ray bad"):
+            G.exponents(certificate, scales, rays={"bad": ray})
+    rays = {"width": WIDTH, "moves seq": {"width": 1, "seq": 1}}
+    ((_, rows),) = G.exponents(certificate, scales, rays=rays).outputs.items()
+    assert {per["width"].kind for per in rows.values()} == {"power"}
+    assert all(per["moves seq"].kind == "open" and "moves seq, fixed" in per["moves seq"].why for per in rows.values())
 
 
 def _slope(measured, ratios, label: str, i: int) -> float:
     return math.log(measured[i + 1][label] / measured[i][label]) / math.log(ratios[i + 1] / ratios[i])
 
 
-GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, "width", (8, 16, 32), False, id="mlp"),
+GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WIDTH, (8, 16, 32), False, id="mlp"),
            *(pytest.param(*case, id=case[0], marks=pytest.mark.slow) for case in (
-               ("gpt", models.gpt, HEADS, "width", (16, 32, 64), False),
-               ("gpt_typical", models.gpt, HEADS, "width", (16, 32, 64), True),
-               ("prenorm_stack", models.prenorm_mlp_stack, None, "depth", (16, 64, 256), False)))]
+               ("gpt", models.gpt, HEADS, WIDTH, (16, 32, 64), False),
+               ("gpt_typical", models.gpt, HEADS, WIDTH, (16, 32, 64), True),
+               ("prenorm_stack", models.prenorm_mlp_stack, None, DEPTH, (16, 64, 256), False)))]
 
 
-@pytest.mark.parametrize("name, graph, base, axis, ratios, typical", GROWING)
-def test_derived_exponents_match_the_bounds_at_growing_shapes(name, graph, base, axis, ratios, typical):
+@pytest.mark.parametrize("name, graph, base, ray, ratios, typical", GROWING)
+def test_derived_exponents_match_the_bounds_at_growing_shapes(name, graph, base, ray, ratios, typical):
     """Every constant's derived growth is a power law whose exponent the certified constant evaluated at growing shapes
     approaches: the last log-slope is within 0.2 of it, finer than the 1/2 steps the exponents take. A check of the
     derivation, not its input. gpt's worst case grows (its first layer's sources like width^3: worst-case inputs
     concentrate in one head), its typical case does not; the stack's block parameters fall like 1 / depth."""
-    derived, measured = _grown(graph(), base, axis, ratios, typical)
+    derived, measured = _grown(graph(), base, ray, ratios, typical)
     assert set(derived) == set(measured[-1])
     for label, g in derived.items():
         assert g.kind == "power", (label, g)
@@ -1247,17 +1324,34 @@ def test_derived_exponents_match_the_bounds_at_growing_shapes(name, graph, base,
         assert derived[label] == G.power(exponent)
 
 
+@pytest.mark.parametrize("branch_scale, ray, ratios, block_exponent",
+                         [(None, {"width": 1, "depth": 1}, (8, 16, 32), -1),
+                          (Mono.of(depth=-1, width=-1), {"width": 1, "depth": 2}, (2, 4, 8), -3)])
+def test_derived_exponents_match_the_bounds_along_a_joint_ray(branch_scale, ray, ratios, block_exponent):
+    """The certificate's constants at shapes along a joint ray (width = base ratio^r_w, blocks ratio^r_d), with every
+    weight norm at ratio^(its derived exponent) (the norms' own growth is `test_weight_scales_match_the_measured_norms`'
+    and a random draw's O(1) noise at these sizes swamps the slopes): the last log-slope of each constant is within 0.2
+    of its derived exponent (``block_exponent`` for the block parameters, the stream's constants 0). A check of the
+    derivation, not its input."""
+    graph = models.prenorm_mlp_stack(branch_scale=branch_scale)
+    derived, measured = _grown(graph, None, ray, ratios, False, exact=True)
+    assert derived["W_a|W_a"] == G.power(block_exponent)
+    for label, g in derived.items():
+        assert g.kind == "power", (label, g)
+        assert abs(_slope(measured, ratios, label, len(ratios) - 2) - float(g.exponent)) < 0.2, (label, g)
+
+
 @pytest.mark.slow
 def test_a_residual_multiplier_above_one_over_depth_grows_faster_than_every_power():
     """At an imposed alpha = 1/2 a stack's blocks multiply its constants by factors 1 + c with sum c ~ depth^(1/2):
     the stream's sources are derived to grow faster than every power of the depth and the evaluated constants'
     log-slope keeps increasing; the head, read after the final norm, stays Theta(1)."""
     ratios = (16, 64, 256)
-    derived, measured = _grown(models.prenorm_mlp_stack(branch_scale=Mono.of(depth="-1/2")), None, "depth", ratios,
+    derived, measured = _grown(models.prenorm_mlp_stack(branch_scale=Mono.of(depth="-1/2")), None, DEPTH, ratios,
                                False)
     assert derived["W_out|W_out"] == G.power(0)
     for label in ("input:x", "W_e|W_e", "W_a|W_a", "W_b|W_b"):
-        assert derived[label].kind == "faster" and "depth^1/2" in derived[label].why
+        assert derived[label].kind == "faster" and "n^1/2 along depth=1" in derived[label].why
         assert 1 < _slope(measured, ratios, label, 0) < _slope(measured, ratios, label, 1), label
 
 

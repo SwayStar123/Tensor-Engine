@@ -910,7 +910,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         - no rule: grouped convolution and unsplit spatial unfold (two dims in one executed axis), batch-statistics
           norms, position sums (the constant is the reduced count, which the certificate's context does not carry);
           no finite bound: top-k routing and key masks;
-        - growth (`lipschitz_growth.exponents`) is per axis alone, not along joint rays; along depth only for blocks
+        - growth (`lipschitz_growth.exponents`) along depth only for blocks
           affine in their stream input's magnitude with a Lipschitz constant free of it (pre-norm streams); unit
           scaling's op constants, fixed tables and dim-read key counts have no derived growth. Theta(1) along depth at
           alpha = 1 hides exp(sum c) (findings 2026-10-30): a certificate tight in depth needs more than the bound
