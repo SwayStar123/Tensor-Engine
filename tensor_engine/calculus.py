@@ -124,7 +124,7 @@ class Optimizer:
         assumptions = transform.assumptions_for(first_update)
         if transform.needs_attained_step:
             assumptions += (ATTAINED_STEP_MAGNITUDE,)
-        if self.noise_powers(param, geometry)[0]:       # the gradient peak sizes the step (`lr`)
+        if self.noise_powers(param, geometry)[0] > 0:   # the gradient peak sizes a step growing with it (`lr`)
             assumptions += (SGD_PEAK,)
         if self.normalises_after_filter(param, geometry):
             assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
@@ -1764,7 +1764,7 @@ class Chain(Optimizer):
         unit of the stored weight's scale, which is subtracted too (`weight_scale`; undetermined without one)."""
         transform = self._for(r.param, r.geometry)
         degree = self.noise_powers(r.param, r.geometry)[0]
-        lr = (r.mu - alpha) - transform.entry(*self._stored(r, alpha, r.grad_peak if degree else None))
+        lr = (r.mu - alpha) - transform.entry(*self._stored(r, alpha, r.grad_peak if degree > 0 else None))
         if not transform.weight_relative:
             return lr
         from .sde import Undetermined
