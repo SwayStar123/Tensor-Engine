@@ -1087,6 +1087,41 @@ def test_added_buffer_growing_along_positions_rejects():
         trace(Rows, TOKENS, (8, 16), {"x": "BTF"})
 
 
+@pytest.mark.parametrize("entries", [lambda width: torch.arange(width).float() * width,
+                                     lambda width: torch.ones(width) / width], ids=["growing", "shrinking"])
+@pytest.mark.parametrize("use_export", [False, True])
+def test_added_buffer_whose_rms_changes_with_the_width_rejects(entries, use_export):
+    """The loaded table's entries are stated Theta(1): its RMS is compared between the builds, in either direction."""
+    class Entries(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda self, y: y + self.table)
+            self.register_buffer("table", entries(width))
+
+    with pytest.raises(FrontendError, match="the growing buffer 'table' has RMS .* that changes with width; its "
+                                            "entries are stated Θ\\(1\\)"):
+        trace(Entries, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+
+
+def test_eval_batch_norm_whose_running_variance_grows_with_the_width_rejects():
+    class Norm(nn.Module):
+        def __init__(self, width, variance):
+            super().__init__()
+            self.norm = nn.BatchNorm1d(width).eval()
+            self.norm.running_var.fill_(variance(width))
+
+        def forward(self, x):
+            return self.norm(x)
+
+    def traced(variance):
+        return trace(lambda width: Norm(width, variance), lambda m: (torch.randn(4, m.norm.num_features),), (8, 16),
+                     {"x": "BF"})
+
+    assert traced(lambda width: 1.0)
+    with pytest.raises(FrontendError, match="norm: the running variance's inverse deviation has RMS .* changes with "
+                                            "width"):
+        traced(lambda width: float(width))
+
+
 class _Grid(nn.Module):
     """A square buffer over the width added to a (width, width) view of the features, through ``view(buffer)``."""
 

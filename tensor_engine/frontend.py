@@ -3146,20 +3146,28 @@ class _Builder:
             "and fixed tables (e.g. a sinusoidal timestep embedding) is a dense input of O(1) entries")
         if assumption not in self.g.stated:
             self.g.stated.append(assumption)
-        # Θ(1) RMS in every build, compared on one draw of the data the map reads (the base build's): its exponent
-        # along each axis must be below 1/16 in size, the exponent resolution of `exponents` (a tolerance, not a claim)
+        # Θ(1) RMS in every build, compared on one draw of the data the map reads (the base build's)
         rms = [float(self.feature_map_on_base_data(node, k).double().square().mean().sqrt())
                for k in range(len(self.gms))]
         if not any(rms):
             raise FrontendError(f"{node.name}: the input feature map is zero on the traced draw of its inputs; its "
                                 "entries are stated Θ(1)")
-        for (axis, ratio), value in zip(zip(self.axes, self.axis_ratios), rms[1:]):
-            vanishing = rms[0] == 0 or value == 0
-            if vanishing or abs(math.log(value / rms[0]) / math.log(ratio)) >= 1 / 16:
-                raise FrontendError(f"{node.name}: the input feature map's RMS changes with {axis} {rms} on one draw "
-                                    "of its inputs; its entries are stated Θ(1)")
+        if (axis := self.rms_drift(rms)) is not None:
+            raise FrontendError(f"{node.name}: the input feature map's RMS changes with {axis} {rms} on one draw "
+                                "of its inputs; its entries are stated Θ(1)")
         features = self.dim(*self.sizes(node, 1))
         return Value(self.g.input(node.name, (features,), encoding="dense"), [Axis("batch"), Axis("feat", features)])
+
+    def rms_drift(self, rms: list[float]) -> str | None:
+        """The first axis along which RMS values measured in each build (base first) vanish or have an exponent of 1/16
+        or more in size, the exponent resolution of `exponents` (a tolerance, not a claim); None if all are zero or
+        Θ(1)."""
+        if not any(rms):
+            return None
+        for (axis, ratio), value in zip(zip(self.axes, self.axis_ratios), rms[1:]):
+            if rms[0] == 0 or value == 0 or abs(math.log(value / rms[0]) / math.log(ratio)) >= 1 / 16:
+                return axis
+        return None
 
     def feature_map_on_base_data(self, node, k: int) -> torch.Tensor:
         """Build ``k``'s feature map ``node`` evaluated (in float64, as `_exact_record`) on the base build's values of
@@ -3494,6 +3502,10 @@ class _Builder:
                 epses = [m[path].eps for m in self.modules]
                 if any(value != epses[0] for value in epses[1:]):
                     raise FrontendError(f"{path}: {type(mod).__name__} eps differs between builds")
+                rms = [float((m[path].running_var + epses[0]).rsqrt().square().mean().sqrt()) for m in self.modules]
+                if (axis := self.rms_drift(rms)) is not None:
+                    raise FrontendError(f"{path}: the running variance's inverse deviation has RMS {rms} that changes "
+                                        f"with {axis}; its entries are stated Θ(1) (`LOADED_TABLE_ENTRIES`)")
                 rank = len(x.physical_axes or x.storage_axes)
                 mean_name, variance_name = f"{path}.running_mean", f"{path}.running_var"
                 shifted = self.g.offset(x.tensor, n.name + "_running_mean", table=mean_name)
@@ -4840,6 +4852,10 @@ class _Builder:
                 if shape[len(leading):] != own or set(leading) - {1}:
                     raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} is added through a view other "
                                         "than leading broadcast axes")
+        rms = [float(record[buffer.name].double().square().mean().sqrt()) for record in self.exact_records]
+        if (axis := self.rms_drift(rms)) is not None:
+            raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} has RMS {rms} that changes with "
+                                f"{axis}; its entries are stated Θ(1) (`LOADED_TABLE_ENTRIES`)")
         rank = len(x.axes)
         for j, sizes in enumerate(zip(*table_shapes)):
             k = rank - len(table_shapes[0]) + j

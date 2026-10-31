@@ -378,7 +378,7 @@ def test_batch_norm_modes_match_module_or_reject(case, training, statistics):
             nn.init.normal_(self.norm.bias)
             if statistics == "tracked":
                 self.norm.running_mean.normal_()
-                self.norm.running_var.uniform_(0.5, 2.0)
+                self.norm.running_var.copy_(torch.linspace(0.5, 2.0, width))     # the same law at every width
             if statistics == "removed":
                 self.norm.running_mean = self.norm.running_var = None
             self.train(training)
