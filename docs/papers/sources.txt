@@ -68,3 +68,12 @@ lion 2302.06675v4
 adafactor 1804.04235v1
 shampoo 1802.09568v2
 hyper_connections 2409.19606v3
+chen_lam_amp 2003.10431v2
+han_entrywise 2406.19061v2
+wzf_amp 2206.13037v5
+blm_amp 1207.7321v2
+hanin_gp 2107.01562v1
+fan_rotinv_amp 2008.11892v5
+orth_ntk 2004.05867v4
+dls_semirandom 2204.04281v2
+gjkp_universality 2604.11729v1

@@ -56,6 +56,25 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | mup_lr_proof | 2511.01734v3 | A Proof of Learning Rate Transfer under μP |
 | hybrid_ssm_transfer | 2610.01172v1 | Learning Rate Transfer for Hybrid Transformer-SSM Architectures |
 
+## Universality: non-Gaussian and Haar-orthogonal initialization
+
+All in one note, `nongaussian_tp.md` (not yet reviewer-checked). `nongauss_tp` and `chatterjee_lindeberg` have no
+arXiv TeX, so they are not in `sources.txt`; the note says where their PDFs come from.
+
+| slug | arXiv | paper |
+|---|---|---|
+| nongauss_tp | NeurIPS 2022 (PDF) | Non-Gaussian Tensor Programs (Golikov, Yang) |
+| chen_lam_amp | 2003.10431v2 | Universality of Approximate Message Passing Algorithms |
+| han_entrywise | 2406.19061v2 | Entrywise dynamics and universality of general first order methods |
+| wzf_amp | 2206.13037v5 | Universality of Approximate Message Passing algorithms and tensor networks |
+| blm_amp | 1207.7321v2 | Universality in polytope phase transitions and message passing algorithms |
+| hanin_gp | 2107.01562v1 | Random Neural Networks in the Infinite Width Limit as Gaussian Processes |
+| chatterjee_lindeberg | math/0508519v3 (PDF) | A generalization of the Lindeberg principle |
+| fan_rotinv_amp | 2008.11892v5 | Approximate Message Passing algorithms for rotationally invariant matrices |
+| orth_ntk | 2004.05867v4 | On the Neural Tangent Kernel of Deep Networks with Orthogonal Initialization |
+| dls_semirandom | 2204.04281v2 | Universality of Approximate Message Passing with Semi-Random Matrices |
+| gjkp_universality | 2604.11729v1 | Universality of first-order methods on random and deterministic matrices |
+
 ## Depth and infinite-limit theory
 
 | slug | arXiv | paper |
