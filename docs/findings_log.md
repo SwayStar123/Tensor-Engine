@@ -18,8 +18,8 @@ rays n = L (L ≤ 256), n = 4L and n = 512 (L ≤ 128), n = 32 (L ≤ 512), ≥ 
 +0.18 ± 0.07, L ≥ 16 slopes ≤ +0.09 ± 0.06), and with a frozen embedding it rises to 1.48–1.56 at L = 128 (all-L
 slopes +0.08 to +0.12 ± 0.03) and then flattens (n = 256, L = 32–512: 1.46 → 1.53, +0.02 ± 0.02). Positive control:
 κ ≈ 0.22 L. The coupling that could break the policy is the backward-probe part of the Gaussian conditioning of B_l⁰
-on the history; its alignment with the stream change scales as L^-½ (√L·cos(ζ_l, Δx_l) flat in L), i.e. O(c) per
-block, which keeps the sum O(1). The missing lemma is that drift budget for T ≥ 1. Conjecture (no theorem or
+on the history; its alignment with the stream change is at most of order L^-½ in these runs (|√L·cos(ζ_l, Δx_l)|
+≤ 0.9, noisy across seeds, often shrinking with L), i.e. O(c) per block, which keeps the sum O(1). The missing lemma is that drift budget for T ≥ 1. Conjecture (no theorem or
 experiment): breaking it needs a Θ(1)-lr group reading block Jacobians without a factor c, tied weights, T growing
 with L, or an atom of Adam's leading gradient at 0 as ε → 0. Evidence is ReLU, one loss family, n ≤ 512.
 

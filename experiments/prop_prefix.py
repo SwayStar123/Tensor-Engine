@@ -5,10 +5,13 @@
 
 Q_l = c[F_l^0(x_l^T) - F_l^0(x_l^0)] is the init block applied to the trained stream (alpha = 1/2 imposed, or the derived
 alpha = 1). kappa = |sum Q_l|^2 / sum |Q_l|^2; C = max_m L |sum_{l<=m} Q_l|^2 / sum_{l<=m} |x_l^T - x_l^0|^2 (prefix);
-disp = sup_l rms(x_l^T - x_l^0); own_L = L mean_l rms of the trained block minus the init block on the trained stream.
+disp = sup_l rms(x_l^T - x_l^0); own_L = L mean_l rms of the trained block minus the init block on the trained stream;
+align = sqrt(L) mean_l cos(zeta_l, x_l^T - x_l^0) with zeta_l = c J_l^0T g^0_{l+1} (the init block's VJP of the init
+backward signal at block l+1; layers with no stream change are skipped). Norms sum over coordinates and inputs (the
+Lean predicate's max over inputs agrees at P = 1).
 Nulls (init only): N1 a random embedding perturbation propagated through the init network, N2 one fixed direction added
-at every layer; control P1 an input change at layer l aligned with block l's backward sensitivity, which must fire
-(kappa ~ L).
+at every layer; control P1 an input change at layer l aligned with block l's backward sensitivity: kappa grows linearly
+with L (a fixed fraction of L), the nulls stay O(1).
 """
 from __future__ import annotations
 
@@ -26,6 +29,7 @@ import torch
 
 from experiments.prenorm_depth_alpha import _block_change, _slope_with_se, _states
 from tensor_engine import ADAM, SGD, Assumptions, Mono, derive_for, parameterize
+from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -33,9 +37,9 @@ from tensor_engine.torch_optim import EngineOptimizer
 OUT = Path("results/prop_prefix")
 D = torch.float64
 IN = 4
-ADAM_EPS = 1e-4
+ADAM_EPS = 1e-4                                                            # base Adam eps: an O(1) constant the engine leaves open
 OPTIMIZERS = {"sgd": SGD, "adam": ADAM}
-STATS = ("kQ", "pref", "disp", "own_L")
+STATS = ("kQ", "pref", "disp", "own_L", "align")
 CONTROLS = ("N1", "N2", "P1")
 ARM = ("alpha", "opt", "ray", "P", "lr", "frozen")
 
@@ -115,20 +119,62 @@ def controls(init: GraphModel, s0: list[torch.Tensor], n: int, seed: int, size: 
             "P1": kappa(init_changes(init, s0, aligned))}
 
 
-@torch.no_grad()
-def statistics(init: GraphModel, model: GraphModel, s0: list[torch.Tensor], st: list[torch.Tensor], n: int) -> dict:
-    L, P = len(s0) - 1, s0[0].shape[0]
-    norm = n * P
-    Q = init_changes(init, s0, st[:L])
-    own = [_block_change(model, l, st[l]) - _block_change(init, l, st[l]) for l in range(L)]
-    dx = [a - b for a, b in zip(st, s0)]
+def cosine(a: torch.Tensor, b: torch.Tensor) -> float:
+    return float((a * b).sum() / (a.norm() * b.norm()))
+
+
+def summarize(Q: list[torch.Tensor], own: list[torch.Tensor], dx: list[torch.Tensor], zeta: list[torch.Tensor],
+              n: int) -> dict:
+    """The statistics of the docstring: ``Q``, ``own``, ``zeta`` per block, ``dx`` per stream state (L + 1); ``n`` the width."""
+    L, norm = len(Q), n * Q[0].shape[0]
     pref, csum, dsum = 0.0, 0, 0.0
     for q, d in zip(Q, dx):
         csum, dsum = csum + q, dsum + sq(d)
         if dsum > 0:
             pref = max(pref, L * sq(csum) / dsum)
+    moved = [cosine(z, d) for z, d in zip(zeta, dx) if sq(d) > 0]
     return {"kQ": kappa(Q), "pref": pref, "disp": max((sq(d) / norm) ** .5 for d in dx),
-            "own_L": L * float(np.mean([(sq(o) / norm) ** .5 for o in own]))}
+            "own_L": L * float(np.mean([(sq(o) / norm) ** .5 for o in own])), "align": L ** .5 * float(np.mean(moved))}
+
+
+def loss_of(out: list[torch.Tensor], y: torch.Tensor) -> torch.Tensor:
+    return 0.5 * (out[0][0] - y).square().mean()
+
+
+def init_backward_vjps(init: GraphModel, s0: list[torch.Tensor], x: torch.Tensor, y: torch.Tensor) -> list[torch.Tensor]:
+    """zeta_l = c J_l^0T g^0_{l+1}: block l's VJP of the init loss gradient at its output."""
+    out, recorded = init(None, inputs={"x": x}, record=True, retain_grad=True)
+    grads = torch.autograd.grad(loss_of(out, y), recorded["res"])
+    return [vjp(init, l, s0[l], g) for l, g in enumerate(grads)]
+
+
+@torch.no_grad()
+def statistics(init: GraphModel, model: GraphModel, s0: list[torch.Tensor], st: list[torch.Tensor],
+               zeta: list[torch.Tensor], n: int) -> dict:
+    L = len(s0) - 1
+    own = [_block_change(model, l, st[l]) - _block_change(init, l, st[l]) for l in range(L)]
+    return summarize(init_changes(init, s0, st[:L]), own, [a - b for a, b in zip(st, s0)], zeta, n)
+
+
+def input_readers(graph: Graph) -> set[str]:
+    """Parameters whose op reads a graph input (a tensor no op produces): the input embedding, from structure."""
+    return {op.param.name for op in graph.ops if op.param is not None and any(t.producer is None for t in op.inputs)}
+
+
+def optimizer_for(model: GraphModel, opt: str, lr: float, frozen: bool = False) -> EngineOptimizer:
+    """The shipped groups and optimizer; ``frozen`` sets the input embedding's lr to 0."""
+    embedding = input_readers(model.graph)
+    groups = param_groups(model, lr, ADAM_EPS if opt == "adam" else None, optimizer=OPTIMIZERS[opt])
+    for group in groups:
+        if frozen and group["name"].rsplit("__", 1)[0] in embedding:
+            group["lr"] = 0.0
+    return EngineOptimizer(groups)
+
+
+def train_step(model: GraphModel, optimizer: EngineOptimizer, x: torch.Tensor, y: torch.Tensor) -> None:
+    optimizer.zero_grad()
+    loss_of(model(None, inputs={"x": x}), y).backward()
+    optimizer.step()
 
 
 def run_case(alpha: str, opt: str, ray: str, L: int, seed: int, P: int, lr: float, steps: tuple[int, ...],
@@ -137,26 +183,21 @@ def run_case(alpha: str, opt: str, ray: str, L: int, seed: int, P: int, lr: floa
     model = build(alpha, opt, n, L, seed)
     init = copy.deepcopy(model)
     x, y = regression_batch(P)
-    groups = param_groups(model, lr, ADAM_EPS if opt == "adam" else None, optimizer=OPTIMIZERS[opt])
-    for group in groups:
-        if frozen and group["name"].rsplit("__", 1)[0] == "W_e":
-            group["lr"] = 0.0
-    optimizer = EngineOptimizer(groups)
+    optimizer = optimizer_for(model, opt, lr, frozen)
     with torch.no_grad():
         s0 = stream_states(model, x)
+    zeta = init_backward_vjps(init, s0, x, y)
     base = dict(alpha=alpha, opt=opt, ray=ray, n=n, L=L, seed=seed, P=P, lr=lr, frozen=frozen)
     rows = [{"type": "ctrl", **base, **controls(init, s0, n, seed)}] if ctrl else []
     done = 0
     for T in steps:
         for _ in range(T - done):
-            optimizer.zero_grad()
-            (0.5 * (model(None, inputs={"x": x})[0][0] - y).square().mean()).backward()
-            optimizer.step()
+            train_step(model, optimizer, x, y)
         done = T
         with torch.no_grad():
             st = stream_states(model, x)
-            loss = float(0.5 * (model(None, inputs={"x": x})[0][0] - y).square().mean())
-        rows.append({"type": "run", **base, "T": T, "loss": loss, **statistics(init, model, s0, st, n)})
+            loss = float(loss_of(model(None, inputs={"x": x}), y))
+        rows.append({"type": "run", **base, "T": T, "loss": loss, **statistics(init, model, s0, st, zeta, n)})
     return rows
 
 
@@ -181,6 +222,8 @@ def cells(rows: list[dict], key: str, depths: list[int]) -> str:
 def slope_text(rows: list[dict], key: str, depths: list[int]) -> str:
     if len(depths) < 3:
         return "slope n/a (< 3 depths)"
+    if min(r[key] for r in rows) <= 0:
+        return "slope n/a (non-positive values)"
     s, se = _slope_with_se([r["L"] for r in rows], [r[key] for r in rows])
     return f"slope {s:+.3f}±{se:.3f}"
 
