@@ -5,7 +5,6 @@
    product / chain rule of `Deriv.lean`. -/
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.Programs.Univ.Apriori.Deriv
-import TensorEngine.Proofs.Programs.Univ.Apriori.Update
 
 open MeasureTheory
 open scoped ContDiff
@@ -98,6 +97,14 @@ theorem MomLe.sum [IsProbabilityMeasure P] {κ : Type} [Fintype κ] {F : κ → 
     simp only [integral_const, probReal_univ, smul_eq_mul, mul_one]
     gcongr with l
     exact (h l).2
+
+theorem MomLe.add [IsProbabilityMeasure P] (hF : Continuous F) (hG : Continuous G) (h₁ : MomLe P F q B)
+    {B₂ : ℝ} (h₂ : MomLe P G q B₂) : MomLe P (fun W => F W + G W) q (3 ^ q * (1 + (B + B₂))) := by
+  have h := MomLe.sum (P := P) (κ := Bool) (F := fun b => if b then F else G) (B := fun b => if b then B else B₂)
+    (fun b => by cases b <;> simpa) fun b => by cases b <;> simpa
+  simp only [Fintype.sum_bool, Fintype.card_bool, ite_true, Bool.false_eq_true, ite_false, Nat.cast_ofNat] at h
+  convert h using 2
+  norm_num
 
 end Moments
 

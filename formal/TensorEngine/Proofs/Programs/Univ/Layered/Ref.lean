@@ -48,7 +48,8 @@ lemma gramLim_psd (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) :
 /-- A finite array whose Gram matrix is `gramLim`. -/
 lemma exists_ref (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) :
     ∃ (n' : ℕ) (Xs : Fin n' → Fin B → ℝ), ∀ a d, gram Xs a d = gramLim mat σ φ K0 B a d := by
-  obtain ⟨n', v, hv⟩ := Matrix.posSemidef_iff_eq_sum_vecMulVec.1 (gramLim_psd (mat := mat) (σ := σ) (K0 := K0) (B := B) hφ)
+  obtain ⟨n', v, hv⟩ :=
+    Matrix.posSemidef_iff_eq_sum_vecMulVec.1 (gramLim_psd (mat := mat) (σ := σ) (K0 := K0) (B := B) hφ)
   refine ⟨n', v, fun a d => ?_⟩
   have := congrFun (congrFun hv a) d
   simpa [gram, Matrix.sum_apply, Matrix.vecMulVec_apply] using this.symm

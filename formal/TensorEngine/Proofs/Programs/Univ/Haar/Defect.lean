@@ -4,7 +4,7 @@
    `gram_dev_le`); Gram-Schmidt is stable (`norm_gramSchmidtNormed_sub_le`), so
    P(δ ≤ gsDefect (1/√n) A X) ≤ C/n with C depending only on δ and K (`defect_le`). -/
 import TensorEngine.Proofs.Programs.Univ.Haar.Coupling
-import TensorEngine.Proofs.Programs.Univ.Layered.Moment
+import TensorEngine.Proofs.Programs.Univ.Layered.Rows
 import TensorEngine.Proofs.Programs.Univ.Laws
 import TensorEngine.Proofs.Programs.Kernel
 
@@ -43,8 +43,8 @@ lemma integral_rowS_mul_sq_le {c : ℝ≥0} (hc : HasSubgaussianMGF id c γ) (X 
     (hX : ∀ b, ∑ j, X j b ^ 2 ≤ 1) (a b : Fin K) :
     Integrable (fun w => (rowS X w a * rowS X w b) ^ 2) (rowLaw γ n) ∧
       ∫ w, (rowS X w a * rowS X w b) ^ 2 ∂rowLaw γ n ≤ 48 * Real.exp (1 / 2) * c ^ 2 := by
-  have hint : ∀ b, Integrable (fun w => |rowS X w b| ^ 4) (rowLaw γ n) := fun b => by
-    simpa only [Real.norm_eq_abs] using ((hasSubgaussianMGF_rowS hc X b).memLp (4 : ℝ≥0)).integrable_norm_pow'
+  have hint : ∀ b, Integrable (fun w => |rowS X w b| ^ 4) (rowLaw γ n) := fun b =>
+    (hasSubgaussianMGF_rowS hc X b).integrable_abs_pow 4
   have hmom : ∀ b, ∫ w, |rowS X w b| ^ 4 ∂rowLaw γ n ≤ 48 * Real.exp (1 / 2) * c ^ 2 := fun b => by
     refine (integral_abs_pow_le (hasSubgaussianMGF_rowS hc X b) 4).trans ?_
     have hs : ((c * ∑ j, ‖X j b‖₊ ^ 2 : ℝ≥0) : ℝ) ≤ c := by

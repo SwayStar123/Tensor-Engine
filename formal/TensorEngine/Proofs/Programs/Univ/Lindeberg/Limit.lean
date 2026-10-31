@@ -2,10 +2,9 @@
    C^∞ function h with bounded derivatives of order ≤ 3 at the test average c_n differs by o(1) between the law family
    P and the Gaussian law (the Lindeberg comparison), then for PolySmooth ψ the test average converges in probability
    under P to the Gaussian limit. Proof: bump h = 1 - ρ around the limit, the Gaussian master theorem, Markov. -/
+import Mathlib.Analysis.Calculus.BumpFunction.FiniteDimension
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
-import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
 import TensorEngine.Proofs.Programs.Univ.PolySmooth
-import TensorEngine.Proofs.Programs.Univ.Lindeberg.Approx
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ContDiff ENNReal
@@ -25,7 +24,7 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} 
 
 lemma measurable_nonlin (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p) (k : ℕ) : Measurable (φ k) := by
   obtain ⟨L, p, h⟩ := hφ k
-  exact (pl_continuous h).measurable
+  exact h.continuous.measurable
 
 lemma measurable_testAvg (hφ : ∀ k, Measurable (φ k)) {ψ : (Fin K → ℝ) → ℝ} (hψ : Continuous ψ) (n : ℕ) :
     Measurable (testAvg mat tr σ φ K ψ n) :=
@@ -59,7 +58,8 @@ lemma exists_bump_deriv_bound {c : ℝ} (ρ : ContDiffBump c) :
       rw [iteratedDeriv_zero, abs_le]
       constructor <;> linarith [ρ.nonneg' x, ρ.le_one (x := x)]
     | succ j =>
-      obtain ⟨C, hC⟩ := (ρ.contDiff.continuous_iteratedFDeriv (m := j + 1) (n := ∞) (by simp)).norm.bounded_above_of_compact_support
+      obtain ⟨C, hC⟩ := (ρ.contDiff.continuous_iteratedFDeriv (m := j + 1) (n := ∞) (by
+        simp)).norm.bounded_above_of_compact_support
         (ρ.hasCompactSupport.iteratedFDeriv (j + 1)).norm
       refine ⟨C, fun x => ?_⟩
       rw [iteratedDeriv_const_sub (Nat.succ_pos j), iteratedDeriv_neg, abs_neg,

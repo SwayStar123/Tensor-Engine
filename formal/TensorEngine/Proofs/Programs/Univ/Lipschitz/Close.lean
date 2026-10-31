@@ -1,8 +1,8 @@
-/- Universality for Lipschitz nonlinearities (task 41, a2), step 2: quantitative closeness of two programs. For a program
-   with Lipschitz nonlinearities φ and a second program with nonlinearities φ' within δ of φ, uniformly, and any law of the
-   matrices under which `OpNormBoundC M C` holds: the summed mean squares of the G-var differences are at most
-   `δ² * closeT σ L C K + τ` with probability → 1, for every τ > 0 (`gvars_close_lip`, `Stab.gvars_msApprox` with the
-   input bound of `ms_input_le`). `avg_diff_lt`: the degree-1 test averages then differ by less than ε
+/- Universality for Lipschitz nonlinearities (task 41, a2), step 2: quantitative closeness of two programs. For a
+   program with Lipschitz nonlinearities φ and a second program with nonlinearities φ' within δ of φ, uniformly, and
+   any law of the matrices under which `OpNormBoundC M C` holds: the summed mean squares of the G-var differences are
+   at most `δ² * closeT σ L C K + τ` with probability → 1, for every τ > 0 (`gvars_close_lip`, `Stab.gvars_msApprox`
+   with the input bound of `ms_input_le`). `avg_diff_lt`: the degree-1 test averages then differ by less than ε
    whenever the mean squared norm is bounded; `msNorm_le`: the mean squared norm moves by at most twice the
    mean-square difference. -/
 import TensorEngine.Proofs.Programs.Degenerate.Bridge

@@ -7,10 +7,9 @@
      differs from the Gaussian one once a matrix is used transposed after a forward use. The test function is
      u₁² (pseudo-Lipschitz of degree 1, inside `netsor_layered_haar`'s test class), so only the layered hypothesis
      (the inputs of a matrix read only earlier matrices) is dropped. -/
-import TensorEngine.Proofs.Programs.Univ.Haar.Layered
-import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Transpose
-import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
+import TensorEngine.Proofs.Programs.Stability.Basic
+import TensorEngine.Proofs.Programs.Univ.Haar.Layered
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 open scoped Matrix

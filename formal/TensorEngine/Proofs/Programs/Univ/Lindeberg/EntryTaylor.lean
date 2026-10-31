@@ -49,7 +49,8 @@ theorem taylor2_integral_bound {f : ℝ → ℝ} (hf : ContDiff ℝ 3 f) (x : �
       continuous_const.mul hcont.abs
     rw [← intervalIntegral.integral_const_mul]
     refine (intervalIntegral.abs_integral_le_integral_abs zero_le_one).trans ?_
-    refine intervalIntegral.integral_mono_on zero_le_one (hc1.intervalIntegrable _ _) (hc2.intervalIntegrable _ _) fun θ hθ => ?_
+    refine intervalIntegral.integral_mono_on zero_le_one (hc1.intervalIntegrable _ _) (hc2.intervalIntegrable _ _)
+      fun θ hθ => ?_
     rw [abs_mul, abs_of_nonneg (by positivity)]
     have : (x - θ * x) ^ 2 = x ^ 2 * (1 - θ) ^ 2 := by ring
     rw [this]

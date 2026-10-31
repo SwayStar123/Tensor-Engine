@@ -1,10 +1,9 @@
 /- Tightness of the row moments of a block (task 41). A convergent sequence in probability is bounded in probability
-   (`cvp_tight`). If Σ_j ‖X_j(ω)‖² is bounded in probability, then so is the row average (1/n) Σ_i (1 + ‖rowS X (a_i)‖)^r
-   over the product of the block law and the sample law (conditional Markov inequality with the sub-Gaussian moment
-   bound `moment_wsum`). -/
+   (`cvp_tight`). If Σ_j ‖X_j(ω)‖² is bounded in probability, then so is the row average (1/n) Σ_i (1 + ‖rowS X
+   (a_i)‖)^r over the product of the block law and the sample law (conditional Markov inequality with the sub-Gaussian
+   moment bound `moment_wsum`). -/
 import TensorEngine.Proofs.Programs.Tight
 import TensorEngine.Proofs.Programs.Univ.Layered.Block
-import TensorEngine.Proofs.Programs.Univ.Lindeberg.Moment
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -58,7 +57,8 @@ lemma blockLaw_tail_le (hμ : Std μ) {c : NNReal} (hc : HasSubgaussianMGF id c 
   have hreal : (blockLaw μ n).real {a | T ≤ Z a} ≤ momentConst B r c * (1 + ∑ j, ‖X j‖ ^ 2) ^ r / T := by
     rw [le_div_iff₀ hT, mul_comm]
     exact hmark.trans hEZ
-  calc blockLaw μ n {a | T < Z a} ≤ blockLaw μ n {a | T ≤ Z a} := measure_mono fun a (ha : T < Z a) => (le_of_lt ha : T ≤ Z a)
+  calc blockLaw μ n {a | T < Z a} ≤ blockLaw μ n {a | T ≤ Z a} :=
+        measure_mono fun a (ha : T < Z a) => (le_of_lt ha : T ≤ Z a)
     _ = ENNReal.ofReal ((blockLaw μ n).real {a | T ≤ Z a}) := (ENNReal.ofReal_toReal (measure_ne_top _ _)).symm
     _ ≤ _ := ENNReal.ofReal_le_ofReal hreal
 

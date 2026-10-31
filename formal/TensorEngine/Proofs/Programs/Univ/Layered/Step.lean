@@ -3,10 +3,9 @@
    `stepLim` (the Gaussian average over the last block, with covariance the limit Gram matrix of its inputs). The
    rows of the last block are `Fin.append (prefix) (rowS X (a i))` (`gvarsR_block`), so `block_step` applies over the
    rest-of-matrices sample space, with the three hypotheses of that lemma supplied by the induction hypothesis. -/
-import TensorEngine.Proofs.Programs.ResampleLaw
-import TensorEngine.Proofs.Programs.Univ.Layered.Inputs
 import TensorEngine.Proofs.Programs.Univ.Layered.Append
-import TensorEngine.Proofs.Programs.Univ.Layered.Split
+import TensorEngine.Proofs.Programs.Univ.Layered.Block
+import TensorEngine.Proofs.Programs.Univ.Layered.Inputs
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -42,8 +41,8 @@ lemma exists_deriv_bounds {k : ℕ} {ψ : (Fin k → ℝ) → ℝ} (hψ : ContDi
       (∀ x, ‖iteratedFDeriv ℝ 2 ψ x‖ ≤ C2) ∧ (∀ x, ‖iteratedFDeriv ℝ 3 ψ x‖ ≤ C3) := by
   obtain ⟨C0, h0⟩ := hψ.continuous.bounded_above_of_compact_support hsupp
   obtain ⟨C1, h1⟩ := (hψ.continuous_fderiv (by norm_num)).bounded_above_of_compact_support (hsupp.fderiv ℝ)
-  obtain ⟨C2, h2⟩ := (hψ.continuous_iteratedFDeriv (by exact_mod_cast (by norm_num : 2 ≤ 3))).bounded_above_of_compact_support
-    (hsupp.iteratedFDeriv 2)
+  have hc2 := hψ.continuous_iteratedFDeriv (m := 2) (by exact_mod_cast (by norm_num : 2 ≤ 3))
+  obtain ⟨C2, h2⟩ := hc2.bounded_above_of_compact_support (hsupp.iteratedFDeriv 2)
   obtain ⟨C3, h3⟩ := (hψ.continuous_iteratedFDeriv le_rfl).bounded_above_of_compact_support (hsupp.iteratedFDeriv 3)
   exact ⟨C0, C1, C2, C3, fun x => by simpa using h0 x, h1, h2, h3⟩
 

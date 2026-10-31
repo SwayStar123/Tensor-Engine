@@ -1,9 +1,8 @@
 /- The inputs of the last block as functions of the prefix row (task 41): X_j b = (√n)⁻¹ · `inpFn b (R_j)` with
    `inpFn b r = σ_(K0+b) φ_(K0+b) (r padded)` pseudo-Lipschitz in r (layeredness). Gives the Gram matrix of X as a row
    average of PL test functions, and the bound Σ_j ‖X_j‖³ ≤ C n^(-1/2) · avg (1 + ‖R_j‖)^e. -/
-import TensorEngine.Proofs.Programs.Master
-import TensorEngine.Proofs.Programs.Univ.Layered.Block
 import TensorEngine.Proofs.Programs.Univ.Layered.Decomp
+import TensorEngine.Proofs.Programs.Univ.Layered.Interp
 
 open MeasureTheory Filter Topology
 
@@ -64,7 +63,8 @@ lemma exists_inpFn_growth (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) (K0
     pow_le_pow_right₀ (by linarith [norm_nonneg r])
       (Finset.single_le_sum (f := fun b : Fin B => p b + 1) (fun _ _ => Nat.zero_le _) (Finset.mem_univ b))
   have hg : |inpFn σ φ K0 b 0| + |L b| ≤ ∑ b : Fin B, (|inpFn σ φ K0 b 0| + |L b|) :=
-    Finset.single_le_sum (f := fun b : Fin B => |inpFn σ φ K0 b 0| + |L b|) (fun _ _ => by positivity) (Finset.mem_univ b)
+    Finset.single_le_sum (f := fun b : Fin B => |inpFn σ φ K0 b 0| + |L b|) (fun _ _ => by positivity)
+      (Finset.mem_univ b)
   exact mul_le_mul hg hp (by positivity) (le_trans (by positivity) hg)
 
 lemma inpX_eq_inpFn (hB : IsBlock mat φ K0 B m) (n : ℕ) (Ws : Idx M n → ℝ) (j : Fin n) (b : Fin B) :

@@ -4,8 +4,9 @@
    W while the row-γ entries are those of W', so `cavA` becomes a linear form of independent sub-Gaussian
    coordinates with coefficients fixed by W (`cavA_mix`): its moments are bounded by the cavity input's mean
    square, hence by powers of the operator-norm bound `Theta` (`cavA_moment_le`). -/
+import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
+import TensorEngine.Proofs.Programs.Univ.Cavity.Det
 import TensorEngine.Proofs.Programs.Univ.Cavity.Theta
-import TensorEngine.Proofs.Programs.Univ.Layered.Moment
 
 open MeasureTheory ProbabilityTheory Filter Finset
 
@@ -36,7 +37,8 @@ theorem measurePreserving_mix (μ : Measure ℝ) [IsProbabilityMeasure μ] (T : 
   refine ⟨measurable_mix T, (Measure.pi_eq fun s hs => ?_).symm⟩
   rw [Measure.map_apply (measurable_mix T) (MeasurableSet.univ_pi hs)]
   have hpre : (fun p : (Idx M n → ℝ) × (Idx M n → ℝ) => mix T p.1 p.2) ⁻¹' Set.univ.pi s
-      = Set.univ.pi (fun e => if T e then Set.univ else s e) ×ˢ Set.univ.pi (fun e => if T e then s e else Set.univ) := by
+      = Set.univ.pi (fun e => if T e then Set.univ else s e) ×ˢ
+        Set.univ.pi (fun e => if T e then s e else Set.univ) := by
     ext ⟨W, W'⟩
     simp only [Set.mem_preimage, Set.mem_pi, Set.mem_univ, true_implies, Set.mem_prod, mix]
     constructor
@@ -49,43 +51,6 @@ theorem measurePreserving_mix (μ : Measure ℝ) [IsProbabilityMeasure μ] (T : 
   rw [hpre, Measure.prod_prod, iidLaw, Measure.pi_pi, Measure.pi_pi, ← Finset.prod_mul_distrib]
   refine Finset.prod_congr rfl fun e _ => ?_
   by_cases he : T e <;> simp [he]
-
-/-! ### A linear form of the entries -/
-
-section Form
-
-variable {μ : Measure ℝ} [IsProbabilityMeasure μ] {c : NNReal}
-
-/-- A linear form in distinct entries of an iid sub-Gaussian family is sub-Gaussian, proxy c Σ a². -/
-lemma hasSubgaussianMGF_form (hc : HasSubgaussianMGF id c μ) (e : Fin n → Idx M n) (he : Function.Injective e)
-    (a : Fin n → ℝ) :
-    HasSubgaussianMGF (fun W : Idx M n → ℝ => ∑ β, a β * W (e β)) (c * ∑ β, ‖a β‖₊ ^ 2) (iidLaw μ M n) := by
-  have hcoord : ∀ k : Idx M n, HasSubgaussianMGF (fun W : Idx M n → ℝ => W k) c (iidLaw μ M n) := fun k =>
-    HasSubgaussianMGF.of_map (c := c) (X := id) (Y := fun W : Idx M n → ℝ => W k)
-      (measurable_pi_apply k).aemeasurable
-      (by rwa [iidLaw, (measurePreserving_eval (fun _ : Idx M n => μ) k).map_eq])
-  have hind : iIndepFun (fun (β : Fin n) (W : Idx M n → ℝ) => a β * W (e β)) (iidLaw μ M n) := by
-    have h := (iIndepFun_pi (μ := fun _ : Idx M n => μ) (X := fun _ (x : ℝ) => x)
-      fun _ => aemeasurable_id).precomp he
-    exact h.comp (fun β x => a β * x) fun β => measurable_const.mul measurable_id
-  have := HasSubgaussianMGF.sum_of_iIndepFun hind (s := univ) fun β _ => (hcoord (e β)).const_mul (a β)
-  have hv : (c * ∑ β, ‖a β‖₊ ^ 2 : NNReal) = ∑ β, ⟨a β ^ 2, sq_nonneg _⟩ * c := by
-    refine NNReal.eq ?_
-    simp only [NNReal.coe_mul, NNReal.coe_sum, NNReal.coe_pow, coe_nnnorm, Real.norm_eq_abs, sq_abs, mul_sum]
-    exact sum_congr rfl fun i _ => mul_comm _ _
-  rw [hv]
-  simpa only [mul_comm] using this
-
-/-- Moments of such a linear form. -/
-lemma integral_form_pow_le (hc : HasSubgaussianMGF id c μ) (e : Fin n → Idx M n) (he : Function.Injective e)
-    (a : Fin n → ℝ) (q : ℕ) :
-    Integrable (fun W : Idx M n → ℝ => |∑ β, a β * W (e β)| ^ q) (iidLaw μ M n)
-      ∧ ∫ W, |∑ β, a β * W (e β)| ^ q ∂iidLaw μ M n
-        ≤ 2 * q.factorial * Real.exp (1 / 2) * Real.sqrt (c * ∑ β, ‖a β‖₊ ^ 2) ^ q := by
-  have h := hasSubgaussianMGF_form (M := M) hc e he a
-  exact ⟨by simpa only [Real.norm_eq_abs] using (h.memLp (q : NNReal)).integrable_norm_pow', integral_abs_pow_le h q⟩
-
-end Form
 
 /-! ### Integrating through the mix -/
 
@@ -207,11 +172,13 @@ theorem cavA_moment_le (hc : HasSubgaussianMGF id c μ) (hL : ∀ k u v, |φ k u
     calc ∑ β, a β ^ 2 = σ k ^ 2 * ((∑ β, xv mat tr σ φ k (cav γ W) β ^ 2) / n) := by
           simp only [ha, mul_pow, div_pow, Real.sq_sqrt (Nat.cast_nonneg n), ← sum_div, ← mul_sum]
       _ ≤ _ := mul_le_mul_of_nonneg_left hdiv (sq_nonneg _)
-  have hform := integral_form_pow_le (M := M) hc (entryT mat tr k γ) (entryT_injective k γ) a q
+  have hform : HasSubgaussianMGF (fun W : Idx M n → ℝ => ∑ β, a β * W (entryT mat tr k γ β))
+      (c * ∑ β, ‖a β‖₊ ^ 2) (iidLaw μ M n) :=
+    hasSubgaussianMGF_form (ν := fun _ : Idx M n => μ) (fun _ => hc) (entryT_injective k γ) a
   have e : (fun W' : Idx M n → ℝ => |cavA mat tr σ φ k γ (mix (Border γ) W W')| ^ q)
       = fun W' => |∑ β, a β * W' (entryT mat tr k γ β)| ^ q := funext fun W' => by rw [cavA_mix]
   simp only [e]
-  refine ⟨hform.1, hform.2.trans ?_⟩
+  refine ⟨hform.integrable_abs_pow q, (integral_abs_pow_le hform q).trans ?_⟩
   have h2 : (c : ℝ) * ∑ β, a β ^ 2 ≤ (Real.sqrt (c * (σ k ^ 2 * cx)) * Theta C₀ n W ^ k) ^ 2 := by
     rw [mul_pow, Real.sq_sqrt (by positivity), ← pow_mul, mul_comm k 2]
     calc (c : ℝ) * ∑ β, a β ^ 2 ≤ c * (σ k ^ 2 * (cx * Theta C₀ n W ^ (2 * k))) :=

@@ -1,4 +1,5 @@
-/- Universality of the Tensor Programs master theorem beyond Gaussian initialization (task 41): definitions. Literature: `docs/papers/nongaussian_tp.md`.
+/- Universality of the Tensor Programs master theorem beyond Gaussian initialization (task 41): definitions.
+   Literature: `docs/papers/nongaussian_tp.md`.
 
    Width n, M square n × n matrices whose entries are drawn from a law on ℝ (mean 0, variance 1), used with the
    factor 1/√n exactly as in the Gaussian theorems (`gvarsT`, `gvarsR`). The Gaussian law is `iidLaw (gaussianReal 0

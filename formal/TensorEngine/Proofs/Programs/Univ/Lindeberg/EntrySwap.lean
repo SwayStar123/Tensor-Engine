@@ -2,7 +2,6 @@
    `κ` is dominated by `√n^{-3} ∫₀¹ |κ-entry|³ |∂³_κ F| (scaleAt κ θ ·) dθ` (`lineRem_le`). For two standardised
    entry laws in the class, swapping the law of entry κ then changes `E F` by at most `(m 6 + C) / (2 n² √n)`
    (`swap_step`), given the L² bound `C / n²` on `∂³_κ F` under every product law of the class (`hcubic`). -/
-import TensorEngine.Proofs.Programs.Univ.Apriori.Deriv
 import TensorEngine.Proofs.Programs.Univ.Apriori.Update
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.EntryTaylor
 
@@ -108,8 +107,9 @@ theorem integral_lineRem (hF : ContDiff ℝ ∞ F) {B : ℝ} (hB : ∀ W, |F W| 
     ∫ x, lineRem F κ W x ∂ρ = ∫ x, F (Function.update W κ x) ∂ρ
       - (F (Function.update W κ 0) + iteratedDeriv 2 (fun y => F (Function.update W κ y)) 0 / 2) := by
   have := hρ.prob
-  exact integral_sub_quadratic hρ hv (Integrable.of_bound (C := B) (contDiff_line hF κ W).continuous.aestronglyMeasurable
-    (ae_of_all _ fun x => by simpa using hB _)) _ _ _
+  exact integral_sub_quadratic hρ hv
+    (Integrable.of_bound (C := B) (contDiff_line hF κ W).continuous.aestronglyMeasurable
+      (ae_of_all _ fun x => by simpa using hB _)) _ _ _
 
 /-- One law's share of the swap: the integral of the remainder is bounded by the cubic weight under that law. -/
 theorem norm_integral_lineRem_le (hn : 1 ≤ n) (hF : ContDiff ℝ ∞ F) (κ : Idx M n) (W : Idx M n → ℝ) :
@@ -207,9 +207,9 @@ theorem lintegral_cubic_le (hn : 1 ≤ n) (hF : ContDiff ℝ ∞ F) (hν : ∀ e
     have hmeas : Measurable fun w : Idx M n → ℝ => ENNReal.ofReal (n / 2 * spd [κ, κ, κ] F w ^ 2) :=
       ENNReal.measurable_ofReal.comp (Continuous.measurable (by have := hSc; fun_prop))
     have hsc : Measurable (scaleAt κ θ : (Idx M n → ℝ) → _) := (contDiff_scaleAt κ θ).continuous.measurable
-    calc _ = ∫⁻ w, ENNReal.ofReal (n / 2 * spd [κ, κ, κ] F w ^ 2) ∂(prodLaw (Function.update ν κ ρ)).map (scaleAt κ θ) :=
-          (lintegral_map hmeas hsc).symm
-      _ = ∫⁻ w, ENNReal.ofReal (n / 2 * spd [κ, κ, κ] F w ^ 2) ∂prodLaw νs := by rw [← hmap]; rfl
+    calc _ = ∫⁻ w, ENNReal.ofReal (n / 2 * spd [κ, κ, κ] F w ^ 2)
+            ∂(prodLaw (Function.update ν κ ρ)).map (scaleAt κ θ) := (lintegral_map hmeas hsc).symm
+      _ = ∫⁻ w, ENNReal.ofReal (n / 2 * spd [κ, κ, κ] F w ^ 2) ∂prodLaw νs := by rw [← hmap]
       _ ≤ ENNReal.ofReal (C / (2 * n)) := by
         obtain ⟨hI, hle⟩ := hcubic _ hν'' κ
         have hI' : Integrable (fun w => n / 2 * spd [κ, κ, κ] F w ^ 2) (prodLaw νs) := by

@@ -63,8 +63,8 @@ end Structure
 
 /-! ### Examples: feed-forward programs
 
-Instructions come in blocks of B: matrix l (of L) is used by the instructions lB, ..., lB + B - 1 (one use per input of a
-batch of B). -/
+Instructions come in blocks of B: matrix l (of L) is used by the instructions lB, ..., lB + B - 1 (one use per input
+of a batch of B). -/
 
 /-- The matrix of instruction k when each matrix is used by B consecutive instructions. -/
 def blockMat (L B : ℕ) [NeZero L] (k : ℕ) : Fin L := Fin.ofNat L (k / B)

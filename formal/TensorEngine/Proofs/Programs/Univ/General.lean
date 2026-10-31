@@ -6,7 +6,6 @@
    entries with all moments finite), `netsor_general_master_univ_subG` (sub-Gaussian), `master_univ_mix` (the matrices
    in S iid μ, the others Gaussian). -/
 import TensorEngine.Proofs.Programs.Univ.Backprop.Bound
-import TensorEngine.Proofs.Programs.Univ.Laws
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Entry
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Master
 import TensorEngine.Proofs.Programs.Univ.Mix

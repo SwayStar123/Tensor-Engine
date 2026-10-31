@@ -4,9 +4,8 @@
    g^k_α = σ_k Σ_β eff α β x^k_β. Here: how `cav` acts on `eff`, that an operator-norm bound passes to the cavity
    (zeroing a row and column is a compression), row / column norms of a bounded matrix, and the two Lipschitz
    estimates for the inputs of an instruction. -/
-import TensorEngine.Proofs.Programs.Univ.OpNorm
-import TensorEngine.Proofs.Programs.Univ.Apriori.Program
 import TensorEngine.Proofs.Programs.Stability.Transfer
+import TensorEngine.Proofs.Programs.Univ.Apriori.Program
 
 open Finset
 
@@ -159,7 +158,8 @@ lemma sq_xv_le (hL : ∀ u v, |φ k u - φ k v| ≤ L * ‖u - v‖) (W : Idx M 
     linarith
   calc _ = |xv mat tr σ φ k W β| ^ 2 := (sq_abs _).symm
     _ ≤ (|φ k 0| + |L * ‖gvarsT mat tr σ φ n k W β‖|) ^ 2 := pow_le_pow_left₀ (abs_nonneg _) h3 2
-    _ ≤ 2 * |φ k 0| ^ 2 + 2 * |L * ‖gvarsT mat tr σ φ n k W β‖| ^ 2 := by nlinarith [sq_nonneg (|φ k 0| - |L * ‖gvarsT mat tr σ φ n k W β‖|)]
+    _ ≤ 2 * |φ k 0| ^ 2 + 2 * |L * ‖gvarsT mat tr σ φ n k W β‖| ^ 2 := by
+        nlinarith [sq_nonneg (|φ k 0| - |L * ‖gvarsT mat tr σ φ n k W β‖|)]
     _ = 2 * φ k 0 ^ 2 + 2 * L ^ 2 * ‖gvarsT mat tr σ φ n k W β‖ ^ 2 := by
         rw [sq_abs, sq_abs, mul_pow]
         ring

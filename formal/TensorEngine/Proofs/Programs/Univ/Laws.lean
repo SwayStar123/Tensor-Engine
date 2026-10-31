@@ -2,6 +2,7 @@
    mean-zero law is sub-Gaussian (Hoeffding), every bounded law standardises to a `Std` `SubG` law with the Gaussian's
    variance, sub-Gaussian laws have all moments, and shrinking the entries keeps the Setup J.2 class `InClass`. -/
 import TensorEngine.Proofs.Programs.Univ.Defs
+import TensorEngine.Proofs.Programs.Univ.SubGaussian
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -13,9 +14,7 @@ theorem matsLaw_eq_iidLaw (M n : ℕ) : matsLaw M n = iidLaw (gaussianReal 0 1) 
 
 /-! ### The Gaussian -/
 
-theorem subG_gaussian : SubG (gaussianReal 0 1) :=
-  ⟨1, ⟨fun t => by simpa using integrable_exp_mul_gaussianReal (μ := 0) (v := 1) t,
-    fun t => by simp [mgf_id_gaussianReal]⟩⟩
+theorem subG_gaussian : SubG (gaussianReal 0 1) := ⟨1, hasSubgaussianMGF_gaussian⟩
 
 theorem std_gaussian : Std (gaussianReal 0 1) where
   prob := inferInstance
@@ -37,23 +36,13 @@ theorem subG_of_bounded {μ : Measure ℝ} {a b : ℝ} [IsProbabilityMeasure μ]
 theorem SubG.integrable_abs_pow {μ : Measure ℝ} [IsProbabilityMeasure μ] (h : SubG μ) (k : ℕ) :
     Integrable (fun x => |x| ^ k) μ := by
   obtain ⟨c, hc⟩ := h
-  simpa using (hc.memLp k).integrable_norm_pow'
+  exact hc.integrable_abs_pow k
 
 /-- Scaling the entries by θ scales the sub-Gaussian proxy by θ². -/
 theorem hasSubgaussianMGF_map_mul {ν : Measure ℝ} {c : NNReal} (θ : ℝ) (h : HasSubgaussianMGF id c ν) :
     HasSubgaussianMGF id (⟨θ ^ 2, sq_nonneg θ⟩ * c) (ν.map (θ * ·)) := by
   rw [HasSubgaussianMGF.id_map_iff (by fun_prop)]
   exact h.const_mul θ
-
-/-- Shrinking the entries (θ ∈ [0, 1]) keeps the proxy. -/
-theorem hasSubgaussianMGF_map_mul_of_le {ν : Measure ℝ} {c : NNReal} {θ : ℝ} (hθ : θ ∈ Set.Icc (0 : ℝ) 1)
-    (h : HasSubgaussianMGF id c ν) : HasSubgaussianMGF id c (ν.map (θ * ·)) := by
-  have h' := hasSubgaussianMGF_map_mul θ h
-  refine ⟨h'.integrable_exp_mul, fun t => (h'.mgf_le t).trans ?_⟩
-  have : (⟨θ ^ 2, sq_nonneg θ⟩ * c : NNReal) ≤ c := by
-    refine mul_le_of_le_one_left zero_le ?_
-    exact_mod_cast pow_le_one₀ hθ.1 hθ.2
-  gcongr
 
 theorem SubG.map_mul {ν : Measure ℝ} (θ : ℝ) (h : SubG ν) : SubG (ν.map (θ * ·)) :=
   h.elim fun _ hc => ⟨_, hasSubgaussianMGF_map_mul θ hc⟩

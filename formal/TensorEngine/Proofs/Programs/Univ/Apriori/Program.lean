@@ -1,7 +1,8 @@
 /- Basic facts about the executed program `gvarsT` used by the a-priori moment bounds: the entry read by row α of
-   instruction k, the last coordinate and every coordinate as an explicit sum, prefix stability, dependence only on the first k
-   instructions, and smoothness in the matrix entries. -/
-import TensorEngine.Proofs.Programs.Univ.Defs
+   instruction k, the last coordinate and every coordinate as an explicit sum, prefix stability, dependence only on
+   the first k instructions, and smoothness in the matrix entries. -/
+import TensorEngine.OpsReal
+import TensorEngine.Proofs.Programs.Transpose.Defs
 
 open scoped ContDiff
 

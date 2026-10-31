@@ -1,13 +1,13 @@
 /- Universality of the Tensor Programs master theorem for Lipschitz nonlinearities (task 41, a2; Golikov–Yang Thm D.2).
-   `netsor_general_master_univ_lip`: every general NETSOR⊤ program (transposes, reuse) whose nonlinearities are Lipschitz
-   (relu, leaky relu, hard tanh, ...) converges, under iid sub-Gaussian standardised entries, to the Gaussian limit, for
-   degree-1 pseudo-Lipschitz test functions. Three-term argument: mollify each φ_k to a PolySmooth φ^δ within δ
-   (`Lipschitz/Mollify`); the two programs' test averages differ by `O(δ) + o(1)` under the entry law AND under the
-   Gaussian law (`Lipschitz/Close`, from `Stab.gvars_msApprox` with the operator-norm bounds `opNorm_tendsto_subG` and
-   `opNormBoundC_eight`); `netsor_general_master_univ_subG` (φ^δ, entry law) and `netsorGen_master_free` (Gaussian) then
-   give the limits, so the limits of φ and φ^δ differ by `O(δ)` and the claim follows as δ → 0. -/
+   `netsor_general_master_univ_lip`: every general NETSOR⊤ program (transposes, reuse) whose nonlinearities are
+   Lipschitz (relu, leaky relu, hard tanh, ...) converges, under iid sub-Gaussian standardised entries, to the
+   Gaussian limit, for degree-1 pseudo-Lipschitz test functions. Three-term argument: mollify each φ_k to a PolySmooth
+   φ^δ within δ (`Lipschitz/Mollify`); the two programs' test averages differ by `O(δ) + o(1)` under the entry law AND
+   under the Gaussian law (`Lipschitz/Close`, from `Stab.gvars_msApprox` with the operator-norm bounds
+   `opNorm_tendsto_subG` and `opNormBoundC_eight`); `netsor_general_master_univ_subG` (φ^δ, entry law) and
+   `netsorGen_master_free` (Gaussian) then give the limits, so the limits of φ and φ^δ differ by `O(δ)` and the claim
+   follows as δ → 0. -/
 import TensorEngine.Proofs.Programs.Univ.General
-import TensorEngine.Proofs.Programs.Univ.OpNorm
 import TensorEngine.Proofs.Programs.Univ.Lipschitz.Close
 import TensorEngine.Proofs.Programs.Univ.Lipschitz.Mollify
 

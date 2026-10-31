@@ -7,7 +7,6 @@
    `gauss_gram_lip`. -/
 import TensorEngine.Proofs.Programs.Univ.Layered.Interp
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Sum
-import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

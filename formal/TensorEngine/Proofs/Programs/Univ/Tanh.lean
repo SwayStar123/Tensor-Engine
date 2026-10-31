@@ -2,7 +2,7 @@
    with bounded derivatives of a coordinate is PolySmooth. -/
 import Mathlib.Analysis.Calculus.Deriv.Polynomial
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
-import TensorEngine.Proofs.Programs.Univ.Backprop.Defs
+import TensorEngine.Proofs.Programs.Univ.Defs
 
 open Polynomial
 open scoped ContDiff

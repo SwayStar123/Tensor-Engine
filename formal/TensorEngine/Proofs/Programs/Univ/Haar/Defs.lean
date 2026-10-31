@@ -4,10 +4,7 @@
    `gsCols` is measurable and equivariant under every orthogonal U (`gsCols_mul`); `haarLaw n` is the law of
    `gsCols G` for G with iid N(0, 1) entries (`gaussMat n`, which has independent N(0, I) columns:
    `gaussMat_eq_cols`). -/
-import Mathlib.Analysis.InnerProductSpace.GramSchmidtOrtho
-import Mathlib.Analysis.Matrix.MeasurableSpace
 import Mathlib.MeasureTheory.Function.SpecialFunctions.Inner
-import Mathlib.LinearAlgebra.UnitaryGroup
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
 
 open MeasureTheory ProbabilityTheory InnerProductSpace WithLp

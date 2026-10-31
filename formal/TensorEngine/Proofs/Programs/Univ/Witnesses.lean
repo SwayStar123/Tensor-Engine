@@ -22,8 +22,8 @@ theorem uniformLaw_prob {s : ℝ} (hs : 0 < s) : IsProbabilityMeasure (uniformLa
 /-- The mean over the uniform law is the normalised interval integral. -/
 theorem integral_uniformLaw {s : ℝ} (hs : 0 < s) (f : ℝ → ℝ) :
     ∫ x, f x ∂uniformLaw s = (2 * s)⁻¹ * ∫ x in (-s)..s, f x := by
-  rw [uniformLaw, ProbabilityTheory.cond, integral_smul_measure, Real.volume_Icc, intervalIntegral.integral_of_le (by linarith),
-    ← integral_Icc_eq_integral_Ioc]
+  rw [uniformLaw, ProbabilityTheory.cond, integral_smul_measure, Real.volume_Icc,
+    intervalIntegral.integral_of_le (by linarith), ← integral_Icc_eq_integral_Ioc]
   rw [ENNReal.toReal_inv, ENNReal.toReal_ofReal (by linarith), smul_eq_mul]
   ring_nf
 

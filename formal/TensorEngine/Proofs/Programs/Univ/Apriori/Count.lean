@@ -1,7 +1,6 @@
 /- SMC counting (task 41, Golikov-Yang I.4): `Σ_{f : Fin q → Fin n} n^{-|range f|} ≤ q!`, the resulting moment bound
    `E(Σ_β x_β)^q ≤ C q!` from the product-moment bound `C n^{-|range f|}`, and `2|range f| ≤ q + #{β : |f⁻¹ β| = 1}`. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Algebra.BigOperators.Fin
 
 open MeasureTheory
 
@@ -78,16 +77,18 @@ theorem sum_inv_pow_card_image_le {n : ℕ} (hn : 1 ≤ n) (q : ℕ) :
           push_cast
           exact mul_le_mul_of_nonneg_left ih (by positivity)
 
+/-- The power of a sum as the sum over all index tuples of the products. -/
+theorem sum_pow_eq_sum_prod {n : ℕ} {R : Type*} [CommSemiring R] (x : Fin n → R) (q : ℕ) :
+    (∑ β, x β) ^ q = ∑ f : Fin q → Fin n, ∏ l, x (f l) := by
+  rw [← Fin.prod_const, Finset.prod_univ_sum]
+  simp [Fintype.piFinset_univ]
+
 /-- A product-moment bound `C n^{-|range f|}` on every index tuple bounds the `q`-th moment of the sum by `C q!`. -/
 theorem integral_sum_pow_le {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} {n : ℕ} (hn : 1 ≤ n)
     (x : Fin n → Ω → ℝ) (q : ℕ) (C : ℝ) (hint : ∀ f : Fin q → Fin n, Integrable (fun ω => ∏ l, x (f l) ω) P)
     (h : ∀ f : Fin q → Fin n, |∫ ω, ∏ l, x (f l) ω ∂P| ≤ C * ((n : ℝ)⁻¹) ^ (Finset.univ.image f).card) :
     ∫ ω, (∑ β, x β ω) ^ q ∂P ≤ C * q.factorial := by
-  have hexp : ∀ ω, (∑ β, x β ω) ^ q = ∑ f : Fin q → Fin n, ∏ l, x (f l) ω := by
-    intro ω
-    rw [← Fin.prod_const, Finset.prod_univ_sum]
-    simp [Fintype.piFinset_univ]
-  simp_rw [hexp]
+  simp_rw [sum_pow_eq_sum_prod]
   rw [integral_finsetSum _ fun f _ => hint f]
   calc ∑ f : Fin q → Fin n, ∫ ω, ∏ l, x (f l) ω ∂P
       ≤ ∑ f : Fin q → Fin n, C * ((n : ℝ)⁻¹) ^ (Finset.univ.image f).card :=

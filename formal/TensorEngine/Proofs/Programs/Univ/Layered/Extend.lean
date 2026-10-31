@@ -3,9 +3,9 @@
    moments finite), and the row moments (1/n) Σ_i (1 + ‖row_i‖)^q are bounded in probability for every q. Then every
    pseudo-Lipschitz test (every degree) converges to its integral against the limit law. Route: the smooth cutoff
    approximation `exists_smooth_cutoff` with parameters chosen from the tightness bounds and the limit moments. -/
+import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Tight
-import TensorEngine.Proofs.Programs.Univ.Layered.Block
-import TensorEngine.Proofs.Programs.Univ.Lindeberg.PL
+import TensorEngine.Proofs.Programs.Univ.Lindeberg.Approx
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -88,9 +88,9 @@ theorem cvp_pl_of_smooth {E : Type*} [MeasurableSpace E] {ρ : Measure E} [IsPro
   refine ⟨fun n ω => (∑ i, g (row n ω i)) / n, ∫ e, g (Zlim e) ∂ρ, hsmooth g hg3 hgs, ?_, ?_⟩
   · -- the limit gap
     have hψi : Integrable (fun e => ψ (Zlim e)) ρ := by
-      refine ((hρ (p + 1)).const_mul (|ψ 0| + |L|)).mono' ((pl_continuous hψ).measurable.comp hZ).aestronglyMeasurable
+      refine ((hρ (p + 1)).const_mul (|ψ 0| + |L|)).mono' (hψ.continuous.measurable.comp hZ).aestronglyMeasurable
         (ae_of_all _ fun e => ?_)
-      simpa [Real.norm_eq_abs] using pl_growth hψ (Zlim e)
+      simpa [Real.norm_eq_abs] using hψ.growth (Zlim e)
     obtain ⟨C0, hC0⟩ := hg3.continuous.bounded_above_of_compact_support hgs
     have hgi : Integrable (fun e => g (Zlim e)) ρ :=
       Integrable.of_bound ((hg3.continuous.measurable.comp hZ).aestronglyMeasurable) C0
@@ -117,7 +117,8 @@ theorem cvp_pl_of_smooth {E : Type*} [MeasurableSpace E] {ρ : Measure E} [IsPro
         _ ≤ ε / 4 := hRa
     linarith
   · filter_upwards [hB1, hB2] with n h1 h2
-    refine le_trans (measure_mono fun ω hω => ?_) ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
+    refine le_trans (measure_mono fun ω hω => ?_)
+      ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
     by_contra hc
     simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt] at hc hω
     obtain ⟨hc1, hc2⟩ := hc

@@ -2,8 +2,8 @@
    Y n W γ is measurable in W and every absolute moment of Y n · γ under the iid law is integrable, with a bound uniform
    in n and the row γ. Closed under domination, sums, products (Cauchy–Schwarz: |XY|^q ≤ (|X|^2q + |Y|^2q) / 2),
    powers and constants. -/
+import Mathlib.MeasureTheory.Order.Group.Lattice
 import TensorEngine.Proofs.Programs.Univ.Defs
-import TensorEngine.Proofs.Programs.Univ.Lindeberg.Limit
 
 open MeasureTheory ProbabilityTheory Filter Finset
 

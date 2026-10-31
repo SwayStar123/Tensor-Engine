@@ -6,9 +6,10 @@
    Gaussian theorem), `msToZero_of_le_mul`. By induction every G-var difference → 0 in mean square
    (`msToZero_coupled`), and the averages of a degree-1 pseudo-Lipschitz test function transfer
    (`avg_limit_transfer`) from the Gaussian theorem. -/
-import TensorEngine.Proofs.Programs.Univ.Haar.Layered
-import TensorEngine.Proofs.Programs.Stability.Inputs
 import TensorEngine.Proofs.Programs.Degenerate.Special
+import TensorEngine.Proofs.Programs.Stability.Inputs
+import TensorEngine.Proofs.Programs.Univ.Haar.Defect
+import TensorEngine.Proofs.Programs.Univ.Haar.Layered
 
 open MeasureTheory ProbabilityTheory InnerProductSpace WithLp Filter Topology Finset
 open scoped ENNReal

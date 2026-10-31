@@ -3,10 +3,11 @@
    the blocks are bounded by C₀, and C₀ + 1 + Σ_e W_e² otherwise, a Frobenius bound), and for iid sub-Gaussian
    entries every power of it has an expectation bounded uniformly in n: the bad event has probability ≤ M (81 e^(-8))^n
    (`opNorm_bad_le_subG`), while on it Theta is polynomial in the entries. -/
-import TensorEngine.Proofs.Programs.Univ.Cavity.Det
-import TensorEngine.Proofs.Programs.Univ.Laws
-import TensorEngine.Proofs.Programs.Univ.Lindeberg.Limit
 import Mathlib.Algebra.Order.Chebyshev
+import Mathlib.MeasureTheory.Order.Group.Lattice
+import TensorEngine.Proofs.Programs.Univ.Cavity.Defs
+import TensorEngine.Proofs.Programs.Univ.Laws
+import TensorEngine.Proofs.Programs.Univ.OpNorm
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

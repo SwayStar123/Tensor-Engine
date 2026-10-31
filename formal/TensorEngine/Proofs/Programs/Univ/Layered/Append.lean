@@ -1,15 +1,9 @@
 /- Test functions of a concatenated row (task 41): for ψ on ℝ^(K0+B) and a fixed prefix r ∈ ℝ^K0, s ↦ ψ (r ⧺ s) is
    smooth with its derivatives (orders 1..N) bounded by those of ψ (the sup norm and the embedding s ↦ 0 ⧺ s of
    norm ≤ 1), and r ↦ ψ (r ⧺ s) is Lipschitz when ψ is. -/
-import Mathlib.Analysis.Calculus.ContDiff.Basic
-import Mathlib.Analysis.Calculus.FDeriv.Add
-import Mathlib.Analysis.Calculus.ContDiff.Operations
 import Mathlib.Analysis.Calculus.ContDiff.Bounds
-import Mathlib.Analysis.Calculus.ContDiff.Comp
-import Mathlib.Analysis.Calculus.FDeriv.Comp
-import TensorEngine.Proofs.Programs.Univ.Layered.Rows
-
-open MeasureTheory
+import Mathlib.Analysis.InnerProductSpace.Basic
+import Mathlib.Analysis.RCLike.Lemmas
 
 noncomputable section
 

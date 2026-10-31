@@ -4,7 +4,6 @@
    (`gvarsT_xM_momentFree`), so its arrays are good under `mixLaw μ S` with the Gaussian limit: the master theorem
    under the mixed law (`master_univ_mix`) and the Gaussian one (`netsorGen_master_free`) give the same limit, which
    `good_of_same_limit` identifies with the limit row map of `good_frozen`. -/
-import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
 import TensorEngine.Proofs.Programs.InProb.Prob
 import TensorEngine.Proofs.Programs.Univ.General

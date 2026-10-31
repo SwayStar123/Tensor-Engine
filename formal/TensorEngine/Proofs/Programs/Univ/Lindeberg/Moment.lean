@@ -1,9 +1,8 @@
 /- Lindeberg replacement (task 41), step 3: polynomial moments of a weighted sum of independent sub-Gaussian
    entries. `moment_wsum`: for independent entries w_j ~ ν j, each sub-Gaussian with proxy c, and X : Fin n → ℝ^B,
    E (1 + ‖Σ_j w_j X_j‖)^q ≤ K (1 + Σ_j ‖X_j‖²)^q with K = `momentConst B q c` (sup norm on ℝ^B). -/
-import Mathlib.Probability.Moments.SubGaussian
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Analysis.Complex.Exponential
+import TensorEngine.Proofs.Programs.Univ.SubGaussian
 
 open MeasureTheory ProbabilityTheory
 
@@ -21,50 +20,9 @@ lemma momentConst_nonneg (B q : ℕ) (c : NNReal) : 0 ≤ momentConst B q c := b
   unfold momentConst
   positivity
 
-lemma hasSubgaussianMGF_mono {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} {Z : Ω → ℝ} {c c' : NNReal}
-    (h : c ≤ c') (hZ : HasSubgaussianMGF Z c P) : HasSubgaussianMGF Z c' P := by
-  refine ⟨hZ.integrable_exp_mul, fun t => (hZ.mgf_le t).trans (Real.exp_le_exp.2 ?_)⟩
-  have := NNReal.coe_le_coe.2 h
-  gcongr
-
-section Sum
-
-variable {n : ℕ} {ν : Fin n → Measure ℝ} [∀ i, IsProbabilityMeasure (ν i)] {c : NNReal}
-
-/-- A linear form Σ a_j w_j of independent sub-Gaussian(c) entries is sub-Gaussian(s c) when Σ a_j² ≤ s. -/
-lemma hasSubgaussianMGF_linear (hν : ∀ i, HasSubgaussianMGF id c (ν i)) (a : Fin n → ℝ) {s : NNReal}
-    (hs : ∑ j, a j ^ 2 ≤ s) : HasSubgaussianMGF (fun w : Fin n → ℝ => ∑ j, a j * w j) (s * c) (Measure.pi ν) := by
-  have hcoord : ∀ k, HasSubgaussianMGF (fun w : Fin n → ℝ => w k) c (Measure.pi ν) := fun k => by
-    refine (HasSubgaussianMGF.of_map (Y := fun w : Fin n → ℝ => w k) (X := id)
-      (measurable_pi_apply k).aemeasurable ?_ :
-        HasSubgaussianMGF (id ∘ fun w : Fin n → ℝ => w k) c (Measure.pi ν))
-    rw [(measurePreserving_eval ν k).map_eq]
-    exact hν k
-  have hsum := HasSubgaussianMGF.sum_of_iIndepFun
-    (iIndepFun_pi (μ := ν) (X := fun k (x : ℝ) => a k * x) fun k => by fun_prop)
-    (c := fun k => (a k ^ 2).toNNReal * c) (s := Finset.univ) fun k _ =>
-      hasSubgaussianMGF_mono (le_of_eq (NNReal.eq (by
-        simp only [NNReal.coe_mul, Real.coe_toNNReal _ (sq_nonneg _)]
-        rfl))) ((hcoord k).const_mul (a k))
-  refine hasSubgaussianMGF_mono ?_ hsum
-  rw [← NNReal.coe_le_coe]
-  push_cast
-  rw [← Finset.sum_mul]
-  refine mul_le_mul_of_nonneg_right (le_trans (le_of_eq ?_) hs) c.2
-  exact Finset.sum_congr rfl fun j _ => Real.coe_toNNReal _ (sq_nonneg _)
-
-end Sum
-
 section Exp
 
 variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} {Z : Ω → ℝ} {c : NNReal}
-
-lemma exp_abs_le (z : ℝ) : Real.exp |z| ≤ Real.exp z + Real.exp (-z) := by
-  rcases abs_cases z with ⟨h, _⟩ | ⟨h, _⟩
-  · rw [h]
-    linarith [Real.exp_pos (-z)]
-  · rw [h]
-    linarith [Real.exp_pos z]
 
 lemma integrable_exp_abs_mul (hZ : HasSubgaussianMGF Z c P) (t : ℝ) :
     Integrable (fun ω => Real.exp |t * Z ω|) P := by
@@ -150,14 +108,16 @@ lemma continuous_wsum (X : Fin n → Fin B → ℝ) : Continuous (wsum X) :=
 lemma hasSubgaussianMGF_wsum (hν : ∀ i, HasSubgaussianMGF id c (ν i)) (X : Fin n → Fin B → ℝ) (b : Fin B) :
     HasSubgaussianMGF (fun w => wsum X w b) ((∑ j, ‖X j‖ ^ 2).toNNReal * c) (Measure.pi ν) := by
   have hS : 0 ≤ ∑ j, ‖X j‖ ^ 2 := Finset.sum_nonneg fun _ _ => sq_nonneg _
-  have := hasSubgaussianMGF_linear hν (fun j => X j b) (s := (∑ j, ‖X j‖ ^ 2).toNNReal) (by
-    rw [Real.coe_toNNReal _ hS]
-    refine Finset.sum_le_sum fun j _ => ?_
-    have := norm_le_pi_norm (X j) b
-    rw [Real.norm_eq_abs] at this
-    exact sq_le_sq' (by linarith [abs_nonneg (X j b), le_abs_self (X j b), neg_abs_le (X j b)]) (by
-      linarith [le_abs_self (X j b)]))
-  simpa [wsum, mul_comm] using this
+  have := hasSubgaussianMGF_form hν (e := id) Function.injective_id (fun j => X j b)
+  refine hasSubgaussianMGF_mono ?_ (by simpa only [wsum, mul_comm, id_eq] using this)
+  rw [← NNReal.coe_le_coe, mul_comm]
+  simp only [NNReal.coe_mul, NNReal.coe_sum, NNReal.coe_pow, coe_nnnorm, Real.norm_eq_abs, sq_abs,
+    Real.coe_toNNReal _ hS]
+  refine mul_le_mul_of_nonneg_right (Finset.sum_le_sum fun j _ => ?_) c.2
+  have := norm_le_pi_norm (X j) b
+  rw [Real.norm_eq_abs] at this
+  exact sq_le_sq' (by linarith [abs_nonneg (X j b), le_abs_self (X j b), neg_abs_le (X j b)]) (by
+    linarith [le_abs_self (X j b)])
 
 /-- **Moments of the weighted sum.** -/
 theorem moment_wsum (hν : ∀ i, HasSubgaussianMGF id c (ν i)) (q : ℕ) (X : Fin n → Fin B → ℝ) :

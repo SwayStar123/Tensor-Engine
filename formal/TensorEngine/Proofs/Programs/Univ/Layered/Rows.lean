@@ -1,8 +1,10 @@
 /- Conditional law of large numbers over the rows of one matrix (task 41), finite n. Given the inputs X_j ∈ ℝ^B
    (deterministic: the other matrices are fixed), row i of an n × n iid array has G-vars S_i = Σ_j W_ij X_j, independent
    across i. For row functions f_i with finite second moment, Chebyshev bounds the deviation of (1/n) Σ_i f_i(S_i)
-   from its mean by (ε n)⁻² Σ_i E f_i(S_i)². -/
+   from its mean by (ε n)⁻² Σ_i E f_i(S_i)². Each coordinate of S_i is sub-Gaussian when the entries are
+   (`hasSubgaussianMGF_rowS`). -/
 import TensorEngine.Proofs.Programs.Univ.Layered.Split
+import TensorEngine.Proofs.Programs.Univ.SubGaussian
 
 open MeasureTheory ProbabilityTheory
 
@@ -84,5 +86,13 @@ theorem rows_lln (X : Fin n → Fin B → ℝ) {f : Fin n → (Fin B → ℝ) �
   exact div_le_div_of_nonneg_right hvar (by positivity)
 
 end Law
+
+/-- Each coordinate b of the row G-vars is sub-Gaussian with proxy c Σ_j X_jb². -/
+lemma hasSubgaussianMGF_rowS {μ : Measure ℝ} [IsProbabilityMeasure μ] {c : NNReal} (hc : HasSubgaussianMGF id c μ)
+    (X : Fin n → Fin B → ℝ) (b : Fin B) :
+    HasSubgaussianMGF (fun w => rowS X w b) (c * ∑ j, ‖X j b‖₊ ^ 2) (rowLaw μ n) := by
+  have := hasSubgaussianMGF_form (ν := fun _ : Fin n => μ) (fun _ => hc) (e := id) Function.injective_id
+    (fun j => X j b)
+  simpa only [rowS, rowLaw, mul_comm, id_eq] using this
 
 end TensorEngine.Programs.Univ

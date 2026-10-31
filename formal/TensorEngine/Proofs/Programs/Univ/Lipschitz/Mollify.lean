@@ -1,11 +1,11 @@
-/- Universality for Lipschitz nonlinearities (task 41, a2), step 1: mollification. `exists_polySmooth_close`: a Lipschitz
-   function of k variables is within δ, uniformly on ℝ^k, of a PolySmooth function (convolution with a normalised smooth
-   bump of radius δ / (|L| + 1)). Every iterated derivative of the convolution of a compactly supported C^∞ kernel with
-   a function of polynomial growth is polynomially bounded (`convolution_iteratedFDeriv_le`, by induction on the order
-   with the kernel `fderiv ρ`). -/
+/- Universality for Lipschitz nonlinearities (task 41, a2), step 1: mollification. `exists_polySmooth_close`: a
+   Lipschitz function of k variables is within δ, uniformly on ℝ^k, of a PolySmooth function (convolution with a
+   normalised smooth bump of radius δ / (|L| + 1)). Every iterated derivative of the convolution of a compactly
+   supported C^∞ kernel with a function of polynomial growth is polynomially bounded (`convolution_iteratedFDeriv_le`,
+   by induction on the order with the kernel `fderiv ρ`). -/
 import Mathlib.Analysis.Calculus.BumpFunction.Convolution
 import Mathlib.Analysis.Calculus.ContDiff.Convolution
-import TensorEngine.Proofs.Programs.Univ.Apriori.PolyOps
+import TensorEngine.Proofs.Programs.Univ.Defs
 
 open MeasureTheory Metric
 open scoped ContDiff Convolution
@@ -103,8 +103,8 @@ theorem exists_polySmooth_close {f : (Fin k → ℝ) → ℝ} {L : ℝ} (hf : �
     nlinarith [norm_nonneg y, abs_nonneg (f 0), abs_nonneg L]
   have hρ : ContDiff ℝ ∞ (χ.normed volume) := χ.contDiff_normed
   have hρc : HasCompactSupport (χ.normed volume) := χ.hasCompactSupport_normed
-  refine ⟨(χ.normed volume ⋆[ContinuousLinearMap.lsmul ℝ ℝ, volume] f), ⟨hρc.contDiff_convolution_left _ hρ hfc.locallyIntegrable,
-    fun r => ?_⟩, fun u => ?_⟩
+  refine ⟨(χ.normed volume ⋆[ContinuousLinearMap.lsmul ℝ ℝ, volume] f),
+    ⟨hρc.contDiff_convolution_left _ hρ hfc.locallyIntegrable, fun r => ?_⟩, fun u => ?_⟩
   · obtain ⟨C, hC⟩ := convolution_iteratedFDeriv_le hfc (A := |f 0| + |L|) (by positivity) hgrow r
       (ContinuousLinearMap.lsmul ℝ ℝ) _ hρ hρc
     exact ⟨C, 1, hC⟩

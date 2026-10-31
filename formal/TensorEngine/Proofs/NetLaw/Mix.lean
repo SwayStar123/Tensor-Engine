@@ -8,7 +8,6 @@
 import TensorEngine.Proofs.NetLaw.Sgd
 import TensorEngine.Proofs.Programs.Univ.Layered.Split
 import TensorEngine.Proofs.Programs.Univ.MlpT
-import TensorEngine.Proofs.Programs.Univ.PolyComp
 import TensorEngine.Proofs.Programs.Univ.Tanh
 import TensorEngine.Proofs.Programs.Univ.Witnesses
 
@@ -92,7 +91,8 @@ lemma map_blockNetworkD_split (h0 : ∀ j, wU j ≠ w₀) (hv : wv ≠ w₀) :
         (fun Ws => blockNetworkD Ws w₀ wv wU) =
       ((blockLaw μ n).prod ((restLaw (gaussianReal 0 1) M n w₀).map (restRead w₀ wv wU))).map netEquiv := by
   have hf : (fun Ws : Idx M n → ℝ => blockNetworkD Ws w₀ wv wU) =
-      netEquiv ∘ Prod.map (id : (Fin n → Fin n → ℝ) → _) (restRead w₀ wv wU) ∘ splitEquiv w₀ := funext (blockNetworkD_eq_split h0 hv)
+      netEquiv ∘ Prod.map (id : (Fin n → Fin n → ℝ) → _) (restRead w₀ wv wU) ∘ splitEquiv w₀ :=
+    funext (blockNetworkD_eq_split h0 hv)
   have hr : Measurable (Prod.map (id : (Fin n → Fin n → ℝ) → _) (restRead (n := n) w₀ wv wU)) :=
     measurable_id.prodMap (measurable_restRead _ _ _)
   rw [hf, ← Measure.map_map netEquiv.measurable (hr.comp (splitEquiv w₀).measurable),

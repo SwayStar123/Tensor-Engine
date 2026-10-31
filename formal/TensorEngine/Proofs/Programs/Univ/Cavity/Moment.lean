@@ -4,8 +4,8 @@
    `cavA` (sub-Gaussian given the cavity program, `cavA_moment_le`) plus a remainder bounded by
    C Θ^(k+1) (1 + Σ_(s<k) |g^s_γ|) (`abs_gv_sub_cavA_le`), a product of arrays with bounded moments (`MomBdd`):
    the operator-norm bound Θ (`integral_theta_pow_le`) and the earlier G-vars of the same row. -/
-import TensorEngine.Proofs.Programs.Univ.Cavity.Mix
 import TensorEngine.Proofs.Programs.Univ.Cavity.Bdd
+import TensorEngine.Proofs.Programs.Univ.Cavity.Mix
 
 open MeasureTheory ProbabilityTheory Filter Finset
 

@@ -5,6 +5,7 @@
    remainder is the same problem with one singleton fewer for `Z` shrunk along that entry, a function evaluated at
    a law again in the class. -/
 import TensorEngine.Proofs.Programs.Univ.Apriori.Tame
+import TensorEngine.Proofs.Programs.Univ.Apriori.Update
 
 open MeasureTheory
 open scoped ContDiff

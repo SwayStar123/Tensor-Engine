@@ -2,8 +2,6 @@
    derivative, and the resulting growth bound |ψ u| ≤ A (1 + ‖u‖)^(p+3) of a C³ function on ℝ^B with
    ‖D³ψ‖ ≤ C (1 + ‖u‖)^p (the Taylor polynomial of degree 2 at 0 is an unconstrained constant). -/
 import Mathlib.Analysis.Calculus.Taylor
-import Mathlib.Analysis.Calculus.ContDiff.Operations
-import Mathlib.Analysis.Calculus.ContDiff.Basic
 import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
 
 open Set

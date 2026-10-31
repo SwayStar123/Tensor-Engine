@@ -2,9 +2,8 @@
    `exists_smooth_cutoff`: for ψ pseudo-Lipschitz (L, p) and δ ∈ (0, 1], R > 0 there is a C^∞ compactly supported g with
    |ψ u - g u| ≤ δ |L| 2^p (1 + ‖u‖)^p + (|ψ 0| + |L| + |L| 2^p) R⁻¹ (1 + ‖u‖)^(p+2). Mollification (Mathlib's
    `Continuous.exists_contDiff_dist_le_of_forall_mem_ball_dist_le`) followed by a smooth cutoff. -/
-import TensorEngine.Proofs.Programs.Univ.Lindeberg.Taylor
-import TensorEngine.Proofs.Limits.Defs
 import Mathlib.Analysis.Calculus.BumpFunction.SmoothApprox
+import TensorEngine.Proofs.Limits.Netsor
 
 open Metric
 
@@ -29,41 +28,11 @@ lemma pl_local_bound (hψ : PseudoLipschitz ψ L p) {x u : Fin B → ℝ} (h : �
         mul_le_mul_of_nonneg_right (mul_le_mul (le_abs_self L) hb (by positivity) (abs_nonneg L)) (norm_nonneg _)
     _ = ‖x - u‖ * (|L| * (2 + 2 * ‖u‖) ^ p) := by ring
 
-lemma pl_continuous (hψ : PseudoLipschitz ψ L p) : Continuous ψ := by
-  refine continuous_iff_continuousAt.2 fun u => Metric.continuousAt_iff.2 fun ε hε => ?_
-  set M := |L| * (2 + 2 * ‖u‖) ^ p
-  have hM : 0 ≤ M := by positivity
-  refine ⟨min 1 (ε / (M + 1)), by positivity, fun x hx => ?_⟩
-  rw [dist_eq_norm] at hx
-  rw [Real.dist_eq]
-  have h1 : ‖x - u‖ ≤ 1 := (hx.trans_le (min_le_left _ _)).le
-  refine (pl_local_bound hψ h1).trans_lt ?_
-  have h2 : ‖x - u‖ < ε / (M + 1) := hx.trans_le (min_le_right _ _)
-  rw [lt_div_iff₀ (by positivity)] at h2
-  nlinarith [norm_nonneg (x - u)]
-
-/-- Growth of a pseudo-Lipschitz function: |ψ u| ≤ (|ψ 0| + |L|) (1 + ‖u‖)^(p+1). -/
-lemma pl_growth (hψ : PseudoLipschitz ψ L p) (u : Fin B → ℝ) :
-    |ψ u| ≤ (|ψ 0| + |L|) * (1 + ‖u‖) ^ (p + 1) := by
-  have h := hψ u 0
-  simp only [norm_zero, add_zero, sub_zero] at h
-  have hu := norm_nonneg u
-  have hb : 1 ≤ 1 + ‖u‖ := by linarith
-  have h1 : L * (1 + ‖u‖) ^ p * ‖u‖ ≤ |L| * (1 + ‖u‖) ^ (p + 1) := by
-    calc L * (1 + ‖u‖) ^ p * ‖u‖ ≤ |L| * (1 + ‖u‖) ^ p * (1 + ‖u‖) := by
-          gcongr
-          · exact le_abs_self L
-          · linarith
-      _ = |L| * (1 + ‖u‖) ^ (p + 1) := by ring
-  have h2 : |ψ 0| ≤ |ψ 0| * (1 + ‖u‖) ^ (p + 1) := le_mul_of_one_le_right (abs_nonneg _) (one_le_pow₀ hb)
-  have := abs_sub_abs_le_abs_sub (ψ u) (ψ 0)
-  nlinarith
-
 lemma exists_smooth_cutoff (hψ : PseudoLipschitz ψ L p) {δ R : ℝ} (hδ : 0 < δ) (hδ1 : δ ≤ 1) (hR : 0 < R) :
     ∃ g : (Fin B → ℝ) → ℝ, ContDiff ℝ 3 g ∧ HasCompactSupport g ∧ ∀ u,
       |ψ u - g u| ≤ δ * (|L| * 2 ^ p) * (1 + ‖u‖) ^ p
         + (|ψ 0| + |L| + |L| * 2 ^ p) / R * (1 + ‖u‖) ^ (p + 2) := by
-  obtain ⟨f, hf, hdist⟩ := (pl_continuous hψ).exists_contDiff_dist_le_of_forall_mem_ball_dist_le hδ
+  obtain ⟨f, hf, hdist⟩ := hψ.continuous.exists_contDiff_dist_le_of_forall_mem_ball_dist_le hδ
   have hfψ : ∀ u, |f u - ψ u| ≤ δ * (|L| * (2 + 2 * ‖u‖) ^ p) := fun u => by
     have := hdist u (δ * (|L| * (2 + 2 * ‖u‖) ^ p)) fun x hx => by
       rw [Real.dist_eq]
@@ -96,7 +65,7 @@ lemma exists_smooth_cutoff (hψ : PseudoLipschitz ψ L p) {δ R : ℝ} (hδ : 0 
       refine (he1.trans ?_)
       have : 0 ≤ |L| * 2 ^ p * (1 + t) ^ p := by positivity
       nlinarith
-    have h2 := pl_growth hψ u
+    have h2 := hψ.growth u
     have h3 : |L| * 2 ^ p * (1 + t) ^ p ≤ |L| * 2 ^ p * (1 + t) ^ (p + 1) := by gcongr
     have := abs_sub_abs_le_abs_sub (f u) (ψ u)
     nlinarith [abs_nonneg (ψ 0), abs_nonneg L]

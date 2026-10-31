@@ -1,8 +1,8 @@
-/- Universality for Lipschitz nonlinearities, every test degree (task 41, a3). `netsor_general_master_univ_lip` gives the
-   degree-1 conclusion for iid sub-Gaussian standardised entries. The cavity coordinate moments
-   (`moment_gvarsT`) bound every empirical moment (1/n) Σ_i ‖G_i‖^m of the program's rows in expectation, hence in
-   probability (Markov), so the (p+1)-th powers of the rows are weakly empirically uniformly integrable
-   (`weakTailUI_of_bdd_moment`), and `convDeg_of_weakTailUI` lifts degree 1 to degree p. -/
+/- Universality for Lipschitz nonlinearities, every test degree (task 41, a3). `netsor_general_master_univ_lip` gives
+   the degree-1 conclusion for iid sub-Gaussian standardised entries. The cavity coordinate moments (`moment_gvarsT`)
+   bound every empirical moment (1/n) Σ_i ‖G_i‖^m of the program's rows in expectation, hence in probability (Markov),
+   so the (p+1)-th powers of the rows are weakly empirically uniformly integrable (`weakTailUI_of_bdd_moment`), and
+   `convDeg_of_weakTailUI` lifts degree 1 to degree p. -/
 import TensorEngine.Proofs.Programs.Univ.Lipschitz
 import TensorEngine.Proofs.Programs.Univ.Cavity.Moment
 import TensorEngine.Proofs.StableDegree.Upgrade

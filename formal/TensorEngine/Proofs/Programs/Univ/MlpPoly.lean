@@ -1,6 +1,6 @@
-/- The T-step SGD MLP program has PolySmooth input maps (task 41): `h1F`, `h2F`, `vF`, `d2F` and `tPhi` are PolySmooth in
-   the G-vars of the program whenever `act` and `act'` are, for any readout derivative `dl` and any step size, because
-   `dl` and the moments only enter as constants. -/
+/- The T-step SGD MLP program has PolySmooth input maps (task 41): `h1F`, `h2F`, `vF`, `d2F` and `tPhi` are PolySmooth
+   in the G-vars of the program whenever `act` and `act'` are, for any readout derivative `dl` and any step size,
+   because `dl` and the moments only enter as constants. -/
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 import TensorEngine.Proofs.Programs.Univ.PolyComp
 

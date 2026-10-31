@@ -9,11 +9,9 @@
    identifies the limit; row moments are tight (`Tail`); and `cvp_pl_of_smooth` extends to pseudo-Lipschitz tests. -/
 import TensorEngine.Proofs.NetLaw.Sym
 import TensorEngine.Proofs.Programs.Degenerate.Special
-import TensorEngine.Proofs.Programs.Univ.Laws
-import TensorEngine.Proofs.Programs.Univ.Layered.Step
+import TensorEngine.Proofs.Programs.Univ.Layered.Extend
 import TensorEngine.Proofs.Programs.Univ.Layered.Ref
 import TensorEngine.Proofs.Programs.Univ.Layered.Tail
-import TensorEngine.Proofs.Programs.Univ.Layered.Extend
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

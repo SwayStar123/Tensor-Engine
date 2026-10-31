@@ -120,12 +120,6 @@ section MainSum
 
 variable {z : Fin n → (Idx M n → ℝ) → ℝ}
 
-/-- The power of a sum as the sum over all index tuples of the products. -/
-theorem sum_pow_eq_sum_prod {R : Type*} [CommSemiring R] (x : Fin n → R) (q : ℕ) :
-    (∑ β, x β) ^ q = ∑ f : Fin q → Fin n, ∏ l, x (f l) := by
-  rw [← Fin.prod_const, Finset.prod_univ_sum]
-  simp [Fintype.piFinset_univ]
-
 /-- Each product of `Q` terms `(s/√n) W(κ_{f l}) z_{f l}` is a monomial times a product of the `z`. -/
 theorem prod_newcoord_term {Q : ℕ} (κ : Fin n → Idx M n) (s : ℝ) (f : Fin Q → Fin n) (W : Idx M n → ℝ) :
     ∏ l, s / Real.sqrt n * W (κ (f l)) * z (f l) W
@@ -214,15 +208,6 @@ theorem abs_pow_le_one_add (t : ℝ) (q : ℕ) : |t| ^ q ≤ 1 + t ^ (2 * q) := 
     have := pow_le_pow_right₀ h1.le (by omega : q ≤ 2 * q)
     linarith
 
-theorem momLe_add {P : Measure (Idx M n → ℝ)} [IsProbabilityMeasure P] {q : ℕ} {F G : (Idx M n → ℝ) → ℝ}
-    {B₁ B₂ : ℝ} (hF : Continuous F) (hG : Continuous G) (h₁ : MomLe P F q B₁) (h₂ : MomLe P G q B₂) :
-    MomLe P (fun W => F W + G W) q (3 ^ q * (1 + (B₁ + B₂))) := by
-  have h := MomLe.sum (P := P) (κ := Bool) (F := fun b => if b then F else G) (B := fun b => if b then B₁ else B₂)
-    (fun b => by cases b <;> simpa) fun b => by cases b <;> simpa
-  simp only [Fintype.sum_bool, Fintype.card_bool, ite_true, Bool.false_eq_true, ite_false, Nat.cast_ofNat] at h
-  convert h using 2
-  norm_num
-
 /-- **Golikov–Yang J.3, new coordinate.** If the nonlinear inputs `φ_k(G^k_β)` are tame, so is the next coordinate
     `g^k_α = (σ_k/√n) Σ_β W(κ_{αβ}) φ_k(G^k_β)`. -/
 theorem newcoord_tame {k : ℕ}
@@ -283,7 +268,7 @@ theorem newcoord_tame {k : ℕ}
     have hl : (es.length : ℝ) ≤ R := by exact_mod_cast hes
     simp only [Fintype.card_fin, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
     gcongr
-  exact momLe_add hcont (continuous_const.mul (continuous_finsetSum _ fun i _ => hRc i)) hT hR
+  exact MomLe.add hcont (continuous_const.mul (continuous_finsetSum _ fun i _ => hRc i)) hT hR
 
 end Newcoord
 

@@ -1,7 +1,7 @@
 /- Splitting the matrix family of a layered program (task 41): `iidLaw μ M n` is the product of the law of the n × n
    iid array of block m (`blockLaw`, written as n iid rows) and the law of the other entries (`restLaw`), by the
    measurable equivalence `splitEquiv` with inverse `join`. The same holds with the other entries iid ρ
-   (`measurePreserving_split_mix`); the integral, lintegral and measure forms are for `iidLaw`. -/
+   (`measurePreserving_split_mix`); `measure_split` is the measure form for `iidLaw`. -/
 import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Programs.Univ.Defs
 
@@ -108,23 +108,6 @@ theorem measurePreserving_split (m : Fin M) :
   simpa [prodLaw, iidLaw] using measurePreserving_split_mix μ μ m
 
 variable {μ}
-
-/-- Integral form: integrate the block m first (given the other matrices), then the rest. -/
-theorem integral_split (m : Fin M) {F : (Idx M n → ℝ) → ℝ} (hF : Integrable F (iidLaw μ M n)) :
-    ∫ W, F W ∂iidLaw μ M n = ∫ b, ∫ a, F (join m a b) ∂blockLaw μ n ∂restLaw μ M n m := by
-  have h := (measurePreserving_split (n := n) μ m).symm (splitEquiv m)
-  have hint : Integrable (fun p => F ((splitEquiv m).symm p)) ((blockLaw μ n).prod (restLaw μ M n m)) :=
-    (h.integrable_comp hF.aestronglyMeasurable).2 hF
-  rw [← h.integral_comp' (g := F), integral_prod_symm _ hint]
-  simp_rw [splitEquiv_symm_apply]
-
-/-- Lower integral form for a measurable `F ≥ 0`. -/
-theorem lintegral_split (m : Fin M) {F : (Idx M n → ℝ) → ENNReal} (hF : Measurable F) :
-    ∫⁻ W, F W ∂iidLaw μ M n = ∫⁻ b, ∫⁻ a, F (join m a b) ∂blockLaw μ n ∂restLaw μ M n m := by
-  have h := (measurePreserving_split (n := n) μ m).symm (splitEquiv m)
-  rw [← h.lintegral_comp_emb (splitEquiv m).symm.measurableEmbedding F, lintegral_prod_symm]
-  · simp_rw [splitEquiv_symm_apply]
-  · exact (hF.comp (splitEquiv m).symm.measurable).aemeasurable
 
 /-- A measurable event has probability E over the other matrices of its conditional probability over block m. -/
 theorem measure_split (m : Fin M) {S : Set (Idx M n → ℝ)} (hS : MeasurableSet S) :

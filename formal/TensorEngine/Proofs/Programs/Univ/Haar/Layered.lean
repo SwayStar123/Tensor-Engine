@@ -3,9 +3,10 @@
    program, which in a layered program read only the matrices < m (`inputs_congr`). Matrix by matrix
    (`measure_split`, `map_couple`) the coupled family is iid Haar (`map_coupled`), so the program on √n·O has the law
    of the program under `haarMats` (`haarMats_eq_map`). -/
-import TensorEngine.Proofs.Programs.Univ.Haar.Defect
-import TensorEngine.Proofs.Programs.Univ.Layered.Defs
 import TensorEngine.Proofs.Programs.ResampleLaw
+import TensorEngine.Proofs.Programs.Univ.Haar.Coupling
+import TensorEngine.Proofs.Programs.Univ.Layered.Defs
+import TensorEngine.Proofs.Programs.Univ.Layered.Split
 
 open MeasureTheory ProbabilityTheory WithLp Finset
 

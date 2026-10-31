@@ -42,9 +42,6 @@ theorem std_mix {μ : Measure ℝ} (hμ : Std μ) (S : Finset (Fin M)) {n : ℕ}
   split_ifs
   exacts [hμ, std_gaussian]
 
-theorem hasSubgaussianMGF_gaussian : HasSubgaussianMGF id 1 (gaussianReal 0 1) :=
-  ⟨fun t => by simpa using integrable_exp_mul_gaussianReal (μ := 0) (v := 1) t, fun t => by simp [mgf_id_gaussianReal]⟩
-
 /-- Sub-Gaussian μ: every matrix of `mixLaw`, scaled by 1/√n, has operator norm ≤ 8 √(max c 1) w.p. → 1. -/
 theorem opNormBound_mixLaw {μ : Measure ℝ} [IsProbabilityMeasure μ] {c : NNReal}
     (hμ : HasSubgaussianMGF id c μ) (S : Finset (Fin M)) : Stab.OpNormBound M (fun n => mixLaw μ S n) := by
@@ -59,7 +56,7 @@ theorem opNormBound_mixLaw {μ : Measure ℝ} [IsProbabilityMeasure μ] {c : NNR
   refine opNorm_bad_le_subG (c := max c 1) (ν := fun e : Idx M n => if e.1 ∈ S then μ else gaussianReal 0 1)
     (fun e => ?_) w
   split_ifs
-  · exact subG_mono (le_max_left _ _) hμ
-  · exact subG_mono (le_max_right _ _) hasSubgaussianMGF_gaussian
+  · exact hasSubgaussianMGF_mono (le_max_left _ _) hμ
+  · exact hasSubgaussianMGF_mono (le_max_right _ _) hasSubgaussianMGF_gaussian
 
 end TensorEngine.Programs.Univ

@@ -5,6 +5,7 @@
    `opNorm_bad_le_subG`: P(‖W_w / √n‖ > 8 √c) ≤ (81 e^(−8))^n, by the law-free net union bound
    `Stab.opNorm_bad_le_of_tail`; `opNorm_tendsto_subG`: this tends to 0 under iid entries (c = 0 is the zero law). -/
 import TensorEngine.Proofs.Programs.Univ.Defs
+import TensorEngine.Proofs.Programs.Univ.SubGaussian
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
@@ -15,29 +16,14 @@ namespace TensorEngine.Programs.Univ
 
 variable {M n : ℕ} {c : NNReal}
 
-lemma subG_mono {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {X : Ω → ℝ} {c' : NNReal}
-    (h : c' ≤ c) (hX : HasSubgaussianMGF X c' μ) : HasSubgaussianMGF X c μ := by
-  refine ⟨hX.integrable_exp_mul, fun t => (hX.mgf_le t).trans (Real.exp_le_exp.2 ?_)⟩
-  have := NNReal.coe_le_coe.2 h
-  gcongr
-
 /-- A linear form with Σ a_k² ≤ 1 of independent sub-Gaussian(c) coordinates is sub-Gaussian(c). -/
 lemma linear_subG {ν : Idx M n → Measure ℝ} [∀ e, IsProbabilityMeasure (ν e)]
     (hν : ∀ e, HasSubgaussianMGF id c (ν e)) (a : Idx M n → ℝ) (ha : ∑ k, a k ^ 2 ≤ 1) :
     HasSubgaussianMGF (fun Ws => ∑ k, a k * Ws k) c (prodLaw ν) := by
-  have hcoord : ∀ k, HasSubgaussianMGF (fun Ws : Idx M n → ℝ => Ws k) c (prodLaw ν) := fun k => by
-    refine (HasSubgaussianMGF.of_map (Y := fun Ws : Idx M n → ℝ => Ws k) (X := id)
-      (measurable_pi_apply k).aemeasurable ?_ : HasSubgaussianMGF (id ∘ fun Ws : Idx M n → ℝ => Ws k) c (prodLaw ν))
-    rw [prodLaw, (measurePreserving_eval ν k).map_eq]
-    exact hν k
-  have hsum := HasSubgaussianMGF.sum_of_iIndepFun
-    (iIndepFun_pi (μ := ν) (X := fun k (x : ℝ) => a k * x) fun k => by fun_prop)
-    (s := univ) fun k _ => (hcoord k).const_mul (a k)
-  refine subG_mono ?_ hsum
-  rw [← NNReal.coe_le_coe, NNReal.coe_sum]
-  refine (Finset.sum_le_sum fun i _ => (le_of_eq rfl : _ ≤ a i ^ 2 * c)).trans ?_
-  rw [← Finset.sum_mul]
-  exact mul_le_of_le_one_left c.2 ha
+  refine hasSubgaussianMGF_mono ?_ (hasSubgaussianMGF_form hν (e := id) Function.injective_id a)
+  rw [← NNReal.coe_le_coe]
+  simp only [NNReal.coe_mul, NNReal.coe_sum, NNReal.coe_pow, coe_nnnorm, Real.norm_eq_abs, sq_abs]
+  exact mul_le_of_le_one_right c.2 ha
 
 /-- Tail of the bilinear form uᵀ W_w v of independent sub-Gaussian(c) entries (trivial, bound 1, at c = 0). -/
 lemma bilinear_tail_subG {ν : Idx M n → Measure ℝ} [∀ e, IsProbabilityMeasure (ν e)]
