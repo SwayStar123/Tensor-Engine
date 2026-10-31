@@ -1,11 +1,9 @@
 /- The change rule `rules.delta` and its per-channel use (`deltaChannels`). Lean core only. -/
-import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
-import TensorEngine.Rules.Claims.BlockSoftmaxWeights
+import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.DeltaRuleStateBound
 import TensorEngine.Rules.Claims.DeltaRuleUnroll
 import TensorEngine.Rules.Claims.DepthmixSpreadWeights
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
-import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.DropoutForward
 import TensorEngine.Rules.Claims.DropoutNoise
 import TensorEngine.Rules.Claims.FixedSumAnnihilation
