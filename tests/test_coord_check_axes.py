@@ -1,9 +1,11 @@
-"""experiments/coord_check_axes.py and hdit_diffusion.py: the analysis on records of known slopes, the record schema,
-resumability, the refusal of undetermined rules, and a tiny real run of both arms."""
+"""experiments/coord_check_axes.py and hdit_diffusion.py: the analysis on records of known slopes and predictions, the
+record schema and provenance, resumability, the noise law, and a tiny real run of both arms against the engine's
+rules."""
 from __future__ import annotations
 
 import ast
 import dataclasses
+import json
 import math
 import pickle
 import types
@@ -12,63 +14,83 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from torch import nn
 
 import experiments.coord_check_axes as c
 import experiments.hdit_diffusion as hd
+import experiments.hf_transfer as hf
 import tensor_engine
-from tensor_engine import ADAM, Graph, Undetermined, derive, parameterize
+from tensor_engine import ADAM, Graph, Undetermined, derive, parameterize, validate
 
 TOLERANCE = c.EXPONENT_TOLERANCE
+NO_CODE = {"commit": "0" * 40, "dirty": False}
 
 
 def by_ratio(function, seeds=3):
     return {r: [function(r, s) for s in range(seeds)] for r in c.RATIOS}
 
 
-def records_of(arm, condition, delta, init_rms=None, stacks=("down",), seeds=3):
+def records_of(arm, condition, delta, init_rms=None, stacks=("down",), seeds=3, losses=(1.0,), settings=None,
+               tree=None):
     """Records (all ratios, ``seeds`` seeds) whose module values are ``delta[name](ratio, seed)``."""
-    return [{"schema": c.SCHEMA, "arm": arm, "condition": list(condition), "ratio": r, "seed": s, "steps": 1,
-             "lr": 1.0, "batch": 1, "axes": {}, "seconds": 2.0, "losses": [1.0], "stacks": list(stacks), "lrs": {},
+    return [{"schema": c.SCHEMA, "arm": arm, "condition": list(condition), "ratio": r, "seed": s, "axes": {},
+             "seconds": 2.0, "losses": list(losses), "stacks": list(stacks), "groups": {}, "param_rms": {},
+             "multipliers": {"parametrized": [], "free_factors": 0},
              "init_rms": {n: f(r, s) for n, f in (init_rms or {"m": lambda r, s: 1.0}).items()},
-             "delta": {n: f(r, s) for n, f in delta.items()}}
+             "delta": {n: f(r, s) for n, f in delta.items()},
+             "settings": settings or c.settings_of(), "code": {**NO_CODE, "tree": tree or c.tree_hash()}}
             for r in c.RATIOS for s in range(seeds)]
+
+
+def prediction_of(delta, init_rms=None, zero_delta=(), zero_init=()):
+    """A `Prediction` from {module: exponent} dicts (the init RMS of a module not named is predicted flat)."""
+    init = init_rms or {n: 0.0 for n in delta}
+    return c.Prediction({"delta": delta, "init_rms": {"m": 0.0, **init}},
+                        {"delta": set(zero_delta), "init_rms": set(zero_init)})
 
 
 # ---------------------------------------------------------------- slopes of known curves
 
 def test_constant_exponent_is_recovered_by_the_mean_the_seeds_and_the_last_doubling():
     fit = c.fit_module(by_ratio(lambda r, s: 3.0 * r ** 0.1))
-    assert fit.status == "fit" and fit.passes and not fit.noise_limited
+    assert fit.status == "fit" and fit.passes(0.0) and not fit.noise_limited(0.0)
     assert fit.slope == pytest.approx(0.1) and fit.last == pytest.approx(0.1)
     assert fit.seed_slopes == pytest.approx((0.1, 0.1, 0.1))
     steep = c.fit_module(by_ratio(lambda r, s: r ** -0.5))
-    assert steep.slope == pytest.approx(-0.5) and not steep.passes and not steep.noise_limited
+    assert steep.slope == pytest.approx(-0.5) and not steep.passes(0.0) and not steep.noise_limited(0.0)
+
+
+def test_a_fit_passes_against_the_prediction_not_against_zero():
+    fit = c.fit_module(by_ratio(lambda r, s: r ** -1.0))
+    assert fit.passes(-1.0) and fit.passes(-0.85) and not fit.passes(0.0) and not fit.passes(-0.7)
+    assert not fit.passes(None) and not fit.noise_limited(None)
 
 
 def test_flattening_transient_fails_on_the_mean_but_its_last_doubling_is_flat():
     # log2 values 0, -0.6, -0.8, -0.8 at ratios 1, 2, 4, 8: least-squares slope -1.3 / 5, last doubling 0
     fit = c.fit_module({r: [2.0 ** y] * 3 for r, y in zip(c.RATIOS, (0.0, -0.6, -0.8, -0.8))})
     assert fit.slope == pytest.approx(-0.26) and fit.last == pytest.approx(0.0, abs=1e-12)
-    assert not fit.passes and not fit.noise_limited
+    assert not fit.passes(0.0) and not fit.noise_limited(0.0)
 
 
-def test_seeds_straddling_the_threshold_are_noise_limited():
+def test_seeds_straddling_the_tolerance_band_of_the_prediction_are_noise_limited():
     # seed slopes 0, 0, 0.6: the seed-mean slope is 0.29 (fails), two seeds are inside the tolerance
     fit = c.fit_module(by_ratio(lambda r, s: r ** (0.6 if s == 2 else 0.0)))
     assert fit.slope == pytest.approx(0.290, abs=0.005)
-    assert not fit.passes and fit.noise_limited
+    assert not fit.passes(0.0) and fit.noise_limited(0.0)
     assert (min(fit.seed_slopes), max(fit.seed_slopes)) == pytest.approx((0.0, 0.6))
-    assert not c.fit_module(by_ratio(lambda r, s: r ** 0.5)).noise_limited
-    assert not c.fit_module(by_ratio(lambda r, s: r ** (0.05 * s))).noise_limited
+    assert not c.fit_module(by_ratio(lambda r, s: r ** 0.5)).noise_limited(0.0)
+    assert not c.fit_module(by_ratio(lambda r, s: r ** (0.05 * s))).noise_limited(0.0)
+    around = c.fit_module(by_ratio(lambda r, s: r ** (-1.0 if s == 2 else -0.4)))
+    assert around.noise_limited(-0.4) and around.noise_limited(-1.0) and not around.noise_limited(-0.7)
 
 
 def test_zero_and_non_finite_modules_are_not_fitted():
     assert c.fit_module(by_ratio(lambda r, s: 0.0)).status == "structural_zero"
-    assert not c.fit_module(by_ratio(lambda r, s: 0.0)).judged
     some = c.fit_module(by_ratio(lambda r, s: 0.0 if r == 8 else 1.0))
-    assert some.status == "zero_in_some_runs" and some.judged and not some.passes
+    assert some.status == "zero_in_some_runs" and not some.passes(0.0)
     broken = c.fit_module(by_ratio(lambda r, s: math.nan if s == 1 else 1.0))
-    assert broken.status == "non_finite" and not broken.passes
+    assert broken.status == "non_finite" and not broken.passes(0.0)
 
 
 def test_blocks_of_a_stack_pool_by_rms_under_one_name():
@@ -81,30 +103,94 @@ def test_blocks_of_a_stack_pool_by_rms_under_one_name():
     assert c.canonical("down.0", ["down"]) == "down.*" and c.canonical("downy.0", ["down"]) == "downy.0"
 
 
+def test_pooling_refuses_a_module_missing_from_some_runs():
+    records = records_of("engine", ("depth_mid",), {"a": lambda r, s: 1.0, "b": lambda r, s: 1.0})
+    del records[5]["delta"]["b"]
+    with pytest.raises(ValueError, match="module 'b' is missing from some of the 12 runs"):
+        c.pooled(records, "delta")
+    assert set(c.pooled(records, "init_rms")) == {"m"}
+
+
 # ---------------------------------------------------------------- the report
 
-def test_report_judges_the_engine_arm_and_lists_depth_scaled_failures():
-    delta = {"good": lambda r, s: r ** 0.05, "bad": lambda r, s: r ** -1.0, "dead": lambda r, s: 0.0}
-    lines = c.condition_lines("engine", ("depth_mid",), records_of("engine", ("depth_mid",), delta), {})
-    text = "\n".join(lines)
-    assert "3 modules, 1 structurally zero, 2 fitted, 1 fail" in text and "criterion: FAIL" in text
-    assert "failing, not depth-scaled: bad -1.00" in text and "dead" not in text.split("worst:")[1].split("\n")[0]
-    flagged = "\n".join(c.condition_lines("engine", ("depth_mid",), records_of("engine", ("depth_mid",), delta),
-                                          {"bad": "-1"}))
-    assert "failing: 1 (1 depth-scaled, 0 noise-limited); without depth-scaled: 0" in flagged
-    assert "criterion: FAIL; PASS without depth-scaled" in flagged and "bad -1.00" in flagged
-    assert "failing, not depth-scaled: none" in flagged
-    passing = "\n".join(c.condition_lines("engine", ("depth_mid",), records_of("engine", ("depth_mid",), {"good": delta["good"]}), {}))
-    assert "criterion: PASS" in passing
-    standard = "\n".join(c.condition_lines("standard", ("depth_mid",), records_of("standard", ("depth_mid",), delta), {}))
-    assert "criterion" not in standard
+def lines_of(arm, delta, prediction, standard=None, **kwargs):
+    records = records_of(arm, ("depth_mid",), delta, **kwargs)
+    return "\n".join(c.condition_lines(arm, ("depth_mid",), records, prediction, standard))
 
 
-def test_report_lists_noise_limited_modules_and_focus_slopes():
+def test_engine_arm_is_judged_against_the_predicted_exponent_of_each_module():
+    delta = {"good": lambda r, s: r ** 0.05, "branch": lambda r, s: r ** -1.0, "bad": lambda r, s: r ** -1.0}
+    prediction = prediction_of({"good": 0.0, "branch": -1.0, "bad": 0.0})
+    text = lines_of("engine", delta, prediction, records_of("standard", ("depth_mid",), delta))
+    assert "3 modules, 0 structurally zero, 3 fitted, 1 off the prediction by > 0.2" in text
+    assert "failing: 1 (0 noise-limited): bad -1.00 (predicted +0.00)" in text
+    assert "criterion: FAIL, 3 modules judged; failing change: bad (slope -1.00 vs predicted +0.00)" in text
+    assert "branch -1.00 (predicted -1.00)" in text.split("worst:")[1].split("\n")[0]
+    kept = {k: delta[k] for k in ("good", "branch")}
+    passing = lines_of("engine", kept, prediction_of({"good": 0.0, "branch": -1.0}),
+                       records_of("standard", ("depth_mid",), delta))
+    assert "criterion: PASS, 2 modules judged" in passing and "failing: 0 (0 noise-limited): none" in passing
+    standard = lines_of("standard", delta, prediction)
+    assert "criterion" not in standard and "failing:" not in standard and "1 off the prediction" in standard
+
+
+def test_a_change_where_the_engine_predicts_none_fails():
+    text = lines_of("engine", {"x": lambda r, s: 1.0}, prediction_of({"x": None}), records_of(
+        "standard", ("depth_mid",), {"x": lambda r, s: 1.0}))
+    assert "criterion: FAIL" in text and "x (slope +0.00 where the engine predicts no change)" in text
+
+
+def test_zero_modules_are_listed_and_must_be_predicted_and_zero_in_the_standard_arm():
+    zero = {"dead": lambda r, s: 0.0, "live": lambda r, s: 1.0}
+    live = {"dead": lambda r, s: 1.0, "live": lambda r, s: 1.0}
+    both = {"delta": {"dead": None, "live": 0.0}}
+    text = lines_of("engine", zero, prediction_of(both["delta"], zero_delta=["dead"]),
+                    records_of("standard", ("depth_mid",), zero), init_rms={"live": lambda r, s: 1.0})
+    assert "1 structurally zero" in text and "zero: dead" in text and "criterion: PASS, 2 modules judged" in text
+    unpredicted = lines_of("engine", zero, prediction_of(both["delta"]), records_of("standard", ("depth_mid",), zero),
+                           init_rms={"live": lambda r, s: 1.0})
+    assert "criterion: FAIL" in unpredicted and "change: dead (zero, not predicted by the engine)" in unpredicted
+    missing = lines_of("engine", zero, prediction_of(both["delta"], zero_delta=["dead"]),
+                       records_of("standard", ("depth_mid",), live), init_rms={"live": lambda r, s: 1.0})
+    assert "change: dead (zero, not zero in the standard arm)" in missing
+    alone = lines_of("engine", zero, prediction_of(both["delta"], zero_delta=["dead"]),
+                     init_rms={"live": lambda r, s: 1.0})
+    assert "change: dead (zero, not zero in the standard arm)" in alone
+
+
+def test_zero_init_rms_obeys_the_zero_check_and_the_other_slopes_are_descriptive():
+    delta = {"a": lambda r, s: 1.0}
+    init = {"a": lambda r, s: 0.0, "b": lambda r, s: r ** -0.5}
+    standard = records_of("standard", ("depth_mid",), delta, init_rms=init)
+    ok = lines_of("engine", delta, prediction_of({"a": 0.0}, {"a": 0.0, "b": -0.5}, zero_init=["a"]), standard,
+                  init_rms=init)
+    assert "criterion: PASS" in ok and "init rms: 2 modules, 1 structurally zero, 1 fitted, 0 off" in ok
+    off = lines_of("engine", delta, prediction_of({"a": 0.0}, {"a": 0.0, "b": 0.0}, zero_init=["a"]), standard,
+                   init_rms=init)
+    assert "criterion: PASS" in off and "init rms: 2 modules, 1 structurally zero, 1 fitted, 1 off" in off
+    unpredicted = lines_of("engine", delta, prediction_of({"a": 0.0}, {"a": 0.0, "b": -0.5}), standard, init_rms=init)
+    assert "criterion: FAIL" in unpredicted and "init rms: a (zero, not predicted by the engine)" in unpredicted
+
+
+def test_a_condition_with_no_judged_module_fails():
+    text = lines_of("engine", {}, prediction_of({}), records_of("standard", ("depth_mid",), {}))
+    assert "criterion: FAIL, 0 modules judged" in text and "no module judged" in text
+
+
+def test_modules_without_a_prediction_are_refused():
+    with pytest.raises(ValueError, match="no engine prediction for modules \\['extra'\\]"):
+        lines_of("engine", {"extra": lambda r, s: 1.0}, prediction_of({}))
+
+
+def test_report_lists_noise_limited_modules_diverged_runs_and_absent_focus_modules():
     delta = {"merge.proj": lambda r, s: r ** (0.6 if s == 2 else 0.0)}
-    text = "\n".join(c.condition_lines("engine", ("width_outer",), records_of("engine", ("width_outer",), delta), {}))
-    assert "noise-limited" in text and "failing: 1 (0 depth-scaled, 1 noise-limited)" in text
-    assert "focus: merge.proj +0.29 seeds [+0.00,+0.60] last +0.35" in text
+    text = lines_of("engine", delta, prediction_of({"merge.proj": 0.0}), losses=(1.0, math.nan))
+    assert "diverged runs (non-finite loss): r1 s0, r1 s1, r1 s2, r2 s0" in text and "r8 s2" in text
+    assert "failing: 1 (1 noise-limited): merge.proj +0.29 (predicted +0.00) seeds [+0.00,+0.60] last +0.35" in text
+    assert "focus: merge.proj +0.29 (predicted +0.00) seeds [+0.00,+0.60] last +0.35 noise-limited; " \
+           "split.proj absent; split absent" in text
+    healthy = lines_of("engine", delta, prediction_of({"merge.proj": 0.0}))
+    assert "diverged runs (non-finite loss): none" in healthy
 
 
 def test_group_refuses_incomplete_runs():
@@ -114,6 +200,122 @@ def test_group_refuses_incomplete_runs():
         c.group(records[1:])
     with pytest.raises(ValueError, match="incomplete"):
         c.group(records + records[:1])
+
+
+def test_probe_records_every_called_module_and_refuses_a_module_called_twice():
+    class Twice(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.inner = nn.Linear(2, 2)
+
+        def forward(self, x):
+            return self.inner(self.inner(x))
+
+    class Once(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.inner = nn.Linear(2, 2)
+
+        def forward(self, x):
+            return self.inner(x)
+
+    with pytest.raises(RuntimeError, match="'inner' was called twice"):
+        c.probe(Twice(), (torch.ones(1, 2),))
+    model = Once()
+    before = c.probe(model, (torch.ones(1, 2),))
+    with torch.no_grad():
+        model.inner.weight.add_(1.0)
+    change = c.probe(model, (torch.ones(1, 2),), reference=before)
+    assert set(before) == set(change) == {"inner"}
+    assert torch.allclose(change["inner"], model.inner(torch.ones(1, 2)).detach() - before["inner"])
+    assert len(model._forward_hooks) == len(model.inner._forward_hooks) == 0
+
+
+# ---------------------------------------------------------------- provenance
+
+def test_settings_are_json_normalised_and_cover_every_constant_of_a_run():
+    settings = c.settings_of()
+    assert json.loads(json.dumps(settings)) == settings
+    assert settings == {"steps": c.STEPS, "lr": c.LR, "batch": c.BATCH, "betas": list(c.BETAS), "eps": c.EPS,
+                        "probe_batch": c.PROBE_BATCH, "probe_seed": c.PROBE_SEED, "bases": hd.BASES}
+    assert c.settings_of(steps=3)["steps"] == 3 and c.settings_of(batch=2)["batch"] == 2
+    assert c.settings_of(probe_batch=2)["probe_batch"] == 2 and c.settings_of(lr=1.0)["lr"] == 1.0
+
+
+def test_tree_hash_follows_the_files_of_the_tree_not_caches(tmp_path, monkeypatch):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "__init__.py").write_text("a = 1\n")
+    (tmp_path / "sub" / "rule.py").write_text("b = 2\n")
+    monkeypatch.setattr(tensor_engine, "__file__", str(tmp_path / "__init__.py"))
+    first = c.tree_hash.__wrapped__()
+    assert first == c.tree_hash.__wrapped__()
+    (tmp_path / "__pycache__").mkdir()
+    (tmp_path / "__pycache__" / "x.pyc").write_bytes(b"cache")
+    assert c.tree_hash.__wrapped__() == first
+    (tmp_path / "sub" / "rule.py").write_text("b = 3\n")
+    assert c.tree_hash.__wrapped__() != first
+
+
+def test_code_state_records_commit_dirty_flag_and_the_tree():
+    state = c.code_state()
+    assert set(state) == {"commit", "dirty", "tree"} and len(state["commit"]) == 40
+    assert isinstance(state["dirty"], bool) and state["tree"] == c.tree_hash()
+
+
+def test_records_of_other_settings_or_another_tree_are_refused(monkeypatch):
+    record = records_of("engine", ("depth_mid",), {"m": lambda r, s: 1.0})[0]
+    c.check_same(record, c.settings_of(), "here")
+    with pytest.raises(ValueError, match="here: settings"):
+        c.check_same(record, c.settings_of(steps=2), "here")
+    other = {**record, "code": {**record["code"], "tree": "0" * 64}}
+    with pytest.raises(ValueError, match="here: tensor_engine tree 000000000000 differs"):
+        c.check_same(other, c.settings_of(), "here")
+
+
+def test_analysis_refuses_mixed_settings_mixed_trees_and_a_tree_other_than_the_current_one():
+    first = records_of("engine", ("depth_mid",), {"m": lambda r, s: 1.0})
+    c.check_uniform(first)
+    with pytest.raises(ValueError, match="no records"):
+        c.check_uniform([])
+    flat = {"m": lambda r, s: 1.0}
+    for mixed in (first + records_of("standard", ("depth_mid",), flat, settings=c.settings_of(steps=2)),
+                  first + records_of("standard", ("depth_mid",), flat, tree="1" * 64)):
+        with pytest.raises(ValueError, match="mixed provenance"):
+            c.analysis_text(mixed, None)
+    with pytest.raises(ValueError, match="differs from the current"):
+        c.analysis_text(records_of("engine", ("depth_mid",), {"m": lambda r, s: 1.0}, tree="1" * 64), None)
+
+
+def test_old_schema_records_do_not_load(tmp_path):
+    (tmp_path / "old.json").write_text(json.dumps({"schema": 1, "arm": "engine"}))
+    with pytest.raises(ValueError, match="not a schema-2 record"):
+        c.load_records(tmp_path)
+
+
+# ---------------------------------------------------------------- module to engine tensor
+
+def test_every_module_output_maps_to_one_engine_tensor_through_its_fx_node():
+    traced = hd.trace_hdit()
+    model = hd.build_hdit(**hd.BASES)
+    tensors = c.module_tensors(traced, model)
+    assert tensors["merge.proj"] == "merge.proj.weight" and tensors["split.proj"] == "split.proj.weight"
+    assert tensors["split"] == "lerp" and tensors["fourier"] == "cat"
+    assert tensors["down.*.attn.out_proj"] == "down.0.attn.out_proj.weight"
+    assert tensors["mid.*"] == "add_12" and tensors["mid.*.attn"] == "add_10"
+    leaves = {name for name, module in model.named_modules() if isinstance(module, (nn.Linear, nn.RMSNorm))}
+    assert "merge.proj" in leaves and "fourier" not in leaves and len(leaves) > 20
+    for name in leaves:
+        assert tensors[c.canonical(name, traced.stacks)] == traced.engine_name(f"{name}.weight")
+    called = {name for name, m in model.named_modules() if name and not isinstance(m, nn.ModuleList)}
+    assert {c.canonical(n, traced.stacks) for n in called} == set(tensors)
+
+
+def test_a_module_whose_output_node_is_not_an_engine_tensor_is_refused():
+    traced = hd.trace_hdit()
+    broken = types.SimpleNamespace(tensor_nodes={t: n for t, n in traced.tensor_nodes.items() if n != "lerp"},
+                                   stacks=traced.stacks)
+    with pytest.raises(ValueError, match="not exactly one engine tensor: .*'split': 'lerp'"):
+        c.module_tensors(broken, hd.build_hdit(**hd.BASES))
 
 
 # ---------------------------------------------------------------- data
@@ -134,7 +336,8 @@ def ids(x):
 def test_splits_are_disjoint_seeded_and_in_range():
     images = hd.split_images(unique_images(300), unique_images(40), val_images=25, test_images=20)
     assert (len(images.train), len(images.val), len(images.test)) == (275, 25, 20)
-    assert not set(ids(images.train)) & set(ids(images.val)) and len(set(ids(images.train)) | set(ids(images.val))) == 300
+    train, val = set(ids(images.train)), set(ids(images.val))
+    assert not train & val and len(train | val) == 300
     assert len(set(ids(images.test))) == 20 and set(ids(images.test)) <= set(range(40))
     assert images.train.min() >= -1 and images.train.max() <= 1
     again = hd.split_images(unique_images(300), unique_images(40), val_images=25, test_images=20)
@@ -143,12 +346,23 @@ def test_splits_are_disjoint_seeded_and_in_range():
         hd.split_images(unique_images(10), unique_images(10), val_images=10)
 
 
+def test_the_split_is_the_shared_hf_transfer_one():
+    train, val, test = hf.split_indices(300, 40, 25, 20)
+    images = hd.split_images(unique_images(300), unique_images(40), val_images=25, test_images=20)
+    assert ids(images.train) == train.tolist() and ids(images.val) == val.tolist() and ids(images.test) == test.tolist()
+    assert train.tolist() == np.random.default_rng(hf.SPLIT_SEED).permutation(300)[:-25].tolist()
+    assert test.tolist() == np.random.default_rng(hf.TEST_SEED).permutation(40)[:20].tolist()
+    with pytest.raises(ValueError, match="exceeds the 40 test images"):
+        hf.split_indices(300, 40, 25, 41)
+
+
 def test_loader_reads_the_cifar_batches_folder(tmp_path):
     train = unique_images(100)
     test = unique_images(30)
     for i in range(5):
         chunk = train[20 * i:20 * (i + 1)]
-        (tmp_path / f"data_batch_{i + 1}").write_bytes(pickle.dumps({b"data": chunk.reshape(20, -1).numpy(), b"labels": [0] * 20}))
+        (tmp_path / f"data_batch_{i + 1}").write_bytes(
+            pickle.dumps({b"data": chunk.reshape(20, -1).numpy(), b"labels": [0] * 20}))
     (tmp_path / "test_batch").write_bytes(pickle.dumps({b"data": test.reshape(30, -1).numpy(), b"labels": [0] * 30}))
     loaded = hd.load_cifar(tmp_path, val_images=10, test_images=12)
     expected = hd.split_images(train, test, 10, 12)
@@ -156,11 +370,32 @@ def test_loader_reads_the_cifar_batches_folder(tmp_path):
         assert torch.equal(getattr(loaded, part), getattr(expected, part))
 
 
-def test_noise_law_and_seeded_batches():
-    x0 = torch.zeros(6, 3, 4, 4)
-    (noisy, c_noise), eps = hd.diffusion_batch(x0, torch.Generator().manual_seed(0))
-    sigma = torch.exp(4 * c_noise)[:, :, None, None]
-    assert torch.allclose(noisy, sigma * eps / torch.sqrt(1 + sigma ** 2), atol=1e-6)
+def lr_transfer_batch(x0, seed):
+    """experiments/lr_transfer.py `hdit_task`'s batch formula, literally, on a CPU generator."""
+    g = torch.Generator().manual_seed(seed)
+    sigma = torch.exp(-1.2 + 1.2 * torch.randn(len(x0), 1, generator=g))
+    eps = torch.randn(x0.shape, generator=g)
+    noisy = (x0 + sigma[:, :, None, None] * eps) / torch.sqrt(1 + sigma[:, :, None, None] ** 2)
+    return (noisy, torch.log(sigma) / 4), eps
+
+
+def test_noise_law_is_the_lr_transfer_hdit_batch_with_the_same_draw_order():
+    x0 = torch.rand(6, 3, 4, 4) * 2 - 1
+    for seed in (0, 5):
+        (noisy, c_noise), eps = hd.diffusion_batch(x0, torch.Generator().manual_seed(seed))
+        (want_noisy, want_c), want_eps = lr_transfer_batch(x0, seed)
+        assert torch.equal(eps, want_eps) and torch.equal(c_noise, want_c) and torch.equal(noisy, want_noisy)
+    assert c_noise.shape == (6, 1) and noisy.shape == x0.shape
+
+
+def test_noise_level_is_log_normal_with_the_registered_moments():
+    (_, c_noise), _ = hd.diffusion_batch(torch.zeros(200_000, 1, 1, 1), torch.Generator().manual_seed(1))
+    log_sigma = 4 * c_noise
+    assert log_sigma.mean().item() == pytest.approx(-1.2, abs=0.02)
+    assert log_sigma.std().item() == pytest.approx(1.2, abs=0.02)
+
+
+def test_batches_are_seeded_and_distinct_images_are_drawn_for_evaluation():
     images = hd.split_images(unique_images(300), unique_images(40), val_images=25, test_images=20)
     a, b = (hd.train_batch(images, np.random.default_rng(3), 8) for _ in range(2))
     assert torch.equal(a[0][0], b[0][0]) and torch.equal(a[1], b[1])
@@ -198,16 +433,16 @@ def toy_rules():
 
 def test_engine_refuses_issues_and_undetermined_rules(monkeypatch):
     derivation, rules = toy_rules()
-    hd.check_derivation(derivation, rules)
+    assert hf.derived_rules(derivation, ADAM).keys() == rules.keys()
     issues = types.SimpleNamespace(issues=["missing rule"])
     with pytest.raises(RuntimeError, match="derivation issues"):
-        hd.check_derivation(issues, rules)
+        hf.derived_rules(issues, ADAM)
     broken = {**rules, "W_in": dataclasses.replace(rules["W_in"], eps=Undetermined("no theory"))}
+    monkeypatch.setattr(hf, "parameterize", lambda derived, optimizer: broken)
     with pytest.raises(RuntimeError, match="engine rules undetermined: .*W_in.eps"):
-        hd.check_derivation(derivation, broken)
-    # hdit_engine goes through the check (its derivation is replaced: the real one takes minutes)
+        hf.derived_rules(derivation, ADAM)
+    # hdit_engine goes through the same check (its derivation is replaced: the real one takes minutes)
     monkeypatch.setattr(hd, "derive", lambda graph: derivation)
-    monkeypatch.setattr(hd, "parameterize", lambda derived, optimizer: broken)
     with pytest.raises(RuntimeError, match="undetermined"):
         hd.hdit_engine()
     monkeypatch.setattr(hd, "derive", lambda graph: issues)
@@ -219,13 +454,39 @@ def test_experiments_use_only_the_public_api():
     for module in (c, hd):
         for node in ast.walk(ast.parse(Path(module.__file__).read_text())):
             if isinstance(node, ast.Import):
-                assert not any(alias.name.split(".")[0] == "tensor_engine" for alias in node.names), module.__name__
+                assert all(alias.name.split(".")[0] != "tensor_engine" or alias.name == "tensor_engine"
+                           for alias in node.names), module.__name__
             if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "tensor_engine":
                 if node.module == "tensor_engine":
                     assert {alias.name for alias in node.names} <= set(tensor_engine.__all__), module.__name__
                 else:
                     assert node.module == "tensor_engine.model_zoo.hdit", node.module
 
+
+def conformance_result(exceeding):
+    result = validate.ModuleConformance()
+    result["width_outer"] = [validate.Check("forward", "merge.proj.weight", -0.5, -0.51),
+                             validate.Check("delta", "lerp", 0.0, 1.0 if exceeding else 0.1),
+                             validate.Check("forward", "time_in.weight", 0.0, 0.0)]
+    result.unobservable = [validate.Unobservable("width_outer", "grad", "cos_shift", "offset", "a sum"),
+                           validate.Unobservable("depth_mid", "grad", "cos_shift", "offset", "a sum")]
+    return result
+
+
+@pytest.mark.parametrize("exceeding", [False, True])
+def test_conformance_report_focuses_merge_and_split_lists_unobservables_and_gives_a_verdict(monkeypatch, exceeding):
+    traced = hd.trace_hdit()
+    monkeypatch.setattr(c, "hdit_engine", lambda: (traced, None, None))
+    monkeypatch.setattr(validate, "module_conformance", lambda *args, **kwargs: conformance_result(exceeding))
+    text = c.conformance_text()
+    assert "width_outer: 3 checks, " + ("1" if exceeding else "0") + " exceed 0.4" in text
+    assert "focus forward merge.proj.weight engine -0.50 measured -0.51 error -0.01" in text
+    assert "focus delta   lerp" in text and "time_in.weight" not in text
+    assert "unobservable, not checked (1): grad cos_shift" in text
+    assert f"conformance at ratios (1, 2, 4): {'FAIL' if exceeding else 'PASS'}" in text
+
+
+# ---------------------------------------------------------------- the tiny real run
 
 @pytest.fixture(scope="module")
 def tiny(engine, images, tmp_path_factory):
@@ -236,17 +497,24 @@ def tiny(engine, images, tmp_path_factory):
     return out, done, options
 
 
+def tiny_record(out, arm, condition, ratio):
+    return next(r for r in c.load_records(out) if (r["arm"], r["condition"], r["ratio"]) == (arm, condition, ratio))
+
+
 @pytest.mark.slow
-def test_tiny_run_writes_one_schema_checked_file_per_run(tiny):
+def test_tiny_run_writes_one_schema_checked_file_per_run_with_its_provenance(tiny):
     out, done, _ = tiny
     assert done == len(list(out.glob("*.json"))) == 2 * 2 + 2 * 4
     records = c.load_records(out)
     assert {(r["arm"], tuple(r["condition"]), r["ratio"]) for r in records} == \
-        {(a, ("width_outer",), r) for a in c.ARMS for r in (1, 2)} | {(a, ("depth_mid",), r) for a in c.ARMS for r in c.RATIOS}
-    record = next(r for r in records if r["arm"] == "engine" and r["ratio"] == 2 and r["condition"] == ["width_outer"])
+        {(a, ("width_outer",), r) for a in c.ARMS for r in (1, 2)} | \
+        {(a, ("depth_mid",), r) for a in c.ARMS for r in c.RATIOS}
+    record = tiny_record(out, "engine", ["width_outer"], 2)
     assert record["axes"] == {"width_outer": 64, "width_mid": 64, "depth_outer": 1, "depth_mid": 1}
     assert len(record["losses"]) == 1 and record["delta"].keys() == record["init_rms"].keys()
-    assert all(math.isfinite(v) for v in record["delta"].values())
+    assert all(math.isfinite(v) for v in record["delta"].values()) and any(v > 0 for v in record["delta"].values())
+    assert all(r["settings"] == c.settings_of(steps=1, batch=2, probe_batch=2) for r in records)
+    assert all(r["code"] == c.code_state() for r in records)
     assert c.record_path(out, "engine", ("width_outer",), 2, 0).exists()
     (out / "bad.json").write_text("{}")
     with pytest.raises(ValueError, match="not a schema"):
@@ -255,46 +523,140 @@ def test_tiny_run_writes_one_schema_checked_file_per_run(tiny):
 
 
 @pytest.mark.slow
-def test_sweep_is_resumable_and_runs_are_deterministic(tiny, engine, images):
+def test_sweep_is_resumable_and_refuses_other_settings_or_trees(tiny, engine, images, monkeypatch):
     out, _, options = tiny
     before = {p.name: p.stat().st_mtime_ns for p in out.glob("*.json")}
     assert c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **options) == 0
+    assert {p.name: p.stat().st_mtime_ns for p in out.glob("*.json")} == before
+    with pytest.raises(ValueError, match="settings"):
+        c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **{**options, "steps": 2})
+    monkeypatch.setattr(c, "tree_hash", lambda: "f" * 64)
+    with pytest.raises(ValueError, match="tensor_engine tree"):
+        c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **options)
+    monkeypatch.undo()
     assert {p.name: p.stat().st_mtime_ns for p in out.glob("*.json")} == before
     victim = c.record_path(out, "standard", ("width_outer",), 2, 0)
     kept = c.load_records(out)
     victim.unlink()
     assert c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **options) == 1
-    again = next(r for r in c.load_records(out) if r["arm"] == "standard" and r["ratio"] == 2 and r["condition"] == ["width_outer"])
-    original = next(r for r in kept if r["arm"] == "standard" and r["ratio"] == 2 and r["condition"] == ["width_outer"])
+    again = tiny_record(out, "standard", ["width_outer"], 2)
+    original = next(r for r in kept if (r["arm"], r["condition"], r["ratio"]) == ("standard", ["width_outer"], 2))
     assert again["delta"] == original["delta"] and again["losses"] == original["losses"]
 
 
 @pytest.mark.slow
-def test_engine_arm_applies_the_derived_rules_and_standard_does_not(tiny, engine):
+@pytest.mark.parametrize("arm", c.ARMS)
+def test_a_run_is_deterministic_in_both_arms(tiny, engine, images, arm):
+    out, _, options = tiny
+    options = {k: v for k, v in options.items() if k not in ("seeds", "log")}
+    again = c.run_one(images, engine, arm, ("width_outer",), 2, 0, **options)
+    original = tiny_record(out, arm, ["width_outer"], 2)
+    for field in ("delta", "init_rms", "losses", "param_rms", "groups", "multipliers", "axes"):
+        assert again[field] == original[field], field
+
+
+@pytest.mark.slow
+def test_engine_arm_holds_the_derived_lr_eps_betas_and_init_and_standard_does_not(tiny, engine):
     out, _, _ = tiny
-    traced, _, rules = engine
-    lr = c.LR
-    records = {r["arm"]: r for r in c.load_records(out) if r["ratio"] == 2 and r["condition"] == ["width_outer"]}
-    engine_record, standard_record = records["engine"], records["standard"]
+    traced, derivation, rules = engine
+    engine_record = tiny_record(out, "engine", ["width_outer"], 2)
+    standard_record = tiny_record(out, "standard", ["width_outer"], 2)
     ratios = traced.ratios(engine_record["axes"])
-    assert engine_record["lrs"] and engine_record["lrs"].keys() == standard_record["lrs"].keys()
-    for name, value in engine_record["lrs"].items():
-        assert value == pytest.approx(lr * rules[traced.engine_name(name)].lr.value(ratios)), name
-    assert any(v != lr for v in engine_record["lrs"].values())
-    assert set(standard_record["lrs"].values()) == {lr}
+    assert engine_record["groups"] and engine_record["groups"].keys() == standard_record["groups"].keys()
+    for name, group in engine_record["groups"].items():
+        rule = rules[traced.engine_name(name)]
+        assert group["lr"] == pytest.approx(c.LR * rule.lr.value(ratios)), name
+        assert group["eps"] == pytest.approx(c.EPS * rule.eps.value(ratios)), name
+        assert group["betas"] == pytest.approx(
+            [1 - (1 - beta) * factor.value(ratios)
+             for beta, factor in zip(c.BETAS, (rule.one_minus_beta1, rule.one_minus_beta2))]), name
+    assert {g["lr"] for g in engine_record["groups"].values()} - {c.LR}
+    assert {g["eps"] for g in engine_record["groups"].values()} - {c.EPS}
+    assert all(g == {"lr": c.LR, "eps": c.EPS, "betas": list(c.BETAS)} for g in standard_record["groups"].values())
     assert engine_record["init_rms"] != standard_record["init_rms"]
 
 
 @pytest.mark.slow
-def test_analysis_runs_on_real_records_and_flags_the_depth_scaled_stack(tiny, engine):
+def test_engine_arm_initialises_parameters_at_the_rule_std_times_the_base_and_zero_init_stays_zero(tiny, engine):
+    out, _, _ = tiny
+    traced, _, rules = engine
+    engine_record = tiny_record(out, "engine", ["width_outer"], 2)
+    standard_record = tiny_record(out, "standard", ["width_outer"], 2)
+    ratios = traced.ratios(engine_record["axes"])
+    model = hd.build_hdit(**engine_record["axes"])
+    checked = []
+    for name, parameter in model.named_parameters():
+        engine_name = traced.engine_name(name)
+        kind, base = traced.base_init[engine_name]
+        measured = engine_record["param_rms"][name]
+        if rules[engine_name].init_std is None or (kind == "const" and base == 0):
+            assert measured == 0.0, name
+        elif kind == "normal" and parameter.numel() >= 1000:
+            assert measured == pytest.approx(base * rules[engine_name].init_std.value(ratios), rel=0.1), name
+            checked.append(name)
+    assert "time_in.weight" in checked and "merge.proj.weight" in checked and len(checked) >= 5
+    assert engine_record["param_rms"]["merge.proj.weight"] != pytest.approx(
+        standard_record["param_rms"]["merge.proj.weight"], rel=0.1)
+
+
+@pytest.mark.slow
+def test_no_multiplier_is_applied_under_the_default_gauge_and_the_records_say_so(tiny, engine):
+    out, _, _ = tiny
+    traced, derivation, rules = engine
+    assert derivation.factors == {} and not traced.free_modules
+    for axes in (hd.BASES, {**hd.BASES, "width_outer": 64, "depth_mid": 4}):
+        ratios = traced.ratios(axes)
+        assert all(rule.multiplier.value(ratios) == 1 for rule in rules.values())
+    records = c.load_records(out)
+    assert records and all(r["multipliers"] == {"parametrized": [], "free_factors": 0} for r in records)
+
+
+@pytest.mark.slow
+def test_prediction_along_a_joint_ray_is_the_derivation_evaluated_on_that_ray(engine):
+    traced, derivation, _ = engine
+    tensors = c.module_tensors(traced, hd.build_hdit(**hd.BASES))
+    expected = validate.expected_quantities(derivation.graph)
+
+    def nonzero(condition):
+        delta = c.predict(derivation, tensors, expected, condition).exponent["delta"]
+        return {m: e for m, e in delta.items() if e not in (0.0, None)}
+
+    branches = {"mid.*.attn.out_proj", "mid.*.ff.down_proj"}
+    assert nonzero(("depth_mid",)) == {m: -1.0 for m in branches}
+    assert nonzero(("width_outer",)) == {m: -0.5 for m in branches}
+    assert nonzero(("depth_mid", "width_outer")) == {m: -1.0 for m in branches}
+    assert nonzero(("width_mid",)) == {} and nonzero(("width_outer", "width_mid")) == {m: -0.5 for m in branches}
+    outer = {"down.*.attn.out_proj", "down.*.ff.down_proj", "up.*.attn.out_proj", "up.*.ff.down_proj"}
+    assert nonzero(("depth_outer",)) == {m: -1.0 for m in outer}
+    assert nonzero(("depth_outer", "depth_mid")) == {m: -1.0 for m in outer | branches}
+    prediction = c.predict(derivation, tensors, expected, ("width_outer",))
+    assert prediction.exponent["init_rms"]["merge.proj"] == -0.5
+    # the zero-initialised output layer blocks every first-step change but its own
+    assert prediction.zero["delta"] == set(tensors) - {"patch_out", "patch_out.proj"}
+    zero_init = {f"{block}.*.{inner}" for block in ("down", "mid", "up")
+                 for inner in ("attn.norm.linear", "attn.out_proj", "ff.norm.linear", "ff.down_proj")}
+    assert prediction.zero["init_rms"] == zero_init | {"mapping.down_proj", "patch_out", "patch_out.proj"}
+    assert prediction.exponent["delta"]["fourier"] is None
+    assert [m for m, e in prediction.exponent["delta"].items() if e is None] == ["fourier"]
+
+
+@pytest.mark.slow
+def test_analysis_runs_on_real_records_with_zero_modules_checked_against_the_engine(tiny, engine):
     out, _, _ = tiny
     records = [r for r in c.load_records(out) if r["condition"] == ["depth_mid"]]
     text = c.analysis_text(records, engine)
-    assert "engine   depth_mid" in text and "standard depth_mid" in text and "criterion:" in text
-    traced, _, rules = engine
-    assert c.depth_scaled(traced, rules, ("width_outer",)) == {}
-    flags = c.depth_scaled(traced, rules, ("depth_mid",))
-    assert flags and all(name.startswith("mid.") for name in flags)
-    for name, exponents in flags.items():
-        owned = [rule.lr.get("depth_mid") for key, rule in rules.items() if c.canonical(key.rsplit(".", 1)[0], traced.stacks) == name]
-        assert any(e != 0 for e in owned) and exponents
+    assert "trace check=False: the graph-equals-model check did not run" in text
+    assert "replaced the pre-baseline one after the baseline run" in text and "e1ccd29e7" in text
+    assert "engine   depth_mid" in text and "standard depth_mid" in text and "criterion: " in text
+    traced, derivation, _ = engine
+    tensors = c.module_tensors(traced, hd.build_hdit(**hd.BASES))
+    prediction = c.predict(derivation, tensors, validate.expected_quantities(derivation.graph), ("depth_mid",))
+    zeros = {}
+    for arm in c.ARMS:
+        rs = [r for r in records if r["arm"] == arm]
+        fits = {n: c.fit_module(by) for n, by in c.pooled(rs, "delta").items()}
+        zeros[arm] = {n for n, f in fits.items() if f.status == "structural_zero"}
+        assert f"zero: {'; '.join(sorted(zeros[arm]))}" in text
+    assert "fourier" in zeros["engine"] and zeros["engine"] <= prediction.zero["delta"]
+    assert zeros["engine"] == zeros["standard"]
+    assert "change: fourier" not in text
