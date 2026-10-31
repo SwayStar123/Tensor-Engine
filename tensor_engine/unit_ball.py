@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 BLOCKS = ("matrix", "columns", "rows", "entries")
+KINDS = ("sign", "columns", "rows", "spectral")     # `ParamNorm.kind`s
 RANK_TOLERANCE = 1e-12      # singular values below this share of the top one are zero in an LMO
 
 
@@ -42,6 +43,8 @@ class UnitBall:
         """The ball of a `ParamNorm` kind on its (rows, cols) view (stored (in, out) if ``flipped``): the polar factor's
         spectral ball sqrt(out / in) ("spectral"), unit-RMS columns (the out side) or rows of norm 1 / sqrt(length) (the
         in side), the sign's l-infinity ball (`calculus.Dual`, claim `dual_step`)."""
+        if kind not in KINDS:
+            raise ValueError(f"unit ball of norm kind {kind!r}: one of {KINDS}")
         if kind == "sign":
             return UnitBall("entries")
         if kind == "spectral":
@@ -92,8 +95,9 @@ class UnitBall:
 
     def lmo(self, x, eps: float = 0.0):
         """A maximiser of <x, A> over the ball, so <x, lmo(x)> is `dual` (blocks of x that vanish contribute 0 with any
-        choice: singular values below `RANK_TOLERANCE` of the top are dropped; claim `tangent_duality`'s attainment and
-        bounds at radius r). ``eps``: added to each line's norm, the damped step of a vector block."""
+        choice: singular values below `RANK_TOLERANCE` of the top are dropped, so use `dual` for the bound; claim
+        `tangent_duality`'s attainment and bounds at radius r). ``eps``: added to each line's norm, the damped step of
+        a vector block; ignored for "matrix" and "entries"."""
         import torch
 
         r = self.r(*x.shape)

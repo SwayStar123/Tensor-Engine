@@ -1,4 +1,5 @@
-"""Steepest descent in each parameter's derived norm (`param_geometry.ParamNorm`), read off the graph: the
+"""Steepest descent in each parameter's derived norm (`param_geometry.ParamNorm`; exact for lines and the sign, within
+Newton-Schulz's band for an operator norm, within max(1, C) in a max of uses' norms), read off the graph: the
 steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`). Each kind's unit-norm step is
 its block's scaled polar factor (claim `dual_step`): sqrt(fan_out / fan_in) U V^T ("spectral", executed by Muon's
 Newton-Schulz, scaled), unit-RMS columns ("columns"), rows of norm 1 / sqrt(length) ("rows"), the sign ("sign"). The
@@ -34,8 +35,9 @@ class Dual(Transform):
     ``flipped`` layout (an explicit kind must match the derived one) and, for a max of uses' norms, the ``uses``; only a
     resolved step executes. ``rank``, ``momentum``: as `Orthogonal`'s (Muon's defaults). ``solve``: in a max of uses'
     norms, solve the step by ADMM where C > 1 (`max_norm.certified`, one SVD per operator use per iteration) instead
-    of rescaling the governing use's, certified to ``gap``, the relative duality gap it stops at; where C <= 1 the
-    governing use's own step runs (Newton-Schulz's for an operator norm: not steepest)."""
+    of rescaling the governing use's, certified to ``gap``, the relative duality gap it stops at, with one damping
+    factor on the whole step where the own step damps per line (`max_norm._damping`); where C <= 1 the governing use's
+    own step runs (Newton-Schulz's for an operator norm: not steepest)."""
     kind: str = "auto"
     fan_in: Mono | None = None
     fan_out: Mono | None = None

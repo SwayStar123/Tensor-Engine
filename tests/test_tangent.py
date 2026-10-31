@@ -664,3 +664,31 @@ def test_derived_tangent_muon_executes_on_stiefel_and_descends_at_first_order():
         with torch.no_grad():
             errors.append(abs((loss() - start).item() / predicted - 1))
     assert errors[0] < 1e-3 and errors[1] < errors[0] / 5          # first order: the error shrinks with the step
+
+
+def test_the_certificate_s_dual_value_bounds_every_feasible_value_for_a_rank_deficient_x():
+    """x with singular values 1, 1e-14, 1e-15 (below `RANK_TOLERANCE` of the top): the LMO drops them, so <x, lmo(x)>
+    falls short of the nuclear norm, while `dual` (what `steepest` takes the certificate's dual value from) is at least
+    <x, A> for the feasible polar factor A of x, which keeps them, to rounding."""
+    ball = UnitBall("matrix", (0.5, -0.5))
+    u, _ = torch.linalg.qr(torch.randn(4, 3, generator=torch.Generator().manual_seed(0), **DOUBLE))
+    v, _ = torch.linalg.qr(torch.randn(3, 3, generator=torch.Generator().manual_seed(1), **DOUBLE))
+    x = (u * torch.tensor([1.0, 1e-14, 1e-15], **DOUBLE)) @ v.T
+    feasible = ball.r(*x.shape) * u @ v.T
+    assert ball.norm(feasible) == pytest.approx(1, abs=1e-12)
+    assert (x * ball.lmo(x)).sum() < ball.dual(x) - 1e-15
+    assert ball.dual(x) >= (x * feasible).sum() * (1 - 1e-15)
+
+
+def test_steepest_takes_the_certificate_s_dual_value_from_the_dual_norm():
+    """A ball whose dual norm is doubled (the LMO untouched) leaves a certified gap of at least 1/2 at the cap: the
+    certificate's dual value is `UnitBall.dual`, not <x, lmo(x)>."""
+    class Doubled(UnitBall):
+        def dual(self, x):
+            return 2 * super().dual(x)
+
+    w, g = _point(None, (4, 3), 0)
+    state = {}
+    with pytest.raises(RuntimeError, match="relative gap"):
+        steepest(g, w, Doubled("matrix", (0.5, -0.5)), None, "matrix", "in", 1e-7, 50, state)
+    assert state["tangent_gap"] >= 0.5 - 1e-6

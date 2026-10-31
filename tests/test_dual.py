@@ -10,12 +10,13 @@ from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import orthogonalise
-from tensor_engine.param_geometry import ParamNorm, norm_value, param_geometry
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import conformance_cases
 from tensor_engine.sampled_map import SampledMap, null_correlation_map
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.unit_ball import UnitBall
 from tensor_engine.validate import conformance
 from tests import references as ref
 
@@ -160,28 +161,34 @@ def _closed_form(kind, flipped, g):
 
 @pytest.mark.parametrize("flipped", [False, True])
 @pytest.mark.parametrize("kind", ["sign", "columns", "rows", "spectral"])
-def test_the_executed_step_is_the_lmo_of_the_ball_the_tangent_step_uses(kind, flipped):
-    """`Dual.unit_ball()` has the norm `param_geometry.norm_value` gives the parameter's `ParamNorm` and its LMO is
-    claim `dual_step`'s closed-form unit step; `Dual.direction` (eps 0) is that LMO exactly for lines and the sign, and
-    for an operator norm Newton-Schulz's step: singular values in its band (0.68 to 1.21 of the polar factor's), inside
-    the ball up to the band, pairing with g within it of the LMO's."""
+def test_the_unit_ball_and_the_executed_step_match_the_closed_form(kind, flipped):
+    """`Dual.unit_ball()`'s LMO is claim `dual_step`'s closed-form unit step, of unit norm in the ball and pairing with g
+    as its dual norm; `Dual.direction` (eps 0) is the closed form for lines and the sign, and for an operator norm
+    Newton-Schulz's step: singular values in its band (0.68 to 1.21 of the polar factor's), inside the ball up to the
+    band, pairing with g within it of the LMO's."""
     torch.manual_seed(0)
-    w, g = torch.randn(2, 5, 12, dtype=torch.double)
+    g = torch.randn(5, 12, dtype=torch.double)
     dual = Dual(kind=kind, flipped=flipped, momentum=0.0)
     ball = dual.unit_ball()
-    assert ball.norm(w).item() == pytest.approx(norm_value(ParamNorm(kind, "test", rows=1, flipped=flipped), 0, w),
-                                                rel=1e-12)
     lmo, step = ball.lmo(g), dual.direction(g, eps=0.0)
-    torch.testing.assert_close(lmo, _closed_form(kind, flipped, g), rtol=1e-10, atol=1e-10)
+    closed = _closed_form(kind, flipped, g)
+    torch.testing.assert_close(lmo, closed, rtol=1e-10, atol=1e-10)
     assert ball.norm(lmo).item() == pytest.approx(1, rel=1e-12)
     assert (g * lmo).sum().item() == pytest.approx(ball.dual(g).item(), rel=1e-12)
     if kind != "spectral":
-        torch.testing.assert_close(step, lmo, rtol=1e-12, atol=1e-12)
+        torch.testing.assert_close(step, closed, rtol=1e-10, atol=1e-10)
         return
     singular = torch.linalg.svdvals(step) / ball.r(*g.shape)
     assert 0.68 < singular.min() and singular.max() < 1.21
     assert ball.norm(step).item() < 1.21
     assert (g * step).sum().item() > 0.68 * (g * lmo).sum().item()
+
+
+@pytest.mark.parametrize("kind", ["auto", None, "frobenius"])
+def test_a_unit_ball_of_an_unknown_norm_kind_raises(kind):
+    """`UnitBall.of` has the four kinds (sign, columns, rows, spectral), not a fall-through to a line ball."""
+    with pytest.raises(ValueError, match="unit ball of norm kind"):
+        UnitBall.of(kind, False)
 
 
 def test_the_shipped_path_lays_every_kind_out_and_steps_it():

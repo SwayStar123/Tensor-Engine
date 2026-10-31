@@ -35,7 +35,8 @@ def normal(w, constraint: str | None, per: str, side: str) -> Normal:
     solve conjunct); it raises if W^T W's conditioning leaves no tangent part determined (`Normal.rounding` >= 1,
     including rank deficiency). A per-vector sphere: each row's multiple <w_i, a_i> / |w_i|^2 of w_i; per-column and
     per-matrix cases are this for the transpose or the flattened matrix (one row). ``rounding`` models the executed
-    error: (m + k) eps cond(W^T W) on Stiefel, (2n + 3) eps on a sphere (two dot products and a division)."""
+    error (modelled, not derived): (m + k) eps cond(W^T W) on Stiefel, modelling eigh's backward error (unproven);
+    (2n + 3) eps on a sphere (two dot products and a division, a worst case)."""
     import torch
 
     eps = torch.finfo(w.dtype).eps
@@ -64,7 +65,7 @@ def normal(w, constraint: str | None, per: str, side: str) -> Normal:
 
 def _checked(k: int) -> bool:
     """Whether iteration k (1-based) checks the gap: 1, 2, 4, 8, then every 16th (a check costs about two
-    iterations: the primal's norm and the dual's LMO)."""
+    iterations: the primal's norm and the dual norm)."""
     return k & (k - 1) == 0 if k < 16 else k % 16 == 0
 
 
@@ -104,7 +105,7 @@ def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, 
     primal, best, dual = -math.inf, None, math.inf
 
     def record(a, u) -> None:
-        """Add the bounds at (a, u): the primal a made tangent, of unit norm (if it ascends); the dual at u."""
+        """Add the bounds at (a, u): the primal a made tangent, of unit norm (if it ascends); the dual norm at u."""
         nonlocal primal, best, dual
         step = a.double() - exact(a.double())
         if (tangent_g * step).sum() > 0:
@@ -113,7 +114,7 @@ def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, 
             if value > primal:
                 primal, best = value, step
         x = tangent_g + exact(rho.double() * u.double())
-        dual = min(dual, (x * ball.lmo(x)).sum().item())
+        dual = min(dual, ball.dual(x).item())
 
     z, k = first, 0
     u = state["tangent_u"].to(dtype) if "tangent_u" in state else torch.zeros_like(first)
