@@ -1,4 +1,7 @@
 # Done
+- **General momentum ledger (2026-10-31).** `momentum_ledger` holds for any taps-plus-tails filter (constant: its
+  closed-form sum_k k |h_k|); capture certifies every executed filter at unit DC gain (EMA: beta / (1 - beta)) and
+  leaves only zero-DC-gain filters undetermined.
 - **Integration train 4 (2026-10-31).** #42, #39, #45 and #35 in one branch. `attained step magnitude` follows each
   transform's own damping through #45's wrappers; Muon's capture certificates use rules A and B only where the executed
   rows keep the filtered gradient's row space (`Transform.keeps_row_space`); a graft's norm part and a manifold

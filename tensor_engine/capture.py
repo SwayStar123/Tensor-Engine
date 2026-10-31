@@ -1,12 +1,12 @@
 """Per-parameter Muon input-capture certificates derived from graph structure; see adam_clock_rule.md for the four obligations."""
 from __future__ import annotations
 
-import math
+import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .assumptions import Choice, Stated
-from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE, ledger
+from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
 from .exponents import ONE, Mono, mono_max
 
 if TYPE_CHECKING:
@@ -151,8 +151,10 @@ ROW_SPACE_SHARE = Stated(
     "The update row space contains a width-uniform positive share of the input energy.")
 MOMENTUM_LEDGER = Stated(
     "momentum frame ledger",
-    "With backward RMS q, paired input drift d, F = ||Y||_F, and momentum decay mu, "
-    "(mu^2 / (1 - mu)) max q max d / min F <= l < 1.")
+    "With backward RMS q, paired input drift d, Y_T = sum_s h_{T-s} G_s the step's filter (`momentum_filter`) from a "
+    "zero state at unit DC gain, F = ||Y||_F and C its ledger constant (Nesterov: mu^2 / (1 - mu)), "
+    "C max q max d / min F <= l < 1. A step whose first steps are not its stationary filter (MARS's uncorrected "
+    "c_1: Y_T - gain f_T G_0, f the inner filter) adds a term outside the bound that decays with the filter's memory.")
 DEPTH_RESIDUAL_SHARE = Stated(
     "depth residual-support share",
     "The residual direction has a depth-uniform positive share rho* in every block gradient.")
@@ -290,15 +292,6 @@ def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, kept: bool,
                                             "if diffuse)", (), correction)
 
 
-def _nesterov_momentum(filt) -> float | None:
-    """mu when the filter is Nesterov's, proportional to h_0 = 1 + mu, h_k = mu^(k+1) (the one `LEDGER_BOUND` is
-    proved for); else None."""
-    if len(filt.taps) != 1 or len(filt.tails) != 1:
-        return None
-    (c, mu), a = filt.tails[0], filt.taps[0]
-    return mu if 0 < mu < 1 and math.isclose(a * mu, c * (1 + mu), rel_tol=1e-12) else None
-
-
 def _persistence(law: Law, drift: str, spans: bool, filt) -> Obligation:
     if not filt.tails and len(filt.taps) == 1:
         return Obligation(Outcome.DERIVED, "no momentum: every update is a first update")
@@ -306,11 +299,11 @@ def _persistence(law: Law, drift: str, spans: bool, filt) -> Obligation:
         return Obligation(Outcome.DERIVED, "its own inputs span the input space: no old momentum leaves the frame")
     if law is Law.FRAME and drift == "none":
         return Obligation(Outcome.DERIVED, "the input is a fixed dictionary frame training does not move")
-    decay = _nesterov_momentum(filt)
-    if decay is None:
-        return Obligation(Outcome.UNDETERMINED, f"momentum ledger: the bound is proved for Nesterov's filter only, "
-                                                f"not for {filt}")
-    constant = ledger(decay)
+    gain = filt.dc_gain
+    if abs(gain) <= 64 * sys.float_info.epsilon * filt.power_sum(1):
+        return Obligation(Outcome.UNDETERMINED, f"momentum ledger: {filt} has zero DC gain, so its output has no "
+                                                "unit-gain normalisation to bound the leak against")
+    constant = LEDGER_BOUND.evaluate(filt=filt.scaled(1 / gain))
     if drift == "vanishing":
         return Obligation(Outcome.DERIVED, f"the input's relative drift per step vanishes: the ledger "
                                            f"{constant:.4g} q d / F -> 0")
