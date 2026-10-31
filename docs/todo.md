@@ -220,8 +220,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      missing: the exact limit pivots of the engine's program (`PivotOK` needs lam; `tp/` is Monte Carlo) and per-primitive
      `PhiReg` constants (add, scale, products; norms are outside: division by a moment). First target: init forward graphs
      with each matrix used once (pivot = predicted RMS of the input), e.g. residual MLPs, now `Undetermined`;
-     `Bound.lean`'s `gram_stage_of_cont`, `pg_star_chol'`, `pg_star_inv'` restate `MRowCvp` / `MPivot` lemmas with
-     continuity in place of `JointPL`: generalise the originals and delete the copies;
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

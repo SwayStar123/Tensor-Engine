@@ -80,7 +80,7 @@ theorem block_master (hPL : BlockPL S) (K : ℕ)
         {Wd | ε ≤ |(∑ j, f (bvars S m Wd K j)) / m - blockLimit S K f|}) atTop (𝓝 0) := by
   have hφ := jointPL_eφ S hPL
   have hψ := jointPL_eψ S hPL
-  have hX : Meas (xM (eσ S) (eφ S) (eψ S)) := meas_xM (eσ S) hφ hψ
+  have hX : Meas (xM (eσ S) (eφ S) (eψ S)) := meas_xM (eσ S) (measurable_of_jointPL hφ) (measurable_of_jointPL hψ)
   have hOK := pivotsOK_of_rankStable (eMat S) (eTr S) (eσ S) hRS (K * (D * D))
   obtain ⟨L, p, hf'⟩ := pl_test S.hD hf
   have hmain := netsorGenM_master_deg (eMat S) (eTr S) (eσ S) hφ hψ (le_refl (K * (D * D))) hOK
@@ -112,7 +112,7 @@ theorem block_moments (hPL : BlockPL S) (K : ℕ)
         {Wd | ε ≤ |bmom S m (bvars S m Wd K) b - blockMomLimit S K b|}) atTop (𝓝 0) := by
   have hφ := jointPL_eφ S hPL
   have hψ := jointPL_eψ S hPL
-  have hX : Meas (xM (eσ S) (eφ S) (eψ S)) := meas_xM (eσ S) hφ hψ
+  have hX : Meas (xM (eσ S) (eφ S) (eψ S)) := meas_xM (eσ S) (measurable_of_jointPL hφ) (measurable_of_jointPL hψ)
   have hOK := pivotsOK_of_rankStable (eMat S) (eTr S) (eσ S) hRS (K * (D * D))
   have hmain := netsorGenM_moments_deg (eMat S) (eTr S) (eσ S) hφ hψ (K * (D * D)) hOK
     (b := b * (D * D)) (Nat.mul_le_mul_right _ hb) ε hε

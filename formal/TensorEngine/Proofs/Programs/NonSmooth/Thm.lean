@@ -84,7 +84,7 @@ theorem netsorPW_moments_lt (K : ℕ) (hRS : RankStableG mat tr σ (pwFun eφ) (
   refine hθ.congr' (Eventually.of_forall fun n => ?_)
   set c := pg (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K K) 4 b b with hc
   have hS : MeasurableSet {G : Fin n → Fin K → ℝ | ε ≤ |momF (pwFun eψ) G b - c|} :=
-    measurableSet_le measurable_const (((measurable_momF_pw hψ b).sub_const _).abs)
+    measurableSet_le measurable_const (((measurable_momF (measurable_pwFun_joint hψ) b).sub_const _).abs)
   have h1 : matsLaw M n {Ws | ε ≤ |momF (pwFun eψ) (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K Ws) b - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K) {G | ε ≤ |momF (pwFun eψ) G b - c|} :=
     (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm
@@ -111,7 +111,7 @@ theorem netsorPW_moment_top (K : ℕ) (hRS : RankStableG mat tr σ (pwFun eφ) (
   set c := ∫ ξ, pwFun eψ K (fun c : Fin K => pg (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K K) 4 c c)
     (zG mat tr σ (pwFun eφ) K (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K K) ξ) ∂(stdPi K) with hc
   have hS : MeasurableSet {G : Fin n → Fin K → ℝ | ε ≤ |momF (pwFun eψ) G K - c|} :=
-    measurableSet_le measurable_const (((measurable_momF_pw hψ K).sub_const _).abs)
+    measurableSet_le measurable_const (((measurable_momF (measurable_pwFun_joint hψ) K).sub_const _).abs)
   have h1 : matsLaw M n {Ws | ε ≤ |momF (pwFun eψ) (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K Ws) K - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K) {G | ε ≤ |momF (pwFun eψ) G K - c|} :=
     (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm
