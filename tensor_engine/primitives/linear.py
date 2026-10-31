@@ -275,9 +275,8 @@ class Linear(Primitive):
         # through a fixed-size sum whose sign the parities do not follow: mixed
         return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
 
-    def change_coherence(self, op, trained, assumptions):
-        zero = provenance.zero_at_init(op.param)
-        if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or zero:
+    def change_coherence(self, op, trained, assumptions, zero):
+        if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.name in zero:
             return None
         x = op.inputs[0].name
         derived = "built" if trained[x] else "independent"

@@ -226,7 +226,7 @@ class Mix(Primitive):
                                                                  reason))
         return out
 
-    def change_coherence(self, op, trained, assumptions):
+    def change_coherence(self, op, trained, assumptions, zero):
         if not provenance.grows(op.attrs["over"]):
             return None
         w, x = op.inputs

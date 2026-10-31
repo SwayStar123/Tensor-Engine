@@ -548,7 +548,7 @@ def test_a_pretrained_sign_flip_does_not_make_a_contraction_a_clt_sum():
         (contraction,) = [c for c in provenance.init_coherence(graph) if c.kind == "contract"]
         return contraction.coherent, contraction.reason
     assert not scores()[0]
-    assert scores(pretrained=True) == (True, "pretrained a.weight, b.weight (no sign symmetry)")
+    assert scores(pretrained=True) == (True, "operands read pretrained a.weight, pretrained b.weight")
 
 
 def test_a_uniform_read_of_a_stack_every_layer_writes_through_tied_weights_is_refused():
@@ -659,7 +659,7 @@ def test_a_packed_projection_s_query_and_key_rows_contract_as_a_clt_sum():
     assert not packed.coherent and "other entries of packed.weight" in packed.reason
     assert contraction(lambda m, x: (m.a(x), m.a(x))).coherent
     frozen_packed = contraction(lambda m, x: m.packed(x).chunk(2, -1), _frozen_packed, pretrained=True)
-    assert frozen_packed.coherent and frozen_packed.reason == "operands share inp.weight, packed.weight (pretrained)"
+    assert frozen_packed.coherent and frozen_packed.reason == "operands share inp.weight, pretrained packed.weight"
 
 
 def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
@@ -707,3 +707,24 @@ def test_a_pretrained_zero_initialised_matrix_is_a_random_source():
         return "a.weight" in parity, SIMPLE_GIA_CHECK in of(op).stated(op)
     assert reading(_frozen_zero, pretrained=True) == (True, True)
     assert reading(_zero) == (False, False)
+
+
+@pytest.mark.parametrize("kind", ["delta_rule", "mix"])
+def test_a_sum_over_pretrained_operands_is_coherent_naming_them(kind):
+    """The delta rule's q . k and mix's weights . values over a growing dim, from pretrained projections: no sign
+    symmetry makes them odd, so they are coherent, and the reason names the pretrained sources."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    a, b = g.linear(x, d, "A"), g.linear(x, d, "B")
+    if kind == "delta_rule":
+        g.loss(g.delta_rule(a, b, g.linear(x, d, "V"), None, None, "scan"))
+        subject = "q and k"
+    else:
+        g.loss(g.mix(a, b, d, "sum"))
+        subject = "weights and values"
+    g.freeze("A", "B", pretrained=True)
+    (contraction,) = [c for c in provenance.init_coherence(g) if c.kind == kind]
+    assert contraction.coherent
+    assert contraction.reason == f"{subject} share embed; {subject} read pretrained A, pretrained B"

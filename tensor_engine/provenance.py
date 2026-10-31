@@ -103,10 +103,11 @@ def odd_sources(p: dict, q: dict) -> list[str]:
 def coherent_reason(subject: str, p: dict, q: dict, pretrained: frozenset) -> str:
     """Why a moment of two operands may be nonzero: the random sources they share, and the pretrained ones they read
     (whose law has no sign symmetry)."""
+    def tagged(names):
+        return ", ".join("pretrained " * (k in pretrained) + k for k in names)
     shared = [k for k in shared_sources(p, q) if not k.endswith(OWN)]
     held = sorted({k for k in p.keys() | q.keys() if k in pretrained} - set(shared))
-    parts = [f"{subject} share " + ", ".join(k + " (pretrained)" * (k in pretrained) for k in shared)] * bool(shared)
-    parts += [f"pretrained {', '.join(held)} (no sign symmetry)"] * bool(held)
+    parts = [f"{subject} share {tagged(shared)}"] * bool(shared) + [f"{subject} read {tagged(held)}"] * bool(held)
     return "; ".join(parts) or f"{subject} share no random source (deterministic)"
 
 
@@ -603,20 +604,21 @@ def _trainable_upstream(graph: Graph) -> dict[str, bool]:
     return dep
 
 
-def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
+def change_coherence(graph: Graph, assumptions=None, init: dict | None = None) -> list[ChangeCoherence]:
     """In training, a change dx reaching a fixed init weight W (or an operand b of a contraction) was
     produced by updates upstream, whose gradients passed through W^T (or contain b: dq = sum_k dS_qk k_k).
     So E[w dx] (E[dq b]) is generically nonzero: coherent, the "spectral" / "aligned" assumptions; it is
     "independent" (CLT) only if nothing upstream is trained. Matrices whose two sides grow alike act on a
     change with the same gain either way (Z-hat and Z-dot are both O(1)), so only contractions over a
-    growing side are listed (`Primitive.change_coherence`)."""
+    growing side are listed (`Primitive.change_coherence`; ``init``: `derive`'s, for the parameters zero at init)."""
     from .primitives import of
     from .rules import Assumptions
     a = assumptions or Assumptions()
     trained = _trainable_upstream(graph)
+    zero = zero_params(graph, init or {})
     out = []
     for op in graph.ops:
-        c = of(op).change_coherence(op, trained, a)
+        c = of(op).change_coherence(op, trained, a, zero)
         if c is not None:
             out.append(c)
     return out

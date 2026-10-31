@@ -140,7 +140,7 @@ class Contract(Primitive):
                                                              reason, a is b))
         return {}                           # an LLN limit is deterministic
 
-    def change_coherence(self, op, trained, assumptions):
+    def change_coherence(self, op, trained, assumptions, zero):
         if not provenance.grows(op.attrs["over"]):
             return None
         q, k = op.inputs
