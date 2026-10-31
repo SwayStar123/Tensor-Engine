@@ -310,3 +310,7 @@ array element when any trainer exits with the checkpoint code.
   measure the model. On both release models it raises today: Llama's fused SDPA internals are unobservable, and
   DeepSeek fails with "delta keymask: non-finite or negative RMS". That is reported to the engine (P0.10) and
   recorded in the coord JSON. The RMS-slope criteria are unchanged.
+- 2026-10-31, before any stage ran: the μP arm's code is corrected to its registered definition (TP5 Table 3,
+  base-width form). Against the constant-std SP init, hidden init variance ÷ ñ and output ÷ ñ²; the code had kept
+  hidden constant and divided the output variance by ñ only. The arm row's "output init var ÷ ñ" reads against TP5's
+  1/fan_in SP init.
