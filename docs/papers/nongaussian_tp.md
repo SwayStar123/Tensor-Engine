@@ -43,7 +43,7 @@ Lindeberg Replacement Trick" and leaves it to future work [tex: semicircleLaw.te
   variances different from 1/n but bounded above by ν₂ n^{-1}; motivated by programs with entries shrunken to 0),
   for every polynomially smooth ψ and every multiset P of matrix entries, sup_α E|∂^P ψ(g_α, …)|^p = O(1), with
   constants depending on the program only through moment and smoothness bounds ("oblivious") [pdf:
-  appendix.txt:1269-1277, 1289-1291]. Proved by induction over the program (J.4): with k the number of
+  appendix.txt:1269-1277, 1289-1291]. Proved by induction over the program (section J.4): with k the number of
   multiplicity-1 elements of the multiset N of row-α entries, Taylor-expand in the |uniq N| entries of row α to order
   k − 1, so that independence and mean zero kill all lower terms and E[w^N R_{k+1}] is the first surviving term, then
   the Small Moment Condition lemma (I.4: E X_P ≤ C n^{-|uniq P|} for all multisets P ⇒ E|Σ_β x_β|^p = O(1)) [pdf:
@@ -56,8 +56,8 @@ Lindeberg Replacement Trick" and leaves it to future work [tex: semicircleLaw.te
 
 - X̂ = A/√n + Z/n (Z a perturbation); generalized AMP u^{[k+1]} = F_k(X̂ u^{[k]}, u^{[k-1]}, …, u^{[0]}), F_k
   Lipschitz, one symmetric matrix [tex: AMPNonGaussianMay30.tex:205-215]. A symmetric, independent upper-triangular
-  entries, mean 0, variance 1, σ-sub-Gaussian; u⁰ has sub-exponential tails (E exp(‖u⁰‖²/(σn)), E exp(|u⁰_i|/σ),
-  E exp(|z_{ii'}|/σ) ≤ C); A is independent of (u⁰, Z), which may depend on each other [tex: 217-224].
+  entries, mean 0, variance 1, σ-sub-Gaussian; E exp(‖u⁰‖²/(σn)), max_i E exp(|u⁰_i|/σ) and max E exp(|z_{ii'}|/σ)
+  are bounded by C(σ) uniformly in n; A is independent of (u⁰, Z), which may depend on each other [tex: 218-224].
 - `thm0`: for Lipschitz φ, (1/n)Σφ(u_i^{[k]}, …) under A minus the same under G (Gaussian) → 0 in probability
   [tex: 227-238].
 - Technique: interpolation √t A + √(1−t) G; match E Φ and E Φ²; moment control
@@ -87,7 +87,8 @@ Lindeberg Replacement Trick" and leaves it to future work [tex: semicircleLaw.te
   law of the iterates converges a.s. in W₂ to the GOE state evolution [tex: 523-556].
 - Symmetric generalized invariant matrices ΠMΠᵀ (Π a random signed permutation, M with a limit diagonal
   distribution), `thm:syminvariant`: same, with the state evolution of the orthogonally invariant matrix of equal
-  limit diagonal distribution, assuming Var[D] > 0 [tex: 605-640, 691-716].
+  limit diagonal distribution, assuming Var[D] > 0, ‖W‖_op < C a.s. and the off-diagonal bound max_{i≠j}|p(M)[i,j]| <
+  n^{-1/2+ε} for every fixed polynomial p (Def. `def:syminvariant`(b)) [tex: 605-640, 691-716].
 - Technique: moment method on tensor networks plus polynomial approximation [tex: 254-262].
 
 ## Bayati, Lelarge & Montanari (`blm_amp`, 1207.7321v2)
@@ -127,8 +128,8 @@ Lindeberg Replacement Trick" and leaves it to future work [tex: semicircleLaw.te
 
 - Fully connected, forward pass at initialization; iid weights of ALL layers from one law W with mean 0, variance 1
   (not Gaussian), Lipschitz σ, iid Gaussian biases with C_b > 0, input one point (d_K, W₁, rate O((Σ_j 1/n_j)^{1/2}),
-  needs E W^{5·2^{L+1}} < ∞) or finitely many distinct points (convex distance, same rate, extra non-degeneracy of
-  the limit covariance and of E σ') [tex: _ReadMe_Stima_distanza_5.tex:228-252, 419-435, 550-583]. The limit is the GP
+  needs E W^{5·2^{L+1}} < ∞) or finitely many distinct points (convex distance, same rate, needs the stronger
+  E W^{5·2^{L+2}} < ∞, plus non-degeneracy of the limit covariance and of E σ') [tex: _ReadMe_Stima_distanza_5.tex:228-252, 419-435, 550-583]. The limit is the GP
   of Hanin's theorem, whose K^{(2)} uses the actual first-layer law [tex: 264-290].
 - Technique: Stein's method for functionals of independent random elements (Chatterjee 2008, Kasprzak–Peccati,
   Lachièze-Rey–Peccati), not Lindeberg [tex: 96-101].

@@ -146,6 +146,51 @@ lemma prod_abs_le (a : Fin n → ℝ) {f : Fin t → Fin n} (hf : ∀ β, mult f
       rw [Finset.prod_mul_distrib, ← hprod fun _ => √A]
       simp
 
+/-- **Moments of a weighted sum of independent entries (scalar).** -/
+theorem integral_wsum_pow_le (hν : ∀ i, InClass m (ν i)) (q : ℕ) (a : Fin n → ℝ) :
+    Integrable (fun w : Fin n → ℝ => (∑ j, a j * w j) ^ (2 * q)) (Measure.pi ν) ∧
+      ∫ w, (∑ j, a j * w j) ^ (2 * q) ∂Measure.pi ν
+        ≤ (2 * q).factorial * momBound m (2 * q) ^ (2 * q) * (∑ j, a j ^ 2) ^ q := by
+  have := fun i => (hν i).prob
+  set A := ∑ j, a j ^ 2 with hA
+  have hA0 : 0 ≤ A := Finset.sum_nonneg fun _ _ => sq_nonneg _
+  have hexp : ∀ w : Fin n → ℝ, (∑ j, a j * w j) ^ (2 * q)
+      = ∑ f : Fin (2 * q) → Fin n, (∏ l, a (f l)) * ∏ l, w (f l) := fun w => by
+    rw [sum_pow_eq_sum_prod]
+    simp_rw [Finset.prod_mul_distrib]
+  simp_rw [hexp]
+  have hint := fun f : Fin (2 * q) → Fin n => (integrable_prod_tuple hν f).const_mul (∏ l, a (f l))
+  refine ⟨integrable_finsetSum _ fun f _ => hint f, ?_⟩
+  rw [integral_finsetSum _ fun f _ => hint f]
+  have hp : ∀ β, 0 ≤ a β ^ 2 / A := fun β => by positivity
+  have hps : ∑ β, a β ^ 2 / A ≤ 1 := by
+    rw [← Finset.sum_div]
+    exact div_le_one_of_le₀ le_rfl hA0
+  have hM := one_le_momBound m (2 * q)
+  have hterm : ∀ f : Fin (2 * q) → Fin n, ∫ w, (∏ l, a (f l)) * ∏ l, w (f l) ∂Measure.pi ν
+      ≤ momBound m (2 * q) ^ (2 * q) * √A ^ (2 * q) * ∏ β ∈ Finset.univ.image f, a β ^ 2 / A := fun f => by
+    rw [integral_const_mul]
+    by_cases hf : ∀ β, mult f β ≠ 1
+    · calc _ ≤ |(∏ l, a (f l)) * ∫ w, ∏ l, w (f l) ∂Measure.pi ν| := le_abs_self _
+        _ = (∏ l, |a (f l)|) * |∫ w, ∏ l, w (f l) ∂Measure.pi ν| := by rw [abs_mul, Finset.abs_prod]
+        _ ≤ (√A ^ (2 * q) * ∏ β ∈ Finset.univ.image f, a β ^ 2 / A) * momBound m (2 * q) ^ (2 * q) :=
+          mul_le_mul (prod_abs_le a hf) (abs_integral_prod_tuple_le hν f) (abs_nonneg _)
+            (mul_nonneg (by positivity) (Finset.prod_nonneg fun β _ => hp β))
+        _ = _ := by ring
+    · push Not at hf
+      obtain ⟨β, hβ⟩ := hf
+      rw [integral_prod_tuple_eq_zero hν hβ, mul_zero]
+      exact mul_nonneg (by positivity) (Finset.prod_nonneg fun β _ => hp β)
+  calc _ ≤ ∑ f : Fin (2 * q) → Fin n, momBound m (2 * q) ^ (2 * q) * √A ^ (2 * q) *
+          ∏ β ∈ Finset.univ.image f, a β ^ 2 / A := Finset.sum_le_sum fun f _ => hterm f
+    _ = momBound m (2 * q) ^ (2 * q) * √A ^ (2 * q) *
+          ∑ f : Fin (2 * q) → Fin n, ∏ β ∈ Finset.univ.image f, a β ^ 2 / A := by rw [Finset.mul_sum]
+    _ ≤ momBound m (2 * q) ^ (2 * q) * √A ^ (2 * q) * (2 * q).factorial :=
+        mul_le_mul_of_nonneg_left (sum_prod_image_le hp hps _) (by positivity)
+    _ = _ := by
+        rw [pow_mul √A, Real.sq_sqrt hA0]
+        ring
+
 end Tuple
 
 end TensorEngine.Programs.Univ
