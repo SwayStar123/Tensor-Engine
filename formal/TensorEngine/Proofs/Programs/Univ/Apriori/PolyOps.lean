@@ -145,10 +145,10 @@ theorem PolySmooth.pdv {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : PolySmooth 
       _ ≤ 1 * ‖v‖ := by
         rw [mul_comm]
         gcongr
-        simpa using norm_single_le_one a
+        simp
   calc ‖iteratedFDeriv ℝ r (ContinuousLinearMap.apply ℝ ℝ (Pi.single a 1 : Fin k → ℝ) ∘ fderiv ℝ f) u‖
       ≤ ‖ContinuousLinearMap.apply ℝ ℝ (Pi.single a 1 : Fin k → ℝ)‖ * ‖iteratedFDeriv ℝ r (fderiv ℝ f) u‖ :=
-        ContinuousLinearMap.norm_iteratedFDeriv_comp_left _ (hfd.contDiffAt.of_le (by simp)) (by simp)
+        ContinuousLinearMap.norm_iteratedFDeriv_comp_left _ (hfd.contDiffAt.of_le (m := r) (by simp)) (by simp)
     _ ≤ 1 * ‖iteratedFDeriv ℝ (r + 1) f u‖ := by
         rw [norm_iteratedFDeriv_fderiv]
         gcongr

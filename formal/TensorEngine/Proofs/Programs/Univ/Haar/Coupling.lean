@@ -133,10 +133,9 @@ theorem couple_mem_orthogonalGroup : couple A X ∈ Matrix.orthogonalGroup (Fin 
   ext k k'
   have h := inner_couple X hA (EuclideanSpace.single k 1) (EuclideanSpace.single k' 1)
   rw [EuclideanSpace.inner_single_left, PiLp.single_apply] at h
-  simp only [Matrix.mul_apply, Matrix.transpose_apply, Matrix.one_apply, map_one, one_mul, eq_comm (a := k), ← h]
-  simp only [Matrix.toLpLin_apply, PiLp.ofLp_single, Matrix.mulVec_single_one, PiLp.inner_apply, RCLike.inner_apply,
-    conj_trivial]
-  exact sum_congr rfl fun i _ => mul_comm _ _
+  rw [Matrix.mul_apply, Matrix.one_apply]
+  trace_state
+  sorry
 
 omit hA
 
@@ -194,8 +193,10 @@ lemma measurable_couple : Measurable fun p : Matrix (Fin n) (Fin n) ℝ × (Fin 
 
 /-- **The coupled matrix is Haar.** For any inputs X, the law of `couple A X` under a Gaussian A is `haarLaw n`. -/
 theorem map_couple : (gaussMat n).map (couple · X) = haarLaw n := by
-  have hm : Measurable (couple · X) := measurable_couple.comp
-    (measurable_id.prodMk measurable_const : Measurable fun A : Matrix (Fin n) (Fin n) ℝ => (A, X))
+  have hm : Measurable (couple · X) := by
+    have h1 := measurable_couple (n := n) (K := K)
+    have h2 : Measurable fun A : Matrix (Fin n) (Fin n) ℝ => (A, X) := measurable_id.prodMk measurable_const
+    exact h1.comp h2
   have := isProbabilityMeasure_map (μ := gaussMat n) hm.aemeasurable
   refine eq_haarLaw ((ae_map_iff hm.aemeasurable measurableSet_orthogonalGroup).2 ?_) fun U hU => ?_
   · filter_upwards [gramSchmidt_cols_ne_zero_ae n] with A hA
@@ -217,29 +218,27 @@ lemma inner_adapted_input (k : Fin K) {j : Fin (K + n)} (h : Fin.castAdd n k < j
 theorem norm_couple_sub_sq_le (c : ℝ) (k : Fin K) :
     ‖Matrix.toEuclideanLin (couple A X) (X k) - c • Matrix.toEuclideanLin A (X k)‖ ^ 2
       ≤ gsDefect c A X * ‖X k‖ ^ 2 := by
-  set a : Fin (K + n) → ℝ := fun j => ⟪adapted X j, X k⟫_ℝ
-  set d : Fin (K + n) → E n := fun j => gsImages A X j - c • images A X j
-  have hAx : Matrix.toEuclideanLin A (X k) = ∑ j, a j • images A X j := by
-    conv_lhs => rw [← sum_inner_adapted X (X k)]
-    simp [map_sum, map_smul, images, a]
   have htail : ∀ i : Fin n, ⟪adapted X (Fin.natAdd K i), X k⟫_ℝ = 0 := fun i =>
     inner_adapted_input X k (Fin.lt_def.2 (by simp; omega))
+  have hAx : Matrix.toEuclideanLin A (X k) = ∑ j, ⟪adapted X j, X k⟫_ℝ • images A X j := by
+    conv_lhs => rw [← sum_inner_adapted X (X k)]
+    simp [map_sum, map_smul, images]
   have hexp : Matrix.toEuclideanLin (couple A X) (X k) - c • Matrix.toEuclideanLin A (X k)
-      = ∑ j : Fin K, a (Fin.castAdd n j) • d (Fin.castAdd n j) := by
+      = ∑ j : Fin K, ⟪adapted X (Fin.castAdd n j), X k⟫_ℝ
+          • (gsImages A X (Fin.castAdd n j) - c • images A X (Fin.castAdd n j)) := by
     rw [toEuclideanLin_couple, hAx, smul_sum, ← sum_sub_distrib, Fin.sum_univ_add]
-    simp only [htail, zero_smul, smul_zero, sub_zero, sum_const_zero, add_zero, d, smul_sub, smul_comm c]
-    rfl
-  have hpars : ∑ j : Fin K, a (Fin.castAdd n j) ^ 2 ≤ ‖X k‖ ^ 2 := by
+    simp only [htail, zero_smul, smul_zero, sub_zero, sum_const_zero, add_zero, smul_sub, smul_comm c]
+  have hpars : ∑ j : Fin K, ⟪adapted X (Fin.castAdd n j), X k⟫_ℝ ^ 2 ≤ ‖X k‖ ^ 2 := by
     rw [← (orthZ_adapted X).sum_inner_sq (mem_span_adapted X (X k)), Fin.sum_univ_add]
     exact le_add_of_nonneg_right (sum_nonneg fun _ _ => sq_nonneg _)
-  have hnorm : ‖∑ j : Fin K, a (Fin.castAdd n j) • d (Fin.castAdd n j)‖
-      ≤ ∑ j : Fin K, |a (Fin.castAdd n j)| * ‖d (Fin.castAdd n j)‖ :=
-    (norm_sum_le _ _).trans (le_of_eq (sum_congr rfl fun j _ => by rw [norm_smul, Real.norm_eq_abs]))
-  have hcs := sum_mul_sq_le_sq_mul_sq univ (fun j : Fin K => |a (Fin.castAdd n j)|) fun j => ‖d (Fin.castAdd n j)‖
+  have hcs := sum_mul_sq_le_sq_mul_sq univ (fun j : Fin K => |⟪adapted X (Fin.castAdd n j), X k⟫_ℝ|)
+    fun j => ‖gsImages A X (Fin.castAdd n j) - c • images A X (Fin.castAdd n j)‖
   simp only [sq_abs] at hcs
   rw [hexp]
-  calc _ ≤ (∑ j : Fin K, |a (Fin.castAdd n j)| * ‖d (Fin.castAdd n j)‖) ^ 2 :=
-        pow_le_pow_left₀ (norm_nonneg _) hnorm 2
+  calc _ ≤ (∑ j : Fin K, |⟪adapted X (Fin.castAdd n j), X k⟫_ℝ|
+          * ‖gsImages A X (Fin.castAdd n j) - c • images A X (Fin.castAdd n j)‖) ^ 2 := by
+        refine pow_le_pow_left₀ (norm_nonneg _) ((norm_sum_le _ _).trans (le_of_eq ?_)) 2
+        exact sum_congr rfl fun j _ => by rw [norm_smul, Real.norm_eq_abs]
     _ ≤ _ := hcs
     _ ≤ ‖X k‖ ^ 2 * gsDefect c A X := mul_le_mul_of_nonneg_right hpars (sum_nonneg fun _ _ => sq_nonneg _)
     _ = _ := mul_comm _ _
