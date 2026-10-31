@@ -133,7 +133,7 @@ def _chain(model, steps: list[Step], factor, delta, stated, predictions) -> MinW
             case MatMul() as m if len(mats) == len(acts):
                 mats.append((step, m))
             case MatMul():
-                return Undetermined(f"{step.op.output.name!r}: a matrix applied to a matrix with no nonlinearity between")
+                return Undetermined(f"{step.op.output.name!r}: a matrix applied to a matrix, no nonlinearity between")
             case Nonlin() as a if len(acts) + 1 == len(mats):
                 acts.append((step, a))
             case Nonlin():
@@ -144,8 +144,9 @@ def _chain(model, steps: list[Step], factor, delta, stated, predictions) -> MinW
         return Undetermined(f"the chain mixes activations {sorted(fns)}: the claim has one phi")
     for step, m in mats:
         if not any(d.size.axes for d in m.out_dims):
-            return Undetermined(f"{step.op.output.name!r}: its output has no dim growing with width ({_names(m.out_dims)}):"
-                                " a mean over a fixed number of coordinates does not concentrate in n")
+            return Undetermined(f"{step.op.output.name!r}: its output has no dim growing with width "
+                                f"({_names(m.out_dims)}): a mean over a fixed number of coordinates does not "
+                                "concentrate in n")
     dims = mats[0][1].out_dims
     for step, m in mats[1:]:
         if m.out_dims != dims or m.fan_in_dims != dims:
@@ -153,7 +154,8 @@ def _chain(model, steps: list[Step], factor, delta, stated, predictions) -> MinW
     scales = [mats[0][0].scale] + [mats[k][0].scale * acts[k - 1][0].scale for k in range(1, len(mats))]
     sigmas = [m.std * s * math.sqrt(m.fan_in) for (_, m), s in zip(mats, scales)]
     if any(not math.isclose(s, sigmas[1], rel_tol=1e-12) for s in sigmas[2:]):
-        return Undetermined(f"the matrices after the first have different sigma {sigmas[1:]}: the claim has one for them")
+        return Undetermined(f"the matrices after the first have different sigma {sigmas[1:]}: the claim has one "
+                            "for them")
     problem = _grows(model, mats, is_lookup_input(mats[0][0].op.inputs[0]), dims)
     if problem is not None:
         return Undetermined(problem)
@@ -194,7 +196,8 @@ def _grows(model, mats, selects: bool, dims) -> str | None:
     for axis in sorted({a for d in dims for a in d.size.axes}):
         for k, (step, m) in enumerate(mats):
             rule = model.rules.get(m.matrix)
-            init, mult = (rule.init_std, rule.multiplier) if rule is not None and rule.init_std is not None else (ONE, ONE)
+            drawn = rule is not None and rule.init_std is not None
+            init, mult = (rule.init_std, rule.multiplier) if drawn else (ONE, ONE)
             fan = sum((d.size.get(axis) for d in m.fan_in_dims), Fraction(0))
             e = init.get(axis) + mult.get(axis) + step.op.factor.get(axis) + (0 if k == 0 and selects else fan / 2)
             if e != 0:
