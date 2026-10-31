@@ -11,9 +11,10 @@ from .. import claims as claims_package
 from .. import rules
 from ..errors import DerivationError
 from ..exponents import ONE
-from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, Do, Each, EffectiveCount, Else, Emit,
-               Expr, Fail, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref, Regime,
-               Require, RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
+from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
+               EffectiveCount, Else, Emit, Expr, Fail, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not, Or,
+               PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Seen, Str, StrIn, Sub, Sum,
+               SumGains, Term, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, ITEMS, STRS, VARS
 
 _recording: list[set] = []
@@ -114,7 +115,22 @@ def _eval_Acting(node, env) -> list:
     return out
 
 
+def _axis(env, attr: str) -> str:
+    """The name of the dim the op records in attribute ``attr`` (a copy axis)."""
+    return env.op.attrs[attr].name
+
+
+def _deviation(env, node) -> list | None:
+    """``ctx.deviation`` of the input and axis a `Deviation` or `Seen` names: None absent, [] exact copies."""
+    axis = _axis(env, node.axis)
+    return env.ctx.deviation(env.op.inputs[node.input], axis)
+
+
 def holds(cond: Cond, env) -> bool:
+    if isinstance(cond, Seen):
+        return _deviation(env, cond) is not None
+    if isinstance(cond, DeviatingAlong):
+        return env.ctx.deviation_axis == _axis(env, cond.axis)
     if isinstance(cond, Absent):
         return not evaluate(cond.e, env)
     if isinstance(cond, Flag):
@@ -286,7 +302,13 @@ def _eval_Require(node, env) -> list:
 
 
 def _eval_Fail(node, env) -> list:
-    raise ValueError(node.what.format(kind=env.op.kind, name=env.op.output.name))
+    named = {name: _one(evaluate(e, env), f"fail argument {name}") for name, e in node.args}
+    raise ValueError(node.what.format(kind=env.op.kind, name=env.op.output.name,
+                                      inputs=[t.name for t in env.op.inputs], **named))
+
+
+def _eval_Deviation(node, env) -> list:
+    return _deviation(env, node) or []
 
 
 def _eval_Regime(node, env) -> list:
@@ -353,6 +375,7 @@ _EVALUATORS = {
     Ref: _eval_Ref,
     Require: _eval_Require,
     Fail: _eval_Fail,
+    Deviation: _eval_Deviation,
     Regime: _eval_Regime,
     Emit: _eval_Emit,
     Acting: _eval_Acting,

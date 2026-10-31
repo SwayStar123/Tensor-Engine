@@ -4,7 +4,9 @@
   gradient per input as a `backward`, Lean `Backward.each`), `EffectiveCount`, `Prune`, `Scale` by a claim input's
   coefficient and `UPDATE`; vocabulary gains `dominant_input_size`, `stack_depth` (Lean `OpInfo.stackDepth`, any op's
   stream or depth stack), `block_size`, `rows_size`, `per`, `activation_alignment`, `value_independence`, `owns_param`,
-  `same_inputs`, `kernel_size`, `top`, `normalize` and the `factor_unknown` flag (an LP variable: never true in the Mono-only Lean model).
+  `same_inputs`, `kernel_size`, `top`, `normalize`, `defect`, `copy_axis_size` and the `factor_unknown` flag (an LP variable: never true in the Mono-only Lean model);
+  `Deviation` / `Seen` / `DeviatingAlong` read the context's copy deviation along an axis the op records (`copy_axis`; Lean
+  carries input 0 along it only and throws otherwise), `Fail` formats named expressions.
 - **Four-channel Lean rule model (P0.8.4 (A), 2026-10-30).** `Lang.acting` / `actingClaim` route a map's init and
   grown parts as `rules.acting_routes` (one helper with the hand-written kinds), `require` carries its bound, and
   `deltaChannels` / the sweep carry prop and prop_grown separately (streams hold both); the generator emits Acting and

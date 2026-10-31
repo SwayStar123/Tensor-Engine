@@ -10,9 +10,9 @@ from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from ..rulelang import (DX, G, K, NOTHING, ONE_, Absent, Acting, And, Attr, Cat, Change, Do, Fail, Flag, If, Input, Le,
-                        Let, MaxOf, Not, Ref, Require, Str, Sum, SumGains, Var, aligned_gain, claim, present, present_,
-                        str_eq, trained_common)
+from ..rulelang import (DX, G, K, NOTHING, ONE_, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong, Deviation, Do,
+                        Fail, If, Input, Le, Let, MaxOf, Not, Ref, Require, Seen, Str, Sub, Sum, SumGains, Var,
+                        aligned_gain, claim, present, present_, str_eq, trained_common)
 from .base import ALL, Primitive, mix, passes
 
 FIXED_MIXING = Stated(
@@ -29,7 +29,11 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
 
 
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
-DEPTH, DEFECT, STREAMS, FEATURES = Attr("depth"), Attr("defect"), Var("stream_size"), Var("feature_size")
+DEPTH, DEFECT, STREAMS = Attr("depth"), Attr("defect"), Var("copy_axis_size")
+FEATURES = Sub(Var("input_size"), STREAMS)         # the stream's coordinates per copy
+AXIS = "copy_axis"                                  # the attribute that records the stream axis
+# the stream's deviation from its copies in the context: that of `copies` for a stream on a copy flow, else the stream
+SEEN_DEVIATION = If(Seen(0, AXIS), Deviation(0, AXIS), Ref("trained"))
 TRAINING = str_eq(Str("gradient_scale"), "training")
 # one block's write: the change of the product of the write vector and the branch (claims.MUL_DELTA)
 WRITE_CHANGE = present("MUL_DELTA", a=WRITE, da=Change(2), b=BRANCH, db=Change(3))
@@ -56,8 +60,7 @@ DEVIATION_DELTA = Cat(THROUGH, Sum(K, WRITE_CHANGE), mixed(DX, STREAM))
 # (the mixing's own change is the grown map)
 DEPTH_DELTA = Let("over_depth", SumGains(DEPTH, Str("depth_how")), Let("trained", Cat(STREAM, DX), Cat(
     Sum(Ref("over_depth"), K, WRITE_CHANGE),
-    Acting(Cat(THROUGH, Sum(Ref("over_depth"), mixed(If(Flag("stream_deviation_seen"), Var("stream_deviation"),
-                                                         Ref("trained")), Ref("trained")))),
+    Acting(Cat(THROUGH, Sum(Ref("over_depth"), mixed(SEEN_DEVIATION, Ref("trained")))),
            init=(0,), grown=(1,), decorrelates=False))))
 # the mixing's and write's gradients: sums over the stream's feature coordinates (claims.COEFFICIENT_GRADIENT)
 GRADIENT_MEAN = trained_common(FEATURES, "independent")
@@ -83,13 +86,15 @@ class HyperResidual(Primitive):
         # the start transported by the mixings plus the writes summed over depth
         # (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT), which must stay within the stream's scale (claims.HYPER_DEPTH_BOUND)
         forward=Do(If(And(present_(DEFECT), Not(Le(Sum(DEFECT, DEPTH), ONE_))),
-                      Fail("{kind} {name}: the mixing's column sums fall short of one at a scale that leaks the stream "
-                           "over its blocks: its depth transfer is undetermined"), NOTHING),
+                      Fail("{kind} {name}: the mixing {inputs[1]}'s column sums fall short of one at scale {defect}, which "
+                           "leaks the stream over {depth} blocks: its depth transfer is undetermined",
+                           defect=DEFECT, depth=DEPTH), NOTHING),
                    Do(Require(claim("HYPER_DEPTH_BOUND", factor=K, depth=DEPTH, write=WRITE, branch=BRANCH,
                                     stream=STREAM),
                               "writes of {name} summed over depth stay within the stream's scale at init"),
                       STREAM)),
-        delta=If(And(str_eq(Str("channel"), "deviation"), Flag("deviation_on_stream")), DEVIATION_DELTA, DEPTH_DELTA),
+        delta=If(And(str_eq(Str("channel"), "deviation"), DeviatingAlong(AXIS)), DEVIATION_DELTA,
+                 DEPTH_DELTA),
         # the stream: M g, not expanded in the sum over streams; the branch: sum_k c_k g_k over the n streams, aligned
         # in training, orthogonal at init
         backward=(MaxOf(claim("COLUMN_SUBSTOCHASTIC_TRANSPORT", x=G)),
@@ -148,7 +153,7 @@ class HyperResidual(Primitive):
                 f"{start.name} is not copy-constant along {n.name} and write {write.name} is not structurally "
                 "non-cancelling")
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
-                         free_axes=free_axes, stream=start.name, depth=depth, defect=bound.defect,
+                         free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=bound.defect,
                          mixing_bound=bound.stated)
 
     def stated(self, op, assumptions=None):

@@ -78,9 +78,8 @@ structure OpInfo where
   memory : Option Exp := none        -- delta_rule: effective remembered positions
   erase : Bool := false              -- delta_rule: enable the rank-one erasure
   scalarDecay : Bool := false        -- delta_rule: decay is per head, rather than per key channel
-  streamSize : Option Exp := none    -- hyper_residual: number of streams
-  streamAxis : String := ""         -- hyper_residual: the stream axis's name
-  featureSize : Option Exp := none   -- hyper_residual: coordinates per stream
+  copyAxis : String := ""            -- attrs["copy_axis"].name, the copy axis the op reads deviations along ("": none)
+  copyAxisSize : Option Exp := none  -- attrs["copy_axis"].size
   defect : Option Exp := none        -- hyper_residual: scale of the mixing's column-sum shortfall (none: exact)
   insertsConstant : Bool := false    -- spatial_transform: padding inserts a nonzero constant
 

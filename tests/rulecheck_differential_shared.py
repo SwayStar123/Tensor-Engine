@@ -477,10 +477,9 @@ def _op_fields(op) -> dict:
     f["erase"] = "1" if at.get("erase") else "0"
     f["scalar_decay"] = "1" if op.kind == "delta_rule" and "decay" in at["slots"] and \
         op.inputs[at["slots"].index("decay")].dims != op.inputs[0].dims else "0"
-    f["stream_size"] = _m(op.inputs[0].dims[0].size) if op.kind == "hyper_residual" else "_"
-    f["feature_size"] = _m(total_size(op.inputs[0].dims[1:])) if op.kind == "hyper_residual" else "_"
-    f["defect"] = _o(at.get("defect")) if op.kind == "hyper_residual" else "_"
-    f["stream_axis"] = op.inputs[0].dims[0].name if op.kind == "hyper_residual" else "-"
+    f["defect"] = _o(at.get("defect"))
+    f["copy_axis"] = at["copy_axis"].name if "copy_axis" in at else "-"
+    f["copy_axis_size"] = _o(at["copy_axis"].size) if "copy_axis" in at else "_"
     if op.kind not in {"linear", "grouped"} or at.get("support_over") is None:
         f["routed_group"] = "0"
         f["routed_output"] = "_"
@@ -851,8 +850,8 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
                   "exact": _o(fwd[op.inputs[0]]) if op.inputs else "_",
                   "in": ".".join(str(index[t]) for t in op.inputs) or "-",
                   "stream": _name(graph.stream_of(op.output).name) if op.kind in solve.STREAM_OPS else "_"}
-        if op.kind == "hyper_residual":     # solve's copy deviations of the stream, read by the mixing's change
-            axis = op.inputs[0].dims[0].name
+        if "copy_axis" in op.attrs:     # solve's copy deviations of input 0 along it, read by a rule (`Deviation`)
+            axis = op.attrs["copy_axis"].name
             fields.update(deviation_axis=axis, deviation=_dev(ctx.deviation(op.inputs[0], axis)))
         encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
     query = _query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),

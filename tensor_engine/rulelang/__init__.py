@@ -173,8 +173,23 @@ class Ref(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Fail(Expr):
-    """The rule does not apply to this op: it raises ``what`` (which may name {kind}, {name})."""
+    """The rule does not apply to this op: it raises ``what``, which may name {kind}, {name}, {inputs[i]} (an input's
+    name) and the named expressions ``args`` (one term each) formatted in Python; Lean raises the raw text."""
     what: str
+    args: tuple[tuple[str, Expr], ...]
+
+    def __init__(self, what: str, **args: Expr):
+        object.__setattr__(self, "what", what)
+        object.__setattr__(self, "args", tuple(args.items()))
+
+
+@dataclass(frozen=True, eq=False)
+class Deviation(Expr):
+    """The terms of the context's deviation of input ``input`` from its copies along the axis the op records as the dim
+    in its attribute ``axis`` (`Context.deviation`): none for exact copies and when the context has none (`Seen` tells
+    them apart)."""
+    input: int
+    axis: str
 
 
 @dataclass(frozen=True, eq=False)
@@ -209,8 +224,9 @@ class Emit(Expr):
 @dataclass(frozen=True, eq=False)
 class Acting(Expr):
     """``e`` (a `Cat`, or a present `Claim`) whose components ``init`` and ``grown`` (part or claim-term indices) are a
-    parameter map's init and grown parts acting on an input change, the others its own terms: the two parts are sent
-    to their channels (`rules.acting_routes`)."""
+    map's init and grown parts acting on an input change, the others its own terms: the two parts are sent to their
+    channels (`rules.acting_routes`). The map is a parameter or, if the op has none, an input (an activation, read as a
+    fixed matrix: ``decorrelates`` false)."""
     e: Expr
     init: tuple[int, ...]
     grown: tuple[int, ...]
@@ -291,6 +307,20 @@ class StrIn(Cond):
 
 def str_eq(s, value: str) -> StrIn:
     return StrIn(s, (value,))
+
+
+@dataclass(frozen=True, eq=False)
+class Seen(Cond):
+    """The context has a deviation of input ``input`` along the axis recorded in attribute ``axis`` (`Deviation`), of
+    exact copies or a value."""
+    input: int
+    axis: str
+
+
+@dataclass(frozen=True, eq=False)
+class DeviatingAlong(Cond):
+    """The context's deviation axis (`Context.deviation_axis`) is the axis recorded in attribute ``axis``."""
+    axis: str
 
 
 @dataclass(frozen=True, eq=False)

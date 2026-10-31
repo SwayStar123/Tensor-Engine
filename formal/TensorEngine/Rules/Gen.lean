@@ -163,13 +163,21 @@ def linearBackwardPositions : Expr :=
 def groupedBroadcastBackward : Expr :=
   (.seq groupedActive (.cat (.ite (.absent (.var .sigma)) .none (.claim Claims.LINEAR_BACKWARD_RANDOM (.cons "sigma" (.var .sigma) (.cons "fan_out" (.sum groupedMembers (.var .paramFanOut)) (.cons "g" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.sum (.sum (.sum (.claim Claims.SPARSE_ALIGNED_SUM (.cons "active" groupedActive (.cons "total" groupedMembers (.cons "x" (.var .grad) .nil))) false) (.var .grown)) (.var .factor)) (.updateGains (.var .paramFanOut) (.var .paramFanIn) (.var .structure) linearBackwardPositions (.var .rank))) .none)))
 
+/-- `primitives.hyper_residual.FEATURES` -/
+def hyperResidualFeatures : Expr :=
+  (.sub (.var .inputSize) (.var .copyAxisSize))
+
+/-- `primitives.hyper_residual.SEEN_DEVIATION` -/
+def hyperResidualSeenDeviation : Expr :=
+  (.ite (.seen 0 "copy_axis") (.deviation 0 "copy_axis") (.ref "trained"))
+
 /-- `primitives.hyper_residual.WRITE_CHANGE` -/
 def hyperResidualWriteChange : Expr :=
   (.claim Claims.MUL_DELTA (.cons "a" (.input 2) (.cons "da" (.change 2) (.cons "b" (.input 3) (.cons "db" (.change 3) .nil)))) true)
 
 /-- `primitives.hyper_residual.SOURCES` -/
 def hyperResidualSources : Expr :=
-  (.term (.sumGains (.var .streamSize) (.var .activationAlignment)) 0 (some 1))
+  (.term (.sumGains (.var .copyAxisSize) (.var .activationAlignment)) 0 (some 1))
 
 /-- `primitives.hyper_residual.THROUGH` -/
 def hyperResidualThrough : Expr :=
@@ -181,11 +189,11 @@ def hyperResidualDeviationDelta : Expr :=
 
 /-- `primitives.hyper_residual.DEPTH_DELTA` -/
 def hyperResidualDepthDelta : Expr :=
-  (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.letE "trained" (.cat (.input 0) (.change 0)) (.cat (.sum (.sum (.ref "over_depth") (.var .factor)) hyperResidualWriteChange) (.acting (.cons hyperResidualThrough (.cons (.sum (.ref "over_depth") (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" (.ite (.flag .streamDeviationSeen) (.var .streamDeviation) (.ref "trained")) .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" (.ref "trained") .nil))) true)) hyperResidualSources))) .nil)) [0] [1] false))))
+  (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.letE "trained" (.cat (.input 0) (.change 0)) (.cat (.sum (.sum (.ref "over_depth") (.var .factor)) hyperResidualWriteChange) (.acting (.cons hyperResidualThrough (.cons (.sum (.ref "over_depth") (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" hyperResidualSeenDeviation .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" (.ref "trained") .nil))) true)) hyperResidualSources))) .nil)) [0] [1] false))))
 
 /-- `primitives.hyper_residual.GRADIENT_MEAN` -/
 def hyperResidualGradientMean : Expr :=
-  (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.var .featureSize) (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.var .featureSize) (.lit "independent"))))
+  (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount hyperResidualFeatures (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount hyperResidualFeatures (.lit "independent"))))
 
 /-- `primitives.lerp.TO_END` -/
 def lerpToEnd : Expr :=
@@ -404,9 +412,9 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `hyper_residual` -/
 @[simp] def hyper_residual : RuleSet where
-  forward := (.seq (.ite (.and (.not (.absent (.attr .defect))) (.not (.le (.sum (.attr .defect) (.attr .depth)) .unit))) (.fail "{kind} {name}: the mixing's column sums fall short of one at a scale that leaks the stream over its blocks: its depth transfer is undetermined") .none) (.seq (.require (.claim Claims.HYPER_DEPTH_BOUND (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "write" (.input 2) (.cons "branch" (.input 3) (.cons "stream" (.input 0) .nil))))) false) .unit) (.input 0)))
-  delta := (.ite (.and (.strIn (.var .channel) ["deviation"]) (.flag .deviationOnStream)) hyperResidualDeviationDelta hyperResidualDepthDelta)
-  backward := .inputs [(.maxOf (.claim Claims.COLUMN_SUBSTOCHASTIC_TRANSPORT (.cons "x" (.var .grad) .nil) false)), (.maxOf (.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" (.var .featureSize) (.cons "mean" (.sum (.input 0) hyperResidualGradientMean) (.cons "noise" (.input 0) (.cons "factor" .unit .nil))))) false)), (.maxOf (.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" (.var .featureSize) (.cons "mean" (.sum (.input 3) hyperResidualGradientMean) (.cons "noise" (.input 3) (.cons "factor" (.var .factor) .nil))))) false)), (.maxOf (.ite (.strIn (.var .gradientScale) ["training"]) (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" (.var .streamSize) (.cons "weight" (.input 2) (.cons "x" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.WEIGHTED_SUM_ORTHOGONAL (.cons "size" (.var .streamSize) (.cons "weight" (.input 2) (.cons "x" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)))]
+  forward := (.seq (.ite (.and (.not (.absent (.attr .defect))) (.not (.le (.sum (.attr .defect) (.attr .depth)) .unit))) (.fail "{kind} {name}: the mixing {inputs[1]}'s column sums fall short of one at scale {defect}, which leaks the stream over {depth} blocks: its depth transfer is undetermined") .none) (.seq (.require (.claim Claims.HYPER_DEPTH_BOUND (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "write" (.input 2) (.cons "branch" (.input 3) (.cons "stream" (.input 0) .nil))))) false) .unit) (.input 0)))
+  delta := (.ite (.and (.strIn (.var .channel) ["deviation"]) (.deviatingAlong "copy_axis")) hyperResidualDeviationDelta hyperResidualDepthDelta)
+  backward := .inputs [(.maxOf (.claim Claims.COLUMN_SUBSTOCHASTIC_TRANSPORT (.cons "x" (.var .grad) .nil) false)), (.maxOf (.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" hyperResidualFeatures (.cons "mean" (.sum (.input 0) hyperResidualGradientMean) (.cons "noise" (.input 0) (.cons "factor" .unit .nil))))) false)), (.maxOf (.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" hyperResidualFeatures (.cons "mean" (.sum (.input 3) hyperResidualGradientMean) (.cons "noise" (.input 3) (.cons "factor" (.var .factor) .nil))))) false)), (.maxOf (.ite (.strIn (.var .gradientScale) ["training"]) (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" (.var .copyAxisSize) (.cons "weight" (.input 2) (.cons "x" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.WEIGHTED_SUM_ORTHOGONAL (.cons "size" (.var .copyAxisSize) (.cons "weight" (.input 2) (.cons "x" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)))]
   paramActivation := none
 
 /-- `keymask` -/

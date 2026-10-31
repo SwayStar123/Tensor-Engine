@@ -5,10 +5,10 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Do, Each, EffectiveCount, Else,
-               Emit, Expr, Fail, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref,
-               Regime, Require, RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var,
-               walk)
+from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, DeviatingAlong, Deviation, Do, Each,
+               EffectiveCount, Else, Emit, Expr, Fail, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not, Or,
+               PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Seen, Str, StrIn, Sub, Sum,
+               SumGains, Term, Unit, UpdateGains, Var, walk)
 
 LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
@@ -99,6 +99,8 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.require {expr(n.e, names)} {expr(n.bound, names)})"
     if isinstance(n, Fail):
         return f"(.fail {_string(n.what)})"
+    if isinstance(n, Deviation):
+        return f"(.deviation {n.input} {_string(n.axis)})"
     if isinstance(n, Regime):
         operand = "(.orElse (.var .sigma) (.var .grown))" if n.input_index is None else f"(.input {n.input_index})"
         return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'})"
@@ -140,6 +142,10 @@ def cond(c, names: dict | None = None) -> str:
         return f"(.absent {expr(c.e, names)})"
     if isinstance(c, Flag):
         return f"(.flag .{camel(c.name)})"
+    if isinstance(c, Seen):
+        return f"(.seen {c.input} {_string(c.axis)})"
+    if isinstance(c, DeviatingAlong):
+        return f"(.deviatingAlong {_string(c.axis)})"
     if isinstance(c, StrIn):
         return f"(.strIn {str_(c.s)} [{', '.join(map(_string, c.values))}])"
     if isinstance(c, Le):

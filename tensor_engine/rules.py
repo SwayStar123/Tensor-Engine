@@ -293,7 +293,8 @@ def _keep(*terms) -> list:
 
 
 def acting_routes(channel: Channel, decorrelates: bool) -> tuple[Channel | None, Channel | None]:
-    """Where a parameter map acting on an input change sends its init and grown parts (None: kept in ``channel``).
+    """Where a map (a parameter, or an input an op reads as one) acting on an input change sends its init and grown
+    parts (None: kept in ``channel``).
     Grown terms are read aligned (PROP_GROWN). An init map that ``decorrelates`` its input (drawn independently per
     block with mean zero, dense or diagonal) is read independently (PROP); a constant init map keeps the incoming
     channel."""

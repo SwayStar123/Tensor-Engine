@@ -44,12 +44,12 @@
                                                   (`PreNorm.opsHalf`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
      transpose, positions, uses, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt), size (opt),
-     depth (opt), stack_depth (opt: any op's `vocabulary._stack_depth`, `_` if input 0 is no stream), normalized, defect (opt), stream_axis,
+     depth (opt), stack_depth (opt: any op's `vocabulary._stack_depth`, `_` if input 0 is no stream), normalized, defect (opt), copy_axis (`-`: none) and copy_axis_size (opt),
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
-     `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])), deviation_axis and deviation (the stream's deviation along that axis: `_` absent, `exact` exact copies, or a mono).
+     `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])), deviation_axis and deviation (input 0's deviation along the op's `copy_axis`, read by `Env.copyDeviation`: `_` absent, `exact` exact copies, or a mono).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
@@ -187,8 +187,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
            selects := bool f "selects", slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
            keySize := ← opt f "key_size", valueSize := ← opt f "value_size", memory := ← opt f "memory",
            erase := bool f "erase", scalarDecay := bool f "scalar_decay",
-           streamSize := ← opt f "stream_size", featureSize := ← opt f "feature_size",
-           streamAxis := str f "stream_axis" "",
+           copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),
+           copyAxisSize := ← opt f "copy_axis_size",
            defect := ← opt f "defect" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do

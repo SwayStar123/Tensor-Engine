@@ -3,6 +3,7 @@ vocabulary, the ported kinds have no hand-written rule left on either side, and 
 rules relied on (tropical sums, absent quantities, effects in order). That the Lean semantics computes what the Python
 evaluator computes is the differential test's job (`tests/test_rulecheck_differential_*.py`)."""
 import re
+import types
 from fractions import Fraction
 
 import pytest
@@ -10,9 +11,9 @@ import pytest
 from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
-from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Do, Each, EffectiveCount, Emit,
-                                    Fail, If, Input, Item, Le, Let, MaxOf, Prune, Ref, Regime, Require, RuleSet, Scale,
-                                    Str, Sub, Sum, Term, Var, claim, present)
+from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, DeviatingAlong, Deviation, Do,
+                                    Each, EffectiveCount, Emit, Fail, If, Input, Item, Le, Let, MaxOf, Prune, Ref, Regime,
+                                    Require, RuleSet, Scale, Seen, Str, Sub, Sum, Term, Var, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -275,14 +276,27 @@ def test_acting_reads_a_cat_or_a_present_claim():
         Acting(claim("GAIN_DELTA"), (), (), False)
 
 
-def test_a_ported_kinds_acting_init_map_decorrelates_unless_its_parameter_starts_constant():
-    """The init map of a kind's own parameter; hyper_residual's acting map is its mixing input (a fixed activation)."""
+def _acting_nodes():
     from tensor_engine.primitives import PRIMITIVES
     from tensor_engine.rulelang import walk
-    acting = [(kind, n) for kind, p in PRIMITIVES.items() if p.rule_set is not None and p.rule_set.param_activation
-              for _, roots in p.rule_set.roots() for r in roots for n in walk(r) if isinstance(n, Acting)]
+    return [(kind, n) for kind, p in PRIMITIVES.items() if p.rule_set is not None
+            for _, roots in p.rule_set.roots() for r in roots for n in walk(r) if isinstance(n, Acting)]
+
+
+def test_a_ported_kinds_acting_init_map_decorrelates_unless_its_parameter_starts_constant():
+    from tensor_engine.primitives import PRIMITIVES
+    acting = [(kind, n) for kind, n in _acting_nodes() if PRIMITIVES[kind].rule_set.param_activation is not None]
     assert acting
     assert all(n.decorrelates != PRIMITIVES[kind].constant_param for kind, n in acting)
+
+
+def test_an_acting_input_map_is_read_as_a_fixed_matrix():
+    """A kind without a parameter acts with an input (hyper_residual's mixing, an activation): not an independent
+    mean-zero draw per block."""
+    from tensor_engine.primitives import PRIMITIVES
+    acting = [(kind, n) for kind, n in _acting_nodes() if PRIMITIVES[kind].rule_set.param_activation is None]
+    assert {kind for kind, _ in acting} == {"hyper_residual"}
+    assert not any(n.decorrelates for _, n in acting)
 
 
 @pytest.mark.parametrize("saturates", (False, True))
@@ -352,6 +366,53 @@ def test_a_failing_rule_raises_its_message():
     assert run_forward(rs, _Op(), [L, W + L], None, _Ctx()) == [L]
     with pytest.raises(ValueError, match="the first read outgrows the second"):
         run_forward(rs, _Op(), [W + L, W], None, _Ctx())
+
+
+def test_a_failing_rule_names_its_inputs_and_expressions():
+    rs = RuleSet("t", Fail("{kind} {name}: {inputs[1]} reads {a} against {b}", a=Input(0), b=Sum(Input(0), Input(1))),
+                 NOTHING, ())
+    op = _Op()
+    op.inputs = (types.SimpleNamespace(name="x"), types.SimpleNamespace(name="w"))
+    with pytest.raises(ValueError) as caught:
+        run_forward(rs, op, [W, L], None, _Ctx())
+    assert str(caught.value) == f"test y: w reads {W} against {W + L}"
+
+
+class _DeviationCtx(_Ctx):
+    deviation_axis = "n"
+
+    def __init__(self, seen):
+        super().__init__()
+        self.seen = seen
+
+    def deviation(self, tensor, axis):
+        return self.seen if axis == "n" else None
+
+
+def _deviation_op():
+    op = _Op()
+    op.attrs = {"copy_axis": types.SimpleNamespace(name="n")}
+    op.inputs = (types.SimpleNamespace(name="x"),)
+    return op
+
+
+@pytest.mark.parametrize("seen,present,terms", [(None, False, []), ([], True, []), ([W], True, [W])])
+def test_a_copy_deviation_is_absent_exact_or_a_value(seen, present, terms):
+    """`Deviation` has the terms of the context's deviation of an input along the op's recorded axis, `Seen` tells exact
+    copies from none, `DeviatingAlong` compares the context's axis with the recorded one."""
+    ctx, op = _DeviationCtx(seen), _deviation_op()
+    assert run_forward(RuleSet("t", Deviation(0, "copy_axis"), NOTHING, ()), op, [L], None, ctx) == terms
+    assert run_forward(RuleSet("t", If(Seen(0, "copy_axis"), ONE_, NOTHING), NOTHING, ()), op, [L], None, ctx) == (
+        [Mono()] if present else [])
+    along = RuleSet("t", If(DeviatingAlong("copy_axis"), ONE_, NOTHING), NOTHING, ())
+    assert run_forward(along, op, [L], None, ctx) == [Mono()]
+    op.attrs = {"copy_axis": types.SimpleNamespace(name="m")}
+    assert run_forward(along, op, [L], None, ctx) == []
+
+
+def test_a_deviation_read_needs_the_recorded_axis():
+    with pytest.raises(KeyError, match="copy_axis"):
+        run_forward(RuleSet("t", Deviation(0, "copy_axis"), NOTHING, ()), _Op(), [L], None, _DeviationCtx([]))
 
 
 def test_the_branches_taken_are_recorded_by_arm():
