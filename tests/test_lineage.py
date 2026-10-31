@@ -532,9 +532,29 @@ def test_a_contraction_s_coherent_verdict_through_an_unsettled_source_refuses():
         g.loss(g.softmax(g.contract(x1, quarter(4), (x1.dims[0],), "scores", scale=None), "probs"))
     graph = _quarter_stream(132, 2, read)
     with pytest.raises(DerivationError, match=r"^lineage of stream stream does not settle within 16 sweeps: sources W_e "
-                                              r"undetermined, which scores's coherence reads$"):
+                                              r"undetermined, which scores's coherence may read$"):
         provenance.init_provenance(graph)
 
+
+
+def test_a_lineage_fed_through_a_transposed_use_is_undetermined_off_the_stream():
+    """A W^T use reads what was fed to W's other orientation, here the stream (unsettled W_e), though its own input is
+    not the stream's descendant: the quarters' contraction of its output refuses."""
+    from fractions import Fraction
+    from tensor_engine.errors import DerivationError
+
+    def read(g, quarter):
+        hf = g.tensors["ln_f"]
+        x = g.linear(g.linear(g.input("other", g.dims["vocab"]), hf.dims[0], "W_o"), hf.dims[0], "Wz")
+        g.loss(g.linear(hf, hf.dims[0], "u", shared="Wz"))
+        y = g.linear(x, hf.dims[0], "y", shared="Wz", parameter_transpose=True)
+        q = quarter(1).dims[0]
+        y1, y4 = (g.slice(y, (q,), f"y{i}", select={0: (Fraction(i - 1, 4), Fraction(i, 4))}) for i in (1, 4))
+        g.loss(g.softmax(g.contract(y1, y4, (q,), "scores", scale=None), "probs"))
+    graph = _quarter_stream(132, 2, read)
+    with pytest.raises(DerivationError, match=r"^lineage of stream stream does not settle within 16 sweeps: sources W_e "
+                                              r"undetermined, which scores's coherence may read$"):
+        provenance.init_provenance(graph)
 
 def test_an_even_product_of_a_stream_reading_an_unsettled_source_is_undetermined():
     """Squaring a quarter drops W_e's parity and its lineage has not arrived at the budget: the squares' product still
