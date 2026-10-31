@@ -20,6 +20,8 @@ P = h.Protocol()
 TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_windows=8, val_images=10,
                  test_images=10, proxy=(32, 2), widths=(32, 64), depths=(2, 3), radius=1, max_extensions=0,
                  max_shifts=0)
+MATCHED = dataclasses.replace(TOY, matched_policies=True)
+FOLLOWUP = h.Protocol(**h.FOLLOWUP)
 INF = math.inf
 
 
@@ -277,13 +279,14 @@ def test_transfer_summary_claim_uses_test_losses_at_the_proxy_lr(engine_offset, 
     assert out["target"] == [128, 8]
     assert out["transfer"]["mup"] == out["transfer"]["sp"]     # mup is not run on the depth sweep
     assert len(out["transfer"]["sp"]["test"]) == 1 and len(out["transfer"]["engine"]["test"]) == 3
-    assert len(out["sp_tuned"]["test"]) == 3
-    assert [out["transfer"]["sp"]["seeds"], out["transfer"]["engine"]["seeds"], out["sp_tuned"]["seeds"]] == [1, 3, 3]
+    assert len(out["tuned"]["sp"]["test"]) == 3
+    assert [out["transfer"]["sp"]["seeds"], out["transfer"]["engine"]["seeds"], out["tuned"]["sp"]["seeds"]] == [1, 3, 3]
     assert out["transfer"]["sp"]["range"] is None and out["transfer"]["engine"]["range"] == pytest.approx(0.0)
     engine_row = out["transfer"]["engine"]
     assert engine_row["log2_lr"] == -9.0 and engine_row["mean"] == pytest.approx(1.5 + engine_offset)
-    assert out["sp_tuned"]["mean"] == pytest.approx(1.5)
-    assert out["claim"]["matches"] is matches and out["claim"]["gap"] == pytest.approx(engine_offset)
+    assert out["tuned"]["sp"]["mean"] == pytest.approx(1.5)
+    claim = out["claims"]["Engine vs tuned SP"]
+    assert claim["matches"] is matches and claim["gap"] == pytest.approx(engine_offset) and claim["seeds"] == [3, 3]
 
 
 def test_lr_schedule_warms_up_over_two_percent_then_cosines_to_a_tenth():
@@ -316,6 +319,13 @@ def synthetic_source(model, root):
 def model(request):
     pytest.importorskip("transformers" if request.param == "llama" else "timm")
     return request.param
+
+
+@pytest.fixture
+def toy_engine(model, monkeypatch):
+    """TOY's engine setup for any protocol, for tests whose protocols differ from TOY only in their policies."""
+    setup = h.engine(model, TOY)
+    monkeypatch.setattr(h, "engine", lambda *args: setup)
 
 
 # name -> (role, init factor, lr factor) at width 96 = 3 x the proxy width 32, so n~ = 3 (written out, not derived)
@@ -419,6 +429,32 @@ def test_engine_groups_hold_the_rules_scaled_values(model):
     assert any(group["lr"] != pytest.approx(base_lr) for group in optimizer.param_groups)     # width 64 is scaled
 
 
+def test_matched_policies_zero_every_1d_decay_and_change_nothing_else(model, toy_engine):
+    traced, _, rules = h.engine(model, TOY)
+    ratios = traced.ratios({"width": 64, "depth": 2})
+    arms = ("sp", "mup", "engine")
+    built = {(arm, matched): h.make_arm(dataclasses.replace(TOY, matched_policies=matched), model, arm, 64, 2, -9.0, 1)
+             for arm in arms for matched in (False, True)}
+
+    def rule_decay(arm, group):
+        if arm != "engine":
+            return h.WEIGHT_DECAY
+        return h.WEIGHT_DECAY * rules[traced.engine_name(group["name"])].weight_decay.value(ratios)
+
+    for (arm, matched), (_, optimizer) in built.items():
+        for group in optimizer.param_groups:
+            vector = group["params"][0].ndim < 2
+            expected = 0.0 if vector and (matched or arm != "engine") else rule_decay(arm, group)
+            assert group["weight_decay"] == pytest.approx(expected), (arm, matched)
+    assert any(g["params"][0].ndim < 2 and g["weight_decay"] > 0 for g in built["engine", False][1].param_groups)
+    for arm in arms:
+        (net, optimizer), (matched_net, matched_optimizer) = built[arm, False], built[arm, True]
+        assert all(torch.equal(x, y) for x, y in zip(net.parameters(), matched_net.parameters())), arm
+        for group, matched_group in zip(optimizer.param_groups, matched_optimizer.param_groups):
+            rest = {k: v for k, v in group.items() if k not in ("params", "weight_decay")}
+            assert rest == {k: v for k, v in matched_group.items() if k not in ("params", "weight_decay")}, arm
+
+
 def test_engine_refuses_a_derivation_with_issues(model, monkeypatch):
     traced = h.engine(model, TOY)[0]
 
@@ -430,10 +466,11 @@ def test_engine_refuses_a_derivation_with_issues(model, monkeypatch):
 
 def patched_engine(model, monkeypatch, **change):
     """`engine` built with one trainable rule changed; returns that rule's name."""
-    traced, _, rules = h.engine(model, TOY)
+    traced, derivation, rules = h.engine(model, TOY)
     name = next(n for n, rule in rules.items() if rule.lr is not None)
     patched = {**rules, name: dataclasses.replace(rules[name], **change)}
     monkeypatch.setattr(h, "trace", lambda *args, **kwargs: traced)
+    monkeypatch.setattr(h, "derive", lambda graph: derivation)
     monkeypatch.setattr(h, "parameterize", lambda derivation, optimizer: patched)
     return name
 
@@ -465,11 +502,23 @@ def test_diverging_run_records_no_losses_and_flags_divergence(model, tmp_path):
         assert record["diverged"] is True and record["val"] is None and record["test"] is None
 
 
-def test_clipped_fraction_is_recorded_for_sp_and_not_for_the_engine(model, tmp_path):
+def test_only_sp_and_mup_clip_and_matched_policies_clip_nothing(model, toy_engine, monkeypatch, tmp_path):
     source = synthetic_source(model, tmp_path)
-    sp = h.train(TOY, model, h.Point("sp", 32, 2, 0, 1), source)
-    assert 0 < sp["clipped_fraction"] <= 1 and not sp["diverged"]
-    assert h.train(TOY, model, h.Point("engine", 32, 2, 0, 1), source)["clipped_fraction"] is None
+    calls = []
+    monkeypatch.setattr(torch.nn.utils, "clip_grad_norm_", lambda *args: calls.append(1) or torch.tensor(2.0))
+    for arm, clips in (("sp", True), ("mup", True), ("engine", False)):
+        calls.clear()
+        record = h.train(TOY, model, h.Point(arm, 32, 2, 0, 1), source)
+        assert len(calls) == (TOY.steps if clips else 0)
+        assert record["clipped_fraction"] == (1.0 if clips else None), arm
+        calls.clear()
+        assert h.train(MATCHED, model, h.Point(arm, 32, 2, 0, 1), source)["clipped_fraction"] is None
+        assert not calls, arm
+
+
+def test_sp_records_a_real_clipped_fraction(model, tmp_path):
+    record = h.train(TOY, model, h.Point("sp", 32, 2, 0, 1), synthetic_source(model, tmp_path))
+    assert 0 < record["clipped_fraction"] <= 1 and not record["diverged"]
 
 
 @pytest.mark.parametrize("val, test, diverged", [(1.5, math.nan, False), (math.nan, 2.5, True)])
@@ -508,20 +557,40 @@ def test_seed_controls_init_and_the_first_batch_and_nothing_else(model, monkeypa
     assert not all(torch.equal(x, y) for x, y in zip(firsts[0], firsts[2]))
 
 
-def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
-    source = synthetic_source(model, tmp_path)
-    out = tmp_path / "out"
-    h.run_sweep(TOY, model, "W", out, workers=2, source=source)
-    proxy_files = {f: f.stat().st_mtime_ns for f in (out / "runs").glob("*_w32_d2_*.json")}
-    h.run_sweep(TOY, model, "L", out, workers=2, source=source)
-    assert {f: f.stat().st_mtime_ns for f in proxy_files} == proxy_files    # the depth sweep reused the shared proxy
+class InlinePool:
+    """Executor running jobs in this process, so a patched `train` reaches them."""
+
+    def submit(self, fn, *args):
+        future = concurrent.futures.Future()
+        future.set_result(fn(*args))
+        return future
+
+
+TOY_FOLLOWUP = dataclasses.replace(TOY, **{**h.FOLLOWUP, "widths": TOY.widths})
+
+
+def toy_records(out, model, p):
+    """The run records of a toy sweep, each checked: right model and steps, finite losses, clipping per policy."""
     records = [json.loads(f.read_text()) for f in sorted((out / "runs").glob("*.json"))]
     ceiling = 3 * math.log(h.VOCAB if model == "llama" else h.CLASSES)
     for r in records:
-        assert r["model"] == model and r["steps"] == TOY.steps
+        assert r["model"] == model and r["steps"] == p.steps
         assert not r["diverged"] and 0 < r["val"] < ceiling and 0 < r["test"] < ceiling
-        assert (r["clipped_fraction"] is None) == (r["arm"] == "engine")
-        assert r["seed"] == 1 or r["arm"] != "mup"
+        assert (r["clipped_fraction"] is None) == (r["arm"] == "engine" or p.matched_policies)
+        assert r["seed"] in h.arm_seeds(p, r["arm"]) + h.transfer_seeds(p, r["arm"])
+    return records
+
+
+def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
+    source = synthetic_source(model, tmp_path)
+    out = tmp_path / "out"
+    h.execute_sweep(InlinePool(), TOY, model, "W", out, source)
+    proxy_files = {f: f.stat().st_mtime_ns for f in (out / "runs").glob("*_w32_d2_*.json")}
+    h.execute_sweep(InlinePool(), TOY, model, "L", out, source)
+    assert {f: f.stat().st_mtime_ns for f in proxy_files} == proxy_files    # the depth sweep reused the shared proxy
+    records = toy_records(out, model, TOY)
+    assert {r["arm"] for r in records} == {"sp", "mup", "engine"} and {r["seed"] for r in records} == set(h.SEEDS)
+    assert {r["seed"] for r in records if r["arm"] == "mup"} == set(TOY.mup_seeds)
     assert h.read_protocol(out) == TOY
 
     runs = h.load_runs(out, model)
@@ -532,7 +601,8 @@ def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
     assert json.loads((out / "summary.json").read_text()) == summary
     for sweep, arms in (("W", {"sp", "mup", "engine"}), ("L", {"sp", "engine"})):
         s = summary[model][sweep]
-        assert set(s["arms"]) == arms and set(s["transfer"]) == {"sp", "mup", "engine"} and s["complete"]
+        assert set(s["arms"]) == arms and set(s["transfer"]) == set(s["tuned"]) == {"sp", "mup", "engine"}
+        assert s["complete"] and set(s["claims"]) == set(h.CLAIMS)
         gate = s["gate"]
         assert gate["pass"] == all(gate["checks"].values())
         noise = " (noise-limited)" if gate["noise_limited"] else ""
@@ -542,20 +612,37 @@ def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
     assert all(path.stat().st_size > 0 for path in h.plot(out))
 
 
-class InlinePool:
-    """Executor running jobs in this process, so a patched `train` reaches them."""
+def test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm(model, tmp_path):
+    source = synthetic_source(model, tmp_path)
+    h.execute_sweep(InlinePool(), TOY_FOLLOWUP, model, "W", tmp_path, source)
+    records = toy_records(tmp_path, model, TOY_FOLLOWUP)
+    assert {r["clipped_fraction"] for r in records} == {None}
+    assert {(r["arm"], r["seed"]) for r in records} >= {(arm, s) for arm in h.ARMS["W"] for s in h.SEEDS}
+    summary = h.analyze(tmp_path)[model]
+    assert list(summary) == ["W"] and summary["W"]["complete"]
+    assert [r["seeds"] for r in summary["W"]["tuned"].values()] == [3, 3, 3]
+    assert all(r["seeds"] == 3 for r in summary["W"]["transfer"].values() if r)    # none if the proxy optimum is open
+    assert all(c["seeds"] == [3, 3] for c in summary["W"]["claims"].values() if c)
+    assert all(path.stat().st_size > 0 for path in h.plot(tmp_path))
 
-    def submit(self, fn, *args):
-        future = concurrent.futures.Future()
-        future.set_result(fn(*args))
-        return future
+
+def test_run_sweep_runs_the_schedule_on_a_spawn_pool(tmp_path):
+    pytest.importorskip("timm")
+    source = synthetic_source("vit", tmp_path)
+    p = dataclasses.replace(TOY, widths=(32,), sweeps=("W",))
+    h.run_sweep(p, "vit", "W", tmp_path / "out", workers=2, source=source)
+    runs = h.load_runs(tmp_path / "out", "vit")
+    assert set(runs) == {(arm, 32, 2) for arm in h.ARMS["W"]}
+    assert h.sweep_points(runs, p, "W") == [] and h.transfer_points(runs, p, "W") == []
 
 
-def landscape_train(test_shift=0.0, diverge=()):
-    """A noise-free `train`: SP's val optimum drifts down with width, Engine's and muP's stay put; the test optimum is
-    the val optimum + `test_shift` octaves. Arms in `diverge` record no loss."""
+def landscape_train(test_shift=0.0, diverge=(), engine_drift=0.0):
+    """A noise-free `train`: SP's val optimum drifts down with width, muP's stays put, Engine's drifts by
+    `engine_drift` octaves per width doubling (default 0); the test optimum is the val optimum + `test_shift`
+    octaves. Arms in `diverge` record no loss."""
     def train(p, model, point, source):
-        x0 = {"sp": -9 - 0.5 * math.log2(point.width / 128), "mup": -9.1, "engine": -9.0}[point.arm]
+        octaves = math.log2(point.width / 128)
+        x0 = {"sp": -9 - 0.5 * octaves, "mup": -9.1, "engine": -9.0 + engine_drift * octaves}[point.arm]
         val, test = bowl(x0)(point.k, point.seed), bowl(x0 + test_shift)(point.k, point.seed) + 0.5
         lost = point.arm in diverge
         return {"model": model, "arm": point.arm, "width": point.width, "depth": point.depth,
@@ -585,13 +672,83 @@ def test_full_protocol_schedule_gate_and_transfer_on_a_synthetic_landscape(tmp_p
     assert w["arms"]["sp"]["slope"] == pytest.approx(-0.5)
     assert w["gate"]["verdict"] == "pass" and w["complete"]
     assert w["transfer"]["engine"]["log2_lr"] == -9.0 and w["transfer"]["sp"]["log2_lr"] == -9.0
-    assert w["sp_tuned"]["log2_lr"] == -10.0                   # tuned SP at d512 sits at its own optimum
-    assert w["claim"]["matches"] and w["claim"]["gap"] == pytest.approx(0.0)    # both sit at the loss minimum
+    assert w["tuned"]["sp"]["log2_lr"] == -10.0                # tuned SP at d512 sits at its own optimum
+    claim = w["claims"]["Engine vs tuned SP"]
+    assert claim["matches"] and claim["gap"] == pytest.approx(0.0)              # both sit at the loss minimum
     assert w["transfer"]["sp"]["mean"] == pytest.approx(1.5 + 0.1)             # SP at the proxy lr: one octave off
     assert {r["seed"] for (arm, _, _), rs in runs.items() if arm == "mup" for r in rs.values()} == {1}
     assert len(w["transfer"]["sp"]["test"]) == len(w["transfer"]["mup"]["test"]) == 1
-    assert len(w["transfer"]["engine"]["test"]) == len(w["sp_tuned"]["test"]) == 3
+    assert len(w["transfer"]["engine"]["test"]) == len(w["tuned"]["sp"]["test"]) == 3
     assert summary["L"]["gate"]["verdict"] == "pass" and "sp_drift" not in summary["L"]["gate"]["checks"]
+    assert [w["tuned"][arm]["seeds"] for arm in ("sp", "mup", "engine")] == [3, 1, 3]    # muP is budgeted to one seed
+    assert w["shift"] == pytest.approx({"sp": -1.0, "mup": 0.0, "engine": 0.0})
+    assert w["claims"]["Engine vs muP transfer"]["seeds"] == [3, 1]
+    assert summary["L"]["tuned"]["mup"] == summary["L"]["tuned"]["sp"] and summary["L"]["shift"]["mup"] is not None
+
+
+def test_followup_protocol_is_the_matched_width_pair_with_three_seeds_everywhere():
+    assert FOLLOWUP.matched_policies and FOLLOWUP.sweeps == ("W",) and FOLLOWUP.widths == (128, 512)
+    assert FOLLOWUP.mup_seeds == FOLLOWUP.baseline_transfer_seeds == h.SEEDS
+    assert h.conditions(FOLLOWUP, "W") == [(128, 2), (512, 2)]
+    assert not h.Protocol().matched_policies and h.Protocol().sweeps == ("W", "L")
+
+
+def test_cli_followup_builds_the_followup_protocol_and_keeps_steps(monkeypatch):
+    seen = []
+    monkeypatch.setattr(h, "run_sweep", lambda *args: seen.append(args[0]))
+    h.main(["run", "--model", "llama", "--sweep", "W", "--steps", "5"])
+    h.main(["run", "--model", "llama", "--sweep", "W", "--steps", "5", "--followup"])
+    assert seen == [h.Protocol(steps=5), dataclasses.replace(FOLLOWUP, steps=5)]
+
+
+def test_protocol_files_from_before_the_new_fields_still_read_as_the_default(tmp_path):
+    saved = {k: v for k, v in dataclasses.asdict(P).items() if k not in ("matched_policies", "sweeps")}
+    (tmp_path / "protocol.json").write_text(json.dumps(saved))
+    assert h.read_protocol(tmp_path) == P
+
+
+def test_followup_runs_only_the_width_pair_and_never_mixes_with_the_default_protocol(tmp_path, monkeypatch):
+    runs = run_synthetic(tmp_path, monkeypatch, landscape_train(), FOLLOWUP, ("W",))
+    assert set(runs) == {(arm, w, 2) for arm in h.ARMS["W"] for w in (128, 512)}
+    assert h.sweep_points(runs, FOLLOWUP, "W") == [] and h.transfer_points(runs, FOLLOWUP, "W") == []
+    for (arm, width, _), rs in runs.items():
+        assert {s for _, s in rs} == {1, 2, 3}, (arm, width)
+    for arm, k in h.transfer_indices(h.sweep_fits(runs, FOLLOWUP, "W")).items():
+        assert {s for kk, s in runs[arm, 512, 2] if kk == k} == {1, 2, 3}          # baselines transfer with 3 seeds
+    assert h.read_protocol(tmp_path) == FOLLOWUP
+    with pytest.raises(ValueError, match="different protocol"):
+        h.execute_sweep(InlinePool(), P, "llama", "W", tmp_path, STORIES)
+    with pytest.raises(ValueError, match="not in the protocol's sweeps"):
+        h.execute_sweep(InlinePool(), FOLLOWUP, "llama", "L", tmp_path, STORIES)
+    assert list(h.analyze(tmp_path)["llama"]) == ["W"]
+    assert [path.name for path in h.plot(tmp_path)] == ["llama_loss.png", "llama_optimum.png"]
+
+
+def test_followup_report_rows_claims_and_shifts_on_a_landscape_with_known_answers(tmp_path, monkeypatch):
+    run_synthetic(tmp_path, monkeypatch, landscape_train(engine_drift=0.5), FOLLOWUP, ("W",))
+    w = h.analyze(tmp_path)["llama"]["W"]
+    # val optima at d128 / d512: sp -9 / -10, muP -9.1 / -9.1, engine -9 / -8; the test loss is bowl + 0.5, so a
+    # point k octaves-of-lr off the optimum costs 0.1 * k^2 and the muP grid point -9.0 sits 0.1 off -9.1
+    expect = {"transfer": {"sp": (-9.0, 1.6), "mup": (-9.0, 1.501), "engine": (-9.0, 1.6)},
+              "tuned": {"sp": (-10.0, 1.5), "mup": (-9.0, 1.501), "engine": (-8.0, 1.5)}}
+    for table, arms in expect.items():
+        for arm, (log2_lr, loss) in arms.items():
+            row = w[table][arm]
+            assert (row["log2_lr"], row["seeds"], row["range"]) == (log2_lr, 3, pytest.approx(0.0)), (table, arm)
+            assert row["mean"] == pytest.approx(loss), (table, arm)
+    assert w["shift"] == pytest.approx({"sp": -1.0, "mup": 0.0, "engine": 1.0})
+    claims = w["claims"]
+    assert set(claims) == set(h.CLAIMS)
+    assert all(c["seeds"] == [3, 3] and c["tolerance"] == pytest.approx(0.0) for c in claims.values())
+    assert [claims[n]["matches"] for n in h.CLAIMS] == [False, False, False]
+    assert claims["Engine vs tuned SP"]["gap"] == pytest.approx(0.1)               # transfer 1.6 vs tuned SP 1.5
+    assert claims["Engine vs muP transfer"]["gap"] == pytest.approx(0.099)
+    assert claims["Tuned engine vs tuned muP"]["gap"] == pytest.approx(-0.001)
+    text = h.format_summary(h.analyze(tmp_path))
+    assert "Engine vs tuned SP: does not match (gap +0.1000, tolerance 0.0000, seeds 3 vs 3)" in text
+    assert "Tuned engine vs tuned muP: does not match (gap -0.0010, tolerance 0.0000, seeds 3 vs 3)" in text
+    assert "Optimum shift, target - proxy (octaves): sp -1.00, mup 0.00, engine 1.00" in text
+    assert "| engine tuned | -8.0 | 3 | 1.5000 | 0.0000 |" in text and "| mup tuned | -9.0 | 3 | 1.5010 |" in text
 
 
 def selections(runs, p):
@@ -603,7 +760,7 @@ def selections(runs, p):
         out[sweep] = {"centres": {arm: sorted(h.centres(runs, p, sweep, arm)[0].items()) for arm in h.ARMS[sweep]},
                       "arms": summary["arms"], "gate": summary["gate"],
                       "proxy_lr": {arm: r and r["log2_lr"] for arm, r in summary["transfer"].items()},
-                      "tuned_sp_lr": summary["sp_tuned"]["log2_lr"]}
+                      "tuned_lr": {arm: r and r["log2_lr"] for arm, r in summary["tuned"].items()}}
     return out
 
 
@@ -618,9 +775,9 @@ def test_test_loss_never_reaches_a_selection(tmp_path, monkeypatch):
         assert results[shift][0] == reference[0]          # grids, scheduled points, fits, gates, proxy lr, tuned SP
         assert results[shift][1] == reference[1]          # the same (k, seed) points ran
     # the test losses do differ, so the equality above is not vacuous, and the val optimum is not the test optimum
-    reported = [results[shift][2]["W"]["sp_tuned"]["mean"] for shift in (0.0, 3.0, -2.0)]
+    reported = [results[shift][2]["W"]["tuned"]["sp"]["mean"] for shift in (0.0, 3.0, -2.0)]
     assert len({round(v, 6) for v in reported}) == 3
-    assert reference[0]["W"]["tuned_sp_lr"] == -10.0 and reference[0]["W"]["proxy_lr"]["engine"] == -9.0
+    assert reference[0]["W"]["tuned_lr"]["sp"] == -10.0 and reference[0]["W"]["proxy_lr"]["engine"] == -9.0
 
 
 def test_a_condition_with_no_finite_seed1_loss_ends_its_arm_without_raising(tmp_path, monkeypatch, capsys):
@@ -631,7 +788,7 @@ def test_a_condition_with_no_finite_seed1_loss_ends_its_arm_without_raising(tmp_
     assert "sp: no finite seed-1 loss to centre [(64, 2), (256, 2), (512, 2)]" in capsys.readouterr().out
     out = h.analyze(tmp_path)["llama"]["W"]
     assert [f["why"] for f in out["arms"]["sp"]["fits"]] == ["no finite loss", "no centre", "no centre", "no centre"]
-    assert out["arms"]["engine"]["determined"] and out["sp_tuned"] is None and out["gate"]["pass"] is False
+    assert out["arms"]["engine"]["determined"] and out["tuned"]["sp"] is None and out["gate"]["pass"] is False
     assert out["complete"]
     assert "(no centre)" in h.format_summary({"llama": {"W": out}, "transfers_along_width": None})
 
@@ -643,13 +800,13 @@ def test_format_summary_reports_seed_counts_and_no_range_for_one_seed(tmp_path, 
     assert "3 seeds" not in text and "| point | log2 lr | seeds | mean | range |" in text
     rows = {}
     for line in text.splitlines():                          # the W sweep's table comes first
-        if " at proxy lr |" in line or line.startswith("| SP tuned"):
+        if " at proxy lr |" in line or " tuned |" in line:
             rows.setdefault(line.split("|")[1].strip(), [c.strip() for c in line.split("|")[2:-1]])
     w = summary["llama"]["W"]
     sp_row = rows["sp at proxy lr"]
     assert sp_row[1:3] == ["1", f"{w['transfer']['sp']['mean']:.4f}"] and sp_row[3] == "n/a"
     assert rows["engine at proxy lr"][1] == "3" and rows["engine at proxy lr"][3] != "n/a"
-    assert rows["SP tuned"][1] == "3" and rows["SP tuned"][3] != "n/a"
+    assert rows["sp tuned"][1] == "3" and rows["sp tuned"][3] != "n/a"
     assert "Transfers along width" in text
 
 
