@@ -1,4 +1,4 @@
-/- The stream mean square at init as a joint width-depth limit (S0b, task 45).
+/- The stream mean square at init as a joint width-depth limit.
 
    A residual stream whose block k adds c (B_k/√n) y_k(stream), with y_k reading only the blocks before k and the side
    blocks L, ..., L + k (the side block L + k being Gaussian and independent of everything the stream has seen), obeys
@@ -8,15 +8,16 @@
    block (`resample_map`) turns both into conditional-expectation statements, N_l = Σ_{k<l} D_k is a martingale with
    E N_L² ≤ L (4c²Y(ms u + c²LY) + 2c⁴Y² + c⁴C_v)/n, Kolmogorov (`kolmogorov_orth`) bounds its maximum, and a discrete
    Gronwall argument on [m, ∞) compares ms(x_l) with the Euler iterates `qseq` of q' = c² F(q) (`qseq_euler`: error
-   O(1/L) on the ray c = c₀/√L). The generic statement is `stream_ms_init_limit` (with the event that ms(x_l) leaves
-   [m, ∞) as an extra term) and `stream_ms_init_limit_gap` (no event term when e^{c²LΛ}t < ms u − m). The instance
+   O(1/L) on the ray c = c₀/√L). The generic statement is `stream_ms_init_limit_gap` (e^{c²LΛ}t < ms u − m keeps ms(x_l) in [m, ∞)). The instance
    `two_matrix_init_limit` is the engine's two-matrix block relu ∘ W_a ∘ rmsnorm_ε (`yRaw`): F(M) = M/(2(M + ε)),
    Y = 1, C_v = 5/4 from the Gaussian moments E relu(g)² = σ²/2 and E relu(g)⁴ = 3σ⁴/2, and `two_matrix_joint_ray` is
    the joint-ray limit. It verifies the forward α = ½ stream reading (`Rules.PreNorm.valsHalf`: the stream is Θ(1) at
    every depth) as an order-independent width-depth limit at init. -/
+import TensorEngine.Proofs.DepthRay.Basic
 import TensorEngine.Proofs.DepthRay.StreamScale
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.TrainedDeep.Basic
 
 set_option linter.unusedSectionVars false
 
@@ -29,6 +30,7 @@ noncomputable section
 namespace TensorEngine.DepthRay
 
 open Programs (Idx stdG matsLaw)
+open Programs.Stab (ms_nonneg)
 
 /-- The Euler recursion q_{l+1} = q_l + c² F(q_l). -/
 def qseq (c : ℝ) (F : ℝ → ℝ) (q0 : ℝ) : ℕ → ℝ
@@ -392,10 +394,6 @@ variable {n : ℕ}
 local notation "ms" => Programs.Stab.ms
 local notation "γn" => stdG (Fin n × Fin n)
 
-lemma ms_nonneg (v : Fin n → ℝ) : 0 ≤ ms v := by
-  unfold Programs.Stab.ms
-  positivity
-
 /-- The mean square as a variance parameter. -/
 def msN (v : Fin n → ℝ) : NNReal := ⟨ms v, ms_nonneg v⟩
 
@@ -538,13 +536,39 @@ lemma memLp_rowQ (v : Fin n → ℝ) (i : Fin n) (a b : ℝ) :
   (memLp_two_iff_integrable_sq ((measurable_rowQ a b _).comp (measurable_rowg v i)).aestronglyMeasurable).2
     (integrable_rowQ_sq v i a b)
 
-lemma integral_rowQ_cross (v : Fin n → ℝ) {i i' : Fin n} (h : i ≠ i') (a b a' b' : ℝ) :
-    ∫ Z, rowQ a b (ms v) (rowg v Z i) * rowQ a' b' (ms v) (rowg v Z i') ∂γn = 0 := by
-  have hi := (indep_rowg v h).comp (measurable_rowQ a b (ms v)) (measurable_rowQ a' b' (ms v))
-  have := hi.integral_mul_eq_mul_integral
-    ((measurable_rowQ a b _).comp (measurable_rowg v i)).aestronglyMeasurable
-    ((measurable_rowQ a' b' _).comp (measurable_rowg v i')).aestronglyMeasurable
-  simpa [Function.comp_def, integral_rowQ] using this
+lemma integral_rowTerm_cross (v : Fin n → ℝ) {i i' : Fin n} (h : i ≠ i') {q q' : ℝ → ℝ} (hq : Measurable q)
+    (hq' : Measurable q') (h0 : ∫ Z, q (rowg v Z i) ∂γn = 0) (h0' : ∫ Z, q' (rowg v Z i') ∂γn = 0) :
+    ∫ Z, q (rowg v Z i) * q' (rowg v Z i') ∂γn = 0 := by
+  have hi := (indep_rowg v h).comp hq hq'
+  have := hi.integral_mul_eq_mul_integral (hq.comp (measurable_rowg v i)).aestronglyMeasurable
+    (hq'.comp (measurable_rowg v i')).aestronglyMeasurable
+  simpa [Function.comp_def, h0, h0'] using this
+
+/-- The average of centred row terms q_i(g_i), g = Z v/√n, has second moment (Σ_i E q_i(g_i)²)/n². -/
+lemma integral_rowAvg_sq (v : Fin n → ℝ) {q : Fin n → ℝ → ℝ} (hq : ∀ i, Measurable (q i))
+    (hm : ∀ i, MemLp (fun Z => q i (rowg v Z i)) 2 γn) (h0 : ∀ i, ∫ Z, q i (rowg v Z i) ∂γn = 0) :
+    ∫ Z, ((∑ i, q i (rowg v Z i)) / n) ^ 2 ∂γn = (∑ i, ∫ Z, q i (rowg v Z i) ^ 2 ∂γn) / n ^ 2 := by
+  have hQ : ∀ i i', Integrable (fun Z => q i (rowg v Z i) * q i' (rowg v Z i')) γn := fun i i' =>
+    (hm i).integrable_mul (hm i')
+  have e : ∀ Z, ((∑ i, q i (rowg v Z i)) / n) ^ 2
+      = (∑ i, ∑ i', q i (rowg v Z i) * q i' (rowg v Z i')) / n ^ 2 := fun Z => by
+    rw [div_pow, sq, Finset.sum_mul_sum]
+  simp_rw [e]
+  rw [integral_div, integral_finsetSum _ fun i _ => integrable_finsetSum _ fun i' _ => hQ i i']
+  congr 1
+  refine Finset.sum_congr rfl fun i _ => ?_
+  rw [integral_finsetSum _ fun i' _ => hQ i i', Finset.sum_eq_single i]
+  · exact integral_congr_ae (Filter.Eventually.of_forall fun Z => (sq _).symm)
+  · intro i' _ hi'
+    exact integral_rowTerm_cross v (Ne.symm hi') (hq i) (hq i') (h0 i) (h0 i')
+  · simp
+
+lemma memLp_rowAvg (v : Fin n → ℝ) {q : Fin n → ℝ → ℝ} (hm : ∀ i, MemLp (fun Z => q i (rowg v Z i)) 2 γn) :
+    MemLp (fun Z => (∑ i, q i (rowg v Z i)) / n) 2 γn := by
+  have h := (memLp_finsetSum (f := fun i (Z : Fin n × Fin n → ℝ) => q i (rowg v Z i)) Finset.univ
+    fun i _ => hm i).const_mul (1 / (n : ℝ))
+  refine h.ae_eq (Filter.Eventually.of_forall fun Z => ?_)
+  simp only [one_div, inv_mul_eq_div]
 
 /-- The branch statistic A = (1/n) Σ_i (2c x_i g_i + c²(g_i² − ms v)), g = Z v/√n. -/
 def rowA (c : ℝ) (x v : Fin n → ℝ) (Z : Fin n × Fin n → ℝ) : ℝ :=
@@ -558,26 +582,11 @@ lemma integral_rowA (c : ℝ) (x v : Fin n → ℝ) : ∫ Z, rowA c x v Z ∂γn
 lemma integral_rowA_sq (hn : 0 < n) (c : ℝ) (x v : Fin n → ℝ) :
     ∫ Z, rowA c x v Z ^ 2 ∂γn = (4 * c ^ 2 * ms x * ms v + 2 * c ^ 4 * ms v ^ 2) / n := by
   have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-  have hQ : ∀ i i', Integrable (fun Z => rowQ (2 * c * x i) (c ^ 2) (ms v) (rowg v Z i)
-      * rowQ (2 * c * x i') (c ^ 2) (ms v) (rowg v Z i')) γn := fun i i' =>
-    (memLp_rowQ v i _ _).integrable_mul (memLp_rowQ v i' _ _)
-  have e : ∀ Z, rowA c x v Z ^ 2 = (∑ i, ∑ i', rowQ (2 * c * x i) (c ^ 2) (ms v) (rowg v Z i)
-      * rowQ (2 * c * x i') (c ^ 2) (ms v) (rowg v Z i')) / n ^ 2 := fun Z => by
-    unfold rowA
-    rw [div_pow, sq, Finset.sum_mul_sum]
-  simp_rw [e]
-  rw [integral_div, integral_finsetSum _ fun i _ => integrable_finsetSum _ fun i' _ => hQ i i']
-  have h1 : ∀ i, ∫ Z, ∑ i', rowQ (2 * c * x i) (c ^ 2) (ms v) (rowg v Z i)
-      * rowQ (2 * c * x i') (c ^ 2) (ms v) (rowg v Z i') ∂γn = (2 * c * x i) ^ 2 * ms v + 2 * (c ^ 2) ^ 2 * ms v ^ 2 := by
-    intro i
-    rw [integral_finsetSum _ fun i' _ => hQ i i', Finset.sum_eq_single i]
-    · rw [← integral_rowQ_sq v i]
-      exact integral_congr_ae (Filter.Eventually.of_forall fun Z => sq _ |>.symm)
-    · intro i' _ hi'
-      exact integral_rowQ_cross v (Ne.symm hi') _ _ _ _
-    · simp
-  simp_rw [h1]
-  rw [Finset.sum_add_distrib, ← Finset.sum_mul]
+  have h := integral_rowAvg_sq v (q := fun i => rowQ (2 * c * x i) (c ^ 2) (ms v))
+    (fun i => measurable_rowQ _ _ _) (fun i => memLp_rowQ v i _ _) (fun i => integral_rowQ v i _ _)
+  simp only [integral_rowQ_sq] at h
+  unfold rowA
+  rw [h, Finset.sum_add_distrib, ← Finset.sum_mul]
   simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   have hx : ∑ i, (2 * c * x i) ^ 2 = 4 * c ^ 2 * (n * ms x) := by
     simp only [mul_pow, ← Finset.mul_sum, Programs.Stab.ms]
@@ -720,14 +729,9 @@ lemma path_boot {L : ℕ} (hΛ : 0 ≤ Λ) (hFL : LipschitzOnWith (Real.toNNReal
 end Path
 
 lemma integrable_rowA_sq {n : ℕ} (c : ℝ) (x v : Fin n → ℝ) :
-    Integrable (fun Z => rowA c x v Z ^ 2) (stdG (Fin n × Fin n)) := by
-  have : MemLp (rowA c x v) 2 (stdG (Fin n × Fin n)) := by
-    have h := (memLp_finsetSum (f := fun i (Z : Fin n × Fin n → ℝ) =>
-      rowQ (2 * c * x i) (c ^ 2) (Programs.Stab.ms v) (rowg v Z i)) Finset.univ
-      fun i _ => memLp_rowQ v i _ _).const_mul (1 / (n : ℝ))
-    refine h.ae_eq (Filter.Eventually.of_forall fun Z => ?_)
-    simp only [rowA, one_div, inv_mul_eq_div]
-  exact this.integrable_sq
+    Integrable (fun Z => rowA c x v Z ^ 2) (stdG (Fin n × Fin n)) :=
+  (memLp_rowAvg v (q := fun i => rowQ (2 * c * x i) (c ^ 2) (Programs.Stab.ms v))
+    fun i => memLp_rowQ v i _ _).integrable_sq
 
 section Core
 
@@ -1365,49 +1369,10 @@ end Moments
 
 section Main
 
-/-- Mean square of the pre-norm-type stream at init on the joint width-depth ray (generic form): with c² L fixed, the
-    deviation of ms(x_l) from the Euler iterates q_l of q' = c² F(q) exceeds e^{c²LΛ} t on the event that ms(x_l) stays
-    above m only with probability O(1/(n t²)), uniformly in L (engine: forward α = ½ stream reading of
-    `Rules.PreNorm.valsHalf`, order-independent width-depth limit). -/
-theorem stream_ms_init_limit (hn : 0 < n) {c Y Cv Λ m t : ℝ} (ht : 0 < t) (hY : 0 ≤ Y) (hCv : 0 ≤ Cv) (hΛ : 0 ≤ Λ)
-    (u : Fin n → ℝ) (hmu : m ≤ ms u) (F : ℝ → ℝ) (hFm : Measurable F) (hF0 : ∀ M, 0 ≤ F M) (hFY : ∀ M, F M ≤ Y)
-    (hFL : LipschitzOnWith (Real.toNNReal Λ) F (Set.Ici m))
-    (y : ℕ → (Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ)
-    (hym : ∀ k, Measurable (fun p : (Idx (2 * L) n → ℝ) × (Fin n → ℝ) => y k p.1 p.2))
-    (hyc : ∀ k Ws Ws' x, (∀ p : Idx (2 * L) n, ((p.1 : ℕ) < k ∨ (L ≤ (p.1 : ℕ) ∧ (p.1 : ℕ) ≤ L + k)) →
-      Ws p = Ws' p) → y k Ws x = y k Ws' x)
-    (hint : ∀ k (hk : k < L) Ws x, Integrable
-      (fun Z => ms (y k (setBlk Ws ⟨L + k, by omega⟩ Z) x) ^ 2) (stdG (Fin n × Fin n)))
-    (hmean : ∀ k (hk : k < L) Ws x,
-      ∫ Z, ms (y k (setBlk Ws ⟨L + k, by omega⟩ Z) x) ∂(stdG (Fin n × Fin n)) = F (ms x))
-    (hvar : ∀ k (hk : k < L) Ws x,
-      ∫ Z, (ms (y k (setBlk Ws ⟨L + k, by omega⟩ Z) x) - F (ms x)) ^ 2 ∂(stdG (Fin n × Fin n)) ≤ Cv / n)
-    (hsq : ∀ k (hk : k < L) Ws x,
-      ∫ Z, ms (y k (setBlk Ws ⟨L + k, by omega⟩ Z) x) ^ 2 ∂(stdG (Fin n × Fin n)) ≤ Y ^ 2) :
-    matsLaw (2 * L) n {Ws | ∃ l ≤ L,
-        Real.exp (c ^ 2 * L * Λ) * t < |ms (gstream c u y Ws l) - qseq c F (ms u) l|}
-      ≤ ENNReal.ofReal ((4 * c ^ 2 * L * Y * (ms u + c ^ 2 * L * Y) + 2 * c ^ 4 * L * Y ^ 2
-            + c ^ 4 * L * Cv) / (n * t ^ 2))
-        + matsLaw (2 * L) n {Ws | ∃ l ≤ L, ms (gstream c u y Ws l) < m} := by
-  have hs : Side Y Cv F y := ⟨⟨hym, hyc⟩, hFm, hF0, hFY, hint, hmean, hvar, hsq⟩
-  have hT := Nsum_tail hs hY hCv hn (c := c) (u := u) ht
-  have hsub : {Ws : Idx (2 * L) n → ℝ | ∃ l ≤ L,
-        Real.exp (c ^ 2 * L * Λ) * t < |ms (gstream c u y Ws l) - qseq c F (ms u) l|}
-      ⊆ {Ws | ∃ l ≤ L, t ≤ |Nsum F c u y Ws l|} ∪ {Ws | ∃ l ≤ L, ms (gstream c u y Ws l) < m} := by
-    rintro Ws ⟨l, hl, hlt⟩
-    by_contra hcon
-    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_exists, not_and, not_le, not_lt] at hcon
-    obtain ⟨h1, h2⟩ := hcon
-    have hb := path_gronwall (Ms := fun k => ms (gstream c u y Ws k)) (N := fun k => Nsum F c u y Ws k) (c := c)
-      (T := t) hΛ hFL hF0 hmu (fun k => by
-        rw [Nsum_succ]
-        exact Mk_succ F Ws k) Nsum_zero l (fun k hk => h2 k (by omega)) (fun i hi => (h1 i (by omega)).le)
-    have := mul_le_mul_of_nonneg_right (pow_le_exp_LΛ (c := c) (L := L) hΛ hl) ht.le
-    exact absurd hlt (not_lt.2 (hb.1.trans this))
-  exact (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add hT le_rfl))
-
-/-- The same without the event term: if the Gronwall factor times t is below the gap ms u − m, ms(x_l) cannot
-    leave [m, ∞) before the martingale N does. -/
+/-- Mean square of the pre-norm-type stream at init on the joint width-depth ray (generic form): with c² L fixed and the
+    Gronwall factor times t below the gap ms u − m, ms(x_l) stays within e^{c²LΛ} t of the Euler iterates q_l of
+    q' = c² F(q) except with probability O(1/(n t²)), uniformly in L: ms(x_l) cannot leave [m, ∞) before the martingale N
+    does (engine: forward α = ½ stream reading of `Rules.PreNorm.valsHalf`, order-independent width-depth limit). -/
 theorem stream_ms_init_limit_gap (hn : 0 < n) {c Y Cv Λ m t : ℝ} (ht : 0 < t) (hY : 0 ≤ Y) (hCv : 0 ≤ Cv)
     (hΛ : 0 ≤ Λ) (u : Fin n → ℝ) (hgap : Real.exp (c ^ 2 * L * Λ) * t < ms u - m) (F : ℝ → ℝ)
     (hFm : Measurable F) (hF0 : ∀ M, 0 ≤ F M) (hFY : ∀ M, F M ≤ Y)
@@ -1447,15 +1412,8 @@ section ReluMoments
 
 variable (σ : NNReal)
 
-lemma relu_sq_le (z : ℝ) : Ops.relu z ^ 2 ≤ z ^ 2 := by
-  simp only [Ops.relu_real]
-  rcases le_total z 0 with h | h
-  · rw [max_eq_right h]
-    nlinarith [sq_nonneg z]
-  · rw [max_eq_left h]
-
 lemma relu_pow_four_le (z : ℝ) : Ops.relu z ^ 4 ≤ z ^ 4 := by
-  have := relu_sq_le z
+  have := Rules.TrainedDeep.relu_sq_le z
   have h0 : 0 ≤ Ops.relu z ^ 2 := sq_nonneg _
   calc Ops.relu z ^ 4 = (Ops.relu z ^ 2) ^ 2 := by ring
     _ ≤ (z ^ 2) ^ 2 := by gcongr
@@ -1472,7 +1430,7 @@ lemma integrable_relu_sq : Integrable (fun z : ℝ => Ops.relu z ^ 2) (gaussianR
   (integrable_gauss_pow σ 2).mono' (measurable_relu.pow_const 2).aestronglyMeasurable
     (Filter.Eventually.of_forall fun z => by
       rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-      exact relu_sq_le z)
+      exact Rules.TrainedDeep.relu_sq_le z)
 
 lemma integrable_relu_four : Integrable (fun z : ℝ => Ops.relu z ^ 4) (gaussianReal 0 σ) :=
   (integrable_gauss_pow σ 4).mono' (measurable_relu.pow_const 4).aestronglyMeasurable
@@ -1566,14 +1524,6 @@ lemma integral_reluA_sq (r : Fin n → ℝ) (i : Fin n) :
   simp
   ring
 
-lemma integral_reluA_cross (r : Fin n → ℝ) {i i' : Fin n} (h : i ≠ i') :
-    ∫ Z, reluA r (rowg r Z i) * reluA r (rowg r Z i') ∂γn = 0 := by
-  have hi := (indep_rowg r h).comp (measurable_reluA r) (measurable_reluA r)
-  have := hi.integral_mul_eq_mul_integral
-    ((measurable_reluA r).comp (measurable_rowg r i)).aestronglyMeasurable
-    ((measurable_reluA r).comp (measurable_rowg r i')).aestronglyMeasurable
-  simpa [Function.comp_def, integral_reluA] using this
-
 lemma memLp_reluA (r : Fin n → ℝ) (i : Fin n) : MemLp (fun Z => reluA r (rowg r Z i)) 2 γn :=
   (memLp_two_iff_integrable_sq ((measurable_reluA r).comp (measurable_rowg r i)).aestronglyMeasurable).2
     (integrable_reluA_sq r i)
@@ -1601,31 +1551,18 @@ lemma integral_reluM (hn : 0 < n) (r : Fin n → ℝ) : ∫ Z, reluM r Z ∂γn 
 lemma integral_reluM_var (hn : 0 < n) (r : Fin n → ℝ) :
     ∫ Z, (reluM r Z - ms r / 2) ^ 2 ∂γn = 5 / 4 * ms r ^ 2 / n := by
   have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-  have hQ : ∀ i i', Integrable (fun Z => reluA r (rowg r Z i) * reluA r (rowg r Z i')) γn := fun i i' =>
-    (memLp_reluA r i).integrable_mul (memLp_reluA r i')
-  have e : ∀ Z, (reluM r Z - ms r / 2) ^ 2
-      = (∑ i, ∑ i', reluA r (rowg r Z i) * reluA r (rowg r Z i')) / n ^ 2 := fun Z => by
-    rw [reluM_sub hn, div_pow, sq, Finset.sum_mul_sum]
-  simp_rw [e]
-  rw [integral_div, integral_finsetSum _ fun i _ => integrable_finsetSum _ fun i' _ => hQ i i']
-  have h1 : ∀ i, ∫ Z, ∑ i', reluA r (rowg r Z i) * reluA r (rowg r Z i') ∂γn = 5 / 4 * ms r ^ 2 := by
-    intro i
-    rw [integral_finsetSum _ fun i' _ => hQ i i', Finset.sum_eq_single i]
-    · rw [← integral_reluA_sq r i]
-      exact integral_congr_ae (Filter.Eventually.of_forall fun Z => (sq _).symm)
-    · intro i' _ hi'
-      exact integral_reluA_cross r (Ne.symm hi')
-    · simp
-  simp only [h1, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  have h := integral_rowAvg_sq r (q := fun _ => reluA r) (fun _ => measurable_reluA r) (memLp_reluA r)
+    (integral_reluA r)
+  simp only [integral_reluA_sq, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at h
+  simp_rw [reluM_sub hn]
+  rw [h]
   field_simp
 
 lemma integrable_reluM_var (hn : 0 < n) (r : Fin n → ℝ) :
     Integrable (fun Z => (reluM r Z - ms r / 2) ^ 2) γn := by
   have : MemLp (fun Z => reluM r Z - ms r / 2) 2 γn := by
-    have h := (memLp_finsetSum (f := fun i (Z : Fin n × Fin n → ℝ) => reluA r (rowg r Z i)) Finset.univ
-      fun i _ => memLp_reluA r i).const_mul (1 / (n : ℝ))
-    refine h.ae_eq (Filter.Eventually.of_forall fun Z => ?_)
-    simp only [reluM_sub hn, one_div, inv_mul_eq_div]
+    simp_rw [reluM_sub hn]
+    exact memLp_rowAvg r (q := fun _ => reluA r) (memLp_reluA r)
   exact this.integrable_sq
 
 lemma reluM_sq_eq (r : Fin n → ℝ) (Z : Fin n × Fin n → ℝ) :
@@ -1697,23 +1634,6 @@ lemma reluF_lip {ε m : ℝ} (hε : 0 ≤ ε) (hm : 0 < m) :
     _ ≤ 1 / (8 * m) * (2 * ((a + ε) * (b + ε)) * |a - b|) := by gcongr
     _ = _ := by ring
 
-lemma ms_rmsnorm {ε : ℝ} (hε : 0 ≤ ε) (x : Fin n → ℝ) : ms (Ops.rmsnorm ε x) = ms x / (ms x + ε) := by
-  have h0 : 0 ≤ ms x + ε := add_nonneg (ms_nonneg x) hε
-  have e : ∀ i, Ops.rmsnorm ε x i = x i / Real.sqrt (ms x + ε) := fun i => by
-    rw [Ops.rmsnorm_apply, Ops.meanSquare_eq]
-    rfl
-  have h1 : ms (Ops.rmsnorm ε x) = (∑ i, x i ^ 2 / (ms x + ε)) / n := by
-    show (∑ i, Ops.rmsnorm ε x i ^ 2) / n = _
-    simp only [e, div_pow, Real.sq_sqrt h0]
-  rw [h1, ← Finset.sum_div, div_div, mul_comm, ← div_div]
-  rfl
-
-lemma ms_rmsnorm_le {ε : ℝ} (hε : 0 ≤ ε) (hn : 0 < n) (x : Fin n → ℝ) : ms (Ops.rmsnorm ε x) ≤ 1 := by
-  have := sum_rmsnorm_sq_le hn hε x
-  unfold Programs.Stab.ms
-  rw [div_le_one (by exact_mod_cast hn)]
-  exact this
-
 /-- F(ms x) = ms(rmsnorm_ε x)/2. -/
 lemma reluF_ms {ε : ℝ} (hε : 0 ≤ ε) (x : Fin n → ℝ) : reluF ε (ms x) = ms (Ops.rmsnorm ε x) / 2 := by
   rw [ms_rmsnorm hε, reluF, max_eq_left (ms_nonneg x)]
@@ -1772,14 +1692,14 @@ theorem two_matrix_init_limit (hn : 2 ≤ n) {ε c m t : ℝ} (hε : 0 ≤ ε) (
     (fun k hk Ws x => by
       simp only [ms_yRaw_setBlk ε hk]
       rw [reluF_ms hε, integral_reluM_var hn0]
-      have h1 := ms_rmsnorm_le hε hn0 x
+      have h1 := ms_rmsnorm_le_one hε x
       have h2 := ms_nonneg (Ops.rmsnorm ε x)
       have : ms (Ops.rmsnorm ε x) ^ 2 ≤ 1 := by nlinarith
       exact div_le_div_of_nonneg_right (by linarith) (by positivity))
     (fun k hk Ws x => by
       simp only [ms_yRaw_setBlk ε hk]
       rw [integral_reluM_sq hn0]
-      have h1 := ms_rmsnorm_le hε hn0 x
+      have h1 := ms_rmsnorm_le_one hε x
       have h2 := ms_nonneg (Ops.rmsnorm ε x)
       have h3 : ms (Ops.rmsnorm ε x) ^ 2 ≤ 1 := by nlinarith
       have h4 : 5 / 4 * ms (Ops.rmsnorm ε x) ^ 2 / n ≤ 5 / 8 := by
@@ -1870,6 +1790,40 @@ theorem two_matrix_joint_ray (hn : 2 ≤ n) (hL : 0 < L) {ε c₀ m δ : ℝ} (h
         rw [div_le_div_iff₀ (by positivity) (by positivity)]
         have : δ ^ 2 ≤ (2 * Real.exp (c₀ ^ 2 * Λ) * t) ^ 2 := pow_le_pow_left₀ hδ.le hδt 2
         nlinarith [mul_nonneg hB0 hn1.le, mul_le_mul_of_nonneg_left this (mul_nonneg hB0 hn1.le)]
+
+/-- The two-matrix block keeps the embedding's scale at init: ms(x_l) ≥ ms u − t for every l ≤ L except with probability
+    e^{c²L/(2(ms u − t))} N/(n t²), N the numerator of `two_matrix_init_limit`. The Euler iterates are nondecreasing
+    (F ≥ 0), so ms(x_l) < ms u − t puts ms(x_l) at distance t from them; no truncation of the blocks. -/
+theorem two_matrix_min_ms (hn : 2 ≤ n) {ε c t : ℝ} (hε : 0 ≤ ε) (ht : 0 < t) (u : Fin n → ℝ) (htu : t < ms u) :
+    matsLaw (2 * L) n {Ws | ∃ l ≤ L, ms (gstream c u (yRaw ε) Ws l) < ms u - t}
+      ≤ ENNReal.ofReal (Real.exp (c ^ 2 * L / (2 * (ms u - t))) *
+          (4 * c ^ 2 * L * (ms u + c ^ 2 * L) + 2 * c ^ 4 * L + 5 / 4 * c ^ 4 * L) / (n * t ^ 2)) := by
+  have hn1 : (0 : ℝ) < n := by exact_mod_cast (by omega : 0 < n)
+  set m : ℝ := (ms u - t) / 2 with hm
+  have hm0 : 0 < m := by linarith
+  set E : ℝ := Real.exp (c ^ 2 * L * (1 / (8 * m))) with hE
+  have hE0 : 0 < E := Real.exp_pos _
+  have ht' : 0 < t / E := div_pos ht hE0
+  have hgap : E * (t / E) < ms u - m := by
+    rw [mul_div_cancel₀ _ hE0.ne']
+    linarith
+  refine (measure_mono ?_).trans ((two_matrix_init_limit hn (L := L) (c := c) hε hm0 ht' u hgap).trans
+    (ENNReal.ofReal_le_ofReal ?_))
+  · rintro Ws ⟨l, hl, hlt⟩
+    refine ⟨l, hl, ?_⟩
+    rw [mul_div_cancel₀ _ hE0.ne']
+    have hq := le_qseq (c := c) (reluF_nonneg hε) (ms u) l
+    have h1 : t < qseq c (reluF ε) (ms u) l - ms (gstream c u (yRaw ε) Ws l) := by linarith
+    exact lt_of_lt_of_le h1 (by rw [abs_sub_comm]; exact le_abs_self _)
+  · have hE2 : E ^ 2 = Real.exp (c ^ 2 * L / (2 * (ms u - t))) := by
+      rw [hE, ← Real.exp_nat_mul]
+      congr 1
+      rw [hm]
+      field_simp
+      ring
+    rw [← hE2]
+    refine le_of_eq ?_
+    field_simp
 
 end Instance
 

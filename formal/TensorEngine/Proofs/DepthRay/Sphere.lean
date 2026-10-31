@@ -20,7 +20,7 @@
    bounded below, e.g. orthogonal linear blocks moved by less than 1 in operator norm (`ngpt_transport_expanding`).
    `ngpt_mlp_transport` instantiates the executed ReLU MLP branch W_b relu(W_a x) with operator-norm envelopes. For a
    Gaussian init (BF0) is `SphereInit.lean`. -/
-import TensorEngine.Proofs.DepthRay.InitLimit
+import TensorEngine.Proofs.DepthRay.Basic
 import TensorEngine.Proofs.DepthRay.OpBounds
 import TensorEngine.Proofs.TrainedStack.MlpSub
 
@@ -45,75 +45,16 @@ lemma nrm_le_of_ms_le {n' : ℕ} {v : Fin n → ℝ} {w : Fin n' → ℝ} {c : �
   rw [← Real.sqrt_sq hc, ← Real.sqrt_mul (sq_nonneg c)]
   exact Real.sqrt_le_sqrt h
 
-/-- On {ms + ε ≥ q} RMSNorm scales ms by at most 1/q: ms(N x − N y) ≤ ms(x − y)/q (sharp `ms_rmsnorm_lip`). -/
-lemma ms_rmsnorm_sub_le {eps q : ℝ} (heps : 0 ≤ eps) (hq : 0 < q) (x y : Fin n → ℝ)
-    (hx : q ≤ Stab.ms x + eps) (hy : q ≤ Stab.ms y + eps) :
-    Stab.ms (fun i => rmsnorm eps x i - rmsnorm eps y i) ≤ Stab.ms (fun i => x i - y i) / q := by
-  set mx := Stab.ms x
-  set my := Stab.ms y
-  set mxy := (∑ i, x i * y i) / n
-  have hmx : 0 ≤ mx := ms_nonneg' x
-  have hmy : 0 ≤ my := ms_nonneg' y
-  set u := 1 / Real.sqrt (mx + eps)
-  set w := 1 / Real.sqrt (my + eps)
-  have hpx : 0 < mx + eps := by linarith
-  have hpy : 0 < my + eps := by linarith
-  have hu : 0 < u := one_div_pos.2 (Real.sqrt_pos.2 hpx)
-  have hw : 0 < w := one_div_pos.2 (Real.sqrt_pos.2 hpy)
-  have e1 : u ^ 2 * (mx + eps) = 1 := by
-    simp only [u, div_pow, one_pow, Real.sq_sqrt hpx.le]
-    exact one_div_mul_cancel hpx.ne'
-  have e2 : w ^ 2 * (my + eps) = 1 := by
-    simp only [w, div_pow, one_pow, Real.sq_sqrt hpy.le]
-    exact one_div_mul_cancel hpy.ne'
-  have hmeq : meanSquare n x = mx := meanSquare_eq n x
-  have hmeq' : meanSquare n y = my := meanSquare_eq n y
-  have hlhs : Stab.ms (fun i => rmsnorm eps x i - rmsnorm eps y i) = mx * u ^ 2 - 2 * mxy * (u * w) + my * w ^ 2 := by
-    have e : (fun i => rmsnorm eps x i - rmsnorm eps y i) = fun i => x i * u - y i * w := by
-      funext i
-      simp only [rmsnorm_apply, hmeq, hmeq', u, w]
-      ring
-    rw [e]
-    simp only [mx, my, mxy, Stab.ms]
-    have : ∑ i, (x i * u - y i * w) ^ 2
-        = u ^ 2 * ∑ i, x i ^ 2 - 2 * (u * w) * ∑ i, x i * y i + w ^ 2 * ∑ i, y i ^ 2 := by
-      simp only [Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
-      exact Finset.sum_congr rfl fun i _ => by ring
-    rw [this]
-    ring
-  have hrhs : Stab.ms (fun i => x i - y i) = mx - 2 * mxy + my := by
-    simp only [mx, my, mxy, Stab.ms]
-    have : ∑ i, (x i - y i) ^ 2 = ∑ i, x i ^ 2 - 2 * ∑ i, x i * y i + ∑ i, y i ^ 2 := by
-      simp only [Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
-      exact Finset.sum_congr rfl fun i _ => by ring
-    rw [this]
-    ring
-  -- u w (mx u² + my w² − (mx + my) u w) = −(u − w)² (1 + ε u w)
-  have key : mx * u ^ 2 + my * w ^ 2 ≤ (mx + my) * (u * w) := by
-    have hid : (u * w) * ((mx + my) * (u * w) - mx * u ^ 2 - my * w ^ 2) = (u - w) ^ 2 * (1 + eps * u * w) := by
-      linear_combination (w ^ 2 - u * w) * e1 + (u ^ 2 - u * w) * e2
-    have h0 : (u * w) * 0 ≤ (u * w) * ((mx + my) * (u * w) - mx * u ^ 2 - my * w ^ 2) := by
-      rw [hid, mul_zero]
-      exact mul_nonneg (sq_nonneg _) (by have := mul_nonneg (mul_nonneg heps hu.le) hw.le; linarith)
-    have := le_of_mul_le_mul_left h0 (mul_pos hu hw)
-    linarith
-  have huw : u * w ≤ 1 / q := by
-    have h1 : u ^ 2 ≤ 1 / q := by
-      rw [le_div_iff₀ hq]
-      nlinarith [sq_nonneg u]
-    have h2 : w ^ 2 ≤ 1 / q := by
-      rw [le_div_iff₀ hq]
-      nlinarith [sq_nonneg w]
-    nlinarith [sq_nonneg (u - w)]
-  have hd : 0 ≤ mx - 2 * mxy + my := hrhs ▸ ms_nonneg' _
-  rw [hlhs, hrhs, div_eq_mul_one_div]
-  nlinarith [mul_le_mul_of_nonneg_left huw hd]
-
 /-- RMS form: N is c-Lipschitz on {ms + ε ≥ q} whenever c² q ≥ 1. -/
 lemma nrm_rmsnorm_sub_le {eps q c : ℝ} (heps : 0 ≤ eps) (hq : 0 < q) (hc : 0 ≤ c) (hcq : 1 ≤ c ^ 2 * q)
     (x y : Fin n → ℝ) (hx : q ≤ Stab.ms x + eps) (hy : q ≤ Stab.ms y + eps) :
     nrm (fun i => rmsnorm eps x i - rmsnorm eps y i) ≤ c * nrm (fun i => x i - y i) := by
-  refine nrm_le_of_ms_le hc ((ms_rmsnorm_sub_le heps hq x y hx hy).trans ?_)
+  have h := Rules.TrainedDeep.ms_rmsnorm_sub_le n eps q heps hq x y
+    (by simpa [Rules.TrainedDeep.ms, Ops.meanSquare_eq, Stab.ms] using hx)
+    (by simpa [Rules.TrainedDeep.ms, Ops.meanSquare_eq, Stab.ms] using hy)
+  simp only [Rules.TrainedDeep.ms, Ops.meanSquare_eq] at h
+  change Stab.ms _ ≤ Stab.ms _ / q at h
+  refine nrm_le_of_ms_le hc (h.trans ?_)
   rw [div_le_iff₀ hq]
   nlinarith [ms_nonneg' (fun i => x i - y i)]
 
@@ -141,10 +82,6 @@ def ngptStream (eps epsB factor : ℝ) (step : ℕ → Fin n → ℝ) (F : ℕ �
 def SInv (eps D : ℝ) (x : Fin n → ℝ) : Prop := Stab.ms x ≤ 1 ∧ 1 - D ≤ Stab.ms x + eps
 
 variable {eps epsB factor a D : ℝ} {step : Fin n → ℝ} {x b : Fin n → ℝ}
-
-lemma ms_rmsnorm_le_one (heps : 0 ≤ eps) (x : Fin n → ℝ) : Stab.ms (rmsnorm eps x) ≤ 1 := by
-  rw [ms_rmsnorm heps]
-  exact div_le_one_of_le₀ (by linarith) (add_nonneg (ms_nonneg' x) heps)
 
 /-- The pre-normalisation mix keeps ms + ε ≥ 1 − (D + 4a) when every |factor·step| ≤ a. -/
 lemma mix_q (ha : 0 ≤ a) (ha' : a ≤ 1 / 32) (hD : D + eps ≤ 1 / 2) (hx : SInv eps D x)

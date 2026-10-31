@@ -7,6 +7,7 @@
    streams (different weights and embedding): the init-weight secant plus the weight difference, and a Gronwall lemma
    with per-step coefficients. -/
 import Mathlib.Analysis.Real.Sqrt
+import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.PreNormLimit.OneStepScaled
 
 open Finset
@@ -126,16 +127,6 @@ lemma nrm_linearT_le_R {W : Fin n → Fin n → ℝ} {R : ℝ} (hW : Stab.OpNorm
     (y : Fin n → ℝ) : nrm (Ops.linearT (1 / Real.sqrt n) W y) ≤ |R| * nrm y := by
   rw [linearT_eq_mv]
   exact nrm_mv_le (Stab.opNormLe_transpose hW) y
-
-lemma nrm_sum_le (m : ℕ) (f : ℕ → Fin n → ℝ) :
-    nrm (fun i => ∑ l ∈ range m, f l i) ≤ ∑ l ∈ range m, nrm (f l) := by
-  induction m with
-  | zero => simp [nrm, Stab.ms]
-  | succ m ih =>
-      have e : (fun i => ∑ l ∈ range (m + 1), f l i) = fun i => (∑ l ∈ range m, f l i) + f m i :=
-        funext fun i => sum_range_succ _ _
-      rw [e, sum_range_succ]
-      exact (nrm_add_le _ _).trans (add_le_add ih le_rfl)
 
 end Mat
 

@@ -1,13 +1,11 @@
-/- The α = 1 depth limit of the executed single-matrix pre-norm stack (S2b, task 45).
+/- The α = 1 depth limit of the executed single-matrix pre-norm stack.
 
-   (d1) at t = 0: the init stream x_l⁰ − u = c Σ_{k<l} W_k y_k/√n has increments orthogonal to the past
+   At t = 0 the init stream x_l⁰ − u = c Σ_{k<l} W_k y_k/√n has increments orthogonal to the past
    (`StreamScale.block_orth`); the vector Kolmogorov inequality (`kolmogorov_orth_vec`) gives
    P(∃ l ≤ L, ms(x_l⁰ − u) ≥ t) ≤ c² L Y / t = c₀² Y/(L t) at c = c₀/L, every n (`netX_init_limit_ray`).
-   Pieces of (d1) at t = 1, where the noise is no martingale (block l is seen by the backward pass): the leave-two-out
-   bound by block sign flips (`flip_sum_ms`, with `flipBlk`, the truncated blocks `tblk`/`tW`), the conditional
-   variance of the transposed branch gradient (`hadamard_transpose`: the backward act'(nz x) ⊙ term is O(c) only in L²)
-   and the Lipschitz norm backward (`nrm_vjp_sub_le`). (d2)'s discrete side: with W⁰ = 0 one SGD step gives the
-   stream (1 − ω)u + β_l v with β an Euler scheme (`zero_branch_one_step`). -/
+   Tools toward t = 1, where the noise is no martingale: the leave-two-out bound by block sign flips (`flip_sum_ms`)
+   and the conditional variance of the transposed branch gradient (`hadamard_transpose`). With W⁰ = 0 one SGD step gives
+   the stream (1 − ω)u + β_l v with β an Euler scheme (`zero_branch_one_step`). -/
 import TensorEngine.Proofs.DepthRay.StreamScale
 import TensorEngine.Proofs.DepthRay.TStep
 
@@ -308,133 +306,15 @@ end Flip
 
 section BlockFlip
 
-/-! ### Block flips, truncated blocks, and the transposed Hadamard bound -/
+/-! ### The transposed Hadamard bound -/
 
 open Programs (Idx matsLaw)
-open Programs.Stab (ms OpNormLe)
+open Programs.Stab (ms)
 
 variable {M n : ℕ}
 
-/-- Negate block k. -/
-def flipBlk (k : ℕ) (Ws : Idx M n → ℝ) : Idx M n → ℝ := fun p => if (p.1 : ℕ) = k then -Ws p else Ws p
-
-lemma flipBlk_mp (k : ℕ) : MeasurePreserving (flipBlk (M := M) (n := n) k) (matsLaw M n) (matsLaw M n) := by
-  let g : Idx M n → ℝ → ℝ := fun p => if (p.1 : ℕ) = k then (fun x => -x) else id
-  have hg : ∀ p, MeasurePreserving (g p) (gaussianReal 0 1) (gaussianReal 0 1) := fun p => by
-    by_cases hp : (p.1 : ℕ) = k
-    · simp only [g, hp, ↓reduceIte]
-      refine ⟨measurable_neg, ?_⟩
-      rw [gaussianReal_map_neg, neg_zero]
-    · simp only [g, hp, ↓reduceIte]
-      exact MeasurePreserving.id _
-  have h := measurePreserving_pi (fun _ : Idx M n => gaussianReal 0 1) (fun _ => gaussianReal 0 1) hg
-  have e : (fun (a : Idx M n → ℝ) (p : Idx M n) => g p (a p)) = flipBlk k := by
-    funext a p
-    by_cases hp : (p.1 : ℕ) = k <;> simp [g, flipBlk, hp]
-  rw [e] at h
-  exact h
-
 lemma wOf_apply' {k : ℕ} (hk : k < M) (Ws : Idx M n → ℝ) (i j : Fin n) : wOf Ws k i j = Ws (⟨k, hk⟩, i, j) := by
   simp [wOf, hk, Programs.blk]
-
-lemma wOf_cont (k : ℕ) (i j : Fin n) : Continuous fun Ws : Idx M n → ℝ => wOf Ws k i j := by
-  by_cases hk : k < M
-  · simp_rw [wOf_apply' hk]
-    fun_prop
-  · simp only [wOf, hk, dite_false]
-    exact continuous_const
-
-lemma wOf_flip_self (k : ℕ) (Ws : Idx M n → ℝ) : wOf (flipBlk k Ws) k = fun i j => -wOf Ws k i j := by
-  funext i j
-  by_cases hk : k < M <;> simp [wOf, hk, Programs.blk, flipBlk]
-
-lemma wOf_flip_ne {k k' : ℕ} (h : k' ≠ k) (Ws : Idx M n → ℝ) : wOf (flipBlk k Ws) k' = wOf Ws k' := by
-  funext i j
-  by_cases hk : k' < M <;> simp [wOf, hk, Programs.blk, flipBlk, h]
-
-lemma opNormLe_neg {A : Fin n → Fin n → ℝ} {C : ℝ} : OpNormLe (fun i j => -A i j) C ↔ OpNormLe A C := by
-  have e : ∀ v : Fin n → ℝ, ∑ i, (∑ j, -A i j * v j) ^ 2 = ∑ i, (∑ j, A i j * v j) ^ 2 := fun v =>
-    Finset.sum_congr rfl fun i _ => by simp [neg_mul, Finset.sum_neg_distrib]
-  simp only [OpNormLe, e]
-
-open Classical in
-/-- Block k truncated to its operator-norm event: W_k if ‖W_k/√n‖ ≤ R, else 0. -/
-def tblk (R : ℝ) (Ws : Idx M n → ℝ) (k : ℕ) : Fin n → Fin n → ℝ :=
-  if OpNormLe (fun i j => wOf Ws k i j / Real.sqrt n) R then wOf Ws k else 0
-
-lemma tblk_eq {R : ℝ} {Ws : Idx M n → ℝ} {k : ℕ} (h : OpNormLe (fun i j => wOf Ws k i j / Real.sqrt n) R) :
-    tblk R Ws k = wOf Ws k := by
-  simp [tblk, h]
-
-lemma tblk_opNormLe (R : ℝ) (Ws : Idx M n → ℝ) (k : ℕ) :
-    OpNormLe (fun i j => tblk R Ws k i j / Real.sqrt n) R := by
-  unfold tblk
-  split_ifs with h
-  · exact h
-  · intro v
-    simp only [Pi.zero_apply, zero_div, zero_mul, Finset.sum_const_zero]
-    simp only [ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, Finset.sum_const_zero]
-    positivity
-
-lemma tblk_flip_self (R : ℝ) (k : ℕ) (Ws : Idx M n → ℝ) :
-    tblk R (flipBlk k Ws) k = fun i j => -tblk R Ws k i j := by
-  have hiff : OpNormLe (fun i j => wOf (flipBlk k Ws) k i j / Real.sqrt n) R
-      ↔ OpNormLe (fun i j => wOf Ws k i j / Real.sqrt n) R := by
-    rw [wOf_flip_self]
-    simp_rw [neg_div]
-    exact opNormLe_neg
-  unfold tblk
-  by_cases h : OpNormLe (fun i j => wOf Ws k i j / Real.sqrt n) R
-  · rw [ite_eq_left_of_eq_true _ _ (eq_true (hiff.2 h)), ite_eq_left_of_eq_true _ _ (eq_true h), wOf_flip_self]
-  · rw [ite_eq_right_of_eq_false _ _ (eq_false fun h' => h (hiff.1 h')), ite_eq_right_of_eq_false _ _ (eq_false h)]
-    funext i j
-    simp
-
-lemma tblk_flip_ne (R : ℝ) {k k' : ℕ} (h : k' ≠ k) (Ws : Idx M n → ℝ) :
-    tblk R (flipBlk k Ws) k' = tblk R Ws k' := by
-  unfold tblk
-  rw [wOf_flip_ne h]
-
-/-- The truncated weights with the blocks in S removed: a function of the blocks outside S only. -/
-def tW (R : ℝ) (S : Finset ℕ) (Ws : Idx M n → ℝ) (k : ℕ) : Fin n → Fin n → ℝ :=
-  if k ∈ S then 0 else tblk R Ws k
-
-/-- Removing block l makes the weights invariant under its flip. -/
-lemma tW_flip_mem (R : ℝ) {S : Finset ℕ} {l : ℕ} (hl : l ∈ S) (Ws : Idx M n → ℝ) :
-    tW R S (flipBlk l Ws) = tW R S Ws := by
-  funext k
-  unfold tW
-  by_cases hk : k ∈ S
-  · simp [hk]
-  · have hkl : k ≠ l := fun h => hk (h ▸ hl)
-    simp [hk, tblk_flip_ne R hkl]
-
-/-- On the event that every block has ‖W_k/√n‖ ≤ R, the truncated weights are the weights. -/
-lemma tW_empty_eq {R : ℝ} {Ws : Idx M n → ℝ} (h : ∀ k, OpNormLe (fun i j => wOf Ws k i j / Real.sqrt n) R) :
-    tW R ∅ Ws = wOf Ws := by
-  funext k
-  simp [tW, tblk_eq (h k)]
-
-lemma measurableSet_opNormLe (R : ℝ) (k : ℕ) :
-    MeasurableSet {Ws : Idx M n → ℝ | OpNormLe (fun i j => wOf Ws k i j / Real.sqrt n) R} := by
-  have : {Ws : Idx M n → ℝ | OpNormLe (fun i j => wOf Ws k i j / Real.sqrt n) R} = ⋂ v : Fin n → ℝ,
-      {Ws | ∑ i, (∑ j, wOf Ws k i j / Real.sqrt n * v j) ^ 2 ≤ R ^ 2 * ∑ j, v j ^ 2} := by
-    ext Ws
-    simp [OpNormLe]
-  rw [this]
-  refine (isClosed_iInter fun v => isClosed_le ?_ continuous_const).measurableSet
-  have := fun i j => wOf_cont (M := M) (n := n) k i j
-  fun_prop
-
-lemma tblk_meas (R : ℝ) (k : ℕ) (i j : Fin n) : Measurable fun Ws : Idx M n → ℝ => tblk R Ws k i j := by
-  classical
-  have e : (fun Ws : Idx M n → ℝ => tblk R Ws k i j) = fun Ws =>
-      if Ws ∈ {Ws : Idx M n → ℝ | OpNormLe (fun i j => wOf Ws k i j / Real.sqrt n) R} then wOf Ws k i j else 0 := by
-    funext Ws
-    unfold tblk
-    split_ifs <;> simp_all
-  rw [e]
-  exact Measurable.ite (measurableSet_opNormLe R k) (wOf_cont k i j).measurable measurable_const
 
 /-- Row j of the transposed branch gradient of block k against fields Δ, v of the other blocks: a Gaussian block
     combination with E (Δ_j (W_kᵀv)_j/√n)² = E Δ_j² ms v. -/
@@ -514,180 +394,7 @@ theorem hadamard_transpose (hn : 0 < n) {k : ℕ} (hk : k < M) {Δ v : (Idx M n 
   rw [integral_div, integral_finsetSum _ fun j _ => hint j, integral_div, integral_finsetSum _ fun j _ => hji j]
   exact congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun j _ => (hrow j).2)
 
-/-- `hadamard_transpose` for the truncated block (an upper bound: the truncation only removes mass). -/
-theorem hadamard_transpose_trunc (hn : 0 < n) {k : ℕ} (hk : k < M) (R : ℝ) {Δ v : (Idx M n → ℝ) → Fin n → ℝ}
-    (hΔd : ∀ j, Det {p : Idx M n | (p.1 : ℕ) ≠ k} fun Ws => Δ Ws j)
-    (hvd : ∀ j, Det {p : Idx M n | (p.1 : ℕ) ≠ k} fun Ws => v Ws j)
-    (hΔm : ∀ j, Measurable fun Ws => Δ Ws j) (hvm : ∀ j, Measurable fun Ws => v Ws j) {BΔ Bv : ℝ}
-    (hΔb : ∀ Ws, ms (Δ Ws) ≤ BΔ) (hvb : ∀ Ws, ms (v Ws) ≤ Bv) :
-    ∫ Ws, ms (fun j => Δ Ws j * Ops.linearT (1 / Real.sqrt n) (tblk R Ws k) (v Ws) j) ∂matsLaw M n
-      ≤ ∫ Ws, ms (Δ Ws) * ms (v Ws) ∂matsLaw M n := by
-  rw [← hadamard_transpose hn hk hΔd hvd hΔm hvm hΔb hvb]
-  have hle : ∀ Ws, ms (fun j => Δ Ws j * Ops.linearT (1 / Real.sqrt n) (tblk R Ws k) (v Ws) j)
-      ≤ ms (fun j => Δ Ws j * Ops.linearT (1 / Real.sqrt n) (wOf Ws k) (v Ws) j) := fun Ws => by
-    unfold tblk
-    split_ifs
-    · exact le_rfl
-    · have h0 : ms (fun _ : Fin n => (0 : ℝ)) = 0 := by simp [Programs.Stab.ms]
-      simp only [Ops.linearT_apply, Pi.zero_apply, mul_zero, Finset.sum_const_zero, zero_mul, h0]
-      exact Programs.ResNet.ms_nonneg' _
-  have hint : Integrable (fun Ws => ms (fun j => Δ Ws j * Ops.linearT (1 / Real.sqrt n) (wOf Ws k) (v Ws) j))
-      (matsLaw M n) := by
-    simp only [Programs.Stab.ms]
-    exact (integrable_finsetSum _ fun j _ =>
-      (hadamard_row hn hk hΔd hvd hΔm hvm hΔb hvb j).1.integrable_sq).div_const _
-  refine integral_mono_of_nonneg (ae_of_all _ fun Ws => Programs.ResNet.ms_nonneg' _) hint (ae_of_all _ hle)
-
 end BlockFlip
-
-section VjpLip
-
-/-! ### The norm backward is Lipschitz in the stream point (ε > 0) -/
-
-open Programs.PreNorm
-open Programs.ResNet (nrm nrm_nonneg nrm_smul nrm_add_le abs_avg_le)
-
-variable {n : ℕ} {ε : ℝ}
-
-lemma nrm_vjp_sub_le_of (hε : 0 < ε) (γ : ℝ) (g x y : Fin n → ℝ) (hqr : rr ε y ≤ rr ε x) :
-    nrm (fun i => Ops.rmsnormGainVjp ε (fun _ => γ) g x i - Ops.rmsnormGainVjp ε (fun _ => γ) g y i)
-      ≤ 6 * |γ| / ε * nrm g * nrm (fun i => x i - y i) := by
-  have hx0 : 0 < rr ε x := (Real.sqrt_pos.2 hε).trans_le (rr_ge hε x)
-  have hy0' : 0 < rr ε y := (Real.sqrt_pos.2 hε).trans_le (rr_ge hε y)
-  have e : (fun i => Ops.rmsnormGainVjp ε (fun _ => γ) g x i - Ops.rmsnormGainVjp ε (fun _ => γ) g y i)
-      = fun i => (γ * (1 / rr ε x - 1 / rr ε y)) * g i
-        + (-(γ * ((∑ j, g j * x j) / n) / rr ε x ^ 3)) * (x i - y i)
-        + (-(γ * ((∑ j, g j * x j) / n - (∑ j, g j * y j) / n) / rr ε x ^ 3)) * y i
-        + (-(γ * ((∑ j, g j * y j) / n) * (1 / rr ε x ^ 3 - 1 / rr ε y ^ 3))) * y i := by
-    funext i
-    rw [vjp_apply, vjp_apply]
-    field_simp
-    ring
-  rw [e]
-  set r := rr ε x
-  set q := rr ε y
-  set G := nrm g
-  set D := nrm (fun i => x i - y i)
-  set a := (∑ j, g j * x j) / n
-  set b := (∑ j, g j * y j) / n
-  have hs : 0 < Real.sqrt ε := Real.sqrt_pos.2 hε
-  have hr : Real.sqrt ε ≤ r := rr_ge hε x
-  have hq : Real.sqrt ε ≤ q := rr_ge hε y
-  have hq0 : 0 < q := hs.trans_le hq
-  have hr0 : 0 < r := hq0.trans_le hqr
-  have hrq : ε ≤ r * q := by
-    calc ε = Real.sqrt ε * Real.sqrt ε := (Real.mul_self_sqrt hε.le).symm
-      _ ≤ r * q := mul_le_mul hr hq hs.le hr0.le
-  have hr2 : ε ≤ r ^ 2 := by
-    calc ε = Real.sqrt ε * Real.sqrt ε := (Real.mul_self_sqrt hε.le).symm
-      _ ≤ r * r := mul_le_mul hr hr hs.le hr0.le
-      _ = r ^ 2 := (sq r).symm
-  have hG := nrm_nonneg g
-  have hD := nrm_nonneg (fun i => x i - y i)
-  have hxr : nrm x ≤ r := nrm_le_rr0 hε.le x
-  have hyq : nrm y ≤ q := nrm_le_rr0 hε.le y
-  have hy0 := nrm_nonneg y
-  have hdr : r - q ≤ D := by
-    have := abs_rr_sub_le0 hε.le x y
-    exact (le_abs_self _).trans this
-  have hdq : 0 ≤ r - q := by linarith
-  have hab : |a - b| ≤ G * D := by
-    have e : a - b = (∑ j, g j * (x j - y j)) / n := by
-      simp only [a, b, ← sub_div, ← Finset.sum_sub_distrib, mul_sub]
-    rw [e]
-    exact abs_avg_le g _
-  have hb : |b| ≤ G * nrm y := abs_avg_le g y
-  have ha : |a| ≤ G * nrm x := abs_avg_le g x
-  have h4 : ∀ v₁ v₂ v₃ v₄ : Fin n → ℝ, nrm (fun i => v₁ i + v₂ i + v₃ i + v₄ i)
-      ≤ nrm v₁ + nrm v₂ + nrm v₃ + nrm v₄ := fun v₁ v₂ v₃ v₄ => by
-    have h1 := nrm_add_le (fun i => v₁ i + v₂ i + v₃ i) v₄
-    have h2 := nrm_add_le (fun i => v₁ i + v₂ i) v₃
-    have h3 := nrm_add_le v₁ v₂
-    linarith
-  refine (h4 (fun i => (γ * (1 / r - 1 / q)) * g i) (fun i => (-(γ * a / r ^ 3)) * (x i - y i))
-    (fun i => (-(γ * (a - b) / r ^ 3)) * y i) (fun i => (-(γ * b * (1 / r ^ 3 - 1 / q ^ 3))) * y i)).trans ?_
-  rw [nrm_smul, nrm_smul, nrm_smul, nrm_smul]
-  -- T1: |γ| |1/r - 1/q| G ≤ |γ| G D/ε
-  have t1 : |γ * (1 / r - 1 / q)| * G ≤ |γ| * G * D / ε := by
-    have e1 : |1 / r - 1 / q| = (r - q) / (r * q) := by
-      rw [show 1 / r - 1 / q = -((r - q) / (r * q)) by field_simp; ring, abs_neg,
-        abs_of_nonneg (div_nonneg hdq (by positivity))]
-    rw [abs_mul, e1]
-    have : (r - q) / (r * q) ≤ D / ε := by
-      rw [div_le_div_iff₀ (by positivity) hε]
-      exact mul_le_mul hdr hrq hε.le hD
-    calc |γ| * ((r - q) / (r * q)) * G ≤ |γ| * (D / ε) * G := by gcongr
-      _ = |γ| * G * D / ε := by ring
-  -- T2: |γ a / r³| D ≤ |γ| G D/ε
-  have t2 : |-(γ * a / r ^ 3)| * D ≤ |γ| * G * D / ε := by
-    rw [abs_neg, abs_div, abs_mul, abs_of_pos (by positivity : 0 < r ^ 3)]
-    have : |a| / r ^ 3 ≤ G / ε := by
-      rw [div_le_div_iff₀ (by positivity) hε]
-      calc |a| * ε ≤ (G * r) * r ^ 2 :=
-            mul_le_mul (ha.trans (mul_le_mul_of_nonneg_left hxr hG)) hr2 hε.le (by positivity)
-        _ = G * r ^ 3 := by ring
-    calc |γ| * |a| / r ^ 3 * D = |γ| * (|a| / r ^ 3) * D := by ring
-      _ ≤ |γ| * (G / ε) * D := by gcongr
-      _ = |γ| * G * D / ε := by ring
-  -- T3: |γ (a − b)/r³| nrm y ≤ |γ| G D/ε
-  have t3 : |-(γ * (a - b) / r ^ 3)| * nrm y ≤ |γ| * G * D / ε := by
-    rw [abs_neg, abs_div, abs_mul, abs_of_pos (by positivity : 0 < r ^ 3)]
-    have : |a - b| * nrm y / r ^ 3 ≤ G * D / ε := by
-      rw [div_le_div_iff₀ (by positivity) hε]
-      have h1 : |a - b| * nrm y ≤ G * D * r := mul_le_mul hab (hyq.trans hqr) hy0 (by positivity)
-      calc |a - b| * nrm y * ε ≤ (G * D * r) * r ^ 2 := mul_le_mul h1 hr2 hε.le (by positivity)
-        _ = G * D * r ^ 3 := by ring
-    calc |γ| * |a - b| / r ^ 3 * nrm y = |γ| * (|a - b| * nrm y / r ^ 3) := by ring
-      _ ≤ |γ| * (G * D / ε) := by gcongr
-      _ = |γ| * G * D / ε := by ring
-  -- T4: |γ b (1/r³ − 1/q³)| nrm y ≤ 3 |γ| G D/ε
-  have t4 : |-(γ * b * (1 / r ^ 3 - 1 / q ^ 3))| * nrm y ≤ 3 * (|γ| * G * D / ε) := by
-    have e4 : |1 / r ^ 3 - 1 / q ^ 3| = (r - q) * (r ^ 2 + r * q + q ^ 2) / (r ^ 3 * q ^ 3) := by
-      rw [show 1 / r ^ 3 - 1 / q ^ 3 = -((r - q) * (r ^ 2 + r * q + q ^ 2) / (r ^ 3 * q ^ 3)) by field_simp; ring,
-        abs_neg, abs_of_nonneg (div_nonneg (mul_nonneg hdq (by positivity)) (by positivity))]
-    rw [abs_neg, abs_mul, abs_mul, e4]
-    have hby : |b| * nrm y ≤ G * q ^ 2 := by
-      calc |b| * nrm y ≤ (G * q) * q :=
-            mul_le_mul (hb.trans (mul_le_mul_of_nonneg_left hyq hG)) hyq hy0 (by positivity)
-        _ = G * q ^ 2 := by ring
-    have hsum : r ^ 2 + r * q + q ^ 2 ≤ 3 * r ^ 2 := by
-      have h1 : r * q ≤ r * r := mul_le_mul_of_nonneg_left hqr hr0.le
-      have h2 : q * q ≤ r * r := mul_le_mul hqr hqr hq0.le hr0.le
-      linarith [sq r, sq q]
-    have : |b| * nrm y * ((r - q) * (r ^ 2 + r * q + q ^ 2) / (r ^ 3 * q ^ 3)) ≤ 3 * (G * D / ε) := by
-      rw [mul_div_assoc', div_le_iff₀ (by positivity)]
-      have h1 : |b| * nrm y * ((r - q) * (r ^ 2 + r * q + q ^ 2)) ≤ G * q ^ 2 * (D * (3 * r ^ 2)) :=
-        mul_le_mul hby (mul_le_mul hdr hsum (by positivity) hD) (by positivity) (by positivity)
-      have h2 : G * q ^ 2 * (D * (3 * r ^ 2)) = 3 * (G * D) * (r * q) * (r * q) := by ring
-      have h3 : 3 * (G * D) * (r * q) * (r * q) * ε ≤ 3 * (G * D) * (r * q) * (r * q) * (r * q) := by
-        have : 0 ≤ 3 * (G * D) * (r * q) * (r * q) := by positivity
-        exact mul_le_mul_of_nonneg_left hrq this
-      have h5 : 3 * (G * D / ε) * (r ^ 3 * q ^ 3) = 3 * (G * D) * (r * q) * (r * q) * (r * q) / ε := by ring
-      rw [h5, le_div_iff₀ hε]
-      calc |b| * nrm y * ((r - q) * (r ^ 2 + r * q + q ^ 2)) * ε ≤ G * q ^ 2 * (D * (3 * r ^ 2)) * ε :=
-            mul_le_mul_of_nonneg_right h1 hε.le
-        _ = 3 * (G * D) * (r * q) * (r * q) * ε := by rw [h2]
-        _ ≤ _ := h3
-    calc |γ| * |b| * ((r - q) * (r ^ 2 + r * q + q ^ 2) / (r ^ 3 * q ^ 3)) * nrm y
-        = |γ| * (|b| * nrm y * ((r - q) * (r ^ 2 + r * q + q ^ 2) / (r ^ 3 * q ^ 3))) := by ring
-      _ ≤ |γ| * (3 * (G * D / ε)) := by gcongr
-      _ = 3 * (|γ| * G * D / ε) := by ring
-  calc _ ≤ |γ| * G * D / ε + (|γ| * G * D / ε + (|γ| * G * D / ε + 3 * (|γ| * G * D / ε))) := by
-        linarith
-    _ = 6 * |γ| / ε * G * D := by ring
-
-/-- The executed norm backward map is (6|γ|/ε) nrm g-Lipschitz in its stream point, uniformly in n: the deterministic
-    ingredient of the backward leave-one-out bound (the secant of the norm VJP between x_k and a perturbed x_k). -/
-theorem nrm_vjp_sub_le (hε : 0 < ε) (γ : ℝ) (g x y : Fin n → ℝ) :
-    nrm (fun i => Ops.rmsnormGainVjp ε (fun _ => γ) g x i - Ops.rmsnormGainVjp ε (fun _ => γ) g y i)
-      ≤ 6 * |γ| / ε * nrm g * nrm (fun i => x i - y i) := by
-  rcases le_total (rr ε y) (rr ε x) with h | h
-  · exact nrm_vjp_sub_le_of hε γ g x y h
-  · have := nrm_vjp_sub_le_of hε γ g y x h
-    rw [nrm_sub_comm, nrm_sub_comm y x] at this
-    exact this
-
-end VjpLip
 
 section ZeroBranch
 

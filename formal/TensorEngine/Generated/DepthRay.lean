@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/DepthRay.lean. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import TensorEngine.Proofs.DepthRay.AdamMlp
+import TensorEngine.Proofs.DepthRay.InitLimit
 import TensorEngine.Proofs.DepthRay.Limit
 import TensorEngine.Proofs.DepthRay.Lower
 import TensorEngine.Proofs.DepthRay.Prefix
@@ -31,9 +32,11 @@ def avg_opnorm_event_identity : Prop :=
 /-- Network and step (`Programs.PreNorm`, `DepthRay.run`): one input, one embedding vector u, L blocks W_l with a single matrix each, a readout v, residual factor c = c0/L (`depth_ray_sgd_exponents` at alpha = 1), hidden lr η0 L, embedding and readout lr η0, and one coupled decay ω in [0, 1] on every group; ‖u‖, ‖v‖ <= U, V and the activation and loss derivative are bounded (`Bounds`). For eps > 0, on an init with ‖W_l/√n‖ <= R_l and Σ R_l <= R̄ L, at every step t <= T the executed stream moves from the init stream by at most C and the output is at most C; each block's own update moves its block output, and block l's update moves the final stream, by at most C (1 + R_l)/L; the depth sum of the own updates is at most C; C depends only on T, c0, η0, A, Bd, Bl, γ, ε, R̄, U, V, not on n or L. Upper bounds only (no lower bound on any change); the constants go through the norm's gain 2|γ|/√ε, vacuous at realistic eps, so `prenorm_sgd_t_steps_alpha_one_rho` is the usable form; a single-matrix block, not the engine's two-matrix MLP.
     Used by: derive_for(prenorm_mlp_stack-like single-matrix graph, SGD) at alpha = 1 (residual L^-1, hidden lr L: the constants of `depth_ray_sgd_exponents`): the depth exponents of the executed stream and of each block's own update. -/
 def prenorm_sgd_t_steps_alpha_one_identity : Prop :=
-  ∀ (act dact dl : ℝ → ℝ) (ε γ ω A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl → 0 < ε →
-    ∀ (c0 η0 Rbar U V : ℝ) (T : ℕ), 0 ≤ c0 → 0 ≤ η0 → 0 ≤ ω → ω ≤ 1 → 0 ≤ Rbar →
-    ∃ C : ℝ, 0 ≤ C ∧ ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
+  ∀ (ε γ A Bd Bl : ℝ), 0 < ε → 0 ≤ A → 0 ≤ Bd → 0 ≤ Bl →
+    ∀ (c0 η0 Rbar U V : ℝ) (T : ℕ), 0 ≤ c0 → 0 ≤ η0 → 0 ≤ Rbar →
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ (act dact dl : ℝ → ℝ) (ω : ℝ),
+      Programs.ResNet.Bounds act dact dl A Bd Bl → 0 ≤ ω → ω ≤ 1 →
+      ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
       Programs.ResNet.nrm u ≤ U → Programs.ResNet.nrm v ≤ V → (∀ l, 0 ≤ R l) →
       (∀ l < L, Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) → ∑ l ∈ Finset.range L, R l ≤ Rbar * L →
       ∀ t ≤ T,
@@ -48,10 +51,12 @@ def prenorm_sgd_t_steps_alpha_one_identity : Prop :=
 /-- Network and step (`Programs.PreNorm`, `DepthRay.run`): one input, one embedding vector u, L blocks W_l with a single matrix each, a readout v, residual factor c = c0/L (`depth_ray_sgd_exponents` at alpha = 1), hidden lr η0 L, embedding and readout lr η0, and one coupled decay ω in [0, 1] on every group; ‖u‖, ‖v‖ <= U, V and the activation and loss derivative are bounded (`Bounds`). As `prenorm_sgd_t_steps_alpha_one` for eps >= 0 (eps = 0 allowed) with the norm's gain read at the stream's scale: if every init stream has r(x_l) = √(ms x_l + ε) >= 2ρ and η0 + ω <= thetaStar (a threshold depending only on T, c0, A, Bd, Bl, γ, ρ, R̄, U, V), the norm's divisor stays >= ρ along all T steps and the five bounds hold with C independent of n and L. Upper bounds only; the lr-plus-decay threshold is sufficient, not shown necessary; the init scale r >= 2ρ is a hypothesis (the forward stream bound is `stream_min_ms`); single-matrix block, one input, one decay for all groups.
     Used by: derive_for(prenorm_mlp_stack-like single-matrix graph, SGD) at alpha = 1 (residual L^-1, hidden lr L: the constants of `depth_ray_sgd_exponents`): the same exponents at the engine's eps, in terms of the stream's scale. -/
 def prenorm_sgd_t_steps_alpha_one_rho_identity : Prop :=
-  ∀ (act dact dl : ℝ → ℝ) (ε γ ω A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl → 0 ≤ ε → ∀ ρ : ℝ, 0 < ρ →
-    ∀ (c0 η0 Rbar U V : ℝ) (T : ℕ), 0 ≤ c0 → 0 ≤ η0 → 0 ≤ ω → ω ≤ 1 → 0 ≤ Rbar → 0 ≤ U → 0 ≤ V →
-    η0 + ω ≤ DepthRay.thetaStar c0 A Bd Bl γ ρ Rbar T U V →
-    ∃ C : ℝ, 0 ≤ C ∧ ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
+  ∀ (γ A Bd Bl ρ : ℝ), 0 ≤ A → 0 ≤ Bd → 0 ≤ Bl → 0 < ρ →
+    ∀ (c0 η0 ηbar Rbar U V : ℝ) (T : ℕ), 0 ≤ c0 → 0 ≤ η0 → η0 ≤ ηbar → 0 ≤ Rbar → 0 ≤ U → 0 ≤ V →
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ (act dact dl : ℝ → ℝ) (ε ω : ℝ),
+      Programs.ResNet.Bounds act dact dl A Bd Bl → 0 ≤ ε → 0 ≤ ω → ω ≤ 1 →
+      η0 + ω ≤ DepthRay.thetaStar c0 ηbar A Bd Bl γ ρ Rbar T U V →
+      ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
       Programs.ResNet.nrm u ≤ U → Programs.ResNet.nrm v ≤ V → (∀ l, 0 ≤ R l) →
       (∀ l < L, Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) → ∑ l ∈ Finset.range L, R l ≤ Rbar * L →
       (∀ l ≤ L, 2 * ρ ≤ Programs.PreNorm.rr ε (Programs.PreNorm.netX act ε γ (c0 / L) W u l)) →
@@ -134,7 +139,7 @@ def prefix_max_slack_identity : Prop :=
       volume {ω | ∃ j ≤ L, y < ‖∑ l ∈ Finset.range j, (ξ l ω + b l ω)‖ ^ 2}
         ≤ ENNReal.ofReal (4 * ((∑ l ∈ Finset.range L, ∫ ω, ‖ξ l ω‖ ^ 2) + L * ∑ l ∈ Finset.range L, ∫ ω, ‖b l ω‖ ^ 2) / y)
 
-/-- A stream x_(k+1) = x_k + c B_k y_k(x_k)/√n with fresh Gaussian blocks B_k, causal branches y_k and ms y_k <= Y has, with probability at least 1 - 4 c² L Y (ms u + c² L Y)/(n t²), ms(x_l) >= ms(u) - t for every l <= L (Kolmogorov's inequality on orthogonal increments, no depth-dependent union bound). On the engine's ray c = c0 L^-α with α >= 1/2 the bound is independent of L and tends to 0 as n -> infinity, for the single-matrix pre-norm stack (Y = A²γ²) and, up to L (81 e^-8)^n, the two-matrix block with a relu branch. The stream's second moment is then at least the embedding's up to t, so the stated `norm eps dominance` (ε below the normalising second moment) holds at init whenever ms u - t exceeds a multiple of ε; covered at init only (not the trained stream) and for these two block shapes.
+/-- A stream x_(k+1) = x_k + c B_k y_k(x_k)/√n with fresh Gaussian blocks B_k, causal branches y_k and ms y_k <= Y has, with probability at least 1 - 4 c² L Y (ms u + c² L Y)/(n t²), ms(x_l) >= ms(u) - t for every l <= L (Kolmogorov's inequality on orthogonal increments, no depth-dependent union bound). On the engine's ray c = c0 L^-α with α >= 1/2 the bound is independent of L and tends to 0 as n -> infinity, for the single-matrix pre-norm stack (Y = A²γ²) and, with Y = 1 and no truncation, the two-matrix block with a relu branch (n >= 2, t < ms u, bound times e^(c² L/(2 (ms u - t)))). The stream's second moment is then at least the embedding's up to t, so the stated `norm eps dominance` (ε below the normalising second moment) holds at init whenever ms u - t exceeds a multiple of ε; covered at init only (not the trained stream) and for these two block shapes.
     Used by: the forward alpha >= 1/2 stream reading (the residual stream's RMS stays at least the embedding's at every depth) and the stated `norm eps dominance` assumption (`assumptions.NORM_EPS_DOMINANCE`) at init, on every ray. -/
 def stream_min_ms_identity : Prop :=
   (∀ (L n : ℕ), 0 < n → ∀ (c Y t : ℝ), 0 < t → 0 ≤ Y → ∀ (u : Fin n → ℝ)
@@ -149,10 +154,10 @@ def stream_min_ms_identity : Prop :=
       Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L,
           Programs.Stab.ms (Programs.PreNorm.netX act ε γ (c₀ * (L : ℝ) ^ (-α)) (DepthRay.wOf Ws) u l) < Programs.Stab.ms u - t}
         ≤ ENNReal.ofReal (4 * c₀ ^ 2 * (A ^ 2 * γ ^ 2) * (Programs.Stab.ms u + c₀ ^ 2 * (A ^ 2 * γ ^ 2)) / (n * t ^ 2))) ∧
-    (∀ (L n : ℕ), 0 < n → ∀ (ε c t : ℝ), 0 ≤ ε → 0 < t → ∀ (u : Fin n → ℝ),
+    (∀ (L n : ℕ), 2 ≤ n → ∀ (ε c t : ℝ), 0 ≤ ε → 0 < t → ∀ (u : Fin n → ℝ), t < Programs.Stab.ms u →
       Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L, Programs.Stab.ms (DepthRay.gstream c u (DepthRay.yRaw ε) Ws l) < Programs.Stab.ms u - t}
-        ≤ ENNReal.ofReal (4 * c ^ 2 * L * 64 * (Programs.Stab.ms u + c ^ 2 * L * 64) / (n * t ^ 2))
-          + L * ENNReal.ofReal ((81 * Real.exp (-8)) ^ n))
+        ≤ ENNReal.ofReal (Real.exp (c ^ 2 * L / (2 * (Programs.Stab.ms u - t))) *
+            (4 * c ^ 2 * L * (Programs.Stab.ms u + c ^ 2 * L) + 2 * c ^ 4 * L + 5 / 4 * c ^ 4 * L) / (n * t ^ 2)))
 
 /-- For the single-matrix pre-norm network at c = c0/√L with Gaussian blocks, every executed backward signal δ_(L-k) (`PreNorm.netDk`) has root mean square at most 2 exp(c0² q² + s/2) B_ℓ ‖v‖, q = B_d |γ|/ρ, for all k at once, except on the event that some stream has r(x_l) < ρ and with probability (L+1)² 5^n exp(-n min(s²/16, L s/8)/(c0² q²)): O(1) uniformly in depth, and small whenever log L = O(n) (the (L+1)² 5^n factor). Init only: the backward signal at trained points is not covered.
     Used by: `rules.depth_coherence` at alpha = 1/2 (the init-weight prop channel read independently) and the BACK hypothesis of `oneStep_incoherent` (`Proofs/PreNormLimit/StepIncoherent.lean`): the executed backward signal of the single-matrix pre-norm stack at init. -/

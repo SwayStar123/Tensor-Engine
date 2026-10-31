@@ -6,6 +6,8 @@ import Mathlib.MeasureTheory.Constructions.BorelSpace.ContinuousLinearMap
 import TensorEngine.Proofs.DepthRay.OpBounds
 import TensorEngine.Proofs.DepthRay.StreamScale
 import TensorEngine.Proofs.HDepth.ForcedResponse
+import TensorEngine.Proofs.Programs.Stability.Net
+import TensorEngine.Proofs.Programs.Stability.Tail
 
 /-! Init suffix operator-norm bound (joint width-depth limit, blocker (a)) and its tie to the executed network.
 

@@ -21,30 +21,25 @@ open Ops
 
 /-! ### RMSNorm -/
 
-/-- **RMSNorm is 1/√ε-Lipschitz**, globally: ms(N(x) − N(y)) ≤ ms(x − y) / ε for ε > 0. -/
-theorem ms_rmsnorm_lip (n : ℕ) (eps : ℝ) (heps : 0 < eps) (x y : Fin n → ℝ) :
-    ms n (fun i => rmsnorm eps x i - rmsnorm eps y i) ≤ ms n (fun i => x i - y i) / eps := by
+/-- On {ms + ε ≥ q} RMSNorm scales ms by at most 1/q: ms(N(x) − N(y)) ≤ ms(x − y) / q. -/
+theorem ms_rmsnorm_sub_le (n : ℕ) (eps q : ℝ) (heps : 0 ≤ eps) (hq : 0 < q) (x y : Fin n → ℝ)
+    (hx : q ≤ ms n x + eps) (hy : q ≤ ms n y + eps) :
+    ms n (fun i => rmsnorm eps x i - rmsnorm eps y i) ≤ ms n (fun i => x i - y i) / q := by
   set mx := ms n x
   set my := ms n y
   set mxy := (∑ i, x i * y i) / n
-  have hmx : 0 ≤ mx := ms_nonneg n x
-  have hmy : 0 ≤ my := ms_nonneg n y
+  have hpx : 0 < mx + eps := by linarith
+  have hpy : 0 < my + eps := by linarith
   set u := 1 / Real.sqrt (mx + eps)
   set w := 1 / Real.sqrt (my + eps)
-  have hra := Real.sqrt_pos.2 (by linarith : 0 < mx + eps)
-  have hrb := Real.sqrt_pos.2 (by linarith : 0 < my + eps)
-  have hu : 0 < u := by positivity
-  have hw : 0 < w := by positivity
-  have e1 : mx * u ^ 2 = 1 - eps * u ^ 2 := by
-    have : u ^ 2 * (mx + eps) = 1 := by
-      simp only [u, div_pow, one_pow, Real.sq_sqrt (by linarith : 0 ≤ mx + eps)]
-      field_simp
-    linarith
-  have e2 : my * w ^ 2 = 1 - eps * w ^ 2 := by
-    have : w ^ 2 * (my + eps) = 1 := by
-      simp only [w, div_pow, one_pow, Real.sq_sqrt (by linarith : 0 ≤ my + eps)]
-      field_simp
-    linarith
+  have hu : 0 < u := one_div_pos.2 (Real.sqrt_pos.2 hpx)
+  have hw : 0 < w := one_div_pos.2 (Real.sqrt_pos.2 hpy)
+  have e1 : u ^ 2 * (mx + eps) = 1 := by
+    simp only [u, div_pow, one_pow, Real.sq_sqrt hpx.le]
+    exact one_div_mul_cancel hpx.ne'
+  have e2 : w ^ 2 * (my + eps) = 1 := by
+    simp only [w, div_pow, one_pow, Real.sq_sqrt hpy.le]
+    exact one_div_mul_cancel hpy.ne'
   have hlhs : ms n (fun i => rmsnorm eps x i - rmsnorm eps y i) = mx * u ^ 2 - 2 * mxy * (u * w) + my * w ^ 2 := by
     have e : (fun i => rmsnorm eps x i - rmsnorm eps y i) = fun i => x i * u - y i * w := by
       funext i; simp only [rmsnorm_apply, u, w]; ring
@@ -66,18 +61,23 @@ theorem ms_rmsnorm_lip (n : ℕ) (eps : ℝ) (heps : 0 < eps) (x y : Fin n → �
       linear_combination (w ^ 2 - u * w) * e1 + (u ^ 2 - u * w) * e2
     have h0 : (u * w) * 0 ≤ (u * w) * ((mx + my) * (u * w) - mx * u ^ 2 - my * w ^ 2) := by
       rw [hid, mul_zero]
-      exact mul_nonneg (sq_nonneg _) (by have := mul_pos (mul_pos heps hu) hw; linarith)
+      exact mul_nonneg (sq_nonneg _) (by have := mul_nonneg (mul_nonneg heps hu.le) hw.le; linarith)
     have := le_of_mul_le_mul_left h0 (mul_pos hu hw)
     linarith
-  have huw : u * w ≤ 1 / eps := by
-    have h1 : u ^ 2 ≤ 1 / eps := by
-      rw [le_div_iff₀ heps]; nlinarith [e1]
-    have h2 : w ^ 2 ≤ 1 / eps := by
-      rw [le_div_iff₀ heps]; nlinarith [e2]
+  have huw : u * w ≤ 1 / q := by
+    have h1 : u ^ 2 ≤ 1 / q := by
+      rw [le_div_iff₀ hq]; nlinarith [sq_nonneg u]
+    have h2 : w ^ 2 ≤ 1 / q := by
+      rw [le_div_iff₀ hq]; nlinarith [sq_nonneg w]
     nlinarith [sq_nonneg (u - w)]
   have hd : 0 ≤ mx - 2 * mxy + my := hrhs ▸ ms_nonneg n _
   rw [hlhs, hrhs, div_eq_mul_one_div]
   nlinarith [mul_le_mul_of_nonneg_left huw hd]
+
+/-- **RMSNorm is 1/√ε-Lipschitz**, globally: ms(N(x) − N(y)) ≤ ms(x − y) / ε for ε > 0. -/
+theorem ms_rmsnorm_lip (n : ℕ) (eps : ℝ) (heps : 0 < eps) (x y : Fin n → ℝ) :
+    ms n (fun i => rmsnorm eps x i - rmsnorm eps y i) ≤ ms n (fun i => x i - y i) / eps :=
+  ms_rmsnorm_sub_le n eps eps heps.le heps x y (by linarith [ms_nonneg n x]) (by linarith [ms_nonneg n y])
 
 /-- With a gain bounded by G: ms(N_g(x) − N_g(y)) ≤ (G² / ε) ms(x − y). -/
 theorem ms_rmsnormGain_lip (n : ℕ) (eps : ℝ) (heps : 0 < eps) (g x y : Fin n → ℝ) (G : ℝ) (hg : ∀ i, |g i| ≤ G) :

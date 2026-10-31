@@ -11,7 +11,6 @@ import Mathlib.Probability.Moments.Variance
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.PreNormLimit.OneStepScaled
 import TensorEngine.Proofs.Programs.Gauss
-import TensorEngine.Proofs.Programs.Stability.OpNorm
 
 set_option linter.unusedSectionVars false
 
@@ -446,10 +445,6 @@ lemma bq_notMem {k : ℕ} (hk : k < L) (i j : Fin n) : bq L n k hk i j ∉ past 
   simp only [past, bq, Set.mem_ofPred_eq]
   omega
 
-lemma bq_mem {k : ℕ} (hk : k < L) (i j : Fin n) : bq L n k hk i j ∈ past L n (k + 1) := by
-  simp only [past, bq, Set.mem_ofPred_eq]
-  omega
-
 lemma past_mono {j l : ℕ} (h : j ≤ l) : past L n j ⊆ past L n l := fun p hp => by
   simp only [past, Set.mem_ofPred_eq] at hp ⊢
   omega
@@ -839,146 +834,6 @@ variable {L n : ℕ}
 /-- The two-matrix block's branch relu(W_a/√n · rmsnorm ε x), with W_a the side block L + k. -/
 def yRaw (ε : ℝ) (k : ℕ) (Ws : Idx (2 * L) n → ℝ) (x : Fin n → ℝ) : Fin n → ℝ :=
   fun i => Ops.relu (Ops.linear (1 / Real.sqrt n) (wOf Ws (L + k)) (Ops.rmsnorm ε x) i)
-
-/-- The side block L + k has operator norm at most 8 √n. -/
-def goodSide (L n k : ℕ) (Ws : Idx (2 * L) n → ℝ) : Prop :=
-  ∃ h : L + k < 2 * L, Programs.Stab.OpNormLe (fun i j => Programs.blk Ws ⟨L + k, h⟩ i j / Real.sqrt n) 8
-
-open Classical in
-/-- The branch truncated to the side event: y·1{‖W_a/√n‖ ≤ 8}. -/
-def yTrunc (ε : ℝ) (k : ℕ) (Ws : Idx (2 * L) n → ℝ) (x : Fin n → ℝ) : Fin n → ℝ :=
-  if goodSide L n k Ws then yRaw ε k Ws x else 0
-
-lemma goodSide_meas (k : ℕ) : MeasurableSet {Ws : Idx (2 * L) n → ℝ | goodSide L n k Ws} := by
-  by_cases h : L + k < 2 * L
-  · have : {Ws : Idx (2 * L) n → ℝ | goodSide L n k Ws} = ⋂ v : Fin n → ℝ,
-        {Ws | ∑ i, (∑ j, Programs.blk Ws ⟨L + k, h⟩ i j / Real.sqrt n * v j) ^ 2 ≤ 8 ^ 2 * ∑ j, v j ^ 2} := by
-      ext Ws
-      simp [goodSide, Programs.Stab.OpNormLe, h]
-    rw [this]
-    refine (isClosed_iInter fun v => isClosed_le ?_ continuous_const).measurableSet
-    simp only [Programs.blk]
-    fun_prop
-  · have : {Ws : Idx (2 * L) n → ℝ | goodSide L n k Ws} = ∅ := by
-      ext Ws
-      simp [goodSide, h]
-    rw [this]
-    exact MeasurableSet.empty
-
-lemma goodSide_causal (k : ℕ) {Ws Ws' : Idx (2 * L) n → ℝ} (h : ∀ p : Idx (2 * L) n, L ≤ (p.1 : ℕ) → Ws p = Ws' p) :
-    goodSide L n k Ws ↔ goodSide L n k Ws' := by
-  unfold goodSide
-  refine exists_congr fun hk => ?_
-  have : Programs.blk Ws ⟨L + k, hk⟩ = Programs.blk Ws' ⟨L + k, hk⟩ := by
-    funext i j
-    exact h _ (by simp)
-  rw [this]
-
-lemma wOf_side_causal (k : ℕ) {Ws Ws' : Idx (2 * L) n → ℝ} (h : ∀ p : Idx (2 * L) n, L ≤ (p.1 : ℕ) → Ws p = Ws' p) :
-    wOf Ws (L + k) = wOf Ws' (L + k) := by
-  funext i j
-  by_cases hk : L + k < 2 * L
-  · simp only [wOf, hk, dite_true, Programs.blk]
-    exact h _ (by simp)
-  · simp [wOf, hk]
-
-lemma sum_rmsnorm_sq_le (hn : 0 < n) {ε : ℝ} (hε : 0 ≤ ε) (x : Fin n → ℝ) : ∑ j, Ops.rmsnorm ε x j ^ 2 ≤ n := by
-  simp only [Ops.rmsnorm_apply, Ops.meanSquare_eq]
-  set s := (∑ j, x j ^ 2) / n + ε with hs
-  by_cases h0 : s = 0
-  · simp [h0]
-  · have hpos : 0 < s := lt_of_le_of_ne (by rw [hs]; positivity) (Ne.symm h0)
-    have hn0 : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
-    have e : ∀ j, (x j / Real.sqrt s) ^ 2 = x j ^ 2 / s := fun j => by rw [div_pow, Real.sq_sqrt hpos.le]
-    simp only [e, ← Finset.sum_div]
-    rw [div_le_iff₀ hpos, hs, mul_add, mul_div_cancel₀ _ hn0]
-    have : 0 ≤ (n : ℝ) * ε := by positivity
-    linarith
-
-lemma ms_yRaw_le (hn : 0 < n) {ε : ℝ} (hε : 0 ≤ ε) {k : ℕ} {Ws : Idx (2 * L) n → ℝ} (hg : goodSide L n k Ws)
-    (x : Fin n → ℝ) : Programs.Stab.ms (yRaw ε k Ws x) ≤ 64 := by
-  obtain ⟨hk, hop⟩ := hg
-  have hz := hop (Ops.rmsnorm ε x)
-  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-  have e : ∀ i, Ops.linear (1 / Real.sqrt n) (wOf Ws (L + k)) (Ops.rmsnorm ε x) i
-      = ∑ j, Programs.blk Ws ⟨L + k, hk⟩ i j / Real.sqrt n * Ops.rmsnorm ε x j := fun i => by
-    simp only [Ops.linear_apply, wOf, hk, dite_true, Finset.sum_mul]
-    exact Finset.sum_congr rfl fun j _ => by ring
-  have h1 : ∑ i, Ops.relu (Ops.linear (1 / Real.sqrt n) (wOf Ws (L + k)) (Ops.rmsnorm ε x) i) ^ 2
-      ≤ ∑ i, (∑ j, Programs.blk Ws ⟨L + k, hk⟩ i j / Real.sqrt n * Ops.rmsnorm ε x j) ^ 2 := by
-    refine Finset.sum_le_sum fun i _ => ?_
-    rw [← e i, Ops.relu_real]
-    rcases le_total (Ops.linear (1 / Real.sqrt n) (wOf Ws (L + k)) (Ops.rmsnorm ε x) i) 0 with h | h
-    · rw [max_eq_right h]
-      nlinarith [sq_nonneg (Ops.linear (1 / Real.sqrt n) (wOf Ws (L + k)) (Ops.rmsnorm ε x) i)]
-    · rw [max_eq_left h]
-  unfold Programs.Stab.ms yRaw
-  rw [div_le_iff₀ hn']
-  have := sum_rmsnorm_sq_le hn hε x
-  nlinarith
-
-lemma yTrunc_causal (hn : 0 < n) {ε : ℝ} (hε : 0 ≤ ε) : Causal 64 (yTrunc (L := L) (n := n) ε) where
-  meas k := by
-    refine Measurable.ite (measurable_fst (goodSide_meas k)) ?_ measurable_const
-    have hw : ∀ i j, Measurable fun p : (Idx (2 * L) n → ℝ) × (Fin n → ℝ) => wOf p.1 (L + k) i j :=
-      fun i j => (wOf_meas i j).comp measurable_fst
-    refine measurable_pi_iff.2 fun i => ?_
-    simp only [yRaw, Ops.relu_real, Ops.linear_apply, Ops.rmsnorm_apply, Ops.meanSquare_eq]
-    fun_prop
-  causal k Ws Ws' x h := by
-    have h' : ∀ p : Idx (2 * L) n, L ≤ (p.1 : ℕ) → Ws p = Ws' p := fun p hp => h p (Or.inr hp)
-    have := goodSide_causal k h'
-    by_cases hg : goodSide L n k Ws
-    · simp only [yTrunc, hg, this.1 hg, ite_true]
-      unfold yRaw
-      rw [wOf_side_causal k h']
-    · have hg' : ¬ goodSide L n k Ws' := fun h2 => hg (this.2 h2)
-      simp [yTrunc, hg, hg']
-  bdd k Ws x := by
-    by_cases hg : goodSide L n k Ws
-    · simpa [yTrunc, hg] using ms_yRaw_le hn hε hg x
-    · simp [yTrunc, hg, Programs.Stab.ms]
-
-lemma gs_trunc_eq {ε c : ℝ} {u : Fin n → ℝ} {Ws : Idx (2 * L) n → ℝ} (hg : ∀ k < L, goodSide L n k Ws) :
-    ∀ l ≤ L, gstream c u (yTrunc ε) Ws l = gstream c u (yRaw ε) Ws l := by
-  intro l
-  induction l with
-  | zero => intro _; rfl
-  | succ l ih =>
-    intro hl
-    have ih' := ih (by omega)
-    have hy : ∀ z, yTrunc ε l Ws z = yRaw ε l Ws z := fun z => by simp [yTrunc, hg l (by omega)]
-    funext i
-    simp only [gstream, ih', hy]
-
-/-- The two-matrix block (relu branch through the side matrix W_a): the stream keeps its embedding scale, up to the
-    probability L (81e^-8)^n that some W_a has operator norm above 8 √n (there Y = 64). -/
-theorem two_matrix_min_ms (hn : 0 < n) {ε c t : ℝ} (hε : 0 ≤ ε) (ht : 0 < t) (u : Fin n → ℝ) :
-    matsLaw (2 * L) n {Ws | ∃ l ≤ L, Programs.Stab.ms (gstream c u (yRaw ε) Ws l) < Programs.Stab.ms u - t}
-      ≤ ENNReal.ofReal (4 * c ^ 2 * L * 64 * (Programs.Stab.ms u + c ^ 2 * L * 64) / (n * t ^ 2))
-        + L * ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) := by
-  have hy := yTrunc_causal (L := L) hn hε
-  have h1 := stream_min_ms hn (c := c) ht (by norm_num : (0 : ℝ) ≤ 64) u (yTrunc ε) hy.meas hy.causal hy.bdd
-  calc _ ≤ matsLaw (2 * L) n ({Ws | ∃ l ≤ L, Programs.Stab.ms (gstream c u (yTrunc ε) Ws l)
-          < Programs.Stab.ms u - t} ∪ ⋃ k ∈ Finset.range L, {Ws | ¬ goodSide L n k Ws}) := by
-        refine measure_mono fun Ws ⟨l, hl, hlt⟩ => ?_
-        by_cases hg : ∀ k < L, goodSide L n k Ws
-        · exact Or.inl ⟨l, hl, by rwa [gs_trunc_eq hg l hl]⟩
-        · push Not at hg
-          obtain ⟨k, hk, hk'⟩ := hg
-          exact Or.inr (Set.mem_biUnion (Finset.mem_range.2 hk) hk')
-    _ ≤ _ + _ := measure_union_le _ _
-    _ ≤ _ := by
-        refine add_le_add h1 ((measure_biUnion_finset_le _ _).trans ?_)
-        calc ∑ k ∈ Finset.range L, matsLaw (2 * L) n {Ws | ¬ goodSide L n k Ws}
-            ≤ ∑ k ∈ Finset.range L, ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) := by
-              refine Finset.sum_le_sum fun k hk => ?_
-              have hk' : L + k < 2 * L := by have := Finset.mem_range.1 hk; omega
-              have := Programs.Stab.opNorm_bad_le (2 * L) ⟨L + k, hk'⟩ n
-              convert this using 2
-              ext Ws
-              simp [goodSide, hk']
-          _ = L * ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) := by simp
 
 end TwoMatrix
 

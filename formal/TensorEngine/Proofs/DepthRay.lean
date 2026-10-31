@@ -13,12 +13,10 @@ theorem avg_opnorm_event_identity_holds : avg_opnorm_event_identity :=
   fun L n hn => DepthRay.avg_opnorm_event L n hn
 
 theorem prenorm_sgd_t_steps_alpha_one_identity_holds : prenorm_sgd_t_steps_alpha_one_identity :=
-  fun act dact dl ε γ ω _ _ _ hb hε _ _ _ _ _ T hc0 hη0 hω hω1 hR =>
-    DepthRay.sgd_t_steps_alpha_one act dact dl ε γ ω hb hε T hc0 hη0 hω hω1 hR
+  DepthRay.sgd_t_steps_alpha_one
 
 theorem prenorm_sgd_t_steps_alpha_one_rho_identity_holds : prenorm_sgd_t_steps_alpha_one_rho_identity :=
-  fun act dact dl ε γ ω _ _ _ hb hε _ hρ _ _ _ _ _ T hc0 hη0 hω hω1 hR hU hV hθ =>
-    DepthRay.sgd_t_steps_alpha_one_rho act dact dl ε γ ω hb hε hρ T hc0 hη0 hω hω1 hR hU hV hθ
+  DepthRay.sgd_t_steps_alpha_one_rho
 
 theorem prenorm_one_step_lower_alpha_one_identity_holds : prenorm_one_step_lower_alpha_one_identity :=
   fun _ _ _ _ _ _ _ _ _ _ hL _ _ _ _ hη0 hθ hζ0 halign hζ => DepthRay.oneStep_lower_alpha_one hL hη0 hθ hζ0 halign hζ
@@ -41,7 +39,7 @@ theorem prefix_max_slack_identity_holds : prefix_max_slack_identity :=
 theorem stream_min_ms_identity_holds : stream_min_ms_identity :=
   ⟨fun _ _ hn _ _ _ ht hY u y hym hyc hyb => DepthRay.stream_min_ms hn ht hY u y hym hyc hyb,
     fun _ _ hn _ _ _ _ _ _ _ hε ht hA h0 hlip hm hα hL u => DepthRay.netX_min_ms_ray hn hε ht hA h0 hlip hm hα hL u,
-    fun _ _ hn _ _ _ hε ht u => DepthRay.two_matrix_min_ms hn hε ht u⟩
+    fun _ _ hn _ _ _ hε ht u htu => DepthRay.two_matrix_min_ms hn hε ht u htu⟩
 
 theorem init_backward_alpha_half_identity_holds : init_backward_alpha_half_identity := by
   intro act dact dl A Bd Bl ε γ n L u v hε hb hdm hn hL c0 ρ s hc0 hρ hs

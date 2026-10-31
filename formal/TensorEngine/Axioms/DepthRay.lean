@@ -43,5 +43,6 @@ namespace TensorEngine
 #print axioms DepthRay.stream_init_limit
 #print axioms DepthRay.flip_sum_ms
 #print axioms DepthRay.hadamard_transpose
+#print axioms Rules.TrainedDeep.PMStack.of_ptAdamW
 
 end TensorEngine

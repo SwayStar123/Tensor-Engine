@@ -12,8 +12,9 @@ from .core import Claim, claim_exports
 
 AREA = "DepthRay"
 LEAN_IMPORTS: tuple[str, ...] = (
-    "Mathlib.Analysis.SpecialFunctions.Pow.Real", "TensorEngine.Proofs.DepthRay.AdamMlp", "TensorEngine.Proofs.DepthRay.Limit",
-    "TensorEngine.Proofs.DepthRay.Lower", "TensorEngine.Proofs.DepthRay.Prefix", "TensorEngine.Proofs.DepthRay.SphereInit")
+    "Mathlib.Analysis.SpecialFunctions.Pow.Real", "TensorEngine.Proofs.DepthRay.AdamMlp",
+    "TensorEngine.Proofs.DepthRay.InitLimit", "TensorEngine.Proofs.DepthRay.Limit", "TensorEngine.Proofs.DepthRay.Lower",
+    "TensorEngine.Proofs.DepthRay.Prefix", "TensorEngine.Proofs.DepthRay.SphereInit")
 LEAN_OPENS = ("MeasureTheory",)
 
 DEPTH_RAY_SGD_EXPONENTS = Claim(
@@ -72,9 +73,11 @@ _SGD_CONCLUSIONS = f"""∀ t ≤ T,
   (∀ l < L, Programs.ResNet.nrm (fun i => DepthRay.xRun {_SGD_ARGS} L i
       - DepthRay.xReset {_SGD_ARGS} l i) ≤ C * (1 + R l) / L)"""
 
-_SGD_HEAD = """∀ (act dact dl : ℝ → ℝ) (ε γ ω A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl → {eps} →{rho}
-  ∀ (c0 η0 Rbar U V : ℝ) (T : ℕ), 0 ≤ c0 → 0 ≤ η0 → 0 ≤ ω → ω ≤ 1 → 0 ≤ Rbar →{uv}{theta}
-  ∃ C : ℝ, 0 ≤ C ∧ ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
+_SGD_HEAD = """∀ ({outer} : ℝ), {pre1}0 ≤ A → 0 ≤ Bd → 0 ≤ Bl →{pre2}
+  ∀ (c0 η0{ebar} Rbar U V : ℝ) (T : ℕ), 0 ≤ c0 → 0 ≤ η0 →{ebar_hyp} 0 ≤ Rbar →{uv}
+  ∃ C : ℝ, 0 ≤ C ∧ ∀ (act dact dl : ℝ → ℝ) ({inner} : ℝ),
+    Programs.ResNet.Bounds act dact dl A Bd Bl → {eps}0 ≤ ω → ω ≤ 1 →{theta}
+    ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
     Programs.ResNet.nrm u ≤ U → Programs.ResNet.nrm v ≤ V → (∀ l, 0 ≤ R l) →
     (∀ l < L, Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) → ∑ l ∈ Finset.range L, R l ≤ Rbar * L →{scale}
     """
@@ -97,7 +100,8 @@ PRENORM_SGD_T_STEPS_ALPHA_ONE = Claim(
                "vacuous at realistic eps, so `prenorm_sgd_t_steps_alpha_one_rho` is the usable form; a single-matrix "
                "block, not the engine's two-matrix MLP."),
     terms=(),
-    lean_identity=(_SGD_HEAD.format(eps="0 < ε", rho="", uv="", theta="", scale="") + _SGD_CONCLUSIONS),
+    lean_identity=(_SGD_HEAD.format(outer="ε γ A Bd Bl", pre1="0 < ε → ", pre2="", ebar="", ebar_hyp="", uv="",
+                                    inner="ω", eps="", theta="", scale="") + _SGD_CONCLUSIONS),
 )
 
 PRENORM_SGD_T_STEPS_ALPHA_ONE_RHO = Claim(
@@ -112,8 +116,9 @@ PRENORM_SGD_T_STEPS_ALPHA_ONE_RHO = Claim(
                "stream bound is `stream_min_ms`); single-matrix block, one input, one decay for all groups."),
     terms=(),
     lean_identity=(_SGD_HEAD.format(
-        eps="0 ≤ ε", rho=" ∀ ρ : ℝ, 0 < ρ →", uv=" 0 ≤ U → 0 ≤ V →",
-        theta="\n  η0 + ω ≤ DepthRay.thetaStar c0 A Bd Bl γ ρ Rbar T U V →",
+        outer="γ A Bd Bl ρ", pre1="", pre2=" 0 < ρ →", ebar=" ηbar", ebar_hyp=" η0 ≤ ηbar →", uv=" 0 ≤ U → 0 ≤ V →",
+        inner="ε ω", eps="0 ≤ ε → ",
+        theta="\n    η0 + ω ≤ DepthRay.thetaStar c0 ηbar A Bd Bl γ ρ Rbar T U V →",
         scale="\n    (∀ l ≤ L, 2 * ρ ≤ Programs.PreNorm.rr ε (Programs.PreNorm.netX act ε γ (c0 / L) W u l)) →")
         + _SGD_CONCLUSIONS),
 )
@@ -266,7 +271,8 @@ STREAM_MIN_MS = Claim(
                "ms y_k <= Y has, with probability at least 1 - 4 c² L Y (ms u + c² L Y)/(n t²), ms(x_l) >= ms(u) - t for every "
                "l <= L (Kolmogorov's inequality on orthogonal increments, no depth-dependent union bound). On the engine's ray "
                "c = c0 L^-α with α >= 1/2 the bound is independent of L and tends to 0 as n -> infinity, for the "
-               "single-matrix pre-norm stack (Y = A²γ²) and, up to L (81 e^-8)^n, the two-matrix block with a relu branch. "
+               "single-matrix pre-norm stack (Y = A²γ²) and, with Y = 1 and no truncation, the two-matrix block with a relu branch "
+               "(n >= 2, t < ms u, bound times e^(c² L/(2 (ms u - t)))). "
                "The stream's second moment is then at least the embedding's up to t, so the stated `norm eps dominance` "
                "(ε below the normalising second moment) holds at init whenever ms u - t exceeds a multiple of ε; "
                "covered at init only (not the trained stream) and for these two block shapes."),
@@ -283,10 +289,10 @@ STREAM_MIN_MS = Claim(
     Programs.matsLaw (2 * L) n {{Ws | ∃ l ≤ L,
         {_MS} (Programs.PreNorm.netX act ε γ (c₀ * (L : ℝ) ^ (-α)) (DepthRay.wOf Ws) u l) < {_MS} u - t}}
       ≤ ENNReal.ofReal (4 * c₀ ^ 2 * (A ^ 2 * γ ^ 2) * ({_MS} u + c₀ ^ 2 * (A ^ 2 * γ ^ 2)) / (n * t ^ 2))) ∧
-  (∀ (L n : ℕ), 0 < n → ∀ (ε c t : ℝ), 0 ≤ ε → 0 < t → ∀ (u : Fin n → ℝ),
+  (∀ (L n : ℕ), 2 ≤ n → ∀ (ε c t : ℝ), 0 ≤ ε → 0 < t → ∀ (u : Fin n → ℝ), t < {_MS} u →
     Programs.matsLaw (2 * L) n {{Ws | ∃ l ≤ L, {_MS} (DepthRay.gstream c u (DepthRay.yRaw ε) Ws l) < {_MS} u - t}}
-      ≤ ENNReal.ofReal (4 * c ^ 2 * L * 64 * ({_MS} u + c ^ 2 * L * 64) / (n * t ^ 2))
-        + L * ENNReal.ofReal ((81 * Real.exp (-8)) ^ n))""",
+      ≤ ENNReal.ofReal (Real.exp (c ^ 2 * L / (2 * ({_MS} u - t))) *
+          (4 * c ^ 2 * L * ({_MS} u + c ^ 2 * L) + 2 * c ^ 4 * L + 5 / 4 * c ^ 4 * L) / (n * t ^ 2)))""",
 )
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -510,7 +516,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "DepthRay.kolmogorov_orth", "DepthRay.kolmogorov_orth_vec", "DepthRay.netX_min_ms", "DepthRay.init_suffix_bound",
     "DepthRay.stream_ms_init_limit_gap", "DepthRay.qseq_euler", "DepthRay.two_matrix_init_limit", "DepthRay.ngpt_transport",
     "DepthRay.ngpt_transport_init_bf", "DepthRay.ngpt_transport_expanding", "DepthRay.stream_init_limit",
-    "DepthRay.flip_sum_ms", "DepthRay.hadamard_transpose",
+    "DepthRay.flip_sum_ms", "DepthRay.hadamard_transpose", "Rules.TrainedDeep.PMStack.of_ptAdamW",
 )
 
 __all__ = claim_exports(globals())

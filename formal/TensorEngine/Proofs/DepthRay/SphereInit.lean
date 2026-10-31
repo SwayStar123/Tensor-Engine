@@ -13,6 +13,7 @@
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.DepthRay.Sphere
 import TensorEngine.Proofs.DepthRay.Suffix
+import TensorEngine.Proofs.Programs.Stability.OpNorm
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -387,7 +388,7 @@ theorem init_mlp_branch_lower {A d0 : ℝ} (hn : 0 < n) (hm : 0 < m) (heps : 0 �
       indep_block l hXm fun ω ω' h => initStream_det l ω ω' fun j hj => h j hj
     have hΦ : Measurable fun ω : Fin L → MBlk m n => (X l ω, ω l) := hXm.prodMk (measurable_pi_apply l)
     set B : Set ((Fin n → ℝ) × MBlk m n) :=
-      {q | 1 / 4 ≤ ms q.1 ∧ ms (ngptMlp ka kb q.2.1 q.2.2 q.1) ≤ 1 / 1024} with hB
+      {q | 1 / 4 ≤ ms q.1 ∧ nrm (ngptMlp ka kb q.2.1 q.2.2 q.1) < 2 * (1 / 64)} with hB
     have hBm : MeasurableSet B := by
       have h1 : Measurable fun q : (Fin n → ℝ) × MBlk m n => ms q.1 := by
         simp only [ms]
@@ -396,15 +397,14 @@ theorem init_mlp_branch_lower {A d0 : ℝ} (hn : 0 < n) (hm : 0 < m) (heps : 0 �
         simp only [ms]
         exact (Finset.measurable_sum _ fun i _ =>
           ((measurable_pi_apply i).comp (ngptMlp_meas ka kb)).pow_const 2).div_const _
-      exact (measurableSet_le measurable_const h1).inter (measurableSet_le h2 measurable_const)
+      exact (measurableSet_le measurable_const h1).inter (measurableSet_lt h2.sqrt measurable_const)
     have hsub : {ω | nrm (ngptMlp ka kb (wa ω l) (wb ω l) (X l ω)) < 2 * (1 / 64)}
         ⊆ (fun ω : Fin L → MBlk m n => (X l ω, ω l)) ⁻¹' B := by
       intro ω hω
       have hwa : wa ω l = (ω l).1 := by simp [wa]
       have hwb : wb ω l = (ω l).2 := by simp [wb]
       simp only [Set.mem_ofPred_eq, hwa, hwb] at hω
-      refine ⟨initStream_ms heps heps' hepsB hA hL hd0 hd0' hx0 hstep ω l.2, ?_⟩
-      exact ((Real.sqrt_lt' (by norm_num)).1 hω).le.trans (by norm_num)
+      exact ⟨initStream_ms heps heps' hepsB hA hL hd0 hd0' hx0 hstep ω l.2, hω⟩
     have hmap : μ.map (fun ω : Fin L → MBlk m n => (X l ω, ω l)) = (μ.map (X l)).prod (blkLaw m n) := by
       rw [← (measurePreserving_eval (fun _ : Fin L => blkLaw m n) l).map_eq]
       exact (indepFun_iff_map_prod_eq_prod_map_map hXm.aemeasurable (measurable_pi_apply l).aemeasurable).1
@@ -416,10 +416,7 @@ theorem init_mlp_branch_lower {A d0 : ℝ} (hn : 0 < n) (hm : 0 < m) (heps : 0 �
       _ ≤ ∫⁻ _, ENNReal.ofReal (2 * Real.exp (-(min n m : ℕ) / 8)) ∂(μ.map (X l)) := by
           refine lintegral_mono fun x => ?_
           by_cases hx : 1 / 4 ≤ ms x
-          · refine le_trans (measure_mono fun W hW => ?_)
-              ((ngptMlp_ms_lower hn hm (by norm_num : (0 : ℝ) < 1 / 4) hx).trans exp_add_le_two_mul_min)
-            simp only [Set.mem_preimage, hB, Set.mem_ofPred_eq] at hW ⊢
-            linarith [hW.2]
+          · exact le_trans (measure_mono fun W hW => hW.2) (ngptMlp_nrm_lower hn hm hx)
           · have : Prod.mk x ⁻¹' B = ∅ := by
               ext W
               simp only [Set.mem_preimage, hB, Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false]

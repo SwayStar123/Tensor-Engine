@@ -5,6 +5,7 @@
    weight difference, per-block R_l, depth average): `sgd_core` (norm gain K given), `sgd_t_steps_alpha_one` (ε > 0,
    K = 2|γ|/√ε) and `sgd_t_steps_alpha_one_rho` (ε ≥ 0, K = 2|γ|/ρ, divisor kept ≥ ρ by `rr_run` under `thetaStar`). -/
 import TensorEngine.Proofs.DepthRay.OpBounds
+import TensorEngine.Proofs.PreNormLimit.StepIncoherent
 
 open Finset
 
@@ -475,6 +476,12 @@ lemma Bsum_nonneg {P : Par} (hP : P.Nn) {U V : ℝ} (hU : 0 ≤ U) (hV : 0 ≤ V
   unfold Bsum
   positivity
 
+/-- The constant of the theorems: the sum over t ≤ T of the five bounds, for U, V clipped at 0. -/
+def Csum (P : Par) (T : ℕ) (U V : ℝ) : ℝ := ∑ t ∈ range (T + 1), Bsum P (max U 0) (max V 0) t
+
+lemma Csum_nonneg {P : Par} (hP : P.Nn) (T : ℕ) (U V : ℝ) : 0 ≤ Csum P T U V :=
+  sum_nonneg fun t _ => Bsum_nonneg hP (le_max_right _ _) (le_max_right _ _) t
+
 /-- The five conclusions at step t with constant C. -/
 def Concl (act dact dl : ℝ → ℝ) (ε ω : ℝ) (P : Par) (C : ℝ) {n : ℕ} (L : ℕ) (R : ℕ → ℝ) (st0 : State n)
     (t : ℕ) : Prop :=
@@ -489,21 +496,20 @@ def Concl (act dact dl : ℝ → ℝ) (ε ω : ℝ) (P : Par) (C : ℝ) {n : ℕ
       - xReset act dact dl ε P.γ (P.c0 / L) L P.η0 (P.η0 * L) P.η0 ω st0 t l i) ≤ C * (1 + R l) / L)
 
 /-- **Core (norm gain K given).** If the norm has gain K along the trained streams (`BaseGain`), the five conclusions
-    hold at every step t ≤ T with a constant depending only on (T, c₀, η₀, A, B_d, B_ℓ, γ, K, R̄, U, V). -/
+    hold at every step t ≤ T with the constant `Csum`, which depends only on (T, c₀, η₀, A, B_d, B_ℓ, γ, K, R̄, U, V). -/
 theorem sgd_core {act dact dl : ℝ → ℝ} {ε ω : ℝ} (P : Par) (hP : P.Nn) (hb : Bounds act dact dl P.A P.Bd P.Bl)
     (hε : 0 ≤ ε) (hω : 0 ≤ ω) (hω1 : ω ≤ 1) (T : ℕ) (U V : ℝ) :
-    ∃ C : ℝ, 0 ≤ C ∧ ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
+    ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
       nrm u ≤ U → nrm v ≤ V → (∀ l, 0 ≤ R l) →
       (∀ l < L, Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) → ∑ l ∈ range L, R l ≤ P.Rbar * L →
       (∀ s ≤ T, BaseGain act ε P.γ (P.c0 / L) P.K L
         (run act dact dl ε P.γ (P.c0 / L) L P.η0 (P.η0 * L) P.η0 ω (u, W, v) s).2.1
         (run act dact dl ε P.γ (P.c0 / L) L P.η0 (P.η0 * L) P.η0 ω (u, W, v) s).1) →
-      ∀ t ≤ T, Concl act dact dl ε ω P C L R (u, W, v) t := by
+      ∀ t ≤ T, Concl act dact dl ε ω P (Csum P T U V) L R (u, W, v) t := by
   set U' := max U 0 with hU'
   set V' := max V 0 with hV'
   have hU0 : 0 ≤ U' := le_max_right _ _
   have hV0 : 0 ≤ V' := le_max_right _ _
-  refine ⟨∑ t ∈ range (T + 1), Bsum P U' V' t, sum_nonneg fun t _ => Bsum_nonneg hP hU0 hV0 t, ?_⟩
   intro n L hn hL u v W R hu hv hR hW hS hgain t ht
   have hu' : nrm u ≤ U' := hu.trans (le_max_left _ _)
   have hv' : nrm v ≤ V' := hv.trans (le_max_left _ _)
@@ -511,13 +517,13 @@ theorem sgd_core {act dact dl : ℝ → ℝ} {ε ω : ℝ} (P : Par) (hP : P.Nn)
   have hIt := inv_run P hP hb hε hn hL hω hω1 hR hS (u, W, v) hI0 t (fun s hs => hgain s (by omega))
   have hg0 := (cst_nonneg hP hU0 hV0 t).1
   have hgt := hgain t ht
-  have hC : ∀ B : ℝ, B ≤ Bsum P U' V' t → B ≤ ∑ t ∈ range (T + 1), Bsum P U' V' t := fun B hB =>
+  have hC : ∀ B : ℝ, B ≤ Bsum P U' V' t → B ≤ Csum P T U V := fun B hB =>
     hB.trans (single_le_sum (f := fun t => Bsum P U' V' t) (fun t _ => Bsum_nonneg hP hU0 hV0 t)
       (mem_range.2 (Nat.lt_succ_of_le ht)))
   obtain ⟨hb1, hb2, hb3, hb4, hb5⟩ := B_nonneg hP hU0 hV0 t
   have hLr : (0 : ℝ) < L := by exact_mod_cast hL
   have hcL := abs_c_mul_L (L := L) hP.c0 hL
-  set C := ∑ t ∈ range (T + 1), Bsum P U' V' t with hCdef
+  set C := Csum P T U V
   have hsum : B1 P U' V' t + B2 P U' V' t + B3 P U' V' t + B4 P U' V' t + B5 P U' V' t = Bsum P U' V' t := rfl
   have hC1 := hC (B1 P U' V' t) (by linarith)
   have hC2 := hC (B2 P U' V' t) (by linarith)
@@ -530,7 +536,7 @@ theorem sgd_core {act dact dl : ℝ → ℝ} {ε ω : ℝ} (P : Par) (hP : P.Nn)
   · refine (conc_own P hb hε hn hR hg0 _ (u, W, v) hW hIt l hl).trans ?_
     refine (own_le hP hL (hR l) hg0).trans ?_
     exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right hC3 (by linarith [hR l])) hLr.le
-  · refine (nrm_sum_le L _).trans ?_
+  · refine (nrm_sum_le _ L).trans ?_
     have hE0 : ∀ k, 0 ≤ 2 * R k + (cst P U' V' t).1 := fun k => by linarith [hR k]
     have hRb : 0 ≤ 2 * P.Rbar + (cst P U' V' t).1 := by linarith [hP.Rbar]
     have hSE : ∑ k ∈ range L, (2 * R k + (cst P U' V' t).1) ≤ (2 * P.Rbar + (cst P U' V' t).1) * L := by
@@ -746,45 +752,48 @@ lemma cst_mono {P : Par} (hP : P.Nn) {η η' : ℝ} (hη : 0 ≤ η) (hηη : η
       · exact add_le_add h2 (mul_le_mul hηη hD hD0 (hη.trans hηη))
       · exact add_le_add h3 (mul_le_mul (by gcongr) hX hX0 (mul_nonneg (hη.trans hηη) hP.Bl))
 
-/-- Mc along the constants at η₀ = 1: bounds Mc along the run for every η₀ ≤ 1. -/
-def Mbar (P : Par) (U V : ℝ) (s : ℕ) : ℝ :=
-  Mc P (cst { P with η0 := 1 } U V s).1 (cst { P with η0 := 1 } U V s).2.1 (cst { P with η0 := 1 } U V s).2.2
+/-- Mc along the constants at the lr cap η̄: bounds Mc along the run for every η₀ ≤ η̄. -/
+def Mbar (P : Par) (ηb U V : ℝ) (s : ℕ) : ℝ :=
+  Mc P (cst { P with η0 := ηb } U V s).1 (cst { P with η0 := ηb } U V s).2.1 (cst { P with η0 := ηb } U V s).2.2
 
 /-- The total displacement budget of T steps per unit of η₀ + ω. -/
-def Msum (P : Par) (T : ℕ) (U V : ℝ) : ℝ := ∑ s ∈ range T, Mbar P U V s
+def Msum (P : Par) (ηb : ℝ) (T : ℕ) (U V : ℝ) : ℝ := ∑ s ∈ range T, Mbar P ηb U V s
 
-lemma Mbar_nonneg {P : Par} (hP : P.Nn) {U V : ℝ} (hU : 0 ≤ U) (hV : 0 ≤ V) (s : ℕ) : 0 ≤ Mbar P U V s := by
-  have hP1 : ({ P with η0 := 1 } : Par).Nn := ⟨hP.c0, zero_le_one, hP.A, hP.Bd, hP.Bl, hP.K, hP.Rbar⟩
+lemma Mbar_nonneg {P : Par} (hP : P.Nn) {ηb : ℝ} (hηb : 0 ≤ ηb) {U V : ℝ} (hU : 0 ≤ U) (hV : 0 ≤ V) (s : ℕ) :
+    0 ≤ Mbar P ηb U V s := by
+  have hP1 : ({ P with η0 := ηb } : Par).Nn := ⟨hP.c0, hηb, hP.A, hP.Bd, hP.Bl, hP.K, hP.Rbar⟩
   obtain ⟨hg, hu, hv⟩ := cst_nonneg hP1 hU hV s
   unfold Mbar Mc
   exact mul_nonneg (Real.exp_nonneg _) (add_nonneg (Xc_nonneg (P := P) hP hg hu)
     (mul_nonneg (Dc_nonneg (P := P) hP hv) (by positivity)))
 
-lemma Msum_nonneg {P : Par} (hP : P.Nn) {U V : ℝ} (hU : 0 ≤ U) (hV : 0 ≤ V) (T : ℕ) : 0 ≤ Msum P T U V :=
-  sum_nonneg fun s _ => Mbar_nonneg hP hU hV s
+lemma Msum_nonneg {P : Par} (hP : P.Nn) {ηb : ℝ} (hηb : 0 ≤ ηb) {U V : ℝ} (hU : 0 ≤ U) (hV : 0 ≤ V) (T : ℕ) :
+    0 ≤ Msum P ηb T U V :=
+  sum_nonneg fun s _ => Mbar_nonneg hP hηb hU hV s
 
-/-- **The divisor of the norm stays above ρ.** If η₀ ≤ 1 and (η₀ + ω) Σ_{s<T} M̄_s ≤ ρ, an init with r(x_l⁰) ≥ 2ρ keeps
+/-- **The divisor of the norm stays above ρ.** If η₀ ≤ η̄ and (η₀ + ω) Σ_{s<T} M̄_s ≤ ρ, an init with r(x_l⁰) ≥ 2ρ keeps
     r(x_l^s) ≥ 2ρ − (η₀ + ω) Σ_{s'<s} M̄_s' ≥ ρ for every s ≤ T and l ≤ L (one step moves the stream by ≤ (η₀ + ω) M̄). -/
 theorem rr_run {act dact dl : ℝ → ℝ} {ε ω : ℝ} {L n : ℕ} (P : Par) (hP : P.Nn)
     (hb : Bounds act dact dl P.A P.Bd P.Bl) (hε : 0 ≤ ε) (hn : 0 < n) (hL : 0 < L) (hω : 0 ≤ ω) (hω1 : ω ≤ 1)
     {R : ℕ → ℝ} (hR : ∀ l, 0 ≤ R l) (hS : ∑ l ∈ range L, R l ≤ P.Rbar * L) {U V : ℝ} (hU : 0 ≤ U) (hV : 0 ≤ V)
-    (st0 : State n) (hI0 : Inv L R U V 0 st0) {ρ : ℝ} (hρ : 0 < ρ) (hKρ : P.K = 2 * |P.γ| / ρ) (hη1 : P.η0 ≤ 1)
-    (T : ℕ) (hτ : (P.η0 + ω) * Msum P T U V ≤ ρ)
+    (st0 : State n) (hI0 : Inv L R U V 0 st0) {ρ : ℝ} (hρ : 0 < ρ) (hKρ : P.K = 2 * |P.γ| / ρ) {ηb : ℝ}
+    (hηb : P.η0 ≤ ηb) (T : ℕ) (hτ : (P.η0 + ω) * Msum P ηb T U V ≤ ρ)
     (hrr0 : ∀ l ≤ L, 2 * ρ ≤ rr ε (netX act ε P.γ (P.c0 / L) st0.2.1 st0.1 l)) :
-    ∀ s ≤ T, ∀ l ≤ L, 2 * ρ - (P.η0 + ω) * ∑ s' ∈ range s, Mbar P U V s' ≤
+    ∀ s ≤ T, ∀ l ≤ L, 2 * ρ - (P.η0 + ω) * ∑ s' ∈ range s, Mbar P ηb U V s' ≤
       rr ε (netX act ε P.γ (P.c0 / L)
         (run act dact dl ε P.γ (P.c0 / L) L P.η0 (P.η0 * L) P.η0 ω st0 s).2.1
         (run act dact dl ε P.γ (P.c0 / L) L P.η0 (P.η0 * L) P.η0 ω st0 s).1 l) := by
   have hτ0 : 0 ≤ P.η0 + ω := add_nonneg hP.η0 hω
-  have hMn := Mbar_nonneg hP hU hV
-  have hpart : ∀ s ≤ T, (P.η0 + ω) * ∑ s' ∈ range s, Mbar P U V s' ≤ ρ := fun s hs =>
+  have hηb0 : 0 ≤ ηb := hP.η0.trans hηb
+  have hMn := Mbar_nonneg hP hηb0 hU hV
+  have hpart : ∀ s ≤ T, (P.η0 + ω) * ∑ s' ∈ range s, Mbar P ηb U V s' ≤ ρ := fun s hs =>
     (mul_le_mul_of_nonneg_left (sum_le_sum_of_subset_of_nonneg (range_mono hs) fun i _ _ => hMn i) hτ0).trans hτ
   intro s
   induction s using Nat.strong_induction_on with
   | _ s ih =>
     intro hs l hl
     rcases s with _ | s'
-    · rw [show 2 * ρ - (P.η0 + ω) * ∑ s' ∈ range 0, Mbar P U V s' = 2 * ρ by simp]
+    · rw [show 2 * ρ - (P.η0 + ω) * ∑ s' ∈ range 0, Mbar P ηb U V s' = 2 * ρ by simp]
       exact hrr0 l hl
     · have hs' : s' ≤ T := by omega
       have hge : ∀ s'' ≤ s', ∀ l ≤ L, ρ ≤ rr ε (netX act ε P.γ (P.c0 / L)
@@ -800,9 +809,9 @@ theorem rr_run {act dact dl : ℝ → ℝ} {ε ω : ℝ} {L n : ℕ} (P : Par) (
       have hIt := inv_run P hP hb hε hn hL hω hω1 hR hS st0 hI0 s' (fun s'' h'' => hgain s'' (by omega))
       have hg0 := (cst_nonneg hP hU hV s').1
       have hd := disp_step P hP hb hε hn hL hω hR hS hg0 _ hIt (hgain s' le_rfl) l hl
-      have hmono := cst_mono hP (η := P.η0) (η' := 1) hP.η0 hη1 hU hV s'
+      have hmono := cst_mono hP (η := P.η0) (η' := ηb) hP.η0 hηb hU hV s'
       obtain ⟨c1, c2, c3⟩ := cst_nonneg hP hU hV s'
-      have hMc : Mc P (cst P U V s').1 (cst P U V s').2.1 (cst P U V s').2.2 ≤ Mbar P U V s' :=
+      have hMc : Mc P (cst P U V s').1 (cst P U V s').2.1 (cst P U V s').2.2 ≤ Mbar P ηb U V s' :=
         Mc_mono hP c1 c2 c3 hmono.1 hmono.2.1 hmono.2.2
       have e : run act dact dl ε P.γ (P.c0 / L) L P.η0 (P.η0 * L) P.η0 ω st0 (s' + 1)
           = stepWD act dact dl ε P.γ (P.c0 / L) L P.η0 (P.η0 * L) P.η0 ω
@@ -825,15 +834,15 @@ end Disp
 
 section Main
 
-variable (act dact dl : ℝ → ℝ) (ε γ : ℝ) (ω : ℝ)
-
 /-- **T SGD steps at α = 1 (ε > 0).** The executed single-matrix network with c = c₀/L, hidden lr η₀ L, u and v lr η₀,
     coupled decay ω ∈ [0, 1] on every group: on an init with operator norms ‖W_l/√n‖ ≤ R_l, Σ R_l ≤ R̄ L, the stream
     displacement, the output, each block's own change (O((1 + R_l)/L)), their depth sum and the effect of block l's
-    update on x_L are bounded by C(T, c₀, η₀, ω, A, B_d, B_ℓ, γ, ε, R̄, U, V), uniformly in n and L. -/
-theorem sgd_t_steps_alpha_one {A Bd Bl : ℝ} (hb : Bounds act dact dl A Bd Bl) (hε : 0 < ε)
-    {c0 η0 Rbar U V : ℝ} (T : ℕ) (hc0 : 0 ≤ c0) (hη0 : 0 ≤ η0) (hω : 0 ≤ ω) (hω1 : ω ≤ 1) (hR : 0 ≤ Rbar) :
-    ∃ C : ℝ, 0 ≤ C ∧ ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
+    update on x_L are bounded by one C(T, c₀, η₀, A, B_d, B_ℓ, γ, ε, R̄, U, V), uniformly in n, L, ω and the
+    activation, its derivative and the loss derivative. -/
+theorem sgd_t_steps_alpha_one (ε γ A Bd Bl : ℝ) (hε : 0 < ε) (hA : 0 ≤ A) (hBd : 0 ≤ Bd) (hBl : 0 ≤ Bl)
+    (c0 η0 Rbar U V : ℝ) (T : ℕ) (hc0 : 0 ≤ c0) (hη0 : 0 ≤ η0) (hR : 0 ≤ Rbar) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ (act dact dl : ℝ → ℝ) (ω : ℝ), Bounds act dact dl A Bd Bl → 0 ≤ ω → ω ≤ 1 →
+      ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
       nrm u ≤ U → nrm v ≤ V → (∀ l, 0 ≤ R l) →
       (∀ l < L, Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) → ∑ l ∈ range L, R l ≤ Rbar * L →
       ∀ t ≤ T,
@@ -848,23 +857,25 @@ theorem sgd_t_steps_alpha_one {A Bd Bl : ℝ} (hb : Bounds act dact dl A Bd Bl) 
             - xReset act dact dl ε γ (c0 / L) L η0 (η0 * L) η0 ω (u, W, v) t l i) ≤ C * (1 + R l) / L) := by
   have hK : 0 ≤ 2 * |γ| / Real.sqrt ε := by positivity
   let P : Par := ⟨c0, η0, A, Bd, Bl, γ, 2 * |γ| / Real.sqrt ε, Rbar⟩
-  have hP : P.Nn := ⟨hc0, hη0, hb.hA, hb.hBd, hb.hBl, hK, hR⟩
-  obtain ⟨C, hC0, hC⟩ := sgd_core P hP hb hε.le hω hω1 T U V
-  exact ⟨C, hC0, fun n L hn hL u v W R hu hv hR0 hW hS t ht =>
-    hC n L hn hL u v W R hu hv hR0 hW hS (fun _ _ => baseGain_of_eps _ _ hε) t ht⟩
+  have hP : P.Nn := ⟨hc0, hη0, hA, hBd, hBl, hK, hR⟩
+  exact ⟨Csum P T U V, Csum_nonneg hP T U V, fun act dact dl ω hb hω hω1 n L hn hL u v W R hu hv hR0 hW hS t ht =>
+    sgd_core P hP hb hε.le hω hω1 T U V n L hn hL u v W R hu hv hR0 hW hS (fun _ _ => baseGain_of_eps _ _ hε) t ht⟩
 
-
-/-- The learning-rate (plus decay) threshold of the ρ-form: independent of η₀, ω, n and L. -/
-def thetaStar (c0 A Bd Bl γ ρ Rbar : ℝ) (T : ℕ) (U V : ℝ) : ℝ :=
-  min 1 (ρ / (1 + Msum ⟨c0, 1, A, Bd, Bl, γ, 2 * |γ| / ρ, Rbar⟩ T U V))
+/-- The learning-rate (plus decay) threshold of the ρ-form for the lr cap η̄ ≥ η₀: ρ / (1 + Σ_{s<T} M̄_s), independent
+    of η₀, ω, n and L. -/
+def thetaStar (c0 ηb A Bd Bl γ ρ Rbar : ℝ) (T : ℕ) (U V : ℝ) : ℝ :=
+  ρ / (1 + Msum ⟨c0, ηb, A, Bd, Bl, γ, 2 * |γ| / ρ, Rbar⟩ ηb T U V)
 
 /-- **T SGD steps at α = 1 (ε ≥ 0, scale form).** The same five conclusions, with the norm's gain K = 2|γ|/ρ read at the
-    streams. The init has r(x_l⁰) ≥ 2ρ (ε = 0 allowed), and η₀ + ω ≤ `thetaStar`, under which the divisor stays
-    ≥ ρ along all T steps (`rr_run`). The threshold depends only on (T, c₀, A, B_d, B_ℓ, γ, ρ, R̄, U, V). -/
-theorem sgd_t_steps_alpha_one_rho {A Bd Bl : ℝ} (hb : Bounds act dact dl A Bd Bl) (hε : 0 ≤ ε) {ρ : ℝ} (hρ : 0 < ρ)
-    {c0 η0 Rbar U V : ℝ} (T : ℕ) (hc0 : 0 ≤ c0) (hη0 : 0 ≤ η0) (hω : 0 ≤ ω) (hω1 : ω ≤ 1) (hR : 0 ≤ Rbar)
-    (hU : 0 ≤ U) (hV : 0 ≤ V) (hθ : η0 + ω ≤ thetaStar c0 A Bd Bl γ ρ Rbar T U V) :
-    ∃ C : ℝ, 0 ≤ C ∧ ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
+    streams. The init has r(x_l⁰) ≥ 2ρ (ε = 0 allowed), η₀ ≤ η̄ and η₀ + ω ≤ `thetaStar`, under which the divisor stays
+    ≥ ρ along all T steps (`rr_run`). The threshold and C depend only on (T, c₀, η̄, A, B_d, B_ℓ, γ, ρ, R̄, U, V)
+    (C also on η₀). -/
+theorem sgd_t_steps_alpha_one_rho (γ A Bd Bl ρ : ℝ) (hA : 0 ≤ A) (hBd : 0 ≤ Bd) (hBl : 0 ≤ Bl) (hρ : 0 < ρ)
+    (c0 η0 ηb Rbar U V : ℝ) (T : ℕ) (hc0 : 0 ≤ c0) (hη0 : 0 ≤ η0) (hηb : η0 ≤ ηb) (hR : 0 ≤ Rbar)
+    (hU : 0 ≤ U) (hV : 0 ≤ V) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ (act dact dl : ℝ → ℝ) (ε ω : ℝ), Bounds act dact dl A Bd Bl → 0 ≤ ε → 0 ≤ ω → ω ≤ 1 →
+      η0 + ω ≤ thetaStar c0 ηb A Bd Bl γ ρ Rbar T U V →
+      ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
       nrm u ≤ U → nrm v ≤ V → (∀ l, 0 ≤ R l) →
       (∀ l < L, Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) → ∑ l ∈ range L, R l ≤ Rbar * L →
       (∀ l ≤ L, 2 * ρ ≤ rr ε (netX act ε γ (c0 / L) W u l)) →
@@ -880,21 +891,20 @@ theorem sgd_t_steps_alpha_one_rho {A Bd Bl : ℝ} (hb : Bounds act dact dl A Bd 
             - xReset act dact dl ε γ (c0 / L) L η0 (η0 * L) η0 ω (u, W, v) t l i) ≤ C * (1 + R l) / L) := by
   have hK : 0 ≤ 2 * |γ| / ρ := by positivity
   let P : Par := ⟨c0, η0, A, Bd, Bl, γ, 2 * |γ| / ρ, Rbar⟩
-  have hP : P.Nn := ⟨hc0, hη0, hb.hA, hb.hBd, hb.hBl, hK, hR⟩
-  obtain ⟨C, hC0, hC⟩ := sgd_core P hP hb hε hω hω1 T U V
-  have hMs : 0 ≤ Msum P T U V := Msum_nonneg hP hU hV T
-  have hθ1 : η0 + ω ≤ 1 := hθ.trans (min_le_left _ _)
-  have hθ2 : η0 + ω ≤ ρ / (1 + Msum P T U V) := hθ.trans (min_le_right _ _)
-  have hτ : (η0 + ω) * Msum P T U V ≤ ρ := by
-    have := (le_div_iff₀ (by linarith : 0 < 1 + Msum P T U V)).1 hθ2
+  have hP : P.Nn := ⟨hc0, hη0, hA, hBd, hBl, hK, hR⟩
+  have hηb0 : 0 ≤ ηb := hη0.trans hηb
+  have hMs : 0 ≤ Msum P ηb T U V := Msum_nonneg hP hηb0 hU hV T
+  refine ⟨Csum P T U V, Csum_nonneg hP T U V, fun act dact dl ε ω hb hε hω hω1 hθ n L hn hL u v W R hu hv hR0 hW hS hrr0 t ht => ?_⟩
+  have hθ2 : η0 + ω ≤ ρ / (1 + Msum P ηb T U V) := hθ
+  have hτ : (η0 + ω) * Msum P ηb T U V ≤ ρ := by
+    have := (le_div_iff₀ (by linarith : 0 < 1 + Msum P ηb T U V)).1 hθ2
     nlinarith
-  refine ⟨C, hC0, fun n L hn hL u v W R hu hv hR0 hW hS hrr0 t ht => ?_⟩
   have hI0 : Inv L R U V 0 (u, W, v) := ⟨hu, hv, fun l hl => by simpa using hW l hl⟩
-  have hrr := rr_run P hP hb hε hn hL hω hω1 hR0 hS hU hV (u, W, v) hI0 hρ rfl (by linarith) T hτ hrr0
-  refine hC n L hn hL u v W R hu hv hR0 hW hS (fun s hs => ?_) t ht
-  have hpart : (η0 + ω) * ∑ s' ∈ range s, Mbar P U V s' ≤ ρ :=
+  have hrr := rr_run P hP hb hε hn hL hω hω1 hR0 hS hU hV (u, W, v) hI0 hρ rfl hηb T hτ hrr0
+  refine sgd_core P hP hb hε hω hω1 T U V n L hn hL u v W R hu hv hR0 hW hS (fun s hs => ?_) t ht
+  have hpart : (η0 + ω) * ∑ s' ∈ range s, Mbar P ηb U V s' ≤ ρ :=
     (mul_le_mul_of_nonneg_left (sum_le_sum_of_subset_of_nonneg (range_mono hs)
-      fun i _ _ => Mbar_nonneg hP hU hV i) (add_nonneg hη0 hω)).trans hτ
+      fun i _ _ => Mbar_nonneg hP hηb0 hU hV i) (add_nonneg hη0 hω)).trans hτ
   exact baseGain_of_rho _ _ hε hρ fun l hl => by linarith [hrr s hs l hl.le]
 
 end Main

@@ -1,5 +1,6 @@
 /- The depth-averaged operator-norm event for L independent Gaussian blocks. -/
 import TensorEngine.Proofs.DepthRay.StreamScale
+import TensorEngine.Proofs.Programs.Stability.OpNorm
 
 open MeasureTheory ProbabilityTheory Finset
 
