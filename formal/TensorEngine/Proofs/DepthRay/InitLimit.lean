@@ -17,7 +17,6 @@ import TensorEngine.Proofs.DepthRay.Basic
 import TensorEngine.Proofs.DepthRay.StreamScale
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.Proofs.TrainedDeep.Basic
 
 set_option linter.unusedSectionVars false
 

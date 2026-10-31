@@ -111,7 +111,8 @@ PRENORM_SGD_T_STEPS_ALPHA_ONE_RHO = Claim(
                "the stream's scale: if every init stream has r(x_l) = √(ms x_l + ε) >= 2ρ, η0 <= η̄ and η0 + ω <= "
                "thetaStar (depending only on T, c0, η̄, A, Bd, Bl, γ, ρ, R̄, U, V), the norm's divisor stays >= ρ along all "
                "T steps and the five bounds hold with C independent of n, L, ω and the activation. Exponents only: the "
-               "threshold is about 3e-8/T at unit constants, R̄ = 2 and η̄ = η0 (smaller at R̄ = 9, the proved average), so "
+               "threshold is about 3e-8/T at unit constants, ρ = ½, R̄ = 2 and η̄ = η0 (about 1e-32/T at R̄ = 9, the proved "
+               "average), so "
                "it does not cover engine learning rates; it is sufficient, not shown necessary; r >= 2ρ at init is a "
                "hypothesis (`stream_min_ms`); single-matrix block, one input, one decay for all groups."),
     terms=(),
@@ -272,7 +273,7 @@ STREAM_MIN_MS = Claim(
                "l <= L (Kolmogorov's inequality on orthogonal increments, no depth-dependent union bound). On the engine's ray "
                "c = c0 L^-α with α >= 1/2 the bound is independent of L and tends to 0 as n -> infinity, for the "
                "single-matrix pre-norm stack (Y = A²γ²) and, with Y = 1 and no truncation, the two-matrix block with a relu branch "
-               "(n >= 2, t < ms u, bound times e^(c² L/(2 (ms u - t)))). "
+               "(n >= 2, t < ms u, failure probability at most e^(c² L/(2 (ms u - t))) (4 c² L (ms u + c² L) + (13/4) c⁴ L)/(n t²)). "
                "The stream's second moment is then at least the embedding's up to t, so the stated `norm eps dominance` "
                "(ε below the normalising second moment) holds at init whenever ms u - t exceeds a multiple of ε; "
                "covered at init only (not the trained stream) and for these two block shapes."),

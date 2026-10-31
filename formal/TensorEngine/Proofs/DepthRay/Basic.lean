@@ -1,6 +1,6 @@
-/- Mean-square facts of the RMS-normalised output, shared by the DepthRay modules. -/
-import TensorEngine.OpsReal.Elementwise
-import TensorEngine.Proofs.Programs.Stability.Basic
+/- Mean-square facts of the RMS-normalised output in the `Stab.ms` form, shared by the DepthRay modules. -/
+import TensorEngine.Proofs.Programs.Stability.Defs
+import TensorEngine.Proofs.TrainedDeep.Basic
 
 noncomputable section
 
@@ -10,20 +10,14 @@ open Programs
 
 variable {n : ℕ}
 
+lemma ms_eq (x : Fin n → ℝ) : Stab.ms x = Rules.TrainedDeep.ms n x := by
+  simp [Stab.ms, Rules.TrainedDeep.ms, Ops.meanSquare_eq]
+
 lemma ms_rmsnorm {ε : ℝ} (hε : 0 ≤ ε) (x : Fin n → ℝ) :
     Stab.ms (Ops.rmsnorm ε x) = Stab.ms x / (Stab.ms x + ε) := by
-  have h0 : 0 ≤ Stab.ms x + ε := add_nonneg (Stab.ms_nonneg x) hε
-  have e : ∀ i, Ops.rmsnorm ε x i = x i / Real.sqrt (Stab.ms x + ε) := fun i => by
-    rw [Ops.rmsnorm_apply, Ops.meanSquare_eq]
-    rfl
-  have h1 : Stab.ms (Ops.rmsnorm ε x) = (∑ i, x i ^ 2 / (Stab.ms x + ε)) / n := by
-    show (∑ i, Ops.rmsnorm ε x i ^ 2) / n = _
-    simp only [e, div_pow, Real.sq_sqrt h0]
-  rw [h1, ← Finset.sum_div, div_div, mul_comm, ← div_div]
-  rfl
+  simp only [ms_eq, Rules.TrainedDeep.ms_rmsnorm n ε hε]
 
-lemma ms_rmsnorm_le_one {ε : ℝ} (hε : 0 ≤ ε) (x : Fin n → ℝ) : Stab.ms (Ops.rmsnorm ε x) ≤ 1 := by
-  rw [ms_rmsnorm hε]
-  exact div_le_one_of_le₀ (by linarith) (add_nonneg (Stab.ms_nonneg x) hε)
+lemma ms_rmsnorm_le_one {ε : ℝ} (hε : 0 ≤ ε) (x : Fin n → ℝ) : Stab.ms (Ops.rmsnorm ε x) ≤ 1 :=
+  (ms_eq _).trans_le (Rules.TrainedDeep.ms_rmsnorm_le n ε hε x)
 
 end TensorEngine.DepthRay
