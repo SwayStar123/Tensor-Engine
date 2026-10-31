@@ -238,11 +238,11 @@ def hyperResidualThrough : Expr :=
 
 /-- `primitives.hyper_residual.DEVIATION_DELTA` -/
 def hyperResidualDeviationDelta : Expr :=
-  (.cat (.cat hyperResidualThrough (.sum (.var .factor) hyperResidualWriteChange)) (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" (.change 0) .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" (.input 0) .nil))) true)) hyperResidualSources)))
+  (.letE "sources" hyperResidualSources (.cat (.cat hyperResidualThrough (.sum (.var .factor) hyperResidualWriteChange)) (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" (.change 0) .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" (.input 0) .nil))) true)) (.ref "sources")))))
 
 /-- `primitives.hyper_residual.DEPTH_DELTA` -/
 def hyperResidualDepthDelta : Expr :=
-  (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.cat (.sum (.sum (.ref "over_depth") (.var .factor)) hyperResidualWriteChange) (.acting (.cons hyperResidualThrough (.cons (.sum (.ref "over_depth") (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" hyperResidualSeenDeviation .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" hyperResidualTrained .nil))) true)) hyperResidualSources))) .nil)) [0] [1] false)))
+  (.letE "sources" hyperResidualSources (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.cat (.sum (.sum (.ref "over_depth") (.var .factor)) hyperResidualWriteChange) (.acting (.cons hyperResidualThrough (.cons (.sum (.ref "over_depth") (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" hyperResidualSeenDeviation .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" hyperResidualTrained .nil))) true)) (.ref "sources")))) .nil)) [0] [1] false))))
 
 /-- `primitives.hyper_residual.GRADIENT_MEAN` -/
 def hyperResidualGradientMean : Expr :=

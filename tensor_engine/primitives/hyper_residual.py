@@ -44,25 +44,25 @@ SOURCES = aligned_gain(STREAMS, Str("activation_alignment"))
 
 
 def mixed(deviations, means):
-    """Without a mixing change nothing is read (the context's deviation included)."""
+    """Without a mixing change nothing is read (the context's deviation included); ``sources`` is `SOURCES`, bound."""
     return If(Absent(Change(1)), NOTHING,
               Sum(Cat(present("FIXED_SUM_ANNIHILATION", change=Change(1), deviation=deviations),
-                      present("HYPER_STREAM_DEVIATION", eps=DEFECT, change=Change(1), mean=means)), SOURCES))
+                      present("HYPER_STREAM_DEVIATION", eps=DEFECT, change=Change(1), mean=means)), Ref("sources")))
 
 
 # the stream's change transported by the mixing (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT)
 THROUGH = present("COLUMN_SUBSTOCHASTIC_TRANSPORT", x=DX)
 # geometric memory (claims.HYPER_STREAM_DEVIATION): the contracted deviation, one block's write, and the mixing's
 # deviation on the stream's deviation and, through its column sums, on the mean (the forcing)
-DEVIATION_DELTA = Cat(THROUGH, Sum(K, WRITE_CHANGE), mixed(DX, STREAM))
+DEVIATION_DELTA = Let("sources", SOURCES, Cat(THROUGH, Sum(K, WRITE_CHANGE), mixed(DX, STREAM)))
 # the writes summed over depth, and a mixing change acting on the stream's deviation after the step (that of `copies`
 # for a stream on a copy flow, else the stream) and on its mean through the column sums; the transport is by the
 # mixing's init part, a fixed matrix rather than an independent mean-zero draw, so it keeps the incoming channel
 # (the mixing's own change is the grown map)
-DEPTH_DELTA = Let("over_depth", SumGains(DEPTH, Str("depth_how")), Cat(
+DEPTH_DELTA = Let("sources", SOURCES, Let("over_depth", SumGains(DEPTH, Str("depth_how")), Cat(
     Sum(Ref("over_depth"), K, WRITE_CHANGE),
     Acting(Cat(THROUGH, Sum(Ref("over_depth"), mixed(SEEN_DEVIATION, TRAINED))),
-           init=(0,), grown=(1,), decorrelates=False)))
+           init=(0,), grown=(1,), decorrelates=False))))
 # the mixing's and write's gradients: sums over the stream's feature coordinates (claims.COEFFICIENT_GRADIENT)
 GRADIENT_MEAN = trained_common(FEATURES, "independent")
 
@@ -87,8 +87,8 @@ class HyperResidual(Primitive):
         # the start transported by the mixings plus the writes summed over depth
         # (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT), which must stay within the stream's scale (claims.HYPER_DEPTH_BOUND)
         forward=Do(If(And(present_(DEFECT), Not(Le(Sum(DEFECT, DEPTH), ONE_))),
-                      Fail("{kind} {name}: the mixing {inputs[1]}'s column sums fall short of one at scale {defect}, which "
-                           "leaks the stream over {depth} blocks: its depth transfer is undetermined",
+                      Fail("{kind} {name}: the mixing {inputs[1]}'s column sums fall short of one at scale {defect}, "
+                           "which leaks the stream over {depth} blocks: its depth transfer is undetermined",
                            defect=DEFECT, depth=DEPTH), NOTHING),
                    Do(Require(claim("HYPER_DEPTH_BOUND", factor=K, depth=DEPTH, write=WRITE, branch=BRANCH,
                                     stream=STREAM),
