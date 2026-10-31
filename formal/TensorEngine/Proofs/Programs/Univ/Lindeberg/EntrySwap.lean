@@ -1,7 +1,7 @@
 /- Lindeberg swap, entry-wise (task 41, G11): the remainder of the second-order Taylor expansion of `F` in one entry
-   `κ` of the matrices is dominated by `√n^{-3} ∫₀¹ |κ-entry|³ |∂³_κ F| (scaleAt κ θ ·) dθ` (`lineRem_le`), and, for
-   standardised entry laws, the swap of the law of entry κ changes `E F` by at most the integral of the remainder
-   under both laws (`abs_sub_integral_le`). -/
+   `κ` is dominated by `√n^{-3} ∫₀¹ |κ-entry|³ |∂³_κ F| (scaleAt κ θ ·) dθ` (`lineRem_le`). For two standardised
+   entry laws in the class, swapping the law of entry κ then changes `E F` by at most `(m 6 + C) / (2 n² √n)`
+   (`swap_step`), given the L² bound `C / n²` on `∂³_κ F` under every product law of the class (`hcubic`). -/
 import TensorEngine.Proofs.Programs.Univ.Apriori.Deriv
 import TensorEngine.Proofs.Programs.Univ.Apriori.Update
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.EntryTaylor

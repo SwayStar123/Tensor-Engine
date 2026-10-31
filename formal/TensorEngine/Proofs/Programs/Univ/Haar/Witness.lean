@@ -2,10 +2,11 @@
    * `opNormLe_scaled` / `opNormBoundC_haarMats`: √n·O used with 1/√n is an isometry, so the operator-norm bound of the
      stability layer holds with C = 1 under `haarMats` (with probability 1 at every width).
    * The transposed witness (one matrix, σ = 1): g⁰ = W 1/√n, g¹ = Wᵀ g⁰/√n. Under Haar, g¹ = OᵀO 1 = 1 exactly, so
-     ms(g¹) = 1 at every width (`ms_witness_scaled`, `ms_witness_haar`); under Gaussian weights ms(g¹) → 2 in probability
-     (`ms_witness_gauss`: the limit Z¹ = ξ₁ + 1 of the transposed master theorem, Ż = 1). So the Haar limit differs from
-     the Gaussian one once a matrix is used transposed after a forward use. -/
+     ms(g¹) = 1 at every width (`ms_witness_scaled`, `ms_witness_haar`); under Gaussian weights ms(g¹) → 2 in
+     probability (`ms_witness_gauss`: the limit Z¹ = ξ₁ + 1 of the transposed master theorem, Ż = 1). So the Haar limit
+     differs from the Gaussian one once a matrix is used transposed after a forward use. -/
 import TensorEngine.Proofs.Programs.Univ.Haar.Layered
+import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Transpose
 import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
 
@@ -44,13 +45,13 @@ theorem opNormBoundC_haarMats (M : ℕ) : Stab.OpNormBoundC M 1 fun n => haarMat
   intro w
   refine tendsto_const_nhds.congr fun n => ?_
   beta_reduce
-  have hS := (isClosed_opNormLe (n := n) w 1).measurableSet.compl
+  have hS : MeasurableSet {Ws : Idx M n → ℝ | ¬ OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) 1} :=
+    (isClosed_opNormLe w 1).measurableSet.compl
   rw [haarMats_eq, Measure.map_apply measurable_scaled hS, eq_comm]
-  refine measure_mono_null (fun Os hOs hw => hOs (opNormLe_scaled hw)) ?_
-  rw [show {Os : Fin M → Matrix (Fin n) (Fin n) ℝ | Os w ∈ Matrix.orthogonalGroup (Fin n) ℝ}ᶜ
-      = Function.eval w ⁻¹' (Matrix.orthogonalGroup (Fin n) ℝ : Set _)ᶜ from rfl,
-    (measurePreserving_eval (fun _ : Fin M => haarLaw n) w).measure_preimage
-      measurableSet_orthogonalGroup.compl.nullMeasurableSet]
+  refine measure_mono_null (t := Function.eval w ⁻¹'
+    (Matrix.orthogonalGroup (Fin n) ℝ : Set (Matrix (Fin n) (Fin n) ℝ))ᶜ) (fun Os hOs hw => hOs (opNormLe_scaled hw)) ?_
+  rw [(measurePreserving_eval (fun _ : Fin M => haarLaw n) w).measure_preimage
+    measurableSet_orthogonalGroup.compl.nullMeasurableSet]
   exact measure_eq_zero_iff_ae_notMem.2 (by
     filter_upwards [haarLaw_mem_orthogonalGroup_ae n] with A hA using fun h => h hA)
 
@@ -71,9 +72,9 @@ abbrev witG (Ws : Idx 1 n → ℝ) : Fin n → Fin 2 → ℝ := gvarsT witMat wi
 lemma witG_one (Ws : Idx 1 n → ℝ) (j : Fin n) :
     witG Ws j 1 = ∑ i, (∑ l, Ws (0, i, l) / Real.sqrt n) * (Ws (0, i, j) / Real.sqrt n) := by
   simp only [witG, gvarsT, Fin.snoc, witPhi, witTr]
-  simp only [Fin.isValue, Fin.val_one, lt_self_iff_false, ↓reduceDIte, decide_true, ite_true, one_ne_zero,
-    cast_eq, Ops.linearT_apply, Ops.linear_apply, decide_eq_true_eq, ite_false, one_div, blk, witMat, div_eq_mul_inv,
-    sum_mul]
+  simp only [Fin.isValue, Fin.val_one, lt_self_iff_false, ↓reduceDIte, decide_true, one_ne_zero, cast_eq,
+    Ops.linearT_apply, decide_eq_true_eq, zero_ne_one, ↓reduceIte, Ops.linear_apply, blk, witMat, mul_one, one_mul,
+    div_eq_mul_inv, sum_mul]
   exact sum_congr rfl fun i _ => sum_congr rfl fun l _ => by ring
 
 /-- **Haar half.** On √n·O with O orthogonal, g¹ = OᵀO 1 = 1, so ms(g¹) = 1 at every width n ≥ 1. -/
@@ -111,7 +112,7 @@ theorem ms_witness_haar (hn : 0 < n) : ∀ᵐ Ws ∂haarMats 1 n, ms (fun j => w
   have : scaled n Os = scaled n fun _ => Os 0 := by
     funext e
     simp [scaled, Subsingleton.elim e.1 0]
-  rw [Set.mem_ofPred_eq, this]
+  rw [this]
   exact ms_witness_scaled hn hOs
 
 /-! ### Gaussian half -/
@@ -163,15 +164,18 @@ theorem ms_witness_gauss (ε : ℝ) (hε : 0 < ε) :
     (fun u => u 1 ^ 2) _ _ (pseudoLipschitz_coord 1).sq ε hε
   have hlim : ∫ ξ, (phiT witMat (fun _ => 1) witPhi 2 (thetaStar witMat witTr (fun _ => 1) witPhi 2) ξ 1) ^ 2
       ∂stdPi 2 = 2 := by
-    have h1 : Integrable (fun ξ : Fin 2 → ℝ => ξ 1 ^ 2) (stdPi 2) := by
+    have h1 : Integrable (fun ξ : Fin 2 → ℝ => ξ 1 * ξ 1) (stdPi 2) := by
       rw [← stdG_fin]
-      simpa [sq] using (memLp_coord (A := Fin 2) 1).integrable_mul (memLp_coord 1)
+      exact (memLp_coord 1).integrable_mul (memLp_coord 1)
     have h2 : Integrable (fun ξ : Fin 2 → ℝ => 2 * ξ 1) (stdPi 2) := by
       rw [← stdG_fin]
       exact ((memLp_coord (A := Fin 2) 1).integrable one_le_two).const_mul 2
-    simp_rw [phiT_witness, add_sq, mul_one, one_pow]
-    rw [integral_add (h1.add h2) (integrable_const 1), integral_add h1 h2, integral_const_mul, integral_coord]
-    simpa [sq] using integral_coord_mul 2 1 1
+    have h12 : Integrable (fun ξ : Fin 2 → ℝ => ξ 1 * ξ 1 + 2 * ξ 1) (stdPi 2) := h1.add h2
+    simp_rw [phiT_witness, show ∀ x : ℝ, (x + 1) ^ 2 = x * x + 2 * x + 1 from fun x => by ring]
+    rw [integral_add h12 (integrable_const _), integral_add h1 h2, integral_const_mul, integral_coord,
+      integral_coord_mul]
+    simp
+    norm_num
   rw [hlim] at h
   exact h
 

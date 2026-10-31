@@ -1,25 +1,17 @@
-/- The NETSOR master theorem for layered programs under Haar-orthogonal matrices (task 41), with the Gaussian limit.
-   On the Gaussian space (`matsLaw`), matrix m is coupled with the orthogonal matrix `couple W_m X_m` (`coupled`),
-   X_m the inputs of the uses of m in the Gaussian program, which in a layered program read only the matrices < m
-   (`inputs_congr`). Matrix by matrix (`measure_split`) the coupled family is iid Haar (`map_coupled`), so the program
-   on √n·O has law `haarMats`. Each Haar G-var differs from the Gaussian one by σ O (x^H − x^G) (O a contraction) plus
-   σ (O x^G − W x^G/√n), of mean square ≤ σ² D ms(x^G) with the defect D → 0 in probability (`defect_le`) and
-   ms(x^G) bounded (the Gaussian theorem); by induction the G-vars are close in mean square (`msToZero_coupled`), and
-   the averages transfer (`avg_limit_transfer`): `netsor_layered_haar`. -/
+/- The Gaussian-Haar coupling of a layered program's matrices (task 41). On the Gaussian space (`matsLaw`), matrix m
+   is coupled with the orthogonal matrix `couple W_m X_m` (`coupled`), X_m the inputs of the uses of m in the Gaussian
+   program, which in a layered program read only the matrices < m (`inputs_congr`). Matrix by matrix
+   (`measure_split`, `map_couple`) the coupled family is iid Haar (`map_coupled`), so the program on √n·O has the law
+   of the program under `haarMats` (`haarMats_eq_map`). -/
 import TensorEngine.Proofs.Programs.Univ.Haar.Defect
 import TensorEngine.Proofs.Programs.Univ.Layered.Defs
-import TensorEngine.Proofs.Programs.Stability.Inputs
-import TensorEngine.Proofs.Programs.Degenerate.Special
 import TensorEngine.Proofs.Programs.ResampleLaw
 
-open MeasureTheory ProbabilityTheory InnerProductSpace WithLp Filter Topology Finset
-open scoped ENNReal
+open MeasureTheory ProbabilityTheory WithLp Finset
 
 noncomputable section
 
 namespace TensorEngine.Programs.Univ.Haar
-
-open Stab (ms MsToZero)
 
 /-- The law of M independent Haar-orthogonal n × n matrices, entries scaled by √n (entry RMS 1, as `matsLaw`). -/
 def haarMats (M n : ℕ) : Measure (Idx M n → ℝ) :=

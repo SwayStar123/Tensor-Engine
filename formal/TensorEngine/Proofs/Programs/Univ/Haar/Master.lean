@@ -7,6 +7,8 @@
    (`msToZero_coupled`), and the averages of a degree-1 pseudo-Lipschitz test function transfer
    (`avg_limit_transfer`) from the Gaussian theorem. -/
 import TensorEngine.Proofs.Programs.Univ.Haar.Layered
+import TensorEngine.Proofs.Programs.Stability.Inputs
+import TensorEngine.Proofs.Programs.Degenerate.Special
 
 open MeasureTheory ProbabilityTheory InnerProductSpace WithLp Filter Topology Finset
 open scoped ENNReal
@@ -121,10 +123,21 @@ lemma defect_tendsto (hL : Layered mat φ K) (hφm : ∀ k, Measurable (φ k)) (
     (Eventually.of_forall fun n => zero_le) ?_
   filter_upwards [eventually_gt_atTop 0] with n hn using hbound n hn
 
-/-- Lipschitz nonlinearities are pseudo-Lipschitz of degree 0. -/
-lemma pseudoLipschitz_of_lipschitz {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ}
-    (h : ∀ u v, |f u - f v| ≤ L * ‖u - v‖) : Limits.PseudoLipschitz f L 0 := fun u v => by
-  simpa using h u v
+section Lipschitz
+
+variable (hφ : ∀ k, ∃ L, ∀ u v, |φ k u - φ k v| ≤ L * ‖u - v‖)
+include hφ
+
+/-- Lipschitz nonlinearities are pseudo-Lipschitz (of degree 0). -/
+lemma pseudoLipschitz_of_lipschitz (k : ℕ) : ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p :=
+  let ⟨L, h⟩ := hφ k
+  ⟨L, 0, fun u v => by simpa using h u v⟩
+
+lemma measurable_of_lipschitz (k : ℕ) : Measurable (φ k) :=
+  let ⟨_, _, h⟩ := pseudoLipschitz_of_lipschitz hφ k
+  h.continuous.measurable
+
+end Lipschitz
 
 variable (hL : Layered mat φ K) (hφ : ∀ k, ∃ L, ∀ u v, |φ k u - φ k v| ≤ L * ‖u - v‖)
 include hL hφ
@@ -136,10 +149,7 @@ lemma msToZero_step {k : ℕ} (hk : k < K)
     MsToZero fun n W i =>
       gvarsR mat σ φ n K W i ⟨k, hk⟩ - gvarsR mat σ φ n K (scaled n (coupled mat σ φ K W)) i ⟨k, hk⟩ := by
   obtain ⟨Lk, hLk⟩ := hφ k
-  have hPL : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p := fun k =>
-    let ⟨L, h⟩ := hφ k
-    ⟨L, 0, pseudoLipschitz_of_lipschitz h⟩
-  have hφm : ∀ k, Measurable (φ k) := fun k => (pseudoLipschitz_of_lipschitz (hφ k).choose_spec).continuous.measurable
+  have hPL := pseudoLipschitz_of_lipschitz hφ
   set T : (n : ℕ) → (Idx M n → ℝ) → Idx M n → ℝ := fun n W => scaled n (coupled mat σ φ K W)
   set xG := fun n (W : Idx M n → ℝ) => xin mat σ φ n k W
   set xH := fun n (W : Idx M n → ℝ) => xin mat σ φ n k (T n W)
@@ -177,8 +187,9 @@ lemma msToZero_step {k : ℕ} (hk : k < K)
   have h2 : MsToZero A2 := by
     refine msToZero_of_le_mul (D := fun n W => gsDefect (Real.sqrt n)⁻¹ (Matrix.of (blk W (mat k)))
       (inputs mat σ φ K W (mat k))) (fun n W => ?_) (fun n W => mul_nonneg (sq_nonneg _) (Stab.ms_nonneg _))
-      (fun δ hδ => defect_tendsto σ hL hφm (mat k) hδ) hY
-    have hb := norm_couple_sub_sq_le (Matrix.of (blk W (mat k))) (inputs mat σ φ K W (mat k)) (Real.sqrt n)⁻¹ ⟨k, hk⟩
+      (fun δ hδ => defect_tendsto σ hL (measurable_of_lipschitz hφ) (mat k) hδ) hY
+    have hb := norm_couple_sub_sq_le (Matrix.of (blk W (mat k))) (inputs mat σ φ K W (mat k)) (Real.sqrt n)⁻¹
+      ⟨k, hk⟩
     rw [hxk] at hb
     rw [ms_mul_coord, show (fun i => xG n W i) = fun i => 1 * xG n W i by simp, ms_mul_coord, one_pow, one_mul]
     calc σ k ^ 2 * (‖_‖ ^ 2 / n) ≤ σ k ^ 2 * (gsDefect (Real.sqrt n)⁻¹ (Matrix.of (blk W (mat k)))
@@ -219,11 +230,8 @@ theorem netsor_layered_haar {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (
     (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (hψ : Limits.PseudoLipschitz ψ L 1) (ε : ℝ) (hε : 0 < ε) :
     Tendsto (fun n => haarMats M n {Ws | ε ≤ |(∑ i, ψ (gvarsR mat σ φ n K Ws i)) / n
         - ∫ ξ, ψ (mv (limStage mat σ φ K) ξ) ∂(stdPi K)|}) atTop (𝓝 0) := by
-  have hPL : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p := fun k =>
-    let ⟨L, h⟩ := hφ k
-    ⟨L, 0, pseudoLipschitz_of_lipschitz h⟩
-  have hφm : ∀ k, Measurable (φ k) := fun k => (pseudoLipschitz_of_lipschitz (hφ k).choose_spec).continuous.measurable
-  have hmaster := netsor_master_reuse_free mat σ φ hPL K
+  have hφm := measurable_of_lipschitz hφ
+  have hmaster := netsor_master_reuse_free mat σ φ (pseudoLipschitz_of_lipschitz hφ) K
   have h := Stab.avg_limit_transfer (fun n W => gvarsR mat σ φ n K W)
     (fun n W => gvarsR mat σ φ n K (scaled n (coupled mat σ φ K W))) (msToZero_coupled σ hL hφ) _
     (fun ε hε => hmaster _ _ _ Stab.pseudoLipschitz_normSq ε hε) hψ _ (fun ε hε => hmaster ψ L 1 hψ ε hε) ε hε

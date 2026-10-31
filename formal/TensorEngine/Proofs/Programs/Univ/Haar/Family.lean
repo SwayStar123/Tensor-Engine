@@ -136,7 +136,8 @@ lemma norm_normalize_sub_le (r : F) : ‖(‖r‖⁻¹ • r) - r‖ ≤ |1 - �
   by_cases h0 : r = 0
   · simp [h0]
   · have hr : 0 < ‖r‖ := norm_pos_iff.2 h0
-    rw [show ‖r‖⁻¹ • r - r = (‖r‖⁻¹ - 1) • r by rw [sub_smul, one_smul], norm_smul, Real.norm_eq_abs, ← abs_of_pos hr, ← abs_mul, abs_of_pos hr, sub_mul,
+    rw [show ‖r‖⁻¹ • r - r = (‖r‖⁻¹ - 1) • r by rw [sub_smul, one_smul], norm_smul, Real.norm_eq_abs,
+      ← abs_of_pos hr, ← abs_mul, abs_of_pos hr, sub_mul,
       inv_mul_cancel₀ hr.ne', one_mul]
 
 variable {N : ℕ} {h u : Fin N → F}
@@ -185,7 +186,8 @@ lemma norm_gramSchmidtNormed_sub_step (hu : OrthZ u) (h0 : ∀ i, u i = 0 → h 
       rw [abs_sub_comm ‖h j‖ ‖r‖] at this
       linarith
     have h4 : ‖gramSchmidtNormed ℝ h j - r‖ ≤ |1 - ‖r‖| := hg ▸ norm_normalize_sub_le r
-    calc ‖gramSchmidtNormed ℝ h j - h j‖ ≤ ‖gramSchmidtNormed ℝ h j - r‖ + ‖r - h j‖ := norm_sub_le_norm_sub_add_norm_sub _ _ _
+    calc ‖gramSchmidtNormed ℝ h j - h j‖ ≤ ‖gramSchmidtNormed ℝ h j - r‖ + ‖r - h j‖ :=
+          norm_sub_le_norm_sub_add_norm_sub _ _ _
       _ ≤ η + 2 * (j * (η + 2 * b)) := by linarith
       _ = _ := by ring
 
