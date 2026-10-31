@@ -223,7 +223,7 @@ class Mix(Primitive):
             else:
                 reason = "odd under " + ", ".join(provenance.odd_sources(pw, pv))
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent,
-                                                                 reason, operands=True))
+                                                                 reason))
         return out
 
     def change_coherence(self, op, trained, assumptions, zero):
