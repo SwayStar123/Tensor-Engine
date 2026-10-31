@@ -32,12 +32,6 @@ lemma CvI.congr {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (hXY : ∀ n ω, X n ω = 
   intro ε hε
   simpa [hXY] using h ε hε
 
-lemma CvI.congr_lim {X : ∀ n, Ω n → ℝ} {c d : ℝ} (hcd : c = d) (h : CvI I μ X c) : CvI I μ X d :=
-  hcd ▸ h
-
-lemma CvI.toCvP (hI : RateIdeal I) {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvI I μ X c) : Programs.CvP μ X c :=
-  fun ε hε => hI.null (h ε hε)
-
 /-- Transport along measure-preserving maps. -/
 lemma CvI.transport (hI : RateIdeal I) {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)]
     {μ' : ∀ n, Measure (Ω' n)} [∀ n, IsProbabilityMeasure (μ' n)] {f : ∀ n, Ω' n → Ω n}

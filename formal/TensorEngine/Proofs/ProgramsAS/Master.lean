@@ -2,6 +2,7 @@
    copy of `Degenerate/Cvp.lean` (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`, `netsorGenM_moments_deg`) with `CvP`
    replaced by `CvI I`. The exact law identities (`rowPivot_measure_init`, `resampleGen_law`, `rowInv_all`,
    `momF_resGenM`) give EQUAL probabilities at every width, so they rewrite the probability sequence inside I. -/
+import TensorEngine.Generated.ProgramsAS
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.ProgramsAS.Param
@@ -40,6 +41,7 @@ section Lim
 variable (hI : RateIdeal I) (hφ : JointPL φ) (hψ : JointPL ψ)
 include hI hφ hψ
 
+-- inherited from `thetaHatGM_cvp_deg` (Degenerate/Cvp.lean)
 set_option maxHeartbeats 4000000 in
 /-- **Convergence of the parameters with bad events in I, zero pivots allowed** (stage-wise): under `PivotsOKI I K k0`,
     every empirical parameter up to stage k0 ≤ K converges to the limit parameter. -/
@@ -81,7 +83,7 @@ theorem thetaHatGM_cvI_deg {K k0 : ℕ} (hk0 : k0 ≤ K) (hOK : PivotsOKI I mat 
           (gramG mat tr σ φ k θs a b) := fun a b =>
         avg_k (F := fun θ e => inpM σ φ θ k a (zG mat tr σ φ k θ e) * inpM σ φ θ k b (zG mat tr σ φ k θ e))
           ((hzG a).mul (hzG b))
-      -- the pivots: nonzero in the limit, or zero at finite width with probability → 1
+      -- the pivots: nonzero in the limit, or nonzero at finite width only on events in I
       have hpivOK : ∀ u ≤ k, (∃ j, u < j ∧ j < K ∧ mat u = mat j) →
           cholRec (cls mat tr) (gramG mat tr σ φ k θs) u u ≠ 0 ∨
           I (fun n => Limits.weightLaw n (k + 1) {E | cholRec (cls mat tr)
@@ -279,37 +281,8 @@ theorem netsorGenM_moments_I (K : ℕ) (hOK : PivotsOKI I mat tr σ φ ψ K K) {
 
 end Lim
 
-/-- NETSOR⊤+ with bad events in a rate ideal (the statement of `netsor_moment_master_rate_identity`). -/
-theorem netsor_moment_master_rate :
-    ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
-    Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
-    (∀ (I : (ℕ → ENNReal) → Prop), ProgramsAS.RateIdeal I → ProgramsAS.RankStableI I mat tr σ φ ψ K →
-      (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
-      I (fun n => Programs.matsLaw M n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n
-        - ∫ ξ, f (Programs.GenX.zG mat tr σ φ K
-          (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
-          ∂(Programs.stdPi K)|})) ∧
-    (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
-      I (fun n => Programs.matsLaw M n {Ws | ε ≤ |Programs.GenX.momF ψ
-          (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b
-        - ∫ ξ, ψ b
-          (fun c : Fin b => Programs.GenX.pg (Programs.GenX.thetaStarG mat tr σ φ ψ K b) 4 c c)
-          (Programs.GenX.zG mat tr σ φ b (Programs.GenX.thetaStarG mat tr σ φ ψ K b) ξ)
-          ∂(Programs.stdPi b)|}))) ∧
-    (ProgramsAS.RankStableI ProgramsAS.SummableRate mat tr σ φ ψ K →
-      ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
-      (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
-        ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K (W n ω) i)) / n) Filter.atTop
-          (nhds (∫ ξ, f (Programs.GenX.zG mat tr σ φ K
-          (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
-          ∂(Programs.stdPi K)))) ∧
-      ∀ᵐ ω ∂P, ∀ b ≤ K, Filter.Tendsto (fun n => Programs.GenX.momF ψ
-          (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K (W n ω)) b) Filter.atTop
-        (nhds (∫ ξ, ψ b
-          (fun c : Fin b => Programs.GenX.pg (Programs.GenX.thetaStarG mat tr σ φ ψ K b) 4 c c)
-          (Programs.GenX.zG mat tr σ φ b (Programs.GenX.thetaStarG mat tr σ φ ψ K b) ξ)
-          ∂(Programs.stdPi b)))) := by
+/-- NETSOR⊤+ with bad events in a rate ideal. -/
+theorem netsor_moment_master_rate : netsor_moment_master_rate_identity := by
   intro M mat tr σ φ ψ hφ hψ K
   refine ⟨fun I hI hR => ⟨fun f L p hf ε hε => ?_, fun b hb ε hε => ?_⟩, fun hR Ω _ P W hW hlaw => ?_⟩
   · exact netsorGenM_master_I mat tr σ hI hφ hψ le_rfl (pivotsOKI_of_rankStableI mat tr σ hR K) f L p hf ε hε

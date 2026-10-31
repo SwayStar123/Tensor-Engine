@@ -1,6 +1,7 @@
 /- Block programs with bad events in a rate ideal (`block_master_rate`): every block event has, at every width, the
    probability of the matching event of the embedded square program (`Blocks.dense_event`), so
    `netsorGenM_master_I` / `netsorGenM_moments_I` transfer, and `ae_tendsto_of_summable` gives the a.s. parts. -/
+import TensorEngine.Generated.ProgramsAS
 import TensorEngine.Proofs.Blocks.Block
 import TensorEngine.Proofs.ProgramsAS.Master
 import TensorEngine.Proofs.ProgramsAS.Rank
@@ -73,24 +74,8 @@ theorem block_events_I (hI : RateIdeal I) (hPL : Blocks.BlockPL S) (K : ℕ)
       ((Programs.GenX.measurable_gvarsTM (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) hX (n := m)
         (K * (D * D))).comp (Blocks.measurable_extW S))
 
-/-- Block programs with bad events in a rate ideal, and a.s. under any coupling (the statement of
-    `block_master_rate_identity`). -/
-theorem block_master_rate :
-    ∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → ∀ (K : ℕ),
-    (∀ (I : (ℕ → ENNReal) → Prop), ProgramsAS.RateIdeal I →
-      (Blocks.BlockMomentFree S ∨ ProgramsAS.RankStableI I (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D))) →
-      (∀ (f : (Fin K → Fin D → ℝ) → ℝ), (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ), 0 < ε →
-        I (fun m => Blocks.denseLaw S m {Wd | ε ≤ |(∑ j, f (Blocks.bvars S m Wd K j)) / m - Blocks.blockLimit S K f|})) ∧
-      (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
-        I (fun m => Blocks.denseLaw S m {Wd | ε ≤ |Blocks.bmom S m (Blocks.bvars S m Wd K) b - Blocks.blockMomLimit S K b|}))) ∧
-    ((Blocks.BlockMomentFree S ∨ ProgramsAS.RankStableI ProgramsAS.SummableRate (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D))) →
-      ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ m, Ω → Blocks.DIdx S m → ℝ),
-      (∀ m, Measurable (W m)) → (∀ m, P.map (W m) = Blocks.denseLaw S m) →
-      (∀ (f : (Fin K → Fin D → ℝ) → ℝ), (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) →
-        ∀ᵐ ω ∂P, Filter.Tendsto (fun m => (∑ j, f (Blocks.bvars S m (W m ω) K j)) / m) Filter.atTop
-          (nhds (Blocks.blockLimit S K f))) ∧
-        ∀ᵐ ω ∂P, ∀ b ≤ K, Filter.Tendsto (fun m => Blocks.bmom S m (Blocks.bvars S m (W m ω) K) b) Filter.atTop
-          (nhds (Blocks.blockMomLimit S K b))) := by
+/-- Block programs with bad events in a rate ideal, and a.s. under any coupling. -/
+theorem block_master_rate : block_master_rate_identity := by
   intro D S hPL K
   refine ⟨fun I hI h => block_events_I S hI hPL K (rankStableI_block S hI hPL K h), fun h Ω _ P W hW hlaw => ?_⟩
   obtain ⟨hf, hb⟩ := block_events_I S rateIdeal_summableRate hPL K

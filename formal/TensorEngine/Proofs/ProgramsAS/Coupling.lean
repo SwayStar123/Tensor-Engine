@@ -1,18 +1,13 @@
-import Mathlib.MeasureTheory.Order.Group.Lattice
-import Mathlib.Probability.BorelCantelli
-import Mathlib.Probability.ProductMeasure
-
-/-!
-# Complete convergence versus almost-sure convergence under a coupling
-
-The Tensor Programs master theorem is proved in probability at each width `n` on its own space
+/- Complete convergence versus almost-sure convergence under a coupling. The Tensor Programs master theorem is proved in probability at each width `n` on its own space
 `(Ω n, μ n)`. Almost-sure statements need a coupling. We show:
 
 * under any coupling `W n : Ω' → Ω n` with law `μ n`, complete convergence
   (`∑ μ n (bad n) < ∞`) gives almost-sure convergence (first Borel–Cantelli);
 * under Yang's independent product coupling `Measure.infinitePi μ`, the two are equivalent
-  (second Borel–Cantelli).
--/
+  (second Borel–Cantelli). -/
+import Mathlib.MeasureTheory.Order.Group.Lattice
+import Mathlib.Probability.BorelCantelli
+import Mathlib.Probability.ProductMeasure
 
 open MeasureTheory ProbabilityTheory Filter Set
 open scoped ENNReal Topology

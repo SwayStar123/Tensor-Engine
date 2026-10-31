@@ -1,6 +1,7 @@
 /- The three rate ideals `ProbRate`, `SummableRate`, `InvSqRate` (`as_rate_ideals`) and the closure lemmas the
    rate-ideal version of the in-probability proof uses (zero, domination, finite sums, C/n² bounds). -/
 import Mathlib.Analysis.PSeries
+import TensorEngine.Generated.ProgramsAS
 import TensorEngine.Proofs.ProgramsAS.Defs
 
 open MeasureTheory Filter Topology
@@ -139,19 +140,13 @@ lemma measure_zero (hI : RateIdeal I) {Ω : ℕ → Type*} [∀ n, MeasurableSpa
   rw [show (fun n => μ n (A n)) = 0 from funext h]
   exact hI.zero
 
-lemma probRate_of (hI : RateIdeal I) {a : ℕ → ℝ≥0∞} (h : I a) : ProbRate a := hI.null h
-
 end RateIdeal
 
 theorem invSq_summable {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) : InvSqRate a → SummableRate a := by
   rintro ⟨C, hC, h⟩
   exact rateIdeal_summableRate.of_inv_sq h1 hC h
 
-/-- The content of `as_rate_ideals_identity`. -/
-theorem as_rate_ideals :
-    RateIdeal ProbRate ∧ RateIdeal SummableRate ∧ RateIdeal InvSqRate ∧
-      ∀ I : (ℕ → ENNReal) → Prop, RateIdeal I → ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) →
-        (InvSqRate a → I a) ∧ (I a → ProbRate a) :=
+theorem as_rate_ideals : as_rate_ideals_identity :=
   ⟨rateIdeal_probRate, rateIdeal_summableRate, rateIdeal_invSqRate,
     fun _ hI _ h1 => ⟨fun ⟨_, hC, h⟩ => hI.of_inv_sq h1 hC h, hI.null⟩⟩
 

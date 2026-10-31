@@ -166,19 +166,4 @@ theorem lln_pi_fourth_le {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsPro
   · refine (lln_pi_fourth ν hψ hm hε).trans_eq ?_
     rw [div_div]
 
-/-- The tail probabilities of the fourth-moment law are summable in the sample size (Borel–Cantelli). -/
-theorem lln_pi_fourth_tsum_ne_top {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbabilityMeasure ν]
-    {ψ : X → ℝ} (hψ : MemLp ψ 4 ν) {ε : ℝ} (hε : 0 < ε) :
-    ∑' m : ℕ, (Measure.pi fun _ : Fin m => ν) {y | ε ≤ |(∑ i, ψ (y i)) / m - ∫ x, ψ x ∂ν|} ≠ ⊤ := by
-  obtain ⟨C, hC, hbound⟩ := lln_pi_fourth_le ν hψ hε
-  rw [tsum_eq_zero_add' ENNReal.summable]
-  refine ENNReal.add_ne_top.2 ⟨measure_ne_top _ _, ?_⟩
-  have hsum : Summable fun n : ℕ => C / ((n + 1 : ℕ) : ℝ) ^ 2 := by
-    have := (summable_nat_add_iff 1).2 (Real.summable_one_div_nat_pow.2 one_lt_two)
-    exact (this.mul_left C).congr fun n => by simp [div_eq_mul_inv]
-  refine ne_top_of_le_ne_top (b := ENNReal.ofReal (∑' n : ℕ, C / ((n + 1 : ℕ) : ℝ) ^ 2))
-    ENNReal.ofReal_ne_top ?_
-  rw [ENNReal.ofReal_tsum_of_nonneg (fun n => by positivity) hsum]
-  exact ENNReal.tsum_le_tsum fun n => hbound (n + 1) n.succ_pos
-
 end TensorEngine.ProgramsAS
