@@ -536,7 +536,6 @@ def test_a_contraction_s_coherent_verdict_through_an_unsettled_source_refuses():
         provenance.init_provenance(graph)
 
 
-
 def test_a_lineage_fed_through_a_transposed_use_is_undetermined_off_the_stream():
     """A W^T use reads what was fed to W's other orientation, here the stream (unsettled W_e), though its own input is
     not the stream's descendant: the quarters' contraction of its output refuses."""
@@ -555,6 +554,7 @@ def test_a_lineage_fed_through_a_transposed_use_is_undetermined_off_the_stream()
     with pytest.raises(DerivationError, match=r"^lineage of stream stream does not settle within 16 sweeps: sources W_e "
                                               r"undetermined, which scores's coherence may read$"):
         provenance.init_provenance(graph)
+
 
 def test_an_even_product_of_a_stream_reading_an_unsettled_source_is_undetermined():
     """Squaring a quarter drops W_e's parity and its lineage has not arrived at the budget: the squares' product still

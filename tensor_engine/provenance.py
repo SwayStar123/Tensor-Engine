@@ -160,8 +160,12 @@ class InitProvenance:
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
-    undetermined: frozenset = frozenset()                           # every unsettled source: any tensor may read it
     moving: list = field(default_factory=list)                       # sources whose parity still changes then
+
+    @property
+    def undetermined(self) -> frozenset:
+        """Every unsettled source: any tensor may read it (by graph edges or W^T feeds)."""
+        return frozenset(k for keys in self.unsettled.values() for k in keys)
 
 
 @dataclass
@@ -242,7 +246,6 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
                 for name in streams}
             out.moving = sorted(k for parity, _ in changed.values() for k in parity)
             out.unsettled = {name: sorted(lin) for name, (_, lin) in changed.items() if lin}
-            out.undetermined = frozenset(k for keys in out.unsettled.values() for k in keys)
             out.writes = {name: _local_free(lineage.merged(out.lineage[t.name] for op in block.ops
                                                            if of(op).stream_role == "update" for t in op.inputs[1:]),
                                             local[name])
