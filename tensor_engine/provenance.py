@@ -238,7 +238,12 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
             changed = {} if settled == written else {
                 name: [_changed(before, after) for before, after in zip(written[name], settled[name])]
                 for name in streams}
-            out.unsettled = {name: sorted(parity | lin) for name, (parity, lin) in changed.items() if parity | lin}
+            moving = sorted(k for parity, _ in changed.values() for k in parity)
+            if moving:                      # every verdict reads parities: none may be left changing
+                from .errors import DerivationError
+                raise DerivationError(f"init parities of {', '.join(moving)} do not settle within {SWEEP_BUDGET} "
+                                      "sweeps: the derivation's coherence verdicts are undetermined")
+            out.unsettled = {name: sorted(lin) for name, (_, lin) in changed.items() if lin}
             out.writes = {name: _local_free(lineage.merged(out.lineage[t.name] for op in block.ops
                                                            if of(op).stream_role == "update" for t in op.inputs[1:]),
                                             local[name])

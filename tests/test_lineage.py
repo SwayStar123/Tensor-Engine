@@ -476,6 +476,16 @@ def test_a_stream_still_changing_at_the_sweep_budget_only_refuses(monkeypatch):
     assert len(sweeps) == provenance.SWEEP_BUDGET + 1          # the refusal reads the cached sweep
 
 
+
+def test_a_parity_still_changing_at_the_sweep_budget_refuses_the_derivation(monkeypatch):
+    """Every coherence verdict reads parities, so none may be left changing at the budget (parities settle within two
+    sweeps on every graph seen; the refusal guards the unproved general case)."""
+    from tensor_engine.errors import DerivationError
+    monkeypatch.setattr(provenance, "SWEEP_BUDGET", 1)
+    monkeypatch.setattr(provenance, "_changed", lambda before, after: {"W_e"})
+    with pytest.raises(DerivationError, match=r"^init parities of W_e do not settle within 1 sweeps"):
+        provenance.init_provenance(_rolled_stream(16))
+
 def _quarter_stream(width: int, step: int, read):
     """A stream started by W_e in its first quarter only (zero elsewhere), rolled by ``step`` features per layer;
     ``read(g, x1, x4)`` reads the final norm's first and last quarters, which W_e reaches only after many layers."""
