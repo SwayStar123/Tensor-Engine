@@ -140,15 +140,19 @@ def biases(name: str, parameter) -> tuple:
 @pytest.mark.slow
 @pytest.mark.parametrize("name", ["hf_vit", "timm_vit"])
 def test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding(name):
-    """A random perturbation of every layer's key bias moves the float64 logits by at most 16 ulps relative: softmax
-    over keys is shift-invariant, but the shift q . b_k is added inside each score's dot product, so it cancels only up
-    to that sum's rounding (a few ulps of the O(1) scores). The query bias moves them at O(1)."""
+    """A random perturbation of every layer's key bias moves the logits by rounding only: softmax over keys is
+    shift-invariant, but the shift q . b_k is added inside each score's dot product, so it cancels only up to that
+    sum's rounding. Rounding errors scale with the unit roundoff u (first-order error analysis), so float64's rounding
+    scale is (u64/u32) E32, E32 the float32 forward error of the same logits (against float64): the float64 change
+    must be within 2^10 of that scale, while the query bias (the control) moves them 2^10 above float32's own."""
     require_pinned(PACKAGES[name.split("_")[0]])
     torch.manual_seed(0)
-    model = CASES[name].build(WIDTHS[-1], 2).double().eval()
+    models = {dtype: CASES[name].build(WIDTHS[-1], 2).to(dtype).eval() for dtype in (torch.float64, torch.float32)}
+    models[torch.float32].load_state_dict(models[torch.float64].state_dict())
     image = torch.randn(3, 3, 8, 8, dtype=torch.float64)
 
     def change(slot: int) -> float:
+        model = models[torch.float64]
         state = {k: v.clone() for k, v in model.state_dict().items()}
         with torch.no_grad():
             before = model(image)
@@ -160,5 +164,9 @@ def test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding(name):
         model.load_state_dict(state)
         return ((after - before).abs().max() / before.abs().max()).item()
 
-    assert change(0) <= 16 * torch.finfo(torch.float64).eps
-    assert change(1) > 1e-6         # 10^10 ulps: a read bias is not rounding
+    with torch.no_grad():
+        exact = models[torch.float64](image)
+        rounding = ((models[torch.float32](image.float()).double() - exact).abs().max() / exact.abs().max()).item()
+    scale = torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps * rounding
+    assert change(0) < 2 ** 10 * scale
+    assert change(1) > 2 ** 10 * rounding

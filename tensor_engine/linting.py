@@ -58,8 +58,10 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
               *_lazy(graph, derivation), *_starved(graph, rules, training),
               *_gauges(graph, optimizer, derivation, rules, whole), *_undetermined(rules)]
-    # a parameter dead whole is reported as dead, and named by no other finding
-    found = [f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)) for f in found]
+    # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
+    live = [(f, f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)))
+            for f in found]
+    found = [kept for f, kept in live if kept.params or not f.params]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 

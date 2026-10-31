@@ -236,9 +236,9 @@ from per-primitive rescaling rules checked on the executed ops); undetermined co
   gauge components: the final RMSNorm gain against `lm_head`, and the block's with the embedding, printed as a basis of
   six rescalings spanning it: within each layer, down_proj against up_proj, o_proj against v_proj, k_proj against
   q_proj, post_attention_layernorm against gate_proj and up_proj, input_layernorm against q_proj (squared) and v_proj;
-  and the embedding with every layer's stream writers (o_proj, down_proj). Each was checked on the unrolled model:
-  logits exactly unchanged at c = 2 (a power of two rescales exactly), and broken when a stream-moving rescaling is
-  applied to one layer only. Without weight decay on every parameter of a direction (or a manifold), nothing bounds it.
+  and the embedding with every layer's stream writers (o_proj, down_proj). Each was checked on the unrolled model
+  (`tests/test_lint_demo.py`): logits exactly unchanged at c = 2 (a power of two rescales exactly) and a negligible
+  RMSNorm eps, and broken when a stream-moving rescaling is applied to one layer only. Without weight decay on every parameter of a direction (or a manifold), nothing bounds it.
 - **HF ViT** (`ViTForImageClassification`): `k_proj.bias` is dead in every layer: softmax over keys is shift-invariant
   and q . b_k is a constant per query (separate `q_proj` / `k_proj` / `v_proj` linears, `qkv_bias=True` by default;
   perturbing it leaves the logits unchanged up to rounding). Plus gauges as for Llama, LayerNorm biases moving with
