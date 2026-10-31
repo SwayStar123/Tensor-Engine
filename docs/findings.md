@@ -194,7 +194,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 A matrix whose fan-out grows faster than its fan-in along one axis and slower along another (HDiT's merge / split
 with independent level widths) has the coupled init min(fan_in^-1/2, fan_out^1/2 / fan_in), which the engine
 derives as an envelope; per axis it is a readout's and an input layer's rule, and their product starves the
-middle level when both widths grow (findings 2026-10-31).
+middle level when both widths grow. Open: a stack whose stream starts at such a readout's vanishing init output has
+its writers' lr capped at that scale (findings 2026-10-31).
 
 The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
 shared-minibatch gradients can make its reported aggregate spread too small.
