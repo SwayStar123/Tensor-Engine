@@ -64,6 +64,7 @@ from . import shift_exp
 from . import net_law
 from . import lora_onset
 from . import lipschitz
+from . import soundness
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -127,6 +128,7 @@ from .shift_exp import *  # noqa: F401,F403
 from .net_law import *  # noqa: F401,F403
 from .lora_onset import *  # noqa: F401,F403
 from .lipschitz import *  # noqa: F401,F403
+from .soundness import *  # noqa: F401,F403
 from .core import Claim           # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -138,7 +140,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              trained_deep, trained_attention, prenorm_limit, attention_heads, trained_stack,
                              adam_positions, recurrence, streammix, routing, update_norms, compression, depthmix,
                              blocks, step_constants, position_pairing, capture, post_filter, attention_ball, shift_exp,
-                             net_law, lora_onset, lipschitz)}
+                             net_law, lora_onset, lipschitz, soundness)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
