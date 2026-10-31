@@ -82,7 +82,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Python-built trees, not that the number is the network's coefficient. Lower ends below 1e-20 are reported, not
      hidden (a test pins the list): `mu[W_v]`, `mu[W_o]` of both transformers (ms(x̄) >= ms(x)/K at K = 2^16, squared
      under SGD) and `mu[W_up]`, `mu[W_down]`, `mu[ln_mlp]` of the SGD one (η and the widths at opposite ends), each
-     the box's true minimum. `mu[W_v]` is Θ(1) at some visible key, not at a given one. Open, in both transformers:
+     within 13x of the sampled minimum. `mu[W_v]` is Θ(1) at some visible key, not at a given one. Open, in both
+     transformers:
      - `mu[W_q]`: groundwork only (`attention_query_backward_*`: no certificate reads it); its softmax floor e^{-2B} is
        ~1e14 loose at d = 64; next is an exp atom and score-tail control (softmax mass uniform in d and K), then box
        keys >= 2, head_dim >= 3;
@@ -91,11 +92,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - `mu[ln_attn]`, `mu[embed]`: quantitative branch cancellation of a p_j u gradient and a three-branch sum
        (one-key centred-softmax rows are exactly zero, excluded);
      - `alpha[res_attn]`, `alpha[res_mlp]`: bind through the stream-change row (stated grown-map attainment, P0.7.4);
+     - averaged-input reading (`Primitive.averaging`, answered by attend over a softmax row on a prefix of keys): move
+       the pre-existing forward `softmax` / `attend` readings out of the certificate builder into their primitives;
+       `_averaged_input` takes one shared `theta("keys")` box variable for every averaging op (a second answerer with
+       its own key count needs its own variable); `pool` stays unanswered (its weights are one softmax per channel over
+       a block, and no Lean claim covers its blocks or backward; a pool answerer needs a convex-weight energy claim over
+       an arbitrary probability vector and a per-channel gradient claim);
      - the optimizer-response probe (parked 2026-10-10; `adam_feature_learning.md`, unverified): a conditional
        second-moment claim under an explicit nondegenerate residual hypothesis, then changing inputs, multiple queries;
      - the Adam readout brackets (`sigma[...]`) use g ψ(g) >= |g| - eps (`adam_step_lower`); Jensen's
        E[g²/(|g|+eps)] >= (E|g|)²/(E|g|+eps) would remove their side conditions;
-   - certify the exact-GELU Adam readout for all base lr: `A(a,ρ) = -E[z (F(s - a F'(s)z/(|F'(s)z|+ρ)) - F(s))] > 0`
+     - certify the exact-GELU Adam readout for all base lr: `A(a,ρ) = -E[z (F(s - a F'(s)z/(|F'(s)z|+ρ)) - F(s))] > 0`
        for `a > 0`, `ρ ≥ 0` (ρ in z-units), `s ∼ N(0,σ²)`, `z ∼ N(0,1)` independent, `σ² > 0` from the certificate.
        The SGD reflection proof and the external 1/16 bracket do not give it (findings 2026-10-15 "A symmetric Adam
        shift does not by itself give the readout coefficient"). Missing lemma (conjectured, GELU and SiLU): a reflected

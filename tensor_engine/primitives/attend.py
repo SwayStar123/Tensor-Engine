@@ -9,7 +9,8 @@ import numpy as np
 from .. import provenance, rules
 from ..assumptions import ALIGNED_HEAD_CHANGE, SPREAD_ATTENTION, Coherence, GradientScale
 from ..capture import averaged
-from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
+from ..claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE,
+                      ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT)
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
@@ -23,7 +24,8 @@ class Attend(Primitive):
     assumes = (SPREAD_ATTENTION,)           # the average over keys at init
     unit_constant = True
 
-    claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES")   # change: claims.MUL_DELTA
+    claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES",   # change: claims.MUL_DELTA
+              "ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 
     builders = ("attend",)
 
@@ -46,11 +48,14 @@ class Attend(Primitive):
                            ratio_of=scores, diagnostic=True),)
 
     def averaging(self, op, i):
-        if i != 1:
+        # the claims are about softmax rows over a prefix of keys: weights that sum to 1 (a sink or sigmoid does not),
+        # not restricted upstream by a key mask
+        softmax = op.inputs[0].producer
+        if i != 1 or softmax is None or softmax.kind != "softmax" or visible_keys(softmax.inputs[0]) is not None:
             return None
-        return Averaging(op.output.name, op.attrs["keys"], op.inputs[0].dims, "attention_value_weight_gradient",
-                         "attention_average_energy", "attended_input_correlation", "attention_conditional_law", "probabilities",
-                         "keys")
+        return Averaging(op.output.name, op.attrs["keys"], op.inputs[0].dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
+                         ATTENTION_AVERAGE_ENERGY, "attended_input_correlation", "attention_conditional_law",
+                         "probabilities", "keys")
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered

@@ -198,8 +198,8 @@ def test_certified_lower_ends_are_close_to_the_sampled_minimum(name):
         assert slack <= MAX_SLACK, (label, slack)
 
 
-# Lower ends below TINY are reported (docs/todo.md), not hidden. They are the box's true minima (slack <= 13, above), so
-# the certified claim is the stated one over the whole box, not a constant to read off:
+# Lower ends below TINY are reported (docs/todo.md), not hidden. Each is within 13x of the sampled minimum (slack,
+# above), so the certified claim is the stated one over the whole box, not a constant to read off:
 # * mu[W_v] / mu[W_o] of the attend-fed linears: ms(x_bar) >= ms(x) / K (`attention_average_energy`, tight for K fully
 #   correlated keys) at K = 2^16 keys; the factor enters squared under SGD and once under Adam (through E|x_bar|).
 #   Sampled minima with K fixed: >= 1.7e-17 (SGD), 6.9e-16 (Adam);
@@ -502,6 +502,68 @@ def test_value_projection_update_reads_the_attended_input():
         "DeepTransformerMuon", "muon", lambda: derive_for(deep_transformer(), muon, init_independent_of=("depth",)),
         muon, MultiplierFree()))
     assert "per row of the probabilities (rank up to the rows)" in next(t for t in muon_targets if t.target == "mu[W_v]").reason
+
+
+def _attention_graph(probabilities):
+    """One attention block whose weights are ``probabilities(graph, scores)``."""
+    from tensor_engine import Graph, Mono
+
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    q, k, v = (g.linear(h, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
+    scores = g.contract(q, k, over=head_dim, name="scores")
+    out = g.reshape(g.attend(probabilities(g, scores), v, "attn"), (d,), "merge")
+    g.loss(g.linear(out, vocab, "unembed"))
+    return g
+
+
+def test_only_ops_with_weights_summing_to_one_answer_averaging():
+    """The `Primitive.averaging` hook: attend is the one answerer, and only over a softmax row on a prefix of keys (the
+    claims it cites are stated for those). A sink softmax (weights sum below 1) and a key-masked softmax answer None,
+    and so does every primitive that does not override the hook. `pool` stays unanswered: its weights are one softmax
+    per channel over a block (the claims share one weight vector across coordinates), and no Lean claim covers its
+    backward or its blocks."""
+    from tensor_engine import primitives
+    from tensor_engine.claims import (ATTENTION_AVERAGE_ENERGY, ATTENTION_SINGLE_KEY_ZERO,
+                                      ATTENTION_VALUE_WEIGHT_GRADIENT)
+    from tensor_engine.primitives.base import Averaging, Primitive
+
+    answerers = {kind for kind, p in primitives.PRIMITIVES.items() if type(p).averaging is not Primitive.averaging}
+    assert answerers == {"attend"}
+
+    def attend_of(probabilities):
+        return next(op for op in _attention_graph(probabilities).ops if op.kind == "attend")
+
+    softmax = attend_of(lambda g, scores: g.softmax(scores, "probs"))
+    averaging = primitives.of(softmax).averaging(softmax, 1)
+    assert averaging.producer == "attn" and averaging.rows == softmax.inputs[0].dims
+    assert (averaging.gradient_claim, averaging.energy_claim) == (ATTENTION_VALUE_WEIGHT_GRADIENT,
+                                                                  ATTENTION_AVERAGE_ENERGY)
+    assert primitives.of(softmax).averaging(softmax, 0) is None
+    sink = attend_of(lambda g, scores: g.sink_softmax(scores, "probs", keys=scores.producer.attrs["keys"]))
+    masked = attend_of(lambda g, scores: g.softmax(g.keymask(scores, "masked", "window", count=4), "probs",
+                                                   mask="none"))
+    for op in (sink, masked):
+        assert primitives.of(op).averaging(op, 1) is None, op.inputs[0].producer.kind
+    with pytest.raises(ValueError, match="sum to 1"):
+        Averaging("attn", softmax.attrs["keys"], (), ATTENTION_VALUE_WEIGHT_GRADIENT, ATTENTION_SINGLE_KEY_ZERO,
+                  "correlation", "law", "probabilities", "keys")
+
+
+def test_every_assumption_a_target_cites_has_a_text_and_a_missing_one_raises():
+    """Rendering never falls back to a placeholder: each assumption the targets cite (certified or not) is in
+    `ASSUMPTION_TEXT`, and a certified target citing an unknown one makes the file refuse to render."""
+    from dataclasses import replace
+
+    cited = {a for name in CERTIFIED for t in CERTS[name][2] for a in t.assumptions}
+    assert cited and cited <= set(cc.ASSUMPTION_TEXT)
+    description, _, targets, certificate = CERTS["MlpSgd"]
+    bad = [replace(t, assumptions=t.assumptions + ("no_such_assumption",)) if t.certified else t for t in targets]
+    with pytest.raises(ValueError, match="no_such_assumption"):
+        cc.render_lean_file("MlpSgd", description, bad, certificate)
+    cc.render_lean_file("MlpSgd", description, targets, certificate)
 
 
 def test_report_lists_every_target():

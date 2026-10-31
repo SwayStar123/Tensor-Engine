@@ -1,7 +1,7 @@
 """Finite-dimensional nondegeneracy facts for attention backward at initialisation."""
 from __future__ import annotations
 
-from .core import Claim, claim_exports
+from .core import PROBABILITY_WEIGHTS, Claim, claim_exports
 
 AREA = "AttnBall"
 LEAN_IMPORTS = (
@@ -54,6 +54,7 @@ ATTENTION_VALUE_WEIGHT_GRADIENT = Claim(
         "the bias gradient is u. Exact, any K>=1, one head (H heads: H such terms)."
     ),
     terms=(),
+    facts=frozenset({PROBABILITY_WEIGHTS}),
     lean_identity="""
 ∀ (T n d : ℕ) (q : Fin T) (z : Fin T → ℝ) (u : Fin d → ℝ) (a : Fin T → Fin n → ℝ)
     (k : ℝ) (D : Fin d → Fin n → ℝ),
@@ -78,6 +79,7 @@ ATTENTION_AVERAGE_ENERGY = Claim(
         "p is at most the largest per-key change. Sharp: `attention_average_energy_sharp`."
     ),
     terms=(),
+    facts=frozenset({PROBABILITY_WEIGHTS}),
     lean_identity="""
 ∀ (T n : ℕ) (q : Fin T) (z : Fin T → ℝ) (y : Fin T → Fin n → ℝ) (m c M : ℝ),
   let xbar : Fin n → ℝ := fun i => Ops.attend (Ops.causalSoftmaxRow q z) fun j => y j i

@@ -1154,7 +1154,7 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
     averaging = primitives.of(op).averaging(op, i)
     if averaging is not None:
         # the gradient at input position j is p_j u (the claim), u marked with the weights' op
-        return _gradient_provenance(replace(g, cites=g.cites + (averaging.gradient_claim,), averaged=averaging), g)
+        return _gradient_provenance(replace(g, cites=g.cites + (averaging.gradient_claim.name,), averaged=averaging), g)
     if k == "linear":
         if op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None:
             return Unavailable(f"backward through {op.output.name}: shared, transposed or zero-init weight")
@@ -1451,7 +1451,7 @@ def _averaged_input(x: Reading, averaging: Averaging) -> Reading:
     ms(x_bar_h) <= ms_hi(x) for any weights, uniformly over h; centred Gaussian if x is (`Averaging.law`, for E|x_bar|)."""
     keys = Q(theta("keys"), averaging.keys)
     return _reading(x.ms * keys.inv(), x.ms_hi, "gaussian" if x.law == "gaussian" else "other",
-                    x.cites + (averaging.energy_claim,), x.assumptions + (averaging.correlation,))
+                    x.cites + (averaging.energy_claim.name,), x.assumptions + (averaging.correlation,))
 
 
 def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_delta: Q) -> Q | Unavailable:
@@ -2191,7 +2191,9 @@ def render_lean_file(name: str, description: str, tgts: list[Target], cert: Cert
             used += [a for a in t.assumptions if a not in used]
     lines.append("/- Assumptions the certified coefficients are composed under (not proved in Lean):")
     for a in used:
-        lines.append(f"    {a}: {_comment(ASSUMPTION_TEXT.get(a, '(see tensor_engine/claims/coefficient_certificates.py)'))}")
+        if a not in ASSUMPTION_TEXT:
+            raise ValueError(f"{name}: no text for the assumption {a!r} (add it to ASSUMPTION_TEXT)")
+        lines.append(f"    {a}: {_comment(ASSUMPTION_TEXT[a])}")
     lines.append("-/")
     lines.append("/-- Not certified (reason), recorded for the report:")
     for t in tgts:
