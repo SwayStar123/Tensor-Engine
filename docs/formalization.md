@@ -251,7 +251,9 @@ Statement review (what each says; what it does not):
   certificates; no coefficient depends on them. Open: these witnesses and a population frame gap from the graph.
 
 ## L2 — schedules (`sde.py`)
-- [x] sde exponents: 9 claims (steps, gradient noise, normaliser, lr, injected variance, eps, wd, decoupled wd, EMA complement); `sde.schedule` computes from them
+- [x] sde exponents: 8 `sde_*` claims (steps, gradient noise, moment candidate, transform and horizon response,
+  fixed-filter mean response, integrated covariance and matching); `sde.schedule` computes from all but
+  `sde_gradient_noise`, which is cited
 - [x] gradient noise scale (2026-10-04, PR #3; `Proofs/SchedulesNoise.lean`): `gradient_noise_scale_identity_holds` (one
   minibatch SGD step on a quadratic: the exact expected change, the unique minimiser ε* = ε_max/(1 + B_noise/B) and its
   minimum, the steps / examples hyperbola with its limits) and `gradient_noise_scale_scaling_holds` (the denominator

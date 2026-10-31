@@ -180,9 +180,6 @@ From todo P0, "Frozen parameters":
 - the last block's c_out adapter changes ~n^-1 slower than predicted: explain it.
 
 ### T7 — Random-matrix statistics of optimizer updates: SOAP's spread
-Predicts a statistic of rotated update matrices from a random-matrix model and checks it on CPU.
-
-#### Predict SOAP's rotated-gradient spread
 CLAUDE.md open question: SOAP's lr drift comes from the rotated gradient's spread, a structural input
 `Rotated(spread=...)` measured ~(0.75, 0.2). Predict it from theory: the gradient's spectrum in the
 preconditioner's eigenbasis under random-matrix models of the gradient covariance. Validate on CPU with small
@@ -329,12 +326,9 @@ Todo P0.7.2, part 2. Fixed-size per-head coordinate blocks in the master theorem
 softmax acts per head. Redo the attention-heads limit with head_dim fixed and H ∝ n. Also covers GQA / MQA and MoE
 experts.
 
-### T11 — O(1) constants from the limit
+### T11 — First-step constants from the limit
 Large on its own. Starts after T3 and T4 merge (it uses their coherence results and Gaussian atoms), ideally after T10.
 
-Do the parts in order; each part is a self-contained piece with its own scope. Your branch may touch the union of the parts' scopes.
-
-#### Part A: O(1) constants from the limit
 Todo P0.7.6. Add a claim family for each primitive's and transform's step-1 limit coefficients (forward, backward,
 update; e.g. a sign step's E|Z| = √(2/π)), proved in Lean and computed by the engine.
 
