@@ -68,7 +68,7 @@ CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, test
 MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module; its import closure is the model
 MODEL_BRIDGE = "rule model"
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
-EXECUTOR_MODULES = ("torch_optim", "torch_precond", "torch_model", "torch_ops", "torch_bridge", "step_correlation",
+EXECUTOR_MODULES = ("torch_optim", "torch_precond", "torch_model", "torch_ops", "torch_bridge", "walk", "adam_noise",
                     "newton_schulz", "gradient_spectrum")
 VALIDATION_MODULES = ("tp", "validate")
 DIFFERENTIAL_MODULES = {          # module roots -> bridge (what the differential tests execute)
@@ -143,6 +143,7 @@ ASSUMPTION_DISPOSITIONS = {
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
     "grown-map near identity": "conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction",
     "grown-map attainment": "conditional modelling assumption — attainment of the coherent grown-map depth sum is not derived",
+    "independent confinement ratios": "conditional modelling assumption — the anytime detector's pure-noise null treats sphere matrices as independent; shared minibatches correlate them",
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
