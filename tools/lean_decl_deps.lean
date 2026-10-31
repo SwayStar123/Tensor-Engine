@@ -28,7 +28,8 @@
      model-root <root>
 
    Every requested theorem root is listed, and so are the theorems its proof applies (seen through auxiliary
-   declarations without a source range, such as `proof_1`) that lie in its area, transitively through such theorems,
+   declarations without a source range, such as `proof_1`, and through the definitions of its area, such as a
+   hypothesis bundle built from lemmas) that lie in its area, transitively through such theorems,
    with the groups of the roots OTHER than the theorem itself that use it (a theorem counts for a group because a root
    uses it, never because it is one), and the applications between them:
 
@@ -128,9 +129,11 @@ def statementUsesModel (env : Environment) (evaluator : NameSet) (root : Name) (
   clean.modify fun s => seen.foldl (fun acc c => acc.insert c) s
   return false
 
-/-- The project theorems with a source range that the proof of `root` applies directly. A structure's proof field
-    (`h.bound` of a hypothesis bundle) reads a hypothesis; it applies no lemma. -/
-def directTheorems (env : Environment) (root : Name) : MetaM (Array Name) := do
+/-- The project theorems with a source range that the proof of `root` applies directly, seen through declarations
+    without a source range and through the definitions `seeThrough` accepts (a definition is not a proof step; the
+    theorems its value applies are). A structure's proof field (`h.bound` of a hypothesis bundle) reads a
+    hypothesis; it applies no lemma. -/
+def directTheorems (env : Environment) (seeThrough : Name → Bool) (root : Name) : MetaM (Array Name) := do
   let some (.thmInfo info) := env.find? root | return #[]
   let mut seen : NameSet := {}
   let mut out : Array Name := #[]
@@ -140,9 +143,11 @@ def directTheorems (env : Environment) (root : Name) : MetaM (Array Name) := do
     todo := todo.pop
     if seen.contains c || c == root || (projectModule env c).isNone || env.isProjectionFn c then continue
     seen := seen.insert c
-    if let some (.thmInfo v) := env.find? c then
-      if (← findDeclarationRanges? c).isSome then out := out.push c
-      else todo := todo ++ v.value.getUsedConstants
+    let ranged := (← findDeclarationRanges? c).isSome
+    match env.find? c with
+    | some (.thmInfo v) => if ranged then out := out.push c else todo := todo ++ v.value.getUsedConstants
+    | some (.defnInfo v) => if !ranged || seeThrough c then todo := todo ++ v.value.getUsedConstants
+    | _ => pure ()
   return out
 
 /-- `<module> <start line>` of a project declaration with a source range. -/
@@ -240,12 +245,15 @@ def dumpDeps : MetaM Unit := do
         listed := listed.insert n
         let some here ← location env n | IO.eprintln s!"theorem {n} has no source range"
         out := out.push (s!"theorem {n} {here} " ++ " ".intercalate (users.getD n #[]).toList)
-      for c in ← directTheorems env n do
-        if (projectModule env c).bind areaOf.get? == some area then
+      let inArea := fun c => (projectModule env c).bind areaOf.get? == some area
+      for c in ← directTheorems env inArea n do
+        if inArea c then
           out := out.push s!"apply {n} {c}"
           todo := todo.push c
   IO.FS.writeFile outFile ("\n".intercalate out.toList ++ "\n")
 
 end DeclDeps
 
+-- one command walks the whole project: no heartbeat budget (a tool, not a proof)
+set_option maxHeartbeats 0 in
 #eval DeclDeps.dumpDeps
