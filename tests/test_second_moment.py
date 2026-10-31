@@ -13,7 +13,7 @@ from tensor_engine.calculus import (BLOCK_SECOND_MOMENT, FACTORED_SECOND_MOMENT,
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.step_constants import step_constants
+from tensor_engine.step_constants import drawn_step, step_constants
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.relative import Relative, started_matrices
@@ -209,8 +209,8 @@ def test_rules_keep_adams_exponents():
 
 def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
     """A gain vector in one block steps by g / RMS(g), whose gain sqrt(numel) ||g|| and size sqrt(numel) are closed form
-    (batch 2 x 4 positions); Adam-mini's matrix blocks and Adafactor on several uses have none, and the composition says
-    so instead of guessing."""
+    (batch 2 x 4 positions); Adam-mini's matrix blocks and Adafactor on several uses have none, so each is the drawn step
+    of its own transform (`step_constants.drawn_step`; accuracy against the executed step: tests/test_step_constants_3.py)."""
     graph = deep_transformer(modern=True)
     mixed = Assignment([(is_vector, ADAM_MINI, None), (is_matrix, ADAM, None)], "adam_mini vectors")
     steps = step_constants(_model(graph, mixed, MODELS["deep_modern"][1]), mixed, batch=2, seq_len=4).params
@@ -221,10 +221,18 @@ def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
         assert step.response.fro == pytest.approx(math.sqrt(numel), rel=1e-12)
         assert step.response.gain == pytest.approx(math.sqrt(numel * step.law.grad_f2()), rel=1e-12)
     build, base = MODELS["mlp"]
-    with pytest.raises(NotImplementedError, match="(rows|columns) second moment"):
-        step_constants(_model(build(), ADAM_MINI, base), ADAM_MINI, batch=2, seq_len=4)
-    with pytest.raises(NotImplementedError, match="factored second moment"):      # several uses: no sign step
-        step_constants(_model(build(), ADAFACTOR, base), ADAFACTOR, batch=2, seq_len=4)
+    variants = {t.name: t for t in executed_transforms()}
+    for optimizer in (ADAM_MINI, ADAFACTOR):
+        steps = step_constants(_model(build(), optimizer, base), optimizer, batch=2, seq_len=4).params.values()
+        drawn = [step for step in steps if step.law.matrix and step.law.uses > 1]
+        assert drawn, optimizer.name
+        for step in drawn:
+            transform = variants[step.transform]
+            clip = transform.d if isinstance(transform, Clipped) else math.inf      # Adafactor clips at RMS d
+            inner = drawn_step(step.law, transform.inner if clip < math.inf else transform, (0.9, 0.999))
+            factor = min(1.0, clip / (inner.fro / math.sqrt(step.law.numel)))
+            assert (step.response.gain, step.response.fro) == pytest.approx((factor * inner.gain, factor * inner.fro),
+                                                                            rel=1e-12)
 
 
 def _model(graph, optimizer, base):
