@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from .graph import Graph, Op, Tensor
 from .param_geometry import param_geometry
-from .primitives import of
+from .primitives import differs_at_init, of
 
 
 @dataclass(frozen=True)
@@ -95,11 +95,11 @@ def depth_tied_residuals(graph: Graph) -> list[str]:
 
 def _per_block(op: Op, graph: Graph) -> bool:
     """Whether ``op`` reads something that differs across blocks at init: a parameter not shared across depth
-    (`Graph.tie_depth`) that starts as a random draw (`Primitive.random_param`; a gain's ones or a zero bias are the same
-    in every block) or was pretrained, a per-layer fixed buffer (`GraphModel.fixed_buffer`) or a fresh noise draw
-    (`Primitive.noise_channel`)."""
-    per_block = (op.param is not None and op.param.name not in graph.depth_tied
-                 and (of(op).random_param(op) or op.param.pretrained is not None))
+    (`Graph.tie_depth`) that differs across its copies (`primitives.differs_at_init`; a gain's ones or a zero bias are
+    the same in every block), a per-layer fixed buffer (`GraphModel.fixed_buffer`: counted as differing even where the
+    loaded values coincide, which the graph does not hold: unsafe, such coherent writes are then read as a CLT sum)
+    or a fresh noise draw (`Primitive.noise_channel`)."""
+    per_block = op.param is not None and op.param.name not in graph.depth_tied and differs_at_init(op)
     return per_block or "buffer" in op.attrs or of(op).noise_channel(op) is not None
 
 
