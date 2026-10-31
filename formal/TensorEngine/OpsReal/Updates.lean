@@ -2,7 +2,8 @@
    Mathlib's, used by `TensorEngine/Proofs/Updates.lean`. The Newton-Schulz pieces become Mathlib matrix
    algebra; the ops take and return functions `Fin p → Fin q → ℝ`, converted to and from
    `Matrix (Fin p) (Fin q) ℝ` with `Matrix.of` / `Matrix.of.symm` (identities, so that every term is
-   type-correct without unfolding `Matrix`). -/
+   type-correct without unfolding `Matrix`). Adam's update is a ratio of EMA-weighted sums of the gradients and
+   their squares (`adamUpdate_eq`, weights `emaWeight`). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.LinearAlgebra.Matrix.BilinearForm
 import TensorEngine.Ops.Updates
@@ -54,5 +55,60 @@ theorem orthogonalise_eq {m n : ℕ} (steps : ℕ) (eps : ℝ) (g : Fin m → Fi
     rw [of_nsTranspose, nsIter_get, Stored.get_ofFn, of_nsTranspose, hx]
   · simp only [Stored.get_ofFn]
     rw [nsIter_get, Stored.get_ofFn, hx]
+
+/-- The weight of the gradient at step k ≤ t in a bias-corrected EMA with decay b at step t:
+    (1 - b) b^(t-k) / (1 - b^t). -/
+noncomputable def emaWeight (b : ℝ) (t k : ℕ) : ℝ := (1 - b) * b ^ (t - k) / (1 - b ^ t)
+
+theorem adamEma_eq_sum (b : ℝ) (inc : ℕ → ℝ) (t : ℕ) :
+    adamEma b inc t = ∑ k ∈ Icc 1 t, b ^ (t - k) * inc k := by
+  induction t with
+  | zero => simp [adamEma]
+  | succ t ih =>
+    rw [adamEma, ih, sum_Icc_succ_top (by omega), Nat.sub_self, pow_zero, one_mul, mul_sum, add_comm]
+    congr 1
+    refine sum_congr rfl fun k hk => ?_
+    rw [← mul_assoc, ← pow_succ', show t + 1 - k = t - k + 1 by have := (mem_Icc.1 hk).2; omega]
+
+theorem biasCorrection_eq {b : ℝ} (t : ℕ) : biasCorrection b t = 1 - b ^ t := by
+  simp [biasCorrection, Real.rpow_natCast]
+
+/-- The weights sum to one: Σ_{k=1}^t emaWeight b t k = 1 (t ≥ 1, 0 ≤ b < 1). -/
+theorem sum_emaWeight {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) {t : ℕ} (ht : 1 ≤ t) :
+    ∑ k ∈ Icc 1 t, emaWeight b t k = 1 := by
+  have hpow : 1 - b ^ t ≠ 0 := (sub_pos.2 (pow_lt_one₀ hb0 hb1 (by omega))).ne'
+  have geom : ∀ n : ℕ, ∑ k ∈ Icc 1 n, (1 - b) * b ^ (n - k) = 1 - b ^ n := by
+    intro n
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      rw [sum_Icc_succ_top (by omega), Nat.sub_self, pow_zero, mul_one, pow_succ]
+      have : ∑ k ∈ Icc 1 n, (1 - b) * b ^ (n + 1 - k) = b * ∑ k ∈ Icc 1 n, (1 - b) * b ^ (n - k) := by
+        rw [mul_sum]
+        refine sum_congr rfl fun k hk => ?_
+        rw [show n + 1 - k = n - k + 1 by have := (mem_Icc.1 hk).2; omega, pow_succ]
+        ring
+      rw [this, ih]
+      ring
+  simp only [emaWeight, ← sum_div]
+  rw [geom, div_self hpow]
+
+/-- Adam's update over ℝ: the t-th update is (Σ_k a_{t,k} g_k) / (sqrt(Σ_k c_{t,k} g_k²) + eps) with
+    a_{t,k} = emaWeight b1 t k and c_{t,k} = emaWeight b2 t k (pure algebra; `sum_emaWeight` says they sum to 1). -/
+theorem adamUpdate_eq (b1 b2 eps : ℝ) (g : ℕ → ℝ) (t : ℕ) :
+    adamUpdate b1 b2 eps g t =
+      (∑ k ∈ Icc 1 t, emaWeight b1 t k * g k) /
+        (Real.sqrt (∑ k ∈ Icc 1 t, emaWeight b2 t k * g k ^ 2) + eps) := by
+  have wsum : ∀ b : ℝ, ∀ x : ℕ → ℝ,
+      adamEma b (fun k => (1 - b) * x k) t / biasCorrection b t = ∑ k ∈ Icc 1 t, emaWeight b t k * x k := by
+    intro b x
+    rw [adamEma_eq_sum, biasCorrection_eq, sum_div]
+    refine sum_congr rfl fun k _ => ?_
+    simp only [emaWeight]
+    ring
+  rw [adamUpdate, wsum b1 g]
+  congr 3
+  rw [← wsum b2 fun k => g k ^ 2]
+  simp only [sq, mul_assoc]
 
 end TensorEngine.Ops
