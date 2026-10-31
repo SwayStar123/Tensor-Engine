@@ -97,7 +97,40 @@ lemma gvarsT_scaled (hu : ∀ m v, σ u * φ u m v = c m * ω u m v) (Ws : Idx M
   induction K generalizing i with
   | zero => funext j; exact j.elim0
   | succ K ih =>
-    sorry
+    set X' : GenX.InMap := xM (Function.update σ u 1) (rewritePhi u c ω φ) (rewritePsi u c ψ)
+    set G := gvarsT mat tr (xM σ φ ψ) n K Ws with hG
+    set G' := gvarsT mat tr X' n K Ws with hG'
+    have hM := momF_rewrite u c G G' ih
+    set Y : (Fin n → ℝ) → Fin n → ℝ := fun x => if tr K then
+      Ops.linearT (1 / Real.sqrt n) (blk Ws (mat K)) x else Ops.linear (1 / Real.sqrt n) (blk Ws (mat K)) x
+      with hY
+    have e1 : gvarsT mat tr (xM σ φ ψ) n (K + 1) Ws i
+        = Fin.snoc (α := fun _ => ℝ) (G i) (Y (GenX.xin (xM σ φ ψ) G K) i) := rfl
+    have e2 : gvarsT mat tr X' n (K + 1) Ws i
+        = Fin.snoc (α := fun _ => ℝ) (G' i) (Y (GenX.xin X' G' K) i) := rfl
+    have hmom : ∀ b ≤ K, momF (rewritePsi u c ψ) (gvarsT mat tr X' n (K + 1) Ws) b
+        = momF (rewritePsi u c ψ) G' b := fun b hb =>
+      GenX.momF_snoc (rewritePsi u c ψ) G' (fun i => Y (GenX.xin X' G' K) i) b hb
+    rw [e1, e2]
+    funext j
+    refine Fin.lastCases ?_ (fun j => ?_) j
+    · simp only [Fin.snoc_last, scaleAt, Fin.val_last]
+      by_cases hK : K = u
+      · subst hK
+        have hv : ∀ j : Fin K, G i j = G' i j := fun j => by
+          simpa only [scaleAt_of_le K c le_rfl] using congrFun (ih i) j
+        sorry
+      · simp only [hK, ↓reduceDIte]
+        sorry
+    · have h1 := congrFun (ih i) j
+      simp only [Fin.snoc_castSucc, scaleAt, Fin.val_castSucc] at h1 ⊢
+      by_cases h : (j : ℕ) = u
+      · simp only [h, ↓reduceDIte] at h1 ⊢
+        rw [h1]
+        congr 2
+        funext b
+        exact (hmom b (by have := b.isLt; have := j.isLt; omega)).symm
+      · simpa only [h, ↓reduceDIte] using h1
 
 end R1
 

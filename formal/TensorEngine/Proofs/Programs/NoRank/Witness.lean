@@ -4,11 +4,11 @@
    m_1 = (1/n) Σ_i g^0_i. The limit moment is E Z^0 = 0, so the limit inputs of uses 0, 1, 2 are all 1 and the limit
    pivot of use 2 is zero; but the executed input is 1 + m_1 g^0 with m_1 ≠ 0 almost surely, which is not constant
    (g^0 is not), so the empirical pivot |m_1| · std(g^0) is nonzero almost surely: `RankStableG` fails (use 2 is
-   read again by use 3). The program has no transposes, so `master_noTr` gives every degree and every moment. -/
+   read again by use 3). The program has no transposes, so `master_rankStableOpp` (via `rankStableOpp_of_noTr`) gives every degree and every moment. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.General.X.MlpNet
-import TensorEngine.Proofs.Programs.NoRank.Thm
+import TensorEngine.Proofs.Programs.NoRank.Opp
 import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
@@ -278,6 +278,7 @@ theorem rank_unstable_witness :
       ∀ b ≤ 4, CvP (fun n => matsLaw 1 n) (fun n Ws => momF wPsi (gvarsT wMat wTr (xM wSig wPhi wPsi) n 4 Ws) b)
         (momStar wMat wTr wSig wPhi wPsi 4 b)) :=
   ⟨jointPL_wPhi, jointPL_wPsi, not_rankStableG,
-    NoRank.master_noTr wMat wTr wSig wPhi wPsi jointPL_wPhi jointPL_wPsi 4 fun _ _ => rfl⟩
+    NoRank.master_rankStableOpp wMat wTr wSig wPhi wPsi jointPL_wPhi jointPL_wPsi 4
+      (NoRank.rankStableOpp_of_noTr wMat wTr wSig wPhi wPsi fun _ _ => rfl)⟩
 
 end TensorEngine.Programs.GenX.NoRankWitness

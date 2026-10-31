@@ -3,8 +3,7 @@
 
    With no transposed use the opposite class is empty, so `StableDeg.gvar_mom_bdd` (exact resampling) bounds every
    moment of the G-var g^k by the input mean square ms(x̃^k) alone: bounded input mean squares give bounded
-   moments of every order (`momBdd_noTr`). With jointly pseudo-Lipschitz φ, ψ the input mean squares are bounded by
-   the earlier moments (`NoRank/PLMoments.lean`), so by induction over instructions (`momBdd_noTr_jointPL`). -/
+   moments of every order (`momBdd_noTr`, any measurable input map). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NoRank.Defs
 import TensorEngine.Proofs.Programs.NoRank.PLMoments
@@ -70,30 +69,5 @@ theorem momBdd_noTr (X : GenX.InMap) (hX : GenX.Meas X) (K : ℕ) (htr : ∀ k <
     rw [GenX.xin_gvarsT_stage mat tr X le_rfl k.isLt.le Ws]
     simp [ip, Stab.ms, sq]
   · exact absurd ((GenX.cls_eq_opp_iff mat tr).1 hc).2 (by simp [htr t (ht.trans k.isLt), htr k k.isLt])
-
-variable (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
-
-/-- No transposes, jointly pseudo-Lipschitz φ, ψ: bounded moments of every order. -/
-theorem momBdd_noTr_jointPL (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : ℕ) (htr : ∀ k < K, tr k = false) :
-    MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) := by
-  have hX := GenX.meas_xM σ hφ hψ
-  suffices h : ∀ J ≤ K, (∀ k < J, Stab.BddInProb fun n Ws =>
-      Stab.ms (GenX.xin (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) k)) ∧
-      MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n J Ws) from (h K le_rfl).2
-  intro J
-  induction J with
-  | zero =>
-      exact fun _ => ⟨fun k hk => absurd hk (Nat.not_lt_zero k),
-        momBdd_noTr mat tr _ hX 0 (fun k hk => absurd hk (Nat.not_lt_zero k)) fun k hk => absurd hk (Nat.not_lt_zero k)⟩
-  | succ J ih =>
-      intro hJ
-      obtain ⟨hin, hB⟩ := ih (Nat.le_of_succ_le hJ)
-      have hin' : ∀ k < J + 1, Stab.BddInProb fun n Ws =>
-          Stab.ms (GenX.xin (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) k) := by
-        intro k hk
-        rcases Nat.lt_succ_iff_lt_or_eq.1 hk with h | rfl
-        · exact hin k h
-        · exact tight_ms_xin hφ hψ hB
-      exact ⟨hin', momBdd_noTr mat tr _ hX (J + 1) (fun k hk => htr k (lt_of_lt_of_le hk hJ)) hin'⟩
 
 end TensorEngine.Programs.NoRank

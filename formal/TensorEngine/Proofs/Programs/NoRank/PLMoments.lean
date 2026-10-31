@@ -2,7 +2,7 @@
    array, the empirical moments m_b and the input mean squares ms(x̃^K) are bounded in probability (the polynomial
    growth of a pseudo-Lipschitz function against the moments of the rows). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.NoRank.Defs
+import TensorEngine.Proofs.Programs.NoRank.JointStab
 import TensorEngine.Proofs.Programs.General.X.MMom
 import TensorEngine.Proofs.Programs.Stability.Transfer
 import TensorEngine.Proofs.StableDegree.Moments.Alg
@@ -14,14 +14,6 @@ noncomputable section
 namespace TensorEngine.Programs.NoRank
 
 open Limits (PseudoLipschitz)
-
-lemma norm_append_le {a : ℕ} (m u : Fin a → ℝ) : ‖(Fin.append m u : Fin (a + a) → ℝ)‖ ≤ ‖m‖ + ‖u‖ := by
-  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => ?_
-  refine Fin.addCases (fun b => ?_) (fun c => ?_) i
-  · simp only [Fin.append_left]
-    exact (norm_le_pi_norm m b).trans (le_add_of_nonneg_right (norm_nonneg _))
-  · simp only [Fin.append_right]
-    exact (norm_le_pi_norm u c).trans (le_add_of_nonneg_left (norm_nonneg _))
 
 lemma norm_castLE_le {a c : ℕ} (h : a ≤ c) (v : Fin c → ℝ) : ‖fun d : Fin a => v (Fin.castLE h d)‖ ≤ ‖v‖ :=
   (pi_norm_le_iff_of_nonneg (norm_nonneg v)).2 fun _ => norm_le_pi_norm v _
