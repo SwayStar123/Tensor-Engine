@@ -5,16 +5,16 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-31 — Without rank stability the NETSOR⊤+ gap is bounded moments; TP3's NoRS proof does not close it
 
-For jointly pseudo-Lipschitz programs the master theorem at every test degree holds iff the executed G-vars have
-bounded empirical moments of every order (`netsor_moment_master_moments`); rank stability enters only through those
-moments. They hold when every rank-unstable use is unread by later opposite uses (`RankStableOpp`, so every program
-without transposes). Outside that class the term-wise route fails: a normalised vanishing Gram-Schmidt residual can
+For jointly pseudo-Lipschitz programs the master theorem at every test degree holds iff the executed G-vars have bounded
+empirical moments of every order (`netsor_moment_master_moments`); rank stability enters only through those moments.
+They hold when every rank-unstable use is unread by later opposite uses (`RankStableOpp`, so every program in one
+orientation per matrix). Outside that class the term-wise route fails: a normalised vanishing Gram-Schmidt residual can
 have unbounded higher moments (a tent of width |m − m*|: fourth moment ∝ n^(1/2)), while the G-vars' moments stay at
-their limits in numerics (four adversarial programs, n ≤ 8000; the spikes cancel across a span). TP3's
+their limits in numerics (the tent program of `tests/test_claims_no_rank.py`; the spikes cancel across a span). TP3's
 `thm:PLNetsorT+MasterTheoremNoRS` proof (proofs.tex 3869-3968) asserts lemma ADeltah without proof, conditioning on a
 vanishing set whose limit Gram is degenerate (coefficients E ∂Z^Δh/∂Z^v̄ with Z^v̄ = 0 are undefined), and cases 1-2
-condition on the core set though θ reads the vanishing set; line 3932's h¹ should be ĥ⁰/(‖ĥ⁰‖/√n). Belief: the
-theorem is true; status: open (todo item 4, (M1)+(M2)).
+condition on the core set though θ reads the vanishing set; line 3932's h¹ should be ĥ⁰/(‖ĥ⁰‖/√n). Belief: the theorem
+is true; status: open (todo item 4, (M1)+(M2)).
 
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 

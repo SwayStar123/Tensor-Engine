@@ -1,9 +1,9 @@
 # Done
-- **Task 40: NETSOR⊤+ moments without rank stability (2026-10-31; findings too).** For jointly PL φ, ψ every degree
-  ⇔ bounded empirical moments (`netsor_moment_master_moments`), which hold under `RankStableOpp`: all programs
-  without transposes, all rank-stable ones (`netsor_moment_master_rank_opp`); a witness with a transpose outside
-  `RankStableG`; the MsStab route at every degree given `MomBdd`; an exact moment-factor rewrite, which gives one μP
-  SGD step at every degree with act, act', ℓ' Lipschitz only (`netsor_mlp_sgd_step_all_degrees`). Open: todo item 4.
+- **Task 40: NETSOR⊤+ moments without rank stability (2026-10-31; findings too).** For jointly PL φ, ψ every degree ⇔
+  bounded empirical moments (`netsor_moment_master_moments`), which hold under `RankStableOpp`: all programs using each
+  matrix in one orientation, all rank-stable ones (`netsor_moment_master_rank_opp`); a witness with a transpose outside
+  `RankStableG`; the MsStab route at every degree given `MomBdd`; an exact moment-factor rewrite, which gives one μP SGD
+  step at every degree with act, act', ℓ' Lipschitz only (`netsor_mlp_sgd_step_all_degrees`). Open: todo item 4.
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:

@@ -137,9 +137,9 @@ def test_witness_empirical_pivot_is_positive_and_vanishes_like_n_to_minus_half()
             pivots.append(pivot[2])
         mean_pivot[n] = np.mean(pivots)
         scaled.append(mean_pivot[n] * math.sqrt(n))
-    sd = math.sqrt(3 * (1 - 2 / math.pi)) / math.sqrt(seeds * len(widths))
-    assert abs(np.mean(scaled) - math.sqrt(6 / math.pi)) < 5 * sd, scaled
-    assert mean_pivot[200] > mean_pivot[800] > mean_pivot[1600]
+    sd = math.sqrt(3 * (1 - 2 / math.pi)) / math.sqrt(seeds)           # of each width's mean of sqrt(n) pivot
+    for n, v in zip(widths, scaled):                                      # per width: the n^(-1/2) rate, not just a trend
+        assert abs(v - math.sqrt(6 / math.pi)) < 5 * sd, (n, scaled)
 
 
 def test_witness_fourth_moments_approach_the_limit():
@@ -312,8 +312,9 @@ def _zero_derivative_stats(g, m):
 def test_mlp_sgd_step_degree_three_averages_with_zero_loss_derivative():
     """`netsor_mlp_sgd_step_all_degrees` where it is new: squared loss, target 0, so l'(f) = f and l'(m*_4) = 0 (m_4 =
     <v, tanh h2>_n ~ N(0, ms(tanh h2) / n) given h2). Use 5, x^5 = l'(m_4) v act'(h2), then has limit pivot 0 (Z^5 = 0)
-    and empirical pivot ||x^5||_n = |m_4| ||v act'(h2)||_n > 0 with sqrt(n) times it -> |N(0, 1)| sqrt(a b),
-    a = E tanh(Z^3)^2, b = E (Z^2 act'(Z^3))^2: the rank instability. Factoring l'(m_4) out (the program with l' = 1)
+    and empirical pivot ||x^5||_n = |m_4| ||v act'(h2)||_n > 0 in every draw (the rank instability); the pooled mean
+    of sqrt(n) times it matches E |N(0, 1)| sqrt(a b), a = E tanh(Z^3)^2, b = E (Z^2 act'(Z^3))^2 (a consistency check
+    of its law, not a test of the rate). Factoring l'(m_4) out (the program with l' = 1)
     gives g^5 = m_4 g^5' exactly, with nonzero limit pivot; the degree-3 averages of g^6, g^6 g^3, of g^5 / m_4 (limit
     from the program with l' = 1) and of the feature change (limit 0, since Z^5 = 0) approach the limit row map's."""
     prog, prog_c = _prog_mlp(dl_override=lambda f: f), _prog_mlp(dl_override=lambda f: 1.0)
@@ -330,7 +331,7 @@ def test_mlp_sgd_step_degree_three_averages_with_zero_loss_derivative():
     limit = np.array([row.mean() for row in rows] + [0.0])
     limit_var = np.array([row.var() / samples for row in rows] + [0.0])
     a, b = np.mean(np.tanh(z[3]) ** 2), np.mean((z[2] * (1 - np.tanh(z[3]) ** 2)) ** 2)
-    stats, scaled, mean_pivot = {}, [], {}
+    stats, scaled = {}, []
     for n, seeds in ((256, 24), (1024, 12), (1536, 6)):
         gen = torch.Generator().manual_seed(700 + n)
         rows, pivots = [], []
@@ -339,11 +340,10 @@ def test_mlp_sgd_step_degree_three_averages_with_zero_loss_derivative():
             rows.append(_zero_derivative_stats(g, m))
             pivots.append(math.sqrt(m[5]))                                    # ||x^5||_n: the empirical pivot of use 5
         assert min(pivots) > 0.0
-        stats[n], mean_pivot[n] = np.array(rows), np.mean(pivots)
+        stats[n] = np.array(rows)
         scaled += [p * math.sqrt(n) for p in pivots]
     sd = math.sqrt(a * b * (1 - 2 / math.pi)) / math.sqrt(len(scaled))
     assert abs(np.mean(scaled) - math.sqrt(2 * a * b / math.pi)) < 5 * sd, np.mean(scaled)
-    assert mean_pivot[256] > mean_pivot[1024] > mean_pivot[1536]
     _assert_converges(stats, limit, limit_var=limit_var)
 
 

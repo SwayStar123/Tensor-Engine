@@ -96,6 +96,7 @@ NETSOR_MOMENT_MASTER_RANK_OPP = Claim(
                "prefix converges by the frozen comparison of `netsor_moment_master_moments`, then "
                "`Programs.cholRec_cvp_deg`). Not covered: a use with a zero limit pivot and a nonzero empirical pivot "
                "that a later opposite use reads (e.g. a backward input ℓ'(f) v act'(h) through Wᵀ with ℓ'(f*) = 0, "
+               "covered for one step by `netsor_mlp_sgd_step_all_degrees`, "
                "followed by W forward again); there a normalised vanishing residual can be spiky (numerics: its fourth "
                "moment grows with n while the G-vars' moments do not), so the termwise bound fails. "
                "`netsor_moment_factor_rewrite` moves a single moment factor past its matrix use, which helps only when "
@@ -155,7 +156,8 @@ Programs.GenX.JointPL Programs.GenX.NoRankWitness.wPhi ∧ Programs.GenX.JointPL
 
 NETSOR_MOMENT_STABLE_ALL_DEGREES = Claim(
     name="netsor_moment_stable_all_degrees",
-    used_by=("the mean-square stable (frozen-moment) route of `netsor_moment_master_stable` at every degree, for "
+    used_by=("the mean-square stable (frozen-moment) route of `netsor_moment_master_stable` at every degree given "
+             "MomBdd (so with one orientation per matrix), for "
              "nonlinearities that are not jointly pseudo-Lipschitz (moment-continuous coefficients)"),
     statement=(_PROGRAM + " (1) Every matrix used in one orientation only before K, ANY measurable input map X "
                "(moments, outer events): if every input's mean square ms(x̃^k), k < K, is bounded in probability then "
@@ -250,7 +252,7 @@ NETSOR_MLP_SGD_STEP_ALL_DEGREES = Claim(
                "every pseudo-Lipschitz average of every degree of the seven G-vars and every moment (the output after "
                "the step f' = m7) converge in probability to the limit row map values. Proof: factor ℓ'(m4) out of use "
                "5 (`netsor_moment_factor_rewrite`); in the rewritten program only uses 3 and 5 precede an opposite use, "
-               "and a zero limit pivot there forces act ≡ 0 (use 3) or act'(L*_33 t) = 0 for all t (use 5; act "
+               "and a zero limit pivot there forces act ≡ 0 (use 3) or act'(L*_33 t) = 0 for all t (use 5; act, act' "
                "continuous, Gaussian of full support), which makes the executed input exactly 0 at every width; so "
                "`RankStableOpp` holds and `netsor_moment_master_rank_opp` applies. One step: later steps add sums of "
                "moment-weighted terms, which the single-factor rewrite does not cover."),
