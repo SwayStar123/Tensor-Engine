@@ -233,6 +233,7 @@ end TensorEngine.Programs.GenX
 namespace TensorEngine.Programs.AdamNet.Net
 
 open GenX
+open Limits (PseudoLipschitz)
 
 variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] {net : Net Tag Mat Vec} {T : ℕ}
   {Of : net.OuterFns}
@@ -253,5 +254,143 @@ lemma inpM_star (hwf : net.WF) {k : ℕ} (hk : k < net.K T) (ζ : Fin (net.K T) 
   simp only [hk.le, ↓reduceDIte, one_mul]
   exact phiR_congr hwf hu fun i hi => idealZ_congr i (fun i' hi' => hu i' (hi'.trans hi))
     fun i' hi' => hm i' (lt_of_le_of_lt hi' hi)
+
+
+lemma uStar_eq_zG {j : ℕ} (hj : j < net.K T) (ζ : Fin (net.K T) → ℝ) :
+    net.uStar T Of ζ j = GenX.zG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.K T) (net.thStar T Of) ζ
+      ⟨j, hj⟩ := by
+  simp only [uStar, eg, hj, ↓reduceDIte]
+
+/-! ### Step-0 uses of one matrix -/
+
+section Uses
+
+variable (hreg : net.Reg) (hO : net.OuterPL Of)
+include hreg hO
+
+/-- **A forward use with no earlier transposed use is uncorrelated with what its forward uses do not move**
+    (step 0, `GenX.integral_mul_zG_eq_zero`). -/
+theorem integral_mul_use0 {b : Tag} {k : Mat} {e : RE Tag Vec} (hb : net.ins b = .fwd k e)
+    (hopp : ∀ b' e', net.ins b' = .bwd k e' → net.N.idx b < net.N.idx b')
+    {F : (Fin (net.K T) → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hF : PseudoLipschitz F L p)
+    (hupd : ∀ b' e', net.ins b' = .fwd k e' → ∀ ζ x,
+      F (Function.update ζ ⟨net.slot b' 0, slot_lt_K (Nat.zero_le T) b'⟩ x) = F ζ) :
+    ∫ ζ, F ζ * net.uStar T Of ζ (net.slot b 0) ∂(stdPi (net.K T)) = 0 := by
+  have hK := slot_lt_K (net := net) (Nat.zero_le T) b
+  have hφ := jointPL_idealPhi hreg hO
+  simp_rw [uStar_eq_zG hK]
+  refine integral_mul_zG_eq_zero (net.pMat T) net.pTr (fun _ => 1) (net.idealPsi Of) hφ hK (fun t ht hc => ?_) hF
+    (fun s hs hc ζ x => ?_)
+  · obtain ⟨hm, htr⟩ := (cls_eq_opp_iff _ _).1 hc
+    obtain ⟨a, e', rfl, hidx, ha⟩ := cls_use_below ht (ht.trans hK) (hm.trans (pMat_fwd T hb))
+    rcases ha with ⟨-, hat⟩ | ⟨ha, -⟩
+    · exact htr (hat.trans (pTr_fwd hb).symm)
+    · exact absurd (hopp a e' ha) (by omega)
+  · rcases hs.lt_or_eq with hs | rfl
+    · obtain ⟨hm, htr⟩ := (cls_eq_iff _ _).1 hc
+      obtain ⟨a, e', rfl, -, ha⟩ := cls_use_below hs (hs.trans hK) (hm.trans (pMat_fwd T hb))
+      rcases ha with ⟨ha, -⟩ | ⟨-, hat⟩
+      · exact hupd a e' ha ζ x
+      · exact absurd (htr.symm.trans hat) (by rw [pTr_fwd hb]; simp)
+    · exact hupd b e hb ζ x
+
+omit hreg hO in
+/-- **A combination of a function of distinct G-vars moves**: for distinct slots of nonzero pivot, a nonzero
+    coefficient vector d and a nonconstant g, ζ ↦ Σ_i d_i g(G-var_i(ζ)) is not constant (move the coordinate of the
+    last slot with d_i ≠ 0). -/
+theorem exists_ne_sum_uStar {ι : Type*} [Fintype ι] {s : ι → ℕ} (hs : Function.Injective s)
+    (hsK : ∀ i, s i < net.K T) (hpiv : ∀ i, GenX.pg (net.thStar T Of) 0 (s i) (s i) ≠ 0) {d : ι → ℝ}
+    (hd : ∃ i, d i ≠ 0) {g : ℝ → ℝ} (hg : ∀ y, ∃ y', g y' ≠ g y) :
+    ∃ ζ ζ' : Fin (net.K T) → ℝ, ∑ i, d i * g (net.uStar T Of ζ (s i)) ≠ ∑ i, d i * g (net.uStar T Of ζ' (s i)) := by
+  classical
+  obtain ⟨i₁, hi₁⟩ := hd
+  obtain ⟨i₀, hi₀, hmax⟩ := Finset.exists_max_image (univ.filter fun i => d i ≠ 0) s ⟨i₁, by simp [hi₁]⟩
+  have hd₀ : d i₀ ≠ 0 := (Finset.mem_filter.1 hi₀).2
+  set j : Fin (net.K T) := ⟨s i₀, hsK i₀⟩
+  set ζ : Fin (net.K T) → ℝ := 0
+  set y₀ := net.uStar T Of ζ (s i₀)
+  obtain ⟨y', hy'⟩ := hg y₀
+  set x := ζ j + (y' - y₀) / GenX.pg (net.thStar T Of) 0 (s i₀) (s i₀)
+  set ζ' := Function.update ζ j x
+  have hnew : net.uStar T Of ζ' (s i₀) = y' := by
+    rw [uStar_eq_zG (hsK i₀), zG_update_self, ← uStar_eq_zG (hsK i₀)]
+    simp only [x, y₀, add_sub_cancel_left]
+    field_simp [hpiv i₀]
+    ring
+  have hold : ∀ i, d i ≠ 0 → i ≠ i₀ → net.uStar T Of ζ' (s i) = net.uStar T Of ζ (s i) := fun i hi hne => by
+    have hle := hmax i (Finset.mem_filter.2 ⟨mem_univ _, hi⟩)
+    have hlt : s i < s i₀ := lt_of_le_of_ne hle fun h => hne (hs h)
+    refine uStar_prefix (fun c hc => ?_) hlt
+    show Function.update ζ j x c = ζ c
+    rw [Function.update_of_ne (fun h => by rw [h] at hc; exact lt_irrefl _ hc)]
+  refine ⟨ζ', ζ, fun h => ?_⟩
+  have hsub : ∑ i, d i * g (net.uStar T Of ζ' (s i)) - ∑ i, d i * g (net.uStar T Of ζ (s i))
+      = d i₀ * (g y' - g y₀) := by
+    rw [← sum_sub_distrib, sum_eq_single i₀ (fun i _ hne => ?_) (by simp), hnew]
+    · ring
+    · by_cases hi : d i = 0
+      · rw [hi, zero_mul, zero_mul, sub_self]
+      · rw [hold i hi hne, sub_self]
+  rw [h, sub_self] at hsub
+  exact mul_ne_zero hd₀ (sub_ne_zero.2 hy') hsub.symm
+
+/-- **Pivots of a family of forward uses from L² independence of their inputs**: if the step-0 forward uses of k
+    are F i on the inputs G i and every combination of the inputs with coefficient 1 at i has positive second moment,
+    the pivot of F i is nonzero. -/
+theorem pivot_use0_ne (hwf : net.WF) {k : Mat} {ι : Type*} [Fintype ι] {F : ι → Tag} {G : ι → RE Tag Vec}
+    (hF : ∀ i, net.ins (F i) = .fwd k (G i)) (hcls : ∀ b e, net.ins b = .fwd k e → ∃ i, b = F i)
+    (hind : ∀ i (w : ι → ℝ), w i = 1 → 0 < ∫ ζ, (∑ j, w j * net.reR (net.uStar T Of ζ) (net.zStar T Of ζ) 0 (G j))
+      ^ 2 ∂(stdPi (net.K T))) (i : ι) :
+    GenX.pg (net.thStar T Of) 0 (net.slot (F i) 0) (net.slot (F i) 0) ≠ 0 := by
+  classical
+  have hφ := jointPL_idealPhi hreg hO
+  have hK := slot_lt_K (net := net) (Nat.zero_le T) (F i)
+  set X : ι → (Fin (net.K T) → ℝ) → ℝ := fun j ζ => net.reR (net.uStar T Of ζ) (net.zStar T Of ζ) 0 (G j)
+  have hx : ∀ j, xStar (net.pMat T) net.pTr (fun _ => 1) (net.idealPsi Of) (φ := net.idealPhi Of) (net.K T)
+      (net.slot (F j) 0) = X j := fun j => funext fun ζ => by
+    rw [inpM_star hwf (slot_lt_K (Nat.zero_le T) _), phiR_fwd (hF j)]
+  -- the class members below a member are members
+  have hmem : ∀ {k' : ℕ}, k' ≤ net.slot (F i) 0 → cls (net.pMat T) net.pTr k' =
+      cls (net.pMat T) net.pTr (net.slot (F i) 0) → ∃ j, k' = net.slot (F j) 0 := fun {k'} hk hc => by
+    rcases hk.lt_or_eq with hk | rfl
+    · obtain ⟨hm, htr⟩ := (cls_eq_iff _ _).1 hc
+      obtain ⟨a, e', rfl, -, ha⟩ := cls_use_below hk (hk.trans hK) (hm.trans (pMat_fwd T (hF i)))
+      rcases ha with ⟨ha, -⟩ | ⟨-, hat⟩
+      · obtain ⟨j, rfl⟩ := hcls a e' ha
+        exact ⟨j, rfl⟩
+      · exact absurd (htr.symm.trans hat) (by rw [pTr_fwd (hF i)]; simp)
+    · exact ⟨i, rfl⟩
+  refine pivot_ne_of_span (net.pMat T) net.pTr (fun _ => 1) (net.idealPsi Of) hφ hK fun k' hk hc g hg => ?_
+  obtain ⟨j, rfl⟩ := hmem hk hc
+  -- the span of the earlier inputs: combinations with coefficient 0 at j
+  have hspan : ∀ g ∈ Submodule.span ℝ {f | ∃ s < net.slot (F j) 0, cls (net.pMat T) net.pTr s =
+      cls (net.pMat T) net.pTr (net.slot (F j) 0) ∧ f = xStar (net.pMat T) net.pTr (fun _ => 1) (net.idealPsi Of)
+        (φ := net.idealPhi Of) (net.K T) s}, ∃ w : ι → ℝ, w j = 0 ∧ g = ∑ j', w j' • X j' := by
+    intro g hg
+    induction hg using Submodule.span_induction with
+    | mem f hf =>
+        obtain ⟨s, hs, hcs, rfl⟩ := hf
+        obtain ⟨j', rfl⟩ := hmem (hs.le.trans hk) (hcs.trans hc)
+        refine ⟨Pi.single j' 1, ?_, ?_⟩
+        · have hne : j ≠ j' := fun h => by rw [h] at hs; exact lt_irrefl _ hs
+          simp [Pi.single_apply, hne]
+        · rw [hx j']
+          simp [Pi.single_apply]
+    | zero => exact ⟨0, rfl, by simp⟩
+    | add f f' _ _ hf hf' =>
+        obtain ⟨w, hw, rfl⟩ := hf
+        obtain ⟨w', hw', rfl⟩ := hf'
+        exact ⟨w + w', by simp [hw, hw'], by simp [add_smul, sum_add_distrib]⟩
+    | smul a f _ hf =>
+        obtain ⟨w, hw, rfl⟩ := hf
+        exact ⟨a • w, by simp [hw], by simp [smul_sum, smul_smul]⟩
+  obtain ⟨w, hw, rfl⟩ := hspan g hg
+  have hpos := hind j (Pi.single j 1 - w) (by simp [hw])
+  refine hpos.trans_eq (integral_congr_ae (Filter.Eventually.of_forall fun ζ => ?_))
+  rw [hx j]
+  simp only [Pi.sub_apply, sub_mul, sum_sub_distrib, Finset.sum_apply, Pi.smul_apply, smul_eq_mul, X,
+    Pi.single_apply, ite_mul, one_mul, zero_mul, sum_ite_eq', mem_univ, ↓reduceIte]
+
+end Uses
 
 end TensorEngine.Programs.AdamNet.Net
