@@ -179,11 +179,7 @@ class FeatureReduce(Primitive):
                                tol=0.3,
                                kwargs=(("ratios", (2, 8, 32)),
                                        ("base", {"in": 16, "width": 32, "groups": 2, "one": 1, "out": 8}),
-                                       ("seq", 4), ("batch", 4), ("seeds", 4)),
-                               expected=((('param', 'W_mean'),
-                                          "the reduced input makes this fixed-output gradient's finite-width slope slow"),
-                                         (('param', 'W_sum'),
-                                          "the reduced input makes this fixed-output gradient's finite-width slope slow")))
+                                       ("seq", 4), ("batch", 4), ("seeds", 4)))
 
 
 def conformance_graph():

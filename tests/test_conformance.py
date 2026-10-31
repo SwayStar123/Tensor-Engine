@@ -145,7 +145,7 @@ ORTHOGONAL_SLOW = ["gaussian", pytest.param("orthogonal", marks=pytest.mark.slow
 @pytest.mark.parametrize("opt", [ADAM, MUON, DUAL], ids=lambda o: o.name)
 def test_transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init", init_law=init_law)
+                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, init_law=init_law)
     # the head's per-step change approaches its width-independent limit only from below at these
     # small widths (as the MLP's W_out does, flat by width ~1000)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
@@ -254,15 +254,19 @@ def test_attention_sequence_gradients():
     keys' terms independent: CLT) and its training-scale value (coherent): at init dS correlates with k
     only through the shared input (relative size n^-1/2), so at d_model 64 the two parts cross near
     T ~ 64 and the slope sits in between."""
-    kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=3, positions=Mono.of(seq=1),
+    ratios = (1, 4, 16)
+    kwargs = dict(ratios=ratios, seq=16, batch=2, seeds=3, positions=Mono.of(seq=1),
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
-    training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
-    init = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
-    assert set(training) == set(init) == expected_quantities(attention_block())
+    init = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
+    assert set(init) == expected_quantities(attention_block())
+    training = derive_for(attention_block(), ADAM)
+    assert training.assumptions.gradient_scale == GradientScale.TRAINING
     for name in ("W_q", "W_k", "W_v"):
-        lo, hi, got = init[("grad", name)].engine, training[("grad", name)].engine, training[("grad", name)].measured
-        assert lo - 0.1 <= got <= hi + 0.1, (name, lo, got, hi)
-    assert abs(training[("forward", "scores")].error) < 0.2 and abs(training[("forward", "probs")].error) < 0.2
+        hi = float(np.polyfit(np.log(ratios), [math.log(training.grad[name].value(validate._ratios("seq", r)))
+                                               for r in ratios], 1)[0])
+        lo, got = init[("grad", name)].engine, init[("grad", name)].measured
+        assert lo < hi and lo - 0.1 <= got <= hi + 0.1, (name, lo, got, hi)
+    assert abs(init[("forward", "scores")].error) < 0.2 and abs(init[("forward", "probs")].error) < 0.2
 
 
 def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_solve():
@@ -277,7 +281,7 @@ def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_so
     assert reading.params["W_q"].grad != derive_for(graph, ADAM, init).params["W_q"].grad
     ratios = (1, 2, 4)
     checks = conformance(graph, ADAM, "width", ratios=ratios, base={"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8},
-                         batch=1, seq=4, seeds=1, derivation=shipped, gradient_scale="init")
+                         batch=1, seq=4, seeds=1, derivation=shipped)
 
     def slope(m):
         return float(np.polyfit(np.log(ratios), [math.log(m.value(validate._ratios("width", r))) for r in ratios], 1)[0])
@@ -285,6 +289,29 @@ def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_so
     for name, p in reading.params.items():
         assert got["grad", name] == pytest.approx(slope(reading.grad[name]))
         assert got["param", name] == pytest.approx(slope(parameterize(shipped, ADAM)[name].multiplier + p.grad))
+
+
+@pytest.mark.parametrize("step", [1, 2])
+def test_gradients_are_read_at_the_step_they_are_measured_at(monkeypatch, step):
+    """The gradients taken for step 1 are the init reading's (independent terms), from step 2 on the training
+    reading's. The mix weights' gradient sums the mixed values' terms: n^-1/2 at init, 1 in training."""
+    from tensor_engine.primitives.mix import _conformance_graph
+    graph, ratios = _conformance_graph(), (1, 2, 4)
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    data = {r: {("grad", "weights"): [1.0], ("param", "W_w"): [1.0]} for r in ratios}
+    monkeypatch.setattr(validate, "measure_seeds", lambda *args, **kwargs: (derivation, rules, data))
+    got = {c.quantity: c.engine for c in conformance(graph, ADAM, "width", ratios=ratios, step=step)}
+
+    def slope(m):
+        return np.polyfit(np.log(ratios), [math.log(m.value(validate._ratios("width", r))) for r in ratios], 1)[0]
+    readings = {scale: _evaluate(graph, derivation.scales, replace(derivation.assumptions, gradient_scale=scale),
+                                 derivation.evaluated_factors) for scale in GradientScale}
+    slopes = {scale: {"grad": slope(r.grad["weights"]), "param": slope(rules["W_w"].multiplier + r.params["W_w"].grad)}
+              for scale, r in readings.items()}
+    assert slopes[GradientScale.INIT] == pytest.approx({"grad": -0.5, "param": -0.5})
+    assert slopes[GradientScale.TRAINING] == pytest.approx({"grad": 0, "param": 0})
+    assert got == pytest.approx(slopes[GradientScale.INIT if step == 1 else GradientScale.TRAINING])
 
 
 # ----- the measurement must not drop or hide a quantity ---------------------------------------------------------------
@@ -425,7 +452,7 @@ def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_n
 def _block_reference(graph, d, axis, ratios, keys, base, base_depth):
     """The engine slopes `_checks` compares ``keys`` with, from stand-in measurements."""
     data = {r: {key: [float(r)] for key in keys} for r in ratios}
-    checks = validate._checks(graph, d, parameterize(d, ADAM), axis, ratios, data, d.assumptions.gradient_scale,
+    checks = validate._checks(graph, d, parameterize(d, ADAM), axis, ratios, data, before=1, through=2,  # training
                               positions=Mono(), seq=4, blocks=validate._graph_blocks(graph, axis, base, base_depth))
     return {(c.quantity, c.name): c.engine for c in checks}
 

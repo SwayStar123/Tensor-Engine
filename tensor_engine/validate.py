@@ -26,7 +26,7 @@ import torch
 import torch.nn.functional as F
 
 from .assumptions import GradientScale
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, mono_max
 from .init_law import InitLaw
 from .onset import first_block_null, first_block_null_tensors, forward_sweep, onset
 from .primitives import of
@@ -127,7 +127,7 @@ class ConformanceCase:
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
     holds no torch objects), with a tolerance on |measured - engine| and the known, explained deviations
     (``expected``: {(quantity, tensor or parameter name): reason}, or {(axis, quantity, name): reason} for a deviation
-    along one axis only). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
+    along one axis only). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds, step, ...)."""
     graph: object                                   # () -> Graph
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
@@ -340,8 +340,7 @@ def measure_seeds(graph, optimizer, axis: str, ratios, base: dict, base_depth: d
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
-                base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
-                **kwargs) -> list[Check]:
+                base_depth: dict | None = None, **kwargs) -> list[Check]:
     """Compare engine exponents with measured GraphModel slopes along one axis.
 
     Args:
@@ -351,24 +350,22 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
         ratios: At least three scale ratios used for slope fitting.
         base: Base sizes for width-like dimensions.
         base_depth: Base sizes for depth axes.
-        gradient_scale: Init-independent or training-correlated gradient assumption.
         **kwargs: CPU measurement options accepted by :func:`measure`.
 
     Returns:
         A check for every measured tensor and parameter quantity.
 
     Assumptions:
-        Measurements execute :class:`torch_model.GraphModel`; comparison uses the
-        graph's primitive rules and the explicitly selected gradient-scale assumption.
+        Measurements execute :class:`torch_model.GraphModel`; comparison uses the graph's primitive rules, each
+        quantity read at the step it is measured at (`_reading`).
 
-    Gradients are measured at init. ``gradient_scale="init"`` compares them with the engine's init-scale
-    gradients (sums over independent terms, CLT), read off the shipped scales; the default "training" scale assumes
-    training has correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded
-    literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
-    can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
+    Stream starts are recorded literally, whereas onset models a typical layer including earlier residual updates:
+    freezing the stream input can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data = measure_seeds(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
-    return _checks(graph, d, rules, axis, ratios, data, gradient_scale, positions=kwargs.get("positions", ONE),
-                   seq=kwargs.get("seq", 16), blocks=_graph_blocks(graph, axis, base, base_depth or {}))
+    step = kwargs.get("step", 1)
+    return _checks(graph, d, rules, axis, ratios, data, before=step - 1, through=step,
+                   positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", 16),
+                   blocks=_graph_blocks(graph, axis, base, base_depth or {}))
 
 
 def _graph_blocks(graph, axis: str, base: dict, base_depth: dict) -> dict:
@@ -381,11 +378,28 @@ def _graph_blocks(graph, axis: str, base: dict, base_depth: dict) -> dict:
             **{("param", p): count(s) for p, s in params.items()}}
 
 
-def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, seq, blocks) -> list[Check]:
+def _reading(graph, d: Derivation, step: int) -> Derivation:
+    """The engine's reading of optimizer step ``step``: its gradients (taken at theta_{step-1}) and the change it makes.
+    Before any update a gradient's sums over independent terms add like independent ones (`GradientScale.INIT`, CLT);
+    that training correlates them (`GradientScale.TRAINING`) needs an update to have happened, so it is read from step
+    2 on. The update's size is each rule's mu in either reading: the step is sign-like, as at ``BASE_EPS``. Where the
+    init-scale gradient sits below eps, Adam's first step is eps-damped instead (`damping`); whether it does at a
+    measured size is set by the gradient's constant against eps's, which the exponents do not carry. The derivation's
+    `assumptions.propagation` fixed point is kept (as solve.py, damping.py)."""
+    scale = GradientScale.INIT if step == 1 else GradientScale.TRAINING
+    if scale == d.assumptions.gradient_scale:
+        return d
+    return _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=scale), d.evaluated_factors)
+
+
+def _checks(graph, d, rules, axis, ratios, data, *, before: int, through: int, positions, seq,
+            blocks) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: [value per seed]}}) and compare them with a derivation (shared by
-    both torch executors). ``blocks``: ("tensor" | "param", name) -> its number of blocks at a ratio, for the
-    quantities of a stream's repeated block, measured as an RMS over its blocks and compared with the engine's RMS over
-    them (`_block_average`): the first block has no earlier block's write upstream and may read identical copies, the
+    both torch executors). Forward, grad and param are measured at theta_``before`` and read at step ``before`` + 1;
+    delta is the change made by steps ``before`` + 1 .. ``through``, the largest of their readings' (`_reading`).
+    ``blocks``: ("tensor" | "param", name) -> its number of blocks at a ratio, for the quantities of a stream's
+    repeated block, measured as an RMS over its blocks and compared with the engine's RMS over them
+    (`_block_average`): the first block has no earlier block's write upstream and may read identical copies, the
     others are typical. The stream tensor itself is compared with the typical prediction: the executors record it
     differently (`GraphModel` once at the first block's input, a module at each block's end) and a history stack's
     tensor is not what either records."""
@@ -394,11 +408,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, s
         if set(data[ratio]) != keys:
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
-    grads = d
-    # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, damping.py)
-    if gradient_scale != d.assumptions.gradient_scale:
-        grads = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
-                          d.evaluated_factors)
+    grads = _reading(graph, d, before + 1)
+    # the steps' readings: step 1's, and the training one if a later step is among them
+    changes = [_reading(graph, d, step) for step in {before + 1, max(before + 1, min(through, 2))}]
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
@@ -428,7 +440,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, s
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":
-            m = d.delta.get(name)
+            m = mono_max(v for c in changes if (v := c.delta.get(name)) is not None)
         else:
             r = grads.params.get(name)
             m = None if r is None else rules[name].multiplier + r.grad
@@ -712,7 +724,6 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios: Sequence[float] | Mapping[str, Sequence[float]] = DEFAULT_RATIOS, *,
                        base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, steps: int = 1, device="cpu",
-                       gradient_scale: GradientScale | str = GradientScale.TRAINING,
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
@@ -720,14 +731,16 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     ``ratios``: size ratios of every axis, or a mapping of the axes that differ (the rest use ``DEFAULT_RATIOS``);
     a stack needs at least 2 blocks, e.g. ``{"depth": (2, 4, 8)}``, and sits at its smallest size while another axis is
     measured. The first block of any stack has no in-stack update upstream: an O(1/L) share of the layer average
-    (L = 2, 4, 8), up to about half of the 0.4 tolerance.
-    Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
-    comparison uses a one-step prediction. Top-k selections (keys, routes) are held fixed through the measured passes
+    (L = 2, 4, 8), up to about half of the 0.4 tolerance, which the engine's block-averaged reference includes.
+    Probes run in eval mode; steps run in training mode. Forward, gradients and parameter gradients are measured
+    before the first step and delta after all ``steps`` (cumulative), each compared with the engine's reading of the
+    steps it spans (`_checks`). Top-k selections (keys, routes) are held fixed through the measured passes
     (`HeldSelection`). A stack's quantities are averaged over its blocks and compared with the engine's average over
-    them, whose first block has no earlier block's write upstream (`_checks`). A fused op's internals (SDPA scores, a
-    broadcast matmul operand) are measured on its reference path (`fused_reference`): the measured passes execute it,
-    forward and backward, checked equal to the fused op in float64 at each pass (value and one random-cotangent
-    vector-Jacobian product). Quantities neither an FX node nor a reference observes (``Traced.unobservable``: SDPA with dropout, nn.MultiheadAttention's scores) fail
+    them, whose first block has no earlier block's write upstream. A fused op's internals (SDPA scores, a
+    broadcast matmul operand) are measured on its reference path (`fused_reference`): the measured passes execute
+    it, forward and backward, checked equal to the fused op in float64 at each pass (value and one random-cotangent
+    vector-Jacobian product). Quantities neither an FX node nor a reference observes (``Traced.unobservable``: SDPA
+    with dropout, nn.MultiheadAttention's scores) fail
     explicitly, or with ``allow_unobservable`` are listed in the result's ``unobservable``; any other missing quantity
     always fails. ``init_law``: how `Traced.init_` draws the random parameters.
     """
@@ -767,7 +780,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
                                base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device,
                                stack_sizes=stack_sizes, init_law=init_law)
-        result[axis] = _checks(traced.graph, derivation, rules, axis, executed, data, gradient_scale,
+        result[axis] = _checks(traced.graph, derivation, rules, axis, executed, data, before=0, through=steps,
                                positions=ONE, seq=16, blocks=_module_blocks(traced, axis, stack_sizes))
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
         missing = expected - got

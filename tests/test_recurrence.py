@@ -403,7 +403,7 @@ def test_heads_regime_conforms(opt):
     per-step-change slope within 0.2 of the engine (measured with no exceptions)."""
     checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", ratios=(1, 4, 16),
                          base={"in": 16, "d": 64, "heads": 4, "dk": 16, "dv": 16, "hv": 64, "out": 16},
-                         batch=1, seq=16, seeds=3, gradient_scale="init")
+                         batch=1, seq=16, seeds=3)
     assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False))
     assert [str(c) for c in checks if c.exceeds(0.2)] == []
 
@@ -419,7 +419,7 @@ def _sequence_checks(memory, erase, decay=True):
     o = g.delta_rule(q, k, v, a, beta, "o", memory=memory, erase=erase)
     g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
     kwargs = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
-                  batch=1, seq=8, seeds=3, positions=Mono.of(seq=1), gradient_scale="init")
+                  batch=1, seq=8, seeds=3, positions=Mono.of(seq=1))
     checks = conformance(g, ADAM, "seq", **kwargs)
     assert measured(checks) == expected_quantities(g)
     return {(c.quantity, c.name): c for c in checks}
@@ -455,7 +455,7 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
         return g
 
     kwargs = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
-                  batch=1, seq=8, seeds=3, positions=Mono.of(seq=1), gradient_scale="init")
+                  batch=1, seq=8, seeds=3, positions=Mono.of(seq=1))
     pure = derive_for(graph(), ADAM, Assumptions(desiderata=()))
     default = derive_for(graph(), ADAM)
     assert pure.params["W_v"].sigma.get("seq") == -1 and default.params["W_v"].sigma.get("seq") == -2
