@@ -723,8 +723,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          whether 1a.1 should check gradients at the init reading is the user's decision;
        - mHC: copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0 while the measured one is second order
          in the copy deviations (≈ L^-2, n^-1.5); the init reading's stream-gradient independence fails for a stream read
-         only through norms (its radial gradient is a depth sum of later write terms); declare RMSNorm's `SCALE`
-         invariance so onset predicts the first block's zeros;
+         only through norms (its radial gradient is a depth sum of later write terms); the read gates' finite-depth
+         residue at 2 blocks (local slope ≈ -1.5 from 2 to 4 blocks, -2 after; findings 2026-10-31) stays in the depth fit;
        - `Route.delta` sums the k members' changes aligned (`_ROUTE_ALIGNED`); along granularity they add as √k
          (`test_granularity_conformance` pins -0.47). Fix (task 37, `docs/cloud_leads/37.md`): aligned gain only for the
          members' shared (coherent) part, √k for the rest, `max(w + coherent + k, w + whole + k/2)`; needs the SIGN /

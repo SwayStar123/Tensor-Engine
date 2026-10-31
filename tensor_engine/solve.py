@@ -2742,6 +2742,21 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> tupl
             {t.name: v for t, v in grad.items()}, param_grads)
 
 
+def first_block_change(d: Derivation) -> dict[str, Mono | None]:
+    """Each tensor's change per step under ``d`` in the first block of its stream (only a block's tensors mean it): one
+    forward sweep in which a stream start carries its input's change alone (no earlier block has written into it), at
+    exact copies."""
+    graph = d.graph
+    ctx = _EvalContext(graph, d.assumptions, d.evaluated_factors)
+    ctx.deviations = {(t, f.axis): ONE if t.producer is None else None
+                      for f in copies.flows(graph) for t in graph.tensors.values() if t.name in f.tensors}
+    ctx.weak_params = _unattained_gradients(graph, d.assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
+    _, change, _ = _propagate(graph, d.scales, ctx, {}, forward=d.forward)
+    if ctx.issues:
+        raise DerivationError("invalid first-block state: " + "; ".join(ctx.issues))
+    return {t.name: mono_max(v for v in change[t].values() if v is not None) for t in graph.tensors.values()}
+
+
 def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
     """Parameter name -> the gain of the sum over layers of its gradient, for a weight shared by every layer of a depth-tied
     block (`Assumptions.depth_tied`): the L layers' contributions g_l x_l^T read the same weights and near-identical inputs,

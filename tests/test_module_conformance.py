@@ -1,9 +1,10 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
 import math
 from dataclasses import replace
-from functools import partial
+from functools import cache, partial
 from types import MethodType, SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -15,9 +16,13 @@ from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, P
                                            matmul, sdpa, usable_roles)
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.onset import first_block_null, first_block_null_tensors
+from tensor_engine.primitives.mix import mix
+from tensor_engine.torch_ops import hyper_residual
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _aggregate,
-                                    _change, _ModuleRecorder, _module_measure, _node_positions, _rms,
-                                    expected_quantities, measured, module_conformance)
+                                    _change, _checks, _ModuleRecorder, _module_blocks, _module_measure, _node_positions,
+                                    _rms, expected_quantities, measured, module_conformance)
+from experiments.models.deepseek import STREAMS, Collapse, HyperConnection
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -1032,3 +1037,75 @@ def test_module_conformance_measures_the_change_of_window_and_top_k_masked_score
     # the slope of the RMS change over the visible entries is the engine's exponent (0), within the gate's tolerance;
     # a change that is zero (or NaN) has no finite slope
     assert all(math.isfinite(check.measured) and not check.exceeds(0.4) for check in deltas), [str(c) for c in deltas]
+
+
+class MHCBlock(nn.Module):
+    """One mHC sublayer with the release DeepSeek replica's hyper-connection around a ReLU MLP."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.hc, self.norm = HyperConnection(STREAMS, width), nn.RMSNorm(width)
+        self.up, self.down = nn.Linear(width, 2 * width, bias=False), nn.Linear(2 * width, width, bias=False)
+
+    def forward(self, X):
+        pre, post, mixing = self.hc(X)
+        return hyper_residual(X, mixing, post, self.down(torch.relu(self.up(self.norm(mix(pre, X))))))
+
+
+class MHCStack(nn.Module):
+    def __init__(self, width, depth):
+        super().__init__()
+        self.embed = nn.Embedding(32, width)
+        self.blocks = nn.ModuleList(MHCBlock(width) for _ in range(depth))
+        self.collapse, self.norm, self.head = Collapse(width), nn.RMSNorm(width), nn.Linear(width, 32, bias=False)
+
+    def forward(self, idx):
+        X = self.embed(idx).unsqueeze(2).expand(-1, -1, STREAMS, -1)
+        for block in self.blocks:
+            X = block(X)
+        return self.head(self.norm(self.collapse(X)))
+
+
+MHC_EXAMPLE = lambda model: (torch.randint(0, 32, (2, 8)),)  # noqa: E731
+
+
+@cache
+def _mhc_case():
+    traced = trace(MHCStack, MHC_EXAMPLE, None, {"idx": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
+    derivation = derive(traced.graph)
+    return traced, derivation, parameterize(derivation, ADAM)
+
+
+def test_the_first_mhc_blocks_read_gate_gradients_are_the_executed_zeros_onset_predicts():
+    """The first mHC block reads identical copies of the embedding and its read only through RMSNorm, so its read gate's
+    gradients are zero up to the norm's eps (float64: below 1e-9 of the second block's), as `onset` predicts from the
+    norm's `SCALE` invariance and the mix of identical copies; the second block's and the write gate's are not."""
+    traced = _mhc_case()[0]
+    assert first_block_null(traced.graph) == {"blocks.0.hc.alpha_pre", "blocks.0.hc.base_pre"}
+    assert {"getitem_2", "mul", "blocks.0.hc.base_pre", "sigmoid", "add_1"} == first_block_null_tensors(traced.graph)
+    torch.manual_seed(0)
+    model = MHCStack(16, 2).double()
+    F.cross_entropy(model(*MHC_EXAMPLE(model)).flatten(0, 1), torch.randint(0, 32, (16,))).backward()
+    for name in ("alpha_pre", "base_pre", "alpha_post", "base_post"):
+        first, second = (getattr(block.hc, name).grad.abs().max().item() for block in model.blocks)
+        assert (first <= 1e-9 * second) is name.endswith("pre") and second > 0
+
+
+def test_the_module_reference_of_a_first_block_zero_is_the_rms_over_the_stacks_blocks():
+    """The engine's reference for a stack quantity is its RMS over the measured blocks (`validate._block_average`): a
+    gradient zero in the first block gives sqrt((L - 1) / L) of the typical block's."""
+    traced, derivation, rules = _mhc_case()
+    ratios = (2.0, 4.0, 8.0)
+    blocks = _module_blocks(traced, "depth", {"depth": 2})
+    keys = [("param", "blocks.0.hc.alpha_pre"), ("grad", "sigmoid"), ("param", "blocks.0.hc.alpha_post")]
+    data = {r: {key: [r] for key in keys} for r in ratios}
+    engine = {(c.quantity, c.name): c.engine for c in _checks(traced.graph, derivation, rules, "depth", ratios, data,
+                                                               "training", positions=Mono(), seq=16, blocks=blocks)}
+    L = np.array(ratios)
+    zero_first = float(np.polyfit(np.log(L), np.log(np.sqrt((L - 1) / L) / L ** 2), 1)[0])
+    assert derivation.grad["sigmoid"] == Mono.of(depth=-2)
+    assert engine["param", "blocks.0.hc.alpha_pre"] == pytest.approx(zero_first)
+    assert engine["grad", "sigmoid"] == pytest.approx(zero_first)
+    assert engine["param", "blocks.0.hc.alpha_post"] == pytest.approx(-1.0)
+    assert [blocks["param", "blocks.0.hc.alpha_pre"](r) for r in ratios] == [2, 4, 8]
+    assert ("tensor", "blocks.stream") not in blocks

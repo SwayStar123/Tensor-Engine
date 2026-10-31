@@ -498,3 +498,32 @@ def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(rando
     on = nd.onset(conformance_graph(random_biases=random_biases, eps=eps))
     assert on.first_block_null == {"W_pre", "S_pre"} | ({"W_res", "S_res"} if eps == 0 else set())
     assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))
+
+
+@pytest.mark.parametrize("random_biases", [False, True])
+def test_the_predicted_first_block_null_gradients_are_the_executed_first_layer_zeros(random_biases):
+    """`first_block_null` and `first_block_null_tensors` are exactly the parameters and block tensors whose float64
+    gradient is zero (up to the norms' eps 1e-12) in the first of three layers and not in the later ones, at exact column
+    sums. The Sinkhorn output B is not: its gradient keeps the part constant over the sources that the sums annihilate."""
+    import torch
+    from tensor_engine.onset import first_block_null, first_block_null_tensors
+    from tensor_engine.parameterize import parameterize
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.torch_model import GraphModel, Shape
+    graph = conformance_graph(random_biases=random_biases)
+    d = derive_for(graph, ADAM, init_independent_of=())
+    torch.manual_seed(0)
+    shape = Shape({"vocab": 16, "d": 16, "n": 4, "d_ff": 32}, {"width": 1.0, "depth": 1.0}, {"stream": 3})
+    model = GraphModel(graph, d, parameterize(d, ADAM), shape).double()
+    tokens = torch.nn.functional.one_hot(torch.randint(0, 16, (2, 4)), 16).double()
+    logits, recorded = model(None, record=True, retain_grad=True, inputs={"tokens": tokens})
+    torch.nn.functional.cross_entropy(logits[0].flatten(0, 1), torch.randint(0, 16, (8,))).backward()
+
+    def first_zero(grads):
+        return grads[0].abs().max().item() <= 1e-9 * max(g.abs().max().item() for g in grads[1:])
+    tensors = {name for name, xs in recorded.items()
+               if len(xs) == 3 and xs[0].grad is not None and first_zero([x.grad for x in xs])}
+    params = {name for name in graph.params if f"{name}__2" in model.params
+              and first_zero([model.params[f"{name}__{layer}"].grad for layer in range(3)])}
+    assert tensors == first_block_null_tensors(graph) == {"A", "W_pre", "S_pre", "W_res", "S_res"}
+    assert params == first_block_null(graph)

@@ -319,3 +319,10 @@ array element when any trainer exits with the checkpoint code.
   measurement error fails. Each check reports its slope's standard error: 3 seeds do not resolve DeepSeek's scalar mHC
   gates. CPU result of `coord.py`'s conformance call: Llama passes; DeepSeek fails (findings 2026-10-30,
   "Release-model conformance").
+- 2026-10-31, before any stage ran: gate 1a.1's `module_conformance` compares a stack quantity, measured as the RMS
+  over the stack's blocks, with the engine's RMS over the same blocks instead of its typical block. Derivation: the
+  measured mean square over L blocks is (f² + (L − 1) t²) / L, with f the first block's prediction (no earlier block's
+  write upstream, `solve.first_block_change`; zero for a gradient onset nulls there by copy symmetry,
+  `onset.first_block_null`) and t the typical block's, their O(1) constants taken equal. A first-block zero gives
+  √((L − 1) / L) t: +0.20 in slope over 2 / 4 / 8 blocks (DeepSeek's first read gate). Tolerance and pass rule unchanged
+  (findings 2026-10-31).
