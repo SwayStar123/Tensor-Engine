@@ -30,10 +30,11 @@ For each, the execution golden was checked on the Windows reference machine (tra
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
 | #50 | 31 | cited trained-network theorems tied to rules | self-check done (head 152600c5); train 5 |
 | #51 | 32 | TP Master Theorem part 2 (stacked on #35) | lead self-check; train 5 after #54 |
-| #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | lead self-check; train 5; DUAL tied-lr decision |
+| #52 | 30 | Modula superset (DUAL tied, tangent steps, certificate exponents) | reviewed, fix round done (head 5ec70f85); tied lr ∝ n accepted; train 5 |
 | #53 | 35 | CPU transfer evidence (HF Llama, ViT) | lead self-check (de-confounded follow-up, release μP arm fix); train 5 |
 | #40, #41 | 15, 16 | Newton–Schulz linear branch; precision theory | tasks still running |
-| #56 | 22 | attention first-step statistics under masks | original lead crashed; finishing lead running |
+| #56 | 22 | attention first-step statistics under masks | original lead crashed; finished; lead self-check |
+| #57 | 27 | frontend reach 2 (torch top-k MoE, tables, T5 bias, Conv1d) | lead self-check (needs full-suite evidence) |
 
 Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
