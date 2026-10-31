@@ -1943,7 +1943,7 @@ K d entries it scales, O(K), against O(sqrt K) target noise). `step_constants.po
 K = 1 (over-predicted: there the population part is not dominant); without the init-sign part 0.86 / 0.54 and 0.83 / 0.47; per coordinate 1.10-1.27. Only lerp's rule supplies the input-correlated part; the measurement (W_b of the same
 graph, and 30-95% of most GPT gradients) shows it is general, so every primitive would need its output energy's derivative.
 
-**Target law as a structural input.** `assumptions.DataLaw(tokens, targets)` (`from_counts`, `markov`, `entropy`, `sample`): with the byte unigram law of this repository's text the equal-aligned-step constants of Adam predict the
+**Target law as a structural input.** `assumptions.DataLaw(tokens, targets)` (`from_counts`): with the byte unigram law of this repository's text the equal-aligned-step constants of Adam predict the
 measured text gains to 0.2 octave (lookup) and 0.3 (vector) (random targets were off by 2.0 and 0.9); the readout is 1.3 off.
 
 **What failed or is open.** (a) Muon / HyperP class 0.70-0.91 at d 64-256; W_v1 / W_o1 over-predicted 1.3-1.7 (Adam), W_k under 0.7-0.85. (b) The covariance spectra of activations and backward signals are a probe-measured
