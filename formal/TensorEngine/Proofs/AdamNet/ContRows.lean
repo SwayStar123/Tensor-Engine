@@ -154,7 +154,7 @@ lemma rowVal_mom {a : Tag} {e e' : RE Tag Vec} (h : net.ins a = .mom e e') (fb m
   simp only [h]
 
 omit [Fintype Vec] in
-lemma rowVal_row' {a : Tag} {e : RE Tag Vec} (h : net.ins a = .row e) (fb m : Tag → ℝ) (w : Vec → ℝ) :
+lemma rowVal_row_guard {a : Tag} {e : RE Tag Vec} (h : net.ins a = .row e) (fb m : Tag → ℝ) (w : Vec → ℝ) :
     net.rowVal fb m w a = e.eval (fun b => if _h : net.N.rk b < net.N.rk a then net.rowVal fb m w b else 0) m w := by
   rw [rowVal]
   simp only [h]
@@ -170,7 +170,7 @@ lemma genPL_rowVal_gen (hreg : net.Reg) (t : ℕ) (hfb : ∀ b, GenPL fun u z =>
     exact hfb a
   · simp only [rowVal_use (Or.inr hI)]
     exact hfb a
-  · simp only [rowVal_row' hI]
+  · simp only [rowVal_row_guard hI]
     have he := hreg.ins a
     rw [hI] at he
     refine genPL_eval (bdd := net.Bdd) (fun b => ?_) (fun b => genPL_momR t b) hw e he
@@ -349,7 +349,7 @@ lemma close_rowVal_gen (hreg : net.Reg) (hwf : net.WF) (hL : RowsLLN GenPL A' Z'
     exact hfb a ha
   · simp only [rowVal_use (Or.inr hI)]
     exact hfb a ha
-  · simp only [rowVal_row' hI]
+  · simp only [rowVal_row_guard hI]
     have he := hreg.ins a
     have hR := hwf a
     rw [hI] at he hR

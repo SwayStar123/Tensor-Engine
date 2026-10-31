@@ -1,13 +1,13 @@
-/- The executed AdamNet program at learning rates η_n → η₀ against the frozen ideal program at η₀ (`Close.lean`,
+/- The executed AdamNet program at learning rates η_n → η₀ against the frozen ideal program at η₀ (`Close.lean` and
    `Limit.lean` for a sequence of learning rates).
 
    At width n the executed program is that of `net.scaleLr (η n)` (`Xseq`). Its event rows carry η n at slot K, past
-   the horizon (`sZ`), the frozen program's carry η₀ (`iZ`); the row functionals read the learning rate there
-   (`rdLr`, clamped to a bound Λ of the sequence), so both programs share one family of row functionals, whose
-   calculus is `ContRows.lean`, and the learning rate is a pair of close random scalars (`lrScl`). The closeness
-   induction of `Limit.lean` then runs unchanged (`sgood_all`): every executed column, event and moment is close to
-   the frozen one at η₀. Hence the executed moments converge to the limit moments at η₀ (`mE_seq`), so do the
-   degree-1 averages of row expressions (`avg_seq`) and the mean square of the own-update direction (`own_seq`). -/
+   the horizon (`seqZ`), the frozen program's carry η₀ (`frzZ`); the row functionals read the learning rate there
+   (`rdLr`, clamped to a bound Λ of the sequence), so both programs share one family of row functionals (calculus:
+   `ContRows.lean`) and the learning rate is a pair of close random scalars (`lrScl`). The closeness induction of
+   `Limit.lean` then runs as before (`sgood_all`): every executed column, event and moment is close to the frozen one
+   at η₀. Hence the executed moments converge to the limit moments at η₀ (`mE_seq`), and so do the mean square of the
+   own-update direction of a matrix (`own_seq`) and the averages of that of vector parameters (`vdir_seq`). -/
 import TensorEngine.Proofs.AdamNet.ContRows
 import TensorEngine.Proofs.AdamNet.Own
 import TensorEngine.Proofs.StableDegree.Domination
@@ -65,7 +65,8 @@ namespace Net
 
 variable (T : ℕ) (Λ : ℝ) (η : ℕ → ℝ) (η₀ : ℝ)
 
-/-- The learning rate read from an event row: its entry at slot K (past the horizon), clamped to [-Λ, Λ]. -/
+/-- The learning rate read from an event row: its entry at slot K (past the horizon), clamped to [-Λ, Λ] so that the
+    constant-init vector parameters stay bounded functionals (`bdd_svparR`). -/
 def rdLr (z : ℕ → ℝ) : ℝ := max (-Λ) (min Λ (z (net.K T)))
 
 /-- An event row with the learning rate c written at slot K. -/
@@ -134,16 +135,31 @@ end Lr
 
 section Bridge
 
-variable {c : ℝ} (hc : |c| ≤ Λ) (u z : ℕ → ℝ)
-include hc
+variable {c : ℝ} (u z : ℕ → ℝ)
 
 omit [Fintype Mat] in
-lemma reR_putLr {t : ℕ} (ht : t ≤ T) (e : RE Tag Vec) :
-    (net.scaleLr (net.rdLr T Λ (net.putLr T c z))).reR u (net.putLr T c z) t e = (net.scaleLr c).reR u z t e := by
-  rw [rdLr_putLr hc]
-  exact reR_congr_all (net := net.scaleLr c) (J := net.K T) (u := u) (u' := u) (z := net.putLr T c z) (z' := z)
-    (fun _ _ => rfl) (fun j hj => putLr_lt hj) (fun v => vslot_lt_K T v) t
-    (fun b r hr => slot_lt_K (hr.trans ht) b) e
+lemma reR_putLr' {t : ℕ} (ht : t ≤ T) (e : RE Tag Vec) :
+    (net.scaleLr c).reR u (net.putLr T c z) t e = (net.scaleLr c).reR u z t e :=
+  reR_congr_all (net := net.scaleLr c) (J := net.K T) (fun _ _ => rfl) (fun _ hj => putLr_lt hj)
+    (fun v => vslot_lt_K T v) t (fun b _ hr => slot_lt_K (hr.trans ht) b) e
+
+omit [Fintype Mat] in
+lemma vdirQ_putLr' {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) :
+    net.vdirQ vs rs t c u (net.putLr T c z) = net.vdirQ vs rs t c u z := by
+  unfold vdirQ
+  refine sum_congr rfl fun d _ => ?_
+  have hh : (fun r : Fin (t + 1) => (net.scaleLr c).vOuterR u (net.putLr T c z) (vs d) r) =
+      fun r : Fin (t + 1) => (net.scaleLr c).vOuterR u z (vs d) r := funext fun r => by
+    have := r.isLt
+    simp only [vOuterR_scaleLr, reR_putLr' u z (by omega : (r : ℕ) ≤ T)]
+  rw [hh, reR_putLr' u z ht]
+
+end Bridge
+
+section BridgeLr
+
+variable {c : ℝ} (hc : |c| ≤ Λ) (u z : ℕ → ℝ)
+include hc
 
 omit [Fintype Mat] in
 lemma phiR_putLr (hwf : net.WF) {j : ℕ} (hj : j < net.K T) :
@@ -165,7 +181,7 @@ lemma oRow_putLr (hwf : net.WF) {a : Tag} {t : ℕ} (ht : t ≤ T) (k : Mat) (tr
   rw [rdLr_putLr hc]
   exact oRow_congr (scaleLr_wf hwf c) k tr he (fun _ _ => rfl) fun i hi => putLr_lt (hi.trans (slot_lt_K ht a))
 
-end Bridge
+end BridgeLr
 
 omit [Fintype Mat] in
 lemma le_of_slot_lt_K {a : Tag} {t : ℕ} (h : net.slot a t < net.K T) : t ≤ T := by
@@ -188,9 +204,6 @@ structure SGood (B : ℕ) : Prop where
   ev : ∀ e < B, net.SC T η η₀ fun _ z => z e
   mom : ∀ j < B, ToZero (M := net.nMat T) fun n Ws =>
     (net.scaleLr (η n)).mE T j n Ws - (net.scaleLr η₀).mStar T (net.Of0 T η₀) j
-
-lemma SGood.mono {B B' : ℕ} (h : net.SGood T η η₀ B) (hB : B' ≤ B) : net.SGood T η η₀ B' :=
-  ⟨fun b hb => h.col b (by omega), fun e he => h.ev e (by omega), fun j hj => h.mom j (by omega)⟩
 
 /-- The moment of a step-t instruction below B is a close scalar (0 for the instructions that are not moments). -/
 lemma SGood.scl_momR (hwf : net.WF) {B : ℕ} (h : net.SGood T η η₀ B) (hB : B ≤ net.K T) {b : Tag} {t : ℕ}
@@ -552,6 +565,29 @@ theorem own_seq {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec
   · funext n Ws i
     simp only [hr _ hΛ₀, hr₀]
     rfl
+
+/-- **The own-update direction of vector parameters at learning rates η n converges** (degree-1 pseudo-Lipschitz
+    averages): the vector parameters vs d at Adam step t + 1 ≤ T, read at the regular rows rs d. -/
+theorem vdir_seq {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
+    (hrs : ∀ d, (rs d).Reg net.Bdd) {f : (Fin 1 → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+    ToConst (M := net.nMat T)
+      (fun n Ws => (∑ i, f fun _ =>
+        net.vdirQ vs rs t (η n) ((net.scaleLr (η n)).aA T Ws i) ((net.scaleLr (η n)).aZ T Ws i)) / n)
+      (∫ ξ, f (fun _ => net.vdirQ vs rs t η₀ ((net.scaleLr η₀).uStar T ((net.scaleLr η₀).Ostar T) ξ)
+        ((net.scaleLr η₀).zStar T ((net.scaleLr η₀).Ostar T) ξ)) ∂(stdPi ((net.scaleLr η₀).K T))) := by
+  have hG := sgood_all (T := T) hreg hwf hη hΛ hΛ₀
+  have hre : ∀ r ≤ t + 1, ∀ {e : RE Tag Vec}, e.Reg net.Bdd →
+      net.SC T η η₀ fun u z => (net.scaleLr (net.rdLr T Λ z)).reR u z r e := fun r hr _ he =>
+    SC_sreR_all hreg hwf hη hΛ hΛ₀ hG le_rfl (fun b => slot_lt_K (hr.trans ht) b) (fun v => vslot_lt_K T v) he
+  have hbr : ∀ c, |c| ≤ Λ → ∀ u z, net.vdirQ vs rs t (net.rdLr T Λ (net.putLr T c z)) u (net.putLr T c z) =
+      net.vdirQ vs rs t c u z := fun c hc u z => by
+    rw [rdLr_putLr hc, vdirQ_putLr' u z ht]
+  have h := (rowsLLN_frz (T := T) (η₀ := η₀) hreg).avg_transfer
+    (q := fun _ u z => net.vdirQ vs rs t (net.rdLr T Λ z) u z) (fun _ => genPL_svdirQ hreg genPL_rdLr vs hrs t)
+    (fun _ => close_svdirQ hreg (rowsLLN_frz hreg) genPL_rdLr vs hrs t
+      (fun r hr d p => ⟨hre r (by omega) (hreg.vgrad _ p).1, hre r (by omega) (hreg.vgrad _ p).2⟩)
+      fun d => hre (t + 1) le_rfl (hrs d)) hf
+  simpa only [hbr _ (hΛ _), hbr _ hΛ₀] using h
 
 end Limits
 

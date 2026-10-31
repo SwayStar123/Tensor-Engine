@@ -4,10 +4,11 @@
    A limit constant c(η) is the in-probability limit of an executed quantity X_n(η). By `ContClose.lean`,
    X_n(η_n) → c(η₀) along every sequence η_n → η₀; a diagonal argument (`tendsto_of_diag`) turns this into
    continuity of c (`continuousAt_of_seq`). Instances: the limit moments (`mStar_cont`, `momStar_cont`) and the limit
-   mean square of the own-update direction of a matrix (`ownDir_cont`), which is the limit own update `ownStar` divided
-   by η² (`ownStar_scaleLr`, `ownStar_div_tendsto`). At η = 0 the direction is the step-1 direction `dir` of the static
-   network (`ownDir_zero`), so a nonzero step-1 direction gives a positive own update at every small η > 0
-   (`exists_ownStar_pos`). -/
+   mean squares of the own-update directions of a matrix (`ownDir_cont`) and of vector parameters (`vownDir_cont`;
+   means: `vownDirMean_cont`), the limit own updates `ownStar`, `vownStar` divided by η² (`ownStar_scaleLr`,
+   `vownStar_scaleLr`, `ownStar_div_tendsto`, `vownStar_div_tendsto`). At η = 0 the directions are those of the static
+   network (`ownDir_zero`: `Zero.lean`'s step-1 direction `dir`; `vownDir_zero`), so a nonzero one gives a positive
+   own update at every small η > 0 (`exists_ownStar_pos_of_dir`, `exists_vownStar_pos`). -/
 import TensorEngine.Proofs.AdamNet.ContClose
 import TensorEngine.Proofs.AdamNet.Zero
 
@@ -79,6 +80,14 @@ lemma exists_abs_bound {η : ℕ → ℝ} {η₀ : ℝ} (hη : Tendsto η atTop 
   exact ⟨max C |η₀|, fun n => ((Real.norm_eq_abs _).symm.le.trans (hC _ ⟨n, rfl⟩)).trans (le_max_left _ _),
     le_max_right _ _⟩
 
+/-- A function continuous at 0 and positive there makes η² c(η) positive on some (0, η₁). -/
+lemma exists_sq_mul_pos {c : ℝ → ℝ} (hc : ContinuousAt c 0) (hpos : 0 < c 0) :
+    ∃ η₁ > 0, ∀ η ∈ Set.Ioo 0 η₁, 0 < η ^ 2 * c η := by
+  obtain ⟨δ, hδ, hball⟩ := Metric.eventually_nhds_iff.1 (hc.eventually (lt_mem_nhds hpos))
+  refine ⟨δ, hδ, fun η hη => mul_pos (pow_pos hη.1 2) (hball ?_)⟩
+  rw [Real.dist_eq, sub_zero, abs_of_pos hη.1]
+  exact hη.2
+
 namespace Net
 
 /-- The limit mean square of the own-update direction of matrix k at its forward use e, Adam step t + 1, at learning
@@ -88,6 +97,17 @@ def ownDir (T : ℕ) (k : Mat) (e : RE Tag Vec) (t : ℕ) (η : ℝ) : ℝ :=
   ∫ ξ, (net.mlr k * (net.scaleLr η).ownLim T k e t ((net.scaleLr η).oRow k false e (t + 1)
     ((net.scaleLr η).uStar T ((net.scaleLr η).Ostar T) ξ) ((net.scaleLr η).zStar T ((net.scaleLr η).Ostar T) ξ))) ^ 2
     ∂(stdPi ((net.scaleLr η).K T))
+
+/-- The limit mean square of the own-update direction of vector parameters vs d at Adam step t + 1, read at the rows
+    rs d, at learning rates scaled by η: `vownStar` of `net.scaleLr η` divided by η² (`vownStar_scaleLr`). -/
+def vownDir (T : ℕ) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) (t : ℕ) (η : ℝ) : ℝ :=
+  ∫ ξ, net.vdirQ vs rs t η ((net.scaleLr η).uStar T ((net.scaleLr η).Ostar T) ξ)
+    ((net.scaleLr η).zStar T ((net.scaleLr η).Ostar T) ξ) ^ 2 ∂(stdPi ((net.scaleLr η).K T))
+
+/-- Its limit mean: `vownMean` of `net.scaleLr η` divided by η (`vownMean_scaleLr`). -/
+def vownDirMean (T : ℕ) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) (t : ℕ) (η : ℝ) : ℝ :=
+  ∫ ξ, net.vdirQ vs rs t η ((net.scaleLr η).uStar T ((net.scaleLr η).Ostar T) ξ)
+    ((net.scaleLr η).zStar T ((net.scaleLr η).Ostar T) ξ) ∂(stdPi ((net.scaleLr η).K T))
 
 variable {net}
 
@@ -99,6 +119,32 @@ theorem ownStar_scaleLr (T : ℕ) (k : Mat) (e : RE Tag Vec) (t : ℕ) (η : ℝ
   refine integral_congr_ae (Eventually.of_forall fun ξ => ?_)
   show (η * net.mlr k * _) ^ 2 = η ^ 2 * (net.mlr k * _) ^ 2
   ring
+
+omit [Fintype Mat] in
+/-- The own update of vector parameters of the scaled net is η times its direction. -/
+lemma vownQ_scaleLr {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) (t : ℕ) (η : ℝ) (u z : ℕ → ℝ) :
+    (net.scaleLr η).vownQ vs rs t u z = η * net.vdirQ vs rs t η u z := by
+  unfold vownQ vdirQ
+  rw [mul_sum]
+  refine sum_congr rfl fun d _ => ?_
+  rw [vparR_scaleLr, vparR_scaleLr, accUpd_succ]
+  ring
+
+/-- **The limit vector own update at learning rates scaled by η is η² times the limit direction.** -/
+theorem vownStar_scaleLr (T : ℕ) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) (t : ℕ) (η : ℝ) :
+    (net.scaleLr η).vownStar T vs rs t = η ^ 2 * net.vownDir T vs rs t η := by
+  unfold vownStar vownDir
+  rw [← integral_const_mul]
+  refine integral_congr_ae (Eventually.of_forall fun ξ => ?_)
+  simp only [vownQ_scaleLr]
+  ring
+
+/-- **The limit mean of a vector own update at learning rates scaled by η is η times the limit mean direction.** -/
+theorem vownMean_scaleLr (T : ℕ) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) (t : ℕ) (η : ℝ) :
+    (net.scaleLr η).vownMean T vs rs t = η * net.vownDirMean T vs rs t η := by
+  unfold vownMean vownDirMean
+  rw [← integral_const_mul]
+  simp only [vownQ_scaleLr]
 
 variable (hreg : net.Reg) (hwf : net.WF) {T : ℕ}
 include hreg hwf
@@ -143,10 +189,47 @@ theorem ownStar_div_tendsto {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e 
 theorem exists_ownStar_pos {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec}
     (ha : net.ins a = .fwd k e) (hpos : 0 < net.ownDir T k e t 0) :
     ∃ η₁ > 0, ∀ η ∈ Set.Ioo 0 η₁, 0 < (net.scaleLr η).ownStar T k e t := by
-  obtain ⟨δ, hδ, hball⟩ := Metric.eventually_nhds_iff.1 ((ownDir_cont hreg hwf ht ha 0).eventually (lt_mem_nhds hpos))
-  refine ⟨δ, hδ, fun η hη => ?_⟩
-  rw [ownStar_scaleLr]
-  exact mul_pos (pow_pos hη.1 2) (hball (by rw [Real.dist_eq, sub_zero, abs_of_pos hη.1]; exact hη.2))
+  simpa only [ownStar_scaleLr] using exists_sq_mul_pos (ownDir_cont hreg hwf ht ha 0) hpos
+
+/-- **The limit own-update direction of vector parameters is continuous in the learning-rate scale**: the vector
+    parameters vs d at Adam step t + 1 ≤ T, read at the regular rows rs d. -/
+theorem vownDir_cont {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
+    (hrs : ∀ d, (rs d).Reg net.Bdd) (η₀ : ℝ) : ContinuousAt (net.vownDir T vs rs t) η₀ := by
+  obtain ⟨L, hL⟩ := pl_coord_sq
+  exact continuousAt_of_seq (X := fun η n (Ws : Idx (net.nMat T) n → ℝ) =>
+      (∑ i, net.vdirQ vs rs t η ((net.scaleLr η).aA T Ws i) ((net.scaleLr η).aZ T Ws i) ^ 2) / n)
+    fun x x' hx => by
+      obtain ⟨Λ, hΛ, hΛ₀⟩ := exists_abs_bound hx
+      have h := vdir_seq (T := T) (Λ := Λ) hreg hwf hx hΛ hΛ₀ ht vs hrs hL
+      beta_reduce at h
+      exact h
+
+/-- **The limit mean own-update direction of vector parameters is continuous in the learning-rate scale.** -/
+theorem vownDirMean_cont {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
+    (hrs : ∀ d, (rs d).Reg net.Bdd) (η₀ : ℝ) : ContinuousAt (net.vownDirMean T vs rs t) η₀ :=
+  continuousAt_of_seq (X := fun η n (Ws : Idx (net.nMat T) n → ℝ) =>
+      (∑ i, net.vdirQ vs rs t η ((net.scaleLr η).aA T Ws i) ((net.scaleLr η).aZ T Ws i)) / n)
+    fun x x' hx => by
+      obtain ⟨Λ, hΛ, hΛ₀⟩ := exists_abs_bound hx
+      have h := vdir_seq (T := T) (Λ := Λ) hreg hwf hx hΛ hΛ₀ ht vs hrs pl_coord_one
+      beta_reduce at h
+      exact h
+
+/-- **The limit vector own update divided by η² tends to its direction at η = 0** as η → 0, η ≠ 0. -/
+theorem vownStar_div_tendsto {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
+    (hrs : ∀ d, (rs d).Reg net.Bdd) :
+    Tendsto (fun η => (net.scaleLr η).vownStar T vs rs t / η ^ 2) (𝓝[≠] 0) (𝓝 (net.vownDir T vs rs t 0)) :=
+  ((vownDir_cont hreg hwf ht vs hrs 0).tendsto.mono_left nhdsWithin_le_nhds).congr'
+    (eventually_nhdsWithin_of_forall fun η hη => by
+      show _ = (net.scaleLr η).vownStar T vs rs t / η ^ 2
+      rw [vownStar_scaleLr, mul_div_cancel_left₀ _ (pow_ne_zero 2 hη)])
+
+/-- **A positive vector own-update direction at η = 0 gives a positive limit vector own update at every small
+    η > 0.** -/
+theorem exists_vownStar_pos {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
+    (hrs : ∀ d, (rs d).Reg net.Bdd) (hpos : 0 < net.vownDir T vs rs t 0) :
+    ∃ η₁ > 0, ∀ η ∈ Set.Ioo 0 η₁, 0 < (net.scaleLr η).vownStar T vs rs t := by
+  simpa only [vownStar_scaleLr] using exists_sq_mul_pos (vownDir_cont hreg hwf ht vs hrs 0) hpos
 
 /-- **At η = 0 the own-update direction is the step-1 direction of the static network** (`Zero.lean`): at every
     limit row the last Adam term is Adam's first step of the step-0 gradient entry and the input is its step-0 value. -/
@@ -176,6 +259,33 @@ theorem ownDir_zero (hβ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {t : ℕ} (ht : t 
     simp only [mOuterR, reR_static hz hξ (by omega : (r : ℕ) ≤ T), reR_static hz hξ' (by omega : (r : ℕ) ≤ T)]
   unfold kernStep
   rw [hg, adS_const_hist _ hc, adS₁_eq _ hc]
+
+/-- **At η = 0 the vector own-update direction is Adam's first step of the step-0 gradient times the step-0 input**,
+    at the static limit rows (`Zero.lean`). -/
+theorem vownDir_zero (hβ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec)
+    (rs : Fin D → RE Tag Vec) :
+    net.vownDir T vs rs t 0 = ∫ ξ, (∑ d, -net.vlr (vs d) * adS₁ (net.acfg (net.veps (vs d)))
+      ((net.scaleLr 0).vOuterR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
+        ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) (vs d) 0) *
+      (net.scaleLr 0).reR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
+        ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) 0 (rs d)) ^ 2 ∂(stdPi ((net.scaleLr 0).K T)) := by
+  have hreg0 := scaleLr_reg hreg 0
+  have hwf0 := scaleLr_wf hwf 0
+  have hz : (net.scaleLr 0).ZeroLr := ⟨fun k => zero_mul _, fun v => zero_mul _⟩
+  have hst := static_ae hreg0 (outerPL_star T hreg0) hz fun sel hsel _ _ hf => avg_limit hreg0 hwf0 sel hsel hf
+  unfold vownDir
+  refine integral_congr_ae (hst.mono fun ξ hξ => ?_)
+  show net.vdirQ vs rs t 0 _ _ ^ 2 = _
+  unfold vdirQ
+  congr 1
+  refine sum_congr rfl fun d _ => ?_
+  have hc := stepReg_acfg hreg hβ (hreg.veps (vs d))
+  have hg : (fun r : Fin (t + 1) => (net.scaleLr 0).vOuterR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
+      ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) (vs d) r) = fun _ => (net.scaleLr 0).vOuterR
+        ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ) ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ)
+        (vs d) 0 := funext fun r => by
+    simp only [vOuterR_scaleLr, reR_static hz hξ (by omega : (r : ℕ) ≤ T)]
+  rw [hg, adS_const_hist _ hc, adS₁_eq _ hc, reR_static hz hξ ht]
 
 /-- **A nonzero step-1 direction at η = 0 gives a positive limit own update at every small η > 0**: matrix k with a
     nonzero learning rate at its forward use e (by instruction a), Adam step t + 1 ≤ T. -/
