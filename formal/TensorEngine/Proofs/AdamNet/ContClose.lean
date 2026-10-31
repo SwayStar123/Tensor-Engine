@@ -461,6 +461,15 @@ lemma gvarsT_Xseq {n : ℕ} (Ws : Idx (net.nMat T) n → ℝ) (k : ℕ) :
       GenX.gvarsT (net.pMat T) net.pTr (net.scaleLr (η n)).Xexec n k Ws :=
   StableDeg.gvarsT_congr_X _ _ _ _ n Ws k fun _ _ _ _ => rfl
 
+omit [Fintype Mat] hreg hwf hη hΛ hΛ₀ in
+/-- So are its inputs (`xin` unfolded first: the two input maps agree at width n only). -/
+lemma xin_Xseq {n : ℕ} (G : Fin n → Fin k → ℝ) (a : ℕ) :
+    GenX.xin (net.Xseq η) G a = GenX.xin (net.scaleLr (η n)).Xexec G a := by
+  unfold GenX.xin
+  split_ifs
+  · rfl
+  · rfl
+
 /-- **Every G-var of the executed program along η is close to the frozen one at η₀.** -/
 theorem sgvars_close : ∀ b < net.K T, net.SC T η η₀ fun u _ => u b := by
   have hA : GenX.gRows (net.pMat T) net.pTr (net.Xseq η) (net.K T) = net.seqA T η := by
@@ -472,7 +481,7 @@ theorem sgvars_close : ∀ b < net.K T, net.SC T η η₀ fun u _ => u b := by
     (fun {n} Ws {k} hk j => ?_) (fun {n} Ws {k} hk j => ?_) (fun k hk hcols => ?_)
   · rw [hA] at h
     exact h
-  · rw [gvarsT_Xseq, gvarsT_Xseq]
+  · rw [gvarsT_Xseq, gvarsT_Xseq, xin_Xseq]
     exact (xin_Xexec (net := net.scaleLr (η n)) T Ws (scaleLr_wf hwf _) hk.le j).trans
       (phiR_putLr (hΛ n) _ _ hwf hk).symm
   · exact (xin_ideal (net := net.scaleLr η₀) Ws (scaleLr_wf hwf η₀) hk j).trans (phiR_putLr hΛ₀ _ _ hwf hk).symm

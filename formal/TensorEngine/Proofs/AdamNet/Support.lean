@@ -11,6 +11,7 @@
    E[ξ_v F(rows)] = 0 (`integral_vslot_mul_reR0`). -/
 import TensorEngine.Proofs.AdamNet.Zero
 import TensorEngine.Proofs.AdamNet.Close
+import TensorEngine.Proofs.AdamNet.Parity
 import TensorEngine.Proofs.Programs.General.X.MCalc
 import TensorEngine.Proofs.Programs.General.X.MlpStep
 
@@ -276,9 +277,6 @@ lemma pMat_use {j : ℕ} (h : net.useAt j) : ∃ a t k e, net.slot a t = j ∧ n
   · exact ⟨a, t, k, e, rfl, pMat_bwd T hi, Or.inr ⟨hi, pTr_bwd hi⟩⟩
 
 lemma matIdx_val (k : Mat) : (net.matIdx T k : ℕ) < Fintype.card Mat := (Fintype.equivFin Mat k).isLt
-
-lemma matIdx_inj {k k' : Mat} (h : net.matIdx T k = net.matIdx T k') : k = k' :=
-  (Fintype.equivFin Mat).injective (Fin.ext (by simpa [matIdx] using congrArg Fin.val h))
 
 /-- A placeholder slot is the only slot of its matrix. -/
 lemma eq_of_pMat_not_use {j j' : ℕ} (hj : j < net.K T) (hj' : j' < net.K T) (h : ¬ net.useAt j)

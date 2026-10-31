@@ -83,6 +83,32 @@ theorem gram_pos_of_corr (hL : L2Vec μ L) (hR : L2Vec μ R) {g : α → ℝ} (h
 
 end Corr
 
+/-- Adding an uncorrelated term does not decrease the second moment: E[F²] ≤ E[(F + r D)²] when E[F D] = 0. -/
+lemma integral_sq_le_add {k : ℕ} {F D : (Fin k → ℝ) → ℝ} (hF : GenX.Plx F) (hD : GenX.Plx D)
+    (h0 : ∫ ξ, F ξ * D ξ ∂(stdPi k) = 0) (r : ℝ) :
+    ∫ ξ, F ξ ^ 2 ∂(stdPi k) ≤ ∫ ξ, (F ξ + r * D ξ) ^ 2 ∂(stdPi k) := by
+  have iFF := GenX.integrable_mul_plx hF hF
+  have iFD := GenX.integrable_mul_plx hF hD
+  have iDD := GenX.integrable_mul_plx hD hD
+  have e : ∀ ξ, (F ξ + r * D ξ) ^ 2 = F ξ * F ξ + 2 * r * (F ξ * D ξ) + r ^ 2 * (D ξ * D ξ) := fun ξ => by ring
+  simp_rw [e, sq]
+  have i1 : Integrable (fun ξ => F ξ * F ξ + 2 * r * (F ξ * D ξ)) (stdPi k) := iFF.add (iFD.const_mul _)
+  rw [integral_add i1 (iDD.const_mul _), integral_add iFF (iFD.const_mul _), integral_const_mul, h0,
+    integral_const_mul, mul_zero, add_zero]
+  exact le_add_of_nonneg_right (mul_nonneg (mul_self_nonneg r) (integral_nonneg fun ξ => mul_self_nonneg _))
+
+/-- E[F Σ_i w_i f_i] = 0 when every E[F f_i] = 0. -/
+lemma integral_mul_wsum_eq_zero {k : ℕ} {ι : Type*} [Fintype ι] {F : (Fin k → ℝ) → ℝ}
+    {f : ι → (Fin k → ℝ) → ℝ} (hint : ∀ i, Integrable (fun ξ => F ξ * f i ξ) (stdPi k))
+    (h0 : ∀ i, ∫ ξ, F ξ * f i ξ ∂(stdPi k) = 0) (w : ι → ℝ) :
+    ∫ ξ, F ξ * ∑ i, w i * f i ξ ∂(stdPi k) = 0 := by
+  have e : ∀ ξ, F ξ * ∑ i, w i * f i ξ = ∑ i, w i * (F ξ * f i ξ) := fun ξ => by
+    rw [mul_sum]
+    exact sum_congr rfl fun i _ => by ring
+  simp_rw [e]
+  rw [integral_finsetSum _ fun i _ => (hint i).const_mul _]
+  exact sum_eq_zero fun i _ => by rw [integral_const_mul, h0 i, mul_zero]
+
 /-- A pseudo-Lipschitz function nonzero at one point has a positive Gaussian second moment. -/
 lemma integral_sq_pos_of_ne {k : ℕ} {F : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hF : PseudoLipschitz F L p)
     {x : Fin k → ℝ} (hx : F x ≠ 0) : 0 < ∫ ξ, F ξ ^ 2 ∂(stdPi k) := by
@@ -373,7 +399,7 @@ theorem pivot_use0_ne (hwf : net.WF) {k : Mat} {ι : Type*} [Fintype ι] {F : ι
         obtain ⟨j', rfl⟩ := hmem (hs.le.trans hk) (hcs.trans hc)
         refine ⟨Pi.single j' 1, ?_, ?_⟩
         · have hne : j ≠ j' := fun h => by rw [h] at hs; exact lt_irrefl _ hs
-          simp [Pi.single_apply, hne]
+          simp [hne]
         · rw [hx j']
           simp [Pi.single_apply]
     | zero => exact ⟨0, rfl, by simp⟩
