@@ -7,9 +7,8 @@ parts the use that governs it along the scaling axes (`ParamNorm.governs`) has C
 (`bound`) at the executed sizes. The step is its own step rescaled into every ball (`rescaled`). For an exact own step
 that is within max(1, C) of steepest descent and steepest descent when C <= 1 (claim `max_norm_step` (g)); the executed
 own step is Newton-Schulz's for an operator norm and damped, so the guarantee is for that idealisation (tested only at
-a 2 x 5 tied view against Newton-Schulz's band). Its exact norms cost an SVD per operator use: about 2-4x a lone
-Newton-Schulz step on CPU at the shapes measured. ``exact``: an ADMM solve where C > 1, stopped at a certified gap
-(`certified`).
+a 2 x 5 tied view against Newton-Schulz's band). Its exact norms cost an eigendecomposition of the Gram matrix per
+operator use (`operator_norm`). ``exact``: an ADMM solve where C > 1, stopped at a certified gap (`certified`).
 """
 from __future__ import annotations
 
@@ -169,10 +168,19 @@ def _unit_frobenius(g):
     return g / size if size > 0 else g
 
 
+def operator_norm(x):
+    """The top singular value of the matrix ``x``, in float64: the root of the largest eigenvalue of the Gram matrix on
+    its smaller side, exact to rounding (relative to itself) and several times cheaper than an SVD."""
+    import torch
+    x = x.double()
+    gram = x @ x.T if x.shape[0] <= x.shape[1] else x.T @ x
+    return torch.linalg.eigvalsh(gram)[-1].clamp_min(0).sqrt()
+
+
 def _value(a: Atom, x):
     import torch
     if a.form == "op":
-        return math.exp(a.scale) * torch.linalg.matrix_norm(x, ord=2)
+        return math.exp(a.scale) * operator_norm(x)
     if a.form == "line":
         return math.exp(a.scale) * x.norm(dim=a.axis).max()
     return x.abs().max()

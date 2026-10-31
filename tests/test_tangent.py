@@ -421,6 +421,43 @@ def test_a_tied_tangent_step_is_within_max_one_c_of_the_optimum_over_every_ball(
     assert descent <= upper * (1 + 1e-6)
 
 
+def _wide_stiefel_point():
+    """An exactly representable point of the wide Stiefel manifold: two rows of the identity."""
+    return torch.eye(2, 5, **DOUBLE)
+
+
+@pytest.mark.parametrize("manifold, point, gradient", [
+    (Stiefel, _wide_stiefel_point, lambda w: torch.zeros_like(w)),
+    (Stiefel, _wide_stiefel_point, lambda w: torch.tensor([[1.0, 2.0], [2.0, 3.0]], **DOUBLE) @ w),
+    (Manifold, lambda: torch.randn(2, 5, generator=torch.Generator().manual_seed(0), **DOUBLE), torch.zeros_like),
+    (Manifold, lambda: torch.randn(2, 5, generator=torch.Generator().manual_seed(0), **DOUBLE), lambda w: 2.0 * w)],
+    ids=["stiefel-zero", "stiefel-normal", "sphere-zero", "sphere-normal"])
+def test_a_tied_matrix_whose_gradient_has_no_tangent_part_takes_a_zero_step(manifold, point, gradient):
+    """The tied embedding on a Stiefel manifold or a sphere, its gradient exactly zero or in the normal space (S W, S
+    symmetric; 2 W: exact in floating point at these points, where a general normal vector's tangent part is rounding
+    noise): the tangent step before the retraction is exactly zero, no ADMM iteration runs, and the matrix stays on its
+    manifold."""
+    graph, assignment, rules = _tied_rules(manifold)
+    table = torch.nn.Parameter(point())
+    (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
+                                   optimizer=assignment, graph=graph)
+    optimizer = EngineOptimizer([group], momentum=0.0)
+    w, steps, retract = table.detach().clone(), [], optimizer._retract
+    table.grad = gradient(w)
+
+    def recording(m, group, state):
+        steps.append((w - m) / group["lr"])
+        retract(m, group, state)
+    optimizer._retract = recording
+    optimizer.step()
+    (step,) = steps
+    assert torch.equal(step, torch.zeros_like(w))
+    state = optimizer.state[table]
+    assert (state["tangent_iterations"], state["tangent_share"]) == (0, 0.0)
+    torch.testing.assert_close(table.detach(), w, rtol=0, atol=1e-14)
+    assert torch.isfinite(table).all()
+
+
 def test_a_tied_matrix_derives_and_executes_a_tangent_step():
     """derive_for -> parameterize -> GraphModel -> param_groups -> EngineOptimizer on deep_transformer(tied=True) with
     DUAL's tangent step on every matrix: the tied matrix's rules are the raw step's (lr n, no eps, no decay, the

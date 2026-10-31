@@ -92,7 +92,7 @@ class UnitBall:
         import torch
 
         if self.blocks == "matrix":
-            top = torch.linalg.matrix_norm(a, ord=2)
+            top = max_norm.operator_norm(a)
         elif self.blocks == "entries":
             top = a.abs().max()
         else:
