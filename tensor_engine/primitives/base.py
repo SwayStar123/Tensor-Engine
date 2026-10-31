@@ -125,6 +125,24 @@ def passes(out: frozenset, kinds=()) -> frozenset:
 
 
 @dataclass(frozen=True)
+class Averaging:
+    """One input x of an op read as sum_j p_j x_j over ``keys`` positions, p_j >= 0 the op's weights, one row of them per
+    entry of ``rows`` (dims; empty: one row). The gradient at x_j is p_j times the output's (``gradient_claim``); for
+    inputs with nonnegatively correlated normalised inner products ms(x_bar) lies in [ms(x) / keys, ms_hi(x)] whatever
+    p is (``energy_claim`` under ``correlation``); the centred Gaussian law of x_bar, so E|x_bar|, needs ``law``.
+    ``weights`` and ``positions`` name p and j in reports."""
+    producer: str
+    keys: Mono
+    rows: tuple
+    gradient_claim: str
+    energy_claim: str
+    correlation: str
+    law: str
+    weights: str
+    positions: str
+
+
+@dataclass(frozen=True)
 class MixingBound:
     """An executed stream mixing's transport, column defect, and whether copy contraction is quantified."""
     stated: Stated
@@ -187,10 +205,16 @@ class Primitive:
         return None
 
     def renormalises_output(self, op: Op) -> bool:
-        """Whether its output at init has mean square c^2 m / (m + eps) for a fixed c != 0 and the mean square m of
-        what it normalises: at least c^2 / 2 only where m >= eps (`rms_norm_output_lower`). `attainment.InitStructure`
-        also requires m not identically zero; m >= eps beyond that is the stated `norm eps dominance`."""
+        """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
+        by (so mean square c^2 m / (m + eps)): at least c^2 / 2 only where m >= eps (`rms_norm_output_lower`). Every
+        primitive with this property answers (the RMS norm, a residual that renormalises its sum);
+        `attainment.InitStructure` also requires m not identically zero; m >= eps beyond that is the stated
+        `norm eps dominance`."""
         return False
+
+    def averaging(self, op: Op, i: int) -> Averaging | None:
+        """How input i enters the output when the op weights and sums it over positions (None: it does not)."""
+        return None
 
     def numeric_scales(self, op: Op, graph) -> dict[str, tuple[Mono, str]]:
         """Derived scales of numeric attributes, keyed by attribute name.

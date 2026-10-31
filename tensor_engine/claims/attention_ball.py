@@ -63,7 +63,7 @@ ATTENTION_VALUE_WEIGHT_GRADIENT = Claim(
 
 ATTENTION_AVERAGE_ENERGY = Claim(
     name="attention_average_energy",
-    used_by="coefficient_certificates `_attended_input`",
+    used_by="coefficient_certificates `_averaged_input`",
     statement=(
         "Causal-softmax row p (any scores, K=q+1 visible keys), vectors y_j, x_bar=sum_j p_j y_j: if visible "
         "||y_j||^2>=m>=0 and <y_j,y_l> >= -c, c>=0 (j!=l visible), then ||x_bar||^2 >= (m+c)/K - c; if visible "

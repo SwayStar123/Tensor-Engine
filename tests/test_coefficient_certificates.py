@@ -451,8 +451,8 @@ def test_value_projection_update_reads_the_attended_input():
     """A linear feeding an attend's values: its gradient is k u x_bar_h^T per probability row, read with x_bar's bounds
     ms(x) / K <= ms(x_bar) <= ms_hi(x); certified under SGD, refused (rank up to the heads) under rank-one Muon, and
     nothing upstream reads the per-key gradient p_j u."""
+    from tensor_engine import MultiplierFree, derive_for, primitives
     from tensor_engine.calculus import Chain, Orthogonal
-    from tensor_engine import MultiplierFree, derive_for
     from tensor_engine.model_zoo.models import deep_transformer
 
     (_, d, tgts, _), _ = RUNS["DeepTransformerSgd"]
@@ -466,11 +466,14 @@ def test_value_projection_update_reads_the_attended_input():
     fwd = cc.forward_readings(cfg)
     bwd = cc.backward_readings(cfg, fwd)
     attend = next(op for op in d.graph.ops if op.kind == "attend")
-    assert bwd["W_v"].key_average is attend and bwd["W_v"].ms == bwd["attn"].ms
-    xbar = cc._attended_input(fwd["ln_attn"], attend)
+    averaging = primitives.of(attend).averaging(attend, 1)
+    assert bwd["W_v"].averaged == averaging and bwd["W_v"].ms == bwd["attn"].ms
+    xbar = cc._averaged_input(fwd["ln_attn"], averaging)
     point = cc.point_of(cc.thetas(xbar.ms.e))
     assert cc.value(xbar.ms.e, point) == pytest.approx(cc.value(fwd["ln_attn"].ms.e, point) / point["keys"])
-    assert xbar.ms_hi is fwd["ln_attn"].ms_hi and xbar.abs_assumptions == ("attention_conditional_law",)
+    assert xbar.ms_hi is fwd["ln_attn"].ms_hi
+    adam = next(t for t in CERTS["DeepTransformerAdam"][2] if t.target == "mu[W_v]")
+    assert "attention_conditional_law" in adam.assumptions
     assert isinstance(bwd["ln_attn"], cc.Unavailable) and "p_j u" in bwd["ln_attn"].reason
     muon = Chain(Orthogonal(rank="one"), "muon")
     _, _, muon_targets, _ = certify(CertificateDerivation(

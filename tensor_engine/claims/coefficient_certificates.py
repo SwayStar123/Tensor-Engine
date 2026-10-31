@@ -52,7 +52,7 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   via uniform reverse-triangle bounds and an explicit first valid depth L0 (`_combine_uses`); width-dominated paths still
   vanish in the unchanged width limit (with nothing dominating, or an unread path, no reading);
   attend backward to its values (one query row, the loss position, K visible keys): dv_j = p_j u, u the attend
-  output's gradient (`attention_value_weight_gradient`), read as u marked with the attend op (`Reading.key_average`);
+  output's gradient (`attention_value_weight_gradient`), read as u marked with the op's `Primitive.averaging`;
   only a bias, a reshape or the weight update of the linear producing the values read it (the gradient at one key
   needs the law of p); the probabilities' backward (to W_q / W_k) is not read;
   tanh / sigmoid / silu / gelu backward: ms(g) E phi'(z)^2 (`act_backward_lower` / `act_gelu_backward_lower` (1), a
@@ -61,7 +61,7 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
 
 First-step update coefficients (G = k delta x^T, rank one; lr eta = eta0 N^lr, multiplier k). A linear producing an
 attend's values has G = k u x_bar_h^T on the rows of probability row h, x_bar_h = sum_j p_hj x_j
-(`attention_value_weight_gradient`); every bound below holds with x read as x_bar (`_attended_input`: ms(x_bar) in
+(`attention_value_weight_gradient`); every bound below holds with x read as x_bar (`_averaged_input`: ms(x_bar) in
 [ms(x) / K, ms_hi(x)] for any probabilities when the inputs at different visible keys have normalised inner products
 with a nonnegative limit, uniformly over h; `attention_average_energy`). The change tested is the attend output's at
 fixed probabilities, k dW x_bar_h; by the same claim's Jensen half it is at most the largest change of the linear's
@@ -140,6 +140,7 @@ from .core import Claim
 
 if TYPE_CHECKING:
     from ..graph import Graph, Op
+    from ..primitives.base import Averaging
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Coefficients"
 SQRT_DIGITS = 8                     # significant digits of the sqrt atoms' rational enclosures (relative resolution)
@@ -773,8 +774,7 @@ class Reading:
     (None: unknown), the law of a coordinate, and the claims / assumptions the reading rests on. Law "gaussian" means a
     CENTRED Gaussian coordinate (every producer of it: a random linear map's output, a norm or attention average of
     centred Gaussians, a residual sum whose summands all are; the silu / gelu readings need the centring).
-    ``abs_cites`` / ``abs_assumptions``: further claims / assumptions only the mean-|.| reading ``abs`` rests on (cited
-    where it is used: Adam)."""
+    ``abs_cites``: further claims only the mean-|.| reading ``abs`` rests on (cited where it is used: Adam)."""
     ms: Q
     ms_hi: Q | None
     abs: Q | None
@@ -787,8 +787,7 @@ class Reading:
     depth_sides: tuple[Q, ...] = ()  # positive reverse-triangle obligations on the finite-depth domain
     centred_in: frozenset[str] = frozenset()  # weights whose sole occurrence is the final backward multiplication
     occurrences: tuple[str, ...] = ()         # parameter occurrences in forward Jacobians and backward values
-    key_average: "Op | None" = None           # an attend op: the gradient at its key j is p_j times this reading
-    abs_assumptions: tuple[str, ...] = ()
+    averaged: "Averaging | None" = None       # the gradient at position j of an averaged input is p_j times this reading
 
     @property
     def nonzero(self) -> "Q":
@@ -1145,12 +1144,17 @@ def _loss_gradient(t, fwd, cfg: Config):
 
 
 def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=None):
+    from .. import primitives     # lazy: the primitives import the claims
     forward_occurrences = forward_occurrences or {}
     forward_dependencies = forward_occurrences.get(op.inputs[0].name, ())
     k, p = op.kind, op.param.name if op.param is not None else None
-    if g.key_average is not None and k not in ("bias", "reshape"):
-        return Unavailable(f"backward through {op.output.name}: its gradient is p_j u over the keys of "
-                           f"{g.key_average.output.name}, whose per-key law needs the law of the probabilities p")
+    if g.averaged is not None and k not in ("bias", "reshape"):
+        return Unavailable(f"backward through {op.output.name}: its gradient is p_j u over the {g.averaged.positions} of "
+                           f"{g.averaged.producer}, whose per-key law needs the law of the {g.averaged.weights} p")
+    averaging = primitives.of(op).averaging(op, i)
+    if averaging is not None:
+        # the gradient at input position j is p_j u (the claim), u marked with the weights' op
+        return _gradient_provenance(replace(g, cites=g.cites + (averaging.gradient_claim,), averaged=averaging), g)
     if k == "linear":
         if op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None:
             return Unavailable(f"backward through {op.output.name}: shared, transposed or zero-init weight")
@@ -1215,9 +1219,6 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
         return _gradient_provenance(
             Reading(scale.sq() * g.ms, hi, abs_, g.law, g.cites + ("residual_backward",), g.assumptions, g.nz,
                     g.abs_cites), g)
-    if k == "attend" and i == 1:
-        # dv_j = p_j u (`attention_value_weight_gradient`): u, marked with the op whose probabilities weight the keys
-        return _gradient_provenance(replace(g, cites=g.cites + ("attention_value_weight_gradient",), key_average=op), g)
     if k in ("attend", "softmax", "contract"):
         return Unavailable(f"backward through {op.output.name}: the gradient of the attention probabilities is not read: "
                            "the softmax backward of Theta(1) scores has no closed-form reading here (the score gradient's "
@@ -1371,9 +1372,9 @@ def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
             if op.output.name not in parts:
                 continue
             uses = parts[op.output.name]
-            averaged = len(uses) > 1 and any(isinstance(r, Reading) and r.key_average is not None for r in uses)
-            out[op.output.name] = (Unavailable(f"gradient of {op.output.name}: a sum over {len(uses)} uses, one of them an "
-                                               "attend's values (p_j u per key: no per-key reading)")
+            averaged = len(uses) > 1 and any(isinstance(r, Reading) and r.averaged is not None for r in uses)
+            out[op.output.name] = (Unavailable(f"gradient of {op.output.name}: a sum over {len(uses)} uses, one of them "
+                                               "an averaged input (p_j u per position: no per-position reading)")
                                    if averaged else _combine_uses(op.output.name, uses))
         g = out[op.output.name]
         for i, t in enumerate(op.inputs):
@@ -1445,17 +1446,12 @@ def _norm_input_reading(x):
                                                          x.cites + ("rms_norm_output",), x.assumptions)
 
 
-def _attended_input(x: Reading, attend: Op) -> Reading:
-    """The reading of x_bar_h = sum_j p_hj x_j over the K visible keys of an attend's query row, x the input of the
-    linear producing its values: ms(x) / K <= ms(x_bar_h) <= ms_hi(x) for any probabilities, uniformly over h
-    (`attention_average_energy` under `attended_input_correlation`); its centred Gaussian law, so E|x_bar|, only under
-    `attention_conditional_law`."""
-    keys = Q(theta("keys"), attend.attrs["keys"])
-    gaussian = x.law == "gaussian"
-    reading = _reading(x.ms * keys.inv(), x.ms_hi, "gaussian" if gaussian else "other",
-                       x.cites + ("attention_average_energy",), x.assumptions + ("attended_input_correlation",))
-    reading.abs_assumptions = ("attention_conditional_law",) if gaussian else ()
-    return reading
+def _averaged_input(x: Reading, averaging: Averaging) -> Reading:
+    """The reading of x_bar_h = sum_j p_hj x_j over the K positions of one weight row h (`Averaging`): ms(x) / K <=
+    ms(x_bar_h) <= ms_hi(x) for any weights, uniformly over h; centred Gaussian if x is (`Averaging.law`, for E|x_bar|)."""
+    keys = Q(theta("keys"), averaging.keys)
+    return _reading(x.ms * keys.inv(), x.ms_hi, "gaussian" if x.law == "gaussian" else "other",
+                    x.cites + (averaging.energy_claim,), x.assumptions + (averaging.correlation,))
 
 
 def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_delta: Q) -> Q | Unavailable:
@@ -1490,14 +1486,14 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
         t.reason = kind.reason
         return
     eta, k, eps = cfg.lr(p), cfg.mult(p), cfg.eps(p)
-    attend = delta.key_average
+    averaging = delta.averaged
     if op.kind == "linear":
         x = fwd[op.inputs[0].name]
-        if attend is not None and isinstance(x, Reading):
-            x = _attended_input(x, attend)
+        if averaging is not None and isinstance(x, Reading):
+            x = _averaged_input(x, averaging)
         fan_in, fan_out = cfg.size(op.inputs[0].dims), cfg.size(op.output.dims)
-    elif op.kind == "norm" and attend is not None:
-        t.reason = f"{p}: a norm gain feeding the values of {attend.output.name} (no averaged-input reading)"
+    elif op.kind == "norm" and averaging is not None:
+        t.reason = f"{p}: a norm gain feeding the averaged input of {averaging.producer} (no averaged-input reading)"
         return
     elif op.kind == "bias":
         x, fan_in, fan_out = None, C(1), cfg.size(op.output.dims)
@@ -1540,10 +1536,11 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
             return
         exact = False
         cites += delta.abs_cites + (() if x is None else x.abs_cites) + ("first_step_descent", "adam_first_step_pairing")
-        assumptions += delta.abs_assumptions + (() if x is None else x.abs_assumptions)
-    elif kind == "muon" and op.kind == "linear" and attend is not None and attend.inputs[0].dims:
-        t.reason = (f"{p}: Muon on the gradient of the values of {attend.output.name}: a sum of one rank-one term per "
-                    "probability row (rank up to the heads), not the rank-one gradient of the Newton-Schulz reading")
+        if averaging is not None and x is not None and x.law == "gaussian":
+            assumptions += (averaging.law,)
+    elif kind == "muon" and op.kind == "linear" and averaging is not None and averaging.rows:
+        t.reason = (f"{p}: Muon on the gradient of the averaged input of {averaging.producer}: a sum of one rank-one "
+                    "term per {averaging.weights} row (rank up to the rows), not the rank-one gradient of the Newton-Schulz reading")
         return
     elif kind == "muon" and op.kind == "linear":
         s = Q(theta("ns_gain"))
@@ -1567,9 +1564,9 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
         return
     what = {"linear": f"change of {op.output.name} = k dW x", "bias": f"change of {op.output.name} = k db",
             "norm": f"change of {op.output.name} = k dg * x_hat"}[op.kind]
-    if attend is not None and op.kind == "linear":
-        what = (f"change of {attend.output.name} at fixed probabilities = k dW x_bar, x_bar = sum_j p_j "
-                f"{op.inputs[0].name}_j; at most the largest change of {op.output.name} over the visible keys")
+    if averaging is not None and op.kind == "linear":
+        what = (f"change of {averaging.producer} at fixed {averaging.weights} = k dW x_bar, x_bar = sum_j p_j "
+                f"{op.inputs[0].name}_j; at most the largest change of {op.output.name} over the visible {averaging.positions}")
     t.entries = [Entry(f"{t.target}: ms({what}) at step 1, {'exact' if exact else 'lower bound'}", coef.e)] + side
     t.exact, t.cites, t.assumptions = exact, _unique(cites), _unique(assumptions + ("one_sample_one_position",))
 
@@ -1728,8 +1725,8 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         if r is None or isinstance(r, Unavailable):
             t.reason = f"{name}: " + ("not reached" if r is None else r.reason)
             return
-        if r.key_average is not None:
-            t.reason = f"{name}: p_j u over the keys of {r.key_average.output.name} (no per-key reading)"
+        if r.averaged is not None:
+            t.reason = f"{name}: p_j u over the {r.averaged.positions} of {r.averaged.producer} (no per-key reading)"
             return
     if u.law != "gaussian" or u.ms_hi is None or u.abs is None:
         t.reason = f"gradient of {op.inputs[0].name}: needs a centred Gaussian with E|u| and an upper bound on E u^2"
@@ -1901,7 +1898,6 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
                     gaussian_abs=C(2).sqrt() * Q(inv(sqrt(PI))))
                 cites = cites + ("act_gaussian_brackets", ACTIVATION_DERIVATIVE_SUPS.name)
                 cites = cites + ("shift_monotone_pointwise", "shift_monotone_expectation")
-        assumptions = assumptions + u.abs_assumptions
         cites = cites + ("first_step_descent", "adam_first_step_pairing") + u.abs_cites + (
             ("adam_step_lower",) if chain == [] or taylor else ("adam_step_half",))
     else:

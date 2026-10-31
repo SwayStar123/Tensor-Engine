@@ -31,7 +31,7 @@ def attention_value_weight_gradient_identity : Prop :=
     (∀ r, ∑ j, δ j r = u r)
 
 /-- Causal-softmax row p (any scores, K=q+1 visible keys), vectors y_j, x_bar=sum_j p_j y_j: if visible ||y_j||^2>=m>=0 and <y_j,y_l> >= -c, c>=0 (j!=l visible), then ||x_bar||^2 >= (m+c)/K - c; if visible ||y_j||^2<=M then ||x_bar||^2<=M (Jensen). Deterministic, any probabilities. With y_j the value projection's inputs (m = n ms(x), c = o(n)): ms(x_bar) >= ms(x)/K; with y_j = k D a_j: the change at fixed p is at most the largest per-key change. Sharp: `attention_average_energy_sharp`.
-    Used by: coefficient_certificates `_attended_input`. -/
+    Used by: coefficient_certificates `_averaged_input`. -/
 def attention_average_energy_identity : Prop :=
   ∀ (T n : ℕ) (q : Fin T) (z : Fin T → ℝ) (y : Fin T → Fin n → ℝ) (m c M : ℝ),
     let xbar : Fin n → ℝ := fun i => Ops.attend (Ops.causalSoftmaxRow q z) fun j => y j i

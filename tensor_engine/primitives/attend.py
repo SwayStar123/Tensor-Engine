@@ -13,7 +13,7 @@ from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from .base import (Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
+from .base import (Averaging, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
                    require_square_first_step, visible_keys)
 from .softmax import visibility
 
@@ -44,6 +44,13 @@ class Attend(Primitive):
             return ()       # no ray grows the contracted size while the retained (head) axes stay fixed
         return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
                            ratio_of=scores, diagnostic=True),)
+
+    def averaging(self, op, i):
+        if i != 1:
+            return None
+        return Averaging(op.output.name, op.attrs["keys"], op.inputs[0].dims, "attention_value_weight_gradient",
+                         "attention_average_energy", "attended_input_correlation", "attention_conditional_law", "probabilities",
+                         "keys")
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered
