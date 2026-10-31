@@ -285,6 +285,9 @@ FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the giv
 EXPORT_CONSTANT = "_tensor_engine_export_constant_"   # a Dynamo graph's tensor constant, as a module buffer
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
 ARITHMETIC = {"add", "mul", "truediv", "div"}
+# loaded buffers are each build's own draw: two builds cannot resolve an exponent finer than their sampling noise, so
+# only growth or decay like width^(+-1/2) or faster is refused
+LOADED_RMS_BOUND = 1 / 2
 INDEX_READS = {"getitem", "__getitem__", "index_select", "take", "gather"}      # ops reading their first argument at indices
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 # views and selections of a runtime-selected fixed table, replayed by its executor (`_Builder.select_table`)
@@ -3171,14 +3174,14 @@ class _Builder:
         features = self.dim(*self.sizes(node, 1))
         return Value(self.g.input(node.name, (features,), encoding="dense"), [Axis("batch"), Axis("feat", features)])
 
-    def rms_drift(self, rms: list[float]) -> str | None:
-        """The first axis along which RMS values measured in each build (base first) vanish or have an exponent of 1/16
-        or more in size, the exponent resolution of `exponents` (a tolerance, not a claim); None if all are zero or
-        Θ(1)."""
+    def rms_drift(self, rms: list[float], bound: float = 1 / 16) -> str | None:
+        """The first axis along which RMS values measured in each build (base first) vanish or have an exponent of
+        ``bound`` or more in size; None if all are zero or below it. The default is the exponent resolution of
+        `exponents` (a tolerance, not a claim), for values compared on the same data in every build."""
         if not any(rms):
             return None
         for (axis, ratio), value in zip(zip(self.axes, self.axis_ratios), rms[1:]):
-            if rms[0] == 0 or value == 0 or abs(math.log(value / rms[0]) / math.log(ratio)) >= 1 / 16:
+            if rms[0] == 0 or value == 0 or abs(math.log(value / rms[0]) / math.log(ratio)) >= bound:
                 return axis
         return None
 
@@ -3516,7 +3519,7 @@ class _Builder:
                 if any(value != epses[0] for value in epses[1:]):
                     raise FrontendError(f"{path}: {type(mod).__name__} eps differs between builds")
                 rms = [float((m[path].running_var + epses[0]).rsqrt().square().mean().sqrt()) for m in self.modules]
-                if (axis := self.rms_drift(rms)) is not None:
+                if (axis := self.rms_drift(rms, LOADED_RMS_BOUND)) is not None:
                     raise FrontendError(f"{path}: the running variance's inverse deviation has RMS {rms} that changes "
                                         f"with {axis}; its entries are stated Θ(1) (`LOADED_TABLE_ENTRIES`)")
                 rank = len(x.physical_axes or x.storage_axes)
@@ -4866,7 +4869,7 @@ class _Builder:
                     raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} is added through a view other "
                                         "than leading broadcast axes")
         rms = [float(record[buffer.name].double().square().mean().sqrt()) for record in self.exact_records]
-        if (axis := self.rms_drift(rms)) is not None:
+        if (axis := self.rms_drift(rms, LOADED_RMS_BOUND)) is not None:
             raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} has RMS {rms} that changes with "
                                 f"{axis}; its entries are stated Θ(1) (`LOADED_TABLE_ENTRIES`)")
         rank = len(x.axes)

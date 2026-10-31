@@ -1102,6 +1102,19 @@ def test_added_buffer_whose_rms_changes_with_the_width_rejects(entries, use_expo
         trace(Entries, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
 
 
+@pytest.mark.parametrize("use_export", [False, True])
+def test_added_random_buffer_with_a_constant_rms_law_traces(use_export):
+    """Each width draws its own entries: their RMS differs by sampling noise, not by a power of the width."""
+    class Random(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda self, y: y + self.table)
+            draw = torch.Generator().manual_seed(width)
+            self.register_buffer("table", torch.rand(width, generator=draw) + 0.5)
+
+    traced = trace(Random, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+    assert next(op for op in traced.graph.ops if op.kind == "offset").attrs["buffer"] == "table"
+
+
 def test_eval_batch_norm_whose_running_variance_grows_with_the_width_rejects():
     class Norm(nn.Module):
         def __init__(self, width, variance):
@@ -1119,7 +1132,7 @@ def test_eval_batch_norm_whose_running_variance_grows_with_the_width_rejects():
     assert traced(lambda width: 1.0)
     with pytest.raises(FrontendError, match="norm: the running variance's inverse deviation has RMS .* changes with "
                                             "width"):
-        traced(lambda width: float(width))
+        traced(lambda width: float(width) ** 2)
 
 
 class _IndexedTable(nn.Module):
