@@ -706,7 +706,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (findings 2026-10-22). (f) A built share whose fixed point jumps inside the cone is read per axis
 
        (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of
-       n = L) instead. (g) Runtime: DeepSeek-V4 `derive_for` 132-154 s per optimizer (task 36; was 297-376 s); what remains is item 12.
+       n = L) instead. (g) Runtime: DeepSeek-V4 `derive_for` 104-134 s per optimizer (task 36; was 297-376 s); what remains is item 12.
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
        external/2026-10-16b). The four mHC Sinkhorn reads stay `unknown`: their copied-stream gradient is the defect
@@ -977,9 +977,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
       and Muon spectral-gap condition remain unproved.
 
-12. **Test runtime follow-up.** `derive_for` is 2.2-3.7x faster (task 36: frontier replicas 2-2.5 min); `--shard I/N`
-    splits the suite over machines. Open: the per-use `_backward` sweeps of `provenance.built_parts` and the
-    LP / `_couplings` layer (now most of a frontier derivation), and the TP limit's norm VJP under functorch
+12. **Test runtime follow-up.** `derive_for` is 2.5-3x faster (task 36: frontier replicas 0.8-2.5 min); `--shard I/N`
+    splits the suite over machines. Open: the HiGHS solves of
+    `desiderata.split` / `certify` / `explore` (now most of a frontier derivation; no identical repeats left), and the TP limit's norm VJP under functorch
     (`test_grouped_heads_limit[sgd]` 205 s vs 12 s for Adam). The rulecheck attribute-corpus file is the longest (~51
     min, 4.0 GB): a ~17 min build, then six witness tests that each replay it; a child-process build would cut the
     memory but needs subprocess coverage. Files above 2 GB that a test exists for: `test_release_train`,
