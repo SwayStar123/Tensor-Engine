@@ -6,10 +6,12 @@
    F has the SAME limit as the original program P (`thetaStar_frozen`: the limit parameters coincide, since P's
    limit row map reads the moments from the limit parameters, which are m*). P and F run on the same matrices; if
    the inputs are stable along F's arrays (`StabAlong`), the moments have stable averages (`AvgStabAlong`) and F's
-   moment averages converge, the program stability theorem (`Stab.gvars_msClose'`, operator-norm bound discharged)
+   moment averages converge, the program stability theorem (`Stab.gvars_msClose`, given the operator-norm bound)
    keeps every G-var of P within o(1) of F's in mean square, by induction over instructions with the moments
    (`frozen_close`); test averages of degree 1 transfer (`Stab.avg_limit_transfer`). `MsStab` / `AvgStab` give the
-   stability along every good array, and F's arrays are good (`frozen_close_stab`). The moment maps need no joint
+   stability along every good array, and F's arrays are good (`frozen_close_stab`). All of this holds under any
+   law `P` of the matrices once F's arrays are good under `P` (`master_frozen_of_good`); `netsorGenM_master_frozen`
+   is the Gaussian case, F's arrays being good by `good_frozen`. The moment maps need no joint
    regularity: F's G-vars read ψ only through inputs that ignore it, so F is also the frozen program of ψ frozen at m*
    (`psiFrozen`), which is jointly pseudo-Lipschitz when each ψ_b(m*; ·) is (`good_frozen`). -/
 import Mathlib.Probability.Moments.Basic
