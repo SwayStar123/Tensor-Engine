@@ -203,4 +203,58 @@ theorem gvars_close_sum {C : ℝ} (hC : Stab.OpNormBoundC M C P)
   have h := sum_msApprox (gvars_close_lip mat tr σ φ φ' L hC hL hδ K) hτ
   simpa only [sum_closeθ] using h
 
+/-! ### Averages and the mean squared norm -/
+
+/-- Degree-1 test averages of two arrays differ by less than ε when the first array's mean squared norm is at most
+    B and the summed mean squares of the column differences are below E + τ. -/
+lemma avg_diff_lt {n K : ℕ} (G G' : Fin n → Fin K → ℝ) {f : (Fin K → ℝ) → ℝ} {L : ℝ}
+    (hf : Limits.PseudoLipschitz f L 1) {B E τ ε : ℝ} (hε : 0 ≤ ε)
+    (hlt : L ^ 2 * (3 * (1 + 4 * B + E + τ)) * (E + τ) < ε ^ 2) (hS : (∑ i, ‖G i‖ ^ 2) / n ≤ B)
+    (hΔ : ∑ s, Stab.ms (fun i => G i s - G' i s) < E + τ) :
+    |(∑ i, f (G' i)) / n - (∑ i, f (G i)) / n| < ε := by
+  have h := Stab.avg_diff_sq_le G G' hf
+  have hΔ0 : 0 ≤ ∑ s, Stab.ms (fun i => G i s - G' i s) := sum_nonneg fun s _ => Stab.ms_nonneg _
+  have hS0 : 0 ≤ (∑ i, ‖G i‖ ^ 2) / n := div_nonneg (sum_nonneg fun _ _ => sq_nonneg _) (Nat.cast_nonneg n)
+  refine abs_lt_of_sq_lt_sq (lt_of_le_of_lt (h.trans ?_) hlt) hε
+  have h1 : 3 * (1 + 4 * ((∑ i, ‖G i‖ ^ 2) / n) + ∑ s, Stab.ms (fun i => G i s - G' i s))
+      ≤ 3 * (1 + 4 * B + E + τ) := by linarith
+  exact mul_le_mul (mul_le_mul_of_nonneg_left h1 (sq_nonneg L)) hΔ.le hΔ0
+    (mul_nonneg (sq_nonneg L) (by linarith))
+
+/-- The mean squared norm moves by at most twice the summed mean squares of the column differences. -/
+lemma msNorm_le {n K : ℕ} (G G' : Fin n → Fin K → ℝ) :
+    (∑ i, ‖G i‖ ^ 2) / n
+      ≤ 2 * ((∑ i, ‖G' i‖ ^ 2) / n) + 2 * ∑ s, Stab.ms (fun i => G i s - G' i s) := by
+  have hpt : ∀ i, ‖G i‖ ^ 2 ≤ 2 * ‖G' i‖ ^ 2 + 2 * ∑ s, (G i s - G' i s) ^ 2 := fun i => by
+    have h1 := norm_sub_norm_le (G i) (G' i)
+    have h2 := Stab.norm_sq_le_sum_sq (G i - G' i)
+    simp only [Pi.sub_apply] at h2
+    have h3 : ‖G i‖ ^ 2 ≤ (‖G' i‖ + ‖G i - G' i‖) ^ 2 := pow_le_pow_left₀ (norm_nonneg _) (by linarith) 2
+    nlinarith [sq_nonneg (‖G' i‖ - ‖G i - G' i‖)]
+  calc (∑ i, ‖G i‖ ^ 2) / n ≤ (∑ i, (2 * ‖G' i‖ ^ 2 + 2 * ∑ s, (G i s - G' i s) ^ 2)) / n :=
+        div_le_div_of_nonneg_right (sum_le_sum fun i _ => hpt i) (Nat.cast_nonneg n)
+    _ = _ := by
+        simp only [Stab.ms, sum_add_distrib, ← mul_sum, add_div, mul_div_assoc, ← sum_div]
+        rw [sum_comm]
+
+/-- The mean squared norm of the program is bounded in probability if that of a program within 1 is. -/
+lemma tight_msNorm {C : ℝ} (hC : Stab.OpNormBoundC M C P) (hL : ∀ k u v, |φ k u - φ k v| ≤ L k * ‖u - v‖)
+    (h1 : ∀ k u, |φ k u - φ' k u| ≤ 1) (K : ℕ) {c2 : ℝ}
+    (hm : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => P n
+      {Ws | ε ≤ |(∑ i, ‖gvarsT mat tr σ φ' n K Ws i‖ ^ 2) / n - c2|}) atTop (𝓝 0)) :
+    Tendsto (fun n => P n {Ws | 2 * (c2 + 1) + 2 * (closeT σ L C K + 1)
+      < (∑ i, ‖gvarsT mat tr σ φ n K Ws i‖ ^ 2) / n}) atTop (𝓝 0) := by
+  refine Stab.tendsto_measure_zero_of_subset (fun n Ws hw => ?_) (hm 1 one_pos)
+    (gvars_close_sum mat tr σ φ φ' L hC hL h1 K one_pos)
+  by_contra hcon
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hcon
+  obtain ⟨hA, hB⟩ := hcon
+  have hw' : 2 * (c2 + 1) + 2 * (closeT σ L C K + 1) < (∑ i, ‖gvarsT mat tr σ φ n K Ws i‖ ^ 2) / n := hw
+  have := msNorm_le (fun i => gvarsT mat tr σ φ n K Ws i) fun i => gvarsT mat tr σ φ' n K Ws i
+  have hA' : (∑ i, ‖gvarsT mat tr σ φ' n K Ws i‖ ^ 2) / n < c2 + 1 := by
+    have := (abs_lt.1 hA).2
+    linarith
+  rw [one_pow, one_mul] at hB
+  linarith
+
 end TensorEngine.Programs.Univ
