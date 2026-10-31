@@ -13,7 +13,6 @@ cannot certify rejects, an op with no known semantics on slot rows (e.g. a libra
 """
 from __future__ import annotations
 
-import operator
 from dataclasses import dataclass, replace
 
 import torch
@@ -32,7 +31,6 @@ ZEROS = {"zeros", "zeros_like", "new_zeros"}
 RESHAPES = {"reshape", "view", "flatten"}
 SHAPES = RESHAPES | {"unsqueeze"}
 ARITHMETIC = {"add", "iadd", "sub", "isub", "mul", "imul", "truediv", "itruediv", "div"}
-ROW_WISE = {operator.neg, torch.neg, "neg"}
 
 
 @dataclass(frozen=True)
@@ -472,7 +470,7 @@ class _Region:
         fx.map_arg((node.args, node.kwargs), operands.append)
         alone = [arg for arg in operands if arg in self.values] == [node.args[0]]
         if node.target in ACTIVATION_FUNCTIONS or node.op == "call_method" and key in ACTIVATION_METHODS \
-                or node.target is F.linear or key in ROW_WISE:
+                or node.target is F.linear or key == "neg":
             return alone
         if node.target in (F.rms_norm, F.layer_norm):
             return alone and len(self.number(node, 1, "normalized_shape")) <= rank
