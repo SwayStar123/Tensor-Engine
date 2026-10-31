@@ -197,8 +197,7 @@ theorem map_couple : (gaussMat n).map (couple · X) = haarLaw n := by
     have h1 := measurable_couple (n := n) (K := K)
     have h2 : Measurable fun A : Matrix (Fin n) (Fin n) ℝ => (A, X) := measurable_id.prodMk measurable_const
     have h3 := h1.comp h2
-    trace_state
-    sorry
+    exact h3
   have := isProbabilityMeasure_map (μ := gaussMat n) hm.aemeasurable
   refine eq_haarLaw ((ae_map_iff hm.aemeasurable measurableSet_orthogonalGroup).2 ?_) fun U hU => ?_
   · filter_upwards [gramSchmidt_cols_ne_zero_ae n] with A hA
