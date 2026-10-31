@@ -54,6 +54,8 @@ def _fading(graph, **kwargs):
 L32 = Mono.of(depth=Fraction(-3, 2))
 CLT = "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD"
 BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
+ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
+              "depth-tied blocks' near-identical ones, stated)")
 EPS = " (resting on: norm eps dominance)"
 DEEP_TRANSFORMER_GAUGES = [         # (parameters, reason); `test_deep_transformer_directions_hold_on_the_executed_model`
     (("W_down", "W_o", "W_v", "embed", "ln_attn"),
@@ -90,8 +92,8 @@ def test_blocks_fading_with_depth():
     assert [f.params for f in tied] == [f.params for f in found[:2]]
     assert [f.scaling for f in tied] == [
         "per block L^(-3/2) of the stream at init and L^(-3/2) per step; summed over the L blocks L^(-1/2) at init "
-        f"(coherent: the same write in every block) and L^(-1/2) per step ({BOUND}): L^(-1/2) of the trained stream, "
-        "vanishing on the ray depth=1"] * 2
+        f"({ONE_VECTOR}) and L^(-1/2) per step ({BOUND}): L^(-1/2) of the trained stream, vanishing on the ray "
+        "depth=1"] * 2
 
 
 def test_deep_transformer_directions_hold_on_the_executed_model():
@@ -198,7 +200,7 @@ def test_normalized_residuals_kept_by_their_change(branch_scale):
         assert op.factor + sigma == Mono.of(depth=-1)
         assert share.change == op.factor + sigma + derivation.delta[share.writes[0].name] + Mono.of(depth=1) == ONE
     assert [f for f in lint(graph, derivation=derivation, sizes={"d_model": 16})
-            if f.kind in ("fading", "unchecked") and "liveness" not in f.reason] == []
+            if f.kind in ("fading", "unchecked")] == []
 
 
 def test_normalized_residuals_with_a_vanishing_change_are_unchecked():
@@ -266,16 +268,16 @@ def test_hyper_residual_blocks_fading_with_depth():
 @pytest.mark.parametrize("graph", [conformance_graph(), _hyper_tied()], ids=["untied", "tied"])
 def test_hyper_residual_blocks_kept_at_the_derived_factor(graph):
     """At the derived factor L^-1 the writes' change sums to Theta(1) of the stream: silent, tied or not."""
-    assert [f for f in lint(graph) if f.kind in ("fading", "unchecked") and "liveness" not in f.reason] == []
+    assert [f for f in lint(graph) if f.kind in ("fading", "unchecked")] == []
 
 
 def test_tied_hyper_residual_with_a_vanishing_change_is_unchecked():
     """Depth-tied blocks at L^-3/2: the forward rule reads the writes orthogonal across blocks, which identical writes
     are not, so no init sum is derived; the change sum alone vanishes: unchecked, naming what is missing."""
-    (found,) = [f for f in lint(_hyper_tied(L32)) if f.kind == "unchecked" and "liveness" not in f.reason]
+    (found,) = [f for f in lint(_hyper_tied(L32)) if f.kind == "unchecked"]
     assert found.reason == ("the blocks' share of stream 'stream' at 'res': the init sum is not derived: "
-                            "claims.HYPER_DEPTH_BOUND reads the writes orthogonal across blocks, which the same write "
-                            "in every block is not, and no rule sums them coherently")
+                            "claims.HYPER_DEPTH_BOUND reads the writes orthogonal across blocks, which writes read as one "
+                            "vector (`Assumptions.depth_tied`) are not, and no rule sums them coherently")
     assert found.scaling == (f"blocks' share of the stream not checked: summed over the blocks L^(-1/2) per step "
                              f"({BOUND}): L^(-1/2) of the trained stream, vanishing on the ray depth=1")
 

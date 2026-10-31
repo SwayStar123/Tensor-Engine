@@ -128,7 +128,7 @@ class Residual(Primitive):
         (claims.RESIDUAL_DEPTH_SUMS (2)): the branch's change times the factor, and for a normalised residual (nGPT) its
         delta rule's terms over the unit stream, the branch's change through the step and the step's own update on
         (branch - stream). At init the branches' term of claims.RESIDUAL_FORWARD (a CLT sum of independent mean-zero
-        writes; coherent for the same write in every block, as the forward rule's bound); none for a normalised one."""
+        writes; coherent for writes read as one vector, as the forward rule's bound); none for a normalised one."""
         stream, branch = op.inputs
         forward, delta, depth = derivation.forward, derivation.delta, op.attrs["depth"]
         fixed = op.factor if op.factor is not None else derivation.factors[op.output.name]
@@ -152,7 +152,8 @@ class Residual(Primitive):
                               "earlier writes by a factor no rule bounds)", bound)
         if rules.stream_depth_tied(op, derivation.assumptions):
             return DepthShare(stream, (branch,), each, each_change, each + coherent, change,
-                              "coherent: the same write in every block", bound)
+                              "coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: "
+                              "identical writes, or depth-tied blocks' near-identical ones, stated)", bound)
         (_, init) = RESIDUAL_FORWARD.exponent(stream=forward[stream.name], factor=factor, depth=depth,
                                               branch=forward[branch.name])
         return DepthShare(stream, (branch,), each, each_change, init, change,

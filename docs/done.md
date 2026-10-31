@@ -6,7 +6,7 @@
 - **Lint: depth-vanishing blocks (2026-10-31).** `fading`: per stream update, the L blocks' writes summed at init and
   per step by its primitive (`Primitive.depth_share`; residual: CLT at init, coherent bound per step), reported where
   the larger vanishes from the trained stream on some ray. All three stream updates: `hyper_residual` (claims.
-  HYPER_DEPTH_BOUND at init), `depth_push` (one entry's share: it cannot fade with depth), nGPT's residual (no init
+  HYPER_DEPTH_BOUND at init), `depth_push` (its share carries no depth factor of its own; it fades only when its entry is below the stack's scale), nGPT's residual (no init
   sum: unchecked only where its change sum alone vanishes). Writes identical in every block add coherently
   (`roles.identical_writes`, findings 2026-10-31).
 - **Lint: starved parameters (2026-10-31).** `lint` reports each group of trainable parameters whose data exposure
