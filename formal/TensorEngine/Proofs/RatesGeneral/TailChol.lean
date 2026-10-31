@@ -63,8 +63,8 @@ section Entries
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
 variable {N : ℕ} (cl : ℕ → Fin N) {Γ : ∀ n, Ω n → ℕ → ℕ → ℝ} {Γs : ℕ → ℕ → ℝ} {g : RC} {lam Θ : ℝ}
 
-/-- The sum Σ_{t<b} (guarded) L_bt L_ct of products of entries with tails `rChol b`. -/
-private lemma cvr_gram_sum (hg : g.Nn) {b a : ℕ}
+/-- The sum Σ_{t<b} (guarded) L_bt L_at of products of entries with tails `rChol b`. -/
+private lemma cvr_gram_sum {b a : ℕ}
     (hrowb : ∀ t < b, cl t = cl a → CvR μ (fun n ω => cholRec cl (Γ n ω) b t) (cholRec cl Γs b t)
       (rChol g lam Θ b))
     (hrowa : ∀ t < b, cl t = cl a → CvR μ (fun n ω => cholRec cl (Γ n ω) a t) (cholRec cl Γs a t)
@@ -127,7 +127,7 @@ lemma chol_off_cvr (hg : g.Nn) (hlam : 0 < lam) {a b : ℕ} (hab : b < a) (hm : 
   have hsq := rSqrt_nonneg lam hresn
   refine CvR.congr (fun n ω => (by rw [cholRec_lt_same cl (Γ n ω) hab hm, div_eq_mul_inv])) ?_
   rw [hdef, div_eq_mul_inv]
-  exact CvR.mul (CvR.sub hΓ (cvr_gram_sum cl hg (fun t ht h => hrowb t ht h) hrowa hbdb hbda) hg
+  exact CvR.mul (CvR.sub hΓ (cvr_gram_sum cl hrowb hrowa hbdb hbda) hg
     (rSum_nonneg b (rMul_nonneg Θ Θ (rChol_nonneg g lam Θ b) (rChol_nonneg g lam Θ b))))
     (CvR.inv hdiag hlam (by rwa [abs_of_pos hpos]) hsq) hnum hinv hresn (rInv_nonneg lam hsq)
 
