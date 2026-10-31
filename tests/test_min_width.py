@@ -18,6 +18,7 @@ from tensor_engine.constants import act_rms
 from tensor_engine.claims import elementwise, rates
 from tensor_engine.claims.elementwise import ACT_LIPSCHITZ
 from tensor_engine.claims.rates import MLP_INIT_RATE, RateConstants
+from tensor_engine.claims.rates_pair import MLP_TRAINING_STEP_RATE
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp, transformer
@@ -193,7 +194,7 @@ def test_outside_the_class_is_undetermined_with_its_reason():
     for name, certificates in result.items():
         rule = model.rules[name]
         assert set(certificates) == {"init"} | {f for f in coefficients if getattr(rule, f) is not None}, name
-        assert "mlp_training_step_rate" in certificates["lr"].reason
+        assert MLP_TRAINING_STEP_RATE.name in certificates["lr"].reason
         for field in set(certificates) - {"init", "lr"}:
             assert field in certificates[field].reason and isinstance(certificates[field], Undetermined)
     assert isinstance(result["embed"]["init"], min_width.MinWidth)
@@ -241,6 +242,18 @@ def test_outside_the_class_for_each_hypothesis():
     g.loss(g.linear(g.act(h, "sin", name="a"), d, "W"))
     assert "states no Lipschitz constant for 'sin'" in min_width.min_widths(
         model_of(g, d_model=16, vocab=8), 2.0, 0.25)["W"]["init"].reason
+
+
+def test_pretrained_parameter_is_not_a_gaussian_draw():
+    """A checkpoint parameter is trained state: its op and everything downstream is outside, the layers before it are
+    still certified."""
+    graph = mlp(depth=2, act="tanh")
+    graph.freeze("W_h1", pretrained=True)
+    result = min_width.min_widths(model_of(graph), 2.0, 0.25)
+    assert isinstance(result["W_in"]["init"], min_width.MinWidth)
+    for name in ("W_h1", "W_out"):
+        init = result[name]["init"]
+        assert isinstance(init, Undetermined) and "pretrained checkpoint state, not a Gaussian draw" in init.reason, name
 
 
 def test_hidden_scale_growing_with_width_is_undetermined():
@@ -507,10 +520,10 @@ def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
-def test_mean_square_bound_dominates_where_n_min_is_infeasible(act):
-    """Layers 2 and 3 on three positions at widths 64-1024, where the reported width is out of CPU reach: the sample mean
-    of (X - q)² (32 seeds) is at most M(n) / n, the bound `_Chain.bound` that min_width composes (Minkowski over the
-    positions). The slack (about 1e1-1e3 here) is not asserted."""
+def test_engine_path_mean_square_bound_smoke(act):
+    """Smoke check, not validation: at widths 64-1024, where the reported width is out of CPU reach, the sample mean of
+    (X - q)² (32 seeds, layers 2 and 3, three positions) is below M(n) / n of `_Chain.bound`, the engine path's bound.
+    The bound is 1e1-1e3 times looser than the sample, so this only catches a grossly wrong bound or limit."""
     for n in (64, 256, 1024):
         model = model_of(mlp(depth=4, act=act), width=n)
         runs = [executed(4, act, n, seed, positions=3) for seed in range(32)]

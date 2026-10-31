@@ -3,9 +3,8 @@ tensor_engine/claims/rates_general.py (`netsor_master_rate`, `netsor_mlp_t_steps
 
 The tail constants are astronomically loose (A ~ 1e14 .. 10^(6.4e7)): the bound is trivially satisfied at every
 measurable width, so the numerics check what is not trivial:
-  * the claim's evaluator (`_mirror`, via `Claim.evaluate`) against an independent transcription of Defs.lean (named
-    records, one function per def, written from the Lean text) on random programs, and every magnitude quoted in the
-    claims' prose against the evaluator (rounded to the quoted digits);
+  * every magnitude quoted in the claims' prose against a Python transcription of Defs.lean (rounded to the quoted
+    digits); the transcription is written from the Lean text and is not checked against Lean;
   * the 3-instruction witness g0 = W 1, g1 = Wᵀ 1, g2 = W g1 on the executed ops (`torch_ops.linear`): the empirical
     mean of g2 is ||Wᵀ 1||²/n² = χ²_n/n, so it tends to E Z2 = 1 (the Ż term; the Gaussian-independence answer is 0)
     with error² of mean 2/n, and the error decays like n^-1/2;
@@ -29,7 +28,8 @@ from mpmath import log10, mp, mpf, sqrt as msqrt
 from tensor_engine import torch_ops
 from tensor_engine.claims import rates_general as rg
 
-# ---- an independent transcription of formal/TensorEngine/Proofs/RatesGeneral/Defs.lean --------------------------------
+# ---- a transcription of formal/TensorEngine/Proofs/RatesGeneral/Defs.lean (written from the Lean text, not checked
+# against it: the one evaluator of its constants) -----------------------------------------------------------------------
 
 
 class RC(NamedTuple):
@@ -207,41 +207,11 @@ def _tPsiC(kap, eta, th, T):
     return _qMax(_qMul(a, a), _qMax(_qMul(_tV(kap, eta, th, T, h2), _qComp(kap, 0, h2)), _qMul(d, d)))
 
 
-# ---- the claim's evaluator against the transcription and against its own prose ----------------------------------------
+# ---- the claims' prose against the transcription -------------------------------------------------------------------
 
 _WITNESS_CM = 2          # W forward on instructions 0, 2: the largest class of the 3-instruction witness
 _T1_CM, _T1_K = 2, 12    # the T = 1 training program: tK 1 = 12 instructions, W used forward at 3 and 8
 mp.dps = 30
-
-
-def _evaluate(sigma, cphi, cpsi, lam, theta, cm, K, test=(1, 1)):
-    """The claim's evaluator through `Claim.evaluate`, constants as tuples, results as RC."""
-    out = rg.NETSOR_MASTER_RATE.evaluate(sigma=sigma, cphi=lambda a: tuple(cphi(a)), cpsi=lambda a: tuple(cpsi(a)),
-                                         lam=lam, theta=theta, cm=cm, K=K, test=test)
-    return {name: RC(*value) for name, value in out.items()}
-
-
-def _close(x, y):
-    """Both sides evaluate the same recursion at 30 digits: they differ only by rounding (10^-25 relative)."""
-    return abs(x - y) <= mpf(10) ** -25 * abs(y)
-
-
-def test_evaluator_equals_independent_transcription():
-    """_mirror (tuples, one loop over instructions) vs the transcription of Defs.lean, on random programs."""
-    rng = np.random.default_rng(3)
-    for _ in range(12):
-        K, cm = int(rng.integers(1, 6)), int(rng.integers(1, 4))
-        lam, th = float(rng.uniform(0.3, 1.5)), float(rng.uniform(0.5, 3))
-        sig = rng.uniform(0.5, 2, size=K + 1)
-        lc, pc, gc = rng.uniform(0.5, 3, size=K + 1), rng.integers(0, 3, size=K + 1), rng.integers(0, 3, size=K + 1)
-        lc2, pc2, gc2 = rng.uniform(0.5, 3, size=K + 1), rng.integers(0, 3, size=K + 1), rng.integers(0, 3, size=K + 1)
-        cphi = lambda a: QC(mpf(float(lc[a])), int(pc[a]), int(gc[a]))
-        cpsi = lambda a: QC(mpf(float(lc2[a])), int(pc2[a]), int(gc2[a]))
-        test = (float(rng.uniform(0.5, 2)), int(rng.integers(0, 3)))
-        got = _evaluate(lambda a: float(sig[a]), cphi, cpsi, lam, th, cm, K, test)
-        prog = _Program(lambda a: float(sig[a]), cphi, cpsi, lam, th, cm)
-        for name, want in (("rPar", prog.rPar(K)), ("rTest", prog.rTest(K, *test)), ("rMom", prog.rMom(K))):
-            assert _close(got[name].A, want.A) and _close(got[name].B, want.B), (name, K, cm, got[name], want)
 
 
 def _quoted(text, pattern):
@@ -345,7 +315,7 @@ def _gaussian_mean_errors(widths, seeds):
 @pytest.mark.slow
 def test_witness_z2_mean_tends_to_one_at_rate_n_minus_half():
     """netsor_master_rate_witness: E Z2 = 1 (the Ż term) and the executed mean of g2 = χ²_n/n has error² of mean 2/n;
-    the bound (A ~ 1e115) is above every measured frequency, trivially: P(|X − 1| ≥ t) <= 1 < A/(n t²) at these n."""
+    the bound (A ~ 1e115) is trivially satisfied at these n, so only the n^-1/2 decay is checked."""
     widths, seeds = (64, 128, 256, 512, 1024, 2048, 4096), 30
     errs = _gaussian_mean_errors(widths, seeds)
     # the limit is 1 and not 0: n e² has mean 2 (Var χ²_n/n = 2/n); pooled over 210 cells, sd of n e² is 2√2
@@ -355,12 +325,6 @@ def test_witness_z2_mean_tends_to_one_at_rate_n_minus_half():
     lo, hi = _null_band(widths, errs)
     slope = _slope(widths, errs)
     assert lo <= slope <= hi, (slope, lo, hi)
-    # the bound at the measured deviations: frequency <= A/(n t²) + B/n (both sides read through the evaluator)
-    consts = _evaluate(lambda a: 1, lambda a: _COORD, lambda a: _COORD, 1, 1, _WITNESS_CM, 3)["rTest"]
-    for a, n in enumerate(widths):
-        for t in np.quantile(np.abs(errs[a]), [0.1, 0.5, 0.9]):
-            freq = float((np.abs(errs[a]) >= t).mean())
-            assert freq <= min(1, float(consts.A / (n * mpf(float(t)) ** 2) + consts.B / n)), (n, t, freq)
 
 
 def _train_step_numpy(u, w, v, y, eta, n):
@@ -403,7 +367,7 @@ def _train_f1(n, seed, y, eta, check):
 @pytest.mark.slow
 def test_t1_training_witness_output_tends_to_3_eta_y_at_rate_n_minus_half():
     """netsor_mlp_t_steps_rate_witness: the executed step is the Lean update rule, f_1 → 3 η y (one η y per trained
-    layer) with error decaying like n^-1/2; the bound (A ~ 10^(6.4e7)) is trivially above every frequency."""
+    layer) with error decaying like n^-1/2; the bound (A ~ 10^(6.4e7)) is trivially satisfied at these n, so only the n^-1/2 decay is checked."""
     widths, seeds = (64, 128, 256, 512, 1024, 2048), 30
     for y, eta in ((1.0, 1.0), (-0.7, 0.4)):
         limit = 3 * eta * y
@@ -417,11 +381,3 @@ def test_t1_training_witness_output_tends_to_3_eta_y_at_rate_n_minus_half():
         lo, hi = _null_band(widths, errs)
         slope = _slope(widths, errs)
         assert lo <= slope <= hi, (y, eta, slope, lo, hi)
-        kap, lam = max(1.0, abs(y)), min(1, abs(y), abs(eta * y))
-        theta = max(1, abs(y), 1 / abs(y), 3 * abs(eta * y), y ** 2 * abs(1 - 3 * eta))      # the witness's Θ
-        consts = _evaluate(lambda a: 1, lambda a: _tPhiC(kap, eta, theta, 1), lambda a: _tPsiC(kap, eta, theta, 1),
-                           lam, theta, _T1_CM, _T1_K)["rMom"]
-        for a, n in enumerate(widths):
-            for t in np.quantile(np.abs(errs[a]), [0.1, 0.5, 0.9]):
-                freq = float((np.abs(errs[a]) >= t).mean())
-                assert freq <= min(1, float(consts.A / (n * mpf(float(t)) ** 2) + consts.B / n)), (n, t, freq)

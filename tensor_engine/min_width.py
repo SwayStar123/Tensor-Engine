@@ -11,8 +11,9 @@ because the executed mean square is a continuous function of the Gaussian weight
 theorem.
 
 The constants are loose (Chebyshev, plus the claim's per-layer slack), so a width is sufficient, not tight, and it grows
-about 5-6x per layer. The bound and the comparison are exact rational arithmetic (a width beyond float range is
-returned as the integer it is); the float inputs (sigma, q_l) are widened by a stated relative margin first.
+about 4-5x per layer after the first (widths 29, 1398, 6898, 28787 for relu, F = 2, delta = 0.25). The bound and the
+comparison are exact rational arithmetic (a width beyond float range is returned as the integer it is); the float
+inputs (sigma, q_l) are widened by a stated relative margin first.
 """
 from __future__ import annotations
 
@@ -22,18 +23,17 @@ from fractions import Fraction
 from typing import Mapping, Sequence
 
 from .activations import ACTIVATIONS
-from .claims import MLP_INIT_RATE, MSE_WINDOW
+from .claims import MLP_INIT_RATE, MLP_TRAINING_STEP_RATE, MSE_WINDOW
 from .claims.coefficient_certificates import upper_sqrt
 from .exponents import ONE
 from .netsor import Identity, MatMul, Nonlin, Outside, Step, instructions, program
 from .param_geometry import is_lookup_input
-from .primitives import of
 from .sde import Undetermined
 
 OPTIMIZER_FIELDS = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")   # `Rule`'s, besides init
 LR_REASON = ("lr: its effect is the change of the op output over the steps of training; no proved finite-width "
-             "training-rate certificate is tied to this program (mlp_training_step_rate is stated for one muP SGD step "
-             "of a one-hidden-layer network with a scalar loss)")
+             f"training-rate certificate is tied to this program ({MLP_TRAINING_STEP_RATE.name} is stated for one muP "
+             "SGD step of a one-hidden-layer network with a scalar loss)")
 STATE_REASON = "{field}: acts through the optimizer's state over many steps; no finite-width rate theorem covers it"
 MARGIN = Fraction(1, 10 ** 9)            # relative widening of sigma and of every q_l before the exact evaluation
 MIN_KERNEL = 1e-100                      # a smaller non-zero q_l may be float underflow, not a value
@@ -74,9 +74,12 @@ def min_widths(model, factor: float, delta: float, inputs: Mapping[str, Sequence
     table = instructions(model, fixed_init)
     predictions = {}
     out = {}
+    uses = {name: [] for name in model.graph.params}
+    for op in model.graph.ops:
+        if op.param is not None:
+            uses[op.param.name].append(op)
     for name in model.graph.params:
-        uses = [op for op in model.graph.ops if op.param is not None and op.param.name == name]
-        out[name] = {"init": _init(model, table, uses, factor, delta, stated, predictions)}
+        out[name] = {"init": _init(model, table, uses[name], factor, delta, stated, predictions)}
         rule = model.rules.get(name)
         for field in OPTIMIZER_FIELDS:
             if rule is not None and getattr(rule, field) is not None:
@@ -244,7 +247,8 @@ class _Chain:
 
 def _least(ok) -> int | None:
     """The least n >= 1 with ok(n), for an ok that holds from some n on (squaring up, then bisection); None beyond
-    LIMIT."""
+    LIMIT. Assumes ok is monotone (once true, true for all larger n): the bound's constants decrease in n, but outward
+    rounding is not proved to preserve that."""
     lo, hi = 0, 1
     while not ok(hi):
         lo, hi = hi, (hi * hi if hi > 1 else 2)
@@ -314,7 +318,7 @@ def _approximations(acts, x, stated) -> tuple[str, ...]:
                    "(constants.act_rms), not a closed form")
     if x.name in stated:
         out.append(f"the mean squares of input {x.name!r} are stated (inputs=), not derived")
-    out.append(f"sigma and every q_l (floats; quadrature error measured <= 1e-15) widened by the relative margin "
-               f"{float(MARGIN):g} in the unfavourable direction; msConst, the bound and the comparison are then "
-               "exact rational arithmetic with outward rounding to 15 digits")
+    out.append(f"sigma and every q_l (floats; their rounding and quadrature error is assumed at most 1e-15 relative) "
+               f"widened by the relative margin {float(MARGIN):g} in the unfavourable direction; msConst, the bound and "
+               "the comparison are then exact rational arithmetic with outward rounding to 15 digits")
     return tuple(out)

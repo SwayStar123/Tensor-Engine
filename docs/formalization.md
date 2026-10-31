@@ -981,18 +981,15 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   ~2e5–3.4e5 × the measured error). Lean non-vacuity witness linear (φ = id); relu / gelu / silu nondegeneracy numerical
   (arc-cosine argument stated)
 - [x] Task 46 (`claims/rates_general.py`, `Proofs/RatesGeneral/`): the non-asymptotic NETSOR⊤+ master theorem
-  (`netsor_master_rate`): for every program of `GenX` (any forward / transposed uses, moments), nonlinearities with
-  explicit polynomial-growth Lipschitz constants (`PhiReg`), every reused use's limit pivot ≥ lam and every last use's
-  0 or ≥ lam (`PivotOK`), limit parameters ≤ Θ: P(|executed avg − limit| ≥ t) ≤ A/(n t²) + B/n for test averages
-  and every moment, A, B a closed-form recursion over the instructions (`RatesGen.rTest`, `rMom`; Chebyshev, so 1/δ).
-  Proved bound on the limit parameters (`netsor_limit_param_bound`); T μP SGD steps of the MLP, the executed output
-  (`netsor_mlp_t_steps_rate`, act' bounded); witnesses: a 3-instruction Ż program and a T = 1 training program with
-  closed-form pivots (`netsor_master_rate_witness`, `netsor_mlp_t_steps_rate_witness`); tail / mean square → factor
-  window and Minkowski over inputs (`rate_to_width`, `mse_window`). Constants astronomical: ~1e14 (one instruction),
+  (`netsor_master_rate`): for every `GenX` program with `PhiReg` nonlinearities, reused-use limit pivots ≥ lam, last-use
+  pivots 0 or ≥ lam (`PivotOK`) and limit parameters ≤ Θ: P(|executed avg − limit| ≥ t) ≤ A/(n t²) + B/n for test
+  averages and moments, A, B a closed-form recursion (`rTest`, `rMom`; Chebyshev, so 1/δ). Also `netsor_limit_param_bound`,
+  the T-step MLP output (`netsor_mlp_t_steps_rate`, act' bounded), two witnesses (`netsor_master_rate_witness`,
+  `netsor_mlp_t_steps_rate_witness`), `rate_to_width`, `mse_window`. Constants astronomical: ~1e14 (one instruction),
   ~1e115 (witness), 10^(6.4e7) (T = 1 training witness): the content is the n^−1/2 exponent, not a width
-- [x] The engine's minimum width (`tensor_engine/min_width.py`) reads `mlp_init_rate` and `mse_window` only: init
-  scales of Gaussian Lipschitz chains, usable at the first layers, geometric in depth; every other coefficient is
-  `Undetermined` with its reason
+- [x] The engine's minimum width (`tensor_engine/min_width.py`) reads `mlp_init_rate` and `mse_window` only (not
+  `netsor_master_rate`): init scales of Gaussian Lipschitz chains, usable at the first layers, geometric in depth; every
+  other coefficient is `Undetermined` with its reason
 - Open: degenerate reused pivots with a rate; non-Gaussian weights; constants usable as widths beyond a few layers
   (Lipschitz chaining with uniform constants compounds per instruction: a dependency-aware recursion or concentration
   beyond Chebyshev); a training-coefficient width (needs exact limit moments of the engine's training program)

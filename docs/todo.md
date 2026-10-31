@@ -216,6 +216,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      the row-map constant and a concentration bound beyond Chebyshev; uniform constants compound ~1e5+ per
      instruction); Adam / Muon training rates (moment-reading inputs, ε); a training-coefficient minimum width in
      `min_width` (missing: exact limit moments of the engine's executed training program; `tp/` is Monte Carlo);
+     the engine tie of the general rate: `min_width` does not read `netsor_master_rate` / `netsor_mlp_t_steps_rate`;
+     missing: the exact limit pivots of the engine's program (`PivotOK` needs lam; `tp/` is Monte Carlo) and per-primitive
+     `PhiReg` constants (add, scale, products; norms are outside: division by a moment). First target: init forward graphs
+     with each matrix used once (pivot = predicted RMS of the input), e.g. residual MLPs, now `Undetermined`;
      `Bound.lean`'s `gram_stage_of_cont`, `pg_star_chol'`, `pg_star_inv'` restate `MRowCvp` / `MPivot` lemmas with
      continuity in place of `JointPL`: generalise the originals and delete the copies;
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.

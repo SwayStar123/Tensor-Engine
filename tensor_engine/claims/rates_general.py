@@ -1,22 +1,15 @@
-"""Non-asymptotic Tensor Programs master theorem: an n^-1/2 rate with an explicit constant for general NETSOR⊤+
-programs (`Programs.GenX`, the program object of `netsor_moment_master_theorem`) and for the executed T-step
-training of `netsor_mlp_t_steps_executed`.
+"""Non-asymptotic Tensor Programs master theorem: an n^-1/2 rate with explicit constants for general NETSOR⊤+
+programs (`Programs.GenX`) and for the executed T-step training of `netsor_mlp_t_steps_executed`.
 
-Lean: the constants the statements name (`RatesGen.rPar`, `rTest`, `rMom`, `thBd`, `tPhiC`, `tPsiC`, `cMax`,
-`widthMin`: closed-form recursions over the instruction index, built from the tail calculus `RC`/`CvR` and the
-regularity calculus `QC`/`QPL`) are in `formal/TensorEngine/Proofs/RatesGeneral/Defs.lean`; the proofs are assembled in
-`Proofs/RatesGeneral.lean` from `Proofs/RatesGeneral/`.
+The constants (`RatesGen.rPar`, `rTest`, `rMom`, `thBd`, `tPhiC`, `tPsiC`, `cMax`, `widthMin`) are closed-form
+recursions in `formal/TensorEngine/Proofs/RatesGeneral/Defs.lean`.
 
-The constants are astronomically loose: at feasible (lam, Θ), A ~ 1e14 for one instruction, ~1e115 for the
-3-instruction witness, ~10^(6.4e7) for one SGD step of the MLP (the T = 1 witness with y = η = 1, Θ = 3). The content
-is the n^-1/2 exponent and the 1/δ dependence; no rule and no engine width reads these constants. The evaluator
-(`_mirror`) is a float mirror of Defs.lean (mpmath, not an enclosure) for the magnitudes quoted here.
+They are astronomically loose: at feasible (lam, Θ), A ~ 1e14 for one instruction, ~1e115 for the 3-instruction
+witness, ~10^(6.4e7) for one SGD step of the MLP (the T = 1 witness with y = η = 1, Θ = 3), by a Python transcription of
+Defs.lean (tests/test_claims_rates_general.py). The content is the n^-1/2 exponent and the 1/δ dependence; no engine
+width reads these constants.
 """
 from __future__ import annotations
-
-from math import factorial
-
-from mpmath import mp, mpf, sqrt as msqrt
 
 from .core import Claim, claim_exports
 
@@ -25,158 +18,35 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.General.X.MlpTDef
                                  "TensorEngine.Proofs.RatesGeneral.Defs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
+_HYP = ("Hypotheses: (i) every input and moment nonlinearity is regular in (moments, row) with explicit constants "
+        "(`RatesGen.PhiReg`, moments as a parameter); (ii) every limit pivot of a use whose matrix is used again is "
+        ">= lam > 0 and every other pivot is 0 or >= lam (`RatesGen.PivotOK`; implies `NonDegenerateG`); (iii) every "
+        "entry of the limit parameters θ*_K is bounded by Θ (`netsor_limit_param_bound` proves a cruder Θ). (ii) and "
+        "(iii) are properties of the deterministic limit, not checked by any code. Gaussian weights, square n x n "
+        "matrices, every n >= 1. ")
 
-def _mirror(_constants, *, sigma, cphi, cpsi, lam, theta, cm, K, test=(1, 1)):
-    """Float mirror of Defs.lean: `rPar`, `rTest` (test = (Lf, pf)), `rMom` at stage K, as (A, B) mpf pairs.
-    ``sigma``, ``cphi``, ``cpsi`` are functions of the instruction index; regularity constants are (L, p, g)."""
-    mp.dps = 30
-    lam, theta = mpf(lam), mpf(theta)
+_FORM = ("Every bound has the form P(|X − x*| >= t) <= A/(n t²) + B/n (`RatesGen.CvR`), so n >= (A/ε² + B)/δ gives "
+         "probability <= δ (`rate_to_width`). No mean-square bound is claimed: the empirical parameters contain "
+         "inverse empirical pivots, which have no finite-n moment. ")
 
-    def gm(m, q):
-        return 4 * mpf(m + 1) ** (q + 1) * factorial(q)
-
-    def q_add(x, y):
-        return (x[0] + y[0], max(x[1], y[1]), max(x[2], y[2]))
-
-    def q_mul(x, y):
-        return (2 * x[0] * y[0], max(x[2] + y[1], y[2] + x[1]), x[2] + y[2])
-
-    def q_max(x, y):
-        return (max(x[0], y[0]), max(x[1], y[1]), max(x[2], y[2]))
-
-    def q_sum(m, x):
-        return (m * x[0], x[1], x[2])
-
-    def q_comp(c, x):     # qComp for a test function (c = (L, p)), qCompQ for c = (L, p, g)
-        if len(c) == 2:
-            return (c[0] * (1 + 2 * x[0]) ** (c[1] + 1), x[2] * c[1] + x[1], x[2] * (c[1] + 1))
-        return (c[0] * (1 + 2 * x[0]) ** max(c[1] + 1, c[2]), x[2] * c[1] + x[1], x[2] * c[2])
-
-    def r_add(x, y):
-        return (4 * (x[0] + y[0]), x[1] + y[1])
-
-    def r_union(x, y):
-        return (x[0] + y[0], x[1] + y[1])
-
-    def r_max(x, y):
-        return (max(x[0], y[0]), max(x[1], y[1]))
-
-    def r_mul(x, y, cb, db):
-        return (4 * (x[0] * (1 + db) ** 2 + y[0] * cb ** 2), x[1] + 2 * y[1] + y[0])
-
-    def r_inv(x):
-        return (4 * x[0] / lam ** 4, 4 * x[0] / lam ** 2 + 2 * x[1])
-
-    def r_lln(m, c, r):
-        return (4 * c[0] ** 2 * (2 ** c[1] * gm(m, c[1]) + 1) ** 2 * r[0] + 4 * c[0] ** 2 * gm(m, 2 * c[2]),
-                r[0] + 2 * r[1] + mpf(4) ** c[1] * gm(m, 2 * c[1]))
-
-    def r_diag(m, c, r):
-        return (4 * c[0] ** 2 * (mpf(4) ** c[1] * gm(m, 2 * c[1]) + 1) * r[0] + 4 * c[0] ** 4 * gm(m, 4 * c[2]) / lam ** 2,
-                r[0] + 2 * r[1] + mpf(16) ** c[1] * gm(m, 4 * c[1]))
-
-    def r_chol(g, j):
-        c = (mpf(0), mpf(0))
-        for jj in range(j):
-            num = r_add(g, (mpf(jj) ** 3 * r_mul(c, c, theta, theta)[0], jj * r_mul(c, c, theta, theta)[1]))
-            dg = (num[0] / lam ** 2, num[1])
-            c = r_max(c, r_max(dg, r_mul(num, r_inv(dg), theta ** 2, 1 / lam)))
-        return c
-
-    par = (theta + 1, 0, 0)
-    st = [(mpf(0), 0, 0)]
-
-    def inp(k, x):
-        c = cphi(0)
-        for a in range(1, k + 1):
-            c = q_max(c, cphi(a))
-        s = max(abs(sigma(a)) for a in range(k + 1))
-        y = q_comp(c, x)
-        return (s * y[0], y[1], y[2])
-
-    def row_a(k, x):
-        return q_add((mpf(1), 0, 1), q_sum(min(k, cm), q_mul(par, x)))
-
-    for k in range(K):
-        x, m = st[-1], min(k, cm)
-        gam = q_mul(par, q_add(q_mul(par, row_a(k, x)), q_sum(m, q_mul(par, x))))
-        new_g = q_add(q_add(q_sum(m, q_mul(par, gam)), q_mul(par, row_a(k, x))), q_sum(m, q_mul(par, x)))
-        new_d = q_mul(par, q_add(inp(k, x), q_sum(m, q_mul(par, x))))
-        st.append(q_max(x, q_max(new_g, new_d)))
-    rpar = (mpf(0), mpf(0))
-    for k in range(K):
-        x, m = st[k], min(k, cm)
-        i, a = inp(k, x), row_a(k, x)
-        zd = q_max(q_mul(a, i), q_mul(a, x))
-        chol = r_chol(r_lln(k + 1, q_mul(i, i), rpar), min(k + 1, cm))
-        diag = r_diag(k + 1, q_add(i, q_sum(m, q_mul(par, x))),
-                      r_union(rpar, (min(k, cm) * chol[0], min(k, cm) * chol[1])))
-        z = r_lln(k + 1, zd, rpar)
-        c = r_add(z, (mpf(m) ** 3 * r_mul(chol, z, theta, zd[0] * gm(k, zd[2]))[0],
-                      m * r_mul(chol, z, theta, zd[0] * gm(k, zd[2]))[1]))
-        row = r_union(r_max(chol, diag), r_union(r_lln(k + 1, q_mul(x, (mpf(1), 0, 1)), rpar), c))
-        new = r_union((min(k + 1, cm) * row[0], min(k + 1, cm) * row[1]),
-                      r_union(r_inv(chol), r_lln(k + 1, q_comp(cpsi(k), x), rpar)))
-        rpar = r_union(rpar, new)
-    rtest = r_lln(K, q_comp(test, st[K]), rpar)
-    rmom = r_max(rpar, r_lln(K, q_comp(cpsi(K), st[K]), rpar))
-    return {"rPar": rpar, "rTest": rtest, "rMom": rmom}
-
-
-_HYP = ("Hypotheses (program data, every one explicit): (i) every input nonlinearity φ_a and moment nonlinearity ψ_a "
-        "(a <= K) is regular in (moments, row) with explicit constants, the moments as a parameter "
-        "(`RatesGen.PhiReg`: for every moment vector m₀ with ‖m₀‖ <= Θ and every m within 1 of m₀, "
-        "|f_a(m; u)| <= L (1 + ‖u‖)^g and |f_a(m; u) − f_a(m'; u')| <= L (1 + ‖u‖ + ‖u'‖)^p (‖m − m'‖ + ‖u − u'‖); "
-        "products of G-vars, and of G-vars with derivatives such as act'(h) g, are allowed: the degrees grow); "
-        "(ii) QUANTITATIVE NONDEGENERACY (`RatesGen.PivotOK`): every use u < K whose matrix is used again before K has limit pivot "
-        "(`cholRec` u u of the stage-u limit Gram matrix within u's class) >= lam > 0, and every other use has limit "
-        "pivot 0 or >= lam. (ii) implies `NonDegenerateG` (hence `RankStableG`) and adds the quantitative bound lam; "
-        "zero pivots at last uses are allowed (the pivot is a row root-mean-square, so the ℓ² triangle inequality "
-        "gives an n^-1/2 rate there too). Programs with a zero pivot at a reused use are covered, without a rate, "
-        "only by `netsor_moment_master_theorem` (under `RankStableG`) and `netsor_moment_master_stable` (degree-1 "
-        "tests, `MsStab`); (iii) every entry of the limit parameters θ*_K (`GenX.thetaStarG … K K`: Cholesky "
-        "entries, inverse pivots, Ż coefficients, limit moments) is bounded by Θ in absolute value "
-        "(`netsor_limit_param_bound` gives a proved, much cruder Θ = `RatesGen.thBd`). (ii) and (iii) are "
-        "properties of the deterministic limit, not checked by any code. The constants also read the largest "
-        "class size (`RatesGen.cMax`: uses of one matrix in one orientation). Gaussian weights, square n x n "
-        "matrices, every width n >= 1. ")
-
-_FORM = ("Form of every bound: P(|X − x*| >= t) <= A/(n t²) + B/n for every n >= 1 and t > 0 (`RatesGen.CvR`): "
-         "Chebyshev on the row averages plus union bounds; B/n is the failure probability of the events on which "
-         "the empirical pivots stay >= lam/2 and the empirical parameters within distance 1 of the limit. So "
-         "P(|X − x*| >= ε) <= δ as soon as n >= (A/ε² + B)/δ (the dependence on δ is 1/δ, not log 1/δ; "
-         "`rate_to_width` for a multiplicative window). A plain mean-square bound E|X − x*|² <= C/n is NOT claimed: "
-         "the empirical parameters contain the inverse empirical pivots, which have no moment bound at finite n, so "
-         "the parameter-perturbation step holds only on that event. ")
 
 _PIVOTS = """(∀ u < K, RatesGen.PivotOK lam (Programs.cholRec (Programs.cls mat tr)
       (Programs.GenX.gramG mat tr σ φ u (Programs.GenX.thetaStarG mat tr σ φ ψ K u)) u u) (Programs.usedLater mat K u))"""
 
 NETSOR_MASTER_RATE = Claim(
     name="netsor_master_rate",
-    used_by=("no engine width reads it (min_width reads only `mlp_init_rate` and `mse_window`): the n^-1/2 exponent and the 1/δ "
-             "dependence of the Tensor Programs master theorem for general NETSOR⊤+ programs (the class of the "
-             "executed training programs), with a constant computable from the program data; the bound is "
-             "nontrivial only for n ≳ 1e14/(t² δ) (one instruction) to 1e115/(t² δ) (the 3-instruction witness)"),
+    used_by=("no engine width reads it (min_width reads `mlp_init_rate` and `mse_window`): the n^-1/2 exponent and the "
+             "1/δ dependence for general NETSOR⊤+ programs; nontrivial only for n ≳ 1e14/(t² δ) (one instruction) to "
+             "1e115/(t² δ) (the 3-instruction witness)"),
     statement=("Non-asymptotic master theorem for NETSOR⊤+ (the program of `netsor_moment_master_theorem`: "
                "`GenX.gvarsT` with the input map `GenX.xM σ φ ψ`, M square n x n matrices with iid N(0, 1) entries, "
-               "any number of forward and transposed uses of each matrix, scalar moments m_b = (1/n) Σ_i ψ_b(m_(<b); "
-               "g_i^(<b)) entering later inputs as coefficients). " + _HYP + _FORM + "Conclusions, with the "
-               "constants of `formal/TensorEngine/Proofs/RatesGeneral/Defs.lean` (cm = `cMax (cls mat tr) K`): "
-               "(1) for every pseudo-Lipschitz test function f (constant Lf, degree pf, |f 0| <= Lf) the EXECUTED "
-               "average (1/n) Σ_i f(g^0_i, ..., g^(K-1)_i) is within t of E f(Z), Z = `GenX.zG K θ*_K ξ` "
-               "(ξ ~ N(0, I_K), the limit row map of `netsor_moment_master_theorem`), with constants `rTest K Lf pf`; "
-               "(2) every moment m_b, b <= K, is within t of exactly the limit of `netsor_moment_master_theorem` (2), "
-               "E ψ_b(m*_(<b); Z^(b)), with constants `rMom`. The constants: `qSt k` bounds the growth and the "
-               "Lipschitz modulus in (θ, e) of every coordinate of the stage-k row map for θ within 1 of θ*_k "
-               "(`QPL`, a quantitative `LocPL`); `rPar (k+1)` (the empirical parameters θ̂, `RatesGen.thetaHat_cvr`) "
-               "follows from `rPar k` through the row averages at stage k (`rLLN`, one per integrand: the exact "
-               "iid-row variance at θ* plus ‖θ̂ − θ*‖ times an average Lipschitz modulus), the empirical Cholesky "
-               "factor (`rChol` to the class rank: pivots >= lam in every quotient and square root; `rDiag` for a "
-               "last-use pivot), the Ż coefficients and inverse pivots, and a union bound over the entries row k "
-               "adds. Proof plan: exact resampling (`netsor_general_resample_law`) and the row map with empirical "
-               "parameters (`GenX.rowInv_all`) as in `netsor_moment_master_theorem`, with every in-probability step "
-               "(`lln_param`, `cholRec_cvp`, `CvP.mul`, inverse) replaced by its tail-constant version."),
+               "any number of forward and transposed uses of each matrix, scalar moments entering later inputs as "
+               "coefficients). " + _HYP + _FORM + "Conclusions, with the constants of `RatesGeneral/Defs.lean` "
+               "(cm = `cMax (cls mat tr) K`): (1) for every pseudo-Lipschitz f (constant Lf, degree pf, |f 0| <= Lf) "
+               "the EXECUTED average (1/n) Σ_i f(g^0_i, ..., g^(K-1)_i) is within t of E f(Z), Z = `GenX.zG K θ*_K ξ`, "
+               "with constants `rTest K Lf pf`; (2) every moment m_b, b <= K, is within t of its limit in "
+               "`netsor_moment_master_theorem` (2), with constants `rMom`. Proof: the in-probability steps of that "
+               "theorem replaced by their tail-constant versions (`RatesGen.thetaHat_cvr`)."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
@@ -200,18 +70,14 @@ NETSOR_MASTER_RATE = Claim(
       ≤ ENNReal.ofReal ((RatesGen.rMom σ cφ cψ lam Θ cm K).A / (n * x ^ 2)
           + (RatesGen.rMom σ cφ cψ lam Θ cm K).B / n))
 """,
-    evaluator=_mirror,
 )
 
 NETSOR_LIMIT_PARAM_BOUND = Claim(
     name="netsor_limit_param_bound",
     used_by="hypothesis (iii) of `netsor_master_rate` from (i) and (ii): a proved Θ (`netsor_mlp_t_steps_rate`)",
-    statement=("Under (ii) of `netsor_master_rate`, and (i) at every moment bound Θ' >= 0 with constants cφ Θ', "
-               "cψ Θ', every entry of the limit parameters θ*_K is bounded by `RatesGen.thBd` (stage by stage, at "
-               "the bound Θ_k of the earlier stages: |L*_kt| <= √Γ*_kk <= √I_gram, |λ*_k| <= 1/lam, "
-               "|c*_tk| <= I_Ż (1 + cm √I_gram), |m*_k| <= I_mom, h* = 0, the I the `iBd` bounds on the Gaussian "
-               "integrals of the stage-k integrands, cm = `cMax`). Much cruder than the limit itself (1e205 for the "
-               "3-instruction witness, whose θ* entries are 0 or 1)."),
+    statement=("Under (ii) of `netsor_master_rate`, and (i) at every moment bound Θ' >= 0, every entry of θ*_K is "
+               "bounded by `RatesGen.thBd` (defined stage by stage in Defs.lean). Much cruder than the limit itself "
+               "(1e205 for the 3-instruction witness, whose θ* entries are 0 or 1)."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
@@ -247,23 +113,17 @@ NETSOR_MLP_T_STEPS_RATE = Claim(
     used_by=("the n^-1/2 rate of the EXECUTED network's output along T training steps: the rate version of "
              "`netsor_mlp_t_steps_executed_free` (same executed output, same limit); no engine code reads it"),
     statement=("The executed network of `netsor_mlp_t_steps_executed` (x ↦ ⟨v, act(W act(U x)/√n)⟩_n trained for T "
-               "steps of the update rule with dact and dl, learning rate η n on U, W, v, on x0 = (1, 0), from the "
-               "program's arrays, `GenX.tState`); it is μP SGD on a loss ℓ when dact = act' and dl = ℓ' "
-               "(`GenX.netGradV_hasDerivAt`, `netGradW_hasDerivAt`, `netGradU_hasDerivAt`). Hypotheses: act, dact "
-               "and dl κ-Lipschitz, |act 0|, |dl 0| <= κ and |dact| <= κ (bounded, as in "
-               "`netsor_mlp_t_steps_free`: tanh, gelu, silu; with an unbounded dact the growth degree doubles at every "
-               "step); the program's limit pivots satisfy (ii) of `netsor_master_rate`. (1) The inputs and moments are "
-               "regular (`RatesGen.PhiReg`) with the explicit constants `RatesGen.tPhiC`, `tPsiC` at every moment "
-               "bound Θ (recursions over the steps mirroring `GenX.h1F`, `h2F`, `vF`, `d2F`). (2) For every t <= T "
-               "and n >= 1, ε > 0: P(|f_t − f*_t| >= ε) <= R.A/(n ε²) + R.B/n, f_t the executed output after t "
-               "steps, f*_t the limit of `netsor_mlp_t_steps_executed_free`, R = `rMom` of the program at "
-               "Θ = `thBd`. Proof: f_t is the program moment at every width (`GenX.tState_out`); (1) gives "
-               "`netsor_master_rate`'s (i), `netsor_limit_param_bound` its (iii). CONDITIONAL until "
-               "`netsor_mlp_t_steps_rate_witness` is proved: (ii) is shown satisfiable only there (T = 1, linear "
-               "act). (ii) can fail in real training: a vanishing limit loss derivative at a reused backward use, "
-               "η = 0, or linearly dependent limit features act(h1_t); there only `netsor_mlp_t_steps_executed_free` "
-               "(no rate) applies. The constant is 10^(6.4e7) at T = 1 with Θ = 3 (the witness at y = η = 1, where "
-               "every |θ*| <= 3) and 10^(5.9e56) with Θ = `thBd`."),
+               "steps with dact and dl, learning rate η n, on x0 = (1, 0); μP SGD on a loss ℓ when dact = act', "
+               "dl = ℓ'). Hypotheses: act, dact, dl κ-Lipschitz, |act 0|, |dl 0| <= κ, |dact| <= κ (tanh, gelu, silu); "
+               "the program's limit pivots satisfy (ii) of `netsor_master_rate`. (1) The inputs and moments are "
+               "regular (`RatesGen.PhiReg`) with constants `RatesGen.tPhiC`, `tPsiC` at every Θ. (2) For every t <= T, "
+               "n >= 1, ε > 0: P(|f_t − f*_t| >= ε) <= R.A/(n ε²) + R.B/n, f_t the executed output after t steps, "
+               "f*_t the limit of `netsor_mlp_t_steps_executed_free`, R = `rMom` of the program at Θ = `thBd`. "
+               "CONDITIONAL until `netsor_mlp_t_steps_rate_witness` is proved: (ii) is shown satisfiable only there "
+               "(T = 1, linear act), and can fail in real training (a vanishing limit loss derivative at a reused "
+               "backward use, η = 0, linearly dependent limit features); there only "
+               "`netsor_mlp_t_steps_executed_free` (no rate) applies. The constant is 10^(6.4e7) at T = 1 with Θ = 3 "
+               "(the witness at y = η = 1) and 10^(5.9e56) with Θ = `thBd`."),
     terms=(),
     lean_identity="""
 ∀ (act dact dl : ℝ → ℝ) (κ η lam : ℝ) (T : ℕ),

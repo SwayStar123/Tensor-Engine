@@ -1,8 +1,9 @@
 """The graph at init as a NETSOR program: the instructions the width theorems (`min_width`) are stated for.
 
 Each primitive reads its op as one instruction (`Primitive.netsor`) or says why it is none (`Outside`);
-`instructions` reads them all once and `program` collects them upstream of a tensor. The vocabulary grows with the theorems: an instruction carries its own scale
-(`MatMul.std`) and an identity for the random matrix it draws (`MatMul.matrix`, so a reused matrix is visible).
+`instructions` reads them all once and `program` collects them upstream of a tensor. The vocabulary grows with the
+theorems: an instruction carries its own scale (`MatMul.std`) and an identity for the random matrix it draws
+(`MatMul.matrix`, so a reused matrix is visible).
 """
 from __future__ import annotations
 
@@ -52,12 +53,15 @@ class Step(NamedTuple):
 
 def instructions(model, outside: Mapping[str, str] | None = None) -> dict[Op, Instruction | Outside]:
     """Every op's instruction (or why it has none). An op of a repeated block (per-layer parameters) is outside, and so
-    is an op of a parameter in ``outside`` (name -> reason: its init is not the draw the instruction assumes)."""
+    is an op of a pretrained parameter and of a parameter in ``outside`` (name -> reason: its init is not the draw the
+    instruction assumes)."""
     from .primitives import of
     table = {}
     for op in model.graph.ops:
         if op in model.in_block:
             table[op] = Outside(f"{op.output.name!r} is in the repeated block of stream {model.in_block[op]!r}")
+        elif op.param is not None and op.param.pretrained:
+            table[op] = Outside(f"{op.output.name!r}: pretrained checkpoint state, not a Gaussian draw")
         elif op.param is not None and op.param.name in (outside or {}):
             table[op] = Outside(f"{op.output.name!r}: {outside[op.param.name]}")
         else:

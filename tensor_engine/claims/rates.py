@@ -34,6 +34,8 @@ AREA = "Rates"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Rates.Defs", "TensorEngine.Proofs.Rates.PairDefs")
 
 
+# Raw left-nested builders, not `coefficient_certificates.mul`: its normal form reorders factors, and the rendered
+# Lean must keep Defs.lean's term shape.
 def _left(op: str, first: Expr, *rest: Expr) -> Expr:
     return reduce(lambda a, b: (op, a, b), rest, first)
 
