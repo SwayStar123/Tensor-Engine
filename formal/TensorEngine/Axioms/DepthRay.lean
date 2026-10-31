@@ -7,5 +7,24 @@ import TensorEngine.Proofs.DepthRay
 namespace TensorEngine
 
 #print axioms depth_ray_sgd_exponents_identity_holds
+#print axioms avg_opnorm_event_identity_holds
+#print axioms prenorm_sgd_t_steps_alpha_one_identity_holds
+#print axioms prenorm_sgd_t_steps_alpha_one_rho_identity_holds
+#print axioms prenorm_one_step_lower_alpha_one_identity_holds
+#print axioms prenorm_one_step_lower_alpha_one_small_identity_holds
+#print axioms depth_coherence_slack_identity_holds
+#print axioms prefix_l2_identity_holds
+#print axioms prefix_max_slack_identity_holds
+#print axioms stream_min_ms_identity_holds
+#print axioms DepthRay.sgd_core
+#print axioms DepthRay.inv_run
+#print axioms DepthRay.rr_run
+#print axioms DepthRay.nrm_netX_le_avg
+#print axioms DepthRay.nrm_netDk_le_avg
+#print axioms DepthRay.align_of_small
+#print axioms DepthRay.nrm_vjp_le_sharp
+#print axioms Rules.TrainedDeep.prefix_slack_le
+#print axioms DepthRay.kolmogorov_orth
+#print axioms DepthRay.netX_min_ms
 
 end TensorEngine

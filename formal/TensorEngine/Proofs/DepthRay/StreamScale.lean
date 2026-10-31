@@ -8,11 +8,10 @@
    and the stated `norm eps dominance` for the single-matrix pre-norm network (`netX_min_ms`, `netX_min_ms_ray`). -/
 import Mathlib.Probability.Independence.Integration
 import Mathlib.Probability.Moments.Variance
-import TensorEngine.Proofs.Programs.Gauss
-import TensorEngine.Proofs.Programs.Stability.Defs
 import TensorEngine.OpsReal.Elementwise
-import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Proofs.PreNormLimit.OneStepScaled
+import TensorEngine.Proofs.Programs.Gauss
+import TensorEngine.Proofs.Programs.Stability.OpNorm
 
 set_option linter.unusedSectionVars false
 

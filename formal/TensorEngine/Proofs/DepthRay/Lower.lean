@@ -7,7 +7,6 @@
    `oneStep_lower_alpha_one_small` combines them. netDk k is δ_(L−k): netDk 0 = δ_L = ℓ'(f) v. -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.DepthRay.OpBounds
-import TensorEngine.Proofs.PreNormLimit.OneStepScaled
 import TensorEngine.Proofs.PreNormLimit.StepIncoherent
 
 open Finset

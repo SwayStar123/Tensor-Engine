@@ -39,7 +39,7 @@ lemma map_coord' {L n : ℕ} (a : Idx L n) :
 lemma memLp_coord' {L n : ℕ} (a : Idx L n) : MemLp (fun x : Idx L n → ℝ => x a) 2 (matsLaw L n) :=
   memLp_coord a
 
-lemma integral_coord_sq {L n : ℕ} (a : Idx L n) : ∫ Ws : Idx L n → ℝ, Ws a ^ 2 ∂(matsLaw L n) = 1 := by
+lemma integral_mats_coord_sq {L n : ℕ} (a : Idx L n) : ∫ Ws : Idx L n → ℝ, Ws a ^ 2 ∂(matsLaw L n) = 1 := by
   have h := variance_eq_integral (μ := gaussianReal 0 1) (X := fun x : ℝ => x) measurable_id.aemeasurable
   rw [variance_fun_id_gaussianReal, integral_id_gaussianReal] at h
   have h2 : ∫ z, z ^ 2 ∂gaussianReal 0 1 = 1 := by simpa using h.symm
@@ -55,7 +55,7 @@ lemma integral_fsq {L n : ℕ} (hn : 0 < n) (w : Fin L) :
   unfold fsq blk
   rw [integral_div, integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ =>
     (memLp_coord' (w, i, j)).integrable_sq]
-  simp only [integral_finsetSum _ fun j _ => (memLp_coord' _).integrable_sq, integral_coord_sq]
+  simp only [integral_finsetSum _ fun j _ => (memLp_coord' _).integrable_sq, integral_mats_coord_sq]
   have : (n : ℝ) ≠ 0 := by positivity
   simp
 
