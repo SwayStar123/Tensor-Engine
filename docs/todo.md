@@ -192,7 +192,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
    - NETSOR⊤+ without rank stability (task 40, `claims/no_rank.py`): every degree ⇔ `MomBdd` (bounded empirical
      moments) for jointly PL programs; proved under `RankStableOpp` (no rank condition on uses that no later opposite use
-     reads: all programs without transposes). Open: `MomBdd` when a zero-limit-pivot use with a nonzero empirical pivot
+     reads: all programs without transposes); one μP SGD step at every degree (`netsor_mlp_sgd_step_all_degrees`). Open: `MomBdd` when a zero-limit-pivot use with a nonzero empirical pivot
      is read by a later opposite use (relu(h + χu) or a tent of width |m − m*| feeding Wᵀ, then W again; a single moment
      factor is moved past its matrix use by `netsor_moment_factor_rewrite`, which helps when the rewritten program
      satisfies `RankStableOpp`; a sum of moment-weighted terms is not covered). Term-wise bounds fail
