@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (13220 of 147666 lines); **claim-count share: 24%** (144 of 608 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 24%** (35101 of 147666 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 33%; 33% including TP. Generated Lean is not counted in those hand-written shares: 29841 lines, of which 19653 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (13220 of 147695 lines); **claim-count share: 24%** (144 of 608 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 24%** (35101 of 147695 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 33%; 33% including TP. Generated Lean is not counted in those hand-written shares: 29857 lines, of which 19653 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -71,7 +71,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 6028 | 4.1% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 43443 | 29.4% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 48014 | 32.5% | none (research) |
+| research | 48043 | 32.5% | none (research) |
 | unreached | 1353 | 0.9% | none (no root uses it) |
 
 ### Per area
@@ -81,7 +81,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |
 |---|---:|---:|---|---:|---|---:|
 | Programs | 27327 | 5% | extra | 0 / 35 | - | 766 (0) |
-| Blocks | 20193 | 6% | extra | 0 / 44 | - | 607 (0) |
+| Blocks | 20222 | 6% | extra | 0 / 44 | - | 623 (0) |
 | RuleCheck | 14219 | 97% | rule model | 0 / 8 | - | 73 (0) |
 | TrainedAttention | 5882 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | AttentionLimit | 4615 | 0% | extra | 0 / 9 | - | 136 (0) |
