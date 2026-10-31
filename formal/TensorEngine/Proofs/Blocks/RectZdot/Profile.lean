@@ -1,9 +1,10 @@
-/- Rectangular-class Ż: non-exchangeable channels. The program of `TwoUse` (the matrix transposed on a deterministic
-   channel profile cp, then forward on its output) has, at every channel, the per-channel pivot cp, the pair
-   coefficient cp / dI, the block coefficient bZdotC = cp, the direction 1 and so the Ż term cp; the class-normalised
-   pivot is the root of the mean square profile and equals the class coefficient; the limit of the forward output at
-   channel a is cp(a) (the Gaussian parts are centred). The channel profile c = (1, 2) of `prSpec` is the instance
-   (`rect_zdot_profile`). -/
+/- Rectangular-class Ż: non-exchangeable channels. The program of `TwoUse` (the matrix used in one orientation on a
+   deterministic channel profile cp, then in the other orientation on its output) has, at every channel, the per-channel
+   pivot cp, the pair coefficient cp / √dI, the block coefficient bZdotC = κ cp with κ = inD / dI (1 when the first use
+   is transposed), the direction 1 and so the Ż term κ cp; the class-normalised pivot is the root of the mean square
+   profile and the class coefficient is κ times it; the limit of the second output at channel a is κ cp(a) (the
+   Gaussian parts are centred). The channel profile c = (1, 2) of `prSpec` (first use transposed) is the instance
+   `rect_zdot_profile`; the constant profile in both orientations is `Witness`, `WitnessT`. -/
 import TensorEngine.Proofs.Blocks.Heads
 import TensorEngine.Proofs.Blocks.RectZdot.Coef
 import TensorEngine.Proofs.Blocks.RectZdot.FirstUse
@@ -21,12 +22,11 @@ variable {D : ℕ} (S : Spec D)
 
 /-! ### One transposed use on a channel profile, then the forward use on its output -/
 
-/-- Use 0 is the transpose of the matrix on the deterministic channel profile cp; use 1 is the matrix forward on the
+/-- Use 0 applies the matrix on the deterministic channel profile cp; use 1 applies it in the other orientation to the
     channels of vector 0. -/
 structure TwoUse (cp : ℕ → ℝ) : Prop where
   mat : ∀ k, S.mat k = S.mat 0
-  tr0 : S.tr 0 = true
-  tr1 : S.tr 1 = false
+  tr1 : S.tr 1 = !S.tr 0
   σ0 : S.σ 0 = 1
   σ1 : S.σ 1 = 1
   Φ0 : ∀ m u (b : Fin D), S.Φ 0 m u b = cp b
@@ -38,24 +38,30 @@ namespace TwoUse
 variable {S} {cp : ℕ → ℝ} (hu : TwoUse S cp)
 include hu
 
-lemma outD0 : S.outD 0 = S.dI (S.mat 0) := by simp [Spec.outD, hu.tr0]
+lemma outD0 : S.outD 0 = S.inD 1 := by
+  simp only [Spec.outD, Spec.inD, hu.tr1, hu.mat 1]
+  cases S.tr 0 <;> rfl
 
-lemma inD0 : S.inD 0 = S.dO (S.mat 0) := by simp [Spec.inD, hu.tr0]
-
-lemma outD1 : S.outD 1 = S.dO (S.mat 0) := by simp [Spec.outD, hu.tr1, hu.mat 1]
-
-lemma inD1 : S.inD 1 = S.dI (S.mat 0) := by simp [Spec.inD, hu.tr1, hu.mat 1]
+lemma inD0 : S.inD 0 = S.outD 1 := by
+  simp only [Spec.outD, Spec.inD, hu.tr1, hu.mat 1]
+  cases S.tr 0 <;> rfl
 
 lemma opp : OppUse S 0 1 := by
   show cls S.mat S.tr 0 = oppClass S.mat S.tr 1
   rw [cls_eq_opp_iff]
-  exact ⟨(hu.mat 1).symm, by simp [hu.tr0, hu.tr1]⟩
+  exact ⟨(hu.mat 1).symm, by simp [hu.tr1]⟩
 
 lemma first1 : ∀ s < 1, cls S.mat S.tr s ≠ cls S.mat S.tr 1 := by
   intro s hs h
   obtain rfl : s = 0 := by omega
   have := ((cls_eq_iff S.mat S.tr).1 h).2
-  simp [hu.tr0, hu.tr1] at this
+  simp [hu.tr1] at this
+
+/-- The factor inD / dI w of `rect_zdot_gain` at use 1: 1 when use 0 is the transposed one. -/
+lemma kappa_one (htr : S.tr 0 = true) (hd : 0 < S.dI (S.mat 0)) : (S.inD 1 : ℝ) / S.dI (S.mat 0) = 1 := by
+  have : S.inD 1 = S.dI (S.mat 0) := by simp [Spec.inD, hu.tr1, htr, hu.mat 1]
+  rw [this]
+  exact div_self (by exact_mod_cast hd.ne')
 
 lemma bInp0 (b : Fin D) (ξ : Fin (2 * (D * D)) → ℝ) : bInp S 2 0 b ξ = cp b := by
   unfold bInp
@@ -130,10 +136,10 @@ lemma bGauss0 (hPL : BlockPL S) (hlab : LabInj S) (b : Fin D) (hb : (b : ℕ) < 
 lemma bProj1 (hPL : BlockPL S) (hlab : LabInj S) (a : Fin (S.outD 1)) (b : Fin (S.inD 1)) :
     bProj S 2 1 0 (S.chO 1 a) (S.chI 1 b) = cp a / Real.sqrt (S.dI (S.mat 0)) := by
   have hb : ((S.chI 1 b : Fin D) : ℕ) < S.outD 0 := by
-    rw [hu.outD0, ← hu.inD1]
+    rw [hu.outD0]
     exact b.isLt
   have ha : (a : ℕ) < S.inD 0 := by
-    rw [hu.inD0, ← hu.outD1]
+    rw [hu.inD0]
     exact a.isLt
   have hc : S.chO 1 a = S.chI 0 ⟨a, ha⟩ := Fin.ext rfl
   unfold bProj
@@ -147,21 +153,21 @@ lemma bProj1 (hPL : BlockPL S) (hlab : LabInj S) (a : Fin (S.outD 1)) (b : Fin (
     (fun c _ c' _ h => Fin.ext (Fin.ext_iff.1 (Fin.castLE_injective _ (eIdx_injective h).2.2)))
     (fun c _ => eIdx_lt (by norm_num) _ _)
 
+/-- The block coefficient is κ cp a with κ = inD / dI w. -/
 lemma bZdotC1 (hPL : BlockPL S) (hlab : LabInj S) (hd : 0 < S.dI (S.mat 0)) (a : Fin (S.outD 1)) :
-    bZdotC S 2 1 0 (S.chO 1 a) = cp a := by
+    bZdotC S 2 1 0 (S.chO 1 a) = (S.inD 1 : ℝ) / S.dI (S.mat 0) * cp a := by
   rw [(rect_zdot_coef S hPL hlab (by norm_num : 1 < 2) a).2 0 (by norm_num) hu.opp]
   simp only [hu.bProj1 hPL hlab a, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   have hd' : (0 : ℝ) < S.dI (S.mat 0) := by exact_mod_cast hd
   have hs := Real.sq_sqrt hd'.le
   have hp : 0 < Real.sqrt (S.dI (S.mat 0)) := Real.sqrt_pos.2 hd'
-  rw [hu.inD1, hu.mat 1]
+  rw [hu.mat 1]
   field_simp
   rw [hs]
-  ring
 
-/-- The Ż term of channel a of use 1 is the profile. -/
+/-- The Ż term of channel a of use 1 is κ cp a. -/
 lemma bZdot1 (hPL : BlockPL S) (hlab : LabInj S) (hd : 0 < S.dI (S.mat 0)) (a : Fin (S.outD 1))
-    (ξ : Fin (2 * (D * D)) → ℝ) : bZdot S 2 1 (S.chO 1 a) ξ = cp a := by
+    (ξ : Fin (2 * (D * D)) → ℝ) : bZdot S 2 1 (S.chO 1 a) ξ = (S.inD 1 : ℝ) / S.dI (S.mat 0) * cp a := by
   rw [(rect_zdot_coef S hPL hlab (by norm_num : 1 < 2) a).1 ξ, Fin.sum_univ_one]
   show (if OppUse S 0 1 then bZdotC S 2 1 0 (S.chO 1 a) * bDir S 2 (S.chO 1 a) ξ 0 else 0) = _
   have e : ((S.chO 1 a : Fin D) : ℕ) = (a : ℕ) := rfl
@@ -206,13 +212,14 @@ lemma integral_bGauss_sq (hPL : BlockPL S) (hlab : LabInj S) (b : Fin D) (hb : (
       = cp c * cp c / S.dI (S.mat 0) := fun c => by
     rw [div_mul_div_comm, Real.mul_self_sqrt hd]
   simp_rw [h1, ← Finset.sum_div]
-  rw [Fin.sum_univ_eq_sum_range (fun a => cp a * cp a) (S.inD 0), hu.inD0, ← hu.outD1]
+  rw [Fin.sum_univ_eq_sum_range (fun a => cp a * cp a) (S.inD 0), hu.inD0]
 
 
+/-- The class coefficient is κ times the class pivot. -/
 lemma cZdotC0 (hPL : BlockPL S) (hlab : LabInj S) (hd : 0 < S.dI (S.mat 0)) (hO : 0 < S.outD 1)
-    (hC : cChol S 2 1 0 0 ≠ 0) : cZdotC S 2 1 0 = cChol S 2 1 0 0 := by
+    (hC : cChol S 2 1 0 0 ≠ 0) : cZdotC S 2 1 0 = (S.inD 1 : ℝ) / S.dI (S.mat 0) * cChol S 2 1 0 0 := by
   have hb : ∀ b : Fin (S.inD 1), ((S.chI 1 b : Fin D) : ℕ) < S.outD 0 := fun b => by
-    rw [hu.outD0, ← hu.inD1]
+    rw [hu.outD0]
     exact b.isLt
   set Q := ∑ a ∈ Finset.range (S.outD 1), cp a * cp a with hQ
   set C := cChol S 2 1 0 0 with hCdef
@@ -245,16 +252,16 @@ lemma cZdotC0 (hPL : BlockPL S) (hlab : LabInj S) (hd : 0 < S.dI (S.mat 0)) (hO 
   have hsO := Real.mul_self_sqrt hO'.le
   have hpI : 0 < Real.sqrt (S.dI (S.mat 0)) := Real.sqrt_pos.2 hd'
   have hpO : 0 < Real.sqrt (S.outD 1) := Real.sqrt_pos.2 hO'
-  rw [hu.inD1, hQC]
+  rw [hQC]
   field_simp
-  exact (Real.sq_sqrt hO'.le).symm
+  rw [Real.sq_sqrt hO'.le]
 
 
 /-! ### The observable -/
 
-/-- **The observable.** The limit of channel a of the forward output is the Ż term (the Gaussian parts are centred). -/
+/-- **The observable.** The limit of channel a of the second output is the Ż term (the Gaussian parts are centred). -/
 lemma blockLimit1 (hPL : BlockPL S) (hlab : LabInj S) (hd : 0 < S.dI (S.mat 0)) (a : Fin (S.outD 1)) :
-    blockLimit S 2 (fun r => r 1 (S.chO 1 a)) = cp a := by
+    blockLimit S 2 (fun r => r 1 (S.chO 1 a)) = (S.inD 1 : ℝ) / S.dI (S.mat 0) * cp a := by
   have hz := hu.bZdot1 hPL hlab hd a
   refine (blockLimit_gen S hPL hlab (by norm_num : 1 < 2) hu.first1 a ?_).trans ?_
   · simp only [hz]
@@ -264,6 +271,16 @@ lemma blockLimit1 (hPL : BlockPL S) (hlab : LabInj S) (hd : 0 < S.dI (S.mat 0)) 
 end TwoUse
 
 /-! ### The channel-profile witness -/
+
+/-- The default labelling of `Spec.mk'` is injective on all blocks. -/
+lemma labInj_mk' {D M : ℕ} {dO dI : Fin M → ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
+    {Φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → Fin D → ℝ) → Fin D → ℝ}
+    {Ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → Fin D → ℝ) → ℝ} {hD : 0 < D} {hO : ∀ w, dO w ≤ D} {hI : ∀ w, dI w ≤ D} :
+    LabInj (Spec.mk' M dO dI mat tr σ Φ Ψ hD hO hI) := by
+  intro w w' a a' b b' h
+  have h1 := finProdFinEquiv.injective h
+  have h2 := finProdFinEquiv.injective (Prod.mk.inj h1).1
+  exact ⟨(Prod.mk.inj h2).1, (Prod.mk.inj h2).2, (Prod.mk.inj h1).2⟩
 
 /-- The channel profile c = (1, 2) on the dO = 2 output-side channels (0 beyond). -/
 def prc (b : ℕ) : ℝ := if b = 0 then 1 else if b = 1 then 2 else 0
@@ -288,16 +305,8 @@ lemma prSpec_blockPL (dI : ℕ) : BlockPL (prSpec dI) := by
   · simp only [h, ite_false]
     exact plx_rdc _ _ _ _
 
-lemma prSpec_labInj (dI : ℕ) : LabInj (prSpec dI) := by
-  intro w w' a a' b b' h
-  have h' : finProdFinEquiv (finProdFinEquiv (w, a), b) = finProdFinEquiv (finProdFinEquiv (w', a'), b') := h
-  have h1 := finProdFinEquiv.injective h'
-  have h2 := finProdFinEquiv.injective (Prod.mk.inj h1).1
-  exact ⟨(Prod.mk.inj h2).1, (Prod.mk.inj h2).2, (Prod.mk.inj h1).2⟩
-
 lemma prSpec_twoUse (dI : ℕ) : TwoUse (prSpec dI) prc where
   mat k := Subsingleton.elim _ _
-  tr0 := rfl
   tr1 := rfl
   σ0 := rfl
   σ1 := rfl
@@ -319,17 +328,19 @@ theorem rect_zdot_profile (dI : ℕ) (hI : 0 < dI) :
     ∀ a : Fin ((prSpec dI).outD 1), blockLimit (prSpec dI) 2 (fun r => r 1 ((prSpec dI).chO 1 a)) = prc a := by
   have hu := prSpec_twoUse dI
   have hPL := prSpec_blockPL dI
-  have hlab := prSpec_labInj dI
+  have hlab : LabInj (prSpec dI) := labInj_mk'
+  have hκ := hu.kappa_one rfl (show 0 < (prSpec dI).dI ((prSpec dI).mat 0) from hI)
   have ho : (prSpec dI).outD 1 = 2 := rfl
   have hc : cChol (prSpec dI) 2 1 0 0 = Real.sqrt (5 / 2) := by
     rw [hu.cChol0, ho]
     norm_num [Finset.sum_range_succ, prc]
   refine ⟨hPL, fun k m m' u b => rfl, hlab, ho, fun a ξ => hu.bInp0 _ ξ, ?_, ?_, hc, ?_,
-    fun a ξ => hu.bZdot1 hPL hlab hI a ξ, fun a => hu.blockLimit1 hPL hlab hI a⟩
+    fun a ξ => by rw [hu.bZdot1 hPL hlab hI a ξ, hκ, one_mul],
+    fun a => by rw [hu.blockLimit1 hPL hlab hI a, hκ, one_mul]⟩
   · rw [hu.bChol0]
     simp [prc]
   · rw [hu.bChol0]
     simp [prc]
-  · rw [hu.cZdotC0 hPL hlab hI (by rw [ho]; norm_num) (by rw [hc]; positivity), hc]
+  · rw [hu.cZdotC0 hPL hlab hI (by rw [ho]; norm_num) (by rw [hc]; positivity), hκ, one_mul, hc]
 
 end TensorEngine.Blocks

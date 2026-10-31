@@ -35,12 +35,6 @@ abbrev pr2Spec (dI : ℕ) : Spec (2 + dI) :=
 
 /-! ### The program -/
 
-lemma pr2_labInj : LabInj (pr2Spec dI) := by
-  intro w w' a a' b b' h
-  have h1 := finProdFinEquiv.injective h
-  have h2 := finProdFinEquiv.injective (Prod.mk.inj h1).1
-  exact ⟨(Prod.mk.inj h2).1, (Prod.mk.inj h2).2, (Prod.mk.inj h1).2⟩
-
 lemma pr2_momentFree : BlockMomentFree (pr2Spec dI) := fun _ _ _ _ _ => rfl
 
 lemma pr2_blockPL : BlockPL (pr2Spec dI) := by
@@ -134,7 +128,7 @@ lemma pr2_asm0 (b : Fin (2 + dI)) (hb : (b : ℕ) < 2) (ξ : Fin (4 * ((2 + dI) 
       = if (c : ℕ) < 1 then rd ξ (eIdx 0 b c) else 0 := by
     intro c
     have : 0 * ((2 + dI) * (2 + dI)) + ((c : ℕ) + (2 + dI) * (b : ℕ)) = eIdx 0 b c := rfl
-    rw [this, zG_first_pair P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num) (first_zero P2) (nopp_zero P2) b c ξ,
+    rw [this, zG_first_pair P2 (pr2_blockPL dI) labInj_mk' (by norm_num) (first_zero P2) (nopp_zero P2) b c ξ,
       pr2_bChol00]
     by_cases hc : (c : ℕ) < 1
     · rw [ite_eq_left hc, ite_eq_left ⟨hb, hc⟩]
@@ -264,8 +258,8 @@ lemma pr2_bRes3 (b : Fin (2 + dI)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ
     bRes P2 4 3 b ξ = bGauss P2 4 1 b ξ + bGauss P2 4 2 b ξ := by
   rw [bRes_first P2 (pr2_first3 dI) b ξ, pr2_bInp3]
   unfold pr2Row
-  rw [asmRow_gauss P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 1 < 4) (pr2_nopp1 dI) b ξ,
-    asmRow_gauss P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 2 < 4) (pr2_nopp2 dI) b ξ]
+  rw [asmRow_gauss P2 (pr2_blockPL dI) labInj_mk' (by norm_num : 1 < 4) (pr2_nopp1 dI) b ξ,
+    asmRow_gauss P2 (pr2_blockPL dI) labInj_mk' (by norm_num : 2 < 4) (pr2_nopp2 dI) b ξ]
 
 lemma pr2_opp1 : OppUse P2 1 3 := (pr2_opp_iff dI (by norm_num)).2 (Or.inl rfl)
 
@@ -281,7 +275,7 @@ lemma pr2_bProj3 {t : ℕ} (ht : t < 3) (a : Fin ((P2).outD 3)) (b : Fin ((P2).i
         ((if cls (P2).mat (P2).tr t = cls (P2).mat (P2).tr 1 then bChol P2 4 ((P2).chO 3 a) 1 t else 0)
           + (if cls (P2).mat (P2).tr t = cls (P2).mat (P2).tr 2 then bChol P2 4 ((P2).chO 3 a) 2 t else 0)) := by
   have hPL := pr2_blockPL dI
-  have hlab := pr2_labInj dI
+  have hlab : LabInj P2 := labInj_mk'
   have hint : ∀ u : ℕ, Integrable (fun ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ =>
       rd ξ (eIdx t ((P2).chI 3 b) ((P2).chO 3 a)) * bGauss P2 4 u ((P2).chI 3 b) ξ) (stdPi _) :=
     fun u => integrable_mul_plx (plx_rd _ _) (plx_bGauss P2 4 u _)
@@ -303,7 +297,7 @@ lemma pr2_bZdotC (hI : 0 < dI) {t : ℕ} (ht : t < 3) (ho : OppUse P2 t 3) (a : 
     bZdotC P2 4 3 t ((P2).chO 3 a)
       = (if cls (P2).mat (P2).tr t = cls (P2).mat (P2).tr 1 then bChol P2 4 ((P2).chO 3 a) 1 t else 0)
         + (if cls (P2).mat (P2).tr t = cls (P2).mat (P2).tr 2 then bChol P2 4 ((P2).chO 3 a) 2 t else 0) := by
-  rw [(rect_zdot_coef P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 3 < 4) a).2 t ht ho]
+  rw [(rect_zdot_coef P2 (pr2_blockPL dI) labInj_mk' (by norm_num : 3 < 4) a).2 t ht ho]
   rw [Finset.sum_congr rfl fun b _ => pr2_bProj3 dI ht a b, Finset.sum_const, Finset.card_univ,
     Fintype.card_fin, nsmul_eq_mul, pr2_inD3, pr2_dI3]
   have hd : (0 : ℝ) < dI := by exact_mod_cast hI
@@ -327,7 +321,7 @@ lemma pr2_bZdotC2 (hI : 0 < dI) (a : Fin ((P2).outD 3)) : bZdotC P2 4 3 2 ((P2).
 /-- **The Ż term of every output channel** of the forward use: the sum of the two inputs. -/
 lemma pr2_bZdot (hI : 0 < dI) (a : Fin ((P2).outD 3)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) :
     bZdot P2 4 3 ((P2).chO 3 a) ξ = bInp P2 4 1 ((P2).chO 3 a) ξ + bInp P2 4 2 ((P2).chO 3 a) ξ := by
-  rw [(rect_zdot_coef P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 3 < 4) a).1 ξ,
+  rw [(rect_zdot_coef P2 (pr2_blockPL dI) labInj_mk' (by norm_num : 3 < 4) a).1 ξ,
     Fin.sum_univ_eq_sum_range (fun t => if OppUse P2 t 3 then bZdotC P2 4 3 t ((P2).chO 3 a) *
       bDir P2 4 ((P2).chO 3 a) ξ t else 0) 3]
   simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add]
@@ -402,7 +396,7 @@ lemma pr2_Xi (hI : 0 < dI) {u : ℕ} (hu : u < 3) (huo : OppUse P2 u 3) :
       = (∑ a : Fin ((P2).outD 3), bGram P2 4 ((P2).chO 3 a) u 1)
         + ∑ a : Fin ((P2).outD 3), bGram P2 4 ((P2).chO 3 a) u 2 := by
   have hPL := pr2_blockPL dI
-  have hlab := pr2_labInj dI
+  have hlab : LabInj P2 := labInj_mk'
   have hint : ∀ (b : Fin ((P2).inD 3)) (j : ℕ), Integrable (fun ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ =>
       bGauss P2 4 u ((P2).chI 3 b) ξ * bGauss P2 4 j ((P2).chI 3 b) ξ) (stdPi _) :=
     fun b j => integrable_mul_plx (plx_bGauss P2 4 u _) (plx_bGauss P2 4 j _)
@@ -467,7 +461,7 @@ lemma pr2_limit (hI : 0 < dI) (a : Fin ((P2).outD 3)) :
   have hint : Integrable (fun ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ =>
       prc ((P2).chO 3 a) + (pr2Row dI ξ 0 ((P2).chO 3 a) + prc ((P2).chO 3 a))) (stdPi _) :=
     (integrable_const _).add ((pr2_g_integrable dI _ hb).add (integrable_const _))
-  have hl := blockLimit_gen P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 3 < 4) (pr2_first3 dI) a
+  have hl := blockLimit_gen P2 (pr2_blockPL dI) labInj_mk' (by norm_num : 3 < 4) (pr2_first3 dI) a
     (by simpa only [e] using hint)
   refine hl.trans ?_
   have hg : Integrable (fun ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ =>
@@ -491,7 +485,7 @@ theorem rect_zdot_two_uses (hI : 0 < dI) :
         = bInp (pr2Spec dI) 4 1 ((pr2Spec dI).chO 3 a) ξ + bInp (pr2Spec dI) 4 2 ((pr2Spec dI).chO 3 a) ξ) ∧
     ∀ a : Fin ((pr2Spec dI).outD 3),
       blockLimit (pr2Spec dI) 4 (fun r => r 3 ((pr2Spec dI).chO 3 a)) = 2 * prc a :=
-  ⟨pr2_blockPL dI, pr2_momentFree dI, pr2_labInj dI, pr2_outD3 dI, pr2_cChol11 dI, pr2_cChol21 dI,
+  ⟨pr2_blockPL dI, pr2_momentFree dI, labInj_mk', pr2_outD3 dI, pr2_cChol11 dI, pr2_cChol21 dI,
     pr2_cChol22 dI, pr2_cZdotC1 dI hI, pr2_cZdotC2 dI hI, fun a ξ => pr2_bZdot dI hI a ξ, pr2_limit dI hI⟩
 
 end Two
