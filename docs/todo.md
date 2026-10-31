@@ -797,6 +797,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        recorded as "normal" by their std and redrawn as Gaussians by `init_`: telling them apart needs a decision on
        what is modelled. Rules carry no optimizer identity, so rules from `parameterize(d, ADAM)` executed with a Muon
        descriptor are not refused. `parameterize` renders a derivation with `issues` (export and `lint` carry them).
+       Merged or split storage (grouped convolution) names no per-dim sizes: setup sizes it by `round(base * ratio)`.
        Masks built from shapes (position comparisons) are classified like fixed masks; runtime key-padding and other
        data-dependent attention masks still need a stated visible-count law, a mask-kind rule
        and exact broadcast-gradient execution.
