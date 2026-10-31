@@ -1,5 +1,5 @@
-"""Steepest descent in each parameter's derived norm (`param_geometry.ParamNorm`): Modula's dualisation, read off the
-graph. Each kind's unit-norm step is its block's scaled polar factor (claim `dual_step`): sqrt(fan_out / fan_in) U V^T
+"""Steepest descent in each parameter's derived norm (`param_geometry.ParamNorm`), read off the graph: the
+steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`). Each kind's unit-norm step is its block's scaled polar factor (claim `dual_step`): sqrt(fan_out / fan_in) U V^T
 ("spectral", Muon's Newton-Schulz scaled), unit-RMS columns ("columns"), rows of norm 1 / sqrt(length) ("rows"), the
 sign ("sign"). The step moves its block's output by O(1) per unit lr, so the lr keeps only the engine's derived
 coefficients (depth, batch, duration), in place of Modula's masses and sensitivities. Registered with `calculus`.

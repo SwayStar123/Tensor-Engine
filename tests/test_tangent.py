@@ -15,7 +15,7 @@ from tensor_engine.calculus import LION, TANGENT_STEP, Assignment, MemoryClass
 from tensor_engine.max_norm import plan
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, norm_value, param_geometry
-from tensor_engine.tangent import UnitBall, steepest
+from tensor_engine.tangent import UnitBall, normal, steepest
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -162,29 +162,70 @@ def test_a_gradient_without_tangent_part_takes_no_step():
     w, _ = _point("stiefel", (5, 3), 0)
     state = {}
     assert not steepest(torch.zeros(5, 3, **DOUBLE), w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 10, state).any()
-    assert state == {"tangent_share": 0.0, "tangent_gap": 0.0, "tangent_iterations": 0}
+    assert state == {"tangent_share": 0.0, "tangent_rounding": state["tangent_rounding"], "tangent_gap": 0.0,
+                     "tangent_iterations": 0} and state["tangent_rounding"] > 0
 
 
 def test_a_nearly_normal_gradient_steps_along_its_tangent_part():
-    """g = W S + 1e-8 noise (float64): the step is the one for g's tangent part alone (the primal pairs with P_T g, so
-    the normal part's roundoff does not swamp it), and its share is recorded. A float32 g = 5 W, whose tangent part is
-    roundoff, still returns a tangent unit step (the stated noise floor, `TANGENT_STEP`) with its share at roundoff."""
-    from tensor_engine.tangent import normal
+    """g = W S + 1e-8 noise (float64), far above the projection's rounding bound (`Normal.rounding`, ~1e-13 here): the
+    step is the one for g's tangent part alone (the primal pairs with P_T g, so the normal part's roundoff does not
+    swamp it), and its share and the bound are recorded."""
     w, noise = _point("stiefel", (128, 64), 0)
     generator = torch.Generator().manual_seed(1)
     s = torch.randn(64, 64, generator=generator, **DOUBLE)
     g = w @ (s + s.T) + 1e-8 * noise
     state = {}
     step = steepest(g, w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 5000, state)
-    tangent_part = g - normal(w, "stiefel", "matrix", "in")(g)
+    project = normal(w, "stiefel", "matrix", "in")
+    tangent_part = g - project(g)
     alone = steepest(tangent_part, w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 5000, {})
     assert state["tangent_gap"] <= 1e-3 and 1e-10 < state["tangent_share"] < 1e-7      # the noise's 1e-8
+    assert state["tangent_rounding"] == project.rounding and 100 * state["tangent_rounding"] < state["tangent_share"]
     torch.testing.assert_close(step, alone, rtol=0, atol=1e-6)
+    assert BALLS[0].norm(step) == pytest.approx(1, abs=1e-12)
+
+
+def _normal_gradients():
+    """(constraint, per, side, W, a gradient in its normal space made in floating point, so with a rounding-noise
+    tangent part): W S on Stiefel (wide and tall random W, a badly conditioned one, float32 W), a multiple of W on the
+    spheres."""
+    generator = torch.Generator().manual_seed(7)
+    symmetric = lambda n: (lambda s: s + s.T)(torch.randn(n, n, generator=generator, **DOUBLE))
+    ill = torch.randn(40, 6, generator=generator, **DOUBLE) * torch.logspace(0, -3, 6, **DOUBLE)
+    wide, tall, w32 = (torch.randn(*shape, generator=generator, **DOUBLE) for shape in ((2, 5), (30, 8), (12, 4)))
+    w32 = w32.float().double()
+    return [("stiefel", "matrix", "in", wide, symmetric(2) @ wide), ("stiefel", "matrix", "in", tall, tall @ symmetric(8)),
+            ("stiefel", "matrix", "in", ill, ill @ symmetric(6)), ("stiefel", "matrix", "in", w32, w32 @ symmetric(4)),
+            (None, "matrix", "in", tall, 3.0 * tall), (None, "row", "in", tall, torch.randn(30, 1, **DOUBLE) * tall),
+            (None, "row", "out", tall, torch.randn(1, 8, **DOUBLE) * tall)]
+
+
+@pytest.mark.parametrize("case", range(7))
+@pytest.mark.parametrize("ball", BALLS, ids=lambda b: b.blocks)
+def test_a_gradient_in_the_normal_space_takes_a_zero_step_with_its_share_recorded(case, ball):
+    """A gradient in the normal space, made in floating point (`_normal_gradients`: W S at random W, the case whose
+    rounding-noise tangent part ADMM used to chase until it raised, and multiples of W on the spheres): its tangent
+    part is not determined by float64 (its share is at most the projection's rounding bound), so the step is exactly
+    zero with no raise, no iteration, and the share and the bound recorded; the bound is above the share, as derived,
+    with at most a tenth of it used here."""
+    constraint, per, side, w, g = _normal_gradients()[case]
+    state = {}
+    step = steepest(g, w, ball, constraint, per, side, 1e-3, 5000, state)
+    assert not step.any() and state["tangent_iterations"] == 0 and state["tangent_gap"] == 0.0
+    assert 0 <= state["tangent_share"] <= state["tangent_rounding"]
+    assert state["tangent_share"] <= 0.1 * state["tangent_rounding"] or state["tangent_share"] == 0.0
+
+
+def test_a_float32_gradient_keeps_its_own_rounding_as_its_tangent_part():
+    """g = 5 W in float32: g's own rounding (6e-8 relative) is a tangent part the data determines, far above the
+    float64 projection's bound (1e-13), so it still takes a unit tangent step; the bound covers the projection's
+    arithmetic only, not g's representation."""
+    w, _ = _point("stiefel", (128, 64), 0)
     w32 = w.float()
     state = {}
     step = steepest(5 * w32, w32, BALLS[0], "stiefel", "matrix", "in", 1e-3, 5000, state)
-    assert state["tangent_share"] < 1e-6 and state["tangent_gap"] <= 1e-3
-    assert BALLS[0].norm(step) == pytest.approx(1, abs=1e-12)
+    assert 1e-9 < state["tangent_share"] < 1e-6 and 1e3 * state["tangent_rounding"] < state["tangent_share"]
+    assert state["tangent_gap"] <= 1e-3 and BALLS[0].norm(step) == pytest.approx(1, abs=1e-12)
     assert (w32.double().T @ step + step.T @ w32.double()).abs().max() < 1e-12
 
 
@@ -419,6 +460,42 @@ def test_a_tied_tangent_step_is_within_max_one_c_of_the_optimum_over_every_ball(
     assert upper * (1 - 1e-4) <= lower <= upper * (1 + 1e-6)         # the bracket is tight: OPT_T is pinned
     assert descent >= lower / max(1.0, c) * (1 - 1e-6)
     assert descent <= upper * (1 + 1e-6)
+
+
+def _wide_stiefel_point():
+    """An exactly representable point of the wide Stiefel manifold: two rows of the identity."""
+    return torch.eye(2, 5, **DOUBLE)
+
+
+@pytest.mark.parametrize("manifold, point, gradient", [
+    (Stiefel, _wide_stiefel_point, lambda w: torch.zeros_like(w)),
+    (Stiefel, _wide_stiefel_point, lambda w: torch.tensor([[1.0, 2.0], [2.0, 3.0]], **DOUBLE) @ w),
+    (Manifold, lambda: torch.randn(2, 5, generator=torch.Generator().manual_seed(0), **DOUBLE), torch.zeros_like),
+    (Manifold, lambda: torch.randn(2, 5, generator=torch.Generator().manual_seed(0), **DOUBLE), lambda w: 2.0 * w)],
+    ids=["stiefel-zero", "stiefel-normal", "sphere-zero", "sphere-normal"])
+def test_a_tied_matrix_whose_gradient_has_no_tangent_part_takes_a_zero_step(manifold, point, gradient):
+    """The tied embedding on a Stiefel manifold or a sphere, its gradient exactly zero or in the normal space (S W, S
+    symmetric; 2 W): the tangent step before the retraction is exactly zero, no ADMM iteration runs, and the matrix stays on its
+    manifold."""
+    graph, assignment, rules = _tied_rules(manifold)
+    table = torch.nn.Parameter(point())
+    (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
+                                   optimizer=assignment, graph=graph)
+    optimizer = EngineOptimizer([group], momentum=0.0)
+    w, steps, retract = table.detach().clone(), [], optimizer._retract
+    table.grad = gradient(w)
+
+    def recording(m, group, state):
+        steps.append((w - m) / group["lr"])
+        retract(m, group, state)
+    optimizer._retract = recording
+    optimizer.step()
+    (step,) = steps
+    assert torch.equal(step, torch.zeros_like(w))
+    state = optimizer.state[table]
+    assert (state["tangent_iterations"], state["tangent_share"]) == (0, 0.0)
+    torch.testing.assert_close(table.detach(), w, rtol=0, atol=1e-14)
+    assert torch.isfinite(table).all()
 
 
 def test_a_tied_matrix_derives_and_executes_a_tangent_step():

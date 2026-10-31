@@ -896,7 +896,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied or packed parameter's step
         is within a factor C of steepest descent in the max of its uses' norms (`max_norm`; for an exact own step, which
         the executed Newton-Schulz one is not); `Dual(exact=True)` solves it exactly at one SVD per operator use per
-        ADMM iteration, a gradient-dependent number of them, too slow as a default. A max no use's norm bounds along the
+        ADMM iteration, a gradient-dependent number of them, too slow as a default. The default step is steepest only
+        where the governing use's C <= 1: a base proxy with d < sqrt(vocab) (d = 128, vocab 32000: C = 1.4) runs the
+        within-C step and `exact=True` is too slow there, so its tuned base constants carry an O(1) proxy-vs-target
+        factor of at most C. A max no use's norm bounds along the
         scaling axes is refused, and the uses' derived multipliers are not in their norms (findings 2026-10-30). A tied
         lookup's change grows like n^(1/2) at 128 positions, d <= 128 (hypothesis: d below its gradient's rank):
         `Dual(rank="auto")`, which reads that rank, is not validated on it. Width transfer of one base lr under DUAL is

@@ -9,8 +9,8 @@ in-ball guarantee; "raw": the transform's own step; "tangent": steepest descent 
 tangent space in the transform's norm, `tangent.steepest`, to the certified relative gap ``tangent_gap`` (default
 1e-3) within ``tangent_iterations`` (default 5000), else it raises. It runs after the momentum update, so a retried
 step() counts that gradient twice. Each matrix's state holds the gap and iterations reached, ``tangent_share``
-(||P_T g|| / ||g|| of its filtered gradient; the step is undamped, so a share at roundoff takes a unit step in
-roundoff's direction) and ``tangent_u``, ADMM's multiplier for the next step's warm start (one more matrix per
+(||P_T g|| / ||g|| of its filtered gradient; a share at most ``tangent_rounding``, the projection's rounding bound,
+is undetermined by float64 and takes a zero step) and ``tangent_u``, ADMM's multiplier for the next step's warm start (one more matrix per
 parameter). In a max of uses' norms the gap is the governing use's ball's and the step is then rescaled into every
 use's ball, `tangent.UnitBall.within_uses`), and ``out_ndim``: how many leading dims are output
 dims (the rest are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model)

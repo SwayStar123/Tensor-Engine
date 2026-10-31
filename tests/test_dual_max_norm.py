@@ -16,9 +16,9 @@ from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
-from tensor_engine.max_norm import Atom, bound, certified, plan, rescaled, unit
+from tensor_engine.max_norm import Atom, bound, certified, operator_norm, plan, rescaled, unit
 from tensor_engine.model_zoo import models as M
-from tensor_engine.param_geometry import norm_value, param_geometry
+from tensor_engine.param_geometry import norm_value, param_geometry, part
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -122,6 +122,21 @@ def test_bound_is_the_attained_sup_of_the_ratio(j, k):
     rng = np.random.default_rng(0)
     for x in rng.standard_normal((500, 3, 5)) * rng.exponential(size=(500, 3, 5)):
         assert _atom_norm(a, x) / _atom_norm(b, x) <= limit * (1 + 1e-12)
+
+
+@pytest.mark.parametrize("shape", [(3, 40), (40, 3), (5, 5), (1, 7)])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_the_operator_norm_is_the_top_singular_value_to_rounding(shape, dtype):
+    """`operator_norm` (the Gram matrix's top eigenvalue's root, in float64) equals numpy's float64 SVD norm of the
+    same values to 1e-14 relative, for wide, tall, square and one-row matrices, a rank-one and a zero matrix, and a
+    badly scaled one (singular values 1 and 1e-9)."""
+    torch.manual_seed(11)
+    cases = [torch.randn(*shape), torch.randn(shape[0], 1) @ torch.randn(1, shape[1]), torch.zeros(*shape)]
+    cases.append(torch.randn(*shape) * torch.logspace(0, -9, shape[1])[None])
+    for x in cases:
+        x = x.to(dtype)
+        expected = np.linalg.norm(x.double().numpy(), 2)
+        assert operator_norm(x).item() == pytest.approx(expected, rel=1e-14, abs=0)
 
 
 def test_a_rescaling_without_a_governing_use_raises():
@@ -285,6 +300,108 @@ def test_a_max_of_norms_with_no_governing_use_is_refused_and_a_zero_gradient_ste
         Dual(kind="spectral", flipped=True, rows=1, uses=loose).direction(torch.randn(2, 5, dtype=torch.double))
     zero = torch.zeros(2, 5, dtype=torch.double)
     assert torch.equal(_tied(exact=True).direction(zero, eps=0.0), zero)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("case, shape", [("deep_transformer", (2, 5)), ("deep_transformer", (16, 64)),
+                                         ("thirds", (1, 12)), ("overlap", (1, 6))])
+def test_the_default_max_norm_step_of_a_zero_gradient_is_exactly_zero(case, shape, dtype):
+    """The default step (eps 1e-7, not the exact option) of an exactly zero gradient is exactly zero, with no NaN: the
+    tied matrix (rescale active at 2 x 5, not at 16 x 64), a packed bias read in disjoint thirds and in overlapping
+    slices."""
+    build, name, _ = DERIVED[case]
+    transform = Dual().resolved(param_geometry(build())[name])
+    zero = torch.zeros(shape, dtype=dtype)
+    step = transform.direction(zero, eps=1e-7)
+    assert step.dtype == dtype and torch.equal(step, zero)
+
+
+def test_a_gradient_zero_on_one_slice_gives_a_finite_feasible_step_zero_there():
+    """A packed bias whose gradient vanishes on one slice: disjoint thirds step the others to unit RMS along their own
+    gradient (closed form, eps 1e-7) and the zero third by exactly zero; in overlapping slices (the whole governs) a
+    gradient zero on the middle slice leaves it exactly zero, and one supported on the first slice only has the whole
+    step rescaled until that slice's norm is at its bound (sqrt(3) times the whole's: s < sqrt(3) by the damping)."""
+    eps = 1e-7
+    torch.manual_seed(9)
+    g = torch.randn(1, 12, dtype=torch.double)
+    g[:, 4:8] = 0
+    thirds = param_geometry(_packed(THIRDS))["bias"].norm
+    step = Dual().resolved(param_geometry(_packed(THIRDS))["bias"]).direction(g, eps)
+    assert torch.equal(step[:, 4:8], torch.zeros(1, 4, dtype=torch.double))
+    for lo in (0, 8):
+        torch.testing.assert_close(step[:, lo:lo + 4], g[:, lo:lo + 4] * 2 / (g[:, lo:lo + 4].norm() + eps))
+    assert norm_value(thirds, 0, step) <= 1 + 1e-12
+    bias = param_geometry(_packed(OVERLAP))["bias"]
+    transform, norm = Dual().resolved(bias), bias.norm
+    g = torch.randn(1, 6, dtype=torch.double)
+    g[:, 2:4] = 0
+    step = transform.direction(g, eps)
+    assert torch.isfinite(step).all() and torch.equal(step[:, 2:4], torch.zeros(1, 2, dtype=torch.double))
+    assert norm_value(norm, 0, step) <= 1 + 1e-12
+    g = torch.zeros(1, 6, dtype=torch.double)
+    g[:, :2] = torch.randn(1, 2, dtype=torch.double)
+    own = transform._of(next(use for use in transform.uses if use.governs)).direction(g, eps)
+    first = next(use for use in norm.uses if use.slice == OVERLAP[0])
+    slice_norm = norm_value(first, 0, part(first, own))
+    assert 1.5 < slice_norm < math.sqrt(3) and norm_value(norm, 0, own) == pytest.approx(slice_norm)
+    step = transform.direction(g, eps)
+    torch.testing.assert_close(step, own / slice_norm)
+    assert norm_value(norm, 0, step) == pytest.approx(1, abs=1e-12) and torch.equal(step[:, 2:], own[:, 2:] * 0)
+
+
+def test_a_tied_gradient_zero_on_columns_gives_a_step_zero_on_them():
+    """A tied lookup and head whose gradient has two nonzero columns (the other tokens never seen): the step's other
+    columns are exactly zero (the polar factor and its rescale keep a zero column), it is finite and in both balls with
+    the rescale active (2 x 5: C > 1)."""
+    torch.manual_seed(0)
+    g = torch.zeros(2, 5, dtype=torch.double)
+    g[:, [0, 3]] = torch.randn(2, 2, dtype=torch.double)
+    norm = param_geometry(M.deep_transformer(tied=True))["embed"].norm
+    step = _tied().direction(g, eps=1e-7)
+    assert torch.isfinite(step).all() and torch.equal(step[:, [1, 2, 4]], torch.zeros(2, 3, dtype=torch.double))
+    own = Dual(kind="spectral", flipped=True).direction(g, eps=1e-7)
+    assert max(norm_value(use, 0, own) for use in norm.uses) > 1 + 1e-6
+    assert max(norm_value(use, 0, step) for use in norm.uses) <= 1 + 1e-12
+
+
+def _stacked_tied() -> Graph:
+    """A stack of ``grp`` independent d x vocab members, each member read as a one-hot lookup (``grouped``) and, through
+    a linear use of the shared parameter, as a head (transposed): a tied parameter with `Param.group_dims`."""
+    g = Graph()
+    d, vocab, grp = g.dim("d", width=1), g.dim("vocab", width=1), g.dim("grp")
+    g.grouped(g.input("tok", vocab), grp, d, "E")
+    head = g.act(g.linear(g.input("dense", d, encoding="dense"), vocab, "head", shared="E"), "relu", name="a")
+    g.loss(g.linear(head, g.dim("out"), "R"))
+    return g
+
+
+def test_a_stacked_tied_parameter_steps_each_member_in_the_max_of_its_uses_norms():
+    """`grouped` builds a stack of members (`Param.group_dims`) and `linear(shared=)` can read it transposed, so a stacked
+    tied parameter is expressible: its norm is the max of the lookup's and the head's (the head governs, as for the
+    unstacked tied matrix), and the optimizer steps every member (own state) as the unstacked step does, each rescaled by
+    its own s = max(1, uses' norms of its own step), not one s for the stack."""
+    graph = _stacked_tied()
+    norm = param_geometry(graph)["E"].norm
+    assert graph.params["E"].group_dims and (norm.kind, norm.flipped) == ("spectral", True)
+    assert [(use.kind, use.governs) for use in norm.uses] == [("columns", False), ("spectral", True)]
+    rules = parameterize(derive_for(graph, DUAL), DUAL)
+    members = _gradients(2, 5)
+    table = torch.nn.Parameter(torch.zeros(3, 2, 5, dtype=torch.double))
+    (group,) = bridge_param_groups({"E": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12, optimizer=DUAL,
+                                   graph=graph)
+    assert group["group_ndim"] == 1
+    table.grad = torch.stack(members)
+    EngineOptimizer([group], momentum=0.0).step()
+    step = -table.detach() / group["lr"]
+    own = Dual(kind="spectral", flipped=True)
+    scales = []
+    for member, got in zip(members, step):
+        raw = own.direction(member, group["eps"])
+        scales.append(max(1.0, max(norm_value(use, 0, raw) for use in norm.uses)))
+        torch.testing.assert_close(got, raw / scales[-1])
+        torch.testing.assert_close(got, Dual().resolved(param_geometry(graph)["E"]).direction(member, group["eps"]))
+    assert max(scales) > 1.1 and min(scales) == 1.0       # one member rescaled, the others not: no joint s
+    assert norm_value(norm, 1, step) <= 1 + 1e-12
 
 
 @pytest.mark.parametrize("which", [0, 1, 2])

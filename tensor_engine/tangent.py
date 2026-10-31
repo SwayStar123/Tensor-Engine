@@ -11,6 +11,14 @@ ADMM iterates in float32 (float64 for a float64 parameter) from the previous ste
 and the certificate are float64, so the step is tangent to float64 rounding (amplified by cond(W^T W) on a Stiefel
 manifold) with unit norm and optimal to the relative gap ``gap``. Not reaching it in ``iterations`` raises.
 
+Rounding: the executed P_N g is off by a normal vector (a symmetric S's error, in W S), so when the true tangent part
+is smaller than that error, float64 does not determine it and ADMM would chase noise. The error is at most
+`Normal.rounding` ||g||: for Stiefel, the Lyapunov solve in W^T W's eigenbasis divides by d_i + d_j and is the exact
+solve for W^T W + E, ||E|| <= p eps d_max (eigh's backward error, p modelled as the dimension sum m + k of W's shape);
+its error W dS is then at most p eps d_max ||g|| / d_min, since sqrt(d_i) / (d_i + d_j) <= 1 / (2 sqrt(d_min)), so
+(m + k) eps cond(W^T W); for a vector sphere, two length-n dot products and a division, (2n + 3) eps (n the vector's
+length). A tangent part at or below it takes a zero step, recorded as ``tangent_rounding`` beside ``tangent_share``.
+
 In a max of uses' norms (`max_norm`) the step is that of the governing use's ball, divided by s = max(1, max_j n_j) of
 its step (`UnitBall.within_uses`): tangent, in every use's ball (norm 1/s in the governing one), with the guarantee of
 claim `max_norm_step` (g), P the tangent space, times (1 - ``gap``).
@@ -92,7 +100,7 @@ class UnitBall:
         import torch
 
         if self.blocks == "matrix":
-            top = torch.linalg.matrix_norm(a, ord=2)
+            top = max_norm.operator_norm(a)
         elif self.blocks == "entries":
             top = a.abs().max()
         else:
@@ -100,31 +108,43 @@ class UnitBall:
         return top.item() / self._r(a)
 
 
-def normal(w, constraint: str | None, per: str, side: str):
-    """P_N, the Frobenius projection onto the normal space at w (claim `tangent_duality`), as a function. Stiefel
+class Normal:
+    """P_N as a function (``project``) with ``rounding``: the relative bound on the executed projection's error
+    (module docstring)."""
+    def __init__(self, project, rounding: float):
+        self.project, self.rounding = project, rounding
+
+    def __call__(self, a):
+        return self.project(a)
+
+
+def normal(w, constraint: str | None, per: str, side: str) -> Normal:
+    """P_N, the Frobenius projection onto the normal space at w (claim `tangent_duality`). Stiefel
     (tall, of full column rank, else it raises): a -> W S, S symmetric solving W^T W S + S W^T W = W^T a + a^T W in
     W^T W's eigenbasis (the claim's solve conjunct); a per-vector sphere: each row's multiple <w_i, a_i> / |w_i|^2 of
     w_i. The wide Stiefel, per-column and per-matrix cases are these for the transpose or the flattened matrix (one
     row)."""
     import torch
 
+    eps = torch.finfo(w.dtype).eps
     if constraint == "stiefel" and w.shape[0] < w.shape[1] or constraint is None and per == "row" and side == "out":
-        project = normal(w.T, constraint, per, "in")
-        return lambda a: project(a.T).T
+        inner = normal(w.T, constraint, per, "in")
+        return Normal(lambda a: inner(a.T).T, inner.rounding)
     if constraint == "stiefel":
         d, v = torch.linalg.eigh(w.T @ w)
-        if not d.min() > d.max() * w.shape[1] * torch.finfo(d.dtype).eps:
+        if not d.min() > d.max() * w.shape[1] * eps:
             raise ValueError(f"a tangent step on a Stiefel manifold needs W of full column rank (W^T W's eigenvalues "
                              f"{d.min().item():.3g} .. {d.max().item():.3g})")
         scale = d[:, None] + d[None, :]
-        return lambda a: w @ (v @ ((v.T @ (w.T @ a + a.T @ w) @ v) / scale) @ v.T)
+        return Normal(lambda a: w @ (v @ ((v.T @ (w.T @ a + a.T @ w) @ v) / scale) @ v.T),
+                      sum(w.shape) * eps * (d.max() / d.min()).item())
     if per == "matrix":
-        project = normal(w.reshape(1, -1), None, "row", "in")
-        return lambda a: project(a.reshape(1, -1)).reshape(a.shape)
+        inner = normal(w.reshape(1, -1), None, "row", "in")
+        return Normal(lambda a: inner(a.reshape(1, -1)).reshape(a.shape), inner.rounding)
     squares = (w * w).sum(1, keepdim=True)
     if not (squares > 0).all():
         raise ValueError("a tangent step on a per-vector sphere needs every vector nonzero (a zero one has no sphere)")
-    return lambda a: w * ((w * a).sum(1, keepdim=True) / squares)
+    return Normal(lambda a: w * ((w * a).sum(1, keepdim=True) / squares), (2 * w.shape[1] + 3) * eps)
 
 
 def _checked(k: int) -> bool:
@@ -139,8 +159,9 @@ def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, 
     Stiefel manifold; the caller casts it to the parameter's dtype after), of unit norm in ``ball``, with
     certified relative gap (||X||_* - <g, A>) / ||X||_* <= ``gap``. ADMM starts from the cold iterate lmo(P_T g) and
     the previous step's multiplier (``state``'s ``tangent_u``); ``state`` records the gap reached, the iterations
-    taken and the share ||P_T g||_F / ||g||_F of g's tangent part. Zero when that part is exactly zero (every feasible
-    A then gives 0)."""
+    taken, the share ||P_T g||_F / ||g||_F of g's tangent part and the projection's ``tangent_rounding`` (`Normal`).
+    Zero when the share is at most that: g's tangent part is then not determined by float64 (exactly zero, every
+    feasible A gives 0)."""
     import torch
 
     if iterations < 1:
@@ -149,7 +170,8 @@ def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, 
     exact = normal(w.double(), constraint, per, side)
     tangent_g = g64 - exact(g64)
     state["tangent_share"] = (tangent_g.norm() / g64.norm()).item() if g.any() else 0.0
-    if not tangent_g.any():
+    state["tangent_rounding"] = exact.rounding
+    if state["tangent_share"] <= exact.rounding:
         state.update(tangent_gap=0.0, tangent_iterations=0)
         return torch.zeros_like(tangent_g)
     dtype = torch.float64 if w.dtype == torch.float64 else torch.float32
