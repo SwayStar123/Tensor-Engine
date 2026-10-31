@@ -361,6 +361,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         findings 2026-10-15. Open: the init-map certificate for gradient histories, the residual-to-role excitation
         certificate for non-laziness (response-energy bound (45)), external Theorems 2--5 (separate branch), multistep
         training and the joint width-depth ray.
+      - Joint width–depth ray (task 45, `docs/formalization.md` "task 45", findings 2026-10-31). Done: α = 1 upper
+        bounds for T SGD steps and AdamW on executed stacks, uniform in n and L; step-1 lower bounds given backward
+        alignment; the α = ½ init limit and init backward bound; the depth-coherence policy as a Lean predicate
+        (`PrefixSlack`) with its stability theorem; nGPT α = 1 transport. Open:
+        - the α = 1 trained limit: missing `netDk_loo_L2` (backward leave-one-out in L², uniform in n), then the
+          step-1 forward leave-one-out, Euler-vs-ODE and the width LLN of the zero-branch system;
+        - backward alignment at c₀ = O(1) (the lower bounds' θ; measured ≈ 0.98 at c₀ = 1–3): a probabilistic backward
+          analogue of `stream_min_ms`;
+        - α = ½ for gradient histories: `PrefixSlack` of the prop channel for T ≥ 1 (the drift budget of its
+          backward-probe part, O(c) per block) and the trained weighted-insertion lemma; α = ½ nGPT.
       - Open from T1:
         - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
           a joint width-depth ray, or construct a diverging witness. External, unverified (`hdepth_one_step.md`,
@@ -404,8 +414,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           channel, so the engine's per-channel table is not what is bounded);
         - HPOS for t ≥ 1 of `prenorm_t_steps_eps0` (positivity of the limit norm moments along training): a stated
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
-        - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
-          recursion at each L only;
+        - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): done at init for the two-matrix relu
+          block (`two_matrix_joint_ray`); the single-matrix `Programs.PreNorm` recursion is not closed at finite n;
         - external Theorem 4's new parts (general φ, learned gain Γ, explicit F_T / U_T; unverified source). Parked
           2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates,
           horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit

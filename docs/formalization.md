@@ -1204,6 +1204,42 @@ T2 (attention):
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
 - [ ] Fixed-rank LoRA (`LoraOnset`): the assumed-gradient two-step recurrence, its onset steps and the Gaussian squared-norm pushforward are proved; the rest is in `docs/todo.md` (P0.4).
 
+## L4 — task 45 (2026-10-31): the joint width–depth ray (`claims/depth_ray.py`; `Proofs/DepthRay/*.lean`)
+End goal: for the pre-norm stack under SGD and Adam at the engine's exponents, n, L → ∞ jointly, the T-step
+trajectory has a limit, each block's update moves the stream by Θ(1/L) and the depth sum is Θ(1), at α = 1 and ½.
+Each item is finite-width and uniform in n and L unless it says otherwise.
+- [x] Engine tie: `depth_ray_sgd_exponents` (residual L^-α, hidden SGD lr L^(2α-1), tested against `derive_for`).
+- [x] α = 1, SGD, T steps, executed single-matrix stack with coupled decay: stream displacement and output O(1), each
+  block's own update O(1/L) at its output and at x_L, depth sum O(1) (`prenorm_sgd_t_steps_alpha_one_rho`: the norm's
+  divisor ≥ ρ along training under an explicit lr + decay threshold; the √ε form is vacuous at realistic ε). The
+  hypothesis Σ_l‖W_l/√n‖ ≤ 9L holds with probability independent of L (`avg_opnorm_event`): no n–L relation.
+- [x] α = 1, Adam: the executed two-matrix `prenorm_mlp_stack` under AdamW, the same three bounds
+  (`prenorm_mlp_trained_alpha_one`, scales read from `Rules.PreNorm.ops`).
+- [x] α = 1, step 1, lower bounds: Θ(1/L) per block and an aligned Θ(1) depth sum given the backward alignment θ
+  (`prenorm_one_step_lower_alpha_one`); θ is discharged only for c₀R̄B_d|γ|/ρ < log 2 (`_small`).
+- [x] α = 1, limit at init: x_l⁰ → u uniformly in l on every ray, L → ∞ suffices (`netX_init_limit_ray`; the engine's
+  `prop` entry L^-1/2 at trajectory level). The one-step zero-branch network is an exact Euler scheme
+  (`zero_branch_one_step`). Leave-two-out tools for the trained limit (`flip_sum_ms`, `hadamard_transpose`).
+- [ ] α = 1, the trained limit. Missing lemma `netDk_loo_L2`: E ms(δ_k(W) − δ_k(W with block m removed)) ≤ (C/L)² for
+  the truncated init weights, uniformly in n. The pathwise sensitivity bound is false uniformly in n (act' differences
+  meet W_kᵀδ/√n on one coordinate: Θ(1) once n ≥ L²), so the bound must be in L² under the Gaussian law.
+- [x] α = ½, init: ms(x_l) → q(l/L), q' = c₀²q/(2(q+ε)), for the engine's two-matrix relu block with a bound independent
+  of L, so n, L → ∞ in any order (`two_matrix_joint_ray`); the stream keeps its embedding scale on every ray
+  (`stream_min_ms`, both block types).
+- [x] α = ½, init backward: the executed `netDk` is O(1) uniformly in depth on rays with log L = O(n)
+  (`init_backward_alpha_half`: Gaussian MGF, Fubini over causal blocks, a ½-net); discharges the BACK hypothesis of
+  `oneStep_incoherent` at init.
+- [x] The depth-coherence policy as a predicate: `PrefixSlack` (additive slack, α-uniform); under it the stream is
+  bounded (`substack_slack`), ReLU remainders enter additively (`prefix_split_add`), and at α = 1 it gives the engine's
+  `prop` entry L^-1/2 (`prefix_slack_one`). Its martingale routes: `prefix_l2` (L²), `prefix_max_slack` (Doob).
+- [ ] α = ½, gradient histories: the predicate itself. Missing: the drift budget of the prop channel's
+  Gaussian-conditioning decomposition (the backward-probe part, O(c) per block, coherent) for T ≥ 1, equivalently a
+  depth-graded vanishing-Ż bound; the trained weighted-insertion lemma for the suffix products. No counterexample
+  (findings 2026-10-31).
+- [x] Normalised (nGPT) streams, α = 1: lr-linear transport, C·λ on the final stream and O(λ/L) per block
+  (`ngpt_mlp_transport`), given a branch lower bound at the init states and a small-lr condition.
+  α = ½: open (projected init products, a coherent perturbation budget).
+
 
 ## Rules and limits — wave 2, T9 (2026-10-04): the propagation split, tied residuals, copy sums (`claims/trained_rules.py`, `Rules/`)
 Lean: only propext / Classical.choice / Quot.sound; `lake build` of the T9 branch completed with no `sorry`.

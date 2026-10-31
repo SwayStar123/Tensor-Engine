@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-31 — Depth coherence on the joint ray: α = 1 is uniform for every history; α = ½ has no counterexample through L = 512
+
+Task 45 (`docs/formalization.md` "task 45"). At α = 1 the stability half needs no coherence policy and no width–depth
+relation: T SGD steps (decay included) and AdamW on the executed stacks keep the stream within O(1), each block's own
+update O(1/L) and the depth sum O(1), uniformly in n and L, and the init stream tends to the embedding as L → ∞ for
+every n. At α = ½ the init stream has a joint limit (any order of n, L) and an O(1) backward signal when
+log L = O(n), but the policy `DEPTH_COHERENCE` (now the Lean predicate `PrefixSlack`) stays unproved for gradient
+histories. Measured on the shipped path (`experiments.prop_prefix`; SGD and Adam, P ∈ {1, 4}, T ≤ 8, rays n = L, 4L,
+fixed n, L ≤ 512, ≥ 3 seeds): κ = 1.0–1.6, the prefix constant ≤ 1.2, log-log slopes in L ≤ 0.09 ± 0.06 (positive
+control κ ≈ 0.22 L). The coupling that could break it is the backward-probe part of the Gaussian conditioning of B_l⁰
+on the history; its alignment with the stream change scales as L^-½ (√L·cos flat in L), i.e. O(c) per block, which
+keeps the sum O(1). The missing lemma is that drift budget for T ≥ 1. Breaking it needs a Θ(1)-lr group reading block
+Jacobians without a factor c, tied weights, T growing with L, or an atom of Adam's leading gradient at 0 as ε → 0;
+none is in the engine's fixed-data class. Evidence is ReLU, one loss family, n ≤ 512.
+
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 
 At T = 1 and ε = 0 Adam's step is the sign update, and sign(δh2_i x1_j) = sign δh2_i · sign x1_j factorises the W
