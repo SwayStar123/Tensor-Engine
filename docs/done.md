@@ -1,9 +1,7 @@
 # Done
 - **Mask-aware attention first-step statistics (2026-10-29).** Softmax / attend / contract first-step rules read the
   visible-key matrix of a single-part fixed mask (rectangular causal, unequal-length, sliding window) on each operand's
-  own position extent, checked on the executed path (3 seed blocks, nulls); `require_square_first_step` is gone; joint
-  masks, empty rows, appended keys, top-k, sinks, queries off the loss length and unequal-extent soft caps reject.
-
+  own position extent, checked on the executed path (3 seed blocks, nulls); `require_square_first_step` is gone.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

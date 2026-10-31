@@ -221,18 +221,17 @@ Direct operand reads are classified from attained forward and change alternative
 ([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
-masks without a derivable visibility law reject. First-step constants read the visible-key matrix (queries x keys) of
-a single-part fixed mask: rectangular causal, unequal-length and windowed attention match the executed signals as square
-attention does (findings 2026-10-29); joint masks (scores joined along keys), a row with no visible key (so block-causal
-"blocks"), appended keys, top-k, sinks, queries at another extent than the loss length, and independent score rows
-(soft-capped scores) over unequal query and key extents reject. In square attention (checked executed at width 8, T =
-4 and 8, causal and unmasked, Adam) the query and key gradients' position covariances are the softmax score rows' second
-moments (stated row law), not the query-axis loss kernel. Open: correlated operands (lookups, a second layer: the query
-side and W_v); W_q's between-sequence part at a skewed law, a 1/width term (0.10 at width 8); T = 16 degrades (pinned:
-W_q / W_v RMS 0.764 / 0.777; W_v's between-sequence kernel 22% off at a skewed law); W_q's RMS is low at every T (0.85 /
-0.80 / 0.764 at T = 4 / 8 / 16, its trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.777).
-Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
-source-axis offset, interpolation, normalization, or exact-zero paths.
+masks without a derivable visibility law reject. First-step constants read the visible-key matrix (queries x keys) of a
+single-part fixed mask: rectangular causal, unequal-length and windowed attention match the executed signals as square
+attention does (findings 2026-10-29); other masks reject (todo, "O(1) constants from the limit" item 5). In square
+attention (checked executed at width 8, T = 4 and 8, causal and unmasked, Adam) the query and key gradients' position
+covariances are the softmax score rows' second moments (stated row law), not the query-axis loss kernel. Open:
+correlated operands (lookups, a second layer: the query side and W_v); W_q's between-sequence part at a skewed law, a
+1/width term (0.10 at width 8); T = 16 degrades (pinned: W_q / W_v RMS 0.764 / 0.777; W_v's between-sequence kernel 22%
+off at a skewed law); W_q's RMS is low at every T (0.85 / 0.80 / 0.764 at T = 4 / 8 / 16, its trend not resolved at 3
+SE) and W_v's falls with T (0.90 / 0.85 / 0.777). Every auxiliary first-step statistic inherits its tensor's position
+extent; the loss/query length is not a default for source-axis offset, interpolation, normalization, or exact-zero
+paths.
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a

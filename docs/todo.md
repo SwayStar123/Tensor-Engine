@@ -392,11 +392,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          has it);
       4. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
          `SpectralProbe`; P2.12; probe-conditioned spectra are validation inputs only, never derived group constants);
-      5. first-step rules: single-part fixed masks are covered by the visible-key matrix (independent rows); joint
-         masks (scores joined along keys), rows with no visible key (the "blocks" keymask), appended keys and top-k
-         (needs its selector-covariance law) still reject, as does sink attention (needs its sink slot in the rows'
-         moments and its parameter-gradient law), queries off the loss length and unequal-extent scores without softmax
-         row moments (a soft cap). Feature concat needs size-weighted forward
+      5. first-step rules: single-part fixed masks read the visible-key matrix (top-left aligned; findings
+         2026-10-29). Still rejecting, each needing its own law: joint masks and appended keys (bias_k,
+         add_zero_attn: per-key score laws for non-exchangeable keys); rows with no visible key ("blocks"); top-k
+         (its selector-covariance law); sinks (the sink slot in the rows' moments, its parameter-gradient law);
+         queries off the loss length (`Attend.predict` takes the query count from it); soft-capped scores at
+         unequal extents (no record of which queries see each key). Feature concat needs size-weighted forward
          marginal statistics and sliced backward statistics; position concat needs a joint cross-part-use law and changed
          position count. Pool likewise still
          needs output position-count propagation (T -> T // ratio while `StepConstants.uses` remains batch * seq_len).
@@ -743,13 +744,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout propagation,
        finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done
-       (P0.10.3; `docs/done.md`). Open: first-step constants of appended key/value attention reject (the constant
-       token's scores are not exchangeable with the projected keys': the rows need per-key score laws); top-k selector
-       covariance, and a static key axis of unknown size against a position-varying query; queries at another extent
-       than the loss length (the forward moments are taken at it) and independent score rows (soft cap) over unequal
-       query and key extents also reject. Single-part fixed masks (rectangular causal, unequal-length, windows; findings
-       2026-10-29) share the square law below, and its gaps. Square attention
-       (findings 2026-10-24): the query side on correlated operands needs the
+       (P0.10.3; `docs/done.md`). Open: masked first-step constants reject as listed under "O(1) constants from the
+       limit" item 5; a static key axis of unknown size against a position-varying query. Single-part fixed masks share
+       the square attention law and its gaps (findings 2026-10-24): the query side on correlated operands needs the
        law of the realised position correlations the keys share with the score gradient (E[R o (Pi R Pi)]; lookups and
        sharp attention repeat positions); W_q's between-sequence part at a skewed law is a 1/width term not modelled;
        W_v is 11-18% off on correlated operands and 8% at T = 4 (hypothesis, from an independent review, not re-measured
