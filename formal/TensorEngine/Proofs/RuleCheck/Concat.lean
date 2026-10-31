@@ -96,8 +96,8 @@ theorem flatMap_range_parts {α β : Type} (g : α → β → List Exp) :
   | [], _ :: _, h => by simp at h
   | x :: xs, y :: ys, h => by
     rw [List.length_cons, List.range_succ_eq_map, List.flatMap_cons, List.flatMap_map]
-    simp only [Nat.succ_eq_add_one, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.elim, List.zip_cons_cons,
-      List.flatMap_cons]
+    simp only [Nat.succ_eq_add_one, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.elim_some,
+      List.zip_cons_cons, List.flatMap_cons]
     rw [flatMap_range_parts g xs ys (by simpa using h)]
 
 theorem flatMap_present (tot : Exp) : ∀ l : List (Option Exp × Exp),
@@ -240,7 +240,7 @@ theorem map_range_zip {β γ : Type} (c : Exp) (f : Exp → β → γ) :
   | n + 1, [], h => by simp at h
   | n + 1, x :: xs, h => by
     rw [List.range_succ_eq_map, List.map_cons, List.map_map]
-    simp [Function.comp_def, map_range_zip c f n xs (by simpa using h)]
+    simp [Function.comp_def, map_range_zip c f n xs (by simpa using h), List.replicate_succ]
 
 /-- The generated backward rule of `concat` at "init" scale: every input gets g's slice. -/
 theorem concat_backward_init_eq (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp)
@@ -276,8 +276,9 @@ theorem concat_backward_training_eq (op : OpInfo) (xs : List Exp) (g : Exp) (p :
     by_cases hl : op.inputSizes.length ≤ xs.length
     · have hx : i < xs.length := by omega
       rw [hconcat] at hfwd
+      have hml : ∀ e es, maxList (e :: es) = some (es.foldl Exp.max e) := fun _ _ => rfl
       simp [eval, holds, Env.str, htr, eval_concatSlice _ g, Env.itemRead, Env.currentItem, nth, need, hx, hl,
-        hfwd, maxList]
+        hfwd, hcat, hml]
     · rw [if_neg hl] at hfwd
       by_cases hx : i < xs.length
       · simp [eval, holds, Env.str, htr, eval_concatSlice _ g, Env.itemRead, Env.currentItem, nth, need, hx, hl,

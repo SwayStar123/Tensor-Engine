@@ -12,6 +12,7 @@
      (it once returned both terms as a list, which `solve._backward` read as two inputs' gradients and truncated). -/
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Proofs.RuleCheck.Present
 import TensorEngine.Rules.Backward
@@ -126,16 +127,19 @@ theorem delta_dropout_noise_sound (op : OpInfo) (hk : op.kind = "dropout") (ρ :
     · simp [claimSum, termProd, DROPOUT_NOISE, Q, mul_comm]
   have heq : (delta op (x :: xr) (dx :: dr) p ctx).run s
       = ((match dx with
-          | none => pure []
+          | none => (pure [] : RuleM (List Exp))
           | some d => DROPOUT_FORWARD.exponent [("x", d), ("ratio", ρ)]) >>= fun t1 =>
         (t1 ++ ·) <$> DROPOUT_NOISE.exponent [("x", x), ("ratio", ρ)]).run s := by
     unfold dropoutNoiseChannel at hown
     split_ifs at hown with hp1 hp2
     · have hc := (Option.some.inj hown).symm
-      cases dx <;> simp [delta, hk, hf, hp1, hc, nth, need, Claim.present, DROPOUT_FORWARD]
+      cases dx
+      · simp [delta, hk, hf, hp1, hc, nth, need, Claim.present, Claim.exponent, DROPOUT_FORWARD]
+      · simp [delta, hk, hf, hp1, hc, nth, need, Claim.present, DROPOUT_FORWARD]
     · have hc := (Option.some.inj hown).symm
-      cases dx <;> simp [delta, hk, hf, hp1, hp2, hc, nth, need, Claim.present, DROPOUT_FORWARD]
-    · cases hown
+      cases dx
+      · simp [delta, hk, hf, hp1, hp2, hc, nth, need, Claim.present, Claim.exponent, DROPOUT_FORWARD]
+      · simp [delta, hk, hf, hp1, hp2, hc, nth, need, Claim.present, DROPOUT_FORWARD]
   rw [heq] at h
   obtain ⟨t1, s1, h1, h2⟩ := run_bind_ok' _ _ _ _ _ h
   obtain ⟨t2, h3, rfl⟩ := run_map_ok _ _ _ _ _ h2
@@ -167,11 +171,11 @@ theorem delta_dropout_noise_other_sound (op : OpInfo) (hk : op.kind = "dropout")
     rintro (⟨hp, hc'⟩ | ⟨hp, hc'⟩) <;> exact hown (by simp [dropoutNoiseChannel, hp, hc'])
   have heq : (delta op (x :: xr) (dx :: dr) p ctx).run s
       = (match dx with
-        | none => pure []
+        | none => (pure [] : RuleM (List Exp))
         | some d => DROPOUT_FORWARD.exponent [("x", d), ("ratio", ρ)]).run s := by
     cases dx <;> rcases hc with hc | hc <;> by_cases hp1 : op.per = "coordinate" <;>
       by_cases hp2 : op.per = "example" <;>
-      simp [delta, hk, hf, hc, hp1, hp2, nth, need, Claim.present, DROPOUT_FORWARD] at hno ⊢
+      simp [delta, hk, hf, hc, hp1, hp2, nth, need, Claim.present, Claim.exponent, DROPOUT_FORWARD] at hno ⊢
   rw [heq] at h
   cases dx with
   | none =>
