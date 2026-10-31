@@ -850,8 +850,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     and the design changes that remove it. Sources today: `lazy()`, `degenerate()`, `unmet()['conflict']`, the
     head-collapse diagnostic, Undetermined coefficients. New checks: dead parameters (exact-zero gradients), gauge
     directions needing decay or a manifold, expert starvation (k/N exposure), precision range. Depth-vanishing blocks
-    (`fading`) cover plain residual adds; open: nGPT residuals (no derived depth sum at init), `hyper_residual`,
-    `depth_push`.
+    (`fading`, per residual) cover plain residual adds; open, reported unchecked: depth sums
+    (`Primitive.depth_share`) for nGPT residuals, `hyper_residual`, `depth_push`.
     Demo: run it over popular HF architectures and the frontier replicas; claims about real models only after checking
     the actual architecture, not the replica.
     - **Index-level liveness** (the dead-parameter check, generalised). Each primitive states, per axis (position,

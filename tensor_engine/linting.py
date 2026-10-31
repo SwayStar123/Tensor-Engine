@@ -11,12 +11,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields
 
-from .assumptions import Assumptions, Coherence
+from .assumptions import Assumptions
+from . import solve
 from .calculus import ADAM
 from .exponents import ONE, mono_max, ray_label, witness
-from .primitives.residual import Residual
+from .primitives import of
 from .roles import blocks
-from .rules import aligned_gain, stream_depth_tied
 from .sde import Undetermined
 
 KINDS = ("unchecked", "dead", "conflict", "vanishing", "fading", "lazy", "undetermined")      # by severity
@@ -133,59 +133,44 @@ def _vanishing(graph, derivation) -> list[Finding]:
 
 
 def _fading(graph, derivation) -> list[Finding]:
-    """Residual adds whose L blocks together vanish from the trained stream, on any ray. A block writes factor *
-    branch, a share factor + branch - stream at init (forward) and per step (change). The L blocks sum as the
-    residual's rules sum them: at init as a CLT sum (claims.RESIDUAL_FORWARD; coherent if depth-tied), per step
-    coherently: exact for their own updates (`rules.depth_coherence`), the Cauchy-Schwarz bound
-    (claims.RESIDUAL_DEPTH_SUMS (2)) for the part propagated from the stream, which the derivation does not split off,
-    so no finding rests on the independence reading. Only the trained share counts: at the derived alpha = 1 the init
-    share vanishes by design while the updates make up the stream. Normalised (nGPT) residuals are not checked: their
-    rule renormalises each block and derives no depth sum of the writes (claims.NORMALIZED_RESIDUAL_FORWARD)."""
+    """Stream updates whose L blocks' writes vanish from the trained stream, on any ray: the larger of the writes summed
+    at init and per step (`Primitive.depth_share`), relative to the stream's trained scale. The findings are relative
+    to the engine's per-block exponents; only the trained share counts (at the derived alpha = 1 the init sum
+    vanishes by design while the updates make up the stream). An update whose sum is not derived is reported as
+    unchecked."""
     found, block = [], blocks(graph)
-    forward, delta = derivation.forward, derivation.delta
     for op in graph.ops:
-        if op.kind != Residual.kind or op.attrs["normalized"]:
+        if of(op).stream_role != "update":
             continue
-        branch, out, depth = op.inputs[1].name, op.output.name, op.attrs["depth"]
-        factor = op.factor if op.factor is not None else derivation.factors[out]
-        tied = stream_depth_tied(op, derivation.assumptions)
-        init_sum = factor + forward[branch] + aligned_gain(depth, Coherence.ALIGNED if tied else Coherence.INDEPENDENT)
-        sums, step, step_sum = [init_sum], "no change", "no change"
-        if delta[branch] is not None:
-            sums.append(factor + delta[branch] + aligned_gain(depth, Coherence.ALIGNED))
-            step, step_sum = str(factor + delta[branch] - delta[out]), f"at most {sums[1] - delta[out]}"
-        share = mono_max(sums) - derivation.trained(out)
-        ray = witness(ONE, share)
+        start = graph.stream_of(op.output).producer
+        out, name = op.output.name, start.output.name
+        share = of(op).depth_share(op, derivation)
+        if isinstance(share, str):
+            found.append(Finding("unchecked", (), f"the blocks' share of stream {name!r} at {out!r}: {share}",
+                                 "blocks' share of the stream not checked",
+                                 f"none in the model; the engine needs a depth sum for {op.kind} "
+                                 "(`Primitive.depth_share`)"))
+            continue
+        summed = mono_max([s for s in (share.init, share.change) if s is not None]) - derivation.trained(out)
+        ray = witness(ONE, summed)
         if ray is None:
             continue
-        name = graph.stream_of(op.output).name
+        write, depth = share.write.name, of(start).stream_depth(start)
+        forward, delta = derivation.forward, derivation.delta
+        step, step_sum = "no change", "no change per step"
+        if share.change is not None:
+            step = str(share.factor + delta[write] - delta[out])
+            step_sum = f"{share.change - delta[out]} per step ({share.change_reading})"
+        within = {id(o) for o in block[name].ops}
+        params = solve._upstream_params([share.write], within) - solve._upstream_params([share.stream], within)
         found.append(Finding(
-            "fading", _branch_params(op, block[name]),
-            f"the {depth} blocks of residual {out!r} (branch {branch!r}) vanish from the trained stream {name!r}",
-            f"per block {factor + forward[branch] - forward[out]} of the stream at init and {step} per step; summed "
-            f"over the {depth} blocks {init_sum - forward[out]} at init and {step_sum} per step: at most {share} of "
-            f"the trained stream, vanishing on the ray {ray_label(ray)}",
-            f"let the engine derive the factor of {out!r} (scale=None in Graph.residual), or fix one at which each "
-            f"block's change is Theta(1/{depth}) of the stream's (the depth budget)"))
-    return found
-
-
-def _branch_params(op, block) -> tuple[str, ...]:
-    """The parameters of the ops of the repeated ``block`` that feed ``op``'s branch but not the stream it updates."""
-    inside = {id(o) for o in block.ops}
-    stream = _producers(op.inputs[0])
-    return tuple(sorted({o.param.name for i, o in _producers(op.inputs[1]).items()
-                         if i in inside and i not in stream and o.param is not None}))
-
-
-def _producers(tensor) -> dict:
-    """The ops ``tensor`` is computed from, by id."""
-    found, stack = {}, [tensor]
-    while stack:
-        op = stack.pop().producer
-        if op is not None and id(op) not in found:
-            found[id(op)] = op
-            stack.extend(op.inputs)
+            "fading", tuple(sorted(params)),
+            f"the {depth} blocks of {op.kind} {out!r} (writing {write!r}) vanish from the trained stream {name!r}",
+            f"per block {share.factor + forward[write] - forward[out]} of the stream at init and {step} per step; "
+            f"summed over the {depth} blocks {share.init - forward[out]} at init ({share.init_reading}) and "
+            f"{step_sum}: {summed} of the trained stream, vanishing on the ray {ray_label(ray)}",
+            f"let the engine derive the factor of {out!r} (scale=None), or fix one at which each block's change is "
+            f"Theta(1/{depth}) of the stream's (the depth budget)"))
     return found
 
 
