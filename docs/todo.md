@@ -875,9 +875,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         cancellations beyond `onset.invariant_params` and identical operands are not seen (e.g. a doubly stochastic
         mixing of identical streams); the frontend refuses runtime position extents (`x[:, t.shape[1]:]`) and
         constant-zero padding (`torch.zeros`, `F.pad` on features).
-    - **Gauge directions** (`rescaling.gauges`, kind "gauge"): done for positive rescalings, layer-uniform ones only.
-      Open: shift gauges (a bias before a norm or a softmax logit bias); delta_rule (float32 scan, its erase tie),
-      the depth stack ops, keymask, sink_softmax, offset and route's scores stay pinned.
+    - **Gauge directions** (`rescaling.gauges`, kind "gauge"): done for positive rescalings (one log-factor per
+      parameter, so a per-layer direction is found once for all layers). Open: shift gauges (the feature-mean part of a
+      bias before a LayerNorm, a softmax logit bias); delta_rule (float32 scan, its erase tie), the depth stack ops,
+      keymask, sink_softmax, offset and route's scores stay pinned; the rules' conformance test does not execute norm
+      clamp, BatchNorm, GroupNorm, constant_gain, crop / zero padding, the identity activation, a table scale or a
+      position sum.
 
     **Prior-art follow-ups from Modula** (`references/modula`, `docs/papers/modular_norm.md`; 2026-10-23):
     - a normalised-update default: rejected as a global default (findings 2026-10-23 "A normalised-update default
@@ -1204,8 +1207,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   also hit `warningAsError` deprecations on v4.34.1.
 
 - **Primitive hook review** (at the frontier merge). `frontier-arch` adds base-class hooks: `copy_axes`,
-  `deferred_inputs`, `visible_keys`, `keeps_history`, `bilinear_score`, `homogeneous`, `traced`,
-  `conformance_case`. Each is general in principle, but the hook count grows with each architecture family. Check
+  `deferred_inputs`, `visible_keys`, `keeps_history`, `bilinear_score`, `rescaling` (was `homogeneous`; its degree-0
+  norm input is the fact `Norm.invariance`'s `SCALE` also encodes), `traced`, `conformance_case`. Each is general in principle, but the hook count grows with each architecture family. Check
   whether a smaller set of concepts (e.g. one description of which axes an op reads, sums and keeps) subsumes them.
   Cloud wave 2 added `first_step`, `first_step_excluded` (T11), `equivariant`, `copy_flow` (T12) and `invariance` (the
   integration pass's consolidation of T11's `null_shifts` / `null_param` and T12's `scale_invariant` / `free_inputs`; T9's

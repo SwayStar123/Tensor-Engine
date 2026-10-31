@@ -15,13 +15,15 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, Mono, lint
+from tensor_engine import ADAM, SGD, Graph, Mono, lint
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE
 from tensor_engine.calculus import Sphere
+from tensor_engine.frontend import ParameterMap
 from tensor_engine.geometry import HYPERP
+from tensor_engine.norm_ball import NormBall
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.base import PARAM, Primitive, slots
-from tensor_engine.rescaling import kernel
+from tensor_engine.rescaling import gauges as directions, kernel
 from tests.test_liveness import GRAPHS, generic_model
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -42,24 +44,26 @@ def readout(read: str = "norm"):
     return g
 
 
-def attention(query: str = "identity"):
-    """Single-head attention on a dense input; ``query``: the activation on the queries; the readout starts at zero."""
+def attention(query: str = "identity", bias: str | None = None):
+    """Single-head attention on a dense input; ``query``: the activation on the queries; ``bias``: "q" or "k", a bias on
+    the queries or the keys; the readout starts at zero."""
     g = Graph()
     d, hd = g.dim("d", width=1), g.dim("hd", width=1)
     h = g.input("x", d, encoding="dense")
-    q = g.act(g.linear(h, hd, "W_q"), query)
-    probs = g.softmax(g.contract(q, g.linear(h, hd, "W_k"), over=hd, name="scores"), "probs")
+    q, k = g.act(g.linear(h, hd, "W_q"), query), g.linear(h, hd, "W_k")
+    q, k = (g.bias(x, f"b_{name}") if bias == name else x for x, name in ((q, "q"), (k, "k")))
+    probs = g.softmax(g.contract(q, k, over=hd, name="scores"), "probs")
     g.loss(g.linear(g.attend(probs, g.linear(h, d, "W_v"), "att"), g.dim("out"), "W_out", zero_init=True))
     return g
 
 
-def prenorm(read: str = "norm", normalized: bool = False):
-    """A pre-norm residual stack (a gelu MLP block); ``read``: how the head reads the stream (a norm or an activation);
-    ``normalized``: an nGPT residual."""
+def prenorm(read: str = "norm", normalized: bool = False, act: str = "gelu"):
+    """A pre-norm residual stack (an MLP block with ``act``); ``read``: how the head reads the stream (a norm or an
+    activation); ``normalized``: an nGPT residual."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     s = g.stream(g.linear(g.input("tokens", vocab), d, "W_emb"), "stream", Mono.of(depth=1))
-    branch = g.linear(g.act(g.linear(g.norm(s, "ln", gain=False), g.dim("ff", width=1), "W_up"), "gelu"), d, "W_down")
+    branch = g.linear(g.act(g.linear(g.norm(s, "ln", gain=False), g.dim("ff", width=1), "W_up"), act), d, "W_down")
     s = g.residual(s, branch, "res", normalized="step" if normalized else None)
     g.loss(g.linear(g.norm(s, "ln_f", gain=False) if read == "norm" else g.act(s, read), vocab, "W_head"))
     return g
@@ -86,16 +90,16 @@ def test_bilinear_score_and_value_output_gauges():
     Adam: n^-1 / n^-1/2)."""
     qk, vo = gauges(attention())
     assert (qk.params, vo.params) == (("W_k", "W_q"), ("W_out", "W_v"))
-    assert qk.reason == "the loss is invariant to rescaling W_k by c and W_q by c^-1"
-    assert vo.reason == "the loss is invariant to rescaling W_out by c and W_v by c^-1"
+    assert qk.reason == "the loss is invariant to rescaling W_k by c, W_q by c^-1"
+    assert vo.reason == "the loss is invariant to rescaling W_out by c, W_v by c^-1"
     assert qk.scaling == ("sum_p v_p ||theta_p||^2 is conserved by gradient flow, restored by nothing: it drifts with "
-                          "the steps, each moving it by O(n^(-1/2)) relative to the init scale (O(n^-1) for a plain "
-                          "gradient step)")
-    assert vo.scaling.endswith("; W_out start at zero: no init scale to measure it against")
+                          "the steps, each moving it by O(n^(-1/2)) relative to the init scale")
+    assert vo.scaling.endswith("; W_out starts at zero: no init scale to measure it against")
 
 
 def test_a_nonhomogeneous_query_or_hypersphere_breaks_the_score_gauge():
-    """gelu on the queries pins W_q, and with it W_k; the value gauge stays. HyperP keeps every matrix here on a sphere."""
+    """gelu on the queries pins W_q, and with it W_k; the value gauge stays. HyperP keeps every matrix here on a
+    sphere."""
     assert [f.params for f in gauges(attention("gelu"))] == [("W_out", "W_v")]
     assert gauges(attention(), HYPERP) == []
 
@@ -104,8 +108,8 @@ def test_prenorm_stream_gauge():
     """Every read of a pre-norm stream is through a norm: the embedding and the branch's output map scale together."""
     (gauge,) = gauges(prenorm())
     assert gauge.params == ("W_down", "W_emb")
-    assert gauge.reason == ("the loss is invariant to rescaling W_down by c and W_emb by c (resting on: norm eps "
-                            "dominance)")
+    assert gauge.reason == ("the loss is invariant to rescaling W_down by c, W_emb by c [moves the stream] (resting "
+                            "on: norm eps dominance)")
 
 
 def test_stream_gauge_needs_every_read_scale_free():
@@ -114,8 +118,105 @@ def test_stream_gauge_needs_every_read_scale_free():
     assert gauges(prenorm(read="gelu")) == []
     assert gauges(prenorm(normalized=True)) == []
     (gauge,) = gauges(prenorm(read="identity"))
-    assert gauge.reason == ("the loss is invariant to rescaling W_down by c, W_emb by c and W_head by c^-1 (resting "
-                            "on: norm eps dominance)")
+    assert gauge.reason == ("the loss is invariant to rescaling W_down by c, W_emb by c, W_head by c^-1 [moves the "
+                            "stream] (resting on: norm eps dominance)")
+
+
+def test_directions_are_elementary_and_scoped():
+    """A relu MLP block: one direction rescales the stream, one holds inside each block (W_up against W_down); each is
+    an elementary direction (two parameters), listed one per entry."""
+    (gauge,) = gauges(prenorm(act="relu"))
+    assert gauge.reason == ("the loss is invariant to 2 independent rescalings: (1) W_emb by c, W_up by c [moves the "
+                            "stream]; (2) W_down by c, W_up by c^-1 [in each layer] (resting on: norm eps dominance)")
+
+
+def test_a_gradient_step_moves_it_at_second_order():
+    """Under SGD (the update is the gradient) the cross term vanishes without momentum: the bound is squared."""
+    qk, _ = gauges(attention(), SGD)
+    assert qk.scaling.endswith("each moving it by O(n^(-1/2)) relative to the init scale (O(n^-1) without momentum: a "
+                               "gradient step's cross term vanishes)")
+
+
+def two_reads(pinned):
+    """W read twice, each time through a norm; ``pinned``: the second read is detached."""
+    g = Graph()
+    d, x = g.dim("d", width=1), g.input("x", g.dim("in"), encoding="dense")
+    a = g.norm(g.linear(x, d, "W"), "na", gain=False)
+    b = g.linear(x, d, "W_again", shared="W")
+    if pinned:
+        b.producer.attrs["parameter_detached"] = True
+    g.loss(g.linear(g.add(a, g.norm(b, "nb", gain=False)), g.dim("out"), "W_out"))
+    return g
+
+
+def gained(pinned):
+    """A per-feature gain after a norm, then a readout; ``pinned``: the gain is read as 1 + w."""
+    g = Graph()
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "n", gain=False)
+    y = g.gain(h, "w", h.dims)
+    if pinned:
+        y.producer.attrs["parameter_map"] = ParameterMap(1.0, 1.0, lambda value: 1 + value, value_changing=True)
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    return g
+
+
+def lookup(pinned):
+    """An embedding read through a norm; ``pinned``: its columns are kept in a norm ball."""
+    g = Graph()
+    e = g.linear(g.input("tokens", g.dim("vocab")), g.dim("d", width=1), "W_emb")
+    if pinned:
+        g.limit_columns(e, NormBall(1.0))
+    g.loss(g.linear(g.norm(e, "n", gain=False), g.dim("out"), "W_out"))
+    return g
+
+
+def tied(pinned):
+    """An embedding read through a norm into a readout: its own (untied) or, ``pinned``, the embedding transposed."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "table"), "n", gain=False)
+    g.loss(g.linear(h, vocab, "readout", shared="table" if pinned else None, scale=None if pinned else Mono(),
+                    free_axes=("width",) if pinned else None))
+    return g
+
+
+@pytest.mark.parametrize("build, free, pinned", [
+    (two_reads, [("W",)], []),                                  # a detached use gets no gradient
+    (gained, [("W_in",), ("W_out", "w")], [("W_in",)]),         # a value-changing map, 1 + w
+    (lookup, [("W_emb",)], []),                                 # a column norm ball
+    (tied, [("table",)], []),                                   # one log-factor for every use
+])
+def test_pins(build, free, pinned):
+    """Each pin of the sweep, against a twin without it."""
+    assert [g.params for g in directions(build(False), ADAM)] == free
+    assert [g.params for g in directions(build(True), ADAM)] == pinned
+
+
+def sliced(back_only):
+    """Two maps of one input concatenated, read through a norm; ``back_only``: only the second's half is read."""
+    g = Graph()
+    d, wide, half = g.dim("d", width=1), g.dim("wide", width=1), g.dim("half", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    cat = g.concat([g.linear(h, d, "W_a"), g.linear(h, d, "W_b")], (wide,), "cat")
+    read = g.slice(cat, (half,), "back", select={0: (0.5, 1.0)}) if back_only else cat
+    g.loss(g.linear(g.norm(read, "n", gain=False), g.dim("out"), "W_out"))
+    return g
+
+
+def test_an_ignored_parameter_is_projected_out():
+    """A parameter the loss does not read takes any value: it is left out of every direction rather than pinned (which
+    would also drop the directions its ties link it to). A key bias (`onset.invariant_params`: a shift along the keys)
+    is not listed, and q . k keeps its gauge; a query bias is read, and joins it."""
+    assert [f.params for f in gauges(attention(bias="k"))] == [("W_k", "W_q"), ("W_out", "W_v")]
+    (qk, _) = gauges(attention(bias="q"))
+    assert qk.reason == "the loss is invariant to rescaling W_k by c, W_q by c^-1, b_q by c^-1"
+
+
+def test_a_dead_parameter_is_projected_out():
+    """W_a never reaches the loss when only W_b's half is read (lint's liveness): it is left out, and W_b's scale is
+    free on its own; reading both halves, the concatenation ties W_a and W_b."""
+    assert [f.params for f in gauges(sliced(False), sizes={"wide": 8, "half": 4})] == [("W_a", "W_b"), ("W_in",)]
+    assert [f.params for f in gauges(sliced(True), sizes={"wide": 8, "half": 4})] == [("W_b",), ("W_in",)]
 
 
 @pytest.mark.parametrize("seed", [0, 1])

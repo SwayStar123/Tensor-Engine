@@ -55,10 +55,10 @@ BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUM
 
 def test_blocks_fading_with_depth():
     """A fixed residual factor L^-3/2 with O(1) branches: the L blocks are L^-1 of the stream at init (CLT) and at most
-    L^-1/2 per step (coherent), so they vanish from the trained stream; nothing else fires. One finding per residual,
+    L^-1/2 per step (coherent), so they vanish from the trained stream; nothing else fires but gauges. One finding per residual,
     naming its branch's own parameters. Depth-tied blocks add coherently at init too (L^-1/2). Not fitted: the check
     reads only each stream update's derived scales and its primitive's depth sums, no name or axis."""
-    found = lint(deep_transformer(branch_scale=L32), sizes={"d_model": 16})
+    found = [f for f in lint(deep_transformer(branch_scale=L32), sizes={"d_model": 16}) if f.kind != "gauge"]
     assert [f.kind for f in found] == ["fading", "fading"]
     assert [f.params for f in found] == [("W_down", "W_up", "ln_mlp"),
                                          ("W_k", "W_o", "W_q", "W_v", "k_norm", "ln_attn", "q_norm")]
@@ -205,7 +205,7 @@ def test_traced_module_with_dropped_positions():
 
     traced = trace(TwoSets, lambda model: (torch.randn(2, 3, 8), torch.randn(2, 4, 8)), widths=(4, 8),
                    layouts={"t": "BTF", "x": "BTF"})
-    (dead,) = lint(traced)
+    (dead,) = [f for f in lint(traced) if f.kind != "gauge"]
     assert dead.kind == "dead" and dead.params == ("txt.weight",)
     assert dead.reason == ("never reaches the loss (all of it): reshape 'getitem'@0 reads only axis 1 [3-6] of 7 "
                            "of input 0")
@@ -383,7 +383,7 @@ def test_fixed_position_table_runs_at_its_traced_length():
     traced = trace(Table, lambda model: (torch.randn(2, 3, 8),), widths=(4, 8), layouts={"x": "BTF"})
     assert traced.graph.position_extents == {("x", 1): (3, ONE), ("cat_cls_ids", 1): (1, ONE),
                                              ("add_pos_ids", 1): (4, ONE)}
-    (dead,) = lint(traced)
+    (dead,) = [f for f in lint(traced) if f.kind != "gauge"]
     assert dead.kind == "dead" and dead.params == ("patch.weight",)
     assert dead.reason == ("never reaches the loss (all of it): reshape 'getitem_1'@0 reads only axis 1 [0] of 4 of "
                            "input 0")

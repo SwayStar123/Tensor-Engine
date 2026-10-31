@@ -17,6 +17,7 @@ from .assumptions import Assumptions
 from .calculus import ADAM
 from .exponents import ONE, mono_max, ray_label, witness
 from .primitives import of
+from .rescaling import LAYER, STREAM, gauges
 from .roles import blocks
 from .sde import Undetermined
 
@@ -88,9 +89,11 @@ def _dead(graph, sizes, seq: int | None) -> tuple[list[Finding], set[str]]:
     layers: dict[str, dict[int, str]] = {}          # parameter -> layer -> what of its copy is dead
     reasons: dict[str, set] = {}
     copies: dict[str, int] = {}
+    alive: dict[str, bool] = {}                     # parameter -> whether some copy has a live entry
     for key, mask in live.params.items():
         name, layer = key.rsplit("__", 1)
         copies[name] = copies.get(name, 0) + 1
+        alive[name] = alive.get(name, False) or bool(mask.any())
         if mask.all():
             continue
         slices = "; ".join(f"{dim} {ranges(idx)}" for dim, idx in live.dead_slices(key).items())
@@ -105,9 +108,7 @@ def _dead(graph, sizes, seq: int | None) -> tuple[list[Finding], set[str]]:
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in cuts))
         found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(map(str, cuts))}",
                              "an exact zero gradient by structure at the executed sizes", fix))
-    whole = {name for name, dead in layers.items()
-             if len(dead) == copies[name] and all(what == "all of it" for what in dead.values())}
-    return found, whole
+    return found, {name for name, live_entry in alive.items() if not live_entry}
 
 
 def _conflicts(derivation) -> list[Finding]:
@@ -196,29 +197,38 @@ def _lazy(graph, derivation) -> list[Finding]:
 
 
 def _gauges(graph, optimizer, derivation, rules, dead: set[str]) -> list[Finding]:
-    from .rescaling import gauges
-    return [Finding("gauge", gauge.params, _invariance(gauge), _drift(gauge, derivation), _gauge_fix(gauge, rules))
-            for gauge in gauges(graph, optimizer, pinned=dead)]
+    return [Finding("gauge", gauge.params, _invariance(gauge), _drift(gauge, optimizer, derivation),
+                    _gauge_fix(gauge, rules)) for gauge in gauges(graph, optimizer, ignored=dead)]
+
+
+SCOPES = {LAYER: " [in each layer]", STREAM: " [moves the stream]", None: ""}     # `rescaling.Gauge.scopes`
 
 
 def _invariance(gauge) -> str:
-    def direction(vector: dict[str, int]) -> str:
-        parts = [f"{p} by c" + ("" if k == 1 else f"^{k}") for p, k in vector.items()]
-        return " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
-    text = "the loss is invariant to rescaling " + ", and independently ".join(map(direction, gauge.basis))
+    """The directions, one per entry: each with its scope."""
+    directions = [", ".join(f"{p} by c" + ("" if k == 1 else f"^{k}") for p, k in vector.items()) + SCOPES[scope]
+                  for vector, scope in zip(gauge.basis, gauge.scopes)]
+    text = ("the loss is invariant to rescaling " + directions[0] if len(directions) == 1 else
+            f"the loss is invariant to {len(directions)} independent rescalings: " +
+            "; ".join(f"({i}) {d}" for i, d in enumerate(directions, 1)))
     return text + (f" (resting on: {', '.join(s.name for s in gauge.stated)})" if gauge.stated else "")
 
 
-def _drift(gauge, derivation) -> str:
-    """The per-step bound from the derivation's relative update mu - sigma (exact cancellation for a gradient step)."""
+def _drift(gauge, optimizer, derivation) -> str:
+    """The per-step bound from the derivation's relative update mu - sigma; a step that is the gradient itself moves
+    Q_v at second order only (its cross term vanishes)."""
+    from .calculus import Identity
     results = [derivation.params[p] for p in gauge.params]
     text = "sum_p v_p ||theta_p||^2 is conserved by gradient flow, restored by nothing: it drifts with the steps"
     ratios = [r.mu - r.sigma for r in results if r.sigma is not None]
     if ratios:
         step = mono_max(ratios)
-        text += f", each moving it by O({step}) relative to the init scale (O({step * 2}) for a plain gradient step)"
+        text += f", each moving it by O({step}) relative to the init scale"
+        if all(isinstance(optimizer.transform_for(r.param, r.geometry), Identity) for r in results):
+            text += f" (O({step * 2}) without momentum: a gradient step's cross term vanishes)"
     zero = [r.param.name for r in results if r.sigma is None]
-    return text + (f"; {', '.join(zero)} start at zero: no init scale to measure it against" if zero else "")
+    start = "starts" if len(zero) == 1 else "start"
+    return text + (f"; {', '.join(zero)} {start} at zero: no init scale to measure it against" if zero else "")
 
 
 def _gauge_fix(gauge, rules) -> str:
