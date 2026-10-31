@@ -118,11 +118,17 @@ class Optimizer:
     def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
         raise NotImplementedError(f"{type(self).__name__} does not select a below-damping transform rule")
 
+    def keeps_row_space_for(self, param, geometry: ParamGeometry) -> bool:
+        """Whether this parameter's executed change keeps its transform's Newton-Schulz row space
+        (`Transform.keeps_row_space`) through what follows the transform (a manifold's retraction)."""
+        return self.transform_for(param, geometry).keeps_row_space
+
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
         transform = self.transform_for(param, geometry)
-        assumptions = transform.assumptions_for(first_update)
-        if transform.needs_attained_step:
+        kept = self.keeps_row_space_for(param, geometry)
+        assumptions = _with_capture_kept(transform.assumptions_for(first_update), kept)
+        if transform.needs_attainment(kept):
             assumptions += (ATTAINED_STEP_MAGNITUDE,)
         if self.noise_powers(param, geometry)[0]:       # the gradient peak sizes the step (`lr`)
             assumptions += (SGD_PEAK,)
@@ -1821,6 +1827,9 @@ class Manifold:
     constraint = None           # `EngineOptimizer`'s group key: how the retraction goes beyond the sphere's
     fixed_radius = True         # the radius replaces weight decay and the second-moment normalisation
     caps_spectral_norm = False  # `Assignment.lr` checks the derived step fits under the init's spectral norm
+    # the retraction rescales (or re-polarises) W - lr U, so the executed change has a component along W, whose rows
+    # are not in the gradient's (`Transform.keeps_row_space`)
+    keeps_row_space = False
 
     def __post_init__(self):
         try:
@@ -1899,6 +1908,7 @@ class SpectralBall:
     constraint = "spectral_ball"
     fixed_radius = False
     caps_spectral_norm = True
+    keeps_row_space = False     # the clip removes top singular directions of W - lr U (the init is on the boundary)
     description = "spectral-norm ball with raw steps"
     holds = staticmethod(Manifold.holds)
 
@@ -1936,6 +1946,10 @@ class Assignment(Optimizer):
 
     def manifold_for(self, param, geometry):
         return self._update(param, geometry)[1]
+
+    def keeps_row_space_for(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        return optimizer.keeps_row_space_for(param, geometry) and (manifold is None or manifold.keeps_row_space)
 
     def structure_for(self, param, geometry):
         return self._update(param, geometry)[0].structure_for(param, geometry)

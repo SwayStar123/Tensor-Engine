@@ -350,7 +350,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
         if not (p.trainable and p.is_matrix and updates.get(name) is not None):
             continue
         transform = optimizer.transform_for(p, geometry[name])
-        stated = transform.assumptions_for(updates[name])
+        stated = optimizer.assumptions_for(p, geometry[name], updates[name])
         if contract not in stated:
             continue
         uses = [op for op in graph.ops if op.param is p]

@@ -8,14 +8,16 @@ import pytest
 import torch
 
 import tensor_engine
-from tensor_engine import ADAMUON, DUAL, LION, MUON, NORMUON, SGD, SHAMPOO, SOAP, Sphere, derive_for
+from tensor_engine import (ADAMUON, DUAL, HYPERP, LION, MUON, NORMUON, SGD, SHAMPOO, SOAP, Manifold, SpectralBall, Sphere,
+                           Stiefel, derive_for)
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, Stated
-from tensor_engine.calculus import (ADAM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, Blocks, Chain,
-                                    Elementwise, Grafted, Identity, Optimizer, Orthogonal, Rotated, Wrapper,
-                                    executed_transforms)
+from tensor_engine.calculus import (ADAM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, Assignment, Blocks,
+                                    Chain, Elementwise, Grafted, Identity, ManifoldPer, ManifoldStep, Optimizer,
+                                    Orthogonal, Rotated, Wrapper, executed_transforms)
 from tensor_engine.dual import Dual
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.torch_optim import EngineOptimizer, update_config
 from tensor_engine.update_norms import (ADAFACTOR, ADAMUON_STEP, NORMUON_STEP, Clipped, PostSecondMoment,
                                         SignOrthogonal, UnitRMS)
 
@@ -266,3 +268,57 @@ def test_a_graft_states_one_capture_its_directions():
     assert sign_norm.needs_attained_step
     sign_direction = Grafted(Orthogonal(), SignOrthogonal())
     assert UNCERTIFIED_INPUT_CAPTURE in sign_direction.assumes and ORTHOGONAL_INPUT_CAPTURE not in sign_direction.assumes
+
+
+# the manifolds a matrix can be kept on, each with the side its per-row unit vectors run along (data)
+MANIFOLDS = [(None, "in"), *((Manifold(per, step), side) for per in ManifoldPer for step in ManifoldStep
+                             for side in (("in", "out") if per is ManifoldPer.ROW else ("in",))),
+             *((Stiefel(step=step), "in") for step in ManifoldStep), (SpectralBall(), "in")]
+
+
+def _executed_change_outside_input_span(manifold, side) -> float:
+    """Muon on a manifold through `EngineOptimizer` (the group `update_config` gives), on gradients delta x^T with
+    inputs in a 3-dimensional subspace of fan-in 12: the last executed change's share outside it."""
+    graph = mlp()
+    name = next(name for name, p in graph.params.items() if p.is_matrix)
+    config = update_config(Assignment([(lambda *_: True, MUON, manifold)], "on"), graph.params[name],
+                           param_geometry(graph)[name], side)
+    gen = torch.Generator().manual_seed(3)
+    basis = torch.linalg.qr(torch.randn(12, 3, generator=gen, dtype=torch.float64))[0]
+    p = torch.nn.Parameter(0.1 * torch.randn(8, 12, generator=gen, dtype=torch.float64))
+    optimizer = EngineOptimizer([{"params": [p], "lr": 0.3, **config}])
+    for _ in range(4):
+        before = p.detach().clone()
+        p.grad = torch.randn(8, 1, generator=gen, dtype=torch.float64) @ (basis @ torch.randn(3, 1, generator=gen,
+                                                                                             dtype=torch.float64)).T
+        optimizer.step()
+    change = p.detach() - before
+    return float((change - change @ basis @ basis.T).norm() / change.norm())
+
+
+@pytest.mark.parametrize("manifold, side", MANIFOLDS, ids=lambda m: getattr(m, "description", str(m)))
+def test_a_manifold_keeps_the_row_space_iff_it_declares_it(manifold, side):
+    """The executed change of Muon kept on a manifold stays in the input span iff the manifold declares it (no manifold:
+    Muon's own step)."""
+    outside = _executed_change_outside_input_span(manifold, side)
+    kept = manifold is None or manifold.keeps_row_space
+    assert (outside < 1e-10) if kept else (outside > 1e-2), outside
+
+
+def test_capture_is_certified_only_where_transform_and_manifold_keep_the_row_space():
+    """A parameter's capture follows its complete update: Muon off the sphere is certified; on it (HyperP's Muon
+    matrices, `Sphere(MUON)`) the retraction leaves the row space, so it states the uncertified capture and the
+    attainment that capture no longer entails, and gets no certificate."""
+    graph = mlp()
+    geometry = param_geometry(graph)
+    for optimizer in (MUON, HYPERP, Sphere(MUON), Sphere(MUON, step="raw"), Sphere(MUON, per="row")):
+        d = derive_for(graph, optimizer)
+        muon = {name for name, p in graph.params.items()
+                if p.is_matrix and isinstance(optimizer.transform_for(p, geometry[name]), Orthogonal)}
+        on = {name for name in muon if optimizer.manifold_for(graph.params[name], geometry[name]) is not None}
+        assert muon, optimizer.name
+        assert set(d.capture) == muon - on, optimizer.name
+        for name in muon:
+            assert (ORTHOGONAL_INPUT_CAPTURE in d.param_stated[name]) == (name not in on), (optimizer.name, name)
+            assert (UNCERTIFIED_INPUT_CAPTURE in d.param_stated[name]) == (name in on), (optimizer.name, name)
+            assert (ATTAINED_STEP_MAGNITUDE in d.param_stated[name]) == (name in on), (optimizer.name, name)
