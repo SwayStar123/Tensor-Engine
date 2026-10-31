@@ -1,3 +1,7 @@
+/- The backward half of the executed identity (plan §4 T3): under `Agree` and the forward facts, every backward row
+   is n times the network's gradient (`bwdBlock` per block, `bwd` by reverse induction on the stream through
+   `gstream`), and n√n (matrix) resp. n (vector) times each gradient of the IR is the network's gradient
+   (`mgrad_eq`, `vgrad_*`). The RMS norm backward row is `normBack_eq`. -/
 import TensorEngine.Proofs.Transformer.ExecFwd
 import TensorEngine.OpsReal.Elementwise
 
@@ -61,7 +65,9 @@ lemma linearT_scale {m : ℕ} (k : ℝ) (A : Fin m → Fin n → ℝ) {x y : Fin
     (j : Fin n) : linearT k A x j = n * linearT k A y j := by
   have : (∑ i, x i * A i j) = n * ∑ i, y i * A i j := by
     rw [Finset.mul_sum]
-    exact Finset.sum_congr rfl fun i _ => by rw [hxy]; ring
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [hxy]
+    ring
   simp only [linearT_apply, this, mul_assoc]
 
 lemma ins_dx_castSucc (l : Fin c.L) (p : Fin c.S) : (tfNet c).ins (.dx l.castSucc p) =
@@ -89,7 +95,9 @@ lemma normBack_eq {ms τ : Tag c.L c.H c.S c.O} {γ : Vec c.L c.d c.O}
   have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
   have hτ' : ℳ τ = ∑ j, gv j * w γ j * x j := by
     rw [hτ, div_eq_iff hn, Finset.sum_mul]
-    exact Finset.sum_congr rfl fun j _ => by rw [Net.reW_vmul, hg, hx]; ring
+    refine Finset.sum_congr rfl fun j _ => ?_
+    rw [Net.reW_vmul, hg, hx]
+    ring
   have hs := NormNet.sN_of_nonneg c.εN (meanSquare_nonneg n x)
   simp only [normBack, Net.reW_sum2, nrm, Net.reW_scl, Net.reW_vmul, hg, hx, hm, hτ', nbScale, Matrix.cons_val_zero,
     Matrix.cons_val_one, rmsnormGainVjp, rmsnormVjp_apply, hs]
@@ -161,7 +169,9 @@ lemma bwdBlock (hF : Fwd W w V) (l : Fin c.L)
   have hdP : ∀ h p r, ℳ (.dP l h p r) = attendBackP ((V.bwd l).dA h) ((V.fwd l).v h) p r := fun h p r => by
     rw [Net.momW_mom W w hwf (show (tfNet c).ins (.dP l h p r) = .mom (.row (.dA l h p)) (.row (.v l h r)) from rfl),
       attendBackP_apply, div_eq_iff hn', Finset.sum_mul]
-    exact Finset.sum_congr rfl fun j _ => by rw [hdA, hB.v]; ring
+    refine Finset.sum_congr rfl fun j _ => ?_
+    rw [hdA, hB.v]
+    ring
   have hsb : ∀ h p r, sBack p r (fun j => ℳ (Fin.append (Tag.s l h p) (Tag.dP l h p) j)) =
       causalSoftmaxBack ((V.fwd l).sc h) (attendBackP ((V.bwd l).dA h) ((V.fwd l).v h)) p r := fun h p r => by
     simp only [sBack, Fin.append_left, Fin.append_right, hB.s, hdP]

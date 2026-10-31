@@ -1,3 +1,7 @@
+/- The forward half of the executed identity (plan §4 T3): at any matrices W and vector parameters w that agree with the
+   network's weights V (`Agree`), every forward row, moment and field of the AdamNet `tfNet c` read at width n is the
+   `Net.lean` quantity (`fwdBlock` by rank order inside a block, `fwd` by induction on the stream). The generic
+   `Net.reW_*` lemmas unfold a row expression read at width n. -/
 import TensorEngine.Proofs.Transformer.Spec
 import TensorEngine.Proofs.Transformer.Net
 
