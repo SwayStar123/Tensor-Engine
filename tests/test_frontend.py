@@ -7933,7 +7933,8 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     value_rms, value_rho = predicted["attn_v_append"][0]
     assert predicted["attn_attended"][0][0] == pytest.approx(
         attend_out(3, predicted["attn_scores"][0][0], value_rms, value_rho, "none", 6)[0])
-    with _rejects_unequal_extents(3, 6):
+    # the appended random bias_k / bias_v rows carry their own first-step statistics: the position concat refuses first
+    with pytest.raises(NotImplementedError, match=r"op kind 'concat' .* position axis needs the joint cross-part-use law"):
         step_constants(model, ADAM, batch=2, seq_len=3)
     traced.graph.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
