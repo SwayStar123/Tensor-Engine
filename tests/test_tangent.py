@@ -194,7 +194,8 @@ def _normal_gradients():
     ill = torch.randn(40, 6, generator=generator, **DOUBLE) * torch.logspace(0, -3, 6, **DOUBLE)
     wide, tall, w32 = (torch.randn(*shape, generator=generator, **DOUBLE) for shape in ((2, 5), (30, 8), (12, 4)))
     w32 = w32.float().double()
-    return [("stiefel", "matrix", "in", wide, symmetric(2) @ wide), ("stiefel", "matrix", "in", tall, tall @ symmetric(8)),
+    return [("stiefel", "matrix", "in", wide, symmetric(2) @ wide),
+            ("stiefel", "matrix", "in", tall, tall @ symmetric(8)),
             ("stiefel", "matrix", "in", ill, ill @ symmetric(6)), ("stiefel", "matrix", "in", w32, w32 @ symmetric(4)),
             (None, "matrix", "in", tall, 3.0 * tall), (None, "row", "in", tall, torch.randn(30, 1, **DOUBLE) * tall),
             (None, "row", "out", tall, torch.randn(1, 8, **DOUBLE) * tall)]
@@ -257,8 +258,29 @@ def test_an_unmet_gap_raises_and_records_the_gap_reached():
 def test_a_rank_deficient_stiefel_point_raises():
     w, g = _point("stiefel", (6, 3), 0)
     w[:, 2] = w[:, 1]
-    with pytest.raises(ValueError, match="full column rank"):
+    with pytest.raises(ValueError, match="well conditioned .* rank deficient"):
         steepest(g, w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 10, {})
+
+
+def _conditioned(cond: float):
+    """An 8 x 8 matrix with cond(W^T W) = cond."""
+    generator = torch.Generator().manual_seed(0)
+    q1, q2 = (torch.linalg.qr(torch.randn(8, 8, generator=generator, **DOUBLE))[0] for _ in range(2))
+    return q1 @ torch.diag(torch.logspace(0, -math.log10(cond) / 2, 8, **DOUBLE)) @ q2
+
+
+def test_a_stiefel_point_whose_rounding_bound_reaches_one_raises_not_steps_zero():
+    """At cond(W^T W) = 2.9e14 the bound (m + k) eps cond is 1.03: a share of 0.73 is still 'undetermined', so every
+    step would be silently zero. `normal` raises with the reason; at 1e13 (bound 0.035) the step is the unit step."""
+    w = _conditioned(2.9e14)
+    g = torch.randn(8, 8, generator=torch.Generator().manual_seed(1), **DOUBLE)
+    with pytest.raises(ValueError, match=r"rounding bound .* = 1\.0\d* >= 1"):
+        steepest(g, w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 10, {})
+    state = {}
+    w = _conditioned(1e13)
+    assert normal(w, "stiefel", "matrix", "in").rounding < 0.1
+    step = steepest(g, w, BALLS[3], "stiefel", "matrix", "in", 1e-1, 5000, state)
+    assert state["tangent_share"] > state["tangent_rounding"] and BALLS[3].norm(step) == pytest.approx(1, abs=1e-12)
 
 
 # ----- execution in EngineOptimizer ----------------------------------------------------------------------------
@@ -475,8 +497,8 @@ def _wide_stiefel_point():
     ids=["stiefel-zero", "stiefel-normal", "sphere-zero", "sphere-normal"])
 def test_a_tied_matrix_whose_gradient_has_no_tangent_part_takes_a_zero_step(manifold, point, gradient):
     """The tied embedding on a Stiefel manifold or a sphere, its gradient exactly zero or in the normal space (S W, S
-    symmetric; 2 W): the tangent step before the retraction is exactly zero, no ADMM iteration runs, and the matrix stays on its
-    manifold."""
+    symmetric; 2 W): the tangent step before the retraction is exactly zero, no ADMM iteration runs, and the matrix
+    stays on its manifold."""
     graph, assignment, rules = _tied_rules(manifold)
     table = torch.nn.Parameter(point())
     (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,

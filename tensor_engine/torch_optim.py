@@ -9,11 +9,12 @@ in-ball guarantee; "raw": the transform's own step; "tangent": steepest descent 
 tangent space in the transform's norm, `tangent.steepest`, to the certified relative gap ``tangent_gap`` (default
 1e-3) within ``tangent_iterations`` (default 5000), else it raises. It runs after the momentum update, so a retried
 step() counts that gradient twice. Each matrix's state holds the gap and iterations reached, ``tangent_share``
-(||P_T g|| / ||g|| of its filtered gradient; a share at most ``tangent_rounding``, the projection's rounding bound,
-is undetermined by float64 and takes a zero step) and ``tangent_u``, ADMM's multiplier for the next step's warm start (one more matrix per
-parameter). In a max of uses' norms the gap is the governing use's ball's and the step is then rescaled into every
-use's ball, `tangent.UnitBall.within_uses`), and ``out_ndim``: how many leading dims are output
-dims (the rest are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model)
+(||P_T g|| / ||g|| of its filtered gradient), ``tangent_rounding`` (the projection's float64 rounding bound: a share
+at most that is undetermined and takes a zero step; the gradient's own dtype rounding is not covered, so a float32 g in
+the normal space takes a unit step along its eps32 tangent part) and ``tangent_u``, ADMM's multiplier for the next
+step's warm start (one more matrix per parameter). In a max of uses' norms the gap is the governing use's ball's and
+the step is then rescaled into every use's ball, `tangent.UnitBall.within_uses`), and ``out_ndim``: how many leading
+dims are output dims (the rest are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model)
 matrix; ``side``: for per="row", which vectors are unit: "in" (fan-in vectors, rows) or "out" (fan-out
 vectors, columns). nGPT normalises the vectors along the model (residual stream) dimension, which is
 the fan-in of W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.

@@ -1296,6 +1296,21 @@ def test_rays_that_are_not_growth_rates_or_move_the_positions_are_refused_or_ope
     assert all(per["moves seq"].kind == "open" and "moves seq, fixed" in per["moves seq"].why for per in rows.values())
 
 
+def test_a_zero_rate_stays_derived_and_a_zero_depth_rate_is_the_width_only_ray():
+    """A zero rate on an axis the certificate fixes (seq) moves nothing: every constant stays derived and equals the
+    width-only ray's. On the pre-norm stack, (width 1, depth 0) is the width-only ray (the block count is fixed)."""
+    graph = models.attention_block()
+    d = derive(graph)
+    certificate = L.certify(build(graph, HEADS, derivation=d), SEQ)
+    scales = G.weight_scales(certificate, d)
+    rays = {"width": WIDTH, "zero seq": {"width": 1, "seq": 0}}
+    ((_, rows),) = G.exponents(certificate, scales, rays=rays).outputs.items()
+    assert {per["zero seq"].kind for per in rows.values()} == {"power"}
+    assert all(per["zero seq"] == per["width"] for per in rows.values())
+    _, _, rows = _stack_ray({"width": WIDTH, "zero depth": {"width": 1, "depth": 0}})
+    assert all(per["zero depth"] == per["width"] for per in rows.values())
+
+
 def _slope(measured, ratios, label: str, i: int) -> float:
     return math.log(measured[i + 1][label] / measured[i][label]) / math.log(ratios[i + 1] / ratios[i])
 

@@ -28,12 +28,13 @@ ASSUMED = (
     "weight norms grow as `weight_scales` derives: i.i.d. centred (sub-)Gaussian init entries, a fixed number of steps "
     "with entries O(the derived step), no cancellation between the init and the trained part; the step part is exact "
     "for aligned and flat-spectrum steps and an upper bound for the other structures (sign, independent)",
-    "along depth, every layer's weight norms are in the same Theta class",
+    "along a ray growing the block count, every layer's weight norms are in the same Theta class",
     "dense inputs' magnitudes and the normalisers' floors are Theta(1); the head spreads are too where `typical`",
     "exponents ignore log factors (the measured spread grows like sqrt(log heads)); a product of blocks at total "
     "exponent 0 is bounded only if the blocks' factors carry none",
-    "along depth the recurrence reads its per-block exponents as exact (two-sided, the weights' step part attained): a "
-    "per-block c ~ log L / L has upper exponent -1 yet the blocks multiply to Theta(L), not Theta(1)",
+    "along a ray growing the block count the recurrence reads its per-block exponents as exact (two-sided, the "
+    "weights' step part attained): a per-block c ~ log L / L has upper exponent -1 yet the blocks multiply to "
+    "Theta(L), not Theta(1)",
     "constants whose growth is not derived (unit scaling's op constants, fixed tables) are reported open",
 )
 
