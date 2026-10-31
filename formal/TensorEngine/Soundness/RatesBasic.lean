@@ -1,0 +1,174 @@
+/- The in-probability algebra of `BigOP` / `AboveP` / `ThetaP` (`Soundness/Defs.lean`): tightness and lower bounds
+   from convergence in probability, products, ratios, domination off a vanishing set, and the growth rejection
+   (`not_tight_of_growth`). -/
+import TensorEngine.Soundness.Defs
+import TensorEngine.Proofs.Programs.Plumbing
+
+open MeasureTheory ProbabilityTheory Filter Topology
+
+noncomputable section
+
+namespace TensorEngine.Soundness
+
+open Programs (Tight CvP)
+
+section RatesBasic
+
+variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+
+/-- A vanishing probability is eventually below any positive level. -/
+private lemma eventually_le_of_tendsto {f : ℕ → ENNReal} (h : Tendsto f atTop (𝓝 0)) {δ : ENNReal}
+    (hδ : 0 < δ) : ∀ᶠ n in atTop, f n ≤ δ :=
+  ((tendsto_order.1 h).2 δ hδ).mono fun _ => le_of_lt
+
+lemma bigOP_zero_iff {Y : ∀ n, Ω n → ℝ} : BigOP μ Y 0 ↔ Tight μ Y := by
+  simp [BigOP]
+
+lemma tight_of_bad {X Y : ∀ n, Ω n → ℝ} (hX : Tight μ X)
+    (h : Tendsto (fun n => μ n {ω | X n ω < Y n ω}) atTop (𝓝 0)) : Tight μ Y := by
+  intro δ hδ
+  have hδ2 : 0 < δ / 2 := ENNReal.half_pos hδ.ne'
+  obtain ⟨B, hB⟩ := hX (δ / 2) hδ2
+  refine ⟨B, ?_⟩
+  filter_upwards [hB, eventually_le_of_tendsto h hδ2] with n h1 h2
+  refine (measure_mono (t := {ω | B < X n ω} ∪ {ω | X n ω < Y n ω}) fun ω hω => ?_).trans
+    ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
+  by_contra hc
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt] at hc hω
+  linarith [hc.1, hc.2]
+
+lemma aboveP_of_bad {X Y W : ∀ n, Ω n → ℝ} (hX : AboveP μ X W)
+    (h : Tendsto (fun n => μ n {ω | Y n ω < X n ω}) atTop (𝓝 0)) : AboveP μ Y W := by
+  intro δ hδ
+  have hδ2 : 0 < δ / 2 := ENNReal.half_pos hδ.ne'
+  obtain ⟨b, hb, hB⟩ := hX (δ / 2) hδ2
+  refine ⟨b, hb, ?_⟩
+  filter_upwards [hB, eventually_le_of_tendsto h hδ2] with n h1 h2
+  refine (measure_mono (t := {ω | X n ω < b * W n ω} ∪ {ω | Y n ω < X n ω}) fun ω hω => ?_).trans
+    ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
+  by_contra hc
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt] at hc hω
+  linarith [hc.1, hc.2]
+
+lemma aboveP_of_cvP {X : ∀ n, Ω n → ℝ} {c : ℝ} (hc : 0 < c) (h : CvP μ X c) :
+    AboveP μ X fun _ _ => 1 := by
+  intro δ hδ
+  refine ⟨c / 2, by positivity, ?_⟩
+  filter_upwards [eventually_le_of_tendsto (h (c / 2) (by positivity)) hδ] with n hn
+  refine (measure_mono fun ω (hω : X n ω < c / 2 * 1) => ?_).trans hn
+  show c / 2 ≤ |X n ω - c|
+  rw [abs_sub_comm]
+  linarith [le_abs_self (c - X n ω)]
+
+lemma aboveP_abs_of_cvP {X : ∀ n, Ω n → ℝ} {c : ℝ} (hc : c ≠ 0) (h : CvP μ X c) :
+    AboveP μ (fun n ω => |X n ω|) fun _ _ => 1 :=
+  aboveP_of_cvP (abs_pos.2 hc) (h.comp abs continuous_abs.continuousAt)
+
+lemma aboveP_min_one {X Y : ∀ n, Ω n → ℝ} (h : AboveP μ X fun _ _ => 1) :
+    AboveP μ X fun n ω => min (Y n ω) 1 := by
+  intro δ hδ
+  obtain ⟨b, hb, hB⟩ := h δ hδ
+  refine ⟨b, hb, hB.mono fun n hn => (measure_mono fun ω (hω : X n ω < b * min (Y n ω) 1) => ?_).trans hn⟩
+  show X n ω < b * 1
+  exact hω.trans_le (mul_le_mul_of_nonneg_left (min_le_right _ _) hb.le)
+
+lemma aboveP_mul {X Y : ∀ n, Ω n → ℝ} (hX : AboveP μ X fun _ _ => 1) (hY : AboveP μ Y fun _ _ => 1)
+    (hX0 : ∀ n ω, 0 ≤ X n ω) : AboveP μ (fun n ω => X n ω * Y n ω) fun _ _ => 1 := by
+  intro δ hδ
+  have hδ2 : 0 < δ / 2 := ENNReal.half_pos hδ.ne'
+  obtain ⟨b, hb, hB⟩ := hX (δ / 2) hδ2
+  obtain ⟨b', hb', hB'⟩ := hY (δ / 2) hδ2
+  refine ⟨b * b', mul_pos hb hb', ?_⟩
+  filter_upwards [hB, hB'] with n h1 h2
+  refine (measure_mono (t := {ω | X n ω < b * 1} ∪ {ω | Y n ω < b' * 1}) fun ω hω => ?_).trans
+    ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
+  by_contra hc
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, mul_one] at hc hω
+  have := mul_le_mul hc.1 hc.2 hb'.le (hX0 n ω)
+  linarith
+
+/-- A ratio is tight when its numerator is and its denominator is ≳ 1. -/
+lemma tight_div {X Y : ∀ n, Ω n → ℝ} (hX : Tight μ X) (hY : AboveP μ Y fun _ _ => 1) :
+    Tight μ fun n ω => X n ω / Y n ω := by
+  intro δ hδ
+  have hδ2 : 0 < δ / 2 := ENNReal.half_pos hδ.ne'
+  obtain ⟨B, hB⟩ := hX (δ / 2) hδ2
+  obtain ⟨b, hb, hB'⟩ := hY (δ / 2) hδ2
+  refine ⟨|B| / b, ?_⟩
+  filter_upwards [hB, hB'] with n h1 h2
+  refine (measure_mono (t := {ω | B < X n ω} ∪ {ω | Y n ω < b * 1}) fun ω hω => ?_).trans
+    ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
+  by_contra hc
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, mul_one] at hc hω
+  have hY0 : 0 < Y n ω := hb.trans_le hc.2
+  have h3 : X n ω / Y n ω ≤ |B| / Y n ω :=
+    div_le_div_of_nonneg_right (hc.1.trans (le_abs_self B)) hY0.le
+  have h4 : |B| / Y n ω ≤ |B| / b := div_le_div_of_nonneg_left (abs_nonneg B) hb hc.2
+  linarith
+
+lemma thetaP_of {X Y : ∀ n, Ω n → ℝ} {e : ℝ} (hY : Tight μ Y) (hY' : AboveP μ Y fun _ _ => 1)
+    (h : ∀ᶠ n in atTop, ∀ ω, X n ω = (n : ℝ) ^ e * Y n ω) : ThetaP μ X e := by
+  have hpos : ∀ᶠ n : ℕ in atTop, 0 < (n : ℝ) ^ e := by
+    filter_upwards [eventually_gt_atTop 0] with n hn
+    exact Real.rpow_pos_of_pos (by exact_mod_cast hn) e
+  refine ⟨hY.mono ?_, ?_⟩
+  · filter_upwards [h, hpos] with n hn hp ω
+    rw [hn ω, mul_div_cancel_left₀ _ hp.ne']
+  · intro δ hδ
+    obtain ⟨b, hb, hB⟩ := hY' δ hδ
+    refine ⟨b, hb, ?_⟩
+    filter_upwards [h, hpos, hB] with n hn hp hB'
+    refine (measure_mono fun ω (hω : X n ω < b * (n : ℝ) ^ e) => ?_).trans hB'
+    show Y n ω < b * 1
+    rw [hn ω] at hω
+    nlinarith
+
+/-- The rejection engine: Y ≥ a_n X − V with a_n → ∞, X ≳ 1, V tight, off a vanishing set, is not tight. -/
+lemma not_tight_of_growth [∀ n, IsProbabilityMeasure (μ n)] {X Y V : ∀ n, Ω n → ℝ} {a : ℕ → ℝ}
+    (ha : Tendsto a atTop atTop) (hX : AboveP μ X fun _ _ => 1) (hV : Tight μ V)
+    (h : Tendsto (fun n => μ n {ω | Y n ω < a n * X n ω - V n ω}) atTop (𝓝 0)) : ¬ Tight μ Y := by
+  intro hY
+  have hδ : (0 : ENNReal) < ENNReal.ofReal (1 / 8) := by simp
+  obtain ⟨B, hB⟩ := hY _ hδ
+  obtain ⟨C, hC⟩ := hV _ hδ
+  obtain ⟨b, hb, hb'⟩ := hX _ hδ
+  have hA := eventually_le_of_tendsto h hδ
+  have hlarge : ∀ᶠ n in atTop, (|B| + |C|) / b < a n := ha.eventually_gt_atTop _
+  obtain ⟨n, h1, h2, h3, h4, h5⟩ := (hB.and (hC.and (hb'.and (hA.and hlarge)))).exists
+  have hcov : (Set.univ : Set (Ω n)) ⊆ {ω | B < Y n ω} ∪ {ω | C < V n ω} ∪ {ω | X n ω < b * 1}
+      ∪ {ω | Y n ω < a n * X n ω - V n ω} := by
+    intro ω _
+    by_contra hc
+    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, mul_one] at hc
+    obtain ⟨⟨⟨hY', hV'⟩, hX'⟩, hG⟩ := hc
+    have hb2 : 0 ≤ a n := (div_nonneg (add_nonneg (abs_nonneg B) (abs_nonneg C)) hb.le).trans h5.le
+    have h6 : a n * b ≤ a n * X n ω := mul_le_mul_of_nonneg_left hX' hb2
+    have h7 : (|B| + |C|) < a n * b := (div_lt_iff₀ hb).1 h5
+    linarith [le_abs_self B, neg_abs_le C, le_abs_self C]
+  have hsum : (1 : ENNReal) ≤ 4 * ENNReal.ofReal (1 / 8) :=
+    calc (1 : ENNReal) = μ n Set.univ := measure_univ.symm
+      _ ≤ _ := measure_mono hcov
+      _ ≤ _ := (measure_union_le _ _).trans (add_le_add ((measure_union_le _ _).trans
+          (add_le_add ((measure_union_le _ _).trans (add_le_add h1 h2)) h3)) h4)
+      _ = 4 * ENNReal.ofReal (1 / 8) := by ring
+  have h8 : (4 : ENNReal) * ENNReal.ofReal (1 / 8) = ENNReal.ofReal (1 / 2) := by
+    rw [show (4 : ENNReal) = ENNReal.ofReal 4 by simp, ← ENNReal.ofReal_mul (by norm_num)]
+    norm_num
+  rw [h8] at hsum
+  exact absurd hsum (not_le.2 (ENNReal.ofReal_lt_one.2 (by norm_num)))
+
+lemma cvP_sqrt {X : ∀ n, Ω n → ℝ} {c : ℝ} (_hc : 0 ≤ c) (h : CvP μ X c) :
+    CvP μ (fun n ω => Real.sqrt (X n ω)) (Real.sqrt c) :=
+  h.sqrt
+
+lemma tight_of_cvP {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) : Tight μ X := by
+  intro δ hδ
+  refine ⟨c + 1, ?_⟩
+  filter_upwards [eventually_le_of_tendsto (h 1 one_pos) hδ] with n hn
+  refine (measure_mono fun ω (hω : c + 1 < X n ω) => ?_).trans hn
+  show 1 ≤ |X n ω - c|
+  linarith [le_abs_self (X n ω - c)]
+
+end RatesBasic
+
+end TensorEngine.Soundness
