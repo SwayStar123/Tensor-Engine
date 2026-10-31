@@ -34,7 +34,7 @@ For each, the execution golden was checked on the Windows reference machine (tra
 | #53 | 35 | CPU transfer evidence (HF Llama, ViT) | lead self-check (de-confounded follow-up, release μP arm fix); train 5 |
 | #40, #41 | 15, 16 | Newton–Schulz linear branch; precision theory | tasks still running |
 
-Superseded and closed: #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
+Superseded and closed: #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
 ## Not yet landed
 - **Running:** every task 1–25 has been launched; 12, 13, 19, 21 and 24 are complete. Task 18 (remove the lr-free
