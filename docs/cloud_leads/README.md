@@ -31,6 +31,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 34 | module conformance on both release models (unblocks gate 1a.1); start now |
 | 35 | CPU transfer evidence on real HF models through the public API; start now |
 | 36 | faster derivations and a sharded suite, no behaviour change; start now, lands after #46 and #54 |
+| 37 | routed experts' changes add as √k, not aligned (route over-estimate found by #49); start now |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
