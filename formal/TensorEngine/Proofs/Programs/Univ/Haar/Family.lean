@@ -36,7 +36,7 @@ variable [Fintype ι]
 
 lemma OrthZ.inner_sum (c d : ι → ℝ) :
     ⟪∑ i, c i • a i, ∑ i, d i • a i⟫_ℝ = ∑ i, c i * d i * ‖a i‖ ^ 2 := by
-  simp_rw [sum_inner, inner_sum, real_inner_smul_left, real_inner_smul_right]
+  simp_rw [sum_inner, _root_.inner_sum, real_inner_smul_left, real_inner_smul_right]
   refine sum_congr rfl fun i _ => ?_
   rw [sum_eq_single i (fun j _ hji => by rw [h.1 hji.symm, mul_zero, mul_zero]) (by simp),
     real_inner_self_eq_norm_sq]
@@ -46,7 +46,7 @@ lemma OrthZ.inner_sum (c d : ι → ℝ) :
 lemma OrthZ.sum_inner_smul {v : F} (hv : v ∈ Submodule.span ℝ (Set.range a)) : ∑ i, ⟪a i, v⟫_ℝ • a i = v := by
   obtain ⟨c, rfl⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).1 hv
   refine sum_congr rfl fun i _ => ?_
-  rw [inner_sum, sum_eq_single i (fun j _ hji => by rw [real_inner_smul_right, h.1 hji.symm, mul_zero])
+  rw [_root_.inner_sum, sum_eq_single i (fun j _ hji => by rw [real_inner_smul_right, h.1 hji.symm, mul_zero])
     (by simp), real_inner_smul_right, real_inner_self_eq_norm_sq, mul_smul]
   by_cases hi : a i = 0
   · simp [hi]
@@ -136,7 +136,7 @@ lemma norm_normalize_sub_le (r : F) : ‖(‖r‖⁻¹ • r) - r‖ ≤ |1 - �
   by_cases h0 : r = 0
   · simp [h0]
   · have hr : 0 < ‖r‖ := norm_pos_iff.2 h0
-    rw [← sub_one_smul, norm_smul, Real.norm_eq_abs, ← abs_of_pos hr, ← abs_mul, abs_of_pos hr, sub_mul,
+    rw [show ‖r‖⁻¹ • r - r = (‖r‖⁻¹ - 1) • r by rw [sub_smul, one_smul], norm_smul, Real.norm_eq_abs, ← abs_of_pos hr, ← abs_mul, abs_of_pos hr, sub_mul,
       inv_mul_cancel₀ hr.ne', one_mul]
 
 variable {N : ℕ} {h u : Fin N → F}
@@ -147,8 +147,10 @@ lemma norm_gramSchmidtNormed_sub_step (hu : OrthZ u) (h0 : ∀ i, u i = 0 → h 
     (hprev : ∀ i < j, ‖gramSchmidtNormed ℝ h i - h i‖ ≤ b) :
     ‖gramSchmidtNormed ℝ h j - h j‖ ≤ η + 2 * j * (η + 2 * b) := by
   have hη0 : 0 ≤ η := (abs_nonneg _).trans (hG j le_rfl)
-  set r := gramSchmidt ℝ h j
-  have hr := gramSchmidt_eq_normed h j
+  obtain ⟨r, hrdef⟩ : ∃ r, r = gramSchmidt ℝ h j := ⟨_, rfl⟩
+  have hr : r = h j - ∑ i ∈ Iio j, ⟪gramSchmidtNormed ℝ h i, h j⟫_ℝ • gramSchmidtNormed ℝ h i :=
+    hrdef.trans (gramSchmidt_eq_normed h j)
+  have hg : gramSchmidtNormed ℝ h j = ‖r‖⁻¹ • r := by simp [gramSchmidtNormed, hrdef]
   have hhj : ‖h j‖ ≤ 2 := by
     have h1 := hG j le_rfl
     rw [real_inner_self_eq_norm_sq, real_inner_self_eq_norm_sq] at h1
@@ -172,8 +174,7 @@ lemma norm_gramSchmidtNormed_sub_step (hu : OrthZ u) (h0 : ∀ i, u i = 0 → h 
     rw [Fin.card_Iio, nsmul_eq_mul]
   by_cases hj : u j = 0
   · have hrz : r = 0 := by simp [hr, h0 j hj]
-    have : gramSchmidtNormed ℝ h j = 0 := by simp [gramSchmidtNormed, r, hrz] at hrz ⊢; simp [hrz]
-    rw [this, h0 j hj, sub_zero, norm_zero]
+    rw [hg, hrz, h0 j hj, smul_zero, sub_zero, norm_zero]
     positivity
   · have h1 := hG j le_rfl
     rw [real_inner_self_eq_norm_sq, real_inner_self_eq_norm_sq, hu.2 j hj, one_pow, abs_sub_comm] at h1
@@ -183,8 +184,7 @@ lemma norm_gramSchmidtNormed_sub_step (hu : OrthZ u) (h0 : ∀ i, u i = 0 → h 
       have := abs_sub_le 1 ‖h j‖ ‖r‖
       rw [abs_sub_comm ‖h j‖ ‖r‖] at this
       linarith
-    have h4 : ‖gramSchmidtNormed ℝ h j - r‖ ≤ |1 - ‖r‖| := by
-      simpa [gramSchmidtNormed] using norm_normalize_sub_le r
+    have h4 : ‖gramSchmidtNormed ℝ h j - r‖ ≤ |1 - ‖r‖| := hg ▸ norm_normalize_sub_le r
     calc ‖gramSchmidtNormed ℝ h j - h j‖ ≤ ‖gramSchmidtNormed ℝ h j - r‖ + ‖r - h j‖ := norm_sub_le_norm_sub_add_norm_sub _ _ _
       _ ≤ η + 2 * (j * (η + 2 * b)) := by linarith
       _ = _ := by ring
