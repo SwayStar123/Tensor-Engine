@@ -17,7 +17,7 @@ theorem master_univ_mix_identity_holds : master_univ_mix_identity :=
   fun hμ hmom => master_univ_mix hμ hmom
 
 theorem netsor_general_master_univ_lip_identity_holds : netsor_general_master_univ_lip_identity :=
-  fun hμ hs => netsor_general_master_univ_lip hμ hs
+  fun hμ hs => netsor_general_master_univ_lip_deg hμ hs
 
 theorem netsor_layered_univ_identity_holds : netsor_layered_univ_identity :=
   fun hμ hsub => netsor_layered_univ hμ hsub

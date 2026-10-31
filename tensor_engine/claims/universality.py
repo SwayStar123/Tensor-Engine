@@ -17,7 +17,7 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.Programs.Univ.Haar.Master",
     "TensorEngine.Proofs.Programs.Univ.Haar.Witness",
     "TensorEngine.Proofs.Programs.Univ.Layered.Master",
-    "TensorEngine.Proofs.Programs.Univ.Lipschitz",
+    "TensorEngine.Proofs.Programs.Univ.LipschitzDeg",
     "TensorEngine.Proofs.Programs.Univ.MlpT",
     "TensorEngine.Proofs.NetLaw.Mix",
     "TensorEngine.Proofs.Programs.Univ.OpNorm",
@@ -102,19 +102,20 @@ MASTER_UNIV_MIX = Claim(
 NETSOR_GENERAL_MASTER_UNIV_LIP = Claim(
     name="netsor_general_master_univ_lip",
     used_by=("`init_law.stated` for `InitLaw.UNIFORM`: Lipschitz nonlinearities including relu, leaky relu and "
-             "hard tanh, at degree-1 tests"),
+             "hard tanh, at test functions of every degree"),
     statement=(f"A {_PROGRAM}, matrices with i.i.d. {_STD} sub-Gaussian entries; every φ_k Lipschitz (relu, leaky "
-               f"relu, hard tanh, tanh; no smoothness); ψ pseudo-Lipschitz of degree 1 ONLY (ψ(g) = ‖g‖², a linear "
-               f"readout of a G-var average, ...). Then the {_CONCLUSION}. NOT covered: degree p > 1 test "
-               f"functions with non-smooth φ. {_VECTORS} Proof: φ_k within 1 of a PolySmooth anchor, the "
-               "operator norm of a sub-Gaussian matrix is ≤ 8√c with probability → 1 "
-               "(`operator_norm_subgaussian`), so degree-1 averages of the two programs stay close."),
+               f"relu, hard tanh, tanh; no smoothness); ψ pseudo-Lipschitz of ANY degree. Then the {_CONCLUSION}. NOT "
+               f"covered: non-smooth φ that is not Lipschitz (e.g. relu²). {_VECTORS} Proof: degree 1 by "
+               "mollifying φ_k (PolySmooth within δ) and program stability, the operator norm of a sub-Gaussian "
+               "matrix being ≤ 8√c with probability → 1 (`operator_norm_subgaussian`); every degree from uniform "
+               "moments of single coordinates (cavity: row and column γ of every matrix zeroed) and the degree "
+               "upgrade (`degree_upgrade`, weak-tail form, any law)."),
     terms=(),
     lean_identity="""
 ∀ {μ : Measure ℝ}, Programs.Univ.Std μ → Programs.Univ.SubG μ →
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
     (∀ k, ∃ L : ℝ, ∀ u v, |φ k u - φ k v| ≤ L * ‖u - v‖) →
-    ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz ψ L 1 →
+    ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
       Programs.Univ.MasterConcl (Programs.Univ.iidLaw μ M) mat tr σ φ K ψ
 """,
 )
