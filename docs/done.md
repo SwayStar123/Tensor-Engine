@@ -1,4 +1,5 @@
 # Done
+- **Lint: starved parameters (2026-10-31).** `lint` reports each group of trainable parameters whose data exposure (`Rule.exposure`, e.g. routed experts' k/N) vanishes on a ray, with the stated assumptions it rests on; a constant exposure below 1 is silent (an O(1) constant in the rules).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

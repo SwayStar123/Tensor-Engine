@@ -175,21 +175,47 @@ def routed_experts_graph(growing_topk: bool, dense_scores: bool = False):
 
 
 def test_experts_growing_with_fixed_topk_are_starved():
-    """Each member sees k/N = 3/8 of the positions, vanishing like experts^-1 when N grows with k fixed. One finding
-    for the parameters whose gradient the route selects (`route.refresh_routed_support`): the members' matrices and
-    the router, whose only reader is the route; not the shared expert, embedding or head, and not the router once
-    a dense readout reads its scores too. It reads only `parameter_exposures` (via the rules), which the route
-    primitive derives from the dims, so nothing is fitted to this graph."""
+    """The exposure E = 3/8 vanishes like experts^-1 when N grows with k fixed: one finding for the parameters whose
+    gradient a route selects (`route.refresh_routed_support`): the members' matrices and the router, whose only reader
+    is the route (`carried_selections` gives its scores the selection). Not the shared expert, embedding or head, nor
+    the router once a dense readout reads its scores too. It reads only `Rule.exposure`, which the route primitive
+    derives from the dims, so nothing is fitted to this graph."""
     (starved,) = [f for f in lint(routed_experts_graph(False), sizes=EXPERT_SIZES) if f.kind == "starved"]
     assert starved.params == ("expert_down", "expert_up", "router")
-    assert starved.reason == ("each member is updated on a fraction k/N = 3/8 of the positions at the base sizes "
-                              "(stated: balanced exposure, a load-balanced router)")
-    assert starved.scaling.startswith("the exposure is experts^-1, vanishing on the ray experts=1: a member's "
-                                      "effective batch and token count are B k/N and D k/N")
-    assert starved.fix.startswith("grow k with N (k/N fixed")
+    assert starved.reason == ("their gradients are supported on a fraction E = 3/8 of the positions (per member of "
+                              "the group) at the base sizes; this rests on the stated balanced exposure, spread "
+                              "routing weights")
+    assert starved.scaling == ("the data exposure E scales like experts^-1, vanishing on the ray experts=1: the "
+                               "effective batch and tokens are B*E and D*E as read by `sde.schedule` (only with "
+                               "`training=`), so their data per step vanishes relative to the dense parameters")
+    assert starved.fix == ("keep the exposure fixed as the model scales (grow the number selected with the group), or "
+                           "grow batch and tokens with it; pass `training=` so the rules include it")
     (dense,) = [f for f in lint(routed_experts_graph(False, dense_scores=True), sizes=EXPERT_SIZES)
                 if f.kind == "starved"]
     assert dense.params == ("expert_down", "expert_up")
+
+
+def test_a_frozen_routed_parameter_is_not_starved():
+    """A frozen member matrix is never updated, so its exposure is irrelevant: only the trainable ones are reported."""
+    graph = routed_experts_graph(False)
+    graph.freeze("expert_up")
+    (starved,) = [f for f in lint(graph, sizes=EXPERT_SIZES) if f.kind == "starved"]
+    assert starved.params == ("expert_down", "router")
+
+
+def test_a_parameter_with_two_exposures_raises():
+    """A router tied to a dense use: its uses see different data (`parameter_exposures`), which lint does not swallow."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts = g.dim("experts", base_size=8, experts=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
+    tied = g.linear(x, experts, "router_dense", shared="router")
+    g.loss(g.add(g.route(scores, values, experts, g.dim("top", base_size=3), "routed"), g.linear(tied, d, "readout"),
+                 "out"))
+    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+        lint(g, sizes=EXPERT_SIZES)
 
 
 @pytest.mark.parametrize("graph", [routed_experts_graph(True), deep_transformer()], ids=["k/N fixed", "dense"])

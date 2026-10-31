@@ -50,8 +50,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
     found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
-             *_lazy(graph, derivation), *_starved(graph, rules),
-             *_undetermined(rules)]
+             *_lazy(graph, derivation), *_starved(graph, rules), *_undetermined(rules)]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 
@@ -144,12 +143,9 @@ def _lazy(graph, derivation) -> list[Finding]:
 
 
 def _starved(graph, rules) -> list[Finding]:
-    """Trainable parameters whose data exposure (`sde.parameter_exposures`, read from ``rules``: the parameters
-    whose gradient a route selects see a fraction k / N of the positions, all others all of them) vanishes on a ray.
-    A constant exposure below 1 is silent: the rules carry it as an O(1) constant, it does not starve with scale.
-    Derived from the exposure the route primitive computes from the dims, so nothing here is fitted to an example;
-    parameters whose uses differ in exposure make `parameterize` raise before this runs, and lint lets that surface."""
-    from .primitives.route import BALANCED_EXPOSURE
+    """Trainable parameters whose data exposure (`Rule.exposure`) vanishes on some ray. A constant exposure below 1 is
+    silent: the rules carry it as an O(1) constant, so it does not starve with scale."""
+    from .primitives.route import support_stated
     by_exposure: dict = {}
     for name, rule in rules.items():
         if graph.params[name].trainable:
@@ -159,15 +155,17 @@ def _starved(graph, rules) -> list[Finding]:
         ray = witness(ONE, exposure.scale)
         if ray is None:
             continue
+        stated = dict.fromkeys(a.name for op in graph.ops if op.param is not None and op.param.name in names
+                               for a in support_stated(op))
         found.append(Finding(
             "starved", tuple(sorted(names)),
-            f"each member is updated on a fraction k/N = {exposure.constant} of the positions at the base sizes "
-            f"(stated: {BALANCED_EXPOSURE.name}, a load-balanced router)",
-            f"the exposure is {exposure.scale}, vanishing on the ray {ray_label(ray)}: a member's effective batch and "
-            "token count are B k/N and D k/N (the batch/duration rules, `sde.schedule`), so its data per step "
-            "vanishes relative to the dense parameters",
-            "grow k with N (k/N fixed, e.g. fine-grained experts), or grow batch and tokens with N, and pass "
-            "`training=` so the rules include the exposure"))
+            f"their gradients are supported on a fraction E = {exposure.constant} of the positions (per member of "
+            "the group) at the base sizes" + (f"; this rests on the stated {', '.join(stated)}" if stated else ""),
+            f"the data exposure E scales like {exposure.scale}, vanishing on the ray {ray_label(ray)}: the effective "
+            "batch and tokens are B*E and D*E as read by `sde.schedule` (only with `training=`), so their data per "
+            "step vanishes relative to the dense parameters",
+            "keep the exposure fixed as the model scales (grow the number selected with the group), or grow batch and "
+            "tokens with it; pass `training=` so the rules include it"))
     return found
 
 
