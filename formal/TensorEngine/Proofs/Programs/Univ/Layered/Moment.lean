@@ -99,6 +99,52 @@ lemma hasSubgaussianMGF_rowS (hc : HasSubgaussianMGF id c μ) (X : Fin n → Fin
   rw [hv]
   simpa only [rowS, mul_comm] using this
 
+/-- **Moment bound.** For a row of iid sub-Gaussian entries (proxy c) and inputs X_j ∈ ℝ^B,
+    E ‖Σ_j w_j X_j‖^q ≤ max(B, 1) · 2 q! e^{1/2} (√c)^q · (√Σ_j ‖X_j‖²)^q, with the sup norm on ℝ^B. -/
+theorem integral_norm_rowS_pow_le (hc : HasSubgaussianMGF id c μ) (X : Fin n → Fin B → ℝ) (q : ℕ) :
+    ∫ w, ‖rowS X w‖ ^ q ∂rowLaw μ n ≤ (max B 1 : ℕ) * (2 * q.factorial * Real.exp (1 / 2) * Real.sqrt c ^ q)
+      * Real.sqrt (∑ j, ‖X j‖ ^ 2) ^ q := by
+  rcases Nat.eq_zero_or_pos B with rfl | hB
+  · have hS : ∀ w, rowS X w = 0 := fun w => Subsingleton.elim _ _
+    have hX : ∀ j, ‖X j‖ = 0 := fun j => by simp [Subsingleton.elim (X j) 0]
+    simp only [hS, norm_zero, hX, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, Finset.sum_const_zero,
+      Real.sqrt_zero, integral_const, probReal_univ, one_smul]
+    rcases Nat.eq_zero_or_pos q with rfl | hq
+    · have := Real.one_le_exp (show (0 : ℝ) ≤ 1 / 2 by norm_num)
+      simp only [pow_zero, max_eq_right (Nat.zero_le 1), Nat.cast_one, one_mul, mul_one, Nat.factorial_zero,
+        Nat.cast_one]
+      linarith
+    · simp [hq.ne']
+  · have : NeZero B := ⟨hB.ne'⟩
+    have hb : ∀ b, ∫ w, |rowS X w b| ^ q ∂rowLaw μ n
+        ≤ 2 * q.factorial * Real.exp (1 / 2) * (Real.sqrt c * Real.sqrt (∑ j, ‖X j‖ ^ 2)) ^ q := fun b => by
+      refine (integral_abs_pow_le (hasSubgaussianMGF_rowS hc X b) q).trans ?_
+      gcongr
+      rw [← Real.sqrt_mul c.coe_nonneg]
+      refine Real.sqrt_le_sqrt ?_
+      simp only [NNReal.coe_mul, NNReal.coe_sum, NNReal.coe_pow, coe_nnnorm, Real.norm_eq_abs, sq_abs]
+      refine mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun j _ => ?_) c.coe_nonneg
+      exact sq_le_sq.2 (by simpa [abs_norm] using norm_le_pi_norm (X j) b)
+    have hint : ∀ b, Integrable (fun w => |rowS X w b| ^ q) (rowLaw μ n) := fun b => by
+      simpa only [Real.norm_eq_abs] using
+        ((hasSubgaussianMGF_rowS hc X b).memLp (q : ℝ≥0)).integrable_norm_pow'
+    calc ∫ w, ‖rowS X w‖ ^ q ∂rowLaw μ n ≤ ∫ w, ∑ b, |rowS X w b| ^ q ∂rowLaw μ n :=
+          integral_mono_of_nonneg (ae_of_all _ fun w => by positivity) (integrable_finsetSum _ fun b _ => hint b)
+            (ae_of_all _ fun w => norm_pow_le_sum _ q)
+      _ = ∑ b, ∫ w, |rowS X w b| ^ q ∂rowLaw μ n := integral_finsetSum _ fun b _ => hint b
+      _ ≤ ∑ _b : Fin B, 2 * q.factorial * Real.exp (1 / 2) * (Real.sqrt c * Real.sqrt (∑ j, ‖X j‖ ^ 2)) ^ q :=
+          Finset.sum_le_sum fun b _ => hb b
+      _ = _ := by
+        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, max_eq_left hB, mul_pow]
+        ring
+
+/-- The constant K_q of the moment bound depends only on q, B and the sub-Gaussian proxy of μ, not on n or X. -/
+theorem exists_rowS_moment_bound (hμ : SubG μ) (B q : ℕ) :
+    ∃ K : ℝ, ∀ (n : ℕ) (X : Fin n → Fin B → ℝ),
+      ∫ w, ‖rowS X w‖ ^ q ∂rowLaw μ n ≤ K * Real.sqrt (∑ j, ‖X j‖ ^ 2) ^ q := by
+  obtain ⟨c, hc⟩ := hμ
+  exact ⟨_, fun n X => integral_norm_rowS_pow_le hc X q⟩
+
 end Row
 
 end TensorEngine.Programs.Univ

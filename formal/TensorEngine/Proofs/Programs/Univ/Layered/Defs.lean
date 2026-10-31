@@ -2,9 +2,6 @@
    G-var of instruction k then depends on the matrices only through the blocks w ≤ mat k
    (`gvarsR_indep_block`), and shows that feed-forward networks on a batch (MLP, skip connections) are layered. -/
 import TensorEngine.Proofs.Programs.Defs
-import TensorEngine.OpsReal
-
-open Finset
 
 noncomputable section
 
