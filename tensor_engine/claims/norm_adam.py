@@ -258,7 +258,8 @@ NORM_MLP_ADAM_PIVOTS = Claim(
              "the uses of W are linearly independent in L² (with `norm_mlp_adam_tanh_logistic`, "
              "`norm_mlp_adam_sigmoid_logistic`)"),
     statement=("`NormAdamExec.AllPivots` holds for the consistent pair of `norm_mlp_adam_outer_consistent` under "
-               + _HYP + ", η ≠ 0, γ ≠ 0, act injective, act' never 0 and not constant, ℓ' never 0, "
+               + _HYP + ", η ≠ 0, γ ≠ 0, act injective, act' never 0 and not constant, ℓ' ≠ 0 at the limit outputs "
+               "f*_t = `NormAdamExec.fLim`, t < T (implied by ℓ' never 0), "
                "0 ≤ β₁ < 1 (`NormAdamExec.allPivots_star`); any T and any η_G; act need not have a zero (e.g. "
                "sigmoid). Proof as `adam_transposed_pivots`: fI 0, bI 0 are first uses (x1_0 ≠ 0 somewhere "
                "since γ ≠ 0, s > 0); later x1_t depends on the coordinate of bI (t − 1) through Adam's newest "
@@ -270,7 +271,8 @@ NORM_MLP_ADAM_PIVOTS = Claim(
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 < c.εNorm → c.η ≠ 0 → c.γ ≠ 0 →
   Function.Injective c.act →
-  (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) → (∀ f, c.dl f ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 →
+  (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) →
+  (∀ t < T, c.dl ({P}.fLim c T {_FG} t) ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 →
   {_PIVOTS}
 """,
 )
@@ -377,8 +379,8 @@ NORM_MLP_ADAM_TANH_EPS0 = Claim(
 
 _RELU_HYP = ("act = `Ops.relu`, act' = 1[· > 0] = `NonSmooth.heav` (relu'(0) = 0 as torch), ℓ' Lipschitz and nonzero at "
              "the limit outputs f*_t = E[v*_t relu(h2*_t)] of the program (t < T; implied by ℓ' never 0, as for the "
-             "logistic loss), η ≠ 0 or η_G ≠ 0 (not both frozen: with η = 0 the first layer stays h1* ≡ ξ_0 and the "
-             "gain trains alone), γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, any T")
+             "logistic loss), η ≠ 0 or η_G ≠ 0 (a proof device, `sep_cond`: not both frozen; at η = η_G = 0 nothing "
+             "trains and the limit is the initial forward pass, not excluded by theory), γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, any T")
 
 
 def dl_star_n(q: str, v: str = "c") -> str:
@@ -394,8 +396,9 @@ def _relu_hyp_l(hne: str) -> str:
 
 
 RELU_HYP_L = _relu_hyp_l(dl_star_n("c"))
-# ε_norm = 0: the no-atom argument runs on the clipped programs `clip c δ`, so ℓ' ≠ 0 is asked at their limit outputs.
-RELU_HYP_L0 = _relu_hyp_l(f"(∀ δ : ℝ, 0 < δ → δ ≤ 1 → {dl_star_n(_CLIP)[1:-1]})")
+# ε_norm = 0: the no-atom argument runs on the clipped programs `clip c δ` for small floors, so ℓ' ≠ 0 is asked at
+# their limit outputs for all δ ≤ δ₁.
+RELU_HYP_L0 = _relu_hyp_l(f"(∃ δ₁ : ℝ, 0 < δ₁ ∧ ∀ δ : ℝ, 0 < δ → δ ≤ δ₁ → {dl_star_n(_CLIP)[1:-1]})")
 _RELU_DEVICES = ("The no-atom hypothesis is a sufficient proof device, not a claim that the limit fails without it. "
                  "ℓ' ≠ 0 at the limit outputs (excluding, e.g., the squared loss with a limit output at its target), "
                  "η ≠ 0 or η_G ≠ 0 and 0 ≤ β₁ are used only to prove it; γ ≠ 0 is "
@@ -445,9 +448,10 @@ NORM_MLP_ADAM_RELU_EPS0_LIMIT = Claim(
     statement=("The instance of `norm_mlp_adam_pw_eps0_limit` with e = step(var 0): the network of "
                "`norm_mlp_adam_t_steps_executed` with " + _RELU_HYP + " and ε_norm ≥ 0 (ε_norm = 0 included). relu "
                "meets the half-line bound (|relu y| ≥ 1 for y ≥ 1, y₀ = m = 1) and the no-atom hypothesis holds for "
-               "every clipped program `clip c δ`, 0 < δ ≤ 1 (`norm_mlp_adam_relu_null_top` at p = `clip c δ`), "
-               "so here ℓ' ≠ 0 is asked at the limit outputs of those programs (the ones the no-atom argument runs "
-               "on). Conclusion and route as `norm_mlp_adam_pw_eps0_limit`. " + _RELU_DEVICES + "Trained on the single input x0 = (1, 0), batch 1."),
+               "every clipped program `clip c δ` (`norm_mlp_adam_relu_null_top` at p = `clip c δ`), "
+               "so here ℓ' ≠ 0 is asked at the limit outputs of `clip c δ` for all small floors 0 < δ ≤ δ₁ (the "
+               "programs the no-atom argument runs on; these are not the network's own outputs when the clip is "
+               "active, so ℓ' never 0 is the only discharge proved). Conclusion and route as `norm_mlp_adam_pw_eps0_limit`. " + _RELU_DEVICES + "Trained on the single input x0 = (1, 0), batch 1."),
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {RELU_HYP_L0} 0 ≤ c.εNorm →
@@ -461,7 +465,7 @@ NORM_MLP_ADAM_RELU_LOGISTIC = Claim(
              "loss meets their function hypotheses"),
     statement=("For c = `NormAdamExec.reluCfg` (relu, 1[· > 0], `GenX.dlogistic`, η, β₁, β₂, ε_Adam, ε_norm, γ, η_G): "
                "act = relu, act' = heav, ℓ' Lipschitz and never 0 (so nonzero at every limit output), so both limits "
-               "hold for every η ≠ 0 or η_G ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, any η_G and ε_norm (> 0, resp. ≥ 0)."),
+               "hold for every η, η_G with η ≠ 0 or η_G ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0 and ε_norm (> 0, resp. ≥ 0)."),
     terms=(),
     lean_identity=f"""
 ∀ η β₁ β₂ εA εN γ ηG : ℝ,

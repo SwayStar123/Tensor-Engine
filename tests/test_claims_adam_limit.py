@@ -156,9 +156,10 @@ def test_eps0_one_step_limit_shipped():
     """`adam_eps0_one_step_limit`: (1) the shipped optimizer's first ε = 0 step (logistic loss, tanh, weights read from
     the program's arrays) has the output moments f_0, f_1 of the sign program exactly; (2) the program's f_1 at
     n = 2048 lies within 4 standard errors of its Monte Carlo limit, the gap shrinking from n = 128, f_0 → f*_0 = 0;
-    (3) the program without the W term has a limit f_1 that the executed runs reject. U's second column is not a
-    parameter: x0 = (1, 0) never reads it, its gradient is exactly 0 and torch's ε = 0 update gives 0/0 = nan there
-    (Lean's update reads it as 0, no move)."""
+    (3) the program without the W term has a limit f_1 that the executed runs reject. U's second column is not an
+    optimised parameter: its gradient is exactly 0 and torch's ε = 0 update gives 0/0 = nan there, which makes the
+    output NaN (NaN·0) after the step, so the claim matches the shipped optimizer only without that column (Lean's
+    update reads 0/0 as 0)."""
     n = 64
     g, m, (W0,) = run_program(_sign_prog(), n, torch.Generator().manual_seed(7))
     params = [p.clone().requires_grad_(True) for p in (g[0], W0, g[1])]

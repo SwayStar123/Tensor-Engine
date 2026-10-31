@@ -6,8 +6,8 @@
    hypothesis (only those ranges, which include ℓ' ≠ 0 at the limit outputs), for ε_norm > 0 (`norm_adam_relu_limit`) and for every
    ε_norm ≥ 0 (`norm_adam_relu_eps0_limit`: relu meets the half-line bound with y₀ = m = 1, and the no-atom
    hypothesis holds for every clipped program `clip c δ`, δ > 0). -/
-import TensorEngine.Proofs.NormAdam.ReluNull
 import TensorEngine.Proofs.NormAdam.Eps0
+import TensorEngine.Proofs.NormAdam.ReluNull
 
 open MeasureTheory
 
@@ -70,15 +70,16 @@ theorem norm_adam_relu_limit (hne : ∀ t < T, c.dl (outStar c T (Fstar c T) (Gs
     fun sel hsel f L hf => norm_adam_pw_net_avg_limit (e := .step (.var 0)) hc hb trivial (eval_step_var hdact) hεN hk sel hsel hf⟩
 
 /-- **The relu network's limit at every ε_norm ≥ 0** (ε_norm = 0 included), when ℓ'(f*_t) ≠ 0 at the limit outputs
-    of every clipped program `clip c δ`, 0 < δ ≤ 1 (the programs the no-atom argument runs on). -/
+    of the clipped programs `clip c δ` for all small floors 0 < δ ≤ δ₁ (the programs the no-atom argument runs on). -/
 theorem norm_adam_relu_eps0_limit
-    (hne : ∀ δ, 0 < δ → δ ≤ 1 → ∀ t < T,
+    (hne : ∃ δ₁, 0 < δ₁ ∧ ∀ δ, 0 < δ → δ ≤ δ₁ → ∀ t < T,
       c.dl (outStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) t) ≠ 0) (hεN : 0 ≤ c.εNorm) :
     ∃ δ₀, 0 < δ₀ ∧ ∀ δ, 0 < δ → δ ≤ δ₀ → Eps0Limit c T δ := by
+  obtain ⟨δ₁, hδ₁, hne⟩ := hne
   have hc := relu_regA hact hdl hβ₂ hβ₂' hε
   refine norm_adam_pw_eps0_limit (e := .step (.var 0)) hc ⟨1, fun x => hdact ▸ abs_heav_le x⟩ trivial (eval_step_var hdact) hεN
     ⟨1, 1, one_pos, Or.inl fun y hy => ?_⟩ T
-    ⟨1, one_pos, fun δ hδ hδ1 => kinkFree_step_iff.2
+    ⟨δ₁, hδ₁, fun δ hδ hδ1 => kinkFree_step_iff.2
       (norm_adam_relu_nullTop (clip c δ) T (reg_clip hc hεN hδ) hact hdact (hne δ hδ hδ1) hη hγ hβ0 hβ1)⟩
   rw [hact, Ops.relu_real]
   exact hy.trans ((le_max_left y 0).trans (le_abs_self _))

@@ -14,8 +14,8 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "AdamLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Data.Real.Sign", "TensorEngine.Proofs.NetLaw.Adam",
-                                 "TensorEngine.Proofs.Programs.Adam.Eps0SignProg")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Data.Real.Sign", "TensorEngine.Proofs.Programs.Adam.Eps0SignProg",
+                                 "TensorEngine.Proofs.Programs.Adam.Pivots")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _NET = ("Network (`Programs.AdamMlp`, configuration `Cfg` = (act, act', ℓ', η, β₁, β₂, ε)): x ↦ "
@@ -236,7 +236,8 @@ PIVOT = """Programs.cholRec (Programs.cls (Programs.AdamMlp.aMat T) Programs.Ada
 
 # The activation / loss / optimizer class of `adam_transposed_pivots` (c : Cfg, Reg c given).
 PIVOT_CLASS = """c.η ≠ 0 → Function.Injective c.act → (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) →
-  (∀ f, c.dl f ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 →"""
+  (∀ t < T, c.dl (Programs.AdamMlp.fLim c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) t) ≠ 0) →
+  0 ≤ c.β₁ → c.β₁ < 1 →"""
 
 ADAM_TRANSPOSED_PIVOTS = Claim(
     name="adam_transposed_pivots",
@@ -244,7 +245,8 @@ ADAM_TRANSPOSED_PIVOTS = Claim(
              "signals δh2*_t (t < T) are linearly independent in L² (with `adam_mlp_tanh_logistic`)"),
     statement=("For the ideal Adam program of the consistent pair (`adam_outer_consistent`), every transposed use "
                "bI t (t < T) of W has a nonzero limit pivot, under: `Reg c`; η ≠ 0; act injective; act' never 0 and "
-               "not constant; ℓ' never 0; 0 ≤ β₁ < 1 (`AdamMlp.pivot_bI_star`, Adam/Pivots.lean). Proof (the "
+               "not constant; ℓ' ≠ 0 at the limit outputs f*_t = `AdamMlp.fLim`, t < T (implied by ℓ' never 0; a "
+               "proof device: the transposed pivot reads ℓ'(f*_t)); 0 ≤ β₁ < 1 (`AdamMlp.pivot_bI_star`, Adam/Pivots.lean). Proof (the "
                "argument of `netsor_mlp_t_steps` for SGD): bI 0 and fI 0 are first uses of their class "
                "(`GenX.pivot_first_ne`: the limit input is nonzero somewhere); from step 1 on they are later-use "
                "pivots (`netsor_later_use_pivot`): the forward input x1_t depends on the Gaussian coordinate of the "
@@ -382,11 +384,15 @@ ADAM_EPS0_ONE_STEP_LIMIT = Claim(
              "learning-rate exponents give a width-independent limit of the first Adam step even at ε = 0 (the sign "
              "update), so ε's width exponent is not what makes that step's limit exist; at a degenerate limit gradient "
              "it is (`adam_eps0_degenerate_no_limit`)"),
-    statement=(_NET + " T = 1, ε = 0. Hypotheses (`AdamMlp.SgReg`): β₁ ≠ 1, β₂ ≠ 1 (bias correction defined); act, "
+    statement=(_NET + " T = 1, ε = 0. Hypotheses (`AdamMlp.SgReg`): β₁ ≠ 1, β₂ ≠ 1 (bias correction defined; outside [0, 1) the result "
+               "concerns Lean's update, not torch's, which rejects such betas and gives NaN for β₂ > 1); act, "
                "act', ℓ' Lipschitz; act' bounded; ℓ'(0) ≠ 0; act and act' vanish only on Lebesgue-null sets. These are "
                "those of `adam_mlp_t_steps_limit` with ε > 0 replaced by ε = 0 and 0 < β₂ < 1 by β₁, β₂ ≠ 1, plus "
-               "ℓ'(0) ≠ 0 and the null zero sets. At ε = 0 torch's update of an exactly zero gradient entry is 0/0 = nan (U's second column, "
-               "which x0 = (1, 0) never reads); Lean's reads it as 0 (no move), torch's on every other entry. From zero "
+               "ℓ'(0) ≠ 0 and the null zero sets. At ε = 0 torch's update of an exactly zero gradient entry is 0/0 = nan: U's second column "
+               "(never read by x0 = (1, 0)) has gradient 0, and as an optimised parameter it makes torch's output NaN "
+               "after the step (NaN·0), so the theorem matches the shipped optimizer only when that column is not an "
+               "optimised parameter (as in the test, which optimises U[:, 0] alone); Lean's update reads 0/0 as 0 (no "
+               "move) and sign 0 = 0 on the probability-0 events g = 0 elsewhere, torch's on every other entry. From zero "
                "moments the ε = 0 step is the sign update of U, W and v (`adS_one_eps0`), and "
                "sign(δh2_0,i x1_0,j) = sign δh2_0,i · sign x1_0,j factorises the W term: h2_1 = W_0 x1_1/√n − "
                "η sign(δh2_0) ⟨sign x1_0, x1_1⟩_n. So the executed network after t ≤ 1 steps IS a NETSOR⊤+ program "

@@ -16,8 +16,6 @@ import TensorEngine.Proofs.Programs.Adam.Limit
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
-set_option linter.deprecated false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamRelu
@@ -102,7 +100,7 @@ theorem relu_adam_limit
   exact ⟨fun t ht => adam_pw_out_limit (e := .step (.var 0)) hc.regA hc.dactB trivial (eval_step_var hc.dact) hk ht,
     fun sel hsel f L hf => adam_pw_net_avg_limit (e := .step (.var 0)) hc.regA hc.dactB trivial (eval_step_var hc.dact) hk sel hsel hf⟩
 
-/-- **The same without momentum** (β₁ = 0): no hypothesis on the limit h1*. -/
+/-- **The same without momentum** (β₁ = 0): no atom hypothesis on the limit h1*. -/
 theorem relu_adam_limit_beta0 (hβ : β₁ = 0) : ReluConcl dl η β₁ β₂ ε T :=
   relu_adam_limit hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε fun _ hr =>
     relu_null_h1_beta0 hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε hβ hr.le

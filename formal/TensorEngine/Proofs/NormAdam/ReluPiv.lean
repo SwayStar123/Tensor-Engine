@@ -14,7 +14,6 @@
      jumps (h2_t affine in it with slope the forward pivot) on {v_t ≠ 0}, which has positive measure
      (v_t ≥ ξ_1 − |η| · bound). -/
 import TensorEngine.Proofs.NormAdam.AdamLimit
-import TensorEngine.Proofs.NormAdam.LimOut
 import TensorEngine.Proofs.NormAdam.ReluPos
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 

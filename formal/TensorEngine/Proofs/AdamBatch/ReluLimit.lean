@@ -71,7 +71,7 @@ theorem adam_batch_relu_limit (hact : c.act = Ops.relu) (hdact : c.dact = heav) 
 
 /-- **`NullTop` from disjoint supports** (B2), when ℓ'_b is nonzero at the limit outputs f*_(t,b). -/
 theorem adam_batch_relu_nullTop (R : ReluDisj c)
-    (hne : ∀ t ≤ T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) : NullTop c T := by
+    (hne : ∀ t < T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) : NullTop c T := by
   have hO := outerPL_star (e := .step (.var 0)) R.regA trivial (eval_step_var R.dact) T
   have H := R.pair hO.1 hO.2
   have hne' := dl_fLim_pair H hne
@@ -80,7 +80,7 @@ theorem adam_batch_relu_nullTop (R : ReluDisj c)
 
 /-- **The relu batch Adam limit under disjoint input supports** (C). -/
 theorem adam_batch_relu_limit_disjoint (R : ReluDisj c)
-    (hne : ∀ t ≤ T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) : LimitConcl c T :=
+    (hne : ∀ t < T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) : LimitConcl c T :=
   adam_batch_relu_limit R.act R.dact R.dl R.β₂pos R.β₂lt R.εpos (adam_batch_relu_nullTop R hne)
 
 /-! ### A witness of the hypotheses (one-hot inputs) -/

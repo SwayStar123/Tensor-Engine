@@ -14,9 +14,6 @@ open GenX.NonSmooth
 
 variable {c : Cfg} {T : ℕ} {e : PExpr 1} {Fs Gs : OuterFns}
 
-/-- The limit output f*_t, as the transposed use bI t reads it. -/
-abbrev fLim (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : ℝ := pMom c T Fs Gs (bI t) (oI t)
-
 /-- The stated limit output E[v*_t act(h2*_t)] over the limit rows of the pair (Fs, Gs). -/
 abbrev outStar (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : ℝ :=
   ∫ ξ, vv c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t)

@@ -45,7 +45,7 @@ theorem adam_batch_relu_avg_netLaw_of_nullTop (hact : c.act = Ops.relu) (hdact :
 
 /-- **iid network law, relu, disjoint supports**: the output limit of `adam_batch_relu_out_netLaw_of_nullTop`. -/
 theorem adam_batch_relu_out_netLaw (R : ReluDisj c)
-    (hne : ∀ t ≤ T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) {t b : ℕ} (ht : t ≤ T)
+    (hne : ∀ t < T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) {t b : ℕ} (ht : t ≤ T)
     (hb : b < c.B) : ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n => netLawD d n {θ | ε ≤ |BatchLimit.netOut c.act (run c (networkStateD θ) t).W
         (run c (networkStateD θ) t).U (run c (networkStateD θ) t).v (c.xs b)
@@ -56,7 +56,7 @@ theorem adam_batch_relu_out_netLaw (R : ReluDisj c)
 
 /-- **iid network law, relu, disjoint supports**: the averages of `adam_batch_relu_avg_netLaw_of_nullTop`. -/
 theorem adam_batch_relu_avg_netLaw (R : ReluDisj c)
-    (hne : ∀ t ≤ T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) {D : ℕ}
+    (hne : ∀ t < T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) {D : ℕ}
     (sel : Fin D → Fin 5 × ℕ × ℕ) (hsel : ∀ e, (sel e).2.1 ≤ T) (hselB : ∀ e, (sel e).2.2 < c.B) {f : (Fin D → ℝ) → ℝ} {L : ℝ}
     (hf : PseudoLipschitz f L 1) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |(∑ i, f fun e =>

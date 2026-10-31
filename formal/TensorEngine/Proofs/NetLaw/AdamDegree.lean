@@ -52,8 +52,8 @@ theorem adam_net_avg_all_degrees_no_pivot_network_law (hc : Reg c) {D : ℕ} (se
 
 /-- **The class of activations of `adam_net_avg_all_degrees_class`, iid network law.** -/
 theorem adam_net_avg_all_degrees_class_network_law (hc : Reg c) (hη : c.η ≠ 0) (hinj : Function.Injective c.act)
-    (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ f, c.dl f ≠ 0)
-    (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
+    (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2)
+    (hdl : ∀ t < T, c.dl (fLim c T (Fstar c T) (Gstar c T) t) ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
     (p : ℕ) (f : (Fin D → ℝ) → ℝ) (L : ℝ) (hf : PseudoLipschitz f L p) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n
       {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n

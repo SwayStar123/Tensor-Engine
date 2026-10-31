@@ -20,7 +20,8 @@ from .adam_limit import PIVOT, PIVOT_CLASS
 from .core import Claim, claim_exports
 
 AREA = "StableDegree"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Adam.Limit", "TensorEngine.Proofs.StableDegree.Defs")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Adam.Limit", "TensorEngine.Proofs.Programs.Adam.Pivots",
+                                 "TensorEngine.Proofs.StableDegree.Defs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _TAILUI_DEFS = ("Notation. M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`); a \"width-indexed array\" "
@@ -300,9 +301,9 @@ ADAM_NET_AVG_ALL_DEGREES = Claim(
                "nonzero (the predicate of `adam_transposed_pivots`), then for every p ALL degree-p averages of the executed "
                "network converge in probability to the expectation under the limit rows. (2) The same with no pivot "
                "hypothesis when no selected quantity is h2_t with t >= 1 (h2_0 is allowed). (3) The class of "
-               "`adam_transposed_pivots` (`Reg c`, η ≠ 0, act injective, act' never 0 and not constant, ℓ' never 0, "
-               "0 ≤ β₁ < 1): (1) with every pivot hypothesis discharged by `adam_transposed_pivots`, so the conclusion "
-               "holds for every selection and every p. (4) tanh with the logistic loss "
+               "`adam_transposed_pivots` (`Reg c`, η ≠ 0, act injective, act' never 0 and not constant, ℓ' ≠ 0 at "
+               "the limit outputs f*_t, t < T, 0 ≤ β₁ < 1): every pivot hypothesis of (1) is discharged by "
+               "`adam_transposed_pivots`, so the conclusion holds for every selection and every p. (4) tanh with the logistic loss "
                "(`adam_mlp_tanh_logistic`; η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0), the witness of (3). "
                "The pivot hypothesis is a proof device, not known to be necessary. `Reg c` bounds act, so relu, SiLU and "
                "GELU are outside regardless; (3) covers injective act with act' ≠ 0 (tanh, logistic, erf). The open part "

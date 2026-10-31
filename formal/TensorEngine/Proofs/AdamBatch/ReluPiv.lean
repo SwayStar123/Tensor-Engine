@@ -623,12 +623,13 @@ theorem relu_piv_fwd (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) {t 
       rw [e]
       exact vol_ne_of_cont hc2 hne' _
 
-/-- **Every pivot of W used in a slot is nonzero** (forward and transposed use of every slot t ≤ T, b < B), when
-    ℓ'_b(f*_(t,b)) ≠ 0. -/
+/-- **Every pivot of W used in a slot is nonzero** (forward use of every slot t ≤ T, transposed use of every slot
+    t < T, b < B), when ℓ'_b(f*_(t,b)) ≠ 0 for t < T. -/
 theorem relu_piv_all (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs)
-    (hne : ∀ t ≤ T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠ 0) : ∀ t ≤ T, ∀ b < c.B, pPiv c T Fs Gs (fI c.B d t b) ∧ pPiv c T Fs Gs (bI c.B d t b) := by
+    (hne : ∀ t < T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠ 0) :
+    ∀ t ≤ T, ∀ b < c.B, pPiv c T Fs Gs (fI c.B d t b) ∧ (t < T → pPiv c T Fs Gs (bI c.B d t b)) := by
   have key : ∀ p t b, t * c.B + b = p → t ≤ T → b < c.B →
-      pPiv c T Fs Gs (fI c.B d t b) ∧ pPiv c T Fs Gs (bI c.B d t b) := by
+      pPiv c T Fs Gs (fI c.B d t b) ∧ (t < T → pPiv c T Fs Gs (bI c.B d t b)) := by
     intro p
     induction p using Nat.strong_induction_on with
     | _ p ih =>
@@ -640,8 +641,14 @@ theorem relu_piv_all (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs)
           rw [Nat.succ_mul] at hp
           have := c.Bpos
           omega) t0 b rfl
-          (by omega) hb).2
-    exact ⟨hF, relu_piv_bwd R H htT hb (hne t htT b hb) hF fun t' ht' b' hb' hlt => (ih _ (hp ▸ hlt) t' b' rfl ht' hb').2⟩
+          (by omega) hb).2 (by omega)
+    refine ⟨hF, fun htT' => relu_piv_bwd R H htT hb (hne t htT' b hb) hF fun t' ht' b' hb' hlt => ?_⟩
+    have hle : t' ≤ t := by
+      by_contra h
+      have := Nat.mul_le_mul_right c.B (show t + 1 ≤ t' by omega)
+      rw [Nat.succ_mul] at this
+      omega
+    exact (ih _ (hp ▸ hlt) t' b' rfl ht' hb').2 (by omega)
   exact fun t htT b hb => key _ t b rfl htT hb
 
 end Relu

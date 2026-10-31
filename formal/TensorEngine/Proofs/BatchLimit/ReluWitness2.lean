@@ -1,4 +1,4 @@
-/- A freshness witness where the conditions are new: B = 2 orthogonal inputs e₀, e₁ (d = 2, E = 0), T = 2, relu,
+/- A freshness witness for the first B ≥ 2, T ≥ 2 case: B = 2 orthogonal inputs e₀, e₁ (d = 2, E = 0), T = 2, relu,
    ℓ' ≡ 1, η = 1 (`wit2Cfg`: `witCfg` with two steps and orthogonal inputs).
 
    One Gaussian coordinate gives each pivot (`fwd_pivot_coord`, `bwd_pivot_coord`). The forward pivot of a step-1
@@ -311,12 +311,12 @@ theorem wit2Cfg_bwdFresh : wit2Cfg.BwdFresh := by
     have hSq := hS q hq
     rw [wit2_gram_zero (by omega), zero_mul]
 
-/-- **The freshness conditions are satisfiable where they are new**: two orthogonal inputs and two genuine SGD
-    steps. -/
+/-- **The freshness conditions are satisfiable in the first B ≥ 2, T ≥ 2 regime witnessed**: two orthogonal inputs and
+    two genuine SGD steps (ℓ' ≡ 1, a linear loss, so the backward is independent of the outputs). -/
 theorem wit2Cfg_fresh : wit2Cfg.FwdFresh ∧ wit2Cfg.BwdFresh := ⟨wit2Cfg_fwdFresh, wit2Cfg_bwdFresh⟩
 
-/-- **The premise of `BwdFresh` is met** (η ≠ 0, a sub-step of step 1, both batch sub-steps of step 0 with the input
-    of one equal to its own), so `wit2Cfg_fresh` is not vacuous. -/
+/-- **The premise of `BwdFresh` is met** (η ≠ 0; s = 5 a sub-step of the final evaluation block, S = {2, 3} the batch
+    sub-steps of step 1, the input of sub-step 3 equal to that of s), so `wit2Cfg_fresh` is not vacuous. -/
 theorem wit2Cfg_bwdFresh_nonvacuous : wit2Cfg.η ≠ 0 ∧ ∃ (s : ℕ) (S : Finset ℕ), wit2Cfg.P ≤ s ∧ s < wit2Cfg.nb ∧
     (∀ q ∈ S, wit2Cfg.cut s - wit2Cfg.P ≤ q ∧ q < wit2Cfg.cut s ∧ wit2Cfg.ex q < wit2Cfg.B) ∧
     (∃ q ∈ S, wit2Cfg.gram (wit2Cfg.ex q) (wit2Cfg.ex s) ≠ 0) :=

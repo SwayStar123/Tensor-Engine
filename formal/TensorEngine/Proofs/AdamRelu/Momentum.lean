@@ -1,14 +1,12 @@
 /- The infinite-width limit of T executed μP Adam steps of the relu MLP WITH momentum (0 ≤ β₁ < 1): the no-atom
    hypothesis of `relu_adam_limit` on the limit first-layer pre-activations h1*_r is a theorem for every
    0 ≤ β₁ < 1 (`relu_null_h1_mom`, from `null_h1_mom` and the nonzero pivots of the transposed uses), so the limit
-   holds with no hypothesis beyond the hyperparameter ranges (`relu_adam_limit_momentum`). -/
+   holds with no atom hypothesis (`relu_adam_limit_momentum`; the remaining limit condition is ℓ'(f*_t) ≠ 0, t < T). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.Final
 import TensorEngine.Proofs.AdamRelu.NullMom
 
 open MeasureTheory ProbabilityTheory
-
-set_option linter.deprecated false
 
 noncomputable section
 
@@ -33,8 +31,8 @@ theorem relu_null_h1_mom {s : ℕ} (hs : s ≤ T) :
   have H0 := relu_H0 (η := η) (β₁ := β₁) hdl hβ₂ hβ₂' hε T
   exact null_h1_mom H0 hβ0 hβ1 hη (fun t ht => (relu_piv_all H0 hη hβ0 hβ1 (dl_fLim H0.pair hne) t ht).2) s hs
 
-/-- **The infinite-width limit of T executed μP Adam steps of the relu MLP, any 0 ≤ β₁ < 1**: no hypothesis on
-    the limit. -/
+/-- **The infinite-width limit of T executed μP Adam steps of the relu MLP, any 0 ≤ β₁ < 1**: no atom hypothesis
+    (ℓ'(f*_t) ≠ 0, t < T, remains). -/
 theorem relu_adam_limit_momentum : ReluConcl dl η β₁ β₂ ε T :=
   relu_adam_limit hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε fun _ hr =>
     relu_null_h1_mom hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε hr.le

@@ -295,8 +295,8 @@ _HX_BODY = ("every input x_b, b < B + E, has a nonzero entry (for an evaluation 
 _HX = "hX: if T ≥ 1, " + _HX_BODY
 _REF = "hX, FwdFresh and BwdFresh as defined in `batch_relu_kinks_ok`"
 FRESH_COVER = ("Freshness is witnessed for B = 1 at every T, for B = 2 at T = 1 (where it is not needed) and for B = 2 "
-               "orthogonal inputs at T = 2 (`batch_relu_fresh_witness`: there the conditions are new); other B ≥ 2 with "
-               "T ≥ 2 is not witnessed.")
+               "orthogonal inputs at T = 2 (`batch_relu_fresh_witness`, the first B ≥ 2, T ≥ 2 case witnessed; ℓ' ≡ 1, a linear loss, so its backward "
+               "is independent of the outputs); other B ≥ 2 with T ≥ 2 is not witnessed.")
 _COVER = ("No `NonDegenerateG` is assumed; freshness, a pivot-like condition on the limit Cholesky factor, replaces "
           "it. T ≥ 2 histories in which a step cancels (e.g. a repeated input with conflicting labels) fail freshness "
           "and stay open; T = 1 is covered completely by the `_one_step` claims. " + FRESH_COVER)
@@ -409,8 +409,9 @@ BATCH_RELU_FRESH_WITNESS = Claim(
     statement=("Freshness is satisfiable, with its premise met. (1) `cfg1 dl η T`: one input, any T, ℓ' Lipschitz "
                "and never 0, η ≠ 0: the program is the single-input one, so `GenX.relu_t_nonDegenerate` gives both "
                "conditions; T = 2, ℓ' ≡ 1: BwdFresh applies at s = 2. (2) `witCfg`: T = 1, B = 2 inputs e₀, e₀ + e₁. "
-               "(3) `wit2Cfg`: B = 2 orthogonal inputs e₀, e₁ (d = 2, E = 0), T = 2, relu, ℓ' ≡ 1, η = 1, where the "
-               "conditions are new: FwdFresh, BwdFresh with its premise met (s = 5, S = {2, 3}), and the other "
+               "(3) `wit2Cfg`: B = 2 orthogonal inputs e₀, e₁ (d = 2, E = 0), T = 2, relu, ℓ' ≡ 1 (a linear loss: the backward "
+               "is independent of the outputs), η = 1, the first B ≥ 2, T ≥ 2 case witnessed: FwdFresh, BwdFresh with "
+               "its premise met (s = 5 in the final evaluation block, S = {2, 3} the batch sub-steps of step 1), and the other "
                "hypotheses of `batch_relu_mlp_t_steps_fresh` (relu, ℓ' Lipschitz, nonzero inputs), so that theorem "
                "applies there. Not witnessed: other B ≥ 2 with T ≥ 2."),
     terms=(),

@@ -245,8 +245,9 @@ _OUT_STAR = lean_ns("""∫ ξ, §vv c (§uStar c T (§Fstar c T) (§Gstar c T) �
       * c.act (§h2 c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t b)
       ∂(Programs.stdPi (§K c.B d T))""")
 _DL_STAR = "(∀ t : ℕ, t ≤ T → ∀ b < c.B, c.dl b (" + _OUT_STAR + ") ≠ 0)"
+_DL_STAR_RELU = _DL_STAR.replace("t ≤ T", "t < T")  # relu: no transposed use at step T is needed
 RELU_HYP = lean_ns("""c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →
-  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → """) + _DL_STAR + lean_ns(""" → c.η ≠ 0 → 0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ →
+  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → """) + _DL_STAR_RELU + lean_ns(""" → c.η ≠ 0 → 0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ →
   c.β₂ < 1 → 0 < c.ε → (∀ b < c.B, c.xs b ≠ 0) →
   (∀ b < c.B, ∀ b' < c.B, b ≠ b' → ∀ j, c.xs b j * c.xs b' j = 0) →""")
 
@@ -271,7 +272,8 @@ ADAM_BATCH_RELU_LIMIT = Claim(
 )
 
 _RELU_DISJ = ("Hypotheses: act = relu, act' = relu' = `NonSmooth.heav`, ℓ'_b Lipschitz (b < B) and nonzero at the "
-              "limit outputs f*_(t,b) = E[v*_t relu(h2*_(t,b))] (t ≤ T, b < B; implied by ℓ'_b never 0), η ≠ 0, "
+              "limit outputs f*_(t,b) = E[v*_t relu(h2*_(t,b))] (t < T, b < B; implied by ℓ'_b never 0; a proof device, "
+              "not claimed necessary, checkable only through ℓ'_b never 0 or at t = 0), η ≠ 0, "
               "0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, every input nonzero (x_b ≠ 0, b < B) and the inputs have pairwise "
               "DISJOINT supports (x_(b,j) x_(b',j) = 0 for b ≠ b'). The disjointness is a PROOF DEVICE of unknown "
               "necessity (it reduces the first-layer pre-activation of a sample to a one-row weighted Adam "
@@ -317,7 +319,7 @@ ADAM_BATCH_RELU_WITNESS = Claim(
     lean_identity=lean_ns("""
 ∃ c : §Cfg 2, c.B = 2 ∧ (∀ b < c.B, ∀ j, c.xs b j = 0 ∨ c.xs b j = 1) ∧
   (c.act = Ops.relu ∧ c.dact = Programs.GenX.NonSmooth.heav ∧
-  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) ∧ (∀ T : ℕ, """) + _DL_STAR.replace("K c.B d T", "K c.B 2 T") + lean_ns(""") ∧
+  (∀ b < c.B, Programs.GenX.Lip (c.dl b)) ∧ (∀ T : ℕ, """) + _DL_STAR_RELU.replace("K c.B d T", "K c.B 2 T") + lean_ns(""") ∧
   c.η ≠ 0 ∧ 0 ≤ c.β₁ ∧ c.β₁ < 1 ∧
   0 < c.β₂ ∧ c.β₂ < 1 ∧ 0 < c.ε ∧ (∀ b < c.B, c.xs b ≠ 0) ∧
   (∀ b < c.B, ∀ b' < c.B, b ≠ b' → ∀ j, c.xs b j * c.xs b' j = 0))

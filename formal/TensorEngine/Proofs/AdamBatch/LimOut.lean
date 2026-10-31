@@ -40,9 +40,9 @@ lemma fLim_eq (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs) {t b : ℕ} (ht :
 
 /-- ℓ'_b nonzero at the stated limit outputs is ℓ'_b nonzero at the outputs the pivot theorems read. -/
 lemma dl_fLim_pair {e : NonSmooth.PExpr 1} (H : PairHyp c e Fs Gs)
-    (hdl : ∀ t ≤ T, ∀ b < c.B, c.dl b (outStar c T Fs Gs t b) ≠ 0) :
-    ∀ t ≤ T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠ 0 := fun t ht b hb => by
-  rw [fLim_eq_pair H ht hb]
+    (hdl : ∀ t < T, ∀ b < c.B, c.dl b (outStar c T Fs Gs t b) ≠ 0) :
+    ∀ t < T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠ 0 := fun t ht b hb => by
+  rw [fLim_eq_pair H ht.le hb]
   exact hdl t ht b hb
 
 /-- **The limit output is at most 1 + |η| B** when |act| ≤ 1 and the Adam readout update is bounded by B. -/

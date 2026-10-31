@@ -126,7 +126,7 @@ lemma null_Fz {r s : ℕ} (hrs : r ≤ s) (hsT : s < T) (hp : pPiv c T Fs Gs (bI
   exact ⟨hξ.1, div_ne_zero hL hBne, hξ.2⟩
 
 /-- **No atom at 0 for h1*_(r,b)** (r < T), when ℓ'_b(f*_(t,b)) ≠ 0 at the limit outputs. -/
-theorem null_h1 (hne : ∀ t ≤ T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠ 0) {r : ℕ} (hr : r < T) :
+theorem null_h1 (hne : ∀ t < T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠ 0) {r : ℕ} (hr : r < T) :
     stdPi (K c.B d T) {ξ | h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r b = 0} = 0 := by
   have e : ∀ s, {ξ : Fin (K c.B d T) → ℝ | h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) s b = 0}
       = {ξ | sh1 c T Fs Gs (K c.B d T) s b ξ = 0} := fun s => by
@@ -151,7 +151,7 @@ theorem null_h1 (hne : ∀ t ≤ T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠
         (y := fun r => sh1 c T Fs Gs (K c.B d T) r b) (h := fun r => sh1 c T Fs Gs (K c.B d T) r b)
         (d := fun r ξ => sd1 c T Fs Gs (K c.B d T) r b ξ / c.B) (AdamMlp.adSw_zero_hist c.ad (c.xs b))
         (fun ξ s => sh1_rec R hb ξ s) hnull0 fun r hr0 =>
-        null_Fz R H hb hr0 hsT (relu_piv_all R H hne r (by omega) b hb).2
+        null_Fz R H hb hr0 hsT ((relu_piv_all R H hne r (by omega) b hb).2 (by omega))
 
 end H1
 

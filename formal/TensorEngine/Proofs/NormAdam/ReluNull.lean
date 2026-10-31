@@ -8,6 +8,7 @@
      the coordinate ξ_(bI k) (`AdamMlp.frz_null` with the gain's learning rate);
    * `null_h1`: the same trajectory argument for h1 (gate h1_k > 0, entries dA_k) on {g_k ≠ 0}, with
      `null_gm` for {g_k = 0}. -/
+import TensorEngine.Proofs.NormAdam.LimOut
 import TensorEngine.Proofs.NormAdam.ReluPiv
 import TensorEngine.Proofs.Programs.Adam.Meas
 import TensorEngine.Proofs.Programs.Adam.Traj
@@ -364,8 +365,8 @@ end Row
 
 /-- **No atom for every program scale** (a Lipschitz positive norm scale: the network's program or a clipped one, every
     hypothesis on the program p, so it applies to `clip c δ` at every δ > 0): relu NormAdam with η ≠ 0 or η_G ≠ 0,
-    γ ≠ 0, ℓ'(f*_t) ≠ 0 at the limit outputs (t < T), 0 ≤ β₁ < 1, any T. γ ≠ 0 is necessary for `NullTop` (γ = 0 gives x1_0 ≡ 0, h2*_0 ≡ 0); what
-    the limit does without it is not proved here. -/
+    γ ≠ 0, ℓ'(f*_t) ≠ 0 at the limit outputs (t < T), 0 ≤ β₁ < 1, any T. γ = 0 gives x1_0 ≡ 0 and h2*_0 ≡ 0, an atom at 0 (not formalized); what the limit does without
+    γ ≠ 0 is not proved here. -/
 theorem norm_adam_relu_nullTop (p : Cfg) (T : ℕ) (hp : RegA p) (hact : p.act = Ops.relu) (hdact : p.dact = heav)
     (hne : ∀ t < T, p.dl (outStar p T (Fstar p T) (Gstar p T) t) ≠ 0) (hη : p.η ≠ 0 ∨ p.ηG ≠ 0) (hγ : p.γ ≠ 0)
     (hβ0 : 0 ≤ p.β₁) (hβ1 : p.β₁ < 1) : NullTop p T := by

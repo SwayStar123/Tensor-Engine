@@ -78,7 +78,9 @@ def dl_star(eps="ε"):
 
 _DL_STAR = dl_star()
 _DL_TEXT = ("ℓ'(f*_t) ≠ 0 at the limit outputs f*_t = E[v*_t relu(h2*_t)], t < T (a condition on the program's own "
-            "constants; ℓ' never 0, as for the logistic loss, implies it)")
+            "constants; ℓ' never 0, as for the logistic loss, implies it). It is a proof device (the transposed pivot reads "
+            "ℓ'(f*_t)), not claimed necessary; it is checkable only through ℓ' never 0 or at t = 0 (f*_0 = 0), so "
+            "for T ≥ 2 and an ℓ' with a zero no instance is proved")
 _HYP = f"Programs.GenX.Lip dl → {_DL_STAR} → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε"
 
 ADAM_RELU_NULL_H2 = Claim(
@@ -161,7 +163,8 @@ ADAM_RELU_T_STEPS_LIMIT = Claim(
 ADAM_RELU_T_STEPS_LIMIT_BETA0 = Claim(
     name="adam_relu_t_steps_limit_beta0",
     used_by=("non-vacuity of `adam_relu_t_steps_limit`: Adam without momentum (β₁ = 0, RMSProp-like second "
-             "moment with bias correction) on the relu MLP, no hypothesis beyond the hyperparameter ranges"),
+             "moment with bias correction) on the relu MLP, no atom hypothesis (the remaining limit condition is "
+             "ℓ'(f*_t) ≠ 0, t < T: automatic for ℓ' never 0, at T = 1 it is ℓ'(0) ≠ 0)"),
     statement=(_NET + " Hypotheses: ℓ' Lipschitz and " + _DL_TEXT + "; η ≠ 0; β₁ = 0; 0 < β₂ < 1; ε > 0. Then the "
                "conclusions of `adam_relu_t_steps_limit` hold with no atom hypothesis: with β₁ = 0, Adam's update of a "
                "history whose newest entry is a is a/(√(D + δa²) + ε) (D ≥ 0, δ > 0 depend on the earlier entries), "
@@ -180,7 +183,7 @@ ADAM_RELU_T_STEPS_LIMIT_BETA0 = Claim(
 ADAM_RELU_LOGISTIC_BETA0 = Claim(
     name="adam_relu_logistic_beta0",
     used_by=("the β₁ = 0 relu limit with the logistic loss, stated with no hypothesis beyond the hyperparameter "
-             "ranges (η ≠ 0, 0 < β₂ < 1, ε > 0)"),
+             "ranges (η ≠ 0, 0 < β₂ < 1, ε > 0; ℓ' never 0 gives ℓ'(f*_t) ≠ 0)"),
     statement=(_NET + " Instance of `adam_relu_t_steps_limit_beta0` with ℓ(f) = log(1 + e^(−f)), ℓ' = `GenX.dlogistic` "
                "(Lipschitz, never 0: ℓ'(f) = −(1 + e^f)⁻¹ < 0) and β₁ = 0. Hypotheses: η ≠ 0, 0 < β₂ < 1, ε > 0. "
                "Conclusions as in `adam_relu_t_steps_limit_beta0`. " + _CONCL_TEXT),
@@ -198,7 +201,7 @@ ADAM_RELU_NULL_H1 = Claim(
     name="adam_relu_null_h1",
     used_by=("discharges the no-atom hypothesis of `adam_relu_t_steps_limit` (the h1 half of `KinksOK`) for every "
              "0 ≤ β₁ < 1, i.e. Adam with momentum; with `adam_relu_null_h2` (h2 half) it makes "
-             "`adam_relu_t_steps_limit_momentum` hypothesis-free"),
+             "`adam_relu_t_steps_limit_momentum` free of atom hypotheses"),
     statement=(_NET + " Hypotheses: ℓ' Lipschitz and " + _DL_TEXT + ", η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. Then "
                "for every r ≤ T the limit first-layer pre-activation h1*_r of the ideal program of the constructed pair "
                "has no atom at 0: P(h1*_r = 0) = 0 under ξ ~ N(0, I_(K T)). Why momentum is harder than β₁ = 0: "
@@ -235,10 +238,10 @@ ADAM_RELU_T_STEPS_LIMIT_MOMENTUM = Claim(
     name="adam_relu_t_steps_limit_momentum",
     used_by=("validation (tests/test_claims_adam_relu.py): the infinite-width limit of T executed μP Adam steps "
              "WITH momentum (any 0 ≤ β₁ < 1, e.g. the shipped default β₁ = 0.9) of the relu MLP exists and is the "
-             "ideal NETSOR⊤+ program's limit, with no hypothesis on the limit: Tensor Programs IVb for Adam with "
-             "a non-smooth activation, hyperparameter ranges only (and ℓ' Lipschitz, ℓ'(f*_t) ≠ 0)"),
+             "ideal NETSOR⊤+ program's limit, with no atom hypothesis: Tensor Programs IVb for Adam with "
+             "a non-smooth activation, hyperparameter ranges, ℓ' Lipschitz and ℓ'(f*_t) ≠ 0 (t < T)"),
     statement=(_NET + " Hypotheses: ℓ' Lipschitz and " + _DL_TEXT + "; η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; "
-               "ε > 0. No hypothesis on the limit: the no-atom condition of h1* is `adam_relu_null_h1`, that of h2* "
+               "ε > 0. No atom hypothesis (the remaining limit condition is ℓ'(f*_t) ≠ 0, t < T: automatic for ℓ' never 0, at T = 1 it is ℓ'(0) ≠ 0): the no-atom condition of h1* is `adam_relu_null_h1`, that of h2* "
                "is `adam_relu_null_h2`, the pair exists (`adam_relu_outer_pair`); "
                "this is `adam_relu_t_steps_limit` with its no-atom hypothesis discharged (and contains "
                "`adam_relu_t_steps_limit_beta0` as β₁ = 0). " + _CONCL_TEXT + _PROOF),
@@ -252,7 +255,7 @@ ADAM_RELU_T_STEPS_LIMIT_MOMENTUM = Claim(
 ADAM_RELU_LOGISTIC = Claim(
     name="adam_relu_logistic",
     used_by=("the relu Adam limit with momentum and the logistic loss, stated with no hypothesis beyond the "
-             "hyperparameter ranges (η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0)"),
+             "hyperparameter ranges (η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0; ℓ' never 0 gives ℓ'(f*_t) ≠ 0)"),
     statement=(_NET + " Instance of `adam_relu_t_steps_limit_momentum` with ℓ(f) = log(1 + e^(−f)), ℓ' = "
                "`GenX.dlogistic` (Lipschitz, never 0: ℓ'(f) = −(1 + e^f)⁻¹ < 0). Hypotheses: η ≠ 0, 0 ≤ β₁ < 1, "
                "0 < β₂ < 1, ε > 0 (e.g. the shipped β = (0.9, 0.999)). Conclusions as in "

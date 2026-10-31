@@ -389,10 +389,11 @@ theorem adam_net_avg_all_degrees_no_pivot (hc : Reg c) {D : ℕ} (sel : Fin D �
   adam_net_avg_all_degrees hc sel hsel (fun d h2 s hs => absurd hs (by rw [hk d h2]; exact Nat.not_lt_zero s)) p
 
 /-- **The executed Adam network, every degree, for a class of activations**: `Reg c`, η ≠ 0, act injective, act' never
-    0 and not constant, ℓ' never 0, 0 ≤ β₁ < 1 (`pivot_bI_star`: all transposed limit pivots are nonzero). -/
+    0 and not constant, ℓ' ≠ 0 at the limit outputs, 0 ≤ β₁ < 1 (`pivot_bI_star`: all transposed limit pivots are
+    nonzero). -/
 theorem adam_net_avg_all_degrees_class (hc : Reg c) (hη : c.η ≠ 0) (hinj : Function.Injective c.act)
-    (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ f, c.dl f ≠ 0)
-    (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T) (p : ℕ) :
+    (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2)
+    (hdl : ∀ t < T, c.dl (fLim c T (Fstar c T) (Gstar c T) t) ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T) (p : ℕ) :
     ConvDeg p (fun _ Ws i d => netQ c T Ws (sel d).1 (sel d).2 i)
       (fun ξ d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) :=
