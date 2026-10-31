@@ -123,10 +123,11 @@ lemma abs_sub_le_three (X Y W V : ℝ) : |X - V| ≤ |X - Y| + |Y - W| + |W - V|
         linarith
 
 variable {Z : (Fin j → ℝ) → Fin k → ℝ} {G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ}
+  {P : (n : ℕ) → Measure (Idx M n → ℝ)}
 
-/-- **Degree 1 plus weak empirical uniform integrability of the (p+1)-th powers gives degree p.** -/
+/-- **Degree 1 plus weak empirical uniform integrability of the (p+1)-th powers gives degree p** (any matrix laws). -/
 theorem convDeg_of_weakTailUI (hZ : ∀ c, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => Z ξ c) L p)
-    (h1 : ConvDeg 1 G Z) (p : ℕ) (hUI : WeakTailUI (p + 1) G) : ConvDeg p G Z := by
+    (h1 : ConvDeg 1 G Z P) (p : ℕ) (hUI : WeakTailUI (p + 1) G P) : ConvDeg p G Z P := by
   intro f L hf ε hε
   rw [ENNReal.tendsto_nhds_zero]
   intro δ hδ
@@ -148,7 +149,7 @@ theorem convDeg_of_weakTailUI (hZ : ∀ c, ∃ (L : ℝ) (p : ℕ), PseudoLipsch
   have hA := ENNReal.tendsto_nhds_zero.1
     (h1 (fun u => f (clip R u)) _ (pseudoLipschitz_clip hf hR0) (ε / 2) (by positivity)) (δ / 2)
     (ENNReal.half_pos hδ.ne')
-  have hB : ∀ᶠ n in atTop, matsLaw M n {Ws | η ≤ tailPow (p + 1) (R ^ (p + 1)) (G n Ws)} ≤ δ / 2 := by
+  have hB : ∀ᶠ n in atTop, P n {Ws | η ≤ tailPow (p + 1) (R ^ (p + 1)) (G n Ws)} ≤ δ / 2 := by
     filter_upwards [hR1] with n hn
     refine (measure_mono fun Ws (hw : η ≤ tailPow (p + 1) (R ^ (p + 1)) (G n Ws)) => ?_).trans hn
     exact (show η ≤ tailPow (p + 1) R1 (G n Ws) from hw.trans (tailPow_anti (p + 1) hRG _))
@@ -215,7 +216,7 @@ theorem convDeg_of_tailUI (hZ : ∀ c, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz 
 
 /-- A bounded 2q-th empirical moment gives (weak) uniform integrability of the q-th powers (Markov). -/
 lemma weakTailUI_of_bdd_moment {q : ℕ}
-    (hb : Stab.BddInProb (fun n Ws => (∑ i, ‖G n Ws i‖ ^ (2 * q)) / n)) : WeakTailUI q G := by
+    (hb : Stab.BddInProb (fun n Ws => (∑ i, ‖G n Ws i‖ ^ (2 * q)) / n) P) : WeakTailUI q G P := by
   intro η hη δ hδ
   obtain ⟨B, hB⟩ := hb δ hδ
   refine ⟨|B| / η + 1, ?_⟩

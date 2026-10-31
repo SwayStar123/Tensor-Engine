@@ -139,7 +139,7 @@ include ha hd hl
 theorem out_netLaw {t : ℕ} {L : ℝ} (h : ToConst (M := K T + 1) (fun _ Ws => NormAdam.outN c (run c (init c T Ws) t))
     L) : ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n => netLawD 2 n {θ | ε ≤ |NormAdam.outN c (run c (NormAdam.netState c θ) t) - L|}) atTop (𝓝 0) := by
-  refine netLaw_tendsto_cols (by unfold K; omega)
+  refine netLaw_tendsto_cols (by unfold K; omega) (matsLaw_readsNet _)
     (fun n θ => NormAdam.outN c (run c (NormAdam.netState c θ) t)) (fun n => ?_)
     (fun n θ z => out_replace_second c θ z t)
     (fun n Ws i k => aA c T Ws i k)
@@ -157,7 +157,7 @@ theorem avg_netLaw {D : ℕ} (sel : Fin D → Fin 6 × ℕ) {f : (Fin D → ℝ)
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n
       {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (NormAdam.netState c θ) (sel d).2) (sel d).1 i) / n - L|}) atTop
       (𝓝 0) :=
-  netLaw_tendsto_avg_cols (by unfold K; omega)
+  netLaw_tendsto_avg_cols (by unfold K; omega) (matsLaw_readsNet _)
     (fun n θ d i => stateQ c (run c (NormAdam.netState c θ) (sel d).2) (sel d).1 i)
     (fun n d i => measurable_stateQ c ha hd hl (sel d).2 (sel d).1 i)
     (fun n θ z => funext fun d => funext fun i => stateQ_replace_second c θ z (sel d).2 (sel d).1 i) hf

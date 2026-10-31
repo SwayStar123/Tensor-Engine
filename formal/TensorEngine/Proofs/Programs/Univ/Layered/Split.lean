@@ -1,6 +1,7 @@
 /- Splitting the matrix family of a layered program (task 41): `iidLaw μ M n` is the product of the law of the n × n
    iid array of block m (`blockLaw`, written as n iid rows) and the law of the other entries (`restLaw`), by the
-   measurable equivalence `splitEquiv` with inverse `join`. Gives the integral, lintegral and measure forms. -/
+   measurable equivalence `splitEquiv` with inverse `join`. The same holds with the other entries iid ρ
+   (`measurePreserving_split_mix`); the integral, lintegral and measure forms are for `iidLaw`. -/
 import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Programs.Univ.Defs
 
@@ -85,14 +86,26 @@ lemma measurePreserving_curry :
     rw [← Measure.infinitePi_eq_pi, blockLaw, rowLaw]
     simpa only [Measure.infinitePi_eq_pi] using Measure.infinitePi_map_curry (fun (_ : Fin n) (_ : Fin n) => μ)
 
-/-- `iidLaw` is the product of the law of block m and the law of the other entries. -/
-theorem measurePreserving_split (m : Fin M) :
-    MeasurePreserving (splitEquiv m) (iidLaw μ M n) ((blockLaw μ n).prod (restLaw μ M n m)) := by
+/-- Block m iid μ and the other entries iid ρ: the product of the law of block m and the law of the other entries. -/
+theorem measurePreserving_split_mix (ρ : Measure ℝ) [IsProbabilityMeasure ρ] (m : Fin M) :
+    MeasurePreserving (splitEquiv m) (prodLaw fun e : Idx M n => if e.1 = m then μ else ρ)
+      ((blockLaw μ n).prod (restLaw ρ M n m)) := by
   have hcongr := (measurePreserving_piCongrLeft (fun _ : {e : Idx M n // e.1 = m} => μ)
     (blockIdx m)).symm (MeasurableEquiv.piCongrLeft (fun _ => ℝ) (blockIdx m))
   have hblock := (measurePreserving_curry μ).comp hcongr
-  have hsplit := measurePreserving_piEquivPiSubtypeProd (fun _ : Idx M n => μ) (fun e => e.1 = m)
+  have hsplit := measurePreserving_piEquivPiSubtypeProd (fun e : Idx M n => if e.1 = m then μ else ρ)
+    (fun e => e.1 = m)
+  have h1 : (fun i : {e : Idx M n // e.1 = m} => if i.1.1 = m then μ else ρ) = fun _ => μ :=
+    funext fun i => by simp [i.2]
+  have h2 : (fun i : {e : Idx M n // ¬e.1 = m} => if i.1.1 = m then μ else ρ) = fun _ => ρ :=
+    funext fun i => by simp [i.2]
+  rw [h1, h2] at hsplit
   exact (hblock.prod (MeasurePreserving.id _)).comp hsplit
+
+/-- `iidLaw` is the product of the law of block m and the law of the other entries. -/
+theorem measurePreserving_split (m : Fin M) :
+    MeasurePreserving (splitEquiv m) (iidLaw μ M n) ((blockLaw μ n).prod (restLaw μ M n m)) := by
+  simpa [prodLaw, iidLaw] using measurePreserving_split_mix μ μ m
 
 variable {μ}
 
