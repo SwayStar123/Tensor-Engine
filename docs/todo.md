@@ -804,9 +804,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `docs/research/adam_clock_rule.md` (external response laws remain unverified). Prove the ordinary-exposure
        product limit under a vanishing-maximum hypothesis (the exact-log identity alone is trivial and not claimed).
     7. **Public transfer evidence.** CPU evidence on HF Llama and timm ViT is in (findings 2026-10-31). Open: one GPT
-       run at ≥ 2k width transferred from a small proxy, base constants tuned on the proxy; on ViT, which of the
-       engine's init and per-group lr makes it trail tuned SP at width 512 under matched policies (ε and matrix decay
-       do not), and whether that closes with training length; μP across the full sweeps has one seed (pre-registered budget drop; 3 seeds only at the width target).
+       run at ≥ 2k width transferred from a small proxy, base constants tuned on the proxy; whether ViT's per-role
+       constants (out ~2^4, write near frozen; task 42, findings 2026-10-31) hold with training length, and write's at
+       zero init; a check of the head's lr n^-1 (out's d 128 → 512 shift +0.71, seeds 0.67 / 0.68 / 0.19, null-fired:
+       re-derive its step and the ALIGNED reading behind it, then a coordinate check of the head's per-step logit change
+       before calling it a bug; hidden / vector / other's flagged shifts sit on flat curves); μP across the full sweeps has one seed (pre-registered budget drop; 3 seeds only at the width target).
        Batch and duration transfer are the weakest axes (P1.7's γ ≈ 0.36 vs ½), so state them as such in the docs
        until validated. Frontend items from that run:
        - depth-axis discovery on HF blocks: `repeated_blocks` traces a standalone decoder layer without inputs (FX and
@@ -1216,6 +1218,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 18. **O(1) constants.** Per-group constants matter (~0.05 nats; pre-fix). T11 (2026-10-05): no step-1 criterion explains
     the sweep's constants; the horizon compresses the embedding's to ~3 octaves (sweep 2.4) and not the vector class's.
     Need a theory that includes the long horizon (P0.7.6.1), or online estimation of a few per-group scalars.
+    ViT at 400 steps (task 42): out ~2^4 and write near frozen at widths 128 and 512 are worth 0.10-0.15 nats.
 20. Envelopes for init scales (sigma is still pinned to per-axis values).
 21. SOAP's spread: derived from the gradient covariance's spectral decay (2026-10-03, T7: `Rotated(decay=...)`,
     `gradient_spectrum`; spread = clip(2 (1 − a), 0, 1), asymptotic: over a 4x range of widths the apparent spread is a

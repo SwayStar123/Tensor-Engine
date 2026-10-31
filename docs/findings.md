@@ -465,6 +465,9 @@ before they are relied on.
     transfers along width and depth (four gates pass, three noise-limited, close to the limits); with no clipping and
     no 1-D decay the engine is within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds) and trails it
     on ViT, as μP does.
+  - That ViT gap is per-role base constants (task 42, pre-registered, 2026-10-31): each role's d 128 lr optimum, carried
+    to d 512 by the engine's exponents, closes 0.96 of it (1.635 vs tuned SP 1.632); out wants ~2^4 and write is best
+    near frozen at both widths. No exponent verdict survives the null role; out's shift is a lead. LLAMA_PENDING
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
   - SP drifts as theory predicts.
@@ -586,6 +589,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
+- [ViT per-role lr: the width-512 gap is per-role base constants that transfer; no exponent verdict survives the null role](findings_log.md#2026-10-31--vit-per-role-lr-the-width-512-gap-is-per-role-base-constants-that-transfer-no-exponent-verdict-survives-the-null-role)
 - [HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies](findings_log.md#2026-10-31--hf-llama-and-timm-vit-on-cpu-the-lr-optimum-transfers-at-width-512-the-engine-trails-tuned-sp-on-vit-even-with-matched-policies)
 - [Correction: the LoRA law is only identified as a squared-norm pushforward](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)
 - [Fixed-rank LoRA's first fixed-gradient change has squared-norm form](findings_log.md#2026-10-22--fixed-rank-loras-first-fixed-gradient-change-has-squared-norm-form)

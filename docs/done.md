@@ -1,4 +1,8 @@
 # Done
+- **Task 42: per-role lr diagnostic of the ViT gap (2026-10-31).** `experiments/hf_pergroup.py` (pre-registered,
+  tested in `tests/test_hf_pergroup.py`): graph-derived role lr multipliers at ViT widths 128 / 512 on #53's matched
+  setting, with #53's follow-up re-run as the baseline; the gap is per-role base constants that transfer (findings
+  2026-10-31). LLAMA_PENDING
 - **Task 35: CPU transfer evidence on HF models (2026-10-31).** `experiments/hf_transfer.py` (pre-registered,
   tested in `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT through the public API,
   widths 64-512 and depths 2-8 (386 runs), plus a matched-policy follow-up at width 512 (172 runs) and an ε / matrix-decay

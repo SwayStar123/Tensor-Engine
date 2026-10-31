@@ -3,6 +3,42 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-31 — ViT per-role lr: the width-512 gap is per-role base constants that transfer; no exponent verdict survives the null role
+
+`experiments/hf_pergroup.py`, pre-registered (`experiments/hf_pergroup_preregistration.md`; post hoc to #53, before
+its own runs), public API: #53's matched ViT setting (CIFAR-10, 400 steps, L 2, d 128 / 512, seeds 1-3). One
+graph-derived role's AdamW step (lr, and with it lr·wd) × 2^j, every other role at the engine's; base lr the
+engine's proxy optimum 2^-10. Phase A re-ran #53's matched follow-up on this box and agrees with it (engine-transfer
+1.720 ± 0.064, tuned SP 1.631 ± 0.035).
+
+| role | o(128) | o(512) | shift (per seed) | gain 128 / 512 | verdict |
+|---|---|---|---|---|---|
+| in | 0.23 | 0.44 | 0.21 (-0.03, 0.07, 0.00) | 0.0000 / 0.0000 | consistent (noise-limited) |
+| hidden | -0.57 | 0.36 | 0.93 (0.33, 1.01, 1.75) | 0.0023 / 0.0000 | exponent off (noise-limited, null fired) |
+| write | edge, best -5 | edge, best -7 | n/a | 0.0519 / 0.0607 | undetermined |
+| out | 4.03 | 4.74 | 0.71 (0.67, 0.68, 0.19) | 0.0823 / 0.0665 | exponent off (noise-limited, null fired) |
+| vector | 0.07 | -3.08 | -3.15 (-2.18, -3.21, -2.11) | 0.0000 / 0.0052 | exponent off (null fired) |
+| other (null) | 0.07 | -0.59 | -0.66 (-0.98, -0.48, -1.79) | 0.0000 / 0.0015 | exponent off (noise-limited) |
+
+(octaves of the multiplier; gain = val V(0) - V(best); only write and out are above the null's gain.)
+
+- Gap at d 512 (test, 3-seed mean ± range): engine 1.7203 ± 0.0746 vs tuned SP 1.6315 ± 0.0351. Every role at its
+  d 128 optimum, carried to d 512 by the engine's exponents (C_P): 1.6350 ± 0.0380, 0.960 of the gap closed (0.921,
+  1.007, 0.974 per seed). Registered reading: **per-role base constants, and they transfer**. At its own d 512
+  optima (C_T): 1.5742 ± 0.0899, below tuned SP in 3 of 3 seeds.
+- At d 128 there is no gap (engine 1.7633, tuned SP 1.7654), yet C_T gives 1.6627 (3 of 3 seeds below tuned SP): a
+  single lr leaves 0.10 at d 128 and 0.14-0.15 at d 512 (paired C_T − E), and tuned SP is not a ceiling.
+- Two roles carry it, the same way at both widths: out (head) wants ~2^4, write (attn.proj, mlp.fc2) is best near
+  frozen (V(j) flat from 2^-5 to the ±7 grid cap). Post hoc: V(j) per role, C_T − C_P (−0.046, −0.094, −0.042) and a
+  cross-process noise floor (same config, same seed: |Δval| ≤ 0.0084) are printed by `analyze`; every gain but
+  write's and out's is inside that floor.
+- The null role (head.bias) fired, so the four "exponent off" verdicts are uncalibrated. Each seed's optimum is
+  fitted around the pooled best, so on a flat role whose bests differ by ≥ 2 points every per-seed shift shares a sign
+  by construction (vector). out's +0.71 is the one curved, high-gain shift: a lead (todo 10.7), not a bug.
+- Limits: 400 steps (a quarter epoch, far below TP5.tex:626's minimum scale; per-role constants depend on horizon);
+  one-at-a-time optima; write's init is nonzero (L^-1 n^-½), so "frozen" means fixed random branches; init not probed.
+- Llama contrast: LLAMA_PENDING
+
 ## 2026-10-31 — HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies
 
 `experiments/hf_transfer.py`, pre-registered (`experiments/hf_transfer_preregistration.md`), public API only:
