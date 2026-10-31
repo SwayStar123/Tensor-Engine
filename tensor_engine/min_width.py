@@ -66,7 +66,7 @@ def min_widths(model, factor: float, delta: float, inputs: Mapping[str, Sequence
     predictions = {}
     out = {}
     for name, param in model.graph.params.items():
-        uses = [op for op in model.graph.ops if op.param is param]
+        uses = [op for op in model.graph.ops if op.param is not None and op.param.name == name]
         out[name] = {"init": _init(model, uses, factor, delta, stated, predictions)}
         rule = model.rules.get(name)
         for field in OPTIMIZER_FIELDS:
@@ -101,10 +101,10 @@ def _stated(model, inputs) -> dict[str, tuple[float, ...]]:
 
 
 def _init(model, uses, factor, delta, stated, predictions) -> MinWidth | Undetermined:
-    name = uses[0].param.name if uses else None
     if len(uses) != 1:
         return Undetermined("no op uses the parameter" if not uses else
-                            f"{name!r} is used by {len(uses)} ops: the later uses read the same matrix, not a fresh draw")
+                            f"{uses[0].param.name!r} is used by {len(uses)} ops: the later uses read the same matrix, "
+                            "not a fresh draw")
     (op,) = uses
     here = of(op).netsor(op, model.ctx)
     if isinstance(here, Identity) or (isinstance(here, MatMul) and here.std == 0):
@@ -138,21 +138,23 @@ def _chain(model, steps: list[Step], factor, delta, stated, predictions) -> MinW
                 acts.append((step, a))
             case Nonlin():
                 return Undetermined(f"{step.op.output.name!r}: a nonlinearity not applied to a matrix's output")
-    (first, mm), x = mats[0], mats[0][0].op.inputs[0]
+    x = steps[0].op.inputs[0]                                  # the graph input the chain starts at
     fns = {a.fn for _, a in acts}
     if len(fns) > 1:
         return Undetermined(f"the chain mixes activations {sorted(fns)}: the claim has one phi")
-    dims = mm.out_dims
+    for step, m in mats:
+        if not any(d.size.axes for d in m.out_dims):
+            return Undetermined(f"{step.op.output.name!r}: its output has no dim growing with width ({_names(m.out_dims)}):"
+                                " a mean over a fixed number of coordinates does not concentrate in n")
+    dims = mats[0][1].out_dims
     for step, m in mats[1:]:
         if m.out_dims != dims or m.fan_in_dims != dims:
             return Undetermined(f"{step.op.output.name!r}: not a square matrix on the width dims {_names(dims)}")
     scales = [mats[0][0].scale] + [mats[k][0].scale * acts[k - 1][0].scale for k in range(1, len(mats))]
     sigmas = [m.std * s * math.sqrt(m.fan_in) for (_, m), s in zip(mats, scales)]
-    if any(not math.isclose(s, sigmas[1], rel_tol=1e-12) for s in sigmas[2:]) or (
-            len(sigmas) > 1 and any(not math.isclose(s, sigmas[1], rel_tol=1e-12) for s in sigmas[1:])):
-        return Undetermined("the matrices after the first have different sigma "
-                            f"{[round(s, 12) for s in sigmas[1:]]}: the claim has one sigma for them")
-    problem = _grows(model, mats, is_lookup_input(x), dims)
+    if any(not math.isclose(s, sigmas[1], rel_tol=1e-12) for s in sigmas[2:]):
+        return Undetermined(f"the matrices after the first have different sigma {sigmas[1:]}: the claim has one for them")
+    problem = _grows(model, mats, is_lookup_input(mats[0][0].op.inputs[0]), dims)
     if problem is not None:
         return Undetermined(problem)
     classes = _classes(model, x, stated, predictions)
@@ -181,11 +183,11 @@ def _least(ok) -> int:
     hi = 1
     while not ok(hi):
         hi *= 2
-    lo = hi // 2
+    lo = hi // 2                                               # not ok(lo), unless hi = 1
     while hi - lo > 1:
         mid = (lo + hi) // 2
         lo, hi = (lo, mid) if ok(mid) else (mid, hi)
-    return hi if lo == 0 or not ok(lo) else lo
+    return hi
 
 
 def _grows(model, mats, selects: bool, dims) -> str | None:
@@ -214,9 +216,9 @@ def _classes(model, x, stated, predictions):
         values = list(stated[x.name])
     out = []
     for v in sorted(set(values)):
-        if v not in predictions:
-            predictions[v] = model.predicted_rms(1, inputs=None if v is None else {x.name: v})
-        out.append((values.count(v) / len(values), predictions[v]))
+        if (x.name, v) not in predictions:
+            predictions[x.name, v] = model.predicted_rms(1, inputs=None if v is None else {x.name: v})
+        out.append((values.count(v) / len(values), predictions[x.name, v]))
     return out
 
 
