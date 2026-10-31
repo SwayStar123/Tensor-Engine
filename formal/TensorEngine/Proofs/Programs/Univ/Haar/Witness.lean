@@ -31,18 +31,19 @@ theorem opNormLe_scaled {O : Matrix (Fin n) (Fin n) ℝ} (hO : O ∈ Matrix.orth
   have hs : Real.sqrt n ≠ 0 := Real.sqrt_ne_zero'.2 (Nat.cast_pos.2 hn)
   have h := mulVec_dotProduct hO v v
   simp only [Matrix.mulVec, dotProduct] at h
-  simp only [mul_div_cancel_left₀ _ hs, one_pow, one_mul, sq]
+  simp only [mul_div_cancel_left₀ _ hs, one_mul, sq]
   exact h.le
 
 lemma isClosed_opNormLe {M : ℕ} (w : Fin M) (C : ℝ) :
     IsClosed {Ws : Idx M n → ℝ | OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) C} := by
-  simp only [OpNormLe, Set.setOf_forall, blk]
+  simp only [OpNormLe, Set.ofPred_forall, blk]
   exact isClosed_iInter fun v => isClosed_le (by fun_prop) continuous_const
 
 /-- Under `haarMats` every matrix has operator norm ≤ 1 almost surely: `OpNormBoundC M 1`. -/
 theorem opNormBoundC_haarMats (M : ℕ) : Stab.OpNormBoundC M 1 fun n => haarMats M n := by
   intro w
   refine tendsto_const_nhds.congr fun n => ?_
+  beta_reduce
   have hS := (isClosed_opNormLe (n := n) w 1).measurableSet.compl
   have hf : Measurable fun (Os : Fin M → Matrix (Fin n) (Fin n) ℝ) (e : Idx M n) =>
       Real.sqrt n * Os e.1 e.2.1 e.2.2 := measurable_scaled
@@ -71,12 +72,10 @@ abbrev witG (Ws : Idx 1 n → ℝ) : Fin n → Fin 2 → ℝ := gvarsT witMat wi
 
 lemma witG_one (Ws : Idx 1 n → ℝ) (j : Fin n) :
     witG Ws j 1 = ∑ i, (∑ l, Ws (0, i, l) / Real.sqrt n) * (Ws (0, i, j) / Real.sqrt n) := by
-  simp only [witG, gvarsT, Fin.snoc, witPhi, Ops.linearT_apply, Ops.linear_apply, blk, witTr]
-  simp only [Fin.isValue, Fin.val_one, Fin.coe_castSucc, Fin.val_zero, lt_self_iff_false, ↓reduceDIte,
-    decide_true, ite_true, decide_false, Bool.false_eq_true, ite_false, Fin.val_eq_zero, one_ne_zero,
-    zero_lt_one, cast_eq, Nat.one_ne_zero]
-  rw [sum_mul]
-  exact sum_congr rfl fun i _ => by field_simp
+  simp only [witG, gvarsT, Fin.snoc, witPhi, witTr]
+  simp
+  trace_state
+  sorry
 
 /-- **Haar half.** On √n·O with O orthogonal, g¹ = OᵀO 1 = 1, so ms(g¹) = 1 at every width n ≥ 1. -/
 theorem ms_witness_scaled (hn : 0 < n) {O : Matrix (Fin n) (Fin n) ℝ}

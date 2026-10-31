@@ -229,6 +229,81 @@ theorem lintegral_cubic_le (hn : 1 ≤ n) (hF : ContDiff ℝ ∞ F) (hν : ∀ e
       rw [← ENNReal.ofReal_add ?_ (by positivity), add_div]
       exact div_nonneg (le_trans (integral_nonneg fun x => by positivity) (hρ.mom 6).2) (by positivity)
 
+/-- Integrating θ out as well: `E cubicInt ≤ (m 6 + C) / (2n)` under the law with entry κ replaced by ρ. -/
+theorem lintegral_cubicInt_le (hn : 1 ≤ n) (hF : ContDiff ℝ ∞ F) (hν : ∀ e, InClass m (ν e)) {ρ : Measure ℝ}
+    (hρ : InClass m ρ) (κ : Idx M n) :
+    ∫⁻ W, cubicInt κ (spd [κ, κ, κ] F) W ∂prodLaw (Function.update ν κ ρ)
+      ≤ ENNReal.ofReal ((m 6 + C) / (2 * n)) := by
+  have := fun e => (hν e).prob
+  have := hρ.prob
+  have hSc : Continuous (spd [κ, κ, κ] F) := (hF.spd _).continuous
+  have hmeas : Measurable (Function.uncurry fun (W : Idx M n → ℝ) (θ : ℝ) =>
+      ENNReal.ofReal (cubic κ (spd [κ, κ, κ] F) θ W)) :=
+    ENNReal.measurable_ofReal.comp ((continuous_cubic hSc κ).comp continuous_swap).measurable
+  unfold cubicInt
+  rw [lintegral_lintegral_swap hmeas.aemeasurable]
+  calc _ ≤ ∫⁻ _ in Set.Ioc (0 : ℝ) 1, ENNReal.ofReal ((m 6 + C) / (2 * n)) :=
+        setLIntegral_mono' measurableSet_Ioc fun θ hθ =>
+          lintegral_cubic_le hcubic hn hF hν hρ κ ⟨hθ.1.le, hθ.2⟩
+    _ = _ := by simp [setLIntegral_const]
+
+/-- Swapping the law of entry κ from γ to μ (both standardised, in the class) changes `E F` by `O(n^{-5/2})`. -/
+theorem swap_step (hn : 1 ≤ n) (hF : ContDiff ℝ ∞ F) {B : ℝ} (hB : ∀ W, |F W| ≤ B) {μ γ : Measure ℝ}
+    (hμ : InClass m μ) (hγ : InClass m γ) (hμv : ∫ x, x ^ 2 ∂μ = 1) (hγv : ∫ x, x ^ 2 ∂γ = 1)
+    (hν : ∀ e, InClass m (ν e)) (κ : Idx M n) :
+    |∫ W, F W ∂prodLaw (Function.update ν κ μ) - ∫ W, F W ∂prodLaw (Function.update ν κ γ)|
+      ≤ (m 6 + C) / (2 * (n ^ 2 * Real.sqrt n)) := by
+  have hn0 : (0 : ℝ) < n := Nat.cast_pos.2 hn
+  have hs : 0 < Real.sqrt n := Real.sqrt_pos.2 hn0
+  have hC0 := nonneg_of_cubic hcubic hn hν κ
+  have hm6 : 0 ≤ m 6 := le_trans (integral_nonneg fun x => by positivity) (hμ.mom 6).2
+  have := fun e => (hν e).prob
+  have := hμ.prob
+  have := hγ.prob
+  have hSc : Continuous (spd [κ, κ, κ] F) := (hF.spd _).continuous
+  have hFi : ∀ (ρ : Measure ℝ) [IsProbabilityMeasure ρ], Integrable F (prodLaw (Function.update ν κ ρ)) :=
+    fun ρ _ => Integrable.of_bound hF.continuous.aestronglyMeasurable B (ae_of_all _ fun W => by simpa using hB W)
+  have hint : ∀ (ρ : Measure ℝ) [IsProbabilityMeasure ρ],
+      Integrable (fun W => ∫ x, F (Function.update W κ x) ∂ρ) (prodLaw ν) := fun ρ _ =>
+    ((measurePreserving_update ν κ ρ).integrable_comp_of_integrable (hFi ρ)).integral_prod_left
+  have hG : ∀ ρ : Measure ℝ, Measurable fun W : Idx M n → ℝ =>
+      ∫⁻ x, cubicInt κ (spd [κ, κ, κ] F) (Function.update W κ x) ∂ρ := fun ρ =>
+    Measurable.lintegral_prod_right' (f := fun p : (Idx M n → ℝ) × ℝ =>
+      cubicInt κ (spd [κ, κ, κ] F) (Function.update p.1 κ p.2))
+      ((measurable_cubicInt hSc κ).comp measurable_update')
+  have hGint : ∀ {ρ : Measure ℝ}, InClass m ρ → ∫⁻ W, ∫⁻ x, cubicInt κ (spd [κ, κ, κ] F)
+      (Function.update W κ x) ∂ρ ∂prodLaw ν ≤ ENNReal.ofReal ((m 6 + C) / (2 * n)) := fun {ρ} hρ => by
+    have := hρ.prob
+    rw [← lintegral_update (measurable_cubicInt hSc κ)]
+    exact lintegral_cubicInt_le hcubic hn hF hν hρ κ
+  have hK : 0 ≤ (m 6 + C) / (2 * (n ^ 2 * Real.sqrt n)) := by positivity
+  rw [integral_update (hFi μ), integral_update (hFi γ), ← integral_sub (hint μ) (hint γ),
+    ← ENNReal.ofReal_le_ofReal_iff hK]
+  calc _ ≤ ENNReal.ofReal (∫⁻ W, ENNReal.ofReal ‖∫ x, F (Function.update W κ x) ∂μ
+          - ∫ x, F (Function.update W κ x) ∂γ‖ ∂prodLaw ν).toReal :=
+        ENNReal.ofReal_le_ofReal (by simpa using norm_integral_le_lintegral_norm
+          fun W => ∫ x, F (Function.update W κ x) ∂μ - ∫ x, F (Function.update W κ x) ∂γ)
+    _ ≤ ∫⁻ W, ENNReal.ofReal ‖∫ x, F (Function.update W κ x) ∂μ - ∫ x, F (Function.update W κ x) ∂γ‖
+          ∂prodLaw ν := ENNReal.ofReal_toReal_le
+    _ ≤ ∫⁻ W, ENNReal.ofReal (1 / (2 * Real.sqrt n ^ 3))
+          * (∫⁻ x, cubicInt κ (spd [κ, κ, κ] F) (Function.update W κ x) ∂μ
+            + ∫⁻ x, cubicInt κ (spd [κ, κ, κ] F) (Function.update W κ x) ∂γ) ∂prodLaw ν :=
+        lintegral_mono fun W => by simpa using abs_sub_integral_le hn hF hB hμ hγ hμv hγv κ W
+    _ = ENNReal.ofReal (1 / (2 * Real.sqrt n ^ 3)) * (∫⁻ W, ∫⁻ x, cubicInt κ (spd [κ, κ, κ] F)
+          (Function.update W κ x) ∂μ ∂prodLaw ν
+          + ∫⁻ W, ∫⁻ x, cubicInt κ (spd [κ, κ, κ] F) (Function.update W κ x) ∂γ ∂prodLaw ν) := by
+        rw [lintegral_const_mul' _ _ ENNReal.ofReal_ne_top, lintegral_add_left (hG μ)]
+    _ ≤ ENNReal.ofReal (1 / (2 * Real.sqrt n ^ 3))
+          * (ENNReal.ofReal ((m 6 + C) / (2 * n)) + ENNReal.ofReal ((m 6 + C) / (2 * n))) := by
+        gcongr
+        · exact hGint hμ
+        · exact hGint hγ
+    _ = _ := by
+      rw [← ENNReal.ofReal_add (by positivity) (by positivity), ← ENNReal.ofReal_mul (by positivity)]
+      congr 1
+      field_simp
+      ring
+
 end Step
 
 end TensorEngine.Programs.Univ
