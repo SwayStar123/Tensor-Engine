@@ -133,9 +133,11 @@ theorem couple_mem_orthogonalGroup : couple A X ∈ Matrix.orthogonalGroup (Fin 
   ext k k'
   have h := inner_couple X hA (EuclideanSpace.single k 1) (EuclideanSpace.single k' 1)
   rw [EuclideanSpace.inner_single_left, PiLp.single_apply] at h
-  rw [Matrix.mul_apply, Matrix.one_apply]
-  trace_state
-  sorry
+  rw [map_one, one_mul] at h
+  rw [Matrix.mul_apply, Matrix.one_apply, ← h]
+  simp only [Matrix.toLpLin_apply, PiLp.inner_apply, RCLike.inner_apply, conj_trivial, Matrix.transpose_apply,
+    EuclideanSpace.single, PiLp.ofLp_single, Matrix.mulVec_single_one, Matrix.col_apply]
+  exact sum_congr rfl fun i _ => mul_comm _ _
 
 omit hA
 
@@ -171,25 +173,40 @@ lemma measurable_gramSchmidtNormed {Ω ι : Type*} [MeasurableSpace Ω] [LinearO
   have := measurable_gramSchmidt hf i
   exact (this.norm.inv).smul this
 
-lemma measurable_couple : Measurable fun p : Matrix (Fin n) (Fin n) ℝ × (Fin K → E n) => couple p.1 p.2 := by
+section Measurable
+
+/-- The pairs (matrix, inputs). -/
+local notation "Pair" => Matrix (Fin n) (Fin n) ℝ × (Fin K → E n)
+
+lemma measurable_adapted (j : Fin (K + n)) : Measurable fun p : Pair => adapted p.2 j := by
   have hfam : ∀ j, Measurable fun X : Fin K → E n => fam X j := fun j => by
     refine Fin.addCases (fun k => ?_) (fun i => ?_) j
     · simpa [fam] using measurable_pi_apply k
     · simp [fam]
-  have hu : ∀ j, Measurable fun p : Matrix (Fin n) (Fin n) ℝ × (Fin K → E n) => adapted p.2 j := fun j =>
-    (measurable_gramSchmidtNormed hfam j).comp measurable_snd
-  have hentry : ∀ i k, Measurable fun p : Matrix (Fin n) (Fin n) ℝ × (Fin K → E n) => p.1 i k := fun i k =>
+  exact (measurable_gramSchmidtNormed hfam j).comp measurable_snd
+
+lemma measurable_images (j : Fin (K + n)) : Measurable fun p : Pair => images p.1 p.2 j := by
+  refine measurable_of_coord fun i => ?_
+  have hentry : ∀ k, Measurable fun p : Pair => p.1 i k := fun k =>
     (show Measurable fun A : Matrix (Fin n) (Fin n) ℝ => A i k from
       (measurable_pi_apply k).comp (measurable_pi_apply i)).comp measurable_fst
-  have himg : ∀ j, Measurable fun p : Matrix (Fin n) (Fin n) ℝ × (Fin K → E n) => images p.1 p.2 j := fun j =>
-    measurable_of_coord fun i => by
-      simp only [images, Matrix.toLpLin_apply, Matrix.mulVec, dotProduct]
-      exact Finset.measurable_sum _ fun k _ => (hentry i k).mul (measurable_coord (hu j) k)
-  have hg : ∀ j, Measurable fun p : Matrix (Fin n) (Fin n) ℝ × (Fin K → E n) => gsImages p.1 p.2 j :=
-    measurable_gramSchmidtNormed himg
+  simp only [images, Matrix.toLpLin_apply, Matrix.mulVec, dotProduct]
+  exact Finset.measurable_sum _ fun k _ => (hentry k).mul (measurable_coord (measurable_adapted j) k)
+
+lemma measurable_gsImages (j : Fin (K + n)) : Measurable fun p : Pair => gsImages p.1 p.2 j :=
+  measurable_gramSchmidtNormed measurable_images j
+
+lemma measurable_couple : Measurable fun p : Pair => couple p.1 p.2 := by
   refine measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun k => ?_
   simp only [couple, Matrix.of_apply]
-  exact Finset.measurable_sum _ fun j _ => (measurable_coord (hg j) i).mul (measurable_coord (hu j) k)
+  exact Finset.measurable_sum _ fun j _ =>
+    (measurable_coord (measurable_gsImages j) i).mul (measurable_coord (measurable_adapted j) k)
+
+lemma measurable_gsDefect (c : ℝ) : Measurable fun p : Pair => gsDefect c p.1 p.2 :=
+  Finset.measurable_sum _ fun j _ =>
+    ((measurable_gsImages (Fin.castAdd n j)).sub ((measurable_images (Fin.castAdd n j)).const_smul c)).norm.pow_const 2
+
+end Measurable
 
 /-- **The coupled matrix is Haar.** For any inputs X, the law of `couple A X` under a Gaussian A is `haarLaw n`. -/
 theorem map_couple : (gaussMat n).map (couple · X) = haarLaw n := by
@@ -198,7 +215,6 @@ theorem map_couple : (gaussMat n).map (couple · X) = haarLaw n := by
     have h2 : Measurable fun A : Matrix (Fin n) (Fin n) ℝ => (A, X) := measurable_id.prodMk measurable_const
     have h3 := h1.comp h2
     exact h3
-  have := isProbabilityMeasure_map (μ := gaussMat n) hm.aemeasurable
   refine eq_haarLaw ((ae_map_iff hm.aemeasurable measurableSet_orthogonalGroup).2 ?_) fun U hU => ?_
   · filter_upwards [gramSchmidt_cols_ne_zero_ae n] with A hA
     exact couple_mem_orthogonalGroup X (injective_of_gramSchmidt_ne_zero hA)

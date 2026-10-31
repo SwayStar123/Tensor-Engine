@@ -175,7 +175,8 @@ theorem PolySmooth.comp_restr {k a : ℕ} {f : (Fin a → ℝ) → ℝ} (hf : Po
         ContinuousMultilinearMap.norm_compContinuousLinearMap_le _ _
     _ ≤ ‖iteratedFDeriv ℝ r f (restrL h u)‖ * 1 := by
         gcongr
-        exact Finset.prod_le_one (fun _ _ => norm_nonneg _) fun _ _ => restrL_norm_le h
+        rw [Finset.prod_const, Finset.card_univ, Fintype.card_fin]
+        exact pow_le_one₀ (norm_nonneg _) (restrL_norm_le h)
     _ ≤ C * (1 + ‖u‖) ^ p := by
         rw [mul_one]
         refine (hb _).trans ?_
@@ -187,6 +188,8 @@ theorem polySmooth_of_hasCompactSupport {k : ℕ} {f : (Fin k → ℝ) → ℝ} 
   refine polySmooth_of_polyB hf fun r => ?_
   obtain ⟨C, hC⟩ := (hf.continuous_iteratedFDeriv (m := r) (by simp)).norm.bounded_above_of_compact_support
     (hc.iteratedFDeriv r).norm
-  exact ⟨max C 0, 0, le_max_right _ _, fun u => by simpa using (hC u).trans (le_max_left _ _)⟩
+  exact ⟨max C 0, 0, le_max_right _ _, fun u => by
+    rw [pow_zero, mul_one]
+    exact (by simpa using hC u : ‖iteratedFDeriv ℝ r f u‖ ≤ C).trans (le_max_left _ _)⟩
 
 end TensorEngine.Programs.Univ
