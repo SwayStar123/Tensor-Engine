@@ -225,7 +225,8 @@ masks without a derivable visibility law reject. First-step constants read the v
 single-part fixed mask: rectangular causal, unequal-length and windowed attention match the executed signals as square
 attention does (findings 2026-10-29); other masks reject (todo, "O(1) constants from the limit" item 5). In square
 attention (checked executed at width 8, T = 4 and 8, causal and unmasked, Adam) the query and key gradients' position
-covariances are the softmax score rows' second moments (stated row law), not the query-axis loss kernel. Open:
+covariances are the softmax score rows' second moments (stated row law; exact under it for any values' covariance,
+with constant keys and per-row score RMS), not the query-axis loss kernel. Open:
 correlated operands (lookups, a second layer: the query side and W_v); W_q's between-sequence part at a skewed law, a
 1/width term (0.10 at width 8); T = 16 degrades (pinned: W_q / W_v RMS 0.764 / 0.777; W_v's between-sequence kernel 22%
 off at a skewed law); W_q's RMS is low at every T (0.85 / 0.80 / 0.764 at T = 4 / 8 / 16, its trend not resolved at 3

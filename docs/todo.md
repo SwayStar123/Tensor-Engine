@@ -754,8 +754,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        score kurtosis 7.0 against the engine's Gaussian 3, which a fan-in-derived scale mixture would give but which also
        changes every forward attention moment; ~5 points unexplained); W_q's RMS is low at every T (0.85 / 0.80 /
        0.764 at T = 4 / 8 / 16; trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.777; the T = 8
-       values are pinned, as are T = 16's, with W_v's between-sequence kernel there 22% off at a skewed law); the key
-       side's same-row term beta Pi V Pi is exact only at uniform weights or exchangeable values (16% at score RMS 3);
+       values are pinned, as are T = 16's, with W_v's between-sequence kernel there 22% off at a skewed law);
        `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured first-step gains
        of these projections; Muon's single-draw step constants are noise-dominated at small K (mlp,
        T = 3, skewed law: W_h1's gain 2.42 or 3.55 with another fixed-seed stream of `use_kernels.draw`), so they need

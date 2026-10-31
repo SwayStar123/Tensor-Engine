@@ -1,6 +1,9 @@
 """softmax: attention weights over the implicit key positions (``keys`` of them), with a ``mask``."""
 from __future__ import annotations
 
+import itertools
+import math
+import string
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 
@@ -22,15 +25,14 @@ VISIBLE = Need(Attr("keys"), "attrs[keys]")
 SCORE_ROWS = Stated(
     "independent score rows",
     "first-step covariances of a softmax score gradient's operand gradients (`ScoreRows`): each row's scores i.i.d. "
-    "Gaussian at the predicted score RMS over its visible keys (a single-part fixed mask; queries and keys exchangeable "
-    "across positions), rows independent across queries and sequences (the self-attended score q_t . k_t is not exchangeable "
-    "with the others); the output gradient dO independent of the values and the weights (a random "
-    "readout at the first step); the score gradient independent of the queries and keys it multiplies; no between-sequence "
-    "part. The key side reads the values' position covariance V (its same-row term beta Pi V Pi is exact at uniform weights "
-    "or exchangeable values; 16% off at score RMS 3 for a tested non-exchangeable V); the query side takes keys and values "
-    "independent across positions (correlated ones need the law of their shared realised correlations). Executed "
-    "per-entry RMS within 20% on a dense input, a 4-token lookup and a second attention layer at width 8 and T = 4; it "
-    "degrades with T (W_q 0.76, W_v 0.78 at T = 16)")
+    "Gaussian at the row's predicted score RMS over its visible keys, except constant keys (a zero key: score exactly 0) "
+    "(a single-part fixed mask; queries and keys exchangeable across positions), rows independent across queries and "
+    "sequences (the self-attended score q_t . k_t is not exchangeable with the others); the output gradient dO independent "
+    "of the values and the weights (a random readout at the first step); the score gradient independent of the queries and "
+    "keys it multiplies; no between-sequence part. The key side reads the values' position covariance V (exact for any V "
+    "under this law); the query side takes keys and values independent across positions (correlated ones need the law of "
+    "their shared realised correlations). Executed per-entry RMS within 20% on a dense input, a 4-token lookup and a "
+    "second attention layer at width 8 and T = 4; it degrades with T (W_q 0.76, W_v 0.78 at T = 16)")
 
 
 class Softmax(Primitive):
@@ -191,90 +193,250 @@ def softmax(scores, mask: str = "causal"):
     raise ValueError(f"unknown softmax mask {mask!r}")
 
 
-def softmax_draws(keys: int, score_rms: float, samples: int = 20000) -> np.ndarray:
-    """Fixed-seed draws of softmax weights for i.i.d. Gaussian scores."""
-    s = np.random.default_rng(0).standard_normal((samples, keys)) * score_rms
-    p = np.exp(s - s.max(axis=1, keepdims=True))
-    return p / p.sum(axis=1, keepdims=True)
+SAMPLES = 20000         # fixed-seed draws per row composition
+DEGREE = 4              # the highest weight moment the row law reads (E[A V A] is quartic in the weights)
+
+
+def softmax_draws(gaussian: int, score_rms: float, constant: int = 0, sink: float | None = None,
+                  samples: int = SAMPLES) -> np.ndarray:
+    """Fixed-seed softmax weights of rows of ``gaussian`` i.i.d. N(0, score_rms^2) scores then ``constant`` zero scores,
+    a ``sink`` logit's weight dropped; one draw when the law is degenerate (score RMS 0)."""
+    s = np.random.default_rng(0).standard_normal((samples if score_rms > 0 else 1, gaussian)) * score_rms
+    s = np.concatenate([s, np.zeros((len(s), constant)), np.full((len(s), int(sink is not None)), sink or 0.0)], axis=1)
+    p = np.exp(s - s.max(axis=1, keepdims=True, initial=-np.inf))
+    return (p / p.sum(axis=1, keepdims=True))[:, :gaussian + constant]
+
+
+def _set_partitions(items: tuple):
+    """Every set partition of ``items``, as tuples of blocks."""
+    if not items:
+        yield ()
+        return
+    for rest in _set_partitions(items[1:]):
+        for i, block in enumerate(rest):
+            yield rest[:i] + ((items[0],) + block,) + rest[i + 1:]
+        yield ((items[0],),) + rest
+
+
+def _integer_partitions(n: int, largest: int | None = None):
+    """Every partition of ``n`` into parts, descending."""
+    if n == 0:
+        yield ()
+        return
+    for first in range(min(n, largest or n), 0, -1):
+        for rest in _integer_partitions(n - first, first):
+            yield (first,) + rest
+
+
+def _mobius(groups) -> int:
+    """mu(pi, sigma) on the partition lattice: prod over ``groups`` (the pi blocks each sigma block holds) of
+    (-1)^(k - 1) (k - 1)!, k the group's size."""
+    return math.prod((-1) ** (len(g) - 1) * math.factorial(len(g) - 1) for g in groups)
 
 
 @lru_cache(maxsize=None)
-def mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
-    """Expected sum of squared softmax weights for i.i.d. Gaussian scores."""
-    if keys == 1:
-        return 1.0
-    if score_rms < 1e-6:                    # uniform weights
-        return 1.0 / keys
-    return float((softmax_draws(keys, score_rms, samples) ** 2).sum(axis=1).mean())
+def row_moments(gaussian: int, constant: int, score_rms: float, sink: float | None = None,
+                samples: int = SAMPLES) -> dict:
+    """E[q_1^l_1 ... q_s^l_s c^e] up to degree `DEGREE`, keyed (l descending, e): q the weights of distinct Gaussian keys,
+    c the constant keys' common weight (equal scores); 0 where a row has fewer than s Gaussian keys or no constant key.
+    Symmetrised over the Gaussian keys through their power sums."""
+    p = softmax_draws(gaussian, score_rms, constant, sink, samples)
+    q, c = p[:, :gaussian], (p[:, gaussian] if constant else np.zeros(len(p)))
+    power = {k: (q ** k).sum(axis=1) for k in range(1, DEGREE + 1)}
+    table = {}
+    for degree in range(DEGREE + 1):
+        for e in range(degree + 1):
+            for parts in _integer_partitions(degree - e):
+                if len(parts) > gaussian:
+                    table[parts, e] = 0.0
+                    continue
+                # the sum over distinct keys from the power sums (Moebius inversion on the partition lattice)
+                distinct = sum(_mobius(tau) * math.prod(power[sum(parts[b] for b in block)] for block in tau)
+                               for tau in _set_partitions(tuple(range(len(parts)))))
+                table[parts, e] = float((c ** e * distinct).mean()) / math.perm(gaussian, len(parts))
+    return table
 
 
-def _backward_row_energy(keys: int, score_rms: float, row_energy) -> float:
-    """Score-gradient energy of one Gaussian-score softmax row of ``keys`` keys."""
-    if keys == 1:
-        return 0.0
-    if score_rms < 1e-6:
-        return float(row_energy(np.full(keys, 1.0 / keys)))
-    return float(row_energy(softmax_draws(keys, score_rms)).mean())
+def _pattern_coefficients(gaussian: int, constant: int, score_rms: float, sink: float | None) -> dict:
+    """kappa(sizes, e) = Sum_{pi <= sigma} mu(pi, sigma) m(pi, e) for sigma a partition of Gaussian positions into blocks of
+    ``sizes``: the weight `RowLaw.expect` gives the sum with sigma's equalities and no distinctness."""
+    m = row_moments(gaussian, constant, score_rms, sink)
+    return {(sizes, e): sum(_mobius(split) * m[tuple(sorted((len(b) for r in split for b in r), reverse=True)), e]
+                            for split in itertools.product(*(tuple(_set_partitions(tuple(range(s)))) for s in sizes)))
+            for sizes, e in m}
 
 
-@dataclass(frozen=True)
+@lru_cache(maxsize=None)
+def _mean_row_energy(gaussian: int, constant: int, score_rms: float, row_energy) -> float:
+    """``row_energy`` (the claim's E Sum dS^2 of fixed weights) averaged over the row law."""
+    return float(row_energy(softmax_draws(gaussian, score_rms, constant)).mean())
+
+
+def mean_sum_p2(keys: int, score_rms: float, constant: int = 0, sink: float | None = None,
+                samples: int = SAMPLES) -> float:
+    """E Sum p^2 over a row of ``keys`` Gaussian and ``constant`` constant keys (a ``sink``'s weight dropped)."""
+    m = row_moments(keys, constant, score_rms, sink, samples)
+    return keys * m[(2,), 0] + constant * m[(), 2]
+
+
+def _union(pairs):
+    """The representative of each letter once ``pairs`` of letters are merged."""
+    parent = {}
+
+    def find(x):
+        while parent.get(x, x) != x:
+            x = parent[x]
+        return x
+    for a, b in pairs:
+        parent[find(b)] = find(a)
+    return find
+
+
+@dataclass(frozen=True, eq=False)
+class RowLaw:
+    """Independent softmax rows over each query row's visible keys in two classes, each exchangeable: Gaussian keys (scores
+    i.i.d. N(0, score_rms_t^2)) and constant keys (score exactly 0, so one common weight); a sink logit's weight is
+    dropped. Every expectation is exact under this law given the moment tables (`row_moments`). Built by `row_law`."""
+    visible: np.ndarray             # (rows, keys) bool
+    score_rms: tuple                # per row
+    constant: np.ndarray            # (keys,) bool
+    sink: float | None = None
+
+    @cached_property
+    def compositions(self) -> tuple:
+        """(Gaussian keys, constant keys, score RMS) per row."""
+        gaussian = (self.visible & ~self.constant).sum(axis=1)
+        constant = (self.visible & self.constant).sum(axis=1)
+        return tuple(zip(map(int, gaussian), map(int, constant), self.score_rms))
+
+    @cached_property
+    def _masks(self) -> dict:
+        masks = {False: self.visible & ~self.constant, True: self.visible & self.constant}
+        return {key: mask.astype(float) for key, mask in masks.items() if mask.any()}
+
+    @cached_property
+    def _coefficients(self) -> dict:
+        tables = {row: _pattern_coefficients(*row, self.sink) for row in set(self.compositions)}
+        return {key: np.array([tables[row][key] for row in self.compositions]) for key in tables[self.compositions[0]]}
+
+    def _patterns(self, row: str, keys: str):
+        """Per class assignment of ``keys`` and partition sigma of its Gaussian positions: the einsum factors (coefficient,
+        class masks) and the letters sigma merges."""
+        for constant in itertools.product(list(self._masks), repeat=len(keys)):
+            gaussian = tuple(i for i, c in enumerate(constant) if not c)
+            for blocks in _set_partitions(gaussian):
+                sizes = tuple(sorted(map(len, blocks), reverse=True))
+                factors = [(self._coefficients[sizes, sum(constant)], row)]
+                factors += [(self._masks[False], row + keys[b[0]]) for b in blocks]
+                factors += [(self._masks[True], row + keys[i]) for i, c in enumerate(constant) if c]
+                yield factors, [(keys[b[0]], keys[i]) for b in blocks for i in b[1:]]
+
+    def expect(self, groups, operands, out: str) -> np.ndarray:
+        """Sum over the letters not in ``out`` of prod ``operands`` (array, einsum letters) times E[prod p]: each group
+        (row letter, key letters) is one row's weights at those keys, rows of different groups independent."""
+        total = 0.0
+        for patterns in itertools.product(*(self._patterns(row, keys) for row, keys in groups)):
+            find = _union([pair for _, merges in patterns for pair in merges])
+            ops = [(a, "".join(map(find, s))) for a, s in [*operands, *(f for factors, _ in patterns for f in factors)]]
+            size = {letter: a.shape[i] for a, s in ops for i, letter in enumerate(s)}
+            fresh = iter(sorted(set(string.ascii_letters) - set(size) - set(out)))
+            target = ""
+            for letter in map(find, out):           # a letter sigma merged into another output: its diagonal
+                if letter in target:
+                    new = next(fresh)
+                    ops.append((np.eye(size[letter]), letter + new))
+                    letter = new
+                target += letter
+            total = total + np.einsum(f"{','.join(s for _, s in ops)}->{target}", *(a for a, _ in ops), optimize=True)
+        return total
+
+    def across(self, left: str, right: str, operands, out: str) -> np.ndarray:
+        """`expect` over pairs of distinct rows t != u (letters t, u): ``left``'s weights in row t, ``right``'s in row u."""
+        return self.expect((("t", left), ("u", right)), [*operands, (1.0 - np.eye(len(self.visible)), "tu")], out)
+
+    def within(self, left: str, right: str, operands, out: str) -> np.ndarray:
+        """`across`'s t = u terms: one row's weights at ``left`` and ``right`` (u read as t)."""
+        same = str.maketrans("u", "t")
+        return self.expect((("t", left + right),), [(a, s.translate(same)) for a, s in operands], out.translate(same))
+
+    def pairs(self, left: str, right: str, operands, out: str) -> np.ndarray:
+        """`across` and `within`: every row pair."""
+        return self.across(left, right, operands, out) + self.within(left, right, operands, out)
+
+
+def row_law(visible: np.ndarray, score_rms, constant: np.ndarray | None = None, sink: float | None = None) -> RowLaw:
+    """The `RowLaw` of the (rows, keys) ``visible`` keys; ``score_rms`` a scalar or one per row, ``constant`` a bool per
+    key (True: score exactly 0) or None."""
+    visible = np.asarray(visible, dtype=bool)
+    if visible.ndim != 2:
+        raise ValueError(f"visible keys must be (rows, keys), not {visible.shape}")
+    rms = np.broadcast_to(np.asarray(score_rms, dtype=float), visible.shape[:1])
+    if not (np.isfinite(rms).all() and (rms >= 0).all()):
+        raise ValueError(f"score RMS {rms} must be finite and non-negative")
+    constant = np.zeros(visible.shape[1], dtype=bool) if constant is None else np.asarray(constant, dtype=bool)
+    if constant.shape != visible.shape[1:]:
+        raise ValueError(f"constant keys {constant.shape} against {visible.shape[1]} keys")
+    return RowLaw(visible, tuple(round(float(s), 3) for s in rms), constant, sink)
+
+
+# (A V A')_ij = Sum_ab A_ia V_ab A'_bj, A_ia = p_i delta_ia - p_i p_a: per term its sign, A's and A''s weights, V's letters
+_SANDWICH = ((1, "i", "j", "ij"), (-1, "i", "bj", "ib"), (-1, "ia", "j", "aj"), (1, "ia", "bj", "ab"))
+
+
+@dataclass(frozen=True, eq=False)
 class ScoreRows:
-    """Second moments of a score gradient dS_t = P_t (dP_t - <P_t, dP_t>) for dP_ts = dO_t . v_s: E[dS_t dS_t'^T] =
-    Lambda_tt' D_tt', D_tt = beta_t Pi_t V Pi_t and D_tt' = gamma_t gamma_t' Pi_t V Pi_t' (Pi_t: the centring projector on
-    row t's visible keys, V the values' position covariance; derivation, scope and assumptions: findings 2026-10-24 'The
-    score rows carry the values' position covariance', `SCORE_ROWS`). `query` and `source` cost O(T^3) per call."""
+    """Second moments of a score gradient dS_t = A_t dP_t (A_t = diag P_t - P_t P_t^T over row t's visible keys) for
+    dP_ts = dO_t . v_s: E[dS_t dS_u^T] = Lambda_tu D_tu, D_tt = E[A_t V A_t] and D_tu = E[A_t] V E[A_u] (V the values'
+    position covariance), exact under the row law (`RowLaw`, `SCORE_ROWS`; findings 2026-10-24)."""
     stated = SCORE_ROWS                 # the law it rests on (`StepContext.state`)
-    visible: np.ndarray                 # (queries, keys)
-    beta: np.ndarray
-    gamma: np.ndarray
+    law: RowLaw
+    energy: float                       # E Sum_k dS_k^2 per unit dP variance at Lambda = V = I, averaged over the rows
     values: np.ndarray | None = None    # V (None: independent values, the identity)
 
     @property
-    def energy(self) -> float:
-        """The position-averaged row energy E Sum_k dS_k^2 per unit dP variance: the scale of `query` and `source` at
-        Lambda = V = I."""
-        return float((self.beta * (self.visible.sum(axis=1) - 1)).mean())
+    def visible(self) -> np.ndarray:
+        return self.law.visible
 
-    @cached_property
-    def _coefficients(self) -> np.ndarray:
-        c = np.outer(self.gamma, self.gamma)
-        np.fill_diagonal(c, self.beta)
-        return c
+    def _across(self, v, operands, out):
+        """Sum over rows t != u of E[A_t] V E[A_u] against ``operands``."""
+        return sum(sign * self.law.across(a, b, [(v, s), *operands], out) for sign, a, b, s in _SANDWICH)
 
-    def query(self, weights: np.ndarray) -> np.ndarray:
-        """Cov(Sum_s dS_ts k_s, Sum_s dS_t's k_s) = weights_tt' tr(D_tt') for query-row correlation ``weights``, keys and
-        values independent across positions. Correlated ones are not read: the keys and the score gradient share each
+    def _within(self, v, operands, out):
+        """Sum over rows t of E[A_t V A_t] against ``operands``."""
+        return sum(sign * self.law.within(a, b, [(v, s), *operands], out) for sign, a, b, s in _SANDWICH)
+
+    def _traces(self, v, k):
+        """tr(D_tu K) for every row pair, D read at values' covariance ``v``."""
+        return self._across(v, [(k, "ji")], "tu") + self._within(v, [(k, "ji")], "tu")
+
+    def query(self, weights: np.ndarray, key_variance=None, value_variance=None) -> np.ndarray:
+        """Cov(Sum_s dS_ts k_s, Sum_s dS_us k_s) = weights_tu tr(D_tu K) for query-row correlation ``weights``, keys and
+        values independent across positions with per-position variances ``key_variance`` and ``value_variance`` (None:
+        ones; a zero key or value has 0). Correlated ones are not read: the keys and the score gradient share each
         position's input, so the covariance needs the law of its realised position correlations E[R o (Pi R Pi)], which the
         mean correlations V and K do not fix (executed: tr(Pi V Pi K) is 3x low on sharp-attention inputs; findings
         2026-10-24)."""
-        m = self.visible.astype(float)
-        n = m.sum(axis=1)
-        overlap = m @ m.T                                       # |A_t cap A_t'|
-        trace = overlap * (1 - 1 / n[None, :] - 1 / n[:, None] + overlap / np.outer(n, n))     # tr(Pi_t Pi_t')
-        return weights * self._coefficients * trace
+        ones = np.ones(self.visible.shape[1])
+        k, v = (np.diag(ones if x is None else np.asarray(x, dtype=float)) for x in (key_variance, value_variance))
+        return weights * self._traces(v, k)
 
     def source(self, weights: np.ndarray) -> np.ndarray:
-        """Sum_tt' weights_tt' D_tt': the key-axis covariance of Sum_t dS_ts q_t for weights Lambda o Q (Q: the queries'
+        """Sum_tu weights_tu D_tu: the key-axis covariance of Sum_t dS_ts q_t for weights Lambda o Q (Q: the queries'
         position covariance); a key no row sees gets exactly zero."""
-        m = self.visible.astype(float)
-        v = np.eye(m.shape[1]) if self.values is None else self.values
-        mean = m / m.sum(axis=1)[:, None]
-        w = weights * self._coefficients
-        mixed = ((m.T @ w) * (v @ mean.T)) @ m                  # Sum w_tt' 1_{A_t}(s) (V 1_{B_t'})_s 1_{B_t'}(s') / n_t'
-        return v * (m.T @ w @ m) - mixed - mixed.T + mean.T @ (w * (m @ v @ m.T)) @ mean
+        v = np.eye(self.visible.shape[1]) if self.values is None else self.values
+        return self._across(v, [(weights, "tu")], "ij") + self._within(v, [(weights, "tu")], "ij")
 
 
-def build_score_rows(visible: np.ndarray, score_rms: float, row_energy) -> ScoreRows | None:
-    """The `ScoreRows` of Gaussian-score softmax rows over the (queries, keys) ``visible`` keys; None if no row has two
-    visible keys."""
-    score_rms = round(score_rms, 3)
-    counts = visible.sum(axis=1)
+def build_score_rows(visible: np.ndarray, score_rms, row_energy, constant: np.ndarray | None = None) -> ScoreRows | None:
+    """The `ScoreRows` of `row_law`'s rows (``row_energy``: the claim's row energy of fixed weights); None if no row has
+    two visible keys."""
+    law = row_law(visible, score_rms, constant)
+    counts = law.visible.sum(axis=1)
+    if not counts.all():
+        raise ValueError(f"query row {np.flatnonzero(counts == 0)[0]} sees no key: its softmax row is undefined")
     if not (counts > 1).any():
         return None
-    rank = np.maximum(counts - 1, 1)
-    beta = np.array([_backward_row_energy(int(n), score_rms, row_energy) for n in counts]) / rank
-    gamma = np.array([1.0 - mean_sum_p2(int(n), score_rms) for n in counts]) / rank
-    return ScoreRows(visible, beta, gamma)
+    return ScoreRows(law, float(np.mean([_mean_row_energy(*row, row_energy) for row in law.compositions])))
 
 
 def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len: int) -> np.ndarray:

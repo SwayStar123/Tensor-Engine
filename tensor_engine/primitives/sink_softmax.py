@@ -19,8 +19,6 @@ do not cover.
 """
 from __future__ import annotations
 
-from functools import lru_cache
-
 from .. import provenance, rules
 from ..assumptions import SPREAD_ATTENTION
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION
@@ -235,13 +233,3 @@ def sink_softmax(scores, sink, causal: bool = False):
     slot = sink.reshape((1,) + tuple(lead) + (1, 1)).expand(scores.shape[:-1] + (1,))
     return torch.softmax(torch.cat([scores, slot], dim=-1), dim=-1)[..., :-1]
 
-
-@lru_cache(maxsize=None)
-def mean_visible_weight_energy(keys: int, score_rms: float, sink: float, samples: int = 20000) -> float:
-    """Expected squared energy of visible weights when a sink logit is in the denominator."""
-    import numpy as np
-    s = np.random.default_rng(0).standard_normal((samples, keys)) * score_rms
-    top = np.maximum(s.max(axis=1, keepdims=True), sink)
-    e = np.exp(s - top)
-    total = e.sum(axis=1, keepdims=True) + np.exp(sink - top)
-    return float(((e / total) ** 2).sum(axis=1).mean())

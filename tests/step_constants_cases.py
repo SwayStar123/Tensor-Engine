@@ -5,8 +5,10 @@ the shipped path (`GraphModel`, `EngineOptimizer`) in float64 at the same shape 
 explicit approximation-error budgets, not claims of a few-percent guarantee: the MLP gain tests allow 15% for Adam/Muon
 and 30% for SGD, plus three standard errors from their finite seed sample. Other fixtures state their bands locally.
 """
+import collections
 import dataclasses
 import functools
+import itertools
 import math
 
 import numpy as np
@@ -18,7 +20,6 @@ from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.geometry import HYPERP
 from tensor_engine.primitives import PRIMITIVES
-from tensor_engine.primitives import softmax as softmax_module
 from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.softmax import ScoreRows, build_score_rows
 from tensor_engine.step_constants import step_constants
@@ -377,40 +378,65 @@ def _centring(visible):
     return np.stack([np.diag(r) - np.outer(r, r) / r.sum() for r in m])
 
 
+def _row_tensors(visible, score_rms, constant):
+    """Per row, E p, E[p p], E[p p p] and E[p p p p] over the keys written out index tuple by index tuple from
+    `softmax.row_moments` (a tuple's moment: its Gaussian keys' multiplicities and its count of constant keys)."""
+    from tensor_engine.primitives.softmax import row_moments
+
+    rows, keys = visible.shape
+    out = [np.zeros((rows,) + (keys,) * r) for r in range(1, 5)]
+    for t in range(rows):
+        table = row_moments(int((visible[t] & ~constant).sum()), int((visible[t] & constant).sum()), score_rms)
+        for r, tensor in enumerate(out, 1):
+            for index in itertools.product(np.flatnonzero(visible[t]), repeat=r):
+                gaussian = collections.Counter(i for i in index if not constant[i])
+                tensor[(t, *index)] = table[tuple(sorted(gaussian.values(), reverse=True)), int(constant[list(index)].sum())]
+    return out
+
+
+def _dense_pairs(visible, score_rms, values, constant):
+    """D_tu (rows, rows, keys, keys) from `_row_tensors`: E[A_t V A_t] on the diagonal, E[A_t] V E[A_u] off it, for
+    A = diag(p) - p p^T."""
+    m1, m2, m3, m4 = _row_tensors(visible, score_rms, constant)
+    rows, keys = visible.shape
+    mean = np.einsum("ti,ij->tij", m1, np.eye(keys)) - m2
+    pair = np.einsum("tab,bc,ucd->tuad", mean, values, mean)
+    same = m2 * values - np.einsum("tijk,ik->tij", m3, values) - np.einsum("tijk,kj->tij", m3, values)
+    pair[np.arange(rows), np.arange(rows)] = same + np.einsum("tijkl,kl->tij", m4, values)
+    return pair
+
+
 @pytest.mark.parametrize("name", VISIBILITIES)
 def test_score_rows_are_the_centring_projectors_of_the_visible_keys(name):
-    """The algebra of `ScoreRows.query` / `source` given its beta, gamma and values' covariance V, against a dense reference:
-    D_tt = beta_t Pi_t V Pi_t, D_tt' = gamma_t gamma_t' Pi_t V Pi_t' (explicit projectors; the query side at V = K = I) for
-    a random row correlation (queries x queries), values' covariance (keys x keys) and queries' covariance; at uniform
-    weights a row of n keys gives the sum-zero block (n - 1) / n^3 (I - (11^T - I) / (n - 1)) on its keys (claim
-    SOFTMAX_BACKWARD_SECOND_MOMENT at P = 1/n) and gamma = 1 / n."""
+    """The algebra of `ScoreRows.query` / `source` (`RowLaw.expect`: Moebius-weighted sums over index patterns) against a
+    dense reference written out tuple by tuple from the same moment tables (`_dense_pairs`), with and without a constant
+    key, for a random row correlation, values' covariance V, queries' covariance and per-position key / value variances; at
+    uniform weights (every visible key, Gaussian or constant, at 1 / n) a row of n keys gives the sum-zero block
+    (n - 1) / n^3 (I - (11^T - I) / (n - 1)) (claim SOFTMAX_BACKWARD_SECOND_MOMENT at P = 1/n) and E[A_t] = Pi_t / n."""
     from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 
     visible = VISIBILITIES[name]
     queries, keys = visible.shape
     rng = np.random.default_rng(0)
     weights, values, query_cov = _covariance(rng, queries), _covariance(rng, keys), _covariance(rng, queries)
+    key_variance, value_variance = rng.uniform(0.5, 1.5, keys), rng.uniform(0.5, 1.5, keys)
     formula = SOFTMAX_BACKWARD_SECOND_MOMENT.formula
-    rows = build_score_rows(visible, 1.5, formula)
-    pi = _centring(rows.visible)
-
-    def pairs(v):
-        pair = np.einsum("t,u,tab,bc,ucd->tuad", rows.gamma, rows.gamma, pi, v, pi)
-        pair[np.arange(queries), np.arange(queries)] = rows.beta[:, None, None] * np.einsum("tab,bc,tcd->tad", pi, v, pi)
-        return pair
-    np.testing.assert_allclose(rows.query(weights), weights * np.einsum("tuaa->tu", pairs(np.eye(keys))), atol=1e-12)
-    with_values = dataclasses.replace(rows, values=values)
-    np.testing.assert_allclose(with_values.source(weights * query_cov),
-                               np.einsum("tu,tuac->ac", weights * query_cov, pairs(values)), atol=1e-12)
-    np.testing.assert_allclose(rows.source(weights), np.einsum("tu,tuac->ac", weights, pairs(np.eye(keys))), atol=1e-12)
-    uniform = build_score_rows(visible, 0.0, formula)
-    n = visible.sum(axis=1)
-    many = n > 1
-    np.testing.assert_allclose(uniform.gamma[many], 1 / n[many], atol=1e-12)
-    expected = sum((k - 1) / k ** 3 * (np.diag(r) - (np.outer(r, r) - np.diag(r)) / (k - 1))
-                   for r, k in zip(visible.astype(float), n) if k > 1)
-    np.testing.assert_allclose(uniform.source(np.eye(queries)), expected, atol=1e-12)
-    np.testing.assert_allclose(np.diag(uniform.query(np.eye(queries))), (n - 1) / n ** 2, atol=1e-12)
+    for constant in (np.zeros(keys, dtype=bool), np.arange(keys) == keys - 1):
+        rows = dataclasses.replace(build_score_rows(visible, 1.5, formula, constant), values=values)
+        traces = np.einsum("tuaa,a->tu", _dense_pairs(visible, 1.5, np.diag(value_variance), constant), key_variance)
+        np.testing.assert_allclose(rows.query(weights, key_variance, value_variance), weights * traces, atol=1e-12)
+        pairs = _dense_pairs(visible, 1.5, values, constant)
+        np.testing.assert_allclose(rows.source(weights * query_cov), np.einsum("tu,tuac->ac", weights * query_cov, pairs),
+                                   atol=1e-12)
+        uniform = build_score_rows(visible, 0.0, formula, constant)
+        n = visible.sum(axis=1)
+        pi = _centring(visible) / n[:, None, None]
+        expected = sum((k - 1) / k ** 3 * (np.diag(r) - (np.outer(r, r) - np.diag(r)) / (k - 1))
+                       for r, k in zip(visible.astype(float), n) if k > 1)
+        off = weights - np.diag(np.diag(weights))           # rows t != u only: E[A_t] V E[A_u] with V = I
+        np.testing.assert_allclose(uniform.source(off), np.einsum("tab,tu,ubc->ac", pi, off, pi), atol=1e-12)
+        np.testing.assert_allclose(uniform.source(np.eye(queries)), expected, atol=1e-12)
+        np.testing.assert_allclose(np.diag(uniform.query(np.eye(queries))), (n - 1) / n ** 2, atol=1e-12)
     assert build_score_rows(np.ones((1, 1), dtype=bool), 0.0, formula) is None     # one key per row: nothing flows back
 
 
@@ -425,11 +451,10 @@ def test_score_rows_match_the_softmax_backward_under_their_law(name):
     keys at -inf, as a keymask leaves them) under the stated law: Gaussian scores independent across query rows, weight
     gradients dP_ts = dO_t . v_s with dO's rows correlated by a non-equicorrelated Lambda. The query gradient
     Sum_s dS_ts k_s (independent keys and values, score RMS 2) has `ScoreRows.query`'s covariance; the key gradient
-    Sum_t dS_ts q_t (correlated queries) has `ScoreRows.source`'s where its same-row term beta Pi V Pi is exact: values
-    with a common part (exchangeable V) at score RMS 2, and a non-exchangeable V at uniform weights (at score RMS 3 its
-    off-diagonal part is 16% off: findings 2026-10-24). Diagonal and off-diagonal parts within 3% of their own norms; a
-    key no row sees gets exactly zero. This checks the algebra under the stated law, not executed attention, and guards
-    the cross-row term gamma."""
+    Sum_t dS_ts q_t (correlated queries) has `ScoreRows.source`'s for values with a common part (exchangeable V) at score
+    RMS 2 and a non-exchangeable V at uniform weights and at score RMS 3. Diagonal and off-diagonal parts within 3% of
+    their own norms; a key no row sees gets exactly zero. This checks the algebra under the stated law, not executed
+    attention, and guards the cross-row term."""
     from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
     from tensor_engine.primitives.softmax import softmax
     from tensor_engine.use_kernels import equicorrelated
@@ -458,7 +483,7 @@ def test_score_rows_match_the_softmax_backward_under_their_law(name):
                                    values=values)
     checks = [(torch.einsum("nts,nsc->ntc", score_gradient(2.0, np.eye(keys)),
                             torch.randn(n, keys, c, generator=gen, dtype=torch.float64)), rows(2.0).query(weights))]
-    for score_rms, values in ((2.0, equicorrelated(keys, 0.36)), (0.0, skewed_values)):
+    for score_rms, values in ((2.0, equicorrelated(keys, 0.36)), (0.0, skewed_values), (3.0, skewed_values)):
         dk = torch.einsum("nts,ntc->nsc", score_gradient(score_rms, values), correlated(query_cov, c))
         assert (dk[:, ~visible.any(axis=0)] == 0).all()
         checks.append((dk, rows(score_rms, values).source(weights * query_cov)))
@@ -671,15 +696,13 @@ def test_pins_the_open_t8_rms_deficit(name, recorded):
 
 
 SCORE_ROWS_SOURCE = ScoreRows.source        # the shipped laws, for mutants built on them
-BUILD_SCORE_ROWS = build_score_rows
+SCORE_ROWS_ACROSS = ScoreRows._across
 
 
 def _query_through_correlated_operands(rows, weights):
     """The rejected query law: the rows' covariance through the values' position covariance V and the keys' (taken equal to
-    V, both projections of one input), tr(Pi_t V Pi_t' V)."""
-    pi = _centring(rows.visible)
-    v = rows.values
-    return weights * rows._coefficients * np.einsum("tab,bc,ucd,da->tu", pi, v, pi, v)
+    V, both projections of one input), tr(D_tu K) at K = V."""
+    return weights * rows._traces(rows.values, rows.values)
 
 
 @pytest.mark.slow
@@ -787,17 +810,18 @@ def test_the_key_gradient_must_not_carry_the_query_axis_loss_kernel(monkeypatch)
         _assert_shared_matches_executed(law.coherence.shared, "W_k", SKEWED_TARGETS, False)
 
 
-def _without_cross_rows(*args):
-    rows = BUILD_SCORE_ROWS(*args)
-    return None if rows is None else dataclasses.replace(rows, gamma=0 * rows.gamma)
+def _without_cross_rows(rows, *args):
+    return 0 * SCORE_ROWS_ACROSS(rows, *args)
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name,module,function,mutant,data,case", [
-    ("W_v", "attend", "attend_value_covariance", lambda visible, rms, corr: np.array(corr), SKEWED_TARGETS, "T4"),
-    ("W_v", "attend", "attend_value_covariance", lambda visible, rms, corr: np.array(corr), None, "T4"),
-    ("W_v", "attend", "attend_between_sequence_covariance", lambda visible, corr: np.zeros(visible.shape[1:] * 2),
+    ("W_v", "attend", "attend_value_covariance", lambda visible, rms, corr, constant=None: np.array(corr),
      SKEWED_TARGETS, "T4"),
+    ("W_v", "attend", "attend_value_covariance", lambda visible, rms, corr, constant=None: np.array(corr),
+     None, "T4"),
+    ("W_v", "attend", "attend_between_sequence_covariance", lambda visible, rms, corr, constant=None:
+     np.zeros(visible.shape[1:] * 2), SKEWED_TARGETS, "T4"),
     ("W_k", "softmax", "ScoreRows.source", lambda rows, weights: _plain_sum_zero(len(weights)), SKEWED_TARGETS, "T4"),
     ("W_k", "softmax", "ScoreRows.source", lambda rows, weights: _plain_sum_zero(len(weights)), None, "T4"),
 ], ids=["value-identity-transport-skewed", "value-identity-transport-iid", "value-no-between-sequence",
@@ -821,11 +845,11 @@ def test_signal_kernel_mutants_fail_the_executed_comparison(monkeypatch, name, m
 @pytest.mark.slow
 @pytest.mark.parametrize("case", ["T8", "T16"])
 def test_the_query_sides_cross_row_term_is_resolved_executed(monkeypatch, case):
-    """Paired: at the skewed law the query side without its cross-row term (gamma = 0) is further from the executed
+    """Paired: at the skewed law the query side without its cross-row term (D_tu = 0, t != u) is further from the executed
     within-sequence covariance than the shipped rule by more than three jackknife standard errors (T = 8: 29% against
     11%; T = 16: 40% against 20%)."""
     shipped = _predict_case(case, SKEWED_TARGETS).params[("W_q", 0)].law.delta.uses.within
-    monkeypatch.setattr(softmax_module, "build_score_rows", _without_cross_rows)
+    monkeypatch.setattr(ScoreRows, "_across", _without_cross_rows)
     mutant = _predict_case(case, SKEWED_TARGETS).params[("W_q", 0)].law.delta.uses.within
     excess, error = _executed_signal_kernels("W_q", SKEWED_TARGETS, case=case)(
         lambda within, across: np.linalg.norm(mutant - within) - np.linalg.norm(shipped - within))
