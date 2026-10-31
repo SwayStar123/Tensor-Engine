@@ -283,12 +283,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          (exchangeability), the shared router with d -> infinity, exp-softmax normalisers over a growing number of experts;
       3. GQA / MQA: unbounded MQA statistics (truncation), MQA / GQA with the random stream, GQA with a rectangular key matrix as
          its own block program;
-      4. class programs at real ratios with unbounded nonlinearities (`class_ray_transfer_real` needs bounded Lipschitz
-         φ and f); missing lemma: a bound, uniform over the block sizes d/q, on the energy a block program puts on a
-         vanishing fraction of a class's coordinates (or within-class exchangeability of the executed program); class
-         programs that read moments; a bounded nonzero witness of `class_ray_transfer_real` (the irrational-ratio witnesses
-         `rect_ray_witness` / `class_ray_witness` have unbounded test functions, outside its hypotheses); a Lean witness of the gain's
-         equality for a transposed use (factor dO / dI; only numerical);
+      4. the rectangular Ż (task 33) beyond exact block ratios. The Ż theorems (coefficient, class recursion, Bessel, gain,
+         GIA) hold for block programs, i.e. exact ratios d_a / d_b; class programs (`CSpec`) at sizes d_c m + o(m) transfer
+         their averages to the block limit (`class_ray_transfer`: Lipschitz φ, no moments), at real ratios only for
+         bounded Lipschitz φ and f (`class_ray_transfer_real`), and the class-level coefficient at irrational ratios
+         is witnessed (`rect_ray_witness`, `class_ray_witness`), not proved in general. Missing, in order: the class
+         recursion with real weights ρ and its identification with the limit of the rational block recursions
+         (continuity of `cGram` / `cChol` / `cZdotC` in d / q); for unbounded φ, a bound uniform over the block sizes
+         d / q on the energy a block program puts on a vanishing fraction of a class's coordinates (or within-class
+         exchangeability of the executed program); class programs that read moments; a bounded nonzero witness of
+         `class_ray_transfer_real`;
       5. the random stream: unbounded statistics (uniform integrability), K_o as a closed-form Gaussian integral, joint
          q / k / v / y statistics;
       6. conv channels and sequence length -> infinity as block programs.
