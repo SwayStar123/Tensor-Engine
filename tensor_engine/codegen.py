@@ -36,7 +36,6 @@ from typing import Mapping
 import torch.nn as nn
 
 from .exponents import Mono
-from .frontend import original_parameter_name
 from .init_law import InitLaw
 from .parameterize import Rule
 from .sde import Undetermined
@@ -223,7 +222,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         if name in traced.multiplier_names:
             continue
         if name not in modules:
-            raise ValueError(f"derived factor {name!r} names no module of the model: codegen applies factors to modules")
+            raise ValueError(f"derived factor {name!r} names no module of the model: "
+                             "codegen applies factors to modules")
         free[name] = factor.value(ratios)
 
     groups = [{k: v for k, v in group.items() if k != "params"}
@@ -231,16 +231,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                                                base_weight_decay=base_weight_decay)]
 
     note = f"scale {dict(scale)}"
-    parameter_multipliers = {}
-    for stored_name, _ in model.named_parameters(remove_duplicate=False):
-        name = original_parameter_name(stored_name)
-        if traced.engine_name(name) not in traced.graph.params:
-            continue                # the graph leaves it out (a frozen zero bias): nothing to multiply
-        value = rules[traced.engine_name(name)].multiplier.value(ratios)
-        if value == 1:
-            continue
-        traced.check_multiplier(name, value)
-        parameter_multipliers[name] = value
+    parameter_multipliers = traced.parameter_multipliers(model, rules, ratios)
     from .primitives import of
     expected_scales = {(op.output.name, attribute): value for op in traced.graph.ops
                        for attribute, value in of(op).numeric_scales(op, traced.graph).items()}
