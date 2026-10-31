@@ -72,7 +72,8 @@ theorem upperSum_of_prune {q : ℝ → ℝ} {ts : List Exp} (h : UpperSum A r q 
 
 /-- **The grown part of a linear op** (any update structure: the update gains `gs` of `update_gains`), a use not under a
     route or a routed one (whose step action splits into coherent terms, kept in the shared channel, and own terms,
-    emitted to the local one; `forward` reads both, `withEmits`): the delta rule for a live update of the grown size
+    emitted to the local one on a member-private input and kept in the shared channel otherwise; `forward` reads
+    both, `withEmits`): the delta rule for a live update of the grown size
     `g` with the input unchanged has the terms g + gain + factor + x, one per gain (a sign update's coherent and own
     gains `t0`, `t1` are its whole gains `prune [t0, t1]` unpruned, `updateGainsPart_split`). `qg` is the quantity of
     the grown part's action on the input, at most `K Gq kk qmu qx` (`hid`: n entries of size `qmu` summed with the
@@ -113,7 +114,6 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
       rw [delta_linear_split_shared_run op hk e hso { ctx with channel := "shared" } rfl st hst rk hrank cgs ogs hcg hog
         pg hpg k hf x σ g xr _ s] at hd
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj hd)
-      simp only [List.drop_left', List.map_map, Function.comp_def, List.map_id']
       have hGq' : UpperSum A r Gq (cgs ++ ogs) := by
         rcases hsplit with ⟨rfl, rfl⟩ | ⟨t0, t1, rfl, rfl, rfl⟩
         · simpa using hGq
@@ -121,8 +121,9 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
       have uA := upperSum_keep_map (cgs ++ ogs) k (some g) (some x) Gq kk qmu qx hGq' hkk hmu hx nGq nkk nmu nx
       rw [keep_map_some3] at uA
       refine upperSum_of_le (upperSum_congr uA ?_) K hid nGk
-      simp only [List.map_append, List.map_map, Function.comp_def, val_add]
-      congr 1 <;> exact List.map_congr_left fun _ _ => by ring
+      cases hpv : op.privateInput <;>
+        simp [List.drop_left', List.map_map, Function.comp_def, val_add, List.map_append] <;>
+        (congr 1 <;> exact List.map_congr_left fun _ _ => by ring)
 
 /-- **The grown part of a bias** (a bias with a random part and a grown part): the delta rule's term is the grown size,
     `qg ≤ K qmu`. -/

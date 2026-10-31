@@ -427,7 +427,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [ ] **Routed linear uses' change channels.** A matrix use under a route (`support_over` set) splits its change into
   shared (coherent) and local (own) parts (`primitives.linear.SPLIT_DELTA`), and `Route`'s member sum adds the members'
   own changes to the local one; per-channel soundness of both is open. Covered: a routed pretrained weight's grown
-  part, whose all-channel terms equal the plain use's up to `prune` (`grownDelta_linear`). Excluded by `Plain`
+  part, whose all-channel terms equal the plain use's up to `prune`, whether the own parts are emitted (member-private
+  input) or kept in shared (`grownDelta_linear`). Excluded by `Plain`
   (`op.supportOver = none`): `delta_linear_run`, `delta_linear_eq`, `delta_linear_sound`,
   `delta_linear_shared_aligned_sound`, `deltaChannels_linear_sound(_none)`, `deltaHyp_linear_sound`, `DeltaHyp.linear`,
   `deltaHyp_linear_of_actions`, `nodeHyp_linearInit`, `nodeHyp_linear_real`, `nodeHyp_linear_trained`,
