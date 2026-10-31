@@ -8,6 +8,9 @@ No engine rule computes from these claims. The tests check what the proved state
     uniform, agree with the Gaussian init's. Null: the same statistic between two independent Gaussian runs; the
     z-score of a mean gap is its gap over the null's spread, and the detector is shown to fire on a wrong variance;
   * `netsor_tanh_uniform`: ms(g^0) -> sigma_0^2 (nonzero limit);
+  * `netsor_tanh_two_matrix_witness`, `netsor_relu_two_matrix_witness`: ms(g^1) of the two-matrix program under uniform
+    entries -> sigma_1^2 E tanh(sigma_0 xi)^2 (Gauss-Hermite quadrature), resp. sigma_1^2 sigma_0^2 / 2; the Gaussian
+    init meets the same bound and a wrong-variance draw does not;
   * `netsor_mlp_t_steps_network_law_univ` (t = 0 slice): the two-layer tanh network's output scaled by sqrt(n), with
     uniform hidden W and Gaussian U, v, has the Gaussian init's second moment (null: two independent Gaussian runs);
   * `entry_laws_standardised`: the engine's uniform draw, Rademacher, standardised truncated Gaussian and a standardised
@@ -20,6 +23,7 @@ No engine rule computes from these claims. The tests check what the proved state
 """
 import math
 
+import numpy
 import pytest
 import torch
 
@@ -120,6 +124,49 @@ def test_the_limit_is_not_the_trivial_one():
     z = (ms.mean() - sigma ** 2) / (ms.std() / math.sqrt(SEEDS))
     assert abs(z) < Z_MAX, z
     assert ms.mean() > 2.5
+
+
+def _two_matrix_ms(law: str, act, n: int, seed: int, sigmas: tuple[float, float]) -> float:
+    """ms(g^1) of g^0 = sigma_0 W_0 1 / sqrt(n), g^1 = sigma_1 W_1 act(g^0) / sqrt(n) (`Programs.Univ.twoMat`)."""
+    g0 = sigmas[0] * _lin(torch.ones(n), _draw(law, n, 2 * seed), n)
+    return _ms(sigmas[1] * _lin(act(g0), _draw(law, n, 2 * seed + 1), n))
+
+
+def _gaussian_expectation(f) -> float:
+    """E f(xi), xi ~ N(0, 1), by Gauss-Hermite quadrature (80 nodes; machine precision for smooth f)."""
+    nodes, weights = numpy.polynomial.hermite_e.hermegauss(80)
+    return float((weights * f(nodes)).sum() / weights.sum())
+
+
+SIGMAS = (1.3, 0.8)
+TWO_MATRIX_LIMITS = {                                   # sigma_1^2 E act(sigma_0 xi)^2
+    "tanh": SIGMAS[1] ** 2 * _gaussian_expectation(lambda x: numpy.tanh(SIGMAS[0] * x) ** 2),
+    "relu": SIGMAS[1] ** 2 * SIGMAS[0] ** 2 / 2,
+}
+
+
+@pytest.mark.parametrize("act", ACTS)
+@pytest.mark.parametrize("n", (256, 1024))
+def test_two_matrix_witnesses_have_their_nonzero_limit(act, n):
+    """netsor_tanh_two_matrix_witness / netsor_relu_two_matrix_witness (3): ms(g^1) -> sigma_1^2 E act(sigma_0 xi)^2 > 0
+    under uniform entries. Gaussian entries meet the same bound (the null), the wrong variance 1.15^2 does not."""
+    limit = TWO_MATRIX_LIMITS[act]
+    assert limit > 0.2
+
+    def z(law):
+        ms = torch.tensor([_two_matrix_ms(law, ACTS[act], n, 500 + s, SIGMAS) for s in range(4 * SEEDS)])
+        return float((ms.mean() - limit) / (ms.std() / math.sqrt(4 * SEEDS)))
+
+    assert abs(z("uniform")) < Z_MAX
+    assert abs(z("gaussian")) < Z_MAX
+    assert abs(z("wide_uniform")) > 2 * Z_MAX
+
+
+def test_the_two_matrix_limits_are_the_stated_values():
+    """tanh: sigma_1^2 E tanh(sigma_0 xi)^2 is below relu's sigma_1^2 sigma_0^2 / 2 and above 0; relu's E relu(xi)^2 =
+    1/2 (symmetry of N(0, 1)) checked by the quadrature."""
+    assert abs(_gaussian_expectation(lambda x: numpy.maximum(x, 0) ** 2) - 0.5) < 1e-3
+    assert 0 < TWO_MATRIX_LIMITS["tanh"] < TWO_MATRIX_LIMITS["relu"]
 
 
 def test_the_engine_draws_have_the_declared_moments():
