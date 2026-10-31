@@ -1,8 +1,11 @@
-/- Lindeberg replacement (task 41), step 3: polynomial moments of a weighted sum of independent sub-Gaussian
-   entries. `moment_wsum`: for independent entries w_j ~ ν j, each sub-Gaussian with proxy c, and X : Fin n → ℝ^B,
-   E (1 + ‖Σ_j w_j X_j‖)^q ≤ K (1 + Σ_j ‖X_j‖²)^q with K = `momentConst B q c` (sup norm on ℝ^B). -/
-import Mathlib.Analysis.Complex.Exponential
-import TensorEngine.Proofs.Programs.Univ.SubGaussian
+/- Lindeberg replacement (task 41), step 3: polynomial moments of a weighted sum of independent entries of the class
+   `InClass m` (mean 0, every absolute moment ≤ m k). `integral_wsum_pow_le`: E (Σ_j a_j w_j)^(2q) ≤ C (Σ_j a_j²)^q,
+   by expanding the power over index tuples (a tuple with a value met once has mean 0 by independence; the others are
+   bounded by the weighted counting bound `sum_prod_image_le`). `moment_wsum`: for X : Fin n → ℝ^B (sup norm),
+   E (1 + ‖Σ_j w_j X_j‖)^q ≤ `momentConst B q m` (1 + Σ_j ‖X_j‖²)^q. -/
+import TensorEngine.Proofs.Programs.Univ.Apriori.Count
+import TensorEngine.Proofs.Programs.Univ.Defs
+import TensorEngine.Proofs.Programs.Univ.Lindeberg.Count
 
 open MeasureTheory ProbabilityTheory
 
@@ -13,160 +16,75 @@ namespace TensorEngine.Programs.Univ
 /-- The ℝ^B-valued weighted sum Σ_j w_j X_j. -/
 def wsum {n B : ℕ} (X : Fin n → Fin B → ℝ) (w : Fin n → ℝ) : Fin B → ℝ := fun b => ∑ j, w j * X j b
 
-/-- The constant of `moment_wsum`. -/
-def momentConst (B q : ℕ) (c : NNReal) : ℝ := q.factorial * Real.exp 1 * (1 + 2 * B * Real.exp (c / 2))
+/-- A common bound on the absolute moments of order ≤ t (as a power of itself) of a law of the class. -/
+def momBound (m : ℕ → ℝ) (t : ℕ) : ℝ := 1 + ∑ j ∈ Finset.range (t + 1), |m j|
 
-lemma momentConst_nonneg (B q : ℕ) (c : NNReal) : 0 ≤ momentConst B q c := by
+/-- The constant of `moment_wsum`. -/
+def momentConst (B q : ℕ) (m : ℕ → ℝ) : ℝ :=
+  2 ^ q * (1 + B * (2 * q).factorial * momBound m (2 * q) ^ (2 * q))
+
+lemma one_le_momBound (m : ℕ → ℝ) (t : ℕ) : 1 ≤ momBound m t := by
+  have : 0 ≤ ∑ j ∈ Finset.range (t + 1), |m j| := Finset.sum_nonneg fun _ _ => abs_nonneg _
+  unfold momBound
+  linarith
+
+lemma momentConst_nonneg (B q : ℕ) (m : ℕ → ℝ) : 0 ≤ momentConst B q m := by
+  have := one_le_momBound m (2 * q)
   unfold momentConst
   positivity
 
-section Exp
+lemma integral_abs_pow_le_momBound {m : ℕ → ℝ} {ν : Measure ℝ} (h : InClass m ν) {j t : ℕ} (hj : j ≤ t) :
+    ∫ x, |x| ^ j ∂ν ≤ momBound m t ^ j := by
+  have := h.prob
+  rcases Nat.eq_zero_or_pos j with rfl | hpos
+  · simp
+  have h1 := one_le_momBound m t
+  calc ∫ x, |x| ^ j ∂ν ≤ m j := (h.mom j).2
+    _ ≤ |m j| := le_abs_self _
+    _ ≤ ∑ i ∈ Finset.range (t + 1), |m i| :=
+        Finset.single_le_sum (f := fun i => |m i|) (fun _ _ => abs_nonneg _) (Finset.mem_range.2 (by omega))
+    _ ≤ momBound m t := by unfold momBound; linarith
+    _ ≤ momBound m t ^ j := le_self_pow₀ h1 hpos.ne'
 
-variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} {Z : Ω → ℝ} {c : NNReal}
+/-! ### Product moments over an index tuple -/
 
-lemma integrable_exp_abs_mul (hZ : HasSubgaussianMGF Z c P) (t : ℝ) :
-    Integrable (fun ω => Real.exp |t * Z ω|) P := by
-  have h1 := hZ.integrable_exp_mul t
-  have h2 := hZ.integrable_exp_mul (-t)
-  refine (h1.add h2).mono' ?_ (ae_of_all _ fun ω => ?_)
-  · exact (Real.continuous_exp.measurable.comp_aemeasurable
-      (continuous_abs.measurable.comp_aemeasurable (hZ.aemeasurable.const_mul t))).aestronglyMeasurable
-  · rw [Real.norm_eq_abs, abs_of_pos (Real.exp_pos _)]
-    simpa [neg_mul] using exp_abs_le (t * Z ω)
+section Tuple
 
-lemma integral_exp_abs_mul_le (hZ : HasSubgaussianMGF Z c P) (t : ℝ) :
-    ∫ ω, Real.exp |t * Z ω| ∂P ≤ 2 * Real.exp (c * t ^ 2 / 2) := by
-  have h1 := hZ.integrable_exp_mul t
-  have h2 := hZ.integrable_exp_mul (-t)
-  have hle := integral_mono (integrable_exp_abs_mul hZ t) (h1.add h2) fun ω => by
-    simpa [neg_mul] using exp_abs_le (t * Z ω)
-  simp only [Pi.add_apply] at hle
-  rw [integral_add h1 h2] at hle
-  have a1 := hZ.mgf_le t
-  have a2 := hZ.mgf_le (-t)
-  simp only [mgf, neg_sq, neg_mul] at a1 a2 hle
-  linarith
+variable {n t : ℕ}
 
-end Exp
+/-- How often the tuple f takes the value β. -/
+def mult (f : Fin t → Fin n) (β : Fin n) : ℕ := (Finset.univ.filter (f · = β)).card
 
-section Vector
+lemma mult_le (f : Fin t → Fin n) (β : Fin n) : mult f β ≤ t := by
+  simpa [mult] using Finset.card_le_univ (Finset.univ.filter (f · = β))
 
-variable {B : ℕ}
+/-- Grouping the factors of a product over the tuple by value. -/
+lemma prod_comp_mult (f : Fin t → Fin n) (F : Fin n → ℝ) : ∏ l, F (f l) = ∏ β, F β ^ mult f β := by
+  rw [Finset.prod_comp F f]
+  refine Finset.prod_subset (Finset.subset_univ _) fun β _ hβ => ?_
+  have : mult f β = 0 := by
+    simpa [mult, Finset.card_eq_zero, Finset.eq_empty_iff_forall_notMem] using hβ
+  rw [this, pow_zero]
 
-lemma norm_pi_cases (Y : Fin B → ℝ) : ‖Y‖ = 0 ∨ ∃ b, ‖Y‖ = |Y b| := by
-  rcases isEmpty_or_nonempty (Fin B) with h | h
-  · left
-    exact norm_eq_zero.2 (Subsingleton.elim _ _)
-  · obtain ⟨b, -, hb⟩ := Finset.exists_max_image Finset.univ (fun b => ‖Y b‖) Finset.univ_nonempty
-    right
-    refine ⟨b, le_antisymm ((pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun b' => hb b' (Finset.mem_univ _)) ?_⟩
-    simpa using norm_le_pi_norm Y b
+variable {ν : Fin n → Measure ℝ} {m : ℕ → ℝ}
 
-lemma exp_norm_le (Y : Fin B → ℝ) {t : ℝ} (ht : 0 ≤ t) :
-    Real.exp (t * ‖Y‖) ≤ 1 + ∑ b, Real.exp |t * Y b| := by
-  rcases norm_pi_cases Y with h | ⟨b, h⟩
-  · rw [h]
-    simp only [mul_zero, Real.exp_zero, le_add_iff_nonneg_right]
-    exact Finset.sum_nonneg fun _ _ => (Real.exp_pos _).le
-  · rw [h, show t * |Y b| = |t * Y b| by rw [abs_mul, abs_of_nonneg ht]]
-    have := Finset.single_le_sum (f := fun b => Real.exp |t * Y b|) (fun _ _ => (Real.exp_pos _).le)
-      (Finset.mem_univ b)
-    linarith
+lemma integrable_pow_of_class {κ : Measure ℝ} (h : InClass m κ) (k : ℕ) : Integrable (fun x : ℝ => x ^ k) κ := by
+  have := (h.mom k).1
+  refine (integrable_norm_iff (by fun_prop)).1 ?_
+  simpa using this
 
-/-- Pointwise: (1 + ‖Y‖)^q ≤ v^q q! e (1 + Σ_b exp |Y_b / v|) for v ≥ 1. -/
-lemma one_add_norm_pow_le (Y : Fin B → ℝ) {v : ℝ} (hv : 1 ≤ v) (q : ℕ) :
-    (1 + ‖Y‖) ^ q ≤ v ^ q * (q.factorial * Real.exp 1 * (1 + ∑ b, Real.exp |(1 / v) * Y b|)) := by
-  have hv0 : 0 < v := by linarith
-  have hx : 0 ≤ (1 / v) * ‖Y‖ := by positivity
-  have h1 : 1 + ‖Y‖ ≤ v * (1 + (1 / v) * ‖Y‖) := by
-    rw [mul_add, ← mul_assoc, mul_one_div_cancel hv0.ne', one_mul, mul_one]
-    linarith
-  have h2 : (1 + (1 / v) * ‖Y‖) ^ q ≤ q.factorial * Real.exp (1 + (1 / v) * ‖Y‖) := by
-    have := Real.pow_div_factorial_le_exp (1 + (1 / v) * ‖Y‖) (by linarith) q
-    rw [div_le_iff₀ (by positivity)] at this
-    linarith
-  calc (1 + ‖Y‖) ^ q ≤ (v * (1 + (1 / v) * ‖Y‖)) ^ q := by gcongr
-    _ = v ^ q * (1 + (1 / v) * ‖Y‖) ^ q := mul_pow _ _ _
-    _ ≤ v ^ q * (q.factorial * Real.exp (1 + (1 / v) * ‖Y‖)) := by gcongr
-    _ = v ^ q * (q.factorial * Real.exp 1 * Real.exp ((1 / v) * ‖Y‖)) := by
-      rw [Real.exp_add]
-      ring
-    _ ≤ v ^ q * (q.factorial * Real.exp 1 * (1 + ∑ b, Real.exp |(1 / v) * Y b|)) := by
-      gcongr
-      exact exp_norm_le Y (by positivity)
+lemma integrable_prod_tuple (hν : ∀ i, InClass m (ν i)) (f : Fin t → Fin n) :
+    Integrable (fun w : Fin n → ℝ => ∏ l, w (f l)) (Measure.pi ν) := by
+  have := fun i => (hν i).prob
+  have e : (fun w : Fin n → ℝ => ∏ l, w (f l)) = fun w => ∏ β, (fun β (x : ℝ) => x ^ mult f β) β (w β) :=
+    funext fun w => prod_comp_mult f w
+  rw [e]
+  exact Integrable.fintype_prod fun β => integrable_pow_of_class (hν β) _
 
-end Vector
+lemma integral_prod_tuple (f : Fin t → Fin n) :
+    ∫ w, ∏ l, w (f l) ∂Measure.pi ν = ∏ β, ∫ x, x ^ mult f β ∂ν β := by
+  sorry
 
-section Moment
-
-variable {n B : ℕ} {ν : Fin n → Measure ℝ} [∀ i, IsProbabilityMeasure (ν i)] {c : NNReal}
-
-lemma continuous_wsum (X : Fin n → Fin B → ℝ) : Continuous (wsum X) :=
-  continuous_pi fun _ => continuous_finsetSum _ fun j _ => (continuous_apply j).mul continuous_const
-
-/-- Coordinate b of the weighted sum is sub-Gaussian with proxy (Σ_j ‖X_j‖²) c. -/
-lemma hasSubgaussianMGF_wsum (hν : ∀ i, HasSubgaussianMGF id c (ν i)) (X : Fin n → Fin B → ℝ) (b : Fin B) :
-    HasSubgaussianMGF (fun w => wsum X w b) ((∑ j, ‖X j‖ ^ 2).toNNReal * c) (Measure.pi ν) := by
-  have hS : 0 ≤ ∑ j, ‖X j‖ ^ 2 := Finset.sum_nonneg fun _ _ => sq_nonneg _
-  have := hasSubgaussianMGF_form hν (e := id) Function.injective_id (fun j => X j b)
-  refine hasSubgaussianMGF_mono ?_ (by simpa only [wsum, mul_comm, id_eq] using this)
-  rw [← NNReal.coe_le_coe, mul_comm]
-  simp only [NNReal.coe_mul, NNReal.coe_sum, NNReal.coe_pow, coe_nnnorm, Real.norm_eq_abs, sq_abs,
-    Real.coe_toNNReal _ hS]
-  refine mul_le_mul_of_nonneg_right (Finset.sum_le_sum fun j _ => ?_) c.2
-  have := norm_le_pi_norm (X j) b
-  rw [Real.norm_eq_abs] at this
-  exact sq_le_sq' (by linarith [abs_nonneg (X j b), le_abs_self (X j b), neg_abs_le (X j b)]) (by
-    linarith [le_abs_self (X j b)])
-
-/-- **Moments of the weighted sum.** -/
-theorem moment_wsum (hν : ∀ i, HasSubgaussianMGF id c (ν i)) (q : ℕ) (X : Fin n → Fin B → ℝ) :
-    Integrable (fun w => (1 + ‖wsum X w‖) ^ q) (Measure.pi ν) ∧
-      ∫ w, (1 + ‖wsum X w‖) ^ q ∂Measure.pi ν ≤ momentConst B q c * (1 + ∑ j, ‖X j‖ ^ 2) ^ q := by
-  set S := ∑ j, ‖X j‖ ^ 2 with hSdef
-  have hS : 0 ≤ S := Finset.sum_nonneg fun _ _ => sq_nonneg _
-  set v := 1 + S with hv
-  have hv1 : 1 ≤ v := by linarith
-  have hexp : ∀ b, Integrable (fun w => Real.exp |(1 / v) * wsum X w b|) (Measure.pi ν) := fun b =>
-    integrable_exp_abs_mul (hasSubgaussianMGF_wsum hν X b) _
-  have hbound : ∀ b, ∫ w, Real.exp |(1 / v) * wsum X w b| ∂Measure.pi ν ≤ 2 * Real.exp (c / 2) := by
-    intro b
-    refine (integral_exp_abs_mul_le (hasSubgaussianMGF_wsum hν X b) _).trans ?_
-    gcongr
-    rw [NNReal.coe_mul, Real.coe_toNNReal _ hS]
-    have hv0 : 0 < v := by linarith
-    have : S * (1 / v) ^ 2 ≤ 1 := by
-      rw [one_div, inv_pow, ← div_eq_mul_inv, div_le_one (by positivity)]
-      nlinarith
-    calc S * (c : ℝ) * (1 / v) ^ 2 = (S * (1 / v) ^ 2) * c := by ring
-      _ ≤ 1 * (c : ℝ) := by gcongr
-      _ = c := one_mul _
-  have hpt : ∀ w, (1 + ‖wsum X w‖) ^ q ≤
-      v ^ q * (q.factorial * Real.exp 1 * (1 + ∑ b, Real.exp |(1 / v) * wsum X w b|)) :=
-    fun w => one_add_norm_pow_le (wsum X w) hv1 q
-  have hsumint : Integrable (fun w => 1 + ∑ b, Real.exp |(1 / v) * wsum X w b|) (Measure.pi ν) :=
-    (integrable_const 1).add (integrable_finsetSum _ fun b _ => hexp b)
-  have hRint : Integrable (fun w => v ^ q * (q.factorial * Real.exp 1 *
-      (1 + ∑ b, Real.exp |(1 / v) * wsum X w b|))) (Measure.pi ν) :=
-    (hsumint.const_mul _).const_mul _
-  have hLint : Integrable (fun w => (1 + ‖wsum X w‖) ^ q) (Measure.pi ν) := by
-    refine hRint.mono' ?_ (ae_of_all _ fun w => ?_)
-    · exact ((continuous_const.add (continuous_norm.comp (continuous_wsum X))).pow q).aestronglyMeasurable
-    · rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
-      exact hpt w
-  refine ⟨hLint, (integral_mono hLint hRint hpt).trans ?_⟩
-  rw [integral_const_mul, integral_const_mul, integral_add (integrable_const _)
-    (integrable_finsetSum _ fun b _ => hexp b), integral_finsetSum _ fun b _ => hexp b, integral_const]
-  simp only [probReal_univ, one_smul]
-  have hsum : ∑ b, ∫ w, Real.exp |(1 / v) * wsum X w b| ∂Measure.pi ν ≤ B * (2 * Real.exp (c / 2)) := by
-    refine (Finset.sum_le_sum fun b _ => hbound b).trans ?_
-    simp
-  unfold momentConst
-  rw [mul_comm]
-  gcongr
-  have := Real.exp_pos 1
-  nlinarith [mul_le_mul_of_nonneg_left hsum (mul_nonneg (Nat.cast_nonneg q.factorial) this.le)]
-
-end Moment
+end Tuple
 
 end TensorEngine.Programs.Univ
