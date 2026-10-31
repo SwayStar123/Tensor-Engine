@@ -7,11 +7,12 @@
      b_lp = rmsnormGain εN γM_l y_lp,  h_lp = linear (1/√n) U_l b_lp,
      x_{l+1,p} = residualAdd y_lp (linear (1/√n) D_l (act h_lp)) (c₀/L),
      z_p = rmsnormGain εN γF x_Lp,  f_p = linear (1/n) R z_p ∈ ℝ^O,  loss Σ_p ℓ_p(f_p).
-   The head sum is the merged-head W_o (`Heads.merge_linear`), whose fan-in H·n the engine identifies with d_model:
-   the same width exponents, a fixed ratio H. Backward: `linearT`, `rmsnormGainVjp`, `attendBackV` / `attendBackP`,
-   `causalSoftmaxBack`, `contractBackA` / `contractBackB`, ∂/∂act = dact; parameter gradients `linearWeightVjp`,
-   `gainVjpW`. That these are the loss gradient is a separate claim (plan §4 T4). Every group takes one
-   `AttentionAdam.matrixStep` per step (vectors as n × 1 matrices) with the width-n lr / eps of `Cfg.lrN` / `Cfg.epsN`.
+   The head sum is the merged-head W_o (`Heads.merge_linear`). head_dim = d_model = d_ff = n is a fixed-ratio instance
+   of the engine graph (W_o fan-in heads·head_dim ∝ width), so the same exponents apply. Backward: `linearT`,
+   `rmsnormGainVjp`, `attendBackV` / `attendBackP`, `causalSoftmaxBack`, `contractBackA` / `contractBackB`,
+   ∂/∂act = dact; parameter gradients `linearWeightVjp`, `gainVjpW`. That these are the loss gradient is a separate
+   claim (plan §4 T4). Every group takes one `AttentionAdam.matrixStep` per step (vectors as n × 1 matrices) with the
+   width-n lr / eps of `Cfg.lrN` / `Cfg.epsN`.
    The networks of `AttnNet`, `Heads`, `NormAdam` and `PreNormLimit` fix their input (frozen tokens or E x) and their
    backward head (ℓ' v / n), so they do not compose into blocks; the block here is written from the ops directly. -/
 import TensorEngine.Proofs.Transformer.Cfg
@@ -55,18 +56,26 @@ structure Block (c : Cfg) (n : ℕ) where
   hid : Fin c.S → Fin n → ℝ
   out : Fin c.S → Fin n → ℝ
 
-/-- The gradients of one block's backward pass: at its input x and mid stream y, and of its parameters. -/
+/-- One block's backward pass: the loss gradients at its input x, mid stream y, per head A, v, q, k, at the norm
+    outputs a, b and the pre-activation hid, and of its parameters. -/
 structure BlockGrad (c : Cfg) (n : ℕ) where
-  gx : Fin c.S → Fin n → ℝ
-  gy : Fin c.S → Fin n → ℝ
+  dx : Fin c.S → Fin n → ℝ
+  dy : Fin c.S → Fin n → ℝ
+  dA : Fin c.H → Fin c.S → Fin n → ℝ
+  dv : Fin c.H → Fin c.S → Fin n → ℝ
+  dq : Fin c.H → Fin c.S → Fin n → ℝ
+  dk : Fin c.H → Fin c.S → Fin n → ℝ
+  da : Fin c.S → Fin n → ℝ
+  db : Fin c.S → Fin n → ℝ
+  dh : Fin c.S → Fin n → ℝ
   gq : Fin c.H → Fin n → Fin n → ℝ
   gk : Fin c.H → Fin n → Fin n → ℝ
   gv : Fin c.H → Fin n → Fin n → ℝ
   go : Fin c.H → Fin n → Fin n → ℝ
   gup : Fin n → Fin n → ℝ
   gdown : Fin n → Fin n → ℝ
-  gA : Fin n → ℝ
-  gM : Fin n → ℝ
+  gainA : Fin n → ℝ
+  gainM : Fin n → ℝ
 
 namespace Weights
 
@@ -111,32 +120,31 @@ def gz (p : Fin c.S) : Fin n → ℝ := linearT (1 / (n : ℝ)) W.R (c.dl p (W.f
 /-- The backward pass of block l from its forward pass fw and the gradient g at its output. -/
 def blockBack (l : Fin c.L) (fw : Block c n) (g : Fin c.S → Fin n → ℝ) : BlockGrad c n :=
   let gD := fun p i => c.res * g p i
-  let u := fun p j => c.act (fw.hid p j)
-  let gh := fun p j => linearT (1 / Real.sqrt n) (W.W (.down l)) (gD p) j * c.dact (fw.hid p j)
-  let gb := fun p => linearT (1 / Real.sqrt n) (W.W (.up l)) (gh p)
-  let gy := fun p i => g p i + rmsnormGainVjp c.εN (W.gM l) (gb p) (fw.y p) i
-  let gO := fun p i => c.res * gy p i
-  let gA := fun h p => linearT (1 / Real.sqrt n) (W.W (.o l h)) (gO p)
-  let gV := fun h => attendBackV (fw.P h) (gA h)
-  let gS := fun h => causalSoftmaxBack (fw.sc h) (attendBackP (gA h) (fw.v h))
-  let gQ := fun h => contractBackA (1 / (n : ℝ)) (gS h) (fw.k h)
-  let gK := fun h => contractBackB (1 / (n : ℝ)) (gS h) (fw.q h)
-  let ga := fun p i => ∑ h, (linearT (1 / Real.sqrt n) (W.W (.q l h)) (gQ h p) i
-    + linearT (1 / Real.sqrt n) (W.W (.k l h)) (gK h p) i + linearT (1 / Real.sqrt n) (W.W (.v l h)) (gV h p) i)
-  { gx := fun p i => gy p i + rmsnormGainVjp c.εN (W.gA l) (ga p) (fw.x p) i
-    gy := gy
-    gq := fun h => linearWeightVjp (1 / Real.sqrt n) (gQ h) fw.a
-    gk := fun h => linearWeightVjp (1 / Real.sqrt n) (gK h) fw.a
-    gv := fun h => linearWeightVjp (1 / Real.sqrt n) (gV h) fw.a
+  let dh := fun p j => linearT (1 / Real.sqrt n) (W.W (.down l)) (gD p) j * c.dact (fw.hid p j)
+  let db := fun p => linearT (1 / Real.sqrt n) (W.W (.up l)) (dh p)
+  let dy := fun p i => g p i + rmsnormGainVjp c.εN (W.gM l) (db p) (fw.y p) i
+  let gO := fun p i => c.res * dy p i
+  let dA := fun h p => linearT (1 / Real.sqrt n) (W.W (.o l h)) (gO p)
+  let dv := fun h => attendBackV (fw.P h) (dA h)
+  let gS := fun h => causalSoftmaxBack (fw.sc h) (attendBackP (dA h) (fw.v h))
+  let dq := fun h => contractBackA (1 / (n : ℝ)) (gS h) (fw.k h)
+  let dk := fun h => contractBackB (1 / (n : ℝ)) (gS h) (fw.q h)
+  let da := fun p i => ∑ h, (linearT (1 / Real.sqrt n) (W.W (.q l h)) (dq h p) i
+    + linearT (1 / Real.sqrt n) (W.W (.k l h)) (dk h p) i + linearT (1 / Real.sqrt n) (W.W (.v l h)) (dv h p) i)
+  { dx := fun p i => dy p i + rmsnormGainVjp c.εN (W.gA l) (da p) (fw.x p) i
+    dy, dA, dv, dq, dk, da, db, dh
+    gq := fun h => linearWeightVjp (1 / Real.sqrt n) (dq h) fw.a
+    gk := fun h => linearWeightVjp (1 / Real.sqrt n) (dk h) fw.a
+    gv := fun h => linearWeightVjp (1 / Real.sqrt n) (dv h) fw.a
     go := fun h => linearWeightVjp (1 / Real.sqrt n) gO (fw.A h)
-    gup := linearWeightVjp (1 / Real.sqrt n) gh fw.b
-    gdown := linearWeightVjp (1 / Real.sqrt n) gD u
-    gA := gainVjpW ga fun p => rmsnorm c.εN (fw.x p)
-    gM := gainVjpW gb fun p => rmsnorm c.εN (fw.y p) }
+    gup := linearWeightVjp (1 / Real.sqrt n) dh fw.b
+    gdown := linearWeightVjp (1 / Real.sqrt n) gD fun p j => c.act (fw.hid p j)
+    gainA := gainVjpW da fun p => rmsnorm c.εN (fw.x p)
+    gainM := gainVjpW db fun p => rmsnorm c.εN (fw.y p) }
 
 /-- ∂L/∂x_l: through block l for l < L, through the final norm otherwise. -/
 def gstream (l : ℕ) : Fin c.S → Fin n → ℝ :=
-  if h : l < c.L then (W.blockBack ⟨l, h⟩ (W.fwd ⟨l, h⟩) (gstream (l + 1))).gx
+  if h : l < c.L then (W.blockBack ⟨l, h⟩ (W.fwd ⟨l, h⟩) (gstream (l + 1))).dx
   else fun p => rmsnormGainVjp c.εN W.gF (W.gz p) (W.x (Fin.last c.L) p)
 termination_by c.L - l
 
@@ -204,8 +212,8 @@ def State.step (s : ℕ) (M : State c n) : State c n :=
   let W := M.weights
   { E := matrixStep (c.adam n .embed) (c.lrN n .embed) s (linearWeightVjp 1 (W.gstream 0) c.x) M.E
     W := fun m => matrixStep (c.adam n (.mat m)) (c.lrN n (.mat m)) s (W.gradW m) (M.W m)
-    gA := fun l => matrixStep (c.adam n (.gainA l)) (c.lrN n (.gainA l)) s (fun i _ => (W.bwd l).gA i) (M.gA l)
-    gM := fun l => matrixStep (c.adam n (.gainM l)) (c.lrN n (.gainM l)) s (fun i _ => (W.bwd l).gM i) (M.gM l)
+    gA := fun l => matrixStep (c.adam n (.gainA l)) (c.lrN n (.gainA l)) s (fun i _ => (W.bwd l).gainA i) (M.gA l)
+    gM := fun l => matrixStep (c.adam n (.gainM l)) (c.lrN n (.gainM l)) s (fun i _ => (W.bwd l).gainM i) (M.gM l)
     gF := matrixStep (c.adam n .gainF) (c.lrN n .gainF) s
       (fun i _ => gainVjpW W.gz (fun p => rmsnorm c.εN (W.x (Fin.last c.L) p)) i) M.gF
     R := matrixStep (c.adam n .readout) (c.lrN n .readout) s
@@ -231,15 +239,15 @@ def netW (θ : Ent c n → ℝ) (t : ℕ) : Weights c n := (run (initW θ) t).we
 
 /-! ### Width-n fields -/
 
-/-- The width-n fields: streams, block intermediates, final norm output, gains, readout rows and n times the stream
-    gradients ∂L/∂x_l, ∂L/∂y_l. -/
+/-- The width-n fields: streams, block intermediates, final norm output, gains, readout rows and n times the loss
+    gradients at x, y, A, v, q, k, a, b, hid and z. -/
 inductive Fld (L H S O : ℕ) : Type
   | x (l : Fin (L + 1)) (p : Fin S)
   | a (l : Fin L) (p : Fin S)
   | q (l : Fin L) (h : Fin H) (p : Fin S)
   | k (l : Fin L) (h : Fin H) (p : Fin S)
   | v (l : Fin L) (h : Fin H) (p : Fin S)
-  | att (l : Fin L) (h : Fin H) (p : Fin S)
+  | A (l : Fin L) (h : Fin H) (p : Fin S)
   | y (l : Fin L) (p : Fin S)
   | b (l : Fin L) (p : Fin S)
   | hid (l : Fin L) (p : Fin S)
@@ -250,6 +258,14 @@ inductive Fld (L H S O : ℕ) : Type
   | readout (o : Fin O)
   | dx (l : Fin (L + 1)) (p : Fin S)
   | dy (l : Fin L) (p : Fin S)
+  | dA (l : Fin L) (h : Fin H) (p : Fin S)
+  | dv (l : Fin L) (h : Fin H) (p : Fin S)
+  | dq (l : Fin L) (h : Fin H) (p : Fin S)
+  | dk (l : Fin L) (h : Fin H) (p : Fin S)
+  | da (l : Fin L) (p : Fin S)
+  | db (l : Fin L) (p : Fin S)
+  | dh (l : Fin L) (p : Fin S)
+  | dz (p : Fin S)
 
 /-- A field of the network with weights W. -/
 def Weights.fld (W : Weights c n) : Fld c.L c.H c.S c.O → Fin n → ℝ
@@ -258,7 +274,7 @@ def Weights.fld (W : Weights c n) : Fld c.L c.H c.S c.O → Fin n → ℝ
   | .q l h p => (W.fwd l).q h p
   | .k l h p => (W.fwd l).k h p
   | .v l h p => (W.fwd l).v h p
-  | .att l h p => (W.fwd l).A h p
+  | .A l h p => (W.fwd l).A h p
   | .y l p => (W.fwd l).y p
   | .b l p => (W.fwd l).b p
   | .hid l p => (W.fwd l).hid p
@@ -268,6 +284,14 @@ def Weights.fld (W : Weights c n) : Fld c.L c.H c.S c.O → Fin n → ℝ
   | .gainF => W.gF
   | .readout o => W.R o
   | .dx l p => fun i => n * W.gstream l p i
-  | .dy l p => fun i => n * (W.bwd l).gy p i
+  | .dy l p => fun i => n * (W.bwd l).dy p i
+  | .dA l h p => fun i => n * (W.bwd l).dA h p i
+  | .dv l h p => fun i => n * (W.bwd l).dv h p i
+  | .dq l h p => fun i => n * (W.bwd l).dq h p i
+  | .dk l h p => fun i => n * (W.bwd l).dk h p i
+  | .da l p => fun i => n * (W.bwd l).da p i
+  | .db l p => fun i => n * (W.bwd l).db p i
+  | .dh l p => fun i => n * (W.bwd l).dh p i
+  | .dz p => fun i => n * W.gz p i
 
 end TensorEngine.Programs.Transformer

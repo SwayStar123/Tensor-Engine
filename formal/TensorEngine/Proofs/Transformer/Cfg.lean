@@ -82,9 +82,10 @@ def epsN (n : ℕ) : Group c.L c.H → ℝ
   | .gainM l => c.eps (.gainM l) / (c.L * n)
   | g => c.eps g / n
 
-/-- Group g's Adam step at width n in the form `AttentionAdam.matrixStep` reads (β₁, β₂, ε; it ignores the rest). -/
+/-- Group g's Adam hyperparameters at width n for `AttentionAdam.matrixStep`, which reads β₁, β₂ and ε (its lr is an
+    explicit argument). -/
 def adam (n : ℕ) (g : Group c.L c.H) : AdamMlp.Cfg :=
-  ⟨c.act, c.dact, fun _ => 0, c.lrN n g, c.β₁, c.β₂, c.epsN n g⟩
+  ⟨c.act, c.dact, fun _ => 0, 0, c.β₁, c.β₂, c.epsN n g⟩
 
 end Cfg
 
