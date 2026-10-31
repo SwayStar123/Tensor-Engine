@@ -215,17 +215,19 @@ def _invariance(gauge) -> str:
 
 
 def _drift(gauge, optimizer, derivation) -> str:
-    """The per-step bound from the derivation's relative update mu - sigma; a step that is the gradient itself moves
-    Q_v at second order only (its cross term vanishes)."""
+    """The per-step bound from the derivation's relative update mu - sigma; a step that is the gradient itself,
+    theta_p -= eta_p g_p, moves Q_v by exactly sum_p v_p eta_p ||g_p||^2 (its cross term vanishes)."""
     from .calculus import Identity
     results = [derivation.params[p] for p in gauge.params]
-    text = "sum_p v_p ||theta_p||^2 is conserved by gradient flow, restored by nothing: it drifts with the steps"
+    text = ("sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is conserved by gradient flow, restored by nothing: it "
+            "drifts with the steps")
     ratios = [r.mu - r.sigma for r in results if r.sigma is not None]
     if ratios:
         step = mono_max(ratios)
         text += f", each moving it by O({step}) relative to the init scale"
         if all(isinstance(optimizer.transform_for(r.param, r.geometry), Identity) for r in results):
-            text += f" (O({step * 2}) without momentum: a gradient step's cross term vanishes)"
+            text += (f" (O({step * 2}) without momentum: a gradient step moves it by sum_p v_p eta_p ||g_p||^2, its "
+                     "cross term vanishes)")
     zero = [r.param.name for r in results if r.sigma is None]
     start = "starts" if len(zero) == 1 else "start"
     return text + (f"; {', '.join(zero)} {start} at zero: no init scale to measure it against" if zero else "")

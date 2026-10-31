@@ -1,7 +1,8 @@
 """Gauge directions (`gauges`): joint positive rescalings theta_p -> c^(v_p) theta_p of trainable parameters (v
 rational, not all zero) that leave the loss exactly invariant for every c > 0. By invariance sum_p v_p <theta_p,
-grad_p L> = 0, so Q_v = sum_p v_p ||theta_p||^2 is conserved by gradient flow but restored by nothing once steps are
-discrete (`linting` states the per-step drift); weight decay damps it, a fixed-radius manifold pins v_p = 0.
+grad_p L> = 0, so Q_v = sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is conserved by gradient flow but restored by
+nothing once steps are discrete (`linting` states the per-step drift); weight decay damps it, a fixed-radius manifold
+pins v_p = 0.
 
 Analysis from the ops' rules alone (`Primitive.rescaling`): a forward sweep gives each tensor its log-scale as a linear
 form over the parameters' log-factors (one per parameter, shared by all its uses and layer copies) and collects the

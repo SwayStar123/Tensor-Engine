@@ -92,8 +92,8 @@ def test_bilinear_score_and_value_output_gauges():
     assert (qk.params, vo.params) == (("W_k", "W_q"), ("W_out", "W_v"))
     assert qk.reason == "the loss is invariant to rescaling W_k by c, W_q by c^-1"
     assert vo.reason == "the loss is invariant to rescaling W_out by c, W_v by c^-1"
-    assert qk.scaling == ("sum_p v_p ||theta_p||^2 is conserved by gradient flow, restored by nothing: it drifts with "
-                          "the steps, each moving it by O(n^(-1/2)) relative to the init scale")
+    assert qk.scaling == ("sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is conserved by gradient flow, restored by "
+                          "nothing: it drifts with the steps, each moving it by O(n^(-1/2)) relative to the init scale")
     assert vo.scaling.endswith("; W_out starts at zero: no init scale to measure it against")
 
 
@@ -134,7 +134,48 @@ def test_a_gradient_step_moves_it_at_second_order():
     """Under SGD (the update is the gradient) the cross term vanishes without momentum: the bound is squared."""
     qk, _ = gauges(attention(), SGD)
     assert qk.scaling.endswith("each moving it by O(n^(-1/2)) relative to the init scale (O(n^-1) without momentum: a "
-                               "gradient step's cross term vanishes)")
+                               "gradient step moves it by sum_p v_p eta_p ||g_p||^2, its cross term vanishes)")
+
+
+def test_per_parameter_rates_weight_the_conserved_quantity():
+    """The pre-norm stream gauge (W_down, W_emb) under SGD at the engine's lrs, which differ (muP: W_emb's grows with
+    width, W_down's with depth): one executed step (the gradient itself) moves Q = sum_p v_p ||theta_p||^2 / eta_p by
+    exactly sum_p v_p eta_p ||g_p||^2; the unweighted sum moves at first order, -2 sum_p v_p eta_p <theta_p, g_p>."""
+    from tensor_engine import derive_for, parameterize
+    from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+    graph = prenorm()
+    for op in graph.ops:
+        if op.kind == "norm":
+            op.attrs["eps"] = NEGLIGIBLE_EPS
+    derivation = derive_for(graph, SGD)
+    (gauge,) = directions(graph, SGD)
+    (vector,) = gauge.basis
+    torch.manual_seed(0)
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD),
+                       Shape({n: 8 for n in graph.dims}, {"width": 4.0, "depth": 2.0}, {"stream": 2})).double()
+    groups = param_groups(model, 0.05, optimizer=SGD)
+    (logits,), _ = model(torch.randint(0, 8, (4, 3)))
+    loss_fn([logits], torch.randint(0, 8, (4, 3))).backward()
+    copies = {g["name"]: (vector[g["name"].rsplit("__", 1)[0]], g["lr"], g["params"][0]) for g in groups
+              if g["name"].rsplit("__", 1)[0] in vector}         # each layer's copy of W_down, and W_emb
+    assert sorted({lr for _, lr, _ in copies.values()}) == [0.1, 0.2]
+    theta = {k: p.detach().clone() for k, (_, _, p) in copies.items()}
+    grad = {k: p.grad.detach().clone() for k, (_, _, p) in copies.items()}
+
+    def q(weighted: bool):
+        return sum(v * p.detach().square().sum().item() / (lr if weighted else 1) for v, lr, p in copies.values())
+
+    before = q(True), q(False)
+    EngineOptimizer(groups).step()          # SGD's first step: momentum's buffer is the gradient
+    second = sum(v * lr * grad[k].square().sum().item() for k, (v, lr, _) in copies.items())
+    first = -2 * sum(v * lr * (theta[k] * grad[k]).sum().item() for k, (v, lr, _) in copies.items())
+    unweighted_second = sum(v * lr ** 2 * grad[k].square().sum().item() for k, (v, lr, _) in copies.items())
+    # each change is the difference of two float64 sums of the quantity's size: a few of their roundings
+    rounding = 64 * torch.finfo(torch.float64).eps
+    assert abs(q(True) - before[0] - second) <= rounding * before[0]
+    assert abs(q(False) - before[1] - (first + unweighted_second)) <= rounding * before[1]
+    assert abs(first) > 0.1 * unweighted_second         # the unweighted cross terms do not cancel: a first-order move
 
 
 def two_reads(pinned):
