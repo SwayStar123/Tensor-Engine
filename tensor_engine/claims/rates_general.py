@@ -19,8 +19,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.General.X.MlpTDef
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _HYP = ("Hypotheses: (i) every input and moment nonlinearity is regular in (moments, row) with explicit constants "
-        "(`RatesGen.PhiReg`, moments as a parameter); (ii) every limit pivot of a use whose matrix is used again is "
-        ">= lam > 0 and every other pivot is 0 or >= lam (`RatesGen.PivotOK`; implies `NonDegenerateG`); (iii) every "
+        "(`RatesGen.PhiReg`, moments as a parameter); (ii) every limit pivot of a use whose matrix is used again before K "
+        "is >= lam > 0 and every other pivot is 0 or >= lam (`RatesGen.PivotOK`; implies `NonDegenerateG`); (iii) every "
         "entry of the limit parameters θ*_K is bounded by Θ (`netsor_limit_param_bound` proves a cruder Θ). (ii) and "
         "(iii) are properties of the deterministic limit, not checked by any code. Gaussian weights, square n x n "
         "matrices, every n >= 1. ")
