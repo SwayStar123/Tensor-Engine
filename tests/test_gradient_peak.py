@@ -77,7 +77,8 @@ def test_a_regime_read_only_at_init_reaches_the_parameters_whose_sgd_step_the_in
     d = derive_for(normalised_projection(), SGD)
     assert {name for name, stated in d.param_stated.items() if probe in stated} == {"embed", "ln", "W_r"}
     assert probe in d.stated
-    assert probe not in derive_for(normalised_projection(), ADAM).stated
+    adam = derive_for(normalised_projection(), ADAM)
+    assert probe not in adam.stated and not any(probe in stated for stated in adam.param_stated.values())
 
 
 def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seeds=3, positions=4) -> float:

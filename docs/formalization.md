@@ -507,16 +507,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   key count and the block count grow (value / stream width 1), the deep witness has one key, the other tensors are
   zero-change scalar quantities, attention weights deterministic, ρ = 0, depth sums zero: they show joint satisfiability
   and exponent consistency, not that trained networks meet the independence / orthogonality hypotheses.
-  Composed (task 31): `attend_claims_spread` (spread causal softmax discharges p2, linear values of fixed tokens the
-  forward fields, value independence a token-Gram condition; witness `asWitness_claims`: moving spread weights, tokens
-  with a T^-1/2 common component, dV = 2^(T/2) on the cylinder of `asStar` (a most peaked draw) else 0, so E avgMs(dV)
-  = 1 while avgMs(dV) = 2^T there (`asDV_moments`), dP = 0 in channel 0 so the change bound rests on p2 there;
-  `prodBound_of_indep` fails at K = 1 (`asWitness_p2_gt`), `prodBound_of_le` needs K ≥ 2^T, the spread discharge
-  gives e^4) and `residual_claims_last_matrix` (blocks ending in a random matrix give the forward and prop
-  orthogonality for `Deep.ods`, any multiplier scale; witness `rlWitness_claims`: the blocks read the residual stream,
-  input and change built from the earlier branches (`rl_stream`, `rl_dstream`), so the branches are dependent and only
-  W_l's independence kills the cross terms; nonzero propagated change). Still assumed there: p1 / p3, fixed tokens,
-  pointwise bounded scores, the prop independence (fails under backpropagation)
+  Composed (task 31): `attend_claims_spread` (spread causal softmax discharges p2; linear values of fixed tokens;
+  witness `asWitness_claims`: dV on the most peaked draw `asStar`, dP = 0 in one channel, `asWitness_p2_gt` refutes
+  the independent K = 1) and `residual_claims_last_matrix` (a last random matrix gives `Deep.ods`' orthogonality;
+  witness `rlWitness_claims`: blocks read the residual stream, `rl_stream` / `rl_dstream`). Still assumed: p1 / p3,
+  fixed tokens, pointwise bounded scores, the prop independence (fails under backpropagation)
 - [x] Round 4, dropout in the rule model (`Rules/Model.lean`: forward, delta incl. the noise channel, backward; the
   differential test covers it, 61,575 queries equal); per-op soundness and links from the proven dropout claims
   (`PerOpDropout`, `LinkDropout`), a growing-ray witness (`WitnessDropout`); ATTAINS entries for dropout. Found engine

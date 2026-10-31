@@ -252,7 +252,7 @@ theorem asDV_moments (N : ℝ) (c : Fin 3) :
   norm_num
 
 /-- **p2 is exercised**: E[ms(P) avgMs(dV)] > E ms(P) E avgMs(dV) (dV sits on the most peaked weights), so
-    `prodBound_of_indep`'s K = 1 does not give p2; only the spread discharge (K2 = e^4) does. -/
+    `prodBound_of_indep`'s K = 1 does not give p2; the spread discharge does, with K2 = e^4. -/
 theorem asWitness_p2_gt (N : ℝ) (hN : 1 ≤ N) :
     (∫ ω, Ops.meanSquare (atT N) (asData.P N ω)) * (∫ ω, avgMs (asData.DV 0 N ω))
       < ∫ ω, Ops.meanSquare (atT N) (asData.P N ω) * avgMs (asData.DV 0 N ω) := by

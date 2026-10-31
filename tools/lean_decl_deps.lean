@@ -254,6 +254,6 @@ def dumpDeps : MetaM Unit := do
 
 end DeclDeps
 
--- one command walks the whole project: no heartbeat budget (a tool, not a proof)
+-- one command walks every root's definitions and proofs: no heartbeat budget (a tool, not a proof)
 set_option maxHeartbeats 0 in
 #eval DeclDeps.dumpDeps

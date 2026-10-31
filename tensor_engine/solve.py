@@ -1465,8 +1465,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         for name, r in d.params.items():
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
-                if (r.param.trainable and optimizer.noise_powers(r.param, geometry[name])[0]
-                        and not r.grad_init.le(r.grad)):    # its step is sized by the init gradient: its readings too
+                if r.param.trainable and optimizer.step_gradient(r) != r.grad:   # sized by the init gradient
                     read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
                     d.param_stated[name] = tuple(dict.fromkeys(read))
     from .onset import onset

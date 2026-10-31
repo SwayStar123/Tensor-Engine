@@ -87,6 +87,12 @@ class Optimizer:
         to a quantity ~ g^p (None: no damping)."""
         raise NotImplementedError
 
+    def step_gradient(self, r) -> Mono:
+        """The gradient entry scale ``r``'s step is sized by: an update that grows with the gradient (``noise_powers``
+        degree above 0, SGD) by the largest of the run (`ParamResult.grad_peak`), a normalised one by the training
+        scale."""
+        return r.grad_peak if self.noise_powers(r.param, r.geometry)[0] else r.grad
+
     def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
         return False
@@ -1385,12 +1391,10 @@ class Chain(Optimizer):
         return alpha + (r.grad if grad is None else grad), r.geometry.read_fan_in, r.param.fan_out
 
     def lr(self, r, alpha):
-        """lr = stored update - entry(gradient). A transform whose step grows with the gradient (``noise_powers`` degree
-        above 0, SGD) is sized by the largest gradient of the run (`ParamResult.grad_peak`), so that no step is larger than
-        the update the rules ask for; a normalised step does not depend on it."""
+        """lr = stored update - entry(gradient), the gradient the step is sized by (`step_gradient`), so that no step is
+        larger than the update the rules ask for."""
         transform = self._for(r.param, r.geometry)
-        degree = self.noise_powers(r.param, r.geometry)[0]
-        return (r.mu - alpha) - transform.entry(*self._stored(r, alpha, r.grad_peak if degree else None))
+        return (r.mu - alpha) - transform.entry(*self._stored(r, alpha, self.step_gradient(r)))
 
     def eps(self, r, alpha):
         return self._for(r.param, r.geometry).eps(*self._stored(r, alpha))
