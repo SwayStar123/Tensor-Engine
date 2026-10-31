@@ -25,7 +25,7 @@ For each, the execution golden was checked on the Windows reference machine (tra
 | #54 | 26 | Integration train 4: #42, #39, #45, #35 | lead self-check, then verify + Windows golden + merge |
 | #37 | 14 | normalised-stream leftovers | reviewed and fixed; train 5 with the leftovers below |
 | #44 | 17 | pathwise precision effects (no longer needs #41) | reviewed, fixed, re-reviewed (head 8ad855f); train 5 |
-| #46 | 20 | test suite speed and memory | independent review; train 5 (first) |
+| #46 | 20 | test suite speed and memory | reviewed and fixed (head c12bcd3); after #54: merge onto master + one full verify, then land alone |
 | #48 | 25 | open coefficient certificates (105/121) | reviewed, two fix rounds (head 5c99976); train 5 |
 | #49 | 34 | module conformance on both release models | lead self-check; train 5 |
 | #50 | 31 | cited trained-network theorems tied to rules | self-check done (head 152600c5); train 5 |
