@@ -9,8 +9,8 @@ At T = 1 and ε = 0 Adam's step is the sign update, and sign(δh2_i x1_j) = sign
 term, so the executed network is a piecewise program with sign nonlinearities and three moments. If ℓ'(0) ≠ 0 (so
 ℓ'(f*_0) ≠ 0, since f*_0 = 0) and act, act' vanish only on null sets, no kink has an atom and the limit exists
 (`adam_eps0_one_step_limit`, network law included): tanh with the logistic loss has one, tanh with ℓ' = id
-(ℓ'(0) = 0) has none (`adam_eps0_degenerate_no_limit`). At T = 1 it is the vanishing of ℓ'(f*_0), not ε's width
-scaling, that decides whether the ε = 0 limit exists. T ≥ 2 is open (an a.e. `Outer.outer_lln`).
+(ℓ'(0) = 0) has none (`adam_eps0_degenerate_no_limit`). The vanishing of ℓ'(f*_0), not ε's width
+scaling, separates these two tanh cases (T = 1). T ≥ 2 is open (an a.e. `Outer.outer_lln`).
 
 ## 2026-10-30 — Act-generic Adam limits need no bounded act; relu Adam needs a no-atom device, disjoint supports give it for batches
 
@@ -48,7 +48,7 @@ converges, τ*_w > 0 is sufficient and not necessary).
 Degree-p limits of the executed Adam network are equivalent to empirical uniform integrability of the (p+1)-th powers
 (`adam_net_avg_degree`). Under `Reg` it holds at every degree with no pivot hypothesis for h1_t, act(h1_t), v_t, δh2_t
 and h2_0; h2_t (t ≥ 1) needs the transposed pivots, which the class of `adam_transposed_pivots` (injective act,
-act' ≠ 0 and not constant, ℓ' never 0) meets (`adam_net_avg_all_degrees`, network law). `Reg` bounds act, so relu, SiLU
+act' ≠ 0 and not constant, ℓ' ≠ 0 at the limit outputs) meets (`adam_net_avg_all_degrees`, network law). `Reg` bounds act, so relu, SiLU
 and GELU are outside regardless; a pivot-free h2_t would add only bounded non-injective act or act' with zeros, and
 needs the proposed lemma `adam_fwd_gvar_mom` (todo P0.4). This narrows the parked TailUI item from h2_t and δh2_t to
 h2_t.

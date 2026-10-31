@@ -757,8 +757,15 @@ lemma wit_piv_b1 : witCfg.cholL (witCfg.bIdx 1) (witCfg.bIdx 1) ≠ 0 := by
 
 lemma wit_piv_f2 : witCfg.cholL (witCfg.fIdx 2) (witCfg.fIdx 2) ≠ 0 := by
   refine witCfg.fwd_pivot_coord wit_act wit_dact wit_lip (s := 2) (q := 1) (by decide) (by decide) (by decide)
-    (wit_ex_lt 1) wit_eta (by rw [wit_ex1, wit_ex2, wit_gram10]; norm_num) (fun r h1 h2 => absurd (h2.trans_le wit_cut2.le) (by omega)) wit_piv_b1
-    (fun r hr => ?_) (fun r h1 h2 => by rw [wit_cut2] at h1; omega) (wit_pos_h1_1 (by decide))
+    (wit_ex_lt 1) wit_eta
+    (by
+      rw [wit_ex1, wit_ex2, wit_gram10]
+      norm_num)
+    (fun r h1 h2 => absurd (h2.trans_le wit_cut2.le) (by omega)) wit_piv_b1 (fun r hr => ?_)
+    (fun r h1 h2 => by
+      rw [wit_cut2] at h1
+      omega)
+    (wit_pos_h1_1 (by decide))
   interval_cases r
   · exact wit_piv_f0
   · exact wit_piv_f1
@@ -769,7 +776,11 @@ lemma wit_fresh_f3 : witCfg.cholL (witCfg.fIdx 3) (witCfg.fIdx 2) ≠ 0 ∨
   by_cases h : witCfg.cholL (witCfg.fIdx 3) (witCfg.fIdx 2) = 0
   · right
     refine witCfg.fwd_pivot_coord wit_act wit_dact wit_lip (s := 3) (q := 1) (by decide) (by decide) (by decide)
-      (wit_ex_lt 1) wit_eta (by rw [wit_ex1, wit_ex3, wit_gram11]; norm_num) (fun r h1 h2 => absurd (h2.trans_le wit_cut3.le) (by omega)) wit_piv_b1
+      (wit_ex_lt 1) wit_eta
+      (by
+        rw [wit_ex1, wit_ex3, wit_gram11]
+        norm_num)
+      (fun r h1 h2 => absurd (h2.trans_le wit_cut3.le) (by omega)) wit_piv_b1
       (fun r hr => ?_) (fun r h1 h2 => ?_) (wit_pos_h1_1 (by decide))
     · interval_cases r
       · exact wit_piv_f0

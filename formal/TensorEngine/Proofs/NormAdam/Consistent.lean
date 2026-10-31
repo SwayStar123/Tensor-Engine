@@ -110,7 +110,8 @@ lemma thStar_agree (s t : Fin (K T)) (hs : (s : ℕ) < min (E + 3) (K T)) (ht : 
   have hkE : k ≤ E + 3 := min_le_left _ _
   funext q
   have hpg : ∀ θ : GenX.ParG (K T), GenX.pg θ q s t = θ s t q := fun θ => by
-    unfold GenX.pg; rw [dite_eq_left s.isLt, dite_eq_left t.isLt]
+    unfold GenX.pg
+    rw [dite_eq_left s.isLt, dite_eq_left t.isLt]
   rw [← hpg (thStar c T Fs Gs), ← hpg (thStar c T Fs' Gs')]
   unfold thStar
   rw [pg_thetaStarGM_stage (aMat T) aTr _ _ _ hk q hs ht, pg_thetaStarGM_stage (aMat T) aTr _ _ _ hk q hs ht,

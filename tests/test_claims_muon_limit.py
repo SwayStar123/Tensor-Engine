@@ -382,7 +382,11 @@ def test_tau_condition_is_needed_at_eps0_zero():
     `muon_eps0_degenerate_no_limit`: μ = 0, act = id, η = 0 (U and v frozen), x0 = (1, 0). Deterministic: rms f_1
     (24 nets at 128, 8 at 1024) is 0.0633 → 0.0285 at ε0 = 1000, ratio 0.45 against the threshold 0.6 (n^-1/2 gives
     0.35; the worst of five other seed families is 0.47), and Muon's own change f_1 - f_0 shrinks by 0.42; at ε0 = 0
-    rms f_1 is 0.28 → 0.31, ratio 1.10 against 0.9."""
+    rms f_1 is 0.28 → 0.31, ratio 1.10 against 0.9. The last assert compares ε0 = 1000 with ε0 = 0 at n = 1024: measured
+    0.092 against 0.2 (2.2x margin; the first version of this test used 0.4). Nets per width differ because a width-1024
+    Muon run (Newton-Schulz on 1024-wide matrices) is far more expensive than a width-128 one: 8 nets keep it bounded,
+    and the cheap width 128 gets 24 to lower the sampling noise of its rms (relative ~ 1/√(2k) for k nets), the
+    reference of every shrinkage ratio."""
     nets_per_width, rms, update = {128: 24, 1024: 8}, {}, {}
     for width, count in nets_per_width.items():
         gen = torch.Generator().manual_seed(2024)

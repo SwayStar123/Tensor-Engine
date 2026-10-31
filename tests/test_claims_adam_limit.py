@@ -122,14 +122,14 @@ def _sign_prog(w_term=True):
     mat = tuple(0 if (k >= 2 and (k - 2) % 3 != 1) else k + 1 for k in range(7))
     tr = tuple(k == 4 for k in range(7))
 
-    def rows(g, m, lib):
+    def rows(g, lib):
         act, dact, dl = PROGRAM.fns(lib)
         sign = torch.sign if lib is torch else np.sign
         h1 = g[0] - ETA * sign(g[4] * dact(g[0])) if len(g) > 4 else None
         return act, dact, dl, sign, h1
 
     def inputs(g, m, k, n, lib):
-        act, dact, dl, _, h1 = rows(g, m, lib)
+        act, dact, dl, _, h1 = rows(g, lib)
         if k == 2:
             return act(g[0])
         if k == 4:
@@ -139,7 +139,7 @@ def _sign_prog(w_term=True):
         return torch.ones(n, dtype=D) if lib is torch else np.ones(n)
 
     def moments(g, m, b, lib):
-        act, dact, dl, sign, h1 = rows(g, m, lib)
+        act, dact, dl, sign, h1 = rows(g, lib)
         if b == 3:
             return g[1] * act(g[2])
         if b == 5:
@@ -156,10 +156,11 @@ def test_eps0_one_step_limit_shipped():
     """`adam_eps0_one_step_limit`: (1) the shipped optimizer's first ε = 0 step (logistic loss, tanh, weights read from
     the program's arrays) has the output moments f_0, f_1 of the sign program exactly; (2) the program's f_1 at
     n = 2048 lies within 4 standard errors of its Monte Carlo limit, the gap shrinking from n = 128, f_0 → f*_0 = 0;
-    (3) the program without the W term has a limit f_1 that the executed runs reject. U's second column is not an
-    optimised parameter: its gradient is exactly 0 and torch's ε = 0 update gives 0/0 = nan there, which makes the
-    output NaN (NaN·0) after the step, so the claim matches the shipped optimizer only without that column (Lean's
-    update reads 0/0 as 0)."""
+    (3) the program runs reject the no-W-term program (its limit f_1 is more than 4 standard errors from them). Only
+    part (1), at n = 64, drives the shipped optimizer; (2) and (3) run the program itself at n = 128 and 2048. U's
+    second column is not an optimised parameter: its gradient is exactly 0 and torch's ε = 0 update gives 0/0 = nan
+    there, which makes the output NaN (NaN·0) after the step, so the claim matches the shipped optimizer only without
+    that column (Lean's update reads 0/0 as 0)."""
     n = 64
     g, m, (W0,) = run_program(_sign_prog(), n, torch.Generator().manual_seed(7))
     params = [p.clone().requires_grad_(True) for p in (g[0], W0, g[1])]

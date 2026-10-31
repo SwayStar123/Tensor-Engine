@@ -25,16 +25,6 @@ def wit2Cfg : Cfg := { witCfg with T := 2, X := fun b j => if b = j then 1 else 
 
 section Idx
 
-lemma wit2_act : wit2Cfg.act = Ops.relu := wit_act
-
-lemma wit2_dact : wit2Cfg.dact = heav := wit_dact
-
-lemma wit2_lip (b : ℕ) : Lip (wit2Cfg.dl b) := wit_lip b
-
-lemma wit2_dl (b : ℕ) (f : ℝ) : wit2Cfg.dl b f ≠ 0 := wit_dl b f
-
-lemma wit2_eta : wit2Cfg.η ≠ 0 := wit_eta
-
 lemma wit2_ex_lt (s : ℕ) : wit2Cfg.ex s < wit2Cfg.B := wit_ex_lt s
 
 lemma wit2_cut (s : ℕ) : wit2Cfg.cut s = 2 * (s / 2) := rfl
@@ -88,7 +78,7 @@ lemma wit2_pos_h1_first {s a : ℕ} (hs : s < 2) (ha : 2 < a) :
     stdPi a {ξ | 0 < wit2Cfg.h1F (eg (wit2Cfg.zE a ξ)) (eg (wit2Cfg.mst a)) s} ≠ 0 := by
   set j : Fin a := ⟨s, hs.trans ha⟩ with hj
   refine stdPi_pos_of_sections j (A := Set.univ)
-    (measurableSet_lt measurable_const (wit2Cfg.measurable_h1_lpt wit2_act wit2_dact wit2_lip a s)) MeasurableSet.univ
+    (measurableSet_lt measurable_const (wit2Cfg.measurable_h1_lpt wit_act wit_dact wit_lip a s)) MeasurableSet.univ
     (fun _ _ => by simp) (by simp) fun ξ _ => ?_
   have e : {x : ℝ | Function.update ξ j x ∈ {ξ | 0 < wit2Cfg.h1F (eg (wit2Cfg.zE a ξ)) (eg (wit2Cfg.mst a)) s}}
       = {x : ℝ | 0 < 1 * x + 0} := by
@@ -108,10 +98,10 @@ section Pivots
 lemma wit2_piv_f0 : wit2Cfg.cholL (wit2Cfg.fIdx 0) (wit2Cfg.fIdx 0) ≠ 0 := by
   have hlt : 0 < wit2Cfg.fIdx 0 := by decide
   have h2 : 2 < wit2Cfg.fIdx 0 := by decide
-  refine wit2Cfg.fwd_pivot_of_dir wit2_act wit2_dact wit2_lip (by decide) (fun r hr => absurd hr (Nat.not_lt_zero _))
+  refine wit2Cfg.fwd_pivot_of_dir wit_act wit_dact wit_lip (by decide) (fun r hr => absurd hr (Nat.not_lt_zero _))
     (Cfg.single_ne_zero (⟨0, hlt⟩ : Fin (wit2Cfg.fIdx 0))) MeasurableSet.univ (fun _ _ => by simp) (by simp)
     (fun ξ _ x r hr => absurd hr (Nat.not_lt_zero _)) fun ξ _ => ⟨1, ξ ⟨0, hlt⟩, one_ne_zero, fun x => ?_⟩
-  rw [Cfg.add_smul_single, wit2Cfg.inp_fwd_eq wit2_act wit2_dact (by decide) le_rfl, wit2_h1_first (by decide) h2,
+  rw [Cfg.add_smul_single, wit2Cfg.inp_fwd_eq wit_act wit_dact (by decide) le_rfl, wit2_h1_first (by decide) h2,
     Function.update_self]
   simp only [Ops.relu_real]
   ring_nf
@@ -121,33 +111,33 @@ lemma wit2_piv_f1 : wit2Cfg.cholL (wit2Cfg.fIdx 1) (wit2Cfg.fIdx 1) ≠ 0 := by
   have h2 : 2 < wit2Cfg.fIdx 1 := by decide
   have hs : 1 < wit2Cfg.nb := by decide
   have hf : wit2Cfg.fIdx 0 < wit2Cfg.fIdx 1 := by decide
-  refine wit2Cfg.fwd_pivot_of_dir wit2_act wit2_dact wit2_lip hs
+  refine wit2Cfg.fwd_pivot_of_dir wit_act wit_dact wit_lip hs
     (fun r hr => by obtain rfl : r = 0 := by omega
                     exact wit2_piv_f0)
     (Cfg.single_ne_zero (⟨1, hlt⟩ : Fin (wit2Cfg.fIdx 1))) MeasurableSet.univ (fun _ _ => by simp) (by simp)
     (fun ξ _ x r hr => ?_) fun ξ _ => ⟨1, ξ ⟨1, hlt⟩, one_ne_zero, fun x => ?_⟩
   · obtain rfl : r = 0 := by omega
-    rw [Cfg.add_smul_single, Cfg.sg_fwd_zero wit2_act wit2_dact (by decide) hf,
-      Cfg.sg_fwd_zero wit2_act wit2_dact (by decide) hf, wit2_h1_first (by decide) h2, wit2_h1_first (by decide) h2,
+    rw [Cfg.add_smul_single, wit2Cfg.sg_fwd_zero wit_act wit_dact (by decide) hf,
+      wit2Cfg.sg_fwd_zero wit_act wit_dact (by decide) hf, wit2_h1_first (by decide) h2, wit2_h1_first (by decide) h2,
       Function.update_of_ne (by simp [Fin.ext_iff])]
-  · rw [Cfg.add_smul_single, wit2Cfg.inp_fwd_eq wit2_act wit2_dact hs le_rfl, wit2_h1_first (by decide) h2,
+  · rw [Cfg.add_smul_single, wit2Cfg.inp_fwd_eq wit_act wit_dact hs le_rfl, wit2_h1_first (by decide) h2,
       Function.update_self]
     simp only [Ops.relu_real]
     ring_nf
 
 lemma wit2_piv_b0 : wit2Cfg.cholL (wit2Cfg.bIdx 0) (wit2Cfg.bIdx 0) ≠ 0 :=
-  wit2Cfg.bwd_pivot_coord wit2_act wit2_dact wit2_lip (by decide) (wit2_ex_lt 0) wit2_dl wit2_piv_f0
-    (fun r hr => absurd hr (Nat.not_lt_zero _)) (wit2Cfg.pos_vF_cut0 wit2_act wit2_dact wit2_lip (by decide) (by decide))
+  wit2Cfg.bwd_pivot_coord wit_act wit_dact wit_lip (by decide) (wit2_ex_lt 0) wit_dl wit2_piv_f0
+    (fun r hr => absurd hr (Nat.not_lt_zero _)) (wit2Cfg.pos_vF_cut0 wit_act wit_dact wit_lip (by decide) (by decide))
 
 lemma wit2_piv_b1 : wit2Cfg.cholL (wit2Cfg.bIdx 1) (wit2Cfg.bIdx 1) ≠ 0 :=
-  wit2Cfg.bwd_pivot_coord wit2_act wit2_dact wit2_lip (by decide) (wit2_ex_lt 1) wit2_dl wit2_piv_f1
+  wit2Cfg.bwd_pivot_coord wit_act wit_dact wit_lip (by decide) (wit2_ex_lt 1) wit_dl wit2_piv_f1
     (fun r hr _ => by obtain rfl : r = 0 := by omega
                       exact wit2_piv_b0)
-    (wit2Cfg.pos_vF_cut0 wit2_act wit2_dact wit2_lip (by decide) (by decide))
+    (wit2Cfg.pos_vF_cut0 wit_act wit_dact wit_lip (by decide) (by decide))
 
 lemma wit2_piv_f2 : wit2Cfg.cholL (wit2Cfg.fIdx 2) (wit2Cfg.fIdx 2) ≠ 0 := by
-  refine wit2Cfg.fwd_pivot_coord wit2_act wit2_dact wit2_lip (s := 2) (q := 0) (by decide) (by decide) (by decide)
-    (wit2_ex_lt 0) wit2_eta (wit2_gram_ne (by norm_num)) (fun r h1 h2 => ?_) wit2_piv_b0
+  refine wit2Cfg.fwd_pivot_coord wit_act wit_dact wit_lip (s := 2) (q := 0) (by decide) (by decide) (by decide)
+    (wit2_ex_lt 0) wit_eta (wit2_gram_ne (by norm_num)) (fun r h1 h2 => ?_) wit2_piv_b0
     (fun r hr => ?_) (fun r h1 h2 => ?_) (wit2_pos_h1_first (by decide) (by decide))
   · have := wit2_cut 2
     exact wit2_gram_zero (by omega)
@@ -159,8 +149,8 @@ lemma wit2_piv_f2 : wit2Cfg.cholL (wit2Cfg.fIdx 2) (wit2Cfg.fIdx 2) ≠ 0 := by
     omega
 
 lemma wit2_piv_f3 : wit2Cfg.cholL (wit2Cfg.fIdx 3) (wit2Cfg.fIdx 3) ≠ 0 := by
-  refine wit2Cfg.fwd_pivot_coord wit2_act wit2_dact wit2_lip (s := 3) (q := 1) (by decide) (by decide) (by decide)
-    (wit2_ex_lt 1) wit2_eta (wit2_gram_ne (by norm_num)) (fun r h1 h2 => ?_) wit2_piv_b1
+  refine wit2Cfg.fwd_pivot_coord wit_act wit_dact wit_lip (s := 3) (q := 1) (by decide) (by decide) (by decide)
+    (wit2_ex_lt 1) wit_eta (wit2_gram_ne (by norm_num)) (fun r h1 h2 => ?_) wit2_piv_b1
     (fun r hr => ?_) (fun r h1 h2 => ?_) (wit2_pos_h1_first (by decide) (by decide))
   · have := wit2_cut 3
     exfalso
@@ -176,7 +166,7 @@ lemma wit2_piv_f3 : wit2Cfg.cholL (wit2Cfg.fIdx 3) (wit2Cfg.fIdx 3) ≠ 0 := by
 /-- P(h1_2 > 0) ≠ 0, along the transposed coordinate of sub-step 0 (sub-step 1 is orthogonal to the input of 2). -/
 lemma wit2_pos_h1_2 {a : ℕ} (ha : wit2Cfg.bIdx 0 < a) :
     stdPi a {ξ | 0 < wit2Cfg.h1F (eg (wit2Cfg.zE a ξ)) (eg (wit2Cfg.mst a)) 2} ≠ 0 := by
-  refine wit2Cfg.pos_h1_of_coord wit2_act wit2_dact wit2_lip (q := 0) (by decide) (by decide) (wit2_ex_lt 0) wit2_eta
+  refine wit2Cfg.pos_h1_of_coord wit_act wit_dact wit_lip (q := 0) (by decide) (by decide) (wit2_ex_lt 0) wit_eta
     (wit2_gram_ne (by norm_num)) (fun r h1 h2 => ?_) wit2_piv_b0 ha
     (wit2_pos_h1_first (by decide) (lt_of_lt_of_le (by decide : 2 < wit2Cfg.bIdx 0) ha.le))
   have := wit2_cut 2
@@ -185,7 +175,7 @@ lemma wit2_pos_h1_2 {a : ℕ} (ha : wit2Cfg.bIdx 0 < a) :
 /-- P(h1_3 > 0) ≠ 0, along the transposed coordinate of sub-step 1. -/
 lemma wit2_pos_h1_3 {a : ℕ} (ha : wit2Cfg.bIdx 1 < a) :
     stdPi a {ξ | 0 < wit2Cfg.h1F (eg (wit2Cfg.zE a ξ)) (eg (wit2Cfg.mst a)) 3} ≠ 0 := by
-  refine wit2Cfg.pos_h1_of_coord wit2_act wit2_dact wit2_lip (q := 1) (by decide) (by decide) (wit2_ex_lt 1) wit2_eta
+  refine wit2Cfg.pos_h1_of_coord wit_act wit_dact wit_lip (q := 1) (by decide) (by decide) (wit2_ex_lt 1) wit_eta
     (wit2_gram_ne (by norm_num)) (fun r h1 h2 => ?_) wit2_piv_b1 ha
     (wit2_pos_h1_first (by decide) (lt_of_lt_of_le (by decide : 2 < wit2Cfg.bIdx 1) ha.le))
   have := wit2_cut 3
@@ -200,9 +190,9 @@ lemma wit2_pos_v2 {s a : ℕ} (hs : wit2Cfg.cut s = 2) (ha : wit2Cfg.fIdx 1 < a)
   have hd : wit2Cfg.d < wit2Cfg.fIdx 1 := by decide
   have hf0 : wit2Cfg.fIdx 0 < wit2Cfg.fIdx 1 := by decide
   have hL : pg (wit2Cfg.thE a) 0 (wit2Cfg.fIdx 1) (wit2Cfg.fIdx 1) = wit2Cfg.cholL (wit2Cfg.fIdx 1) (wit2Cfg.fIdx 1) :=
-    wit2Cfg.pg_star_cholL wit2_act wit2_dact ha le_rfl
+    wit2Cfg.pg_star_cholL wit_act wit_dact ha le_rfl
   refine stdPi_pos_of_sections j (A := Set.univ)
-    ((wit2Cfg.measurable_vF wit2_act wit2_dact wit2_lip a s) (measurableSet_singleton 0).compl) MeasurableSet.univ
+    ((wit2Cfg.measurable_vF wit_act wit_dact wit_lip a s) (measurableSet_singleton 0).compl) MeasurableSet.univ
     (fun _ _ => by simp) (by simp) fun ξ _ => ?_
   have hv : ∀ x : ℝ, wit2Cfg.vF (eg (wit2Cfg.zE a (Function.update ξ j x))) (eg (wit2Cfg.mst a)) s
       = -(1 / 2) * (Ops.relu (wit2Cfg.cholL (wit2Cfg.fIdx 1) (wit2Cfg.fIdx 1) * x
@@ -229,7 +219,7 @@ lemma wit2_pos_v2 {s a : ℕ} (hs : wit2Cfg.cut s = 2) (ha : wit2Cfg.fIdx 1 < a)
   exact vol_relu_ne wit2_piv_f1
 
 lemma wit2_piv_b2 : wit2Cfg.cholL (wit2Cfg.bIdx 2) (wit2Cfg.bIdx 2) ≠ 0 :=
-  wit2Cfg.bwd_pivot_coord wit2_act wit2_dact wit2_lip (by decide) (wit2_ex_lt 2) wit2_dl wit2_piv_f2
+  wit2Cfg.bwd_pivot_coord wit_act wit_dact wit_lip (by decide) (wit2_ex_lt 2) wit_dl wit2_piv_f2
     (fun r hr _ => by
       interval_cases r
       · exact wit2_piv_b0
@@ -237,7 +227,7 @@ lemma wit2_piv_b2 : wit2Cfg.cholL (wit2Cfg.bIdx 2) (wit2Cfg.bIdx 2) ≠ 0 :=
     (wit2_pos_v2 (by decide) (by decide))
 
 lemma wit2_piv_b3 : wit2Cfg.cholL (wit2Cfg.bIdx 3) (wit2Cfg.bIdx 3) ≠ 0 :=
-  wit2Cfg.bwd_pivot_coord wit2_act wit2_dact wit2_lip (by decide) (wit2_ex_lt 3) wit2_dl wit2_piv_f3
+  wit2Cfg.bwd_pivot_coord wit_act wit_dact wit_lip (by decide) (wit2_ex_lt 3) wit_dl wit2_piv_f3
     (fun r hr _ => by
       interval_cases r
       · exact wit2_piv_b0
@@ -246,8 +236,8 @@ lemma wit2_piv_b3 : wit2Cfg.cholL (wit2Cfg.bIdx 3) (wit2Cfg.bIdx 3) ≠ 0 :=
     (wit2_pos_v2 (by decide) (by decide))
 
 lemma wit2_piv_f4 : wit2Cfg.cholL (wit2Cfg.fIdx 4) (wit2Cfg.fIdx 4) ≠ 0 := by
-  refine wit2Cfg.fwd_pivot_coord wit2_act wit2_dact wit2_lip (s := 4) (q := 2) (by decide) (by decide) (by decide)
-    (wit2_ex_lt 2) wit2_eta (wit2_gram_ne (by norm_num))
+  refine wit2Cfg.fwd_pivot_coord wit_act wit_dact wit_lip (s := 4) (q := 2) (by decide) (by decide) (by decide)
+    (wit2_ex_lt 2) wit_eta (wit2_gram_ne (by norm_num))
     (fun r h1 h2 => ?_) wit2_piv_b2 (fun r hr => ?_) (fun r h1 h2 => ?_) (wit2_pos_h1_2 (by decide))
   · have := wit2_cut 4
     exact wit2_gram_zero (by omega)
@@ -261,8 +251,8 @@ lemma wit2_piv_f4 : wit2Cfg.cholL (wit2Cfg.fIdx 4) (wit2Cfg.fIdx 4) ≠ 0 := by
     omega
 
 lemma wit2_piv_f5 : wit2Cfg.cholL (wit2Cfg.fIdx 5) (wit2Cfg.fIdx 5) ≠ 0 := by
-  refine wit2Cfg.fwd_pivot_coord wit2_act wit2_dact wit2_lip (s := 5) (q := 3) (by decide) (by decide) (by decide)
-    (wit2_ex_lt 3) wit2_eta (wit2_gram_ne (by norm_num))
+  refine wit2Cfg.fwd_pivot_coord wit_act wit_dact wit_lip (s := 5) (q := 3) (by decide) (by decide) (by decide)
+    (wit2_ex_lt 3) wit_eta (wit2_gram_ne (by norm_num))
     (fun r h1 h2 => ?_) wit2_piv_b3 (fun r hr => ?_) (fun r h1 h2 => ?_) (wit2_pos_h1_3 (by decide))
   · have := wit2_cut 5
     exfalso
@@ -320,7 +310,7 @@ theorem wit2Cfg_fresh : wit2Cfg.FwdFresh ∧ wit2Cfg.BwdFresh := ⟨wit2Cfg_fwdF
 theorem wit2Cfg_bwdFresh_nonvacuous : wit2Cfg.η ≠ 0 ∧ ∃ (s : ℕ) (S : Finset ℕ), wit2Cfg.P ≤ s ∧ s < wit2Cfg.nb ∧
     (∀ q ∈ S, wit2Cfg.cut s - wit2Cfg.P ≤ q ∧ q < wit2Cfg.cut s ∧ wit2Cfg.ex q < wit2Cfg.B) ∧
     (∃ q ∈ S, wit2Cfg.gram (wit2Cfg.ex q) (wit2Cfg.ex s) ≠ 0) :=
-  ⟨wit2_eta, 5, {2, 3}, by decide, by decide, fun q hq => by
+  ⟨wit_eta, 5, {2, 3}, by decide, by decide, fun q hq => by
     simp only [Finset.mem_insert, Finset.mem_singleton] at hq
     rcases hq with rfl | rfl <;> exact ⟨by decide, by decide, wit2_ex_lt _⟩,
     3, by simp, by
@@ -330,7 +320,7 @@ theorem wit2Cfg_bwdFresh_nonvacuous : wit2Cfg.η ≠ 0 ∧ ∃ (s : ℕ) (S : Fi
 /-- **The remaining hypotheses of `relu_limit_fresh` hold**: relu with its derivative, ℓ' Lipschitz, nonzero inputs. -/
 theorem wit2Cfg_hyps : wit2Cfg.act = Ops.relu ∧ wit2Cfg.dact = heav ∧ (∀ b, Lip (wit2Cfg.dl b)) ∧
     (0 < wit2Cfg.T → ∀ b < wit2Cfg.P, ∃ j : Fin wit2Cfg.d, wit2Cfg.X b j ≠ 0) := by
-  refine ⟨wit2_act, wit2_dact, wit2_lip, fun _ b hb => ?_⟩
+  refine ⟨wit_act, wit_dact, wit_lip, fun _ b hb => ?_⟩
   have hb2 : b < 2 := hb
   refine ⟨⟨b, hb2⟩, ?_⟩
   show (if b = b then (1 : ℝ) else 0) ≠ 0

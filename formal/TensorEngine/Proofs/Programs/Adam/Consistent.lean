@@ -125,7 +125,8 @@ lemma thStar_agree (s t : Fin (K T)) (hs : (s : ℕ) < min (E + 3) (K T)) (ht : 
   have hkE : k ≤ E + 3 := min_le_left _ _
   funext q
   have hpg : ∀ θ : GenX.ParG (K T), GenX.pg θ q s t = θ s t q := fun θ => by
-    unfold GenX.pg; rw [dite_eq_left s.isLt, dite_eq_left t.isLt]
+    unfold GenX.pg
+    rw [dite_eq_left s.isLt, dite_eq_left t.isLt]
   rw [← hpg (thStar c T Fs Gs), ← hpg (thStar c T Fs' Gs')]
   unfold thStar
   rw [pg_thetaStarGM_stage (aMat T) aTr _ _ _ hk q hs ht, pg_thetaStarGM_stage (aMat T) aTr _ _ _ hk q hs ht,
@@ -183,14 +184,20 @@ lemma PhiG_agree {c : Cfg} (T t : ℕ) {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree
 lemma embA_pl (t : ℕ) (d : Fin (t + t + 1)) : PseudoLipschitz (fun a : Fin t → ℝ => embA t a d) 1 0 := by
   unfold embA
   by_cases hd : (d : ℕ) < t
-  · simp only [dite_eq_left hd]; exact Programs.pseudoLipschitz_coord _
-  · simp only [dite_eq_right hd]; intro u u'; simp
+  · simp only [dite_eq_left hd]
+    exact Programs.pseudoLipschitz_coord _
+  · simp only [dite_eq_right hd]
+    intro u u'
+    simp
 
 lemma embB_pl (t : ℕ) (d : Fin (t + t + 1)) : PseudoLipschitz (fun b : Fin t → ℝ => embB t b d) 1 0 := by
   unfold embB
   by_cases hd : t ≤ (d : ℕ) ∧ (d : ℕ) < t + t
-  · simp only [dite_eq_left hd]; exact Programs.pseudoLipschitz_coord _
-  · simp only [dite_eq_right hd]; intro u u'; simp
+  · simp only [dite_eq_left hd]
+    exact Programs.pseudoLipschitz_coord _
+  · simp only [dite_eq_right hd]
+    intro u u'
+    simp
 
 section Reg
 

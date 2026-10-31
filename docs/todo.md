@@ -172,7 +172,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      (ii) freshness-free T ≥ 2, missing `relu_batch_rows_pl` (proposed): ξ ↦ h1F(eg(zE a ξ))(eg(mst a)) s and h2F are
      continuous, positively 1-homogeneous and piecewise linear on a finite polyhedral fan (moments and ℓ'(m*) are
      constants), and `relu_batch_rows_not_flat` (proposed): no linear piece of h1_s or h2_s vanishes on a nonempty
-     open cone. The second is the gap: freshness fails exactly when a step cancels (a repeated input with ±labels, or
+     open cone. The second is the gap: freshness fails when a step cancels (observed, not proved) (a repeated input with ±labels, or
      ℓ'_b(f*_(t,b)) = 0), and nothing in the repo excludes an exact cancellation on a cone;
    - Adam + ReLU: the instance act' = step(var 0) of the act-generic limits (MLP, batch, NormAdam; frozen piecewise
      route, no pivots; act unbounded, act' any bounded Lipschitz piecewise expression without atoms, `KinkFree`).

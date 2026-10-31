@@ -60,7 +60,10 @@ lemma outStar_zero (hact : Continuous c.act) : outStar c T Fs Gs 0 = 0 := by
   set r2 : Fin (K T) := ⟨2, hK2⟩ with hr2
   set P := GenX.pg (thStar c T Fs Gs) 0 2 2 with hP
   have hfirst : ∀ s < 2, aMat T s ≠ aMat T 2 := fun s hs hm => by
-    have hne := piv_aMat_ne_zero T (show s < K T by omega) (show ¬ IsW s by unfold IsW; omega)
+    have hnW : ¬ IsW s := by
+      unfold IsW
+      omega
+    have hne := piv_aMat_ne_zero T (show s < K T by omega) hnW
     have h0 : aMat T 2 = 0 := aMat_fI (T := T) 0
     rw [hm, h0] at hne
     simp at hne

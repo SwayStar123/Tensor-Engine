@@ -26,8 +26,14 @@ variable {T : ℕ}
 
 lemma isW_fI (t : ℕ) : IsW (fI t) := by unfold IsW fI; omega
 lemma isW_bI (t : ℕ) : IsW (bI t) := by unfold IsW bI; omega
-lemma aMat_fI (t : ℕ) : aMat T (fI t) = 0 := by unfold aMat; rw [ite_eq_left (isW_fI t)]
-lemma aMat_bI (t : ℕ) : aMat T (bI t) = 0 := by unfold aMat; rw [ite_eq_left (isW_bI t)]
+lemma aMat_fI (t : ℕ) : aMat T (fI t) = 0 := by
+  unfold aMat
+  rw [ite_eq_left (isW_fI t)]
+
+lemma aMat_bI (t : ℕ) : aMat T (bI t) = 0 := by
+  unfold aMat
+  rw [ite_eq_left (isW_bI t)]
+
 lemma aTr_fI (t : ℕ) : aTr (fI t) = false := by unfold aTr fI; simp; omega
 lemma aTr_bI (t : ℕ) : aTr (bI t) = true := by unfold aTr bI; simp; omega
 lemma muI_lt_K {t : ℕ} (h : t ≤ T) : muI t < K T := by unfold muI K; omega
@@ -317,30 +323,54 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
     ring
   have mU1 : ∀ i, c.β₁ * (Sx t).mU i 0 + (1 - c.β₁) * NormAdam.gradU c.toCfg (Sx t) i 0
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gUh c T Ws i r) / n := by
-    intro i; rw [AdamMlp.ema_succ, (hmU i).1, hgU i]; simp only [Fin.val_castSucc, Fin.val_last]; ring
+    intro i
+    rw [AdamMlp.ema_succ, (hmU i).1, hgU i]
+    simp only [Fin.val_castSucc, Fin.val_last]
+    ring
   have wU1 : ∀ i, c.β₂ * (Sx t).wU i 0
       + (1 - c.β₂) * (NormAdam.gradU c.toCfg (Sx t) i 0 * NormAdam.gradU c.toCfg (Sx t) i 0)
       = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gUh c T Ws i r * gUh c T Ws i r) / n ^ 2 := by
-    intro i; rw [AdamMlp.ema_succ, (hmU i).2, hgU i]; simp only [Fin.val_castSucc, Fin.val_last]; ring
+    intro i
+    rw [AdamMlp.ema_succ, (hmU i).2, hgU i]
+    simp only [Fin.val_castSucc, Fin.val_last]
+    ring
   have mv1 : ∀ i, c.β₁ * (Sx t).mv i + (1 - c.β₁) * NormAdam.gradV c.toCfg (Sx t) i
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gVh c T Ws i r) / n := by
-    intro i; rw [AdamMlp.ema_succ, (hmv i).1, hgV i]; simp only [Fin.val_castSucc, Fin.val_last]; ring
+    intro i
+    rw [AdamMlp.ema_succ, (hmv i).1, hgV i]
+    simp only [Fin.val_castSucc, Fin.val_last]
+    ring
   have wv1 : ∀ i, c.β₂ * (Sx t).wv i + (1 - c.β₂) * (NormAdam.gradV c.toCfg (Sx t) i * NormAdam.gradV c.toCfg (Sx t) i)
       = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gVh c T Ws i r * gVh c T Ws i r) / n ^ 2 := by
-    intro i; rw [AdamMlp.ema_succ, (hmv i).2, hgV i]; simp only [Fin.val_castSucc, Fin.val_last]; ring
+    intro i
+    rw [AdamMlp.ema_succ, (hmv i).2, hgV i]
+    simp only [Fin.val_castSucc, Fin.val_last]
+    ring
   have mg1 : ∀ i, c.β₁ * (Sx t).mg i + (1 - c.β₁) * NormAdam.gradG c.toCfg (Sx t) i
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gGh c T Ws i r) / n := by
-    intro i; rw [AdamMlp.ema_succ, (hmg i).1, hgG i]; simp only [Fin.val_castSucc, Fin.val_last]; ring
+    intro i
+    rw [AdamMlp.ema_succ, (hmg i).1, hgG i]
+    simp only [Fin.val_castSucc, Fin.val_last]
+    ring
   have wg1 : ∀ i, c.β₂ * (Sx t).wg i + (1 - c.β₂) * (NormAdam.gradG c.toCfg (Sx t) i * NormAdam.gradG c.toCfg (Sx t) i)
       = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gGh c T Ws i r * gGh c T Ws i r) / n ^ 2 := by
-    intro i; rw [AdamMlp.ema_succ, (hmg i).2, hgG i]; simp only [Fin.val_castSucc, Fin.val_last]; ring
+    intro i
+    rw [AdamMlp.ema_succ, (hmg i).2, hgG i]
+    simp only [Fin.val_castSucc, Fin.val_last]
+    ring
   have mW1 : ∀ i j, c.β₁ * (Sx t).mW i j + (1 - c.β₁) * NormAdam.gradW c.toCfg (Sx t) i j
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => pWh c T Ws i j r) / (n * Real.sqrt n) := by
-    intro i j; rw [AdamMlp.ema_succ, (hmW i j).1, hgW i j]; simp only [Fin.val_castSucc, Fin.val_last]; ring
+    intro i j
+    rw [AdamMlp.ema_succ, (hmW i j).1, hgW i j]
+    simp only [Fin.val_castSucc, Fin.val_last]
+    ring
   have wW1 : ∀ i j, c.β₂ * (Sx t).wW i j
       + (1 - c.β₂) * (NormAdam.gradW c.toCfg (Sx t) i j * NormAdam.gradW c.toCfg (Sx t) i j)
       = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => pWh c T Ws i j r * pWh c T Ws i j r) / (n * Real.sqrt n) ^ 2 := by
-    intro i j; rw [AdamMlp.ema_succ, (hmW i j).2, hgW i j]; simp only [Fin.val_castSucc, Fin.val_last]; ring
+    intro i j
+    rw [AdamMlp.ema_succ, (hmW i j).2, hgW i j]
+    simp only [Fin.val_castSucc, Fin.val_last]
+    ring
   have hWq : ∀ i j, (Sx (t + 1)).W i j = (Sx t).W i j - c.η / Real.sqrt n * qW c Aa Zz i j t := by
     intro i j
     have hp : 0 < (n : ℝ) * Real.sqrt n := mul_pos (n_pos i) (sqrt_n_pos i)

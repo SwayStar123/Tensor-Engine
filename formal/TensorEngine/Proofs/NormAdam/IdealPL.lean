@@ -176,7 +176,8 @@ lemma plx_idealZ : ∀ e, Plx fun v => idealZ c Fs Gs (U v) (M v) e := by
   have := Nat.div_mul_le_self e 5
   have := Nat.mod_add_div e 5
   by_cases h0 : e % 5 = 0
-  · simp only [ite_eq_left h0]; exact hM _
+  · simp only [ite_eq_left h0]
+    exact hM _
   simp only [ite_eq_right h0]
   by_cases h1 : e % 5 = 1
   · simp only [ite_eq_left h1]
@@ -184,7 +185,8 @@ lemma plx_idealZ : ∀ e, Plx fun v => idealZ c Fs Gs (U v) (M v) e := by
     exact AdamMlp.Plx.comp_vec hL fun r => plx_dd hc hU hZ (by have := r.isLt; omega)
   simp only [ite_eq_right h1]
   by_cases h2 : e % 5 = 2
-  · simp only [ite_eq_left h2]; exact hM _
+  · simp only [ite_eq_left h2]
+    exact hM _
   simp only [ite_eq_right h2]
   by_cases h3 : e % 5 = 3
   · simp only [ite_eq_left h3]

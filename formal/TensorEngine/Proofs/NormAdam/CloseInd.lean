@@ -167,8 +167,10 @@ lemma step_mid {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Co
       exact (hS d h1).1.2.2.2.2.2.2.2.2.2
     simp only [ite_eq_right h1]
     by_cases h2 : (d : ℕ) < t + t
-    · simp only [ite_eq_left h2]; exact (hS (d - t) (by omega)).1.2.2.1
-    simp only [ite_eq_right h2]; exact hx
+    · simp only [ite_eq_left h2]
+      exact (hS (d - t) (by omega)).1.2.2.1
+    simp only [ite_eq_right h2]
+    exact hx
   have hh2 : CQ c T Fs Gs (fun u z => h2 c u z t) :=
     rowClose_sub (hcol (fI t) (by unfold fI oI; omega)) (rowClose_const_mul hz c.η)
   have hv : CQ c T Fs Gs (fun u z => vv c u z t) := by
@@ -205,8 +207,10 @@ lemma step_bwd {t : ℕ} (ht : t < T) (hS : StepsClose c T Fs Gs t) (hfw : FwdCl
       exact (hS d h1).1.2.2.2.2.2.2.2.2.2
     simp only [ite_eq_right h1]
     by_cases h2 : (d : ℕ) < t + t
-    · simp only [ite_eq_left h2]; exact (hS (d - t) (by omega)).1.2.2.1
-    simp only [ite_eq_right h2]; exact hfw.2.2.2.2.2.2.2.2.2
+    · simp only [ite_eq_left h2]
+      exact (hS (d - t) (by omega)).1.2.2.1
+    simp only [ite_eq_right h2]
+    exact hfw.2.2.2.2.2.2.2.2.2
   have hdx : CQ c T Fs Gs (fun u z => dx c u z t) :=
     rowClose_sub (hcol (bI t) (by unfold bI tauI; omega)) (rowClose_const_mul hz c.η)
   have hgdx : CQ c T Fs Gs (fun u z => dx c u z t * gm c u z t) :=
@@ -248,7 +252,9 @@ theorem input_close {k : ℕ} (hk : k < K T) (hcol : ColsClose c T Fs Gs k) :
     CQ c T Fs Gs fun u z => phiRow c k u z := by
   by_cases h1 : 2 ≤ k ∧ (k - 2) % 5 = 1
   · have he : (fun u z => phiRow c k u z) = fun u z => x1 c u z ((k - 2) / 5) := by
-      funext u z; unfold phiRow; rw [ite_eq_left h1]
+      funext u z
+      unfold phiRow
+      rw [ite_eq_left h1]
     rw [he]
     set t := (k - 2) / 5
     have htT : t ≤ T := by

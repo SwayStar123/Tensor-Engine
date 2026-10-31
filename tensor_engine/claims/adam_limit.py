@@ -334,8 +334,8 @@ ADAM_EPS0_DEGENERATE_NO_LIMIT = Claim(
                "width n and every network the test average at ε tends to its value at ε = 0 as ε → 0⁺ (Adam's first "
                "update g/(|g| + ε/n) → sign g, also where g = 0). So for every ε > 0 the test tends to 0 in "
                "probability, the ε → 0⁺ limit exists at each width, and the width limit at ε = 0 does not exist; the "
-               "limit in probability at ε = 0 is not the limit of the ε > 0 ones. At a nondegenerate limit gradient "
-               "(ℓ'(0) ≠ 0) the T = 1 limit at ε = 0 exists (`adam_eps0_one_step_limit`); T ≥ 2 is open."),
+               "limit in probability at ε = 0 is not the limit of the ε > 0 ones. Under all the hypotheses of `SgReg` "
+               "the T = 1 limit at ε = 0 exists (`adam_eps0_one_step_limit`); T ≥ 2 is open."),
     terms=(),
     lean_identity="""
 ∀ (η β₁ β₂ : ℝ),
@@ -383,7 +383,7 @@ ADAM_EPS0_ONE_STEP_LIMIT = Claim(
     used_by=("validation (tests/test_claims_adam_limit.py): at a nondegenerate limit gradient the engine's μP Adam "
              "learning-rate exponents give a width-independent limit of the first Adam step even at ε = 0 (the sign "
              "update), so ε's width exponent is not what makes that step's limit exist; at a degenerate limit gradient "
-             "it is (`adam_eps0_degenerate_no_limit`)"),
+             "it can fail (`adam_eps0_degenerate_no_limit`)"),
     statement=(_NET + " T = 1, ε = 0. Hypotheses (`AdamMlp.SgReg`): β₁ ≠ 1, β₂ ≠ 1 (bias correction defined; outside [0, 1) the result "
                "concerns Lean's update, not torch's, which rejects such betas and gives NaN for β₂ > 1); act, "
                "act', ℓ' Lipschitz; act' bounded; ℓ'(0) ≠ 0; act and act' vanish only on Lebesgue-null sets. These are "

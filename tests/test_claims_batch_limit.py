@@ -39,9 +39,10 @@ ETA = 0.5
 
 class Cfg:
     """`BatchLimit.Cfg` and its derived layout (Defs.lean): d, B batch inputs X[:B], E evaluation inputs X[B:], T steps,
-    labels y_b for the per-example logistic losses."""
+    labels y_b for the per-example logistic losses (``linear_loss``: ℓ' ≡ 1 instead, the loss of `wit2Cfg`)."""
 
-    def __init__(self, X, labels, E, T, eta=ETA):
+    def __init__(self, X, labels, E, T, eta=ETA, linear_loss=False):
+        self.linear_loss = linear_loss
         self.X = [list(map(float, x)) for x in X]
         self.d, self.B, self.E, self.T, self.eta = len(self.X[0]), len(self.X) - E, E, T, eta
         self.y = list(labels) + [0.0] * E            # dl b for b >= B: 0 (never read; evaluation inputs have no transposed use)
@@ -94,6 +95,8 @@ class Cfg:
         return 0 if self.is_w(k) else k + 1
 
     def dl(self, b, f, lib):
+        if self.linear_loss:
+            return 1.0
         y = self.y[b % self.P]
         return -y / (1.0 + math.exp(y * f))
 
@@ -555,17 +558,20 @@ MC_FLOOR = MC_C / FRESH_SAMPLES ** 0.5          # = 1e-3: Monte-Carlo noise of t
 
 
 def test_relu_freshness_numeric():
-    """`batch_relu_kinks_ok` (FwdFresh, BwdFresh, numerically at the generic and the repeated-input runs (T = 1) and
-    the repeated + dependent + evaluation inputs (T = 2); the conflicting-label run is T = 2). The residuals of the
-    limit Cholesky rows are Monte Carlo estimates whose noise floor is `MC_FLOOR` = MC_C / √samples (the reading of an
-    exactly zero residual: 3e-4..7e-4 at 40k samples). Fresh means ≥ 30 floors (observed least: 0.049 = 49 floors, the evaluation-input run's forward
-    row), failing means ≤ 3 floors (observed at most 7e-4 = 0.7 floor). Sub-steps whose example has zero Gram with
-    every batch example of the previous step have no BwdFresh condition (no set S qualifies); they are checked
-    separately, not folded into the minimum. For the same input with conflicting labels (the step cancels, the
-    features repeat) FwdFresh and BwdFresh FAIL, while the limit kink mass (P(|h1_s| < δ), P(|h2_s| < δ)) still shrinks
-    like δ: the conditions are not claimed necessary, and kink mass in this one example is the only evidence."""
+    """`batch_relu_kinks_ok` (FwdFresh, BwdFresh, numerically at the generic and the repeated-input runs (T = 1), the
+    repeated + dependent + evaluation inputs (T = 2) and the orthogonal-input linear-loss run of `wit2Cfg` (e0, e1,
+    E = 0, T = 2, ℓ' ≡ 1, η = 1); the conflicting-label run is T = 2). The residuals of the limit Cholesky rows are
+    Monte Carlo estimates whose noise floor is `MC_FLOOR` = MC_C / √samples (the reading of an exactly zero residual:
+    3e-4..7e-4 at 40k samples). Fresh means ≥ 30 floors (observed least: 0.049 = 49 floors, the evaluation-input run's
+    forward row; the `wit2Cfg` run, three seeds: forward least 195 floors, backward least 420 floors), failing means
+    ≤ 3 floors (observed at most 7e-4 = 0.7 floor). Sub-steps whose example has zero Gram with every batch example of
+    the previous step have no BwdFresh condition (no set S qualifies); they are checked separately, not folded into
+    the minimum. For the same input with conflicting labels (the step cancels, the features repeat) FwdFresh and
+    BwdFresh FAIL, while the limit kink mass (P(|h1_s| < δ), P(|h2_s| < δ)) still shrinks like δ: the conditions are
+    not claimed necessary, and kink mass in this one example is the only evidence."""
     runs = {"generic": _limit_case(), "repeated": Cfg([[1.0, 0.0], [1.0, 0.0], [-0.3, 0.9]], labels=[1.0, 1.0], E=1,
-                                                       T=1, eta=2.0), "inputs": _inputs_case(2)}
+                                                       T=1, eta=2.0), "inputs": _inputs_case(2),
+            "wit2": Cfg([[1.0, 0.0], [0.0, 1.0]], labels=[0.0, 0.0], E=0, T=2, eta=1.0, linear_loss=True)}
     for name, cfg in runs.items():
         L = _limit_m(_prog(cfg, np, "relu")[:5], samples=FRESH_SAMPLES, seed=0)[1]
         fwd, bwd = _freshness(cfg, L)
