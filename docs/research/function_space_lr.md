@@ -125,12 +125,7 @@ transfer (consistent with Modula's "mass" argument).
    coherently (aligned), the total hidden-block change stays constant; if they are independent it shrinks as
    1/sqrt(m). Depth-μP's 1/sqrt(L) branch multiplier with Adam's 1/sqrt(L) LR corresponds to the aligned
    case. The split exponent encodes an alignment assumption and should be an engine parameter.
-5. **Bridge to parameter-free step sizes**: FSLR provides the natural "units" for a Prodigy/D-adaptation
-   style controller: estimate the distance-to-solution D per module *in function space*, or use the base
-   model's FSLR trajectory as the target and adapt parameter-space η_ℓ online. Their finding that one-shot
-   matching at step ~40 suffices suggests the scale ratios are set early (consistent with μP), while the
-   *global* schedule is what a Prodigy-like estimator must supply.
-6. **Width-scaling invariants to test**: with Kaiming init + FLeRM, optimal η_0 fixed across 32× width for
+5. **Width-scaling invariants to test**: with Kaiming init + FLeRM, optimal η_0 fixed across 32× width for
    ResMLP and transformers; the engine's analytic rules (u-μP/μS) should reproduce the ratios
    ‖Δ_ℓ f‖^{scaled}/‖Δ_ℓ f‖^{base} ≈ 1 without measurement — this is a clean pass/fail test.
 
