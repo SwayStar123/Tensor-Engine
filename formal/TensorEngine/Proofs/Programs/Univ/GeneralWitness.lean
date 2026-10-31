@@ -1,12 +1,15 @@
 /- Non-vacuity of the universality theorem (task 41): the program g⁰ = σ₀ W 1/√n, gᵏ = σₖ W tanh(gᵏ⁻¹)/√n (any
    matrix / transpose pattern) under the uniform and Rademacher entry laws (`Witnesses.lean`). The first input is the
-   constant 1, so the G-vars are not identically 0: `limit_tanh_one` / `ms_tanh_uniform` show ms(g⁰) → σ₀². -/
+   constant 1, so the G-vars are not identically 0: `limit_tanh_one` / `ms_tanh_uniform` show ms(g⁰) → σ₀².
+   A nondegenerate second stage on two distinct matrices (`TwoMatrix.lean`): ms(g¹) → σ₁² E tanh(σ₀ ξ)² > 0 for
+   σ₀σ₁ ≠ 0 (`limit_tanh_two`, `limit_tanh_two_pos`, `ms_tanh_two_uniform`). -/
 import TensorEngine.Proofs.Programs.Univ.General
 import TensorEngine.Proofs.Programs.Univ.Tanh
+import TensorEngine.Proofs.Programs.Univ.TwoMatrix
 import TensorEngine.Proofs.Programs.Univ.Witnesses
 
 open scoped ContDiff
-open Filter Topology
+open MeasureTheory ProbabilityTheory Filter Topology
 
 noncomputable section
 
@@ -40,8 +43,8 @@ theorem netsor_tanh_rademacher (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : �
   netsor_general_master_univ_subG std_subG_rademacher.1 std_subG_rademacher.2 mat tr σ tanhNl polySmooth_tanhNl K ψ
     L p hψ
 
-/-- Non-vacuity: for K = 1 and ψ = u₀² the limit is σ₀² (the first G-var is N(0, σ₀²)), so the theorems above
-    assert ms(g⁰) → σ₀², not the trivial limit 0. -/
+/-- Non-vacuity: for K = 1 and ψ = u₀² the limit is σ₀² (the first G-var is N(0, σ₀²)), which is ≠ 0 for σ₀ ≠ 0, so
+    the theorems above assert ms(g⁰) → σ₀², not the trivial limit 0. -/
 theorem limit_tanh_one (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) :
     ∫ ξ, (fun u : Fin 1 → ℝ => u 0 ^ 2) (zG mat tr σ tanhNl 1 (thetaStarG mat tr σ tanhNl 1 1) ξ) ∂stdPi 1
       = σ 0 ^ 2 := by
@@ -74,5 +77,59 @@ theorem ms_tanh_uniform (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → 
       {Ws | ε ≤ |(∑ i, gvarsT mat tr σ tanhNl n 1 Ws i 0 ^ 2) / n - σ 0 ^ 2|}) atTop (𝓝 0) := by
   obtain ⟨L, hL⟩ := pseudoLipschitz_sq_coord
   simpa [limit_tanh_one] using netsor_tanh_uniform mat tr σ 1 (fun u => u 0 ^ 2) L 1 hL ε hε
+
+/-! ### A nondegenerate witness with two distinct matrices -/
+
+lemma tanh_eq_zero {y : ℝ} (h : Real.tanh y = 0) : y = 0 := by
+  rw [Real.tanh_eq_sinh_div_cosh, div_eq_zero_iff] at h
+  exact h.elim Real.sinh_eq_zero.1 fun h => absurd h (Real.cosh_pos y).ne'
+
+lemma continuous_tanh : Continuous Real.tanh := contDiff_tanh.continuous
+
+lemma integral_tanh_sq_pos {c : ℝ} (hc : c ≠ 0) : 0 < ∫ x, Real.tanh (c * x) ^ 2 ∂gaussianReal 0 1 := by
+  have hint : Integrable (fun x => Real.tanh (c * x) ^ 2) (gaussianReal 0 1) := by
+    refine Integrable.of_bound ((continuous_tanh.comp (continuous_const.mul continuous_id)).pow 2).aestronglyMeasurable
+      1 (Filter.Eventually.of_forall fun x => ?_)
+    rw [Real.norm_eq_abs, abs_sq, sq_le_one_iff_abs_le_one, abs_le]
+    exact ⟨(Real.neg_one_lt_tanh _).le, (Real.tanh_lt_one _).le⟩
+  rw [integral_pos_iff_support_of_nonneg (fun x => sq_nonneg _) hint]
+  have h0 : gaussianReal 0 1 {0} = 0 :=
+    gaussianReal_absolutelyContinuous 0 one_ne_zero (by simp)
+  have hsub : (Set.univ : Set ℝ) ⊆ {0} ∪ Function.support (fun x => Real.tanh (c * x) ^ 2) := fun x _ => by
+    by_cases hx : x = 0
+    · exact Or.inl hx
+    · refine Or.inr fun h => hx ?_
+      exact (mul_eq_zero.1 (tanh_eq_zero (pow_eq_zero_iff two_ne_zero |>.1 h))).resolve_left hc
+  refine pos_iff_ne_zero.2 fun h => ?_
+  have := (measure_mono (μ := gaussianReal 0 1) hsub).trans (measure_union_le _ _)
+  rw [h0, h] at this
+  simp at this
+
+/-- The tanh program on `twoMat`, no transposes: the limit of ms(g¹) is σ₁² E tanh(σ₀ ξ)². -/
+theorem limit_tanh_two (σ : ℕ → ℝ) :
+    ∫ ξ, zG twoMat (fun _ => false) σ tanhNl 2 (thetaStarG twoMat (fun _ => false) σ tanhNl 2 2) ξ 1 ^ 2 ∂stdPi 2
+      = σ 1 ^ 2 * ∫ x, Real.tanh (σ 0 * x) ^ 2 ∂gaussianReal 0 1 := by
+  have hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (tanhNl k) L p := fun k =>
+    polySmooth_pseudoLipschitz (polySmooth_tanhNl k)
+  rw [limit_two continuous_tanh hφ twoMat_ne (fun u => by simp [tanhNl]) (fun u => by simp [tanhNl, rd])]
+  rcases abs_choice (σ 0) with h | h <;> rw [h]
+  simp_rw [neg_mul, Real.tanh_neg, neg_sq]
+
+/-- The limit is nonzero (positive) for σ₀σ₁ ≠ 0. -/
+theorem limit_tanh_two_pos {σ : ℕ → ℝ} (h0 : σ 0 ≠ 0) (h1 : σ 1 ≠ 0) :
+    0 < σ 1 ^ 2 * ∫ x, Real.tanh (σ 0 * x) ^ 2 ∂gaussianReal 0 1 :=
+  mul_pos (by positivity) (integral_tanh_sq_pos h0)
+
+/-- Non-vacuity at a nonzero limit: for the tanh program on two distinct matrices under iid uniform entries,
+    ms(g¹) tends in probability to σ₁² E tanh(σ₀ ξ)², positive for σ₀σ₁ ≠ 0. -/
+theorem ms_tanh_two_uniform (σ : ℕ → ℝ) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun n => iidLaw (uniformLaw (√3)) 2 n
+      {Ws | ε ≤ |(∑ i, gvarsT twoMat (fun _ => false) σ tanhNl n 2 Ws i 1 ^ 2) / n
+        - σ 1 ^ 2 * ∫ x, Real.tanh (σ 0 * x) ^ 2 ∂gaussianReal 0 1|}) atTop (𝓝 0) := by
+  obtain ⟨L, hL⟩ : ∃ L : ℝ, PseudoLipschitz (fun u : Fin 2 → ℝ => u 1 ^ 2) L 1 :=
+    ⟨_, (pseudoLipschitz_coord (1 : Fin 2)).sq⟩
+  have h := netsor_tanh_uniform twoMat (fun _ => false) σ 2 (fun u => u 1 ^ 2) L 1 hL ε hε
+  rw [limit_tanh_two] at h
+  exact h
 
 end TensorEngine.Programs.Univ
