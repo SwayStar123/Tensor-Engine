@@ -283,7 +283,7 @@ def _eval_Do(node, env) -> list:
 def _eval_UpdateGains(node, env) -> list:
     fan_in, fan_out = _one(evaluate(node.fan_in, env), "fan_in"), _one(evaluate(node.fan_out, env), "fan_out")
     return rules.update_gains(fan_in, fan_out, _str(node.how, env), _one(evaluate(node.positions, env), "positions"),
-                              _opt(evaluate(node.rank, env), "rank"))
+                              _opt(evaluate(node.rank, env), "rank"), node.part)
 
 
 def _eval_SumGains(node, env) -> list:
@@ -293,7 +293,7 @@ def _eval_SumGains(node, env) -> list:
 def _eval_PropagationGain(node, env) -> list:
     return [rules.propagation_gain(_one(evaluate(node.fan_in, env), "fan_in"),
                                    _one(evaluate(node.fan_out, env), "fan_out"),
-                                   _opt(evaluate(node.share, env), "share"))]
+                                   _opt(evaluate(node.share, env), "share"), node.part)]
 
 
 _EVALUATORS = {

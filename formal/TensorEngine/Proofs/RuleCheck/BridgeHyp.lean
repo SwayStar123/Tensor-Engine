@@ -1,7 +1,7 @@
 /- The per-op forward hypotheses (`FwdHyp`), whose grown part reads the change rule. -/
 import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.BridgeRule
-import TensorEngine.Rules.Delta
+import TensorEngine.Rules.Model
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -17,13 +17,29 @@ variable {A : Finset String} {r : String → ℝ}
     the grown part's size `g` (the random part's `σ` kept) with no input changing (the call `forward` makes, in the shared
     channel) bounds the
     quantity `qg` of the grown part's action on the input (E ms(G x) for a linear op). It is the delta per-op theorems'
-    claim (`DeltaHyp`) for the shared channel at zero input change, stated for the single call; `GrownBridge.lean`
-    derives it from `DeltaHyp`. -/
+    claim (`DeltaHyp`) for the shared channel at zero input change, stated for the single call with the terms it emits
+    (`withEmits`, as `forward` reads it); `GrownBridge.lean` derives it from `DeltaHyp`. -/
 def GrownDelta (A : Finset String) (r : String → ℝ) (op : OpInfo) (σ g : Exp) (ctx : Ctx) (qIn : List (ℝ → ℝ))
     (qg : ℝ → ℝ) : Prop :=
   ∀ es : List Exp, List.Forall₂ (fun q e => Upper A r q e) qIn es → ∀ (s : Effects) (ts : List Exp) (s' : Effects),
-    (delta op es (es.map fun _ => none) (some ⟨some σ, some g, none⟩) { ctx with channel := "shared" }).run s = .ok (ts, s') →
+    (withEmits (delta op es (es.map fun _ => none) (some ⟨some σ, some g, none⟩)
+      { ctx with channel := "shared" })).run s = .ok (ts, s') →
     UpperSum A r qg ts
+
+/-- A `withEmits` run is a run of its computation, its terms followed by those it emitted; the checks are kept. -/
+theorem withEmits_run {m : RuleM (List Exp)} {s s'' : Effects} {ts : List Exp}
+    (h : (withEmits m).run s = .ok (ts, s'')) :
+    ∃ ts0 s', m.run s = .ok (ts0, s') ∧ ts = ts0 ++ (s'.emits.drop s.emits.length).map (·.2) ∧
+      s''.requires = s'.requires := by
+  cases hm : m.run s with
+  | error e =>
+    simp [withEmits, StateT.run_bind, hm] at h
+    all_goals cases h
+  | ok v =>
+    obtain ⟨ts0, s'⟩ := v
+    simp [withEmits, StateT.run_bind, hm] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨ts0, s', rfl, by simp [List.map_drop], rfl⟩
 
 /-- What a forward op needs for the model's `forward`: the primitive's per-op hypotheses, for a weight without a grown
     part acting at init (`pretrainedShape p = false`), or, for a pretrained weight with a random part (a random part,

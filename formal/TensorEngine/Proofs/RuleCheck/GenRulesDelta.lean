@@ -72,14 +72,16 @@ theorem delta_norm_rms (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind �
   rw [delta_norm_run op hk _ _ (normOutput_rms op hl σ mu gr) x xr (some d) dr ctx xe hxe]
   cases mu <;> rfl
 
-/-- The generated delta of a linear op (all of `Rules/Gen.lean`'s `linear` delta that the proofs read): the step's action
+/-- The generated delta of a linear op not summed by a route (`hplain`; a routed use splits its change by coherence,
+    `primitives.linear.SPLIT_DELTA`, which no proof reads: route has no change theorem): the step's action
     (mu + gain + factor + x), the init part (sigma + propagation gain + dx + factor; in the shared channel emitted to
     the local one instead), and the grown part (grown + gain + factor + dx); an absent part has no term. -/
 theorem delta_linear_run (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (pg k : Exp)
     (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
-    (x σ : Exp) (mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects) :
+    (x σ : Exp) (mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects)
+    (hplain : op.supportOver = none := by first | rfl | assumption) :
     (delta op (x :: xr) (dx :: dr) (some ⟨some σ, mu, gr⟩) ctx).run s
       = .ok (keep ((gs.map (·.add k)).map (fun u => sumOpt [mu, some u, some x])
           ++ [if ctx.channel = "shared" then none else sumOpt [some σ, some pg, dx, some k]]
@@ -87,7 +89,7 @@ theorem delta_linear_run (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st
         { s with emits := s.emits ++
             ((if ctx.channel = "shared" then (sumOpt [some σ, some pg, dx, some k]).toList else []).map
               fun e => ("local", e)) }) := by
-  simp [delta, hk, hst, hrank, hug, hf, hpg, nth, need, ctxFactor, emitAll_run]
+  simp [delta, hk, hst, hrank, hug, hf, hpg, hplain, nth, need, ctxFactor, emitAll_run]
   by_cases hsh : ctx.channel = "shared"
   · cases mu <;> cases gr <;> cases dx <;>
       simp [hsh, emitAll_run, keep, sumOpt, List.filterMap_map, ← List.map_eq_flatMap, List.map_map,
@@ -100,7 +102,8 @@ theorem delta_linear_eq (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st 
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (pg k : Exp)
     (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
-    (x σ : Exp) (mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp)) :
+    (x σ : Exp) (mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp))
+    (hplain : op.supportOver = none := by first | rfl | assumption) :
     delta op (x :: xr) (dx :: dr) (some ⟨some σ, mu, gr⟩) ctx
       = (do
         modify fun s => { s with emits := s.emits ++

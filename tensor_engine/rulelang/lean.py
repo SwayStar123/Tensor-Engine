@@ -140,11 +140,12 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.seq {expr(n.effect, names)} {expr(n.then, names)})"
     if isinstance(n, UpdateGains):
         return (f"(.updateGains {expr(n.fan_in, names)} {expr(n.fan_out, names)} {str_(n.how)} "
-                f"{expr(n.positions, names)} {expr(n.rank, names)})")
+                f"{expr(n.positions, names)} {expr(n.rank, names)} {_string(n.part)})")
     if isinstance(n, SumGains):
         return f"(.sumGains {expr(n.size, names)} {str_(n.how)})"
     if isinstance(n, PropagationGain):
-        return f"(.propagationGain {expr(n.fan_in, names)} {expr(n.fan_out, names)} {expr(n.share, names)})"
+        return (f"(.propagationGain {expr(n.fan_in, names)} {expr(n.fan_out, names)} {expr(n.share, names)} "
+                f"{_string(n.part)})")
     raise TypeError(n)
 
 

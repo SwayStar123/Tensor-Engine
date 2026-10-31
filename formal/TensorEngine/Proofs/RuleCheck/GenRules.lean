@@ -123,6 +123,14 @@ private theorem neg_one_ne_one : ¬ ((-1 : Rat) = 1) := by decide
   cases ha : env.op.backwardActionPositions <;>
     simp [Gen.linearBackwardPositions, eval, Env.attr, ha, backwardPositionsOf, eval_linearPositions]
 
+@[simp] theorem updateGainsPart_whole (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) :
+    updateGainsPart fi fo how positions rank "whole" = updateGains fi fo how positions rank := by
+  simp [updateGainsPart]
+
+@[simp] theorem propagationGainPart_whole (fi fo : Exp) (s : Option Exp) :
+    propagationGainPart fi fo s "whole" = (do return [← propagationGain fi fo s]) := by
+  simp [propagationGainPart]
+
 @[simp] theorem eval_linearGains (env : Env) :
     eval env Gen.linearGains = (do
       let how ← structureOf env.op env.ctx.assumptions

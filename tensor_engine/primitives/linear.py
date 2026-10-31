@@ -12,13 +12,13 @@ from ..param_geometry import is_lookup_input
 from ..lipschitz import OpBound, feature_axes, no_rule, trailing
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
-                        MaxOf, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, UpdateGains, Var, claim, present_, str_eq)
+                        MaxOf, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum, UpdateGains, Var, claim,
+                        present_, str_eq)
 from .base import POSITION, Primitive, base_std, passes, weight_std
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
 STRUCTURE, RANK, ROUTED = Str("structure"), Var("rank"), Var("routed_output")
-SHARED = str_eq(Str("channel"), "shared")
 _USED_FAN_IN = If(Flag("transpose"), Var("param_fan_out"), Var("param_fan_in"))   # the fans as used (a tied head transposed)
 FAN_OUT = If(Flag("transpose"), Var("param_fan_in"), Var("param_fan_out"))
 # a one-hot input selects one weight entry per output (claims.LINEAR_LOOKUP): the rules read the layer as a sum over
@@ -66,14 +66,38 @@ FORWARD = If(Absent(SIGMA),
              # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT)
              If(Flag("init_coherent"), claim("LINEAR_INIT_COHERENT", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K),
                 claim("LINEAR_INIT_FORWARD", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K)))
-DELTA = Let("updates", Sum(GAINS, K),
-            # random part of W @ dx; a random W rotates a shared change into a local one
-            Let("random", Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, Var("share")), DX, K),
-                Do(If(SHARED, Emit("local", Ref("random")), NOTHING),
-                   Acting(Cat(Sum(Var("mu"), Ref("updates"), X),                # dW @ x
-                              If(SHARED, NOTHING, Ref("random")),
-                              Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
-                          init=(1,), grown=(2,), decorrelates=True))))
+
+SHARE = Var("share")
+# the change channels' parts (`rules.Channel`): an update's coherent action and its own fluctuation (a sign update's,
+# claims.SIGN_UPDATE_COHERENCE), W's random part on the part of dx built through W^T and its CLT action on the rest
+# (claims.PROPAGATION_SPLIT)
+COHERENT_GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, "coherent")
+OWN_GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, "own")
+BUILT = If(present_(SHARE), Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, SHARE, "built"), DX, K), NOTHING)
+CLT = Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, SHARE, "clt"), DX, K)
+
+
+def _into(channel: str, e: Expr) -> Expr:
+    """``e`` kept in ``channel``, else emitted to it."""
+    return If(str_eq(Str("channel"), channel), e, Emit(channel, e))
+
+
+# a use whose output a route sums over its members (`Graph.route`'s ``support_over``): its change splits into coherent
+# parts (an update's coherent action, a built part, a grown map's coherent action) in "shared" and parts with mean zero
+# given the inputs (a sign fluctuation, a CLT action) in "local", which the route reads as its members' own changes
+SPLIT_DELTA = Let("coherent", Cat(Sum(Var("mu"), COHERENT_GAINS, K, X), BUILT, Sum(GROWN, COHERENT_GAINS, K, DX)),
+                  Let("own", Cat(Sum(Var("mu"), OWN_GAINS, K, X), CLT, Sum(GROWN, OWN_GAINS, K, DX)),
+                      Cat(_into("shared", Ref("coherent")), _into("local", Ref("own")))))
+SHARED = str_eq(Str("channel"), "shared")
+DELTA = If(And(StrIn(Str("channel"), ("shared", "local")), present_(Var("support_over_size"))), SPLIT_DELTA,
+           Let("updates", Sum(GAINS, K),
+               # random part of W @ dx; a random W rotates a shared change into a local one
+               Let("random", Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, SHARE), DX, K),
+                   Do(If(SHARED, Emit("local", Ref("random")), NOTHING),
+                      Acting(Cat(Sum(Var("mu"), Ref("updates"), X),                # dW @ x
+                                 If(SHARED, NOTHING, Ref("random")),
+                                 Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
+                             init=(1,), grown=(2,), decorrelates=True)))))
 PARAM_ACTIVATION = Sum(X, K)        # a fused multiplier scales this use's gradient contribution
 
 def read_fans(op) -> tuple:

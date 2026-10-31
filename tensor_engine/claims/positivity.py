@@ -1028,6 +1028,18 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          "attained (exponents hold no additive zero)"),
 }
 
+# a routed linear use's change terms sent to the other change channel (`primitives.linear.SPLIT_DELTA`): the same terms
+LINEAR_EMITTED = {
+    "emit shared: dx0+factor+gain+grown": (("aligned_update_action", 0), ("equicorrelated_sum", 0),
+                                           ("flat_update_action", 0), ("independent_update_action", 0),
+                                           ("sign_update_coherence", 0)),
+    "emit local: dx0+factor+gain+grown": (("sign_update_coherence", 1),),
+    "emit local: factor+gain+mu+x0": (("sign_update_coherence", 1),),
+    "emit shared: dx0+factor+gain+sigma": (("propagation_split", 0),),
+}
+ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
+                for role, terms in LINEAR_EMITTED.items() for c, i in terms})
+
 ATTAIN_KINDS = ("exact", "lower", "upper_only")
 
 

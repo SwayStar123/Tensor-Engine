@@ -75,7 +75,8 @@ theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (
     (h0 : Nonneg qx ∧ Nonneg qdx ∧ Nonneg qmu ∧ Nonneg qG ∧ Nonneg s2 ∧ Nonneg kk ∧ Nonneg Gq ∧ Nonneg P) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (Gq N * (kk N * qmu N * qx N)
       + (if ctx.channel = "shared" then 0 else kk N * s2 N * P N * qdx N) + Gq N * (kk N * qG N * qdx N)))
-    (hloc : ∀ N : ℝ, 1 ≤ N → qloc N ≤ K * (kk N * s2 N * P N * qdx N)) :
+    (hloc : ∀ N : ℝ, 1 ≤ N → qloc N ≤ K * (kk N * s2 N * P N * qdx N))
+    (hplain : op.supportOver = none := by first | rfl | assumption) :
     UpperSum A r q ts ∧
       (ctx.channel = "shared" → ∀ d, dx = some d → ∃ e, s'.emits = s.emits ++ [("local", e)] ∧ Upper A r qloc e) := by
   obtain ⟨nx, ndx, nmu, nG, ns2, nkk, nGq, nP⟩ := h0

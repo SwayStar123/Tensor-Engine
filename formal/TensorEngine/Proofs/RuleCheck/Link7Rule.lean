@@ -43,7 +43,8 @@ theorem deltaHyp_linear_of_actions {op : OpInfo} (hk : op.kind = "linear") {σ :
     (hGA : ∀ c (N : ℝ), 1 ≤ N →
       EQ Ω m (linRV m nn kf G (DX c)) N ≤ Ka * (Gq N * (kf N ^ 2 * qG N * EQ Ω nn (DX c) N)))
     (hPA : ∀ c (N : ℝ), 1 ≤ N →
-      EQ Ω m (linRV m nn kf W0 (DX c)) N ≤ Ka * (kf N ^ 2 * s2 N * P N * EQ Ω nn (DX c) N)) :
+      EQ Ω m (linRV m nn kf W0 (DX c)) N ≤ Ka * (kf N ^ 2 * s2 N * P N * EQ Ω nn (DX c) N))
+    (hplain : op.supportOver = none := by first | rfl | assumption) :
     DeltaHyp A r op (some ⟨some σ, mu, gr⟩) ctx (CQ Ω nn X DX :: rest)
       (CQ Ω m (linRV m nn kf W0 X) (linearChange m nn kf W0 G ΔW X DX)) := by
   obtain ⟨hbS, hbL, hbP⟩ := linearChange_bounds m nn kf W0 G ΔW X DX qmu qG s2 P Gq h0 iUA iUA2 iGA iPA Ka hKa

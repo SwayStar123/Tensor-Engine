@@ -87,7 +87,7 @@ class RowInfo:
     # factor; "?<var>" for a variable that is none of them), with coefficients; and an activation's function
     symbols: tuple[tuple[str, Fraction], ...] = ()
     fn: str | None = None
-    emitted: bool = False         # a shared change a random weight rotated into the local channel ("emit local")
+    emitted: bool = False         # a term another channel's call sent here ("emit local" / "emit shared")
 
     @property
     def cited(self) -> tuple[ClaimRef, ...]:
@@ -323,8 +323,14 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
                              str(term) if term is not None else "", refs, assumption,
                              attainment.symbols(term, op) if term is not None and op is not None else (),
                              primitives.of(op).variant(op) if op is not None else None,
-                             channel == "Dlocal" and any(v.kind == "Dshared" for v in _vars(term))))
+                             _emitted(channel, term)))
     return infos
+
+
+def _emitted(channel: str | None, term: Affine | None) -> bool:
+    """Whether a change row's term reads the other update-driven channel's change: the other call emitted it."""
+    other = {"Dlocal": "Dshared", "Dshared": "Dlocal"}.get(channel)
+    return other is not None and term is not None and any(v.kind == other for v in _vars(term))
 
 
 def _pseudo_source(term: Affine) -> tuple[ClaimRef, ...]:

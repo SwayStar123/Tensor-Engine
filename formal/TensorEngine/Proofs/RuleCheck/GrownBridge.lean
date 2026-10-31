@@ -23,6 +23,14 @@ variable {A : Finset String} {r : String → ℝ}
 theorem map_none_cons {α : Type} (x : α) (xr : List α) : ((x :: xr).map fun _ => (none : Option Exp)) =
     none :: xr.map fun _ => none := rfl
 
+/-- A `withEmits` run of a kind that emits nothing (`ke_delta`) is the delta call's run. -/
+theorem withEmits_delta_ke {op : OpInfo} (hl : op.kind ≠ "linear") (hg : op.kind ≠ "grouped") {xs : List Exp}
+    {ds : List (Option Exp)} {p : Option ParamScales} {ctx : Ctx} {s s'' : Effects} {ts : List Exp}
+    (h : (withEmits (delta op xs ds p ctx)).run s = .ok (ts, s'')) : ∃ s', (delta op xs ds p ctx).run s = .ok (ts, s') := by
+  obtain ⟨ts0, s', h0, rfl, -⟩ := withEmits_run h
+  have he := ke_delta op hl hg xs ds p ctx s ts0 s' h0
+  exact ⟨s', by simpa [he] using h0⟩
+
 /-- **The grown part of a linear op** (any update structure: the update gains `gs` of `update_gains`): the delta rule for
     a live update of the grown size `g` with the input unchanged has the terms g + gain + factor + x, one per gain.
     `qg` is the quantity of the grown part's action on the input, at most `K Gq kk qmu qx` (`hid`: n entries of size
@@ -34,17 +42,21 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
     (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
     {qmu kk Gq qg : ℝ → ℝ} (hmu : Upper A r qmu g) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
     (h0 : Nonneg qx ∧ Nonneg qmu ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (Gq N * (kk N * qmu N * qx N))) :
+    (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (Gq N * (kk N * qmu N * qx N)))
+    (hplain : op.supportOver = none := by first | rfl | assumption) :
     GrownDelta A r op σ g ctx (qx :: rest) qg := by
-  intro es hes s ts s' h
+  intro es hes s ts s'' h
+  obtain ⟨ts0, s', hd, rfl, -⟩ := withEmits_run h
+  clear h
   cases hes with
   | @cons _ x _ xr hx _ =>
     obtain ⟨nx, nmu, nkk, nGq⟩ := h0
-    rw [map_none_cons] at h
+    rw [map_none_cons] at hd
     rw [delta_linear_run op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x σ (some g) none none
-      xr _ s] at h
-    simp [sumOpt_none3] at h
-    obtain ⟨rfl, -⟩ := h
+      xr _ s] at hd
+    simp [sumOpt_none3] at hd
+    obtain ⟨rfl, rfl⟩ := hd
+    simp only [List.drop_length, List.map_nil, List.append_nil]
     have nGk : Nonneg (fun N => Gq N * (kk N * qmu N * qx N)) := fun N hN =>
       mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (nx N hN))
     have uA := upperSum_keep_map gs k (some g) (some x) Gq kk qmu qx hGq hkk hmu hx nGq nkk nmu nx
@@ -60,7 +72,8 @@ theorem grownDelta_bias {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "
     {rest : List (ℝ → ℝ)} {qmu qg : ℝ → ℝ} (hmu : Upper A r qmu g) (nmu : Nonneg qmu) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * qmu N) (nx : Nonneg qx) :
     GrownDelta A r op σ g ctx (qx :: rest) qg := by
-  intro es hes s ts s' h
+  intro es hes s ts s'' h
+  obtain ⟨s', h⟩ := withEmits_delta_ke (by rw [hk]; decide) (by rw [hk]; decide) h
   cases hes with
   | @cons _ x _ xr hx _ =>
     rw [map_none_cons] at h
@@ -72,7 +85,8 @@ theorem grownDelta_gain {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "
     {rest : List (ℝ → ℝ)} {qw qmu qg : ℝ → ℝ} (hw : Upper A r qw σ) (hmu : Upper A r qmu g)
     (h0 : Nonneg qw ∧ Nonneg qmu ∧ Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (qmu N * qx N)) :
     GrownDelta A r op σ g ctx (qx :: rest) qg := by
-  intro es hes s ts s' h
+  intro es hes s ts s'' h
+  obtain ⟨s', h⟩ := withEmits_delta_ke (by rw [hk]; decide) (by rw [hk]; decide) h
   cases hes with
   | @cons _ x _ xr hx _ =>
     rw [map_none_cons] at h
@@ -86,7 +100,8 @@ theorem grownDelta_lerp {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "
     (h0 : Nonneg qw ∧ Nonneg qmu ∧ Nonneg qa ∧ Nonneg qb) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (qmu N * qa N + qmu N * qb N)) :
     GrownDelta A r op σ g ctx (qa :: qb :: rest) qg := by
-  intro es hes s ts s' h
+  intro es hes s ts s'' h
+  obtain ⟨s', h⟩ := withEmits_delta_ke (by rw [hk]; decide) (by rw [hk]; decide) h
   cases hes with
   | @cons _ a _ xr ha hes' =>
     cases hes' with
@@ -105,7 +120,8 @@ theorem grownDelta_norm (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {σ g : Exp} {ctx 
     {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qmu qgn qg : ℝ → ℝ} (hx : Lower A r qx xe) (hgn : Upper A r qgn gout)
     (hmu : Upper A r qmu g) (h0 : Nonneg qgn ∧ Nonneg qmu) (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ qmu N) :
     GrownDelta A r op σ g ctx (qx :: rest) qg := by
-  intro es hes s ts s' h
+  intro es hes s ts s'' h
+  obtain ⟨s', h⟩ := withEmits_delta_ke (by rw [hk]; decide) (by rw [hk]; decide) h
   cases hes with
   | @cons _ x _ xr hxu _ =>
     rw [map_none_cons] at h
@@ -125,7 +141,8 @@ theorem grownDelta_residual_normalized {op : OpInfo} {σ g : Exp} {ctx : Ctx} (h
     (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg qmu ∧ Nonneg kk ∧ Nonneg qa ∧ Nonneg D) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (kk N * qmu N * D N * (qx N + qy N))) :
     GrownDelta A r op σ g ctx [qx, qy] qg := by
-  intro es hes s ts s' h
+  intro es hes s ts s'' h
+  obtain ⟨s', h⟩ := withEmits_delta_ke (by rw [hk]; decide) (by rw [hk]; decide) h
   cases hes with
   | @cons _ x _ xr hx hes' =>
     cases hes' with
@@ -153,7 +170,8 @@ theorem filterMap_zip_map_none {α β : Type} (xs : List α) (ys : List β) :
 /-- Concat ignores parameters; absent input changes give a zero grown contribution. -/
 theorem grownDelta_concat {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "concat") (q : ℝ → ℝ)
     (qIn : List (ℝ → ℝ)) : GrownDelta A r op σ g ctx (q :: qIn) (fun _ => 0) := by
-  intro es hes s ts s' h
+  intro es hes s ts s'' h
+  obtain ⟨s', h⟩ := withEmits_delta_ke (by rw [hk]; decide) (by rw [hk]; decide) h
   cases hes with
   | @cons _ x _ xr _ _ =>
     rw [map_none_cons, delta_concat_run op hk] at h

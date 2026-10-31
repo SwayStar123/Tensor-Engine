@@ -462,3 +462,52 @@ def test_pretraining_deepcopy_retains_init_coherence(monkeypatch, override, cohe
     assert op.output is not graph.tensors["unembed"]
     assert rules.init_coherent(op, pre.assumptions) is coherent
     assert pre.forward["unembed"] == (Mono() if coherent else Mono.of(width=F(-1, 2)))
+
+
+class _ChannelCtx(_Ctx):
+    """`_Ctx` in a given channel, recording the terms a rule emits to other channels."""
+
+    def __init__(self, assumptions, channel):
+        self.assumptions, self.channel, self.emitted = assumptions, channel, []
+
+    def emit(self, channel, term):
+        self.emitted.append((rules.Channel(channel).value, term))
+
+
+def test_change_channels_split_coherent_and_own_parts():
+    """A use whose output a route sums over its members: a sign update's coherent action (claims.SIGN_UPDATE_COHERENCE
+    term 0) stays in "shared", its fluctuation (term 1) goes to "local"; W's random part on a change: the part built
+    through W^T (claims.PROPAGATION_SPLIT term 0) to "shared", the CLT action on the rest (term 1) to "local", from
+    either channel; a grown map's coherent action to "shared" from either channel. Any other use keeps the whole update
+    and grown action in its channel and sends the whole random part to "local"."""
+    from tensor_engine.assumptions import Assumptions, Propagation
+    from tensor_engine.primitives.linear import POSITIONS
+    from tensor_engine.primitives.route import moe_block
+    from tensor_engine.rulelang import semantics
+    op = next(o for o in moe_block().ops if o.output.name == "W_down")
+    assert "support_over" in op.attrs
+    (fi, fo), P = read_fans(op), semantics.quantity(POSITIONS, op)
+    mu, dx, share = Mono.of(width=-1), Mono.of(depth=-1), Mono.of(width=F(-1, 4))
+    a = Assumptions(update_alignment="sign", propagation=Propagation(shares=((op.output.name, share),)))
+    update = [mu + fi - P / 2 + K + X, mu + fi / 2 + K + X]
+    built, clt = SIGMA + fi - fo / 2 + share + dx + K, SIGMA + fi / 2 + dx + K
+    grown = [GROWN + fi - P / 2 + K + dx, GROWN + fi / 2 + K + dx]
+    shared = _ChannelCtx(a, "shared")
+    assert rules.delta(op, [X], [dx], rules.ParamScales(SIGMA, mu, GROWN), shared) == [update[0], built, grown[0]]
+    assert shared.emitted == [("local", update[1]), ("local", clt), ("local", grown[1])]
+    local = _ChannelCtx(a, "local")
+    assert rules.delta(op, [X], [dx], rules.ParamScales(SIGMA, None, GROWN), local) == [clt, grown[1]]
+    assert local.emitted == [("shared", built), ("shared", grown[0])]
+    # inherited changes keep the whole random part together (`rules.acting_routes`)
+    prop = _ChannelCtx(a, "prop")
+    assert rules.delta(op, [X], [dx], rules.ParamScales(SIGMA, None, GROWN), prop) == [mono_max([built, clt])]
+    assert prop.emitted == [("prop_grown", GROWN + g + K + dx) for g in rules.update_gains(fi, fo, "sign", P)]
+    plain = next(o for o in moe_block().ops if o.output.name == "W_shared_down")
+    assert "support_over" not in plain.attrs
+    (fi, fo), P = read_fans(plain), semantics.quantity(POSITIONS, plain)
+    a = Assumptions(update_alignment="sign", propagation=Propagation(shares=((plain.output.name, share),)))
+    gains = rules.update_gains(fi, fo, "sign", P)
+    shared = _ChannelCtx(a, "shared")
+    kept = rules.delta(plain, [X], [dx], rules.ParamScales(SIGMA, mu, GROWN), shared)
+    assert kept == [mu + g + K + X for g in gains] + [GROWN + g + K + dx for g in gains]
+    assert shared.emitted == [("local", SIGMA + rules.propagation_gain(fi, fo, share) + dx + K)]

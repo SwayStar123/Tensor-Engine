@@ -177,6 +177,16 @@ theorem kr_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Op
 theorem kr_propagationGain (fi fo : Exp) (s : Option Exp) : KR (propagationGain fi fo s) := by
   unfold propagationGain; kr_tac
 
+theorem kr_updateGainsPart (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) (part : String) :
+    KR (updateGainsPart fi fo how positions rank part) := by
+  have := kr_updateGains fi fo how positions rank
+  unfold updateGainsPart; kr_tac
+
+theorem kr_propagationGainPart (fi fo : Exp) (s : Option Exp) (part : String) :
+    KR (propagationGainPart fi fo s part) := by
+  have := kr_propagationGain fi fo s
+  unfold propagationGainPart; kr_tac
+
 theorem kr_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
     KR (depthReadLogitChanges op ds p a) := by
   unfold depthReadLogitChanges
@@ -293,25 +303,25 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
     have := kr_eval env effect
     have := kr_eval env next
     simp only [eval]; kr_tac
-  | .updateGains fi fo how positions rank => by
+  | .updateGains fi fo how positions rank part => by
     have := kr_eval env fi
     have := kr_eval env fo
     have := kr_eval env positions
     have := kr_eval env rank
     have := kr_envStr env how
     simp only [eval]; kr_tac
-    all_goals exact kr_optTerm _
+    all_goals first | exact kr_optTerm _ | exact kr_updateGainsPart _ _ _ _ _ _
   | .sumGains size how => by
     have := kr_eval env size
     have := kr_envStr env how
     have := kr_sumGains
     simp only [eval]; kr_tac
-  | .propagationGain fi fo share => by
+  | .propagationGain fi fo share part => by
     have := kr_eval env fi
     have := kr_eval env fo
     have := kr_eval env share
     simp only [eval]; kr_tac
-    all_goals first | exact kr_optTerm _ | exact kr_propagationGain _ _ _
+    all_goals first | exact kr_optTerm _ | exact kr_propagationGainPart _ _ _ _ | exact kr_propagationGain _ _ _
 
 theorem kr_evalArgs (env : Env) : ∀ a : Args, KR (evalArgs env a)
   | .nil => by simp only [evalArgs]; exact kr_pure _
