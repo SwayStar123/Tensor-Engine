@@ -169,10 +169,14 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     schedule + max rho_o; None: no path op is curved."""
     path = pair_path(d.graph, left, right)
     for name in (left, right):
+        if name not in d.params:
+            raise ValueError(f"{name}: lambda is undetermined: the derivation leaves it out (no gradient reaches it)")
         r = d.params[name]
         if not optimizer.gradient_linear(r.param, r.geometry):
             raise ValueError(f"{name}: lambda is undetermined: its update is not linear in the gradient, so its "
                              "linearisation depends on gradient statistics")
+        if d.scales[name].mu is None:
+            raise ValueError(f"{name}: lambda is undetermined: it has no update (frozen)")
         if optimizer.manifold_for(r.param, r.geometry) is not None:
             raise ValueError(f"{name}: lambda is undetermined: a manifold step projects the mode Hessian onto its "
                              "tangent space")
@@ -181,7 +185,13 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     except DerivationError as error:
         raise ValueError(f"lambda is undetermined: {error}") from error
     (into,) = [t for t in _use(d.graph, right).inputs if t.name in change]
-    _, _, grads = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
+    try:
+        _, _, grads = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
+    except DerivationError as error:
+        raise ValueError(f"lambda is undetermined: {error}") from error
+    for name in (left, right):
+        if name not in grads:
+            raise ValueError(f"{name}: lambda is undetermined: no gradient reaches it at the training state")
     scheduled, rates = {}, {}
     for name in (left, right):
         scheduled[name] = ONE

@@ -8,9 +8,10 @@ import torch
 
 from experiments import seeded_escape_curved as curved
 from experiments import seeded_escape_shipped as shipped
-from tensor_engine import ADAM, SGD, Mono, derive_for, lint
+from tensor_engine import ADAM, SGD, Mono, derive_for, lint, seeded
 from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal, SpectralBall, Sphere,
                                     Stiefel)
+from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Graph
 from tensor_engine.linting import _seeded
 from tensor_engine.model_zoo.models import mlp
@@ -330,6 +331,37 @@ def test_coupling_exponents_follow_the_derivation():
     assert coupling(half, SGD, "W_a", "W_b") == Mono.of(depth=Fraction(-1, 2))
     complete = derive_for(_residual_pair(), SGD)
     assert coupling(complete, SGD, "W_a", "W_b") == Mono()
+
+
+def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(monkeypatch):
+    """Each failure of `blocks`' training state is a reported undetermined lambda, as `path_change`'s is: a factor
+    the derivation leaves out (no gradient reaches it), a frozen one, a state without its gradient, and the state's own
+    `DerivationError` (also through lint)."""
+    def chain(stop: bool, freeze: str | None = None):
+        g = Graph()
+        d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+        h = g.linear(g.linear(g.input("x", d_in), n, "W_1"), n, "W_2")
+        g.loss(g.linear(g.stop_gradient(h) if stop else h, d_out, "W_3"))
+        if freeze:
+            g.freeze(freeze)
+        return derive_for(g, SGD)
+
+    with pytest.raises(ValueError, match="W_1: lambda is undetermined: the derivation leaves it out"):
+        blocks(chain(stop=True), SGD, "W_1", "W_2")
+    with pytest.raises(ValueError, match="W_2: lambda is undetermined: it has no update"):
+        blocks(chain(stop=False, freeze="W_2"), SGD, "W_1", "W_2")
+
+    def failing(*args):
+        raise DerivationError("invalid training state: probe")
+
+    monkeypatch.setattr(seeded, "state", failing)
+    with pytest.raises(ValueError, match="lambda is undetermined: invalid training state: probe"):
+        blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
+    (finding,) = [f for f in lint(_copied_pair(), SGD) if f.kind == "seeded"]
+    assert finding.scaling.startswith("escape time undetermined (lambda is undetermined: invalid training state: probe")
+    monkeypatch.setattr(seeded, "state", lambda *args: ({}, {}, {}))        # the state holds no parameter gradient
+    with pytest.raises(ValueError, match="W_1: lambda is undetermined: no gradient reaches it at the training state"):
+        blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
 
 
 def _frozen_between():
