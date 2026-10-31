@@ -11,8 +11,9 @@ convergence (`as_coupling`). So `netsor_general_master_theorem` holds a.s. with 
 (`netsor_general_master_as`), and NETSOR⊤+ holds a.s. when the zero-pivot events are summable (`RankStableI
 SummableRate`, the zero-pivot part of Yang's a.s. rank stability; `netsor_moment_master_rate`). The in-probability
 `RankStableG` is strictly weaker: x_u = relu(relu(m0)² − |m1|)·𝟏 (m0, m1 averages of two iid N(0, 1) G-vars) has
-P(empirical pivot ≠ 0) ≈ 1/√(2πn), not summable, yet its use W x_u/√n → 0 a.s. (not formalized). Rank stability is a
-device of the resampling proof, not a property the a.s. limit needs. n⁻² is this proof's rate, not the sharp one.
+P(empirical pivot ≠ 0) ≈ 1/√(2πn), not summable, yet its use W x_u/√n → 0 a.s. (not formalized): in this witness the
+summability of the zero-pivot events is not needed for the a.s. limit; some rank condition is needed in general (TP2
+[F:395-402]). n⁻² is this proof's rate, not the sharp one.
 
 ## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
 

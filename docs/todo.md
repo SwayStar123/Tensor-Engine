@@ -147,6 +147,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      `avg_limit_transfer` with bad events in a rate ideal; the operator-norm event is already exponentially small);
      the same chain gives a.s. for every frozen-route limit (the `_free` MLP limits, Adam, Muon, batch, NormAdam,
      attention); (ii) sharper rates: O(n^-q) for every q (Marcinkiewicz–Zygmund moments) and TP4b's a.s. Õ(n^-1/2);
+     (iii) `Proofs/ProgramsAS/` copies the in-probability chain (`Plumbing` CvP, `Transpose/LocPL.lln_param`,
+     `Degenerate/Chol`, `Degenerate/Cvp`) at a rate ideal I, to keep off modules tasks 40/41 edit; `CvI ProbRate` is
+     `CvP` and `PivotsOKI ProbRate` is `PivotsOK`, so once 40/41 land the old chain becomes the I = `ProbRate`
+     instance and is deleted (move `RateIdeal` / `CvI` below `Programs`);
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,
      batch (any inputs, cancelling classes included), NormAdam (ε_norm > 0; ε_norm = 0 needs act bounded away from 0
      on a half-line, `norm_mlp_adam_eps0_limit`) and attention (every S, d, T, Lipschitz
