@@ -2351,12 +2351,13 @@ def test_slots_attribute_witness_encoding(monkeypatch):
 
 @pytest.mark.parametrize("dependency", ("diagnostic", "current", "upstream"))
 def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
-    from tensor_engine.primitives import delta_rule
-
+    """The decay gate's float32 contraction-gap diagnostic reads its activation's ``fn`` in `Primitive.issues`, outside
+    the rule call, so no read is recorded and no witness is owed; a read the rule itself makes is witnessed."""
     module = importlib.import_module(__name__)
     graph = delta_rule_variant(gap=True)
     op = next(op for op in graph.ops if op.kind == "delta_rule")
     gate = op.inputs[op.attrs["slots"].index("decay")].producer
+    assert primitives.of(op).issues(op) and gate.attrs["fn"] == "bounded_decay"
     real = rules.forward
 
     def forward(op, xs, p, ctx):
@@ -2364,20 +2365,14 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
         if dependency == "current":
             terms = [term + (Mono() if op.attrs.get("fn", "identity") == "identity"
                              else Mono.of(width=1)) for term in terms]
+        if dependency == "upstream":
+            op.inputs[op.attrs["slots"].index("decay")].producer.attrs.get("unencoded_diagnostic", Mono())
         return terms
 
-    if dependency == "upstream":
-        certificate = delta_rule._contraction_certificate
-
-        def contraction_certificate(tensor):
-            tensor.producer.attrs.get("unencoded_diagnostic", Mono())
-            return certificate(tensor)
-
-        monkeypatch.setattr(delta_rule, "_contraction_certificate", contraction_certificate)
     args = next(_attribute_rule_args({"forward": forward}, op))
     reads = {}
     _instrument_attribute_call(args, reads)
-    assert "fn" in reads[gate]
+    assert "fn" not in reads.get(gate, ())
     monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, reads),)))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
     if dependency == "upstream":
