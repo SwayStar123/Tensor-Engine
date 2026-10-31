@@ -152,9 +152,8 @@ def test_tangent_step_matches_an_independent_solve(constraint, per, side, shape,
 
 
 @pytest.mark.parametrize("ball", BALLS, ids=lambda b: b.blocks)
-def test_a_rank_deficient_spectral_optimum_is_solved(ball):
-    """A 20 x 15 Stiefel matrix (where plain dual descent stalls, its spectral optimum being rank deficient):
-    `_check_step`."""
+def test_a_rectangular_stiefel_step_is_solved(ball):
+    """A rectangular 20 x 15 Stiefel matrix, whose dual's singular values spread widely: `_check_step`."""
     w, g = _point("stiefel", (20, 15), 0)
     _check_step(g, w, ball, "stiefel", "matrix", "in")
 

@@ -1312,7 +1312,8 @@ def test_weight_scales_read_a_flat_step_s_spectrum():
     """Under DUAL on a tied transformer (width 8-32, one step on 2 sequences) each weight's per-step change in its use's
     norm has a last log-slope within 0.2 of `weight_scales`' step part: a flat-spectrum step moves a spectral norm by
     its Frobenius norm over sqrt(rank) (entry -1/2 plus gain fan_in - rank / 2 = 1/2 gives 0 for the square matrices),
-    not the aligned rank-one bound entry + fan_in = 1/2; the tied head's rows-norm change grows like its fan-in."""
+    not the aligned rank-one bound entry + fan_in = 1/2; the tied head's (spectral, flat) change grows like its fan-in
+    at fixed vocab."""
     graph = models.deep_transformer(tied=True)
     d = derive_for(graph, DUAL)
     rules = parameterize(d, DUAL)

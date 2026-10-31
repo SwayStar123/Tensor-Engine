@@ -381,8 +381,8 @@ def test_the_shipped_path_steps_a_tied_matrix_against_autograd(d_model, optimize
     graph, d, rules = _tied_derivation(optimizer)
     shape = Shape({"vocab": 64, "d_model": d_model, "heads": 2, "head_dim": d_model // 2, "d_ff": 2 * d_model},
                   {"width": 1.0, "depth": 1.0}, {"stream": 1})
+    torch.manual_seed(3)                               # before the model: its init draws from the global stream
     model = GraphModel(graph, d, rules, shape).double()
-    torch.manual_seed(3)
     tokens, targets = torch.randint(0, 64, (2, 6)), torch.randint(0, 64, (2, 6))
     (group,) = [g for g in param_groups(model, 1e-3, 1e-12, optimizer=optimizer) if g["name"].startswith("embed")]
     (p,) = group["params"]
@@ -409,11 +409,11 @@ def test_the_shipped_path_steps_a_tied_matrix_against_autograd(d_model, optimize
     assert max(norm_value(use, 0, step) for use in param_geometry(graph)["embed"].norm.uses) <= 1 + 1e-12
     descent = (grad * step).sum().item()
     remainders = []
-    for h in (1e-3, 5e-4):
+    for h in (1e-4, 5e-5):                             # small enough that the h^2 term dominates the remainder
         with torch.no_grad():
             p.copy_(before - h * step)
             remainders.append(_loss(model, tokens, targets).item() - loss.item() + h * descent)
-    assert abs(remainders[0]) < 0.01 * 1e-3 * descent and 0.2 < remainders[1] / remainders[0] < 0.3
+    assert abs(remainders[0]) < 0.01 * 1e-4 * descent and 0.2 < remainders[1] / remainders[0] < 0.3
 
 
 def test_a_tied_matrix_stored_transposed_steps_transposed():
