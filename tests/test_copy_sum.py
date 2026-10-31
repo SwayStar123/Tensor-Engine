@@ -18,7 +18,7 @@ from experiments.copy_gradient import mean_fractions
 from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.model_zoo import models as M
-from tests.cached import cache
+from tests.cached import copied
 from tests.tp_checks import limit_vs_finite
 
 
@@ -54,7 +54,7 @@ def _limit(trainable, optimizer, lr, virtual):
     return cmp.rows[(1, ("grad V", 0))]
 
 
-@cache
+@copied
 def _series(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
     """The limit's step-1 gradient of the shared value V (its series in r) and the run's null tests."""
     graph = M.copy_sum(trainable, grow_slot)
