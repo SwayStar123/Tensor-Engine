@@ -1,0 +1,250 @@
+"""The pre-norm transformer under the shipped Adam as an instance of the generic Adam network IR
+(`claims/adam_net.py`): `deep_transformer(qk_norm=False, scale_heads=False)` with head dimension = d_ff = width n and H
+heads, L layers, S positions, in the Lean gauge of the engine's ADAM table (`derive_for` + `parameterize`; pinned and
+differential-tested against the shipped `EngineOptimizer` in tests/test_claims_transformer_adam.py).
+
+Lean: statements generated into `formal/TensorEngine/Generated/TransformerAdam.lean`; proofs in
+`formal/TensorEngine/Proofs/TransformerAdam.lean` (lemmas under `formal/TensorEngine/Proofs/Transformer/`). Every
+statement is at a FIXED depth L: the L^-1 of the residual factor and of the block epsilons are constants of the
+configuration, so none of these statements verifies a depth exponent.
+"""
+from __future__ import annotations
+
+from .core import Claim, claim_exports
+
+AREA = "TransformerAdam"
+LEAN_IMPORTS = ("TensorEngine.Proofs.Transformer.ExecEq",
+                "TensorEngine.Proofs.Transformer.Spec",
+                "TensorEngine.Proofs.Transformer.Limit",
+                "TensorEngine.Proofs.Transformer.QK",
+                "TensorEngine.Proofs.Transformer.Statement")
+EXTRA_THEOREMS: tuple[str, ...] = ()
+
+X = "Programs.Transformer"
+_NET = f"({X}.tfNet c)"
+_RE = "Programs.AdamNet.RE"
+_ARRAYS = f"Programs.Idx ({_NET}.nMat T) n → ℝ"
+_ENGINE = ("`derive_for` + `parameterize` on `deep_transformer(qk_norm=False, scale_heads=False)` under ADAM (per-group "
+           "init / lr / eps width and depth exponents, residual L^-1 and scores n^-1 factors), which "
+           "tests/test_claims_transformer_adam.py pins and differential-tests against the shipped `EngineOptimizer`")
+_NETWORK = ("The network (`Transformer/Net.lean`): the executed `Ops` transformer with embedding E x_p, L pre-norm "
+            "layers (RMS norms with gains, H heads of causal softmax attention with scores ⟨Q, K⟩_n/n, residual factor "
+            "c₀/L, a d_ff = n MLP with activation act), the final norm and the untied readout R with multiplier 1/n, "
+            "trained on S positions by the shipped Adam (`State.step`: one bias-corrected `matrixStep` per group per "
+            "step, ε outside the root) at the Lean-gauge rates `Cfg.lrN`, `Cfg.epsN`")
+_REG = ("`Reg`: every ℓ_p' Lipschitz, act Lipschitz, act' bounded and Lipschitz, ε_norm > 0, 0 < β₂ < 1 and every "
+        "group epsilon positive; β₁, the lrs and c₀ are arbitrary")
+_DEPTH = ("L, H, S, d, O and T are fixed: the width limit does not verify the depth exponents (the L^-1 of the "
+          "residual and of the block epsilons are constants here, and any epsilon > 0 gives a finite limit)")
+
+TRANSFORMER_ADAM_EXECUTED = Claim(
+    name="transformer_adam_executed",
+    used_by=(_ENGINE + "; the executed network is the generic IR's run (`adam_net_exec_eq`), so the limits of "
+             "`adam_net_mom_limit` and `adam_net_avg_limit` apply to it"),
+    statement=("Exact, every width n, every L, H, S, d, O, every weight value. " + _NETWORK + ". Started from the "
+               "weights read from the program's arrays (`irW`: embedding columns and readout rows the program's "
+               "Gaussian columns, matrices its blocks, gains 1), after t steps every field of the network "
+               "(`Weights.fld`: forward fields and n times the backward signals) is the generic IR's row expression "
+               "of that field (`fldRE`) of the IR's run of the same network (`tfNet`, `Net.exRun`), the outputs and "
+               "scores are its moments, the attention weights the causal softmax of the score moments and ms of the "
+               "stream its mean-square moment. The backward is the executed VJP ops; that they are the loss gradient "
+               "is checked in tests/test_claims_transformer_adam.py (`test_lean_backward_is_autograd`), not part of "
+               "this statement. The Lean update reads x/0 as 0 (torch's update when 1 − β^t ≠ 0)."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : {X}.Cfg) {{T : ℕ}} (t : ℕ) {{n : ℕ}} (Ws : {_ARRAYS}),
+  (∀ (F : {X}.Fld c.L c.H c.S c.O) (i : Fin n),
+    ({X}.runW c T Ws t).fld F i = {X}.exRow c T Ws t ({X}.fldRE F) i) ∧
+  (∀ (p : Fin c.S) (o : Fin c.O), ({X}.runW c T Ws t).f p o = {X}.exMom c T Ws t ({X}.Tag.f p o)) ∧
+  (∀ (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S),
+    (({X}.runW c T Ws t).fwd l).sc h p q = {X}.exMom c T Ws t ({X}.Tag.s l h p q)) ∧
+  (∀ (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S), (({X}.runW c T Ws t).fwd l).P h p q =
+    Ops.causalSoftmaxRow p (fun j : Fin c.S => {X}.exMom c T Ws t ({X}.Tag.s l h p j)) q) ∧
+  ∀ (l : Fin (c.L + 1)) (p : Fin c.S),
+    Programs.Stab.ms (({X}.runW c T Ws t).x l p) = {X}.exMom c T Ws t ({X}.Tag.msx l p)
+""",
+)
+
+_RUN = f"({X}.runW c T Ws t)"
+_RUN1 = f"({X}.runW c T Ws (t + 1))"
+_OWN = f"{_RUN}.own {_RUN1}"
+_ROW1 = f"{X}.exRow c T Ws (t + 1)"
+_NRM = f"{X}.nrm c.εN"
+
+TRANSFORMER_OWN_EXECUTED = Claim(
+    name="transformer_own_executed",
+    used_by=(_ENGINE + "; the own updates (`Weights.own`) of the network are the generic IR's own-update quantities "
+             "(`adam_net_own_limit`, `adam_net_vown_limit`), the engine's maximal-update desideratum (each update "
+             "moves its layer's output by Θ(1), recipe step 3)"),
+    statement=("Exact, every width n, every weight value. For the network of `transformer_adam_executed`, the own "
+               "update of each parameter group at step t + 1 (`Weights.own` from the weights after t steps to those "
+               "after t + 1) is the IR's parameter change between those steps applied to the IR's row expression of "
+               "the group's input at step t + 1: the embedding Σ_a Δw_a x_pa; a matrix (ΔW input row)/√n; a norm "
+               "gain Δγ times the RMS-normalised input; the readout (Σ_i Δw_oi z_pi)/n. The own update is the "
+               "network's change of the group's output through its own parameter change, not the change of the "
+               "stream (which the trained embedding alone moves by Θ(1))."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : {X}.Cfg) {{T : ℕ}} (t : ℕ) {{n : ℕ}} (Ws : {_ARRAYS}),
+  let S := {_NET}.exRun T Ws t
+  let S' := {_NET}.exRun T Ws (t + 1)
+  (∀ (p : Fin c.S) (i : Fin n), {_OWN} {X}.Group.embed p i =
+    ∑ a : Fin c.d, (S'.w ({X}.Vec.emb a) i - S.w ({X}.Vec.emb a) i) * c.x p a) ∧
+  (∀ (m : {X}.Mat c.L c.H) (p : Fin c.S) (i : Fin n), {_OWN} ({X}.Group.mat m) p i =
+    (∑ j : Fin n, (S'.W m i j - S.W m i j) * {_ROW1} ({X}.matInRE m p) j) * (1 / Real.sqrt n)) ∧
+  (∀ (l : Fin c.L) (p : Fin c.S) (i : Fin n), {_OWN} ({X}.Group.gainA l) p i =
+    (S'.w ({X}.Vec.gA l) i - S.w ({X}.Vec.gA l) i) *
+      {_ROW1} ({_NRM} ({X}.Tag.msx l.castSucc p) ({_RE}.row ({X}.Tag.x l.castSucc p))) i) ∧
+  (∀ (l : Fin c.L) (p : Fin c.S) (i : Fin n), {_OWN} ({X}.Group.gainM l) p i =
+    (S'.w ({X}.Vec.gM l) i - S.w ({X}.Vec.gM l) i) *
+      {_ROW1} ({_NRM} ({X}.Tag.msy l p) ({_RE}.row ({X}.Tag.y l p))) i) ∧
+  (∀ (p : Fin c.S) (i : Fin n), {_OWN} {X}.Group.gainF p i =
+    (S'.w {X}.Vec.gF i - S.w {X}.Vec.gF i) *
+      {_ROW1} ({_NRM} ({X}.Tag.msx (Fin.last c.L) p) ({_RE}.row ({X}.Tag.x (Fin.last c.L) p))) i) ∧
+  ∀ (p : Fin c.S) (o : Fin c.O), {_OWN} {X}.Group.readout p o =
+    (∑ i : Fin n, (S'.w ({X}.Vec.rd o) i - S.w ({X}.Vec.rd o) i) * {_ROW1} ({_RE}.row ({X}.Tag.z p)) i) *
+      (1 / (n : ℝ))
+""",
+)
+
+TRANSFORMER_ADAM_SPEC = Claim(
+    name="transformer_adam_spec",
+    used_by=(_ENGINE + ": the per-group Adam rates of the IR are the Lean gauge of the engine's table (`Cfg.lrN`: "
+             "matrix η/√n, others η; `Cfg.epsN`: matrix ε/(L n √n), block gains ε/(L n), embedding, final gain and "
+             "readout ε/n), the depth factor 1/L of the block epsilons being data; `test_engine_table` pins the "
+             "table and `test_lean_gauge_is_the_shipped_engine_run` runs the gauge on the shipped `EngineOptimizer`"),
+    statement=("Exact. For every configuration, the IR `tfNet c` of the network of `transformer_adam_executed` is "
+               "well-formed (`Net.WF`: every instruction reads only smaller ranks), it is regular (`Net.Reg`) under "
+               + _REG + ", and its per-group rates in the IR's width-n form (matrix lr η_m/√n, eps ε_m/(n√n), vector "
+               "lr η_v, eps ε_v/n, with the block epsilons carrying the depth factor 1/L) are `Cfg.lrN` and "
+               "`Cfg.epsN` of the group "
+               "(`mlr_gauge`, `meps_gauge`, `vlr_gauge`, `veps_gauge`). Regularity and well-formedness are what the "
+               "generic limits of `adam_net_mom_limit` and `adam_net_avg_limit` ask of an instance."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : {X}.Cfg), {_NET}.WF ∧ ({X}.Reg c → {_NET}.Reg) ∧
+  (∀ (n : ℕ) (k : {X}.Mat c.L c.H), {_NET}.mlr k / Real.sqrt n = c.lrN n ({X}.Group.mat k)) ∧
+  (∀ (n : ℕ) (k : {X}.Mat c.L c.H), {_NET}.meps k / (n * Real.sqrt n) = c.epsN n ({X}.Group.mat k)) ∧
+  (∀ (n : ℕ) (v : {X}.Vec c.L c.d c.O), {_NET}.vlr v = c.lrN n ({X}.Vec.group c v)) ∧
+  ∀ (n : ℕ) (v : {X}.Vec c.L c.d c.O), {_NET}.veps v / n = c.epsN n ({X}.Vec.group c v)
+""",
+)
+
+
+def _limit_program() -> str:
+    to_const = "Programs.InProb.ToConst"
+    arr = f"(x : ℕ) (Ws : Programs.Idx ({_NET}.nMat T) x → ℝ)"
+    return f"""
+∀ {{c : {X}.Cfg}}, {X}.Reg c → ∀ (T : ℕ),
+  (∀ t ≤ T,
+    (∀ (p : Fin c.S) (o : Fin c.O), {to_const} (fun {arr} => ({X}.runW c T Ws t).f p o)
+      ({X}.momLim c T t ({X}.Tag.f p o))) ∧
+    (∀ (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S), {to_const} (fun {arr} => (({X}.runW c T Ws t).fwd l).sc h p q)
+      ({X}.momLim c T t ({X}.Tag.s l h p q))) ∧
+    (∀ (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S), {to_const} (fun {arr} => (({X}.runW c T Ws t).fwd l).P h p q)
+      (Ops.causalSoftmaxRow p (fun j : Fin c.S => {X}.momLim c T t ({X}.Tag.s l h p j)) q)) ∧
+    (∀ (l : Fin (c.L + 1)) (p : Fin c.S), {to_const} (fun {arr} => Programs.Stab.ms (({X}.runW c T Ws t).x l p))
+      ({X}.momLim c T t ({X}.Tag.msx l p))) ∧
+    (t + 1 ≤ T → ∀ (g : {X}.Group c.L c.H) (p : Fin c.S), {to_const}
+      (fun {arr} => Programs.Stab.ms (({X}.runW c T Ws t).own ({X}.runW c T Ws (t + 1)) g p))
+      ({X}.ownLim c T t g p))) ∧
+  ∀ {{D : ℕ}} (sel : Fin D → {X}.Fld c.L c.H c.S c.O × ℕ), (∀ d : Fin D, (sel d).2 ≤ T) →
+    ∀ (F : (Fin D → ℝ) → ℝ) (K : ℝ), Limits.PseudoLipschitz F K 1 →
+      {to_const} (fun (n : ℕ) (Ws : Programs.Idx ({_NET}.nMat T) n → ℝ) =>
+        (∑ i : Fin n, F fun d : Fin D => ({X}.runW c T Ws (sel d).2).fld (sel d).1 i) / n)
+        ({X}.fldLim c T sel F)
+"""
+
+
+TRANSFORMER_ADAM_LIMIT_PROGRAM = Claim(
+    name="transformer_adam_limit_program",
+    used_by=(_ENGINE + ": the engine's per-group init, lr, eps, residual and scores exponents keep the executed "
+             "network's training dynamics finite at a fixed depth (the upper side); the transformer instance of "
+             "`adam_net_mom_limit`, `adam_net_avg_limit`, `adam_net_own_limit` and `adam_net_vown_limit`"),
+    statement=("Probabilistic. " + _NETWORK + ", read from the program's arrays (`transformer_adam_executed`; the "
+               "arrays iid N(0, 1), n → ∞). Under " + _REG + ", for every L, H, S, d, O, T, inputs and loss: at every "
+               "step t ≤ T the outputs, scores and ms of the stream converge in probability to the IR's limit moments "
+               "(`momLim`: `momR` of `mStar`) and the attention weights to the causal softmax of the limit scores; "
+               "every degree-1 pseudo-Lipschitz average (1/n) Σ_i F(fields_i) of the fields (`Fld`, forward and "
+               "n-scaled backward) at steps ≤ T converges to its expectation over the limit rows (`fldLim`); and for "
+               "t + 1 ≤ T the ms of every group's own update at step t + 1 converges to `ownLim`. No pivot or rank "
+               "hypothesis (the frozen ideal program of `adam_net_mom_limit`). Not covered: test functions of degree "
+               "> 1, positivity of the limits. A finite limit also holds for too-small exponents, so this is the upper "
+               "side of the exponents only. " + _DEPTH + "."),
+    terms=(),
+    lean_identity=_limit_program(),
+)
+
+TRANSFORMER_ADAM_LIMIT = Claim(
+    name="transformer_adam_limit",
+    used_by=(_ENGINE + ": the engine's exponents keep the executed network trained by the shipped Adam finite and "
+             "width-independent from the network's own initialization (the upper side; Θ(1) needs the lower side); "
+             "`transformer_adam_limit_program` transported to the network's iid init"),
+    statement=("Probabilistic (`Programs.Transformer.LimitStatement`, G1). Under " + _REG + ", for every L, H, S, d, O, "
+               "inputs and loss, for the network of `transformer_adam_executed` from its own initialization "
+               "(embedding, matrices and readout iid N(0, 1), gains 1, zero Adam moments): at every step t the "
+               "outputs, every layer's and head's scores and attention weights, ms of the stream and ms of every "
+               "group's own update at step t + 1 converge in probability (n → ∞) to constants, and so does every "
+               "degree-1 pseudo-Lipschitz field average at any steps. The constants are the IR's limit "
+               "(`transformer_adam_limit_program`): the program-array limits transport to the network's law "
+               "because the array law pushes forward to it and the observables are measurable. The limits are "
+               "constants, not shown nonzero: a finite limit also holds for too-small exponents. " + _DEPTH + "."),
+    terms=(),
+    lean_identity=f"{X}.LimitStatement",
+)
+
+_QK_ARR = f"(x : ℕ) (Ws : Programs.Idx ({_NET}.nMat T) x → ℝ)"
+_QK_MOM = f"{_NET}.momW ({_NET}.exRun T Ws 1).W ({_NET}.exRun T Ws 1).w"
+
+TRANSFORMER_ADAM_QK_STEP1 = Claim(
+    name="transformer_adam_qk_step1",
+    used_by=("`Assumptions.activation_alignment` = ALIGNED (dq · k adds coherently, so W_q / W_k get a Θ(1) update) and "
+             "the stated tested-use noncancellation, which fail at step 1 of this network: the aggregate gradient of "
+             "W_Q and W_K is 0 (`derive_for(deep_transformer(qk_norm=False, scale_heads=False), ADAM)` rules for "
+             "W_q / W_k assume the aligned update). Instance of `adam_net_parity`"),
+    statement=("Probabilistic. For the network of `transformer_adam_limit_program` from the program's arrays, under "
+               + _REG + ", every T ≥ 1, every lr, layer l and head h: Σ_p ms of the step-1 own updates "
+               "(W_1 − W_0) a_1p/√n of W_Q^{lh} and W_K^{lh} → 0, the step-1 score moments ⟨q_1p, k_1r⟩_n → 0 and "
+               "the step-1 attention weights → the causal-uniform 1/(p + 1) on keys q ≤ p. Mechanism: under "
+               "R → −R the step-0 forward rows are even and every backward row odd, so ⟨∂L/∂A, V⟩ → 0 and the "
+               "softmax backward vanishes; Adam with ε > 0 maps the zero gradient history to a zero update; then "
+               "under W_Q^{lh} → −W_Q^{lh} the step-1 query is odd and the key even (`adam_net_parity`). Not covered: "
+               "step ≥ 2 (open) and the network's own iid initialization (this is stated for the program's "
+               "arrays)."),
+    terms=(),
+    lean_identity=f"""
+∀ {{c : {X}.Cfg}}, {X}.Reg c → ∀ {{T : ℕ}}, 1 ≤ T → ∀ (l : Fin c.L) (h : Fin c.H),
+  Programs.InProb.ToConst (fun {_QK_ARR} => ∑ p : Fin c.S, Programs.Stab.ms
+    ({X}.own1 c T ({X}.Mat.q l h) ({_RE}.row ({X}.Tag.a l p)) Ws)) 0 ∧
+  Programs.InProb.ToConst (fun {_QK_ARR} => ∑ p : Fin c.S, Programs.Stab.ms
+    ({X}.own1 c T ({X}.Mat.k l h) ({_RE}.row ({X}.Tag.a l p)) Ws)) 0 ∧
+  ∀ (p q : Fin c.S),
+    Programs.InProb.ToConst (fun {_QK_ARR} => {_QK_MOM} ({X}.Tag.s l h p q)) 0 ∧
+    Programs.InProb.ToConst (fun {_QK_ARR} => Ops.causalSoftmaxRow p
+      (fun r : Fin c.S => {_QK_MOM} ({X}.Tag.s l h p r)) q) (if q ≤ p then 1 / ((p : ℝ) + 1) else 0)
+""",
+)
+
+TRANSFORMER_ADAM_WITNESS_REG = Claim(
+    name="transformer_adam_witness_reg",
+    used_by=(_ENGINE + ": non-vacuity of `transformer_adam_limit` and `transformer_adam_limit_program`: the "
+             "configurations of the feature-learning witness meet their hypotheses"),
+    statement=("Exact. Every configuration of the witness (`Witness`: orthonormal inputs, act gelu or tanh with act' "
+               "its executed VJP, a squared or logistic loss with some nonzero label, c₀ ≠ 0, ε_norm > 0, "
+               "0 ≤ β₁ < 1, 0 < β₂ < 1, every epsilon and every base lr positive; L and H arbitrary) satisfies "
+               + _REG + ". It does not say that the witness's limits are nonzero."),
+    terms=(),
+    lean_identity=f"∀ {{c : {X}.Cfg}}, {X}.Witness c → {X}.Reg c",
+)
+
+CLAIMS: tuple[Claim, ...] = (
+    TRANSFORMER_ADAM_EXECUTED,
+    TRANSFORMER_OWN_EXECUTED,
+    TRANSFORMER_ADAM_SPEC,
+    TRANSFORMER_ADAM_LIMIT_PROGRAM,
+    TRANSFORMER_ADAM_LIMIT,
+    TRANSFORMER_ADAM_QK_STEP1,
+    TRANSFORMER_ADAM_WITNESS_REG,
+)
+
+__all__ = claim_exports(globals())

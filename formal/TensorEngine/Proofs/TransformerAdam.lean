@@ -1,0 +1,35 @@
+/- Proofs of the generated TransformerAdam claim statements. -/
+import TensorEngine.Generated.TransformerAdam
+
+namespace TensorEngine
+
+theorem transformer_adam_executed_identity_holds : transformer_adam_executed_identity := by
+  intro c T t n Ws
+  exact Programs.Transformer.transformer_adam_executed c t Ws
+
+theorem transformer_own_executed_identity_holds : transformer_own_executed_identity := by
+  intro c T t n Ws
+  exact Programs.Transformer.transformer_own_executed c t Ws
+
+theorem transformer_adam_spec_identity_holds : transformer_adam_spec_identity := by
+  intro c
+  exact ⟨Programs.Transformer.tfNet_wf, fun hc => Programs.Transformer.tfNet_reg hc,
+    fun n k => Programs.Transformer.mlr_gauge n k, fun n k => Programs.Transformer.meps_gauge n k,
+    fun n v => Programs.Transformer.vlr_gauge n v, fun n v => Programs.Transformer.veps_gauge n v⟩
+
+theorem transformer_adam_limit_program_identity_holds : transformer_adam_limit_program_identity := by
+  intro c hc T
+  exact Programs.Transformer.transformer_adam_limit_program hc T
+
+theorem transformer_adam_limit_identity_holds : transformer_adam_limit_identity :=
+  Programs.Transformer.transformer_adam_limit
+
+theorem transformer_adam_qk_step1_identity_holds : transformer_adam_qk_step1_identity := by
+  intro c hc T hT l h
+  exact Programs.Transformer.transformer_adam_qk_step1 hc hT l h
+
+theorem transformer_adam_witness_reg_identity_holds : transformer_adam_witness_reg_identity := by
+  intro c hw
+  exact Programs.Transformer.Witness.reg hw
+
+end TensorEngine

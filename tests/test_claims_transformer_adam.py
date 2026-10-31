@@ -13,6 +13,7 @@ from fractions import Fraction as F
 import torch
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
+from tensor_engine.claims import AREAS
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -36,6 +37,27 @@ GROUPS = {
     ("unembed",): ((-1, 0), (-1, 0), (0, 0)),
 }
 FACTORS = {"res_attn": (0, -1), "res_mlp": (0, -1), "scores": (-1, 0)}
+
+
+ADAM_NET_CLAIMS = {"adam_net_exec_eq", "adam_net_mom_limit", "adam_net_avg_limit", "adam_net_own_limit",
+                   "adam_net_vown_limit", "adam_net_step_alignment", "adam_net_const_history",
+                   "adam_net_zero_lr_static", "adam_net_parity"}
+TRANSFORMER_CLAIMS = {"transformer_adam_executed", "transformer_own_executed", "transformer_adam_spec",
+                      "transformer_adam_limit_program", "transformer_adam_limit", "transformer_adam_qk_step1",
+                      "transformer_adam_witness_reg"}
+FIXED_DEPTH_CLAIMS = {"transformer_adam_limit_program", "transformer_adam_limit"}
+
+
+def test_claims_are_registered_and_tied_to_the_engine():
+    """The generic IR claims and the transformer instance are registered under their areas; each transformer claim names
+    the engine derivation this file pins, and the width-limit claims say that they do not verify depth exponents."""
+    assert {c.name for c in AREAS["AdamNet"].CLAIMS} == ADAM_NET_CLAIMS
+    claims = {c.name: c for c in AREAS["TransformerAdam"].CLAIMS}
+    assert set(claims) == TRANSFORMER_CLAIMS
+    for name, claim in claims.items():
+        assert "deep_transformer(qk_norm=False, scale_heads=False)" in claim.used_by, name
+        if name in FIXED_DEPTH_CLAIMS:
+            assert "does not verify the depth exponents" in claim.statement, name
 
 
 def _engine():
