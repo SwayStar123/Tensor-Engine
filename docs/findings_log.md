@@ -210,7 +210,7 @@ slow and hybrid memory only; distinct from AdamW product decay.
 
 A trainable parameter before a growing reduction accumulates the reduction's backward count, which the current
 parameter-use representation does not carry. Such reductions now reject trainable parameters reachable on either
-side; only their parameter-free CLT forward scaling is numerically established.
+side; only their CLT forward scaling without trainable parameters is numerically established.
 
 ## 2026-10-22 — Growing position sums and means have distinct CLT and LLN scales
 
