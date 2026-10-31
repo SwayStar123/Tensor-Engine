@@ -452,7 +452,7 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
     change z was made. So the random part of v acting on the whole change of its input is a built source (injected at v's
     output, with every update off), and the size it reaches ``use``'s input with is the forward built part. (The
     backward pass through such a v applies W, the same family as ``use``'s: it is no built source.)"""
-    from . import solve
+    from . import rule_memo, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
     injected = {}
@@ -463,7 +463,7 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
             continue
         random = replace(scales[v.param.name], mu=None, grown=None)
         local = solve._EvalContext(graph, a, factors, ctx.numeric_records)
-        terms = solve._delta_terms(v, [fwd[t] for t in v.inputs], change, random, random, local)
+        terms = rule_memo.delta_terms(solve._delta_terms, v, [fwd[t] for t in v.inputs], change, random, random, local)
         size = _size({c: m for c, ms in terms.items() for m in [mono_max(ms) if ms else None]})
         if size is not None:
             injected[v.output] = size
