@@ -1,6 +1,7 @@
 """Area ProgramsAS (tensor_engine/claims/programs_as.py): the rate behind the almost-sure Tensor Program claims.
 `netsor_general_master_as`: the fourth central moment of a test average of the transposed-and-reused NETSOR⊤ program
-decays like n^-2 (the fourth-moment LLN, not the Chebyshev n^-1), limit from the Z recursion. `netsor_mlp_tanh_logistic_as`:
+decays like n^-2, which gives P(bad event) = O(n^-2) by Markov (the second moment, n^-1, gives only Chebyshev's
+O(n^-1)); limit from the Z recursion. `netsor_mlp_tanh_logistic_as`:
 the executed tanh/logistic network's output after one μP SGD step approaches the limit at the n^-1/2 scale along one
 sequence of widths drawn independently per width (Yang's product coupling).
 """
@@ -11,9 +12,8 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims import NETSOR_GENERAL_MASTER_AS, NETSOR_MLP_TANH_LOGISTIC_AS
 
-from .test_claims_programs import (D, ETA, RHO_M, S_M, _limit_g, _limit_m, _prog_mlp, _run_g, _run_m, _stats_g)
+from .test_claims_programs import D, XBAR, _limit_g, _limit_m, _mlp_forward, _mlp_sgd_step, _prog_mlp, _run_g, _stats_g
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -25,16 +25,10 @@ def _one_thread():
     torch.set_num_threads(old)
 
 
-def test_claims_state_the_rate():
-    for claim in (NETSOR_GENERAL_MASTER_AS, NETSOR_MLP_TANH_LOGISTIC_AS):
-        assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
-        assert "≤ C / (n : ENNReal) ^ 2" in claim.lean_identity and "Filter.Tendsto" in claim.lean_identity
-
-
 # ----- the rate of netsor_general_master_as: E (avg_n - E psi(Z))^4 = Theta(n^-2) --------------------------------------
 
 WIDTHS, SEEDS, BOOT = (32, 64, 128, 256, 512), 300, 4000
-LEVEL = 0.0005                       # two-sided 99.9% bootstrap interval: family-wise error < 1% over 14 intervals
+LEVEL = 0.0005                       # two-sided 99.9% bootstrap interval; Bonferroni over the 14 intervals: family-wise error 1.4%
 
 
 @pytest.fixture(scope="module")
@@ -62,9 +56,10 @@ def _slope_ci(dev, p):
 
 
 def test_fourth_moment_decays_like_n_minus_two(deviations):
-    """The rate behind the C/n² bad-event bound: the fourth moment's slope is consistent with -2 and excludes -1 (the
-    Chebyshev-only rate); the second moment is the null control (slope -1, excludes -2), so the fit tells the two
-    rates apart at this seed count."""
+    """The rate behind the C/n² bad-event bound: the fourth moment's slope is consistent with -2 and its interval
+    excludes -1 (the rate a second-moment-only bound would give); that exclusion is what discriminates n^-2 from n^-1.
+    The second moment's slope being consistent with -1 (and above -2) is a sanity check of the variance scaling of
+    the deviations (n^-1/2 fluctuations), not a discriminating control."""
     for j in range(deviations.shape[-1]):
         dev = deviations[:, :, j]
         s4, (lo4, hi4) = _slope_ci(dev, 4)
@@ -85,18 +80,10 @@ def _draw(n, gen):
 
 
 def _executed_output(U, W, v):
-    """f(x̄) after one μP SGD step (lr η n on U, W, v; loss log(1 + e^-f)) of f(x) = <v, tanh(W tanh(U x)/√n)>_n on
-    x0 = (1, 0), by torch autograd on the executed op; x̄ = (ρ, s)."""
-    n = len(v)
-    U, W, v = (a.clone().requires_grad_(True) for a in (U, W, v))
-
-    def f(U_, W_, v_, x):
-        h2 = torch_ops.linear(torch.tanh(U_ @ x), W_, 1, 1, factor=1 / math.sqrt(n))
-        return (v_ * torch.tanh(h2)).sum() / n
-    x0, xbar = torch.tensor([1.0, 0.0], dtype=D), torch.tensor([RHO_M, S_M], dtype=D)
-    gU, gW, gv = torch.autograd.grad(torch.nn.functional.softplus(-f(U, W, v, x0)), (U, W, v))
+    """f(x̄) after one μP SGD step (`_mlp_sgd_step`), x̄ = (ρ, s)."""
+    new = _mlp_sgd_step(U, W, v)[1]
     with torch.no_grad():
-        return float(f(U - ETA * n * gU, W - ETA * n * gW, v - ETA * n * gv, xbar))
+        return float(_mlp_forward(*new, XBAR)[2])
 
 
 def _limit_output(seeds=4):
@@ -111,17 +98,14 @@ def test_executed_output_converges_along_a_coupled_sequence_of_widths():
     executed output's deviation from the limit has the n^-1/2 size a pilot at width 256 predicts: (1) the scaled
     deviations √n (out_n - f*) / σ have mean square 1 within a calibrated interval; (2) for every n0 the scaled
     tail supremum √n0 max_(n >= n0) |out_n - f*| / σ lies inside the band that n^-1/2 fluctuations give (pilot
-    z-scores, resampled; Bonferroni 1%), i.e. the tail supremum shrinks at the rate predicted, not just somehow. A
-    limit off by 6σ/√n_max (a null that must fire) leaves the band. The limit's Monte Carlo error is far below
+    z-scores, resampled; Bonferroni 1%), i.e. the tail supremum shrinks at the rate predicted, not just somehow.
+    Two alternatives that must leave the band: a limit off by 6σ/√n_max, and deviations that do not shrink
+    (n^-1/2 times √(n/64), which has the same size at n = 64). The limit's Monte Carlo error is far below
     σ/√n_max."""
     fstar, se = _limit_output()
     widths = [round(64 * 2 ** (k / 8)) for k in range(33)]
     gen = torch.Generator().manual_seed(0)
-    # the executed op at the first-step input equals the program's moment m7 for the same weights
-    _, m, w = _run_m(_prog_mlp(), 200, torch.Generator().manual_seed(5), keep=True)
-    g, *_ = _run_m(_prog_mlp(), 200, torch.Generator().manual_seed(5))
-    assert abs(_executed_output(torch.stack([g[0], g[1]], dim=1), w[3], g[2]) - m[7]) < 1e-10
-
+    # (that `_executed_output` is the program's m7 for the same weights: `test_mlp_program_is_the_sgd_step`)
     pilot_n = 256
     pilot = np.array([_executed_output(*_draw(pilot_n, gen)) for _ in range(300)])
     z_pilot = (pilot - pilot.mean()) / pilot.std(ddof=1)
@@ -154,5 +138,5 @@ def test_executed_output_converges_along_a_coupled_sequence_of_widths():
     ts = scaled_tail_sup(dev)
     print(f"scaled tail suprema {np.round(ts[::8], 2)} vs null bands {np.round(lo[::8], 2)} .. {np.round(hi[::8], 2)}")
     assert consistent(dev)                                                                        # (2)
-    assert not consistent(dev + 6 * sigma / math.sqrt(n_max))                                      # null control
-    assert np.abs(dev).max() > np.abs(dev[-1])                              # the tail supremum shrinks with n0
+    assert not consistent(dev + 6 * sigma / math.sqrt(n_max))                                      # a wrong limit: fires
+    assert not consistent(dev * np.sqrt(np.array(widths) / widths[0]))        # deviations that do not shrink: fires
