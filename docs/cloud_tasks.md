@@ -179,56 +179,16 @@ From todo P0, "Frozen parameters":
   reported n^-1/2 when they are O(1);
 - the last block's c_out adapter changes ~n^-1 slower than predicted: explain it.
 
-### T6 — Theory of the anytime schedule: averaging power and decay exponent
-Both live in one noisy-quadratic model with a power-law spectrum and polynomial averaging: build it once.
+### T7 — Random-matrix statistics of optimizer updates: SOAP's spread
+Predicts a statistic of rotated update matrices from a random-matrix model and checks it on CPU.
 
-Do the parts in order; each part is a self-contained piece with its own scope. Your branch may touch the union of the parts' scopes.
-
-#### Part A: Averaging power r from theory
-Todo P1.9. The anytime recipe evaluates a polynomial weight average x ← x + c(W − x), c = (r+1)/(t+r+1), with r
-chosen on validation (r = 16 almost everywhere, sometimes 8).
-- In the noisy-quadratic model with a power-law spectrum and the anytime schedule η ∝ t^-α, derive the optimal r:
-  bias lag against the (r+1)²/(2r+1) noise cost.
-- Is it constant? Does it depend on the spectrum exponent, α, or the switch time?
-- Check the derivation numerically on CPU simulations of the noisy quadratic. If it gives a rule, add it to
-  `sde.py` as a function with a test. Don't change the shipped default without evidence.
-- Scope: `sde.py`, new `experiments/averaging_theory.py`, tests.
-
-#### Part B: Why α = γ is falsified (duration exponent)
-Findings 2026-10-02: the tuned peak lr's horizon exponent γ is ~0.36. The noisy-quadratic prediction that the anytime
-decay exponent should equal γ is falsified: α = 1/3 loses to α = ½ at 8000 steps. The candidate causes are:
-- the weight averaging, which per-length cosine doesn't use;
-- the switch transient;
-- γ varying with T.
-
-Analyse each in the noisy-quadratic model with averaging, then confirm with CPU simulations. Deliver a theory of
-the right decay exponent for averaged anytime training, and say what it predicts for the transformer runs.
-- Scope: new `experiments/anytime_theory.py`, `sde.py` only if a rule changes, and the draft.
-
-### T7 — Random-matrix statistics of optimizer updates: SOAP's spread and the confinement detector's null
-Both predict statistics of orthogonalised / rotated update matrices from random-matrix models and check them on CPU.
-
-Do the parts in order; each part is a self-contained piece with its own scope. Your branch may touch the union of the parts' scopes.
-
-#### Part A: Predict SOAP's rotated-gradient spread
+#### Predict SOAP's rotated-gradient spread
 CLAUDE.md open question: SOAP's lr drift comes from the rotated gradient's spread, a structural input
 `Rotated(spread=...)` measured ~(0.75, 0.2). Predict it from theory: the gradient's spectrum in the
 preconditioner's eigenbasis under random-matrix models of the gradient covariance. Validate on CPU with small
 matrices.
 - Scope: `calculus.py` (`Rotated`), new `experiments/soap_spread_theory.py`, tests.
 - Note: a previous measurement ran at ε = 1e-8, below float32 resolution there. Use ε ≥ 1e-5 or float64.
-
-#### Part B: Confinement detector follow-ups
-From todo P1.11a:
-- Model Adam's early-step preconditioner, sign-like for ~10 steps, in the transform's rule, so the first window can
-  start at step 0.
-- Give the null's spread model for sign (Lion) steps, which is untested.
-- Derive a floor on the null's own accuracy, or a threshold that doesn't tighten below it.
-- Make the noise walk use the per-shape orthogonalisation map, not the shape-independent table.
-
-All on CPU.
-- Scope: `walk.py`, `calculus.py` (transform rules only), `tests/test_confinement*.py`,
-  `experiments/confinement_null.py`.
 
 ## Wave 1b (start once PR #2 is merged on master): strengthen wave 1's weak results
 
@@ -376,11 +336,7 @@ Do the parts in order; each part is a self-contained piece with its own scope. Y
 
 #### Part A: O(1) constants from the limit
 Todo P0.7.6. Add a claim family for each primitive's and transform's step-1 limit coefficients (forward, backward,
-update; e.g. a sign step's E|Z| = √(2/π)), proved in Lean and computed by the engine. Turn them into per-group
-function-space lr constants.
-- The question they answer: do theory-derived per-group constants explain the measured spread (hidden / embedding /
-  vector up to ~5x; on the sphere: head ~4x smaller angle, vectors ~1.5x larger lr)? Predict the numbers. GPU
-  validation happens locally.
+update; e.g. a sign step's E|Z| = √(2/π)), proved in Lean and computed by the engine.
 
 ### T12 — Primitive coverage: Tensor Programs limits for the frontier primitives, and the dropout leftovers
 Both add the missing limits / frontend support for primitives that lack them.

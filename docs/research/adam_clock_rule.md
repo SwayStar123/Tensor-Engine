@@ -435,9 +435,8 @@ diffusion $(\eta^2/h)\Gamma$; with $\eta\sim B^{r_B}D^{r_D}$, $\mu\sim B^{p_B}D^
 necessary matching is, componentwise in (B, D), $r+p=(1,-1)$ and $2r+q=(1,-1)$, so $2p-q=(1,-1)$. Matching can fail, in
 which case no joint drift-diffusion scaling exists.
 
-**Not engine rules.** Trajectory transfer, terminal-optimal and anytime targets are distinct; 0.36 belongs in a
-terminal-optimality certificate until interventions identify the mechanism; horizon-free (anytime) schedules are not
-equal to horizon-aware trajectories.
+**Not engine rules.** Trajectory transfer and terminal-optimal targets are distinct; 0.36 belongs in a
+terminal-optimality certificate until interventions identify the mechanism.
 
 **Validation.** Replay the executed optimizer to estimate drift, response and HAC covariance, and emit
 `NO_JOINT_DRIFT_DIFFUSION_SCALING` when the matching equations fail.
