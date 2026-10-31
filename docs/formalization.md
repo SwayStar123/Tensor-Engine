@@ -898,7 +898,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   rank hypothesis (frozen ideal program); the executed output and every degree-1 average of the network's trained
   quantities (h1, act(h1), h2, v, δh2) converge; tanh + logistic for every η, β1 (`adam_mlp_tanh_logistic`). Structure:
   the transposed pivots are nonzero (δh2*_t L²-independent) for η ≠ 0, act injective, act' never 0 and not constant,
-  ℓ' never 0, 0 ≤ β1 < 1 (`adam_transposed_pivots`). ε = 0: the first step is exactly the sign update
+  ℓ' nonzero at the limit outputs, 0 ≤ β1 < 1 (`adam_transposed_pivots`). ε = 0: the first step is exactly the sign update
   (`adam_eps0_sign_step`). A single witness at a degenerate limit gradient has no limit
   (`adam_eps0_degenerate_no_limit`, `adam_eps0_network_law`: tanh, ℓ' = id with target 0, T = 1, no limit while every
   ε > 0 gives 0; at each width the test average is continuous as ε → 0⁺, so there the two limits do not commute; ℓ' ≡ 0
