@@ -182,7 +182,7 @@ lemma CvR.sub (hX : CvR μ X c x) (hY : CvR μ Y d y) (hx : x.Nn) (hy : y.Nn) :
   linarith [hcon.1, hcon.2]
 
 lemma CvR.finset_sum {m : ℕ} {X : Fin m → ∀ n, Ω n → ℝ} {c : Fin m → ℝ}
-    (h : ∀ i, CvR μ (X i) (c i) x) (hx : x.Nn) :
+    (h : ∀ i, CvR μ (X i) (c i) x) :
     CvR μ (fun n ω => ∑ i, X i n ω) (∑ i, c i) (rSum m x) := by
   intro n hn t ht
   rcases Nat.eq_zero_or_pos m with rfl | hm
@@ -206,7 +206,6 @@ lemma CvR.finset_sum {m : ℕ} {X : Fin m → ∀ n, Ω n → ℝ} {c : Fin m �
       Finset.sum_lt_sum_of_nonempty ⟨⟨0, hm⟩, Finset.mem_univ _⟩ fun i _ => hcon i
     rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_div_cancel₀ _ hm'.ne'] at h2
     exact absurd (hω : t ≤ _) (not_le.mpr (h1.trans_lt h2))
-  have hb : 0 ≤ x.A / (n * (t / m) ^ 2) + x.B / n := by have := hx.1; have := hx.2; positivity
   refine (measure_mono hsub).trans ((measure_iUnion_ofReal (μ n) _ fun i => h i n hn _ htm).trans
     (le_of_eq ?_))
   congr 1
@@ -363,7 +362,7 @@ lemma CvR.sqrt {lam : ℝ} (hX : CvR μ X c x) (hlam : 0 < lam) (hc : lam ≤ Re
     field_simp
 
 lemma CvR.norm_le {k : ℕ} {θ : ∀ n, Ω n → (Fin k → Fin k → Fin 5 → ℝ)} {θ₀ : Fin k → Fin k → Fin 5 → ℝ}
-    (h : ∀ s t q, CvR μ (fun n ω => θ n ω s t q) (θ₀ s t q) x) (hx : x.Nn) :
+    (h : ∀ s t q, CvR μ (fun n ω => θ n ω s t q) (θ₀ s t q) x) :
     CvR μ (fun n ω => ‖θ n ω - θ₀‖) 0 (rScale (k * k * 5) x) := by
   intro n hn t ht
   have hn' : (0 : ℝ) < n := by exact_mod_cast hn

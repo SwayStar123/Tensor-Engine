@@ -6,12 +6,14 @@ import TensorEngine.Proofs.Programs.General.X.MCalc
 
 open MeasureTheory Finset
 
+set_option linter.deprecated false
+
 noncomputable section
 
 namespace TensorEngine.RatesGen
 
 open Programs.GenX
-open Programs (cls oppClass cholRec eg stdPi)
+open Programs (cls oppClass cholRec eg sg stdPi)
 
 /-! ### The program -/
 
@@ -28,16 +30,19 @@ def wPsi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun _ _ 
 /-- The limit parameters of the witness (horizon 3). -/
 abbrev wTs (m : ℕ) : ParG m := thetaStarG wMat wTr wSig wPhi wPsi 3 m
 
-lemma cls_02 : cls wMat wTr 0 = cls wMat wTr 2 := by
+lemma cls_02 : @Eq (Fin 2) (cls wMat wTr 0) (cls wMat wTr 2) := by
   simp [Programs.cls, wMat, wTr]
 
-lemma cls_01 : cls wMat wTr 0 ≠ cls wMat wTr 1 := by
+lemma cls_01 : @Ne (Fin 2) (cls wMat wTr 0) (cls wMat wTr 1) := by
   simp [Programs.cls, wMat, wTr]
 
-lemma opp_1 : oppClass wMat wTr 1 = cls wMat wTr 0 := by
+lemma cls_12 : @Ne (Fin 2) (cls wMat wTr 1) (cls wMat wTr 2) := by
+  simp [Programs.cls, wMat, wTr]
+
+lemma opp_1 : @Eq (Fin 2) (oppClass wMat wTr 1) (cls wMat wTr 0) := by
   simp [Programs.oppClass, Programs.fClass, Programs.cls, wMat, wTr]
 
-lemma opp_2 : oppClass wMat wTr 2 = cls wMat wTr 1 := by
+lemma opp_2 : @Eq (Fin 2) (oppClass wMat wTr 2) (cls wMat wTr 1) := by
   simp [Programs.oppClass, Programs.bClass, Programs.cls, wMat, wTr]
 
 /-! ### The row map -/
@@ -56,21 +61,50 @@ lemma inpM_2 {m : ℕ} (θ : ParG m) {k : ℕ} (hk : 2 ≤ k) (u : Fin k → ℝ
 lemma zG_1 {u : ℕ} (hu : 1 < u) (θ : ParG u) (h1 : pg θ 0 1 1 = 1) (h2 : pg θ 1 1 0 = 0) (h3 : pg θ 2 1 0 = 0)
     (ξ : Fin u → ℝ) : zG wMat wTr wSig wPhi u θ ξ ⟨1, hu⟩ = ξ ⟨1, hu⟩ := by
   rw [zG_rec wMat wTr wSig wPhi hu θ ξ]
-  simp [aRow, h1, h2, h3, opp_1, eg, hu]
-  exact fun h => absurd h cls_01
+  simp [aRow, h1, h2, h3, opp_1, eg, hu, cls_01]
 
 lemma dir_1 {u : ℕ} (hu : 1 < u) (θ : ParG u) (h : pg θ 3 1 1 = 1) (ξ : Fin u → ℝ) :
     sg (stG wMat wTr wSig wPhi u θ ξ) 1 1 = 1 := by
   rw [sg_dir_rec wMat wTr wSig wPhi hu θ ξ]
-  simp [h, inpM_1 θ hu.le]
-  exact fun h => absurd h cls_01
+  simp [h, inpM_1 θ hu.le, cls_01]
 
-lemma zG_2 {u : ℕ} (hu : 2 < u) (θ : ParG u) (h0 : pg θ 0 2 0 = 0) (h1 : pg θ 1 2 0 = 0) (h2 : pg θ 1 2 1 = 0)
+lemma zG_2 {u : ℕ} (hu : 2 < u) (θ : ParG u) (h0 : pg θ 0 2 0 = 0) (h2 : pg θ 1 2 1 = 0)
     (h3 : pg θ 3 1 1 = 1) (h4 : pg θ 0 2 2 = 1) (h5 : pg θ 2 2 1 = 1) (ξ : Fin u → ℝ) :
     zG wMat wTr wSig wPhi u θ ξ ⟨2, hu⟩ = ξ ⟨2, hu⟩ + 1 := by
   rw [zG_rec wMat wTr wSig wPhi hu θ ξ]
-  simp [aRow, h0, h1, h2, h4, h5, eg, hu, opp_2, Fin.sum_univ_succ]
+  simp [aRow, h0, h2, h4, h5, eg, hu, opp_2, cls_01, cls_12, Fin.sum_univ_succ, dir_1 (hu.trans' one_lt_two) θ h3 ξ]
+
+/-! ### The limit parameters -/
+
+lemma pg_ts {m s t : ℕ} (hs : s < m) (ht : t < s + 1) (q : Fin 5) :
+    pg (wTs m) q s t = newRowStar wMat wTr wSig wPhi wPsi 3 s (wTs s) ⟨t, ht⟩ q := by
+  rw [pg_thetaStarGM_stage wMat wTr wSig wPhi wPsi (Nat.succ_le_of_lt hs) q (Nat.lt_succ_self s) ht]
+  show pg (growP (thetaStarG wMat wTr wSig wPhi wPsi 3 s) _) q s t = _
+  rw [pg_growP_new _ _ q ht]
+
+lemma gram_00 (k : ℕ) (θ : ParG k) : gramG wMat wTr wSig wPhi k θ 0 0 = 1 := by
+  simp [gramG, inpM_0]
+
+lemma gram_11 {k : ℕ} (hk : 1 ≤ k) (θ : ParG k) : gramG wMat wTr wSig wPhi k θ 1 1 = 1 := by
+  simp [gramG, inpM_1 θ hk]
+
+lemma chol_00 (Γ : ℕ → ℕ → ℝ) (h : Γ 0 0 = 1) : cholRec (cls wMat wTr) Γ 0 0 = 1 := by
+  rw [Programs.cholRec_diag]
+  simp [h]
+
+lemma chol_11 (Γ : ℕ → ℕ → ℝ) (h : Γ 1 1 = 1) : cholRec (cls wMat wTr) Γ 1 1 = 1 := by
+  rw [Programs.cholRec_diag]
+  simp [h, cls_01]
+
+/-- Rows of the limit parameters: stage 0 and 1. -/
+lemma row0_L : newRowStar wMat wTr wSig wPhi wPsi 3 0 (wTs 0) ⟨0, by omega⟩ 0 = 1 := by
+  simp only [newRowStar]
+  exact chol_00 _ (gram_00 0 _)
+
+lemma row0_lam : newRowStar wMat wTr wSig wPhi wPsi 3 0 (wTs 0) ⟨0, by omega⟩ 3 = 1 := by
+  simp only [newRowStar]
   trace_state
   sorry
+
 
 end TensorEngine.RatesGen

@@ -232,11 +232,49 @@ def test_zero_and_degenerate_are_exact():
                       zero_init=True))
     assert min_width.min_widths(model_of(g2), 2.0, 0.25)["W_out"]["init"].width == 1
 
-    for act, later in (("tanh", 1), ("sigmoid", 2)):
-        model = model_of(dense_mlp(3, act))
-        zero = min_width.min_widths(model, 2.0, 0.25, inputs={"x": [0.0, 0.0]})
-        assert zero["W0"]["init"].width == 1 and zero["W0"]["init"].scale == 0.0
-        assert (zero["W1"]["init"].width == 1) == (later == 1)
+    model = model_of(dense_mlp(3, "tanh"))
+    zero = min_width.min_widths(model, 2.0, 0.25, inputs={"x": [0.0, 0.0]})
+    assert [zero[w]["init"].width for w in ("W0", "W1", "W2")] == [1, 1, 1]
+    assert zero["W0"]["init"].scale == 0.0
+    model = model_of(dense_mlp(3, "sigmoid"))
+    zero = min_width.min_widths(model, 2.0, 0.25, inputs={"x": [0.0, 0.0]})
+    assert zero["W0"]["init"].width == 1 and zero["W1"]["init"].width > 1 and zero["W1"]["init"].scale > 0
+
+
+def test_approximations_name_the_unformalized_steps():
+    """Chebyshev and Minkowski are always named; quadrature for q only where phi has no closed form; stated inputs."""
+    relu = min_width.min_widths(model_of(mlp(depth=2, act="relu")), 2.0, 0.25)["W_h1"]["init"]
+    assert relu.approximations[:2] == (min_width.CHEBYSHEV, min_width.MINKOWSKI)
+    assert not any("quadrature" in a or "stated" in a for a in relu.approximations)
+    tanh = min_width.min_widths(model_of(dense_mlp(2, "tanh")), 2.0, 0.25, {"x": [1.0]})["W1"]["init"]
+    assert any("Gauss-Legendre" in a and "tanh" in a for a in tanh.approximations)
+    assert any("stated" in a and "'x'" in a for a in tanh.approximations)
+
+
+def test_module_widths_use_the_traces_base_init():
+    """`min_widths_module` on a traced torch MLP: the chain is certified from the trace's recorded base std."""
+    import torch
+    from torch import nn
+
+    from tensor_engine import trace
+
+    class MLP(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc1, self.fc2 = nn.Linear(8, width, bias=False), nn.Linear(width, width, bias=False)
+            self.head = nn.Linear(width, 2, bias=False)
+
+        def forward(self, x):
+            return self.head(torch.tanh(self.fc2(torch.tanh(self.fc1(x)))))
+
+    traced = trace(MLP, lambda m: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    d = derive_for(traced.graph, SGD)
+    result = min_width.min_widths_module(traced, {"width": 16}, 2.0, 0.25, parameterize(d, SGD), d, {"x": [1.0]})
+    first, second = result["fc1.weight"]["init"], result["fc2.weight"]["init"]
+    base = traced.base_init
+    assert math.isclose(first.scale ** 2, (base["fc1.weight"][1] * math.sqrt(8)) ** 2 * 1.0, rel_tol=1e-9)
+    assert second.width > first.width > 1
+    assert "no dim growing with width" in result["head.weight"]["init"].reason
 
 
 def test_arguments_are_checked():
