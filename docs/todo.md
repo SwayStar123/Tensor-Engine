@@ -461,9 +461,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - L4 / L5: module merges (RuleCheck, TrainedRules, the Witness chains; one Axioms module);
      - LC3: Coefficients' per-file controls;
    - Needs a decision or theory:
-     - D6: execution is done (`docs/done.md`); derive the componentwise Wishart-to-trace contraction in Lean, a
-       higher-order bound for degenerate first-order spreads, and a tight cross-matrix covariance model that preserves
-       the shipped detector's power;
      - G6: split `frontend` / `solve` / `calculus`;
      - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...);
      - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
@@ -1044,8 +1041,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - mHC: make the mixing's contraction on the deviation subspace a structural input to the `hyper_stream_deviation`
       reading (it is `upper_only` today), retest with base_res ≥ 8 I or L ≥ 128, and run depth lr-transfer with and
       without the mixing's L^-½ (is a lazy mixing harmful?);
-    - LoRA: tune the width-1024 baselines (copied from 256), radius x16 at a lower lr, a
-      HyperP-pretrained base, a derivation of A's trained norm.
+    - LoRA: tune the width-1024 baselines (copied from 256), A's sphere radius x16 at a lower lr, a HyperP-pretrained
+      base, a derivation of A's trained norm.
     Original list:
     - width transfer of update-RMS-matched Muon with one shared lr (the engine predicts drift ~ n^-1/2 for hidden
       matrices) against engine rules;

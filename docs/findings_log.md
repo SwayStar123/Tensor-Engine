@@ -1946,6 +1946,16 @@ graph, and 30-95% of most GPT gradients) shows it is general, so every primitive
 **Target law as a structural input.** `assumptions.DataLaw(tokens, targets)` (`from_counts`): with the byte unigram law of this repository's text the equal-aligned-step constants of Adam predict the
 measured text gains to 0.2 octave (lookup) and 0.3 (vector) (random targets were off by 2.0 and 0.9); the readout is 1.3 off.
 
+**The limit at longer horizons (`tensor_engine/tp/`).**
+- *The limit's cost was bookkeeping, now fixed.* `GaussianMatrix` re-factored the Gram matrix of every conditioned column at every product (O(k^3), k growing with T) and `AdamPairs` replayed the whole gradient
+  history. Now each family keeps a basis with the Cholesky factor of its Gram matrix, grown by bordering (`_Basis`, `_Growing`; `AdamRunning` for the EMAs; a direction is kept when its residual eigenvalue exceeds 1e-9 times the
+  block's scale; the dropped part is a Gaussian of standard deviation <= sqrt(rho tol) per unit input). Results equal the old code to 1e-8 on the MLP and to 2e-3 of 10 on the GPT; a 488-step MLP run takes 8-11 s (was ~15 s at 40 steps
+  growing like T^2.6), a 50-step GPT run 57 s (a 16-step run did not finish in 270 s).
+- *What it does not fix: the particles must resolve every Gaussian direction the run creates.* Each step adds new Gaussian variables and a sample of n coordinates represents at most n; the regression is noise-dominated once the
+  number of regressors k ~ n. MLP (in 16, hidden 16, out 16, tanh, Adam, bigram chain, 2032 tokens per step, base lr 2^-5), limit vs finite x64: at 10 and 20 steps they agree to 1e-3 at every particle count (2.0796 +- 0.0021 finite vs
+  2.0788 +- 0.0009 limit at 10 steps); at 50 steps virtual 32 breaks (2.1010 +- 0.0427) while virtual 128 and 512 give 2.0258 +- 0.0008 / 2.0256 +- 0.0007 against finite 2.0258 +- 0.0010. 488 steps need n ~ 10^4-10^5 for the
+  MLP and far more for a GPT (B x positions directions per step): a sampling limit, out of reach here.
+
 **What failed or is open.** (a) Muon / HyperP class 0.70-0.91 at d 64-256; W_v1 / W_o1 over-predicted 1.3-1.7 (Adam), W_k under 0.7-0.85. (b) The covariance spectra of activations and backward signals are a probe-measured
 input, not derived. (c) Statement-quality weaknesses: Muon's spectrum for K > 1 is a Gaussian-ensemble draw (a probe fixes the gain at the shape measured);
 the Gamma-matched root and the scale-mixture kurtosis rule are derived and Monte-Carlo checked, not proved; the Stein / Daleckii-Krein weights and the population gradient are checked against autograd / measurement, not in Lean; the
@@ -3237,8 +3247,6 @@ The Lean rule model is not updated (formalization checklist, round 6 (T5)).
 
 CPU, float64 (damping 1e-5; see the dtype check below), small matrices, shipped code paths.
 
-### What SOAP's spread is, and what theory fixes
-
 **The statistic.** `Rotated(spread=(s_out, s_in))` says that on each rotated side the gradient's mass sits on
 fan^s coordinates: the participation ratio PR = (sum_i e_i)^2 / sum_i e_i^2 of the energy e_i = |q_i^T G|^2 (i over
 that side's eigenvectors q_i, summed over the other side) grows like fan^s. The hidden lr is then n^-(s_out + s_in)/2.
@@ -4453,8 +4461,8 @@ Not established:
 
 ## 2026-10-01 — Generality refactor: fixes (executors)
 
-Code removed in 3171719 and 6568648 (maintenance pass, 2026-10-04); restore with `git show 3171719^:tensor_engine/torch_precond.py`, `git show 6568648^:tensor_engine/torch_precond.py`.
-(`torch_precond.ChainOptimizer`.)
+Code removed in 3171719 and 6568648 (maintenance pass, 2026-10-04: `torch_precond.ChainOptimizer`); restore with
+`git show 3171719^:tensor_engine/torch_precond.py`, `git show 6568648^:tensor_engine/torch_precond.py`.
 
 Behaviour changes made while moving execution knowledge into per-transform / per-primitive registries
 (`calculus.executed_transforms`, ...). Each is its own commit; the execution golden
@@ -4504,8 +4512,7 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   a typical query). The Lean claims and differential tests still cover only the causal softmax.
 
 - **Frozen parameters get no optimizer group.** Parameter groups included frozen parameters
-  (requires_grad=False), frozen parameters now
-  get no group. The engine itself has no notion of a frozen parameter: a frozen weight is still derived
+  (requires_grad=False); they now get no group. The engine itself has no notion of a frozen parameter: a frozen weight is still derived
   as if it were trained (its update contributes to the derived activation changes and hence to the other
   parameters' rules), which is wrong for LoRA bases. Theory registry: derivations should accept a set of
   frozen parameters whose updates are zero.
@@ -4737,6 +4744,7 @@ per-step change (one optimizer step with the engine's rules) is compared with th
   - Shampoo^2 ran with Shampoo's exponents;
   - Lion's vectors ran Adam;
   - Muon's eps was a hardcoded 1e-7.
+
 **Formal verification** (`formal/`, Lean 4.34.1 + Mathlib v4.34.1):
 - `tensor_engine/claims/` (then one module, `claims.py`; now a package) is the single source. The rules compute their gains from each claim's
   coefficients, and the Lean statements are generated from the same coefficients.
@@ -4964,7 +4972,7 @@ is the mechanism behind Qiu et al.'s late-training width drift of RMS-normalised
   plain HyperP. This is a small model on a short run. nGPT's reported gains are at scale and with
   its s_qk / s_u scaling vectors.
 - **Unit scaling's gauge** (equal relative steps for every matrix under Adam) is ~0.05 worse than
-  muP. That is consistent with the per-group finding that equal relative steps are not the optimum.
+  muP.
 - **Exact op constants change nothing measurable** (1.308 vs 1.311): pre-norm and Adam absorb
   activation scales.
 
@@ -5100,7 +5108,7 @@ steps; `experiments/depth_decompose_channels.py`, `experiments/block_coherence.p
 
 **Consequence.** The exponents are CompleteP's: alpha = 1 keeps every block's own update maximal
 and O(1) in total. The low total coherence at practical depths is a constant-factor crossover
-between channels (a question for tracking O(1) constants), not a dilution of the shared direction.
+between channels, not a dilution of the shared direction.
 - `Graph(depth_dilution=...)` stays as a modelling option, but no measurement supports it. The
   default is fixed K, i.e. coherent.
 - The alpha = min(L^-1/2, sqrt(K)/L) prediction is withdrawn.
@@ -5357,8 +5365,7 @@ chosen from a measured B_noise, not assumed.
 **Implication.** Exponents cannot express the crossover. For normalising optimizers the smooth
 form lr_opt ~ 1/sqrt(1 + B_noise/B) (sqrt(B) below, constant above) needs B_noise, a data- and
 training-phase-dependent quantity that can be estimated from gradient norms at two batch
-sizes. Low-resolution evidence (one seed,
-x2 grid, short budget); a clean test of the sqrt(B) rule needs batches well below B_noise.
+sizes. Low-resolution evidence (one seed, x2 grid, short budget); a clean test of the sqrt(B) rule needs batches well below B_noise.
 
 ## 2026-09-30 — Hypersphere optimizers: update spectrum decides the rule; HyperP's LM head
 

@@ -78,7 +78,7 @@ non-LR HPs (its operation HPs $\alpha_{\rm attn},\alpha_{\rm res},\dots$, distin
   $c^*=1$. B: $\tfrac12(\theta+\gamma-y)^2$ with a new gate $\gamma$. Zero-shot $(c_\theta,c_\gamma)=(1,1)$ moves
   the shared mode at rate 2: the error is $(-1)^ty$, regret $\tfrac12y^2$ at every $T$. The scalar $s=\tfrac12$
   gives zero regret. The optimum set is $\{c_\theta+c_\gamma=1\}$: only the sum of the rates on a shared output mode
-  is identified; the split is a flat direction (the note's degenerate case).
+  is identified; the split is a flat direction.
 - **C2, two matched groups, one gated (no scalar fixes).** A: $\tfrac12(\theta_1-y_1)^2+\tfrac12(\theta_2-y_2)^2$,
   $c^*=(1,1)$. B adds $\gamma$ to mode 1 only. The optimum set $\{c_{\theta_1}+c_\gamma=1,\ c_{\theta_2}=1\}$ has
   zero regret; zero-shot $(1,1,1)$ oscillates on mode 1; the scalar family $s(1,1,1)$ leaves

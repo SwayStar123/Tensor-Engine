@@ -55,7 +55,7 @@ Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; pr
   run cannot consistently tell zero mean from an O(D^−½) mean (bounded KL). A history-window mean estimator has error
   (Lh(m + 1)/2) + σ̄√(2ℓ/(Bm)), optimum ~ (σ̄² L ℓ / D)^⅓ (minimax under Lipschitz paths); half-batch differences
   estimate σ² unbiasedly. Intervals crossing a regime boundary should be reported unresolved.
-- **Online scales:** with variable β, γj = 1 − Π βj,r; a stochastic scale observer adds Itô terms
+- **Variable β and observed scales:** with variable β, γj = 1 − Π βj,r; a stochastic scale observer adds Itô terms
   (½ M d[A] − Γ d[W, A], 2V d[C]) that change the limit (exact finite-support check: 0.48185 vs 0.76902 without them).
   κ1 ~ log D flushes inherited momentum over a fixed interval but changes the limit (κ → ∞ turns momentum into SGD
   diffusion) and is not a reset; a drifting mean G ∝ D^−γs leaves m/G → c/(c − γ). Switching an exponent at a

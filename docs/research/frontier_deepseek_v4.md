@@ -302,9 +302,6 @@ Checks the engine can run against these *(my analysis; mark mismatch as finding)
   streams); with `S_post = 0`, C = 1 on all streams; with `S_pre = 0`, A = 0.5. Whether the released weights'
   biases look like this (or identity-like) is checkable from the released checkpoint.
 - **Router scale** vs derived `sqrt(k)` (item 9 above).
-- **Group lr constants**: the engine's base lr constants differ by group (project finding) and have no published
-  counterpart here — DeepSeek uses ONE lr for all groups, so a V4-style recipe is a test of whether RMS-matched Muon +
-  AdamW-on-RMS indeed collapses them.
 
 ## Validation targets (for the engine)
 1. Reproduce the Muon update geometry: spectral norm γ·sqrt(max(n,m)), RMS γ for any shape; conformance tests
