@@ -157,9 +157,14 @@ def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
     assert seen["arm"] == "engine"
 
 
-def test_coord_gates_a_conformance_measurement_error(tmp_path, monkeypatch):
+@pytest.mark.parametrize("error", [
+    ValueError("delta keymask: non-finite or negative RMS"),
+    AssertionError("sdpa: the reference path's value differs from the fused op's"),
+    RuntimeError("held top-k selection was not recorded"),
+], ids=lambda error: type(error).__name__)
+def test_coord_gates_a_conformance_measurement_error(tmp_path, monkeypatch, error):
     def failing(cfg, **options):
-        raise ValueError("delta keymask: non-finite or negative RMS")
+        raise error
 
     monkeypatch.setattr(coord, "engine_conformance", failing)
     out = tmp_path / "coord.json"
@@ -167,6 +172,6 @@ def test_coord_gates_a_conformance_measurement_error(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.argv", ["coord", *args])
     code = coord.main()
     result = json.loads(out.read_text())
-    assert result["conformance_failures"] == ["ValueError: delta keymask: non-finite or negative RMS"]
+    assert result["conformance_failures"] == [f"{type(error).__name__}: {error}"]
     assert result["passed"] is False
     assert code == 1
