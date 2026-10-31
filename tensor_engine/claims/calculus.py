@@ -325,8 +325,10 @@ TANGENT_DUALITY = Claim(
                "(h) the executed LMOs attain them, inside the ball: L = r x_i / |x_i| row by row (0 for a zero row, "
                "as the code's division by 1), by column, r sign(X), and for X = U diag(s) V^T (orthonormal U, V, "
                "s >= 0) L = r U V^T, with <X, L> = r Sum |x_i| (resp. Sum |X_ij|, Sum s) and <X, D> <= r Sum s for "
-               "every D of operator norm <= r (`dual_step` (c) is r = sqrt(m / n)). So the value <X, L> = ||X||_* "
-               "that `tangent.steepest` computes is the dual norm, and (i), the certificate: for A tangent in the "
+               "every D of operator norm <= r (`dual_step` (c) is r = sqrt(m / n)). So ||X||_* = <X, L> "
+               "is the dual norm, which `tangent.steepest` computes exactly (`UnitBall.dual`; the executed spectral LMO "
+               "drops singular values below `unit_ball.RANK_TOLERANCE` of the top, so <X, L> can fall short of it), "
+               "and (i), the certificate: for A tangent in the "
                "ball, X = G + a normal vector (W S with S symmetric, or diag(c) W) and L the LMO of X, <G, A> <= "
                "<X, L>; so ||X||_* - <G, A> bounds the step's suboptimality for every such X and every tangent A in "
                "the ball. About the mathematical step; the execution is in float64."),
