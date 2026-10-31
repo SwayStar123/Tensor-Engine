@@ -32,28 +32,44 @@ def Det (S : Set I) (H : (I → ℝ) → ℝ) : Prop :=
 lemma Det.mono {S S' : Set I} (h : S ⊆ S') {H : (I → ℝ) → ℝ} (hH : Det S H) : Det S' H :=
   fun w w' hw => hH w w' fun p hp => hw p (h hp)
 
-/-- A coordinate outside S is independent of every measurable function of the coordinates in S. -/
-lemma indep_coord {S : Set I} {p : I} (hp : p ∉ S) {H : (I → ℝ) → ℝ} (hd : Det S H) (hm : Measurable H) :
-    IndepFun (fun w : I → ℝ => w p) H (Programs.stdG I) := by
+/-- Measurable functions of disjoint coordinate sets are independent. -/
+lemma indep_of_det {β γ : Type*} [MeasurableSpace β] [MeasurableSpace γ] {S T : Set I} (hST : Disjoint S T)
+    {F : (I → ℝ) → β} {G : (I → ℝ) → γ} (hF : Measurable F) (hG : Measurable G)
+    (hFd : ∀ w w' : I → ℝ, (∀ p ∈ S, w p = w' p) → F w = F w')
+    (hGd : ∀ w w' : I → ℝ, (∀ p ∈ T, w p = w' p) → G w = G w') :
+    IndepFun F G (Programs.stdG I) := by
   classical
   have hind : iIndepFun (fun i (x : I → ℝ) => x i) (Programs.stdG I) :=
     iIndepFun_pi (X := fun _ (y : ℝ) => y) (fun _ => aemeasurable_id)
-  set T : Finset I := Finset.univ.filter (· ∈ S) with hT
-  have hdisj : Disjoint ({p} : Finset I) T := by simp [hT, hp]
-  have h := hind.indepFun_finset {p} T hdisj fun i => measurable_pi_apply i
-  have hext : Measurable fun v : T → ℝ => H (fun q => if hq : q ∈ T then v ⟨q, hq⟩ else 0) := by
-    refine hm.comp (measurable_pi_iff.2 fun q => ?_)
-    by_cases hq : q ∈ T <;> simp only [hq, dite_true, dite_false] <;> fun_prop
-  have hφ : Measurable fun v : ({p} : Finset I) → ℝ => v ⟨p, by simp⟩ := measurable_pi_apply _
-  have h2 := h.comp (φ := fun v : ({p} : Finset I) → ℝ => v ⟨p, by simp⟩)
-    (ψ := fun v : T → ℝ => H (fun q => if hq : q ∈ T then v ⟨q, hq⟩ else 0)) hφ hext
-  have e : H = (fun v : T → ℝ => H (fun q => if hq : q ∈ T then v ⟨q, hq⟩ else 0)) ∘ fun a (i : T) => a i := by
+  set S' : Finset I := Finset.univ.filter (· ∈ S) with hS'
+  set T' : Finset I := Finset.univ.filter (· ∈ T) with hT'
+  have hdisj : Disjoint S' T' := by
+    rw [Finset.disjoint_left]
+    intro p hp hp'
+    simp only [hS', hT', Finset.mem_filter, Finset.mem_univ, true_and] at hp hp'
+    exact Set.disjoint_left.1 hST hp hp'
+  have h := hind.indepFun_finset S' T' hdisj fun i => measurable_pi_apply i
+  have hext : ∀ R : Finset I, Measurable fun v : R → ℝ => (fun q => if hq : q ∈ R then v ⟨q, hq⟩ else 0 : I → ℝ) :=
+    fun R => measurable_pi_iff.2 fun q => by
+      by_cases hq : q ∈ R <;> simp only [hq, dite_true, dite_false] <;> fun_prop
+  have eF : F = (fun v : S' → ℝ => F fun q => if hq : q ∈ S' then v ⟨q, hq⟩ else 0) ∘ fun a (i : S') => a i := by
     funext w
-    refine hd _ _ fun q hq => ?_
-    have : q ∈ T := by simp [hT, hq]
+    refine hFd _ _ fun q hq => ?_
+    have : q ∈ S' := by simp [hS', hq]
     simp [this]
-  rw [e]
-  exact h2
+  have eG : G = (fun v : T' → ℝ => G fun q => if hq : q ∈ T' then v ⟨q, hq⟩ else 0) ∘ fun a (i : T') => a i := by
+    funext w
+    refine hGd _ _ fun q hq => ?_
+    have : q ∈ T' := by simp [hT', hq]
+    simp [this]
+  rw [eF, eG]
+  exact h.comp (hF.comp (hext S')) (hG.comp (hext T'))
+
+/-- A coordinate outside S is independent of every measurable function of the coordinates in S. -/
+lemma indep_coord {S : Set I} {p : I} (hp : p ∉ S) {H : (I → ℝ) → ℝ} (hd : Det S H) (hm : Measurable H) :
+    IndepFun (fun w : I → ℝ => w p) H (Programs.stdG I) :=
+  indep_of_det (S := {p}) (Set.disjoint_singleton_left.2 hp) (measurable_pi_apply p) hm
+    (fun _ _ h => h p rfl) hd
 
 lemma integral_coord (p : I) : ∫ w : I → ℝ, w p ∂Programs.stdG I = 0 := by
   have h := integral_map (μ := Programs.stdG I) (φ := fun w : I → ℝ => w p) (f := fun x : ℝ => x)

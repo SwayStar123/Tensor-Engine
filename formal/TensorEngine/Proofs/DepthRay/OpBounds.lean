@@ -139,6 +139,53 @@ lemma nrm_sum_le (m : ℕ) (f : ℕ → Fin n → ℝ) :
 
 end Mat
 
+/-! ### The norm backward's gain -/
+
+section Vjp
+
+/-- ms (α g + s x) expanded. -/
+lemma ms_lincomb {n : ℕ} (α s : ℝ) (g x : Fin n → ℝ) :
+    Stab.ms (fun i => α * g i + s * x i)
+      = α ^ 2 * Stab.ms g + 2 * α * s * ((∑ i, g i * x i) / n) + s ^ 2 * Stab.ms x := by
+  unfold Stab.ms
+  simp only [← mul_div_assoc, ← add_div]
+  congr 1
+  simp only [Finset.mul_sum, ← sum_add_distrib]
+  exact sum_congr rfl fun i _ => by ring
+
+/-- The executed norm backward at a point with r(x) ≥ ρ has gain at most |γ|/ρ: its Jacobian is γ/r times a
+    contraction (`nrm_vjp_le_rho` has 2|γ|/ρ). -/
+theorem nrm_vjp_le_sharp {n : ℕ} {ε : ℝ} (hε : 0 ≤ ε) {ρ : ℝ} (hρ : 0 < ρ) (γ : ℝ) (g x : Fin n → ℝ)
+    (hxρ : ρ ≤ rr ε x) : nrm (Ops.rmsnormGainVjp ε (fun _ => γ) g x) ≤ |γ| / ρ * nrm g := by
+  have hr : 0 < rr ε x := lt_of_lt_of_le hρ hxρ
+  have hms : Stab.ms x ≤ rr ε x ^ 2 := by rw [rr_sq0 hε]; linarith
+  set r := rr ε x with hrdef
+  set p := (∑ j, g j * x j) / n with hp
+  have e : Ops.rmsnormGainVjp ε (fun _ => γ) g x = fun i => (γ / r) * g i + (-(γ * p / r ^ 3)) * x i :=
+    funext (vjp_apply ε γ g x)
+  have h1 : Stab.ms (Ops.rmsnormGainVjp ε (fun _ => γ) g x) ≤ (γ / r) ^ 2 * Stab.ms g := by
+    rw [e, ms_lincomb]
+    have hx0 := ms_nonneg' x
+    have hq : 0 ≤ γ ^ 2 * p ^ 2 / r ^ 4 := by positivity
+    have : (γ / r) ^ 2 * Stab.ms g + 2 * (γ / r) * (-(γ * p / r ^ 3)) * p + (-(γ * p / r ^ 3)) ^ 2 * Stab.ms x
+        = (γ / r) ^ 2 * Stab.ms g - γ ^ 2 * p ^ 2 / r ^ 4 * (2 - Stab.ms x / r ^ 2) := by
+      field_simp
+      ring
+    rw [this]
+    have h2 : 1 ≤ 2 - Stab.ms x / r ^ 2 := by
+      have : Stab.ms x / r ^ 2 ≤ 1 := (div_le_one (by positivity)).2 hms
+      linarith
+    nlinarith
+  have h3 : nrm (Ops.rmsnormGainVjp ε (fun _ => γ) g x) ≤ |γ| / r * nrm g := by
+    unfold nrm
+    calc Real.sqrt (Stab.ms (Ops.rmsnormGainVjp ε (fun _ => γ) g x)) ≤ Real.sqrt ((γ / r) ^ 2 * Stab.ms g) :=
+          Real.sqrt_le_sqrt h1
+      _ = |γ| / r * Real.sqrt (Stab.ms g) := by
+          rw [Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq_eq_abs, abs_div, abs_of_pos hr]
+  exact h3.trans (mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_left (abs_nonneg γ) hρ hxρ) (nrm_nonneg g))
+
+end Vjp
+
 /-! ### Gronwall with per-step coefficients -/
 
 lemma gronwall_var {a r κ : ℕ → ℝ} (ha : ∀ k, 0 ≤ a k) (hr : ∀ k, 0 ≤ r k) (hκ : ∀ k, 0 ≤ κ k) (N : ℕ)
@@ -227,20 +274,8 @@ lemma nrm_netDk_step_le {K R : ℝ} (hK : 0 ≤ K) (hR : 0 ≤ R) (hb : Bounds a
     (hg : ∀ g : Fin n → ℝ, nrm (Ops.rmsnormGainVjp ε (fun _ => γ) g x) ≤ K * nrm g) :
     nrm (fun i => δ i + Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x i)
       ≤ (1 + |c| * Bd * K * R) * nrm δ := by
-  have h2 := nrm_add_le δ (Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x)
-  have h3 : nrm (branchGrad dact ε γ c W x δ) ≤ |c| * Bd * nrm (Ops.linearT (1 / Real.sqrt n) W δ) := by
-    refine nrm_le_mul (mul_nonneg (abs_nonneg c) hb.hBd) _ _ fun i => ?_
-    unfold branchGrad
-    rw [abs_mul, abs_mul]
-    have := hb.bdd (nz ε γ x i)
-    gcongr
-  have h4 := nrm_linearT_le_R hW δ
-  rw [abs_of_nonneg hR] at h4
-  have h6 : nrm (Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c W x δ) x)
-      ≤ K * (|c| * Bd * (R * nrm δ)) :=
-    (hg _).trans (mul_le_mul_of_nonneg_left (h3.trans
-      (mul_le_mul_of_nonneg_left h4 (mul_nonneg (abs_nonneg c) hb.hBd))) hK)
-  calc _ ≤ nrm δ + K * (|c| * Bd * (R * nrm δ)) := h2.trans (add_le_add le_rfl h6)
+  calc _ ≤ nrm δ + |c| * Bd * K * R * nrm δ :=
+        (nrm_add_le δ _).trans (add_le_add le_rfl (nrm_branchVjp_le hK hR hb hW x δ hg))
     _ = (1 + |c| * Bd * K * R) * nrm δ := by ring
 
 /-- Backward: nrm δ_(L-k) ≤ exp(|c| B_d K Σ_{j<k} R_(L-1-j)) B_ℓ nrm v when the norm backward is K-bounded at the stream. -/

@@ -26,53 +26,6 @@ def ipBlk (act dact dl : ℝ → ℝ) (ε γ c ηu ηW ηv : ℝ) (L : ℕ) {n :
       * act (nz ε γ (netX act ε γ c (netStep act dact dl ε γ c L ηu ηW ηv (u, W, v)).2.1
           (netStep act dact dl ε γ c L ηu ηW ηv (u, W, v)).1 l) j)) / n
 
-/-! ### The norm backward's gain -/
-
-section Vjp
-
-/-- ms (α g + s x) expanded. -/
-lemma ms_lincomb {n : ℕ} (α s : ℝ) (g x : Fin n → ℝ) :
-    Stab.ms (fun i => α * g i + s * x i)
-      = α ^ 2 * Stab.ms g + 2 * α * s * ((∑ i, g i * x i) / n) + s ^ 2 * Stab.ms x := by
-  unfold Stab.ms
-  simp only [← mul_div_assoc, ← add_div]
-  congr 1
-  simp only [Finset.mul_sum, ← sum_add_distrib]
-  exact sum_congr rfl fun i _ => by ring
-
-/-- The executed norm backward at a point with r(x) ≥ ρ has gain at most |γ|/ρ: its Jacobian is γ/r times a
-    contraction (`nrm_vjp_le_rho` has 2|γ|/ρ). -/
-theorem nrm_vjp_le_sharp {n : ℕ} {ε : ℝ} (hε : 0 ≤ ε) {ρ : ℝ} (hρ : 0 < ρ) (γ : ℝ) (g x : Fin n → ℝ)
-    (hxρ : ρ ≤ rr ε x) : nrm (Ops.rmsnormGainVjp ε (fun _ => γ) g x) ≤ |γ| / ρ * nrm g := by
-  have hr : 0 < rr ε x := lt_of_lt_of_le hρ hxρ
-  have hms : Stab.ms x ≤ rr ε x ^ 2 := by rw [rr_sq0 hε]; linarith
-  set r := rr ε x with hrdef
-  set p := (∑ j, g j * x j) / n with hp
-  have e : Ops.rmsnormGainVjp ε (fun _ => γ) g x = fun i => (γ / r) * g i + (-(γ * p / r ^ 3)) * x i :=
-    funext (vjp_apply ε γ g x)
-  have h1 : Stab.ms (Ops.rmsnormGainVjp ε (fun _ => γ) g x) ≤ (γ / r) ^ 2 * Stab.ms g := by
-    rw [e, ms_lincomb]
-    have hx0 := ms_nonneg' x
-    have hq : 0 ≤ γ ^ 2 * p ^ 2 / r ^ 4 := by positivity
-    have : (γ / r) ^ 2 * Stab.ms g + 2 * (γ / r) * (-(γ * p / r ^ 3)) * p + (-(γ * p / r ^ 3)) ^ 2 * Stab.ms x
-        = (γ / r) ^ 2 * Stab.ms g - γ ^ 2 * p ^ 2 / r ^ 4 * (2 - Stab.ms x / r ^ 2) := by
-      field_simp
-      ring
-    rw [this]
-    have h2 : 1 ≤ 2 - Stab.ms x / r ^ 2 := by
-      have : Stab.ms x / r ^ 2 ≤ 1 := (div_le_one (by positivity)).2 hms
-      linarith
-    nlinarith
-  have h3 : nrm (Ops.rmsnormGainVjp ε (fun _ => γ) g x) ≤ |γ| / r * nrm g := by
-    unfold nrm
-    calc Real.sqrt (Stab.ms (Ops.rmsnormGainVjp ε (fun _ => γ) g x)) ≤ Real.sqrt ((γ / r) ^ 2 * Stab.ms g) :=
-          Real.sqrt_le_sqrt h1
-      _ = |γ| / r * Real.sqrt (Stab.ms g) := by
-          rw [Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq_eq_abs, abs_div, abs_of_pos hr]
-  exact h3.trans (mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_left (abs_nonneg γ) hρ hxρ) (nrm_nonneg g))
-
-end Vjp
-
 /-! ### The alignment core -/
 
 section Core

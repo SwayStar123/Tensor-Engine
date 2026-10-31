@@ -1,6 +1,7 @@
 /- The depth-averaged operator-norm event for L independent Gaussian blocks. -/
 import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Stability.OpNorm
+import TensorEngine.Proofs.DepthRay.StreamScale
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -33,29 +34,17 @@ lemma opNormLe_fsq {L n : ℕ} (Ws : Idx L n → ℝ) (w : Fin L) :
     simp only [div_pow, Real.sq_sqrt (Nat.cast_nonneg n), ← Finset.sum_div]
   rwa [e] at h
 
-lemma map_coord' {L n : ℕ} (a : Idx L n) :
-    (matsLaw L n).map (fun x : Idx L n → ℝ => x a) = gaussianReal 0 1 := map_coord a
-
-lemma memLp_coord' {L n : ℕ} (a : Idx L n) : MemLp (fun x : Idx L n → ℝ => x a) 2 (matsLaw L n) :=
-  memLp_coord a
-
-lemma integral_mats_coord_sq {L n : ℕ} (a : Idx L n) : ∫ Ws : Idx L n → ℝ, Ws a ^ 2 ∂(matsLaw L n) = 1 := by
-  have h := variance_eq_integral (μ := gaussianReal 0 1) (X := fun x : ℝ => x) measurable_id.aemeasurable
-  rw [variance_fun_id_gaussianReal, integral_id_gaussianReal] at h
-  have h2 : ∫ z, z ^ 2 ∂gaussianReal 0 1 = 1 := by simpa using h.symm
-  rw [← h2, ← map_coord' a, integral_map (measurable_pi_apply a).aemeasurable (by fun_prop)]
-
 lemma integrable_fsq {L n : ℕ} (w : Fin L) : Integrable (fun Ws : Idx L n → ℝ => fsq Ws w) (matsLaw L n) := by
   unfold fsq blk
   refine Integrable.div_const (integrable_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => ?_) _
-  exact (memLp_coord' (w, i, j)).integrable_sq
+  exact (memLp_coord (w, i, j)).integrable_sq
 
 lemma integral_fsq {L n : ℕ} (hn : 0 < n) (w : Fin L) :
     ∫ Ws : Idx L n → ℝ, fsq Ws w ∂(matsLaw L n) = n := by
   unfold fsq blk
-  rw [integral_div, integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ =>
-    (memLp_coord' (w, i, j)).integrable_sq]
-  simp only [integral_finsetSum _ fun j _ => (memLp_coord' _).integrable_sq, integral_mats_coord_sq]
+  rw [← stdG_idx, integral_div, integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ =>
+    (memLp_coord (w, i, j)).integrable_sq]
+  simp only [integral_finsetSum _ fun j _ => (memLp_coord _).integrable_sq, integral_coord_sq]
   have : (n : ℝ) ≠ 0 := by positivity
   simp
 

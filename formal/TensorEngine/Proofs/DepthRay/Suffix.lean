@@ -8,6 +8,8 @@ import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.Programs.Stability.Net
 import TensorEngine.Proofs.HDepth.ForcedResponse
 import TensorEngine.Proofs.PreNormLimit.OneStepScaled
+import TensorEngine.Proofs.DepthRay.OpBounds
+import TensorEngine.Proofs.DepthRay.StreamScale
 
 /-! Init suffix operator-norm bound (joint width-depth limit, blocker (a)) and its tie to the executed network.
 
@@ -298,11 +300,11 @@ def zop {L n : ℕ} (Ws : Idx L n → ℝ) (k : ℕ) : E n →L[ℝ] E n :=
   else 0
 
 /-- Q is causal: Q k reads only the blocks before k. -/
-def Causal {L n : ℕ} (Q : ℕ → (Idx L n → ℝ) → (E n →L[ℝ] E n)) : Prop :=
+def CausalOp {L n : ℕ} (Q : ℕ → (Idx L n → ℝ) → (E n →L[ℝ] E n)) : Prop :=
   ∀ k Ws Ws', (∀ p : Idx L n, (p.1 : ℕ) < k → Ws p = Ws' p) → Q k Ws = Q k Ws'
 
 /-- F reads only the blocks before k. -/
-def Det {L n : ℕ} {β : Type*} (k : ℕ) (F : (Idx L n → ℝ) → β) : Prop :=
+def ReadsBefore {L n : ℕ} {β : Type*} (k : ℕ) (F : (Idx L n → ℝ) → β) : Prop :=
   ∀ Ws Ws', (∀ p : Idx L n, (p.1 : ℕ) < k → Ws p = Ws' p) → F Ws = F Ws'
 
 lemma zop_of_lt {L n : ℕ} (Ws : Idx L n → ℝ) {k : ℕ} (hk : k < L) : zop Ws k = mop (blk Ws ⟨k, hk⟩) := by
@@ -350,44 +352,23 @@ lemma law_blk {L n : ℕ} (k : Fin L) : (matsLaw L n).map (fun Ws => blk Ws k) =
   exact Measure.infinitePi_eq_pi _
 
 /-- The coordinates of blocks before k, zero elsewhere. -/
-def past {L n : ℕ} (k : ℕ) (Ws : Idx L n → ℝ) : Idx L n → ℝ := fun p => if (p.1 : ℕ) < k then Ws p else 0
+def truncBefore {L n : ℕ} (k : ℕ) (Ws : Idx L n → ℝ) : Idx L n → ℝ := fun p => if (p.1 : ℕ) < k then Ws p else 0
 
-lemma measurable_past {L n : ℕ} (k : ℕ) : Measurable (past (L := L) (n := n) k) :=
+lemma measurable_truncBefore {L n : ℕ} (k : ℕ) : Measurable (truncBefore (L := L) (n := n) k) :=
   measurable_pi_iff.2 fun p => by
-    by_cases h : (p.1 : ℕ) < k <;> simp only [past, h, ite_true, ite_false] <;> fun_prop
+    by_cases h : (p.1 : ℕ) < k <;> simp only [truncBefore, h, ite_true, ite_false] <;> fun_prop
 
 /-- Block k is independent of the blocks before it. -/
-lemma indep_blk_past {L n : ℕ} (k : Fin L) :
-    IndepFun (fun Ws : Idx L n → ℝ => blk Ws k) (past k) (matsLaw L n) := by
-  classical
-  have hind : iIndepFun (fun p (Ws : Idx L n → ℝ) => Ws p) (matsLaw L n) :=
-    iIndepFun_pi (X := fun _ (y : ℝ) => y) (fun _ => aemeasurable_id)
-  set S : Finset (Idx L n) := Finset.univ.filter (fun p => p.1 = k) with hS
-  set T : Finset (Idx L n) := Finset.univ.filter (fun p => (p.1 : ℕ) < k) with hT
-  have hST : Disjoint S T := by
-    rw [Finset.disjoint_left]
-    intro p hp hp'
-    simp only [hS, hT, Finset.mem_filter, Finset.mem_univ, true_and] at hp hp'
-    rw [hp] at hp'
-    exact lt_irrefl _ hp'
-  have h := hind.indepFun_finset S T hST (fun p => measurable_pi_apply p)
-  have g1 : Measurable (fun u : S → ℝ => (fun i j => u ⟨(k, i, j), by simp [hS]⟩ : Blk n)) := by
-    refine measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => ?_
-    exact measurable_pi_apply _
-  have g2 : Measurable (fun u : T → ℝ => (fun p => if hp : p ∈ T then u ⟨p, hp⟩ else 0 : Idx L n → ℝ)) := by
-    refine measurable_pi_iff.2 fun p => ?_
-    by_cases hp : p ∈ T <;> simp only [hp, dite_true, dite_false] <;> fun_prop
-  have e2 : past (L := L) (n := n) k
-      = (fun u : T → ℝ => (fun p => if hp : p ∈ T then u ⟨p, hp⟩ else 0 : Idx L n → ℝ)) ∘
-        (fun (Ws : Idx L n → ℝ) (i : T) => Ws i) := by
-    funext Ws p
+lemma indep_blk_truncBefore {L n : ℕ} (k : Fin L) :
+    IndepFun (fun Ws : Idx L n → ℝ => blk Ws k) (truncBefore k) (matsLaw L n) := by
+  refine indep_of_det (S := {p : Idx L n | p.1 = k}) (T := {p : Idx L n | (p.1 : ℕ) < k})
+    (Set.disjoint_left.2 fun p (hp : p.1 = k) (hp' : (p.1 : ℕ) < k) => by rw [hp] at hp'; exact lt_irrefl _ hp') ?_ (measurable_truncBefore k)
+    (fun w w' h => funext fun i => funext fun j => h (k, i, j) rfl) fun w w' h => ?_
+  · exact measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => measurable_pi_apply _
+  · funext p
     by_cases hp : (p.1 : ℕ) < k
-    · have : p ∈ T := Finset.mem_filter.2 ⟨Finset.mem_univ _, hp⟩
-      simp [past, hp, this]
-    · have : p ∉ T := fun h => hp (Finset.mem_filter.1 h).2
-      simp [past, hp, this]
-  rw [e2]
-  exact h.comp g1 g2
+    · simp [truncBefore, hp, h p hp]
+    · simp [truncBefore, hp]
 
 lemma measurable_coord {α : Type*} [MeasurableSpace α] {n : ℕ} {V : α → E n} (hV : Measurable V) (i : Fin n) :
     Measurable fun a => V a i :=
@@ -401,7 +382,7 @@ lemma measurable_of_coord {α : Type*} [MeasurableSpace α] {n : ℕ} {V : α �
 ‖W‖ ≤ q‖Y‖, the 2λ-th moment of ‖Y + c Z_k/√n W‖ grows by at most exp(2λc²q² + 4λ²c²q²/n). -/
 lemma fubini_step {L n : ℕ} (hn : 0 < n) {k : ℕ} (hk : k < L) {c q lam : ℝ} (hlam : 0 < lam)
     (hdom : 4 * lam * c ^ 2 * q ^ 2 ≤ n) {Y W : (Idx L n → ℝ) → E n} (hYm : Measurable Y)
-    (hWm : Measurable W) (hYd : Det k Y) (hWd : Det k W) (hW : ∀ Ws, ‖W Ws‖ ≤ q * ‖Y Ws‖) :
+    (hWm : Measurable W) (hYd : ReadsBefore k Y) (hWd : ReadsBefore k W) (hW : ∀ Ws, ‖W Ws‖ ≤ q * ‖Y Ws‖) :
     ∫⁻ Ws, ENNReal.ofReal ((‖Y Ws + c • zop Ws k (W Ws)‖ ^ 2) ^ lam) ∂matsLaw L n
       ≤ ENNReal.ofReal (Real.exp (2 * lam * c ^ 2 * q ^ 2 + 4 * lam ^ 2 * c ^ 2 * q ^ 2 / n))
         * ∫⁻ Ws, ENNReal.ofReal ((‖Y Ws‖ ^ 2) ^ lam) ∂matsLaw L n := by
@@ -419,28 +400,28 @@ lemma fubini_step {L n : ℕ} (hn : 0 < n) {k : ℕ} (hk : k < L) {c q lam : ℝ
     have hb : Measurable fun p : Blk n × (Idx L n → ℝ) => p.1 i j :=
       (measurable_pi_apply j).comp ((measurable_pi_apply i).comp measurable_fst)
     exact hb.mul ((hw j).div_const _)
-  have hYp : ∀ Ws, Y (past k Ws) = Y Ws := fun Ws => (hYd Ws _ fun p hp => by simp [past, hp]).symm
-  have hWp : ∀ Ws, W (past k Ws) = W Ws := fun Ws => (hWd Ws _ fun p hp => by simp [past, hp]).symm
+  have hYp : ∀ Ws, Y (truncBefore k Ws) = Y Ws := fun Ws => (hYd Ws _ fun p hp => by simp [truncBefore, hp]).symm
+  have hWp : ∀ Ws, W (truncBefore k Ws) = W Ws := fun Ws => (hWd Ws _ fun p hp => by simp [truncBefore, hp]).symm
   have hdet : ∀ Ws, ENNReal.ofReal ((‖Y Ws + c • zop Ws k (W Ws)‖ ^ 2) ^ lam)
-      = Ψ (blk Ws ⟨k, hk⟩) (past k Ws) := by
+      = Ψ (blk Ws ⟨k, hk⟩) (truncBefore k Ws) := by
     intro Ws
     simp only [hΨ, hYp, hWp, zop_of_lt Ws hk]
   simp_rw [hdet]
-  rw [lintegral_indep_split (X := fun Ws => blk Ws ⟨k, hk⟩) (Y := past k)
-    (measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => measurable_pi_apply _) (measurable_past k)
-    (indep_blk_past ⟨k, hk⟩) hΨm, law_blk]
-  calc ∫⁻ ω', ∫⁻ b, Ψ b ω' ∂νb n ∂(matsLaw L n).map (past k)
+  rw [lintegral_indep_split (X := fun Ws => blk Ws ⟨k, hk⟩) (Y := truncBefore k)
+    (measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => measurable_pi_apply _) (measurable_truncBefore k)
+    (indep_blk_truncBefore ⟨k, hk⟩) hΨm, law_blk]
+  calc ∫⁻ ω', ∫⁻ b, Ψ b ω' ∂νb n ∂(matsLaw L n).map (truncBefore k)
       ≤ ∫⁻ ω', ENNReal.ofReal (Real.exp (2 * lam * c ^ 2 * q ^ 2 + 4 * lam ^ 2 * c ^ 2 * q ^ 2 / n))
-          * ENNReal.ofReal ((‖Y ω'‖ ^ 2) ^ lam) ∂(matsLaw L n).map (past k) := by
+          * ENNReal.ofReal ((‖Y ω'‖ ^ 2) ^ lam) ∂(matsLaw L n).map (truncBefore k) := by
         refine lintegral_mono fun ω' => (step_bound hn hlam hdom (Y ω') (W ω') (hW ω')).trans ?_
         rw [← ENNReal.ofReal_mul (Real.exp_pos _).le, mul_comm]
     _ = ENNReal.ofReal (Real.exp (2 * lam * c ^ 2 * q ^ 2 + 4 * lam ^ 2 * c ^ 2 * q ^ 2 / n))
-          * ∫⁻ ω', ENNReal.ofReal ((‖Y ω'‖ ^ 2) ^ lam) ∂(matsLaw L n).map (past k) :=
+          * ∫⁻ ω', ENNReal.ofReal ((‖Y ω'‖ ^ 2) ^ lam) ∂(matsLaw L n).map (truncBefore k) :=
         lintegral_const_mul' _ _ ENNReal.ofReal_ne_top
     _ = _ := by
         rw [lintegral_map (by
           refine ENNReal.measurable_ofReal.comp (Measurable.pow_const ?_ _)
-          exact (continuous_norm.measurable.comp hYm).pow_const 2) (measurable_past k)]
+          exact (continuous_norm.measurable.comp hYm).pow_const 2) (measurable_truncBefore k)]
         simp_rw [hYp]
 
 end Fubini
@@ -487,8 +468,8 @@ lemma measurable_zop_apply {α : Type*} [MeasurableSpace α] {Z : α → Idx L n
 variable {c : ℝ} {Q : ℕ → (Idx L n → ℝ) → (E n →L[ℝ] E n)}
 
 /-- The state is measurable and reads only the blocks before m. -/
-lemma st_meas_det (hQm : ∀ k, Measurable (Q k)) (hQc : Causal Q) (l : ℕ) (y : E n) :
-    ∀ m, l ≤ m → m ≤ L → Measurable (fun Ws => st c Q Ws l y m) ∧ Det m (fun Ws => st c Q Ws l y m) := by
+lemma st_meas_det (hQm : ∀ k, Measurable (Q k)) (hQc : CausalOp Q) (l : ℕ) (y : E n) :
+    ∀ m, l ≤ m → m ≤ L → Measurable (fun Ws => st c Q Ws l y m) ∧ ReadsBefore m (fun Ws => st c Q Ws l y m) := by
   intro m hlm
   induction m, hlm using Nat.le_induction with
   | base =>
@@ -509,7 +490,7 @@ lemma st_meas_det (hQm : ∀ k, Measurable (Q k)) (hQc : Causal Q) (l : ℕ) (y 
 
 /-- Moment recursion: E‖y_m‖^(2λ) ≤ exp(2λc²q² + 4λ²c²q²/n)^(m-l) ‖y‖^(2λ). -/
 lemma moment_iter (hn : 0 < n) {q lam : ℝ} (hlam : 0 < lam) (hdom : 4 * lam * c ^ 2 * q ^ 2 ≤ n)
-    (hQm : ∀ k, Measurable (Q k)) (hQc : Causal Q) (hQb : ∀ k Ws, ‖Q k Ws‖ ≤ q) (l : ℕ) (y : E n) :
+    (hQm : ∀ k, Measurable (Q k)) (hQc : CausalOp Q) (hQb : ∀ k Ws, ‖Q k Ws‖ ≤ q) (l : ℕ) (y : E n) :
     ∀ m, l ≤ m → m ≤ L →
       ∫⁻ Ws, ENNReal.ofReal ((‖st c Q Ws l y m‖ ^ 2) ^ lam) ∂matsLaw L n
         ≤ ENNReal.ofReal (Real.exp (2 * lam * c ^ 2 * q ^ 2 + 4 * lam ^ 2 * c ^ 2 * q ^ 2 / n)) ^ (m - l)
@@ -525,7 +506,7 @@ lemma moment_iter (hn : 0 < n) {q lam : ℝ} (hlam : 0 < lam) (hdom : 4 * lam * 
     have hmL' : m < L := by omega
     have hW : ∀ Ws, ‖Q m Ws (st c Q Ws l y m)‖ ≤ q * ‖st c Q Ws l y m‖ := fun Ws =>
       ((Q m Ws).le_opNorm _).trans (mul_le_mul_of_nonneg_right (hQb m Ws) (norm_nonneg _))
-    have hWd : Det m fun Ws => Q m Ws (st c Q Ws l y m) := fun Ws Ws' h => by
+    have hWd : ReadsBefore m fun Ws => Q m Ws (st c Q Ws l y m) := fun Ws Ws' h => by
       simp only [hQc m Ws Ws' h, hm2 Ws Ws' h]
     have h := fubini_step hn hmL' hlam hdom hm1 (measurable_clm_apply (hQm m) hm1) hm2 hWd hW
     simp only [st_succ c Q _ y hlm]
@@ -538,7 +519,7 @@ lemma moment_iter (hn : 0 < n) {q lam : ℝ} (hlam : 0 < lam) (hdom : 4 * lam * 
 /-- A fixed direction y, ‖y‖ ≤ 1: P(‖y_j‖² > exp(2c₀²q² + s)) ≤ exp(4λ²c₀²q²/n - λs) for every λ in the domain. -/
 lemma tail_fixed (hn : 0 < n) (hL : 0 < L) {c0 q s lam : ℝ} (hlam : 0 < lam)
     (hc : c = c0 / Real.sqrt L) (hdom : 4 * lam * c ^ 2 * q ^ 2 ≤ n)
-    (hQm : ∀ k, Measurable (Q k)) (hQc : Causal Q) (hQb : ∀ k Ws, ‖Q k Ws‖ ≤ q) {l j : ℕ} (hlj : l ≤ j)
+    (hQm : ∀ k, Measurable (Q k)) (hQc : CausalOp Q) (hQb : ∀ k Ws, ‖Q k Ws‖ ≤ q) {l j : ℕ} (hlj : l ≤ j)
     (hjL : j ≤ L) (y : E n) (hy : ‖y‖ ≤ 1) :
     matsLaw L n {Ws | Real.exp (2 * c0 ^ 2 * q ^ 2 + s) < ‖st c Q Ws l y j‖ ^ 2}
       ≤ ENNReal.ofReal (Real.exp (4 * lam ^ 2 * c0 ^ 2 * q ^ 2 / n - lam * s)) := by
@@ -618,7 +599,7 @@ operator norm ≤ 2 exp(c₀²q² + s/2) simultaneously for all l ≤ j ≤ L, e
 (L+1)² 5^n exp(-n min(s²/16, Ls/8)/(c₀²q²)). -/
 theorem init_suffix_bound (hn : 0 < n) (hL : 0 < L) {c0 q s : ℝ} (hc0 : 0 < c0) (hq : 0 < q)
     (hs : 0 ≤ s) (Q : ℕ → (Idx L n → ℝ) → (E n →L[ℝ] E n))
-    (hQm : ∀ k, Measurable (Q k)) (hQc : Causal Q) (hQb : ∀ k Ws, ‖Q k Ws‖ ≤ q) :
+    (hQm : ∀ k, Measurable (Q k)) (hQc : CausalOp Q) (hQb : ∀ k Ws, ‖Q k Ws‖ ≤ q) :
     matsLaw L n {Ws | ∃ l j : ℕ, l ≤ j ∧ j ≤ L ∧
         2 * Real.exp (c0 ^ 2 * q ^ 2 + s / 2) <
           ‖HDepth.phi (fun k => 1 + (c0 / Real.sqrt L) • (zop Ws k ∘L Q k Ws)) j l‖}
@@ -732,10 +713,6 @@ open scoped Matrix
 open TensorEngine.Programs.PreNorm
 open TensorEngine.Programs.ResNet (nrm nrm_nonneg nrm_smul Bounds ms_nonneg')
 
-/-- Block k as a matrix (0 outside). -/
-def wBlk {M n : ℕ} (Ws : Idx M n → ℝ) (k : ℕ) : Fin n → Fin n → ℝ :=
-  if h : k < M then blk Ws ⟨k, h⟩ else fun _ _ => 0
-
 /-- The Jacobian of the executed norm backward at x: (γ/r) δ_ij - γ x_i x_j / (n r³). -/
 def vmat {n : ℕ} (ε γ : ℝ) (x : Fin n → ℝ) : Matrix (Fin n) (Fin n) ℝ :=
   Matrix.of fun i j => γ / rr ε x * (if i = j then 1 else 0) - γ / (n * rr ε x ^ 3) * (x i * x j)
@@ -840,11 +817,11 @@ variable (act dact dl ε γ c L) (u v : Fin n → ℝ)
 /-- The recursion operators along the executed stream. -/
 def atrue (Ws : Idx L n → ℝ) (m : ℕ) : E n →L[ℝ] E n :=
   Matrix.toEuclideanCLM (𝕜 := ℝ)
-    (amat dact ε γ c (wBlk Ws m) (netX act ε γ c (wBlk Ws) u m))
+    (amat dact ε γ c (wOf Ws m) (netX act ε γ c (wOf Ws) u m))
 
 /-- The backward signal δ_(L-k) as a vector of ℓ²(Fin n). -/
 def dk (Ws : Idx L n → ℝ) (k : ℕ) : E n :=
-  WithLp.toLp 2 (netDk act dact dl ε γ c L (wBlk Ws) u v k)
+  WithLp.toLp 2 (netDk act dact dl ε γ c L (wOf Ws) u v k)
 
 lemma dk_succ (Ws : Idx L n → ℝ) (k : ℕ) :
     dk act dact dl ε γ c L u v Ws (k + 1)
@@ -876,23 +853,23 @@ end Explicit
 
 variable (u v : Fin n → ℝ)
 
-lemma wBlk_congr {Ws Ws' : Idx L n → ℝ} (m : ℕ) (h : ∀ p : Idx L n, (p.1 : ℕ) = m → Ws p = Ws' p) :
-    wBlk Ws m = wBlk Ws' m := by
-  unfold wBlk
+lemma wOf_congr {Ws Ws' : Idx L n → ℝ} (m : ℕ) (h : ∀ p : Idx L n, (p.1 : ℕ) = m → Ws p = Ws' p) :
+    wOf Ws m = wOf Ws' m := by
+  unfold wOf
   split_ifs with hm
   · funext i j
     exact h (⟨m, hm⟩, i, j) rfl
   · rfl
 
 /-- The executed stream x_m reads only the blocks before m. -/
-lemma netX_det (m : ℕ) : Det m fun Ws : Idx L n → ℝ => netX act ε γ c (wBlk Ws) u m := by
+lemma netX_det (m : ℕ) : ReadsBefore m fun Ws : Idx L n → ℝ => netX act ε γ c (wOf Ws) u m := by
   induction m with
   | zero => exact fun _ _ _ => rfl
   | succ m ih =>
     intro Ws Ws' h
-    show blockMap act ε γ c (wBlk Ws m) (netX act ε γ c (wBlk Ws) u m)
-      = blockMap act ε γ c (wBlk Ws' m) (netX act ε γ c (wBlk Ws') u m)
-    rw [wBlk_congr m fun p hp => h p (by omega)]
+    show blockMap act ε γ c (wOf Ws m) (netX act ε γ c (wOf Ws) u m)
+      = blockMap act ε γ c (wOf Ws' m) (netX act ε γ c (wOf Ws') u m)
+    rw [wOf_congr m fun p hp => h p (by omega)]
     congr 1
     exact ih Ws Ws' fun p hp => h p (by omega)
 
@@ -906,8 +883,8 @@ lemma measurable_nz {α : Type*} [MeasurableSpace α] {x : α → Fin n → ℝ}
   simp only [nz_apply]
   exact (measurable_const.div (measurable_rr hx)).mul (hx j)
 
-lemma measurable_wBlk (m : ℕ) (i j : Fin n) : Measurable fun Ws : Idx L n → ℝ => wBlk Ws m i j := by
-  unfold wBlk
+lemma measurable_wOf (m : ℕ) (i j : Fin n) : Measurable fun Ws : Idx L n → ℝ => wOf Ws m i j := by
+  unfold wOf
   by_cases hm : m < L
   · simp only [hm, dite_true]
     exact (measurable_pi_apply ((⟨m, hm⟩ : Fin L), i, j))
@@ -916,17 +893,17 @@ lemma measurable_wBlk (m : ℕ) (i j : Fin n) : Measurable fun Ws : Idx L n → 
 
 /-- The executed stream is measurable in the weights (act is Lipschitz, hence continuous). -/
 lemma netX_meas (hact : Measurable act) (m : ℕ) (i : Fin n) :
-    Measurable fun Ws : Idx L n → ℝ => netX act ε γ c (wBlk Ws) u m i := by
+    Measurable fun Ws : Idx L n → ℝ => netX act ε γ c (wOf Ws) u m i := by
   induction m generalizing i with
   | zero => exact measurable_const
   | succ m ih =>
-    have e : ∀ Ws : Idx L n → ℝ, netX act ε γ c (wBlk Ws) u (m + 1) i
-        = netX act ε γ c (wBlk Ws) u m i + c * ((∑ j, wBlk Ws m i j
-            * act (nz ε γ (netX act ε γ c (wBlk Ws) u m) j)) * (1 / Real.sqrt n)) := fun Ws => by
+    have e : ∀ Ws : Idx L n → ℝ, netX act ε γ c (wOf Ws) u (m + 1) i
+        = netX act ε γ c (wOf Ws) u m i + c * ((∑ j, wOf Ws m i j
+            * act (nz ε γ (netX act ε γ c (wOf Ws) u m) j)) * (1 / Real.sqrt n)) := fun Ws => by
       simp [netX, blockMap, Ops.residualAdd]
     simp_rw [e]
     refine (ih i).add (measurable_const.mul ((Finset.measurable_sum _ fun j _ => ?_).mul_const _))
-    exact (measurable_wBlk m i j).mul (hact.comp (measurable_nz ih j))
+    exact (measurable_wOf m i j).mul (hact.comp (measurable_nz ih j))
 
 /-- A matrix-valued map with continuous... : entries ↦ operator is continuous (finite dimension). -/
 lemma continuous_toEuclideanCLM_of :
@@ -947,20 +924,20 @@ variable (ρ : ℝ)
 cut off where the stream's scale r(x_m) is below ρ. -/
 def qop (act dact : ℝ → ℝ) (ε γ c : ℝ) (L : ℕ) (u : Fin n → ℝ) (Ws : Idx L n → ℝ) (m : ℕ) : E n →L[ℝ] E n :=
   Matrix.toEuclideanCLM (𝕜 := ℝ) (Matrix.of fun i j =>
-    if ρ ≤ rr ε (netX act ε γ c (wBlk Ws) u m) then
-      (dmat dact ε γ (netX act ε γ c (wBlk Ws) u m) * vmat ε γ (netX act ε γ c (wBlk Ws) u m)) i j
+    if ρ ≤ rr ε (netX act ε γ c (wOf Ws) u m) then
+      (dmat dact ε γ (netX act ε γ c (wOf Ws) u m) * vmat ε γ (netX act ε γ c (wOf Ws) u m)) i j
     else 0)
 
-lemma qop_causal : Causal (fun k Ws => qop ρ act dact ε γ c L u (n := n) Ws k) := by
+lemma qop_causal : CausalOp (fun k Ws => qop ρ act dact ε γ c L u (n := n) Ws k) := by
   intro k Ws Ws' h
   simp only [qop, netX_det u k Ws Ws' h]
 
-lemma qop_good {Ws : Idx L n → ℝ} {m : ℕ} (h : ρ ≤ rr ε (netX act ε γ c (wBlk Ws) u m)) :
+lemma qop_good {Ws : Idx L n → ℝ} {m : ℕ} (h : ρ ≤ rr ε (netX act ε γ c (wOf Ws) u m)) :
     qop ρ act dact ε γ c L u Ws m = Matrix.toEuclideanCLM (𝕜 := ℝ)
-      (dmat dact ε γ (netX act ε γ c (wBlk Ws) u m) * vmat ε γ (netX act ε γ c (wBlk Ws) u m)) := by
-  have e : (Matrix.of fun i j => if ρ ≤ rr ε (netX act ε γ c (wBlk Ws) u m) then
-      (dmat dact ε γ (netX act ε γ c (wBlk Ws) u m) * vmat ε γ (netX act ε γ c (wBlk Ws) u m)) i j else 0)
-      = dmat dact ε γ (netX act ε γ c (wBlk Ws) u m) * vmat ε γ (netX act ε γ c (wBlk Ws) u m) := by
+      (dmat dact ε γ (netX act ε γ c (wOf Ws) u m) * vmat ε γ (netX act ε γ c (wOf Ws) u m)) := by
+  have e : (Matrix.of fun i j => if ρ ≤ rr ε (netX act ε γ c (wOf Ws) u m) then
+      (dmat dact ε γ (netX act ε γ c (wOf Ws) u m) * vmat ε γ (netX act ε γ c (wOf Ws) u m)) i j else 0)
+      = dmat dact ε γ (netX act ε γ c (wOf Ws) u m) * vmat ε γ (netX act ε γ c (wOf Ws) u m) := by
     ext i j
     simp only [Matrix.of_apply, h, ite_true]
   rw [qop, e]
@@ -985,14 +962,14 @@ lemma norm_toLp_eq (hn : 0 < n) (w : Fin n → ℝ) : ‖(WithLp.toLp 2 w : E n)
   field_simp
 
 /-- On the ρ-event the truncated Q_m is the executed (norm backward ∘ activation derivative) operator
-and has operator norm at most B_d (2|γ|/ρ). -/
+and has operator norm at most B_d |γ|/ρ. -/
 lemma qop_bound {A Bd Bl : ℝ} (hb : Bounds act dact dl A Bd Bl) (hε : 0 ≤ ε) (hn : 0 < n) (hρ : 0 < ρ)
-    (Ws : Idx L n → ℝ) (m : ℕ) : ‖qop ρ act dact ε γ c L u Ws m‖ ≤ Bd * (2 * |γ| / ρ) := by
-  have hq0 : 0 ≤ Bd * (2 * |γ| / ρ) := mul_nonneg hb.hBd (by positivity)
-  by_cases h : ρ ≤ rr ε (netX act ε γ c (wBlk Ws) u m)
+    (Ws : Idx L n → ℝ) (m : ℕ) : ‖qop ρ act dact ε γ c L u Ws m‖ ≤ Bd * (|γ| / ρ) := by
+  have hq0 : 0 ≤ Bd * (|γ| / ρ) := mul_nonneg hb.hBd (by positivity)
+  by_cases h : ρ ≤ rr ε (netX act ε γ c (wOf Ws) u m)
   · rw [qop_good u ρ h]
     refine ContinuousLinearMap.opNorm_le_bound _ hq0 fun z => ?_
-    set x := netX act ε γ c (wBlk Ws) u m with hx
+    set x := netX act ε γ c (wOf Ws) u m with hx
     have e : ∀ w : Fin n → ℝ, Matrix.toEuclideanCLM (𝕜 := ℝ) (dmat dact ε γ x * vmat ε γ x) (WithLp.toLp 2 w)
         = WithLp.toLp 2 (fun i => dact (nz ε γ x i) * Ops.rmsnormGainVjp ε (fun _ => γ) w x i) := by
       intro w
@@ -1000,18 +977,18 @@ lemma qop_bound {A Bd Bl : ℝ} (hb : Bounds act dact dl A Bd Bl) (hε : 0 ≤ �
       exact congrArg _ (funext fun i => Matrix.mulVec_diagonal _ _ i)
     obtain ⟨w, rfl⟩ : ∃ w : Fin n → ℝ, z = WithLp.toLp 2 w := ⟨WithLp.ofLp z, rfl⟩
     rw [e, norm_toLp_eq hn, norm_toLp_eq hn]
-    have h1 := nrm_vjp_le_rho hε hρ γ w x h
+    have h1 := nrm_vjp_le_sharp hε hρ γ w x h
     have h2 : nrm (fun i => dact (nz ε γ x i) * Ops.rmsnormGainVjp ε (fun _ => γ) w x i)
         ≤ Bd * nrm (Ops.rmsnormGainVjp ε (fun _ => γ) w x) :=
       ResNet.nrm_le_mul hb.hBd _ _ fun i => by
         rw [abs_mul]
         exact mul_le_mul_of_nonneg_right (hb.bdd _) (abs_nonneg _)
     calc Real.sqrt n * nrm (fun i => dact (nz ε γ x i) * Ops.rmsnormGainVjp ε (fun _ => γ) w x i)
-        ≤ Real.sqrt n * (Bd * (2 * |γ| / ρ * nrm w)) :=
+        ≤ Real.sqrt n * (Bd * (|γ| / ρ * nrm w)) :=
           mul_le_mul_of_nonneg_left (h2.trans (mul_le_mul_of_nonneg_left h1 hb.hBd)) (Real.sqrt_nonneg _)
-      _ = Bd * (2 * |γ| / ρ) * (Real.sqrt n * nrm w) := by ring
-  · have e : (Matrix.of fun i j => if ρ ≤ rr ε (netX act ε γ c (wBlk Ws) u m) then
-        (dmat dact ε γ (netX act ε γ c (wBlk Ws) u m) * vmat ε γ (netX act ε γ c (wBlk Ws) u m)) i j else 0)
+      _ = Bd * (|γ| / ρ) * (Real.sqrt n * nrm w) := by ring
+  · have e : (Matrix.of fun i j => if ρ ≤ rr ε (netX act ε γ c (wOf Ws) u m) then
+        (dmat dact ε γ (netX act ε γ c (wOf Ws) u m) * vmat ε γ (netX act ε γ c (wOf Ws) u m)) i j else 0)
         = 0 := by
       ext i j
       simp only [Matrix.of_apply, h, ite_false, Matrix.zero_apply]
@@ -1020,11 +997,11 @@ lemma qop_bound {A Bd Bl : ℝ} (hb : Bounds act dact dl A Bd Bl) (hε : 0 ≤ �
 
 /-- On the ρ-event the cut-off recursion operator is the executed one. -/
 lemma amat_eq {Ws : Idx L n → ℝ} {m : ℕ} (hm : m < L)
-    (h : ρ ≤ rr ε (netX act ε γ c (wBlk Ws) u m)) :
+    (h : ρ ≤ rr ε (netX act ε γ c (wOf Ws) u m)) :
     Amat c (fun k Ws => qop ρ act dact ε γ c L u Ws k) Ws m = atrue act dact ε γ c L u Ws m := by
-  have hz : zop Ws m = Matrix.toEuclideanCLM (𝕜 := ℝ) (wmat (wBlk Ws m)) := by
+  have hz : zop Ws m = Matrix.toEuclideanCLM (𝕜 := ℝ) (wmat (wOf Ws m)) := by
     rw [zop_of_lt Ws hm, mop]
-    simp [wBlk, hm]
+    simp [wOf, hm]
   simp only [Amat, atrue, amat, hz, qop_good u ρ h, map_add, map_one, map_smul, map_mul]
   rfl
 
@@ -1034,18 +1011,18 @@ lemma measurable_act {A Bd Bl : ℝ} (hb : Bounds act dact dl A Bd Bl) : Measura
   exact this.continuous.measurable
 
 /-- The executed backward signal of the single-matrix pre-norm network is O(1) uniformly in L with high
-probability at the engine's α = ½ branch scale c = c₀/√L: with q = B_d · 2|γ|/ρ, every δ_(L-k) has
+probability at the engine's α = ½ branch scale c = c₀/√L: with q = B_d |γ|/ρ, every δ_(L-k) has
 root mean square at most 2 exp(c₀²q² + s/2) B_ℓ ‖v‖, except on the ρ-event (some stream x_l has r(x_l) < ρ)
 and with probability (L+1)² 5^n exp(-n min(s²/16, Ls/8)/(c₀²q²)). -/
 theorem netDk_init_bound {A Bd Bl : ℝ} (hε : 0 ≤ ε) (hb : Bounds act dact dl A Bd Bl) (hdm : Measurable dact)
     (hn : 0 < n) (hL : 0 < L) {c0 ρ s : ℝ} (hc0 : 0 < c0) (hρ : 0 < ρ) (hs : 0 ≤ s) :
     matsLaw L n {Ws | ∃ k ≤ L,
-        2 * Real.exp (c0 ^ 2 * (Bd * (2 * |γ| / ρ)) ^ 2 + s / 2) * Bl * nrm v
-          < nrm (netDk act dact dl ε γ (c0 / Real.sqrt L) L (wBlk Ws) u v k)}
+        2 * Real.exp (c0 ^ 2 * (Bd * (|γ| / ρ)) ^ 2 + s / 2) * Bl * nrm v
+          < nrm (netDk act dact dl ε γ (c0 / Real.sqrt L) L (wOf Ws) u v k)}
       ≤ ENNReal.ofReal ((L + 1) ^ 2 * 5 ^ n * Real.exp (-(n * min (s ^ 2 / 16) (L * s / 8))
-            / (c0 ^ 2 * (Bd * (2 * |γ| / ρ)) ^ 2)))
-        + matsLaw L n {Ws | ∃ l < L, rr ε (netX act ε γ (c0 / Real.sqrt L) (wBlk Ws) u l) < ρ} := by
-  set q : ℝ := Bd * (2 * |γ| / ρ) with hq
+            / (c0 ^ 2 * (Bd * (|γ| / ρ)) ^ 2)))
+        + matsLaw L n {Ws | ∃ l < L, rr ε (netX act ε γ (c0 / Real.sqrt L) (wOf Ws) u l) < ρ} := by
+  set q : ℝ := Bd * (|γ| / ρ) with hq
   have hq0 : 0 ≤ q := mul_nonneg hb.hBd (by positivity)
   rcases hq0.eq_or_lt with hq00 | hqpos
   · refine prob_le_one.trans (le_add_of_le_of_nonneg ?_ zero_le)
@@ -1065,15 +1042,15 @@ theorem netDk_init_bound {A Bd Bl : ℝ} (hε : 0 ≤ ε) (hb : Bounds act dact 
   by_contra hcon
   simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_exists, not_and, not_lt] at hcon
   obtain ⟨hcS, hcT⟩ := hcon
-  have hgood : ∀ l < L, ρ ≤ rr ε (netX act ε γ c (wBlk Ws) u l) := fun l hl => hcT l hl
+  have hgood : ∀ l < L, ρ ≤ rr ε (netX act ε γ c (wOf Ws) u l) := fun l hl => hcT l hl
   have hphi : HDepth.phi (atrue act dact ε γ c L u Ws) L (L - k)
       = HDepth.phi (Amat c (fun k Ws => qop ρ act dact ε γ c L u Ws k) Ws) L (L - k) :=
     phi_congr _ L fun i hi => (amat_eq u ρ hi (hgood i hi)).symm
   have hnorm : ‖HDepth.phi (Amat c (fun k Ws => qop ρ act dact ε γ c L u Ws k) Ws) L (L - k)‖
       ≤ 2 * Real.exp (c0 ^ 2 * q ^ 2 + s / 2) := hcS (L - k) L (by omega) le_rfl
-  have h0 : nrm (netDk act dact dl ε γ c L (wBlk Ws) u v 0) ≤ Bl * nrm v := by
-    have : netDk act dact dl ε γ c L (wBlk Ws) u v 0
-        = fun i => dl (netOut act ε γ c L (wBlk Ws) u v) * v i := rfl
+  have h0 : nrm (netDk act dact dl ε γ c L (wOf Ws) u v 0) ≤ Bl * nrm v := by
+    have : netDk act dact dl ε γ c L (wOf Ws) u v 0
+        = fun i => dl (netOut act ε γ c L (wOf Ws) u v) * v i := rfl
     rw [this, nrm_smul]
     exact mul_le_mul_of_nonneg_right (hb.bddl _) (nrm_nonneg v)
   have h1 : ‖dk act dact dl ε γ c L u v Ws k‖
@@ -1086,11 +1063,11 @@ theorem netDk_init_bound {A Bd Bl : ℝ} (hε : 0 ≤ ε) (hb : Bounds act dact 
     exact hop.trans (mul_le_mul_of_nonneg_right hnorm (norm_nonneg _))
   simp only [dk, norm_toLp_eq hn] at h1
   have hsn : 0 < Real.sqrt n := Real.sqrt_pos.2 (by exact_mod_cast hn)
-  have h2 : nrm (netDk act dact dl ε γ c L (wBlk Ws) u v k)
+  have h2 : nrm (netDk act dact dl ε γ c L (wOf Ws) u v k)
       ≤ 2 * Real.exp (c0 ^ 2 * q ^ 2 + s / 2) * (Bl * nrm v) := by
-    have h3 : Real.sqrt n * nrm (netDk act dact dl ε γ c L (wBlk Ws) u v k)
+    have h3 : Real.sqrt n * nrm (netDk act dact dl ε γ c L (wOf Ws) u v k)
         ≤ Real.sqrt n * (2 * Real.exp (c0 ^ 2 * q ^ 2 + s / 2) * (Bl * nrm v)) := by
-      calc _ ≤ 2 * Real.exp (c0 ^ 2 * q ^ 2 + s / 2) * (Real.sqrt n * nrm (netDk act dact dl ε γ c L (wBlk Ws) u v 0)) := h1
+      calc _ ≤ 2 * Real.exp (c0 ^ 2 * q ^ 2 + s / 2) * (Real.sqrt n * nrm (netDk act dact dl ε γ c L (wOf Ws) u v 0)) := h1
         _ ≤ 2 * Real.exp (c0 ^ 2 * q ^ 2 + s / 2) * (Real.sqrt n * (Bl * nrm v)) := by
             gcongr
         _ = _ := by ring
