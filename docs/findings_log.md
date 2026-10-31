@@ -41,13 +41,13 @@ optimum shifts 0.26 octave from d 128 to 512 on ViT (seeds 0.20, 0.07, 1.00), 0.
   -0.15 at d 512; Llama -0.05 to -0.06, -0.09 to -0.12): tuned SP is not a ceiling.
 - Constants: out ~2^4 on both models at both widths (3.92-4.74); write below 1 on both (Llama ~2^-2.5; ViT ≤ 2^-5, at
   the low edge at both widths: the pre-registered 2-shift limit stopped the search at -5 and -7); in ~2^1.5 on Llama, ~0
-  with no gain on ViT. On ViT only out and write gain more than the null role; every other ViT gain is inside the
+  with no gain on ViT. On ViT only out and write gain more than the null role; every other ViT mean gain is inside the
   cross-process noise floor (same config and seed, presumably `init_`'s sampled std: |Δval| ≤ 0.0084; Llama 0.0070).
 - Post hoc (`analyze`'s labelled section): C_T − C_P at d 512 is -0.046, -0.094, -0.042 on ViT (the d 128 constants
   transfer incompletely; which role is not measured) and -0.006, -0.034, -0.003 on Llama.
 - No calibrated exponent finding. ViT's null role (head.bias) fired, so its four "exponent off" verdicts are leads;
-  vector's and other's rest on curves flat at d 512, and vector's same-sign seeds are by construction (each seed is
-  fitted around the pooled best; its bests are 3 points apart). hidden's curve is curved at both widths, but its
+  vector's curve is flat at d 512 and other's gain ≤ 0.0015, and vector's same-sign seeds are by construction (each seed
+  is fitted around the pooled best; its bests are 3 points apart). hidden's curve is curved at both widths, but its
   optimum stays within 0.6 octave of 1 (gain ≤ 0.0023) and one seed's shift is 0.33. out's +0.71 is the one curved,
   high-gain shift, but Llama's head, same rule (lr n^-1, init n^-1), shifts +0.12: a lead (todo 10.7). Llama's
   determined roles shift ≤ 0.32 octave.
@@ -55,10 +55,10 @@ optimum shifts 0.26 octave from d 128 to 512 on ViT (seeds 0.20, 0.07, 1.00), 0.
   2-shift limit at +7 (1.1923, gain 0.0504); d 128 never ran above 2^2 (its seed-1 best was interior), so its zero gain
   is no width contrast. All d 128 → 512 role moves together add -0.014 (C_T − C_P above). Open (todo 10.7).
 - Limits: 400 steps (a quarter epoch on ViT, far below TP5.tex:626's minimum scale; per-role constants depend on
-  horizon); one-at-a-time optima; C_T and C_P are selected on val of the same three seeds (up to 9 points per
-  role), so their margins over tuned SP carry selection optimism; write's init is nonzero (L^-1 n^-½), so its lr
-  toward 0 means fixed random branches; the noise floor is attributed to `init_`'s sampled std (todo 10.7), not
-  tested; init not probed.
+  horizon); one-at-a-time optima; C_T's optima are selected on val of the same three seeds it is tested on, so its
+  margins carry selection optimism (C_P at d 512 uses d 128's choices on fresh runs); write's init is nonzero (L^-1
+  n^-½), so its lr toward 0 means fixed random branches; the noise floor is attributed to `init_`'s sampled std (todo
+  10.7), not tested; init not probed.
 
 ## 2026-10-31 — HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies
 

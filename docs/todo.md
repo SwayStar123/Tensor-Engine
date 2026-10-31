@@ -811,8 +811,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          the step of out (`head.weight`: lr n^-1, wd n; shift +0.71, seeds 0.67 / 0.68 / 0.19, the one curved, high-gain
          shift; Llama's head, same rule, +0.12), hidden (`qkv`, `fc1`: lr n^-1, wd n; shift +0.93, one seed 0.33, gain ≤
          0.0023), vector (norm gains and biases, `qkv` / `fc1` biases: lr 1; `proj` / `fc2` biases: lr L^-1; flat at d
-         512, same-sign seeds by construction) and other (`head.bias`: lr 1), then a coordinate check, before calling
-         any a bug.
+         512, same-sign seeds by construction) and other (`head.bias`: lr 1; gain ≤ 0.0015), then a coordinate check,
+         before calling any a bug.
        - Llama's norm-gain lr (lr 1) is undetermined at d 512 (still falling at the 2-shift limit, +7; gain 0.050; d 128
          never ran above +2): run d 128 at +3..+7, and both widths with out at its optimum, before reading width
          dependence.

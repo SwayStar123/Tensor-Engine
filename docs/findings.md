@@ -465,11 +465,11 @@ before they are relied on.
     transfers along width and depth (four gates pass, three noise-limited, close to the limits); with no clipping and
     no 1-D decay the engine is within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds) and trails it
     on ViT, as μP does.
-  - That ViT gap is per-role base constants (task 42, pre-registered post hoc, 2026-10-31): each role's d 128 lr optimum
-    (write's: the search edge), carried to d 512 by the engine's exponents, closes 0.96 of it (1.635 vs tuned SP 1.632);
-    Llama has no gap, and the same carried constants beat tuned SP there (1.141 vs 1.214, 3/3 seeds). out wants ~2^4 on
-    both models at both widths, write less than 1; in differs by model. No calibrated exponent finding (ViT's are
-    null-fired, Llama's shifts ≤ 0.32 octave); Llama's norm-gain lr is undetermined at d 512.
+  - That ViT gap is per-role base constants (task 42, pre-registered after #53's results, 2026-10-31): each role's d 128
+    lr optimum (write's: the search edge), carried to d 512 by the engine's exponents, closes 0.96 of it (1.635 vs tuned
+    SP 1.632); Llama has no gap, and the same carried constants beat tuned SP there (1.141 vs 1.214, 3/3 seeds). out
+    wants ~2^4 on both models at both widths, write less than 1; in differs by model. No calibrated exponent finding
+    (ViT's are null-fired, Llama's shifts ≤ 0.32 octave); Llama's norm-gain lr is undetermined at d 512.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
   - SP drifts as theory predicts.
