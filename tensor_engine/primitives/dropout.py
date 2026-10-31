@@ -26,7 +26,7 @@ from ..capture import averaged
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Primitive
+from .base import Primitive, rescaled
 from .dependence import pointwise
 
 PER = ("coordinate", "example")
@@ -99,8 +99,8 @@ class Dropout(Primitive):
     def noise_channel(self, op):
         return rules.Channel.NOISE if op.attrs["per"] == "coordinate" else rules.Channel.EXAMPLE_NOISE
 
-    def homogeneous(self, op):
-        return (0,)  # m x / q
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})  # m x / q
 
     def carried(self, op):
         return op.inputs

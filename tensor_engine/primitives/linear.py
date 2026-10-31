@@ -13,7 +13,7 @@ from ..lipschitz import OpBound, feature_axes, no_rule, trailing
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
                         MaxOf, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, UpdateGains, Var, claim, present_, str_eq)
-from .base import POSITION, Primitive, base_std, passes, weight_std
+from .base import PARAM, POSITION, Primitive, base_std, passes, rescaled, weight_std
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
@@ -205,8 +205,8 @@ class Linear(Primitive):
     def param_transposed(self, op):
         return bool(op.attrs.get("transpose"))
 
-    def homogeneous(self, op):
-        return (0, "param")  # W x: degree one in x and in W
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
 
     def carried(self, op):
         return ()                           # a new coordinate space

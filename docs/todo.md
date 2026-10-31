@@ -871,6 +871,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         cancellations beyond `onset.invariant_params` and identical operands are not seen (e.g. a doubly stochastic
         mixing of identical streams); the frontend refuses runtime position extents (`x[:, t.shape[1]:]`) and
         constant-zero padding (`torch.zeros`, `F.pad` on features).
+    - **Gauge directions** (`rescaling.gauges`, kind "gauge"): done for positive rescalings, layer-uniform ones only.
+      Open: shift gauges (a bias before a norm or a softmax logit bias); delta_rule (float32 scan, its erase tie),
+      the depth stack ops, keymask, sink_softmax, offset and route's scores stay pinned.
 
     **Prior-art follow-ups from Modula** (`references/modula`, `docs/papers/modular_norm.md`; 2026-10-23):
     - a normalised-update default: rejected as a global default (findings 2026-10-23 "A normalised-update default

@@ -7429,7 +7429,7 @@ def test_pure_crop_ignores_its_pad_value():
     crop = g.spatial_transform(x, "crop", ("pad", (-1, 0), 0.25)).producer
     pad = g.spatial_transform(x, "pad", ("pad", (1, 0), 0.25)).producer
     rule = SpatialTransform()
-    assert rule.homogeneous(crop) == (0,) and rule.homogeneous(pad) == ()
+    assert rule.rescaling(crop).homogeneous == (0,) and rule.rescaling(pad).homogeneous == ()
     assert rule.coordinate_scale_input(crop, None) == 0 and rule.coordinate_scale_input(pad, None) is None
     assert rule.forward_zero(crop, [True], None) and not rule.forward_zero(pad, [True], None)
 

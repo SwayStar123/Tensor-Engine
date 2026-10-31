@@ -3,8 +3,9 @@
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
 stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
-degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), and
-coefficients the theory leaves undetermined (`parameterize`).
+degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), rescalings
+of parameters the loss is invariant to, which nothing restores (`rescaling.gauges`), and coefficients the theory leaves
+undetermined (`parameterize`).
 """
 from __future__ import annotations
 
@@ -12,10 +13,10 @@ from dataclasses import dataclass, fields
 
 from .assumptions import Assumptions
 from .calculus import ADAM
-from .exponents import ray_label
+from .exponents import mono_max, ray_label
 from .sde import Undetermined
 
-KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "undetermined")      # by severity
+KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "gauge", "undetermined")      # by severity
 
 
 @dataclass(frozen=True)
@@ -48,8 +49,9 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     elif derivation.graph is not graph:
         raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
-    found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
-             *_lazy(graph, derivation), *_undetermined(rules)]
+    dead, whole = _dead(graph, sizes, seq)
+    found = [*_unused(model), *dead, *_conflicts(derivation), *_vanishing(graph, derivation), *_lazy(graph, derivation),
+             *_gauges(graph, optimizer, derivation, rules, whole), *_undetermined(rules)]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 
@@ -67,7 +69,8 @@ def _unused(model) -> list[Finding]:
                     "remove it, or use it in forward") for name in getattr(model, "unused", ())]
 
 
-def _dead(graph, sizes, seq: int | None) -> list[Finding]:
+def _dead(graph, sizes, seq: int | None) -> tuple[list[Finding], set[str]]:
+    """The dead findings, and the parameters dead whole in every layer."""
     from .liveness import Unexecuted, executed, liveness, ranges
     model, inputs = executed(graph, sizes, seq=seq)
     try:
@@ -75,7 +78,7 @@ def _dead(graph, sizes, seq: int | None) -> list[Finding]:
     except Unexecuted as error:
         return [Finding("unchecked", (), f"liveness: {error}", "dead parameters not checked",
                         "pass sizes= consistent with its reshapes (a trace records them); else the op that follows "
-                        "fails to execute")]
+                        "fails to execute")], set()
     layers: dict[str, dict[int, str]] = {}          # parameter -> layer -> what of its copy is dead
     reasons: dict[str, set] = {}
     copies: dict[str, int] = {}
@@ -96,7 +99,9 @@ def _dead(graph, sizes, seq: int | None) -> list[Finding]:
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in cuts))
         found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(map(str, cuts))}",
                              "an exact zero gradient by structure at the executed sizes", fix))
-    return found
+    whole = {name for name, dead in layers.items()
+             if len(dead) == copies[name] and all(what == "all of it" for what in dead.values())}
+    return found, whole
 
 
 def _conflicts(derivation) -> list[Finding]:
@@ -139,6 +144,39 @@ def _lazy(graph, derivation) -> list[Finding]:
                     "let the engine derive the fixed multipliers on their path (graph.scale, a residual's scale=None) "
                     "so the desiderata can raise their change, or accept the lazy regime")
             for change, tensors in by_change.items()]
+
+
+def _gauges(graph, optimizer, derivation, rules, dead: set[str]) -> list[Finding]:
+    from .rescaling import gauges
+    return [Finding("gauge", gauge.params, _invariance(gauge), _drift(gauge, derivation), _gauge_fix(gauge, rules))
+            for gauge in gauges(graph, optimizer, pinned=dead)]
+
+
+def _invariance(gauge) -> str:
+    def direction(vector: dict[str, int]) -> str:
+        parts = [f"{p} by c" + ("" if k == 1 else f"^{k}") for p, k in vector.items()]
+        return " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
+    text = "the loss is invariant to rescaling " + ", and independently ".join(map(direction, gauge.basis))
+    return text + (f" (resting on: {', '.join(s.name for s in gauge.stated)})" if gauge.stated else "")
+
+
+def _drift(gauge, derivation) -> str:
+    """The per-step bound from the derivation's relative update mu - sigma (exact cancellation for a gradient step)."""
+    results = [derivation.params[p] for p in gauge.params]
+    text = "sum_p v_p ||theta_p||^2 is conserved by gradient flow, restored by nothing: it drifts with the steps"
+    ratios = [r.mu - r.sigma for r in results if r.sigma is not None]
+    if ratios:
+        step = mono_max(ratios)
+        text += f", each moving it by O({step}) relative to the init scale (O({step * 2}) for a plain gradient step)"
+    zero = [r.param.name for r in results if r.sigma is None]
+    return text + (f"; {', '.join(zero)} start at zero: no init scale to measure it against" if zero else "")
+
+
+def _gauge_fix(gauge, rules) -> str:
+    missing = [p for p in gauge.params
+               if rules[p].weight_decay is None or isinstance(rules[p].weight_decay, Undetermined)]
+    return ("weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an "
+            "`Assignment`)" + (f"; the rules derive no weight decay for {', '.join(missing)}" if missing else ""))
 
 
 def _undetermined(rules) -> list[Finding]:

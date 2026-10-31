@@ -11,7 +11,7 @@ from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import Primitive
+from .base import Primitive, rescaled
 from .dependence import pointwise
 
 FN = Str("fn")
@@ -124,6 +124,10 @@ class Act(Primitive):
 
     def noncancelling(self, op):
         return ACTIVATIONS[op.attrs["fn"]].strictly_positive
+
+    def rescaling(self, op):
+        # a positively homogeneous activation (`activations.SCALE_CLASSES`): phi(c x) = c phi(x); the others pinned
+        return rescaled(op, {0: 1} if ACTIVATIONS[op.attrs["fn"]].scale == "homogeneous" else {})
 
     def carried(self, op):
         return op.inputs

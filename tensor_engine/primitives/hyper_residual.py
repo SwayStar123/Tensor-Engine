@@ -11,7 +11,7 @@ from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXE
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
-from .base import ALL, Primitive, mix, passes
+from .base import ALL, Primitive, mix, passes, rescaled
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -227,6 +227,10 @@ class HyperResidual(Primitive):
         return [d_stream, d_mixing, d_write, d_branch]
 
     # ----- structure -----------------------------------------------------------------------------------------------
+    def rescaling(self, op):
+        # mixing x stream + factor * write x branch: bilinear terms, the two scaled alike
+        return rescaled(op, {0: 1, 1: 1, 2: 0, 3: 0}, ({0: 1, 1: 1, 2: -1, 3: -1},))
+
     def carried(self, op):
         return (op.inputs[0], op.inputs[3])     # the stream's and the branch's feature coordinates
 

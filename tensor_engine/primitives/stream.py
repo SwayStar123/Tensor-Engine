@@ -5,7 +5,7 @@ from .. import rulelang
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Primitive
+from .base import Primitive, rescaled
 from .dependence import pointwise
 
 
@@ -37,6 +37,9 @@ class Stream(Primitive):
 
     def stream_depth(self, op):
         return op.attrs["depth"]
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # the identity (`rescaling.gauges` ties the start to its block's output)
 
     def carried(self, op):
         return op.inputs

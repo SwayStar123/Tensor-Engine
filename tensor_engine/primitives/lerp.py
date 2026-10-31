@@ -11,7 +11,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick, claim,
                         present)
-from .base import Primitive
+from .base import Primitive, equal, rescaled
 from .dependence import param_copies, pointwise
 
 
@@ -77,6 +77,9 @@ class Lerp(Primitive):
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # w (b - a): one scalar map per entry
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))     # a + w (b - a): w pinned
 
     def carried(self, op):
         return op.inputs

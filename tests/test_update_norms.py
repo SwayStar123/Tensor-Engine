@@ -616,7 +616,7 @@ def test_clip_under_engine_rules_binds_by_a_constant_and_is_the_score_multiplier
 
 
 def test_homogeneous_declarations_hold_on_the_executed_ops():
-    """`Primitive.homogeneous` (what the clip walks): scaling a declared input or the parameter by c scales the executed
+    """`Rescaling.homogeneous` (what the clip walks): scaling a declared input or the parameter by c scales the executed
     op's output by c, on every op of the test transformer (with and without QK-norm)."""
     from tensor_engine.primitives import of
     for qk_norm in (False, True):
@@ -625,7 +625,7 @@ def test_homogeneous_declarations_hold_on_the_executed_ops():
             _, rec = model(torch.randint(0, 32, (2, 8), generator=torch.Generator().manual_seed(0)), record=True)
             checked = set()
             for op in graph.ops:
-                declared = of(op).homogeneous(op)
+                declared = of(op).rescaling(op).homogeneous
                 if not declared or any(t.name not in rec for t in op.inputs):
                     continue
                 xs = [rec[t.name][0] for t in op.inputs]

@@ -15,7 +15,7 @@ from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, normaliser
 from ..rulelang import (COPIES, G, K, NOTHING, ONE_, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import POSITION, Primitive, mix, passes
+from .base import POSITION, Primitive, equal, mix, passes, rescaled
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
 # the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual
@@ -162,6 +162,10 @@ class Residual(Primitive):
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
+
+    def rescaling(self, op):
+        # stream + factor * branch; a normalised one (nGPT) pinned
+        return rescaled(op, {} if _normalized(op) else {0: 1, 1: 0}, () if _normalized(op) else equal(0, 1))
 
     def carried(self, op):
         return op.inputs

@@ -19,7 +19,8 @@ primitive (`primitives.of(op)`), never the op's kind:
   what a fixed epsilon is added to (`eps_moment`, `solve`), the derived scale of an executed numeric attribute
   (`numeric_scales`) and how a stream mixing acts on copies (`mixing_bound`, `copy_backward`; `copies`);
 * analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
-  init and training-time coherence (`init_parity`, `change_coherence`; `provenance`);
+  init and training-time coherence (`init_parity`, `change_coherence`; `provenance`), how the output rescales with
+  its operands (`rescaling`; `rescaling.gauges`);
 * execution (`torch_model.GraphModel`): `run`, the init-RMS prediction `predict`, its parameter's `init`, its base
   constants (`base_gain`, `base_factor`) and whether unit scaling divides its output by a constant
   (``unit_constant``). torch is imported inside these methods only, so a derivation never imports torch;
@@ -59,8 +60,9 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
         return float(representative.detach()), float(derivative.detach())
 
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field
+from fractions import Fraction
+from typing import TYPE_CHECKING, Any, Mapping
 
 from ..rulelang import semantics
 from ..assumptions import Stated
@@ -122,6 +124,43 @@ def passes(out: frozenset, kinds=()) -> frozenset:
     """The invariances an operand inherits from its output's ``out``: every one if the loss ignores the output, else those
     of ``kinds`` (transformations of the operand that are the same transformation of the output) that the output has."""
     return ALL if ANY in out else out & frozenset(kinds)
+
+
+PARAM = "param"            # the op's parameter as a `Rescaling` slot (the inputs are their indices)
+
+
+@dataclass(frozen=True)
+class Rescaling:
+    """f(c . x) = prod_s c_s^degrees[s] f(x) for positive factors c_s on the op's slots whose logs make every tie (a
+    linear form over the slots) vanish. A slot in no tie is free; a missing degree is 0. ``stated``: per slot, what the
+    identity rests on where that slot is rescaled (none: exact)."""
+    degrees: Mapping[int | str, Fraction]
+    ties: tuple[Mapping[int | str, Fraction], ...]
+    stated: Mapping[int | str, tuple[Stated, ...]] = field(default_factory=dict)
+
+    @property
+    def homogeneous(self) -> tuple:
+        """The slots the output is positively homogeneous of degree one in, the others fixed: f(..., c x_s, ...) =
+        c f(...) for every c > 0."""
+        return tuple(s for s, a in self.degrees.items() if a == 1 and not any(t.get(s) for t in self.ties))
+
+
+def slots(op: Op) -> tuple:
+    """The op's `Rescaling` slots: its input indices, then `PARAM` if it has a parameter."""
+    return tuple(range(len(op.inputs))) + ((PARAM,) if op.param is not None else ())
+
+
+def equal(*group) -> tuple[dict, ...]:
+    """Ties scaling these slots alike."""
+    return tuple({group[0]: Fraction(1), s: Fraction(-1)} for s in group[1:])
+
+
+def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None = None) -> Rescaling:
+    """The op's `Rescaling` with these ``degrees`` (a sum's tied summands: one carries the degree, the others 0),
+    ``ties`` and ``stated``; every slot without a degree is pinned."""
+    present = slots(op)
+    pins = tuple({s: Fraction(1)} for s in present if s not in degrees)
+    return Rescaling({s: Fraction(a) for s, a in degrees.items() if s in present}, pins + tuple(ties), stated or {})
 
 
 @dataclass(frozen=True)
@@ -287,11 +326,11 @@ class Primitive:
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
     bilinear_score: bool = False
 
-    def homogeneous(self, op: Op) -> tuple:
-        """Where the output is positively homogeneous of degree one: the input indices i with f(..., c x_i, ...) =
-        c f(...) and "param" if f(c W) = c f(W), for every c > 0 (the rest fixed). A score clip walks these from a
-        score to the parameters that scale it (`score_clip.scaling_param`). Default: nowhere."""
-        return ()
+    def rescaling(self, op: Op) -> Rescaling:
+        """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
+        (`rescaling.gauges`) and, through `Rescaling.homogeneous`, the score clip (`score_clip.scaling_param`).
+        Default: every slot pinned, so an op without a rule of its own can hide a gauge but never invent one."""
+        return rescaled(op, {})
 
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
         """Input whose independent ``dims`` scales remain independent at the output; default: none."""

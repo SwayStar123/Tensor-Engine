@@ -10,7 +10,7 @@ from ..claims import EQUICORRELATED_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, const
-from .base import Primitive, passes
+from .base import Primitive, passes, rescaled
 
 
 INDEPENDENT_COORDINATES = Stated(
@@ -119,8 +119,8 @@ class FeatureReduce(Primitive):
                 centered[0][axis] = None
         return grads, centered
 
-    def homogeneous(self, op):
-        return (0,)
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # a sum or a mean
 
     def carried(self, op):
         return ()

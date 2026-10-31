@@ -1,0 +1,163 @@
+"""Gauge directions (`rescaling.gauges`, lint kind "gauge"): rescalings of parameters the loss is exactly invariant to,
+which nothing restores, and the per-primitive rules (`Primitive.rescaling`) they are derived from, checked on the
+executed ops.
+
+Not fitted to the examples: the analysis knows only each primitive's rule (degrees and ties) and sweeps any graph the
+same way; each firing graph below has a silent twin differing by one op or the optimizer's manifold, and every rule is
+checked numerically on every executed op of every primitive (`test_rules_hold_on_the_executed_ops`)."""
+import os
+
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
+
+import math
+from dataclasses import replace
+
+import pytest
+import torch
+
+from tensor_engine import ADAM, Graph, Mono, lint
+from tensor_engine.assumptions import NORM_EPS_DOMINANCE
+from tensor_engine.calculus import Sphere
+from tensor_engine.geometry import HYPERP
+from tensor_engine.primitives import PRIMITIVES, of
+from tensor_engine.primitives.base import PARAM, Primitive, slots
+from tensor_engine.rescaling import kernel
+from tests.test_liveness import GRAPHS, generic_model
+
+pytestmark = pytest.mark.usefixtures("one_thread")
+
+NEGLIGIBLE_EPS = 1e-30          # far below every normalised moment of the liveness graphs
+
+
+def gauges(graph, optimizer=ADAM, **kwargs):
+    return [f for f in lint(graph, optimizer, **kwargs) if f.kind == "gauge"]
+
+
+def readout(read: str = "norm"):
+    """x -> W_in -> a norm (or an activation) -> W_out."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    h = g.norm(h, "n", gain=False) if read == "norm" else g.act(h, read)
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    return g
+
+
+def attention(query: str = "identity"):
+    """Single-head attention on a dense input; ``query``: the activation on the queries; the readout starts at zero."""
+    g = Graph()
+    d, hd = g.dim("d", width=1), g.dim("hd", width=1)
+    h = g.input("x", d, encoding="dense")
+    q = g.act(g.linear(h, hd, "W_q"), query)
+    probs = g.softmax(g.contract(q, g.linear(h, hd, "W_k"), over=hd, name="scores"), "probs")
+    g.loss(g.linear(g.attend(probs, g.linear(h, d, "W_v"), "att"), g.dim("out"), "W_out", zero_init=True))
+    return g
+
+
+def prenorm(read: str = "norm", normalized: bool = False):
+    """A pre-norm residual stack (a gelu MLP block); ``read``: how the head reads the stream (a norm or an activation);
+    ``normalized``: an nGPT residual."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    s = g.stream(g.linear(g.input("tokens", vocab), d, "W_emb"), "stream", Mono.of(depth=1))
+    branch = g.linear(g.act(g.linear(g.norm(s, "ln", gain=False), g.dim("ff", width=1), "W_up"), "gelu"), d, "W_down")
+    s = g.residual(s, branch, "res", normalized="step" if normalized else None)
+    g.loss(g.linear(g.norm(s, "ln_f", gain=False) if read == "norm" else g.act(s, read), vocab, "W_head"))
+    return g
+
+
+def test_weight_read_through_a_norm():
+    """A weight read only through a norm: its scale is a gauge (resting on eps dominance), the readout's is not."""
+    (gauge,) = gauges(readout())
+    assert gauge.params == ("W_in",)
+    assert gauge.reason == "the loss is invariant to rescaling W_in by c (resting on: norm eps dominance)"
+    assert gauge.fix == ("weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold "
+                         "(`Sphere`, an `Assignment`)")
+
+
+def test_a_bounded_activation_or_a_sphere_pins_it():
+    """gelu in place of the norm reads the weight's scale; a fixed-radius manifold on every matrix pins it."""
+    assert gauges(readout("gelu")) == []
+    assert gauges(readout(), Sphere(ADAM)) == []
+
+
+def test_bilinear_score_and_value_output_gauges():
+    """q . k under a softmax: W_q against W_k; attention's value path: W_v against the readout (zero-initialised: no
+    init scale to measure the drift against). The scaling is the derivation's relative step of the hidden maps (muP
+    Adam: n^-1 / n^-1/2)."""
+    qk, vo = gauges(attention())
+    assert (qk.params, vo.params) == (("W_k", "W_q"), ("W_out", "W_v"))
+    assert qk.reason == "the loss is invariant to rescaling W_k by c and W_q by c^-1"
+    assert vo.reason == "the loss is invariant to rescaling W_out by c and W_v by c^-1"
+    assert qk.scaling == ("sum_p v_p ||theta_p||^2 is conserved by gradient flow, restored by nothing: it drifts with "
+                          "the steps, each moving it by O(n^(-1/2)) relative to the init scale (O(n^-1) for a plain "
+                          "gradient step)")
+    assert vo.scaling.endswith("; W_out start at zero: no init scale to measure it against")
+
+
+def test_a_nonhomogeneous_query_or_hypersphere_breaks_the_score_gauge():
+    """gelu on the queries pins W_q, and with it W_k; the value gauge stays. HyperP keeps every matrix here on a sphere."""
+    assert [f.params for f in gauges(attention("gelu"))] == [("W_out", "W_v")]
+    assert gauges(attention(), HYPERP) == []
+
+
+def test_prenorm_stream_gauge():
+    """Every read of a pre-norm stream is through a norm: the embedding and the branch's output map scale together."""
+    (gauge,) = gauges(prenorm())
+    assert gauge.params == ("W_down", "W_emb")
+    assert gauge.reason == ("the loss is invariant to rescaling W_down by c and W_emb by c (resting on: norm eps "
+                            "dominance)")
+
+
+def test_stream_gauge_needs_every_read_scale_free():
+    """A head reading the stream through gelu, or an nGPT residual renormalising it, pins the stream's scale; a head
+    reading it linearly joins the gauge (scaled by c^-1)."""
+    assert gauges(prenorm(read="gelu")) == []
+    assert gauges(prenorm(normalized=True)) == []
+    (gauge,) = gauges(prenorm(read="identity"))
+    assert gauge.reason == ("the loss is invariant to rescaling W_down by c, W_emb by c and W_head by c^-1 (resting "
+                            "on: norm eps dominance)")
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_rules_hold_on_the_executed_ops(seed):
+    """Every primitive with a rule of its own: at a generic point of every executed op of the liveness graphs (every
+    kind), random positive factors satisfying the ties give f(c . x) = prod c^a f(x) to float64 precision. A rule
+    stated to rest on eps dominance (every norm's input) is checked in that regime, at a negligible eps (at the
+    recorded 1e-12 the identity is off by eps / moment, up to ~1e-9 here)."""
+    ruled = {kind for kind, p in PRIMITIVES.items() if type(p).rescaling is not Primitive.rescaling}
+    gen = torch.Generator().manual_seed(seed)
+    checked = set()
+    for name, (build, kwargs) in sorted(GRAPHS.items()):
+        model, inputs = generic_model(build(), seed, **kwargs)
+        model.tape = []
+        with torch.no_grad():
+            model(None, inputs=inputs)
+            tape, model.tape = model.tape, None
+            for op, layer, xs, _ in tape:
+                rule = of(op).rescaling(op)
+                present = slots(op)
+                basis = kernel([[tie.get(s, 0) for s in present] for tie in rule.ties], len(present))
+                if not basis:
+                    continue
+                if op.kind == "norm":
+                    assert rule.stated == {0: (NORM_EPS_DOMINANCE,)}, name
+                if any(NORM_EPS_DOMINANCE in stated for stated in rule.stated.values()):
+                    op = replace(op, attrs={**op.attrs, "eps": NEGLIGIBLE_EPS, "default_eps": False})
+                weights = torch.randn(len(basis), generator=gen, dtype=torch.float64).tolist()
+                logs = [sum(float(v[i]) * r for v, r in zip(basis, weights)) for i in range(len(present))]
+                factor = dict(zip(present, map(math.exp, logs)))
+                w = None if op.param is None else model.used_parameter(op, layer)
+                ctx = replace(model.ctx, training=True, buffer=lambda b, layer=layer: model.fixed_buffer(b, layer))
+                out = _run(op, xs, w, ctx)
+                scaled = _run(op, [x * factor[i] for i, x in enumerate(xs)], None if w is None else w * factor[PARAM],
+                              ctx)
+                expected = out * math.prod(factor[s] ** float(a) for s, a in rule.degrees.items())
+                assert torch.allclose(scaled, expected, rtol=1e-10, atol=1e-12 * expected.abs().max().item()), \
+                    (name, op.kind, op.output.name)
+                checked.add(op.kind)
+    assert checked == ruled, sorted(ruled - checked)
+
+
+def _run(op, xs, w, ctx):
+    torch.manual_seed(0)            # the same mask for a random op (dropout) in both runs
+    return of(op).run(op, xs, w, ctx)

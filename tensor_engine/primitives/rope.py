@@ -8,7 +8,7 @@ from ..capture import Law
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import Primitive
+from .base import Primitive, rescaled
 
 
 def rotary(x, inverse: bool = False, position_scale: float = 1):
@@ -98,8 +98,8 @@ class Rope(Primitive):
                     op, xs, part, p, factor, a)[0]
         return grads, centered
 
-    def homogeneous(self, op):
-        return (0,)  # a rotation
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})  # a rotation
 
     def coordinate_scale_input(self, op, dims):
         return 0 if op.attrs["over"] not in dims else None

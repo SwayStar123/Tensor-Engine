@@ -7,7 +7,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import SHIFTS, Primitive, mix, passes
+from .base import SHIFTS, Primitive, equal, mix, passes, rescaled
 from .dependence import pointwise
 
 
@@ -37,6 +37,9 @@ class Add(Primitive):
         "add", forward=claim("ADD_FORWARD", a=X, b=Input(1)), delta=present("ADD_BOUND", a=DX, b=Change(1)),
         backward=(claim("ADD_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)))
     claims = rule_set.claims()
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))
 
     def carried(self, op):
         return op.inputs

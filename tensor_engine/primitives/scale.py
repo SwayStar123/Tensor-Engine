@@ -6,7 +6,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, G, K, X, claim, present
-from .base import POSITION, Primitive, passes
+from .base import POSITION, Primitive, passes, rescaled
 from .dependence import pointwise
 
 
@@ -47,8 +47,8 @@ class Scale(Primitive):
     def keeps_entries(self, op):
         return True
 
-    def homogeneous(self, op):
-        return (0,)
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # times (or over) fixed values
 
     def noncancelling(self, op):
         from . import of

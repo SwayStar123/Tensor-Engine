@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Primitive
+from .base import Primitive, rescaled
 
 
 class Zero(Primitive):
@@ -31,6 +31,9 @@ class Zero(Primitive):
 
     def backward(self, op, xs, g, p, factor, a):
         return []
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 0})        # zeros whatever x
 
     def carried(self, op):
         return ()

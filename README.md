@@ -223,7 +223,10 @@ Most severe first: parameters, or slices of them along any dim (rows, heads, exp
 exactly zero gradient by structure (`tensor_engine.liveness`: a backward pass of per-primitive index-dependence rules,
 checked against autograd), and a traced module's parameters its forward never reads; stated desiderata that stability
 makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
-tensors that do not learn; undetermined coefficients.
+tensors that do not learn; gauge directions, rescalings of parameters the loss is exactly invariant to (a weight read
+through a norm, W_q against W_k, a pre-norm stream's writers), which nothing restores without weight decay or a
+fixed-radius manifold (`tensor_engine.rescaling`, from per-primitive rescaling rules checked on the executed ops);
+undetermined coefficients.
 
 ### Geometry and lr-free training
 

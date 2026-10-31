@@ -10,7 +10,7 @@ from .. import rulelang
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import Primitive
+from .base import Primitive, rescaled
 from .dependence import Gather
 
 
@@ -54,6 +54,9 @@ class Expand(Gather, Primitive):
         backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=Sub(Var("output_size"), Var("input_size")),
                                   mean=G, noise=G), Flag("copy_common")),))
     claims = rule_set.claims()
+
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # copies
 
     def carried(self, op):
         return op.inputs

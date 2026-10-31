@@ -12,7 +12,7 @@ from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
-from .base import SHIFTS, Primitive, UnsupportedFirstStepError, passes, visible_keys
+from .base import SHIFTS, Primitive, UnsupportedFirstStepError, equal, passes, rescaled, visible_keys
 from .dependence import Gather
 
 
@@ -92,6 +92,10 @@ class Concat(Gather, Primitive):
             return None
         parts = [visible_keys(x) for x in op.inputs]
         return None if any(k is None for k in parts) else mono_max(parts)
+
+    def rescaling(self, op):
+        parts = range(len(op.inputs))
+        return rescaled(op, {i: int(i == 0) for i in parts}, equal(*parts))
 
     def carried(self, op):
         return op.inputs

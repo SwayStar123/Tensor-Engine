@@ -12,7 +12,7 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import OpBound, const, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import POSITION, Primitive, UnsupportedFirstStepError, passes
+from .base import POSITION, Primitive, UnsupportedFirstStepError, passes, rescaled
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -103,8 +103,8 @@ class Reshape(Gather, Primitive):
     def value_preserving_inputs(self, op):
         return (0,) if self.keeps_entries(op) else ()
 
-    def homogeneous(self, op):
-        return (0,)
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # moves, selects or windows entries (a pool: an average or a max)
 
     def coordinate_scale_input(self, op, dims):
         return 0 if not op.attrs else None

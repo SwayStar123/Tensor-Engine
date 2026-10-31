@@ -5,7 +5,7 @@ from ..capture import averaged
 from ..claims import EQUICORRELATED_SUM
 from ..exponents import Mono, ONE
 from ..lipschitz import OpBound, const, no_rule
-from .base import POSITION, Primitive, passes
+from .base import POSITION, Primitive, passes, rescaled
 from ..rulelang import DX, G, K, NOTHING, X, Attr, If, Need, Absent, Sum, SumGains
 
 
@@ -86,8 +86,8 @@ class PositionReduce(Primitive):
         "position_reduce", forward=Sum(X, SumGains(_SIZE, "independent"), K),
         delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(_SIZE, "aligned"), K)), backward=(Sum(G, K),))
 
-    def homogeneous(self, op):
-        return (0,)
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})        # a sum or a mean
 
     def carried(self, op):
         return op.inputs
