@@ -137,3 +137,9 @@ phases A-B is dropped.
 - Before any phase B run (phase A running; none of its results read), from the code review: a gap row whose test
   mean is ∞ never closes; no fraction, paired difference or "above null" label is computed from a non-finite mean.
   This applies "a mean with any ∞ is ∞" to the gap rules, which were silent on it.
+- After the ViT results were seen (Llama phase C running): `analyze` prints a section headed "Post hoc (not
+  registered)": V(j) per role and width, paired C_T − C_P, and the cross-process noise floor (phase A's engine run
+  against phase B's j = 0 run, same configuration). It changes no registered rule, verdict or output. Also found
+  then: each seed's optimum is fitted on the three j around the seed-averaged best, so where the two widths' bests
+  differ by ≥ 2 grid points all three per-seed shifts share a sign by construction (rule 2 cannot be noise-limited
+  there; vector). Reported, not changed.

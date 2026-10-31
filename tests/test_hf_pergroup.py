@@ -720,6 +720,94 @@ def test_the_report_prints_every_quoted_number_in_its_place(phase_b):
         assert any(line in shown for shown in text.splitlines()), line
 
 
+# ---------------------------------------------------------------- post hoc read-outs (not registered)
+
+def test_val_landscape_is_the_seed_mean_where_all_seeds_ran_and_seed_1_everywhere():
+    runs = play(landscape(optima_table(**{"in": 0.3, "hidden": 0.0}), seed_shift=0.5), ["in", "hidden"])
+    # seed s: in's optimum 0.3 + (s - 2) / 2, hidden's (hidden at 0) 0 + (s - 2) / 2, curvature 0.1
+    rows = hp.val_landscape(hp.role_losses(runs, "in", COND[128]))
+    assert [(r["j"], r["seeds"]) for r in rows] == [(-2, 1), (-1, 3), (0, 3), (1, 3), (2, 1)]
+    assert [r["mean"] for r in rows][0] is None and rows[4]["mean"] is None
+    assert [r["mean"] for r in rows[1:4]] == pytest.approx([1.2023333, 1.0423333, 1.0823333])
+    assert [r["seed1"] for r in rows] == pytest.approx([1.349, 1.089, 1.029, 1.169, 1.509])
+
+
+def test_a_diverged_seed_gives_a_non_finite_mean_that_is_json_safe():
+    rows = hp.val_landscape({(0, 1): 1.0, (0, 2): 1.0, (0, 3): 1.0, (1, 1): 1.2, (1, 2): INF, (1, 3): 1.2})
+    assert rows[1]["mean"] == INF and h._json_safe(rows)[1]["mean"] is None
+
+
+def test_combined_minus_carried_is_paired_per_seed_with_its_mean_and_positive_count():
+    c = hp.combined_minus_carried({"C_T": row([1.50, 1.60, 1.80]), "C_P": row([1.65, 1.55, 1.60])})
+    assert c["seeds"] == [1, 2, 3] and c["diffs"] == pytest.approx([-0.15, 0.05, 0.20])
+    assert c["positive"] == 2 and c["mean"] == pytest.approx(0.1 / 3)
+    assert hp.combined_minus_carried({"C_T": row([1.5, INF, 1.5]), "C_P": row([1.6] * 3)}) is None
+    assert hp.combined_minus_carried({"C_T": None, "C_P": row([1.6] * 3)}) is None
+
+
+def noise_runs(a_val, b_val, a_test=(2.0, 2.1, 2.2), b_test=(2.0, 2.1, 2.2), cond=COND[128]):
+    def run(val, test):
+        return {"val": val, "test": test}
+    runs_a = {("engine", *cond): {(BASE_K, s): run(v, t) for s, v, t in zip(h.SEEDS, a_val, a_test)}}
+    runs_a[("engine", *cond)][(BASE_K - 1, 1)] = run(9.0, 9.0)                 # another grid point never enters
+    return {(hp.ALL, *cond): {(0, s): run(v, t) for s, v, t in zip(h.SEEDS, b_val, b_test)}}, runs_a
+
+
+def test_noise_floor_is_the_absolute_difference_per_seed_and_its_maximum():
+    runs, runs_a = noise_runs((1.00, 1.10, 1.20), (1.05, 1.04, 1.30), b_test=(2.5, 2.1, 2.0))
+    f = hp.noise_floor(runs, runs_a, COND[128], BASE_K)
+    assert f["val"]["per_seed"] == pytest.approx([0.05, 0.06, 0.10]) and f["val"]["max"] == pytest.approx(0.10)
+    assert f["test"]["per_seed"] == pytest.approx([0.5, 0.0, 0.2]) and f["test"]["max"] == pytest.approx(0.5)
+
+
+def test_noise_floor_is_n_a_for_a_missing_or_diverged_run():
+    runs, runs_a = noise_runs((1.0, 1.1, 1.2), (1.1, 1.1, 1.1), b_test=(2.0, None, 2.5))
+    del runs[(hp.ALL, *COND[128])][(0, 3)]
+    f = hp.noise_floor(runs, runs_a, COND[128], BASE_K)
+    assert f["val"]["per_seed"] == pytest.approx([0.1, 0.0, None]) and f["val"]["max"] is None
+    assert f["test"]["per_seed"] == [0.0, None, None] and f["test"]["max"] is None
+    assert hp.noise_floor({}, runs_a, COND[128], BASE_K)["val"] == {"per_seed": [None] * 3, "max": None}
+
+
+def test_post_hoc_section_on_the_known_landscape_and_its_printed_lines(phase_b):
+    runs_a = write_phase_a_in_memory({128: -10.0, 512: -10.0})
+    del runs_a[("engine", 512, 2)][(BASE_K, 3)]                          # one phase A run missing at d512
+    s = h._json_safe({"vit": analysis(phase_b[0], runs_a)})["vit"]
+    ph = s["post_hoc"]
+    assert list(ph["val_landscape"]) == ROLE_NAMES and set(ph["val_landscape"]["in"]) == {"d128", "d512"}
+    in512 = {r["j"]: r for r in ph["val_landscape"]["in"]["d512"]}
+    # j = 1: 0.1 * (0.4^2 + 0.9^2 + 0.3^2) over in, hidden, out at their d512 optima 1.4, -0.9, 0.3
+    assert in512[1]["mean"] == pytest.approx(1.106)
+    assert in512[-2]["mean"] is None and in512[-2]["seed1"] == pytest.approx(2.246)
+    assert list(ph["combined_minus_carried"]) == ["d512"]               # C_P exists only at the target
+    assert ph["combined_minus_carried"]["d512"]["diffs"] == pytest.approx([-0.149] * 3)
+    assert ph["combined_minus_carried"]["d512"]["mean"] == pytest.approx(-0.149)
+    # E at j 0 is 1 + 0.1 * (sum of squared optima): 0.087 at d128, 0.286 at d512; phase A's bowl is 1 at its optimum
+    assert ph["noise_floor"]["d128"]["val"]["per_seed"] == pytest.approx([0.087] * 3)
+    assert ph["noise_floor"]["d128"]["test"]["max"] == pytest.approx(0.087)
+    assert ph["noise_floor"]["d512"]["val"] == {"per_seed": pytest.approx([0.286, 0.286, None]), "max": None}
+    text = hp.format_analysis({"vit": s})
+    assert text.count("#### Post hoc (not registered; added after the results were seen)") == 1
+    assert text.index("Reading: per-role lr, width-dependent") < text.index("#### Post hoc")
+    for line in ("| in | d512 | -2 | 1 | n/a | 2.2460 |", "| in | d512 | 1 | 3 | 1.1060 | 1.1060 |",
+                 "Paired, C_T - C_P at d512 (test loss): seed 1 -0.1490, seed 2 -0.1490, seed 3 -0.1490 "
+                 "(0 of 3 > 0), mean -0.1490",
+                 "d128: |val diff| per seed 0.0870, 0.0870, 0.0870; max 0.0870; |test diff| per seed "
+                 "0.0870, 0.0870, 0.0870; max 0.0870",
+                 "d512: |val diff| per seed 0.2860, 0.2860, n/a; max n/a; |test diff| per seed "
+                 "0.2860, 0.2860, n/a; max n/a"):
+        assert line in text.splitlines(), line
+    assert "trace-dependent init std, docs/todo.md item 10.7" in text
+
+
+def test_a_non_finite_c_p_mean_prints_n_a_in_the_post_hoc_section(phase_b):
+    runs = phase_b[0]
+    runs[(hp.CARRIED, 512, 2)][(0, 2)]["test"] = None
+    s = h._json_safe({"vit": analysis(runs)})["vit"]
+    assert s["post_hoc"]["combined_minus_carried"] == {"d512": None}
+    assert "Paired, C_T - C_P at d512 (test loss): n/a" in hp.format_analysis({"vit": s}).splitlines()
+
+
 def test_a_diverged_combined_seed_prints_n_a_and_never_closes(phase_b):
     runs = phase_b[0]
     runs[(hp.COMBINED, 512, 2)][(0, 2)]["test"] = None
@@ -727,7 +815,7 @@ def test_a_diverged_combined_seed_prints_n_a_and_never_closes(phase_b):
     gap = s["vit"]["gap"][1]
     assert gap["closes"]["C_T"] is False and gap["fractions"]["C_T"] is None
     assert gap["paired"]["C_T - tuned SP"] is None and gap["paired"]["C_T - E"] is None
-    text = hp.format_analysis(s).split("Gap accounting at d512")[1]
+    text = hp.format_analysis(s).split("Gap accounting at d512")[1].split("#### Post hoc")[0]
     assert "| C_T | base × role optima | 3 | n/a | n/a |" in text
     assert "Fraction of the E - tuned SP gap closed by C_T: not available" in text
     assert "Paired, C_T" not in text and "Paired, C_P - E: seed 1 -0.1370" in text

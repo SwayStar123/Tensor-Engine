@@ -367,6 +367,50 @@ def gap_report(runs: h.Runs, runs_a: h.Runs, p: h.Protocol) -> list[dict]:
     return reports
 
 
+# ---------------------------------------------------------------- post hoc (not registered)
+
+POST_HOC = "Post hoc (not registered; added after the results were seen)"
+
+
+def val_landscape(val: dict[tuple, float]) -> list[dict]:
+    """V(j) of one role at one width, per grid j: the mean val loss where every seed ran, and seed 1's."""
+    rows = []
+    for j in sorted({j for j, _ in val}):
+        ran = [val[(j, s)] for s in h.SEEDS if (j, s) in val]
+        rows.append({"j": j, "seeds": len(ran), "mean": h.mean(ran) if len(ran) == len(h.SEEDS) else None,
+                     "seed1": val.get((j, 1))})
+    return rows
+
+
+def combined_minus_carried(rows: dict) -> dict | None:
+    """Paired test-loss differences C_T - C_P with their mean; None unless both rows have a finite mean."""
+    if not _finite(rows["C_T"], rows["C_P"]):
+        return None
+    paired = h.paired_differences(rows["C_T"], rows["C_P"])
+    return paired and {**paired, "mean": h.mean(paired["diffs"])}
+
+
+def noise_floor(runs: h.Runs, runs_a: h.Runs, cond: tuple, base_k: int) -> dict:
+    """|phase A's engine run at the base grid index - phase B's j = 0 run| per seed, for val and test loss, with the
+    maxima; n/a (None) for a missing or non-finite run. Both runs are one configuration in different processes."""
+    out = {}
+    for field in ("val", "test"):
+        a, b = h.losses(runs_a, "engine", cond, field), h.losses(runs, ALL, cond, field)
+        diffs = [abs(a[(base_k, s)] - b[(0, s)]) if (base_k, s) in a and (0, s) in b else math.inf for s in h.SEEDS]
+        per_seed = [d if math.isfinite(d) else None for d in diffs]
+        out[field] = {"per_seed": per_seed, "max": None if None in per_seed else max(per_seed)}
+    return out
+
+
+def post_hoc(runs: h.Runs, runs_a: h.Runs, conds: list[tuple], roles: list[str], base_k: int, gap: list[dict]) -> dict:
+    """The unregistered read-outs: V(j) per role and width, C_T - C_P where C_P exists, the noise floor."""
+    return {"val_landscape": {role: {f"d{c[0]}": val_landscape(role_losses(runs, role, c)) for c in conds}
+                              for role in roles},
+            "combined_minus_carried": {f"d{c[0]}": combined_minus_carried(g["rows"])
+                                       for c, g in zip(conds, gap) if "C_P" in g["rows"]},
+            "noise_floor": {f"d{c[0]}": noise_floor(runs, runs_a, c, base_k) for c in conds}}
+
+
 def analyze_model(runs: h.Runs, runs_a: h.Runs, p: h.Protocol, members: dict[str, list[str]], base_k: int,
                   model: str) -> dict:
     """Everything the report quotes for one model; a model with any phase B point missing gets no verdicts."""
@@ -384,11 +428,12 @@ def analyze_model(runs: h.Runs, runs_a: h.Runs, p: h.Protocol, members: dict[str
         for g, null in zip(r["gains"], null_gains):
             if g is not None:       # None: the null role itself, or a model without one
                 g["above_null"] = None if role == NULL_ROLE else above_null(g, null)
+    gap = gap_report(runs, runs_a, p)
     return {"complete": True, "phase_a": phase_a_summary(runs_a, p, base_k, model),
             "widths": [c[0] for c in conds], "members": members, "roles": roles,
             "combined": {f"{name} d{cond[0]}": chosen
                          for (name, cond), chosen in combined_octaves(runs, list(members), p).items()},
-            "gap": gap_report(runs, runs_a, p)}
+            "gap": gap, "post_hoc": post_hoc(runs, runs_a, conds, list(members), base_k, gap)}
 
 
 def analyze(out, base=BASE) -> dict:
@@ -463,6 +508,11 @@ def _phase_a_lines(a: dict) -> list[str]:
 PHASE_B_LR = {"E": "base", "C_T": "base × role optima", "C_P": "base × d128 role optima"}
 
 
+def _paired_text(c: dict) -> str:
+    diffs = ", ".join(f"seed {s} {d:+.4f}" for s, d in zip(c["seeds"], c["diffs"]))
+    return f"{diffs} ({c['positive']} of {len(c['diffs'])} > 0)"
+
+
 def _gap_lines(width: int, gap: dict, target: bool) -> list[str]:
     lines = [f"\nGap accounting at d{width} (test loss; E = all at 1, C_T = each role at its d{width} optimum"
              + (", C_P = each role at its d128 optimum):" if target else "):"), "",
@@ -481,9 +531,32 @@ def _gap_lines(width: int, gap: dict, target: bool) -> list[str]:
                         + ", ".join(h._fmt(x, 3) for x in f["per_seed"])))
     for name, c in gap["paired"].items():
         if c:
-            diffs = ", ".join(f"seed {s} {d:+.4f}" for s, d in zip(c["seeds"], c["diffs"]))
-            lines.append(f"Paired, {name}: {diffs} ({c['positive']} of {len(c['diffs'])} > 0)")
+            lines.append(f"Paired, {name}: {_paired_text(c)}")
     return [*lines, *([f"Reading: {gap['reading'] or 'not available'}"] if target else [])]
+
+
+def _floor_cells(c: dict) -> str:
+    return ", ".join(h._fmt(d, 4) for d in c["per_seed"]) + f"; max {h._fmt(c['max'], 4)}"
+
+
+def _post_hoc_lines(s: dict) -> list[str]:
+    ph = s["post_hoc"]
+    lines = [f"\n#### {POST_HOC}", "", "V(j): val loss at role multiplier 2^j (mean over the seeds where all 3 ran, "
+             "else n/a; seed 1 at every j):", "", "| role | width | j | seeds | mean val | seed 1 val |",
+             "|---|---|---|---|---|---|"]
+    for role, by_width in ph["val_landscape"].items():
+        lines += [f"| {role} | {width} | {r['j']} | {r['seeds']} | {h._fmt(r['mean'], 4)} | {h._fmt(r['seed1'], 4)} |"
+                  for width, rows in by_width.items() for r in rows]
+    for width, c in ph["combined_minus_carried"].items():
+        lines.append(f"\nPaired, C_T - C_P at {width} (test loss): "
+                     + ("n/a" if c is None else f"{_paired_text(c)}, mean {c['mean']:+.4f}"))
+    lines += ["", "Cross-process noise floor (phase A's engine run at the base grid index against phase B's j = 0 run, "
+              "the same configuration in different processes; they differ only by the engine's trace-dependent "
+              "init std, docs/todo.md item 10.7):"]
+    for width, f in ph["noise_floor"].items():
+        lines.append(f"{width}: |val diff| per seed {_floor_cells(f['val'])}; |test diff| per seed "
+                     f"{_floor_cells(f['test'])}")
+    return lines
 
 
 def format_analysis(summary: dict) -> str:
@@ -498,6 +571,7 @@ def format_analysis(summary: dict) -> str:
                               for name, c in s["combined"].items())]
         for i, (width, gap) in enumerate(zip(s["widths"], s["gap"])):
             lines += _gap_lines(width, gap, bool(i))
+        lines += _post_hoc_lines(s)
     return "\n".join(lines)
 
 
