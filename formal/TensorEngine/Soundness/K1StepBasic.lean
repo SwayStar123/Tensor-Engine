@@ -1,5 +1,5 @@
 /- The one-hidden-layer network (k = 1) after one step at x*, exactly at every width: the input layer's step is the
-   response Λ = `lam1` to the normalised backprop entry (`hStep_one`), and the output change is the readout's
+   response Λ = `lamK` to the normalised backprop entry (`hStep_one`), and the output change is the readout's
    coherence plus its own update (`f1_sub_f0`). -/
 import Mathlib.Basic.Real.Sign
 import TensorEngine.Soundness.K1Init
@@ -9,144 +9,12 @@ noncomputable section
 
 namespace TensorEngine.Soundness
 
-open Programs.Training (adamDir adamDir_lip)
-
-/-! ### The step direction on a unit-RMS gradient -/
-
-section Dir
-
-private lemma dir_one_neg (o : Opt) (ε t : ℝ) : o.dir ε 1 (-t) = -o.dir ε 1 t := by
-  cases o <;> simp [Opt.dir, adamDir, abs_neg, neg_div]
-
-private lemma dir_one_strictMono (o : Opt) {ε : ℝ} (hε : 0 < ε) : StrictMono (o.dir ε 1) := by
-  cases o
-  · intro x y h
-    simpa [Opt.dir] using h
-  · intro x y h
-    simp only [Opt.dir, adamDir, mul_one]
-    rw [div_lt_div_iff₀ (by positivity) (by positivity)]
-    rcases abs_cases x with ⟨hx, hx0⟩ | ⟨hx, hx0⟩ <;> rcases abs_cases y with ⟨hy, hy0⟩ | ⟨hy, hy0⟩ <;>
-      rw [hx, hy] <;> nlinarith
-
-private lemma dir_one_lip (o : Opt) {ε : ℝ} (hε : 0 < ε) : ∃ L, LipschitzWith L (o.dir ε 1) := by
-  cases o
-  · exact ⟨1, LipschitzWith.of_dist_le_mul fun x y => by simp [Opt.dir]⟩
-  · refine ⟨(1 / ε).toNNReal, LipschitzWith.of_dist_le_mul fun x y => ?_⟩
-    rw [Real.coe_toNNReal _ (by positivity : (0 : ℝ) ≤ 1 / ε), Real.dist_eq, Real.dist_eq]
-    simpa [Opt.dir] using adamDir_lip (ε := ε) hε x y
-
 /-- A positive gradient scale only rescales the entry: `dir ε₀ r g = dir ε₀ 1 (g / r)`. -/
 private lemma dir_div (o : Opt) {r : ℝ} (hr : 0 < r) (ε g : ℝ) : o.dir ε r g = o.dir ε 1 (g / r) := by
   have := Opt.dir_smul o hr ε 1 (g / r)
   rwa [mul_one, mul_div_cancel₀ _ hr.ne'] at this
 
-end Dir
-
-/-! ### The input layer's response Λ -/
-
-section Resp
-
-variable {g : ℝ → ℝ} {d : ℕ} (y : Fin d → ℝ)
-
-private lemma resp_strictMono (hg : StrictMono g) (hy : y ≠ 0) :
-    StrictMono fun t => ∑ a, g (t * y a) * y a := by
-  obtain ⟨a0, ha0⟩ : ∃ a, y a ≠ 0 := by simpa [funext_iff] using hy
-  intro s t hst
-  refine Finset.sum_lt_sum (fun a _ => ?_) ⟨a0, Finset.mem_univ _, ?_⟩
-  · rcases lt_trichotomy (y a) 0 with h | h | h
-    · exact (mul_le_mul_of_nonpos_right (hg.monotone (by nlinarith)) h.le)
-    · simp [h]
-    · exact mul_le_mul_of_nonneg_right (hg.monotone (by nlinarith)) h.le
-  · rcases lt_or_gt_of_ne ha0 with h | h
-    · exact mul_lt_mul_of_neg_right (hg (by nlinarith)) h
-    · exact mul_lt_mul_of_pos_right (hg (by nlinarith)) h
-
-private lemma resp_lip {K : NNReal} (hg : LipschitzWith K g) :
-    ∃ L, LipschitzWith L fun t => ∑ a, g (t * y a) * y a := by
-  refine ⟨(K * ∑ a, y a ^ 2 : ℝ).toNNReal, LipschitzWith.of_dist_le_mul fun s t => ?_⟩
-  have hK : (0 : ℝ) ≤ K * ∑ a, y a ^ 2 := by positivity
-  rw [Real.coe_toNNReal _ hK, Real.dist_eq, Real.dist_eq, ← Finset.sum_sub_distrib, mul_assoc, Finset.sum_mul,
-    Finset.mul_sum]
-  refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun a _ => ?_)
-  rw [← sub_mul, abs_mul]
-  have h := hg.dist_le_mul (s * y a) (t * y a)
-  rw [Real.dist_eq, Real.dist_eq, ← sub_mul, abs_mul] at h
-  calc |g (s * y a) - g (t * y a)| * |y a| ≤ K * (|s - t| * |y a|) * |y a| :=
-        mul_le_mul_of_nonneg_right h (abs_nonneg _)
-    _ = K * (y a ^ 2 * |s - t|) := by
-        rw [← sq_abs (y a)]
-        ring
-
-end Resp
-
 variable {d : ℕ} (S : Setup 1 d)
-
-/-- The k = 1 input-layer response Λ to a normalised backprop entry t (odd, strictly increasing). -/
-def Setup.lam1 (t : ℝ) : ℝ :=
-  match S.opt with
-  | .sgd => S.c (0, .mu) * (d * rms S.x) * t
-  | .adam => S.c (0, .mu) * rms S.x * ∑ a, adamDir S.ε₀ (t * (S.x a / rms S.x)) * (S.x a / rms S.x)
-
-/-- The step direction on a unit-RMS gradient entry. -/
-def Setup.dn (t : ℝ) : ℝ := S.opt.dir S.ε₀ 1 t
-
-lemma dn_odd : Function.Odd S.dn := fun t => dir_one_neg S.opt S.ε₀ t
-
-lemma dn_strictMono (hS : Hyp S) : StrictMono S.dn := dir_one_strictMono S.opt hS.eps
-
-lemma dn_lip (hS : Hyp S) : ∃ L, LipschitzWith L S.dn := dir_one_lip S.opt hS.eps
-
-/-- Λ = c rms(x) Σ_a dn(t x_a / rms x) x_a / rms x. -/
-lemma lam1_eq (hS : Hyp S) (t : ℝ) :
-    S.lam1 t = S.c (0, .mu) * rms S.x * ∑ a, S.dn (t * (S.x a / rms S.x)) * (S.x a / rms S.x) := by
-  have hx : rms S.x ≠ 0 := rms_ne_zero hS.input
-  obtain ⟨a0, -⟩ : ∃ a, S.x a ≠ 0 := by simpa [funext_iff] using hS.input
-  have hd : (d : ℝ) ≠ 0 := (Nat.cast_pos.2 (Fin.pos a0)).ne'
-  unfold Setup.lam1 Setup.dn
-  cases hopt : S.opt
-  · have hsq : ∑ a, (S.x a / rms S.x) ^ 2 = d := by
-      have h : ∑ i, S.x i ^ 2 = rms S.x ^ 2 * d := by
-        rw [rms_sq S.x]
-        field_simp
-      simp only [div_pow, ← Finset.sum_div]
-      rw [h]
-      field_simp
-    simp only [Opt.dir, div_one]
-    calc S.c (0, .mu) * (d * rms S.x) * t
-        = S.c (0, .mu) * rms S.x * (t * ∑ a, (S.x a / rms S.x) ^ 2) := by
-          rw [hsq]
-          ring
-      _ = _ := by
-          rw [Finset.mul_sum]
-          congr 1
-          exact Finset.sum_congr rfl fun a _ => by ring
-  · simp [Opt.dir]
-
-lemma lam1_odd (hS : Hyp S) : Function.Odd S.lam1 := by
-  intro t
-  have h : ∀ x, S.dn (-x) = -S.dn x := dn_odd S
-  simp only [lam1_eq S hS, neg_mul, h, Finset.sum_neg_distrib, mul_neg]
-
-lemma lam1_strictMono (hS : Hyp S) : StrictMono S.lam1 := by
-  have hx : rms S.x ≠ 0 := rms_ne_zero hS.input
-  have hy : (fun a => S.x a / rms S.x) ≠ 0 := by
-    obtain ⟨a, ha⟩ : ∃ a, S.x a ≠ 0 := by simpa [funext_iff] using hS.input
-    exact fun h => ha (by simpa [hx] using congrFun h a)
-  have hc : 0 < S.c (0, .mu) * rms S.x :=
-    mul_pos (hS.consts _) (lt_of_le_of_ne (rms_nonneg _) hx.symm)
-  intro s t hst
-  simp only [lam1_eq S hS]
-  exact mul_lt_mul_of_pos_left (resp_strictMono (fun a => S.x a / rms S.x) (dn_strictMono S hS) hy hst) hc
-
-lemma lam1_lip (hS : Hyp S) : ∃ L, LipschitzWith L S.lam1 := by
-  obtain ⟨K, hK⟩ := dn_lip S hS
-  obtain ⟨L, hL⟩ := resp_lip (fun a => S.x a / rms S.x) hK
-  have hc : 0 ≤ S.c (0, .mu) * rms S.x := mul_nonneg (hS.consts _).le (rms_nonneg _)
-  refine ⟨(S.c (0, .mu) * rms S.x).toNNReal * L, LipschitzWith.of_dist_le_mul fun s t => ?_⟩
-  have h := hL.dist_le_mul s t
-  simp only [lam1_eq S hS, Real.dist_eq, NNReal.coe_mul, Real.coe_toNNReal _ hc] at h ⊢
-  rw [← mul_sub, abs_mul, abs_of_nonneg hc]
-  exact (mul_le_mul_of_nonneg_left h hc).trans_eq (by ring)
 
 /-! ### The step of the input layer -/
 
@@ -173,7 +41,7 @@ lemma hStep_one (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
     (hr : layerRms (S.grad (S.init (xstar 1) z)) 0 ≠ 0) (i : Fin n) :
     S.hStep (xstar 1) z 0 i = S.hInit (xstar 1) z 0 i -
       Real.sign (deriv S.ℓ (S.f0 (xstar 1) z)) *
-        S.lam1 (z (.inr (.inr i)) * deriv S.φ (S.hInit (xstar 1) z 0 i) /
+        S.lamK (z (.inr (.inr i)) * deriv S.φ (S.hInit (xstar 1) z 0 i) /
           rms fun j => z (.inr (.inr j)) * deriv S.φ (S.hInit (xstar 1) z 0 j)) := by
   set θ0 := S.init (xstar 1) z with hθ0
   set ℓ0 := deriv S.ℓ (S.f0 (xstar 1) z) with hℓ0
@@ -193,24 +61,24 @@ lemma hStep_one (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
   obtain ⟨hsgn, hs1⟩ := sign_mul_abs_eq hℓne
   set s := Real.sign ℓ0 with hs
   set ρ := rms w with hρdef
-  have hdn : ∀ u, S.opt.dir S.ε₀ 1 (s * u) = s * S.dn u := by
+  have hdn : ∀ u, S.opt.dir S.ε₀ 1 (s * u) = s * S.dnK u := by
     intro u
     rcases hs1 with h | h
-    · simp [h, Setup.dn]
+    · simp [h, Setup.dnK]
     · rw [h, neg_one_mul, neg_one_mul]
-      exact dn_odd S u
+      exact dnK_odd S u
   have hpos : 0 < |ℓ0| * rms (S.bp θ0 0) * rms S.x :=
     lt_of_le_of_ne (mul_nonneg (mul_nonneg (abs_nonneg _) (rms_nonneg _)) (rms_nonneg _)) (by
       rw [hrbp]
       exact hr'.symm)
   have hbi : S.bp θ0 0 i = A * w i := congrFun hbp i
   have hstep : ∀ a, S.step (xstar 1) θ0 (.inl (i, a)) =
-      -S.c (0, .mu) * (s * S.dn (w i / ρ * (S.x a / rms S.x))) := by
+      -S.c (0, .mu) * (s * S.dnK (w i / ρ * (S.x a / rms S.x))) := by
     intro a
     rw [S.step_in hS, ← hℓ, xstar_zero_mu 1, Real.rpow_zero, mul_one, dir_div _ hpos, hbi, hrbp,
       arg_eq hsgn hl0 hA0.ne' hρ hrx, hdn]
-  have hsum : ∑ a, S.step (xstar 1) θ0 (.inl (i, a)) * S.x a = -s * S.lam1 (w i / ρ) := by
-    rw [lam1_eq S hS, mul_assoc, Finset.mul_sum, Finset.mul_sum, Finset.mul_sum]
+  have hsum : ∑ a, S.step (xstar 1) θ0 (.inl (i, a)) * S.x a = -s * S.lamK (w i / ρ) := by
+    rw [lamK_eq S hS, mul_assoc, Finset.mul_sum, Finset.mul_sum, Finset.mul_sum]
     refine Finset.sum_congr rfl fun a _ => ?_
     rw [hstep a]
     field_simp
@@ -227,7 +95,7 @@ lemma f1_sub_f0 (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
     (hℓ : deriv S.ℓ (S.f0 (xstar 1) z) ≠ 0) (hr : rms (S.φ ∘ S.hInit (xstar 1) z 0) ≠ 0) :
     S.f1 (xstar 1) z - S.f0 (xstar 1) z = S.c (Fin.last 1, .sigma) * S.coh (xstar 1) z -
       S.c (Fin.last 1, .mu) * Real.sign (deriv S.ℓ (S.f0 (xstar 1) z)) *
-        ((∑ j, S.dn (S.φ (S.hInit (xstar 1) z 0 j) / rms (S.φ ∘ S.hInit (xstar 1) z 0)) *
+        ((∑ j, S.dnK (S.φ (S.hInit (xstar 1) z 0 j) / rms (S.φ ∘ S.hInit (xstar 1) z 0)) *
           S.φ (S.hStep (xstar 1) z 0 j)) / n) := by
   set θ0 := S.init (xstar 1) z with hθ0
   set ℓ0 := deriv S.ℓ (S.f0 (xstar 1) z) with hℓ0
@@ -237,14 +105,14 @@ lemma f1_sub_f0 (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
   have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
   have hr0 : 0 < r := lt_of_le_of_ne (rms_nonneg _) hr.symm
   have hl0 : |ℓ0| ≠ 0 := abs_ne_zero.2 hℓ
-  have hdn : ∀ u, S.opt.dir S.ε₀ 1 (s * u) = s * S.dn u := by
+  have hdn : ∀ u, S.opt.dir S.ε₀ 1 (s * u) = s * S.dnK u := by
     intro u
     rcases hs1 with h | h
-    · simp [h, Setup.dn]
+    · simp [h, Setup.dnK]
     · rw [h, neg_one_mul, neg_one_mul]
-      exact dn_odd S u
+      exact dnK_odd S u
   have hstep : ∀ j, S.step (xstar 1) θ0 (.inr (.inr j)) =
-      -S.c (Fin.last 1, .mu) * (n : ℝ) ^ (-1 : ℝ) * (s * S.dn (S.φ (S.hInit (xstar 1) z 0 j) / r)) := by
+      -S.c (Fin.last 1, .mu) * (n : ℝ) ^ (-1 : ℝ) * (s * S.dnK (S.φ (S.hInit (xstar 1) z 0 j) / r)) := by
     intro j
     have hpos : 0 < |ℓ0| * r := mul_pos (abs_pos.2 hℓ) hr0
     have hstep := S.step_out hS (xstar 1) θ0 j
@@ -258,7 +126,7 @@ lemma f1_sub_f0 (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
     rw [hstep]
     ring
   have hsum : ∑ j, S.step (xstar 1) θ0 (.inr (.inr j)) * S.φ (S.hStep (xstar 1) z 0 j) =
-      -(S.c (Fin.last 1, .mu) * s) * ((∑ j, S.dn (S.φ (S.hInit (xstar 1) z 0 j) / r) *
+      -(S.c (Fin.last 1, .mu) * s) * ((∑ j, S.dnK (S.φ (S.hInit (xstar 1) z 0 j) / r) *
         S.φ (S.hStep (xstar 1) z 0 j)) / n) := by
     simp only [hstep, Real.rpow_neg_one, Finset.sum_div, Finset.mul_sum]
     refine Finset.sum_congr rfl fun j _ => ?_

@@ -81,11 +81,11 @@ variable {d : ℕ} (S : Setup 1 d)
 /-- One constant bounding every Lipschitz constant and linear-growth constant of φ, Λ and the step direction. -/
 lemma lip_const (hS : Hyp S) : ∃ M : ℝ, 0 ≤ M ∧
     (∀ x y, |S.φ x - S.φ y| ≤ M * |x - y|) ∧ (∀ x, |S.φ x| ≤ M * |x|) ∧
-    (∀ x y, |S.lam1 x - S.lam1 y| ≤ M * |x - y|) ∧ (∀ x, |S.lam1 x| ≤ M * |x|) ∧
-    (∀ x y, |S.dn x - S.dn y| ≤ M * |x - y|) ∧ (∀ x, |S.dn x| ≤ M * |x|) := by
+    (∀ x y, |S.lamK x - S.lamK y| ≤ M * |x - y|) ∧ (∀ x, |S.lamK x| ≤ M * |x|) ∧
+    (∀ x y, |S.dnK x - S.dnK y| ≤ M * |x - y|) ∧ (∀ x, |S.dnK x| ≤ M * |x|) := by
   obtain ⟨K₁, h₁⟩ := hS.lip
-  obtain ⟨K₂, h₂⟩ := lam1_lip S hS
-  obtain ⟨K₃, h₃⟩ := dn_lip S hS
+  obtain ⟨K₂, h₂⟩ := lamK_lip S hS
+  obtain ⟨K₃, h₃⟩ := dnK_lip S hS
   have hd : ∀ {g : ℝ → ℝ} {K : NNReal}, LipschitzWith K g → ∀ x y, |g x - g y| ≤ K * |x - y| := fun hg x y => by
     simpa [Real.dist_eq] using hg.dist_le_mul x y
   have e₁ : (K₁ : ℝ) ≤ K₁ + K₂ + K₃ := by linarith [K₂.coe_nonneg, K₃.coe_nonneg]
@@ -96,32 +96,32 @@ lemma lip_const (hS : Hyp S) : ∃ M : ℝ, 0 ≤ M ∧
   refine ⟨K₁ + K₂ + K₃, by positivity, fun x y => (hd h₁ x y).trans (up e₁ _ (abs_nonneg _)),
     fun x => (abs_le_of_lip h₁ hS.odd.map_zero x).trans (up e₁ _ (abs_nonneg _)),
     fun x y => (hd h₂ x y).trans (up e₂ _ (abs_nonneg _)),
-    fun x => (abs_le_of_lip h₂ (lam1_odd S hS).map_zero x).trans (up e₂ _ (abs_nonneg _)),
+    fun x => (abs_le_of_lip h₂ (lamK_odd S hS).map_zero x).trans (up e₂ _ (abs_nonneg _)),
     fun x y => (hd h₃ x y).trans (up e₃ _ (abs_nonneg _)),
-    fun x => (abs_le_of_lip h₃ (dn_odd S).map_zero x).trans (up e₃ _ (abs_nonneg _))⟩
+    fun x => (abs_le_of_lip h₃ (dnK_odd S).map_zero x).trans (up e₃ _ (abs_nonneg _))⟩
 
-lemma lin_hRow (hS : Hyp S) : Lin (hRow S) :=
-  ⟨hRow_cont S, S.c (0, .sigma) * ∑ a, |S.x a|,
-    mul_nonneg (hS.consts (0, .sigma)).le (Finset.sum_nonneg fun _ _ => abs_nonneg _), abs_hRow_le S hS⟩
+lemma lin_hRow (hS : Hyp S) : Lin (hRowK S) :=
+  ⟨hRowK_cont S, S.c (0, .sigma) * ∑ a, |S.x a|,
+    mul_nonneg (hS.consts (0, .sigma)).le (Finset.sum_nonneg fun _ _ => abs_nonneg _), abs_hRowK_le S hS⟩
 
 lemma lin_bRow (hS : Hyp S) : Lin (bRow S) := by
   obtain ⟨L, hL, -, hφ'⟩ := phi_bounds S hS
   refine ⟨bRow_cont S hS, L, hL, fun r => ?_⟩
   rw [bRow, abs_mul]
-  calc |r (Fin.last d)| * |deriv S.φ (hRow S r)| ≤ ‖r‖ * L :=
+  calc |r (Fin.last d)| * |deriv S.φ (hRowK S r)| ≤ ‖r‖ * L :=
         mul_le_mul (by simpa using norm_le_pi_norm r (Fin.last d)) (hφ' _) (abs_nonneg _) (norm_nonneg _)
     _ = _ := by ring
 
-lemma lin_phiRow (hS : Hyp S) : Lin fun r => S.φ (hRow S r) := by
+lemma lin_phiRow (hS : Hyp S) : Lin fun r => S.φ (hRowK S r) := by
   obtain ⟨L, hL, hφ, -⟩ := phi_bounds S hS
   exact (lin_hRow S hS).comp hS.smooth.continuous hL hφ
 
 /-- The shifted first pre-activation of a row: the row's step is `h - σ Λ(τ b)` for σ = sign ℓ'(f₀). -/
-def hShift (σ τ : ℝ) (r : Fin (d + 1) → ℝ) : ℝ := hRow S r - σ * S.lam1 (τ * bRow S r)
+def hShift (σ τ : ℝ) (r : Fin (d + 1) → ℝ) : ℝ := hRowK S r - σ * S.lamK (τ * bRow S r)
 
 lemma lin_hShift (hS : Hyp S) (σ τ : ℝ) : Lin (hShift S σ τ) := by
   obtain ⟨M, hM, -, -, -, hΛ, -, -⟩ := lip_const S hS
-  obtain ⟨K, hK⟩ := lam1_lip S hS
+  obtain ⟨K, hK⟩ := lamK_lip S hS
   have := ((lin_bRow S hS).const_mul τ).comp hK.continuous hM hΛ
   exact (lin_hRow S hS).sub (this.const_mul σ)
 
@@ -131,21 +131,21 @@ lemma lin_phiShift (hS : Hyp S) (σ τ : ℝ) : Lin fun r => S.φ (hShift S σ �
 
 /-- The coherence summand Z_out (φ(h') - φ(h)) at the parameter θ = (1/ρ, ·). -/
 def psiC (σ : ℝ) (θ : Fin 2 → ℝ) (r : Fin (d + 1) → ℝ) : ℝ :=
-  r (Fin.last d) * (S.φ (hShift S σ (θ 0) r) - S.φ (hRow S r))
+  r (Fin.last d) * (S.φ (hShift S σ (θ 0) r) - S.φ (hRowK S r))
 
 /-- The readout-update summand dn(φ(h)/r) φ(h') at the parameter θ = (1/ρ, 1/r). -/
 def psiT (σ : ℝ) (θ : Fin 2 → ℝ) (r : Fin (d + 1) → ℝ) : ℝ :=
-  S.dn (θ 1 * S.φ (hRow S r)) * S.φ (hShift S σ (θ 0) r)
+  S.dnK (θ 1 * S.φ (hRowK S r)) * S.φ (hShift S σ (θ 0) r)
 
-lemma hShift_diff {M : ℝ} (hΛ : ∀ x y, |S.lam1 x - S.lam1 y| ≤ M * |x - y|) {σ : ℝ} (hσ : |σ| ≤ 1)
+lemma hShift_diff {M : ℝ} (hΛ : ∀ x y, |S.lamK x - S.lamK y| ≤ M * |x - y|) {σ : ℝ} (hσ : |σ| ≤ 1)
     (τ τ' : ℝ) (r : Fin (d + 1) → ℝ) : |hShift S σ τ r - hShift S σ τ' r| ≤ M * |τ - τ'| * |bRow S r| := by
   have h := hΛ (τ * bRow S r) (τ' * bRow S r)
   rw [← sub_mul, abs_mul, ← mul_assoc] at h
-  have e : hShift S σ τ r - hShift S σ τ' r = -(σ * (S.lam1 (τ * bRow S r) - S.lam1 (τ' * bRow S r))) := by
+  have e : hShift S σ τ r - hShift S σ τ' r = -(σ * (S.lamK (τ * bRow S r) - S.lamK (τ' * bRow S r))) := by
     simp only [hShift]
     ring
   rw [e, abs_neg, abs_mul]
-  calc |σ| * |S.lam1 (τ * bRow S r) - S.lam1 (τ' * bRow S r)| ≤ 1 * (M * |τ - τ'| * |bRow S r|) :=
+  calc |σ| * |S.lamK (τ * bRow S r) - S.lamK (τ' * bRow S r)| ≤ 1 * (M * |τ - τ'| * |bRow S r|) :=
         mul_le_mul hσ h (abs_nonneg _) zero_le_one
     _ = _ := one_mul _
 
@@ -176,38 +176,38 @@ lemma psiT_lip (hS : Hyp S) {σ : ℝ} (hσ : |σ| ≤ 1) (θs : Fin 2 → ℝ) 
       ‖θ - θs‖ ≤ 1 → |psiT S σ θ r - psiT S σ θs r| ≤ ‖θ - θs‖ * K r := by
   obtain ⟨M, hM, hφ, hφ0, hΛ, hΛ0, hd, hd0⟩ := lip_const S hS
   set c : ℝ := |θs 0| + |θs 1| + 1 with hc
-  refine ⟨fun r => M ^ 2 * (|S.φ (hRow S r)| * |hRow S r|) + M ^ 3 * c * (|S.φ (hRow S r)| * |bRow S r|),
+  refine ⟨fun r => M ^ 2 * (|S.φ (hRowK S r)| * |hRowK S r|) + M ^ 3 * c * (|S.φ (hRowK S r)| * |bRow S r|),
     ((lin_phiRow S hS).abs.memLp_mul (lin_hRow S hS).abs).const_mul (M ^ 2) |>.add
       (((lin_phiRow S hS).abs.memLp_mul (lin_bRow S hS).abs).const_mul (M ^ 3 * c)), fun θ r hδ => ?_⟩
   set δ := ‖θ - θs‖ with hδdef
   have h0 : |θ 0 - θs 0| ≤ δ := by simpa using norm_le_pi_norm (θ - θs) 0
   have h1 : |θ 1 - θs 1| ≤ δ := by simpa using norm_le_pi_norm (θ - θs) 1
-  set a := S.φ (hRow S r) with ha
+  set a := S.φ (hRowK S r) with ha
   set P := hShift S σ (θ 0) r
   set Ps := hShift S σ (θs 0) r
   have hθ0 : |θ 0| ≤ |θs 0| + 1 := by
     have := abs_sub_abs_le_abs_sub (θ 0) (θs 0)
     linarith
-  have hP : |P| ≤ |hRow S r| + M * (|θs 0| + 1) * |bRow S r| := by
-    have e : P = hRow S r - σ * S.lam1 (θ 0 * bRow S r) := rfl
-    have hl : |σ * S.lam1 (θ 0 * bRow S r)| ≤ M * (|θs 0| + 1) * |bRow S r| := by
+  have hP : |P| ≤ |hRowK S r| + M * (|θs 0| + 1) * |bRow S r| := by
+    have e : P = hRowK S r - σ * S.lamK (θ 0 * bRow S r) := rfl
+    have hl : |σ * S.lamK (θ 0 * bRow S r)| ≤ M * (|θs 0| + 1) * |bRow S r| := by
       rw [abs_mul]
-      calc |σ| * |S.lam1 (θ 0 * bRow S r)| ≤ 1 * (M * |θ 0 * bRow S r|) :=
+      calc |σ| * |S.lamK (θ 0 * bRow S r)| ≤ 1 * (M * |θ 0 * bRow S r|) :=
             mul_le_mul hσ (hΛ0 _) (abs_nonneg _) zero_le_one
         _ = M * (|θ 0| * |bRow S r|) := by rw [one_mul, abs_mul]
         _ ≤ M * ((|θs 0| + 1) * |bRow S r|) := by gcongr
         _ = _ := by ring
-    calc |P| = |hRow S r - σ * S.lam1 (θ 0 * bRow S r)| := by rw [e]
-      _ ≤ |hRow S r| + |σ * S.lam1 (θ 0 * bRow S r)| := abs_sub _ _
+    calc |P| = |hRowK S r - σ * S.lamK (θ 0 * bRow S r)| := by rw [e]
+      _ ≤ |hRowK S r| + |σ * S.lamK (θ 0 * bRow S r)| := abs_sub _ _
       _ ≤ _ := by linarith
-  have hA : |S.dn (θ 1 * a) - S.dn (θs 1 * a)| ≤ M * δ * |a| := by
+  have hA : |S.dnK (θ 1 * a) - S.dnK (θs 1 * a)| ≤ M * δ * |a| := by
     refine (hd _ _).trans ?_
     rw [← sub_mul, abs_mul]
     calc M * (|θ 1 - θs 1| * |a|) ≤ M * (δ * |a|) := by gcongr
       _ = _ := by ring
-  have hB : |S.φ P| ≤ M * (|hRow S r| + M * (|θs 0| + 1) * |bRow S r|) :=
+  have hB : |S.φ P| ≤ M * (|hRowK S r| + M * (|θs 0| + 1) * |bRow S r|) :=
     (hφ0 P).trans (mul_le_mul_of_nonneg_left hP hM)
-  have hC : |S.dn (θs 1 * a)| ≤ M * (|θs 1| * |a|) := by
+  have hC : |S.dnK (θs 1 * a)| ≤ M * (|θs 1| * |a|) := by
     refine (hd0 _).trans ?_
     rw [abs_mul]
   have hD : |S.φ P - S.φ Ps| ≤ M * (M * δ * |bRow S r|) := by
@@ -215,18 +215,18 @@ lemma psiT_lip (hS : Hyp S) {σ : ℝ} (hσ : |σ| ≤ 1) (θs : Fin 2 → ℝ) 
     refine (hShift_diff S hΛ hσ _ _ r).trans ?_
     gcongr
   have key : psiT S σ θ r - psiT S σ θs r =
-      (S.dn (θ 1 * a) - S.dn (θs 1 * a)) * S.φ P + S.dn (θs 1 * a) * (S.φ P - S.φ Ps) := by
+      (S.dnK (θ 1 * a) - S.dnK (θs 1 * a)) * S.φ P + S.dnK (θs 1 * a) * (S.φ P - S.φ Ps) := by
     simp only [psiT, ha]
     ring
   rw [key]
-  calc |(S.dn (θ 1 * a) - S.dn (θs 1 * a)) * S.φ P + S.dn (θs 1 * a) * (S.φ P - S.φ Ps)|
-      ≤ |S.dn (θ 1 * a) - S.dn (θs 1 * a)| * |S.φ P| + |S.dn (θs 1 * a)| * |S.φ P - S.φ Ps| := by
+  calc |(S.dnK (θ 1 * a) - S.dnK (θs 1 * a)) * S.φ P + S.dnK (θs 1 * a) * (S.φ P - S.φ Ps)|
+      ≤ |S.dnK (θ 1 * a) - S.dnK (θs 1 * a)| * |S.φ P| + |S.dnK (θs 1 * a)| * |S.φ P - S.φ Ps| := by
         refine (abs_add_le _ _).trans ?_
         rw [abs_mul, abs_mul]
-    _ ≤ M * δ * |a| * (M * (|hRow S r| + M * (|θs 0| + 1) * |bRow S r|)) +
+    _ ≤ M * δ * |a| * (M * (|hRowK S r| + M * (|θs 0| + 1) * |bRow S r|)) +
           M * (|θs 1| * |a|) * (M * (M * δ * |bRow S r|)) := by
         gcongr
-    _ = δ * (M ^ 2 * (|a| * |hRow S r|) + M ^ 3 * c * (|a| * |bRow S r|)) := by
+    _ = δ * (M ^ 2 * (|a| * |hRowK S r|) + M ^ 3 * c * (|a| * |bRow S r|)) := by
         rw [hc]
         ring
 
@@ -235,7 +235,7 @@ lemma memLp_psiC (hS : Hyp S) (σ : ℝ) (θ : Fin 2 → ℝ) : MemLp (psiC S σ
 
 lemma memLp_psiT (hS : Hyp S) (σ : ℝ) (θ : Fin 2 → ℝ) : MemLp (psiT S σ θ) 2 (stdPi (d + 1)) := by
   obtain ⟨M, hM, -, -, -, -, -, hd0⟩ := lip_const S hS
-  obtain ⟨K, hK⟩ := dn_lip S hS
+  obtain ⟨K, hK⟩ := dnK_lip S hS
   exact (((lin_phiRow S hS).const_mul (θ 1)).comp hK.continuous hM hd0).memLp_mul
     (lin_phiShift S hS σ (θ 0))
 
@@ -249,11 +249,11 @@ variable {d : ℕ} (S : Setup 1 d)
 
 /-- The scales (1/ρ, 1/r) of a sample of rows: ρ = rms of the backprop entries, r = rms φ(h). -/
 def parOf {n : ℕ} (E : Fin n → Fin (d + 1) → ℝ) : Fin 2 → ℝ :=
-  ![1 / rms fun i => bRow S (E i), 1 / rms fun i => S.φ (hRow S (E i))]
+  ![1 / rms fun i => bRow S (E i), 1 / rms fun i => S.φ (hRowK S (E i))]
 
 /-- The limits of the scales. -/
 def parStar : Fin 2 → ℝ :=
-  ![1 / Real.sqrt (∫ r, bRow S r ^ 2 ∂(stdPi (d + 1))), 1 / Real.sqrt (∫ r, S.φ (hRow S r) ^ 2 ∂(stdPi (d + 1)))]
+  ![1 / Real.sqrt (∫ r, bRow S r ^ 2 ∂(stdPi (d + 1))), 1 / Real.sqrt (∫ r, S.φ (hRowK S r) ^ 2 ∂(stdPi (d + 1)))]
 
 lemma cvP_par (hS : Hyp S) :
     ∀ a, CvP (fun n => Limits.weightLaw n (d + 1)) (fun _ E => parOf S E a) (parStar S a) := by
@@ -261,8 +261,8 @@ lemma cvP_par (hS : Hyp S) :
   fin_cases a
   · exact ((lln_memLp (memLp_b S hS 2)).sqrt).comp (fun x => 1 / x)
       (continuousAt_const.div continuousAt_id (Real.sqrt_pos.2 (b_pos S hS)).ne')
-  · exact ((lln_memLp (memLp_phi S hS 2)).sqrt).comp (fun x => 1 / x)
-      (continuousAt_const.div continuousAt_id (Real.sqrt_pos.2 (phi_pos S hS)).ne')
+  · exact ((lln_memLp (memLp_phi_hRowK S hS 2)).sqrt).comp (fun x => 1 / x)
+      (continuousAt_const.div continuousAt_id (Real.sqrt_pos.2 (phi_hRowK_pos S hS)).ne')
 
 /-- The row average with the random scales converges to its limit at the limit scales. -/
 lemma cvP_rowParam (hS : Hyp S) {G : (Fin 2 → ℝ) → (Fin (d + 1) → ℝ) → ℝ} {K : (Fin (d + 1) → ℝ) → ℝ}
@@ -301,34 +301,34 @@ variable {d : ℕ} (S : Setup 1 d)
 /-- Termwise sign of the coherence summand: it has the sign -σ, strictly when v ≠ 0 and φ'(h) ≠ 0. -/
 lemma sigma_psiC_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) {θ : Fin 2 → ℝ} (hθ : 0 < θ 0)
     (r : Fin (d + 1) → ℝ) :
-    σ * psiC S σ θ r ≤ 0 ∧ (r (Fin.last d) ≠ 0 → deriv S.φ (hRow S r) ≠ 0 → σ * psiC S σ θ r < 0) := by
+    σ * psiC S σ θ r ≤ 0 ∧ (r (Fin.last d) ≠ 0 → deriv S.φ (hRowK S r) ≠ 0 → σ * psiC S σ θ r < 0) := by
   set v := r (Fin.last d) with hv
-  set h := hRow S r with hh
+  set h := hRowK S r with hh
   set q := deriv S.φ h with hq
   have hq0 : 0 ≤ q := hS.mono.monotone.deriv_nonneg
-  have hΛ0 : S.lam1 0 = 0 := (lam1_odd S hS).map_zero
-  have hΛm := (lam1_strictMono S hS)
+  have hΛ0 : S.lamK 0 = 0 := (lamK_odd S hS).map_zero
+  have hΛm := (lamK_strictMono S hS)
   have hb : bRow S r = v * q := rfl
   have strict : v ≠ 0 → q ≠ 0 → σ * psiC S σ θ r < 0 := by
     intro hv0 hq1
     have hq2 : 0 < q := lt_of_le_of_ne hq0 (Ne.symm hq1)
-    have e : σ * psiC S σ θ r = σ * (v * (S.φ (h - σ * S.lam1 (θ 0 * (v * q))) - S.φ h)) := by
+    have e : σ * psiC S σ θ r = σ * (v * (S.φ (h - σ * S.lamK (θ 0 * (v * q))) - S.φ h)) := by
       simp only [psiC, hShift, hb, ← hv, ← hh]
     rw [e]
     rcases lt_or_gt_of_ne hv0 with hvn | hvp
-    · have hX : S.lam1 (θ 0 * (v * q)) < 0 :=
+    · have hX : S.lamK (θ 0 * (v * q)) < 0 :=
         hΛ0 ▸ hΛm (mul_neg_of_pos_of_neg hθ (mul_neg_of_neg_of_pos hvn hq2))
       rcases hσ with rfl | rfl
-      · have := hS.mono (show h < h - 1 * S.lam1 (θ 0 * (v * q)) by linarith)
+      · have := hS.mono (show h < h - 1 * S.lamK (θ 0 * (v * q)) by linarith)
         nlinarith
-      · have := hS.mono (show h - -1 * S.lam1 (θ 0 * (v * q)) < h by linarith)
+      · have := hS.mono (show h - -1 * S.lamK (θ 0 * (v * q)) < h by linarith)
         nlinarith
-    · have hX : 0 < S.lam1 (θ 0 * (v * q)) :=
+    · have hX : 0 < S.lamK (θ 0 * (v * q)) :=
         hΛ0 ▸ hΛm (mul_pos hθ (mul_pos hvp hq2))
       rcases hσ with rfl | rfl
-      · have := hS.mono (show h - 1 * S.lam1 (θ 0 * (v * q)) < h by linarith)
+      · have := hS.mono (show h - 1 * S.lamK (θ 0 * (v * q)) < h by linarith)
         nlinarith
-      · have := hS.mono (show h < h - -1 * S.lam1 (θ 0 * (v * q)) by linarith)
+      · have := hS.mono (show h < h - -1 * S.lamK (θ 0 * (v * q)) by linarith)
         nlinarith
   refine ⟨?_, strict⟩
   by_cases h0 : v ≠ 0 ∧ q ≠ 0
@@ -341,7 +341,7 @@ lemma sigma_psiC_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) {θ : Fi
     simp [this]
 
 lemma parStar_pos (hS : Hyp S) : 0 < parStar S 0 ∧ 0 < parStar S 1 :=
-  ⟨one_div_pos.2 (Real.sqrt_pos.2 (b_pos S hS)), one_div_pos.2 (Real.sqrt_pos.2 (phi_pos S hS))⟩
+  ⟨one_div_pos.2 (Real.sqrt_pos.2 (b_pos S hS)), one_div_pos.2 (Real.sqrt_pos.2 (phi_hRowK_pos S hS))⟩
 
 /-- An almost surely nonzero nonnegative integrable function has a positive integral. -/
 private lemma integral_pos_of_ae {f : (Fin (d + 1) → ℝ) → ℝ} (hf : ∀ r, 0 ≤ f r)
@@ -360,52 +360,27 @@ lemma sigma_integral_psiC_neg (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1)
   have hpos : 0 < ∫ r, -(σ * psiC S σ (parStar S) r) ∂(stdPi (d + 1)) := by
     refine integral_pos_of_ae (fun r => by linarith [(sigma_psiC_neg S hS hσ hθ r).1])
       (hint.const_mul σ).neg ?_
-    refine ae_iff.2 <| measure_mono_null (t := {r | r (Fin.last d) = 0} ∪ {r | hRow S r ∈ {y | deriv S.φ y = 0}})
-      (fun r hr => ?_) (measure_union_null vRow_null (hRow_null S hS hS.derivNull))
+    refine ae_iff.2 <| measure_mono_null (t := {r | r (Fin.last d) = 0} ∪ {r | hRowK S r ∈ {y | deriv S.φ y = 0}})
+      (fun r hr => ?_) (measure_union_null vRow_null (hRowK_null S hS hS.derivNull))
     by_contra hc
     simp only [Set.mem_union, Set.mem_ofPred_eq, not_or] at hc
     exact hr (neg_ne_zero.2 ((sigma_psiC_neg S hS hσ hθ r).2 hc.1 hc.2).ne)
   rw [integral_neg, integral_const_mul] at hpos
   linarith
 
-/-- The sign flip of a row's readout entry. -/
-def flipLast (r : Fin (d + 1) → ℝ) : Fin (d + 1) → ℝ := Function.update r (Fin.last d) (-r (Fin.last d))
-
-lemma flipLast_mp : MeasurePreserving (flipLast (d := d)) (stdPi (d + 1)) (stdPi (d + 1)) := by
-  have h : (flipLast (d := d)) = fun a i => (fun i (x : ℝ) => if i = Fin.last d then -x else x) i (a i) := by
-    funext r i
-    by_cases hi : i = Fin.last d
-    · subst hi
-      simp [flipLast]
-    · simp [flipLast, hi]
-  rw [h]
-  unfold stdPi
-  refine measurePreserving_pi (fun _ : Fin (d + 1) => gaussianReal 0 1) (fun _ : Fin (d + 1) => gaussianReal 0 1)
-    (f := fun i (x : ℝ) => if i = Fin.last d then -x else x) fun i => ?_
-  by_cases hi : i = Fin.last d
-  · simp only [hi, ite_true]
-    exact ⟨measurable_neg, by simpa using gaussianReal_map_neg (μ := 0) (v := 1)⟩
-  · simp only [hi, ite_false]
-    exact MeasurePreserving.id (gaussianReal 0 1)
-
-lemma hRow_flip (r : Fin (d + 1) → ℝ) : hRow S (flipLast r) = hRow S r := by
-  unfold hRow
-  refine congrArg _ (Finset.sum_congr rfl fun a _ => ?_)
-  rw [flipLast, Function.update_of_ne (Fin.castSucc_lt_last a).ne]
-
 lemma bRow_flip (r : Fin (d + 1) → ℝ) : bRow S (flipLast r) = -bRow S r := by
   unfold bRow
-  rw [hRow_flip]
+  rw [hRowK_flip]
   simp [flipLast]
 
 /-- The oddness step: the readout's update direction against a symmetric pair of new activations. -/
 lemma dn_mul_pair_nonneg (hS : Hyp S) {τ : ℝ} (hτ : 0 < τ) (h u : ℝ) :
-    0 ≤ S.dn (τ * S.φ h) * (S.φ (h - u) + S.φ (h + u)) := by
-  have hdn0 : S.dn 0 = 0 := (dn_odd S).map_zero
+    0 ≤ S.dnK (τ * S.φ h) * (S.φ (h - u) + S.φ (h + u)) := by
+  have hdn0 : S.dnK 0 = 0 := (dnK_odd S).map_zero
   have hφ0 : S.φ 0 = 0 := hS.odd.map_zero
   rcases lt_trichotomy h 0 with hh | hh | hh
   · have hφ : S.φ h < 0 := hφ0 ▸ hS.mono hh
-    have hd : S.dn (τ * S.φ h) < 0 := hdn0 ▸ dn_strictMono S hS (mul_neg_of_pos_of_neg hτ hφ)
+    have hd : S.dnK (τ * S.φ h) < 0 := hdn0 ▸ dnK_strictMono S hS (mul_neg_of_pos_of_neg hτ hφ)
     have hp := odd_mono_pair_pos hS.mono hS.odd (neg_pos.2 hh) u
     have e1 : S.φ (-h + u) = -S.φ (h - u) := by
       rw [← hS.odd (h - u)]
@@ -418,7 +393,7 @@ lemma dn_mul_pair_nonneg (hS : Hyp S) {τ : ℝ} (hτ : 0 < τ) (h u : ℝ) :
   · subst hh
     simp [hφ0, hdn0]
   · have hφ : 0 < S.φ h := hφ0 ▸ hS.mono hh
-    have hd : 0 < S.dn (τ * S.φ h) := hdn0 ▸ dn_strictMono S hS (mul_pos hτ hφ)
+    have hd : 0 < S.dnK (τ * S.φ h) := hdn0 ▸ dnK_strictMono S hS (mul_pos hτ hφ)
     have hp := odd_mono_pair_pos hS.mono hS.odd hh u
     exact (mul_pos hd (by linarith)).le
 
@@ -437,13 +412,13 @@ lemma integral_psiT_nonneg (hS : Hyp S) {σ : ℝ} (hθ : 0 < parStar S 1) :
       _ = _ := by rw [flipLast_mp.map_eq]
   have hnn : 0 ≤ ∫ r, (F r + F (flipLast r)) ∂(stdPi (d + 1)) := by
     refine integral_nonneg fun r => ?_
-    have e : F r + F (flipLast r) = S.dn (parStar S 1 * S.φ (hRow S r)) *
-        (S.φ (hRow S r - σ * S.lam1 (parStar S 0 * bRow S r)) +
-          S.φ (hRow S r + σ * S.lam1 (parStar S 0 * bRow S r))) := by
-      have hl : S.lam1 (parStar S 0 * -bRow S r) = -S.lam1 (parStar S 0 * bRow S r) := by
+    have e : F r + F (flipLast r) = S.dnK (parStar S 1 * S.φ (hRowK S r)) *
+        (S.φ (hRowK S r - σ * S.lamK (parStar S 0 * bRow S r)) +
+          S.φ (hRowK S r + σ * S.lamK (parStar S 0 * bRow S r))) := by
+      have hl : S.lamK (parStar S 0 * -bRow S r) = -S.lamK (parStar S 0 * bRow S r) := by
         rw [mul_neg]
-        exact lam1_odd S hS _
-      simp only [hF, psiT, hShift, hRow_flip, bRow_flip, hl]
+        exact lamK_odd S hS _
+      simp only [hF, psiT, hShift, hRowK_flip, bRow_flip, hl]
       ring_nf
     rw [e]
     exact dn_mul_pair_nonneg S hS hθ _ _
@@ -470,12 +445,12 @@ lemma rms_bRow {n : ℕ} (z : Par 1 d n → ℝ) :
   simp only [bRow_rowsOf]
 
 lemma rms_phiRow {n : ℕ} (z : Par 1 d n → ℝ) :
-    rms (S.φ ∘ S.hInit (xstar 1) z 0) = rms fun i => S.φ (hRow S (rowsOf z i)) := by
+    rms (S.φ ∘ S.hInit (xstar 1) z 0) = rms fun i => S.φ (hRowK S (rowsOf z i)) := by
   simp only [Function.comp_def, hInit_row S _ (xstar_zero_sigma 1)]
 
 lemma hShift_rowsOf {n : ℕ} (z : Par 1 d n → ℝ) (σ : ℝ) (i : Fin n) :
     hShift S σ (parOf S (rowsOf z) 0) (rowsOf z i) = S.hInit (xstar 1) z 0 i -
-      σ * S.lam1 (z (.inr (.inr i)) * deriv S.φ (S.hInit (xstar 1) z 0 i) /
+      σ * S.lamK (z (.inr (.inr i)) * deriv S.φ (S.hInit (xstar 1) z 0 i) /
         rms fun j => z (.inr (.inr j)) * deriv S.φ (S.hInit (xstar 1) z 0 j)) := by
   rw [hShift, rms_bRow, ← bRow_rowsOf, hInit_row S _ (xstar_zero_sigma 1)]
   simp [parOf, div_eq_inv_mul]

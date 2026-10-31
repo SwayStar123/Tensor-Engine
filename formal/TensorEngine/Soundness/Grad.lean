@@ -415,7 +415,8 @@ lemma step_in (hS : Hyp S) (p : Coord k → ℝ) {n : ℕ} (θ : Par k d n → �
   rw [step, layer_inl, S.layerRms_grad_in hS, S.grad_eq hS]
   rfl
 
-private lemma step_hid (hS : Hyp S) (p : Coord k → ℝ) {n : ℕ} (θ : Par k d n → ℝ) (m : Fin (k - 1))
+/-- The hidden weight's step entry, with its gradient and the gradient's RMS written out. -/
+lemma step_hid (hS : Hyp S) (p : Coord k → ℝ) {n : ℕ} (θ : Par k d n → ℝ) (m : Fin (k - 1))
     (i j : Fin n) :
     S.step p θ (.inr (.inl (m, i, j))) = -(S.c (hidL m, .mu) * (n : ℝ) ^ p (hidL m, .mu)) *
       S.opt.dir S.ε₀ (|deriv S.ℓ (S.out θ θ 0)| * rms (S.bp θ (m.val + 1)) * rms (S.φ ∘ S.pre θ θ m.val))

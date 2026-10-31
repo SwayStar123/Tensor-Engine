@@ -2,7 +2,7 @@
    pre-activation misses every null set a.s. (a Gaussian block acting on a nonzero vector), so φ, φ', ℓ'(f₀) and,
    through a forward tangent pass dual to backprop, ∂f/∂h_l are nonzero a.s. -/
 import TensorEngine.Soundness.Grad
-import TensorEngine.Soundness.K1Init
+import TensorEngine.Soundness.Resp
 import TensorEngine.Soundness.Split
 
 open MeasureTheory ProbabilityTheory Filter Topology
