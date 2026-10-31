@@ -7,8 +7,10 @@ base point = init, every block with a step dW and a grown part G; the layers' sc
     the blocks' prop changes (through their init matrices, dbW_l = db_l,P) are orthogonal in expectation,
     E ms(Sum_l dbW_l) = Sum_l E ms(dbW_l) (`E_ms_Sw`), up to Monte-Carlo error, so HDEPTH's kappa is ~ 1;
   * HORTH: E <x_l, b_l> = 0 (the branch is orthogonal to the stream it is added to);
+  * `prenorm_stream_init_part_one` (alpha = 1): L E ms s^P_L stays O(1) as L grows, and grows like L for tied blocks;
   * ADAPTIVE history (grown parts chosen as sign patterns aligned with the init matrices: Adam-form entries, any gradient
-    sequence): the ratio rises to 1.1-1.25 but does not grow with L (to 32): the symmetry is sufficient, not shown necessary.
+    sequence; the first matrix's grown part Ga drives db[2] through the relu's grown-map change): the ratio rises to
+    1.1-1.25 but does not grow with L (to 32): the symmetry is sufficient, not shown necessary.
 """
 from __future__ import annotations
 
@@ -16,13 +18,14 @@ import numpy as np
 import pytest
 import torch
 
-from .prenorm_scaffolding import D, PrenormStack, lin_chg, mean_square
+from .prenorm_scaffolding import D, PrenormStack, lin_chg, loglog_slope, mean_square
 
 
-def _model(n, L, alpha, seed, mode, t=3, d0=4):
+def _model(n, L, alpha, seed, mode, t=3, d0=4, tied=False):
     """The Lean model's stream at the init base point with a history of mode 'oblivious' (all-ones steps and grown parts,
-    Adam's learning rates, t steps) or 'aligned' (adaptive grown parts). Returns the per-block pieces."""
-    net = PrenormStack(n, L, alpha, seed)
+    Adam's learning rates, t steps) or 'aligned' (adaptive grown parts). Returns the per-block pieces. ``tied``: the
+    blocks share their init matrices."""
+    net = PrenormStack(n, L, alpha, seed, tied=tied)
     W0 = net.W0
     lr = {k: v[1] for k, v in net.hp.items()}
     ones = lambda a, b: torch.ones(a, b, dtype=D)                                      # noqa: E731
@@ -33,7 +36,7 @@ def _model(n, L, alpha, seed, mode, t=3, d0=4):
     y = torch.sign(torch.randn(n, dtype=D, generator=torch.Generator().manual_seed(seed + 99)))
     out = {"W": [], "s": [], "x": [], "b": []}
     for l in range(L):
-        Wa, Wb = W0[f"W_a{l}"], W0[f"W_b{l}"]
+        Wa, Wb = W0[f"W_a{net.blk(l)}"], W0[f"W_b{net.blk(l)}"]
         u = net.norm(x)
         du = [zero, zero, zero, net.norm(x + s) - u]
         la, lb = lr["W_a"], lr["W_b"]
@@ -62,6 +65,7 @@ def _model(n, L, alpha, seed, mode, t=3, d0=4):
         out["b"].append(b)
         x, s = x + net.k * b, s + net.k * sum(db)
     out["sL"] = s
+    out["sP"] = net.k * sum(out["W"])           # `PNNet.ssP` at j = L: the stream's change through the init maps
     return out
 
 
@@ -122,3 +126,18 @@ def test_stream_change_bounded_in_depth_with_oblivious_history():
     for L in (4, 8, 16, 32):
         vals.append(np.mean([mean_square(_model(48, L, "1/2", seed, "oblivious")["sL"]) for seed in range(5)]))
     assert max(vals) < 4 * max(min(vals), 0.05), vals
+
+
+def test_stream_init_part_bounded_in_depth_at_alpha_one():
+    """`prenorm_stream_init_part_one`: L E ms s^P_L = O(1) at alpha = 1 under an oblivious history (the blocks' init-map
+    parts orthogonal), while with tied blocks (one shared init matrix: no sign symmetry per block) it grows like L, the
+    coherent sum the theorem excludes."""
+    depths = (4, 8, 16, 32)
+
+    def scaled(tied):
+        return [np.mean([L * mean_square(_model(48, L, "1", seed, "oblivious", tied=tied)["sP"]) for seed in range(8)])
+                for L in depths]
+
+    untied, tied = scaled(False), scaled(True)
+    assert loglog_slope(depths, untied) < 0.4, untied
+    assert loglog_slope(depths, tied) > 0.7, tied

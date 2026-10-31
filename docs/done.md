@@ -11,7 +11,8 @@
   Require(bound) as they are (decision B's view removed) and the differential test compares every query exactly in
   all four channels. The soundness proofs, concrete networks and real-op links are ported to four channels and
   build; the trained stacks read the stream's change through the grown maps, and the stream's init-map part at
-  alpha = 1 is bounded under the sign symmetry (`prenorm_stream_init_part_one`).
+  alpha = 1 is bounded, with the norms' change it causes, for Adam and Muon (`prenorm_stream_init_part_one`), only
+  for histories that do not depend on the blocks' last init matrices: not a theorem about gradient training.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

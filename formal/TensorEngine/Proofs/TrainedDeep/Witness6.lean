@@ -123,4 +123,15 @@ theorem witness_half_hist {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2
     (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl) (fun N l hl => hasLaw_Zb hl)
     indep_Zo hasLaw_Zo (wnet_measM _ _).toAE (fun N l hl => wnet_bsym _ _ N l hl)
 
+/-- **`prenorm_trained_half_natural`'s hypotheses HORTH and HDEPTH hold with a nonzero training history**: on the
+    frozen-gradient Adam witness the sign symmetry gives `PNHalf0` (`pnHalf_of_sym`, kappa = 1). -/
+theorem histNetH_half0 {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : 0 ≤ ε) {t : ℕ}
+    (ht : 1 ≤ t) (c : ℝ) : PNHalf0 (histNetH b1 b2 ε t c) Lb (PNEvent Lb Ze Za Zb Zo) := by
+  have H : PNBase (histNetH b1 b2 ε t c) Lb (PNEvent Lb Ze Za Zb Zo) A r muHalf (PreNorm.depth (-1/2)) :=
+    ⟨histNetH_base0 hb1 hb1' hb2 hb2' hε ht c, pnHop_of_gauss (wnet_isGauss _ _)⟩
+  obtain ⟨gE, sE, tE, gA, sA, tA, gB, sB, tB, gO, sO, tO, G⟩ := gs_of_base r_nonneg H
+  exact (pnHalf_of_sym H.toCore G ⟨(wnet_measM _ _).toAE, measurableSet_pnEvent measurable_Ze
+    (fun N l hl => measurable_Za l N) (fun N l hl => measurable_Zb l N) measurable_Zo,
+    fun N l hl => wnet_bsym _ _ N l hl⟩).toPNHalf0
+
 end TensorEngine.Rules.TrainedDeep.Witness

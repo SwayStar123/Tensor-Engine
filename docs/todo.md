@@ -369,7 +369,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit
           dimension factors; then compose with the block bound and give a nonzero growing-depth witness;
         - stream's init-map part (prop) at alpha = 1: `prenorm_stream_init_part_one` bounds it by depth^-1/2 under
-          the blocks' sign symmetry only. Open: a nondegenerate witness that the residual's depth^-1/2 is attained
+          the blocks' sign symmetry only (Adam, Muon; not the gain stacks). Open: a nondegenerate witness that the residual's depth^-1/2 is attained
           (independent last matrices), and a certificate for gradient histories;
         - engine (P0.7.4 partial; init-map / grown-map routing done). Open: derive the near-identity premise
           (`grown-map near identity`) from the residual transform; derive `ngpt_sphere_bounds_blocks`' `hcheck_c` from
