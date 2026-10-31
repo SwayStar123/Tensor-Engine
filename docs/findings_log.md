@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-31 — Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified
+
+Refines 2026-10-30. A flat full-rank update with fan_in <= fan_out spans the input space, so Muon's flat saturated
+capture branch holds whatever its row space: AdaMuon (Sign(M), `SIGN_FULL_RANK`) and an entry or column post-moment
+now get that certificate there, and rules A and B (and the depth descent) stay undetermined. A manifold's retraction
+adds a term along W of unbounded share, so a parameter on a sphere, Stiefel or a spectral ball states
+`uncertified input capture`. A graft's norm shape is not executed: its capture is the uncertified one and its damping
+rests on attainment. NorMuon's rows moment over Newton-Schulz of full row rank (fan_out <= fan_in) is deterministic
+(unit rows up to the saturated band), so its eps is a guard (`unit_row_moment`), e.g. a classifier head.
+
 ## 2026-10-30 — Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified
 
 NorMuon's and AdaMuon's eps on the root second moment of the Newton-Schulz output is a damping of its own, which
