@@ -360,24 +360,32 @@ HYPER_DEPTH_BOUND = Claim(
 RADIAL_STREAM_GRADIENT = Claim(
     name="radial_stream_gradient",
     used_by=("the multi-stream residual's mixing gradient on a stream read only through scale-invariant readers "
-             "(`copies.radial_streams`): its copy-constant part <g_k, mean X> is the radial part of the stream's "
-             "gradient, minus the later writes' terms summed over depth"),
+             "(`copies.radial_streams`; the updates' `radial_terms`: hyper_residual, residual): its transported part "
+             "<G_(l+1), A_l x_l> is minus the later writes' terms, those of the streams it continues into included"),
     statement=("Euler: a differentiable f with f(t x) = f(x) for every t > 0 has f'(x) x = 0. Telescoping: a stream "
-               "x_(m+1) = A_m x_m + w_m (A_m linear: the mixing's transport; w_m the write) whose gradient is "
-               "G_m = A_m^T G_(m+1) + R_m, every reader's part R_m orthogonal to x_m (scale-invariant readers, by "
-               "Euler) and the last stream's gradient orthogonal to it, has <G_l, x_l> = -sum_(l <= m < L) "
-               "<G_(m+1), w_m> exactly (real arithmetic). Exponent reading of one write's term sum_k c_k <g_k, s b> "
-               "over the n streams (a fixed count): write + write_grad; the depth sum's gain is `sum_gains`' (the "
-               "depth-coherence policy: independent blocks at init, aligned in training)."),
+               "x_(m+1) = A_m x_m + w_m for m < L (A_m linear: the mixing's transport, or the identity at a start op "
+               "continuing the stream into another; w_m the write, zero there) whose gradient is G_m = A_m^T "
+               "G_(m+1) + R_m, every reader's part R_m the gradient of a scale-invariant reader f_m at x_m, and G_L "
+               "that of a scale-invariant f_L, has <G_l, x_l> = -sum_(l <= m < L) <G_(m+1), w_m> for l <= L and "
+               "<G_(l+1), A_l x_l> = -sum_(l <= m < L) <G_(m+1), w_m> for l < L (real arithmetic, Euler discharging "
+               "the readers' and the boundary's parts). Exponent reading of one write's term sum_k c_k <g_k, s b> over "
+               "the n streams (a fixed count): write + write_grad, a power identity; that the n streams' terms do not "
+               "cancel, and how the terms add over depth (the rule's sum_gains, independent at init and aligned in "
+               "training), are stated, not claimed (`RADIAL_STREAM`)."),
     terms=((("write", F(1)), ("write_grad", F(1))),),
     lean_identity="""
 (∀ (d : ℕ) (f : (Fin d → ℝ) → ℝ) (x : Fin d → ℝ) (f' : (Fin d → ℝ) →L[ℝ] ℝ),
     (∀ t : ℝ, 0 < t → f (t • x) = f x) → HasFDerivAt f f' x → f' x = 0) ∧
-  ∀ (d L : ℕ) (x G R w : ℕ → Fin d → ℝ) (A : ℕ → Fin d → Fin d → ℝ),
-    (∀ m i, x (m + 1) i = ∑ j, A m i j * x m j + w m i) →
-    (∀ m j, G m j = ∑ i, A m i j * G (m + 1) i + R m j) →
-    (∀ m, ∑ j, R m j * x m j = 0) → ∑ i, G L i * x L i = 0 →
-    ∀ l, l ≤ L → ∑ i, G l i * x l i = -∑ m ∈ Finset.Ico l L, ∑ i, G (m + 1) i * w m i
+  ∀ (d L : ℕ) (x G R w : ℕ → Fin d → ℝ) (A : ℕ → Fin d → Fin d → ℝ) (f : ℕ → (Fin d → ℝ) → ℝ)
+    (f' : ℕ → (Fin d → ℝ) →L[ℝ] ℝ),
+    (∀ m, m < L → ∀ i, x (m + 1) i = ∑ j, A m i j * x m j + w m i) →
+    (∀ m, m < L → ∀ j, G m j = ∑ i, A m i j * G (m + 1) i + R m j) →
+    (∀ m, m ≤ L → ∀ t : ℝ, 0 < t → f m (t • x m) = f m (x m)) →
+    (∀ m, m ≤ L → HasFDerivAt (f m) (f' m) (x m)) →
+    (∀ m, m < L → ∀ v, f' m v = ∑ j, R m j * v j) → (∀ v, f' L v = ∑ j, G L j * v j) →
+    ∀ l, l ≤ L →
+      ∑ i, G l i * x l i = -∑ m ∈ Finset.Ico l L, ∑ i, G (m + 1) i * w m i ∧
+        (l < L → ∑ i, G (l + 1) i * ∑ j, A l i j * x l j = -∑ m ∈ Finset.Ico l L, ∑ i, G (m + 1) i * w m i)
 """,
     lean_scaling="""
 ∀ (N ω γ : ℝ), 0 < N →

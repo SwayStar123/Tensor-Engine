@@ -28,11 +28,16 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
 
 RADIAL_STREAM = Stated(
     "radial stream gradient",
-    "on a stream read only through scale-invariant readers (`copies.radial_streams`) the gradient's part along the "
-    "stream is minus the later writes' terms (claims.RADIAL_STREAM_GRADIENT, exact for the sum over the streams); on "
-    "near-copies each stream's gradient against the copies' common vector, <g_k, mean X>, is read at that radial "
-    "scale (the per-stream parts are not bounded separately), its depth sum independent at init and aligned in "
-    "training; this replaces stream-gradient independence for the mixing's copy-constant part")
+    "on a stream of linear updates (`Primitive.radial_update`) read only through scale-invariant readers, or continuing "
+    "from its final state into such streams (`copies.radial_streams`), the transported part <G_(l+1), M^T X_l> is minus "
+    "every later write's term, over every update of the stream and of every continuation "
+    "(claims.RADIAL_STREAM_GRADIENT: exact for exactly scale-invariant readers; a norm with eps > 0 is so only up to its "
+    "relative eps, eps / mean square). That is the M-weighted sum over the streams; the mixing's copy-constant part "
+    "sum_jk <g_k, mean X> differs from it by the source-centred part (kept as the rule's first-order term) and the "
+    "column defect. Stated, not proved: each stream's <g_k, mean X> is read at that radial scale (the per-stream parts "
+    "are not bounded separately), and the writes' terms add over depth independently at init and aligned in training "
+    "(the init reading's L^-1/2 for a 1/L write); this replaces stream-gradient independence for the mixing's "
+    "copy-constant part")
 
 
 class HyperResidual(Primitive):
@@ -194,6 +199,13 @@ class HyperResidual(Primitive):
                                                                                        mean=mean)]
         return [t + sources for t in on_deviation + on_mean]
 
+    def radial_update(self, op):
+        return True                         # M^T X + s c (x) b
+
+    def radial_terms(self, op, xs, g, grads, factor, a):
+        # sum_k c_k <g_k, s b> (claims.RADIAL_STREAM_GRADIENT) summed over the depth (`RADIAL_STREAM`, stated)
+        return rules.radial_depth_sum(op, RADIAL_STREAM_GRADIENT.exponent(write=xs[2], write_grad=grads[2]), a)
+
     def forgets_copy_deviations(self, op):
         return op.attrs["contracting"]
 
@@ -223,12 +235,10 @@ class HyperResidual(Primitive):
                     COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev, factor=ONE))
             first = against(g)
             cen[1][axis] = against(c) if net else first
-            if sym.radial:
-                # minus the later writes' terms sum_k c_k <g_k, s b> (claims.RADIAL_STREAM_GRADIENT) over the depth
-                how = Coherence.ALIGNED if training else Coherence.INDEPENDENT
-                terms = RADIAL_STREAM_GRADIENT.exponent(write=xs[2], write_grad=grads[2])
-                grads[1] = mono_max([t + gain for t in terms for gain in rules.sum_gains(op.attrs["depth"], how)]
-                                    + ([] if first is None else [first]))
+            if sym.radial is not None:
+                # minus the later writes' terms: every update's of this stream and of the streams it continues into
+                terms = self.radial_terms(op, xs, g, grads, factor, a) + list(sym.radial)
+                grads[1] = mono_max(terms + ([] if first is None else [first]))
         if axis in sym.axes[2]:
             cen[2][axis] = None if c is None else mono_max(
                 COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=xs[3] + common, noise=xs[3], factor=factor))

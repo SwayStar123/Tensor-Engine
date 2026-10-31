@@ -163,6 +163,13 @@ def _effective_count(size: Mono, how: Coherence | str) -> Mono:
     return effective
 
 
+def radial_depth_sum(op: Op, terms: list[Mono], a: Assumptions) -> list[Mono]:
+    """A stream update's write terms (claims.RADIAL_STREAM_GRADIENT) summed over its stream's depth: independent blocks
+    at init, aligned in training (stated: `hyper_residual.RADIAL_STREAM`)."""
+    how = Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
+    return [t + gain for t in terms for gain in sum_gains(op.attrs["depth"], how)]
+
+
 def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
     """How a channel's per-block changes add over the L blocks of a stream (`assumptions.DEPTH_COHERENCE`): the
     blocks' own updates ("shared") share the stream gradient's direction (aligned); a rotated own change ("local") is
