@@ -3,11 +3,13 @@ multiple of the weight's RMS, and its lr is the stored update's scale over the w
 import dataclasses
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 
 from tensor_engine import LAMB, LARS, MultiplierFree, UnitInit, Undetermined, derive_for, parameterize
 from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrapper, _weight_scale
+from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import param_geometry
@@ -279,3 +281,24 @@ def test_only_a_gradient_sized_step_states_the_peak_convention():
     assert SGD_PEAK not in derive_for(mlp(), LARS).stated
     assert SHAMPOO2.noise_powers(mlp().params["W_h1"], param_geometry(mlp())["W_h1"])[0] < 0
     assert SGD_PEAK not in derive_for(mlp(), SHAMPOO2).stated
+
+
+def test_a_step_falling_with_the_gradient_states_its_damping_cap(monkeypatch):
+    """Shampoo2's matrices (degree -1) state `step falling with the gradient`, its vectors (Adam, degree 0) and SGD
+    (degree 1) do not; the executed step's peak over its training-scale size is the stated (1 + c) / (2 sqrt c) for
+    eps = c ||G||_F^2 on a rank-one gradient; an undamped negative degree is refused."""
+    from tensor_engine.calculus import FALLING_STEP, SGD, SHAMPOO2, Kronecker
+    graph = mlp()
+    stated = derive_for(graph, SHAMPOO2).param_stated
+    matrices = {name for name, p in graph.params.items() if p.is_matrix}
+    assert {name for name, s in stated.items() if FALLING_STEP in s} == matrices
+    assert FALLING_STEP not in derive_for(graph, SGD).stated
+    gen = torch.Generator().manual_seed(0)
+    g = torch.outer(torch.randn(8, generator=gen, dtype=torch.float64), torch.randn(6, generator=gen, dtype=torch.float64))
+    g, c = g / g.norm(), 0.01
+    step = SHAMPOO2.transform.execute
+    peak = max(float(step(x * g, {}, 1, BETAS, c).norm()) for x in np.logspace(-3, 1, 801))    # the grid holds sqrt(c)
+    assert peak / float(step(g, {}, 1, BETAS, c).norm()) == pytest.approx((1 + c) / (2 * c ** 0.5), rel=1e-4)
+    monkeypatch.setattr(Kronecker, "eps", lambda self, g, fi, fo: None)
+    with pytest.raises(DerivationError, match="without bound"):
+        SHAMPOO2.assumptions_for(graph.params["W_h1"], param_geometry(graph)["W_h1"], None)

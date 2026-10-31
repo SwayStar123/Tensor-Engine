@@ -288,6 +288,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread pooling — conditional modelling assumption — pooled inputs may remain correlated instead of averaging down: `primitives.pool.SPREAD_POOLING`, `primitives.pool.Pool.assumes`
 - spread routing weights — conditional modelling assumption — routers may concentrate mass on a bounded number of experts: `primitives.route.SPREAD_ROUTING`, `primitives.route.Route.assumes`
 - steady-state transient propagation — conditional modelling approximation — transient paths use their steady-state propagation shares: `onset.TRANSIENT_PROPAGATION`
+- step falling with the gradient — conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at a constant set by eps's base constant (closed form for degree -1, not proved); an undamped one is refused: `calculus.FALLING_STEP`
 - stream-gradient independence — conditional modelling assumption — a trained stream can correlate with its backward signal: `primitives.hyper_residual.STREAM_GRADIENT_INDEPENDENCE`, `primitives.hyper_residual.HyperResidual.assumes`
 - tap independence — conditional modelling assumption — convolution taps can be correlated by the input process: `primitives.shortconv.TAP_INDEPENDENCE`, `primitives.shortconv.ShortConv.assumes`
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action: `assumptions.TESTED_USE_NONCANCELLATION`, `primitives.depth_read.TESTED_USE_NONCANCELLATION`, `primitives.linear.TESTED_USE_NONCANCELLATION`
@@ -295,7 +296,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - uncorrelated depth sources — conditional modelling assumption — depth readouts may share trained directions: `primitives.depth_read.UNCORRELATED`, `primitives.depth_read.DepthRead.assumes`
 - uncorrelated scores — conditional modelling assumption — recurrent scan scores can correlate across time: `primitives.delta_rule.UNCORRELATED_SCORES`, `primitives.delta_rule.DeltaRule.assumes`
 - uncorrelated selected members — conditional modelling assumption — router selection can choose correlated experts: `primitives.route.UNCORRELATED_MEMBERS`, `primitives.route.Route.assumes`
-- unit_row_moment — exact case under the stated saturated branch: Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic: `update_norms.UNIT_ROW_MOMENT`
+- unit_row_moment — exact case under the stated saturated branch, decided only where fan_out's exponent is strictly below fan_in's and the rank cap's (equal exponents undecided, left on attainment): Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic: `update_norms.UNIT_ROW_MOMENT`
 - update clipping changes no exponent — conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind: `update_norms.UPDATE_CLIPPING`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish: `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 

@@ -10,8 +10,10 @@ capture branch holds whatever its row space: AdaMuon (Sign(M), `SIGN_FULL_RANK`)
 now get that certificate there, and rules A and B (and the depth descent) stay undetermined. A manifold's retraction
 adds a term along W of unbounded share, so a parameter on a sphere, Stiefel or a spectral ball states
 `uncertified input capture`. A graft's norm shape is not executed: its capture is the uncertified one and its damping
-rests on attainment. NorMuon's rows moment over Newton-Schulz of full row rank (fan_out <= fan_in) is deterministic
-(unit rows up to the saturated band), so its eps is a guard (`unit_row_moment`), e.g. a classifier head.
+rests on attainment. A rows moment over Newton-Schulz of full row rank is deterministic (unit rows up to the saturated
+band), so its eps is a guard (`unit_row_moment`). Full row rank is literal (rank >= fan_out): exponents decide it only
+where fan_out grows strictly slower than fan_in and R. NorMuon's classifier head (fan_out and R = uses both fixed) is
+undecided: at rank 1 of 10 outputs the executed row norms^2 spread 0.0034-0.19, at R >= fan_out they stay in the band.
 
 ## 2026-10-30 — Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified
 

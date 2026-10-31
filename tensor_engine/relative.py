@@ -16,7 +16,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _inner
+from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper
 from .exponents import ONE
 
 RELATIVE_WEIGHT_SCALE = Stated(
@@ -42,7 +42,7 @@ class Relative(Wrapper):
     weight_relative = True
     entrywise = False           # RMS(W) and the normalisation couple the entries
     own_assumptions = (RELATIVE_WEIGHT_SCALE,)
-    keeps_row_space = _inner("keeps_row_space")     # a positive scalar multiple of the inner's step
+    scalar_multiple = True
 
     def __post_init__(self):
         super().__post_init__()
@@ -96,10 +96,10 @@ class Relative(Wrapper):
 
     def first_step(self, law, betas):
         """The inner's first step Q times s = RMS(W_1) clamp(1, floor, ceiling), W_1 the init (a first step from it takes
-        no decay, `step_constants`), whose RMS is the law's stored init std; normalised, over RMS(Q) = ||Q||_F /
-        sqrt(numel) read on the inner's expected size (exact where it is fixed, as the sign step's sqrt(nonzero); else
-        the ratio of expectations, as `UnitRMS(by="actual")`). A vector's law carries no init scale, and a zero
-        weight has none to step relative to."""
+        no decay, `step_constants`), whose RMS is read as the law's stored init std (E RMS(W_1)^2 = std^2, which
+        RMS(W_1) concentrates at); normalised, over RMS(Q) = ||Q||_F / sqrt(numel) read on the inner's expected size
+        (exact where it is fixed, as the sign step's sqrt(nonzero); else the ratio of expectations, as
+        `UnitRMS(by="actual")`). A vector's law carries no init scale, and a zero weight has none to step relative to."""
         from .step_constants import StepResponse
         if law.stored_std <= 0:
             raise NotImplementedError(f"first-step coefficients of transform {self.name}: no init scale in the "

@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Chain, Elementwise, Momentum, Orthogonal, Transform, Wrapper, _inner
+from .calculus import Chain, Elementwise, Momentum, Orthogonal, Transform, Wrapper
 from .linear_filter import Filter
 
 ADEMAMIX_CLOCK = Stated(
@@ -117,7 +117,7 @@ class Corrected(Wrapper):
     gain: float = 0.475
     own_assumptions = (MARS_APPROXIMATE,)
     null_from_start = False     # the uncorrected first step is not the stationary prefilter truncated at step 1
-    keeps_row_space = _inner("keeps_row_space")     # the inner's, of the gradient filtered through the correction
+    scalar_multiple = True      # the inner's step itself, on the corrected gradient
 
     @property
     def name(self):
