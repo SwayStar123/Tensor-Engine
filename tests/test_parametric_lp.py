@@ -652,4 +652,4 @@ def test_atlas_envelope_drops_a_dominated_region_group():
     atlas = ParametricAtlas(tuple(RegionalCertificate(region, (form,), (), ()) for region, form in
                                   ((below, a), (above, c), (boundary, b))), None)
     mono = lambda form: Mono.from_dict(dict(zip(family.parameters, form[1])))  # noqa: E731
-    assert atlas_envelope(family, atlas, 0).groups == mono_min([mono(a), mono(c)]).groups     # (`==` is semantic)
+    assert atlas_envelope(family, atlas, 0).groups == mono_min([mono(a), mono(c)]).groups     # the groups: `Envelope ==` is semantic

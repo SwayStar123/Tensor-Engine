@@ -522,3 +522,12 @@ def test_change_channels_split_coherent_and_own_parts():
     kept = rules.delta(plain, [X], [dx], rules.ParamScales(SIGMA, mu, GROWN), shared)
     assert kept == [mu + g + K + X for g in gains] + [GROWN + g + K + dx for g in gains]
     assert shared.emitted == [("local", SIGMA + rules.propagation_gain(fi, fo, share) + dx + K)]
+
+
+def test_gain_parts_are_validated():
+    """An unknown part raises, as the Lean model throws."""
+    n = Mono.of(width=1)
+    with pytest.raises(ValueError, match="unknown update gain part"):
+        rules.update_gains(n, n, "sign", Mono(), None, "fluctuation")
+    with pytest.raises(ValueError, match="unknown propagation gain part"):
+        rules.propagation_gain(n, n, None, "random")

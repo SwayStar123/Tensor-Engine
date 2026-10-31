@@ -235,6 +235,8 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
         checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
+    if part not in ("whole", "coherent", "own"):
+        raise ValueError(f"unknown update gain part {part!r}")
     if part != "whole" and how == Structure.SIGN:
         coherent, own = SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions)
         return [coherent if part == "coherent" else own]
@@ -263,6 +265,8 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole"
     and independence of the rest). ``part``: "whole", or one of the two terms: "built" (needs a share) or "clt"."""
     # claims.PROPAGATION_SPLIT: term 0 for the built part (attained by dx = W^T dy, claims.TRANSPOSE_REUSE_ACTION; for
     # any other built part an operator-norm upper bound), term 1 the CLT term of the rest
+    if part not in ("whole", "built", "clt"):
+        raise ValueError(f"unknown propagation gain part {part!r}")
     if share is None:
         if part == "built":
             raise ValueError("no part of the change is built through W^T (share None)")
