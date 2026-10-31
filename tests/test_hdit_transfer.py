@@ -570,7 +570,7 @@ def real_derivation(toy, monkeypatch):
 
 
 def patched(monkeypatch, rules):
-    monkeypatch.setattr(hd, "parameterize", lambda derivation, optimizer: rules)
+    monkeypatch.setattr(hf, "parameterize", lambda derivation, optimizer: rules)
 
 
 def test_engine_refuses_a_derivation_with_issues(toy, real_derivation, monkeypatch):

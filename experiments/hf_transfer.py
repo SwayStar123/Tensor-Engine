@@ -469,6 +469,18 @@ def text_data(p: Protocol, source) -> Data:
     return Data(lambda rng: pairs("train", p.llama_batch, rng), fixed("val", VAL_SEED), fixed("test", TEST_SEED))
 
 
+def split_indices(n_train: int, n_test: int, val_images: int, test_images: int) -> tuple[torch.Tensor, ...]:
+    """Index tensors (train, val, test): a fixed seeded permutation puts the last ``val_images`` training images in val,
+    a fixed seeded ``test_images`` of the test images are test."""
+    if val_images >= n_train:
+        raise ValueError(f"val_images {val_images} leaves no training images of {n_train}")
+    if test_images > n_test:
+        raise ValueError(f"test_images {test_images} exceeds the {n_test} test images")
+    order = torch.as_tensor(np.random.default_rng(SPLIT_SEED).permutation(n_train))
+    test = torch.as_tensor(np.random.default_rng(TEST_SEED).permutation(n_test)[:test_images])
+    return order[:-val_images], order[-val_images:], test
+
+
 def image_data(p: Protocol, root) -> Data:
     def load(names):
         batches = [pickle.loads((Path(root) / name).read_bytes(), encoding="bytes") for name in names]
@@ -478,14 +490,8 @@ def image_data(p: Protocol, root) -> Data:
         return x.float() / 127.5 - 1
 
     x, y = load([f"data_batch_{i}" for i in range(1, 6)])
-    if p.val_images >= len(x):
-        raise ValueError(f"val_images {p.val_images} leaves no training images of {len(x)}")
-    order = torch.as_tensor(np.random.default_rng(SPLIT_SEED).permutation(len(x)))
-    train, val = order[:-p.val_images], order[-p.val_images:]
     test_x, test_y = load(["test_batch"])
-    if p.test_images > len(test_x):
-        raise ValueError(f"test_images {p.test_images} exceeds the {len(test_x)} test images")
-    test = torch.as_tensor(np.random.default_rng(TEST_SEED).permutation(len(test_x))[:p.test_images])
+    train, val, test = split_indices(len(x), len(test_x), p.val_images, p.test_images)
 
     def batch(rng):
         idx = train[torch.as_tensor(rng.integers(0, len(train), p.vit_batch))]
@@ -500,6 +506,19 @@ def load_data(model: str, source, p: Protocol) -> Data:
 
 # ---------------------------------------------------------------- arms
 
+def derived_rules(derivation, optimizer) -> dict:
+    """The optimizer's rules of a derivation; refuses a derivation with issues and rules the theory leaves
+    undetermined."""
+    if derivation.issues:
+        raise RuntimeError(f"engine derivation issues: {derivation.issues}")
+    rules = parameterize(derivation, optimizer)
+    undetermined = [f"{name}.{field}" for name, rule in rules.items() for field in RULE_FIELDS
+                    if isinstance(getattr(rule, field), Undetermined)]
+    if undetermined:
+        raise RuntimeError(f"engine rules undetermined: {undetermined}")
+    return rules
+
+
 @cache
 def engine(model: str, p: Protocol):
     """Traced model, derivation and rules at the proxy width; refuses issues, undetermined rules and steps AdamW
@@ -512,13 +531,7 @@ def engine(model: str, p: Protocol):
         traced = trace(lambda width, depth: build_vit(width, depth, p), lambda m: (torch.randn(2, 3, IMAGE, IMAGE),),
                        None, {"image": "BCHW"}, axes={"width": widths, "depth": (1, 2)})
     derivation = derive(traced.graph)
-    if derivation.issues:
-        raise RuntimeError(f"engine derivation issues: {derivation.issues}")
-    rules = parameterize(derivation, ADAM)
-    undetermined = [f"{name}.{field}" for name, rule in rules.items() for field in RULE_FIELDS
-                    if isinstance(getattr(rule, field), Undetermined)]
-    if undetermined:
-        raise RuntimeError(f"engine rules undetermined: {undetermined}")
+    rules = derived_rules(derivation, ADAM)
     unsupported = [name for name, rule in rules.items()
                    if rule.lr is not None and not (rule.plain_step and not rule.gradient_coupled_l2)]
     if unsupported:

@@ -13,17 +13,19 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Undetermined, derive, parameterize, trace
+from experiments.hf_transfer import derived_rules, split_indices
+from tensor_engine import ADAM, derive, trace
 from tensor_engine.model_zoo.hdit import HDiT
 
 DEFAULT_ROOT = "/workspace/data/cifar-10-batches-py"
-SPLIT_SEED, TEST_SEED, TRACE_SEED = 2000, 1001, 0
+TRACE_SEED = 0
 VAL_IMAGES, TEST_IMAGES = 2500, 2500
 IMAGE = 32
 
 BASES = {"width_outer": 32, "width_mid": 64, "depth_outer": 1, "depth_mid": 1}
 LAYOUTS = {"x": "BCHW", "c_noise": "BF"}
-RULE_FIELDS = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+# HDiT's sliced-feature reshape has no executable rule yet (todo P0.10.1), so the graph-equals-model check cannot run
+TRACE_CHECK = False
 
 
 @dataclass
@@ -35,14 +37,9 @@ class Images:
 
 def split_images(train_x, test_x, val_images=VAL_IMAGES, test_images=TEST_IMAGES) -> Images:
     """uint8 (N, 3, 32, 32) tensors to the three float splits in [-1, 1]."""
-    if val_images >= len(train_x):
-        raise ValueError(f"val_images {val_images} leaves no training images of {len(train_x)}")
-    if test_images > len(test_x):
-        raise ValueError(f"test_images {test_images} exceeds the {len(test_x)} test images")
-    order = torch.as_tensor(np.random.default_rng(SPLIT_SEED).permutation(len(train_x)))
-    test = torch.as_tensor(np.random.default_rng(TEST_SEED).permutation(len(test_x))[:test_images])
+    train, val, test = split_indices(len(train_x), len(test_x), val_images, test_images)
     scale = lambda x: x.float() / 127.5 - 1  # noqa: E731
-    return Images(scale(train_x[order[:-val_images]]), scale(train_x[order[-val_images:]]), scale(test_x[test]))
+    return Images(scale(train_x[train]), scale(train_x[val]), scale(test_x[test]))
 
 
 def load_cifar(root=DEFAULT_ROOT, val_images=VAL_IMAGES, test_images=TEST_IMAGES) -> Images:
@@ -99,25 +96,13 @@ def trace_hdit(bases=BASES):
     Seeded: the engine's init std is the sample std of the base build, so every process must trace the same draw.
     """
     torch.manual_seed(TRACE_SEED)
-    # check=False: HDiT's sliced-feature reshape has no executable rule yet (todo P0.10.1), so the graph check cannot run.
     return trace(build_hdit, example, None, LAYOUTS, axes={axis: (b, 2 * b) for axis, b in bases.items()},
-                 check=False)
-
-
-def check_derivation(derivation, rules):
-    """Refuse a derivation with issues or a rule the run uses that the theory leaves undetermined."""
-    if derivation.issues:
-        raise RuntimeError(f"engine derivation issues: {derivation.issues}")
-    undetermined = [f"{name}.{field}" for name, rule in rules.items() for field in RULE_FIELDS
-                    if isinstance(getattr(rule, field), Undetermined)]
-    if undetermined:
-        raise RuntimeError(f"engine rules undetermined: {undetermined}")
+                 check=TRACE_CHECK)
 
 
 def hdit_engine(bases=BASES):
-    """``(traced, derivation, rules)`` of the 4-axis trace under Adam; refuses as `check_derivation`."""
+    """``(traced, derivation, rules)`` of the 4-axis trace under Adam; refuses as `hf_transfer.derived_rules`."""
     traced = trace_hdit(bases)
     derivation = derive(traced.graph)
-    rules = parameterize(derivation, ADAM)
-    check_derivation(derivation, rules)
+    rules = derived_rules(derivation, ADAM)
     return traced, derivation, rules
