@@ -30,7 +30,7 @@ Adam 2^-8, 30 steps; slopes of the last width pair at step 30, seed range where 
 | w_outer 32-1024 | +0.06 [0.00, 0.10] | +0.02 | +0.01 | -0.50 | -0.49 | -0.16 |
 | w_mid 64-2048 | -0.02 | +0.00 | -0.02 | -0.01 | -0.50 | -0.12 |
 | diagonal 32-512, product inits | +0.21 [0.15, 0.25] | +0.12 [0.07, 0.15] | +0.07 | -0.47 | -0.97 | -0.31 |
-| diagonal 32-512, joint inits | +0.03 | +0.04 | +0.06 | +0.03 | +0.03 | +0.02 |
+| diagonal 32-512, joint inits (one-width trace) | +0.03 | +0.04 | +0.06 | +0.03 | +0.03 | +0.02 |
 
 - Along w_outer the old -0.4 is a transient: at step 10 merge's total falls by w_outer^-0.30 over 32-256, then is
   flat (+0.02 at 512-1024). The width dependence sits in init terms: W0 x0, merge's W0 dx (-0.45) and split's dW x0
@@ -39,10 +39,21 @@ Adam 2^-8, 30 steps; slopes of the last width pair at step 30, seed range where 
   Split's is visible along w_mid (kappa ~ w_mid^0.47), which is why its readout init is needed.
 - On the diagonal the product inits starve the middle level: merge's init output falls as w^-1/2, split's as w^-1,
   the merge path's share of the outer gradient as w^-0.3, and merge's and split's changes drift up. Under the joint
-  inits every term is flat to +-0.1.
+  inits every term is flat to +-0.1 (the one-width trace's rules: the fixed two-width envelope on this ray).
 - The script's prediction holds for the asymptotics and the diagonal inits. It was wrong that the diagonal changes
   stay flat under the product inits, that merge's kappa rises along w_outer within the run, and that the merge-path
   share is flat along w_outer at early steps.
+
+**A second mechanism (open).** With the stacks declared (the four-axis trace of `experiments/hdit_diffusion.py`), the
+mid stack's zero-init writers get lr min(L_mid^-1 w_mid^-1, L_mid^-1/2 w_mid^-1 w_outer^-1/2), ~ w_outer^-1/2 along
+w_outer; the four-axis coordinate check on cl-hdit measures their changes at -0.52 / -0.68 there, as this rule
+predicts. A hand-built stack reproduces it: a stream starting at merge's output (init w_outer^-1/2) caps its blocks'
+updates at that scale; started from a norm of it, the cap and the w_outer factor go. The stream's change is read
+against its init scale, though merge's own update makes the stream Theta(1) at the first step (and saturates the
+blocks' norms anyway). Reading it against the trained scale (max(init, change), as the nondegeneracy desideratum does)
+would remove the cap; that changes how norms / streams read forward scales and is left to a decision. On that trace
+depth_mid joins the widths' component through this lr, the atlas exceeds its budget, and merge / split's inits are
+held and reported.
 
 Open: only crossed-fan inits are solved on joint rays, and only on rays with no `init_independent_of` axis; any other
 init coupling is still held at the product, unreported (solving every init there broke certification on depth rays:
