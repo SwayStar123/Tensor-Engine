@@ -1922,6 +1922,9 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
+    # this solve's certificates and branch searches (a derivation's lists also hold its earlier solves', whose LPs differ)
+    own_certificates = len(_solve_certificates.get() or ())
+    own_requests = len(_branch_requests.get() or ())
     built = _build(graph, assumptions, known, zero, grown)
     rows, stability = built.rows, built.stability
     reads, exempt, divided, imposed = built.reads, built.exempt, built.divided, built.imposed
@@ -2064,7 +2067,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     if not couplings:
         return derivation
     evaluators = _gradient_evaluators.get()
-    for certificate in _solve_certificates.get() or ():
+    for certificate in (_solve_certificates.get() or [])[own_certificates:]:
         if id(certificate) in evaluators or not certificate.point:
             continue
         solution = {variable: certificate.point[i] for i, variable in enumerate(variables)}
@@ -2072,7 +2075,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
                                 certificate.weights)
         _record_gradient_samples(certificate, *_gradient_sampler(
             graph, variables, evaluate_at, certificate.weights, solution, evaluated))
-    for request in _branch_requests.get() or ():
+    for request in (_branch_requests.get() or [])[own_requests:]:
         if len(request) != 7 or request[6] is None:
             continue
         weights = ({request[3]: Fraction(1)} if isinstance(request[3], str) else request[3])

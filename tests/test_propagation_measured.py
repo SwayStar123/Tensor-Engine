@@ -82,9 +82,12 @@ def test_a_router_meets_a_change_built_through_other_weights_with_the_clt_gain(o
 def test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight(optimizer):
     """W acts on a stop-gradient copy of W^T c: its gain on that change grows with the width when the transposed use is W's
     own (the forward pass through the opposite orientation builds the input), and does not when it is another weight (the
-    control): the share the derivation gives each (`test_propagation.py`: 0 and None)."""
-    tied, b_tied = _fit("roundtrip", optimizer, 32, (1, 2, 4, 8, 16, 32), 3)
-    untied, b_untied = _fit("roundtrip_untied", optimizer, 32, (1, 2, 4, 8, 16, 32), 3)
+    control): the share the derivation gives each (`test_propagation.py`: 0 and None). 8 seeds: the control's b is a
+    noise draw around 0 (per-seed b -0.0003 +- 0.0001 under SGD), at 3 seeds +0.0007, and since R's derived init is 1
+    (its input change is not built through R^T) the tied b under SGD at those 3 seeds fell from 0.0094 to 0.0065, which
+    put the ratio at the threshold (9.9); 8 seeds give 150 (SGD) and 1350 (Adam)."""
+    tied, b_tied = _fit("roundtrip", optimizer, 32, (1, 2, 4, 8, 16, 32), 8)
+    untied, b_untied = _fit("roundtrip_untied", optimizer, 32, (1, 2, 4, 8, 16, 32), 8)
     assert tied["W"][-1] > 2.5 and untied["W"][-1] < 1.6
     assert b_tied["W"] > 10 * abs(b_untied["W"])
 

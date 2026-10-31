@@ -33,7 +33,7 @@ from .primitives import of
 from .primitives.keymask import objective
 from .roles import blocks as stream_blocks
 # _evaluate: the shipped scales under another gradient scale
-from .solve import Derivation, _evaluate, derive_for, first_block_change
+from .solve import Derivation, _derived_propagation, _evaluate, derive_for, first_block_change
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import EngineOptimizer
@@ -370,7 +370,7 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     freezing the stream input can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data = measure_seeds(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
     step = kwargs.get("step", 1)
-    return _checks(graph, d, rules, axis, ratios, data, before=step - 1, through=step,
+    return _checks(graph, d, rules, optimizer, axis, ratios, data, before=step - 1, through=step,
                    positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", 16),
                    blocks=_graph_blocks(graph, axis, base, base_depth or {}))
 
@@ -389,17 +389,44 @@ def _reading(graph, d: Derivation, step: int) -> Derivation:
     """The engine's reading of optimizer step ``step``: its gradients (taken at theta_{step-1}) and the change it makes.
     Before any update a gradient's sums over independent terms add like independent ones (`GradientScale.INIT`, CLT);
     that training correlates them (`GradientScale.TRAINING`) needs an update to have happened, so it is read from step
-    2 on. The update's size is each rule's mu in either reading: the step is sign-like, as at ``BASE_EPS``. Where the
-    init-scale gradient sits below eps, Adam's first step is eps-damped instead (`damping`); whether it does at a
-    measured size is set by the gradient's constant against eps's, which the exponents do not carry. The derivation's
-    `assumptions.propagation` fixed point is kept (as solve.py, damping.py)."""
+    2 on. The update's size is each rule's mu in either reading: the step is sign-like (its eps-damped end is
+    `_step_changes`'). The derivation's `assumptions.propagation` fixed point is kept."""
     scale = GradientScale.INIT if step == 1 else GradientScale.TRAINING
     if scale == d.assumptions.gradient_scale:
         return d
     return _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=scale), d.evaluated_factors)
 
 
-def _checks(graph, d, rules, axis, ratios, data, *, before: int, through: int, positions, seq,
+def _step_changes(graph, d: Derivation, optimizer, before: int, through: int) -> tuple[dict, dict]:
+    """By tensor name, the engine's change over optimizer steps ``before`` + 1 .. ``through`` at the two ends of the
+    first steps' regime: undamped (every update its sign-like mu, `_reading`) and damped (`damping`: an update whose
+    init-scale gradient's exponent sits below its eps's is eps-damped by their difference; None: open below, an upper
+    bound). Step 1's change is built from init-scale gradients, so its built shares are derived at that reading
+    (`provenance.derive_propagation`); later steps keep the derivation's. Which end a measured size sits at is set by
+    the gradient's constant against eps's, which the exponents do not carry: the measured slope lies between them."""
+    from .damping import damping
+    steps = range(before + 1, through + 1)
+    undamped = []
+    for step in steps:
+        reading = _reading(graph, d, step)
+        if step == 1:
+            reading = _derived_propagation(
+                replace(reading.assumptions, propagation=None),
+                lambda a: _evaluate(graph, d.scales, a, d.evaluated_factors))
+        undamped.append(reading.delta)
+    damped = damping(d, optimizer, through).change[before:]
+    names = {t for reading in undamped for t, v in reading.items() if v is not None}
+    upper = {t: mono_max(v for reading in undamped if (v := reading.get(t)) is not None) for t in names}
+    lower = {}
+    for t in names:
+        found = [step.get(t) for step in damped]
+        open_below = any(e is not None and e.status != "exact" for e in found)
+        values = [e.value for e in found if e is not None]
+        lower[t] = None if open_below else mono_max(values) if values else upper[t]
+    return upper, lower
+
+
+def _checks(graph, d, rules, optimizer, axis, ratios, data, *, before: int, through: int, positions, seq,
             blocks) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: [value per seed]}}) and compare them with a derivation (shared by
     both torch executors). Forward, grad and param are measured at theta_``before`` and read at step ``before`` + 1;
@@ -416,8 +443,7 @@ def _checks(graph, d, rules, axis, ratios, data, *, before: int, through: int, p
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = _reading(graph, d, before + 1)
-    # the steps' readings: step 1's, and the training one if a later step is among them
-    changes = [_reading(graph, d, step) for step in {before + 1, max(before + 1, min(through, 2))}]
+    changes, damped = _step_changes(graph, d, optimizer, before, through)
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
@@ -447,7 +473,7 @@ def _checks(graph, d, rules, axis, ratios, data, *, before: int, through: int, p
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":
-            m = mono_max(v for c in changes if (v := c.delta.get(name)) is not None)
+            m = changes.get(name)
         else:
             r = grads.params.get(name)
             m = None if r is None else rules[name].multiplier + r.grad
@@ -467,6 +493,8 @@ def _checks(graph, d, rules, axis, ratios, data, *, before: int, through: int, p
             # the engine's slope over the same range (an envelope's slope can vary along the axis)
             return float(np.polyfit(np.log(np.array(ratios, dtype=float)), np.log(reference), 1)[0])
         engine, bound = engine_slope(m), None
+        if quantity == "delta" and damped[name] != m:          # the first steps' eps regime (`_step_changes`)
+            engine, bound = -math.inf if damped[name] is None else engine_slope(damped[name], attained=True), engine
         if quantity in ("grad", "param") and (quantity, name) in grads.attained_grad:  # None: open below
             attained = grads.attained_grad[quantity, name]
             engine, bound = -math.inf if attained is None else engine_slope(
@@ -801,8 +829,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
                                base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device,
                                stack_sizes=stack_sizes, init_law=init_law, dtype=dtype)
-        result[axis] = _checks(traced.graph, derivation, rules, axis, executed, data, before=0, through=steps,
-                               positions=ONE, seq=16, blocks=_module_blocks(traced, axis, stack_sizes))
+        result[axis] = _checks(traced.graph, derivation, rules, optimizer, axis, executed, data, before=0,
+                               through=steps, positions=ONE, seq=16, blocks=_module_blocks(traced, axis, stack_sizes))
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)

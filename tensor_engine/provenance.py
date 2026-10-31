@@ -488,11 +488,12 @@ def fixed_size(graph: Graph) -> frozenset[str]:
 
 def _built_reading(graph: Graph, a, use):
     """The assumptions a change built through ``use``'s weight transpose is propagated under (`built_parts`): every use
-    of that weight in ``use``'s orientation meets all of it as built through its transpose (share 0), every other
-    linear use meets it as independent of its weight (no share, `INDEPENDENT_WEIGHTS`)."""
-    from .primitives import of
-    own = tuple((v.output.name, ONE) for v in graph.ops if v.param is use.param
-                and of(v).param_transposed(v) == of(use).param_transposed(use))
+    of another weight meets it as independent of that weight (no share, `INDEPENDENT_WEIGHTS`); the weight's own uses
+    keep the derivation's shares. (What passes such a use is in the use's output space, which reaches x again, if at
+    all, through other weights or fixed-size tensors: no read of it is needed for x's built part, and the derivation's
+    keeps the built change at most the whole one.)"""
+    from . import rules
+    own = tuple((v.output.name, rules.built_share(a, v)) for v in graph.ops if v.param is use.param)
     return replace(a, propagation=Propagation(own, default=None))
 
 

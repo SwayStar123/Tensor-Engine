@@ -1125,8 +1125,8 @@ def test_the_module_reference_of_a_first_block_zero_is_the_rms_over_the_stacks_b
     blocks = _module_blocks(traced, "depth", {"depth": 2})
     keys = [("param", "blocks.0.hc.alpha_pre"), ("grad", "sigmoid"), ("param", "blocks.0.hc.alpha_post")]
     data = {r: {key: [r] for key in keys} for r in ratios}
-    engine = {(c.quantity, c.name): c.engine for c in _checks(traced.graph, derivation, rules, "depth", ratios, data,
-                                                               before=1, through=2,  # the training reading
+    engine = {(c.quantity, c.name): c.engine for c in _checks(traced.graph, derivation, rules, ADAM, "depth", ratios,
+                                                               data, before=1, through=2,  # the training reading
                                                                positions=Mono(), seq=16, blocks=blocks)}
     L = np.array(ratios)
     zero_first = float(np.polyfit(np.log(L), np.log(np.sqrt((L - 1) / L) / L ** 2), 1)[0])
