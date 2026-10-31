@@ -137,7 +137,7 @@ class Contract(Primitive):
             reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
                                               for k in provenance.odd_sources(pa, pb))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent or a is b,
-                                                             reason, a is b))
+                                                             reason, a is b, operands=True))
         return {}                           # an LLN limit is deterministic
 
     def change_coherence(self, op, trained, assumptions, zero):
