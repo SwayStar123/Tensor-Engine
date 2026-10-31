@@ -408,6 +408,7 @@ python -m pytest -n 4 --dist loadfile --basetemp=<dir>                          
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
 python -m pytest -m "not reference"                                                 # no prodigyopt / references/
+python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
 ```
 
 On 4 cores and 15 GB the fast tier takes ~12 min and the full suite ~75 min without the Lean tests (they add ~20 min
