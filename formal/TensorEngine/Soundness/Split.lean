@@ -2,7 +2,6 @@
    readout (`outAsm`) into independent blocks, and what the init forward and backward passes read of a block is
    isolated (`hidG`: the block enters the layers above only through W_m φ(h_m)). -/
 import TensorEngine.Soundness.Blocks
-import TensorEngine.Soundness.GradBasic
 
 open MeasureTheory ProbabilityTheory Filter
 
@@ -174,7 +173,7 @@ private lemma init_hidAsm_ne (r : HidRest k d n m → ℝ) (b b' : Fin n × Fin 
 /-- h_j for j ≤ m reads the draw only outside weight m. -/
 lemma hInit_hidAsm_le (r : HidRest k d n m → ℝ) (b b' : Fin n × Fin n → ℝ) {j : ℕ}
     (hj : j ≤ m) : S.hInit p (hidAsm m r b) j = S.hInit p (hidAsm m r b') j :=
-  pre_congr S (fun a => init_hidAsm_ne m S p r b b' (layer_inl_ne m a))
+  S.pre_congr (fun a => init_hidAsm_ne m S p r b b' (layer_inl_ne m a))
     (fun m' i l hm' => init_hidAsm_ne m S p r b b' (layer_hid_ne m (Fin.ne_of_val_ne (by omega)) i l))
 
 /-- The activation feeding weight m: a function of the draw outside weight m. -/
@@ -234,52 +233,6 @@ lemma bp_hidAsm_congr (r : HidRest k d n m → ℝ) (b b' : Fin n × Fin n → �
     (fun j => init_hidAsm_ne m S p r b b' (layer_out_ne' m))
     (fun j _ => hInit_hidAsm_congr m S p r b b' hg j) hj
 
-/-- Given g, the output at init is determined. -/
-lemma f0_hidAsm_congr (r : HidRest k d n m → ℝ) (b b' : Fin n × Fin n → ℝ)
-    (hg : hidG m S p r b = hidG m S p r b') : S.f0 p (hidAsm m r b) = S.f0 p (hidAsm m r b') := by
-  have h := hInit_hidAsm_congr m S p r b b' hg (k - 1)
-  simp only [Setup.f0, Setup.out, Ops.linear_apply, mul_one]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  rw [init_hidAsm_ne m S p r b b' (layer_out_ne' m)]
-  exact congrArg _ (congrArg S.φ (congrFun h j))
-
-/-- Given g, the gradient direction of weight m and every weight above it is determined. -/
-lemma gradDir_hidAsm_congr (r : HidRest k d n m → ℝ) (b b' : Fin n × Fin n → ℝ)
-    (hg : hidG m S p r b = hidG m S p r b') {e : Par k d n} (he : hidL m ≤ layer e) :
-    S.gradDir (S.init p (hidAsm m r b)) e = S.gradDir (S.init p (hidAsm m r b')) e := by
-  have h := hInit_hidAsm_congr m S p r b b' hg
-  rcases e with a | ⟨m', i, j⟩ | j
-  · have h0 := Fin.le_def.1 he
-    simp [layer, hidL] at h0
-  · have hm' : m.val ≤ m'.val := by
-      have := Fin.le_def.1 he
-      simp only [layer, hidL] at this
-      omega
-    simp only [Setup.gradDir]
-    have hj := congrFun (h m'.val) j
-    simp only [Setup.hInit] at hj
-    rw [bp_hidAsm_congr m S p r b b' hg (j := m'.val + 1) (by omega), hj]
-  · simp only [Setup.gradDir]
-    exact congrArg S.φ (congrFun (h (k - 1)) j)
-
-/-- Given g, the loss gradient of weight m and every weight above it is determined. -/
-lemma grad_hidAsm_congr (hS : Hyp S) (r : HidRest k d n m → ℝ) (b b' : Fin n × Fin n → ℝ)
-    (hg : hidG m S p r b = hidG m S p r b') {e : Par k d n} (he : hidL m ≤ layer e) :
-    S.grad (S.init p (hidAsm m r b)) e = S.grad (S.init p (hidAsm m r b')) e := by
-  have hf := f0_hidAsm_congr m S p r b b' hg
-  unfold Setup.f0 at hf
-  rw [S.grad_eq hS, S.grad_eq hS, gradDir_hidAsm_congr m S p r b b' hg he, hf]
-
-/-- Given g, the RMS of the loss gradient of every weight from m on is determined. -/
-lemma layerRms_grad_hidAsm_congr (hS : Hyp S) (r : HidRest k d n m → ℝ)
-    (b b' : Fin n × Fin n → ℝ) (hg : hidG m S p r b = hidG m S p r b') {l : Fin (k + 1)} (hl : hidL m ≤ l) :
-    layerRms (S.grad (S.init p (hidAsm m r b))) l = layerRms (S.grad (S.init p (hidAsm m r b'))) l := by
-  refine congrArg (fun x => Real.sqrt (x / _)) (Finset.sum_congr rfl fun e he => ?_)
-  have hel : layer e = l := (Finset.mem_filter.1 he).2
-  rw [grad_hidAsm_congr m S p hS r b b' hg (e := e) (by
-    rw [hel]
-    exact hl)]
-
 end Hidden
 
 /-- The reassembly of the entries outside weight m and weight m, measure preserving: the draw is `hidAsm` of
@@ -319,11 +272,6 @@ variable (S : Setup k d) (p : Coord k → ℝ)
 /-- The draw with the entries before the readout `r` and the readout `o`. -/
 def outAsm (r : Rest k d n → ℝ) (o : Fin n → ℝ) : Par k d n → ℝ := (splitOut k d n).symm (r, o)
 
-/-- The entries before the readout and the readout are independent standard Gaussian draws. -/
-lemma mp_outAsm (n : ℕ) : MeasurePreserving (fun w : (Rest k d n → ℝ) × (Fin n → ℝ) => outAsm w.1 w.2)
-    ((Measure.pi fun _ : Rest k d n => gaussianReal 0 1).prod (stdG (Fin n))) (law k d n) :=
-  (mp_splitOut n).symm (splitOut k d n)
-
 /-- `outAsm` on W_in. -/
 lemma outAsm_inl (r : Rest k d n → ℝ) (o : Fin n → ℝ) (a : Fin n × Fin d) :
     outAsm r o (.inl a) = r (.inl a) := by
@@ -347,7 +295,7 @@ lemma outAsm_out (r : Rest k d n → ℝ) (o : Fin n → ℝ) (j : Fin n) : outA
 /-- Every init pre-activation reads only the entries before the readout. -/
 lemma hInit_outAsm (r : Rest k d n → ℝ) (o o' : Fin n → ℝ) (j : ℕ) :
     S.hInit p (outAsm r o) j = S.hInit p (outAsm r o') j :=
-  pre_congr S (fun a => by simp [Setup.init, outAsm_inl]) (fun m i l _ => by simp [Setup.init, outAsm_hid])
+  S.pre_congr (fun a => by simp [Setup.init, outAsm_inl]) (fun m i l _ => by simp [Setup.init, outAsm_hid])
 
 /-- The backprop entry at the last hidden layer is the readout's entry times φ'(h_{k-1}). -/
 lemma bp_outAsm_last (r : Rest k d n → ℝ) (o : Fin n → ℝ) (i : Fin n) :

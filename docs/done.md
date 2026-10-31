@@ -2,9 +2,11 @@
 - **Task 43: engine soundness, Stage 1 (2026-10-31; findings too).** The pointwise reading of "derive() returns the
   maximal-update parametrization" is false; stated lexicographically over the executed network (`Soundness/Statement`)
   and adversarially reviewed (three false drafts fixed: odd φ, `derivNull`, no raw-entry probes). Proved for depth-k
-  MLPs, one step of normalised SGD or Adam: k = 1 (`stage1One`), every k from three one-step facts at x*
-  (`stage1At_of_step`), the init-level facts for every k (`deepInit_all`, `backpropInit_all`, `backpropDeloc_all`,
-  `nonDeg_all`). x*, the order and the gradient exponents are tied to `derive_for` (`test_soundness_statement.py`).
+  MLPs, one step of normalised SGD or Adam: k = 1 (`stage1One`); for every k, x* maximal, lexicographically maximal
+  over the stable set, with the gradient rates, from `Coherence k` (`stage1Stable_of_coherence`), and `Stage1At k` from
+  `Coherence k`, `OutChange k`, `ChangeLower k` (`stage1At_of_step`); the init-level facts for every k (`deepInit_all`,
+  `backpropInit_all`, `backpropDeloc_all`, exact `nonDeg_all`); `Hyp` is satisfiable (`hyp_arctan`). x*, the order and
+  the gradient exponents are tied to `derive_for` (`test_claims_soundness.py`).
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:

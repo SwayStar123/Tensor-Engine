@@ -3,7 +3,6 @@
 import Mathlib.Analysis.Calculus.Deriv.Comp
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Add
-import TensorEngine.OpsReal
 import TensorEngine.Soundness.Basic
 
 noncomputable section

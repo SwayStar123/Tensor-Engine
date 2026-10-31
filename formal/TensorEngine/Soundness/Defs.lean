@@ -17,7 +17,8 @@ section Rates
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
 
-/-- `X = O_P(n^e)` under the width-indexed laws `μ`. -/
+/-- `X = O_P(n^e)` under the width-indexed laws `μ`: one-sided (the upper tail of `X / n^e` is bounded), the
+    statement for the nonnegative quantities it is used on. -/
 def BigOP (μ : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ) (e : ℝ) : Prop :=
   Programs.Tight μ fun n ω => X n ω / (n : ℝ) ^ e
 

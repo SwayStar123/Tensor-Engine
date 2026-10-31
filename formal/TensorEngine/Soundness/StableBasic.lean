@@ -386,6 +386,34 @@ lemma rms_change_succ_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (
     _ = _ := by ring
 
 omit hp in
+/-- The output change: the readout's step on the new activations plus its init times the activations' change. -/
+lemma f1_sub_f0 (p : Coord k → ℝ) (z : Par k d n → ℝ) :
+    S.f1 p z - S.f0 p z =
+      (∑ j, S.step p (S.init p z) (.inr (.inr j)) * S.φ (S.hStep p z (k - 1) j)) +
+        ∑ j, S.init p z (.inr (.inr j)) * (S.φ (S.hStep p z (k - 1) j) - S.φ (S.hInit p z (k - 1) j)) := by
+  simp only [f1, f0, out_eq]
+  rw [← sum_sub_distrib, ← sum_add_distrib]
+  refine sum_congr rfl fun j _ => ?_
+  simp only [θ1, Pi.add_apply, hStep, hInit]
+  ring
+
+omit hp in
+/-- `f1_sub_f0` with the init term written through the readout's coherence `coh`. -/
+lemma f1_sub_f0_coh (p : Coord k → ℝ) (hn : 0 < n) (z : Par k d n → ℝ) :
+    S.f1 p z - S.f0 p z = S.c (Fin.last k, .sigma) * (n : ℝ) ^ p (Fin.last k, .sigma) * (n * S.coh p z) +
+      ∑ j, S.step p (S.init p z) (.inr (.inr j)) * S.φ (S.hStep p z (k - 1) j) := by
+  have hcoh : (n : ℝ) * S.coh p z =
+      ∑ j, z (.inr (.inr j)) * (S.φ (S.hStep p z (k - 1) j) - S.φ (S.hInit p z (k - 1) j)) := by
+    have : (n : ℝ) ≠ 0 := (Nat.cast_pos.2 hn).ne'
+    unfold coh
+    field_simp
+  rw [f1_sub_f0, hcoh, Finset.mul_sum, add_comm]
+  congr 1
+  refine Finset.sum_congr rfl fun j _ => ?_
+  simp only [init, layer]
+  ring
+
+omit hp in
 /-- The output's change is bounded by the hidden activation's size and change (readout exponents -1). -/
 lemma abs_f1_sub_f0_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (hσ : p (Fin.last k, .sigma) = -1)
     (hμ : p (Fin.last k, .mu) = -1) (z : Par k d n → ℝ) :
@@ -394,20 +422,12 @@ lemma abs_f1_sub_f0_le (hS : Hyp S) {L : NNReal} (hL : LipschitzWith L S.φ) (h�
         rms fun i => S.hStep p z (k - 1) i - S.hInit p z (k - 1) i)) +
       S.c (Fin.last k, .sigma) * rms (fun j => z (.inr (.inr j))) *
         (L * rms fun i => S.hStep p z (k - 1) i - S.hInit p z (k - 1) i) := by
-  have h : S.f1 p z - S.f0 p z =
-      (∑ j, S.step p (S.init p z) (.inr (.inr j)) * S.φ (S.hStep p z (k - 1) j)) +
-        ∑ j, S.init p z (.inr (.inr j)) * (S.φ (S.hStep p z (k - 1) j) - S.φ (S.hInit p z (k - 1) j)) := by
-    simp only [f1, f0, out_eq]
-    rw [← sum_sub_distrib, ← sum_add_distrib]
-    refine sum_congr rfl fun j _ => ?_
-    simp only [θ1, Pi.add_apply, hStep, hInit]
-    ring
   have h1 := S.abs_dstep_out_le hS hμ (S.init p z) fun j => S.φ (S.hStep p z (k - 1) j)
   have h2 := S.abs_dinit_out_le hS hσ z fun j => S.φ (S.hStep p z (k - 1) j) - S.φ (S.hInit p z (k - 1) j)
   have h3 := S.rms_phi_sub_le hL (S.hStep p z (k - 1)) (S.hInit p z (k - 1))
   have h4 := S.rms_hStep_le (p := p) z (k - 1)
   have h5 := S.rms_phi_le hS hL (S.hStep p z (k - 1))
-  rw [h]
+  rw [f1_sub_f0]
   calc _ ≤ _ := abs_add_le _ _
     _ ≤ S.c (Fin.last k, .mu) * rms (S.φ ∘ S.hStep p z (k - 1)) +
         S.c (Fin.last k, .sigma) * rms (fun j => z (.inr (.inr j))) *

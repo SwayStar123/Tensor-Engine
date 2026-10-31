@@ -1,7 +1,9 @@
 /- The engine's point x* itself: every weight's local action is Θ_P(1) (maximal update), the first activation's change
    is Θ_P(1), every tensor changes and every action is not small next to `min(init, 1)` (desired), the gradient RMS
-   per layer is Θ_P(n^gradExp), and the assembly `stage1_of : DeepFacts k → Stage1At k`. -/
-import TensorEngine.Soundness.Reject
+   per layer is Θ_P(n^gradExp). -/
+import TensorEngine.Soundness.ChangeLast
+import TensorEngine.Soundness.RejectBasic
+import TensorEngine.Soundness.Stable
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -63,19 +65,19 @@ variable {S}
 private lemma aboveP_action_in (hS : Hyp S) (hND : NonDeg k) (hBD : BackpropDeloc k) :
     AboveP (law k d) (S.probe (xstar k) (.action 0)) fun _ _ => 1 := by
   obtain ⟨X, hX, h⟩ := action_in_ge S hS hND hBD (p := xstar k) fun _ _ => rfl
-  exact aboveP_of_ge_off (hS.consts (0, .mu)) (xstar_zero_mu k) hX ((hND d S hS).1 0 (xstar k) fun _ _ => rfl) h
+  exact aboveP_of_ge_off (hS.consts (0, .mu)) (xstar_zero_mu k) hX (hND.layer_tendsto hS (xstar k) 0) h
 
 private lemma aboveP_action_hid (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hBD : BackpropDeloc k)
     (m : Fin (k - 1)) : AboveP (law k d) (S.probe (xstar k) (.action (hidL m))) fun _ _ => 1 := by
   obtain ⟨X, hX, h⟩ := action_hid_ge S hS hDI hND hBD m (p := xstar k) fun _ _ => rfl
   exact aboveP_of_ge_off (hS.consts (hidL m, .mu)) (by rw [xstar_hid_mu, neg_add_cancel]) hX
-    ((hND d S hS).1 (hidL m) (xstar k) fun _ _ => rfl) h
+    (hND.layer_tendsto hS (xstar k) (hidL m)) h
 
 private lemma aboveP_action_out (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) :
     AboveP (law k d) (S.probe (xstar k) (.action (Fin.last k))) fun _ _ => 1 := by
   obtain ⟨X, hX, h⟩ := action_out_ge S hS hDI (p := xstar k) fun _ _ => rfl
   exact aboveP_of_ge_off (hS.consts (Fin.last k, .mu)) (by rw [xstar_last_mu hS.depth, neg_add_cancel]) hX
-    ((hND d S hS).2 (xstar k) fun _ _ => rfl) h
+    (hND.loss_tendsto hS (xstar k)) h
 
 /-- Every weight's local action is ≳ 1 at x*. -/
 theorem aboveP_action (hS : Hyp S) (hDI : DeepInit k) (hBD : BackpropDeloc k) (hND : NonDeg k)
@@ -215,15 +217,20 @@ theorem maximal_xstar (hS : Hyp S) (hDI : DeepInit k) (hBD : BackpropDeloc k) (h
 
 /-! ### The desiderata at x* -/
 
-theorem desired_xstar (hS : Hyp S) (hF : DeepFacts k) : S.Desired (xstar k) := by
-  obtain ⟨hDI, -, hBD, hND, -, hCL, hOC⟩ := hF
+theorem desired_xstar (hS : Hyp S) (hDI : DeepInit k) (hBD : BackpropDeloc k) (hND : NonDeg k)
+    (hC : Coherence k) (hCL : ChangeLower k) (hOC : OutChange k) : S.Desired (xstar k) := by
   obtain ⟨L, hL⟩ := hS.lip
   have hact : ∀ m : Fin k, AboveP (law k d) (fun _ z => rms fun i =>
       S.φ (S.hStep (xstar k) z m i) - S.φ (S.hInit (xstar k) z m i)) fun _ _ => 1 := fun m => by
     rcases Nat.eq_zero_or_pos m.val with h0 | h0
     · simp only [h0]
       exact change_act0_lower S hS hDI hBD hND
-    · exact hCL d S hS m h0
+    · by_cases hm : m.val + 1 < k
+      · exact hCL d S hS m ⟨h0, hm⟩
+      · have h1 : m.val = k - 1 := by
+          have := m.isLt
+          omega
+        simpa only [h1] using changeLast_of_coherence k hC d S hS
   have hpre : ∀ m : Fin k, AboveP (law k d) (fun _ z => rms fun i =>
       S.hStep (xstar k) z m i - S.hInit (xstar k) z m i) fun _ _ => 1 := fun m =>
     aboveP_of_le (L := L) L.2
@@ -309,17 +316,5 @@ theorem gradRms_xstar (hS : Hyp S) (hDI : DeepInit k) (hBI : BackpropInit k) :
     rw [S.layerRms_grad_hid hS, gradExp_ne_last (hidL_ne_last m), Real.rpow_neg_one]
     simp only [Setup.f0, Setup.hInit]
     field_simp
-
-/-! ### Assembly -/
-
-/-- Stage 1 at depth `k`, from the deep facts: x* is stable and desired, lexicographically maximal by `reject`,
-    maximal, and its gradient RMS has the engine's exponents. -/
-theorem stage1_of (k : ℕ) (hF : DeepFacts k) : Stage1At k := by
-  intro d S hS
-  obtain ⟨hDI, hBI, hBD, hND, -⟩ := id hF
-  have hmem : xstar k ∈ S.SemS := ⟨stable_xstar S hS, desired_xstar S hS hF⟩
-  obtain ⟨hLs, hLb⟩ := lexMax_of_reject (A := S.SemS) (B := {p | S.Stable p}) (fun p hp => hp.1) hmem
-    (reject S hS hF)
-  exact ⟨And.intro (maximal_xstar S hS hDI hBD hND) hLs, hLb, gradRms_xstar S hS hDI hBI⟩
 
 end TensorEngine.Soundness

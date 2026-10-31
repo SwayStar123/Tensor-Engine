@@ -2,6 +2,7 @@
    (`outChange_one`) are bounded away from 0. Both are row averages with random parameters (1/ρ, 1/r) of the exact
    step (`K1StepBasic`, `lln_paramN`), with limits of sign -s, s = sign ℓ'(f₀). -/
 import TensorEngine.Soundness.K1StepBasic
+import TensorEngine.Soundness.NonDegK
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -593,8 +594,7 @@ private lemma outLimit_ne (hS : Hyp S) {σ : ℝ} (hσ : σ = 1 ∨ σ = -1) :
 
 theorem coherence_one : Coherence 1 := by
   intro d S hS
-  have hB : Tendsto (fun n => law 1 d n {z | layerRms (S.grad (S.init (xstar 1) z)) 0 = 0}) atTop (𝓝 0) :=
-    (nonDeg_one d S hS).1 0 (xstar 1) fun _ _ => rfl
+  have hB := (nonDeg_all 1).layer_tendsto hS (xstar 1) 0
   refine aboveP_abs_of_two (X := fun _ z => S.coh (xstar 1) z)
     (Y₁ := fun n z => (∑ i, psiC S 1 (parOf S (rowsOf z)) (rowsOf z i)) / n)
     (Y₂ := fun n z => (∑ i, psiC S (-1) (parOf S (rowsOf z)) (rowsOf z i)) / n) hB
@@ -610,13 +610,11 @@ theorem coherence_one : Coherence 1 := by
 
 theorem outChange_one : OutChange 1 := by
   intro d S hS
-  have hA : Tendsto (fun n => law 1 d n {z | layerRms (S.grad (S.init (xstar 1) z)) 0 = 0}) atTop (𝓝 0) :=
-    (nonDeg_one d S hS).1 0 (xstar 1) fun _ _ => rfl
-  have hφ := tendsto_phi_zero S hS (xstar 1) (xstar_zero_sigma 1)
   have hB : Tendsto (fun n => law 1 d n ({z | layerRms (S.grad (S.init (xstar 1) z)) 0 = 0} ∪
       {z | rms (S.φ ∘ S.hInit (xstar 1) z 0) = 0})) atTop (𝓝 0) :=
-    tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (by simpa using hA.add hφ)
-      (Eventually.of_forall fun _ => zero_le) (Eventually.of_forall fun _ => measure_union_le _ _)
+    tendsto_of_null (by
+      filter_upwards [eventually_gt_atTop 0] with n hn
+      exact measure_union_null ((nonDeg_all 1 d S hS n hn _).1 0) (rms_phi_null S _ hS hn (j := 0) Nat.one_pos))
   have hlim : ∀ σ : ℝ, (σ = 1 ∨ σ = -1) → CvP (law 1 d)
       (fun n z => S.c (Fin.last 1, .sigma) * ((∑ i, psiC S σ (parOf S (rowsOf z)) (rowsOf z i)) / n) -
         S.c (Fin.last 1, .mu) * σ * ((∑ i, psiT S σ (parOf S (rowsOf z)) (rowsOf z i)) / n))

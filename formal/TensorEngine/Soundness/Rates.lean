@@ -1,6 +1,5 @@
 /- Laws of large numbers and Gaussian dot products for the soundness proof: `lln_param` with a vector of random
-   parameters, the RMS of a standard Gaussian vector, and conditional Chebyshev / anti-concentration for ⟨a, Z⟩. -/
-import Mathlib.Analysis.Real.Pi.Bounds
+   parameters, the RMS of a standard Gaussian vector, and conditional Chebyshev for ⟨a, Z⟩. -/
 import TensorEngine.Soundness.Defs
 import TensorEngine.Proofs.Programs.Training.ParamLLN
 import TensorEngine.Proofs.Programs.Stability.Tail
@@ -15,7 +14,7 @@ open Programs (Tight CvP stdPi stdG)
 open Programs.Training (lln_memLp)
 
 /-- Coordinatewise convergence in probability gives the sup norm: `‖θ − θs‖` is eventually small. -/
-private lemma tendsto_norm_of_cvP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+lemma tendsto_norm_of_cvP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
     {r : ℕ} {θs : Fin r → ℝ} {θ : ∀ n, Ω n → Fin r → ℝ}
     (hθ : ∀ a, CvP μ (fun n ω => θ n ω a) (θs a)) {δ : ℝ} (hδ : 0 < δ) :
     Tendsto (fun n => μ n {ω | δ ≤ ‖θ n ω - θs‖}) atTop (𝓝 0) := by
@@ -122,13 +121,12 @@ private lemma dot_zero {c : Fin n → ℝ} (h : ∑ j, c j ^ 2 = 0) (z : Fin n �
   exact Finset.sum_eq_zero fun j hj => by simp [pow_eq_zero_iff (two_ne_zero) |>.1 (this j hj)]
 
 private lemma measurableSet_dot {Ω' : Type*} [MeasurableSpace Ω'] (a : Ω' → Fin n → ℝ) (ha : Measurable a)
-    (t : ℝ) : MeasurableSet {ω : Ω' × (Fin n → ℝ) | t * Real.sqrt (∑ j, a ω.1 j ^ 2) < |∑ j, a ω.1 j * ω.2 j|} ∧
-      MeasurableSet {ω : Ω' × (Fin n → ℝ) | |∑ j, a ω.1 j * ω.2 j| < t * Real.sqrt (∑ j, a ω.1 j ^ 2)} := by
+    (t : ℝ) : MeasurableSet {ω : Ω' × (Fin n → ℝ) | t * Real.sqrt (∑ j, a ω.1 j ^ 2) < |∑ j, a ω.1 j * ω.2 j|} := by
   have hA : ∀ j, Measurable fun ω : Ω' × (Fin n → ℝ) => a ω.1 j := fun j =>
     (measurable_pi_apply j).comp (ha.comp measurable_fst)
   have hZ : ∀ j, Measurable fun ω : Ω' × (Fin n → ℝ) => ω.2 j := fun j =>
     (measurable_pi_apply j).comp measurable_snd
-  exact ⟨measurableSet_lt (by fun_prop) (by fun_prop), measurableSet_lt (by fun_prop) (by fun_prop)⟩
+  exact measurableSet_lt (by fun_prop) (by fun_prop)
 
 /-- Fubini for a product with the Gaussian: a bound on every section is a bound on the product. -/
 lemma prod_le {Ω' : Type*} [MeasurableSpace Ω'] (μ' : Measure Ω') [IsProbabilityMeasure μ']
@@ -158,67 +156,13 @@ private lemma stdG_dot_tail (c : Fin n → ℝ) {t : ℝ} (ht : 0 < t) :
         rw [← map_dot c, Measure.map_apply hmeas (measurableSet_le (by fun_prop) (by fun_prop))]
     _ ≤ _ := by simpa using hcheb
 
-private lemma stdG_dot_small (c : Fin n → ℝ) {t : ℝ} (ht : 0 < t) :
-    stdG (Fin n) {z | |∑ j, c j * z j| < t * Real.sqrt (∑ j, c j ^ 2)} ≤ ENNReal.ofReal t := by
-  have hmeas : Measurable fun z : Fin n → ℝ => ∑ j, c j * z j := by fun_prop
-  by_cases h0 : ∑ j, c j ^ 2 = 0
-  · simp [dot_zero h0, h0]
-  have hpos : 0 < ∑ j, c j ^ 2 := lt_of_le_of_ne (by positivity) (Ne.symm h0)
-  have hs : 0 < Real.sqrt (∑ j, c j ^ 2) := Real.sqrt_pos.2 hpos
-  have hv : (∑ j, c j ^ 2).toNNReal ≠ 0 := by simpa using hpos
-  set s := Real.sqrt (∑ j, c j ^ 2) with hsdef
-  have hI : {x : ℝ | |x| < t * s} = Set.Ioo (-(t * s)) (t * s) := by
-    ext x
-    simp [abs_lt]
-  have hmap : stdG (Fin n) {z | |∑ j, c j * z j| < t * s}
-      = gaussianReal 0 (∑ j, c j ^ 2).toNNReal {x | |x| < t * s} := by
-    rw [← map_dot c, Measure.map_apply hmeas (measurableSet_lt (by fun_prop) (by fun_prop))]
-    rfl
-  have hpdf : ∀ x, gaussianPDF 0 (∑ j, c j ^ 2).toNNReal x ≤ ENNReal.ofReal (s⁻¹ * (Real.sqrt (2 * Real.pi))⁻¹) := by
-    intro x
-    rw [gaussianPDF_def]
-    refine ENNReal.ofReal_le_ofReal ?_
-    have hexp : Real.exp (-(x - 0) ^ 2 / (2 * ∑ j, c j ^ 2)) ≤ 1 := by
-      refine Real.exp_le_one_iff.2 ?_
-      have : 0 ≤ (x - 0) ^ 2 / (2 * ∑ j, c j ^ 2) := by positivity
-      rw [neg_div]
-      linarith
-    rw [gaussianPDFReal_def]
-    simp only [Real.coe_toNNReal _ hpos.le]
-    rw [Real.sqrt_mul (by positivity), ← hsdef, mul_inv, mul_comm s⁻¹]
-    exact mul_le_of_le_one_right (by positivity) hexp
-  rw [hmap, hI, gaussianReal_apply 0 hv]
-  calc ∫⁻ x in Set.Ioo (-(t * s)) (t * s), gaussianPDF 0 (∑ j, c j ^ 2).toNNReal x
-      ≤ ∫⁻ _ in Set.Ioo (-(t * s)) (t * s), ENNReal.ofReal (s⁻¹ * (Real.sqrt (2 * Real.pi))⁻¹) := lintegral_mono hpdf
-    _ = ENNReal.ofReal (s⁻¹ * (Real.sqrt (2 * Real.pi))⁻¹) * ENNReal.ofReal (t * s - -(t * s)) := by
-        rw [setLIntegral_const, Real.volume_Ioo]
-    _ = ENNReal.ofReal (2 * t / Real.sqrt (2 * Real.pi)) := by
-        rw [← ENNReal.ofReal_mul (by positivity)]
-        congr 1
-        field_simp
-        ring
-    _ ≤ ENNReal.ofReal t := by
-        refine ENNReal.ofReal_le_ofReal ?_
-        have h2 : 2 ≤ Real.sqrt (2 * Real.pi) := by
-          rw [Real.le_sqrt' (by norm_num)]
-          linarith [Real.pi_gt_three]
-        rw [div_le_iff₀ (by linarith)]
-        nlinarith
-
-/-- Conditional Chebyshev for ⟨a, Z⟩ with Z ~ N(0, I) independent of a. The plan's statement has `≤` in the event,
-    which is false at a = 0 (the event is everything) for t > 1; the strict event is the true one. -/
+/-- Conditional Chebyshev for ⟨a, Z⟩ with Z ~ N(0, I) independent of a (strict event: at a = 0 the non-strict one is
+    everything). -/
 lemma gauss_dot_tail {Ω' : Type*} [MeasurableSpace Ω'] (μ' : Measure Ω') [IsProbabilityMeasure μ'] {n : ℕ}
     (a : Ω' → Fin n → ℝ) (ha : Measurable a) {t : ℝ} (ht : 0 < t) :
     (μ'.prod (stdG (Fin n))) {ω | t * Real.sqrt (∑ j, a ω.1 j ^ 2) < |∑ j, a ω.1 j * ω.2 j|}
       ≤ ENNReal.ofReal (1 / t ^ 2) :=
-  prod_le μ' (measurableSet_dot a ha t).1 fun ω => stdG_dot_tail (a ω) ht
-
-/-- Gaussian anti-concentration of ⟨a, Z⟩ (density ≤ 1/√(2π)). -/
-lemma gauss_dot_small {Ω' : Type*} [MeasurableSpace Ω'] (μ' : Measure Ω') [IsProbabilityMeasure μ'] {n : ℕ}
-    (a : Ω' → Fin n → ℝ) (ha : Measurable a) {t : ℝ} (ht : 0 < t) :
-    (μ'.prod (stdG (Fin n))) {ω | |∑ j, a ω.1 j * ω.2 j| < t * Real.sqrt (∑ j, a ω.1 j ^ 2)}
-      ≤ ENNReal.ofReal t :=
-  prod_le μ' (measurableSet_dot a ha t).2 fun ω => stdG_dot_small (a ω) ht
+  prod_le μ' (measurableSet_dot a ha t) fun ω => stdG_dot_tail (a ω) ht
 
 end Dot
 

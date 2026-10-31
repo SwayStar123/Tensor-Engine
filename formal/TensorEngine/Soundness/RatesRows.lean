@@ -240,21 +240,6 @@ theorem cvP_sup_randFun [∀ n, IsProbabilityMeasure (μ n)] {F : ∀ n, Ω n �
     _ ≤ (δ / 2 / 2 + δ / 2 / 2) + δ / 2 := add_le_add (add_le_add h1 h2) h3
     _ = δ := by rw [ENNReal.add_halves, ENNReal.add_halves]
 
-/-- Coordinatewise convergence in probability gives the sup norm (as `tendsto_norm_of_cvP` in `Rates`). -/
-private lemma tendsto_norm_of_cvP' {r : ℕ} {θs : Fin r → ℝ} {θ : ∀ n, Ω n → Fin r → ℝ}
-    (hθ : ∀ a, CvP μ (fun n ω => θ n ω a) (θs a)) {δ : ℝ} (hδ : 0 < δ) :
-    Tendsto (fun n => μ n {ω | δ ≤ ‖θ n ω - θs‖}) atTop (𝓝 0) := by
-  have hsum : Tendsto (fun n => ∑ a, μ n {ω | δ ≤ |θ n ω a - θs a|}) atTop (𝓝 0) := by
-    simpa using tendsto_finsetSum Finset.univ fun a _ => hθ a δ hδ
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hsum
-    (Eventually.of_forall fun n => zero_le) (Eventually.of_forall fun n => ?_)
-  refine le_trans (measure_mono fun ω hω => ?_) (measure_iUnion_fintype_le _ _)
-  simp only [Set.mem_ofPred_eq] at hω
-  simp only [Set.mem_iUnion, Set.mem_ofPred_eq]
-  by_contra hc
-  push Not at hc
-  exact absurd hω (not_le.2 ((pi_norm_lt_iff hδ).2 fun a => by simpa using hc a))
-
 /-- A random function may be replaced by its limit inside a row average: `Ψ θ f x` is Lipschitz in `f` for the weighted
     sup norm, with a constant `K x` whose row average converges. -/
 theorem avg_sub_randFun {X : Type*} {r : ℕ} (Ψ : (Fin r → ℝ) → (ℝ → ℝ) → X → ℝ) (θs : Fin r → ℝ) (K : X → ℝ)
@@ -290,7 +275,7 @@ theorem avg_sub_randFun {X : Type*} {r : ℕ} (Ψ : (Fin r → ℝ) → (ℝ →
     rw [sub_zero] at hω
     linarith
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
-    (by simpa using ((hF δ hδ0).add (tendsto_norm_of_cvP' hθ one_pos)).add (hB 1 one_pos))
+    (by simpa using ((hF δ hδ0).add (tendsto_norm_of_cvP hθ one_pos)).add (hB 1 one_pos))
     (Eventually.of_forall fun n => zero_le)
     (Eventually.of_forall fun n => (measure_mono (hsub n)).trans
       ((measure_union_le _ _).trans (add_le_add_left (measure_union_le _ _) _)))

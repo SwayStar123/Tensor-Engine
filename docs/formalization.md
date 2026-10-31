@@ -1263,20 +1263,24 @@ Primitive values remain numerical checks (`tests/test_tp_primitives.py`, `test_t
 ## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the
 exponents with every tensor Θ(1) and every update moving its output Θ(1)") is false: x* has O(1)-but-not-Θ(1) tensors
-(μP's readout input, attention scores), and stable maximal points off the gauge orbit exist (σ_in < 0 under Adam; any
-readout init ≤ n^-1 gives the same limit after step 1). What holds is lexicographic (`Statement.lean`, `EndGoal`): x*
-is executed-maximal and the lexicographic maximum, in the engine's order (`solve._objective_order`), of the executed
-feasible set (every probe O_P(1) as n → ∞ under a product Gaussian init, plus the stated desiderata).
+(μP's readout output f₀ ~ n^-1/2, attention scores), and stable maximal points off the gauge orbit exist (σ_in < 0 under
+Adam; any readout init ≤ n^-1 gives the same limit after step 1). What holds is lexicographic (`Statement.lean`,
+`EndGoal`): x* is executed-maximal and the lexicographic maximum, in the engine's order (`solve._objective_order`), of the
+executed feasible set (every probe O_P(1) as n → ∞ under a product Gaussian init, plus the stated desiderata).
 - Stage 1 (`Stage1`): depth-k MLPs, one step of normalised SGD (μ is the update size) or Adam's first step with
   ε = ε₀ rms(g); hypotheses `Hyp` (odd strictly increasing C¹ φ, φ and φ' Lipschitz, φ' vanishing on a null set;
-  ℓ'(0) ≠ 0, null zero set of ℓ'). `order`, `xstar`, `gradExp` are tied to `derive_for` and `_objective_order` by
-  `tests/test_soundness_statement.py` (k ≤ 4, tanh / identity, SGD / Adam).
+  ℓ'(0) ≠ 0, null zero set of ℓ'; satisfiable: `hyp_arctan`, claim `soundness_hyp_witness`). `order`, `xstar`,
+  `gradExp` are tied to `derive_for` and `_objective_order` by `tests/test_claims_soundness.py` (k ≤ 4, tanh / identity,
+  SGD / Adam).
 - [x] k = 1 (`stage1One`, claim `soundness_stage1_one`).
-- [x] Every k from three one-step facts at x* (`stage1At_of_step`; k = 2 from two, `stage1At_two`; claim
-  `soundness_stage1_of_step`): the init-level facts are proved for every k (`deepInit_all`, `backpropInit_all`,
-  `backpropDeloc_all`, `nonDeg_all`; claim `soundness_init_facts`) by layer-by-layer Gaussian conditioning and rank-one
-  conditioning for the transposed use (`GaussLayer.lean`).
-- [ ] `Coherence k`, `ChangeLower k`, `OutChange k` for k ≥ 2 (todo P0.4).
+- [x] Init-level facts for every k (`deepInit_all`, `backpropInit_all`, `backpropDeloc_all`, `nonDeg_all`; claim
+  `soundness_init_facts`) by layer-by-layer Gaussian conditioning and rank-one conditioning for the transposed use
+  (`GaussLayer.lean`); `NonDeg` is exact (every width n ≥ 1, every p).
+- [x] Every k from `Coherence k` alone: x* executed-maximal, the lexicographic maximum of the stability set, and the
+  gradient rates (`stage1Stable_of_coherence`); `Stage1At k` from `Coherence k`, `OutChange k` and `ChangeLower k`
+  (hidden layers 0 < m < k - 1; the last follows from `Coherence k`, `changeLast_of_coherence`; vacuous for k ≤ 2)
+  (`stage1At_of_step`; claim `soundness_stage1_of_step`).
+- [ ] `Coherence k`, `OutChange k` for k ≥ 2, `ChangeLower k` for k ≥ 3 (todo P0.4).
 - Statement review: three drafts were false and fixed before proving. (1) Non-odd monotone φ: the readout's coherent
   term vanishes at one constant (findings 2026-10-31). (2) A fat Cantor zero set of φ' lets a tiny hidden init kill
   every gradient below it (`derivNull`). (3) Probes on raw weight entries made rejections trivial (removed). Weak

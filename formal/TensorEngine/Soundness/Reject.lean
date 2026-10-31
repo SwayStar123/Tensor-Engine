@@ -12,30 +12,7 @@ namespace TensorEngine.Soundness
 
 open Programs (Tight)
 
-section WP6
-
 variable {k d : ℕ} (S : Setup k d)
-
-namespace Setup
-
-/-- The output change: the readout's init times the change of its input, plus its own step times the new input. -/
-private lemma f1_sub_f0 (p : Coord k → ℝ) {n : ℕ} (hn : 0 < n) (z : Par k d n → ℝ) :
-    S.f1 p z - S.f0 p z = S.c (Fin.last k, .sigma) * (n : ℝ) ^ p (Fin.last k, .sigma) * (n * S.coh p z) +
-      ∑ j, S.step p (S.init p z) (.inr (.inr j)) * S.φ (S.hStep p z (k - 1) j) := by
-  have hcoh : (n : ℝ) * S.coh p z =
-      ∑ j, z (.inr (.inr j)) * (S.φ (S.hStep p z (k - 1) j) - S.φ (S.hInit p z (k - 1) j)) := by
-    have : (n : ℝ) ≠ 0 := (Nat.cast_pos.2 hn).ne'
-    unfold coh
-    field_simp
-  rw [hcoh, Finset.mul_sum]
-  simp only [f1, f0, hStep, hInit, θ1, out_eq, Pi.add_apply]
-  rw [← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  show _ = S.c (Fin.last k, .sigma) * (n : ℝ) ^ p (Fin.last k, .sigma) * (z (.inr (.inr j)) * _) + _
-  simp only [init, layer]
-  ring
-
-end Setup
 
 /-- σ_out > -1: the readout's coherent output change `c n^(σ_out+1) coh` grows (any μ_out ≤ -1 leaves the
     readout's own step O_P(1); μ_out > -1 is rejected by its action). -/
@@ -54,7 +31,7 @@ theorem reject_out_sigma (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hCoh 
   have hX : AboveP (law k d) (fun _ z => |S.coh p z|) fun _ _ => 1 := by
     refine aboveP_of_bad (aboveP_min (hC 1 one_ne_zero) (hC (-1) (by norm_num))) ?_
     refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
-      ((hND d S hS).2 p fun m hm => hpre m hm .sigma) (Eventually.of_forall fun _ => zero_le) ?_
+      (hND.loss_tendsto hS p) (Eventually.of_forall fun _ => zero_le) ?_
     filter_upwards [eventually_gt_atTop 0] with n hn
     refine measure_mono fun z hz => ?_
     by_contra hc
@@ -74,7 +51,7 @@ theorem reject_out_sigma (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hCoh 
     (bigOP_zero_iff.1 (hst (.change .out)))
   filter_upwards [eventually_gt_atTop 0] with n hn z
   have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
-  rw [probe_change_out, S.f1_sub_f0 p hn z]
+  rw [probe_change_out, S.f1_sub_f0_coh p hn z]
   obtain ⟨A, hA⟩ : ∃ A, A = S.c (Fin.last k, .sigma) * (n : ℝ) ^ p (Fin.last k, .sigma) * (n * S.coh p z) :=
     ⟨_, rfl⟩
   obtain ⟨R, hR⟩ : ∃ R, R = ∑ j, S.step p (S.init p z) (.inr (.inr j)) * S.φ (S.hStep p z (k - 1) j) :=
@@ -118,10 +95,10 @@ theorem reject_out_sigma (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hCoh 
     _ = |A| - |R| := by rw [hAabs]
     _ ≤ |A + R| := by linarith
 
-theorem reject (hS : Hyp S) (hF : DeepFacts k) :
+/-- Every stable p that agrees with x* before a coordinate of `order k` does not raise it. -/
+theorem reject (hS : Hyp S) (hDI : DeepInit k) (hBD : BackpropDeloc k) (hND : NonDeg k) (hCoh : Coherence k) :
     ∀ (j : ℕ) (hj : j < (order k).length), ∀ p ∈ {p | S.Stable p},
       (∀ i ∈ (order k).take j, p i = xstar k i) → p (order k)[j] ≤ xstar k (order k)[j] := by
-  obtain ⟨hDI, -, hBD, hND, hCoh, -, -⟩ := hF
   intro j hj p hst hpre
   have hk := hS.depth
   by_contra hlt
@@ -150,7 +127,5 @@ theorem reject (hS : Hyp S) (hF : DeepFacts k) :
       (by rwa [xstar_hid_sigma] at hlt) hst
   · exact reject_hid_mu S hS hDI hND hBD m (fun l' hl' κ' => hall l' (lt_hidL hl') κ')
       (by rw [hsig rfl, xstar_hid_sigma]) (by rwa [xstar_hid_mu] at hlt) hst
-
-end WP6
 
 end TensorEngine.Soundness

@@ -1,6 +1,8 @@
 """The closed forms of `formal/TensorEngine/Soundness/Statement.lean` (`order`, `xstarQ`, `gradExpQ`), as Lean prints
-them, against the engine's derivation of `model_zoo.models.mlp(k, act, biases=False)` and `solve._objective_order`.
-Layer 0 is W_in, 1 .. k-1 the hidden weights W_h1 .., k is W_out."""
+them, against the engine's derivation of `model_zoo.models.mlp(k, act, biases=False)` and `solve._objective_order`
+(over the zero-initialised parameters the derivation reports). `gradExpQ` is the gradient exponent the SGD lr reads
+(`grad_peak`), the Adam ε reads (`grad`) and the init-scale gradient has (`grad_init`). Layer 0 is W_in, 1 .. k-1 the
+hidden weights W_h1 .., k is W_out."""
 from fractions import Fraction
 
 import pytest
@@ -55,10 +57,14 @@ def test_closed_forms_are_the_engines(printed, k, act, opt):
     names = _names(k)
     exponent = lambda m: Mono.of(width=Fraction(m))        # noqa: E731  (exact: the monomial has no other axis)
     lean_order = [(names[int(c.split(":")[0])], c.split(":")[1]) for c in printed["order", k]]
-    engine_order = _objective_order(d.graph, set(), d.streams)
+    zero = {name for name, r in d.params.items() if r.sigma is None}
+    assert not zero
+    engine_order = _objective_order(d.graph, zero, d.streams)
     assert lean_order == [(v.owner, v.kind) for v in engine_order]
     for (name, kind), x in zip(lean_order, printed["xstar", k]):
         scale = getattr(d.scales[name], kind)
         assert scale == exponent(x), (name, kind, x, scale)
     for name, g in zip(names, printed["grad", k]):
-        assert d.params[name].grad == exponent(g), (name, g, d.params[name].grad)
+        r = d.params[name]
+        assert r.grad == r.grad_peak == exponent(g), (name, g, r.grad, r.grad_peak)
+        assert r.grad_init is None or r.grad_init == exponent(g), (name, g, r.grad_init)

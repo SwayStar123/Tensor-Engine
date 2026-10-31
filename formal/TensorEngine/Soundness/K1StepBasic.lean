@@ -3,6 +3,7 @@
    coherence plus its own update (`f1_sub_f0`). -/
 import Mathlib.Basic.Real.Sign
 import TensorEngine.Soundness.K1Init
+import TensorEngine.Soundness.StableBasic
 
 noncomputable section
 
@@ -47,10 +48,6 @@ section Resp
 
 variable {g : ℝ → ℝ} {d : ℕ} (y : Fin d → ℝ)
 
-private lemma resp_odd (hg : Function.Odd g) : Function.Odd fun t => ∑ a, g (t * y a) * y a := by
-  intro t
-  simp only [neg_mul, hg _, neg_mul, Finset.sum_neg_distrib]
-
 private lemma resp_strictMono (hg : StrictMono g) (hy : y ≠ 0) :
     StrictMono fun t => ∑ a, g (t * y a) * y a := by
   obtain ⟨a0, ha0⟩ : ∃ a, y a ≠ 0 := by simpa [funext_iff] using hy
@@ -81,8 +78,6 @@ private lemma resp_lip {K : NNReal} (hg : LipschitzWith K g) :
         ring
 
 end Resp
-
-section WP9
 
 variable {d : ℕ} (S : Setup 1 d)
 
@@ -248,8 +243,8 @@ lemma f1_sub_f0 (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
     · simp [h, Setup.dn]
     · rw [h, neg_one_mul, neg_one_mul]
       exact dn_odd S u
-  have hθ : ∀ j, S.θ1 (xstar 1) z (.inr (.inr j)) = S.c (Fin.last 1, .sigma) * ((n : ℝ) ^ (-1 : ℝ) * z (.inr (.inr j))) -
-      S.c (Fin.last 1, .mu) * (n : ℝ) ^ (-1 : ℝ) * (s * S.dn (S.φ (S.hInit (xstar 1) z 0 j) / r)) := by
+  have hstep : ∀ j, S.step (xstar 1) θ0 (.inr (.inr j)) =
+      -S.c (Fin.last 1, .mu) * (n : ℝ) ^ (-1 : ℝ) * (s * S.dn (S.φ (S.hInit (xstar 1) z 0 j) / r)) := by
     intro j
     have hpos : 0 < |ℓ0| * r := mul_pos (abs_pos.2 hℓ) hr0
     have hstep := S.step_out hS (xstar 1) θ0 j
@@ -260,25 +255,16 @@ lemma f1_sub_f0 (hS : Hyp S) {n : ℕ} (hn : 0 < n) (z : Par 1 d n → ℝ)
       nth_rewrite 1 [hsgn]
       field_simp
     rw [harg, hdn] at hstep
-    show S.init (xstar 1) z (.inr (.inr j)) + S.step (xstar 1) θ0 (.inr (.inr j)) = _
     rw [hstep]
-    simp only [Setup.init, show layer (.inr (.inr j) : Par 1 d n) = Fin.last 1 from rfl, xstar_last_sigma (k := 1) le_rfl]
     ring
-  have hf1 : S.f1 (xstar 1) z = ∑ j, S.θ1 (xstar 1) z (.inr (.inr j)) * S.φ (S.hStep (xstar 1) z 0 j) := by
-    simp only [Setup.f1, Setup.out, Ops.linear_apply, mul_one]
-    rfl
-  have hf0 : S.f0 (xstar 1) z = ∑ j, S.c (Fin.last 1, .sigma) * ((n : ℝ) ^ (-1 : ℝ) * z (.inr (.inr j))) *
-      S.φ (S.hInit (xstar 1) z 0 j) := by
-    simp only [Setup.f0, Setup.out, Ops.linear_apply, mul_one, Setup.init]
+  have hsum : ∑ j, S.step (xstar 1) θ0 (.inr (.inr j)) * S.φ (S.hStep (xstar 1) z 0 j) =
+      -(S.c (Fin.last 1, .mu) * s) * ((∑ j, S.dn (S.φ (S.hInit (xstar 1) z 0 j) / r) *
+        S.φ (S.hStep (xstar 1) z 0 j)) / n) := by
+    simp only [hstep, Real.rpow_neg_one, Finset.sum_div, Finset.mul_sum]
     refine Finset.sum_congr rfl fun j _ => ?_
-    rw [show layer (.inr (.inr j) : Par 1 d n) = Fin.last 1 from rfl, xstar_last_sigma (k := 1) le_rfl]
-    rw [show (S.φ ∘ S.pre θ0 θ0 (1 - 1)) j = S.φ (S.hInit (xstar 1) z 0 j) from rfl]
     ring
-  simp only [Setup.coh, hf1, hf0, hθ, Real.rpow_neg_one, Finset.sum_div, Finset.mul_sum, ← Finset.sum_sub_distrib]
-  refine Finset.sum_congr rfl fun j _ => ?_
+  rw [S.f1_sub_f0_coh (xstar 1) hn z, hsum, xstar_last_sigma (k := 1) le_rfl, Real.rpow_neg_one]
   field_simp
   ring
-
-end WP9
 
 end TensorEngine.Soundness

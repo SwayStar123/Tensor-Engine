@@ -2,7 +2,7 @@
    from `tensor_engine/claims/soundness.py`): the statements are the theorems of `TensorEngine/Soundness/`. -/
 import TensorEngine.Generated.Soundness
 import TensorEngine.Soundness.Stage1One
-import TensorEngine.Soundness.StageK
+import TensorEngine.Soundness.Witness
 
 namespace TensorEngine
 
@@ -14,6 +14,9 @@ theorem soundness_init_facts_identity_holds : soundness_init_facts_identity :=
     Soundness.nonDeg_all k⟩
 
 theorem soundness_stage1_of_step_identity_holds : soundness_stage1_of_step_identity :=
-  ⟨Soundness.stage1At_of_step, Soundness.stage1At_two⟩
+  ⟨Soundness.stage1Stable_of_coherence, Soundness.stage1At_of_step⟩
+
+theorem soundness_hyp_witness_identity_holds : soundness_hyp_witness_identity :=
+  fun _ _ hk x hx c hc ε₀ hε opt => Soundness.hyp_arctan hk x hx c hc ε₀ hε opt
 
 end TensorEngine

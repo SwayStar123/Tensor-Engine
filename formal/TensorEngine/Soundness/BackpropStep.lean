@@ -3,6 +3,7 @@
    standard Gaussians (`law_step`), and the readout's is `c n^σ D ⊙ o` (`bp_top`). -/
 import TensorEngine.Soundness.BackpropBasic
 import TensorEngine.Soundness.GaussLayer
+import TensorEngine.Soundness.GradBasic
 import TensorEngine.Soundness.Split
 
 open MeasureTheory ProbabilityTheory Filter Topology

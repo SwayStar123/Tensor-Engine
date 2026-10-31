@@ -1,6 +1,6 @@
 /- The product law's blocks (W_in, hidden, W_out) as independent product measures: the k = 1 row form (`rows_mp`),
-   the hidden weights' operator norm, the first layer's and readout's laws, and the readout's tail and
-   anti-concentration given the rest (`f0_tail`, `f0_small`). -/
+   the hidden weights' operator norm, the first layer's and readout's laws, and the readout's
+   tail given the rest (`f0_tail`). -/
 import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Soundness.Rates
@@ -14,8 +14,6 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (Tight CvP stdPi stdG)
-
-section WP4
 
 variable {k d : ℕ}
 
@@ -227,21 +225,6 @@ lemma measurable_pre (hφ : Continuous S.φ) (m : ℕ) (i : Fin n) :
       exact (measurable_pi_apply _).mul (hφ.measurable.comp (ih j))
     · simp [Setup.pre, h]
 
-/-- The pre-activation h_j reads only W_in and the hidden weights below j. -/
-lemma pre_congr {θ θ' : Par k d n → ℝ} (h1 : ∀ a, θ (.inl a) = θ' (.inl a)) {j : ℕ}
-    (h2 : ∀ (m : Fin (k - 1)) i l, m.val < j → θ (.inr (.inl (m, i, l))) = θ' (.inr (.inl (m, i, l)))) :
-    S.pre θ θ j = S.pre θ' θ' j := by
-  induction j with
-  | zero =>
-    funext i
-    simp only [Setup.pre, Ops.linear_apply, h1]
-  | succ j ih =>
-    funext i
-    by_cases h : j < k - 1
-    · have := ih fun m i l hm => h2 m i l (by omega)
-      simp only [Setup.pre, h, ↓reduceDIte, Ops.linear_apply, this, h2 ⟨j, h⟩ _ _ (Nat.lt_succ_self j)]
-    · simp [Setup.pre, h]
-
 /-- The activation feeding the readout, as a function of the rest of the draw. -/
 private def readIn (p : Coord k → ℝ) (x : Rest k d n → ℝ) : Fin n → ℝ :=
   fun j => S.φ (S.hInit p (extend x) (k - 1) j)
@@ -256,7 +239,7 @@ private lemma measurable_readIn (hφ : Continuous S.φ) (p : Coord k → ℝ) :
 private lemma readIn_split (p : Coord k → ℝ) (z : Par k d n → ℝ) :
     S.φ ∘ S.hInit p z (k - 1) = readIn S p (splitOut k d n z).1 := by
   have : S.hInit p z (k - 1) = S.hInit p (extend (splitOut k d n z).1) (k - 1) :=
-    pre_congr S (fun a => by simp [Setup.init, extend, splitOut_apply])
+    S.pre_congr (fun a => by simp [Setup.init, extend, splitOut_apply])
       (fun b i l _ => by simp [Setup.init, extend, splitOut_apply])
   rw [Function.comp_def, this]
   rfl
@@ -299,19 +282,5 @@ lemma f0_tail (S : Setup k d) (hS : Hyp S) (p : Coord k → ℝ) {t : ℝ} (ht :
   simp only [Set.mem_ofPred_eq, Set.mem_preimage] at hz ⊢
   rw [threshold_eq, f0_eq, abs_mul, abs_of_nonneg hκ, ← mul_assoc, mul_comm t, mul_assoc] at hz
   exact lt_of_mul_lt_mul_left hz hκ
-
-lemma f0_small (S : Setup k d) (hS : Hyp S) (p : Coord k → ℝ) {t : ℝ} (ht : 0 < t) (n : ℕ) :
-    law k d n {z | |S.f0 p z| < t * (S.c (Fin.last k, .sigma) * (n : ℝ) ^ p (Fin.last k, .sigma) *
-      Real.sqrt n * rms (S.φ ∘ S.hInit p z (k - 1)))} ≤ ENNReal.ofReal t := by
-  refine (measure_mono fun z hz => ?_).trans
-    (((mp_splitOut n).measure_preimage_equiv _).le.trans
-      (gauss_dot_small (Measure.pi fun _ : Rest k d n => gaussianReal 0 1) (readIn S p)
-        (measurable_readIn S hS.smooth.continuous p) ht))
-  have hκ := kappa_nonneg S hS p (n := n)
-  simp only [Set.mem_ofPred_eq, Set.mem_preimage] at hz ⊢
-  rw [threshold_eq, f0_eq, abs_mul, abs_of_nonneg hκ] at hz
-  exact lt_of_mul_lt_mul_left (by linarith) hκ
-
-end WP4
 
 end TensorEngine.Soundness

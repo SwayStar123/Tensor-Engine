@@ -1,6 +1,7 @@
 /- Nondegeneracy at init for every depth (`nonDeg_all`): exactly, at every width n ≥ 1 and every p, each hidden
    pre-activation misses every null set a.s. (a Gaussian block acting on a nonzero vector), so φ, φ', ℓ'(f₀) and,
    through a forward tangent pass dual to backprop, ∂f/∂h_l are nonzero a.s. -/
+import TensorEngine.Soundness.Grad
 import TensorEngine.Soundness.K1Init
 import TensorEngine.Soundness.Split
 
@@ -361,7 +362,7 @@ private lemma eq_zero_of_rms {w : ℕ} {v : Fin w → ℝ} (h : rms v = 0) : v =
   by_contra fun h' => rms_ne_zero h' h
 
 /-- The activations of a hidden layer have nonzero RMS, a.s. -/
-private lemma rms_phi_null (hS : Hyp S) (hn : 0 < n) {j : ℕ} (hj : j < k) :
+lemma rms_phi_null (hS : Hyp S) (hn : 0 < n) {j : ℕ} (hj : j < k) :
     law k d n {z | rms (S.φ ∘ S.hInit p z j) = 0} = 0 :=
   measure_mono_null (fun z (hz : rms (S.φ ∘ S.hInit p z j) = 0) => by
     exact Finset.sum_eq_zero fun i _ => by
@@ -414,11 +415,7 @@ end Backward
 
 /-- Nondegeneracy at init at every depth: with probability 0 at every width n ≥ 1 and every p (the exponent
     hypotheses are not needed), a layer's gradient or the loss derivative at the init output vanishes. -/
-theorem nonDeg_all (k : ℕ) : NonDeg k := by
-  intro d S hS
-  refine ⟨fun l p _ => ?_, fun p _ => ?_⟩ <;> refine Tendsto.congr' ?_ tendsto_const_nhds <;>
-    filter_upwards [eventually_gt_atTop 0] with n hn
-  · exact (layerRms_null S p hS hn l).symm
-  · exact (lossDeriv_null S p hS hn).symm
+theorem nonDeg_all (k : ℕ) : NonDeg k := fun _ S hS _ hn p =>
+  ⟨layerRms_null S p hS hn, lossDeriv_null S p hS hn⟩
 
 end TensorEngine.Soundness

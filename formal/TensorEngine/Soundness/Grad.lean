@@ -21,25 +21,14 @@ variable {k d : ℕ} (S : Setup k d)
 
 /-! ### Init: congruence and scaling -/
 
-private lemma pre_congr {n : ℕ} {θ θ' : Par k d n → ℝ} (m : ℕ) (h : ∀ e, (layer e).val ≤ m → θ e = θ' e) :
-    S.pre θ θ m = S.pre θ' θ' m := by
-  induction m with
-  | zero =>
-    funext i
-    simp only [pre, Ops.linear_apply]
-    exact congrArg (· * 1) (Finset.sum_congr rfl fun a _ => by rw [h (.inl (i, a)) (by simp [layer])])
-  | succ m ih =>
-    have ih' := ih fun e he => h e (by omega)
-    funext i
-    by_cases hm : m < k - 1
-    · simp only [pre, hm, ↓reduceDIte, Ops.linear_apply, ih']
-      refine congrArg (· * 1) (Finset.sum_congr rfl fun j _ => ?_)
-      rw [h (.inr (.inl (⟨m, hm⟩, i, j))) (by simp [layer])]
-    · simp [pre, hm]
-
 private lemma init_congr {n : ℕ} {p q : Coord k → ℝ} (z : Par k d n → ℝ) (e : Par k d n)
     (h : p (layer e, .sigma) = q (layer e, .sigma)) : S.init p z e = S.init q z e := by
   simp [init, h]
+
+/-- The pre-activations below the readout read only the weights before it. -/
+private lemma pre_congr_of_ne_last {n m : ℕ} {θ θ' : Par k d n → ℝ} (hm : m < k)
+    (h : ∀ e, layer e ≠ Fin.last k → θ e = θ' e) : S.pre θ θ m = S.pre θ' θ' m :=
+  S.pre_congr (fun _ => h _ (ne_last_of_le hm (Nat.zero_le _))) fun _ _ _ hm' => h _ (ne_last_of_le hm hm')
 
 private lemma init_scale {n : ℕ} (p q : Coord k → ℝ) (hn : 0 < n) (z : Par k d n → ℝ) (e : Par k d n) :
     S.init p z e = (n : ℝ) ^ (p (layer e, .sigma) - q (layer e, .sigma)) * S.init q z e := by
@@ -51,7 +40,7 @@ private lemma init_scale {n : ℕ} (p q : Coord k → ℝ) (hn : 0 < n) (z : Par
 /-- Init pre-activation m depends only on the init exponents of layers ≤ m. -/
 lemma hInit_congr {p q : Coord k → ℝ} (m : ℕ) (h : ∀ l : Fin (k + 1), l.val ≤ m → p (l, .sigma) = q (l, .sigma))
     {n : ℕ} (z : Par k d n → ℝ) : S.hInit p z m = S.hInit q z m :=
-  S.pre_congr m fun e he => S.init_congr z e (h _ he)
+  S.pre_congr (fun _ => S.init_congr z _ (h _ (Nat.zero_le _))) fun _ _ _ hm' => S.init_congr z _ (h _ hm')
 
 /-- Init pre-activation m scales with its own layer's σ exponent. -/
 lemma hInit_scale {p q : Coord k → ℝ} (m : ℕ) (hm : m < k)
@@ -73,19 +62,6 @@ lemma hInit_scale {p q : Coord k → ℝ} (m : ℕ) (hm : m < k)
     refine Finset.sum_congr rfl fun j _ => ?_
     rw [hc, S.init_scale p q hn z (.inr (.inl (⟨m, hm'⟩, i, j))), mul_assoc]
     rfl
-
-/-- The init output scales with the readout's σ exponent (false at k = 0, where W_in is the readout). -/
-lemma f0_scale {p q : Coord k → ℝ} (hk : 1 ≤ k)
-    (h : ∀ l : Fin (k + 1), l ≠ Fin.last k → p (l, .sigma) = q (l, .sigma))
-    {n : ℕ} (hn : 0 < n) (z : Par k d n → ℝ) :
-    S.f0 p z = (n : ℝ) ^ (p (Fin.last k, .sigma) - q (Fin.last k, .sigma)) * S.f0 q z := by
-  have hc : S.hInit p z (k - 1) = S.hInit q z (k - 1) :=
-    S.hInit_congr (k - 1) (fun l hl => h l (ne_last_of_le (Nat.sub_lt hk Nat.one_pos) hl)) z
-  simp only [f0, out, Ops.linear_apply, mul_one, Finset.mul_sum]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  have hc' : S.pre (S.init p z) (S.init p z) (k - 1) = S.pre (S.init q z) (S.init q z) (k - 1) := hc
-  rw [hc', S.init_scale p q hn z (.inr (.inr j)), mul_assoc]
-  rfl
 
 /-- A nonzero linear loss keeps `Hyp`. -/
 lemma hyp_withLinLoss (hS : Hyp S) {s : ℝ} (hs : s ≠ 0) : Hyp (S.withLinLoss s) where
@@ -632,7 +608,7 @@ private lemma bpR_scale (hk : 1 ≤ k) {n : ℕ} {θ θ' : Par k d n → ℝ} (c
     (hne : ∀ e, layer e ≠ Fin.last k → θ e = θ' e) (hro : ∀ j, θ (.inr (.inr j)) = c * θ' (.inr (.inr j))) :
     ∀ r i, S.bpR θ r i = c * S.bpR θ' r i := by
   have hpre : ∀ m, m < k → S.pre θ θ m = S.pre θ' θ' m := fun m hm =>
-    S.pre_congr m fun e he => hne e (ne_last_of_le hm he)
+    S.pre_congr_of_ne_last hm hne
   intro r
   induction r with
   | zero =>
@@ -661,7 +637,7 @@ private lemma gradDir_scale (hk : 1 ≤ k) {n : ℕ} {θ θ' : Par k d n → ℝ
     (hne : ∀ e, layer e ≠ Fin.last k → θ e = θ' e) (hro : ∀ j, θ (.inr (.inr j)) = c * θ' (.inr (.inr j)))
     (e : Par k d n) (he : layer e ≠ Fin.last k) : S.gradDir θ e = c * S.gradDir θ' e := by
   have hpre : ∀ m, m < k → S.pre θ θ m = S.pre θ' θ' m := fun m hm =>
-    S.pre_congr m fun e he => hne e (ne_last_of_le hm he)
+    S.pre_congr_of_ne_last hm hne
   have hbp : ∀ m i, S.bp θ m i = c * S.bp θ' m i := fun m i => S.bpR_scale hk c hne hro _ i
   rcases e with ⟨i, a⟩ | ⟨m, i, j⟩ | j
   · simp only [gradDir, hbp]
@@ -714,7 +690,7 @@ theorem hStep_readout_free (hS : Hyp S) {p : Coord k → ℝ}
       T.init (xstar k) z e + T.step (xstar k) (T.init (xstar k) z) e
     rw [hne e he, hstep e he]
   simp only [hStep, hTdef, pre_withLinLoss]
-  exact S.pre_congr m fun e he => hθ1 e (ne_last_of_le hm he)
+  exact S.pre_congr_of_ne_last hm hθ1
 
 /-- The readout coherence sees the readout's exponent only through the sign of ℓ'(f₀). -/
 lemma coh_readout_free (hS : Hyp S) {p : Coord k → ℝ}

@@ -1,8 +1,8 @@
-/- The one-hidden-layer network (k = 1) at x*: the init-level facts `DeepInit`, `BackpropInit`, `BackpropDeloc`,
-   `NonDeg`, `ChangeLower`, proved from the row law of large numbers (rows (W_in row, Z_out) iid) and from the
-   readout's Gaussian dot product given W_in (the init output has no atom on null sets). -/
+/- Gaussian dot products miss null sets (`stdG_lin_null`, `dot_null`), and the one-hidden-layer network's (k = 1) row
+   functions (`hRow`, `bRow`) with their moment and nondegeneracy facts, for the one-step proof (`K1Step`). -/
+import TensorEngine.Proofs.Programs.Training.LocPoly
 import TensorEngine.Soundness.Blocks
-import TensorEngine.Soundness.Grad
+import TensorEngine.Soundness.GradBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -10,8 +10,8 @@ noncomputable section
 
 namespace TensorEngine.Soundness
 
-open Programs (Tight CvP stdPi stdG)
-open Programs.Training (lln_memLp memLp_of_pow_bound)
+open Programs (stdPi stdG)
+open Programs.Training (memLp_of_pow_bound)
 
 /-! ### Gaussian facts -/
 
@@ -77,36 +77,11 @@ lemma dot_null {Ω' : Type*} [MeasurableSpace Ω'] (μ' : Measure Ω') [IsProbab
 
 end Gauss
 
-/-! ### Row averages -/
+/-! ### Moments of row functions -/
 
 section Rows
 
 variable {d : ℕ}
-
-/-- The law of large numbers for the rows (W_in row, Z_out) of a k = 1 draw. -/
-private lemma cvP_rowAvg {F : (Fin (d + 1) → ℝ) → ℝ} (hF : MemLp F 2 (stdPi (d + 1))) :
-    CvP (law 1 d) (fun n z => (∑ i, F (rowsOf z i)) / n) (∫ r, F r ∂(stdPi (d + 1))) :=
-  CvP.transport (μ := fun n => Limits.weightLaw n (d + 1)) (μ' := law 1 d)
-    (f := fun n => rowsOf (d := d) (n := n)) (fun n => (rows_mp n).measurable)
-    (fun n => (rows_mp n).map_eq) (X := fun n E => (∑ i, F (E i)) / n) (lln_memLp hF)
-
-private lemma cvP_rms_row {w : (Fin (d + 1) → ℝ) → ℝ} (h2 : MemLp (fun r => w r ^ 2) 2 (stdPi (d + 1))) :
-    CvP (law 1 d) (fun _ z => rms fun i => w (rowsOf z i)) (Real.sqrt (∫ r, w r ^ 2 ∂(stdPi (d + 1)))) :=
-  (cvP_rowAvg h2).sqrt
-
-private lemma cvP_kurt_row {w : (Fin (d + 1) → ℝ) → ℝ} (h2 : MemLp (fun r => w r ^ 2) 2 (stdPi (d + 1)))
-    (h4 : MemLp (fun r => w r ^ 4) 2 (stdPi (d + 1))) (hpos : 0 < ∫ r, w r ^ 2 ∂(stdPi (d + 1))) :
-    CvP (law 1 d) (fun _ z => kurt fun i => w (rowsOf z i))
-      ((∫ r, w r ^ 4 ∂(stdPi (d + 1))) / Real.sqrt (∫ r, w r ^ 2 ∂(stdPi (d + 1))) ^ 4) :=
-  (cvP_rowAvg h4).comp₂ (cvP_rms_row h2) (fun a b => a / b ^ 4)
-    (continuousAt_fst.div (continuousAt_snd.pow 4) (pow_ne_zero 4 (Real.sqrt_pos.2 hpos).ne'))
-
-private lemma tendsto_rms_row_zero {w : (Fin (d + 1) → ℝ) → ℝ} (h2 : MemLp (fun r => w r ^ 2) 2 (stdPi (d + 1)))
-    (hpos : 0 < ∫ r, w r ^ 2 ∂(stdPi (d + 1))) :
-    Tendsto (fun n => law 1 d n {z | rms (fun i => w (rowsOf z i)) = 0}) atTop (𝓝 0) :=
-  tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (cvP_rms_row h2 _ (Real.sqrt_pos.2 hpos))
-    (fun n => zero_le) fun n => measure_mono fun z (hz : rms (fun i => w (rowsOf z i)) = 0) => by
-      simp [hz, abs_of_nonneg (Real.sqrt_nonneg _)]
 
 /-- A function with `|w| ≤ C ‖r‖` has every power in L². -/
 private lemma memLp_pow_row {w : (Fin (d + 1) → ℝ) → ℝ} (hw : Continuous w) {C : ℝ} (hC : 0 ≤ C)
@@ -233,11 +208,6 @@ private lemma hInit_sum (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) {n : ℕ}
     S.hInit p z 0 i = S.c (0, .sigma) * ∑ a, z (.inl (i, a)) * S.x a := by
   rw [S.hInit_zero, hp, Real.rpow_zero, mul_one]
 
-/-- At k = 1 and x*: h_0 = c (Z x). -/
-lemma hInit_one {n : ℕ} (z : Par 1 d n → ℝ) (i : Fin n) :
-    S.hInit (xstar 1) z 0 i = S.c (0, .sigma) * ∑ a, z (.inl (i, a)) * S.x a :=
-  hInit_sum S _ (xstar_zero_sigma 1) z i
-
 lemma bp_one (p : Coord 1 → ℝ) {n : ℕ} (z : Par 1 d n → ℝ) (i : Fin n) :
     S.bp (S.init p z) 0 i =
       S.c (Fin.last 1, .sigma) * (n : ℝ) ^ p (Fin.last 1, .sigma) * z (.inr (.inr i)) *
@@ -249,204 +219,6 @@ lemma hInit_row (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) {n : ℕ} (z : Pa
   rw [hInit_sum S p hp, hRow]
   simp [rowsOf]
 
-/-- The init backprop entry is the readout's scale times the row function `bRow`. -/
-lemma bp_row (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) {n : ℕ} (z : Par 1 d n → ℝ) (i : Fin n) :
-    S.bp (S.init p z) 0 i =
-      S.c (Fin.last 1, .sigma) * (n : ℝ) ^ p (Fin.last 1, .sigma) * bRow S (rowsOf z i) := by
-  rw [bp_one, hInit_row S p hp, bRow]
-  simp [rowsOf]
-  ring
-
 end Network
-
-/-! ### The init-level facts -/
-
-section Facts
-
-variable {d : ℕ} (S : Setup 1 d)
-
-theorem deepInit_one : DeepInit 1 := by
-  intro d S hS m
-  obtain rfl : m = 0 := Subsingleton.elim _ _
-  have hv : ∀ {n : ℕ} (z : Par 1 d n → ℝ),
-      S.φ ∘ S.hInit (xstar 1) z 0 = fun i => S.φ (hRow S (rowsOf z i)) := fun z => by
-    funext i
-    simp [hInit_row S _ (xstar_zero_sigma 1)]
-  simp only [Fin.val_zero, hv]
-  have h2 := memLp_phi S hS 2
-  have h4 := memLp_phi S hS 4
-  have hp := phi_pos S hS
-  exact ⟨aboveP_of_cvP (Real.sqrt_pos.2 hp) (cvP_rms_row (w := fun r => S.φ (hRow S r)) h2),
-    tight_of_cvP (cvP_kurt_row (w := fun r => S.φ (hRow S r)) h2 h4 hp)⟩
-
-private lemma bp_kurt (hS : Hyp S) (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) {n : ℕ} (z : Par 1 d n → ℝ) :
-    kurt (S.bp (S.init p z) 0) = kurt fun i => bRow S (rowsOf z i) := by
-  rcases Nat.eq_zero_or_pos n with rfl | hn
-  · exact congrArg kurt (Subsingleton.elim _ _)
-  · rw [show S.bp (S.init p z) 0 = fun i => S.c (Fin.last 1, .sigma) * (n : ℝ) ^ p (Fin.last 1, .sigma) *
-      bRow S (rowsOf z i) from funext (bp_row S p hp z), kurt_const_mul ((coef_pos S p hS hn _ .sigma).ne')]
-
-theorem backpropDeloc_one : BackpropDeloc 1 := by
-  intro d S hS m p hp
-  obtain rfl : m = 0 := Subsingleton.elim _ _
-  have h0 : p (0, .sigma) = 0 := by simpa [xstar_zero_sigma 1] using hp 0 (by simp)
-  simp only [Fin.val_zero, bp_kurt S hS p h0]
-  exact tight_of_cvP (cvP_kurt_row (w := bRow S) (memLp_b S hS 2) (memLp_b S hS 4) (b_pos S hS))
-
-theorem backpropInit_one : BackpropInit 1 := by
-  intro d S hS m
-  obtain rfl : m = 0 := Subsingleton.elim _ _
-  have hx : ∀ {n : ℕ} (z : Par 1 d n → ℝ), (n : ℝ) * rms (S.bp (S.init (xstar 1) z) 0) =
-      S.c (Fin.last 1, .sigma) * rms fun i => bRow S (rowsOf z i) := by
-    intro n z
-    rcases Nat.eq_zero_or_pos n with rfl | hn
-    · simp [rms]
-    · have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
-      rw [show S.bp (S.init (xstar 1) z) 0 = fun i =>
-          S.c (Fin.last 1, .sigma) * (n : ℝ) ^ xstar 1 (Fin.last 1, .sigma) * bRow S (rowsOf z i) from
-        funext (bp_row S _ (xstar_zero_sigma 1) z), rms_smul, xstar_last_sigma (k := 1) le_rfl,
-        abs_of_pos (mul_pos (hS.consts _) (Real.rpow_pos_of_pos hn' _)), Real.rpow_neg_one]
-      field_simp
-  simp only [Fin.val_zero, hx]
-  have hc := hS.consts (Fin.last 1, .sigma)
-  exact aboveP_of_cvP (mul_pos hc (Real.sqrt_pos.2 (b_pos S hS)))
-    ((CvP.const _).mul (cvP_rms_row (w := bRow S) (memLp_b S hS 2)))
-
-private lemma f0_sum (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) {n : ℕ} (z : Par 1 d n → ℝ) :
-    S.f0 p z = ∑ j, z (.inr (.inr j)) * (S.c (Fin.last 1, .sigma) * (n : ℝ) ^ p (Fin.last 1, .sigma) *
-      S.φ (hRow S (rowsOf z j))) := by
-  simp only [Setup.f0, Setup.out, Ops.linear_apply, mul_one]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  have h : S.pre (S.init p z) (S.init p z) (1 - 1) j = hRow S (rowsOf z j) := hInit_row S p hp z j
-  have hl : layer (.inr (.inr j) : Par 1 d n) = Fin.last 1 := rfl
-  simp only [Function.comp, h, Setup.init, hl]
-  ring
-
-/-- The first pre-activations from the weights before the readout. -/
-private def hIn {n : ℕ} (u : (Fin n × Fin d) ⊕ (Fin (1 - 1) × Fin n × Fin n) → ℝ) (j : Fin n) : ℝ :=
-  S.c (0, .sigma) * ∑ a, u (.inl (j, a)) * S.x a
-
-private lemma hRow_split {n : ℕ} (z : Par 1 d n → ℝ) (j : Fin n) :
-    hRow S (rowsOf z j) = hIn S (splitOut 1 d n z).1 j := by
-  simp [hRow, hIn, rowsOf, splitOut_apply]
-
-/-- The init output has no atom on a null set: given W_in it is Gaussian, unless every activation vanishes. -/
-private lemma tendsto_f0_null (hS : Hyp S) (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) :
-    Tendsto (fun n => law 1 d n {z | deriv S.ℓ (S.f0 p z) = 0}) atTop (𝓝 0) := by
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
-    (tendsto_rms_row_zero (w := fun r => S.φ (hRow S r)) (memLp_phi S hS 2) (phi_pos S hS))
-    (Eventually.of_forall fun _ => zero_le) ?_
-  filter_upwards [eventually_gt_atTop 0] with n hn
-  set A := S.c (Fin.last 1, .sigma) * (n : ℝ) ^ p (Fin.last 1, .sigma) with hA
-  have hA0 : A ≠ 0 := (coef_pos S p hS hn _ .sigma).ne'
-  set a : ((Fin n × Fin d) ⊕ (Fin (1 - 1) × Fin n × Fin n) → ℝ) → Fin n → ℝ :=
-    fun u j => A * S.φ (hIn S u j) with ha_def
-  have ha : Measurable a := measurable_pi_iff.2 fun j => measurable_const.mul
-    (hS.smooth.continuous.measurable.comp (measurable_const.mul
-      (Finset.measurable_sum _ fun b _ => ((measurable_pi_apply _).mul measurable_const))))
-  have hΦ := mp_splitOut (k := 1) (d := d) n
-  have hT0 : MeasurableSet {w : ((Fin n × Fin d) ⊕ (Fin (1 - 1) × Fin n × Fin n) → ℝ) × (Fin n → ℝ) |
-      ∑ j, a w.1 j ^ 2 = 0} :=
-    measurableSet_eq_fun (Finset.measurable_sum _ fun j _ =>
-      ((measurable_pi_apply j).comp (ha.comp measurable_fst)).pow_const 2) measurable_const
-  calc law 1 d n {z | deriv S.ℓ (S.f0 p z) = 0}
-      ≤ law 1 d n (splitOut 1 d n ⁻¹' {w | ∑ j, a w.1 j * w.2 j ∈ {y | deriv S.ℓ y = 0}}) :=
-        measure_mono fun z (hz : deriv S.ℓ (S.f0 p z) = 0) => by
-          have : ∑ j, a (splitOut 1 d n z).1 j * (splitOut 1 d n z).2 j = S.f0 p z := by
-            rw [f0_sum S p hp z]
-            refine Finset.sum_congr rfl fun j _ => ?_
-            simp only [ha_def, hA, ← hRow_split]
-            simp [splitOut_apply]
-            ring
-          show deriv S.ℓ (∑ j, a (splitOut 1 d n z).1 j * (splitOut 1 d n z).2 j) = 0
-          rw [this]
-          exact hz
-    _ ≤ ((law 1 d n).map (splitOut 1 d n)) {w | ∑ j, a w.1 j * w.2 j ∈ {y | deriv S.ℓ y = 0}} :=
-        Measure.le_map_apply hΦ.measurable.aemeasurable _
-    _ = ((stdG _).prod (stdG (Fin n))) {w | ∑ j, a w.1 j * w.2 j ∈ {y | deriv S.ℓ y = 0}} := by
-        rw [hΦ.map_eq]
-        rfl
-    _ ≤ ((stdG _).prod (stdG (Fin n))) {w | ∑ j, a w.1 j ^ 2 = 0} := dot_null _ a ha hS.lossNull
-    _ = law 1 d n (splitOut 1 d n ⁻¹' {w | ∑ j, a w.1 j ^ 2 = 0}) :=
-        (hΦ.measure_preimage hT0.nullMeasurableSet).symm
-    _ ≤ _ := measure_mono fun z (hz : ∑ j, a (splitOut 1 d n z).1 j ^ 2 = 0) => by
-        have h1 : ∑ j, a (splitOut 1 d n z).1 j ^ 2 = A ^ 2 * ∑ j, S.φ (hRow S (rowsOf z j)) ^ 2 := by
-          rw [Finset.mul_sum]
-          refine Finset.sum_congr rfl fun j _ => ?_
-          simp only [ha_def, ← hRow_split]
-          ring
-        have h2 : ∑ j, S.φ (hRow S (rowsOf z j)) ^ 2 = 0 :=
-          (mul_eq_zero.1 (h1 ▸ hz)).resolve_left (pow_ne_zero 2 hA0)
-        show Real.sqrt _ = 0
-        rw [h2]
-        simp
-
-private lemma tendsto_union {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-    {A B C : ∀ n, Set (Ω n)} (hA : Tendsto (fun n => μ n (A n)) atTop (𝓝 0))
-    (hB : Tendsto (fun n => μ n (B n)) atTop (𝓝 0)) (h : ∀ᶠ n in atTop, C n ⊆ A n ∪ B n) :
-    Tendsto (fun n => μ n (C n)) atTop (𝓝 0) :=
-  tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (by simpa using hA.add hB)
-    (Eventually.of_forall fun _ => zero_le)
-    (h.mono fun n hn => (measure_mono hn).trans (measure_union_le _ _))
-
-/-- The backprop vector is nonzero with probability → 1. -/
-private lemma tendsto_bp_zero (hS : Hyp S) (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) :
-    Tendsto (fun n => law 1 d n {z | rms (S.bp (S.init p z) 0) = 0}) atTop (𝓝 0) := by
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
-    (tendsto_rms_row_zero (w := bRow S) (memLp_b S hS 2) (b_pos S hS))
-    (Eventually.of_forall fun _ => zero_le) ?_
-  filter_upwards [eventually_gt_atTop 0] with n hn
-  refine measure_mono fun z (hz : rms (S.bp (S.init p z) 0) = 0) => ?_
-  rw [show S.bp (S.init p z) 0 = fun i => S.c (Fin.last 1, .sigma) * (n : ℝ) ^ p (Fin.last 1, .sigma) *
-    bRow S (rowsOf z i) from funext (bp_row S p hp z), rms_smul] at hz
-  exact (mul_eq_zero.1 hz).resolve_left (abs_ne_zero.2 ((coef_pos S p hS hn _ .sigma).ne'))
-
-/-- The first activation is nonzero with probability → 1. -/
-lemma tendsto_phi_zero (hS : Hyp S) (p : Coord 1 → ℝ) (hp : p (0, .sigma) = 0) :
-    Tendsto (fun n => law 1 d n {z | rms (S.φ ∘ S.hInit p z 0) = 0}) atTop (𝓝 0) := by
-  have h := tendsto_rms_row_zero (w := fun r => S.φ (hRow S r)) (memLp_phi S hS 2) (phi_pos S hS)
-  have e : ∀ {n : ℕ} (z : Par 1 d n → ℝ), S.φ ∘ S.hInit p z 0 = fun i => S.φ (hRow S (rowsOf z i)) :=
-    fun z => by
-      funext i
-      simp [hInit_row S p hp]
-  simpa only [e] using h
-
-theorem nonDeg_one : NonDeg 1 := by
-  intro d S hS
-  have hx : rms S.x ≠ 0 := rms_ne_zero hS.input
-  refine ⟨fun l p hp => ?_, fun p hp => tendsto_f0_null S hS p (by simpa [xstar_zero_sigma 1] using hp 0 (by decide))⟩
-  have h0 : p (0, .sigma) = 0 := by simpa [xstar_zero_sigma 1] using hp 0 (Fin.zero_le l)
-  by_cases hl : l = 0
-  · subst hl
-    refine tendsto_union (tendsto_f0_null S hS p h0) (tendsto_bp_zero S hS p h0)
-      (Eventually.of_forall fun n z hz => ?_)
-    replace hz : layerRms (S.grad (S.init p z)) 0 = 0 := hz
-    rw [S.layerRms_grad_in hS] at hz
-    rcases mul_eq_zero.1 hz with h | h
-    · rcases mul_eq_zero.1 h with h | h
-      · exact Or.inl (abs_eq_zero.1 h)
-      · exact Or.inr h
-    · exact absurd h hx
-  · have hl1 : l = Fin.last 1 := by
-      have := l.isLt
-      have := Fin.val_ne_of_ne hl
-      exact Fin.ext (by
-        simp at *
-        omega)
-    subst hl1
-    refine tendsto_union (tendsto_f0_null S hS p h0) (tendsto_phi_zero S hS p h0)
-      (Eventually.of_forall fun n z hz => ?_)
-    replace hz : layerRms (S.grad (S.init p z)) (Fin.last 1) = 0 := hz
-    rw [S.layerRms_grad_out hS] at hz
-    rcases mul_eq_zero.1 hz with h | h
-    · exact Or.inl (abs_eq_zero.1 h)
-    · exact Or.inr h
-
-theorem changeLower_one : ChangeLower 1 := by
-  intro d S hS m hm
-  have := m.isLt
-  omega
-
-end Facts
 
 end TensorEngine.Soundness

@@ -95,25 +95,6 @@ lemma aboveP_mul {X Y : ∀ n, Ω n → ℝ} (hX : AboveP μ X fun _ _ => 1) (hY
   have := mul_le_mul hc.1 hc.2 hb'.le (hX0 n ω)
   linarith
 
-/-- A ratio is tight when its numerator is and its denominator is ≳ 1. -/
-lemma tight_div {X Y : ∀ n, Ω n → ℝ} (hX : Tight μ X) (hY : AboveP μ Y fun _ _ => 1) :
-    Tight μ fun n ω => X n ω / Y n ω := by
-  intro δ hδ
-  have hδ2 : 0 < δ / 2 := ENNReal.half_pos hδ.ne'
-  obtain ⟨B, hB⟩ := hX (δ / 2) hδ2
-  obtain ⟨b, hb, hB'⟩ := hY (δ / 2) hδ2
-  refine ⟨|B| / b, ?_⟩
-  filter_upwards [hB, hB'] with n h1 h2
-  refine (measure_mono (t := {ω | B < X n ω} ∪ {ω | Y n ω < b * 1}) fun ω hω => ?_).trans
-    ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
-  by_contra hc
-  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, mul_one] at hc hω
-  have hY0 : 0 < Y n ω := hb.trans_le hc.2
-  have h3 : X n ω / Y n ω ≤ |B| / Y n ω :=
-    div_le_div_of_nonneg_right (hc.1.trans (le_abs_self B)) hY0.le
-  have h4 : |B| / Y n ω ≤ |B| / b := div_le_div_of_nonneg_left (abs_nonneg B) hb hc.2
-  linarith
-
 lemma thetaP_of {X Y : ∀ n, Ω n → ℝ} {e : ℝ} (hY : Tight μ Y) (hY' : AboveP μ Y fun _ _ => 1)
     (h : ∀ᶠ n in atTop, ∀ ω, X n ω = (n : ℝ) ^ e * Y n ω) : ThetaP μ X e := by
   have hpos : ∀ᶠ n : ℕ in atTop, 0 < (n : ℝ) ^ e := by
@@ -164,10 +145,6 @@ lemma not_tight_of_growth [∀ n, IsProbabilityMeasure (μ n)] {X Y V : ∀ n, �
     norm_num
   rw [h8] at hsum
   exact absurd hsum (not_le.2 (ENNReal.ofReal_lt_one.2 (by norm_num)))
-
-lemma cvP_sqrt {X : ∀ n, Ω n → ℝ} {c : ℝ} (_hc : 0 ≤ c) (h : CvP μ X c) :
-    CvP μ (fun n ω => Real.sqrt (X n ω)) (Real.sqrt c) :=
-  h.sqrt
 
 lemma tight_of_cvP {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) : Tight μ X := by
   intro δ hδ

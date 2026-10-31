@@ -1,6 +1,8 @@
 /- Shared definitions of the Stage 1 proof: the executed MLP's intermediate quantities (init and stepped
-   pre-activations, backprop, readout coherence), the deep-network facts at x* isolated as `DeepFacts` (statements
-   about the executed network, not conclusions of `Stage1`), and the layer-index and x* value lemmas. -/
+   pre-activations, backprop, readout coherence), the facts about the executed network that the proof isolates
+   (`DeepInit`, `BackpropInit`, `BackpropDeloc`, `NonDeg`, `Coherence`, `ChangeLower`, `OutChange`: statements, not
+   conclusions of `Stage1`), and the layer-index and x* value lemmas. -/
+import TensorEngine.OpsReal
 import TensorEngine.Soundness.Statement
 
 open MeasureTheory Filter Topology
@@ -77,6 +79,21 @@ variable {k d : ℕ} (S : Setup k d)
 def hInit {n : ℕ} (p : Coord k → ℝ) (z : Par k d n → ℝ) (m : ℕ) : Fin n → ℝ :=
   S.pre (S.init p z) (S.init p z) m
 
+/-- The pre-activation h_j reads only W_in and the hidden weights below j. -/
+lemma pre_congr {n : ℕ} {θ θ' : Par k d n → ℝ} (h1 : ∀ a, θ (.inl a) = θ' (.inl a)) {j : ℕ}
+    (h2 : ∀ (m : Fin (k - 1)) i l, m.val < j → θ (.inr (.inl (m, i, l))) = θ' (.inr (.inl (m, i, l)))) :
+    S.pre θ θ j = S.pre θ' θ' j := by
+  induction j with
+  | zero =>
+    funext i
+    simp only [pre, Ops.linear_apply, h1]
+  | succ j ih =>
+    funext i
+    by_cases h : j < k - 1
+    · have := ih fun m i l hm => h2 m i l (by omega)
+      simp only [pre, h, ↓reduceDIte, Ops.linear_apply, this, h2 ⟨j, h⟩ _ _ (Nat.lt_succ_self j)]
+    · simp [pre, h]
+
 /-- The parameters after the step. -/
 def θ1 {n : ℕ} (p : Coord k → ℝ) (z : Par k d n → ℝ) : Par k d n → ℝ := S.init p z + S.step p (S.init p z)
 
@@ -116,7 +133,7 @@ def withLinLoss (s : ℝ) : Setup k d := { S with ℓ := fun y => s * y }
 
 end Setup
 
-/-! ## The isolated Props (M2) and the targets -/
+/-! ## The isolated facts and the targets -/
 
 /-- Forward init at x*: every activation has RMS ≳ 1 and bounded normalised 4th moment. -/
 def DeepInit (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S → ∀ m : Fin k,
@@ -132,20 +149,19 @@ def BackpropDeloc (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S → �
   (∀ l : Fin (k + 1), l.val ≤ m.val → p (l, .sigma) = xstar k (l, .sigma)) →
     Tight (law k d) (fun _ z => kurt (S.bp (S.init p z) m))
 
-/-- Nondegeneracy at init: (a) weight l's gradient vanishes with probability → 0 when layers ≤ l have x*'s init
-    exponents; (b) so does ℓ'(f₀) when every non-readout layer has them. -/
-def NonDeg (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S →
-  (∀ (l : Fin (k + 1)) (p : Coord k → ℝ), (∀ m : Fin (k + 1), m ≤ l → p (m, .sigma) = xstar k (m, .sigma)) →
-    Tendsto (fun n => law k d n {z | layerRms (S.grad (S.init p z)) l = 0}) atTop (𝓝 0)) ∧
-  (∀ p : Coord k → ℝ, (∀ m : Fin (k + 1), m ≠ Fin.last k → p (m, .sigma) = xstar k (m, .sigma)) →
-    Tendsto (fun n => law k d n {z | deriv S.ℓ (S.f0 p z) = 0}) atTop (𝓝 0))
+/-- Nondegeneracy at init, exactly: at every width n ≥ 1 and every p, no weight's gradient vanishes and ℓ'(f₀) ≠ 0,
+    almost surely. -/
+def NonDeg (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S → ∀ n : ℕ, 0 < n → ∀ p : Coord k → ℝ,
+  (∀ l : Fin (k + 1), law k d n {z | layerRms (S.grad (S.init p z)) l = 0} = 0) ∧
+    law k d n {z | deriv S.ℓ (S.f0 p z) = 0} = 0
 
 /-- The readout's coherent coefficient at x* is bounded away from 0. -/
 def Coherence (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S →
   AboveP (law k d) (fun _ z => |S.coh (xstar k) z|) (fun _ _ => 1)
 
-/-- Every hidden activation after the first changes by Θ(1) at x*. -/
-def ChangeLower (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S → ∀ m : Fin k, 0 < m.val →
+/-- Every hidden activation strictly between the first and the last changes by Θ(1) at x* (the last one follows
+    from `Coherence`: `changeLast_of_coherence`). -/
+def ChangeLower (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S → ∀ m : Fin k, 0 < m.val ∧ m.val + 1 < k →
   AboveP (law k d) (fun _ z => rms fun i => S.φ (S.hStep (xstar k) z m i) - S.φ (S.hInit (xstar k) z m i))
     (fun _ _ => 1)
 
@@ -153,19 +169,34 @@ def ChangeLower (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S → ∀
 def OutChange (k : ℕ) : Prop := ∀ (d : ℕ) (S : Setup k d), Hyp S →
   AboveP (law k d) (fun _ z => |S.f1 (xstar k) z - S.f0 (xstar k) z|) (fun _ _ => 1)
 
-/-- The deep-network facts the all-depth proof isolates. -/
-def DeepFacts (k : ℕ) : Prop :=
-  DeepInit k ∧ BackpropInit k ∧ BackpropDeloc k ∧ NonDeg k ∧ Coherence k ∧ ChangeLower k ∧ OutChange k
-
 /-- Stage 1 at one depth. -/
 def Stage1At (k : ℕ) : Prop :=
   ∀ (d : ℕ) (S : Setup k d), Hyp S →
     EndGoal (mlp S) ∧ LexMax {p | S.Stable p} (order k) (xstar k) ∧
       ∀ l, ThetaP (law k d) (S.gradRms (xstar k) l) (gradExp k l)
 
-/-- M1. -/
+/-- Stage 1 at depth one. -/
 def Stage1One : Prop := Stage1At 1
 
-lemma stage1_iff : Stage1 ↔ ∀ k, Stage1At k := Iff.rfl
+/-- A statement that holds with probability one at every width from some point on has probability → 0. -/
+lemma tendsto_of_null {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {E : ∀ n, Set (Ω n)}
+    (h : ∀ᶠ n in atTop, μ n (E n) = 0) : Tendsto (fun n => μ n (E n)) atTop (𝓝 0) :=
+  tendsto_const_nhds.congr' (h.mono fun _ hn => hn.symm)
+
+namespace NonDeg
+
+variable {k d : ℕ} {S : Setup k d}
+
+/-- Weight l's gradient vanishes with probability → 0. -/
+lemma layer_tendsto (hND : NonDeg k) (hS : Hyp S) (p : Coord k → ℝ) (l : Fin (k + 1)) :
+    Tendsto (fun n => law k d n {z | layerRms (S.grad (S.init p z)) l = 0}) atTop (𝓝 0) :=
+  tendsto_of_null (by filter_upwards [eventually_gt_atTop 0] with n hn using (hND d S hS n hn p).1 l)
+
+/-- ℓ'(f₀) vanishes with probability → 0. -/
+lemma loss_tendsto (hND : NonDeg k) (hS : Hyp S) (p : Coord k → ℝ) :
+    Tendsto (fun n => law k d n {z | deriv S.ℓ (S.f0 p z) = 0}) atTop (𝓝 0) :=
+  tendsto_of_null (by filter_upwards [eventually_gt_atTop 0] with n hn using (hND d S hS n hn p).2)
+
+end NonDeg
 
 end TensorEngine.Soundness

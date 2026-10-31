@@ -210,7 +210,7 @@ lemma action_in_ge (hS : Hyp S) (hND : NonDeg k) (hBD : BackpropDeloc k) {p : Co
         S.c (0, .mu) * (n : ℝ) ^ p (0, .mu) * X n z ≤ S.probe p (.action 0) n z := by
   have hk := hS.depth
   have hxr : 0 < (d : ℝ) * rms S.x := mul_pos (Nat.cast_pos.2 (pos_dim S hS)) (rms_pos_of_ne hS.input)
-  have hE := (hND d S hS).1 0 p hpre
+  have hE := hND.layer_tendsto hS p 0
   cases hopt : S.opt with
   | sgd =>
     exact ⟨fun _ _ => d * rms S.x, aboveP_const hxr,
@@ -242,7 +242,7 @@ theorem reject_in_mu (hS : Hyp S) (hND : NonDeg k) (hBD : BackpropDeloc k) {p : 
     obtain rfl : m = 0 := le_antisymm hm (Fin.zero_le _)
     rw [h0, xstar_zero_sigma]
   obtain ⟨X, hX, h⟩ := action_in_ge S hS hND hBD hpre
-  exact not_tight_of_pow (μ := law k d) (hS.consts (0, .mu)) hp hX ((hND d S hS).1 0 p hpre) h
+  exact not_tight_of_pow (μ := law k d) (hS.consts (0, .mu)) hp hX (hND.layer_tendsto hS p 0) h
     (bigOP_zero_iff.1 (hst (.action 0)))
 
 theorem reject_hid_sigma (hS : Hyp S) (hDI : DeepInit k) (m : Fin (k - 1)) {p : Coord k → ℝ}
@@ -281,7 +281,7 @@ lemma action_hid_ge (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hBD : Back
     simpa only [hcongr] using hA
   have hKu' : Tight (law k d) fun _ z => kurt (S.φ ∘ S.hInit p z m.val) := by
     simpa only [hcongr] using hKu
-  have hE := (hND d S hS).1 (hidL m) p fun l hl => hσ l (Fin.le_def.1 hl)
+  have hE := hND.layer_tendsto hS p (hidL m)
   have hb0 : Tendsto (fun n => law k d n {z | rms (S.bp (S.init p z) (m.val + 1)) = 0}) atTop (𝓝 0) :=
     tendsto_of_subset hE fun n z hz => by
       simp only [Set.mem_ofPred_eq] at hz ⊢
@@ -324,7 +324,7 @@ theorem reject_hid_mu (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) (hBD : Ba
       rw [hσ, xstar_hid_sigma]
   obtain ⟨X, hX, h⟩ := action_hid_ge S hS hDI hND hBD m hσ'
   exact not_tight_of_pow (μ := law k d) (hS.consts (hidL m, .mu)) (by linarith) hX
-    ((hND d S hS).1 (hidL m) p fun l hl => hσ' l (Fin.le_def.1 hl)) h
+    (hND.layer_tendsto hS p (hidL m)) h
     (bigOP_zero_iff.1 (hst (.action (hidL m))))
 
 /-- With every σ before the readout at x*, the readout action is at least `c n^(μ+1) · X` with `X ≳ 1`, off the event
@@ -380,7 +380,7 @@ theorem reject_out_mu (hS : Hyp S) (hDI : DeepInit k) (hND : NonDeg k) {p : Coor
   intro hst
   obtain ⟨X, hX, h⟩ := action_out_ge S hS hDI fun l hl => hpre l hl .sigma
   exact not_tight_of_pow (μ := law k d) (hS.consts (Fin.last k, .mu)) (by linarith) hX
-    ((hND d S hS).2 p fun m hm => hpre m hm .sigma) h (bigOP_zero_iff.1 (hst (.action (Fin.last k))))
+    (hND.loss_tendsto hS p) h (bigOP_zero_iff.1 (hst (.action (Fin.last k))))
 
 end Coordinate
 

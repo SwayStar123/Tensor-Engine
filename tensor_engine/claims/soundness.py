@@ -1,20 +1,21 @@
 """Engine soundness: the engine's point for depth-k MLPs is executed-maximal and lexicographically maximal (k = 1;
-every k from three one-step limit facts).
+every k from two one-step limit facts and the readout coherence, whose k >= 2 cases are open).
 
 Lean: statements generated into `formal/TensorEngine/Generated/Soundness.lean`; proofs in
 `formal/TensorEngine/Proofs/Soundness.lean` from `formal/TensorEngine/Soundness/` (statements `Basic`, `Statement`;
-the engine's point `xstar` is tied to `solve.derive` by `tests/test_soundness_statement.py`). No rule computes from
+the engine's point `xstar` is tied to `solve.derive` by `tests/test_claims_soundness.py`). No rule computes from
 these claims and they have no exponent reading."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
 
 AREA = "Soundness"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Soundness.Basic",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Soundness.Basic", "Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan")
 LEAN_OPENS: tuple[str, ...] = ()
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
-_USED_BY = "the engine's derivation for MLPs (`solve.derive`, `solve._objective_order`)"
+_USED_BY = ("verification of the engine's derivation for MLPs (`solve.derive`'s exponents, `solve._objective_order`): "
+            "the point it returns is the executed network's maximal-update point; no engine rule computes from it")
 
 SOUNDNESS_STAGE1_ONE = Claim(
     name="soundness_stage1_one",
@@ -39,8 +40,9 @@ SOUNDNESS_INIT_FACTS = Claim(
     statement=("The init-level facts about the executed depth-k MLP at x*, for every k and every `Hyp` setup: DeepInit "
                "(each hidden activation has RMS bounded below in probability and bounded normalised fourth moment), "
                "BackpropInit (n rms(df/dh_m) bounded below), BackpropDeloc (the backward signal's normalised fourth "
-               "moment is tight, at any exponents agreeing with x*'s init up to layer m) and NonDeg (a weight's "
-               "gradient and l'(f0) vanish with probability 0). Proof: layer-by-layer Gaussian conditioning, rank-one "
+               "moment is tight, at any exponents agreeing with x*'s init up to layer m) and NonDeg (at every width "
+               "n >= 1 and every exponent vector, a layer's gradient RMS and l'(f0) are nonzero with probability one). "
+               "Proof: layer-by-layer Gaussian conditioning, rank-one "
                "conditioning for the transposed use, a law of large numbers with random parameters."),
     terms=(),
     lean_identity=("∀ k, Soundness.DeepInit k ∧ Soundness.BackpropInit k ∧ Soundness.BackpropDeloc k ∧ "
@@ -50,17 +52,38 @@ SOUNDNESS_INIT_FACTS = Claim(
 SOUNDNESS_STAGE1_OF_STEP = Claim(
     name="soundness_stage1_of_step",
     used_by=_USED_BY,
-    statement=("Every depth from the one-step limit facts at x*: for every k, Coherence k (the readout's coherent "
-               "coefficient (1/n) sum_j Z_out,j Delta phi(h_(k-1))_j is bounded away from 0), ChangeLower k (each "
-               "hidden activation after the first changes by Theta(1)) and OutChange k (the output changes by "
-               "Theta(1)) imply `Stage1At k` (the statement of `soundness_stage1_one` at depth k); at k = 2, "
-               "Coherence 2 and OutChange 2 suffice. Open: these three facts for k >= 2 (a depth-k one-step program "
-               "and the sign induction of findings 2026-10-31; docs/todo.md)."),
+    statement=("Every depth from the one-step limit facts at x*. For every k, Coherence k (the readout's coherent "
+               "coefficient (1/n) sum_j Z_out,j Delta phi(h_(k-1))_j is bounded away from 0 in probability) alone gives "
+               "x* executed-maximal, the lexicographic maximum of the stability set in the engine's order, and the "
+               "gradient RMS of each layer Theta_P(n^gradExp). With ChangeLower k (each hidden activation strictly "
+               "between the first and the last changes by Theta(1); the last follows from Coherence k, the first is "
+               "proved) and OutChange k (the output changes by Theta(1)) it gives `Stage1At k` (the statement of "
+               "`soundness_stage1_one` at depth k); ChangeLower k is vacuous for k <= 2. Open: Coherence k and "
+               "OutChange k for k >= 2 (a depth-k one-step program and the sign induction of findings 2026-10-31, "
+               "a conjecture checked numerically; docs/todo.md)."),
     terms=(),
-    lean_identity=("(∀ k, Soundness.Coherence k → Soundness.ChangeLower k → Soundness.OutChange k → "
-                   "Soundness.Stage1At k) ∧ (Soundness.Coherence 2 → Soundness.OutChange 2 → Soundness.Stage1At 2)"),
+    lean_identity=("(∀ k, Soundness.Coherence k → ∀ (d : ℕ) (S : Soundness.Setup k d), Soundness.Hyp S → "
+                   "S.Maximal (Soundness.xstar k) ∧ Soundness.LexMax {p | S.Stable p} (Soundness.order k) "
+                   "(Soundness.xstar k) ∧ ∀ l, Soundness.ThetaP (Soundness.law k d) (S.gradRms (Soundness.xstar k) l) "
+                   "(Soundness.gradExp k l)) ∧ "
+                   "(∀ k, Soundness.Coherence k → Soundness.ChangeLower k → Soundness.OutChange k → "
+                   "Soundness.Stage1At k)"),
 )
 
-CLAIMS: tuple[Claim, ...] = (SOUNDNESS_STAGE1_ONE, SOUNDNESS_INIT_FACTS, SOUNDNESS_STAGE1_OF_STEP)
+SOUNDNESS_HYP_WITNESS = Claim(
+    name="soundness_hyp_witness",
+    used_by=_USED_BY,
+    statement=("`Soundness.Hyp` is satisfiable: phi = arctan, l(y) = (y - 1)^2 / 2, any depth k >= 1, any input "
+               "x != 0, positive constants, eps0 > 0 and either optimizer satisfy every field (strictly increasing, "
+               "odd, C^1, Lipschitz, Lipschitz derivative with no zero, l C^1 with l'(0) = -1 and a null zero set of "
+               "l')."),
+    terms=(),
+    lean_identity=("∀ (k d : ℕ), 1 ≤ k → ∀ (x : Fin d → ℝ), x ≠ 0 → ∀ (c : Soundness.Coord k → ℝ), "
+                   "(∀ i, 0 < c i) → ∀ (ε₀ : ℝ), 0 < ε₀ → ∀ (opt : Soundness.Opt), "
+                   "Soundness.Hyp (⟨x, Real.arctan, fun y => (y - 1) ^ 2 / 2, opt, c, ε₀⟩ : Soundness.Setup k d)"),
+)
+
+CLAIMS: tuple[Claim, ...] = (SOUNDNESS_STAGE1_ONE, SOUNDNESS_INIT_FACTS, SOUNDNESS_STAGE1_OF_STEP,
+                             SOUNDNESS_HYP_WITNESS)
 
 __all__ = claim_exports(globals())

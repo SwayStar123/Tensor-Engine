@@ -12,8 +12,6 @@ namespace TensorEngine.Soundness
 
 open Programs (Tight CvP tight_const)
 
-section WP5
-
 variable {k d : ℕ} (S : Setup k d)
 
 /-- Tightness from a pointwise bound that holds off a vanishing set. -/
@@ -254,7 +252,5 @@ theorem stable_xstar (hS : Hyp S) : S.Stable (xstar k) := by
       refine (S.abs_dstep_out_le (p := xstar k) hS (xstar_last_mu hS.depth) (S.init (xstar k) z) _).trans ?_
       rw [mul_assoc]
       exact mul_le_mul_of_nonneg_left (S.rms_phi_le hS hL _) (hS.consts _).le
-
-end WP5
 
 end TensorEngine.Soundness

@@ -1,5 +1,5 @@
 /- The last hidden activation's change from the readout's coherence: `|coh| ≤ rms(Z_out) rms(Δφ_{k-1})` (Cauchy-
-   Schwarz), so Coherence k gives `rms Δφ_{k-1} ≳ 1`; at k = 2 this is `ChangeLower 2`. -/
+   Schwarz), so Coherence k gives `rms Δφ_{k-1} ≳ 1`; for k ≤ 2 this leaves `ChangeLower k` vacuous. -/
 import TensorEngine.Soundness.Blocks
 
 open MeasureTheory Filter
@@ -59,11 +59,8 @@ lemma changeLast_of_coherence (k : ℕ) (hC : Coherence k) : ∀ d (S : Setup k 
   have h5 : (|B| + 1) * (b / (|B| + 1)) = b := by field_simp
   nlinarith [le_abs_self B]
 
-/-- `ChangeLower` at depth 2: the only hidden activation after the first is the last. -/
-lemma changeLower_two (hC : Coherence 2) : ChangeLower 2 := by
-  intro d S hS m hm
-  have hm1 : m.val = 1 := by omega
-  have := changeLast_of_coherence 2 hC d S hS
-  simpa [hm1] using this
+/-- With at most one hidden layer after the first, `ChangeLower` is vacuous. -/
+lemma changeLower_of_le_two (hk : k ≤ 2) : ChangeLower k := fun _ _ _ m hm => by
+  omega
 
 end TensorEngine.Soundness
