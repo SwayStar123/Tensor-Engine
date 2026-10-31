@@ -6,7 +6,8 @@
   Tied embeddings and packed MHA biases derive and execute.
 - **Lipschitz certificates' growth (Modula superset, task 30 goal 3, 2026-10-30).** Size factors are `Bound` constants
   carrying their monomial (`extent`, `factor`); `lipschitz_growth.exponents` derives each constant's upper exponent
-  per axis (`claims.GROWTH_ALGEBRA`), weight norms by `weight_scales`, and along depth from one block's recurrence
+  per axis or joint ray (`rays`; the claims state functions of one n, so they apply unchanged)
+  (`claims.GROWTH_ALGEBRA`), weight norms by `weight_scales`, and along depth from one block's recurrence
   (`Stack`, `claims.STACK_RECURRENCE`, `claims.RESIDUAL_PRODUCT`), with its assumptions. Attention's rules take a
   stated head-spread premise (`spread`, `measured_spreads`), which makes gpt's constants Theta(1) in width (findings
   2026-10-30).

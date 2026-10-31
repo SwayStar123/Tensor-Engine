@@ -1,10 +1,16 @@
-"""How a Lipschitz certificate's constants grow along the scaling axes (`exponents`).
+"""How a Lipschitz certificate's constants grow along rays in the scaling axes (`exponents`).
+
+A ray gives each axis a rate r_a >= 0: every axis size is a power n^r_a of one parameter n (a single axis is the ray
+{axis: 1}). A monomial's exponent on it is sum_a e_a r_a, and every constant is then a function of n alone, which is
+all the proved claims read (`claims.GROWTH_ALGEBRA`, `RESIDUAL_PRODUCT`, `STACK_RECURRENCE` state functions of n, with
+no reference to axes), so the combinators are the same on every ray.
 
 A size factor in a `lipschitz.Bound` is a constant recording its monomial; weight-norm symbols grow as `weight_scales`
 derives from the rules; premises are stated Theta(1). `growth` composes these by `claims.GROWTH_ALGEBRA` over a bound
-fixed along the axis. Along an axis that grows a stream's block count, the certificate is a recurrence instead
-(`lipschitz.Stack`, built by `lipschitz.certify`), solved by `claims.STACK_RECURRENCE`, whose product of the blocks'
-factors 1 + c is bounded or faster than every power by `claims.RESIDUAL_PRODUCT`.
+fixed along the ray. Where the ray grows a stream's block count (A n^d, d = sum_a depth_a r_a > 0), the certificate is
+a recurrence instead (`lipschitz.Stack`, built by `lipschitz.certify`), solved by `claims.STACK_RECURRENCE`, whose
+product of the blocks' factors 1 + c is bounded or faster than every power by `claims.RESIDUAL_PRODUCT`, with the
+per-block exponent e read on the same ray (width growing inside each block while the blocks multiply).
 """
 from __future__ import annotations
 
@@ -15,7 +21,7 @@ from typing import Mapping
 
 from .assumptions import Structure
 from .claims import GROWTH_ALGEBRA, RESIDUAL_PRODUCT, STACK_RECURRENCE
-from .exponents import Scale, mono_max
+from .exponents import Scale, frac, mono_max, ray_label
 from .lipschitz import FLOOR, LAYER, SPREAD, STREAM, UNIT, UNIT_BOUND, ZERO, Bound, Stack, postorder, product, total
 
 ASSUMED = (
@@ -34,11 +40,11 @@ ASSUMED = (
 
 @dataclass(frozen=True)
 class Growth:
-    """How a bound grows along one scaling axis n, the others at the certified shape: "power", at most like
-    n^``exponent`` (an upper exponent, exact where every leaf's is; along depth the recurrence also needs the per-block
-    exponents exact, `ASSUMED`); "faster" than every power (with the leaves growing exactly as stated); "open" (not
-    derived); "infinite" (an unstated premise leaves it infinite at every shape), with ``why``; or "zero" at every
-    shape."""
+    """How a bound grows along a ray (parameter n; the axes outside it at the certified shape): "power", at most like
+    n^``exponent`` (an upper exponent, exact where every leaf's is; along a ray growing the block count the recurrence
+    also needs the per-block exponents exact, `ASSUMED`); "faster" than every power (with the leaves growing exactly as
+    stated); "open" (not derived); "infinite" (an unstated premise leaves it infinite at every shape), with ``why``; or
+    "zero" at every shape."""
     kind: str
     exponent: Fraction = Fraction(0)
     why: str = ""
@@ -80,13 +86,13 @@ def _combine(kind: str, gs: list[Growth]) -> Growth:
     return Growth("faster", why="; ".join(sorted({g.why for g in gs})))
 
 
-def _growths(bound: Bound, axis: str, leaf) -> dict[int, Growth]:
-    """Every node's growth along ``axis``; ``leaf(name)``: a symbol's."""
+def _growths(bound: Bound, ray: Mapping[str, Fraction], leaf) -> dict[int, Growth]:
+    """Every node's growth along ``ray``; ``leaf(name)``: a symbol's."""
     out: dict[int, Growth] = {}
     for node in postorder(bound):
         if node.kind == "const":
             g = Growth("zero") if not node.value else Growth("open", why=node.scale) if isinstance(node.scale, str) \
-                else power(node.scale.get(axis))
+                else power(node.scale.at(ray))
         elif node.kind == "symbol":
             g = leaf(node.name)
         elif node.kind == "unbounded":
@@ -97,8 +103,8 @@ def _growths(bound: Bound, axis: str, leaf) -> dict[int, Growth]:
     return out
 
 
-def growth(bound: Bound, axis: str, leaf) -> Growth:
-    return _growths(bound, axis, leaf)[id(bound)]
+def growth(bound: Bound, ray: Mapping[str, Fraction], leaf) -> Growth:
+    return _growths(bound, ray, leaf)[id(bound)]
 
 
 # ----- the recurrence of a stream's blocks ----------------------------------------------------------------------------
@@ -134,15 +140,15 @@ def _affine(bound: Bound) -> tuple[Bound, Bound]:
     return out[id(bound)]
 
 
-def _part(bound: Bound, axis: str, leaf) -> tuple[float | None, Growth | None]:
-    """(c, R) with ``bound`` = c + R along ``axis``: c its exact part constant along the axis (None: a Theta(1) part of
+def _part(bound: Bound, ray: Mapping[str, Fraction], leaf) -> tuple[float | None, Growth | None]:
+    """(c, R) with ``bound`` = c + R along ``ray``: c its exact part constant along the ray (None: a Theta(1) part of
     undetermined constant, as a weight norm), R's growth (None: no other part)."""
-    gs = _growths(bound, axis, leaf)
+    gs = _growths(bound, ray, leaf)
     out: dict[int, tuple] = {}
     for node in postorder(bound):
         parts, g = [out[id(a)] for a in node.args], gs[id(node)]
         cs, rests = [c for c, _ in parts], [r for _, r in parts]
-        if node.kind == "const" and not isinstance(node.scale, str) and node.scale.get(axis) == 0:
+        if node.kind == "const" and not isinstance(node.scale, str) and node.scale.at(ray) == 0:
             part = (node.value, None)
         elif node.kind == "sum":
             kept = [r for r in rests if r is not None]
@@ -162,27 +168,27 @@ def _part(bound: Bound, axis: str, leaf) -> tuple[float | None, Growth | None]:
     return out[id(bound)]
 
 
-def blocks_product(factor: Bound, stack: Stack, axis: str, leaf) -> Growth:
-    """The growth of the product of the blocks' factors (each ``factor``, one block's): along an axis that does not grow
+def blocks_product(factor: Bound, stack: Stack, ray: Mapping[str, Fraction], leaf) -> Growth:
+    """The growth of the product of the blocks' factors (each ``factor``, one block's): along a ray that does not grow
     the stack, the fold of `claims.GROWTH_ALGEBRA`'s product. Else, with factor = c + R (c its exact part constant, R
-    the rest, >= 0, of exponent e, exact and uniform over blocks) and d > 0 the block count's exponent
+    the rest, >= 0, of exponent e on the ray, exact and uniform over blocks) and d > 0 the block count's exponent on it
     (`claims.RESIDUAL_PRODUCT`): c > 1: faster (every block multiplies by more than c); c = 1: no R gives 1, R faster
     than every power or d + e > 0 gives faster, d + e < 0 gives bounded (power 0), d + e = 0 bounded only if sum R is
     (assumed); c < 1, 0 or undetermined: open."""
-    d = stack.depth.get(axis)
-    if d is not None and d < 0:
-        raise ValueError(f"{stack.name}: a block count shrinking along {axis} (exponent {d})")
-    whole = growth(factor, axis, leaf)
+    d = stack.depth.at(ray)
+    if d < 0:
+        raise ValueError(f"{stack.name}: a block count shrinking along the ray (exponent {d})")
+    whole = growth(factor, ray, leaf)
     if not d or whole.kind in ("infinite", "open", "zero"):
         return _combine("product", [whole] * stack.blocks)
-    c, rest = _part(factor, axis, leaf)
+    c, rest = _part(factor, ray, leaf)
     if c is None:
         return Growth("open", why=f"{stack.name}: a block multiplies by a factor of undetermined Theta(1) constant, "
                                   "whose product over the blocks is polynomial only if it is at most 1")
     # c is a float sum of products of the rules' constants (an identity path's 1.0 exactly): within rounding of 1 it
     # is 1; the rules build no constant part that differs from 1 by less than 1e-12
     if c == 0:
-        return Growth("open", why=f"{stack.name}: a block's factor has no part constant along {axis} (no identity "
+        return Growth("open", why=f"{stack.name}: a block's factor has no part constant along the ray (no identity "
                                   "path through the block): its product over the blocks is not derived")
     if not math.isclose(c, 1.0, rel_tol=1e-12):
         return Growth("faster", why=f"{stack.name}: every block multiplies by more than {c:g}") if c > 1 else \
@@ -194,12 +200,12 @@ def blocks_product(factor: Bound, stack: Stack, axis: str, leaf) -> Growth:
     total_exponent = d + rest.exponent
     e = RESIDUAL_PRODUCT.formula(total_exponent)
     return power(e) if e is not None else Growth(
-        "faster", why=f"{stack.name}: the blocks' factors 1 + c multiply to exp(Theta(sum c)), sum c ~ {axis}^"
-                      f"{total_exponent}")
+        "faster", why=f"{stack.name}: the blocks' factors 1 + c multiply to exp(Theta(sum c)), sum c ~ n^"
+                      f"{total_exponent} along {ray_label(ray)}")
 
 
-def _stack_growths(stack: Stack, axis: str, leaf) -> dict[str, Growth]:
-    """Growth along ``axis`` of the symbols standing for the stack's last layer. With x_l the magnitude (or a source's
+def _stack_growths(stack: Stack, ray: Mapping[str, Fraction], leaf) -> dict[str, Growth]:
+    """Growth along ``ray`` of the symbols standing for the stack's last layer. With x_l the magnitude (or a source's
     constant), x_(l+1) = a x_l + b (a, b: one block's, free of x, the same in every layer): x_L is
     (prod a) x_0 + sum_j b prod_(l>j) a (`claims.STACK_RECURRENCE`), for a >= 1 at most (prod a)(x_0 + L b) and at
     least max(prod a x_0, x_0 + L b, b prod_(l>0) a), the reading: for the product bounded, Theta(x_0 + L b); a block
@@ -216,10 +222,10 @@ def _stack_growths(stack: Stack, axis: str, leaf) -> dict[str, Growth]:
     except _NotDerived as e:
         return {s: Growth("open", why=f"{stack.name}: {e}; the solution of {STACK_RECURRENCE.name} does not apply")
                 for s in stack.symbols.values()}
-    d = stack.depth.get(axis)
+    d = stack.depth.at(ray)
 
     def g(x):
-        return growth(x, axis, leaf)
+        return growth(x, ray, leaf)
 
     def vanishes(factor) -> bool:          # zero, or zero at the leaves' stated values (a zero-initialised weight)
         return _is_zero(factor) or g(factor).kind == "zero"
@@ -228,7 +234,7 @@ def _stack_growths(stack: Stack, axis: str, leaf) -> dict[str, Growth]:
         if vanishes(factor):
             return g(per_block)                  # a block's output forgets its input
         if d:
-            return _combine("product", [blocks_product(factor, stack, axis, leaf),
+            return _combine("product", [blocks_product(factor, stack, ray, leaf),
                                         _combine("sum", [g(start), _combine("product", [power(d), g(per_block)])])])
         gf = g(factor)
         return _combine("sum", [_combine("product", [gf] * stack.blocks + [g(start)]),
@@ -238,7 +244,7 @@ def _stack_growths(stack: Stack, axis: str, leaf) -> dict[str, Growth]:
         if vanishes(lipschitz):
             return g(per_block)
         if d:                        # the factors are at least 1: the first layer's
-            return _combine("product", [blocks_product(lipschitz, stack, axis, leaf), g(per_block)])
+            return _combine("product", [blocks_product(lipschitz, stack, ray, leaf), g(per_block)])
         gl = g(lipschitz)
         return _combine("max", [_combine("product", [gl] * j + [g(per_block)]) for j in range(stack.blocks)])
 
@@ -286,43 +292,53 @@ def weight_scales(certificate, derivation, init: bool = True, steps: bool = True
 
 @dataclass(frozen=True)
 class Exponents:
-    """`exponents`' result: per loss input, {"size" or a source's `lipschitz.Certificate.label`: {axis: `Growth`}}, and
-    what the growths rest on (``assumed``, with the premises stated Theta(1))."""
+    """`exponents`' result: per loss input, {"size" or a source's `lipschitz.Certificate.label`: {ray name: `Growth`}},
+    and what the growths rest on (``assumed``, with the premises stated Theta(1))."""
     outputs: Mapping[str, Mapping[str, Mapping[str, Growth]]]
     assumed: tuple[str, ...]
 
 
-def exponents(certificate, scales: Mapping[str, Scale | str | None], typical: bool = False) -> Exponents:
+def exponents(certificate, scales: Mapping[str, Scale | str | None], typical: bool = False,
+              rays: Mapping[str, Mapping[str, Fraction | int]] | None = None) -> Exponents:
     """How each loss input's magnitude and its constant in each source (a block parameter's: its largest layer's) grow
-    along each scaling axis alone, the others at the certified shape. ``scales``: each weight symbol's
-    (`weight_scales`).
-    The floors are stated Theta(1), the head spreads too if ``typical`` (else unstated: the worst case). Along a depth
-    axis (one that grows a stream's block count) it reads the recurrence (`Stack`) instead of the unrolled outputs."""
+    along each ray (default: each scaling axis alone, named by it, the others at the certified shape; ``rays``: name ->
+    {axis: rate >= 0}, not all 0, e.g. {"both": {"width": 1, "depth": 1}}). ``scales``: each weight symbol's
+    (`weight_scales`). A ray that moves a fixed axis (the positions) is open.
+    The floors are stated Theta(1), the head spreads too if ``typical`` (else unstated: the worst case). Along a ray
+    that grows a stream's block count it reads the recurrence (`Stack`) instead of the unrolled outputs."""
+    rays = rays if rays is not None else {axis: {axis: 1} for axis in certificate.axes}
     out: dict[str, dict] = {name: {} for name in certificate.outputs}
-    for axis in certificate.axes:
-        depth = any(s.depth.get(axis) for s in certificate.stacks.values())
+    for ray_name, rates in rays.items():
+        ray = {a: frac(r) for a, r in rates.items()}
+        if any(r < 0 for r in ray.values()) or not any(ray.values()):
+            raise ValueError(f"ray {ray_name}: rates must be non-negative and not all zero, got {dict(rates)}")
+        if unknown := set(ray) - set(certificate.axes):
+            raise ValueError(f"ray {ray_name}: not scaling axes of the certificate: {sorted(unknown)}")
+        depth = any(s.depth.at(ray) for s in certificate.stacks.values())
         outputs = certificate.folded if depth and not certificate.unfolded else certificate.outputs
+        moved = sorted(certificate.fixed & {a for a, r in ray.items() if r})
         for name, m in outputs.items():
             bounds = {"size": [m.size]}
             for k, b in m.sources.items():
                 bounds.setdefault(certificate.label(k), []).append(b)
-            if axis in certificate.fixed or (depth and certificate.unfolded):
-                why = certificate.unfolded or "the positions are fixed by the certificate's seq_len"
+            if moved or (depth and certificate.unfolded):
+                why = certificate.unfolded if depth and certificate.unfolded else \
+                    f"the ray moves {', '.join(moved)}, fixed by the certificate's seq_len"
                 grown = {label: Growth("open", why=why) for label in bounds}
             else:
-                gs = _growths(Bound("sum", args=tuple(b for bs in bounds.values() for b in bs)), axis,
-                              _leaves(certificate, axis, scales, typical, depth))
+                gs = _growths(Bound("sum", args=tuple(b for bs in bounds.values() for b in bs)), ray,
+                              _leaves(certificate, ray, scales, typical, depth))
                 grown = {label: _combine("max", [gs[id(b)] for b in bs]) for label, bs in bounds.items()}
             for label, g in grown.items():
-                out[name].setdefault(label, {})[axis] = g
+                out[name].setdefault(label, {})[ray_name] = g
     stated = [f"premise {s} is Theta(1): {text}" for s, text in certificate.premises.items()
               if s.startswith(FLOOR) or typical]
     return Exponents(out, ASSUMED + tuple(stated))
 
 
-def _leaves(certificate, axis: str, scales, typical: bool, depth: bool):
-    """A symbol's growth along ``axis``: weights by ``scales``, premises and inputs Theta(1) (spreads only if
-    ``typical``), a stack's by its recurrence (`_stack_growths`, on a depth axis)."""
+def _leaves(certificate, ray: Mapping[str, Fraction], scales, typical: bool, depth: bool):
+    """A symbol's growth along ``ray``: weights by ``scales``, premises and inputs Theta(1) (spreads only if
+    ``typical``), a stack's by its recurrence (`_stack_growths`, on a ray growing its blocks)."""
     known: dict[str, Growth] = {}
 
     def leaf(name: str) -> Growth:
@@ -333,7 +349,7 @@ def _leaves(certificate, axis: str, scales, typical: bool, depth: bool):
                 raise ValueError(f"no growth given for weight symbol {name}")
             spec = scales[name]
             return Growth("zero") if spec is None else Growth("open", why=spec) if isinstance(spec, str) else \
-                power(spec.get(axis))
+                power(spec.at(ray))
         if name.startswith(SPREAD):
             return power(0) if typical else Growth("infinite", why=f"premise {name} not stated")
         if name.startswith((FLOOR, "|")):
@@ -341,5 +357,5 @@ def _leaves(certificate, axis: str, scales, typical: bool, depth: bool):
         raise ValueError(f"no growth for symbol {name}")
     if depth:
         for stack in certificate.stacks.values():
-            known.update(_stack_growths(stack, axis, leaf))
+            known.update(_stack_growths(stack, ray, leaf))
     return leaf
