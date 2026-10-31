@@ -175,6 +175,14 @@ VANISHING_Z_DOT = Stated(
     "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b.",
 )
 
+INDEPENDENT_WEIGHTS = Stated(
+    "independent weights' rows",
+    "The part of a change built through one weight's transpose W^T y meets every other weight's init part V0 with "
+    "the CLT gain fan_in/2 (`provenance.built_parts`): V0 is drawn independently of W, and a part built through V^T "
+    "came from a gradient at V's output, which for a contraction (fan_in > fan_out, the only uses whose coherent gain "
+    "is larger) sums over V's growing input side, so its coordinates are V's rows, not W's.",
+)
+
 SIMPLE_GIA_CHECK = Stated(
     "Simple GIA Check",
     "The backward gradient-independence reading assumes the Simple GIA Check: no transposed weight pair, and an "

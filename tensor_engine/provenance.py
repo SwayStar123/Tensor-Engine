@@ -39,7 +39,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from .assumptions import BroadcastMean, Propagation, Structure
+from .assumptions import INDEPENDENT_WEIGHTS, BroadcastMean, Propagation, Structure
 from .exponents import ONE, Mono, mono_max
 from .graph import Graph, Param, Tensor, along_scale
 
@@ -396,10 +396,12 @@ def built_parts(d) -> list[BuiltPart]:
 
     Uses of the same weight in the same orientation all send W^T-built gradients (every one of them builds a change
     W acts on coherently), and a use in the opposite orientation builds one by its forward pass
-    (`_built_through_opposite_uses`). Two approximations, both in the direction of the old operator-norm reading: a built
-    part that passes a pooling or an inner product (an attention score, a norm's RMS) keeps its size here (its dependence
-    on W^T y through such a scalar vanishes in the Tensor Programs limit: Z-dot sums coordinatewise functions), and the
-    built part of a change built through another weight's transpose is counted for this one too."""
+    (`_built_through_opposite_uses`). On its way to x the built part meets every other weight's init part as a change
+    independent of that weight (`_built_reading`, `INDEPENDENT_WEIGHTS`): with the CLT gain, not the coherent gain of
+    that weight's own built share. One approximation, in the direction of the operator-norm reading: a built part that
+    passes a pooling, an inner product (an attention score, a norm's RMS) or another weight's init part keeps its size
+    here, though its dependence on W^T y through it vanishes in the Tensor Programs limit (Z-dot sums coordinatewise
+    functions; another weight's product is a leaf of that weight's Gaussian family)."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
@@ -434,7 +436,7 @@ def built_parts(d) -> list[BuiltPart]:
                              if o.param is graph.params[name] and through[o.output] is not None
                              and grad[o.output] is not None)
             scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
-        built_ctx, _, built_change, _ = solve._sweep(graph, scaled, a, factors)
+        built_ctx, _, built_change, _ = solve._sweep(graph, scaled, _built_reading(graph, a, use), factors)
         built = _size(built_change[x])
         forward, forward_settled = _built_through_opposite_uses(d, use, ctx, fwd, change)
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
@@ -470,8 +472,18 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
     if not injected:
         return None, True
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
-    swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected)
+    swept, _, via_forward, _ = solve._sweep(graph, off, _built_reading(graph, a, use), factors, injected)
     return _size(via_forward[use.inputs[0]]), swept.settled
+
+
+def _built_reading(graph: Graph, a, use):
+    """The assumptions a change built through ``use``'s weight transpose is propagated under (`built_parts`): every use
+    of that weight in ``use``'s orientation meets all of it as built through its transpose (share 0), every other
+    linear use meets it as independent of its weight (no share, `INDEPENDENT_WEIGHTS`)."""
+    from .primitives import of
+    own = tuple((v.output.name, ONE) for v in graph.ops if v.param is use.param
+                and of(v).param_transposed(v) == of(use).param_transposed(use))
+    return replace(a, propagation=Propagation(own, default=None))
 
 
 def derive_propagation(d) -> Propagation:
@@ -480,6 +492,8 @@ def derive_propagation(d) -> Propagation:
     point that jumps, `solve._sweep`) is read on each axis alone (`Graph.along`), where it is exact: their product is
     kept and noted in ``d.joint_optimality_unchecked`` (the whole change built if an axis does not settle either)."""
     parts = built_parts(d)
+    if parts:
+        d.stated = tuple(dict.fromkeys(d.stated + (INDEPENDENT_WEIGHTS,)))
     shares = {p.use: p.share for p in parts if p.change is not None}
     unsettled = [p.use for p in parts if p.change is not None and not p.settled]
     if unsettled:
