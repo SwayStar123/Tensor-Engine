@@ -1237,8 +1237,10 @@ Each item is finite-width and uniform in n and L unless it says otherwise.
   depth-graded vanishing-Ż bound; the trained weighted-insertion lemma for the suffix products. No counterexample
   (findings 2026-10-31).
 - [x] Normalised (nGPT) streams, α = 1: lr-linear transport, C·λ on the final stream and O(λ/L) per block
-  (`ngpt_mlp_transport`), given a branch lower bound at the init states and a small-lr condition.
-  α = ½: open (projected init products, a coherent perturbation budget).
+  (`ngpt_mlp_transport`) under a small-lr condition and a branch lower bound at the init states, which holds at a
+  Gaussian init with probability ≥ 1 − L(2e^(−n/8) + (81e^(−8))^n) (`ngpt_mlp_transport_init`; square blocks: the
+  rectangular case needs a rectangular operator-norm tail). α = ½: open (projected init products, a coherent
+  perturbation budget).
 
 
 ## Rules and limits — wave 2, T9 (2026-10-04): the propagation split, tied residuals, copy sums (`claims/trained_rules.py`, `Rules/`)
