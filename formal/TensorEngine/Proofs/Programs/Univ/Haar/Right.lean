@@ -58,9 +58,42 @@ instance : IsProbabilityMeasure (haarOn n) := by
 /-- The orthogonal init is left invariant on the orthogonal group. -/
 instance : (haarOn n).IsMulLeftInvariant := by
   refine ⟨fun g => eq_of_map_val_eq ?_⟩
-  rw [Measure.map_map measurableEmbedding_val.measurable (continuous_mul_left g).measurable,
+  have hg : Measurable fun x : O n => g * x := by fun_prop
+  rw [Measure.map_map measurableEmbedding_val.measurable hg,
     show (Subtype.val ∘ (g * ·) : O n → _) = ((g : Matrix (Fin n) (Fin n) ℝ) * ·) ∘ Subtype.val from rfl,
     ← Measure.map_map (measurable_const_mul _) measurableEmbedding_val.measurable, map_val_haarOn,
     haarLaw_map_mul g.2]
+
+/-- A left-invariant probability measure on the compact group `O n` is a Haar measure. -/
+lemma isHaarMeasure_of_prob (μ : Measure (O n)) [IsProbabilityMeasure μ] [μ.IsMulLeftInvariant] :
+    μ.IsHaarMeasure :=
+  Measure.isHaarMeasure_of_isCompact_nonempty_interior μ Set.univ isCompact_univ (by simp) (by simp)
+    (by simp)
+
+/-- Right invariance of the orthogonal init on the orthogonal group. -/
+theorem haarOn_map_mul_right (h : O n) : (haarOn n).map (· * h) = haarOn n := by
+  have hh : Measurable fun x : O n => x * h := by fun_prop
+  have : IsProbabilityMeasure ((haarOn n).map (· * h)) := inferInstance
+  have : ((haarOn n).map (· * h)).IsMulLeftInvariant := by
+    refine ⟨fun g => ?_⟩
+    have hg : Measurable fun x : O n => g * x := by fun_prop
+    rw [Measure.map_map hg hh,
+      show ((g * ·) ∘ (· * h) : O n → O n) = ((· * h) ∘ (g * ·)) from funext fun x => (mul_assoc g x h).symm,
+      ← Measure.map_map hh hg, map_mul_left_eq_self]
+  have := isHaarMeasure_of_prob (haarOn n)
+  have := isHaarMeasure_of_prob ((haarOn n).map (· * h))
+  exact Measure.isHaarMeasure_eq_of_isProbabilityMeasure _ _
+
+/-- **Right invariance** of the law of the orthogonal init: `(haarLaw n).map (· * V) = haarLaw n`. -/
+theorem haarLaw_map_mul_right {V : Matrix (Fin n) (Fin n) ℝ} (hV : V ∈ Matrix.orthogonalGroup (Fin n) ℝ) :
+    (haarLaw n).map (· * V) = haarLaw n := by
+  have hr : Measurable fun x : O n => x * ⟨V, hV⟩ := by fun_prop
+  have hV' : Measurable fun A : Matrix (Fin n) (Fin n) ℝ => A * V := measurable_mul_const V
+  calc (haarLaw n).map (· * V) = ((haarOn n).map Subtype.val).map (· * V) := by rw [map_val_haarOn]
+    _ = ((haarOn n).map (· * ⟨V, hV⟩)).map Subtype.val := by
+        rw [Measure.map_map hV' measurableEmbedding_val.measurable,
+          Measure.map_map measurableEmbedding_val.measurable hr]
+        rfl
+    _ = haarLaw n := by rw [haarOn_map_mul_right, map_val_haarOn]
 
 end TensorEngine.Programs.Univ.Haar
