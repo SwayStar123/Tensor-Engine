@@ -443,6 +443,10 @@ class _Region:
         value = self.values[source]
         if value.weight is not None:
             raise self.reject(node, f"{key} of weighted rows before their sum over each token's selected members")
+        if key == "unsqueeze" and self.applied_from_the_left(node):
+            raise self.reject(node, "gathered member matrices applied to the rows from the right (rows @ matrix): the "
+                                    "experts are stored (members, in, out) (transformers' is_transposed), which has "
+                                    "no grouped rule")
         operands = [arg for arg in node.all_input_nodes if arg in self.values]
         rank = len(self.shape(source)) - len(self.lead(value))          # the rows' feature axes
         if not self.certified_row_op(node, key, rank):
@@ -463,6 +467,14 @@ class _Region:
         if key in ("chunk", "split", "unbind"):
             return Other("chunks", replace(value, quantity=result))
         return replace(value, quantity=result)
+
+    def applied_from_the_left(self, node) -> bool:
+        """Whether every use of ``node`` is a batched matmul with gathered member matrices as its right operand."""
+        def gathered(user) -> bool:
+            matrices = self.values.get(user.args[1])
+            return isinstance(matrices, Slots) and isinstance(matrices.quantity, tuple)
+        return bool(node.users) and all(
+            _op_key(user) in ("bmm", "matmul") and user.args[0] is node and gathered(user) for user in node.users)
 
     def certified_row_op(self, node, key: str, rank: int) -> bool:
         """Entrywise ops, arithmetic, row maps of the rows alone and norms over at most their ``rank`` feature axes,

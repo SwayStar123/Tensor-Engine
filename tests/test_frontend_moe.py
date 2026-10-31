@@ -187,6 +187,36 @@ def test_near_miss_dispatch_rejects(variant, dispatch, message):
     assert str(error.value) == message
 
 
+def test_transformers_batched_mm_dispatch_of_transposed_experts_rejects_naming_their_storage():
+    """is_transposed experts are stored (members, in, out) and applied as rows @ matrix: no grouped rule."""
+    moe = pytest.importorskip("transformers.integrations.moe")
+
+    class Experts(nn.Module):
+        def __init__(self, width, members):
+            super().__init__()
+            self.num_experts, self.has_gate, self.has_bias, self.is_transposed = members, True, False, True
+            self.has_post_expert_norm, self._is_expert_parallel, self.act_fn = False, False, F.silu
+            self.gate_up_proj = nn.Parameter(torch.randn(members, width, 2 * width) / width ** 0.5)
+            self.down_proj = nn.Parameter(torch.randn(members, width, width) / width ** 0.5)
+
+        def _apply_gate(self, h):
+            return moe._default_apply_gate(self, h)
+
+    class Block(_MoE):
+        def __init__(self, width):
+            super().__init__(width, dispatch="transformers")
+            self.experts = Experts(width, self.members)
+
+        def transformers(self, x, members, weights):
+            return moe.batched_mm_experts_forward(self.experts, x, members, weights)
+
+    with pytest.raises(FrontendError) as error:
+        trace(Block, TOKENS, (8, 16), {"tokens": "BT"})
+    assert str(error.value) == (
+        "unsqueeze: top-k dispatch from topk: gathered member matrices applied to the rows from the right (rows @ "
+        "matrix): the experts are stored (members, in, out) (transformers' is_transposed), which has no grouped rule")
+
+
 def test_a_cast_to_the_dtype_of_a_dispatch_value_rejects():
     def dispatch(moe, x, members, weights):
         k, d = members.shape[-1], x.shape[-1]
