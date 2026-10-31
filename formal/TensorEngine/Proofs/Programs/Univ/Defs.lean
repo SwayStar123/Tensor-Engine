@@ -9,6 +9,7 @@ import TensorEngine.Proofs.Programs.General.Defs
 import TensorEngine.Proofs.Programs.Transpose.Defs
 
 open MeasureTheory ProbabilityTheory Filter Topology
+open scoped ContDiff
 
 noncomputable section
 
@@ -45,7 +46,7 @@ structure InClass (m : ℕ → ℝ) (ν : Measure ℝ) : Prop where
 /-- C^∞ with every iterated derivative polynomially bounded (Golikov–Yang Def. 3.5): tanh, sigmoid, GELU, SiLU,
     softplus, polynomials. -/
 def PolySmooth {k : ℕ} (f : (Fin k → ℝ) → ℝ) : Prop :=
-  ContDiff ℝ ⊤ f ∧ ∀ r : ℕ, ∃ (C : ℝ) (p : ℕ), ∀ u, ‖iteratedFDeriv ℝ r f u‖ ≤ C * (1 + ‖u‖) ^ p
+  ContDiff ℝ ∞ f ∧ ∀ r : ℕ, ∃ (C : ℝ) (p : ℕ), ∀ u, ‖iteratedFDeriv ℝ r f u‖ ≤ C * (1 + ‖u‖) ^ p
 
 /-- The conclusion of the general NETSOR⊤ master theorem (`netsorGen_master_free`) under the matrix laws P: the
     test average converges in probability to its expectation under the GAUSSIAN limit (`zG`, `thetaStarG`). -/
