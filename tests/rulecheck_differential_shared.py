@@ -447,7 +447,7 @@ def _op_fields(op) -> dict:
     f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": _name(p.name) if p else "_",
          "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
-         "over": _m(at["over"].size if op.kind == "norm" else total_size(_dims(at["over"]))) if "over" in at else "_",
+         "over": _m(total_size(_dims(at["over"]))) if "over" in at else "_",
          "normalized": "1" if at.get("normalized") else "0",
          "inserts_constant": "1" if op.kind == "spatial_transform" and inserts_constant(at["transform"]) else "0",
          "normalize": "1" if at.get("normalize") else "0",
@@ -465,14 +465,14 @@ def _op_fields(op) -> dict:
     f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](SimpleNamespace(op=op)))
     f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
     f["targets"] = _m(total_size(at["targets"])) if op.kind == "mix" and at.get("targets") else "_"
-    f["kernel"] = _m(at["kernel"].size) if op.kind == "shortconv" else "_"
+    f["kernel"] = _m(at["kernel"].size) if "kernel" in at else "_"
     f["group"] = _m(p.group) if op.kind == "grouped" else "_"
     f["support"] = _o(at.get("support")) if op.kind in {"linear", "grouped"} else "_"
     over = at.get("support_over") if op.kind in {"linear", "grouped"} else None
     f["support_over"] = "_" if over is None else _m(over.size)
     f["batched"] = "1" if at.get("batched") else "0"
-    f["slots"] = "|".join(at["slots"]) if op.kind == "delta_rule" else "-"
-    f["memory"] = _o(at.get("memory")) if op.kind == "delta_rule" else "_"
+    f["slots"] = "|".join(at["slots"]) if "slots" in at else "-"
+    f["memory"] = _o(at.get("memory"))
     f["erase"] = "1" if at.get("erase") else "0"
     f["defect"] = _o(at.get("defect"))
     f["copy_axis"] = at["copy_axis"].name if "copy_axis" in at else "-"

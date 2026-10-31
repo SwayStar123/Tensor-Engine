@@ -42,11 +42,21 @@
                                                   `Rules/AttnHeadDim.lean`), or (`Rules/PreNormStack.lean`)
                                                   `prenorm_stack_adam` (`PreNorm.ops`), `prenorm_stack_half_adam`
                                                   (`PreNorm.opsHalf`), one input each
-   Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
-     transpose, positions, uses, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt), size (opt),
-     depth (opt), stack_depth (opt: any op's `vocabulary._stack_depth`, `_` if input 0 is no stream), normalized, defect (opt: attrs["defect"], the scale of the mixing's column-sum shortfall, `_` exact), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt: its size),
-     block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), infeat (optList: the last dim's size of each input, `_` if it has no dims), outsize, oname (op.output.name), per (dropout: `coordinate`
-     or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
+   Op keys (`OpInfo`; opt: a mono or `_` absent; bool: `1` / `0`):
+     kind, fn (attrs["fn"], `-` none), oname (op.output.name), outsize (op.output.size), insizes (list: each input's
+     size), infeat (optList: each input's last dim's size, `_` without dims), same (bool: inputs[0] is inputs[1]);
+     pname (the parameter's name, `_` none), pin / pout (its fan_in / fan_out, `1` without one), selects (bool: a
+     linear map of a one-hot graph input, a column lookup: `fans` reads its fan-in as 1), transpose (bool);
+     positions, uses, action_positions, backward_action_positions, keys, depth, size, top, memory, defect (opt: the
+     attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block, kernel (opt:
+     attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt:
+     its size), stack_depth (opt: `vocabulary._stack_depth`, `_` if input 0 is no stream), norm_kind (`-` none), per
+     (`coordinate` or `example`, `-` none), slots (attrs["slots"] joined by `|`, `-` none); normalized, normalize,
+     batched, erase, inserts_constant (bool: the attribute; inserts_constant: a spatial transform whose padding inserts
+     a nonzero constant); summed, targets (opt, mix: its values' remaining coordinates; total_size(attrs["targets"]));
+     group (opt, grouped: the parameter's matrix count); support, support_over (opt, linear / grouped: the active
+     routed blocks; attrs["support_over"].size); routed_group (`0` absent, `1` routed over the group, `2` invalid) and
+     routed_output (opt: the routed output dimension's size, where the route is over the map's output).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])), deviation_axis (`ctx.deviation_axis`, the axis a `deviation`-channel call propagates along, `-` none: read only by `DeviatingAlong`) and deviation (`ctx.deviation(inputs[0], attrs["copy_axis"])` in any channel: `_` absent, `exact` exact copies, or a mono: read by `Deviation`).
