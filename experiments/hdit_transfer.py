@@ -88,6 +88,8 @@ class Protocol:
     max_shifts: int = 2
     sweeps: tuple = tuple(SWEEPS)
     engine_axes: tuple = AXES               # axes the engine traces (a subset only derives faster, for tests)
+    device: str = "cpu"                     # data, model and optimizer state live here (batches are drawn on the CPU)
+    matmul: str = "highest"                 # torch.set_float32_matmul_precision for the run ("high" = TF32 on GPU)
 
 
 @dataclass(frozen=True)
@@ -219,7 +221,9 @@ class Setup(NamedTuple):
 
 
 def engine_bases(p: Protocol) -> dict[str, int]:
-    return {axis: v for axis, v in zip(AXES, p.proxy) if axis in p.engine_axes}
+    """Width axes trace at the proxy's widths, depth axes at 1 (the frontend traces one block per stack)."""
+    return {axis: v if i in WIDTH_AXES else 1 for i, (axis, v) in enumerate(zip(AXES, p.proxy))
+            if axis in p.engine_axes}
 
 
 @cache
@@ -248,7 +252,8 @@ def derive_engine(p: Protocol) -> Derived:
 
 
 def engine_groups(p: Protocol, setup: Setup, net: nn.Module, cond: tuple, lr: float) -> list[dict]:
-    """The rules' init, multipliers and AdamW groups at `cond`; 1-D tensors do not decay (the matched policy)."""
+    """The rules' init and multipliers (on the CPU), then `net` moved to `p.device` and its AdamW groups at `cond`;
+    1-D tensors do not decay (the matched policy)."""
     traced, factors, rules = setup
     scale = {axis: v for axis, v in zip(AXES, cond) if axis in traced.bases}
     untraced = [axis for axis, v, base in zip(AXES, cond, p.proxy) if axis not in traced.bases and v != base]
@@ -256,6 +261,7 @@ def engine_groups(p: Protocol, setup: Setup, net: nn.Module, cond: tuple, lr: fl
         raise ValueError(f"the engine did not trace {untraced}, which differ from the proxy in {cond}")
     traced.init_(net, rules, scale)
     traced.apply_multipliers(net, rules, scale, factors=factors)
+    net.to(p.device)
     groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY, base_betas=BETAS)
     for group in groups:
         if group["params"][0].ndim < 2:
@@ -318,17 +324,22 @@ def mup_groups(net: nn.Module, roles: dict, lr: float) -> list[dict]:
 
 
 def make_arm(p: Protocol, arm: str, cond: tuple, log2_lr: float, seed: int, setup: Setup | None):
-    """Seeded network and AdamW of one arm; the seed controls the init and nothing else."""
+    """Seeded network (on `p.device`) and AdamW of one arm; the seed controls the init, drawn on the CPU, and nothing
+    else. The groups are built after the move, so they hold the device parameters."""
     lr = 2.0 ** log2_lr
     torch.manual_seed(seed)
     net = build_hdit(*cond)
     if arm == "engine":
-        return net, torch.optim.AdamW(engine_groups(p, setup, net, cond, lr))
-    sp_init_(net)
-    if arm == "sp":
-        return net, torch.optim.AdamW(ordinary_groups(net, lr, {}))
-    grown = tuple(i for i in WIDTH_AXES if cond[i] != p.proxy[i])
-    return net, torch.optim.AdamW(mup_groups(net, width_roles(p.proxy, grown, cond[2:]), lr))
+        groups = engine_groups(p, setup, net, cond, lr)
+    else:
+        sp_init_(net)
+        net.to(p.device)
+        if arm == "sp":
+            groups = ordinary_groups(net, lr, {})
+        else:
+            grown = tuple(i for i in WIDTH_AXES if cond[i] != p.proxy[i])
+            groups = mup_groups(net, width_roles(p.proxy, grown, cond[2:]), lr)
+    return net, torch.optim.AdamW(groups)
 
 
 # ---------------------------------------------------------------- data, training
@@ -339,17 +350,18 @@ class Data(NamedTuple):
     test: list
 
 
-def eval_chunks(images: Images, split: str, seed: int) -> list:
-    """Every image of the split with fixed noise, as ((noisy, c_noise), eps) chunks."""
+def eval_chunks(images: Images, split: str, seed: int, device: str) -> list:
+    """Every image of the split with fixed noise, as ((noisy, c_noise), eps) chunks on `device`."""
     (noisy, c_noise), eps = eval_batch(images, split, len(getattr(images, split)), seed)
-    return [((noisy[i:i + EVAL_CHUNK], c_noise[i:i + EVAL_CHUNK]), eps[i:i + EVAL_CHUNK])
-            for i in range(0, len(eps), EVAL_CHUNK)]
+    return [((noisy[i:i + EVAL_CHUNK].to(device), c_noise[i:i + EVAL_CHUNK].to(device)),
+             eps[i:i + EVAL_CHUNK].to(device)) for i in range(0, len(eps), EVAL_CHUNK)]
 
 
 @cache
-def load_data(root: str, val_images: int, test_images: int) -> Data:
+def load_data(root: str, val_images: int, test_images: int, device: str) -> Data:
     images = load_cifar(root, val_images, test_images)
-    return Data(images, eval_chunks(images, "val", hf.VAL_SEED), eval_chunks(images, "test", hf.TEST_SEED))
+    return Data(images, eval_chunks(images, "val", hf.VAL_SEED, device),
+                eval_chunks(images, "test", hf.TEST_SEED, device))
 
 
 @torch.no_grad()
@@ -377,7 +389,8 @@ def train(p: Protocol, point: Point, root: str, rules: dict, factors: dict) -> d
 
     `diverged`: the training or val loss went non-finite; a non-finite test loss alone does not void val.
     """
-    data = load_data(root, p.val_images, p.test_images)
+    torch.set_float32_matmul_precision(p.matmul)
+    data = load_data(root, p.val_images, p.test_images, p.device)
     start = time.time()
     setup = Setup(trace_engine(p), factors, rules) if point.arm == "engine" else None
     net, optimizer = make_arm(p, point.arm, point.cond, point.k * LOG2_STEP, point.seed, setup)
@@ -386,8 +399,8 @@ def train(p: Protocol, point: Point, root: str, rules: dict, factors: dict) -> d
     for step in range(p.steps):
         for group, peak in zip(optimizer.param_groups, peaks):
             group["lr"] = peak * lr_factor(step, p.steps)
-        inputs, eps = step_batch(data.images, point.seed, step, p.batch)
-        loss = loss_fn(net(*inputs), eps)
+        (noisy, c_noise), eps = step_batch(data.images, point.seed, step, p.batch)
+        loss = loss_fn(net(noisy.to(p.device), c_noise.to(p.device)), eps.to(p.device))
         if not torch.isfinite(loss):
             blew_up = True
             break

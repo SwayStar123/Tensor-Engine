@@ -552,8 +552,8 @@ def test_a_batch_is_a_function_of_seed_and_step_only_not_of_the_init_rng(tmp_pat
 
 
 def test_validation_and_test_batches_are_fixed_and_cover_every_image(tmp_path):
-    data = ht.load_data(synthetic_cifar(tmp_path), 10, 10)
-    again = ht.eval_chunks(data.images, "val", hf.VAL_SEED)
+    data = ht.load_data(synthetic_cifar(tmp_path), 10, 10, "cpu")
+    again = ht.eval_chunks(data.images, "val", hf.VAL_SEED, "cpu")
     assert len(data.val) == len(data.test) == 1 and sum(len(e) for _, e in data.val) == 10
     assert torch.equal(data.val[0][1], again[0][1]) and torch.equal(data.val[0][0][0], again[0][0][0])
     assert not torch.equal(data.val[0][1], data.test[0][1])
@@ -870,7 +870,7 @@ def test_a_diverging_run_records_no_losses_and_flags_divergence(toy, tmp_path):
 @pytest.mark.parametrize("val, test, diverged", [(1.5, math.nan, False), (math.nan, 2.5, True)])
 def test_a_non_finite_test_loss_does_not_void_a_finite_val_loss(toy, monkeypatch, tmp_path, val, test, diverged):
     root = synthetic_cifar(tmp_path)
-    data = ht.load_data(root, TOY.val_images, TOY.test_images)
+    data = ht.load_data(root, TOY.val_images, TOY.test_images, TOY.device)
     monkeypatch.setattr(ht, "evaluate", lambda net, chunks: val if chunks is data.val else test)
     record = ht.train(TOY, ht.Point("sp", PROXY, -18, 1), root, toy.rules, toy.factors)
     assert record["val"] == (None if math.isnan(val) else val)
