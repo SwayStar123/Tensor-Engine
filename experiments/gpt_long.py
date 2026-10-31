@@ -54,7 +54,7 @@ def evaluate(model, split, which):
         return float(np.mean([loss_fn(model(x)[0], y).item() for x, y in (batch(split, rng, True) for _ in range(8))]))
 
 
-def cosine(width, depth, seed, steps, log2_peak, floor, split):
+def cosine(width, depth, seed, steps, log2_peak, split):
     from experiments.geometry_presets import batch
     model, groups = setup(width, depth, seed)
     ratio = [g["lr"] for g in groups]
@@ -62,7 +62,7 @@ def cosine(width, depth, seed, steps, log2_peak, floor, split):
     peak, warm = 2 ** log2_peak, max(1, steps // 20)
     rng = np.random.default_rng(seed)
     for t in range(steps):
-        decay = floor + (1 - floor) * 0.5 * (1 + math.cos(math.pi * max(0, t - warm) / (steps - warm)))
+        decay = 0.5 * (1 + math.cos(math.pi * max(0, t - warm) / (steps - warm)))
         eta = peak * min(1.0, (t + 1) / warm) * decay
         for g, r in zip(opt.param_groups, ratio):
             g["lr"] = eta * r
@@ -87,8 +87,8 @@ def sweep(args):
                     if (w, args.depth, seed, T, k) in done:
                         continue
                     start = time.time()
-                    res = cosine(w, args.depth, seed, T, k, 0.0, split)
-                    rec = {"width": w, "depth": args.depth, "seed": seed, "steps": T, "log2_peak": k, "floor": 0.0,
+                    res = cosine(w, args.depth, seed, T, k, split)
+                    rec = {"width": w, "depth": args.depth, "seed": seed, "steps": T, "log2_peak": k,
                            **res, "seconds": round(time.time() - start, 1)}
                     with open(args.sweep_out, "a") as f:
                         f.write(json.dumps(rec) + "\n")
