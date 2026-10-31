@@ -67,7 +67,6 @@ from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPT
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
-from tensor_engine.primitives.route import member_values
 from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start, stack_depth
@@ -452,7 +451,7 @@ def _op_fields(op) -> dict:
          "normalized": "1" if at.get("normalized") else "0",
          "inserts_constant": "1" if op.kind == "spatial_transform" and inserts_constant(at["transform"]) else "0",
          "normalize": "1" if at.get("normalize") else "0",
-         "member_values": "1" if op.kind == "route" and member_values(op) else "0",
+         "member_values": "1" if at.get("member_values") else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]), "outsize": _m(op.output.size),
          "oname": _name(op.output.name), "per": at.get("per", "-"),
@@ -2307,12 +2306,13 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     reads = {kind: set() for kind in MODELLED_KINDS}
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
+        "member_values": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
     }
-    fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant"}
+    fields = {"over": "over", "transform": "inserts_constant"}
     witnesses = {}
     _, supplemental = _attribute_supplemental_calls()
     contexts = {}

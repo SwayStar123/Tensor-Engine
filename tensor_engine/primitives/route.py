@@ -181,7 +181,7 @@ class Route(Primitive):
         da_b, a_db, da_db = (rules._present_terms(MUL_DELTA, (i,), a=weight, da=dweight, b=xs[1], db=dvalue)
                              for i in range(len(MUL_DELTA.terms)))
         members = [t + gain for t in a_db]
-        if ctx.channel == rules.Channel.LOCAL and dvalue is not None and member_values(op):
+        if ctx.channel == rules.Channel.LOCAL and dvalue is not None and op.attrs["member_values"]:
             # the members' own changes are uncorrelated across them (UNCORRELATED_MEMBERS): ROUTE_FORWARD's identity
             members = ROUTE_FORWARD.exponent(scale=ONE, weight=weight, top=op.attrs["top"], value=dvalue)
         return [t + ctx.factor(op) for t in [t + gain for t in da_b] + members + [t + gain for t in da_db]]
@@ -336,8 +336,9 @@ DENSE = "dense"
 
 def refresh_routed_support(graph: Graph) -> None:
     """Mark each member parameter (a route's group among its dims) whose output gradient carries one route's selection
-    (`carried_selections`) with ``support_over`` = the group, ``support`` = k and the route's exposure, from the whole
-    graph (`solve.derive` re-runs it, so a consumer added after the route counts)."""
+    (`carried_selections`) with ``support_over`` = the group, ``support`` = k and the route's exposure, and each route
+    with whether its values are a member-private matrix use (``member_values``), from the whole graph (`solve.derive`
+    re-runs it, so a consumer added after the route counts)."""
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
         if op.kind != Route.kind and op.attrs.get("support_over") in groups:
@@ -354,6 +355,9 @@ def refresh_routed_support(graph: Graph) -> None:
                                  f"and {over}: nested routing is not derived")
             op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
                                                route.attrs["exposure_constant"])))   # Mono attrs: `Graph.along` maps them
+    for op in graph.ops:
+        if op.kind == Route.kind:
+            op.attrs["member_values"] = member_values(op)
 
 
 def support_stated(op: Op) -> tuple[Stated, ...]:
