@@ -856,6 +856,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     block) as a CLT sum; they add coherently (depth-tied detection sees shared parameters only).
     Demo: run it over popular HF architectures and the frontier replicas; claims about real models only after checking
     the actual architecture, not the replica.
+    Invariance is judged per whole parameter, so a dead slice of a fused parameter is missed (timm's fused `qkv.bias`:
+    its key third is dead, perturbing it leaves the output exactly unchanged; HF ViT's separate `k_proj.bias` is caught).
     - **Index-level liveness** (the dead-parameter check, generalised). Each primitive states, per axis (position,
       feature, head, group, expert), which input indices each output index depends on: identity, all-to-all,
       mask-shaped, or a shifted / restricted range for concat, slice and reshape. A backward pass from the loss then
