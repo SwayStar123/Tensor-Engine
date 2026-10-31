@@ -4,6 +4,8 @@
     python -m experiments.hf_transfer analyze --out results/hf_transfer
     python -m experiments.hf_transfer plot --out results/hf_transfer
     python -m experiments.hf_transfer run --model llama --sweep W --followup --out results/hf_transfer_matched
+    python -m experiments.hf_transfer run --model vit --diagnostic --data <cifar> --out results/hf_transfer_diag
+    python -m experiments.hf_transfer analyze --diagnostic --compare results/hf_transfer_matched
 
 The engine arm uses only the public API (`trace`, `derive`, `parameterize`, `Traced.init_`, `apply_multipliers`,
 `param_groups`). Everything the schedule decides is a pure function of the run files, so a sweep resumes and the
@@ -19,6 +21,7 @@ import math
 import multiprocessing
 import os
 import pickle
+import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -76,6 +79,15 @@ class Protocol:
 # The matched-policy follow-up at the width target (pre-registration, "Follow-up").
 FOLLOWUP = {"widths": (128, 512), "mup_seeds": SEEDS, "baseline_transfer_seeds": SEEDS, "matched_policies": True,
             "sweeps": ("W",)}
+
+
+# The registered diagnostic (pre-registration, "Diagnostic"): the engine at ViT d512 L2, log2 lr -10.0, with SP's eps
+# and SP's >=2-D weight decay, under the follow-up's matched policies.
+DIAGNOSTIC = "engine_sp_eps_wd"
+DIAGNOSTIC_MODEL, DIAGNOSTIC_COND, DIAGNOSTIC_K = "vit", (512, 2), -20
+ENGINE_ARMS = ("engine", DIAGNOSTIC)
+DEFAULT_OUT, DIAGNOSTIC_OUT = "results/hf_transfer", "results/hf_transfer_diag"
+MATCHED_OUT = "results/hf_transfer_matched"
 
 
 class Point(NamedTuple):
@@ -540,16 +552,18 @@ def _mup_groups(net: nn.Module, roles: dict, lr: float) -> list[dict]:
     return ordinary_groups(net, lr, lr_scale)
 
 
-def _engine_groups(p: Protocol, net: nn.Module, setup: tuple, scale: dict, lr: float) -> list[dict]:
+def _engine_groups(p: Protocol, arm: str, net: nn.Module, setup: tuple, scale: dict, lr: float) -> list[dict]:
     traced, derivation, rules = setup
     traced.init_(net, rules, scale)
     traced.apply_multipliers(net, rules, scale, factors=derivation.factors)
     groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY,
                                  base_betas=BETAS)
-    if p.matched_policies:                     # base weight decay 0 for these groups; every rule factor is untouched
-        for group in groups:
-            if group["params"][0].ndim < 2:
-                group["weight_decay"] = 0.0
+    for group in groups:
+        vector = group["params"][0].ndim < 2
+        if arm == DIAGNOSTIC:                  # SP's eps and decay in every group; init, lr and betas stay the engine's
+            group["eps"], group["weight_decay"] = EPS, 0.0 if vector else WEIGHT_DECAY
+        elif p.matched_policies and vector:    # base weight decay 0 for these groups; every rule factor is untouched
+            group["weight_decay"] = 0.0
     return groups
 
 
@@ -559,7 +573,7 @@ def make_arm(p: Protocol, model: str, arm: str, width: int, depth: int, log2_lr:
     SP and muP groups decay only ndim >= 2 tensors already; `matched_policies` gives the engine's 1-D groups the same.
     """
     lr = 2.0 ** log2_lr
-    setup = engine(model, p) if arm == "engine" else width_roles(model, depth, p) if arm == "mup" else None
+    setup = engine(model, p) if arm in ENGINE_ARMS else width_roles(model, depth, p) if arm == "mup" else None
     torch.manual_seed(seed)          # after the cached setup: tracing and probe builds draw random numbers
     net = BUILD[model](width, depth, p)
     if arm == "sp":
@@ -567,7 +581,7 @@ def make_arm(p: Protocol, model: str, arm: str, width: int, depth: int, log2_lr:
     elif arm == "mup":
         groups = _mup_groups(net, setup, lr)
     else:
-        groups = _engine_groups(p, net, setup, {"width": width, "depth": depth}, lr)
+        groups = _engine_groups(p, arm, net, setup, {"width": width, "depth": depth}, lr)
     return net, torch.optim.AdamW(groups)
 
 
@@ -591,6 +605,15 @@ def evaluate(net, chunks) -> float:
     return total / sum(y.numel() for _, y in chunks)
 
 
+@cache
+def code_version(repo: Path = Path(__file__).parent) -> dict:
+    """HEAD commit and whether tracked files differ from it, read once per process; recorded, never checked."""
+    def git(*args):
+        done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+    return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain", "--untracked-files=no"))}
+
+
 def _finite(x: float) -> float | None:
     return x if math.isfinite(x) else None
 
@@ -605,7 +628,7 @@ def train(p: Protocol, model: str, point: Point, source) -> dict:
     net, optimizer = make_arm(p, model, point.arm, point.width, point.depth, point.k * LOG2_STEP, point.seed)
     peaks = [g["lr"] for g in optimizer.param_groups]
     rng = np.random.default_rng(point.seed)
-    clips = point.arm != "engine" and not p.matched_policies
+    clips = point.arm not in ENGINE_ARMS and not p.matched_policies
     clipped, val, test, blew_up = 0, None, None, False
     for step in range(p.steps):
         for group, peak in zip(optimizer.param_groups, peaks):
@@ -624,7 +647,7 @@ def train(p: Protocol, model: str, point: Point, source) -> dict:
     return {"model": model, "arm": point.arm, "width": point.width, "depth": point.depth,
             "log2_lr": point.k * LOG2_STEP, "seed": point.seed, "steps": p.steps, "val": val, "test": test,
             "diverged": blew_up or val is None, "seconds": time.time() - start,
-            "clipped_fraction": clipped / p.steps if clips else None}
+            "clipped_fraction": clipped / p.steps if clips else None, "code": code_version()}
 
 
 # ---------------------------------------------------------------- execution
@@ -713,6 +736,10 @@ def _drive(pool, runs: Runs, wanted: Callable[[], list], job: Callable, label: s
             print(f"[{label}] {point} val={record['val']} test={record['test']} ({record['seconds']:.0f}s)", flush=True)
 
 
+def _job(p: Protocol, model: str, source, out: Path) -> Callable:
+    return lambda point: (p, model, source, str(out), point)
+
+
 def execute_sweep(pool, p: Protocol, model: str, sweep: str, out, source=None) -> None:
     """Run one sweep's schedule, then the transfer points, on `pool`; run files already in `out` are reused."""
     if sweep not in p.sweeps:
@@ -721,9 +748,7 @@ def execute_sweep(pool, p: Protocol, model: str, sweep: str, out, source=None) -
     _check_out(out, p, model, source)
     write_engine_report(out, model, p)
     runs = load_runs(out, model)
-
-    def job(point):
-        return p, model, source, str(out), point
+    job = _job(p, model, source, out)
     _drive(pool, runs, lambda: sweep_points(runs, p, sweep), job, f"{model} {sweep}")
     for arm in ARMS[sweep]:
         if dead := sorted(centres(runs, p, sweep, arm)[1]):
@@ -734,11 +759,36 @@ def execute_sweep(pool, p: Protocol, model: str, sweep: str, out, source=None) -
     _drive(pool, runs, lambda: transfer_points(runs, p, sweep), job, f"{model} {sweep} transfer")
 
 
+def diagnostic_points(runs: Runs) -> list[Point]:
+    """Seeds of the registered diagnostic that have not run yet."""
+    done = runs.get((DIAGNOSTIC, *DIAGNOSTIC_COND), {})
+    return [Point(DIAGNOSTIC, *DIAGNOSTIC_COND, DIAGNOSTIC_K, s) for s in SEEDS if (DIAGNOSTIC_K, s) not in done]
+
+
+def execute_diagnostic(pool, p: Protocol, out, source=None) -> None:
+    """Run the diagnostic's three points on `pool`; run files already in `out` are reused."""
+    out = Path(out)
+    _check_out(out, p, DIAGNOSTIC_MODEL, source)
+    write_engine_report(out, DIAGNOSTIC_MODEL, p)
+    runs = load_runs(out, DIAGNOSTIC_MODEL)
+    _drive(pool, runs, lambda: diagnostic_points(runs), _job(p, DIAGNOSTIC_MODEL, source, out), "vit diagnostic")
+
+
+def _spawn_pool(workers: int) -> concurrent.futures.ProcessPoolExecutor:
+    return concurrent.futures.ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"),
+                                                  initializer=_init_worker)
+
+
 def run_sweep(p: Protocol, model: str, sweep: str, out, workers: int = 4, source=None) -> None:
     """`execute_sweep` on a spawn pool of single-threaded workers."""
-    context = multiprocessing.get_context("spawn")
-    with concurrent.futures.ProcessPoolExecutor(workers, mp_context=context, initializer=_init_worker) as pool:
+    with _spawn_pool(workers) as pool:
         execute_sweep(pool, p, model, sweep, out, source)
+
+
+def run_diagnostic(p: Protocol, out, workers: int = 3, source=None) -> None:
+    """`execute_diagnostic` on a spawn pool of single-threaded workers."""
+    with _spawn_pool(workers) as pool:
+        execute_diagnostic(pool, p, out, source)
 
 
 # ---------------------------------------------------------------- analysis
@@ -750,8 +800,9 @@ def _test_at(runs: Runs, arm: str, cond: tuple, k: int | None, seeds: tuple) -> 
         return None
     test = losses(runs, arm, cond, "test")
     values = [test[(k, s)] for s in seeds]
-    return {"log2_lr": k * LOG2_STEP, "test": values, "seeds": len(values), "mean": mean(values),
-            "range": max(values) - min(values) if len(values) > 1 else None}
+    return {"log2_lr": k * LOG2_STEP, "test": values, "seed_ids": list(seeds), "seeds": len(values),
+            "mean": mean(values), "range": max(values) - min(values) if len(values) > 1 else None,
+            "clipped": [r["clipped_fraction"] for r in rs]}
 
 
 def _shift(fits: list[Fit]) -> float | None:
@@ -760,14 +811,40 @@ def _shift(fits: list[Fit]) -> float | None:
     return None if proxy is None or far is None else far - proxy
 
 
+def seed_shifts(fits: list[Fit]) -> dict:
+    """Signed per-seed optimum shifts, target - proxy (octaves), by the per-seed optimum rule, with min / max."""
+    values = [None if a is None or b is None else b - a for a, b in zip(fits[0].seed_optima, fits[-1].seed_optima)]
+    found = [v for v in values if v is not None]
+    return {"values": values, "min": min(found, default=None), "max": max(found, default=None)}
+
+
 def _tuned_row(runs: Runs, arm: str, cond: tuple, fit: Fit, seeds: tuple) -> dict | None:
     """The arm's seed-averaged best grid point, with the fit's reason if that point is not a bracketed optimum."""
     row = _test_at(runs, arm, cond, fit.best, seeds)
     return row and {**row, "why": fit.why}
 
 
+def paired_differences(a: dict, b: dict) -> dict | None:
+    """Per-seed test-loss differences a - b (seed s against seed s: seeds share data order); None unless both sides
+    ran the same seeds."""
+    if a["seed_ids"] != b["seed_ids"]:
+        return None
+    diffs = [x - y for x, y in zip(a["test"], b["test"])]
+    return {"seeds": a["seed_ids"], "diffs": diffs, "positive": sum(d > 0 for d in diffs)}
+
+
 def _claim(a: dict | None, b: dict | None) -> dict | None:
-    return transfer_claim(a["test"], b["test"]) if a and b else None
+    return {**transfer_claim(a["test"], b["test"]), "paired": paired_differences(a, b)} if a and b else None
+
+
+def clipping_stats(runs: Runs) -> dict:
+    """Median / min / max clipped fraction over every run of each clipped arm, all conditions and lrs pooled."""
+    pooled: dict[str, list[float]] = {}
+    for (arm, _, _), rs in runs.items():
+        fractions = (r["clipped_fraction"] for r in rs.values())
+        pooled.setdefault(arm, []).extend(f for f in fractions if f is not None)
+    return {arm: {"runs": len(v), "median": float(np.median(v)), "min": min(v), "max": max(v)}
+            for arm, v in pooled.items() if v}
 
 
 # claim name -> its two points, each (table, arm)
@@ -783,12 +860,14 @@ def transfer_summary(runs: Runs, p: Protocol, sweep: str, fits: dict[str, list[F
     transfer = {arm: _test_at(runs, arm, cond, k, transfer_seeds(p, arm)) for arm, k in transfer_indices(fits).items()}
     tuned = {arm: _tuned_row(runs, arm, cond, f[-1], arm_seeds(p, arm)) for arm, f in fits.items()}
     shift = {arm: _shift(f) for arm, f in fits.items()}
+    seed_shift = {arm: seed_shifts(f) for arm, f in fits.items()}
     if sweep == "L":                           # muP is width-only: on the depth sweep it is SP
-        for table in (transfer, tuned, shift):
+        for table in (transfer, tuned, shift, seed_shift):
             table["mup"] = table["sp"]
     tables = {"transfer": transfer, "tuned": tuned}
     claims = {name: _claim(tables[a][x], tables[b][y]) for name, ((a, x), (b, y)) in CLAIMS.items()}
-    return {"target": list(cond), "transfer": transfer, "tuned": tuned, "shift": shift, "claims": claims}
+    return {"target": list(cond), "transfer": transfer, "tuned": tuned, "shift": shift, "seed_shift": seed_shift,
+            "claims": claims}
 
 
 def analyze_model(runs: Runs, p: Protocol) -> dict:
@@ -830,8 +909,39 @@ def analyze(out) -> dict:
     """Write summary.json for every model with runs in `out` and return it."""
     out = Path(out)
     p = read_protocol(out)
-    summary = {m: analyze_model(runs, p) for m in MODELS if (runs := load_runs(out, m))}
+    all_runs = {m: runs for m in MODELS if (runs := load_runs(out, m))}
+    summary = {m: analyze_model(runs, p) for m, runs in all_runs.items()}
+    summary["clipping"] = {m: clipping_stats(runs) for m, runs in all_runs.items()}
     summary["transfers_along_width"] = width_verdict(summary)
+    safe = _json_safe(summary)
+    (out / "summary.json").write_text(json.dumps(safe, indent=1))
+    return safe
+
+
+def diagnostic_reading(vs_engine: dict, vs_sp: dict) -> str:
+    """The registered reading: matches tuned SP and differs from the engine = accounts; the reverse = does not;
+    anything else inconclusive."""
+    if vs_sp["matches"] and not vs_engine["matches"]:
+        return "accounts"
+    if vs_engine["matches"] and not vs_sp["matches"]:
+        return "does not account"
+    return "inconclusive"
+
+
+def analyze_diagnostic(out, compare) -> dict:
+    """Write summary.json for the diagnostic runs in `out`, beside the follow-up in `compare`, and return it."""
+    out, compare = Path(out), Path(compare)
+    pc = read_protocol(compare)
+    followup = load_runs(compare, DIAGNOSTIC_MODEL)
+    base = transfer_summary(followup, pc, "W", sweep_fits(followup, pc, "W"))
+    engine_row, sp_row = base["transfer"]["engine"], base["tuned"]["sp"]
+    if base["target"] != list(DIAGNOSTIC_COND) or (engine_row and engine_row["log2_lr"] != DIAGNOSTIC_K * LOG2_STEP):
+        raise ValueError(f"{compare} is not the follow-up the diagnostic registered: target {base['target']}, "
+                         f"engine proxy lr {engine_row and engine_row['log2_lr']}")
+    diag = _test_at(load_runs(out, DIAGNOSTIC_MODEL), DIAGNOSTIC, DIAGNOSTIC_COND, DIAGNOSTIC_K, SEEDS)
+    claims = {"Diagnostic vs engine transfer": _claim(diag, engine_row), "Diagnostic vs tuned SP": _claim(diag, sp_row)}
+    summary = {"target": base["target"], "transfer": {DIAGNOSTIC: diag, "engine": engine_row}, "tuned": {"sp": sp_row},
+               "claims": claims, "reading": None if None in claims.values() else diagnostic_reading(*claims.values())}
     safe = _json_safe(summary)
     (out / "summary.json").write_text(json.dumps(safe, indent=1))
     return safe
@@ -848,7 +958,8 @@ def _span(values) -> str:
 def _optimum_table(sweep: str, s: dict) -> list[str]:
     order = sorted(range(len(s["conditions"])), key=lambda i: s["conditions"][i][AXIS[sweep]])
     lines = ["| arm | " + " | ".join(f"d{s['conditions'][i][0]} L{s['conditions'][i][1]}" for i in order)
-             + " | range | slope | seed slopes | seed ranges |", "|---" * (len(s["conditions"]) + 5) + "|"]
+             + " | range | slope | seed slopes | seed ranges (max - min, unsigned) |",
+             "|---" * (len(s["conditions"]) + 5) + "|"]
     for arm, a in s["arms"].items():
         cells = [_fmt(a["fits"][i]["optimum"]) if a["fits"][i]["optimum"] is not None
                  else f"({a['fits'][i]['why']})" for i in order]
@@ -857,11 +968,14 @@ def _optimum_table(sweep: str, s: dict) -> list[str]:
     return lines
 
 
+def _named_rows(s: dict) -> dict[str, dict | None]:
+    return {**{f"{arm} at proxy lr": r for arm, r in s["transfer"].items()},
+            **{f"{arm} tuned": r for arm, r in s["tuned"].items()}}
+
+
 def _transfer_table(s: dict) -> list[str]:
     lines = ["| point | log2 lr | seeds | mean | range |", "|---|---|---|---|---|"]
-    rows = {**{f"{arm} at proxy lr": r for arm, r in s["transfer"].items()},
-            **{f"{arm} tuned": r for arm, r in s["tuned"].items()}}
-    for name, r in rows.items():
+    for name, r in _named_rows(s).items():
         cells = ["n/a"] * 4
         if r:
             lr = _fmt(r["log2_lr"], 1) + (f" ({r['why']})" if r.get("why") else "")
@@ -876,6 +990,33 @@ def _claim_line(name: str, c: dict | None) -> str:
     verdict = "matches" if c["matches"] else "does not match"
     ours, theirs = c["seeds"]
     return f"{name}: {verdict} (gap {c['gap']:+.4f}, tolerance {c['tolerance']:.4f}, seeds {ours} vs {theirs})"
+
+
+def _paired_line(name: str, c: dict | None) -> str | None:
+    if c is None:
+        return None
+    paired = c["paired"]
+    if paired is None:
+        return f"{name}: not paired (the two sides ran different seeds)"
+    diffs = ", ".join(f"seed {s} {d:+.4f}" for s, d in zip(paired["seeds"], paired["diffs"]))
+    return f"{name}: {diffs} ({paired['positive']} of {len(paired['diffs'])} > 0)"
+
+
+def _seed_shift_line(arm: str, c: dict) -> str:
+    return f"{arm}: " + ", ".join(_fmt(v) for v in c["values"]) + f" (min {_fmt(c['min'])}, max {_fmt(c['max'])})"
+
+
+def _clipping_lines(s: dict) -> list[str]:
+    lines = [f"{name} (log2 lr {_fmt(r['log2_lr'], 1)}): " + ", ".join(_fmt(c, 3) for c in r["clipped"])
+             for name, r in _named_rows(s).items() if r and any(c is not None for c in r["clipped"])]
+    return ["Clipped fraction of steps per seed at the target:", *lines] if lines else []
+
+
+def _diagnostic_lines(s: dict) -> list[str]:
+    lines = ["", f"Diagnostic at d{s['target'][0]} L{s['target'][1]} (test loss):", "", *_transfer_table(s), ""]
+    lines += [_claim_line(name, c) for name, c in s["claims"].items()]
+    lines += [line for name, c in s["claims"].items() if (line := _paired_line(f"Paired, {name}", c))]
+    return [*lines, f"Reading: {s['reading'] or 'not available'}"]
 
 
 def format_summary(summary: dict) -> str:
@@ -895,6 +1036,16 @@ def format_summary(summary: dict) -> str:
             lines += [_claim_line(name, c) for name, c in s["claims"].items()]
             lines.append("Optimum shift, target - proxy (octaves): "
                          + ", ".join(f"{arm} {_fmt(x)}" for arm, x in s["shift"].items()))
+            lines += ["", "Paired test-loss differences, first minus second, seed against seed:"]
+            lines += [line for name, c in s["claims"].items() if (line := _paired_line(name, c))]
+            lines += ["", "Signed per-seed optimum shift, target - proxy (octaves; seed order as run):"]
+            lines += [_seed_shift_line(arm, c) for arm, c in s["seed_shift"].items()]
+            if clipped := _clipping_lines(s):
+                lines += ["", *clipped]
+        if pooled := summary["clipping"][model]:
+            lines += ["", f"Clipped fraction of steps, every {model} run of the arm (median, min .. max):"]
+            lines += [f"{arm}: {_fmt(c['median'], 3)}, {_fmt(c['min'], 3)} .. {_fmt(c['max'], 3)} ({c['runs']} runs)"
+                      for arm, c in pooled.items()]
     if any(s.get("W", {}).get("gate") for m, s in summary.items() if m in MODELS):
         lines.append(f"\nTransfers along width (both models): {summary['transfers_along_width']}")
     return "\n".join(lines)
@@ -982,26 +1133,40 @@ def main(argv=None) -> None:
     sub = ap.add_subparsers(dest="command", required=True)
     commands = {name: sub.add_parser(name) for name in ("run", "analyze", "plot")}
     for command in commands.values():
-        command.add_argument("--out", default="results/hf_transfer")
-    run = commands["run"]
+        command.add_argument("--out", default=None, help=f"results directory (default {DEFAULT_OUT}, "
+                                                         f"{DIAGNOSTIC_OUT} with --diagnostic)")
+    run, analysis = commands["run"], commands["analyze"]
+    for command in (run, analysis):
+        command.add_argument("--diagnostic", action="store_true", help="the registered diagnostic arm (own --out)")
+    analysis.add_argument("--compare", default=MATCHED_OUT, help="the follow-up's results, read by --diagnostic")
     run.add_argument("--model", choices=MODELS, required=True)
-    run.add_argument("--sweep", choices=sorted(ARMS), required=True)
+    run.add_argument("--sweep", choices=sorted(ARMS))
     run.add_argument("--workers", type=int, default=4)
     run.add_argument("--steps", type=int, default=Protocol.steps)
     run.add_argument("--followup", action="store_true", help="the matched-policy follow-up protocol (own --out)")
     run.add_argument("--data", default=None, help="TinyStories shard (llama) or CIFAR-10 batches folder (vit)")
     args = ap.parse_args(argv)
+    out = args.out or (DIAGNOSTIC_OUT if getattr(args, "diagnostic", False) else DEFAULT_OUT)
     if args.command == "run" and args.model == "vit" and args.data is None:
         ap.error("--data (the CIFAR-10 python batches folder) is required for vit")
+    if args.command == "run" and args.diagnostic and (args.sweep or args.followup or args.model != DIAGNOSTIC_MODEL):
+        ap.error(f"--diagnostic runs the {DIAGNOSTIC_MODEL} diagnostic alone: no --sweep or --followup, --model "
+                 f"{DIAGNOSTIC_MODEL}")
+    if args.command == "run" and not args.diagnostic and args.sweep is None:
+        ap.error("--sweep is required (or --diagnostic)")
     if args.command == "run" and args.followup and args.sweep not in FOLLOWUP["sweeps"]:
         ap.error(f"--followup runs only the sweeps {FOLLOWUP['sweeps']}, not {args.sweep}")
-    if args.command == "run":
+    if args.command == "run" and args.diagnostic:
+        run_diagnostic(Protocol(steps=args.steps, **FOLLOWUP), out, args.workers, args.data)
+    elif args.command == "run":
         p = Protocol(steps=args.steps, **(FOLLOWUP if args.followup else {}))
-        run_sweep(p, args.model, args.sweep, args.out, args.workers, args.data)
+        run_sweep(p, args.model, args.sweep, out, args.workers, args.data)
+    elif args.command == "analyze" and args.diagnostic:
+        print("\n".join(_diagnostic_lines(analyze_diagnostic(out, args.compare))))
     elif args.command == "analyze":
-        print(format_summary(analyze(args.out)))
+        print(format_summary(analyze(out)))
     else:
-        print("\n".join(map(str, plot(args.out))))
+        print("\n".join(map(str, plot(out))))
 
 
 if __name__ == "__main__":

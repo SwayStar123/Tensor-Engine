@@ -7,6 +7,8 @@ import itertools
 import json
 import math
 import pickle
+import re
+import subprocess
 import types
 
 import numpy as np
@@ -43,7 +45,8 @@ def play(landscape, centre=-18, p=P, seeds=h.SEEDS):
 
 
 def record(value):
-    return {"val": None if value == INF else value, "test": None if value == INF else value + 0.5}
+    return {"val": None if value == INF else value, "test": None if value == INF else value + 0.5,
+            "clipped_fraction": None}
 
 
 def fill(runs, key, landscape, centre=-18, p=P):
@@ -513,7 +516,7 @@ def test_only_sp_and_mup_clip_and_matched_policies_clip_nothing(model, toy_engin
     source = synthetic_source(model, tmp_path)
     calls = []
     monkeypatch.setattr(torch.nn.utils, "clip_grad_norm_", lambda *args: calls.append(1) or torch.tensor(2.0))
-    for arm, clips in (("sp", True), ("mup", True), ("engine", False)):
+    for arm, clips in (("sp", True), ("mup", True), ("engine", False), (h.DIAGNOSTIC, False)):
         calls.clear()
         record = h.train(TOY, model, h.Point(arm, 32, 2, 0, 1), source)
         assert len(calls) == (TOY.steps if clips else 0)
@@ -585,6 +588,7 @@ def toy_records(out, model, p):
         assert not r["diverged"] and 0 < r["val"] < ceiling and 0 < r["test"] < ceiling
         assert (r["clipped_fraction"] is None) == (r["arm"] == "engine" or p.matched_policies)
         assert r["seed"] in h.arm_seeds(p, r["arm"]) + h.transfer_seeds(p, r["arm"])
+        assert re.fullmatch("[0-9a-f]{40}", r["code"]["commit"]) and isinstance(r["code"]["dirty"], bool)
     return records
 
 
@@ -748,6 +752,8 @@ def test_followup_report_rows_claims_and_shifts_on_a_landscape_with_known_answer
             assert (row["log2_lr"], row["seeds"], row["range"]) == (log2_lr, 3, pytest.approx(0.0)), (table, arm)
             assert row["mean"] == pytest.approx(loss), (table, arm)
     assert w["shift"] == pytest.approx({"sp": -1.0, "mup": 0.0, "engine": 1.0})
+    for arm, expected in (("sp", -1.0), ("mup", 0.0), ("engine", 1.0)):
+        assert w["seed_shift"][arm]["values"] == pytest.approx([expected] * 3), arm
     claims = w["claims"]
     assert set(claims) == set(h.CLAIMS)
     assert all(c["seeds"] == [3, 3] and c["tolerance"] == pytest.approx(0.0) for c in claims.values())
@@ -755,11 +761,17 @@ def test_followup_report_rows_claims_and_shifts_on_a_landscape_with_known_answer
     assert claims["Engine vs tuned SP"]["gap"] == pytest.approx(0.1)               # transfer 1.6 vs tuned SP 1.5
     assert claims["Engine vs muP transfer"]["gap"] == pytest.approx(0.099)
     assert claims["Tuned engine vs tuned muP"]["gap"] == pytest.approx(-0.001)
+    for name, expected in zip(h.CLAIMS, (0.1, 0.099, -0.001)):
+        assert claims[name]["paired"]["diffs"] == pytest.approx([expected] * 3), name
+    assert [claims[n]["paired"]["positive"] for n in h.CLAIMS] == [3, 3, 0]
     assert w["gate"] is None and h.analyze(tmp_path)["transfers_along_width"] is None
     text = h.format_summary(h.analyze(tmp_path))
     assert "Gate" not in text and "Transfers along width" not in text
     assert "Engine vs tuned SP: does not match (gap +0.1000, tolerance 0.0000, seeds 3 vs 3)" in text
     assert "Tuned engine vs tuned muP: does not match (gap -0.0010, tolerance 0.0000, seeds 3 vs 3)" in text
+    assert "Engine vs tuned SP: seed 1 +0.1000, seed 2 +0.1000, seed 3 +0.1000 (3 of 3 > 0)" in text
+    assert "Tuned engine vs tuned muP: seed 1 -0.0010, seed 2 -0.0010, seed 3 -0.0010 (0 of 3 > 0)" in text
+    assert "sp: -1.00, -1.00, -1.00 (min -1.00, max -1.00)" in text
     assert "Optimum shift, target - proxy (octaves): sp -1.00, mup 0.00, engine 1.00" in text
     assert "| engine tuned | -8.0 | 3 | 1.5000 | 0.0000 |" in text and "| mup tuned | -9.0 | 3 | 1.5010 |" in text
 
@@ -817,7 +829,8 @@ def test_a_condition_with_no_finite_seed1_loss_ends_its_arm_without_raising(tmp_
     assert [f["why"] for f in out["arms"]["sp"]["fits"]] == ["no finite loss", "no centre", "no centre", "no centre"]
     assert out["arms"]["engine"]["determined"] and out["tuned"]["sp"] is None and out["gate"]["pass"] is False
     assert out["complete"]
-    assert "(no centre)" in h.format_summary({"llama": {"W": out}, "transfers_along_width": None})
+    summary = {"llama": {"W": out}, "clipping": {"llama": {}}, "transfers_along_width": None}
+    assert "(no centre)" in h.format_summary(summary)
 
 
 def test_format_summary_reports_seed_counts_and_no_range_for_one_seed(tmp_path, monkeypatch):
@@ -884,6 +897,262 @@ def test_plot_marks_seed_averaged_points_apart_from_seed_1_curves(tmp_path, monk
         assert not any(label.startswith("mup mean") for label in counts)       # muP runs one seed
     assert "engine mean of 3 seeds" in seen["llama L: d128 L8"]
     assert seen["optimum"][0][:3] == ["sp", "mup", "engine"] and seen["optimum"][1][:2] == ["sp", "engine"]
+
+
+# ---------------------------------------------------------------- paired seeds, signed shifts, clipping, provenance
+
+def paired_runs(p):
+    """Every width of every arm on a bowl at -9.0 whose test loss is offset per seed: engine +0.01 s, muP +0.025 on
+    seed 2 only, SP none."""
+    offsets = {"sp": lambda s: 0.0, "mup": lambda s: 0.025 * (s == 2), "engine": lambda s: 0.01 * s}
+    runs = {}
+    for arm in h.ARMS["W"]:
+        for width in p.widths:
+            fill(runs, (arm, width, 2), lambda k, s, a=arm: bowl(-9.0)(k, s) + offsets[a](s), p=p)
+    return runs
+
+
+def test_paired_differences_are_per_seed_with_a_count_and_need_the_same_seeds():
+    runs = paired_runs(FOLLOWUP_P)
+    out = h.transfer_summary(runs, FOLLOWUP_P, "W", h.sweep_fits(runs, FOLLOWUP_P, "W"))
+    paired = {name: c["paired"] for name, c in out["claims"].items()}
+    assert paired["Engine vs tuned SP"]["seeds"] == [1, 2, 3]
+    assert paired["Engine vs tuned SP"]["diffs"] == pytest.approx([0.01, 0.02, 0.03])
+    assert paired["Engine vs tuned SP"]["positive"] == 3
+    assert paired["Engine vs muP transfer"]["diffs"] == pytest.approx([0.01, -0.005, 0.03])
+    assert paired["Engine vs muP transfer"]["positive"] == 2
+    assert paired["Tuned engine vs tuned muP"]["diffs"] == pytest.approx([0.01, -0.005, 0.03])
+    runs = paired_runs(P)                                          # default protocol: muP transfers with one seed
+    default = h.transfer_summary(runs, P, "W", h.sweep_fits(runs, P, "W"))["claims"]
+    assert default["Engine vs tuned SP"]["paired"]["positive"] == 3
+    assert [default[n]["paired"] is None for n in h.CLAIMS] == [False, True, True]
+    assert [h._paired_line(n, c) for n, c in default.items()][1:] == [
+        f"{n}: not paired (the two sides ran different seeds)" for n in list(h.CLAIMS)[1:]]
+    assert h._paired_line("x", out["claims"]["Engine vs muP transfer"]) == (
+        "x: seed 1 +0.0100, seed 2 -0.0050, seed 3 +0.0300 (2 of 3 > 0)")
+
+
+def test_signed_seed_shifts_are_negative_when_every_seed_moves_down_while_seed_ranges_stay_unsigned():
+    p = FOLLOWUP_P
+    runs = {}
+    for arm in h.ARMS["W"]:
+        fill(runs, (arm, 128, 2), bowl(-9.0), p=p)
+        fill(runs, (arm, 512, 2), bowl(-9.5, seed_shift=0.2) if arm == "sp" else bowl(-9.0), p=p)
+    fits = h.sweep_fits(runs, p, "W")
+    out = h.transfer_summary(runs, p, "W", fits)
+    assert out["shift"]["sp"] == pytest.approx(-0.5)
+    assert out["seed_shift"]["sp"]["values"] == pytest.approx([-0.7, -0.5, -0.3])      # seed s optimum -9.5 + (s-2) 0.2
+    assert (out["seed_shift"]["sp"]["min"], out["seed_shift"]["sp"]["max"]) == pytest.approx((-0.7, -0.3))
+    assert out["seed_shift"]["engine"]["values"] == pytest.approx([0.0] * 3)
+    stats = h.arm_stats([7.0, 9.0], fits["sp"])
+    assert stats["seed_ranges"] == pytest.approx([0.7, 0.5, 0.3])                      # unsigned: |shift| per seed
+    line = h._seed_shift_line("sp", out["seed_shift"]["sp"])
+    assert line == "sp: -0.70, -0.50, -0.30 (min -0.70, max -0.30)"
+
+
+def test_per_seed_shifts_can_straddle_zero_and_skip_an_undetermined_seed():
+    fits = [h.Fit([], 0, -9.0, None, [-9.0, -9.0, -9.0]), h.Fit([], 0, -9.1, None, [-9.3, -8.9, None])]
+    shift = h.seed_shifts(fits)
+    assert shift["values"] == pytest.approx([-0.3, 0.1, None])
+    assert (shift["min"], shift["max"]) == pytest.approx((-0.3, 0.1))
+    none = h.seed_shifts([h.Fit([], None, None, "edge", [None]), fits[1]])
+    assert none == {"values": [None], "min": None, "max": None}
+
+
+def test_clipping_at_the_target_points_is_listed_per_seed_for_clipped_arms_only():
+    runs = {}
+    for arm in h.ARMS["W"]:
+        for width in FOLLOWUP_P.widths:
+            fill(runs, (arm, width, 2), bowl(-9.0), p=FOLLOWUP_P)
+    for (arm, _, _), rs in runs.items():
+        for (_, seed), r in rs.items():
+            r["clipped_fraction"] = {"sp": 0.1 * seed, "mup": 0.5 + 0.1 * seed, "engine": None}[arm]
+    out = h.transfer_summary(runs, FOLLOWUP_P, "W", h.sweep_fits(runs, FOLLOWUP_P, "W"))
+    assert out["tuned"]["sp"]["clipped"] == pytest.approx([0.1, 0.2, 0.3])
+    assert out["transfer"]["mup"]["clipped"] == pytest.approx([0.6, 0.7, 0.8])
+    assert out["transfer"]["engine"]["clipped"] == [None] * 3
+    lines = h._clipping_lines(out)
+    assert "sp tuned (log2 lr -9.0): 0.100, 0.200, 0.300" in lines
+    assert "mup at proxy lr (log2 lr -9.0): 0.600, 0.700, 0.800" in lines
+    assert not any(line.startswith("engine") for line in lines)
+
+
+def test_clipping_statistics_pool_all_conditions_and_lrs_of_an_arm_and_skip_unclipped_arms():
+    def clipped(fraction):
+        return {**record(1.0), "clipped_fraction": fraction}
+    runs = {("sp", 128, 2): {(0, 1): clipped(0.1), (0, 2): clipped(0.5), (1, 1): clipped(0.9)},
+            ("sp", 512, 2): {(0, 1): clipped(0.3)}, ("engine", 512, 2): {(0, 1): record(1.0)}}
+    assert h.clipping_stats(runs) == {"sp": {"runs": 4, "median": pytest.approx(0.4), "min": 0.1, "max": 0.9}}
+
+
+def test_a_pooled_clipping_section_and_the_summary_carry_the_statistics(tmp_path, monkeypatch):
+    def clipping_train(p, model, point, source):
+        return {**landscape_train()(p, model, point, source), "clipped_fraction": 0.25 if point.arm == "sp" else None}
+    runs = run_synthetic(tmp_path, monkeypatch, clipping_train, FOLLOWUP_P, ("W",))
+    summary = h.analyze(tmp_path)
+    sp_runs = sum(len(rs) for (arm, _, _), rs in runs.items() if arm == "sp")
+    assert summary["clipping"] == {"llama": {"sp": {"runs": sp_runs, "median": 0.25, "min": 0.25, "max": 0.25}}}
+    text = h.format_summary(summary)
+    assert "sp: 0.250, 0.250 .. 0.250 (" in text and "sp tuned (log2 lr -10.0): 0.250, 0.250, 0.250" in text
+    assert "seed ranges (max - min, unsigned)" in text
+
+
+def test_code_version_records_head_and_whether_tracked_files_are_dirty(tmp_path):
+    def git(*args):
+        config = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+        done = subprocess.run(["git", "-C", str(tmp_path), *config, *args], check=True, capture_output=True, text=True)
+        return done.stdout.strip()
+    git("init")
+    (tmp_path / "a.txt").write_text("1")
+    git("add", "a.txt")
+    git("commit", "-m", "init")
+    head = git("rev-parse", "HEAD")
+    assert h.code_version.__wrapped__(tmp_path) == {"commit": head, "dirty": False}
+    (tmp_path / "untracked.txt").write_text("x")
+    assert h.code_version.__wrapped__(tmp_path)["dirty"] is False
+    (tmp_path / "a.txt").write_text("2")
+    assert h.code_version.__wrapped__(tmp_path) == {"commit": head, "dirty": True}
+
+
+def test_runs_recorded_before_the_code_field_still_load(tmp_path):
+    point = h.Point("sp", 128, 2, -18, 1)
+    path = h.run_path(tmp_path, "llama", point)
+    path.parent.mkdir(parents=True)
+    old = {"model": "llama", "arm": "sp", "width": 128, "depth": 2, "log2_lr": -9.0, "seed": 1, "steps": 400,
+           "val": 1.0, "test": 1.5, "diverged": False, "seconds": 1.0, "clipped_fraction": 0.5}
+    path.write_text(json.dumps(old))
+    assert h.load_runs(tmp_path, "llama")[("sp", 128, 2)][(-18, 1)] == old
+
+
+# ---------------------------------------------------------------- the registered diagnostic
+
+def test_diagnostic_arm_has_sp_eps_and_matrix_decay_and_everything_else_the_matched_engines(model, toy_engine):
+    reference, reference_optimizer = h.make_arm(MATCHED, model, "engine", 64, 2, -9.0, 1)
+    for p in (TOY, MATCHED):                                    # 1-D decay is 0 whether or not the protocol matches
+        net, optimizer = h.make_arm(p, model, h.DIAGNOSTIC, 64, 2, -9.0, 1)
+        assert all(torch.equal(x, y) for x, y in zip(net.parameters(), reference.parameters()))
+        for group, ref in zip(optimizer.param_groups, reference_optimizer.param_groups):
+            assert group["eps"] == h.EPS
+            assert group["weight_decay"] == (0.0 if group["params"][0].ndim < 2 else h.WEIGHT_DECAY)
+            rest = {k: v for k, v in group.items() if k not in ("params", "eps", "weight_decay")}
+            assert rest == {k: v for k, v in ref.items() if k not in ("params", "eps", "weight_decay")}
+    assert any(g["eps"] != h.EPS for g in reference_optimizer.param_groups)        # the engine's own eps differs
+    assert any(g["params"][0].ndim >= 2 and g["weight_decay"] != h.WEIGHT_DECAY
+               for g in reference_optimizer.param_groups)
+
+
+def test_diagnostic_runs_exactly_its_three_points_and_resumes(tmp_path, monkeypatch):
+    pytest.importorskip("timm")
+    seen = []
+
+    def fake_train(p, model, point, source):
+        seen.append(point)
+        return {"model": model, "arm": point.arm, "width": point.width, "depth": point.depth,
+                "log2_lr": point.k * h.LOG2_STEP, "seed": point.seed, "steps": p.steps, "val": 1.0, "test": 1.5,
+                "diverged": False, "clipped_fraction": None, "seconds": 0.0}
+    monkeypatch.setattr(h, "train", fake_train)
+    monkeypatch.setattr(h, "write_engine_report", lambda *args: None)
+    source = synthetic_source("vit", tmp_path)
+    h.execute_diagnostic(InlinePool(), FOLLOWUP_P, tmp_path / "diag", source)
+    assert sorted(seen) == [h.Point(h.DIAGNOSTIC, 512, 2, -20, s) for s in (1, 2, 3)]
+    assert -20 * h.LOG2_STEP == -10.0
+    seen.clear()
+    h.execute_diagnostic(InlinePool(), FOLLOWUP_P, tmp_path / "diag", source)
+    assert seen == [] and h.read_protocol(tmp_path / "diag") == FOLLOWUP_P
+
+
+def save_runs(out, model, p, runs):
+    """Write run records of in-memory `runs` (fill() records plus the identifying fields) under `out`."""
+    (out / "runs").mkdir(parents=True, exist_ok=True)
+    (out / "protocol.json").write_text(json.dumps(dataclasses.asdict(p)))
+    for (arm, width, depth), rs in runs.items():
+        for (k, seed), r in rs.items():
+            point = h.Point(arm, width, depth, k, seed)
+            full = {**r, "model": model, "arm": arm, "width": width, "depth": depth, "log2_lr": k * h.LOG2_STEP,
+                    "seed": seed}
+            h.run_path(out, model, point).write_text(json.dumps(full))
+
+
+def diagnostic_dirs(tmp_path, diag_test, engine_proxy=-10.0):
+    """A follow-up directory (engine optimum `engine_proxy`; tuned SP's test loss 0.2 below the engine's) and a
+    diagnostic directory whose three seeds have test loss diag_test + 0.01 (s - 2)."""
+    runs = {}
+    for arm, x0 in (("sp", -9.0), ("mup", -9.0), ("engine", engine_proxy)):
+        fill(runs, (arm, 128, 2), bowl(x0), p=FOLLOWUP_P)
+    fill(runs, ("sp", 512, 2), lambda k, s: bowl(-11.0)(k, s) - 0.2, p=FOLLOWUP_P)
+    fill(runs, ("mup", 512, 2), bowl(-9.0), p=FOLLOWUP_P)
+    fill(runs, ("engine", 512, 2), bowl(engine_proxy), centre=h.grid_index(engine_proxy), p=FOLLOWUP_P)
+    save_runs(tmp_path / "followup", "vit", FOLLOWUP_P, runs)
+    diag = {(h.DIAGNOSTIC, 512, 2): {(h.DIAGNOSTIC_K, s): {"val": 1.0, "test": diag_test + 0.01 * (s - 2),
+                                                           "clipped_fraction": None} for s in h.SEEDS}}
+    save_runs(tmp_path / "diag", "vit", FOLLOWUP_P, diag)
+    return tmp_path / "diag", tmp_path / "followup"
+
+
+@pytest.mark.parametrize("diag_test, reading, vs_engine, vs_sp", [
+    (1.3, "accounts", False, True),                             # at tuned SP's 1.3, away from the engine's 1.5
+    (1.5, "does not account", True, False),
+    (1.4, "inconclusive", False, False)])
+def test_diagnostic_report_reads_the_registered_outcome_beside_the_followup(tmp_path, capsys, diag_test, reading,
+                                                                           vs_engine, vs_sp):
+    out, compare = diagnostic_dirs(tmp_path, diag_test)
+    summary = h.analyze_diagnostic(out, compare)
+    assert summary["reading"] == reading
+    assert json.loads((out / "summary.json").read_text()) == summary
+    row = summary["transfer"][h.DIAGNOSTIC]
+    assert (row["log2_lr"], row["seeds"], row["range"]) == (-10.0, 3, pytest.approx(0.02))
+    assert row["mean"] == pytest.approx(diag_test)
+    assert summary["transfer"]["engine"]["mean"] == pytest.approx(1.5)
+    assert summary["tuned"]["sp"]["mean"] == pytest.approx(1.3)
+    claims = summary["claims"]
+    assert claims["Diagnostic vs engine transfer"]["matches"] is vs_engine
+    assert claims["Diagnostic vs tuned SP"]["matches"] is vs_sp
+    assert claims["Diagnostic vs tuned SP"]["gap"] == pytest.approx(diag_test - 1.3)
+    assert claims["Diagnostic vs engine transfer"]["paired"]["seeds"] == [1, 2, 3]
+    h.main(["analyze", "--diagnostic", "--out", str(out), "--compare", str(compare)])
+    text = capsys.readouterr().out
+    assert f"Reading: {reading}" in text and "| engine_sp_eps_wd at proxy lr | -10.0 | 3 |" in text
+    assert "| engine at proxy lr | -10.0 | 3 |" in text and "| sp tuned | " in text
+    assert "Diagnostic vs tuned SP: " in text and "Paired, Diagnostic vs engine transfer: seed 1 " in text
+
+
+def test_diagnostic_reading_follows_the_registered_rule_for_every_combination():
+    def claim(matches):
+        return {"matches": matches}
+    assert h.diagnostic_reading(claim(False), claim(True)) == "accounts"
+    assert h.diagnostic_reading(claim(True), claim(False)) == "does not account"
+    assert h.diagnostic_reading(claim(True), claim(True)) == "inconclusive"
+    assert h.diagnostic_reading(claim(False), claim(False)) == "inconclusive"
+
+
+def test_diagnostic_report_refuses_a_followup_whose_engine_lr_is_not_the_registered_base(tmp_path):
+    out, compare = diagnostic_dirs(tmp_path, 1.3, engine_proxy=-9.0)
+    with pytest.raises(ValueError, match="not the follow-up the diagnostic registered"):
+        h.analyze_diagnostic(out, compare)
+
+
+def test_diagnostic_report_is_unavailable_until_all_three_seeds_ran(tmp_path):
+    out, compare = diagnostic_dirs(tmp_path, 1.3)
+    h.run_path(out, "vit", h.Point(h.DIAGNOSTIC, 512, 2, h.DIAGNOSTIC_K, 3)).unlink()
+    summary = h.analyze_diagnostic(out, compare)
+    assert summary["reading"] is None and summary["claims"] == {"Diagnostic vs engine transfer": None,
+                                                                 "Diagnostic vs tuned SP": None}
+    assert "Reading: not available" in "\n".join(h._diagnostic_lines(summary))
+
+
+def test_cli_diagnostic_runs_the_followup_protocol_in_its_own_directory(monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(h, "run_diagnostic", lambda *args: seen.append(args))
+    h.main(["run", "--model", "vit", "--diagnostic", "--data", "cifar", "--steps", "5"])
+    assert seen == [(dataclasses.replace(FOLLOWUP_P, steps=5), h.DIAGNOSTIC_OUT, 4, "cifar")]
+    for argv, message in ((["--model", "vit", "--diagnostic", "--data", "x", "--sweep", "W"], "--diagnostic runs"),
+                          (["--model", "vit", "--diagnostic", "--data", "x", "--followup"], "--diagnostic runs"),
+                          (["--model", "llama", "--diagnostic"], "--diagnostic runs"),
+                          (["--model", "llama"], "--sweep is required")):
+        with pytest.raises(SystemExit):
+            h.main(["run", *argv])
+        assert message in capsys.readouterr().err
+    assert len(seen) == 1
 
 
 # ---------------------------------------------------------------- data splits
