@@ -160,7 +160,15 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
           ROUTE_FORWARD.exponent [("scale", Exp.one), ("weight", weight), ("top", top), ("value", dv)]
         else aligned <$> term 1
       | none => pure []
-    return (aligned (← term 0) ++ members ++ aligned (← term 2)).map (·.add scale)
+    -- the weights' change at the init reading: its part along the output gradient is D^-1/2 of a member's term, the
+    -- rest adds as an uncorrelated sum over the k members (`route.UNCORRELATED_MEMBERS`)
+    let w ← term 0
+    let weights ← if op.memberValues && a.gradientScale != "training" then do
+        let coherent := (← alignedGain op.outputSize "independent").sub (← alignedGain op.outputSize "aligned")
+        let own ← alignedGain top "independent"
+        pure (w.map (fun t => (t.add gain).add coherent) ++ w.map (·.add own))
+      else pure (aligned w)
+    return (weights ++ members ++ aligned (← term 2)).map (·.add scale)
   if kind == "sinkhorn" then
     match dx with
     | none => return []

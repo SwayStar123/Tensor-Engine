@@ -18,8 +18,9 @@ Theory (claims in `claims/routing.py`):
   use, `member_values`: CLT actions, and fluctuations on a member-private input), which add as an uncorrelated sum
   (claims.ROUTE_FORWARD's identity on the changes, UNCORRELATED_MEMBERS); a
   normalised weight's change is (score change) / S (claims.ROUTE_WEIGHT_CHANGE); the selected set is held fixed over a
-  step (stated). The weights' change has a coherent part along the output gradient that does not shrink with k (the
-  router's own descent), so it stays aligned (findings 2026-10-31);
+  step (stated). The weights' change keeps a part along the output gradient that does not shrink with k (the router's
+  own descent): aligned in training; at the init reading D^-1/2 of a member's term, the rest sqrt(k) (findings
+  2026-10-31);
 * backward: the values' gradient is c w_e g for the selected members and 0 for the others, so its RMS over the
   members carries their exposure k / N (claims.ROUTE_BACKWARD_VALUES): this is where each member's data exposure
   B k / N enters the members' parameter gradients, Adam's eps and SGD's lr; a sign-like update sums over the positions
@@ -59,12 +60,14 @@ UNCORRELATED_MEMBERS = Stated(
     "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis. Their changes: a "
     "member's CLT action of its own init (member-private values, `member_values`) and, on a member-private input "
     "(`member_private`), its update's and grown map's fluctuations are functions of its own randomness with mean zero "
-    "given what the members share (input, output gradient, router), so they add as an uncorrelated sum (sqrt(k)). On "
-    "a shared input the fluctuations correlate through the positions the members share (~ k / N) and are read "
-    "aligned, as are the coherent parts, inherited changes, the weights' change and the second-order term. The "
-    "fluctuations' mean given what the members share is common to them: the Stein term under "
-    "claims.SIGN_UPDATE_COHERENCE's hypotheses (shared channel, aligned); beyond them (a nonzero-mean input) it is "
-    "not counted, as for a dense use")
+    "given what the members share (input, output gradient, router): an uncorrelated sum (sqrt(k)). On a shared input "
+    "the fluctuations correlate through the positions the members share (~ k / N): aligned. The weights' change "
+    "sum_e dw_e (v_e - u) at the init reading (Gaussian member-private values, <g, v_e - u> a CLT sum): its part "
+    "along g is Cov(v) g, D^-1/2 of a member's term (Gaussian integration by parts; the score change Lipschitz in "
+    "<g, v_e - u> at scale |ds| / |<g, v_e - u>|), the rest sqrt(k); in training, aligned. Coherent parts, inherited "
+    "changes and the second-order term are read aligned. The fluctuations' mean given what the members share is "
+    "the Stein term under claims.SIGN_UPDATE_COHERENCE's hypotheses (aligned); beyond them (a nonzero-mean input) it "
+    "is not counted, as for a dense use")
 
 FIXED_SELECTION = Stated(
     "selection fixed over a step",
@@ -181,11 +184,19 @@ class Route(Primitive):
         gain = rules.aligned_gain(op.attrs["top"], ctx.assumptions.activation_alignment)
         da_b, a_db, da_db = (rules._present_terms(MUL_DELTA, (i,), a=weight, da=dweight, b=xs[1], db=dvalue)
                              for i in range(len(MUL_DELTA.terms)))
-        members = [t + gain for t in a_db]
-        if ctx.channel == rules.Channel.LOCAL and dvalue is not None and op.attrs["member_values"]:
-            # the members' own changes are uncorrelated across them (UNCORRELATED_MEMBERS): ROUTE_FORWARD's identity
-            members = ROUTE_FORWARD.exponent(scale=ONE, weight=weight, top=op.attrs["top"], value=dvalue)
-        return [t + ctx.factor(op) for t in [t + gain for t in da_b] + members + [t + gain for t in da_db]]
+        weights, members = [t + gain for t in da_b], [t + gain for t in a_db]
+        if op.attrs["member_values"]:
+            if ctx.channel == rules.Channel.LOCAL and dvalue is not None:
+                # the members' own changes are uncorrelated across them (UNCORRELATED_MEMBERS): ROUTE_FORWARD's identity
+                members = ROUTE_FORWARD.exponent(scale=ONE, weight=weight, top=op.attrs["top"], value=dvalue)
+            if ctx.assumptions.gradient_scale != GradientScale.TRAINING:
+                # the weights' change: its part along the output gradient (Cov(v) g) is D^-1/2 of a member's term while
+                # <g, v_e - u> is a CLT sum over the values' D coordinates (as `backward`), the rest adds as sqrt(k)
+                size = op.output.size
+                coherent = rules.aligned_gain(size, Coherence.INDEPENDENT) - rules.aligned_gain(size, Coherence.ALIGNED)
+                own = rules.aligned_gain(op.attrs["top"], Coherence.INDEPENDENT)
+                weights = [t + gain + coherent for t in da_b] + [t + own for t in da_b]
+        return [t + ctx.factor(op) for t in weights + members + [t + gain for t in da_db]]
 
     def backward(self, op, xs, g, p, factor, a):
         top, over = op.attrs["top"], op.inputs[0].size     # inputs[0] has the one dim `over` (checked in `route`)
@@ -498,10 +509,9 @@ MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shar
 # experts' changes are open there).
 MOE_EXPECTED: tuple = (
     (("granularity", "delta", "routed"),
-     "pre-asymptotic: the weights' change has a part coherent along the output gradient (the router's own descent) "
-     "that does not shrink with k, which the engine's 0 is; below k ~ D / rho^2 the members' and the weights' own "
-     "parts (k^-1/2) dominate (measured -0.47 at k = 2-8; with the scores frozen the routed change is the members' term, "
-     "-0.48 for the engine's -1/2; findings 2026-10-31)"),
+     "pre-asymptotic: the engine's 0 is the weights' part along the output gradient (the router's own descent, k^0), "
+     "which in a toy layer (D = 32) is 40x below the members' term at k = 128, so the members' term (k^-1/2) dominates "
+     "to k ~ 1e5 (measured -0.47 at k = 2-8; scores frozen: -0.48 for the engine's -1/2; findings 2026-10-31)"),
     (("experts", "delta", "routed"),
      "pre-asymptotic in P k / N, the positions routed to a member per step, whose sign-update dilution the engine's "
      "P_eff -> 1 drops (stated, measured: Adam +0.28 at 4-16 experts, +0.12 at 16-64; +0.09 at P = 4; findings "

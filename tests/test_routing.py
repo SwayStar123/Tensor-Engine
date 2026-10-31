@@ -1139,6 +1139,26 @@ def test_granularity_conformance_member_input(private):
     assert abs(routed.measured - (0 if private else -0.5)) > 0.25, routed      # the other reading is excluded
 
 
+@pytest.mark.parametrize("normalize", [True, False])
+def test_routed_weights_change_along_width_and_granularity(normalize):
+    """Only the router trains (members, shared expert, embedding and norm frozen), so the routed change is the weights'
+    change sum_e dw_e (v_e - u). At the init reading (<g, v_e - u> a CLT sum over the D value coordinates) its part
+    along the output gradient is D^-1/2 of a member's term and the rest adds as sqrt(k) (`Route.delta`), so along width
+    x granularity (D and k grow together) it is t^-1/2 below the aligned reading: normalised weights -1/2 (the aligned
+    reading's 0 excluded); unnormalised weights grow with k, the router's lr follows and the change conforms at 0
+    (with the aligned reading's coefficients it measures -0.5 for that reading's 0). Muon: open (todo)."""
+    from tensor_engine.validate import conformance
+    graph = moe_block("sqrt_softplus", shared_act="softplus", normalize=normalize)
+    graph.freeze("embed", "ln", "W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down")
+    graph = graph.along({"width": Fraction(1), "granularity": Fraction(1)}, axis="t")
+    checks = conformance(graph, ADAM, "t", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=3,
+                         gradient_scale="init", assumptions=Assumptions(gradient_scale="init"))
+    (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
+    assert routed.engine == pytest.approx(-0.5 if normalize else 0) and not routed.exceeds(0.25), routed
+    if normalize:
+        assert routed.measured < -0.25, routed
+
+
 def test_granularity_conformance_muon():
     """Muon along granularity, except the listed quantities.
     The router entries are the pre-asymptotic score normaliser of `route.MOE_EXPECTED`. The experts' changes

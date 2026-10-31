@@ -281,9 +281,11 @@ _DERIVATIVE = "upper_only: derivative bound; attained where the derivative is bo
 _SPARSE_GROWN = ("upper_only: grown part acting on a gradient supported on the routed members: the aligned sum over "
                  "the active members (sparse_aligned_sum, attained by equal entries) is a training statement "
                  "(stated: aligned members)")
-_ROUTE_ALIGNED = ("upper_only: the k selected members' coherent changes (shared channel), inherited changes and the "
-                  "weights' change read aligned (activation_alignment aligned): an upper bound; the weights' change "
-                  "has a part coherent along the output gradient that does not shrink with k (findings 2026-10-31)")
+_ROUTE_ALIGNED = ("upper_only: the k selected members' coherent changes (shared channel), inherited changes and, in "
+                  "training, the weights' change read aligned (activation_alignment aligned): an upper bound")
+_ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at the init reading, Cov(v) g, D^-1/2 of a "
+                  "member's term (given uncorrelated selected members): attained by the router's own descent, an "
+                  "upper bound for score changes uncorrelated with <g, v_e - u>")
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----
     **{("act", "forward", "act_softplus_forward", 0, f"{fn}: 1"): "lower: act_softplus_forward"
@@ -311,6 +313,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: the selected member's term c <g, v_e - u> / S is an upper bound (see equicorrelated_sum)",
     **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+    **{("route", "delta", "equicorrelated_sum", i, role): (_ROUTE_WEIGHTS if i == 0 else
+                                                            "upper_only: product terms of a change can cancel (ties)")
+       for i in (0, 1) for role in ("dx0+factor+gain+gain-gain-x0+x1", "dx0+factor+gain+gain-gain+x1")},
     **{("route", "delta", "equicorrelated_sum", 1, role): "upper_only: product terms of a change can cancel (ties)"
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
     # unnormalised weights (the score itself): the same terms without the normaliser's -x0
