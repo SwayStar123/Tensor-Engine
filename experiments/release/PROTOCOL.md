@@ -326,8 +326,11 @@ array element when any trainer exits with the checkpoint code.
   gate's geometric 3 sizes the slope error is log(M₃ / M₁) / (4 ln 2) with M ~ χ²_k / k, an F(k, k) law, so a χ²₁
   check misses with probability 0.39 at k = 3 (#49's 30–50%; `Check.se` from 3 seeds understates it: median 0.32 vs
   0.49, a 6-degree-of-freedom variance of χ²₁ values) and ≤ 1.8e-4 from k = 49. Boole over the 273 parameter checks
-  (DeepSeek 83 per axis, Llama 12) gives 0.045; the 2,634 other checks (RMS of many entries) add < 1e-18 at their
-  16-seed se. Checked on the shipped path: 16-seed DeepSeek data are no heavier than χ²₁ (pooled scalar-like
-  quantiles below χ²₁'s), and the F law at each check's measured ν matches the seed-bootstrap null tails at k = 38
-  (0.0041 vs 0.0035 over the 25 largest). A parameter's stacked blocks now count as one sample per seed
+  (DeepSeek 83 per axis, Llama 12 per axis) gives 0.045; the other checks (RMS of many entries) add < 1e-20 at their 95%-upper
+  16-seed se. The bound needs no estimated variance. Checked on the shipped path (DeepSeek 16 seeds, Llama 12): the
+  scalar-like checks' pooled per-seed values are lighter than χ²₁ (relative variance 1.3–1.5 against 1.8 for χ²₁ at 16
+  seeds, tail quantiles below), and at k = 49 the 25 largest null tails sum to 0.0026 both by the F law at each
+  check's measured ν and by seed bootstrap. Plugging the measured ν in gives k = 29 (point) or 48 (95% lower bounds).
+  A planted deviation of 1 is caught with probability > 0.9999 (`tests/test_release_coord_seeds.py`, which also checks
+  the χ²₁ bound numerically for weighted χ²). A parameter's stacked blocks now count as one sample per seed
   (`_module_measure`). Cost: ~16× the 3-seed run (DeepSeek ≈ 1.6 h on the 4-core reference CPU).
