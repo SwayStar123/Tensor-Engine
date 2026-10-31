@@ -1,6 +1,4 @@
 /- The forward rule `rules.primitive.forward` (`forwardPrim`): each op's output scale. Lean core only. -/
-import TensorEngine.Rules.Claims.WeightedSumCoherent
-import TensorEngine.Rules.Claims.WeightedSumOrthogonal
 import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Rules
