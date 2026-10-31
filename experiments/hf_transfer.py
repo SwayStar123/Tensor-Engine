@@ -158,8 +158,7 @@ def seed1_grid(val, centre: int, p: Protocol):
 
 
 def seed1_optimum(val, lo: int, hi: int) -> float | None:
-    """Seed 1's parabola vertex over its best point +- 1 if convex, else its best grid point (log2 lr); None if no
-    seed-1 loss on the grid is finite."""
+    """Seed 1's vertex over its best point +- 1 if convex, else its best grid point (log2 lr); None if all infinite."""
     best = _best({k: val[(k, 1)] for k in range(lo, hi + 1)})
     if best is None:
         return None
@@ -371,9 +370,10 @@ def target(p: Protocol, sweep: str) -> tuple[int, int]:
 
 def transfer_points(runs: Runs, p: Protocol, sweep: str) -> list[Point]:
     """Seeds of each arm's proxy lr at the sweep's target that have not run yet."""
+    cond = target(p, sweep)
     ks = transfer_indices(sweep_fits(runs, p, sweep))
-    return [Point(arm, *target(p, sweep), k, s) for arm, k in ks.items() if k is not None
-            for s in transfer_seeds(p, arm) if (k, s) not in runs.get((arm, *target(p, sweep)), {})]
+    return [Point(arm, *cond, k, s) for arm, k in ks.items() if k is not None
+            for s in transfer_seeds(p, arm) if (k, s) not in runs.get((arm, *cond), {})]
 
 
 # ---------------------------------------------------------------- models and data
@@ -471,10 +471,8 @@ def load_data(model: str, source, p: Protocol) -> Data:
 
 @cache
 def engine(model: str, p: Protocol):
-    """Traced model, derivation and rules at the proxy width (bases d, 2d; depth base 1).
-
-    Refuses a derivation with issues, an undetermined rule, or a step torch's AdamW cannot execute.
-    """
+    """Traced model, derivation and rules at the proxy width; refuses issues, undetermined rules and steps AdamW
+    cannot execute."""
     widths = (p.proxy[0], 2 * p.proxy[0])
     if model == "llama":
         traced = trace(lambda width: build_llama(width, 1, p), lambda m: (torch.randint(0, VOCAB, (2, TRACE_LEN)),),
@@ -501,8 +499,7 @@ def engine(model: str, p: Protocol):
 def width_roles(model: str, depth: int, p: Protocol):
     """Parameter name -> (role, base shape) from the shapes of the proxy-width build and its double (never names).
 
-    Both leading dims width-scaled = hidden; only fan-in = output; else input / vector. An embedding table is
-    the input layer: shapes alone cannot tell it from a readout.
+    Both leading dims width-scaled = hidden; only fan-in = output; else input. An embedding table is input.
     """
     base, twice = (BUILD[model](w, depth, p) for w in (p.proxy[0], 2 * p.proxy[0]))
     tables = {f"{m}.{n}" if m else n for m, mod in base.named_modules() if isinstance(mod, nn.Embedding)
@@ -599,9 +596,9 @@ def _finite(x: float) -> float | None:
 
 
 def train(p: Protocol, model: str, point: Point, source) -> dict:
-    """One run: p.steps of the arm's AdamW on seed-controlled data, then val and test loss (None if non-finite).
+    """One run: p.steps of the arm's AdamW, then val and test loss (None if non-finite).
 
-    `diverged`: the training loss went non-finite, or the val loss is. A non-finite test loss alone does not void val.
+    `diverged`: the training or val loss went non-finite; a non-finite test loss alone does not void val.
     """
     data = load_data(model, source, p)
     start = time.time()

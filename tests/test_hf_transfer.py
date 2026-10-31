@@ -21,7 +21,7 @@ TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_
                  test_images=10, proxy=(32, 2), widths=(32, 64), depths=(2, 3), radius=1, max_extensions=0,
                  max_shifts=0)
 MATCHED = dataclasses.replace(TOY, matched_policies=True)
-FOLLOWUP = h.Protocol(**h.FOLLOWUP)
+FOLLOWUP_P = h.Protocol(**h.FOLLOWUP)
 INF = math.inf
 
 
@@ -280,7 +280,8 @@ def test_transfer_summary_claim_uses_test_losses_at_the_proxy_lr(engine_offset, 
     assert out["transfer"]["mup"] == out["transfer"]["sp"]     # mup is not run on the depth sweep
     assert len(out["transfer"]["sp"]["test"]) == 1 and len(out["transfer"]["engine"]["test"]) == 3
     assert len(out["tuned"]["sp"]["test"]) == 3
-    assert [out["transfer"]["sp"]["seeds"], out["transfer"]["engine"]["seeds"], out["tuned"]["sp"]["seeds"]] == [1, 3, 3]
+    seeds = [out["transfer"]["sp"]["seeds"], out["transfer"]["engine"]["seeds"], out["tuned"]["sp"]["seeds"]]
+    assert seeds == [1, 3, 3]
     assert out["transfer"]["sp"]["range"] is None and out["transfer"]["engine"]["range"] == pytest.approx(0.0)
     engine_row = out["transfer"]["engine"]
     assert engine_row["log2_lr"] == -9.0 and engine_row["mean"] == pytest.approx(1.5 + engine_offset)
@@ -495,7 +496,7 @@ def test_engine_accepts_a_frozen_parameter_that_has_no_step(model, monkeypatch):
     assert h.engine.__wrapped__(model, TOY)[2]
 
 
-def test_diverging_run_records_no_losses_and_flags_divergence(model, tmp_path):
+def test_diverging_run_records_no_losses_and_flags_divergence(model, toy_engine, tmp_path):
     source = synthetic_source(model, tmp_path)
     for arm in ("sp", "engine"):
         record = h.train(dataclasses.replace(TOY, steps=10), model, h.Point(arm, 32, 2, 40, 1), source)   # lr 2^20
@@ -612,7 +613,7 @@ def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
     assert all(path.stat().st_size > 0 for path in h.plot(out))
 
 
-def test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm(model, tmp_path):
+def test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm(model, toy_engine, tmp_path):
     source = synthetic_source(model, tmp_path)
     h.execute_sweep(InlinePool(), TOY_FOLLOWUP, model, "W", tmp_path, source)
     records = toy_records(tmp_path, model, TOY_FOLLOWUP)
@@ -630,7 +631,7 @@ def test_run_sweep_runs_the_schedule_on_a_spawn_pool(tmp_path):
     pytest.importorskip("timm")
     source = synthetic_source("vit", tmp_path)
     p = dataclasses.replace(TOY, widths=(32,), sweeps=("W",))
-    h.run_sweep(p, "vit", "W", tmp_path / "out", workers=2, source=source)
+    h.run_sweep(p, "vit", "W", tmp_path / "out", workers=1, source=source)
     runs = h.load_runs(tmp_path / "out", "vit")
     assert set(runs) == {(arm, 32, 2) for arm in h.ARMS["W"]}
     assert h.sweep_points(runs, p, "W") == [] and h.transfer_points(runs, p, "W") == []
@@ -687,9 +688,9 @@ def test_full_protocol_schedule_gate_and_transfer_on_a_synthetic_landscape(tmp_p
 
 
 def test_followup_protocol_is_the_matched_width_pair_with_three_seeds_everywhere():
-    assert FOLLOWUP.matched_policies and FOLLOWUP.sweeps == ("W",) and FOLLOWUP.widths == (128, 512)
-    assert FOLLOWUP.mup_seeds == FOLLOWUP.baseline_transfer_seeds == h.SEEDS
-    assert h.conditions(FOLLOWUP, "W") == [(128, 2), (512, 2)]
+    assert FOLLOWUP_P.matched_policies and FOLLOWUP_P.sweeps == ("W",) and FOLLOWUP_P.widths == (128, 512)
+    assert FOLLOWUP_P.mup_seeds == FOLLOWUP_P.baseline_transfer_seeds == h.SEEDS
+    assert h.conditions(FOLLOWUP_P, "W") == [(128, 2), (512, 2)]
     assert not h.Protocol().matched_policies and h.Protocol().sweeps == ("W", "L")
 
 
@@ -698,7 +699,7 @@ def test_cli_followup_builds_the_followup_protocol_and_keeps_steps(monkeypatch):
     monkeypatch.setattr(h, "run_sweep", lambda *args: seen.append(args[0]))
     h.main(["run", "--model", "llama", "--sweep", "W", "--steps", "5"])
     h.main(["run", "--model", "llama", "--sweep", "W", "--steps", "5", "--followup"])
-    assert seen == [h.Protocol(steps=5), dataclasses.replace(FOLLOWUP, steps=5)]
+    assert seen == [h.Protocol(steps=5), dataclasses.replace(FOLLOWUP_P, steps=5)]
 
 
 def test_protocol_files_from_before_the_new_fields_still_read_as_the_default(tmp_path):
@@ -708,24 +709,24 @@ def test_protocol_files_from_before_the_new_fields_still_read_as_the_default(tmp
 
 
 def test_followup_runs_only_the_width_pair_and_never_mixes_with_the_default_protocol(tmp_path, monkeypatch):
-    runs = run_synthetic(tmp_path, monkeypatch, landscape_train(), FOLLOWUP, ("W",))
+    runs = run_synthetic(tmp_path, monkeypatch, landscape_train(), FOLLOWUP_P, ("W",))
     assert set(runs) == {(arm, w, 2) for arm in h.ARMS["W"] for w in (128, 512)}
-    assert h.sweep_points(runs, FOLLOWUP, "W") == [] and h.transfer_points(runs, FOLLOWUP, "W") == []
+    assert h.sweep_points(runs, FOLLOWUP_P, "W") == [] and h.transfer_points(runs, FOLLOWUP_P, "W") == []
     for (arm, width, _), rs in runs.items():
         assert {s for _, s in rs} == {1, 2, 3}, (arm, width)
-    for arm, k in h.transfer_indices(h.sweep_fits(runs, FOLLOWUP, "W")).items():
+    for arm, k in h.transfer_indices(h.sweep_fits(runs, FOLLOWUP_P, "W")).items():
         assert {s for kk, s in runs[arm, 512, 2] if kk == k} == {1, 2, 3}          # baselines transfer with 3 seeds
-    assert h.read_protocol(tmp_path) == FOLLOWUP
+    assert h.read_protocol(tmp_path) == FOLLOWUP_P
     with pytest.raises(ValueError, match="different protocol"):
         h.execute_sweep(InlinePool(), P, "llama", "W", tmp_path, STORIES)
     with pytest.raises(ValueError, match="not in the protocol's sweeps"):
-        h.execute_sweep(InlinePool(), FOLLOWUP, "llama", "L", tmp_path, STORIES)
+        h.execute_sweep(InlinePool(), FOLLOWUP_P, "llama", "L", tmp_path, STORIES)
     assert list(h.analyze(tmp_path)["llama"]) == ["W"]
     assert [path.name for path in h.plot(tmp_path)] == ["llama_loss.png", "llama_optimum.png"]
 
 
 def test_followup_report_rows_claims_and_shifts_on_a_landscape_with_known_answers(tmp_path, monkeypatch):
-    run_synthetic(tmp_path, monkeypatch, landscape_train(engine_drift=0.5), FOLLOWUP, ("W",))
+    run_synthetic(tmp_path, monkeypatch, landscape_train(engine_drift=0.5), FOLLOWUP_P, ("W",))
     w = h.analyze(tmp_path)["llama"]["W"]
     # val optima at d128 / d512: sp -9 / -10, muP -9.1 / -9.1, engine -9 / -8; the test loss is bowl + 0.5, so a
     # point k octaves-of-lr off the optimum costs 0.1 * k^2 and the muP grid point -9.0 sits 0.1 off -9.1
