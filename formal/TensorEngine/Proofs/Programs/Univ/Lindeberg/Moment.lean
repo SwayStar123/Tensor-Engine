@@ -64,6 +64,7 @@ lemma prod_comp_mult (f : Fin t → Fin n) (F : Fin n → ℝ) : ∏ l, F (f l) 
   refine Finset.prod_subset (Finset.subset_univ _) fun β _ hβ => ?_
   have : mult f β = 0 := by
     simpa [mult, Finset.card_eq_zero, Finset.eq_empty_iff_forall_notMem] using hβ
+  change F β ^ mult f β = 1
   rw [this, pow_zero]
 
 variable {ν : Fin n → Measure ℝ} {m : ℕ → ℝ}
@@ -81,8 +82,56 @@ lemma integrable_prod_tuple (hν : ∀ i, InClass m (ν i)) (f : Fin t → Fin n
   rw [e]
   exact Integrable.fintype_prod fun β => integrable_pow_of_class (hν β) _
 
-lemma integral_prod_tuple (f : Fin t → Fin n) :
+lemma integral_prod_tuple [∀ i, IsProbabilityMeasure (ν i)] (f : Fin t → Fin n) :
     ∫ w, ∏ l, w (f l) ∂Measure.pi ν = ∏ β, ∫ x, x ^ mult f β ∂ν β := by
+  have e : (fun w : Fin n → ℝ => ∏ l, w (f l)) = fun w => ∏ β, (fun β (x : ℝ) => x ^ mult f β) β (w β) :=
+    funext fun w => prod_comp_mult f w
+  rw [e]
+  exact integral_fintype_prod_eq_prod (f := fun β (x : ℝ) => x ^ mult f β)
+
+/-- A tuple with a value met exactly once has mean 0 (independence and mean 0 of that coordinate). -/
+lemma integral_prod_tuple_eq_zero (hν : ∀ i, InClass m (ν i)) {f : Fin t → Fin n} {β : Fin n}
+    (hβ : mult f β = 1) : ∫ w, ∏ l, w (f l) ∂Measure.pi ν = 0 := by
+  have := fun i => (hν i).prob
+  rw [integral_prod_tuple]
+  exact Finset.prod_eq_zero (Finset.mem_univ β) (by rw [hβ]; simpa using (hν β).mean)
+
+/-- The product moment of a tuple is at most `momBound m t ^ t`. -/
+lemma abs_integral_prod_tuple_le (hν : ∀ i, InClass m (ν i)) (f : Fin t → Fin n) :
+    |∫ w, ∏ l, w (f l) ∂Measure.pi ν| ≤ momBound m t ^ t := by
+  have := fun i => (hν i).prob
+  rw [integral_prod_tuple, Finset.abs_prod]
+  calc ∏ β, |∫ x, x ^ mult f β ∂ν β| ≤ ∏ β, momBound m t ^ mult f β := by
+        refine Finset.prod_le_prod₀ (fun _ _ => abs_nonneg _) fun β _ => ?_
+        refine (abs_integral_le_integral_abs).trans ?_
+        simp_rw [abs_pow]
+        exact integral_abs_pow_le_momBound (hν β) (mult_le f β)
+    _ = momBound m t ^ t := by
+        rw [← prod_comp_mult f fun _ => momBound m t]
+        simp
+/-! ### Tuples without a singleton value -/
+
+lemma pow_le_mul_div {a s : ℝ} (hs : 0 ≤ s) (ha : |a| ≤ s) {c : ℕ} (hc : 2 ≤ c) :
+    |a| ^ c ≤ s ^ c * (a ^ 2 / s ^ 2) := by
+  obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le' hc
+  rcases hs.eq_or_lt with rfl | hpos
+  · have : a = 0 := abs_nonpos_iff.1 ha
+    simp [this]
+  calc |a| ^ (d + 2) = |a| ^ d * a ^ 2 := by rw [pow_add, sq_abs]
+    _ ≤ s ^ d * a ^ 2 := by gcongr
+    _ = s ^ (d + 2) * (a ^ 2 / s ^ 2) := by
+      field_simp
+
+/-- A tuple whose values are all met at least twice: Π_l |a_{f l}| ≤ (Σ a²)^(t/2) Π_{β ∈ range f} a_β² / Σ a². -/
+lemma prod_abs_le (a : Fin n → ℝ) {f : Fin t → Fin n} (hf : ∀ β, mult f β ≠ 1) :
+    ∏ l, |a (f l)| ≤ √(∑ j, a j ^ 2) ^ t * ∏ β ∈ Finset.univ.image f, a β ^ 2 / ∑ j, a j ^ 2 := by
+  classical
+  set A := ∑ j, a j ^ 2 with hA
+  have hA0 : 0 ≤ A := Finset.sum_nonneg fun _ _ => sq_nonneg _
+  have hsq : √A ^ 2 = A := Real.sq_sqrt hA0
+  have hct : √A ^ t = ∏ β ∈ Finset.univ.image f, √A ^ mult f β := by
+    rw [← Finset.prod_const_pow_card ..]
+    sorry
   sorry
 
 end Tuple
