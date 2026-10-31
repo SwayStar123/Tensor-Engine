@@ -355,7 +355,7 @@ increment are controlled, at the Θ level, plus the hybrid/slow constants); (H4)
 
 ## Muon (executed polynomial): susceptibility under a spectral condition, and a counterexample
 
-Validation numerics are evidence, not inputs; scripts were scratch (float64, the shipped `orthogonalise`).
+Validation numerics are evidence, not inputs; `experiments/muon_susceptibility.py` (float64, the shipped `orthogonalise` and quintic).
 
 ### Setting
 
@@ -466,10 +466,10 @@ which needs only enclosures of q (exact ranges: p is monotone on [0, s₁], [s�
 the range of p^k on an interval is computed exactly by iterating endpoint/critical-value ranges) and the explicit monotone
 pieces of W (W' ∝ φ(u)(1 − u² − ε₀u)).
 
-**Certificate** (`cert.py`: 2.2 × 10⁶ pieces, outward padding 1e−14 per p-step, 2e−15 on x, 1e−13 relative on W; tail
+**Certificate** (`experiments/muon_susceptibility.py cert`: 2.2 × 10⁶ pieces, outward padding 1e−14 per p-step, 2e−15 on x, 1e−13 relative on W; tail
 u > 12 bounded by 1.21 W(12)):
 
-| ε₀ | L(ε₀) enclosure | adaptive quadrature (two substitutions) |
+| ε₀ | L(ε₀) enclosure | adaptive quadrature |
 |---|---|---|
 | 1e−3 | [0.80613, 0.80798] | 0.807056 |
 | 1e−4 | [−2.62227, −2.62030] | −2.621283 |
@@ -486,7 +486,7 @@ certified −13.0 at ε₀ = 1e−7); the certificate is the quadrature.
 convergence J_{Σ_δ} → J_{Σ₀}: for each ε₀ ≤ 1e−4 there is δ₀ > 0 with λ_ts(Σ_δ) < 0 for all δ < δ₀ (rigorous, δ₀ not
 explicit). Quantitatively (ε₀ ≤ 1e−5, conditional-reduction MC below):
 
-All entries use the conditional reduction (`kgrid.py`: G = tÎ + √δ W, Î = I/√2, t ~ N(0, 1+δ), W standard on the 3-d complement of I; by
+All entries use the conditional reduction (`muon_susceptibility.py kgrid`: G = tÎ + √δ W, Î = I/√2, t ~ N(0, 1+δ), W standard on the 3-d complement of I; by
 Φ_{cε}(cG) = Φ_ε(G) the integrand is K(s, W) = DΦ_{ε/√δ}(sÎ + W) at s = t/√δ, integrated over s by trapezoid on 400 nodes in [0, 3000]
 against the exact weight 2φ(s√δ')/√(1+δ), δ' = δ/(1+δ), with the tail s > 3000 closed by K = q'(1/√2)/s; K is the mean of the two
 diagonal entries ⟨M, DΦ M⟩ of the traceless-symmetric plane, both unbiased for the scalar λ_ts). The first column is the ε → 0 limit
@@ -542,7 +542,7 @@ j₁₂ → E[(x₁q(x₁) − x₂q(x₂))/((x₁² − x₂²)‖g‖)] = 0.84
 3.1430 (0.01): positive. Random signs of g₁, g₂ average the two divided differences into the divided difference of
 d ↦ √d q(√d) over spread-out pairs, which is positive here.
 
-Independent-entry Σ, 2×2, 2×3, 3×3, 4×4 (`kron.py`, 200 000 pathwise draws per row, ε = 10⁻⁶ · rms; G = Σ^{1/2}z with rms = ‖Σ‖_tr^{1/2}
+Independent-entry Σ, 2×2, 2×3, 3×3, 4×4 (`muon_susceptibility.py kron`, 200 000 pathwise draws per row, ε = 10⁻⁶ · rms; G = Σ^{1/2}z with rms = ‖Σ‖_tr^{1/2}
 the Frobenius rms of G; entries reported as rms·j_ij, dimensionless; "A⊗B" rows are the diagonal V_ij = a_i b_j that a Kronecker Σ
 rotates into). Row/column sign flips D₁GD₂ are (U, V) actions that preserve this law, so J is diagonal (a single-entry flip is not an
 equivariance of Φ; the row/column flips suffice), and the table checks it: the largest off-diagonal mean is in the last-but-one
